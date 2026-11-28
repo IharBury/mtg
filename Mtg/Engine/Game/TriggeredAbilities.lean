@@ -91,7 +91,9 @@ def createAndMarkTokensAttacking (g : Game) (controller : PlayerId)
     (kind : TokenSpec) (n : Nat) (tapped holds : Bool)
     (sourceId : Option ObjectId := none)
     (cause : Option EventCause := none)
-    (copyEnv : StoredEvalEnv := {}) : Game :=
+    (copyEnv : StoredEvalEnv := {})
+    (extraCounters : CounterBag := #[])
+    (attackTargetOptions : Array AttackTarget := #[]) : Game :=
   let effectiveCopyEnv : StoredEvalEnv :=
     { copyEnv with sourceId := copyEnv.sourceId.orElse (fun _ => sourceId) }
   let (g, c) : Game × EventCause :=
@@ -99,14 +101,15 @@ def createAndMarkTokensAttacking (g : Game) (controller : PlayerId)
     | some existing => (g, existing)
     | none => g.allocDelayedCause (some controller) sourceId
   let cause := some c
-  if let .chooseReplacement .. := g.pending then
+  if g.sbaPaused then
     if n == 0 then g
     else
       g.chainPendingReplacement
-        (.createAndMarkTokensAttacking controller kind n tapped holds sourceId cause effectiveCopyEnv)
+        (.createAndMarkTokensAttacking controller kind n tapped holds sourceId cause
+          effectiveCopyEnv extraCounters attackTargetOptions)
   else if !holds then
     g.createKindTokens controller kind n (tapped := tapped) (attacking := false) (cause := cause)
-      (copyEnv := effectiveCopyEnv)
+      (copyEnv := effectiveCopyEnv) (extraCounters := extraCounters)
   else if !g.stillInGame controller then
     let g := g.change (.recentTokenIds #[])
     if n == 0 then g
@@ -125,7 +128,7 @@ def createAndMarkTokensAttacking (g : Game) (controller : PlayerId)
       if n == 0 then g
       else
         g.beginResolutionChoice controller
-          (.chooseTokenCopyObject ids mods n tapped true none #[] cause sourceId)
+          (.chooseTokenCopyObject ids mods n tapped true none extraCounters cause sourceId attackTargetOptions)
           s!"{(g.player controller).name} chooses an object to copy"
     | none =>
       match g.resolveTokenPrinted? kind 0 effectiveCopyEnv (controller := controller) with
@@ -139,6 +142,7 @@ def createAndMarkTokensAttacking (g : Game) (controller : PlayerId)
           count := n
           tapped := tapped
           attacking := true
+          extraCounters := extraCounters
           cause := cause
         }
         match choice? with
@@ -146,7 +150,8 @@ def createAndMarkTokensAttacking (g : Game) (controller : PlayerId)
           let outerCont? := g.pendingReplacement
           let g := if outerCont?.isSome then g.change (.pendingReplacement none) else g
           let g := g.promptChooseReplacement chooser choices
-            (.createAndMarkTokensAttacking controller kind n tapped holds sourceId cause effectiveCopyEnv)
+            (.createAndMarkTokensAttacking controller kind n tapped holds sourceId cause
+              effectiveCopyEnv extraCounters attackTargetOptions)
           match outerCont? with
           | some outer => g.chainPendingReplacement outer
           | none => g
@@ -165,7 +170,12 @@ def createAndMarkTokensAttacking (g : Game) (controller : PlayerId)
             let g := g.change (.stagedAttackTokenBatches expanded)
             let items := expanded.map fun b =>
               let isCreature := g.isCreature (g.tokenBatchProbe b.controller b.printed)
-              let opts := if isCreature then g.legalEnteringAttackTargets b.controller else #[]
+              let opts :=
+                if isCreature then
+                  let allLegal := g.legalEnteringAttackTargets b.controller
+                  if attackTargetOptions.isEmpty then allLegal
+                  else attackTargetOptions.filter allLegal.contains
+                else #[]
               let itemKind := (tokenSpecOfCardDef? b.printed).getD kind
               EnteringAttackItem.token b.controller itemKind b.tapped opts (some b.printed.name)
             g.promptEnteringAttackItems items (cause := cause)

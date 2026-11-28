@@ -45,7 +45,7 @@ def paySneak (g : Game) (p : PlayerId) (spellId : ObjectId) (attackerId : Object
   let some _spell := g.findObject? spellId | throw "The spell left the stack"
   let cause := some (EventCause.costPayment .returnToHand p (some spellId))
   let g := g.returnToHand attackerId attacker.owner (cause := cause)
-  if let .chooseReplacement .. := g.pending then
+  if g.sbaPaused then
     return g.chainPendingReplacement
       (.finishPostStep (.finishPaySneak p spellId attackerId atkTarget cause))
   let g := g.record (GameEvent.announced g.turnNumber spellId
@@ -65,6 +65,9 @@ def payBeamMeUp (g : Game) (p : PlayerId) (spellId : ObjectId) (creatureId : Obj
   let some _spell := g.findObject? spellId | throw "The spell left the stack"
   let cause := some (EventCause.costPayment .returnToHand p (some spellId))
   let g := g.returnToHand creatureId creature.owner (cause := cause)
+  if g.sbaPaused then
+    return g.chainPendingReplacement
+      (.finishPostStep (.finishPayBeamMeUp p spellId creatureId cause))
   let g := g.record (GameEvent.announced g.turnNumber spellId
     (costs := #[.beamMeUp creatureId]) (cause := cause))
   return g.logMsg s!"{(g.player p).name} pays a beam me up cost"
@@ -208,11 +211,16 @@ def playManaCost (g : Game) (card : GameObject) (face : CardDef)
   let increase := if tax == 0 then increase else increase.addCost (ManaCost.ofGeneric tax)
   let inGy := match card.zone with | .graveyard _ => true | _ => false
   let kwFlashback? := ({ face with keywords := g.currentKeywords card }).flashback
+  let attemptingFlashback :=
+    flashback.getD (inGy || GameEvent.castWithFlashback g.events card.id) &&
+      (kwFlashback?.isSome || g.hasFlashbackPermission card)
   let hasPlayableFb :=
     kwFlashback?.any (fun mc => !mc.symbols.isEmpty) ||
       (g.hasFlashbackPermission card && !face.manaCost.symbols.isEmpty)
-  let usedFlashback :=
-    hasPlayableFb && flashback.getD (inGy || GameEvent.castWithFlashback g.events card.id)
+  if attemptingFlashback && !hasPlayableFb then
+    ManaCost.empty
+  else
+  let usedFlashback := attemptingFlashback && hasPlayableFb
   let usedPermAlt := effPerm.any (fun pm => pm.withoutManaCost || pm.payLifeEqualManaValue)
   let printedMc? := g.actualPrintedManaCost? card face
   let usedMorph := printedMc?.isNone
@@ -258,7 +266,7 @@ def playManaCost (g : Game) (card : GameObject) (face : CardDef)
     !usedAltCost && !freeRG &&
       card.zone == .hand caster &&
       printedMc?.any (fun mc => !mc.containsX) &&
-      g.battlefield.any (fun o =>
+      g.battlefieldAndEmblems.any (fun o =>
         let env : EvalEnv := { controller := (g.controllerOf o).getD o.owner, sourceId := some o.id }
         (g.staticAbilities o).any fun ab =>
           ab.anyRule fun cond? r =>

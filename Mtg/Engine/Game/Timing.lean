@@ -187,7 +187,7 @@ with `cantReturnSource := true` cannot be returned for its own granted permissio
 but can still be returned for a card's printed beam me up ability). -/
 def effectiveBeamMeUpCostFor? (g : Game) (p : PlayerId) (o : GameObject)
     (returnedId? : Option ObjectId := none) : Option CostSpec :=
-  match (g.baseCard o).beamMeUpCost? with
+  match ({ g.baseCard o with keywords := g.currentKeywords o }).beamMeUpCost? with
   | some c => some c
   | none =>
     if o.zone != .graveyard p || !g.isInstantOrSorcery o then none
@@ -212,9 +212,15 @@ def effectiveBeamMeUpCost? (g : Game) (p : PlayerId) (o : GameObject) : Option C
   g.effectiveBeamMeUpCostFor? p o none
 
 def mayPlayFromGraveyard (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
+  let bc := g.baseCard o
+  let kwFace := { bc with keywords := g.currentKeywords o }
+  let hasPlayableFb :=
+    kwFace.flashback.any (fun mc => !mc.symbols.isEmpty) ||
+      (g.flashbackUntilEot o &&
+        (!bc.manaCost.symbols.isEmpty ||
+          bc.adventure.any (fun adv => !adv.manaCost.symbols.isEmpty)))
   o.zone == .graveyard p && o.owner == p && isDiscardableCard o &&
-    (({ g.baseCard o with keywords := g.currentKeywords o }).flashback.isSome ||
-      g.flashbackUntilEot o ||
+    (hasPlayableFb ||
       (g.effectiveBeamMeUpCost? p o).isSome ||
       (g.isLand o && g.controlsPlayLandsFromGraveyard p) ||
       g.controlsStaticPlayFromZone p o .graveyard)

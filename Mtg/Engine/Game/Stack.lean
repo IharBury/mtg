@@ -109,6 +109,8 @@ structure ProposedSpell where
   teamworkAnnounced : Bool := false
   /-- Creatures reserved during cost choice to tap for teamwork at CR 601.2h. -/
   teamworkCreatures : Array ObjectId := #[]
+  /-- Required total power locked in when teamwork creatures were chosen (CR 601.2h). -/
+  teamworkNeed : Option Nat := none
   /-- Activated ability being paid, for extra costs. -/
   activation : Option ActivatedAbility := none
   /-- The ability's cost is −X loyalty; X is announced before targets and

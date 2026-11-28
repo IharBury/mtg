@@ -202,7 +202,7 @@ partial def phaseOutPermanentsLoop (g : Game) (remainingIds : Array ObjectId)
         if sbaPausedOnPhasing gPost then
           return gPost.chainPendingReplacement (.phaseOutPermanentsLoop #[] cause preSnaps (some startIdx) true)
         else if startIdx < gPost.events.size then
-          let pre := gPost.mkHistoricalGameAt startIdx
+          let pre := if startIdx == entryEvLen then g else gPost.mkHistoricalGameAt startIdx
           return (reconcileControlAfterTransitionFwd pre gPost (cause := some batchCause)).flushQueuedLinkedExileFwd
         else
           return gPost
@@ -378,7 +378,10 @@ partial def phaseInControlledLoop (g : Game) (remainingIds : Array ObjectId)
         if sbaPausedOnPhasing gPost then
           return gPost.chainPendingReplacement (.phaseInControlledLoop #[] cause (some startIdx) true)
         else if startIdx < gPost.events.size then
-          let pre := (preSnap?.orElse (fun _ => some (gPost.mkHistoricalGameAt startIdx))).getD g
+          let pre :=
+            match preSnap? with
+            | some snap => snap
+            | none => if startIdx == entryEvLen then g else gPost.mkHistoricalGameAt startIdx
           let stepCause := gPost.resolveOptionalCause cause (defaultCause := .turnBased .phaseInOut)
           return (reconcileControlAfterTransitionFwd pre gPost (cause := some stepCause)).flushQueuedLinkedExileFwd
         else

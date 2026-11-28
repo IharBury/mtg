@@ -787,7 +787,11 @@ private def printMoveZone (ctx : PrintCtx) (targets : TargetSpec)
 
 private def printEnterMods (ctx : PrintCtx) (targets : TargetSpec) (mods : EnterMods) : String := Id.run do
   let mut parts : List String := []
-  if mods.attacking then parts := parts ++ ["attacking"]
+  match mods.attacking, mods.attackingPlayer? with
+  | _, some pe =>
+    parts := parts ++ [s!"attacking {printPlayerRef ctx targets pe} or a planeswalker they control"]
+  | true, none => parts := parts ++ ["attacking"]
+  | false, none => pure ()
   if mods.goaded then parts := parts ++ ["goaded"]
   if let some host := mods.attachTo? then
     parts := parts ++ [s!"attached to {printObjRef ctx targets host}"]

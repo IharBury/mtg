@@ -459,7 +459,17 @@ def choose (g : Game) (actor : PlayerId) : Option Action :=
           if prop.removePlusOneX then
             some (((prop.sourceId.bind g.findObject?).map (·.status.plusOnePlusOne)).getD 0)
           else none
-        let bounds := #[manaBound?, minusLoyaltyBound?, plusOneBound?].filterMap id
+        let maxMvBound? : Option Nat :=
+          if prop.kind == .spell then
+            prop.maxCastManaValue?.bind fun mx =>
+              (g.findObject? prop.spellId).map fun sp =>
+                let mc := (g.baseCard sp).manaCost
+                let baseMv := (mc.substituteX 0).manaValue
+                let xCount := (mc.symbols.filter (· == .x)).size
+                if baseMv > mx || xCount == 0 then 0
+                else (mx - baseMv) / xCount
+          else none
+        let bounds := #[manaBound?, minusLoyaltyBound?, plusOneBound?, maxMvBound?].filterMap id
         match bounds[0]? with
         | some b0 =>
           some (.chooseX (bounds.foldl min b0))

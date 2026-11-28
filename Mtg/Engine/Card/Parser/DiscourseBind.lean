@@ -1021,7 +1021,7 @@ private partial def normalizeBoundVarsAux (depth : Nat) (env : List (VarId × Va
   | .chooseModes spec =>
     .chooseModes { spec with modes := spec.modes.map fun m => { m with body := normalizeBoundVarsAux depth env m.body } }
   | .queueReflexiveTrigger ab =>
-    .queueReflexiveTrigger { ab with effect := { ab.effect with body := normalizeBoundVarsAux depth env ab.effect.body } }
+    .queueReflexiveTrigger { ab with effect := { ab.effect with body := normalizeBoundVarsAux 0 [] ab.effect.body } }
   | .moveZone o dest verb mods =>
     if env.isEmpty then .moveZone o dest verb mods
     else .moveZone (mapValVars.mapObjVars env o) (mapDestZoneVars env dest) verb (mapMoveModsVars env mods)

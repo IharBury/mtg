@@ -816,7 +816,9 @@ private def replayOk61i3 (gs : Array Game) : Bool :=
   let gMAnn := mustApply gMProp p0 (.announceKicker true)
   let gMCast := mustApply gMAnn p0 .pay
   let mStackId := gMCast.stack.back!.objectId
-  let mHist := gMCast.mkHistoricalGameAt gMCast.events.size
+  let mHistIdx := gMCast.events.size
+  let gMCastAfter := gMCast.logMsg "p61-hist-morph"
+  let mHist := gMCastAfter.mkHistoricalGameAt mHistIdx
   let gI0 :=
     (insertObject g0 impDef p0 (.hand p0)).record
       (GameEvent.manaAdded g0.turnNumber p0 #[{ mana := .colorless }, { mana := .colorless }])
@@ -824,10 +826,14 @@ private def replayOk61i3 (gs : Array Game) : Bool :=
   let gIAnn := mustApply gIProp p0 (.announceKicker true)
   let gICast := mustApply gIAnn p0 .pay
   let iStackId := gICast.stack.back!.objectId
-  let iHist := gICast.mkHistoricalGameAt gICast.events.size
+  let iHistIdx := gICast.events.size
+  let gICastAfter := gICast.logMsg "p61-hist-imp"
+  let iHist := gICastAfter.mkHistoricalGameAt iHistIdx
   let castAnnouncedHistOk :=
+    mHistIdx < gMCastAfter.events.size &&
+    iHistIdx < gICastAfter.events.size &&
     (mHist.findObject? mStackId).any (fun o => o.zone == .stack && o.status.faceDown) &&
-    gICast.objectCounterCountAt iStackId .time gICast.events.size == 4 &&
+    gICastAfter.objectCounterCountAt iStackId .time iHistIdx == 4 &&
     (iHist.findObject? iStackId).any (fun o => o.zone == .stack && o.status.counterCount .time == 4)
 
   -- 3f. Face-down `.exile` preserved across `Movement.move`, `applyZoneEvent .moved`, `replayEvents`,
@@ -836,8 +842,11 @@ private def replayOk61i3 (gs : Array Game) : Bool :=
   let fdHandId := (gFdEx0.player p0).hand.back!
   let (gFdEx1, fdExId) := gFdEx0.move fdHandId .exile none (faceDown? := some true) (cause := some testCause)
   let fdExObj := gFdEx1.object! fdExId
-  let fdExHist := gFdEx1.mkHistoricalGameAt gFdEx1.events.size
+  let fdExHistIdx := gFdEx1.events.size
+  let gFdExAfter := gFdEx1.logMsg "p61-hist-fdex"
+  let fdExHist := gFdExAfter.mkHistoricalGameAt fdExHistIdx
   let faceDownExileOk :=
+    fdExHistIdx < gFdExAfter.events.size &&
     fdExObj.zone == .exile &&
     fdExObj.status.faceDown &&
     !Game.isFaceDownMasked fdExObj &&

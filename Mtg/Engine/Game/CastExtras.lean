@@ -162,6 +162,10 @@ def applyKickerToProposed (g : Game) (kick : Bool) : Except String Game := do
       g.validateFrontFaceCast prop.caster prop.original rawFace
         (origPermOverride := effPerm)
         (excludeIdOverride := some prop.spellId)
+    if let some maxMv := prop.maxCastManaValue? then
+      let mv := g.objectManaValue spell
+      if mv > maxMv then
+        throw s!"{rawFace.name} has mana value {mv} (must be {maxMv} or less)"
     return g.changeProposals #[.kicked false, .kickerAnnounced true]
   let preSpell := { spell with
     id := prop.original.id
@@ -205,7 +209,7 @@ def applyKickerToProposed (g : Game) (kick : Bool) : Except String Game := do
         (useImplicitPermissions := false)
     return g.changeProposals
       #[.kicked true, .kickerAnnounced true, .cost cost, .payLife 0, .alternativeCost true,
-        .needsSacrificeOther false, .needsDiscardCard false]
+        .origPerm morphPerm, .needsSacrificeOther false, .needsDiscardCard false]
   | _, some (n, alt), none =>
     if prop.sneakAttacker.isSome || prop.beamMeUpCreature.isSome ||
         GameEvent.castWithFlashback g.events prop.spellId ||
@@ -231,7 +235,8 @@ def applyKickerToProposed (g : Game) (kick : Bool) : Except String Game := do
         (explicitAltCost := true)
         (useImplicitPermissions := false)
     return g.changeProposals
-      #[.kicked true, .kickerAnnounced true, .cost cost, .payLife 0, .alternativeCost true]
+      #[.kicked true, .kickerAnnounced true, .cost cost, .payLife 0, .alternativeCost true,
+        .origPerm impPerm]
   | _, _, none => throw "That spell has no kicker"
   | _, _, some kicker =>
     let g := g.record (GameEvent.announced g.turnNumber spell.id (costs := #[.kicker]))
@@ -242,8 +247,13 @@ def applyKickerToProposed (g : Game) (kick : Bool) : Except String Game := do
             !(match prop.original.zone with | .graveyard _ => true | _ => false) then
           some { player := prop.caster, withoutManaCost := true }
         else none)
+    let costFace :=
+      match prop.sneakAttacker, kwFace.sneakCost, prop.beamMeUpCreature, g.effectiveBeamMeUpCost? prop.caster prop.original with
+      | some _, some sc, _, _ => { rawFace with manaCost := sc }
+      | _, _, some _, some bmu => { rawFace with manaCost := bmu.mana }
+      | _, _, _, _ => rawFace
     let cost :=
-      g.playManaCost preSpell rawFace (kicker.addCost extraGen)
+      g.playManaCost preSpell costFace (kicker.addCost extraGen)
         (origPerm := effPerm)
         (flashback := some (GameEvent.castWithFlashback g.events prop.spellId))
         (explicitAltCost := prop.sneakAttacker.isSome || prop.beamMeUpCreature.isSome)

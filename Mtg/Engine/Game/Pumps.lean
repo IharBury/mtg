@@ -98,7 +98,7 @@ def addFinalityTo (g : Game) (o : GameObject) (n : Nat := 1)
   let putter :=
     if entersWith then byPlayer.orElse (fun _ => g.controllerOf o)
     else byPlayer.orElse (fun _ => g.counterPutter (g.controllerOf o))
-  if let .chooseReplacement .. := g.pending then
+  if g.sbaPaused then
     g.chainPendingReplacement (.addFinalityTo o.id n putter entersWith cause)
   else
   let (n', applied, cause', choice?, _) :=
@@ -389,7 +389,7 @@ def addIndestructibleCounter (g : Game) (o : GameObject) (n : Nat := 1)
   if n == 0 then g
   else
   let putter := byPlayer.orElse (fun _ => g.counterPutter (g.controllerOf o))
-  if let .chooseReplacement .. := g.pending then
+  if g.sbaPaused then
     g.chainPendingReplacement (.addCounters o.id .indestructible n false putter cause)
   else
   let (n', applied, cause', choice?, _) :=
@@ -414,7 +414,7 @@ def addLifelinkCounter (g : Game) (o : GameObject) (n : Nat := 1)
   if n == 0 then g
   else
   let putter := byPlayer.orElse (fun _ => g.counterPutter (g.controllerOf o))
-  if let .chooseReplacement .. := g.pending then
+  if g.sbaPaused then
     g.chainPendingReplacement (.addCounters o.id .lifelink n false putter cause)
   else
   let (n', applied, cause', choice?, _) :=
@@ -439,7 +439,7 @@ def addBurdenCounter (g : Game) (o : GameObject) (n : Nat := 1)
   if n == 0 then g
   else
   let putter := byPlayer.orElse (fun _ => g.counterPutter (g.controllerOf o))
-  if let .chooseReplacement .. := g.pending then
+  if g.sbaPaused then
     g.chainPendingReplacement (.addCounters o.id .burden n false putter cause)
   else
   let (n', applied, cause', choice?, _) :=
@@ -475,7 +475,7 @@ def addCounters (g : Game) (o : GameObject) (kind : CounterKind) (n : Nat := 1)
     let putter :=
       if entersWith then byPlayer.orElse (fun _ => g.controllerOf o)
       else byPlayer.orElse (fun _ => g.counterPutter (g.controllerOf o))
-    if let .chooseReplacement .. := g.pending then
+    if g.sbaPaused then
       g.chainPendingReplacement (.addCounters o.id kind n entersWith putter cause)
     else
       let (n', applied, cause', choice?, _) :=
@@ -519,7 +519,7 @@ private def finishAmassOnPost (g : Game) (controller : PlayerId) (armyId : Objec
 def finishAmassOn (g : Game) (controller : PlayerId) (armyId : ObjectId)
     (subtype : CardSubtype) (n : Nat) (attach : Option ObjectId := none)
     (stage : AmassStage := .putCounters) (cause : Option EventCause := none) : Game :=
-  if let .chooseReplacement .. := g.pending then
+  if g.sbaPaused then
     g.chainPendingReplacement (.finishAmassOn controller armyId subtype n attach stage cause)
   else if stage == .postCounters then
     g.finishAmassOnPost controller armyId subtype n attach cause
@@ -544,7 +544,7 @@ def finishAmassOn (g : Game) (controller : PlayerId) (armyId : ObjectId)
           else g.createEffect (.additionalSubtype army.id subtype) (cause := cause)
         let army := g.object! army.id
         let g := g.addPlusOnePlusOneTo army n (cause := cause)
-        if let .chooseReplacement .. := g.pending then
+        if g.sbaPaused then
           g.chainPendingReplacement (.finishAmassOn controller armyId subtype n attach .postCounters cause)
         else
           g.finishAmassOnPost controller armyId subtype n attach cause
@@ -582,7 +582,7 @@ than one (CR 701.47). -/
 def amass (g : Game) (controller : PlayerId) (subtype : CardSubtype) (n : Nat)
     (attach : Option ObjectId := none)
     (cause : Option EventCause := none) : Game :=
-  if let .chooseReplacement .. := g.pending then
+  if g.sbaPaused then
     g.chainPendingReplacement (.amass controller subtype n attach cause)
   else
   let (g, cause) : Game × Option EventCause :=
@@ -610,7 +610,7 @@ def amass (g : Game) (controller : PlayerId) (subtype : CardSubtype) (n : Nat)
     | none =>
       let startEventIdx := g.events.size
       let (g, _) := g.createToken controller (armyToken subtype) (cause := cause)
-      if let .chooseReplacement .. := g.pending then
+      if g.sbaPaused then
         g.chainPendingReplacement (.finishFreshAmass controller subtype n attach cause startEventIdx)
       else
         g.finishFreshAmass controller subtype n attach (cause := cause) (startEventIdx := startEventIdx)
@@ -660,7 +660,7 @@ def finishDealDamageLoseIndestructibleExile (g : Game) (targetId : ObjectId)
 Spells apply those three steps in order. This sets the same flags at once. -/
 def dealDamageLoseIndestructibleExileTo (g : Game) (o : GameObject) (n : Nat)
     (source : EventObject) : Game :=
-  if let .chooseReplacement .. := g.pending then
+  if g.sbaPaused then
     g.chainPendingReplacement
       (.finishPostStep (.dealDamageLoseIndestructibleExileTo o.id n source))
   else
@@ -675,12 +675,12 @@ def dealDamageLoseIndestructibleExileTo (g : Game) (o : GameObject) (n : Nat)
         g.withBatch (some cause) fun g =>
           let g := g.markDamageOn o (Int.ofNat n) ""
             (source := some source) (sourceObj := srcObj) (cause := some cause)
-          if let .chooseReplacement .. := g.pending then
+          if g.sbaPaused then
             g.chainPendingReplacement
               (.finishPostStep (.applyAggregatedLifelink startIdx (some cause)))
           else
             g.applyAggregatedLifelinkSince startIdx (cause := some cause)
-    if let .chooseReplacement .. := g.pending then
+    if g.sbaPaused then
       g.chainPendingReplacement (.finishDealDamageLoseIndestructibleExile o.id oName n cause)
     else
       g.finishDealDamageLoseIndestructibleExile o.id oName n cause
@@ -706,7 +706,7 @@ partial def finishProliferateEachKind (g : Game) (controller : PlayerId)
       match g.findObject? targetId with
       | some o => g.addPlusOnePlusOneTo o 1 (byPlayer := some controller) (cause := some effCause)
       | none => g
-    if let .chooseReplacement .. := g.pending then
+    if g.sbaPaused then
       g.chainPendingReplacement (.finishProliferateEachKind controller targetId remainingKinds false effCause)
     else
       g.finishProliferateEachKind controller targetId remainingKinds false effCause
@@ -715,7 +715,7 @@ partial def finishProliferateEachKind (g : Game) (controller : PlayerId)
     | some kind =>
       let restKinds := remainingKinds.extract 1 remainingKinds.size
       let g := g.recordPutCounters targetId kind 1 (byPlayer := some controller) (cause := some effCause)
-      if let .chooseReplacement .. := g.pending then
+      if g.sbaPaused then
         g.chainPendingReplacement (.finishProliferateEachKind controller targetId restKinds false effCause)
       else
         g.finishProliferateEachKind controller targetId restKinds false effCause

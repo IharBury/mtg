@@ -66,7 +66,7 @@ def createOneToken (g : Game) (controller : PlayerId) (printed : CardDef)
     (extraCounters : CounterBag := #[])
     (recordRecent : Bool := false)
     (cause : Option EventCause := none) : Game × GameObject :=
-  if let .chooseReplacement .. := g.pending then
+  if g.sbaPaused then
     let resolvedAttackTarget : Option AttackTarget :=
       g.resolveEnteringAttackTarget? controller attacking attackingTarget
     let isAttacking := resolvedAttackTarget.isSome
@@ -479,7 +479,7 @@ def createTokenBatches (g : Game) (batches : Array ProposedTokenBatch)
           last := some obj
         else if last.isNone then
           last := some obj
-      if let .chooseReplacement .. := g.pending then
+      if g.sbaPaused then
         let rem := batches.extract (i + 1) batches.size
         if !rem.isEmpty then
           g := g.chainPendingReplacement
@@ -509,7 +509,7 @@ def createToken (g : Game) (controller : PlayerId) (printed : CardDef)
     (count : Nat := 1) : Game × GameObject :=
   if count == 0 then
     (g, noTokenCreated controller printed)
-  else if let .chooseReplacement .. := g.pending then
+  else if g.sbaPaused then
     (g.chainPendingReplacement
       (.createToken controller printed tapped attacking attackingTarget applyFoodBonus extraCounters recordRecent cause count),
      noTokenCreated controller printed)
@@ -567,7 +567,7 @@ def createToken (g : Game) (controller : PlayerId) (printed : CardDef)
 def createTreasureTokens (g : Game) (controller : PlayerId) (n : Nat)
     (tapped := false) (cause : Option EventCause := none) : Game :=
   if n == 0 then g
-  else if let .chooseReplacement .. := g.pending then
+  else if g.sbaPaused then
     g.chainPendingReplacement (.createTreasureTokens controller n tapped cause)
   else if !g.stillInGame controller then
     g.logMsg "no token is created (CR 800.4b)"
@@ -698,7 +698,7 @@ loyalty-counter `Pending.chooseReplacement` pauses. -/
 def empowerJaceStep (g : Game) (controller : PlayerId) (n : Nat)
     (stage : EmpowerJaceStage := .initial) (chosen : Option ObjectId := none)
     (cause : Option EventCause := none) : Game :=
-  if let .chooseReplacement .. := g.pending then
+  if g.sbaPaused then
     g.chainPendingReplacement (.empowerJace controller n stage chosen cause)
   else
     match stage with
@@ -721,7 +721,7 @@ def empowerJaceStep (g : Game) (controller : PlayerId) (n : Nat)
           if !g.stillInGame controller then (g, false)
           else if (g.jacePlaneswalkerTokens controller).isEmpty then
             let (g, _) := g.createToken controller jacePlaneswalkerToken (cause := cause)
-            if let .chooseReplacement .. := g.pending then
+            if g.sbaPaused then
               (g.chainPendingReplacement (.empowerJace controller n .afterTokenCreate chosen cause), true)
             else
               let hasNow := !(g.jacePlaneswalkerTokens controller).isEmpty
@@ -746,7 +746,7 @@ def empowerJaceStep (g : Game) (controller : PlayerId) (n : Nat)
           let oName := g.name o
           let prevLoyalty := o.status.loyaltyCounters
           let g := g.recordPutCounters o.id .loyalty n (byPlayer := some controller) (cause := cause)
-          if let .chooseReplacement .. := g.pending then
+          if g.sbaPaused then
             g.chainPendingReplacement
               (.empowerJace controller n (.afterPutCounters prevLoyalty) (some o.id) cause)
           else
@@ -1139,7 +1139,7 @@ def createKindTokens (g : Game) (controller : PlayerId) (kind : TokenSpec)
     (x : Nat := 0)
     (extraCounters : CounterBag := #[]) : Game :=
   let envWithX := if x > 0 then { copyEnv with chosenX := x } else copyEnv
-  if let .chooseReplacement .. := g.pending then
+  if g.sbaPaused then
     if n == 0 then g
     else if !extraCounters.isEmpty then
       match g.resolveTokenPrinted? kind x envWithX (controller := controller) with
@@ -1204,7 +1204,7 @@ batched token-creation event (CR 111 / 616.1). -/
 partial def copyNontokenCreaturesStep (g : Game) (p : PlayerId)
     (snapshots : Array CardDef) (cause : Option EventCause := none) : Game :=
   if snapshots.isEmpty then g
-  else if let .chooseReplacement .. := g.pending then
+  else if g.sbaPaused then
     g.chainPendingReplacement (.copyNontokenCreatures p snapshots cause)
   else if !g.stillInGame p then
     g.logMsg "no token is created (CR 800.4b)"
@@ -1242,7 +1242,7 @@ def makeTokenSpecBatched (g : Game) (p : PlayerId) (k : TokenSpec) (n : Nat := 1
     (extraCounters : CounterBag := #[]) (cause : Option EventCause := none)
     (copyEnv : StoredEvalEnv := {}) : Game :=
   let envWithX := if x > 0 then { copyEnv with chosenX := x } else copyEnv
-  if let .chooseReplacement .. := g.pending then
+  if g.sbaPaused then
     if n == 0 || !g.stillInGame p then g
     else g.createKindTokens p k n (cause := cause) (copyEnv := envWithX) (x := x) (extraCounters := extraCounters)
   else if n == 0 || !g.stillInGame p then g.change (.recentTokenIds #[])

@@ -16,7 +16,7 @@ namespace Game
 cast a spell this turn (MSH 105). The permanent need not have been on
 the battlefield when that spell was cast. -/
 def cosmicAwarenessFlash (g : Game) (p : PlayerId) : Bool :=
-  g.battlefield.any fun o =>
+  g.battlefieldAndEmblems.any fun o =>
     let env : EvalEnv := { controller := (g.controllerOf o).getD o.owner, sourceId := some o.id }
     (g.staticAbilities o).any fun ab =>
       ab.anyRule fun cond? r =>
@@ -54,7 +54,7 @@ def timingAllowsCast (g : Game) (p : PlayerId) (face : CardDef)
         | _ => false
   let spellView := EvalExpr.spellFaceView g dummy face p (g.actualCastManaValue dummy face)
   let hasPeerFlash :=
-    g.battlefield.any fun o =>
+    g.battlefieldAndEmblems.any fun o =>
       let env : EvalEnv := { controller := (g.controllerOf o).getD o.owner, sourceId := some o.id }
       (g.staticAbilities o).any fun ab =>
         ab.anyRule fun cond? r =>
@@ -83,8 +83,9 @@ def timingAllowsCast (g : Game) (p : PlayerId) (face : CardDef)
   let originHasFlash :=
     match card? with
     | some card =>
-      face.name != "" && face.name == (g.baseCard card).name &&
-        KeywordAbility.hasFlash (g.currentKeywords card)
+      let originFaceObj :=
+        { card with printed := face, status := { card.status with faceDown := (face.name == "") } }
+      KeywordAbility.hasFlash (g.currentKeywords originFaceObj)
     | none => false
   let faceHasSorcerySpeed :=
     !faceTypes.contains .instant && !faceTypes.contains .land &&
@@ -110,7 +111,7 @@ def isNonlandCardName (g : Game) (name : String) : Bool :=
 
 /-- Whether a permanent forbids casting spells named `name` (Meddling Mage, CR 601.2 / 101.2). -/
 def spellNameForbidden (g : Game) (name : String) : Bool :=
-  g.battlefield.any (fun o =>
+  g.battlefieldAndEmblems.any (fun o =>
     o.status.chosenName == some name &&
       let env : EvalEnv := { controller := (g.controllerOf o).getD o.owner, sourceId := some o.id }
       (g.staticAbilities o).any fun ab =>
@@ -123,7 +124,7 @@ def spellNameForbidden (g : Game) (name : String) : Bool :=
 /-- Whether any living member of the active team controls a permanent forbidding
 opponents from casting spells during that player's turn (CR 101.2 / 805.4a / 810.2). -/
 def opponentsCantCastOnActiveTurn (g : Game) (p : PlayerId) : Bool :=
-  g.battlefield.any fun o =>
+  g.battlefieldAndEmblems.any fun o =>
     let srcCtrl := (g.controllerOf o).getD o.owner
     g.stillInGame srcCtrl &&
       let env : EvalEnv := { controller := srcCtrl, sourceId := some o.id }
@@ -212,7 +213,15 @@ def castFaceHasLegalTarget (g : Game) (p : PlayerId) (c : CardDef)
         let e' := if tcs.isEmpty then e else TextChange.applyEffect tcs e
         !e'.requiresTarget || e'.allowsZeroTargets || g.effectHasEnoughTargets p e' sourceId
       | none =>
-        if c.isAura then c.allowsZeroTargets || !(g.legalAuraTargets p c sourceId tcs).isEmpty
+        if c.isAura then
+          c.allowsZeroTargets ||
+            !(match sourceId.bind g.findObject? with
+              | some obj =>
+                let auraObj :=
+                  if c == g.baseCard obj then obj
+                  else { obj with printed := c, status := { obj.status with faceDown := (c.name == "") } }
+                g.legalAuraTargetsOf p auraObj
+              | none => g.legalAuraTargets p c sourceId tcs).isEmpty
         else !(g.legalTargetsForFace p c none tcs sourceId).isEmpty
   unkickedOk || g.kickedFaceHasLegalTarget p c tcs sourceId
 
@@ -235,10 +244,10 @@ def canCastMorphFaceDown (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
     !g.cantCastSpellsThisTurn p &&
     g.mayPlay p o &&
     (if perms.isEmpty then
-      g.timingAllowsCast p morphSpellFace
+      g.timingAllowsCast p morphSpellFace (card? := some o)
      else
-      cleanPerms.any (fun pm => pm.ignoreTiming || g.timingAllowsCast p morphSpellFace) ||
-        (g.mayCastExiledBySource p o && g.timingAllowsCast p morphSpellFace))
+      cleanPerms.any (fun pm => pm.ignoreTiming || g.timingAllowsCast p morphSpellFace (card? := some o)) ||
+        (g.mayCastExiledBySource p o && g.timingAllowsCast p morphSpellFace (card? := some o)))
 
 /-- Whether `p` may begin to cast `o` using its front-face characteristics (CR 601.3). -/
 def canCastFrontFace (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
@@ -246,11 +255,15 @@ def canCastFrontFace (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
   let kwFace := { rawFace with keywords := g.currentKeywords o }
   let fromGraveyard := o.zone == .graveyard o.owner
   let hadFlashbackPerm := fromGraveyard && g.flashbackUntilEot o
-  let isFlashbackCast := fromGraveyard && (kwFace.flashback.isSome || hadFlashbackPerm)
+  let hasPlayableFb :=
+    kwFace.flashback.any (fun mc => !mc.symbols.isEmpty) ||
+      (hadFlashbackPerm && !rawFace.manaCost.symbols.isEmpty)
+  let isFlashbackCast := fromGraveyard && hasPlayableFb
   let perms := g.playPermissionsFor p o
   !g.isLand o && !g.splitSecondOnStack && !g.combatLocksNonManaAbilities &&
   !g.opponentsCantCastOnActiveTurn p && !g.spellNameForbidden (g.name o) &&
   !g.cantCastSpellsThisTurn p &&
+  (!fromGraveyard || isFlashbackCast || g.controlsStaticPlayFromZone p o .graveyard) &&
   (o.zone != .library p || g.isCreature o) &&
   g.mayPlay p o &&
   g.graveyardCastThresholdMet p o.id rawFace &&
@@ -444,12 +457,12 @@ def canCastAndPayMorphFaceDown (g : Game) (p : PlayerId) (o : GameObject)
       let cleanPerms :=
         perms.filter fun pm =>
           !pm.withoutManaCost && !pm.payLifeEqualManaValue && pm.prepareSource.isNone &&
-            (pm.ignoreTiming || g.timingAllowsCast p morphSpellFace)
+            (pm.ignoreTiming || g.timingAllowsCast p morphSpellFace (card? := some o))
       let nullPerm : Option PlayPermission :=
         if g.mayCastExiledBySource p o then some { player := p, anyMana := true } else none
       cleanPerms.any (fun pm => payMorph (some pm)) ||
         ((perms.isEmpty || g.mayCastExiledBySource p o) &&
-          g.timingAllowsCast p morphSpellFace && payMorph nullPerm)
+          g.timingAllowsCast p morphSpellFace (card? := some o) && payMorph nullPerm)
     else
       payMorph none
 
@@ -463,7 +476,14 @@ def canCastAndPayImpending (g : Game) (p : PlayerId) (o : GameObject)
   match kwFace.morph, kwFace.impending, kwFace.kicker with
   | none, some (_, alt), none =>
     let fromGraveyard := o.zone == .graveyard o.owner
-    let isFlashbackCast := fromGraveyard && (kwFace.flashback.isSome || g.flashbackUntilEot o)
+    let hadFlashbackPerm := fromGraveyard && g.flashbackUntilEot o
+    let hasPlayableFb :=
+      kwFace.flashback.any (fun mc => !mc.symbols.isEmpty) ||
+        (hadFlashbackPerm && !bc.manaCost.symbols.isEmpty)
+    let isFlashbackCast :=
+      fromGraveyard &&
+        (hasPlayableFb || ((kwFace.flashback.isSome || hadFlashbackPerm) &&
+          !g.controlsStaticPlayFromZone p o .graveyard))
     let preparedBlocksImpending :=
       o.zone == .exile &&
         ((g.playPermissionFor? p o (face? := some bc)).bind (·.prepareSource)).isSome
@@ -548,7 +568,8 @@ def paidResolutionOrigPerm? (g : Game) (p : PlayerId) (o : GameObject)
         (pm.ignoreTiming || timingOk) &&
         (pm.withoutManaCost ||
           (pm.payLifeEqualManaValue && g.canPayLife p mv) ||
-          (!pm.payLifeEqualManaValue && (pm.anyMana || (!ignoreTiming && pm.ignoreTiming))))) ++
+          (!pm.payLifeEqualManaValue &&
+            (pm.anyMana || pm.extraGenericCost > 0 || (!ignoreTiming && pm.ignoreTiming))))) ++
       nullPerm?.toArray
   let rank (pm : PlayPermission) : Nat :=
     (if pm.withoutManaCost then 16 else 0) +
@@ -561,15 +582,21 @@ def paidResolutionOrigPerm? (g : Game) (p : PlayerId) (o : GameObject)
     | none => some pm
     | some b => if rank pm >= rank b then some pm else some b) none
 
-/-- Whether `prop` was proposed under a forced one-shot free cost
-(`.alternative "withoutManaCost"` or `.alternative "free copy"`), forbidding
-choosing another alternative cost such as Morph or Impending (CR 118.9a / 707.10f). -/
+/-- Whether `prop` was proposed under a forced alternative cost
+(`.alternative "withoutManaCost"`, `.alternative "free copy"`, `.alternative "pay life"`,
+or a forced resolution permission), forbidding choosing another alternative cost
+such as Morph or Impending (CR 118.9a / 707.10f). -/
 def isForcedWithoutManaCostProposal (g : Game) (prop : ProposedSpell) : Bool :=
   g.events.reverse.findSome? (fun ev =>
     match ev.change with
     | .rules (.cast (.proposed sid _ _ w)) =>
       if sid == prop.spellId then
-        some (w == .alternative "withoutManaCost" || w == .alternative "free copy")
+        some (w == .alternative "withoutManaCost" ||
+          w == .alternative "free copy" ||
+          w == .alternative "pay life" ||
+          (prop.resolutionCast && w == .alternative "permission" &&
+            prop.origPerm.any (fun pm =>
+              pm.withoutManaCost || pm.payLifeEqualManaValue || pm.prepareSource.isSome)))
       else none
     | _ => none) |>.getD false
 
@@ -594,7 +621,7 @@ def proposalAltCleanPerm? (g : Game) (prop : ProposedSpell) (altFace : CardDef) 
         exiledBy := prop.original.exiledBy
         controller := some p }
       let baseAltTimingOk :=
-        g.timingAllowsCast p altFace (excludeStackId := some prop.spellId) (card? := some spell)
+        g.timingAllowsCast p altFace (excludeStackId := some prop.spellId) (card? := some preSpell)
       let allExilePerms := g.playPermissionsFor p preSpell
       let contClean :=
         allExilePerms.filter fun pm =>
@@ -629,16 +656,20 @@ def proposalAltCleanPerm? (g : Game) (prop : ProposedSpell) (altFace : CardDef) 
 /-- Keywords of a proposed spell evaluated across both its live `.stack` object
 and its origin-zone `preSpell` view (`prop.original.zone`), so origin-zone Layer-6
 grants (e.g. Morph/Impending/Sneak/Kicker granted in hand or exile) remain visible
-during CR 601.2b announcements (CR 601.2b / 613.1f). -/
+during CR 601.2b announcements (CR 601.2b / 613.1f). Face-down spells on the stack
+have no face-up printed or origin-zone keywords (CR 702.37a / 708.2a). -/
 def proposedSpellKeywords (g : Game) (prop : ProposedSpell) (spell : GameObject) :
     Array KeywordAbility :=
-  let preSpell := { spell with
-    id := prop.original.id
-    zone := prop.original.zone
-    exiledBy := prop.original.exiledBy
-    controller := some prop.caster }
-  let granted := g.staticSpellKeywordGrants prop.caster spell ++ g.matchingNextSpellKeywords prop.caster spell
-  KeywordAbility.merge (KeywordAbility.merge (g.currentKeywords spell) (g.currentKeywords preSpell)) granted
+  if isFaceDownMasked spell then
+    g.currentKeywords spell
+  else
+    let preSpell := { spell with
+      id := prop.original.id
+      zone := prop.original.zone
+      exiledBy := prop.original.exiledBy
+      controller := some prop.caster }
+    let granted := g.staticSpellKeywordGrants prop.caster spell ++ g.matchingNextSpellKeywords prop.caster spell
+    KeywordAbility.merge (KeywordAbility.merge (g.currentKeywords spell) (g.currentKeywords preSpell)) granted
 
 /-- Next unannounced repeatable optional additional cost (`multikicker`, `squad`,
 or `replicate`) on `kwFace` / `prop` (CR 601.2b). -/
@@ -735,7 +766,10 @@ def canCastAdventure (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
     let face := adv.toCardDef
     let fromGraveyard := o.zone == .graveyard o.owner
     let hadFlashbackPerm := fromGraveyard && g.flashbackUntilEot o
-    let isFlashbackCast := fromGraveyard && (face.flashback.isSome || hadFlashbackPerm)
+    let hasPlayableFb :=
+      face.flashback.any (fun mc => !mc.symbols.isEmpty) ||
+        (hadFlashbackPerm && !face.manaCost.symbols.isEmpty)
+    let isFlashbackCast := fromGraveyard && hasPlayableFb
     let perms := g.playPermissionsFor p o
     let advPerms := perms.filter (!·.fromAdventure)
     !g.splitSecondOnStack &&
@@ -744,6 +778,7 @@ def canCastAdventure (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
     !g.spellNameForbidden face.name &&
     !g.cantCastSpellsThisTurn p &&
     !g.adventureExileForbidsRecast o (some p) &&
+    (!fromGraveyard || isFlashbackCast || g.controlsStaticPlayFromZone p o .graveyard) &&
     -- CR 601.3e / 716.3a: the Adventure's own (Instant / Sorcery) characteristics decide
     -- whether a creature-only library-top permission applies.
     (o.zone != .library p || face.isCreature) &&
@@ -1787,40 +1822,44 @@ def lockInTargetCostReduction (g : Game) : Game :=
     match g.findObject? prop.spellId with
     | none => g
     | some spell =>
-      match (g.stackEntry? spell.id).bind (fun e => e.targets[0]?) with
-      | some (Target.permanent oid) =>
-        match g.findObject? oid with
-        | some o =>
-          let isSpell := prop.kind == .spell
-          let targets := ((g.stackEntry? spell.id).map (·.targets)).getD #[]
-          let nSpellTarget : Nat :=
-            if !isSpell then 0
-            else
-              let faceStatics := g.staticAbilities spell
-              let spellEnv : EvalEnv :=
-                { controller := prop.caster
-                  sourceId := some spell.id
-                  targetSlots := targets.map (fun t => #[t])
-                  chosenX := spell.chosenX.getD 0 }
-              faceStatics.foldl (fun acc ab =>
-                match ab with
-                | .costModifier cond? .thisSpell (.reduceGeneric amt) =>
-                  if (cond?.any Condition.mentionsTarget || amt.mentionsTarget) &&
-                      cond?.all (EvalExpr.evalCondition g spellEnv) then
-                    acc + (EvalExpr.evalValue g spellEnv amt).toNat
-                  else acc
-                | _ => acc) 0
-          let nActTarget :=
-            match prop.activation with
-            | some ab =>
-              let targetReds := ab.costReductions.filter (·.mentionsTarget)
-              if targetReds.isEmpty then 0
-              else EvalExpr.evalActivationCostReductions g prop.caster prop.sourceId targetReds targets
-            | none => 0
-          let nEquip : Nat :=
-            match prop.activation with
-            | none => 0
-            | some ab =>
+      let targets := ((g.stackEntry? spell.id).map (·.targets)).getD #[]
+      if targets.isEmpty then g
+      else
+        let isSpell := prop.kind == .spell
+        let (nSpellTargetRed, nSpellTargetInc) : Nat × Nat :=
+          if !isSpell then (0, 0)
+          else
+            let faceStatics := g.staticAbilities spell
+            let spellEnv : EvalEnv :=
+              { controller := prop.caster
+                sourceId := some spell.id
+                targetSlots := targets.map (fun t => #[t])
+                chosenX := spell.chosenX.getD 0 }
+            faceStatics.foldl (fun (redAcc, incAcc) ab =>
+              match ab with
+              | .costModifier cond? .thisSpell (.reduceGeneric amt) =>
+                if (cond?.any Condition.mentionsTarget || amt.mentionsTarget) &&
+                    cond?.all (EvalExpr.evalCondition g spellEnv) then
+                  (redAcc + (EvalExpr.evalValue g spellEnv amt).toNat, incAcc)
+                else (redAcc, incAcc)
+              | .costModifier cond? .thisSpell (.increaseGeneric amt) =>
+                if (cond?.any Condition.mentionsTarget || amt.mentionsTarget) &&
+                    cond?.all (EvalExpr.evalCondition g spellEnv) then
+                  (redAcc, incAcc + (EvalExpr.evalValue g spellEnv amt).toNat)
+                else (redAcc, incAcc)
+              | _ => (redAcc, incAcc)) (0, 0)
+        let nActTarget :=
+          match prop.activation with
+          | some ab =>
+            let targetReds := ab.costReductions.filter (·.mentionsTarget)
+            if targetReds.isEmpty then 0
+            else EvalExpr.evalActivationCostReductions g prop.caster prop.sourceId targetReds targets
+          | none => 0
+        let nEquip : Nat :=
+          match prop.activation, targets[0]? with
+          | some ab, some (Target.permanent oid) =>
+            match g.findObject? oid with
+            | some o =>
               let oEnv : EvalEnv := { controller := (g.controllerOf o).getD o.owner, sourceId := some o.id }
               (g.staticAbilities o).foldl (fun acc sab =>
                 match sab with
@@ -1838,11 +1877,14 @@ def lockInTargetCostReduction (g : Game) : Game :=
                     acc + (EvalExpr.evalValue g oEnv amt).toNat
                   else acc
                 | _ => acc) 0
-          let n := nSpellTarget + nActTarget + nEquip
-          if n == 0 then g
-          else g.changeProposal (.reduceCostBy (ManaCost.ofGeneric n))
-        | none => g
-      | _ => g
+            | none => 0
+          | _, _ => 0
+        let g :=
+          if nSpellTargetInc == 0 then g
+          else g.changeProposal (.cost (prop.cost.addCost (ManaCost.ofGeneric nSpellTargetInc)))
+        let nRed := nSpellTargetRed + nActTarget + nEquip
+        if nRed == 0 then g
+        else g.changeProposal (.reduceCostBy (ManaCost.ofGeneric nRed))
 
 /-- Finish the post-loyalty steps (`clearProposalCheckpoint`, `abilityActivated`,
 and priority / continuation resumption) of `becomeActivated`. -/

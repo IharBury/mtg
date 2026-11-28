@@ -411,11 +411,12 @@ partial def exileUntilInstantOrSorceryLoop (g : Game) (victim controller : Playe
     (castTheCard : Bool) (cause : Option EventCause := none)
     (others : Array ObjectId := #[])
     (pendingFromId : Option ObjectId := none)
-    (fromEventIdx? : Option Nat := none) : Game := Id.run do
+    (fromEventIdx? : Option Nat := none)
+    (promptChoice : Bool := false) : Game := Id.run do
   let loopFromIdx := fromEventIdx?.getD g.events.size
   if g.sbaPaused then
     return g.chainPendingReplacement
-      (.finishPostStep (.exileUntilInstantOrSorceryLoop victim controller castTheCard cause others pendingFromId (some loopFromIdx)))
+      (.finishPostStep (.exileUntilInstantOrSorceryLoop victim controller castTheCard cause others pendingFromId (some loopFromIdx) promptChoice))
   let preLoopStart := g
   let mkPreLoop : Unit → Game := fun _ =>
     match fromEventIdx? with
@@ -424,6 +425,7 @@ partial def exileUntilInstantOrSorceryLoop (g : Game) (victim controller : Playe
   let mut g := g
   let mut others := others
   let mut found : Option ObjectId := none
+  let mut stuck := false
   let mut movedAny := fromEventIdx?.isSome
   if let some fid := pendingFromId then
     if let some moved := g.followMovedToZone? fid (· == .exile) then
@@ -432,7 +434,9 @@ partial def exileUntilInstantOrSorceryLoop (g : Game) (victim controller : Playe
         found := some moved.id
       else
         others := others.push moved.id
-  while found.isNone && g.stillInGame victim && !(g.player victim).library.isEmpty do
+    else if (g.player victim).library.back? == some fid then
+      stuck := true
+  while found.isNone && !stuck && g.stillInGame victim && !(g.player victim).library.isEmpty do
     let top := (g.player victim).library.back!
     let name := g.name (g.object! top)
     let (g', _) := g.move top .exile none (cause := cause) (deferPlayFromExileLogs := true)
@@ -440,13 +444,15 @@ partial def exileUntilInstantOrSorceryLoop (g : Game) (victim controller : Playe
     movedAny := true
     if g.sbaPaused then
       return g.chainPendingReplacement
-        (.finishPostStep (.exileUntilInstantOrSorceryLoop victim controller castTheCard cause others (some top) (some loopFromIdx)))
+        (.finishPostStep (.exileUntilInstantOrSorceryLoop victim controller castTheCard cause others (some top) (some loopFromIdx) promptChoice))
     if let some moved := g.followMovedToZone? top (· == .exile) then
       g := g.logMsg s!"{(g.player victim).name} exiles {name} face up"
       if g.isInstantOrSorcery moved then
         found := some moved.id
       else
         others := others.push moved.id
+    else if (g.player victim).library.back? == some top then
+      stuck := true
   if movedAny then
     g := emitExpiredPlayFromExileLogsLazy mkPreLoop g loopFromIdx
   match found with
@@ -457,10 +463,15 @@ partial def exileUntilInstantOrSorceryLoop (g : Game) (victim controller : Playe
         s!"{(g.player victim).name} randomizes the exiled cards; they become that player's library"
         (cause := cause)
   | some instId =>
-    if castTheCard then
+    if promptChoice then
+      if !g.stillInGame controller then return g
+      else
+        return g.beginResolutionChoice controller (.mayCastGrima instId others victim)
+          s!"{(g.player controller).name} may cast {g.name (g.object! instId)} without paying its mana cost"
+    else if castTheCard then
       let (g', _) := g.move instId .stack (some controller)
         (verb := some .cast) (actor := some controller) (cause := cause)
-      if let .chooseReplacement .. := g'.pending then
+      if g'.sbaPaused then
         return g'.chainPendingReplacement
           (.finishPostStep (.finishGrimaDirectCast controller victim instId others cause))
       return g'.finishGrimaDirectCast controller victim instId others cause

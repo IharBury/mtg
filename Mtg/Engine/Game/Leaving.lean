@@ -252,7 +252,9 @@ private def interpWaitEmitsPfe (idx : Nat) (w : InterpState) : Bool :=
   w.queue.isEmpty &&
     match w.stack.back? with
     | some (.afterMoveLoop _ _ _ _ _ (some fi))
-    | some (.afterCounterOpLoop _ _ _ (some fi))
+    | some (.afterCounterOpLoop _ _ _ (some fi) _)
+    | some (.afterImmediateFlickerExileLoop _ _ _ _ _ _ (some fi) false)
+    | some (.afterImmediateFlickerReturnLoop _ _ _ _ _ _ _ (some fi) false)
     | some (.afterCopyAndCastExileLoop _ _ _ _ _ (some fi))
     | some (.afterRevealUntilExileLoop _ _ _ _ _ _ (some fi))
     | some (.afterDamagePermanentsLoop _ _ _ _ _ fi _)
@@ -276,7 +278,7 @@ private def contEmitsPfeBeforeBoundary (idx : Nat) : PendingReplacement → Bool
   | .finishActivationExtraCosts _ _ _ _ _ _ _ _ _ _ _ (some fi)
   | .finishActivateManaAbilityPicks _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ (some fi) _
   | .finishPostStep (.resolveCascadeLoop _ _ _ _ _ (some fi))
-  | .finishPostStep (.exileUntilInstantOrSorceryLoop _ _ _ _ _ _ (some fi))
+  | .finishPostStep (.exileUntilInstantOrSorceryLoop _ _ _ _ _ _ (some fi) _)
   | .checkSBA (some fi) =>
     (fi ≤ idx, fi > idx)
   | .continueInterpreter w =>
@@ -2671,7 +2673,7 @@ def redirectPendingAfterLeave (g : Game) (p : PlayerId)
             if live != copies then
               (g, .resolutionChoice q (.newTargetsForCopies live))
             else (g, pending)
-    | .chooseTokenCopyObject ids mods count tapped attacking attackingTarget extraCounters cause sourceId =>
+    | .chooseTokenCopyObject ids mods count tapped attacking attackingTarget extraCounters cause sourceId attackTargetOptions =>
       if q == p then
         let g := if clearProp.isEmpty then g else g.changes clearProp
         let g := declineInterpChoice (clearPending g)
@@ -2679,14 +2681,20 @@ def redirectPendingAfterLeave (g : Game) (p : PlayerId)
       else
         let liveIds := ids.filter fun oid =>
           (g.findObject? oid).isSome || (g.lastKnownBefore? oid).isSome
+        let liveOpts :=
+          if attackTargetOptions.isEmpty then #[]
+          else filterLivingAttackTargets g q attackTargetOptions
+        let liveAttacking :=
+          if !attackTargetOptions.isEmpty && liveOpts.isEmpty then false else attacking
         if liveIds.isEmpty then
           (clearPending g, .none)
         else if liveIds.size == 1 then
-          if attacking && attackingTarget.isNone then
+          if liveAttacking && attackingTarget.isNone then
             let g := g.withOuterContStashed fun g =>
               (clearPending g).chainPendingReplacement
                 (.createAndMarkTokensAttacking q (.copyOf (.target 0) mods) count tapped true
-                  sourceId cause { controller := q, targetSlots := #[#[.permanent liveIds[0]!]] })
+                  sourceId cause { controller := q, targetSlots := #[#[.permanent liveIds[0]!]] }
+                  extraCounters liveOpts)
             (g, .none)
           else
             let g := g.withOuterContStashed fun g =>
@@ -2694,14 +2702,14 @@ def redirectPendingAfterLeave (g : Game) (p : PlayerId)
               match g.resolveCopyTokenForObject? liveIds[0]! mods with
               | none => g.logMsg "no token is created (CR 111.5 / 111.12)"
               | some printed =>
-                let resolvedTarget := g.resolveEnteringAttackTarget? q attacking attackingTarget
+                let resolvedTarget := g.resolveEnteringAttackTarget? q liveAttacking attackingTarget
                 let isAttacking := resolvedTarget.isSome
                 (g.createToken q printed (tapped := tapped) (attacking := isAttacking)
                   (attackingTarget := resolvedTarget) (extraCounters := extraCounters)
                   (recordRecent := true) (cause := cause) (count := count)).1
             (g, g.pending)
-        else if liveIds != ids then
-          (g, .resolutionChoice q (.chooseTokenCopyObject liveIds mods count tapped attacking attackingTarget extraCounters cause sourceId))
+        else if liveIds != ids || liveOpts != attackTargetOptions || liveAttacking != attacking then
+          (g, .resolutionChoice q (.chooseTokenCopyObject liveIds mods count tapped liveAttacking attackingTarget extraCounters cause sourceId liveOpts))
         else (g, pending)
     | .sacrificeLeastPower ids =>
       if q == p then
@@ -3074,7 +3082,7 @@ def redirectPendingAfterLeave (g : Game) (p : PlayerId)
       let g := declineInterpChoice (clearPending g)
       (g, .none)
     else (g, pending)
-  | .mayCastExiledElseDamage q cardId n sid =>
+  | .mayCastExiledElseDamage q cardId n sid _ =>
     if q == p then
       let g := if clearProp.isEmpty then g else g.changes clearProp
       let g := declineInterpChoice (clearPending g)
@@ -4120,15 +4128,10 @@ def playerLeavesGameCore (g : Game) (p : PlayerId)
           (if wasAbortedProposal then !rewindAbortedProposal else gCur.proposedSpell.isNone) &&
             (gCur.pendingMayCastFromExile.isSome || gCur.pendingFreeCopies.isSome)
         if canReopen && (hasActivePrompt || preBodyPending != .none || outer?.isSome) then
-          let rec appendFinishChoiceIfNeeded (pr : PendingReplacement) : PendingReplacement :=
-            if !pr.endsWithPriorityGrant then pr.ensureEndsWithFinishResolutionChoice
-            else
-              match pr with
-              | .seq a b => .seq a (appendFinishChoiceIfNeeded b)
-              | .finishTurnFaceUp _ _ true => .seq pr .finishResolutionChoice
-              | _ => pr
           match outer? with
-          | some outer => some (appendFinishChoiceIfNeeded outer)
+          | some outer =>
+            if gCur.continuationSettlesControlFlowFwd outer then some outer
+            else some (.seq outer .finishResolutionChoice)
           | none => some .finishResolutionChoice
         else
           outer?
