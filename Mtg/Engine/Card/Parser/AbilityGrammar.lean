@@ -403,6 +403,15 @@ partial def parseStaticAbilityComp (raw : String) (cardName : String := "") :
   -- 3b. Hand-size, opening-hand, look-top-library, cast-unless, combat-phase lock, zero-loyalty, haste-activate, extra-activation, flash, free-cast, toughness-damage
   if bLow == "you may look at the top card of your library any time" then
     return some #[.ruleModifying cond? (.play (.lookAtTopOfLibrary .you))]
+  if bLow == "you may cast creature spells from the top of your library" then
+    return some #[.ruleModifying cond? (.play (.mayPlayFrom .you .library (.hasType .creature) false))]
+  if bLow == "you may play lands from the top of your library" then
+    return some #[.ruleModifying cond? (.play (.mayPlayFrom .you .library (.hasType .land) true))]
+  if bLow == "you may play lands and cast creature spells from the top of your library" then
+    return some #[
+      .ruleModifying cond? (.play (.mayPlayFrom .you .library (.hasType .land) true)),
+      .ruleModifying cond? (.play (.mayPlayFrom .you .library (.hasType .creature) false))
+    ]
   if let some uStr := pDropPrefixCI? body1 "you can't cast this spell unless " then
     if let some uCond := parseStaticCondExtra? uStr cardName then
       return some #[.ruleModifying cond? (.play (.castRestriction uCond))]
@@ -554,10 +563,23 @@ partial def parseStaticAbilityComp (raw : String) (cardName : String := "") :
     return some #[StaticAbility.extraDrawOnConnive]
   if bLow.startsWith "as " && bLow.contains " enters, choose mardu or jeskai" then
     return some #[StaticAbility.asEntersChooseNamedAnchors #["Mardu", "Jeskai"]]
-  if low.startsWith "as " && low.contains " enters, you may have it become a copy of " then
-    if let some (_, afterCopy0) := pSplitFirstCI? norm " become a copy of " then
+  if bLow.startsWith "if " && bLow.contains " hasn't been exerted this turn, you may exert it as it attacks" then
+    if let some rest := pDropPrefixCI? body1 "if " then
+      if let some (subjStr, _) := pSplitFirstCI? rest " hasn't been exerted this turn" then
+        if let some subj := parseRuleSubject? subjStr then
+          return some #[.ruleModifying cond? (.combat (.mayExertAsItAttacks subj true))]
+  if let some rest := pDropPrefixCI? body1 "you may exert " then
+    if let some subjStr := pDropSuffixCI? rest " as it attacks" then
+      if let some subj := parseRuleSubject? subjStr then
+        return some #[.ruleModifying cond? (.combat (.mayExertAsItAttacks subj false))]
+  if low.startsWith "as " && low.contains " enters, you may have it become a copy of " ||
+      low.startsWith "you may have this " && low.contains " enter as a copy of " then
+    let afterCopy0? :=
+      (pSplitFirstCI? norm " become a copy of ").map Prod.snd
+      |>.orElse fun _ => (pSplitFirstCI? norm " enter as a copy of ").map Prod.snd
+    if let some afterCopy0 := afterCopy0? then
       let copyCtrs := (pLower afterCopy0).contains "same number and kinds of counters"
-      let afterCopy := (afterCopy0.splitOn ".").headD afterCopy0 |>.trimAscii.copy
+      let afterCopy := (splitTopLevelSentences afterCopy0).getD 0 afterCopy0 |>.trimAscii.copy
       let (refAndDur, excStr?) :=
         match pSplitFirstCI? afterCopy ", except " with
         | some (a, b) => (a, some b)
@@ -736,7 +758,9 @@ partial def parseActivatedAbilityComp (raw : String) (cardName : String := "") :
   if keptSents.isEmpty then return none
   let effBodyText := String.intercalate ". " keptSents.toList
   let eff? : Option Effect :=
-    if (pLower keptSents[0]!).startsWith "add " then
+    if (pLower keptSents[0]!).startsWith "add " ||
+        (pLower (pClean keptSents[0]!) == "choose a color" && keptSents.size >= 2 &&
+          (pLower keptSents[1]!).startsWith "add ") then
       match parseManaProductionSpec keptSents cardName with
       | some mp => some { targets := .none, body := .player (.addMana .you mp) }
       | none => parseCompositionalEffect qp effBodyText cardName false
@@ -815,6 +839,7 @@ partial def parseTriggeredAbilityComp (raw : String) (cardName : String := "") :
     | .becomesBlocked (.sameAs .this) => true
     | .becomesTapped (.sameAs .this) _ _ _ => true
     | .becomesUntapped (.sameAs .this) => true
+    | .exerts (.sameAs .this) => true
     | .phasesOut (.sameAs .this) => true
     | .becomesTarget (.object (.sameAs .this)) _ _ => true
     | .damageDealt (.sameAs .this) _ _ _ _ => true

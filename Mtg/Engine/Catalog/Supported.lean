@@ -5,6 +5,7 @@ import Mtg.Engine.Catalog.MarvelSuperHeroes
 import Mtg.Engine.Catalog.RealityFracture
 import Mtg.Engine.Catalog.RealityFractureCommander
 import Mtg.Engine.Catalog.StarTrek
+import Mtg.Engine.Catalog.StarTrekCommander
 
 /-!
 # Supported catalog
@@ -28,5 +29,6 @@ open Catalog
     ++ Catalog.realityFractureCards
     ++ Catalog.realityFractureCommanderCards
     ++ Catalog.starTrekCards
+    ++ Catalog.starTrekCommanderCards
 
 end Mtg.Engine

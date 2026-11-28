@@ -11,7 +11,7 @@ Includes:
 - `TriggerWord` (`.when` / `.whenever` / `.at`, CR 603.1);
 - `BatchGrouping` (CR 603.2c / 700.1 / 715.2b counter thresholds);
 - `TriggerLimit` (CR 603.2h per-turn caps);
-- `TriggerPattern` (27 constructors, `< 40`), with structural:
+- `TriggerPattern` (28 constructors, `< 40`), with structural:
   - `usesLookBack` (exact CR 603.10a–f look-back classification),
   - `triggersOnActivatedManaAbilityOrManaAdded` (CR 605.1b criterion 2),
   - `isAnotherAbilityTriggering` (CR 603.3b part 2),
@@ -224,6 +224,9 @@ inductive ActivatedTriggerKind where
   | loyalty (minRemoved : Nat := 0)
   | manaAbility
   | nonMana
+  /-- CR 106.12 / 605.1b: activating a mana ability that includes `{T}` in its cost,
+  optionally filtering to a specific produced mana type (e.g. `{C}` on Forsaken Monument). -/
+  | tappedForMana (manaType? : Option ManaType := none)
 deriving DecidableEq, Repr, Inhabited, BEq
 
 /-- Stack source category watched by `TriggerPattern.becomesTarget`. -/
@@ -247,7 +250,7 @@ instance : HasTextChange TargetSubjectFilter where
       | .object p => .object (HasTextChange.applyTextChanges tcs p)
       | .playerOrPermanent => .playerOrPermanent
 
-/-! ## Unified `TriggerPattern` (27 constructors) -/
+/-! ## Unified `TriggerPattern` (28 constructors) -/
 
 /-- Declarative trigger condition matching `RulesEvent` families (CR 603). -/
 inductive TriggerPattern where
@@ -287,6 +290,8 @@ inductive TriggerPattern where
   | blocks (blocker : ObjectPred)
   /-- A matching attacking creature becomes blocked (CR 509.3c). -/
   | becomesBlocked (attacker : ObjectPred)
+  /-- A matching permanent is exerted (CR 701.43a–b). -/
+  | exerts (subject : ObjectPred)
   /-- Damage is dealt from `source` to `recipient` (CR 120 / 510.2). -/
   | damageDealt (source : ObjectPred := .anyObject) (recipient : RecipientFilter := .any)
       (combatOnly : Bool := false) (noncombatOnly : Bool := false)
@@ -364,6 +369,7 @@ from the activation or resolution of an activated mana ability or from mana
 being added to a player's mana pool. -/
 def triggersOnActivatedManaAbilityOrManaAdded : TriggerPattern → Bool
   | .activateAbility _ _ .manaAbility => true
+  | .activateAbility _ _ (.tappedForMana _) => true
   | .playerAction _ .manaAdded => true
   | .whenCond inner _ => inner.triggersOnActivatedManaAbilityOrManaAdded
   | .or a b =>
@@ -468,6 +474,7 @@ def label : TriggerPattern → String
   | .becomesTapped (.sameAs .attachedHost) _ _ _ => "equipped-tapped trigger"
   | .becomesTapped _ _ _ _ => "tap trigger"
   | .becomesUntapped _ => "untap trigger"
+  | .exerts _ => "exert trigger"
   | .phasesOut _ => "phases-out trigger"
   | .becomesUnattached _ _ => "unattach trigger"
   | .controlLost _ _ => "control-lost trigger"
@@ -818,6 +825,7 @@ def applyTextChangesAux (tcs : Array TextChange) : TriggerPattern → TriggerPat
     .attacks (HasTextChange.applyTextChanges tcs a) (HasTextChange.applyTextChanges tcs t) al ma mp cl
   | .blocks b => .blocks (HasTextChange.applyTextChanges tcs b)
   | .becomesBlocked a => .becomesBlocked (HasTextChange.applyTextChanges tcs a)
+  | .exerts s => .exerts (HasTextChange.applyTextChanges tcs s)
   | .damageDealt s r co nco yt =>
     .damageDealt (HasTextChange.applyTextChanges tcs s) (HasTextChange.applyTextChanges tcs r) co nco yt
   | .gainLife w => .gainLife (HasTextChange.applyTextChanges tcs w)
@@ -1035,6 +1043,7 @@ def renderClause (ctx : PrintCtx) (grouping : BatchGrouping := .perOccurrence)
         s!"{s} attacks{tgtS}{aloneS}"
   | .blocks b => s!"{subjPhrase ctx b} blocks"
   | .becomesBlocked a => s!"{subjPhrase ctx a} becomes blocked"
+  | .exerts s => s!"you exert {subjPhrase ctx s}"
   | .damageDealt src rec combatOnly noncombatOnly duringYourTurn =>
     let dmg :=
       if combatOnly then "combat damage"
@@ -1143,6 +1152,14 @@ def renderClause (ctx : PrintCtx) (grouping : BatchGrouping := .perOccurrence)
     | .manaAbility =>
       if src == .anyObject then s!"{w} {v} a mana ability"
       else s!"{w} {v} a mana ability of {subjPhrase ctx src}"
+    | .tappedForMana (some mt) =>
+      let tapVerb := pluralVerb act "taps" "tap"
+      let subj := if src == .anyObject then "a permanent" else subjPhrase ctx src
+      s!"{w} {tapVerb} {subj} for \{{mt.letter}}"
+    | .tappedForMana none =>
+      let tapVerb := pluralVerb act "taps" "tap"
+      let subj := if src == .anyObject then "a permanent" else subjPhrase ctx src
+      s!"{w} {tapVerb} {subj} for mana"
     | .nonMana =>
       if src == .anyObject then s!"{w} {v} an ability that isn't a mana ability"
       else s!"{w} {v} a non-mana ability of {subjPhrase ctx src}"

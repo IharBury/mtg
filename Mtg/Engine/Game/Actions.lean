@@ -86,7 +86,8 @@ private def applyActionFor (g : Game) (p : PlayerId) : Action → Except String 
     else
       return g.finishAndGrantPriority
   | .chooseAdditionalCost payGeneric => g.announceAdditionalCost p payGeneric
-  | .declareAttackers ids defender each pws => g.declareAttackers p ids defender each pws
+  | .declareAttackers ids defender each pws exert =>
+    g.declareAttackers p ids defender each pws (exertAttackers := exert)
   | .declareBlockers as => g.declareBlockers p as
   | .assignCombatDamage asgns => g.announceCombatDamage p asgns
   | .keep => g.keepOpeningHand p
@@ -100,10 +101,12 @@ private def applyActionFor (g : Game) (p : PlayerId) : Action → Except String 
   | .decline =>
     match g.pending with
     | .resolutionChoice .. => g.answerResolutionChoice p .decline
+    | .chooseRepeatableCost _ _ => g.announceRepeatableCost p 0
     | .chooseReplacement _ choices =>
       match choices.find? (fun c =>
           match c.kind with
-          | .entersTappedDeclinePayLife | .entersTappedDeclineBehold | .declineEntersAsCopy => true
+          | .entersTappedDeclinePayLife | .entersTappedDeclineBehold
+          | .entersTappedDeclineRevealHand | .declineEntersAsCopy => true
           | _ => false) with
       | some id => g.chooseReplacement p id
       | none => g.decline p
@@ -114,7 +117,8 @@ private def applyActionFor (g : Game) (p : PlayerId) : Action → Except String 
     | .chooseReplacement _ choices =>
       match choices.find? (fun c =>
           match c.kind with
-          | .entersUntappedPayLife _ | .entersUntappedBehold _ _ | .entersAsCopyCreatureUntilEot _ => true
+          | .entersUntappedPayLife _ | .entersUntappedBehold _ _
+          | .entersUntappedRevealHand _ | .entersAsCopyCreatureUntilEot _ => true
           | _ => false) with
       | some id => g.chooseReplacement p id
       | none => throw "Nothing to accept now"
@@ -145,6 +149,7 @@ private def applyActionFor (g : Game) (p : PlayerId) : Action → Except String 
             match c.kind with
             | .entersAsCopyCreatureUntilEot cid => cid == tid
             | .entersUntappedBehold bid _ => bid == tid
+            | .entersUntappedRevealHand rid => rid == tid
             | .asEntersAttachAura hid => hid == tid
             | _ => false) with
         | some id => g.chooseReplacement p id
@@ -152,7 +157,12 @@ private def applyActionFor (g : Game) (p : PlayerId) : Action → Except String 
       | _ => g.choosePermanents p ids
     | .activateManaAbilities _ => g.convoke p ids
     | _ => g.choosePermanents p ids
-  | .announceKicker kick => g.announceKicker p kick
+  | .announceKicker kick =>
+    match g.pending with
+    | .chooseRepeatableCost _ .multikicker => g.announceRepeatableCost p (if kick then 1 else 0)
+    | _ => g.announceKicker p kick
+  | .announceRepeatableCost times => g.announceRepeatableCost p times
+  | .suspend id => g.suspendCard p id
   | .announceGift to => g.announceGift p to
   | .announceTeamwork pay => g.announceTeamwork p pay
   | .concede => return g.concede p
@@ -213,6 +223,7 @@ def rawActor (g : Game) : Option PlayerId :=
     | .payWard p _ _ _ => who p
     | .recruitDiscard p => who p
     | .chooseKicker p => who p
+    | .chooseRepeatableCost p _ => who p
     | .chooseGift p => who p
     | .chooseTeamwork p => who p
     | .chooseTeamworkCreatures p _ => who p

@@ -157,6 +157,7 @@ inductive Action where
   | declareAttackers (ids : Array ObjectId) (defender : Option PlayerId := none)
       (each : Array (Option PlayerId) := #[])
       (planeswalkers : Array (Option ObjectId) := #[])
+      (exert : Array ObjectId := #[])
   | declareBlockers (assignments : Array (ObjectId × ObjectId))
   /-- Announce combat damage assignment (CR 510.1). Omitted sources use a
   legal default; listed sources must divide their power among legal creature
@@ -201,6 +202,11 @@ inductive Action where
   | choosePermanents (ids : Array ObjectId)
   /-- Pay (`true`) or decline (`false`) the optional kicker cost. -/
   | announceKicker (kick : Bool)
+  /-- Announce how many times to pay a repeatable optional additional cost
+  (multikicker CR 702.33c, squad CR 702.157a, or replicate CR 702.56a). -/
+  | announceRepeatableCost (times : Nat)
+  /-- Exile this card from hand using its Suspend special action (CR 702.62a / 116.2f). -/
+  | suspend (id : ObjectId)
   /-- Promise a gift to this opponent, or `none` to decline. -/
   | announceGift (to : Option PlayerId)
   /-- Pay (`true`) or decline (`false`) the optional teamwork cost. -/

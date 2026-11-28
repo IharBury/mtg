@@ -25,6 +25,7 @@ namespace CountRange
 def minCount : CountRange → Nat
   | .exact n => n
   | .exactX => 0
+  | .upToX => 0
   | .upTo _ => 0
   | .between lo _ => lo
   | .anyNumber => 0
@@ -33,6 +34,7 @@ def minCount : CountRange → Nat
 def maxCount? : CountRange → Option Nat
   | .exact n => some n
   | .exactX => none
+  | .upToX => none
   | .upTo n => some n
   | .between _ hi => some hi
   | .anyNumber => none
@@ -56,6 +58,7 @@ def ofBounds (minN maxN : Nat) : CountRange :=
 def isPlural : CountRange → Bool
   | .exact n => n != 1
   | .exactX => true
+  | .upToX => true
   | .upTo n => n != 1
   | .between _ hi => hi != 1
   | .anyNumber => true
@@ -68,6 +71,7 @@ def quantifierPrefix : CountRange → String
   | .exact 1 => ""
   | .exact n => countWord n
   | .exactX => "X"
+  | .upToX => "up to X"
   | .upTo n => s!"up to {countWord n}"
   | .between lo hi =>
     if hi == lo + 1 then s!"{countWord lo} or {countWord hi}"
@@ -160,6 +164,12 @@ structure TargetSlot where
   /-- Optional conditional domain override (e.g. Teamwork target relaxation,
   CR 601.2b–c / 702.194). -/
   altDomainIf? : Option (Condition × TargetDomain) := none
+  /-- Optional casting-time condition gating whether this slot is announced at all
+  (CR 601.2c, e.g. Return to Dust's main-phase second target). -/
+  onlyIf? : Option Condition := none
+  /-- Optional dynamic value binding `X` when `count` is `.exactX` or `.upToX`
+  (CR 603.3d, e.g. `"up to X target creatures, where X is ..."`). -/
+  xBound? : Option ValueExpr := none
 deriving Repr, Inhabited, BEq
 
 instance : HasTextChange TargetSlot where
@@ -172,7 +182,9 @@ instance : HasTextChange TargetSlot where
         groupConstraint? := s.groupConstraint?.map (HasTextChange.applyTextChanges tcs)
         forEach? := s.forEach?.map (HasTextChange.applyTextChanges tcs)
         altDomainIf? := s.altDomainIf?.map fun (c, d) =>
-          (HasTextChange.applyTextChanges tcs c, HasTextChange.applyTextChanges tcs d) }
+          (HasTextChange.applyTextChanges tcs c, HasTextChange.applyTextChanges tcs d)
+        onlyIf? := s.onlyIf?.map (HasTextChange.applyTextChanges tcs)
+        xBound? := s.xBound?.map (HasTextChange.applyTextChanges tcs) }
 
 /-- Cross-slot relational requirement linking distinct `"target"` slots in one
 `TargetSpec` (CR 115.3). -/
@@ -409,6 +421,8 @@ private def renderPlayerTargetBody (ctx : PrintCtx) (pf : PlayerFilter) : String
   | .teammate, .any => if ctx.plural then "teammates" else "teammate"
   | .you, .any => "you"
   | .anyPlayer, .isDefendingPlayer => "defending player"
+  | .opponent, .isActivePlayer => "opponent whose turn it is"
+  | .anyPlayer, .isActivePlayer => "player whose turn it is"
   | .anyPlayer, .isSeat _ | .anyPlayer, .thatPlayer => "that player"
   | rel, p =>
     let head :=
@@ -645,7 +659,7 @@ def targetCount (ts : TargetSpec) : Nat :=
   | [s] =>
     match s.count with
     | .exact n => n
-    | .exactX => 1
+    | .exactX | .upToX => 1
     | .upTo n => n
     | .between lo _ => lo
     | .anyNumber => 1

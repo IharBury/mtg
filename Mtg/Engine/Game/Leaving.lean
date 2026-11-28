@@ -1428,18 +1428,23 @@ def isProposalAbortedByLeave (g : Game) (p : PlayerId) : Bool :=
           src.owner == p ||
             (src.isOnBattlefield && gPreLoss.controlledBy src p) ||
             (src.isOnBattlefield && gPreLoss.controlledBy src prop.caster &&
-              (prop.kind != .turnFaceUp || (gPreLoss.unmaskedCopiableValues src).morph.isSome) &&
+              (prop.kind != .turnFaceUp ||
+                (gPreLoss.unmaskedCopiableValues src).morph.isSome ||
+                (src.status.manifested &&
+                  (gPreLoss.unmaskedCopiableValues src).types.contains .creature)) &&
               match gAfterLeave.findObject? src.id with
               | none => true
               | some srcAfter =>
                 !srcAfter.isOnBattlefield ||
                   gAfterLeave.effectiveController? srcAfter != some prop.caster ||
                   (prop.kind == .turnFaceUp &&
-                    !(gAfterLeave.unmaskedCopiableValues srcAfter).morph.isSome))))
+                    !((gAfterLeave.unmaskedCopiableValues srcAfter).morph.isSome ||
+                      (srcAfter.status.manifested &&
+                        (gAfterLeave.unmaskedCopiableValues srcAfter).types.contains .creature))))))
 
 def isProposalPromptFor (caster : PlayerId) : Pending → Bool
   | .chooseMode q | .chooseTargets q | .activateManaAbilities q | .chooseX q
-  | .chooseAdditionalCost q | .chooseKicker q | .chooseGift q
+  | .chooseAdditionalCost q | .chooseKicker q | .chooseRepeatableCost q _ | .chooseGift q
   | .chooseTeamwork q | .chooseTeamworkCreatures q _
   | .sacrificePermanent q _ | .discardForAdditionalCost q
   | .resolutionChoice q (.costPicks ..) | .resolutionChoice q (.crew ..)
@@ -2218,7 +2223,7 @@ def redirectPendingAfterLeave (g : Game) (p : PlayerId)
           (clearPending g).chainPendingReplacement (.finishPostStep (.resumeChooseTargetsAfterLeave q))
       (g, .none)
   | .activateManaAbilities q | .chooseX q
-  | .chooseAdditionalCost q | .chooseKicker q | .chooseGift q
+  | .chooseAdditionalCost q | .chooseKicker q | .chooseRepeatableCost q _ | .chooseGift q
   | .chooseTeamwork q =>
     if q == p || abortedProp ||
         !g.proposedSpell.any (fun prop => prop.caster == q && (g.findObject? prop.spellId).isSome) then
@@ -3257,6 +3262,7 @@ def replacementChoiceValid (g : Game) (q : PlayerId) (choices : Array Replacemen
         c.grantor.all (fun gid => (g.findObject? gid).isSome) &&
         match c.kind with
         | .entersUntappedBehold boId _ => (g.findObject? boId).isSome
+        | .entersUntappedRevealHand revId => (g.findObject? revId).isSome
         | .entersAsCopyCreatureUntilEot cid => (g.findObject? cid).isSome
         | .asEntersAttachAura hid => (g.findObject? hid).any (·.isOnBattlefield)
         | _ => true
@@ -4610,8 +4616,11 @@ def emptyManaPools (g : Game) : Game :=
                         cond?.all (EvalExpr.evalCondition g env) &&
                           EvalExpr.matchesPlayerFilter g env who pl.id
                       | _ => false
-            let units := pl.manaPool.toUnits
-            if colorless then
+            let units :=
+              if g.step == .cleanup then pl.manaPool.toUnits
+              else pl.manaPool.toUnits.filter (fun u => !u.keepUntilEndOfTurn)
+            if units.isEmpty then pure ()
+            else if colorless then
               g := g.record (GameEvent.manaEmptied g.turnNumber pl.id units true (cause := cause))
               g := g.logMsg s!"{pl.name}'s unspent mana becomes colorless"
             else

@@ -1285,8 +1285,8 @@ private partial def beginTurnAfterStartExpiryRecipient? (g : Game) : Option Play
 
 private partial def advanceAfterStepEndedRecipient? (g : Game) : Option PlayerId :=
   if g.over || g.livingPlayers.isEmpty then none
-  else if g.step == .endOfCombat && g.additionalCombatPhases > 0 then
-    let gClean := drainProbePausedStep (g.recordPhaseEnded .combat)
+  else if g.nextStepIsExtraCombat then
+    let gClean := drainProbePausedStep (g.recordPhaseEnded g.step.phase)
     if gClean.over || gClean.livingPlayers.isEmpty || gClean.pending != .none ||
         gClean.pendingReplacement.isSome then none
     else beginStepContRecipient? gClean .beginningOfCombat
@@ -1353,8 +1353,8 @@ private partial def advanceStepRecipient? (g : Game) : Option PlayerId :=
           if gClean.over || gClean.livingPlayers.isEmpty || gClean.pending != .none ||
               gClean.pendingReplacement.isSome then none
           else beginStepContRecipient? gClean .combatDamage
-        else if g.step == .endOfCombat && g.additionalCombatPhases > 0 then
-          let g1 := drainProbePausedStep (g.recordStepEnded .endOfCombat)
+        else if g.nextStepIsExtraCombat then
+          let g1 := drainProbePausedStep (g.recordStepEnded g.step)
           if g1.over || g1.livingPlayers.isEmpty || g1.pending != .none ||
               g1.pendingReplacement.isSome then none
           else advanceAfterStepEndedRecipient? g1
@@ -1901,7 +1901,7 @@ private partial def probeRestorePendingCore (g : Game) (hasQueuedPending : Bool)
         .paused (probeOpenPromptWith gCur curPopped? curP) hasQueuedPending true
       else reverseOrPopped gCur
     | .activateManaAbilities caster | .chooseX caster
-    | .chooseAdditionalCost caster | .chooseKicker caster
+    | .chooseAdditionalCost caster | .chooseKicker caster | .chooseRepeatableCost caster _
     | .chooseGift caster | .chooseTeamwork caster =>
       if !gCur.over && gCur.stillInGame caster &&
           gCur.proposedSpell.any (fun prop =>
@@ -2766,7 +2766,7 @@ private partial def advanceProbeOnResumeCore (g : Game) (hasQueuedPending : Bool
     else { game := g, hasQueuedPending }
   | .finishPostStep .advanceAfterStepEnded =>
     let gR := drainProbePausedStep g
-    if gR.step == .endOfCombat && gR.additionalCombatPhases > 0 then
+    if gR.nextStepIsExtraCombat then
       if (advanceAfterStepEndedRecipient? gR).isSome then { game := g, hasQueuedPending := false }
       else { game := g, hasQueuedPending }
     else
@@ -5405,7 +5405,7 @@ partial def continuationGrantsPriority (g : Game) (hasQueuedPending : Bool := fa
     else (beginStepAfterPhaseBeganRecipient? (drainProbePausedStep g) st).isSome
   | .finishPostStep .advanceAfterStepEnded =>
     let gR := drainProbePausedStep g
-    if gR.step == .endOfCombat && gR.additionalCombatPhases > 0 then
+    if gR.nextStepIsExtraCombat then
       (advanceAfterStepEndedRecipient? gR).isSome
     else
       match gR.step.next? with
@@ -5536,7 +5536,7 @@ partial def continuationSettlesControlFlow (g : Game) (hasQueuedPending : Bool :
       | .finishPostStep .advanceAfterStepEnded =>
         let gR := drainProbePausedStep g
         if gR.over then true
-        else if gR.step == .endOfCombat && gR.additionalCombatPhases > 0 then
+        else if gR.nextStepIsExtraCombat then
           !gR.livingPlayers.isEmpty
         else
           match gR.step.next? with
@@ -7124,6 +7124,7 @@ private partial def hasNestedManaAbilityPostStep (gCur : Game) (curPr : PendingR
     | .chooseX ..
     | .chooseAdditionalCost ..
     | .chooseKicker ..
+    | .chooseRepeatableCost ..
     | .chooseGift ..
     | .chooseTeamwork ..
     | .chooseMode ..
@@ -7212,6 +7213,7 @@ private partial def stepCanReverseProposal (origPr : PendingReplacement) (gCur :
     | .restorePending (.chooseX ..) popOuter _ _ rewindProposal
     | .restorePending (.chooseAdditionalCost ..) popOuter _ _ rewindProposal
     | .restorePending (.chooseKicker ..) popOuter _ _ rewindProposal
+    | .restorePending (.chooseRepeatableCost ..) popOuter _ _ rewindProposal
     | .restorePending (.chooseGift ..) popOuter _ _ rewindProposal
     | .restorePending (.chooseTeamwork ..) popOuter _ _ rewindProposal
     | .restorePending (.chooseMode ..) popOuter _ _ rewindProposal
@@ -7893,7 +7895,7 @@ partial def resumePendingReplacementCore (g : Game) (pr : PendingReplacement)
       if g.proposalCostPromptStillPayable caster p then openPrompt g
       else reverseOrResumePopped g
     | .activateManaAbilities caster | .chooseX caster
-    | .chooseAdditionalCost caster | .chooseKicker caster
+    | .chooseAdditionalCost caster | .chooseKicker caster | .chooseRepeatableCost caster _
     | .chooseGift caster | .chooseTeamwork caster =>
       if !g.over && g.stillInGame caster &&
           g.proposedSpell.any (fun prop =>
@@ -8934,8 +8936,8 @@ partial def runPostStep (g : Game) (step : PostStep)
   | .startNextTurnAndBegin =>
     g.startNextTurnAndBegin
   | .advanceAfterStepEnded =>
-    if g.step == .endOfCombat && g.additionalCombatPhases > 0 then
-      let g := g.recordPhaseEnded .combat
+    if g.nextStepIsExtraCombat then
+      let g := g.recordPhaseEnded g.step.phase
       if let .chooseReplacement .. := g.pending then
         g.chainPendingReplacement (.beginStepCont .beginningOfCombat)
       else
@@ -9773,6 +9775,9 @@ partial def beginResolutionCastTargets (g : Game) (p : PlayerId) (prop : Propose
   else if needsKicker then
     g.change (.pending (.chooseKicker p))
       |>.logMsg s!"{(g.player p).name} may kick the spell (CR 702.33 / 601.2b)"
+  else if let some tag := nextRepeatableCostTag? kwFace prop then
+    g.change (.pending (.chooseRepeatableCost p tag))
+      |>.logMsg s!"{(g.player p).name} may announce how many times to pay the additional cost (CR 601.2b)"
   else if kwFace.hasGift && !prop.giftAnnounced then
     g.change (.pending (.chooseGift p))
       |>.logMsg s!"{(g.player p).name} may promise a gift (CR 702.174)"
@@ -10217,6 +10222,9 @@ partial def afterAdditionalCostAnnounced (g : Game) : Game :=
     if needsKicker then
       (g.change (.pending (.chooseKicker p))).logMsg
         s!"{(g.player p).name} may kick the spell (CR 702.33 / 601.2b)"
+    else if let some tag := nextRepeatableCostTag? kwFace prop then
+      (g.change (.pending (.chooseRepeatableCost p tag))).logMsg
+        s!"{(g.player p).name} may announce how many times to pay the additional cost (CR 601.2b)"
     else if kwFace.hasGift && !prop.giftAnnounced then
       (g.change (.pending (.chooseGift p))).logMsg
         s!"{(g.player p).name} may promise a gift (CR 702.174)"
@@ -10271,6 +10279,9 @@ partial def afterModesChosen (g : Game) (p : PlayerId) : Game :=
     else if needsKicker then
       (g.change (.pending (.chooseKicker p))).logMsg
         s!"{(g.player p).name} may kick the spell (CR 702.33 / 601.2b)"
+    else if let some tag := nextRepeatableCostTag? kwFace prop then
+      (g.change (.pending (.chooseRepeatableCost p tag))).logMsg
+        s!"{(g.player p).name} may announce how many times to pay the additional cost (CR 601.2b)"
     else if kwFace.hasGift && !prop.giftAnnounced then
       (g.change (.pending (.chooseGift p))).logMsg s!"{(g.player p).name} may promise a gift (CR 702.174)"
     else if kwFace.teamwork.isSome && !prop.teamworkAnnounced then
@@ -10375,7 +10386,10 @@ def afterOptionalAdditionalCost (g : Game) (p : PlayerId) : Game :=
   match g.proposedSpell, g.proposedSpell.bind (fun prop => g.findObject? prop.spellId) with
   | some prop, some spell =>
     let kwFace := { g.baseCard spell with keywords := g.proposedSpellKeywords prop spell }
-    if kwFace.hasGift && !prop.giftAnnounced then
+    if let some tag := nextRepeatableCostTag? kwFace prop then
+      let g := g.change (.pending (.chooseRepeatableCost p tag))
+      g.logMsg s!"{(g.player p).name} may announce how many times to pay the additional cost (CR 601.2b)"
+    else if kwFace.hasGift && !prop.giftAnnounced then
       let g := g.change (.pending (.chooseGift p))
       g.logMsg s!"{(g.player p).name} may promise a gift (CR 702.174)"
     else if kwFace.teamwork.isSome && !prop.teamworkAnnounced then
@@ -10384,6 +10398,26 @@ def afterOptionalAdditionalCost (g : Game) (p : PlayerId) : Game :=
     else
       g.afterAdditionalCostAnnounced
   | _, _ => g
+
+def announceRepeatableCost (g : Game) (p : PlayerId) (times : Nat) : Except String Game := do
+  match g.pending with
+  | .chooseRepeatableCost caster tag =>
+    if caster != p then
+      throw s!"Only {(g.player caster).name} may announce this additional cost"
+    let g ← g.applyRepeatableCostToProposed tag times
+    let label :=
+      match tag with
+      | .multikicker => "multikicker"
+      | .squad => "squad"
+      | .replicate => "replicate"
+      | _ => "additional cost"
+    let g :=
+      if times == 0 then
+        g.logMsg s!"{(g.player p).name} chooses not to pay {label}"
+      else
+        g.logMsg s!"{(g.player p).name} pays {label} {times} time(s)"
+    return g.afterOptionalAdditionalCost p
+  | _ => throw "Not time to announce a repeatable additional cost"
 
 def announceKicker (g : Game) (p : PlayerId) (kick : Bool) : Except String Game := do
   match g.pending with
@@ -11913,6 +11947,16 @@ def chooseReplacement (g : Game) (p : PlayerId) (id : ReplacementId) : Except St
             else g
           g.record (GameEvent.beheld g.turnNumber chooser subtype (cause := cause))
         pure (g.logMsg s!"{(g.player chooser).name} beholds a {subtype}")
+      | .entersUntappedRevealHand revId =>
+        let okHand :=
+          (g.player chooser).hand.contains revId &&
+            (g.findObject? revId).any isDiscardableCard
+        if !okHand then
+          throw s!"{(g.player chooser).name} cannot reveal that card from hand"
+        let cause := EventCause.costPayment .reveal chooser effectiveId.object
+        let revName := (g.findObject? revId).map g.name |>.getD "a card"
+        let g := g.record (GameEvent.revealed g.turnNumber chooser #[revId] (cause := some cause))
+        pure (g.logMsg s!"{(g.player chooser).name} reveals {revName} from their hand")
       | .asEntersChooseColor col =>
         pure (g.logMsg s!"{(g.player chooser).name} chooses {col.englishName}")
       | .asEntersChooseCreatureType sub =>

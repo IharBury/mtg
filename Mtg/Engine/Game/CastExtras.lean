@@ -250,6 +250,86 @@ def applyKickerToProposed (g : Game) (kick : Bool) : Except String Game := do
         (useImplicitPermissions := false)
     return g.changeProposals #[.kicked true, .kickerAnnounced true, .cost cost]
 
+/-- Multiply a `ManaCost` by `times` (for repeatable additional costs such as
+multikicker CR 702.33c, squad CR 702.157a, and replicate CR 702.56a). -/
+def repeatManaCost (m : ManaCost) (times : Nat) : ManaCost :=
+  if times == 0 then ManaCost.empty
+  else { symbols := (List.replicate times m.symbols.toList).flatten.toArray }
+
+/-- Total mana from all announced repeatable optional additional costs on `prop`
+(`multikicker`, `squad`, `replicate`, plus `additionalGeneric`). -/
+def announcedExtraManaCost (prop : ProposedSpell) (kwFace : CardDef) : ManaCost :=
+  let extraGen := ManaCost.ofGeneric prop.additionalGeneric
+  let kExtra :=
+    if prop.kicked then
+      match kwFace.kicker with
+      | some kc => kc
+      | none =>
+        match kwFace.keywords.findSome? (fun | .multikicker cs => some cs.manaCost | _ => none) with
+        | some mkc => repeatManaCost mkc prop.timesKicked
+        | none => ManaCost.empty
+    else ManaCost.empty
+  let sqExtra :=
+    match kwFace.keywords.findSome? (fun | .squad cs => some cs.manaCost | _ => none) with
+    | some sqc => repeatManaCost sqc prop.timesSquad
+    | none => ManaCost.empty
+  let repExtra :=
+    match kwFace.keywords.findSome? (fun | .replicate cs => some cs.manaCost | _ => none) with
+    | some rpc => repeatManaCost rpc prop.timesReplicate
+    | none => ManaCost.empty
+  ((extraGen.addCost kExtra).addCost sqExtra).addCost repExtra
+
+/-- Announce paying a repeatable optional additional cost (`multikicker`, `squad`,
+or `replicate`) `times` times on the proposed spell (CR 601.2b / 601.2f). -/
+def applyRepeatableCostToProposed (g : Game) (tag : ParamKeywordTag) (times : Nat) :
+    Except String Game := do
+  let some prop := g.proposedSpell | throw "No spell is waiting for an additional cost announcement"
+  let some spell := g.findObject? prop.spellId | throw "The spell left the stack"
+  let rawFace := g.baseCard spell
+  let kwFace := { rawFace with keywords := g.proposedSpellKeywords prop spell }
+  let g :=
+    if times > 0 then
+      let choice : AdditionalCostChoice :=
+        match tag with
+        | .multikicker => .multikicker times
+        | .squad => .squad times
+        | .replicate => .replicate times
+        | _ => .multikicker times
+      g.record (GameEvent.announced g.turnNumber spell.id (costs := #[choice]))
+    else g
+  let prop' : ProposedSpell :=
+    match tag with
+    | .multikicker => { prop with kicked := times > 0, timesKicked := times, kickerAnnounced := true }
+    | .squad => { prop with timesSquad := times, squadAnnounced := true }
+    | .replicate => { prop with timesReplicate := times, replicateAnnounced := true }
+    | _ => prop
+  let preSpell := { spell with
+    id := prop.original.id
+    zone := prop.original.zone
+    exiledBy := prop.original.exiledBy
+    controller := some prop.caster }
+  let effPerm :=
+    prop.origPerm <|>
+      (if prop.alternativeCost && prop.sneakAttacker.isNone && prop.beamMeUpCreature.isNone &&
+          !g.castFromGraveyard spell.id &&
+          !(match prop.original.zone with | .graveyard _ => true | _ => false) then
+        some { player := prop.caster, withoutManaCost := true }
+      else none)
+  let totalExtra := announcedExtraManaCost prop' kwFace
+  let cost :=
+    g.playManaCost preSpell rawFace totalExtra
+      (origPerm := effPerm)
+      (flashback := some (GameEvent.castWithFlashback g.events prop.spellId))
+      (explicitAltCost := prop.sneakAttacker.isSome || prop.beamMeUpCreature.isSome)
+      (useImplicitPermissions := false)
+  let changes : Array ProposalChange :=
+    match tag with
+    | .multikicker => #[.kicked (times > 0), .timesKicked times, .kickerAnnounced true, .cost cost]
+    | .squad => #[.timesSquad times, .squadAnnounced true, .cost cost]
+    | .replicate => #[.timesReplicate times, .replicateAnnounced true, .cost cost]
+    | _ => #[.cost cost]
+  return g.changeProposals changes
+
 /-- Promise a gift to `to`. Cannot promise more than once. -/
 def applyGiftToProposed (g : Game) (to : Option PlayerId) : Except String Game := do
   let some prop := g.proposedSpell | throw "No spell is waiting for a gift"

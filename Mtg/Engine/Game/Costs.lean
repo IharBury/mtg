@@ -120,7 +120,8 @@ private def evalSpellCostMods (g : Game) (card : GameObject) (face : CardDef) (c
       zone := .stack
       controller := some caster
       status := { card.status with faceDown := isFaceDown } }
-  let faceKws := g.currentKeywords spellObj
+  let grantedKws := g.staticSpellKeywordGrants caster spellObj ++ g.matchingNextSpellKeywords caster spellObj
+  let faceKws := KeywordAbility.merge (g.currentKeywords spellObj) grantedKws
   let faceStatics := g.staticAbilities spellObj ++ (KeywordAbility.expandAll faceKws).staticAbilities
   let extractAmt (env : EvalEnv) : CostModification → Option Nat
     | .reduceGeneric amt => if !wantIncrease && !amt.mentionsTarget then some (EvalExpr.evalValue g env amt).toNat else none

@@ -510,6 +510,8 @@ def evalPlayerMetricSingle (g : Game) (env : EvalEnv) (m : PlayerMetric) (p : Pl
   | .unspentMana => Int.ofNat pl.manaPool.total
   | .poisonCounters => Int.ofNat pl.poison
   | .opponentsCount => Int.ofNat (st.livingOpponents p).size
+  | .opponentsAttackedThisTurn => Int.ofNat (st.opponentsAttackedThisTurn p)
+  | .opponentsAttackedThisCombat => Int.ofNat (st.opponentsAttackedThisCombat p)
   | .one => 1
 
 /-- Whether an LKI attacking creature `eo` was attacking alone when it left combat
@@ -679,6 +681,13 @@ partial def evalPlayer (g : Game) (env : EvalEnv) (expr : PlayerExpr) : Array Pl
   | .chosenBy _ _ filter =>
     let legal := evalPlayerFilter g env filter
     env.chosenPlayers.filter legal.contains
+  | .randomPlayer filter =>
+    let legal := evalPlayerFilter g env filter
+    if legal.isEmpty then #[]
+    else
+      let chosen := env.chosenPlayers.filter legal.contains
+      if !chosen.isEmpty then chosen
+      else #[legal[st.events.size % legal.size]!]
 
 /-- Evaluate a `CombatRolePred` against `v` (CR 506 / 508 / 509). -/
 private partial def evalCombatRole (g : Game) (env : EvalEnv) (v : ObjectView)
@@ -744,6 +753,10 @@ partial def evalObjectPred (g : Game) (env : EvalEnv) (v : ObjectView) (pred : O
   | .hasColor (.literal c) => (viewColors st v).contains c
   | .hasColor .chosenOnSource =>
     match (sourceView? g env).bind viewChosenColor? with
+    | some c => (viewColors st v).contains c
+    | none => false
+  | .hasColor (.fromStep sv) =>
+    match (env.stepOutcome? sv).bind (·.chosenColor?) with
     | some c => (viewColors st v).contains c
     | none => false
   | .hasColor .commanderIdentity =>
@@ -1136,6 +1149,16 @@ partial def evalObjects (g : Game) (env : EvalEnv) (expr : ObjectExpr) : Array O
           match st.findObject? eid with
           | some eo => if eo.zone == .exile then a.push (.live eo) else a
           | none => a) acc) #[])
+  | .linkedObjects srcExpr =>
+    let srcs := evalObjects g env srcExpr
+    dedupViews (srcs.foldl (fun acc sv =>
+      match sv.id? with
+      | none => acc
+      | some sid =>
+        (st.allLinkedObjectsOf sid).foldl (fun a lid =>
+          match st.findObject? lid with
+          | some lo => if lo.isOnBattlefield then a.push (.live lo) else a
+          | none => a) acc) #[])
   | .costPaidObjects =>
     if !env.costPaidObjects.isEmpty then
       dedupViews (env.costPaidObjects.filterMap (resolveObjectView? g env))
@@ -1279,7 +1302,7 @@ partial def evalValue (g : Game) (env : EvalEnv) (expr : ValueExpr) : Int :=
             | .generic _ | .x => n) 0
       acc + contrib) 0
     Int.ofNat total
-  | .manaSpent objsExpr =>
+  | .manaSpent objsExpr distinctColors =>
     let oid? :=
       ((evalObjects g env objsExpr)[0]?.bind ObjectView.id?).orElse fun _ =>
         match objsExpr with
@@ -1287,8 +1310,48 @@ partial def evalValue (g : Game) (env : EvalEnv) (expr : ValueExpr) : Int :=
         | .this => env.sourceId
         | _ => none
     match oid? with
-    | some oid => Int.ofNat (manaUnitsSpentOn st.events oid).size
+    | some oid =>
+      let units := manaUnitsSpentOn st.events oid
+      if distinctColors then
+        let cols := units.foldl (fun acc u =>
+          match u.mana with
+          | .colored c => pushUnique acc c
+          | .colorless => acc) #[]
+        Int.ofNat cols.size
+      else
+        Int.ofNat units.size
     | none => 0
+  | .castCount kind objsExpr =>
+    let oid? :=
+      ((evalObjects g env objsExpr)[0]?.bind ObjectView.id?).orElse fun _ =>
+        match objsExpr with
+        | .triggerSubject => env.triggerSubjectId
+        | .this => env.sourceId
+        | _ => none
+    match oid? with
+    | none => 0
+    | some oid =>
+      let n : Nat :=
+        match kind with
+        | .kicked =>
+          let fromEv := GameEvent.timesKicked st.events oid
+          if fromEv > 0 then fromEv
+          else match st.proposedSpell with
+            | some prop => if prop.spellId == oid then max prop.timesKicked (if prop.kicked then 1 else 0) else 0
+            | none => 0
+        | .squad =>
+          let fromEv := GameEvent.timesSquad st.events oid
+          if fromEv > 0 then fromEv
+          else match st.proposedSpell with
+            | some prop => if prop.spellId == oid then prop.timesSquad else 0
+            | none => 0
+        | .replicate =>
+          let fromEv := GameEvent.timesReplicate st.events oid
+          if fromEv > 0 then fromEv
+          else match st.proposedSpell with
+            | some prop => if prop.spellId == oid then prop.timesReplicate else 0
+            | none => 0
+      Int.ofNat n
   | .stepMetric m v =>
     match env.stepOutcome? v with
     | none => 0
@@ -1353,6 +1416,19 @@ def evalCastPred (g : Game) (env : EvalEnv) (pred : CastContextPred) : Bool :=
       match v.id? with
       | some oid => objectCastFrom st.events oid zk (viewIsCopy st v)
       | none => false
+  | .castDuringYourMainPhase ref =>
+    (resolveRefViews g env ref).any fun v =>
+      match v.id? with
+      | some oid =>
+        if viewIsCopy st v then false
+        else
+          GameEvent.castDuringControllersMainPhase st.events oid false ||
+            (match st.proposedSpell with
+             | some prop =>
+               prop.spellId == oid && (st.step == .precombatMain || st.step == .postcombatMain) &&
+                 st.isOnActiveTeam prop.caster
+             | none => false)
+      | none => false
   | .manaSpentMatches mp ref =>
     evalObj ref fun oid =>
       let units := manaUnitsSpentOn st.events oid
@@ -1402,6 +1478,13 @@ def evalEventPatternOnTurn (g : Game) (env : EvalEnv) (targetTurn : Nat)
           return true
       return false
     match pat with
+    | .exerted pred =>
+      anyEventOnTurn fun i e =>
+        match e.change with
+        | .rules (.permanent (.exerted eo actor)) =>
+          (anyPlayer || pids.contains actor) &&
+            evalObjectPred g { env with eventIdx? := some i } (.lki eo) pred
+        | _ => false
     | .permanentEntered pred =>
       anyEventOnTurn fun i e =>
         let eEnv : EvalEnv := { env with eventIdx? := some i }
@@ -1623,6 +1706,10 @@ def evalDuration (g : Game) (env : EvalEnv) (dur : DurationExpr) : Option Effect
     (evalObjectId? g env obj).map EffectDuration.untilSourceLeaves
   | .whileHasCounter obj k =>
     (evalObjectId? g env obj).map (fun oid => EffectDuration.whileSourceHasCounter oid k)
+  | .whileControlledBy obj who =>
+    match evalObjectId? g env obj, (evalPlayer g env who)[0]? with
+    | some oid, some p => some (.whileControlledBy oid p)
+    | _, _ => none
   | .whileInZone obj z =>
     match evalObjectView? g env obj with
     | some view =>

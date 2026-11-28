@@ -31,6 +31,8 @@ inductive EnterMod where
   | additionalSubtype (sub : CardSubtype)
   | attacking
   | counter (kind : CounterKind) (n : Nat) (entersWith : Bool := true)
+  | manifest
+  | assimilate
 deriving Repr, Inhabited, BEq
 
 /-- Permanent status (CR 110.5) and designations (CR 400.7 / 701.54b). -/
@@ -67,8 +69,12 @@ structure Status where
   chosenColor : Option Color := none
   /-- Card name chosen as this permanent entered (Meddling Mage). -/
   chosenName : Option String := none
-  /-- Face down (morph, CR 702.37). A 2/2 creature with no abilities. -/
+  /-- Face down (morph/manifest, CR 702.37 / 701.40). A 2/2 creature with no abilities. -/
   faceDown : Bool := false
+  /-- Manifested face down (CR 701.40a–b). May be turned face up for its mana cost if it is a creature card. -/
+  manifested : Bool := false
+  /-- Players during whose next untap step this permanent won't untap because they exerted it (CR 701.43a). -/
+  exertedUntilNextUntapOf : Array PlayerId := #[]
   /-- Goaded for as long as this flag remains (CR 701.15b). -/
   goaded : Bool := false
   /-- Players currently goading this permanent (CR 701.15b). -/

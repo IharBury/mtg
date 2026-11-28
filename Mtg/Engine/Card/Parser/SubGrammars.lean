@@ -370,6 +370,8 @@ def parsePlayerExpr? (raw : String) : Option PlayerExpr :=
   | "each opponent" | "opponents" => some (.matching .opponent .any)
   | "each player" | "players" => some (.matching .anyPlayer .any)
   | "each teammate" | "teammates" => some (.matching .teammate .any)
+  | "a random opponent" | "random opponent" => some (.randomPlayer .opponent)
+  | "a random player" | "random player" => some (.randomPlayer .any)
   | _ =>
     if let some pre := dropSuffixCI? s "'s controller" then
       if pre == "target" || pre == "target creature" || pre == "target permanent" then
@@ -419,17 +421,17 @@ def parseSimpleObjectExpr? (raw : String) : Option ObjectExpr :=
 /-- Parse a `SubtypeCategory` from phrases like `"planeswalker types"`, `"creature types"`, etc. -/
 def parseSubtypeCategory? (raw : String) : Option SubtypeCategory :=
   match lower (cleanClause raw) with
-  | "subtypes" => some .any
-  | "artifact types" | "artifact subtypes" => some .artifact
-  | "enchantment types" | "enchantment subtypes" => some .enchantment
-  | "land types" | "land subtypes" => some .land
-  | "basic land types" => some .basicLand
-  | "planeswalker types" | "planeswalker subtypes" => some .planeswalker
-  | "spell types" | "spell subtypes" => some .spell
-  | "creature types" | "creature subtypes" => some .creature
-  | "planar types" => some .planar
-  | "dungeon types" => some .dungeon
-  | "battle types" => some .battle
+  | "subtype" | "subtypes" => some .any
+  | "artifact type" | "artifact types" | "artifact subtype" | "artifact subtypes" => some .artifact
+  | "enchantment type" | "enchantment types" | "enchantment subtype" | "enchantment subtypes" => some .enchantment
+  | "land type" | "land types" | "land subtype" | "land subtypes" => some .land
+  | "basic land type" | "basic land types" => some .basicLand
+  | "planeswalker type" | "planeswalker types" | "planeswalker subtype" | "planeswalker subtypes" => some .planeswalker
+  | "spell type" | "spell types" | "spell subtype" | "spell subtypes" => some .spell
+  | "creature type" | "creature types" | "creature subtype" | "creature subtypes" => some .creature
+  | "planar type" | "planar types" => some .planar
+  | "dungeon type" | "dungeon types" => some .dungeon
+  | "battle type" | "battle types" => some .battle
   | _ => none
 
 /-! ### Mutual Stage-4 Sub-Grammars (`parseNounPhrase`, `parseValueExpr`, `parseCondition`, `parseDuration`) -/
@@ -485,9 +487,11 @@ private partial def parseWithClauseAtom? (raw : String) : Option ObjectPred :=
     (parseStatKind? rest).map (.statParity · .even)
   else if let some pre := dropSuffixCI? s " of the chosen quality" then
     (parseStatKind? pre).map (.statParity · .chosenOnSource)
-  -- Chosen name ("with the chosen name")
+  -- Chosen name ("with the chosen name") / shared name ("with the same name as <obj>")
   else if low == "the chosen name" then
     some (.named .chosenOnSource)
+  else if let some objStr := dropPrefixCI? s "the same name as " then
+    (parseSimpleObjectExpr? objStr).map (.shares .name ·)
   -- Stat bounds ("power or toughness 2 or less", "power 4 or greater", "mana value 3 or less", ...)
   else if let some rest := dropPrefixCI? s "power or toughness " then
     (parseCmpBound? rest).map fun (op, v) =>
@@ -550,8 +554,9 @@ private partial def parseWithClauseAtom? (raw : String) : Option ObjectPred :=
           some (.counterCount (some k) .ge (.const (Int.ofNat n)))
         else none
       | none =>
-        -- Attachment ("<filter> attached to it")
-        if let some attStr := dropSuffixCI? s " attached to it" then
+        -- Attachment (`"<filter> attached to it/them"`)
+        if let some attStr := ((dropSuffixCI? s " attached to it").orElse fun _ =>
+            dropSuffixCI? s " attached to them") then
           (parseNounPhrase attStr).map fun np => .hasAttachment np.filter
         else none
 
@@ -564,6 +569,18 @@ private partial def parseThatClause? (raw : String) : Option ObjectPred :=
     some (.sameAs .this)
   else if low == "is that object" || low == "is that creature" || low == "is that permanent" then
     some (.sameAs .triggerSubject)
+  else if low == "is one of those objects" then
+    some (.sameAs (.stepVar ⟨0⟩))
+  else if low == "isn't permanent you control" || low == "isn't a permanent you control" then
+    some (.not (.controlledBy .you))
+  else if low == "you've put a counter on this turn" ||
+      low == "you've put one or more counters on this turn" ||
+      low == "you put a counter on this turn" ||
+      low == "you put one or more counters on this turn" then
+    some (.receivedCounterThisTurn none (some .you))
+  else if low == "you've put one or more +1/+1 counters on this turn" ||
+      low == "you've put a +1/+1 counter on this turn" then
+    some (.receivedCounterThisTurn (some .plusOnePlusOne) (some .you))
   else if low == "was put there from the battlefield this turn" ||
       low == "were put there from the battlefield this turn" then
     some .putIntoGraveyardFromBattlefieldThisTurn
@@ -640,6 +657,19 @@ private partial def parseObjectExpr? (raw : String) : Option ObjectExpr :=
     match parseObjectExpr? baseStr, parseNounPhrase predStr with
     | some b, some np => some (.filter b np.filter.pred)
     | _, _ => none
+  else if let some (lhsStr, srcStr) := ((splitFirstCI? s " linked with ").orElse fun _ =>
+      splitFirstCI? s " assimilated with ") then
+    match parseObjectExpr? srcStr with
+    | some src =>
+      let ll := lower lhsStr
+      if ll == "objects" || ll == "the objects" || ll == "permanents" || ll == "the permanents" ||
+          ll == "the borg" || ll == "borg" then
+        some (.linkedObjects src)
+      else
+        match parseNounPhrase lhsStr with
+        | some np => some (.filter (.linkedObjects src) np.filter.pred)
+        | none => some (.linkedObjects src)
+    | none => none
   else if let some (lhsStr, srcStr) := splitFirstCI? s " exiled with " then
     match parseObjectExpr? srcStr with
     | some src =>
@@ -657,6 +687,25 @@ private partial def parseObjectExpr? (raw : String) : Option ObjectExpr :=
           else some (.filter (.linkedExile src) cleanPred)
         | none => none
     | none => none
+  else if let some preThisWay := ((dropSuffixCI? s " revealed this way").orElse fun _ =>
+      (dropSuffixCI? s " destroyed this way").orElse fun _ =>
+      (dropSuffixCI? s " exiled this way").orElse fun _ =>
+      (dropSuffixCI? s " discarded this way").orElse fun _ =>
+      dropSuffixCI? s " milled this way") then
+    let pl := lower preThisWay
+    if pl == "cards" || pl == "the cards" || pl == "permanents" || pl == "the permanents" ||
+        pl == "objects" || pl == "the objects" then
+      some (.stepObjects ⟨0⟩)
+    else
+      match parseNounPhrase preThisWay with
+      | some np =>
+        let cleanPred := match np.filter.pred with
+          | .isKind .card => .anyObject
+          | .all ps => ObjectPred.andAll (ps.filter (· != .isKind .card))
+          | other => other
+        if cleanPred == .anyObject then some (.stepObjects ⟨0⟩)
+        else some (.filter (.stepObjects ⟨0⟩) cleanPred)
+      | none => some (.stepObjects ⟨0⟩)
   else if let some rest := dropPrefixCI? s "the top card of " then
     if let some whoStr := dropSuffixCI? rest " library" then
       let whoStr := (dropSuffixCI? whoStr "'s").getD whoStr
@@ -741,6 +790,10 @@ partial def parseNounPhrase (raw : String) : Option ParsedNounPhrase := Id.run d
         if let some p := parseThatClause? rhs then
           extraPreds := #[p] ++ extraPreds; s := lhs; progress := true
     if !progress then
+      if let some (lhs, rhs) := splitFirstCI? s " that " then
+        if let some p := parseThatClause? rhs then
+          extraPreds := #[p] ++ extraPreds; s := lhs; progress := true
+    if !progress then
       if let some (lhs, rhs) := splitLastCI? s " attached to " then
         if !(lower rhs == "it" && (lower lhs).contains " with ") then
           if let some host := parseObjectExpr? rhs then
@@ -818,6 +871,10 @@ partial def parseNounPhrase (raw : String) : Option ParsedNounPhrase := Id.run d
           (fun _ => dropSuffixCI? s " from your hand or graveyard") then
         zones := { zones := #[.hand, .graveyard], owner := .matching .you }
         explicitZone := true; s := pre; progress := true
+      else if let some pre := (dropSuffixCI? s " in that player's hand or graveyard").orElse
+          (fun _ => dropSuffixCI? s " from that player's hand or graveyard") then
+        zones := { zones := #[.hand, .graveyard], owner := .ofPlayer (.triggerPlayer .actor) }
+        explicitZone := true; s := pre; progress := true
       else if let some pre := (dropSuffixCI? s " in your graveyard").orElse
           (fun _ => dropSuffixCI? s " from your graveyard") then
         zones := .yourGraveyard; explicitZone := true; s := pre; progress := true
@@ -877,6 +934,10 @@ partial def parseNounPhrase (raw : String) : Option ParsedNounPhrase := Id.run d
     if !progress && ctrlPreds.isEmpty then
       if let some pre := dropSuffixCI? s " you own and control" then
         ctrlPreds := ctrlPreds.push (.ownedBy .you) |>.push (.controlledBy .you); s := pre; progress := true
+      else if let some pre := dropSuffixCI? s " you already control" then
+        ctrlPreds := ctrlPreds.push (.controlledBy .you); s := pre; progress := true
+      else if let some pre := dropSuffixCI? s " you don't control" then
+        ctrlPreds := ctrlPreds.push (.not (.controlledBy .you)); s := pre; progress := true
       else if let some pre := dropSuffixCI? s " you control" then
         ctrlPreds := ctrlPreds.push (.controlledBy .you); s := pre; progress := true
       else if let some pre := dropSuffixCI? s " an opponent controls" then
@@ -1150,7 +1211,8 @@ partial def parseNounPhrase (raw : String) : Option ParsedNounPhrase := Id.run d
         preds := preds.push (.isToken true); sawAnyNounOrMod := true; idx := idx + 1
       else if tok == "nontoken" then
         preds := preds.push (.isToken false); sawAnyNounOrMod := true; idx := idx + 1
-      else if tok == "commander" then
+      else if tok == "commander" || tok == "commanders" then
+        if tok == "commanders" then sawPluralHead := true
         preds := preds.push .isCommander; sawAnyNounOrMod := true; idx := idx + 1
       else if tok == "goaded" then
         preds := preds.push (.hasDesignation .goaded); sawAnyNounOrMod := true; idx := idx + 1
@@ -1444,8 +1506,31 @@ partial def parseValueExpr (raw : String) : Option ValueExpr := Id.run do
     return some (.playerMetric .unspentMana .you)
   if low == "the number of poison counters you have" then
     return some (.playerMetric .poisonCounters .you)
-  if low == "the number of opponents you have" then
+  if low == "the number of opponents you have" || low == "for each opponent you have" then
     return some (.playerMetric .opponentsCount .you)
+  if low == "the number of opponents you attacked this turn" ||
+      low == "for each opponent you attacked this turn" then
+    return some (.playerMetric .opponentsAttackedThisTurn .you)
+  if low == "the number of opponents you attacked this combat" ||
+      low == "for each opponent you attacked this combat" then
+    return some (.playerMetric .opponentsAttackedThisCombat .you)
+  if low == "the number of colors of mana spent to cast this spell" ||
+      low == "the number of colors of mana spent to cast this permanent" ||
+      low == "the number of colors of mana spent to cast it" then
+    return some (.manaSpent .this true)
+  if low == "the number of times this permanent was kicked" ||
+      low == "the number of times this spell was kicked" ||
+      low == "the number of times it was kicked" ||
+      low == "for each time it was kicked" ||
+      low == "for each time this permanent was kicked" then
+    return some (.castCount .kicked .this)
+  if low == "the number of times this permanent's squad cost was paid" ||
+      low == "the number of times its squad cost was paid" then
+    return some (.castCount .squad .this)
+  if low == "the number of times this spell's replicate cost was paid" ||
+      low == "the number of times this permanent's replicate cost was paid" ||
+      low == "the number of times its replicate cost was paid" then
+    return some (.castCount .replicate .this)
   if let some rest := (dropPrefixCI? s "the amount of life ").orElse
       (fun _ => dropPrefixCI? s "the life ") then
     if let some whoStr := dropSuffixCI? rest " gained this turn" then
@@ -1474,7 +1559,7 @@ partial def parseValueExpr (raw : String) : Option ValueExpr := Id.run do
       match parseStatKind? statStr, parseObjectExpr? objStr with
       | some sk, some objs => return some (.aggregate .countDistinct (.stat sk) objs)
       | _, _ => pure ()
-  if let some rest := dropPrefixCI? s "the number of " then
+  if let some rest := (dropPrefixCI? s "the number of ").orElse (fun _ => dropPrefixCI? s "for each ") then
     if let some (catStr, objStr) := splitFirstCI? rest " among " then
       if let some cat := parseSubtypeCategory? catStr then
         if let some objs := parseObjectExpr? objStr then
@@ -1492,11 +1577,13 @@ partial def parseValueExpr (raw : String) : Option ValueExpr := Id.run do
           if let some objs := parseObjectExpr? tail then
             return some (.binary .divFloor (.aggregate .count .one objs) (.const (Int.ofNat n)))
 
-  -- Counters (`the number of [<kind>] counters on <obj>`).
-  if let some rest := dropPrefixCI? s "the number of counters on " then
+  -- Counters (`the number of [<kind>] counter(s) on <obj>`).
+  if let some rest := (dropPrefixCI? s "the number of counters on ").orElse
+      (fun _ => dropPrefixCI? s "the number of counter on ") then
     return (parseObjectExpr? rest).map (.counterCount none)
-  if let some rest := dropPrefixCI? s "the number of " then
-    if let some (kindStr, objStr) := splitFirstCI? rest " counters on " then
+  if let some rest := (dropPrefixCI? s "the number of ").orElse (fun _ => dropPrefixCI? s "for each ") then
+    if let some (kindStr, objStr) := (splitFirstCI? rest " counters on ").orElse
+        (fun _ => splitFirstCI? rest " counter on ") then
       let ws := (splitWords kindStr).toList.map lower
       match CounterKind.ofPrefix ws, parseObjectExpr? objStr with
       | some (k, n), some obj =>
@@ -1808,12 +1895,24 @@ partial def parseCondition (raw : String) : Option Condition := Id.run do
     return some (.cmp .eq (.playerMetric .librarySize .you) (.const 0))
   if low == "you didn't cast a spell this turn" then
     return some (.not (.turnHistory (.eventOccurredThisTurn .you (.castSpell .anyObject))))
+  if low == "this artifact is untapped" || low == "this permanent is untapped" ||
+      low == "this creature is untapped" || low == "it is untapped" || low == "it's untapped" then
+    return some (.exists (.filter .this (.tapped false)))
+  if low == "it has greater power than this permanent" ||
+      low == "it has greater power than this creature" then
+    return some (.all #[.exists .triggerSubject,
+      .cmp .gt (.objectStat .power .triggerSubject) (.objectStat .power .this)])
   if low == "it has greater power or toughness than this permanent" ||
       low == "it has greater power or toughness than this creature" then
     return some (.all #[.exists .triggerSubject, .any #[
       .cmp .gt (.objectStat .power .triggerSubject) (.objectStat .power .this),
       .cmp .gt (.objectStat .toughness .triggerSubject) (.objectStat .toughness .this)
     ]])
+  if low == "it doesn't have the same name as another creature you control or a creature card in your graveyard" then
+    return some (.not (.any #[
+      .exists (.inZones .battlefield (.all #[.otherThan .triggerSubject, .hasType .creature, .controlledBy .you, .shares .name .triggerSubject])),
+      .exists (.inZones .yourGraveyard (.all #[.hasType .creature, .isKind .card, .shares .name .triggerSubject]))
+    ]))
   if let some rest := dropPrefixCI? s "you have fewer than " then
     if let some nStr := (dropSuffixCI? rest " cards in hand").orElse (fun _ => dropSuffixCI? rest " cards in your hand") then
       if let some n := parseNatWord? nStr then
@@ -1826,6 +1925,8 @@ partial def parseCondition (raw : String) : Option Condition := Id.run do
   if low == "it's night" || low == "it is night" then return some .isNight
   if low == "it's day" || low == "it is day" then return some (.not .isNight)
   if low == "you do" then return some (.stepSucceeded ⟨0⟩)
+  if low == "it's a combat phase" || low == "it is a combat phase" then
+    return some (.duringPhase .combat)
   if let some rest := dropPrefixCI? s "it's the " then
     match parseStepOrPhase? rest with
     | some (.step st) => return some (.duringStep st)
@@ -1851,6 +1952,10 @@ partial def parseCondition (raw : String) : Option Condition := Id.run do
     return some (.playerPred .you .isMonarch)
 
   -- Cast context (CR 400.7d).
+  if low == "you cast this spell during your main phase" ||
+      low == "this spell was cast during your main phase" ||
+      low == "you cast it during your main phase" then
+    return some (.castPred (.castDuringYourMainPhase .this))
   if low == "you cast it" || low == "you cast this spell" || low == "you cast this permanent" ||
       low == "you cast this creature" then
     return some (.all #[.exists .this, .forAll .this .wasCast])
@@ -1910,6 +2015,11 @@ partial def parseCondition (raw : String) : Option Condition := Id.run do
           let npStr := String.intercalate " " (aws.extract 1 aws.size).toList
           if let some np := parseNounPhrase s!"{npStr} you control" then
             return some (.cmp .ge (.aggregate .count .one np.filter.toExpr) v)
+    if let some (cntStr, tailPow) := splitFirstCI? rest " or more " then
+      if let some npStr := dropSuffixCI? tailPow " with different powers" then
+        match parseValueExpr cntStr, parseNounPhrase s!"{npStr} you control" with
+        | some v, some np => return some (.cmp .ge (.aggregate .countDistinct (.stat .power) np.filter.toExpr) v)
+        | _, _ => pure ()
     if let some (cntStr, npStr) := splitFirstCI? rest " or more differently named " then
       match parseValueExpr cntStr, parseNounPhrase s!"{npStr} you control" with
       | some v, some np => return some (.cmp .ge (.aggregate .countDistinct .name np.filter.toExpr) v)
@@ -1989,10 +2099,13 @@ partial def parseCondition (raw : String) : Option Condition := Id.run do
           if let some obj := obj? then
             return some (.cmp .ge (.counterCount kind? obj) (.const (Int.ofNat n)))
 
-  -- Player shortcuts (`you have N or less life`, `you have N or more cards in your graveyard/hand`).
+  -- Player shortcuts (`you have N or less life`, `you have N or more opponents`, `you have N or more cards in your graveyard/hand`).
   if let some rest := dropPrefixCI? s "you have " then
     if lower rest == "no cards in hand" || lower rest == "no cards in your hand" then
       return some (.cmp .eq (.playerMetric .handSize .you) (.const 0))
+    if let some boundStr := dropSuffixCI? rest " opponents" then
+      if let some (op, v) := parseCmpBound? boundStr then
+        return some (.cmp op (.playerMetric .opponentsCount .you) v)
     if let some boundStr := dropSuffixCI? rest " life" then
       if let some (op, v) := parseCmpBound? boundStr then
         return some (.cmp op (.playerMetric .life .you) v)
@@ -2057,6 +2170,11 @@ partial def parseDuration (raw : String) : Option DurationExpr := Id.run do
       match parseObjectExpr? objStr, parseZoneKind? zStr with
       | some obj, some z => return some (.whileInZone obj z)
       | _, _ => pure ()
+    if let some (whoStr, objStr) := (splitFirstCI? rest " control ").orElse
+        (fun _ => splitFirstCI? rest " controls ") then
+      match parsePlayerExpr? whoStr, parseObjectExpr? objStr with
+      | some who, some obj => return some (.whileControlledBy obj who)
+      | _, _ => pure ()
     if let some (objStr, cntStr) := splitFirstCI? rest " has " then
       let cntCore := (dropSuffixCI? cntStr " on it").getD cntStr
       match parseObjectExpr? objStr, CounterKind.matchPhrase ((splitWords cntCore).toList.map lower) with
@@ -2104,7 +2222,7 @@ private def normalizeTargetObjectPred (zones : ZoneSetSpec) (pred : ObjectPred) 
       if updated.length == atoms.size then pred
       else ObjectPred.andAll updated.toArray
 
-/-- Strip a leading target quantifier (`"up to N "`, `"any number of "`, `"lo or hi "`, `"N "`, `"X "`).
+/-- Strip a leading target quantifier (`"up to N "`, `"up to X "`, `"any number of "`, `"lo or hi "`, `"N "`, `"X "`).
 Returns `(count, rest, hasExplicitQuant)`. -/
 private def stripTargetQuantPrefix (s : String) : CountRange × String × Bool := Id.run do
   let toks := splitWords s
@@ -2119,6 +2237,9 @@ private def stripTargetQuantPrefix (s : String) : CountRange × String × Bool :
   if w0 == "up" && toks.size >= 4 && lower toks[1]! == "to" && lower toks[2]! == "that" && lower toks[3]! == "many" then
     let rest := String.intercalate " " (toks.toList.drop 4)
     return (.anyNumber, rest, true)
+  if w0 == "up" && toks.size >= 3 && lower toks[1]! == "to" && lower toks[2]! == "x" then
+    let rest := String.intercalate " " (toks.toList.drop 3)
+    return (.upToX, rest, true)
   if w0 == "up" && toks.size >= 3 && lower toks[1]! == "to" then
     if let some n := parseNatWord? toks[2]! then
       let rest := String.intercalate " " (toks.toList.drop 3)
@@ -2166,7 +2287,7 @@ private def parsePlayerPredClause? (raw : String) : Option PlayerPred := Id.run 
   return none
 
 /-- Parse a player-target phrase after stripping `"target "` (e.g. `"player"`,
-`"opponent"`, `"players"`, `"player who controls an artifact"`). -/
+`"opponent"`, `"players"`, `"player who controls an artifact"`, `"opponent whose turn it is"`). -/
 private def parseTargetPlayerDomain? (raw : String) : Option TargetDomain := Id.run do
   let s := cleanClause raw
   let low := lower s
@@ -2174,6 +2295,10 @@ private def parseTargetPlayerDomain? (raw : String) : Option TargetDomain := Id.
   if low == "opponent" || low == "opponents" then return some (.player .opponent)
   if low == "teammate" || low == "teammates" then return some (.player .teammate)
   if low == "defending player" then return some (.player .defendingPlayer)
+  if low == "opponent whose turn it is" || low == "opponent who is the active player" then
+    return some (.player { relation := .opponent, pred := .isActivePlayer })
+  if low == "player whose turn it is" || low == "player who is the active player" then
+    return some (.player { relation := .anyPlayer, pred := .isActivePlayer })
   if let some (head, predStr) := splitFirstCI? s " who " then
     let rel? : Option PlayerRelation :=
       match lower head with
@@ -2292,8 +2417,11 @@ partial def parseTargetSlot (raw : String) : Option TargetSlot := Id.run do
     -- 4b. Stack abilities (`target activated or triggered ability you control from an artifact source`).
     if let some sd := parseStackAbilityDomain? afterTarget then
       return some (mkSlot sd qCount)
-    -- 4c. Multi-domain unions (`spell or creature`, `permanent or player`,
-    --     `creature or creature card in a graveyard`, `<obj> or player/opponent`).
+    -- 4c. Multi-domain unions (`spell, activated ability, or triggered ability`, `spell or creature`,
+    --     `permanent or player`, `creature or creature card in a graveyard`, `<obj> or player/opponent`).
+    if atLow == "spell, activated ability, or triggered ability" ||
+        atLow == "spell or activated or triggered ability" then
+      return some (mkSlot (.anyOf #[.object .stack .isSpell, .stackAbility .any .anyObject]) qCount)
     if atLow == "spell or creature" || atLow == "spells or creatures" then
       return some (mkSlot TargetDomain.spellOrCreature qCount)
     if atLow == "permanent or player" || atLow == "permanents or players" then
@@ -2308,12 +2436,12 @@ partial def parseTargetSlot (raw : String) : Option TargetSlot := Id.run do
           let pred := normalizeTargetObjectPred np.filter.zones np.filter.pred
           return some (mkSlot (.anyOf #[.object np.filter.zones pred, pd]) qCount)
 
-  -- 4d. `X target <object>` (`Dominion Infiltration`: `CountRange.exactX`).
-  if qCount == .exactX then
+  -- 4d. `X target <object>` / `up to X target <object>` (`CountRange.exactX` / `CountRange.upToX`).
+  if qCount == .exactX || qCount == .upToX then
     if let some np := parseNounPhrase afterQuant then
       if np.isTarget then
         let pred := normalizeTargetObjectPred np.filter.zones np.filter.pred
-        return some (mkSlot (.object np.filter.zones pred) .exactX)
+        return some (mkSlot (.object np.filter.zones pred) qCount)
 
   -- 5. General object target via `parseNounPhrase`.
   let some np := parseNounPhrase s | return none
@@ -2577,7 +2705,8 @@ private def nounQuantToCostCount : NounQuantifier → Option CostCountSpec
   | _ => none
 
 private def parseSacrificePhrase? (raw : String) : Option (CostCountSpec × SelfOrFilter) := Id.run do
-  let s := stripTrailingPeriod (cleanClause raw)
+  let s0 := stripTrailingPeriod (cleanClause raw)
+  let s := (dropSuffixCI? s0 " of their choice").orElse (fun _ => dropSuffixCI? s0 " of your choice") |>.getD s0
   if isSelfObjectPhrase s then
     return some (.exact 1, .self)
   let lowS := lower s
@@ -2860,6 +2989,19 @@ partial def parseCostItem (raw : String) : Option CostItem := Id.run do
           if let some cnt := nounQuantToCostCount np.quantifier then
             return some (.returnToHand cnt (.filter np.filter.pred))
 
+  -- 13. Reveal card(s) from hand (e.g., Snarl reveal lands)
+  if let some rest0 := dropPrefixCI? s "reveal " then
+    let rest := (dropSuffixCI? rest0 " from your hand").getD rest0
+    if let some np := parseNounPhrase rest then
+      if !np.isTarget then
+        if let some cnt := nounQuantToCostCount np.quantifier then
+          let pred :=
+            match np.filter.pred with
+            | .isKind .card => .anyObject
+            | .all ps => ObjectPred.andAll (ps.filter (· != .isKind .card))
+            | other => other
+          return some (.reveal cnt pred)
+
   return none
 
 /-- Parse a compositional `CostSpec` (comma-separated items, `"sacrifice this and ..."`,
@@ -3079,6 +3221,37 @@ def parseKeywordAbility (raw : String) : Option KeywordAbility := Id.run do
       (dropPrefixCI? s "beam me up - ").orElse (fun _ => dropPrefixCI? s "beam me up ")) then
     if let some cost := parseCostSpec rest then
       return some (.beamMeUp cost)
+
+  -- 14c. Squad [cost] / Squad—[cost] (CR 702.157).
+  if let some rest := (dropPrefixCI? s "squad—").orElse (fun _ =>
+      (dropPrefixCI? s "squad - ").orElse (fun _ => dropPrefixCI? s "squad ")) then
+    if let some cost := parseCostSpec rest then
+      return some (.squad cost)
+
+  -- 14d. Multikicker [cost] / Multikicker—[cost] (CR 702.33c).
+  if let some rest := (dropPrefixCI? s "multikicker—").orElse (fun _ =>
+      (dropPrefixCI? s "multikicker - ").orElse (fun _ => dropPrefixCI? s "multikicker ")) then
+    if let some cost := parseCostSpec rest then
+      return some (.multikicker cost)
+
+  -- 14e. Suspend N—[cost] (CR 702.62).
+  if let some rest := dropPrefixCI? s "suspend " then
+    let split? := (splitFirstCI? rest "—").orElse fun _ => splitFirstCI? rest " - "
+    if let some (nStr, costStr) := split? then
+      if let some n := parseNatWord? nStr then
+        if let some cost := parseCostSpec costStr then
+          return some (.suspend n cost)
+
+  -- 14f. Replicate [cost] / Replicate—[cost] (CR 702.56).
+  if let some rest := (dropPrefixCI? s "replicate—").orElse (fun _ =>
+      (dropPrefixCI? s "replicate - ").orElse (fun _ => dropPrefixCI? s "replicate ")) then
+    if let some cost := parseCostSpec rest then
+      return some (.replicate cost)
+
+  -- 14g. Hideaway N (CR 702.75).
+  if let some nStr := dropPrefixCI? lowS "hideaway " then
+    if let some n := parseNatWord? nStr then
+      return some (.hideaway n)
 
   -- 15. Cycling / [Type]cycling [cost] (CR 702.29).
   if let some rest := (dropPrefixCI? s "cycling—").orElse (fun _ =>
@@ -3450,16 +3623,28 @@ def parseManaProductionSpec (sentences : Array String) (cardName : String := "")
   let mut spec? : Option ManaSpec := none
   let mut chooseColorPrefix : Bool := false
   let mut filterPairFormat : Bool := false
+  let mut dontLoseUntilEot : Bool := false
 
   -- Case A: `"Choose a color."` followed by `"Add one mana of that color for each ..."` or `"Add an amount of mana of that color equal to ..."`
   if lower sentences[0]! == "choose a color" && sentences.size ≥ 2 then
-    let s1 := sentences[1]!
+    let s1 := replaceSelfName sentences[1]! cardName "this permanent"
     if let some rest := dropPrefixCI? s1 "add one mana of that color for each " then
       let rLow := lower rest
       if rLow == "different power among creatures you control" then
         spec? := some (.oneOf .anyColor (.aggregate .countDistinct (.stat .power) .creaturesYouControl))
         chooseColorPrefix := true
         idx := 2
+      else if let some (ctrStr, hostStr) := (splitFirstCI? rest " counter on ").orElse
+          (fun _ => splitFirstCI? rest " counters on ") then
+        let ws := (splitWords ctrStr).toList.map lower
+        match CounterKind.ofPrefix ws, parseObjectExpr? hostStr with
+        | some (k, n), some host =>
+          if n == ws.length then
+            spec? := some (.oneOf .anyColor (.counterCount (some k) host))
+            chooseColorPrefix := true
+            idx := 2
+          else return none
+        | _, _ => return none
       else if let some subStr := dropSuffixCI? rest " you control" then
         match CardSubtype.ofOracle? subStr with
         | some sub =>
@@ -3504,6 +3689,9 @@ def parseManaProductionSpec (sentences : Array String) (cardName : String := "")
     let sLow := lower sent
     if let some dmg := parseSelfDamageSentence? sent cardName then
       damageYou := damageYou + dmg
+    else if sLow == "until end of turn, you don't lose this mana as steps and phases end" ||
+        sLow == "you don't lose this mana as steps and phases end until end of turn" then
+      dontLoseUntilEot := true
     else if sLow.startsWith "spend this mana " || sLow.startsWith "this mana can't be spent " ||
         sLow.startsWith "this mana cannot be spent " then
       match ManaSpendRestriction.parseOracle? sent with
@@ -3521,7 +3709,7 @@ def parseManaProductionSpec (sentences : Array String) (cardName : String := "")
       return none
     idx := idx + 1
 
-  return some { spec, restriction, riders, damageYou, chooseColorPrefix, filterPairFormat }
+  return some { spec, restriction, riders, damageYou, chooseColorPrefix, filterPairFormat, dontLoseUntilEot }
 
 /-- Parse a complete Oracle mana-producing activated ability line
 (`"<cost>: Add ... [self-damage.] [Spend this mana ...] [Activate only ...]"`)
@@ -3653,7 +3841,8 @@ private def parsePTBonus? (raw : String) : Option (Int × Int) :=
 private def parseGrantedKeywordsList? (raw : String) : Option (Array KeywordAbility) := Id.run do
   let s := cleanClause raw
   if s.isEmpty then return none
-  let normalized := s.replace ", and " ", " |>.replace " and " ", "
+  let normalized :=
+    (s.replace " and from " ", protection from ").replace ", and " ", " |>.replace " and " ", "
   let parts := normalized.splitOn "," |>.map (·.trimAscii.copy) |>.filter (!·.isEmpty)
   if parts.isEmpty then return none
   let mut out : Array KeywordAbility := #[]
@@ -3816,6 +4005,9 @@ def parseStaticAbilityLine (raw : String) (cardName : String := "") : Option (Ar
     if selfLow.contains "if you've cast a noncreature spell this turn" then
       return some #[StaticAbility.costsLessIfCastNoncreature k]
     if let some (_, eachStr) := splitFirstCI? cleaned " less to cast for each " then
+      if let some v := parseValueExpr ("for each " ++ eachStr) then
+        let amt := if k == 1 then v else ValueExpr.binary .mul (.const (Int.ofNat k)) v
+        return some #[.costModifier none .thisSpell (.reduceGeneric amt)]
       if let some np := parseNounPhrase eachStr then
         let cnt := ValueExpr.aggregate .count .one np.filter.toExpr
         let amt := if k == 1 then cnt else ValueExpr.binary .mul (.const (Int.ofNat k)) cnt
@@ -3882,6 +4074,10 @@ def parseStaticAbilityLine (raw : String) (cardName : String := "") : Option (Ar
       return some #[.ruleModifying none (.play (.castRestriction cond))]
   if selfLow == "you may look at the top card of your library any time" then
     return some #[StaticAbility.mayLookAtTopAnytime]
+  if selfLow == "play with the top card of your library revealed" then
+    return some #[.ruleModifying none (.play (.lookAtTopOfLibrary .you true))]
+  if selfLow == "you may play lands and cast creature spells from the top of your library" then
+    return some #[StaticAbility.mayPlayLandsFromTop, StaticAbility.mayCastCreaturesFromTop]
   if selfLow == "you may cast creature spells from the top of your library" then
     return some #[StaticAbility.mayCastCreaturesFromTop]
   if selfLow == "you may play lands from the top of your library" then
@@ -3943,11 +4139,36 @@ def parseStaticAbilityLine (raw : String) (cardName : String := "") : Option (Ar
     return some #[StaticAbility.opponentsCantGainLife]
   if selfLow == "you don't lose the game for having 0 or less life" then
     return some #[.ruleModifying none (.player (.dontLoseForZeroLife .you))]
+  if selfLow == "players can't activate planeswalkers' loyalty abilities" ||
+      selfLow == "players can't activate loyalty abilities" then
+    return some #[.ruleModifying none (.player (.forbidAbilityActivation .any .loyalty))]
   if let some rest := dropPrefixCI? selfNorm "you can't sacrifice " then
     if let some np := parseNounPhrase rest then
       return some #[.ruleModifying none (.player (.cantSacrifice .you np.filter.pred))]
   if selfLow == "this creature can't attack alone" || selfLow == "this permanent can't attack alone" then
     return some #[.ruleModifying none (.combat (.cantAttackAlone .self))]
+  if let some (subjStr, maxRest) := splitFirstCI? selfNorm " can't be blocked by more than " then
+    let nWord := (splitWords maxRest).getD 0 ""
+    if let some n := parseNatWord? nWord then
+      if isSelfObjectPhrase subjStr then
+        return some #[.ruleModifying none (.combat (.maxBlockers .self n))]
+      else if let some np := parseNounPhrase subjStr then
+        return some #[.ruleModifying none (.combat (.maxBlockers (.matching np.filter) n))]
+  if let some rest := dropPrefixCI? selfNorm "untap all " then
+    if let some scopeStr := dropSuffixCI? rest " during each other player's untap step" then
+      if let some np := parseNounPhrase scopeStr then
+        return some #[.ruleModifying none (.game (.untapDuringOthersUntapStep np.filter))]
+  if let some (subjStr, multRest) := splitFirstCI? selfNorm " stations spacecraft and crews vehicles as though its power were " then
+    let factor? : Option Nat :=
+      match lower multRest with
+      | "doubled" => some 2
+      | "tripled" => some 3
+      | s => (dropPrefixCI? s "multiplied by ").bind parseNatWord?
+    if let some factor := factor? then
+      if isSelfObjectPhrase subjStr then
+        return some #[.ruleModifying none (.game (.crewStationPowerMultiplier .self factor))]
+      else if let some np := parseNounPhrase subjStr then
+        return some #[.ruleModifying none (.game (.crewStationPowerMultiplier (.matching np.filter) factor))]
   if let some rest := dropPrefixCI? selfNorm "you may choose not to untap " then
     if let some subjStr := dropSuffixCI? rest " during your untap step" then
       if isSelfObjectPhrase subjStr then
@@ -3990,6 +4211,15 @@ def parseStaticAbilityLine (raw : String) (cardName : String := "") : Option (Ar
       if let some scStr := dropSuffixCI? rest " to trigger, that ability triggers an additional time" then
         if let some np := parseNounPhrase scStr then
           return some #[.ruleModifying none (.trigger (.extraTrigger np.filter 1 (some (.gainedLife 1))))]
+  if selfLow.startsWith "if " && selfLow.contains " entering causes a triggered ability of " &&
+      selfLow.endsWith " to trigger, that ability triggers an additional time" then
+    if let some rest := dropPrefixCI? selfNorm "if " then
+      if let some (entStr, afterEnt) := splitFirstCI? rest " entering causes a triggered ability of " then
+        if let some scStr := dropSuffixCI? afterEnt " to trigger, that ability triggers an additional time" then
+          match parseNounPhrase entStr, parseNounPhrase scStr with
+          | some entNp, some scNp =>
+            return some #[.ruleModifying none (.trigger (.extraTrigger scNp.filter 1 (some (.permanentEntered entNp.filter.pred))))]
+          | _, _ => pure ()
   if selfLow.contains "you can't lose the game" && selfLow.contains "your opponents can't win the game" then
     return some #[StaticAbility.cantLoseAndOpponentsCantWin]
   if selfLow == "you can't lose the game" then
@@ -4020,6 +4250,20 @@ def parseStaticAbilityLine (raw : String) (cardName : String := "") : Option (Ar
   -- 6. ETB / As-enters / Replacement effects (CR 614 / 615)
   if selfLow == "if you would draw a card, draw two cards instead" then
     return some #[.replacement none (.extraDraw .you 2 false)]
+  if selfLow == "if you would gain life, you gain twice that much life instead" then
+    return some #[.replacement none (.modifyLifeGain .you 0 2)]
+  if let some rest := dropPrefixCI? selfLow "if you would gain life, you gain " then
+    if let some multStr := dropSuffixCI? rest " times that much life instead" then
+      if let some m := parseNatWord? multStr then
+        return some #[.replacement none (.modifyLifeGain .you 0 m)]
+    if let some addStr := dropPrefixCI? rest "that much life plus " then
+      if let some nStr := dropSuffixCI? addStr " instead" then
+        if let some n := parseNatWord? nStr then
+          return some #[.replacement none (.modifyLifeGain .you n 1)]
+  if selfLow.startsWith "if you would draw a card, you " &&
+      selfLow.contains "choose land or nonland and reveal cards from the top of your library until you reveal a card of the chosen kind" then
+    let opt := selfLow.contains "may instead"
+    return some #[.replacement none (.replaceDrawWithRevealUntil .you opt)]
   if let some scopeStr := dropSuffixCI? selfNorm " enter untapped" then
     if let some np := parseNounPhrase scopeStr then
       return some #[.replacement none (.entersUntapped np.filter)]
@@ -4090,14 +4334,20 @@ def parseStaticAbilityLine (raw : String) (cardName : String := "") : Option (Ar
         match splitFirstCI? firstSent ", except " with
         | some (a, b) => (a, some b)
         | none => (firstSent, none)
-      let fClean := ((dropPrefixCI? filterPart "any ").orElse fun _ =>
-        (dropPrefixCI? filterPart "a ").orElse fun _ => dropPrefixCI? filterPart "an ") |>.getD filterPart
-      if let some np := parseNounPhrase fClean then
-        let mods : Array CopyModification :=
-          match excPart? with
-          | some ex => if (lower ex).contains "isn't legendary" then #[.removeSupertype .legendary] else #[]
-          | none => #[]
-        return some #[.replacement none (.asEntersMayCopy np.filter .indefinite mods copyCtrs)]
+      -- Yield complex `, except ...` copy modifications to Stage-4c `AbilityGrammar` (which has `parseCopyModifications? qp`).
+      let simpleExc :=
+        match excPart? with
+        | none => true
+        | some ex =>
+          let el := lower (cleanClause ex)
+          el == "it isn't legendary" || el == "it's not legendary"
+      if simpleExc then
+        let fClean := ((dropPrefixCI? filterPart "any ").orElse fun _ =>
+          (dropPrefixCI? filterPart "a ").orElse fun _ => dropPrefixCI? filterPart "an ") |>.getD filterPart
+        if let some np := parseNounPhrase fClean then
+          let mods : Array CopyModification :=
+            if excPart?.isSome then #[.removeSupertype .legendary] else #[]
+          return some #[.replacement none (.asEntersMayCopy np.filter .indefinite mods copyCtrs)]
   if selfLow.contains "enters tapped" && selfLow.contains " life" &&
       (selfLow.contains "you may pay " || selfLow.contains "unless you pay ") then
     let afterPay? :=
@@ -4113,6 +4363,16 @@ def parseStaticAbilityLine (raw : String) (cardName : String := "") : Option (Ar
       let word := (dropPrefixCI? head "an ").orElse (fun _ => dropPrefixCI? head "a ") |>.getD head
       if let some sub := CardSubtype.ofOracle? word then
         return some #[StaticAbility.entersTappedUnlessBehold sub]
+  if selfLow.contains "you may reveal " && selfLow.contains "from your hand" &&
+      selfLow.contains "if you don't" && selfLow.contains "enters tapped" then
+    if let some (_, afterRev) := splitFirstCI? cleaned "you may reveal " then
+      let head := (afterRev.splitOn ".").headD afterRev |>.trimAscii.copy
+      if let some ci := parseCostItem ("reveal " ++ head) then
+        return some #[.replacement none (.entersTappedUnlessPay (CostSpec.ofItem ci))]
+  if let some (head, unlessRev) := splitFirstCI? selfNorm " enters tapped unless you reveal " then
+    if isSelfObjectPhrase head then
+      if let some ci := parseCostItem ("reveal " ++ unlessRev) then
+        return some #[.replacement none (.entersTappedUnlessPay (CostSpec.ofItem ci))]
   if selfLow == "this land enters tapped. as it enters, choose a color" then
     return some #[StaticAbility.entersTappedChooseColor]
   if let some (head, unlessStr) := splitFirstCI? selfNorm " enters tapped unless " then
@@ -4129,10 +4389,31 @@ def parseStaticAbilityLine (raw : String) (cardName : String := "") : Option (Ar
     return some #[StaticAbility.entersWithHopePerCreature]
   if selfLow.contains "additional +1/+1 counters" && selfLow.contains "toughness" then
     return some #[StaticAbility.othersEnterWithPlusOneEqualToughness]
+  let parseFlexCounterCount? (rawC : String) : Option (ValueExpr × Option CounterKind) :=
+    (match parseCounterPhrase? rawC with
+    | some (.count v, k?) => some (v, k?)
+    | _ => none).orElse fun _ => Id.run do
+      let cNoWord := (dropSuffixCI? rawC " counters").orElse (fun _ => dropSuffixCI? rawC " counter") |>.getD ""
+      if cNoWord.isEmpty then return none
+      let cws := splitWords cNoWord
+      if cws.size < 2 then return none
+      for kLen in #[1, 2] do
+        if cws.size > kLen then
+          let kWords := (cws.extract (cws.size - kLen) cws.size).toList.map lower
+          if let some (k, consumed) := CounterKind.ofPrefix kWords then
+            if consumed == kLen then
+              let cntStr := String.intercalate " " (cws.extract 0 (cws.size - kLen)).toList
+              if let some v := parseValueExpr cntStr then
+                return some (v, some k)
+      return none
   if let some (scopeStr, afterWith) := splitFirstCI? selfNorm " enter with " then
     if !isSelfObjectPhrase scopeStr then
-      let trimmed0 := (dropSuffixCI? afterWith " on them").orElse
-        (fun _ => dropSuffixCI? afterWith " on it") |>.getD afterWith
+      let (ctrBase0, perEach?) :=
+        match splitFirstCI? afterWith " for each " with
+        | some (a, b) => (a, some b)
+        | none => (afterWith, none)
+      let trimmed0 := (dropSuffixCI? ctrBase0 " on them").orElse
+        (fun _ => dropSuffixCI? ctrBase0 " on it") |>.getD ctrBase0
       let isAdd := (lower trimmed0).contains "additional "
       let trimmed := (dropPrefixCI? trimmed0 "an additional ").map ("a " ++ ·)
         |>.orElse (fun _ =>
@@ -4140,22 +4421,37 @@ def parseStaticAbilityLine (raw : String) (cardName : String := "") : Option (Ar
           | some (nStr, rest) => some (nStr ++ " " ++ rest)
           | none => none)
         |>.getD trimmed0
-      match parseNounPhrase scopeStr, parseCounterPhrase? trimmed with
-      | some np, some (.exact n, some kind) =>
-        return some #[.replacement none (.entersWithCounters (.matching np.filter) kind (.const n) isAdd)]
-      | some np, some (.count v, some kind) =>
+      match parseNounPhrase scopeStr, parseFlexCounterCount? trimmed, perEach? with
+      | some np, some (.const n, some kind), some eachStr =>
+        let val? := (parseValueExpr ("the number of " ++ eachStr)).orElse
+          (fun _ => (parseValueExpr ("for each " ++ eachStr)).orElse
+            (fun _ => parseValueExpr eachStr))
+        if let some v := val? then
+          let total := if n == 1 then v else .binary .mul (.const n) v
+          return some #[.replacement none (.entersWithCounters (.matching np.filter) kind total isAdd)]
+      | some np, some (v, some kind), none =>
         return some #[.replacement none (.entersWithCounters (.matching np.filter) kind v isAdd)]
-      | _, _ => pure ()
+      | _, _, _ => pure ()
   if let some (head, afterWith) := splitFirstCI? selfNorm " enters with " then
     if isSelfObjectPhrase head then
-      let trimmed := (dropSuffixCI? afterWith " on it").orElse
-        (fun _ => (dropSuffixCI? afterWith " on him").orElse
-          (fun _ => dropSuffixCI? afterWith " on her")) |>.getD afterWith
-      if let some (cntSpec, some kind) := parseCounterPhrase? trimmed then
-        match cntSpec with
-        | .exact n => return some #[StaticAbility.entersWithCounters kind (.const n)]
-        | .count v => return some #[StaticAbility.entersWithCounters kind v]
-        | _ => pure ()
+      let (ctrBase0, perEach?) :=
+        match splitFirstCI? afterWith " for each " with
+        | some (a, b) => (a, some b)
+        | none => (afterWith, none)
+      let trimmed := (dropSuffixCI? ctrBase0 " on it").orElse
+        (fun _ => (dropSuffixCI? ctrBase0 " on him").orElse
+          (fun _ => dropSuffixCI? ctrBase0 " on her")) |>.getD ctrBase0
+      if let some (cntVal, some kind) := parseFlexCounterCount? trimmed then
+        match cntVal, perEach? with
+        | .const n, some eachStr =>
+          let val? := (parseValueExpr eachStr).orElse
+            (fun _ => (parseValueExpr ("for each " ++ eachStr)).orElse
+              (fun _ => parseValueExpr ("the number of " ++ eachStr)))
+          if let some v := val? then
+            let total := if n == 1 then v else .binary .mul (.const n) v
+            return some #[StaticAbility.entersWithCounters kind total]
+        | v, none => return some #[StaticAbility.entersWithCounters kind v]
+        | _, _ => pure ()
   if selfLow.startsWith "as " && selfLow.contains " enters, choose " then
     if selfLow.endsWith "choose a creature type" then
       return some #[StaticAbility.asEntersChooseCreatureType]
@@ -4264,7 +4560,7 @@ def parseNovelStaticAbilityLine (raw : String) (cardName : String := "") :
     if let some (.protection q) := parseKeywordAbility s!"protection from {qStr}" then
       return some #[.ruleModifying cond? (.player (.protectionFrom .you q))]
 
-  -- Novel spell cost modifiers: `"<type/subtype/supertype> spells you cast / your opponents cast cost {N} less/more to cast"`
+  -- Novel spell cost modifiers: `"<pred> spells you cast / your opponents cast cost {N} less/more to cast"`
   if let some (subjPart, costPart) := (splitFirstCI? body " cost ").orElse
       (fun _ => splitFirstCI? body " costs ") then
     let cLow := lower costPart
@@ -4272,25 +4568,79 @@ def parseNovelStaticAbilityLine (raw : String) (cardName : String := "") :
     let isMore := cLow.contains " more to cast"
     if isLess || isMore then
       if let some n := firstGenericBraceNat? costPart then
+        let cm : CostModification :=
+          if isLess then .reduceGeneric (.const n) else .increaseGeneric (.const n)
+        -- Handle `"of the chosen type"` suffix (`Herald's Horn`: `"Creature spells you cast of the chosen type cost {1} less to cast"`)
+        let (subjMain, extraChosenType) : String × Bool :=
+          match dropSuffixCI? subjPart " of the chosen type" with
+          | some pre => (pre, true)
+          | none => (subjPart, false)
+        let sLow := lower subjMain
         let (caster?, predStr?) : Option PlayerFilter × Option String :=
-          match dropSuffixCI? subjPart " spells you cast" with
-          | some p => (some .you, some p)
-          | none =>
-            match dropSuffixCI? subjPart " spells your opponents cast" with
-            | some p => (some .opponent, some p)
-            | none => (none, none)
-        if let (some caster, some predStr) := (caster?, predStr?) then
+          if sLow == "spells you cast" then (some .you, some "")
+          else if sLow == "spells your opponents cast" then (some .opponent, some "")
+          else
+            match dropSuffixCI? subjMain " spells you cast" with
+            | some p => (some .you, some p)
+            | none =>
+              match dropSuffixCI? subjMain " spells your opponents cast" with
+              | some p => (some .opponent, some p)
+              | none => (none, none)
+        if let (some caster, some predStr0) := (caster?, predStr?) then
+          let (predStr, extraChosenType2) : String × Bool :=
+            match dropSuffixCI? predStr0 " of the chosen type" with
+            | some pre => (pre, true)
+            | none => (predStr0, false)
+          let extraChosenType := extraChosenType || extraChosenType2
           let pLow := lower predStr
-          let spellPred? : Option ObjectPred :=
-            if pLow == "noncreature" then some (.not (.hasType .creature))
-            else if let some ty := CardType.ofOracle? pLow then some (.hasType ty)
-            else if let some sup := Supertype.ofOracle? pLow then some (.hasSupertype sup)
-            else if let some sub := CardSubtype.ofOracle? predStr then some (.hasSubtype (.literal sub))
+          let parseOneSpellPred (w : String) : Option ObjectPred :=
+            let wl := lower (cleanClause w)
+            let wl := (dropSuffixCI? wl " spells").getD ((dropSuffixCI? wl " spell").getD wl)
+            if wl == "noncreature" then some (.not (.hasType .creature))
+            else if let some ty := CardType.ofOracle? wl then some (.hasType ty)
+            else if let some sup := Supertype.ofOracle? wl then some (.hasSupertype sup)
+            else if let some sub := CardSubtype.ofOracle? (cleanClause ((dropSuffixCI? w " spells").getD ((dropSuffixCI? w " spell").getD w))) then
+              some (.hasSubtype (.literal sub))
             else none
-          if let some sp := spellPred? then
-            let cm : CostModification :=
-              if isLess then .reduceGeneric (.const n) else .increaseGeneric (.const n)
+          let basePred? : Option ObjectPred :=
+            if pLow.isEmpty then some .anyObject
+            else if let some p := parseOneSpellPred predStr then some p
+            else if let some (a, b) := splitFirstCI? predStr " and " then
+              match parseOneSpellPred a, parseOneSpellPred b with
+              | some pa, some pb => some (.any #[pa, pb])
+              | _, _ => none
+            else if let some np := parseNounPhrase (predStr ++ " spells") then
+              let sp := match np.filter.pred with
+                | .isKind .spell => .anyObject
+                | .all ps => ObjectPred.andAll (ps.filter (· != .isKind .spell))
+                | other => other
+              some sp
+            else none
+          if let some sp0 := basePred? then
+            let sp :=
+              if extraChosenType then
+                if sp0 == .anyObject then .hasSubtype .chosenOnSource
+                else ObjectPred.andAll #[sp0, .hasSubtype .chosenOnSource]
+              else sp0
             return some #[.costModifier cond? (.spells caster sp) cm]
+
+  -- Novel grant keyword to spells (`"Artifact spells you cast have replicate {2}{U}"`, `Hugh, First of Many`)
+  if let some (subjStr, kwStr) := splitFirstCI? body " have " then
+    if !kwStr.contains '"' then
+      let sLow := lower subjStr
+      let casterPred? : Option (PlayerFilter × ObjectPred) :=
+        if sLow == "spells you cast" then some (.you, .anyObject)
+        else if let some pStr := dropSuffixCI? subjStr " spells you cast" then
+          (parseNounPhrase (pStr ++ " spells")).map fun np =>
+            let sp := match np.filter.pred with
+              | .isKind .spell => .anyObject
+              | .all ps => ObjectPred.andAll (ps.filter (· != .isKind .spell))
+              | other => other
+            (.you, sp)
+        else none
+      if let some (caster, sp) := casterPred? then
+        if let some kw := parseKeywordAbility kwStr then
+          return some #[.ruleModifying cond? (.play (.grantKeywordToSpells caster sp kw false))]
 
   -- Novel CDA: `"this creature's power and toughness are each equal to <valueExpr>"` / `"this creature's power is equal to <valueExpr>"`
   if let some vStr := dropPrefixCI? bLow "this permanent's power and toughness are each equal to " then
@@ -4319,10 +4669,26 @@ def parseNovelStaticAbilityLine (raw : String) (cardName : String := "") :
     else
       (parseNounPhrase subjRaw).map (·.filter)
 
-  -- Case 1: `"<scope> get(s) +P/+T and have/has <keywords>"`
+  -- Case 1: `"<scope> get(s) +P/+T [for each <val> | and are goaded | and have/has <keywords>]"`
   let splitGets? := (splitFirstCI? body " get ").orElse (fun _ => splitFirstCI? body " gets ")
   if let some (subjStr, afterGets) := splitGets? then
     if let some sc := parseScope? subjStr then
+      if let some ptStr := dropSuffixCI? afterGets " and are goaded" then
+        if let some (p, t) := parsePTBonus? ptStr then
+          return some #[
+            .continuous cond? sc (.modifyPT (.const p) (.const t)),
+            .ruleModifying cond? (.combat (.goaded (.matching sc)))
+          ]
+      if let some (ptStr, eachStr) := splitFirstCI? afterGets " for each " then
+        if let some (p, t) := parsePTBonus? ptStr then
+          let val? := (parseValueExpr ("the number of " ++ eachStr)).orElse
+            (fun _ => parseValueExpr ("for each " ++ eachStr))
+          if let some v := val? then
+            let scale (k : Int) : ValueExpr :=
+              if k == 0 then .const 0
+              else if k == 1 then v
+              else .binary .mul (.const k) v
+            return some #[.continuous cond? sc (.modifyPT (scale p) (scale t))]
       let splitAndHas? := (splitFirstCI? afterGets " and have ").orElse
         (fun _ => splitFirstCI? afterGets " and has ")
       match splitAndHas? with
@@ -4333,10 +4699,26 @@ def parseNovelStaticAbilityLine (raw : String) (cardName : String := "") :
         if let some (p, t) := parsePTBonus? afterGets then
           return some #[.continuous cond? sc (.modifyPT (.const p) (.const t))]
 
+  -- Case 1b: `"<scope> are goaded"` / `"<scope> is goaded"`
+  if let some subjStr := (dropSuffixCI? body " are goaded").orElse
+      (fun _ => dropSuffixCI? body " is goaded") then
+    if isSelfObjectPhrase subjStr then
+      return some #[.ruleModifying cond? (.combat (.goaded .self))]
+    else if let some sc := parseScope? subjStr then
+      return some #[.ruleModifying cond? (.combat (.goaded (.matching sc)))]
+
   -- Case 2: `"<scope> have/has <keywords>"`
   let splitHas? := (splitFirstCI? body " have ").orElse (fun _ => splitFirstCI? body " has ")
   if let some (subjStr, kwStr) := splitHas? then
     if !kwStr.contains '"' then
+      -- Handle `"<self> and <scope> have <kws>"` (`K'Vort-Class Raider`: `"During your turn, this Spacecraft and creatures you control have hexproof."`)
+      if let some (s1, s2) := splitFirstCI? subjStr " and " then
+        if isSelfObjectPhrase s1 then
+          if let (some sc2, some kws) := (parseScope? s2, parseGrantedKeywordsList? kwStr) then
+            return some #[
+              .continuous cond? StaticAbility.scopeSelf (.grantKeywords kws),
+              .continuous cond? sc2 (.grantKeywords kws)
+            ]
       if let (some sc, some kws) := (parseScope? subjStr, parseGrantedKeywordsList? kwStr) then
         return some #[.continuous cond? sc (.grantKeywords kws)]
 
@@ -4410,7 +4792,8 @@ private def parseStepClause? (clause : String) : Option TriggerPattern := Id.run
       rest == "the next combat this turn" || rest == "the next combat" then
     return some .stepEachBeginCombat
   if rest == "your end step" || rest == "your next end step" then return some .stepYourEndStep
-  if rest == "each end step" || rest == "the end step" || rest == "the next end step" then
+  if rest == "each end step" || rest == "each player's end step" ||
+      rest == "the end step" || rest == "the next end step" then
     return some .stepEachEndStep
   if rest == "each opponent's end step" then
     return some (.stepBegins .end (.player .opponent))
@@ -4479,8 +4862,8 @@ private partial def parseAtomicTriggerEvent? (clause : String) (cardName : Strin
       if g1 == g2 && l1 == l2 && z1 == z2 then
         return some (.or p1 p2, g1, l1, z1)
 
-  -- Homogeneous `"<ev1> or <ev2>"` (`Orcish Bowmasters`: `"this permanent enters or an opponent draws ..."`, `Danitha`: `"you cast an Equipment spell or you cast a spell that targets ..."`, `U.S.S. Reliant`)
-  for sep in #[" or an opponent ", " or you ", " or a player ", " or this permanent ", " or this creature ", " or this artifact ", " or this spacecraft "] do
+  -- Homogeneous `"<ev1> or <ev2>"` (`Orcish Bowmasters`: `"this permanent enters or an opponent draws ..."`, `Danitha`, `U.S.S. Reliant`, `Janice Rand`)
+  for sep in #[" or an opponent ", " or you ", " or a player ", " or this permanent ", " or this creature ", " or this artifact ", " or this spacecraft ", " or a ", " or an "] do
     if let some (lhs, rhsTail) := splitFirstCI? s sep then
       let rhs := ((dropPrefixCI? sep " or ").getD "") ++ " " ++ rhsTail
       if let (some (p1, g1, l1, z1), some (p2, g2, l2, z2)) :=
@@ -4597,6 +4980,8 @@ private partial def parseAtomicTriggerEvent? (clause : String) (cardName : Strin
       -- Draw card
       if rLow == "draw a card" || rLow == "draws a card" then
         return some (.drawCard who, .perOccurrence, .unlimited, #[.battlefield])
+      if rLow == "draw a card during your turn" || rLow == "draws a card during your turn" then
+        return some (.whenCond (.drawCard who) .isYourTurn, .perOccurrence, .unlimited, #[.battlefield])
       if rLow == "draw a card except the first one they draw in each of their draw steps" ||
           rLow == "draws a card except the first one they draw in each of their draw steps" then
         return some (.drawCard who (exceptFirstDrawStep := true), .perOccurrence, .unlimited, #[.battlefield])
@@ -4616,6 +5001,11 @@ private partial def parseAtomicTriggerEvent? (clause : String) (cardName : Strin
         return some (.discard who .anyObject, .perOccurrence, .unlimited, #[.battlefield])
       if rLow == "discard one or more cards" || rLow == "discards one or more cards" then
         return some (.discard who .anyObject, .oncePerBatch, .unlimited, #[.battlefield])
+      -- Exert (`"you exert <subj>"`)
+      if let some exStr := (dropPrefixCI? rest "exert ").orElse (fun _ => dropPrefixCI? rest "exerts ") then
+        if let some (pred, isBatch) := parseTriggerSubjectPred? exStr cardName then
+          let grp := if isBatch then BatchGrouping.oncePerBatch else .perOccurrence
+          return some (.exerts pred, grp, .unlimited, #[.battlefield])
       -- Player actions
       if rLow == "scry" || rLow == "scries" then
         return some (.playerAction who .scry, .perOccurrence, .unlimited, #[.battlefield])
@@ -4653,6 +5043,18 @@ private partial def parseAtomicTriggerEvent? (clause : String) (cardName : Strin
               if (lower permStr).contains "control" then pred
               else ObjectPred.andAll #[pred, .controlledBy who]
             return some (.activateAbility who fullPred .manaAbility, .perOccurrence, .unlimited, #[.battlefield])
+        if let some (permStr, symStr) := splitFirstCI? tapBody " for " then
+          if let some (mt, "") := parseManaTypeSymbol? symStr then
+            let permLow := lower permStr
+            if permLow == "a permanent" || permLow == "any permanent" then
+              return some (.activateAbility who .anyObject (.tappedForMana (some mt)),
+                .perOccurrence, .unlimited, #[.battlefield])
+            if let some (pred, _) := parseTriggerSubjectPred? permStr cardName then
+              let fullPred :=
+                if permLow.contains "control" then pred
+                else ObjectPred.andAll #[pred, .controlledBy who]
+              return some (.activateAbility who fullPred (.tappedForMana (some mt)),
+                .perOccurrence, .unlimited, #[.battlefield])
       if let some srcStr := (dropPrefixCI? rest "activate a mana ability of ").orElse
           (fun _ => dropPrefixCI? rest "activates a mana ability of ") then
         if let some (pred, _) := parseTriggerSubjectPred? srcStr cardName then
@@ -4772,7 +5174,7 @@ private partial def parseAtomicTriggerEvent? (clause : String) (cardName : Strin
         return some (.damageDealt .anyObject (.object { zones := .battlefield, pred }) combatOnly noncombatOnly duringYourTurn,
           grp, .unlimited, #[.battlefield])
 
-  -- Subject deals damage (`"<subj> deals combat damage to a player [or planeswalker/battle] / to you"`)
+  -- Subject deals damage (`"<subj> deals combat damage to a player [or planeswalker/battle] / to an opponent / to you"`)
   for (sfx, recip, combatOnly) in [
       (" deals combat damage to a player or planeswalker",
         RecipientFilter.playerOrObject .any { zones := .battlefield, pred := .hasType .planeswalker }, true),
@@ -4782,10 +5184,14 @@ private partial def parseAtomicTriggerEvent? (clause : String) (cardName : Strin
         RecipientFilter.playerOrObject .any { zones := .battlefield, pred := .hasType .battle }, true),
       (" deal combat damage to a player or battle",
         RecipientFilter.playerOrObject .any { zones := .battlefield, pred := .hasType .battle }, true),
+      (" deals combat damage to an opponent", RecipientFilter.player .opponent, true),
+      (" deal combat damage to an opponent", RecipientFilter.player .opponent, true),
       (" deals combat damage to you", RecipientFilter.player .you, true),
       (" deal combat damage to you", RecipientFilter.player .you, true),
       (" deals combat damage to a player", RecipientFilter.player .any, true),
       (" deal combat damage to a player", RecipientFilter.player .any, true),
+      (" deals damage to an opponent", RecipientFilter.player .opponent, false),
+      (" deal damage to an opponent", RecipientFilter.player .opponent, false),
       (" deals damage to you", RecipientFilter.player .you, false),
       (" deal damage to you", RecipientFilter.player .you, false),
       (" deals damage to a player", RecipientFilter.player .any, false),
@@ -4795,6 +5201,16 @@ private partial def parseAtomicTriggerEvent? (clause : String) (cardName : Strin
       if let some (pred, isBatch) := parseTriggerSubjectPred? subjStr cardName then
         let grp := if isBatch then (if recip == .player .you then BatchGrouping.oncePerBatch else .perPlayerInBatch) else .perOccurrence
         return some (.damageDealt pred recip combatOnly, grp, .unlimited, #[.battlefield])
+
+  -- `"<subj> blocks <blockedObj>"` (e.g. `"a creature blocks this creature"`)
+  if let some (blkStr, tgtStr) := (splitFirstCI? s " blocks ").orElse
+      (fun _ => splitFirstCI? s " block ") then
+    match parseTriggerSubjectPred? blkStr cardName, parseObjectExpr? tgtStr with
+    | some (pred, isBatch), some blockedObj =>
+      let fullPred := ObjectPred.andAll #[pred, .combatRole (.blockingObject blockedObj)]
+      let grp := if isBatch then BatchGrouping.oncePerBatch else .perOccurrence
+      return some (.blocks fullPred, grp, .unlimited, #[.battlefield])
+    | _, _ => pure ()
 
   -- Combat declarations (`attacks alone`, `attacks a player`, `attacks an opponent`, `attacks you or a planeswalker you control`, `N or more ... attack ...`, `attacks`, `blocks`, `becomes blocked`)
   for (sfx, mkPat) in [
@@ -4867,6 +5283,21 @@ private partial def parseAtomicTriggerEvent? (clause : String) (cardName : Strin
         let grp := if isBatch then BatchGrouping.oncePerBatch else .perOccurrence
         return some (mkPat pred, grp, .unlimited, #[.battlefield])
 
+  -- `"<subj> enters during <step/phase>"` (e.g. `Tuvok, Chief Tactical Officer`)
+  if let some (subjStr, duringRest) := (splitFirstCI? s " enters during ").orElse
+      (fun _ => (splitFirstCI? s " enters the battlefield during ").orElse
+        (fun _ => (splitFirstCI? s " enter during ").orElse
+          (fun _ => splitFirstCI? s " enter the battlefield during "))) then
+    let spStr := (dropPrefixCI? duringRest "the ").getD duringRest
+    match parseTriggerSubjectPred? subjStr cardName, parseStepOrPhase? spStr with
+    | some (pred, isBatch), some (.step st) =>
+      let grp := if isBatch then BatchGrouping.oncePerBatch else .perOccurrence
+      return some (.whenCond (.permanentEnters pred) (.duringStep st), grp, .unlimited, #[.battlefield])
+    | some (pred, isBatch), some (.phase ph) =>
+      let grp := if isBatch then BatchGrouping.oncePerBatch else .perOccurrence
+      return some (.whenCond (.permanentEnters pred) (.duringPhase ph), grp, .unlimited, #[.battlefield])
+    | _, _ => pure ()
+
   -- Zone changes (CR 603.6a, 603.6c, 603.10a, 700.4)
   for (sfx, mkPat) in [
       (" enters untapped", fun p => TriggerPattern.whenCond (.permanentEnters p) (.forAll .this (.tapped false))),
@@ -4927,7 +5358,11 @@ private partial def splitTriggerDisjunctClauses (word : TriggerWord) (s : String
     match splitFirstCI? s " and when " with
     | some (lhs, rhs) =>
       #[(word, lhs)] ++ splitTriggerDisjunctClauses .when rhs
-    | none => #[(word, s)]
+    | none =>
+      match splitFirstCI? s " and at " with
+      | some (lhs, rhs) =>
+        #[(word, lhs)] ++ splitTriggerDisjunctClauses .at rhs
+      | none => #[(word, s)]
 
 /-- Stage-4 compositional trigger-clause parser (CR 603.1 / 603.2 / 603.4).
 Splits `"When/Whenever/At <event> [while <cond>], [if <intervening-if>,] <effect> [limit]"`
@@ -5000,7 +5435,8 @@ def parseTriggerClauses (raw : String) (cardName : String := "") : Array ParsedT
         else
           match splitFirstCI? ifRest ", " with
           | some (condStr, restEff) =>
-            let cond? := (parseStaticCondition? condStr cardName).orElse (fun _ => parseCondition condStr)
+            let condNorm := replaceSelfName condStr cardName "this permanent"
+            let cond? := (parseStaticCondition? condStr cardName).orElse (fun _ => parseCondition condNorm)
             match cond? with
             | some c => (some c, restEff.trimAscii.copy)
             | none => (none, afterComma1.trimAscii.copy)
@@ -5038,7 +5474,7 @@ def parseTriggerClauses (raw : String) (cardName : String := "") : Array ParsedT
     let peelWhile (ev : String) : String × Option Condition :=
       match splitFirstCI? ev " while " with
       | some (evPart, condStr) =>
-        let cond? := (parseStaticCondition? condStr cardName).orElse (fun _ => parseCondition condStr)
+        let cond? := (parseStaticCondition? condStr cardName).orElse (fun _ => parseCondition (replaceSelfName condStr cardName "this permanent"))
         match cond? with
         | some c => (evPart, some c)
         | none => (ev, none)
@@ -5046,7 +5482,7 @@ def parseTriggerClauses (raw : String) (cardName : String := "") : Array ParsedT
 
     -- In `"Whenever a Forest you control enters, if you control at least five other Forests, ..."`,
     -- `"other"` in the intervening `"if"` refers to the entering object (`.triggerSubject`),
-    -- not `this` permanent (CR 603.4, e.g. *Roiling Canopy*).
+    -- not `this` permanent (CR 603.4, e.g. *Roiling Canopy*, *Guardian Project*).
     let predHasThis (p : ObjectPred) : Bool :=
       let rec go : ObjectPred → Bool
         | .sameAs .this => true
@@ -5059,11 +5495,18 @@ def parseTriggerClauses (raw : String) (cardName : String := "") : Array ParsedT
       | .any xs => .any (xs.attach.map fun ⟨x, _⟩ => replaceOtherThisPred x)
       | .not p => .not (replaceOtherThisPred p)
       | other => other
+    let rec replaceOtherThisCond : Condition → Condition
+      | .cmp op (.aggregate agg m (.inZones zs pred)) rhs =>
+        .cmp op (.aggregate agg m (.inZones zs (replaceOtherThisPred pred))) rhs
+      | .exists (.inZones zs pred) => .exists (.inZones zs (replaceOtherThisPred pred))
+      | .not c => .not (replaceOtherThisCond c)
+      | .all cs => .all (cs.attach.map fun ⟨c, _⟩ => replaceOtherThisCond c)
+      | .any cs => .any (cs.attach.map fun ⟨c, _⟩ => replaceOtherThisCond c)
+      | other => other
     let refineInterv (pat : TriggerPattern) (cond? : Option Condition) : Option Condition :=
       match pat, cond? with
-      | .zoneChange subjPred _ _ _ _, some (.cmp op (.aggregate agg m (.inZones zs pred)) rhs) =>
-        if !predHasThis subjPred then
-          some (.cmp op (.aggregate agg m (.inZones zs (replaceOtherThisPred pred))) rhs)
+      | .zoneChange subjPred _ _ _ _, some c =>
+        if !predHasThis subjPred then some (replaceOtherThisCond c)
         else cond?
       | _, _ => cond?
 

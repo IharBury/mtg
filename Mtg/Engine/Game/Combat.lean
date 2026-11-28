@@ -49,10 +49,17 @@ def planeswalkerAttackedByOneAtMost (g : Game) (pw : GameObject) : Bool :=
 
 def declareAttackers (g : Game) (p : PlayerId) (ids : Array ObjectId)
     (defender : Option PlayerId := none) (each : Array (Option PlayerId) := #[])
-    (planeswalkers : Array (Option ObjectId) := #[]) :
+    (planeswalkers : Array (Option ObjectId) := #[])
+    (exertAttackers : Array ObjectId := #[]) :
     Except String Game := do
   if g.pending != .declareAttackers || g.priorityInstead g.activePlayer != p then
     throw "Not time to declare attackers"
+  for exId in exertAttackers do
+    if !ids.contains exId then
+      throw "Can only exert a creature as it is declared as an attacker (CR 701.43d)"
+    let eo := g.object! exId
+    if !g.canExertAsItAttacks eo then
+      throw s!"{g.name eo} cannot be exerted as it attacks (CR 701.43)"
   let g ← g.withBatchM (some (.turnBased .declareAttackers)) fun g => do
     let mut g := g
     let mut decls : Array (EventObject × AttackTarget) := #[]
@@ -90,18 +97,23 @@ def declareAttackers (g : Game) (p : PlayerId) (ids : Array ObjectId)
         match pw? with
         | some pw => pure ((g.controllerOf pw).getD pw.owner)
         | none => g.resolveAttackDestination p want
-      if g.playerCantAttackTarget p dest then
+      if g.playerCantAttackTarget p dest pw?.isSome then
         throw s!"{(g.player p).name} can't attack {(g.player dest).name}"
+      if g.creatureCantAttackDest o dest pw?.isSome then
+        throw s!"{g.name o} can't attack {(g.player dest).name}"
       if pw?.isNone && g.hasFlying o && g.leftoverFlyingRestriction dest then
         throw s!"{g.name o} can't attack {(g.player dest).name}"
-      if !o.status.goadedBy.isEmpty then
+      let goaders := g.effectiveGoadersOf o
+      if !goaders.isEmpty then
         let satisfied :=
-          if pw?.isNone then (o.status.goadedBy.filter (· != dest)).size else 0
+          if pw?.isNone then (goaders.filter (· != dest)).size else 0
         let maxSatisfiable :=
           (g.livingOpponents p).foldl (fun best opp =>
             if g.attackTaxPerCreature opp.id == 0 &&
+                !g.playerCantAttackTarget p opp.id &&
+                !g.creatureCantAttackDest o opp.id false &&
                 !(g.hasFlying o && g.leftoverFlyingRestriction opp.id) then
-              max best (o.status.goadedBy.filter (· != opp.id)).size
+              max best (goaders.filter (· != opp.id)).size
             else best) 0
         if satisfied < maxSatisfiable then
           throw s!"{g.name o} is goaded and must attack a player other than its goader if able (CR 701.15b)"
@@ -118,6 +130,11 @@ def declareAttackers (g : Game) (p : PlayerId) (ids : Array ObjectId)
       let o := g.object! id
       if !g.hasVigilance o then
         g := g.becomeTapped o (cause := some (.turnBased .declareAttackers))
+      if exertAttackers.contains id then
+        let oNow := g.object! id
+        g := g.record (GameEvent.exerted g.turnNumber (g.snapshot oNow) p
+          (cause := .turnBased .declareAttackers))
+        g := g.logMsg s!"{g.player p |>.name} exerts {g.name oNow}"
       g := g.logMsg
         (match pw? with
          | some pw => s!"{g.player p |>.name} attacks {g.name pw} with {g.name o}"
@@ -136,10 +153,14 @@ def declareAttackers (g : Game) (p : PlayerId) (ids : Array ObjectId)
       let onlyBlockedByTomik :=
         !(g.livingOpponents p).any fun pl =>
           (g.attackTaxPerCreature pl.id == 0 &&
+            !g.playerCantAttackTarget p pl.id &&
+            !g.creatureCantAttackDest o pl.id false &&
             !(g.hasFlying o && g.leftoverFlyingRestriction pl.id)) ||
           (g.permanentsOf pl.id).any fun pw =>
             g.isPlaneswalker pw &&
               !(g.cantAttackJace p pw) &&
+              !g.playerCantAttackTarget p pl.id true &&
+              !g.creatureCantAttackDest o pl.id true &&
               !(g.planeswalkerAttackedByOneAtMost pw &&
                 g.battlefield.any (fun a =>
                   a.status.attacking && a.status.attackingPlaneswalker? == some pw.id))

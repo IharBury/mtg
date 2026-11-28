@@ -165,6 +165,7 @@ def summarizeStepOutcome (g : Game) (startIdx : Nat) (eid : EffectId)
         sumPower := if ov.sumPower != 0 then ov.sumPower else out.sumPower
         chosenNumber := if ov.chosenNumber != 0 then ov.chosenNumber else out.chosenNumber
         chosenSubtype? := ov.chosenSubtype?.orElse (fun _ => out.chosenSubtype?)
+        chosenColor? := ov.chosenColor?.orElse (fun _ => out.chosenColor?)
         chosenParity? := ov.chosenParity?.orElse (fun _ => out.chosenParity?)
         chosenKeywords := if ov.chosenKeywords.isEmpty then out.chosenKeywords else ov.chosenKeywords
         succeeded := out.succeeded || ov.succeeded
@@ -196,7 +197,7 @@ def buildLegalTargetSlots (g : Game) (controller : PlayerId) (spec : TargetSpec)
           match slot.count with
           | .exact n | .upTo n => n
           | .between _ hi => hi
-          | .anyNumber | .exactX => targets.size - pos
+          | .anyNumber | .exactX | .upToX => targets.size - pos
       let legal := g.legalTargetsForSlot controller slot sourceId stackSelf
       let isLegalTarget (t : Target) : Bool :=
         legal.contains t ||
@@ -551,6 +552,8 @@ private def enterModsOfMoveMods (mods : MoveMods) : Array EnterMod := Id.run do
   let mut em : Array EnterMod := #[]
   if mods.enterLoseAllAbilities then em := em.push .loseAllAbilities
   if !mods.enterKeywords.isEmpty then em := em.push (.keywords mods.enterKeywords)
+  if mods.enterAsManifest then em := em.push .manifest
+  if mods.assimilateOnEnter then em := em.push .assimilate
   if let some tm := mods.enterTypeMod? then
     for s in tm.subtypes do
       em := em.push (.additionalSubtype s)
@@ -670,7 +673,11 @@ private def moveOneObject (g : Game) (env : EvalEnv) (ctx : InterpCtx) (o : Game
         else
           (finishExileReturnBriefly g ctx dstP o.id oName ok cause, none)
       | none =>
+        let exileCounters : CounterBag := mods.enterCounters.filterMap fun (k, ve) =>
+          let n := (EvalExpr.evalValue g env ve).toNat
+          if n > 0 then some (k, n) else none
         let (g, _) := g.move o.id .exile none
+          (extraEntersWith := exileCounters)
           (faceDown? := if mods.enterFaceDown then some true else none) (cause := some cause)
           (deferPlayFromExileLogs := deferPlayFromExileLogs)
         let g :=
@@ -696,9 +703,17 @@ private def moveOneObject (g : Game) (env : EvalEnv) (ctx : InterpCtx) (o : Game
         (g, none)
   | .battlefield under, _ =>
     let dstP := resolveDestPlayer g env o under
-    let extraCounters : CounterBag := mods.enterCounters.filterMap fun (k, ve) =>
+    let baseCounters : CounterBag := mods.enterCounters.filterMap fun (k, ve) =>
       let n := (EvalExpr.evalValue g env ve).toNat
       if n > 0 then some (k, n) else none
+    let condCounters : CounterBag := mods.enterCountersIf.filterMap fun (pred, k, ve) =>
+      if EvalExpr.evalObjectPred g env (.live o) pred then
+        let n := (EvalExpr.evalValue g env ve).toNat
+        if n > 0 then some (k, n) else none
+      else none
+    let extraCounters0 := condCounters.foldl (fun acc (k, n) => acc.add k n) baseCounters
+    let extraCounters :=
+      if mods.assimilateOnEnter then extraCounters0.add .plusOnePlusOne 1 else extraCounters0
     let returnedAsArtifact :=
       mods.enterTypeMod?.any fun tm => tm.mode == .set && tm.types == #[.artifact]
     let enterMods := enterModsOfMoveMods mods
@@ -1066,8 +1081,8 @@ private def execMoveZone (g : Game) (ctx : InterpCtx) (objs : ObjectExpr) (dest 
         let live :=
           let raw := resolveLiveObjects g env objs
           -- CR 400.7: exiling `.this` from a permanent ability only finds the battlefield permanent;
-          -- returning a discarded land card to the battlefield tapped only finds it in the graveyard.
-          if objs == .this && dest == .exile && verb == .exile then
+          -- a resolving spell exiling itself (e.g. Chronomantic Escape) moves itself from `.stack`.
+          if objs == .this && dest == .exile && verb == .exile && g.resolvingSpell.isNone then
             raw.filter (·.isOnBattlefield)
           else if dest == .battlefield .controller && mods.tapped &&
               (match objs with | .filter (.stepObjects _) (.hasType .land) => true | _ => false) then
@@ -1386,11 +1401,25 @@ private def execCounterOpStep (g : Game) (ctx : InterpCtx)
     match g.findObject? id with
     | none => pure ()
     | some cur =>
-      if cur.isOnBattlefield then
+      let allowExileTime :=
+        cur.zone == .exile &&
+          match mode with | .remove (some .time) _ | .put .time _ => true | _ => false
+      if cur.isOnBattlefield || allowExileTime then
         let env := interpEnv g ctx
         match mode with
         | .put kind countExpr =>
-          let n := (EvalExpr.evalValue g env countExpr).toNat
+          let n :=
+            if kind == .charge && countExpr == .objectStat .power .costPaidObjects && g.hasSubtype cur .spacecraft then
+              let rawPow := EvalExpr.evalValue g env countExpr
+              let costObjs : Array ObjectView := EvalExpr.evalObjects g env .costPaidObjects
+              let mult :=
+                match costObjs[0]? with
+                | some (ObjectView.live c) => g.crewStationPowerMultiplier c
+                | some (ObjectView.lki eo) => g.crewStationPowerMultiplier (lkiEventObjectAsGameObject eo)
+                | none => 1
+              (rawPow * Int.ofNat mult).toNat
+            else
+              (EvalExpr.evalValue g env countExpr).toNat
           if n > 0 then
             if kind == .plusOnePlusOne then
               g := g.addPlusOnePlusOneTo cur n (byPlayer := some ctx.controller) (cause := some cause)
@@ -1572,7 +1601,10 @@ private def execPermanent (g : Game) (ctx : InterpCtx) (op : PermanentOp) : Game
             g.untapPermanentsLoop (live.map (·.id)) (cause := some cause) (logged := true)
               (sourceId := ctx.sourceId)
   | .modifyCounters mode objs choice? =>
-    let live := (resolveLiveObjects g env objs).filter (·.isOnBattlefield)
+    let allowExileTime : Bool :=
+      match mode with | .remove (some .time) _ | .put .time _ => true | _ => false
+    let live := (resolveLiveObjects g env objs).filter fun o =>
+      o.isOnBattlefield || (allowExileTime && o.zone == .exile)
     match choice?, mode with
     | some ch, .remove none _ =>
       let chooser : PlayerId :=
@@ -1604,6 +1636,25 @@ private def execPermanent (g : Game) (ctx : InterpCtx) (op : PermanentOp) : Game
           g.logMsg s!"{(g.player chooser).name} controls no creature with counters"
         else
           g.logMsg "You must remove a counter from a creature you control if you can"
+    | some ch, .put kind countExpr =>
+      let chooser : PlayerId :=
+        match ch.chooser with
+        | .controller | .owner => ctx.controller
+        | .player pe => (EvalExpr.evalPlayer g env pe)[0]?.getD ctx.controller
+      let cands :=
+        match ch.filter? with
+        | some fp => live.filter (fun o => EvalExpr.evalObjectPred g env (.live o) fp)
+        | none => live
+      let (lo, hi) := evalInterpCountRange g env ch.count
+      let n := (EvalExpr.evalValue g env countExpr).toNat
+      if cands.isEmpty || hi == 0 || n == 0 then g
+      else if cands.size ≤ hi && lo == hi then
+        g.withBatch (some cause) fun g =>
+          execCounterOpStep g ctx (cands.map (·.id)) (.put kind (.const (Int.ofNat n))) cause
+      else
+        g.offerCardChoice chooser (cands.map (·.id)) hi (.putCounters kind n lo)
+          s!"{(g.player chooser).name} chooses {hi} permanent(s) to put {kind.countersPhrase n} on"
+          (cause := some cause)
     | _, _ =>
       if live.isEmpty then
         if objs == .this then g.logMsg "The triggered ability's source is no longer in play. No counter is put." else g
@@ -1662,10 +1713,10 @@ private def execPermanent (g : Game) (ctx : InterpCtx) (op : PermanentOp) : Game
         let g := g.record (GameEvent.designation g.turnNumber (g.snapshot o) .harnessed value (cause := cause))
         if value then g.logMsg s!"{g.name o} is harnessed" else g
       | .goaded =>
-        g.record (GameEvent.designation g.turnNumber (g.snapshot o) (.goaded ctx.controller false) value (cause := cause))
+        g.record (GameEvent.designation g.turnNumber (g.snapshot o) (.goaded ctx.controller true) value (cause := cause))
       | .ringBearer =>
         if value then g.setRingBearer ctx.controller (some o.id) (cause := some cause) else g) g
-  | .assimilate objs choice? =>
+  | .assimilate objs choice? linkToSource =>
     -- CR 701.72a–b: Assimilate a permanent on the battlefield (gain control + +1/+1 counter + Borg artifact creature)
     -- or a permanent card in another zone (put onto battlefield under your control with a +1/+1 counter; Borg artifact creature).
     let raw := resolveLiveObjects g env objs
@@ -1697,19 +1748,61 @@ private def execPermanent (g : Game) (ctx : InterpCtx) (op : PermanentOp) : Game
                 match g.findObject? cur.id with
                 | some live => g.addPlusOnePlusOneTo live 1 (byPlayer := some ctx.controller) (cause := some cause)
                 | none => g
+              let g :=
+                if linkToSource then
+                  match ctx.sourceId with
+                  | some sid =>
+                    if (g.findObject? sid).isSome then g.changeObject sid (.pushLinkedObject cur.id) else g
+                  | none => g
+                else g
               g.logMsg s!"{(g.player ctx.controller).name} assimilates {g.name cur}"
             else
               let (g, newId) :=
                 g.move cur.id .battlefield (some ctx.controller)
                   (extraEntersWith := #[(.plusOnePlusOne, 1)])
+                  (enterMods := #[.assimilate])
                   (cause := some cause)
               match g.findObject? newId with
               | some entered =>
                 if entered.isOnBattlefield then
-                  let g := g.createEffect (.layered (.objects #[entered.id]) borgLayer .indefinite) (cause := some cause)
+                  let g :=
+                    if linkToSource then
+                      match ctx.sourceId with
+                      | some sid =>
+                        if (g.findObject? sid).isSome then g.changeObject sid (.pushLinkedObject entered.id) else g
+                      | none => g
+                    else g
                   g.logMsg s!"{(g.player ctx.controller).name} assimilates {g.name entered}"
                 else g
               | none => g) g
+  | .reselectAttackTarget objs optional =>
+    let live := (resolveLiveObjects g env objs).filter fun o =>
+      if !o.isOnBattlefield || !o.status.attacking then false
+      else
+        let attCtrl := (g.controllerOf o).getD o.owner
+        !(g.livingOpponents attCtrl).isEmpty
+    match live[0]? with
+    | none => g
+    | some first =>
+      g.beginResolutionChoice ctx.controller (.reselectAttackTarget (live.map (·.id)) optional (some cause))
+        s!"{(g.player ctx.controller).name} may reselect what {g.name first} is attacking"
+  | .shareKeywords fromScope toObjs kws durExpr =>
+    let dur := (EvalExpr.evalDuration g env durExpr).getD .untilEndOfTurn
+    let sources := (resolveLiveObjects g env fromScope.toExpr).filter (·.isOnBattlefield)
+    let targets := (resolveLiveObjects g env toObjs).filter (·.isOnBattlefield)
+    let toGrant : Array KeywordAbility := Id.run do
+      let mut acc : Array KeywordAbility := #[]
+      for src in sources do
+        for kw in g.currentKeywords src do
+          if kws.any (fun tag => kw.matchesTag tag) && !acc.contains kw then
+            acc := acc.push kw
+      return acc
+    if toGrant.isEmpty || targets.isEmpty then g
+    else
+      g.createEffect
+        (.layered (.objects (targets.map (·.id))) (.abilities { keywords := toGrant } .none) dur)
+        (cause := some cause)
+        |>.logMsg s!"Creatures gain {KeywordAbility.joinedAnd toGrant}"
 
 /-! ### Action Family 4: `damage` -/
 
@@ -2136,6 +2229,10 @@ def finishInspectLibraryRest (g : Game) (p : PlayerId) (restSpec : RestPlacement
   match restSpec with
   | .bottomRandom => g.putRestOnBottomRandom p rest (cause := some cause)
   | .bottomAnyOrder => g.offerBottomAnyOrder p rest (cause := some cause)
+  | .topAnyOrder =>
+    if rest.size ≤ 1 then g
+    else g.beginResolutionChoice p (.orderLibraryTop rest)
+      s!"{(g.player p).name} puts the cards back on top of their library in any order"
   | .shuffleIntoLibrary => g.shuffleThen p .none
   | .graveyard =>
     g.withBatch (some cause) fun g =>
@@ -2206,7 +2303,13 @@ private def execInspectLibrary (g : Game) (env : EvalEnv) (ctx : InterpCtx)
       if looked.isEmpty then (g, some { objects := #[], succeeded := false }, #[])
       else
         match spec.action with
-        | .none => (g, some { objects := looked, succeeded := true }, #[])
+        | .none =>
+          if spec.rest == .topAnyOrder && looked.size > 1 then
+            (g.beginResolutionChoice chooser (.orderLibraryTop looked)
+              s!"{(g.player chooser).name} puts the cards back on top of their library in any order",
+             some { objects := looked, succeeded := true }, #[])
+          else
+            (g, some { objects := looked, succeeded := true }, #[])
         | .moveAll dest mods =>
           let g := g.withBatch (some cause) fun g =>
             execMoveLoopStep g env ctx looked dest .put mods cause
@@ -2617,7 +2720,8 @@ private def execPlayer (g : Game) (ctx : InterpCtx) (op : PlayerOp) :
         if !g.stillInGame p || manaTypes.isEmpty then g
         else
           let units := manaTypes.map fun t =>
-            { mana := t, source := ctx.sourceId, restriction := mp.restriction, riders := mp.allRiders : ManaUnit }
+            { mana := t, source := ctx.sourceId, restriction := mp.restriction,
+              riders := mp.allRiders, keepUntilEndOfTurn := mp.dontLoseUntilEot : ManaUnit }
           let g := g.addManaUnits p units (cause := some cause)
           let g := if mp.damageYou > 0 then g.dealDamageToPlayer p mp.damageYou (source := ctx.sourceId.bind g.damageSourceById?) (cause := some cause) else g
           g.logMsg s!"{(g.player p).name} adds mana ({String.intercalate "" (manaTypes.toList.map toString)})") g
@@ -2779,6 +2883,9 @@ private def execPlayer (g : Game) (ctx : InterpCtx) (op : PlayerOp) :
       | some p0 =>
         let best := living.foldl (fun b pl => if pl.life > b.life then pl else b) p0
         (g, some { players := #[best.id], succeeded := true }, #[])
+    | .color =>
+      (g.beginResolutionChoice chooser .chooseColorForStep
+        s!"{(g.player chooser).name} chooses a color", none, #[])
 
 /-! ### Action Family 7: `turn` -/
 
@@ -2805,11 +2912,59 @@ private def execTurn (g : Game) (ctx : InterpCtx) (op : TurnOp) : Game :=
             ". During that turn, power-up abilities can't be activated."
           | _ => ""
         g.logMsg s!"{whoVerb} an extra turn after this one{suffix}") g
-  | .extraPhase .combat _ =>
+  | .extraPhase .combat afterCurrent afterPhase? followedByMain untapAttackedAtStart =>
     let cause := interpCause g ctx
-    (g.record (GameEvent.extraPhaseAdded g.turnNumber .combat (cause := cause))).logMsg
-      "Attacking creatures untap. After this phase, there is an additional combat phase"
-  | .extraPhase _ _ | .extraStep _ _ => g
+    let isMain := g.step == .precombatMain || g.step == .postcombatMain
+    match afterPhase? with
+    | some ph =>
+      let g := g.record (GameEvent.extraPhaseAdded g.turnNumber .combat (.after ph)
+        (followedByMain := followedByMain) (untapAttackedAtStart := untapAttackedAtStart) (cause := cause))
+      g.logMsg "After the first postcombat main phase this turn, there is an additional combat phase followed by an additional main phase"
+    | none =>
+      if afterCurrent && followedByMain && !isMain then g
+      else
+        let g := g.record (GameEvent.extraPhaseAdded g.turnNumber .combat .current
+          (followedByMain := followedByMain) (untapAttackedAtStart := untapAttackedAtStart) (cause := cause))
+        if followedByMain then
+          g.logMsg "After this main phase, there is an additional combat phase followed by an additional main phase"
+        else
+          g.logMsg "Attacking creatures untap. After this phase, there is an additional combat phase"
+  | .endPhase ph =>
+    if g.step.phase != ph then g
+    else
+      let cause := interpCause g ctx
+      -- CR 725.1: exile every spell and ability on the stack (not countered), remove
+      -- all creatures from combat, expire until-end-of-combat effects, and skip straight
+      -- to the next appropriate phase (postcombat main or next combat).
+      let stackIds := g.stack.reverse.map (·.objectId)
+      let g := stackIds.foldl (fun acc sid =>
+        match acc.findObject? sid with
+        | none => acc
+        | some so =>
+          if so.zone != .stack then acc
+          else if so.isCopy || so.abilityEffect.isSome || so.triggeredAbility.isSome then
+            acc.ceaseToExist sid (cause := some cause)
+          else
+            (acc.move sid .exile none (verb := some .exile) (actor := some ctx.controller)
+              (cause := some cause)).1) g
+      let g := g.battlefield.foldl (fun acc o => acc.removeFromCombat o (cause := some cause)) g
+      let g :=
+        if ph == .combat then
+          g.activeEffects.foldl (fun acc (eid, e) =>
+            match e.duration with
+            | .untilEndOfCombat => acc.expireEffectById eid (cause := some cause)
+            | _ => acc) g
+        else g
+      let nextStep : Step :=
+        if ph == .combat && g.additionalCombatPhases > 0 then .beginningOfCombat
+        else if ph == .combat then .postcombatMain
+        else .end
+      let g := g.record (GameEvent.stepEnded g.turnNumber g.step (cause := some cause))
+      let g := g.record (GameEvent.phaseEnded g.turnNumber ph (cause := some cause))
+      let g := g.record (GameEvent.phaseBegan g.turnNumber nextStep.phase (cause := some cause))
+      let g := g.record (GameEvent.stepped g.turnNumber nextStep g.activePlayer)
+      (g.changes #[.pending .none, .consecutivePasses 0]).logMsg s!"The {ph} phase ends (CR 725)"
+  | .extraPhase _ _ _ _ _ | .extraStep _ _ => g
 
 /-! ### Action Family 8: `stack` -/
 
@@ -3019,6 +3174,10 @@ private def resolveFromStepProtectionQuality (env : EvalEnv) : ProtectionQuality
     match (env.stepOutcome? sv).bind (·.chosenSubtype?) with
     | some sub => .subtype (.literal sub)
     | none => .subtype (.fromStep sv)
+  | .color (.fromStep sv) =>
+    match (env.stepOutcome? sv).bind (·.chosenColor?) with
+    | some col => .color (.literal col)
+    | none => .color (.fromStep sv)
   | .quality pred => .quality (resolveFromStepPred env pred)
   | q => q
 
@@ -3027,6 +3186,10 @@ private def resolveFromStepQualityFilter (env : EvalEnv) : QualityFilter → Qua
     match (env.stepOutcome? sv).bind (·.chosenSubtype?) with
     | some sub => .subtype (.literal sub)
     | none => .subtype (.fromStep sv)
+  | .color (.fromStep sv) =>
+    match (env.stepOutcome? sv).bind (·.chosenColor?) with
+    | some col => .color (.literal col)
+    | none => .color (.fromStep sv)
   | .objectPred pred => .objectPred (resolveFromStepPred env pred)
   | q => q
 
@@ -3203,6 +3366,12 @@ private partial def applyContinuousModToObj (g : Game) (env : EvalEnv) (ctx : In
       | _ =>
         g.createEffect (.layered (.objects #[o.id]) (.abilities { staticAbilities := #[.ruleModifying none rule] } .none) dur)
           (cause := some cause)
+    | .combat (.goaded _) =>
+      g.createEffect (.gameRule (.goaded o.id ctx.controller) dur) (cause := some cause)
+        |>.logMsg s!"{g.name o} is goaded"
+    | .combat (.cantAttackPlayer _ defFilter pw?) =>
+      (EvalExpr.evalPlayerFilter g env defFilter).foldl (fun g defP =>
+        g.createEffect (.gameRule (.cantAttackPlayer o.id defP pw?.isSome) dur) (cause := some cause)) g
     | .game (.cantBecomeUntapped .self) =>
       match dur with
       | .whileSourceOnBattlefield sid =>
@@ -3270,6 +3439,8 @@ private partial def applyRuleMod (g : Game) (env : EvalEnv) (ctx : InterpCtx)
           s!"{(g.player p).name} has hexproof{qualText}{durText}") g
     | .forbidAbilityActivation _ .powerUp =>
       g.createEffect (.gameRule .powerUpsForbidden dur) (cause := some cause)
+    | .forbidAbilityActivation _ .loyalty =>
+      g.createEffect (.gameRule .cantActivateLoyaltyAbilities dur) (cause := some cause)
     | .controlPlayer who =>
       (EvalExpr.evalPlayerFilter g env who).foldl (fun g p =>
         g.setPlayerControl ctx.controller p (onNextTurn := true)) g
@@ -3295,6 +3466,9 @@ private partial def applyRuleMod (g : Game) (env : EvalEnv) (ctx : InterpCtx)
       (EvalExpr.evalPlayerFilter g env who).foldl (fun g p =>
         (g.createEffect (.jaceLoyaltyAtInstantSpeedThisTurn p) (cause := some cause)).logMsg
           s!"Until end of turn, {(g.player p).name} may activate loyalty abilities of planeswalkers they control any time they could cast an instant") g
+    | .grantKeywordToSpells who spellPred kw true =>
+      (EvalExpr.evalPlayerFilter g env who).foldl (fun g p =>
+        g.createEffect (.playerRule p (.nextSpellHasKeyword spellPred kw) dur) (cause := some cause)) g
     | _ => g
   | .combat cr =>
     match cr with
@@ -3319,6 +3493,13 @@ private partial def applyRuleMod (g : Game) (env : EvalEnv) (ctx : InterpCtx)
       attackers.foldl (fun g pid =>
         (g.createEffect (.cantAttackJacesThisTurn pid ctx.controller) (cause := some cause)).logMsg
           s!"{(g.player pid).name}'s creatures can't attack Jaces {(g.player ctx.controller).name} controls this turn") g
+    | .cantAttackPlayer _ defFilter none =>
+      let defs := (EvalExpr.evalPlayerFilter g env defFilter).filter g.stillInGame
+      defs.foldl (fun g defP =>
+        let opps := (g.livingOpponents defP).map (·.id)
+        opps.foldl (fun g opp =>
+          (g.createEffect (.playerRule opp (.cantAttackPlayer (some defP)) dur) (cause := some cause)).logMsg
+            s!"Creatures can't attack {(g.player defP).name}") g) g
     | _ => g
   | .game gr =>
     match gr with
@@ -3366,6 +3547,10 @@ private def execInstallEffect (g : Game) (ctx : InterpCtx) (op : InstallEffectOp
           (g.findObject? sid).any (·.isOnBattlefield)
         | .whileTapped sid =>
           (g.findObject? sid).any (fun o => o.isOnBattlefield && o.status.tapped)
+        | .whileControlledBy sid p =>
+          (g.findObject? sid).any (fun o => o.isOnBattlefield && g.controlledBy o p)
+        | .whileSourceHasCounter sid k =>
+          (g.findObject? sid).any (fun o => o.isOnBattlefield && o.status.counterCount k > 0)
         | _ => true
       if !durStillValid then
         match mod with
@@ -3693,7 +3878,9 @@ private partial def shiftInstrTargetSlots (delta : Nat) : Instruction → Instru
       | .permanent (.turnFaceUp o) => .permanent (.turnFaceUp (shiftObjTargetSlot delta o))
       | .permanent (.phaseOut o u) => .permanent (.phaseOut (shiftObjTargetSlot delta o) u)
       | .permanent (.setDesignation o t v) => .permanent (.setDesignation (shiftObjTargetSlot delta o) t v)
-      | .permanent (.assimilate o ch?) => .permanent (.assimilate (shiftObjTargetSlot delta o) ch?)
+      | .permanent (.assimilate o ch? link) => .permanent (.assimilate (shiftObjTargetSlot delta o) ch? link)
+      | .permanent (.reselectAttackTarget o opt) => .permanent (.reselectAttackTarget (shiftObjTargetSlot delta o) opt)
+      | .permanent (.shareKeywords sc toObjs kws dur) => .permanent (.shareKeywords sc (shiftObjTargetSlot delta toObjs) kws dur)
       | .damage (.deal s r a f) =>
         .damage (.deal (shiftObjTargetSlot delta s) (shiftRecipientTargetSlot delta r) a f)
       | .damage (.fight a b o) =>

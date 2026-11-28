@@ -89,6 +89,16 @@ structure ProposedSpell where
   kicked : Bool := false
   /-- Kicker has been announced (paid or declined). -/
   kickerAnnounced : Bool := false
+  /-- Number of times multikicker was announced on this spell (CR 702.33c). -/
+  timesKicked : Nat := 0
+  /-- Number of times squad was announced on this spell (CR 702.157a). -/
+  timesSquad : Nat := 0
+  /-- Squad has been announced (CR 702.157a). -/
+  squadAnnounced : Bool := false
+  /-- Number of times replicate was announced on this spell (CR 702.56a). -/
+  timesReplicate : Nat := 0
+  /-- Replicate has been announced (CR 702.56a). -/
+  replicateAnnounced : Bool := false
   /-- Opponent chosen for a promised gift, if any. -/
   giftTo : Option PlayerId := none
   /-- Gift has been announced (promised or declined). -/

@@ -64,6 +64,12 @@ structure ProposalCheckpoint where
   delayedTriggers : Array DelayedTrigger := #[]
   extraTurns : Array PlayerId := #[]
   additionalCombatPhases : Nat := 0
+  scheduledPostMainCombats : Array Bool := #[]
+  pendingAfterCurrentMainCombats : Array Bool := #[]
+  pendingExtraMainAfterCombat : Nat := 0
+  firstPostcombatMainEnded : Bool := false
+  regularCombatPending : Bool := true
+  extraCombatUntapAttacked : Bool := false
 deriving Inhabited, BEq
 
 structure Game where
@@ -156,6 +162,20 @@ structure Game where
   extraTurns : Array PlayerId := #[]
   /-- Extra combat phases still to begin after the current combat (Hulk enrage). -/
   additionalCombatPhases : Nat := 0
+  /-- Extra `[combat, main]` pairs scheduled after the first postcombat main phase
+  (CR 500.8, e.g. World at War); each `Bool` records `untapAttackedAtStart`. -/
+  scheduledPostMainCombats : Array Bool := #[]
+  /-- Extra `[combat, main]` pairs scheduled after the current main phase
+  (CR 500.8, e.g. Own the Day); each `Bool` records `untapAttackedAtStart`. -/
+  pendingAfterCurrentMainCombats : Array Bool := #[]
+  /-- Extra main phases owed immediately after the current/upcoming combat phase. -/
+  pendingExtraMainAfterCombat : Nat := 0
+  /-- Set once the turn's first postcombat main phase ends (World at War ruling). -/
+  firstPostcombatMainEnded : Bool := false
+  /-- True until the turn's regular combat phase has begun (CR 505 / 500.8). -/
+  regularCombatPending : Bool := true
+  /-- True when the entering extra combat phase must untap all creatures that attacked this turn. -/
+  extraCombatUntapAttacked : Bool := false
   /-- State changes that happened this game, oldest first (CR 603.2 / 614.1).
   Conditions ask this log whether an action happened. Triggers and
   replacement effects match the same events. A replaced change is not
@@ -237,6 +257,10 @@ def applyChange (o : GameObject) (c : ObjectChange) : GameObject :=
   | .returnToZone v => { o with returnToZone := v }
   | .leaveTriggerExile v => { o with leaveTriggerExile := v }
   | .pushLeaveTriggerExile id => { o with leaveTriggerExile := o.leaveTriggerExile.push id }
+  | .linkedObjects v => { o with linkedObjects := v }
+  | .pushLinkedObject id =>
+    if o.linkedObjects.contains id then o
+    else { o with linkedObjects := o.linkedObjects.push id }
   | .exiledBy v => { o with exiledBy := v }
 
 end GameObject
@@ -265,6 +289,11 @@ def applyChange (p : ProposedSpell) (c : ProposalChange) : ProposedSpell :=
   | .needsDiscardCard v => { p with needsDiscardCard := v }
   | .kicked v => { p with kicked := v }
   | .kickerAnnounced v => { p with kickerAnnounced := v }
+  | .timesKicked n => { p with timesKicked := n, kicked := n > 0 }
+  | .timesSquad n => { p with timesSquad := n }
+  | .squadAnnounced v => { p with squadAnnounced := v }
+  | .timesReplicate n => { p with timesReplicate := n }
+  | .replicateAnnounced v => { p with replicateAnnounced := v }
   | .giftTo v => { p with giftTo := v }
   | .giftAnnounced v => { p with giftAnnounced := v }
   | .teamworkPaid v => { p with teamworkPaid := v }
@@ -291,11 +320,8 @@ def modifyPlayer (g : Game) (p : PlayerId) (f : Player → Player) : Game :=
 def findObject? (g : Game) (id : ObjectId) : Option GameObject :=
   g.objects.find? (fun o => o.id == id)
 
-/-- Whether `d` is currently active in `g` (e.g. `.whileSourceOnBattlefield src`
-requires `src` to be phased in on the battlefield per CR 611.2b / 702.26f,
-whereas `.untilSourceLeaves src` stays active through phasing as long as `src`
-has not left the battlefield per CR 611.2a / 702.26d). -/
-def durationActive (g : Game) (d : EffectDuration) : Bool :=
+/-- Non-control-dependent core of `durationActive` (CR 611.2). -/
+private def durationActiveCore (g : Game) (d : EffectDuration) : Bool :=
   match d with
   | .whileSourceOnBattlefield src =>
     (g.findObject? src).any (·.isOnBattlefield)
@@ -308,6 +334,26 @@ def durationActive (g : Game) (d : EffectDuration) : Bool :=
   | .whileInZone oid z =>
     (g.findObject? oid).any (fun o => o.zone == z)
   | _ => true
+
+/-- Whether `d` is currently active in `g` (e.g. `.whileSourceOnBattlefield src`
+requires `src` to be phased in on the battlefield per CR 611.2b / 702.26f,
+whereas `.untilSourceLeaves src` stays active through phasing as long as `src`
+has not left the battlefield per CR 611.2a / 702.26d). -/
+def durationActive (g : Game) (d : EffectDuration) : Bool :=
+  match d with
+  | .whileControlledBy src ctrl =>
+    match g.findObject? src with
+    | none => false
+    | some o =>
+      if !o.isOnBattlefield then false
+      else
+        let effCtrl := g.activeEffects.foldl (fun cur (_, eff) =>
+          match eff with
+          | .layered (.objects ids) (.control q) d' =>
+            if ids.contains src && g.durationActiveCore d' then some q else cur
+          | _ => cur) o.controller
+        effCtrl == some ctrl
+  | _ => g.durationActiveCore d
 
 /-- Whether an active continuous effect has exactly the payload `eff` (CR 611.2b / 702.26f). -/
 def hasActiveEffect (g : Game) (eff : ContinuousEffectSpec) : Bool :=
@@ -408,7 +454,7 @@ def applyPermanentEvent (g : Game) (e : PermanentEvent) : Game :=
     match findEventIdx? object with
     | some i =>
       let o := g.objects[i]!
-      { g with objects := g.objects.set! i { o with status := { o.status with faceDown := false } } }
+      { g with objects := g.objects.set! i { o with status := { o.status with faceDown := false, manifested := false } } }
     | none => g
   | .turnedFaceDown object =>
     match findEventIdx? object with
@@ -526,6 +572,22 @@ def applyPermanentEvent (g : Game) (e : PermanentEvent) : Game :=
         { g with players := g.players.map fun (pl : Player) =>
             if pl.ringBearerId == some oid then { pl with ringBearerId := none } else pl }
       | _, _, _ => g
+  | .exerted object actor =>
+    match findEventIdx? object with
+    | some i =>
+      let o := g.objects[i]!
+      let ex :=
+        if o.status.exertedUntilNextUntapOf.contains actor then o.status.exertedUntilNextUntapOf
+        else o.status.exertedUntilNextUntapOf.push actor
+      { g with objects := g.objects.set! i { o with status := { o.status with exertedUntilNextUntapOf := ex } } }
+    | none => g
+  | .exertCleared object player =>
+    match findEventIdx? object with
+    | some i =>
+      let o := g.objects[i]!
+      let ex := o.status.exertedUntilNextUntapOf.filter (· != player)
+      { g with objects := g.objects.set! i { o with status := { o.status with exertedUntilNextUntapOf := ex } } }
+    | none => g
 
 /-- Apply one `DamageEvent` in isolation (CR 120.3 / 120.4b). -/
 def applyDamageEvent (g : Game) (e : DamageEvent) : Game :=
@@ -647,6 +709,7 @@ def applyZoneEvent (g : Game) (e : ZoneEvent) : Game :=
       let baseStatus : Status :=
         if toZone == .battlefield then
           { faceDown := faceDown
+            manifested := faceDown && after.manifested
             tapped := after.tapped
             summoningSick := sick
             attacking := after.attacking
@@ -841,7 +904,11 @@ def applyPlayerEvent (g : Game) (e : PlayerEvent) : Game :=
       let pl := g.players[p.idx]
       let pool' : ManaPool :=
         if keptColorless then
-          { units := pl.manaPool.units.map (fun u => { u with mana := .colorless }) }
+          { units := pl.manaPool.units.map (fun u =>
+              if u.keepUntilEndOfTurn && g.step != .cleanup then u
+              else { u with mana := .colorless }) }
+        else if g.step != .cleanup && pl.manaPool.units.any (·.keepUntilEndOfTurn) then
+          { units := pl.manaPool.units.filter (·.keepUntilEndOfTurn) }
         else
           {}
       { g with players := g.players.set! p.idx { pl with manaPool := pool' } }
@@ -1892,6 +1959,8 @@ private def repEffKindIsProspectiveEnter : ReplacementEffectKind → Bool
   | .entersTappedDeclinePayLife
   | .entersUntappedBehold _ _
   | .entersTappedDeclineBehold
+  | .entersUntappedRevealHand _
+  | .entersTappedDeclineRevealHand
   | .asEntersChooseColor _
   | .asEntersChooseCreatureTypePrompt
   | .asEntersChooseCreatureType _
@@ -1922,6 +1991,7 @@ private def repEffKindIsProspectiveEnter : ReplacementEffectKind → Bool
 
 private def repEffKindAnyObjId (pred : ObjectId → Bool) : ReplacementEffectKind → Bool
   | .entersUntappedBehold bid _ => checkValidObjId pred bid
+  | .entersUntappedRevealHand rid => checkValidObjId pred rid
   | .entersAsCopyCreatureUntilEot tid => checkValidObjId pred tid
   | .asEntersAttachAura hid => checkValidObjId pred hid
   | _ => false
@@ -1939,6 +2009,7 @@ private def repKindAnyObjId (pred : ObjectId → Bool)
   | .entersUntappedPayLife oid _
   | .entersTappedDeclinePayLife oid
   | .entersTappedDeclineBehold oid
+  | .entersTappedDeclineRevealHand oid
   | .asEntersChooseColor oid _
   | .asEntersChooseCreatureType oid _
   | .asEntersChooseOdd oid _
@@ -1950,6 +2021,8 @@ private def repKindAnyObjId (pred : ObjectId → Bool)
   | .declineEntersAsCopy oid => checkValidObjId prospectivePred oid
   | .entersUntappedBehold oid bid _ =>
     checkValidObjId prospectivePred oid || checkValidObjId pred bid
+  | .entersUntappedRevealHand oid rid =>
+    checkValidObjId prospectivePred oid || checkValidObjId pred rid
   | .entersAsCopyCreatureUntilEot oid tid =>
     checkValidObjId prospectivePred oid || checkValidObjId pred tid
   | .asEntersAttachAura oid hid =>
@@ -1962,6 +2035,7 @@ private def repKindAnyObjId (pred : ObjectId → Bool)
   | .entersWithExtraCounters oid _ _ => checkValidOptObjId prospectivePred oid
   | .shieldCounterDestroy oid
   | .saveFromDestroyRemoveCounters oid _
+  | .reboundExile oid _
   | .stunCounterUntap oid => checkValidObjId pred oid
   | .modifyCountersPut oid _ _ _ _ _
   | .exileInsteadOfStackLeave oid
@@ -2274,6 +2348,14 @@ private def resolutionChoiceAnyObjId (fc : ResolutionChoice) (pred : ObjectId �
       atgt.any (attackTargetAnyObjId pred) ||
       c.any (eventCauseAnyObjId · pred prospectivePred etbCostProspective?) ||
       checkValidOptObjId pred sid
+  | .orderLibraryTop ids => checkValidObjIds pred ids
+  | .replaceDrawRevealLandOrNonland _ rids _ oc rc =>
+    rids.any (repIdAnyObjId pred · prospectivePred) ||
+      oc.any (eventCauseAnyObjId · pred prospectivePred etbCostProspective?) ||
+      rc.any (eventCauseAnyObjId · pred prospectivePred etbCostProspective?)
+  | .reselectAttackTarget ids _ c =>
+    checkValidObjIds pred ids ||
+      c.any (eventCauseAnyObjId · pred prospectivePred etbCostProspective?)
   | _ => false
 
 private def pendingAnyObjId (p : Pending) (pred : ObjectId → Bool)
@@ -3454,6 +3536,9 @@ private def durationActiveAt (g : Game) (d : EffectDuration) (evIdx : Nat) : Boo
   | .whileSourceHasCounter src k =>
     (g.objectZoneAndPhasedOutAt? src evIdx).any (fun (z, ph) => z == .battlefield && !ph) &&
       g.objectCounterCountAt src k evIdx > 0
+  | .whileControlledBy src ctrl =>
+    (g.objectZoneAndPhasedOutAt? src evIdx).any (fun (z, ph) => z == .battlefield && !ph) &&
+      g.durationActive (.whileControlledBy src ctrl)
   | .whileInZone oid z =>
     (g.objectZoneAndPhasedOutAt? oid evIdx).any (fun (z', _) => z' == z)
   | _ => true
@@ -3940,11 +4025,35 @@ def applyTurnEvent (g : Game) (e : TurnEvent) : Game :=
         turnNumber := if sameShared then g.turnNumber else g.turnNumber + 1
         activePlayer := player
         isFirstTurn := g.isFirstTurn && sameShared
-        extraTurns := restExtra }
+        extraTurns := restExtra
+        additionalCombatPhases := if sameShared then g.additionalCombatPhases else 0
+        scheduledPostMainCombats := if sameShared then g.scheduledPostMainCombats else #[]
+        pendingAfterCurrentMainCombats := if sameShared then g.pendingAfterCurrentMainCombats else #[]
+        pendingExtraMainAfterCombat := if sameShared then g.pendingExtraMainAfterCombat else 0
+        firstPostcombatMainEnded := if sameShared then g.firstPostcombatMainEnded else false
+        regularCombatPending := if sameShared then g.regularCombatPending else true
+        extraCombatUntapAttacked := if sameShared then g.extraCombatUntapAttacked else false }
     if sameShared then g else g.clearSummoningSickFor player
   | .phaseBegan phase =>
-    if phase == .combat && g.step == .endOfCombat && g.additionalCombatPhases > 0 then
-      { g with additionalCombatPhases := g.additionalCombatPhases - 1 }
+    if phase == .combat then
+      if g.step == .endOfCombat && g.additionalCombatPhases > 0 then
+        { g with additionalCombatPhases := g.additionalCombatPhases - 1, extraCombatUntapAttacked := false }
+      else if (g.step == .precombatMain || g.step == .postcombatMain) && !g.pendingAfterCurrentMainCombats.isEmpty then
+        let u := g.pendingAfterCurrentMainCombats[0]!
+        { g with
+          pendingAfterCurrentMainCombats := g.pendingAfterCurrentMainCombats.extract 1 g.pendingAfterCurrentMainCombats.size
+          pendingExtraMainAfterCombat := g.pendingExtraMainAfterCombat + 1
+          extraCombatUntapAttacked := u }
+      else if g.step == .postcombatMain && !g.regularCombatPending && !g.scheduledPostMainCombats.isEmpty then
+        let u := g.scheduledPostMainCombats[0]!
+        { g with
+          scheduledPostMainCombats := g.scheduledPostMainCombats.extract 1 g.scheduledPostMainCombats.size
+          pendingExtraMainAfterCombat := g.pendingExtraMainAfterCombat + 1
+          extraCombatUntapAttacked := u }
+      else
+        { g with regularCombatPending := false, extraCombatUntapAttacked := false }
+    else if phase == .postcombatMain && g.pendingExtraMainAfterCombat > 0 then
+      { g with pendingExtraMainAfterCombat := g.pendingExtraMainAfterCombat - 1 }
     else g
   | .stepBegan st active =>
     let (seats, _) := g.currentSharedTurnState (some priorLimit)
@@ -3955,7 +4064,11 @@ def applyTurnEvent (g : Game) (e : TurnEvent) : Game :=
   | .stepEnded st =>
     if st == .combatDamage then { g with assignedCombatDamage := #[] } else g
   | .phaseEnded phase =>
-    if phase == .combat then { g with assignedCombatDamage := #[] } else g
+    if phase == .combat then
+      { g with assignedCombatDamage := #[], extraCombatUntapAttacked := false }
+    else if phase == .postcombatMain && !g.regularCombatPending then
+      { g with firstPostcombatMainEnded := true }
+    else g
   | .extraStepAdded step where_ =>
     if step == .combatDamage && where_ == .afterCurrent then
       { g with assignedCombatDamage := #[] }
@@ -3988,9 +4101,20 @@ def applyTurnEvent (g : Game) (e : TurnEvent) : Game :=
       extraTurns :=
         g.extraTurns.extract 0 inProgress ++ team ++
           g.extraTurns.extract inProgress g.extraTurns.size }
-  | .extraPhaseAdded phase _ =>
+  | .extraPhaseAdded phase afterPhase followedByMain untapAttackedAtStart =>
     if phase == .combat then
-      { g with additionalCombatPhases := g.additionalCombatPhases + 1 }
+      match afterPhase with
+      | .after .postcombatMain =>
+        if !g.firstPostcombatMainEnded then
+          { g with scheduledPostMainCombats := g.scheduledPostMainCombats.push untapAttackedAtStart }
+        else g
+      | .current =>
+        if followedByMain then
+          { g with pendingAfterCurrentMainCombats := g.pendingAfterCurrentMainCombats.push untapAttackedAtStart }
+        else
+          { g with additionalCombatPhases := g.additionalCombatPhases + 1 }
+      | _ =>
+        { g with additionalCombatPhases := g.additionalCombatPhases + 1 }
     else g
 
 /-- Process one `DelayedTriggerEvent` in isolation (CR 603.7). -/
@@ -4052,7 +4176,13 @@ def captureProposalCheckpoint (g : Game) (eventsSize : Nat) : ProposalCheckpoint
     castingFromTop := g.castingFromTop
     delayedTriggers := g.delayedTriggers
     extraTurns := g.extraTurns
-    additionalCombatPhases := g.additionalCombatPhases }
+    additionalCombatPhases := g.additionalCombatPhases
+    scheduledPostMainCombats := g.scheduledPostMainCombats
+    pendingAfterCurrentMainCombats := g.pendingAfterCurrentMainCombats
+    pendingExtraMainAfterCombat := g.pendingExtraMainAfterCombat
+    firstPostcombatMainEnded := g.firstPostcombatMainEnded
+    regularCombatPending := g.regularCombatPending
+    extraCombatUntapAttacked := g.extraCombatUntapAttacked }
 
 /-- Whether any frame in `frames` holds a `PendingReplacement` continuation
 with `suppressInteractive == true`. -/
@@ -4112,6 +4242,12 @@ def restoreProposalCheckpoint (g : Game) (ckpt : ProposalCheckpoint) : Game :=
     delayedTriggers := ckpt.delayedTriggers
     extraTurns := ckpt.extraTurns
     additionalCombatPhases := ckpt.additionalCombatPhases
+    scheduledPostMainCombats := ckpt.scheduledPostMainCombats
+    pendingAfterCurrentMainCombats := ckpt.pendingAfterCurrentMainCombats
+    pendingExtraMainAfterCombat := ckpt.pendingExtraMainAfterCombat
+    firstPostcombatMainEnded := ckpt.firstPostcombatMainEnded
+    regularCombatPending := ckpt.regularCombatPending
+    extraCombatUntapAttacked := ckpt.extraCombatUntapAttacked
     events := g.events.extract 0 (min ckpt.eventsSize g.events.size)
     suppressInteractiveReplay := continuationsHaveSuppressedReplay ckpt.continuations }
 
@@ -6493,6 +6629,78 @@ def allLinkedExilesOf (g : Game) (sid : ObjectId) : Array ObjectId :=
     let (lte, le) := g.departedLinkedExiles sid
     lte ++ le
 
+/-- Reconstruct `linkedObjects` recorded on departed source `sid` from `g.events` (CR 607). -/
+def departedLinkedObjects (g : Game) (sid : ObjectId) : Array ObjectId :=
+  g.events.foldl (fun acc ev =>
+    match ev.change with
+    | .rules (.zone (.moved _ after ..)) =>
+      if after.id == some sid then #[] else acc
+    | .rules (.zone (.created after _)) =>
+      if after.id == some sid then #[] else acc
+    | .engine (.materializeObject obj _) =>
+      if obj.id == sid then obj.linkedObjects else acc
+    | .engine (.object id oc) =>
+      if id != sid then acc
+      else
+        match oc with
+        | .linkedObjects v => v
+        | .pushLinkedObject x => if acc.contains x then acc else acc.push x
+        | _ => acc
+    | _ => acc) #[]
+
+/-- Linked object ids (`linkedObjects`) of `sid`, consulting `g.events` LKI when
+`sid` has already left its zone (CR 607). -/
+def allLinkedObjectsOf (g : Game) (sid : ObjectId) : Array ObjectId :=
+  match g.findObject? sid with
+  | some src => src.linkedObjects
+  | none => g.departedLinkedObjects sid
+
+/-- Distinct opponents (including ones who later left the game) that `p` declared
+at least one attacker directly against this turn (Battlefront / CR 508.1 / 800.4i).
+Does not count opponents whose planeswalkers or battles were attacked instead of the player. -/
+def opponentsAttackedThisTurn (g : Game) (p : PlayerId) : Nat :=
+  let seen : Array PlayerId :=
+    g.events.foldl (fun acc e =>
+      if e.turn != g.turnNumber then acc
+      else
+        match e.change with
+        | .rules (.combat (.attackersDeclared attackerP decls)) =>
+          if attackerP != p then acc
+          else
+            decls.foldl (fun a (_, tgt) =>
+              match tgt with
+              | .player d =>
+                if d != p && !g.areTeammates p d && !a.contains d then a.push d else a
+              | _ => a) acc
+        | _ => acc) #[]
+  seen.size
+
+/-- Distinct opponents (including ones who later left the game) that `p` declared
+at least one attacker directly against during the current combat phase (CR 702.121a Melee).
+Does not count opponents whose planeswalkers or battles were attacked instead of the player. -/
+def opponentsAttackedThisCombat (g : Game) (p : PlayerId) : Nat := Id.run do
+  let mut seen : Array PlayerId := #[]
+  let mut i := g.events.size
+  while i > 0 do
+    i := i - 1
+    let e := g.events[i]!
+    if e.turn != g.turnNumber then break
+    match e.change with
+    | .rules (.turn (.phaseBegan .combat))
+    | .rules (.turn (.phaseEnded .combat))
+    | .rules (.turn (.stepBegan .beginningOfCombat _))
+    | .rules (.turn (.turnBegan _ _)) => break
+    | .rules (.combat (.attackersDeclared attackerP decls)) =>
+      if attackerP == p then
+        for (_, tgt) in decls do
+          match tgt with
+          | .player d =>
+            if d != p && !g.areTeammates p d && !seen.contains d then
+              seen := seen.push d
+          | _ => pure ()
+    | _ => pure ()
+  return seen.size
+
 private def matchStaticPlayerRel (g : Game) (srcCtrl : PlayerId) (rel : PlayerRelation)
     (p : PlayerId) : Bool :=
   g.stillInGame p &&
@@ -6571,6 +6779,8 @@ private def evalStaticPlayerMetricSingle (g : Game) (m : PlayerMetric) (p : Play
   | .unspentMana => Int.ofNat pl.manaPool.total
   | .poisonCounters => Int.ofNat pl.poison
   | .opponentsCount => Int.ofNat (g.livingOpponents p).size
+  | .opponentsAttackedThisTurn => Int.ofNat (g.opponentsAttackedThisTurn p)
+  | .opponentsAttackedThisCombat => Int.ofNat (g.opponentsAttackedThisCombat p)
   | .one => 1
 
 private def swapCardFace (c : CardDef) : CardDef :=
@@ -7055,6 +7265,7 @@ def lkiEventObjectAsGameObject (eo : EventObject) (prepared : Option Bool := non
       blocking := eo.blockingIds
       phasedOut := eo.phasedOut
       faceDown := eo.faceDown
+      manifested := eo.manifested
       transformed := eo.transformed
       prepared := prepared.getD eo.prepared
       harnessed := eo.harnessed
@@ -7208,6 +7419,17 @@ private def evalStaticCastPred (g : Game) (src : GameObject) (pred : CastContext
   | .castFrom zk ref =>
     (resolveObjs ref).any fun o =>
       staticObjectCastFrom g.events o.id zk (o.isCopy || g.hasActiveCopy o)
+  | .castDuringYourMainPhase ref =>
+    (resolveObjs ref).any fun o =>
+      let isCopy := o.isCopy || g.hasActiveCopy o
+      if isCopy then false
+      else
+        GameEvent.castDuringControllersMainPhase g.events o.id false ||
+          (match g.proposedSpell with
+           | some prop =>
+             prop.spellId == o.id && (g.step == .precombatMain || g.step == .postcombatMain) &&
+               g.isOnActiveTeam prop.caster
+           | none => false)
   | .manaSpentMatches mp ref =>
     evalObj ref fun oid =>
       let units := staticManaUnitsSpentOn g.events oid
@@ -7344,6 +7566,9 @@ private partial def evalStaticPlayerExprCore (g : Game) (src : GameObject) (srcC
       | none => acc) #[]
   | .ownerOf obj =>
     (g.evalStaticObjsCore src srcCtrl obj colorOf ok ptOf? kwOf? triggerSubject? hasKwExtra? eventIdx?).foldl (fun acc o => pushUniqPl acc o.owner) #[]
+  | .randomPlayer pf =>
+    (g.staticPlayersMatchingRel srcCtrl pf.relation).filter fun p =>
+      g.evalStaticPlayerPredCore src srcCtrl p pf.pred colorOf ok ptOf? kwOf? triggerSubject? hasKwExtra? eventIdx?
   | .target _ | .triggerPlayer _ | .stepPlayers _ | .chosenBy _ _ _ => #[]
 
 /-- Evaluate `ObjectPred` on `target` using Layer 1–5 characteristics (CR 613.1a–e),
@@ -7387,6 +7612,7 @@ private partial def evalStaticPredCore (g : Game) (src : GameObject) (srcCtrl : 
     match src.status.chosenColor with
     | some c => (colorOf target).contains c
     | none => false
+  | .hasColor (.fromStep _) => false
   | .hasColor .commanderIdentity =>
     let pl := g.player srcCtrl
     if !pl.hasCommander then false
@@ -7822,6 +8048,13 @@ private partial def evalStaticObjsCore (g : Game) (src : GameObject) (srcCtrl : 
         match g.findObject? eid with
         | some eo => if eo.zone == .exile then a.push eo else a
         | none => a) acc) #[])
+  | .linkedObjects srcExpr =>
+    let srcs := g.evalStaticObjsCore src srcCtrl srcExpr colorOf ok ptOf? kwOf? triggerSubject? hasKwExtra? eventIdx?
+    dedupObjs (srcs.foldl (fun acc s =>
+      (g.allLinkedObjectsOf s.id).foldl (fun a lid =>
+        match g.findObject? lid with
+        | some lo => if lo.isOnBattlefield then a.push lo else a
+        | none => a) acc) #[])
   | .filter inner pred =>
     (g.evalStaticObjsCore src srcCtrl inner colorOf ok ptOf? kwOf? triggerSubject? hasKwExtra? eventIdx?).filter fun o =>
       g.evalStaticPredCore src srcCtrl o pred colorOf ok ptOf? kwOf? triggerSubject? hasKwExtra? eventIdx?
@@ -7948,10 +8181,44 @@ private partial def evalStaticValCore (g : Game) (src : GameObject) (srcCtrl : P
             | .generic _ | .x => n) 0
       acc + contrib) 0
     Int.ofNat total
-  | .manaSpent oe =>
+  | .manaSpent oe distinctColors =>
     match (g.evalStaticObjsCore src srcCtrl oe colorOf ok ptOf? kwOf? triggerSubject? hasKwExtra? eventIdx?)[0]? with
     | none => 0
-    | some o => Int.ofNat (staticManaUnitsSpentOn g.events o.id).size
+    | some o =>
+      let units := staticManaUnitsSpentOn g.events o.id
+      if distinctColors then
+        let cols := units.foldl (fun acc u =>
+          match u.mana with
+          | .colored c => if acc.contains c then acc else acc.push c
+          | .colorless => acc) (#[] : Array Color)
+        Int.ofNat cols.size
+      else
+        Int.ofNat units.size
+  | .castCount kind oe =>
+    match (g.evalStaticObjsCore src srcCtrl oe colorOf ok ptOf? kwOf? triggerSubject? hasKwExtra? eventIdx?)[0]? with
+    | none => 0
+    | some o =>
+      let n : Nat :=
+        match kind with
+        | .kicked =>
+          let fromEv := GameEvent.timesKicked g.events o.id
+          if fromEv > 0 then fromEv
+          else match g.proposedSpell with
+            | some prop => if prop.spellId == o.id then max prop.timesKicked (if prop.kicked then 1 else 0) else 0
+            | none => 0
+        | .squad =>
+          let fromEv := GameEvent.timesSquad g.events o.id
+          if fromEv > 0 then fromEv
+          else match g.proposedSpell with
+            | some prop => if prop.spellId == o.id then prop.timesSquad else 0
+            | none => 0
+        | .replicate =>
+          let fromEv := GameEvent.timesReplicate g.events o.id
+          if fromEv > 0 then fromEv
+          else match g.proposedSpell with
+            | some prop => if prop.spellId == o.id then prop.timesReplicate else 0
+            | none => 0
+      Int.ofNat n
   | .stepMetric _ _ | .eventAmount => 0
   | .binary op a b =>
     op.eval (g.evalStaticValCore src srcCtrl a colorOf ok ptOf? kwOf? triggerSubject? hasKwExtra? eventIdx?)
@@ -8033,6 +8300,12 @@ private partial def evalStaticCondCore (g : Game) (src : GameObject) (srcCtrl : 
         let anyEv (f : GameEvent → Bool) : Bool :=
           g.events.any fun e => e.turn == targetTurn && f e
         match pat with
+        | .exerted pred =>
+          anyEvIdx fun i e =>
+            match e.change with
+            | .rules (.permanent (.exerted eo actor)) =>
+              (anyPlayer || ps.contains actor) && lkiMatches eo pred (some i)
+            | _ => false
         | .permanentEntered pred =>
           anyEvIdx fun i e =>
             match e.change with
@@ -8508,7 +8781,9 @@ cumulative keywords (CR 702.83 / 702.93 / 702.116 / 702.147). -/
 private def expandedKeywordTriggers (ks : Array KeywordAbility) : Array TriggeredAbility :=
   ks.foldl (fun acc k =>
     match k with
-    | .simple .exalted | .simple .decayed | .simple .myriad | .simple .undying =>
+    | .simple .exalted | .simple .decayed | .simple .myriad | .simple .undying
+    | .simple .battleCry | .simple .melee
+    | .squad _ | .hideaway _ | .suspend _ _ | .replicate _ =>
       acc ++ (KeywordAbility.expand k).triggeredAbilities
     | _ => acc) #[]
 
@@ -9774,6 +10049,15 @@ def hasIslandwalk (g : Game) (o : GameObject) : Bool :=
 def hasHexproof (g : Game) (o : GameObject) : Bool :=
   KeywordAbility.hasHexproof (g.currentKeywords o)
 
+def hasShroud (g : Game) (o : GameObject) : Bool :=
+  g.hasSimpleKeyword o .shroud
+
+def hasFear (g : Game) (o : GameObject) : Bool :=
+  g.hasSimpleKeyword o .fear
+
+def hasRebound (g : Game) (o : GameObject) : Bool :=
+  g.hasSimpleKeyword o .rebound
+
 def hasDeathtouch (g : Game) (o : GameObject) : Bool :=
   g.hasSimpleKeyword o .deathtouch
 
@@ -10253,6 +10537,7 @@ private def synthEventObjForMat (obj : GameObject) : EventObject :=
     tapped := obj.status.tapped
     phasedOut := obj.status.phasedOut
     faceDown := obj.status.faceDown
+    manifested := obj.status.manifested
     transformed := obj.status.transformed
     prepared := obj.status.prepared
     harnessed := obj.status.harnessed
@@ -11664,15 +11949,24 @@ def activatedAbilitiesOf (g : Game) (o : GameObject) : Array ActivatedAbility :=
       else
         (g.evalLayer6Fast o).activated
     else
-      let morphAb : Array ActivatedAbility :=
+      let faceUpAbs : Array ActivatedAbility :=
         if o.isOnBattlefield then
-          match (g.unmaskedCopiableValues o).morphCost? with
-          | some cost =>
-            #[{ effect := { body := .permanent (.turnFaceUp .this) }
-                cost := cost }]
-          | none => #[]
+          let unmasked := g.unmaskedCopiableValues o
+          let morphAb :=
+            match unmasked.morphCost? with
+            | some cost =>
+              #[{ effect := { body := .permanent (.turnFaceUp .this) }
+                  cost := cost }]
+            | none => #[]
+          -- CR 701.40b: A manifested creature card can be turned face up by paying its mana cost.
+          let manifestAb :=
+            if o.status.manifested && unmasked.types.contains .creature && !unmasked.manaCost.symbols.isEmpty then
+              #[{ effect := { body := .permanent (.turnFaceUp .this) }
+                  cost := CostSpec.ofMana unmasked.manaCost }]
+            else #[]
+          morphAb ++ manifestAb
         else #[]
-      morphAb ++ (g.evalLayer6Fast o).activated
+      faceUpAbs ++ (g.evalLayer6Fast o).activated
   if raw.any (fun ab => ab.effect == Effect.attachToTargetCreatureYouControl &&
       (ab.equipSubtype?.isSome || ab.isEquipWorthy)) then
     raw.map normalizeEquip
@@ -12274,6 +12568,7 @@ def replacementPairCommutes (a b : ReplacementOrPrevention) : Bool :=
     | .entersTappedSelf _
     | .entersTappedDeclinePayLife _ | .entersUntappedPayLife ..
     | .entersTappedDeclineBehold _ | .entersUntappedBehold ..
+    | .entersTappedDeclineRevealHand _ | .entersUntappedRevealHand ..
     | .entersWithCountersSelf .. | .entersWithExtraCounters .. => true
     | _ => false
   let isChoose616e : ReplacementKind → Bool
@@ -12285,7 +12580,8 @@ def replacementPairCommutes (a b : ReplacementOrPrevention) : Bool :=
   let isTap616e : ReplacementKind → Bool
     | .entersTappedSelf _
     | .entersTappedDeclinePayLife _ | .entersUntappedPayLife ..
-    | .entersTappedDeclineBehold _ | .entersUntappedBehold .. => true
+    | .entersTappedDeclineBehold _ | .entersUntappedBehold ..
+    | .entersTappedDeclineRevealHand _ | .entersUntappedRevealHand .. => true
     | _ => false
   let isCounter616e : ReplacementKind → Bool
     | .entersWithCountersSelf .. | .entersWithExtraCounters .. => true
@@ -12307,7 +12603,11 @@ def replacementPairCommutes (a b : ReplacementOrPrevention) : Bool :=
       | .entersTappedSelf _, .entersUntappedBehold ..
       | .entersUntappedBehold .., .entersTappedSelf _
       | .entersTappedSelf _, .entersTappedDeclineBehold _
-      | .entersTappedDeclineBehold _, .entersTappedSelf _ => true
+      | .entersTappedDeclineBehold _, .entersTappedSelf _
+      | .entersTappedSelf _, .entersUntappedRevealHand ..
+      | .entersUntappedRevealHand .., .entersTappedSelf _
+      | .entersTappedSelf _, .entersTappedDeclineRevealHand _
+      | .entersTappedDeclineRevealHand _, .entersTappedSelf _ => true
       | .entersWithCountersSelf _ ka _, .entersWithCountersSelf _ kb _ => ka != kb
       | .entersWithCountersSelf .., .entersWithExtraCounters ..
       | .entersWithExtraCounters .., .entersWithCountersSelf .. => true
@@ -13764,6 +14064,7 @@ def matchesProtectionQuality (g : Game) (holder src : GameObject) (q : Protectio
     match holder.status.chosenColor with
     | some c => (g.colors src).contains c
     | none => false
+  | .color (.fromStep _) => false
   | .color .commanderIdentity =>
     let pl := g.player youP
     if !pl.hasCommander then false
@@ -14049,6 +14350,44 @@ def applyEtbReplacements (g : Game) (candidate : GameObject)
                 affectedPlayer := ctrl
                 kind := .entersTappedDeclineBehold cur.id
               }
+          else if let some pred := cost.items.findSome? (fun | .reveal _ p => some p | _ => none) then
+            let idTap : ReplacementId :=
+              { kind := .entersTappedDeclineRevealHand, object := some cur.id, player := some ctrl }
+            let revealedAlready :=
+              curApplied.contains idTap ||
+                curApplied.any (fun rid =>
+                  rid.object == some cur.id &&
+                    match rid.kind with
+                    | .entersUntappedRevealHand _ => true
+                    | _ => false)
+            if !revealedAlready then
+              pushedInteractive616e := true
+              let handMatches :=
+                (g.player ctrl).hand.filterMap (fun hid =>
+                  if hid == cur.id || originStackId? == some hid then none
+                  else
+                    match g.findObject? hid with
+                    | some ho =>
+                      if isDiscardableCard ho && board.evalStaticPredFull curBf ctrl ho pred then some ho
+                      else none
+                    | none => none)
+              for ho in handMatches do
+                let idRev : ReplacementId :=
+                  { kind := .entersUntappedRevealHand ho.id, object := some cur.id, player := some ctrl }
+                specs := specs.push {
+                  id := idRev
+                  source := some cur.id
+                  controller := some ctrl
+                  affectedPlayer := ctrl
+                  kind := .entersUntappedRevealHand cur.id ho.id
+                }
+              specs := specs.push {
+                id := idTap
+                source := some cur.id
+                controller := some ctrl
+                affectedPlayer := ctrl
+                kind := .entersTappedDeclineRevealHand cur.id
+              }
       | _ => pure ()
     -- 616.1e / 614.12: interactive “As ~ enters, choose ...” printed ETB choices
     for sp in flatSelfReps do
@@ -14205,7 +14544,24 @@ def applyEtbReplacements (g : Game) (candidate : GameObject)
               let selfCount := if board.isCreature curBf then 1 else 0
               (.entersWithHopePerCreature, others + selfCount)
             else
-              let n := (board.evalStaticValFull curBf ctrl amtExpr preBfOk).toNat
+              let n :=
+                match amtExpr with
+                | .castCount kind .this =>
+                  let sid := originStackId?.getD cur.id
+                  match kind with
+                  | .kicked => GameEvent.timesKicked g.events sid
+                  | .squad => GameEvent.timesSquad g.events sid
+                  | .replicate => GameEvent.timesReplicate g.events sid
+                | .manaSpent .this distinctColors =>
+                  let sid := originStackId?.getD cur.id
+                  let units := staticManaUnitsSpentOn g.events sid
+                  if distinctColors then
+                    (units.foldl (fun acc u =>
+                      match u.mana with
+                      | .colored c => if acc.contains c then acc else acc.push c
+                      | .colorless => acc) (#[] : Array Color)).size
+                  else units.size
+                | _ => (board.evalStaticValFull curBf ctrl amtExpr preBfOk).toNat
               let rk :=
                 match k with
                 | .plusOnePlusOne => .entersWithPlusOneCounters
@@ -14445,7 +14801,8 @@ def applyEtbReplacements (g : Game) (candidate : GameObject)
           | _ => g.wrapReplacedCause chosen.id curCause (some ctrl)
         match spec.kind with
         | .entersTappedSelf _
-        | .entersTappedDeclinePayLife _ | .entersTappedDeclineBehold _ =>
+        | .entersTappedDeclinePayLife _ | .entersTappedDeclineBehold _
+        | .entersTappedDeclineRevealHand _ =>
           cur := { cur with status := { cur.status with tapped := true } }
         | .entersUntappedPayLife _ _ =>
           let idTap : ReplacementId :=
@@ -14455,6 +14812,11 @@ def applyEtbReplacements (g : Game) (candidate : GameObject)
         | .entersUntappedBehold _ _ _ =>
           let idTap : ReplacementId :=
             { kind := .entersTappedDeclineBehold, object := some cur.id, player := some ctrl }
+          if !curApplied.contains idTap then
+            curApplied := curApplied.push idTap
+        | .entersUntappedRevealHand _ _ =>
+          let idTap : ReplacementId :=
+            { kind := .entersTappedDeclineRevealHand, object := some cur.id, player := some ctrl }
           if !curApplied.contains idTap then
             curApplied := curApplied.push idTap
         | .asEntersChooseColor _ col =>
@@ -14637,12 +14999,15 @@ def hasCantAttackAlone (g : Game) (o : GameObject) : Bool :=
         | _ => false
 
 /-- Whether `attacker` is forbidden from attacking `defender` (or planeswalkers
-`defender` controls) by an active `PlayerRule.cantAttackPlayer` or static `.player (.cantAttack ...)` (CR 508.1d). -/
-def playerCantAttackTarget (g : Game) (attacker defender : PlayerId) : Bool :=
+`defender` controls when `isPlaneswalker == true`) by an active `PlayerRule.cantAttackPlayer`
+or static `.player (.cantAttack ...)` (CR 508.1b,d / Chronomantic Escape Ruling 1381). -/
+def playerCantAttackTarget (g : Game) (attacker defender : PlayerId)
+    (isPlaneswalker : Bool := false) : Bool :=
   g.activeEffects.any (fun (_, s) =>
     match s with
     | .playerRule q (.cantAttackPlayer tgt?) d =>
-      q == attacker && g.durationActive d && (tgt?.isNone || tgt? == some defender)
+      q == attacker && g.durationActive d &&
+        (tgt?.isNone || (!isPlaneswalker && tgt? == some defender))
     | _ => false) ||
   g.battlefield.any (fun src =>
     let srcCtrl := g.controllerOf src |>.getD src.owner
@@ -14652,6 +15017,194 @@ def playerCantAttackTarget (g : Game) (attacker defender : PlayerId) : Bool :=
           match r with
           | .player (.cantAttack pf) => g.matchStaticPlayerFilterFull src srcCtrl pf attacker
           | _ => false)
+
+/-- Whether `p` is forbidden from activating planeswalkers' loyalty abilities (CR 606 / 101.2, e.g. The Immortal Sun). -/
+def loyaltyAbilitiesForbidden (g : Game) (p : PlayerId) : Bool :=
+  g.activeEffects.any (fun (_, s) =>
+    match s with
+    | .gameRule .cantActivateLoyaltyAbilities d => g.durationActive d
+    | _ => false) ||
+  g.battlefield.any fun src =>
+    let srcCtrl := g.controllerOf src |>.getD src.owner
+    (g.staticAbilities src).any fun ab =>
+      ab.anyRule fun cond? r =>
+        cond?.all (fun c => g.evalStaticCondFull src srcCtrl c) &&
+          match r with
+          | .player (.forbidAbilityActivation pf .loyalty) =>
+            g.matchStaticPlayerFilterFull src srcCtrl pf p
+          | _ => false
+
+/-- All players currently goading `o` via designation, active continuous `.gameRule (.goaded ..)`,
+or battlefield static `.combat (.goaded ..)` (CR 701.15b, e.g. Kang / Koloth). -/
+def effectiveGoadersOf (g : Game) (o : GameObject) : Array PlayerId := Id.run do
+  let mut goaders : Array PlayerId := o.status.goadedBy
+  for (_, s) in g.activeEffects do
+    match s with
+    | .gameRule (.goaded oid goader) d =>
+      if oid == o.id && g.durationActive d && !goaders.contains goader then
+        goaders := goaders.push goader
+    | _ => pure ()
+  for src in g.battlefield do
+    let srcCtrl := g.controllerOf src |>.getD src.owner
+    for ab in g.staticAbilities src do
+      if ab.anyRule (fun cond? r =>
+          cond?.all (fun c => g.evalStaticCondFull src srcCtrl c) &&
+            match r with
+            | .combat (.goaded .self) => src.id == o.id
+            | .combat (.goaded (.matching sc)) => g.matchesStaticScopeFull src srcCtrl o sc
+            | _ => false) then
+        if !goaders.contains srcCtrl then
+          goaders := goaders.push srcCtrl
+  return goaders
+
+/-- Whether creature `o` is forbidden from attacking `dest` (or a planeswalker `dest`
+controls when `isPlaneswalker == true`) by a per-object `.gameRule (.cantAttackPlayer ..)`
+or battlefield static `.combat (.cantAttackPlayer ..)` (CR 508.1c, e.g. Promise of Loyalty). -/
+def creatureCantAttackDest (g : Game) (o : GameObject) (dest : PlayerId)
+    (isPlaneswalker : Bool := false) : Bool :=
+  let oCtrl := g.controllerOf o |>.getD o.owner
+  g.activeEffects.any (fun (_, s) =>
+    match s with
+    | .gameRule (.cantAttackPlayer oid prot protPw) d =>
+      oid == o.id && prot == dest && (!isPlaneswalker || protPw) && g.durationActive d
+    | _ => false) ||
+  (g.staticAbilities o).any (fun ab =>
+    ab.anyRule fun cond? r =>
+      cond?.all (fun c => g.evalStaticCondFull o oCtrl c) &&
+        match r with
+        | .combat (.cantAttackPlayer _ defFilter pw?) =>
+          (!isPlaneswalker || pw?.isSome) && g.matchStaticPlayerFilterFull o oCtrl defFilter dest
+        | _ => false) ||
+  g.battlefield.any fun src =>
+    let srcCtrl := g.controllerOf src |>.getD src.owner
+    (g.staticAbilities src).any fun ab =>
+      ab.anyRule fun cond? r =>
+        cond?.all (fun c => g.evalStaticCondFull src srcCtrl c) &&
+          match r with
+          | .combat (.cantAttackPlayer atkPred defFilter pw?) =>
+            (!isPlaneswalker || pw?.isSome) &&
+              g.matchStaticPlayerFilterFull src srcCtrl defFilter dest &&
+              g.evalStaticPredFull src srcCtrl o atkPred
+          | _ => false
+
+/-- Whether `o` may be exerted as it attacks right now (CR 701.43d, e.g. Combat Celebrant). -/
+def canExertAsItAttacks (g : Game) (o : GameObject) : Bool :=
+  let oCtrl := g.controllerOf o |>.getD o.owner
+  let notExerted := !GameEvent.exertedThisTurn g.events g.turnNumber o.id
+  ((g.staticAbilities o).any fun ab =>
+    ab.anyRule fun cond? r =>
+      cond?.all (fun c => g.evalStaticCondFull o oCtrl c) &&
+        match r with
+        | .combat (.mayExertAsItAttacks .self onlyOnce) => !onlyOnce || notExerted
+        | _ => false) ||
+  g.battlefield.any fun src =>
+    let srcCtrl := g.controllerOf src |>.getD src.owner
+    (g.staticAbilities src).any fun ab =>
+      ab.anyRule fun cond? r =>
+        cond?.all (fun c => g.evalStaticCondFull src srcCtrl c) &&
+          match r with
+          | .combat (.mayExertAsItAttacks (.matching sc) onlyOnce) =>
+            (!onlyOnce || notExerted) && g.matchesStaticScopeFull src srcCtrl o sc
+          | _ => false
+
+/-- Power multiplier when `o` crews a Vehicle or stations a Spacecraft
+(CR 702.122 / 702.184, e.g. Captain Hikaru Sulu's 3× multiplier). -/
+def crewStationPowerMultiplier (g : Game) (o : GameObject) : Nat := Id.run do
+  let oCtrl := g.controllerOf o |>.getD o.owner
+  let mut mult : Nat := 1
+  for ab in g.staticAbilities o do
+    match ab with
+    | .ruleModifying cond? rule =>
+      if cond?.all (fun c => g.evalStaticCondFull o oCtrl c) then
+        for r in rule.flatten do
+          match r with
+          | .game (.crewStationPowerMultiplier .self f) =>
+            if f > 0 then mult := mult * f
+          | _ => pure ()
+    | _ => pure ()
+  for src in g.battlefield do
+    let srcCtrl := g.controllerOf src |>.getD src.owner
+    for ab in g.staticAbilities src do
+      match ab with
+      | .ruleModifying cond? rule =>
+        if cond?.all (fun c => g.evalStaticCondFull src srcCtrl c) then
+          for r in rule.flatten do
+            match r with
+            | .game (.crewStationPowerMultiplier (.matching sc) f) =>
+              if f > 0 && g.matchesStaticScopeFull src srcCtrl o sc then
+                mult := mult * f
+            | _ => pure ()
+      | _ => pure ()
+  return mult
+
+/-- Effective power contributed by creature `c` when crewing `vehicleId`
+(CR 702.122a; applies `crewStationPowerMultiplier` when `vehicleId` is a Vehicle). -/
+def effectiveCrewPower (g : Game) (c : GameObject) (vehicleId : ObjectId) : Nat :=
+  let isVeh : Bool :=
+    match g.findObject? vehicleId with
+    | some v => g.hasSubtype v .vehicle
+    | none => g.proposedSpell.any (fun prop => prop.sourceId == some vehicleId && g.hasSubtype prop.original .vehicle)
+  let mult := if isVeh then g.crewStationPowerMultiplier c else 1
+  ((g.snapshotPower c) * Int.ofNat mult).toNat
+
+/-- Whether permanent `o` untaps during `active`'s untap step via a static
+`untapDuringOthersUntapStep` effect (CR 502.3, e.g. Unwinding Clock). -/
+def untapsDuringOtherUntapStep (g : Game) (o : GameObject) (active : PlayerId) : Bool :=
+  !g.controlledBy o active &&
+  g.battlefield.any fun src =>
+    let srcCtrl := g.controllerOf src |>.getD src.owner
+    srcCtrl != active &&
+      (g.staticAbilities src).any fun ab =>
+        ab.anyRule fun cond? r =>
+          cond?.all (fun c => g.evalStaticCondFull src srcCtrl c) &&
+            match r with
+            | .game (.untapDuringOthersUntapStep sc) =>
+              g.matchesStaticScopeFull src srcCtrl o sc
+            | _ => false
+
+/-- Whether advancing past `g.step` begins an extra combat phase (CR 500.8:
+Combat Celebrant / Hulk Enrage after combat, Own the Day after current main,
+World at War after first postcombat main, or regular combat after an extra
+precombat-main combat + main pair). -/
+def nextStepIsExtraCombat (g : Game) : Bool :=
+  (g.step == .endOfCombat && g.additionalCombatPhases > 0) ||
+  (g.step == .precombatMain && !g.pendingAfterCurrentMainCombats.isEmpty) ||
+  (g.step == .postcombatMain &&
+    (!g.pendingAfterCurrentMainCombats.isEmpty || g.regularCombatPending ||
+      !g.scheduledPostMainCombats.isEmpty))
+
+/-- Active `PlayerRule.nextSpellHasKeyword` continuous effects for `p` (e.g. Võx). -/
+def nextSpellKeywordGrants (g : Game) (p : PlayerId) : Array (EffectId × ObjectPred × KeywordAbility) :=
+  g.activeEffects.filterMap fun (eid, s) =>
+    match s with
+    | .playerRule q (.nextSpellHasKeyword pred kw) d =>
+      if q == p && g.durationActive d then some (eid, pred, kw) else none
+    | _ => none
+
+/-- Keywords from `nextSpellKeywordGrants` matching `spell` as cast by `p`. -/
+def matchingNextSpellKeywords (g : Game) (p : PlayerId) (spell : GameObject) : Array KeywordAbility :=
+  (g.nextSpellKeywordGrants p).filterMap fun (_, pred, kw) =>
+    if g.evalStaticPredFull spell p spell pred then some kw else none
+
+/-- Keywords granted to `spell` as cast by `p` by battlefield static
+`StaticPlayRule.grantKeywordToSpells` abilities (e.g. Hugh, First of Many granting replicate). -/
+def staticSpellKeywordGrants (g : Game) (p : PlayerId) (spell : GameObject) : Array KeywordAbility := Id.run do
+  let mut out : Array KeywordAbility := #[]
+  for src in g.battlefield do
+    let srcCtrl := g.controllerOf src |>.getD src.owner
+    for ab in g.staticAbilities src do
+      match ab with
+      | .ruleModifying cond? rule =>
+        if cond?.all (fun c => g.evalStaticCondFull src srcCtrl c) then
+          for r in rule.flatten do
+            match r with
+            | .play (.grantKeywordToSpells who spellPred kw false) =>
+              if g.matchStaticPlayerFilterFull src srcCtrl who p &&
+                  g.evalStaticPredFull src srcCtrl spell spellPred then
+                out := out.push kw
+            | _ => pure ()
+      | _ => pure ()
+  return out
 
 /-- Whether permanent `o` can't be beamed up (returned to hand as a beam-me-up cost, CR 702.196a). -/
 def cantBeBeamedUp (g : Game) (o : GameObject) : Bool :=
@@ -14920,6 +15473,7 @@ def canBlock (g : Game) (blocker attacker : GameObject) : Bool :=
   !blockedByStaticRule &&
   (!g.hasFlying attacker ||
     g.hasFlying blocker || g.hasReach blocker) &&
+  (!g.hasFear attacker || g.isArtifact blocker || (g.colors blocker).contains .black) &&
   !(g.hasFlying blocker &&
     match g.controllerOf attacker with
     | some p => g.leftoverFlyingRestriction p
@@ -15209,6 +15763,7 @@ def snapshot (g : Game) (o : GameObject) : EventObject :=
     blockingIds := o.status.blocking
     phasedOut := o.status.phasedOut
     faceDown := o.status.faceDown
+    manifested := o.status.manifested
     transformed := o.status.transformed
     prepared := o.status.prepared
     harnessed := o.status.harnessed
@@ -15373,6 +15928,7 @@ private structure BatchEventMask where
   hasCountered : Bool := false
   hasTap : Bool := false
   hasUntap : Bool := false
+  hasExert : Bool := false
   hasPhaseOut : Bool := false
   hasUnattach : Bool := false
   hasCounters : Bool := false
@@ -15425,6 +15981,7 @@ private def BatchEventMask.ofBatch (batch : Array GameEvent) (hasControlLost : B
         else m
       | .permanent (.tapped _ _) => { m with hasTap := true }
       | .permanent (.untapped _) => { m with hasUntap := true }
+      | .permanent (.exerted _ _) => { m with hasExert := true }
       | .permanent (.phasedOut _ _) => { m with hasPhaseOut := true }
       | .permanent (.unattached _ _) => { m with hasUnattach := true }
       | .permanent (.counters ..) => { m with hasCounters := true }
@@ -15465,6 +16022,7 @@ private def patternCouldMatchMask (m : BatchEventMask) : TriggerPattern → Bool
   | .discard .. => m.hasDiscard
   | .becomesTapped .. => m.hasTap
   | .becomesUntapped .. => m.hasUntap
+  | .exerts .. => m.hasExert
   | .phasesOut .. => m.hasPhaseOut
   | .becomesUnattached .. => m.hasUnattach
   | .controlLost .. => m.hasControlLost
@@ -15879,6 +16437,14 @@ control-lost, and counter placement including Saga chapters and plan thresholds
               eventIdx := eIdx, cause := some uObj,
               causeController := (post.controllerOf uObj).orElse (fun _ => obj.controller),
               groupSourceId? := some uObj.id }
+      | .exerts subj, .rules (.permanent (.exerted obj actor)) =>
+        if !obj.phasedOut && actor == srcCtrl then
+          let exObj := findTriggerEventObj post obj
+          if post.evalTriggerPred src srcCtrl exObj subj then
+            hits := hits.push {
+              eventIdx := eIdx, cause := some exObj,
+              causeController := some actor,
+              groupSourceId? := some exObj.id }
       | .phasesOut subj, .rules (.permanent (.phasedOut before _)) =>
         if !before.phasedOut then
           let bObj := findTriggerEventObj pre before
@@ -16225,6 +16791,21 @@ private def extractTargetingInfo (pre : GameSnapshot) (post : Game) (e : GameEve
             match kind, actKind with
             | .any, _ => (true, none)
             | .manaAbility, .mana .. => (true, none)
+            | .tappedForMana mType?, .mana .. =>
+              let wasTapped := batch.any fun ev =>
+                match ev.change with
+                | .rules (.permanent (.tapped toObj _)) => toObj.id == sourceSnap.id
+                | _ => false
+              let producedOk :=
+                match mType? with
+                | none => true
+                | some mt =>
+                  batch.any fun ev =>
+                    match ev.change with
+                    | .rules (.player (.manaAdded mp units)) =>
+                      mp == ctrl && units.any (fun u => u.mana == mt && u.source == sourceSnap.id)
+                    | _ => false
+              (wasTapped && producedOk, none)
             | .nonMana, .nonMana .. => (true, none)
             | .loyalty minRem, .nonMana (some k) .. =>
               let removed := if k < 0 then (-k).toNat else 0
@@ -16355,7 +16936,7 @@ applying `ab.grouping` for families that do not self-aggregate. -/
   | .drawCard .. | .discard .. | .spellCountered .. =>
     applyBatchGrouping ab.grouping
       (matchZoneAndResourcePattern pre post batch board src srcCtrl ab.grouping pat ab.limit)
-  | .becomesTapped .. | .becomesUntapped .. | .phasesOut ..
+  | .becomesTapped .. | .becomesUntapped .. | .exerts .. | .phasesOut ..
   | .becomesUnattached .. | .controlLost .. | .putCounters .. =>
     applyBatchGrouping ab.grouping
       (matchPermanentStatePattern pre post batch board src srcCtrl ab pat controlLostList)
@@ -16390,6 +16971,7 @@ CR 603.2d `extraTriggerCopies`, and Windcrag Siege Mardu attack doubling. -/
     (w : Array WaitingTrigger) (fs : Array (ObjectId × TriggeredAbility)) :
     Array WaitingTrigger × Array (ObjectId × TriggeredAbility) :=
   if !post.stillInGame controller then (w, fs)
+  else if ab.isManaAbility && (match matchedPat with | .activateAbility _ _ (.tappedForMana _) => true | _ => false) then (w, fs)
   else if !whenConds.all (board.evalTriggerCond controller (some source) cause ·) then (w, fs)
   else if !board.triggerConditionHolds controller ab cause (some source) then (w, fs)
   else if ab.onceEachTurn &&
@@ -16520,6 +17102,26 @@ reflexive sacrifice CR 603.12, and `post.delayedTriggers` CR 603.7). -/
               waiting := w; firedSources := fs
           | none => pure ()
         | _ => pure ()
+    | .rules (.permanent (.counters (.object eo) .time (.removed n) _)) =>
+      if n > 0 then
+        match eo.id.bind post.findObject? with
+        | some o =>
+          let hadTime :=
+            (eo.id.bind pre.findObject?).any (·.status.time > 0) || eo.counters.count .time > 0
+          if o.zone == .exile && !o.status.faceDown && o.status.time == 0 && hadTime &&
+              (post.baseCard o).keywords.any (fun | .suspend _ _ => true | _ => false) &&
+              post.stillInGame o.owner then
+            let suspendPat : TriggerPattern :=
+              .whenCond (.stepBegins .upkeep (.player .you))
+                (.cmp .eq (.counterCount (some .time) .this) (.const 0))
+            let ab : TriggeredAbility := TriggeredAbility.mkTrigger suspendPat { body := .noop }
+            waiting := waiting.push
+              { controller := o.owner, source := o, ability := ab,
+                pattern := suspendPat,
+                eventCause := e.cause?,
+                delayedTrigger := some (.reboundCast o.id, e.cause?.getD (.gameRule .spellCast)),
+                checked := true }
+        | none => pure ()
     | .rules (.turn (.stepBegan step _)) =>
       match step with
       | .upkeep =>
@@ -16539,6 +17141,18 @@ reflexive sacrifice CR 603.12, and `post.delayedTriggers` CR 603.7). -/
                   { controller := dt.controller, source := src, ability := ab,
                     pattern := .stepEachUpkeep, eventCause := some dt.cause,
                     delayedTrigger := some (dt.kind, dt.cause), checked := true }
+              | .reboundCast oid =>
+                if post.isOnActiveTeam dt.controller then
+                  let src := (post.findObject? oid).orElse (fun _ => dt.source) |>.getD
+                    { printed := { name := "Rebound", types := #[.sorcery] }
+                      id := noSourceSentinelId, owner := dt.controller,
+                      controller := some dt.controller, zone := .exile }
+                  let pat : TriggerPattern := .stepBegins .upkeep (.player .you)
+                  let ab : TriggeredAbility := TriggeredAbility.mkTrigger pat { body := .noop }
+                  waiting := waiting.push
+                    { controller := dt.controller, source := src, ability := ab,
+                      pattern := pat, eventCause := some dt.cause,
+                      delayedTrigger := some (dt.kind, dt.cause), checked := true }
               | _ => pure ()
       | .end =>
         if post.isSharedTurnFinalSeat then
@@ -16627,6 +17241,16 @@ reflexive sacrifice CR 603.12, and `post.delayedTriggers` CR 603.7). -/
             queueTriggerAb post post caster castObj .onCastCascade .thisCast
               (w := waiting) (fs := firedSources)
           waiting := w; firedSources := fs
+        -- Granted spell-keyword cast triggers (e.g. Hugh granting replicate {2}{U}, CR 702.56a)
+        let grantedKws := post.staticSpellKeywordGrants caster castObj ++ post.matchingNextSpellKeywords caster castObj
+        for kw in grantedKws do
+          for ab in (KeywordAbility.expand kw).triggeredAbilities do
+            if ab.activeZones.contains .stack &&
+                ab.interveningIf?.all (fun c => post.evalStaticCondFull castObj caster c) then
+              let (w, fs) :=
+                queueTriggerAb post post caster castObj ab ab.pattern
+                  (w := waiting) (fs := firedSources)
+              waiting := w; firedSources := fs
         -- Ward (CR 702.21a)
         let (w, fs) := queueWardsFor caster castObj uniquePerm waiting firedSources
         waiting := w; firedSources := fs
@@ -17690,6 +18314,7 @@ private def remapProposalEventObj (ro : ObjectId → ObjectId) (eo : EventObject
 private def remapProposalRepEffKind (ro : ObjectId → ObjectId) :
     ReplacementEffectKind → ReplacementEffectKind
   | .entersUntappedBehold bid sub => .entersUntappedBehold (ro bid) sub
+  | .entersUntappedRevealHand rid => .entersUntappedRevealHand (ro rid)
   | .entersAsCopyCreatureUntilEot tid => .entersAsCopyCreatureUntilEot (ro tid)
   | .asEntersAttachAura hid => .asEntersAttachAura (ro hid)
   | k => k
@@ -17706,6 +18331,8 @@ private def remapProposalRepKind (ro : ObjectId → ObjectId) : ReplacementKind 
   | .entersTappedDeclinePayLife oid => .entersTappedDeclinePayLife (ro oid)
   | .entersUntappedBehold oid bid s => .entersUntappedBehold (ro oid) (ro bid) s
   | .entersTappedDeclineBehold oid => .entersTappedDeclineBehold (ro oid)
+  | .entersUntappedRevealHand oid rid => .entersUntappedRevealHand (ro oid) (ro rid)
+  | .entersTappedDeclineRevealHand oid => .entersTappedDeclineRevealHand (ro oid)
   | .asEntersChooseColor oid c => .asEntersChooseColor (ro oid) c
   | .asEntersChooseCreatureType oid s => .asEntersChooseCreatureType (ro oid) s
   | .asEntersChooseOdd oid o => .asEntersChooseOdd (ro oid) o
@@ -17726,6 +18353,7 @@ private def remapProposalRepKind (ro : ObjectId → ObjectId) : ReplacementKind 
   | .entersWithExtraCounters oid k a => .entersWithExtraCounters (oid.map ro) k a
   | .modifyCountersPut oid k a m sc? bp? => .modifyCountersPut (oid.map ro) k a m sc? bp?
   | .exileInsteadOfStackLeave oid => .exileInsteadOfStackLeave (oid.map ro)
+  | .reboundExile oid p => .reboundExile (ro oid) p
   | .exileInsteadOfGraveyard oid w => .exileInsteadOfGraveyard (oid.map ro) w
   | .shieldCounterDestroy oid => .shieldCounterDestroy (ro oid)
   | .addNoncombatDamage src b => .addNoncombatDamage (src.map ro) b
@@ -17745,6 +18373,7 @@ private def remapProposalDuration (ro : ObjectId → ObjectId) : EffectDuration 
   | .whileTapped s => .whileTapped (ro s)
   | .untilSourceLeaves s => .untilSourceLeaves (ro s)
   | .whileSourceHasCounter s k => .whileSourceHasCounter (ro s) k
+  | .whileControlledBy s p => .whileControlledBy (ro s) p
   | .whileInZone o z => .whileInZone (ro o) z
   | d => d
 
@@ -17757,6 +18386,8 @@ private def remapProposalGameRule (ro : ObjectId → ObjectId) : GameRule → Ga
   | .cantBeBlockedByPlayer o p => .cantBeBlockedByPlayer (ro o) p
   | .cantBeBlockedExceptByHaste o => .cantBeBlockedExceptByHaste (ro o)
   | .cantBlock o => .cantBlock (ro o)
+  | .goaded o g => .goaded (ro o) g
+  | .cantAttackPlayer o p pw => .cantAttackPlayer (ro o) p pw
   | .uncounterable o => .uncounterable (ro o)
   | .commandEmblem o => .commandEmblem (ro o)
   | .extraTrigger o n => .extraTrigger (ro o) n
@@ -18466,6 +19097,8 @@ each `runBatch` and stopping only when `Pending.chooseReplacement` or
           | .attached att host prev => .attached (remapProposalEventObj ro att) (ro host) (prev.map ro)
           | .unattached att fh => .unattached (remapProposalEventObj ro att) (ro fh)
           | .designation eo d v => .designation (remapProposalEventObj ro eo) d v
+          | .exerted eo a => .exerted (remapProposalEventObj ro eo) a
+          | .exertCleared eo p => .exertCleared (remapProposalEventObj ro eo) p
         (gCur.record (.rules t (.permanent pe') cause' batch), liveMap, effRev1, matIds)
       | .rules t (.damage de) cause batch =>
         let (cause', effRev1) := ensureRulesCause ro gCur effRev cause

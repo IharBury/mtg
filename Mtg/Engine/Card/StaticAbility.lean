@@ -1556,6 +1556,8 @@ private def renderRuleMod (ctx : PrintCtx) (cond? : Option Condition) (rule : Ru
           s!"{toOracleStr pf { ctx with capitalize := true }}'s life total can't change."
         | .player (.forbidAbilityActivation _ .powerUp) =>
           "Power-up abilities can't be activated."
+        | .player (.forbidAbilityActivation _ .loyalty) =>
+          "Players can't activate planeswalkers' loyalty abilities."
         | .player (.forbidAbilityActivation _ _) =>
           "Abilities can't be activated."
         | .player (.gainDesignation _ .citysBlessing) =>
@@ -1564,7 +1566,9 @@ private def renderRuleMod (ctx : PrintCtx) (cond? : Option Condition) (rule : Ru
           "You get an enduring story for the rest of the game."
         | .player (.controlPlayer who) =>
           s!"You control {toOracleStr who { ctx with capitalize := false }}."
-        | .play (.lookAtTopOfLibrary _) =>
+        | .play (.lookAtTopOfLibrary _ true) =>
+          "Play with the top card of your library revealed."
+        | .play (.lookAtTopOfLibrary _ false) =>
           "You may look at the top card of your library any time."
         | .play (.mayPlayFrom _ .library (.hasType .creature) false false false false false none none false _) =>
           "You may cast creature spells from the top of your library."
@@ -1646,6 +1650,13 @@ private def renderRuleMod (ctx : PrintCtx) (cond? : Option Condition) (rule : Ru
           s!"{toOracleStr pred { ctx with plural := true, capitalize := true }} spells can't be countered."
         | .play (.nextSpellCantBeCountered _ _) =>
           "The next spell you cast can't be countered."
+        | .play (.grantKeywordToSpells _ pred kw nextOnly) =>
+          let kwS := KeywordAbility.toOracleStr { capitalize := false } kw
+          let predS := if pred == .anyObject then "" else s!"{toOracleStr pred { ctx with plural := false, capitalize := false }} "
+          if nextOnly then
+            s!"The next {predS}spell you cast has {kwS}."
+          else
+            s!"{capitalizeAscii predS}spells you cast have {kwS}."
         | .play (.castRestriction c) =>
           s!"You can't cast this spell unless {renderConditionClause ctx c}."
         | .play .mayBeginOnBattlefield =>
@@ -1672,6 +1683,15 @@ private def renderRuleMod (ctx : PrintCtx) (cond? : Option Condition) (rule : Ru
         | .combat (.attacksEachCombatIfAble s) =>
           let (subj, pl) := renderSubjectPhrase ctx s
           s!"{subj} {if pl then "attack" else "attacks"} each combat if able."
+        | .combat (.goaded s) =>
+          let (subj, pl) := renderSubjectPhrase ctx s
+          s!"{subj} {if pl then "are" else "is"} goaded."
+        | .combat (.mayExertAsItAttacks s onlyOnce) =>
+          let (subj, _) := renderSubjectPhrase ctx s
+          if onlyOnce then
+            s!"If {subj.toLower} hasn't been exerted this turn, you may exert it as it attacks."
+          else
+            s!"You may exert {subj.toLower} as it attacks."
         | .combat (.attackDespiteDefender .self) =>
           "This creature can attack as though it didn't have defender."
         | .combat (.attackDespiteDefender (.matching sc)) =>
@@ -1720,6 +1740,10 @@ private def renderRuleMod (ctx : PrintCtx) (cond? : Option Condition) (rule : Ru
         | .trigger (.extraTrigger sc _ (some (.gainedLife _))) =>
           let noun := toOracleStr sc { ctx with plural := false, capitalize := false }
           s!"If you gaining life causes a triggered ability of {indefinite noun} {noun} to trigger, that ability triggers an additional time."
+        | .trigger (.extraTrigger sc _ (some (.permanentEntered pred))) =>
+          let noun := toOracleStr sc { ctx with plural := false, capitalize := false }
+          let entS := toOracleStr pred { ctx with plural := false, capitalize := false }
+          s!"If {indefinite entS} {entS} entering causes a triggered ability of {indefinite noun} {noun} to trigger, that ability triggers an additional time."
         | .trigger (.extraTrigger sc _ (some ev)) =>
           let noun := toOracleStr sc { ctx with plural := false, capitalize := false }
           let evS := toOracleStr (Condition.turnHistory (.eventOccurredThisTurn .you ev)) { ctx with capitalize := false }
@@ -1760,12 +1784,19 @@ private def renderRuleMod (ctx : PrintCtx) (cond? : Option Condition) (rule : Ru
           let (subj, pl) := renderSubjectPhrase ctx s
           let verb := if pl then "don't" else "doesn't"
           s!"{subj} {verb} untap during your untap step unless {renderConditionClause ctx c}."
+        | .game (.untapDuringOthersUntapStep sc) =>
+          let (subj, _) := renderScopeSubject ctx sc
+          s!"Untap all {subj} during each other player's untap step."
         | .game (.mayChooseNotToUntap s) =>
           let (subj, _) := renderSubjectPhrase ctx s
           s!"You may choose not to untap {subj.toLower} during your untap step."
         | .game (.cantBecomeUntapped s) =>
           let (subj, _) := renderSubjectPhrase ctx s
           s!"{subj} can't become untapped."
+        | .game (.crewStationPowerMultiplier s factor) =>
+          let (subj, _) := renderSubjectPhrase ctx s
+          let multWord := match factor with | 2 => "doubled" | 3 => "tripled" | n => s!"multiplied by {n}"
+          s!"{subj} stations Spacecraft and crews Vehicles as though its power were {multWord}."
         | .game (.cantBeBeamedUp s) =>
           let (subj, _) := renderSubjectPhrase ctx s
           s!"{subj} can't be beamed up."
@@ -1891,6 +1922,7 @@ private def renderCostMod (ctx : PrintCtx) (cond? : Option Condition) (tgt : Cos
       match nth?, notFrom?, pred with
       | some 1, none, .hasType .creature => (s!"The first creature spell {whoS} each turn", true)
       | none, some .hand, .all #[] => (s!"Spells {whoS} from anywhere other than your hand", false)
+      | none, none, .all #[] => (s!"Spells {whoS}", false)
       | none, none, .all #[.otherThan .this, .hasSubtype (.literal s)] =>
         (s!"Other {s} spells {whoS}", false)
       | none, none, .hasSubtype (.literal s) => (s!"{s} spells {whoS}", false)
@@ -1943,6 +1975,9 @@ private def renderReplacementOne (ctx : PrintCtx) : StaticReplacementSpec → St
       s!"As this land enters, you may pay {n.toNat} life. If you don't, it enters tapped."
     | [.behold sub] =>
       s!"As this land enters, you may behold {indefinite sub.englishName} {sub}. If you don't, this land enters tapped."
+    | [.reveal (.exact 1) pred] =>
+      let noun := toOracleStr pred { ctx with plural := false, capitalize := false }
+      s!"As this land enters, you may reveal {indefinite noun} {noun} card from your hand. If you don't, this land enters tapped."
     | _ =>
       s!"As this permanent enters, you may pay {cost.toNotation}. If you don't, it enters tapped."
   | .entersUntapped sc =>
@@ -2030,8 +2065,10 @@ private def renderReplacementOne (ctx : PrintCtx) : StaticReplacementSpec → St
     s!"If you would draw a card, draw {englishNumber n} cards instead."
   | .extraDrawOnConnive _ _ _ =>
     "If a creature you control would connive, instead you draw a card, then that creature connives."
-  | .modifyCountersPut _ (some .plusOnePlusOne) none 1 1 =>
-    "If one or more +1/+1 counters would be put on a creature you control, that many plus one +1/+1 counters are put on it instead."
+  | .modifyCountersPut sc (some k) none 1 1 =>
+    let noun := toOracleStr sc { ctx with plural := false, capitalize := false }
+    let art := if noun.startsWith "another " then "" else s!"{indefinite noun} "
+    s!"If one or more {k.oracleName} counters would be put on {art}{noun}, that many plus one {k.oracleName} counters are put on it instead."
   | .modifyCountersPut _ none (some { relation := .you, pred := .any }) 1 1 =>
     "If you would put one or more counters on a permanent you control, put that many plus one of each of those kinds of counters on that permanent instead."
   | .modifyCountersPut sc k? bp? add mult =>
@@ -2045,7 +2082,7 @@ private def renderReplacementOne (ctx : PrintCtx) : StaticReplacementSpec → St
       else
         s!"If one or more {kS}counters would be put on {art}{noun}, put {timesPhrase mult} that many {eachS} on it instead."
     else
-      s!"If one or more {kS}counters would be put on {art}{noun}, put that many plus {englishNumber add} instead."
+      s!"If one or more {kS}counters would be put on {art}{noun}, that many plus {englishNumber add} {kS}counters are put on it instead."
   | .preventDamage .self none => "Prevent all damage that would be dealt to this."
   | .preventDamage .self (some v) =>
     s!"Prevent {toOracleStr v { ctx with capitalize := false }} of the damage that would be dealt to this."
@@ -2078,6 +2115,14 @@ private def renderReplacementOne (ctx : PrintCtx) : StaticReplacementSpec → St
     "If this spell would leave the stack, exile it instead of putting it anywhere else."
   | .entersTappedAndAttackingSameDefender =>
     "This creature enters tapped and attacking the same defender."
+  | .modifyLifeGain _ 0 2 =>
+    "If you would gain life, you gain twice that much life instead."
+  | .modifyLifeGain _ add mult =>
+    if mult > 1 then s!"If you would gain life, you gain {timesPhrase mult} that much life instead."
+    else s!"If you would gain life, you gain that much life plus {add} instead."
+  | .replaceDrawWithRevealUntil _ opt =>
+    let mayS := if opt then "may instead" else "instead"
+    s!"If you would draw a card, you {mayS} choose land or nonland and reveal cards from the top of your library until you reveal a card of the chosen kind. Put that card into your hand and put all other cards revealed this way on the bottom of your library in a random order."
   | .all _ => ""
 
 private def renderReplacement (ctx : PrintCtx) (cond? : Option Condition)
@@ -2271,6 +2316,8 @@ private partial def renderContinuousRegular (ctx : PrintCtx) (cond? : Option Con
         out := out ++ ["can't become untapped"]
       | .applyRule (.game (.cantBeBeamedUp .self)) =>
         out := out ++ ["can't be beamed up"]
+      | .applyRule (.combat (.goaded .self)) =>
+        out := out ++ [s!"{isVerb} goaded"]
       | .applyRule (.player (.hexproof _ none)) => pure ()
       | .applyRule (.player (.protectionFrom _ _)) => pure ()
       | .applyRule r =>

@@ -762,6 +762,14 @@ def header (g : Game) (viewer : Option PlayerId := none) : String :=
       s!" [recruit: discard a card ({g.player p |>.name})]"
     | .chooseKicker p =>
       s!" [announce kicker (CR 702.33, {g.player p |>.name})]"
+    | .chooseRepeatableCost p tag =>
+      let label :=
+        match tag with
+        | .multikicker => "multikicker (CR 702.33c)"
+        | .squad => "squad (CR 702.157)"
+        | .replicate => "replicate (CR 702.56)"
+        | _ => "additional cost"
+      s!" [announce {label} times ({g.player p |>.name})]"
     | .chooseGift p =>
       s!" [announce gift (CR 702.174, {g.player p |>.name})]"
     | .chooseTeamwork p =>
@@ -878,6 +886,7 @@ def header (g : Game) (viewer : Option PlayerId := none) : String :=
             | .landsTappedGainLife _ => "put any number of land cards onto the battlefield tapped"
             | .keepDestroyRest => s!"choose up to {max} creature(s) to keep"
             | .amassArmy subtype n _ => s!"choose an Army to amass {subtype}s {n}"
+            | .putCounters kind n _ => s!"choose up to {max} permanent(s) to put {kind.countersPhrase n} on"
           s!"{what} ({ids.size} card(s)): choose <id> ..., or decline"
         | .blackGatePlayer _ players =>
           let names := (List.range players.size).map (fun i =>
@@ -979,6 +988,17 @@ def header (g : Game) (viewer : Option PlayerId := none) : String :=
           s!"choose an object to copy ({count} token(s)): choose <id> from {String.intercalate ", " names}"
         | .mayBeginOnBattlefield ids =>
           s!"may begin the game with it on the battlefield ({ids.size} left): accept, or decline"
+        | .replaceDrawRevealLandOrNonland .. =>
+          "choose land (0) or nonland (1) for draw replacement"
+        | .orderLibraryTop ids =>
+          s!"put {ids.size} card(s) on top in any order: choose <id> ... with the last card on top"
+        | .chooseColorForStep =>
+          "choose a color: 0 white, 1 blue, 2 black, 3 red, 4 green"
+        | .reselectAttackTarget remaining _ _ =>
+          let atkName := match remaining[0]? with
+            | some atkId => ((g.findObject? atkId).map g.name).getD s!"#{atkId.raw}"
+            | none => "the attacking creature"
+          s!"choose what {atkName} is attacking ({remaining.size} left): choose <id> or mode"
       s!" [{what} ({g.player p |>.name})]"
     | .mayHaveVillainConnive p _ villainId =>
       let who :=
@@ -1015,6 +1035,8 @@ def header (g : Game) (viewer : Option PlayerId := none) : String :=
         s!" [pay {n} life (accept), or it enters tapped (decline) ({who})]"
       else if choices.any (fun (c : ReplacementId) => c.kind == ReplacementEffectKind.entersTappedDeclineBehold) then
         s!" [behold to enter untapped (choose <id> / accept), or enter tapped (decline) ({who})]"
+      else if choices.any (fun (c : ReplacementId) => c.kind == ReplacementEffectKind.entersTappedDeclineRevealHand) then
+        s!" [reveal a matching land from hand to enter untapped (choose <id> / accept), or enter tapped (decline) ({who})]"
       else if choices.any (fun (c : ReplacementId) => c.kind == ReplacementEffectKind.declineEntersAsCopy) then
         s!" [may enter as a copy of a creature until end of turn (choose <id> / accept), or decline ({who})]"
       else if choices.any (fun c => match c.kind with | .asEntersChooseColor _ => true | _ => false) then

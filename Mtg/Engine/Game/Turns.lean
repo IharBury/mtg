@@ -204,6 +204,7 @@ def clearTurnActivations (g : Game) : Game :=
             | .playerRule p (.cantAttackJaces _) .untilEndOfTurn
             | .playerRule p .cantCastSpells .untilEndOfTurn
             | .playerRule p .nextSpellCantBeCountered .untilEndOfTurn
+            | .playerRule p (.nextSpellHasKeyword _ _) .untilEndOfTurn
             | .playerRule p (.typeSpellCostLess _ _) .untilEndOfTurn
             | .playerRule p (.supertypeSpellCostLess _ _) .untilEndOfTurn
             | .playerRule p .lifeLocked .untilEndOfTurn
@@ -603,6 +604,7 @@ def expireUntilNextTurnEffects (g : Game) (p : PlayerId) : Game :=
       | .playerRule q (.cantAttackJaces _) .untilEndOfTurn
       | .playerRule q .cantCastSpells .untilEndOfTurn
       | .playerRule q .nextSpellCantBeCountered .untilEndOfTurn
+      | .playerRule q (.nextSpellHasKeyword _ _) .untilEndOfTurn
       | .playerRule q .lifeLocked .untilEndOfTurn
       | .playerRule q .protectionFromEverything .untilEndOfTurn
       | .playerRule q (.protectionFrom _ _ _) .untilEndOfTurn
@@ -693,7 +695,6 @@ def untapStepPermanents (g : Game) (ids : Array ObjectId)
     | none => preLoopStart
   let loopFromIdx := fromEventIdx?.getD g.events.size
   let ap := g.activePlayer
-  let apName := (g.player ap).name
   let baseCause := EventCause.turnBased .untapAll
   Id.run do
     let mut g := g
@@ -707,8 +708,10 @@ def untapStepPermanents (g : Game) (ids : Array ObjectId)
         -- CR 502.3: the active player untaps their permanents. Logging each
         -- previously tapped permanent makes the battlefield status change
         -- visible in the demo before the zone reprint.
+        let isOwn := g.controlledBy o ap
+        let isOtherClock := !isOwn && g.untapsDuringOtherUntapStep o ap
         let skipsUntapRule :=
-          let selfEnv : EvalEnv := { controller := ap, sourceId := some o.id }
+          let selfEnv : EvalEnv := { controller := (g.controllerOf o).getD o.owner, sourceId := some o.id }
           (g.staticAbilities o).any (fun ab =>
             ab.anyRule fun cond? r =>
               match r with
@@ -726,11 +729,11 @@ def untapStepPermanents (g : Game) (ids : Array ObjectId)
                     !(unlessCond?.any (EvalExpr.evalCondition g env)) &&
                     EvalExpr.evalObjectPred g env (.live o) sc.pred
                 | _ => false)
+        let exertedForAp := isOwn && o.status.exertedUntilNextUntapOf.contains ap
         let skipUntap :=
-          !o.isOnBattlefield || !g.controlledBy o ap ||
-          skipsUntapRule ||
-          g.hostCantBecomeUntapped o ||
-          g.hostSkipsUntapStep o
+          !o.isOnBattlefield || (!isOwn && !isOtherClock) ||
+          (isOwn && (skipsUntapRule || g.hostSkipsUntapStep o || exertedForAp)) ||
+          g.hostCantBecomeUntapped o
         if o.status.tapped && !skipUntap then
           let untap := GameEvent.untapped g.turnNumber (g.snapshot o) (cause := baseCause)
           -- CR 122.1d: a stun counter is removed instead of untapping via the CR 616.1 loop.
@@ -753,10 +756,16 @@ def untapStepPermanents (g : Game) (ids : Array ObjectId)
                 g := g.chainPendingReplacement (.untapStepPermanents rest (some loopFromIdx))
                 return g
             else
-              g := g.logMsg s!"{apName} untaps {g.name o}"
+              let ctrlName := (g.player ((g.controllerOf o).getD ap)).name
+              g := g.logMsg s!"{ctrlName} untaps {g.name o}"
               if untap.watches .wouldUntap then
                 g := g.record untap
                 g := g.expireWhileTappedEffects o.id (cause := some baseCause)
+    -- CR 701.43a: exert's skip-next-untap effect for `ap` expires at the end of `ap`'s untap step
+    -- (even for creatures that were already untapped or changed controllers).
+    for o in g.battlefield do
+      if o.status.exertedUntilNextUntapOf.contains ap then
+        g := g.record (GameEvent.exertCleared g.turnNumber (g.snapshot o) ap (cause := baseCause))
     return emitExpiredPlayFromExileLogsLazy mkPreLoop g loopFromIdx
 
 def expireFinishedNextTurnPlayerControl (g : Game) : Game :=
@@ -1168,9 +1177,19 @@ partial def runUntapStepAfterPhaseIn (g : Game) : Game :=
   if g.over then g
   else
     let ap := g.activePlayer
-    let ids := (g.permanentsOf ap).map (·.id)
+    let ownIds := (g.permanentsOf ap).map (·.id)
+    let otherIds :=
+      (g.battlefield.filter (fun o => g.untapsDuringOtherUntapStep o ap && !ownIds.contains o.id)).map (·.id)
+    let ids := ownIds ++ otherIds
     let g := g.withBatch (some (.turnBased .untapAll)) fun g =>
-      g.untapStepPermanents ids
+      if ids.isEmpty then
+        let baseCause := EventCause.turnBased .untapAll
+        g.battlefield.foldl (fun acc o =>
+          if o.status.exertedUntilNextUntapOf.contains ap then
+            acc.record (GameEvent.exertCleared acc.turnNumber (acc.snapshot o) ap (cause := baseCause))
+          else acc) g
+      else
+        g.untapStepPermanents ids
     match g.pending with
     | .chooseReplacement .. | .chooseLegend .. =>
       g.chainPendingReplacement (.finishPostStep .recordUntapStepEnded)
@@ -1250,7 +1269,30 @@ partial def beginStepBody (g : Game) (st : Step) : Game :=
     g.receivePriority ap
   | .beginningOfCombat =>
     let ap := g.activePlayer
-    g.receivePriority ap
+    let g :=
+      if g.extraCombatUntapAttacked then
+        let attackedIds : Array ObjectId := Id.run do
+          let mut ids : Array ObjectId := #[]
+          for e in g.events do
+            if e.turn == g.turnNumber then
+              match e.change with
+              | .rules (.combat (.attackersDeclared _ decls)) =>
+                for (eo, _) in decls do
+                  if let some oid := eo.id then
+                    if !ids.contains oid then ids := ids.push oid
+              | .rules (.combat (.becameAttacking eo _)) =>
+                if let some oid := eo.id then
+                  if !ids.contains oid then ids := ids.push oid
+              | _ => pure ()
+          return ids.filter fun oid =>
+            (g.findObject? oid).any (fun o => o.isOnBattlefield && g.isCreature o && o.status.tapped)
+        if attackedIds.isEmpty then g
+        else g.untapPermanentsLoop attackedIds (cause := some (.gameRule .spellCast)) (logged := true)
+      else g
+    if let .chooseReplacement .. := g.pending then
+      g.chainPendingReplacement (.receivePriority ap)
+    else
+      g.receivePriority ap
   | .end =>
     g.receivePriority g.activePlayer
   | .cleanup =>
@@ -1418,12 +1460,13 @@ def advanceStep (g : Game) : Game :=
         g.chainPendingReplacement (.beginStepCont .combatDamage)
       else
         g.beginStep .combatDamage
-    else if g.step == .endOfCombat && g.additionalCombatPhases > 0 then
-      let g := g.recordStepEnded .endOfCombat
+    else if g.nextStepIsExtraCombat then
+      let curStep := g.step
+      let g := g.recordStepEnded curStep
       if let .chooseReplacement .. := g.pending then
         g.chainPendingReplacement (.finishPostStep .advanceAfterStepEnded)
       else
-        let g := g.recordPhaseEnded .combat
+        let g := g.recordPhaseEnded curStep.phase
         if let .chooseReplacement .. := g.pending then
           g.chainPendingReplacement (.beginStepCont .beginningOfCombat)
         else

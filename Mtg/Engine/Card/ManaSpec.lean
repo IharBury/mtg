@@ -235,6 +235,8 @@ structure ManaProductionSpec where
   /-- Render a 2-color `.combination (.explicit #[a, b]) (.const 2)` as
   `"Add {A}{A}, {A}{B}, or {B}{B}."` (Shadowmoor/Eventide filter lands). -/
   filterPairFormat : Bool := false
+  /-- True when this mana isn't lost as steps and phases end until end of turn (CR 106.4 / 500.4). -/
+  dontLoseUntilEot : Bool := false
 deriving Repr, Inhabited, BEq
 
 namespace ManaProductionSpec
@@ -256,6 +258,10 @@ def toOracleSentence (m : ManaProductionSpec) (ctx : PrintCtx := {}) : String :=
         s!"Choose a color. Add one mana of that color for each different power among {toOracleStr objs { ctx with plural := true, capitalize := false }}."
       | .oneOf .anyColor (.aggregate .count _ objs) =>
         s!"Choose a color. Add one mana of that color for each {toOracleStr objs { ctx with plural := false, capitalize := false }}."
+      | .oneOf .anyColor (.counterCount (some k) obj) =>
+        s!"Choose a color. Add one mana of that color for each {k.oracleName} counter on {toOracleStr obj { ctx with plural := false, capitalize := false }}."
+      | .oneOf .anyColor (.playerMetric .opponentsAttackedThisTurn .you) =>
+        "Choose a color. Add an amount of mana of that color equal to the number of opponents you attacked this turn."
       | .oneOf .anyColor amt =>
         let rawAmt := toOracleStr amt { ctx with capitalize := false }
         let forEachRest :=
@@ -278,6 +284,9 @@ def toOracleSentence (m : ManaProductionSpec) (ctx : PrintCtx := {}) : String :=
   let dmgSentence :=
     if m.damageYou > 0 then [s!"{capitalizeAscii ctx.selfRef} deals {m.damageYou} damage to you."]
     else []
+  let keepSentence :=
+    if m.dontLoseUntilEot then ["Until end of turn, you don't lose this mana as steps and phases end."]
+    else []
   let restrSentence :=
     match m.restriction with
     | some r => [r.toOracleSentence]
@@ -285,7 +294,7 @@ def toOracleSentence (m : ManaProductionSpec) (ctx : PrintCtx := {}) : String :=
   let restrRiders := match m.restriction with | some r => r.riders | none => #[]
   let extraRiderSentences :=
     (m.riders.filter fun r => !restrRiders.contains r).toList.map SpellRiderSpec.toStandaloneSentence
-  String.intercalate " " ([addSentence] ++ dmgSentence ++ restrSentence ++ extraRiderSentences)
+  String.intercalate " " ([addSentence] ++ dmgSentence ++ keepSentence ++ restrSentence ++ extraRiderSentences)
 
 end ManaProductionSpec
 

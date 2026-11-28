@@ -326,6 +326,8 @@ structure ManaUnit where
   restriction : Option ManaSpendRestriction := none
   fromTreasure : Bool := false
   riders : Array SpellRiderSpec := #[]
+  /-- True when this mana isn't lost as steps and phases end until end of turn (CR 106.4 / 500.4). -/
+  keepUntilEndOfTurn : Bool := false
 deriving DecidableEq, Repr, Inhabited, BEq
 
 namespace ManaUnit

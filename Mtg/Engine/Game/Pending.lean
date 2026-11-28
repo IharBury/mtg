@@ -288,6 +288,8 @@ inductive CardChoice where
   /-- Amass `subtype` `n` onto the chosen Army. `attach` is an Equipment to
   attach afterward (Goblin Plate Mail). -/
   | amassArmy (subtype : CardSubtype) (n : Nat) (attach : Option ObjectId)
+  /-- Put `n` counters of `kind` on each chosen permanent (`minCount` required when enough exist). -/
+  | putCounters (kind : CounterKind) (n : Nat) (minCount : Nat := 1)
 deriving DecidableEq, Repr, Inhabited, BEq
 
 /-- How to log a permanent after it enters the battlefield via `EnteringAttackItem.card`. -/
@@ -632,6 +634,24 @@ inductive ResolutionChoice where
       (extraCounters : CounterBag := #[])
       (cause : Option EventCause := none)
       (sourceId : Option ObjectId := none)
+  /-- Replace a draw by choosing land (mode 0), nonland (mode 1), or declining
+  if `optional` to draw normally (CR 614.6 / Pavel Chekov, First Posting). -/
+  | replaceDrawRevealLandOrNonland
+      (optional : Bool)
+      (applied : Array ReplacementId)
+      (firstOfYourDrawStep : Bool)
+      (origCause : Option EventCause := none)
+      (replacedCause : Option EventCause := none)
+  /-- Put `ids` back on top of your library in any order (last listed on top). -/
+  | orderLibraryTop (ids : Array ObjectId)
+  /-- Choose one of the five colors during resolution (mode 0..4 or color name). -/
+  | chooseColorForStep
+  /-- Reselect which player, planeswalker, or battle each attacking creature in
+  `remaining` is attacking (CR 506.3b; Tuvok). -/
+  | reselectAttackTarget
+      (remaining : Array ObjectId)
+      (optional : Bool)
+      (cause : Option EventCause := none)
 deriving Repr, Inhabited, BEq
 
 /-- Choice that must be made before priority proceeds. -/
@@ -714,6 +734,9 @@ inductive Pending where
   | recruitDiscard (player : PlayerId)
   /-- Announce whether to pay the optional kicker cost (CR 702.33 / 601.2b). -/
   | chooseKicker (player : PlayerId)
+  /-- Announce how many times to pay a repeatable optional additional cost
+  (multikicker CR 702.33c, squad CR 702.157a, or replicate CR 702.56a). -/
+  | chooseRepeatableCost (player : PlayerId) (tag : ParamKeywordTag)
   /-- Announce whether to promise a gift to an opponent (CR 702.174 / 601.2b). -/
   | chooseGift (player : PlayerId)
   /-- Announce whether to pay the optional teamwork cost (CR 702.194 / 601.2b). -/
@@ -786,6 +809,7 @@ def Pending.promptPlayer? : Pending → Option PlayerId
   | .payWard q ..
   | .recruitDiscard q
   | .chooseKicker q
+  | .chooseRepeatableCost q _
   | .chooseGift q
   | .chooseTeamwork q
   | .chooseTeamworkCreatures q _

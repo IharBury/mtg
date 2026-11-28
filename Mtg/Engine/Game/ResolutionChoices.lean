@@ -851,7 +851,7 @@ def answerResolutionChoice (g : Game) (p : PlayerId) (answer : ChoiceAnswer) : E
           (exclSelf && id == vehicleId) then
         throw s!"{g.name c} can't crew {vName}"
       pure c)
-    let total := crew.foldl (fun acc c => acc + (g.power c).toNat) 0
+    let total := crew.foldl (fun acc c => acc + g.effectiveCrewPower c vehicleId) 0
     if total < n then throw s!"Total power {total} is less than {n}"
     let outerCont? := g.pendingReplacement
     let openCont := g.proposalHadOpenContinuation
@@ -931,7 +931,7 @@ def answerResolutionChoice (g : Game) (p : PlayerId) (answer : ChoiceAnswer) : E
         gPre.proposedSpell.any (·.tapSource)
     let totalAvail :=
       ((gPre.creaturesControlledBy p).filter (fun c => (!exclSelf || c.id != vehicleId) && !c.status.tapped)).foldl
-        (fun acc c => acc + (gPre.power c).toNat) 0
+        (fun acc c => acc + gPre.effectiveCrewPower c vehicleId) 0
     if totalAvail < n || !gPre.proposalCostPromptStillPayable p gPre.pending then
       gPre.reverseProposedSpell? (resumeContinuation := true)
         (extraLog := if totalAvail < n then some s!"{(gPre.player p).name} doesn't crew" else none)
@@ -2159,6 +2159,9 @@ def answerResolutionChoice (g : Game) (p : PlayerId) (answer : ChoiceAnswer) : E
       if max > 0 && !ids.isEmpty && chosen.size != 1 then throw "Choose one card"
     | .amassArmy .. =>
       if max > 0 && chosen.size != 1 then throw "Choose one Army"
+    | .putCounters _ _ minCount =>
+      let req := min minCount ids.size
+      if chosen.size < req then throw s!"Choose at least {req} permanent(s)"
     | _ => pure ()
     let cause := g.stashedCause.orElse (fun _ => ids[0]?.bind g.lastMoveCauseOf?)
     let g := if g.stashedCause.isSome then g.change (.stashedCause none) else g
@@ -2170,6 +2173,9 @@ def answerResolutionChoice (g : Game) (p : PlayerId) (answer : ChoiceAnswer) : E
     | .amassArmy .. =>
       let liveArmies := ids.filter fun id => (g.findObject? id).isSome
       if max > 0 && !liveArmies.isEmpty then throw "Choose an Army"
+    | .putCounters _ _ minCount =>
+      let live := ids.filter fun id => (g.findObject? id).any (·.isOnBattlefield)
+      if minCount > 0 && !live.isEmpty then throw s!"Choose {min minCount live.size} permanent(s)"
     | _ => pure ()
     let cause := g.stashedCause.orElse (fun _ => ids[0]?.bind g.lastMoveCauseOf?)
     let g := if g.stashedCause.isSome then g.change (.stashedCause none) else g
@@ -2260,6 +2266,92 @@ def answerResolutionChoice (g : Game) (p : PlayerId) (answer : ChoiceAnswer) : E
             (attackingTarget := resolvedTarget) (extraCounters := extraCounters)
             (recordRecent := true) (cause := cause) (count := count)).1
     return g.finishResolutionChoice
+  | .replaceDrawRevealLandOrNonland _ _ _ _ replCause, .mode 0 =>
+    return (g.applyReplaceDrawRevealUntil p true replCause).finishResolutionChoice
+  | .replaceDrawRevealLandOrNonland _ _ _ _ replCause, .mode 1 =>
+    return (g.applyReplaceDrawRevealUntil p false replCause).finishResolutionChoice
+  | .replaceDrawRevealLandOrNonland true applied firstOfYourDrawStep origCause _, .decline =>
+    return (g.drawOneWithReplacements p (applied := applied)
+      (firstOfYourDrawStep? := some firstOfYourDrawStep) (cause := origCause)).finishResolutionChoice
+  | .replaceDrawRevealLandOrNonland false .., .decline =>
+    throw "Choose land (mode 0) or nonland (mode 1)"
+  | .replaceDrawRevealLandOrNonland .., _ =>
+    throw "Choose land (mode 0), nonland (mode 1), or decline"
+  | .orderLibraryTop ids, .objects ordered =>
+    if ordered.size != ids.size || ordered.toList.eraseDups.length != ordered.size ||
+        !ordered.all (ids.contains ·) then
+      throw "Put every card on top of your library in the order you choose (last listed on top)"
+    return (g.putIdsOnTop p ordered).finishResolutionChoice
+  | .orderLibraryTop ids, .decline =>
+    return (g.putIdsOnTop p ids).finishResolutionChoice
+  | .orderLibraryTop _, _ =>
+    throw "Choose the order for the top of your library"
+  | .chooseColorForStep, .mode idx =>
+    let some col := Color.all[idx]? | throw "Choose white, blue, black, red, or green (0-4)"
+    let g := g.logMsg s!"{(g.player p).name} chooses {col.englishName}"
+    match bindInterpChoiceOverride? g { chosenColor? := some col, succeeded := true } with
+    | some g' => return g'.finishResolutionChoice
+    | none => return g.finishResolutionChoice
+  | .chooseColorForStep, .name s =>
+    let low := s.trimAscii.toString.toLower
+    let some col := Color.all.find? (fun c => c.englishName.toLower == low) | throw "Choose a color"
+    let g := g.logMsg s!"{(g.player p).name} chooses {col.englishName}"
+    match bindInterpChoiceOverride? g { chosenColor? := some col, succeeded := true } with
+    | some g' => return g'.finishResolutionChoice
+    | none => return g.finishResolutionChoice
+  | .chooseColorForStep, _ =>
+    throw "Choose a color (mode 0-4 or color name)"
+  | .reselectAttackTarget remaining optional cause, ans =>
+    let legalReselectTargets (g : Game) (o : GameObject) : Array AttackTarget :=
+      let attCtrl := (g.controllerOf o).getD o.owner
+      let opps := g.livingOpponents attCtrl
+      let players := opps.map (fun pl => AttackTarget.player pl.id)
+      let perms := g.battlefield.filterMap fun perm =>
+        if !opps.any (fun pl => g.controlledBy perm pl.id) then none
+        else if g.isPlaneswalker perm then some (.planeswalker perm.id)
+        else if g.hasType perm .battle then some (.battle perm.id)
+        else none
+      players ++ perms
+    let nextChoice (g : Game) (rest : Array ObjectId) : Game :=
+      let liveRest := rest.filter fun id =>
+        (g.findObject? id).any (fun o => o.isOnBattlefield && o.status.attacking && !(legalReselectTargets g o).isEmpty)
+      match liveRest[0]? with
+      | some nextId =>
+        let nm := ((g.findObject? nextId).map g.name).getD "the attacking creature"
+        (g.change (.pending (.resolutionChoice p (.reselectAttackTarget liveRest optional cause)))).logMsg
+          s!"{(g.player p).name} may reselect what {nm} is attacking"
+      | none => g.finishResolutionChoice
+    let some oid := remaining[0]? | return g.finishResolutionChoice
+    let rest := remaining.extract 1 remaining.size
+    match g.findObject? oid with
+    | none => return nextChoice g rest
+    | some o =>
+      if !o.isOnBattlefield || !o.status.attacking then
+        return nextChoice g rest
+      let opts := legalReselectTargets g o
+      match ans with
+      | .decline =>
+        if optional || opts.isEmpty then return nextChoice g rest
+        else throw "Choose a player, planeswalker, or battle for the creature to attack"
+      | _ =>
+        let chosen? : Option AttackTarget :=
+          match ans with
+          | .mode idx => opts[idx]?
+          | .objects #[tid] =>
+            opts.find? fun
+              | .planeswalker pid | .battle pid => pid == tid
+              | .player _ => false
+          | _ => none
+        let some tgt := chosen?
+          | throw "Choose a legal player, planeswalker, or battle to attack (a creature can't attack its controller)"
+        let effCause := g.resolveOptionalCause cause (fallbackCtrl := some p)
+        let who :=
+          match tgt with
+          | .player pid => (g.player pid).name
+          | .planeswalker pid | .battle pid => ((g.findObject? pid).map g.name).getD "that permanent"
+        let g := g.record (GameEvent.becameAttacking g.turnNumber (g.snapshot o) tgt (cause := effCause))
+          |>.logMsg s!"{g.name o} is now attacking {who}"
+        return nextChoice g rest
   | .mayBeginOnBattlefield ids, .accept =>
     let wasAwaiting := g.awaitingOpeningBegin
     let rest := ids.extract 1 ids.size
@@ -2497,6 +2589,10 @@ def defaultChoiceAction (g : Game) (p : PlayerId) (choice : ResolutionChoice) : 
       let yours := ids.filter (fun id => (g.findObject? id).any (g.controlledBy · p))
       let pick := if yours.isEmpty then ids else yours
       .choosePermanents (pick.extract 0 max)
+    | .putCounters _ _ minCount =>
+      let live := ids.filter (fun id => (g.findObject? id).any (·.isOnBattlefield))
+      let pickN := min (max.min live.size) (Nat.max minCount 1)
+      if live.isEmpty || pickN == 0 then .decline else .choosePermanents (live.extract 0 pickN)
   | .blackGatePlayer _ players =>
     if players.isEmpty then .decline else .chooseMode 0
   | .sacrificeNontokenEach .. =>
@@ -2773,6 +2869,12 @@ def defaultChoiceAction (g : Game) (p : PlayerId) (choice : ResolutionChoice) : 
     match ids[0]? with
     | some oid => .choosePermanents #[oid]
     | none => .decline
+  | .replaceDrawRevealLandOrNonland optional .. =>
+    if optional then .decline else .chooseMode 0
+  | .orderLibraryTop ids => .choosePermanents ids
+  | .chooseColorForStep => .chooseMode 0
+  | .reselectAttackTarget _ optional _ =>
+    if optional then .decline else .chooseMode 0
   | .mayBeginOnBattlefield _ => .decline
 
 end Game

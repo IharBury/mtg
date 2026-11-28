@@ -25,6 +25,7 @@ def canBeTargetedBy (g : Game) (caster : PlayerId) (o : GameObject)
           src.zone != .stack
       g.protectedFrom o src || g.cantBeTargetedBySource o src caster isAb
     | none => (g.effectiveKeywords o).contains (.protection .everything)
+  !g.hasShroud o &&
   (!g.hasHexproofFrom o src? || g.controlledBy o caster ||
       (g.controllerOf o).any (g.areTeammates · caster)) && !srcBlocked
 
@@ -247,11 +248,18 @@ partial def legalTargetsForDomain (g : Game) (caster : PlayerId) (domain : Targe
       (g.legalTargetsForDomain caster d sourceId stackSelfId).foldl pushUniqueTarget acc) #[]
 
 /-- Legal single-target candidates for one `TargetSlot`, accounting for
-conditional domain overrides (`altDomainIf?`). -/
+conditional domain overrides (`altDomainIf?`) and gating (`onlyIf?`). -/
 def legalTargetsForSlot (g : Game) (caster : PlayerId) (slot : TargetSlot)
     (sourceId : Option ObjectId := none)
     (stackSelfId : Option ObjectId := none) : Array Target :=
-  g.legalTargetsForDomain caster (g.effectiveSlotDomain caster slot sourceId) sourceId stackSelfId
+  let condOk :=
+    match slot.onlyIf? with
+    | none => true
+    | some cond =>
+      let effSource := sourceId.orElse fun _ => (g.proposedSpell.map (·.spellId)).orElse fun _ => g.resolvingSpell
+      EvalExpr.evalCondition g { controller := caster, sourceId := effSource } cond
+  if !condOk then #[]
+  else g.legalTargetsForDomain caster (g.effectiveSlotDomain caster slot sourceId) sourceId stackSelfId
 
 private def targetObject? (g : Game) : Target → Option GameObject
   | .permanent oid | .card oid => g.findObject? oid
@@ -423,7 +431,20 @@ def expandForEachSpec (g : Game) (p : PlayerId) (spec : TargetSpec)
     Id.run do
       let mut outSlots : Array TargetSlot := #[]
       let mut slotMap : Array (Array Nat) := #[]
-      for slot in spec.slots do
+      let envX : EvalEnv := { controller := p, sourceId := stackObjId }
+      let resolveSlotXBound (slot : TargetSlot) : TargetSlot :=
+        match slot.xBound? with
+        | none => slot
+        | some expr =>
+          let xVal := (EvalExpr.evalValue g envX expr).toNat
+          let count' :=
+            match slot.count with
+            | .upToX => .upTo xVal
+            | .exactX => .exact xVal
+            | other => other
+          { slot with count := count', xBound? := none }
+      for rawSlot in spec.slots do
+        let slot := resolveSlotXBound rawSlot
         let startIdx := outSlots.size
         match slot.forEach? with
         | some pf =>
@@ -494,7 +515,7 @@ slots on `e` into one concrete per-seat `TargetSlot` per matching player
 (CR 601.2c / 602.2b). -/
 def expandEachOpponentEffect (g : Game) (p : PlayerId) (e : Effect)
     (stackObjId : Option ObjectId := none) : Effect :=
-  if !e.targets.slots.any (·.forEach?.isSome) then e
+  if !e.targets.slots.any (fun s => s.forEach?.isSome || s.xBound?.isSome) then e
   else
     let expandedSpec := g.expandForEachSpec p e.targets e.allowsZeroTargets stackObjId
     { e with targets := expandedSpec }

@@ -169,8 +169,10 @@ private def isRulesEmDashPrefix (head : String) : Bool :=
     low.contains "choose up to" || low.contains "choose both"
   let isKeywordDash :=
     low == "ward" || low == "flashback" || low == "equip" || low == "cycling" ||
-    low == "kicker" || low == "morph" || low == "sneak" || low == "beam me up" ||
-    low.startsWith "equip " || low.endsWith "cycling" || low.startsWith "impending "
+    low == "kicker" || low == "multikicker" || low == "squad" || low == "replicate" ||
+    low == "morph" || low == "sneak" || low == "beam me up" ||
+    low.startsWith "equip " || low.endsWith "cycling" || low.startsWith "impending " ||
+    low.startsWith "suspend "
   isRoman || isModalHeader || isKeywordDash
 
 /-- Extract an optional leading `MechanicLabel` and strip any leading CR 207.2c
@@ -503,15 +505,39 @@ private def replaceFullCardName (seg cn replacement : String) : String := Id.run
 
 /-- Replace card-name aliases with `replacement` strictly outside `"..."` quoted spans
 (so quoted token/emblem abilities preserve their own names such as `Galactus` or `The Void`). -/
+private def titleSurnameAlias? (cardName : String) : Option String :=
+  let cn := (cardName.trimAscii.copy.splitOn ", ").headD cardName |>.trimAscii.copy
+  match cn.splitOn " " with
+  | title :: _ :: rest =>
+    let titles : Array String := #[
+      "Captain", "Commander", "Cmdr.", "Dr.", "Ensign", "Lieutenant", "Lt.",
+      "Chief", "Admiral", "General", "Ambassador", "Gul", "Chancellor", "Mr.", "Ms."
+    ]
+    if titles.contains title then
+      match rest.getLast? with
+      | some last =>
+        let lastClean := last.trimAscii.copy
+        if !lastClean.isEmpty && (lastClean.front?.map Char.isUpper |>.getD false) then
+          some s!"{title} {lastClean}"
+        else none
+      | none => none
+    else none
+  | _ => none
+
 def replaceCardNameOutsideQuotes (s cardName : String) (replacement : String := "this permanent") : String := Id.run do
   let cn := cardName.trimAscii.copy
   if cn.isEmpty then return s
   let short? := safeShortAlias? cn
+  let titleSur? := titleSurnameAlias? cn
   let replaceSegment (seg : String) : String :=
     let s1 := replaceFullCardName seg cn replacement
-    match short? with
-    | some sh => replaceSafeShortAlias s1 sh replacement
-    | none => s1
+    let s2 :=
+      match short? with
+      | some sh => replaceSafeShortAlias s1 sh replacement
+      | none => s1
+    match titleSur? with
+    | some ts => if some ts == short? then s2 else replaceSafeShortAlias s2 ts replacement
+    | none => s2
   if !s.contains '"' then
     return replaceSegment s
   let cs := s.toList.toArray

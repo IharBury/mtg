@@ -42,12 +42,16 @@ private def hasUniqueNames (cards : Array CardDef) : Bool :=
     realityFractureCards.size == 285 &&
     realityFractureCommanderCards.size == 87 &&
     starTrekCards.size == 311 &&
+    starTrekCommanderCards.size == 351 &&
     [hobbitCards, hobbitEternalCards, mshCards, realityFractureCards,
-      realityFractureCommanderCards, starTrekCards].all hasUniqueNames &&
+      realityFractureCommanderCards, starTrekCards, starTrekCommanderCards].all hasUniqueNames &&
     ["Brave Brawler", "Jennifer Walters", "The Sensational She-Hulk",
       "Stature, Size Shifter", "Academic Ascent", "Blossom-Blessed Angel",
       "Jace's Machinations", "U.S.S. Enterprise-D, Galaxy-Class",
       "Federation Resupply", "Captain Benjamin Sisko",
-      "All Good Things . . .", "Hit It!"].all names.contains
+      "All Good Things . . .", "Hit It!",
+      "Hugh, First of Many", "Võx, Child of the Collective",
+      "Sulu, Heroic Helmsman", "World at War", "Own the Day",
+      "The Best of Both Worlds"].all names.contains
 
 end Mtg.Engine.Tests

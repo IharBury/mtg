@@ -113,6 +113,48 @@ private def appendAdditionalCost (c : CardDef) (ac : AdditionalCostSpec) : CardD
     | some cur => { cur with additionalCosts := cur.additionalCosts.push ac }
   { c with spellAbility := some sa }
 
+private partial def objMentionsLinkedObjects : ObjectExpr → Bool
+  | .linkedObjects .this => true
+  | .targetsOf o | .linkedExile o | .linkedObjects o | .extremum _ _ o | .filter o _ =>
+    objMentionsLinkedObjects o
+  | .union xs => xs.any objMentionsLinkedObjects
+  | .diff a b => objMentionsLinkedObjects a || objMentionsLinkedObjects b
+  | _ => false
+
+private partial def instrMentionsLinkedObjects : Instruction → Bool
+  | .moveZone o _ _ _ => objMentionsLinkedObjects o
+  | .permanent (.setTapped o _ _) | .permanent (.transform o) | .permanent (.turnFaceUp o)
+  | .permanent (.phaseOut o _) | .permanent (.setDesignation o _ _) | .permanent (.assimilate o _ _)
+  | .permanent (.reselectAttackTarget o _) => objMentionsLinkedObjects o
+  | .permanent (.modifyCounters _ o _) => objMentionsLinkedObjects o
+  | .permanent (.attach a b _) => objMentionsLinkedObjects a || objMentionsLinkedObjects b
+  | .seq xs => xs.any instrMentionsLinkedObjects
+  | .bind _ s cont => instrMentionsLinkedObjects s || instrMentionsLinkedObjects cont
+  | .ifCond _ t e => instrMentionsLinkedObjects t || instrMentionsLinkedObjects e
+  | .optional _ _ y n _ => instrMentionsLinkedObjects y || instrMentionsLinkedObjects n
+  | .unlessPays _ _ u => instrMentionsLinkedObjects u
+  | .forEach _ _ b => instrMentionsLinkedObjects b
+  | .chooseModes sp => sp.modes.any fun m => instrMentionsLinkedObjects m.body
+  | .installEffect (.createDelayedTrigger sp) => instrMentionsLinkedObjects sp.effect.body
+  | .installEffect (.applyContinuous _ o _) => objMentionsLinkedObjects o
+  | .queueReflexiveTrigger ab => instrMentionsLinkedObjects ab.effect.body
+  | _ => false
+
+private partial def markAssimilateLinked : Instruction → Instruction
+  | .permanent (.assimilate o ch _) => .permanent (.assimilate o ch true)
+  | .seq xs => .seq (xs.map markAssimilateLinked)
+  | .bind v s cont => .bind v (markAssimilateLinked s) (markAssimilateLinked cont)
+  | .ifCond cond t e => .ifCond cond (markAssimilateLinked t) (markAssimilateLinked e)
+  | .optional w cost? y n m => .optional w cost? (markAssimilateLinked y) (markAssimilateLinked n) m
+  | .unlessPays p cost u => .unlessPays p cost (markAssimilateLinked u)
+  | .forEach it v b => .forEach it v (markAssimilateLinked b)
+  | .chooseModes sp => .chooseModes { sp with modes := sp.modes.map fun m => { m with body := markAssimilateLinked m.body } }
+  | .installEffect (.createDelayedTrigger sp) =>
+    .installEffect (.createDelayedTrigger { sp with effect := { sp.effect with body := markAssimilateLinked sp.effect.body } })
+  | .queueReflexiveTrigger ab =>
+    .queueReflexiveTrigger { ab with effect := { ab.effect with body := markAssimilateLinked ab.effect.body } }
+  | other => other
+
 /-! ### Stage-3 Rules Paragraph Classifier -/
 
 /-- Parse all rules paragraphs of a `CardDef` face using the compositional Stage 2–5
@@ -246,6 +288,18 @@ def parseRulesCompositional (base : CardDef) (rules : List String) : Except Stri
       spellParas := spellParas.push body
       continue
 
+    -- 9b. Combined exert-as-it-attacks + `"When you do, ..."` paragraph (`Combat Celebrant`, CR 701.43)
+    if !isSpell && (bLow.contains "you may exert it as it attacks. when you do, " ||
+        bLow.contains "you may exert this creature as it attacks. when you do, ") then
+      if let some (exertSent, whenDoRest) := pSplitFirstCI? body ". when you do, " then
+        match parseStaticAbilityComp exertSent c.name,
+              parseTriggeredAbilityComp ("Whenever you exert this creature, " ++ whenDoRest) c.name with
+        | some sas, some trs =>
+          c := { c with staticAbilities := c.staticAbilities ++ sas,
+                        triggeredAbilities := c.triggeredAbilities ++ trs }
+          continue
+        | _, _ => pure ()
+
     -- 10. Permanent non-activated/non-triggered paragraph -> Static ability
     -- (Plane cards may also carry standalone one-shot `{CHAOS}` effects.)
     match parseStaticAbilityComp pre c.name with
@@ -258,7 +312,22 @@ def parseRulesCompositional (base : CardDef) (rules : List String) : Except Stri
         continue
       return .error s!"unrecognized Oracle line on {c.name}: {pre}"
 
-  flushSpell c spellParas
+  match flushSpell c spellParas with
+  | .error e => return .error e
+  | .ok c' => c := c'
+  -- CR 607 linked-abilities auto-linking: if any ability on `c` queries `ObjectExpr.linkedObjects .this`,
+  -- mark `PermanentOp.assimilate` on `c` with `linkToSource := true`.
+  let hasLinkedObjRef :=
+    c.triggeredAbilities.any (fun tr => instrMentionsLinkedObjects tr.effect.body) ||
+    c.activatedAbilities.any (fun ab => instrMentionsLinkedObjects ab.effect.body) ||
+    (c.spellAbility.map (fun sa => instrMentionsLinkedObjects sa.effect.body) |>.getD false)
+  if hasLinkedObjRef then
+    c := { c with
+      triggeredAbilities := c.triggeredAbilities.map fun tr =>
+        { tr with effect := { tr.effect with body := markAssimilateLinked tr.effect.body } }
+      activatedAbilities := c.activatedAbilities.map fun ab =>
+        { ab with effect := { ab.effect with body := markAssimilateLinked ab.effect.body } } }
+  return .ok c
 
 /-! ### Stage 1 + Stage 3 Full Face, Sub-Face & Card Entry Points -/
 

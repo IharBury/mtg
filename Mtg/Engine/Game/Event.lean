@@ -25,6 +25,8 @@ inductive ObjectChange where
   | returnToZone (v : Option Zone)
   | leaveTriggerExile (v : Array ObjectId)
   | pushLeaveTriggerExile (id : ObjectId)
+  | linkedObjects (v : Array ObjectId)
+  | pushLinkedObject (id : ObjectId)
   | exiledBy (v : Option ObjectId)
 deriving Repr, Inhabited, BEq
 
@@ -45,6 +47,11 @@ inductive ProposalChange where
   | needsDiscardCard (v : Bool)
   | kicked (v : Bool)
   | kickerAnnounced (v : Bool)
+  | timesKicked (n : Nat)
+  | timesSquad (n : Nat)
+  | squadAnnounced (v : Bool)
+  | timesReplicate (n : Nat)
+  | replicateAnnounced (v : Bool)
   | giftTo (v : Option PlayerId)
   | giftAnnounced (v : Bool)
   | teamworkPaid (v : Bool)
@@ -70,6 +77,10 @@ inductive ReplacementKind where
   | entersUntappedBehold (object beholdId : ObjectId) (subtype : CardSubtype)
   /-- CR 616.1e / 614.1c / 614.12: Decline to behold as `object` enters, so it enters tapped. -/
   | entersTappedDeclineBehold (object : ObjectId)
+  /-- CR 616.1e / 614.1c / 614.12: Reveal `revealId` from hand as `object` enters so it doesn't enter tapped. -/
+  | entersUntappedRevealHand (object revealId : ObjectId)
+  /-- CR 616.1e / 614.1c / 614.12: Decline to reveal from hand as `object` enters, so it enters tapped. -/
+  | entersTappedDeclineRevealHand (object : ObjectId)
   /-- CR 616.1e / 614.1c / 614.12: Choose `color` as `object` enters. -/
   | asEntersChooseColor (object : ObjectId) (color : Color)
   /-- CR 616.1e / 614.1c / 614.12: Choose creature `subtype` as `object` enters. -/
@@ -110,12 +121,16 @@ inductive ReplacementKind where
   | modifyCountersPut (object : Option ObjectId) (kind : Option CounterKind) (add : Nat := 0) (mult : Nat := 1) (scope? : Option ObjectFilter := none) (byPlayer? : Option PlayerFilter := none)
   /-- CR 616.1e / 702.34a: Exiles `object` when leaving the stack instead of going elsewhere. -/
   | exileInsteadOfStackLeave (object : Option ObjectId)
+  /-- CR 616.1e / 702.88a: Rebound exiles `object` as it resolves from stack and creates a next-upkeep cast delayed trigger for `controller`. -/
+  | reboundExile (object : ObjectId) (controller : PlayerId)
   /-- CR 616.1e / 614.1a: Exiles `object` instead of putting it into a graveyard (optionally queueing a reflexive Wolf trigger). -/
   | exileInsteadOfGraveyard (object : Option ObjectId) (createsWolf : Bool := false)
   /-- CR 616.1e / 122.1c: Removes a shield counter from `object` instead of destroying it. -/
   | shieldCounterDestroy (object : ObjectId)
   /-- CR 616.1e / 121.2: Replaces a card draw by `player` with `factor` card draws. -/
   | replaceDraw (player : PlayerId) (factor : Nat := 2) (exceptFirstDrawStep : Bool := true)
+  /-- CR 616.1e / 121.6: Replaces a card draw by `player` with choosing land/nonland and revealing until one is found. -/
+  | replaceDrawWithRevealUntil (player : PlayerId) (optional : Bool := true)
   /-- CR 616.1e / 701.50: Replaces connive by `player`'s creature with drawing `n` cards, then conniving. -/
   | extraDrawOnConnive (player : PlayerId) (n : Nat := 1)
   /-- CR 616.1e / 614.1a: Adds `bonus` to noncombat damage dealt by `source`. -/
@@ -231,6 +246,8 @@ inductive EffectDuration where
   | untilSourceLeaves (src : ObjectId)
   /-- Lasts for as long as `src` has at least one `k` counter (CR 611.2b). -/
   | whileSourceHasCounter (src : ObjectId) (k : CounterKind)
+  /-- Lasts for as long as `controller` controls `src` on the battlefield (CR 611.2b). -/
+  | whileControlledBy (src : ObjectId) (controller : PlayerId)
   /-- Lasts for as long as `obj` remains in `z` (CR 611.2b / 400.7). -/
   | whileInZone (obj : ObjectId) (z : Zone)
   /-- Lasts indefinitely (until the affected object leaves its zone, CR 400.7 / 611.2a). -/
@@ -242,8 +259,8 @@ duration whose affected set is locked in when created (CR 611.2b–c / 702.26b,d
 def EffectDuration.isTimedResolvingDuration : EffectDuration → Bool
   | .untilEndOfTurn | .untilEndOfCombat | .untilEndOfStepOrPhase _ | .untilStepOrPhase _
   | .untilNextTurnOf _ | .untilEndOfNextTurnOf _ | .untilSourceLeaves _ => true
-  | .whileSourceOnBattlefield _ | .whileTapped _ | .whileSourceHasCounter _ _ | .whileInZone _ _
-  | .indefinite => false
+  | .whileSourceOnBattlefield _ | .whileTapped _ | .whileSourceHasCounter _ _
+  | .whileControlledBy _ _ | .whileInZone _ _ | .indefinite => false
 
 /-- Closed-data scope of a layered continuous effect (CR 611.2c / 611.3). -/
 inductive ObjectScope where
@@ -311,6 +328,7 @@ inductive PlayerRule where
   | legendRuleOff
   | mountainExtraRed (n : Nat := 1)
   | nextSpellCantBeCountered
+  | nextSpellHasKeyword (filter : ObjectPred) (kw : KeywordAbility)
   | cantAttackJaces (jaceController : PlayerId)
   | cantAttackPlayer (target : Option PlayerId := none)
   | assignCombatDamageEqualToughness
@@ -331,6 +349,10 @@ inductive GameRule where
   | cantBeBlockedByPlayer (object : ObjectId) (player : PlayerId)
   | cantBeBlockedExceptByHaste (object : ObjectId)
   | cantBlock (object : ObjectId)
+  | goaded (object : ObjectId) (goader : PlayerId)
+  | cantAttackPlayer (object : ObjectId) (protectedPlayer : PlayerId)
+      (protectPlaneswalkers : Bool := false)
+  | cantActivateLoyaltyAbilities
   | uncounterable (object : ObjectId)
   | commandEmblem (object : ObjectId)
   | extraTrigger (object : ObjectId) (extra : Nat)
@@ -672,6 +694,8 @@ inductive PermanentEvent where
       (previous : Option ObjectId := none)                                   -- 701.3a / 303.4 / 301.5
   | unattached (attachment : EventObject) (fromHost : ObjectId)              -- 701.3d / 704.5n / 704.5p
   | designation (object : EventObject) (d : PermanentDesignation) (gained : Bool)
+  | exerted (object : EventObject) (actor : PlayerId)                        -- 701.43a
+  | exertCleared (object : EventObject) (player : PlayerId)                  -- 701.43a
 deriving Repr, Inhabited, BEq
 
 /-- Who or what receives damage (CR 120.1 / 120.2). -/
@@ -811,7 +835,8 @@ inductive TurnEvent where
   | turnEnded (player : PlayerId)
   | dayNightChanged (night : Bool)                                -- 732.2 (non-goal today)
   | extraTurnAdded (player : PlayerId) (after : TurnRef := .current) -- 500.7
-  | extraPhaseAdded (phase : Phase) (afterPhase : PhaseRef := .current) -- 500.8
+  | extraPhaseAdded (phase : Phase) (afterPhase : PhaseRef := .current)
+      (followedByMain : Bool := false) (untapAttackedAtStart : Bool := false) -- 500.8
   | extraStepAdded (step : Step) (anchor : StepAnchor)            -- 500.9
 deriving DecidableEq, Repr, Inhabited, BEq
 
@@ -824,6 +849,9 @@ deriving DecidableEq, Repr, Inhabited, BEq
 /-- An additional or alternative cost choice recorded during announcement (CR 601.2b). -/
 inductive AdditionalCostChoice where
   | kicker
+  | multikicker (times : Nat)
+  | squad (times : Nat)
+  | replicate (times : Nat)
   | morph
   | gift (recipient : PlayerId)
   | teamwork (tapped : Array ObjectId)
@@ -2725,6 +2753,16 @@ def tapped (turn : Nat) (object : EventObject) (nowTapped : Bool := true)
   else
     rules turn (.permanent (.untapped object)) cause
 
+/-- `actor` exerted `object` (CR 701.43a). -/
+def exerted (turn : Nat) (object : EventObject) (actor : PlayerId)
+    (cause : EventCause) : GameEvent :=
+  rules turn (.permanent (.exerted object actor)) cause
+
+/-- `player`'s next-untap-step exert lock on `object` expired (CR 701.43a). -/
+def exertCleared (turn : Nat) (object : EventObject) (player : PlayerId)
+    (cause : EventCause := .turnBased .untapAll) : GameEvent :=
+  rules turn (.permanent (.exertCleared object player)) cause
+
 /-- Counters were put on or removed from `object` (CR 122.1). -/
 def counters (turn : Nat) (player : Option PlayerId) (object : EventObject)
     (kind : CounterKind) (n : Nat) (removed : Bool := false)
@@ -2805,8 +2843,9 @@ def extraTurnAdded (turn : Nat) (player : PlayerId) (after : TurnRef := .current
 
 /-- An extra `phase` was added after `afterPhase` (CR 500.8). -/
 def extraPhaseAdded (turn : Nat) (phase : Phase) (afterPhase : PhaseRef := .current)
+    (followedByMain : Bool := false) (untapAttackedAtStart : Bool := false)
     (cause : EventCause) : GameEvent :=
-  rules turn (.turn (.extraPhaseAdded phase afterPhase)) cause
+  rules turn (.turn (.extraPhaseAdded phase afterPhase followedByMain untapAttackedAtStart)) cause
 
 /-- An extra `step` was added at `anchor` (CR 500.9). -/
 def extraStepAdded (turn : Nat) (step : Step) (anchor : StepAnchor)
@@ -3526,6 +3565,8 @@ private def matchesZoneEndpoint (listener : PlayerId) (isTeammate : PlayerId →
       kind?.all (· == kind) &&
       putter?.all (fun pf => actor.any (playerMatches pf)) &&
       objMatches object subj
+  | .exerted object actor, .exerts subj =>
+    !object.phasedOut && actor == listener && objMatches object subj
   | _, _ => false
 
 /-- Pure single-`GameEvent` matcher against a `TriggerPattern` (CR 603.2).
@@ -4217,6 +4258,33 @@ def castFromHand (events : Array GameEvent) (spell : ObjectId) (isCopy : Bool :=
         after.id == some sid || after.id == some spell
       | _ => false
 
+/-- The cast of `spell` was from its controller's own hand (CR 702.88a Rebound). -/
+def castFromControllersHand (events : Array GameEvent) (spell : ObjectId)
+    (isCopy : Bool := false) : Bool :=
+  if isCopy || isUncastStackCopy events spell then false
+  else
+    let sid := stackSpellIdOf events spell
+    events.any fun e =>
+      match e.change with
+      | .rules (.cast (.spellCast s caster (.hand owner))) =>
+        (s.id == some sid || s.id == some spell) && owner == caster
+      | .rules (.cast (.proposed obj caster (.hand owner) _)) =>
+        (obj == sid || obj == spell) && owner == caster
+      | _ => false
+
+/-- The cast of `spell` happened during its controller's main phase (CR 601.2i, e.g. Return to Dust).
+Copies of spells are never cast and return `false`. -/
+def castDuringControllersMainPhase (events : Array GameEvent) (spell : ObjectId)
+    (isCopy : Bool := false) : Bool :=
+  if isCopy || isUncastStackCopy events spell then false
+  else
+    let sid := stackSpellIdOf events spell
+    events.any fun e =>
+      match e.change with
+      | .rules (.cast (.spellCast s _ _)) =>
+        (s.id == some sid || s.id == some spell) && s.castDuringMainPhase
+      | _ => false
+
 /-- `spell` was proposed as a prepared spell copy (`way == .alternative "prepare"`). -/
 def isPreparedSpell (events : Array GameEvent) (spell : ObjectId) : Bool :=
   let sid := stackSpellIdOf events spell
@@ -4242,16 +4310,66 @@ def castOriginIdOf (events : Array GameEvent) (spell : ObjectId) : ObjectId :=
       if after.id == some cur then before.id.getD cur else cur
     | _ => cur) sid
 
-/-- `spell` was kicked (or copied from a kicked spell, CR 707.10 / 400.7d). -/
-def wasKicked (events : Array GameEvent) (spell : ObjectId) : Bool :=
+/-- Number of times `spell` (or the spell it resolved/copied from) was kicked (CR 702.33a,c / 707.10). -/
+def timesKicked (events : Array GameEvent) (spell : ObjectId) : Nat :=
   let sid := stackSpellIdOf events spell
   let root := rootCopiedSpellId events spell
-  events.any fun e =>
+  (events.findSomeRev? fun e =>
     match e.change with
     | .rules (.cast (.announced obj _ _ costs)) =>
-      (obj == spell || obj == sid || obj == root) &&
-        costs.any (fun | .kicker => true | _ => false)
-    | _ => false
+      if obj == spell || obj == sid || obj == root then
+        let total := costs.foldl (fun acc c =>
+          match c with
+          | .kicker => acc + 1
+          | .multikicker n => acc + n
+          | _ => acc) 0
+        if total > 0 then some total else none
+      else none
+    | _ => none).getD 0
+
+/-- Number of times `spell`'s squad cost was paid (CR 702.157a / 707.10). -/
+def timesSquad (events : Array GameEvent) (spell : ObjectId) : Nat :=
+  let sid := stackSpellIdOf events spell
+  let root := rootCopiedSpellId events spell
+  (events.findSomeRev? fun e =>
+    match e.change with
+    | .rules (.cast (.announced obj _ _ costs)) =>
+      if obj == spell || obj == sid || obj == root then
+        let total := costs.foldl (fun acc c =>
+          match c with
+          | .squad n => acc + n
+          | _ => acc) 0
+        if total > 0 then some total else none
+      else none
+    | _ => none).getD 0
+
+/-- Number of times `spell`'s replicate cost was paid (CR 702.56a / 707.10). -/
+def timesReplicate (events : Array GameEvent) (spell : ObjectId) : Nat :=
+  let sid := stackSpellIdOf events spell
+  let root := rootCopiedSpellId events spell
+  (events.findSomeRev? fun e =>
+    match e.change with
+    | .rules (.cast (.announced obj _ _ costs)) =>
+      if obj == spell || obj == sid || obj == root then
+        let total := costs.foldl (fun acc c =>
+          match c with
+          | .replicate n => acc + n
+          | _ => acc) 0
+        if total > 0 then some total else none
+      else none
+    | _ => none).getD 0
+
+/-- `spell` was kicked (or copied from a kicked spell, CR 702.33 / 707.10 / 400.7d). -/
+def wasKicked (events : Array GameEvent) (spell : ObjectId) : Bool :=
+  timesKicked events spell > 0
+
+/-- Whether `obj` has been exerted on `turn` (CR 701.43). -/
+def exertedThisTurn (events : Array GameEvent) (turn : Nat) (obj : ObjectId) : Bool :=
+  events.any fun e =>
+    e.turn == turn &&
+      match e.change with
+      | .rules (.permanent (.exerted eo _)) => eo.id == some obj
+      | _ => false
 
 /-- Recipient promised a gift as `spell` was cast (or copied, CR 707.10 / 400.7d). -/
 def giftPromisedTo? (events : Array GameEvent) (spell : ObjectId) : Option PlayerId :=
