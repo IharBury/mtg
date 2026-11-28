@@ -109,6 +109,86 @@ priority during the skipped step. -/
     | .error e => panic! e
     | .ok g2 => g2
 
+/-- `afterDraw` with one empty continuation frame already pushed, shared by
+unit test suites that invoke low-level interpreter/resolution helpers directly. -/
+@[irreducible, noinline] def afterDrawFrame : Game :=
+  afterDraw.change (.pushContinuationFrame {})
+
+private def miniRedHand : Array CardDef :=
+  #[mountain, mountain, mountain, lightningBolt, shock, ragingGoblin, grayOgre]
+
+private def miniRedLibrary : Array CardDef :=
+  #[mountain, hillGiant, mountain, canyonMinotaur, mountain, lightningBolt, mountain, ragingGoblin]
+
+private def miniGreenHand : Array CardDef :=
+  #[forest, forest, forest, llanowarElves, giantGrowth, grizzlyBears, giantSpider]
+
+private def miniGreenLibrary : Array CardDef :=
+  #[forest, crawWurm, forest, centaurCourser, forest, rumblingBaloth, forest, grizzlyBears]
+
+/-- Build a small-deck precompiled game already at turn 1 upkeep with opening
+hands kept (`Game.replayEvents g.events == g` and every rules event classified). -/
+def miniStart (seats : Array (String × Option PlayerId × Array CardDef × Array CardDef))
+    (startingSeat : Nat := 0) : Game := Id.run do
+  let mut g : Game := ({} : Game).changes #[.format .constructed, .brawl false]
+  for i in [0:seats.size] do
+    let (name, teammate, _, _) := seats[i]!
+    let pid : PlayerId := ⟨i⟩
+    let life : Int := if teammate.isSome then 30 else 20
+    g := g.change (.addPlayer {
+      id := pid
+      name := name
+      life := life
+      teammate := teammate
+      keptOpeningHand := true
+    })
+  for i in [0:seats.size] do
+    let (_, _, lib, hand) := seats[i]!
+    let pid : PlayerId := ⟨i⟩
+    for card in lib do
+      g := (g.allocObject card pid (.library pid)).1
+    for card in hand do
+      g := (g.allocObject card pid (.hand pid)).1
+  let spIdx := if seats.isEmpty then 0 else startingSeat % seats.size
+  let sp : PlayerId := ((g.teamMembers ⟨spIdx⟩).find? g.stillInGame).getD ⟨spIdx⟩
+  g := g.changes #[.startingPlayer sp, .priority sp]
+  return g.beginTurn
+
+/-- Minimal precompiled 2-player starting game at turn 1 precombat main (CR 103.8a),
+with 7-card opening hands and small libraries to keep `Game.replayEvents` fast. -/
+@[irreducible, noinline] def miniAfterDraw : Game :=
+  let g0 := miniStart #[
+    ("Chandra", none, miniRedLibrary, miniRedHand),
+    ("Nissa", none, miniGreenLibrary, miniGreenHand)
+  ]
+  match Game.pass g0 ⟨0⟩ with
+  | .error e => panic! e
+  | .ok g1 =>
+    match Game.pass g1 ⟨1⟩ with
+    | .error e => panic! e
+    | .ok g2 => g2
+
+/-- `miniAfterDraw` with one empty continuation frame pushed. -/
+@[irreducible, noinline] def miniAfterDrawFrame : Game :=
+  miniAfterDraw.change (.pushContinuationFrame {})
+
+/-- Minimal precompiled 3-player game past turn 1 upkeep (`advanceStep`). -/
+@[irreducible, noinline] def miniThreePlayer : Game :=
+  (miniStart #[
+    ("Alice", none, miniRedLibrary, miniRedHand),
+    ("Bob", none, miniGreenLibrary, miniGreenHand),
+    ("Charlie", none, miniRedLibrary, miniRedHand)
+  ]).advanceStep
+
+/-- Minimal precompiled Two-Headed Giant game past turn 1 upkeep (`advanceStep`, CR 810). -/
+@[irreducible, noinline] def miniTwoHeadedGiant : Game :=
+  (miniStart #[
+    ("Chandra", some ⟨1⟩, miniRedLibrary, miniRedHand),
+    ("Nissa", some ⟨0⟩, miniGreenLibrary, miniGreenHand),
+    ("Liliana", some ⟨3⟩, miniRedLibrary, miniRedHand),
+    ("Jace", some ⟨2⟩, miniGreenLibrary, miniGreenHand)
+  ]).advanceStep
+
 /-- `true` iff `needle` occurs in `haystack`. -/
 def mentions (haystack needle : String) : Bool :=
   (haystack.splitOn needle).length > 1

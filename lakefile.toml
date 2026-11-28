@@ -14,20 +14,74 @@ relaxedAutoImplicit = false
 [[lean_lib]]
 name = "Mtg.Engine"
 
-# One shared plugin for the card model and the Oracle parser. Downstream
-# modules load this library once, so `#guard` calls compiled `parseOracleCard`
-# without loading a dynlib per engine module.
+# Official Oracle judge rulings table. Zero dependencies, so it compiles in
+# parallel with `Color` and `CardModel` and initializes once per process instead
+# of being reconstructed in bytecode across every ruling `#guard`. `-O0` avoids
+# Clang spending time optimizing the large flat data initializer.
 [[lean_lib]]
-name = "Mtg.Engine.Card"
+name = "Mtg.Engine.OracleData"
 precompileModules = true
-globs = ["Mtg.Engine.Card.*", "Mtg.Engine.Color", "Mtg.Engine.Mana", "Mtg.Engine.Turn", "Mtg.Engine.TypeLine", "Mtg.Engine.Zone"]
+moreLeancArgs = ["-O0"]
+globs = ["Mtg.Engine.OracleData"]
+
+# Precompiled plugin for the card/value model up through `CardDef`. Splitting
+# this out from `Mtg.Engine.OracleParser` lets `Mtg.Engine.Game` start
+# compiling as soon as `CardDef` links, in parallel with the Oracle parser.
+[[lean_lib]]
+name = "Mtg.Engine.CardModel"
+precompileModules = true
+roots = [
+  "Mtg.Engine.Color",
+  "Mtg.Engine.Mana",
+  "Mtg.Engine.Turn",
+  "Mtg.Engine.TypeLine",
+  "Mtg.Engine.Zone",
+  "Mtg.Engine.Card.Primitives",
+  "Mtg.Engine.Card.ManaTypes",
+  "Mtg.Engine.Card.Text",
+  "Mtg.Engine.Card.Counter",
+  "Mtg.Engine.Card.Expr",
+  "Mtg.Engine.Card.Cost",
+  "Mtg.Engine.Card.Keywords",
+  "Mtg.Engine.Card.ManaSpec",
+  "Mtg.Engine.Card.Token",
+  "Mtg.Engine.Card.Targeting",
+  "Mtg.Engine.Card.SpellResolution",
+  "Mtg.Engine.Card.AbilityResolution",
+  "Mtg.Engine.Card.Ability",
+  "Mtg.Engine.Card.Effect",
+  "Mtg.Engine.Card.ActivatedAbility",
+  "Mtg.Engine.Card.TriggerPattern",
+  "Mtg.Engine.Card.Trigger",
+  "Mtg.Engine.Card.TriggeredAbility",
+  "Mtg.Engine.Card.StaticAbility",
+  "Mtg.Engine.Card.KeywordExpand",
+  "Mtg.Engine.Card.CardDef",
+]
+
+# Precompiled plugin for the Oracle text normalizer, compositional parser, and
+# `Mtg.Engine.Card` umbrella. Downstream catalog and test modules call compiled
+# `-O1` `parseOracleCard!` via this plugin.
+[[lean_lib]]
+name = "Mtg.Engine.OracleParser"
+precompileModules = true
+roots = [
+  "Mtg.Engine.Card.OracleNorm",
+  "Mtg.Engine.Card.ParseOracle",
+]
+globs = [
+  "Mtg.Engine.Card.OracleNorm",
+  "Mtg.Engine.Card.Parser.+",
+  "Mtg.Engine.Card.ParseOracle",
+  "Mtg.Engine.Card",
+]
 
 # `Mtg.Engine.Catalog` is the root of every `Mtg.Engine.Catalog.*` module.
 # Lake treats those submodules as part of this library, so precompiling it
 # builds one shared library whose initializers parse every printed card.
 # Each downstream `lake` job reloads that library and parses the catalog
 # again, which dominates build time. Leave the library interpreted.
-# `parseOracleCard!` stays native via `Mtg.Engine.Card`.
+# `parseOracleCard!` stays native via `Mtg.Engine.OracleParser`.
 [[lean_lib]]
 name = "Mtg.Engine.Catalog"
 globs = ["Mtg.Engine.Catalog"]

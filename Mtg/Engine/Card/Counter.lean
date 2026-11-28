@@ -146,27 +146,6 @@ def matchPhrase (toks : List String) : Option (Nat × CounterKind × Nat) :=
         | [] => none
   | [] => none
 
-#guard (.plusOnePlusOne : CounterKind).countersPhrase 1 == plusOnePlusOneCountersPhrase 1
-#guard (.plusOnePlusOne : CounterKind).countersPhrase 3 == plusOnePlusOneCountersPhrase 3
-#guard (.stun : CounterKind).countersPhrase 1 == "a stun counter"
-#guard (.shield : CounterKind).countersPhrase 2 == "2 shield counters"
-#guard (.indestructible : CounterKind).countersPhrase 1 == "an indestructible counter"
-#guard (.firstStrike : CounterKind).countersPhrase 1 == "a first strike counter"
-#guard (.minusOneMinusOne : CounterKind).countersPhrase 1 == "a -1/-1 counter"
-
-#guard all.all fun k =>
-  match matchPhrase (words (k.countersPhrase 1)) with
-  | some (1, k', _) => k' == k
-  | _ => false
-
-#guard all.all fun k =>
-  match matchPhrase (words (k.countersPhrase 4)) with
-  | some (4, k', _) => k' == k
-  | _ => false
-
-#guard matchPhrase ["counter", "target", "spell"] == none
-#guard matchPhrase ["a", "target", "creature"] == none
-
 end CounterKind
 
 /-- Multiset of counters carried by an object or placed as it enters (CR 122.1). -/

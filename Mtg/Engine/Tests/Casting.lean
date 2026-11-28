@@ -2,8 +2,8 @@ import Mtg.Engine.Catalog
 import Mtg.Engine.Catalog.MarvelSuperHeroes
 import Mtg.Engine.Fixture
 import Mtg.Engine.Game
-import Mtg.Engine.Tests.Helpers
-import Mtg.Engine.Tests.Turns
+import Mtg.Engine.Tests.Builders
+import Mtg.Engine.Tests.Common
 
 /-!
 # Unified cast triggers
@@ -18,7 +18,7 @@ open Mtg.Engine
 open Mtg.Engine.Catalog
 open Mtg.Engine.Tests hiding afterDraw
 
-def afterDraw : Game := Mtg.Engine.Tests.afterDraw.change (.pushContinuationFrame {})
+abbrev afterDraw : Game := afterDrawFrame
 
 def me : PlayerId := ⟨0⟩
 def opp : PlayerId := ⟨1⟩

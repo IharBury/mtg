@@ -2,11 +2,9 @@ import Mtg.Engine.Agent
 import Mtg.Engine.Catalog
 import Mtg.Engine.Catalog.Hobbit
 import Mtg.Engine.Catalog.HobbitEternal
-import Mtg.Engine.Catalog.MarvelSuperHeroes
 import Mtg.Engine.Game
-import Mtg.Engine.Tests.Helpers
-import Mtg.Engine.Tests.Turns
-import Mtg.Engine.Tests.Auras
+import Mtg.Engine.Tests.Builders
+import Mtg.Engine.Tests.Common
 
 /-!
 # Equipment, attach choices, and Beorn's Hospitality.
@@ -791,10 +789,6 @@ def agentBladeOnly : Game :=
   | _ => false
 
 /- Beorn's Hospitality: landfall +1/+1 and lasting Bear animation. -/
-
-def addForests (g : Game) (p : PlayerId) : Nat → Game
-  | 0 => g
-  | n + 1 => addPermanent (addForests g p n) forest p p
 
 /-- Hospitality and Grizzly Bears in play; a Forest in hand. -/
 def hospitalityLandfallSetup : Game :=

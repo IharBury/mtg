@@ -3309,16 +3309,4 @@ def starTrekCards : Array CardDef := #[
   starTrekForest
 ]
 
-#guard starTrekCards.size == 311
-#guard starTrekCards.any (fun c =>
-  c.name == "U.S.S. Enterprise-D, Galaxy-Class" && c.hasSimpleKeyword .station && c.hasSubtype .spacecraft)
-#guard starTrekCards.any (fun c =>
-  c.name == "Federation Resupply" && c.beamMeUpCost?.isSome)
-#guard starTrekCards.any (fun c =>
-  c.name == "Engineered Explosives" && c.hasSimpleKeyword .sunburst)
-#guard starTrekCards.any (fun c =>
-  c.name == "Hit It!" && c.modellingError?.isNone)
-#guard starTrekCards.any (fun c =>
-  c.name == "All Good Things . . ." && c.modellingError?.isNone)
-
 end Mtg.Engine.Catalog

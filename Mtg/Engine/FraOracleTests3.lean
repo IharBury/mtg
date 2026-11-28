@@ -1,4 +1,3 @@
-import Mtg.Engine.Catalog.RealityFracture
 import Mtg.Engine.OracleData
 
 /-!
@@ -14,16 +13,17 @@ Inventory of every FRA judge ruling. Each id is in exactly one list:
   behavior those suites check. The FRA cards that repeat them are not
   modeled further.
 
-Every FRA card is fully parsed: none keeps a rules line as printed text.
-
-This module imports only the FRA catalog and the ruling table, so the scan
-doesn't wait on the gameplay tests.
+Catalog-to-ruling card-name coverage and full FRA prepare-face completeness are
+verified natively in `Mtg/OracleRoundtrip.lean`.
 -/
 
 namespace Mtg.Engine.FraRulingTests
 
 open Mtg.Engine
-open Mtg.Engine.Catalog
+
+/-- Look up a unique judge ruling by 1-based id in `uniqueOracleRulings`. -/
+def fraRuling (id : Nat) : OracleRuling :=
+  uniqueOracleRulings[id - 1]!
 
 def fraEngineCheckedIds : List Nat := [
   32, 33, 37, 121, 388, 567, 568, 729, 730, 731, 732, 733, 734, 735, 736,
@@ -54,26 +54,5 @@ them. -/
 #guard fraSharedCheckedIds.all (fun i =>
   uniqueOracleRulings.any (fun r =>
     r.id == i && r.sets.any (· == "fra") && r.sets.any (· != "fra")))
-
-/-- The FRA card a Scryfall ruling name refers to. Preparation cards are
-named `Creature // Prepare spell`; the catalog uses the creature name. -/
-def fraCardNamed? (name : String) : Option CardDef :=
-  let base := (name.splitOn " // ").headD name
-  realityFractureCards.find? (·.name == base)
-
-/-- True when `c` keeps an unparsed prepare-face rules line. -/
-def keepsPrintedText (c : CardDef) : Bool :=
-  match c.prepareFace with
-  | some face => face.spellEffect.isNone
-  | none => false
-
-/- Every card an FRA-only ruling names is in the FRA catalog, and every
-shared ruling names at least one FRA catalog card. -/
-#guard uniqueFraOracleRulings.all (fun r =>
-  if r.sets.all (· == "fra") then r.cards.all (fun n => (fraCardNamed? n).isSome)
-  else r.cards.any (fun n => (fraCardNamed? n).isSome))
-
-/- Every FRA card is fully parsed: no rules line is kept as printed text. -/
-#guard realityFractureCards.all (fun c => !keepsPrintedText c)
 
 end Mtg.Engine.FraRulingTests

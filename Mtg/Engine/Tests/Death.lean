@@ -2,8 +2,8 @@ import Mtg.Engine.Catalog
 import Mtg.Engine.Catalog.MarvelSuperHeroes
 import Mtg.Engine.Fixture
 import Mtg.Engine.Game
-import Mtg.Engine.Tests.Helpers
-import Mtg.Engine.Tests.Turns
+import Mtg.Engine.Tests.Builders
+import Mtg.Engine.Tests.Common
 
 /-!
 # Unified dies triggers

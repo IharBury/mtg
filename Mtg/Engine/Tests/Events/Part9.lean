@@ -1,4 +1,5 @@
-import Mtg.Engine.Tests.Events.Base
+import Mtg.Engine.Tests.Builders
+import Mtg.Engine.Tests.Events.Common
 
 namespace Mtg.Engine.EventTests
 
@@ -8,19 +9,13 @@ open Mtg.Engine.Tests
 
 section Phase41Item1EventAlignment
 
-private def mustHold41i1 (label : String) (ok : Bool) : Bool :=
-  if ok then true else panic! s!"Phase41Item1EventAlignment failed: {label}"
-
-private def replayOk41i1 (gs : Array Game) : Bool :=
-  gs.all (fun g => Game.replayEvents g.events == g && allRulesEventsClassified g)
-
 #guard
   let p0 : PlayerId := ⟨0⟩
   let p1 : PlayerId := ⟨1⟩
   let p2 : PlayerId := ⟨2⟩
   let p3 : PlayerId := ⟨3⟩
   let g4 :=
-    (afterDraw.change (.addPlayer { id := p2, name := "Liliana" })).change
+    (miniAfterDraw.change (.addPlayer { id := p2, name := "Liliana" })).change
       (.addPlayer { id := p3, name := "Jace" })
   let legBearDef : CardDef := { bear with supertypes := #[.legendary] }
   let legHeroDef : CardDef := { hero with supertypes := #[.legendary] }
@@ -277,7 +272,7 @@ private def replayOk41i1 (gs : Array Game) : Bool :=
   -- `g.over` during flush in a 2-player game returns `(g, true)` without opening a post-game Pass 2 batch:
   let g2p0 :=
     insertObject
-      (addPermanent (addPermanent afterDraw legBearDef p0 p0) legBearDef p0 p0)
+      (addPermanent (addPermanent miniAfterDraw legBearDef p0 p0) legBearDef p0 p0)
       tokDef p0 (.graveyard p0)
   let g2pPaused := g2p0.checkSBA
   let g2pOrigBid := g2pPaused.currentBatch.get!.1
@@ -393,11 +388,11 @@ private def replayOk41i1 (gs : Array Game) : Bool :=
     gRpRndDone.pending == .resolveRandom (.shuffleLibrary p0) &&
     gRpRndDone.pendingReplacement == some (.gainLife p0 8 (some testCause))
 
-  mustHold41i1 "1a.legendAttSnapshot" item1aOk &&
-  mustHold41i1 "1b.sbaBatchDrain" item1bOk &&
-  mustHold41i1 "1c.hasFollowingSeq" item1cOk &&
-  mustHold41i1 "1.replay"
-    (replayOk41i1 #[gAuraCeaseAfter, gAuraMoveAfter, gAttCopyAfter, gAttTextAfter,
+  mustHold "1a.legendAttSnapshot" item1aOk &&
+  mustHold "1b.sbaBatchDrain" item1bOk &&
+  mustHold "1c.hasFollowingSeq" item1cOk &&
+  mustHold "1.replay"
+    (replayOk #[gAuraCeaseAfter, gAuraMoveAfter, gAttCopyAfter, gAttTextAfter,
       gAttTypesAfter, gAttAbilAfter, gAttL7After, gSubAuraAfter, gConAuraAfter,
       gDrainAfterConcede, gDirCounted, gSavedLeaves, g2pFlushedOver, gTwoGrpMid,
       gSeqWithPendingDone, gRpNoPromptDone, gRpSplitDone, gRpTailDone, gRpRndDone])
@@ -406,19 +401,13 @@ end Phase41Item1EventAlignment
 
 section Phase41Item2EventAlignment
 
-private def mustHold41i2 (label : String) (ok : Bool) : Bool :=
-  if ok then true else panic! s!"Phase41Item2EventAlignment failed: {label}"
-
-private def replayOk41i2 (gs : Array Game) : Bool :=
-  gs.all (fun g => Game.replayEvents g.events == g && allRulesEventsClassified g)
-
 #guard
   let p0 : PlayerId := ⟨0⟩
   let p1 : PlayerId := ⟨1⟩
   let p2 : PlayerId := ⟨2⟩
   let p3 : PlayerId := ⟨3⟩
   let g4 :=
-    (afterDraw.change (.addPlayer { id := p2, name := "Liliana" })).change
+    (miniAfterDraw.change (.addPlayer { id := p2, name := "Liliana" })).change
       (.addPlayer { id := p3, name := "Jace" })
   let stealerDef : CardDef := { name := "P41i2 Stealer", types := #[.artifact] }
   let leyADef : CardDef := { name := "P41i2 LeyA", types := #[.enchantment] }
@@ -544,20 +533,14 @@ private def replayOk41i2 (gs : Array Game) : Bool :=
     (gFraAfter.object! fraBear.id).status.attacking &&
     !fraLogs.any (fun s => (s.splitOn p2Name).length > 1)
 
-  mustHold41i2 "2a.simLeaveAndDedup" item2aOk &&
-  mustHold41i2 "2b.unifiedFraUntilTurn" item2bOk &&
-  mustHold41i2 "2.replay"
-    (replayOk41i2 #[gSimAfter, gEmptyCtrlAfterP2, gDedupAfterP2, gDedupRes2, gFraAfter])
+  mustHold "2a.simLeaveAndDedup" item2aOk &&
+  mustHold "2b.unifiedFraUntilTurn" item2bOk &&
+  mustHold "2.replay"
+    (replayOk #[gSimAfter, gEmptyCtrlAfterP2, gDedupAfterP2, gDedupRes2, gFraAfter])
 
 end Phase41Item2EventAlignment
 
 section Phase41Item3EventAlignment
-
-private def mustHold41i3 (label : String) (ok : Bool) : Bool :=
-  if ok then true else panic! s!"Phase41Item3EventAlignment failed: {label}"
-
-private def replayOk41i3 (gs : Array Game) : Bool :=
-  gs.all (fun g => Game.replayEvents g.events == g && allRulesEventsClassified g)
 
 #guard
   let p0 : PlayerId := ⟨0⟩
@@ -565,7 +548,7 @@ private def replayOk41i3 (gs : Array Game) : Bool :=
   let p2 : PlayerId := ⟨2⟩
   let p3 : PlayerId := ⟨3⟩
   let g4 :=
-    (afterDraw.change (.addPlayer { id := p2, name := "Liliana" })).change
+    (miniAfterDraw.change (.addPlayer { id := p2, name := "Liliana" })).change
       (.addPlayer { id := p3, name := "Jace" })
   let srcDefA : CardDef := creature "P41i3 SrcA" ManaCost.empty #["Construct"] 3 3
   let srcDefB : CardDef := creature "P41i3 SrcB" ManaCost.empty #["Construct"] 3 3
@@ -837,29 +820,23 @@ private def replayOk41i3 (gs : Array Game) : Bool :=
     !gExNoneResumed.activeEffects.any (fun (_, e) => e.duration == .untilNextTurnOf p3)
   let item3dOk := nextExtraSomeOk && nextExtraSomeExactOk && nextExtraNoneMultiOk
 
-  mustHold41i3 "3a.phasingDurationActiveAt" item3aOk &&
-  mustHold41i3 "3b.phasingSummoningSick" item3bOk &&
-  mustHold41i3 "3c.queuedExtraAndMatPhaseIn" item3cOk &&
-  mustHold41i3 "3d.multiExtraMidPause" item3dOk &&
-  mustHold41i3 "3.replay"
-    (replayOk41i3 #[gActivatedWhileOut, gBearPhIn, gSrcPhBackIn, gFwdBackIn,
+  mustHold "3a.phasingDurationActiveAt" item3aOk &&
+  mustHold "3b.phasingSummoningSick" item3bOk &&
+  mustHold "3c.queuedExtraAndMatPhaseIn" item3cOk &&
+  mustHold "3d.multiExtraMidPause" item3dOk &&
+  mustHold "3.replay"
+    (replayOk #[gActivatedWhileOut, gBearPhIn, gSrcPhBackIn, gFwdBackIn,
       gNextAfterQueuedSkip, gAfterSkipP1, gExSomeResumed, gExSomeNoBeginResumed, gExNoneResumed])
 
 end Phase41Item3EventAlignment
 
 section Phase41Item4EventAlignment
 
-private def mustHold41i4 (label : String) (ok : Bool) : Bool :=
-  if ok then true else panic! s!"Phase41Item4EventAlignment failed: {label}"
-
-private def replayOk41i4 (gs : Array Game) : Bool :=
-  gs.all (fun g => Game.replayEvents g.events == g && allRulesEventsClassified g)
-
 #guard
   let p0 : PlayerId := ⟨0⟩
   let p1 : PlayerId := ⟨1⟩
   let p2 : PlayerId := ⟨2⟩
-  let g3 := afterDraw.change (.addPlayer { id := p2, name := "Liliana" })
+  let g3 := miniAfterDraw.change (.addPlayer { id := p2, name := "Liliana" })
 
   -- 4a. Proposal/activation `sinceIdx` + `CounterKind`-accurate `ActivationCosts.source*ForCost`
   --     and `resolvingForObj <|> sourceId` in `ResolutionChoices.mayPayPickThen`:
@@ -1018,10 +995,10 @@ private def replayOk41i4 (gs : Array Game) : Bool :=
     (gPmSeqResumed.log.filter (·.endsWith "after-pain-mana-seq")).size == 1 &&
     gPmStandaloneResumed.priority == p0
 
-  mustHold41i4 "4a.sinceIdxAndCounterKind" item4aOk &&
-  mustHold41i4 "4b.painManaFollowingSeq" item4bOk &&
-  mustHold41i4 "4.replay"
-    (replayOk41i4 #[gMcPaidDirect, gMcAct, gStandaloneExtra, gStandalonePick, gFraPaid,
+  mustHold "4a.sinceIdxAndCounterKind" item4aOk &&
+  mustHold "4b.painManaFollowingSeq" item4bOk &&
+  mustHold "4.replay"
+    (replayOk #[gMcPaidDirect, gMcAct, gStandaloneExtra, gStandalonePick, gFraPaid,
       gPmSeqPaused, gPmSeqResumed, gPmStandalonePaused, gPmStandaloneResumed])
 
 end Phase41Item4EventAlignment

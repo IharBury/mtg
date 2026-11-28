@@ -1,4 +1,7 @@
-import Mtg.Engine.Tests.Events.Base
+import Mtg.Engine.Agent
+import Mtg.Engine.Catalog.RealityFracture
+import Mtg.Engine.Tests.Builders
+import Mtg.Engine.Tests.Events.Common
 
 namespace Mtg.Engine.EventTests
 
@@ -18,17 +21,11 @@ direct-`receivePriority` / `dealAssignedCombatDamage` / `announceCombatDamage` `
 `Actions.Game.apply` `currentInterpWait?` -/
 section Phase59Item1EventAlignment
 
-private def mustHold59i1 (label : String) (ok : Bool) : Bool :=
-  if ok then true else panic! s!"Phase59Item1EventAlignment failed: {label}"
-
-private def replayOk59i1 (gs : Array Game) : Bool :=
-  gs.all (fun g => Game.replayEvents g.events == g && allRulesEventsClassified g)
-
 #guard
   let p0 : PlayerId := ⟨0⟩
   let p1 : PlayerId := ⟨1⟩
   let p2 : PlayerId := ⟨2⟩
-  let g3 := afterDraw.change (.addPlayer { id := p2, name := "Liliana" })
+  let g3 := miniAfterDraw.change (.addPlayer { id := p2, name := "Liliana" })
   let leyADef : CardDef := { name := "P59i1 LeyA", types := #[.enchantment] }
   let leyBDef : CardDef := { name := "P59i1 LeyB", types := #[.enchantment] }
   let gRep0 := addPermanent (addPermanent g3 leyADef p0 p0) leyBDef p0 p0
@@ -288,17 +285,17 @@ private def replayOk59i1 (gs : Array Game) : Bool :=
     gPostSacPrompt.outerPendingReplacements == #[.receivePriority p2] &&
     gPostSacImplicit.pendingPriority == some p1
 
-  mustHold59i1 "1a_cycleTail" cycleTailOk &&
-  mustHold59i1 "1b_drainableProbe" drainableProbeOk &&
-  mustHold59i1 "1c_resumeAfterBecomeCast" resumeAfterBecomeCastOk &&
-  mustHold59i1 "1d_finishScryLogPrefix" finishScryLogPrefixOk &&
-  mustHold59i1 "1e_actionsInterpWait" actionsInterpWaitOk &&
-  mustHold59i1 "1f_restoreFlushParity" restoreFlushParityOk &&
-  mustHold59i1 "1g_combatDrain" combatDrainOk &&
-  mustHold59i1 "1h_nonActiveRevPrio" nonActiveRevPrioOk &&
-  mustHold59i1 "1i_revAndPostSac" revAndPostSacOk &&
-  mustHold59i1 "1.replay"
-    (replayOk59i1 #[gCyclePrio, gCycleImplicit, gCycleTailOuter, gDrainPauseAheadOfOuter,
+  mustHold "1a_cycleTail" cycleTailOk &&
+  mustHold "1b_drainableProbe" drainableProbeOk &&
+  mustHold "1c_resumeAfterBecomeCast" resumeAfterBecomeCastOk &&
+  mustHold "1d_finishScryLogPrefix" finishScryLogPrefixOk &&
+  mustHold "1e_actionsInterpWait" actionsInterpWaitOk &&
+  mustHold "1f_restoreFlushParity" restoreFlushParityOk &&
+  mustHold "1g_combatDrain" combatDrainOk &&
+  mustHold "1h_nonActiveRevPrio" nonActiveRevPrioOk &&
+  mustHold "1i_revAndPostSac" revAndPostSacOk &&
+  mustHold "1.replay"
+    (replayOk #[gCyclePrio, gCycleImplicit, gCycleTailOuter, gDrainPauseAheadOfOuter,
       gDrainableQueuesPrio, gNonDrainablePaused, gAfterResumeEmpty, gAfterResumeRand,
       gScryDone, gActWaitDone, gFlushRuntime, gRestorePrioDedup, gAtkDone, gCbtAssigned,
       gNonActRev, gRevSeqTrig, gRevRestorePop, gPostSacPrompt])
@@ -313,16 +310,10 @@ departure & simultaneous damage deferral, non-untap-step `untapPermanentsLoop` /
 cost `recordRemoveCounters` pauses, and remaining multi-object move loops -/
 section Phase59Item2EventAlignment
 
-private def mustHold59i2 (label : String) (ok : Bool) : Bool :=
-  if ok then true else panic! s!"Phase59Item2EventAlignment failed: {label}"
-
-private def replayOk59i2 (gs : Array Game) : Bool :=
-  gs.all (fun g => Game.replayEvents g.events == g && allRulesEventsClassified g)
-
 #guard
   let p0 : PlayerId := ⟨0⟩
   let p1 : PlayerId := ⟨1⟩
-  let g0 := emptyHand afterDraw p0
+  let g0 := emptyHand miniAfterDraw p0
 
   -- 2a. `isPlayFromExileDeferBoundaryLeaf` includes `.checkSBA`, non-batch `.continueInterpreter`,
   --     `.shuffleThen`, `.finishBeginRecruit`, `.finishAbilityResolution`, etc.; AND
@@ -483,15 +474,15 @@ private def replayOk59i2 (gs : Array Game) : Bool :=
     (gMillOpps.player p1).graveyard.size == 1 &&
     (gExLoop.objects.filter (fun o => o.zone == .exile)).size == 2
 
-  mustHold59i2 "2a_boundaryLeaves" boundaryLeavesOk &&
-  mustHold59i2 "2b_expirePfe" expirePfeOk &&
-  mustHold59i2 "2c_ambigRetention" ambigRetentionOk &&
-  mustHold59i2 "2d_markDamageShield" markDamageShieldOk &&
-  mustHold59i2 "2e_moveCounters" moveCountersOk &&
-  mustHold59i2 "2f_untapLoop" untapLoopOk &&
-  mustHold59i2 "2g_multiLoops" multiLoopsOk &&
-  mustHold59i2 "2.replay"
-    (replayOk59i2 #[gPfeInterpExp, gExpOne, gExpBoth, g2cEmit, gShDmg, gMovCDone,
+  mustHold "2a_boundaryLeaves" boundaryLeavesOk &&
+  mustHold "2b_expirePfe" expirePfeOk &&
+  mustHold "2c_ambigRetention" ambigRetentionOk &&
+  mustHold "2d_markDamageShield" markDamageShieldOk &&
+  mustHold "2e_moveCounters" moveCountersOk &&
+  mustHold "2f_untapLoop" untapLoopOk &&
+  mustHold "2g_multiLoops" multiLoopsOk &&
+  mustHold "2.replay"
+    (replayOk #[gPfeInterpExp, gExpOne, gExpBoth, g2cEmit, gShDmg, gMovCDone,
       gUntDone, gUntInterp, gEagles, gMillOpps, gExLoop])
 
 end Phase59Item2EventAlignment
@@ -507,16 +498,10 @@ face-down non-battlefield/non-stack unmasked `copiableValues`, Layer-6 spell cos
 single-pass Layer-3 `TextChange`, and cross-controller / nested `.nthResolutionThisTurn` -/
 section Phase59Item3EventAlignment
 
-private def mustHold59i3 (label : String) (ok : Bool) : Bool :=
-  if ok then true else panic! s!"Phase59Item3EventAlignment failed: {label}"
-
-private def replayOk59i3 (gs : Array Game) : Bool :=
-  gs.all (fun g => Game.replayEvents g.events == g && allRulesEventsClassified g)
-
 #guard
   let p0 : PlayerId := ⟨0⟩
   let p1 : PlayerId := ⟨1⟩
-  let g0 := emptyHand afterDraw p0
+  let g0 := emptyHand miniAfterDraw p0
 
   -- 3a. Self-static on a permanent entering AFTER Humility/Dress Down (`.abilities {} .all`)
   --     is suppressed (`retainsBase` respected in `evalStaticsFast` & `evalLayer6Aux`);
@@ -800,16 +785,16 @@ private def replayOk59i3 (gs : Array Game) : Bool :=
     GameEvent.resolutions #[resEv1, resEv2] 1 p1 (sourceId := some ⟨42⟩) == 2 &&
     gNestedNth.events.any (fun e => match e.change with | .rules (.stackObject (.resolved ..)) => true | _ => false)
 
-  mustHold59i3 "3a_selfStaticRetainsBase" selfStaticRetainsBaseOk &&
-  mustHold59i3 "3b_cr3057AndPeer" cr3057AndPeerOk &&
-  mustHold59i3 "3c_nonBfAndKeywordExpand" nonBfAndKeywordExpandOk &&
-  mustHold59i3 "3d_improviseAndAllTypes" improviseAndAllTypesOk &&
-  mustHold59i3 "3e_rulesAndProt" rulesAndProtOk &&
-  mustHold59i3 "3f_faceDownAndLayer36" faceDownAndLayer36Ok &&
-  mustHold59i3 "3g_histReplay" histReplayOk &&
-  mustHold59i3 "3h_nthRes" nthResOk &&
-  mustHold59i3 "3.replay"
-    (replayOk59i3 #[gDressDown1, gTsSelf1, gSplit1, gSeas1, gPeer1, gOffBf1, gNonBf, gExa2, gImp0, gAllTypes1,
+  mustHold "3a_selfStaticRetainsBase" selfStaticRetainsBaseOk &&
+  mustHold "3b_cr3057AndPeer" cr3057AndPeerOk &&
+  mustHold "3c_nonBfAndKeywordExpand" nonBfAndKeywordExpandOk &&
+  mustHold "3d_improviseAndAllTypes" improviseAndAllTypesOk &&
+  mustHold "3e_rulesAndProt" rulesAndProtOk &&
+  mustHold "3f_faceDownAndLayer36" faceDownAndLayer36Ok &&
+  mustHold "3g_histReplay" histReplayOk &&
+  mustHold "3h_nthRes" nthResOk &&
+  mustHold "3.replay"
+    (replayOk #[gDressDown1, gTsSelf1, gSplit1, gSeas1, gPeer1, gOffBf1, gNonBf, gExa2, gImp0, gAllTypes1,
       gLifeRuleExp, gHex0, gProtDup, gFdEx, gFdBf, gAff0, gTc1, gTcOrder, gHist1, gNestedNth])
 
 end Phase59Item3EventAlignment
@@ -821,15 +806,9 @@ hand/graveyard reservations / `removeAnyNumberPlusOne` vs `prop.removePlusOneX` 
 `copyAndCast` / `asFlashback` `eligible` & graveyard `isDiscardableCard` guards -/
 section Phase59Item4EventAlignment
 
-private def mustHold59i4 (label : String) (ok : Bool) : Bool :=
-  if ok then true else panic! s!"Phase59Item4EventAlignment failed: {label}"
-
-private def replayOk59i4 (gs : Array Game) : Bool :=
-  gs.all (fun g => Game.replayEvents g.events == g && allRulesEventsClassified g)
-
 #guard
   let p0 : PlayerId := ⟨0⟩
-  let g0 := emptyHand afterDraw p0
+  let g0 := emptyHand miniAfterDraw p0
 
   -- 4a. `ManaCost.afterReduction` and `Costs.playManaCost` on `{0}`, `{X}` (X=0),
   --     and no-mana-cost cards (normal = unpayable `empty`, alt cost = payable `zero`):
@@ -1002,14 +981,14 @@ private def replayOk59i4 (gs : Array Game) : Bool :=
      | _ => false) &&
     tapPickOk
 
-  mustHold59i4 "4a_afterReductionAndPlayCost" afterReductionAndPlayCostOk &&
-  mustHold59i4 "4b_hybridTier" hybridTierOk &&
-  mustHold59i4 "4c_landsAllowed" landsAllowedOk &&
-  mustHold59i4 "4d_defaultChoiceFixes" defaultChoiceFixesOk &&
-  mustHold59i4 "4e_eligibleAndGyNonCard" eligibleAndGyNonCardOk &&
-  mustHold59i4 "4f_wardAndManaRes" wardAndManaResOk &&
-  mustHold59i4 "4.replay"
-    (replayOk59i4 #[gCost0, gLand1, gChooseCardsClamped, gTrigModesMissing, gMayCastDone,
+  mustHold "4a_afterReductionAndPlayCost" afterReductionAndPlayCostOk &&
+  mustHold "4b_hybridTier" hybridTierOk &&
+  mustHold "4c_landsAllowed" landsAllowedOk &&
+  mustHold "4d_defaultChoiceFixes" defaultChoiceFixesOk &&
+  mustHold "4e_eligibleAndGyNonCard" eligibleAndGyNonCardOk &&
+  mustHold "4f_wardAndManaRes" wardAndManaResOk &&
+  mustHold "4.replay"
+    (replayOk #[gCost0, gLand1, gChooseCardsClamped, gTrigModesMissing, gMayCastDone,
       gDrawSeven, gExLandCopy, gWard0, gTapPickProp])
 
 end Phase59Item4EventAlignment

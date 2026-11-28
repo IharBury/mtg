@@ -1,5 +1,8 @@
+import Mtg.Engine.Catalog.RealityFracture
+import Mtg.Engine.Catalog.StarTrek
 import Mtg.Engine.Tests.Builders
-import Mtg.Engine.Tests.Fixtures
+import Mtg.Engine.Tests.DemoFixtures
+import Mtg.Engine.Tests.RealityFracture
 import Mtg.Engine.Tests.RulingFixtures
 import Mtg.Demo.Render
 

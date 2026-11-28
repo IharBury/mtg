@@ -1,9 +1,16 @@
+import Std.Data.HashSet
 import Mtg.Engine.Catalog.Supported
+import Mtg.Engine.OracleData
 
 /-!
-Smoke-check `parseOracleCard` on full printed cards and verify structural
-`parseOracleCard (renderFullOracle c) == .ok c` round-trips across all
-supported catalog cards.
+Native full-catalog verification gate:
+- Smoke-checks `parseOracleCard` on representative printed cards.
+- Verifies per-set sizes, non-empty names, per-set name uniqueness, spot-check
+  card names, `modellingError? == none`, FRA prepare-face completeness, and
+  structural `parseOracleCard (renderFullOracle c) == .ok c` round-trips across
+  all cards in `supportedCatalogCards`.
+- Verifies catalog-to-ruling card-name coverage across MSH, FRA, FRC, TRK, and
+  TRC against `uniqueOracleRulings`.
 -/
 
 open Mtg.Engine
@@ -19,6 +26,17 @@ def expect (name : String) (text : String) (ok : CardDef → Bool) : IO Nat := d
     else
       IO.println s!"MISMATCH {name}"
       return 1
+
+def checkInvariant (label : String) (ok : Bool) : IO Nat := do
+  if ok then return 0
+  else
+    IO.println s!"INVARIANT FAIL: {label}"
+    return 1
+
+def nameSetOf (cards : Array CardDef) : Std.HashSet String × Array String :=
+  cards.foldl (init := (Std.HashSet.emptyWithCapacity cards.size, #[])) fun (seen, dups) c =>
+    if seen.contains c.name then (seen, dups.push c.name)
+    else (seen.insert c.name, dups)
 
 def main : IO UInt32 := do
   let t0 ← IO.monoMsNow
@@ -69,10 +87,114 @@ def main : IO UInt32 := do
     "Thanos, the Mad Titan\n{R}{W}{B}\nLegendary Creature — Eternal Villain\n4/4\nDeathtouch, lifelink\nPower-up — {C}{W}{U}{B}{R}{G}: Put two +1/+1 counters on Thanos. Choose odd or even. Destroy each other creature with mana value of the chosen quality."
     (fun c => c.activatedAbilities.size == 1 && c.activatedAbilities[0]!.isPowerUp &&
       KeywordAbility.hasDeathtouch c.keywords && KeywordAbility.hasLifelink c.keywords))
+
+  -- Full-catalog set sizes and per-set name uniqueness
+  fails := fails + (← checkInvariant "supportedCatalogCards.size == 1643" (supportedCatalogCards.size == 1643))
+  fails := fails + (← checkInvariant "hobbitCards.size == 193" (hobbitCards.size == 193))
+  fails := fails + (← checkInvariant "hobbitEternalCards.size == 117" (hobbitEternalCards.size == 117))
+  fails := fails + (← checkInvariant "mshCards.size == 286" (mshCards.size == 286))
+  fails := fails + (← checkInvariant "realityFractureCards.size == 285" (realityFractureCards.size == 285))
+  fails := fails + (← checkInvariant "realityFractureCommanderCards.size == 87" (realityFractureCommanderCards.size == 87))
+  fails := fails + (← checkInvariant "starTrekCards.size == 311" (starTrekCards.size == 311))
+  fails := fails + (← checkInvariant "starTrekCommanderCards.size == 351" (starTrekCommanderCards.size == 351))
+
+  let (hobNames, hobDups) := nameSetOf hobbitCards
+  let (hocNames, hocDups) := nameSetOf hobbitEternalCards
+  let (mshNames, mshDups) := nameSetOf mshCards
+  let (fraNames, fraDups) := nameSetOf realityFractureCards
+  let (frcNames, frcDups) := nameSetOf realityFractureCommanderCards
+  let (trkNames, trkDups) := nameSetOf starTrekCards
+  let (trcNames, trcDups) := nameSetOf starTrekCommanderCards
+  let _ := (hobNames, hocNames)
+  for (setLabel, dups) in [
+    ("HOB", hobDups), ("HOC", hocDups), ("MSH", mshDups),
+    ("FRA", fraDups), ("FRC", frcDups), ("TRK", trkDups), ("TRC", trcDups)
+  ] do
+    if !dups.isEmpty then
+      IO.println s!"DUPLICATE NAMES [{setLabel}]: {dups.toList}"
+      fails := fails + 1
+
+  -- Spot-check key catalog card names
+  let (allNames, _) := nameSetOf supportedCatalogCards
+  for nm in [
+    "Brave Brawler", "Jennifer Walters", "The Sensational She-Hulk",
+    "Stature, Size Shifter", "Academic Ascent", "Blossom-Blessed Angel",
+    "Jace's Machinations", "U.S.S. Enterprise-D, Galaxy-Class",
+    "Federation Resupply", "Captain Benjamin Sisko",
+    "All Good Things . . .", "Hit It!",
+    "Hugh, First of Many", "Võx, Child of the Collective",
+    "Sulu, Heroic Helmsman", "World at War", "Own the Day",
+    "The Best of Both Worlds"
+  ] do
+    fails := fails + (← checkInvariant s!"supported catalog contains {nm}" (allNames.contains nm))
+
+  -- FRA prepare faces are fully parsed (no unmodeled prepare-face spellEffect)
+  fails := fails + (← checkInvariant "FRA prepare faces have spellEffect"
+    (realityFractureCards.all fun c =>
+      match c.prepareFace with
+      | some face => face.spellEffect.isSome
+      | none => true))
+
+  -- Catalog-to-ruling card-name coverage across MSH, FRA, FRC, TRK, and TRC
+  fails := fails + (← checkInvariant "MSH ruling cards in mshCards"
+    (uniqueMshOracleRulings.all fun r =>
+      r.cards.any fun n => mshNames.contains n || n == "T'Challa, the Black Panther"))
+
+  let fraHas (name : String) : Bool :=
+    fraNames.contains ((name.splitOn " // ").headD name)
+  fails := fails + (← checkInvariant "FRA ruling cards in realityFractureCards"
+    (uniqueFraOracleRulings.all fun r =>
+      if r.sets.all (· == "fra") then r.cards.all fraHas
+      else r.cards.any fraHas))
+
+  fails := fails + (← checkInvariant "FRC ruling cards in realityFractureCommanderCards"
+    (uniqueFrcOracleRulings.all fun r =>
+      r.cards.any frcNames.contains &&
+        (if r.sets.all (· == "frc") then r.cards.all frcNames.contains else true)))
+
+  fails := fails + (← checkInvariant "TRK ruling cards in starTrekCards"
+    (uniqueTrkOracleRulings.all fun r =>
+      r.cards.any trkNames.contains &&
+        (if r.sets.all (· == "trk") then r.cards.all trkNames.contains else true)))
+  let (trkRuledCards, trkAssocCount) :=
+    uniqueTrkOracleRulings.foldl (init := ((Std.HashSet.emptyWithCapacity 256 : Std.HashSet String), 0))
+      fun (seen, cnt) r =>
+        r.cards.foldl (init := (seen, cnt)) fun (s, k) n =>
+          if trkNames.contains n then (s.insert n, k + 1) else (s, k)
+  fails := fails + (← checkInvariant s!"TRK unique ruled cards == 207 (got {trkRuledCards.size})"
+    (trkRuledCards.size == 207))
+  fails := fails + (← checkInvariant s!"TRK ruling-card associations == 738 (got {trkAssocCount})"
+    (trkAssocCount == 738))
+
+  fails := fails + (← checkInvariant "TRC ruling cards in starTrekCommanderCards"
+    (uniqueTrcOracleRulings.all fun r =>
+      r.cards.any trcNames.contains &&
+        (if r.sets.all (· == "trc") then r.cards.all trcNames.contains else true)))
+  let (trcRuledCards, trcAssocCount) :=
+    uniqueTrcOracleRulings.foldl (init := ((Std.HashSet.emptyWithCapacity 256 : Std.HashSet String), 0))
+      fun (seen, cnt) r =>
+        r.cards.foldl (init := (seen, cnt)) fun (s, k) n =>
+          if trcNames.contains n then (s.insert n, k + 1) else (s, k)
+  fails := fails + (← checkInvariant s!"TRC unique ruled cards == 214 (got {trcRuledCards.size})"
+    (trcRuledCards.size == 214))
+  fails := fails + (← checkInvariant s!"TRC ruling-card associations == 829 (got {trcAssocCount})"
+    (trcAssocCount == 829))
+
+  -- Single pass over supportedCatalogCards: non-empty name, modellingError?, and structural round-trip
   let mut catalogChecked : Nat := 0
+  let mut modelFails : Nat := 0
   let mut catalogFails : Nat := 0
   for c in supportedCatalogCards do
     catalogChecked := catalogChecked + 1
+    if c.name.isEmpty then
+      modelFails := modelFails + 1
+      IO.println "EMPTY CARD NAME in supportedCatalogCards"
+    match c.modellingError? with
+    | some e =>
+      modelFails := modelFails + 1
+      if modelFails ≤ 40 then
+        IO.println s!"MODELLING ERROR [{c.name}]: {e}"
+    | none => pure ()
     let rendered := renderFullOracle c
     match parseOracleCard rendered with
     | .error e =>
@@ -85,7 +207,7 @@ def main : IO UInt32 := do
         if catalogFails ≤ 40 then
           let diff := (oracleRoundtripDiff c parsed).getD "struct mismatch"
           IO.println s!"ROUNDTRIP DIFF [{c.name}]: {diff}\n--- rendered ---\n{rendered}\n---"
-  fails := fails + catalogFails
+  fails := fails + modelFails + catalogFails
   let t1 ← IO.monoMsNow
-  IO.println s!"catalog {catalogChecked} roundtrip_fails {catalogFails} fails {fails} ms {t1 - t0}"
+  IO.println s!"catalog {catalogChecked} model_fails {modelFails} roundtrip_fails {catalogFails} fails {fails} ms {t1 - t0}"
   return if fails == 0 then 0 else 1

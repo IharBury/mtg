@@ -1,4 +1,4 @@
-import Mtg.Engine.Tests.Events.Base
+import Mtg.Engine.Tests.Events.Common
 
 namespace Mtg.Engine.EventTests
 
@@ -14,19 +14,13 @@ CR 117.3c priority-recipient parity, top-level queue & `.seq` probe alignment, a
 `chooseCastFromLooked` / `supplyOrder` / `putCardsOnBottom` / interpreter `outerCont?` ordering -/
 section Phase56Item1EventAlignment
 
-private def mustHold56i1 (label : String) (ok : Bool) : Bool :=
-  if ok then true else panic! s!"Phase56Item1EventAlignment failed: {label}"
-
-private def replayOk56i1 (gs : Array Game) : Bool :=
-  gs.all (fun g => Game.replayEvents g.events == g && allRulesEventsClassified g)
-
 #guard
   let p0 : PlayerId := ⟨0⟩
   let p1 : PlayerId := ⟨1⟩
   let p2 : PlayerId := ⟨2⟩
   let p3 : PlayerId := ⟨3⟩
   let g4 :=
-    (afterDraw.change (.addPlayer { id := p2, name := "Liliana" })).change
+    (miniAfterDraw.change (.addPlayer { id := p2, name := "Liliana" })).change
       (.addPlayer { id := p3, name := "Jace" })
   let ridA : ReplacementId := { kind := .replaceDraw, player := some p0 }
   let ridB : ReplacementId := { kind := .replaceDraw, player := some p1 }
@@ -335,19 +329,19 @@ private def replayOk56i1 (gs : Array Game) : Bool :=
     gInGameBot1.pending == .scry p0 1 &&
     botMoveCauseNotMulligan
 
-  mustHold56i1 "1a_sacResOuter" sacResOuterOk &&
-  mustHold56i1 "1a_eventPureLeafAndInsert" (mutatingNotPure && rightInsertOk && frcInsertOk && manaPostLogOk) &&
-  mustHold56i1 "1a_seqRewindAndLeaveParity" seqRewindAndLeaveParityOk &&
-  mustHold56i1 "1a_afterWardNoDup" afterWardNoDupOk &&
-  mustHold56i1 "1a_drainUnhandledLeaves" drainUnhandledLeavesOk &&
-  mustHold56i1 "1b_cr1173cParity" cr1173cParityOk &&
-  mustHold56i1 "1b_queueAndSeqProbes" queueAndSeqProbesOk &&
-  mustHold56i1 "1b_interpOuterAndBot" interpOuterAndBotOk &&
-  mustHold56i1 "1b_ordPausedPending" (match gOrdPaused.pending with | .chooseReplacement q _ => q == p0 | _ => false) &&
-  mustHold56i1 "1b_ordPausedNoLifeYet" ((gOrdPaused.player p0).life == (g4.player p0).life) &&
-  mustHold56i1 "1b_ordDoneLife" ((gOrdDone.player p0).life == (g4.player p0).life + 3) &&
-  mustHold56i1 "1.replay"
-    (replayOk56i1 #[gSacResDone, gManaLogRun, gRestoreWithRewindRun, gLeaveThenPrioRun,
+  mustHold "1a_sacResOuter" sacResOuterOk &&
+  mustHold "1a_eventPureLeafAndInsert" (mutatingNotPure && rightInsertOk && frcInsertOk && manaPostLogOk) &&
+  mustHold "1a_seqRewindAndLeaveParity" seqRewindAndLeaveParityOk &&
+  mustHold "1a_afterWardNoDup" afterWardNoDupOk &&
+  mustHold "1a_drainUnhandledLeaves" drainUnhandledLeavesOk &&
+  mustHold "1b_cr1173cParity" cr1173cParityOk &&
+  mustHold "1b_queueAndSeqProbes" queueAndSeqProbesOk &&
+  mustHold "1b_interpOuterAndBot" interpOuterAndBotOk &&
+  mustHold "1b_ordPausedPending" (match gOrdPaused.pending with | .chooseReplacement q _ => q == p0 | _ => false) &&
+  mustHold "1b_ordPausedNoLifeYet" ((gOrdPaused.player p0).life == (g4.player p0).life) &&
+  mustHold "1b_ordDoneLife" ((gOrdDone.player p0).life == (g4.player p0).life + 3) &&
+  mustHold "1.replay"
+    (replayOk #[gSacResDone, gManaLogRun, gRestoreWithRewindRun, gLeaveThenPrioRun,
       gWardPrioDone, gTfuDone, gFpscDynRun, gInterpOuter1, gInGameBot1, gOrdPaused, gOrdDone])
 
 end Phase56Item1EventAlignment
@@ -358,19 +352,13 @@ paused `.move`/`.destroyPermanent`/`.endControlExileLoop`/`.checkSBA` & `StateBa
 `chooseLegend` & `sacrificePermanentsLoop` deferral, and `.control`/`.copy` CR 800.4c log order -/
 section Phase56Item2EventAlignment
 
-private def mustHold56i2 (label : String) (ok : Bool) : Bool :=
-  if ok then true else panic! s!"Phase56Item2EventAlignment failed: {label}"
-
-private def replayOk56i2 (gs : Array Game) : Bool :=
-  gs.all (fun g => Game.replayEvents g.events == g && allRulesEventsClassified g)
-
 #guard
   let p0 : PlayerId := ⟨0⟩
   let p1 : PlayerId := ⟨1⟩
   let p2 : PlayerId := ⟨2⟩
   let p3 : PlayerId := ⟨3⟩
   let g4 :=
-    (afterDraw.change (.addPlayer { id := p2, name := "Liliana" })).change
+    (miniAfterDraw.change (.addPlayer { id := p2, name := "Liliana" })).change
       (.addPlayer { id := p3, name := "Jace" })
   let bearExpMsg := s!"{bear.name} can no longer be played from exile"
   let countBearExpLogs (g : Game) := (g.log.filter (· == bearExpMsg)).size
@@ -630,14 +618,14 @@ private def replayOk56i2 (gs : Array Game) : Bool :=
     countBearExpLogs gSbaPaused == 0 &&
     countBearExpLogs gSbaDone == 1
 
-  mustHold56i2 "2a_clearAbortedPreservesFromIdx" clearPreservesIdxOk &&
-  mustHold56i2 "2a_hasLoggedGhostAndClamp" hasLoggedGhostAndClampOk &&
-  mustHold56i2 "2a_emitOuterPlace" outerPlaceOk &&
-  mustHold56i2 "2b_sacAndLegendDefer" sacAndLegendDeferOk &&
-  mustHold56i2 "2b_sbaPauseDefer" sbaPauseDeferOk &&
-  mustHold56i2 "2b_coDepartControlAndCopyOrder" (noSpuriousReturnLog && restoreCopyOrderOk && embCoDepartOk) &&
-  mustHold56i2 "2.replay"
-    (replayOk56i2 #[gClr1, gGhost4, gAmb4, gOutPlaceDef, gSacLoopDone, gLegDefDone,
+  mustHold "2a_clearAbortedPreservesFromIdx" clearPreservesIdxOk &&
+  mustHold "2a_hasLoggedGhostAndClamp" hasLoggedGhostAndClampOk &&
+  mustHold "2a_emitOuterPlace" outerPlaceOk &&
+  mustHold "2b_sacAndLegendDefer" sacAndLegendDeferOk &&
+  mustHold "2b_sbaPauseDefer" sbaPauseDeferOk &&
+  mustHold "2b_coDepartControlAndCopyOrder" (noSpuriousReturnLog && restoreCopyOrderOk && embCoDepartOk) &&
+  mustHold "2.replay"
+    (replayOk #[gClr1, gGhost4, gAmb4, gOutPlaceDef, gSacLoopDone, gLegDefDone,
       gCoDepCtrlDone, gCoCopyDone, gEmbCoDone, gSbaPaused, gSbaDone])
 
 end Phase56Item2EventAlignment
@@ -649,16 +637,10 @@ Layer 5–6 evaluation (`Core.colors` face-down / CR 305.7 / `.modifyColors`, La
 self-flash `nth?` / `faceManaValue` & `playPermissionFor?` / Layer-4–5 CDAs in timing & costs -/
 section Phase56Item3EventAlignment
 
-private def mustHold56i3 (label : String) (ok : Bool) : Bool :=
-  if ok then true else panic! s!"Phase56Item3EventAlignment failed: {label}"
-
-private def replayOk56i3 (gs : Array Game) : Bool :=
-  gs.all (fun g => Game.replayEvents g.events == g && allRulesEventsClassified g)
-
 #guard
   let p0 : PlayerId := ⟨0⟩
   let p1 : PlayerId := ⟨1⟩
-  let g0 := afterDraw
+  let g0 := miniAfterDraw
 
   -- 3a(i). `EventObject` designation LKI:
   --        - `entersPrepared` permanent (no `designation` event) snapshots `prepared := true` and survives
@@ -891,18 +873,18 @@ private def replayOk56i3 (gs : Array Game) : Bool :=
     (insertObject g0 cdaGreenCreatDef p0 (.hand p0)).createEffect
       (ContinuousEffectSpec.pendingFreeRGCreatureThisTurn p0) (cause := some testCause)
   let cdaGreenObj := gFreeRg.object! (gFreeRg.player p0).hand.back!
-  mustHold56i3 "3a_desigLki" desigLkiOk &&
-  mustHold56i3 "3a_protComplete" protCompleteOk &&
-  mustHold56i3 "3a_layer56" layer56Ok &&
-  mustHold56i3 "3b_combatAndHistory" combatAndHistoryOk &&
-  mustHold56i3 "3b_ownMv" (ownMvDuringProposal == 3) &&
-  mustHold56i3 "3b_selfFlash1" (gOppTurn.timingAllowsCast p0 selfFlashFirstDef) &&
-  mustHold56i3 "3b_selfFlash2" (!gOppTurnCast1.timingAllowsCast p0 selfFlashFirstDef) &&
-  mustHold56i3 "3b_impPerm" ((gImpPerm.playPermissionFor? p0 impExObj (face? := some impFace)).any (!·.payLifeEqualManaValue)) &&
-  mustHold56i3 "3b_morphPerm" ((gImpPerm.playPermissionFor? p0 morphExObj (face? := some morphSpellFace)).any (·.payLifeEqualManaValue)) &&
-  mustHold56i3 "3b_freeRgCda" (gFreeRg.playManaCost { cdaGreenObj with controller := some p0 } cdaGreenCreatDef == ManaCost.zero) &&
-  mustHold56i3 "3.replay"
-    (replayOk56i3 #[gDesLeft, gEmbDmg, gLkiPermDmg, gGrant3, gL51, gL6Stripped, gFreeRg])
+  mustHold "3a_desigLki" desigLkiOk &&
+  mustHold "3a_protComplete" protCompleteOk &&
+  mustHold "3a_layer56" layer56Ok &&
+  mustHold "3b_combatAndHistory" combatAndHistoryOk &&
+  mustHold "3b_ownMv" (ownMvDuringProposal == 3) &&
+  mustHold "3b_selfFlash1" (gOppTurn.timingAllowsCast p0 selfFlashFirstDef) &&
+  mustHold "3b_selfFlash2" (!gOppTurnCast1.timingAllowsCast p0 selfFlashFirstDef) &&
+  mustHold "3b_impPerm" ((gImpPerm.playPermissionFor? p0 impExObj (face? := some impFace)).any (!·.payLifeEqualManaValue)) &&
+  mustHold "3b_morphPerm" ((gImpPerm.playPermissionFor? p0 morphExObj (face? := some morphSpellFace)).any (·.payLifeEqualManaValue)) &&
+  mustHold "3b_freeRgCda" (gFreeRg.playManaCost { cdaGreenObj with controller := some p0 } cdaGreenCreatDef == ManaCost.zero) &&
+  mustHold "3.replay"
+    (replayOk #[gDesLeft, gEmbDmg, gLkiPermDmg, gGrant3, gL51, gL6Stripped, gFreeRg])
 
 end Phase56Item3EventAlignment
 
@@ -912,15 +894,9 @@ end Phase56Item3EventAlignment
 `castAsPartOfResolution` stack invariant) -/
 section Phase56Item4EventAlignment
 
-private def mustHold56i4 (label : String) (ok : Bool) : Bool :=
-  if ok then true else panic! s!"Phase56Item4EventAlignment failed: {label}"
-
-private def replayOk56i4 (gs : Array Game) : Bool :=
-  gs.all (fun g => Game.replayEvents g.events == g && allRulesEventsClassified g)
-
 #guard
   let p0 : PlayerId := ⟨0⟩
-  let g0 := emptyHand afterDraw p0
+  let g0 := emptyHand miniAfterDraw p0
 
   -- 4a(i). Zemo's Boast black-token graveyard non-reversal:
   --        A black token in the graveyard is ignored by Zemo's Boast candidate selection,
@@ -1021,12 +997,12 @@ private def replayOk56i4 (gs : Array Game) : Bool :=
     ((gIdleBot.player p0).library[0]?.bind gIdleBot.findObject?).any (·.name == bear.name) &&
     gCastTok2.stack.isEmpty
 
-  mustHold56i4 "4a_zemoTokenFiltered" zemoTokenFilteredOk &&
-  mustHold56i4 "4a_balinCount" balinCountOk &&
-  mustHold56i4 "4a_entersBeholdFilter" entersBeholdFilterOk &&
-  mustHold56i4 "4a_tokGuardAndStack" tokGuardAndStackOk &&
-  mustHold56i4 "4.replay"
-    (replayOk56i4 #[gZemoPrompt, gZemoPaid, gBalinDone, gBeh1, gIdleBot, gCastTok2])
+  mustHold "4a_zemoTokenFiltered" zemoTokenFilteredOk &&
+  mustHold "4a_balinCount" balinCountOk &&
+  mustHold "4a_entersBeholdFilter" entersBeholdFilterOk &&
+  mustHold "4a_tokGuardAndStack" tokGuardAndStackOk &&
+  mustHold "4.replay"
+    (replayOk #[gZemoPrompt, gZemoPaid, gBalinDone, gBeh1, gIdleBot, gCastTok2])
 
 end Phase56Item4EventAlignment
 

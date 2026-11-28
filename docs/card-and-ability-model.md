@@ -1,6 +1,6 @@
 # Card, Expression, and Ability Model (`Mtg.Engine.Card`)
 
-The `Mtg.Engine.Card` precompiled plugin (modules under `Mtg/Engine/Card/` plus shared value modules `Color`, `Mana`, `Turn`, `TypeLine`, and `Zone`) defines the card-agnostic, CR-aligned AST shared by the compositional Oracle parser, the canonical `ToOracle` printer, and the runtime rules engine.
+The `Mtg.Engine.CardModel` precompiled plugin (AST/model modules under `Mtg/Engine/Card/` up through [`CardDef.lean`](../Mtg/Engine/Card/CardDef.lean) plus shared value modules `Color`, `Mana`, `Turn`, `TypeLine`, and `Zone`, re-exported with the `Mtg.Engine.OracleParser` plugin via `Mtg.Engine.Card`) defines the card-agnostic, CR-aligned AST shared by the compositional Oracle parser, the canonical `ToOracle` printer, and the runtime rules engine.
 
 See [`architecture.md`](./architecture.md) for the overall system map, [`oracle-parser.md`](./oracle-parser.md) for how printed Oracle text parses into these types, and [`game-evaluation.md`](./game-evaluation.md) for how `Mtg.Engine.Game` evaluates them.
 

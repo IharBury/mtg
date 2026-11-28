@@ -40,10 +40,6 @@ def shuffle {α} (self : Rng) (arr : Array α) : Rng × Array α :=
         a := a.swapIfInBounds i j
       return (rng, a)
 
-#guard
-  let (rng, a) := (Rng.ofSeed 1).shuffle (Array.range 5)
-  a.size == 5 && a.toList.eraseDups.length == 5 && rng.state != 0
-
 end Rng
 
 end Mtg.Engine

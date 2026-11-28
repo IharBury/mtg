@@ -2,10 +2,8 @@ import Mtg.Engine.Catalog
 import Mtg.Engine.Catalog.StarTrek
 import Mtg.Engine.Game
 import Mtg.Engine.OracleData
-import Mtg.Engine.Tests.Auras
-import Mtg.Engine.Tests.Helpers
+import Mtg.Engine.Tests.Common
 import Mtg.Engine.Tests.StarTrek
-import Mtg.Engine.Tests.Turns
 import Mtg.Engine.TrkOracleTests
 
 /-!

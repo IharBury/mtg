@@ -16,7 +16,7 @@ namespace Mtg.Engine.SacrificeTests
 open Mtg.Engine
 open Mtg.Engine.Tests hiding afterDraw
 
-def afterDraw : Game := Mtg.Engine.Tests.afterDraw.change (.pushContinuationFrame {})
+abbrev afterDraw : Game := afterDrawFrame
 
 def caster : PlayerId := ⟨0⟩
 def opp : PlayerId := ⟨1⟩

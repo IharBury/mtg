@@ -1,8 +1,5 @@
-import Mtg.Engine.Tests.Helpers
-import Mtg.Engine.Catalog.Hobbit
-import Mtg.Engine.Catalog.MarvelSuperHeroes
-import Mtg.Engine.Catalog.RealityFracture
-import Mtg.Engine.Catalog.RealityFractureCommander
+import Mtg.Engine.Tests.Builders
+import Mtg.Engine.Tests.Common
 
 /-!
 # Unified `TriggerPattern` & Pattern-Driven `matchTriggers` Runtime Tests

@@ -95,7 +95,4 @@ def isLegalDeck (fmt : Format) (cards : Array CardDef) : Bool :=
   | .ok _ => true
   | .error _ => false
 
-#guard Format.constructed.minDeckSize == 60
-#guard Format.limited.minDeckSize == 40
-
 end Mtg.Engine

@@ -2,12 +2,9 @@ import Mtg.Engine.Agent
 import Mtg.Engine.Catalog
 import Mtg.Engine.Catalog.Hobbit
 import Mtg.Engine.Catalog.HobbitEternal
-import Mtg.Engine.Catalog.MarvelSuperHeroes
 import Mtg.Engine.Game
-import Mtg.Engine.Tests.Helpers
-import Mtg.Engine.Tests.Turns
-import Mtg.Engine.Tests.Activation
-import Mtg.Engine.Tests.Auras
+import Mtg.Engine.Tests.Builders
+import Mtg.Engine.Tests.Common
 
 /-!
 # Modal activation, combat damage assignment, and Warg Tactics.

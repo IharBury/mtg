@@ -1,4 +1,6 @@
-import Mtg.Engine.FraCardTests
+import Mtg.Engine.Catalog.RealityFracture
+import Mtg.Engine.FraOracleTests3
+import Mtg.Engine.Tests.Common
 
 /-!
 # Reality Fracture cards: triggered abilities
@@ -15,50 +17,6 @@ open Mtg.Engine.Catalog
 open Mtg.Engine.Tests
 open Mtg.Engine.FraRulingTests
 open Mtg.Engine.FraCardTests
-
-/-- Put waiting triggers on the stack and resolve everything with default
-choices. -/
-def settle (g : Game) : Game := resolveStack (g.receivePriority g.activePlayer) 60
-
-/-- Put waiting triggers on the stack (choosing targets by default) without
-resolving them. -/
-def stackTriggers (g : Game) : Game := g.receivePriority g.activePlayer
-
-/-- Resolve the top of the stack. -/
-def resolveTop (g : Game) : Game := passBoth g
-
-def pendingFra (g : Game) : Option ResolutionChoice :=
-  match g.pending with
-  | .resolutionChoice _ c => some c
-  | _ => none
-
-def tapped (g : Game) (name : String) : Game :=
-  setTapped g (namedPermanent g name).id true
-
-def plusOnes (g : Game) (name : String) (n : Nat) : Game :=
-  let o := namedPermanent g name
-  let g := g.recordRemoveCounters o.id .plusOnePlusOne o.status.plusOnePlusOne
-  g.recordPutCounters o.id .plusOnePlusOne n
-
-def mine (g : Game) (name : String) : GameObject :=
-  ((g.permanentsOf me).find? (·.name == name)).get!
-
-def theirs (g : Game) (name : String) : GameObject :=
-  ((g.permanentsOf opp).find? (·.name == name)).get!
-
-/-- Attack with `names`, resolving attack triggers by default, then have the
-opponent block with `blockers` and finish combat damage. -/
-def attackThen (g : Game) (names : Array String)
-    (blockers : Array (String × String) := #[]) : Game :=
-  let g := passBoth (skipTo g .beginningOfCombat 80)
-  let g := mustApply g me (.declareAttackers (names.map (fun n => (namedPermanent g n).id)))
-  let g := skipToPending g .declareBlockers 80
-  let g := mustApply g opp (.declareBlockers (blockers.map (fun (b, a) =>
-    ((namedPermanent g b).id, (namedPermanent g a).id))))
-  settle (skipTo g .postcombatMain 80)
-
-def libraryTopName (g : Game) (p : PlayerId) : String :=
-  ((g.player p).library.back?.map (fun id => (g.object! id).name)).getD ""
 
 /- Every FRA triggered ability is modeled. -/
 #guard [fateshaperAspirant, flickeringHound, guidingHydra, repurposedEnforcer,

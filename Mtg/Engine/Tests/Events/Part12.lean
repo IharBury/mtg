@@ -1,4 +1,6 @@
-import Mtg.Engine.Tests.Events.Base
+import Mtg.Engine.Agent
+import Mtg.Engine.Tests.Builders
+import Mtg.Engine.Tests.Events.Common
 
 namespace Mtg.Engine.EventTests
 
@@ -8,19 +10,13 @@ open Mtg.Engine.Tests
 
 section Phase46Item1EventAlignment
 
-private def mustHold46i1 (label : String) (ok : Bool) : Bool :=
-  if ok then true else panic! s!"Phase46Item1EventAlignment failed: {label}"
-
-private def replayOk46i1 (gs : Array Game) : Bool :=
-  gs.all (fun g => Game.replayEvents g.events == g && allRulesEventsClassified g)
-
 #guard
   let p0 : PlayerId := ⟨0⟩
   let p1 : PlayerId := ⟨1⟩
   let p2 : PlayerId := ⟨2⟩
   let p3 : PlayerId := ⟨3⟩
   let g4 :=
-    (afterDraw.change (.addPlayer { id := p2, name := "Liliana" })).change
+    (miniAfterDraw.change (.addPlayer { id := p2, name := "Liliana" })).change
       (.addPlayer { id := p3, name := "Jace" })
   let legBearDef : CardDef := { bear with name := "P46i1 LegBear", supertypes := #[.legendary] }
 
@@ -109,19 +105,19 @@ private def replayOk46i1 (gs : Array Game) : Bool :=
   let gFreeCpCastDone := mustApply (mustApply gFreeCpPayable p0 (.chooseAdditionalCost true)) p0 .pay
 
   let item1aOk :=
-    mustHold46i1 "1a_leaveSeqOrder"
+    mustHold "1a_leaveSeqOrder"
       (gOrdLeaveAtPrompt.pending == .mayPayGeneric p0 3 &&
        (gOrdLeaveAtPrompt.player p0).life == 20 &&
        leaveOrderOk &&
        (gOrdLeaveDone.player p0).life == 131 &&
        gOrdLeaveDone.pending == .none) &&
-    mustHold46i1 "1a_sbaSeqOrder"
+    mustHold "1a_sbaSeqOrder"
       (gOrdSbaAtPrompt.pending == .mayPayGeneric p0 4 &&
        (gOrdSbaAtPrompt.player p0).life == 20 &&
        sbaOrderOk &&
        (gOrdSbaDone.player p0).life == 31 &&
        gOrdSbaDone.pending == .none) &&
-    mustHold46i1 "1a_pendingFreeCopiesPreserved"
+    mustHold "1a_pendingFreeCopiesPreserved"
       (gFreeCpProposed.pendingFreeCopies == some (p0, #[cp2Obj.id], 0, 0) &&
        gFreeCpAfterP2.pendingFreeCopies == some (p0, #[cp2Obj.id], 0, 0) &&
        (gFreeCpAfterP2.findObject? cp2Obj.id).any (·.zone == .exile) &&
@@ -216,7 +212,7 @@ private def replayOk46i1 (gs : Array Game) : Bool :=
       ev.change == .engine (.pendingPriority (some p0))
 
   let item1bOk :=
-    mustHold46i1 "1b_finishConcede"
+    mustHold "1b_finishConcede"
       (gP1Gone.priorityRecipientOfContinuation? false fcOrdinary == some p2 &&
        gP1Gone.priorityRecipientOfContinuation? true fcOrdinary == some p2 &&
        gFcQueued.priority == p2 &&
@@ -231,7 +227,7 @@ private def replayOk46i1 (gs : Array Game) : Bool :=
        (((gAllPassed.record (GameEvent.stepBegan gAllPassed.turnNumber .beginningOfCombat p0)).priorityRecipientOfContinuation? false (.finishConcede true none none none false #[] none)) == none) &&
        g4.priorityRecipientOfContinuation? false cplOrdinary == some p2 &&
        g4.priorityRecipientOfContinuation? true cplOrdinary == some p2) &&
-    mustHold46i1 "1b_finishPostCast"
+    mustHold "1b_finishPostCast"
       (g4.priorityRecipientOfContinuation? false (.finishPostCast p1 true false false) == some p1 &&
        g4.priorityRecipientOfContinuation? true (.finishPostCast p1 true false false) == some p1 &&
        g4.priorityRecipientOfContinuation? false (.finishPostCast p1 true false true) == some p0 &&
@@ -241,7 +237,7 @@ private def replayOk46i1 (gs : Array Game) : Bool :=
        noPcOverwriteToP0 &&
        gPcWithCastable.priorityRecipientOfContinuation? false (.finishPostCast p1 true false false) == none &&
        gPcExhausted.priorityRecipientOfContinuation? false (.finishPostCast p1 true false false) == some p1) &&
-    mustHold46i1 "1b_cleanupAndTurn"
+    mustHold "1b_cleanupAndTurn"
       (cleanupDiscLeaf.endsWithPriorityGrant &&
        cleanupDiscLeaf.endsWithNonProposalPriorityGrant &&
        !cleanupDiscLeaf.nextQueuedPending true &&
@@ -260,7 +256,7 @@ private def replayOk46i1 (gs : Array Game) : Bool :=
        g4.priorityRecipientOfContinuation? false postSbaFalseLeaf == some p1 &&
        gCleanupQueued.activePlayer == p1 &&
        gCleanupQueued.priority == p1) &&
-    mustHold46i1 "1b_combatSteps"
+    mustHold "1b_combatSteps"
       (!PendingReplacement.endsWithPriorityGrant (.beginStepCont .untap) true &&
        !g4.continuationGrantsPriority false (.beginStepCont .untap) &&
        g4.priorityRecipientOfContinuation? true (.beginStepCont .untap) == none &&
@@ -312,22 +308,16 @@ private def replayOk46i1 (gs : Array Game) : Bool :=
     gImplicitClearsOuter.proposedSpell.isNone &&
     gImplicitClearsOuter.priority == p0
 
-  mustHold46i1 "1a.chainOrMergeLeaveSeqAndFreeCopies" item1aOk &&
-  mustHold46i1 "1b.priorityRecipientAndStepGrants" item1bOk &&
-  mustHold46i1 "1c.seqReversalAndImplicitClear" item1cOk &&
-  mustHold46i1 "1.replay"
-    (replayOk46i1 #[gOrdLeaveDone, gOrdSbaDone, gFreeCpAfterP2, gFreeCpReversed, gFreeCpCastDone,
+  mustHold "1a.chainOrMergeLeaveSeqAndFreeCopies" item1aOk &&
+  mustHold "1b.priorityRecipientAndStepGrants" item1bOk &&
+  mustHold "1c.seqReversalAndImplicitClear" item1cOk &&
+  mustHold "1.replay"
+    (replayOk #[gOrdLeaveDone, gOrdSbaDone, gFreeCpAfterP2, gFreeCpReversed, gFreeCpCastDone,
       gFcQueued, gFcAfterQueued, gPcAfterQueued, gCleanupQueued, gMultiBlocked, gTgtSeqRev, gImplicitClearsOuter])
 
 end Phase46Item1EventAlignment
 
 section Phase46Item2EventAlignment
-
-private def mustHold46i2 (label : String) (ok : Bool) : Bool :=
-  if ok then true else panic! s!"Phase46Item2EventAlignment failed: {label}"
-
-private def replayOk46i2 (gs : Array Game) : Bool :=
-  gs.all (fun g => Game.replayEvents g.events == g && allRulesEventsClassified g)
 
 #guard
   let p0 : PlayerId := ⟨0⟩
@@ -335,7 +325,7 @@ private def replayOk46i2 (gs : Array Game) : Bool :=
   let p2 : PlayerId := ⟨2⟩
   let p3 : PlayerId := ⟨3⟩
   let g4 :=
-    (afterDraw.change (.addPlayer { id := p2, name := "Liliana" })).change
+    (miniAfterDraw.change (.addPlayer { id := p2, name := "Liliana" })).change
       (.addPlayer { id := p3, name := "Jace" })
   let embDef46 : CardDef := { name := "P46i2 Emblem", types := #[] }
 
@@ -412,13 +402,13 @@ private def replayOk46i2 (gs : Array Game) : Bool :=
   let cntCoLogs := gCntCoAfter.log.extract preCntCoLog gCntCoAfter.log.size
 
   let item2aOk :=
-    mustHold46i2 "2a_cmdEmblemCopyRestore"
+    mustHold "2a_cmdEmblemCopyRestore"
       (gEmbCopy1.name (gEmbCopy1.object! liveBearId) == hero.name &&
        gEmbExpiredById.name (gEmbExpiredById.object! liveBearId) == bear.name &&
        expByIdLogs.any (· == s!"{bear.name} is no longer a copy of {hero.name}") &&
        gEmbCeasedDirect.name (gEmbCeasedDirect.object! liveBearId) == bear.name &&
        ceasedDirectLogs.any (· == s!"{bear.name} is no longer a copy of {hero.name}")) &&
-    mustHold46i2 "2a_coDepartingSkipLogs"
+    mustHold "2a_coDepartingSkipLogs"
       ((gEotCoAfter.followMovedToZone? coBearId (· == .exile)).isSome &&
        !eotCoLogs.any (·.contains "is no longer a copy") &&
        (gBeginTurnCoAfter.followMovedToZone? coBearId (· == .exile)).isSome &&
@@ -479,7 +469,7 @@ private def replayOk46i2 (gs : Array Game) : Bool :=
   let deadGrTurnLogs := gDeadGrAfterTurn.log.extract preDeadGrTurnLog gDeadGrAfterTurn.log.size
 
   let item2bOk :=
-    mustHold46i2 "2b_exileToStackAndAdvCopy"
+    mustHold "2b_exileToStackAndAdvCopy"
       (stackAdvId != exCardId &&
        (gAdvFromExStack.playPermissionEntriesOf stackAdvId).size == 1 &&
        (gAdvFromExStack.playPermissionFor? p0 (gAdvFromExStack.object! stackAdvId)).any (·.withoutManaCost) &&
@@ -487,10 +477,10 @@ private def replayOk46i2 (gs : Array Game) : Bool :=
        (gAdvWithCopy.object! advCopyId).isCopy &&
        (gAdvWithCopy.object! advCopyId).isAdventureSpell &&
        (gAdvWithCopy.playPermissionEntriesOf advCopyId).isEmpty) &&
-    mustHold46i2 "2b_nonexistentAndPhasedSrc"
+    mustHold "2b_nonexistentAndPhasedSrc"
       ((gAdvFromExStack.playPermissionEntriesOf ⟨999999⟩).isEmpty &&
        (gPhSrcMovedOut.playPermissionEntriesOf phExId).isEmpty) &&
-    mustHold46i2 "2b_departedGranteeAndHadPlayable"
+    mustHold "2b_departedGranteeAndHadPlayable"
       ((gDeadGranteeBoth.playPermissionEntriesOf deadGrExId).size == 1 &&
        deadGrEotLogs.any (· == s!"{bear.name} can no longer be played from exile") &&
        !deadGrTurnLogs.any (· == s!"{bear.name} can no longer be played from exile"))
@@ -575,18 +565,18 @@ private def replayOk46i2 (gs : Array Game) : Bool :=
       (cause := some testCause)
 
   let item2cOk :=
-    mustHold46i2 "2c_multiGrantRankAndAdv"
+    mustHold "2c_multiGrantRankAndAdv"
       ((gMultiGrant1.playPermissionsFor p0 mgObj).size == 3 &&
        (gMultiGrant1.playPermissionFor? p0 mgObj).any (fun pm => pm.withoutManaCost && pm.ignoreTiming) &&
        gMultiGrant1.playsWithoutPayingManaCost mgObj &&
        gMultiGrant1.canCastAdventure p0 mgObj) &&
-    mustHold46i2 "2c_prepareSourceTransfer"
+    mustHold "2c_prepareSourceTransfer"
       ((gPrepStolen.playPermissionsFor p0 (gPrepStolen.object! prepCopyId)).isEmpty &&
        (gPrepStolen.playPermissionsFor p1 (gPrepStolen.object! prepCopyId)).size == 1 &&
        (gPrepStolen.activePlayPermissions (gPrepStolen.object! prepCopyId)).map (·.player) == #[p1] &&
        !(gPrepCastByP1.object! prepSrcObj.id).status.prepared &&
        (gPrepCastByP1.playPermissionFor? p1 prepStackObj).any (·.player == p1)) &&
-    mustHold46i2 "2c_unattributedBestPerm"
+    mustHold "2c_unattributedBestPerm"
       ((gUnattr1.bestActivePlayPermission? (gUnattr1.object! unattrExId)).any (fun pm =>
          pm.player == p1 && pm.withoutManaCost) &&
        gUnattr1.playsWithoutPayingManaCost (gUnattr1.object! unattrExId) &&
@@ -595,22 +585,16 @@ private def replayOk46i2 (gs : Array Game) : Bool :=
        gUnprepPerm1.playManaCost (gUnprepPerm1.object! unprepExId) paidOgreDef == ManaCost.ofGeneric 3 &&
        !gUnprepPerm1.playsWithoutPayingManaCost (gUnprepPerm1.object! unprepExId))
 
-  mustHold46i2 "2a.commandEmblemRestoreAndCoDepartingSkip" item2aOk &&
-  mustHold46i2 "2b.playPermissionEntriesOfScoping" item2bOk &&
-  mustHold46i2 "2c.multiPermissionPrepareAndCosts" item2cOk &&
-  mustHold46i2 "2.replay"
-    (replayOk46i2 #[gEmbExpiredById, gEmbCeasedDirect, gEotCoAfter, gBeginTurnCoAfter, gDepTurnCoAfter, gCntCoAfter,
+  mustHold "2a.commandEmblemRestoreAndCoDepartingSkip" item2aOk &&
+  mustHold "2b.playPermissionEntriesOfScoping" item2bOk &&
+  mustHold "2c.multiPermissionPrepareAndCosts" item2cOk &&
+  mustHold "2.replay"
+    (replayOk #[gEmbExpiredById, gEmbCeasedDirect, gEotCoAfter, gBeginTurnCoAfter, gDepTurnCoAfter, gCntCoAfter,
       gAdvWithCopy, gPhSrcMovedOut, gDeadGrAfterTurn, gMultiGrant1, gPrepCastByP1, gUnattr1, gUnprepPerm1])
 
 end Phase46Item2EventAlignment
 
 section Phase46Item3EventAlignment
-
-private def mustHold46i3 (label : String) (ok : Bool) : Bool :=
-  if ok then true else panic! s!"Phase46Item3EventAlignment failed: {label}"
-
-private def replayOk46i3 (gs : Array Game) : Bool :=
-  gs.all (fun g => Game.replayEvents g.events == g && allRulesEventsClassified g)
 
 #guard
   let p0 : PlayerId := ⟨0⟩
@@ -618,7 +602,7 @@ private def replayOk46i3 (gs : Array Game) : Bool :=
   let p2 : PlayerId := ⟨2⟩
   let p3 : PlayerId := ⟨3⟩
   let g4 :=
-    (afterDraw.change (.addPlayer { id := p2, name := "Liliana" })).change
+    (miniAfterDraw.change (.addPlayer { id := p2, name := "Liliana" })).change
       (.addPlayer { id := p3, name := "Jace" })
 
   -- 3a. Aborted ETB-lookahead `ObjectId` (`⟨g4.nextObjectId⟩`) does NOT poison the subsequent real
@@ -722,17 +706,17 @@ private def replayOk46i3 (gs : Array Game) : Bool :=
         noCtrlTokId (cause := some testCause)
 
   let item3bOk :=
-    mustHold46i3 "3b_postBoundCeasedAndPreLogLki"
+    mustHold "3b_postBoundCeasedAndPreLogLki"
       (gPreTokCeased.objectCounterCountAt preTok.id .charge preTokBound == 2 &&
        (gPreTokCeased.playPermissionEntriesOf tokExId).size == 1 &&
        gPreDeadQuiet.objectCounterCountAt preTok.id .charge gPreDeadQuiet.events.size == 0) &&
-    mustHold46i3 "3b_resolvedNotLiveSubject"
+    mustHold "3b_resolvedNotLiveSubject"
       (match resolvedEvIdx? with
        | some rIdx =>
          gCastBearResolved.objectZoneAndPhasedOutAt? stackBearId (rIdx + 1) == none &&
          ((gCastBearResolved.mkHistoricalGameAt (rIdx + 1)).findObject? stackBearId).isNone
        | none => false) &&
-    mustHold46i3 "3b_stepHistoricalCreatedController"
+    mustHold "3b_stepHistoricalCreatedController"
       ((histAfterStepCreate.findObject? noCtrlTokId).any (fun o =>
          histAfterStepCreate.controllerOf o == some p1 && o.printed.isToken) &&
        (gBatchedTransientTok.waitingTriggers.filter (·.pattern == .tokenYouControlEnters)).size == 1)
@@ -804,18 +788,18 @@ private def replayOk46i3 (gs : Array Game) : Bool :=
     (gDuringP0Extra.record (GameEvent.turnBegan (gDuringP0Extra.turnNumber + 1) p3 (extra := false))).phaseInControlled p3
 
   let item3cOk :=
-    mustHold46i3 "3c_simPhaseIn"
+    mustHold "3c_simPhaseIn"
       ((gSimPhBothIn.object! phAnchorA.id).isOnBattlefield &&
        (gSimPhBothIn.object! phDepB.id).isOnBattlefield &&
        gSimPhBothIn.controllerOf (gSimPhBothIn.object! phDepB.id) == some p0) &&
-    mustHold46i3 "3c_orphanPhaseInExileAndPreBatchBoard"
+    mustHold "3c_orphanPhaseInExileAndPreBatchBoard"
       ((gOrphanPhasedIn.followMovedToZone? phDepB.id (· == .exile)).isSome &&
        orphanExileBeforePhasedOut? == some false) &&
-    mustHold46i3 "3c_ringBearerAndReplayGuard"
+    mustHold "3c_ringBearerAndReplayGuard"
       ((gRbPhased.player p0).ringBearerId == some rbId &&
        (gPostReplayGuard.object! phDepB.id).zone == .battlefield &&
        (gPostReplayGuard.object! phDepB.id).status.phasedOut) &&
-    mustHold46i3 "3c_preLogRegularTurnReconstruction"
+    mustHold "3c_preLogRegularTurnReconstruction"
       (gInP3ExtraPhased.activePlayer == p3 &&
        gInP3ExtraPhased.lastRegularTurnSeat == p1 &&
        !(gP3RegAfterPreLogExtra.object! preLogPhId).status.phasedOut &&
@@ -824,22 +808,16 @@ private def replayOk46i3 (gs : Array Game) : Bool :=
        !(gP3RegAfterP0Extra.object! preLogPhId2).status.phasedOut &&
        (gP3RegAfterP0Extra.object! preLogPhId2).isOnBattlefield)
 
-  mustHold46i3 "3a.abortedEtbLookaheadScoping" item3aOk &&
-  mustHold46i3 "3b.counterCountLiveSubjectAndCreatedSlice" item3bOk &&
-  mustHold46i3 "3c.phaseInBatchHadPriorCtrlAndPreLogTurn" item3cOk &&
-  mustHold46i3 "3.replay"
-    (replayOk46i3 #[gRealAlloc, gCastBearResolved, gCreatedStepCeased, gBatchedTransientTok,
+  mustHold "3a.abortedEtbLookaheadScoping" item3aOk &&
+  mustHold "3b.counterCountLiveSubjectAndCreatedSlice" item3bOk &&
+  mustHold "3c.phaseInBatchHadPriorCtrlAndPreLogTurn" item3cOk &&
+  mustHold "3.replay"
+    (replayOk #[gRealAlloc, gCastBearResolved, gCreatedStepCeased, gBatchedTransientTok,
       gSimPhBothIn, gOrphanPhasedIn, gRbPhased, gInP3ExtraPhased, gRegP1Phased])
 
 end Phase46Item3EventAlignment
 
 section Phase46Item4EventAlignment
-
-private def mustHold46i4 (label : String) (ok : Bool) : Bool :=
-  if ok then true else panic! s!"Phase46Item4EventAlignment failed: {label}"
-
-private def replayOk46i4 (gs : Array Game) : Bool :=
-  gs.all (fun g => Game.replayEvents g.events == g && allRulesEventsClassified g)
 
 private def mustStepAgent46 (g : Game) (p : PlayerId) : Game :=
   match Agent.choose g p with
@@ -850,7 +828,7 @@ private def mustStepAgent46 (g : Game) (p : PlayerId) : Game :=
   let p0 : PlayerId := ⟨0⟩
   let p1 : PlayerId := ⟨1⟩
   let p2 : PlayerId := ⟨2⟩
-  let g3 := afterDraw.change (.addPlayer { id := p2, name := "Liliana" })
+  let g3 := miniAfterDraw.change (.addPlayer { id := p2, name := "Liliana" })
 
   -- 4a. Multi-tap CR 601.2h `Casting.preferredManaTap` subset preservation & `Agent.choose` `.chooseX` reservation:
   -- (i) `{1}{G}, Crew 2` with sources `[c22 ({C}, 2/2), c11a ({C}, 1/1), c11b ({G}, 1/1)]`:
@@ -950,15 +928,15 @@ private def mustStepAgent46 (g : Game) (p : PlayerId) : Game :=
   let gXCrewDone := mustApply (mustApply gXCrewStep3 p0 .pay) p0 (.choosePermanents #[xPilotId])
 
   let item4aOk :=
-    mustHold46i4 "4a_multiCrewSubset"
+    mustHold "4a_multiCrewSubset"
       (singleTapWouldLookSafe &&
        prefTap1?.any (fun (o, _) => o.id == mc11CId || o.id == mc11GId) &&
        !(gMultiCrewPaid.object! mc22Id).status.tapped &&
        gMultiCrewDone.stack.size == 1) &&
-    mustHold46i4 "4a_twoArtifactsSubset"
+    mustHold "4a_twoArtifactsSubset"
       (twoArtPrefPicksLandFirst &&
        gTwoArtDone.stack.size == 1) &&
-    mustHold46i4 "4a_agentChooseXReservesCrew"
+    mustHold "4a_agentChooseXReservesCrew"
       (agentChoosesX2 &&
        gXCrewDone.stack.size == 1 &&
        (gXCrewDone.object! gXCrewDone.stack.back!.objectId).chosenX == some 2)
@@ -1018,11 +996,11 @@ private def mustStepAgent46 (g : Game) (p : PlayerId) : Game :=
   let gTrTrigRes := mustApply (mustApply (mustApply gTrTrigGone p0 .pass) p1 .pass) p2 .pass
 
   let item4bOk :=
-    mustHold46i4 "4b_spellScopedSacChoices"
+    mustHold "4b_spellScopedSacChoices"
       (bfChoicesIncludeArtifact &&
        gDualSacAbDone.stack.size == 1 &&
        spellChoicesExcludeArtifact) &&
-    mustHold46i4 "4b_treasureProvenance"
+    mustHold "4b_treasureProvenance"
       ((gTrBfDirect.player p0).manaPool.units.all (fun u => u.fromTreasure && u.restriction.isNone) &&
        (gTrStackRes.player p0).manaPool.units.size == 2 &&
        (gTrStackRes.player p0).manaPool.units.all (fun u =>
@@ -1186,26 +1164,26 @@ private def mustStepAgent46 (g : Game) (p : PlayerId) : Game :=
   let gHoardResPrompt := mustApply (mustApply (mustApply gHoardText p0 .pass) p1 .pass) p2 .pass
 
   let item4cOk :=
-    mustHold46i4 "4c_addManaNumberSelector"
+    mustHold "4c_addManaNumberSelector"
       ((gDynTapped.player p0).manaPool.red == 3 &&
        (gRitRes.player p0).manaPool.red == 3) &&
-    mustHold46i4 "4c_arbitrarySubtypeSpendOnly"
+    mustHold "4c_arbitrarySubtypeSpendOnly"
       ((gGobMana.player p0).manaPool.restrictedEntries == #[(.colored .red, .subtypeSpellOrSource .goblin)] &&
        gGobAbPaid.stack.size == 1 &&
        gGobSpellPaid.stack.size == 1 &&
        nonGobAbRejected) &&
-    mustHold46i4 "4c_layer3TextChangeMana"
+    mustHold "4c_layer3TextChangeMana"
       ((gArchTapped.player p0).manaPool.green == 2 &&
        (gPchanTapped.player p0).manaPool.restrictedEntries ==
          #[(.colored .red, .subtypeSpellOrSource .goblin), (.colored .red, .subtypeSpellOrSource .goblin)] &&
        (gL3ShrineTapped.player p0).manaPool.restrictedEntries == #[(.colored .blue, .subtypeSpellOrSource .wizard)] &&
        gHoardResPrompt.pending == .resolutionChoice p0 (.addManaColors 4 (.subtypeSpell .goblin)))
 
-  mustHold46i4 "4a.multiTapSubsetAndChooseX" item4aOk &&
-  mustHold46i4 "4b.spellScopedSacAndTreasureProvenance" item4bOk &&
-  mustHold46i4 "4c.addManaSelectorSubtypeAndLayer3" item4cOk &&
-  mustHold46i4 "4.replay"
-    (replayOk46i4 #[gMultiCrewDone, gTwoArtDone, gXCrewDone, gDualSacAbDone,
+  mustHold "4a.multiTapSubsetAndChooseX" item4aOk &&
+  mustHold "4b.spellScopedSacAndTreasureProvenance" item4bOk &&
+  mustHold "4c.addManaSelectorSubtypeAndLayer3" item4cOk &&
+  mustHold "4.replay"
+    (replayOk #[gMultiCrewDone, gTwoArtDone, gXCrewDone, gDualSacAbDone,
       gTrBfDirect, gTrStackRes, gTrTrigRes, gDynTapped, gRitRes,
       gGobAbPaid, gGobSpellPaid, gArchTapped, gPchanTapped, gL3ShrineTapped, gHoardResPrompt])
 

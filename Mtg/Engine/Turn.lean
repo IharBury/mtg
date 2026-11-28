@@ -93,14 +93,6 @@ def next? : Step → Option Step
   | .end => some .cleanup
   | .cleanup => none
 
-#guard Step.all.length == 12
-#guard Step.precombatMain.isMainPhase
-#guard !Step.untap.playersReceivePriority
-#guard !Step.cleanup.playersReceivePriority
-#guard Step.end.playersReceivePriority
-#guard (Step.cleanup.next?).isNone
-#guard Step.untap.next? == some .upkeep
-
 end Step
 
 /-- The five phases of a turn (CR 500.1). -/

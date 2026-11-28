@@ -1,4 +1,6 @@
-import Mtg.Engine.Tests.Events.Base
+import Mtg.Engine.Agent
+import Mtg.Engine.Tests.Builders
+import Mtg.Engine.Tests.Events.Common
 
 namespace Mtg.Engine.EventTests
 
@@ -8,19 +10,13 @@ open Mtg.Engine.Tests
 
 section Phase47Item1EventAlignment
 
-private def mustHold47i1 (label : String) (ok : Bool) : Bool :=
-  if ok then true else panic! s!"Phase47Item1EventAlignment failed: {label}"
-
-private def replayOk47i1 (gs : Array Game) : Bool :=
-  gs.all (fun g => Game.replayEvents g.events == g && allRulesEventsClassified g)
-
 #guard
   let p0 : PlayerId := ⟨0⟩
   let p1 : PlayerId := ⟨1⟩
   let p2 : PlayerId := ⟨2⟩
   let p3 : PlayerId := ⟨3⟩
   let g4 :=
-    (afterDraw.change (.addPlayer { id := p2, name := "Liliana" })).change
+    (miniAfterDraw.change (.addPlayer { id := p2, name := "Liliana" })).change
       (.addPlayer { id := p3, name := "Jace" })
   let legBearDef : CardDef := { bear with name := "P47i1 LegBear", supertypes := #[.legendary] }
 
@@ -108,12 +104,12 @@ private def replayOk47i1 (gs : Array Game) : Bool :=
       .pendingMayCastFromExile (some (p2, #[exCastPromptId], 1)) ]
 
   let item1aOk :=
-    mustHold47i1 "1a_concedePlayersLoopTermination"
+    mustHold "1a_concedePlayersLoopTermination"
       (gCplGrant.anyContinuationGrantsPriority &&
        gCplGrant.firstContinuationPriorityGrant? == some (some p1) &&
        !gCplNoGrant.anyContinuationGrantsPriority &&
        gCplNoGrant.firstContinuationPriorityGrant? == none) &&
-    mustHold47i1 "1a_someNoneSeparation"
+    mustHold "1a_someNoneSeparation"
       (gAllPassedStack.continuationGrantsPriority false fcAllPassed &&
        gAllPassedStack.priorityRecipientOfContinuation? false fcAllPassed == some p0 &&
        gAllPassedStack.firstPriorityGrantRecipient? false fcAllPassed == some (some p0) &&
@@ -122,7 +118,7 @@ private def replayOk47i1 (gs : Array Game) : Bool :=
        gFcImplicit0.hasImplicitPriorityContinuation &&
        gFcImplicitGranted.priority == p3 &&
        untapCarryOk) &&
-    mustHold47i1 "1a_openContTriggerTargetPendingPriority"
+    mustHold "1a_openContTriggerTargetPendingPriority"
       (g4.continuationGrantsPriority false (.finishPostCast p2 true false true) &&
        g4.priorityRecipientOfContinuation? false (.finishPostCast p2 true false true) == some p0 &&
        g4.priorityRecipientOfContinuation? false (.finishPostCast p2 true false false) == some p2 &&
@@ -204,7 +200,7 @@ private def replayOk47i1 (gs : Array Game) : Bool :=
 
   let g2pOver := mustApply started p0 .concede
   let item1bOk :=
-    mustHold47i1 "1b_stepTurnCleanupProbes"
+    mustHold "1b_stepTurnCleanupProbes"
       (!g4.continuationGrantsPriority false csntNoBegin &&
        g4.priorityRecipientOfContinuation? false csntNoBegin == none &&
        g4.continuationGrantsPriority false .beginTurnAfterStartExpiry &&
@@ -215,7 +211,7 @@ private def replayOk47i1 (gs : Array Game) : Bool :=
        csntLegendPauseOk &&
        skippedDrawOk &&
        cleanupDrainOk) &&
-    mustHold47i1 "1b_seqFinishFraAndRestoreReversal"
+    mustHold "1b_seqFinishFraAndRestoreReversal"
       (gSeqFinishFraLeft.proposedSpell.isNone &&
        gSeqFinishFraLeft.priority == p2 &&
        gSeqFinishFraRight.proposedSpell.isNone &&
@@ -255,22 +251,22 @@ private def replayOk47i1 (gs : Array Game) : Bool :=
   let gStashReopened := mustApply gStashBlockedByP2 p2 .concede
 
   let item1cOk :=
-    mustHold47i1 "1c_mergeLeaveArgsBothPromptsAndTail"
+    mustHold "1c_mergeLeaveArgsBothPromptsAndTail"
       (gMergePrompt1.pending == .mayPayGeneric p0 2 &&
        gMergePrompt2.pending == .mayPayGeneric p0 5 &&
        gMergeDone.pending == .none &&
        (gMergeDone.player p0).life == 27 &&
        (gMergeDone.player p2).leftTheGame &&
        (gMergeDone.player p3).leftTheGame) &&
-    mustHold47i1 "1c_reopenDeferredExileStash"
+    mustHold "1c_reopenDeferredExileStash"
       (gStashReopened.pending == .resolutionChoice p0 (.mayCastUpToFromExile #[stashExId] 1) &&
        gStashReopened.pendingMayCastFromExile.isNone)
 
-  mustHold47i1 "1a.concedeTerminationAndPriorityGrants" item1aOk &&
-  mustHold47i1 "1b.stepTurnProbesAndSeqForwarding" item1bOk &&
-  mustHold47i1 "1c.mergeLeaveArgsAndDeferredStashReopen" item1cOk &&
-  mustHold47i1 "1.replay"
-    (replayOk47i1 #[gAllPassedAfterGrant, gFcImplicitGranted, gTrigTargetGranted,
+  mustHold "1a.concedeTerminationAndPriorityGrants" item1aOk &&
+  mustHold "1b.stepTurnProbesAndSeqForwarding" item1bOk &&
+  mustHold "1c.mergeLeaveArgsAndDeferredStashReopen" item1cOk &&
+  mustHold "1.replay"
+    (replayOk #[gAllPassedAfterGrant, gFcImplicitGranted, gTrigTargetGranted,
       gSeqFinishFraLeft, gSeqFinishFraRight, gSeqExplicitP3, gRestorePopRev,
       gMergeDone, gStashReopened])
 
@@ -278,19 +274,13 @@ end Phase47Item1EventAlignment
 
 section Phase47Item2EventAlignment
 
-private def mustHold47i2 (label : String) (ok : Bool) : Bool :=
-  if ok then true else panic! s!"Phase47Item2EventAlignment failed: {label}"
-
-private def replayOk47i2 (gs : Array Game) : Bool :=
-  gs.all (fun g => Game.replayEvents g.events == g && allRulesEventsClassified g)
-
 #guard
   let p0 : PlayerId := ⟨0⟩
   let p1 : PlayerId := ⟨1⟩
   let p2 : PlayerId := ⟨2⟩
   let p3 : PlayerId := ⟨3⟩
   let g4 :=
-    (afterDraw.change (.addPlayer { id := p2, name := "Liliana" })).change
+    (miniAfterDraw.change (.addPlayer { id := p2, name := "Liliana" })).change
       (.addPlayer { id := p3, name := "Jace" })
   let sorc3Def : CardDef := {
     name := "P47i2 Sorc3"
@@ -381,7 +371,7 @@ private def replayOk47i2 (gs : Array Game) : Bool :=
   let gNullCastOk := mustApply gNullWithStalePrep p0 (.cast nullExId)
 
   let item2aOk :=
-    mustHold47i2 "2a_requireSubtypeStrictAndHistorical"
+    mustHold "2a_requireSubtypeStrictAndHistorical"
       ((gReqNoElf.playPermissionsFor p0 reqObjNoElf).isEmpty &&
        (gReqNoElf.activePlayPermissions reqObjNoElf).isEmpty &&
        (gReqNoElf.bestActivePlayPermission? reqObjNoElf).isNone &&
@@ -390,14 +380,14 @@ private def replayOk47i2 (gs : Array Game) : Bool :=
        !noElfEotLogs.any (·.contains "can no longer be played from exile") &&
        withElfEotLogs.any (· == s!"{sorc3Def.name} can no longer be played from exile") &&
        (gReqElfGoneOnStack.playPermissionsFor p0 (gReqElfGoneOnStack.object! reqStackId)).any (·.withoutManaCost)) &&
-    mustHold47i2 "2a_cardCopyAdvDepartedStackAndReExile"
+    mustHold "2a_cardCopyAdvDepartedStackAndReExile"
       (copyAdvStackObj.isCopy &&
        copyAdvStackObj.isAdventureSpell &&
        (gCopyAdvStack.playPermissionEntriesOf copyAdvStackId).size == 1 &&
        (gCopyAdvStack.playPermissionFor? p0 copyAdvStackObj).any (·.withoutManaCost) &&
        (gDepartedStack.playPermissionEntriesOf reqStackId).size == 1 &&
        (gReturnedExile.playPermissionEntriesOf reExiledId).isEmpty) &&
-    mustHold47i2 "2a_mayCastExiledBySourceSkipsStalePrep"
+    mustHold "2a_mayCastExiledBySourceSkipsStalePrep"
       (gNullCastOk.stack.size == 1)
 
   -- 2b. One-shot paid resolution casts (`paidResolutionOrigPerm?`, `ResolutionChoices` `.mayCastCards`)
@@ -465,18 +455,18 @@ private def replayOk47i2 (gs : Array Game) : Bool :=
     match Agent.choose gAdvAgentClean p0 with | some (.castAdventure id) => id == advAgentExId | _ => false
 
   let item2bOk :=
-    mustHold47i2 "2b_paidResSkipsUnpayableLifeGrant"
+    mustHold "2b_paidResSkipsUnpayableLifeGrant"
       (gPaidResUnpayableLife.paidResolutionOrigPerm? p0 (gPaidResUnpayableLife.object! paidResExId) == none &&
        gMayCastCardsPaid.stack.size == 1 &&
        (gMayCastCardsPaid.player p0).manaPool.colorless == 0 &&
        (gMayCastCardsPaid.player p0).life == 2 &&
        (gPaidResHealthy.paidResolutionOrigPerm? p0 (gPaidResHealthy.object! paidResHealthyId)).any (·.payLifeEqualManaValue)) &&
-    mustHold47i2 "2b_impendingCleanExileGrant"
+    mustHold "2b_impendingCleanExileGrant"
       (gImpProposed.pending == .chooseKicker p0 &&
        gImpChosen.proposedSpell.any (fun prop => prop.payLife == 0 && prop.cost == ManaCost.ofGeneric 1) &&
        gImpPaid.stack.size == 1 &&
        (gImpPaid.player p0).life == 20) &&
-    mustHold47i2 "2b_advExileRecastAndAgent"
+    mustHold "2b_advExileRecastAndAgent"
       (!gAdvNullFromAdv.adventureExileForbidsRecast advNullObj (some p0) &&
        !gAdvNullFromAdv.adventureExileForbidsRecast advNullObj none &&
        agentForbiddenPasses &&
@@ -554,13 +544,13 @@ private def replayOk47i2 (gs : Array Game) : Bool :=
   let multiCopyLogs := gMultiCopyEot.log.extract preMultiCopyLog gMultiCopyEot.log.size
 
   let item2cOk :=
-    mustHold47i2 "2c_phasedOutCoDepartingLogsRestore"
+    mustHold "2c_phasedOutCoDepartingLogsRestore"
       ((gPhCoAfter.object! phCoId).status.phasedOut &&
        phCoLogs.any (· == s!"{bear.name} is no longer a copy of {hero.name}")) &&
-    mustHold47i2 "2c_copyBeforeEmblemBeginTurn"
+    mustHold "2c_copyBeforeEmblemBeginTurn"
       ((cbeLogs.filter (· == s!"{bear.name} is no longer a copy of {hero.name}")).size == 1 &&
        (gCbEAfter.findObject? cbeEmbId).isNone) &&
-    mustHold47i2 "2c_emblemScopedTransitiveAndMultiCopy"
+    mustHold "2c_emblemScopedTransitiveAndMultiCopy"
       (oneEmbLogs.any (· == s!"{bear.name} is no longer a copy of {hero.name}") &&
        !oneEmbLogs.any (· == "P47i2 BearTwo is no longer a copy of Event Hero") &&
        gOneEmbCeased.name (gOneEmbCeased.object! b2Id) == hero.name &&
@@ -569,11 +559,11 @@ private def replayOk47i2 (gs : Array Game) : Bool :=
        multiCopyLogs.any (· == s!"{bear.name} is no longer a copy of {hero.name}") &&
        multiCopyLogs.any (· == "P47i2 BearTwo is no longer a copy of Event Hero"))
 
-  mustHold47i2 "2a.strictExilePermsCopyAdvAndPrepGuard" item2aOk &&
-  mustHold47i2 "2b.paidResCastsImpendingAndAdvExile" item2bOk &&
-  mustHold47i2 "2c.coDepartingEmblemAndMultiCopyLogs" item2cOk &&
-  mustHold47i2 "2.replay"
-    (replayOk47i2 #[gReqNoElfEot, gReqWithElfEot, gReqElfGoneOnStack, gCopyAdvStack,
+  mustHold "2a.strictExilePermsCopyAdvAndPrepGuard" item2aOk &&
+  mustHold "2b.paidResCastsImpendingAndAdvExile" item2bOk &&
+  mustHold "2c.coDepartingEmblemAndMultiCopyLogs" item2cOk &&
+  mustHold "2.replay"
+    (replayOk #[gReqNoElfEot, gReqWithElfEot, gReqElfGoneOnStack, gCopyAdvStack,
       gDepartedStack, gReturnedExile, gNullCastOk, gMayCastCardsPaid, gImpPaid,
       gAdvNullFromAdv, gPhCoAfter, gCbEAfter, gOneEmbCeased, gTransSrcGone, gMultiCopyEot])
 
@@ -581,19 +571,13 @@ end Phase47Item2EventAlignment
 
 section Phase47Item3EventAlignment
 
-private def mustHold47i3 (label : String) (ok : Bool) : Bool :=
-  if ok then true else panic! s!"Phase47Item3EventAlignment failed: {label}"
-
-private def replayOk47i3 (gs : Array Game) : Bool :=
-  gs.all (fun g => Game.replayEvents g.events == g && allRulesEventsClassified g)
-
 #guard
   let p0 : PlayerId := ⟨0⟩
   let p1 : PlayerId := ⟨1⟩
   let p2 : PlayerId := ⟨2⟩
   let p3 : PlayerId := ⟨3⟩
   let g4 :=
-    (afterDraw.change (.addPlayer { id := p2, name := "Liliana" })).change
+    (miniAfterDraw.change (.addPlayer { id := p2, name := "Liliana" })).change
       (.addPlayer { id := p3, name := "Jace" })
 
   -- 3a(i). ETB `EventCause.costPayment (.life | .behold)` prospective scoping in `Core.isInitialMaterialize`
@@ -671,12 +655,12 @@ private def replayOk47i3 (gs : Array Game) : Bool :=
   let histAtZeroPreCnt := gPreCntQuiet.mkHistoricalGameAt 0
 
   let item3aOk :=
-    mustHold47i3 "3a_etbProspectiveCostScoping"
+    mustHold "3a_etbProspectiveCostScoping"
       (realPerm.id == prospId &&
        gAfterAbortedCosts.objectZoneAndPhasedOutAt? prospId preRealIdx == none &&
        gAfterAbortedCosts.objectZoneAndPhasedOutAt? prospId gAfterAbortedCosts.events.size == some (.battlefield, false) &&
        gLivePay1.objectZoneAndPhasedOutAt? livePayPerm.id 0 == some (.battlefield, false)) &&
-    mustHold47i3 "3a_liveSubjectAndMaterialize"
+    mustHold "3a_liveSubjectAndMaterialize"
       (gRbDep2.objectZoneAndPhasedOutAt? rbOldObj.id gRbDep2.events.size == none &&
        gSpellAfterRem.objectZoneAndPhasedOutAt? stackSpellObj.id gSpellAfterRem.events.size == none &&
        histAfterNonInitMat.power (histAfterNonInitMat.object! buffBearId) == 2 &&
@@ -735,11 +719,11 @@ private def replayOk47i3 (gs : Array Game) : Bool :=
     match ev.change with | .rules (.permanent (.phasedOut eo)) => eo.id == some bg2.id | _ => false
 
   let item3bOk :=
-    mustHold47i3 "3b_phasedOutArrivalControllerlessAndLoop"
+    mustHold "3b_phasedOutArrivalControllerlessAndLoop"
       ((gPoArrReconciled.followMovedToZone? poArrObj.id (· == .exile)).isSome &&
        (gNoCtrlReconciled.followMovedToZone? noCtrlPhObj.id (· == .exile)).isSome &&
        (gLoopResumed.followMovedToZone? noCtrlPhObj.id (· == .exile)).isSome) &&
-    mustHold47i3 "3b_phaseOutBatchStartIdxForward"
+    mustHold "3b_phaseOutBatchStartIdxForward"
       (match bg1Idx?, bg2Idx? with
        | some i1, some i2 => i1 + 1 < i2 && gBatchGap1.phaseOutBatchStartIdx i2 == i1
        | _, _ => false)
@@ -773,35 +757,29 @@ private def replayOk47i3 (gs : Array Game) : Bool :=
   let gDropExtraP3Turn := gDropExtraQuiet.startNextTurnAndBegin
 
   let item3cOk :=
-    mustHold47i3 "3c_1_afterQuietClearEot"
+    mustHold "3c_1_afterQuietClearEot"
       (gExtraClearedAfterQuiet.inferPreLogTurnIsExtra p3 gExtraClearedAfterQuiet.turnNumber) &&
-    mustHold47i3 "3c_2_preLogClearEot"
+    mustHold "3c_2_preLogClearEot"
       (gExtraClearedPreLog.inferPreLogTurnIsExtra p3 gExtraClearedPreLog.turnNumber) &&
-    mustHold47i3 "3c_3_midLogAddPlayer"
+    mustHold "3c_3_midLogAddPlayer"
       (!gMidLogAddPlayer.inferPreLogTurnIsExtra p1 gMidLogAddPlayer.turnNumber &&
        !gMidLogAddPlayerT5.inferPreLogTurnIsExtra p0 gMidLogAddPlayerT5.turnNumber) &&
-    mustHold47i3 "3c_4_dropExtraActiveP3"
+    mustHold "3c_4_dropExtraActiveP3"
       (gDropExtraP3Turn.activePlayer == p3) &&
-    mustHold47i3 "3c_5_dropExtraPhasedIn"
+    mustHold "3c_5_dropExtraPhasedIn"
       (!(gDropExtraP3Turn.object! dropPhId).status.phasedOut &&
        (gDropExtraP3Turn.object! dropPhId).isOnBattlefield)
 
-  mustHold47i3 "3a.etbProspectiveAndMaterializeLiveness" item3aOk &&
-  mustHold47i3 "3b.phasedOutArrivalAndBatchStartIdx" item3bOk &&
-  mustHold47i3 "3c.preLogExtraTurnAndDropLost" item3cOk &&
-  mustHold47i3 "3.replay"
-    (replayOk47i3 #[gAfterAbortedCosts, gRbDep2, gSpellAfterRem, gNonInitMat1,
+  mustHold "3a.etbProspectiveAndMaterializeLiveness" item3aOk &&
+  mustHold "3b.phasedOutArrivalAndBatchStartIdx" item3bOk &&
+  mustHold "3c.preLogExtraTurnAndDropLost" item3cOk &&
+  mustHold "3.replay"
+    (replayOk #[gAfterAbortedCosts, gRbDep2, gSpellAfterRem, gNonInitMat1,
       gPoArrReconciled, gNoCtrlReconciled, gLoopResumed, gBatchGap1, gExtraT3, gDropExtra1])
 
 end Phase47Item3EventAlignment
 
 section Phase47Item4EventAlignment
-
-private def mustHold47i4 (label : String) (ok : Bool) : Bool :=
-  if ok then true else panic! s!"Phase47Item4EventAlignment failed: {label}"
-
-private def replayOk47i4 (gs : Array Game) : Bool :=
-  gs.all (fun g => Game.replayEvents g.events == g && allRulesEventsClassified g)
 
 private def mustStepAgent47 (g : Game) (p : PlayerId) : Game :=
   match Agent.choose g p with
@@ -812,7 +790,7 @@ private def mustStepAgent47 (g : Game) (p : PlayerId) : Game :=
   let p0 : PlayerId := ⟨0⟩
   let p1 : PlayerId := ⟨1⟩
   let p2 : PlayerId := ⟨2⟩
-  let g3 := emptyHand (afterDraw.change (.addPlayer { id := p2, name := "Liliana" })) p0
+  let g3 := emptyHand (miniAfterDraw.change (.addPlayer { id := p2, name := "Liliana" })) p0
 
   -- 4a(i). `Game.manaTypesFromTap` mixed-type `.fixed` tap simulation (`{T}: Add {U}{R}`):
   let urLandDef : CardDef := {
@@ -900,17 +878,17 @@ private def mustStepAgent47 (g : Game) (p : PlayerId) : Game :=
     mustStepAgent47 (mustStepAgent47 (mustStepAgent47 (mustStepAgent47 gTapGWithBear p0) p0) p0) p0
 
   let item4aOk :=
-    mustHold47i4 "4a_mixedFixedTap"
+    mustHold "4a_mixedFixedTap"
       (gUr0.manaTypesFromTap urLandObj (.colored .blue) == #[.colored .blue, .colored .red] &&
        (gUr0.availableManaExcept p0 none).canPay urCost &&
        gUr0.canPayFromSources ManaPool.empty urCost (gUr0.manaSources p0).toList &&
        gUrStep3.stack.size == 1) &&
-    mustHold47i4 "4a_anyColorPruning"
+    mustHold "4a_anyColorPruning"
       (manySources.length == 12 &&
        gManyAny0.canPayFromSources ManaPool.empty (ManaCost.ofGeneric 10) manySources &&
        !gManyAny0.canPayFromSources ManaPool.empty (ManaCost.ofGeneric 13) manySources &&
        manyPref?.any (fun (_, t) => t == .colored .blue)) &&
-    mustHold47i4 "4a_agentSharedCrewSacAndTapColor"
+    mustHold "4a_agentSharedCrewSacAndTapColor"
       (xcsActOk &&
        xcsXOk &&
        gXCrewSacDone.stack.size == 1 &&
@@ -993,16 +971,16 @@ private def mustStepAgent47 (g : Game) (p : PlayerId) : Game :=
       (GameEvent.abilityActivated gTrStripped1.turnNumber ⟨gTrStripped1.nextObjectId + 11⟩ trSnapAfterStrip p0 .mana)
 
   let item4bOk :=
-    mustHold47i4 "4b_manaAbSourceSubtypeSpend"
+    mustHold "4b_manaAbSourceSubtypeSpend"
       (gGobFilt0.manaAbilityIndexFor gobFiltObj (.colored .blue) (plainOnly := false) == some 0 &&
        gGobFilt0.manaAbilityIndexFor rockFiltObj (.colored .blue) (plainOnly := false) == none &&
        (gGobFilt0.activateManaAbility p0 rockFiltObj.id 0 #[.colored .blue, .colored .blue]).toOption.isNone &&
        (gGobFiltPaid.player p0).manaPool.blue == 2 &&
        (gGobFiltPaid.player p0).manaPool.restrictedEntries.isEmpty) &&
-    mustHold47i4 "4b_poolNotSpellsFromHandAndColorlessOrder"
+    mustHold "4b_poolNotSpellsFromHandAndColorlessOrder"
       (poolAfterExileGob.restrictedEntries == #[(.colored .blue, .notSpellsFromHand)] &&
        poolAfterGeneric.restrictedEntries == #[(.colored .red, .notSpellsFromHand)]) &&
-    mustHold47i4 "4b_restrictedTreasureAndLiveNonTreasure"
+    mustHold "4b_restrictedTreasureAndLiveNonTreasure"
       ((gTrRestrTapped.player p0).manaPool.units.all (·.fromTreasure) &&
        !(gTrRestrTapped.player p0).manaPool.units.isEmpty &&
        (gTrStrippedMana.player p0).manaPool.units.all (!·.fromTreasure) &&
@@ -1090,10 +1068,10 @@ private def mustStepAgent47 (g : Game) (p : PlayerId) : Game :=
   let gRiteRes := mustApply (mustApply (mustApply gRiteText p0 .pass) p1 .pass) p2 .pass
 
   let item4cOk :=
-    mustHold47i4 "4c_chosenXAndLkiToughness"
+    mustHold "4c_chosenXAndLkiToughness"
       ((gXManaRes.player p0).manaPool.red == 3 &&
        (gToughRes.player p0).manaPool.green == 4) &&
-    mustHold47i4 "4c_layer3AddManaRestrictedAndColorlessPerSub"
+    mustHold "4c_layer3AddManaRestrictedAndColorlessPerSub"
       ((gForgeTapped.player p0).manaPool.restrictedEntries == #[(.colored .red, .subtypeEquipmentSagaSpell .bear)] &&
        ((gForgeTapped.player p0).manaPool.canPay (ManaCost.ofGeneric 1) (spend := { spell := true, subtypes := #[.bear] })) &&
        !((gForgeTapped.player p0).manaPool.canPay (ManaCost.ofGeneric 1) (spend := { spell := true, subtypes := #[.dwarf] })) &&
@@ -1101,11 +1079,11 @@ private def mustStepAgent47 (g : Game) (p : PlayerId) : Game :=
        (gRiteRes.player p0).manaPool.green == 2 &&
        elfTowerDef.manaAbilities == #[.colorless])
 
-  mustHold47i4 "4a.mixedTapPruningAndAgentCosts" item4aOk &&
-  mustHold47i4 "4b.manaAbSpendPoolOrderAndTreasure" item4bOk &&
-  mustHold47i4 "4c.addManaChosenXToughnessAndLayer3" item4cOk &&
-  mustHold47i4 "4.replay"
-    (replayOk47i4 #[gUrStep3, gXCrewSacDone, gTapGDone, gGobFiltPaid, gTrRestrTapped, gTrStrippedMana,
+  mustHold "4a.mixedTapPruningAndAgentCosts" item4aOk &&
+  mustHold "4b.manaAbSpendPoolOrderAndTreasure" item4bOk &&
+  mustHold "4c.addManaChosenXToughnessAndLayer3" item4cOk &&
+  mustHold "4.replay"
+    (replayOk #[gUrStep3, gXCrewSacDone, gTapGDone, gGobFiltPaid, gTrRestrTapped, gTrStrippedMana,
       gTrTwoActs, gXManaRes, gToughRes, gForgeTapped, gTowerTapped, gRiteRes])
 
 end Phase47Item4EventAlignment

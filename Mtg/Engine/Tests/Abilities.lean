@@ -4,9 +4,8 @@ import Mtg.Engine.Catalog.Hobbit
 import Mtg.Engine.Catalog.HobbitEternal
 import Mtg.Engine.Catalog.MarvelSuperHeroes
 import Mtg.Engine.Game
-import Mtg.Engine.Tests.Helpers
-import Mtg.Engine.Tests.Turns
-import Mtg.Engine.Tests.Auras
+import Mtg.Engine.Tests.Builders
+import Mtg.Engine.Tests.Common
 
 /-!
 # Additional costs, graveyard activations, mass effects, and MSH smokes.
@@ -18,9 +17,6 @@ open Mtg.Engine
 open Mtg.Engine.Catalog
 
 /- Black Hobbit Welcome Deck: structured abilities for each remaining card. -/
-
-def readyMain (g : Game) : Game :=
-  g.recordLandPlayed ⟨0⟩
 
 /-- Front Porch Sentries: dies, target opposing creature gets -1 / -1. -/
 def sentriesDied : Game :=

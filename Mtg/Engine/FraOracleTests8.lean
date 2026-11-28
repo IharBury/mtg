@@ -1,4 +1,6 @@
-import Mtg.Engine.FraCardTests3
+import Mtg.Engine.Catalog.RealityFracture
+import Mtg.Engine.FraOracleTests3
+import Mtg.Engine.Tests.Common
 
 /-!
 # Engine behavior for Reality Fracture (FRA) judge rulings (part 8)

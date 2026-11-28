@@ -1,5 +1,8 @@
+import Mtg.Engine.Tests.CardModelGuards
 import Mtg.Engine.Tests.CardGuards
+import Mtg.Engine.Tests.CatalogGuards
 import Mtg.Engine.Tests.CatalogHobbitGuards
+import Mtg.Engine.Tests.GameGuards
 import Mtg.Engine.Tests.Fixtures
 import Mtg.Engine.Tests.Events
 
@@ -10,8 +13,12 @@ This module re-exports the `Mtg.Engine.Tests.*` files. Declarations stay in
 `namespace Mtg.Engine.Tests`, so `import Mtg.Engine.Tests` and `Tests.started`
 keep working.
 
-- `CardGuards`: cross-abstraction `Mtg.Engine.Card` `#guard` regression tests (relocated out of precompiled `Mtg.Engine.Card`)
+- `CardModelGuards`: `Mtg.Engine.CardModel` value/AST `#guard`s (relocated out of precompiled `CardModel`)
+- `CardGuards`: cross-abstraction `Mtg.Engine.Card` `#guard` regression tests (relocated out of precompiled `OracleParser`)
+- `CatalogGuards`: core `Catalog.lean` helper and individual-card spot `#guard`s (relocated out of catalog modules)
 - `CatalogHobbitGuards`: `Catalog/Hobbit.lean` & `Catalog/HobbitEternal.lean` parse `#guard`s (relocated so `Catalog/` has zero dependency on `Tests/Builders`)
+- `GameGuards`: `Mtg.Engine.Game` / `Deck` / `Rng` `#guard`s (relocated out of precompiled `Game`)
+- `Common`: `#guard`-free shared gameplay, FRA, MSH, and ruling helpers
 - `Helpers`: fixtures, start-of-game setup, and idle-action helpers
 - `CardText`: catalog summary and printed-text smoke tests
 - `Turns`: turn structure, cleanup, and basic combat or bolt smoke tests
@@ -34,7 +41,6 @@ keep working.
 - `Effects`: tokens, sequenced resolution effects, and Sagas
 - `Leaving`: a player leaving a multiplayer game (CR 800.4)
 - `Marvel`: MSH connive, teamwork, Power-up, and wards
-- `CatalogSmoke`: the supported catalog names the MSH cards those tests use
 - `ParseOracle`: printed-card parsing, Oracle normalization, and argument reading
 - `MayCast`: casting from a graveyard, from hand, and from an impulse
 - `Draw`: fixed draws, counted draws, mana spent, and the opponent's draw offer

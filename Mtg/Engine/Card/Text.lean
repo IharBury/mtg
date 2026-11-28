@@ -19,16 +19,9 @@ def englishNumber (n : Nat) : String :=
   | 5 => "five"
   | _ => toString n
 
-#guard englishNumber 2 == "two"
-#guard englishNumber 5 == "five"
-#guard englishNumber 12 == "12"
-
 /-- `twice` for two, otherwise `N times` (`twice its power`). -/
 def timesPhrase (n : Nat) : String :=
   if n == 2 then "twice" else s!"{n} times"
-
-#guard timesPhrase 2 == "twice"
-#guard timesPhrase 3 == "3 times"
 
 /-- Oracle-style alternatives joined with `or`: `a`, `a or b`, `a, b, or c`. -/
 def orJoin (xs : List String) : String :=
@@ -36,10 +29,6 @@ def orJoin (xs : List String) : String :=
   | [a, b] => s!"{a} or {b}"
   | [] | [_] => String.intercalate "" xs
   | xs => s!"{String.intercalate ", " xs.dropLast}, or {xs.getLast!}"
-
-#guard orJoin ["Elf"] == "Elf"
-#guard orJoin ["Goblin", "Orc"] == "Goblin or Orc"
-#guard orJoin ["Bear", "Spider", "Wolf"] == "Bear, Spider, or Wolf"
 
 /-- English indefinite article for a noun (`an Elf`, `a Hero`). -/
 def indefinite (noun : String) : String :=
@@ -49,11 +38,6 @@ def indefinite (noun : String) : String :=
     match c.toLower with
     | 'a' | 'e' | 'i' | 'o' | 'u' => "an"
     | _ => "a"
-
-#guard indefinite "Elf" == "an"
-#guard indefinite "Hero" == "a"
-#guard indefinite "Orc" == "an"
-#guard indefinite "Bear" == "a"
 
 /-- First character uppercased (ASCII), for ability sentences. -/
 def capitalizeAscii (s : String) : String :=
@@ -73,9 +57,6 @@ def plusOnePlusOneCountersPhrase (n : Nat) : String :=
 def manaSymbolsText (types : Array ManaType) (sep : String := "") : String :=
   String.intercalate sep (types.toList.map (fun t => s!"\{{t.letter}}"))
 
-#guard manaSymbolsText #[.colored .green, .colored .blue] == "{G}{U}"
-#guard manaSymbolsText #[.colored .green, .colored .blue] " or " == "{G} or {U}"
-
 /-- Oracle “search your library for `what`, reveal it, put it into your hand,
 then shuffle” clause shared by spell, ability, chapter, and trigger wordings. -/
 def searchLibraryToHandPhrase (what : String) : String :=
@@ -93,11 +74,6 @@ def restOnBottomRandomPhrase : String :=
 /-- Oracle sentence granting play of a card exiled by the current effect. -/
 def playThatCardUntilNextTurnPhrase : String :=
   "Until the end of your next turn, you may play that card"
-
-#guard searchLibraryToHandPhrase "a basic land card" ==
-  "search your library for a basic land card, reveal it, put it into your hand, then shuffle"
-#guard searchBasicLandTappedPhrase "their" ==
-  "search their library for a basic land card, put it onto the battlefield tapped, then shuffle"
 
 /-- Signed power/toughness bonus for Oracle-style reminders (`+1` vs `-1`). -/
 def signedStat (n : Int) : String :=

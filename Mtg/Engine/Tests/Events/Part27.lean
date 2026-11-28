@@ -1,4 +1,5 @@
-import Mtg.Engine.Tests.Events.Base
+import Mtg.Engine.Tests.Builders
+import Mtg.Engine.Tests.Events.Common
 
 namespace Mtg.Engine.EventTests
 
@@ -20,17 +21,11 @@ non-resolution `Casting.lean:1417` & `poppedTail?` priority stashes, semantic
 total-power revalidation -/
 section Phase61Item1EventAlignment
 
-private def mustHold61i1 (label : String) (ok : Bool) : Bool :=
-  if ok then true else panic! s!"Phase61Item1EventAlignment failed: {label}"
-
-private def replayOk61i1 (gs : Array Game) : Bool :=
-  gs.all (fun g => Game.replayEvents g.events == g && allRulesEventsClassified g)
-
 #guard
   let p0 : PlayerId := ⟨0⟩
   let p1 : PlayerId := ⟨1⟩
   let p2 : PlayerId := ⟨2⟩
-  let g3 := afterDraw.change (.addPlayer { id := p2, name := "Liliana" })
+  let g3 := miniAfterDraw.change (.addPlayer { id := p2, name := "Liliana" })
   let leyADef : CardDef := { name := "P61i1 LeyA", types := #[.enchantment] }
   let leyBDef : CardDef := { name := "P61i1 LeyB", types := #[.enchantment] }
   let gRep0 := addPermanent (addPermanent g3 leyADef p0 p0) leyBDef p0 p0
@@ -325,17 +320,17 @@ private def replayOk61i1 (gs : Array Game) : Bool :=
     !(gTwPayFinish.object! helperId).status.tapped &&
     twDirectTapErr
 
-  mustHold61i1 "1a_afterFlushedFix" afterFlushedFixOk &&
-  mustHold61i1 "1b_seqProbes" seqProbesOk &&
-  mustHold61i1 "1c_revLeaves13" revLeaves13Ok &&
-  mustHold61i1 "1c_nonRevKept" nonRevKeptOk &&
-  mustHold61i1 "1d_pfePurePostLog" pfePurePostLogOk &&
-  mustHold61i1 "1e_deferredIdlePrio" deferredIdlePrioOk &&
-  mustHold61i1 "1f_cr117Stash" cr117StashOk &&
-  mustHold61i1 "1g_semanticChain" semanticChainOk &&
-  mustHold61i1 "1h_teamworkReval" teamworkRevalOk &&
-  mustHold61i1 "1.replay"
-    (replayOk61i1 #[gRevExpl, gRevFc, gResCastRevDirect, gResCastRevRestore,
+  mustHold "1a_afterFlushedFix" afterFlushedFixOk &&
+  mustHold "1b_seqProbes" seqProbesOk &&
+  mustHold "1c_revLeaves13" revLeaves13Ok &&
+  mustHold "1c_nonRevKept" nonRevKeptOk &&
+  mustHold "1d_pfePurePostLog" pfePurePostLogOk &&
+  mustHold "1e_deferredIdlePrio" deferredIdlePrioOk &&
+  mustHold "1f_cr117Stash" cr117StashOk &&
+  mustHold "1g_semanticChain" semanticChainOk &&
+  mustHold "1h_teamworkReval" teamworkRevalOk &&
+  mustHold "1.replay"
+    (replayOk #[gRevExpl, gRevFc, gResCastRevDirect, gResCastRevRestore,
       gNonResRevOpenCont, gPoppedFc, gPoppedExpl, gChainedAdv, gChainedSeqP2,
       gTwPayFinish])
 
@@ -352,16 +347,10 @@ deathtouch `lethalDamageThreshold`, `sheHulkAfterDamage` paused `optionalOnceAct
 `emitExpiredPlayFromExileLogsLazy` loops -/
 section Phase61Item2EventAlignment
 
-private def mustHold61i2 (label : String) (ok : Bool) : Bool :=
-  if ok then true else panic! s!"Phase61Item2EventAlignment failed: {label}"
-
-private def replayOk61i2 (gs : Array Game) : Bool :=
-  gs.all (fun g => Game.replayEvents g.events == g && allRulesEventsClassified g)
-
 #guard
   let p0 : PlayerId := ⟨0⟩
   let p1 : PlayerId := ⟨1⟩
-  let g0 := emptyHand afterDraw p0
+  let g0 := emptyHand miniAfterDraw p0
   let leyADef : CardDef := { name := "P61i2 LeyA", types := #[.enchantment] }
   let leyBDef : CardDef := { name := "P61i2 LeyB", types := #[.enchantment] }
   let gRep0 := addPermanent (addPermanent g0 leyADef p0 p0) leyBDef p0 p0
@@ -650,18 +639,18 @@ private def replayOk61i2 (gs : Array Game) : Bool :=
     (gLegDmg.player p0).life == (gLegSba0.player p0).life &&
     gLegDmg.pendingReplacement.isSome
 
-  mustHold61i2 "2a_batchAndSplit" batchAndSplitOk &&
-  mustHold61i2 "2b_copyOutsideBatch" copyOutsideBatchOk &&
-  mustHold61i2 "2c_flicker" flickerOk &&
-  mustHold61i2 "2d_multiCounterBatch" multiCounterBatchOk &&
-  mustHold61i2 "2e_revealUntilPause" revealUntilPauseOk &&
-  mustHold61i2 "2f_execDamage" execDamageOk &&
-  mustHold61i2 "2g_sheHulkPause" sheHulkPauseOk &&
-  mustHold61i2 "2h_pfeBoundaries" pfeBoundariesOk &&
-  mustHold61i2 "2i_delayedStepEnv" delayedStepEnvOk &&
-  mustHold61i2 "2j_legendSbaDefer" legendSbaDeferOk &&
-  mustHold61i2 "2.replay"
-    (replayOk61i2 #[gAfterBatch, gCopyExResumed, gFlk1Done, gFlk2Done, gFlkStealDone, gFlkTempDone,
+  mustHold "2a_batchAndSplit" batchAndSplitOk &&
+  mustHold "2b_copyOutsideBatch" copyOutsideBatchOk &&
+  mustHold "2c_flicker" flickerOk &&
+  mustHold "2d_multiCounterBatch" multiCounterBatchOk &&
+  mustHold "2e_revealUntilPause" revealUntilPauseOk &&
+  mustHold "2f_execDamage" execDamageOk &&
+  mustHold "2g_sheHulkPause" sheHulkPauseOk &&
+  mustHold "2h_pfeBoundaries" pfeBoundariesOk &&
+  mustHold "2i_delayedStepEnv" delayedStepEnvOk &&
+  mustHold "2j_legendSbaDefer" legendSbaDeferOk &&
+  mustHold "2.replay"
+    (replayOk #[gAfterBatch, gCopyExResumed, gFlk1Done, gFlk2Done, gFlkStealDone, gFlkTempDone,
       gCntDone, gRevDone, gExDmgDone, gShDone, gDtReversed, gLegDmg])
 
 end Phase61Item2EventAlignment
@@ -674,17 +663,11 @@ planeswalker choice, `.endOfCombatSacrifice`/`.endStepSacrifice` after control c
 Layer-6 Flash / Aura Layer-3 `TextChange` / Layer-6 `lockInTargetCostReduction` -/
 section Phase61Item3EventAlignment
 
-private def mustHold61i3 (label : String) (ok : Bool) : Bool :=
-  if ok then true else panic! s!"Phase61Item3EventAlignment failed: {label}"
-
-private def replayOk61i3 (gs : Array Game) : Bool :=
-  gs.all (fun g => Game.replayEvents g.events == g && allRulesEventsClassified g)
-
 #guard
   let p0 : PlayerId := ⟨0⟩
   let p1 : PlayerId := ⟨1⟩
   let p2 : PlayerId := ⟨2⟩
-  let g0 := emptyHand afterDraw p0
+  let g0 := emptyHand miniAfterDraw p0
   let g3 := g0.change (.addPlayer { id := p2, name := "Liliana" })
 
   -- 3a. CR 613.7a self-executed `.grantStatic` `maxTs` timestamps:
@@ -921,15 +904,15 @@ private def replayOk61i3 (gs : Array Game) : Bool :=
     gAuraCast.pending == .chooseTargets p0 &&
     gDiscTargeted.proposedSpell.any (fun pr => pr.cost == ManaCost.ofGeneric 1)
 
-  mustHold61i3 "3a_grantStaticTs" grantStaticTsOk &&
-  mustHold61i3 "3b_layer7bcGrantStatic" layer7bcGrantStaticOk &&
-  mustHold61i3 "3c_myriad" myriadOk &&
-  mustHold61i3 "3d_sacCtrl" sacCtrlOk &&
-  mustHold61i3 "3e_castAnnouncedHist" castAnnouncedHistOk &&
-  mustHold61i3 "3f_faceDownExile" faceDownExileOk &&
-  mustHold61i3 "3g_layer36Cast" layer36CastOk &&
-  mustHold61i3 "3.replay"
-    (replayOk61i3 #[gTs3, gTsFast1, gCda, gPtDep, gMyrRes, gMyrPwChosen,
+  mustHold "3a_grantStaticTs" grantStaticTsOk &&
+  mustHold "3b_layer7bcGrantStatic" layer7bcGrantStaticOk &&
+  mustHold "3c_myriad" myriadOk &&
+  mustHold "3d_sacCtrl" sacCtrlOk &&
+  mustHold "3e_castAnnouncedHist" castAnnouncedHistOk &&
+  mustHold "3f_faceDownExile" faceDownExileOk &&
+  mustHold "3g_layer36Cast" layer36CastOk &&
+  mustHold "3.replay"
+    (replayOk #[gTs3, gTsFast1, gCda, gPtDep, gMyrRes, gMyrPwChosen,
       gSacAfterEnd, gMCast, gICast, gFdEx1, gFlashExPerms, gAuraCast, gDiscTargeted])
 
 end Phase61Item3EventAlignment
@@ -945,16 +928,10 @@ and `ResolutionChoices` `defaultChoiceAction` vs `answerResolutionChoice` panic/
 `max == 0` safety -/
 section Phase61Item4EventAlignment
 
-private def mustHold61i4 (label : String) (ok : Bool) : Bool :=
-  if ok then true else panic! s!"Phase61Item4EventAlignment failed: {label}"
-
-private def replayOk61i4 (gs : Array Game) : Bool :=
-  gs.all (fun g => Game.replayEvents g.events == g && allRulesEventsClassified g)
-
 #guard
   let p0 : PlayerId := ⟨0⟩
   let p1 : PlayerId := ⟨1⟩
-  let g0 := emptyHand afterDraw p0
+  let g0 := emptyHand miniAfterDraw p0
 
   -- 4a. `Costs.playManaCost` `flashbackUntilEot` on `.stack` does NOT stack `freeSelf`/`freeRG`
   --     (`CR 118.9a / 702.34a`)!
@@ -1055,15 +1032,15 @@ private def replayOk61i4 (gs : Array Game) : Bool :=
   let gOptKCast := mustApply gOptK0 p0 (.cast (gOptK0.player p0).hand.back!)
   let gOptKAfter := mustApply gOptKCast p0 (.announceKicker false)
   let layer6PropContsOk :=
-    mustHold61i4 "4b_morphCastPending" (gMorphXCast.pending == .chooseKicker p0) &&
-    mustHold61i4 "4b_morphAcceptLog" (gMorphXAccept.log.any (fun s => (s.splitOn "face down").length > 1)) &&
-    mustHold61i4 "4b_morphNoKicksLog" (!gMorphXAccept.log.any (fun s => (s.splitOn "kicks").length > 1)) &&
-    mustHold61i4 "4b_morphDeclineChooseX" (gMorphXDecline.pending == .chooseX p0) &&
-    mustHold61i4 "4b_twXChosen" (gTwXChosen.pending == .chooseTeamwork p0) &&
-    mustHold61i4 "4b_twXAnnounced" (gTwXAnnounced.proposedSpell.any (fun pr => pr.teamworkCreatures == #[twBearId])) &&
-    mustHold61i4 "4b_modKChosen" (gModKChosen.pending == .chooseKicker p0) &&
-    mustHold61i4 "4b_addKAfter" (gAddKAfter.pending == .chooseKicker p0) &&
-    mustHold61i4 "4b_optKAfter" (gOptKAfter.pending == .chooseTeamwork p0)
+    mustHold "4b_morphCastPending" (gMorphXCast.pending == .chooseKicker p0) &&
+    mustHold "4b_morphAcceptLog" (gMorphXAccept.log.any (fun s => (s.splitOn "face down").length > 1)) &&
+    mustHold "4b_morphNoKicksLog" (!gMorphXAccept.log.any (fun s => (s.splitOn "kicks").length > 1)) &&
+    mustHold "4b_morphDeclineChooseX" (gMorphXDecline.pending == .chooseX p0) &&
+    mustHold "4b_twXChosen" (gTwXChosen.pending == .chooseTeamwork p0) &&
+    mustHold "4b_twXAnnounced" (gTwXAnnounced.proposedSpell.any (fun pr => pr.teamworkCreatures == #[twBearId])) &&
+    mustHold "4b_modKChosen" (gModKChosen.pending == .chooseKicker p0) &&
+    mustHold "4b_addKAfter" (gAddKAfter.pending == .chooseKicker p0) &&
+    mustHold "4b_optKAfter" (gOptKAfter.pending == .chooseTeamwork p0)
 
   -- 4c. `castExiledAsAbilityResolves` & `mayCastExiledElseDamage` Morph-land & `!forcedPerm`,
   --     and `castAsPartOfResolution` / `copyAndCast` reject non-Morph lands (`CR 305.9 / 707.12`)!
@@ -1281,15 +1258,15 @@ private def replayOk61i4 (gs : Array Game) : Bool :=
      | .ok gDone => gDone.pending == .none
      | .error _ => false)
 
-  mustHold61i4 "4a_fbNoStack" fbNoStackOk &&
-  mustHold61i4 "4b_layer6PropConts" layer6PropContsOk &&
-  mustHold61i4 "4c_morphAndLandCast" morphAndLandCastOk &&
-  mustHold61i4 "4d_copyAndFreeCopy" copyAndFreeCopyOk &&
-  mustHold61i4 "4e_grantAndWidow" grantAndWidowOk &&
-  mustHold61i4 "4f_gyNonCard" gyNonCardOk &&
-  mustHold61i4 "4g_resChoicesSafe" resChoicesSafeOk &&
-  mustHold61i4 "4.replay"
-    (replayOk61i4 #[gFbCast, gMorphXAccept, gMorphXDecline, gTwXAnnounced, gModKChosen,
+  mustHold "4a_fbNoStack" fbNoStackOk &&
+  mustHold "4b_layer6PropConts" layer6PropContsOk &&
+  mustHold "4c_morphAndLandCast" morphAndLandCastOk &&
+  mustHold "4d_copyAndFreeCopy" copyAndFreeCopyOk &&
+  mustHold "4e_grantAndWidow" grantAndWidowOk &&
+  mustHold "4f_gyNonCard" gyNonCardOk &&
+  mustHold "4g_resChoicesSafe" resChoicesSafeOk &&
+  mustHold "4.replay"
+    (replayOk #[gFbCast, gMorphXAccept, gMorphXDecline, gTwXAnnounced, gModKChosen,
       gAddKAfter, gOptKAfter, gExMLCast, gElseMLPayLife, gCopyLifeCast, gMvExDone,
       gMv3ExDone, gCopyFbDone, gCardFbDone, gWidowPayLife, gWidowCond, gGyTok])
 

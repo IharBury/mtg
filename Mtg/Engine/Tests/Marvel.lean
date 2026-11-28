@@ -4,11 +4,8 @@ import Mtg.Engine.Catalog.Hobbit
 import Mtg.Engine.Catalog.HobbitEternal
 import Mtg.Engine.Catalog.MarvelSuperHeroes
 import Mtg.Engine.Game
-import Mtg.Engine.Tests.Helpers
-import Mtg.Engine.Tests.Turns
-import Mtg.Engine.Tests.Auras
-import Mtg.Engine.Tests.Abilities
-import Mtg.Engine.Tests.Effects
+import Mtg.Engine.Tests.Builders
+import Mtg.Engine.Tests.Common
 
 /-!
 # MSH connive, teamwork, Power-up, wards, and remaining catalog interactions.
@@ -18,6 +15,7 @@ namespace Mtg.Engine.Tests
 
 open Mtg.Engine
 open Mtg.Engine.Catalog
+open Mtg.Engine.Tests.Idle
 
 /-! ## Marvel Super Heroes (MSH) -/
 

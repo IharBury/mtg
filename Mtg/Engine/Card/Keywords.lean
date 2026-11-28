@@ -476,8 +476,6 @@ def CounterKind.grantedKeyword? : CounterKind → Option KeywordAbility
 def CounterKind.keywordCounters : Array (CounterKind × KeywordAbility) :=
   (CounterKind.all.filterMap fun k => k.grantedKeyword?.map (k, ·)).toArray
 
-#guard CounterKind.keywordCounters.size == 15
-
 namespace KeywordAbility
 
 /-- Canonical `islandwalk` keyword ability (CR 702.14). -/
@@ -916,31 +914,5 @@ def islandwalk : KeywordAbility := KeywordAbility.islandwalk
 end Keyword
 
 -- Compile-time guards for `KeywordAbility` and `CounterKind.grantedKeyword?`.
-#guard KeywordAbility.ofSimpleName? "trample" == some Keyword.trample
-#guard KeywordAbility.ofSimpleName? "Flying" == some Keyword.flying
-#guard KeywordAbility.ofSimpleName? "islandwalk" == some Keyword.islandwalk
-#guard KeywordAbility.ofSimpleName? "swampwalk" == some (KeywordAbility.subtypeLandwalk .swamp)
-#guard KeywordAbility.ofSimpleName? "nonbasic landwalk" == some KeywordAbility.nonbasicLandwalk
-#guard KeywordAbility.ofSimpleName? "legendary landwalk" == some KeywordAbility.legendaryLandwalk
-#guard KeywordAbility.ofSimpleName? "snow landwalk" == some KeywordAbility.snowLandwalk
-#guard (KeywordAbility.ofSimpleName? "wizardwalk").isNone
-#guard KeywordAbility.toOracleStr { capitalize := true } KeywordAbility.nonbasicLandwalk == "Nonbasic landwalk"
-#guard KeywordAbility.toOracleStr { capitalize := true } KeywordAbility.legendaryLandwalk == "Legendary landwalk"
-#guard KeywordAbility.toOracleStr { capitalize := true } KeywordAbility.snowLandwalk == "Snow landwalk"
-#guard KeywordAbility.ofSimpleName? "decayed" == some Keyword.decayed
-#guard KeywordAbility.ofSimpleName? "exalted" == some Keyword.exalted
-#guard (KeywordAbility.ofSimpleName? "can't be blocked").isNone
-#guard (KeywordAbility.ofSimpleName? "not a keyword").isNone
-#guard KeywordAbility.joinedAnd #[Keyword.trample] == "trample"
-#guard KeywordAbility.joinedAnd #[Keyword.trample, Keyword.haste] == "haste and trample"
-#guard KeywordAbility.joinedAnd #[Keyword.haste, Keyword.trample, Keyword.flying] ==
-  "haste, flying, trample"
-#guard (KeywordAbility.merge #[Keyword.prowess] #[Keyword.prowess]).size == 2
-#guard (KeywordAbility.merge #[Keyword.flying] #[Keyword.flying]).size == 1
-#guard (HasTextChange.applyTextChanges #[TextChange.replaceCreatureType .island .swamp] Keyword.islandwalk) ==
-  KeywordAbility.subtypeLandwalk .swamp
-#guard CounterKind.grantedKeyword? .decayed == some Keyword.decayed
-#guard CounterKind.grantedKeyword? .exalted == some Keyword.exalted
-#guard CounterKind.grantedKeyword? .hexproof == some Keyword.hexproof
 
 end Mtg.Engine

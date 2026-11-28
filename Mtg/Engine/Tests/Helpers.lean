@@ -1,4 +1,3 @@
-import Mtg.Engine.Tests.Builders
 import Mtg.Engine.Agent
 import Mtg.Engine.Catalog
 import Mtg.Engine.Catalog.Hobbit
@@ -123,6 +122,10 @@ def played : Game :=
 
 #guard played.log.size > 10
 #guard played.turnNumber ≥ 1
+-- The heuristic still plays, and it announces targets then activates mana abilities.
+#guard played.log.any (fun s => mentions s "may activate mana abilities (CR 601.2g)")
+#guard played.log.any (fun s => mentions s "must choose a target (CR 601.2c)")
+#guard played.log.any (fun s => mentions s "begins casting")
 #guard started.stack.isEmpty
 
 #guard (drawnOnce.player ⟨0⟩).hand.size == 8

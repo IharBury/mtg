@@ -1,4 +1,6 @@
-import Mtg.Engine.Tests.Events.Base
+import Mtg.Engine.Agent
+import Mtg.Engine.Tests.Builders
+import Mtg.Engine.Tests.Events.Common
 
 namespace Mtg.Engine.EventTests
 
@@ -9,19 +11,13 @@ open Mtg.Engine.Tests
 
 section Phase52Item1EventAlignment
 
-private def mustHold52i1 (label : String) (ok : Bool) : Bool :=
-  if ok then true else panic! s!"Phase52Item1EventAlignment failed: {label}"
-
-private def replayOk52i1 (gs : Array Game) : Bool :=
-  gs.all (fun g => Game.replayEvents g.events == g && allRulesEventsClassified g)
-
 #guard
   let p0 : PlayerId := ⟨0⟩
   let p1 : PlayerId := ⟨1⟩
   let p2 : PlayerId := ⟨2⟩
   let p3 : PlayerId := ⟨3⟩
   let g4 :=
-    (afterDraw.change (.addPlayer { id := p2, name := "Liliana" })).change
+    (miniAfterDraw.change (.addPlayer { id := p2, name := "Liliana" })).change
       (.addPlayer { id := p3, name := "Jace" })
   let legBearDef : CardDef := { bear with name := "P52i1 LegBear", supertypes := #[.legendary] }
   let zeroInstDef : CardDef := {
@@ -233,62 +229,62 @@ private def replayOk52i1 (gs : Array Game) : Bool :=
     | .error e => panic! s!"gSneakCardDiscRun failed: {e}"
 
   let item1aOk :=
-    mustHold52i1 "1a_receivePriorityChooseReplacementGuards"
+    mustHold "1a_receivePriorityChooseReplacementGuards"
       (gRepAfterRecvSettling.pendingReplacement == gRepSettling.pendingReplacement &&
        gRepAfterRecvImplicit.pendingReplacement == gRepImplicit.pendingReplacement &&
        gRepAfterRecvImplicit.pendingPriority == some p2 &&
        gRepAfterRecvNonSettling.pendingReplacement == some (.seq nonSettlingCont (.receivePriority p2))) &&
-    mustHold52i1 "1a_postResolveTopLegend"
+    mustHold "1a_postResolveTopLegend"
       (!gStackLegAllPassed.continuationGrantsPriority false fcAllPassed &&
        gStackLegAllPassed.continuationSettlesControlFlow false fcAllPassed &&
        gStackLegAllPassed.priorityRecipientOfContinuation? false fcAllPassed == none) &&
-    mustHold52i1 "1a_cleanupClearEotLegend"
+    mustHold "1a_cleanupClearEotLegend"
       (!gCleanupLeg0.continuationGrantsPriority false .finishCleanupAfterClearEot &&
        gCleanupLeg0.priorityRecipientOfContinuation? false .finishCleanupAfterClearEot == none &&
        gCleanupLeg0.continuationSettlesControlFlow false .finishCleanupAfterClearEot) &&
-    mustHold52i1 "1a_postSbaCleanupChecksSba"
+    mustHold "1a_postSbaCleanupChecksSba"
       (!gCleanupLeg0.continuationGrantsPriority false (.finishPostStep (.postSbaCleanup true)) &&
        gCleanupLeg0.priorityRecipientOfContinuation? false (.finishPostStep (.postSbaCleanup true)) == none &&
        !gCleanupLegWithTrig.continuationGrantsPriority false (.finishPostStep (.postSbaCleanup true)) &&
        gCleanupLegWithTrig.priorityRecipientOfContinuation? false (.finishPostStep (.postSbaCleanup true)) == none) &&
-    mustHold52i1 "1a_postSbaCleanupTriggers"
+    mustHold "1a_postSbaCleanupTriggers"
       (!gCleanupTgt1.continuationGrantsPriority false (.finishPostStep (.postSbaCleanup true)) &&
        gCleanupTgt1.continuationSettlesControlFlow false (.finishPostStep (.postSbaCleanup true)) &&
        !gCleanupOrder1.continuationGrantsPriority false (.finishPostStep (.postSbaCleanup true)) &&
        gCleanupOrder1.continuationSettlesControlFlow false (.finishPostStep (.postSbaCleanup true))) &&
-    mustHold52i1 "1a_startNextTurnHealthy"
+    mustHold "1a_startNextTurnHealthy"
       (g4.continuationGrantsPriority false (.finishPostStep .startNextTurnAndBegin) &&
        g4.priorityRecipientOfContinuation? false (.finishPostStep .startNextTurnAndBegin) == some p1 &&
        g4.priorityRecipientOfContinuation? false (.finishPostStep .endTurnAfterCleanupStepEnded) == some p1 &&
        g4.priorityRecipientOfContinuation? false (.finishPostStep (.postSbaCleanup false)) == some p1) &&
-    mustHold52i1 "1a_startNextTurnUpkeepLegend"
+    mustHold "1a_startNextTurnUpkeepLegend"
       (!gNextLegPhased.continuationGrantsPriority false (.finishPostStep .startNextTurnAndBegin) &&
        gNextLegPhased.priorityRecipientOfContinuation? false (.finishPostStep .startNextTurnAndBegin) == none &&
        gNextLegPhased.continuationSettlesControlFlow false (.finishPostStep .startNextTurnAndBegin) &&
        !gNextLegPhased.continuationGrantsPriority false (.continueStartNextTurn p1 #[] true) &&
        gNextLegPhased.continuationSettlesControlFlow false (.continueStartNextTurn p1 #[] true)) &&
-    mustHold52i1 "1a_beginTurnAfterStartExpiryStopsOnPrompt"
+    mustHold "1a_beginTurnAfterStartExpiryStopsOnPrompt"
       (!gTurnCycle.continuationGrantsPriority false .beginTurnAfterStartExpiry &&
        gTurnCycle.priorityRecipientOfContinuation? false .beginTurnAfterStartExpiry == none &&
        !gTurnPendingRep.continuationGrantsPriority false .beginTurnAfterStartExpiry &&
        gTurnPendingRep.priorityRecipientOfContinuation? false .beginTurnAfterStartExpiry == none)
 
   let item1bOk :=
-    mustHold52i1 "1b_finishResolutionChoiceSplit"
+    mustHold "1b_finishResolutionChoiceSplit"
       (!gFrcOpensExile.continuationGrantsPriority false .finishResolutionChoice &&
        gFrcOpensExile.continuationSettlesControlFlow false .finishResolutionChoice &&
        !gFrcOpensTargets.continuationGrantsPriority false .finishResolutionChoice &&
        gFrcOpensTargets.continuationSettlesControlFlow false .finishResolutionChoice &&
        gFrcGrants.continuationGrantsPriority false .finishResolutionChoice &&
        gFrcGrants.continuationSettlesControlFlow false .finishResolutionChoice) &&
-    mustHold52i1 "1b_resolutionCastFinishProposedSpellCosts"
+    mustHold "1b_resolutionCastFinishProposedSpellCosts"
       (gResPropClean.continuationGrantsPriority false prResFinalize &&
        gResPropClean.continuationSettlesControlFlow false prResFinalize &&
        gResPropClean.priorityRecipientOfContinuation? false prResFinalize == none &&
        gResPropClean.firstPriorityGrantRecipient? false prResFinalize == some none &&
        !gResPropWithExile.continuationGrantsPriority false prResFinalize &&
        gResPropWithExile.continuationSettlesControlFlow false prResFinalize) &&
-    mustHold52i1 "1b_preFinalizeStageAndUnpaidSneakAttacker"
+    mustHold "1b_preFinalizeStageAndUnpaidSneakAttacker"
       (gTwTapped.continuationGrantsPriority false (.finishProposedSpellCosts .teamwork true false false) &&
        gTwTapped.continuationSettlesControlFlow false (.finishProposedSpellCosts .teamwork true false false) &&
        gTwTapped.priorityRecipientOfContinuation? false (.finishProposedSpellCosts .teamwork true false false) == some p0 &&
@@ -304,7 +300,7 @@ private def replayOk52i1 (gs : Array Game) : Bool :=
        !gSneakSoleSacNoCkpt.continuationSettlesControlFlow false (.finishProposedSpellCosts .sneak true false false) &&
        !gSneakWithExtraSac.continuationGrantsPriority false (.finishProposedSpellCosts .sneak true false false) &&
        gSneakWithExtraSac.continuationSettlesControlFlow false (.finishProposedSpellCosts .sneak true false false)) &&
-    mustHold52i1 "1b_sneakDiscardTokenVsCard"
+    mustHold "1b_sneakDiscardTokenVsCard"
       (gSneakTokDiscRun.pending == .none &&
        gSneakTokDiscRun.proposedSpell.isNone &&
        gSneakTokDisc0.continuationGrantsPriority false (.finishProposedSpellCosts .sneak true false false) &&
@@ -321,10 +317,10 @@ private def replayOk52i1 (gs : Array Game) : Bool :=
        !gSneakCardDisc0.continuationGrantsPriority false (.finishProposedSpellCosts .sneak true false false) &&
        gSneakCardDisc0.continuationSettlesControlFlow false (.finishProposedSpellCosts .sneak true false false))
 
-  mustHold52i1 "1a.priorityAndTurnCleanupProbes" item1aOk &&
-  mustHold52i1 "1b.resolutionCastAndStageProbes" item1bOk &&
-  mustHold52i1 "1.replay"
-    (replayOk52i1 #[
+  mustHold "1a.priorityAndTurnCleanupProbes" item1aOk &&
+  mustHold "1b.resolutionCastAndStageProbes" item1bOk &&
+  mustHold "1.replay"
+    (replayOk #[
       gRepAfterRecvSettling, gRepAfterRecvImplicit, gRepAfterRecvNonSettling,
       gStackLegAllPassed, gCleanupLeg0, gCleanupTgt1, gCleanupOrder1, gNextLegPhased,
       gFrcOpensExile, gResPropClean, gResPropWithExile, gTwTapped, gSneakSoleSac0, gSneakWithExtraSac,
@@ -334,19 +330,13 @@ end Phase52Item1EventAlignment
 
 section Phase52Item2EventAlignment
 
-private def mustHold52i2 (label : String) (ok : Bool) : Bool :=
-  if ok then true else panic! s!"Phase52Item2EventAlignment failed: {label}"
-
-private def replayOk52i2 (gs : Array Game) : Bool :=
-  gs.all (fun g => Game.replayEvents g.events == g && allRulesEventsClassified g)
-
 #guard
   let p0 : PlayerId := ⟨0⟩
   let p1 : PlayerId := ⟨1⟩
   let p2 : PlayerId := ⟨2⟩
   let p3 : PlayerId := ⟨3⟩
   let g4 :=
-    (afterDraw.change (.addPlayer { id := p2, name := "Liliana" })).change
+    (miniAfterDraw.change (.addPlayer { id := p2, name := "Liliana" })).change
       (.addPlayer { id := p3, name := "Jace" })
   let copy1Def : CardDef := { bear with name := "P52i2 CopyOne" }
   let copy2Def : CardDef := { bear with name := "P52i2 CopyTwo" }
@@ -543,22 +533,22 @@ private def replayOk52i2 (gs : Array Game) : Bool :=
   let wizCeaseLogs := gWizAfterCease.log.extract preWizCeaseLog gWizAfterCease.log.size
 
   let item2aOk :=
-    mustHold52i2 "2a_beginTurnPreTurnExpCopyEmblem" embCeasedWithCopyName &&
-    mustHold52i2 "2a_preRemovalCounterCoDepartingPhased"
+    mustHold "2a_beginTurnPreTurnExpCopyEmblem" embCeasedWithCopyName &&
+    mustHold "2a_preRemovalCounterCoDepartingPhased"
       ((gCtrAfter.followMovedToZone? ctrDepId (· == .exile)).isSome &&
        !ctrLogs.any (·.contains "is no longer a copy of")) &&
-    mustHold52i2 "2a_multiStepRestoreCopiesWhere"
+    mustHold "2a_multiStepRestoreCopiesWhere"
       ((combLogs.filter (· == s!"{bear.name} is no longer a copy of {copy2Def.name}")).size == 1 &&
        !combLogs.any (·.contains copy1Def.name) &&
        twoStepLogs.any (· == s!"{copy1Def.name} is no longer a copy of {copy2Def.name}") &&
        twoStepLogs.any (· == s!"{bear.name} is no longer a copy of {copy1Def.name}")) &&
-    mustHold52i2 "2a_copyAwareCoDepartingIds"
+    mustHold "2a_copyAwareCoDepartingIds"
       ((gCopyCtrlAfter.followMovedToZone? copyCtrlId (· == .exile)).isSome &&
        !copyCtrlLogs.any (·.contains "is no longer a copy of") &&
        phasedCopyCoDep.contains copyCtrlId)
 
   let item2bOk :=
-    mustHold52i2 "2b_2hgDepartedTeamIndirectPhaseIn"
+    mustHold "2b_2hgDepartedTeamIndirectPhaseIn"
       ((g2hgTeamB.object! att2hgId).status.phasedOut &&
        g2hgOppUntap.activePlayer == ⟨0⟩ &&
        (g2hgOppUntap.object! att2hgId).status.phasedOut &&
@@ -567,21 +557,21 @@ private def replayOk52i2 (gs : Array Game) : Bool :=
          match ev.change with
          | .rules (.permanent (.phasedIn eo _)) => eo.id == some att2hgId
          | _ => false)) &&
-    mustHold52i2 "2b_playFromExileDeferredAndNonTurnsLogs"
+    mustHold "2b_playFromExileDeferredAndNonTurnsLogs"
       (exMoveLogs.any (· == s!"{exSpellDef.name} can no longer be played from exile") &&
        exCtrLogs.any (· == s!"{exSpellDef.name} can no longer be played from exile") &&
        !gPauseEx0.log.any (· == s!"{exSpellDef.name} can no longer be played from exile") &&
        pauseExLogs.any (· == s!"{exSpellDef.name} can no longer be played from exile")) &&
-    mustHold52i2 "2b_whileInZoneCopyAndControlLogs"
+    mustHold "2b_whileInZoneCopyAndControlLogs"
       (wizMoveLogs.any (· == s!"{bear.name} is no longer a copy of {copy1Def.name}") &&
        wizMoveLogs.any (· == s!"{bear.name} returns to {(gWiz1.player p0).name}'s control") &&
        wizCeaseLogs.any (· == s!"{bear.name} is no longer a copy of {copy1Def.name}") &&
        wizCeaseLogs.any (· == s!"{bear.name} returns to {(gWiz1.player p0).name}'s control"))
 
-  mustHold52i2 "2a.simultaneousExpiryAndCoDeparting" item2aOk &&
-  mustHold52i2 "2b.2hgPhasingAndExpiryLogs" item2bOk &&
-  mustHold52i2 "2.replay"
-    (replayOk52i2 #[
+  mustHold "2a.simultaneousExpiryAndCoDeparting" item2aOk &&
+  mustHold "2b.2hgPhasingAndExpiryLogs" item2bOk &&
+  mustHold "2.replay"
+    (replayOk #[
       gEmbCopyAfter, gCtrAfter, gCombAfter, gTwoStep2, gCopyCtrlAfter,
       g2hgOppUntap, g2hgTeamBNext, gExMoveAfter, gExCtrAfter, gPauseExResumed,
       gWizAfterMove, gWizAfterCease ])
@@ -590,16 +580,10 @@ end Phase52Item2EventAlignment
 
 section Phase52Item3EventAlignment
 
-private def mustHold52i3 (label : String) (ok : Bool) : Bool :=
-  if ok then true else panic! s!"Phase52Item3EventAlignment failed: {label}"
-
-private def replayOk52i3 (gs : Array Game) : Bool :=
-  gs.all (fun g => Game.replayEvents g.events == g && allRulesEventsClassified g)
-
 #guard
   let p0 : PlayerId := ⟨0⟩
   let p1 : PlayerId := ⟨1⟩
-  let g2 := emptyHand afterDraw p0
+  let g2 := emptyHand miniAfterDraw p0
 
   -- 3a(i). `isLkiSnapshot` stack `{X}` mana value (`damageSourceObjectFromLki` / `lkiEventObjectAsGameObject`)
   --        + `Core.staticManaValue` / `Core.objectManaValue` parity + `noSourceSentinelId` cleanup:
@@ -767,7 +751,7 @@ private def replayOk52i3 (gs : Array Game) : Bool :=
     EvalExpr.evalPlayerPred gCbtPhased cbtEnv p1 .isDefendingPlayer
 
   let item3aOk :=
-    mustHold52i3 "3a_stackXManaValueAndSentinel"
+    mustHold "3a_stackXManaValueAndSentinel"
       (xSnap.manaValue == 4 &&
        xLkiDmg.printed.manaCost == xFireballDef.manaCost &&
        xLkiObj.printed.manaCost == xFireballDef.manaCost &&
@@ -776,7 +760,7 @@ private def replayOk52i3 (gs : Array Game) : Bool :=
        gX1.objectManaValue xSynthLki == 4 &&
        xNoIdLki.id == noSourceSentinelId &&
        xSynthLki.id == noSourceSentinelId) &&
-    mustHold52i3 "3a_faceDownMaskingAndZeroManaValue"
+    mustHold "3a_faceDownMaskingAndZeroManaValue"
       (gFdPhased.objectManaValue (gFdPhased.object! fdId) == 0 &&
        gFdDown.objectManaValue fdLki == 0 &&
        gFdDown.objectManaValue fdStackLki == 0 &&
@@ -785,7 +769,7 @@ private def replayOk52i3 (gs : Array Game) : Bool :=
        fdCov.manaCost == ManaCost.empty &&
        fdCov.activatedAbilities.isEmpty &&
        fdCov.loyalty.isNone) &&
-    mustHold52i3 "3a_layer6LkiFidelityAndNoImpendingDuplication"
+    mustHold "3a_layer6LkiFidelityAndNoImpendingDuplication"
       (gL60.retainsPrintedAbilities l6IntactLki &&
        (gL60.triggeredAbilities l6IntactLki).size == 1 &&
        !(gL60.prowessTriggers l6IntactLki).isEmpty &&
@@ -807,14 +791,14 @@ private def replayOk52i3 (gs : Array Game) : Bool :=
        EvalExpr.viewHasKeyword gFdGranted (.lki fdGrantedSnap) .ward)
 
   let item3bOk :=
-    mustHold52i3 "3b_phasedInAndNonPhasedOutLkiBoundaries"
+    mustHold "3b_phasedInAndNonPhasedOutLkiBoundaries"
       ((GameEvent.lastKnownBefore? gPhBoundIn.events trId).isNone &&
        (GameEvent.lastKnownBefore? gPhOutThenExiled.events trId).any (fun eo => !eo.phasedOut && eo.subtypes.contains .treasure) &&
        GameEvent.isTreasureSourceInLog gPhOutThenExiled.events trId &&
        !GameEvent.isTreasureSourceInLog gPhInNotTr.events trId) &&
-    mustHold52i3 "3b_triggerQueueFindLiveSourceLki"
+    mustHold "3b_triggerQueueFindLiveSourceLki"
       (tqPutSnapOk && tqWaitSnapOk) &&
-    mustHold52i3 "3b_phasedOutAttachmentAndEvalExprLki"
+    mustHold "3b_phasedOutAttachmentAndEvalExprLki"
       ((match phHostView? with | some (.lki _) => true | _ => false) &&
        phEqCount == 1 &&
        phHasAttEval &&
@@ -822,16 +806,16 @@ private def replayOk52i3 (gs : Array Game) : Bool :=
        phEvalAttachedTo &&
        phCoreAttachedHost &&
        gAttPhased.attachedEquipmentAtResolution (some attHostId) (some 2) == 1) &&
-    mustHold52i3 "3b_phaseOutPreRemoveFromCombatLki"
+    mustHold "3b_phaseOutPreRemoveFromCombatLki"
       (cbtPhasedSnap?.any (fun eo => eo.attacking && eo.attackingTarget == some (.player p1)) &&
        cbtEvalAttacking &&
        cbtCoreAttacking &&
        cbtDefendingPlayer)
 
-  mustHold52i3 "3a.isLkiSnapshotFidelity" item3aOk &&
-  mustHold52i3 "3b.phasedOutLkiAndCombat" item3bOk &&
-  mustHold52i3 "3.replay"
-    (replayOk52i3 #[
+  mustHold "3a.isLkiSnapshotFidelity" item3aOk &&
+  mustHold "3b.phasedOutLkiAndCombat" item3bOk &&
+  mustHold "3.replay"
+    (replayOk #[
       gX1, gFdPhased, gL6Stripped, gFdGranted,
       gPhOutThenExiled, gPhBoundIn, gPhInNotTr,
       gTqStacked, gTqWait, gAttPhased, gCbtPhased ])
@@ -839,12 +823,6 @@ private def replayOk52i3 (gs : Array Game) : Bool :=
 end Phase52Item3EventAlignment
 
 section Phase52Item4EventAlignment
-
-private def mustHold52i4 (label : String) (ok : Bool) : Bool :=
-  if ok then true else panic! s!"Phase52Item4EventAlignment failed: {label}"
-
-private def replayOk52i4 (gs : Array Game) : Bool :=
-  gs.all (fun g => Game.replayEvents g.events == g && allRulesEventsClassified g)
 
 private def isOptChooseX52 (a? : Option Action) (n : Nat) : Bool :=
   match a? with
@@ -859,7 +837,7 @@ private def isOptAnnounceKickerTrue52 (a? : Option Action) : Bool :=
 #guard
   let p0 : PlayerId := ⟨0⟩
   let p1 : PlayerId := ⟨1⟩
-  let gBase := emptyHand afterDraw p0
+  let gBase := emptyHand miniAfterDraw p0
 
   -- 4a(i). `ManaAbilities.addRestrictedMana` / `addTapManaToPool` / `TapManaChoice.applyToPool` provenance:
   let trLandDef : CardDef := {
@@ -1048,42 +1026,42 @@ private def isOptAnnounceKickerTrue52 (a? : Option Action) : Bool :=
   let snkAnnounceSacRejected := !(gSnkChoicePrompt.apply p0 (.chooseAdditionalCost false)).isOk
 
   let item4aOk :=
-    mustHold52i4 "4a_addTapManaAndChoiceProvenance"
+    mustHold "4a_addTapManaAndChoiceProvenance"
       (poolFromAddTap.units.size == 1 &&
        poolFromAddTap.units[0]!.source == some trLandObj.id &&
        poolFromAddTap.units[0]!.fromTreasure &&
        poolFromChoice.units.size == 1 &&
        poolFromChoice.units[0]!.source == some trLandObj.id &&
        poolFromChoice.units[0]!.fromTreasure) &&
-    mustHold52i4 "4a_enchTapPreservesEmpty" (gEnch0.tapPreservesPostManaCosts p0 propEnch #[]) &&
-    mustHold52i4 "4a_enchTapPreservesSelfFalse" (!gEnch0.tapPreservesPostManaCosts p0 propEnch #[enchObj.id]) &&
-    mustHold52i4 "4a_enchSubsetAllTrue" (gEnch0.hasCostPreservingPaymentSubset ManaPool.empty (ManaCost.ofGeneric 1) enchSourcesAll {} (some (p0, propEnch))) &&
-    mustHold52i4 "4a_enchSubsetOnlyFalse" (!gEnch0.hasCostPreservingPaymentSubset ManaPool.empty (ManaCost.ofGeneric 1) enchSourcesOnly {} (some (p0, propEnch))) &&
-    mustHold52i4 "4a_enchTapObjectsOnlyFalse" (!gEnchPick1.hasCostPreservingPaymentSubset ManaPool.empty (ManaCost.ofGeneric 1) #[(enchPickA, #[ManaType.colorless])] {} (some (p0, propEnchPick1))) &&
-    mustHold52i4 "4a_enchTapObjectsTwoTrue" (gEnchPick2.hasCostPreservingPaymentSubset ManaPool.empty (ManaCost.ofGeneric 1) #[(enchPickA, #[ManaType.colorless]), (enchPickB, #[ManaType.colorless])] {} (some (p0, propEnchPick1))) &&
-    mustHold52i4 "4a_dorkTwSubsetTrue" (gDorkProp.hasCostPreservingPaymentSubset ManaPool.empty (ManaCost.ofColor .green) dorkSources {} (some (p0, propTwDork))) &&
-    mustHold52i4 "4a_dorkTwOnlyFalse" (!gDorkProp.hasCostPreservingPaymentSubset ManaPool.empty (ManaCost.ofColor .green) #[(dorkA, #[ManaType.colored .green])] {} (some (p0, propTwDork)))
+    mustHold "4a_enchTapPreservesEmpty" (gEnch0.tapPreservesPostManaCosts p0 propEnch #[]) &&
+    mustHold "4a_enchTapPreservesSelfFalse" (!gEnch0.tapPreservesPostManaCosts p0 propEnch #[enchObj.id]) &&
+    mustHold "4a_enchSubsetAllTrue" (gEnch0.hasCostPreservingPaymentSubset ManaPool.empty (ManaCost.ofGeneric 1) enchSourcesAll {} (some (p0, propEnch))) &&
+    mustHold "4a_enchSubsetOnlyFalse" (!gEnch0.hasCostPreservingPaymentSubset ManaPool.empty (ManaCost.ofGeneric 1) enchSourcesOnly {} (some (p0, propEnch))) &&
+    mustHold "4a_enchTapObjectsOnlyFalse" (!gEnchPick1.hasCostPreservingPaymentSubset ManaPool.empty (ManaCost.ofGeneric 1) #[(enchPickA, #[ManaType.colorless])] {} (some (p0, propEnchPick1))) &&
+    mustHold "4a_enchTapObjectsTwoTrue" (gEnchPick2.hasCostPreservingPaymentSubset ManaPool.empty (ManaCost.ofGeneric 1) #[(enchPickA, #[ManaType.colorless]), (enchPickB, #[ManaType.colorless])] {} (some (p0, propEnchPick1))) &&
+    mustHold "4a_dorkTwSubsetTrue" (gDorkProp.hasCostPreservingPaymentSubset ManaPool.empty (ManaCost.ofColor .green) dorkSources {} (some (p0, propTwDork))) &&
+    mustHold "4a_dorkTwOnlyFalse" (!gDorkProp.hasCostPreservingPaymentSubset ManaPool.empty (ManaCost.ofColor .green) #[(dorkA, #[ManaType.colored .green])] {} (some (p0, propTwDork)))
 
   let item4bOk :=
-    mustHold52i4 "4b_castAsPartOfResolutionCleanPermMorph"
+    mustHold "4b_castAsPartOfResolutionCleanPermMorph"
       (gResMorphCast.stack.size == 2 &&
        gResMorphCast.proposedSpell.isSome) &&
-    mustHold52i4 "4b_agentChooseXResolutionCastAdditionalCost"
+    mustHold "4b_agentChooseXResolutionCastAdditionalCost"
       (gResXPrompt.pending == .chooseX p0 &&
        isOptChooseX52 agResXChoice 2) &&
-    mustHold52i4 "4b_agentChooseKickerPreSpellNotFromHand"
+    mustHold "4b_agentChooseKickerPreSpellNotFromHand"
       (gPreSpellKicker.pending == .chooseKicker p0 &&
        isOptAnnounceKickerTrue52 agPreSpellChoice) &&
-    mustHold52i4 "4b_sneakAttackerSacrificeExclusion"
+    mustHold "4b_sneakAttackerSacrificeExclusion"
       (snkMandRejected &&
        gSnkChoicePrompt.additionalCostChoosesGeneric p0 snkChoiceProp &&
        snkAnnounceSacRejected &&
        (gSnkBase.mandatorySacrificeError? p0 snkMandId sneakMandSacDef (excludeExtra? := some snkAtkId)).isSome)
 
-  mustHold52i4 "4a.provenanceAndCostPreservingSubsets" item4aOk &&
-  mustHold52i4 "4b.resolutionMorphAgentAndSneakExclusion" item4bOk &&
-  mustHold52i4 "4.replay"
-    (replayOk52i4 #[
+  mustHold "4a.provenanceAndCostPreservingSubsets" item4aOk &&
+  mustHold "4b.resolutionMorphAgentAndSneakExclusion" item4bOk &&
+  mustHold "4.replay"
+    (replayOk #[
       gTrTap0, gEnch0, gDorkProp, gResMorphCast, gResXPrompt, gPreSpellKicker, gSnkChoicePrompt ])
 
 end Phase52Item4EventAlignment

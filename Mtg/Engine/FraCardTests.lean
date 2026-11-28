@@ -1,6 +1,7 @@
-import Mtg.Engine.Tests.Builders
+import Mtg.Engine.Catalog.RealityFracture
 import Mtg.Engine.FraOracleTests3
-import Mtg.Engine.FraOracleTests7
+import Mtg.Engine.Tests.Builders
+import Mtg.Engine.Tests.Common
 
 /-!
 # Reality Fracture cards: spells
@@ -16,62 +17,6 @@ open Mtg.Engine
 open Mtg.Engine.Catalog
 open Mtg.Engine.Tests
 open Mtg.Engine.FraRulingTests
-
-def me : PlayerId := ⟨0⟩
-def opp : PlayerId := ⟨1⟩
-
-/-- Add `n` mana of every color to `p`'s pool. -/
-def everyColor (g : Game) (p : PlayerId := me) (n : Nat := 4) : Game :=
-  [Color.white, .blue, .black, .red, .green].foldl (fun g c => withMana g p c n) g
-
-/-- Put `card` into `p`'s hand and cast it: `steps` announce modes, costs, and
-targets in order; then pay. -/
-def castFra (g : Game) (card : CardDef) (steps : List Action := []) (p : PlayerId := me) :
-    Game :=
-  let g := everyColor (addToHand g card p) p
-  let g := mustApply g p (.cast (handCardNamed g p card.name).id)
-  let g := steps.foldl (fun g a => mustApply g p a) g
-  mustApply g p .pay
-
-def resolved (g : Game) : Game := resolveStack g 40
-
-def perm (g : Game) (name : String) : Target := .permanent (namedPermanent g name).id
-
-def tgt (g : Game) (name : String) : Action := .target (perm g name)
-
-def gyTarget (g : Game) (p : PlayerId) (name : String) : Action :=
-  .target (.card (graveyardCard g p name).id)
-
-def handSize (g : Game) (p : PlayerId) : Nat := (g.player p).hand.size
-
-def life (g : Game) (p : PlayerId) : Int := (g.player p).life
-
-def inGraveyard (g : Game) (p : PlayerId) (name : String) : Bool :=
-  (g.player p).graveyard.any (fun id => (g.object! id).name == name)
-
-def inExile (g : Game) (name : String) : Bool :=
-  g.objects.any (fun o => o.zone == .exile && o.name == name)
-
-def inHand (g : Game) (p : PlayerId) (name : String) : Bool :=
-  (g.handObjects p).any (·.name == name)
-
-def counters (g : Game) (name : String) : Nat :=
-  (namedPermanent g name).status.plusOnePlusOne
-
-def creaturesNamed (g : Game) (name : String) : Nat :=
-  (g.battlefield.filter (·.name == name)).size
-
-/-- True when casting `card` with `steps` is rejected at some step. -/
-def castRejected (g : Game) (card : CardDef) (steps : List Action) (p : PlayerId := me) : Bool :=
-  let g := everyColor (addToHand g card p) p
-  let run := (g.apply p (.cast (handCardNamed g p card.name).id)).bind fun g =>
-    steps.foldlM (fun g a => g.apply p a) g
-  match run with
-  | .error _ => true
-  | .ok _ => false
-
-def withBears : Game := addPermanent afterDraw grizzlyBears opp opp
-def withGiant : Game := addPermanent afterDraw hillGiant opp opp
 
 /- Every FRA spell's rules text is modeled: no printed text is left over. -/
 #guard [generousRevival, hexhavenBattalion, kindredJudgment, loyalTutor,

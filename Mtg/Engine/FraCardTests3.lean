@@ -1,4 +1,6 @@
-import Mtg.Engine.FraCardTests2
+import Mtg.Engine.Catalog.RealityFracture
+import Mtg.Engine.FraOracleTests3
+import Mtg.Engine.Tests.Common
 
 /-!
 # Reality Fracture cards: activated, loyalty, and static abilities
@@ -17,79 +19,6 @@ open Mtg.Engine.Tests
 open Mtg.Engine.FraRulingTests
 open Mtg.Engine.FraCardTests
 open Mtg.Engine.FraCardTests2
-
-/-- Index of `o`'s activated ability whose printed line (or effect phrase)
-mentions `needle`. -/
-def abIdx (g : Game) (o : GameObject) (needle : String) : Nat :=
-  let abs := g.activatedAbilitiesOf o
-  ((List.range abs.size).find? (fun i =>
-    mentions abs[i]!.toNotation needle || mentions abs[i]!.effect.toNotation needle)).getD 0
-
-/-- Index of `o`'s loyalty ability with symbol `sym`. -/
-def loyIdx (g : Game) (o : GameObject) (sym : LoyaltySymbol) : Nat :=
-  let abs := g.activatedAbilitiesOf o
-  ((List.range abs.size).find? (fun i => abs[i]!.cost.loyalty == some sym)).getD 0
-
-/-- Begin activating ability `idx` of object `id`: `steps` announce X and
-targets, then mana is paid from a pool with every color. -/
-def activateId (g : Game) (id : ObjectId) (idx : Nat) (steps : List Action := [])
-    (p : PlayerId := me) : Game :=
-  let g := everyColor g p 6
-  let g := mustApply g p (.activate id idx)
-  let g := steps.foldl (fun g a => mustApply g p a) g
-  match g.pending with
-  | .activateManaAbilities _ => mustApply g p .pay
-  | _ => g
-
-/-- Activate the ability of permanent `name` that mentions `needle`. -/
-def activateNamed (g : Game) (name needle : String) (steps : List Action := [])
-    (p : PlayerId := me) : Game :=
-  let o := namedPermanent g name
-  activateId g o.id (abIdx g o needle) steps p
-
-/-- Activate the loyalty ability `sym` of planeswalker `name`. -/
-def loyaltyAbility (g : Game) (name : String) (sym : LoyaltySymbol)
-    (steps : List Action := []) : Game :=
-  let o := namedPermanent g name
-  activateId g o.id (loyIdx g o sym) steps
-
-/-- True when activating `needle` of `o` is rejected. -/
-def activationRejected (g : Game) (o : GameObject) (needle : String)
-    (steps : List Action := []) (p : PlayerId := me) : Bool :=
-  let g := everyColor g p 6
-  match (g.apply p (.activate o.id (abIdx g o needle))).bind fun g =>
-      steps.foldlM (fun g a => g.apply p a) g with
-  | .error _ => true
-  | .ok _ => false
-
-def withLoyalty (g : Game) (name : String) (n : Nat) : Game :=
-  let o := namedPermanent g name
-  let g := g.recordRemoveCounters o.id .loyalty o.status.loyaltyCounters
-  g.recordPutCounters o.id .loyalty n
-
-def pw (card : CardDef) (n : Nat) (g : Game := afterDraw) : Game :=
-  withLoyalty (addPermanent g card me me) card.name n
-
-def loyaltyOf (g : Game) (name : String) : Nat := (namedPermanent g name).status.loyaltyCounters
-
-def graveyardObj (g : Game) (p : PlayerId) (name : String) : GameObject := graveyardCard g p name
-
-def handObj (g : Game) (p : PlayerId) (name : String) : GameObject := handCardNamed g p name
-
-def power (g : Game) (name : String) : Int := g.power (namedPermanent g name)
-
-def toughness (g : Game) (name : String) : Int := g.toughness (namedPermanent g name)
-
-def kw (g : Game) (name : String) : Array KeywordAbility := g.currentKeywords (namedPermanent g name)
-
-def millN (g : Game) (p : PlayerId) (n : Nat) : Game :=
-  (List.range n).foldl (fun g _ => addToGraveyard g island p) g
-
-def onlyAbilitiesParsed (c : CardDef) : Bool := !keepsPrintedText c
-
-/-! ## Every FRA card is fully parsed -/
-
-#guard realityFractureCards.all onlyAbilitiesParsed
 
 /-! ## Emrakul, the Exigent Doom (rulings 729 / 730) -/
 
@@ -831,10 +760,6 @@ Immovable). -/
 
 /- Equipment and Auras: Hunter's Axe, Medic's Kitesail, Ferocity of the
 Hunt. -/
-def equip (g : Game) (gear host : String) : Game :=
-  let o := namedPermanent g gear
-  g.attachSourceTo o (namedPermanent g host)
-
 #guard
   let g := equip (addPermanent (addPermanent afterDraw huntersAxe me me) grizzlyBears me me) "Hunter's Axe" "Grizzly Bears"
   let g := attackThen g #["Grizzly Bears"]

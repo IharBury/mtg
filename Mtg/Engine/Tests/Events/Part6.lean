@@ -1,4 +1,8 @@
-import Mtg.Engine.Tests.Events.Base
+import Mtg.Engine.Agent
+import Mtg.Engine.Catalog.RealityFracture
+import Mtg.Engine.Catalog.RealityFractureCommander
+import Mtg.Engine.Tests.Builders
+import Mtg.Engine.Tests.Events.Common
 
 namespace Mtg.Engine.EventTests
 
@@ -10,12 +14,6 @@ open Mtg.Engine.Tests
 (`popEmptyContinuationFrames`, `runSba`, `promptTriggerTargetsIfNeeded`) and
 `chooseCastFromLooked` / `castAsPartOfResolution` `outerPendingReplacements` stashing -/
 section Phase28Item2EventAlignment
-
-private def mustHold28i2 (label : String) (ok : Bool) : Bool :=
-  if ok then true else panic! s!"Phase28Item2EventAlignment failed: {label}"
-
-private def replayOk28i2 (gs : Array Game) : Bool :=
-  gs.all (fun g => Game.replayEvents g.events == g && allRulesEventsClassified g)
 
 -- 1. Mid-proposal `concede` pops trailing empty `ContinuationFrame`s, runs SBAs (`runSba := true`)
 --    and calls `promptTriggerTargetsIfNeeded` in `finishConcedePriority`, and
@@ -64,7 +62,7 @@ private def replayOk28i2 (gs : Array Game) : Bool :=
   let stashedPr : PendingReplacement :=
     .continueInterpreter { ctx := { controller := p0 }, queue := #[Instruction.scryFixed 1], stack := #[] }
   let gCastRes0 :=
-    ((insertObject (addPermanent afterDraw bear p0 p0) costSpellDef p0 .exile).change
+    ((insertObject (addPermanent miniAfterDraw bear p0 p0) costSpellDef p0 .exile).change
       (.pushContinuationFrame {})).change (.pendingReplacement (some stashedPr))
   let exBoltId := (gCastRes0.objects.filter (fun o => o.zone == .exile && o.name == costSpellDef.name))[0]!.id
   let gCastRes1 := gCastRes0.castAsPartOfResolution p0 exBoltId (withoutManaCost := true)
@@ -74,7 +72,7 @@ private def replayOk28i2 (gs : Array Game) : Bool :=
     gCastRes1.proposedSpell.isSome
 
   let gLookCast0 :=
-    ((insertObject (addPermanent afterDraw bear p0 p0) costSpellDef p0 (.library p0)).change
+    ((insertObject (addPermanent miniAfterDraw bear p0 p0) costSpellDef p0 (.library p0)).change
       (.pushContinuationFrame { pendingReplacement := some stashedPr }))
   let libBoltId := (gLookCast0.player p0).library.back!
   let gLookCast1 := gLookCast0.change (.pending (.mayCastFromLooked p0 #[libBoltId] 5))
@@ -87,22 +85,16 @@ private def replayOk28i2 (gs : Array Game) : Bool :=
     gLookCast2.outerPendingReplacements.back? == some stashedPr &&
     gLookCast2.proposedSpell.isSome
 
-  mustHold28i2 "1a.midProposalConcedeSbaAndTrigOk" midProposalConcedeSbaAndTrigOk &&
-  mustHold28i2 "1b.castAsPartOfResStashOk" castAsPartOfResStashOk &&
-  mustHold28i2 "1b.chooseCastFromLookedStashOk" chooseCastFromLookedStashOk &&
-  mustHold28i2 "1.replay" (replayOk28i2 #[gAfterMidConcede, gCastRes1, gLookCast2])
+  mustHold "1a.midProposalConcedeSbaAndTrigOk" midProposalConcedeSbaAndTrigOk &&
+  mustHold "1b.castAsPartOfResStashOk" castAsPartOfResStashOk &&
+  mustHold "1b.chooseCastFromLookedStashOk" chooseCastFromLookedStashOk &&
+  mustHold "1.replay" (replayOk #[gAfterMidConcede, gCastRes1, gLookCast2])
 
 end Phase28Item2EventAlignment
 
 /-! ### Phase 28 Item 3: 2HG `.assignCombatDamage` `redirectPendingAfterLeave` &
 remaining `g.stillInGame` (`leftTheGame` vs `.lost`) guards -/
 section Phase28Item3EventAlignment
-
-private def mustHold28i3 (label : String) (ok : Bool) : Bool :=
-  if ok then true else panic! s!"Phase28Item3EventAlignment failed: {label}"
-
-private def replayOk28i3 (gs : Array Game) : Bool :=
-  gs.all (fun g => Game.replayEvents g.events == g && allRulesEventsClassified g)
 
 -- 1. 2HG `.assignCombatDamage` `redirectPendingAfterLeave` teammate takeover & defender-stillInGame
 --    check, plus `g.stillInGame` guards across `Core`, `Library`, `SacrificeDiscard`, `Choices`,
@@ -173,21 +165,15 @@ private def replayOk28i3 (gs : Array Game) : Bool :=
     gTreasures.log.back? == some "no token is created (CR 800.4b)" &&
     gGainLifeSearch.log.contains "The target is no longer legal"
 
-  mustHold28i3 "1a.teammateTakeoverOk" teammateTakeoverOk &&
-  mustHold28i3 "1b.stillInGameGuardsOk" stillInGameGuardsOk &&
-  mustHold28i3 "1.replay" (replayOk28i3 #[gAfterP0Leave, gLeftOnly, gSacCreats, gTreasures, gGainLifeSearch])
+  mustHold "1a.teammateTakeoverOk" teammateTakeoverOk &&
+  mustHold "1b.stillInGameGuardsOk" stillInGameGuardsOk &&
+  mustHold "1.replay" (replayOk #[gAfterP0Leave, gLeftOnly, gSacCreats, gTreasures, gGainLifeSearch])
 
 end Phase28Item3EventAlignment
 
 /-! ### Phase 28 Item 4: *Palantír* `.influence` / Aura & Equipment `attachedHost?` /
 `.damageEqualSourcePower` LKI fallbacks and remaining Layer 1 `g.name` / `g.nameWithToken` reads -/
 section Phase28Item4EventAlignment
-
-private def mustHold28i4 (label : String) (ok : Bool) : Bool :=
-  if ok then true else panic! s!"Phase28Item4EventAlignment failed: {label}"
-
-private def replayOk28i4 (gs : Array Game) : Bool :=
-  gs.all (fun g => Game.replayEvents g.events == g && allRulesEventsClassified g)
 
 -- 1. CR 608.2h / 613.1a:
 --    *Palantír* (`offerPalantirChoice` & `.palantirMayDraw` decline) LKI `.influence` counter
@@ -197,7 +183,7 @@ private def replayOk28i4 (gs : Array Game) : Bool :=
 #guard
   let p0 : PlayerId := ⟨0⟩
   let p1 : PlayerId := ⟨1⟩
-  let gBase := addPermanent (addPermanent afterDraw bear p0 p0) bear p1 p1
+  let gBase := addPermanent (addPermanent miniAfterDraw bear p0 p0) bear p1 p1
   let p0BearId := (gBase.permanentsOf p0).find? (·.name == bear.name) |>.get!.id
   let p1BearId := (gBase.permanentsOf p1).find? (·.name == bear.name) |>.get!.id
 
@@ -284,12 +270,12 @@ private def replayOk28i4 (gs : Array Game) : Bool :=
     gCopiedBear.name (gCopiedBear.object! p0BearId) == "P28i4 Layer1 Copy Name" &&
     gCopiedBear.nameWithToken (gCopiedBear.object! p0BearId) == "P28i4 Layer1 Copy Name"
 
-  mustHold28i4 "1a.palantirLkiOk" (palOfferLogOk && palDeclineMillOk) &&
-  mustHold28i4 "1b.auraHostLkiFallbacksOk" auraHostLkiFallbacksOk &&
-  mustHold28i4 "1c.dmgEqSourcePowerLkiOk" dmgEqSourcePowerLkiOk &&
-  mustHold28i4 "1d.layer1NameOk" layer1NameOk &&
-  mustHold28i4 "1.replay"
-    (replayOk28i4 #[gPalOffered, gPalDeclined, gFraTapHost, gTrigTapHost, gTrigAttachHost, gTrigRemCntHost, gDmgEqPow, gCopiedBear])
+  mustHold "1a.palantirLkiOk" (palOfferLogOk && palDeclineMillOk) &&
+  mustHold "1b.auraHostLkiFallbacksOk" auraHostLkiFallbacksOk &&
+  mustHold "1c.dmgEqSourcePowerLkiOk" dmgEqSourcePowerLkiOk &&
+  mustHold "1d.layer1NameOk" layer1NameOk &&
+  mustHold "1.replay"
+    (replayOk #[gPalOffered, gPalDeclined, gFraTapHost, gTrigTapHost, gTrigAttachHost, gTrigRemCntHost, gDmgEqPow, gCopiedBear])
 
 end Phase28Item4EventAlignment
 
@@ -297,12 +283,6 @@ end Phase28Item4EventAlignment
 `redirectPendingAfterLeave` retarget cleanup when `q != p`, and `.crew` / `.zemoBoastExile` /
 `.chooseTeamworkCreatures` `.restorePending`, `checkReversal`, & `decline` revalidation -/
 section Phase29Item1EventAlignment
-
-private def mustHold29i1 (label : String) (ok : Bool) : Bool :=
-  if ok then true else panic! s!"Phase29Item1EventAlignment failed: {label}"
-
-private def replayOk29i1 (gs : Array Game) : Bool :=
-  gs.all (fun g => Game.replayEvents g.events == g && allRulesEventsClassified g)
 
 -- 1. Co-departing `.chooseReplacement` preservation (`allowLost := true` in `replacementChoiceValid`
 --    inside `playerLeavesGameCore`), `redirectPendingAfterLeave` stack-object retarget cleanup
@@ -398,7 +378,7 @@ private def replayOk29i1 (gs : Array Game) : Bool :=
     types := #[.creature], power := some (.fixed 2), toughness := some (.fixed 2)
   }
   let gCost0 :=
-    insertObject (insertObject (addPermanent (addPermanent (addPermanent afterDraw wall04 p0 p0) bear p0 p0) vehicleDef p0 p0)
+    insertObject (insertObject (addPermanent (addPermanent (addPermanent miniAfterDraw wall04 p0 p0) bear p0 p0) vehicleDef p0 p0)
       blackMv15 p0 (.graveyard p0)) boltDef p0 (.hand p0)
   let wallId := (gCost0.permanentsOf p0).find? (·.name == wall04.name) |>.get!.id
   let bearId := (gCost0.permanentsOf p0).find? (·.name == bear.name) |>.get!.id
@@ -474,12 +454,12 @@ private def replayOk29i1 (gs : Array Game) : Bool :=
     gTwIdle.pending == .none &&
     agentActNeed3Ok
 
-  mustHold29i1 "1a.coDepartingChooseReplOk" coDepartingChooseReplOk &&
-  mustHold29i1 "1b.retargetAfterLeaveOk" retargetAfterLeaveOk &&
-  mustHold29i1 "1c.restoreCostRevalOk" restoreCostRevalOk &&
-  mustHold29i1 "1c.teamworkDeclineAndPickOk" teamworkDeclineAndPickOk &&
-  mustHold29i1 "1.replay"
-    (replayOk29i1 #[
+  mustHold "1a.coDepartingChooseReplOk" coDepartingChooseReplOk &&
+  mustHold "1b.retargetAfterLeaveOk" retargetAfterLeaveOk &&
+  mustHold "1c.restoreCostRevalOk" restoreCostRevalOk &&
+  mustHold "1c.teamworkDeclineAndPickOk" teamworkDeclineAndPickOk &&
+  mustHold "1.replay"
+    (replayOk #[
       gAfterP0Core, gAfterCoLostLeave, gRetargetStale, gRetargetLive,
       gCopiesAllGone, gCopiesFirstGone, gCopiesSecondGone,
       gCrewFailSeq, gCrewOk, gZemoOk, gZemoFailSeq, gTwFailSeq, gTwOk, gTwDeclined, gTwIdle
@@ -491,12 +471,6 @@ end Phase29Item1EventAlignment
 `Library.moveIdsInOrder`, `ResolutionEffects.offerBottomAnyOrder`, `ResolutionEffects.offerCardChoice`,
 `LibrarySearch.beginLibrarySearch`, `ModeledTriggers`, and `ResolutionEffects` -/
 section Phase29Item2EventAlignment
-
-private def mustHold29i2 (label : String) (ok : Bool) : Bool :=
-  if ok then true else panic! s!"Phase29Item2EventAlignment failed: {label}"
-
-private def replayOk29i2 (gs : Array Game) : Bool :=
-  gs.all (fun g => Game.replayEvents g.events == g && allRulesEventsClassified g)
 
 -- 1. `Library.moveIdsInOrder` and `ResolutionEffects.offerBottomAnyOrder` allocate a `.oneShotEffect`
 --    `EventCause` from `currentResolvingContext?` via `allocDelayedCause`, `offerCardChoice` writes
@@ -590,12 +564,12 @@ private def replayOk29i2 (gs : Array Game) : Bool :=
       | .resolutionChoice .. => true
       | _ => false)
 
-  mustHold29i2 "1a.moveIdsInOrderCauseOk" moveIdsInOrderCauseOk &&
-  mustHold29i2 "1b.offerBottomCauseOk" offerBottomCauseOk &&
-  mustHold29i2 "1c.offerCardChoiceCauseOk" offerCardChoiceCauseOk &&
-  mustHold29i2 "1d.allFraPushFrameOk" allFraPushFrameOk &&
-  mustHold29i2 "1.replay"
-    (replayOk29i2 #[
+  mustHold "1a.moveIdsInOrderCauseOk" moveIdsInOrderCauseOk &&
+  mustHold "1b.offerBottomCauseOk" offerBottomCauseOk &&
+  mustHold "1c.offerCardChoiceCauseOk" offerCardChoiceCauseOk &&
+  mustHold "1d.allFraPushFrameOk" allFraPushFrameOk &&
+  mustHold "1.replay"
+    (replayOk #[
       gMovedInOrder, gOfferBottom, gCardChoice, gLibSearch, gLibMaySearch,
       gSacNontoken, gRetarget, gHyde, gDaredevil, gKingpin, gVision,
       gWall, gPayRefl, gExCasts, gEntAtk, gWorlds
@@ -606,12 +580,6 @@ end Phase29Item2EventAlignment
 /-! ### Phase 29 Item 3: Remaining `g.stillInGame` (`!pl.lost && !pl.leftTheGame`) checks and
 departed-player entry-point / post-pause guards -/
 section Phase29Item3EventAlignment
-
-private def mustHold29i3 (label : String) (ok : Bool) : Bool :=
-  if ok then true else panic! s!"Phase29Item3EventAlignment failed: {label}"
-
-private def replayOk29i3 (gs : Array Game) : Bool :=
-  gs.all (fun g => Game.replayEvents g.events == g && allRulesEventsClassified g)
 
 -- 1. `StateBasedActions.checkSBACounted`, `Targeting.expandEachOpponentEffect`,
 --    `Triggers.putTriggeredAbilityOnStack`, `ResolutionEffects` (`queueFollowupReflexive`,
@@ -679,20 +647,14 @@ private def replayOk29i3 (gs : Array Game) : Bool :=
       gGrimaEntry, gExPlayNext, gGrantPost].all (fun g => g.events.size == sIdx) &&
     (gExLoop.player p1).library.size == (gLeft.player p1).library.size
 
-  mustHold29i3 "1.allDepartedNoOpsOk" allDepartedNoOpsOk &&
-  mustHold29i3 "1.replay" (replayOk29i3 #[gLeft, gExLoop])
+  mustHold "1.allDepartedNoOpsOk" allDepartedNoOpsOk &&
+  mustHold "1.replay" (replayOk #[gLeft, gExLoop])
 
 end Phase29Item3EventAlignment
 
 /-! ### Phase 29 Item 4: CR 608.2h `sourcePTAtResolution` LKI fallback and remaining
 Layer 1 `g.name` / `g.isCreature` / `g.isInstantOrSorcery` / `!g.isLand` / `g.objectManaValue` reads -/
 section Phase29Item4EventAlignment
-
-private def mustHold29i4 (label : String) (ok : Bool) : Bool :=
-  if ok then true else panic! s!"Phase29Item4EventAlignment failed: {label}"
-
-private def replayOk29i4 (gs : Array Game) : Bool :=
-  gs.all (fun g => Game.replayEvents g.events == g && allRulesEventsClassified g)
 
 -- 1. `ResolutionEffects.sourcePTAtResolution` falls back to `lastKnownPowerOf?` /
 --    `lastKnownToughnessOf?` and `snapshotPower` / `snapshotToughness` (CR 608.2h), and
@@ -702,7 +664,7 @@ private def replayOk29i4 (gs : Array Game) : Bool :=
 #guard
   let p0 : PlayerId := ⟨0⟩
   let p1 : PlayerId := ⟨1⟩
-  let gBase := addPermanent (addPermanent afterDraw bear p0 p0) bear p1 p1
+  let gBase := addPermanent (addPermanent miniAfterDraw bear p0 p0) bear p1 p1
   let p0BearId := (gBase.permanentsOf p0).find? (·.name == bear.name) |>.get!.id
 
   -- 1a. `sourcePTAtResolution` LKI fallback when `p0BearId` had two +1/+1 counters (4/4) before
@@ -764,22 +726,16 @@ private def replayOk29i4 (gs : Array Game) : Bool :=
   let layer1RevealLibraryOk :=
     (gAfterRevealUntilCreature.followMovedToZone? topRelicId (· == .hand p0)).isSome
 
-  mustHold29i4 "1a.sourcePTLkiOk" sourcePTLkiOk &&
-  mustHold29i4 "1b.layer1ResolutionNameLogsOk" layer1ResolutionNameLogsOk &&
-  mustHold29i4 "1c.layer1RevealLibraryOk" layer1RevealLibraryOk &&
-  mustHold29i4 "1.replay"
-    (replayOk29i4 #[gDeparted, gRenamed, gExRenamed, gWithSrcLog, gIncPlanLog, gSacPlanLog, gAfterRevealUntilCreature])
+  mustHold "1a.sourcePTLkiOk" sourcePTLkiOk &&
+  mustHold "1b.layer1ResolutionNameLogsOk" layer1ResolutionNameLogsOk &&
+  mustHold "1c.layer1RevealLibraryOk" layer1RevealLibraryOk &&
+  mustHold "1.replay"
+    (replayOk #[gDeparted, gRenamed, gExRenamed, gWithSrcLog, gIncPlanLog, gSacPlanLog, gAfterRevealUntilCreature])
 
 end Phase29Item4EventAlignment
 
 /-! ### Phase 30 Item 1: `Leaving.redirectPendingAfterLeave` and `Decisions.resumePendingReplacement` `.restorePending` revalidation -/
 section Phase30Item1EventAlignment
-
-private def mustHold30i1 (label : String) (ok : Bool) : Bool :=
-  if ok then true else panic! s!"Phase30Item1EventAlignment failed: {label}"
-
-private def replayOk30i1 (gs : Array Game) : Bool :=
-  gs.all (fun g => Game.replayEvents g.events == g && allRulesEventsClassified g)
 
 #guard
   let p0 : PlayerId := ⟨0⟩
@@ -875,15 +831,15 @@ private def replayOk30i1 (gs : Array Game) : Bool :=
     gRestoreTrickster.pending != Pending.resolutionChoice p0 (.tricksterLibrary p0 p1BearId none) &&
     gRestoreTrickster.log.back? == some "The target is no longer legal"
 
-  mustHold30i1 "1a.chooseSacNonLeaverOk" chooseSacNonLeaverOk &&
-  mustHold30i1 "1b.sacEachNonLeaverOk" sacEachNonLeaverOk &&
-  mustHold30i1 "1c.damagerAndTricksterLeaveOk" damagerAndTricksterLeaveOk &&
-  mustHold30i1 "1d.leastPowerLeaveOk" leastPowerLeaveOk &&
-  mustHold30i1 "1e.hydeLeaveOk" hydeLeaveOk &&
-  mustHold30i1 "1f.sacCreatureNonLeaverOk" sacCreatureNonLeaverOk &&
-  mustHold30i1 "1g.restorePendingOk" restorePendingOk &&
-  mustHold30i1 "1.replay"
-    (replayOk30i1 #[gAfterChooseSacLeave, gAfterSacEachLeave, gAfterSacNontokenLeave,
+  mustHold "1a.chooseSacNonLeaverOk" chooseSacNonLeaverOk &&
+  mustHold "1b.sacEachNonLeaverOk" sacEachNonLeaverOk &&
+  mustHold "1c.damagerAndTricksterLeaveOk" damagerAndTricksterLeaveOk &&
+  mustHold "1d.leastPowerLeaveOk" leastPowerLeaveOk &&
+  mustHold "1e.hydeLeaveOk" hydeLeaveOk &&
+  mustHold "1f.sacCreatureNonLeaverOk" sacCreatureNonLeaverOk &&
+  mustHold "1g.restorePendingOk" restorePendingOk &&
+  mustHold "1.replay"
+    (replayOk #[gAfterChooseSacLeave, gAfterSacEachLeave, gAfterSacNontokenLeave,
       gAfterDamagerLeave, gAfterTricksterLeave, gAfterLeastPowerLeave, gAfterHydeLeave,
       gAfterSacCreatureLeave, gRestoreCombat, gRestoreTrickster])
 
@@ -892,16 +848,10 @@ end Phase30Item1EventAlignment
 /-! ### Phase 30 Item 2: `Core.beginResolutionChoice` frame-push invariant across all `.resolutionChoice` writers -/
 section Phase30Item2EventAlignment
 
-private def mustHold30i2 (label : String) (ok : Bool) : Bool :=
-  if ok then true else panic! s!"Phase30Item2EventAlignment failed: {label}"
-
-private def replayOk30i2 (gs : Array Game) : Bool :=
-  gs.all (fun g => Game.replayEvents g.events == g && allRulesEventsClassified g)
-
 #guard
   let p0 : PlayerId := ⟨0⟩
   let p1 : PlayerId := ⟨1⟩
-  let gBase := addPermanent (addPermanent afterDraw bear p0 p0) bear p1 p1
+  let gBase := addPermanent (addPermanent miniAfterDraw bear p0 p0) bear p1 p1
   let p0BearId := (gBase.permanentsOf p0).find? (·.name == bear.name) |>.get!.id
 
   -- 1a. `g.beginResolutionChoice p choice` (default `msg := ""`) pushes a continuation frame when
@@ -926,26 +876,20 @@ private def replayOk30i2 (gs : Array Game) : Bool :=
     gBottomChoice.continuations.size == 1 &&
     gBottomChoice.pending == Pending.resolutionChoice p0 (.orderLibraryBottom topTwo)
 
-  mustHold30i2 "1a.silentBeginFraChoiceOk" silentBeginFraChoiceOk &&
-  mustHold30i2 "1b.directWritersPushFrameOk" directWritersPushFrameOk &&
-  mustHold30i2 "1.replay"
-    (replayOk30i2 #[gSilentChoice, gSilentFinished, gLib2, gBottomChoice])
+  mustHold "1a.silentBeginFraChoiceOk" silentBeginFraChoiceOk &&
+  mustHold "1b.directWritersPushFrameOk" directWritersPushFrameOk &&
+  mustHold "1.replay"
+    (replayOk #[gSilentChoice, gSilentFinished, gLib2, gBottomChoice])
 
 end Phase30Item2EventAlignment
 
 /-! ### Phase 30 Item 3: Unified `stillInGame` checks and departed-player guards -/
 section Phase30Item3EventAlignment
 
-private def mustHold30i3 (label : String) (ok : Bool) : Bool :=
-  if ok then true else panic! s!"Phase30Item3EventAlignment failed: {label}"
-
-private def replayOk30i3 (gs : Array Game) : Bool :=
-  gs.all (fun g => Game.replayEvents g.events == g && allRulesEventsClassified g)
-
 #guard
   let p0 : PlayerId := ⟨0⟩
   let p1 : PlayerId := ⟨1⟩
-  let gBase := addPermanent (addPermanent afterDraw bear p0 p0) bear p1 p1
+  let gBase := addPermanent (addPermanent miniAfterDraw bear p0 p0) bear p1 p1
   let p0BearId := (gBase.permanentsOf p0).find? (·.name == bear.name) |>.get!.id
   let gLeft := gBase.playerLeavesGame p1
   let sIdx := gLeft.events.size
@@ -998,9 +942,9 @@ private def replayOk30i3 (gs : Array Game) : Bool :=
     pendingArrivalLogsOk &&
     advGoneOk
 
-  mustHold30i3 "1.departedGuardsOk" departedGuardsOk &&
-  mustHold30i3 "1.replay"
-    (replayOk30i3 #[gLeft, gMillWithLog, gMovedToP1Hand, gMovePubWithPending,
+  mustHold "1.departedGuardsOk" departedGuardsOk &&
+  mustHold "1.replay"
+    (replayOk #[gLeft, gMillWithLog, gMovedToP1Hand, gMovePubWithPending,
       gExBear, gAdvGone])
 
 end Phase30Item3EventAlignment
@@ -1008,15 +952,9 @@ end Phase30Item3EventAlignment
 /-! ### Phase 30 Item 4: Single `Core.snapshot` constructor and Layer 1–6 characteristic reads -/
 section Phase30Item4EventAlignment
 
-private def mustHold30i4 (label : String) (ok : Bool) : Bool :=
-  if ok then true else panic! s!"Phase30Item4EventAlignment failed: {label}"
-
-private def replayOk30i4 (gs : Array Game) : Bool :=
-  gs.all (fun g => Game.replayEvents g.events == g && allRulesEventsClassified g)
-
 #guard
   let p0 : PlayerId := ⟨0⟩
-  let gBase := addPermanent afterDraw bear p0 p0
+  let gBase := addPermanent miniAfterDraw bear p0 p0
   let p0BearId := (gBase.permanentsOf p0).find? (·.name == bear.name) |>.get!.id
 
   -- 1a. `ActivationCosts.costPickAllows` `.discardLegendaryCard` and `.discardLegendarySameName`
@@ -1049,27 +987,21 @@ private def replayOk30i4 (gs : Array Game) : Bool :=
     gReturned.log.back? == some s!"{legBearDef.name} is returned to {(gReturned.player p0).name}'s hand" &&
     gExiled.log.back? == some s!"{legBearDef.name} is exiled"
 
-  mustHold30i4 "1a.costPickLayerOk" costPickLayerOk &&
-  mustHold30i4 "1b.layer1NamesOk" layer1NamesOk &&
-  mustHold30i4 "1.replay"
-    (replayOk30i4 #[gCopiedLeg, gRevealed, gReturned, gExiled])
+  mustHold "1a.costPickLayerOk" costPickLayerOk &&
+  mustHold "1b.layer1NamesOk" layer1NamesOk &&
+  mustHold "1.replay"
+    (replayOk #[gCopiedLeg, gRevealed, gReturned, gExiled])
 
 end Phase30Item4EventAlignment
 
 /-! ### Phase 31 Item 1: `redirectPendingAfterLeave` `q != p` revalidation, `interpWait?` departure cleanup, and `resumePendingReplacement` `.restorePending` (`departed`) revalidation -/
 section Phase31Item1EventAlignment
 
-private def mustHold31i1 (label : String) (ok : Bool) : Bool :=
-  if ok then true else panic! s!"Phase31Item1EventAlignment failed: {label}"
-
-private def replayOk31i1 (gs : Array Game) : Bool :=
-  gs.all (fun g => Game.replayEvents g.events == g && allRulesEventsClassified g)
-
 #guard
   let p0 : PlayerId := ⟨0⟩
   let p1 : PlayerId := ⟨1⟩
   let p2 : PlayerId := ⟨2⟩
-  let g3 := afterDraw.change (.addPlayer { id := p2, name := "Liliana" })
+  let g3 := miniAfterDraw.change (.addPlayer { id := p2, name := "Liliana" })
   let gBase := addPermanent (addPermanent g3 bear p0 p0) bear p1 p1
   let p0BearId := (gBase.permanentsOf p0).find? (·.name == bear.name) |>.get!.id
   let p1BearId := (gBase.permanentsOf p1).find? (·.name == bear.name) |>.get!.id
@@ -1198,12 +1130,12 @@ private def replayOk31i1 (gs : Array Game) : Bool :=
     gRestoreDeparted.currentInterpWait?.isNone &&
     gRestoreDeparted.pending == .none
 
-  mustHold31i1 "1a.nonFraLeaveRevalOk" nonFraLeaveRevalOk &&
-  mustHold31i1 "1b.fraChoiceLeaveRevalOk" fraChoiceLeaveRevalOk &&
-  mustHold31i1 "1c.mayThenDropLeaveOk" mayThenDropLeaveOk &&
-  mustHold31i1 "1d.restorePendingRevalOk" restorePendingRevalOk &&
-  mustHold31i1 "1.replay"
-    (replayOk31i1 #[gAfterSacCr, gAfterLegend, gAfterMayAttachEq, gAfterMayBolg,
+  mustHold "1a.nonFraLeaveRevalOk" nonFraLeaveRevalOk &&
+  mustHold "1b.fraChoiceLeaveRevalOk" fraChoiceLeaveRevalOk &&
+  mustHold "1c.mayThenDropLeaveOk" mayThenDropLeaveOk &&
+  mustHold "1d.restorePendingRevalOk" restorePendingRevalOk &&
+  mustHold "1.replay"
+    (replayOk #[gAfterSacCr, gAfterLegend, gAfterMayAttachEq, gAfterMayBolg,
       gAfterLibPlace, gAfterAmassLeave, gAfterAttachAnyLeave, gAfterSacPowLeave,
       gAfterSacDrawLeave, gAfterSacTheseLeave, gAfterSheHulkLeave, gAfterWidowLeave,
       gAfterLeastPowLeave, gAfterMayLandLeave, gRestoreLegend, gRestoreDeparted])
@@ -1213,15 +1145,9 @@ end Phase31Item1EventAlignment
 /-! ### Phase 31 Item 2: `ContinuationFrame` entry and exit guards across Scry, Surveil, May, ChooseModes, UnlessPays, Saga chapters, `Interpreter`, and `finishAndGrantPriority` -/
 section Phase31Item2EventAlignment
 
-private def mustHold31i2 (label : String) (ok : Bool) : Bool :=
-  if ok then true else panic! s!"Phase31Item2EventAlignment failed: {label}"
-
-private def replayOk31i2 (gs : Array Game) : Bool :=
-  gs.all (fun g => Game.replayEvents g.events == g && allRulesEventsClassified g)
-
 #guard
   let p0 : PlayerId := ⟨0⟩
-  let gBase := insertObject (insertObject afterDraw bear p0 (.library p0)) bear p0 (.library p0)
+  let gBase := insertObject (insertObject miniAfterDraw bear p0 (.library p0)) bear p0 (.library p0)
   let topId := (gBase.player p0).library.back!
 
   -- 2a. Direct calls when `gBase.continuations.isEmpty`:
@@ -1273,10 +1199,10 @@ private def replayOk31i2 (gs : Array Game) : Bool :=
     gFra0.continuations.isEmpty && (gFra0.player p0).life == 19 &&
     gFrc0.continuations.isEmpty
 
-  mustHold31i2 "2a.directFramesOk" directFramesOk &&
-  mustHold31i2 "2b.entrypointsFramesOk" entrypointsFramesOk &&
-  mustHold31i2 "2.replay"
-    (replayOk31i2 #[gScry0, gScry1, gScryDraw0, gScryDraw1, gSurv0, gSurv1,
+  mustHold "2a.directFramesOk" directFramesOk &&
+  mustHold "2b.entrypointsFramesOk" entrypointsFramesOk &&
+  mustHold "2.replay"
+    (replayOk #[gScry0, gScry1, gScryDraw0, gScryDraw1, gSurv0, gSurv1,
       gMay0, gMay1, gOr0, gOr1, gUnless0, gUnless1,
       gChap0, gFra0, gFrc0])
 
@@ -1285,16 +1211,10 @@ end Phase31Item2EventAlignment
 /-! ### Phase 31 Item 3: Post-pause arrival logging order and departed-player `stillInGame` guards -/
 section Phase31Item3EventAlignment
 
-private def mustHold31i3 (label : String) (ok : Bool) : Bool :=
-  if ok then true else panic! s!"Phase31Item3EventAlignment failed: {label}"
-
-private def replayOk31i3 (gs : Array Game) : Bool :=
-  gs.all (fun g => Game.replayEvents g.events == g && allRulesEventsClassified g)
-
 #guard
   let p0 : PlayerId := ⟨0⟩
   let p1 : PlayerId := ⟨1⟩
-  let gBase := addPermanent (addPermanent afterDraw bear p0 p0) bear p1 p1
+  let gBase := addPermanent (addPermanent miniAfterDraw bear p0 p0) bear p1 p1
   let p0Hand0 := (gBase.player p0).hand[0]!
   let p0Hand1 := (gBase.player p0).hand[1]!
 
@@ -1321,21 +1241,15 @@ private def replayOk31i3 (gs : Array Game) : Bool :=
   let departedStillInGameOk :=
     #[gReqShuf, gExTopPlay, gEmpJace, gHandDisc, gSurvLoop].all (fun g => g.events.size == sIdx)
 
-  mustHold31i3 "3a.moveOrderPrevOk" moveOrderPrevOk &&
-  mustHold31i3 "3b.departedStillInGameOk" departedStillInGameOk &&
-  mustHold31i3 "3.replay"
-    (replayOk31i3 #[gMoved0, gLoopDone, gLeft])
+  mustHold "3a.moveOrderPrevOk" moveOrderPrevOk &&
+  mustHold "3b.departedStillInGameOk" departedStillInGameOk &&
+  mustHold "3.replay"
+    (replayOk #[gMoved0, gLoopDone, gLeft])
 
 end Phase31Item3EventAlignment
 
 /-! ### Phase 31 Item 4: CR 608.2h `.equalSourceToughness` LKI propagation and Layer 1–6 characteristic reads -/
 section Phase31Item4EventAlignment
-
-private def mustHold31i4 (label : String) (ok : Bool) : Bool :=
-  if ok then true else panic! s!"Phase31Item4EventAlignment failed: {label}"
-
-private def replayOk31i4 (gs : Array Game) : Bool :=
-  gs.all (fun g => Game.replayEvents g.events == g && allRulesEventsClassified g)
 
 #guard
   let p0 : PlayerId := ⟨0⟩
@@ -1349,7 +1263,7 @@ private def replayOk31i4 (gs : Array Game) : Bool :=
     power := some (.fixed 1)
     toughness := some (.fixed 5)
   }
-  let gWall0 := addPermanent afterDraw wallDef p0 p0
+  let gWall0 := addPermanent miniAfterDraw wallDef p0 p0
   let wallObj := (gWall0.permanentsOf p0).find? (·.name == "P31 Wall") |>.get!
   let wallSnap := gWall0.snapshot wallObj
   let (gWallGone, _) := gWall0.move wallObj.id (.graveyard p0) none (cause := some testCause)
@@ -1376,7 +1290,7 @@ private def replayOk31i4 (gs : Array Game) : Bool :=
     toughness := some (.fixed 1)
     staticAbilities := #[.powerPerCreatureAndPlaneswalkerCard]
   }
-  let gGy0 := insertObject (addPermanent afterDraw goyfDef p0 p0) relicDef p0 (.graveyard p0)
+  let gGy0 := insertObject (addPermanent miniAfterDraw goyfDef p0 p0) relicDef p0 (.graveyard p0)
   let relicGyId := (gGy0.player p0).graveyard.back!
   let goyfId := (gGy0.permanentsOf p0).find? (·.name == "P31 Goyf") |>.get!.id
   let gGyAsCreature :=
@@ -1393,26 +1307,20 @@ private def replayOk31i4 (gs : Array Game) : Bool :=
     gGyAsInstant.instantSorceryInGraveyard p0 == 1 &&
     gGyAsInstant.graveyardCardTypeCount == 1
 
-  mustHold31i4 "4a.lkiToughnessOk" lkiToughnessOk &&
-  mustHold31i4 "4b.layeredGyReadsOk" layeredGyReadsOk &&
-  mustHold31i4 "4.replay"
-    (replayOk31i4 #[gWallGone, gWallResolved, gGy0, gGyAsCreature, gGyAsInstant])
+  mustHold "4a.lkiToughnessOk" lkiToughnessOk &&
+  mustHold "4b.layeredGyReadsOk" layeredGyReadsOk &&
+  mustHold "4.replay"
+    (replayOk #[gWallGone, gWallResolved, gGy0, gGyAsCreature, gGyAsInstant])
 
 end Phase31Item4EventAlignment
 
 /-! ### Phase 32 Item 1: `ContinuationFrame` exit cleanup and game-over resolution teardown -/
 section Phase32Item1EventAlignment
 
-private def mustHold32i1 (label : String) (ok : Bool) : Bool :=
-  if ok then true else panic! s!"Phase32Item1EventAlignment failed: {label}"
-
-private def replayOk32i1 (gs : Array Game) : Bool :=
-  gs.all (fun g => Game.replayEvents g.events == g && allRulesEventsClassified g)
-
 #guard
   let p0 : PlayerId := ⟨0⟩
   let p1 : PlayerId := ⟨1⟩
-  let gBase := addPermanent (addPermanent afterDraw bear p0 p0) hero p1 p1
+  let gBase := addPermanent (addPermanent miniAfterDraw bear p0 p0) hero p1 p1
   let p0Bear := (gBase.permanentsOf p0).find? (·.name == bear.name) |>.get!
 
   -- 1a. `finishResolutionChoice` pops an empty `ContinuationFrame {}` pushed by `beginResolutionChoice`
@@ -1476,11 +1384,11 @@ private def replayOk32i1 (gs : Array Game) : Bool :=
     gAfterShuffleGain.continuations.isEmpty &&
     (gAfterShuffleGain.player p0).life == (gOneCardLib.player p0).life + 4
 
-  mustHold32i1 "1a.emptyFramePoppedBeforeTargetsOk" emptyFramePoppedBeforeTargetsOk &&
-  mustHold32i1 "1b.gameOverTeardownOk" gameOverTeardownOk &&
-  mustHold32i1 "1c.smallLibShuffleFrameOk" smallLibShuffleFrameOk &&
-  mustHold32i1 "1.replay"
-    (replayOk32i1 #[gHkStack, gHkChoseNet, gResolvingLethal, gFraGameOver, gPrioGameOver,
+  mustHold "1a.emptyFramePoppedBeforeTargetsOk" emptyFramePoppedBeforeTargetsOk &&
+  mustHold "1b.gameOverTeardownOk" gameOverTeardownOk &&
+  mustHold "1c.smallLibShuffleFrameOk" smallLibShuffleFrameOk &&
+  mustHold "1.replay"
+    (replayOk #[gHkStack, gHkChoseNet, gResolvingLethal, gFraGameOver, gPrioGameOver,
       gOneCardLib, gTwoCardWithForest, gAfterLandsGain, gAfterShuffleGain])
 
 end Phase32Item1EventAlignment
@@ -1488,17 +1396,11 @@ end Phase32Item1EventAlignment
 /-! ### Phase 32 Item 2: Stack-placed modal trigger prompt revalidation and unified `.restorePending` departed-player revalidation -/
 section Phase32Item2EventAlignment
 
-private def mustHold32i2 (label : String) (ok : Bool) : Bool :=
-  if ok then true else panic! s!"Phase32Item2EventAlignment failed: {label}"
-
-private def replayOk32i2 (gs : Array Game) : Bool :=
-  gs.all (fun g => Game.replayEvents g.events == g && allRulesEventsClassified g)
-
 #guard
   let p0 : PlayerId := ⟨0⟩
   let p1 : PlayerId := ⟨1⟩
   let p2 : PlayerId := ⟨2⟩
-  let g3 := afterDraw.change (.addPlayer { id := p2, name := "Liliana" })
+  let g3 := miniAfterDraw.change (.addPlayer { id := p2, name := "Liliana" })
   let gBase := addPermanent (addPermanent g3 bear p0 p0) hero p1 p1
   let p0Bear := (gBase.permanentsOf p0).find? (·.name == bear.name) |>.get!
 
@@ -1678,12 +1580,12 @@ private def replayOk32i2 (gs : Array Game) : Bool :=
     gRestorePreDeparted.log.back? == some s!"{(gLeftP1.player p1).name} declines (CR 800.4f)" &&
     gRestorePreDepartedAttackers.pending != .declareAttackers
 
-  mustHold32i2 "2a.upToModesLeaveOk" upToModesLeaveOk &&
-  mustHold32i2 "2b.hawkeyeLeaveOk" hawkeyeLeaveOk &&
-  mustHold32i2 "2c.stackHydeAndUnusedOk" stackHydeAndUnusedOk &&
-  mustHold32i2 "2d.unifiedRestorePendingOk" unifiedRestorePendingOk &&
-  mustHold32i2 "2.replay"
-    (replayOk32i2 #[gUpToReopen0, gUpToReopen1, gUpToLeaverConcede,
+  mustHold "2a.upToModesLeaveOk" upToModesLeaveOk &&
+  mustHold "2b.hawkeyeLeaveOk" hawkeyeLeaveOk &&
+  mustHold "2c.stackHydeAndUnusedOk" stackHydeAndUnusedOk &&
+  mustHold "2d.unifiedRestorePendingOk" unifiedRestorePendingOk &&
+  mustHold "2.replay"
+    (replayOk #[gUpToReopen0, gUpToReopen1, gUpToLeaverConcede,
       gUpToEmpty0, gUpToEmptyAfterLeave, gUpToChosen0, gUpToPicked0, gUpToChosenAfterLeave,
       gHkReopen0, gHkReopen1, gHkFin0, gHkPicked12, gHkAfterP1Leave, gHkNoneObj,
       gUnused0, gUnusedKeep, gUnusedGone, gHydeGone,
@@ -1695,17 +1597,11 @@ end Phase32Item2EventAlignment
 /-! ### Phase 32 Item 3: `redirectPendingAfterLeave` `q != p` `.mayCastExiledElseDamage` & object-referencing `ResolutionChoice` revalidation, and `stillInGame` entry guards -/
 section Phase32Item3EventAlignment
 
-private def mustHold32i3 (label : String) (ok : Bool) : Bool :=
-  if ok then true else panic! s!"Phase32Item3EventAlignment failed: {label}"
-
-private def replayOk32i3 (gs : Array Game) : Bool :=
-  gs.all (fun g => Game.replayEvents g.events == g && allRulesEventsClassified g)
-
 #guard
   let p0 : PlayerId := ⟨0⟩
   let p1 : PlayerId := ⟨1⟩
   let p2 : PlayerId := ⟨2⟩
-  let g3 := afterDraw.change (.addPlayer { id := p2, name := "Liliana" })
+  let g3 := miniAfterDraw.change (.addPlayer { id := p2, name := "Liliana" })
   let dfcDef : CardDef := { bear with name := "P32 DFC", otherFace := some { hero with name := "P32 Back" } }
   let gBase :=
     addPermanent
@@ -1810,23 +1706,17 @@ private def replayOk32i3 (gs : Array Game) : Bool :=
     gSacCr.events.size == sIdx && gSacCr.pending == .none &&
     noRulesChange gSacGreatest
 
-  mustHold32i3 "3a.mayCastExiledLeaveOk" mayCastExiledLeaveOk &&
-  mustHold32i3 "3b.objFraChoicesLeaveOk" objFraChoicesLeaveOk &&
-  mustHold32i3 "3c.stillInGameGuardsOk" stillInGameGuardsOk &&
-  mustHold32i3 "3.replay"
-    (replayOk32i3 #[gCastExP1Card, gCastExP0Card, gCastExSelfLeave,
+  mustHold "3a.mayCastExiledLeaveOk" mayCastExiledLeaveOk &&
+  mustHold "3b.objFraChoicesLeaveOk" objFraChoicesLeaveOk &&
+  mustHold "3c.stillInGameGuardsOk" stillInGameGuardsOk &&
+  mustHold "3.replay"
+    (replayOk #[gCastExP1Card, gCastExP0Card, gCastExSelfLeave,
       gTopBot, gChooseKw, gBecomePT, gPlusOne, gMoveAll, gTapSrc, gNickFury, gNickFuryTwoRest, gLeft])
 
 end Phase32Item3EventAlignment
 
 /-! ### Phase 33 Item 1: Game-over active-resolution teardown, ward `outerCont?` ordering, `Core.clearMay`, and `redirectPendingAfterLeave` scratch cleanup -/
 section Phase33Item1EventAlignment
-
-private def mustHold33i1 (label : String) (ok : Bool) : Bool :=
-  if ok then true else panic! s!"Phase33Item1EventAlignment failed: {label}"
-
-private def replayOk33i1 (gs : Array Game) : Bool :=
-  gs.all (fun g => Game.replayEvents g.events == g && allRulesEventsClassified g)
 
 private def mustApply33i1 (g : Game) (p : PlayerId) (a : Action) : Game :=
   match g.apply p a with
@@ -1837,8 +1727,8 @@ private def mustApply33i1 (g : Game) (p : PlayerId) (a : Action) : Game :=
   let p0 : PlayerId := ⟨0⟩
   let p1 : PlayerId := ⟨1⟩
   let p2 : PlayerId := ⟨2⟩
-  let g3 := afterDraw.change (.addPlayer { id := p2, name := "Liliana" })
-  let gBase := addPermanent (addPermanent afterDraw bear p0 p0) hero p1 p1
+  let g3 := miniAfterDraw.change (.addPlayer { id := p2, name := "Liliana" })
+  let gBase := addPermanent (addPermanent miniAfterDraw bear p0 p0) hero p1 p1
   let p0Bear := (gBase.permanentsOf p0).find? (·.name == bear.name) |>.get!
   let g3Base := addPermanent (addPermanent (addPermanent g3 bear p0 p0) hero p1 p1) bear p2 p2
   let p1Hero3 := (g3Base.permanentsOf p1).find? (·.name == hero.name) |>.get!
@@ -1994,12 +1884,12 @@ private def mustApply33i1 (g : Game) (p : PlayerId) (a : Action) : Game :=
     gSearchTargetLeaves.continuations.isEmpty &&
     gSearchOtherLeaves.pending == .resolutionChoice p0 (.maySearchLibrary #[p0TopId] 1 .hand none "a card")
 
-  mustHold33i1 "1a.gameOverTeardownOk" gameOverTeardownOk &&
-  mustHold33i1 "1b.emptyTopFrameOk" emptyTopFrameOk &&
-  mustHold33i1 "1c.wardOuterOrderOk" wardOuterOrderOk &&
-  mustHold33i1 "1d.mayAndScratchCleanupOk" mayAndScratchCleanupOk &&
-  mustHold33i1 "1.replay"
-    (replayOk33i1 #[gConcedeOver, gReceivePrioEntryOver, gReceivePrioSbaOver, gFinishConcedeOver, gConcedeLoopOver,
+  mustHold "1a.gameOverTeardownOk" gameOverTeardownOk &&
+  mustHold "1b.emptyTopFrameOk" emptyTopFrameOk &&
+  mustHold "1c.wardOuterOrderOk" wardOuterOrderOk &&
+  mustHold "1d.mayAndScratchCleanupOk" mayAndScratchCleanupOk &&
+  mustHold "1.replay"
+    (replayOk #[gConcedeOver, gReceivePrioEntryOver, gReceivePrioSbaOver, gFinishConcedeOver, gConcedeLoopOver,
       gHostRandomOver, gEmptyFrameBeforeTargets, gRestoreFraPushesFrame,
       gWardPaidMana, gWardPaidSac, gBeginMayAfterStale, gMayTargetGone,
       gMayIfYouDont, gChooseCardsLeave, gOrderBotSingle, gSearchTargetLeaves, gSearchOtherLeaves])
@@ -2008,12 +1898,6 @@ end Phase33Item1EventAlignment
 
 /-! ### Phase 33 Item 2: Modal `chosen` revalidation & departed-seat guards in `runPostStep`, and `.restorePending` cost/2HG-combat/`.unlessPays` completion -/
 section Phase33Item2EventAlignment
-
-private def mustHold33i2 (label : String) (ok : Bool) : Bool :=
-  if ok then true else panic! s!"Phase33Item2EventAlignment failed: {label}"
-
-private def replayOk33i2 (gs : Array Game) : Bool :=
-  gs.all (fun g => Game.replayEvents g.events == g && allRulesEventsClassified g)
 
 private def mustApply33i2 (g : Game) (p : PlayerId) (a : Action) : Game :=
   match g.apply p a with
@@ -2024,7 +1908,7 @@ private def mustApply33i2 (g : Game) (p : PlayerId) (a : Action) : Game :=
   let p0 : PlayerId := ⟨0⟩
   let p1 : PlayerId := ⟨1⟩
   let p2 : PlayerId := ⟨2⟩
-  let g3 := afterDraw.change (.addPlayer { id := p2, name := "Liliana" })
+  let g3 := miniAfterDraw.change (.addPlayer { id := p2, name := "Liliana" })
   let gBase := addPermanent (addPermanent g3 bear p0 p0) hero p1 p1
   let p0Bear := (gBase.permanentsOf p0).find? (·.name == bear.name) |>.get!
 
@@ -2377,13 +2261,13 @@ private def mustApply33i2 (g : Game) (p : PlayerId) (a : Action) : Game :=
     gUnlessRestored.currentInterpWait?.isNone &&
     (gUnlessRestored.player p0).life == p0LifeBefore + 3
 
-  mustHold33i2 "2a.departedSeatGuardsOk" departedSeatGuardsOk &&
-  mustHold33i2 "2b.modalSpellClearedOk" modalSpellClearedOk &&
-  mustHold33i2 "2b.trigModesRevalOk" trigModesRevalOk &&
-  mustHold33i2 "2b.upToAndHkFilterOk" upToAndHkFilterOk &&
-  mustHold33i2 "2c.restorePendingCompleteOk" restorePendingCompleteOk &&
-  mustHold33i2 "2.replay"
-    (replayOk33i2 #[gLeftP1, gP0TrigAwaiting, gTargetPostDeparted, gTargetPostWrongSeat,
+  mustHold "2a.departedSeatGuardsOk" departedSeatGuardsOk &&
+  mustHold "2b.modalSpellClearedOk" modalSpellClearedOk &&
+  mustHold "2b.trigModesRevalOk" trigModesRevalOk &&
+  mustHold "2b.upToAndHkFilterOk" upToAndHkFilterOk &&
+  mustHold "2c.restorePendingCompleteOk" restorePendingCompleteOk &&
+  mustHold "2.replay"
+    (replayOk #[gLeftP1, gP0TrigAwaiting, gTargetPostDeparted, gTargetPostWrongSeat,
       gTargetOtherPropLive, gTargetOwnPropGone, gTargetOtherPropGone,
       gTargetOwnSeatWithTrig, gTargetOwnSeatAnnounced,
       gTargetOwnP2SeatWithTrig, gTargetOwnP2SeatAnnounced,
@@ -2404,12 +2288,6 @@ end Phase33Item2EventAlignment
 /-! ### Phase 33 Item 3: `redirectPendingAfterLeave` `q != p` proposal-cost, `.mayAttachEquipment`, `.payWard`, staged-retarget, and `--norandom` `AfterRandom` revalidation -/
 section Phase33Item3EventAlignment
 
-private def mustHold33i3 (label : String) (ok : Bool) : Bool :=
-  if ok then true else panic! s!"Phase33Item3EventAlignment failed: {label}"
-
-private def replayOk33i3 (gs : Array Game) : Bool :=
-  gs.all (fun g => Game.replayEvents g.events == g && allRulesEventsClassified g)
-
 private def mustApply33i3 (g : Game) (p : PlayerId) (a : Action) : Game :=
   match g.apply p a with
   | .ok g' => g'
@@ -2419,7 +2297,7 @@ private def mustApply33i3 (g : Game) (p : PlayerId) (a : Action) : Game :=
   let p0 : PlayerId := ⟨0⟩
   let p1 : PlayerId := ⟨1⟩
   let p2 : PlayerId := ⟨2⟩
-  let g3 := afterDraw.change (.addPlayer { id := p2, name := "Liliana" })
+  let g3 := miniAfterDraw.change (.addPlayer { id := p2, name := "Liliana" })
   let gBase := addPermanent (addPermanent (addPermanent g3 bear p0 p0) hero p1 p1) bear p2 p2
   let p0Bear := (gBase.permanentsOf p0).find? (·.name == bear.name) |>.get!
   let p1Hero := (gBase.permanentsOf p1).find? (·.name == hero.name) |>.get!
@@ -2622,11 +2500,11 @@ private def mustApply33i3 (g : Game) (p : PlayerId) (a : Action) : Game :=
     !(gRevealFiltered.player p0).library.contains p1LibTop &&
     gOrderOutside.rawActor == some p2
 
-  mustHold33i3 "3a.proposalCostLeaveOk" proposalCostLeaveOk &&
-  mustHold33i3 "3b.equipWardAndRetargetOk" equipWardAndRetargetOk &&
-  mustHold33i3 "3c.norandomRevalOk" norandomRevalOk &&
-  mustHold33i3 "3.replay"
-    (replayOk33i3 #[gCrewStolen, gCrewStolenAfterLeave, gCrewCkptAfterLeave, gCrewSeqTail, gCrewOwn, gCrewOwnAfterLeave,
+  mustHold "3a.proposalCostLeaveOk" proposalCostLeaveOk &&
+  mustHold "3b.equipWardAndRetargetOk" equipWardAndRetargetOk &&
+  mustHold "3c.norandomRevalOk" norandomRevalOk &&
+  mustHold "3.replay"
+    (replayOk #[gCrewStolen, gCrewStolenAfterLeave, gCrewCkptAfterLeave, gCrewSeqTail, gCrewOwn, gCrewOwnAfterLeave,
       gEquipStolenGone, gEquipOwnKept, gWardSpellGone, gWardPartialUnpayable,
       gTwinOnStack, gRetargetAfterLeave, gCopySlotAfterLeave,
       gShufRunAfter, gFinishGainSurviving, gPostRunGainSurviving, gPostRunGainDeparted,
@@ -2637,12 +2515,6 @@ end Phase33Item3EventAlignment
 /-! ### Phase 33 Item 4: `stillInGame` guards (`playerCanBeTargetedBy`, `emptyManaPools`, `finishProliferate`, `canPayLife`) and Layer 1 `g.name` / `originalSnapshot.name` reads -/
 section Phase33Item4EventAlignment
 
-private def mustHold33i4 (label : String) (ok : Bool) : Bool :=
-  if ok then true else panic! s!"Phase33Item4EventAlignment failed: {label}"
-
-private def replayOk33i4 (gs : Array Game) : Bool :=
-  gs.all (fun g => Game.replayEvents g.events == g && allRulesEventsClassified g)
-
 private def mustApply33i4 (g : Game) (p : PlayerId) (a : Action) : Game :=
   match g.apply p a with
   | .ok g' => g'
@@ -2652,7 +2524,7 @@ private def mustApply33i4 (g : Game) (p : PlayerId) (a : Action) : Game :=
   let p0 : PlayerId := ⟨0⟩
   let p1 : PlayerId := ⟨1⟩
   let p2 : PlayerId := ⟨2⟩
-  let g3 := afterDraw.change (.addPlayer { id := p2, name := "Liliana" })
+  let g3 := miniAfterDraw.change (.addPlayer { id := p2, name := "Liliana" })
   let gBase := addPermanent (addPermanent (addPermanent g3 bear p0 p0) forest p1 p1) bear p2 p2
 
   -- 4a. `g.stillInGame` guards in `playerCanBeTargetedBy`, `playerLeavesGameCore` + `emptyManaPools`,
@@ -2779,10 +2651,10 @@ private def mustApply33i4 (g : Game) (p : PlayerId) (a : Action) : Game :=
     gAfterSba.log.any (· == "Cloned Illusion ceases to exist (token left the battlefield)") &&
     gZemoActivated.log.any (fun s => mentions s "Cloned Zemo")
 
-  mustHold33i4 "4a.stillInGameChecksOk" stillInGameChecksOk &&
-  mustHold33i4 "4b.layeredNameReadsOk" layeredNameReadsOk &&
-  mustHold33i4 "4.replay"
-    (replayOk33i4 #[gP1WithMana, gP1Departed, gAfterEmptyPools, gProlifLoopSkips,
+  mustHold "4a.stillInGameChecksOk" stillInGameChecksOk &&
+  mustHold "4b.layeredNameReadsOk" layeredNameReadsOk &&
+  mustHold "4.replay"
+    (replayOk #[gP1WithMana, gP1Departed, gAfterEmptyPools, gProlifLoopSkips,
       gGySphinx, gSrcCopied, gDiscRevealed, gMilled, gMovedToHand, gAfterSba, gZemoActivated])
 
 end Phase33Item4EventAlignment
@@ -2790,17 +2662,11 @@ end Phase33Item4EventAlignment
 /-! ### Phase 34 Item 1: `reverseToProposalCheckpointCore?` non-proposal modal trigger preservation, `finishResolutionChoice` / `finishAndGrantPriority` / `afterWardResolved` proposal reversal & `interpWait?` ordering -/
 section Phase34Item1EventAlignment
 
-private def mustHold34i1 (label : String) (ok : Bool) : Bool :=
-  if ok then true else panic! s!"Phase34Item1EventAlignment failed: {label}"
-
-private def replayOk34i1 (gs : Array Game) : Bool :=
-  gs.all (fun g => Game.replayEvents g.events == g && allRulesEventsClassified g)
-
 #guard
   let p0 : PlayerId := ⟨0⟩
   let p1 : PlayerId := ⟨1⟩
   let p2 : PlayerId := ⟨2⟩
-  let g3 := afterDraw.change (.addPlayer { id := p2, name := "Liliana" })
+  let g3 := miniAfterDraw.change (.addPlayer { id := p2, name := "Liliana" })
   let gBase :=
     addPermanent
       (addPermanent
@@ -2850,13 +2716,13 @@ private def replayOk34i1 (gs : Array Game) : Bool :=
       | .rules (.triggerQueue (.modeChosen src m lt)) => src == p0Bear.id && m == 1 && lt
       | _ => false
   let checkpointPreservationOk :=
-    mustHold34i1 "1a.propNone" gReversedModal.proposedSpell.isNone &&
-    mustHold34i1 "1a.handBolt" ((gReversedModal.player p0).hand.contains handBoltId) &&
-    mustHold34i1 "1a.modalOnStack" (gReversedModal.stack.any (·.objectId == modalTrigId)) &&
-    mustHold34i1 "1a.modalAbEff" ((gReversedModal.object! modalTrigId).abilityEffect == some (Effect.gainLife 2)) &&
-    mustHold34i1 "1a.modeChosenEv" hasModeChosenEvent &&
-    mustHold34i1 "1a.noLegalRemoved" (!gReversedModal.stack.any (·.objectId == noLegalTrigId)) &&
-    mustHold34i1 "1a.noLegalGone" (gReversedModal.findObject? noLegalTrigId).isNone
+    mustHold "1a.propNone" gReversedModal.proposedSpell.isNone &&
+    mustHold "1a.handBolt" ((gReversedModal.player p0).hand.contains handBoltId) &&
+    mustHold "1a.modalOnStack" (gReversedModal.stack.any (·.objectId == modalTrigId)) &&
+    mustHold "1a.modalAbEff" ((gReversedModal.object! modalTrigId).abilityEffect == some (Effect.gainLife 2)) &&
+    mustHold "1a.modeChosenEv" hasModeChosenEvent &&
+    mustHold "1a.noLegalRemoved" (!gReversedModal.stack.any (·.objectId == noLegalTrigId)) &&
+    mustHold "1a.noLegalGone" (gReversedModal.findObject? noLegalTrigId).isNone
 
   let gCp0 := gBase.change .saveProposalCheckpoint
   let (gCp1, stackBoltId) := gCp0.move handBoltId .stack (some p0) (cause := some testCause)
@@ -2965,11 +2831,11 @@ private def replayOk34i1 (gs : Array Game) : Bool :=
     gWardTrigSeqResume.continuations.isEmpty &&
     (gBase.object! p1Hero.id).zone == .battlefield
 
-  mustHold34i1 "1a.checkpointPreservationOk" checkpointPreservationOk &&
-  mustHold34i1 "1b.finishFraAndGrantOk" finishFraAndGrantOk &&
-  mustHold34i1 "1c.afterWardOk" afterWardOk &&
-  mustHold34i1 "1.replay"
-    (replayOk34i1 #[gWithBothModalTrigs, gReversedModal, gFinishFraOver, gFinishGrantOver,
+  mustHold "1a.checkpointPreservationOk" checkpointPreservationOk &&
+  mustHold "1b.finishFraAndGrantOk" finishFraAndGrantOk &&
+  mustHold "1c.afterWardOk" afterWardOk &&
+  mustHold "1.replay"
+    (replayOk #[gWithBothModalTrigs, gReversedModal, gFinishFraOver, gFinishGrantOver,
       gFraPromptsTarg, gGrantPromptsTarg, gFraRevVanished, gGrantRevVanished, gLivePropGrant,
       gWardOver, gWardLiveProp, gWardVanishedProp, gWardMayResume, gWardTrigSeqResume])
 
@@ -2978,17 +2844,11 @@ end Phase34Item1EventAlignment
 /-! ### Phase 34 Item 2: `proposalCostPromptStillPayable`, `.restorePending` departed-seat ordering, and `.resume*AfterLeave` game-over / vanished-proposal guards -/
 section Phase34Item2EventAlignment
 
-private def mustHold34i2 (label : String) (ok : Bool) : Bool :=
-  if ok then true else panic! s!"Phase34Item2EventAlignment failed: {label}"
-
-private def replayOk34i2 (gs : Array Game) : Bool :=
-  gs.all (fun g => Game.replayEvents g.events == g && allRulesEventsClassified g)
-
 #guard
   let p0 : PlayerId := ⟨0⟩
   let p1 : PlayerId := ⟨1⟩
   let p2 : PlayerId := ⟨2⟩
-  let g3 := afterDraw.change (.addPlayer { id := p2, name := "Liliana" })
+  let g3 := miniAfterDraw.change (.addPlayer { id := p2, name := "Liliana" })
   let gBase :=
     addPermanent
       (addPermanent (insertObject g3 bear p0 (.hand p0)) bear p0 p0)
@@ -3087,21 +2947,21 @@ private def replayOk34i2 (gs : Array Game) : Bool :=
   let gVanishedCostPost := gVanishedProp.runPostStep (.resumeProposalCostAfterLeave p0 (.discardForAdditionalCost p0))
 
   let resumePostStepsOk :=
-    mustHold34i2 "2c.overPostSteps"
+    mustHold "2c.overPostSteps"
       ((#[gOverModePost, gOverTargPost, gOverTrigModePost, gOverUpToModePost, gOverHkModePost, gOverCostPost]).all
         (fun g => g.over && g.proposedSpell.isNone && (g.player p0).hand.contains handBoltId)) &&
-    mustHold34i2 "2c.departedTrigModes"
+    mustHold "2c.departedTrigModes"
       ((#[gDepartedTrigModes, gDepartedUpToModes, gDepartedHkModes]).all
         (fun g => g.pending == .none && g.continuations.isEmpty && g == gP1TrigLeft.finishResolutionChoice)) &&
-    mustHold34i2 "2c.vanishedPostSteps"
+    mustHold "2c.vanishedPostSteps"
       ((#[gVanishedModePost, gVanishedTargPost, gVanishedCostPost]).all
         (fun g => g.proposedSpell.isNone && (g.player p0).hand.contains handBoltId))
 
-  mustHold34i2 "2a.proposalCostPayableOk" proposalCostPayableOk &&
-  mustHold34i2 "2b.departedSeatOrderOk" departedSeatOrderOk &&
-  mustHold34i2 "2c.resumePostStepsOk" resumePostStepsOk &&
-  mustHold34i2 "2.replay"
-    (replayOk34i2 #[gLiveProp, gOverLiveProp, gOverProp, gVanishedProp, gRestoreVanishedCost, gRestoreDepartedSeat,
+  mustHold "2a.proposalCostPayableOk" proposalCostPayableOk &&
+  mustHold "2b.departedSeatOrderOk" departedSeatOrderOk &&
+  mustHold "2c.resumePostStepsOk" resumePostStepsOk &&
+  mustHold "2.replay"
+    (replayOk #[gLiveProp, gOverLiveProp, gOverProp, gVanishedProp, gRestoreVanishedCost, gRestoreDepartedSeat,
       gOverModePost, gOverTargPost, gOverTrigModePost, gOverUpToModePost, gOverHkModePost, gOverCostPost,
       gDepartedTrigModes, gDepartedUpToModes, gDepartedHkModes,
       gVanishedModePost, gVanishedTargPost, gVanishedCostPost])
@@ -3111,17 +2971,11 @@ end Phase34Item2EventAlignment
 /-! ### Phase 34 Item 3: `sourceStillPayable` (`removePlusOneX`), `isProposalAbortedByLeave` (`sourceId`), and `redirectPendingAfterLeave` cleanup -/
 section Phase34Item3EventAlignment
 
-private def mustHold34i3 (label : String) (ok : Bool) : Bool :=
-  if ok then true else panic! s!"Phase34Item3EventAlignment failed: {label}"
-
-private def replayOk34i3 (gs : Array Game) : Bool :=
-  gs.all (fun g => Game.replayEvents g.events == g && allRulesEventsClassified g)
-
 #guard
   let p0 : PlayerId := ⟨0⟩
   let p1 : PlayerId := ⟨1⟩
   let p2 : PlayerId := ⟨2⟩
-  let g3 := afterDraw.change (.addPlayer { id := p2, name := "Liliana" })
+  let g3 := miniAfterDraw.change (.addPlayer { id := p2, name := "Liliana" })
   let gBase :=
     addPermanent
       (addPermanent
@@ -3449,35 +3303,35 @@ private def replayOk34i3 (gs : Array Game) : Bool :=
     ((gBase.change (.pushContinuationFrame {})).change (.pending (.mayPutArtifactFromHand p1 (some p0Bear.id)))).concede p1
 
   let redirectCleanupOk :=
-    mustHold34i3 "3b.payOrCounterP1" (gPayOrCounterP1Leaves.pending == .none &&
+    mustHold "3b.payOrCounterP1" (gPayOrCounterP1Leaves.pending == .none &&
       (gPayOrCounterP1Leaves.player p0).graveyard.size == 1) &&
-    mustHold34i3 "3b.payOrCounterSpellGone" (gPayOrCounterSpellGone.pending == .none &&
+    mustHold "3b.payOrCounterSpellGone" (gPayOrCounterSpellGone.pending == .none &&
       gPayOrCounterSpellGone.continuations.isEmpty) &&
-    mustHold34i3 "3b.payOrCounterInsteadIllegal" (gPayOrCounterInsteadIllegal.pending == .none &&
+    mustHold "3b.payOrCounterInsteadIllegal" (gPayOrCounterInsteadIllegal.pending == .none &&
       gPayOrCounterInsteadIllegal.continuations.isEmpty) &&
-    mustHold34i3 "3b.copiesFreeP1" (gCopiesFreeP1Leaves.pending == .none &&
+    mustHold "3b.copiesFreeP1" (gCopiesFreeP1Leaves.pending == .none &&
       (gCopiesFreeP1Leaves.findObject? exCopyId1).isNone &&
       gCopiesFreeP1Leaves.continuations.isEmpty) &&
-    mustHold34i3 "3b.copiesFreeUnpayable" (gCopiesFreeUnpayable.pending == .none &&
+    mustHold "3b.copiesFreeUnpayable" (gCopiesFreeUnpayable.pending == .none &&
       (gCopiesFreeUnpayable.findObject? exCopyId1).isNone &&
       gCopiesFreeUnpayable.continuations.isEmpty) &&
-    mustHold34i3 "3b.mayCastCopyP1" (gMayCastCopyP1Leaves.pending == .none &&
+    mustHold "3b.mayCastCopyP1" (gMayCastCopyP1Leaves.pending == .none &&
       (gMayCastCopyP1Leaves.findObject? exCopyId1).isNone &&
       gMayCastCopyP1Leaves.log.any (·.endsWith "ceases to exist")) &&
-    mustHold34i3 "3b.mayCastCopyGone" (gMayCastCopyGone.pending == .none &&
+    mustHold "3b.mayCastCopyGone" (gMayCastCopyGone.pending == .none &&
       gMayCastCopyGone.continuations.isEmpty) &&
-    mustHold34i3 "3b.cascadeCardGone" (gCascadeCardGone.pending == .none &&
+    mustHold "3b.cascadeCardGone" (gCascadeCardGone.pending == .none &&
       (gCascadeCardGone.findObject? exOtherId).isNone &&
       (gCascadeCardGone.player p0).library.size == (gCasc0.player p0).library.size + 1 &&
       gCascadeCardGone.continuations.isEmpty) &&
-    mustHold34i3 "3b.trigOrP1" (gTrigOrP1Leaves.pending == .none && gTrigOrP1Leaves.continuations.isEmpty) &&
-    mustHold34i3 "3b.tapHumansP1" (gTapHumansP1Leaves.pending == .none && gTapHumansP1Leaves.continuations.isEmpty) &&
-    mustHold34i3 "3b.putArtP1" (gPutArtP1Leaves.pending == .none && gPutArtP1Leaves.continuations.isEmpty)
+    mustHold "3b.trigOrP1" (gTrigOrP1Leaves.pending == .none && gTrigOrP1Leaves.continuations.isEmpty) &&
+    mustHold "3b.tapHumansP1" (gTapHumansP1Leaves.pending == .none && gTapHumansP1Leaves.continuations.isEmpty) &&
+    mustHold "3b.putArtP1" (gPutArtP1Leaves.pending == .none && gPutArtP1Leaves.continuations.isEmpty)
 
-  mustHold34i3 "3a.sourceAndLeaveAbortOk" sourceAndLeaveAbortOk &&
-  mustHold34i3 "3b.redirectCleanupOk" redirectCleanupOk &&
-  mustHold34i3 "3.replay"
-    (replayOk34i3 #[gBear1Counter, gBear2Counters, gBearStolen, gChooseXAfterP1Leave,
+  mustHold "3a.sourceAndLeaveAbortOk" sourceAndLeaveAbortOk &&
+  mustHold "3b.redirectCleanupOk" redirectCleanupOk &&
+  mustHold "3.replay"
+    (replayOk #[gBear1Counter, gBear2Counters, gBearStolen, gChooseXAfterP1Leave,
       gChooseXWithOuterAfterLeave, gStolenLeaveCore, gStolenDeferredRewound,
       gTapPaidAfterUnrelatedRestore,
       gPayOrCounterP1Leaves, gPayOrCounterSpellGone, gPayOrCounterInsteadIllegal,
@@ -3489,17 +3343,11 @@ end Phase34Item3EventAlignment
 /-! ### Phase 34 Item 4: `stillInGame` guards (`addManaUnits`, `addManaLogged`, `temptWithTheRing`, `createCommandObject`, `.emblemCastSpellDamage`, `.elspethEmblem`, `registerDelayedTrigger`, `setPlayerControl`, `shuffleThen`, `.fblthpSearch`) and Layer 1–6 characteristic queries (`Interpreter`, `Turns`, `SpellResolution`) -/
 section Phase34Item4EventAlignment
 
-private def mustHold34i4 (label : String) (ok : Bool) : Bool :=
-  if ok then true else panic! s!"Phase34Item4EventAlignment failed: {label}"
-
-private def replayOk34i4 (gs : Array Game) : Bool :=
-  gs.all (fun g => Game.replayEvents g.events == g && allRulesEventsClassified g)
-
 #guard
   let p0 : PlayerId := ⟨0⟩
   let p1 : PlayerId := ⟨1⟩
   let p2 : PlayerId := ⟨2⟩
-  let g3 := afterDraw.change (.addPlayer { id := p2, name := "Liliana" })
+  let g3 := miniAfterDraw.change (.addPlayer { id := p2, name := "Liliana" })
   let gBase := addPermanent (addPermanent g3 bear p0 p0) bear p2 p2
   let p0Bear := (gBase.permanentsOf p0)[0]!
   let gLeftP1 := gBase.concede p1
@@ -3530,18 +3378,18 @@ private def replayOk34i4 (gs : Array Game) : Bool :=
     gLeftP1.applyAbilityEffect p1 fblthpKnowsTheWay.triggeredAbilities[0]!.effect #[] (some p0Bear.id)
 
   let stillInGameGuardsOk :=
-    mustHold34i4 "4a.addMana" (gAddManaDead == gLeftP1) &&
-    mustHold34i4 "4a.addManaLogged" (gAddManaLoggedDead == gLeftP1) &&
-    mustHold34i4 "4a.tempt" (gTemptDead == gLeftP1) &&
-    mustHold34i4 "4a.cmdObj" (gCmdObjDead == gLeftP1) &&
-    mustHold34i4 "4a.chandra" (gChandraEmblemDead.objects == gLeftP1.objects && gChandraEmblemDead.log == gLeftP1.log && gChandraEmblemDead.pending == .none) &&
-    mustHold34i4 "4a.elspeth" (gElspethEmblemDead.objects == gLeftP1.objects && gElspethEmblemDead.log == gLeftP1.log) &&
-    mustHold34i4 "4a.delayTrig" (gDelayTrigDead == gLeftP1) &&
-    mustHold34i4 "4a.ctrlTarget" (gCtrlTargetDead == gLeftP1) &&
-    mustHold34i4 "4a.ctrlBy" (gCtrlByDead == gLeftP1) &&
-    mustHold34i4 "4a.shufflePending" (gShuffleThenDead.pending == .none) &&
-    mustHold34i4 "4a.shuffleLife" ((gShuffleThenDead.player p0).life == p0LifeBeforeShufDead + 3) &&
-    mustHold34i4 "4a.fblthp" (gFblthpDead.objects == gLeftP1.objects && gFblthpDead.log == gLeftP1.log && gFblthpDead.pending == .none)
+    mustHold "4a.addMana" (gAddManaDead == gLeftP1) &&
+    mustHold "4a.addManaLogged" (gAddManaLoggedDead == gLeftP1) &&
+    mustHold "4a.tempt" (gTemptDead == gLeftP1) &&
+    mustHold "4a.cmdObj" (gCmdObjDead == gLeftP1) &&
+    mustHold "4a.chandra" (gChandraEmblemDead.objects == gLeftP1.objects && gChandraEmblemDead.log == gLeftP1.log && gChandraEmblemDead.pending == .none) &&
+    mustHold "4a.elspeth" (gElspethEmblemDead.objects == gLeftP1.objects && gElspethEmblemDead.log == gLeftP1.log) &&
+    mustHold "4a.delayTrig" (gDelayTrigDead == gLeftP1) &&
+    mustHold "4a.ctrlTarget" (gCtrlTargetDead == gLeftP1) &&
+    mustHold "4a.ctrlBy" (gCtrlByDead == gLeftP1) &&
+    mustHold "4a.shufflePending" (gShuffleThenDead.pending == .none) &&
+    mustHold "4a.shuffleLife" ((gShuffleThenDead.player p0).life == p0LifeBeforeShufDead + 3) &&
+    mustHold "4a.fblthp" (gFblthpDead.objects == gLeftP1.objects && gFblthpDead.log == gLeftP1.log && gFblthpDead.pending == .none)
 
   -- 4b. Layer 1–6 characteristic queries in `Interpreter`, `Turns`, and `SpellResolution`:
   -- (i) `Interpreter` Fblthp distinct-name search: checks `g.hasSupertype o .basic && g.isLand o`:
@@ -3565,7 +3413,7 @@ private def replayOk34i4 (gs : Array Game) : Bool :=
       else g
     | _ => g
   let fblthpLayeredOk :=
-    mustHold34i4 "4b.fblthp" ((gFblthp1.followMovedToZone? targetLibId (· == .hand p0)).isSome)
+    mustHold "4b.fblthp" ((gFblthp1.followMovedToZone? targetLibId (· == .hand p0)).isSome)
 
   -- (ii) `Turns.expireEffectsByDuration`: logs `{acc.name o} is no longer a copy of {printed.name}`
   --      using the remaining Layer 1 name (`"Indefinite Clone"`) after the `.untilEndOfTurn` copy expires:
@@ -3577,7 +3425,7 @@ private def replayOk34i4 (gs : Array Game) : Bool :=
       (cause := some testCause)
   let gExpired := gExpire0.expireEffectsByDuration (fun _ d => d == .untilEndOfTurn) (some testCause)
   let expireLogOk :=
-    mustHold34i4 "4b.expire"
+    mustHold "4b.expire"
       (gExpired.log.any (· == "Indefinite Clone is no longer a copy of EOT Clone"))
 
   -- (iii) `Turns.discardCleanupIds`: logs `g.name card` (`"Cloned Cleanup Card"`) when discarding:
@@ -3586,7 +3434,7 @@ private def replayOk34i4 (gs : Array Game) : Bool :=
   let gCleanup0 := gBase.createEffect (ContinuousEffectSpec.copy p0HandId cloneCleanupDef) (cause := some testCause)
   let gCleanedUp := gCleanup0.discardCleanupIds p0 #[p0HandId]
   let cleanupLogOk :=
-    mustHold34i4 "4b.cleanup"
+    mustHold "4b.cleanup"
       (gCleanedUp.log.any (·.endsWith "discards Cloned Cleanup Card (cleanup)"))
 
   -- (iv) `SpellResolution.resolveTop`: resolves a cloned stack ability whose Layer 1 name is
@@ -3604,7 +3452,7 @@ private def replayOk34i4 (gs : Array Game) : Bool :=
     gTrigStack0.createEffect (ContinuousEffectSpec.copy stackTrigId cloneAbDef) (cause := some testCause)
   let gTrigResolving := gTrigCopied.resolveTop
   let resolveTopSrcNameOk :=
-    mustHold34i4 "4b.resolveTop"
+    mustHold "4b.resolveTop"
       (gTrigCopied.name (gTrigCopied.object! stackTrigId) == "Cloned Trigger Source's ability" &&
        gTrigResolving.pending == .mayResolve p0 &&
        gTrigResolving.currentInterpWait?.isSome)
@@ -3612,28 +3460,22 @@ private def replayOk34i4 (gs : Array Game) : Bool :=
   let layeredQueriesOk :=
     fblthpLayeredOk && expireLogOk && cleanupLogOk && resolveTopSrcNameOk
 
-  mustHold34i4 "4a.stillInGameGuardsOk" stillInGameGuardsOk &&
-  mustHold34i4 "4b.layeredQueriesOk" layeredQueriesOk &&
-  mustHold34i4 "4.replay"
-    (replayOk34i4 #[gLeftP1, gShuffleThenDead, gFblthp1, gExpired, gCleanedUp, gTrigResolving])
+  mustHold "4a.stillInGameGuardsOk" stillInGameGuardsOk &&
+  mustHold "4b.layeredQueriesOk" layeredQueriesOk &&
+  mustHold "4.replay"
+    (replayOk #[gLeftP1, gShuffleThenDead, gFblthp1, gExpired, gCleanedUp, gTrigResolving])
 
 end Phase34Item4EventAlignment
 
 /-! ### Phase 35 Item 1: Preserve `proposalCheckpoint` resolution continuations across multi-player departures when an earlier non-aborting departure precedes an aborting departure -/
 section Phase35Item1EventAlignment
 
-private def mustHold35i1 (label : String) (ok : Bool) : Bool :=
-  if ok then true else panic! s!"Phase35Item1EventAlignment failed: {label}"
-
-private def replayOk35i1 (gs : Array Game) : Bool :=
-  gs.all (fun g => Game.replayEvents g.events == g && allRulesEventsClassified g)
-
 #guard
   let p0 : PlayerId := ⟨0⟩
   let p2 : PlayerId := ⟨2⟩
   let p3 : PlayerId := ⟨3⟩
   let g4 :=
-    (afterDraw.change (.addPlayer { id := p2, name := "Liliana", teammate := some p3 })).change
+    (miniAfterDraw.change (.addPlayer { id := p2, name := "Liliana", teammate := some p3 })).change
       (.addPlayer { id := p3, name := "Jace", teammate := some p2 })
   let gBase := addPermanent (addPermanent g4 bear p0 p0) bear p3 p3
   let p0Bear := (gBase.permanentsOf p0)[0]!
@@ -3725,30 +3567,30 @@ private def replayOk35i1 (gs : Array Game) : Bool :=
   let gNonMovedAbortFirst := gNonMoved2.concede p3
   let gNonMovedNonAbortFirst := gNonMoved2.concede p2
 
-  mustHold35i1 "1a.lpwl"
+  mustHold "1a.lpwl"
     ((gLpwlRestored.player p2).leftTheGame &&
       (gLpwlRestored.player p3).leftTheGame &&
       gLpwlRestored.proposedSpell.isNone &&
       gLpwlRestored.proposalCheckpoint.isNone &&
       (gLpwlRestored.player p0).life == baseLife + 5 &&
       (gLpwlDirect.player p0).life == baseLife + 5) &&
-  mustHold35i1 "1b.concedePlayersLoop"
+  mustHold "1b.concedePlayersLoop"
     ((gConcedeBoth.player p2).leftTheGame &&
       (gConcedeBoth.player p3).leftTheGame &&
       gConcedeBoth.proposedSpell.isNone &&
       gConcedeBoth.proposalCheckpoint.isNone &&
       (gConcedeBoth.player p0).life == baseLife + 5) &&
-  mustHold35i1 "1c.stripKeeperAndMovedCkpt"
+  mustHold "1c.stripKeeperAndMovedCkpt"
     (gStripRestored.proposedSpell.isNone &&
       gStripRestored.proposalCheckpoint.isNone &&
       (gStripRestored.player p0).life == baseLife + 9) &&
-  mustHold35i1 "1d.nonMovedNotDuplicated"
+  mustHold "1d.nonMovedNotDuplicated"
     (gNonMovedAbortFirst.proposedSpell.isNone &&
       (gNonMovedAbortFirst.player p0).life == baseLife + 2 &&
       gNonMovedNonAbortFirst.proposedSpell.isNone &&
       (gNonMovedNonAbortFirst.player p0).life == baseLife + 2) &&
-  mustHold35i1 "1.replay"
-    (replayOk35i1 #[gLpwlAfter, gLpwlRestored, gLpwlDirect, gConcedeBoth, gStripAfter, gStripRestored,
+  mustHold "1.replay"
+    (replayOk #[gLpwlAfter, gLpwlRestored, gLpwlDirect, gConcedeBoth, gStripAfter, gStripRestored,
       gNonMovedAbortFirst, gNonMovedNonAbortFirst])
 
 end Phase35Item1EventAlignment
@@ -3756,19 +3598,13 @@ end Phase35Item1EventAlignment
 /-! ### Phase 35 Item 2: Preserve live non-proposal `savedPausedBatch?` across `Leaving.playerLeavesGameCore` when `shouldRewindProposal` is true -/
 section Phase35Item2EventAlignment
 
-private def mustHold35i2 (label : String) (ok : Bool) : Bool :=
-  if ok then true else panic! s!"Phase35Item2EventAlignment failed: {label}"
-
-private def replayOk35i2 (gs : Array Game) : Bool :=
-  gs.all (fun g => Game.replayEvents g.events == g && allRulesEventsClassified g)
-
 #guard
   let p0 : PlayerId := ⟨0⟩
   let p1 : PlayerId := ⟨1⟩
   let p2 : PlayerId := ⟨2⟩
   let p3 : PlayerId := ⟨3⟩
   let g4 :=
-    (afterDraw.change (.addPlayer { id := p2, name := "Liliana" })).change
+    (miniAfterDraw.change (.addPlayer { id := p2, name := "Liliana" })).change
       (.addPlayer { id := p3, name := "Jace" })
   let b0EtbDef : CardDef := {
     bear with
@@ -3890,25 +3726,25 @@ private def replayOk35i2 (gs : Array Game) : Bool :=
     gCkptBatch1.changes #[.proposedSpell (some propCkptBatch), .pending (.chooseX p0)]
   let gAfterCkptOnlyLeave := gCkptBatch2.playerLeavesGame p3
 
-  mustHold35i2 "2a.coreRetainsBatchAndDefersRewind"
+  mustHold "2a.coreRetainsBatchAndDefersRewind"
     (origBidP3?.isSome &&
       gCoreP3.currentBatch.map Prod.fst == origBidP3? &&
       popOuterCoreP3 &&
       rwCoreP3 == some true &&
       gCoreP3.proposedSpell.isSome) &&
-  mustHold35i2 "2a.restoredClosesBatchAndRewinds"
+  mustHold "2a.restoredClosesBatchAndRewinds"
     (gRestoredCoreP3.currentBatch.isNone &&
       gRestoredCoreP3.pending == .none &&
       gRestoredCoreP3.proposedSpell.isNone &&
       gRestoredCoreP3.proposalCheckpoint.isNone &&
       etbTriggered gRestoredCoreP3) &&
-  mustHold35i2 "2a.concedeClosesBatchAndRewinds"
+  mustHold "2a.concedeClosesBatchAndRewinds"
     (gConcedeP3.currentBatch.isNone &&
       gConcedeP3.pending == .none &&
       gConcedeP3.proposedSpell.isNone &&
       gConcedeP3.proposalCheckpoint.isNone &&
       etbTriggered gConcedeP3) &&
-  mustHold35i2 "2b.livingChooserKeepsPromptThenRewinds"
+  mustHold "2b.livingChooserKeepsPromptThenRewinds"
     (origBidP0?.isSome &&
       gAfterP3LeaveOnP0Prompt.currentBatch.map Prod.fst == origBidP0? &&
       gAfterP3LeaveOnP0Prompt.proposedSpell.isSome &&
@@ -3920,24 +3756,18 @@ private def replayOk35i2 (gs : Array Game) : Bool :=
         o.name == p0DualAsEnters.name &&
         o.status.chosenOdd == some true &&
         o.status.chosenCreatureType.isSome)) &&
-  mustHold35i2 "2c.ckptOnlyBatchPreserved"
+  mustHold "2c.ckptOnlyBatchPreserved"
     (gAfterCkptOnlyLeave.proposedSpell.isNone &&
       gAfterCkptOnlyLeave.proposalCheckpoint.isNone &&
       gAfterCkptOnlyLeave.currentBatch.map Prod.fst == some ckptOnlyBid) &&
-  mustHold35i2 "2.replay"
-    (replayOk35i2 #[gPausedP3, gCoreP3, gRestoredCoreP3, gConcedeP3,
+  mustHold "2.replay"
+    (replayOk #[gPausedP3, gCoreP3, gRestoredCoreP3, gConcedeP3,
       gPausedP0, gAfterP3LeaveOnP0Prompt, gAfterP0Type, gAfterP0Done, gAfterCkptOnlyLeave])
 
 end Phase35Item2EventAlignment
 
 /-! ### Phase 35 Item 3: Thread `savedPending`, `popOuter`, `departed`, and `rewindProposal` with `deferRestore` across `Decisions.finishConcedePriority` and `StateBasedActions.checkSBACounted` / `checkSBACountedWithLeavesCore` -/
 section Phase35Item3EventAlignment
-
-private def mustHold35i3 (label : String) (ok : Bool) : Bool :=
-  if ok then true else panic! s!"Phase35Item3EventAlignment failed: {label}"
-
-private def replayOk35i3 (gs : Array Game) : Bool :=
-  gs.all (fun g => Game.replayEvents g.events == g && allRulesEventsClassified g)
 
 private def hasLeaveOrCheckSbaCont : PendingReplacement → Bool
   | .leavePlayersWhoLost .. | .checkSBA .. => true
@@ -3955,7 +3785,7 @@ private def countFinishConcedeCont : PendingReplacement → Nat
   let p2 : PlayerId := ⟨2⟩
   let p3 : PlayerId := ⟨3⟩
   let g4 :=
-    (afterDraw.change (.addPlayer { id := p2, name := "Liliana" })).change
+    (miniAfterDraw.change (.addPlayer { id := p2, name := "Liliana" })).change
       (.addPlayer { id := p3, name := "Jace" })
   let baseLife := (g4.player p0).life
 
@@ -4088,17 +3918,17 @@ private def countFinishConcedeCont : PendingReplacement → Nat
   let gSecE2e2 := gSecE2e1.changes #[.proposedSpell (some secE2eProp), .pending (.chooseX p0)]
   let gSecAfterConcedeP1 := gSecE2e2.concede p1
 
-  mustHold35i3 "3a.legendPause" legPausedContOk &&
-  mustHold35i3 "3a.legendResolved"
+  mustHold "3a.legendPause" legPausedContOk &&
+  mustHold "3a.legendResolved"
     (gLegDirectResolved.pending == .scry p0 1 &&
       (gLegDirectAfterScry.player p0).life == baseLife + 3 &&
       gLegE2eResolved.pending == .chooseX p0 &&
       gLegE2eResolved.proposedSpell.isSome) &&
-  mustHold35i3 "3a.sbaReplPause" sbaReplPausedOk &&
-  mustHold35i3 "3a.sbaReplResolved"
+  mustHold "3a.sbaReplPause" sbaReplPausedOk &&
+  mustHold "3a.sbaReplResolved"
     (gSbaReplResolved.pending == .scry p0 1 &&
       (gSbaReplAfterScry.player p0).life == baseLife + 3) &&
-  mustHold35i3 "3b.secondaryLoserThreadsAndRewinds"
+  mustHold "3b.secondaryLoserThreadsAndRewinds"
     ((gSecFcp.player p2).leftTheGame &&
       gSecFcp.proposedSpell.isNone &&
       gSecFcp.proposalCheckpoint.isNone &&
@@ -4108,8 +3938,8 @@ private def countFinishConcedeCont : PendingReplacement → Nat
       gSecAfterConcedeP1.proposedSpell.isNone &&
       gSecAfterConcedeP1.proposalCheckpoint.isNone &&
       gSecAfterConcedeP1.pending == .none) &&
-  mustHold35i3 "3.replay"
-    (replayOk35i3 #[gLegDirectPaused, gLegDirectResolved, gLegDirectAfterScry,
+  mustHold "3.replay"
+    (replayOk #[gLegDirectPaused, gLegDirectResolved, gLegDirectAfterScry,
       gLegE2ePaused, gLegE2eResolved, gSbaReplPaused, gSbaReplResolved, gSbaReplAfterScry,
       gSecFcp, gSecAfterConcedeP1])
 
@@ -4118,17 +3948,11 @@ end Phase35Item3EventAlignment
 /-! ### Phase 35 Item 4: Complete `Choices.sourceStillPayable`, `Leaving.isProposalAbortedByLeave` indirect control-loss detection, `Decisions.proposalCostPromptStillPayable`, and `Decisions.runPostStep` `.resumeChooseModeAfterLeave` / `.resumeChooseTargetsAfterLeave` source-payability checks -/
 section Phase35Item4EventAlignment
 
-private def mustHold35i4 (label : String) (ok : Bool) : Bool :=
-  if ok then true else panic! s!"Phase35Item4EventAlignment failed: {label}"
-
-private def replayOk35i4 (gs : Array Game) : Bool :=
-  gs.all (fun g => Game.replayEvents g.events == g && allRulesEventsClassified g)
-
 #guard
   let p0 : PlayerId := ⟨0⟩
   let p1 : PlayerId := ⟨1⟩
   let p2 : PlayerId := ⟨2⟩
-  let g3 := afterDraw.change (.addPlayer { id := p2, name := "Liliana" })
+  let g3 := miniAfterDraw.change (.addPlayer { id := p2, name := "Liliana" })
   let auraDef : CardDef := { name := "P35i4 Mind Lease", types := #[.enchantment] }
   let vehicleDef : CardDef := {
     name := "P35i4 Skiff", types := #[.artifact], subtypes := #["Vehicle"]
@@ -4402,12 +4226,12 @@ private def replayOk35i4 (gs : Array Game) : Bool :=
     gTargLegal.proposedSpell.isSome && gTargLegal.pending == .chooseTargets p0 &&
     gTargStolen.proposedSpell.isNone && gTargStolen.proposalCheckpoint.isNone
 
-  mustHold35i4 "4a.sourceCountersPayable" sourceCountersPayableOk &&
-  mustHold35i4 "4b.indirectAbort" indirectAbortOk &&
-  mustHold35i4 "4c.costPromptPayable" costPromptPayableOk &&
-  mustHold35i4 "4d.postStepPayability" postStepPayabilityOk &&
-  mustHold35i4 "4.replay"
-    (replayOk35i4 #[gWithStory, gStoryStolen, gWithIndest, gIndestStolen,
+  mustHold "4a.sourceCountersPayable" sourceCountersPayableOk &&
+  mustHold "4b.indirectAbort" indirectAbortOk &&
+  mustHold "4c.costPromptPayable" costPromptPayableOk &&
+  mustHold "4d.postStepPayability" postStepPayabilityOk &&
+  mustHold "4.replay"
+    (replayOk #[gWithStory, gStoryStolen, gWithIndest, gIndestStolen,
       gIndConceded, gIndLeftDirect, gIndCntConceded, gDepConceded, gReclaimedAfterP1,
       gPwAlreadyUsed, gModalAbLegal, gModalAbStolen, gMorphModeLegal, gMorphModeStolen,
       gTargLegal, gTargStolen])

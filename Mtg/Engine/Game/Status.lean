@@ -141,9 +141,4 @@ def attackingPlaneswalker? (s : Status) : Option ObjectId :=
 
 end Status
 
-#guard
-  let s : Status := ({ damage := 3 } : Status).withCounterBag #[(.plusOnePlusOne, 2)]
-  s.hasCounters && s.plusOnePlusOne == 2
-#guard !({} : Status).hasCounters
-
 end Mtg.Engine

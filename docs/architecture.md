@@ -64,13 +64,15 @@ Every type, parser production, and runtime rule follows the **6 November 2026** 
 
 | Library / Executable | Precompiled (`precompileModules`) | `leanc` Optimization | Contents & Role |
 | :--- | :---: | :--- | :--- |
-| `Mtg.Engine.Card` | `true` | `-O1 -mllvm -regalloc=fast` *(package default)* | `Card.lean`, `Card/*` (including `Card/Parser/*`), `Color`, `Mana`, `Turn`, `TypeLine`, `Zone`. Strictly acyclic below `Game` and `Catalog`; never imports `Game`, `Catalog`, or `Tests`. |
-| `Mtg.Engine.Catalog` | `false` *(interpreted)* | — | `Catalog.lean`, the set catalog modules under `Catalog/`, and `Supported.lean`. Kept un-precompiled so downstream `lake` jobs do not reload a shared initializer that re-parses the full catalog; `parseOracleCard!` itself executes at native `-O1` speed via the `Mtg.Engine.Card` plugin. |
-| `Mtg.Engine.Game` | `true` | `-O0` *(library override)* | `Game.lean`, `Game/*`, `Deck`, `Rng`, `Rules`. Overridden to `-O0` in the `Mtg.Engine.Game` `[[lean_lib]]` entry of [`lakefile.toml`](../lakefile.toml) because `Mtg.Engine.Game` emits tens of megabytes of generated C (`Core.c`, `Event.c`, `Decisions.c`, `ResolutionChoices.c`) on the serial critical path, cutting C compilation ~10× (~4 min saved on CI) while keeping `Mtg.Engine.Card` at `-O1`. |
-| `Mtg.Engine.Fixture` | `true` | `-O1 -mllvm -regalloc=fast` | Reusable opening hands and prebuilt test game states, loaded once by downstream `#guard` suites. |
-| `Mtg.Engine` | `false` | — | Top-level library tying together `Agent`, `OracleData`, `OracleRulings`, `Tests.lean`, `Tests/*` (including `Tests/Builders/`, `Tests/CardGuards.lean`, `Tests/CatalogHobbitGuards.lean`, `Tests/StarTrek.lean`, and `Tests/StarTrekCommander.lean`), and oracle ruling test modules. Neither `Card/`, `Game/`, nor `Catalog/` imports `Tests/`. |
-| `MtgDemo` / `mtg-demo` | `false` | — | Console demo, text renderer (`Mtg/Demo/Render.lean`), Welcome Decks, deck-list parser, and render `#guard` suites (`Mtg/Demo/RenderTests.lean`). |
-| `oracle-roundtrip` | — | — | [`Mtg/OracleRoundtrip.lean`](../Mtg/OracleRoundtrip.lean) executable verifying smoke parses and structural `BEq CardDef` round-trips across all cards in `supportedCatalogCards`. |
+| `Mtg.Engine.OracleData` | `true` | `-O0` *(library override)* | Zero-dependency official Oracle judge rulings table (`OracleData.lean`), compiling in parallel with `Color` and `CardModel` and initializing once per process instead of being reconstructed in bytecode across ruling `#guard`s. |
+| `Mtg.Engine.CardModel` | `true` | `-O1 -mllvm -regalloc=fast` *(package default)* | `Color`, `Mana`, `Turn`, `TypeLine`, `Zone`, and `Card/*` AST/model modules up through `CardDef.lean`. Strictly acyclic below `Game` and `OracleParser`, so `Mtg.Engine.Game` starts compiling as soon as `CardDef` links, in parallel with `Mtg.Engine.OracleParser`. |
+| `Mtg.Engine.OracleParser` | `true` | `-O1 -mllvm -regalloc=fast` *(package default)* | `OracleNorm.lean`, `Card/Parser/*`, `ParseOracle.lean`, and the `Card.lean` umbrella. Downstream catalog and test modules call compiled `-O1` `parseOracleCard!` via this plugin. |
+| `Mtg.Engine.Catalog` | `false` *(interpreted)* | — | `Catalog.lean`, the set catalog modules under `Catalog/`, and `Supported.lean`. Kept un-precompiled so downstream `lake` jobs do not reload a shared initializer that re-parses the full catalog; `parseOracleCard!` itself executes at native `-O1` speed via the `Mtg.Engine.OracleParser` plugin. |
+| `Mtg.Engine.Game` | `true` | `-O0` *(library override)* | `Game.lean`, `Game/*`, `Deck`, `Rng`, `Rules`. Overridden to `-O0` in the `Mtg.Engine.Game` `[[lean_lib]]` entry of [`lakefile.toml`](../lakefile.toml) because `Mtg.Engine.Game` emits large generated C files on the serial critical path, cutting C compilation substantially while keeping `CardModel` and `OracleParser` at `-O1`. |
+| `Mtg.Engine.Fixture` | `true` | `-O1 -mllvm -regalloc=fast` | Reusable opening hands and prebuilt test game states (including minimal small-deck 2-player, 3-player, and Two-Headed Giant presets and `afterDrawFrame`), loaded once by downstream `#guard` suites. |
+| `Mtg.Engine` | `false` | — | Top-level library tying together `Agent`, `OracleRulings`, `Tests.lean`, `Tests/*` (including `#guard`-free `Tests/Common.lean`, `Tests/DemoFixtures.lean`, `Tests/Events/Common.lean`, `Tests/Builders/`, `Tests/CardModelGuards.lean`, `Tests/CardGuards.lean`, `Tests/CatalogGuards.lean`, `Tests/CatalogHobbitGuards.lean`, `Tests/GameGuards.lean`, `Tests/OracleDataGuards.lean`, `Tests/StarTrek.lean`, and `Tests/StarTrekCommander.lean`), and parallelized oracle ruling test modules. Neither `Card/`, `Game/`, nor `Catalog/` imports `Tests/`. |
+| `MtgDemo` / `mtg-demo` | `false` | — | Console demo, text renderer (`Mtg/Demo/Render.lean`), Welcome Decks, deck-list parser, and render `#guard` suites (`Mtg/Demo/RenderTests.lean`, importing narrow `Mtg.Engine.Tests.DemoFixtures`). |
+| `oracle-roundtrip` | — | — | [`Mtg/OracleRoundtrip.lean`](../Mtg/OracleRoundtrip.lean) executable verifying smoke parses, full-catalog `modellingError?`, per-set name uniqueness, catalog-to-ruling card-name coverage, and structural `BEq CardDef` round-trips across all cards in `supportedCatalogCards`. |
 
 ## Lean 4 Engineering Invariants
 
@@ -94,16 +96,16 @@ Every change is verified against three gates:
    LEAN_ABORT_ON_PANIC=1 bash scripts/ci-lake-build.sh --wfail
    ```
    [`scripts/ci-lake-build.sh`](../scripts/ci-lake-build.sh) fails on any warning (`--wfail`) and aborts or rejects any runtime `PANIC at` diagnostic—including cached replays—covering all start-of-line `#guard` assertions across `Mtg/`:
-   - `Mtg/Engine/Tests/*` (including `StarTrek.lean` and `StarTrekCommander.lean`)
-   - Top-level test modules imported via the [`OracleRulings.lean`](../Mtg/Engine/OracleRulings.lean) facade—comprising the ruling suites (`OracleRulingTests.lean`, `MshOracleTests*.lean`, `FraOracleTests*.lean`, `FrcOracleTests.lean`, `TrkOracleTests*.lean`, `TrcOracleTests*.lean`, checking the [`uniqueOracleRulingCount`](../Mtg/Engine/OracleData.lean) table in `OracleData.lean`) alongside the card and model test modules (`FraCardTests*.lean`, `CatalogModelTests.lean`)
+   - `Mtg/Engine/Tests/*` (including relocated `CardModelGuards.lean`, `CardGuards.lean`, `CatalogGuards.lean`, `CatalogHobbitGuards.lean`, `GameGuards.lean`, `OracleDataGuards.lean`, sharded `Events/Part*.lean`, `StarTrek.lean`, and `StarTrekCommander.lean`)
+   - Top-level test modules imported via the [`OracleRulings.lean`](../Mtg/Engine/OracleRulings.lean) facade—comprising the sharded ruling suites (`OracleRulingTests*.lean`, `MshOracleTests*.lean`, `FraOracleTests*.lean`, `FrcOracleTests.lean`, `TrkOracleTests*.lean`, `TrcOracleTests*.lean`, checking the [`uniqueOracleRulingCount`](../Mtg/Engine/OracleData.lean) table in `OracleData.lean`) alongside the card and model test modules (`FraCardTests*.lean`, `CatalogModelTests.lean`)
    - `Mtg/Demo/Check*.lean`
    - `Mtg/Demo/RenderTests.lean`
-   - In-module `#guard`s across `Mtg/Engine/Card/` and remaining engine/demo modules (`TypeLine.lean`, `Catalog.lean`, `Catalog/StarTrek.lean`, `Catalog/StarTrekCommander.lean`, `Mana.lean`, `OracleData.lean`, `Demo/DeckList.lean`, `Demo/WelcomeDecks.lean`, etc.)
-2. **Full-Catalog Structural Round-Trip Verification**:
+   - Remaining in-module `#guard`s (`Card/OracleNorm.lean`, `Demo/DeckList.lean`, `Demo/WelcomeDecks.lean`)
+2. **Full-Catalog Structural Round-Trip & Invariant Verification**:
    ```sh
    lake exe oracle-roundtrip
    ```
-   Verifies smoke parses and structural `parseOracleCard (renderFullOracle c) == .ok c` across every card in `supportedCatalogCards` (`roundtrip_fails 0 fails 0`).
+   Verifies smoke parses, full-catalog `modellingError?`, per-set sizes and name uniqueness, catalog-to-ruling card-name coverage, and structural `parseOracleCard (renderFullOracle c) == .ok c` across every card in `supportedCatalogCards` (`model_fails 0 roundtrip_fails 0 fails 0`).
 3. **Demo Session Replay Checks**:
    ```sh
    for f in examples/*.txt; do lake exe mtg-demo -- --check --input "$f"; done

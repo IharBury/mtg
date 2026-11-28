@@ -1,6 +1,8 @@
 import Mtg.Engine.Tests.Builders
 import Mtg.Engine.Card.ParseOracle
-import Mtg.Engine.Catalog.Supported
+import Mtg.Engine.Catalog
+import Mtg.Engine.Catalog.Hobbit
+import Mtg.Engine.Catalog.MarvelSuperHeroes
 
 /-!
 # Oracle parser checks
@@ -1142,21 +1144,8 @@ private def roundTripsOracleCard (raw : String) : Bool :=
       | none => false
   | .error _ => false
 
--- Phase 11: Full 1,643-card catalog structural `BEq CardDef` round-trip verification
--- (explicitly including `Catalog.realityFractureCommanderCards`, `Catalog.starTrekCards`,
--- `Catalog.starTrekCommanderCards`, and all 7 supported sets).
-#guard supportedCatalogCards.size == 1643
-#guard !Catalog.realityFractureCommanderCards.isEmpty &&
-  Catalog.realityFractureCommanderCards.all fun c =>
-    (parseOracleCard (renderFullOracle c)).toOption == some c
-#guard Catalog.starTrekCards.size == 311 &&
-  Catalog.starTrekCards.all fun c =>
-    (parseOracleCard (renderFullOracle c)).toOption == some c
-#guard Catalog.starTrekCommanderCards.size == 351 &&
-  Catalog.starTrekCommanderCards.all fun c =>
-    (parseOracleCard (renderFullOracle c)).toOption == some c
-#guard supportedCatalogCards.all fun c =>
-  (parseOracleCard (renderFullOracle c)).toOption == some c
+-- Full-catalog structural `BEq CardDef` round-trip across `supportedCatalogCards`
+-- is verified natively by `lake exe oracle-roundtrip` (`Mtg/OracleRoundtrip.lean`).
 
 -- Phase 11: Open-ended compositional parser `#guard` tests across novel unseen
 -- combinations of triggers, conditions, targets, instructions, recursive quoted

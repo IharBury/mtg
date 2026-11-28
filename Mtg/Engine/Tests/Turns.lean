@@ -1,10 +1,7 @@
 import Mtg.Engine.Agent
 import Mtg.Engine.Catalog
-import Mtg.Engine.Catalog.Hobbit
-import Mtg.Engine.Catalog.HobbitEternal
-import Mtg.Engine.Catalog.MarvelSuperHeroes
 import Mtg.Engine.Game
-import Mtg.Engine.Tests.Helpers
+import Mtg.Engine.Tests.Common
 
 /-!
 # Turn structure, cleanup, zone helpers, and basic combat or bolt smoke tests.
@@ -16,16 +13,6 @@ open Mtg.Engine
 open Mtg.Engine.Catalog
 
 def atEndStep : Game := skipTo started .end 80
-
-/-- A 0/0 creature kept alive only by an until-end-of-turn pump. -/
-def zeroZero : CardDef :=
-  creature "Zero/Zero" ManaCost.empty #[] 0 0
-
-def addPumpedCreature (g : Game) (card : CardDef) (pumpP pumpT : Int) : Game :=
-  let g := insertObject g card g.activePlayer .battlefield (some g.activePlayer)
-    { summoningSick := false }
-  let o := g.battlefield.back!
-  g.createEffect (.pump o.id pumpP pumpT)
 
 /-- CR 514.3: after both players pass in the end step, cleanup does not grant
 priority, so the next player's upkeep begins immediately. -/
@@ -120,27 +107,6 @@ def afterCombatDamage : Game := attackingGoblin.combatDamage
 #guard (attackingGoblin.player ⟨1⟩).life == 20
 #guard (afterCombatDamage.player ⟨1⟩).life == 19
 #guard afterCombatDamage.log.any (fun s => mentions s "19 life")
-
-/-- Put `card` into `p`'s hand without drawing. -/
-def addToHand (g : Game) (card : CardDef) (p : PlayerId) : Game :=
-  insertObject g card p (.hand p)
-
-/-- Put `card` into `p`'s graveyard. -/
-def addToGraveyard (g : Game) (card : CardDef) (p : PlayerId) : Game :=
-  insertObject g card p (.graveyard p)
-
-/-- Put `card` on top of `p`'s library (the back of the library array). -/
-def addToLibraryTop (g : Game) (card : CardDef) (p : PlayerId) : Game :=
-  insertObject g card p (.library p)
-
-/-- Propose a spell (CR 601.2a) and announce its target (CR 601.2c). -/
-def proposeTargeted (g : Game) (p : PlayerId) (id : ObjectId) (t : Target) : Game :=
-  mustApply (mustApply g p (.cast id)) p (.target t)
-
-def handCardNamed (g : Game) (p : PlayerId) (name : String) : GameObject :=
-  match (g.handObjects p).find? (fun o => o.name == name) with
-  | some o => o
-  | none => panic! s!"expected {name} in hand"
 
 /-- CR 601.2: a player may begin casting without mana in their pool, then
 announce a target (601.2c), activate mana abilities (601.2g), then pay. -/
@@ -309,11 +275,6 @@ def resolvedBolt : Game :=
 #guard (resolvedBolt.player ⟨1⟩).life == 17
 #guard resolvedBolt.log.any (fun s => mentions s "casts Lightning Bolt")
 
--- The heuristic still plays, and it announces targets then activates mana abilities.
-#guard played.log.any (fun s => mentions s "may activate mana abilities (CR 601.2g)")
-#guard played.log.any (fun s => mentions s "must choose a target (CR 601.2c)")
-#guard played.log.any (fun s => mentions s "begins casting")
-
 /-- Two ready creatures: declaring a subset of attackers leaves the rest
 untapped and not attacking. -/
 def twoReadyAttackers : Game :=
@@ -321,26 +282,6 @@ def twoReadyAttackers : Game :=
 
 def readyToDeclareAttackers : Game :=
   passBoth (skipTo twoReadyAttackers .beginningOfCombat 80)
-
-def namedPermanent (g : Game) (name : String) : GameObject :=
-  match g.battlefield.find? (fun o => o.name == name) with
-  | some o => o
-  | none => panic! s!"expected {name} on the battlefield"
-
-/-- True when a battlefield permanent named `n` exists. -/
-def onBattlefield (g : Game) (n : String) : Bool :=
-  g.battlefield.any (fun o => o.name == n)
-
-/-- Put `card` on the battlefield and let its enters abilities trigger. -/
-def mshEnter (g : Game) (card : CardDef) : Game :=
-  let (g, obj) := g.allocObject card ⟨0⟩ (.outside ⟨0⟩) none
-  let (g, newId) := g.putOntoBattlefield obj.id ⟨0⟩ (summoningSick := false)
-  (g.afterPermanentEnters (g.object! newId)).receivePriority ⟨0⟩
-
-def namedGraveyardCard (g : Game) (p : PlayerId) (name : String) : GameObject :=
-  match g.objects.find? (fun o => o.name == name && o.zone == .graveyard p) with
-  | some o => o
-  | none => panic! s!"expected {name} in the graveyard"
 
 #guard readyToDeclareAttackers.step == .declareAttackers
 #guard readyToDeclareAttackers.pending == .declareAttackers

@@ -116,14 +116,14 @@ player view. With `--interactive`, that player is the first named player; with
 | Path | Purpose |
 | --- | --- |
 | `docs/` | Architecture documentation covering the system overview, card/ability AST, compositional Oracle parser, and runtime evaluation. |
-| `lakefile.toml` | Lake package (`Mtg.Engine` library with the precompiled `Mtg.Engine.Card`, `Mtg.Engine.Game`, and `Mtg.Engine.Fixture` plugins, `MtgDemo` demo library, `mtg-demo` and `oracle-roundtrip` executables). |
+| `lakefile.toml` | Lake package (`Mtg.Engine` library with the precompiled `Mtg.Engine.OracleData`, `Mtg.Engine.CardModel`, `Mtg.Engine.OracleParser`, `Mtg.Engine.Game`, and `Mtg.Engine.Fixture` plugins, `MtgDemo` demo library, `mtg-demo` and `oracle-roundtrip` executables). |
 | `lean-toolchain` | Pinned Lean toolchain version. |
 | `Mtg/Engine.lean`, `Mtg/Engine/` | The `Mtg.Engine` library. |
 | `Mtg/Engine/Card/`, `Mtg/Engine/Card/Parser/` | Unified CR-aligned card, ability, expression, cost, keyword, and instruction ASTs, canonical `ToOracle` printer, and the 5-stage compositional Oracle parser. |
 | `Mtg/Engine/Catalog/` | Oracle cards used by the demo decks (engine remains card-agnostic). Follows official Gatherer Oracle text; when Scryfall does not match Gatherer, Gatherer is authoritative. |
 | `Mtg/Engine/Tests/` | Compile-time engine smoke tests, card-model guards, test builders, and regression suites. |
 | `Mtg/Demo.lean`, `Mtg/Demo/` | Console demonstration, text rendering, Welcome Deck lists, and deck-list file parsing. |
-| `Mtg/OracleRoundtrip.lean` | `lake exe oracle-roundtrip`: verifies 100% structural `BEq CardDef` round-trip (`renderFullOracle` → `parseOracleCard`) across all cards in `supportedCatalogCards`. |
+| `Mtg/OracleRoundtrip.lean` | `lake exe oracle-roundtrip`: verifies full-catalog invariants, catalog-to-ruling coverage, and 100% structural `BEq CardDef` round-trip (`renderFullOracle` → `parseOracleCard`) across all cards in `supportedCatalogCards`. |
 
 ## Architecture documentation
 

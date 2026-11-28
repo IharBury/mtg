@@ -2,9 +2,9 @@ import Mtg.Engine.Agent
 import Mtg.Engine.Catalog
 import Mtg.Engine.Catalog.Hobbit
 import Mtg.Engine.Catalog.HobbitEternal
-import Mtg.Engine.Catalog.MarvelSuperHeroes
 import Mtg.Engine.Game
-import Mtg.Engine.Tests.Helpers
+import Mtg.Engine.Tests.Builders
+import Mtg.Engine.Tests.Common
 import Mtg.Engine.Tests.Turns
 
 /-!
@@ -15,30 +15,6 @@ namespace Mtg.Engine.Tests
 
 open Mtg.Engine
 open Mtg.Engine.Catalog
-
-/-- Fill `p`'s mana pool with `n` mana of color `c`. -/
-def withMana (g : Game) (p : PlayerId) (c : Color) (n : Nat := 4) : Game :=
-  g.addMana p (.colored c) n
-
-/-- Fill `p`'s mana pool with `n` green mana. -/
-def withGreenMana (g : Game) (p : PlayerId) (n : Nat := 4) : Game :=
-  withMana g p .green n
-
-/-- Fill `p`'s mana pool with `n` red mana. -/
-def withRedMana (g : Game) (p : PlayerId) (n : Nat := 4) : Game :=
-  withMana g p .red n
-
-/-- Fill `p`'s mana pool with `n` black mana. -/
-def withBlackMana (g : Game) (p : PlayerId) (n : Nat := 4) : Game :=
-  withMana g p .black n
-
-/-- Fill `p`'s mana pool with `n` white mana. -/
-def withWhiteMana (g : Game) (p : PlayerId) (n : Nat := 5) : Game :=
-  withMana g p .white n
-
-/-- Fill `p`'s mana pool with `n` blue mana. -/
-def withBlueMana (g : Game) (p : PlayerId) (n : Nat := 4) : Game :=
-  withMana g p .blue n
 
 /-- Nissa proposes Thranduil's Decree with Lightning Bolt on the stack. -/
 def proposedDecree : Game :=
@@ -75,10 +51,6 @@ def proposedDecree : Game :=
   | some (.target (Target.card id)) =>
     (proposedDecree.object! id).name == "Lightning Bolt"
   | _ => false
-
-/-- Empty `p`'s hand and mark a land already played this turn. -/
-def clearHandPlayedLand (g : Game) (p : PlayerId) : Game :=
-  (emptyHand g p).recordLandPlayed p
 
 /-- Chandra has her own Bolt on the stack and a counter in hand. -/
 def agentOwnBoltWithDecree : Game :=
@@ -168,19 +140,6 @@ def keepFirstLegend (g : Game) : Game :=
   match g.pending with
   | .chooseLegend p _ ids => mustApply g p (.keepLegend ids[0]!)
   | _ => panic! "expected a legend-rule choice"
-
-/-- Put `aura` onto the battlefield already attached to `host`. -/
-def addAttachedAura (g : Game) (aura : CardDef) (host : GameObject)
-    (owner controller : PlayerId) : Game :=
-  let (g, _) := g.allocObject aura owner .battlefield (some controller)
-    (attachedTo := some host.id)
-  g
-
-/-- Keep the looked-at cards on top in their current order (CR 701.22). -/
-def keepScry (g : Game) : Game :=
-  match g.pending with
-  | .scry p n _ => mustApply g p (.scry (g.scryLookedIds p n) #[])
-  | _ => panic! "expected a pending scry"
 
 /-- Gift of Strands in hand, Grizzly Bears on the battlefield, enough mana. -/
 def giftSetup : Game :=

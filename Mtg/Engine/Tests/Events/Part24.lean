@@ -1,4 +1,5 @@
-import Mtg.Engine.Tests.Events.Base
+import Mtg.Engine.Tests.Builders
+import Mtg.Engine.Tests.Events.Common
 
 namespace Mtg.Engine.EventTests
 
@@ -16,17 +17,11 @@ top frames, `currentInterpWait?` & non-`sbaPaused` runtime-vs-post-prompt top-le
 `keepLegend`/`finishScry` continuation ordering -/
 section Phase58Item1EventAlignment
 
-private def mustHold58i1 (label : String) (ok : Bool) : Bool :=
-  if ok then true else panic! s!"Phase58Item1EventAlignment failed: {label}"
-
-private def replayOk58i1 (gs : Array Game) : Bool :=
-  gs.all (fun g => Game.replayEvents g.events == g && allRulesEventsClassified g)
-
 #guard
   let p0 : PlayerId := ⟨0⟩
   let p1 : PlayerId := ⟨1⟩
   let p2 : PlayerId := ⟨2⟩
-  let g3 := afterDraw.change (.addPlayer { id := p2, name := "Liliana" })
+  let g3 := miniAfterDraw.change (.addPlayer { id := p2, name := "Liliana" })
   let leyADef : CardDef := { name := "P58i1 LeyA", types := #[.enchantment] }
   let leyBDef : CardDef := { name := "P58i1 LeyB", types := #[.enchantment] }
   let gRep0 := addPermanent (addPermanent g3 leyADef p0 p0) leyBDef p0 p0
@@ -357,21 +352,21 @@ private def replayOk58i1 (gs : Array Game) : Bool :=
     !(gTfuDone.object! morphId).status.faceDown &&
     gTfuDone.log.any (· == "TFU_OUTER")
 
-  mustHold58i1 "1a_advLiveQueue" advLiveQueueOk &&
-  mustHold58i1 "1a_multiFrame" multiFrameOk &&
-  mustHold58i1 "1a_interpWaitProbe" interpWaitProbeOk &&
-  mustHold58i1 "1a_runtimeVsPostPrompt" runtimeVsPostPromptOk &&
-  mustHold58i1 "1a_unifiedDrainAndTrig" unifiedDrainAndTrigOk &&
-  mustHold58i1 "1a_implicitProposal" implicitProposalOk &&
-  mustHold58i1 "1a_stepCanReverse" stepCanReverseOk &&
-  mustHold58i1 "1b_afterTrigOrder" afterTrigOrderOk &&
-  mustHold58i1 "1b_stackTrigOrder" stackTrigOrderOk &&
-  mustHold58i1 "1b_scrySplit" scrySplitOk &&
-  mustHold58i1 "1b_keepLegendOrder" keepLegendOrderOk &&
-  mustHold58i1 "1b_restoreOrder" restoreOrderOk &&
-  mustHold58i1 "1b_turnFaceUpOpenCont" turnFaceUpOpenContOk &&
-  mustHold58i1 "1.replay"
-    (replayOk58i1 #[gMultiFrameDrained, gOpenNonSbaFin, gOpenNonSbaImplicitFin,
+  mustHold "1a_advLiveQueue" advLiveQueueOk &&
+  mustHold "1a_multiFrame" multiFrameOk &&
+  mustHold "1a_interpWaitProbe" interpWaitProbeOk &&
+  mustHold "1a_runtimeVsPostPrompt" runtimeVsPostPromptOk &&
+  mustHold "1a_unifiedDrainAndTrig" unifiedDrainAndTrigOk &&
+  mustHold "1a_implicitProposal" implicitProposalOk &&
+  mustHold "1a_stepCanReverse" stepCanReverseOk &&
+  mustHold "1b_afterTrigOrder" afterTrigOrderOk &&
+  mustHold "1b_stackTrigOrder" stackTrigOrderOk &&
+  mustHold "1b_scrySplit" scrySplitOk &&
+  mustHold "1b_keepLegendOrder" keepLegendOrderOk &&
+  mustHold "1b_restoreOrder" restoreOrderOk &&
+  mustHold "1b_turnFaceUpOpenCont" turnFaceUpOpenContOk &&
+  mustHold "1.replay"
+    (replayOk #[gMultiFrameDrained, gOpenNonSbaFin, gOpenNonSbaImplicitFin,
       gChImp0, gChImp1, gDeadProp, gDeadProp2, gAfterTrigDone, gStackTrigDone,
       gScrySplit1, gLegDone, gRestoreChoice1, gTfuDone])
 
@@ -385,17 +380,11 @@ boundary stop, `expireLeavingObjectEffectsWithLogs` live-emblem deferral, `playe
 `deferPfe`, `Turns.untapStepPermanents` stun-pause, and remaining simultaneous move/counter loops -/
 section Phase58Item2EventAlignment
 
-private def mustHold58i2 (label : String) (ok : Bool) : Bool :=
-  if ok then true else panic! s!"Phase58Item2EventAlignment failed: {label}"
-
-private def replayOk58i2 (gs : Array Game) : Bool :=
-  gs.all (fun g => Game.replayEvents g.events == g && allRulesEventsClassified g)
-
 #guard
   let p0 : PlayerId := ⟨0⟩
   let p1 : PlayerId := ⟨1⟩
   let p2 : PlayerId := ⟨2⟩
-  let g3 := afterDraw.change (.addPlayer { id := p2, name := "Liliana" })
+  let g3 := miniAfterDraw.change (.addPlayer { id := p2, name := "Liliana" })
   let exCardDef : CardDef := { name := "P58i2 ExCard", types := #[.sorcery] }
   let srcADef : CardDef := { name := "P58i2 SrcA", types := #[.artifact] }
   let srcBDef : CardDef := { name := "P58i2 SrcB", types := #[.artifact] }
@@ -883,18 +872,18 @@ private def replayOk58i2 (gs : Array Game) : Bool :=
     (gDiscLoop1.player p0).hand.isEmpty &&
     (gMillLoop1.player p0).library.isEmpty
 
-  mustHold58i2 "2a_boundaryLeaves" boundaryLeavesOk &&
-  mustHold58i2 "2a_emblemDefer" emblemDeferOk &&
-  mustHold58i2 "2a_boundaryStop" boundaryStopOk &&
-  mustHold58i2 "2a_sliceBipartite" sliceBipartiteOk &&
-  mustHold58i2 "2a_createEffectsBatch" createEffectsBatchOk &&
-  mustHold58i2 "2a_playerLeave" playerLeaveOk &&
-  mustHold58i2 "2b_sba" sbaOk &&
-  mustHold58i2 "2b_untapStun" untapStunOk &&
-  mustHold58i2 "2b_ctrOp" ctrOpOk &&
-  mustHold58i2 "2b_simLoops" simLoopsOk &&
-  mustHold58i2 "2.replay"
-    (replayOk58i2 #[gEmbDeferred, gEmbEmitted, gBound1, gRestNoRev1, gRestPopNoRev1,
+  mustHold "2a_boundaryLeaves" boundaryLeavesOk &&
+  mustHold "2a_emblemDefer" emblemDeferOk &&
+  mustHold "2a_boundaryStop" boundaryStopOk &&
+  mustHold "2a_sliceBipartite" sliceBipartiteOk &&
+  mustHold "2a_createEffectsBatch" createEffectsBatchOk &&
+  mustHold "2a_playerLeave" playerLeaveOk &&
+  mustHold "2b_sba" sbaOk &&
+  mustHold "2b_untapStun" untapStunOk &&
+  mustHold "2b_ctrOp" ctrOpOk &&
+  mustHold "2b_simLoops" simLoopsOk &&
+  mustHold "2.replay"
+    (replayOk #[gEmbDeferred, gEmbEmitted, gBound1, gRestNoRev1, gRestPopNoRev1,
       gRestPopRev1, gRestPauseRev1, gBarePrioTop1, gBareRecvTop1, gRestPopSeq1,
       gTwoPops1, gClosePopSeq1, gClosePopBare1, gPopThenFinish1, gClosePopThenFinish1,
       gTwoPopsSuffix1, gPrioDrainPopSuffix1, gSeqFinishDrainPopSuffix1,
@@ -913,17 +902,11 @@ Layer-6 Cascade & cumulative Extort, `mkHistoricalGameAt` & `wasPreparedAtDepart
 keywords / card-type & cumulative Affinity -/
 section Phase58Item3EventAlignment
 
-private def mustHold58i3 (label : String) (ok : Bool) : Bool :=
-  if ok then true else panic! s!"Phase58Item3EventAlignment failed: {label}"
-
-private def replayOk58i3 (gs : Array Game) : Bool :=
-  gs.all (fun g => Game.replayEvents g.events == g && allRulesEventsClassified g)
-
 #guard
   let p0 : PlayerId := ⟨0⟩
   let p1 : PlayerId := ⟨1⟩
   let p2 : PlayerId := ⟨2⟩
-  let g3 := afterDraw.change (.addPlayer { id := p2, name := "Liliana" })
+  let g3 := miniAfterDraw.change (.addPlayer { id := p2, name := "Liliana" })
   let srcA3Def : CardDef := { name := "P58i3 SrcA", types := #[.artifact] }
   let srcB3Def : CardDef := { name := "P58i3 SrcB", types := #[.artifact] }
 
@@ -1019,13 +1002,13 @@ private def replayOk58i3 (gs : Array Game) : Bool :=
     insertObject (gL6_2.createCommandObject p0 stackEmblemDef) stackSpellDef p0 .stack
   let stackSpellObj := (gL6_3.objects.find? (·.name == stackSpellDef.name)).get!
   let layer6Ok :=
-    mustHold58i3 "3a_l6_selfRem" (!gL6_2.hasSimpleKeyword (gL6_2.object! selfRemId) .flying) &&
-    mustHold58i3 "3a_l6_selfGrant" (gL6_2.hasSimpleKeyword (gL6_2.object! selfGrantId) .vigilance) &&
-    mustHold58i3 "3a_l6_auraGlobal" (gL6_2.hasSimpleKeyword (gL6_2.object! selfGrantId) .trample) &&
-    mustHold58i3 "3a_l6_auraKwDep" (gL6_2.hasSimpleKeyword (gL6_2.object! selfGrantId) .reach) &&
-    mustHold58i3 "3a_l6_peerGrantStatic" (gL6_2.hasSimpleKeyword (gL6_2.object! selfGrantId) .haste) &&
-    mustHold58i3 "3a_l6_grantedRem" (!gL6_2.hasSimpleKeyword (gL6_2.object! selfGrantId) .indestructible) &&
-    mustHold58i3 "3a_l6_stackEmblem" (KeywordAbility.cascadeCount (gL6_3.currentKeywords stackSpellObj) == 1)
+    mustHold "3a_l6_selfRem" (!gL6_2.hasSimpleKeyword (gL6_2.object! selfRemId) .flying) &&
+    mustHold "3a_l6_selfGrant" (gL6_2.hasSimpleKeyword (gL6_2.object! selfGrantId) .vigilance) &&
+    mustHold "3a_l6_auraGlobal" (gL6_2.hasSimpleKeyword (gL6_2.object! selfGrantId) .trample) &&
+    mustHold "3a_l6_auraKwDep" (gL6_2.hasSimpleKeyword (gL6_2.object! selfGrantId) .reach) &&
+    mustHold "3a_l6_peerGrantStatic" (gL6_2.hasSimpleKeyword (gL6_2.object! selfGrantId) .haste) &&
+    mustHold "3a_l6_grantedRem" (!gL6_2.hasSimpleKeyword (gL6_2.object! selfGrantId) .indestructible) &&
+    mustHold "3a_l6_stackEmblem" (KeywordAbility.cascadeCount (gL6_3.currentKeywords stackSpellObj) == 1)
 
   -- 3a(iii). Layer-6 Cascade (via emblem above!) & cumulative Extort (two Extort instances -> 2 triggers):
   let extortDef : CardDef := {
@@ -1224,22 +1207,22 @@ private def replayOk58i3 (gs : Array Game) : Bool :=
     | .lki eo => eo.zone == .stack && KeywordAbility.cascadeCount eo.keywords == 1
     | _ => false
   let fdAndAffOk :=
-    mustHold58i3 "3b_fd_printedMc" (gFd1.actualPrintedManaCost? fdObj fdCardDef == some fdCardDef.manaCost) &&
-    mustHold58i3 "3b_fd_mv" (gFd1.actualCastManaValue fdObj fdCardDef == 4) &&
-    mustHold58i3 "3b_fd_free" (fdCostFree == { symbols := #[.generic 0] }) &&
-    mustHold58i3 "3b_colorCost" (colorCostReduced == { symbols := #[.generic 1, .colored .red] }) &&
-    mustHold58i3 "3b_affCost" (affCost == { symbols := #[.colored .blue] }) &&
-    mustHold58i3 "3b_spellViewSpell" spellViewIsSpell &&
-    mustHold58i3 "3b_spellViewZoneKw" spellViewZoneAndKwOk
+    mustHold "3b_fd_printedMc" (gFd1.actualPrintedManaCost? fdObj fdCardDef == some fdCardDef.manaCost) &&
+    mustHold "3b_fd_mv" (gFd1.actualCastManaValue fdObj fdCardDef == 4) &&
+    mustHold "3b_fd_free" (fdCostFree == { symbols := #[.generic 0] }) &&
+    mustHold "3b_colorCost" (colorCostReduced == { symbols := #[.generic 1, .colored .red] }) &&
+    mustHold "3b_affCost" (affCost == { symbols := #[.colored .blue] }) &&
+    mustHold "3b_spellViewSpell" spellViewIsSpell &&
+    mustHold "3b_spellViewZoneKw" spellViewZoneAndKwOk
 
-  mustHold58i3 "3a_layer6" layer6Ok &&
-  mustHold58i3 "3a_cascadeExtort" cascadeExtortOk &&
-  mustHold58i3 "3a_designationLki" designationLkiOk &&
-  mustHold58i3 "3b_protAndHex" protAndHexOk &&
-  mustHold58i3 "3b_historyFixes" historyFixesOk &&
-  mustHold58i3 "3b_fdAndAff" fdAndAffOk &&
-  mustHold58i3 "3.replay"
-    (replayOk58i3 #[gL6_3, gExt1, gPrep1, gProtAfterCmd, gProtDmg, gProtLeave, gProtStep1,
+  mustHold "3a_layer6" layer6Ok &&
+  mustHold "3a_cascadeExtort" cascadeExtortOk &&
+  mustHold "3a_designationLki" designationLkiOk &&
+  mustHold "3b_protAndHex" protAndHexOk &&
+  mustHold "3b_historyFixes" historyFixesOk &&
+  mustHold "3b_fdAndAff" fdAndAffOk &&
+  mustHold "3.replay"
+    (replayOk #[gL6_3, gExt1, gPrep1, gProtAfterCmd, gProtDmg, gProtLeave, gProtStep1,
       gHex0, gScryDep, gNth2, gCopySpent, gFd1, gColorCost0, gAff0])
 
 end Phase58Item3EventAlignment
@@ -1251,16 +1234,10 @@ non-plain chaining & `zemoOk`, `mayPlayLand` cast-only exclusion, non-card guard
 `defaultChoiceAction` (`.extrapolateReveal`, `.mayPutMilledPermanent`, `.mayTapSourceThen`) -/
 section Phase58Item4EventAlignment
 
-private def mustHold58i4 (label : String) (ok : Bool) : Bool :=
-  if ok then true else panic! s!"Phase58Item4EventAlignment failed: {label}"
-
-private def replayOk58i4 (gs : Array Game) : Bool :=
-  gs.all (fun g => Game.replayEvents g.events == g && allRulesEventsClassified g)
-
 #guard
   let p0 : PlayerId := ⟨0⟩
   let p1 : PlayerId := ⟨1⟩
-  let g0 := emptyHand afterDraw p0
+  let g0 := emptyHand miniAfterDraw p0
 
   -- 4a(i). Hybrid/twobrid `ManaPool.payUnits?` & `coveredMana` exact backtracking solver:
   let poolBG : ManaPool := { units := #[{ mana := .colored .black }, { mana := .colored .green }] }
@@ -1471,15 +1448,15 @@ private def replayOk58i4 (gs : Array Game) : Bool :=
     gTapThenIdle.pending == .none &&
     (gTapThenIdle.player p0).life == (gDefTapped.player p0).life
 
-  mustHold58i4 "4a_hybridSolver" hybridSolverOk &&
-  mustHold58i4 "4a_xAndUnproj" xAndUnprojOk &&
-  mustHold58i4 "4a_multiTap" multiTapOk &&
-  mustHold58i4 "4a_samePermChain" samePermChainOk &&
-  mustHold58i4 "4b_mayPlayLand" mayPlayLandOk &&
-  mustHold58i4 "4b_nonCardGuards" nonCardGuardsOk &&
-  mustHold58i4 "4b_defaultChoice" defaultChoiceOk &&
-  mustHold58i4 "4.replay"
-    (replayOk58i4 #[gMana0, gMultiTap, gChainPerm, gLand1, gDiscNonland, gRevealTok,
+  mustHold "4a_hybridSolver" hybridSolverOk &&
+  mustHold "4a_xAndUnproj" xAndUnprojOk &&
+  mustHold "4a_multiTap" multiTapOk &&
+  mustHold "4a_samePermChain" samePermChainOk &&
+  mustHold "4b_mayPlayLand" mayPlayLandOk &&
+  mustHold "4b_nonCardGuards" nonCardGuardsOk &&
+  mustHold "4b_defaultChoice" defaultChoiceOk &&
+  mustHold "4.replay"
+    (replayOk #[gMana0, gMultiTap, gChainPerm, gLand1, gDiscNonland, gRevealTok,
       gMayCastElseDmg, gCopyCastTok, gExtrapIdle, gMillPutIdle, gTapThenIdle])
 
 end Phase58Item4EventAlignment

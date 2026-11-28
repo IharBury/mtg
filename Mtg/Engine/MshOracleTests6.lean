@@ -1,23 +1,4 @@
-import Mtg.Engine.Card
-import Mtg.Engine.Catalog
-import Mtg.Engine.Catalog.Hobbit
-import Mtg.Engine.Catalog.HobbitEternal
-import Mtg.Engine.Catalog.MarvelSuperHeroes
-import Mtg.Engine.Game
 import Mtg.Engine.OracleData
-import Mtg.Engine.Tests.Abilities
-import Mtg.Engine.Tests.Adventures
-import Mtg.Engine.Tests.AttackTriggers
-import Mtg.Engine.Tests.Auras
-import Mtg.Engine.Tests.Effects
-import Mtg.Engine.Tests.Elves
-import Mtg.Engine.Tests.Equipment
-import Mtg.Engine.Tests.Helpers
-import Mtg.Engine.Tests.Pathmaker
-import Mtg.Engine.Tests.Removal
-import Mtg.Engine.Tests.RulingFixtures
-import Mtg.Engine.Tests.Turns
-
 
 /-!
 # Engine behavior for unique Marvel Super Heroes (MSH) judge rulings (part 6)
@@ -28,8 +9,6 @@ Wording inventory for the remaining MSH judge rulings.
 namespace Mtg.Engine.MshRulingTests
 
 open Mtg.Engine
-open Mtg.Engine.Catalog
-open Mtg.Engine.Tests
 
 -- Remaining unique comments are restatements of CR the engine already
 -- implements (copy, X, illegal targets, timing, reflexive triggers,

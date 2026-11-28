@@ -1,13 +1,9 @@
 import Mtg.Engine.Catalog
 import Mtg.Engine.Catalog.RealityFracture
-import Mtg.Engine.FraOracleTests
-import Mtg.Engine.FraOracleTests2
+import Mtg.Engine.FraOracleTests3
 import Mtg.Engine.Game
 import Mtg.Engine.OracleData
-import Mtg.Engine.Tests.Abilities
-import Mtg.Engine.Tests.Auras
-import Mtg.Engine.Tests.Helpers
-import Mtg.Engine.Tests.Turns
+import Mtg.Engine.Tests.Common
 
 /-!
 # Engine behavior for Reality Fracture (FRA) judge rulings (part 4)
@@ -22,18 +18,6 @@ namespace Mtg.Engine.FraRulingTests
 open Mtg.Engine
 open Mtg.Engine.Catalog
 open Mtg.Engine.Tests
-
-/-- The top stack object's name, if any. -/
-def topOfStack (g : Game) : String :=
-  match g.stack.back? with
-  | some e => (g.object! e.objectId).name
-  | none => ""
-
-/-- Cast Shock at Nissa from Chandra's hand and stop after paying. -/
-def castShockAtNissa (g : Game) : Game :=
-  let g := withRedMana (addToHand g shock ⟨0⟩) ⟨0⟩ 1
-  let g := proposeTargeted g ⟨0⟩ (handCardNamed g ⟨0⟩ "Shock").id (.player ⟨1⟩)
-  mustApply g ⟨0⟩ .pay
 
 /-!
 ## Loyalty-activation triggers (rulings 847 / 853)
