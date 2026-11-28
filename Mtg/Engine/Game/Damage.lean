@@ -665,6 +665,29 @@ def gainLife (g : Game) (p : PlayerId) (n : Nat)
             fuel := 0
           else
             let mut specs : Array (ReplacementSpec × Nat × Nat) := #[]
+            for o in g.battlefield do
+              let srcCtrl := (g.controllerOf o).getD o.owner
+              if g.stillInGame srcCtrl then
+                let env : EvalEnv := { controller := srcCtrl, sourceId := some o.id }
+                for ab in g.staticAbilities o do
+                  match ab with
+                  | .replacement cond? rspec =>
+                    if cond?.all (EvalExpr.evalCondition g env) then
+                      for sp in rspec.flatten do
+                        match sp with
+                        | .modifyLifeGain who add mult =>
+                          if EvalExpr.matchesPlayerFilter g env who p then
+                            let rid : ReplacementId :=
+                              { kind := if mult > 1 then .multiplyLifeGain else .addLifeGain
+                                object := some o.id }
+                            specs := specs.push (
+                              { id := rid
+                                source := some o.id
+                                controller := some srcCtrl
+                                affectedPlayer := p
+                                kind := .modifyLifeGain p add mult }, add, mult)
+                        | _ => pure ()
+                  | _ => pure ()
             for (_, eff) in g.activeEffects do
               match eff with
               | .replacement spec d =>

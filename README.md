@@ -243,6 +243,15 @@ The first slice of the engine models the two-player game:
   a dilemma (CR 700.17), Assimilate (CR 701.72), Discover (CR 701.57),
   Sunburst (CR 702.44), strange new worlds distinct-land-name counts, the set's
   static and replacement abilities, and its official Gatherer Oracle rulings
+- *Magic: The Gathering | Star Trek Commander* (TRC): every TRC card is parsed
+  from official Gatherer Oracle text and modeled, including rebound
+  (CR 702.88), suspend (CR 702.62), manifest (CR 701.40), exert (CR 701.43),
+  goad (CR 701.15), hideaway (CR 702.75), multikicker (CR 702.33c), squad
+  (CR 702.157), replicate (CR 702.56), undaunted (CR 702.125), battle cry
+  (CR 702.91), melee (CR 702.121), shroud (CR 702.18), fear (CR 702.36),
+  additional combat and main phases, ending a phase (CR 725), life-gain and
+  draw replacements, triggered mana abilities, and its official Gatherer
+  Oracle rulings
 - cleanup without priority except the CR 514.3a state-based-action window
 - a console demo with a heuristic opponent or multiplayer interactive play,
   including choosing the starting player (CR 103.1), `autopay` to activate

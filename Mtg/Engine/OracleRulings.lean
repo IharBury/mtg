@@ -21,11 +21,13 @@ import Mtg.Engine.FraOracleTests8
 import Mtg.Engine.FrcOracleTests
 import Mtg.Engine.TrkOracleTests
 import Mtg.Engine.TrkOracleTests2
+import Mtg.Engine.TrcOracleTests
+import Mtg.Engine.TrcOracleTests2
 import Mtg.Engine.CatalogModelTests
 
 /-!
 # Unique Oracle rulings
 
-Facade for the ruling table and the HOB/HOC, MSH, FRA, FRC, and TRK checks.
+Facade for the ruling table and the HOB/HOC, MSH, FRA, FRC, TRK, and TRC checks.
 Importing this module still loads every ruling test.
 -/

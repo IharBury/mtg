@@ -208,7 +208,7 @@ def parsePTDeltaInt? (raw : String) : Option (Int × Int) :=
 
 /-- Parse a comma/`and`-separated list of keywords (`"flying, trample, and haste"`). -/
 def parseKeywordList? (raw : String) : Option (Array KeywordAbility) := Id.run do
-  let parts := splitTopLevelList (pClean raw)
+  let parts := splitTopLevelList ((pClean raw).replace " and from " ", protection from ")
   if parts.isEmpty then return none
   let mut out : Array KeywordAbility := #[]
   for p in parts do
@@ -234,6 +234,10 @@ def parseExprCountRange? (raw : String) : Option (ExprCountRange × String) :=
           some (.upTo .eventAmount, rest2)
         else if let some rest2 := pDropPrefixCI? rest "that much " then
           some (.upTo .eventAmount, rest2)
+        else if let some (valStr, afterFrom) := pSplitFirstCI? rest " from " then
+          (parseValueExpr valStr).map fun v => (.upTo v, "from " ++ afterFrom)
+        else if let some (valStr, tailW) := pSplitLastCI? rest " " then
+          (parseValueExpr valStr).map fun v => (.upTo v, tailW)
         else none
     else none
   else
@@ -383,7 +387,8 @@ def parseCopyModifications? (qp : QuotedAbilityParsers) (raw : String)
       ", and she ", ", and she's ", ", and her ", ", and they ", ", and they're ",
       ", it ", ", it's ", ", its ", ", he ", ", he's ", ", his ", ", she ", ", she's ", ", her ",
       " and it ", " and it's ", " and its ", " and he ", " and he's ", " and his ",
-      " and she ", " and she's ", " and her ", " and they ", " and they're "
+      " and she ", " and she's ", " and her ", " and they ", " and they're ",
+      ", and has ", " and has "
     ]
     let matchesAt (idx : Nat) (pat : String) : Bool := Id.run do
       let p := pat.toList.toArray
@@ -405,7 +410,7 @@ def parseCopyModifications? (qp : QuotedAbilityParsers) (raw : String)
         let mut matchedSep? : Option (Nat × Nat) := none
         for sep in seps do
           if matchesAt i sep then
-            -- Advance past `", and "` (6) / `", "` (2) / `" and "` (5), keeping the pronoun
+            -- Advance past `", and "` (6) / `", "` (2) / `" and "` (5), keeping the pronoun/verb
             let adv :=
               if sep.startsWith ", and " then 6
               else if sep.startsWith ", " then 2
@@ -463,11 +468,12 @@ def parseCopyModifications? (qp : QuotedAbilityParsers) (raw : String)
       if subs.isEmpty then return none
       mods := mods.push (.replaceCreatureSubtypes subs)
       continue
-    -- `"it has <keywords and/or quoted abilities>"` / `"he has ..."` / `"she has ..."`
+    -- `"it has <keywords and/or quoted abilities>"` / `"he has ..."` / `"she has ..."` / `"has ..."`
     if let some hasStr := (pDropPrefixCI? clause "it has ").orElse
         (fun _ => (pDropPrefixCI? clause "he has ").orElse
           (fun _ => (pDropPrefixCI? clause "she has ").orElse
-            (fun _ => pDropPrefixCI? clause "they have "))) then
+            (fun _ => (pDropPrefixCI? clause "they have ").orElse
+              (fun _ => pDropPrefixCI? clause "has ")))) then
       let items := splitTopLevelList hasStr
       if items.isEmpty then return none
       let mut kws : Array KeywordAbility := #[]

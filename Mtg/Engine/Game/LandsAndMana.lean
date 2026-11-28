@@ -456,7 +456,7 @@ def hasUsableNonPlainManaAbility (g : Game) (p : PlayerId)
             let mut i := cands.size
             while i > 0 do
               i := i - 1
-              out := out.set! i (out[i + 1]! + (g.power cands[i]!).toNat)
+              out := out.set! i (out[i + 1]! + g.effectiveCrewPower cands[i]! o.id)
             return out
           let rec searchCrew (idx : Nat) (curPow : Nat) (picked : Array ObjectId) : Bool :=
             if curPow ≥ crewN then okAfterCrew picked
@@ -464,7 +464,7 @@ def hasUsableNonPlainManaAbility (g : Game) (p : PlayerId)
             else if curPow + sufPow[idx]! < crewN then false
             else
               let c := cands[idx]!
-              let pwr := (g.power c).toNat
+              let pwr := g.effectiveCrewPower c o.id
               if pwr == 0 then searchCrew (idx + 1) curPow picked
               else
                 searchCrew (idx + 1) (curPow + pwr) (picked.push c.id) ||

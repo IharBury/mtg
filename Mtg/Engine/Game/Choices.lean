@@ -676,15 +676,20 @@ def hasCostFreeLegalAttackTarget (g : Game) (o : GameObject) : Bool :=
     let opps := g.livingOpponents p
     let flyer := g.hasFlying o
     opps.any fun pl =>
-      (g.attackTaxPerCreature pl.id == 0 && !(flyer && g.leftoverFlyingRestriction pl.id)) ||
+      (g.attackTaxPerCreature pl.id == 0 &&
+          !(flyer && g.leftoverFlyingRestriction pl.id) &&
+          !g.playerCantAttackTarget p pl.id &&
+          !g.creatureCantAttackDest o pl.id false) ||
         (g.permanentsOf pl.id).any (fun pw =>
-          g.isPlaneswalker pw && !(g.cantAttackJace p pw))
+          g.isPlaneswalker pw && !(g.cantAttackJace p pw) &&
+            !g.playerCantAttackTarget p pl.id true &&
+            !g.creatureCantAttackDest o pl.id true)
 
 /-- True when `o` must attack this combat. Summoning sickness, being tapped,
 having no legal attack target, or an unpaid attack cost means it does not have
 to attack (CR 508.1d / MSH 130). -/
 def mustAttackIfAble (g : Game) (o : GameObject) (attackRequiresCost := false) : Bool :=
-  (g.hasAttacksIfAble o || o.status.goaded) && g.canAttack o &&
+  (g.hasAttacksIfAble o || !(g.effectiveGoadersOf o).isEmpty) && g.canAttack o &&
     g.hasCostFreeLegalAttackTarget o &&
     !mustAttackCanDeclineIfOnlyAttackCosts (attackRequiresCost || g.everyAttackCosts o)
 
@@ -800,8 +805,10 @@ def sourceStillPayable (g : Game) (prop : ProposedSpell) : Bool :=
     | none => alreadySacrificedForCost || alreadyDiscardedFromHandForCost
     | some src =>
       if prop.kind == .turnFaceUp then
+        let unmasked := g.unmaskedCopiableValues src
         src.isOnBattlefield && g.controlledBy src prop.caster && src.status.faceDown &&
-          (g.unmaskedCopiableValues src).morph.isSome
+          (unmasked.morph.isSome ||
+            (src.status.manifested && unmasked.types.contains .creature && !unmasked.manaCost.symbols.isEmpty))
       else if (!src.isOnBattlefield && alreadySacrificedForCost) ||
           (src.zone != .hand src.owner && alreadyDiscardedFromHandForCost) then
         true

@@ -89,6 +89,16 @@ structure ProposedSpell where
   kicked : Bool := false
   /-- Kicker has been announced (paid or declined). -/
   kickerAnnounced : Bool := false
+  /-- Number of times multikicker was announced on this spell (CR 702.33c). -/
+  timesKicked : Nat := 0
+  /-- Number of times squad was announced on this spell (CR 702.157a). -/
+  timesSquad : Nat := 0
+  /-- Squad has been announced (CR 702.157a). -/
+  squadAnnounced : Bool := false
+  /-- Number of times replicate was announced on this spell (CR 702.56a). -/
+  timesReplicate : Nat := 0
+  /-- Replicate has been announced (CR 702.56a). -/
+  replicateAnnounced : Bool := false
   /-- Opponent chosen for a promised gift, if any. -/
   giftTo : Option PlayerId := none
   /-- Gift has been announced (promised or declined). -/
@@ -122,6 +132,9 @@ structure ProposedSpell where
   /-- Whether a resolution cast ignores normal timing restrictions (CR 608.2g);
   `false` when `castAsPartOfResolution` was explicitly passed `ignoreTiming := false`. -/
   resolutionIgnoreTiming : Bool := true
+  /-- If cast as a creature spell (CR 702.62a Suspend), it gains haste until the
+  caster loses control of the spell or the permanent it becomes. -/
+  grantHasteWhileControlled : Bool := false
   /-- Active play permission captured on the pre-move card before `Movement.move`
   expires zone-scoped permissions on leaving its origin zone (CR 601.2a,f). -/
   origPerm : Option PlayPermission := none

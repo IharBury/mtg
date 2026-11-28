@@ -235,7 +235,7 @@ def creatureTypes : List String := [
   "Necron", "Nephilim", "Nightmare", "Nightstalker", "Ninja", "Noble",
   "Noggle", "Nomad", "Nymph", "Ocampa", "Octopus", "Officer",
   "Ogre", "Ooze", "Orb", "Orc", "Orgg", "Orion",
-  "Otter", "Ouphe", "Ox", "Oyster", "Pangolin", "Peasant",
+  "Otter", "Ouphe", "Ox", "Oyster", "Pandronian", "Pangolin", "Peasant",
   "Pegasus", "Pentavite", "Performer", "Pest", "Phelddagrif", "Phoenix",
   "Phyrexian", "Pilot", "Pincher", "Pirate", "Plant", "Platypus",
   "Porcupine", "Possum", "Praetor", "Primarch", "Prism", "Processor",
@@ -666,6 +666,8 @@ inductive CardSubtype where
   | ouphe
   | ox
   | oyster
+  /-- Gatherer TRC #144 (*Demanding Disassembler*); not yet listed in CR 205.3m (2026-11-06). -/
+  | pandronian
   | pangolin
   | peasant
   | pegasus
@@ -1263,12 +1265,12 @@ def formatTypeLine (supertypes : Array Supertype) (types : Array CardType)
 #guard landTypes.length == 17
 #guard planeswalkerTypes.length == 87
 #guard spellTypes.length == 5
-#guard creatureTypes.length == 367
+#guard creatureTypes.length == 368
 #guard planarTypes.length == 82
 #guard dungeonTypes == ["Undercity"]
 #guard battleTypes == ["Siege"]
 #guard basicLandTypes.all fun s => landTypes.any (· == s)
-#guard subtypeEntries.length == 596
+#guard subtypeEntries.length == 597
 #guard subtypeClashes == []
 #guard subtypeEntries.all fun e =>
   ofOracle? e.name == some e.name &&
@@ -1320,7 +1322,7 @@ def formatTypeLine (supertypes : Array Supertype) (types : Array CardType)
 #guard splitPrintedSubtypes #[.creature] "C\u2019tan" == #["C'tan"]
 #guard splitPrintedSubtypes #[.creature] "Shi'ar" == #["Shi'ar"]
 
-#guard CardSubtype.all.length == 596
+#guard CardSubtype.all.length == 597
 #guard CardSubtype.all.all fun s =>
   let expected := (subtypeKeyStripped s.englishName).replace " " "" |>.replace "-" ""
   let actual := ((reprStr s).splitOn ".").getLast! |>.replace "«" "" |>.replace "»" "" |>.map Char.toLower

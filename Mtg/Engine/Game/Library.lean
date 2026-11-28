@@ -69,12 +69,13 @@ partial def drawOneWithReplacements (g : Game) (p : PlayerId)
     let proposed :=
       GameEvent.drew g.turnNumber p topId (GameEvent.draws g.events g.turnNumber p + 1)
         firstOfYourDrawStep (cause := g.resolveOptionalCause cause (fallbackCtrl := some p))
-    let specs : Array (ReplacementSpec × Nat) :=
+    let specs : Array (ReplacementSpec × Option Nat × Bool) :=
       if !pl.keptOpeningHand || !proposed.watches .wouldDraw then #[]
       else Id.run do
-        let mut acc : Array (ReplacementSpec × Nat) := #[]
-        for o in g.permanentsOf p do
-          let env : EvalEnv := { controller := p, sourceId := some o.id }
+        let mut acc : Array (ReplacementSpec × Option Nat × Bool) := #[]
+        for o in g.battlefield do
+          let oCtrl := (g.controllerOf o).getD o.owner
+          let env : EvalEnv := { controller := oCtrl, sourceId := some o.id }
           for ab in g.staticAbilities o do
             match ab with
             | .replacement cond? spec =>
@@ -86,9 +87,17 @@ partial def drawOneWithReplacements (g : Game) (p : PlayerId)
                       acc := acc.push (
                         { id := { kind := .drawTwoExceptFirstDrawStep, object := some o.id }
                           source := some o.id
-                          controller := some p
+                          controller := some oCtrl
                           affectedPlayer := p
-                          kind := .replaceDraw p factor exceptFirst }, factor)
+                          kind := .replaceDraw p factor exceptFirst }, some factor, false)
+                  | .replaceDrawWithRevealUntil who optional =>
+                    if EvalExpr.matchesPlayerFilter g env who p then
+                      acc := acc.push (
+                        { id := { kind := .replaceDrawWithRevealUntil, object := some o.id }
+                          source := some o.id
+                          controller := some oCtrl
+                          affectedPlayer := p
+                          kind := .replaceDrawWithRevealUntil p optional }, none, optional)
                   | _ => pure ()
             | _ => pure ()
         for (_, eff) in g.activeEffects do
@@ -98,11 +107,14 @@ partial def drawOneWithReplacements (g : Game) (p : PlayerId)
               match spec.kind with
               | .replaceDraw who factor exceptFirst =>
                 if who == p && (!exceptFirst || !firstOfYourDrawStep) then
-                  acc := acc.push ({ spec with affectedPlayer := p }, factor)
+                  acc := acc.push ({ spec with affectedPlayer := p }, some factor, false)
+              | .replaceDrawWithRevealUntil who optional =>
+                if who == p then
+                  acc := acc.push ({ spec with affectedPlayer := p }, none, optional)
               | _ => pure ()
           | _ => pure ()
         return acc
-    let candidates := specs.map (fun (s, _) => (ReplacementOrPrevention.replacement s).toCandidate)
+    let candidates := specs.map (fun (s, _, _) => (ReplacementOrPrevention.replacement s).toCandidate)
     match g.selectNextReplacementStep candidates applied with
     | .none =>
       g.drawOneCard p (firstOfTheirDrawStep? := some firstOfYourDrawStep) (cause := cause)
@@ -111,13 +123,25 @@ partial def drawOneWithReplacements (g : Game) (p : PlayerId)
         (.drawOne p applied firstOfYourDrawStep cause)
     | .chosen chosen _ =>
       let g := g.consumeReplacementOrder #[chosen.id]
-      match specs.find? (fun (s, _) => s.id == chosen.id) with
+      match specs.find? (fun (s, _, _) => s.id == chosen.id) with
       | none =>
         g.drawOneCard p (firstOfTheirDrawStep? := some firstOfYourDrawStep) (cause := cause)
-      | some (_, factor) =>
+      | some (_, some factor, _) =>
         let applied' := applied.push chosen.id
         let cause' := g.wrapReplacedCause chosen.id cause (some p)
         g.drawSubDraws p factor applied' cause'
+      | some (_, none, optional) =>
+        let applied' := applied.push chosen.id
+        let cause' := g.wrapReplacedCause chosen.id cause (some p)
+        if g.suppressInteractiveReplay || g.over then
+          if optional then
+            g.drawOneWithReplacements p (applied := applied')
+              (firstOfYourDrawStep? := some firstOfYourDrawStep) (cause := cause)
+          else g
+        else
+          g.beginResolutionChoice p
+            (.replaceDrawRevealLandOrNonland optional applied' firstOfYourDrawStep cause cause')
+            s!"{(g.player p).name} may choose land (mode 0) or nonland (mode 1) to replace the draw, or decline"
 
 /-- Execute `remaining` replacement-expanded sub-draws for `p` carrying `applied`
 and `cause`, chaining `.drawSubDraws` if any sub-draw pauses on
@@ -426,6 +450,46 @@ def putRestOnBottomRandom (g : Game) (p : PlayerId) (ids : Array ObjectId)
     g.requestOrderInto ids (.library p)
       s!"{(g.player p).name} puts the rest on the bottom of their library in a random order"
       (cause := cause)
+
+/-- Execute a reveal-until land/nonland draw replacement (Pavel Chekov, First Posting):
+reveal cards from the top of `p`'s library until a card with `isLand == wantLand` is
+revealed, put that card into `p`'s hand (not a draw), and put all other revealed cards
+on the bottom of `p`'s library in a random order. -/
+def applyReplaceDrawRevealUntil (g : Game) (p : PlayerId) (wantLand : Bool)
+    (cause : Option EventCause := none) : Game :=
+  if !g.stillInGame p then g
+  else
+    let kindLabel := if wantLand then "land" else "nonland"
+    let lib := (g.player p).library
+    let (revealed, hit?) := Id.run do
+      let mut rev : Array ObjectId := #[]
+      let mut hit : Option ObjectId := none
+      let mut i := lib.size
+      while i > 0 && hit.isNone do
+        i := i - 1
+        let cid := lib[i]!
+        rev := rev.push cid
+        if let some o := g.findObject? cid then
+          if g.isLand o == wantLand then
+            hit := some cid
+      return (rev, hit)
+    let g := g.logMsg s!"{(g.player p).name} chooses {kindLabel}"
+    let g :=
+      if revealed.isEmpty then g
+      else
+        let names := revealed.filterMap (fun id => (g.findObject? id).map g.name)
+        let effCause := g.resolveOptionalCause cause (fallbackCtrl := some p)
+        (g.record (GameEvent.revealed g.turnNumber p revealed (cause := some effCause)))
+          |>.logMsg s!"{(g.player p).name} reveals {String.intercalate ", " names.toList}"
+    match hit? with
+    | some hitId =>
+      let hitName := ((g.findObject? hitId).map g.name).getD "a card"
+      let (g, _) := g.move hitId (.hand p) none (verb := some .put) (actor := some p) (cause := cause)
+      let g := g.logMsg s!"{(g.player p).name} puts {hitName} into their hand"
+      let rest := revealed.filter (· != hitId)
+      g.putRestOnBottomRandom p rest (cause := cause)
+    | none =>
+      g.putRestOnBottomRandom p revealed (cause := cause)
 
 end Game
 end Mtg.Engine

@@ -34,9 +34,18 @@ def putCastTriggersOnStack (g : Game) (caster : PlayerId) (spell : GameObject) :
       else Zone.exile
   let happened :=
     GameEvent.spellCast g.turnNumber caster
-      { (g.snapshot spell) with manaValue := g.objectManaValue spell }
+      { (g.snapshot spell) with
+          manaValue := g.objectManaValue spell
+          castDuringMainPhase := (g.step == .precombatMain || g.step == .postcombatMain) &&
+            g.isOnActiveTeam caster }
       fromZone
   let g := g.record happened
+  let g :=
+    (g.nextSpellKeywordGrants caster).foldl (fun g (eid, pred, _) =>
+      let env : EvalEnv := { controller := caster, sourceId := some spell.id }
+      if EvalExpr.evalObjectPred g env (.live spell) pred then
+        g.expireEffectById eid (cause := some (.gameRule .spellCast))
+      else g) g
   match g.pendingFreeRGCreature with
   | some p =>
     if p == caster && g.isCreature spell &&

@@ -88,6 +88,7 @@ structure ZoneMoveReplacementResult where
   dest : Zone
   exileInstead : Bool := false
   finalityExile : Bool := false
+  reboundController? : Option PlayerId := none
   headSource : Option GameObject := none
   applied : Array ReplacementId := #[]
   cause : Option EventCause := none
@@ -127,6 +128,7 @@ def replaceZoneMove (g : Game) (old : GameObject) (beforeSnap : EventObject)
   let mut curDest := initialDest
   let mut exileInstead := false
   let mut finalityExile := false
+  let mut reboundController? : Option PlayerId := none
   let mut headSource : Option GameObject := none
   let mut curApplied := applied
   let mut curCause := cause
@@ -168,6 +170,18 @@ def replaceZoneMove (g : Game) (old : GameObject) (beforeSnap : EventObject)
           controller := oldCtrl
           affectedPlayer := affected
           kind := .exileInsteadOfStackLeave (some old.id) }, none, false)
+    -- CR 702.88a: rebound exiles a resolving spell cast from its controller's own hand
+    -- instead of putting it into their graveyard as it resolves (participates in CR 616.1).
+    if verb == some .resolve && proposed.watches .wouldEnterGraveyardFromStack &&
+        g.hasRebound old && !old.isCopy &&
+        GameEvent.castFromControllersHand g.events old.id old.isCopy then
+      let rbCtrl := oldCtrl.getD old.owner
+      specs := specs.push (
+        { id := { kind := .reboundExile, object := some old.id }
+          source := some old.id
+          controller := some rbCtrl
+          affectedPlayer := affected
+          kind := .reboundExile old.id rbCtrl }, none, false)
     -- Bilbo, Thief in the Night: instant/sorcery cast this way is exiled instead of going to graveyard.
     if proposed.watches .wouldEnterGraveyardFromStack && g.exileInstantSorceryInstead old &&
         g.isInstantOrSorcery old && !old.isCopy then
@@ -258,11 +272,16 @@ def replaceZoneMove (g : Game) (old : GameObject) (beforeSnap : EventObject)
           exileInstead := true
           if isFinality then finalityExile := true
           if hSrc.isSome then headSource := hSrc
+        | .reboundExile _ rbCtrl =>
+          curDest := .exile
+          exileInstead := true
+          reboundController? := some rbCtrl
         | _ => pure ()
   return {
     dest := curDest
     exileInstead := exileInstead
     finalityExile := finalityExile
+    reboundController? := reboundController?
     headSource := headSource
     applied := curApplied
     cause := curCause
@@ -378,7 +397,8 @@ partial def move (g : Game) (id : ObjectId) (dest : Zone)
               isToken := true
               otherFace := printed0.otherFace.map fun f => { f with isToken := true } }
           else printed0
-        let faceDown := faceDown?.getD (targetZone == .battlefield && old.zone == .stack && old.status.faceDown)
+        let isManifest := targetZone == .battlefield && enterMods.contains .manifest
+        let faceDown := isManifest || faceDown?.getD (targetZone == .battlefield && old.zone == .stack && old.status.faceDown)
         let fromStackTime :=
           fromStackTime?.getD (if targetZone == .battlefield && old.zone == .stack then old.status.time else 0)
         let prepared :=
@@ -389,6 +409,7 @@ partial def move (g : Game) (id : ObjectId) (dest : Zone)
         let baseStatus : Status :=
           if targetZone == .battlefield then
             { faceDown := faceDown
+              manifested := isManifest
               tapped := tapped
               summoningSick := summoningSick
               attacking := isAttacking
@@ -434,6 +455,9 @@ partial def move (g : Game) (id : ObjectId) (dest : Zone)
                 g' := { g' with activeEffects := g'.activeEffects.push (⟨g'.nextEffectId⟩, .layered (.objects #[newId]) (.abilities { keywords := k } .none) .indefinite), nextEffectId := g'.nextEffectId + 1 }
               | .additionalSubtype subtype =>
                 g' := { g' with activeEffects := g'.activeEffects.push (⟨g'.nextEffectId⟩, .additionalSubtype newId subtype (dedup := true)), nextEffectId := g'.nextEffectId + 1 }
+              | .assimilate =>
+                let borgLayer : LayerEffect := .types .setAndKeepNoncreatureSubtypes #[.artifact, .creature] #[.borg] #[]
+                g' := { g' with activeEffects := g'.activeEffects.push (⟨g'.nextEffectId⟩, .layered (.objects #[newId]) borgLayer .indefinite), nextEffectId := g'.nextEffectId + 1 }
               | _ => pure ()
             return g'
           let manaRiderPlusOnes : Nat :=
@@ -461,7 +485,12 @@ partial def move (g : Game) (id : ObjectId) (dest : Zone)
             preImpendingNotCreature && ((!quietMove && etb.choice?.isSome) || etb.entersWith.count .time > 0)
           (etb.candidate, etb.entersWith, etb.weaverBonus, postImpendingNotCreature, faceDown, etb.applied, etb.cause, etb.choice?, etb.tempCopyUntilEot, (etb.stayInOriginNoAuraHost, etb.stayInOriginInstantOrSorceryDfc))
         else
-          (candidate, #[], 0, preImpendingNotCreature, faceDown, applied, curCause, none, none, (false, false))
+          let candidate' :=
+            if targetZone == .exile && !extraEntersWith.isEmpty then
+              { candidate with status := candidate.status.withCounterBag extraEntersWith }
+            else candidate
+          let entersExile := if targetZone == .exile then extraEntersWith else #[]
+          (candidate', entersExile, 0, preImpendingNotCreature, faceDown, applied, curCause, none, none, (false, false))
       -- Run the CR 616.1 replacement loop for leaving/destination replacements (CR 614.6).
       let origDest := dest
       let moveRep :=
@@ -608,6 +637,9 @@ partial def move (g : Game) (id : ObjectId) (dest : Zone)
             | .additionalSubtype subtype =>
               if !g'.hasSubtype freshForSnap subtype then
                 g' := { g' with activeEffects := g'.activeEffects.push (⟨g'.nextEffectId⟩, .additionalSubtype newId subtype (dedup := true)), nextEffectId := g'.nextEffectId + 1 }
+            | .assimilate =>
+              let borgLayer : LayerEffect := .types .setAndKeepNoncreatureSubtypes #[.artifact, .creature] #[.borg] #[]
+              g' := { g' with activeEffects := g'.activeEffects.push (⟨g'.nextEffectId⟩, .layered (.objects #[newId]) borgLayer .indefinite), nextEffectId := g'.nextEffectId + 1 }
             | _ => pure ()
         return g'
       let afterSnap : EventObject :=
@@ -686,6 +718,29 @@ partial def move (g : Game) (id : ObjectId) (dest : Zone)
                 (.layered (.objects #[newId]) (.abilities { keywords := #[Keyword.haste] } .none) .indefinite)
                 (cause := some baseHappenedCause)
             else g
+          -- CR 702.62a: A creature spell cast via suspend gains haste until its
+          -- controller loses control of the spell or the permanent it becomes.
+          let g : Game :=
+            if dest == Zone.battlefield && old.zone == .stack then
+              match preMove.activeEffects.findSome? (fun (eid, eff) =>
+                match eff with
+                | .layered (.objects ids) (.abilities ab _) (.whileControlledBy sid ctrl) =>
+                  if sid == old.id && ids.contains old.id && ab.keywords.contains Keyword.haste &&
+                      preMove.controllerOf old == some ctrl &&
+                      preMove.durationActive (.whileControlledBy sid ctrl) then
+                    some (eid, ctrl)
+                  else none
+                | _ => none) with
+              | some (oldEid, ctrl) =>
+                let g := g.expireEffectById oldEid (cause := some baseHappenedCause)
+                if (g.findObject? newId).any (fun o => o.isOnBattlefield && g.controllerOf o == some ctrl) then
+                  g.createEffect
+                    (.layered (.objects #[newId]) (.abilities { keywords := #[Keyword.haste] } .none)
+                      (.whileControlledBy newId ctrl))
+                    (cause := some baseHappenedCause)
+                else g
+              | none => g
+            else g
           if dest == Zone.battlefield then
             enterMods.foldl (fun acc m =>
               match m with
@@ -703,7 +758,23 @@ partial def move (g : Game) (id : ObjectId) (dest : Zone)
                     acc.createEffect (.additionalSubtype newId subtype (dedup := true))
                       (cause := some baseHappenedCause)
                 | none => acc
+              | .assimilate =>
+                let borgLayer : LayerEffect := .types .setAndKeepNoncreatureSubtypes #[.artifact, .creature] #[.borg] #[]
+                acc.createEffect (.layered (.objects #[newId]) borgLayer .indefinite)
+                  (cause := some baseHappenedCause)
               | _ => acc) g
+          else g
+        | none => g
+      let g :=
+        match moveRep.reboundController? with
+        | some rbCtrl =>
+          if dest == .exile then
+            g.registerDelayedTrigger
+              { controller := rbCtrl
+                source := g.findObject? newId
+                kind := .reboundCast newId
+                cause := baseHappenedCause }
+              |>.logMsg s!"{oldName} is exiled with rebound (CR 702.88a)"
           else g
         | none => g
       let g :=

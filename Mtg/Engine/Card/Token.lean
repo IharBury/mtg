@@ -241,6 +241,11 @@ def oracleQuote? : GrantedAbility → Option String
       let ps := if p >= 0 then s!"+{p}" else s!"{p}"
       let ts := if t >= 0 then s!"+{t}" else s!"{t}"
       some s!"Equipped creature gets {ps}/{ts}"
+    | .characteristicDefining (.setPT (some p) (some t)) =>
+      if p == t then
+        some s!"This creature's power and toughness are each equal to {toOracleStr p { capitalize := false }}."
+      else
+        some s!"This creature's power is equal to {toOracleStr p { capitalize := false }} and its toughness is equal to {toOracleStr t { capitalize := false }}."
     | _ => none
   | _ => none
 

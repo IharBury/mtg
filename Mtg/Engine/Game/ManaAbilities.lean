@@ -640,6 +640,52 @@ def finishManaAbilityMountainTrigger (g : Game) (p : PlayerId) (_id : ObjectId) 
         (s!"{(g.player p).name} adds an additional " ++ String.join (List.replicate extraRed "{R}"))
     else g
 
+/-- Triggered tap-for-mana mana abilities (CR 106.12 / 605.1b / 605.4a, e.g. Forsaken Monument):
+resolve immediately without using the stack when `p` taps `srcSnap` to activate a mana ability
+that produces `baseMana`. -/
+def triggeredTapForManaUnits (g : Game) (p : PlayerId) (srcSnap : EventObject)
+    (baseMana : Array ManaType) : Array (PlayerId × Array ManaUnit) := Id.run do
+  if baseMana.isEmpty then return #[]
+  let mut out : Array (PlayerId × Array ManaUnit) := #[]
+  for trigSrc in g.battlefield do
+    let trigCtrl := (g.controllerOf trigSrc).getD trigSrc.owner
+    if g.stillInGame trigCtrl then
+      let env : EvalEnv := { controller := trigCtrl, sourceId := some trigSrc.id }
+      for ab in g.triggeredAbilities trigSrc do
+        if ab.isManaAbility then
+          match ab.pattern with
+          | .activateAbility who srcPred (.tappedForMana mType?) =>
+            if EvalExpr.matchesPlayerFilter g env who p &&
+                mType?.all (fun mt => baseMana.contains mt) &&
+                EvalExpr.evalObjectPred g env (.lki srcSnap) srcPred then
+              match ab.effect.manaProduction? with
+              | some mp =>
+                let addTypes :=
+                  match g.evalManaSpec env mp.spec with
+                  | .fixed ts => ts
+                  | .oneOf ts n => match ts[0]? with | some t => Array.replicate n t | none => #[]
+                  | .combination ts n => match ts[0]? with | some t => Array.replicate n t | none => #[]
+                  | .colorAmong ts incC => match ts[0]? with | some t => #[t] | none => if incC then #[.colorless] else #[]
+                if !addTypes.isEmpty then
+                  let units := addTypes.map fun t =>
+                    ({ mana := t, source := some trigSrc.id, restriction := mp.restriction,
+                       riders := mp.allRiders, keepUntilEndOfTurn := mp.dontLoseUntilEot } : ManaUnit)
+                  out := out.push (trigCtrl, units)
+              | none => pure ()
+          | _ => pure ()
+  return out
+
+def applyTriggeredTapForMana (g : Game) (p : PlayerId) (srcSnap : EventObject)
+    (baseMana : Array ManaType) : Game :=
+  if g.over || !g.stillInGame p || baseMana.isEmpty then g
+  else
+    (g.triggeredTapForManaUnits p srcSnap baseMana).foldl (fun g (trigCtrl, units) =>
+      if !g.stillInGame trigCtrl || units.isEmpty then g
+      else
+        let shown := String.join (units.toList.map (fun u => toString u.mana))
+        (g.addManaUnits trigCtrl units (cause := some (.gameRule .abilityActivated))).logMsg
+          s!"{(g.player trigCtrl).name} adds an additional {shown}") g
+
 /-- Object whose types decide ability-source mana spending restrictions. -/
 def proposedRestrictionSource (g : Game) (prop : ProposedSpell) : Option GameObject :=
   match prop.kind with
@@ -670,7 +716,8 @@ def proposedManaSpend (g : Game) (prop : ProposedSpell) : ManaSpend :=
         castFromZone := some prop.original.zone.kind
         supertypes := g.supertypes o
         types := g.types o
-        subtypes := g.subtypes o }
+        subtypes := g.subtypes o
+        isCommander := o.isCommander || prop.original.isCommander }
     | none => {}
 
 /-- Whether mana with restriction `r` may be spent on `prop` (CR 106.6). -/
@@ -811,9 +858,17 @@ def finishActivateManaAbilityPostSac (g : Game) (p : PlayerId) (id : ObjectId) (
   g := g.record (GameEvent.abilityActivated g.turnNumber id srcSnap p (.mana activatedIdx powerUp exhaust))
   let isTreasure := srcSnap.subtypes.contains .treasure
   let verb := if tap then "taps" else "activates"
+  let keepUntilEot : Bool :=
+    let fromLive :=
+      (g.findObject? id).bind fun o =>
+        activatedIdx.bind fun idx =>
+          (g.activatedAbilitiesOf o)[idx]?.bind fun ab =>
+            ab.effect.manaProduction?.map (·.dontLoseUntilEot)
+    fromLive.getD false
   if !mana.isEmpty || extraEffect?.isNone then
     let addedUnits := mana.map (fun t =>
-      ({ mana := t, source := some id, restriction := restriction, riders := riders, fromTreasure := isTreasure } : ManaUnit))
+      ({ mana := t, source := some id, restriction := restriction, riders := riders,
+         fromTreasure := isTreasure, keepUntilEndOfTurn := keepUntilEot } : ManaUnit))
     g := g.record (GameEvent.manaAdded g.turnNumber p addedUnits)
     let produced :=
       match mana[0]? with
@@ -826,6 +881,8 @@ def finishActivateManaAbilityPostSac (g : Game) (p : PlayerId) (id : ObjectId) (
     g :=
       if mana.isEmpty then g.logMsg s!"{(g.player p).name} {verb} {oname} but adds no mana"
       else g.logMsg s!"{(g.player p).name} {verb} {oname} for {produced}{restrNote}"
+    if tap && !mana.isEmpty then
+      g := g.applyTriggeredTapForMana p srcSnap mana
   else
     g := g.logMsg s!"{(g.player p).name} {verb} {oname}'s mana ability"
   if tap then
@@ -966,7 +1023,7 @@ private def finishActivateManaAbilityPicksCore (g : Game) (p : PlayerId) (id : O
       | some co =>
         if !co.isOnBattlefield || !g.controlledBy co p || !g.isCreature co || co.status.tapped then
           return abortNow g
-        crewPow := crewPow + g.power co
+        crewPow := crewPow + g.effectiveCrewPowerInt co id
       | none => return abortNow g
     if let some crewN := crewPower? then
       if crewPow < Int.ofNat crewN then
@@ -1043,7 +1100,7 @@ private def finishActivateManaAbilityPicksCore (g : Game) (p : PlayerId) (id : O
       | some curCrew =>
         if !curCrew.isOnBattlefield || !g.controlledBy curCrew p || !g.isCreature curCrew || curCrew.status.tapped then
           return abortNow g
-        crewPow := crewPow + g.power curCrew
+        crewPow := crewPow + g.effectiveCrewPowerInt curCrew id
       | none => return abortNow g
     if crewPow < Int.ofNat crewN then
       return abortNow g
@@ -1530,7 +1587,7 @@ def activateManaAbility (g : Game) (p : PlayerId) (id : ObjectId) (idx : Nat)
               !g.sourceTappedForCost cid (some prop.spellId) sinceIdx) ||
             prop.teamworkCreatures.contains cid then
           throw s!"{g.name co} is already reserved to tap for the proposed spell or ability"
-      crewPow := crewPow + g.power co
+      crewPow := crewPow + g.effectiveCrewPowerInt co id
     if crewPow < Int.ofNat crewN then
       throw s!"Tap creatures with total power {crewN} or more to activate {oname}"
   if let some (col?, minSyms, pred) := d.exileManaSymbols? then
@@ -1647,7 +1704,7 @@ def activateManaAbility (g : Game) (p : PlayerId) (id : ObjectId) (idx : Nat)
       let some curCrew := g.findObject? cid | throw "no such object"
       if !curCrew.isOnBattlefield || !g.controlledBy curCrew p || !g.isCreature curCrew || curCrew.status.tapped then
         throw s!"{g.name curCrew} can't be tapped to pay {oname}'s crew cost"
-      crewPow := crewPow + g.power curCrew
+      crewPow := crewPow + g.effectiveCrewPowerInt curCrew id
     if crewPow < Int.ofNat crewN then
       throw s!"Tap creatures with total power {crewN} or more to activate {oname}"
   for cid in crewIds do
@@ -1838,20 +1895,29 @@ for non-empty `baseAdded` mana (CR 106.1 / 605.4a). -/
 def extraMountainRedFromTap (g : Game) (o : GameObject) (baseAdded : Array ManaType) :
     Array ManaType :=
   let p := (g.controllerOf o).getD o.owner
-  if baseAdded.isEmpty || !g.hasSubtype o .mountain || !g.stillInGame p then #[]
-  else Array.replicate (g.mountainExtraRedThisTurn p) (.colored .red)
+  if baseAdded.isEmpty || !g.stillInGame p then #[]
+  else
+    let mtn := if g.hasSubtype o .mountain then Array.replicate (g.mountainExtraRedThisTurn p) (.colored .red) else #[]
+    let trig := (g.triggeredTapForManaUnits p (g.snapshot o) baseAdded).foldl (fun acc (q, us) =>
+      if q == p then acc ++ us.map (·.mana) else acc) #[]
+    mtn ++ trig
 
-/-- Extra unrestricted `{R}` `ManaUnit`s (preserving per-entry `source`
-attribution from `g.mountainExtraRedEntriesThisTurn`) added by
-`.mountainExtraRed` when `o` is tapped for non-empty `baseAdded` mana
-(CR 106.1 / 106.6 / 605.4a). -/
+/-- Extra unrestricted `{R}` and triggered tap-for-mana `ManaUnit`s (preserving
+per-entry `source` attribution) added when `o` is tapped for non-empty `baseAdded`
+mana (CR 106.1 / 106.6 / 106.12 / 605.4a). -/
 def extraMountainRedUnitsFromTap (g : Game) (o : GameObject) (baseAdded : Array ManaType) :
     Array ManaUnit :=
   let p := (g.controllerOf o).getD o.owner
-  if baseAdded.isEmpty || !g.hasSubtype o .mountain || !g.stillInGame p then #[]
+  if baseAdded.isEmpty || !g.stillInGame p then #[]
   else
-    (g.mountainExtraRedEntriesThisTurn p).foldl (fun acc (n, src?) =>
-      acc ++ Array.replicate n ({ mana := .colored .red, source := src? } : ManaUnit)) #[]
+    let mtn :=
+      if g.hasSubtype o .mountain then
+        (g.mountainExtraRedEntriesThisTurn p).foldl (fun acc (n, src?) =>
+          acc ++ Array.replicate n ({ mana := .colored .red, source := src? } : ManaUnit)) #[]
+      else #[]
+    let trig := (g.triggeredTapForManaUnits p (g.snapshot o) baseAdded).foldl (fun acc (q, us) =>
+      if q == p then acc ++ us else acc) #[]
+    mtn ++ trig
 
 /-- Mana types `o` adds when tapped for `mana` with a plain `{T}` ability
 (including mixed-type `.fixed` outputs such as `{U}{R}` and `.mountainExtraRed`

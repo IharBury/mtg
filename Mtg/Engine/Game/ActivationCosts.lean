@@ -440,7 +440,7 @@ partial def firstPayableCrewSelection? (g : Game) (p : PlayerId) (vehicleId : Ob
       let mut i := cands.size
       while i > 0 do
         i := i - 1
-        out := out.set! i (out[i + 1]! + (g.power cands[i]!).toNat)
+        out := out.set! i (out[i + 1]! + g.effectiveCrewPower cands[i]! vehicleId)
       return out
     let rec search (idx : Nat) (curPow : Nat) (picked : Array ObjectId) : Option (Array ObjectId) :=
       if curPow ≥ crewN then
@@ -449,7 +449,7 @@ partial def firstPayableCrewSelection? (g : Game) (p : PlayerId) (vehicleId : Ob
         none
       else
         let c := cands[idx]!
-        let pwr := (g.power c).toNat
+        let pwr := g.effectiveCrewPower c vehicleId
         if pwr == 0 then
           search (idx + 1) curPow picked
         else

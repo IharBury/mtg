@@ -50,6 +50,7 @@ inductive CounterKind where
   | poison
   | peace
   | promotion
+  | vow
 deriving Repr, Inhabited, BEq, DecidableEq
 
 namespace CounterKind
@@ -92,6 +93,7 @@ def oracleName : CounterKind → String
   | .poison => "poison"
   | .peace => "peace"
   | .promotion => "promotion"
+  | .vow => "vow"
 
 /-- Every counter kind, in constructor order. -/
 def all : List CounterKind := [
@@ -99,7 +101,7 @@ def all : List CounterKind := [
   .finality, .plan, .burden, .quest, .invasion, .influence, .trample,
   .indestructible, .lifelink, .hone, .shadow, .lore, .story, .time, .haste,
   .vigilance, .flying, .menace, .reach, .deathtouch, .firstStrike, .doubleStrike,
-  .decayed, .exalted, .hexproof, .poison, .peace, .promotion
+  .decayed, .exalted, .hexproof, .poison, .peace, .promotion, .vow
 ]
 
 private def words (s : String) : List String :=

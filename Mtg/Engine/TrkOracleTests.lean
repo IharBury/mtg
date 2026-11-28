@@ -26,7 +26,7 @@ def trkRuling (id : Nat) : OracleRuling :=
 def trkCardNamed? (name : String) : Option CardDef :=
   starTrekCards.find? (·.name == name)
 
-#guard uniqueOracleRulingCount == 1329
+#guard uniqueOracleRulingCount == 1694
 #guard uniqueTrkOracleRulingCount == 302
 #guard uniqueTrkOracleRulings.all (fun r => (trkRuling r.id).id == r.id)
 #guard uniqueTrkOracleRulings.all (fun r => r.sets.any (· == "trk"))

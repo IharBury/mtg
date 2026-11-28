@@ -173,6 +173,7 @@ inductive CostKind where
   | putOnLibrary        -- CR 118.3 / 401 (put a card on the top or bottom of a library as a cost)
   | putCounters         -- CR 118.3 / 122.1
   | cycle               -- CR 702.29
+  | reveal              -- CR 118.3 / 701.20 (reveal card(s) from hand as a cost)
 deriving DecidableEq, Repr, Inhabited, BEq
 
 /-- Priority tiers for choosing among multiple applicable replacement or

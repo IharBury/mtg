@@ -560,6 +560,21 @@ def reconcileControlAfterTransition (pre post : Game)
               else acc
             | none => acc
         | _, _ => acc) post
+  -- CR 702.62a / 611.2b: effects lasting "until you lose control" / "for as long as
+  -- you control" end permanently once that player no longer controls the object.
+  let g :=
+    g.activeEffects.foldl (fun acc (eid, eff) =>
+      match eff.duration with
+      | .whileControlledBy src ctrl =>
+        let stillControlled :=
+          match acc.findObject? src with
+          | none => false
+          | some cur =>
+            if cur.zone == .stack then cur.controller == some ctrl
+            else if cur.isOnBattlefield then acc.controllerOf cur == some ctrl
+            else false
+        if !stillControlled then acc.expireEffectById eid (cause := cause) else acc
+      | _ => acc) g
   let g := removeFromCombatOnControlChange pre g (cause := cause)
   let exileQueue : Array (ObjectId × String × Option PlayerId) :=
     g.objects.filterMap fun cur =>
@@ -1430,18 +1445,23 @@ def isProposalAbortedByLeave (g : Game) (p : PlayerId) : Bool :=
           src.owner == p ||
             (src.isOnBattlefield && gPreLoss.controlledBy src p) ||
             (src.isOnBattlefield && gPreLoss.controlledBy src prop.caster &&
-              (prop.kind != .turnFaceUp || (gPreLoss.unmaskedCopiableValues src).morph.isSome) &&
+              (prop.kind != .turnFaceUp ||
+                (gPreLoss.unmaskedCopiableValues src).morph.isSome ||
+                (src.status.manifested &&
+                  (gPreLoss.unmaskedCopiableValues src).types.contains .creature)) &&
               match gAfterLeave.findObject? src.id with
               | none => true
               | some srcAfter =>
                 !srcAfter.isOnBattlefield ||
                   gAfterLeave.effectiveController? srcAfter != some prop.caster ||
                   (prop.kind == .turnFaceUp &&
-                    !(gAfterLeave.unmaskedCopiableValues srcAfter).morph.isSome))))
+                    !((gAfterLeave.unmaskedCopiableValues srcAfter).morph.isSome ||
+                      (srcAfter.status.manifested &&
+                        (gAfterLeave.unmaskedCopiableValues srcAfter).types.contains .creature))))))
 
 def isProposalPromptFor (caster : PlayerId) : Pending → Bool
   | .chooseMode q | .chooseTargets q | .activateManaAbilities q | .chooseX q
-  | .chooseAdditionalCost q | .chooseKicker q | .chooseGift q
+  | .chooseAdditionalCost q | .chooseKicker q | .chooseRepeatableCost q _ | .chooseGift q
   | .chooseTeamwork q | .chooseTeamworkCreatures q _
   | .sacrificePermanent q _ | .discardForAdditionalCost q
   | .resolutionChoice q (.costPicks ..) | .resolutionChoice q (.crew ..)
@@ -2220,7 +2240,7 @@ def redirectPendingAfterLeave (g : Game) (p : PlayerId)
           (clearPending g).chainPendingReplacement (.finishPostStep (.resumeChooseTargetsAfterLeave q))
       (g, .none)
   | .activateManaAbilities q | .chooseX q
-  | .chooseAdditionalCost q | .chooseKicker q | .chooseGift q
+  | .chooseAdditionalCost q | .chooseKicker q | .chooseRepeatableCost q _ | .chooseGift q
   | .chooseTeamwork q =>
     if q == p || abortedProp ||
         !g.proposedSpell.any (fun prop => prop.caster == q && (g.findObject? prop.spellId).isSome) then
@@ -2271,6 +2291,17 @@ def redirectPendingAfterLeave (g : Game) (p : PlayerId)
           (g, .none)
         else if liveIds != ids then
           (g, .resolutionChoice q (.mayCastUpToFromExile liveIds left))
+        else (g, pending)
+    | .mayCastSuspended id =>
+      if q == p then
+        let g := g.changes clearProp
+        let g := declineInterpChoice (clearPending g)
+        (g, .none)
+      else
+        let alive := (g.findObject? id).any (fun o => o.zone == .exile && !o.printed.isToken && !g.isLand o)
+        if !alive then
+          let g := declineInterpChoice (clearPending g)
+          (g, .none)
         else (g, pending)
     | .mayWheel n rest accepted =>
       let living := rest.filter g.stillInGame
@@ -3265,6 +3296,7 @@ def replacementChoiceValid (g : Game) (q : PlayerId) (choices : Array Replacemen
         c.grantor.all (fun gid => (g.findObject? gid).isSome) &&
         match c.kind with
         | .entersUntappedBehold boId _ => (g.findObject? boId).isSome
+        | .entersUntappedRevealHand revId => (g.findObject? revId).isSome
         | .entersAsCopyCreatureUntilEot cid => (g.findObject? cid).isSome
         | .asEntersAttachAura hid => (g.findObject? hid).any (·.isOnBattlefield)
         | _ => true
@@ -4613,8 +4645,11 @@ def emptyManaPools (g : Game) : Game :=
                         cond?.all (EvalExpr.evalCondition g env) &&
                           EvalExpr.matchesPlayerFilter g env who pl.id
                       | _ => false
-            let units := pl.manaPool.toUnits
-            if colorless then
+            let units :=
+              if g.step == .cleanup then pl.manaPool.toUnits
+              else pl.manaPool.toUnits.filter (fun u => !u.keepUntilEndOfTurn)
+            if units.isEmpty then pure ()
+            else if colorless then
               g := g.record (GameEvent.manaEmptied g.turnNumber pl.id units true (cause := cause))
               g := g.logMsg s!"{pl.name}'s unspent mana becomes colorless"
             else

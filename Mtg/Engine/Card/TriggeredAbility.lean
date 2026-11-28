@@ -290,6 +290,7 @@ private partial def instrTriggerPhrase (e : Effect) (body : Instruction) (noun :
         let restS := match spec.rest with
           | .bottomRandom => restOnBottomRandomPhrase
           | .bottomAnyOrder => "Put the rest on the bottom of your library in any order"
+          | .topAnyOrder => "Put the rest back on top of your library in any order"
           | .graveyard => "Put the rest into your graveyard"
           | .exile => "Exile the rest"
           | .shuffleIntoLibrary => "Shuffle the rest into your library"
@@ -467,8 +468,12 @@ private partial def instrTriggerPhrase (e : Effect) (body : Instruction) (noun :
   | .moveZone obj .graveyard .destroy _ =>
     s!"destroy {instrObjNoun noun obj}"
   | .moveZone obj .exile .exile m =>
-    if m == {} then s!"exile {instrObjNoun noun obj}"
-    else Instruction.toOracleWith { capitalize := false } e.targets body
+    match obj with
+    | .inZones { zones := #[.graveyard], owner := .ofPlayer (.target _) } _ =>
+      Instruction.toOracleWith { capitalize := false } e.targets body
+    | _ =>
+      if m == {} then s!"exile {instrObjNoun noun obj}"
+      else Instruction.toOracleWith { capitalize := false } e.targets body
   | .optional .you (some cs) (.player (.drawCards .you (.const n))) .noop _ =>
     if cs == CostSpec.discardCard then
       s!"you may discard a card. If you do, draw {cardPhrase n.toNat}"
@@ -497,7 +502,7 @@ private partial def instrTriggerPhrase (e : Effect) (body : Instruction) (noun :
       s!"you may {cs.toInlinePhrase}. {capitalizeAscii reflS}"
   | .optional .you none (.bind ⟨0⟩ (.moveZone (.inZones (.handOf .you) .anyObject) .graveyard .discard _) (.player (.drawCards .you (.const n)))) .noop _ =>
     s!"you may discard your hand. If you do, draw {cardPhrase n.toNat}"
-  | .optional .you none (.seq #[.player (.drawCards .you (.manaSpent .triggerSubject)), .ifCond _ (.moveZone _ .graveyard .discard { choice? := some { count := .exact (.const n), .. }, .. }) .noop]) .noop _ =>
+  | .optional .you none (.seq #[.player (.drawCards .you (.manaSpent .triggerSubject false)), .ifCond _ (.moveZone _ .graveyard .discard { choice? := some { count := .exact (.const n), .. }, .. }) .noop]) .noop _ =>
     let disc := if n == 2 then "two cards" else cardPhrase n.toNat
     s!"you may draw X cards, where X is the amount of mana spent to cast that spell. If you do, discard {disc}"
   | .optional .you none (.installEffect (.applyContinuous .untilEndOfTurn .this (.setBasePT (some (.const p)) (some (.const t))))) .noop _ =>
@@ -561,7 +566,8 @@ private partial def instrTriggerPhrase (e : Effect) (body : Instruction) (noun :
     "draw a card, then discard a card. If you discard a land card this way, put it from your graveyard onto the battlefield tapped"
   | .seq #[.bind ⟨0⟩ (.create (.tokens .you (.const 1) .alien _)) _, .permanent (.modifyCounters (.put .invasion (.const 1)) .this _)] =>
     "create a 1/1 red Alien creature token with haste and \"This token attacks each combat if able.\" Put a +1/+1 counter on it for each invasion counter on this enchantment, then put an invasion counter on this enchantment"
-  | .seq #[.permanent (.setTapped _ false _), .turn (.extraPhase .combat true)] =>
+  | .seq #[.permanent (.setTapped (.inZones .battlefield (.all #[.hasType .creature, .combatRole .attacking])) false none), .turn (.extraPhase .combat true none false false)]
+  | .seq #[.permanent (.setTapped (.inZones .battlefield (.all #[.combatRole .attacking, .hasType .creature])) false none), .turn (.extraPhase .combat true none false false)] =>
     "untap all attacking creatures. After this phase, there is an additional combat phase"
   | .seq #[.permanent (.modifyCounters (.put .plan (.const 1)) .this _), .player (.scry .you (.const n))] =>
     s!"scry {n.toNat} and put a plan counter on this enchantment"
@@ -602,7 +608,12 @@ private partial def instrTriggerPhrase (e : Effect) (body : Instruction) (noun :
 
 /-- Effect clause rendered from unified `Instruction`, targeting, and divided-damage parameters. -/
 def resolutionPhrase (t : Effect) : String :=
-  instrTriggerPhrase t t.body t.targets.noun
+  let base := instrTriggerPhrase t t.body t.targets.noun
+  match t.targets.slots.findSome? (·.xBound?) with
+  | some xv =>
+    if (base.map Char.toLower).contains "where x is " then base
+    else s!"{base}, where X is {ToOracle.toOracle { capitalize := false } xv}"
+  | none => base
 
 /-- Sentence whose printed “When/Whenever …” lead-in differs from the generic
 `eventPrefix` (a card name, an ability word, or a more specific subject) but
@@ -768,7 +779,7 @@ def toNotation (ab : TriggeredAbility) : String :=
       if p == .thisDies then
         leadInSentence ab "When this artifact is put into a graveyard from the battlefield"
       else s!"{eventPrefix ab}{interveningClause ab}, {resolutionPhrase ab.effect}."
-    | .seq #[.permanent (.setTapped _ false _), .turn (.extraPhase .combat true)] =>
+    | .seq #[.permanent (.setTapped _ false _), .turn (.extraPhase .combat true none false false)] =>
       match p with
       | .attacks _ _ _ _ (some n) _ =>
         leadInSentence ab

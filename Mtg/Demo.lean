@@ -2683,10 +2683,14 @@ private def manaSpentPredInterest (owner? : Option ObjectId) : ManaSpentPred →
 
 mutual
 private partial def valExprInterest (owner? : Option ObjectId) : ValueExpr → ManaSpentInterest
-  | .manaSpent oe => ManaSpentInterest.merge { anyAmount := true } (objExprInterest owner? oe)
+  | .manaSpent oe distinctColors =>
+    let base : ManaSpentInterest :=
+      if distinctColors then { anyColorCount := true } else { anyAmount := true }
+    ManaSpentInterest.merge base (objExprInterest owner? oe)
   | .binary _ lhs rhs => ManaSpentInterest.merge (valExprInterest owner? lhs) (valExprInterest owner? rhs)
   | .objectStat _ oe
   | .counterCount _ oe
+  | .castCount _ oe
   | .aggregate _ _ oe
   | .basicLandTypeCount oe
   | .cardTypeCount oe
@@ -2715,6 +2719,7 @@ private partial def playerPredInterest (owner? : Option ObjectId) : PlayerPred �
 private partial def playerExprInterest (owner? : Option ObjectId) : PlayerExpr → ManaSpentInterest
   | .controllerOf oe | .ownerOf oe => objExprInterest owner? oe
   | .matching _ pred => playerPredInterest owner? pred
+  | .randomPlayer pf => playerFilterInterest owner? pf
   | .chosenBy chooser _ filter =>
     ManaSpentInterest.merge (playerExprInterest owner? chooser) (playerFilterInterest owner? filter)
   | .you | .activePlayer | .defendingPlayer | .monarch | .target _
@@ -2758,7 +2763,7 @@ private partial def objExprInterest (owner? : Option ObjectId) : ObjectExpr → 
   | .inZones zs pred =>
     ManaSpentInterest.merge (zoneSetInterest owner? zs) (objPredInterest owner? pred)
   | .filter oe pred => ManaSpentInterest.merge (objExprInterest owner? oe) (objPredInterest owner? pred)
-  | .extremum _ _ oe | .targetsOf oe | .linkedExile oe => objExprInterest owner? oe
+  | .extremum _ _ oe | .targetsOf oe | .linkedExile oe | .linkedObjects oe => objExprInterest owner? oe
   | .union oes => oes.foldl (fun acc oe => acc.merge (objExprInterest owner? oe)) {}
   | .diff a b => ManaSpentInterest.merge (objExprInterest owner? a) (objExprInterest owner? b)
   | .this | .target _ | .allTargets | .attachedHost | .triggerSubject
@@ -2790,7 +2795,8 @@ private def countRangeInterest (owner? : Option ObjectId) : ExprCountRange → M
 
 private def eventPatInterest (owner? : Option ObjectId) : EventPattern → ManaSpentInterest
   | .permanentEntered p | .permanentDied p _ | .permanentLeftBattlefield p
-  | .attackedWith p _ | .castSpell p | .discardedCard p | .permanentReturnedToHand p =>
+  | .attackedWith p _ | .castSpell p | .discardedCard p | .permanentReturnedToHand p
+  | .exerted p =>
     objPredInterest owner? p
   | .drewCard _ | .milledCard _ | .gainedLife _ | .lostLife _
   | .dealtDamage _ _ | .activatedLoyalty | .beheld _ | .proliferated | .facedDilemma _ => {}
@@ -2803,6 +2809,8 @@ private def eventHistoryInterest (owner? : Option ObjectId) : EventHistoryPred �
 
 private def durInterest (owner? : Option ObjectId) : DurationExpr → ManaSpentInterest
   | .untilNextTurnOf who | .untilEndOfNextTurnOf who => playerExprInterest owner? who
+  | .whileControlledBy oe who =>
+    ManaSpentInterest.merge (objExprInterest owner? oe) (playerExprInterest owner? who)
   | .whileOnBattlefield oe | .untilLeavesBattlefield oe
   | .whileHasCounter oe _ | .whileInZone oe _ | .whileTapped oe => objExprInterest owner? oe
   | .untilEndOfTurn | .untilEndOfCombat | .untilEndOfStepOrPhase _
@@ -2840,7 +2848,7 @@ private def counterTargetInterest (owner? : Option ObjectId) : CounterCostTarget
 
 mutual
 private partial def costItemInterest (owner? : Option ObjectId) : CostItem → ManaSpentInterest
-  | .tapObjects cnt f =>
+  | .tapObjects cnt f | .reveal cnt f =>
     ManaSpentInterest.merge (costCountInterest owner? cnt) (objPredInterest owner? f)
   | .payLife amt | .waterbend amt => valExprInterest owner? amt
   | .sacrifice cnt what | .removeCounters cnt _ what | .returnToHand cnt what =>
@@ -2907,7 +2915,8 @@ private def protQualityInterest (owner? : Option ObjectId) : ProtectionQuality �
 
 private def kwInterest (owner? : Option ObjectId) : KeywordAbility → ManaSpentInterest
   | .hexproof fq? => fq?.map (qualityFilterInterest owner?) |>.getD {}
-  | .ward c | .kicker c | .flashback c | .morph c | .impending _ c | .sneak c | .beamMeUp c =>
+  | .ward c | .kicker c | .multikicker c | .squad c | .replicate c
+  | .flashback c | .morph c | .impending _ c | .suspend _ c | .sneak c | .beamMeUp c =>
     costSpecInterest owner? c
   | .protection pq => protQualityInterest owner? pq
   | .landwalk p => objPredInterest owner? p
@@ -2916,7 +2925,7 @@ private def kwInterest (owner? : Option ObjectId) : KeywordAbility → ManaSpent
   | .cycling f? c =>
     ManaSpentInterest.merge (f?.map (objPredInterest owner?) |>.getD {}) (costSpecInterest owner? c)
   | .simple .sunburst => { anyColorCount := true }
-  | .simple _ | .toxic _ | .gift _ | .crew _ | .teamwork _ => {}
+  | .simple _ | .toxic _ | .gift _ | .crew _ | .teamwork _ | .hideaway _ => {}
 
 private def turnOwnerInterest (owner? : Option ObjectId) : TurnOwnerSpec → ManaSpentInterest
   | .player who => playerFilterInterest owner? who
@@ -2949,7 +2958,7 @@ private partial def trigPatInterest (owner? : Option ObjectId) : TriggerPattern 
   | .discard who cp _ =>
     ManaSpentInterest.merge (playerFilterInterest owner? who) (objPredInterest owner? cp)
   | .becomesTapped subj _ _ _ | .becomesUntapped subj | .phasesOut subj
-  | .blocks subj | .becomesBlocked subj | .spellCountered subj
+  | .blocks subj | .becomesBlocked subj | .exerts subj | .spellCountered subj
   | .stackObjectResolves subj _ | .abilityTriggers subj =>
     objPredInterest owner? subj
   | .becomesUnattached att host =>
@@ -2983,7 +2992,7 @@ private def staticSubjInterest (owner? : Option ObjectId) : StaticSubject → Ma
 
 private def tagInterest (owner? : Option ObjectId) : ActivationMechanicTag → ManaSpentInterest
   | .equip (some p) => objPredInterest owner? p
-  | .equip none | .cycling _ | .boast | .powerUp | .exhaust | .crew _ | .station => {}
+  | .equip none | .cycling _ | .boast | .powerUp | .exhaust | .crew _ | .station | .loyalty => {}
 
 private def staticPlayerRuleInterest (owner? : Option ObjectId) :
     StaticPlayerRule → ManaSpentInterest
@@ -3008,17 +3017,22 @@ private def staticPlayerRuleInterest (owner? : Option ObjectId) :
     ManaSpentInterest.merge (playerFilterInterest owner? w) (tagInterest owner? tag)
 
 private def staticPlayRuleInterest (owner? : Option ObjectId) : StaticPlayRule → ManaSpentInterest
-  | .lookAtTopOfLibrary w => playerFilterInterest owner? w
+  | .lookAtTopOfLibrary w _ => playerFilterInterest owner? w
   | .mayPlayFrom w _ p _ _ _ _ _ _ _ _ _ | .castAsThoughFlash w p _ _
   | .nextSpellCantBeCountered w p | .activateLoyaltyAsInstant w p =>
     ManaSpentInterest.merge (playerFilterInterest owner? w) (objPredInterest owner? p)
+  | .grantKeywordToSpells w p kw _ =>
+    (playerFilterInterest owner? w)
+      |>.merge (objPredInterest owner? p)
+      |>.merge (kwInterest owner? kw)
   | .spellCantBeCountered p? => p?.map (objPredInterest owner?) |>.getD {}
   | .castRestriction c => condInterest owner? c
   | .mayBeginOnBattlefield | .canBeCommander => {}
 
 private def staticCombatRuleInterest (owner? : Option ObjectId) :
     StaticCombatRule → ManaSpentInterest
-  | .cantAttack s | .cantAttackAlone s | .attacksEachCombatIfAble s | .attackDespiteDefender s
+  | .cantAttack s | .cantAttackAlone s | .attacksEachCombatIfAble s | .goaded s
+  | .mayExertAsItAttacks s _ | .attackDespiteDefender s
   | .maxAttackersPerPermanent s _ | .cantBeBlocked s
   | .minBlockers s _ | .maxBlockers s _ | .assignNegativePowerAsPositive s =>
     staticSubjInterest owner? s
@@ -3054,12 +3068,14 @@ private def staticTriggerRuleInterest (owner? : Option ObjectId) :
 private def staticGameRuleInterest (owner? : Option ObjectId) : StaticGameRule → ManaSpentInterest
   | .doesntUntapDuringUntapStep s c? =>
     ManaSpentInterest.merge (staticSubjInterest owner? s) (c?.map (condInterest owner?) |>.getD {})
-  | .cantBecomeUntapped s | .mayChooseNotToUntap s | .cantBeBeamedUp s =>
+  | .cantBecomeUntapped s | .mayChooseNotToUntap s | .cantBeBeamedUp s
+  | .crewStationPowerMultiplier s _ =>
     staticSubjInterest owner? s
   | .cantBeTargetedBy s sp _ _ =>
     ManaSpentInterest.merge (staticSubjInterest owner? s) (objPredInterest owner? sp)
   | .lockNonManaDuringPhase _ w | .legendRuleDisabled w => playerFilterInterest owner? w
-  | .planeswalkersSurviveZeroLoyalty sc | .cantHaveCountersPutOn sc _ | .cantPhaseIn sc =>
+  | .planeswalkersSurviveZeroLoyalty sc | .cantHaveCountersPutOn sc _ | .cantPhaseIn sc
+  | .untapDuringOthersUntapStep sc =>
     objFilterInterest owner? sc
 
 private def costTargetInterest (owner? : Option ObjectId) : CostTargetSpec → ManaSpentInterest
@@ -3126,7 +3142,9 @@ private def moveModsInterest (owner? : Option ObjectId) (mods : MoveMods) : Mana
       |>.merge (mods.grantPlayPerm?.map (grantPlayPermInterest owner?) |>.getD {})
       |>.merge (mods.choice?.map (moveChoiceInterest owner?) |>.getD {})
   let withCnt := mods.enterCounters.foldl (fun acc (_, v) => acc.merge (valExprInterest owner? v)) base
-  mods.enterKeywords.foldl (fun acc kw => acc.merge (kwInterest owner? kw)) withCnt
+  let withCntIf := mods.enterCountersIf.foldl (fun acc (p, _, v) =>
+    acc.merge (objPredInterest owner? p) |>.merge (valExprInterest owner? v)) withCnt
+  mods.enterKeywords.foldl (fun acc kw => acc.merge (kwInterest owner? kw)) withCntIf
 
 private def enterModsInterest (owner? : Option ObjectId) (mods : EnterMods) : ManaSpentInterest :=
   let delayedI :=
@@ -3169,14 +3187,19 @@ private def permOpInterest (owner? : Option ObjectId) : PermanentOp → ManaSpen
     (counterModeInterest owner? mode)
       |>.merge (objExprInterest owner? oe)
       |>.merge (ch?.map (moveChoiceInterest owner?) |>.getD {})
-  | .setTapped oe _ ch? | .assimilate oe ch? =>
+  | .setTapped oe _ ch? | .assimilate oe ch? _ =>
     ManaSpentInterest.merge (objExprInterest owner? oe)
       (ch?.map (moveChoiceInterest owner?) |>.getD {})
   | .attach a b _ => ManaSpentInterest.merge (objExprInterest owner? a) (objExprInterest owner? b)
   | .phaseOut oe p? =>
     ManaSpentInterest.merge (objExprInterest owner? oe)
       (p?.map (playerExprInterest owner?) |>.getD {})
-  | .transform oe | .turnFaceUp oe | .setDesignation oe _ _ => objExprInterest owner? oe
+  | .transform oe | .turnFaceUp oe | .setDesignation oe _ _ | .reselectAttackTarget oe _ =>
+    objExprInterest owner? oe
+  | .shareKeywords fromSc toObjs _ dur =>
+    (objFilterInterest owner? fromSc)
+      |>.merge (objExprInterest owner? toObjs)
+      |>.merge (durInterest owner? dur)
 
 private def manaPaletteInterest (owner? : Option ObjectId) : ManaPoolPalette → ManaSpentInterest
   | .commanderColorIdentity who => playerExprInterest owner? who
@@ -3210,7 +3233,7 @@ private def playerOpInterest (owner? : Option ObjectId) : PlayerOp → ManaSpent
   | .choose w kind =>
     let kI := match kind with
       | .keyword ks => ks.foldl (fun acc kw => acc.merge (kwInterest owner? kw)) {}
-      | .creatureType | .oddOrEven | .playerWithMostLife => {}
+      | .creatureType | .color | .oddOrEven | .playerWithMostLife => {}
     ManaSpentInterest.merge (playerExprInterest owner? w) kI
   | .inspectLibrary spec =>
     let srcI := match spec.source with
@@ -3260,7 +3283,7 @@ private def turnOpInterest (owner? : Option ObjectId) : TurnOp → ManaSpentInte
   | .extraTurn w rule? =>
     ManaSpentInterest.merge (playerExprInterest owner? w)
       (rule?.map (ruleModInterest owner?) |>.getD {})
-  | .extraPhase _ _ | .extraStep _ _ => {}
+  | .extraPhase _ _ _ _ _ | .extraStep _ _ | .endPhase _ => {}
 
 private def stackOpInterest (owner? : Option ObjectId) : StackOp → ManaSpentInterest
   | .counterStack oe _ _ | .chooseNewTargets oe _ => objExprInterest owner? oe
@@ -3308,7 +3331,8 @@ private partial def staticRepInterest (owner? : Option ObjectId) :
   | .exileInsteadOfDying sc bt? =>
     ManaSpentInterest.merge (objFilterInterest owner? sc)
       (bt?.map (tokenSpecInterest owner?) |>.getD {})
-  | .multiplyTokens who _ | .extraDraw who _ _ | .unspentManaBecomesColorless who =>
+  | .multiplyTokens who _ | .extraDraw who _ _ | .unspentManaBecomesColorless who
+  | .modifyLifeGain who _ _ | .replaceDrawWithRevealUntil who _ =>
     playerFilterInterest owner? who
   | .extraTokenWith who tp tok _ | .replaceTokens who tp tok =>
     (playerFilterInterest owner? who)

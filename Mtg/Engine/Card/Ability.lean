@@ -13,7 +13,7 @@ emblems (CR 114), continuous modifications (CR 611 / 613), replacements
 (CR 614–615), and one-shot `Instruction`s (CR 608) into a single stratified
 `mutual` block anchored to the 6 November 2026 Comprehensive Rules:
 
-- Every `inductive` in this module stays at `≤ 24` constructors (`< 10%` of the
+- Every `inductive` in this module stays at `≤ 26` constructors (`< 11%` of the
   Lean 4 C runtime `LeanMaxCtorTag = 243` ceiling).
 - Zero card-named or set-named constructors.
 - Single-tuple derived `BEq` / `Repr` across the 16-type mutual block.
@@ -44,7 +44,8 @@ deriving DecidableEq, Repr, Inhabited, BEq
 
 /-- Keyword / mechanic tag carried by an `ActivatedAbility` so keyword-sensitive
 rules (Equip CR 702.6, Cycling CR 702.29, Boast CR 702.142a, Power-up
-CR 702.193a–b, Exhaust CR 702.177a, Crew CR 702.122a) identify it directly. -/
+CR 702.193a–b, Exhaust CR 702.177a, Crew CR 702.122a, Station CR 702.184a,
+Loyalty CR 606) identify it directly. -/
 inductive ActivationMechanicTag where
   /-- Equip (CR 702.6), with an optional extra creature filter. -/
   | equip (filter? : Option ObjectPred := none)
@@ -60,6 +61,8 @@ inductive ActivationMechanicTag where
   | crew (minPower : Nat)
   /-- Station (CR 702.184a). -/
   | station
+  /-- Planeswalker loyalty ability (CR 606). -/
+  | loyalty
 deriving Repr, Inhabited, BEq
 
 instance : HasTextChange ActivationMechanicTag where
@@ -198,10 +201,11 @@ instance : HasTextChange StaticPlayerRule where
 
 /-- Rule-modifying static abilities affecting play permissions, timing,
 counterability, opening-hand placement, and commander eligibility
-(CR 101.2 / 103.6 / 401.2 / 601.2–3 / 606.3 / 903.3; 9 constructors). -/
+(CR 101.2 / 103.6 / 401.2 / 601.2–3 / 606.3 / 903.3; 10 constructors). -/
 inductive StaticPlayRule where
-  /-- Players may look at the top card of their library any time (CR 401.2). -/
-  | lookAtTopOfLibrary (who : PlayerFilter := .you)
+  /-- Players may look at (or play with revealed when `revealedToAll := true`)
+  the top card of their library any time (CR 401.2 / 401.5). -/
+  | lookAtTopOfLibrary (who : PlayerFilter := .you) (revealedToAll : Bool := false)
   /-- Players may play lands (`landsAllowed`) or cast matching spells from `fromZone`
   (and optionally `secondZone?`), optionally once each turn, with an entry counter,
   or via beam me up (CR 702.196). -/
@@ -220,6 +224,10 @@ inductive StaticPlayRule where
   | spellCantBeCountered (spellPred : Option ObjectPred := none)
   /-- The next matching spell cast by `who` can't be countered (CR 101.2 / 701.6). -/
   | nextSpellCantBeCountered (who : PlayerFilter := .you) (spellPred : ObjectPred := .anyObject)
+  /-- Matching spells cast by `who` (or only the next matching spell when `nextOnly := true`)
+  have keyword `kw` (e.g. replicate CR 702.56 or undaunted CR 702.125). -/
+  | grantKeywordToSpells (who : PlayerFilter := .you) (spellPred : ObjectPred := .anyObject)
+      (kw : KeywordAbility) (nextOnly : Bool := false)
   /-- This spell can't be cast unless `unlessCond` holds (CR 601.2 / 101.2). -/
   | castRestriction (unlessCond : Condition)
   /-- If this card is in your opening hand, you may begin the game with it on the
@@ -238,7 +246,8 @@ instance : HasTextChange StaticPlayRule where
     if tcs.isEmpty then r
     else
       match r with
-      | .lookAtTopOfLibrary w => .lookAtTopOfLibrary (HasTextChange.applyTextChanges tcs w)
+      | .lookAtTopOfLibrary w rev =>
+        .lookAtTopOfLibrary (HasTextChange.applyTextChanges tcs w) rev
       | .mayPlayFrom w z p la le anyC free once z2? ec? bmu crs =>
         .mayPlayFrom (HasTextChange.applyTextChanges tcs w) z
           (HasTextChange.applyTextChanges tcs p) la le anyC free once z2? ec? bmu crs
@@ -249,6 +258,10 @@ instance : HasTextChange StaticPlayRule where
       | .nextSpellCantBeCountered w p =>
         .nextSpellCantBeCountered (HasTextChange.applyTextChanges tcs w)
           (HasTextChange.applyTextChanges tcs p)
+      | .grantKeywordToSpells w p kw nextOnly =>
+        .grantKeywordToSpells (HasTextChange.applyTextChanges tcs w)
+          (HasTextChange.applyTextChanges tcs p)
+          (HasTextChange.applyTextChanges tcs kw) nextOnly
       | .castRestriction c => .castRestriction (HasTextChange.applyTextChanges tcs c)
       | .mayBeginOnBattlefield => .mayBeginOnBattlefield
       | .canBeCommander => .canBeCommander
@@ -257,7 +270,7 @@ instance : HasTextChange StaticPlayRule where
           (HasTextChange.applyTextChanges tcs p)
 
 /-- Rule-modifying static abilities affecting combat declarations and combat damage
-assignment (CR 508 / 509 / 510; 17 constructors). -/
+assignment (CR 508 / 509 / 510 / 701.15 / 701.43; 19 constructors). -/
 inductive StaticCombatRule where
   /-- Matching creatures can't attack (CR 508.1c). -/
   | cantAttack (subject : StaticSubject := .self)
@@ -279,6 +292,11 @@ inductive StaticCombatRule where
       (planeswalkerPred? : Option ObjectPred := none)
   /-- Matching creatures attack each combat if able (CR 508.1d). -/
   | attacksEachCombatIfAble (subject : StaticSubject := .self)
+  /-- Matching creatures are goaded by this effect's controller (CR 701.15b). -/
+  | goaded (subject : StaticSubject := .self)
+  /-- Matching creatures may be exerted as they attack (CR 701.43a–b). -/
+  | mayExertAsItAttacks (subject : StaticSubject := .self)
+      (onlyIfNotExertedThisTurn : Bool := true)
   /-- Matching creatures can attack as though they didn't have defender (CR 702.3b). -/
   | attackDespiteDefender (subject : StaticSubject := .self)
   /-- No more than `maxAttackers` creature(s) can attack `subject` each combat (CR 508.1c). -/
@@ -322,6 +340,9 @@ instance : HasTextChange StaticCombatRule where
         .cantAttackPlayer (HasTextChange.applyTextChanges tcs ap)
           (HasTextChange.applyTextChanges tcs df) (HasTextChange.applyTextChanges tcs pw?)
       | .attacksEachCombatIfAble s => .attacksEachCombatIfAble (HasTextChange.applyTextChanges tcs s)
+      | .goaded s => .goaded (HasTextChange.applyTextChanges tcs s)
+      | .mayExertAsItAttacks s once =>
+        .mayExertAsItAttacks (HasTextChange.applyTextChanges tcs s) once
       | .attackDespiteDefender s => .attackDespiteDefender (HasTextChange.applyTextChanges tcs s)
       | .maxAttackersPerPermanent s n =>
         .maxAttackersPerPermanent (HasTextChange.applyTextChanges tcs s) n
@@ -365,17 +386,23 @@ instance : HasTextChange StaticTriggerRule where
         .suppressEnteringTriggers (HasTextChange.applyTextChanges tcs sc)
 
 /-- Rule-modifying static abilities affecting untap rules, phase locks, state-based
-actions, beam me up, phasing, targeting, and counter placement prohibitions
-(CR 122.1 / 502.3 / 702.26 / 702.196b / 704.5i,j; 10 constructors). -/
+actions, beam me up, phasing, targeting, crew/station power scaling, and counter
+placement prohibitions (CR 122.1 / 502.3 / 702.26 / 702.122 / 702.184 / 702.196b /
+704.5i,j; 12 constructors). -/
 inductive StaticGameRule where
   /-- Matching permanents don't untap during their controller's untap step, optionally
   unless `unlessCond?` holds (CR 502.3). -/
   | doesntUntapDuringUntapStep (subject : StaticSubject := .self)
       (unlessCond? : Option Condition := none)
+  /-- Matching permanents untap during each other player's untap step (CR 502.3). -/
+  | untapDuringOthersUntapStep (scope : ObjectFilter)
   /-- Matching permanents may choose not to untap during their controller's untap step (CR 502.3). -/
   | mayChooseNotToUntap (subject : StaticSubject := .self)
   /-- Matching permanents can't become untapped (CR 101.2 / 502.3). -/
   | cantBecomeUntapped (subject : StaticSubject := .self)
+  /-- Matching creatures station Spacecraft and crew Vehicles as though their power
+  were multiplied by `factor` (CR 702.122 / 702.184). -/
+  | crewStationPowerMultiplier (subject : StaticSubject := .self) (factor : Nat := 3)
   /-- Matching permanents can't be beamed up (CR 702.196b). -/
   | cantBeBeamedUp (subject : StaticSubject := .self)
   /-- Matching permanents can't phase in (CR 702.26). -/
@@ -402,8 +429,12 @@ instance : HasTextChange StaticGameRule where
       | .doesntUntapDuringUntapStep s c? =>
         .doesntUntapDuringUntapStep (HasTextChange.applyTextChanges tcs s)
           (HasTextChange.applyTextChanges tcs c?)
+      | .untapDuringOthersUntapStep sc =>
+        .untapDuringOthersUntapStep (HasTextChange.applyTextChanges tcs sc)
       | .mayChooseNotToUntap s => .mayChooseNotToUntap (HasTextChange.applyTextChanges tcs s)
       | .cantBecomeUntapped s => .cantBecomeUntapped (HasTextChange.applyTextChanges tcs s)
+      | .crewStationPowerMultiplier s f =>
+        .crewStationPowerMultiplier (HasTextChange.applyTextChanges tcs s) f
       | .cantBeBeamedUp s => .cantBeBeamedUp (HasTextChange.applyTextChanges tcs s)
       | .cantPhaseIn sc => .cantPhaseIn (HasTextChange.applyTextChanges tcs sc)
       | .cantBeTargetedBy s sp ctrl abOnly =>
@@ -714,7 +745,16 @@ structure MoveMods where
   goaded : Bool := false
   attachTo? : Option ObjectExpr := none
   enterCounters : Array (CounterKind × ValueExpr) := #[]
+  /-- Conditional entry counters applied when the entering object matches the predicate. -/
+  enterCountersIf : Array (ObjectPred × CounterKind × ValueExpr) := #[]
   enterFaceDown : Bool := false
+  /-- CR 701.40: Enters face down as a manifested 2/2 creature (can turn face up for its
+  mana cost if it's a creature card). -/
+  enterAsManifest : Bool := false
+  /-- CR 701.72: Assimilate the moved card as it enters (Borg artifact creature + +1/+1 counter). -/
+  assimilateOnEnter : Bool := false
+  /-- CR 701.19: Destroyed permanent(s) can't be regenerated. -/
+  cantBeRegenerated : Bool := false
   mayTransformOnEnter : Bool := false
   /-- CR 610.3: exile until the source permanent leaves the battlefield. -/
   exileUntilSourceLeaves : Bool := false
@@ -739,6 +779,8 @@ instance : HasTextChange MoveMods where
       { m with
         attachTo? := HasTextChange.applyTextChanges tcs m.attachTo?
         enterCounters := m.enterCounters.map fun (k, v) => (k, HasTextChange.applyTextChanges tcs v)
+        enterCountersIf := m.enterCountersIf.map fun (p, k, v) =>
+          (HasTextChange.applyTextChanges tcs p, k, HasTextChange.applyTextChanges tcs v)
         delayedReturn? := HasTextChange.applyTextChanges tcs m.delayedReturn?
         grantPlayPerm? := HasTextChange.applyTextChanges tcs m.grantPlayPerm?
         choice? := HasTextChange.applyTextChanges tcs m.choice?
@@ -878,7 +920,7 @@ instance : HasTextChange CounterModifyMode where
       | .double k? => .double k?
       | .putAnotherOfChosen => .putAnotherOfChosen
 
-/-- Permanent-state actions aligned with `RulesEvent.permanent` (CR 701; 8 constructors). -/
+/-- Permanent-state actions aligned with `RulesEvent.permanent` (CR 701; 10 constructors). -/
 inductive PermanentOp where
   | setTapped (objs : ObjectExpr) (tapped : Bool) (choice? : Option MoveChoiceSpec := none)
   | modifyCounters (mode : CounterModifyMode) (objs : ObjectExpr)
@@ -889,8 +931,17 @@ inductive PermanentOp where
   | phaseOut (objs : ObjectExpr) (untilPlayerNextTurn? : Option PlayerExpr := none)
   | setDesignation (objs : ObjectExpr) (tag : PermanentDesignationTag) (value : Bool := true)
   /-- CR 701.72: Assimilate permanent(s) or permanent card(s) (put onto battlefield /
-  gain control with a +1/+1 counter; becomes a Borg artifact creature). -/
+  gain control with a +1/+1 counter; becomes a Borg artifact creature). When
+  `linkToSource := true`, links assimilated object(s) to the source (CR 607). -/
   | assimilate (objs : ObjectExpr) (choice? : Option MoveChoiceSpec := none)
+      (linkToSource : Bool := false)
+  /-- CR 506.3b / 508.1b: Reselect which player or permanent each attacking creature
+  in `objs` is attacking (ignoring attack requirements, restrictions, and costs). -/
+  | reselectAttackTarget (objs : ObjectExpr) (optional : Bool := true)
+  /-- For each keyword tag in `keywords`, if any permanent in `fromScope` has a matching
+  keyword, grant all concrete matching keywords to `toObjs` for `duration`. -/
+  | shareKeywords (fromScope : ObjectFilter) (toObjs : ObjectExpr)
+      (keywords : Array KeywordTag) (duration : DurationExpr := .untilEndOfTurn)
 deriving Repr, Inhabited, BEq
 
 instance : HasTextChange PermanentOp where
@@ -911,8 +962,15 @@ instance : HasTextChange PermanentOp where
         .phaseOut (HasTextChange.applyTextChanges tcs o) (HasTextChange.applyTextChanges tcs p?)
       | .setDesignation o tag v =>
         .setDesignation (HasTextChange.applyTextChanges tcs o) tag v
-      | .assimilate o ch? =>
-        .assimilate (HasTextChange.applyTextChanges tcs o) (HasTextChange.applyTextChanges tcs ch?)
+      | .assimilate o ch? link =>
+        .assimilate (HasTextChange.applyTextChanges tcs o) (HasTextChange.applyTextChanges tcs ch?) link
+      | .reselectAttackTarget o opt =>
+        .reselectAttackTarget (HasTextChange.applyTextChanges tcs o) opt
+      | .shareKeywords fromSc toObjs kws dur =>
+        .shareKeywords (HasTextChange.applyTextChanges tcs fromSc)
+          (HasTextChange.applyTextChanges tcs toObjs)
+          (HasTextChange.applyTextChanges tcs kws)
+          (HasTextChange.applyTextChanges tcs dur)
 
 /-- Card source inspected by `PlayerOp.inspectLibrary` (5 constructors). -/
 inductive InspectSource where
@@ -939,9 +997,10 @@ instance : HasTextChange InspectSource where
       | .allButBottom w => .allButBottom (HasTextChange.applyTextChanges tcs w)
       | .outsideTheGame w n => .outsideTheGame (HasTextChange.applyTextChanges tcs w) n
 
-/-- Where unchosen cards from `PlayerOp.inspectLibrary` go (6 constructors). -/
+/-- Where unchosen cards from `PlayerOp.inspectLibrary` go (7 constructors). -/
 inductive RestPlacement where
   | leaveInPlace
+  | topAnyOrder
   | bottomRandom
   | bottomAnyOrder
   | graveyard
@@ -1043,9 +1102,10 @@ inductive PlayerStatusKind where
   | loseGame
 deriving DecidableEq, Repr, Inhabited, BEq
 
-/-- Resolution-time choice bound into `stepEnv` via `Instruction.bind` (4 constructors). -/
+/-- Resolution-time choice bound into `stepEnv` via `Instruction.bind` (5 constructors). -/
 inductive ResolutionChoiceKind where
   | creatureType
+  | color
   | oddOrEven
   | keyword (options : Array KeywordAbility)
   | playerWithMostLife
@@ -1134,11 +1194,16 @@ instance : HasTextChange PlayerOp where
       | .choose w k =>
         .choose (HasTextChange.applyTextChanges tcs w) (HasTextChange.applyTextChanges tcs k)
 
-/-- Turn-structure actions aligned with `RulesEvent.turn` (CR 500.7–8; 3 constructors). -/
+/-- Turn-structure actions aligned with `RulesEvent.turn` (CR 500.7–8 / 725; 4 constructors). -/
 inductive TurnOp where
   | extraTurn (who : PlayerExpr) (rule? : Option RuleModification := none)
   | extraPhase (phase : Phase) (afterCurrent : Bool := true)
+      (afterPhase? : Option Phase := none) (followedByMain : Bool := false)
+      (untapAttackedAtStart : Bool := false)
   | extraStep (step : Step) (afterCurrent : Bool := true)
+  /-- CR 725: End the current `phase` immediately (exile stack, perform SBAs,
+  skip straight to the next phase/step; does nothing if not currently in `phase`). -/
+  | endPhase (phase : Phase)
 deriving Repr, Inhabited, BEq
 
 instance : HasTextChange TurnOp where
@@ -1148,8 +1213,9 @@ instance : HasTextChange TurnOp where
       match op with
       | .extraTurn w r? =>
         .extraTurn (HasTextChange.applyTextChanges tcs w) (HasTextChange.applyTextChanges tcs r?)
-      | .extraPhase ph ac => .extraPhase ph ac
+      | .extraPhase ph ac ap fm ua => .extraPhase ph ac ap fm ua
       | .extraStep st ac => .extraStep st ac
+      | .endPhase ph => .endPhase ph
 
 /-- Stack & mid-resolution cast actions aligned with `RulesEvent.stackObject` /
 `RulesEvent.cast` (CR 115.7d / 601 / 701.5 / 707.10; 4 constructors). -/
@@ -1240,7 +1306,7 @@ inductive TokenSpec where
   | custom (spec : CustomTokenSpec)
   | copyOf (ref : ObjectExpr) (mods : Array CopyModification)
 
-/-- Static replacement or prevention effect specification (CR 614 / 615; 24 constructors). -/
+/-- Static replacement or prevention effect specification (CR 614 / 615; 26 constructors). -/
 inductive StaticReplacementSpec where
   | entersTapped (subject : StaticSubject := .self) (unlessCond? : Option Condition := none)
   | entersTappedUnlessPay (cost : CostSpec)
@@ -1276,6 +1342,12 @@ inductive StaticReplacementSpec where
   | exileOnLeaveStack
   /-- CR 702.190b / 506.2: Enters tapped and attacking the same defender as the returned creature. -/
   | entersTappedAndAttackingSameDefender
+  /-- CR 119.5 / 614.1a: If `who` would gain life, they gain `multFactor * amt + addCount` instead. -/
+  | modifyLifeGain (who : PlayerFilter := .you) (addCount : Nat := 0) (multFactor : Nat := 2)
+  /-- CR 121.6 / 614.1a: If `who` would draw a card, they may instead choose land or nonland,
+  reveal cards from the top of their library until they reveal a card of the chosen kind,
+  put it into their hand, and put the rest on the bottom in a random order. -/
+  | replaceDrawWithRevealUntil (who : PlayerFilter := .you) (optional : Bool := true)
   | all (specs : Array StaticReplacementSpec)
 
 /-- Emblem specification (CR 114; functions in the command zone). -/
@@ -1558,6 +1630,10 @@ private partial def applyTcReplacementSpec (tcs : Array TextChange) :
     .unspentManaBecomesColorless (HasTextChange.applyTextChanges tcs w)
   | .exileOnLeaveStack => .exileOnLeaveStack
   | .entersTappedAndAttackingSameDefender => .entersTappedAndAttackingSameDefender
+  | .modifyLifeGain w add mult =>
+    .modifyLifeGain (HasTextChange.applyTextChanges tcs w) add mult
+  | .replaceDrawWithRevealUntil w opt =>
+    .replaceDrawWithRevealUntil (HasTextChange.applyTextChanges tcs w) opt
   | .all xs => .all (xs.map (applyTcReplacementSpec tcs))
 
 private partial def applyTcEmblem (tcs : Array TextChange) (e : EmblemSpec) : EmblemSpec :=

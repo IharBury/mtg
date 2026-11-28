@@ -12,11 +12,11 @@ Pure, side-effect-free expression ASTs evaluated over `(Game, EvalEnv)` (and
 anchored to the 6 November 2026 Comprehensive Rules:
 
 - `VarId`, `CmpOp`, `ArithOp`, `AggOp`, `LibraryPosSpec`
-- `PlayerFilter` / `PlayerPred` / `PlayerExpr` (11 constructors)
-- `ObjectPred` (39 constructors) / `ObjectFilter` / `ObjectExpr` (15 constructors)
-- `ValueExpr` (17 constructors)
+- `PlayerFilter` / `PlayerPred` / `PlayerExpr` (12 constructors)
+- `ObjectPred` (39 constructors) / `ObjectFilter` / `ObjectExpr` (16 constructors)
+- `ValueExpr` (18 constructors)
 - `Condition` (15 constructors)
-- `DurationExpr` (12 constructors, 1-to-1 with `EffectDuration`)
+- `DurationExpr` (13 constructors, 1-to-1 with `EffectDuration`)
 - `HasTextChange` functorial Layer 3 instances (CR 612.2 / 613.1c)
 - `PrintCtx` and `ToOracle` canonical Oracle printers
 
@@ -178,6 +178,15 @@ inductive PlayerMetric where
   | dilemmasFacedThisTurn
   | spellsCastThisGame
   | extraTurnsBegunThisGame
+  | opponentsAttackedThisTurn
+  | opponentsAttackedThisCombat
+deriving DecidableEq, Repr, Inhabited, BEq
+
+/-- Multiplicity kind queried by `ValueExpr.castCount` (CR 702.33c / 702.56 / 702.157). -/
+inductive CastCountKind where
+  | kicked
+  | squad
+  | replicate
 deriving DecidableEq, Repr, Inhabited, BEq
 
 /-- Post-replacement numeric outcome read from a bound step (`ValueExpr.stepMetric`, CR 614.6). -/
@@ -216,6 +225,7 @@ deriving DecidableEq, Repr, Inhabited, BEq
 inductive CountRange where
   | exact (n : Nat)
   | exactX
+  | upToX
   | upTo (n : Nat)
   | between (lo hi : Nat)
   | anyNumber
@@ -238,12 +248,13 @@ instance : HasTextChange SubtypeRef where
       | .chosenOnSource => .chosenOnSource
       | .fromStep v => .fromStep v
 
-/-- Color reference: printed literal, color chosen on the source, or commander color identity
-(CR 105 / 614.12 / 903.4). -/
+/-- Color reference: printed literal, color chosen on the source, commander color identity,
+or color chosen by an earlier step (`VarId`) (CR 105 / 614.12 / 903.4). -/
 inductive ColorRef where
   | literal (color : Color)
   | chosenOnSource
   | commanderIdentity
+  | fromStep (v : VarId)
 deriving DecidableEq, Repr, Inhabited, BEq
 
 instance : HasTextChange ColorRef where
@@ -254,6 +265,7 @@ instance : HasTextChange ColorRef where
       | .literal c => .literal (HasTextChange.applyTextChanges tcs c)
       | .chosenOnSource => .chosenOnSource
       | .commanderIdentity => .commanderIdentity
+      | .fromStep v => .fromStep v
 
 /-- Card name reference: printed literal or card name chosen on the source (CR 201.4 / 614.12). -/
 inductive NameRef where
@@ -284,6 +296,11 @@ inductive ParamKeywordTag where
   | crew
   | teamwork
   | beamMeUp
+  | squad
+  | multikicker
+  | suspend
+  | replicate
+  | hideaway
 deriving DecidableEq, Repr, Inhabited, BEq
 
 namespace ParamKeywordTag
@@ -301,10 +318,38 @@ def oracleName : ParamKeywordTag → String
   | .crew => "crew"
   | .teamwork => "teamwork"
   | .beamMeUp => "beam me up"
+  | .squad => "squad"
+  | .multikicker => "multikicker"
+  | .suspend => "suspend"
+  | .replicate => "replicate"
+  | .hideaway => "hideaway"
 
 end ParamKeywordTag
 
-/-- Keyword identity tested by `ObjectPred.hasKeyword` (CR 702; 37 constructors). -/
+/-- Additional parameter-free CR 702 keyword tags grouped under `KeywordTag.extra`
+to preserve the `< 40` constructor budget on `KeywordTag`. -/
+inductive ExtraKeywordTag where
+  | shroud
+  | fear
+  | battleCry
+  | melee
+  | rebound
+  | undaunted
+deriving DecidableEq, Repr, Inhabited, BEq
+
+namespace ExtraKeywordTag
+
+def oracleName : ExtraKeywordTag → String
+  | .shroud => "shroud"
+  | .fear => "fear"
+  | .battleCry => "battle cry"
+  | .melee => "melee"
+  | .rebound => "rebound"
+  | .undaunted => "undaunted"
+
+end ExtraKeywordTag
+
+/-- Keyword identity tested by `ObjectPred.hasKeyword` (CR 702; 38 constructors). -/
 inductive KeywordTag where
   | flying
   | firstStrike
@@ -343,6 +388,7 @@ inductive KeywordTag where
   | protection
   | landwalk (subtype? : Option CardSubtype := none)
   | param (kind : ParamKeywordTag)
+  | extra (kind : ExtraKeywordTag)
 deriving DecidableEq, Repr, Inhabited, BEq
 
 namespace KeywordTag
@@ -386,6 +432,7 @@ def oracleName : KeywordTag → String
   | .landwalk (some sub) => s!"{sub.englishName.map Char.toLower}walk"
   | .landwalk none => "landwalk"
   | .param k => k.oracleName
+  | .extra k => k.oracleName
 
 /-- Parse an Oracle keyword name into its `KeywordTag` (case-insensitive). -/
 def ofOracle? (raw : String) : Option KeywordTag :=
@@ -443,6 +490,17 @@ def ofOracle? (raw : String) : Option KeywordTag :=
   | "crew" => some (.param .crew)
   | "teamwork" => some (.param .teamwork)
   | "beam me up" => some (.param .beamMeUp)
+  | "squad" => some (.param .squad)
+  | "multikicker" => some (.param .multikicker)
+  | "suspend" => some (.param .suspend)
+  | "replicate" => some (.param .replicate)
+  | "hideaway" => some (.param .hideaway)
+  | "shroud" => some (.extra .shroud)
+  | "fear" => some (.extra .fear)
+  | "battle cry" => some (.extra .battleCry)
+  | "melee" => some (.extra .melee)
+  | "rebound" => some (.extra .rebound)
+  | "undaunted" => some (.extra .undaunted)
   | _ => none
 
 end KeywordTag
@@ -506,6 +564,7 @@ inductive CastContextPred where
   | sneakPaid (obj : ObjectRef := .this)
   | beamMeUpPaid (obj : ObjectRef := .this)
   | castFrom (zone : ZoneKind) (obj : ObjectRef := .this)
+  | castDuringYourMainPhase (obj : ObjectRef := .this)
   | manaSpentMatches (pred : ManaSpentPred) (obj : ObjectRef := .this)
 deriving DecidableEq, Repr, Inhabited, BEq
 
@@ -550,7 +609,7 @@ inductive PlayerPred where
   | thatPlayer
   | matchesExpr (who : PlayerExpr)
 
-/-- Pure expression evaluating to zero, one, or more players (11 constructors). -/
+/-- Pure expression evaluating to zero, one, or more players (12 constructors). -/
 inductive PlayerExpr where
   | you
   | activePlayer
@@ -563,6 +622,7 @@ inductive PlayerExpr where
   | stepPlayers (v : VarId)
   | matching (rel : PlayerRelation) (pred : PlayerPred)
   | chosenBy (chooser : PlayerExpr) (count : CountRange) (filter : PlayerFilter)
+  | randomPlayer (filter : PlayerFilter)
 
 /-- Combat role predicate for `ObjectPred.combatRole` (CR 508 / 509; 7 constructors). -/
 inductive CombatRolePred where
@@ -653,7 +713,7 @@ structure ObjectFilter where
   zones : ZoneSetSpec
   pred : ObjectPred
 
-/-- Pure expression evaluating to a sequence of objects (live or LKI, 15 constructors). -/
+/-- Pure expression evaluating to a sequence of objects (live or LKI, 16 constructors). -/
 inductive ObjectExpr where
   | this
   | target (slot : Nat := 0)
@@ -663,6 +723,7 @@ inductive ObjectExpr where
   | targetsOf (stackObj : ObjectExpr)
   | stepObjects (v : VarId)
   | linkedExile (source : ObjectExpr)
+  | linkedObjects (source : ObjectExpr)
   | costPaidObjects
   | inZones (zones : ZoneSetSpec) (pred : ObjectPred)
   | topOfLibrary (owner : PlayerExpr) (count : ValueExpr)
@@ -671,7 +732,7 @@ inductive ObjectExpr where
   | union (exprs : Array ObjectExpr)
   | diff (lhs rhs : ObjectExpr)
 
-/-- Pure integer-valued expression (CR 107 / 608.2h; 17 constructors). -/
+/-- Pure integer-valued expression (CR 107 / 608.2h; 18 constructors). -/
 inductive ValueExpr where
   | const (n : Int)
   | chosenX
@@ -686,7 +747,8 @@ inductive ValueExpr where
   | playerMetric (metric : PlayerMetric) (who : PlayerExpr)
   | maxControlled (who : PlayerFilter) (pred : ObjectPred)
   | manaSymbols (color? : Option Color) (objs : ObjectExpr)
-  | manaSpent (obj : ObjectExpr)
+  | manaSpent (obj : ObjectExpr) (distinctColors : Bool := false)
+  | castCount (kind : CastCountKind) (obj : ObjectExpr)
   | stepMetric (metric : StepMetric) (v : VarId)
   | chosenNumberOnSource
   | binary (op : ArithOp) (lhs rhs : ValueExpr)
@@ -746,7 +808,7 @@ inductive LibraryPosSpec where
 deriving Repr, Inhabited, BEq
 
 /-- Turn-history event pattern matched by `EventHistoryPred` against `Game.events`
-(16 constructors). -/
+(17 constructors). -/
 inductive EventPattern where
   | permanentEntered (pred : ObjectPred)
   | permanentDied (pred : ObjectPred) (minCount : Nat := 1)
@@ -764,6 +826,7 @@ inductive EventPattern where
   | beheld (subtype : CardSubtype)
   | proliferated
   | facedDilemma (minCount : Nat := 1)
+  | exerted (pred : ObjectPred)
 deriving Repr, Inhabited, BEq
 
 /-- Turn-history predicate evaluated over `Game.events` (`Condition.turnHistory`). -/
@@ -797,7 +860,7 @@ inductive Condition where
 deriving Repr, Inhabited, BEq
 
 /-- Symbolic continuous-effect duration (1-to-1 with `EffectDuration`, CR 611.2a–b;
-12 constructors). -/
+13 constructors). -/
 inductive DurationExpr where
   | untilEndOfTurn
   | untilEndOfCombat
@@ -806,6 +869,7 @@ inductive DurationExpr where
   | untilNextTurnOf (who : PlayerExpr)
   | untilEndOfNextTurnOf (who : PlayerExpr)
   | whileOnBattlefield (obj : ObjectExpr)
+  | whileControlledBy (obj : ObjectExpr) (who : PlayerExpr)
   | untilLeavesBattlefield (obj : ObjectExpr)
   | whileHasCounter (obj : ObjectExpr) (kind : CounterKind)
   | whileInZone (obj : ObjectExpr) (zone : ZoneKind)
@@ -1020,6 +1084,7 @@ private partial def playerExprMentionsTarget : PlayerExpr → Bool
   | .controllerOf o | .ownerOf o => objectExprMentionsTarget o
   | .matching _ p => playerPredMentionsTarget p
   | .chosenBy ch _ f => playerExprMentionsTarget ch || playerFilterMentionsTarget f
+  | .randomPlayer f => playerFilterMentionsTarget f
   | _ => false
 
 private partial def objectPredMentionsTarget : ObjectPred → Bool
@@ -1051,7 +1116,7 @@ private partial def objectFilterMentionsTarget (f : ObjectFilter) : Bool :=
 private partial def objectExprMentionsTarget : ObjectExpr → Bool
   | .target _ | .allTargets => true
   | .targetsOf stackObj => objectExprMentionsTarget stackObj
-  | .linkedExile src => objectExprMentionsTarget src
+  | .linkedExile src | .linkedObjects src => objectExprMentionsTarget src
   | .inZones zs pred =>
     (match zs.owner with
      | .matching pf => playerFilterMentionsTarget pf
@@ -1067,7 +1132,7 @@ private partial def objectExprMentionsTarget : ObjectExpr → Bool
 private partial def valueExprMentionsTarget : ValueExpr → Bool
   | .objectStat _ o | .counterCount _ o | .aggregate _ _ o | .basicLandTypeCount o
   | .cardTypeCount o | .subtypeCount _ o | .colorCountAmong o | .manaSymbols _ o
-  | .manaSpent o =>
+  | .manaSpent o _ | .castCount _ o =>
     objectExprMentionsTarget o
   | .playerMetric _ w => playerExprMentionsTarget w
   | .maxControlled pf pred => playerFilterMentionsTarget pf || objectPredMentionsTarget pred
@@ -1092,7 +1157,7 @@ def Condition.mentionsTarget : Condition → Bool
     match cp with
     | .wasKicked (.target _) | .giftPromised (.target _) | .impendingPaid (.target _)
     | .teamworkPaid (.target _) | .sneakPaid (.target _) | .castFrom _ (.target _)
-    | .manaSpentMatches _ (.target _) => true
+    | .castDuringYourMainPhase (.target _) | .manaSpentMatches _ (.target _) => true
     | _ => false
   | .all cs | .any cs => cs.attach.any fun ⟨c, _⟩ => Condition.mentionsTarget c
   | .not c => Condition.mentionsTarget c
@@ -1133,6 +1198,7 @@ private partial def applyTcPlayerExpr (tcs : Array TextChange) : PlayerExpr → 
   | .matching rel pred => .matching rel (applyTcPlayerPred tcs pred)
   | .chosenBy ch cnt f =>
     .chosenBy (applyTcPlayerExpr tcs ch) cnt (applyTcPlayerFilter tcs f)
+  | .randomPlayer f => .randomPlayer (applyTcPlayerFilter tcs f)
 
 private partial def applyTcCombatRolePred (tcs : Array TextChange) : CombatRolePred → CombatRolePred
   | .attacking => .attacking
@@ -1217,6 +1283,7 @@ private partial def applyTcObjectExpr (tcs : Array TextChange) : ObjectExpr → 
   | .targetsOf stackObj => .targetsOf (applyTcObjectExpr tcs stackObj)
   | .stepObjects v => .stepObjects v
   | .linkedExile src => .linkedExile (applyTcObjectExpr tcs src)
+  | .linkedObjects src => .linkedObjects (applyTcObjectExpr tcs src)
   | .costPaidObjects => .costPaidObjects
   | .inZones zs pred => .inZones (applyTcZoneSetSpec tcs zs) (applyTcObjectPred tcs pred)
   | .topOfLibrary owner cnt =>
@@ -1241,7 +1308,8 @@ private partial def applyTcValueExpr (tcs : Array TextChange) : ValueExpr → Va
   | .maxControlled pf pred => .maxControlled (applyTcPlayerFilter tcs pf) (applyTcObjectPred tcs pred)
   | .manaSymbols col? objs =>
     .manaSymbols (HasTextChange.applyTextChanges tcs col?) (applyTcObjectExpr tcs objs)
-  | .manaSpent obj => .manaSpent (applyTcObjectExpr tcs obj)
+  | .manaSpent obj dc => .manaSpent (applyTcObjectExpr tcs obj) dc
+  | .castCount k obj => .castCount k (applyTcObjectExpr tcs obj)
   | .stepMetric m v => .stepMetric m v
   | .chosenNumberOnSource => .chosenNumberOnSource
   | .binary op a b => .binary op (applyTcValueExpr tcs a) (applyTcValueExpr tcs b)
@@ -1304,6 +1372,7 @@ instance : HasTextChange EventPattern where
       | .castSpell op => .castSpell (HasTextChange.applyTextChanges tcs op)
       | .discardedCard op => .discardedCard (HasTextChange.applyTextChanges tcs op)
       | .beheld sub => .beheld (HasTextChange.applyTextChanges tcs sub)
+      | .exerted op => .exerted (HasTextChange.applyTextChanges tcs op)
       | other => other
 
 instance : HasTextChange EventHistoryPred where
@@ -1353,6 +1422,8 @@ instance : HasTextChange DurationExpr where
       | .untilNextTurnOf w => .untilNextTurnOf (HasTextChange.applyTextChanges tcs w)
       | .untilEndOfNextTurnOf w => .untilEndOfNextTurnOf (HasTextChange.applyTextChanges tcs w)
       | .whileOnBattlefield o => .whileOnBattlefield (HasTextChange.applyTextChanges tcs o)
+      | .whileControlledBy o w =>
+        .whileControlledBy (HasTextChange.applyTextChanges tcs o) (HasTextChange.applyTextChanges tcs w)
       | .untilLeavesBattlefield o => .untilLeavesBattlefield (HasTextChange.applyTextChanges tcs o)
       | .whileHasCounter o k => .whileHasCounter (HasTextChange.applyTextChanges tcs o) k
       | .whileInZone o z => .whileInZone (HasTextChange.applyTextChanges tcs o) z
@@ -1419,6 +1490,7 @@ private def renderCountRange (cr : CountRange) : String :=
   | .exact 1 => "one"
   | .exact n => englishNumber n
   | .exactX => "X"
+  | .upToX => "up to X"
   | .upTo n => s!"up to {englishNumber n}"
   | .between lo hi => s!"{englishNumber lo} to {englishNumber hi}"
   | .anyNumber => "any number of"
@@ -1468,6 +1540,8 @@ private partial def printPlayerPred (ctx : PrintCtx) : PlayerPred → String
       | .dilemmasFacedThisTurn => "number of dilemmas faced this turn"
       | .spellsCastThisGame => "number of spells cast this game"
       | .extraTurnsBegunThisGame => "number of extra turns begun this game"
+      | .opponentsAttackedThisTurn => "number of opponents attacked this turn"
+      | .opponentsAttackedThisCombat => "number of opponents attacked this combat"
     s!"has {mS} {renderCmpBound op rhsS}"
   | .controls f minC =>
     match minC with
@@ -1503,6 +1577,12 @@ private partial def printPlayerExpr (ctx : PrintCtx) : PlayerExpr → String
     | .opponent => "each opponent"
     | .teammate => "each teammate"
     | .anyPlayer => "each player"
+  | .matching .opponent (.not (.matchesExpr (.triggerPlayer _))) =>
+    "each other opponent"
+  | .matching .anyPlayer (.not (.matchesExpr p)) =>
+    s!"each player other than {printPlayerExpr { ctx with capitalize := false } p}"
+  | .matching .opponent (.not (.matchesExpr p)) =>
+    s!"each opponent other than {printPlayerExpr { ctx with capitalize := false } p}"
   | .matching rel pred =>
     let relS :=
       match rel with
@@ -1513,6 +1593,9 @@ private partial def printPlayerExpr (ctx : PrintCtx) : PlayerExpr → String
     s!"{relS} who {printPlayerPred { ctx with capitalize := false } pred}"
   | .chosenBy _ cnt filter =>
     s!"{renderCountRange cnt} chosen {printPlayerFilter { ctx with plural := true, capitalize := false } filter}"
+  | .randomPlayer { relation := .opponent, pred := .any } => "a random opponent"
+  | .randomPlayer { relation := .anyPlayer, pred := .any } => "a random player"
+  | .randomPlayer filter => s!"a random {printPlayerFilter { ctx with capitalize := false } filter}"
 
 private partial def printZoneSetSuffix (ctx : PrintCtx) (zs : ZoneSetSpec) : Option String :=
   if zs.zones == #[.battlefield] then none
@@ -1595,7 +1678,8 @@ private partial def printObjectPredParts (ctx : PrintCtx) (pred : ObjectPred)
     | .phasedOut true => thatClauses := thatClauses ++ ["that's phased out"]
     | .phasedOut false => pure ()
     | .hasColor (.literal c) => colorMods := colorMods ++ [c.englishName]
-    | .hasColor .chosenOnSource => thatClauses := thatClauses ++ ["of the chosen color"]
+    | .hasColor .chosenOnSource | .hasColor (.fromStep _) =>
+      thatClauses := thatClauses ++ ["of the chosen color"]
     | .hasColor .commanderIdentity => thatClauses := thatClauses ++ ["in your commander's color identity"]
     | .not (.hasColor (.literal c)) => colorMods := colorMods ++ [s!"non{c.englishName}"]
     | .colorCount .eq 0 => colorMods := colorMods ++ ["colorless"]
@@ -1710,6 +1794,7 @@ private partial def printObjectPredParts (ctx : PrintCtx) (pred : ObjectPred)
     | .hasDesignation .prepared => preMods := preMods ++ ["prepared"]
     | .hasDesignation .harnessed => preMods := preMods ++ ["harnessed"]
     | .sameAs .this => thatClauses := thatClauses ++ [s!"that is {ctx.selfRef}"]
+    | .sameAs (.stepVar _) => thatClauses := thatClauses ++ ["that is one of those objects"]
     | .sameAs _ => thatClauses := thatClauses ++ ["that is that object"]
     | .attachedTo host =>
       thatClauses := thatClauses ++ [s!"attached to {printObjectExpr { ctx with capitalize := false } host}"]
@@ -1821,6 +1906,7 @@ private partial def printObjectExpr (ctx : PrintCtx) : ObjectExpr → String
   | .targetsOf stackObj => s!"objects targeted by {printObjectExpr { ctx with capitalize := false } stackObj}"
   | .stepObjects _ => "those objects"
   | .linkedExile src => s!"cards exiled with {printObjectExpr { ctx with capitalize := false } src}"
+  | .linkedObjects src => s!"objects linked with {printObjectExpr { ctx with capitalize := false } src}"
   | .costPaidObjects => "those exiled cards"
   | .inZones zs pred => printObjectPredParts ctx pred zs
   | .topOfLibrary owner cnt =>
@@ -1929,6 +2015,12 @@ private partial def printValueExpr (ctx : PrintCtx) : ValueExpr → String
     | .extraTurnsBegunThisGame =>
       if isYou then "the number of extra turns you've begun this game"
       else s!"the number of extra turns {subj} begun this game"
+    | .opponentsAttackedThisTurn =>
+      if isYou then "the number of opponents you attacked this turn"
+      else s!"the number of opponents {subj} attacked this turn"
+    | .opponentsAttackedThisCombat =>
+      if isYou then "the number of opponents you attacked this combat"
+      else s!"the number of opponents {subj} attacked this combat"
   | .maxControlled who pred =>
     let whoS := printPlayerFilter { ctx with plural := false, capitalize := false } who
     let noun := printObjectPredParts { ctx with plural := true, capitalize := false } pred .battlefield
@@ -1937,8 +2029,16 @@ private partial def printValueExpr (ctx : PrintCtx) : ValueExpr → String
     s!"the number of {c.englishName} mana symbols in the mana costs of {printObjectExpr { ctx with plural := true, capitalize := false } objs}"
   | .manaSymbols none objs =>
     s!"the number of mana symbols in the mana costs of {printObjectExpr { ctx with plural := true, capitalize := false } objs}"
-  | .manaSpent obj =>
+  | .manaSpent obj false =>
     s!"the amount of mana spent to cast {printObjectExpr { ctx with plural := false, capitalize := false } obj}"
+  | .manaSpent obj true =>
+    s!"the number of colors of mana spent to cast {printObjectExpr { ctx with plural := false, capitalize := false } obj}"
+  | .castCount .kicked obj =>
+    s!"the number of times {printObjectExpr { ctx with plural := false, capitalize := false } obj} was kicked"
+  | .castCount .squad obj =>
+    s!"the number of times {printObjectExpr { ctx with plural := false, capitalize := false } obj}'s squad cost was paid"
+  | .castCount .replicate obj =>
+    s!"the number of times {printObjectExpr { ctx with plural := false, capitalize := false } obj}'s replicate cost was paid"
   | .stepMetric .movedCount _ => "the number of cards moved this way"
   | .stepMetric .createdCount _ => "the number of tokens created this way"
   | .stepMetric .damageDealt _ => "the amount of damage dealt this way"
@@ -2060,6 +2160,9 @@ where
     | .proliferated => s!"{whoS} proliferated {whenS}"
     | .facedDilemma 1 => s!"{whoS} faced a dilemma {whenS}"
     | .facedDilemma n => s!"{whoS} faced {englishNumber n} or more dilemmas {whenS}"
+    | .exerted pred =>
+      let noun := printObjectPredParts { ctx with plural := false, capitalize := false } pred .battlefield
+      s!"{noun} was exerted {whenS}"
 
 private def printCastPred : CastContextPred → String
   | .wasKicked _ => "this spell was kicked"
@@ -2069,6 +2172,7 @@ private def printCastPred : CastContextPred → String
   | .sneakPaid _ => "its sneak cost was paid"
   | .beamMeUpPaid _ => "its beam me up cost was paid"
   | .castFrom z _ => s!"this spell was cast from {renderZonePhrase z}"
+  | .castDuringYourMainPhase _ => "you cast this spell during your main phase"
   | .manaSpentMatches .fromTreasure _ => "mana from a Treasure was spent to cast this spell"
   | .manaSpentMatches .fromSource _ => "mana produced by this permanent was spent to cast this spell"
   | .manaSpentMatches (.ofColor c) _ =>
@@ -2142,6 +2246,10 @@ instance : ToOracle DurationExpr where
         s!"until the end of {printPlayerExpr { ctx with capitalize := false } who}'s next turn"
       | .whileOnBattlefield obj =>
         s!"for as long as {printObjectExpr { ctx with capitalize := false } obj} remains on the battlefield"
+      | .whileControlledBy obj .you =>
+        s!"for as long as you control {printObjectExpr { ctx with capitalize := false } obj}"
+      | .whileControlledBy obj who =>
+        s!"for as long as {printPlayerExpr { ctx with capitalize := false } who} controls {printObjectExpr { ctx with capitalize := false } obj}"
       | .untilLeavesBattlefield obj =>
         s!"until {printObjectExpr { ctx with capitalize := false } obj} leaves the battlefield"
       | .whileHasCounter obj k =>

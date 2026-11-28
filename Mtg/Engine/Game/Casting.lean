@@ -310,7 +310,8 @@ def canPayAnnouncedAdditional (g : Game) (p : PlayerId) (o : GameObject)
   let spend : ManaSpend :=
     { spell := true, fromHand := o.zone == .hand p
       castFromZone := some o.zone.kind
-      supertypes := g.supertypes o, types := g.types o, subtypes := g.subtypes o }
+      supertypes := g.supertypes o, types := g.types o, subtypes := g.subtypes o
+      isCommander := o.isCommander }
   let canPay (cost : ManaCost) : Bool :=
     available.canPay cost spend
   match g.additionalChoiceCostFor? o bc with
@@ -353,7 +354,8 @@ def canPaySpellCostFromSources (g : Game) (p : PlayerId) (spellObj : GameObject)
       castFromZone := some originZone
       supertypes := g.supertypes spellObj
       types := g.types spellObj
-      subtypes := g.subtypes spellObj }
+      subtypes := g.subtypes spellObj
+      isCommander := spellObj.isCommander }
   let sources :=
     ((g.manaSources p).filter (fun (src, _) => !excludeIds.contains src.id)).toList
   g.canPayFromSources (g.player p).manaPool cost sources spend (prop? := prop?)
@@ -666,7 +668,20 @@ def proposedSpellKeywords (g : Game) (prop : ProposedSpell) (spell : GameObject)
       zone := prop.original.zone
       exiledBy := prop.original.exiledBy
       controller := some prop.caster }
-    KeywordAbility.merge (g.currentKeywords spell) (g.currentKeywords preSpell)
+    let granted := g.staticSpellKeywordGrants prop.caster spell ++ g.matchingNextSpellKeywords prop.caster spell
+    KeywordAbility.merge (KeywordAbility.merge (g.currentKeywords spell) (g.currentKeywords preSpell)) granted
+
+/-- Next unannounced repeatable optional additional cost (`multikicker`, `squad`,
+or `replicate`) on `kwFace` / `prop` (CR 601.2b). -/
+def nextRepeatableCostTag? (kwFace : CardDef) (prop : ProposedSpell) : Option ParamKeywordTag :=
+  if !prop.kickerAnnounced && kwFace.kicker.isNone &&
+      kwFace.keywords.any (fun | .multikicker _ => true | _ => false) then
+    some .multikicker
+  else if !prop.squadAnnounced && kwFace.keywords.any (fun | .squad _ => true | _ => false) then
+    some .squad
+  else if !prop.replicateAnnounced && kwFace.keywords.any (fun | .replicate _ => true | _ => false) then
+    some .replicate
+  else none
 
 /-- Whether `prop` may legally offer choosing Morph at CR 601.2b (CR 118.9a / 702.37a). -/
 def proposalCanChooseMorph (g : Game) (prop : ProposedSpell) : Bool :=
@@ -1745,9 +1760,18 @@ def becomeCast (g : Game) (p : PlayerId) (spell : GameObject)
   if let .chooseReplacement .. := g.pending then
     g.chainPendingReplacement (.finishBecomeCast p spell.id grantPriority hadOuterReplacement openCont)
   else
+    let grantSuspendHaste :=
+      g.proposedSpell.any (fun prop => prop.spellId == spell.id && prop.grantHasteWhileControlled)
     let clearProp := if g.proposedSpell.isSome then #[EngineChange.proposedSpell none] else #[]
     let clearCkpt := if g.proposalCheckpoint.isSome then #[EngineChange.clearProposalCheckpoint] else #[]
     let g := g.changes (clearProp ++ clearCkpt ++ #[EngineChange.castingFromTop false])
+    let g :=
+      if grantSuspendHaste && g.isCreature spell then
+        g.createEffect
+          (.layered (.objects #[spell.id]) (.abilities { keywords := #[Keyword.haste] } .none)
+            (.whileControlledBy spell.id p))
+          (cause := some (.gameRule .spellCast))
+      else g
     let g := g.logMsg s!"{(g.player p).name} casts {g.name spell}"
     -- Emrakul, the Exigent Doom: the granted mana ability lasts until the card
     -- is cast from exile, so it can help pay for that spell (ruling 729).

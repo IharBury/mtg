@@ -294,7 +294,8 @@ partial def mentionsTarget : Instruction → Bool
   | .permanent (.setTapped o _ _) | .permanent (.modifyCounters _ o _)
   | .permanent (.transform o) | .permanent (.turnFaceUp o)
   | .permanent (.phaseOut o _) | .permanent (.setDesignation o _ _)
-  | .permanent (.assimilate o _) => objMentionsTarget o
+  | .permanent (.assimilate o _ _) | .permanent (.reselectAttackTarget o _)
+  | .permanent (.shareKeywords _ o _ _) => objMentionsTarget o
   | .permanent (.attach a b _) => objMentionsTarget a || objMentionsTarget b
   | .life (.gain w _) | .life (.lose w _) | .life (.set w _) => playerMentionsTarget w
   | .stack (.counterStack o _ _) | .stack (.copyStackObject o _ _)
@@ -332,7 +333,10 @@ private def printSlotRef (targets : TargetSpec) (i : Nat) (fallback : String) : 
     if !s0.isEmpty && i == 1 &&
         targets.crossSlotConstraints.any (fun c => c.relation == .distinct && c.slots == #[0, 1]) &&
         !(s0.map Char.toLower).startsWith "a second " then
-      s!"a second {s0}"
+      if (s0.map Char.toLower).startsWith "up to one " then
+        s!"up to one other {(s0.drop 10).copy}"
+      else
+        s!"a second {s0}"
     else s0
   if !s.isEmpty then s else fallback
 
@@ -382,6 +386,17 @@ private partial def printObjRef (ctx : PrintCtx) (targets : TargetSpec) (o : Obj
     if pred == .anyObject then s!"card in {whoS} hand"
     else if pS.endsWith " card" then s!"{pS} in {whoS} hand"
     else s!"{pS} card in {whoS} hand"
+  | .inZones { zones := #[.graveyard], owner := .ofPlayer (.target i) } pred =>
+    let gyS :=
+      if anaphor0.contains i then "that player's graveyard"
+      else
+        let slotS := printSlotRef targets i "target player"
+        if slotS.endsWith "s" then s!"{slotS}' graveyards" else s!"{slotS}'s graveyard"
+    if pred == .anyObject then s!"all cards from {gyS}"
+    else
+      let pS := toOracleStr pred { ctx with capitalize := false }
+      if pS.endsWith " card" then s!"{pS} in {gyS}"
+      else s!"{pS} card in {gyS}"
   | o => toOracleStr o { ctx with capitalize := false }
 
 private def printEachObj (ctx : PrintCtx) (targets : TargetSpec) (o : ObjectExpr)
@@ -409,7 +424,9 @@ private def printPlayerRef (ctx : PrintCtx) (targets : TargetSpec) (p : PlayerEx
   | .controllerOf (.target 0) => "its controller"
   | .controllerOf .triggerSubject => "its controller"
   | .controllerOf obj => s!"{printObjRef ctx targets obj anaphor0}'s controller"
-  | .ownerOf (.target 0) => "its owner"
+  | .ownerOf (.target i) =>
+    if anaphor0.contains i then "its owner"
+    else s!"the owner of {printSlotRef targets i "target permanent"}"
   | .ownerOf .triggerSubject => "its owner"
   | .ownerOf obj => s!"{printObjRef ctx targets obj anaphor0}'s owner"
   | .triggerPlayer .giftOpponent => "the opponent who was promised a gift"
@@ -535,12 +552,19 @@ private def printMoveSuffix (ctx : PrintCtx) (targets : TargetSpec) (mods : Move
   if mods.attacking then parts := parts ++ ["and attacking"]
   if mods.goaded then parts := parts ++ ["goaded"]
   if mods.enterFaceDown then parts := parts ++ ["face down"]
+  if mods.enterAsManifest then parts := parts ++ ["manifested"]
+  if mods.assimilateOnEnter then parts := parts ++ ["assimilated"]
+  if mods.cantBeRegenerated then parts := parts ++ [". It can't be regenerated"]
   if mods.mayTransformOnEnter then parts := parts ++ ["transformed"]
   if let some host := mods.attachTo? then
     parts := parts ++ [s!"attached to {printObjRef ctx targets host}"]
   for (k, v) in mods.enterCounters do
     let cnt := match printCountInt v with | some n => k.countersPhrase n | none => s!"{printVal ctx v} {k.oracleName} counters"
     parts := parts ++ [s!"with {cnt} on it"]
+  for (pred, k, v) in mods.enterCountersIf do
+    let cnt := match printCountInt v with | some n => k.countersPhrase n | none => s!"{printVal ctx v} {k.oracleName} counters"
+    let pS := toOracleStr pred { ctx with plural := false, capitalize := false }
+    parts := parts ++ [s!"with {cnt} on it if it's {indefinite pS} {pS}"]
   if let some tm := mods.enterTypeMod? then
     parts := parts ++ [s!"as {printTypeSetMod tm}"]
   if let some pt := mods.enterAsPredefined? then
@@ -725,16 +749,23 @@ private def printMoveZone (ctx : PrintCtx) (targets : TargetSpec)
         | _ => s!"{printPlayerRef ctx targets w anaphor0} mills {cardsS}{sfx}"
       | _ => s!"mill {subj}{sfx}"
     | .put, .battlefield _ =>
-      let destS := printDestZone ctx targets dest
-      let altDom? : Option (Condition × TargetDomain) :=
-        targets.slots[0]?.bind (·.altDomainIf?)
-      match objs, mods.choice?, altDom? with
-      | .target 0, none, some (.castPred (.teamworkPaid .this), altDom) =>
-        let altTargets : TargetSpec :=
-          { targets with slots := targets.slots.set! 0 { targets.slots[0]! with domain := altDom, altDomainIf? := none } }
-        s!"choose {printSlotRef targets 0 "target card"}. If this spell was cast using teamwork, instead choose {printSlotRef altTargets 0 "target card"}. Return the chosen card {destS}{sfx}"
-      | _, some ch, _ => s!"put {printMoveChoice ctx targets ch} from {subj} {destS}{sfx}"
-      | _, none, _ => s!"return {subj} {destS}{sfx}"
+      if mods.enterAsManifest then
+        match objs with
+        | .topOfLibrary w (.const 1) =>
+          if w == .you then "manifest the top card of your library"
+          else s!"{printPlayerRef ctx targets w anaphor0} manifests the top card of their library"
+        | _ => s!"manifest {subj}"
+      else
+        let destS := printDestZone ctx targets dest
+        let altDom? : Option (Condition × TargetDomain) :=
+          targets.slots[0]?.bind (·.altDomainIf?)
+        match objs, mods.choice?, altDom? with
+        | .target 0, none, some (.castPred (.teamworkPaid .this), altDom) =>
+          let altTargets : TargetSpec :=
+            { targets with slots := targets.slots.set! 0 { targets.slots[0]! with domain := altDom, altDomainIf? := none } }
+          s!"choose {printSlotRef targets 0 "target card"}. If this spell was cast using teamwork, instead choose {printSlotRef altTargets 0 "target card"}. Return the chosen card {destS}{sfx}"
+        | _, some ch, _ => s!"put {printMoveChoice ctx targets ch} from {subj} {destS}{sfx}"
+        | _, none, _ => s!"return {subj} {destS}{sfx}"
     | .put, .library whose pos opt =>
       let destS := printDestZone ctx targets (.library whose pos opt)
       match mods.choice? with
@@ -821,14 +852,14 @@ private def printRuleMod (ctx : PrintCtx) (targets : TargetSpec)
       let tagS := match tag with
         | .powerUp => "power-up" | .exhaust => "exhaust" | .boast => "boast"
         | .equip _ => "equip" | .cycling _ => "cycling" | .crew _ => "crew"
-        | .station => "station"
+        | .station => "station" | .loyalty => "loyalty"
       s!"activate {tagS} abilities of {toOracleStr sc { ctx with capitalize := false }} {n} additional time(s)"
     | .lifeTotalCantChange w => s!"{pRef w}'s life total can't change"
     | .forbidAbilityActivation w tag =>
       let tagS := match tag with
         | .powerUp => "power-up" | .exhaust => "exhaust" | .boast => "boast"
         | .equip _ => "equip" | .cycling _ => "cycling" | .crew _ => "crew"
-        | .station => "station"
+        | .station => "station" | .loyalty => "loyalty"
       s!"{pRef w} can't activate {tagS} abilities"
     | .gainDesignation .you .citysBlessing => "you get the city's blessing"
     | .gainDesignation .you .enduringStory => "you get enduring story"
@@ -836,7 +867,8 @@ private def printRuleMod (ctx : PrintCtx) (targets : TargetSpec)
     | .controlPlayer w => s!"you control {pRef w} during their next turn"
   | .play r =>
     match r with
-    | .lookAtTopOfLibrary _ => "you may look at the top card of your library any time"
+    | .lookAtTopOfLibrary _ true => "play with the top card of your library revealed"
+    | .lookAtTopOfLibrary _ false => "you may look at the top card of your library any time"
     | .mayPlayFrom _ .graveyard (.hasType .land) true false false false false none none false _ =>
       "you may play lands from your graveyard"
     | .mayPlayFrom _ z p lands linked anyC free once z2? enterCtr? asBeam _ =>
@@ -854,6 +886,11 @@ private def printRuleMod (ctx : PrintCtx) (targets : TargetSpec)
     | .spellCantBeCountered none => "this spell can't be countered"
     | .spellCantBeCountered (some p) => s!"{toOracleStr p { ctx with capitalize := false }} spells can't be countered"
     | .nextSpellCantBeCountered _ p => s!"the next {toOracleStr p { ctx with capitalize := false }} spell you cast can't be countered"
+    | .grantKeywordToSpells _ p kw nextOnly =>
+      let kwS := KeywordAbility.toOracleStr { capitalize := false } kw
+      let pS := if p == .anyObject then "" else s!"{toOracleStr p { ctx with capitalize := false }} "
+      if nextOnly then s!"the next {pS}spell you cast has {kwS}"
+      else s!"{pS}spells you cast have {kwS}"
     | .castRestriction c => s!"cast this spell only if {toOracleStr c { ctx with capitalize := false }}"
     | .mayBeginOnBattlefield => "you may begin the game with this card on the battlefield"
     | .canBeCommander => "this card can be your commander"
@@ -871,6 +908,8 @@ private def printRuleMod (ctx : PrintCtx) (targets : TargetSpec)
     | .cantAttackPlayer ap _ none => s!"{toOracleStr ap { ctx with capitalize := false }} can't attack you"
     | .cantAttackPlayer ap _ (some pp) => s!"{toOracleStr ap { ctx with capitalize := false }} can't attack you or {toOracleStr pp { ctx with capitalize := false }}"
     | .attacksEachCombatIfAble s => s!"{subjStr s} attacks each combat if able"
+    | .goaded s => s!"{subjStr s} is goaded"
+    | .mayExertAsItAttacks s _ => s!"you may exert {subjStr s} as it attacks"
     | .attackDespiteDefender s => s!"{subjStr s} can attack as though it didn't have defender"
     | .maxAttackersPerPermanent s n => s!"no more than {n} creature(s) can attack {subjStr s} each combat"
     | .cantBlock s none => s!"{subjStr s} can't block{if dur? == some .untilEndOfTurn then " this turn" else ""}"
@@ -899,8 +938,11 @@ private def printRuleMod (ctx : PrintCtx) (targets : TargetSpec)
     match r with
     | .doesntUntapDuringUntapStep s none => s!"{subjStr s} doesn't untap during its controller's untap step"
     | .doesntUntapDuringUntapStep s (some c) => s!"{subjStr s} doesn't untap unless {toOracleStr c { ctx with capitalize := false }}"
+    | .untapDuringOthersUntapStep sc => s!"untap all {toOracleStr sc { ctx with plural := true, capitalize := false }} during each other player's untap step"
     | .mayChooseNotToUntap s => s!"you may choose not to untap {subjStr s} during your untap step"
     | .cantBecomeUntapped s => s!"{subjStr s} can't become untapped"
+    | .crewStationPowerMultiplier s factor =>
+      s!"{subjStr s} stations Spacecraft and crews Vehicles as though its power were multiplied by {factor}"
     | .cantBeBeamedUp s => s!"{subjStr s} can't be beamed up"
     | .cantPhaseIn sc =>
       if sc.pred == .anyObject then "permanents can't phase in"
@@ -991,7 +1033,7 @@ private def printReplSpec (ctx : PrintCtx) (targets : TargetSpec) : StaticReplac
     else if k?.isNone && add == 1 && mult == 1 then
       s!"if one or more counters would be put on {indefinite scS} {scS}, that many plus one of each of those kinds of counters are put on it instead"
     else
-      s!"if one or more {kS}counters would be put on {indefinite scS} {scS}, put that many plus {englishNumber add} instead"
+      s!"if one or more {kS}counters would be put on {indefinite scS} {scS}, that many plus {englishNumber add} {kS}counters are put on it instead"
   | .preventDamage s none =>
     let sStr :=
       match s with
@@ -1018,6 +1060,12 @@ private def printReplSpec (ctx : PrintCtx) (targets : TargetSpec) : StaticReplac
   | .unspentManaBecomesColorless _ => "you don't lose unspent mana; it becomes colorless"
   | .exileOnLeaveStack => "if this spell would leave the stack, exile it instead"
   | .entersTappedAndAttackingSameDefender => "enters tapped and attacking the same defender"
+  | .modifyLifeGain _ 0 2 => "if you would gain life, you gain twice that much life instead"
+  | .modifyLifeGain _ add mult =>
+    if mult > 1 then s!"if you would gain life, you gain {timesPhrase mult} that much life instead"
+    else s!"if you would gain life, you gain that much life plus {add} instead"
+  | .replaceDrawWithRevealUntil _ opt =>
+    s!"if you would draw a card, you {if opt then "may instead" else "instead"} choose land or nonland and reveal cards from the top of your library until you reveal a card of the chosen kind"
   | .all xs =>
     String.intercalate ". " (xs.attach.toList.map fun ⟨x, _⟩ => printReplSpec ctx targets x)
 
@@ -1095,6 +1143,7 @@ private def printInspectLibrary (ctx : PrintCtx) (targets : TargetSpec) (spec : 
   let restS :=
     match spec.rest with
     | .leaveInPlace => ""
+    | .topAnyOrder => "put them back in any order"
     | .bottomRandom => "put the rest on the bottom of your library in a random order"
     | .bottomAnyOrder => "put the rest on the bottom of your library in any order"
     | .graveyard => "put the rest into your graveyard"
@@ -1136,7 +1185,8 @@ private partial def objMentionedSlots : ObjectExpr → Array Nat
     mergeSlots zSlots (predMentionedSlots pred)
   | .topOfLibrary w _ =>
     match w with | .target i => #[i] | _ => #[]
-  | .targetsOf o | .linkedExile o | .filter o _ | .extremum _ _ o => objMentionedSlots o
+  | .targetsOf o | .linkedExile o | .linkedObjects o | .filter o _ | .extremum _ _ o =>
+    objMentionedSlots o
   | .union xs => xs.foldl (fun acc x => mergeSlots acc (objMentionedSlots x)) #[]
   | .diff a b => mergeSlots (objMentionedSlots a) (objMentionedSlots b)
   | _ => #[]
@@ -1242,7 +1292,8 @@ private partial def instrMentionedSlots : Instruction → Array Nat
   | .permanent (.setTapped o _ _) | .permanent (.modifyCounters _ o _)
   | .permanent (.transform o) | .permanent (.turnFaceUp o)
   | .permanent (.phaseOut o _) | .permanent (.setDesignation o _ _)
-  | .permanent (.assimilate o _) => objMentionedSlots o
+  | .permanent (.assimilate o _ _) | .permanent (.reselectAttackTarget o _)
+  | .permanent (.shareKeywords _ o _ _) => objMentionedSlots o
   | .permanent (.attach a b _) => mergeSlots (objMentionedSlots a) (objMentionedSlots b)
   | .damage (.deal s to amt _) =>
     let base := objMentionedSlots s
@@ -1657,11 +1708,21 @@ partial def toOracleWith (ctx : PrintCtx) (targets : TargetSpec) (i : Instructio
       | .goaded, _ => s!"goad {subj}"
       | .ringBearer, _ => s!"{subj} becomes your Ring-bearer"
     applyCap ctx base
-  | .permanent (.assimilate objs ch?) =>
+  | .permanent (.assimilate objs ch? link) =>
+    let linkS := if link then s!" (linked to {ctx.selfRef})" else ""
     let base := match ch? with
-      | some ch => s!"assimilate {printMoveChoice ctx targets ch} among {printObjRef ctx targets objs anaphor0}"
-      | none => s!"assimilate {printObjRef ctx targets objs anaphor0}"
+      | some ch => s!"assimilate {printMoveChoice ctx targets ch} among {printObjRef ctx targets objs anaphor0}{linkS}"
+      | none => s!"assimilate {printObjRef ctx targets objs anaphor0}{linkS}"
     applyCap ctx base
+  | .permanent (.reselectAttackTarget objs opt) =>
+    let mayS := if opt then "you may " else ""
+    applyCap ctx s!"{mayS}reselect which player or permanent {printObjRef ctx targets objs anaphor0} is attacking"
+  | .permanent (.shareKeywords fromSc toObjs kws dur) =>
+    let kwNames := kws.toList.map KeywordTag.oracleName
+    let toS := printObjRef { ctx with plural := true } targets toObjs anaphor0
+    let durS := toOracleStr dur { ctx with capitalize := false }
+    let fromS := toOracleStr fromSc { ctx with plural := false, capitalize := false }
+    applyCap ctx s!"{toS} gain shared {String.intercalate ", " kwNames} {durS} if {indefinite fromS} {fromS} has it"
   | .damage (.deal src to amt flags) =>
     let possOf (obj : ObjectExpr) : String :=
       if obj == src then "its" else s!"{printObjRef ctx targets obj anaphor0}'s"
@@ -1825,6 +1886,7 @@ partial def toOracleWith (ctx : PrintCtx) (targets : TargetSpec) (i : Instructio
       | .designation .enduringStory => s!"{condPfx}{whoS} {if who == .you then "get" else "gets"} enduring story for the rest of the game"
     applyCap ctx base
   | .player (.choose _ .creatureType) => applyCap ctx "choose a creature type"
+  | .player (.choose _ .color) => applyCap ctx "choose a color"
   | .player (.choose _ .oddOrEven) => applyCap ctx "choose odd or even"
   | .player (.choose _ (.keyword ks)) =>
     let kwNames := ks.toList.map fun k => KeywordAbility.toOracleStr { capitalize := false } k
@@ -1837,12 +1899,21 @@ partial def toOracleWith (ctx : PrintCtx) (targets : TargetSpec) (i : Instructio
       | some r => s!" ({printRuleMod ctx targets none r})"
       | none => ""
     applyCap ctx s!"{whoS} an extra turn after this one{rS}"
-  | .turn (.extraPhase .combat afterCur) =>
-    applyCap ctx s!"{if afterCur then "after this phase, " else ""}there is an additional combat phase"
-  | .turn (.extraPhase ph afterCur) =>
+  | .turn (.extraPhase .combat afterCur afterPhase? followedByMain untapAtStart) =>
+    let anchorS :=
+      match afterPhase? with
+      | some .postcombatMain => "after the second main phase this turn, "
+      | some ph => s!"after the {ph.englishName} this turn, "
+      | none => if afterCur then "after this phase, " else ""
+    let mainS := if followedByMain then " followed by an additional main phase" else ""
+    let untapS := if untapAtStart then ". At the beginning of that combat, untap all creatures that attacked this turn" else ""
+    applyCap ctx s!"{anchorS}there is an additional combat phase{mainS}{untapS}"
+  | .turn (.extraPhase ph afterCur _ _ _) =>
     applyCap ctx s!"{if afterCur then "after this phase, " else ""}there is an additional {ph.englishName} phase"
   | .turn (.extraStep st afterCur) =>
     applyCap ctx s!"{if afterCur then "after this step, " else ""}there is an additional {reprStr st} step"
+  | .turn (.endPhase ph) =>
+    applyCap ctx s!"end the {ph.englishName}"
   | .stack (.counterStack objs exileInstead ifPermCastFree) =>
     let exS := if exileInstead then ". If that spell is countered this way, exile it instead of putting it into its owner's graveyard" else ""
     let castS := if ifPermCastFree then ". If it's a permanent card, you may cast it without paying its mana cost" else ""
@@ -1974,6 +2045,12 @@ partial def toOracleWith (ctx : PrintCtx) (targets : TargetSpec) (i : Instructio
       | _, .applyRule (.combat (.cantBlock .self none)) => s!"{subj} can't block this turn"
       | _, .applyRule (.combat (.cantBeBlockedBy .self bp)) =>
         s!"{subj} can't be blocked{durSp} by {toOracleStr bp { ctx with capitalize := false }}"
+      | _, .applyRule (.combat (.goaded .self)) =>
+        s!"{subj} {if isPlural then "are" else "is"} goaded{durSp}"
+      | _, .applyRule (.combat (.cantAttackPlayer .anyObject .you (some pp))) =>
+        s!"{subj} can't attack you or {toOracleStr pp { ctx with capitalize := false }}{durSp}"
+      | _, .applyRule (.combat (.cantAttackPlayer .anyObject .you none)) =>
+        s!"{subj} can't attack you{durSp}"
       | _, .applyRule (.game (.cantBecomeUntapped .self)) =>
         s!"{subj} can't become untapped{durSp}"
       | _, .applyRule (.game (.doesntUntapDuringUntapStep .self none)) =>
@@ -2376,25 +2453,31 @@ def abilityKind (e : Effect) : AbilityCastKind :=
 
 /-- Canonical Oracle rendering of an `Effect` (computed purely from `targets` and `body`). -/
 def toOracle (ctx : PrintCtx) (e : Effect) : String :=
-  match e.targets.slots.toList with
-  | [slot] =>
-    match slot.forEach? with
-    | some pf =>
-      let who :=
-        if pf == PlayerFilter.opponent then "each opponent"
-        else if pf == PlayerFilter.any then "each player"
-        else s!"each {ToOracle.toOracle { ctx with capitalize := false } pf}"
-      let innerDom :=
-        if pf == PlayerFilter.opponent then slot.domain.substituteOpponent .thatPlayer
-        else slot.domain
-      let innerTargets : TargetSpec := {
-        e.targets with slots := #[{ slot with domain := innerDom, forEach? := none }]
-      }
-      let bodyS := Instruction.toOracleWith { ctx with capitalize := false } innerTargets e.body
-      let full := s!"for {who}, {bodyS}"
-      if ctx.capitalize then capitalizeAscii full else full
-    | none => Instruction.toOracleWith ctx e.targets e.body
-  | _ => Instruction.toOracleWith ctx e.targets e.body
+  let base :=
+    match e.targets.slots.toList with
+    | [slot] =>
+      match slot.forEach? with
+      | some pf =>
+        let who :=
+          if pf == PlayerFilter.opponent then "each opponent"
+          else if pf == PlayerFilter.any then "each player"
+          else s!"each {ToOracle.toOracle { ctx with capitalize := false } pf}"
+        let innerDom :=
+          if pf == PlayerFilter.opponent then slot.domain.substituteOpponent .thatPlayer
+          else slot.domain
+        let innerTargets : TargetSpec := {
+          e.targets with slots := #[{ slot with domain := innerDom, forEach? := none }]
+        }
+        let bodyS := Instruction.toOracleWith { ctx with capitalize := false } innerTargets e.body
+        let full := s!"for {who}, {bodyS}"
+        if ctx.capitalize then capitalizeAscii full else full
+      | none => Instruction.toOracleWith ctx e.targets e.body
+    | _ => Instruction.toOracleWith ctx e.targets e.body
+  match e.targets.slots.findSome? (·.xBound?) with
+  | some xv =>
+    if (base.map Char.toLower).contains "where x is " then base
+    else s!"{base}, where X is {ToOracle.toOracle { ctx with capitalize := false } xv}"
+  | none => base
 
 /-- Canonical Oracle-style text for this effect. -/
 def toNotation (e : Effect) : String :=
@@ -2425,12 +2508,12 @@ def usesCostPaidObjects (i : Instruction) : Bool :=
 where
   objHasCostPaid : ObjectExpr → Bool
     | .costPaidObjects => true
-    | .filter o _ | .targetsOf o | .linkedExile o | .extremum _ _ o => objHasCostPaid o
+    | .filter o _ | .targetsOf o | .linkedExile o | .linkedObjects o | .extremum _ _ o => objHasCostPaid o
     | .union xs => xs.attach.any fun ⟨x, _⟩ => objHasCostPaid x
     | .diff a b => objHasCostPaid a || objHasCostPaid b
     | _ => false
   valHasCostPaid : ValueExpr → Bool
-    | .objectStat _ o | .counterCount _ o | .manaSpent o | .colorCountAmong o | .aggregate _ _ o =>
+    | .objectStat _ o | .counterCount _ o | .manaSpent o _ | .castCount _ o | .colorCountAmong o | .aggregate _ _ o =>
       objHasCostPaid o
     | .binary _ a b => valHasCostPaid a || valHasCostPaid b
     | _ => false

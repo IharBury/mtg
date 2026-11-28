@@ -131,6 +131,8 @@ def validateActivation (g : Game) (p : PlayerId) (o : GameObject) (ab : Activate
   if g.combatLocksNonManaAbilities && !isManaActivation ab then
     throw "During combat, players can't activate abilities that aren't mana abilities (Yuriko)"
   if ab.isLoyaltyAbility then
+    if g.loyaltyAbilitiesForbidden p then
+      throw "Players can't activate planeswalkers' loyalty abilities"
     -- CR 606.3 / 606.5 / 606.6: once per turn per permanent, and only as a sorcery
     -- unless an effect such as Jace's Machinations allows otherwise.
     if g.loyaltyActivatedThisTurn o.id then
@@ -177,8 +179,10 @@ CR 702.61b). -/
 def canActivate (g : Game) (p : PlayerId) (o : GameObject) (ab : ActivatedAbility)
     (idx? : Option Nat := none) : Bool :=
   if o.status.faceDown && ab.isTurnFaceUp then
+    let unmasked := g.unmaskedCopiableValues o
     g.hasPriority p && o.isOnBattlefield && g.controlledBy o p &&
-      (g.unmaskedCopiableValues o).morph.isSome
+      (unmasked.morph.isSome ||
+        (o.status.manifested && unmasked.types.contains .creature && !unmasked.manaCost.symbols.isEmpty))
   else
     (g.validateActivation p o ab (idx? := idx?)).isOk
 
@@ -199,7 +203,13 @@ def activateAbility (g : Game) (p : PlayerId) (id : ObjectId) (abilityIdx : Nat)
       throw s!"{g.name o} is not on the battlefield"
     if !g.controlledBy o p then
       throw "You don't control that permanent"
-    match (g.unmaskedCopiableValues o).morph with
+    let unmasked := g.unmaskedCopiableValues o
+    let turnUpCost? : Option ManaCost :=
+      if o.status.manifested && unmasked.types.contains .creature &&
+          !unmasked.manaCost.symbols.isEmpty && ab.cost == CostSpec.ofMana unmasked.manaCost then
+        some unmasked.manaCost
+      else unmasked.morph
+    match turnUpCost? with
     | some cost =>
       let pl := g.player p
       let g := g.changes #[.saveProposalCheckpoint, .consecutivePasses 0]
@@ -291,6 +301,45 @@ def activateAbility (g : Game) (p : PlayerId) (id : ObjectId) (abilityIdx : Nat)
     let g := g.changes #[.pending (.chooseX p), .proposedSpell (some prop)]
     return g.logMsg s!"{pl.name} must choose a value for X (CR 107.3a / 601.2b)"
   return g.enterProposalWindow p pl prop ab.isModal effect.requiresTarget "CR 601.2b"
+
+/-- Exile a card with Suspend from `p`'s hand as a special action (CR 702.62a / 116.2f).
+Does not use the stack; `p` must have priority and be legally able to begin casting the card. -/
+def suspendCard (g : Game) (p : PlayerId) (id : ObjectId) : Except String Game := do
+  if !g.hasPriority p then
+    throw "You don't have priority"
+  if g.cantCastSpellsThisTurn p then
+    throw "You can't cast spells this turn (CR 702.62a)"
+  if g.splitSecondOnStack then
+    throw "A spell with split second is on the stack (CR 702.61a)"
+  if g.combatLocksNonManaAbilities then
+    throw "During combat, players can't cast spells"
+  if g.opponentsCantCastOnActiveTurn p then
+    throw "Opponents can't cast spells during that player's turn"
+  let some o := g.findObject? id | throw "no such object"
+  if o.zone != .hand p || !isDiscardableCard o then
+    throw "You can only suspend a card from your hand (CR 702.62a)"
+  let bc := g.baseCard o
+  let some (n, costSpec) := bc.keywords.findSome? (fun | .suspend n cs => some (n, cs) | _ => none)
+    | throw s!"{bc.name} doesn't have suspend"
+  if g.spellNameForbidden bc.name then
+    throw s!"Spells named {bc.name} can't be cast (CR 702.62a)"
+  if !g.timingAllowsCast p bc (card? := some o) then
+    throw s!"{bc.name} can't be suspended now (CR 702.62a)"
+  let pl := g.player p
+  let manaCost := costSpec.manaCost
+  let mut g := g
+  if manaCost.includesManaPayment then
+    let some (_, spentUnits) := pl.manaPool.payUnits? manaCost {}
+      | throw s!"{pl.name} cannot pay {manaCost} to suspend {bc.name}; add mana first"
+    g := g.record (GameEvent.manaSpent g.turnNumber p spentUnits
+      (forObject := some id)
+      (cause := some (.specialAction .suspend p)))
+  let cause := some (EventCause.specialAction .suspend p)
+  let (g', _) := g.move id .exile none
+    (extraEntersWith := if n > 0 then #[(.time, n)] else #[])
+    (verb := some .exile) (actor := some p) (cause := cause)
+  return (g'.change (.consecutivePasses 0)).logMsg
+    s!"{pl.name} suspends {bc.name} with {n} time counter(s) (CR 702.62a)"
 
 end Game
 end Mtg.Engine

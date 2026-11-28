@@ -187,6 +187,7 @@ inductive ManaObjectPred where
   | hasType (cardType : CardType)
   | hasSupertype (supertype : Supertype)
   | hasSubtype (subtype : CardSubtype)
+  | isCommander
   | not (pred : ManaObjectPred)
   | and (lhs rhs : ManaObjectPred)
   | or (lhs rhs : ManaObjectPred)
@@ -209,17 +210,19 @@ def anyOf (ps : Array ManaObjectPred) : ManaObjectPred :=
     | p :: rest => .or p (go rest)
   go ps.toList
 
-/-- Evaluate `pred` against an object's `(types, supertypes, subtypes)`. -/
+/-- Evaluate `pred` against an object's `(types, supertypes, subtypes, isCommander)`. -/
 def satisfies (pred : ManaObjectPred) (types : Array CardType)
-    (supertypes : Array Supertype) (subtypes : Array CardSubtype) : Bool :=
+    (supertypes : Array Supertype) (subtypes : Array CardSubtype)
+    (isCommander : Bool := false) : Bool :=
   match pred with
   | .any => true
   | .hasType t => types.contains t
   | .hasSupertype s => supertypes.contains s
   | .hasSubtype s => subtypes.contains s
-  | .not p => !p.satisfies types supertypes subtypes
-  | .and a b => a.satisfies types supertypes subtypes && b.satisfies types supertypes subtypes
-  | .or a b => a.satisfies types supertypes subtypes || b.satisfies types supertypes subtypes
+  | .isCommander => isCommander
+  | .not p => !p.satisfies types supertypes subtypes isCommander
+  | .and a b => a.satisfies types supertypes subtypes isCommander && b.satisfies types supertypes subtypes isCommander
+  | .or a b => a.satisfies types supertypes subtypes isCommander || b.satisfies types supertypes subtypes isCommander
 
 private def cardTypeWord : CardType → String
   | .artifact => "artifact"
@@ -251,6 +254,7 @@ def label : ManaObjectPred → String
   | .hasType t => cardTypeWord t
   | .hasSupertype s => supertypeWord s
   | .hasSubtype s => toString s
+  | .isCommander => "commander"
   | .not (.hasType t) => s!"non{cardTypeWord t}"
   | .not (.hasSupertype s) => s!"non{supertypeWord s}"
   | .not (.hasSubtype s) => s!"non-{s}"
@@ -286,6 +290,8 @@ structure ManaSpend where
   types : Array CardType := #[]
   /-- Subtypes of the spell being cast. -/
   subtypes : Array CardSubtype := #[]
+  /-- True when the spell being cast is your commander (CR 903.3). -/
+  isCommander : Bool := false
   /-- Card types of the source of an activated ability being paid for. -/
   abilitySourceTypes : Array CardType := #[]
   /-- Supertypes of the source of an activated ability being paid for. -/
@@ -304,11 +310,11 @@ def nonSpell : ManaSpend := {}
 /-- Mana payment context for casting a spell (CR 106.6). -/
 def forSpell (types : Array CardType := #[]) (supertypes : Array Supertype := #[])
     (subtypes : Array CardSubtype := #[]) (fromHand : Bool := false)
-    (castFromZone : Option ZoneKind := none) : ManaSpend :=
+    (castFromZone : Option ZoneKind := none) (isCommander : Bool := false) : ManaSpend :=
   { spell := true
     fromHand := fromHand || castFromZone == some .hand
     castFromZone := castFromZone.orElse (fun _ => if fromHand then some .hand else none)
-    supertypes, types, subtypes }
+    supertypes, types, subtypes, isCommander }
 
 /-- Mana payment context for activating an ability (CR 106.6). -/
 def forAbility (sourceTypes : Array CardType := #[])
@@ -470,13 +476,13 @@ def isNarrow : ManaSpendRestriction → Bool
 def allows (r : ManaSpendRestriction) (s : ManaSpend) : Bool :=
   match r with
   | .onlyForSpells pred _ =>
-    s.spell && pred.satisfies s.types s.supertypes s.subtypes
+    s.spell && pred.satisfies s.types s.supertypes s.subtypes s.isCommander
   | .onlyForAbilities pred =>
     pred.satisfies s
   | .onlyForSpellsOrAbilities spellPred abPred _ =>
-    (s.spell && spellPred.satisfies s.types s.supertypes s.subtypes) || abPred.satisfies s
+    (s.spell && spellPred.satisfies s.types s.supertypes s.subtypes s.isCommander) || abPred.satisfies s
   | .cantSpendOnSpells pred =>
-    !(s.spell && pred.satisfies s.types s.supertypes s.subtypes)
+    !(s.spell && pred.satisfies s.types s.supertypes s.subtypes s.isCommander)
   | .notFromZone z =>
     if !s.spell then true
     else
@@ -486,6 +492,7 @@ def allows (r : ManaSpendRestriction) (s : ManaSpend) : Bool :=
 
 /-- Short human-readable label for a spending restriction (used in logs and pool notation). -/
 def label : ManaSpendRestriction → String
+  | .onlyForSpells .isCommander _ => "your commander"
   | .onlyForSpells pred _ => s!"{pred.label} spells"
   | .onlyForAbilities pred => pred.label
   | .onlyForSpellsOrAbilities (.hasSubtype s1) (.sourceMatches (.hasSubtype s2)) _ =>
@@ -516,6 +523,8 @@ def toOracleSentence (r : ManaSpendRestriction) : String :=
   let riderText (rs : Array SpellRiderSpec) : String :=
     String.join (rs.toList.map SpellRiderSpec.toClause)
   match r with
+  | .onlyForSpells .isCommander rs =>
+    s!"Spend this mana only to cast your commander{riderText rs}."
   | .onlyForSpells pred rs =>
     let objPhrase :=
       match pred with
@@ -564,6 +573,7 @@ private def parsePredAtom? (raw : String) : Option ManaObjectPred :=
   | "land" => some (.hasType .land)
   | "planeswalker" => some (.hasType .planeswalker)
   | "sorcery" => some (.hasType .sorcery)
+  | "commander" => some .isCommander
   | _ => (CardSubtype.ofOracle? s).map ManaObjectPred.hasSubtype
 
 private def stripArticle (s : String) : String :=
@@ -692,13 +702,17 @@ private def parseSpellClause? (raw : String) : Option ManaObjectPred :=
     else if low.startsWith "cast " then (s.drop "cast ".length).trimAscii.copy
     else s
   let low := s.map Char.toLower
-  let stem? : Option String :=
-    if low.endsWith " spells" then
-      some (s.take (s.length - " spells".length)).trimAscii.copy
-    else if low.endsWith " spell" then
-      some (s.take (s.length - " spell".length)).trimAscii.copy
-    else none
-  stem?.bind parseSpellPredList?
+  if low == "your commander" || low == "a commander" || low == "a commander spell" ||
+      low == "commander spells" then
+    some .isCommander
+  else
+    let stem? : Option String :=
+      if low.endsWith " spells" then
+        some (s.take (s.length - " spells".length)).trimAscii.copy
+      else if low.endsWith " spell" then
+        some (s.take (s.length - " spell".length)).trimAscii.copy
+      else none
+    stem?.bind parseSpellPredList?
 
 private def parseZoneWord? (raw : String) : Option ZoneKind :=
   match raw.trimAscii.copy.map Char.toLower with

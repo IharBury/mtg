@@ -946,6 +946,18 @@ def finishChooseCards (g : Game) (p : PlayerId) (chosen : Array ObjectId)
     match chosen[0]? with
     | some id => g.finishAmassOn p id subtype n attach (cause := stashed)
     | none => g.logMsg s!"{(g.player p).name} doesn't choose an Army"
+  | .putCounters kind n _ =>
+    let liveChosen := chosen.filterMap fun id =>
+      (g.findObject? id).filter (·.isOnBattlefield)
+    if liveChosen.isEmpty || n == 0 then g
+    else
+      let (g, cause?) : Game × Option EventCause :=
+        match stashed with
+        | some c => (g, some c)
+        | none => allocIfResolving g
+      g.withBatch cause? fun g =>
+        liveChosen.foldl (fun g o =>
+          g.addCounters o kind n (byPlayer := some p) (cause := cause?)) g
 
 def offerCardChoice (g : Game) (p : PlayerId) (ids : Array ObjectId) (max : Nat)
     (purpose : CardChoice) (msg : String) (cause : Option EventCause := none) : Game :=

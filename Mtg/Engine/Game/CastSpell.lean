@@ -18,7 +18,8 @@ def enterProposalWindow (g : Game) (p : PlayerId) (pl : Player) (prop : Proposed
     (needsMode needsTarget : Bool) (modeCitation : String)
     (needsAdditionalCost : Bool := false) (needsKicker : Bool := false)
     (needsGift : Bool := false) (needsTeamwork : Bool := false)
-    (needsMorphFirst : Bool := false) : Game :=
+    (needsMorphFirst : Bool := false)
+    (repeatableTag? : Option ParamKeywordTag := none) : Game :=
   if needsMorphFirst then
     let g := g.changes #[.pending (.chooseKicker p), .proposedSpell (some prop)]
     g.logMsg s!"{pl.name} may kick the spell (CR 702.33 / 601.2b)"
@@ -34,6 +35,9 @@ def enterProposalWindow (g : Game) (p : PlayerId) (pl : Player) (prop : Proposed
   else if needsKicker then
     let g := g.changes #[.pending (.chooseKicker p), .proposedSpell (some prop)]
     g.logMsg s!"{pl.name} may kick the spell (CR 702.33 / 601.2b)"
+  else if let some tag := repeatableTag? then
+    let g := g.changes #[.pending (.chooseRepeatableCost p tag), .proposedSpell (some prop)]
+    g.logMsg s!"{pl.name} may announce how many times to pay the additional cost (CR 601.2b)"
   else if needsGift then
     let g := g.changes #[.pending (.chooseGift p), .proposedSpell (some prop)]
     g.logMsg s!"{pl.name} may promise a gift (CR 702.174 / 601.2b)"
@@ -78,9 +82,11 @@ def castSpell (g : Game) (p : PlayerId) (id : ObjectId) (asAdventure : Bool := f
     match asAdventure, bc.adventure with
     | true, some adv => adv.toCardDef
     | _, _ => bc
+  let grantedSpellKws :=
+    g.staticSpellKeywordGrants p card ++ g.matchingNextSpellKeywords p card
   let kwFace :=
-    if asAdventure then rawFace
-    else { bc with keywords := g.currentKeywords card }
+    if asAdventure then { rawFace with keywords := KeywordAbility.merge rawFace.keywords grantedSpellKws }
+    else { bc with keywords := KeywordAbility.merge (g.currentKeywords card) grantedSpellKws }
   let pl := g.player p
   let sneakCost ← match sneakAttacker with
     | none => pure none
@@ -297,6 +303,15 @@ def castSpell (g : Game) (p : PlayerId) (id : ObjectId) (asAdventure : Bool := f
     | _, _ => false
   let needsKicker :=
     stackKwFace.kicker.isSome || hasMorphChoice || impPermOk
+  let repeatableTag? : Option ParamKeywordTag :=
+    if !needsKicker && stackKwFace.kicker.isNone &&
+        stackKwFace.keywords.any (fun | .multikicker _ => true | _ => false) then
+      some .multikicker
+    else if stackKwFace.keywords.any (fun | .squad _ => true | _ => false) then
+      some .squad
+    else if stackKwFace.keywords.any (fun | .replicate _ => true | _ => false) then
+      some .replicate
+    else none
   let needsGift := stackKwFace.hasGift
   let needsTeamwork := stackKwFace.teamwork.isSome
   -- CR 702.34a: a flashback cost that includes discarding a card.
@@ -316,7 +331,8 @@ def castSpell (g : Game) (p : PlayerId) (id : ObjectId) (asAdventure : Bool := f
     | none => 0
   if !needsMode && !needsTarget && !cost.includesManaPayment && !cost.containsX &&
       lifeInstead == 0 && !needsSacrifice && !needsFlashbackDiscard &&
-      !needsAdditionalCostChoice && !needsKicker && !needsGift && !needsTeamwork &&
+      !needsAdditionalCostChoice && !needsKicker && repeatableTag?.isNone &&
+      !needsGift && !needsTeamwork &&
       sneakAttacker.isNone && beamMeUpCreature.isNone then
     return (g.becomeCast p spellObj).resumeAfterBecomeCast
   let prop : ProposedSpell := {
@@ -339,6 +355,7 @@ def castSpell (g : Game) (p : PlayerId) (id : ObjectId) (asAdventure : Bool := f
     (needsKicker := needsKicker) (needsGift := needsGift)
     (needsTeamwork := needsTeamwork)
     (needsMorphFirst := hasMorphChoice)
+    (repeatableTag? := repeatableTag?)
 
 /-- Announce the chosen mode for a modal spell or activated ability
 (CR 601.2b / 700.2). -/
@@ -499,6 +516,7 @@ def announceX (g : Game) (p : PlayerId) (x : Nat) : Except String Game := do
             (kwFace.kicker.isSome || g.proposalCanChooseMorph prop || g.proposalCanChooseImpending prop))
           (needsGift := kwFace.hasGift)
           (needsTeamwork := kwFace.teamwork.isSome)
+          (repeatableTag? := nextRepeatableCostTag? kwFace prop)
     | .turnFaceUp =>
       throw "Not time to choose X (CR 601.2b)"
   | _ => throw "Not time to choose X (CR 601.2b)"

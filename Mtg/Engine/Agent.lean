@@ -591,6 +591,8 @@ def choose (g : Game) (actor : PlayerId) : Option Action :=
         (pickSingle cost).orElse (fun _ => some .decline)
     | .recruitDiscard _ =>
       discardBackOrDecline g p
+    | .chooseRepeatableCost _ _ =>
+      some (.announceRepeatableCost 0)
     | .chooseKicker _ =>
       match g.apply actor (.announceKicker false) with
       | .ok _ =>

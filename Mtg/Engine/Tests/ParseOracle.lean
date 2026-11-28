@@ -1142,14 +1142,18 @@ private def roundTripsOracleCard (raw : String) : Bool :=
       | none => false
   | .error _ => false
 
--- Phase 11: Full 1,292-card catalog structural `BEq CardDef` round-trip verification
--- (explicitly including `Catalog.realityFractureCommanderCards`, `Catalog.starTrekCards`, and all 6 supported sets).
-#guard supportedCatalogCards.size == 1292
+-- Phase 11: Full 1,643-card catalog structural `BEq CardDef` round-trip verification
+-- (explicitly including `Catalog.realityFractureCommanderCards`, `Catalog.starTrekCards`,
+-- `Catalog.starTrekCommanderCards`, and all 7 supported sets).
+#guard supportedCatalogCards.size == 1643
 #guard !Catalog.realityFractureCommanderCards.isEmpty &&
   Catalog.realityFractureCommanderCards.all fun c =>
     (parseOracleCard (renderFullOracle c)).toOption == some c
 #guard Catalog.starTrekCards.size == 311 &&
   Catalog.starTrekCards.all fun c =>
+    (parseOracleCard (renderFullOracle c)).toOption == some c
+#guard Catalog.starTrekCommanderCards.size == 351 &&
+  Catalog.starTrekCommanderCards.all fun c =>
     (parseOracleCard (renderFullOracle c)).toOption == some c
 #guard supportedCatalogCards.all fun c =>
   (parseOracleCard (renderFullOracle c)).toOption == some c

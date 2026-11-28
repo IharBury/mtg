@@ -161,6 +161,7 @@ deriving DecidableEq, Repr, Inhabited, BEq
 /-- Reference to a phase for extra-phase insertion (CR 500.8). -/
 inductive PhaseRef where
   | current
+  | after (phase : Phase)
 deriving DecidableEq, Repr, Inhabited, BEq
 
 /-- Anchor where an extra step is inserted (CR 500.9). -/

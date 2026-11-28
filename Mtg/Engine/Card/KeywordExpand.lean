@@ -37,17 +37,21 @@ the 6 November 2026 Comprehensive Rules:
 
 namespace Mtg.Engine
 
-/-- A keyword-generated special action (CR 116.2b). Kept distinct from
+/-- A keyword-generated special action (CR 116.2b,f). Kept distinct from
 `ActivatedAbility` so Split second (CR 702.61b) never forbids it. -/
 inductive SpecialActionSpec where
   /-- Morph turn-face-up special action (CR 702.37e / 116.2b): reveal the
   printed morph cost, pay `cost`, and turn the face-down permanent face up. -/
   | turnFaceUp (cost : CostSpec)
+  /-- Suspend from hand special action (CR 702.62a / 116.2f): pay `cost` and
+  exile the card from your hand with `counters` time counters on it. -/
+  | suspendFromHand (counters : Nat) (cost : CostSpec)
 deriving Repr, Inhabited, BEq
 
 instance : HasTextChange SpecialActionSpec where
   applyTextChanges tcs
     | .turnFaceUp cost => .turnFaceUp (HasTextChange.applyTextChanges tcs cost)
+    | .suspendFromHand n cost => .suspendFromHand n (HasTextChange.applyTextChanges tcs cost)
 
 /-- Result of expanding one or more `KeywordAbility` values directly into unified
 Phase-8 CR 113.3 abilities, special actions, costs, and prepended spell
@@ -245,6 +249,28 @@ def expand : KeywordAbility → ExpandedKeyword
         pattern := .attacks (.all #[.hasType .creature, .controlledBy .you]) .any true
         effect := {
           body := Instruction.pumpFixed .triggerSubject 1 1 } }] }
+  -- CR 702.91a: Battle cry
+  | .simple .battleCry =>
+    { triggeredAbilities := #[{
+        word := .whenever
+        pattern := .attacks (.sameAs .this)
+        effect := {
+          body := Instruction.pumpFixed
+            (.inZones .battlefield (.all #[.otherThan .this, .hasType .creature, .combatRole .attacking]))
+            1 0 } }] }
+  -- CR 702.121a: Melee
+  | .simple .melee =>
+    { triggeredAbilities := #[{
+        word := .whenever
+        pattern := .attacks (.sameAs .this)
+        effect := {
+          body := .installEffect (.applyContinuous .untilEndOfTurn .this
+            (.modifyPT (.playerMetric .opponentsAttackedThisCombat .you)
+              (.playerMetric .opponentsAttackedThisCombat .you))) } }] }
+  -- CR 702.125a: Undaunted
+  | .simple .undaunted =>
+    { staticAbilities := #[
+        .costModifier none .thisSpell (.reduceGeneric (.playerMetric .opponentsCount .you))] }
   -- CR 702.73a: Changeling Layer-4 CDA
   | .simple .changeling =>
     { staticAbilities := #[.characteristicDefining .allCreatureTypes] }
@@ -317,6 +343,50 @@ def expand : KeywordAbility → ExpandedKeyword
   -- CR 702.33a: Kicker [cost] (optional additional cost)
   | .kicker cost =>
     { additionalCosts := #[AdditionalCostSpec.opt cost (some .kicker)] }
+  -- CR 702.33c: Multikicker [cost] (repeatable optional additional cost)
+  | .multikicker cost =>
+    { additionalCosts := #[AdditionalCostSpec.opt cost (some .multikicker) (repeatable := true)] }
+  -- CR 702.157a: Squad [cost] (repeatable additional cost + ETB token-copy trigger)
+  | .squad cost =>
+    { additionalCosts := #[AdditionalCostSpec.opt cost (some .squad) (repeatable := true)]
+      triggeredAbilities := #[{
+        word := .when
+        pattern := TriggerPattern.thisEnters
+        interveningIf? := some (.cmp .gt (.castCount .squad .this) (.const 0))
+        effect := {
+          body := .create (.tokens .you (.castCount .squad .this) (.copyOf .this #[]) {}) } }] }
+  -- CR 702.56a: Replicate [cost] (repeatable additional cost + cast copy trigger)
+  | .replicate cost =>
+    { additionalCosts := #[AdditionalCostSpec.opt cost (some .replicate) (repeatable := true)]
+      triggeredAbilities := #[{
+        word := .when
+        pattern := .castSpell .you (.sameAs .this)
+        activeZones := #[.stack]
+        interveningIf? := some (.cmp .gt (.castCount .replicate .this) (.const 0))
+        effect := {
+          body := .stack (.copyStackObject .this (.castCount .replicate .this) true) } }] }
+  -- CR 702.62a: Suspend N—[cost] (hand special action + exile upkeep time-counter removal;
+  -- the cast-on-last-time-counter-removed trigger fires directly from counter removal in exile).
+  | .suspend counters cost =>
+    { specialActions := #[.suspendFromHand counters cost]
+      triggeredAbilities := #[{
+        word := .at
+        pattern := .stepBegins .upkeep (.player .you)
+        activeZones := #[.exile]
+        interveningIf? := some (.cmp .ge (.counterCount (some .time) .this) (.const 1))
+        effect := {
+          body := .permanent (.modifyCounters (.remove (some .time) (.exact (.const 1))) .this) } }] }
+  -- CR 702.75a: Hideaway N (ETB trigger exiling one of top N face down linked to this permanent)
+  | .hideaway count =>
+    { triggeredAbilities := #[{
+        word := .when
+        pattern := TriggerPattern.thisEnters
+        effect := {
+          body := .player (.inspectLibrary {
+            source := .topCards .you (.const count) false
+            action := .takeMatching .anyObject (.exact (.const 1)) .exile
+              { enterFaceDown := true, linkToSource := true }
+            rest := .bottomRandom }) } }] }
   -- CR 702.174a–b,j / 603.4: Gift [kind]
   | .gift kind =>
     { additionalCosts := #[AdditionalCostSpec.opt {} (some .gift)]
@@ -382,8 +452,8 @@ def expand : KeywordAbility → ExpandedKeyword
   -- CR 702.194a: Teamwork N (optional additional cost)
   | .teamwork count =>
     { additionalCosts := #[AdditionalCostSpec.opt (CostSpec.teamworkCost count) (some .teamwork)] }
-  -- Evergreen combat / evasion / targeting / cast-timing / mana-assist / sunburst keywords
-  -- are evaluated directly from `CardDef.keywords` / `effectiveKeywords`.
+  -- Evergreen combat / evasion / targeting / cast-timing / mana-assist / sunburst / rebound
+  -- keywords are evaluated directly from `CardDef.keywords` / `effectiveKeywords`.
   | _ => {}
 
 /-- Pure CR 702.1 expansion of an entire keyword array, preserving multiplicity. -/

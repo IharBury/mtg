@@ -32,6 +32,7 @@ structure StepOutcome where
   sumPower : Int := 0
   chosenNumber : Int := 0
   chosenSubtype? : Option CardSubtype := none
+  chosenColor? : Option Color := none
   chosenParity? : Option Bool := none
   chosenKeywords : Array KeywordAbility := #[]
   succeeded : Bool := false
@@ -116,6 +117,9 @@ structure GameObject where
   /-- Cards this permanent exiled that a leave trigger may return (Fiend
   Hunter). Unlike `linkedExile`, these do not return automatically. -/
   leaveTriggerExile : Array ObjectId := #[]
+  /-- Objects linked to this permanent by a CR 607 linked ability (e.g.
+  The Best of Both Worlds assimilated permanents). -/
+  linkedObjects : Array ObjectId := #[]
   /-- For a triggered ability on the stack: the object whose event caused it,
   that object's controller, and its power as the ability triggered. -/
   triggerCauseId : Option ObjectId := none
@@ -276,6 +280,8 @@ inductive ReplacementEffectKind where
   | entersTappedDeclinePayLife           -- 616.1e / 614.1c / 614.12
   | entersUntappedBehold (beholdId : ObjectId) (subtype : CardSubtype) -- 616.1e / 614.1c / 614.12
   | entersTappedDeclineBehold            -- 616.1e / 614.1c / 614.12
+  | entersUntappedRevealHand (revealId : ObjectId) -- 616.1e / 614.1c / 614.12
+  | entersTappedDeclineRevealHand        -- 616.1e / 614.1c / 614.12
   | asEntersChooseColor (color : Color)  -- 616.1e / 614.1c / 614.12
   | asEntersChooseCreatureTypePrompt     -- 616.1e / 614.1c / 614.12
   | asEntersChooseCreatureType (subtype : CardSubtype) -- 616.1e / 614.1c / 614.12
@@ -316,6 +322,7 @@ inductive ReplacementEffectKind where
   | tokenDoubling                        -- 111 / 614.1a (Bard, King of Dale)
   | multiplyTokenCreation                -- 111 / 614.1a
   | flashbackExile                       -- 616.1e / 702.34a
+  | reboundExile                         -- 616.1e / 702.88a
   | exileInstantSorceryInstead           -- 614.1a (Bilbo, Thief in the Night)
   | untilEotExileIfDies                  -- 614.1a (Smite, etc.)
   | finalityCounterExile                 -- 122.1h
@@ -323,6 +330,7 @@ inductive ReplacementEffectKind where
   | drawTwoExceptFirstDrawStep           -- 121.2 / 614.11
   | drawThreeExceptFirstDrawStep         -- 121.2 / 614.11
   | replaceDraw                          -- 121.2 / 614.11
+  | replaceDrawWithRevealUntil           -- 121.6 / 614.1a
   | extraDrawOnConnive                   -- 701.50 / 614.1a (Leader)
   | shieldCounterDestroy                 -- 122.1c
   | shieldCounterPreventDamage           -- 122.1c
@@ -410,6 +418,10 @@ inductive DelayedTriggerKind where
   | copyNextInstantSorceryThisTurn
   /-- When `controller` casts their next instant or sorcery spell with mana value X or less this turn, where X is Loki's power, copy that spell; `controller` may choose new targets for the copy (Loki Laufeyson, CR 603.7 / Ruling 560). -/
   | lokiCopyNextInstantSorceryThisTurn (sourceId : Option ObjectId) (fallbackPower : Int)
+  /-- At the beginning of `controller`'s next upkeep, `controller` may cast `objectId` from exile without paying its mana cost (CR 702.88a Rebound). -/
+  | reboundCast (objectId : ObjectId)
+  /-- When the last time counter is removed from `objectId` in exile, `controller` may cast it without paying its mana cost; if it's a creature spell, it gains haste until `controller` loses control of the spell or the permanent it becomes (CR 702.62a Suspend). -/
+  | suspendCast (objectId : ObjectId)
 deriving Repr, Inhabited, BEq
 
 /-- Whether this delayed trigger fires at most once and is removed from `Game.delayedTriggers` when it triggers (CR 603.7b). -/
@@ -499,6 +511,7 @@ structure EventObject where
   blockingIds     : Array ObjectId       := #[]
   phasedOut       : Bool                 := false
   faceDown        : Bool                 := false
+  manifested      : Bool                 := false
   transformed     : Bool                 := false
   prepared        : Bool                 := false
   harnessed       : Bool                 := false
@@ -511,6 +524,8 @@ structure EventObject where
   token              : Bool                        := false
   isCopy             : Bool                        := false
   isCommander        : Bool                        := false
+  /-- True when this spell was cast during its controller's main phase (CR 601.2i, e.g. Return to Dust). -/
+  castDuringMainPhase : Bool                       := false
   changeling         : Bool                        := false
   chosenOdd          : Option Bool                 := none
   chosenCreatureType : Option CardSubtype          := none

@@ -127,11 +127,21 @@ def resolveObjectAnaphor? (ctx : DiscourseCtx) (phrase : String) : Option Object
       else ctx.lastSubject?
   else if l == "he" || l == "she" || l == "him" || l == "her" then
     some .this
+  else if l == "the chosen creature" || l == "the chosen permanent" || l == "the chosen creatures" then
+    match ctx.lastSubject? with
+    | some (subj@(.target _)) => some subj
+    | some .allTargets => some .allTargets
+    | _ =>
+      match ctx.lastActionVar? with
+      | some v => some (.stepObjects v)
+      | none =>
+        match ctx.lastSubject? with
+        | some subj => some subj
+        | none => if ctx.isTrigger then some .triggerSubject else none
   else if l == "those cards" || l == "those creatures" || l == "those permanents" ||
       l == "those tokens" || l == "those objects" || l == "the exiled cards" ||
       l == "the exiled card" || l == "the chosen card" || l == "the chosen cards" ||
-      l == "the chosen creature" || l == "the chosen permanent" || l == "the amassed army" ||
-      l == "that token" || l == "that card" || l == "those lands" then
+      l == "the amassed army" || l == "that token" || l == "that card" || l == "those lands" then
     match ctx.lastActionVar? with
     | some v => some (.stepObjects v)
     | none =>
@@ -215,14 +225,31 @@ def resolveStepMetric? (ctx : DiscourseCtx) (phrase : String) : Option ValueExpr
       some (.stepMetric .damageDealt v)
     else if l.contains "life lost this way" || l.contains "life gained this way" then
       some (.stepMetric .lifeChanged v)
-    else if l.contains "counters removed this way" || l.contains "counters put this way" then
+    else if l.contains "counters removed this way" || l.contains "counters put this way" ||
+        l.contains "counters modified this way" then
       some (.stepMetric .countersChanged v)
     else if l.contains "tokens created this way" then
       some (.stepMetric .createdCount v)
     else if l.contains "total power" && l.contains "this way" then
       some (.stepMetric .sumPower v)
-    else if l.contains "this way" || l == "that many" || l == "that much" then
+    else if l.startsWith "the greatest " || l.startsWith "the least " || l.startsWith "the total " ||
+        l.startsWith "the number of colors" then
+      none
+    else if l == "that many" || l == "that much" then
       some (.stepMetric .movedCount v)
+    else if l.contains "this way" then
+      -- Only treat unfiltered `"the number of cards/permanents/creatures/objects <verb> this way"` as `.movedCount`;
+      -- filtered phrases like `"the number of nonartifact creatures destroyed this way"` or
+      -- `"the number of creature cards exiled this way"` are parsed as `.aggregate .count .one (.filter (.stepObjects v) pred)`.
+      if l.startsWith "the number of " then
+        let afterNum := (l.drop 14).copy
+        let isUnfiltered :=
+          afterNum.startsWith "cards " || afterNum.startsWith "permanents " ||
+          afterNum.startsWith "objects " || afterNum.startsWith "creatures " ||
+          afterNum.startsWith "tokens " || afterNum.startsWith "lands "
+        if isUnfiltered then some (.stepMetric .movedCount v) else none
+      else
+        some (.stepMetric .movedCount v)
     else
       none
 
@@ -234,7 +261,7 @@ private partial def valueMentionsVar (v : VarId) : ValueExpr → Bool
   | .stepMetric _ u => u == v
   | .objectStat _ o | .counterCount _ o | .aggregate _ _ o | .basicLandTypeCount o
   | .cardTypeCount o | .subtypeCount _ o | .colorCountAmong o | .manaSymbols _ o
-  | .manaSpent o => objExprMentionsVar v o
+  | .manaSpent o _ | .castCount _ o => objExprMentionsVar v o
   | .playerMetric _ p => playerExprMentionsVar v p
   | .maxControlled pf pred => playerFilterMentionsVar v pf || objPredMentionsVar v pred
   | .binary _ a b => valueMentionsVar v a || valueMentionsVar v b
@@ -242,7 +269,7 @@ private partial def valueMentionsVar (v : VarId) : ValueExpr → Bool
 where
   objExprMentionsVar (v : VarId) : ObjectExpr → Bool
     | .stepObjects u => u == v
-    | .targetsOf o | .linkedExile o | .extremum _ _ o => objExprMentionsVar v o
+    | .targetsOf o | .linkedExile o | .linkedObjects o | .extremum _ _ o => objExprMentionsVar v o
     | .inZones _ pred => objPredMentionsVar v pred
     | .topOfLibrary p c => playerExprMentionsVar v p || valueMentionsVar v c
     | .filter o pred => objExprMentionsVar v o || objPredMentionsVar v pred
@@ -252,7 +279,7 @@ where
   objPredMentionsVar (v : VarId) : ObjectPred → Bool
     | .all xs | .any xs => xs.any (objPredMentionsVar v)
     | .not p => objPredMentionsVar v p
-    | .hasSubtype (.fromStep u) | .statParity _ (.fromStep u) => u == v
+    | .hasColor (.fromStep u) | .hasSubtype (.fromStep u) | .statParity _ (.fromStep u) => u == v
     | .stat _ _ val | .counterCount _ _ val => valueMentionsVar v val
     | .sameAs (.stepVar u) | .otherThan (.stepVar u) => u == v
     | .controlledBy pf | .ownedBy pf => playerFilterMentionsVar v pf
@@ -267,6 +294,7 @@ where
     | .controllerOf o | .ownerOf o => objExprMentionsVar v o
     | .matching _ pred => playerPredMentionsVar v pred
     | .chosenBy p _ pf => playerExprMentionsVar v p || playerFilterMentionsVar v pf
+    | .randomPlayer pf => playerFilterMentionsVar v pf
     | _ => false
   playerFilterMentionsVar (v : VarId) (pf : PlayerFilter) : Bool :=
     playerPredMentionsVar v pf.pred
@@ -288,17 +316,73 @@ private partial def condMentionsVar (v : VarId) : Condition → Bool
   | .not c => condMentionsVar v c
   | _ => false
 
-private partial def instrMentionsVar (v : VarId) : Instruction → Bool
+private def durMentionsVar (v : VarId) : DurationExpr → Bool
+  | .untilNextTurnOf p | .untilEndOfNextTurnOf p => valueMentionsVar.playerExprMentionsVar v p
+  | .whileOnBattlefield o | .untilLeavesBattlefield o | .whileHasCounter o _
+  | .whileInZone o _ | .whileTapped o => valueMentionsVar.objExprMentionsVar v o
+  | .whileControlledBy o p =>
+    valueMentionsVar.objExprMentionsVar v o || valueMentionsVar.playerExprMentionsVar v p
+  | _ => false
+
+private def kwMentionsVar (v : VarId) : KeywordAbility → Bool
+  | .hexproof (some (.color (.fromStep u))) => u == v
+  | .hexproof (some (.subtype (.fromStep u))) => u == v
+  | .hexproof (some (.objectPred p)) => valueMentionsVar.objPredMentionsVar v p
+  | .protection (.color (.fromStep u)) => u == v
+  | .protection (.subtype (.fromStep u)) => u == v
+  | .protection (.quality p) => valueMentionsVar.objPredMentionsVar v p
+  | .landwalk p => valueMentionsVar.objPredMentionsVar v p
+  | _ => false
+
+private def subjectMentionsVar (v : VarId) : StaticSubject → Bool
+  | .self => false
+  | .matching f => valueMentionsVar.objPredMentionsVar v f.pred
+
+private partial def ruleModMentionsVar (v : VarId) : RuleModification → Bool
+  | .combat (.cantAttackPlayer ap df pw?) =>
+    valueMentionsVar.objPredMentionsVar v ap ||
+    valueMentionsVar.playerFilterMentionsVar v df ||
+    (pw?.map (valueMentionsVar.objPredMentionsVar v) |>.getD false)
+  | .combat (.cantBeBlockedBy s bp) =>
+    subjectMentionsVar v s || valueMentionsVar.objPredMentionsVar v bp
+  | .combat (.cantBlock s c?) =>
+    subjectMentionsVar v s || (c?.map (condMentionsVar v) |>.getD false)
+  | .combat (.cantAttackUnless s c) => subjectMentionsVar v s || condMentionsVar v c
+  | .combat (.goaded s) => subjectMentionsVar v s
+  | .all rs => rs.any (ruleModMentionsVar v)
+  | _ => false
+
+private partial def contModMentionsVar (v : VarId) : ContinuousModification → Bool
+  | .modifyPT p t => valueMentionsVar v p || valueMentionsVar v t
+  | .setBasePT p? t? =>
+    (p?.map (valueMentionsVar v) |>.getD false) || (t?.map (valueMentionsVar v) |>.getD false)
+  | .grantKeywords kws | .loseKeywords kws => kws.any (kwMentionsVar v)
+  | .gainControl p => valueMentionsVar.playerExprMentionsVar v p
+  | .exchangeControl o | .becomeCopyOf o _ => valueMentionsVar.objExprMentionsVar v o
+  | .applyRule r => ruleModMentionsVar v r
+  | .all ms => ms.any (contModMentionsVar v)
+  | _ => false
+
+partial def instrMentionsVar (v : VarId) : Instruction → Bool
   | .moveZone o _ _ mods =>
     valueMentionsVar.objExprMentionsVar v o ||
-    mods.enterCounters.any (fun (_, c) => valueMentionsVar v c)
+    mods.enterCounters.any (fun (_, c) => valueMentionsVar v c) ||
+    mods.enterCountersIf.any (fun (p, _, c) =>
+      valueMentionsVar.objPredMentionsVar v p || valueMentionsVar v c) ||
+    mods.enterKeywords.any (kwMentionsVar v)
   | .create (.tokens p c _ mods) =>
     valueMentionsVar.playerExprMentionsVar v p || valueMentionsVar v c ||
-    mods.counters.any (fun (_, val) => valueMentionsVar v val)
+    mods.counters.any (fun (_, val) => valueMentionsVar v val) ||
+    mods.grantKeywordsUntilEot.any (kwMentionsVar v)
   | .create (.emblem p _) => valueMentionsVar.playerExprMentionsVar v p
   | .permanent (.setTapped o _ _) | .permanent (.transform o) | .permanent (.turnFaceUp o)
-  | .permanent (.phaseOut o _) | .permanent (.setDesignation o _ _) =>
+  | .permanent (.phaseOut o _) | .permanent (.setDesignation o _ _)
+  | .permanent (.assimilate o _ _) | .permanent (.reselectAttackTarget o _) =>
     valueMentionsVar.objExprMentionsVar v o
+  | .permanent (.shareKeywords sc toObjs _ dur) =>
+    valueMentionsVar.objPredMentionsVar v sc.pred ||
+    valueMentionsVar.objExprMentionsVar v toObjs ||
+    durMentionsVar v dur
   | .permanent (.modifyCounters mode o _) =>
     valueMentionsVar.objExprMentionsVar v o ||
     match mode with
@@ -348,15 +432,22 @@ private partial def instrMentionsVar (v : VarId) : Instruction → Bool
     valueMentionsVar.objExprMentionsVar v o
   | .stack (.copyStackObject o c _) =>
     valueMentionsVar.objExprMentionsVar v o || valueMentionsVar v c
-  | .installEffect (.applyContinuous _ o mod) =>
-    valueMentionsVar.objExprMentionsVar v o ||
-    match mod with
-    | .modifyPT p t => valueMentionsVar v p || valueMentionsVar v t
-    | .setBasePT p? t? =>
-      (p?.map (valueMentionsVar v) |>.getD false) || (t?.map (valueMentionsVar v) |>.getD false)
-    | _ => false
+  | .installEffect (.applyContinuous dur o mod) =>
+    durMentionsVar v dur || valueMentionsVar.objExprMentionsVar v o || contModMentionsVar v mod
+  | .installEffect (.applyRule dur r) =>
+    durMentionsVar v dur || ruleModMentionsVar v r
+  | .installEffect (.applyReplacement dur _) => durMentionsVar v dur
   | .installEffect (.createDelayedTrigger spec) =>
-    instrMentionsVar v spec.effect.body
+    let patMentions : Bool :=
+      match spec.pattern with
+      | .zoneChange pred _ _ _ _ => valueMentionsVar.objPredMentionsVar v pred
+      | .attacks pred _ _ _ _ _ | .blocks pred | .becomesBlocked pred | .exerts pred
+      | .becomesTapped pred _ _ _ | .becomesUntapped pred | .phasesOut pred
+      | .putCounters _ _ pred =>
+        valueMentionsVar.objPredMentionsVar v pred
+      | .damageDealt src _ _ _ _ => valueMentionsVar.objPredMentionsVar v src
+      | _ => false
+    durMentionsVar v spec.duration || patMentions || instrMentionsVar v spec.effect.body
   | .queueReflexiveTrigger ab => instrMentionsVar v ab.effect.body
   | .seq steps => steps.any (instrMentionsVar v)
   | .bind u s c => instrMentionsVar v s || (u != v && instrMentionsVar v c)
@@ -485,11 +576,104 @@ def assembleBoundSteps (steps0 : Array (Option VarId × Instruction)) : Instruct
 
 /-! ### `where X is <ValueExpr>` Substitution -/
 
+mutual
+
 /-- Replace `ValueExpr.chosenX` with `xVal` inside a `ValueExpr`. -/
 partial def substValueX (xVal : ValueExpr) : ValueExpr → ValueExpr
   | .chosenX => xVal
   | .binary op a b => .binary op (substValueX xVal a) (substValueX xVal b)
+  | .objectStat k o => .objectStat k (substObjExprX xVal o)
+  | .counterCount k? o => .counterCount k? (substObjExprX xVal o)
+  | .aggregate op m o => .aggregate op m (substObjExprX xVal o)
+  | .basicLandTypeCount o => .basicLandTypeCount (substObjExprX xVal o)
+  | .cardTypeCount o => .cardTypeCount (substObjExprX xVal o)
+  | .subtypeCount cat o => .subtypeCount cat (substObjExprX xVal o)
+  | .colorCountAmong o => .colorCountAmong (substObjExprX xVal o)
+  | .manaSymbols cs o => .manaSymbols cs (substObjExprX xVal o)
+  | .manaSpent o dc => .manaSpent (substObjExprX xVal o) dc
+  | .castCount k o => .castCount k (substObjExprX xVal o)
+  | .playerMetric m p => .playerMetric m (substPlayerExprX xVal p)
+  | .maxControlled pf pred => .maxControlled (substPlayerFilterX xVal pf) (substObjPredX xVal pred)
   | other => other
+
+/-- Replace `ValueExpr.chosenX` with `xVal` inside an `ObjectExpr`. -/
+partial def substObjExprX (xVal : ValueExpr) : ObjectExpr → ObjectExpr
+  | .targetsOf o => .targetsOf (substObjExprX xVal o)
+  | .linkedExile o => .linkedExile (substObjExprX xVal o)
+  | .linkedObjects o => .linkedObjects (substObjExprX xVal o)
+  | .extremum dir m o => .extremum dir m (substObjExprX xVal o)
+  | .inZones zs pred => .inZones zs (substObjPredX xVal pred)
+  | .topOfLibrary p c => .topOfLibrary (substPlayerExprX xVal p) (substValueX xVal c)
+  | .filter o pred => .filter (substObjExprX xVal o) (substObjPredX xVal pred)
+  | .union xs => .union (xs.map (substObjExprX xVal))
+  | .diff a b => .diff (substObjExprX xVal a) (substObjExprX xVal b)
+  | other => other
+
+/-- Replace `ValueExpr.chosenX` with `xVal` inside an `ObjectPred`. -/
+partial def substObjPredX (xVal : ValueExpr) : ObjectPred → ObjectPred
+  | .all xs => .all (xs.map (substObjPredX xVal))
+  | .any xs => .any (xs.map (substObjPredX xVal))
+  | .not p => .not (substObjPredX xVal p)
+  | .stat k op v => .stat k op (substValueX xVal v)
+  | .counterCount k? op v => .counterCount k? op (substValueX xVal v)
+  | .controlledBy pf => .controlledBy (substPlayerFilterX xVal pf)
+  | .ownedBy pf => .ownedBy (substPlayerFilterX xVal pf)
+  | .attachedTo o => .attachedTo (substObjExprX xVal o)
+  | .shares ch o => .shares ch (substObjExprX xVal o)
+  | .hasAttachment f => .hasAttachment { f with pred := substObjPredX xVal f.pred }
+  | .targets (.object o) => .targets (.object (substObjExprX xVal o))
+  | .targets (.player p) => .targets (.player (substPlayerExprX xVal p))
+  | .targets (.either o p) => .targets (.either (substObjExprX xVal o) (substPlayerExprX xVal p))
+  | other => other
+
+partial def substPlayerExprX (xVal : ValueExpr) : PlayerExpr → PlayerExpr
+  | .controllerOf o => .controllerOf (substObjExprX xVal o)
+  | .ownerOf o => .ownerOf (substObjExprX xVal o)
+  | .matching rel p => .matching rel (substPlayerPredX xVal p)
+  | .chosenBy p cnt pf => .chosenBy (substPlayerExprX xVal p) cnt (substPlayerFilterX xVal pf)
+  | .randomPlayer pf => .randomPlayer (substPlayerFilterX xVal pf)
+  | other => other
+
+partial def substPlayerFilterX (xVal : ValueExpr) (pf : PlayerFilter) : PlayerFilter :=
+  { pf with pred := substPlayerPredX xVal pf.pred }
+
+partial def substPlayerPredX (xVal : ValueExpr) : PlayerPred → PlayerPred
+  | .all xs => .all (xs.map (substPlayerPredX xVal))
+  | .anyOf xs => .anyOf (xs.map (substPlayerPredX xVal))
+  | .not p => .not (substPlayerPredX xVal p)
+  | .metric m op v => .metric m op (substValueX xVal v)
+  | .controls f v => .controls { f with pred := substObjPredX xVal f.pred } (substValueX xVal v)
+  | .matchesExpr p => .matchesExpr (substPlayerExprX xVal p)
+  | other => other
+
+end
+
+/-- Replace `ValueExpr.chosenX` with `xVal` inside a `TargetDomain`. -/
+partial def substTargetDomainX (xVal : ValueExpr) : TargetDomain → TargetDomain
+  | .object zs pred => .object zs (substObjPredX xVal pred)
+  | .player pf => .player (substPlayerFilterX xVal pf)
+  | .anyTarget (.filtered op pf) => .anyTarget (.filtered (substObjPredX xVal op) (substPlayerFilterX xVal pf))
+  | .stackAbility pf pred => .stackAbility (substPlayerFilterX xVal pf) (substObjPredX xVal pred)
+  | .anyOf ds => .anyOf (ds.map (substTargetDomainX xVal))
+  | other => other
+
+/-- Substitute `ValueExpr.chosenX` inside target slots (both `TargetDomain` predicates
+like `mana value X or less` and `xBound?` on `.exactX`/`.upToX` counts). -/
+def substSlotsX (xVal : ValueExpr) (slots : Array TargetSlot) : Array TargetSlot :=
+  slots.map fun sl =>
+    let xBound' :=
+      match sl.count, sl.xBound? with
+      | .exactX, none | .upToX, none => some xVal
+      | _, cur => cur.map (substValueX xVal)
+    let gc' := sl.groupConstraint?.map fun
+      | .totalManaValueAtMost v => .totalManaValueAtMost (substValueX xVal v)
+      | other => other
+    let div' := sl.division?.map fun (k, v) => (k, substValueX xVal v)
+    { sl with
+      domain := substTargetDomainX xVal sl.domain
+      xBound? := xBound'
+      groupConstraint? := gc'
+      division? := div' }
 
 /-- Replace `ValueExpr.chosenX` with `xVal` inside a `ContinuousModification`. -/
 partial def substXContinuousMod (xVal : ValueExpr) : ContinuousModification → ContinuousModification
@@ -501,12 +685,32 @@ partial def substXContinuousMod (xVal : ValueExpr) : ContinuousModification → 
 /-- Replace `ValueExpr.chosenX` with `xVal` inside a `Condition`. -/
 partial def substCondX (xVal : ValueExpr) : Condition → Condition
   | .cmp op a b => .cmp op (substValueX xVal a) (substValueX xVal b)
+  | .exists o => .exists (substObjExprX xVal o)
+  | .forAll o p => .forAll (substObjExprX xVal o) (substObjPredX xVal p)
+  | .playerPred p pr => .playerPred (substPlayerExprX xVal p) (substPlayerPredX xVal pr)
   | .not c => .not (substCondX xVal c)
   | .all cs => .all (cs.map (substCondX xVal))
   | .any cs => .any (cs.map (substCondX xVal))
   | other => other
 
-/-- Replace `ValueExpr.chosenX` with `xVal` across top-level value slots of an `Instruction`
+private def substCountRangeX (xVal : ValueExpr) : ExprCountRange → ExprCountRange
+  | .exact v => .exact (substValueX xVal v)
+  | .upTo v => .upTo (substValueX xVal v)
+  | .between lo hi => .between (substValueX xVal lo) (substValueX xVal hi)
+  | .anyNumber => .anyNumber
+
+private def substMoveModsX (xVal : ValueExpr) (m : MoveMods) : MoveMods :=
+  { m with
+    enterCounters := m.enterCounters.map fun (k, v) => (k, substValueX xVal v)
+    enterCountersIf := m.enterCountersIf.map fun (p, k, v) =>
+      (substObjPredX xVal p, k, substValueX xVal v)
+    choice? := m.choice?.map fun ch =>
+      { ch with
+        count := substCountRangeX xVal ch.count
+        filter? := ch.filter?.map (substObjPredX xVal)
+        unlessMatching? := ch.unlessMatching?.map (substObjPredX xVal) } }
+
+/-- Replace `ValueExpr.chosenX` with `xVal` across value slots of an `Instruction`
 (used when binding trailing `", where X is <ValueExpr>"` clauses). -/
 partial def substInstrX (xVal : ValueExpr) : Instruction → Instruction
   | .damage (.deal src to amt flags) => .damage (.deal src to (substValueX xVal amt) flags)
@@ -520,6 +724,18 @@ partial def substInstrX (xVal : ValueExpr) : Instruction → Instruction
   | .player (.empowerPlaneswalker sub amt) => .player (.empowerPlaneswalker sub (substValueX xVal amt))
   | .player (.discover who amt) => .player (.discover who (substValueX xVal amt))
   | .player (.proliferate who amt tgt?) => .player (.proliferate who (substValueX xVal amt) tgt?)
+  | .player (.inspectLibrary sp) =>
+    let src' := match sp.source with
+      | .topCards p c rev => .topCards p (substValueX xVal c) rev
+      | .revealUntil p pr c ex => .revealUntil p (substObjPredX xVal pr) (substValueX xVal c) ex
+      | .millCards p c => .millCards p (substValueX xVal c)
+      | other => other
+    .player (.inspectLibrary { sp with source := src' })
+  | .player (.searchLibrary sp) =>
+    .player (.searchLibrary { sp with
+      filter := substObjPredX xVal sp.filter
+      count := substCountRangeX xVal sp.count
+      mods := substMoveModsX xVal sp.mods })
   | .create (.tokens who cnt spec mods) =>
     let spec' :=
       match spec with
@@ -531,15 +747,20 @@ partial def substInstrX (xVal : ValueExpr) : Instruction → Instruction
     let mods' := { mods with counters := mods.counters.map fun (k, v) => (k, substValueX xVal v) }
     .create (.tokens who (substValueX xVal cnt) spec' mods')
   | .permanent (.modifyCounters (.put k v) o ch?) =>
-    .permanent (.modifyCounters (.put k (substValueX xVal v)) o ch?)
+    .permanent (.modifyCounters (.put k (substValueX xVal v)) (substObjExprX xVal o) ch?)
   | .permanent (.modifyCounters (.distribute k v) o ch?) =>
-    .permanent (.modifyCounters (.distribute k (substValueX xVal v)) o ch?)
-  | .moveZone (.topOfLibrary who cnt) dest verb mods =>
-    .moveZone (.topOfLibrary who (substValueX xVal cnt)) dest verb mods
+    .permanent (.modifyCounters (.distribute k (substValueX xVal v)) (substObjExprX xVal o) ch?)
+  | .moveZone o dest verb mods =>
+    .moveZone (substObjExprX xVal o) dest verb (substMoveModsX xVal mods)
   | .stack (.copyStackObject o cnt nt) =>
     .stack (.copyStackObject o (substValueX xVal cnt) nt)
+  | .stack (.mayCastOrPlay o gp) =>
+    .stack (.mayCastOrPlay (substObjExprX xVal o)
+      { gp with
+        maxTotalManaValue? := gp.maxTotalManaValue?.map (substValueX xVal)
+        filter? := gp.filter?.map (substObjPredX xVal) })
   | .installEffect (.applyContinuous dur aff cm) =>
-    .installEffect (.applyContinuous dur aff (substXContinuousMod xVal cm))
+    .installEffect (.applyContinuous dur (substObjExprX xVal aff) (substXContinuousMod xVal cm))
   | .seq xs => .seq (xs.map (substInstrX xVal))
   | .bind v s c => .bind v (substInstrX xVal s) (substInstrX xVal c)
   | .ifCond c t e => .ifCond (substCondX xVal c) (substInstrX xVal t) (substInstrX xVal e)
@@ -573,7 +794,8 @@ private partial def mapValVars (env : List (VarId × VarId)) : ValueExpr → Val
   | .subtypeCount cat o => .subtypeCount cat (mapObjVars env o)
   | .colorCountAmong o => .colorCountAmong (mapObjVars env o)
   | .manaSymbols cs o => .manaSymbols cs (mapObjVars env o)
-  | .manaSpent o => .manaSpent (mapObjVars env o)
+  | .manaSpent o dc => .manaSpent (mapObjVars env o) dc
+  | .castCount k o => .castCount k (mapObjVars env o)
   | .playerMetric m p => .playerMetric m (mapPlVars env p)
   | .maxControlled pf pred => .maxControlled (mapPfVars env pf) (mapPredVars env pred)
   | .binary op a b => .binary op (mapValVars env a) (mapValVars env b)
@@ -583,6 +805,7 @@ where
     | .stepObjects u => .stepObjects (renameVar env u)
     | .targetsOf o => .targetsOf (mapObjVars env o)
     | .linkedExile o => .linkedExile (mapObjVars env o)
+    | .linkedObjects o => .linkedObjects (mapObjVars env o)
     | .extremum dir m o => .extremum dir m (mapObjVars env o)
     | .inZones zs pred => .inZones (mapZonesVars env zs) (mapPredVars env pred)
     | .topOfLibrary p c => .topOfLibrary (mapPlVars env p) (mapValVars env c)
@@ -603,6 +826,7 @@ where
     | .all xs => .all (xs.map (mapPredVars env))
     | .any xs => .any (xs.map (mapPredVars env))
     | .not p => .not (mapPredVars env p)
+    | .hasColor (.fromStep u) => .hasColor (.fromStep (renameVar env u))
     | .hasSubtype (.fromStep u) => .hasSubtype (.fromStep (renameVar env u))
     | .statParity k (.fromStep u) => .statParity k (.fromStep (renameVar env u))
     | .stat k op val => .stat k op (mapValVars env val)
@@ -624,6 +848,7 @@ where
     | .ownerOf o => .ownerOf (mapObjVars env o)
     | .matching rel pred => .matching rel (mapPpVars env pred)
     | .chosenBy p cnt pf => .chosenBy (mapPlVars env p) cnt (mapPfVars env pf)
+    | .randomPlayer pf => .randomPlayer (mapPfVars env pf)
     | other => other
   mapPfVars (env : List (VarId × VarId)) (pf : PlayerFilter) : PlayerFilter :=
     { pf with pred := mapPpVars env pf.pred }
@@ -670,8 +895,46 @@ private def mapChoiceVars (env : List (VarId × VarId)) (ch : MoveChoiceSpec) : 
     filter? := ch.filter?.map (mapValVars.mapPredVars env)
     unlessMatching? := ch.unlessMatching?.map (mapValVars.mapPredVars env) }
 
+private def mapDurVars (env : List (VarId × VarId)) : DurationExpr → DurationExpr
+  | .untilNextTurnOf p => .untilNextTurnOf (mapValVars.mapPlVars env p)
+  | .untilEndOfNextTurnOf p => .untilEndOfNextTurnOf (mapValVars.mapPlVars env p)
+  | .whileOnBattlefield o => .whileOnBattlefield (mapValVars.mapObjVars env o)
+  | .whileControlledBy o p => .whileControlledBy (mapValVars.mapObjVars env o) (mapValVars.mapPlVars env p)
+  | .untilLeavesBattlefield o => .untilLeavesBattlefield (mapValVars.mapObjVars env o)
+  | .whileHasCounter o k => .whileHasCounter (mapValVars.mapObjVars env o) k
+  | .whileInZone o z => .whileInZone (mapValVars.mapObjVars env o) z
+  | .whileTapped o => .whileTapped (mapValVars.mapObjVars env o)
+  | other => other
+
+private def mapColorRefVars (env : List (VarId × VarId)) : ColorRef → ColorRef
+  | .fromStep u => .fromStep (renameVar env u)
+  | other => other
+
+private def mapSubtypeRefVars (env : List (VarId × VarId)) : SubtypeRef → SubtypeRef
+  | .fromStep u => .fromStep (renameVar env u)
+  | other => other
+
+private def mapKwVars (env : List (VarId × VarId)) : KeywordAbility → KeywordAbility
+  | .hexproof (some q) =>
+    let q' := match q with
+      | .color c => .color (mapColorRefVars env c)
+      | .subtype s => .subtype (mapSubtypeRefVars env s)
+      | .objectPred p => .objectPred (mapValVars.mapPredVars env p)
+      | other => other
+    .hexproof (some q')
+  | .protection q =>
+    let q' := match q with
+      | .color c => .color (mapColorRefVars env c)
+      | .subtype s => .subtype (mapSubtypeRefVars env s)
+      | .quality p => .quality (mapValVars.mapPredVars env p)
+      | other => other
+    .protection q'
+  | .landwalk p => .landwalk (mapValVars.mapPredVars env p)
+  | other => other
+
 private def mapGrantPlayVars (env : List (VarId × VarId)) (g : GrantPlayPermSpec) : GrantPlayPermSpec :=
   { g with
+    duration := mapDurVars env g.duration
     maxTotalManaValue? := g.maxTotalManaValue?.map (mapValVars env)
     condition? := g.condition?.map (mapCondVars env)
     filter? := g.filter?.map (mapValVars.mapPredVars env) }
@@ -680,6 +943,9 @@ private def mapMoveModsVars (env : List (VarId × VarId)) (m : MoveMods) : MoveM
   { m with
     attachTo? := m.attachTo?.map (mapValVars.mapObjVars env)
     enterCounters := m.enterCounters.map fun (k, v) => (k, mapValVars env v)
+    enterCountersIf := m.enterCountersIf.map fun (p, k, v) =>
+      (mapValVars.mapPredVars env p, k, mapValVars env v)
+    enterKeywords := m.enterKeywords.map (mapKwVars env)
     grantPlayPerm? := m.grantPlayPerm?.map (mapGrantPlayVars env)
     choice? := m.choice?.map (mapChoiceVars env) }
 
@@ -688,20 +954,31 @@ private def mapEnterModsVars (env : List (VarId × VarId)) (m : EnterMods) : Ent
     attackingPlayer? := m.attackingPlayer?.map (mapValVars.mapPlVars env)
     attachTo? := m.attachTo?.map (mapValVars.mapObjVars env)
     counters := m.counters.map fun (k, v) => (k, mapValVars env v)
+    grantKeywordsUntilEot := m.grantKeywordsUntilEot.map (mapKwVars env)
     delayedAction? := m.delayedAction?.map fun
       | .sacrificeAtEndStepUnless c => .sacrificeAtEndStepUnless (mapCondVars env c)
       | other => other }
 
+private def mapSubjectVars (env : List (VarId × VarId)) : StaticSubject → StaticSubject
+  | .self => .self
+  | .matching f => .matching { zones := mapValVars.mapZonesVars env f.zones, pred := mapValVars.mapPredVars env f.pred }
+
 private def mapRuleModVars (env : List (VarId × VarId)) : RuleModification → RuleModification
-  | .combat (.cantBeBlockedBy s bp) => .combat (.cantBeBlockedBy s (mapValVars.mapPredVars env bp))
-  | .combat (.cantBlock s c?) => .combat (.cantBlock s (c?.map (mapCondVars env)))
-  | .combat (.cantAttackUnless s c) => .combat (.cantAttackUnless s (mapCondVars env c))
+  | .combat (.cantAttackPlayer ap df pw?) =>
+    .combat (.cantAttackPlayer (mapValVars.mapPredVars env ap) (mapValVars.mapPfVars env df)
+      (pw?.map (mapValVars.mapPredVars env)))
+  | .combat (.cantBeBlockedBy s bp) => .combat (.cantBeBlockedBy (mapSubjectVars env s) (mapValVars.mapPredVars env bp))
+  | .combat (.cantBlock s c?) => .combat (.cantBlock (mapSubjectVars env s) (c?.map (mapCondVars env)))
+  | .combat (.cantAttackUnless s c) => .combat (.cantAttackUnless (mapSubjectVars env s) (mapCondVars env c))
+  | .combat (.goaded s) => .combat (.goaded (mapSubjectVars env s))
   | .all rs => .all (rs.map (mapRuleModVars env))
   | other => other
 
 private partial def mapContModVars (env : List (VarId × VarId)) : ContinuousModification → ContinuousModification
   | .modifyPT p t => .modifyPT (mapValVars env p) (mapValVars env t)
   | .setBasePT p? t? => .setBasePT (p?.map (mapValVars env)) (t?.map (mapValVars env))
+  | .grantKeywords kws => .grantKeywords (kws.map (mapKwVars env))
+  | .loseKeywords kws => .loseKeywords (kws.map (mapKwVars env))
   | .gainControl p => .gainControl (mapValVars.mapPlVars env p)
   | .exchangeControl o => .exchangeControl (mapValVars.mapObjVars env o)
   | .becomeCopyOf o mods => .becomeCopyOf (mapValVars.mapObjVars env o) mods
@@ -727,13 +1004,24 @@ private partial def normalizeBoundVarsAux (depth : Nat) (env : List (VarId × Va
   | .seq steps => .seq (steps.map (normalizeBoundVarsAux depth env))
   | .ifCond c t e => .ifCond (mapCondVars env c) (normalizeBoundVarsAux depth env t) (normalizeBoundVarsAux depth env e)
   | .optional w cost? y n m =>
-    .optional (mapValVars.mapPlVars env w) cost? (normalizeBoundVarsAux depth env y) (normalizeBoundVarsAux depth env n) m
+    let w' := mapValVars.mapPlVars env w
+    match cost? with
+    | some cs =>
+      match cs.bindVar? with
+      | some v =>
+        let v' : VarId := ⟨depth⟩
+        let env' := (v, v') :: env
+        .optional w' (some { cs with bindVar? := some v' }) (normalizeBoundVarsAux (depth + 1) env' y) (normalizeBoundVarsAux depth env n) m
+      | none =>
+        .optional w' (some cs) (normalizeBoundVarsAux depth env y) (normalizeBoundVarsAux depth env n) m
+    | none =>
+      .optional w' none (normalizeBoundVarsAux depth env y) (normalizeBoundVarsAux depth env n) m
   | .unlessPays p cost u =>
     .unlessPays (mapValVars.mapPlVars env p) cost (normalizeBoundVarsAux depth env u)
   | .chooseModes spec =>
     .chooseModes { spec with modes := spec.modes.map fun m => { m with body := normalizeBoundVarsAux depth env m.body } }
   | .queueReflexiveTrigger ab =>
-    .queueReflexiveTrigger { ab with effect := { ab.effect with body := normalizeBoundVarsAux depth env ab.effect.body } }
+    .queueReflexiveTrigger { ab with effect := { ab.effect with body := normalizeBoundVarsAux 0 [] ab.effect.body } }
   | .moveZone o dest verb mods =>
     if env.isEmpty then .moveZone o dest verb mods
     else .moveZone (mapValVars.mapObjVars env o) (mapDestZoneVars env dest) verb (mapMoveModsVars env mods)
@@ -769,7 +1057,14 @@ private partial def normalizeBoundVarsAux (depth : Nat) (env : List (VarId × Va
       | .turnFaceUp o => .turnFaceUp (mapValVars.mapObjVars env o)
       | .phaseOut o p? => .phaseOut (mapValVars.mapObjVars env o) (p?.map (mapValVars.mapPlVars env))
       | .setDesignation o tag v => .setDesignation (mapValVars.mapObjVars env o) tag v
-      | .assimilate o ch? => .assimilate (mapValVars.mapObjVars env o) (ch?.map (mapChoiceVars env)))
+      | .assimilate o ch? link =>
+        .assimilate (mapValVars.mapObjVars env o) (ch?.map (mapChoiceVars env)) link
+      | .reselectAttackTarget o opt =>
+        .reselectAttackTarget (mapValVars.mapObjVars env o) opt
+      | .shareKeywords sc toObjs kws dur =>
+        .shareKeywords
+          { zones := mapValVars.mapZonesVars env sc.zones, pred := mapValVars.mapPredVars env sc.pred }
+          (mapValVars.mapObjVars env toObjs) kws (mapDurVars env dur))
   | .damage op =>
     if env.isEmpty then .damage op
     else .damage (match op with
@@ -829,14 +1124,34 @@ private partial def normalizeBoundVarsAux (depth : Nat) (env : List (VarId × Va
   | .installEffect op =>
     match op with
     | .createDelayedTrigger sp =>
-      .installEffect (.createDelayedTrigger { sp with effect := { sp.effect with body := normalizeBoundVarsAux depth env sp.effect.body } })
+      let pat' : TriggerPattern :=
+        if env.isEmpty then sp.pattern
+        else
+          match sp.pattern with
+          | .zoneChange pred f t ch ck => .zoneChange (mapValVars.mapPredVars env pred) f t ch ck
+          | .attacks pred tgt al ma mp ce => .attacks (mapValVars.mapPredVars env pred) tgt al ma mp ce
+          | .blocks pred => .blocks (mapValVars.mapPredVars env pred)
+          | .becomesBlocked pred => .becomesBlocked (mapValVars.mapPredVars env pred)
+          | .exerts pred => .exerts (mapValVars.mapPredVars env pred)
+          | .becomesTapped pred ct ft ck => .becomesTapped (mapValVars.mapPredVars env pred) ct ft ck
+          | .becomesUntapped pred => .becomesUntapped (mapValVars.mapPredVars env pred)
+          | .phasesOut pred => .phasesOut (mapValVars.mapPredVars env pred)
+          | .putCounters p ck pred => .putCounters p ck (mapValVars.mapPredVars env pred)
+          | .damageDealt src to combat nonc dy => .damageDealt (mapValVars.mapPredVars env src) to combat nonc dy
+          | other => other
+      .installEffect (.createDelayedTrigger { sp with
+        pattern := pat'
+        duration := if env.isEmpty then sp.duration else mapDurVars env sp.duration
+        effect := { sp.effect with body := normalizeBoundVarsAux depth env sp.effect.body } })
     | .applyContinuous dur aff mod =>
       if env.isEmpty then .installEffect op
-      else .installEffect (.applyContinuous dur (mapValVars.mapObjVars env aff) (mapContModVars env mod))
+      else .installEffect (.applyContinuous (mapDurVars env dur) (mapValVars.mapObjVars env aff) (mapContModVars env mod))
     | .applyRule dur r =>
       if env.isEmpty then .installEffect op
-      else .installEffect (.applyRule dur (mapRuleModVars env r))
-    | other => .installEffect other
+      else .installEffect (.applyRule (mapDurVars env dur) (mapRuleModVars env r))
+    | .applyReplacement dur sp =>
+      if env.isEmpty then .installEffect op
+      else .installEffect (.applyReplacement (mapDurVars env dur) sp)
   | other => other
 
 /-- α-rename bound `VarId`s in `instr` canonically (`0, 1, ...` by nesting depth) so

@@ -103,4 +103,5 @@ keep working.
 - `Interpreter`: Phase 8 unified `Instruction` AST, lexical `ContinuationFrame.stepEnv` (CR 608.2c / 614.6) across non-commuting CR 616.1 replacements, excess damage, compositional Recruit, CR 701.44a/c & CR 400.3 Explore, folded Empower Jace, unified `ModalSpec` & Layer-3 `HasTextChange`, `GrantedAbility` tokens, and Stage-4 `Parser.parseInstructionEffect`
 - `Events`: the game event log, conditions read from it, and trigger and replacement matching
 - `StarTrek`: Star Trek (TRK) Station/Spacecraft, Beam me up, facing a dilemma, Assimilate, Discover, Sunburst, strange new worlds, and TRK static/replacement rules
+- `StarTrekCommander`: Star Trek Commander (TRC) rebound, suspend, manifest, exert, goad, hideaway, multikicker, squad, replicate, undaunted, battle cry, melee, shroud, fear, extra phases, ending a phase, and TRC static/replacement rules
 -/

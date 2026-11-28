@@ -265,16 +265,29 @@ def stripAbilityWord (s : String) : String :=
 def lowerAscii (s : String) : String :=
   s.map Char.toLower
 
-/-- Printed-name variants (`Gandalf, Spark Starter` → `Gandalf`). -/
+/-- Printed-name variants (`Gandalf, Spark Starter` → `Gandalf`, `Ensign Harry Kim, Operations` → `Ensign Kim`). -/
 def nameAliases (name : String) : List String :=
   let trimmed := name.trimAscii.copy
   let beforeComma := (trimmed.splitOn ",").headD trimmed |>.trimAscii.copy
-  let first := (beforeComma.splitOn " ").headD beforeComma
+  let words := (beforeComma.splitOn " ").filter (!·.isEmpty)
+  let first := words.headD beforeComma
   let skipFirst :=
     first == "The" || first == "A" || first == "An" || first == "Of" ||
       first == "Enchanted"
+  let rankTitle :=
+    first == "Ensign" || first == "Captain" || first == "Commander" || first == "Cmdr." ||
+      first == "Lieutenant" || first == "Lt." || first == "Chief" || first == "Dr." ||
+      first == "Admiral" || first == "General" || first == "Ambassador" || first == "Gul" ||
+      first == "Chancellor"
+  let rankSurname : List String :=
+    if rankTitle && words.length >= 3 then
+      match words.getLast? with
+      | some last => [s!"{first} {last}"]
+      | none => []
+    else []
   let aliases :=
-    if skipFirst then [trimmed, beforeComma] else [trimmed, beforeComma, first]
+    if skipFirst then [trimmed, beforeComma]
+    else [trimmed, beforeComma] ++ rankSurname ++ [first]
   uniqueStrings (aliases.filter (fun s => s.length > 2))
 
 /-- Replace each `old` with `new` in order. Most pairs are absent from a given
