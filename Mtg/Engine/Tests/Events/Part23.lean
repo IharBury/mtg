@@ -983,7 +983,8 @@ private def replayOk57i4 (gs : Array Game) : Bool :=
   }
   let (gArtTok0, artTok) := g0.createOneToken p0 artTokDef (cause := some testCause)
   let (gArtTokGy, artTokGyId) := gArtTok0.move artTok.id (.graveyard p0) none (cause := some testCause)
-  let gVqDone := gArtTokGy.beginVisionQuest p0 1
+  let gVqOffered := gArtTokGy.beginVisionQuest p0 1
+  let gVqDone := applyIdle gVqOffered
   let gVqFinDone := gArtTokGy.finishVisionQuest p0 (some artTokGyId) 1 false
   let gRevTokDone :=
     gTokHand1.applyUnified p0
@@ -994,7 +995,10 @@ private def replayOk57i4 (gs : Array Game) : Bool :=
           { copyAndCast := true }) } #[]
   let newRevLogs := gRevTokDone.log.extract gTokHand1.log.size gRevTokDone.log.size
   let remainingNonCardOk :=
-    !(match gVqDone.pending with | .resolutionChoice _ (.visionQuestZones ..) => true | _ => false) &&
+    (match gVqOffered.pending with
+     | .resolutionChoice _ (.visionQuestZones lib gy 1) => lib.isEmpty && gy.isEmpty
+     | _ => false) &&
+    gVqDone.pending == .none &&
     gVqDone.log.any (·.contains "finds no artifact creature card") &&
     gVqFinDone.log.any (·.contains "That card can't be found") &&
     (gVqFinDone.permanentsOf p0).isEmpty &&
@@ -1008,7 +1012,7 @@ private def replayOk57i4 (gs : Array Game) : Bool :=
   mustHold57i4 "4a_remainingNonCard" remainingNonCardOk &&
   mustHold57i4 "4.replay"
     (replayOk57i4 #[gMoxCast, gDiscTwoAfter, gCascTokIdle, gMayCardsTokIdle, gGyCastTokIdle,
-      gVqDone, gVqFinDone, gRevTokDone, gCopyCastTok])
+      gVqOffered, gVqDone, gVqFinDone, gRevTokDone, gCopyCastTok])
 
 end Phase57Item4EventAlignment
 

@@ -137,11 +137,17 @@ inductive SearchDest where
   /-- Onto the battlefield tapped; you may behold a `subtype`, and if you do,
   untap it (Elven Passage). -/
   | battlefieldTappedBeholdUntap (subtype : CardSubtype)
-  /-- Onto the battlefield from the hand or library; shuffle only if the
-  library was searched (Last Light of Durin's Day). -/
+  /-- Onto the battlefield from the hand and/or library after choosing to search
+  the library; always shuffles afterward (Last Light of Durin's Day). -/
   | battlefieldFromHandOrLibrary
+  /-- Onto the battlefield from the hand only after declining to search the
+  library; never looks at or shuffles the library (CR 701.23). -/
+  | battlefieldFromHandOnly
   /-- Into the hand, then shuffle, then discard a card at random (Curse-Marred Demon). -/
   | handThenDiscardRandom
+  /-- Reveal and put into the hand, requiring all chosen cards to have
+  different names (Fblthp, Knows the Way; CR 701.23). -/
+  | handDistinctNames
 deriving DecidableEq, Repr, Inhabited, BEq
 
 /-- Part of an activation cost that needs the player to choose what to pay

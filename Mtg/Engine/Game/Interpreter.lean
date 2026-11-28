@@ -2676,66 +2676,44 @@ private def execInspectLibrary (g : Game) (env : EvalEnv) (ctx : InterpCtx)
   | .outsideTheGame _ _ => (g, none, #[])
 
 private def execSearchLibrary (g : Game) (env : EvalEnv) (ctx : InterpCtx)
-    (spec : SearchLibrarySpec) : Game :=
-  let searcher := (EvalExpr.evalPlayer g env spec.searcher)[0]?.getD ctx.controller
+    (spec : SearchLibrarySpec) (optional : Bool := false)
+    (searcherOverride? : Option PlayerId := none) : Game :=
+  let searcher :=
+    match searcherOverride? with
+    | some p => p
+    | none => (EvalExpr.evalPlayer g env spec.searcher)[0]?.getD ctx.controller
   if !g.stillInGame searcher then g
   else
-    let (_, hi) := evalInterpCountRange g env spec.count
-    if spec.groupConstraint? == some .distinctNames && spec.dest == .hand .controller then
-      let (pickedIds, _) := (g.player searcher).library.foldl
-        (fun (acc : Array ObjectId × Array String) id =>
-          let (picked, names) := acc
-          if names.size >= hi then acc
-          else
-            match g.findObject? id with
-            | some o =>
-              if EvalExpr.evalObjectPred g env (.live o) spec.filter && !names.contains (g.name o) then
-                (picked.push id, names.push (g.name o))
-              else acc
-            | none => acc) (#[], #[])
-      let (g, cause) := g.allocDelayedCause (some searcher) ctx.sourceId
-      let g := g.record (GameEvent.searched g.turnNumber searcher searcher pickedIds (cause := some cause))
-      let g :=
-        if pickedIds.isEmpty then g
-        else g.record (GameEvent.revealed g.turnNumber searcher pickedIds (cause := some cause))
-      let g :=
-        if pickedIds.isEmpty then g
-        else
-          g.withBatch (some cause) fun g =>
-            distinctSearchMoveStep g ctx searcher pickedIds cause
-      if g.sbaPaused then
-        g.chainPendingReplacement (.shuffleThen searcher .none)
+    let alsoHand := spec.zones.zones.contains .hand
+    let count :=
+      match spec.count with
+      | .anyNumber =>
+        (g.player searcher).library.size + (if alsoHand then (g.player searcher).hand.size else 0)
+      | _ => (evalInterpCountRange g env spec.count).2
+    let pred (o : GameObject) : Bool :=
+      EvalExpr.evalObjectPred g env (.live o) spec.filter
+    let rawLabel := ToOracle.toOracle {} spec.filter
+    let label :=
+      if rawLabel.endsWith " card" || rawLabel.endsWith " cards" then rawLabel
+      else s!"{rawLabel} card"
+    let sdest : SearchDest :=
+      if alsoHand && spec.zones.zones.contains .library then
+        .battlefieldFromHandOrLibrary
+      else if spec.groupConstraint? == some .distinctNames &&
+          (match spec.dest with | .hand _ => true | _ => false) then
+        .handDistinctNames
       else
-        g.shuffleThen searcher .none
-    else
-      let pred (c : CardDef) : Bool :=
-        let fake : GameObject := {
-          printed := c
-          id := noSourceSentinelId
-          owner := searcher
-          controller := some searcher
-          zone := .library searcher
-        }
-        EvalExpr.evalObjectPred g env (.live fake) spec.filter
-      let rawLabel := ToOracle.toOracle {} spec.filter
-      let label :=
-        if rawLabel.endsWith " card" || rawLabel.endsWith " cards" then rawLabel
-        else s!"{rawLabel} card"
-      let sdest : SearchDest :=
-        if spec.zones.zones.contains .hand && spec.zones.zones.contains .library then
-          .battlefieldFromHandOrLibrary
-        else
-          match spec.dest, spec.secondDest? with
-          | .battlefield _, some (.hand _, _) => .battlefieldTappedThenHand
-          | .battlefield _, _ => .battlefield spec.mods.tapped
-          | .hand _, _ => .hand
-          | .graveyard, _ => .graveyard
-          | .exile, _ => .exileLinked (if spec.mods.linkToSource then ctx.sourceId else none)
-          | .library _ .top _, _ => .topAfterShuffle
-          | .library _ _ _, _ => .topAfterShuffle
-      g.beginLibrarySearch searcher pred label sdest (count := max 1 hi)
-        (alsoHand := spec.zones.zones.contains .hand)
-        (optional := sdest == .topAfterShuffle)
+        match spec.dest, spec.secondDest? with
+        | .battlefield _, some (.hand _, _) => .battlefieldTappedThenHand
+        | .battlefield _, _ => .battlefield spec.mods.tapped
+        | .hand _, _ => .hand
+        | .graveyard, _ => .graveyard
+        | .exile, _ => .exileLinked (if spec.mods.linkToSource then ctx.sourceId else none)
+        | .library _ .top _, _ => .topAfterShuffle
+        | .library _ _ _, _ => .topAfterShuffle
+    g.beginLibrarySearchObj searcher pred label sdest (count := count)
+      (alsoHand := alsoHand)
+      (optional := optional)
 
 private def execPlayer (g : Game) (ctx : InterpCtx) (op : PlayerOp) :
     Game × Option StepOutcome × Array InterpCont :=
@@ -5336,22 +5314,14 @@ partial def resumeInterpreter (g : Game) (st : InterpState) : Game := Id.run do
                       s!"{(g.player chooser).name} may move all counters from {g.name src} onto {g.name tgt}"
                 | _, _ => pure ()
               | .player (.searchLibrary sp), .noop =>
-                if sp.filter == (.all #[.hasSupertype .basic, .hasType .land]) && sp.mods.tapped then
+                if sp.filter == (.all #[.hasSupertype .basic, .hasType .land]) && sp.mods.tapped &&
+                    (match sp.dest with | .battlefield _ => true | _ => false) then
                   let (_, hi) := evalInterpCountRange g env sp.count
                   g := g.offerMaySearchBasics chooser hi
-                else if sp.filter == .hasType .land && sp.mods.tapped && sp.count == .upTo .eventAmount then
-                  let (_, hi) := evalInterpCountRange g env sp.count
-                  if hi > 0 then
-                    g := g.beginResolutionChoice chooser (.mayThen onYes ctx.sourceId)
-                      s!"{(g.player chooser).name} may search for up to {hi} land cards"
                 else
-                  if !queue.isEmpty then stack := stack.push (.seqRest queue)
-                  queue := #[]
-                  stack := stack.push (.branchOnChoice onYes onNo)
-                  g := (g.changes #[
-                    .bindStepOutcome interpChoiceVar {},
-                    .pending (.mayResolve chooser)]).logMsg
-                    s!"{(g.player chooser).name} may choose whether to resolve the optional effect"
+                  let (_, hi) := evalInterpCountRange g env sp.count
+                  if hi > 0 || sp.count == .anyNumber then
+                    g := execSearchLibrary g env ctx sp (optional := true) (searcherOverride? := some chooser)
               | .player (.inspectLibrary { source := .outsideTheGame _ _, .. }), .noop =>
                 let g1 := g.materializeSideboard chooser
                 let names := (g1.outsideCards chooser).foldl (fun acc o =>

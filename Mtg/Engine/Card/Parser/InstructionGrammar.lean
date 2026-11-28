@@ -2432,7 +2432,6 @@ partial def parseSingleClause (qp : QuotedAbilityParsers) (ctx : DiscourseCtx) (
         !ml.startsWith "activate loyalty abilities" then
       if let some (inner, b, ctx1) := parseSingleClause qp ctx mayRest then
         match inner with
-        | .player (.searchLibrary _)
         | .permanent (.setTapped _ _ (some { count := .anyNumber, .. })) =>
           return some (inner, b, ctx1)
         | _ => return some (.optional .you none inner .noop, b, ctx1)
@@ -2717,11 +2716,7 @@ partial def parseCompositionalEffect (qp : QuotedAbilityParsers) (raw : String)
       for k in [idx + 1 : sents.size] do
         fakeSents := fakeSents.push sents[k]!
       if let some (instr, consumed, ctx1) := parseSearchLibrarySeq? ctx fakeSents 0 then
-        let wrapped :=
-          match instr with
-          | .player (.searchLibrary { dest := .battlefield _, .. }) =>
-            Instruction.optional .you none instr .noop
-          | _ => instr
+        let wrapped := Instruction.optional .you none instr .noop
         let (v, ctx2) := ctx1.allocVar
         steps := steps.push (some v, wrapped)
         ctx := ctx2
@@ -3386,6 +3381,9 @@ partial def parseCompositionalEffect (qp : QuotedAbilityParsers) (raw : String)
         match st with
         | .player (.searchLibrary spec) =>
           steps := steps.set! j (v?, .player (.searchLibrary { spec with shuffle := true }))
+          patched := true; break
+        | .optional who cost? (.player (.searchLibrary spec)) onNo =>
+          steps := steps.set! j (v?, .optional who cost? (.player (.searchLibrary { spec with shuffle := true })) onNo)
           patched := true; break
         | _ => pure ()
       if patched then

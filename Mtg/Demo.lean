@@ -318,6 +318,11 @@ def printLegendRule (g : Game) : IO Unit :=
 def printTriggerOrder (g : Game) : IO Unit :=
   printIndentedBlock (triggerOrderBlock g)
 
+/-- Print a pending library-search prompt and (when searching) the cards the
+viewer is allowed to see (CR 701.23a / 400.2). -/
+def printLibrarySearch (g : Game) (viewer : Option PlayerId := none) : IO Unit :=
+  printIndentedBlock (librarySearchBlock g viewer)
+
 /-- Lines listing objects the host must name for a `--norandom` result. -/
 def randomChoiceLines (g : Game) (ids : Array ObjectId) : String :=
   String.intercalate "\n"
@@ -354,13 +359,14 @@ def randomPromptBlock (g : Game) : Option String :=
     else
       some s!"Choose a number from 0 to {n - 1}: random <n>"
 
-/-- Pending cost, combat-damage assignment, legend-rule, trigger order, or
-a `--norandom` result. -/
-def printPendingPrompt (g : Game) : IO Unit := do
+/-- Pending cost, combat-damage assignment, legend-rule, trigger order,
+library search, or a `--norandom` result. -/
+def printPendingPrompt (g : Game) (viewer : Option PlayerId := none) : IO Unit := do
   printPendingCost g
   printCombatAssignment g
   printLegendRule g
   printTriggerOrder g
+  printLibrarySearch g viewer
   printIndentedBlock (randomPromptBlock g)
 
 /-- Print log, zone, life, mana, and pending-prompt updates after a step. -/
@@ -370,7 +376,7 @@ def refreshAfterStep (before after : Game) (seen : Nat)
   printChangedZones before after viewer
   printChangedLife before after
   printChangedMana before after
-  printPendingPrompt after
+  printPendingPrompt after viewer
   return seen
 
 def printState (g : Game) (viewer : Option PlayerId := none) : IO Unit := do
@@ -428,7 +434,7 @@ def startGame (seed : UInt64) (startingPlayer : Option Nat := some 0)
 def printOpening (g : Game) (viewer : Option PlayerId := none) : IO Unit := do
   let _ ← printLog g 0 viewer
   printState g viewer
-  printPendingPrompt g
+  printPendingPrompt g viewer
 
 /-- Start a demo game, print the opening snapshot, and return the game and RNG. -/
 def startDemoWithRng (seed : UInt64) (startingPlayer : Option Nat := some 0)
@@ -505,9 +511,9 @@ def helpInteractive (controlAll : Bool := false)
   discard              Choose to discard as an additional cost (CR 601.2b)
   attach <id>          Attach that Equipment you control
   connive              Have the entering Villain connive (Baron Strucker)
-  decline              Decline an optional discard, attach, cast, put, connive, or choose no target
-  accept               Agree to an optional action offered while an effect resolves
-  choose <id> [id...]  Choose cards or permanents an effect asks for
+  decline              Decline an optional discard, attach, cast, put, connive, library search, or choose no target
+  accept               Agree to an optional action (such as searching your library) while an effect resolves
+  choose <id> [id...]  Choose cards or permanents an effect asks for (such as during a library search)
   attack               Attack with every creature that can
   attack <id> [id...]  Attack with the listed creatures
   attack [id...] [at] <name|opponent>  Attack those (or all that can) at that player

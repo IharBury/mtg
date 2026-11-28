@@ -1252,13 +1252,8 @@ def beginVisionQuest (g : Game) (p : PlayerId) (x : Nat) : Game :=
       isDiscardableCard o && g.isArtifact o && g.isCreature o && g.objectManaValue o ≤ x
     let lib := (g.player p).library.filter (fun id => (g.findObject? id).any ok)
     let gy := (g.player p).graveyard.filter (fun id => (g.findObject? id).any ok)
-    if lib.isEmpty && gy.isEmpty then
-      let g := g.record (GameEvent.searched g.turnNumber p p #[]
-        (cause := some (g.resolvingOrRuleCause p)))
-      (g.logMsg s!"{(g.player p).name} finds no artifact creature card").shuffleThen p .none
-    else
-      g.beginResolutionChoice p (.visionQuestZones lib gy x)
-        s!"{(g.player p).name} may search their library and their graveyard"
+    g.beginResolutionChoice p (.visionQuestZones lib gy x)
+      s!"{(g.player p).name} may search their library and their graveyard"
 
 def conniveTricksterTarget (g : Game) (controller : PlayerId) (id? : Option ObjectId)
     (sourceId : Option ObjectId := none) : Game :=

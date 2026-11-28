@@ -1882,7 +1882,10 @@ def answerResolutionChoice (g : Game) (p : PlayerId) (answer : ChoiceAnswer) : E
       return (g.destroyCreaturesByManaParity sourceId (m == 0)).finishResolutionChoice
   | .oddOrEvenDestroy _, _ => throw "Choose even (0) or odd (1)"
   | .visionQuestZones lib gy x, .accept =>
-    return g.change (.pending (.resolutionChoice p (.visionQuestPick (lib ++ gy) x true)))
+    if lib.isEmpty && gy.isEmpty && (g.player p).library.isEmpty then
+      return (g.finishVisionQuest p none x true).finishResolutionChoice
+    else
+      return g.change (.pending (.resolutionChoice p (.visionQuestPick (lib ++ gy) x true)))
   | .visionQuestZones _ gy x, .decline =>
     if gy.isEmpty then
       return (g.logMsg s!"{(g.player p).name} finds no artifact creature card").finishResolutionChoice
@@ -2116,24 +2119,34 @@ def answerResolutionChoice (g : Game) (p : PlayerId) (answer : ChoiceAnswer) : E
     return (g.logMsg s!"{(g.player p).name} declines to cast a spell").finishResolutionChoice
   | .mayCastFromGraveyard _, _ => throw "Choose a card to cast, or decline"
   | .maySearchLibrary eligible count dest after kind, .accept =>
-    if eligible.isEmpty then
-      let g := g.record (GameEvent.searched g.turnNumber p p #[]
-        (cause := some (g.resolvingOrRuleCause p)))
-      let g :=
-        (g.logMsg s!"{(g.player p).name} finds no {searchNoun kind}").shuffleSearch p after
-      return g.finishResolutionChoice
+    if eligible.isEmpty && (g.player p).library.isEmpty then
+      return (g.finishLibrarySearch p #[] dest after kind (noneEligible := true)).finishResolutionChoice
     else
-      return g.change (.pending (.resolutionChoice p (.searchLibrary eligible count dest after kind)))
-  | .maySearchLibrary .., .decline =>
-    return (g.logMsg s!"{(g.player p).name} doesn't search their library").finishResolutionChoice
+      return (g.change (.pending (.resolutionChoice p (.searchLibrary eligible count dest after kind)))).logMsg
+        s!"{(g.player p).name} searches for {kind}"
+  | .maySearchLibrary eligible count dest after kind, .decline =>
+    if dest == .battlefieldFromHandOrLibrary then
+      let handEligible := eligible.filter (fun id => (g.findObject? id).any (·.zone == .hand p))
+      if handEligible.isEmpty then
+        return (g.logMsg s!"{(g.player p).name} doesn't search their library").finishResolutionChoice
+      else
+        return (g.change (.pending (.resolutionChoice p
+            (.searchLibrary handEligible count .battlefieldFromHandOnly after kind)))).logMsg
+          s!"{(g.player p).name} searches their hand for {kind}"
+    else
+      return (g.logMsg s!"{(g.player p).name} doesn't search their library").finishResolutionChoice
   | .maySearchLibrary .., _ => throw "Search (accept), or decline"
   | .searchLibrary eligible count dest after kind, .objects ids =>
     if ids.size > count then throw s!"Choose at most {count} card(s)"
     if ids.toList.eraseDups.length != ids.size then throw "Choose each card only once"
     if !ids.all (eligible.contains ·) then throw "That card can't be found"
-    return (g.finishLibrarySearch p ids dest after kind).finishResolutionChoice
-  | .searchLibrary _ _ dest after kind, .decline =>
-    return (g.finishLibrarySearch p #[] dest after kind).finishResolutionChoice
+    if dest == .handDistinctNames then
+      let names := ids.filterMap (fun id => (g.findObject? id).map g.name)
+      if names.toList.eraseDups.length != names.size then
+        throw "Choose cards with different names"
+    return (g.finishLibrarySearch p ids dest after kind (noneEligible := eligible.isEmpty)).finishResolutionChoice
+  | .searchLibrary eligible _ dest after kind, .decline =>
+    return (g.finishLibrarySearch p #[] dest after kind (noneEligible := eligible.isEmpty)).finishResolutionChoice
   | .searchLibrary .., _ => throw "Choose cards from the search, or decline to find nothing"
   | .riddlesSplit looked, .objects ids =>
     if ids.toList.eraseDups.length != ids.size then throw "Choose each card only once"
@@ -2612,7 +2625,7 @@ def defaultChoiceAction (g : Game) (p : PlayerId) (choice : ResolutionChoice) : 
   | .mayDrawThenEachOpponentDraws _ => .decline
   | .mayPutHeroFromHandOrDraw _ => .decline
   | .oddOrEvenDestroy _ => .chooseMode 0
-  | .visionQuestZones _ _ _ => .accept
+  | .visionQuestZones lib _ _ => if lib.isEmpty then .decline else .accept
   | .visionQuestPick ids _ _ =>
     match ids[0]? with
     | some id => .choosePermanents #[id]
@@ -2791,10 +2804,27 @@ def defaultChoiceAction (g : Game) (p : PlayerId) (choice : ResolutionChoice) : 
              frontOk || impendingOk))) with
       | some id => .cast id
       | none => .decline
-  | .maySearchLibrary eligible .. =>
-    if eligible.isEmpty then .decline else .accept
-  | .searchLibrary eligible count .. =>
-    if eligible.isEmpty then .decline else .choosePermanents (eligible.extract 0 count)
+  | .maySearchLibrary eligible _ dest .. =>
+    if dest == .battlefieldFromHandOrLibrary &&
+        eligible.any (fun id => (g.findObject? id).any (·.zone == .hand p)) then
+      .decline
+    else if eligible.isEmpty then .decline
+    else .accept
+  | .searchLibrary eligible count dest .. =>
+    if eligible.isEmpty then .decline
+    else if dest == .handDistinctNames then
+      let (picked, _) := eligible.foldl (fun (acc : Array ObjectId × Array String) id =>
+        let (picked, names) := acc
+        if picked.size >= count then acc
+        else
+          match g.findObject? id with
+          | some o =>
+            let nm := g.name o
+            if names.contains nm then acc
+            else (picked.push id, names.push nm)
+          | none => acc) (#[], #[])
+      if picked.isEmpty then .decline else .choosePermanents picked
+    else .choosePermanents (eligible.extract 0 count)
   | .newTargetsForCopies _ => .decline
   | .newTargetsForCopySlot _ _ _ => .decline
   | .riddlesSplit looked => .choosePermanents looked

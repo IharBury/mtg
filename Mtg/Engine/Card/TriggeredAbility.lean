@@ -531,7 +531,7 @@ private partial def instrTriggerPhrase (e : Effect) (body : Instruction) (noun :
   | .seq #[.permanent (.modifyCounters (.put .plusOnePlusOne (.const 1)) (.inZones .battlefield (.all #[.otherThan .this, .hasType .creature, .controlledBy _])) _),
            .life (.gain .you (.aggregate .count .one _))] =>
     "put a +1/+1 counter on each other creature you control. You gain 1 life for each other creature you control"
-  | .seq #[.life (.gain .you (.const n)), .player (.searchLibrary _)] =>
+  | .seq #[.life (.gain .you (.const n)), .optional .you none (.player (.searchLibrary _)) .noop] =>
     s!"you gain {n.toNat} life. You may search your library for a basic land card, reveal it, then shuffle and put that card on top"
   | .seq #[.installEffect (.applyContinuous .untilEndOfTurn (.target 0) (.gainControl .you)),
            .permanent (.setTapped (.target 0) false _),

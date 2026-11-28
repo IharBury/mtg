@@ -333,6 +333,13 @@ def canSeeScry (viewer : Option PlayerId) (scrying : PlayerId) : Bool :=
   | none => true
   | some v => v == scrying
 
+/-- Whether `viewer` may look at the library cards `searching` is viewing
+while searching (CR 400.2, 701.23a, 724.5). `none` is omniscient. -/
+def canSeeSearch (g : Game) (viewer : Option PlayerId) (searching : PlayerId) : Bool :=
+  match viewer with
+  | none => true
+  | some v => v == searching || g.controllingPlayerOf? searching == some v
+
 /-- A pending look at library cards (scry, or a Cosmic Cube may-cast) with
 the wording pieces shared by the board block and the player section. -/
 structure LibraryLook where
@@ -637,6 +644,148 @@ def triggerOrderBlock (g : Game) : Option String :=
           String.intercalate "\n" lines
   | _ => none
 
+/-- True when a pending `Pending.mayResolve` offers an optional library search. -/
+def isOptionalLibrarySearchMayResolve (g : Game) : Bool :=
+  match g.currentInterpWait? with
+  | some st =>
+    match st.stack.back? with
+    | some (.branchOnChoice (.player (.searchLibrary _)) .noop) => true
+    | _ => false
+  | none => false
+
+/-- One card shown while searching a zone (CR 701.23a). Cards matching the
+search criteria are prefixed with `*`; non-matching cards align with them. -/
+def searchLibraryCardLine (g : Game) (eligible : Array ObjectId) (id : ObjectId) : String :=
+  let mark := if eligible.contains id then "*" else " "
+  s!"  {mark} {handLine g id}"
+
+/-- Snapshot and prompt section for a pending library search (CR 701.23).
+Optional and multi-zone searches prompt `accept` / `decline` before revealing
+any library cards; once searching, the searching player (or omniscient view)
+sees the entire library with eligible cards marked `*` (CR 701.23a), while
+other players see only that a search is in progress (CR 400.2). -/
+def librarySearchBlock (g : Game) (viewer : Option PlayerId := none) : Option String :=
+  match g.pending with
+  | .resolutionChoice p (.maySearchLibrary _ _ dest _ kind) =>
+    let who := (g.player p).name
+    if dest == .battlefieldFromHandOrLibrary then
+      some <|
+        s!"{who} may search their hand and/or library for {kind} (CR 701.23):\n" ++
+        "  accept   look at your entire library and hand (shuffles afterward)\n" ++
+        "  decline  search only your hand (library is not shuffled)"
+    else
+      some <|
+        s!"{who} may search their library for {kind} (CR 701.23):\n" ++
+        "  accept   look at your entire library (shuffles afterward)\n" ++
+        "  decline  do not search (library is not shuffled)"
+  | .resolutionChoice p (.mayThen (.player (.searchLibrary _)) _) =>
+    let who := (g.player p).name
+    some <|
+      s!"{who} may search their library (CR 701.23):\n" ++
+      "  accept   look at your entire library (shuffles afterward)\n" ++
+      "  decline  do not search (library is not shuffled)"
+  | .mayResolve p =>
+    if isOptionalLibrarySearchMayResolve g then
+      let who := (g.player p).name
+      some <|
+        s!"{who} may search their library (CR 701.23):\n" ++
+        "  accept   look at your entire library (shuffles afterward)\n" ++
+        "  decline  do not search (library is not shuffled)"
+    else none
+  | .resolutionChoice p (.searchLibrary eligible count dest _ kind) =>
+    let who := (g.player p).name
+    if dest == .battlefieldFromHandOnly then
+      if canSeeSearch g viewer p then
+        let lines := eligible.toList.map (searchLibraryCardLine g eligible)
+        let hint :=
+          if eligible.isEmpty then "  decline  finish searching (find nothing)"
+          else if count == 1 then "  choose <id> (marked *)  or  decline (find nothing)"
+          else s!"  choose <id>... (up to {count} marked *)  or  decline (find nothing)"
+        some <| String.intercalate "\n"
+          ([s!"{who} searches their hand for {kind} (library is not shuffled):",
+            hint] ++ lines)
+      else
+        some s!"{who} is searching their hand for {kind} (hidden)"
+    else if canSeeSearch g viewer p then
+      let lib := (g.player p).library
+      let handEligible :=
+        if dest == .battlefieldFromHandOrLibrary then
+          eligible.filter (fun id => (g.findObject? id).any (·.zone == .hand p))
+        else #[]
+      let hint :=
+        if eligible.isEmpty then
+          "  decline  finish searching (find nothing)"
+        else if dest == .battlefieldTappedThenHand && count > 1 then
+          s!"  choose <id>... (up to {count} marked *; first to battlefield tapped, rest to hand)  or  decline (find nothing)"
+        else if dest == .handDistinctNames && count > 1 then
+          s!"  choose <id>... (up to {count} with different names marked *)  or  decline (find nothing)"
+        else if count == 1 then
+          "  choose <id> (marked *)  or  decline (find nothing)"
+        else
+          s!"  choose <id>... (up to {count} marked *)  or  decline (find nothing)"
+      let handLines : List String :=
+        if handEligible.isEmpty then []
+        else
+          "  Eligible in hand:" :: handEligible.toList.map (searchLibraryCardLine g eligible)
+      let libHeader :=
+        let suffix := if eligible.isEmpty then "" else "; * = eligible"
+        let countStr := if lib.size == 1 then "1 card" else s!"{lib.size} cards"
+        s!"  Library ({countStr}, top last{suffix}):"
+      let libLines : List String :=
+        if lib.isEmpty then [libHeader, "    (empty)"]
+        else libHeader :: lib.toList.map (searchLibraryCardLine g eligible)
+      let title :=
+        if eligible.isEmpty then
+          s!"{who} searches their library for {kind} (CR 701.23a; no matching cards; library will be shuffled):"
+        else
+          s!"{who} searches their library for {kind} (CR 701.23a; library will be shuffled):"
+      some <| String.intercalate "\n" ([title, hint] ++ handLines ++ libLines)
+    else
+      some s!"{who} is searching their library for {kind} (hidden)"
+  | .resolutionChoice p (.visionQuestZones _ _ x) =>
+    let who := (g.player p).name
+    some <|
+      s!"{who} may search their library and/or graveyard for an artifact creature card (mana value ≤ {x}, CR 701.23):\n" ++
+      "  accept   look at your entire library and graveyard (shuffles afterward)\n" ++
+      "  decline  search only your graveyard (library is not shuffled)"
+  | .resolutionChoice p (.visionQuestPick ids x shuffle) =>
+    let who := (g.player p).name
+    if shuffle then
+      if canSeeSearch g viewer p then
+        let lib := (g.player p).library
+        let gyEligible := ids.filter (fun id => (g.findObject? id).any (·.zone == .graveyard p))
+        let hint :=
+          if ids.isEmpty then "  decline  finish searching (find nothing)"
+          else "  choose <id> (marked *)  or  decline (find nothing)"
+        let gyLines : List String :=
+          if gyEligible.isEmpty then []
+          else
+            "  Eligible in graveyard:" :: gyEligible.toList.map (searchLibraryCardLine g ids)
+        let libHeader :=
+          let suffix := if ids.isEmpty then "" else "; * = eligible"
+          let countStr := if lib.size == 1 then "1 card" else s!"{lib.size} cards"
+          s!"  Library ({countStr}, top last{suffix}):"
+        let libLines : List String :=
+          if lib.isEmpty then [libHeader, "    (empty)"]
+          else libHeader :: lib.toList.map (searchLibraryCardLine g ids)
+        let title :=
+          if ids.isEmpty then
+            s!"{who} searches their library and graveyard for an artifact creature card (mana value ≤ {x}, CR 701.23a; no matching cards; library will be shuffled):"
+          else
+            s!"{who} searches their library and graveyard for an artifact creature card (mana value ≤ {x}, CR 701.23a; library will be shuffled):"
+        some <| String.intercalate "\n" ([title, hint] ++ gyLines ++ libLines)
+      else
+        some s!"{who} is searching their library and graveyard (hidden)"
+    else
+      let lines := ids.toList.map (searchLibraryCardLine g ids)
+      let hint :=
+        if ids.isEmpty then "  decline  finish searching (find nothing)"
+        else "  choose <id> (marked *)  or  decline (find nothing)"
+      some <| String.intercalate "\n"
+        ([s!"{who} searches their graveyard for an artifact creature card (mana value ≤ {x}; library is not shuffled):",
+          hint] ++ lines)
+  | _ => none
+
 /-- Pending prompt while announcing targets (CR 601.2c). Several targets of
 one instance of the word “target” are chosen together; each further
 instance is a later announcement. -/
@@ -728,7 +877,10 @@ def header (g : Game) (viewer : Option PlayerId := none) : String :=
     | .mayAttachEquipment p .. =>
       s!" [may attach Equipment ({g.player p |>.name})]"
     | .mayResolve p =>
-      s!" [may ({g.player p |>.name}): accept or decline]"
+      if isOptionalLibrarySearchMayResolve g then
+        s!" [may search library ({g.player p |>.name}): accept or decline]"
+      else
+        s!" [may ({g.player p |>.name}): accept or decline]"
     | .tapHumans p =>
       s!" [tap Humans ({g.player p |>.name})]"
     | .payOrLetCounter p n spellId? =>
@@ -801,6 +953,7 @@ def header (g : Game) (viewer : Option PlayerId := none) : String :=
         | .extrapolateReveal => "may reveal two cards from outside the game"
         | .extrapolatePick _ _ => "choose one of the revealed cards"
         | .mayPutMilledPermanent _ _ => "may put a milled permanent card into your hand"
+        | .mayThen (.player (.searchLibrary _)) _ => "may search library (accept or decline)"
         | .mayThen .. => "may do it (accept or decline)"
         | .mayPayThen n .. => s!"may pay \{{n}} (accept or decline)"
         | .mayDiscardThen .. => "may discard a card (choose or decline)"
@@ -930,8 +1083,13 @@ def header (g : Game) (viewer : Option PlayerId := none) : String :=
         | .oddOrEvenDestroy _ => "choose even (0) or odd (1)"
         | .visionQuestZones .. =>
           "search your library as well (accept), or only your graveyard (decline)"
-        | .visionQuestPick ids _ _ =>
-          s!"choose an artifact creature card ({ids.size}), or decline to find nothing"
+        | .visionQuestPick ids _ shuffle =>
+          if shuffle && !canSeeSearch g viewer p then
+            "searching library and graveyard"
+          else if ids.isEmpty then
+            "search for an artifact creature card: no matching cards (decline to finish and shuffle)"
+          else
+            s!"choose an artifact creature card ({ids.size}), or decline to find nothing"
         | .kingpinMayPay2Life => "may pay 2 life (accept), or decline"
         | .daredevilMayExile _ => "may exile the top card of your library (accept), or decline"
         | .exploreMayGraveyard _ =>
@@ -944,10 +1102,26 @@ def header (g : Game) (viewer : Option PlayerId := none) : String :=
           s!"may cast one of {eligible.size} card(s) {pay}{exile}: cast <id>, or decline"
         | .mayCastFromGraveyard eligible =>
           s!"may cast an artifact, instant, or sorcery from your graveyard ({eligible.size} card(s)): cast <id>, or decline"
-        | .maySearchLibrary _ _ _ _ kind =>
-          s!"may search for {kind}: accept, or decline"
-        | .searchLibrary eligible count .. =>
-          s!"search: choose up to {count} of {eligible.size} card(s), or decline to find nothing"
+        | .maySearchLibrary _ _ dest _ kind =>
+          if dest == SearchDest.battlefieldFromHandOrLibrary then
+            s!"may search library as well as hand for {kind}: accept, or decline for hand only"
+          else
+            s!"may search for {kind}: accept, or decline"
+        | .searchLibrary eligible count dest _ kind =>
+          if dest == SearchDest.battlefieldFromHandOnly then
+            if canSeeSearch g viewer p then
+              s!"search hand for {kind}: choose up to {count} of {eligible.size} card(s), or decline to find nothing"
+            else
+              s!"searching hand for {kind}"
+          else if canSeeSearch g viewer p then
+            if eligible.isEmpty then
+              s!"search for {kind}: no matching cards (decline to finish and shuffle)"
+            else if dest == SearchDest.handDistinctNames && count > 1 then
+              s!"search for {kind}: choose up to {count} of {eligible.size} card(s) with different names, or decline to find nothing"
+            else
+              s!"search for {kind}: choose up to {count} of {eligible.size} card(s), or decline to find nothing"
+          else
+            s!"searching library for {kind}"
         | .zemoBoastExile .. =>
           "exile black cards with 15+ black mana symbols from your graveyard: choose <id> ..., or decline"
         | .riddlesSplit looked =>
@@ -1065,8 +1239,12 @@ def snapshot (g : Game) (viewer : Option PlayerId := none) : String :=
     match triggerOrderBlock g with
     | some block => [block]
     | none => []
+  let librarySearch :=
+    match librarySearchBlock g viewer with
+    | some block => [block]
+    | none => []
   String.intercalate "\n\n"
-    (header g viewer :: cost ++ assign ++ legend ++ triggerOrder ++
+    (header g viewer :: cost ++ assign ++ legend ++ triggerOrder ++ librarySearch ++
       [stackBlock g, battlefieldBlock g] ++ players ++ exileBlock)
 
 /-- Hide draws and library rearrangements that `viewer` is not allowed to see

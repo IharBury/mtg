@@ -893,7 +893,11 @@ def mustHold22 (label : String) (ok : Bool) : Bool :=
     let g := g.record (GameEvent.announced g.turnNumber srcId (x := some 1))
     let g := (g.change (.pushContinuationFrame {})).change
       (.continuation (.pendingReplacement (some (.restorePending (.scry me 1) false))))
-    (g.applyAbilityEffect me fblthpKnowsTheWay.triggeredAbilities[0]!.effect #[] (some srcId)).finishAndGrantPriority
+    let g := g.applyAbilityEffect me fblthpKnowsTheWay.triggeredAbilities[0]!.effect #[] (some srcId)
+    let g := match g.pending with
+      | .resolutionChoice p (.searchLibrary ids ..) => mustApply g p (.choosePermanents ids)
+      | _ => g
+    g.finishAndGrantPriority
   let fblOuterOk : Bool :=
     gFbl0.pending == .scry me 1 &&
     (gFbl0.player me).hand.any (fun id => (gFbl0.object! id).name == "Forest")

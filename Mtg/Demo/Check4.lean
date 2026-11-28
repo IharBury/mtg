@@ -364,3 +364,144 @@ def graveyardHas (g : Game) (name : String) : Bool :=
         g'.hasPriority ⟨1⟩
     | .error _ => false
 
+-- Interactive optional search: `decline` skips looking and does not shuffle;
+-- `accept` reveals the full library, then `choose <id>` (or `decline`) shuffles.
+#guard
+  let p0 : PlayerId := ⟨0⟩
+  let g0 := Tests.addToLibraryTop (Tests.addToLibraryTop (Tests.emptyLibrary Tests.afterDraw p0)
+    ragingGoblin p0) forest p0
+  let offered := g0.offerMaySearchBasics p0 1
+  let beforeLog := offered.log.size
+  match applyInteractiveAsActor offered "decline" [] with
+  | .error _ => false
+  | .ok gDeclined =>
+    gDeclined.pending == .none &&
+      !(gDeclined.log.extract beforeLog gDeclined.log.size).any (fun s => Tests.mentions s "shuffles") &&
+      match applyInteractiveAsActor offered "accept" [] with
+      | .error _ => false
+      | .ok gAccepted =>
+        let fid := (gAccepted.player p0).library[1]!
+        let gid := (gAccepted.player p0).library[0]!
+        let block := (librarySearchBlock gAccepted (some p0)).getD ""
+        Tests.mentions block "Forest" && Tests.mentions block "Raging Goblin" &&
+          (match applyInteractiveAsActor gAccepted "choose" [toString gid] with
+           | .error _ => true
+           | .ok _ => false) &&
+          (match applyInteractiveAsActor gAccepted "choose" [toString fid] with
+           | .error _ => false
+           | .ok gChosen =>
+             gChosen.battlefield.any (fun o => o.name == "Forest" && o.status.tapped) &&
+               gChosen.log.any (fun s => Tests.mentions s "shuffles their library"))
+
+-- Interactive 0-match mandatory search: pauses with full library visible,
+-- rejects choosing a non-matching card, and shuffles on `decline`.
+#guard
+  let p0 : PlayerId := ⟨0⟩
+  let g0 := Tests.addToLibraryTop (Tests.addToLibraryTop (Tests.emptyLibrary Tests.afterDraw p0)
+    mountain p0) ragingGoblin p0
+  let offered := g0.beginLibrarySearch p0 isForestCard "a Forest card" (.battlefield false)
+  let gid := (offered.player p0).library[1]!
+  let block := (librarySearchBlock offered (some p0)).getD ""
+  Tests.mentions block "Mountain" && Tests.mentions block "Raging Goblin" &&
+    (match applyInteractiveAsActor offered "choose" [toString gid] with
+     | .error _ => true
+     | .ok _ => false) &&
+    (match applyInteractiveAsActor offered "decline" [] with
+     | .error _ => false
+     | .ok gDone =>
+       gDone.log.any (fun s => Tests.mentions s "finds no Forest card") &&
+         gDone.log.any (fun s => Tests.mentions s "shuffles their library"))
+
+-- Interactive Warp Core optional search to hand: declining leaves library
+-- unshuffled; accepting reveals full library, puts chosen basic land into hand,
+-- and shuffles.
+#guard
+  let p0 : PlayerId := ⟨0⟩
+  let g0 := Tests.addToLibraryTop (Tests.addToLibraryTop (Tests.emptyHand (Tests.emptyLibrary Tests.afterDraw p0) p0)
+    ragingGoblin p0) forest p0
+  let offered := g0.applyTriggeredAbility p0 warpCore.triggeredAbilities[0]! none #[]
+  let beforeLog := offered.log.size
+  match applyInteractiveAsActor offered "decline" [] with
+  | .error _ => false
+  | .ok gDecl =>
+    gDecl.pending == .none &&
+      !(gDecl.log.extract beforeLog gDecl.log.size).any (fun s => Tests.mentions s "shuffles") &&
+      (gDecl.player p0).hand.isEmpty &&
+      match applyInteractiveAsActor offered "accept" [] with
+      | .error _ => false
+      | .ok gAcc =>
+        let fid := (gAcc.player p0).library[1]!
+        match applyInteractiveAsActor gAcc "choose" [toString fid] with
+        | .error _ => false
+        | .ok gChosen =>
+          (gChosen.player p0).hand.any (fun id => (gChosen.object! id).name == "Forest") &&
+            gChosen.log.any (fun s => Tests.mentions s "shuffles their library")
+
+-- Interactive Fblthp distinct-name search: rejects picking two cards with the
+-- same name, accepts picking distinct names, allows failing to find (still
+-- shuffles), and handles X = 0 by showing the library and shuffling on decline.
+#guard
+  let p0 : PlayerId := ⟨0⟩
+  let g0 := Tests.addToLibraryTop (Tests.addToLibraryTop (Tests.addToLibraryTop
+    (Tests.addToLibraryTop (Tests.emptyHand (Tests.emptyLibrary Tests.afterDraw p0) p0)
+      ragingGoblin p0) forest p0) forest p0) island p0
+  let g0 := Tests.addPermanent g0 fblthpKnowsTheWay p0 p0
+  let srcId := (Tests.namedPermanent g0 "Fblthp, Knows the Way").id
+  let gX2 := g0.record (GameEvent.announced g0.turnNumber srcId (x := some 2))
+  let offered := gX2.applyAbilityEffect p0 fblthpKnowsTheWay.triggeredAbilities[0]!.effect #[] (some srcId)
+  let f1 := (offered.player p0).library[1]!
+  let f2 := (offered.player p0).library[2]!
+  let isl := (offered.player p0).library[3]!
+  let dupRejected :=
+    match applyInteractiveAsActor offered "choose" [toString f1, toString f2] with
+    | .error msg => Tests.mentions msg "different names"
+    | .ok _ => false
+  let distinctOk :=
+    match applyInteractiveAsActor offered "choose" [toString f1, toString isl] with
+    | .error _ => false
+    | .ok gDone =>
+      (gDone.player p0).hand.size == 2 &&
+        gDone.log.any (fun s => Tests.mentions s "shuffles their library")
+  let declineOk :=
+    let before := offered.log.size
+    match applyInteractiveAsActor offered "decline" [] with
+    | .error _ => false
+    | .ok gDecl =>
+      (gDecl.player p0).hand.isEmpty &&
+        (gDecl.log.extract before gDecl.log.size).any (fun s => Tests.mentions s "shuffles their library")
+  let zeroOk :=
+    let gX0 := g0.record (GameEvent.announced g0.turnNumber srcId (x := some 0))
+    let off0 := gX0.applyAbilityEffect p0 fblthpKnowsTheWay.triggeredAbilities[0]!.effect #[] (some srcId)
+    let before0 := off0.log.size
+    (match off0.pending with | .resolutionChoice _ (.searchLibrary elig 0 .handDistinctNames _ _) => elig.isEmpty | _ => false) &&
+      (match applyInteractiveAsActor off0 "choose" [toString isl] with | .error _ => true | .ok _ => false) &&
+      (match applyInteractiveAsActor off0 "decline" [] with
+       | .error _ => false
+       | .ok gDone0 =>
+         gDone0.pending == .resolveRandom (.shuffleLibrary p0) &&
+           (gDone0.log.extract before0 gDone0.log.size).any (fun s => Tests.mentions s "shuffles their library"))
+  dupRejected && distinctOk && declineOk && zeroOk
+
+-- Interactive Vision Quest with 0 matches: decline skips shuffle, accept shows
+-- library and shuffles on decline.
+#guard
+  let p0 : PlayerId := ⟨0⟩
+  let g0 := Tests.addToLibraryTop (Tests.emptyHand (Tests.emptyLibrary Tests.afterDraw p0) p0) ragingGoblin p0
+  let offered := g0.beginVisionQuest p0 2
+  let before := offered.log.size
+  match applyInteractiveAsActor offered "decline" [] with
+  | .error _ => false
+  | .ok gDecl =>
+    gDecl.pending == .none &&
+      !(gDecl.log.extract before gDecl.log.size).any (fun s => Tests.mentions s "shuffles") &&
+      match applyInteractiveAsActor offered "accept" [] with
+      | .error _ => false
+      | .ok gAcc =>
+        match applyInteractiveAsActor gAcc "decline" [] with
+        | .error _ => false
+        | .ok gDone =>
+          gDone.pending == .none &&
+            (gDone.log.extract before gDone.log.size).any (fun s => Tests.mentions s "shuffles")
+
+
+

@@ -938,9 +938,14 @@ def woodElvesLeftBeforeTrigger : Game :=
 #guard woodElvesLeftBeforeTrigger.battlefield.any (fun o => o.name == "Forest")
 #guard woodElvesLeftBeforeTrigger.log.any (fun s => mentions s "puts Forest onto the battlefield")
 
-/-- No Forest in the library: the search fails and the library is still shuffled. -/
-def woodElvesNoForest : Game := passBoth woodElvesEntered
+/-- No Forest in the library: pauses to look at the entire library (CR 701.23a),
+then declining finds nothing and still shuffles. -/
+def woodElvesNoForestPending : Game := passBoth woodElvesEntered
+def woodElvesNoForest : Game := applyIdle woodElvesNoForestPending
 
+#guard match woodElvesNoForestPending.pending with
+  | .resolutionChoice _ (.searchLibrary eligible ..) => eligible.isEmpty
+  | _ => false
 #guard woodElvesNoForest.stack.isEmpty
 #guard !(woodElvesNoForest.battlefield.any (fun o => o.name == "Forest"))
 #guard woodElvesNoForest.log.any (fun s => mentions s "finds no Forest card")

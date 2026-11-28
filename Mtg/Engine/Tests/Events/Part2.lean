@@ -1481,7 +1481,7 @@ departed-source `lastKnownBefore?` LKI + Step 4 audits. -/
     g.beginLibrarySearch me (·.isCreature) "creature card" .battlefieldFromHandOrLibrary (alsoHand := true)
   let preSearchDecIdx := gSearch0.events.size
   let gSearchDeclined :=
-    let g1 := mustApply gSearch0 me .decline
+    let g1 := mustApply (mustApply gSearch0 me .accept) me .decline
     match g1.pending with
     | .resolveRandom (.shuffleLibrary p) => mustApply g1 p (.supplyOrder #[])
     | _ => g1
