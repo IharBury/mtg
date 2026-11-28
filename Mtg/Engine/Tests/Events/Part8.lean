@@ -1240,7 +1240,7 @@ private def replayOk40i1 (gs : Array Game) : Bool :=
   let gLeg0 :=
     (addPermanent (addPermanent (addPermanent g4 legDef p0 p0) legDef p0 p0) legDef p0 p0).checkSBA
   let legIds := match gLeg0.pending with | .chooseLegend _ _ ids => ids | _ => #[]
-  let (gLegExiledOne, _) := gLeg0.move legIds[0]! .exile (cause := some testCause)
+  let (gLegExiledOne, _) := gLeg0.move legIds[0]! .exile (cause := some testCause) (suppressInteractive := true)
   let gLegAfterSpec := mustApply gLegExiledOne p2 .concede
   let specFilteredIds := match gLegAfterSpec.pending with | .chooseLegend _ _ ids => ids | _ => #[]
   let agentStalePickOk :=

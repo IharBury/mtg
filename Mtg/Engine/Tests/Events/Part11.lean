@@ -49,6 +49,7 @@ private def replayOk45i1 (gs : Array Game) : Bool :=
         (.seq (.leavePlayersWhoLost none true #[] none) tailCont))),
       .pushOuterPendingReplacement o0Cont,
       .pushOuterPendingReplacement oCallerCont ]).move grp1CopyId .exile none (cause := some testCause)
+        (suppressInteractive := true)
   let (gOrd1Mid, _, _, _, _, _) :=
     gOrd1Inv.checkSBACountedWithLeavesCore (popOuterIn := true) (deferRestore := false)
   let grp2KeepId := match gOrd1Mid.pending with | .chooseLegend _ _ ids => ids[0]! | _ => ⟨999998⟩
@@ -99,6 +100,7 @@ private def replayOk45i1 (gs : Array Game) : Bool :=
       .pendingReplacement none,
       .pushOuterPendingReplacement (.setLife p0 40 "o0_2" (some testCause)),
       .pushOuterPendingReplacement inPausedWithLink ]).move inGrpCopy .exile none (cause := some testCause)
+        (suppressInteractive := true)
   let (gInnerMid, _, _, _, _, _) :=
     gInnerInv.checkSBACountedWithLeavesCore (popOuterIn := true) (deferRestore := false)
   let gInnerAfter1 := mustApply gInnerMid p0 (.chooseReplacement inRidA)

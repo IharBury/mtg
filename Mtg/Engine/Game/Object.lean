@@ -396,6 +396,8 @@ inductive DelayedTriggerKind where
   | endStepExile (objectId : ObjectId)
   /-- Sacrifice `objectId` at the beginning of the next end step. -/
   | endStepSacrifice (objectId : ObjectId)
+  /-- Sacrifice `objectId` at the beginning of the next end step unless `cond` holds. -/
+  | endStepSacrificeUnless (objectId : ObjectId) (cond : Condition)
   /-- Exile `objectId` from the battlefield at the beginning of the end of combat step (CR 702.116a). -/
   | endOfCombatExile (objectId : ObjectId)
   /-- Sacrifice `objectId` at the beginning of the end of combat step (CR 702.147a / 511.2). -/
@@ -408,7 +410,7 @@ inductive DelayedTriggerKind where
   | copyNextInstantSorceryThisTurn
   /-- When `controller` casts their next instant or sorcery spell with mana value X or less this turn, where X is Loki's power, copy that spell; `controller` may choose new targets for the copy (Loki Laufeyson, CR 603.7 / Ruling 560). -/
   | lokiCopyNextInstantSorceryThisTurn (sourceId : Option ObjectId) (fallbackPower : Int)
-deriving DecidableEq, Repr, Inhabited, BEq
+deriving Repr, Inhabited, BEq
 
 /-- Whether this delayed trigger fires at most once and is removed from `Game.delayedTriggers` when it triggers (CR 603.7b). -/
 def DelayedTriggerKind.isOneShot : DelayedTriggerKind → Bool

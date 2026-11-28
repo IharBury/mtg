@@ -11,13 +11,6 @@ graveyard, and putting cards onto the battlefield (CR 611.3 / 603.6).
 namespace Mtg.Engine
 namespace Game
 
-/-- True while a CR 704.3 state-based action sweep is paused awaiting a
-replacement or legend-rule choice. -/
-def sbaPaused (g : Game) : Bool :=
-  match g.pending with
-  | .chooseReplacement .. | .chooseLegend .. => true
-  | _ => false
-
 /-- The exiled copy of `srcId`'s prepare spell ceases to exist. -/
 def removePreparedCopy (g : Game) (srcId : ObjectId)
     (cause : Option EventCause := some (.stateBased .copyOutsideStackOrBf)) : Game :=
@@ -304,10 +297,8 @@ partial def move (g : Game) (id : ObjectId) (dest : Zone)
     (deferPlayFromExileLogs : Bool := false) : Game × ObjectId :=
   let quietMove :=
     suppressInteractive || g.openBatchSuppressInteractive || g.over || g.suppressInteractiveReplay
-  if !quietMove && (match g.pending with | .chooseReplacement .. => true | _ => false) then
+  if !quietMove && g.sbaPaused then
     let old? := g.findObject? id
-    let faceDown :=
-      faceDown?.getD (dest == .battlefield && old?.any (fun o => o.zone == .stack && o.status.faceDown))
     let fromStackTime :=
       fromStackTime?.getD
         (if dest == .battlefield then (old?.filter (·.zone == .stack)).map (·.status.time) |>.getD 0 else 0)
@@ -317,7 +308,7 @@ partial def move (g : Game) (id : ObjectId) (dest : Zone)
       else none
     let isAttacking := resolvedAttackTarget.isSome
     (g.chainPendingReplacement
-      (.move id dest controller verb actor faceDown tapped
+      (.move id dest controller verb actor faceDown? tapped
         isAttacking resolvedAttackTarget nightBack returnedAsArtifact onlyFoodArtifact
         extraEntersWith libraryPosition fromStackTime applyHope preBattlefield
         isCopy overridePrinted adventurerCard summoningSick attachedTo enterMods cause
@@ -485,10 +476,9 @@ partial def move (g : Game) (id : ObjectId) (dest : Zone)
         else (none, false, false, moveRep.applied)
       match (if quietMove then none else moveRep.choice?.orElse (fun _ => preCheckArrivalChoice?)) with
       | some (chooser, choices) =>
-        let faceDown := faceDown?.getD (origDest == .battlefield && old.zone == .stack && old.status.faceDown)
         let fromStackTime := fromStackTime?.getD (if origDest == .battlefield && old.zone == .stack then old.status.time else 0)
         (g.promptChooseReplacement chooser choices
-          (.move id origDest controller verb actor faceDown tapped
+          (.move id origDest controller verb actor faceDown? tapped
             isAttacking resolvedAttackTarget nightBack returnedAsArtifact onlyFoodArtifact
             extraEntersWith libraryPosition fromStackTime applyHope preBattlefield
             isCopy overridePrinted adventurerCard summoningSick attachedTo enterMods cause

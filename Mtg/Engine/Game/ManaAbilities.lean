@@ -42,7 +42,7 @@ def powerUpActivationLimit (g : Game) (p : PlayerId) : Nat :=
 (MSH ruling 127: only generic mana). -/
 def hulkPowerUpGenericReduction (g : Game) (p : PlayerId) (sourceId : ObjectId) : Nat :=
   let srcObj? := g.findObject? sourceId
-  g.battlefield.foldl (fun acc o =>
+  g.battlefieldAndEmblems.foldl (fun acc o =>
     let srcCtrl := (g.controllerOf o).getD o.owner
     let env : EvalEnv := { controller := srcCtrl, sourceId := some o.id }
     (g.staticAbilities o).foldl (fun acc ab =>
@@ -64,7 +64,7 @@ def activationManaCost (g : Game) (p : PlayerId) (ab : ActivatedAbility)
     | none => cost
   let firstEquipFree :=
     ab.isEquip && g.loggedEquipActivations p == 0 &&
-      g.battlefield.any (fun o =>
+      g.battlefieldAndEmblems.any (fun o =>
         let srcCtrl := (g.controllerOf o).getD o.owner
         let env : EvalEnv := { controller := srcCtrl, sourceId := some o.id }
         (g.staticAbilities o).any fun sab =>
@@ -77,7 +77,7 @@ def activationManaCost (g : Game) (p : PlayerId) (ab : ActivatedAbility)
   let generalAbRed : Nat :=
     if ab.isPowerUp then 0
     else
-      g.battlefield.foldl (fun acc o =>
+      g.battlefieldAndEmblems.foldl (fun acc o =>
         let srcCtrl := (g.controllerOf o).getD o.owner
         let env : EvalEnv := { controller := srcCtrl, sourceId := some o.id }
         (g.staticAbilities o).foldl (fun acc sab =>
@@ -960,16 +960,16 @@ private def finishActivateManaAbilityPicksCore (g : Game) (p : PlayerId) (id : O
         | none => false
     if !srcPayable then
       return abortNow g
-    let mut crewPow : Nat := 0
+    let mut crewPow : Int := 0
     for cid in crewIds do
       match g.findObject? cid with
       | some co =>
         if !co.isOnBattlefield || !g.controlledBy co p || !g.isCreature co || co.status.tapped then
           return abortNow g
-        crewPow := crewPow + (g.power co).toNat
+        crewPow := crewPow + g.power co
       | none => return abortNow g
     if let some crewN := crewPower? then
-      if crewPow < crewN then
+      if crewPow < Int.ofNat crewN then
         return abortNow g
     let mut checkRest := costIds
     for pick in picks do
@@ -1037,15 +1037,15 @@ private def finishActivateManaAbilityPicksCore (g : Game) (p : PlayerId) (id : O
   if removedAnyCounter then
     g := emitExpiredPlayFromExileLogsLazy (fun _ => g.mkHistoricalGameAt counterFromIdx) g counterFromIdx
   if let some crewN := crewPower? then
-    let mut crewPow : Nat := 0
+    let mut crewPow : Int := 0
     for cid in crewIds do
       match g.findObject? cid with
       | some curCrew =>
         if !curCrew.isOnBattlefield || !g.controlledBy curCrew p || !g.isCreature curCrew || curCrew.status.tapped then
           return abortNow g
-        crewPow := crewPow + (g.power curCrew).toNat
+        crewPow := crewPow + g.power curCrew
       | none => return abortNow g
-    if crewPow < crewN then
+    if crewPow < Int.ofNat crewN then
       return abortNow g
   for cid in crewIds do
     match g.findObject? cid with
@@ -1519,7 +1519,7 @@ def activateManaAbility (g : Game) (p : PlayerId) (id : ObjectId) (idx : Nat)
       pure (cs, es)
     | none, none => pure (#[], #[])
   if let some crewN := d.crewPower? then
-    let mut crewPow : Nat := 0
+    let mut crewPow : Int := 0
     for cid in crewIds do
       let some co := g.findObject? cid | throw "no such object"
       if ((d.crewExcludesSelf || d.tap) && cid == id) || !co.isOnBattlefield || !g.controlledBy co p ||
@@ -1530,8 +1530,8 @@ def activateManaAbility (g : Game) (p : PlayerId) (id : ObjectId) (idx : Nat)
               !g.sourceTappedForCost cid (some prop.spellId) sinceIdx) ||
             prop.teamworkCreatures.contains cid then
           throw s!"{g.name co} is already reserved to tap for the proposed spell or ability"
-      crewPow := crewPow + (g.power co).toNat
-    if crewPow < crewN then
+      crewPow := crewPow + g.power co
+    if crewPow < Int.ofNat crewN then
       throw s!"Tap creatures with total power {crewN} or more to activate {oname}"
   if let some (col?, minSyms, pred) := d.exileManaSymbols? then
     let mut symTotal : Nat := 0
@@ -1642,13 +1642,13 @@ def activateManaAbility (g : Game) (p : PlayerId) (id : ObjectId) (idx : Nat)
   if removedAnyCounter then
     g := emitExpiredPlayFromExileLogs preCounters g costFromIdx
   if let some crewN := d.crewPower? then
-    let mut crewPow : Nat := 0
+    let mut crewPow : Int := 0
     for cid in crewIds do
       let some curCrew := g.findObject? cid | throw "no such object"
       if !curCrew.isOnBattlefield || !g.controlledBy curCrew p || !g.isCreature curCrew || curCrew.status.tapped then
         throw s!"{g.name curCrew} can't be tapped to pay {oname}'s crew cost"
-      crewPow := crewPow + (g.power curCrew).toNat
-    if crewPow < crewN then
+      crewPow := crewPow + g.power curCrew
+    if crewPow < Int.ofNat crewN then
       throw s!"Tap creatures with total power {crewN} or more to activate {oname}"
   for cid in crewIds do
     let some curCrew := g.findObject? cid | throw "no such object"

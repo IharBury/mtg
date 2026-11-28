@@ -67,14 +67,30 @@ def castFreeCopy (g : Game) (p : PlayerId) (id : ObjectId) : Except String Game 
     throw s!"{face.name} has mana value {mv}; only {budget} is left"
   let perms := g.playPermissionsFor p card
   let isFree := perms.isEmpty || perms.any (·.withoutManaCost)
+  let hasPayLifePerm := perms.any (·.payLifeEqualManaValue)
+  let hasNonPayLifePerm :=
+    perms.any (fun pm => !pm.payLifeEqualManaValue) ||
+      (card.zone == .exile && g.mayCastExiledBySource p card)
+  let rawPerm :=
+    if isFree then none
+    else g.paidResolutionOrigPerm? p card (face? := some face)
+  let payLifeOnlyUnpayable :=
+    !isFree && rawPerm.isNone && hasPayLifePerm && !hasNonPayLifePerm &&
+      !g.canPayLife p mv
+  if payLifeOnlyUnpayable then
+    throw s!"{(g.player p).name} can't pay {mv} life to cast {face.name} (CR 119.4)"
+  let freePerm? : Option PlayPermission :=
+    (g.paidResolutionOrigPerm? p card (face? := some face)).filter (·.withoutManaCost)
   let origPerm : Option PlayPermission :=
-    if isFree then some { player := p, withoutManaCost := true }
+    if isFree then
+      match freePerm? with
+      | some pm => some { pm with withoutManaCost := true, payLifeEqualManaValue := false, ignoreTiming := true }
+      | none => some { player := p, withoutManaCost := true, ignoreTiming := true }
     else
-      some ((g.paidResolutionOrigPerm? p card (face? := some face)).getD
-        { player := p, ignoreTiming := true })
+      some (rawPerm.getD { player := p, ignoreTiming := true })
   let lifeInstead := !isFree && origPerm.any (·.payLifeEqualManaValue)
   let forcedPerm :=
-    isFree || origPerm.any (fun pm =>
+    isFree || (hasPayLifePerm && !hasNonPayLifePerm) || origPerm.any (fun pm =>
       pm.withoutManaCost || pm.payLifeEqualManaValue || pm.prepareSource.isSome)
   let kwFace := { face with keywords := g.currentKeywords card }
   let canMorph :=
@@ -135,7 +151,8 @@ def castFreeCopy (g : Game) (p : PlayerId) (id : ObjectId) : Except String Game 
     caster := p, cost, payLife, spellId := newId, original := card
     originalSnapshot := origSnap, origPerm
     needsSacrificeOther := needsSacrifice
-    alternativeCost := altCostUsed, resolutionCast := true }
+    alternativeCost := altCostUsed, resolutionCast := true
+    maxCastManaValue? := some budget }
   let g' := g.beginResolutionCastTargets p prop
   return if g'.pending == .none && (g'.findObject? newId).any (·.zone == .stack) then
     g'.finishResolutionChoice
@@ -851,8 +868,8 @@ def answerResolutionChoice (g : Game) (p : PlayerId) (answer : ChoiceAnswer) : E
           (exclSelf && id == vehicleId) then
         throw s!"{g.name c} can't crew {vName}"
       pure c)
-    let total := crew.foldl (fun acc c => acc + (g.power c).toNat) 0
-    if total < n then throw s!"Total power {total} is less than {n}"
+    let total : Int := crew.foldl (fun acc c => acc + g.power c) 0
+    if total < Int.ofNat n then throw s!"Total power {total} is less than {n}"
     let outerCont? := g.pendingReplacement
     let openCont := g.proposalHadOpenContinuation
     let g0 := if outerCont?.isSome then g.change (.pendingReplacement none) else g
@@ -1529,7 +1546,8 @@ def answerResolutionChoice (g : Game) (p : PlayerId) (answer : ChoiceAnswer) : E
       .postCastCleanup (some (.copyCeaseToExist copyId)),
       .pending .none
     ]
-    let g := g.castAsPartOfResolution p copyId (callerCheckpoint := true) (withoutManaCost := isFree)
+    let g := g.castAsPartOfResolution p copyId (callerCheckpoint := true)
+      (withoutManaCost := isFree) (onlyExplicitPerm := true)
     if g.pending != .none then
       return g
     else if g.proposedSpell.isNone && g.postCastCleanup.isSome then
@@ -1784,7 +1802,7 @@ def answerResolutionChoice (g : Game) (p : PlayerId) (answer : ChoiceAnswer) : E
   | .moonstoneMayExile cardId, .accept =>
     match g.findObject? cardId with
     | some o =>
-      if o.zone != .graveyard p then throw s!"{g.name o} is no longer in your graveyard"
+      if !isDiscardableCard o || o.zone != .graveyard p then throw s!"{g.name o} is no longer in your graveyard"
       let oldId := o.id
       let (g, cause) := g.allocDelayedCause (some p)
       let (g, _) := g.move oldId .exile none (cause := some cause)
@@ -1988,11 +2006,22 @@ def answerResolutionChoice (g : Game) (p : PlayerId) (answer : ChoiceAnswer) : E
     let some o := g.findObject? id | throw "no such object"
     let rawFace := g.baseCard o
     let kwFace := { rawFace with keywords := g.currentKeywords o }
+    let perms := g.playPermissionsFor p o
+    let hasPayLifePerm := perms.any (·.payLifeEqualManaValue)
+    let hasNonPayLifePerm :=
+      perms.any (fun pm => !pm.payLifeEqualManaValue) ||
+        (o.zone == .exile && g.mayCastExiledBySource p o)
     let rawPerm :=
       if withoutPaying then none
       else g.paidResolutionOrigPerm? p o (face? := some rawFace)
+    let payLifeOnlyUnpayable :=
+      !withoutPaying && o.isCopy && rawPerm.isNone && hasPayLifePerm && !hasNonPayLifePerm &&
+        !g.canPayLife p (g.objectManaValue o)
+    if payLifeOnlyUnpayable then
+      throw s!"{(g.player p).name} can't pay {g.objectManaValue o} life to cast {rawFace.name} (CR 119.4)"
     let forcedPerm :=
       withoutPaying ||
+        (o.isCopy && hasPayLifePerm && !hasNonPayLifePerm) ||
         rawPerm.any (fun pm =>
           pm.withoutManaCost || pm.payLifeEqualManaValue || pm.prepareSource.isSome)
     let canMorph :=
@@ -2237,7 +2266,7 @@ def answerResolutionChoice (g : Game) (p : PlayerId) (answer : ChoiceAnswer) : E
   | .chooseTokenCopyObject ids .., .decline =>
     if ids.isEmpty then return g.finishResolutionChoice
     else throw "Choose one of the tied objects to copy"
-  | .chooseTokenCopyObject ids mods count tapped attacking attackingTarget extraCounters cause sourceId, ans =>
+  | .chooseTokenCopyObject ids mods count tapped attacking attackingTarget extraCounters cause sourceId attackTargetOptions, ans =>
     let chosen? : Option ObjectId :=
       match ans with
       | .objects #[oid] => if ids.contains oid then some oid else none
@@ -2250,6 +2279,7 @@ def answerResolutionChoice (g : Game) (p : PlayerId) (answer : ChoiceAnswer) : E
         g.createAndMarkTokensAttacking p (.copyOf (.target 0) mods) count tapped true
           (sourceId := sourceId) (cause := cause)
           (copyEnv := { controller := p, targetSlots := #[#[.permanent oid]] })
+          (extraCounters := extraCounters) (attackTargetOptions := attackTargetOptions)
       else
         match g.resolveCopyTokenForObject? oid mods with
         | none => g.logMsg "no token is created (CR 111.5 / 111.12)"
@@ -2614,18 +2644,33 @@ def defaultChoiceAction (g : Game) (p : PlayerId) (choice : ResolutionChoice) : 
           isCastableObject o &&
           (let rawFace := g.baseCard o
            let kwFace := { rawFace with keywords := g.currentKeywords o }
+           let perms := g.playPermissionsFor p o
+           let hasPayLifePerm := perms.any (·.payLifeEqualManaValue)
+           let hasNonPayLifePerm :=
+             perms.any (fun pm => !pm.payLifeEqualManaValue) ||
+               (o.zone == .exile && g.mayCastExiledBySource p o)
            let rawPerm :=
              if withoutPaying then none
              else g.paidResolutionOrigPerm? p o (face? := some rawFace)
+           let payLifeOnlyUnpayable :=
+             !withoutPaying && o.isCopy && rawPerm.isNone && hasPayLifePerm && !hasNonPayLifePerm &&
+               !g.canPayLife p (g.objectManaValue o)
+           let freePerm? : Option PlayPermission :=
+             (g.paidResolutionOrigPerm? p o (face? := some rawFace)).filter (·.withoutManaCost)
            let origPerm : Option PlayPermission :=
-             if withoutPaying then some { player := p, withoutManaCost := true, ignoreTiming := true }
+             if withoutPaying then
+               match freePerm? with
+               | some pm => some { pm with withoutManaCost := true, payLifeEqualManaValue := false, ignoreTiming := true }
+               | none => some { player := p, withoutManaCost := true, ignoreTiming := true }
              else some (rawPerm.getD { player := p, ignoreTiming := true })
            let forcedPerm :=
              withoutPaying ||
+               (o.isCopy && hasPayLifePerm && !hasNonPayLifePerm) ||
                rawPerm.any (fun pm =>
                  pm.withoutManaCost || pm.payLifeEqualManaValue || pm.prepareSource.isSome)
            let frontOk :=
-             maxMv?.all (fun mx => g.actualCastManaValue o rawFace ≤ mx) &&
+             !payLifeOnlyUnpayable &&
+               maxMv?.all (fun mx => g.actualCastManaValue o rawFace ≤ mx) &&
                hasTargets o rawFace &&
                (!origPerm.any (·.payLifeEqualManaValue) || g.canPayLife p (g.objectManaValue o)) &&
                g.canPaySpellCostFromSources p o
@@ -2660,7 +2705,8 @@ def defaultChoiceAction (g : Game) (p : PlayerId) (choice : ResolutionChoice) : 
              !forcedPerm &&
                match kwFace.morph, kwFace.impending, kwFace.kicker with
                | none, some (_, alt), none =>
-                 hasTargets o rawFace &&
+                 maxMv?.all (fun mx => g.actualCastManaValue o rawFace ≤ mx) &&
+                   hasTargets o rawFace &&
                    (let impFace := { rawFace with manaCost := alt }
                     let impPerm : Option PlayPermission :=
                       some ((g.paidResolutionOrigPerm? p o (face? := some impFace))

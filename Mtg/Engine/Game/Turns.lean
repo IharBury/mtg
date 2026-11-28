@@ -364,34 +364,37 @@ def discardCleanupIds (g : Game) (p : PlayerId) (ids : Array ObjectId)
     let id := ids[i]!
     let pl := g.player p
     if pl.hand.contains id then
-      let card := g.object! id
-      let name := g.name card
-      let owner := card.owner
-      let (g', _) := g.move id (.graveyard owner) none (verb := some .discard) (actor := some p)
-        (cause := some (.turnBased .cleanupDiscard))
-        (deferPlayFromExileLogs := deferPfe)
-      g := g'
-      if g.sbaPaused then
-        let rem := ids.extract (i + 1) ids.size
-        g := g.chainPendingReplacement
-          (.finishPostStep (.discardCleanupIds p rem (some (id, owner))
-            (if deferPfe then some loopFromIdx else none)))
-        return g
-      if (g.followMovedToZone? id (· == .graveyard owner)).isSome then
-        g := g.logMsg s!"{pl.name} discards {name} (cleanup)"
+      match g.findObject? id with
+      | some card =>
+        if isDiscardableCard card then
+          let name := g.name card
+          let owner := card.owner
+          let (g', _) := g.move id (.graveyard owner) none (verb := some .discard) (actor := some p)
+            (cause := some (.turnBased .cleanupDiscard))
+            (deferPlayFromExileLogs := deferPfe)
+          g := g'
+          if g.sbaPaused then
+            let rem := ids.extract (i + 1) ids.size
+            g := g.chainPendingReplacement
+              (.finishPostStep (.discardCleanupIds p rem (some (id, owner))
+                (if deferPfe then some loopFromIdx else none)))
+            return g
+          if (g.followMovedToZone? id (· == .graveyard owner)).isSome then
+            g := g.logMsg s!"{pl.name} discards {name} (cleanup)"
+      | none => pure ()
   return if deferPfe then emitExpiredPlayFromExileLogsLazy mkPreLoop g loopFromIdx else g
 
 /-- Discard down to maximum hand size (CR 514.1). This turn-based action does
 not use the stack; the engine discards from the back of the hand array. -/
 def discardToMaxHandSize (g : Game) : Game :=
-  let pl := g.player g.activePlayer
+  let handIds := g.discardableHandIds g.activePlayer
   let extra :=
     match g.effectiveMaxHandSize g.activePlayer with
-    | some maxHandSize => pl.hand.size - maxHandSize
+    | some maxHandSize => handIds.size - maxHandSize
     | none => 0
   if extra == 0 then g
   else
-    let ids := (pl.hand.extract (pl.hand.size - extra) pl.hand.size).reverse
+    let ids := (handIds.extract (handIds.size - extra) handIds.size).reverse
     g.withBatch (some (.turnBased .cleanupDiscard)) fun g =>
       g.discardCleanupIds g.activePlayer ids
 

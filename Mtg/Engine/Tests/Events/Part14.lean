@@ -237,6 +237,7 @@ private def replayOk48i1 (gs : Array Game) : Bool :=
         .pushContinuationFrame {},
         .pushOuterPendingReplacement (.seq closeOnly48 afterClose)
       ]).move firstGrp48Ids[0]! .exile none (cause := some testCause)
+        (suppressInteractive := true)
     gInv
   let gRepOuterLeaveInv :=
     mkPushedOuterRepauseInv
