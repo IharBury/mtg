@@ -1736,4 +1736,99 @@ def freeCloudAfterDeath : Game :=
     mentions (chooseTargetsPending gSlot1 p0) "choose the next \"target\" word (target player" &&
     mentions (chooseTargetsPending gShProp p0) "choose targets of this \"target\" word together"
 
+-- Library search rendering (CR 701.23a / 400.2 / 724.5):
+-- 1. Mandatory search displays the entire library (both eligible cards marked `*`
+--    and non-matching cards) to the searching player and omniscient view, while
+--    hiding library cards and eligible counts from opponents.
+#guard
+  let p0 : PlayerId := ⟨0⟩
+  let p1 : PlayerId := ⟨1⟩
+  let g0 := addToLibraryTop (addToLibraryTop (emptyHand (emptyLibrary afterDraw p0) p0) ragingGoblin p0) forest p0
+  let gSearch := g0.beginLibrarySearch p0 isForestCard "a Forest card" (.battlefield false)
+  let forestId := (gSearch.player p0).library[1]!
+  let goblinId := (gSearch.player p0).library[0]!
+  let selfBlock := (librarySearchBlock gSearch (some p0)).getD ""
+  let oppBlock := (librarySearchBlock gSearch (some p1)).getD ""
+  let selfSnap := snapshot gSearch (some p0)
+  let oppSnap := snapshot gSearch (some p1)
+  mentions selfBlock "CR 701.23a" &&
+    mentions selfBlock "library will be shuffled" &&
+    mentions selfBlock s!"* {forestId} Forest" &&
+    mentions selfBlock s!"  {goblinId} Raging Goblin" &&
+    !mentions selfBlock s!"* {goblinId}" &&
+    mentions selfSnap s!"* {forestId} Forest" &&
+    mentions selfSnap s!"  {goblinId} Raging Goblin" &&
+    mentions oppBlock "(hidden)" &&
+    !mentions oppBlock (toString forestId) &&
+    !mentions oppBlock "Basic Land" &&
+    !mentions oppBlock "Raging Goblin" &&
+    !mentions oppSnap "Raging Goblin" &&
+    mentions (header gSearch (some p1)) "searching library for a Forest card" &&
+    !mentions (header gSearch (some p1)) "1 card(s)"
+
+-- 2. A 0-match mandatory search on a non-empty library still displays every
+--    card in the library and instructs `decline` to finish and shuffle.
+#guard
+  let p0 : PlayerId := ⟨0⟩
+  let g0 := addToLibraryTop (addToLibraryTop (emptyHand (emptyLibrary afterDraw p0) p0) mountain p0) ragingGoblin p0
+  let gSearch := g0.beginLibrarySearch p0 isForestCard "a Forest card" (.battlefield false)
+  let block := (librarySearchBlock gSearch (some p0)).getD ""
+  mentions block "no matching cards" &&
+    mentions block "decline  finish searching" &&
+    mentions block "Mountain" &&
+    mentions block "Raging Goblin" &&
+    mentions (header gSearch (some p0)) "no matching cards"
+
+-- 3. Optional search prompts `accept` / `decline` WITHOUT revealing any library
+--    cards; declining does not shuffle; accepting reveals the entire library.
+#guard
+  let p0 : PlayerId := ⟨0⟩
+  let g0 := addToLibraryTop (addToLibraryTop (emptyHand (emptyLibrary afterDraw p0) p0) ragingGoblin p0) forest p0
+  let gOffer := g0.offerMaySearchBasics p0 1
+  let offerBlock := (librarySearchBlock gOffer (some p0)).getD ""
+  let offerSnap := snapshot gOffer (some p0)
+  let gAccept := mustApply gOffer p0 .accept
+  let acceptBlock := (librarySearchBlock gAccept (some p0)).getD ""
+  mentions offerBlock "accept" &&
+    mentions offerBlock "decline" &&
+    mentions offerBlock "library is not shuffled" &&
+    !mentions offerBlock "Forest" &&
+    !mentions offerBlock "Raging Goblin" &&
+    !mentions offerSnap "Raging Goblin" &&
+    mentions acceptBlock "Forest" &&
+    mentions acceptBlock "Raging Goblin" &&
+    mentions acceptBlock "library will be shuffled"
+
+-- 4. Multi-zone hand-and/or-library search hides the library until accepted;
+--    declining shows only hand matches without the library; accepting shows both.
+#guard
+  let p0 : PlayerId := ⟨0⟩
+  let g0 := addToHand (addToLibraryTop (emptyHand (emptyLibrary afterDraw p0) p0) ragingGoblin p0) grizzlyBears p0
+  let gOffer := g0.beginLibrarySearch p0 (·.isCreature) "a creature card"
+    .battlefieldFromHandOrLibrary (alsoHand := true)
+  let offerBlock := (librarySearchBlock gOffer (some p0)).getD ""
+  let gHandOnly := mustApply gOffer p0 .decline
+  let handBlock := (librarySearchBlock gHandOnly (some p0)).getD ""
+  let gBoth := mustApply gOffer p0 .accept
+  let bothBlock := (librarySearchBlock gBoth (some p0)).getD ""
+  mentions offerBlock "search only your hand (library is not shuffled)" &&
+    !mentions offerBlock "Raging Goblin" &&
+    mentions handBlock "Grizzly Bears" &&
+    mentions handBlock "library is not shuffled" &&
+    !mentions handBlock "Raging Goblin" &&
+    mentions bothBlock "Eligible in hand:" &&
+    mentions bothBlock "Grizzly Bears" &&
+    mentions bothBlock "Raging Goblin" &&
+    mentions bothBlock "library will be shuffled"
+
+-- 5. CR 724.5: a player controlling the searching player can see their library.
+#guard
+  let p0 : PlayerId := ⟨0⟩
+  let p1 : PlayerId := ⟨1⟩
+  let g0 := addToLibraryTop (emptyLibrary afterDraw p0) forest p0
+  let gCtrl := g0.setPlayerControl p1 p0
+  let gSearch := gCtrl.beginLibrarySearch p0 isForestCard "a Forest card" (.battlefield false)
+  canSeeSearch gSearch (some p1) p0 &&
+    mentions ((librarySearchBlock gSearch (some p1)).getD "") "Forest"
+
 end Mtg.Demo.RenderTests

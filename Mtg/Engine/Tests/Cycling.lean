@@ -76,8 +76,9 @@ def oliphauntCastReady : Game :=
   | some (.cast id) => (oliphauntCastReady.object! id).name == "Oliphaunt"
   | _ => false
 
-/-- No Mountain in the library: still discard and shuffle. -/
-def oliphauntCycleMiss : Game :=
+/-- No Mountain in the library: pauses to look at the entire library (CR 701.23a),
+then declining still discards and shuffles. -/
+def oliphauntCycleMissPending : Game :=
   let g := readyMain (emptyHand afterDraw ⟨0⟩)
   let g := withOnlyLibrary g ⟨0⟩ #[forest]
   let g := withRedMana (addToHand g oliphaunt ⟨0⟩) ⟨0⟩ 1
@@ -85,6 +86,11 @@ def oliphauntCycleMiss : Game :=
   let g := mustApply g ⟨0⟩ (.activate src.id 0)
   passBoth (mustApply g ⟨0⟩ .pay)
 
+def oliphauntCycleMiss : Game := applyIdle oliphauntCycleMissPending
+
+#guard match oliphauntCycleMissPending.pending with
+  | .resolutionChoice _ (.searchLibrary eligible ..) => eligible.isEmpty
+  | _ => false
 #guard oliphauntCycleMiss.log.any (fun s => mentions s "finds no Mountain card")
 #guard oliphauntCycleMiss.log.any (fun s => mentions s "shuffles their library")
 #guard (oliphauntCycleMiss.player ⟨0⟩).graveyard.any (fun id =>

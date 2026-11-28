@@ -320,23 +320,32 @@ def finishSearchAfterPlace (g : Game) (p : PlayerId) (fromId : Option ObjectId)
     | none => g.shuffleSearch p after
   | .battlefieldFromHandOrLibrary =>
     if fromLibrary then g.shuffleSearch p after else g
+  | .battlefieldFromHandOnly => g
   | _ => g.shuffleSearch p after
 
 /-- Send the chosen cards to `dest`, shuffle, then do `after`. An empty `ids`
-is "chooses not to find" (CR 701.23b). -/
+is "chooses not to find" (CR 701.23b), or "finds no ..." when `noneEligible`
+is set. -/
 def finishLibrarySearch (g : Game) (p : PlayerId) (ids : Array ObjectId)
-    (dest : SearchDest) (after : Option Instruction) (kind : String) : Game :=
+    (dest : SearchDest) (after : Option Instruction) (kind : String)
+    (noneEligible : Bool := false) : Game :=
   let allocSearchStepCause (g : Game) (source : Option ObjectId := none) : Game × EventCause :=
     match g.currentResolvingContext? with
     | some _ => g.allocDelayedCause (some p) source
     | none => (g, .gameRule .spellCast)
   let noun := searchNoun kind
   if ids.isEmpty then
-    let g := g.record (GameEvent.searched g.turnNumber p p #[] (cause := some (g.resolvingOrRuleCause p)))
-    let g := g.logMsg s!"{(g.player p).name} chooses not to find a {noun}"
+    let msg :=
+      if noneEligible then s!"{(g.player p).name} finds no {noun}"
+      else s!"{(g.player p).name} chooses not to find a {noun}"
     match dest with
-    | .handThenDiscardRandom => g.shuffleThen p (.discardRandom p)
-    | _ => g.shuffleSearch p after
+    | .battlefieldFromHandOnly => g.logMsg msg
+    | _ =>
+      let g := g.record (GameEvent.searched g.turnNumber p p #[] (cause := some (g.resolvingOrRuleCause p)))
+      let g := g.logMsg msg
+      match dest with
+      | .handThenDiscardRandom => g.shuffleThen p (.discardRandom p)
+      | _ => g.shuffleSearch p after
   else
     match dest with
     | .battlefield tapped =>
@@ -411,22 +420,28 @@ def finishLibrarySearch (g : Game) (p : PlayerId) (ids : Array ObjectId)
     | .battlefieldFromHandOrLibrary =>
       let libIds := ids.filter (fun id =>
         (g.findObject? id).any (·.zone == .library p))
-      let fromLibrary := !libIds.isEmpty
       let (g, cause) := allocSearchStepCause g
-      let g :=
-        if fromLibrary then
-          g.record (GameEvent.searched g.turnNumber p p libIds (cause := some cause))
-        else g
+      let g := g.record (GameEvent.searched g.turnNumber p p libIds (cause := some cause))
       let g := g.placeSearchedBatch p ids false (cause := some cause)
       if g.pending != .none then
         g.chainPendingReplacement
-          (.finishSearchAfterPlace p none dest after fromLibrary #[] (some cause))
+          (.finishSearchAfterPlace p none dest after true #[] (some cause))
       else
-        g.finishSearchAfterPlace p none dest after fromLibrary #[] (some cause)
+        g.finishSearchAfterPlace p none dest after true #[] (some cause)
+    | .battlefieldFromHandOnly =>
+      let (g, cause) := allocSearchStepCause g
+      let g := g.placeSearchedBatch p ids false (cause := some cause)
+      if g.pending != .none then
+        g.chainPendingReplacement
+          (.finishSearchAfterPlace p none dest after false #[] (some cause))
+      else
+        g.finishSearchAfterPlace p none dest after false #[] (some cause)
 
 /-- Search `p`'s library for up to `count` cards matching `pred` (CR 701.23).
-The player chooses which, or none (CR 701.23b). `optional` may skip the
-search entirely, and then the library is not shuffled. -/
+The player looks at all cards in the library (CR 701.23a) and chooses which
+matching cards to find, or none (CR 701.23b). `optional` (or a hand-and/or-library
+search) offers a choice to skip searching the library, in which case the library
+is not looked at or shuffled. -/
 def beginLibrarySearch (g : Game) (p : PlayerId) (pred : CardDef → Bool) (kind : String)
     (dest : SearchDest) (count : Nat := 1) (after : Option Instruction := none)
     (alsoHand : Bool := false) (optional : Bool := false) : Game :=
@@ -438,7 +453,10 @@ def beginLibrarySearch (g : Game) (p : PlayerId) (pred : CardDef → Bool) (kind
     if optional then
       g.beginResolutionChoice p (.maySearchLibrary eligible count dest after kind)
         s!"{pl.name} may search for {kind}"
-    else if eligible.isEmpty then
+    else if dest == .battlefieldFromHandOrLibrary then
+      g.beginResolutionChoice p (.maySearchLibrary eligible count dest after kind)
+        s!"{pl.name} may search their hand and/or library for {kind}"
+    else if eligible.isEmpty && pl.library.isEmpty then
       let g := g.record (GameEvent.searched g.turnNumber p p #[] (cause := some (g.resolvingOrRuleCause p)))
       let g := g.logMsg s!"{pl.name} finds no {searchNoun kind}"
       match dest with

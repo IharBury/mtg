@@ -364,3 +364,52 @@ def graveyardHas (g : Game) (name : String) : Bool :=
         g'.hasPriority ⟨1⟩
     | .error _ => false
 
+-- Interactive optional search: `decline` skips looking and does not shuffle;
+-- `accept` reveals the full library, then `choose <id>` (or `decline`) shuffles.
+#guard
+  let p0 : PlayerId := ⟨0⟩
+  let g0 := Tests.addToLibraryTop (Tests.addToLibraryTop (Tests.emptyLibrary Tests.afterDraw p0)
+    ragingGoblin p0) forest p0
+  let offered := g0.offerMaySearchBasics p0 1
+  let beforeLog := offered.log.size
+  match applyInteractiveAsActor offered "decline" [] with
+  | .error _ => false
+  | .ok gDeclined =>
+    gDeclined.pending == .none &&
+      !(gDeclined.log.extract beforeLog gDeclined.log.size).any (fun s => Tests.mentions s "shuffles") &&
+      match applyInteractiveAsActor offered "accept" [] with
+      | .error _ => false
+      | .ok gAccepted =>
+        let fid := (gAccepted.player p0).library[1]!
+        let gid := (gAccepted.player p0).library[0]!
+        let block := (librarySearchBlock gAccepted (some p0)).getD ""
+        Tests.mentions block "Forest" && Tests.mentions block "Raging Goblin" &&
+          (match applyInteractiveAsActor gAccepted "choose" [toString gid] with
+           | .error _ => true
+           | .ok _ => false) &&
+          (match applyInteractiveAsActor gAccepted "choose" [toString fid] with
+           | .error _ => false
+           | .ok gChosen =>
+             gChosen.battlefield.any (fun o => o.name == "Forest" && o.status.tapped) &&
+               gChosen.log.any (fun s => Tests.mentions s "shuffles their library"))
+
+-- Interactive 0-match mandatory search: pauses with full library visible,
+-- rejects choosing a non-matching card, and shuffles on `decline`.
+#guard
+  let p0 : PlayerId := ⟨0⟩
+  let g0 := Tests.addToLibraryTop (Tests.addToLibraryTop (Tests.emptyLibrary Tests.afterDraw p0)
+    mountain p0) ragingGoblin p0
+  let offered := g0.beginLibrarySearch p0 isForestCard "a Forest card" (.battlefield false)
+  let gid := (offered.player p0).library[1]!
+  let block := (librarySearchBlock offered (some p0)).getD ""
+  Tests.mentions block "Mountain" && Tests.mentions block "Raging Goblin" &&
+    (match applyInteractiveAsActor offered "choose" [toString gid] with
+     | .error _ => true
+     | .ok _ => false) &&
+    (match applyInteractiveAsActor offered "decline" [] with
+     | .error _ => false
+     | .ok gDone =>
+       gDone.log.any (fun s => Tests.mentions s "finds no Forest card") &&
+         gDone.log.any (fun s => Tests.mentions s "shuffles their library"))
+
+

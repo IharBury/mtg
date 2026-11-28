@@ -1919,19 +1919,20 @@ shuffles; Old Thrush's optional search does not shuffle when declined. -/
   !(namedPermanent g "Forest").status.tapped &&
     g.log.any (fun s => mentions s "beholds a Elf")
 
-/- Last Light shuffles only when the Dragon comes from the library. -/
+/- Last Light shuffles only when the library is searched. -/
 #guard
   let g0 := addToHand afterDraw smaugWickedWorm me
   let n := g0.log.size
   let g := g0.beginLibrarySearch me (fun c => c.hasSubtype .dragon) "a Dragon card"
     .battlefieldFromHandOrLibrary (alsoHand := true)
+  let g := mustApply g me .decline
   let g := mustApply g me (.choosePermanents #[(handObj g me "Smaug, Wicked Worm").id])
   onBattlefield g "Smaug, Wicked Worm" && !shuffledSince n g
 #guard
   let g0 := onlyLib afterDraw #[smaugWickedWorm]
   let n := g0.log.size
-  let g := applyIdle (g0.beginLibrarySearch me (fun c => c.hasSubtype .dragon) "a Dragon card"
-    .battlefieldFromHandOrLibrary (alsoHand := true))
+  let g := applyIdle (applyIdle (g0.beginLibrarySearch me (fun c => c.hasSubtype .dragon) "a Dragon card"
+    .battlefieldFromHandOrLibrary (alsoHand := true)))
   onBattlefield g "Smaug, Wicked Worm" && shuffledSince n g
 
 /- Outside the declare blockers step, sneak can't be used. -/

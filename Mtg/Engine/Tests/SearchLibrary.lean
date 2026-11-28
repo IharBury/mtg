@@ -134,11 +134,21 @@ def searchDragon (tapped : Bool := false) : Effect :=
 def stepEffect (g : Game) (e : Effect) (sourceId : Option ObjectId := none) : Game :=
   g.applyTriggeredAbility caster (TriggeredAbility.mkTrigger .thisEnters e) sourceId #[]
 
-/-- Answer an optional search, then take the first eligible card. -/
+/-- Answer an optional or multi-zone search, then take the first eligible card
+(or decline if none are eligible). For hand-and/or-library searches, declines
+searching the library when a matching card is already in hand. -/
 def takeSearch (g : Game) : Game :=
   match g.pending, g.actor with
-  | .resolutionChoice _ (.maySearchLibrary eligible ..), some p =>
-    if eligible.isEmpty then mustApply g p .decline
+  | .resolutionChoice _ (.maySearchLibrary eligible _ dest ..), some p =>
+    let handElig := eligible.filter (fun id => (g.findObject? id).any (·.zone == .hand p))
+    if dest == .battlefieldFromHandOrLibrary && !handElig.isEmpty then
+      let g := mustApply g p .decline
+      match g.pending, g.actor with
+      | .resolutionChoice _ (.searchLibrary ids n ..), some q =>
+        if ids.isEmpty then mustApply g q .decline
+        else mustApply g q (.choosePermanents (ids.extract 0 n))
+      | _, _ => g
+    else if eligible.isEmpty then mustApply g p .decline
     else
       let g := mustApply g p .accept
       match g.pending, g.actor with
@@ -168,7 +178,8 @@ def withQuest (n : Nat) : Game :=
 
 /- A Forest enters untapped, without summoning sickness, and without
 spending a land play. A Mountain stays in the library. The library is
-shuffled. An empty library finds nothing and still shuffles. -/
+shuffled. A non-empty library with no matching cards still pauses so the
+player can look at the entire library (CR 701.23a), then shuffles on decline. -/
 #guard
   let g0 := onlyLibrary (emptyHand afterDraw caster) caster [mountain, forest]
   let played := g0.loggedLandsPlayed caster
@@ -193,9 +204,12 @@ shuffled. An empty library finds nothing and still shuffles. -/
 #guard
   let g0 := onlyLibrary (emptyHand afterDraw caster) caster [mountain]
   let before := g0.log.size
-  let g := stepEffect g0 Effect.triggerSearchForest
-  g.pending == .none && !onBattlefield g "Search Mountain" &&
-    inLibrary g caster "Search Mountain" && shuffledSince before g
+  let offered := stepEffect g0 Effect.triggerSearchForest
+  let g := declineSearch offered
+  (match offered.pending with | .resolutionChoice _ (.searchLibrary eligible ..) => eligible.isEmpty | _ => false) &&
+    g.pending == .none && !onBattlefield g "Search Mountain" &&
+    inLibrary g caster "Search Mountain" && shuffledSince before g &&
+    logContains g "finds no Forest card"
 
 /- Failing to find still shuffles. The Forest stays in the library. -/
 #guard
@@ -206,7 +220,8 @@ shuffled. An empty library finds nothing and still shuffles. -/
     shuffledSince before g
 
 /- A basic land is revealed and put into hand. A nonbasic Forest is not
-a basic land, so that search finds nothing and shuffles. -/
+a basic land, so searching pauses with no eligible cards (CR 701.23a),
+then declining finds nothing and shuffles. -/
 #guard
   let g0 := onlyLibrary (emptyHand afterDraw caster) caster [forest, mountain]
   let before := g0.log.size
@@ -218,12 +233,17 @@ a basic land, so that search finds nothing and shuffles. -/
 #guard
   let g0 := onlyLibrary (emptyHand afterDraw caster) caster [canopy]
   let before := g0.log.size
-  let g := stepEffect g0 Effect.triggerSearchBasicLandToHand
-  g.pending == .none && inLibrary g caster "Search Canopy" &&
-    !inHand g caster "Search Canopy" && shuffledSince before g
+  let offered := stepEffect g0 Effect.triggerSearchBasicLandToHand
+  let g := declineSearch offered
+  (match offered.pending with | .resolutionChoice _ (.searchLibrary eligible ..) => eligible.isEmpty | _ => false) &&
+    g.pending == .none && inLibrary g caster "Search Canopy" &&
+    !inHand g caster "Search Canopy" && shuffledSince before g &&
+    logContains g "finds no basic land card"
 
 /- You may put a basic land on top. Declining does not shuffle. Accepting
-an empty library finds nothing and does shuffle. -/
+with a non-empty library pauses to look at the entire library even when no
+basic land is present, and shuffles on decline. Accepting an empty library
+finds nothing and does shuffle. -/
 #guard
   let g0 := onlyLibrary (emptyHand afterDraw caster) caster [forest, mountain]
   let found := (g0.player caster).library[0]!
@@ -244,16 +264,25 @@ an empty library finds nothing and does shuffle. -/
     logContains g "doesn't search their library"
 
 #guard
+  let g0 := onlyLibrary (emptyHand afterDraw caster) caster [canopy]
+  let before := g0.log.size
+  let offered := stepEffect g0 searchBasicOnTop
+  let looking := mustApply offered caster .accept
+  let g := declineSearch looking
+  (match looking.pending with | .resolutionChoice _ (.searchLibrary eligible ..) => eligible.isEmpty | _ => false) &&
+    g.pending == .none && shuffledSince before g &&
+    logContains g "finds no basic land card"
+
+#guard
   let g0 := onlyLibrary (emptyHand afterDraw caster) caster []
   let before := g0.log.size
   let offered := stepEffect g0 searchBasicOnTop
   let g := mustApply offered caster .accept
   g.pending == .none && shuffledSince before g
 
-/- A Dragon from hand enters and the library is not shuffled. A Dragon
-from the library does shuffle. A Drake, and a Dragon another player has,
-are not found. Choosing not to find still shuffles. An empty hand and
-library still shuffles. -/
+/- Hand-and/or-library search: declining the library search looks only at hand
+and does not shuffle; accepting looks at the entire library and always shuffles
+afterward (even if the chosen card came from hand or nothing was found). -/
 #guard
   let g0 := putInHand (onlyLibrary (emptyHand afterDraw caster) caster [drake]) dragon caster
   let before := g0.log.size
@@ -277,30 +306,43 @@ library still shuffles. -/
   let g0 := putInHand (onlyLibrary (emptyHand afterDraw caster) caster [dragon])
     handDragon caster
   let libId := (g0.player caster).library.back!
+  let handId := (g0.player caster).hand.back!
   let before := g0.log.size
   let offered := stepEffect g0 (searchDragon)
-  let fromHand := takeSearch offered
-  let fromLib := mustApply offered caster (.choosePermanents #[libId])
-  onBattlefield fromHand "Hand Dragon" && inLibrary fromHand caster "Search Dragon" &&
-    !shuffledSince before fromHand &&
+  let fromHandOnly := takeSearch offered
+  let searchingBoth := mustApply offered caster .accept
+  let fromLib := mustApply searchingBoth caster (.choosePermanents #[libId])
+  let fromHandAfterLibSearch := mustApply searchingBoth caster (.choosePermanents #[handId])
+  onBattlefield fromHandOnly "Hand Dragon" && inLibrary fromHandOnly caster "Search Dragon" &&
+    !shuffledSince before fromHandOnly &&
     onBattlefield fromLib "Search Dragon" && inHand fromLib caster "Hand Dragon" &&
-    shuffledSince before fromLib
+    shuffledSince before fromLib &&
+    onBattlefield fromHandAfterLibSearch "Hand Dragon" &&
+    inLibrary fromHandAfterLibSearch caster "Search Dragon" &&
+    shuffledSince before fromHandAfterLibSearch
 
 #guard
   let g0 := putInHand (onlyLibrary (emptyHand afterDraw caster) caster []) dragon opp
   let g0 := onlyLibrary g0 opp [dragon]
   let before := g0.log.size
-  let g := stepEffect g0 (searchDragon)
-  g.pending == .none && !onBattlefield g "Search Dragon" &&
-    inHand g opp "Search Dragon" && inLibrary g opp "Search Dragon" &&
-    shuffledSince before g
+  let offered := stepEffect g0 (searchDragon)
+  let gDecline := declineSearch offered
+  let gAccept := mustApply offered caster .accept
+  gDecline.pending == .none && !shuffledSince before gDecline &&
+    gAccept.pending == .none && !onBattlefield gAccept "Search Dragon" &&
+    inHand gAccept opp "Search Dragon" && inLibrary gAccept opp "Search Dragon" &&
+    shuffledSince before gAccept
 
 #guard
   let g0 := onlyLibrary (emptyHand afterDraw caster) caster [dragon]
   let before := g0.log.size
-  let g := declineSearch (stepEffect g0 (searchDragon))
-  !onBattlefield g "Search Dragon" && inLibrary g caster "Search Dragon" &&
-    shuffledSince before g
+  let offered := stepEffect g0 (searchDragon)
+  let gSkip := declineSearch offered
+  let gFail := declineSearch (mustApply offered caster .accept)
+  !onBattlefield gSkip "Search Dragon" && inLibrary gSkip caster "Search Dragon" &&
+    !shuffledSince before gSkip &&
+    !onBattlefield gFail "Search Dragon" && inLibrary gFail caster "Search Dragon" &&
+    shuffledSince before gFail
 
 /- Six quest counters sacrifice the source and search. Fewer than six
 do not. A missing source does not search. -/
