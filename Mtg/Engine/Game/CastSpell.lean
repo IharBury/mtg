@@ -166,9 +166,16 @@ def castSpell (g : Game) (p : PlayerId) (id : ObjectId) (asAdventure : Bool := f
   | none => pure ()
   let fromGraveyard := card.zone == .graveyard card.owner
   let hadFlashbackPerm := fromGraveyard && beamMeUpCost.isNone && g.flashbackUntilEot card
-  let isFlashbackCast := fromGraveyard && beamMeUpCost.isNone && (kwFace.flashback.isSome || hadFlashbackPerm)
-  if fromGraveyard && !isFlashbackCast && beamMeUpCost.isNone &&
-      !g.controlsStaticPlayFromZone p card .graveyard then
+  let hasPlayableFb :=
+    kwFace.flashback.any (fun mc => !mc.symbols.isEmpty) ||
+      (hadFlashbackPerm && !rawFace.manaCost.symbols.isEmpty)
+  let hasStaticGy := fromGraveyard && g.controlsStaticPlayFromZone p card .graveyard
+  let isFlashbackCast :=
+    fromGraveyard && beamMeUpCost.isNone &&
+      (hasPlayableFb || ((kwFace.flashback.isSome || hadFlashbackPerm) && !hasStaticGy))
+  if isFlashbackCast && !hasPlayableFb then
+    throw s!"{rawFace.name}'s flashback cost is unpayable (CR 118.6 / 702.34a)"
+  if fromGraveyard && !isFlashbackCast && beamMeUpCost.isNone && !hasStaticGy then
     throw s!"Cast {rawFace.name} from your graveyard with its beam me up cost (CR 702.196a)"
   if (sneakCost.isSome || beamMeUpCost.isSome) &&
       ((sneakCost.isSome && beamMeUpCost.isSome) || isFlashbackCast ||
@@ -223,7 +230,7 @@ def castSpell (g : Game) (p : PlayerId) (id : ObjectId) (asAdventure : Bool := f
   let some spellObj := (g.findObject? newId).filter (·.zone == .stack)
     | throw s!"{original.printed.name} cannot be moved to the stack"
   let g :=
-    if hadFlashbackPerm then
+    if hadFlashbackPerm && isFlashbackCast then
       g.createEffect (.flashbackUntilEot newId) (cause := some (.gameRule .spellCast))
     else g
   -- CR 601.2a / 601.2f: the total cost is determined after the spell is on

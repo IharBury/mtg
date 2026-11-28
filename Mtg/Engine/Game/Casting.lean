@@ -255,12 +255,15 @@ def canCastFrontFace (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
   let kwFace := { rawFace with keywords := g.currentKeywords o }
   let fromGraveyard := o.zone == .graveyard o.owner
   let hadFlashbackPerm := fromGraveyard && g.flashbackUntilEot o
-  let isFlashbackCast := fromGraveyard && (kwFace.flashback.isSome || hadFlashbackPerm)
+  let hasPlayableFb :=
+    kwFace.flashback.any (fun mc => !mc.symbols.isEmpty) ||
+      (hadFlashbackPerm && !rawFace.manaCost.symbols.isEmpty)
+  let isFlashbackCast := fromGraveyard && hasPlayableFb
   let perms := g.playPermissionsFor p o
   !g.isLand o && !g.splitSecondOnStack && !g.combatLocksNonManaAbilities &&
   !g.opponentsCantCastOnActiveTurn p && !g.spellNameForbidden (g.name o) &&
   !g.cantCastSpellsThisTurn p &&
-  (!fromGraveyard || isFlashbackCast || g.controlsStaticPlayFromZone p o .graveyard || !perms.isEmpty) &&
+  (!fromGraveyard || isFlashbackCast || g.controlsStaticPlayFromZone p o .graveyard) &&
   (o.zone != .library p || g.isCreature o) &&
   g.mayPlay p o &&
   g.graveyardCastThresholdMet p o.id rawFace &&
@@ -471,7 +474,14 @@ def canCastAndPayImpending (g : Game) (p : PlayerId) (o : GameObject)
   match kwFace.morph, kwFace.impending, kwFace.kicker with
   | none, some (_, alt), none =>
     let fromGraveyard := o.zone == .graveyard o.owner
-    let isFlashbackCast := fromGraveyard && (kwFace.flashback.isSome || g.flashbackUntilEot o)
+    let hadFlashbackPerm := fromGraveyard && g.flashbackUntilEot o
+    let hasPlayableFb :=
+      kwFace.flashback.any (fun mc => !mc.symbols.isEmpty) ||
+        (hadFlashbackPerm && !bc.manaCost.symbols.isEmpty)
+    let isFlashbackCast :=
+      fromGraveyard &&
+        (hasPlayableFb || ((kwFace.flashback.isSome || hadFlashbackPerm) &&
+          !g.controlsStaticPlayFromZone p o .graveyard))
     let preparedBlocksImpending :=
       o.zone == .exile &&
         ((g.playPermissionFor? p o (face? := some bc)).bind (·.prepareSource)).isSome
@@ -741,7 +751,10 @@ def canCastAdventure (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
     let face := adv.toCardDef
     let fromGraveyard := o.zone == .graveyard o.owner
     let hadFlashbackPerm := fromGraveyard && g.flashbackUntilEot o
-    let isFlashbackCast := fromGraveyard && (face.flashback.isSome || hadFlashbackPerm)
+    let hasPlayableFb :=
+      face.flashback.any (fun mc => !mc.symbols.isEmpty) ||
+        (hadFlashbackPerm && !face.manaCost.symbols.isEmpty)
+    let isFlashbackCast := fromGraveyard && hasPlayableFb
     let perms := g.playPermissionsFor p o
     let advPerms := perms.filter (!·.fromAdventure)
     !g.splitSecondOnStack &&
@@ -750,6 +763,7 @@ def canCastAdventure (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
     !g.spellNameForbidden face.name &&
     !g.cantCastSpellsThisTurn p &&
     !g.adventureExileForbidsRecast o (some p) &&
+    (!fromGraveyard || isFlashbackCast || g.controlsStaticPlayFromZone p o .graveyard) &&
     -- CR 601.3e / 716.3a: the Adventure's own (Instant / Sorcery) characteristics decide
     -- whether a creature-only library-top permission applies.
     (o.zone != .library p || face.isCreature) &&

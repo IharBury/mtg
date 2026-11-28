@@ -111,6 +111,52 @@ private def replayOk62i1 (gs : Array Game) : Bool :=
     (gWrongPrioGone.change (.pushContinuationFrame {
       outerPendingReplacements := #[.logMessage "popped-tail-restore-prio"]
     })).resumePendingReplacement poppedRestorePr
+  -- PR #726 review (Comment 1): `poppedTail? = some tailSeq` with a settling non-priority outer
+  -- frame (`.closeBatch` that opens a trigger-target prompt) still appends `.receivePriority casterTarget`
+  -- when `needsIdlePriority` is true, and when `needsIdlePriority` is false does NOT rewrite to
+  -- `.finishResolutionChoice` (no spurious active-player grant); meanwhile `anyContinuationGrantsPriority`
+  -- walks surviving outer `.receivePriority p2` after reversal!
+  let etbTrigDef : CardDef := {
+    name := "P62i1 EtbTargeter", types := #[.enchantment]
+    triggeredAbilities := #[{
+      pattern := TriggerPattern.permanentEnters .anyObject
+      effect := Effect.dealDamage 1
+    }]
+  }
+  let mkSettlingOuterBase (withIdle : Bool) : Game :=
+    let g0 := addPermanent gNonAct0 etbTrigDef p0 p0
+    let bStart := g0.events.size
+    let bId : BatchId := ⟨g0.nextBatchId⟩
+    let g1 := g0.change (.pauseBatch bId (some testCause) g0.objects g0.players g0.activeEffects g0.pending g0.stack)
+    let g2 := (g1.createOneToken p0 bear (cause := some testCause)).1
+    let g3 := g2.change (.pushContinuationFrame {
+      pendingReplacement := if withIdle then some (.logMessage "orig-consumed") else none
+      outerPendingReplacements := #[.closeBatch bId bStart]
+    })
+    let gProp := mustApply g3 p1 (.cast (g3.player p1).hand.back!)
+    let spId := gProp.proposedSpell.get!.spellId
+    let gMid :=
+      if withIdle then
+        (gProp.change (.pendingReplacement none)).change (.priority p0)
+      else
+        gProp.change (.priority p0)
+    let gGone :=
+      ((gMid.change (.pending .none)).move spId (.graveyard p1) none (cause := some testCause)).1
+    gGone.change (.pushOuterPendingReplacement (.logMessage "popped-tail-settling-outer"))
+  let gPoppedIdleSettlingOuter := mkSettlingOuterBase true
+  let gPoppedNoIdleSettlingOuter := mkSettlingOuterBase false
+  let gPoppedSurvivingOuterGrant :=
+    let g0 := gNonAct0.change (.pushContinuationFrame {
+      outerPendingReplacements := #[.receivePriority p2]
+    })
+    let gProp := mustApply g0 p1 (.cast (g0.player p1).hand.back!)
+    let spId := gProp.proposedSpell.get!.spellId
+    let gGone :=
+      (((gProp.change (.priority p0)).change (.pending .none)).move spId (.graveyard p1) none
+        (cause := some testCause)).1
+    (gGone.change (.pushOuterPendingReplacement (.logMessage "popped-tail-survive-outer"))).change
+      (.pendingReplacement (some poppedRestorePr))
+  let gPoppedIdleSettlingRun := gPoppedIdleSettlingOuter.resumePendingReplacement poppedRestorePr
   let probeRestoreFixOk :=
     mustHold62i1 "1b_noneSettles" (gOuterSettlesNone.continuationSettlesControlFlow false nonPoppedRestorePr) &&
     mustHold62i1 "1b_noneGrants" (gOuterSettlesNone.continuationGrantsPriority false nonPoppedRestorePr) &&
@@ -124,7 +170,17 @@ private def replayOk62i1 (gs : Array Game) : Bool :=
     mustHold62i1 "1b_idleDone" (gPoppedIdleDone.proposedSpell.isNone && gPoppedIdleDone.priority == p1 &&
       gPoppedIdleDone.log.contains "popped-tail-idle" && idlePrioEvs.size == 1) &&
     mustHold62i1 "1b_wrongPrio" (gPoppedWrongPrio.proposedSpell.isNone && gPoppedWrongPrio.priority == p1 &&
-      gPoppedWrongPrio.log.contains "popped-tail-restore-prio")
+      gPoppedWrongPrio.log.contains "popped-tail-restore-prio") &&
+    mustHold62i1 "1b_idleSettlingOuterRun" (gPoppedIdleSettlingRun.proposedSpell.isNone &&
+      gPoppedIdleSettlingRun.pending == .chooseTargets p0 &&
+      gPoppedIdleSettlingRun.pendingPriority == some p1 &&
+      gPoppedIdleSettlingOuter.continuationSettlesControlFlow false poppedRestorePr) &&
+    mustHold62i1 "1b_noIdleNoSpuriousFc"
+      (!gPoppedNoIdleSettlingOuter.continuationGrantsPriority false poppedRestorePr &&
+        gPoppedNoIdleSettlingOuter.priorityRecipientOfContinuation? false poppedRestorePr == none) &&
+    mustHold62i1 "1b_survivingOuterGrant"
+      (gPoppedSurvivingOuterGrant.anyContinuationGrantsPriority &&
+        gPoppedSurvivingOuterGrant.firstContinuationPriorityGrant? == some (some p2))
 
   -- 1c. `.restorePending` & `.leavePlayersWhoLost` `.paused` `.chooseReplacement` priority-grant probes:
   --     `continuationGrantsPriority`, `priorityRecipientOfContinuation?`, `firstPriorityGrantRecipient?`
@@ -162,6 +218,37 @@ private def replayOk62i1 (gs : Array Game) : Bool :=
     gNestedOrphaned.resumePendingReplacement (.seq (.receivePriority p2) (.logMessage "p62-drop-orph-tail"))
   let gOrphWard :=
     gNestedOrphaned.resumePendingReplacement (.seq .afterWardResolved (.logMessage "p62-drop-orph-tail"))
+  -- PR #726 review (Comment 2): when an orphaned proposal still has queued continuations that
+  -- pause on `.chooseReplacement` (for `.finishResolutionChoice`/`.receivePriority`) or any
+  -- queued outer frame (for `.afterWardResolved`), `advanceProbeOnResumeCore` must NOT prematurely
+  -- reverse and drop the `.seq` tail!
+  let gOrphReplBase :=
+    let g0 := addPermanent (addPermanent gNestedOrphaned leyADef p0 p0) leyBDef p0 p0
+    let rA := (g0.permanentsOf p0).find? (·.name == leyADef.name) |>.get!.id
+    let rB := (g0.permanentsOf p0).find? (·.name == leyBDef.name) |>.get!.id
+    let ridA : ReplacementId := { kind := .addNoncombatDamage, object := some rA }
+    let ridB : ReplacementId := { kind := .multiplyDamage, object := some rB }
+    let g1 :=
+      (g0.createEffect (.replacement {
+          id := ridA, source := some rA,
+          controller := some p0, affectedPlayer := p0, kind := .addNoncombatDamage none 1 })
+        (cause := some testCause)).createEffect (.replacement {
+          id := ridB, source := some rB,
+          controller := some p0, affectedPlayer := p0, kind := .multiplyDamage none 2 })
+        (cause := some testCause)
+    (g1, ridA, ridB)
+  let (gOrphReplSetup, orphRidA, orphRidB) := gOrphReplBase
+  let orphOpenRepl : PendingReplacement :=
+    .restorePending (.chooseReplacement p0 #[orphRidA, orphRidB]) false
+  let gOrphReplPaused :=
+    gOrphReplSetup.change (.pushContinuationFrame { pendingReplacement := some orphOpenRepl })
+  let orphFcSeqTail : PendingReplacement := .seq .finishResolutionChoice (.receivePriority p2)
+  let gOrphFcPausedRun := gOrphReplPaused.resumePendingReplacement orphFcSeqTail
+  let gOrphFcAfterAns := mustApply gOrphFcPausedRun p0 (.chooseReplacement orphRidA)
+  let gOrphWardQueued :=
+    gOrphReplSetup.change (.pushContinuationFrame { outerPendingReplacements := #[orphOpenRepl] })
+  let orphWardSeqTail : PendingReplacement := .seq .afterWardResolved (.receivePriority p2)
+  let gOrphWardQueuedRun := gOrphWardQueued.resumePendingReplacement orphWardSeqTail
   -- Post-`.leavePlayersWhoLost` reversal under nested mana checkpoint: `p1` has an active
   -- nested mana checkpoint and empty hand while `p2` leaves; `.leavePlayersWhoLost` delegates
   -- via `.restorePending .none true` -> `.finishPostStep (.resumeProposalCostAfterLeave p1 (.discardForAdditionalCost p1))`,
@@ -179,6 +266,16 @@ private def replayOk62i1 (gs : Array Game) : Bool :=
     mustHold62i1 "1d_orphFc" (gOrphFc.proposedSpell.isNone && !gOrphFc.log.contains "p62-drop-orph-tail") &&
     mustHold62i1 "1d_orphPrio" (gOrphPrio.proposedSpell.isNone && !gOrphPrio.log.contains "p62-drop-orph-tail") &&
     mustHold62i1 "1d_orphWard" (gOrphWard.proposedSpell.isNone && !gOrphWard.log.contains "p62-drop-orph-tail") &&
+    mustHold62i1 "1d_orphFcDrainPause"
+      (gOrphFcPausedRun.proposedSpell.isSome &&
+        (match gOrphFcPausedRun.pending with | .chooseReplacement .. => true | _ => false) &&
+        gOrphFcAfterAns.proposedSpell.isNone && gOrphFcAfterAns.priority == p2 &&
+        gOrphReplPaused.continuationGrantsPriority false orphFcSeqTail &&
+        gOrphReplPaused.priorityRecipientOfContinuation? false orphFcSeqTail == some p2) &&
+    mustHold62i1 "1d_orphWardQueuedTail"
+      (gOrphWardQueuedRun.proposedSpell.isSome &&
+        (match gOrphWardQueuedRun.pending with | .chooseReplacement .. => true | _ => false) &&
+        gOrphWardQueued.continuationGrantsPriority false orphWardSeqTail) &&
     mustHold62i1 "1d_postLeave" (gNestedDiscard.hasActiveManaProposalCheckpoint &&
       gPostLeaveRev.proposedSpell.isNone && !gPostLeaveRev.log.contains "p62-drop-post-leave")
 
@@ -317,7 +414,8 @@ private def replayOk62i1 (gs : Array Game) : Bool :=
   mustHold62i1 "1f_costFixes" costFixesOk &&
   mustHold62i1 "1.replay"
     (replayOk62i1 #[gChainedLiveProp, gChainedLiveFc, gPoppedIdleDone, gPoppedWrongPrio,
-      gOrphFc, gOrphPrio, gOrphWard, gPostLeaveRev, gDefExRes, gTwFinishRev,
+      gPoppedIdleSettlingRun, gOrphFc, gOrphPrio, gOrphWard, gOrphFcPausedRun,
+      gOrphWardQueuedRun, gPostLeaveRev, gDefExRes, gTwFinishRev,
       gCrewPosOnly, gBmuResumed])
 
 end Phase62Item1EventAlignment
@@ -1014,6 +1112,29 @@ private def replayOk62i4 (gs : Array Game) : Bool :=
   let gNoMc0 := insertObject g0 noMcFreeDef p0 (.graveyard p0)
   let noMcId := (gNoMc0.player p0).graveyard.back!
   let gNoMcFb := gNoMc0.createEffect (ContinuousEffectSpec.flashbackUntilEot noMcId) (cause := some testCause)
+  let thaliaTaxDef : CardDef := {
+    name := "P62i4 ThaliaTax", types := #[.enchantment]
+    staticAbilities := #[
+      .costModifier none (.spells .any .anyObject) (.increaseGeneric (.const 1))
+    ]
+  }
+  let gyStaticPlayDef : CardDef := {
+    name := "P62i4 GyPlayLord", types := #[.enchantment]
+    staticAbilities := #[
+      .ruleModifying none (.play (.mayPlayFrom .you .graveyard (.hasType .sorcery) false))
+    ]
+  }
+  let gNoMcFbTax := addPermanent gNoMcFb thaliaTaxDef p0 p0
+  let noMcCastErr :=
+    match gNoMcFb.apply p0 (.cast noMcId) with
+    | .error _ => true
+    | .ok _ => false
+  let noMcTaxCastErr :=
+    match gNoMcFbTax.apply p0 (.cast noMcId) with
+    | .error _ => true
+    | .ok _ => false
+  let gNoMcStaticGyTax := addPermanent gNoMcFbTax gyStaticPlayDef p0 p0
+  let gNoMcStaticGyProp := mustApply gNoMcStaticGyTax p0 (.cast noMcId)
   -- Kicking a Beam Me Up spell preserves Beam Me Up mana cost `{1}` + kicker `{2}` = `{3}` (NOT raw face `{5}` + `{2}`)!
   let kickBmuDef : CardDef := {
     name := "P62i4 KickBmu", manaCost := ManaCost.ofGeneric 5, types := #[.sorcery]
@@ -1040,6 +1161,12 @@ private def replayOk62i4 (gs : Array Game) : Bool :=
   let gABmuGen := mustApply gABmuProp p0 (.chooseAdditionalCost true)
   let fbAndBmuCostOk :=
     mustHold62i4 "4a_noMcEmpty" (gNoMcFb.playManaCost (gNoMcFb.object! noMcId) noMcFreeDef == ManaCost.empty) &&
+    mustHold62i4 "4a_noMcFbBlocked"
+      (!gNoMcFb.mayPlayFromGraveyard p0 (gNoMcFb.object! noMcId) &&
+        !gNoMcFb.canCastFrontFace p0 (gNoMcFb.object! noMcId) &&
+        noMcCastErr && noMcTaxCastErr) &&
+    mustHold62i4 "4a_noMcStaticGyTax"
+      (gNoMcStaticGyProp.proposedSpell.any (fun pr => pr.cost == ManaCost.ofGeneric 1)) &&
     mustHold62i4 "4a_kickBmu" (gKBmuKicked.proposedSpell.any (fun pr => pr.cost.manaValue == 3)) &&
     mustHold62i4 "4a_addCostBmu" (gABmuGen.proposedSpell.any (fun pr => pr.cost.manaValue == 3))
 
@@ -1116,11 +1243,25 @@ private def replayOk62i4 (gs : Array Game) : Bool :=
     ]
   }
   let gBmuL6 := insertObject (addPermanent g0 bmuGrantorDef p0 p0) plainSorcDef p0 (.graveyard p0)
-  let bmuL6Obj := gBmuL6.object! (gBmuL6.player p0).graveyard.back!
+  let bmuL6Id := (gBmuL6.player p0).graveyard.back!
+  let bmuL6Obj := gBmuL6.object! bmuL6Id
+  -- PR #726 review (Comment 4): an active `.playFromExile` permission must NOT make
+  -- `canCastFrontFace` authorize a printed front-face cast from the graveyard!
+  let gBmuL6ExPerm :=
+    gBmuL6.createEffect
+      (.permission (some p0) (.playFromExile bmuL6Id { player := p0 }) .untilEndOfTurn)
+      (cause := some testCause)
+  let bmuL6ExPermCastErr :=
+    match gBmuL6ExPerm.apply p0 (.cast bmuL6Id) with
+    | .error _ => true
+    | .ok _ => false
   let beamMeUpL6Ok :=
     (gBmuL6.effectiveBeamMeUpCost? p0 bmuL6Obj).any (fun c => c.mana == ManaCost.ofGeneric 2) &&
     gBmuL6.mayPlayFromGraveyard p0 bmuL6Obj &&
-    !gBmuL6.canCastFrontFace p0 bmuL6Obj
+    !gBmuL6.canCastFrontFace p0 bmuL6Obj &&
+    gBmuL6ExPerm.mayPlayFromGraveyard p0 (gBmuL6ExPerm.object! bmuL6Id) &&
+    !gBmuL6ExPerm.canCastFrontFace p0 (gBmuL6ExPerm.object! bmuL6Id) &&
+    bmuL6ExPermCastErr
 
   -- 4d. `castFreeCopy` / `castAsPartOfResolution` / `.mayCastCards` unpayable `payLifeEqualManaValue`
   --     rejection + `extraGenericCost`/`anyMana`/`budget`, plus tightened Widow / Moonstone /
@@ -1285,9 +1426,9 @@ private def replayOk62i4 (gs : Array Game) : Bool :=
   mustHold62i4 "4e_maxMvSafety" maxMvSafetyOk &&
   mustHold62i4 "4f_discardableCard" discardableCardOk &&
   mustHold62i4 "4.replay"
-    (replayOk62i4 #[gNoMcFb, gKBmuKicked, gABmuGen, gStKickProp, gMTwFaceDown, gKMAccept,
-      gExMMorph, gPayLifeMProp, gBmuL6, gFreeTaxCast, gZeroGrant, gMorphLandGrant,
-      gDiscReversed, gEndStepTokRet, gAfterCleanup])
+    (replayOk62i4 #[gNoMcFb, gNoMcStaticGyProp, gKBmuKicked, gABmuGen, gStKickProp, gMTwFaceDown,
+      gKMAccept, gExMMorph, gPayLifeMProp, gBmuL6, gBmuL6ExPerm, gFreeTaxCast, gZeroGrant,
+      gMorphLandGrant, gDiscReversed, gEndStepTokRet, gAfterCleanup])
 
 end Phase62Item4EventAlignment
 

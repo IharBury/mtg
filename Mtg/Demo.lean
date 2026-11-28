@@ -2351,7 +2351,13 @@ def hasGameStatePriorityAction (g : Game) (p : PlayerId) : Bool :=
                  payOk (g.playManaCost casterObj rawFace (origPerm := nullPerm)
                    (useImplicitPermissions := false)) nullPerm)
            else
-             payOk (g.playManaCost casterObj rawFace (useImplicitPermissions := false)))
+             let fromGy := o.zone == .graveyard o.owner
+             let isPlayableFb :=
+               fromGy &&
+                 (kwFace.flashback.any (fun mc => !mc.symbols.isEmpty) ||
+                   (g.flashbackUntilEot o && !rawFace.manaCost.symbols.isEmpty))
+             payOk (g.playManaCost casterObj rawFace
+               (flashback := some isPlayableFb) (useImplicitPermissions := false)))
       let sneakOk :=
         if unblockedAttackers.isEmpty || g.splitSecondOnStack || g.combatLocksNonManaAbilities ||
             g.opponentsCantCastOnActiveTurn p || g.cantCastSpellsThisTurn p then
@@ -2361,7 +2367,13 @@ def hasGameStatePriorityAction (g : Game) (p : PlayerId) : Bool :=
           | none => false
           | some sc =>
             let fromGy := o.zone == .graveyard o.owner
-            let isFb := fromGy && (kwFace.flashback.isSome || g.flashbackUntilEot o)
+            let hasPlayableFb :=
+              kwFace.flashback.any (fun mc => !mc.symbols.isEmpty) ||
+                (g.flashbackUntilEot o && !rawFace.manaCost.symbols.isEmpty)
+            let isFb :=
+              fromGy &&
+                (hasPlayableFb || ((kwFace.flashback.isSome || g.flashbackUntilEot o) &&
+                  !g.controlsStaticPlayFromZone p o .graveyard))
             if isFb || !g.mayPlay p o || !g.graveyardCastThresholdMet p o.id rawFace then false
             else
               let sneakPerms : Array (Option PlayPermission) :=

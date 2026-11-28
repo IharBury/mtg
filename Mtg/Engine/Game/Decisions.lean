@@ -1795,15 +1795,21 @@ private partial def probeRestorePendingCore (g : Game) (hasQueuedPending : Bool)
                 else prep.g
               (g1, if grants then rawRun else .seq rawRun (.receivePriority prio))
             else
-              let settles :=
-                if prep.hasBlockingPrompt then gProbeRaw.anyPostPromptContinuationSettlesControlFlow
-                else gProbeRaw.anyContinuationSettlesControlFlow
+              let grants :=
+                if prep.hasBlockingPrompt then gProbeRaw.anyPostPromptContinuationGrantsPriority
+                else gProbeRaw.anyContinuationGrantsPriority
+              let usesImplicit :=
+                if prep.hasBlockingPrompt then gProbeRaw.hasPostPromptImplicitPendingPriorityContinuation
+                else gProbeRaw.hasImplicitPendingPriorityContinuation
               let casterTarget := prep.g.priorityInstead prep.caster
-              if settles then
-                (prep.g, rawRun)
-              else if prep.hadConsumedOrig || prep.needsIdlePriority then
-                (prep.g, .seq rawRun (.receivePriority casterTarget))
-              else if !prep.g.over && !prep.hasBlockingPrompt && prep.g.priority != casterTarget then
+              if prep.hadConsumedOrig || prep.needsIdlePriority then
+                let g1 :=
+                  if usesImplicit && prep.g.pendingPriority != some casterTarget then
+                    prep.g.change (.pendingPriority (some casterTarget))
+                  else prep.g
+                (g1, if grants then rawRun else .seq rawRun (.receivePriority casterTarget))
+              else if !grants && !prep.g.over && !prep.hasBlockingPrompt &&
+                  prep.g.priority != casterTarget then
                 (prep.g.change (.priority casterTarget), rawRun)
               else
                 (prep.g, rawRun)
@@ -1815,18 +1821,7 @@ private partial def probeRestorePendingCore (g : Game) (hasQueuedPending : Bool)
           else
             let g1 := if gBase.pendingReplacement.isSome then gBase.change (.pendingReplacement none) else gBase
             let g2 := g1.popEmptyTopContinuationFrames
-            if (!g2.outerPendingReplacements.isEmpty || g2.currentInterpWait?.isSome) &&
-                !continuationSettlesControlFlow g2 hasQueuedPending toRun
-                  followedByFinishChoice followedByExplicitPriority? then
-              let gWithToRun :=
-                let gF := if g2.continuations.isEmpty then g2.change (.pushContinuationFrame {}) else g2
-                gF.change (.pendingReplacement (some toRun))
-              if gWithToRun.anyContinuationSettlesControlFlow then
-                .delegate gWithToRun hasQueuedPending .finishResolutionChoice
-              else
-                .delegate g2 hasQueuedPending toRun
-            else
-              .delegate g2 hasQueuedPending toRun
+            .delegate g2 hasQueuedPending toRun
         | none =>
           let gAfter :=
             if !prep.g.sbaPaused && prep.g.pending == .none && prep.ckptWasRandom &&
@@ -2235,27 +2230,168 @@ private partial def advanceProbeOnResumeCore (g : Game) (hasQueuedPending : Bool
         preReverseGame? := none }
     | .delegate g' q' nextPr =>
       advanceProbeOnResumeCore g' q' nextPr followedByFinishChoice followedByExplicitPriority?
-  | .finishResolutionChoice | .receivePriority _ | .afterWardResolved =>
-    let isOrphaned :=
-      g.proposedSpell.any fun prop =>
-        !g.stillInGame prop.caster || (g.findObject? prop.spellId).isNone
-    if isOrphaned && g.proposalCheckpoint.isSome &&
-        (g.over || (g.pending == .none && g.afterRandom == .none)) then
-      let gPreRev := if g.pending == .none then g else g.change (.pending .none)
-      match gPreRev.reverseProposedSpellCore? (resumeContinuation := true)
-          (alwaysGrantPriority := true)
-          (followedByFinishChoice := followedByFinishChoice)
-          (followedByExplicitPriority? := followedByExplicitPriority?) with
-      | .ok (gR, _, _) =>
-        let revHere := gR.proposedSpell.isNone
-        { game := gR,
-          hasQueuedPending := if gR.pending != .none || gR.afterRandom != .none then true else false,
-          reversedProposal := revHere,
-          preReverseGame? := if revHere then some g else none }
-      | .error _ =>
-        { game := g, hasQueuedPending := if g.afterRandom == .none then false else hasQueuedPending }
+  | .finishResolutionChoice | .receivePriority _ =>
+    let isRecvPrio := match pr with | .receivePriority _ => true | _ => false
+    let isOrphanedFn (gIn : Game) : Bool :=
+      gIn.proposedSpell.any fun prop =>
+        !gIn.stillInGame prop.caster || (gIn.findObject? prop.spellId).isNone
+    let tryReverseOrphaned (gIn : Game) : ProbeAdvanceResult :=
+      if isOrphanedFn gIn && gIn.proposalCheckpoint.isSome then
+        let gPreRev := if gIn.pending == .none then gIn else gIn.change (.pending .none)
+        match gPreRev.reverseProposedSpellCore? (resumeContinuation := true)
+            (alwaysGrantPriority := true)
+            (followedByFinishChoice := followedByFinishChoice)
+            (followedByExplicitPriority? := followedByExplicitPriority?) with
+        | .ok (gR, _, _) =>
+          let revHere := gR.proposedSpell.isNone
+          { game := gR,
+            hasQueuedPending := if gR.pending != .none || gR.afterRandom != .none then true else false,
+            reversedProposal := revHere,
+            preReverseGame? := if revHere then some gIn else none }
+        | .error _ =>
+          { game := gIn, hasQueuedPending := if gIn.afterRandom == .none then false else hasQueuedPending }
+      else
+        { game := gIn, hasQueuedPending := if gIn.afterRandom == .none then false else hasQueuedPending }
+    if g.over then
+      tryReverseOrphaned g
+    else if g.pending != .none || g.afterRandom != .none then
+      { game := g, hasQueuedPending := if g.afterRandom == .none then false else hasQueuedPending }
+    else if isOrphanedFn g && g.proposalCheckpoint.isSome then
+      let alreadyGrants := isRecvPrio && g.anyContinuationGrantsPriority
+      let gDrained := g.drainPendingContinuations
+      if g.proposedSpell.isSome && gDrained.proposedSpell.isNone then
+        { game := gDrained,
+          hasQueuedPending := gDrained.pending != .none || gDrained.afterRandom != .none,
+          reversedProposal := true,
+          preReverseGame? := some g }
+      else if gDrained.over then
+        tryReverseOrphaned gDrained
+      else if let .chooseReplacement .. := gDrained.pending then
+        let gChained :=
+          if gDrained.anyContinuationSettlesControlFlow then gDrained
+          else gDrained.chainPendingReplacement pr
+        { game := gChained, hasQueuedPending := true }
+      else if gDrained.pending != .none || gDrained.afterRandom != .none then
+        { game := gDrained, hasQueuedPending := true }
+      else if alreadyGrants then
+        let gPop := gDrained.popEmptyContinuationFrames
+        { game := gPop, hasQueuedPending := if gPop.afterRandom == .none then false else hasQueuedPending }
+      else
+        tryReverseOrphaned gDrained.popEmptyContinuationFrames
     else
       { game := g, hasQueuedPending := if g.afterRandom == .none then false else hasQueuedPending }
+  | .afterWardResolved =>
+    let isOrphanedFn (gIn : Game) : Bool :=
+      gIn.proposedSpell.any fun prop =>
+        !gIn.stillInGame prop.caster || (gIn.findObject? prop.spellId).isNone
+    let tryReverseOrphaned (gIn : Game) : ProbeAdvanceResult :=
+      if isOrphanedFn gIn && gIn.proposalCheckpoint.isSome then
+        let gPreRev := if gIn.pending == .none then gIn else gIn.change (.pending .none)
+        match gPreRev.reverseProposedSpellCore? (resumeContinuation := true)
+            (alwaysGrantPriority := true)
+            (followedByFinishChoice := followedByFinishChoice)
+            (followedByExplicitPriority? := followedByExplicitPriority?) with
+        | .ok (gR, _, _) =>
+          let revHere := gR.proposedSpell.isNone
+          { game := gR,
+            hasQueuedPending := if gR.pending != .none || gR.afterRandom != .none then true else false,
+            reversedProposal := revHere,
+            preReverseGame? := if revHere then some gIn else none }
+        | .error _ =>
+          { game := gIn, hasQueuedPending := if gIn.afterRandom == .none then false else hasQueuedPending }
+      else
+        { game := gIn, hasQueuedPending := if gIn.afterRandom == .none then false else hasQueuedPending }
+    let gW0 :=
+      match g.pending with
+      | .payWard .. => g.change (.pending .none)
+      | _ => g
+    if gW0.over then
+      tryReverseOrphaned gW0
+    else if gW0.pending != .none || gW0.afterRandom != .none then
+      { game := gW0, hasQueuedPending := if gW0.afterRandom == .none then false else hasQueuedPending }
+    else if isOrphanedFn gW0 && gW0.proposalCheckpoint.isSome then
+      let replaceTopOuters (gIn : Game) (popCount : Nat) (toPush : Array PendingReplacement) : Game :=
+        let gPop := (Array.replicate popCount EngineChange.popOuterPendingReplacement).foldl Game.change gIn
+        if toPush.isEmpty then gPop
+        else
+          let gPop := if gPop.continuations.isEmpty then gPop.change (.pushContinuationFrame {}) else gPop
+          (toPush.map EngineChange.pushOuterPendingReplacement).foldl Game.change gPop
+      let rec drainTriggerWithDeferredExile (gIn : Game) : Nat → Game
+        | 0 => gIn
+        | k + 1 =>
+          let gD := gIn.drainPendingContinuations
+          if !gD.over && gD.currentInterpWait?.isSome &&
+              gD.pending == .none && gD.afterRandom == .none && gD.proposedSpell.isNone &&
+              (gD.pendingMayCastFromExile.isSome || gD.pendingFreeCopies.isSome) then
+            let gR := gD.reopenDeferredExileCasts
+            if !gR.over && gR.pending == .none && gR.afterRandom == .none then
+              drainTriggerWithDeferredExile gR k
+            else gR
+          else gD
+      let gW :=
+        if gW0.currentInterpWait?.isSome then
+          let stashedPending := gW0.pendingReplacement
+          let stashedOuters := gW0.outerPendingReplacements
+          let g0 := if stashedPending.isSome then gW0.change (.pendingReplacement none) else gW0
+          let g0 := (Array.replicate stashedOuters.size EngineChange.popOuterPendingReplacement).foldl Game.change g0
+          let gD := drainTriggerWithDeferredExile g0 8
+          if gD.over then gD
+          else
+            let drainSuffix :=
+              if gD.pending != .none || gD.afterRandom != .none then gD.outerPendingReplacements
+              else #[]
+            if gD.currentInterpWait?.isSome then
+              let wardTail :=
+                match stashedPending with
+                | some c => stashedOuters.push c
+                | none => stashedOuters
+              replaceTopOuters gD drainSuffix.size (wardTail ++ drainSuffix)
+            else if gD.pending != .none || gD.afterRandom != .none then
+              let wardTail :=
+                match stashedPending with
+                | some c => stashedOuters.push c
+                | none => stashedOuters
+              if wardTail.isEmpty then gD
+              else replaceTopOuters gD drainSuffix.size (wardTail ++ drainSuffix)
+            else
+              let gD :=
+                match stashedPending with
+                | some c => gD.chainPendingReplacement c
+                | none => gD
+              if stashedOuters.isEmpty then gD
+              else replaceTopOuters gD drainSuffix.size (stashedOuters ++ drainSuffix)
+        else gW0
+      if gW0.proposedSpell.isSome && gW.proposedSpell.isNone then
+        { game := gW,
+          hasQueuedPending := gW.pending != .none || gW.afterRandom != .none,
+          reversedProposal := true,
+          preReverseGame? := some gW0 }
+      else if gW.over then
+        tryReverseOrphaned gW
+      else if gW.sbaPaused then
+        let gChained :=
+          if gW.anyContinuationSettlesControlFlow then gW
+          else gW.chainPendingReplacement .afterWardResolved
+        { game := gChained, hasQueuedPending := true }
+      else if gW.pending != .none || gW.afterRandom != .none then
+        { game := gW, hasQueuedPending := true }
+      else if gW.pendingReplacement.isSome || !gW.outerPendingReplacements.isEmpty then
+        -- `finishWardTail` re-chains `.afterWardResolved` without reversing while a queue remains.
+        { game := gW, hasQueuedPending := hasQueuedPending }
+      else
+        let gC := gW.completeActiveResolutions
+        if gW.proposedSpell.isSome && gC.proposedSpell.isNone then
+          { game := gC,
+            hasQueuedPending := gC.pending != .none || gC.afterRandom != .none,
+            reversedProposal := true,
+            preReverseGame? := some gW }
+        else if !gC.over && gC.pending == .none && gC.afterRandom == .none &&
+            gC.triggerNeedingTargets.isNone then
+          tryReverseOrphaned gC
+        else
+          { game := gC, hasQueuedPending := if gC.pending != .none || gC.afterRandom != .none then true else false }
+    else
+      { game := gW0, hasQueuedPending := if gW0.afterRandom == .none then false else hasQueuedPending }
   | .finishPostCast caster grantPriority hadOuter _ =>
     let clearChanges : Array EngineChange :=
       (if g.proposedSpell.isSome then #[.proposedSpell none] else #[]) ++
@@ -6468,7 +6604,9 @@ private partial def advanceLiveQueueStep (gStep : Game) (curQueued : Bool)
   let openedNewPrompt :=
     (gStep.pending == .none && adv.game.pending != .none) ||
     (gStep.afterRandom == .none && adv.game.afterRandom != .none)
-  if adv.reversedProposal || (!gStep.over && adv.game.over) then
+  if (!gStep.over && adv.game.over) then
+    .stopped true
+  else if adv.reversedProposal && !openedNewPrompt && (popNextLiveQueueStep adv.game).isNone then
     .stopped true
   else if openedNewPrompt then
     match adv.game.pending with
@@ -7863,15 +8001,20 @@ partial def resumePendingReplacementCore (g : Game) (pr : PendingReplacement)
                 else g
               (g1, if grants then rawRun else .seq rawRun (.receivePriority prio))
             else
-              let settles :=
-                if hasBlockingPrompt then gProbeRaw.anyPostPromptContinuationSettlesControlFlow
-                else gProbeRaw.anyContinuationSettlesControlFlow
+              let grants :=
+                if hasBlockingPrompt then gProbeRaw.anyPostPromptContinuationGrantsPriority
+                else gProbeRaw.anyContinuationGrantsPriority
+              let usesImplicit :=
+                if hasBlockingPrompt then gProbeRaw.hasPostPromptImplicitPendingPriorityContinuation
+                else gProbeRaw.hasImplicitPendingPriorityContinuation
               let casterTarget := g.priorityInstead caster
-              if settles then
-                (g, rawRun)
-              else if hadConsumedOrig || needsIdlePriority then
-                (g, .seq rawRun (.receivePriority casterTarget))
-              else if !g.over && !hasBlockingPrompt && g.priority != casterTarget then
+              if hadConsumedOrig || needsIdlePriority then
+                let g1 :=
+                  if usesImplicit && g.pendingPriority != some casterTarget then
+                    g.change (.pendingPriority (some casterTarget))
+                  else g
+                (g1, if grants then rawRun else .seq rawRun (.receivePriority casterTarget))
+              else if !grants && !g.over && !hasBlockingPrompt && g.priority != casterTarget then
                 (g.change (.priority casterTarget), rawRun)
               else
                 (g, rawRun)
