@@ -1,4 +1,4 @@
-import Mtg.Engine.Tests.Events.Base
+import Mtg.Engine.Tests.Events.Common
 
 namespace Mtg.Engine.EventTests
 
@@ -16,19 +16,13 @@ probing, `Event.lean` 12 pure-log leaves & narrowed `isPurePriorityGrantLeaf`, u
 interactive `reattachOuterCont` `currentInterpWait?` ordering -/
 section Phase57Item1EventAlignment
 
-private def mustHold57i1 (label : String) (ok : Bool) : Bool :=
-  if ok then true else panic! s!"Phase57Item1EventAlignment failed: {label}"
-
-private def replayOk57i1 (gs : Array Game) : Bool :=
-  gs.all (fun g => Game.replayEvents g.events == g && allRulesEventsClassified g)
-
 #guard
   let p0 : PlayerId := ⟨0⟩
   let p1 : PlayerId := ⟨1⟩
   let p2 : PlayerId := ⟨2⟩
   let p3 : PlayerId := ⟨3⟩
   let g4 :=
-    (afterDraw.change (.addPlayer { id := p2, name := "Liliana" })).change
+    (miniAfterDraw.change (.addPlayer { id := p2, name := "Liliana" })).change
       (.addPlayer { id := p3, name := "Jace" })
   let leyADef : CardDef := { name := "P57i1 LeyA", types := #[.enchantment] }
   let leyBDef : CardDef := { name := "P57i1 LeyB", types := #[.enchantment] }
@@ -277,18 +271,18 @@ private def replayOk57i1 (gs : Array Game) : Bool :=
      | some li, some oi => li < oi
      | _, _ => false)
 
-  mustHold57i1 "1a_topLevelQueue" topLevelQueueOk &&
-  mustHold57i1 "1a_pureLogAndPrio" pureLogManaPrioOk &&
-  mustHold57i1 "1a_afterTrigWired" afterTrigWiredOk &&
-  mustHold57i1 "1a_resumeTrigWired" resumeTrigWiredOk &&
-  mustHold57i1 "1a_drainProbe" drainProbeOk &&
-  mustHold57i1 "1a_leaveDelegateRev" leaveDelegateRevOk &&
-  mustHold57i1 "1b_nonActOuterPrio" nonActOuterPrioOk &&
-  mustHold57i1 "1b_sacInterpResume" sacInterpResumeOk &&
-  mustHold57i1 "1b_wardPendingOrder" wardPendingOrderOk &&
-  mustHold57i1 "1b_reattachOrder" reattachOrderOk &&
-  mustHold57i1 "1.replay"
-    (replayOk57i1 #[gManaPlusRun, gAfterTrigRun, gResumeTrigRun, gRevRun, gNonActDone, gSacInterpDone, gWardAfter, gScryOrdDone])
+  mustHold "1a_topLevelQueue" topLevelQueueOk &&
+  mustHold "1a_pureLogAndPrio" pureLogManaPrioOk &&
+  mustHold "1a_afterTrigWired" afterTrigWiredOk &&
+  mustHold "1a_resumeTrigWired" resumeTrigWiredOk &&
+  mustHold "1a_drainProbe" drainProbeOk &&
+  mustHold "1a_leaveDelegateRev" leaveDelegateRevOk &&
+  mustHold "1b_nonActOuterPrio" nonActOuterPrioOk &&
+  mustHold "1b_sacInterpResume" sacInterpResumeOk &&
+  mustHold "1b_wardPendingOrder" wardPendingOrderOk &&
+  mustHold "1b_reattachOrder" reattachOrderOk &&
+  mustHold "1.replay"
+    (replayOk #[gManaPlusRun, gAfterTrigRun, gResumeTrigRun, gRevRun, gNonActDone, gSacInterpDone, gWardAfter, gScryOrdDone])
 
 end Phase57Item1EventAlignment
 
@@ -300,17 +294,11 @@ multi-permanent move loops (`destroyPermanentsLoop`, `exilePermanentsLoop`, `fli
 CR 800.4c reconciliation -/
 section Phase57Item2EventAlignment
 
-private def mustHold57i2 (label : String) (ok : Bool) : Bool :=
-  if ok then true else panic! s!"Phase57Item2EventAlignment failed: {label}"
-
-private def replayOk57i2 (gs : Array Game) : Bool :=
-  gs.all (fun g => Game.replayEvents g.events == g && allRulesEventsClassified g)
-
 #guard
   let p0 : PlayerId := ⟨0⟩
   let p1 : PlayerId := ⟨1⟩
   let p2 : PlayerId := ⟨2⟩
-  let g3 := afterDraw.change (.addPlayer { id := p2, name := "Liliana" })
+  let g3 := miniAfterDraw.change (.addPlayer { id := p2, name := "Liliana" })
   let bearExpMsg := s!"{bear.name} can no longer be played from exile"
   let countBearExpLogs (g : Game) := (g.log.filter (· == bearExpMsg)).size
   let mayCastFromExileDef : CardDef := {
@@ -563,14 +551,14 @@ private def replayOk57i2 (gs : Array Game) : Bool :=
   let gEmb2 := gEmb1.expireEffectById embRuleEid (cause := some testCause) (deferPlayFromExileLogs := false)
   let embExileLogOk := countBearExpLogs gEmb2 == 1
 
-  mustHold57i2 "2a_endCtrlDefer" endCtrlDeferOk &&
-  mustHold57i2 "2a_sbaCounterAnnih" sbaCounterAnnihOk &&
-  mustHold57i2 "2a_fiveLoopsDefer" fiveLoopsDeferOk &&
-  mustHold57i2 "2b_sliceAndMultiFrame" sliceAndMultiFrameOk &&
-  mustHold57i2 "2b_ctrlRevLog" ctrlRevLogOk &&
-  mustHold57i2 "2b_embExileLog" embExileLogOk &&
-  mustHold57i2 "2.replay"
-    (replayOk57i2 #[gEndCtrlEmitted, gEcResumed, gAnnih2, gSimDestroy, gSimExile,
+  mustHold "2a_endCtrlDefer" endCtrlDeferOk &&
+  mustHold "2a_sbaCounterAnnih" sbaCounterAnnihOk &&
+  mustHold "2a_fiveLoopsDefer" fiveLoopsDeferOk &&
+  mustHold "2b_sliceAndMultiFrame" sliceAndMultiFrameOk &&
+  mustHold "2b_ctrlRevLog" ctrlRevLogOk &&
+  mustHold "2b_embExileLog" embExileLogOk &&
+  mustHold "2.replay"
+    (replayOk #[gEndCtrlEmitted, gEcResumed, gAnnih2, gSimDestroy, gSimExile,
       gSimFlicker, gSimReturn, gSimInterp, gPoison3, gPreAmb4, gCtrlRev2, gEmb2])
 
 end Phase57Item2EventAlignment
@@ -582,16 +570,10 @@ source-less `dealDamageFrom` protection / `replaceDamage` `effSrc?` / general pl
 opponent-exile `Costs.applyCastCostReductions` & Layer-3 affinity -/
 section Phase57Item3EventAlignment
 
-private def mustHold57i3 (label : String) (ok : Bool) : Bool :=
-  if ok then true else panic! s!"Phase57Item3EventAlignment failed: {label}"
-
-private def replayOk57i3 (gs : Array Game) : Bool :=
-  gs.all (fun g => Game.replayEvents g.events == g && allRulesEventsClassified g)
-
 #guard
   let p0 : PlayerId := ⟨0⟩
   let p1 : PlayerId := ⟨1⟩
-  let g0 := afterDraw
+  let g0 := miniAfterDraw
 
   -- 3a(i). `Event.evalEventObjPred` `.hasDesignation` (all 4 designations), `isRingBearer` LKI,
   --        and `entersAsCopyCreatureUntilEot` (CR 707.2) not inheriting uncopied `entersPrepared`:
@@ -850,15 +832,15 @@ private def replayOk57i3 (gs : Array Game) : Bool :=
     oppExCost == ManaCost.ofGeneric 1 &&
     oppExCostAfterL3 == ManaCost.ofGeneric 3
 
-  mustHold57i3 "3a_desigPred" desigPredOk &&
-  mustHold57i3 "3a_isRingBearerLki" isRingBearerLkiOk &&
-  mustHold57i3 "3a_copyPrep" copyPrepOk &&
-  mustHold57i3 "3a_protComplete" protCompleteOk &&
-  mustHold57i3 "3a_layer56" layer56Ok &&
-  mustHold57i3 "3b_historyAndLb" historyAndLbOk &&
-  mustHold57i3 "3b_timingAndCosts" timingAndCostsOk &&
-  mustHold57i3 "3.replay"
-    (replayOk57i3 #[gCopyPrep2, gProt2, gProtPauseColDone, gProtPauseAllDone, gProtOpenDone,
+  mustHold "3a_desigPred" desigPredOk &&
+  mustHold "3a_isRingBearerLki" isRingBearerLkiOk &&
+  mustHold "3a_copyPrep" copyPrepOk &&
+  mustHold "3a_protComplete" protCompleteOk &&
+  mustHold "3a_layer56" layer56Ok &&
+  mustHold "3b_historyAndLb" historyAndLbOk &&
+  mustHold "3b_timingAndCosts" timingAndCostsOk &&
+  mustHold "3.replay"
+    (replayOk #[gCopyPrep2, gProt2, gProtPauseColDone, gProtPauseAllDone, gProtOpenDone,
       gRepSrc3, gPlProt2, gPlProtAfterEot, gHandCol1, gBloodMoon1, gLb1, gFlashGranted, gAffL3])
 
 end Phase57Item3EventAlignment
@@ -870,16 +852,10 @@ softlock & discard skip-logs, and `defaultChoiceAction` / `.mayCastUpToFromExile
 `Interpreter` non-card guards -/
 section Phase57Item4EventAlignment
 
-private def mustHold57i4 (label : String) (ok : Bool) : Bool :=
-  if ok then true else panic! s!"Phase57Item4EventAlignment failed: {label}"
-
-private def replayOk57i4 (gs : Array Game) : Bool :=
-  gs.all (fun g => Game.replayEvents g.events == g && allRulesEventsClassified g)
-
 #guard
   let p0 : PlayerId := ⟨0⟩
   let p1 : PlayerId := ⟨1⟩
-  let g0 := emptyHand afterDraw p0
+  let g0 := emptyHand miniAfterDraw p0
 
   -- 4a(i). [Critical] `canPayFromSources` with `.colorAmong #[]` (Mox Amber with no legendary
   --        creature/planeswalker) does NOT collapse to `false` when Forest can pay `{G}`,
@@ -1006,12 +982,12 @@ private def replayOk57i4 (gs : Array Game) : Bool :=
     gCopyCastTok.pending == .none &&
     gCopyCastTok.stack.isEmpty
 
-  mustHold57i4 "4a_moxAndZeroOut" moxAndZeroOutOk &&
-  mustHold57i4 "4a_discardTwoToken" discardTwoTokenOk &&
-  mustHold57i4 "4a_castGuards" castGuardsOk &&
-  mustHold57i4 "4a_remainingNonCard" remainingNonCardOk &&
-  mustHold57i4 "4.replay"
-    (replayOk57i4 #[gMoxCast, gDiscTwoAfter, gCascTokIdle, gMayCardsTokIdle, gGyCastTokIdle,
+  mustHold "4a_moxAndZeroOut" moxAndZeroOutOk &&
+  mustHold "4a_discardTwoToken" discardTwoTokenOk &&
+  mustHold "4a_castGuards" castGuardsOk &&
+  mustHold "4a_remainingNonCard" remainingNonCardOk &&
+  mustHold "4.replay"
+    (replayOk #[gMoxCast, gDiscTwoAfter, gCascTokIdle, gMayCardsTokIdle, gGyCastTokIdle,
       gVqOffered, gVqDone, gVqFinDone, gRevTokDone, gCopyCastTok])
 
 end Phase57Item4EventAlignment

@@ -2,10 +2,9 @@ import Mtg.Engine.Agent
 import Mtg.Engine.Catalog
 import Mtg.Engine.Catalog.Hobbit
 import Mtg.Engine.Catalog.HobbitEternal
-import Mtg.Engine.Catalog.MarvelSuperHeroes
 import Mtg.Engine.Game
-import Mtg.Engine.Tests.Helpers
-import Mtg.Engine.Tests.Turns
+import Mtg.Engine.Tests.Builders
+import Mtg.Engine.Tests.Common
 
 /-!
 # Activated abilities, exile play, granted trample, and becomes-blocked triggers.
@@ -74,14 +73,6 @@ def proposedBauble : Game :=
       match baubleReady.activateAbility ⟨0⟩ land.id 0 with
       | .ok g' => g'.stack.isEmpty && (g'.object! land.id).status.tapped
       | .error _ => false
-
-def tapNextMana (g : Game) (p : PlayerId) : Game :=
-  match (g.manaSources p)[0]? with
-  | none => panic! "expected a mana source"
-  | some (src, types) =>
-    match types[0]? with
-    | none => panic! "expected a mana type"
-    | some t => mustApply g p (.tapForMana src.id t)
 
 /-- Paying without enough mana reverses the activation (CR 602.2 / 734.1). -/
 def reversedBauble : Game :=

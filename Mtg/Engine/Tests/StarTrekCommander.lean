@@ -1,7 +1,6 @@
 import Mtg.Engine.Catalog.StarTrekCommander
 import Mtg.Engine.Game
-import Mtg.Engine.Tests.Auras
-import Mtg.Engine.Tests.Helpers
+import Mtg.Engine.Tests.Common
 
 /-!
 # Star Trek Commander (TRC)

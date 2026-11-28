@@ -3131,13 +3131,4 @@ def realityFractureForest : CardDef :=
   realityFractureForest
 ]
 
-#guard realityFractureCards.size == 285
-#guard realityFractureCards.any (fun c =>
-  c.name == "Academic Ascent" && c.empowerPlaneswalkerAmount? == some 2)
-#guard realityFractureCards.any (fun c =>
-  c.name == "Blossom-Blessed Angel" && c.entersPrepared &&
-    c.prepareFace.any (fun a => a.name == "Seed Suture"))
-#guard realityFractureCards.any (fun c =>
-  c.name == "Countersculpt" && c.additionalCosts == #[AdditionalCostSpec.mandatory (CostSpec.beholdOrPayGeneric .jace 1)])
-
 end Mtg.Engine.Catalog

@@ -1,4 +1,6 @@
-import Mtg.Engine.Tests.Events.Base
+import Mtg.Engine.Catalog.RealityFracture
+import Mtg.Engine.Tests.Builders
+import Mtg.Engine.Tests.Events.Common
 
 namespace Mtg.Engine.EventTests
 
@@ -12,7 +14,7 @@ open Mtg.Engine.Tests
 `stepEnded`, `phaseEnded`, `phaseBegan`, `stepBegan`, `turnEnded`, and
 `turnBegan`. -/
 #guard
-  let g0 := quiet afterDraw
+  let g0 := quiet miniAfterDraw
   -- Extra turns LIFO (CR 500.7) and extra combat phase (CR 500.8)
   let g1 :=
     (g0.record (GameEvent.extraTurnAdded g0.turnNumber me .current
@@ -26,7 +28,7 @@ open Mtg.Engine.Tests
     (GameEvent.phaseBegan g3.turnNumber .combat)
   let g5 := g4.applyChange (.rules (.turn (.dayNightChanged true)))
   -- Step advance across phase boundary (draw -> precombatMain)
-  let gStep := (quiet (afterDraw.record (GameEvent.stepBegan afterDraw.turnNumber .draw afterDraw.activePlayer))).advanceStep
+  let gStep := (quiet (miniAfterDraw.record (GameEvent.stepBegan miniAfterDraw.turnNumber .draw miniAfterDraw.activePlayer))).advanceStep
   let turnEvents := gStep.events.filterMap (fun e =>
     match e.change with
     | .rules (.turn te) => some te
@@ -64,7 +66,7 @@ attacks" triggers (CR 508.3a). -/
       subtypes := #["Jace"]
       loyalty := some 4 }
   let g0 :=
-    let g := addPermanent (addPermanent (addPermanent (addPermanent afterDraw attackWatcher me me) bear me me) hero me me) oppWalker opp opp
+    let g := addPermanent (addPermanent (addPermanent (addPermanent miniAfterDraw attackWatcher me me) bear me me) hero me me) oppWalker opp opp
     let g := addPermanent g bear opp opp
     let g := (g.record (GameEvent.stepBegan g.turnNumber .declareAttackers g.activePlayer)).change (.pending .declareAttackers)
     quiet g
@@ -256,7 +258,7 @@ copies `StackEntry` decisions (`targets`, `targetsAnnounced`, `chosenMode`,
 `sourceId`), and `lastKnownPower` / `lastKnownToughness`. -/
 #guard
   -- 1. Land play re-pointed at ZoneEvent.moved (.playLand) and recordLandPlayed helper
-  let gLand0 := quiet afterDraw
+  let gLand0 := quiet miniAfterDraw
   let gLand1 := gLand0.recordLandPlayed me
   let landMovedEvents := gLand1.events.filter (fun e =>
     match e.change with
@@ -276,7 +278,7 @@ copies `StackEntry` decisions (`targets`, `targetsAnnounced`, `chosenMode`,
           modes := #[Effect.dealDamage 2, Effect.gainLife 2]
         }
       } }}
-  let gCast0 := insertObject (quiet afterDraw) testModalSpell me .stack (some me)
+  let gCast0 := insertObject (quiet miniAfterDraw) testModalSpell me .stack (some me)
     (adventurerCard := some bear)
   let spId := (gCast0.objects.filter (·.name == "Test Modal X Bolt"))[0]!.id
   let gCast0 := gCast0.putStackEntry me spId
@@ -335,7 +337,7 @@ copies `StackEntry` decisions (`targets`, `targetsAnnounced`, `chosenMode`,
     | .rules _ (.stackObject (.copied orig copy ctrl)) c _ => some (orig, copy, ctrl, c)
     | _ => none)
   -- 4. TriggerQueueEvent.putOnStack and StackObjectEvent.removedOnResolution (CR 608.2b)
-  let gTrig0 := addPermanent (quiet afterDraw) bear opp opp
+  let gTrig0 := addPermanent (quiet miniAfterDraw) bear opp opp
   let oppBear := (gTrig0.battlefield.filter (fun o => o.name == bear.name && gTrig0.controlledBy o opp))[0]!
   let trigAb := TriggeredAbility.ofPattern .thisEnters (Instruction.destroy (.target 0)) (spec := .oppCreature)
   let gTrigPut := gTrig0.putTriggeredAbilityOnStack me (gTrig0.object! oppBear.id) trigAb "enters"
@@ -355,7 +357,7 @@ copies `StackEntry` decisions (`targets`, `targetsAnnounced`, `chosenMode`,
       e.cause? == some (.gameRule .abilityFinishedResolving)
     | _ => false)
   -- Spell fizzle on resolution records .instantOrSorceryFinishedResolving cause
-  let gFizzle0 := addPermanent (quiet afterDraw) bear opp opp
+  let gFizzle0 := addPermanent (quiet miniAfterDraw) bear opp opp
   let fizzleBear := (gFizzle0.battlefield.filter (fun o => o.name == bear.name && gFizzle0.controlledBy o opp))[0]!
   let gFizzle0 := insertObject gFizzle0 lightningBolt me .stack (some me) {}
   let fizzleSpId := (gFizzle0.objects.filter (·.name == lightningBolt.name))[0]!.id
@@ -445,7 +447,7 @@ triggers from the event log instead of `Status.firedOnceEachTurn`. -/
       name := "Simultaneous Watcher"
       triggeredAbilities := #[deathWatcherAb] }
   let gSim0 :=
-    addPermanent (addPermanent (quiet afterDraw) deathWatcherDef me me) deathWatcherDef me me
+    addPermanent (addPermanent (quiet miniAfterDraw) deathWatcherDef me me) deathWatcherDef me me
   let watchers := gSim0.battlefield.filter (·.name == "Simultaneous Watcher")
   let w1 := watchers[0]!
   let w2 := watchers[1]!
@@ -480,7 +482,7 @@ triggers from the event log instead of `Status.firedOnceEachTurn`. -/
       name := "Phasing Watcher"
       triggeredAbilities := #[leaveWatcherAb, deathWatcherAb] }
   let gPhase0 :=
-    addPermanent (addPermanent (quiet afterDraw) phaserDef me me) bear me me
+    addPermanent (addPermanent (quiet miniAfterDraw) phaserDef me me) bear me me
   let phaser := (gPhase0.battlefield.filter (·.name == "Phasing Watcher"))[0]!
   let victim := (gPhase0.battlefield.filter (·.name == bear.name))[0]!
   let phaseCause : EventCause := .oneShotEffect (some ⟨91⟩) none (some me)
@@ -511,7 +513,7 @@ triggers from the event log instead of `Status.firedOnceEachTurn`. -/
     { bear with
       name := "Once Life Watcher"
       triggeredAbilities := #[onceAb] }
-  let gOnce0 := addPermanent (quiet afterDraw) onceDef me me
+  let gOnce0 := addPermanent (quiet miniAfterDraw) onceDef me me
   let onceObj := (gOnce0.battlefield.filter (·.name == "Once Life Watcher"))[0]!
   let gOnce1 := gOnce0.gainLife me 1 (cause := some (.oneShotEffect (some ⟨92⟩) none (some me)))
   let gOnce2 := gOnce1.gainLife me 1 (cause := some (.oneShotEffect (some ⟨93⟩) none (some me)))
@@ -534,7 +536,7 @@ triggers from the event log instead of `Status.firedOnceEachTurn`. -/
       power := some (.fixed 6)
       toughness := some (.fixed 6)
       triggeredAbilities := #[hulkEnrageAb] }
-  let gHulk0 := addPermanent (quiet afterDraw) hulkDef me me
+  let gHulk0 := addPermanent (quiet miniAfterDraw) hulkDef me me
   let hulk0 := (gHulk0.battlefield.filter (·.name == "Test Hulk"))[0]!
   let gHulk0 := gHulk0.markAttacking hulk0.id
   let hulkCause : EventCause := .oneShotEffect (some ⟨95⟩) none (some me)
@@ -564,7 +566,7 @@ triggers from the event log instead of `Status.firedOnceEachTurn`. -/
       name := "Trigger Doubler"
       staticAbilities := #[.extraTriggerAnotherYouControl #[] #[.creature]] }
   let gDmg0 :=
-    addPermanent (addPermanent (quiet afterDraw) dmgWatcherDef me me) doublerDef me me
+    addPermanent (addPermanent (quiet miniAfterDraw) dmgWatcherDef me me) doublerDef me me
   let dmgWatcher := (gDmg0.battlefield.filter (·.name == "Dual Damage Watcher"))[0]!
   let dmgCause : EventCause := .oneShotEffect (some ⟨96⟩) none (some me)
   let gDmgBatch :=
@@ -600,7 +602,7 @@ most once to an event or any modified event that replaced it, even when
 multiple replacement specs remain structurally applicable after the first
 modification or share a `ReplacementId`. -/
 #guard
-  let gTerm0 := addPermanent (quiet afterDraw) bear me me
+  let gTerm0 := addPermanent (quiet miniAfterDraw) bear me me
   let bTerm := (gTerm0.battlefield.filter (·.name == "Event Bear"))[0]!
   let idAddCtr : ReplacementId := { kind := .addCountersPut, object := some bTerm.id }
   let idMulCtr : ReplacementId := { kind := .multiplyCountersPut, object := some bTerm.id }
@@ -645,7 +647,7 @@ trigger, and the modified event carries `EventCause.replaced`. -/
     { bear with
       name := "Finality Bear"
       triggeredAbilities := #[diesWatcherAb] }
-  let gFin0 := addPermanent (quiet afterDraw) finalityBearDef me me
+  let gFin0 := addPermanent (quiet miniAfterDraw) finalityBearDef me me
   let finBear0 := (gFin0.battlefield.filter (·.name == "Finality Bear"))[0]!
   let gFin1 := gFin0.recordPutCounters finBear0.id .finality 1 (some me)
     (cause := some (.oneShotEffect (some ⟨702⟩) none (some me)))
@@ -664,7 +666,7 @@ trigger, and the modified event carries `EventCause.replaced`. -/
     | _ => false)
   let finalityId : ReplacementId := { kind := .finalityCounterExile, object := some finBear0.id }
   -- 2b. Destruction replaced by shield counter removal (CR 122.1c / 614.6).
-  let gShd0 := addPermanent (quiet afterDraw) bear me me
+  let gShd0 := addPermanent (quiet miniAfterDraw) bear me me
   let shdBear0 := (gShd0.battlefield.filter (·.name == "Event Bear"))[0]!
   let gShd1 := gShd0.recordPutCounters shdBear0.id .shield 1 (some me)
     (cause := some (.oneShotEffect (some ⟨704⟩) none (some me)))
@@ -678,7 +680,7 @@ trigger, and the modified event carries `EventCause.replaced`. -/
       o.id == some shdBear0.id
     | _ => false)
   -- 2c. Untap during untap step replaced by stun counter removal (CR 122.1d / 614.6).
-  let gStun0 := addPermanent (quiet afterDraw) bear me me
+  let gStun0 := addPermanent (quiet miniAfterDraw) bear me me
   let stunBear0 := (gStun0.battlefield.filter (·.name == "Event Bear"))[0]!
   let gStun1 :=
     (gStun0.becomeTapped (gStun0.object! stunBear0.id)
@@ -701,7 +703,7 @@ trigger, and the modified event carries `EventCause.replaced`. -/
     { bear with
       name := "Draw Replacer"
       staticAbilities := #[.drawTwoExceptFirstDrawStep] }
-  let gDrw0 := addPermanent (quiet afterDraw) drawReplaceDef me me
+  let gDrw0 := addPermanent (quiet miniAfterDraw) drawReplaceDef me me
   let drwReplacer := (gDrw0.battlefield.filter (·.name == "Draw Replacer"))[0]!
   let drwCause : EventCause := .oneShotEffect (some ⟨708⟩) none (some me)
   let gDrw1 := (quiet gDrw0).draw me 1 (cause := some drwCause)
@@ -711,7 +713,7 @@ trigger, and the modified event carries `EventCause.replaced`. -/
     | .rules (.zone (.moved _ _ (.library _) (.hand _) (.draw _) _ _ _)) => true
     | _ => false)
   -- 2e. Damage prevented by a prevention effect (CR 615.1 / 615.6).
-  let gPrev0 := addPermanent (quiet afterDraw) bear me me
+  let gPrev0 := addPermanent (quiet miniAfterDraw) bear me me
   let prevBear := (gPrev0.battlefield.filter (·.name == "Event Bear"))[0]!
   let prevSpec : PreventionSpec :=
     { id := { kind := .preventAllDamageToPermanent, object := some prevBear.id }, source := some prevBear.id, controller := some me,
@@ -771,7 +773,7 @@ trigger, and the modified event carries `EventCause.replaced`. -/
   let copyTemplateDef : CardDef :=
     { hero with name := "Template Hero", otherFace := some dfcBackFace }
   let gTier0 :=
-    insertObject (quiet afterDraw) dfcFrontDef opp (.hand opp)
+    insertObject (quiet miniAfterDraw) dfcFrontDef opp (.hand opp)
   let enterCardId :=
     ((gTier0.player opp).hand.filter (fun id => (gTier0.object! id).name == "Front Face Bear"))[0]!
   let enteredExpectedId : ObjectId := ⟨gTier0.nextObjectId⟩
@@ -835,7 +837,7 @@ preserving `nextEffectId`, `createAndMarkTokensAttacking` single-pass token
 replacements, single-pass `replaceDamage` in `dealDamageFrom` / `dealDamageToPermanent`,
 and Arwen + Doc Samson ETB counter replacement. -/
 #guard
-  let gOrd0 := addPermanent (quiet afterDraw) bear me me
+  let gOrd0 := addPermanent (quiet miniAfterDraw) bear me me
   let ordBear := (gOrd0.battlefield.filter (·.name == "Event Bear"))[0]!
   let idAddDmg : ReplacementId := { kind := .addNoncombatDamage, object := some ordBear.id }
   let idMulDmg : ReplacementId := { kind := .multiplyDamage, object := some ordBear.id }
@@ -872,7 +874,7 @@ and Arwen + Doc Samson ETB counter replacement. -/
     (quiet gDmgAddFirst).dealDamageToPlayer opp 3
       (source := some (gDmgAddFirst.object! ordBear.id)) (cause := some dmgOrdCause)
   -- Competing graveyard replacements (Finality counter exile vs Head of the Hunt exile + Wolf trigger) prompt `chooseReplacement`.
-  let gFinComp0 := addPermanent (addPermanent (quiet afterDraw) bear me me)
+  let gFinComp0 := addPermanent (addPermanent (quiet miniAfterDraw) bear me me)
     { bear with name := "Head of the Hunt Test", staticAbilities := #[.exileOppDeathCreateWolf] } opp opp
   let finCompBear := (gFinComp0.battlefield.filter (·.name == "Event Bear"))[0]!
   let headSource := (gFinComp0.battlefield.filter (·.name == "Head of the Hunt Test"))[0]!
@@ -916,7 +918,7 @@ and Arwen + Doc Samson ETB counter replacement. -/
   let atkTokOk := atkTokFoods.size == 2
   -- Single-pass `replaceDamage` on `dealDamageFrom` and `dealDamageToPermanent` with a shield counter.
   let gShdDmg0 :=
-    addPermanent (addPermanent (quiet afterDraw) bear me me)
+    addPermanent (addPermanent (quiet miniAfterDraw) bear me me)
       { bear with name := "Attacker Bear" } opp opp
   let shdVictim := (gShdDmg0.battlefield.filter (·.name == "Event Bear"))[0]!
   let shdAttacker := (gShdDmg0.battlefield.filter (·.name == "Attacker Bear"))[0]!
@@ -945,7 +947,7 @@ and Arwen + Doc Samson ETB counter replacement. -/
     { bear with name := "Arwen Test", toughness := some (.fixed 2), staticAbilities := #[.othersEnterWithPlusOneEqualToughness] }
   let gArw0 :=
     insertObject
-      (addPermanent (addPermanent (quiet afterDraw) samsonDef me me) arwenDef me me)
+      (addPermanent (addPermanent (quiet miniAfterDraw) samsonDef me me) arwenDef me me)
       { bear with name := "Newcomer Bear" } me (.hand me)
   let newcomerCardId :=
     ((gArw0.player me).hand.filter (fun id => (gArw0.object! id).name == "Newcomer Bear"))[0]!
@@ -1171,7 +1173,7 @@ and Arwen + Doc Samson ETB counter replacement. -/
   let gCbt0 :=
     addPermanent
       (addPermanent
-        (addPermanent (quiet afterDraw) cbtLifelinkDef me me)
+        (addPermanent (quiet miniAfterDraw) cbtLifelinkDef me me)
         { bear with name := "Second Striker" } me me)
       { bear with name := "Shield Blocker" } opp opp
   let cbtAtk1 := (gCbt0.battlefield.filter (·.name == "Lifelink Striker"))[0]!
@@ -1265,7 +1267,7 @@ and Arwen + Doc Samson ETB counter replacement. -/
    `ascended`, `becameDay`, `becameNight`), `CR 400.7d` cast metadata across
    `.stack -> .battlefield`, and `ContinuationFrame` stack (`g.continuations`). -/
 #guard
-  let g0 := addPermanent (addPermanent (quiet afterDraw) bear me me) hero me me
+  let g0 := addPermanent (addPermanent (quiet miniAfterDraw) bear me me) hero me me
   let b := (g0.battlefield.filter (·.name == "Event Bear"))[0]!
   let h := (g0.battlefield.filter (·.name == "Event Hero"))[0]!
   let cause8 : EventCause := .oneShotEffect (some ⟨801⟩) (some h.id) (some me)
@@ -1343,7 +1345,7 @@ and Arwen + Doc Samson ETB counter replacement. -/
 surviving player's extra turn inherits its own cause, not the skipped player's. -/
 #guard
   let opp : PlayerId := ⟨1⟩
-  let g0 := quiet afterDraw
+  let g0 := quiet miniAfterDraw
   let causeMe1 : EventCause := .oneShotEffect (some ⟨901⟩) none (some me)
   let causeMe2 : EventCause := .oneShotEffect (some ⟨902⟩) none (some me)
   let causeOpp : EventCause := .oneShotEffect (some ⟨903⟩) none (some opp)
@@ -1374,7 +1376,7 @@ cleanup step (and any CR 514.3a extra cleanup or an opponent's turn) do not
 count as a turn of `p` beginning, so both last until cleanup of `p`'s next turn. -/
 #guard
   let opp : PlayerId := ⟨1⟩
-  let g0 := addPermanent (addPermanent (quiet afterDraw) bear opp opp) hero me me
+  let g0 := addPermanent (addPermanent (quiet miniAfterDraw) bear opp opp) hero me me
   let b := (g0.battlefield.filter (·.name == "Event Bear"))[0]!
   let h := (g0.battlefield.filter (·.name == "Event Hero"))[0]!
   let causeNext : EventCause := .oneShotEffect (some ⟨910⟩) (some h.id) (some me)
@@ -1429,7 +1431,7 @@ count as a turn of `p` beginning, so both last until cleanup of `p`'s next turn.
    their own timestamps instead of overriding later type/subtype additions. -/
 #guard
   let shrineDef : CardDef := enchantment "Event Shrine" ManaCost.empty ""
-  let g0 := addPermanent (addPermanent (addPermanent (quiet afterDraw) bear me me) hero me me) shrineDef me me
+  let g0 := addPermanent (addPermanent (addPermanent (quiet miniAfterDraw) bear me me) hero me me) shrineDef me me
   let b := (g0.battlefield.filter (·.name == "Event Bear"))[0]!
   let h := (g0.battlefield.filter (·.name == "Event Hero"))[0]!
   let s := (g0.battlefield.filter (·.name == "Event Shrine"))[0]!
@@ -1499,7 +1501,7 @@ count as a turn of `p` beginning, so both last until cleanup of `p`'s next turn.
     { (enchantment "FreezeAura" ManaCost.empty "") with
       subtypes := #["Aura"]
       staticAbilities := #[.enchantedLosesAbilitiesCantUntap] }
-  let g0 := addPermanent (addPermanent (quiet afterDraw) wingedDef me me) freezeAura me me
+  let g0 := addPermanent (addPermanent (quiet miniAfterDraw) wingedDef me me) freezeAura me me
   let w := (g0.battlefield.filter (·.name == "WingedGuard"))[0]!
   let aura := (g0.battlefield.filter (·.name == "FreezeAura"))[0]!
   let c1 : EventCause := .oneShotEffect (some ⟨931⟩) none (some me)
@@ -1585,7 +1587,7 @@ count as a turn of `p` beginning, so both last until cleanup of `p`'s next turn.
   let gT0 :=
     addPermanent
       (addPermanent
-        (addPermanent (quiet afterDraw) captainDef me me)
+        (addPermanent (quiet miniAfterDraw) captainDef me me)
         strikerDef me me)
       kitesailDef me me
   let cap := (gT0.battlefield.filter (·.name == "DwarfCaptain"))[0]!
@@ -1651,7 +1653,7 @@ count as a turn of `p` beginning, so both last until cleanup of `p`'s next turn.
   let gEq0 :=
     addPermanent
       (addPermanent
-        (addPermanent (quiet afterDraw) bear me me)
+        (addPermanent (quiet miniAfterDraw) bear me me)
         ringDef me me)
       preciousDef me me
   let host := (gEq0.battlefield.filter (·.name == "Event Bear"))[0]!
@@ -1692,7 +1694,7 @@ count as a turn of `p` beginning, so both last until cleanup of `p`'s next turn.
       subtypes := #["Equipment"]
       staticAbilities := #[.equippedCreatureHasKeywords #[Keyword.prowess]] }
   let gPw0 :=
-    addPermanent (addPermanent (quiet afterDraw) mageDef me me) staffDef me me
+    addPermanent (addPermanent (quiet miniAfterDraw) mageDef me me) staffDef me me
   let mage := (gPw0.battlefield.filter (·.name == "ProwessMage"))[0]!
   let staff := (gPw0.battlefield.filter (·.name == "Test Staff"))[0]!
   let gPwPre :=
@@ -1730,7 +1732,7 @@ order (CR 613.1f / 613.7 / 702.21). -/
       types := #[.artifact]
       subtypes := #["Equipment"]
       staticAbilities := #[.equippedGetsTrampleAndCombatTreasures 1 1] }
-  let gTr0 := addPermanent (addPermanent (quiet afterDraw) bear me me) cleaverDef me me
+  let gTr0 := addPermanent (addPermanent (quiet miniAfterDraw) bear me me) cleaverDef me me
   let atk := (gTr0.battlefield.filter (·.name == "Event Bear"))[0]!
   let cleaver := (gTr0.battlefield.filter (·.name == "Test Cleaver"))[0]!
   let gTrPre :=
@@ -1766,7 +1768,7 @@ order (CR 613.1f / 613.7 / 702.21). -/
       types := #[.enchantment]
       subtypes := #["Aura"]
       staticAbilities := #[.enchantedLosesAbilitiesCantUntap] }
-  let gFist0 := addPermanent (addPermanent (quiet afterDraw) bear me me) stripAuraDef me me
+  let gFist0 := addPermanent (addPermanent (quiet miniAfterDraw) bear me me) stripAuraDef me me
   let fist := (gFist0.battlefield.filter (·.name == "Event Bear"))[0]!
   let stripAura := (gFist0.battlefield.filter (·.name == "Strip Aura"))[0]!
   let gFistPre :=
@@ -1788,7 +1790,7 @@ order (CR 613.1f / 613.7 / 702.21). -/
     { (creature "Reluctant Blocker" ManaCost.empty #["Human"] 2 2) with
       staticAbilities := #[.cantBlock] }
   let gBlk0 :=
-    addPermanent (addPermanent (quiet afterDraw) bear me me) cantBlockDef opp opp
+    addPermanent (addPermanent (quiet miniAfterDraw) bear me me) cantBlockDef opp opp
   let attacker := (gBlk0.battlefield.filter (·.name == "Event Bear"))[0]!
   let blocker := (gBlk0.battlefield.filter (·.name == "Reluctant Blocker"))[0]!
   let gBlkAtk := gBlk0.markAttacking attacker.id (some (.player opp))
@@ -1818,7 +1820,7 @@ order (CR 613.1f / 613.7 / 702.21). -/
   let gWd0 :=
     addPermanent
       (addPermanent
-        (addPermanent (quiet afterDraw) wardLordDef me me)
+        (addPermanent (quiet miniAfterDraw) wardLordDef me me)
         wardHeroDef me me)
       wardEqDef me me
   let wHero := (gWd0.battlefield.filter (·.name == "Ward Hero"))[0]!
@@ -1868,13 +1870,13 @@ land ability removal) all obey Layer 6 (CR 104.2a / 106.7 / 605.1a / 613.1f / 61
     { (creature "Platinum Test" ManaCost.empty #["Angel"] 4 4) with
       staticAbilities := #[.cantLoseAndOpponentsCantWin] }
   let gAngel0 :=
-    (addPermanent (quiet afterDraw) angelDef me me).setLifeTotal me 0
+    (addPermanent (quiet miniAfterDraw) angelDef me me).setLifeTotal me 0
   let angel := (gAngel0.battlefield.filter (·.name == "Platinum Test"))[0]!
   let gAngelPre := gAngel0.checkSBA
   let gAngelLost :=
     (gAngel0.createEffect (.losesAbilitiesUntilEot angel.id) (cause := some c1)).checkSBA
   let (gCmd0, cmdObj) :=
-    ((quiet afterDraw).setLifeTotal me 0).allocObject angelDef me .command (some me)
+    ((quiet miniAfterDraw).setLifeTotal me 0).allocObject angelDef me .command (some me)
   let gCmdPre := gCmd0.checkSBA
   let gCmdLost :=
     (gCmd0.createEffect (.losesAbilitiesUntilEot cmdObj.id) (cause := some c1)).checkSBA
@@ -1892,7 +1894,7 @@ land ability removal) all obey Layer 6 (CR 104.2a / 106.7 / 605.1a / 613.1f / 61
     { (creature "Horizon Test" ManaCost.empty #["Rogue"] 3 3) with
       staticAbilities := #[.unspentManaBecomesColorless] }
   let gMana0 :=
-    (addPermanent (quiet afterDraw) horizonDef me me).addMana me (.colored .red) 1
+    (addPermanent (quiet miniAfterDraw) horizonDef me me).addMana me (.colored .red) 1
   let horizon := (gMana0.battlefield.filter (·.name == "Horizon Test"))[0]!
   let gManaKept := gMana0.emptyManaPools
   let gManaLost :=
@@ -1913,7 +1915,7 @@ land ability removal) all obey Layer 6 (CR 104.2a / 106.7 / 605.1a / 613.1f / 61
     { name := "Way of Test"
       types := #[.enchantment]
       staticAbilities := #[.planeswalkersYouControlHave #[loyaltyGrantAb]] }
-  let gPw0 := addPermanent (addPermanent (quiet afterDraw) healerDef me me) pwDef me me
+  let gPw0 := addPermanent (addPermanent (quiet miniAfterDraw) healerDef me me) pwDef me me
   let pw := (gPw0.battlefield.filter (·.name == "Test Planeswalker"))[0]!
   let gPwLost := gPw0.createEffect (.losesAbilitiesUntilEot pw.id) (cause := some c1)
   let gPwRe := addPermanent gPwLost healerDef me me
@@ -1935,7 +1937,7 @@ land ability removal) all obey Layer 6 (CR 104.2a / 106.7 / 605.1a / 613.1f / 61
   let gGr0 :=
     addPermanent
       (addPermanent
-        (addPermanent (quiet afterDraw) subtypeLordDef me me)
+        (addPermanent (quiet miniAfterDraw) subtypeLordDef me me)
         chorusDef me me)
       elfDef me me
   let elf := (gGr0.battlefield.filter (·.name == "Test Elf"))[0]!
@@ -1952,7 +1954,7 @@ land ability removal) all obey Layer 6 (CR 104.2a / 106.7 / 605.1a / 613.1f / 61
     { name := "Test Lantern"
       types := #[.artifact]
       staticAbilities := #[.grantLandsTapAnyColor] }
-  let gLd0 := addPermanent (addPermanent (quiet afterDraw) lanternDef me me) mtnDef me me
+  let gLd0 := addPermanent (addPermanent (quiet miniAfterDraw) lanternDef me me) mtnDef me me
   let mtn := (gLd0.battlefield.filter (·.name == "Test Mountain"))[0]!
   let lantern := (gLd0.battlefield.filter (·.name == "Test Lantern"))[0]!
   let gLanternLost := gLd0.createEffect (.losesAbilitiesUntilEot lantern.id) (cause := some c1)
@@ -1991,7 +1993,7 @@ reads Layer 1 `copiableValues`. -/
   let g0 :=
     addPermanent
       (addPermanent
-        (addPermanent (quiet afterDraw) bear opp opp)
+        (addPermanent (quiet miniAfterDraw) bear opp opp)
         giantDef me me)
       cloneDef me me
   let b := (g0.battlefield.filter (·.name == "Event Bear"))[0]!
@@ -2027,7 +2029,7 @@ all creature subtypes, and losing `.creature` in Layer 4 strips creature subtype
   let changelingDef : CardDef :=
     { creature "Phase9 Changeling" ManaCost.empty #["Shapeshifter"] 2 2 with
       keywords := #[Keyword.changeling] }
-  let g0 := addPermanent (quiet afterDraw) changelingDef me me
+  let g0 := addPermanent (quiet miniAfterDraw) changelingDef me me
   let ch := (g0.battlefield.filter (·.name == "Phase9 Changeling"))[0]!
   let cdaOk :=
     g0.hasSubtype ch .bear &&
@@ -2062,7 +2064,7 @@ all creature subtypes, and losing `.creature` in Layer 4 strips creature subtype
   let g0 :=
     addPermanent
       (addPermanent
-        (addPermanent (quiet afterDraw) bear me me)
+        (addPermanent (quiet miniAfterDraw) bear me me)
         hero me me)
       kiteDef me me
   let b := (g0.battlefield.filter (·.name == "Event Bear"))[0]!
@@ -2101,7 +2103,7 @@ changes), Layer 5 (subtype-scoped color grant vs text change), and Layer 6
       keywords := #[Keyword.flying] }
   let g0 :=
     addPermanent
-      (addPermanent (quiet afterDraw) bear opp opp)
+      (addPermanent (quiet miniAfterDraw) bear opp opp)
       flyerDef me me
   let b := (g0.battlefield.filter (·.name == "Event Bear"))[0]!
   let fl := (g0.battlefield.filter (·.name == "Phase9 Flyer"))[0]!
@@ -2139,7 +2141,7 @@ changes), Layer 5 (subtype-scoped color grant vs text change), and Layer 6
     subtypes := #["Aura"]
     staticAbilities := #[.enchantedIsConstruct55]
   }
-  let g0 := addPermanent (addPermanent (quiet afterDraw) bear me me) baubleDef me me
+  let g0 := addPermanent (addPermanent (quiet miniAfterDraw) bear me me) baubleDef me me
   let b := (g0.battlefield.filter (·.name == "Event Bear"))[0]!
   let handCount : Int := Int.ofNat (g0.player me).hand.size
   -- 7b timestamp order: (8, 4) -> attached Construct 5/5 Aura -> handSize -> (3, 6)
@@ -2173,7 +2175,7 @@ a creature whose controller changes mid-turn without haste becomes summoning-sic
   let opp : PlayerId := ⟨1⟩
   let forestDef : CardDef :=
     { name := "Phase9 Forest", types := #[.land], subtypes := #["Forest"], supertypes := #[.basic] }
-  let (g0, fObj) := (quiet afterDraw).allocObject forestDef me (.hand me) none
+  let (g0, fObj) := (quiet miniAfterDraw).allocObject forestDef me (.hand me) none
   let gPlayed :=
     match g0.playLand me fObj.id with
     | .ok g' => g'
@@ -2195,7 +2197,7 @@ a creature whose controller changes mid-turn without haste becomes summoning-sic
     !gHaste.hasSummoningSickness hasteLand &&
     (gHaste.manaSources me).any (fun (s, _) => s.id == land.id)
   -- Creature controlled since start of turn (`summoningSick := false`) changing control mid-turn
-  let gCreature0 := addPermanent (quiet afterDraw) bear opp opp
+  let gCreature0 := addPermanent (quiet miniAfterDraw) bear opp opp
   let b0 := (gCreature0.battlefield.filter (·.name == "Event Bear"))[0]!
   let gCreatureReady := gCreature0
   let gStolen := gCreatureReady.changeControl (gCreatureReady.object! b0.id) me (untilEot := true)
@@ -2221,7 +2223,7 @@ a creature whose controller changes mid-turn without haste becomes summoning-sic
   let g0 :=
     addPermanent
       (addPermanent
-        (addPermanent (quiet afterDraw) bear opp opp)
+        (addPermanent (quiet miniAfterDraw) bear opp opp)
         morphDef me me)
       cloneDef me me
   let b := (g0.battlefield.filter (·.name == "Event Bear"))[0]!
@@ -2280,7 +2282,7 @@ a creature whose controller changes mid-turn without haste becomes summoning-sic
     addPermanent
       (addPermanent
         (addPermanent
-          (addPermanent (quiet afterDraw) bear me me)
+          (addPermanent (quiet miniAfterDraw) bear me me)
           hero opp opp)
         relicDef me me)
       landDef me me
@@ -2366,7 +2368,7 @@ Layer 2 control effects):
   -- 1. Cleanup expires scoped & multi-id `.untilEndOfTurn` and `.untilEndOfNextTurnOf` control effects
   let g0 :=
     addPermanent
-      (addPermanent (quiet afterDraw) bear me me)
+      (addPermanent (quiet miniAfterDraw) bear me me)
       hero me me
   let b := (g0.battlefield.filter (·.name == "Event Bear"))[0]!
   let h := (g0.battlefield.filter (·.name == "Event Hero"))[0]!
@@ -2455,7 +2457,7 @@ substitutions vs mana-derived colors):
       staticAbilities := #[.creaturesYouControlHave #[Keyword.trample]] }
   let gPeer0 :=
     addPermanent
-      (addPermanent (quiet afterDraw) lordCard me me)
+      (addPermanent (quiet miniAfterDraw) lordCard me me)
       bear me me
   let lord := (gPeer0.battlefield.filter (·.name == "Phase9 Trample Lord"))[0]!
   let peerBear := (gPeer0.battlefield.filter (·.name == "Event Bear"))[0]!
@@ -2465,8 +2467,8 @@ substitutions vs mana-derived colors):
         (.abilities { staticAbilities := #[.noMaximumHandSize] } .none) .untilEndOfTurn)
   let gCwPhased := gCw.phaseOut (gCw.object! lord.id)
   let gGrantPeer :=
-    ((addPermanent (addPermanent (quiet afterDraw) hero me me) bear me me).createEffect
-      (.layered (.objects #[(addPermanent (addPermanent (quiet afterDraw) hero me me) bear me me |>.battlefield.filter (·.name == "Event Hero"))[0]!.id])
+    ((addPermanent (addPermanent (quiet miniAfterDraw) hero me me) bear me me).createEffect
+      (.layered (.objects #[(addPermanent (addPermanent (quiet miniAfterDraw) hero me me) bear me me |>.battlefield.filter (·.name == "Event Hero"))[0]!.id])
         (.abilities { staticAbilities := #[.creaturesYouControlHave #[Keyword.trample]] } .none) .untilEndOfTurn)).createEffect
       (.layered (.creaturesWithout #[Keyword.flying])
         (.abilities { staticAbilities := #[.noMaximumHandSize] } .none) .untilEndOfTurn)
@@ -2483,7 +2485,7 @@ substitutions vs mana-derived colors):
   let gPh0 :=
     addPermanent
       (addPermanent
-        (addPermanent (quiet afterDraw) bear me me)
+        (addPermanent (quiet miniAfterDraw) bear me me)
         hero opp opp)
       invCard me me
   let host := (gPh0.battlefield.filter (·.name == "Event Bear"))[0]!
@@ -2531,7 +2533,7 @@ substitutions vs mana-derived colors):
       (addPermanent
         (addPermanent
           (addPermanent
-            (addPermanent (quiet afterDraw) blueMage me me)
+            (addPermanent (quiet miniAfterDraw) blueMage me me)
             redGoblin opp opp)
           blueMerfolk opp opp)
         whiteKnight opp opp)
@@ -2570,18 +2572,18 @@ continuity, plus `post.snapshot` in `.creatureYouControlDealtDamage` and
 #guard
   let opp : PlayerId := ⟨1⟩
   -- 1. Summoning sickness across phasing & arrival zone continuity
-  let (gHand, handBear) := afterDraw.allocObject bear me (.hand me) none
+  let (gHand, handBear) := miniAfterDraw.allocObject bear me (.hand me) none
   let (gArr, arrId) := gHand.putOntoBattlefield handBear.id me
   let gPhOut := gArr.phaseOut (gArr.object! arrId)
   let gPhIn := gPhOut.phaseIn (gPhOut.object! arrId)
   let arrObj := gArr.object! arrId
   let gUntapCleared :=
     gArr.change (.materializeObject { arrObj with status := { arrObj.status with summoningSick := false } } none)
-  let (gGobHand, handGob) := afterDraw.allocObject ragingGoblin me (.hand me) none
+  let (gGobHand, handGob) := miniAfterDraw.allocObject ragingGoblin me (.hand me) none
   let (gGobArr, gobId) := gGobHand.putOntoBattlefield handGob.id me
   let gGobStripped :=
     gGobArr.createEffect (.layered (.objects #[gobId]) (.abilities {} .all) .untilEndOfTurn)
-  let gPreExisting := addPermanent afterDraw hero me me
+  let gPreExisting := addPermanent miniAfterDraw hero me me
   let preHero := (gPreExisting.battlefield.filter (·.name == "Event Hero"))[0]!
   let gPrePhIn := (gPreExisting.phaseOut preHero).phaseIn ((gPreExisting.phaseOut preHero).object! preHero.id)
   let phaseSickOk :=
@@ -2606,7 +2608,7 @@ continuity, plus `post.snapshot` in `.creatureYouControlDealtDamage` and
     addPermanent
       (addPermanent
         (addPermanent
-          (addPermanent (quiet afterDraw) watcherDef me me)
+          (addPermanent (quiet miniAfterDraw) watcherDef me me)
           watcherDef opp opp)
         bear opp opp)
       relicDef me me
@@ -2664,7 +2666,7 @@ continuity, plus `post.snapshot` in `.creatureYouControlDealtDamage` and
   let horizonDef : CardDef :=
     { (creature "Phase10 Horizon" ManaCost.empty #["Rogue"] 3 3) with
       staticAbilities := #[.unspentManaBecomesColorless] }
-  let gTr0 := (addPermanent (quiet afterDraw) horizonDef me me).createTreasureTokens me 1 (cause := some p10Cause)
+  let gTr0 := (addPermanent (quiet miniAfterDraw) horizonDef me me).createTreasureTokens me 1 (cause := some p10Cause)
   let trObj := (gTr0.battlefield.filter (·.printed.isToken))[0]!
   let gTrMana :=
     match gTr0.tapForMana me trObj.id (.colored .green) with
@@ -2694,7 +2696,7 @@ continuity, plus `post.snapshot` in `.creatureYouControlDealtDamage` and
     GameEvent.legendaryManaSpentOn gManaSpent.events targetSpellId
   -- 2. 0-card and 1-card `PlayerEvent.shuffled` (CR 701.24e) and `gainedDesignation` inside `closeBatch`
   let gEmptyLib0 :=
-    quiet ((afterDraw.player me).library.foldl (fun acc id => (acc.move id .exile none (cause := some p10Cause)).1) afterDraw)
+    quiet ((miniAfterDraw.player me).library.foldl (fun acc id => (acc.move id .exile none (cause := some p10Cause)).1) miniAfterDraw)
   let gShuf0 := gEmptyLib0.shuffleLibrary me
   let (gOneAlloc, oneRaw) := gEmptyLib0.allocObject bear me (.outside me) none
   let (gOneLib0, oneCardId) := gOneAlloc.move oneRaw.id (.library me) none (cause := some p10Cause)
@@ -2704,7 +2706,7 @@ continuity, plus `post.snapshot` in `.creatureYouControlDealtDamage` and
       manaCost := ManaCost.empty
       types := #[.artifact]
       keywords := #[Keyword.storied] }
-  let (gStoryH1, sCard1) := afterDraw.allocObject storiedDef me (.hand me) none
+  let (gStoryH1, sCard1) := miniAfterDraw.allocObject storiedDef me (.hand me) none
   let (gStoryH2, sCard2) := gStoryH1.allocObject storiedDef me (.hand me) none
   let (gStoryH3, sCard3) := gStoryH2.allocObject storiedDef me (.hand me) none
   let gStoryDone :=
@@ -2729,7 +2731,7 @@ continuity, plus `post.snapshot` in `.creatureYouControlDealtDamage` and
       | .rules (.player (.gainedDesignation p .enduringStory)) => p == me && e.batch.any (·.raw > 0)
       | _ => false)
   -- 3. `.commandEmblem` expiration (`ZoneEvent.ceasedToExist` + pure `applyContinuousEffectEvent`) & `ringBearerId`
-  let (gEmb0, embObj) := (quiet afterDraw).allocObject
+  let (gEmb0, embObj) := (quiet miniAfterDraw).allocObject
     { name := "Phase10 Emblem", types := #[] } me .command (some me)
   let embEffId : EffectId := ⟨1050⟩
   let gEmbCreated :=
@@ -2738,7 +2740,7 @@ continuity, plus `post.snapshot` in `.creatureYouControlDealtDamage` and
   let gEmbPureApplier :=
     gEmbCreated.applyChange (.rules (.continuousEffect (.expired embEffId)))
   let gEmbExpired := gEmbCreated.expireEffectById embEffId (cause := some (.turnBased .expireAtStepBegin))
-  let gRing0 := addPermanent (quiet afterDraw) bear me me
+  let gRing0 := addPermanent (quiet miniAfterDraw) bear me me
   let ringBear := (gRing0.battlefield.filter (·.name == "Event Bear"))[0]!
   let gRing1 := gRing0.record (GameEvent.ringTempted gRing0.turnNumber me (some ringBear.id) 1 (cause := some p10Cause))
   let emblemAndRingOk :=
@@ -2753,7 +2755,7 @@ continuity, plus `post.snapshot` in `.creatureYouControlDealtDamage` and
     (gRing1.player me).ringBearerId == some ringBear.id &&
     gRing1.isRingBearer me (gRing1.object! ringBear.id)
   -- 4. `DelayedTriggerEvent` (`created`, one-shot `consumed`, duration `expired`) + cause totality
-  let gDt0 := addPermanent (addPermanent (quiet afterDraw) bear me me) hero me me
+  let gDt0 := addPermanent (addPermanent (quiet miniAfterDraw) bear me me) hero me me
   let dtBear := (gDt0.battlefield.filter (·.name == "Event Bear"))[0]!
   let dtHero := (gDt0.battlefield.filter (·.name == "Event Hero"))[0]!
   let dtOneShot : DelayedTrigger :=
@@ -2787,7 +2789,7 @@ continuity, plus `post.snapshot` in `.creatureYouControlDealtDamage` and
       manaCost := ManaCost.empty
       types := #[.instant]
       spellAbility := some { effect := Effect.scry 2 }}
-  let (gSp0, spObj) := (quiet afterDraw).allocObject scrySpellDef me .stack (some me)
+  let (gSp0, spObj) := (quiet miniAfterDraw).allocObject scrySpellDef me .stack (some me)
   let gSpOnStack := gSp0.putStackEntry me spObj.id
   let gSpMid := gSpOnStack.resolveTop
   let midStackOk :=
@@ -2860,7 +2862,7 @@ continuity, plus `post.snapshot` in `.creatureYouControlDealtDamage` and
       types := #[.land]
       activatedAbilities := #[ActivatedAbility.manaAbility
         (.oneOf (.explicit #[.colored .red, .colored .white]) (.const 1)) (damageYou := 1)] }
-  let gPain0 := quiet (addPermanent afterDraw painLandDef me me)
+  let gPain0 := quiet (addPermanent miniAfterDraw painLandDef me me)
   let painObj := (gPain0.battlefield.filter (·.name == "Phase10 Painland"))[0]!
   let gPainQuiet :=
     match gPain0.activateManaAbility me painObj.id 0 #[.colored .red] with
@@ -2885,7 +2887,7 @@ continuity, plus `post.snapshot` in `.creatureYouControlDealtDamage` and
     noOneShotCauses gPainRes
   -- 2. Direct permanent helpers and stun-counter `replaceUntap` outside resolution
   let gAct0 :=
-    let g := addPermanent afterDraw bear me me
+    let g := addPermanent miniAfterDraw bear me me
     let bid := (g.battlefield.filter (·.name == "Event Bear"))[0]!.id
     quiet (setTapped (g.recordPutCounters bid .stun 1) bid true)
   let actBear := (gAct0.battlefield.filter (·.name == "Event Bear"))[0]!
@@ -2936,7 +2938,7 @@ continuity, plus `post.snapshot` in `.creatureYouControlDealtDamage` and
     { name := "Phase10 Room"
       types := #[.land]
       staticAbilities := #[.entersTappedChooseColor] }
-  let gSearchAsEnters0 := quiet (insertObject afterDraw roomDef me (.library me))
+  let gSearchAsEnters0 := quiet (insertObject miniAfterDraw roomDef me (.library me))
   let roomLibId := ((gSearchAsEnters0.player me).library.filter (fun id => (gSearchAsEnters0.object! id).name == "Phase10 Room"))[0]!
   let gSearchAsEntersMid :=
     gSearchAsEnters0.withResolvingContext none me (fun g =>
@@ -2966,7 +2968,7 @@ continuity, plus `post.snapshot` in `.creatureYouControlDealtDamage` and
   let dragonCreatureDef : CardDef :=
     creature "Phase10 Dragon" ManaCost.empty #["Dragon"] 4 4
   let gBeh0 :=
-    let g := addPermanent (addPermanent afterDraw dragonLandDef me me) dragonCreatureDef me me
+    let g := addPermanent (addPermanent miniAfterDraw dragonLandDef me me) dragonCreatureDef me me
     let lid := (g.battlefield.filter (·.name == "Phase10 Dragon Roost"))[0]!.id
     quiet (setTapped g lid true)
   let dLand := (gBeh0.battlefield.filter (·.name == "Phase10 Dragon Roost"))[0]!
@@ -2986,7 +2988,7 @@ continuity, plus `post.snapshot` in `.creatureYouControlDealtDamage` and
   let prepDef : CardDef :=
     { creature "Phase10 Prepared" ManaCost.empty #["Knight"] 2 2 with
       subFaces := #[{ kind := .prepare, name := "Phase10 Seed" }] }
-  let gPrep0 := quiet (addPermanent afterDraw prepDef me me)
+  let gPrep0 := quiet (addPermanent miniAfterDraw prepDef me me)
   let prepObj := (gPrep0.battlefield.filter (·.name == "Phase10 Prepared"))[0]!
   let gPrepQuiet := gPrep0.becomePrepared prepObj
   let prepQuietOneShots := GameEvent.oneShotEffectsWithId gPrepQuiet.events
@@ -3042,7 +3044,7 @@ continuity, plus `post.snapshot` in `.creatureYouControlDealtDamage` and
   --    (b) 0-card remaining library `shuffleThen` behind an as-enters choice waits for the choice before shuffling or running `onDone`
   --    (c) `applyGainLifeSearchBasicPlusOne` on a quiet board keeps `plusOneAfterSearch` and adds the +1/+1 counter without minting `EffectId`
   let gEmptyForReq :=
-    quiet ((afterDraw.player me).library.foldl (fun acc id => (acc.move id .exile none (cause := some testCause)).1) afterDraw)
+    quiet ((miniAfterDraw.player me).library.foldl (fun acc id => (acc.move id .exile none (cause := some testCause)).1) miniAfterDraw)
   let gReq0 := gEmptyForReq.requestShuffle me (.gainLife me 1)
   let gReqMany := gAct0.requestShuffle me (.gainLife me 1)
   let gReqManyDone :=
@@ -3115,14 +3117,14 @@ continuity, plus `post.snapshot` in `.creatureYouControlDealtDamage` and
   let hasMaterialized (evs : Array GameEvent) : Bool :=
     evs.any fun e => match e.change with | .engine (.materializeObject ..) => true | _ => false
   -- 1. Materialization vs `ZoneEvent.created` isolation
-  let gSb0 := quiet (afterDraw.change (.player me (.sideboard #[bear])))
+  let gSb0 := quiet (miniAfterDraw.change (.player me (.sideboard #[bear])))
   let gSb1 := gSb0.materializeSideboard me
-  let gEmb := (quiet afterDraw).createCommandObject me { name := "Phase11 Emblem", types := #[] }
+  let gEmb := (quiet miniAfterDraw).createCommandObject me { name := "Phase11 Emblem", types := #[] }
   let actBearDef : CardDef := {
     bear with
     activatedAbilities := #[{ cost := CostSpec.empty, effect := {} }]
   }
-  let gAb0 := quiet (addPermanent afterDraw actBearDef me me)
+  let gAb0 := quiet (addPermanent miniAfterDraw actBearDef me me)
   let baseBear := (gAb0.battlefield.filter (·.name == "Event Bear"))[0]!
   let gAbStack := gAb0.putTriggeredAbilityOnStack me baseBear (.onEnterDraw 1) "enters"
   let gActStack :=
@@ -3148,7 +3150,7 @@ continuity, plus `post.snapshot` in `.creatureYouControlDealtDamage` and
     types := #[.enchantment]
     triggeredAbilities := #[TriggeredAbility.ofPattern .youPutLoyaltyCounters (Instruction.drawFixed 1)]
   }
-  let gPw0 := addPermanent (addPermanent afterDraw rockDef me me) loyaltyWatcherDef me me
+  let gPw0 := addPermanent (addPermanent miniAfterDraw rockDef me me) loyaltyWatcherDef me me
   let pwRock := (gPw0.battlefield.filter (·.name == "Phase11 Rock"))[0]!
   let gPw1 := quiet (gPw0.createEffect
     (.layered (.objects #[pwRock.id]) (.types .add #[.planeswalker] #[.jace] #[]) .untilEndOfTurn))
@@ -3205,7 +3207,7 @@ continuity, plus `post.snapshot` in `.creatureYouControlDealtDamage` and
     loyalty := some 4
     staticAbilities := #[.entersTapped]
   }
-  let (gClone0, cloneCand) := afterDraw.allocObject bear me (.outside me) (some me)
+  let (gClone0, cloneCand) := miniAfterDraw.allocObject bear me (.outside me) (some me)
   let gClone1 := gClone0.createEffect (.layered (.objects #[cloneCand.id]) (.copy tappedPwDef) .indefinite)
   let cloneEtb := gClone1.applyEtbReplacements (gClone1.object! cloneCand.id)
   let humCreatureDef : CardDef := {
@@ -3215,11 +3217,11 @@ continuity, plus `post.snapshot` in `.creatureYouControlDealtDamage` and
     toughness := some (.fixed 1)
     staticAbilities := #[.entersTapped, .entersWithPlusOneCounters 2]
   }
-  let (gHum0, humCand) := afterDraw.allocObject humCreatureDef me (.outside me) (some me)
+  let (gHum0, humCand) := miniAfterDraw.allocObject humCreatureDef me (.outside me) (some me)
   let gHum1 := gHum0.createEffect (.layered (.creaturesControlledBy me) (.abilities {} .all) .indefinite)
   let humEtb := gHum1.applyEtbReplacements (gHum1.object! humCand.id)
   let boltDef : CardDef := { name := "Phase11 Bolt", types := #[.instant] }
-  let (gFb0, fbSpell) := (quiet afterDraw).allocObject boltDef me .stack (some me)
+  let (gFb0, fbSpell) := (quiet miniAfterDraw).allocObject boltDef me .stack (some me)
   let gFb1 := quiet (gFb0.createEffect (.flashbackUntilEot fbSpell.id))
   let (gFbMoved, fbNewId) := gFb1.move fbSpell.id (.graveyard me) none
   let fbExiledOk :=
@@ -3243,7 +3245,7 @@ continuity, plus `post.snapshot` in `.creatureYouControlDealtDamage` and
     staticAbilities := #[.powerToughnessEqualLandsYouControl]
   }
   let forestDef : CardDef := { name := "Forest", types := #[.land], subtypes := #["Forest"] }
-  let gCda0 := addPermanent (addPermanent (addPermanent afterDraw forestDef me me) forestDef me me) forestDef me me
+  let gCda0 := addPermanent (addPermanent (addPermanent miniAfterDraw forestDef me me) forestDef me me) forestDef me me
   let (gCda1, cdaSpell) := gCda0.allocObject cdaSpellDef me .stack (some me)
   let gCda2 := gCda1.change (.pushStack { objectId := cdaSpell.id, controller := me, targets := #[] })
   let stackCdaOk :=
@@ -3262,7 +3264,7 @@ continuity, plus `post.snapshot` in `.creatureYouControlDealtDamage` and
     power := some (.fixed 2)
     toughness := some (.fixed 2)
   }
-  let gCh0 := quiet (insertObject (emptyHand afterDraw me) changelingDef me (.hand me))
+  let gCh0 := quiet (insertObject (emptyHand miniAfterDraw me) changelingDef me (.hand me))
   let gChDragon := gCh0.beholdQuality me .dragon (cause := some (.gameRule .spellCast))
   let gChForest := gCh0.beholdQuality me .forest (cause := some (.gameRule .spellCast))
   let changelingOffBfOk :=
@@ -3289,7 +3291,7 @@ continuity, plus `post.snapshot` in `.creatureYouControlDealtDamage` and
     types := #[.artifact]
     subtypes := #["Food"]
   }
-  let gProbe0 := quiet (addPermanent (addPermanent afterDraw bilboDef me me) visitorDef me me)
+  let gProbe0 := quiet (addPermanent (addPermanent miniAfterDraw bilboDef me me) visitorDef me me)
   let gProbeBfLeaks :=
     quiet ((gProbe0.createEffect
       (.layered (.creaturesControlledBy me) (.types .add #[.artifact] #[.food] #[]) .indefinite)).createEffect
@@ -3338,7 +3340,7 @@ continuity, plus `post.snapshot` in `.creatureYouControlDealtDamage` and
       isToken := false
     }
   }
-  let gTokCopy0 := quiet (afterDraw.createEffect
+  let gTokCopy0 := quiet (miniAfterDraw.createEffect
     (.replacement {
       id := { kind := .entersAsCopy }
       affectedPlayer := me
@@ -3369,7 +3371,7 @@ continuity, plus `post.snapshot` in `.creatureYouControlDealtDamage` and
     placedTokBack.printed.otherFace.all (·.isToken) &&
     placedTokBack.status.chosenAnchor == some "Mardu" &&
     placedTokBack.status.prepared
-  let gTrigBase := addPermanent afterDraw actBearDef me me
+  let gTrigBase := addPermanent miniAfterDraw actBearDef me me
   let trigBear := (gTrigBase.battlefield.filter (·.name == "Event Bear"))[0]!
   let gTrigTs0 := gTrigBase.createEffect
     (.layered (.creaturesControlledBy me) (.abilities {} .all) .untilEndOfTurn)

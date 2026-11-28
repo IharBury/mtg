@@ -1,4 +1,5 @@
-import Mtg.Engine.Tests.Events.Base
+import Mtg.Engine.Tests.Events.Common
+import Mtg.Engine.Tests.Events.Part0
 import Mtg.Engine.Tests.Events.Part1
 import Mtg.Engine.Tests.Events.Part2
 import Mtg.Engine.Tests.Events.Part3

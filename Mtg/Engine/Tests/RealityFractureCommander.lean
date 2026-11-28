@@ -35,9 +35,6 @@ def entered (card : CardDef) : Game × ObjectId :=
   let g := if let .chooseReplacement .. := g.pending then applyIdle g else g
   (g, g.followMoved id)
 
-#guard realityFractureCommanderCards.size == 87
-#guard realityFractureCommanderCards.all (·.modellingError?.isNone)
-
 #guard glacialFortress.staticAbilities.contains (.entersTappedUnlessAnySubtype #[.plains, .island])
 #guard drownedCatacomb.staticAbilities.contains (.entersTappedUnlessAnySubtype #[.island, .swamp])
 #guard sulfurFalls.staticAbilities.contains (.entersTappedUnlessAnySubtype #[.island, .mountain])

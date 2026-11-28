@@ -873,14 +873,5 @@ instance : HasTextChange AlternativeCostSpec where
         condition? := HasTextChange.applyTextChanges tcs s.condition? }
 
 -- Compile-time guards for `CostSpec` / `CostItem` / `LoyaltySymbol`.
-#guard (CostSpec.ofItems #[.loyalty (.plus 1), .loyalty (.minus 4)]).netLoyaltyDelta 0 == some (-3)
-#guard (CostSpec.ofItems #[.loyalty .minusX]).netLoyaltyDelta 5 == some (-5)
-#guard (CostSpec.ofGeneric 2).soleGenericMana? == some 2
-#guard (CostSpec.getPoisonCounters 5).solePoisonCounters? == some 5
-#guard CostItem.tapSelf.costKind? == some .tap
-#guard (CostItem.exile (.totalManaValueAtLeast (.const 4)) .yourGraveyard (.filter (.isKind .card)) true).costKind? == some .collectEvidence
-#guard (CostItem.or #[]).costKind? == none
-#guard (HasTextChange.applyTextChanges #[TextChange.replaceCreatureType .goblin .elf]
-    (CostSpec.beholdOrPayGeneric .goblin 2)) == CostSpec.beholdOrPayGeneric .elf 2
 
 end Mtg.Engine

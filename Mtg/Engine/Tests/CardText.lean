@@ -1,10 +1,10 @@
-import Mtg.Engine.Agent
 import Mtg.Engine.Catalog
 import Mtg.Engine.Catalog.Hobbit
 import Mtg.Engine.Catalog.HobbitEternal
 import Mtg.Engine.Catalog.MarvelSuperHeroes
 import Mtg.Engine.Game
-import Mtg.Engine.Tests.Helpers
+import Mtg.Engine.Tests.Builders
+import Mtg.Engine.Tests.Common
 
 /-!
 # Catalog summary and printed-text smoke tests.

@@ -1,5 +1,5 @@
 import Mtg.Demo
-import Mtg.Engine.Tests.Fixtures
+import Mtg.Engine.Tests.DemoFixtures
 
 open Mtg.Engine
 open Mtg.Engine.Catalog

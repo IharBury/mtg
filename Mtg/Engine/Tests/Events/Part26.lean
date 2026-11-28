@@ -1,4 +1,6 @@
-import Mtg.Engine.Tests.Events.Base
+import Mtg.Engine.Catalog.RealityFracture
+import Mtg.Engine.Tests.Builders
+import Mtg.Engine.Tests.Events.Common
 
 namespace Mtg.Engine.EventTests
 
@@ -17,17 +19,11 @@ priority check replacing syntactic `endsWithPriorityGrant` & `!g.sbaPaused` stas
 `isCreature`/power revalidation -/
 section Phase60Item1EventAlignment
 
-private def mustHold60i1 (label : String) (ok : Bool) : Bool :=
-  if ok then true else panic! s!"Phase60Item1EventAlignment failed: {label}"
-
-private def replayOk60i1 (gs : Array Game) : Bool :=
-  gs.all (fun g => Game.replayEvents g.events == g && allRulesEventsClassified g)
-
 #guard
   let p0 : PlayerId := ⟨0⟩
   let p1 : PlayerId := ⟨1⟩
   let p2 : PlayerId := ⟨2⟩
-  let g3 := afterDraw.change (.addPlayer { id := p2, name := "Liliana" })
+  let g3 := miniAfterDraw.change (.addPlayer { id := p2, name := "Liliana" })
   let leyADef : CardDef := { name := "P60i1 LeyA", types := #[.enchantment] }
   let leyBDef : CardDef := { name := "P60i1 LeyB", types := #[.enchantment] }
   let gRep0 := addPermanent (addPermanent g3 leyADef p0 p0) leyBDef p0 p0
@@ -256,15 +252,15 @@ private def replayOk60i1 (gs : Array Game) : Bool :=
     (gCrewValidDone.player p0).manaPool.units.size == 1 &&
     (gCrewValidDone.object! crewBearId).status.tapped
 
-  mustHold60i1 "1a_cycleAfterRandSettles" cycleAfterRandSettlesOk &&
-  mustHold60i1 "1b_nestedManaRev" nestedManaRevOk &&
-  mustHold60i1 "1c_stackedAndFlags" stackedAndFlagsOk &&
-  mustHold60i1 "1d_nonActFcStash" nonActFcStashOk &&
-  mustHold60i1 "1e_semanticAndStash" semanticAndStashOk &&
-  mustHold60i1 "1f_afterFlushed" afterFlushedOk &&
-  mustHold60i1 "1g_pausedCrewReval" pausedCrewRevalOk &&
-  mustHold60i1 "1.replay"
-    (replayOk60i1 #[gCycleRand, gNestedRev, gMultiFrame, gRevTrigPrio, gRevManaPrio,
+  mustHold "1a_cycleAfterRandSettles" cycleAfterRandSettlesOk &&
+  mustHold "1b_nestedManaRev" nestedManaRevOk &&
+  mustHold "1c_stackedAndFlags" stackedAndFlagsOk &&
+  mustHold "1d_nonActFcStash" nonActFcStashOk &&
+  mustHold "1e_semanticAndStash" semanticAndStashOk &&
+  mustHold "1f_afterFlushed" afterFlushedOk &&
+  mustHold "1g_pausedCrewReval" pausedCrewRevalOk &&
+  mustHold "1.replay"
+    (replayOk #[gCycleRand, gNestedRev, gMultiFrame, gRevTrigPrio, gRevManaPrio,
       gFcAliveRev, gFcDirectRev, gNonSbaRandRev, gAfterFlushedOuter, gAfterFlushedRepl,
       gCrewNonCreDone, gCrewWeakDone, gCrewValidDone])
 
@@ -280,16 +276,10 @@ end Phase60Item1EventAlignment
 `sbaPaused` & lazy `emitExpiredPlayFromExileLogsLazy` loops -/
 section Phase60Item2EventAlignment
 
-private def mustHold60i2 (label : String) (ok : Bool) : Bool :=
-  if ok then true else panic! s!"Phase60Item2EventAlignment failed: {label}"
-
-private def replayOk60i2 (gs : Array Game) : Bool :=
-  gs.all (fun g => Game.replayEvents g.events == g && allRulesEventsClassified g)
-
 #guard
   let p0 : PlayerId := ⟨0⟩
   let p1 : PlayerId := ⟨1⟩
-  let g0 := emptyHand afterDraw p0
+  let g0 := emptyHand miniAfterDraw p0
 
   -- 2a. `applyRiddlesToHandLoop` closes batch `B1` before moving `toGy` in a fresh batch `B2`,
   --     `execInspectLibrary` chains `.finishInspectLibraryRest` cleanly, and `.sphinxsApproach`
@@ -491,14 +481,14 @@ private def replayOk60i2 (gs : Array Game) : Bool :=
      | .ok gTap => (gTap.object! fSrcId).isOnBattlefield && (gTap.object! fSrcId).status.tapped
      | .error _ => false)
 
-  mustHold60i2 "2a_batchAndSphinx" batchAndSphinxOk &&
-  mustHold60i2 "2b_markDamage" markDamageOk &&
-  mustHold60i2 "2c_fightAndMixed" fightAndMixedOk &&
-  mustHold60i2 "2d_pfeBoundaries" pfeBoundariesOk &&
-  mustHold60i2 "2e_contObjId" contObjIdOk &&
-  mustHold60i2 "2f_minorFixes" minorFixesOk &&
-  mustHold60i2 "2.replay"
-    (replayOk60i2 #[gRidResumed, gInspAns, gSphDone, gSphRestCheck, gDmgHit, gDmgGoneHit,
+  mustHold "2a_batchAndSphinx" batchAndSphinxOk &&
+  mustHold "2b_markDamage" markDamageOk &&
+  mustHold "2c_fightAndMixed" fightAndMixedOk &&
+  mustHold "2d_pfeBoundaries" pfeBoundariesOk &&
+  mustHold "2e_contObjId" contObjIdOk &&
+  mustHold "2f_minorFixes" minorFixesOk &&
+  mustHold "2.replay"
+    (replayOk #[gRidResumed, gInspAns, gSphDone, gSphRestCheck, gDmgHit, gDmgGoneHit,
       gFightSba, gFightDone, gMixDone, gLowerEmit, gRemapRev, gExTwoDone, gUntSba])
 
 end Phase60Item2EventAlignment
@@ -512,17 +502,11 @@ Morph / `coreSorceryTimingOk` Layer-6 statics / `.lki` face-down zone gate / `sp
 single-pass Layer-3 -/
 section Phase60Item3EventAlignment
 
-private def mustHold60i3 (label : String) (ok : Bool) : Bool :=
-  if ok then true else panic! s!"Phase60Item3EventAlignment failed: {label}"
-
-private def replayOk60i3 (gs : Array Game) : Bool :=
-  gs.all (fun g => Game.replayEvents g.events == g && allRulesEventsClassified g)
-
 #guard
   let p0 : PlayerId := ⟨0⟩
   let p1 : PlayerId := ⟨1⟩
   let p2 : PlayerId := ⟨2⟩
-  let g0 := emptyHand afterDraw p0
+  let g0 := emptyHand miniAfterDraw p0
   let g3 := g0.change (.addPlayer { id := p2, name := "Liliana" })
 
   -- 3a. Static-granted `.grantStatic` self-execution on recipient `o` (both `currentKeywords`
@@ -797,13 +781,13 @@ private def replayOk60i3 (gs : Array Game) : Bool :=
     gMorphAnnounced.proposedSpell.any (fun pr => pr.cost == ManaCost.ofGeneric 3) &&
     gSneakX.proposedSpell.any (fun pr => pr.cost == { symbols := #[.generic 2, .colored .black] })
 
-  mustHold60i3 "3a_grantStaticSelfExec" grantStaticSelfExecOk &&
-  mustHold60i3 "3b_decayedAndMyriad" decayedAndMyriadOk &&
-  mustHold60i3 "3c_histLki" histLkiOk &&
-  mustHold60i3 "3d_faceDownAndFastPath" faceDownAndFastPathOk &&
-  mustHold60i3 "3e_layer6Casting" layer6CastingOk &&
-  mustHold60i3 "3.replay"
-    (replayOk60i3 #[gGs, gDecAfter, gMyr2Res, gMyr3After, gStackFd2, gGoad2, gRingCtrl,
+  mustHold "3a_grantStaticSelfExec" grantStaticSelfExecOk &&
+  mustHold "3b_decayedAndMyriad" decayedAndMyriadOk &&
+  mustHold "3c_histLki" histLkiOk &&
+  mustHold "3d_faceDownAndFastPath" faceDownAndFastPathOk &&
+  mustHold "3e_layer6Casting" layer6CastingOk &&
+  mustHold "3.replay"
+    (replayOk #[gGs, gDecAfter, gMyr2Res, gMyr3After, gStackFd2, gGoad2, gRingCtrl,
       gEmb2, gStackWard, gSorcFlash, gFb, gLibMorph, gMorphAnnounced, gSneakX])
 
 end Phase60Item3EventAlignment
@@ -817,15 +801,9 @@ origin-zone Layer-6 Morph/Impending across `Part25.lean:917–938` & Layer-6
 `grantPlayPermToMoved` / `mayCastExiledElseDamage` / hand-graveyard `isDiscardableCard` -/
 section Phase60Item4EventAlignment
 
-private def mustHold60i4 (label : String) (ok : Bool) : Bool :=
-  if ok then true else panic! s!"Phase60Item4EventAlignment failed: {label}"
-
-private def replayOk60i4 (gs : Array Game) : Bool :=
-  gs.all (fun g => Game.replayEvents g.events == g && allRulesEventsClassified g)
-
 #guard
   let p0 : PlayerId := ⟨0⟩
-  let g0 := emptyHand afterDraw p0
+  let g0 := emptyHand miniAfterDraw p0
 
   -- 4a. No-mana-cost `flashbackUntilEot` and taxed-without-alt `playManaCost` both return
   --     unpayable `ManaCost.empty` (CR 118.6 / 702.34a / 601.2f).
@@ -1094,16 +1072,16 @@ private def replayOk60i4 (gs : Array Game) : Bool :=
     gElseDmgFiltered.pending == .none &&
     (gElseDmgFiltered.player ⟨1⟩).life == (18 : Int)
 
-  mustHold60i4 "4a_noCostHoles" noCostHolesOk &&
-  mustHold60i4 "4b_originMorphAndResKick" originMorphAndResKickOk &&
-  mustHold60i4 "4c_globalHybrid" globalHybridOk &&
-  mustHold60i4 "4d_selfCrew" selfCrewOk &&
-  mustHold60i4 "4e_zeroPlusAndHandMana" zeroPlusAndHandManaOk &&
-  mustHold60i4 "4f_landsAllowedFix" landsAllowedFixOk &&
-  mustHold60i4 "4g_choiceSoundness" choiceSoundnessOk &&
-  mustHold60i4 "4h_copyAndDiscardable" copyAndDiscardableOk &&
-  mustHold60i4 "4.replay"
-    (replayOk60i4 #[gNcFb, gOrigMorphFaceDown, gResKickPrompt, gSelfCrewDone, gZpo0,
+  mustHold "4a_noCostHoles" noCostHolesOk &&
+  mustHold "4b_originMorphAndResKick" originMorphAndResKickOk &&
+  mustHold "4c_globalHybrid" globalHybridOk &&
+  mustHold "4d_selfCrew" selfCrewOk &&
+  mustHold "4e_zeroPlusAndHandMana" zeroPlusAndHandManaOk &&
+  mustHold "4f_landsAllowedFix" landsAllowedFixOk &&
+  mustHold "4g_choiceSoundness" choiceSoundnessOk &&
+  mustHold "4h_copyAndDiscardable" copyAndDiscardableOk &&
+  mustHold "4.replay"
+    (replayOk #[gNcFb, gOrigMorphFaceDown, gResKickPrompt, gSelfCrewDone, gZpo0,
       gHandMana0, gExLandAnyMana, gExTopCast, gForcedCast, gCopySingleAccept,
       gCopyMultiCast, gTokGy, gTokHand, gTokExGrant, gTokFoodPut, gElseDmgFiltered])
 

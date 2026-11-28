@@ -1,4 +1,8 @@
-import Mtg.Engine.Tests.Events.Base
+import Mtg.Engine.Agent
+import Mtg.Engine.Catalog.RealityFracture
+import Mtg.Engine.Catalog.RealityFractureCommander
+import Mtg.Engine.Tests.Builders
+import Mtg.Engine.Tests.Events.Common
 
 namespace Mtg.Engine.EventTests
 
@@ -53,14 +57,11 @@ private def equipDef16 : CardDef := {
   types := #[.artifact]
   subtypes := #["Equipment"]
 }
-private def mustHold16 (label : String) (ok : Bool) : Bool :=
-  if ok then true else panic! s!"Phase 16 guard failed: {label}"
-
 -- 1. Pause-safe `amass`, library-reveal, and mill-then-choose.
 #guard
   -- 1a1. `amass` fresh Army token creation pausing on two non-commuting `entersWithExtraCounters`
   --      (`+1` vs `+2` `.plusOnePlusOne`) BEFORE `finishAmassOn` and BEFORE `attachSourceTo`!
-  let gAF0 : Game := addPermanent (addPermanent afterDraw equipDef16 me me) bear me me
+  let gAF0 : Game := addPermanent (addPermanent miniAfterDraw equipDef16 me me) bear me me
   let eqFId := (gAF0.battlefield.filter (·.name == "Phase16 Sword"))[0]!.id
   let bFId := (gAF0.battlefield.filter (·.name == bear.name))[0]!.id
   let idEnt1 : ReplacementId := { kind := .entersWithExtraCounters, object := some eqFId, counterKind := some .plusOnePlusOne }
@@ -85,7 +86,7 @@ private def mustHold16 (label : String) (ok : Bool) : Bool :=
     (gAFDone.object! eqFId).attachedTo == some freshArmiesDone[0]!.id
 
   -- 1a2. `finishAmassOn` pausing on two counter-put replacements (`+1` vs `×2`) BEFORE `attachSourceTo`!
-  let gA0 : Game := addPermanent (addPermanent afterDraw equipDef16 me me) samsonDef16 me me
+  let gA0 : Game := addPermanent (addPermanent miniAfterDraw equipDef16 me me) samsonDef16 me me
   let eqId := (gA0.battlefield.filter (·.name == "Phase16 Sword"))[0]!.id
   let docId := (gA0.battlefield.filter (·.name == "Phase16 Doc Samson"))[0]!.id
   let idDocPlus : ReplacementId := { kind := .extraCounterOnPermanents, object := some docId, counterKind := some .plusOnePlusOne }
@@ -109,7 +110,7 @@ private def mustHold16 (label : String) (ok : Bool) : Bool :=
 
   -- 1b. `resolveRandomCreatureReveal` pausing on `chooseReplacement` before `putRestOnBottomRandom`.
   let oddCreatureDef : CardDef := { bear with name := "Phase16 Odd Bear", staticAbilities := #[.asEntersChooseOddEven] }
-  let gR0 : Game := insertObject afterDraw oddCreatureDef me (.library me)
+  let gR0 : Game := insertObject miniAfterDraw oddCreatureDef me (.library me)
   let lib := (gR0.player me).library
   let chosenId := lib.back!
   let restId := lib[lib.size - 2]!
@@ -129,7 +130,7 @@ private def mustHold16 (label : String) (ok : Bool) : Bool :=
 
   -- 1c. `millThenPutFromGy` pausing on `chooseReplacement` when two graveyard exile redirects compete,
   --     AND still finding the milled creature card in `.exile` via CR 701.17c `followMilledPublic?`!
-  let gM0 : Game := insertObject afterDraw hero me (.library me)
+  let gM0 : Game := insertObject miniAfterDraw hero me (.library me)
   let topHero := (gM0.player me).library.back!
   let idEx1 : ReplacementId := { kind := .finalityCounterExile, object := some topHero }
   let idEx2 : ReplacementId := { kind := .exileOppDeath, object := some topHero }
@@ -147,15 +148,15 @@ private def mustHold16 (label : String) (ok : Bool) : Bool :=
     gMD.pending == .none &&
     (gMD.player me).hand.any (fun id => (gMD.object! id).name == hero.name)
 
-  mustHold16 "1a1.freshArmyPausedOk" freshArmyPausedOk &&
-  mustHold16 "1a1.freshArmyDoneOk" freshArmyDoneOk &&
-  mustHold16 "1a2.amassPaused2" amassPaused2 &&
-  mustHold16 "1a2.amassFinishedOk" amassFinishedOk &&
-  mustHold16 "1b.revPausedOk" revPausedOk &&
-  mustHold16 "1b.revDoneOk" revDoneOk &&
-  mustHold16 "1c.millPausedOk" millPausedOk &&
-  mustHold16 "1c.millDoneOk" millDoneOk &&
-  mustHold16 "1.replay" ([gAFPaused, gAFDone, gAP2, gADone, gRP, gRD, gMP, gMD].all (fun g =>
+  mustHold "1a1.freshArmyPausedOk" freshArmyPausedOk &&
+  mustHold "1a1.freshArmyDoneOk" freshArmyDoneOk &&
+  mustHold "1a2.amassPaused2" amassPaused2 &&
+  mustHold "1a2.amassFinishedOk" amassFinishedOk &&
+  mustHold "1b.revPausedOk" revPausedOk &&
+  mustHold "1b.revDoneOk" revDoneOk &&
+  mustHold "1c.millPausedOk" millPausedOk &&
+  mustHold "1c.millDoneOk" millDoneOk &&
+  mustHold "1.replay" ([gAFPaused, gAFDone, gAP2, gADone, gRP, gRD, gMP, gMD].all (fun g =>
     Game.replayEvents g.events == g && allRulesEventsClassified g))
 
 -- 2. `mayThen` `.maySacArtifactOrDiscard`, `chooseTriggerOr`, and `turnFaceUp` continuation ordering.
@@ -169,7 +170,7 @@ private def mustHold16 (label : String) (ok : Bool) : Bool :=
         Instruction.may .you (some CostSpec.sacrificeArtifactOrDiscardCard) (Instruction.drawFixed 1),
         Instruction.gainLifeFixed 3
       ])
-    let gS0 := addPermanent (addPermanent afterDraw bear me me) relicDef me me
+    let gS0 := addPermanent (addPermanent miniAfterDraw bear me me) relicDef me me
     let srcId := (gS0.battlefield.filter (·.name == bear.name))[0]!.id
     let relId := (gS0.battlefield.filter (·.name == "Phase16 Relic"))[0]!.id
     let handBefore := (gS0.player me).hand.size
@@ -232,7 +233,7 @@ private def mustHold16 (label : String) (ok : Bool) : Bool :=
     --     across `Pending.chooseReplacement` when sacrificing a creature to turn face up:
     let morphFaceDef : CardDef :=
       { creature "Phase16 MorphSpy" ManaCost.empty #["Human"] 3 3 with keywords := #[.morph CostSpec.empty] }
-    let gMf0 := addPermanent (addPermanent afterDraw morphFaceDef me me) bear me me
+    let gMf0 := addPermanent (addPermanent miniAfterDraw morphFaceDef me me) bear me me
     let mId := (gMf0.battlefield.filter (·.name == "Phase16 MorphSpy"))[0]!.id
     let fodderId := (gMf0.battlefield.filter (·.name == bear.name))[0]!.id
     let idExFod : ReplacementId := { kind := .untilEotExileIfDies, object := some fodderId }
@@ -272,7 +273,7 @@ private def mustHold16 (label : String) (ok : Bool) : Bool :=
     step2ContOk &&
     [gMaySync, gMayPause, gMayPauseDone, gTrigOrPause, gTrigOrDone, gMorphSacPause, gMorphSacDone].all (fun g =>
       Game.replayEvents g.events == g && allRulesEventsClassified g)
-  mustHold16 "step2AllOk" step2AllOk
+  mustHold "step2AllOk" step2AllOk
 
 -- 3. Sync-vs-paused replacement parity (Aura/permanent `.exileInsteadOfStackLeave` & `Pumps` counter putters).
 #guard
@@ -284,7 +285,7 @@ private def mustHold16 (label : String) (ok : Bool) : Bool :=
     name := "Phase16 Exile Bear"
     triggeredAbilities := #[TriggeredAbility.ofPattern .thisEnters (Instruction.gainLifeFixed 5)]
   }
-  let gE0 : Game := addPermanent afterDraw bear me me
+  let gE0 : Game := addPermanent miniAfterDraw bear me me
   let hostId := (gE0.battlefield.filter (·.name == bear.name))[0]!.id
   -- 3a. Aura spell redirected to `.exile` on stack leave: no `"enters the battlefield"` log, no ETB life gain!
   let gEA0 : Game := insertObject gE0 etbAuraDef me (.hand me)
@@ -355,31 +356,31 @@ private def mustHold16 (label : String) (ok : Bool) : Bool :=
   let logBeforeZero := gPP5.log.size
   let gPP6 : Game := gPP5.addLifelinkCounter (gPP5.object! hostId) 1 (cause := some testCause)
   let pumpsSubOk : Bool :=
-    mustHold16 "3d.wasCrea" wasCreatureAtZero &&
-    mustHold16 "3d.notCrea" (!gPP4.isCreature (gPP4.object! impPermId)) &&
-    mustHold16 "3d.putter" (gPP3.events.any (fun e =>
+    mustHold "3d.wasCrea" wasCreatureAtZero &&
+    mustHold "3d.notCrea" (!gPP4.isCreature (gPP4.object! impPermId)) &&
+    mustHold "3d.putter" (gPP3.events.any (fun e =>
       match e.change with
       | .rules (.permanent (.counters (.object eo) .indestructible (.put 1) (some p))) =>
         p == opp && eo.id == some hostId
       | _ => false)) &&
-    mustHold16 "3d.zeroCnt" ((gPP6.object! hostId).status.counters.count .lifelink == 0) &&
-    mustHold16 "3d.zeroEv" (!(gPP6.events.extract evBeforeZero gPP6.events.size).any (fun e =>
+    mustHold "3d.zeroCnt" ((gPP6.object! hostId).status.counters.count .lifelink == 0) &&
+    mustHold "3d.zeroEv" (!(gPP6.events.extract evBeforeZero gPP6.events.size).any (fun e =>
       match e.change with | .rules (.permanent (.counters ..)) => true | _ => false)) &&
-    mustHold16 "3d.zeroLog" (gPP6.log.size == logBeforeZero)
-  mustHold16 "3a.auraExileOk" auraExileOk &&
-  mustHold16 "3b.permExileOk" permExileOk &&
-  mustHold16 "3c.oddAuraAttachLogOk" oddAuraAttachLogOk &&
+    mustHold "3d.zeroLog" (gPP6.log.size == logBeforeZero)
+  mustHold "3a.auraExileOk" auraExileOk &&
+  mustHold "3b.permExileOk" permExileOk &&
+  mustHold "3c.oddAuraAttachLogOk" oddAuraAttachLogOk &&
   pumpsSubOk &&
-  mustHold16 "3.replayEA" (Game.replayEvents gEA2.events == gEA2 && allRulesEventsClassified gEA2) &&
-  mustHold16 "3.replayEP" (Game.replayEvents gEP2.events == gEP2 && allRulesEventsClassified gEP2) &&
-  mustHold16 "3.replayOA" (Game.replayEvents gOADone.events == gOADone && allRulesEventsClassified gOADone) &&
-  mustHold16 "3.replayPP" (Game.replayEvents gPP6.events == gPP6 && allRulesEventsClassified gPP6)
+  mustHold "3.replayEA" (Game.replayEvents gEA2.events == gEA2 && allRulesEventsClassified gEA2) &&
+  mustHold "3.replayEP" (Game.replayEvents gEP2.events == gEP2 && allRulesEventsClassified gEP2) &&
+  mustHold "3.replayOA" (Game.replayEvents gOADone.events == gOADone && allRulesEventsClassified gOADone) &&
+  mustHold "3.replayPP" (Game.replayEvents gPP6.events == gPP6 && allRulesEventsClassified gPP6)
 
 -- 4. CR 603.2 / 603.4 `putQueuedTrigger`, CR 603.4 / 608.2a `removedOnResolution` without `resolved`,
 --    non-intervening trigger condition unrechecked on resolution, & CR 702.176a Impending trigger.
 #guard
   let whipTrig := TriggeredAbility.onThisAttack Effect.thisAttackEquippedDrain
-  let gQ0 : Game := addPermanent afterDraw bear me me
+  let gQ0 : Game := addPermanent miniAfterDraw bear me me
   let bId := (gQ0.battlefield.filter (·.name == bear.name))[0]!.id
   let wtChecked : WaitingTrigger := {
     controller := me
@@ -418,7 +419,7 @@ private def mustHold16 (label : String) (ok : Bool) : Bool :=
       | _ => false)
 
   let impDef4 : CardDef := { bear with name := "Phase16 Impending Elemental", keywords := #[.impending 2 CostSpec.empty] }
-  let gI0 : Game := insertObject afterDraw impDef4 me (.hand me)
+  let gI0 : Game := insertObject miniAfterDraw impDef4 me (.hand me)
   let impCard := (gI0.player me).hand.back!
   let gI1 : Game := (mustApply (mustApply gI0 me (.cast impCard)) me (.announceKicker true)).resolveTop
   let impPerm := (gI1.battlefield.filter (·.name == "Phase16 Impending Elemental"))[0]!.id
@@ -443,12 +444,12 @@ private def mustHold16 (label : String) (ok : Bool) : Bool :=
       match e.change with
       | .rules (.stackObject (.resolved ..)) => true
       | _ => false)
-  mustHold16 "4a.queuedWentOnStack" queuedWentOnStack &&
-  mustHold16 "4a.intervRemovedNoResolved" intervRemovedNoResolved &&
-  mustHold16 "4b.nonIntervResolved" nonIntervResolved &&
-  mustHold16 "4c.impOnStackOk" impOnStackOk &&
-  mustHold16 "4c.impFizzledOk" impFizzledOk &&
-  mustHold16 "4.replay" ([gQ1, gQ2, gN2, gI2, gI4].all (fun g =>
+  mustHold "4a.queuedWentOnStack" queuedWentOnStack &&
+  mustHold "4a.intervRemovedNoResolved" intervRemovedNoResolved &&
+  mustHold "4b.nonIntervResolved" nonIntervResolved &&
+  mustHold "4c.impOnStackOk" impOnStackOk &&
+  mustHold "4c.impFizzledOk" impFizzledOk &&
+  mustHold "4.replay" ([gQ1, gQ2, gN2, gI2, gI4].all (fun g =>
     Game.replayEvents g.events == g && allRulesEventsClassified g))
 
 -- 5. CR 608.2b / 115.1c / 702.16b multi-slot & ability target legality.
@@ -461,7 +462,7 @@ private def mustHold16 (label : String) (ok : Bool) : Bool :=
       effect := Effect.dealDamageToTargetCreature 1
     }]
   }
-  let gT0 : Game := addPermanent (addPermanent afterDraw pingActDef me me) hero opp opp
+  let gT0 : Game := addPermanent (addPermanent miniAfterDraw pingActDef me me) hero opp opp
   let pingerId := (gT0.battlefield.filter (·.name == "Phase16 Prodigal Bear"))[0]!.id
   let tgtHero := (gT0.battlefield.filter (·.name == hero.name))[0]!.id
   let gAct1 : Game := mustApply (mustApply gT0 me (.activate pingerId 0)) me (.target (.permanent tgtHero))
@@ -478,7 +479,7 @@ private def mustHold16 (label : String) (ok : Bool) : Bool :=
     !(gAct3.events.extract preActRes gAct3.events.size).any (fun e =>
       match e.change with | .rules (.stackObject (.resolved ..)) => true | _ => false)
 
-  let gTr0 : Game := addPermanent afterDraw hero opp opp
+  let gTr0 : Game := addPermanent miniAfterDraw hero opp opp
   let trTgt := (gTr0.battlefield.filter (·.name == hero.name))[0]!.id
   let blinkAb := TriggeredAbility.onThisAttack Effect.thisAttackBlinkNontoken
   let (gTr1, trObj) : Game × GameObject := gTr0.putStackAbility (gTr0.object! trTgt) me (triggeredAbility := some blinkAb)
@@ -501,7 +502,7 @@ private def mustHold16 (label : String) (ok : Bool) : Bool :=
     types := #[.sorcery]
     spellAbility := some { effect := Effect.plusOneUpToOneAndPlayerGainsLife 2 }
   }
-  let gSlt0 : Game := insertObject (addPermanent afterDraw bear me me) mealSpellDef me (.hand me)
+  let gSlt0 : Game := insertObject (addPermanent miniAfterDraw bear me me) mealSpellDef me (.hand me)
   let sltBear := (gSlt0.battlefield.filter (·.name == bear.name))[0]!.id
   let mealH := (gSlt0.player me).hand.back!
   let gSlt1 : Game := mustApply gSlt0 me (.cast mealH)
@@ -534,7 +535,7 @@ private def mustHold16 (label : String) (ok : Bool) : Bool :=
     name := "Phase16 Red-Proof Hero"
     keywords := #[.protection (.color (.literal .red))]
   }
-  let gPr0 : Game := addPermanent (addPermanent afterDraw redPingerDef me me) protRedDef opp opp
+  let gPr0 : Game := addPermanent (addPermanent miniAfterDraw redPingerDef me me) protRedDef opp opp
   let rPingId := (gPr0.battlefield.filter (·.name == "Phase16 Red Pinger"))[0]!.id
   let protId := (gPr0.battlefield.filter (·.name == "Phase16 Red-Proof Hero"))[0]!.id
   let legalsFromRed := gPr0.legalTargetsForSpec me .creature (some rPingId)
@@ -542,17 +543,17 @@ private def mustHold16 (label : String) (ok : Bool) : Bool :=
     !legalsFromRed.contains (Target.permanent protId) &&
     legalsFromRed.contains (Target.permanent rPingId)
 
-  mustHold16 "5a.actFizzledOk" actFizzledOk &&
-  mustHold16 "5b.trigFizzledOk" trigFizzledOk &&
-  mustHold16 "5c.skipSlotOk" skipSlotOk &&
-  mustHold16 "5d.protSourceOk" protSourceOk &&
-  mustHold16 "5.replay" ([gAct3, gTr3, gSlt4, gPr0].all (fun g =>
+  mustHold "5a.actFizzledOk" actFizzledOk &&
+  mustHold "5b.trigFizzledOk" trigFizzledOk &&
+  mustHold "5c.skipSlotOk" skipSlotOk &&
+  mustHold "5d.protSourceOk" protSourceOk &&
+  mustHold "5.replay" ([gAct3, gTr3, gSlt4, gPr0].all (fun g =>
     Game.replayEvents g.events == g && allRulesEventsClassified g))
 
 -- 6. CR 704.3 / 704.8 pre-704.5q SBA LKI & single-batch `chooseLegend` resuming `finishSbaSweep`.
 #guard
   let tinyDef : CardDef := creature "Phase16 Tiny" ManaCost.empty #["Spirit"] 1 1
-  let gL0 : Game := addPermanent afterDraw tinyDef me me
+  let gL0 : Game := addPermanent miniAfterDraw tinyDef me me
   let tinyId := (gL0.battlefield.filter (·.name == "Phase16 Tiny"))[0]!.id
   let gL0 : Game := (gL0.recordPutCounters tinyId .plusOnePlusOne 1 (some me) (cause := some testCause)).recordPutCounters
     tinyId .minusOneMinusOne 2 (some me) (cause := some testCause)
@@ -573,7 +574,7 @@ private def mustHold16 (label : String) (ok : Bool) : Bool :=
     saga "Phase16 One-Chapter Saga" ManaCost.empty "" "I" #[chapter "I" "You gain 1 life." (Effect.gainLife 1)]
   let bareAuraDef : CardDef := aura "Phase16 Stray Aura" ManaCost.empty "Enchant creature"
   let noncreaArtDef : CardDef := { name := "Phase16 Pedestal", manaCost := ManaCost.empty, types := #[.artifact] }
-  let (gB0, tokBf) : Game × GameObject := afterDraw.createToken me
+  let (gB0, tokBf) : Game × GameObject := miniAfterDraw.createToken me
     { creature "Phase16 Dead Token" ManaCost.empty #["Construct"] 1 1 with isToken := true }
     (cause := some testCause)
   let (gB0, tokGyId) : Game × ObjectId := gB0.move tokBf.id (.graveyard me) none (cause := some testCause)
@@ -617,15 +618,15 @@ private def mustHold16 (label : String) (ok : Bool) : Bool :=
     bZero.isSome &&
     bZero == bLeg && bZero == bTok && bZero == bSaga && bZero == bAura && bZero == bEq
 
-  mustHold16 "6a.lkiCountersOk" lkiCountersOk &&
-  mustHold16 "6b.pausedBatchOk" pausedBatchOk &&
-  mustHold16 "6b.sameSingleBatchOk" sameSingleBatchOk &&
-  mustHold16 "6.replay" ([gL1, gBPaused, gBResumed].all (fun g =>
+  mustHold "6a.lkiCountersOk" lkiCountersOk &&
+  mustHold "6b.pausedBatchOk" pausedBatchOk &&
+  mustHold "6b.sameSingleBatchOk" sameSingleBatchOk &&
+  mustHold "6.replay" ([gL1, gBPaused, gBResumed].all (fun g =>
     Game.replayEvents g.events == g && allRulesEventsClassified g))
 
 -- 7. CR 111.8 token-flicker prohibition & simultaneous two-batch multi-target flicker.
 #guard
-  let (gF0, tokObj) : Game × GameObject := (addPermanent (addPermanent afterDraw bear me me) hero me me).createToken me
+  let (gF0, tokObj) : Game × GameObject := (addPermanent (addPermanent miniAfterDraw bear me me) hero me me).createToken me
     { creature "Phase16 Ephemeral Token" ManaCost.empty #["Spirit"] 1 1 with isToken := true }
     (cause := some testCause)
   let bId := (gF0.battlefield.filter (·.name == bear.name))[0]!.id
@@ -658,8 +659,8 @@ private def mustHold16 (label : String) (ok : Bool) : Bool :=
     (gF1Stay.object! exTokId).zone == Zone.exile &&
     (gF2.findObject? exTokId).isNone
 
-  mustHold16 "7.flickerOk" flickerOk &&
-  mustHold16 "7.replay" ([gF1Stay, gF2].all (fun g =>
+  mustHold "7.flickerOk" flickerOk &&
+  mustHold "7.replay" ([gF1Stay, gF2].all (fun g =>
     Game.replayEvents g.events == g && allRulesEventsClassified g))
 
 -- 8. CR 603.10 `.creatureCardsPutIntoYourGy` (`after.creature && !after.token`) & CR 701.17c `ZoneVerb.mill`.
@@ -684,7 +685,7 @@ private def mustHold16 (label : String) (ok : Bool) : Bool :=
     impCreaMoved.matchesTriggerPattern me none .creatureCardPutIntoYourGy &&
     !tokCreaMoved.matchesTriggerPattern me none .creatureCardPutIntoYourGy
 
-  let gM0 : Game := quiet afterDraw
+  let gM0 : Game := quiet miniAfterDraw
   let lib0 := (gM0.player me).library
   let cMillEx := lib0.back!
   let cSurveilGy := lib0[lib0.size - 2]!
@@ -698,15 +699,15 @@ private def mustHold16 (label : String) (ok : Bool) : Bool :=
     GameEvent.milled gM3.events gM3.turnNumber me == 1 &&
     (gM3.followMilledPublic? cMillEx).any (fun o => o.zone == Zone.exile) &&
     (gM3.followMilledPublic? cSurveilGy).isNone
-  let gMReplay : Game := (afterDraw.createEffect
-    (.replacement { id := { kind := .finalityCounterExile, object := some ((afterDraw.player me).library.back!) },
+  let gMReplay : Game := (miniAfterDraw.createEffect
+    (.replacement { id := { kind := .finalityCounterExile, object := some ((miniAfterDraw.player me).library.back!) },
                     affectedPlayer := me,
-                    kind := .exileInsteadOfGraveyard (some ((afterDraw.player me).library.back!)) false })
+                    kind := .exileInsteadOfGraveyard (some ((miniAfterDraw.player me).library.back!)) false })
     (cause := some testCause)).mill me 1 (cause := some testCause)
 
-  mustHold16 "8a.gyTriggerOk" gyTriggerOk &&
-  mustHold16 "8b.millVerbOk" millVerbOk &&
-  mustHold16 "8.replay" (Game.replayEvents gMReplay.events == gMReplay && allRulesEventsClassified gMReplay)
+  mustHold "8a.gyTriggerOk" gyTriggerOk &&
+  mustHold "8b.millVerbOk" millVerbOk &&
+  mustHold "8.replay" (Game.replayEvents gMReplay.events == gMReplay && allRulesEventsClassified gMReplay)
 
 -- 9. CR 800.4a/h leave-game continuation handling (3-player).
 #guard
@@ -801,7 +802,7 @@ private def mustHold16 (label : String) (ok : Bool) : Bool :=
     step9LeaveOk &&
     [gSacLeft, gWheelLeft, gRepLeft, gTrigTgtLeft].all (fun g =>
       Game.replayEvents g.events == g && allRulesEventsClassified g)
-  mustHold16 "step9AllOk" step9AllOk
+  mustHold "step9AllOk" step9AllOk
 
 -- 10. CR 702.131a/b/d `citysBlessing` / `enduringStory` batch evaluation & `Option BatchId` envelope fidelity.
 #guard
@@ -813,7 +814,7 @@ private def mustHold16 (label : String) (ok : Bool) : Bool :=
       name := "Phase16 Ascend Morph"
       keywords := #[Keyword.ascend, .morph CostSpec.empty]
     }
-    let gAs0 := (List.range 9).foldl (fun g _ => addPermanent g bear me me) afterDraw
+    let gAs0 := (List.range 9).foldl (fun g _ => addPermanent g bear me me) miniAfterDraw
     let gAs0 := addPermanent gAs0 ascendMorphDef me me
     let amId := (gAs0.battlefield.filter (·.name == "Phase16 Ascend Morph"))[0]!.id
     let gAs0 := setFaceDown gAs0 amId true
@@ -829,7 +830,7 @@ private def mustHold16 (label : String) (ok : Bool) : Bool :=
       keywords := #[Keyword.ascend]
       spellAbility := some { effect := Effect.draw 1 }
     }
-    let gSp0 := (List.range 10).foldl (fun g _ => addPermanent g bear me me) afterDraw
+    let gSp0 := (List.range 10).foldl (fun g _ => addPermanent g bear me me) miniAfterDraw
     let gSp0 := insertObject gSp0 ascendSpellDef me (.hand me)
     let spH := (gSp0.player me).hand.back!
     let gSpCast := mustApply gSp0 me (.cast spH)
@@ -843,7 +844,7 @@ private def mustHold16 (label : String) (ok : Bool) : Bool :=
     let unbatchedProposed : GameEvent := GameEvent.drew 1 me ⟨9⟩ 1 (cause := testCause)
     let unstampedEngine : GameEvent := GameEvent.engine 1 (.logMsg "note")
     let firstRulesBatch :=
-      afterDraw.events.findSome? fun e =>
+      miniAfterDraw.events.findSome? fun e =>
         match e.change with
         | .rules _ => e.batch
         | _ => none
@@ -859,7 +860,7 @@ private def mustHold16 (label : String) (ok : Bool) : Bool :=
     step10BatchAndDesigOk &&
     [gAscendPerm, gAscendSpellStack, gAscendSpellRes].all (fun g =>
       Game.replayEvents g.events == g && allRulesEventsClassified g)
-  mustHold16 "step10AllOk" step10AllOk
+  mustHold "step10AllOk" step10AllOk
 
 end Phase16EventAlignment
 
@@ -899,12 +900,9 @@ private def worldsDef17 : CardDef :=
   sorcery "Worlds Within Worlds" ManaCost.empty
     "Exile all creatures. Each player may put any number of creature cards from their hand onto the battlefield. Then put all cards exiled this way into their owners' hands. Exile Worlds Within Worlds."
 
-private def mustHold17 (label : String) (ok : Bool) : Bool :=
-  if ok then true else panic! s!"Phase 17 guard failed: {label}"
-
 -- 1. Nested-batch `currentBatch` replay & shared `EffectId` fidelity across `Pending.chooseReplacement`.
 #guard
-  let gN0 : Game := addPermanent (addPermanent afterDraw bear me me) samsonDef17 me me
+  let gN0 : Game := addPermanent (addPermanent miniAfterDraw bear me me) samsonDef17 me me
   let bId := (gN0.battlefield.filter (·.name == bear.name))[0]!.id
   let docId := (gN0.battlefield.filter (·.name == "Phase17 Doc Samson"))[0]!.id
   let idDocPlus : ReplacementId := { kind := .extraCounterOnPermanents, object := some docId, counterKind := some .plusOnePlusOne }
@@ -942,10 +940,10 @@ private def mustHold17 (label : String) (ok : Bool) : Bool :=
     gNestedResumed.currentBatch.isNone &&
     (gNestedResumed.object! bId).status.plusOnePlusOne == 4
 
-  mustHold17 "1.outerOk" outerOk &&
-  mustHold17 "1.innerBatchOk" innerBatchOk &&
-  mustHold17 "1.resumedOk" resumedOk &&
-  mustHold17 "1.replay" ([gOuterPaused, gNestedPaused, gNestedResumed].all (fun g =>
+  mustHold "1.outerOk" outerOk &&
+  mustHold "1.innerBatchOk" innerBatchOk &&
+  mustHold "1.resumedOk" resumedOk &&
+  mustHold "1.replay" ([gOuterPaused, gNestedPaused, gNestedResumed].all (fun g =>
     Game.replayEvents g.events == g && allRulesEventsClassified g))
 
 -- 2. CR 734.1 `reverseToProposalCheckpoint?` filtering of `.waitingTriggers` & `DelayedTriggerEvent.consumed`.
@@ -955,7 +953,7 @@ private def mustHold17 (label : String) (ok : Bool) : Bool :=
       { body := Instruction.gainLifeFixed 2 }
   let watcherDef : CardDef :=
     { bear with name := "Phase17 Watcher", triggeredAbilities := #[deathWatcherAb] }
-  let gR0 : Game := addPermanent (addPermanent afterDraw watcherDef me me) hero me me
+  let gR0 : Game := addPermanent (addPermanent miniAfterDraw watcherDef me me) hero me me
   let heroId := (gR0.battlefield.filter (·.name == hero.name))[0]!.id
   let dtSpec : DelayedTrigger := {
     controller := me
@@ -987,14 +985,14 @@ private def mustHold17 (label : String) (ok : Bool) : Bool :=
     gRev.waitingTriggers.isEmpty &&
     gRev.delayedTriggers.contains dtSpec
 
-  mustHold17 "2.revFilteredOk" revFilteredOk &&
-  mustHold17 "2.replay" ([gAct1, gRev].all (fun g =>
+  mustHold "2.revFilteredOk" revFilteredOk &&
+  mustHold "2.replay" ([gAct1, gRev].all (fun g =>
     Game.replayEvents g.events == g && allRulesEventsClassified g))
 
 -- 3. Pause-safe continuations & `0`-counter log parity.
 #guard
   -- 3a. `putShadowCounter` across `Pending.chooseReplacement` and `0`-counter replacement guard.
-  let gSh0 : Game := addPermanent (addPermanent afterDraw bear me me) samsonDef17 me me
+  let gSh0 : Game := addPermanent (addPermanent miniAfterDraw bear me me) samsonDef17 me me
   let shBear := (gSh0.battlefield.filter (·.name == bear.name))[0]!.id
   let docSh := (gSh0.battlefield.filter (·.name == "Phase17 Doc Samson"))[0]!.id
   let idDocSh : ReplacementId := { kind := .extraCounterOnPermanents, object := some docSh, counterKind := some .shadow }
@@ -1016,7 +1014,7 @@ private def mustHold17 (label : String) (ok : Bool) : Bool :=
     (gShDone.log.extract logBeforeSh gShDone.log.size).any (·.contains "gets a shadow counter")
 
   -- `0`-counter replacement guard for both `putShadowCounter` and `addPlusOnePlusOneTo`:
-  let gZero0 : Game := addPermanent afterDraw bear me me
+  let gZero0 : Game := addPermanent miniAfterDraw bear me me
   let zBear := (gZero0.battlefield.filter (·.name == bear.name))[0]!.id
   let idZero : ReplacementId := { kind := .multiplyCountersPut, object := some zBear }
   let gZero1 : Game := gZero0.createEffect
@@ -1032,7 +1030,7 @@ private def mustHold17 (label : String) (ok : Bool) : Bool :=
 
   -- 3b. `applyPut` (`.source, .asArtifact, .none`) across `Pending.chooseReplacement` & exile redirect.
   let oddHeroDef : CardDef := { hero with name := "Phase17 Odd Hero", staticAbilities := #[.asEntersChooseOddEven] }
-  let gArt0 : Game := insertObject afterDraw oddHeroDef me (.graveyard me)
+  let gArt0 : Game := insertObject miniAfterDraw oddHeroDef me (.graveyard me)
   let gyHero := (gArt0.player me).graveyard.back!
   let logBeforeArt := gArt0.log.size
   let gArtPaused : Game := gArt0.applyTriggeredAbility me
@@ -1050,7 +1048,7 @@ private def mustHold17 (label : String) (ok : Bool) : Bool :=
     (gArtDone.log.extract logBeforeArt gArtDone.log.size).any (·.contains "returns as an artifact")
 
   -- 3c. `applyFra` `.untapUnblockable` across stun-counter `Pending.chooseReplacement`.
-  let gUU0 : Game := addPermanent (addPermanent afterDraw bear me me) hero me me
+  let gUU0 : Game := addPermanent (addPermanent miniAfterDraw bear me me) hero me me
   let uuBear := (gUU0.battlefield.filter (·.name == bear.name))[0]!.id
   let uuHero := (gUU0.battlefield.filter (·.name == hero.name))[0]!.id
   let idStunSelf : ReplacementId := { kind := .stunCounterUntap, object := some uuBear }
@@ -1079,7 +1077,7 @@ private def mustHold17 (label : String) (ok : Bool) : Bool :=
     gUUDone.hasCantBeBlocked (gUUDone.object! uuBear)
 
   -- 3d. `moveCardsToGraveyardLoop` across competing graveyard-exile replacements.
-  let gFoF0 : Game := insertObject (insertObject afterDraw bear me (.library me)) hero me (.library me)
+  let gFoF0 : Game := insertObject (insertObject miniAfterDraw bear me (.library me)) hero me (.library me)
   let libFoF := (gFoF0.player me).library
   let fofC1 := libFoF.back!
   let fofC2 := libFoF[libFoF.size - 2]!
@@ -1107,23 +1105,23 @@ private def mustHold17 (label : String) (ok : Bool) : Bool :=
     types := #[.instant]
     spellAbility := some { effect := Effect.draw 1 }
   }
-  let gPass0 : Game := insertObject afterDraw instDrawDef me (.hand me)
+  let gPass0 : Game := insertObject miniAfterDraw instDrawDef me (.hand me)
   let qdId := (gPass0.player me).hand.back!
   let gPass1 : Game := mustApply gPass0 me (.cast qdId)
   let gPass2 : Game := mustApply (mustApply gPass1 me .pass) opp .pass
   let passResetOk : Bool := gPass2.consecutivePasses == 0 && gPass2.stack.isEmpty
 
-  mustHold17 "3a.shPausedOk" shPausedOk &&
-  mustHold17 "3a.shDoneOk" shDoneOk &&
-  mustHold17 "3a.zeroCounterGuardOk" zeroCounterGuardOk &&
-  mustHold17 "3b.artPausedOk" artPausedOk &&
-  mustHold17 "3b.artDoneOk" artDoneOk &&
-  mustHold17 "3c.uuPausedOk" uuPausedOk &&
-  mustHold17 "3c.uuDoneOk" uuDoneOk &&
-  mustHold17 "3d.fofPausedOk" fofPausedOk &&
-  mustHold17 "3d.fofDoneOk" fofDoneOk &&
-  mustHold17 "3e.passResetOk" passResetOk &&
-  mustHold17 "3.replay" ([gShPaused, gShDone, gZero2, gArtPaused, gArtDone, gUUPaused, gUUDone, gFoFPaused, gFoFDone, gPass2].all (fun g =>
+  mustHold "3a.shPausedOk" shPausedOk &&
+  mustHold "3a.shDoneOk" shDoneOk &&
+  mustHold "3a.zeroCounterGuardOk" zeroCounterGuardOk &&
+  mustHold "3b.artPausedOk" artPausedOk &&
+  mustHold "3b.artDoneOk" artDoneOk &&
+  mustHold "3c.uuPausedOk" uuPausedOk &&
+  mustHold "3c.uuDoneOk" uuDoneOk &&
+  mustHold "3d.fofPausedOk" fofPausedOk &&
+  mustHold "3d.fofDoneOk" fofDoneOk &&
+  mustHold "3e.passResetOk" passResetOk &&
+  mustHold "3.replay" ([gShPaused, gShDone, gZero2, gArtPaused, gArtDone, gUUPaused, gUUDone, gFoFPaused, gFoFDone, gPass2].all (fun g =>
     Game.replayEvents g.events == g && allRulesEventsClassified g))
 
 -- 4. CR 603.3c–d modal trigger stack announcement, mandatory target removal, stack-copy mode preservation, & LKI resolution.
@@ -1133,7 +1131,7 @@ private def mustHold17 (label : String) (ok : Bool) : Bool :=
     TriggeredAbility.mkTrigger (.gainLife .you)
       { targets := .oppCreature, body := Instruction.destroy (.target 0) }
   let mandWatcherDef : CardDef := { bear with name := "Phase17 Mandatory Watcher", triggeredAbilities := #[mandTargetAb] }
-  let gMand0 : Game := addPermanent afterDraw mandWatcherDef me me
+  let gMand0 : Game := addPermanent miniAfterDraw mandWatcherDef me me
   let logBeforeMand := gMand0.log.size
   let gMand1 : Game := (gMand0.gainLife me 1 (cause := some testCause)).receivePriority me
   let mandRemovedOk : Bool :=
@@ -1146,7 +1144,7 @@ private def mustHold17 (label : String) (ok : Bool) : Bool :=
   --     a 4th placement removes the ability with `noLegalMode` and WITHOUT `StackObjectEvent.resolved`!
   let gollumTrigAb : TriggeredAbility := TriggeredAbility.mkTrigger (.gainLife .you) Effect.triggerGollumMode
   let gollumTestDef : CardDef := { bear with name := "Phase17 Gollum Test", triggeredAbilities := #[gollumTrigAb] }
-  let gGol0 : Game := addPermanent afterDraw gollumTestDef me me
+  let gGol0 : Game := addPermanent miniAfterDraw gollumTestDef me me
   let golId := (gGol0.battlefield.filter (·.name == "Phase17 Gollum Test"))[0]!.id
   -- Trigger 1: choose mode 2 (draw a card), copy stack ability, destroy source before resolving, then resolve both!
   let gGolStack0 : Game := gGol0.putTriggeredAbilityOnStack me (gGol0.object! golId) gollumTrigAb "triggers" (eventCause := some testCause)
@@ -1167,7 +1165,7 @@ private def mustHold17 (label : String) (ok : Bool) : Bool :=
   let golLkiAndCopyResOk : Bool := (gGolResBoth.player me).hand.size == handBeforeGol + 2
 
   -- Re-add a fresh source, choose modes 0, 1, and 2 across 3 placements, then verify a 4th placement is removed via `noLegalMode` without `resolved`:
-  let gEx0 : Game := addPermanent afterDraw gollumTestDef me me
+  let gEx0 : Game := addPermanent miniAfterDraw gollumTestDef me me
   let exSrc := (gEx0.battlefield.filter (·.name == "Phase17 Gollum Test"))[0]!.id
   let placeAndChoose (g : Game) (m : Nat) : Game :=
     let g1 := g.putTriggeredAbilityOnStack me (g.object! exSrc) gollumTrigAb "triggers" (eventCause := some testCause)
@@ -1182,7 +1180,7 @@ private def mustHold17 (label : String) (ok : Bool) : Bool :=
     !fourthSlice.any (fun e => match e.change with | .rules (.stackObject (.resolved ..)) => true | _ => false)
 
   -- 4c. *Mister Hyde* (`.stackHydeMode`) and *The Ruinous Wrecking Crew* (`.upToTriggerModes`):
-  let gHyde0 : Game := addPermanent afterDraw misterHydeDef17 me me
+  let gHyde0 : Game := addPermanent miniAfterDraw misterHydeDef17 me me
   let hydeId := (gHyde0.battlefield.filter (·.name == misterHydeDef17.name))[0]!.id
   let hydeAb := misterHydeDef17.triggeredAbilities[0]!
   let gHydeStack : Game := gHyde0.putTriggeredAbilityOnStack me (gHyde0.object! hydeId) hydeAb "combat" (eventCause := some testCause)
@@ -1190,7 +1188,7 @@ private def mustHold17 (label : String) (ok : Bool) : Bool :=
   let gHydeMode0 : Game := (mustApply gHydeStack me (.chooseMode 0)).resolveTop
   let hydeResolvedOk : Bool := (gHydeMode0.object! hydeId).status.plusOnePlusOne == 1
 
-  let gCrew0 : Game := insertObject afterDraw wreckingCrewDef17 me (.hand me)
+  let gCrew0 : Game := insertObject miniAfterDraw wreckingCrewDef17 me (.hand me)
   let crewHandId := (gCrew0.player me).hand.back!
   let gCrewMana : Game := ((gCrew0.addMana me (.colored .black) 2 (cause := some testCause)).addMana
     me (.colored .red) 2 (cause := some testCause))
@@ -1206,17 +1204,17 @@ private def mustHold17 (label : String) (ok : Bool) : Bool :=
   let gCrewResolved : Game := gCrewMode1.resolveTop
   let crewResolvedOk : Bool := (gCrewResolved.player opp).life == oppLifeBefore - 2
 
-  mustHold17 "4a.mandRemovedOk" mandRemovedOk &&
-  mustHold17 "4b.golPromptedOnStack" golPromptedOnStack &&
-  mustHold17 "4b.announcedOnStackOk" announcedOnStackOk &&
-  mustHold17 "4b.copyPreservedModeOk" copyPreservedModeOk &&
-  mustHold17 "4b.golLkiAndCopyResOk" golLkiAndCopyResOk &&
-  mustHold17 "4b.fourthNoLegalModeOk" fourthNoLegalModeOk &&
-  mustHold17 "4c.hydePromptOk" hydePromptOk &&
-  mustHold17 "4c.hydeResolvedOk" hydeResolvedOk &&
-  mustHold17 "4c.crewPromptOnStackOk" crewPromptOnStackOk &&
-  mustHold17 "4c.crewResolvedOk" crewResolvedOk &&
-  mustHold17 "4.replay" ([gMand1, gGolChosen0, gGolCopied, gGolResBoth, gEx4, gHydeMode0, gCrewEntered, gCrewResolved].all (fun g =>
+  mustHold "4a.mandRemovedOk" mandRemovedOk &&
+  mustHold "4b.golPromptedOnStack" golPromptedOnStack &&
+  mustHold "4b.announcedOnStackOk" announcedOnStackOk &&
+  mustHold "4b.copyPreservedModeOk" copyPreservedModeOk &&
+  mustHold "4b.golLkiAndCopyResOk" golLkiAndCopyResOk &&
+  mustHold "4b.fourthNoLegalModeOk" fourthNoLegalModeOk &&
+  mustHold "4c.hydePromptOk" hydePromptOk &&
+  mustHold "4c.hydeResolvedOk" hydeResolvedOk &&
+  mustHold "4c.crewPromptOnStackOk" crewPromptOnStackOk &&
+  mustHold "4c.crewResolvedOk" crewResolvedOk &&
+  mustHold "4.replay" ([gMand1, gGolChosen0, gGolCopied, gGolResBoth, gEx4, gHydeMode0, gCrewEntered, gCrewResolved].all (fun g =>
     Game.replayEvents g.events == g && allRulesEventsClassified g))
 
 -- 5. CR 603.4 / 608.2a intervening-`"if"` & trigger checks (`gingerbrute`, `obAngel`, `tamiyoStun`, `windcragSiege`, `copySelfNonlegendary`).
@@ -1226,7 +1224,7 @@ private def mustHold17 (label : String) (ok : Bool) : Bool :=
     (Instruction.ifThen (.playerPred .you .isMonarch) (Instruction.createTokensFixed .gingerbrute 1))
     (interveningIf? := some TriggeredAbility.condYouAreMonarch)
   let gingerSrcDef : CardDef := { bear with name := "Phase17 Ginger Court", triggeredAbilities := #[gingerAb] }
-  let gGin0 : Game := addPermanent afterDraw gingerSrcDef me me
+  let gGin0 : Game := addPermanent miniAfterDraw gingerSrcDef me me
   let gGinNoMonarch : Game := gGin0.record (GameEvent.stepped gGin0.turnNumber .upkeep me)
   let gGinMonarch0 : Game := gGin0.becomeMonarch me
   let gGinTrig : Game := (gGinMonarch0.record (GameEvent.stepped gGinMonarch0.turnNumber .upkeep me)).receivePriority me
@@ -1244,7 +1242,7 @@ private def mustHold17 (label : String) (ok : Bool) : Bool :=
     (Instruction.ifThen (TriggeredAbility.condGainedLifeAtLeast 1) (Instruction.createTokensFixed .angel44white 1))
     (interveningIf? := some (TriggeredAbility.condGainedLifeAtLeast 1))
   let obSrcDef : CardDef := { bear with name := "Phase17 Angelic Watcher", triggeredAbilities := #[obAb] }
-  let gOb0 : Game := addPermanent afterDraw obSrcDef me me
+  let gOb0 : Game := addPermanent miniAfterDraw obSrcDef me me
   let gObNoLife : Game := gOb0.record (GameEvent.stepped gOb0.turnNumber .end me)
   let gObLife : Game := (gOb0.gainLife me 1 (cause := some testCause)).record (GameEvent.stepped gOb0.turnNumber .end me)
   let obOk : Bool := gObNoLife.waitingTriggers.isEmpty && gObLife.waitingTriggers.size == 1
@@ -1255,7 +1253,7 @@ private def mustHold17 (label : String) (ok : Bool) : Bool :=
     (.whenCond .combatDamageToYou TriggeredAbility.condYouAreMonarch)
     (Instruction.tapAndStun .triggerSubject) (grouping := .oncePerBatch)
   let tamSrcDef : CardDef := { bear with name := "Phase17 Tamiyo Watcher", triggeredAbilities := #[tamAb] }
-  let gTam0 : Game := addPermanent (addPermanent (addPermanent afterDraw tamSrcDef me me) bear opp opp) hero opp opp
+  let gTam0 : Game := addPermanent (addPermanent (addPermanent miniAfterDraw tamSrcDef me me) bear opp opp) hero opp opp
   let oppBear := (gTam0.battlefield.filter (fun o => o.name == bear.name && o.controller == some opp))[0]!.id
   let oppHero := (gTam0.battlefield.filter (fun o => o.name == hero.name && o.controller == some opp))[0]!.id
   let combatCause : EventCause := .turnBased (.dealCombatDamage false)
@@ -1280,7 +1278,7 @@ private def mustHold17 (label : String) (ok : Bool) : Bool :=
 
   -- 5d. *Windcrag Siege* (`windcragDef17`): `"Mardu"` does not trigger upkeep Goblin; `"Jeskai"` does!
   let putSiegeWithMode (modeIdx : Nat) : Game :=
-    let g0 := insertObject afterDraw windcragDef17 me (.hand me)
+    let g0 := insertObject miniAfterDraw windcragDef17 me (.hand me)
     let cid := (g0.player me).hand.back!
     let (g1, _) := g0.putOntoBattlefield cid me (cause := some testCause)
     mustApply g1 me (.chooseMode modeIdx)
@@ -1295,7 +1293,7 @@ private def mustHold17 (label : String) (ok : Bool) : Bool :=
   -- 5e. `copySelfNonlegendary`: nontoken triggers & resolves via LKI even if source left `.battlefield`, while token copy does NOT trigger!
   let selfCopyAb : TriggeredAbility := TriggeredAbility.onEnterIfNotTokenCopySelf
   let selfCopyDef : CardDef := { bear with name := "Phase17 Clone Legend", supertypes := #[.legendary], triggeredAbilities := #[selfCopyAb] }
-  let gSC0 : Game := insertObject afterDraw selfCopyDef me (.hand me)
+  let gSC0 : Game := insertObject miniAfterDraw selfCopyDef me (.hand me)
   let scHandId := (gSC0.player me).hand.back!
   let (gSC1, scPermId) := gSC0.putOntoBattlefield scHandId me (cause := some testCause)
   let gSC1 := gSC1.afterPermanentEnters (gSC1.object! scPermId) |>.receivePriority me
@@ -1307,12 +1305,12 @@ private def mustHold17 (label : String) (ok : Bool) : Bool :=
     tokenClones.all (fun o => !(gSC2.supertypes o).contains .legendary) &&
     gSC2.waitingTriggers.isEmpty
 
-  mustHold17 "5a.gingerOk" gingerOk &&
-  mustHold17 "5b.obOk" obOk &&
-  mustHold17 "5c.tamiyoOk" tamiyoOk &&
-  mustHold17 "5d.windcragOk" windcragOk &&
-  mustHold17 "5e.selfCopyOk" selfCopyOk &&
-  mustHold17 "5.replay" ([gGinLostMonarch, gGinKeptMonarch, gObLife, gTamRes, gMarduUpkeep, gJeskaiUpkeep, gSC2].all (fun g =>
+  mustHold "5a.gingerOk" gingerOk &&
+  mustHold "5b.obOk" obOk &&
+  mustHold "5c.tamiyoOk" tamiyoOk &&
+  mustHold "5d.windcragOk" windcragOk &&
+  mustHold "5e.selfCopyOk" selfCopyOk &&
+  mustHold "5.replay" ([gGinLostMonarch, gGinKeptMonarch, gObLife, gTamRes, gMarduUpkeep, gJeskaiUpkeep, gSC2].all (fun g =>
     Game.replayEvents g.events == g && allRulesEventsClassified g))
 
 -- 6. CR 704.5d–e / 707.10 / 707.12 card & permanent spell copy lifecycle, CR 608.2b / 608.3b–c / 303.4a,c Aura resolution, & retargeting.
@@ -1326,7 +1324,7 @@ private def mustHold17 (label : String) (ok : Bool) : Bool :=
     types := #[.instant]
     spellAbility := some { effect := Effect.gainLife 3 }
   }
-  let gUl0 : Game := insertObject (insertObject afterDraw bear me (.graveyard me)) freeInstDef me (.graveyard me)
+  let gUl0 : Game := insertObject (insertObject miniAfterDraw bear me (.graveyard me)) freeInstDef me (.graveyard me)
   let gyBear := ((gUl0.player me).graveyard.filter (fun id => (gUl0.object! id).name == bear.name))[0]!
   let gyInst := ((gUl0.player me).graveyard.filter (fun id => (gUl0.object! id).name == "Phase17 Free Bolt"))[0]!
   let uldEff : Effect := { uldarosTheorix.triggeredAbilities[0]!.effect with targets := .none }
@@ -1370,7 +1368,7 @@ private def mustHold17 (label : String) (ok : Bool) : Bool :=
   -- 6b. Targeted Aura spell fizzles to graveyard with `removedOnResolution` when target gains hexproof (CR 608.2b / 608.3b),
   --     and *Secret Invasion* (`"Enchant creature you control"`) fizzles if target's controller changes to `opp`!
   let buffAuraDef : CardDef := aura "Phase17 Buff Aura" ManaCost.empty "Enchant creature"
-  let gAu0 : Game := insertObject (addPermanent afterDraw bear opp opp) buffAuraDef me (.hand me)
+  let gAu0 : Game := insertObject (addPermanent miniAfterDraw bear opp opp) buffAuraDef me (.hand me)
   let oppBearId := (gAu0.battlefield.filter (·.name == bear.name))[0]!.id
   let auHandId := (gAu0.player me).hand.back!
   let gAuCast : Game := mustApply (mustApply gAu0 me (.cast auHandId)) me (.target (.permanent oppBearId))
@@ -1385,7 +1383,7 @@ private def mustHold17 (label : String) (ok : Bool) : Bool :=
     (gAuFizzled.player me).graveyard.any (fun id => (gAuFizzled.object! id).name == "Phase17 Buff Aura") &&
     auFizzleSlice.any (fun e => match e.change with | .rules (.stackObject (.removedOnResolution ..)) => true | _ => false)
 
-  let gSI0 : Game := insertObject (addPermanent (addPermanent afterDraw bear me me) hero opp opp) secretInvasionDef17 me (.hand me)
+  let gSI0 : Game := insertObject (addPermanent (addPermanent miniAfterDraw bear me me) hero opp opp) secretInvasionDef17 me (.hand me)
   let myBearSI := (gSI0.battlefield.filter (fun o => o.name == bear.name && o.controller == some me))[0]!.id
   let oppHeroSI := (gSI0.battlefield.filter (fun o => o.name == hero.name && o.controller == some opp))[0]!.id
   let siHandId := (gSI0.player me).hand.back!
@@ -1408,7 +1406,7 @@ private def mustHold17 (label : String) (ok : Bool) : Bool :=
     types := #[.instant]
     spellAbility := some { effect := { targets := .twoCreaturesOrLandsYouControl, body := .noop } }
   }
-  let gMT0 : Game := insertObject (addPermanent (addPermanent (addPermanent afterDraw bear me me) hero me me) samsonDef17 me me) twoTargetInst me (.hand me)
+  let gMT0 : Game := insertObject (addPermanent (addPermanent (addPermanent miniAfterDraw bear me me) hero me me) samsonDef17 me me) twoTargetInst me (.hand me)
   let cA := (gMT0.battlefield.filter (·.name == bear.name))[0]!.id
   let cB := (gMT0.battlefield.filter (·.name == hero.name))[0]!.id
   let cC := (gMT0.battlefield.filter (·.name == "Phase17 Doc Samson"))[0]!.id
@@ -1421,13 +1419,13 @@ private def mustHold17 (label : String) (ok : Bool) : Bool :=
     (gMTDupRejected.stackEntry? spId).map (·.targets) == some #[.permanent cA, .permanent cB] &&
     (gMTChanged.stackEntry? spId).map (·.targets) == some #[.permanent cA, .permanent cC]
 
-  mustHold17 "6a.exileCopyStateOk" exileCopyStateOk &&
-  mustHold17 "6a.stackAndSweptExileOk" stackAndSweptExileOk &&
-  mustHold17 "6a.bfTokenCopyOk" bfTokenCopyOk &&
-  mustHold17 "6b.auraHexproofFizzleOk" auraHexproofFizzleOk &&
-  mustHold17 "6b.secretInvasionCtrlOk" secretInvasionCtrlOk &&
-  mustHold17 "6c.retargetDistinctOk" retargetDistinctOk &&
-  mustHold17 "6.replay" ([gUl1, gUlAfterSba, gUlResolvedBear, gUlResolvedInst, gAuFizzled, gSIStolen, gMTDupRejected, gMTChanged].all (fun g =>
+  mustHold "6a.exileCopyStateOk" exileCopyStateOk &&
+  mustHold "6a.stackAndSweptExileOk" stackAndSweptExileOk &&
+  mustHold "6a.bfTokenCopyOk" bfTokenCopyOk &&
+  mustHold "6b.auraHexproofFizzleOk" auraHexproofFizzleOk &&
+  mustHold "6b.secretInvasionCtrlOk" secretInvasionCtrlOk &&
+  mustHold "6c.retargetDistinctOk" retargetDistinctOk &&
+  mustHold "6.replay" ([gUl1, gUlAfterSba, gUlResolvedBear, gUlResolvedInst, gAuFizzled, gSIStolen, gMTDupRejected, gMTChanged].all (fun g =>
     Game.replayEvents g.events == g && allRulesEventsClassified g))
 
 -- 7. CR 704.3 / 704.5j recursive `keepLegend` `preBf`, CR 610.3 post-departure `linkedExile` batch, CR 303.4f two-pass Aura entry, & *Worlds Within Worlds* batches.
@@ -1439,7 +1437,7 @@ private def mustHold17 (label : String) (ok : Bool) : Bool :=
   let zeroWatcher17 : CardDef := { creature "Phase17 Zero Watcher" ManaCost.empty #["Spirit"] 0 0 with triggeredAbilities := #[legWatcherAb] }
   let strayAura17 : CardDef := aura "Phase17 Stray Aura" ManaCost.empty "Enchant creature"
   let gLeg0 : Game :=
-    addPermanent (addPermanent (addPermanent (addPermanent afterDraw legDef17 me me) legDef17 me me) zeroWatcher17 me me) strayAura17 me me
+    addPermanent (addPermanent (addPermanent (addPermanent miniAfterDraw legDef17 me me) legDef17 me me) zeroWatcher17 me me) strayAura17 me me
   let legs := gLeg0.battlefield.filter (·.name == "Phase17 Legend")
   let gyBeforeLeg := (gLeg0.player me).graveyard.size
   let gLegPaused : Game := gLeg0.finishCleanupStepAfterDiscard
@@ -1458,7 +1456,7 @@ private def mustHold17 (label : String) (ok : Bool) : Bool :=
 
   -- 7b. Post-departure `linkedExile` separate batch (CR 610.3): simultaneous board wipe commits departures in batch B1 and `linkedExile` returns in batch B2 (`B1 != B2`)!
   let jailerDef : CardDef := { name := "Phase17 Jailer", manaCost := ManaCost.empty, types := #[.enchantment] }
-  let gLink0 : Game := addPermanent (addPermanent afterDraw jailerDef me me) hero me me
+  let gLink0 : Game := addPermanent (addPermanent miniAfterDraw jailerDef me me) hero me me
   let jailerId := (gLink0.battlefield.filter (·.name == "Phase17 Jailer"))[0]!.id
   let heroWipeId := (gLink0.battlefield.filter (·.name == hero.name))[0]!.id
   let gLink0 : Game := insertObject gLink0 bear opp (.exile)
@@ -1490,7 +1488,7 @@ private def mustHold17 (label : String) (ok : Bool) : Bool :=
   --     searching an Aura + creature onto an empty battlefield leaves the Aura in library (cannot attach to co-entering creature),
   --     whereas with an existing creature on `preBf`, both enter in the same batch with the Aura attached to the pre-existing creature!
   let searchAuraDef : CardDef := aura "Phase17 Search Aura" ManaCost.empty "Enchant creature"
-  let gSrchEmpty0 : Game := insertObject (insertObject afterDraw bear me (.library me)) searchAuraDef me (.library me)
+  let gSrchEmpty0 : Game := insertObject (insertObject miniAfterDraw bear me (.library me)) searchAuraDef me (.library me)
   let libE := (gSrchEmpty0.player me).library
   let srchAuraE := libE.back!
   let srchBearE := libE[libE.size - 2]!
@@ -1500,7 +1498,7 @@ private def mustHold17 (label : String) (ok : Bool) : Bool :=
     !(gSrchEmpty1.permanentsOf me).any (·.name == "Phase17 Search Aura") &&
     (gSrchEmpty1.object! srchAuraE).zone == .library me
 
-  let gSrchHost0 : Game := insertObject (insertObject (addPermanent afterDraw hero me me) bear me (.library me)) searchAuraDef me (.library me)
+  let gSrchHost0 : Game := insertObject (insertObject (addPermanent miniAfterDraw hero me me) bear me (.library me)) searchAuraDef me (.library me)
   let preHostId := (gSrchHost0.battlefield.filter (·.name == hero.name))[0]!.id
   let libH := (gSrchHost0.player me).library
   let srchAuraH := libH.back!
@@ -1517,7 +1515,7 @@ private def mustHold17 (label : String) (ok : Bool) : Bool :=
     enteredSearchAura.size == 1 && enteredSearchAura[0]!.attachedTo == some preHostId
 
   -- 7d. *Worlds Within Worlds* (`worldsDef17`): creatures from hand, exiled cards to hand, and exiling the spell commit in 3 distinct batches!
-  let gWWW0 : Game := insertObject (insertObject (addPermanent afterDraw bear me me) hero me (.hand me)) worldsDef17 me (.hand me)
+  let gWWW0 : Game := insertObject (insertObject (addPermanent miniAfterDraw bear me me) hero me (.hand me)) worldsDef17 me (.hand me)
   let wwwHand := (gWWW0.player me).hand.back!
   let heroInHand := ((gWWW0.player me).hand.filter (fun id => (gWWW0.object! id).name == hero.name))[0]!
   let gWWWCast : Game := mustApply gWWW0 me (.cast wwwHand)
@@ -1539,12 +1537,12 @@ private def mustHold17 (label : String) (ok : Bool) : Bool :=
     bPutHandToBf != bExileToHand && bExileToHand != bSpellToExile && bPutHandToBf != bSpellToExile &&
     gWWWDone.objects.any (fun o => o.name == worldsDef17.name && o.zone == .exile)
 
-  mustHold17 "7a.legNestedSeqOk" legNestedSeqOk &&
-  mustHold17 "7b.linkedExileSeparateBatchOk" linkedExileSeparateBatchOk &&
-  mustHold17 "7c.emptyPreBfAuraStaysOk" emptyPreBfAuraStaysOk &&
-  mustHold17 "7c.hostPreBfAuraAttachesOk" hostPreBfAuraAttachesOk &&
-  mustHold17 "7d.wwwThreeBatchesOk" wwwThreeBatchesOk &&
-  mustHold17 "7.replay" ([gLegPaused, gLegResumed, gWiped, gSrchEmpty1, gSrchHost1, gWWWDone].all (fun g =>
+  mustHold "7a.legNestedSeqOk" legNestedSeqOk &&
+  mustHold "7b.linkedExileSeparateBatchOk" linkedExileSeparateBatchOk &&
+  mustHold "7c.emptyPreBfAuraStaysOk" emptyPreBfAuraStaysOk &&
+  mustHold "7c.hostPreBfAuraAttachesOk" hostPreBfAuraAttachesOk &&
+  mustHold "7d.wwwThreeBatchesOk" wwwThreeBatchesOk &&
+  mustHold "7.replay" ([gLegPaused, gLegResumed, gWiped, gSrchEmpty1, gSrchHost1, gWWWDone].all (fun g =>
     Game.replayEvents g.events == g && allRulesEventsClassified g))
 
 -- 8. CR 800.4 `mayThen` departure decline & pregame concessions, silent cleanup `beginTurn`, and step/phase `EffectDuration` expiry.
@@ -1633,7 +1631,7 @@ private def mustHold17 (label : String) (ok : Bool) : Bool :=
   let mayLeaveDeclinedOk : Bool := (gMayConceded.player p1).life == p1LifeBefore
 
   -- 8b. Silent cleanup `finishPostSbaCleanup false` routes through `beginTurn` and expires `.untilNextTurnOf opp`!
-  let gProt0 : Game := (afterDraw.createEffect (.protectionFromEverything opp) (cause := some testCause)).createEffect
+  let gProt0 : Game := (miniAfterDraw.createEffect (.protectionFromEverything opp) (cause := some testCause)).createEffect
     (.lifeCantChange opp) (cause := some testCause)
   let protBeforeOk : Bool :=
     gProt0.activeEffects.any (fun (_, e) => match e with | .playerRule q .protectionFromEverything (.untilNextTurnOf _) => q == opp | _ => false)
@@ -1651,7 +1649,7 @@ private def mustHold17 (label : String) (ok : Bool) : Bool :=
       | _, _ => false)
 
   -- 8c. Step/phase `EffectDuration` expiry (`CR 500.4–5 / 511.2 / 611.2a`):
-  let gDur0 : Game := addPermanent afterDraw bear me me
+  let gDur0 : Game := addPermanent miniAfterDraw bear me me
   let dBear := (gDur0.battlefield.filter (·.name == bear.name))[0]!.id
   let eUpkeepEnd : ContinuousEffectSpec := .layered (.objects #[dBear]) (.ptModify 1 1) (.untilEndOfStepOrPhase (.step .upkeep))
   let eMainBegin : ContinuousEffectSpec := .layered (.objects #[dBear]) (.ptModify 2 2) (.untilStepOrPhase (.phase .precombatMain))
@@ -1682,12 +1680,12 @@ private def mustHold17 (label : String) (ok : Bool) : Bool :=
     pAfterThisEot == 6 &&
     pAfterNextTurnEot == 2
 
-  mustHold17 "8a1.pregameConcedeMulliganOk" pregameConcedeMulliganOk &&
-  mustHold17 "8a2.pregameConcedeBeginOk" pregameConcedeBeginOk &&
-  mustHold17 "8a3.mayLeaveDeclinedOk" mayLeaveDeclinedOk &&
-  mustHold17 "8b.silentCleanupExpiredOk" silentCleanupExpiredOk &&
-  mustHold17 "8c.durationsOk" durationsOk &&
-  mustHold17 "8.replay" ([gPre3, gPreB2, gMayConceded, gProtNextTurn, gDur2, gDur3, gDur4, gDur5, gDur6].all (fun g =>
+  mustHold "8a1.pregameConcedeMulliganOk" pregameConcedeMulliganOk &&
+  mustHold "8a2.pregameConcedeBeginOk" pregameConcedeBeginOk &&
+  mustHold "8a3.mayLeaveDeclinedOk" mayLeaveDeclinedOk &&
+  mustHold "8b.silentCleanupExpiredOk" silentCleanupExpiredOk &&
+  mustHold "8c.durationsOk" durationsOk &&
+  mustHold "8.replay" ([gPre3, gPreB2, gMayConceded, gProtNextTurn, gDur2, gDur3, gDur4, gDur5, gDur6].all (fun g =>
     Game.replayEvents g.events == g && allRulesEventsClassified g))
 
 -- 9. PR #602 review regression guards:
@@ -1698,7 +1696,7 @@ private def mustHold17 (label : String) (ok : Bool) : Bool :=
   -- 9a1. `runLinkedExileBatch` & `returnLinkedExileLoop` with competing `.exileInsteadOfGraveyard` replacements:
   --      neither logs `"returns to ...'s graveyard"` while paused OR when redirected to `.exile`,
   --      and BOTH log `"returns to ...'s graveyard"` post-choice when the graveyard move actually succeeds!
-  let gLnk0 : Game := insertObject (insertObject (addPermanent afterDraw hero opp opp) bear me .exile) bear me .exile
+  let gLnk0 : Game := insertObject (insertObject (addPermanent miniAfterDraw hero opp opp) bear me .exile) bear me .exile
   let oppSrc := (gLnk0.battlefield.filter (fun o => o.name == hero.name && o.controller == some opp))[0]!.id
   let exBearIds := (gLnk0.objects.filter (fun o => o.name == bear.name && o.zone == .exile)).map (·.id)
   let exGy1 := exBearIds[0]!
@@ -1807,7 +1805,7 @@ private def mustHold17 (label : String) (ok : Bool) : Bool :=
   -- 9c. `commitEnteringAttackItems` (`applyPut` `.revealed`): Aura checks `preBattlefield` per CR 303.4f!
   let revAuraDef : CardDef := aura "Phase17 Revealed Aura" ManaCost.empty "Enchant creature"
   -- 9c1. Empty `preBf`: revealed `[bear, revAuraDef]` leaves `revAuraDef` in `.library me` (does not enter unattached & die)!
-  let gRevE0 : Game := insertObject (insertObject afterDraw bear me (.library me)) revAuraDef me (.library me)
+  let gRevE0 : Game := insertObject (insertObject miniAfterDraw bear me (.library me)) revAuraDef me (.library me)
   let libRevE := (gRevE0.player me).library
   let revAuraE := libRevE.back!
   let revBearE := libRevE[libRevE.size - 2]!
@@ -1822,7 +1820,7 @@ private def mustHold17 (label : String) (ok : Bool) : Bool :=
     !(gRevE1.player me).graveyard.any (fun id => (gRevE1.object! id).name == "Phase17 Revealed Aura")
 
   -- 9c2. Non-empty `preBf` with `hero`: revealed `[bear, revAuraDef]` attaches `revAuraDef` to `hero` in the same batch!
-  let gRevH0 : Game := insertObject (insertObject (addPermanent afterDraw hero me me) bear me (.library me)) revAuraDef me (.library me)
+  let gRevH0 : Game := insertObject (insertObject (addPermanent miniAfterDraw hero me me) bear me (.library me)) revAuraDef me (.library me)
   let preHeroId := (gRevH0.battlefield.filter (·.name == hero.name))[0]!.id
   let libRevH := (gRevH0.player me).library
   let revAuraH := libRevH.back!
@@ -1842,7 +1840,7 @@ private def mustHold17 (label : String) (ok : Bool) : Bool :=
 
   -- 9c3. Paused `commitEnteringAttackItems` on empty `preBf`: co-entering `asEntersChooseOddEven` creature pausing first still keeps `preBf` empty for the Aura!
   let oddCreature9 : CardDef := { bear with name := "Phase17 Odd Striker", staticAbilities := #[.asEntersChooseOddEven] }
-  let gPauseEnt0 : Game := insertObject (insertObject afterDraw oddCreature9 me (.hand me)) revAuraDef me (.hand me)
+  let gPauseEnt0 : Game := insertObject (insertObject miniAfterDraw oddCreature9 me (.hand me)) revAuraDef me (.hand me)
   let hPause := (gPauseEnt0.player me).hand
   let pauseAura := hPause.back!
   let pauseOdd := hPause[hPause.size - 2]!
@@ -1856,15 +1854,15 @@ private def mustHold17 (label : String) (ok : Bool) : Bool :=
     !(gPauseEntDone.permanentsOf me).any (·.name == "Phase17 Revealed Aura") &&
     (gPauseEntDone.object! pauseAura).zone == .hand me
 
-  mustHold17 "9a1.batchNoPrematureOrFalseLogOk" batchNoPrematureOrFalseLogOk &&
-  mustHold17 "9a1.loopPostChoiceGyLogsOk" loopPostChoiceGyLogsOk &&
-  mustHold17 "9a2.wwwPostChoiceLogOk" wwwPostChoiceLogOk &&
-  mustHold17 "9a2.loopHandPostChoiceOk" loopHandPostChoiceOk &&
-  mustHold17 "9b.tricksterCasterLeaveOk" tricksterCasterLeaveOk &&
-  mustHold17 "9c1.revEmptyAuraStaysOk" revEmptyAuraStaysOk &&
-  mustHold17 "9c2.revHostAuraAttachesOk" revHostAuraAttachesOk &&
-  mustHold17 "9c3.pausedPreBfPreservedOk" pausedPreBfPreservedOk &&
-  mustHold17 "9.replay" ([gBatchPaused, gBatchRedirDone, gLoopPaused, gLoopGyDone, gWWWPaused, gWWWResumed,
+  mustHold "9a1.batchNoPrematureOrFalseLogOk" batchNoPrematureOrFalseLogOk &&
+  mustHold "9a1.loopPostChoiceGyLogsOk" loopPostChoiceGyLogsOk &&
+  mustHold "9a2.wwwPostChoiceLogOk" wwwPostChoiceLogOk &&
+  mustHold "9a2.loopHandPostChoiceOk" loopHandPostChoiceOk &&
+  mustHold "9b.tricksterCasterLeaveOk" tricksterCasterLeaveOk &&
+  mustHold "9c1.revEmptyAuraStaysOk" revEmptyAuraStaysOk &&
+  mustHold "9c2.revHostAuraAttachesOk" revHostAuraAttachesOk &&
+  mustHold "9c3.pausedPreBfPreservedOk" pausedPreBfPreservedOk &&
+  mustHold "9.replay" ([gBatchPaused, gBatchRedirDone, gLoopPaused, gLoopGyDone, gWWWPaused, gWWWResumed,
       gLoopHandPaused, gLoopHandResumed, gTrConceded, gRevE1, gRevH1, gPauseEnt1, gPauseEntDone].all (fun g =>
     Game.replayEvents g.events == g && allRulesEventsClassified g))
 
@@ -1885,28 +1883,12 @@ section Phase18EventAlignment
 
 private def opp18 : PlayerId := ⟨1⟩
 
-private def mustHold18 (label : String) (ok : Bool) : Bool :=
-  if ok then true else panic! s!"Phase 18 guard failed: {label}"
-
-private def mkThreePlayer18 (seed : UInt64 := 18) : Game :=
-  let cfg : StartConfig := {
-    seats := #[
-      { name := "Chandra", deck := testRedDeck },
-      { name := "Nissa", deck := testGreenDeck },
-      { name := "Liliana", deck := testRedDeck }
-    ]
-    format := .constructed
-    seed
-    startingPlayer := some 0
-  }
-  match Start.start cfg with
-  | .ok g => (keepOpeningHands g 20).advanceStep
-  | .error e => panic! e
+private def mkThreePlayer18 (_seed : UInt64 := 0) : Game := miniThreePlayer
 
 -- 1. Nested-batch `currentBatch` cause isolation, 0-event pause replay parity, & single-writer `.ringBearer` clear.
 #guard
   -- 1a. Outer `withBatch none` wrapping inner `withBatch (some innerCause)` restores `none` after inner batch finishes!
-  let g0 : Game := addPermanent (addPermanent afterDraw bear me me) hero me me
+  let g0 : Game := addPermanent (addPermanent miniAfterDraw bear me me) hero me me
   let bId := (g0.battlefield.filter (·.name == bear.name))[0]!.id
   let hId := (g0.battlefield.filter (·.name == hero.name))[0]!.id
   let innerCause : EventCause := .oneShotEffect (some ⟨77⟩) (some bId) (some me)
@@ -1976,18 +1958,18 @@ private def mkThreePlayer18 (seed : UInt64 := 18) : Game :=
     rbClearCountMove == 1 && (gRbMoved.player me).ringBearerId.isNone &&
     rbClearCountCease == 1 && (gTokCeased.player me).ringBearerId.isNone
 
-  mustHold18 "1a.nestedCauseIsoOk" nestedCauseIsoOk &&
-  mustHold18 "1b.zeroPauseOk" zeroPauseOk &&
-  mustHold18 "1b.zeroResumedOk" zeroResumedOk &&
-  mustHold18 "1c.ringBearerSingleWriterOk" ringBearerSingleWriterOk &&
-  mustHold18 "1.replay" ([gIso, gZeroPaused, gZeroResumed, gRbMoved, gTokCeased].all (fun g =>
+  mustHold "1a.nestedCauseIsoOk" nestedCauseIsoOk &&
+  mustHold "1b.zeroPauseOk" zeroPauseOk &&
+  mustHold "1b.zeroResumedOk" zeroResumedOk &&
+  mustHold "1c.ringBearerSingleWriterOk" ringBearerSingleWriterOk &&
+  mustHold "1.replay" ([gIso, gZeroPaused, gZeroResumed, gRbMoved, gTokCeased].all (fun g =>
     Game.replayEvents g.events == g && allRulesEventsClassified g))
 
 -- 2. `outerPendingReplacements` / `endsWithPriorityGrant`, `runLinkedExileBatch` Pass 2, `shuffleSourceIntoLibrary`, & reflexive-sacrifice pause-safety.
 #guard
   -- 2a. `outerPendingReplacements` with `endsWithPriorityGrant`: inner `finishAndGrantPriority` defers priority grant!
   let gOut0 : Game :=
-    (afterDraw.change (.pushContinuationFrame {})).change
+    miniAfterDrawFrame.change
       (.continuation (.pushOuterPendingReplacement (.receivePriority opp18)))
   let idCnt1 : ReplacementId := { kind := .extraCounterOnPermanents, object := some ⟨500⟩, counterKind := some .plusOnePlusOne }
   let idCnt2 : ReplacementId := { kind := .multiplyCountersPut, object := some ⟨501⟩ }
@@ -2011,7 +1993,7 @@ private def mkThreePlayer18 (seed : UInt64 := 18) : Game :=
   -- Non-granting oldest outer frame (`[0] = .gainLife`) + priority-granting newer outer frame (`[1]`) or inner `pendingReplacement`:
   -- `finishAndGrantPriority` must still see the existing priority grant and not append a duplicate `.receivePriority`.
   let gNewerOuter0 : Game :=
-    ((afterDraw.change (.pushContinuationFrame {})).change
+    (miniAfterDrawFrame.change
       (.continuation (.pushOuterPendingReplacement (.gainLife me 1 (some testCause))))).change
       (.continuation (.pushOuterPendingReplacement (.receivePriority opp18)))
   let gNewerOuterB : Game := addPermanent gNewerOuter0 bear me me
@@ -2029,7 +2011,7 @@ private def mkThreePlayer18 (seed : UInt64 := 18) : Game :=
     | .chooseReplacement _ cs => mustApply g1 me (.chooseReplacement cs[0]!)
     | _ => g1
   let gInnerGrants0 : Game :=
-    (afterDraw.change (.pushContinuationFrame {})).change
+    miniAfterDrawFrame.change
       (.continuation (.pushOuterPendingReplacement (.gainLife me 1 (some testCause))))
   let gInnerGrantsB : Game := addPermanent gInnerGrants0 bear me me
   let innerBear := (gInnerGrantsB.battlefield.filter (·.name == bear.name))[0]!.id
@@ -2048,7 +2030,7 @@ private def mkThreePlayer18 (seed : UInt64 := 18) : Game :=
 
   -- 2b. `runLinkedExileBatch` Pass 2: returning a permanent with an ETB trigger via `linkedExile` runs Pass 2!
   let etbBearDef : CardDef := { bear with name := "Phase18 Linked ETB Bear", triggeredAbilities := #[.onEnterDraw 1] }
-  let gLk0 : Game := addPermanent (insertObject afterDraw etbBearDef me .exile) hero me me
+  let gLk0 : Game := addPermanent (insertObject miniAfterDraw etbBearDef me .exile) hero me me
   let exBearId := (gLk0.objects.filter (fun o => o.name == "Phase18 Linked ETB Bear" && o.zone == .exile))[0]!.id
   let hostId := (gLk0.battlefield.filter (·.name == hero.name))[0]!.id
   let gLk1 : Game := gLk0.changeObject hostId (.linkedExile #[exBearId])
@@ -2058,7 +2040,7 @@ private def mkThreePlayer18 (seed : UInt64 := 18) : Game :=
     gLk2.waitingTriggers.any (fun wt => wt.source.name == "Phase18 Linked ETB Bear")
 
   -- 2c. Unified owner-based shuffle + draw continuation:
-  let gSh0 : Game := addPermanent afterDraw bear opp18 me
+  let gSh0 : Game := addPermanent miniAfterDraw bear opp18 me
   let shBear := (gSh0.battlefield.filter (·.name == bear.name))[0]!.id
   let gShDone : Game := gSh0.withBatch (some testCause) fun g =>
     g.applyAbilityEffect me
@@ -2076,7 +2058,7 @@ private def mkThreePlayer18 (seed : UInt64 := 18) : Game :=
   let idDieA : ReplacementId := { kind := .finalityCounterExile, object := some ⟨601⟩ }
   let idDieB : ReplacementId := { kind := .exileOppDeath, object := some ⟨602⟩ }
   let planDef18 : CardDef := { name := "The Plan", types := #[.enchantment] }
-  let gSac0 : Game := addPermanent (addPermanent afterDraw bear me me) planDef18 me me
+  let gSac0 : Game := addPermanent (addPermanent miniAfterDraw bear me me) planDef18 me me
   let sacPlanObj := (gSac0.battlefield.filter (·.name == "The Plan"))[0]!
   let sacPlan := sacPlanObj.id
   let gSac0 : Game :=
@@ -2096,12 +2078,12 @@ private def mkThreePlayer18 (seed : UInt64 := 18) : Game :=
     gSacAfterRep.pending == .chooseTargets me &&
     gSacAfterRep.stack.size == 1
 
-  mustHold18 "2a.outerDeferPriorityOk" outerDeferPriorityOk &&
-  mustHold18 "2b.linkedPass2Ok" linkedPass2Ok &&
-  mustHold18 "2c.shuffleOwnerDrawOk" shuffleOwnerDrawOk &&
-  mustHold18 "2d.sacPausedBeforeReflexive" sacPausedBeforeReflexive &&
-  mustHold18 "2d.sacQueuedAfterRep" sacQueuedAfterRep &&
-  mustHold18 "2.replay" ([gOutPaused, gOutDone, gNewerOuterPaused, gNewerOuterDone, gInnerGrantsPaused, gLk2, gShDone, gSacChosen, gSacAfterRep].all (fun g =>
+  mustHold "2a.outerDeferPriorityOk" outerDeferPriorityOk &&
+  mustHold "2b.linkedPass2Ok" linkedPass2Ok &&
+  mustHold "2c.shuffleOwnerDrawOk" shuffleOwnerDrawOk &&
+  mustHold "2d.sacPausedBeforeReflexive" sacPausedBeforeReflexive &&
+  mustHold "2d.sacQueuedAfterRep" sacQueuedAfterRep &&
+  mustHold "2.replay" ([gOutPaused, gOutDone, gNewerOuterPaused, gNewerOuterDone, gInnerGrantsPaused, gLk2, gShDone, gSacChosen, gSacAfterRep].all (fun g =>
     Game.replayEvents g.events == g && allRulesEventsClassified g))
 
 -- 3. CR 734.1 `.crew` / `.zemoBoastExile` & `reverseToProposalCheckpoint?` batch/linkedExile/lookedAt fidelity.
@@ -2114,7 +2096,7 @@ private def mkThreePlayer18 (seed : UInt64 := 18) : Game :=
     toughness := some (.fixed 4)
     keywords := #[.crew 2]
   }
-  let gCr0 : Game := addPermanent (addPermanent afterDraw boat18 me me) bear me me
+  let gCr0 : Game := addPermanent (addPermanent miniAfterDraw boat18 me me) bear me me
   let skiffId := (gCr0.battlefield.filter (·.name == "Phase18 Skiff"))[0]!.id
   let pilotId := (gCr0.battlefield.filter (·.name == bear.name))[0]!.id
   -- 3a. Accepting `.crew` taps `pilotId` inside a `.costAction` `EventCause.costPayment .tap` batch; declining reverses cleanly!
@@ -2151,7 +2133,7 @@ private def mkThreePlayer18 (seed : UInt64 := 18) : Game :=
     toughness := some (.fixed 1)
   }
   let gZm0 : Game :=
-    let g := addPermanent afterDraw zemo18 me me
+    let g := addPermanent miniAfterDraw zemo18 me me
     let g := insertObject (insertObject g blk8Def me (.graveyard me)) { blk8Def with name := "Phase18 Eight Black B" } me (.graveyard me)
     let z := (g.battlefield.filter (·.name == "Phase18 Zemo"))[0]!
     g.record (GameEvent.attacked g.turnNumber me (g.snapshot z) opp18)
@@ -2168,7 +2150,7 @@ private def mkThreePlayer18 (seed : UInt64 := 18) : Game :=
 
   -- 3c. `reverseToProposalCheckpoint?`: kept irreversible action with consecutive `.engine` events inside one `BatchId`,
   --     `.lookedAt` filtering of non-library `cardIds`, and `queuedLinkedExile` flush!
-  let gRev0 : Game := addPermanent (insertObject afterDraw bear me .exile) hero me me
+  let gRev0 : Game := addPermanent (insertObject miniAfterDraw bear me .exile) hero me me
   let linkedCard := (gRev0.objects.filter (fun o => o.name == bear.name && o.zone == .exile))[0]!.id
   let hostHero := (gRev0.battlefield.filter (·.name == hero.name))[0]!.id
   let gRev0 : Game := gRev0.changeObject hostHero (.linkedExile #[linkedCard])
@@ -2203,11 +2185,11 @@ private def mkThreePlayer18 (seed : UInt64 := 18) : Game :=
     gReversed.queuedLinkedExile.isEmpty &&
     (gReversed.permanentsOf me).any (·.name == bear.name)
 
-  mustHold18 "3a.crewPaidOk" crewPaidOk &&
-  mustHold18 "3a.crewDecOk" crewDecOk &&
-  mustHold18 "3b.zemoBatchOk" zemoBatchOk &&
-  mustHold18 "3c.revKeepOk" revKeepOk &&
-  mustHold18 "3.replay" ([gCrPaid, gCrDec, gZmPaid, gReversed].all (fun g =>
+  mustHold "3a.crewPaidOk" crewPaidOk &&
+  mustHold "3a.crewDecOk" crewDecOk &&
+  mustHold "3b.zemoBatchOk" zemoBatchOk &&
+  mustHold "3c.revKeepOk" revKeepOk &&
+  mustHold "3.replay" ([gCrPaid, gCrDec, gZmPaid, gReversed].all (fun g =>
     Game.replayEvents g.events == g && allRulesEventsClassified g))
 
 -- 4. CR 603.2d / 603.3c–d multi-copy modal triggers, mandatory `count`-mode removal, `tapOrUntapNonland`, `hawkeyeModes`, & `combineTriggerModes`.
@@ -2228,7 +2210,7 @@ private def mkThreePlayer18 (seed : UInt64 := 18) : Game :=
     name := "Phase18 Trigger Doubler"
     staticAbilities := #[.extraTriggerAnotherYouControl #[] #[.creature]]
   }
-  let gMod0 : Game := insertObject (addPermanent afterDraw doublerDef me me) modalEtbDef me (.hand me)
+  let gMod0 : Game := insertObject (addPermanent miniAfterDraw doublerDef me me) modalEtbDef me (.hand me)
   let modH := (gMod0.player me).hand.back!
   let (gMod1, _) := gMod0.putOntoBattlefield modH me (cause := some testCause)
   let gModP1 : Game := gMod1.receivePriority me
@@ -2263,7 +2245,7 @@ private def mkThreePlayer18 (seed : UInt64 := 18) : Game :=
       ] (minModes := .const 2) (maxModes := .const 2)
     ]
   }
-  let gCh2_0 : Game := addPermanent afterDraw choose2Def me me
+  let gCh2_0 : Game := addPermanent miniAfterDraw choose2Def me me
   let ch2Src := (gCh2_0.battlefield.filter (·.name == "Phase18 Choose Two"))[0]!
   let preCh2 := gCh2_0.events.size
   let gCh2_1 : Game := gCh2_0.putTriggeredAbilityOnStack me ch2Src choose2Def.triggeredAbilities[0]! "enter" (eventCause := some testCause)
@@ -2275,7 +2257,7 @@ private def mkThreePlayer18 (seed : UInt64 := 18) : Game :=
   -- 4c. `TriggeredAbility.onEnterTapOrUntapNonland` announces mode + target ON STACK PLACEMENT (`CastEvent.announced`)!
   let tapUntapAb : TriggeredAbility := TriggeredAbility.onEnterTapOrUntapNonland
   let tapUntapDef : CardDef := { bear with name := "Phase18 Twiddler", triggeredAbilities := #[tapUntapAb] }
-  let gTw0 : Game := addPermanent (addPermanent afterDraw tapUntapDef me me) hero opp18 opp18
+  let gTw0 : Game := addPermanent (addPermanent miniAfterDraw tapUntapDef me me) hero opp18 opp18
   let twSrc := (gTw0.battlefield.filter (·.name == "Phase18 Twiddler"))[0]!
   let oppHeroId := (gTw0.battlefield.filter (·.name == hero.name))[0]!.id
   let gTwStack : Game := gTw0.putTriggeredAbilityOnStack me twSrc tapUntapAb "enter" (eventCause := some testCause)
@@ -2290,7 +2272,7 @@ private def mkThreePlayer18 (seed : UInt64 := 18) : Game :=
   let twOk : Bool := twModePromptOnStack && twTargetPromptOnStack && (gTwRes.object! oppHeroId).status.tapped
 
   -- 4d. Hawkeye Trick Arrows (`Effect.hawkeyeModeEffects` with `maxModes := .eventAmount`, `lastKnownPower := some 2`): prompts `.hawkeyeModes` on stack placement; declining keeps 0-mode ability on stack!
-  let gHk0 : Game := addPermanent (addPermanent afterDraw bear me me) hero opp18 opp18
+  let gHk0 : Game := addPermanent (addPermanent miniAfterDraw bear me me) hero opp18 opp18
   let hkSrc := (gHk0.battlefield.filter (·.name == bear.name))[0]!
   let gHkStack : Game :=
     gHk0.putReflexiveTrigger me (some hkSrc.id)
@@ -2317,15 +2299,15 @@ private def mkThreePlayer18 (seed : UInt64 := 18) : Game :=
     (match combBothOpt with | some e => e.allowsZeroTargets && e.maxTargetCount == 3 | none => false) &&
     (match combMixed with | some e => !e.allowsZeroTargets && e.maxTargetCount == 2 | none => false)
 
-  mustHold18 "4a.copy0PausedOk" copy0PausedOk &&
-  mustHold18 "4a.copy1PausedOk" copy1PausedOk &&
-  mustHold18 "4a.bothResolvedOk" bothResolvedOk &&
-  mustHold18 "4b.ch2RemovedOk" ch2RemovedOk &&
-  mustHold18 "4c.twOk" twOk &&
-  mustHold18 "4d.hkPromptOnStack" hkPromptOnStack &&
-  mustHold18 "4d.hkZeroStaysOnStack" hkZeroStaysOnStack &&
-  mustHold18 "4e.combineModesOk" combineModesOk &&
-  mustHold18 "4.replay" ([gModP1, gModP2, gModDone, gCh2_1, gTwStack, gTwTargeted, gTwRes, gHkStack, gHkZero, gHkZeroRes].all (fun g =>
+  mustHold "4a.copy0PausedOk" copy0PausedOk &&
+  mustHold "4a.copy1PausedOk" copy1PausedOk &&
+  mustHold "4a.bothResolvedOk" bothResolvedOk &&
+  mustHold "4b.ch2RemovedOk" ch2RemovedOk &&
+  mustHold "4c.twOk" twOk &&
+  mustHold "4d.hkPromptOnStack" hkPromptOnStack &&
+  mustHold "4d.hkZeroStaysOnStack" hkZeroStaysOnStack &&
+  mustHold "4e.combineModesOk" combineModesOk &&
+  mustHold "4.replay" ([gModP1, gModP2, gModDone, gCh2_1, gTwStack, gTwTargeted, gTwRes, gHkStack, gHkZero, gHkZeroRes].all (fun g =>
     Game.replayEvents g.events == g && allRulesEventsClassified g))
 
 -- 5. CR 506.5 `attacksAlonePlus2Indestructible`, CR 603.4 / 608.2h `evalTriggerCond` LKI, CR 702.26b `attachedEquipmentAtResolution`, & CR 707.2 `.copySelfNonlegendary`.
@@ -2333,7 +2315,7 @@ private def mkThreePlayer18 (seed : UInt64 := 18) : Game :=
   -- 5a. CR 506.5: `attacksAlonePlus2Indestructible` checks declared attacker count (`decls.size == 1`)!
   let lonerAb : TriggeredAbility := TriggeredAbility.onThisAttack Effect.thisAttackAttacksAlonePlus2Indestructible
   let lonerDef : CardDef := { bear with name := "Phase18 Loner", triggeredAbilities := #[lonerAb] }
-  let gLn0 : Game := addPermanent (addPermanent afterDraw lonerDef me me) hero me me
+  let gLn0 : Game := addPermanent (addPermanent miniAfterDraw lonerDef me me) hero me me
   let lnId := (gLn0.battlefield.filter (·.name == "Phase18 Loner"))[0]!.id
   let hrId := (gLn0.battlefield.filter (·.name == hero.name))[0]!.id
   let gLnTwo : Game :=
@@ -2350,7 +2332,7 @@ private def mkThreePlayer18 (seed : UInt64 := 18) : Game :=
     gLnOne.hasIndestructible (gLnOne.object! lnId)
 
   -- 5b. CR 603.4 / 608.2h `evalTriggerCond` LKI fallback when `source` left `.battlefield`:
-  let gLki0 : Game := addPermanent afterDraw bear me me
+  let gLki0 : Game := addPermanent miniAfterDraw bear me me
   let lkiId := (gLki0.battlefield.filter (·.name == bear.name))[0]!.id
   let gLki1 : Game := gLki0.recordPutCounters lkiId .plusOnePlusOne 1 (some me) (cause := some testCause)
   let snapWithCounter := gLki1.object! lkiId
@@ -2365,7 +2347,7 @@ private def mkThreePlayer18 (seed : UInt64 := 18) : Game :=
   -- 5c. CR 608.2h / 702.26b,g: `attachedEquipmentAtResolution` returns `1` via co-phased
   -- `PermanentEvent.phasedOut` LKI when the creature and its attached Equipment phase out together (not `lastKnownPower` 4)!
   let eqDef18 : CardDef := { name := "Phase18 Blade", manaCost := ManaCost.empty, types := #[.artifact], subtypes := #["Equipment"] }
-  let gEq0 : Game := addPermanent (addPermanent afterDraw { bear with name := "Phase18 Wielder", power := some (.fixed 4) } me me) eqDef18 me me
+  let gEq0 : Game := addPermanent (addPermanent miniAfterDraw { bear with name := "Phase18 Wielder", power := some (.fixed 4) } me me) eqDef18 me me
   let wldId := (gEq0.battlefield.filter (·.name == "Phase18 Wielder"))[0]!.id
   let bldId := (gEq0.battlefield.filter (·.name == "Phase18 Blade"))[0]!.id
   let gEq1 : Game := gEq0.record (GameEvent.attached gEq0.turnNumber (gEq0.snapshot (gEq0.object! bldId)) wldId (cause := testCause))
@@ -2384,7 +2366,7 @@ private def mkThreePlayer18 (seed : UInt64 := 18) : Game :=
     toughness := some (.fixed 6)
     triggeredAbilities := #[selfCopyAb]
   }
-  let gCp0 : Game := addPermanent (addPermanent afterDraw bear me me) templateHeroDef me me
+  let gCp0 : Game := addPermanent (addPermanent miniAfterDraw bear me me) templateHeroDef me me
   let origBear := (gCp0.battlefield.filter (·.name == bear.name))[0]!.id
   let tmplId := (gCp0.battlefield.filter (·.name == "Phase18 Legendary Template"))[0]!.id
   let gCp1 : Game := gCp0.withBatch (some testCause) fun g =>
@@ -2397,17 +2379,17 @@ private def mkThreePlayer18 (seed : UInt64 := 18) : Game :=
     cpTokens.size == 2 &&
     cpTokens.all (fun t => gCpRes.power t == 5 && gCpRes.toughness t == 6 && !(gCpRes.supertypes t).contains .legendary)
 
-  mustHold18 "5a.lonerOk" lonerOk &&
-  mustHold18 "5b.lkiCondOk" lkiCondOk &&
-  mustHold18 "5c.eqPhasedZeroOk" eqPhasedZeroOk &&
-  mustHold18 "5d.copyCopiableLkiOk" copyCopiableLkiOk &&
-  mustHold18 "5.replay" ([gLnTwo, gLnOne, gLkiGone, gEqPhased, gCpRes].all (fun g =>
+  mustHold "5a.lonerOk" lonerOk &&
+  mustHold "5b.lkiCondOk" lkiCondOk &&
+  mustHold "5c.eqPhasedZeroOk" eqPhasedZeroOk &&
+  mustHold "5d.copyCopiableLkiOk" copyCopiableLkiOk &&
+  mustHold "5.replay" ([gLnTwo, gLnOne, gLkiGone, gEqPhased, gCpRes].all (fun g =>
     Game.replayEvents g.events == g && allRulesEventsClassified g))
 
 -- 6. CR 707.10c / 115.3 / 115.7d `.copyCauseSpell` & `.venserSpell` retargeting, cross-slot `[A, B] -> [B, A]` swaps, & CR 608.2b multi-target legality.
 #guard
   let pingDef18 : CardDef := { lightningBolt with name := "Phase18 Bolt", manaCost := ManaCost.empty }
-  let gRt0 : Game := addPermanent (addPermanent afterDraw bear opp18 opp18) hero opp18 opp18
+  let gRt0 : Game := addPermanent (addPermanent miniAfterDraw bear opp18 opp18) hero opp18 opp18
   let tBear := (gRt0.battlefield.filter (·.name == bear.name))[0]!.id
   let tHero := (gRt0.battlefield.filter (·.name == hero.name))[0]!.id
   let gRt0 : Game := insertObject gRt0 pingDef18 opp18 (.hand opp18)
@@ -2453,7 +2435,7 @@ private def mkThreePlayer18 (seed : UInt64 := 18) : Game :=
   let relicOnlyDef : CardDef := { name := "Phase18 Pure Relic", manaCost := ManaCost.empty, types := #[.artifact] }
   let relicTwoDef : CardDef := { name := "Phase18 Pure Relic 2", manaCost := ManaCost.empty, types := #[.artifact] }
   let gSw0 : Game :=
-    insertObject (addPermanent (addPermanent (addPermanent (addPermanent afterDraw bear me me) hero opp18 opp18)
+    insertObject (addPermanent (addPermanent (addPermanent (addPermanent miniAfterDraw bear me me) hero opp18 opp18)
       relicOnlyDef me me) relicTwoDef opp18 opp18) exchSpellDef me (.hand me)
   let swBear := (gSw0.battlefield.filter (·.name == bear.name))[0]!.id
   let swHero := (gSw0.battlefield.filter (·.name == hero.name))[0]!.id
@@ -2487,7 +2469,7 @@ private def mkThreePlayer18 (seed : UInt64 := 18) : Game :=
     targets := (.ofDomain .oppCreatureOrPlaneswalker (.exact 2))
     body := Instruction.destroy .allTargets
   }
-  let gMt0 : Game := addPermanent (addPermanent afterDraw bear opp18 opp18) hero opp18 opp18
+  let gMt0 : Game := addPermanent (addPermanent miniAfterDraw bear opp18 opp18) hero opp18 opp18
   let mtBear := (gMt0.battlefield.filter (·.name == bear.name))[0]!.id
   let mtHero := (gMt0.battlefield.filter (·.name == hero.name))[0]!.id
   let gMtHex : Game := gMt0.createEffect (.keywordsUntilEot mtBear #[Keyword.hexproof]) (cause := some testCause)
@@ -2496,20 +2478,20 @@ private def mkThreePlayer18 (seed : UInt64 := 18) : Game :=
     (gMtRes.findObject? mtBear).any (·.isOnBattlefield) &&
     !(gMtRes.findObject? mtHero).any (·.isOnBattlefield)
 
-  mustHold18 "6a.venCopiesPromptOk" venCopiesPromptOk &&
-  mustHold18 "6a.copyCausePromptOk" copyCausePromptOk &&
-  mustHold18 "6b.swapTargetsOk" swapTargetsOk &&
-  mustHold18 "6b.revertIncompleteOk" revertIncompleteOk &&
-  mustHold18 "6b.validArtRetargetOk" validArtRetargetOk &&
-  mustHold18 "6c.multiTargetPerSlotOk" multiTargetPerSlotOk &&
-  mustHold18 "6.replay" ([gVenPrompt, gVenRetargeted, gCauseDone, gSwSwapped, gSwReverted, gSwValidArt, gMtRes].all (fun g =>
+  mustHold "6a.venCopiesPromptOk" venCopiesPromptOk &&
+  mustHold "6a.copyCausePromptOk" copyCausePromptOk &&
+  mustHold "6b.swapTargetsOk" swapTargetsOk &&
+  mustHold "6b.revertIncompleteOk" revertIncompleteOk &&
+  mustHold "6b.validArtRetargetOk" validArtRetargetOk &&
+  mustHold "6c.multiTargetPerSlotOk" multiTargetPerSlotOk &&
+  mustHold "6.replay" ([gVenPrompt, gVenRetargeted, gCauseDone, gSwSwapped, gSwReverted, gSwValidArt, gMtRes].all (fun g =>
     Game.replayEvents g.events == g && allRulesEventsClassified g))
 
 -- 7. CR 303.4f–g / 111.8 Aura entry & token-copy non-return, pre-batch host snapshots, & two-pass `createPermanentCopyTokens`.
 #guard
   let aura18Def : CardDef := aura "Phase18 Aura" ManaCost.empty "Enchant creature"
   -- 7a1. Casting an Aura whose target leaves `.battlefield` before resolution fizzles (`removedOnResolution`), never entering unattached!
-  let gAu0 : Game := insertObject (addPermanent afterDraw bear me me) aura18Def me (.hand me)
+  let gAu0 : Game := insertObject (addPermanent miniAfterDraw bear me me) aura18Def me (.hand me)
   let auHost := (gAu0.battlefield.filter (·.name == bear.name))[0]!.id
   let auCard := (gAu0.player me).hand.back!
   let gAuCast : Game := mustApply (mustApply gAu0 me (.cast auCard)) me (.target (.permanent auHost))
@@ -2523,12 +2505,12 @@ private def mkThreePlayer18 (seed : UInt64 := 18) : Game :=
       match e.change with | .rules (.stackObject (.removedOnResolution ..)) => true | _ => false)
 
   -- 7a2. CR 303.4f/g: `createPermanentCopyTokens` on an Aura template when NO creature is on `.battlefield` creates 0 tokens!
-  let gAuTokEmpty : Game := afterDraw.createPermanentCopyTokens me aura18Def 2 (cause := some testCause)
+  let gAuTokEmpty : Game := miniAfterDraw.createPermanentCopyTokens me aura18Def 2 (cause := some testCause)
   let auraTokenNoHostOk : Bool :=
     !(gAuTokEmpty.permanentsOf me).any (·.name == "Phase18 Aura")
 
   -- 7a3. CR 111.8: token `isCopy := true` exiled by `exileThenReturnYouControl` ceases to exist and does NOT return to `.battlefield`!
-  let (gTk0, tokCopyObj) := afterDraw.createToken me bear (cause := some testCause)
+  let (gTk0, tokCopyObj) := miniAfterDraw.createToken me bear (cause := some testCause)
   let gTkFlicker : Game :=
     gTk0.applyUnified me
       { targets := .creatureYouControl
@@ -2548,9 +2530,9 @@ private def mkThreePlayer18 (seed : UInt64 := 18) : Game :=
         { body := Instruction.gainLifeFixed 1 }
     ]
   }
-  let preContSize := afterDraw.continuations.size
-  let preCpBatchIdx := afterDraw.events.size
-  let gTwoPass : Game := afterDraw.createPermanentCopyTokens me anotherEntersWatcherDef 2 (cause := some testCause)
+  let preContSize := miniAfterDraw.continuations.size
+  let preCpBatchIdx := miniAfterDraw.events.size
+  let gTwoPass : Game := miniAfterDraw.createPermanentCopyTokens me anotherEntersWatcherDef 2 (cause := some testCause)
   let createdBatches := (gTwoPass.events.extract preCpBatchIdx gTwoPass.events.size).filterMap fun e =>
     match e.change with
     | .rules (.zone (.created ..)) => e.batch
@@ -2565,11 +2547,11 @@ private def mkThreePlayer18 (seed : UInt64 := 18) : Game :=
     gTwoPass.delayedTriggers.size == 2 &&
     gTwoPass.waitingTriggers.size == 2
 
-  mustHold18 "7a1.auraFizzleOk" auraFizzleOk &&
-  mustHold18 "7a2.auraTokenNoHostOk" auraTokenNoHostOk &&
-  mustHold18 "7a3.tokenCopyNoReturnOk" tokenCopyNoReturnOk &&
-  mustHold18 "7c.twoPassCopyOk" twoPassCopyOk &&
-  mustHold18 "7.replay" ([gAuFizzled, gAuTokEmpty, gTkChecked, gTwoPass].all (fun g =>
+  mustHold "7a1.auraFizzleOk" auraFizzleOk &&
+  mustHold "7a2.auraTokenNoHostOk" auraTokenNoHostOk &&
+  mustHold "7a3.tokenCopyNoReturnOk" tokenCopyNoReturnOk &&
+  mustHold "7c.twoPassCopyOk" twoPassCopyOk &&
+  mustHold "7.replay" ([gAuFizzled, gAuTokEmpty, gTkChecked, gTwoPass].all (fun g =>
     Game.replayEvents g.events == g && allRulesEventsClassified g))
 
 -- 8. CR 800.4 / 726.4 / 509.1g / 724.5 multiplayer combat, monarch, prompt-revalidation, blocker-retention, & `playerControl`.
@@ -2650,7 +2632,7 @@ private def mkThreePlayer18 (seed : UInt64 := 18) : Game :=
     gTgConceded.stack.isEmpty
 
   -- 8e. CR 509.1g blocker-retention: after `blk` blocks `atk` and `atk` leaves combat, `!blk.status.blocking.isEmpty && (g.creaturesBlockedBy blk).isEmpty`!
-  let gBr0 : Game := addPermanent (addPermanent afterDraw bear me me) hero opp18 opp18
+  let gBr0 : Game := addPermanent (addPermanent miniAfterDraw bear me me) hero opp18 opp18
   let brAtk := (gBr0.battlefield.filter (·.name == bear.name))[0]!.id
   let brBlk := (gBr0.battlefield.filter (·.name == hero.name))[0]!.id
   let gBr1 : Game :=
@@ -2680,21 +2662,21 @@ private def mkThreePlayer18 (seed : UInt64 := 18) : Game :=
     (gPcControlledConcedes.player ⟨1⟩).leftTheGame &&
     !(gPcControlledConcedes.player ⟨0⟩).leftTheGame
 
-  mustHold18 "8a.combatDepartSafeOk" combatDepartSafeOk &&
-  mustHold18 "8b.skipBlockersEmptyDefOk" skipBlockersEmptyDefOk &&
-  mustHold18 "8c.monarchSuccessionOk" monarchSuccessionOk &&
-  mustHold18 "8d.departedGiftRejected" departedGiftRejected &&
-  mustHold18 "8d.triggerTargetLeaveClearedOk" triggerTargetLeaveClearedOk &&
-  mustHold18 "8e.blockerRetentionOk" blockerRetentionOk &&
-  mustHold18 "8f.playerControlOk" playerControlOk &&
-  mustHold18 "8.replay" ([gCdConcede, gDbStep, gMonA, gMonB, gGfValid, gTgConceded, gBrExiled, gPcPassedByController, gPcControlledConcedes].all (fun g =>
+  mustHold "8a.combatDepartSafeOk" combatDepartSafeOk &&
+  mustHold "8b.skipBlockersEmptyDefOk" skipBlockersEmptyDefOk &&
+  mustHold "8c.monarchSuccessionOk" monarchSuccessionOk &&
+  mustHold "8d.departedGiftRejected" departedGiftRejected &&
+  mustHold "8d.triggerTargetLeaveClearedOk" triggerTargetLeaveClearedOk &&
+  mustHold "8e.blockerRetentionOk" blockerRetentionOk &&
+  mustHold "8f.playerControlOk" playerControlOk &&
+  mustHold "8.replay" ([gCdConcede, gDbStep, gMonA, gMonB, gGfValid, gTgConceded, gBrExiled, gPcPassedByController, gPcControlledConcedes].all (fun g =>
     Game.replayEvents g.events == g && allRulesEventsClassified g))
 
 -- 9. CR 500.4 `beginTurn` turn-start expiry, CR 611.2a–b / 702.26f `durationActive` & counter/zone expiry, CR 800.4c,i,m phased-out control-expiry exile, & CR 614.12 Arwen `preBfOk`.
 #guard
   -- 9a. CR 500.4: `.commandEmblemUntilTurnOf` and `goaded` expire in `beginTurn` BEFORE `phaseBegan .beginning`!
   let embCard : CardDef := { name := "Phase18 Sculptor Emblem", types := #[] }
-  let gBt0 : Game := addPermanent (insertObject afterDraw embCard me .command) bear opp18 opp18
+  let gBt0 : Game := addPermanent (insertObject miniAfterDraw embCard me .command) bear opp18 opp18
   let embId := (gBt0.objects.filter (fun o => o.name == "Phase18 Sculptor Emblem" && o.zone == .command))[0]!.id
   let goadBear := (gBt0.battlefield.filter (·.name == bear.name))[0]!.id
   let gBt1 : Game :=
@@ -2712,7 +2694,7 @@ private def mkThreePlayer18 (seed : UInt64 := 18) : Game :=
     | _, _, _ => false
 
   -- 9b. CR 611.2b / 702.26f `durationActive` + `.whileSourceHasCounter` & `.whileInZone` expiration events:
-  let gDu0 : Game := addPermanent (addPermanent (insertObject afterDraw lightningBolt me .exile) bear me me) hero opp18 opp18
+  let gDu0 : Game := addPermanent (addPermanent (insertObject miniAfterDraw lightningBolt me .exile) bear me me) hero opp18 opp18
   let duSrc := (gDu0.battlefield.filter (·.name == bear.name))[0]!.id
   let duTgt := (gDu0.battlefield.filter (·.name == hero.name))[0]!.id
   let duExCard := (gDu0.objects.filter (fun o => o.name == lightningBolt.name && o.zone == .exile))[0]!.id
@@ -2760,7 +2742,7 @@ private def mkThreePlayer18 (seed : UInt64 := 18) : Game :=
 
   -- 9d. CR 614.12 Arwen (`othersEnterWithPlusOneEqualToughness`) simultaneous batch vs subsequent entry:
   let arwen18 : CardDef := { bear with name := "Phase18 Arwen", toughness := some (.fixed 3), staticAbilities := #[.othersEnterWithPlusOneEqualToughness] }
-  let gArw0 : Game := insertObject (insertObject (insertObject afterDraw arwen18 me (.hand me)) bear me (.hand me))
+  let gArw0 : Game := insertObject (insertObject (insertObject miniAfterDraw arwen18 me (.hand me)) bear me (.hand me))
     { bear with name := "Phase18 Later Bear" } me (.hand me)
   let hIds := (gArw0.player me).hand
   let laterId := hIds.back!
@@ -2870,12 +2852,12 @@ private def mkThreePlayer18 (seed : UInt64 := 18) : Game :=
     (g2hgCombatStep.player ⟨0⟩).life == p0LifePre &&
     (g2hgCombatStep.player ⟨1⟩).life == p1LifePre
 
-  mustHold18 "9a.turnStartBeforePhaseOk" turnStartBeforePhaseOk &&
-  mustHold18 "9b.durationAndExpiryOk" durationAndExpiryOk &&
-  mustHold18 "9c.phasedControlAndDepartedRulesOk" phasedControlAndDepartedRulesOk &&
-  mustHold18 "9d.arwenPreBfOk" arwenPreBfOk &&
-  mustHold18 "9e.twoHeadedNoOppSafeOk" twoHeadedNoOppSafeOk &&
-  mustHold18 "9.replay" ([gBt2, gDuPhased, gDuCounterRemoved, gDuSrcMoved, g3PhEot, g3PhNext, gArwSim, gArwSeq, g2hgConceded, g2hgNoOpp, g2hgTokCreated, g2hgMarked, g2hgPrompted, g2hgAfterLeastSac, g2hgStampedBoth, g2hgBlockStep, g2hgCombatStep].all (fun g =>
+  mustHold "9a.turnStartBeforePhaseOk" turnStartBeforePhaseOk &&
+  mustHold "9b.durationAndExpiryOk" durationAndExpiryOk &&
+  mustHold "9c.phasedControlAndDepartedRulesOk" phasedControlAndDepartedRulesOk &&
+  mustHold "9d.arwenPreBfOk" arwenPreBfOk &&
+  mustHold "9e.twoHeadedNoOppSafeOk" twoHeadedNoOppSafeOk &&
+  mustHold "9.replay" ([gBt2, gDuPhased, gDuCounterRemoved, gDuSrcMoved, g3PhEot, g3PhNext, gArwSim, gArwSeq, g2hgConceded, g2hgNoOpp, g2hgTokCreated, g2hgMarked, g2hgPrompted, g2hgAfterLeastSac, g2hgStampedBoth, g2hgBlockStep, g2hgCombatStep].all (fun g =>
     Game.replayEvents g.events == g && allRulesEventsClassified g))
 
 end Phase18EventAlignment
@@ -2884,39 +2866,9 @@ section Phase19EventAlignment
 
 def opp19 : PlayerId := ⟨1⟩
 
-def mustHold19 (label : String) (ok : Bool) : Bool :=
-  if ok then true else panic! s!"Phase 19 guard failed: {label}"
+private def mkThreePlayer19 (_seed : UInt64 := 0) : Game := miniThreePlayer
 
-def mkThreePlayer19 (seed : UInt64 := 19) : Game :=
-  let cfg : StartConfig := {
-    seats := #[
-      { name := "Chandra", deck := testRedDeck },
-      { name := "Nissa", deck := testGreenDeck },
-      { name := "Liliana", deck := testRedDeck }
-    ]
-    format := .constructed
-    seed
-    startingPlayer := some 0
-  }
-  match Start.start cfg with
-  | .ok g => (keepOpeningHands g 24).advanceStep
-  | .error e => panic! e
-
-def mkTwoHeadedGiant19 (seed : UInt64 := 219) : Game :=
-  let cfg : StartConfig := {
-    seats := #[
-      { name := "Chandra", deck := testRedDeck, teammate := some ⟨1⟩ },
-      { name := "Nissa", deck := testGreenDeck, teammate := some ⟨0⟩ },
-      { name := "Liliana", deck := testRedDeck, teammate := some ⟨3⟩ },
-      { name := "Jace", deck := testGreenDeck, teammate := some ⟨2⟩ }
-    ]
-    format := .constructed
-    seed
-    startingPlayer := some 0
-  }
-  match Start.start cfg with
-  | .ok g => (keepOpeningHands g 30).advanceStep
-  | .error e => panic! e
+private def mkTwoHeadedGiant19 (_seed : UInt64 := 0) : Game := miniTwoHeadedGiant
 
 -- 1. `Damage.gainLife` 3-replacement pause/resume ordering & phased-out Ring-bearer retention.
 #guard
@@ -2927,7 +2879,7 @@ def mkTwoHeadedGiant19 (seed : UInt64 := 219) : Game :=
   let idMul2 : ReplacementId := { kind := .multiplyLifeGain, object := some ⟨902⟩ }
   let idMul4 : ReplacementId := { kind := .multiplyLifeGain, object := some ⟨903⟩ }
   let gGl0 : Game :=
-    ((afterDraw.createEffect
+    ((miniAfterDraw.createEffect
       (.replacement { id := idAdd3, affectedPlayer := me, kind := .modifyLifeGain me 3 1 })
       (cause := some testCause)).createEffect
       (.replacement { id := idMul2, affectedPlayer := me, kind := .modifyLifeGain me 0 2 })
@@ -2946,7 +2898,7 @@ def mkTwoHeadedGiant19 (seed : UInt64 := 219) : Game :=
   -- 1b. CR 702.26b,g / 701.54a: phasing out a Ring-bearer keeps `ringBearerId` without emitting
   --     `PermanentEvent.designation _ .ringBearer false`, treats `isRingBearer` as `false` while phased out,
   --     and restores `isRingBearer == true` once phased in!
-  let gRb0 : Game := addPermanent afterDraw bear me me
+  let gRb0 : Game := addPermanent miniAfterDraw bear me me
   let rbId := (gRb0.battlefield.filter (·.name == bear.name))[0]!.id
   let gRb1 : Game := gRb0.setRingBearer me (some rbId) (cause := some testCause)
   let prePhaseIdx := gRb1.events.size
@@ -2968,9 +2920,9 @@ def mkTwoHeadedGiant19 (seed : UInt64 := 219) : Game :=
     (gRbPhasedIn.player me).ringBearerId == some rbId &&
     gRbPhasedIn.isRingBearer me (gRbPhasedIn.object! rbId)
 
-  mustHold19 "1a.gainLifeOrderOk" gainLifeOrderOk &&
-  mustHold19 "1b.phasedRingBearerOk" phasedRingBearerOk &&
-  mustHold19 "1.replay" ([gGlPause1, gGlPause2, gGlDone, gRbPhased, gRbPhasedIn].all (fun g =>
+  mustHold "1a.gainLifeOrderOk" gainLifeOrderOk &&
+  mustHold "1b.phasedRingBearerOk" phasedRingBearerOk &&
+  mustHold "1.replay" ([gGlPause1, gGlPause2, gGlDone, gRbPhased, gRbPhasedIn].all (fun g =>
     Game.replayEvents g.events == g && allRulesEventsClassified g))
 
 -- 2. Pause-safety of `applyRiddlesPiles`, `returnLinkedExileToHand`, multiplayer idle-priority `concede`, & `.payWard` decline.
@@ -2979,7 +2931,7 @@ def mkTwoHeadedGiant19 (seed : UInt64 := 219) : Game :=
   let idExA : ReplacementId := { kind := .exileOppDeath, object := some ⟨910⟩ }
   let idExB : ReplacementId := { kind := .exileOppDeath, object := some ⟨911⟩ }
   let gRid0 : Game :=
-    (afterDraw.createEffect
+    (miniAfterDraw.createEffect
       (.replacement { id := idExA, affectedPlayer := me, kind := .exileInsteadOfGraveyard none false })
       (cause := some testCause)).createEffect
       (.replacement { id := idExB, affectedPlayer := me, kind := .exileInsteadOfGraveyard none false })
@@ -3003,13 +2955,13 @@ def mkTwoHeadedGiant19 (seed : UInt64 := 219) : Game :=
   -- 2b. `returnLinkedExileToHand` clears `linkedExile` across `Pending.chooseReplacement` only after arrival,
   --     and preserves `linkedExile` when an exiled token cannot move out of exile (CR 111.8)!
   let sagaDummy : CardDef := { name := "Phase19 Link Saga", manaCost := ManaCost.empty, types := #[.enchantment] }
-  let gLk0 : Game := addPermanent (insertObject afterDraw bear me .exile) sagaDummy me me
+  let gLk0 : Game := addPermanent (insertObject miniAfterDraw bear me .exile) sagaDummy me me
   let sagaId := (gLk0.battlefield.filter (·.name == "Phase19 Link Saga"))[0]!.id
   let exCardId := (gLk0.objects.filter (fun o => o.name == bear.name && o.zone == .exile))[0]!.id
   let gLk1 : Game := gLk0.change (.object sagaId (.pushLinkedExile exCardId))
   let gLkReturned : Game := gLk1.applyEffect me Effect.chapterReturnLinkedExileToHand #[] (sourceId := some sagaId)
   -- Exiled token (`CR 111.8`): `move` leaves it in exile, so `linkedExile` is not falsely cleared or logged returned!
-  let (gTokLk0, tokLk) := (addPermanent afterDraw sagaDummy me me).createOneToken me { bear with name := "Phase19 Link Tok" }
+  let (gTokLk0, tokLk) := (addPermanent miniAfterDraw sagaDummy me me).createOneToken me { bear with name := "Phase19 Link Tok" }
     (cause := some testCause)
   let sagaTokId := (gTokLk0.battlefield.filter (·.name == "Phase19 Link Saga"))[0]!.id
   let (gTokLk1, exTokId) := gTokLk0.move tokLk.id .exile none (cause := some testCause)
@@ -3043,7 +2995,7 @@ def mkTwoHeadedGiant19 (seed : UInt64 := 219) : Game :=
     g3LegResolved.pending == .none
 
   -- 2d. `Decisions.decline` on `.payWard` clears `g.pending` and runs outer `pendingReplacement`!
-  let gWd0 : Game := addPermanent (insertObject afterDraw lightningBolt me (.hand me)) bear opp19 opp19
+  let gWd0 : Game := addPermanent (insertObject miniAfterDraw lightningBolt me (.hand me)) bear opp19 opp19
   let boltId := (gWd0.player me).hand.back!
   let wardSrcId := (gWd0.battlefield.filter (·.name == bear.name))[0]!.id
   let (gWd1, boltStackId) := gWd0.move boltId .stack (some me) (verb := some .cast) (actor := some me)
@@ -3061,11 +3013,11 @@ def mkTwoHeadedGiant19 (seed : UInt64 := 219) : Game :=
     gWdDeclined.stack.isEmpty &&
     gWdDeclined.priority == me
 
-  mustHold19 "2a.riddlesPauseOk" riddlesPauseOk &&
-  mustHold19 "2b.linkedReturnOk" linkedReturnOk &&
-  mustHold19 "2c.concedeIdleOk" concedeIdleOk &&
-  mustHold19 "2d.wardDeclineOk" wardDeclineOk &&
-  mustHold19 "2.replay" ([gRidP1, gRidP2, gRidDone, gLkReturned, gTokLkBlocked, g3ConcedeAdv, g3LegPaused, g3LegResolved, gWdDeclined].all (fun g =>
+  mustHold "2a.riddlesPauseOk" riddlesPauseOk &&
+  mustHold "2b.linkedReturnOk" linkedReturnOk &&
+  mustHold "2c.concedeIdleOk" concedeIdleOk &&
+  mustHold "2d.wardDeclineOk" wardDeclineOk &&
+  mustHold "2.replay" ([gRidP1, gRidP2, gRidDone, gLkReturned, gTokLkBlocked, g3ConcedeAdv, g3LegPaused, g3LegResolved, gWdDeclined].all (fun g =>
     Game.replayEvents g.events == g && allRulesEventsClassified g))
 
 -- 3. `Damage.markDamageOn` non-creature planeswalker damage, clamped loyalty removal, & lifelink provenance.
@@ -3080,7 +3032,7 @@ def mkTwoHeadedGiant19 (seed : UInt64 := 219) : Game :=
     subtypes := #["Jace"]
     loyalty := some 5
   }
-  let gPw0 : Game := addPermanent afterDraw pwDef19 me me
+  let gPw0 : Game := addPermanent miniAfterDraw pwDef19 me me
   let pwId := (gPw0.battlefield.filter (·.name == "Phase19 Walker"))[0]!.id
   let gPw0 : Game := gPw0.recordPutCounters pwId .loyalty 5 (some me) (cause := some testCause)
   let gPwDmg : Game := gPw0.markDamageOn (gPw0.object! pwId) 2 "2 dmg to walker" (cause := some testCause)
@@ -3088,7 +3040,7 @@ def mkTwoHeadedGiant19 (seed : UInt64 := 219) : Game :=
     (gPwDmg.setUntilEotForm (gPwDmg.object! pwId) (2, 2) (#[] : Array KeywordAbility) "becomes 2/2 creature"
       (additionalCreature := true)).checkSBA
   -- 3b. Clamped loyalty removal: 2 loyalty dealt 5 damage removes 2 (not 5); 0 loyalty dealt 3 damage emits 0 counter events!
-  let gPwClamp0 : Game := addPermanent afterDraw pwDef19 me me
+  let gPwClamp0 : Game := addPermanent miniAfterDraw pwDef19 me me
   let pwClampId := (gPwClamp0.battlefield.filter (·.name == "Phase19 Walker"))[0]!.id
   let gPwClamp1 : Game := gPwClamp0.recordPutCounters pwClampId .loyalty 2 (some me) (cause := some testCause)
   let preClampIdx := gPwClamp1.events.size
@@ -3112,7 +3064,7 @@ def mkTwoHeadedGiant19 (seed : UInt64 := 219) : Game :=
 
   -- 3c. Lifelink noncombat damage under `.multiplyDamage` passes `rep.cause` (`EventCause.replaced`) into `gainLife`!
   let llDef19 : CardDef := { bear with name := "Phase19 Lifelinker", keywords := #[Keyword.lifelink] }
-  let gLl0 : Game := addPermanent afterDraw llDef19 me me
+  let gLl0 : Game := addPermanent miniAfterDraw llDef19 me me
   let llId := (gLl0.battlefield.filter (·.name == "Phase19 Lifelinker"))[0]!.id
   let idMulDmg : ReplacementId := { kind := .multiplyDamage, object := some llId }
   let gLl1 : Game :=
@@ -3127,9 +3079,9 @@ def mkTwoHeadedGiant19 (seed : UInt64 := 219) : Game :=
     | .rules (.life (.gained p 4)), some (.replaced r _) => p == me && r == idMulDmg
     | _, _ => false
 
-  mustHold19 "3ab.pwDamageAndLoyaltyOk" pwDamageAndLoyaltyOk &&
-  mustHold19 "3c.gainedReplaced" gainedReplaced &&
-  mustHold19 "3.replay" ([gPwDmg, gPwAnim, gPwClamp2, gPwZeroLoy, gLlDone].all (fun g =>
+  mustHold "3ab.pwDamageAndLoyaltyOk" pwDamageAndLoyaltyOk &&
+  mustHold "3c.gainedReplaced" gainedReplaced &&
+  mustHold "3.replay" ([gPwDmg, gPwAnim, gPwClamp2, gPwZeroLoy, gLlDone].all (fun g =>
     Game.replayEvents g.events == g && allRulesEventsClassified g))
 
 -- 4. CR 118.9 `payLifeEqualManaValue`, CR 119.4b/8 `canPayLife` & `payLifeCost`, `forObject`, & `.library`/`.command` `fromZone`.
@@ -3138,7 +3090,7 @@ def mkTwoHeadedGiant19 (seed : UInt64 := 219) : Game :=
   --     2-MV exiled spell with `payLifeEqualManaValue` and 0 mana in pool proposes cleanly, opens
   --     `.activateManaAbilities me`, and pays 2 life with `forObject == some spellId` on `.pay`!
   let mv2Bear : CardDef := creature "Phase19 2MV Bear" (ManaCost.ofGeneric 2) #["Bear"] 2 2
-  let gPl0 : Game := insertObject (insertObject afterDraw bear me .exile) mv2Bear me .exile
+  let gPl0 : Game := insertObject (insertObject miniAfterDraw bear me .exile) mv2Bear me .exile
   let exZeroId := (gPl0.objects.filter (fun o => o.name == bear.name && o.zone == .exile))[0]!.id
   let exTwoId := (gPl0.objects.filter (fun o => o.name == "Phase19 2MV Bear" && o.zone == .exile))[0]!.id
   let gPl1 : Game :=
@@ -3166,7 +3118,7 @@ def mkTwoHeadedGiant19 (seed : UInt64 := 219) : Game :=
     paidForSpell
 
   -- 4b. CR 119.4b / 119.8: `canPayLife` & `payLifeCost` forbid `n > 0` under `lifeCantChange` / `lifeLocked` while allowing `0`!
-  let gLc : Game := afterDraw.createEffect (.lifeCantChange me) (cause := some testCause)
+  let gLc : Game := miniAfterDraw.createEffect (.lifeCantChange me) (cause := some testCause)
   let lifeLockCostOk : Bool :=
     gLc.canPayLife me 0 &&
     !gLc.canPayLife me 1 &&
@@ -3183,7 +3135,7 @@ def mkTwoHeadedGiant19 (seed : UInt64 := 219) : Game :=
       (.oneOf (.explicit #[.colored .red, .colored .green]) (.const 1))
       (CostSpec.ofItems #[.tapSelf, .payLife (.const 1)])]
   }
-  let gMp0 : Game := addPermanent afterDraw painLand19 me me
+  let gMp0 : Game := addPermanent miniAfterDraw painLand19 me me
   let landId := (gMp0.battlefield.filter (·.name == "Phase19 Pain Land"))[0]!.id
   let preLandIdx := gMp0.events.size
   let gLandPaid : Game := mustApply gMp0 me (.activateManaAbility landId 0 #[.colored .red] #[])
@@ -3191,9 +3143,9 @@ def mkTwoHeadedGiant19 (seed : UInt64 := 219) : Game :=
     match e.change, e.cause? with
     | .rules (.life (.lost _ 1 false)), some (.costPayment .life _ (some oid)) => oid == landId
     | _, _ => false
-  let discId := (afterDraw.player me).hand.back!
+  let discId := (miniAfterDraw.player me).hand.back!
   let gSourceless0 : Game :=
-    (afterDraw.change (.pushContinuationFrame {})).beginResolutionChoice me (.mayPayPickThen .discardACard .noop none) "Discard a card?"
+    miniAfterDrawFrame.beginResolutionChoice me (.mayPayPickThen .discardACard .noop none) "Discard a card?"
   let preSlIdx := gSourceless0.events.size
   let gSourcelessPaid : Game := mustApply gSourceless0 me (.choosePermanents #[discId])
   let sourcelessForObjOk := (gSourcelessPaid.events.extract preSlIdx gSourcelessPaid.events.size).any fun e =>
@@ -3203,7 +3155,7 @@ def mkTwoHeadedGiant19 (seed : UInt64 := 219) : Game :=
 
   -- 4d. `CastEvent.spellCast` records actual `.library` `fromZone` when casting from top of library!
   let topCasterDef : CardDef := { bear with name := "Phase19 Top Caster", staticAbilities := #[.mayCastCreaturesFromTop] }
-  let gLib0 : Game := insertObject (addPermanent afterDraw topCasterDef me me) bear me (.library me)
+  let gLib0 : Game := insertObject (addPermanent miniAfterDraw topCasterDef me me) bear me (.library me)
   let topBearId := (gLib0.player me).library.back!
   let preLibCastIdx := gLib0.events.size
   let gLibCast : Game := mustApply gLib0 me (.cast topBearId)
@@ -3212,11 +3164,11 @@ def mkTwoHeadedGiant19 (seed : UInt64 := 219) : Game :=
     | .rules (.cast (.spellCast _ p z)) => p == me && z == .library me
     | _ => false
 
-  mustHold19 "4a.payLifeMvOk" payLifeMvOk &&
-  mustHold19 "4b.lifeLockCostOk" lifeLockCostOk &&
-  mustHold19 "4c.forObjOk" (landForObjOk && sourcelessForObjOk) &&
-  mustHold19 "4d.libFromZoneOk" libFromZoneOk &&
-  mustHold19 "4.replay" ([gCastZero, gCastTwoProp, gCastTwoPaid, gLc, gLandPaid, gSourcelessPaid, gLibCast].all (fun g =>
+  mustHold "4a.payLifeMvOk" payLifeMvOk &&
+  mustHold "4b.lifeLockCostOk" lifeLockCostOk &&
+  mustHold "4c.forObjOk" (landForObjOk && sourcelessForObjOk) &&
+  mustHold "4d.libFromZoneOk" libFromZoneOk &&
+  mustHold "4.replay" ([gCastZero, gCastTwoProp, gCastTwoPaid, gLc, gLandPaid, gSourcelessPaid, gLibCast].all (fun g =>
     Game.replayEvents g.events == g && allRulesEventsClassified g))
 
 -- 5. CR 603.3b–d per-trigger target prompting, departed-token `.stackTriggerUnusedMode`, 0-mode `announced`,
@@ -3236,7 +3188,7 @@ def mkTwoHeadedGiant19 (seed : UInt64 := 219) : Game :=
     name := "Phase19 Dual Enter"
     triggeredAbilities := #[tgtPingTrig, drawTrig]
   }
-  let gTb0 : Game := insertObject afterDraw dualEnterDef me (.hand me)
+  let gTb0 : Game := insertObject miniAfterDraw dualEnterDef me (.hand me)
   let deHandId := (gTb0.player me).hand.back!
   let gTbCast : Game := mustApply gTb0 me (.cast deHandId)
   let gTbOrderPrompt : Game := mustApply (mustApply gTbCast me .pass) opp19 .pass
@@ -3255,7 +3207,7 @@ def mkTwoHeadedGiant19 (seed : UInt64 := 219) : Game :=
   -- 5b. Departed-token `.stackTriggerUnusedMode` records `TriggerQueueEvent.modeChosen` even after `ceaseToExist`,
   --     and 0-mode `.chooseUpToXModes` (`chosenX := 0`) + `.upToTriggerModes` `.decline` emit `CastEvent.announced #[]`!
   let unusedAb : TriggeredAbility := TriggeredAbility.mkTrigger (.gainLife .you) Effect.triggerGollumMode
-  let (gTokU0, tokU) := afterDraw.createOneToken me { bear with name := "Phase19 Mode Token", triggeredAbilities := #[unusedAb] }
+  let (gTokU0, tokU) := miniAfterDraw.createOneToken me { bear with name := "Phase19 Mode Token", triggeredAbilities := #[unusedAb] }
     (cause := some testCause)
   let gTokU1 : Game := gTokU0.ceaseToExist tokU.id (cause := some testCause)
   let gTokU2 : Game := gTokU1.putTriggeredAbilityOnStack me tokU unusedAb "triggers" (eventCause := some testCause)
@@ -3266,15 +3218,15 @@ def mkTwoHeadedGiant19 (seed : UInt64 := 219) : Game :=
     | .rules (.triggerQueue (.modeChosen sid 0 true)) => sid == tokU.id
     | _ => false
   let upToAb : TriggeredAbility := TriggeredAbility.mkTrigger .thisEnters Effect.enterChooseUpToXModes
-  let xZeroSrc : GameObject := { (afterDraw.object! (afterDraw.player me).library[0]!) with chosenX := some 0 }
-  let preX0Idx := afterDraw.events.size
-  let gX0 : Game := afterDraw.putTriggeredAbilityOnStack me xZeroSrc upToAb "enters" (eventCause := some testCause)
+  let xZeroSrc : GameObject := { (miniAfterDraw.object! (miniAfterDraw.player me).library[0]!) with chosenX := some 0 }
+  let preX0Idx := miniAfterDraw.events.size
+  let gX0 : Game := miniAfterDraw.putTriggeredAbilityOnStack me xZeroSrc upToAb "enters" (eventCause := some testCause)
   let x0Announced := (gX0.events.extract preX0Idx gX0.events.size).any fun e =>
     match e.change with
     | .rules (.cast (.announced _ #[] _ _)) => true
     | _ => false
   let xOneSrc : GameObject := { xZeroSrc with chosenX := some 1 }
-  let gX1 : Game := afterDraw.putTriggeredAbilityOnStack me xOneSrc upToAb "enters" (eventCause := some testCause)
+  let gX1 : Game := miniAfterDraw.putTriggeredAbilityOnStack me xOneSrc upToAb "enters" (eventCause := some testCause)
   let preDeclineIdx := gX1.events.size
   let gX1Declined : Game := mustApply gX1 me .decline
   let x1DeclineAnnounced := (gX1Declined.events.extract preDeclineIdx gX1Declined.events.size).any fun e =>
@@ -3283,7 +3235,7 @@ def mkTwoHeadedGiant19 (seed : UInt64 := 219) : Game :=
     | _ => false
 
   -- 5c. `applyHydeMode` Mode 1 removes a non-`+1/+1` counter (`.shield`) from a creature and draws 1 card!
-  let gHy0 : Game := addPermanent afterDraw bear me me
+  let gHy0 : Game := addPermanent miniAfterDraw bear me me
   let hyBear := (gHy0.battlefield.filter (·.name == bear.name))[0]!.id
   let gHy1 : Game := gHy0.recordPutCounters hyBear .shield 1 (some me) (cause := some testCause)
   let handBeforeHy := (gHy1.player me).hand.size
@@ -3306,17 +3258,17 @@ def mkTwoHeadedGiant19 (seed : UInt64 := 219) : Game :=
     manaCost := ManaCost.ofColor .white
     triggeredAbilities := #[TriggeredAbility.mkTrigger (.gainLife .you) Effect.resourceGainLifePlusOnes]
   }
-  let gPwProt0 : Game := addPermanent (addPermanent afterDraw proWhiteBear me me) whiteWatcher me me
+  let gPwProt0 : Game := addPermanent (addPermanent miniAfterDraw proWhiteBear me me) whiteWatcher me me
   let pwBearId := (gPwProt0.battlefield.filter (·.name == "Phase19 ProWhite Bear"))[0]!.id
   let wSrc := gPwProt0.battlefield.filter (·.name == "Phase19 White Watcher") |>.getD 0 default
   let protTargetingOk : Bool :=
     !(gPwProt0.legalTriggerTargets me wSrc.printed.triggeredAbilities[0]! (some wSrc.id)).contains (Target.permanent pwBearId)
 
-  mustHold19 "5a.perTriggerBatchOk" perTriggerBatchOk &&
-  mustHold19 "5b.modesAndAnnouncedOk" (unusedModeRecorded && x0Announced && x1DeclineAnnounced) &&
-  mustHold19 "5c.hydeShieldOk" hydeShieldOk &&
-  mustHold19 "5d.depOppAndProtOk" (depOppHeld && protTargetingOk) &&
-  mustHold19 "5.replay" ([gTbOrderPrompt, gTbAfterOrder, gTbAfterTarget, gTokUModeChosen, gX0, gX1Declined, gHyDone, g3Nc2].all (fun g =>
+  mustHold "5a.perTriggerBatchOk" perTriggerBatchOk &&
+  mustHold "5b.modesAndAnnouncedOk" (unusedModeRecorded && x0Announced && x1DeclineAnnounced) &&
+  mustHold "5c.hydeShieldOk" hydeShieldOk &&
+  mustHold "5d.depOppAndProtOk" (depOppHeld && protTargetingOk) &&
+  mustHold "5.replay" ([gTbOrderPrompt, gTbAfterOrder, gTbAfterTarget, gTokUModeChosen, gX0, gX1Declined, gHyDone, g3Nc2].all (fun g =>
     Game.replayEvents g.events == g && allRulesEventsClassified g))
 
 -- 6. CR 707.10c / 800.4d copy-retarget guards & CR 608.2b multi-target / shared-constraint legality.
@@ -3329,7 +3281,7 @@ def mkTwoHeadedGiant19 (seed : UInt64 := 219) : Game :=
     types := #[.sorcery]
     spellAbility := some { effect := { body := Instruction.drawFixed 1 } }
   }
-  let gCp0 : Game := addPermanent (insertObject afterDraw untargetedSorcery me (.hand me)) bear me me
+  let gCp0 : Game := addPermanent (insertObject miniAfterDraw untargetedSorcery me (.hand me)) bear me me
   let cpSrc := (gCp0.battlefield.filter (·.name == bear.name))[0]!
   let uId := (gCp0.player me).hand.back!
   let (gCp1, uStackId) := gCp0.move uId .stack (some me) (verb := some .cast) (actor := some me) (cause := some testCause)
@@ -3339,7 +3291,7 @@ def mkTwoHeadedGiant19 (seed : UInt64 := 219) : Game :=
   let gCp1 : Game := gCp1.changes #[.pushContinuationFrame {}, .resolvingAbility (some gCp1.stack.back!.objectId)]
   let gCpUntargeted : Game := gCp1.copyCastTriggerSpell me
   -- Targeted spell copied while original target gained hexproof: `.decline` keeps unchanged target!
-  let gCpT0 : Game := addPermanent (addPermanent (insertObject afterDraw lightningBolt me (.hand me)) bear opp19 opp19) hero me me
+  let gCpT0 : Game := addPermanent (addPermanent (insertObject miniAfterDraw lightningBolt me (.hand me)) bear opp19 opp19) hero me me
   let cpTSrc := (gCpT0.battlefield.filter (·.name == hero.name))[0]!
   let bHand := (gCpT0.player me).hand.back!
   let oppBear := (gCpT0.battlefield.filter (·.name == bear.name))[0]!.id
@@ -3365,17 +3317,17 @@ def mkTwoHeadedGiant19 (seed : UInt64 := 219) : Game :=
   -- 6b. CR 608.2b shared-constraint legality (`targetsAllIllegalForSpec` on `.twoNonlandsSharingType` &
   --     `.upToTwoCreaturesTotalMvAtMost 3`) + `putPalantirInfluence` player legality!
   let enchDef19 : CardDef := { name := "Phase19 Enchantment", manaCost := ManaCost.empty, types := #[.enchantment] }
-  let gSh0 : Game := addPermanent (addPermanent (addPermanent afterDraw bear me me) hero me me) enchDef19 me me
+  let gSh0 : Game := addPermanent (addPermanent (addPermanent miniAfterDraw bear me me) hero me me) enchDef19 me me
   let shBear := (gSh0.battlefield.filter (·.name == bear.name))[0]!.id
   let shHero := (gSh0.battlefield.filter (·.name == hero.name))[0]!.id
   let shEnch := (gSh0.battlefield.filter (·.name == "Phase19 Enchantment"))[0]!.id
   let (gShOneLeft, _) := gSh0.move shHero (.graveyard me) none (cause := some testCause)
   let twoMvA : CardDef := creature "Phase19 2MV A" (ManaCost.ofGeneric 2) #["Bear"] 2 2
   let twoMvB : CardDef := creature "Phase19 2MV B" (ManaCost.ofGeneric 2) #["Bear"] 2 2
-  let gMv0 : Game := addPermanent (addPermanent afterDraw twoMvA opp19 opp19) twoMvB opp19 opp19
+  let gMv0 : Game := addPermanent (addPermanent miniAfterDraw twoMvA opp19 opp19) twoMvB opp19 opp19
   let mvAId := (gMv0.battlefield.filter (·.name == "Phase19 2MV A"))[0]!.id
   let mvBId := (gMv0.battlefield.filter (·.name == "Phase19 2MV B"))[0]!.id
-  let gPal0 : Game := (addPermanent afterDraw { enchDef19 with name := "Phase19 Palantir" } me me).createEffect
+  let gPal0 : Game := (addPermanent miniAfterDraw { enchDef19 with name := "Phase19 Palantir" } me me).createEffect
     (.protectionFromEverything opp19) (cause := some testCause)
   let palId := (gPal0.battlefield.filter (·.name == "Phase19 Palantir"))[0]!.id
   let (gPalRefused, palRes) := gPal0.putPalantirInfluence palId (some opp19)
@@ -3387,9 +3339,9 @@ def mkTwoHeadedGiant19 (seed : UInt64 := 219) : Game :=
     !gMv0.targetsAllIllegalForSpec me (.upToTwoCreaturesTotalMvAtMost 4) #[Target.permanent mvAId, Target.permanent mvBId] &&
     palRes.isNone
 
-  mustHold19 "6a.copyGuardsOk" copyGuardsOk &&
-  mustHold19 "6b.sharedLegalityOk" sharedLegalityOk &&
-  mustHold19 "6.replay" ([gCpUntargeted, gCpTPrompt, gCpTDeclined, gCpLost, gShOneLeft, gPalRefused].all (fun g =>
+  mustHold "6a.copyGuardsOk" copyGuardsOk &&
+  mustHold "6b.sharedLegalityOk" sharedLegalityOk &&
+  mustHold "6.replay" ([gCpUntargeted, gCpTPrompt, gCpTDeclined, gCpLost, gShOneLeft, gPalRefused].all (fun g =>
     Game.replayEvents g.events == g && allRulesEventsClassified g))
 
 -- 7. CR 704.5e off-stack copy zone moves, CR 303.4f–g non-cast Aura `putOntoBattlefield`, & batched `Pumps`.
@@ -3397,7 +3349,7 @@ def mkTwoHeadedGiant19 (seed : UInt64 := 219) : Game :=
   -- 7a. CR 704.5e / 707.10f / 707.12:
   --     (i) permanent spell copy resolving onto `.battlefield` becomes a token (`isToken == true`) and survives `checkSBA`;
   --     (ii) countered spell copy moved again (`.graveyard` -> `.hand`) before `checkSBA` keeps `isCopy == true` and ceases to exist in `checkSBA`!
-  let gSc0 : Game := insertObject afterDraw bear me (.hand me)
+  let gSc0 : Game := insertObject miniAfterDraw bear me (.hand me)
   let bCardId := (gSc0.player me).hand.back!
   let gScCast : Game := mustApply gSc0 me (.cast bCardId)
   let origSpellObj := gScCast.object! gScCast.stack.back!.objectId
@@ -3421,10 +3373,10 @@ def mkTwoHeadedGiant19 (seed : UInt64 := 219) : Game :=
   --     0 hosts -> stays in graveyard; 1 hexproof opponent host -> attaches without targeting; 2 hosts -> prompts `.asEntersAttachAura`!
   let testAura19 : CardDef := aura "Phase19 Aura" (ManaCost.ofColor .green) "Enchant creature"
   let hexBear19 : CardDef := { bear with name := "Phase19 Hex Host", keywords := #[Keyword.hexproof] }
-  let gAuZero0 : Game := insertObject afterDraw testAura19 me (.graveyard me)
+  let gAuZero0 : Game := insertObject miniAfterDraw testAura19 me (.graveyard me)
   let auZeroId := (gAuZero0.player me).graveyard.back!
   let (gAuZeroDone, _) := gAuZero0.putOntoBattlefield auZeroId me (cause := some testCause)
-  let gAuOne0 : Game := addPermanent (insertObject afterDraw testAura19 me (.graveyard me)) hexBear19 opp19 opp19
+  let gAuOne0 : Game := addPermanent (insertObject miniAfterDraw testAura19 me (.graveyard me)) hexBear19 opp19 opp19
   let auOneId := (gAuOne0.player me).graveyard.back!
   let hexHostId := (gAuOne0.battlefield.filter (·.name == "Phase19 Hex Host"))[0]!.id
   let (gAuOneDone, auEnteredId) := gAuOne0.putOntoBattlefield auOneId me (cause := some testCause)
@@ -3447,7 +3399,7 @@ def mkTwoHeadedGiant19 (seed : UInt64 := 219) : Game :=
     gAuTwoDone.battlefield.any (fun o => o.name == "Phase19 Aura" && o.attachedTo == some myHostId)
 
   -- 7c. Batched `Pumps.pumpPermanent` (`trample := true`) & `Pumps.grantUntilEotKeywords` share one `BatchId`!
-  let gPm0 : Game := addPermanent afterDraw bear me me
+  let gPm0 : Game := addPermanent miniAfterDraw bear me me
   let pmBear := (gPm0.battlefield.filter (·.name == bear.name))[0]!.id
   let prePmIdx := gPm0.events.size
   let gPm1 : Game := gPm0.pumpPermanent (gPm0.object! pmBear) 2 2 (trample := true)
@@ -3465,10 +3417,10 @@ def mkTwoHeadedGiant19 (seed : UInt64 := 219) : Game :=
     pmBatches.size == 2 && pmBatches[0]!.isSome && pmBatches[0]! == pmBatches[1]! &&
     kwBatches.size == 2 && kwBatches[0]!.isSome && kwBatches[0]! == kwBatches[1]!
 
-  mustHold19 "7a.offStackCopyOk" offStackCopyOk &&
-  mustHold19 "7b.singleAuraPutOk" singleAuraPutOk &&
-  mustHold19 "7c.batchedPumpsOk" batchedPumpsOk &&
-  mustHold19 "7.replay" ([gScPermResolved, gCopyGy, gCopyHand, gCopySba, gAuZeroDone, gAuOneDone, gAuTwoPrompt, gAuTwoDone, gPm1, gPm2].all (fun g =>
+  mustHold "7a.offStackCopyOk" offStackCopyOk &&
+  mustHold "7b.singleAuraPutOk" singleAuraPutOk &&
+  mustHold "7c.batchedPumpsOk" batchedPumpsOk &&
+  mustHold "7.replay" ([gScPermResolved, gCopyGy, gCopyHand, gCopySba, gAuZeroDone, gAuOneDone, gAuTwoPrompt, gAuTwoDone, gPm1, gPm2].all (fun g =>
     Game.replayEvents g.events == g && allRulesEventsClassified g))
 
 -- 8. CR 701.15b goad & `leftoverFlyingRestriction`, CR 508.8 combat step-skip fidelity,
@@ -3510,7 +3462,7 @@ def mkTwoHeadedGiant19 (seed : UInt64 := 219) : Game :=
     keywords := #[Keyword.flying, Keyword.haste]
     staticAbilities := #[.attacksEachCombatIfAble]
   }
-  let gFl0 : Game := addPermanent (addPermanent afterDraw mustFlyerDef me me) moatLikeDef opp19 opp19
+  let gFl0 : Game := addPermanent (addPermanent miniAfterDraw mustFlyerDef me me) moatLikeDef opp19 opp19
   let gFl1 : Game := mustApply (mustApply (gFl0.beginStep .beginningOfCombat) me .pass) opp19 .pass
   let gFlNoAtk : Game := mustApply gFl1 me (.declareAttackers #[] none #[] #[])
   let goadAndFlyerOk : Bool :=
@@ -3522,7 +3474,7 @@ def mkTwoHeadedGiant19 (seed : UInt64 := 219) : Game :=
   --     0 attackers declared skips to `.endOfCombat`, whereas 1 attacker declared then exiled during `.declareAttackers`
   --     priority still enters `.declareBlockers` and `.combatDamage` (with NO empty `CombatEvent.damageAssigned`)!
   let gSkZero : Game := mustApply (mustApply gFlNoAtk me .pass) opp19 .pass
-  let gSk0 : Game := addPermanent afterDraw { bear with keywords := #[Keyword.haste] } me me
+  let gSk0 : Game := addPermanent miniAfterDraw { bear with keywords := #[Keyword.haste] } me me
   let skAtk := (gSk0.battlefield.filter (·.name == bear.name))[0]!.id
   let gSk1 : Game := mustApply (mustApply (gSk0.beginStep .beginningOfCombat) me .pass) opp19 .pass
   let gSk2 : Game := mustApply gSk1 me (.declareAttackers #[skAtk] none #[] #[])
@@ -3565,12 +3517,12 @@ def mkTwoHeadedGiant19 (seed : UInt64 := 219) : Game :=
     g2hOppCast.stack.size == 2
 
   -- 8d. CR 724.1 `playerControl` (`onNextTurn == true` vs `false`) & `Core.hasActiveEffect` `durationActive`!
-  let gPcNext0 : Game := afterDraw.createEffect (.playerControl me opp19 true) (cause := some testCause)
+  let gPcNext0 : Game := miniAfterDraw.createEffect (.playerControl me opp19 true) (cause := some testCause)
   let gPcNextOpp : Game := gPcNext0.startNextTurnAndBegin
   let gPcNextAfter : Game := gPcNextOpp.startNextTurnAndBegin
-  let gPcNow0 : Game := afterDraw.createEffect (.playerControl me opp19 false) (cause := some testCause)
+  let gPcNow0 : Game := miniAfterDraw.createEffect (.playerControl me opp19 false) (cause := some testCause)
   let gPcNowEot : Game := gPcNow0.clearEOT
-  let gHa0 : Game := addPermanent afterDraw bear me me
+  let gHa0 : Game := addPermanent miniAfterDraw bear me me
   let haSrc := (gHa0.battlefield.filter (·.name == bear.name))[0]!.id
   let addLandSpec : ContinuousEffectSpec := .playerRule me (.additionalLands 1) (.whileSourceOnBattlefield haSrc)
   let gHa1 : Game := gHa0.createEffect addLandSpec (cause := some testCause)
@@ -3588,11 +3540,11 @@ def mkTwoHeadedGiant19 (seed : UInt64 := 219) : Game :=
     !gHaPhased.hasActiveEffect addLandSpec &&
     gHaPhasedIn.hasActiveEffect addLandSpec
 
-  mustHold19 "8a.goadAndFlyerOk" goadAndFlyerOk &&
-  mustHold19 "8b.combatSkipFidelityOk" combatSkipFidelityOk &&
-  mustHold19 "8c.twoHeadedHexWardOk" twoHeadedHexWardOk &&
-  mustHold19 "8d.ctrlAndDurationActiveOk" ctrlAndDurationActiveOk &&
-  mustHold19 "8.replay" ([gGdAttackP2, gFlNoAtk, gSkZero, gSkBlk, gSkDmg, g2hMateCast, g2hOppCast, gPcNext0, gPcNextOpp, gPcNextAfter, gPcNow0, gPcNowEot, gHa1, gHaPhased, gHaPhasedIn].all (fun g =>
+  mustHold "8a.goadAndFlyerOk" goadAndFlyerOk &&
+  mustHold "8b.combatSkipFidelityOk" combatSkipFidelityOk &&
+  mustHold "8c.twoHeadedHexWardOk" twoHeadedHexWardOk &&
+  mustHold "8d.ctrlAndDurationActiveOk" ctrlAndDurationActiveOk &&
+  mustHold "8.replay" ([gGdAttackP2, gFlNoAtk, gSkZero, gSkBlk, gSkDmg, g2hMateCast, g2hOppCast, gPcNext0, gPcNextOpp, gPcNextAfter, gPcNow0, gPcNowEot, gHa1, gHaPhased, gHaPhasedIn].all (fun g =>
     Game.replayEvents g.events == g && allRulesEventsClassified g))
 
 end Phase19EventAlignment
@@ -3601,39 +3553,9 @@ section Phase20EventAlignment
 
 def opp20 : PlayerId := ⟨1⟩
 
-def mustHold20 (label : String) (ok : Bool) : Bool :=
-  if ok then true else panic! s!"Phase 20 guard failed: {label}"
+private def mkThreePlayer20 (_seed : UInt64 := 0) : Game := miniThreePlayer
 
-def mkThreePlayer20 (seed : UInt64 := 20) : Game :=
-  let cfg : StartConfig := {
-    seats := #[
-      { name := "Chandra", deck := testRedDeck },
-      { name := "Nissa", deck := testGreenDeck },
-      { name := "Liliana", deck := testRedDeck }
-    ]
-    format := .constructed
-    seed
-    startingPlayer := some 0
-  }
-  match Start.start cfg with
-  | .ok g => (keepOpeningHands g 24).advanceStep
-  | .error e => panic! e
-
-def mkTwoHeadedGiant20 (seed : UInt64 := 220) : Game :=
-  let cfg : StartConfig := {
-    seats := #[
-      { name := "Chandra", deck := testRedDeck, teammate := some ⟨1⟩ },
-      { name := "Nissa", deck := testGreenDeck, teammate := some ⟨0⟩ },
-      { name := "Liliana", deck := testRedDeck, teammate := some ⟨3⟩ },
-      { name := "Jace", deck := testGreenDeck, teammate := some ⟨2⟩ }
-    ]
-    format := .constructed
-    seed
-    startingPlayer := some 0
-  }
-  match Start.start cfg with
-  | .ok g => (keepOpeningHands g 30).advanceStep
-  | .error e => panic! e
+private def mkTwoHeadedGiant20 (_seed : UInt64 := 0) : Game := miniTwoHeadedGiant
 
 -- 1. Unified CR 303.4f–g,i `.asEntersAttachAura` across multi-card (`returnLinkedExile`),
 --    token (`createToken`), CR 616.1c–d (`entersAsCopy` / `entersBackFaceUp`) Aura entries,
@@ -3643,7 +3565,7 @@ def mkTwoHeadedGiant20 (seed : UInt64 := 220) : Game :=
   let auraTokenDef20 : CardDef := { testAura20 with name := "Phase20 Aura Token", isToken := true }
   -- 1a. Multi-card `returnLinkedExile`: returning an Aura + a creature simultaneously when 2 hosts exist prompts `.asEntersAttachAura`!
   let gRet0 : Game :=
-    addPermanent (addPermanent (addPermanent afterDraw bear me me) hero opp20 opp20)
+    addPermanent (addPermanent (addPermanent miniAfterDraw bear me me) hero opp20 opp20)
       { bear with name := "Phase20 Jailer" } me me
   let hostA := (gRet0.battlefield.filter (·.name == bear.name))[0]!.id
   let hostB := (gRet0.battlefield.filter (·.name == hero.name))[0]!.id
@@ -3671,8 +3593,8 @@ def mkTwoHeadedGiant20 (seed : UInt64 := 220) : Game :=
     gRetDone.battlefield.any (fun o => o.name == "Phase20 Returned Bear")
 
   -- 1b. Token Aura via `createToken`: 0 hosts -> does NOT enter `.battlefield`; 2 hosts -> prompts `.asEntersAttachAura`!
-  let (gTokZero, _) := afterDraw.createToken me auraTokenDef20 (cause := some testCause)
-  let gTokTwo0 : Game := addPermanent (addPermanent afterDraw bear me me) hero opp20 opp20
+  let (gTokZero, _) := miniAfterDraw.createToken me auraTokenDef20 (cause := some testCause)
+  let gTokTwo0 : Game := addPermanent (addPermanent miniAfterDraw bear me me) hero opp20 opp20
   let tokHostB := (gTokTwo0.battlefield.filter (·.name == hero.name))[0]!.id
   let (gTokPrompt, _) := gTokTwo0.createToken me auraTokenDef20 (cause := some testCause)
   let gTokDone : Game :=
@@ -3702,7 +3624,7 @@ def mkTwoHeadedGiant20 (seed : UInt64 := 220) : Game :=
     | _ => gCopyAuraPrompt
   let dfcBackAura : CardDef := { bear with name := "Phase20 Front Creature", otherFace := some testAura20 }
   let gBackZero0 : Game :=
-    (insertObject afterDraw dfcBackAura me (.graveyard me)).createEffect
+    (insertObject miniAfterDraw dfcBackAura me (.graveyard me)).createEffect
       (.replacement { id := { kind := .entersBackFaceUp }, affectedPlayer := me, kind := .entersBackFaceUp none } .untilEndOfTurn)
       (cause := some testCause)
   let backGyId := (gBackZero0.player me).graveyard.back!
@@ -3722,7 +3644,7 @@ def mkTwoHeadedGiant20 (seed : UInt64 := 220) : Game :=
     spellAbility := some { effect := { body := Instruction.drawFixed 1 } }
   }
   let advCardDef : CardDef := { bear with name := "Phase20 Adventurer", subFaces := #[advSpellFace] }
-  let gAdv0 : Game := insertObject afterDraw advCardDef me (.hand me)
+  let gAdv0 : Game := insertObject miniAfterDraw advCardDef me (.hand me)
   let advHandId := (gAdv0.player me).hand.back!
   let gAdvCast : Game := mustApply gAdv0 me (.castAdventure advHandId)
   let origAdvObj := gAdvCast.object! gAdvCast.stack.back!.objectId
@@ -3737,18 +3659,18 @@ def mkTwoHeadedGiant20 (seed : UInt64 := 220) : Game :=
     gAdvCopyResolved.activeEffects.size == preCopyResEffects &&
     gAdvOrigResolved.objects.any (fun o => o.name == "Phase20 Adventurer" && o.zone == .exile && (gAdvOrigResolved.playPermission o).isSome)
 
-  mustHold20 "1a.multiReturnAuraOk" multiReturnAuraOk &&
-  mustHold20 "1b.tokenAuraOk" tokenAuraOk &&
-  mustHold20 "1c.copyAndBackAuraOk" copyAndBackAuraOk &&
-  mustHold20 "1d.adventureCopyOk" adventureCopyOk &&
-  mustHold20 "1.replay" ([gRetPrompt, gRetDone, gTokZero, gTokPrompt, gTokDone, gCopyAuraPrompt, gCopyAuraDone, gBackZeroDone, gAdvCopied, gAdvCopyResolved, gAdvOrigResolved].all (fun g =>
+  mustHold "1a.multiReturnAuraOk" multiReturnAuraOk &&
+  mustHold "1b.tokenAuraOk" tokenAuraOk &&
+  mustHold "1c.copyAndBackAuraOk" copyAndBackAuraOk &&
+  mustHold "1d.adventureCopyOk" adventureCopyOk &&
+  mustHold "1.replay" ([gRetPrompt, gRetDone, gTokZero, gTokPrompt, gTokDone, gCopyAuraPrompt, gCopyAuraDone, gBackZeroDone, gAdvCopied, gAdvCopyResolved, gAdvOrigResolved].all (fun g =>
     Game.replayEvents g.events == g && allRulesEventsClassified g))
 
 -- 2. CR 607.2a `leaveTriggerExile` vs CR 610.3 `linkedExile` (`exileSearchedLinked`),
 --    departed-source LKI on `onLeaveReturnExiled`, `returnLinkedExileToHand`, and Currency Converter `.currencyReturn`.
 #guard
   -- 2a. `exileSearchedLinked` stores `leaveTriggerExile` (NOT `linkedExile`), so source departure does NOT auto-return onto `.battlefield`!
-  let gEx0 : Game := addPermanent (insertObject afterDraw plains me (.library me)) { name := "Phase20 Saga Box", types := #[.enchantment] } me me
+  let gEx0 : Game := addPermanent (insertObject miniAfterDraw plains me (.library me)) { name := "Phase20 Saga Box", types := #[.enchantment] } me me
   let sagaSrcId := (gEx0.battlefield.filter (·.name == "Phase20 Saga Box"))[0]!.id
   let libPlainsId := (gEx0.player me).library.back!
   let gEx1 : Game := gEx0.exileSearchedLinked me libPlainsId (some sagaSrcId) (cause := some testCause)
@@ -3763,7 +3685,7 @@ def mkTwoHeadedGiant20 (seed : UInt64 := 220) : Game :=
 
   -- 2b. Departed-source LKI: `returnLinkedExileToHand (some sagaSrcId)` & Currency Converter `.currencyReturn` find exiled cards after source departed!
   let gHandAfterDepart : Game := gSagaGone.applyEffect me Effect.chapterReturnLinkedExileToHand #[] (sourceId := some sagaSrcId)
-  let gCur0 : Game := addPermanent (insertObject afterDraw plains me (.graveyard me)) { name := "Phase20 Currency Box", types := #[.artifact] } me me
+  let gCur0 : Game := addPermanent (insertObject miniAfterDraw plains me (.graveyard me)) { name := "Phase20 Currency Box", types := #[.artifact] } me me
   let curSrcId := (gCur0.battlefield.filter (·.name == "Phase20 Currency Box"))[0]!.id
   let gyPlainsId := (gCur0.player me).graveyard.back!
   let gCur1 : Game := gCur0.exileSearchedLinked me gyPlainsId (some curSrcId) (cause := some testCause)
@@ -3778,7 +3700,7 @@ def mkTwoHeadedGiant20 (seed : UInt64 := 220) : Game :=
     gCurResolved.battlefield.any (fun o => gCurResolved.hasSubtype o .treasure)
 
   -- 2c. `onLeaveReturnExiled` reconstructs `leaveTriggerExile` via LKI when `sourceId` has already moved to `.graveyard`!
-  let gFh0 : Game := addPermanent (addPermanent afterDraw { bear with name := "Phase20 Hunter" } me me) hero opp20 opp20
+  let gFh0 : Game := addPermanent (addPermanent miniAfterDraw { bear with name := "Phase20 Hunter" } me me) hero opp20 opp20
   let hunterId := (gFh0.battlefield.filter (·.name == "Phase20 Hunter"))[0]!.id
   let huntedObj := (gFh0.battlefield.filter (·.name == hero.name))[0]!
   let gFh1 : Game := gFh0.exileForLeaveTrigger (some hunterId) huntedObj (cause := some testCause)
@@ -3790,10 +3712,10 @@ def mkTwoHeadedGiant20 (seed : UInt64 := 220) : Game :=
     !gFhDead.battlefield.any (·.name == hero.name) &&
     gFhReturned.battlefield.any (fun o => o.name == hero.name && o.controller == some opp20)
 
-  mustHold20 "2a.leaveTriggerVsLinkedOk" leaveTriggerVsLinkedOk &&
-  mustHold20 "2b.departedSagaAndCurrencyOk" departedSagaAndCurrencyOk &&
-  mustHold20 "2c.departedHunterLkiOk" departedHunterLkiOk &&
-  mustHold20 "2.replay" ([gEx1, gSagaGone, gHandAfterDepart, gCur1, gCurDeparted, gCurResolved, gFh1, gFhDead, gFhReturned].all (fun g =>
+  mustHold "2a.leaveTriggerVsLinkedOk" leaveTriggerVsLinkedOk &&
+  mustHold "2b.departedSagaAndCurrencyOk" departedSagaAndCurrencyOk &&
+  mustHold "2c.departedHunterLkiOk" departedHunterLkiOk &&
+  mustHold "2.replay" ([gEx1, gSagaGone, gHandAfterDepart, gCur1, gCurDeparted, gCurResolved, gFh1, gFhDead, gFhReturned].all (fun g =>
     Game.replayEvents g.events == g && allRulesEventsClassified g))
 
 -- 3. `finishConcedePriority` `hasWaitingTriggers` & active-prompt preservation across `concede`,
@@ -3832,7 +3754,7 @@ def mkTwoHeadedGiant20 (seed : UInt64 := 220) : Game :=
 
   -- 3b. `afterWardResolved` / `finishWardAndDrain`: declining `.payWard` drains an outer `pendingReplacement` continuation!
   let wardTargetDef : CardDef := { bear with name := "Phase20 Ward Host", keywords := #[.ward (CostSpec.ofGeneric 2)] }
-  let gWd0 : Game := addPermanent (insertObject afterDraw { lightningBolt with manaCost := ManaCost.empty } me (.hand me)) wardTargetDef opp20 opp20
+  let gWd0 : Game := addPermanent (insertObject miniAfterDraw { lightningBolt with manaCost := ManaCost.empty } me (.hand me)) wardTargetDef opp20 opp20
   let wdHostId := (gWd0.battlefield.filter (·.name == "Phase20 Ward Host"))[0]!.id
   let wdBoltId := (gWd0.player me).hand.back!
   let gWdCast : Game := mustApply (mustApply gWd0 me (.cast wdBoltId)) me (.target (Target.permanent wdHostId))
@@ -3849,7 +3771,7 @@ def mkTwoHeadedGiant20 (seed : UInt64 := 220) : Game :=
     gWdDeclined.log.any (·.contains "Phase20 post-ward continuation ran")
 
   -- 3c. CR 122.1c SBA shield-counter destruction & CR 800.4a damage/life departure guards!
-  let gSh0 : Game := addPermanent afterDraw bear me me
+  let gSh0 : Game := addPermanent miniAfterDraw bear me me
   let shBearId := (gSh0.battlefield.filter (·.name == bear.name))[0]!.id
   let gSh1 : Game :=
     (gSh0.recordPutCounters shBearId .shield 1 (some me) (cause := some testCause)).record
@@ -3876,11 +3798,11 @@ def mkTwoHeadedGiant20 (seed : UInt64 := 220) : Game :=
     gShAfterSba.log.any (·.contains "A shield counter is removed") &&
     gDepAfter.events.size == preDepEvs
 
-  mustHold20 "3a.promptPreservedOk" promptPreservedOk &&
-  mustHold20 "3a.concedeFlushedTriggersOk" concedeFlushedTriggersOk &&
-  mustHold20 "3b.wardContinuationOk" wardContinuationOk &&
-  mustHold20 "3c.sbaShieldAndDepartedLifeOk" sbaShieldAndDepartedLifeOk &&
-  mustHold20 "3.replay" ([g3pAfterConcedePrompt, g3pTrigConceded, gWdDeclined, gShAfterSba, gDepAfter].all (fun g =>
+  mustHold "3a.promptPreservedOk" promptPreservedOk &&
+  mustHold "3a.concedeFlushedTriggersOk" concedeFlushedTriggersOk &&
+  mustHold "3b.wardContinuationOk" wardContinuationOk &&
+  mustHold "3c.sbaShieldAndDepartedLifeOk" sbaShieldAndDepartedLifeOk &&
+  mustHold "3.replay" ([g3pAfterConcedePrompt, g3pTrigConceded, gWdDeclined, gShAfterSba, gDepAfter].all (fun g =>
     Game.replayEvents g.events == g && allRulesEventsClassified g))
 
 -- 4. CR 601.2b,f,g pre-stack zone cost calculation (`announceX`), `payLife > 0` mana-ability window,
@@ -3896,7 +3818,7 @@ def mkTwoHeadedGiant20 (seed : UInt64 := 220) : Game :=
     spellAbility := some { effect := { body := Instruction.drawFixed 1 } }
   }
   let gExX0 : Game :=
-    (addPermanent (insertObject afterDraw xBurnDef me .exile) reducerDef me me).addMana
+    (addPermanent (insertObject miniAfterDraw xBurnDef me .exile) reducerDef me me).addMana
       me (.colored .red) 1 (cause := some testCause)
   let exBurnId := (gExX0.objects.filter (fun o => o.name == "Phase20 X Burn" && o.zone == .exile))[0]!.id
   let gExX1 : Game := gExX0.createEffect (.playPermission exBurnId { player := me } 1) (cause := some testCause)
@@ -3915,7 +3837,7 @@ def mkTwoHeadedGiant20 (seed : UInt64 := 220) : Game :=
     name := "Phase20 TwoMV Ping"
     manaCost := ManaCost.ofGeneric 2
   }
-  let gLifeCast0 : Game := insertObject afterDraw twoMvPingDef me .exile
+  let gLifeCast0 : Game := insertObject miniAfterDraw twoMvPingDef me .exile
   let lifePingId := (gLifeCast0.objects.filter (fun o => o.name == "Phase20 TwoMV Ping" && o.zone == .exile))[0]!.id
   let gLifeCast1 : Game := gLifeCast0.createEffect (.playPermission lifePingId { player := me, payLifeEqualManaValue := true } 1) (cause := some testCause)
   let gLifeLocked : Game := gLifeCast1.createEffect (.lifeCantChange me) (cause := some testCause)
@@ -3954,7 +3876,7 @@ def mkTwoHeadedGiant20 (seed : UInt64 := 220) : Game :=
 
   -- 4c. Optional mana payment in `ResolutionChoices` (`mayPaySymbolsThen`) threads `forObject := some srcId`!
   let gMayPay0 : Game :=
-    (addPermanent afterDraw hero me me).addMana me (.colored .red) 1 (cause := some testCause)
+    (addPermanent miniAfterDraw hero me me).addMana me (.colored .red) 1 (cause := some testCause)
   let mpHeroId := (gMayPay0.battlefield.filter (·.name == hero.name))[0]!.id
   let preMpEvs := gMayPay0.events.size
   let gMayPayDone : Game :=
@@ -3969,10 +3891,10 @@ def mkTwoHeadedGiant20 (seed : UInt64 := 220) : Game :=
       p == me && q == me && oid == mpHeroId && oid2 == mpHeroId
     | _, _ => false
 
-  mustHold20 "4a.preStackZoneCostOk" preStackZoneCostOk &&
-  mustHold20 "4b.lifeCastAndFlashOk" lifeCastAndFlashOk &&
-  mustHold20 "4c.manaSpentForObjOk" manaSpentForObjOk &&
-  mustHold20 "4.replay" ([gExXPaid, gLifeLocked, gLifeTarget, gLifePaid, gFlash2hgMateCast, gFlash3pOppCast, gMayPayDone].all (fun g =>
+  mustHold "4a.preStackZoneCostOk" preStackZoneCostOk &&
+  mustHold "4b.lifeCastAndFlashOk" lifeCastAndFlashOk &&
+  mustHold "4c.manaSpentForObjOk" manaSpentForObjOk &&
+  mustHold "4.replay" ([gExXPaid, gLifeLocked, gLifeTarget, gLifePaid, gFlash2hgMateCast, gFlash3pOppCast, gMayPayDone].all (fun g =>
     Game.replayEvents g.events == g && allRulesEventsClassified g))
 
 -- 5. Modal `.activatedAbility` `CastEvent.announced`, non-ability modal spell `resolvingModes` cleanup,
@@ -3999,7 +3921,7 @@ def mkTwoHeadedGiant20 (seed : UInt64 := 220) : Game :=
     keywords := #[.protection (.color (.literal .red))]
   }
   -- Only creature on battlefield has protection from red, so Mode 0 is unchoosable for `modalActDef` (`sourceId`), while Mode 1 is choosable!
-  let gModAct0 : Game := addPermanent (addPermanent afterDraw modalActDef me me) protRedBear opp20 opp20
+  let gModAct0 : Game := addPermanent (addPermanent miniAfterDraw modalActDef me me) protRedBear opp20 opp20
   let rodId := (gModAct0.battlefield.filter (·.name == "Phase20 Modal Rod"))[0]!.id
   let preActIdx := gModAct0.events.size
   let gModAct1 : Game := mustApply gModAct0 me (.activate rodId 0)
@@ -4026,7 +3948,7 @@ def mkTwoHeadedGiant20 (seed : UInt64 := 220) : Game :=
       ] } }
     }
   }
-  let gModSp0 : Game := insertObject afterDraw modalSorcery20 me (.hand me)
+  let gModSp0 : Game := insertObject miniAfterDraw modalSorcery20 me (.hand me)
   let modSpId := (gModSp0.player me).hand.back!
   let gModSpStacked : Game := mustApply (mustApply gModSp0 me (.cast modSpId)) me (.chooseMode 0)
   let gModSpResolved : Game := gModSpStacked.resolveTop
@@ -4039,7 +3961,7 @@ def mkTwoHeadedGiant20 (seed : UInt64 := 220) : Game :=
     (creature "Phase20 Twin Monk" ManaCost.empty #["Monk"] 1 2 (keywords := #[Keyword.prowess])) with
     keywords := #[Keyword.prowess, Keyword.prowess]
   }
-  let gProw0 : Game := addPermanent (insertObject afterDraw modalSorcery20 me (.hand me)) dblProwessDef me me
+  let gProw0 : Game := addPermanent (insertObject miniAfterDraw modalSorcery20 me (.hand me)) dblProwessDef me me
   let monkId := (gProw0.battlefield.filter (·.name == "Phase20 Twin Monk"))[0]!.id
   let prowSpId := (gProw0.player me).hand.back!
   let preProwIdx := gProw0.events.size
@@ -4050,10 +3972,10 @@ def mkTwoHeadedGiant20 (seed : UInt64 := 220) : Game :=
     | _ => false) |>.size
   let doubleProwessTriggeredOk : Bool := prowTriggeredCount == 2
 
-  mustHold20 "5a.modalActivatedOk" modalActivatedOk &&
-  mustHold20 "5b.resolvingModesClearedOk" resolvingModesClearedOk &&
-  mustHold20 "5c.doubleProwessTriggeredOk" doubleProwessTriggeredOk &&
-  mustHold20 "5.replay" ([gModActChosen, gModSpStacked, gModSpResolved, gProwCast].all (fun g =>
+  mustHold "5a.modalActivatedOk" modalActivatedOk &&
+  mustHold "5b.resolvingModesClearedOk" resolvingModesClearedOk &&
+  mustHold "5c.doubleProwessTriggeredOk" doubleProwessTriggeredOk &&
+  mustHold "5.replay" ([gModActChosen, gModSpStacked, gModSpResolved, gProwCast].all (fun g =>
     Game.replayEvents g.events == g && allRulesEventsClassified g))
 
 -- 6. CR 707.10c `.copySourceSpellXTimes`, `.damageUpToOneAndPlayer` skipped-slot indexing,
@@ -4068,7 +3990,7 @@ def mkTwoHeadedGiant20 (seed : UInt64 := 220) : Game :=
     spellAbility := some { effect := Effect.dealDamageToCreature 1 }
   }
   let gPbb0 : Game :=
-    (addPermanent (addPermanent (insertObject afterDraw pbbDef20 me (.hand me)) bear opp20 opp20) hero opp20 opp20).addMana
+    (addPermanent (addPermanent (insertObject miniAfterDraw pbbDef20 me (.hand me)) bear opp20 opp20) hero opp20 opp20).addMana
       me (.colored .red) 4 (cause := some testCause)
   let pbbHandId := (gPbb0.player me).hand.back!
   let oppBearId := (gPbb0.battlefield.filter (fun o => o.name == bear.name && gPbb0.controlledBy o opp20))[0]!.id
@@ -4093,7 +4015,7 @@ def mkTwoHeadedGiant20 (seed : UInt64 := 220) : Game :=
     ])
     body := Instruction.dealDamageFixed (.both (.target 0) (.target 1)) 2
   }
-  let gSkip0 : Game := addPermanent afterDraw bear me me
+  let gSkip0 : Game := addPermanent miniAfterDraw bear me me
   let skipSrcId := (gSkip0.battlefield.filter (·.name == bear.name))[0]!.id
   let oppPreLife := (gSkip0.player opp20).life
   let gSkip1 : Game :=
@@ -4103,7 +4025,7 @@ def mkTwoHeadedGiant20 (seed : UInt64 := 220) : Game :=
   let skippedSlotDamageOk : Bool := (gSkip1.player opp20).life == oppPreLife - 2
 
   -- 6c. `Targeting.spellPaidTeamwork` returns `false` when an unrelated teamwork spell sits on `g.stack`, and `true` when retargeting a teamwork copy!
-  let gTw0 : Game := insertObject afterDraw bear me .stack (some me)
+  let gTw0 : Game := insertObject miniAfterDraw bear me .stack (some me)
   let twSpId := (gTw0.objects.filter (fun o => o.name == bear.name && o.zone == .stack))[0]!.id
   let gTw1 : Game :=
     (gTw0.putStackEntry me twSpId).record
@@ -4116,7 +4038,7 @@ def mkTwoHeadedGiant20 (seed : UInt64 := 220) : Game :=
   -- 6d. CR 701.14b fight legality: non-creature artifact or hexproof opponent creature cannot fight!
   let nonCreatureArt : CardDef := { name := "Phase20 Relic", manaCost := ManaCost.empty, types := #[.artifact] }
   let hexOppDef : CardDef := { bear with name := "Phase20 Hex Fighter", keywords := #[Keyword.hexproof] }
-  let gFg0 : Game := addPermanent (addPermanent (addPermanent afterDraw bear me me) nonCreatureArt opp20 opp20) hexOppDef opp20 opp20
+  let gFg0 : Game := addPermanent (addPermanent (addPermanent miniAfterDraw bear me me) nonCreatureArt opp20 opp20) hexOppDef opp20 opp20
   let myFighterId := (gFg0.battlefield.filter (fun o => o.name == bear.name && gFg0.controlledBy o me))[0]!.id
   let relicId := (gFg0.battlefield.filter (·.name == "Phase20 Relic"))[0]!.id
   let hexFighterId := (gFg0.battlefield.filter (·.name == "Phase20 Hex Fighter"))[0]!.id
@@ -4129,11 +4051,11 @@ def mkTwoHeadedGiant20 (seed : UInt64 := 220) : Game :=
     (gFgHex.object! myFighterId).status.damage == 0 &&
     gFgHex.log.back? == some "The target is no longer legal"
 
-  mustHold20 "6a.copyXTimesOk" copyXTimesOk &&
-  mustHold20 "6b.skippedSlotDamageOk" skippedSlotDamageOk &&
-  mustHold20 "6c.teamworkIsolationOk" teamworkIsolationOk &&
-  mustHold20 "6d.fightLegalityOk" fightLegalityOk &&
-  mustHold20 "6.replay" ([gPbbCast, gPbbTrigRes, gPbbRetargeted, gSkip1, gTw1, gTwCopyPrompt, gFgRelic, gFgHex].all (fun g =>
+  mustHold "6a.copyXTimesOk" copyXTimesOk &&
+  mustHold "6b.skippedSlotDamageOk" skippedSlotDamageOk &&
+  mustHold "6c.teamworkIsolationOk" teamworkIsolationOk &&
+  mustHold "6d.fightLegalityOk" fightLegalityOk &&
+  mustHold "6.replay" ([gPbbCast, gPbbTrigRes, gPbbRetargeted, gSkip1, gTw1, gTwCopyPrompt, gFgRelic, gFgHex].all (fun g =>
     Game.replayEvents g.events == g && allRulesEventsClassified g))
 
 -- 7. CR 508.8 combat-phase bound, empty-assigner `beginCombatDamageAssignment`,
@@ -4141,14 +4063,14 @@ def mkTwoHeadedGiant20 (seed : UInt64 := 220) : Game :=
 #guard
   -- 7a. CR 508.8: token created attacking in `.beginningOfCombat` advances into `.declareBlockers` even when `declareAttackers #[]` declares 0;
   --     and an extra `.combat` phase after a prior combat with attackers skips `.declareBlockers` when 0 attack in the extra combat!
-  let gBoc0 : Game := afterDraw.beginStep .beginningOfCombat
+  let gBoc0 : Game := miniAfterDraw.beginStep .beginningOfCombat
   let (gBoc1, bocTok) := gBoc0.createOneToken me bear (attacking := true) (cause := some testCause)
   let gBocExiled : Game := (gBoc1.move bocTok.id .exile none (cause := some testCause)).1
   let gBocDecl : Game := mustApply (mustApply gBocExiled me .pass) opp20 .pass
   let gBocZeroDecl : Game := mustApply gBocDecl me (.declareAttackers #[] none #[] #[])
   let gBocAfterDecl : Game := mustApply (mustApply gBocZeroDecl me .pass) opp20 .pass
   -- Extra combat phase after a combat where `skBear` attacked (and was exiled before extra combat):
-  let gExCb0 : Game := addPermanent afterDraw { bear with keywords := #[Keyword.haste] } me me
+  let gExCb0 : Game := addPermanent miniAfterDraw { bear with keywords := #[Keyword.haste] } me me
   let exCbAtk := (gExCb0.battlefield.filter (·.name == bear.name))[0]!.id
   let gExCb1 : Game := mustApply (mustApply (gExCb0.beginStep .beginningOfCombat) me .pass) opp20 .pass
   let gExCb2 : Game := mustApply gExCb1 me (.declareAttackers #[exCbAtk] none #[] #[])
@@ -4170,7 +4092,7 @@ def mkTwoHeadedGiant20 (seed : UInt64 := 220) : Game :=
 
   -- 7b. First-strike attacker (with no regular-damage assigners) deals damage in FS step and regular `.combatDamage` step grants priority without prompting!
   let fsHeroDef : CardDef := { bear with name := "Phase20 FS Hero", keywords := #[Keyword.firstStrike, Keyword.haste] }
-  let gFs0 : Game := addPermanent afterDraw fsHeroDef me me
+  let gFs0 : Game := addPermanent miniAfterDraw fsHeroDef me me
   let fsId := (gFs0.battlefield.filter (·.name == "Phase20 FS Hero"))[0]!.id
   let gFs1 : Game := mustApply (mustApply (gFs0.beginStep .beginningOfCombat) me .pass) opp20 .pass
   let gFs2 : Game := mustApply gFs1 me (.declareAttackers #[fsId] none #[] #[])
@@ -4204,8 +4126,8 @@ def mkTwoHeadedGiant20 (seed : UInt64 := 220) : Game :=
     staticAbilities := #[.attacksEachCombatIfAble]
   }
   let gTax0 : Game :=
-    (addPermanent (addPermanent (addPermanent (addPermanent afterDraw { bear with keywords := #[Keyword.haste] } me me) mustBearDef me me) taxEnchDef opp20 opp20) pwDef20 opp20 opp20).record
-      (GameEvent.gainedDesignation afterDraw.turnNumber opp20 .enduringStory (cause := some testCause))
+    (addPermanent (addPermanent (addPermanent (addPermanent miniAfterDraw { bear with keywords := #[Keyword.haste] } me me) mustBearDef me me) taxEnchDef opp20 opp20) pwDef20 opp20 opp20).record
+      (GameEvent.gainedDesignation miniAfterDraw.turnNumber opp20 .enduringStory (cause := some testCause))
   let optAtkId := (gTax0.battlefield.filter (fun o => o.name == bear.name && gTax0.controlledBy o me))[0]!.id
   let mustAtkId := (gTax0.battlefield.filter (·.name == "Phase20 Must Bear"))[0]!.id
   let oppPwId := (gTax0.battlefield.filter (·.name == "Phase20 Target PW"))[0]!.id
@@ -4242,11 +4164,11 @@ def mkTwoHeadedGiant20 (seed : UInt64 := 220) : Game :=
     (gAloneBoth.attackingAlone? ⟨0⟩).isNone &&
     (gAloneBoth.attackingAlone? ⟨1⟩).isNone
 
-  mustHold20 "7a.combatPhaseBoundOk" combatPhaseBoundOk &&
-  mustHold20 "7b.fsEmptySecondStepOk" fsEmptySecondStepOk &&
-  mustHold20 "7c.taxAndAgentOk" taxAndAgentOk &&
-  mustHold20 "7d.attackingAlone2hgOk" attackingAlone2hgOk &&
-  mustHold20 "7.replay" ([gBocAfterDecl, gExCb2After, gFsDmg1, gFsDmg2, gPwUntaxed, gTomikDecl, gAloneOne, gAloneBoth].all (fun g =>
+  mustHold "7a.combatPhaseBoundOk" combatPhaseBoundOk &&
+  mustHold "7b.fsEmptySecondStepOk" fsEmptySecondStepOk &&
+  mustHold "7c.taxAndAgentOk" taxAndAgentOk &&
+  mustHold "7d.attackingAlone2hgOk" attackingAlone2hgOk &&
+  mustHold "7.replay" ([gBocAfterDecl, gExCb2After, gFsDmg1, gFsDmg2, gPwUntaxed, gTomikDecl, gAloneOne, gAloneBoth].all (fun g =>
     Game.replayEvents g.events == g && allRulesEventsClassified g))
 
 -- 8. CR 810 Two-Headed Giant win/loss/teammate & CR 800.4i departed-opponent queries,
@@ -4311,7 +4233,7 @@ def mkTwoHeadedGiant20 (seed : UInt64 := 220) : Game :=
   let g2hDepMateAfter : Game := g2hDepMateTargetTurn.startNextTurnAndBegin
   -- Consecutive turns of the same non-teammate player (extra turn -> regular turn) still expire after 1 turn:
   let gExCtrl0 : Game :=
-    (afterDraw.record (GameEvent.extraTurnAdded afterDraw.turnNumber opp20 .current (cause := testCause))).withResolvingContext none me fun g =>
+    (miniAfterDraw.record (GameEvent.extraTurnAdded miniAfterDraw.turnNumber opp20 .current (cause := testCause))).withResolvingContext none me fun g =>
       g.setPlayerControl me opp20 (onNextTurn := true)
   let gExCtrlTurn1 : Game := gExCtrl0.startNextTurnAndBegin
   let gExCtrlTurn2 : Game := gExCtrlTurn1.startNextTurnAndBegin
@@ -4341,7 +4263,7 @@ def mkTwoHeadedGiant20 (seed : UInt64 := 220) : Game :=
     !g2hCtrlTeamSeat1.canMakeTournamentDecision ⟨0⟩ ⟨3⟩
 
   -- 8c. `createEffects` with `effs.size > 1` stamps all created continuous effects with one shared `BatchId`!
-  let gBatchEff0 : Game := addPermanent afterDraw bear me me
+  let gBatchEff0 : Game := addPermanent miniAfterDraw bear me me
   let beId := (gBatchEff0.battlefield.filter (·.name == bear.name))[0]!.id
   let preBeIdx := gBatchEff0.events.size
   let gBatchEff1 : Game := gBatchEff0.createEffects #[
@@ -4355,10 +4277,10 @@ def mkTwoHeadedGiant20 (seed : UInt64 := 220) : Game :=
   let batchedCreateEffectsOk : Bool :=
     beBatches.size == 2 && beBatches[0]!.isSome && beBatches[0]! == beBatches[1]!
 
-  mustHold20 "8a.twoHeadedAndDepartedOk" twoHeadedAndDepartedOk &&
-  mustHold20 "8b.twoHeadedCtrlAndSelfOk" twoHeadedCtrlAndSelfOk &&
-  mustHold20 "8c.batchedCreateEffectsOk" batchedCreateEffectsOk &&
-  mustHold20 "8.replay" ([g2hTryWin, g2hMateCastOk, g2hMatePoison, g2hOppPoison, gDepDmg1, g2hCtrl1, g2hCtrlMateTurn, g2hCtrlTeamSeat1, g2hCtrlTeamSeat2, g2hCtrlAfterTeamTurn, g2hDepMate0, g2hDepMateTurn1, g2hDepMateTargetTurn, g2hDepMateAfter, gExCtrl0, gExCtrlTurn1, gExCtrlTurn2, gBatchEff1].all (fun g =>
+  mustHold "8a.twoHeadedAndDepartedOk" twoHeadedAndDepartedOk &&
+  mustHold "8b.twoHeadedCtrlAndSelfOk" twoHeadedCtrlAndSelfOk &&
+  mustHold "8c.batchedCreateEffectsOk" batchedCreateEffectsOk &&
+  mustHold "8.replay" ([g2hTryWin, g2hMateCastOk, g2hMatePoison, g2hOppPoison, gDepDmg1, g2hCtrl1, g2hCtrlMateTurn, g2hCtrlTeamSeat1, g2hCtrlTeamSeat2, g2hCtrlAfterTeamTurn, g2hDepMate0, g2hDepMateTurn1, g2hDepMateTargetTurn, g2hDepMateAfter, gExCtrl0, gExCtrlTurn1, gExCtrlTurn2, gBatchEff1].all (fun g =>
     Game.replayEvents g.events == g && allRulesEventsClassified g))
 
 end Phase20EventAlignment

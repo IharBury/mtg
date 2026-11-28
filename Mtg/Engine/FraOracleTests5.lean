@@ -1,15 +1,10 @@
 import Mtg.Engine.Catalog
 import Mtg.Engine.Catalog.HobbitEternal
 import Mtg.Engine.Catalog.RealityFracture
-import Mtg.Engine.FraOracleTests
-import Mtg.Engine.FraOracleTests2
-import Mtg.Engine.FraOracleTests4
+import Mtg.Engine.FraOracleTests3
 import Mtg.Engine.Game
 import Mtg.Engine.OracleData
-import Mtg.Engine.Tests.Abilities
-import Mtg.Engine.Tests.Auras
-import Mtg.Engine.Tests.Helpers
-import Mtg.Engine.Tests.Turns
+import Mtg.Engine.Tests.Common
 
 /-!
 # Engine behavior for Reality Fracture (FRA) judge rulings (part 5)

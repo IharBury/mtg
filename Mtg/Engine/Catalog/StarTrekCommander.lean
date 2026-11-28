@@ -3309,15 +3309,4 @@ def starTrekCommanderCards : Array CardDef := #[
   wrathOfGod
 ]
 
-#guard starTrekCommanderCards.size == 351
-#guard starTrekCommanderCards.all (fun c => c.modellingError?.isNone)
-#guard starTrekCommanderCards.any (fun c => c.name == "World at War" && c.hasSimpleKeyword .rebound)
-#guard starTrekCommanderCards.any (fun c => c.name == "Own the Day" && c.modellingError?.isNone)
-#guard starTrekCommanderCards.any (fun c => c.name == "Chronomantic Escape" && c.keywords.any (fun | .suspend 3 _ => true | _ => false))
-#guard starTrekCommanderCards.any (fun c => c.name == "Imperial Hullbreachers" && c.keywords.any (fun | .squad _ => true | _ => false) && c.hasSimpleKeyword .battleCry)
-#guard starTrekCommanderCards.any (fun c => c.name == "Everflowing Chalice" && c.keywords.any (fun | .multikicker _ => true | _ => false))
-#guard starTrekCommanderCards.any (fun c => c.name == "Hugh, First of Many" && c.modellingError?.isNone)
-#guard starTrekCommanderCards.any (fun c => c.name == "Võx, Child of the Collective" && c.modellingError?.isNone)
-#guard starTrekCommanderCards.any (fun c => c.name == "Queen's Diamond" && c.hasSimpleKeyword .station && c.hasSubtype .spacecraft)
-
 end Mtg.Engine.Catalog

@@ -1,0 +1,144 @@
+import Mtg.Engine.Catalog
+import Mtg.Engine.Catalog.MarvelSuperHeroes
+import Mtg.Engine.Catalog.RealityFracture
+import Mtg.Engine.Catalog.StarTrek
+import Mtg.Engine.Catalog.StarTrekCommander
+
+/-!
+# Catalog helper and single-card parse guards
+
+Relocated out of `Catalog.lean` and the set catalog modules so production
+catalog files carry zero elaboration-time `#guard` work, and spot checks inspect
+individual card definitions directly instead of scanning whole set arrays.
+-/
+
+namespace Mtg.Engine.Tests.CatalogGuards
+
+open Mtg.Engine
+open Mtg.Engine.Catalog
+
+/-! ### Core `Catalog.lean` helpers and staples -/
+
+#guard
+  let c := gainLifeDualLand "Silent Plaza" .blue .black
+  c.manaAbilities == #[.colored .blue, .colored .black] &&
+    c.triggeredAbilities == #[.onEnterGainLife 1] &&
+    c.entersTappedUnconditionally &&
+    (c.summary.splitOn "you gain 1 life").length > 1 &&
+    (c.summary.splitOn "{T}: Add {U} or {B}").length > 1
+
+#guard
+  let c := conditionalDualLand "Silent Lair" .blue .black
+  c.enteredOrBasicAddMana == #[.colored .blue, .colored .black] &&
+    c.requiresEnteredOrBasicAdd &&
+    (c.summary.splitOn "{T}: Add {C}").length > 1 &&
+    (c.summary.splitOn "entered this turn").length > 1 &&
+    c.activatedAbilities[0]?.bind (·.manaProduction?) == some { spec := .fixedOne .colorless }
+
+#guard (legendaryCreature "Silent Legend" ManaCost.empty #[] 1 1).hasSupertype .legendary
+#guard (creature "Silent Legend" ManaCost.empty #[] 1 1 (supertypes := #[.legendary])).hasSupertype .legendary
+#guard (legendaryLand "Silent Keep" "").hasSupertype .legendary
+#guard (instant "Silent Bolt" (ManaCost.ofColor .red) "" (some (Effect.dealDamage 1))).isInstant
+#guard (sorcery "Silent Flame" (ManaCost.ofColor .red) "" (some (Effect.dealDamage 1))).isSorcery
+
+#guard
+  let c := mountain
+  c.colors.isColorless && !c.hasSorcerySpeed &&
+    (c.summary.splitOn "{T}: Add {R}").length > 1 &&
+    (c.summary.splitOn "{0}").length == 1 &&
+    c.summary == "Mountain Basic Land — Mountain ({T}: Add {R}.)"
+#guard (plains.summary.splitOn "({T}: Add {W}.)").length > 1
+#guard (island.summary.splitOn "({T}: Add {U}.)").length > 1
+#guard (swamp.summary.splitOn "({T}: Add {B}.)").length > 1
+#guard (forest.summary.splitOn "({T}: Add {G}.)").length > 1
+
+#guard
+  let c := grizzlyBears
+  c.colors.isMonocolored && c.hasSorcerySpeed && !c.hasType .instant
+#guard
+  let c := lightningBolt
+  !c.hasSorcerySpeed && c.hasType .instant && c.hasCastKind .burn && !c.hasCastKind .pump &&
+    (c.spellEffect.map Effect.castKind) == some .burn &&
+    (c.summary.splitOn "deals 3 damage").length > 1 &&
+    (c.summary.splitOn "{R}").length > 1
+#guard
+  let c := ragingGoblin
+  c.hasSimpleKeyword .haste && (c.summary.splitOn "haste").length > 1
+#guard (llanowarElves.summary.splitOn "{T}: Add {G}").length > 1
+#guard
+  let c := giantSpider
+  c.hasSimpleKeyword .reach && (c.summary.splitOn "reach").length > 1
+#guard
+  let c := giantGrowth
+  c.spellEffect == some (Effect.pump 3 3) && c.isInstant &&
+    c.hasCastKind .pump && (c.spellEffect.map Effect.castKind) == some .pump
+
+#guard
+  let ab := equipAbility (ManaCost.ofGeneric 3)
+  ab.isSorcerySpeed && ab.effect == Effect.attachToTargetCreatureYouControl
+#guard
+  let ab := activated (Effect.sourceGets 2 2) (payLife := 2) (turnLimit? := some 1)
+  ab.cost.payLife == 2 && ab.isOnceEachTurn
+#guard (adventure "Spew Flame" (ManaCost.ofGenericAndColor 4 .red) ""
+  (Effect.dealDamageToCreature 5)).subtypes.any (· == "Adventure")
+#guard (land "Silent Passage" "{T}: Add {C}.").isLand
+#guard (artifact "Silent Spear" (ManaCost.ofGeneric 1) ""
+  (subtypes := #["Equipment"])).isEquipment
+#guard
+  let c := equipment "Silent Blade" (ManaCost.ofGeneric 1) "" (ManaCost.ofGeneric 2)
+  c.isEquipment && c.activatedAbilities == #[equipAbility (ManaCost.ofGeneric 2)]
+#guard
+  let c := artifactCreature "Silent Construct" ManaCost.empty #["Construct"] 1 1
+    (supertypes := #[.legendary])
+  c.hasSupertype .legendary && c.hasType .artifact && c.hasType .creature
+#guard (powerUpAbility (Effect.putPlusOnePlusOneOnSource 1) (ManaCost.ofGeneric 3)).isPowerUp
+#guard (KeywordAbility.mergeAll #[#[Keyword.flying], #[Keyword.trample], #[Keyword.haste]]) ==
+  #[Keyword.flying, Keyword.trample, Keyword.haste]
+#guard (aura "Silent Strands" (ManaCost.ofGenericAndColor 3 .green) "").isAura
+
+/-! ### Individual card spot checks (relocated from set catalog modules) -/
+
+#guard
+  let c := titaniaRuggedRumbler
+  c.additionalCosts == #[AdditionalCostSpec.mandatory (CostSpec.discardCardOrPayGeneric 2)] &&
+    c.wardCosts == #[CostSpec.discardCardOrPayGeneric 2] &&
+    c.announcesAdditionalCost
+
+#guard academicAscent.name == "Academic Ascent" && academicAscent.empowerPlaneswalkerAmount? == some 2
+#guard
+  let c := blossomBlessedAngel
+  c.name == "Blossom-Blessed Angel" && c.entersPrepared &&
+    c.prepareFace.any (fun a => a.name == "Seed Suture")
+#guard
+  let c := countersculpt
+  c.name == "Countersculpt" &&
+    c.additionalCosts == #[AdditionalCostSpec.mandatory (CostSpec.beholdOrPayGeneric .jace 1)]
+
+#guard
+  let c := ussEnterpriseDGalaxyClass
+  c.name == "U.S.S. Enterprise-D, Galaxy-Class" && c.hasSimpleKeyword .station && c.hasSubtype .spacecraft
+#guard federationResupply.name == "Federation Resupply" && federationResupply.beamMeUpCost?.isSome
+#guard engineeredExplosives.name == "Engineered Explosives" && engineeredExplosives.hasSimpleKeyword .sunburst
+#guard hitIt.name == "Hit It!" && hitIt.modellingError?.isNone
+#guard allGoodThings.name == "All Good Things . . ." && allGoodThings.modellingError?.isNone
+
+#guard worldAtWar.name == "World at War" && worldAtWar.hasSimpleKeyword .rebound
+#guard ownTheDay.name == "Own the Day" && ownTheDay.modellingError?.isNone
+#guard
+  let c := chronomanticEscape
+  c.name == "Chronomantic Escape" && c.keywords.any (fun | .suspend 3 _ => true | _ => false)
+#guard
+  let c := imperialHullbreachers
+  c.name == "Imperial Hullbreachers" &&
+    c.keywords.any (fun | .squad _ => true | _ => false) &&
+    c.hasSimpleKeyword .battleCry
+#guard
+  let c := everflowingChalice
+  c.name == "Everflowing Chalice" && c.keywords.any (fun | .multikicker _ => true | _ => false)
+#guard hughFirstOfMany.name == "Hugh, First of Many" && hughFirstOfMany.modellingError?.isNone
+#guard voxChildOfTheCollective.name == "Võx, Child of the Collective" && voxChildOfTheCollective.modellingError?.isNone
+#guard
+  let c := queensDiamond
+  c.name == "Queen's Diamond" && c.hasSimpleKeyword .station && c.hasSubtype .spacecraft
+
+end Mtg.Engine.Tests.CatalogGuards

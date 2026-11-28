@@ -140,11 +140,6 @@ def colorPairs : List ColorSet :=
     | c :: rest => rest.map (fun d => ofList [c, d]) ++ pairs rest
   pairs Color.all
 
-#guard colorPairs.length == 10
-#guard (ofList [.white, .blue]).isColorPair
-#guard !(singleton .red).isColorPair
-#guard (ofList [.white, .blue, .black]).isMulticolored
-
 end ColorSet
 
 end Mtg.Engine

@@ -1,0 +1,85 @@
+import Std.Data.HashSet
+import Mtg.Engine.OracleData
+
+/-!
+# Oracle ruling table invariants
+
+Relocated out of precompiled `Mtg.Engine.OracleData` so `OracleData` remains
+zero-dependency and compiles immediately in parallel with `CardModel`.
+-/
+
+namespace Mtg.Engine.Tests.OracleDataGuards
+
+open Mtg.Engine
+
+#guard uniqueOracleRulingCount == 1694
+#guard uniqueHobHocOracleRulingCount == 359
+#guard uniqueMshOracleRulingCount == 376
+#guard uniqueFraOracleRulingCount == 178
+#guard uniqueFrcOracleRulingCount == 180
+#guard uniqueTrkOracleRulingCount == 302
+#guard uniqueTrcOracleRulingCount == 467
+#guard uniqueOracleRulings[0]!.id == 1
+#guard uniqueOracleRulings.back!.id == 1694
+#guard uniqueHobHocOracleRulings[0]!.id == 1
+#guard uniqueHobHocOracleRulings.back!.id == 359
+#guard (uniqueOracleRulings.map (·.id)).toList ==
+  (List.range uniqueOracleRulingCount).map (· + 1)
+#guard
+  (uniqueOracleRulings.foldl
+    (init := (Std.HashSet.emptyWithCapacity uniqueOracleRulingCount : Std.HashSet String))
+    fun seen r => seen.insert r.comment).size == uniqueOracleRulingCount
+#guard uniqueOracleRulings.all (fun r => !r.cards.isEmpty)
+#guard uniqueOracleRulings.all (fun r => !r.sets.isEmpty)
+#guard uniqueHobHocOracleRulings.all (fun r =>
+  r.sets.any (fun s => s == "hob" || s == "hoc"))
+#guard uniqueMshOracleRulings.all (fun r => r.sets.any (· == "msh"))
+#guard uniqueFraOracleRulings.all (fun r => r.sets.any (· == "fra"))
+#guard uniqueFrcOracleRulings.all (fun r => r.sets.any (· == "frc"))
+#guard uniqueTrkOracleRulings.all (fun r => r.sets.any (· == "trk"))
+#guard uniqueTrcOracleRulings.all (fun r => r.sets.any (· == "trc"))
+#guard
+  (uniqueOracleRulings.filter (fun r =>
+    r.sets.any (fun s => s == "hob" || s == "hoc") &&
+      r.sets.any (· == "msh"))).size == 7
+#guard
+  (uniqueOracleRulings.filter (fun r =>
+    r.sets.any (fun s => s == "hob" || s == "hoc") &&
+      r.sets.any (· == "fra"))).size == 6
+#guard
+  (uniqueOracleRulings.filter (fun r =>
+    r.sets.any (· == "msh") && r.sets.any (· == "fra"))).size == 7
+#guard
+  (uniqueOracleRulings.filter (fun r =>
+    r.sets.any (fun s => s == "hob" || s == "hoc") &&
+      r.sets.any (· == "trk"))).size == 19
+#guard
+  (uniqueOracleRulings.filter (fun r =>
+    r.sets.any (· == "msh") && r.sets.any (· == "trk"))).size == 14
+#guard
+  (uniqueOracleRulings.filter (fun r =>
+    r.sets.any (· == "fra") && r.sets.any (· == "trk"))).size == 2
+#guard
+  (uniqueOracleRulings.filter (fun r =>
+    r.sets.any (· == "frc") && r.sets.any (· == "trk"))).size == 2
+#guard
+  (uniqueOracleRulings.filter (fun r =>
+    r.sets.any (fun s => s == "hob" || s == "hoc") &&
+      r.sets.any (· == "trc"))).size == 32
+#guard
+  (uniqueOracleRulings.filter (fun r =>
+    r.sets.any (· == "msh") && r.sets.any (· == "trc"))).size == 10
+#guard
+  (uniqueOracleRulings.filter (fun r =>
+    r.sets.any (· == "fra") && r.sets.any (· == "trc"))).size == 10
+#guard
+  (uniqueOracleRulings.filter (fun r =>
+    r.sets.any (· == "frc") && r.sets.any (· == "trc"))).size == 40
+#guard
+  (uniqueOracleRulings.filter (fun r =>
+    r.sets.any (· == "trk") && r.sets.any (· == "trc"))).size == 47
+#guard (uniqueFraOracleRulings.filter (fun r => r.id ≥ 729)).size == 165
+#guard (uniqueTrkOracleRulings.filter (fun r => r.id ≥ 1058)).size == 272
+#guard (uniqueTrcOracleRulings.filter (fun r => r.id ≥ 1330)).size == 365
+
+end Mtg.Engine.Tests.OracleDataGuards

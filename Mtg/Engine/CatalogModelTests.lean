@@ -1,5 +1,9 @@
+import Mtg.Engine.Catalog.Hobbit
+import Mtg.Engine.Catalog.HobbitEternal
+import Mtg.Engine.Catalog.MarvelSuperHeroes
+import Mtg.Engine.Catalog.RealityFracture
 import Mtg.Engine.Tests.Builders
-import Mtg.Engine.FraOracleTests8
+import Mtg.Engine.Tests.Common
 
 /-!
 # Catalog cards: abilities that used to have no effect

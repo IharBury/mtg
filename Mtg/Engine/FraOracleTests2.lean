@@ -1,13 +1,11 @@
 import Mtg.Engine.Catalog
 import Mtg.Engine.Catalog.HobbitEternal
 import Mtg.Engine.Catalog.RealityFracture
-import Mtg.Engine.FraOracleTests
+import Mtg.Engine.FraOracleTests3
 import Mtg.Engine.Game
 import Mtg.Engine.OracleData
-import Mtg.Engine.Tests.Abilities
-import Mtg.Engine.Tests.Auras
-import Mtg.Engine.Tests.Helpers
-import Mtg.Engine.Tests.Turns
+import Mtg.Engine.Tests.Builders
+import Mtg.Engine.Tests.Common
 
 /-!
 # Engine behavior for Reality Fracture (FRA) judge rulings (part 2)
@@ -23,17 +21,6 @@ namespace Mtg.Engine.FraRulingTests
 open Mtg.Engine
 open Mtg.Engine.Catalog
 open Mtg.Engine.Tests
-
-/-- The object named `name` in `p`'s graveyard. -/
-def graveyardCard (g : Game) (p : PlayerId) (name : String) : GameObject :=
-  match (g.player p).graveyard.find? (fun id => (g.object! id).name == name) with
-  | some id => g.object! id
-  | none => panic! s!"expected {name} in the graveyard"
-
-/-- Pass priority until the stack is empty, resolving each object. -/
-def resolveStack (g : Game) : Nat → Game
-  | 0 => g
-  | n + 1 => if g.stack.isEmpty && g.pending == .none then g else resolveStack (applyIdle g) n
 
 /-!
 ## Flashback (rulings 32, 33, 37, 752–754)
@@ -170,22 +157,6 @@ X as 0, so Guiding Hydra returns tapped even if a value was chosen for X. -/
 /-!
 ## Life gain triggers (rulings 761 / 762 / 876 / 877)
 -/
-
-/-- Grant lifelink until end of turn so the creature's combat damage gains life. -/
-def withLifelink (g : Game) (name : String) : Game :=
-  let o := namedPermanent g name
-  g.createEffect (.keywordsUntilEot o.id #[Keyword.lifelink])
-
-/-- Attack with every creature named in `names` and let combat damage happen,
-optionally blocked by `blockers` (blocker name, attacker name). -/
-def attackWith (g : Game) (names : Array String)
-    (blockers : Array (String × String) := #[]) : Game :=
-  let g := passBoth (skipTo g .beginningOfCombat 80)
-  let g := mustApply g ⟨0⟩ (.declareAttackers (names.map (fun n => (namedPermanent g n).id)))
-  let g := passBoth g
-  let g := mustApply g ⟨1⟩ (.declareBlockers (blockers.map (fun (b, a) =>
-    ((namedPermanent g b).id, (namedPermanent g a).id))))
-  passBoth g
 
 /-- Ruling 761: two creatures with lifelink dealing combat damage at once are
 two life-gain events, so Unflinching Hortimancer triggers twice. -/
@@ -424,10 +395,6 @@ Jace, Reality Sculptor has 5, so 1 is excess. -/
 /-!
 ## Lands that enter tapped (rulings 808 / 809)
 -/
-
-def playLandNamed (g : Game) (card : CardDef) : Game :=
-  let g := addToHand g card ⟨0⟩
-  mustApply g ⟨0⟩ (.playLand (handCardNamed g ⟨0⟩ card.name).id)
 
 /- Dedicated Commons enters tapped unless you control a planeswalker. -/
 #guard (namedPermanent (playLandNamed afterDraw dedicatedCommons) "Dedicated Commons").status.tapped

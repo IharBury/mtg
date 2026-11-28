@@ -463,29 +463,5 @@ def expandAll (ks : Array KeywordAbility) : ExpandedKeyword :=
 end KeywordAbility
 
 -- Compile-time CR 702.1 expansion guards.
-#guard (KeywordAbility.expand (.morph (CostSpec.ofMana { symbols := #[.generic 2, .colored .blue] }))).alternativeCosts[0]!.cost ==
-  CostSpec.ofGeneric 3
-#guard (KeywordAbility.expand (.morph (CostSpec.ofMana { symbols := #[.generic 2, .colored .blue] }))).alternativeCosts[0]!.faceDown == true
-#guard (KeywordAbility.expand (.morph (CostSpec.ofMana { symbols := #[.generic 2, .colored .blue] }))).specialActions ==
-  #[.turnFaceUp (CostSpec.ofMana { symbols := #[.generic 2, .colored .blue] })]
-#guard (KeywordAbility.expand (.morph (CostSpec.ofGeneric 2))).activatedAbilities.isEmpty
-#guard (KeywordAbility.expand Keyword.decayed).hasCantBlock == true
-#guard (KeywordAbility.expand Keyword.decayed).triggeredAbilities.size == 1
-#guard (KeywordAbility.expand Keyword.changeling).hasChangelingCda == true
-#guard (KeywordAbility.expand (.impending 4 (CostSpec.ofGeneric 2))).triggeredAbilities[0]!.interveningIf?.isSome
-#guard (KeywordAbility.expand (.impending 4 (CostSpec.ofGeneric 2))).staticAbilities.size == 2
-#guard (KeywordAbility.expand (.gift .treasure)).triggeredAbilities[0]!.interveningIf? ==
-  some (.castPred (.giftPromised .this))
-#guard (KeywordAbility.expand (.gift .treasure)).spellInstructions.size == 1
-#guard (KeywordAbility.expand (.crew 3)).activatedAbilities.size == 1
-#guard (KeywordAbility.expand (.simple .station)).activatedAbilities.size == 1
-#guard (KeywordAbility.expand (.flashback (CostSpec.ofGeneric 2))).staticAbilities ==
-  #[.replacement (some (.castPred (.castFrom .graveyard .this))) .exileOnLeaveStack]
-#guard (KeywordAbility.expand (.beamMeUp (CostSpec.ofGeneric 2))).alternativeCosts[0]!.fromZones == #[.graveyard]
-#guard (KeywordAbility.expand (.beamMeUp (CostSpec.ofGeneric 2))).staticAbilities ==
-  #[.replacement (some (.castPred (.beamMeUpPaid .this))) .exileOnLeaveStack]
-#guard (KeywordAbility.expand (.sneak (CostSpec.ofGeneric 1))).alternativeCosts[0]!.condition? ==
-  some (.duringStep .declareBlockers)
-#guard (KeywordAbility.expandAll #[.ward (CostSpec.ofGeneric 2), .ward CostSpec.discardCard]).triggeredAbilities.size == 2
 
 end Mtg.Engine

@@ -124,6 +124,4 @@ def start (cfg : StartConfig) : Except String Game :=
 
 end Start
 
-#guard Format.constructed.minDeckSize == 60
-
 end Mtg.Engine

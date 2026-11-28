@@ -1,3 +1,5 @@
+import Mtg.Engine.Tests.Common
+import Mtg.Engine.Tests.DemoFixtures
 import Mtg.Engine.Tests.Helpers
 import Mtg.Engine.Tests.CardText
 import Mtg.Engine.Tests.Turns
@@ -20,7 +22,6 @@ import Mtg.Engine.Tests.Targets
 import Mtg.Engine.Tests.Effects
 import Mtg.Engine.Tests.Leaving
 import Mtg.Engine.Tests.Marvel
-import Mtg.Engine.Tests.CatalogSmoke
 import Mtg.Engine.Tests.RealityFracture
 import Mtg.Engine.Tests.RealityFractureCommander
 import Mtg.Engine.Tests.ParseOracle

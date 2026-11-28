@@ -1,4 +1,4 @@
-import Mtg.Engine.Tests.Events.Base
+import Mtg.Engine.Tests.Events.Common
 
 namespace Mtg.Engine.EventTests
 
@@ -15,19 +15,13 @@ runtime continuation-ordering fixes (`becomeCast`, `completeTurnFaceUp`, `wrapOu
 `probeRestorePendingCore` & `stepCanReverseProposal` leaves, and concede `.chooseReplacement` draining -/
 section Phase55Item1EventAlignment
 
-private def mustHold55i1 (label : String) (ok : Bool) : Bool :=
-  if ok then true else panic! s!"Phase55Item1EventAlignment failed: {label}"
-
-private def replayOk55i1 (gs : Array Game) : Bool :=
-  gs.all (fun g => Game.replayEvents g.events == g && allRulesEventsClassified g)
-
 #guard
   let p0 : PlayerId := ⟨0⟩
   let p1 : PlayerId := ⟨1⟩
   let p2 : PlayerId := ⟨2⟩
   let p3 : PlayerId := ⟨3⟩
   let g4 :=
-    (afterDraw.change (.addPlayer { id := p2, name := "Liliana" })).change
+    (miniAfterDraw.change (.addPlayer { id := p2, name := "Liliana" })).change
       (.addPlayer { id := p3, name := "Jace" })
   let zeroInstDef : CardDef := {
     name := "P55i1 ZeroInst"
@@ -198,19 +192,19 @@ private def replayOk55i1 (gs : Array Game) : Bool :=
   let postCastNonSettleOk :=
     !gRepNonSettle.continuationSettlesControlFlow false (.finishPostCast p0 false true false)
 
-  mustHold55i1 "1a_seqEventHelpers" seqEventHelpersOk &&
-  mustHold55i1 "1a_seqOpenRep" seqOpenRepOk &&
-  mustHold55i1 "1a_seqReversalThreading" seqReversalThreadingOk &&
-  mustHold55i1 "1a_postDrainPrio" postDrainPrioOk &&
-  mustHold55i1 "1a_putBottom" putBottomOk &&
-  mustHold55i1 "1b_freshLegendPreserved" freshLegendPreservedOk &&
-  mustHold55i1 "1b_receivePriorityParity" receivePriorityParityOk &&
-  mustHold55i1 "1b_manaProbes" manaProbesOk &&
-  mustHold55i1 "1b_trickProbe" trickProbeOk &&
-  mustHold55i1 "1b_concedeLegendStops" concedeLegendStopsOk &&
-  mustHold55i1 "1b_postCastNonSettle" postCastNonSettleOk &&
-  mustHold55i1 "1.replay"
-    (replayOk55i1 #[gSeqRevP3Run, gSeqRevFcRun, gPostDrainPrio1, gBot1, gRecvOuterRun, gTrickRun])
+  mustHold "1a_seqEventHelpers" seqEventHelpersOk &&
+  mustHold "1a_seqOpenRep" seqOpenRepOk &&
+  mustHold "1a_seqReversalThreading" seqReversalThreadingOk &&
+  mustHold "1a_postDrainPrio" postDrainPrioOk &&
+  mustHold "1a_putBottom" putBottomOk &&
+  mustHold "1b_freshLegendPreserved" freshLegendPreservedOk &&
+  mustHold "1b_receivePriorityParity" receivePriorityParityOk &&
+  mustHold "1b_manaProbes" manaProbesOk &&
+  mustHold "1b_trickProbe" trickProbeOk &&
+  mustHold "1b_concedeLegendStops" concedeLegendStopsOk &&
+  mustHold "1b_postCastNonSettle" postCastNonSettleOk &&
+  mustHold "1.replay"
+    (replayOk #[gSeqRevP3Run, gSeqRevFcRun, gPostDrainPrio1, gBot1, gRecvOuterRun, gTrickRun])
 
 end Phase55Item1EventAlignment
 
@@ -221,19 +215,13 @@ ordering, multi-move / SBA / turn `deferPlayFromExileLogs` threading, and `.cont
 reconciliation in `restoreControlUntilSourceLeaves` / `expireWhileSourceEffects` / `expireEffectById` -/
 section Phase55Item2EventAlignment
 
-private def mustHold55i2 (label : String) (ok : Bool) : Bool :=
-  if ok then true else panic! s!"Phase55Item2EventAlignment failed: {label}"
-
-private def replayOk55i2 (gs : Array Game) : Bool :=
-  gs.all (fun g => Game.replayEvents g.events == g && allRulesEventsClassified g)
-
 #guard
   let p0 : PlayerId := ⟨0⟩
   let p1 : PlayerId := ⟨1⟩
   let p2 : PlayerId := ⟨2⟩
   let p3 : PlayerId := ⟨3⟩
   let g4 :=
-    (afterDraw.change (.addPlayer { id := p2, name := "Liliana" })).change
+    (miniAfterDraw.change (.addPlayer { id := p2, name := "Liliana" })).change
       (.addPlayer { id := p3, name := "Jace" })
 
   -- 2a(i). `hasPlayFromExileLoggedInSlice` via `emitExpiredPlayFromExileLogs`:
@@ -359,13 +347,13 @@ private def replayOk55i2 (gs : Array Game) : Bool :=
     gRing2.controlledBy (gRing2.object! ringBearId) p0 &&
     (gRing2.player p1).ringBearerId == none
 
-  mustHold55i2 "2a_hasPlayFromExileLoggedDedup" hasLoggedDedupOk &&
-  mustHold55i2 "2a_emitPrePrioPlacement" emitPrePrioOk &&
-  mustHold55i2 "2a_finishConcedeSbaLoserLog" conSbaLogOk &&
-  mustHold55i2 "2b_restoreControlReturnLogOrder" restoreControlOrderOk &&
-  mustHold55i2 "2b_expireEffectByIdControlReconcile" expireControlRingOk &&
-  mustHold55i2 "2.replay"
-    (replayOk55i2 #[gExGrp4, gExReact2, gEmitDeferred, gConSbaDone, gCtrlOrd2, gRing2])
+  mustHold "2a_hasPlayFromExileLoggedDedup" hasLoggedDedupOk &&
+  mustHold "2a_emitPrePrioPlacement" emitPrePrioOk &&
+  mustHold "2a_finishConcedeSbaLoserLog" conSbaLogOk &&
+  mustHold "2b_restoreControlReturnLogOrder" restoreControlOrderOk &&
+  mustHold "2b_expireEffectByIdControlReconcile" expireControlRingOk &&
+  mustHold "2.replay"
+    (replayOk #[gExGrp4, gExReact2, gEmitDeferred, gConSbaDone, gCtrlOrd2, gRing2])
 
 end Phase55Item2EventAlignment
 
@@ -376,16 +364,10 @@ player damage & concrete Layer-6 resolution, Layer-7 `liveObjectHasExtraKeyword`
 MDFC/prepare & `coreSorceryTimingOk`, and copied-spell target LKI -/
 section Phase55Item3EventAlignment
 
-private def mustHold55i3 (label : String) (ok : Bool) : Bool :=
-  if ok then true else panic! s!"Phase55Item3EventAlignment failed: {label}"
-
-private def replayOk55i3 (gs : Array Game) : Bool :=
-  gs.all (fun g => Game.replayEvents g.events == g && allRulesEventsClassified g)
-
 #guard
   let p0 : PlayerId := ⟨0⟩
   let p1 : PlayerId := ⟨1⟩
-  let g0 := afterDraw
+  let g0 := miniAfterDraw
 
   -- 3a(i). `Core.evalTriggerCond` checks `o.isLkiSnapshot` first & preserves `wasPreparedAtDeparture`,
   --        and `EvalExpr.viewHasDesignation` handles `.lki _ / .prepared`:
@@ -584,17 +566,17 @@ private def replayOk55i3 (gs : Array Game) : Bool :=
     ((EvalExpr.evalObjects gCopyGone { controller := p0, sourceId := some copyId } (.targetsOf .this)).map (·.id?)) ==
       #[some tgtBearId]
 
-  mustHold55i3 "3a_evalTriggerCondAndViewHasDesignation" evalTrigAndDesigOk &&
-  mustHold55i3 "3a_protBlockAndPlayerDmg" protBlockAndPlayerDmgOk &&
-  mustHold55i3 "3a_concreteL6Prot" concreteL6ProtOk &&
-  mustHold55i3 "3a_layer7KwParity" layer7KwOk &&
-  mustHold55i3 "3a_ceasedToExistLeftBf" ceasedToExistLeftBfOk &&
-  mustHold55i3 "3b_cdaColorAndSpellFaceView" cdaColorOk &&
-  mustHold55i3 "3b_oppOwnFallback" oppOwnFallbackOk &&
-  mustHold55i3 "3b_mdfcActualPrintedManaCost" mdfcPrintedOk &&
-  mustHold55i3 "3b_copyTargetsLki" copyTargetsLkiOk &&
-  mustHold55i3 "3.replay"
-    (replayOk55i3 #[gPrepLeft, gPlayerProtDmg, gL6Prot2, gCease1, gCopyGone])
+  mustHold "3a_evalTriggerCondAndViewHasDesignation" evalTrigAndDesigOk &&
+  mustHold "3a_protBlockAndPlayerDmg" protBlockAndPlayerDmgOk &&
+  mustHold "3a_concreteL6Prot" concreteL6ProtOk &&
+  mustHold "3a_layer7KwParity" layer7KwOk &&
+  mustHold "3a_ceasedToExistLeftBf" ceasedToExistLeftBfOk &&
+  mustHold "3b_cdaColorAndSpellFaceView" cdaColorOk &&
+  mustHold "3b_oppOwnFallback" oppOwnFallbackOk &&
+  mustHold "3b_mdfcActualPrintedManaCost" mdfcPrintedOk &&
+  mustHold "3b_copyTargetsLki" copyTargetsLkiOk &&
+  mustHold "3.replay"
+    (replayOk #[gPrepLeft, gPlayerProtDmg, gL6Prot2, gCease1, gCopyGone])
 
 end Phase55Item3EventAlignment
 
@@ -602,16 +584,10 @@ end Phase55Item3EventAlignment
 (discard deadlocks, CR 111.8 bypasses, infinite hand/graveyard mana, hand Behold, put-from-hand) -/
 section Phase55Item4EventAlignment
 
-private def mustHold55i4 (label : String) (ok : Bool) : Bool :=
-  if ok then true else panic! s!"Phase55Item4EventAlignment failed: {label}"
-
-private def replayOk55i4 (gs : Array Game) : Bool :=
-  gs.all (fun g => Game.replayEvents g.events == g && allRulesEventsClassified g)
-
 #guard
   let p0 : PlayerId := ⟨0⟩
   let p1 : PlayerId := ⟨1⟩
-  let g0 := emptyHand (emptyHand afterDraw p0) p1
+  let g0 := emptyHand (emptyHand miniAfterDraw p0) p1
 
   -- Create a bounced token in `p0`'s hand (awaiting CR 704.5d SBA) and a dead token in `p0`'s graveyard:
   let tokDef : CardDef := {
@@ -682,11 +658,11 @@ private def replayOk55i4 (gs : Array Game) : Bool :=
     gBeholdReal.canPayAnnouncedAdditional p0 (gBeholdReal.object! beholdSpellId) (gBeholdReal.player p0).manaPool &&
     gBeholdReal.canPayAnnouncedAdditionalFromSources p0 (gBeholdReal.object! beholdSpellId)
 
-  mustHold55i4 "4a_discardTokenGuards" discardTokenGuardsOk &&
-  mustHold55i4 "4a_manaAbilityTokenGuards" manaAbilityTokenGuardsOk &&
-  mustHold55i4 "4a_beholdTokenGuard" beholdTokenGuardOk &&
-  mustHold55i4 "4.replay"
-    (replayOk55i4 #[gBeginDisc, gRecruit, gMayDiscDraw, gDiscAll, gDiscFromHand])
+  mustHold "4a_discardTokenGuards" discardTokenGuardsOk &&
+  mustHold "4a_manaAbilityTokenGuards" manaAbilityTokenGuardsOk &&
+  mustHold "4a_beholdTokenGuard" beholdTokenGuardOk &&
+  mustHold "4.replay"
+    (replayOk #[gBeginDisc, gRecruit, gMayDiscDraw, gDiscAll, gDiscFromHand])
 
 end Phase55Item4EventAlignment
 

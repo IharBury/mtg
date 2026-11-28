@@ -1,7 +1,5 @@
-import Mtg.Engine.Tests.Helpers
-import Mtg.Engine.Catalog.MarvelSuperHeroes
+import Mtg.Engine.Tests.Common
 import Mtg.Engine.Catalog.RealityFracture
-import Mtg.Engine.Catalog.RealityFractureCommander
 
 /-!
 # Stratified `StaticAbility` Runtime Tests (CR 604 / 613 / 614–616)

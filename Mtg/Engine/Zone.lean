@@ -98,10 +98,6 @@ def englishName : Zone → String
 instance : ToString Zone where
   toString := englishName
 
-#guard (Zone.hand ⟨0⟩).isHidden
-#guard Zone.battlefield.isPublic
-#guard !(Zone.stack.isOwned)
-
 end Zone
 
 end Mtg.Engine

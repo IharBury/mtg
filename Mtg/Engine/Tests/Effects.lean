@@ -2,11 +2,9 @@ import Mtg.Engine.Agent
 import Mtg.Engine.Catalog
 import Mtg.Engine.Catalog.Hobbit
 import Mtg.Engine.Catalog.HobbitEternal
-import Mtg.Engine.Catalog.MarvelSuperHeroes
 import Mtg.Engine.Game
-import Mtg.Engine.Tests.Helpers
-import Mtg.Engine.Tests.Turns
-import Mtg.Engine.Tests.Auras
+import Mtg.Engine.Tests.Builders
+import Mtg.Engine.Tests.Common
 
 /-!
 # Tokens, sequenced resolution effects, and Sagas.
@@ -16,6 +14,7 @@ namespace Mtg.Engine.Tests
 
 open Mtg.Engine
 open Mtg.Engine.Catalog
+open Mtg.Engine.Tests.Idle
 
 /-- Dual lands enter tapped when played (CR 110.5b exception). -/
 def hallsInHand : Game :=
@@ -1019,19 +1018,6 @@ def enterSaga (g : Game) (card : CardDef) : Game :=
   let (g, obj) := g.allocObject card ⟨0⟩ (.outside ⟨0⟩) none
   let (g, newId) := g.putOntoBattlefield obj.id ⟨0⟩ (summoningSick := false)
   g.afterPermanentEnters (g.object! newId) |>.receivePriority ⟨0⟩
-
-/-- Apply idle actions until the stack is empty and no choice is pending. -/
-def settle (g : Game) : Nat → Game
-  | 0 => panic! "settle fuel exhausted"
-  | n + 1 =>
-    if g.over then g
-    else if g.stack.isEmpty && g.pending == .none && !g.hasWaitingTriggers then g
-    else settle (applyIdle g) n
-
-/-- Add one lore counter to the named Saga and resolve the resulting chapter. -/
-def addSagaLore (g : Game) (name : String) : Game :=
-  let g := g.addOneLoreCounter (namedPermanent g name)
-  settle (g.receivePriority ⟨0⟩) 24
 
 def burnChapterI : Game :=
   let g := addPermanent afterDraw grayOgre ⟨1⟩ ⟨1⟩

@@ -1,11 +1,11 @@
 import Mtg.Engine.Catalog
 import Mtg.Engine.Catalog.RealityFracture
+import Mtg.Engine.FraOracleTests3
 import Mtg.Engine.Game
 import Mtg.Engine.OracleData
-import Mtg.Engine.Tests.Auras
-import Mtg.Engine.Tests.Helpers
+import Mtg.Engine.Tests.Builders
+import Mtg.Engine.Tests.Common
 import Mtg.Engine.Tests.RealityFracture
-import Mtg.Engine.Tests.Turns
 
 /-!
 # Engine behavior for Reality Fracture (FRA) judge rulings
@@ -25,38 +25,8 @@ open Mtg.Engine
 open Mtg.Engine.Catalog
 open Mtg.Engine.Tests
 
-/-- Look up a unique judge ruling by 1-based id in `uniqueOracleRulings`. -/
-def fraRuling (id : Nat) : OracleRuling :=
-  uniqueOracleRulings[id - 1]!
-
 #guard uniqueFraOracleRulingCount == 178
 #guard uniqueFraOracleRulings.all (fun r => (fraRuling r.id).id == r.id)
-
-/-- Put `card` onto the battlefield under `p`'s control as if it entered,
-so it gets loyalty counters and enters prepared. -/
-def enterPermanent (g : Game) (card : CardDef) (p : PlayerId) : Game :=
-  let (g, obj) := g.allocObject card p (.outside p) none
-  let (g, newId) := g.putOntoBattlefield obj.id p (summoningSick := false)
-  if let .chooseReplacement .. := g.pending then
-    g.chainPendingReplacement (.afterLastPermanentEnters (some obj.id) false)
-  else
-    g.afterPermanentEnters (g.object! newId)
-
-/-- The first Jace planeswalker token `p` controls. -/
-def jaceTokenOf (g : Game) (p : PlayerId := ⟨0⟩) : GameObject :=
-  match (g.jacePlaneswalkerTokens p)[0]? with
-  | some o => o
-  | none => panic! "expected a Jace planeswalker token"
-
-/-- True when applying `a` is rejected and the error mentions `needle`. -/
-def rejects (g : Game) (p : PlayerId) (a : Action) (needle : String) : Bool :=
-  match g.apply p a with
-  | .error e => mentions e needle
-  | .ok _ => false
-
-/-- True when `name` has a copy in exile that may be cast. -/
-def exiledCopies (g : Game) (name : String) : Array GameObject :=
-  g.objects.filter (fun o => o.zone == .exile && o.name == name)
 
 /-!
 ## Planeswalker loyalty (CR 306.5b / 606 / 704.5i / 120.3c)

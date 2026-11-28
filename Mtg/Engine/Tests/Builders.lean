@@ -8,5 +8,5 @@ import Mtg.Engine.Tests.Builders.TriggeredAbility
 
 Convenience re-export of the named `Effect.*` and `TriggeredAbility.*` builder
 tables used by catalog `#guard` assertions and engine test suites, kept outside
-the precompiled `Mtg.Engine.Card` library.
+the precompiled `Mtg.Engine.CardModel` library.
 -/

@@ -2412,10 +2412,6 @@ def titaniaRuggedRumbler : CardDef :=
     "Ward—Discard a card or pay {2}. (Whenever this creature becomes the target of a spell or ability an opponent controls, counter it unless that player discards a card or pays {2}.)",
   ]
 
-#guard titaniaRuggedRumbler.additionalCosts == #[AdditionalCostSpec.mandatory (CostSpec.discardCardOrPayGeneric 2)]
-#guard titaniaRuggedRumbler.wardCosts == #[CostSpec.discardCardOrPayGeneric 2]
-#guard titaniaRuggedRumbler.announcesAdditionalCost
-
 def uSAgentJohnWalker : CardDef :=
   fromOracle [
     "U.S.Agent, John Walker",
@@ -3092,7 +3088,5 @@ and the five basic lands printed in the set. -/
     mountain,
     forest
   ]
-
-#guard mshCards.size >= 281 && mshCards.all (fun c => c.name != "")
 
 end Mtg.Engine.Catalog

@@ -1,7 +1,7 @@
+import Mtg.Engine.Catalog.Hobbit
 import Mtg.Engine.Catalog.StarTrek
 import Mtg.Engine.Game
-import Mtg.Engine.Tests.Auras
-import Mtg.Engine.Tests.Helpers
+import Mtg.Engine.Tests.Common
 
 /-!
 # Star Trek (TRK)

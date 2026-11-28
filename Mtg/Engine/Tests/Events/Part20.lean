@@ -1,4 +1,5 @@
-import Mtg.Engine.Tests.Events.Base
+import Mtg.Engine.Tests.Builders
+import Mtg.Engine.Tests.Events.Common
 
 namespace Mtg.Engine.EventTests
 
@@ -9,19 +10,13 @@ open Mtg.Engine.Tests
 
 section Phase54Item1EventAlignment
 
-private def mustHold54i1 (label : String) (ok : Bool) : Bool :=
-  if ok then true else panic! s!"Phase54Item1EventAlignment failed: {label}"
-
-private def replayOk54i1 (gs : Array Game) : Bool :=
-  gs.all (fun g => Game.replayEvents g.events == g && allRulesEventsClassified g)
-
 #guard
   let p0 : PlayerId := ⟨0⟩
   let p1 : PlayerId := ⟨1⟩
   let p2 : PlayerId := ⟨2⟩
   let p3 : PlayerId := ⟨3⟩
   let g4 :=
-    (afterDraw.change (.addPlayer { id := p2, name := "Liliana" })).change
+    (miniAfterDraw.change (.addPlayer { id := p2, name := "Liliana" })).change
       (.addPlayer { id := p3, name := "Jace" })
   let zeroInstDef : CardDef := {
     name := "P54i1 ZeroInst"
@@ -239,7 +234,7 @@ private def replayOk54i1 (gs : Array Game) : Bool :=
   let prManaSeq : PendingReplacement := .seq prManaIdle (.receivePriority p2)
 
   let item1aOk :=
-    mustHold54i1 "1a_finishPostCastNoGrantDelegates"
+    mustHold "1a_finishPostCastNoGrantDelegates"
       (gPcIdle0.anyContinuationGrantsPriority &&
        gPcIdle0.hasImplicitPriorityContinuation &&
        gPcIdle0.hasImplicitPendingPriorityContinuation &&
@@ -250,7 +245,7 @@ private def replayOk54i1 (gs : Array Game) : Bool :=
        gPcPromptRep.hasImplicitPendingPriorityContinuation &&
        gPcPromptRecv.pendingPriority == some p2 &&
        gPcPromptFinish.pendingPriority == some p2) &&
-    mustHold54i1 "1a_finishAndGrantPostDrainPromptAndImplicitLeaves"
+    mustHold "1a_finishAndGrantPostDrainPromptAndImplicitLeaves"
       (gDiscPromptRun.pending == .chooseDiscardCard p0 #[] &&
        gDiscPromptRun.pendingPriority == some p2 &&
        gRecruitPromptRun.pending == .recruitDiscard p0 &&
@@ -261,7 +256,7 @@ private def replayOk54i1 (gs : Array Game) : Bool :=
        gShufPrompt.hasImplicitPendingPriorityContinuation &&
        gRestorePromptRep.hasImplicitPendingPriorityContinuation &&
        gFcPromptImplicit.hasImplicitPendingPriorityContinuation) &&
-    mustHold54i1 "1a_resCastReversalAndStaleExplicitGrant"
+    mustHold "1a_resCastReversalAndStaleExplicitGrant"
       (gResRev2.continuationGrantsPriority false (.finishProposedSpellCosts .finalize true false false) &&
        gResRev2.priorityRecipientOfContinuation? false (.finishProposedSpellCosts .finalize true false false) == none &&
        gResRev2.firstPriorityGrantRecipient? false (.finishProposedSpellCosts .finalize true false false) == some none &&
@@ -269,34 +264,34 @@ private def replayOk54i1 (gs : Array Game) : Bool :=
        gResOrphan.priorityRecipientOfContinuation? false .finishResolutionChoice == none &&
        gResOrphan.firstPriorityGrantRecipient? false .finishResolutionChoice == some none &&
        gStaleExp0.priorityRecipientOfContinuation? false .finishResolutionChoice == some p2) &&
-    mustHold54i1 "1a_loyaltyOuterOrderingAndSentinel"
+    mustHold "1a_loyaltyOuterOrderingAndSentinel"
       (gLoyOuter1.pendingReplacement == gLoyOuter0.pendingReplacement &&
        noNextObjLeak)
 
   let item1bOk :=
-    mustHold54i1 "1b_finishProposedSpellCostsSneakAndHadOuterRev"
+    mustHold "1b_finishProposedSpellCostsSneakAndHadOuterRev"
       ((match gSnkLegRun.pending with | .chooseLegend q _ _ => q == p0 | _ => false) &&
        !gSnkLeg0.continuationGrantsPriority false (.finishProposedSpellCosts .sneak true false false) &&
        gSnkLeg0.continuationSettlesControlFlow false (.finishProposedSpellCosts .sneak true false false) &&
        gHadOuterRev0.continuationGrantsPriority false seqHadOuterRev &&
        gHadOuterRev0.priorityRecipientOfContinuation? false seqHadOuterRev == some p0) &&
-    mustHold54i1 "1b_probeRestorePendingCorePoppedAndOpenedPending"
+    mustHold "1b_probeRestorePendingCorePoppedAndOpenedPending"
       (gRestRepSettles.continuationSettlesControlFlow false prRestRep &&
        !g4.continuationGrantsPriority false prSeqLivePrompt &&
        g4.priorityRecipientOfContinuation? false prSeqLivePrompt == none &&
        g4.firstPriorityGrantRecipient? false prSeqLivePrompt == none &&
        g4.continuationSettlesControlFlow false prSeqLivePrompt) &&
-    mustHold54i1 "1b_drainProbeNonPriorityLeaves"
+    mustHold "1b_drainProbeNonPriorityLeaves"
       (gDrainLethal0.priorityRecipientOfContinuation? false prDrainLeave == some p1 &&
        g4.priorityRecipientOfContinuation? false prDrainLogPfe == some p2 &&
        g4.priorityRecipientOfContinuation? false prDrainGain == some p2) &&
-    mustHold54i1 "1b_concedePlayersLoopMidAndFinishConcedeImplicit"
+    mustHold "1b_concedePlayersLoopMidAndFinishConcedeImplicit"
       (g4.continuationGrantsPriority false cplMidTrue &&
        g4.priorityRecipientOfContinuation? false cplMidTrue == some p2 &&
        g4.continuationGrantsPriority false fcImplicitNone &&
        g4.priorityRecipientOfContinuation? false fcImplicitNone == none &&
        g4.firstPriorityGrantRecipient? false fcImplicitNone == some none) &&
-    mustHold54i1 "1b_becomeCastWardAndManaAbilityProbes"
+    mustHold "1b_becomeCastWardAndManaAbilityProbes"
       (!gBcOpenRep.continuationGrantsPriority false prBcOpen &&
        gBcOpenRep.continuationSettlesControlFlow false prBcOpen &&
        !gWardWithProp.continuationGrantsPriority false .afterWardResolved &&
@@ -308,10 +303,10 @@ private def replayOk54i1 (gs : Array Game) : Bool :=
        !gManaStep0.continuationGrantsPriority false prManaInPrompt &&
        gManaStep0.priorityRecipientOfContinuation? false prManaSeq == some p2)
 
-  mustHold54i1 "1a" item1aOk &&
-  mustHold54i1 "1b" item1bOk &&
-  mustHold54i1 "1.replay"
-    (replayOk54i1 #[
+  mustHold "1a" item1aOk &&
+  mustHold "1b" item1bOk &&
+  mustHold "1.replay"
+    (replayOk #[
       gPcIdleRun, gPcIdleRecv, gPcPromptRecv, gPcPromptFinish,
       gDiscPromptRun, gRecruitPromptRun, gInflPromptRun, gLoyOuter1, gLoyNoSrc1, gSnkLegRun ])
 
@@ -319,19 +314,13 @@ end Phase54Item1EventAlignment
 
 section Phase54Item2EventAlignment
 
-private def mustHold54i2 (label : String) (ok : Bool) : Bool :=
-  if ok then true else panic! s!"Phase54Item2EventAlignment failed: {label}"
-
-private def replayOk54i2 (gs : Array Game) : Bool :=
-  gs.all (fun g => Game.replayEvents g.events == g && allRulesEventsClassified g)
-
 #guard
   let p0 : PlayerId := ⟨0⟩
   let p1 : PlayerId := ⟨1⟩
   let p2 : PlayerId := ⟨2⟩
   let p3 : PlayerId := ⟨3⟩
   let g4 :=
-    (afterDraw.change (.addPlayer { id := p2, name := "Liliana" })).change
+    (miniAfterDraw.change (.addPlayer { id := p2, name := "Liliana" })).change
       (.addPlayer { id := p3, name := "Jace" })
   let copy1Def : CardDef := { bear with name := "P54i2 CopyOne" }
   let copy2Def : CardDef := { bear with name := "P54i2 CopyTwo" }
@@ -488,49 +477,43 @@ private def replayOk54i2 (gs : Array Game) : Bool :=
   let g800c3 := g800c2.expireWhileSourceEffects c8SrcId (some testCause) (reconcileControl := true)
 
   let item2aOk :=
-    mustHold54i2 "2a_sameNameDistinctIdPlayFromExile"
+    mustHold "2a_sameNameDistinctIdPlayFromExile"
       (twinLogs1.size == 2 && twinLogs2.size == 2) &&
-    mustHold54i2 "2a_runEndControlExileLoopOuterPlayFromExile"
+    mustHold "2a_runEndControlExileLoopOuterPlayFromExile"
       (loopPfeLogs.size == 1 && (gLoopAfter.followMovedToZone? loopRelicId (· == .exile)).isSome &&
        (gLoopAfter.followMovedToZone? loopNullId (· == .exile)).isSome) &&
-    mustHold54i2 "2a_multiPlayerLeaveGamePlayFromExileDeferral"
+    mustHold "2a_multiPlayerLeaveGamePlayFromExileDeferral"
       (mpPfeLogs.size == 1 && (gMultiAfter.player p1).leftTheGame && (gMultiAfter.player p2).leftTheGame)
 
   let item2bOk :=
-    mustHold54i2 "2b_directPlusEmblemCopyCollapse"
+    mustHold "2b_directPlusEmblemCopyCollapse"
       (deCopyLogs.size == 1 && deCopyLogs.any (fun s => mentions s copy2Def.name) &&
        !deCopyLogs.any (fun s => mentions s copy1Def.name)) &&
-    mustHold54i2 "2b_whileInZonePlusWhileSourceCollapse"
+    mustHold "2b_whileInZonePlusWhileSourceCollapse"
       (wwsCopyLogs.size == 1 && wwsCopyLogs.any (fun s => mentions s copy2Def.name) &&
        !wwsCopyLogs.any (fun s => mentions s copy1Def.name) &&
        wwsCtrlLogs.size == 1) &&
-    mustHold54i2 "2b_restoreCopiesWhereInactiveGuard"
+    mustHold "2b_restoreCopiesWhereInactiveGuard"
       (inactCopyLogs.isEmpty) &&
-    mustHold54i2 "2b_multiTargetControlAndDirect8004cReconcile"
+    mustHold "2b_multiTargetControlAndDirect8004cReconcile"
       (mcCtrlLogs.size == 2 &&
        (g800c2.findObject? c8BearId).any (·.zone == .battlefield) &&
        (g800c3.followMovedToZone? c8BearId (· == .exile)).isSome)
 
-  mustHold54i2 "2a" item2aOk &&
-  mustHold54i2 "2b" item2bOk &&
-  mustHold54i2 "2.replay"
-    (replayOk54i2 #[gTwinExp2, gLoopAfter, gMultiAfter, gDirEmbAfter, gWwsAfter, gInactAfter, gMultiCtrlAfter, g800c3])
+  mustHold "2a" item2aOk &&
+  mustHold "2b" item2bOk &&
+  mustHold "2.replay"
+    (replayOk #[gTwinExp2, gLoopAfter, gMultiAfter, gDirEmbAfter, gWwsAfter, gInactAfter, gMultiCtrlAfter, g800c3])
 
 end Phase54Item2EventAlignment
 
 section Phase54Item3EventAlignment
 
-private def mustHold54i3 (label : String) (ok : Bool) : Bool :=
-  if ok then true else panic! s!"Phase54Item3EventAlignment failed: {label}"
-
-private def replayOk54i3 (gs : Array Game) : Bool :=
-  gs.all (fun g => Game.replayEvents g.events == g && allRulesEventsClassified g)
-
 #guard
   let p0 : PlayerId := ⟨0⟩
   let p1 : PlayerId := ⟨1⟩
   let p2 : PlayerId := ⟨2⟩
-  let g3 := afterDraw.change (.addPlayer { id := p2, name := "Liliana" })
+  let g3 := miniAfterDraw.change (.addPlayer { id := p2, name := "Liliana" })
 
   -- 3a(i). `Core.hasActiveCopy` (and sibling `copy*`) `isLkiSnapshot` guard:
   let gCopy0 := addPermanent g3 bear p0 p0
@@ -754,45 +737,39 @@ private def replayOk54i3 (gs : Array Game) : Bool :=
     gX2.evalTriggerCond p0 (some xLkiNone) none (.cmp .eq .chosenX (.const 0))
 
   let item3aOk :=
-    mustHold54i3 "3a_hasActiveCopyLkiGuard"
+    mustHold "3a_hasActiveCopyLkiGuard"
       (gCopyLive.hasActiveCopy liveObj &&
        !gCopyLive.hasActiveCopy preCopyLki &&
        !lkiResnap.isCopy &&
        !gCopyLive.evalTriggerCond p0 none (some preCopyLki) (.exists (.filter .triggerSubject .isCopy))) &&
-    mustHold54i3 "3a_protChosenStaticLayer6Parity"
+    mustHold "3a_protChosenStaticLayer6Parity"
       (!protUnchosenBear && !protUnchosenBearKw && !protCogKw &&
        protBearHas && protBearKw && !protCogHas && !protCogChosenKw &&
        !protBearStripped && !protBearStrippedKw) &&
-    mustHold54i3 "3a_lkiCombatWindowCeasedToExist" ceasedNotAlone &&
-    mustHold54i3 "3a_departedHostAttachedToLkiAndOwner"
+    mustHold "3a_lkiCombatWindowCeasedToExist" ceasedNotAlone &&
+    mustHold "3a_departedHostAttachedToLkiAndOwner"
       (evalEqPreUnattachInd && !evalEqOwnerMismatch && !coreEqOwnerMismatch)
 
   let item3bOk :=
-    mustHold54i3 "3b_offBattlefieldLayer4Cdas" offBfCdaOk &&
-    mustHold54i3 "3b_otherSpellsManaValueSelfExclusion" (evalOtherMv == 2 && coreOtherMvOk) &&
-    mustHold54i3 "3b_timingAllowsCastImpendingAndCoreSorceryAnyPlayer" timingImpOk &&
-    mustHold54i3 "3b_targetsLkiChosenXLkiAndZoneEndpoint"
+    mustHold "3b_offBattlefieldLayer4Cdas" offBfCdaOk &&
+    mustHold "3b_otherSpellsManaValueSelfExclusion" (evalOtherMv == 2 && coreOtherMvOk) &&
+    mustHold "3b_timingAllowsCastImpendingAndCoreSorceryAnyPlayer" timingImpOk &&
+    mustHold "3b_targetsLkiChosenXLkiAndZoneEndpoint"
       (coreTargetsLkiOk && xLkiGuardOk && epMatchesProt)
 
-  mustHold54i3 "3a" item3aOk &&
-  mustHold54i3 "3b" item3bOk &&
-  mustHold54i3 "3.replay"
-    (replayOk54i3 #[gCopyLive, gProtStripped, gProtDied, gCbtLeave, gEqDied, gOther4, gTgt3, gX2])
+  mustHold "3a" item3aOk &&
+  mustHold "3b" item3bOk &&
+  mustHold "3.replay"
+    (replayOk #[gCopyLive, gProtStripped, gProtDied, gCbtLeave, gEqDied, gOther4, gTgt3, gX2])
 
 end Phase54Item3EventAlignment
 
 section Phase54Item4EventAlignment
 
-private def mustHold54i4 (label : String) (ok : Bool) : Bool :=
-  if ok then true else panic! s!"Phase54Item4EventAlignment failed: {label}"
-
-private def replayOk54i4 (gs : Array Game) : Bool :=
-  gs.all (fun g => Game.replayEvents g.events == g && allRulesEventsClassified g)
-
 #guard
   let p0 : PlayerId := ⟨0⟩
   let p1 : PlayerId := ⟨1⟩
-  let gBase := emptyHand afterDraw p0
+  let gBase := emptyHand miniAfterDraw p0
 
   -- 4a(i). Bounced-token `sneakAttacker` non-card discard bug (CR 108.2b / 111.8):
   --        A bounced creature token in `.hand p0` is NOT a card and cannot be discarded:
@@ -900,17 +877,17 @@ private def replayOk54i4 (gs : Array Game) : Bool :=
     | .ok _ => false
 
   let item4Ok :=
-    mustHold54i4 "4a_tokDiscardIdsEmpty" tokDiscardIdsEmpty &&
-    mustHold54i4 "4a_tokDiscRejected" tokDiscRejected &&
-    mustHold54i4 "4a_tokNonPlainManaOk" tokNonPlainManaOk &&
-    mustHold54i4 "4a_snkTokNoFreeCast" snkTokNoFreeCast &&
-    mustHold54i4 "4a_validateFrontFaceCastSneakLinkedExileAndControlParity"
+    mustHold "4a_tokDiscardIdsEmpty" tokDiscardIdsEmpty &&
+    mustHold "4a_tokDiscRejected" tokDiscRejected &&
+    mustHold "4a_tokNonPlainManaOk" tokNonPlainManaOk &&
+    mustHold "4a_snkTokNoFreeCast" snkTokNoFreeCast &&
+    mustHold "4a_validateFrontFaceCastSneakLinkedExileAndControlParity"
       (gSnkLinkApplied.any (fun g => g.pending == .sacrificePermanent p0 (g.proposedSpell.get!.spellId)) &&
        snkCtrlRejected)
 
-  mustHold54i4 "4.all" item4Ok &&
-  mustHold54i4 "4.replay"
-    (replayOk54i4 (#[gTokInHand0, gSnkTok0, gSnkTokPrompt, gSnkTokRev, gSnkLink0, gSnkCtrl0] ++
+  mustHold "4.all" item4Ok &&
+  mustHold "4.replay"
+    (replayOk (#[gTokInHand0, gSnkTok0, gSnkTokPrompt, gSnkTokRev, gSnkLink0, gSnkCtrl0] ++
       (match gSnkLinkApplied with | some g => #[g] | none => #[])))
 
 end Phase54Item4EventAlignment

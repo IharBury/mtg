@@ -1,4 +1,5 @@
-import Mtg.Engine.Tests.Events.Base
+import Mtg.Engine.Tests.Builders
+import Mtg.Engine.Tests.Events.Common
 
 namespace Mtg.Engine.EventTests
 
@@ -9,19 +10,13 @@ open Mtg.Engine.Tests
 /-! ### Phase 36 Item 1: Live `Pending.chooseLegend` batch-pause preservation, non-rewind dismissed paused-batch flushing without closing live cost/mana batches, `chainRestoreAfterOpenBatch` ordering, and pending Pass-1 loser CR 800.4a departure before Pass 2 in `checkSBACountedWithLeavesCore` -/
 section Phase36Item1EventAlignment
 
-private def mustHold36i1 (label : String) (ok : Bool) : Bool :=
-  if ok then true else panic! s!"Phase36Item1EventAlignment failed: {label}"
-
-private def replayOk36i1 (gs : Array Game) : Bool :=
-  gs.all (fun g => Game.replayEvents g.events == g && allRulesEventsClassified g)
-
 #guard
   let p0 : PlayerId := ⟨0⟩
   let p1 : PlayerId := ⟨1⟩
   let p2 : PlayerId := ⟨2⟩
   let p3 : PlayerId := ⟨3⟩
   let g4 :=
-    (afterDraw.change (.addPlayer { id := p2, name := "Liliana" })).change
+    (miniAfterDraw.change (.addPlayer { id := p2, name := "Liliana" })).change
       (.addPlayer { id := p3, name := "Jace" })
 
   -- 1a. Live `Pending.chooseLegend` batch-pause preservation across unrelated departures
@@ -221,14 +216,14 @@ private def replayOk36i1 (gs : Array Game) : Bool :=
     (gLoserDone.findObject? p1DamagedBear.id).isNone &&
     !p1BearDiedToGy
 
-  mustHold36i1 "1a.legendBatchPreserved" legendBatchPreservedOk &&
-  mustHold36i1 "1a.multiConcedeLegendPause" multiConcedeLegendPauseOk &&
-  mustHold36i1 "1b.nonRewindFlush" nonRewindFlushOk &&
-  mustHold36i1 "1b.liveManaBatch" liveManaBatchOk &&
-  mustHold36i1 "1c.chainRestoreOrder" chainRestoreOrderOk &&
-  mustHold36i1 "1d.pendingLoserBeforePass2" pendingLoserBeforePass2Ok &&
-  mustHold36i1 "1.replay"
-    (replayOk36i1 #[gLegPaused, gLegAfterConcedeP1, gLegAfterP0, gLegAfterP2,
+  mustHold "1a.legendBatchPreserved" legendBatchPreservedOk &&
+  mustHold "1a.multiConcedeLegendPause" multiConcedeLegendPauseOk &&
+  mustHold "1b.nonRewindFlush" nonRewindFlushOk &&
+  mustHold "1b.liveManaBatch" liveManaBatchOk &&
+  mustHold "1c.chainRestoreOrder" chainRestoreOrderOk &&
+  mustHold "1d.pendingLoserBeforePass2" pendingLoserBeforePass2Ok &&
+  mustHold "1.replay"
+    (replayOk #[gLegPaused, gLegAfterConcedeP1, gLegAfterP0, gLegAfterP2,
       gP1P2LegPaused, gMultiConcedePaused, gMultiConcedeDone,
       gFlushAfterP3, gManaPaused, gManaDone, gChainDone, gLoserPaused, gLoserDone])
 
@@ -236,12 +231,6 @@ end Phase36Item1EventAlignment
 
 /-! ### Phase 36 Item 2: Continuation preservation, wrapper stripping, and checkpoint-replay batch handling across proposal rewinds -/
 section Phase36Item2EventAlignment
-
-private def mustHold36i2 (label : String) (ok : Bool) : Bool :=
-  if ok then true else panic! s!"Phase36Item2EventAlignment failed: {label}"
-
-private def replayOk36i2 (gs : Array Game) : Bool :=
-  gs.all (fun g => Game.replayEvents g.events == g && allRulesEventsClassified g)
 
 private def lifeGainsSince36i2 (g : Game) (startIdx : Nat) (p : PlayerId) : Array Nat :=
   (g.events.extract startIdx g.events.size).filterMap fun e =>
@@ -255,7 +244,7 @@ private def lifeGainsSince36i2 (g : Game) (startIdx : Nat) (p : PlayerId) : Arra
   let p2 : PlayerId := ⟨2⟩
   let p3 : PlayerId := ⟨3⟩
   let g4 :=
-    (afterDraw.change (.addPlayer { id := p2, name := "Liliana" })).change
+    (miniAfterDraw.change (.addPlayer { id := p2, name := "Liliana" })).change
       (.addPlayer { id := p3, name := "Jace" })
   let auraDef : CardDef := { name := "P36i2 Aura", types := #[.enchantment] }
   let gBase :=
@@ -633,18 +622,18 @@ private def lifeGainsSince36i2 (g : Game) (startIdx : Nat) (p : PlayerId) : Arra
     gLinkAllDone.proposedSpell.isNone &&
     (gLinkAllDone.permanentsOf p0).any (fun o => o.name == bear.name && o.status.plusOnePlusOne == 3)
 
-  mustHold36i2 "2a.dropCkptCompound" dropCkptCompoundOk &&
-  mustHold36i2 "2a.immediatePopOuter" immediatePopOuterOk &&
-  mustHold36i2 "2a.lifoMovedOrder" lifoMovedOrderOk &&
-  mustHold36i2 "2a.lifoUnmovedOrder" lifoUnmovedOrderOk &&
-  mustHold36i2 "2b.boundaryAndClear" boundaryAndClearOk &&
-  mustHold36i2 "2b.reverseOrResumePopped" reverseOrResumePoppedOk &&
-  mustHold36i2 "2b.reverseOrResumePoppedRepl" reverseOrResumePoppedReplOk &&
-  mustHold36i2 "2b.reverseOrResumePoppedLegend" reverseOrResumePoppedLegendOk &&
-  mustHold36i2 "2c.preDepManaReversed" preDepManaReversedOk &&
-  mustHold36i2 "2c.postReplayLinkedExile" postReplayLinkedExileOk &&
-  mustHold36i2 "2.replay"
-    (replayOk36i2 #[gCompRewound, gImmLeft, gLifoDrained, gUnmovedDone,
+  mustHold "2a.dropCkptCompound" dropCkptCompoundOk &&
+  mustHold "2a.immediatePopOuter" immediatePopOuterOk &&
+  mustHold "2a.lifoMovedOrder" lifoMovedOrderOk &&
+  mustHold "2a.lifoUnmovedOrder" lifoUnmovedOrderOk &&
+  mustHold "2b.boundaryAndClear" boundaryAndClearOk &&
+  mustHold "2b.reverseOrResumePopped" reverseOrResumePoppedOk &&
+  mustHold "2b.reverseOrResumePoppedRepl" reverseOrResumePoppedReplOk &&
+  mustHold "2b.reverseOrResumePoppedLegend" reverseOrResumePoppedLegendOk &&
+  mustHold "2c.preDepManaReversed" preDepManaReversedOk &&
+  mustHold "2c.postReplayLinkedExile" postReplayLinkedExileOk &&
+  mustHold "2.replay"
+    (replayOk #[gCompRewound, gImmLeft, gLifoDrained, gUnmovedDone,
       gBoundAfterP1, gBoundAfterP2Choice, gRevPopDone,
       gRrMid, gRrDone, gLegMid, gLegDone,
       gPreDepManaPaused, gPreDepAfterP3, gPreDepManaFinished, gPreDepAborted,
@@ -655,19 +644,13 @@ end Phase36Item2EventAlignment
 /-! ### Phase 36 Item 3: Post-departure proposal-prompt & `CastSpell.announceX` source payability and `.leftTheGame`-gated cascaded / prior-departed CR 800.4a / 800.4c control-loss handling -/
 section Phase36Item3EventAlignment
 
-private def mustHold36i3 (label : String) (ok : Bool) : Bool :=
-  if ok then true else panic! s!"Phase36Item3EventAlignment failed: {label}"
-
-private def replayOk36i3 (gs : Array Game) : Bool :=
-  gs.all (fun g => Game.replayEvents g.events == g && allRulesEventsClassified g)
-
 #guard
   let p0 : PlayerId := ⟨0⟩
   let p1 : PlayerId := ⟨1⟩
   let p2 : PlayerId := ⟨2⟩
   let p3 : PlayerId := ⟨3⟩
   let g4 :=
-    (afterDraw.change (.addPlayer { id := p2, name := "Liliana" })).change
+    (miniAfterDraw.change (.addPlayer { id := p2, name := "Liliana" })).change
       (.addPlayer { id := p3, name := "Jace" })
 
   -- 3a(i). Post-departure `.restorePending` reverses `.chooseX` when stolen duplicate legendary
@@ -821,12 +804,12 @@ private def replayOk36i3 (gs : Array Game) : Bool :=
     (gSimulAfterP1Only.findObject? p2StolenByP1.id).any (fun o =>
       o.isOnBattlefield && gSimulAfterP1Only.controllerOf o == some p2)
 
-  mustHold36i3 "3a.postDepPromptsAndAnnounceX" postDepPromptsAndAnnounceXOk &&
-  mustHold36i3 "3b.multiHopCascade" multiHopCascadeOk &&
-  mustHold36i3 "3b.priorDepartedExile" priorDepartedExileOk &&
-  mustHold36i3 "3b.simultaneousLoserIsolated" simultaneousLoserIsolatedOk &&
-  mustHold36i3 "3.replay"
-    (replayOk36i3 #[gPwConcedePaused, gPwKeepL2, gRestMana, gRestKicker, gSeqHalted,
+  mustHold "3a.postDepPromptsAndAnnounceX" postDepPromptsAndAnnounceXOk &&
+  mustHold "3b.multiHopCascade" multiHopCascadeOk &&
+  mustHold "3b.priorDepartedExile" priorDepartedExileOk &&
+  mustHold "3b.simultaneousLoserIsolated" simultaneousLoserIsolatedOk &&
+  mustHold "3.replay"
+    (replayOk #[gPwConcedePaused, gPwKeepL2, gRestMana, gRestKicker, gSeqHalted,
       gCascConceded, gPriorIndef, gPriorAfterP2, gPriorBfMoved, gPriorHandMoved,
       gPriorHandLeaveObj, gSimulAfterP1Only])
 
@@ -835,17 +818,11 @@ end Phase36Item3EventAlignment
 /-! ### Phase 36 Item 4: `Choices.sourceStillPayable` (`sneakAttacker`, CR 702.37e morph copiable values, ability-zone guards) and `CostPick` self-use exclusion, `{T}`-before-self-sacrifice payment, multi-pick disjointness, and `canPayLife` -/
 section Phase36Item4EventAlignment
 
-private def mustHold36i4 (label : String) (ok : Bool) : Bool :=
-  if ok then true else panic! s!"Phase36Item4EventAlignment failed: {label}"
-
-private def replayOk36i4 (gs : Array Game) : Bool :=
-  gs.all (fun g => Game.replayEvents g.events == g && allRulesEventsClassified g)
-
 #guard
   let p0 : PlayerId := ⟨0⟩
   let p1 : PlayerId := ⟨1⟩
   let p2 : PlayerId := ⟨2⟩
-  let g3 := afterDraw.change (.addPlayer { id := p2, name := "Liliana" })
+  let g3 := miniAfterDraw.change (.addPlayer { id := p2, name := "Liliana" })
 
   -- 4a(i). `sneakAttacker` in `sourceStillPayable`, `finishProposedSpell`, `proposalCostPromptStillPayable`,
   --        `.resumeChooseModeAfterLeave`, and `isProposalAbortedByLeave`:
@@ -1169,14 +1146,14 @@ private def replayOk36i4 (gs : Array Game) : Bool :=
     gBearLife20.proposalCostPromptStillPayable p0 zemoPrompt4 &&
     !gBearLife4.proposalCostPromptStillPayable p0 zemoPrompt4
 
-  mustHold36i4 "4a.sneakPayability" sneakPayabilityOk &&
-  mustHold36i4 "4a.morphCopiable" morphCopiableOk &&
-  mustHold36i4 "4a.abilityZoneGuards" abilityZoneGuardsOk &&
-  mustHold36i4 "4b.selfExclusion" selfExclusionOk &&
-  mustHold36i4 "4b.tapBeforeSelfSac" tapBeforeSelfSacOk &&
-  mustHold36i4 "4b.disjointAndCanPayLife" disjointAndCanPayLifeOk &&
-  mustHold36i4 "4.replay"
-    (replayOk36i4 #[gSnkCombat, gSnkProposed, gSnkFinishStolen, gSnkModeStolen,
+  mustHold "4a.sneakPayability" sneakPayabilityOk &&
+  mustHold "4a.morphCopiable" morphCopiableOk &&
+  mustHold "4a.abilityZoneGuards" abilityZoneGuardsOk &&
+  mustHold "4b.selfExclusion" selfExclusionOk &&
+  mustHold "4b.tapBeforeSelfSac" tapBeforeSelfSacOk &&
+  mustHold "4b.disjointAndCanPayLife" disjointAndCanPayLifeOk &&
+  mustHold "4.replay"
+    (replayOk #[gSnkCombat, gSnkProposed, gSnkFinishStolen, gSnkModeStolen,
       gFdSacGranterAsCost, gTapSacStarted, gTapSacAfterPick0, gTapSacFinished,
       gManaTapSacDone, gDisjStarted, gDisjGreedy, gDisjPick0Ok, gDisjDone, gBearLife4, gVehLife4])
 
@@ -1184,12 +1161,6 @@ end Phase36Item4EventAlignment
 
 /-! ### Phase 37 Item 1: Checkpoint-replay continuation/batch isolation, per-batch CR 610.3 `queuedLinkedExile` chronology, `runPostCastCleanup` ordering, `dropCkptTarget`, and dynamic `nonDepBatches` tracking -/
 section Phase37Item1EventAlignment
-
-private def mustHold37i1 (label : String) (ok : Bool) : Bool :=
-  if ok then true else panic! s!"Phase37Item1EventAlignment failed: {label}"
-
-private def replayOk37i1 (gs : Array Game) : Bool :=
-  gs.all (fun g => Game.replayEvents g.events == g && allRulesEventsClassified g)
 
 private def lifeGainsSince37i1 (g : Game) (startIdx : Nat) (p : PlayerId) : Array Nat :=
   (g.events.extract startIdx g.events.size).filterMap fun e =>
@@ -1203,7 +1174,7 @@ private def lifeGainsSince37i1 (g : Game) (startIdx : Nat) (p : PlayerId) : Arra
   let p2 : PlayerId := ⟨2⟩
   let p3 : PlayerId := ⟨3⟩
   let g4 :=
-    (afterDraw.change (.addPlayer { id := p2, name := "Liliana" })).change
+    (miniAfterDraw.change (.addPlayer { id := p2, name := "Liliana" })).change
       (.addPlayer { id := p3, name := "Jace" })
   let auraDef : CardDef := { name := "P37i1 Aura", types := #[.enchantment] }
   let leyADef : CardDef := { name := "P37i1 LeyA", types := #[.enchantment] }
@@ -1487,13 +1458,13 @@ private def lifeGainsSince37i1 (g : Game) (startIdx : Nat) (p : PlayerId) : Arra
     (gInterAborted.player p0).manaPool.total == 0 &&
     (gInterAborted.permanentsOf p0).any (fun o => o.id == iPetId && !o.status.tapped)
 
-  mustHold37i1 "1a.ckptIsolation" ckptIsolationOk &&
-  mustHold37i1 "1b.syncChronology" syncChronologyOk &&
-  mustHold37i1 "1b.pauseReplayAndDrop" pauseReplayAndDropOk &&
-  mustHold37i1 "1c.postCastCleanupBeforePending" postCastCleanupBeforePendingOk &&
-  mustHold37i1 "1d.interDepManaReversed" interDepManaReversedOk &&
-  mustHold37i1 "1.replay"
-    (replayOk37i1 #[gIsoAfterP1, gIsoAfterP2, gIsoScryDone, gChrAfterP1, gChrAfterP2,
+  mustHold "1a.ckptIsolation" ckptIsolationOk &&
+  mustHold "1b.syncChronology" syncChronologyOk &&
+  mustHold "1b.pauseReplayAndDrop" pauseReplayAndDropOk &&
+  mustHold "1c.postCastCleanupBeforePending" postCastCleanupBeforePendingOk &&
+  mustHold "1d.interDepManaReversed" interDepManaReversedOk &&
+  mustHold "1.replay"
+    (replayOk #[gIsoAfterP1, gIsoAfterP2, gIsoScryDone, gChrAfterP1, gChrAfterP2,
       gPauseP1, gPauseP2, gPauseDone, gCleanAborted, gCleanOrdered,
       gInterAfterP1, gInterManaPaused, gInterAfterP2, gInterManaDone, gInterAborted])
 
@@ -1501,12 +1472,6 @@ end Phase37Item1EventAlignment
 
 /-! ### Phase 37 Item 2: `Decisions.reverseOrResumePopped` alignment, `.restorePending` `shouldSplitBatch` LIFO split, multi-departure `saved?` clearing, and `.chooseLegend` / pre-SBA flush continuations -/
 section Phase37Item2EventAlignment
-
-private def mustHold37i2 (label : String) (ok : Bool) : Bool :=
-  if ok then true else panic! s!"Phase37Item2EventAlignment failed: {label}"
-
-private def replayOk37i2 (gs : Array Game) : Bool :=
-  gs.all (fun g => Game.replayEvents g.events == g && allRulesEventsClassified g)
 
 private def lifeGainsSince37i2 (g : Game) (startIdx : Nat) (p : PlayerId) : Array Nat :=
   (g.events.extract startIdx g.events.size).filterMap fun e =>
@@ -1520,7 +1485,7 @@ private def lifeGainsSince37i2 (g : Game) (startIdx : Nat) (p : PlayerId) : Arra
   let p2 : PlayerId := ⟨2⟩
   let p3 : PlayerId := ⟨3⟩
   let g4 :=
-    (afterDraw.change (.addPlayer { id := p2, name := "Liliana" })).change
+    (miniAfterDraw.change (.addPlayer { id := p2, name := "Liliana" })).change
       (.addPlayer { id := p3, name := "Jace" })
   let auraDef : CardDef := { name := "P37i2 Aura", types := #[.enchantment] }
   let leyADef : CardDef := { name := "P37i2 LeyA", types := #[.enchantment] }
@@ -1605,7 +1570,7 @@ private def lifeGainsSince37i2 (g : Game) (startIdx : Nat) (p : PlayerId) : Arra
     gRrUnconsResumed.pending == rrOuterPrompt &&
     lifeGainsSince37i2 gRrUnconsResumed 0 p0 == #[4] &&
     lifeGainsSince37i2 gRrUnconsFinished 0 p0 == #[4, 8] &&
-    replayOk37i2 #[gRrUnconsResumed, gRrUnconsFinished]
+    replayOk #[gRrUnconsResumed, gRrUnconsFinished]
 
   -- 2a(ii). `reverseOrResumePopped` (`| none =>`): clears consumed `ckptOrigCont? (+77)`,
   --         preserves `extraDepartureOuters (+5)`, validates `ckptPending` against `departed`,
@@ -1793,15 +1758,15 @@ private def lifeGainsSince37i2 (g : Game) (startIdx : Nat) (p : PlayerId) : Arra
     gWdKept.pending == Pending.none &&
     (gWdKept.player p0).life == (24 : Int)
 
-  mustHold37i2 "2a.reverseOrResumeSome" reverseOrResumeSomeOk &&
-  mustHold37i2 "2a.reverseOrResumeNone" reverseOrResumeNoneOk &&
-  mustHold37i2 "2b.shouldSplitLifo" shouldSplitLifoOk &&
-  mustHold37i2 "2c.multiDepSavedClear" multiDepSavedClearOk &&
-  mustHold37i2 "2d.preSbaFlushChainsCheckSba" preSbaFlushChainsCheckSbaOk &&
-  mustHold37i2 "2d.finishGrantLegendPrio" finishGrantLegendPrioOk &&
-  mustHold37i2 "2d.afterWardLegend" afterWardLegendOk &&
-  mustHold37i2 "2.replay"
-    (replayOk37i2 #[gRrResumed, gRrFinished, gRnDone, gSpDrained,
+  mustHold "2a.reverseOrResumeSome" reverseOrResumeSomeOk &&
+  mustHold "2a.reverseOrResumeNone" reverseOrResumeNoneOk &&
+  mustHold "2b.shouldSplitLifo" shouldSplitLifoOk &&
+  mustHold "2c.multiDepSavedClear" multiDepSavedClearOk &&
+  mustHold "2d.preSbaFlushChainsCheckSba" preSbaFlushChainsCheckSbaOk &&
+  mustHold "2d.finishGrantLegendPrio" finishGrantLegendPrioOk &&
+  mustHold "2d.afterWardLegend" afterWardLegendOk &&
+  mustHold "2.replay"
+    (replayOk #[gRrResumed, gRrFinished, gRnDone, gSpDrained,
       gMdSbaPaused, gMdResolved, gFlSba1, gFlSbaDone, gFg1, gFgKept, gWd1, gWdKept])
 
 end Phase37Item2EventAlignment
@@ -1809,19 +1774,13 @@ end Phase37Item2EventAlignment
 /-! ### Phase 37 Item 3: `reconcileControlAfterTransition` CR 800.4c exile, CR 506.4 combat removal, `.ringBearer` loss, paused `phaseOutPermanents` / `.teferi` / `completeTurnFaceUp`, and accurate CR 800.4b/c logs -/
 section Phase37Item3EventAlignment
 
-private def mustHold37i3 (label : String) (ok : Bool) : Bool :=
-  if ok then true else panic! s!"Phase37Item3EventAlignment failed: {label}"
-
-private def replayOk37i3 (gs : Array Game) : Bool :=
-  gs.all (fun g => Game.replayEvents g.events == g && allRulesEventsClassified g)
-
 #guard
   let p0 : PlayerId := ⟨0⟩
   let p1 : PlayerId := ⟨1⟩
   let p2 : PlayerId := ⟨2⟩
   let p3 : PlayerId := ⟨3⟩
   let g4 :=
-    (afterDraw.change (.addPlayer { id := p2, name := "Liliana" })).change
+    (miniAfterDraw.change (.addPlayer { id := p2, name := "Liliana" })).change
       (.addPlayer { id := p3, name := "Jace" })
   let leyADef : CardDef := { name := "P37i3 LeyA", types := #[.enchantment] }
   let leyBDef : CardDef := { name := "P37i3 LeyB", types := #[.enchantment] }
@@ -2081,15 +2040,15 @@ private def replayOk37i3 (gs : Array Game) : Bool :=
     (gNsRestored.player p0).ringBearerId.isNone &&
     !gNoExLog.log.any (fun s => (s.splitOn "CR 800.4c").length > 1)
 
-  mustHold37i3 "3a.ceaseReconcile" ceaseReconcileOk &&
-  mustHold37i3 "3a.emblemReconcile" emblemReconcileOk &&
-  mustHold37i3 "3a.phaseReconcile" phaseReconcileOk &&
-  mustHold37i3 "3b.teferiAndPhaseOut" teferiAndPhaseOutOk &&
-  mustHold37i3 "3b.teferiPostStepPaused" teferiPostStepPausedOk &&
-  mustHold37i3 "3b.layer1ControlReconcile" layer1ControlReconcileOk &&
-  mustHold37i3 "3c.restoreLogsAndRing" restoreLogsAndRingOk &&
-  mustHold37i3 "3.replay"
-    (replayOk37i3 #[gTokCeased, gEmbExpired, gPhOut, gPhInDone,
+  mustHold "3a.ceaseReconcile" ceaseReconcileOk &&
+  mustHold "3a.emblemReconcile" emblemReconcileOk &&
+  mustHold "3a.phaseReconcile" phaseReconcileOk &&
+  mustHold "3b.teferiAndPhaseOut" teferiAndPhaseOutOk &&
+  mustHold "3b.teferiPostStepPaused" teferiPostStepPausedOk &&
+  mustHold "3b.layer1ControlReconcile" layer1ControlReconcileOk &&
+  mustHold "3c.restoreLogsAndRing" restoreLogsAndRingOk &&
+  mustHold "3.replay"
+    (replayOk #[gTokCeased, gEmbExpired, gPhOut, gPhInDone,
       gTefResolved, gPopLoopResumed, gTefPostDone, gL1TurnedUp, gTrDone, gCpCopied, gCpExpired, gRcMoved, gNoExLog])
 
 end Phase37Item3EventAlignment
@@ -2097,17 +2056,11 @@ end Phase37Item3EventAlignment
 /-! ### Phase 37 Item 4: `activateFromHand` / `sourceDiscardedFromHandForCost`, paused `ManaAbilities` continuations, and mid-proposal payability / `decline` / loyalty / `completeTurnFaceUp` reversals -/
 section Phase37Item4EventAlignment
 
-private def mustHold37i4 (label : String) (ok : Bool) : Bool :=
-  if ok then true else panic! s!"Phase37Item4EventAlignment failed: {label}"
-
-private def replayOk37i4 (gs : Array Game) : Bool :=
-  gs.all (fun g => Game.replayEvents g.events == g && allRulesEventsClassified g)
-
 #guard
   let p0 : PlayerId := ⟨0⟩
   let p1 : PlayerId := ⟨1⟩
   let p2 : PlayerId := ⟨2⟩
-  let g3 := afterDraw.change (.addPlayer { id := p2, name := "Liliana" })
+  let g3 := miniAfterDraw.change (.addPlayer { id := p2, name := "Liliana" })
   let leyADef : CardDef := { name := "P37i4 LeyA", types := #[.enchantment] }
   let leyBDef : CardDef := { name := "P37i4 LeyB", types := #[.enchantment] }
 
@@ -2384,15 +2337,15 @@ private def replayOk37i4 (gs : Array Game) : Bool :=
     gPwSucceeded.stack.size == 1 &&
     (gPwSucceeded.object! pwId).status.loyaltyCounters == 1
 
-  mustHold37i4 "4a.activateFromHand" activateFromHandOk &&
-  mustHold37i4 "4b.manaAbilityGuards" manaAbilityGuardsOk &&
-  mustHold37i4 "4c.announceModeReversal" announceModeReversalOk &&
-  mustHold37i4 "4c.costPickAndDecline" costPickAndDeclineOk &&
-  mustHold37i4 "4c.discardAndSacGuard" discardAndSacGuardOk &&
-  mustHold37i4 "4c.turnFaceUpControlLossReverses" turnFaceUpControlLossReversesOk &&
-  mustHold37i4 "4c.loyaltyPostSac" loyaltyPostSacOk &&
-  mustHold37i4 "4.replay"
-    (replayOk37i4 #[gFhKeepActivated, gFhMultiStarted, gFhMultiPick0, gFhMultiDone,
+  mustHold "4a.activateFromHand" activateFromHandOk &&
+  mustHold "4b.manaAbilityGuards" manaAbilityGuardsOk &&
+  mustHold "4c.announceModeReversal" announceModeReversalOk &&
+  mustHold "4c.costPickAndDecline" costPickAndDeclineOk &&
+  mustHold "4c.discardAndSacGuard" discardAndSacGuardOk &&
+  mustHold "4c.turnFaceUpControlLossReverses" turnFaceUpControlLossReversesOk &&
+  mustHold "4c.loyaltyPostSac" loyaltyPostSacOk &&
+  mustHold "4.replay"
+    (replayOk #[gFhKeepActivated, gFhMultiStarted, gFhMultiPick0, gFhMultiDone,
       gMaPaused, gMaConceded, gMaValPaused, gMaValResolved,
       gAmStarted, gAmReversed, gLmStarted, gLmPick0, gLmPick1Reversed, gLmDeclineReversed,
       gDiscRev, gDiscDeclineRev, gSacRev, gSacDeclineRev, gTfReversed, gPwReversed, gPwSucceeded])
@@ -2402,19 +2355,13 @@ end Phase37Item4EventAlignment
 /-! ### Phase 38 Item 1: `Core.replayKeptStreamCore` `ObjectId`/`EffectId` collision remapping, raw-battlefield `queueUnreturnedLinked`, multi-hop `followMoved`, `g.over` finality, and mid-`.continueCheckpointReplay` departure invariants -/
 section Phase38Item1EventAlignment
 
-private def mustHold38i1 (label : String) (ok : Bool) : Bool :=
-  if ok then true else panic! s!"Phase38Item1EventAlignment failed: {label}"
-
-private def replayOk38i1 (gs : Array Game) : Bool :=
-  gs.all (fun g => Game.replayEvents g.events == g && allRulesEventsClassified g)
-
 #guard
   let p0 : PlayerId := ⟨0⟩
   let p1 : PlayerId := ⟨1⟩
   let p2 : PlayerId := ⟨2⟩
   let p3 : PlayerId := ⟨3⟩
   let g4 :=
-    (afterDraw.change (.addPlayer { id := p2, name := "Liliana" })).change
+    (miniAfterDraw.change (.addPlayer { id := p2, name := "Liliana" })).change
       (.addPlayer { id := p3, name := "Jace" })
   let cageDef : CardDef := { name := "P38i1 Cage", types := #[.enchantment] }
   let altarDef : CardDef := { name := "P38i1 Altar", types := #[.artifact] }
@@ -2521,7 +2468,7 @@ private def replayOk38i1 (gs : Array Game) : Bool :=
 
   -- 1c. `g.over == true` proposal-reversal finality (`suppressInteractiveReplay` suppresses interactive
   --     `Pending.chooseReplacement` pauses on CR 610.3 return when `reverseProposedSpell` runs at `g.over == true`):
-  let g3p := afterDraw.change (.addPlayer { id := p2, name := "Liliana" })
+  let g3p := miniAfterDraw.change (.addPlayer { id := p2, name := "Liliana" })
   let gOver0 :=
     addPermanent
       (addPermanent
@@ -2677,27 +2624,21 @@ private def replayOk38i1 (gs : Array Game) : Bool :=
   let gMid4AfterP3 := mustApply gMid4Paused p3 .concede
   let gMid4Done := mustApply gMid4AfterP3 p0 (.chooseReplacement m4RidA)
 
-  mustHold38i1 "1ab.collisionRemapAndLinked" collisionRemapOk &&
-  mustHold38i1 "1c.gameOverFinality" gameOverFinalityOk &&
-  mustHold38i1 "1d.5pPaused" (gMid5Paused.sbaPaused && !gMid5Paused.over && !gMid5AfterP3.over) &&
-  mustHold38i1 "1d.5pMonarch" (!(gMid5Done.player p3).isMonarch && (gMid5Done.player p4).isMonarch) &&
-  mustHold38i1 "1d.5pOrphanExiled" (gMid5Done.followMovedToZone? mid5Orph.id (· == .exile)).isSome &&
-  mustHold38i1 "1d.4pOver"
+  mustHold "1ab.collisionRemapAndLinked" collisionRemapOk &&
+  mustHold "1c.gameOverFinality" gameOverFinalityOk &&
+  mustHold "1d.5pPaused" (gMid5Paused.sbaPaused && !gMid5Paused.over && !gMid5AfterP3.over) &&
+  mustHold "1d.5pMonarch" (!(gMid5Done.player p3).isMonarch && (gMid5Done.player p4).isMonarch) &&
+  mustHold "1d.5pOrphanExiled" (gMid5Done.followMovedToZone? mid5Orph.id (· == .exile)).isSome &&
+  mustHold "1d.4pOver"
     (gMid4Paused.sbaPaused && !gMid4AfterP3.over && gMid4Done.over &&
      gMid4Done.result == some (.won p0) && gMid4Done.pending == Pending.none) &&
-  mustHold38i1 "1.replay"
-    (replayOk38i1 #[gColReversed, gOverReversed, gMid5Paused, gMid5AfterP3, gMid5Done, gMid4Paused, gMid4AfterP3, gMid4Done])
+  mustHold "1.replay"
+    (replayOk #[gColReversed, gOverReversed, gMid5Paused, gMid5AfterP3, gMid5Done, gMid4Paused, gMid4AfterP3, gMid4Done])
 
 end Phase38Item1EventAlignment
 
 /-! ### Phase 38 Item 2: `playersDepartedSinceCheckpoint` + outer `ckptPending`/`ckptOrigCont?` ordering, `Pending.chooseLegend` CR 704.5j characteristic re-validation, and `finishAndGrantPriority` / `endsWithPriorityGrant` priority-recipient fixes -/
 section Phase38Item2EventAlignment
-
-private def mustHold38i2 (label : String) (ok : Bool) : Bool :=
-  if ok then true else panic! s!"Phase38Item2EventAlignment failed: {label}"
-
-private def replayOk38i2 (gs : Array Game) : Bool :=
-  gs.all (fun g => Game.replayEvents g.events == g && allRulesEventsClassified g)
 
 private def lifeGainsSince38i2 (g : Game) (startIdx : Nat) (p : PlayerId) : Array Nat :=
   (g.events.extract startIdx g.events.size).filterMap fun e =>
@@ -2711,7 +2652,7 @@ private def lifeGainsSince38i2 (g : Game) (startIdx : Nat) (p : PlayerId) : Arra
   let p2 : PlayerId := ⟨2⟩
   let p3 : PlayerId := ⟨3⟩
   let g4 :=
-    (afterDraw.change (.addPlayer { id := p2, name := "Liliana" })).change
+    (miniAfterDraw.change (.addPlayer { id := p2, name := "Liliana" })).change
       (.addPlayer { id := p3, name := "Jace" })
   let auraDef : CardDef := { name := "P38i2 Aura", types := #[.enchantment] }
   let morphDef : CardDef := {
@@ -2758,8 +2699,8 @@ private def lifeGainsSince38i2 (g : Game) (startIdx : Nat) (p : PlayerId) : Arra
   let gLeaveAfterP1 := mustApply gLeaveReady p1 .concede
   let gLeaveRewound := mustApply gLeaveAfterP1 p2 .concede
   let leaveBeforeDeclineOk :=
-    mustHold38i2 s!"2a.i.prePend:{reprStr gLeaveRewound.pending}" (gLeaveRewound.pending == ordOuterPrompt) &&
-    mustHold38i2 s!"2a.i.preLife:{reprStr (lifeGainsSince38i2 gLeaveRewound ordStartIdx p0)}"
+    mustHold s!"2a.i.prePend:{reprStr gLeaveRewound.pending}" (gLeaveRewound.pending == ordOuterPrompt) &&
+    mustHold s!"2a.i.preLife:{reprStr (lifeGainsSince38i2 gLeaveRewound ordStartIdx p0)}"
       (lifeGainsSince38i2 gLeaveRewound ordStartIdx p0 == #[])
   let gLeaveDrained := (mustApply gLeaveRewound p0 .decline).drainPendingContinuations
 
@@ -2779,8 +2720,8 @@ private def lifeGainsSince38i2 (g : Game) (startIdx : Nat) (p : PlayerId) : Arra
     (gPopSteal.resumePendingReplacement
       (.restorePending (.resolutionChoice p0 (.costPicks ordMorph.id #[.tapUntappedCreature] false)) true none #[p3] none)).drainPendingContinuations
   let popBeforeDeclineOk :=
-    mustHold38i2 s!"2a.ii.prePend:{reprStr gPopRewound.pending}" (gPopRewound.pending == ordOuterPrompt) &&
-    mustHold38i2 s!"2a.ii.preLife:{reprStr (lifeGainsSince38i2 gPopRewound ordStartIdx p0)}"
+    mustHold s!"2a.ii.prePend:{reprStr gPopRewound.pending}" (gPopRewound.pending == ordOuterPrompt) &&
+    mustHold s!"2a.ii.preLife:{reprStr (lifeGainsSince38i2 gPopRewound ordStartIdx p0)}"
       (lifeGainsSince38i2 gPopRewound ordStartIdx p0 == #[4])
   let gPopDrained := (mustApply gPopRewound p0 .decline).drainPendingContinuations
 
@@ -2794,8 +2735,8 @@ private def lifeGainsSince38i2 (g : Game) (startIdx : Nat) (p : PlayerId) : Arra
     mustApply (gOrdCkpt.changes #[.proposedSpell (some standProp), .pending (.activateManaAbilities p0)]) p1 .concede
   let gStandRewound := mustApply gStandAfterP1 p0 .pay
   let standBeforeDeclineOk :=
-    mustHold38i2 s!"2a.iii.prePend:{reprStr gStandRewound.pending}" (gStandRewound.pending == ordOuterPrompt) &&
-    mustHold38i2 s!"2a.iii.preLife:{reprStr (lifeGainsSince38i2 gStandRewound ordStartIdx p0)}"
+    mustHold s!"2a.iii.prePend:{reprStr gStandRewound.pending}" (gStandRewound.pending == ordOuterPrompt) &&
+    mustHold s!"2a.iii.preLife:{reprStr (lifeGainsSince38i2 gStandRewound ordStartIdx p0)}"
       (lifeGainsSince38i2 gStandRewound ordStartIdx p0 == #[])
   let gStandDrained := (mustApply gStandRewound p0 .decline).drainPendingContinuations
 
@@ -2813,15 +2754,15 @@ private def lifeGainsSince38i2 (g : Game) (startIdx : Nat) (p : PlayerId) : Arra
 
   let ckptDepartedAndOrderingOk :=
     leaveBeforeDeclineOk &&
-    mustHold38i2 s!"2a.i.postLife:{reprStr (lifeGainsSince38i2 gLeaveDrained ordStartIdx p0)}"
+    mustHold s!"2a.i.postLife:{reprStr (lifeGainsSince38i2 gLeaveDrained ordStartIdx p0)}"
       (lifeGainsSince38i2 gLeaveDrained ordStartIdx p0 == #[7]) &&
     popBeforeDeclineOk &&
-    mustHold38i2 s!"2a.ii.postLife:{reprStr (lifeGainsSince38i2 gPopDrained ordStartIdx p0)}"
+    mustHold s!"2a.ii.postLife:{reprStr (lifeGainsSince38i2 gPopDrained ordStartIdx p0)}"
       (lifeGainsSince38i2 gPopDrained ordStartIdx p0 == #[4, 7]) &&
     standBeforeDeclineOk &&
-    mustHold38i2 s!"2a.iii.postLife:{reprStr (lifeGainsSince38i2 gStandDrained ordStartIdx p0)}"
+    mustHold s!"2a.iii.postLife:{reprStr (lifeGainsSince38i2 gStandDrained ordStartIdx p0)}"
       (lifeGainsSince38i2 gStandDrained ordStartIdx p0 == #[7]) &&
-    mustHold38i2 s!"2a.ar:{reprStr gArScrubbed.afterRandom}" (gArScrubbed.afterRandom == .none)
+    mustHold s!"2a.ar:{reprStr gArScrubbed.afterRandom}" (gArScrubbed.afterRandom == .none)
 
 
   -- 2b. `Pending.chooseLegend` CR 704.5j characteristic re-validation across `Leaving`,
@@ -2888,11 +2829,11 @@ private def lifeGainsSince38i2 (g : Game) (startIdx : Nat) (p : PlayerId) : Arra
     (PendingReplacement.finishTurnFaceUp p2 ordMorph.id false).endsWithPriorityGrant &&
     !(PendingReplacement.finishTurnFaceUp p2 ordMorph.id true).endsWithPriorityGrant
 
-  mustHold38i2 "2a.ckptDepartedAndOrdering" ckptDepartedAndOrderingOk &&
-  mustHold38i2 "2b.chooseLegendRevalidation" chooseLegendRevalidationOk &&
-  mustHold38i2 "2c.endsWithPrioArms" endsWithPrioArmsOk &&
-  mustHold38i2 "2.replay"
-    (replayOk38i2 #[gLeaveRewound, gLeaveDrained, gPopRewound, gPopDrained,
+  mustHold "2a.ckptDepartedAndOrdering" ckptDepartedAndOrderingOk &&
+  mustHold "2b.chooseLegendRevalidation" chooseLegendRevalidationOk &&
+  mustHold "2c.endsWithPrioArms" endsWithPrioArmsOk &&
+  mustHold "2.replay"
+    (replayOk #[gLeaveRewound, gLeaveDrained, gPopRewound, gPopDrained,
       gStandRewound, gStandDrained, gArScrubbed, gLegNarrowed, gLegKept,
       gSbaLegendOpen, gSbaLegendDismissed, gRestoreStale, gSbaClearedStale, gDefPrio])
 
@@ -2901,19 +2842,13 @@ end Phase38Item2EventAlignment
 /-! ### Phase 38 Item 3: Pre-mutation `pre` control snapshots, phased-out Layer 1/2 scopes + CR 502.1 `phaseInControlled` & `phaseInControlledLoop`, `flushQueuedLinkedExileFwd`, and pause-safe `afterTriggerTargetsChosen` / `finishOneResolution` -/
 section Phase38Item3EventAlignment
 
-private def mustHold38i3 (label : String) (ok : Bool) : Bool :=
-  if ok then true else panic! s!"Phase38Item3EventAlignment failed: {label}"
-
-private def replayOk38i3 (gs : Array Game) : Bool :=
-  gs.all (fun g => Game.replayEvents g.events == g && allRulesEventsClassified g)
-
 #guard
   let p0 : PlayerId := ⟨0⟩
   let p1 : PlayerId := ⟨1⟩
   let p2 : PlayerId := ⟨2⟩
   let p3 : PlayerId := ⟨3⟩
   let g4 :=
-    (afterDraw.change (.addPlayer { id := p2, name := "Liliana" })).change
+    (miniAfterDraw.change (.addPlayer { id := p2, name := "Liliana" })).change
       (.addPlayer { id := p3, name := "Jace" })
   let hostDef : CardDef := { name := "P38i3 Host", types := #[.artifact] }
   let leyADef : CardDef := { name := "P38i3 LeyA", types := #[.enchantment] }
@@ -3165,12 +3100,12 @@ private def replayOk38i3 (gs : Array Game) : Bool :=
     gGoResDone.continuations.isEmpty &&
     (gGoResDone.findObject? finAbObj.id).isNone
 
-  mustHold38i3 "3a.preSnapshots" preSnapshotsOk &&
-  mustHold38i3 "3b.phasingAndLoop" phasingAndLoopOk &&
-  mustHold38i3 "3c.flushLinkedExile" flushLinkedExileOk &&
-  mustHold38i3 "3d.pauseResolutionAndGameOver" pauseResolutionAndGameOverOk &&
-  mustHold38i3 "3.replay"
-    (replayOk38i3 #[gRemDone, gPutDone, gAddP1Done, gMvDone, gOlgDone,
+  mustHold "3a.preSnapshots" preSnapshotsOk &&
+  mustHold "3b.phasingAndLoop" phasingAndLoopOk &&
+  mustHold "3c.flushLinkedExile" flushLinkedExileOk &&
+  mustHold "3d.pauseResolutionAndGameOver" pauseResolutionAndGameOverOk &&
+  mustHold "3.replay"
+    (replayOk #[gRemDone, gPutDone, gAddP1Done, gMvDone, gOlgDone,
       gPhScopedOut, gAfterP2PhaseIn, gAfterP0PhaseIn, gLoopPaused, gLoopDone, gPinLoopResumed,
       gFlPhOut, gFlCeDone, gFlRcDone, gFinPaused, gFinCompleted,
       gAttcPaused, gAttcResumed, gGoResDone])
@@ -3180,17 +3115,11 @@ end Phase38Item3EventAlignment
 /-! ### Phase 38 Item 4: Pre-sacrifice `payLoyaltyCost` + `ProposedSpell.loyaltyPaid` + `!exileSource` guards, live `proposedSpell` across final cost replacement pauses, departed `ManaAbilities` continuations, and `.crew`/`.zemoBoastExile`/`payTeamworkCreatures`/`.chooseMode` reversals -/
 section Phase38Item4EventAlignment
 
-private def mustHold38i4 (label : String) (ok : Bool) : Bool :=
-  if ok then true else panic! s!"Phase38Item4EventAlignment failed: {label}"
-
-private def replayOk38i4 (gs : Array Game) : Bool :=
-  gs.all (fun g => Game.replayEvents g.events == g && allRulesEventsClassified g)
-
 #guard
   let p0 : PlayerId := ⟨0⟩
   let p1 : PlayerId := ⟨1⟩
   let p2 : PlayerId := ⟨2⟩
-  let g3 := afterDraw.change (.addPlayer { id := p2, name := "Liliana" })
+  let g3 := miniAfterDraw.change (.addPlayer { id := p2, name := "Liliana" })
   let leyADef : CardDef := { name := "P38i4 LeyA", types := #[.enchantment] }
   let leyBDef : CardDef := { name := "P38i4 LeyB", types := #[.enchantment] }
   let baubleDef : CardDef := { name := "P38i4 Bauble", types := #[.artifact] }
@@ -3297,17 +3226,17 @@ private def replayOk38i4 (gs : Array Game) : Bool :=
     match gExGuard0.payActivationExtraCosts p0 badHandCard.id false false 0 false (some badHandExileAb) 0 with
     | .error _ => true | .ok _ => false
   let loyaltyAndExileGuardsOk :=
-    mustHold38i4 "4a.pwPause1" pwStillOnBfDuringLoyalty &&
-    mustHold38i4 "4a.pwPause2" pwStillOnBfDuringStun &&
-    mustHold38i4 "4a.pwSacDone"
+    mustHold "4a.pwPause1" pwStillOnBfDuringLoyalty &&
+    mustHold "4a.pwPause2" pwStillOnBfDuringStun &&
+    mustHold "4a.pwSacDone"
       ((gPwSacDone.followMovedToZone? pwId (· == .graveyard p0)).isSome &&
        gPwSacDone.proposedSpell.isNone && gPwSacDone.stack.size == 1) &&
-    mustHold38i4 "4a.zeroPick1"
+    mustHold "4a.zeroPick1"
       (gPwZeroStarted.proposedSpell.any (·.loyaltyPaid) && zeroNoCounterEv && zeroStillPayable) &&
-    mustHold38i4 "4a.zeroDone" (gPwZeroFinished.proposedSpell.isNone && gPwZeroFinished.stack.size == 1) &&
-    mustHold38i4 "4a.minusZeroDone" (gPwMinusZeroDone.proposedSpell.isNone && gPwMinusZeroDone.stack.size == 1) &&
-    mustHold38i4 "4a.plusX" plusXPayableOk &&
-    mustHold38i4 "4a.exileGuards"
+    mustHold "4a.zeroDone" (gPwZeroFinished.proposedSpell.isNone && gPwZeroFinished.stack.size == 1) &&
+    mustHold "4a.minusZeroDone" (gPwMinusZeroDone.proposedSpell.isNone && gPwMinusZeroDone.stack.size == 1) &&
+    mustHold "4a.plusX" plusXPayableOk &&
+    mustHold "4a.exileGuards"
       (!gExGuard0.sourceStillPayable badGyProp && !gExGuard0.sourceStillPayable badHandProp &&
        gyPayErr && handPayErr)
 
@@ -3445,11 +3374,11 @@ private def replayOk38i4 (gs : Array Game) : Bool :=
     | .error e => panic! e
   let gAbMaConceded := mustApply gAbMaPaused p0 .concede
   let manaDepartedEdgeOk :=
-    mustHold38i4 "4c.pmPaused" gPmPaused.sbaPaused &&
-    mustHold38i4 "4c.pmConceded"
+    mustHold "4c.pmPaused" gPmPaused.sbaPaused &&
+    mustHold "4c.pmConceded"
       ((gPmConceded.player p0).leftTheGame && (gPmConceded.player p0).manaPool.total == 0 &&
        gPmConceded.priority == p1) &&
-    mustHold38i4 "4c.abMaConceded"
+    mustHold "4c.abMaConceded"
       ((gAbMaConceded.player p0).leftTheGame && gAbMaConceded.pending == Pending.none &&
        gAbMaConceded.priority == p1)
 
@@ -3537,12 +3466,12 @@ private def replayOk38i4 (gs : Array Game) : Bool :=
     gModeDeclineRev.proposedSpell.isNone &&
     gModeDeclineRev.stack.isEmpty
 
-  mustHold38i4 "4a.loyaltyAndExileGuards" loyaltyAndExileGuardsOk &&
-  mustHold38i4 "4b.liveProposedRetention" liveProposedRetentionOk &&
-  mustHold38i4 "4c.manaDepartedEdge" manaDepartedEdgeOk &&
-  mustHold38i4 "4d.midProposalReversals" midProposalReversalsOk &&
-  mustHold38i4 "4.replay"
-    (replayOk38i4 #[gPwPause1, gPwPause2, gPwSacDone, gPwZeroStarted, gPwZeroFinished, gPwMinusZeroDone,
+  mustHold "4a.loyaltyAndExileGuards" loyaltyAndExileGuardsOk &&
+  mustHold "4b.liveProposedRetention" liveProposedRetentionOk &&
+  mustHold "4c.manaDepartedEdge" manaDepartedEdgeOk &&
+  mustHold "4d.midProposalReversals" midProposalReversalsOk &&
+  mustHold "4.replay"
+    (replayOk #[gPwPause1, gPwPause2, gPwSacDone, gPwZeroStarted, gPwZeroFinished, gPwMinusZeroDone,
       gSpPause, gSpTargetConceded, gSpAfterChoice, gSpCasterConceded,
       gAbPause, gAbTargetConceded, gAbAfterChoice, gAbCasterConceded,
       gPmPaused, gPmConceded, gAbMaPaused, gAbMaConceded,
