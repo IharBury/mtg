@@ -2187,23 +2187,37 @@ the next step in `.seq` immediately runs with `g.pendingReplacement.isSome`. -/
 private partial def advanceProbeOnResumeCore (g : Game) (hasQueuedPending : Bool)
     (pr : PendingReplacement)
     (followedByFinishChoice : Bool := false)
-    (followedByExplicitPriority? : Option PlayerId := none) : ProbeAdvanceResult :=
+    (followedByExplicitPriority? : Option PlayerId := none)
+    (innerFuel : Nat := 8) : ProbeAdvanceResult :=
   match pr with
   | .seq a b =>
     let (resA, _, _) :=
       seqFollowForReversal g hasQueuedPending a b followedByFinishChoice followedByExplicitPriority?
-    let openedNewPrompt :=
-      (g.pending == .none && resA.game.pending != .none) ||
-      (g.afterRandom == .none && resA.game.afterRandom != .none)
+    let stoppedByPrompt :=
+      resA.game.pending != .none || (g.afterRandom == .none && resA.game.afterRandom != .none)
     if resA.reversedProposal then
       resA
     else if !g.over && resA.game.over && !b.hasCheckpointReplay then
       resA
-    else if openedNewPrompt then
+    else if stoppedByPrompt then
       { game := resA.game.chainPendingReplacement b, hasQueuedPending := true }
+    else if innerFuel > 0 && g.pendingReplacement.isNone &&
+        resA.game.pending == .none && resA.game.afterRandom == .none then
+      match resA.game.pendingReplacement with
+      | some inner =>
+        if inner != a && inner != pr then
+          let gNext := (resA.game.change (.pendingReplacement none)).popEmptyTopContinuationFrames
+          advanceProbeOnResumeCore gNext false (.seq inner b)
+            followedByFinishChoice followedByExplicitPriority? (innerFuel := innerFuel - 1)
+        else
+          advanceProbeOnResumeCore resA.game resA.hasQueuedPending b
+            followedByFinishChoice followedByExplicitPriority? (innerFuel := innerFuel)
+      | none =>
+        advanceProbeOnResumeCore resA.game resA.hasQueuedPending b
+          followedByFinishChoice followedByExplicitPriority? (innerFuel := innerFuel)
     else
       advanceProbeOnResumeCore resA.game resA.hasQueuedPending b
-        followedByFinishChoice followedByExplicitPriority?
+        followedByFinishChoice followedByExplicitPriority? (innerFuel := innerFuel)
   | .continueConnives _ ids =>
     { game := g, hasQueuedPending := if ids.size > 1 && g.afterRandom != .none then true else hasQueuedPending }
   | pr@(.restorePending _ _ _ _ rewindProposal) =>
@@ -2284,15 +2298,18 @@ private partial def advanceProbeOnResumeCore (g : Game) (hasQueuedPending : Bool
     let isOrphanedFn (gIn : Game) : Bool :=
       gIn.proposedSpell.any fun prop =>
         !gIn.stillInGame prop.caster || (gIn.findObject? prop.spellId).isNone
-    let tryReverseOrphaned (gIn : Game) : ProbeAdvanceResult :=
+    let tryReverseOrphaned (gIn : Game) (promptTriggers : Bool := false) : ProbeAdvanceResult :=
       if isOrphanedFn gIn && gIn.proposalCheckpoint.isSome then
         let gPreRev := if gIn.pending == .none then gIn else gIn.change (.pending .none)
         match gPreRev.reverseProposedSpellCore? (resumeContinuation := true)
-            (alwaysGrantPriority := true)
-            (followedByFinishChoice := followedByFinishChoice)
-            (followedByExplicitPriority? := followedByExplicitPriority?) with
+            (alwaysGrantPriority := true) with
         | .ok (gR, _, _) =>
           let revHere := gR.proposedSpell.isNone
+          let gR :=
+            if promptTriggers && !gR.over && gR.pending == .none && gR.continuations.isEmpty &&
+                gR.triggerNeedingTargets.isSome then
+              gR.promptTriggerTargetsIfNeeded
+            else gR
           { game := gR,
             hasQueuedPending := if gR.pending != .none || gR.afterRandom != .none then true else false,
             reversedProposal := revHere,
@@ -2301,21 +2318,102 @@ private partial def advanceProbeOnResumeCore (g : Game) (hasQueuedPending : Bool
           { game := gIn, hasQueuedPending := if gIn.afterRandom == .none then false else hasQueuedPending }
       else
         { game := gIn, hasQueuedPending := if gIn.afterRandom == .none then false else hasQueuedPending }
+    let replaceTopOuters (gIn : Game) (popCount : Nat) (toPush : Array PendingReplacement) : Game :=
+      let gPop := (Array.replicate popCount EngineChange.popOuterPendingReplacement).foldl Game.change gIn
+      if toPush.isEmpty then gPop
+      else
+        let gPop := if gPop.continuations.isEmpty then gPop.change (.pushContinuationFrame {}) else gPop
+        (toPush.map EngineChange.pushOuterPendingReplacement).foldl Game.change gPop
+    let postPromptSettles (gCur : Game) : Bool :=
+      let cs : Array EngineChange :=
+        (if !gCur.sbaPaused && gCur.pending != .none then #[EngineChange.pending .none] else #[]) ++
+        (if gCur.afterRandom != .none then #[EngineChange.afterRandom .none] else #[])
+      (if cs.isEmpty then gCur else gCur.changes cs).anyContinuationSettlesControlFlow
+    let rec finishWardTailProbe (gW : Game) : Nat → ProbeAdvanceResult
+      | 0 =>
+        { game := gW,
+          hasQueuedPending := gW.pending != .none || gW.afterRandom != .none || gW.pendingReplacement.isSome }
+      | fuel + 1 =>
+        if gW.over then
+          let res := tryReverseOrphaned gW
+          { res with game := res.game.completeActiveResolutions }
+        else if gW.sbaPaused then
+          let gChained :=
+            if gW.anyContinuationSettlesControlFlow then gW
+            else gW.chainPendingReplacement .afterWardResolved
+          { game := gChained, hasQueuedPending := true }
+        else if let .chooseReplacement .. := gW.pending then
+          let gChained :=
+            if gW.anyContinuationSettlesControlFlow then gW
+            else gW.chainPendingReplacement .afterWardResolved
+          { game := gChained, hasQueuedPending := true }
+        else if gW.pending != .none || gW.afterRandom != .none then
+          { game := gW, hasQueuedPending := if gW.afterRandom == .none then false else hasQueuedPending }
+        else if gW.pendingReplacement.isSome then
+          let gChained :=
+            if gW.anyContinuationSettlesControlFlow then gW
+            else gW.chainPendingReplacement .afterWardResolved
+          { game := gChained, hasQueuedPending := true }
+        else if let some outer := gW.outerPendingReplacements.back? then
+          let gPop := gW.changes #[.popOuterPendingReplacement, .pendingReplacement (some outer)]
+          let gChained :=
+            if gPop.anyContinuationSettlesControlFlow then gPop
+            else gPop.chainPendingReplacement .afterWardResolved
+          { game := gChained, hasQueuedPending := true }
+        else if !gW.over && gW.proposedSpell.isNone &&
+            (gW.pendingMayCastFromExile.isSome || gW.pendingFreeCopies.isSome) then
+          let g2 := gW.reopenDeferredExileCasts
+          if let .chooseReplacement .. := g2.pending then
+            let gChained :=
+              if g2.anyContinuationSettlesControlFlow then g2
+              else g2.chainPendingReplacement .afterWardResolved
+            { game := gChained, hasQueuedPending := true }
+          else if g2.over || g2.pending != .none || g2.afterRandom != .none then
+            { game := g2, hasQueuedPending := g2.pending != .none || g2.afterRandom != .none }
+          else
+            finishWardTailProbe g2 fuel
+        else
+          let gC := gW.completeActiveResolutions
+          if gW.proposedSpell.isSome && gC.proposedSpell.isNone then
+            { game := gC,
+              hasQueuedPending := gC.pending != .none || gC.afterRandom != .none,
+              reversedProposal := true,
+              preReverseGame? := some gW }
+          else if gC.over then
+            { game := gC, hasQueuedPending := false }
+          else if let .chooseReplacement .. := gC.pending then
+            let gChained :=
+              if gC.anyContinuationSettlesControlFlow then gC
+              else gC.chainPendingReplacement .afterWardResolved
+            { game := gChained, hasQueuedPending := true }
+          else if gC.pending != .none || gC.afterRandom != .none then
+            { game := gC, hasQueuedPending := true }
+          else if gC.triggerNeedingTargets.isSome then
+            let gT := gC.promptTriggerTargetsIfNeeded
+            { game := gT, hasQueuedPending := gT.pending != .none || gT.afterRandom != .none }
+          else if isOrphanedFn gC && gC.proposalCheckpoint.isSome then
+            tryReverseOrphaned gC (promptTriggers := true)
+          else
+            { game := gC, hasQueuedPending := false }
     let gW0 :=
       match g.pending with
       | .payWard .. => g.change (.pending .none)
       | _ => g
     if gW0.over then
-      tryReverseOrphaned gW0
-    else if gW0.pending != .none || gW0.afterRandom != .none then
-      { game := gW0, hasQueuedPending := if gW0.afterRandom == .none then false else hasQueuedPending }
-    else if isOrphanedFn gW0 && gW0.proposalCheckpoint.isSome then
-      let replaceTopOuters (gIn : Game) (popCount : Nat) (toPush : Array PendingReplacement) : Game :=
-        let gPop := (Array.replicate popCount EngineChange.popOuterPendingReplacement).foldl Game.change gIn
-        if toPush.isEmpty then gPop
+      let res := tryReverseOrphaned gW0
+      { res with game := res.game.completeActiveResolutions }
+    else if gW0.currentInterpWait?.isSome && (gW0.pending != .none || gW0.afterRandom != .none) then
+      let gChained :=
+        if postPromptSettles gW0 then gW0
         else
-          let gPop := if gPop.continuations.isEmpty then gPop.change (.pushContinuationFrame {}) else gPop
-          (toPush.map EngineChange.pushOuterPendingReplacement).foldl Game.change gPop
+          let existing := gW0.outerPendingReplacements
+          replaceTopOuters gW0 existing.size (#[.afterWardResolved] ++ existing)
+      { game := gChained, hasQueuedPending := if gChained.afterRandom == .none then false else hasQueuedPending }
+    else if gW0.currentInterpWait?.isSome then
+      let stashedPending := gW0.pendingReplacement
+      let stashedOuters := gW0.outerPendingReplacements
+      let g0 := if stashedPending.isSome then gW0.change (.pendingReplacement none) else gW0
+      let g0 := (Array.replicate stashedOuters.size EngineChange.popOuterPendingReplacement).foldl Game.change g0
       let rec drainTriggerWithDeferredExile (gIn : Game) : Nat → Game
         | 0 => gIn
         | k + 1 =>
@@ -2328,25 +2426,38 @@ private partial def advanceProbeOnResumeCore (g : Game) (hasQueuedPending : Bool
               drainTriggerWithDeferredExile gR k
             else gR
           else gD
-      let gW :=
-        if gW0.currentInterpWait?.isSome then
-          let stashedPending := gW0.pendingReplacement
-          let stashedOuters := gW0.outerPendingReplacements
-          let g0 := if stashedPending.isSome then gW0.change (.pendingReplacement none) else gW0
-          let g0 := (Array.replicate stashedOuters.size EngineChange.popOuterPendingReplacement).foldl Game.change g0
-          let gD := drainTriggerWithDeferredExile g0 8
-          if gD.over then gD
-          else
-            let drainSuffix :=
-              if gD.pending != .none || gD.afterRandom != .none then gD.outerPendingReplacements
-              else #[]
-            if gD.currentInterpWait?.isSome then
-              let wardTail :=
+      let gD := drainTriggerWithDeferredExile g0 8
+      if gW0.proposedSpell.isSome && gD.proposedSpell.isNone then
+        { game := gD,
+          hasQueuedPending := gD.pending != .none || gD.afterRandom != .none,
+          reversedProposal := true,
+          preReverseGame? := some gW0 }
+      else if gD.over then
+        let res := tryReverseOrphaned gD
+        { res with game := res.game.completeActiveResolutions }
+      else
+        let drainSuffix :=
+          if gD.pending != .none || gD.afterRandom != .none then gD.outerPendingReplacements
+          else #[]
+        if gD.currentInterpWait?.isSome then
+          let gRestored :=
+            match stashedPending with
+            | some c => replaceTopOuters gD drainSuffix.size ((stashedOuters.push c) ++ drainSuffix)
+            | none =>
+              if stashedOuters.isEmpty then gD
+              else replaceTopOuters gD drainSuffix.size (stashedOuters ++ drainSuffix)
+          let gFinal :=
+            if postPromptSettles gRestored then gRestored
+            else
+              let wardCont :=
                 match stashedPending with
-                | some c => stashedOuters.push c
-                | none => stashedOuters
-              replaceTopOuters gD drainSuffix.size (wardTail ++ drainSuffix)
-            else if gD.pending != .none || gD.afterRandom != .none then
+                | some c => .seq c .afterWardResolved
+                | none => .afterWardResolved
+              replaceTopOuters gD drainSuffix.size ((stashedOuters.push wardCont) ++ drainSuffix)
+          { game := gFinal, hasQueuedPending := gFinal.pending != .none || gFinal.afterRandom != .none }
+        else
+          let gW :=
+            if gD.pending != .none || gD.afterRandom != .none then
               let wardTail :=
                 match stashedPending with
                 | some c => stashedOuters.push c
@@ -2360,38 +2471,9 @@ private partial def advanceProbeOnResumeCore (g : Game) (hasQueuedPending : Bool
                 | none => gD
               if stashedOuters.isEmpty then gD
               else replaceTopOuters gD drainSuffix.size (stashedOuters ++ drainSuffix)
-        else gW0
-      if gW0.proposedSpell.isSome && gW.proposedSpell.isNone then
-        { game := gW,
-          hasQueuedPending := gW.pending != .none || gW.afterRandom != .none,
-          reversedProposal := true,
-          preReverseGame? := some gW0 }
-      else if gW.over then
-        tryReverseOrphaned gW
-      else if gW.sbaPaused then
-        let gChained :=
-          if gW.anyContinuationSettlesControlFlow then gW
-          else gW.chainPendingReplacement .afterWardResolved
-        { game := gChained, hasQueuedPending := true }
-      else if gW.pending != .none || gW.afterRandom != .none then
-        { game := gW, hasQueuedPending := true }
-      else if gW.pendingReplacement.isSome || !gW.outerPendingReplacements.isEmpty then
-        -- `finishWardTail` re-chains `.afterWardResolved` without reversing while a queue remains.
-        { game := gW, hasQueuedPending := hasQueuedPending }
-      else
-        let gC := gW.completeActiveResolutions
-        if gW.proposedSpell.isSome && gC.proposedSpell.isNone then
-          { game := gC,
-            hasQueuedPending := gC.pending != .none || gC.afterRandom != .none,
-            reversedProposal := true,
-            preReverseGame? := some gW }
-        else if !gC.over && gC.pending == .none && gC.afterRandom == .none &&
-            gC.triggerNeedingTargets.isNone then
-          tryReverseOrphaned gC
-        else
-          { game := gC, hasQueuedPending := if gC.pending != .none || gC.afterRandom != .none then true else false }
+          finishWardTailProbe gW 8
     else
-      { game := gW0, hasQueuedPending := if gW0.afterRandom == .none then false else hasQueuedPending }
+      finishWardTailProbe gW0 8
   | .finishPostCast caster grantPriority hadOuter _ =>
     let clearChanges : Array EngineChange :=
       (if g.proposedSpell.isSome then #[.proposedSpell none] else #[]) ++

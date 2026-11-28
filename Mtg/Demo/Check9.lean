@@ -3210,8 +3210,53 @@ with replacement-choice pause via `Agent`. -/
     myr4Toks.size >= 2 &&
     myr4Toks.all (fun t => myr4EocIds.contains t.id)
 
+  -- 5. PR #726 Round 2: graveyard Impending with unpayable flashback + static graveyard permission,
+  --    and graveyard Adventure with unpayable `flashbackUntilEot` + static graveyard permission + tax:
+  let gyPlayAny62 : CardDef := {
+    name := "P62 Check9 GyPlayAny", types := #[.enchantment]
+    staticAbilities := #[.ruleModifying none (.play (.mayPlayFrom .you .graveyard .anyObject false))]
+  }
+  let impEmptyFb62 : CardDef := {
+    creature "P62 Check9 ImpEmptyFb" (ManaCost.ofGeneric 5) #["Avatar"] 4 4 with
+    keywords := #[.impending 2 (CostSpec.ofGeneric 1), .flashback {}]
+  }
+  let gImpEfb0 := addPermanent (insertObject gMain impEmptyFb62 p0 (.graveyard p0)) gyPlayAny62 p0 p0
+  let impEfbId := (gImpEfb0.player p0).graveyard.back!
+  let gImpEfb1 := gImpEfb0.record (GameEvent.manaAdded gImpEfb0.turnNumber p0 #[{ mana := .colorless }])
+  let advNoMc62 : CardDef := {
+    creature "P62 Check9 AdvHost" (ManaCost.ofGeneric 5) #["Elf"] 2 2 with
+    subFaces := #[{
+      kind := .adventure
+      name := "P62 Check9 FreeAdv"
+      manaCost := ManaCost.empty
+      types := #[.instant]
+      spellAbility := some { effect := Effect.gainLife 1 }
+      staticAbilities := #[.costModifier none .thisSpell .alternativeFree]
+    }]
+  }
+  let thaliaTax62 : CardDef := {
+    name := "P62 Check9 Thalia", types := #[.enchantment]
+    staticAbilities := #[.costModifier none (.spells .any .anyObject) (.increaseGeneric (.const 1))]
+  }
+  let gAdvFb0 :=
+    addPermanent (addPermanent (insertObject gMain advNoMc62 p0 (.graveyard p0)) gyPlayAny62 p0 p0)
+      thaliaTax62 p0 p0
+  let advFbId := (gAdvFb0.player p0).graveyard.back!
+  let gAdvFbNoMana := gAdvFb0.createEffect (ContinuousEffectSpec.flashbackUntilEot advFbId) (cause := some cause62)
+  let gAdvFb1 := gAdvFbNoMana.record (GameEvent.manaAdded gAdvFbNoMana.turnNumber p0 #[{ mana := .colorless }])
+  let demoGyImpAdvFbOk :=
+    !hasGameStatePriorityAction gImpEfb0 p0 &&
+    hasGameStatePriorityAction gImpEfb1 p0 &&
+    gImpEfb1.canCastAndPayImpending p0 (gImpEfb1.object! impEfbId) &&
+    (gImpEfb1.castSpell p0 impEfbId).isOk &&
+    !hasGameStatePriorityAction gAdvFbNoMana p0 &&
+    hasGameStatePriorityAction gAdvFb1 p0 &&
+    gAdvFb1.canCastAdventure p0 (gAdvFb1.object! advFbId) &&
+    (gAdvFb1.castSpell p0 advFbId (asAdventure := true)).isOk
+
   mustHoldCheck9 "p62_demoBeamMeUp" demoBeamMeUpOk &&
   mustHoldCheck9 "p62_demoMorphFlash" demoMorphFlashOk &&
   mustHoldCheck9 "p62_agentMaxMv" agentMaxMvOk &&
-  mustHoldCheck9 "p62_myriad4Agent" myriad4AgentOk
+  mustHoldCheck9 "p62_myriad4Agent" myriad4AgentOk &&
+  mustHoldCheck9 "p62_demoGyImpendingAndAdvFb" demoGyImpAdvFbOk
 

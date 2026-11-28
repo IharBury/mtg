@@ -249,6 +249,43 @@ private def replayOk62i1 (gs : Array Game) : Bool :=
     gOrphReplSetup.change (.pushContinuationFrame { outerPendingReplacements := #[orphOpenRepl] })
   let orphWardSeqTail : PendingReplacement := .seq .afterWardResolved (.receivePriority p2)
   let gOrphWardQueuedRun := gOrphWardQueued.resumePendingReplacement orphWardSeqTail
+  let gOrphWardAfterAns := mustApply gOrphWardQueuedRun p0 (.chooseReplacement orphRidA)
+  let orphWardNestedTail : PendingReplacement :=
+    .seq (.seq .afterWardResolved .finishResolutionChoice) (.receivePriority p2)
+  let gOrphWardNestedRun := gOrphWardQueued.resumePendingReplacement orphWardNestedTail
+  let gOrphWardNestedAns := mustApply gOrphWardNestedRun p0 (.chooseReplacement orphRidA)
+  let gOrphWardPending :=
+    gOrphReplSetup.change (.pushContinuationFrame { pendingReplacement := some orphOpenRepl })
+  let gOrphWardPendingRun := gOrphWardPending.resumePendingReplacement orphWardNestedTail
+  let gOrphWardPendingAns := mustApply gOrphWardPendingRun p0 (.chooseReplacement orphRidA)
+  let gOrphWardOpenRepl :=
+    gOrphReplSetup.change (.pending (.chooseReplacement p0 #[orphRidA, orphRidB]))
+  let gOrphWardOpenRun := gOrphWardOpenRepl.resumePendingReplacement orphWardNestedTail
+  let gOrphWardOpenAns := mustApply gOrphWardOpenRun p0 (.chooseReplacement orphRidA)
+  let orphWardSrcId := (gOrphReplSetup.permanentsOf p0).find? (·.name == leyADef.name) |>.get!.id
+  let gOrphWardIwOpen :=
+    (gOrphReplSetup.change (.pushContinuationFrame {
+      interpWait? := some {
+        ctx := { controller := p0, sourceId := some orphWardSrcId }
+        queue := #[Instruction.gainLifeFixed 1]
+        stack := #[]
+      }
+      outerPendingReplacements := #[.logMessage "existing-outer"]
+    })).change (.pending (.chooseReplacement p0 #[orphRidA, orphRidB]))
+  let gOrphWardIwOpenRun := gOrphWardIwOpen.resumePendingReplacement orphWardNestedTail
+  let gOrphWardIwOpenAns := mustApply gOrphWardIwOpenRun p0 (.chooseReplacement orphRidA)
+  let gOrphWardIwScry :=
+    gOrphReplSetup.change (.pushContinuationFrame {
+      interpWait? := some {
+        ctx := { controller := p0, sourceId := some orphWardSrcId }
+        queue := #[Instruction.scry (.const 1) .you, Instruction.gainLifeFixed 1]
+        stack := #[]
+      }
+      pendingReplacement := some (.logMessage "stashed-ward-p")
+    })
+  let gOrphWardIwScryRun := gOrphWardIwScry.resumePendingReplacement orphWardNestedTail
+  let gOrphWardIwScryDone :=
+    mustApply gOrphWardIwScryRun p0 (.scry #[(gOrphWardIwScryRun.player p0).library.back!] #[])
   -- Post-`.leavePlayersWhoLost` reversal under nested mana checkpoint: `p1` has an active
   -- nested mana checkpoint and empty hand while `p2` leaves; `.leavePlayersWhoLost` delegates
   -- via `.restorePending .none true` -> `.finishPostStep (.resumeProposalCostAfterLeave p1 (.discardForAdditionalCost p1))`,
@@ -275,7 +312,27 @@ private def replayOk62i1 (gs : Array Game) : Bool :=
     mustHold62i1 "1d_orphWardQueuedTail"
       (gOrphWardQueuedRun.proposedSpell.isSome &&
         (match gOrphWardQueuedRun.pending with | .chooseReplacement .. => true | _ => false) &&
-        gOrphWardQueued.continuationGrantsPriority false orphWardSeqTail) &&
+        gOrphWardAfterAns.proposedSpell.isNone && gOrphWardAfterAns.priority == p1 &&
+        gOrphWardQueued.continuationGrantsPriority false orphWardSeqTail &&
+        gOrphWardQueued.priorityRecipientOfContinuation? false orphWardSeqTail == some p1) &&
+    mustHold62i1 "1d_orphWardRechainParity"
+      (gOrphWardNestedAns.proposedSpell.isNone && gOrphWardNestedAns.priority == p1 &&
+        gOrphWardQueued.continuationGrantsPriority false orphWardNestedTail &&
+        gOrphWardQueued.priorityRecipientOfContinuation? false orphWardNestedTail == some p1 &&
+        gOrphWardPendingAns.proposedSpell.isNone && gOrphWardPendingAns.priority == p1 &&
+        gOrphWardPending.continuationGrantsPriority false orphWardNestedTail &&
+        gOrphWardPending.priorityRecipientOfContinuation? false orphWardNestedTail == some p1 &&
+        gOrphWardOpenAns.proposedSpell.isNone && gOrphWardOpenAns.priority == p1 &&
+        gOrphWardOpenRepl.continuationGrantsPriority false orphWardNestedTail &&
+        gOrphWardOpenRepl.priorityRecipientOfContinuation? false orphWardNestedTail == some p1 &&
+        gOrphWardIwOpenAns.proposedSpell.isNone && gOrphWardIwOpenAns.priority == p1 &&
+        gOrphWardIwOpen.continuationGrantsPriority false orphWardNestedTail &&
+        gOrphWardIwOpen.priorityRecipientOfContinuation? false orphWardNestedTail == some p1 &&
+        gOrphWardIwScryRun.currentInterpWait?.isSome &&
+        gOrphWardIwScryRun.outerPendingReplacements.size == 1 &&
+        gOrphWardIwScryDone.proposedSpell.isNone && gOrphWardIwScryDone.priority == p1 &&
+        gOrphWardIwScryDone.log.contains "stashed-ward-p" &&
+        gOrphWardIwScry.continuationSettlesControlFlow false orphWardNestedTail) &&
     mustHold62i1 "1d_postLeave" (gNestedDiscard.hasActiveManaProposalCheckpoint &&
       gPostLeaveRev.proposedSpell.isNone && !gPostLeaveRev.log.contains "p62-drop-post-leave")
 
@@ -415,8 +472,9 @@ private def replayOk62i1 (gs : Array Game) : Bool :=
   mustHold62i1 "1.replay"
     (replayOk62i1 #[gChainedLiveProp, gChainedLiveFc, gPoppedIdleDone, gPoppedWrongPrio,
       gPoppedIdleSettlingRun, gOrphFc, gOrphPrio, gOrphWard, gOrphFcPausedRun,
-      gOrphWardQueuedRun, gPostLeaveRev, gDefExRes, gTwFinishRev,
-      gCrewPosOnly, gBmuResumed])
+      gOrphWardQueuedRun, gOrphWardAfterAns, gOrphWardNestedAns, gOrphWardPendingAns,
+      gOrphWardOpenAns, gOrphWardIwOpenAns, gOrphWardIwScryDone, gPostLeaveRev,
+      gDefExRes, gTwFinishRev, gCrewPosOnly, gBmuResumed])
 
 end Phase62Item1EventAlignment
 

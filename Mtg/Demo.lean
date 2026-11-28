@@ -2332,10 +2332,12 @@ def hasGameStatePriorityAction (g : Game) (p : PlayerId) : Bool :=
       let frontOk :=
         g.canCastFrontFace p o &&
           (let targetRed := maxSpellTargetGenericReduction g p o rawFace
-           let payOk (cost : ManaCost) (perm? : Option PlayPermission := none) : Bool :=
+           let payOk (cost : ManaCost) (perm? : Option PlayPermission := none)
+               (fb? : Option Bool := none) : Bool :=
              canPaySpellCostWithConvokeImprovise g p o rawFace (cost.reduceGeneric targetRed)
                (fromHand := o.zone == .hand p) (castFromZone := some o.zone.kind) &&
                canPayAnnouncedAdditionalForPriority g p o rawFace targetRed (origPerm := perm?)
+                 (flashback := fb?)
                  (fromHand := o.zone == .hand p) (castFromZone := some o.zone.kind)
            if o.zone == .exile then
              let perms := g.playPermissionsFor p o
@@ -2357,7 +2359,8 @@ def hasGameStatePriorityAction (g : Game) (p : PlayerId) : Bool :=
                  (kwFace.flashback.any (fun mc => !mc.symbols.isEmpty) ||
                    (g.flashbackUntilEot o && !rawFace.manaCost.symbols.isEmpty))
              payOk (g.playManaCost casterObj rawFace
-               (flashback := some isPlayableFb) (useImplicitPermissions := false)))
+               (flashback := some isPlayableFb) (useImplicitPermissions := false))
+               (fb? := some isPlayableFb))
       let sneakOk :=
         if unblockedAttackers.isEmpty || g.splitSecondOnStack || g.combatLocksNonManaAbilities ||
             g.opponentsCantCastOnActiveTurn p || g.cantCastSpellsThisTurn p then
@@ -2469,7 +2472,14 @@ def hasGameStatePriorityAction (g : Game) (p : PlayerId) : Bool :=
         match kwFace.morph, kwFace.impending, kwFace.kicker with
         | none, some (_, alt), none =>
           let fromGraveyard := o.zone == .graveyard o.owner
-          let isFlashbackCast := fromGraveyard && (kwFace.flashback.isSome || g.flashbackUntilEot o)
+          let hadFlashbackPerm := fromGraveyard && g.flashbackUntilEot o
+          let hasPlayableFb :=
+            kwFace.flashback.any (fun mc => !mc.symbols.isEmpty) ||
+              (hadFlashbackPerm && !rawFace.manaCost.symbols.isEmpty)
+          let isFlashbackCast :=
+            fromGraveyard &&
+              (hasPlayableFb || ((kwFace.flashback.isSome || hadFlashbackPerm) &&
+                !g.controlsStaticPlayFromZone p o .graveyard))
           let preparedBlocksImpending :=
             o.zone == .exile &&
               ((g.playPermissionFor? p o (face? := some rawFace)).bind (·.prepareSource)).isSome
@@ -2515,10 +2525,12 @@ def hasGameStatePriorityAction (g : Game) (p : PlayerId) : Bool :=
               status := { o.status with faceDown := false } }
           let casterObj := { o with controller := some p }
           let targetRed := maxSpellTargetGenericReduction g p casterObj face
-          let payAdv (cost : ManaCost) (perm? : Option PlayPermission := none) : Bool :=
+          let payAdv (cost : ManaCost) (perm? : Option PlayPermission := none)
+              (fb? : Option Bool := none) : Bool :=
             canPaySpellCostWithConvokeImprovise g p advObj face (cost.reduceGeneric targetRed)
               (fromHand := o.zone == .hand p) (castFromZone := some o.zone.kind) &&
               canPayAnnouncedAdditionalForPriority g p o face targetRed (origPerm := perm?)
+                (flashback := fb?)
                 (fromHand := o.zone == .hand p) (castFromZone := some o.zone.kind)
                 (payObj := advObj)
           if o.zone == .exile then
@@ -2535,7 +2547,14 @@ def hasGameStatePriorityAction (g : Game) (p : PlayerId) : Bool :=
                 payAdv (g.playManaCost casterObj face (origPerm := nullPerm)
                   (useImplicitPermissions := false)) nullPerm)
           else
-            payAdv (g.playManaCost casterObj face (useImplicitPermissions := false))
+            let fromGy := o.zone == .graveyard o.owner
+            let isPlayableFb :=
+              fromGy &&
+                (face.flashback.any (fun mc => !mc.symbols.isEmpty) ||
+                  (g.flashbackUntilEot o && !face.manaCost.symbols.isEmpty))
+            payAdv (g.playManaCost casterObj face
+              (flashback := some isPlayableFb) (useImplicitPermissions := false))
+              (fb? := some isPlayableFb)
         | none => false)
     let canActivate := g.objects.any (fun o =>
       let abs := g.activatedAbilitiesOf o
