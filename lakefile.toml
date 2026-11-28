@@ -67,7 +67,6 @@ name = "Mtg.Engine.OracleParser"
 precompileModules = true
 roots = [
   "Mtg.Engine.Card.OracleNorm",
-  "Mtg.Engine.Card.Parser",
   "Mtg.Engine.Card.ParseOracle",
 ]
 globs = [
@@ -82,7 +81,7 @@ globs = [
 # builds one shared library whose initializers parse every printed card.
 # Each downstream `lake` job reloads that library and parses the catalog
 # again, which dominates build time. Leave the library interpreted.
-# `parseOracleCard!` stays native via `Mtg.Engine.Card`.
+# `parseOracleCard!` stays native via `Mtg.Engine.OracleParser`.
 [[lean_lib]]
 name = "Mtg.Engine.Catalog"
 globs = ["Mtg.Engine.Catalog"]
