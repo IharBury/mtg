@@ -1,0 +1,373 @@
+--name LSV --deck examples/decks/LSV_TRK_Draft.txt --name Shouloucou --deck examples/decks/Shouloucou_TRK_Draft.txt --multiplayer --norandom --decides Shouloucou
+first Shouloucou
+shuffle 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39
+shuffle 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79
+keep
+keep
+pass
+pass
+play 87
+pass
+pass
+pass
+pass
+noattack
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+play 85
+pass
+pass
+pass
+pass
+noattack
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+play 88
+cast 89
+tap #94 U
+tap #98 B
+pay
+pass
+pass
+pass
+pass
+accept
+choose 71
+shuffle
+pass
+pass
+pass
+pass
+noattack
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+play 86
+cast 84
+tap #96 G
+tap #104 W
+pay
+pass
+pass
+pass
+pass
+pass
+pass
+noattack
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+play 90
+cast 91
+tap #94 U
+tap #98 B
+tap #108 G
+pay
+pass
+pass
+pass
+pass
+pass
+pass
+noattack
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+attack
+pass
+pass
+pass
+pass
+noblock
+pass
+pass
+pass
+pass
+pass
+pass
+activate 80
+tap #96 G
+tap #104 W
+pay
+pass
+pass
+choose 29
+shuffle
+play 95
+mode 2
+pass
+pass
+surveil
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+play 92
+pass
+pass
+pass
+pass
+attack
+pass
+pass
+noblock
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+play 115
+pass
+pass
+pass
+pass
+attack
+pass
+pass
+pass
+pass
+noblock
+pass
+pass
+pass
+pass
+pass
+pass
+cast 83
+tap #96 G
+tap #104 W
+tap #116 G
+tap #121 W
+pay
+pass
+pass
+pass
+pass
+pass
+cast 93
+target 124
+tap #94 U
+tap #98 B
+tap #108 G
+tap #119 U
+pay
+pass
+pass
+mode 1
+pass
+pass
+pass
+pass
+pass
+pass
+cast 97
+tap 94 98 108
+pay
+pass
+pass
+pass
+pass
+play 107
+decline
+pass
+pass
+pass
+pass
+attack
+pass
+pass
+noblock
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+play 120
+pass
+pass
+pass
+pass
+attack
+pass
+pass
+pass
+pass
+noblock
+pass
+pass
+pass
+pass
+pass
+pass
+cast 82
+tap #96 G
+tap #104 W
+tap #116 G
+tap #121 W
+tap #135 G
+pay
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+play 118
+cast 128
+tap 94 98 108 119 140
+pay
+pass
+pass
+mode 1
+target 106
+pass
+pass
+pass
+pass
+activate 130
+target 132
+tap #133 G
+pay
+pass
+pass
+pass
+pass
+pass
+pass
+attack
+pass
+pass
+noblock
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+play 146
+target 138
+pass
+pass
+cast 134
+tap 96 104 121 116
+pay
+pass
+pass
+pass
+pass
+pass
+pass
+attack
+pass
+pass
+noblock
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+cast 103
+target 106 138
+target 130
+tap #135 G
+tap #147 W
+pay
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+concede
