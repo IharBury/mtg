@@ -125,7 +125,16 @@ def resolveDelayedTrigger (g : Game) (controller : PlayerId) (kind : DelayedTrig
   | .endStepSacrifice id =>
     match g.findObject? id with
     | some o =>
-      if o.isOnBattlefield && g.controlledBy o controller then
+      if o.isOnBattlefield && g.controlledBy o controller && !g.cantSacrificeObject controller o then
+        g.sacrificeToGraveyard o s!"{g.name o} is sacrificed" (cause := some cause)
+      else g
+    | none => g
+  | .endStepSacrificeUnless id cond =>
+    match g.findObject? id with
+    | some o =>
+      let env : EvalEnv := { controller, sourceId := some o.id }
+      if o.isOnBattlefield && g.controlledBy o controller &&
+          !g.cantSacrificeObject controller o && !EvalExpr.evalCondition g env cond then
         g.sacrificeToGraveyard o s!"{g.name o} is sacrificed" (cause := some cause)
       else g
     | none => g
@@ -145,14 +154,14 @@ def resolveDelayedTrigger (g : Game) (controller : PlayerId) (kind : DelayedTrig
   | .endOfCombatSacrifice id =>
     match g.findObject? id with
     | some o =>
-      if o.isOnBattlefield && g.controlledBy o controller then
+      if o.isOnBattlefield && g.controlledBy o controller && !g.cantSacrificeObject controller o then
         g.sacrificeToGraveyard o s!"{g.name o} is sacrificed (end of combat)" (cause := some cause)
       else g
     | none => g
   | .endStepGraveReturn id who =>
     match g.findObject? id with
     | some o =>
-      if o.zone == .graveyard o.owner && g.stillInGame who then
+      if o.zone == .graveyard o.owner && isDiscardableCard o && g.stillInGame who then
         let isLand := g.isLand o
         let (g', _) := g.putOntoBattlefield id who (cause := some cause)
         if g'.sbaPaused then

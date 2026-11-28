@@ -50,10 +50,12 @@ inductive ProposalChange where
   | teamworkPaid (v : Bool)
   | teamworkAnnounced (v : Bool)
   | teamworkCreatures (v : Array ObjectId)
+  | teamworkNeed (v : Option Nat)
   | additionalGeneric (n : Nat)
   | needsBehold (v : Option CardSubtype)
   | payLife (n : Nat)
   | alternativeCost (v : Bool)
+  | origPerm (v : Option PlayPermission)
   | loyaltyPaid (v : Bool)
   | choiceCostPaid (v : Bool)
 deriving Repr, Inhabited, BEq
@@ -1104,6 +1106,7 @@ inductive PostStep where
       (cause : Option EventCause) (others : Array ObjectId := #[])
       (pendingFromId : Option ObjectId := none)
       (fromEventIdx? : Option Nat := none)
+      (promptChoice : Bool := false)
   | finishGrimaDirectCast (controller victim : PlayerId) (fromId : ObjectId)
       (others : Array ObjectId) (cause : Option EventCause)
   | exileFromRevealedHandAfterMove (p victim : PlayerId) (fromId : ObjectId)
@@ -1114,6 +1117,8 @@ inductive PostStep where
   | logReturnedToHand (fromId : ObjectId) (to : PlayerId) (cardName : String)
   | finishPaySneak (p : PlayerId) (spellId attackerId : ObjectId)
       (atkTarget : AttackTarget) (cause : Option EventCause)
+  | finishPayBeamMeUp (p : PlayerId) (spellId creatureId : ObjectId)
+      (cause : Option EventCause)
   | finishMoveToOwnerGraveyardLog (fromId : ObjectId) (fromZone : Zone) (owner : PlayerId)
       (cardName reason : String) (verb : Option ZoneVerb)
   | logPutOnOwnerLibrary (fromId : ObjectId) (owner : PlayerId) (cardName : String)
@@ -1300,6 +1305,16 @@ structure InterpCtx where
   oneShotEffectId : EffectId := ⟨0⟩
 deriving Repr, Inhabited, BEq
 
+/-- Per-target item for immediate-flicker two-batch moves (`DelayedReturnSpec.immediately`,
+`returnThenExileAtEndStep`, `returnIfThenExileAtEndStep`). -/
+structure ImmediateFlickerItem where
+  origId : ObjectId
+  dstP : PlayerId
+  cardName : String
+  tapped : Bool
+  returnable : Bool
+deriving Repr, Inhabited, BEq
+
 /-- One suspended continuation frame inside the unified `Instruction` interpreter. -/
 inductive InterpCont where
   /-- Remaining instructions in a `.seq` block. -/
@@ -1333,9 +1348,12 @@ inductive InterpCont where
   /-- Post-exile follow-up for exile-and-return-immediately flicker effects. -/
   | afterExileReturnBriefly (dstP : PlayerId) (fromId : ObjectId) (cardName : String)
       (returnable : Bool) (cause : EventCause)
+      (tapped : Bool := true) (mods : MoveMods := {})
+      (deferPlayFromExileLogs : Bool := false)
   /-- Post-return follow-up for returning a permanent tapped and exiling it at end step. -/
   | afterReturnTappedEndStepExile (dstP : PlayerId) (fromId : ObjectId)
       (cardName : String) (cause : EventCause)
+      (tapped : Bool := true) (mods : MoveMods := {})
   /-- Log `msg` if any counter kind on `targetId` increased over `before` (CR 122.1 / 614.6). -/
   | logIfCountersIncreased (targetId : ObjectId) (before : CounterBag) (msg : String)
   /-- Apply aggregated lifelink gain for damage dealt since `startEventIdx`. -/
@@ -1359,6 +1377,11 @@ inductive InterpCont where
   /-- Post-entry token modifiers (haste, sacrifice/exile at end step, counters, attach) for
   tokens created since `startEventIdx`. -/
   | afterTokensEnter (startEventIdx : Nat) (p : PlayerId) (mods : EnterMods) (cause : EventCause)
+  /-- Remaining players in `execCreate` `.tokens` loop (preserving single interpreter stack
+  across CR 616.1 replacement and entering-attack/copy-choice pauses). -/
+  | afterCreateTokensLoop (remainingPids : Array PlayerId) (n : Nat) (spec : TokenSpec)
+      (mods : EnterMods) (extraCounters : CounterBag) (copyEnv : StoredEvalEnv)
+      (cause : EventCause)
   /-- Worlds Within Worlds: collect each player's chosen exiled creature in turn order. -/
   | worldsCollectPlayers (exiledVar : VarId) (rest : Array PlayerId) (chosen : Array ObjectId)
   /-- Worlds Within Worlds: after putting chosen creatures onto the battlefield, return unchosen. -/
@@ -1378,6 +1401,7 @@ inductive InterpCont where
   and deferred `.playFromExile` expiry logging across the batch. -/
   | afterCounterOpLoop (remainingIds : Array ObjectId) (mode : CounterModifyMode)
       (cause : EventCause) (fromEventIdx? : Option Nat := none)
+      (distributeShares? : Option (Array Nat) := none)
   /-- Remaining targets in `execMoveZone` `copyAndCast` exile loop with CR 616.1 pause handling
   and deferred `.playFromExile` expiry logging across the batch before creating copies. -/
   | afterCopyAndCastExileLoop (remainingIds : Array ObjectId) (exiledIds : Array ObjectId)
@@ -1402,10 +1426,31 @@ inductive InterpCont where
   on CR 616.1 replacement. -/
   | afterExileImmediateReturn (dstP : PlayerId) (fromId : ObjectId) (tapped : Bool)
       (mods : MoveMods) (exileAtEndStep : Bool) (cause : EventCause)
+      (deferPlayFromExileLogs : Bool := false)
   /-- Finish enter mods, optional end-step exile delayed trigger, and ETB triggers
   after `putOntoBattlefield` in an immediate return paused on CR 616.1 replacement. -/
   | afterReturnImmediate (fromId : ObjectId) (mods : MoveMods) (exileAtEndStep : Bool)
       (cause : EventCause)
+  /-- Generalized two-batch immediate-flicker exile stage (Batch 1). -/
+  | afterImmediateFlickerExileLoop (remaining : Array ImmediateFlickerItem)
+      (allItems : Array ImmediateFlickerItem) (mods : MoveMods)
+      (exileAtEndStep briefLog : Bool) (cause : EventCause)
+      (fromEventIdx? : Option Nat := none)
+      (deferPlayFromExileLogs : Bool := false)
+  /-- Start Batch 2 (return from exile) after Batch 1 of an immediate flicker closed. -/
+  | afterImmediateFlickerStartReturn (allItems : Array ImmediateFlickerItem) (mods : MoveMods)
+      (exileAtEndStep briefLog : Bool) (cause : EventCause)
+      (deferPlayFromExileLogs : Bool := false)
+  /-- Generalized two-batch immediate-flicker return stage (Batch 2). -/
+  | afterImmediateFlickerReturnLoop (remaining : Array (ImmediateFlickerItem × ObjectId))
+      (allReturned : Array (ImmediateFlickerItem × ObjectId)) (mods : MoveMods)
+      (exileAtEndStep briefLog : Bool) (cause : EventCause)
+      (preBattlefield : Option (Array GameObject) := none)
+      (fromEventIdx? : Option Nat := none)
+      (deferPlayFromExileLogs : Bool := false)
+  /-- Post-return stage (Stage 3) after Batch 2 of an immediate flicker closed. -/
+  | afterImmediateFlickerPostReturn (returned : Array (ImmediateFlickerItem × ObjectId))
+      (mods : MoveMods) (exileAtEndStep briefLog : Bool) (cause : EventCause)
   /-- Resume `execInspectLibrary` `.revealUntil` (`exileWhileRevealing := true`)
   after a CR 616.1 replacement pause without prematurely closing `.bindClose`. -/
   | afterRevealUntilExileLoop (p : PlayerId) (matchPred : ObjectPred) (limit : Nat)
@@ -1465,7 +1510,7 @@ inductive PendingReplacement where
       (logKind : PutCounterLog)
   | move (id : ObjectId) (dest : Zone) (controller : Option PlayerId)
       (verb : Option ZoneVerb)
-      (actor : Option PlayerId) (faceDown : Bool) (tapped : Bool)
+      (actor : Option PlayerId) (faceDown? : Option Bool) (tapped : Bool)
       (attacking : Bool) (attackingTarget : Option AttackTarget)
       (transformed : Bool) (returnedAsArtifact : Bool) (onlyFoodArtifact : Bool)
       (extraEntersWith : CounterBag) (libraryPosition : Option LibraryPosition)
@@ -1509,6 +1554,8 @@ inductive PendingReplacement where
       (n : Nat) (tapped holds : Bool) (sourceId : Option ObjectId)
       (cause : Option EventCause := none)
       (copyEnv : StoredEvalEnv := {})
+      (extraCounters : CounterBag := #[])
+      (attackTargetOptions : Array AttackTarget := #[])
   | commitEnteringAttackItems (chosen : Array (EnteringAttackItem × Option AttackTarget))
       (cause : Option EventCause) (resetRecent : Bool)
       (postEntries : Array (ObjectId × PlayerId × String × List EnterMod × EnteringAttackLog) := #[])
@@ -2020,7 +2067,9 @@ def PendingReplacement.isPurePostLog : PendingReplacement → Bool
   | .finishPostStep (.logDiscardedCount ..)
   | .finishPostStep (.logGiftTreasureGiven ..)
   | .finishPostStep (.logCreatedTokensSummary ..)
-  | .finishPostStep (.logDelayedBirdSoldiersCreated ..) => true
+  | .finishPostStep (.logDelayedBirdSoldiersCreated ..)
+  | .returnStackSpell _ _ _ true
+  | .counterStackSpell _ _ false _ _ true _ => true
   | .seq a b => a.isPurePostLog && b.isPurePostLog
   | _ => false
 
@@ -2216,6 +2265,8 @@ def InterpState.isPureBatchLoopCont (st : InterpState) : Bool :=
     | [.afterMixedDamageLoop ..]
     | [.afterCounterOpLoop ..]
     | [.afterCopyAndCastExileLoop ..]
+    | [.afterImmediateFlickerExileLoop ..]
+    | [.afterImmediateFlickerReturnLoop ..]
     | [.afterMoveCountersPut ..]
     | [.logIfCountersIncreased ..]
     | [.applyAggregatedLifelink ..] => true
@@ -2232,6 +2283,10 @@ def PendingReplacement.isPlayFromExileDeferBoundaryLeaf : PendingReplacement →
   | .restorePending .none false _ _ none => false
   | .continueInterpreter st => !st.isPureBatchLoopCont
   | .checkSBA _
+  | .finishSbaSweep ..
+  | .afterLastPermanentEnters ..
+  | .finishFreshAmass ..
+  | .finishPutLandFromHand ..
   | .receivePriority _
   | .finishResolutionChoice
   | .afterWardResolved
@@ -2286,7 +2341,12 @@ def PendingReplacement.isPlayFromExileDeferBoundaryLeaf : PendingReplacement →
   | .finishPostStep (.wheelDrawThenOfferNext ..)
   | .finishPostStep (.enteredBattlefieldPutRestBottomRandom ..)
   | .finishPostStep (.putRestOnBottomRandom ..)
-  | .finishPostStep (.putOntoBattlefieldHasteAtFour _ _ _ true)
+  | .finishPostStep (.putOntoBattlefieldHasteAtFour ..)
+  | .finishPostStep (.putArtifactOntoBattlefield ..)
+  | .finishPostStep (.hawkeyeArrows ..)
+  | .finishPostStep (.enteredBattlefieldSilent ..)
+  | .finishPostStep (.returnedBattlefieldEndStep ..)
+  | .finishPostStep (.returnedToBattlefield ..)
   | .finishPostStep (.continueDiscardTwo ..)
   | .finishPostStep (.searchLibraryPlaneswalker ..)
   | .finishPostStep (.searchLibrarySphinx ..)

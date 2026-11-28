@@ -367,6 +367,10 @@ def sacrificeForActivation (g : Game) (p : PlayerId) (id : ObjectId) : Except St
           | .spell =>
             match g.findObject? prop.spellId with
             | some spellObj =>
+              if !g.stillInGame prop.caster || spellObj.zone != .stack ||
+                  prop.maxCastManaValue?.any (fun maxMv => g.objectManaValue spellObj > maxMv) then
+                let g ← g.reverseProposedSpellExceptFwd (resumeContinuation := true)
+                return g
               let g := g.changes (clearPending ++ #[EngineChange.consecutivePasses 0])
               let g := g.becomeCast prop.caster spellObj
                 (grantPriority := !isResCast)

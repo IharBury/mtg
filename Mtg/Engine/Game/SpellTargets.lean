@@ -35,6 +35,18 @@ def legalAuraTargets (g : Game) (caster : PlayerId) (aura : CardDef)
     (sourceId : Option ObjectId := none) (tcs : Array TextChange := #[]) : Array Target :=
   g.legalTargetsForSpec caster (auraTargetSpec aura tcs) sourceId
 
+/-- What an Aura object targets (CR 303.4a / 613.1c,f): reads Layer-6/Layer-3
+`g.staticAbilities obj` for any `StaticAbility.enchantRestriction` slot,
+defaulting to `"Enchant creature"`. -/
+def auraTargetSpecOf (g : Game) (obj : GameObject) : TargetSpec :=
+  match (g.staticAbilities obj).findSome? StaticAbility.enchantRestriction? with
+  | some slot => { slots := #[slot] }
+  | none => .creature
+
+/-- Legal targets for an Aura object using Layer-6/Layer-3 `g.staticAbilities` (CR 303.4). -/
+def legalAuraTargetsOf (g : Game) (caster : PlayerId) (obj : GameObject) : Array Target :=
+  g.legalTargetsForSpec caster (g.auraTargetSpecOf obj) (some obj.id)
+
 /-- Chosen mode of `o` if it is a modal spell on the stack (CR 700.2). -/
 def chosenModeOf (g : Game) (o : GameObject) : Option Nat :=
   match g.stack.find? (fun e => e.objectId == o.id) with
@@ -218,7 +230,16 @@ def legalTargetsForFace (g : Game) (p : PlayerId) (c : CardDef)
       else c.spellEffect
     match effect with
     | some e => g.legalEffectTargets p (evalEff e) sourceId
-    | none => if c.isAura then g.legalAuraTargets p c sourceId tcs else #[]
+    | none =>
+      if c.isAura then
+        match sourceId.bind g.findObject? with
+        | some obj =>
+          let auraObj :=
+            if c == g.baseCard obj then obj
+            else { obj with printed := c, status := { obj.status with faceDown := (c.name == "") } }
+          g.legalAuraTargetsOf p auraObj
+        | none => g.legalAuraTargets p c sourceId tcs
+      else #[]
 
 /-- Legal targets for beginning to cast `o`, or for the chosen mode (CR 115.1, 303.4, 601.2c). -/
 def legalSpellTargets (g : Game) (p : PlayerId) (o : GameObject) : Array Target :=
@@ -318,7 +339,7 @@ def targetSpecOf (g : Game) (obj : GameObject) : TargetSpec :=
         match g.currentSpellEffect obj with
         | some e => e.targets
         | none =>
-          if g.isAura obj then auraTargetSpec (g.baseCard obj) tcs
+          if g.isAura obj then g.auraTargetSpecOf obj
           else .none
   match g.proposedSpell with
   | some prop =>
@@ -346,7 +367,7 @@ def targetPreferenceOf (g : Game) (obj : GameObject) : TargetPreference :=
         | some e => e.targetPreference
         | none =>
           if g.isAura obj then
-            let s := auraTargetSpec (g.baseCard obj) tcs
+            let s := g.auraTargetSpecOf obj
             if s == .creature || s == .creatureYouControl then .own
             else s.defaultPreference
           else .own

@@ -29,9 +29,10 @@ def finishProposedSpell (g : Game) : Except String Game := do
     return (← g.reverseProposedSpell? (resumeContinuation := true))
   if prop.teamworkPaid && !prop.teamworkCreatures.isEmpty then
     let need? :=
-      ((g.findObject? prop.spellId).bind fun sp =>
-        ({ g.baseCard sp with keywords := g.proposedSpellKeywords prop sp }).teamwork)
-      |>.orElse fun () => (g.baseCard prop.original).teamwork
+      prop.teamworkNeed.orElse fun () =>
+        ((g.findObject? prop.spellId).bind fun sp =>
+          ({ g.baseCard sp with keywords := g.proposedSpellKeywords prop sp }).teamwork)
+        |>.orElse fun () => (g.baseCard prop.original).teamwork
     let (teamworkOk, totalPower) := prop.teamworkCreatures.foldl (init := (true, (0 : Int)))
       fun (ok, acc) id =>
         match g.findObject? id with
@@ -177,9 +178,10 @@ def announceAdditionalCost (g : Game) (p : PlayerId) (payGeneric : Bool) :
     let baseFace := g.baseCard spell
     let kwFace := { baseFace with keywords := g.proposedSpellKeywords prop spell }
     let costFace :=
-      match prop.sneakAttacker, kwFace.sneakCost with
-      | some _, some sc => { baseFace with manaCost := sc }
-      | _, _ => baseFace
+      match prop.sneakAttacker, kwFace.sneakCost, prop.beamMeUpCreature, g.effectiveBeamMeUpCost? p prop.original with
+      | some _, some sc, _, _ => { baseFace with manaCost := sc }
+      | _, _, some _, some bmu => { baseFace with manaCost := bmu.mana }
+      | _, _, _, _ => baseFace
     let preSpell := { spell with
       id := prop.original.id
       zone := prop.original.zone
@@ -191,7 +193,7 @@ def announceAdditionalCost (g : Game) (p : PlayerId) (payGeneric : Bool) :
       let newCost := g.playManaCost preSpell costFace (ManaCost.ofGeneric n)
         (origPerm := prop.origPerm)
         (flashback := some (GameEvent.castWithFlashback g.events prop.spellId))
-        (explicitAltCost := prop.sneakAttacker.isSome)
+        (explicitAltCost := prop.sneakAttacker.isSome || prop.beamMeUpCreature.isSome)
         (useImplicitPermissions := false)
       g.changeProposals #[
         .cost newCost,

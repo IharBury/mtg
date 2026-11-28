@@ -60,12 +60,15 @@ def grantWidowCast (g : Game) (controller : PlayerId) (exiled : Option ObjectId)
     match exiled.bind g.findObject? with
     | none => g.logMsg "No nonland card was exiled"
     | some o =>
-      let cause := cause.orElse (fun _ => g.lastMoveCauseOf? o.id)
-      g.createEffect (.playPermission o.id {
-        player := controller
-        anyMana := true
-        landsAllowed := false }) (cause := cause)
-        |>.logMsg s!"{(g.player controller).name} may cast {g.name o} until end of turn"
+      if !isCastableObject o || g.isLand o then
+        g.logMsg "No nonland card was exiled"
+      else
+        let cause := cause.orElse (fun _ => g.lastMoveCauseOf? o.id)
+        g.createEffect (.playPermission o.id {
+          player := controller
+          anyMana := true
+          landsAllowed := false }) (cause := cause)
+          |>.logMsg s!"{(g.player controller).name} may cast {g.name o} until end of turn"
 
 /-- Finish entering and animating token(s) recorded in `recentTokenIds` for
 Ultron's artifact-copy trigger (MSH 547 / 574 / 656). -/

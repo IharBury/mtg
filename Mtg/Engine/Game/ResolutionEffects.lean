@@ -143,7 +143,7 @@ def mayCastFromLookedError (g : Game) (p : PlayerId) (ids : Array ObjectId)
       else if (g.objectManaValue o : Int) > maxMv then
         some s!"{g.name o}'s mana value is greater than the greatest power among attacking creatures you control"
       else if g.isAura o && !bc.allowsZeroTargets &&
-          (g.legalAuraTargets p bc (some o.id) tcs).isEmpty then
+          (g.legalAuraTargetsOf p o).isEmpty then
         some s!"{g.name o} requires a target to enchant"
       -- CR 601.2b–c / 115.1 / 734.1: a spell that can't announce a legal target (kicked
       -- or not) or a choosable mode can't be cast from among the looked-at cards.

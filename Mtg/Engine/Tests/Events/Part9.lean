@@ -255,7 +255,7 @@ private def replayOk41i1 (gs : Array Game) : Bool :=
     gDrainAfterConcede.pending == .none
 
   -- Direct `checkSBACounted` AND `checkSBACountedWithLeavesCore` with `savedIn := some (.mayPayGeneric p0 1)` + `p1` at 0 life:
-  let (gDirInv0, _) := gDrainPaused.move drB2.id .exile none (cause := some testCause)
+  let (gDirInv0, _) := gDrainPaused.move drB2.id .exile none (cause := some testCause) (suppressInteractive := true)
   let (gDirCounted, dirDid) := gDirInv0.checkSBACounted
   let gSavedInv0 := gDirInv0.setLifeTotal p1 0
   let (gSavedLeaves, savedDid, savedOut?, popOut, depOut, rwOut) :=
@@ -282,7 +282,7 @@ private def replayOk41i1 (gs : Array Game) : Bool :=
   let g2pPaused := g2p0.checkSBA
   let g2pOrigBid := g2pPaused.currentBatch.get!.1
   let g2pIds := match g2pPaused.pending with | .chooseLegend _ _ ids => ids | _ => #[]
-  let (g2pExiled, _) := g2pPaused.move g2pIds[0]! .exile none (cause := some testCause)
+  let (g2pExiled, _) := g2pPaused.move g2pIds[0]! .exile none (cause := some testCause) (suppressInteractive := true)
   let g2pOppLost :=
     (g2pExiled.record (GameEvent.playerLost g2pExiled.turnNumber p1 .conceded (cause := some testCause))).record
       (GameEvent.playerLeftGame g2pExiled.turnNumber p1 (cause := some testCause))
@@ -305,7 +305,7 @@ private def replayOk41i1 (gs : Array Game) : Bool :=
   let (firstGrpName, firstGrpIds) :=
     match gTwoGrpPaused.pending with | .chooseLegend _ nm ids => (nm, ids) | _ => ("", #[])
   let secondGrpName := if firstGrpName == bear.name then hero.name else bear.name
-  let (gTwoGrpInv, _) := gTwoGrpPaused.move firstGrpIds[0]! .exile none (cause := some testCause)
+  let (gTwoGrpInv, _) := gTwoGrpPaused.move firstGrpIds[0]! .exile none (cause := some testCause) (suppressInteractive := true)
   let (gTwoGrpMid, midDid) := gTwoGrpInv.checkSBACounted
   let midFlushPauseOk :=
     midDid &&

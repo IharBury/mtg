@@ -134,7 +134,7 @@ private def replayOk42i1 (gs : Array Game) : Bool :=
   -- so `.gainLife p1 5` runs immediately and saves `p1` at 5 life before `keepLegend`'s `receivePriority` checks SBAs!
   let gRepausePend0 :=
     ((gTwoGrpPaused0.chainPendingReplacement (.gainLife p1 5 (some testCause))).setLifeTotal p1 0)
-  let (gRepausePendInv, _) := gRepausePend0.move firstGrpIds[0]! .exile none (cause := some testCause)
+  let (gRepausePendInv, _) := gRepausePend0.move firstGrpIds[0]! .exile none (cause := some testCause) (suppressInteractive := true)
   -- (i-a) `flushedFromPending == true`, `deferRestore := false`:
   let (gRepPendMid, repPendDid, repPendSaved?, repPendPop, repPendDep, repPendRw) :=
     gRepausePendInv.checkSBACountedWithLeavesCore
@@ -199,7 +199,7 @@ private def replayOk42i1 (gs : Array Game) : Bool :=
     gTwoGrpPaused0.change (.pendingReplacement (some (.seq
       closeOnly
       (.leavePlayersWhoLost (some (.scry p0 1)) false #[p2] (some false)))))
-  let (gRepMergeInv, _) := gRepMerge0.move firstGrpIds[0]! .exile none (cause := some testCause)
+  let (gRepMergeInv, _) := gRepMerge0.move firstGrpIds[0]! .exile none (cause := some testCause) (suppressInteractive := true)
   let (_, _, rmSaved, _, rmDep, rmRw) :=
     gRepMergeInv.checkSBACountedWithLeavesCore
       (savedIn := none) (popOuterIn := false) (departedIn := #[p3]) (rewindProposalIn := some true)
@@ -1105,7 +1105,7 @@ private def replayOk43i1 (gs : Array Game) : Bool :=
   let gQQueued :=
     ((gQPaused0.change (.queueLinkedExile #[exBearId])).chainPendingReplacement
       (.gainLife p1 5 (some testCause))).setLifeTotal p1 0
-  let (gQInv, _) := gQQueued.move qLegId0 .exile none (cause := some testCause)
+  let (gQInv, _) := gQQueued.move qLegId0 .exile none (cause := some testCause) (suppressInteractive := true)
   let (gQRepFalse, qDidFalse, qSavedFalse, _, qDepFalse, _) :=
     gQInv.checkSBACountedWithLeavesCore
       (savedIn := some (.mayPayGeneric p0 1)) (departedIn := #[p2]) (deferRestore := false)
@@ -1219,7 +1219,7 @@ private def replayOk43i1 (gs : Array Game) : Bool :=
   let gThreePrinted0 :=
     (addPermanent (addPermanent (addPermanent g4 legBearDef p0 p0) legBearDef p0 p0) legBearDef p0 p0).checkSBA
   let tpIds := match gThreePrinted0.pending with | .chooseLegend _ _ ids => ids | _ => #[]
-  let (gThreePrintedMoved, _) := gThreePrinted0.move tpIds[0]! .exile none (cause := some testCause)
+  let (gThreePrintedMoved, _) := gThreePrinted0.move tpIds[0]! .exile none (cause := some testCause) (suppressInteractive := true)
   let (gThreePrintedNorm, narrowedPrinted, clearedPrinted) := gThreePrintedMoved.normalizePendingLegendChoice
 
   --     (iii) Cumulative `curPreG` departure updates (non-attachment legend source + `.unattached` + `.expired`
@@ -1247,7 +1247,7 @@ private def replayOk43i1 (gs : Array Game) : Bool :=
   -- First, `p2` concedes: `p2`'s `.legendRuleOff` expires, which MUST NOT invalidate `p0`'s `.chooseLegend` prompt!
   let gCumAfterP2 := mustApply gCum1 p2 .concede
   -- Next, unattach `cAtt` (harmless) AND exile `cNonAtt` (which granted `.legendary` to `cBears[1]`!) -> now invalidates `p0`'s prompt!
-  let (gCumAfterNonAttLeft, _) := gCumAfterP2.move cNonAtt.id .exile none (cause := some testCause)
+  let (gCumAfterNonAttLeft, _) := gCumAfterP2.move cNonAtt.id .exile none (cause := some testCause) (suppressInteractive := true)
   let (gCumFlushed, _, _) := gCumAfterNonAttLeft.checkSBACountedWithLeaves
 
   let item1bOk :=
@@ -2151,12 +2151,12 @@ private def replayOk44i1 (gs : Array Game) : Bool :=
     (gTwoPaused0.changes #[
       .pendingReplacement none,
       .pushOuterPendingReplacement pausedCont0 ]).setLifeTotal p1 0
-      |>.move grp1CopyId .exile none (cause := some testCause)
+      |>.move grp1CopyId .exile none (cause := some testCause) (suppressInteractive := true)
   let (gRepMid1, repDid1, _, repPop1, _, _) :=
     gGrp1Inv0.checkSBACountedWithLeavesCore
       (savedIn := some (.mayPayGeneric p0 1)) (popOuterIn := true) (departedIn := #[p2]) (deferRestore := false)
   let grp2CopyId := match gRepMid1.pending with | .chooseLegend _ _ ids => ids[0]! | _ => ⟨999998⟩
-  let (gGrp2Inv, _) := gRepMid1.move grp2CopyId .exile none (cause := some testCause)
+  let (gGrp2Inv, _) := gRepMid1.move grp2CopyId .exile none (cause := some testCause) (suppressInteractive := true)
   let (gRepAfterSecondFlush, _, _, _, _, _) :=
     gGrp2Inv.checkSBACountedWithLeavesCore (deferRestore := false)
   let gRepDrained := gRepAfterSecondFlush.drainPendingContinuations

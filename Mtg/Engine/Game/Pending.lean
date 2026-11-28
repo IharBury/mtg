@@ -632,6 +632,7 @@ inductive ResolutionChoice where
       (extraCounters : CounterBag := #[])
       (cause : Option EventCause := none)
       (sourceId : Option ObjectId := none)
+      (attackTargetOptions : Array AttackTarget := #[])
 deriving Repr, Inhabited, BEq
 
 /-- Choice that must be made before priority proceeds. -/
@@ -742,6 +743,7 @@ inductive Pending where
   of Defiance). -/
   | mayCastExiledElseDamage (player : PlayerId) (cardId : ObjectId) (damage : Nat)
       (sourceId : Option ObjectId := none)
+      (maxManaValue? : Option Nat := none)
   /-- Choose any number of permanents and players with counters to
   proliferate, `remaining` more times (CR 701.34; Tam, the Possibility). -/
   | chooseProliferate (player : PlayerId) (remaining : Nat)

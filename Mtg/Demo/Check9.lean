@@ -3050,3 +3050,168 @@ empty-option default action safety, and `flashbackUntilEot` + `freeSelf` CR 118.
   mustHoldCheck9 "p61_myriadAgent" myriadAgentOk &&
   mustHoldCheck9 "p61_emptyAgent" emptyAgentOk &&
   mustHoldCheck9 "p61_fbFreeSelfDemo" fbFreeSelfDemoOk
+
+
+/- Phase 62: Beam Me Up parity in `Demo.hasGameStatePriorityAction` (printed & Layer-6,
+with/without creature), origin-zone Layer-6 Flash for Morph in Demo, `Agent.choose` `.chooseX`
+clamping to `maxCastManaValue?` & Morph `maxCastManaValue?` without looping, and 4-player Myriad
+with replacement-choice pause via `Agent`. -/
+#guard
+  let p0 : PlayerId := ⟨0⟩
+  let p1 : PlayerId := ⟨1⟩
+  let p2 : PlayerId := ⟨2⟩
+  let p3 : PlayerId := ⟨3⟩
+  let gMain := emptyHand afterDraw p0
+  let cause62 : EventCause := .oneShotEffect (some ⟨1⟩) none (some p0)
+
+  -- 1. `hasGameStatePriorityAction` Beam Me Up parity (0 creatures -> false; creature + mana -> true;
+  --    Layer-6 granted Beam Me Up in graveyard -> true):
+  let bmuSpell62 : CardDef := {
+    name := "P62 Check9 BeamSorc", manaCost := ManaCost.ofGeneric 5, types := #[.sorcery]
+    keywords := #[.beamMeUp (CostSpec.ofGeneric 1)]
+    spellAbility := some { effect := Effect.gainLife 2 }
+  }
+  let gBmuNoCrea :=
+    (insertObject gMain bmuSpell62 p0 (.graveyard p0)).record
+      (GameEvent.manaAdded gMain.turnNumber p0 #[{ mana := .colorless }])
+  let gBmuWithCrea := addPermanent gBmuNoCrea grizzlyBears p0 p0
+  let plainGySorc62 : CardDef := {
+    name := "P62 Check9 PlainGySorc", manaCost := ManaCost.ofGeneric 5, types := #[.sorcery]
+    spellAbility := some { effect := Effect.gainLife 2 }
+  }
+  let bmuLord62 : CardDef := {
+    name := "P62 Check9 BmuLord", types := #[.enchantment]
+    staticAbilities := #[
+      .continuous none { zones := { zones := #[.graveyard], owner := .ofPlayer .you }, pred := .hasType .sorcery }
+        (.grantKeywords #[.beamMeUp (CostSpec.ofGeneric 1)])
+    ]
+  }
+  let gBmuL6Demo :=
+    (addPermanent (insertObject (addPermanent gMain bmuLord62 p0 p0) plainGySorc62 p0 (.graveyard p0))
+      grizzlyBears p0 p0).record (GameEvent.manaAdded gMain.turnNumber p0 #[{ mana := .colorless }])
+  let demoBeamMeUpOk :=
+    !hasGameStatePriorityAction gBmuNoCrea p0 &&
+    hasGameStatePriorityAction gBmuWithCrea p0 &&
+    hasGameStatePriorityAction gBmuL6Demo p0
+
+  -- 2. Origin-zone Layer-6 Flash allows Morph face-down cast during upkeep in Demo:
+  let handFlash62 : CardDef := {
+    name := "P62 Check9 AllFlash", types := #[.enchantment]
+    staticAbilities := #[
+      .continuous none { zones := { zones := #[.hand], owner := .ofPlayer .you }, pred := .anyObject }
+        (.grantKeywords #[Keyword.flash])
+    ]
+  }
+  let morphUpkeep62 : CardDef := {
+    creature "P62 Check9 UpkeepMorph" (ManaCost.ofGeneric 6) #["Beast"] 5 5 with
+    keywords := #[.morph (CostSpec.ofGeneric 2)]
+  }
+  let gMorphUpkeep :=
+    ((insertObject (addPermanent gMain handFlash62 p0 p0) morphUpkeep62 p0 (.hand p0)).record
+      (GameEvent.manaAdded gMain.turnNumber p0
+        #[{ mana := .colorless }, { mana := .colorless }, { mana := .colorless }])).record
+      (GameEvent.stepBegan gMain.turnNumber .upkeep)
+  let demoMorphFlashOk :=
+    hasGameStatePriorityAction gMorphUpkeep p0
+
+  -- 3. `Agent.choose` `.chooseX` clamps to `maxCastManaValue?` AND Morph under `maxCastManaValue? := some 3`
+  --    picks face-down (`announceKicker true`) and completes cleanly without looping!
+  let xSpell62 : CardDef := {
+    name := "P62 Check9 XSpell", manaCost := { symbols := #[.x, .colored .green] }, types := #[.sorcery]
+    spellAbility := some { effect := Effect.gainLife 1 }
+  }
+  let gXMax62 :=
+    (insertObject gMain xSpell62 p0 .exile).record
+      (GameEvent.manaAdded gMain.turnNumber p0
+        #[{ mana := .colored .green }, { mana := .colorless }, { mana := .colorless },
+          { mana := .colorless }, { mana := .colorless }])
+  let xExId62 := (gXMax62.objects.filter (·.zone == .exile)).back!.id
+  let gXProp62 :=
+    match (gXMax62.change (.pending (.mayCastExiledElseDamage p0 xExId62 2 none (some 3)))).castExiledAsAbilityResolves p0 xExId62 with
+    | .ok g => g
+    | .error e => panic! s!"gXProp62 failed: {e}"
+  let gXAgentStep :=
+    match Agent.choose gXProp62 p0 with
+    | some act => mustApply gXProp62 p0 act
+    | none => gXProp62
+  let gMorphMax62 :=
+    (insertObject gMain morphUpkeep62 p0 .exile).record
+      (GameEvent.manaAdded gMain.turnNumber p0
+        #[{ mana := .colorless }, { mana := .colorless }, { mana := .colorless }])
+  let mExId62 := (gMorphMax62.objects.filter (·.zone == .exile)).back!.id
+  let gMProp62 :=
+    match (gMorphMax62.change (.pending (.mayCastExiledElseDamage p0 mExId62 2 none (some 3)))).castExiledAsAbilityResolves p0 mExId62 with
+    | .ok g => g
+    | .error e => panic! s!"gMProp62 failed: {e}"
+  let gMAgentDone := Id.run do
+    let mut g := gMProp62
+    for _ in [0:6] do
+      if g.pending == .none then break
+      match Agent.choose g p0 with
+      | some act => g := mustApply g p0 act
+      | none => break
+    return g
+  let agentMaxMvOk :=
+    gXAgentStep.pending == .activateManaAbilities p0 &&
+    gXAgentStep.proposedSpell.any (fun pr => (gXAgentStep.object! pr.spellId).chosenX.any (· ≤ 2)) &&
+    gMAgentDone.pending == .none &&
+    gMAgentDone.stack.size == 1 &&
+    (gMAgentDone.object! gMAgentDone.stack[0]!.objectId).status.faceDown
+
+  -- 4. 4-player Myriad with two token replacement effects resolved end-to-end via `Agent`:
+  let myriad62 : CardDef := {
+    creature "P62 Check9 Myriad" ManaCost.zero #["Scout"] 2 2 with
+    keywords := #[Keyword.myriad]
+  }
+  let pw62 : CardDef := { name := "P62 Check9 Walker", types := #[.planeswalker], loyalty := some 4 }
+  let myrReplSpec62A : CustomTokenSpec := {
+    name? := some "P62 Check9 Beast", types := #[.creature]
+    power? := some (.const 3), toughness? := some (.const 3), abilities := #[]
+  }
+  let myrReplSpec62B : CustomTokenSpec := {
+    name? := some "P62 Check9 Angel", types := #[.creature]
+    power? := some (.const 4), toughness? := some (.const 4), abilities := #[]
+  }
+  let tokRepl62A : CardDef := {
+    name := "P62 Check9 TokReplA", types := #[.enchantment]
+    staticAbilities := #[.replacement none (.replaceTokens .you (.hasType .creature) (.custom myrReplSpec62A))]
+  }
+  let tokRepl62B : CardDef := {
+    name := "P62 Check9 TokReplB", types := #[.enchantment]
+    staticAbilities := #[.replacement none (.replaceTokens .you (.hasType .creature) (.custom myrReplSpec62B))]
+  }
+  let g4Base :=
+    ((gMain.change (.addPlayer { id := p2, name := "Liliana" })).change
+      (.addPlayer { id := p3, name := "Jace" }))
+  let gMyr4Raw :=
+    addPermanent (addPermanent (addPermanent (addPermanent g4Base myriad62 p0 p0) pw62 p2 p2)
+      tokRepl62A p0 p0) tokRepl62B p0 p0
+  let pwId62 := (gMyr4Raw.permanentsOf p2).find? (·.name == pw62.name) |>.get!.id
+  let gMyr4 := gMyr4Raw.recordPutCounters pwId62 .loyalty 4 (some p2) (cause := some cause62)
+  let myrId62 := (gMyr4.permanentsOf p0).find? (·.name == myriad62.name) |>.get!.id
+  let gMyr4Atk := mustApply (gMyr4.beginStep .declareAttackers) p0 (.declareAttackers #[myrId62] (some p1))
+  let gMyr4May := mustApply (mustApply (mustApply (mustApply gMyr4Atk p0 .pass) p1 .pass) p2 .pass) p3 .pass
+  let gMyr4Done := Id.run do
+    let mut g := gMyr4May
+    for _ in [0:20] do
+      if g.pending == .none then break
+      match g.pending with
+      | .mayResolve q => g := mustApply g q .accept
+      | _ =>
+        match Agent.choose g p0 with
+        | some act => g := mustApply g p0 act
+        | none => break
+    return g
+  let myr4Toks := (gMyr4Done.permanentsOf p0).filter (·.printed.isToken)
+  let myr4EocIds := gMyr4Done.delayedTriggers.filterMap fun dt =>
+    match dt.kind with | .endOfCombatExile oid => some oid | _ => none
+  let myriad4AgentOk :=
+    gMyr4Done.pending == .none &&
+    myr4Toks.size >= 2 &&
+    myr4Toks.all (fun t => myr4EocIds.contains t.id)
+
+  mustHoldCheck9 "p62_demoBeamMeUp" demoBeamMeUpOk &&
+  mustHoldCheck9 "p62_demoMorphFlash" demoMorphFlashOk &&
+  mustHoldCheck9 "p62_agentMaxMv" agentMaxMvOk &&
+  mustHoldCheck9 "p62_myriad4Agent" myriad4AgentOk
+

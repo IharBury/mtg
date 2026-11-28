@@ -191,7 +191,7 @@ def castSpell (g : Game) (p : PlayerId) (id : ObjectId) (asAdventure : Bool := f
     if (origPerm.bind (·.prepareSource)).isSome && morphCandidateOk &&
         !(g.validateFrontFaceCast p card rawFace (sneakCost := sneakCost) (sneakAttacker := sneakAttacker) (origPermOverride := origPerm)).isOk then
       let morphClean :=
-        cleanPerms.filter (fun pm => pm.ignoreTiming || g.timingAllowsCast p morphSpellFace)
+        cleanPerms.filter (fun pm => pm.ignoreTiming || g.timingAllowsCast p morphSpellFace (card? := some card))
       morphClean.foldl (fun best? pm =>
         match best? with
         | none => some pm
@@ -270,27 +270,30 @@ def castSpell (g : Game) (p : PlayerId) (id : ObjectId) (asAdventure : Bool := f
   let g := g.record (GameEvent.proposed g.turnNumber newId p original.zone way)
   let needsMode := isModalSpellFace rawFace
   let spellObj := (g.findObject? newId).getD spellObj
+  let stackKwFace :=
+    { rawFace with
+      keywords := KeywordAbility.merge kwFace.keywords (g.currentKeywords spellObj) }
   let needsTarget :=
     !needsMode &&
       ((g.currentSpellEffect spellObj).any (·.requiresTarget) || g.isAura spellObj)
   let needsAdditionalCostChoice := rawFace.announcesAdditionalCost
   let impPermOk :=
-    match kwFace.impending, kwFace.kicker with
+    match stackKwFace.impending, stackKwFace.kicker with
     | some (_, alt), none =>
       let impFace := { rawFace with manaCost := alt }
       !asAdventure && sneakCost.isNone && beamMeUpCost.isNone && !isFlashbackCast &&
         (origPerm.bind (·.prepareSource)).isNone &&
         (if !allPerms.isEmpty then
-          cleanPerms.any (fun pm => pm.ignoreTiming || g.timingAllowsCast p impFace (excludeStackId := some newId) (card? := some spellObj))
+          cleanPerms.any (fun pm => pm.ignoreTiming || g.timingAllowsCast p impFace (excludeStackId := some newId) (card? := some original))
          else
-          g.timingAllowsCast p impFace (excludeStackId := some newId) (card? := some spellObj))
+          g.timingAllowsCast p impFace (excludeStackId := some newId) (card? := some original))
     | _, _ => false
   let needsKicker :=
-    kwFace.kicker.isSome || hasMorphChoice || impPermOk
-  let needsGift := kwFace.hasGift
-  let needsTeamwork := kwFace.teamwork.isSome
+    stackKwFace.kicker.isSome || hasMorphChoice || impPermOk
+  let needsGift := stackKwFace.hasGift
+  let needsTeamwork := stackKwFace.teamwork.isSome
   -- CR 702.34a: a flashback cost that includes discarding a card.
-  let needsFlashbackDiscard := isFlashbackCast && kwFace.flashbackDiscard
+  let needsFlashbackDiscard := isFlashbackCast && stackKwFace.flashbackDiscard
   if needsFlashbackDiscard && (g.discardableHandIds p).isEmpty then
     throw s!"{rawFace.name}'s flashback cost requires discarding a card"
   -- CR 118.9 / 202.3 / 716.3a–b: "pay life equal to its mana value" (Inside Information)

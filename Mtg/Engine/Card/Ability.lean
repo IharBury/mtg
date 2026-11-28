@@ -779,6 +779,7 @@ instance : HasTextChange EnterMods where
     if tcs.isEmpty then m
     else
       { m with
+        attackingPlayer? := HasTextChange.applyTextChanges tcs m.attackingPlayer?
         attachTo? := HasTextChange.applyTextChanges tcs m.attachTo?
         counters := m.counters.map fun (k, v) => (k, HasTextChange.applyTextChanges tcs v)
         grantKeywordsUntilEot := HasTextChange.applyTextChanges tcs m.grantKeywordsUntilEot

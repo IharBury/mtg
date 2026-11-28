@@ -358,6 +358,7 @@ private def isDrainableProbeLeaf : PendingReplacement → Bool
   | .closeBatch ..
   | .restorePausedBatch ..
   | .counterStackSpell ..
+  | .returnStackSpell ..
   | .sacrificePermanentsLoop ..
   | .continueInterpreter ..
   | .markDamageOn ..
@@ -456,6 +457,10 @@ private partial def drainProbePausedStep (g : Game) : Game :=
     | _ => g
 end
 
+private def leftmostLeaf : PendingReplacement → PendingReplacement
+  | .seq a _ => leftmostLeaf a
+  | leaf => leaf
+
 /-- Drop only the leftmost leaf from a `.seq`-nested `PendingReplacement`,
 preserving any trailing `.seq` tail so breaking an `alreadyOrderedCycle` on a
 self-retrying head never discards queued continuations behind it. -/
@@ -475,6 +480,34 @@ private def clearAlreadyOrderedCycleHead (g : Game) : Game :=
   | some curPr =>
     gCleared.change (.pendingReplacement (dropLeftmostLeaf curPr))
   | none => gCleared
+
+/-- Advance a probe `Game` paused on `.chooseReplacement` (returned by
+`probeRestorePendingCore` / `probeLeavePlayersWhoLost`) to inspect priority
+grants queued behind the replacement choice, with monotonic cycle breaking
+that only drops a cycling `.restorePending` / `.leavePlayersWhoLost` head. -/
+private def preparePausedReplacementProbe? (gOpened : Game) : Option Game :=
+  if gOpened.over || gOpened.livingPlayers.isEmpty || gOpened.afterRandom != .none then none
+  else
+    match gOpened.pending with
+    | .chooseReplacement q choices =>
+      let default? := gOpened.defaultReplacementId q choices
+      let alreadyOrderedCycle := default?.any gOpened.replacementOrder.contains
+      let gNext :=
+        if alreadyOrderedCycle || default?.isNone then
+          let gCleared := gOpened.change (.pending .none)
+          let shouldDropLeft : Bool :=
+            match gCleared.pendingReplacement.map leftmostLeaf with
+            | some (.restorePending ..) | some (.leavePlayersWhoLost ..) => true
+            | _ => false
+          if shouldDropLeft then clearAlreadyOrderedCycleHead gOpened
+          else gCleared
+        else
+          (recordProbeFirstReplacement gOpened).change (.pending .none)
+      if gNext.pendingReplacement.isSome || !gNext.outerPendingReplacements.isEmpty ||
+          gNext.currentInterpWait?.isSome then
+        some gNext
+      else none
+    | _ => none
 
 /-- Prepare `gA` (which paused on `.chooseReplacement`) with trailing `.seq`
 tail `b` attached; if the opened replacement choice is already in
@@ -1762,7 +1795,18 @@ private partial def probeRestorePendingCore (g : Game) (hasQueuedPending : Bool)
                 else prep.g
               (g1, if grants then rawRun else .seq rawRun (.receivePriority prio))
             else
-              (prep.g, rawRun)
+              let settles :=
+                if prep.hasBlockingPrompt then gProbeRaw.anyPostPromptContinuationSettlesControlFlow
+                else gProbeRaw.anyContinuationSettlesControlFlow
+              let casterTarget := prep.g.priorityInstead prep.caster
+              if settles then
+                (prep.g, rawRun)
+              else if prep.hadConsumedOrig || prep.needsIdlePriority then
+                (prep.g, .seq rawRun (.receivePriority casterTarget))
+              else if !prep.g.over && !prep.hasBlockingPrompt && prep.g.priority != casterTarget then
+                (prep.g.change (.priority casterTarget), rawRun)
+              else
+                (prep.g, rawRun)
           if prep.hasBlockingPrompt then
             let g1 := if gBase.continuations.isEmpty then gBase.change (.pushContinuationFrame {}) else gBase
             let g2 := if g1.pendingReplacement == some toRun then g1 else g1.change (.pendingReplacement (some toRun))
@@ -1771,7 +1815,18 @@ private partial def probeRestorePendingCore (g : Game) (hasQueuedPending : Bool)
           else
             let g1 := if gBase.pendingReplacement.isSome then gBase.change (.pendingReplacement none) else gBase
             let g2 := g1.popEmptyTopContinuationFrames
-            .delegate g2 hasQueuedPending toRun
+            if (!g2.outerPendingReplacements.isEmpty || g2.currentInterpWait?.isSome) &&
+                !continuationSettlesControlFlow g2 hasQueuedPending toRun
+                  followedByFinishChoice followedByExplicitPriority? then
+              let gWithToRun :=
+                let gF := if g2.continuations.isEmpty then g2.change (.pushContinuationFrame {}) else g2
+                gF.change (.pendingReplacement (some toRun))
+              if gWithToRun.anyContinuationSettlesControlFlow then
+                .delegate gWithToRun hasQueuedPending .finishResolutionChoice
+              else
+                .delegate g2 hasQueuedPending toRun
+            else
+              .delegate g2 hasQueuedPending toRun
         | none =>
           let gAfter :=
             if !prep.g.sbaPaused && prep.g.pending == .none && prep.ckptWasRandom &&
@@ -1871,8 +1926,11 @@ private partial def probeRestorePendingCore (g : Game) (hasQueuedPending : Bool)
                 stashCasterPrio gAfter
               else gAfter
             let gClean := (gAfter.change (.pendingReplacement none)).popEmptyTopContinuationFrames
-            let toDelegate := if settlesComb then comb else .seq comb .finishResolutionChoice
-            .delegate gClean hasQueuedPending toDelegate
+            if continuationSettlesControlFlow gClean hasQueuedPending comb
+                followedByFinishChoice followedByExplicitPriority? then
+              .delegate gClean hasQueuedPending comb
+            else
+              .delegate gAfter hasQueuedPending .finishResolutionChoice
           else if !gAfter.continuations.isEmpty || followedByFinishChoice then
             let gAfter :=
               if !prep.wasResolutionCast && followedByFinishChoice && gAfter.pendingPriority.isNone &&
@@ -2177,8 +2235,27 @@ private partial def advanceProbeOnResumeCore (g : Game) (hasQueuedPending : Bool
         preReverseGame? := none }
     | .delegate g' q' nextPr =>
       advanceProbeOnResumeCore g' q' nextPr followedByFinishChoice followedByExplicitPriority?
-  | .finishResolutionChoice | .receivePriority _ =>
-    { game := g, hasQueuedPending := if g.afterRandom == .none then false else hasQueuedPending }
+  | .finishResolutionChoice | .receivePriority _ | .afterWardResolved =>
+    let isOrphaned :=
+      g.proposedSpell.any fun prop =>
+        !g.stillInGame prop.caster || (g.findObject? prop.spellId).isNone
+    if isOrphaned && g.proposalCheckpoint.isSome &&
+        (g.over || (g.pending == .none && g.afterRandom == .none)) then
+      let gPreRev := if g.pending == .none then g else g.change (.pending .none)
+      match gPreRev.reverseProposedSpellCore? (resumeContinuation := true)
+          (alwaysGrantPriority := true)
+          (followedByFinishChoice := followedByFinishChoice)
+          (followedByExplicitPriority? := followedByExplicitPriority?) with
+      | .ok (gR, _, _) =>
+        let revHere := gR.proposedSpell.isNone
+        { game := gR,
+          hasQueuedPending := if gR.pending != .none || gR.afterRandom != .none then true else false,
+          reversedProposal := revHere,
+          preReverseGame? := if revHere then some g else none }
+      | .error _ =>
+        { game := g, hasQueuedPending := if g.afterRandom == .none then false else hasQueuedPending }
+    else
+      { game := g, hasQueuedPending := if g.afterRandom == .none then false else hasQueuedPending }
   | .finishPostCast caster grantPriority hadOuter _ =>
     let clearChanges : Array EngineChange :=
       (if g.proposedSpell.isSome then #[.proposedSpell none] else #[]) ++
@@ -2793,21 +2870,6 @@ private partial def advanceProbeOnResume (g : Game) (hasQueuedPending : Bool)
 private partial def nextQueuedPendingOnResume (g : Game) (hasQueuedPending : Bool)
     (pr : PendingReplacement) : Bool :=
   (advanceProbeOnResumeCore g hasQueuedPending pr).hasQueuedPending
-
-/-- When `.restorePending` does not pause on a live prompt, return the post-step
-probe `Game`, updated `hasQueuedPending`, and delegated continuation to inspect next. -/
-private partial def nonPausingRestorePoppedOuter? (g : Game) (hasQueuedPending : Bool)
-    (pr : PendingReplacement)
-    (followedByFinishChoice : Bool := false)
-    (followedByExplicitPriority? : Option PlayerId := none) :
-    Option (Game × Bool × PendingReplacement) :=
-  match pr with
-  | pr@(.restorePending ..) =>
-    match probeRestorePendingCore g hasQueuedPending pr
-        followedByFinishChoice followedByExplicitPriority? with
-    | .paused _ _ _ => none
-    | .delegate g' q' nextPr => some (g', q', nextPr)
-  | _ => none
 
 private partial def classifyFinishConcedePriority (g : Game) (wasIdlePriority : Bool)
     (savedPendingPrio : Option PlayerId)
@@ -5413,18 +5475,24 @@ partial def continuationGrantsPriority (g : Game) (hasQueuedPending : Bool := fa
       | some .untap => hasQueuedPending
       | some _ => (advanceAfterStepEndedRecipient? gR).isSome
   | pr@(.restorePending ..) =>
-    match nonPausingRestorePoppedOuter? g hasQueuedPending pr
+    match probeRestorePendingCore g hasQueuedPending pr
         followedByFinishChoice followedByExplicitPriority? with
-    | some (g', q', nextPr) =>
+    | .delegate g' q' nextPr =>
       continuationGrantsPriority g' q' nextPr
         followedByFinishChoice followedByExplicitPriority? followedByNonProposalPriorityGrant
-    | none => pr.endsWithPriorityGrant hasQueuedPending
+    | .paused gOpened _ _ =>
+      match preparePausedReplacementProbe? gOpened with
+      | some gNext => anyContinuationGrantsPriority gNext
+      | none => false
   | .leavePlayersWhoLost savedPending popOuter departed rewindProposal fromEventIdx? =>
     match probeLeavePlayersWhoLost g hasQueuedPending savedPending popOuter departed rewindProposal fromEventIdx? with
     | .delegate g' q' nextPr =>
       continuationGrantsPriority g' q' nextPr
         followedByFinishChoice followedByExplicitPriority? followedByNonProposalPriorityGrant
-    | .paused _ _ _ => false
+    | .paused gOpened _ _ =>
+      match preparePausedReplacementProbe? gOpened with
+      | some gNext => anyContinuationGrantsPriority gNext
+      | none => false
   | pr =>
     if isDrainableProbeLeaf pr then
       match drainProbeLeafSubCont? g pr with
@@ -5863,18 +5931,24 @@ partial def priorityRecipientOfContinuation? (g : Game) (hasQueuedPending : Bool
   | .finishPostStep .advanceAfterStepEnded =>
     advanceAfterStepEndedRecipient? (drainProbePausedStep g)
   | pr@(.restorePending ..) =>
-    match nonPausingRestorePoppedOuter? g hasQueuedPending pr
+    match probeRestorePendingCore g hasQueuedPending pr
         followedByFinishChoice followedByExplicitPriority? with
-    | some (g', q', nextPr) =>
+    | .delegate g' q' nextPr =>
       priorityRecipientOfContinuation? g' q' nextPr
         followedByFinishChoice followedByExplicitPriority? followedByNonProposalPriorityGrant
-    | none => none
+    | .paused gOpened _ _ =>
+      match preparePausedReplacementProbe? gOpened with
+      | some gNext => (firstContinuationPriorityGrant? gNext).bind id
+      | none => none
   | .leavePlayersWhoLost savedPending popOuter departed rewindProposal fromEventIdx? =>
     match probeLeavePlayersWhoLost g hasQueuedPending savedPending popOuter departed rewindProposal fromEventIdx? with
     | .delegate g' q' nextPr =>
       priorityRecipientOfContinuation? g' q' nextPr
         followedByFinishChoice followedByExplicitPriority? followedByNonProposalPriorityGrant
-    | .paused _ _ _ => none
+    | .paused gOpened _ _ =>
+      match preparePausedReplacementProbe? gOpened with
+      | some gNext => (firstContinuationPriorityGrant? gNext).bind id
+      | none => none
   | pr =>
     if isDrainableProbeLeaf pr then
       match drainProbeLeafSubCont? g pr with
@@ -5960,18 +6034,24 @@ private partial def firstPriorityGrantLeaf? (g : Game) (hasQueuedPending : Bool 
     else
       bGrantLeaf?
   | pr@(.restorePending ..) =>
-    match nonPausingRestorePoppedOuter? g hasQueuedPending pr
+    match probeRestorePendingCore g hasQueuedPending pr
         followedByFinishChoice followedByExplicitPriority? with
-    | some (g', q', nextPr) =>
+    | .delegate g' q' nextPr =>
       firstPriorityGrantLeaf? g' q' nextPr
         followedByFinishChoice followedByExplicitPriority? followedByNonProposalPriorityGrant
-    | none => none
+    | .paused gOpened _ _ =>
+      match preparePausedReplacementProbe? gOpened with
+      | some gNext => firstContinuationPriorityGrantLeaf? gNext
+      | none => none
   | .leavePlayersWhoLost savedPending popOuter departed rewindProposal fromEventIdx? =>
     match probeLeavePlayersWhoLost g hasQueuedPending savedPending popOuter departed rewindProposal fromEventIdx? with
     | .delegate g' q' nextPr =>
       firstPriorityGrantLeaf? g' q' nextPr
         followedByFinishChoice followedByExplicitPriority? followedByNonProposalPriorityGrant
-    | .paused _ _ _ => none
+    | .paused gOpened _ _ =>
+      match preparePausedReplacementProbe? gOpened with
+      | some gNext => firstContinuationPriorityGrantLeaf? gNext
+      | none => none
   | pr =>
     if isDrainableProbeLeaf pr then
       match drainProbeLeafSubCont? g pr with
@@ -6368,6 +6448,7 @@ partial def continuationUsesImplicitPendingPriorityExport (g : Game)
     (pr : PendingReplacement) : Bool :=
   let gProbe := preparePostPromptQueueProbe g
   let gProbe := if gProbe.pendingReplacement.isSome then gProbe.change (.pendingReplacement none) else gProbe
+  let gProbe := if gProbe.proposedSpell.isSome then gProbe.change (.proposedSpell none) else gProbe
   continuationUsesImplicitPendingPriority gProbe false pr
 
 /-- Exported wrapper for `Core.continuationSettlesControlFlowFwd` that
@@ -6378,6 +6459,7 @@ partial def continuationSettlesControlFlowExport (g : Game)
     (pr : PendingReplacement) : Bool :=
   let gProbe := preparePostPromptQueueProbe g
   let gProbe := if gProbe.pendingReplacement.isSome then gProbe.change (.pendingReplacement none) else gProbe
+  let gProbe := if gProbe.proposedSpell.isSome then gProbe.change (.proposedSpell none) else gProbe
   continuationSettlesControlFlow gProbe false pr
 
 private partial def advanceLiveQueueStep (gStep : Game) (curQueued : Bool)
@@ -7150,7 +7232,7 @@ private partial def hasNestedManaAbilityPostStep (gCur : Game) (curPr : PendingR
             else (gBase.change .popOuterPendingReplacement).popEmptyTopContinuationFrames
           (false, gPop)
         else (false, gCur)
-      else if isProposalPromptPending p && gCur.hasActiveManaProposalCheckpoint then
+      else if isProposalPromptPending p then
         (true, gCur)
       else if !popOuter then (false, gCur)
       else
@@ -7160,6 +7242,14 @@ private partial def hasNestedManaAbilityPostStep (gCur : Game) (curPr : PendingR
           let gPop := (gBase.change .popOuterPendingReplacement).popEmptyTopContinuationFrames
           hasNestedManaAbilityPostStep gPop outer fuel'
         | none => (false, gBase)
+    | .finishResolutionChoice | .receivePriority _ | .afterWardResolved =>
+      let isOrphaned :=
+        gCur.proposedSpell.any fun prop =>
+          !gCur.stillInGame prop.caster || (gCur.findObject? prop.spellId).isNone
+      (isOrphaned, gCur)
+    | .payCostPickItems ..
+    | .finishActivationExtraCosts .. =>
+      (!gCur.hasActiveManaProposalCheckpoint, gCur)
     | .finishPostStep (.resumeChooseModeAfterLeave ..)
     | .finishPostStep (.resumeChooseTargetsAfterLeave ..)
     | .finishPostStep .afterTriggerTargetsChosen
@@ -7173,7 +7263,7 @@ private partial def hasNestedManaAbilityPostStep (gCur : Game) (curPr : PendingR
     | .finishBecomeActivated ..
     | .finishPostLoyaltyActivated ..
     | .finishTurnFaceUp .. =>
-      (gCur.hasActiveManaProposalCheckpoint, gCur)
+      (true, gCur)
     | .leavePlayersWhoLost savedPending popOuter departed rewindProposal fromEventIdx? =>
       let gL := probeGameForPendingReplacement gCur
       match probeLeavePlayersWhoLost gL false savedPending popOuter departed rewindProposal fromEventIdx? with
@@ -7443,7 +7533,7 @@ partial def resumePendingReplacementCore (g : Game) (pr : PendingReplacement)
     g.putCountersDeferredLog targetId kind n byPlayer logKind (cause := cause)
   | .logPutCounterDelta targetId kind before logKind =>
     g.logPutCounterDelta targetId kind before logKind
-  | .move id dest controller verb actor faceDown tapped
+  | .move id dest controller verb actor faceDown? tapped
       attacking attackingTarget transformed returnedAsArtifact onlyFoodArtifact
       extraEntersWith libraryPosition fromStackTime applyHope preBattlefield
       isCopy overridePrinted adventurerCard summoningSick attachedTo enterMods cause
@@ -7456,7 +7546,7 @@ partial def resumePendingReplacementCore (g : Game) (pr : PendingReplacement)
       (verb := verb) (actor := actor) (libraryPosition := libraryPosition)
       (preBattlefield := preBattlefield) (isCopy := isCopy)
       (overridePrinted := overridePrinted) (adventurerCard := adventurerCard)
-      (faceDown? := some faceDown) (fromStackTime? := some fromStackTime)
+      (faceDown? := faceDown?) (fromStackTime? := some fromStackTime)
       (enterMods := enterMods) (cause := cause)
       (lkiController? := lkiController?) (skipUnattachIds := skipUnattachIds)
       (deferPlayFromExileLogs := deferPlayFromExileLogs)).1
@@ -7483,9 +7573,10 @@ partial def resumePendingReplacementCore (g : Game) (pr : PendingReplacement)
     g.createKindTokens controller kind n (tapped := tapped) (attacking := attacking)
       (attackingTarget := attackingTarget) (resetRecent := resetRecent) (cause := cause)
       (copyEnv := copyEnv)
-  | .createAndMarkTokensAttacking controller kind n tapped holds sourceId cause copyEnv =>
+  | .createAndMarkTokensAttacking controller kind n tapped holds sourceId cause copyEnv extraCounters attackTargetOptions =>
     g.createAndMarkTokensAttacking controller kind n tapped holds (sourceId := sourceId)
-      (cause := cause) (copyEnv := copyEnv)
+      (cause := cause) (copyEnv := copyEnv) (extraCounters := extraCounters)
+      (attackTargetOptions := attackTargetOptions)
   | .commitEnteringAttackItems chosen cause resetRecent postEntries preBattlefield fromEventIdx? =>
     g.commitEnteringAttackItems chosen (cause := cause) (resetRecent := resetRecent)
       (postEntries := postEntries) (preBattlefield := preBattlefield)
@@ -7772,7 +7863,18 @@ partial def resumePendingReplacementCore (g : Game) (pr : PendingReplacement)
                 else g
               (g1, if grants then rawRun else .seq rawRun (.receivePriority prio))
             else
-              (g, rawRun)
+              let settles :=
+                if hasBlockingPrompt then gProbeRaw.anyPostPromptContinuationSettlesControlFlow
+                else gProbeRaw.anyContinuationSettlesControlFlow
+              let casterTarget := g.priorityInstead caster
+              if settles then
+                (g, rawRun)
+              else if hadConsumedOrig || needsIdlePriority then
+                (g, .seq rawRun (.receivePriority casterTarget))
+              else if !g.over && !hasBlockingPrompt && g.priority != casterTarget then
+                (g.change (.priority casterTarget), rawRun)
+              else
+                (g, rawRun)
           if hasBlockingPrompt then
             let g := if gBase.continuations.isEmpty then gBase.change (.pushContinuationFrame {}) else gBase
             if g.pendingReplacement == some toRun then g
@@ -8091,10 +8193,14 @@ partial def resumePendingReplacementCore (g : Game) (pr : PendingReplacement)
       (followedByExplicitPriority? := followedByExplicitPriority?)
     if hadOuter then g else resumeAfterBecomeCast g
   | .finishBecomeCast caster spellId grantPriority hadOuter hadOpenCont =>
-    if let .chooseReplacement .. := g.pending then
+    if g.sbaPaused then
       (g.change (.consecutivePasses 0)).chainPendingReplacement
         (.finishBecomeCast caster spellId grantPriority hadOuter hadOpenCont)
-    else if !g.over && g.stillInGame caster && (g.findObject? spellId).any (·.zone == .stack) then
+    else if !g.over && g.stillInGame caster && (g.findObject? spellId).any (fun sp =>
+        sp.zone == .stack &&
+          !g.proposedSpell.any (fun prop =>
+            prop.spellId == spellId &&
+              prop.maxCastManaValue?.any (fun mx => g.objectManaValue sp > mx))) then
       let spell := g.object! spellId
       let g := g.becomeCast caster spell
         (grantPriority := grantPriority)
@@ -8256,16 +8362,15 @@ partial def resumePendingReplacementCore (g : Game) (pr : PendingReplacement)
         g.popEmptyTopContinuationFrames
       else g
     else
-      let onlyStepEnvFrame :=
-        g.continuations.size == 1 &&
-        { g.topFrame with stepEnv := #[] } == {} &&
-        !g.topFrame.stepEnv.isEmpty
+      let canDropStepEnvOnlyFrame :=
+        g.continuations.isEmpty ||
+          (g.continuations.size == 1 && { g.topFrame with stepEnv := #[] } == {})
       let g := g.withContinuationFrame fun g => g.resumeInterpreter st
       let rec hasContinueInterp : PendingReplacement → Bool
         | .continueInterpreter .. => true
         | .seq a b => hasContinueInterp a || hasContinueInterp b
         | _ => false
-      if onlyStepEnvFrame && !hasFollowingSeq && g.pending == .none && g.afterRandom == .none &&
+      if canDropStepEnvOnlyFrame && !hasFollowingSeq && g.pending == .none && g.afterRandom == .none &&
           !g.pendingReplacement.any hasContinueInterp &&
           !g.outerPendingReplacements.any hasContinueInterp &&
           g.continuations.size == 1 && { g.topFrame with stepEnv := #[] } == {} then
@@ -9010,9 +9115,9 @@ partial def runPostStep (g : Game) (step : PostStep)
     else g
   | .resolveCascadeLoop p maxMv cause exiled pendingFromId fromEventIdx? =>
     g.resolveCascadeLoop p maxMv cause exiled pendingFromId (fromEventIdx? := fromEventIdx?)
-  | .exileUntilInstantOrSorceryLoop victim controller castTheCard cause others pendingFromId fromEventIdx? =>
+  | .exileUntilInstantOrSorceryLoop victim controller castTheCard cause others pendingFromId fromEventIdx? promptChoice =>
     g.exileUntilInstantOrSorceryLoop victim controller castTheCard cause others pendingFromId
-      (fromEventIdx? := fromEventIdx?)
+      (fromEventIdx? := fromEventIdx?) (promptChoice := promptChoice)
   | .finishGrimaDirectCast controller victim fromId others cause =>
     g.finishGrimaDirectCast controller victim fromId others cause
   | .exileFromRevealedHandAfterMove p victim fromId cardName sourceId =>
@@ -9042,6 +9147,10 @@ partial def runPostStep (g : Game) (step : PostStep)
     let g := g.record (GameEvent.announced g.turnNumber spellId
       (costs := #[.sneak attackerId atkTarget]) (cause := cause))
     g.logMsg s!"{(g.player p).name} pays a sneak cost"
+  | .finishPayBeamMeUp p spellId creatureId cause =>
+    let g := g.record (GameEvent.announced g.turnNumber spellId
+      (costs := #[.beamMeUp creatureId]) (cause := cause))
+    g.logMsg s!"{(g.player p).name} pays a beam me up cost"
   | .finishMoveToOwnerGraveyardLog fromId fromZone owner cardName reason verb =>
     g.finishMoveToOwnerGraveyardLog fromId fromZone owner cardName reason verb
   | .finishSurveilHandMove p fromId cardName remainingGy cause fromEventIdx? =>
@@ -9211,7 +9320,7 @@ partial def continueCostPicks (g : Game) (prop : ProposedSpell) (picks : Array C
 /-- Clear the finished scry or surveil and draw any follow-up cards without
 draining outer continuations or granting priority. -/
 partial def finishLibraryLookCore (g : Game) : Game :=
-  if let .chooseReplacement .. := g.pending then
+  if g.sbaPaused then
     g.chainPendingReplacement .finishLibraryLook
   else
     let g := g.changes #[
@@ -9223,7 +9332,7 @@ partial def finishLibraryLookCore (g : Game) : Game :=
         let g := g.change (.pendingDrawAfterScry none)
         if g.stillInGame q then g.draw q n else g
       | none => g
-    if let .chooseReplacement .. := g.pending then
+    if g.sbaPaused then
       g.chainPendingReplacement .finishLibraryLook
     else g
 
@@ -9448,9 +9557,11 @@ partial def tapTeamworkCreaturesForProposed (g : Game) (prop : ProposedSpell) :
   if !prop.teamworkPaid || prop.teamworkCreatures.isEmpty then
     return g
   let need? :=
-    ((g.findObject? prop.spellId).bind fun sp =>
-      ({ g.baseCard sp with keywords := g.proposedSpellKeywords prop sp }).teamwork)
-    |>.orElse fun () => (g.baseCard prop.original).teamwork
+    prop.teamworkNeed
+      |>.orElse (fun () =>
+        (g.findObject? prop.spellId).bind fun sp =>
+          ({ g.baseCard sp with keywords := g.proposedSpellKeywords prop sp }).teamwork)
+      |>.orElse fun () => (g.baseCard prop.original).teamwork
   let mut totalPower : Int := 0
   for id in prop.teamworkCreatures do
     let some o := g.findObject? id | throw "A creature chosen for teamwork left the battlefield"
@@ -9654,6 +9765,12 @@ partial def finishProposedSpellCosts (g : Game) (stage : ProposedSpellCostStage)
         (followedByFinishChoice := followedByFinishChoice)
         (followedByExplicitPriority? := followedByExplicitPriority?)
   | .finalize =>
+    if prop.kind == .spell &&
+        !(g0.stillInGame prop.caster && (g0.findObject? prop.spellId).any (fun sp =>
+          sp.zone == .stack && prop.maxCastManaValue?.all (fun mx => g0.objectManaValue sp ≤ mx))) then
+      return (← g.reverseProposedSpell? (resumeContinuation := true)
+        (followedByFinishChoice := followedByFinishChoice)
+        (followedByExplicitPriority? := followedByExplicitPriority?))
     if prop.needsSacrificeOther then
       let excludeId := prop.sourceId.getD prop.spellId
       if (g0.sacrificeCreatureOrArtifactChoices prop.caster excludeId).isEmpty then
@@ -9786,7 +9903,7 @@ partial def beginResolutionCastTargets (g : Game) (p : PlayerId) (prop : Propose
       g.canSkipCurrentOptionalSlot spell
     let noLegal :=
       if g.isAura spell && (g.currentSpellEffect spell).isNone then
-        (g.legalAuraTargets p face (some spell.id) (tcs := g.evalLayer3 spell)).isEmpty
+        (g.legalAuraTargetsOf p spell).isEmpty
       else
         (g.legalProposedTargets p spell).isEmpty ||
           (g.currentSpellEffect spell).any (fun eff =>
@@ -9844,7 +9961,7 @@ An Aura still announces a target to enchant (CR 601.2c / 303.4). -/
 partial def castAsPartOfResolution (g : Game) (p : PlayerId) (id : ObjectId)
     (ignoreTiming := true) (withoutManaCost := true)
     (exileInstantSorceryInstead := false) (callerCheckpoint := false)
-    (maxManaValue? : Option Nat := none) : Game :=
+    (maxManaValue? : Option Nat := none) (onlyExplicitPerm : Bool := false) : Game :=
   let clearCkpt (g : Game) : Game :=
     if g.proposalCheckpoint.isSome then g.change .clearProposalCheckpoint else g
   match g.findObject? id with
@@ -9855,17 +9972,27 @@ partial def castAsPartOfResolution (g : Game) (p : PlayerId) (id : ObjectId)
     else
     let rawFace := g.baseCard o
     let kwFace := { rawFace with keywords := g.currentKeywords o }
+    let perms := g.playPermissionsFor p o
+    let hasPayLifePerm := perms.any (·.payLifeEqualManaValue)
+    let hasNonPayLifePerm :=
+      perms.any (fun pm => !pm.payLifeEqualManaValue) ||
+        (o.zone == .exile && g.mayCastExiledBySource p o)
     let rawPerm :=
       if withoutManaCost then none
       else g.paidResolutionOrigPerm? p o ignoreTiming (face? := some rawFace)
+    let enforceExistingPerm := onlyExplicitPerm || o.isCopy
+    let payLifeOnlyUnpayable :=
+      !withoutManaCost && enforceExistingPerm && rawPerm.isNone && hasPayLifePerm && !hasNonPayLifePerm &&
+        !g.canPayLife p (g.objectManaValue o)
     let forcedPerm :=
       withoutManaCost ||
+        (enforceExistingPerm && hasPayLifePerm && !hasNonPayLifePerm) ||
         rawPerm.any (fun pm =>
           pm.withoutManaCost || pm.payLifeEqualManaValue || pm.prepareSource.isSome)
     let hasZonePerms :=
-      !(g.playPermissionsFor p o).isEmpty || (o.zone == .exile && g.mayCastExiledBySource p o)
+      !perms.isEmpty || (o.zone == .exile && g.mayCastExiledBySource p o)
     let cleanPerms :=
-      (g.playPermissionsFor p o).filter (fun pm =>
+      perms.filter (fun pm =>
         !pm.withoutManaCost && !pm.payLifeEqualManaValue && pm.prepareSource.isNone) ++
       (if o.zone == .exile && g.mayCastExiledBySource p o then
         #[{ player := p, anyMana := true }]
@@ -9876,9 +10003,9 @@ partial def castAsPartOfResolution (g : Game) (p : PlayerId) (id : ObjectId)
     let morphTimingOk :=
       ignoreTiming ||
         (if hasZonePerms then
-          cleanPerms.any (fun pm => pm.ignoreTiming || g.timingAllowsCast p morphSpellFace (ignorePending := true))
+          cleanPerms.any (fun pm => pm.ignoreTiming || g.timingAllowsCast p morphSpellFace (ignorePending := true) (card? := some o))
          else
-          g.timingAllowsCast p morphSpellFace (ignorePending := true))
+          g.timingAllowsCast p morphSpellFace (ignorePending := true) (card? := some o))
     let canMorph :=
       !forcedPerm && kwFace.morph.isSome && kwFace.kicker.isNone &&
         o.zone != .graveyard o.owner &&
@@ -9897,6 +10024,8 @@ partial def castAsPartOfResolution (g : Game) (p : PlayerId) (id : ObjectId)
       (clearCkpt g).logMsg "During combat, players can't cast spells (Yuriko, Blade of the Mighty)"
     else if g.opponentsCantCastOnActiveTurn p then
       (clearCkpt g).logMsg "Opponents can't cast spells during that player's turn"
+    else if payLifeOnlyUnpayable then
+      (clearCkpt g).logMsg s!"{(g.player p).name} can't pay {g.objectManaValue o} life to cast {rawFace.name} (CR 119.4)"
     else if g.isLand o && !canMorph then
       (clearCkpt g).logMsg s!"{g.name o} can't be cast"
     else if !canMorph && maxManaValue?.any (fun mx => g.actualCastManaValue o rawFace > mx) then
@@ -9912,9 +10041,18 @@ partial def castAsPartOfResolution (g : Game) (p : PlayerId) (id : ObjectId)
       let original := o
       let origSnap := g.snapshot o
       let fromGy := original.zone == .graveyard original.owner
+      let freePerm? : Option PlayPermission :=
+        (g.paidResolutionOrigPerm? p o ignoreTiming (face? := some rawFace)).filter (·.withoutManaCost)
       let origPerm : Option PlayPermission :=
         if withoutManaCost then
-          some { player := p, withoutManaCost := true, ignoreTiming := ignoreTiming }
+          match freePerm? with
+          | some pm =>
+            some { pm with
+              withoutManaCost := true
+              payLifeEqualManaValue := false
+              ignoreTiming := pm.ignoreTiming || ignoreTiming }
+          | none =>
+            some { player := p, withoutManaCost := true, ignoreTiming := ignoreTiming }
         else
           some (rawPerm.getD { player := p, ignoreTiming := ignoreTiming })
       let altCostUsed :=
@@ -10233,7 +10371,7 @@ partial def afterAdditionalCostAnnounced (g : Game) : Game :=
         g.canSkipCurrentOptionalSlot spell
       let noLegal :=
         if g.isAura spell && (g.currentSpellEffect spell).isNone then
-          (g.legalAuraTargets p face (some spell.id) (tcs := g.evalLayer3 spell)).isEmpty
+          (g.legalAuraTargetsOf p spell).isEmpty
         else
           (g.legalProposedTargets p spell).isEmpty ||
             (g.currentSpellEffect spell).any (fun eff =>
@@ -10396,8 +10534,8 @@ def announceKicker (g : Game) (p : PlayerId) (kick : Bool) : Except String Game 
           { g.baseCard sp with keywords := g.proposedSpellKeywords prop sp }
     let g ← g.applyKickerToProposed kick
     let g := g.logMsg
-      (if kick && (origFace?.bind (·.morph)).isSome then s!"{(g.player p).name} casts the spell face down"
-       else if kick && (origFace?.bind (·.impending)).isSome then s!"{(g.player p).name} casts the spell for its impending cost"
+      (if kick && (origFace?.bind (·.kicker)).isNone && (origFace?.bind (·.morph)).isSome then s!"{(g.player p).name} casts the spell face down"
+       else if kick && (origFace?.bind (·.kicker)).isNone && (origFace?.bind (·.impending)).isSome then s!"{(g.player p).name} casts the spell for its impending cost"
        else if kick then s!"{(g.player p).name} kicks the spell"
        else s!"{(g.player p).name} pays the printed cost")
     if !kick && origFace?.any (fun f => f.morph.isSome && f.kicker.isNone) then
@@ -10493,7 +10631,7 @@ def payTeamworkCreatures (g : Game) (p : PlayerId) (ids : Array ObjectId) :
     let mut g := g.record (GameEvent.announced g.turnNumber spell.id (costs := #[.teamwork ids])
       (cause := some (.costPayment .teamwork p (some spell.id))))
     g := g.change (.pending .none)
-      |>.changeProposals #[.teamworkPaid true, .teamworkAnnounced true, .teamworkCreatures ids]
+      |>.changeProposals #[.teamworkPaid true, .teamworkAnnounced true, .teamworkCreatures ids, .teamworkNeed (some need)]
     g := g.logMsg s!"{(g.player p).name} announces teamwork"
     -- “If this spell was cast using teamwork, choose both instead.”
     let effModes := g.evalSpellModes p spell
@@ -10847,10 +10985,17 @@ def discardForDraw (g : Game) (p : PlayerId) (id : ObjectId) : Except String Gam
       return if !willReverse && (callerShouldResume || (!g.over && g.pending == .none && outerCont?.isSome)) then
         g.resumeAfterBecomeCast
       else g
+    let some spellObj := g.findObject? prop.spellId |
+      let g := match outerCont? with | some outer => g.chainPendingReplacement outer | none => g
+      return (← g.reverseProposedSpell? (resumeContinuation := true))
+    if !paused && (!g.stillInGame prop.caster || spellObj.zone != .stack ||
+        prop.maxCastManaValue?.any (fun mx => g.objectManaValue spellObj > mx)) then
+      let g := match outerCont? with | some outer => g.chainPendingReplacement outer | none => g
+      return (← g.reverseProposedSpell? (resumeContinuation := true))
     let clearPending : Array EngineChange :=
       if paused then #[] else #[.pending .none]
     let g := g.changes (clearPending ++ #[EngineChange.consecutivePasses 0])
-    let g := g.becomeCast prop.caster (g.object! prop.spellId)
+    let g := g.becomeCast prop.caster spellObj
       (grantPriority := !isResCast)
       (hadOuterReplacement := outerCont?.isSome)
       (hadOpenContinuation := some openCont)
@@ -11171,7 +11316,7 @@ Timing permissions are ignored, but its costs are paid (rulings 857 /
 def castExiledAsAbilityResolves (g : Game) (p : PlayerId) (id : ObjectId) :
     Except String Game := do
   match g.pending with
-  | .mayCastExiledElseDamage q cardId .. =>
+  | .mayCastExiledElseDamage q cardId _ _ maxMv? =>
     if p != q then
       throw s!"Only {(g.player q).name} may cast that card"
     if id != cardId then
@@ -11179,7 +11324,15 @@ def castExiledAsAbilityResolves (g : Game) (p : PlayerId) (id : ObjectId) :
     let some card := g.findObject? id | throw "no such object"
     let origSnap := g.snapshot card
     let face := g.baseCard card
+    let perms := g.playPermissionsFor p card
+    let hasPayLifePerm := perms.any (·.payLifeEqualManaValue)
+    let hasNonPayLifePerm :=
+      perms.any (fun pm => !pm.payLifeEqualManaValue) ||
+        (card.zone == .exile && g.mayCastExiledBySource p card)
     let rawPerm := g.paidResolutionOrigPerm? p card (face? := some face)
+    let payLifeOnlyUnpayable :=
+      card.isCopy && rawPerm.isNone && hasPayLifePerm && !hasNonPayLifePerm &&
+        !g.canPayLife p (g.objectManaValue card)
     let origPerm : Option PlayPermission :=
       some (rawPerm.getD { player := p, ignoreTiming := true })
     if g.cantCastSpellsThisTurn p then
@@ -11192,9 +11345,12 @@ def castExiledAsAbilityResolves (g : Game) (p : PlayerId) (id : ObjectId) :
       throw "Opponents can't cast spells during that player's turn"
     if !isCastableObject card then
       throw s!"{g.name card} can't be cast"
+    if payLifeOnlyUnpayable then
+      throw s!"{(g.player p).name} can't pay {g.objectManaValue card} life to cast {face.name} (CR 119.4)"
     let forcedPerm :=
-      rawPerm.any (fun pm =>
-        pm.withoutManaCost || pm.payLifeEqualManaValue || pm.prepareSource.isSome)
+      (card.isCopy && hasPayLifePerm && !hasNonPayLifePerm) ||
+        rawPerm.any (fun pm =>
+          pm.withoutManaCost || pm.payLifeEqualManaValue || pm.prepareSource.isSome)
     let kwFace := { face with keywords := g.currentKeywords card }
     let canMorph :=
       !forcedPerm && kwFace.morph.isSome && kwFace.kicker.isNone &&
@@ -11202,6 +11358,9 @@ def castExiledAsAbilityResolves (g : Game) (p : PlayerId) (id : ObjectId) :
     if g.isLand card && !canMorph then
       throw "An effect that lets you cast a card doesn't let you play a land (ruling 855)"
     if !canMorph then
+      if let some mx := maxMv? then
+        if g.actualCastManaValue card face > mx then
+          throw s!"{face.name}'s mana value exceeds {mx} (CR 701.57a)"
       if g.spellNameForbidden face.name then
         throw s!"Spells named {face.name} can't be cast"
       if let some err := g.castRestrictionError? p card.id face then
@@ -11259,6 +11418,7 @@ def castExiledAsAbilityResolves (g : Game) (p : PlayerId) (id : ObjectId) :
       alternativeCost := altCostUsed
       resolutionCast := true
       resolutionIgnoreTiming := true
+      maxCastManaValue? := maxMv?
     }
     let g' := g.beginResolutionCastTargets p prop
     return if g'.pending == .none && (g'.findObject? newId).any (·.zone == .stack) then
@@ -11284,7 +11444,7 @@ def decline (g : Game) (p : PlayerId) : Except String Game := do
         throw "Choose a mode (CR 700.2)"
       return (g.logMsg s!"{(g.player p).name} chooses no more modes").afterModesChosen p
     | none => throw "Choose a mode (CR 700.2)"
-  | .mayCastExiledElseDamage q _ n sid =>
+  | .mayCastExiledElseDamage q _ n sid _ =>
     if p != q then
       throw s!"Only {(g.player q).name} may decline to cast"
     let outerCont? := g.pendingReplacement

@@ -187,7 +187,7 @@ with `cantReturnSource := true` cannot be returned for its own granted permissio
 but can still be returned for a card's printed beam me up ability). -/
 def effectiveBeamMeUpCostFor? (g : Game) (p : PlayerId) (o : GameObject)
     (returnedId? : Option ObjectId := none) : Option CostSpec :=
-  match (g.baseCard o).beamMeUpCost? with
+  match ({ g.baseCard o with keywords := g.currentKeywords o }).beamMeUpCost? with
   | some c => some c
   | none =>
     if o.zone != .graveyard p || !g.isInstantOrSorcery o then none
