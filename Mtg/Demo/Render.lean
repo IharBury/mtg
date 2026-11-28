@@ -208,10 +208,16 @@ def exileUntilLeavesClause (g : Game) (o : GameObject) : String :=
   | some src => s!" *exiled until {objectRef g src.id} leaves the battlefield*"
   | none => ""
 
+/-- Counters currently on a permanent, in canonical `CounterKind.all` order
+(CR 122.1). Empty when the permanent has no counters. -/
+def countersClause (o : GameObject) : String :=
+  let entries := o.status.toCounterBag.toList.map fun (k, n) => s!"{k.oracleName}×{n}"
+  spacedSuffix (String.intercalate ", " entries)
+
 /-- Battlefield line for one permanent: id, name (a token is marked `(token)`),
-current type line (CR 205.1a), P/T when it is a creature, then keywords,
-control, status (including who an attacker is attacking, CR 508.1), and cards
-it has exiled until it leaves (CR 610.3). -/
+current type line (CR 205.1a), P/T when it is a creature, all counters on it
+(CR 122.1), then keywords, control, status (including who an attacker is
+attacking, CR 508.1), and cards it has exiled until it leaves (CR 610.3). -/
 def objectLine (g : Game) (o : GameObject) (group : Option (Option PlayerId) := none) :
     String :=
   let tap := if o.status.tapped then " (tapped)" else ""
@@ -248,9 +254,7 @@ def objectLine (g : Game) (o : GameObject) (group : Option (Option PlayerId) := 
     if o.status.damage > 0 then s!" dmg:{o.status.damage}" else ""
   let exileIfDies :=
     if g.untilEotExileIfDies o then " *exile if dies*" else ""
-  let counters :=
-    if o.status.plusOnePlusOne > 0 then s!" +1/+1×{o.status.plusOnePlusOne}" else ""
-  s!"{o.id} {g.nameWithToken o}{types}{pt}{counters}{objectFaceExtras g o}{withoutPayingManaClause g o}{controlClause g o group}{tap}{sick}{atk}{blk}{ench}{linked}{dmg}{exileIfDies}"
+  s!"{o.id} {g.nameWithToken o}{types}{pt}{countersClause o}{objectFaceExtras g o}{withoutPayingManaClause g o}{controlClause g o group}{tap}{sick}{atk}{blk}{ench}{linked}{dmg}{exileIfDies}"
 
 /-- Printed Oracle face. `CardDef.summary` starts with the name; a token
 uses `nameWithToken` in that position. -/
@@ -1345,8 +1349,8 @@ def allZones (g : Game) : Array Zone :=
       zs := zs.push (.graveyard pl.id)
     return zs.push .battlefield |>.push .stack |>.push .exile |>.push .command |>.push .ante
 
-/-- Visible battlefield lines, including tap/combat/damage status (CR 110.5)
-and summoning sickness on creatures (CR 302.6). -/
+/-- Visible battlefield lines, including counters (CR 122.1), tap/combat/damage
+status (CR 110.5), and summoning sickness on creatures (CR 302.6). -/
 def battlefieldView (g : Game) : Array String :=
   g.battlefield.map (objectLine g)
 

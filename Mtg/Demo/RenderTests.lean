@@ -1889,4 +1889,126 @@ def freeCloudAfterDeath : Game :=
     mentions block "Raging Goblin" &&
     mentions (header gSearch (some p0)) "with different names"
 
+-- Permanent counter rendering (CR 122.1):
+-- 1. `countersClause` omits zero-count entries, sums duplicates in canonical
+--    `CounterKind.all` order, and every `CounterKind` renders on a permanent.
+#guard
+  let p0 : PlayerId := ⟨0⟩
+  let g0 := addPermanent started grizzlyBears p0 p0
+  let bears0 := namedPermanent g0 "Grizzly Bears"
+  let onlyZero : GameObject :=
+    { bears0 with status := { counters := #[(.stun, 0), (.charge, 0)] } }
+  let dupes : GameObject :=
+    { bears0 with status := { counters := #[(.stun, 1), (.plusOnePlusOne, 2), (.stun, 2), (.shield, 0)] } }
+  countersClause bears0 == "" &&
+    countersClause onlyZero == "" &&
+    countersClause dupes == " +1/+1×2, stun×3" &&
+    CounterKind.all.all fun k =>
+      let g := g0.recordPutCounters bears0.id k 2 (byPlayer := some p0)
+      let o := namedPermanent g "Grizzly Bears"
+      let expected := s!"{k.oracleName}×2"
+      countersClause o == s!" {expected}" &&
+        mentions (objectLine g o) expected
+
+-- 2. A permanent with several counter kinds (including multi-word names like
+--    `first strike` and `double strike`) shows every counter in canonical order
+--    across `objectLine`, `zoneLine`, `zoneBlock`, `battlefieldBlock`, and `snapshot`.
+#guard
+  let p0 : PlayerId := ⟨0⟩
+  let g := addPermanent started grizzlyBears p0 p0
+  let bid := (namedPermanent g "Grizzly Bears").id
+  let g := g.recordPutCounters bid .doubleStrike 1 (byPlayer := some p0)
+  let g := g.recordPutCounters bid .stun 2 (byPlayer := some p0)
+  let g := g.recordPutCounters bid .plusOnePlusOne 3 (byPlayer := some p0)
+  let g := g.recordPutCounters bid .firstStrike 1 (byPlayer := some p0)
+  let g := g.recordPutCounters bid .shield 1 (byPlayer := some p0)
+  let bears := namedPermanent g "Grizzly Bears"
+  let expected := "+1/+1×3, stun×2, shield×1, first strike×1, double strike×1"
+  countersClause bears == s!" {expected}" &&
+    mentions (objectLine g bears) expected &&
+    mentions (objectLine g bears) "5/5" &&
+    mentions (objectLine g bears) "first strike, double strike" &&
+    mentions (zoneLine g .battlefield bears.id) expected &&
+    mentions (zoneBlock g .battlefield) expected &&
+    mentions (battlefieldBlock g) expected &&
+    mentions (snapshot g) expected
+
+-- 3. Planeswalkers show loyalty counters; adding or removing loyalty counters
+--    without changing battlefield occupants updates `battlefieldView` and marks
+--    `.battlefield` in `changedZones`.
+#guard
+  let jace2 := namedPermanent empoweredJace "Jace"
+  let jace5 := namedPermanent empoweredJaceAgain "Jace"
+  let g4 := empoweredJaceAgain.recordRemoveCounters jace5.id .loyalty 1 (byPlayer := some ⟨0⟩)
+  let jace4 := namedPermanent g4 "Jace"
+  mentions (objectLine empoweredJace jace2) "loyalty×2" &&
+    mentions (battlefieldBlock empoweredJace) "loyalty×2" &&
+    mentions (snapshot empoweredJace) "loyalty×2" &&
+    mentions (objectLine empoweredJaceAgain jace5) "loyalty×5" &&
+    mentions (zoneBlock empoweredJaceAgain .battlefield) "loyalty×5" &&
+    (zoneObjectIds empoweredJace .battlefield) == (zoneObjectIds empoweredJaceAgain .battlefield) &&
+    battlefieldView empoweredJace != battlefieldView empoweredJaceAgain &&
+    (changedZones empoweredJace empoweredJaceAgain).contains .battlefield &&
+    mentions (objectLine g4 jace4) "loyalty×4" &&
+    (changedZones empoweredJaceAgain g4).contains .battlefield
+
+-- 4. Sagas show lore counters on entry and as chapters advance, and non-creature
+--    artifacts/enchantments show all counters on them.
+#guard
+  let p0 : PlayerId := ⟨0⟩
+  let g1 := enterSaga (readyMain afterDraw) burnBurnTreeAndFern
+  let saga1 := namedPermanent g1 "Burn, Burn, Tree and Fern"
+  let g2 := g1.recordPutCounters saga1.id .lore 1 (byPlayer := some p0)
+  let saga2 := namedPermanent g2 "Burn, Burn, Tree and Fern"
+  let gArt := addPermanent started wayfarersBauble p0 p0
+  let artId := (namedPermanent gArt "Wayfarer's Bauble").id
+  let gArt := gArt.recordPutCounters artId .charge 3 (byPlayer := some p0)
+  let gArt := gArt.recordPutCounters artId .time 2 (byPlayer := some p0)
+  let art := namedPermanent gArt "Wayfarer's Bauble"
+  mentions (objectLine g1 saga1) "lore×1" &&
+    mentions (battlefieldBlock g1) "lore×1" &&
+    mentions (objectLine g2 saga2) "lore×2" &&
+    (changedZones g1 g2).contains .battlefield &&
+    mentions (objectLine gArt art) "charge×3, time×2" &&
+    mentions (battlefieldBlock gArt) "charge×3, time×2" &&
+    mentions (snapshot gArt) "charge×3, time×2"
+
+-- 5. Attached permanents (Equipment/Auras) show their counters when listed
+--    under their host, and changing counters on them marks `.battlefield` changed.
+#guard
+  let p0 : PlayerId := ⟨0⟩
+  let g0 := spearEquipped
+  let spearId := (namedPermanent g0 "Ragged Short Spear").id
+  let g1 := g0.recordPutCounters spearId .charge 2 (byPlayer := some p0)
+  let g1 := g1.recordPutCounters spearId .hope 1 (byPlayer := some p0)
+  let spear1 := namedPermanent g1 "Ragged Short Spear"
+  mentions (objectLine g1 spear1) "hope×1, charge×2" &&
+    mentions (zoneBlock g1 .battlefield) "hope×1, charge×2" &&
+    mentions (battlefieldBlock g1) "hope×1, charge×2" &&
+    mentions (snapshot g1) "hope×1, charge×2" &&
+    (changedZones g0 g1).contains .battlefield
+
+-- 6. Reducing a keyword counter from 2 to 1 (while the creature keeps the
+--    keyword) still marks `.battlefield` changed, removing the last counter
+--    clears the clause, and losing an ability in Layer 6 still displays the
+--    counter physically on the permanent (CR 122.1b / 613.1f).
+#guard
+  let p0 : PlayerId := ⟨0⟩
+  let g0 := addPermanent started grizzlyBears p0 p0
+  let bid := (namedPermanent g0 "Grizzly Bears").id
+  let g2 := g0.recordPutCounters bid .flying 2 (byPlayer := some p0)
+  let g1 := g2.recordRemoveCounters bid .flying 1 (byPlayer := some p0)
+  let g0' := g1.recordRemoveCounters bid .flying 1 (byPlayer := some p0)
+  let gInd := g0.recordPutCounters bid .indestructible 1 (byPlayer := some p0)
+  let gLost := gInd.createEffect (.loseIndestructibleUntilEot bid)
+  let lostBears := namedPermanent gLost "Grizzly Bears"
+  mentions (objectLine g2 (namedPermanent g2 "Grizzly Bears")) "flying×2" &&
+    mentions (objectLine g1 (namedPermanent g1 "Grizzly Bears")) "flying×1" &&
+    (changedZones g2 g1).contains .battlefield &&
+    !mentions (objectLine g0' (namedPermanent g0' "Grizzly Bears")) "flying×" &&
+    (changedZones g1 g0').contains .battlefield &&
+    mentions (objectLine gInd (namedPermanent gInd "Grizzly Bears")) "indestructible×1 indestructible" &&
+    mentions (objectLine gLost lostBears) "indestructible×1" &&
+    !mentions (objectLine gLost lostBears) "indestructible×1 indestructible"
+
 end Mtg.Demo.RenderTests
