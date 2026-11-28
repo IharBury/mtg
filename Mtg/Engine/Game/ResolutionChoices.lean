@@ -404,6 +404,7 @@ def answerResolutionChoice (g : Game) (p : PlayerId) (answer : ChoiceAnswer) : E
     | .chooseCostCounterKinds _ _ _ _ _ _ _ none => true
     | .mayCastCascade .. | .mayCastGrima .. | .mayCastCopy ..
     | .mayCastInstantSorceryFromHand .. | .mayCastUpToFromExile ..
+    | .mayCastSuspended ..
     | .mayCastCards .. | .mayCastFromGraveyard .. => answer != .decline
     | _ => false
   let gPre := g
@@ -1693,6 +1694,56 @@ def answerResolutionChoice (g : Game) (p : PlayerId) (answer : ChoiceAnswer) : E
     return ((g.change (.pendingMayCastFromExile none))
       |>.logMsg s!"{(g.player p).name} declines to cast a spell").finishResolutionChoice
   | .mayCastUpToFromExile .., _ => throw "Choose a spell to cast, or decline"
+  | .mayCastSuspended cardId, .accept
+  | .mayCastSuspended cardId, .objects #[_] =>
+    let pickedOk :=
+      match answer with
+      | .accept => true
+      | .objects #[id] => id == cardId
+      | _ => false
+    if !pickedOk then throw "That card can't be cast this way"
+    if g.cantCastSpellsThisTurn p then
+      throw "You can't cast spells this turn (CR 101.2)"
+    if g.splitSecondOnStack then
+      throw "A spell with split second is on the stack (CR 702.61a)"
+    if g.combatLocksNonManaAbilities then
+      throw "During combat, players can't cast spells (Yuriko, Blade of the Mighty)"
+    if g.opponentsCantCastOnActiveTurn p then
+      throw "Opponents can't cast spells during that player's turn"
+    let some o := g.findObject? cardId | throw "no such object"
+    if o.zone != .exile || !isCastableObject o || g.isLand o then
+      throw s!"{g.name o} can't be cast this way"
+    let face := g.baseCard o
+    if g.spellNameForbidden face.name then
+      throw s!"Spells named {face.name} can't be cast"
+    if let some err := g.castRestrictionError? p o.id face then
+      throw err
+    let tcs := g.evalLayer3 o
+    if isModalSpellFace face &&
+        !(effectiveSpellModes face).any (fun e =>
+          let m := if tcs.isEmpty then e else TextChange.applyEffect tcs e
+          g.spellModeIsChoosable p m (some o.id)) &&
+        !isReturnUpToTwoGyModal face && !face.allowsZeroTargets then
+      throw s!"{face.name} has no mode with a legal target"
+    if !isModalSpellFace face && (face.requiresTarget || face.isAura) &&
+        !g.castFaceHasLegalTarget p face tcs (some o.id) && !face.allowsZeroTargets then
+      throw s!"{face.name} has no legal target"
+    if let some err := g.mandatorySacrificeError? p o.id face then
+      throw err
+    let g := gPre.change .saveProposalCheckpoint
+    let g :=
+      match g.pendingReplacement with
+      | some outer =>
+        let g := if g.continuations.isEmpty then g.change (.pushContinuationFrame {}) else g
+        g.changes #[.pushOuterPendingReplacement outer, .pendingReplacement none]
+      | none => g
+    let g := g.change (.pending .none)
+    let g := g.castAsPartOfResolution p cardId (callerCheckpoint := true)
+      (grantHasteWhileControlled := true)
+    return if g.pending == .none then g.finishResolutionChoice else g
+  | .mayCastSuspended _, .decline =>
+    return (g.logMsg s!"{(g.player p).name} declines to cast the suspended card").finishResolutionChoice
+  | .mayCastSuspended .., _ => throw "Accept, choose the suspended card to cast, or decline"
   | .hydeMode sourceId, .mode 0 =>
     return (g.applyHydeMode p sourceId 0 #[]).finishResolutionChoice
   | .hydeMode sourceId, .mode 1 =>
@@ -2690,6 +2741,7 @@ def defaultChoiceAction (g : Game) (p : PlayerId) (choice : ResolutionChoice) : 
     if live.isEmpty then .decline else .choosePermanents (live.extract 0 1)
   | .mayCastInstantSorceryFromHand _ => .decline
   | .mayCastUpToFromExile _ _ => .decline
+  | .mayCastSuspended _ => .decline
   | .hydeMode _ => .chooseMode 0
   | .hydeRemoveCounter ids =>
     let live := ids.filter fun id =>

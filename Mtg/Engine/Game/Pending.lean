@@ -536,6 +536,10 @@ inductive ResolutionChoice where
   /-- You may cast up to `left` more of these exiled cards without paying
   their mana costs (Doom Reigns Supreme). -/
   | mayCastUpToFromExile (eligible : Array ObjectId) (left : Nat)
+  /-- You may cast this suspended card from exile without paying its mana cost;
+  if cast as a creature spell, it gains haste until you lose control of the spell
+  or the permanent it becomes (CR 702.62a). -/
+  | mayCastSuspended (cardId : ObjectId)
   /-- Mister Hyde: choose mode 0 (+1/+1 counter) or 1 (remove a counter
   and draw). -/
   | hydeMode (sourceId : Option ObjectId)

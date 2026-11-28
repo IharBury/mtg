@@ -732,10 +732,11 @@ def untapStepPermanents (g : Game) (ids : Array ObjectId)
                     !(unlessCond?.any (EvalExpr.evalCondition g env)) &&
                     EvalExpr.evalObjectPred g env (.live o) sc.pred
                 | _ => false)
-        let exertedForAp := isOwn && o.status.exertedUntilNextUntapOf.contains ap
+        let exertedForAp := o.status.exertedUntilNextUntapOf.contains ap
         let skipUntap :=
           !o.isOnBattlefield || (!isOwn && !isOtherClock) ||
-          (isOwn && (skipsUntapRule || g.hostSkipsUntapStep o || exertedForAp)) ||
+          (isOwn && (skipsUntapRule || g.hostSkipsUntapStep o)) ||
+          exertedForAp ||
           g.hostCantBecomeUntapped o
         if o.status.tapped && !skipUntap then
           let untap := GameEvent.untapped g.turnNumber (g.snapshot o) (cause := baseCause)
@@ -1274,21 +1275,13 @@ partial def beginStepBody (g : Game) (st : Step) : Game :=
     let ap := g.activePlayer
     let g :=
       if g.extraCombatUntapAttacked then
-        let attackedIds : Array ObjectId := Id.run do
-          let mut ids : Array ObjectId := #[]
-          for e in g.events do
-            if e.turn == g.turnNumber then
-              match e.change with
-              | .rules (.combat (.attackersDeclared _ decls)) =>
-                for (eo, _) in decls do
-                  if let some oid := eo.id then
-                    if !ids.contains oid then ids := ids.push oid
-              | .rules (.combat (.becameAttacking eo _)) =>
-                if let some oid := eo.id then
-                  if !ids.contains oid then ids := ids.push oid
-              | _ => pure ()
-          return ids.filter fun oid =>
-            (g.findObject? oid).any (fun o => o.isOnBattlefield && g.isCreature o && o.status.tapped)
+        -- CR 508.4 / World at War ruling 1693: only creatures declared as attackers
+        -- this turn "attacked"; creatures put onto the battlefield attacking did not.
+        let attackedIds : Array ObjectId :=
+          g.battlefield.filterMap fun o =>
+            if g.isCreature o && o.status.tapped && g.declaredAsAttackerThisTurn o.id then
+              some o.id
+            else none
         if attackedIds.isEmpty then g
         else g.untapPermanentsLoop attackedIds (cause := some (.gameRule .spellCast)) (logged := true)
       else g

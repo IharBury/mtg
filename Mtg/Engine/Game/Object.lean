@@ -420,6 +420,8 @@ inductive DelayedTriggerKind where
   | lokiCopyNextInstantSorceryThisTurn (sourceId : Option ObjectId) (fallbackPower : Int)
   /-- At the beginning of `controller`'s next upkeep, `controller` may cast `objectId` from exile without paying its mana cost (CR 702.88a Rebound). -/
   | reboundCast (objectId : ObjectId)
+  /-- When the last time counter is removed from `objectId` in exile, `controller` may cast it without paying its mana cost; if it's a creature spell, it gains haste until `controller` loses control of the spell or the permanent it becomes (CR 702.62a Suspend). -/
+  | suspendCast (objectId : ObjectId)
 deriving Repr, Inhabited, BEq
 
 /-- Whether this delayed trigger fires at most once and is removed from `Game.delayedTriggers` when it triggers (CR 603.7b). -/

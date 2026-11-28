@@ -560,6 +560,21 @@ def reconcileControlAfterTransition (pre post : Game)
               else acc
             | none => acc
         | _, _ => acc) post
+  -- CR 702.62a / 611.2b: effects lasting "until you lose control" / "for as long as
+  -- you control" end permanently once that player no longer controls the object.
+  let g :=
+    g.activeEffects.foldl (fun acc (eid, eff) =>
+      match eff.duration with
+      | .whileControlledBy src ctrl =>
+        let stillControlled :=
+          match acc.findObject? src with
+          | none => false
+          | some cur =>
+            if cur.zone == .stack then cur.controller == some ctrl
+            else if cur.isOnBattlefield then acc.controllerOf cur == some ctrl
+            else false
+        if !stillControlled then acc.expireEffectById eid (cause := cause) else acc
+      | _ => acc) g
   let g := removeFromCombatOnControlChange pre g (cause := cause)
   let exileQueue : Array (ObjectId × String × Option PlayerId) :=
     g.objects.filterMap fun cur =>
@@ -2276,6 +2291,17 @@ def redirectPendingAfterLeave (g : Game) (p : PlayerId)
           (g, .none)
         else if liveIds != ids then
           (g, .resolutionChoice q (.mayCastUpToFromExile liveIds left))
+        else (g, pending)
+    | .mayCastSuspended id =>
+      if q == p then
+        let g := g.changes clearProp
+        let g := declineInterpChoice (clearPending g)
+        (g, .none)
+      else
+        let alive := (g.findObject? id).any (fun o => o.zone == .exile && !o.printed.isToken && !g.isLand o)
+        if !alive then
+          let g := declineInterpChoice (clearPending g)
+          (g, .none)
         else (g, pending)
     | .mayWheel n rest accepted =>
       let living := rest.filter g.stillInGame

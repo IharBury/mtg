@@ -132,6 +132,9 @@ structure ProposedSpell where
   /-- Whether a resolution cast ignores normal timing restrictions (CR 608.2g);
   `false` when `castAsPartOfResolution` was explicitly passed `ignoreTiming := false`. -/
   resolutionIgnoreTiming : Bool := true
+  /-- If cast as a creature spell (CR 702.62a Suspend), it gains haste until the
+  caster loses control of the spell or the permanent it becomes. -/
+  grantHasteWhileControlled : Bool := false
   /-- Active play permission captured on the pre-move card before `Movement.move`
   expires zone-scoped permissions on leaving its origin zone (CR 601.2a,f). -/
   origPerm : Option PlayPermission := none

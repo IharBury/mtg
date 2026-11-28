@@ -203,6 +203,16 @@ def resolveDelayedTrigger (g : Game) (controller : PlayerId) (kind : DelayedTrig
             s!"{(g.player controller).name} may cast {g.name o} from exile without paying its mana cost"
         else g
       | none => g
+  | .suspendCast oid =>
+    if !g.stillInGame controller then g
+    else
+      match g.findObject? oid with
+      | some o =>
+        if o.zone == .exile && isCastableObject o && !g.isLand o then
+          g.beginResolutionChoice controller (.mayCastSuspended oid)
+            s!"{(g.player controller).name} may cast suspended {g.name o} from exile without paying its mana cost (CR 702.62a)"
+        else g
+      | none => g
 
 /-- Step through `modeEffects` in printed order (each with its own slice of
 `remainingTargets`), pausing and chaining `.continueSpellModes` if any mode opens

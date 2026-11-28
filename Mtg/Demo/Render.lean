@@ -915,6 +915,9 @@ def header (g : Game) (viewer : Option PlayerId := none) : String :=
           s!"may cast an instant or sorcery from your hand ({eligible.size}): choose <id>, or decline"
         | .mayCastUpToFromExile eligible left =>
           s!"may cast up to {left} of {eligible.size} exiled cards without paying their mana costs: choose <id>, or decline"
+        | .mayCastSuspended cardId =>
+          let nm := ((g.findObject? cardId).map g.name).getD s!"#{cardId.raw}"
+          s!"may cast suspended {nm} without paying its mana cost (accept / choose #{cardId.raw}), or decline"
         | .hydeMode _ => "choose one: 0 +1/+1 counter, 1 remove a counter and draw"
         | .hydeRemoveCounter _ => "remove a counter from a creature you control: choose <id>"
         | .sheHulkMayDamage amount _ _ =>

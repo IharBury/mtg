@@ -9263,6 +9263,8 @@ partial def runPostStep (g : Game) (step : PostStep)
     | none => g
   | .endTurnAfterCleanupStepEnded =>
     g.endTurnAfterCleanupStepEnded
+  | .finishEndCombatPhase rem actor cause sbaDone =>
+    g.endCombatPhaseContinue rem actor cause sbaDone
   | .startNextTurnAndBegin =>
     g.startNextTurnAndBegin
   | .advanceAfterStepEnded =>
@@ -10191,7 +10193,8 @@ An Aura still announces a target to enchant (CR 601.2c / 303.4). -/
 partial def castAsPartOfResolution (g : Game) (p : PlayerId) (id : ObjectId)
     (ignoreTiming := true) (withoutManaCost := true)
     (exileInstantSorceryInstead := false) (callerCheckpoint := false)
-    (maxManaValue? : Option Nat := none) (onlyExplicitPerm : Bool := false) : Game :=
+    (maxManaValue? : Option Nat := none) (onlyExplicitPerm : Bool := false)
+    (grantHasteWhileControlled : Bool := false) : Game :=
   let clearCkpt (g : Game) : Game :=
     if g.proposalCheckpoint.isSome then g.change .clearProposalCheckpoint else g
   match g.findObject? id with
@@ -10344,6 +10347,7 @@ partial def castAsPartOfResolution (g : Game) (p : PlayerId) (id : ObjectId)
           alternativeCost := altCostUsed
           resolutionCast := true
           resolutionIgnoreTiming := ignoreTiming
+          grantHasteWhileControlled
           maxCastManaValue? := maxManaValue?
         }
 

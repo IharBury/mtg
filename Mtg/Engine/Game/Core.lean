@@ -347,7 +347,9 @@ def durationActive (g : Game) (d : EffectDuration) : Bool :=
     match g.findObject? src with
     | none => false
     | some o =>
-      if !o.isOnBattlefield then false
+      if o.zone == .stack then
+        o.controller == some ctrl
+      else if !o.isOnBattlefield then false
       else
         let effCtrl := g.activeEffects.foldl (fun cur (_, eff) =>
           match eff with
@@ -2309,6 +2311,7 @@ private def resolutionChoiceAnyObjId (fc : ResolutionChoice) (pred : ObjectId �
   | .riddlesSplit ids
   | .worldsPutCreatures ids
   | .mayBeginOnBattlefield ids => checkValidObjIds pred ids
+  | .mayCastSuspended id => checkValidObjId pred id
   | .mayThen _ sid
   | .mayPayThen _ _ sid
   | .mayDiscardThen _ sid
@@ -2482,6 +2485,8 @@ private def postStepAnyObjId (st : PostStep) (pred : ObjectId → Bool)
     checkValidObjId pred id || c.any (eventCauseAnyObjId · pred prospectivePred etbCostProspective?)
   | .finishExileUntilNextEndStep _ id c =>
     checkValidObjId pred id || eventCauseAnyObjId c pred prospectivePred etbCostProspective?
+  | .finishEndCombatPhase rem _ c _ =>
+    checkValidObjIds pred rem || eventCauseAnyObjId c pred prospectivePred etbCostProspective?
   | .damageUpToOneAndPlayerLoop _ _ rem _ _ sid c _ =>
     rem.any (fun (_, t) => targetAnyObjId pred t) ||
       checkValidOptObjId pred sid || c.any (eventCauseAnyObjId · pred prospectivePred etbCostProspective?)
@@ -3564,7 +3569,7 @@ private def durationActiveAt (g : Game) (d : EffectDuration) (evIdx : Nat) : Boo
     (g.objectZoneAndPhasedOutAt? src evIdx).any (fun (z, ph) => z == .battlefield && !ph) &&
       g.objectCounterCountAt src k evIdx > 0
   | .whileControlledBy src ctrl =>
-    (g.objectZoneAndPhasedOutAt? src evIdx).any (fun (z, ph) => z == .battlefield && !ph) &&
+    (g.objectZoneAndPhasedOutAt? src evIdx).any (fun (z, ph) => (z == .battlefield && !ph) || z == .stack) &&
       g.durationActive (.whileControlledBy src ctrl)
   | .whileInZone oid z =>
     (g.objectZoneAndPhasedOutAt? oid evIdx).any (fun (z', _) => z' == z)
@@ -4068,7 +4073,7 @@ def applyTurnEvent (g : Game) (e : TurnEvent) : Game :=
     if sameShared then g else g.clearSummoningSickFor player
   | .phaseBegan phase =>
     if phase == .combat then
-      if g.step == .endOfCombat && g.additionalCombatPhases > 0 then
+      if g.step.phase == .combat && g.additionalCombatPhases > 0 then
         { g with additionalCombatPhases := g.additionalCombatPhases - 1, extraCombatUntapAttacked := false }
       else if (g.step == .precombatMain || g.step == .postcombatMain) && !g.pendingAfterCurrentMainCombats.isEmpty then
         let u := g.pendingAfterCurrentMainCombats[0]!
@@ -17392,7 +17397,7 @@ reflexive sacrifice CR 603.12, and `post.delayedTriggers` CR 603.7). -/
               { controller := o.owner, source := o, ability := ab,
                 pattern := suspendPat,
                 eventCause := e.cause?,
-                delayedTrigger := some (.reboundCast o.id, e.cause?.getD (.gameRule .spellCast)),
+                delayedTrigger := some (.suspendCast o.id, e.cause?.getD (.gameRule .spellCast)),
                 checked := true }
         | none => pure ()
     | .rules (.turn (.stepBegan step _)) =>

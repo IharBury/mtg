@@ -1760,9 +1760,18 @@ def becomeCast (g : Game) (p : PlayerId) (spell : GameObject)
   if let .chooseReplacement .. := g.pending then
     g.chainPendingReplacement (.finishBecomeCast p spell.id grantPriority hadOuterReplacement openCont)
   else
+    let grantSuspendHaste :=
+      g.proposedSpell.any (fun prop => prop.spellId == spell.id && prop.grantHasteWhileControlled)
     let clearProp := if g.proposedSpell.isSome then #[EngineChange.proposedSpell none] else #[]
     let clearCkpt := if g.proposalCheckpoint.isSome then #[EngineChange.clearProposalCheckpoint] else #[]
     let g := g.changes (clearProp ++ clearCkpt ++ #[EngineChange.castingFromTop false])
+    let g :=
+      if grantSuspendHaste && g.isCreature spell then
+        g.createEffect
+          (.layered (.objects #[spell.id]) (.abilities { keywords := #[Keyword.haste] } .none)
+            (.whileControlledBy spell.id p))
+          (cause := some (.gameRule .spellCast))
+      else g
     let g := g.logMsg s!"{(g.player p).name} casts {g.name spell}"
     -- Emrakul, the Exigent Doom: the granted mana ability lasts until the card
     -- is cast from exile, so it can help pay for that spell (ruling 729).

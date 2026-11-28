@@ -718,6 +718,29 @@ partial def move (g : Game) (id : ObjectId) (dest : Zone)
                 (.layered (.objects #[newId]) (.abilities { keywords := #[Keyword.haste] } .none) .indefinite)
                 (cause := some baseHappenedCause)
             else g
+          -- CR 702.62a: A creature spell cast via suspend gains haste until its
+          -- controller loses control of the spell or the permanent it becomes.
+          let g : Game :=
+            if dest == Zone.battlefield && old.zone == .stack then
+              match preMove.activeEffects.findSome? (fun (eid, eff) =>
+                match eff with
+                | .layered (.objects ids) (.abilities ab _) (.whileControlledBy sid ctrl) =>
+                  if sid == old.id && ids.contains old.id && ab.keywords.contains Keyword.haste &&
+                      preMove.controllerOf old == some ctrl &&
+                      preMove.durationActive (.whileControlledBy sid ctrl) then
+                    some (eid, ctrl)
+                  else none
+                | _ => none) with
+              | some (oldEid, ctrl) =>
+                let g := g.expireEffectById oldEid (cause := some baseHappenedCause)
+                if (g.findObject? newId).any (fun o => o.isOnBattlefield && g.controllerOf o == some ctrl) then
+                  g.createEffect
+                    (.layered (.objects #[newId]) (.abilities { keywords := #[Keyword.haste] } .none)
+                      (.whileControlledBy newId ctrl))
+                    (cause := some baseHappenedCause)
+                else g
+              | none => g
+            else g
           if dest == Zone.battlefield then
             enterMods.foldl (fun acc m =>
               match m with

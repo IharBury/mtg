@@ -3151,6 +3151,60 @@ private def execPlayer (g : Game) (ctx : InterpCtx) (op : PlayerOp) :
 
 /-! ### Action Family 7: `turn` -/
 
+/-- Continue ending the combat phase per CR 725.2b–d, resuming after any
+`.chooseReplacement` paused during stack exile (725.2b) or state-based actions
+(725.2c). Triggered abilities waiting before CR 725.2 began were already cleared
+by the caller (CR 725.2a); abilities that trigger during 725.2b–d remain in
+`waitingTriggers` to go on the stack in the next phase (CR 725.2f). -/
+def endCombatPhaseContinue (g : Game) (remainingStackIds : Array ObjectId)
+    (actor : PlayerId) (cause : EventCause) (sbaDone : Bool) : Game := Id.run do
+  let mut g := g
+  if !sbaDone then
+    -- CR 725.2b: exile every object on the stack (including the resolving spell);
+    -- non-card objects cease to exist.
+    for i in [:remainingStackIds.size] do
+      let sid := remainingStackIds[i]!
+      match g.findObject? sid with
+      | none => pure ()
+      | some so =>
+        if so.zone == .stack then
+          if so.isCopy || so.abilityEffect.isSome || so.triggeredAbility.isSome then
+            if g.stack.any (·.objectId == sid) then
+              g := g.change (.removeStackEntry sid)
+            g := g.ceaseToExist sid (cause := some cause)
+          else
+            g := (g.move sid .exile none (verb := some .exile) (actor := some actor)
+              (cause := some cause)).1
+            if let .chooseReplacement .. := g.pending then
+              let rest := remainingStackIds.extract (i + 1) remainingStackIds.size
+              return g.chainPendingReplacement
+                (.finishPostStep (.finishEndCombatPhase rest actor cause false))
+    -- CR 725.2c: check state-based actions while creatures/planeswalkers are still
+    -- in combat and "until end of combat" effects are still active.
+    g := g.checkSBA
+    if g.over then
+      return g
+    if let .chooseReplacement .. := g.pending then
+      return g.chainPendingReplacement
+        (.finishPostStep (.finishEndCombatPhase #[] actor cause false))
+  -- CR 725.2d: remove all creatures and planeswalkers from combat, expire
+  -- "until end of combat" effects, empty mana pools, and skip straight to the
+  -- next phase (an extra combat if queued, otherwise postcombat main).
+  g := g.battlefield.foldl (fun acc o => acc.removeFromCombat o (cause := some cause)) g
+  g := g.activeEffects.foldl (fun acc (eid, e) =>
+    match e.duration with
+    | .untilEndOfCombat => acc.expireEffectById eid (cause := some cause)
+    | _ => acc) g
+  g := g.emptyManaPools
+  let nextStep : Step :=
+    if g.additionalCombatPhases > 0 then .beginningOfCombat else .postcombatMain
+  g := g.record (GameEvent.stepEnded g.turnNumber g.step (cause := some cause))
+  g := g.record (GameEvent.phaseEnded g.turnNumber .combat (cause := some cause))
+  g := g.record (GameEvent.phaseBegan g.turnNumber nextStep.phase (cause := some cause))
+  g := g.record (GameEvent.stepped g.turnNumber nextStep g.activePlayer)
+  g := g.changes #[.consecutivePasses 0, .blockersQueue #[]]
+  return g.logMsg "The combat phase ends (CR 725.2)"
+
 private def execTurn (g : Game) (ctx : InterpCtx) (op : TurnOp) : Game :=
   let env := interpEnv g ctx
   match op with
@@ -3192,40 +3246,15 @@ private def execTurn (g : Game) (ctx : InterpCtx) (op : TurnOp) : Game :=
         else
           g.logMsg "Attacking creatures untap. After this phase, there is an additional combat phase"
   | .endPhase ph =>
-    if g.step.phase != ph then g
+    -- CR 725.2g: attempting to end the combat phase outside a combat phase does nothing.
+    if ph != .combat || g.step.phase != .combat then g
     else
       let cause := interpCause g ctx
-      -- CR 725.1: exile every spell and ability on the stack (not countered), remove
-      -- all creatures from combat, expire until-end-of-combat effects, and skip straight
-      -- to the next appropriate phase (postcombat main or next combat).
+      -- CR 725.2a: triggered abilities that triggered before this process began
+      -- and haven't been put onto the stack yet cease to exist.
+      let g := g.change (.waitingTriggers #[])
       let stackIds := g.stack.reverse.map (·.objectId)
-      let g := stackIds.foldl (fun acc sid =>
-        match acc.findObject? sid with
-        | none => acc
-        | some so =>
-          if so.zone != .stack then acc
-          else if so.isCopy || so.abilityEffect.isSome || so.triggeredAbility.isSome then
-            acc.ceaseToExist sid (cause := some cause)
-          else
-            (acc.move sid .exile none (verb := some .exile) (actor := some ctx.controller)
-              (cause := some cause)).1) g
-      let g := g.battlefield.foldl (fun acc o => acc.removeFromCombat o (cause := some cause)) g
-      let g :=
-        if ph == .combat then
-          g.activeEffects.foldl (fun acc (eid, e) =>
-            match e.duration with
-            | .untilEndOfCombat => acc.expireEffectById eid (cause := some cause)
-            | _ => acc) g
-        else g
-      let nextStep : Step :=
-        if ph == .combat && g.additionalCombatPhases > 0 then .beginningOfCombat
-        else if ph == .combat then .postcombatMain
-        else .end
-      let g := g.record (GameEvent.stepEnded g.turnNumber g.step (cause := some cause))
-      let g := g.record (GameEvent.phaseEnded g.turnNumber ph (cause := some cause))
-      let g := g.record (GameEvent.phaseBegan g.turnNumber nextStep.phase (cause := some cause))
-      let g := g.record (GameEvent.stepped g.turnNumber nextStep g.activePlayer)
-      (g.changes #[.pending .none, .consecutivePasses 0]).logMsg s!"The {ph} phase ends (CR 725)"
+      g.endCombatPhaseContinue stackIds ctx.controller cause false
   | .extraPhase _ _ _ _ _ | .extraStep _ _ => g
 
 /-! ### Action Family 8: `stack` -/

@@ -587,4 +587,164 @@ of your library face down linked to it. -/
     mbPerm.linkedExile.any fun eid =>
       (g.findObject? eid).any (fun o => o.zone == .exile && o.status.faceDown)
 
+/-! ### 13. PR Review CR Regression Tests (CR 725.2, CR 508.4, CR 702.62a, CR 701.43a) -/
+
+/- CR 725.2 (*Merciful Mandate*):
+(a) CR 725.2a clears pre-existing waiting triggers (untap triggers from "Untap all
+    creatures" cease to exist and do not go on the stack).
+(b) CR 725.2c runs state-based actions BEFORE CR 725.2d expires `.untilEndOfCombat`
+    effects or removes creatures from combat, so a 0-toughness creature from an
+    until-end-of-combat debuff dies while still attacking and its death trigger is
+    put on the stack in postcombat main (CR 725.2f).
+(c) Ending combat when *Combat Celebrant* queued 1 extra combat jumps straight to
+    `.beginningOfCombat` and decrements `additionalCombatPhases` to 0 so the extra
+    combat is only played once. -/
+#guard
+  let untapWatcher := fromOracle [
+    "Untap Watcher", "{1}{W}", "Creature — Human", "2/2",
+    "Whenever this creature becomes untapped, you gain 5 life."
+  ]
+  let doomed := fromOracle [
+    "Doomed Attacker", "{1}{G}", "Creature — Bear", "2/2",
+    "When this creature dies, you gain 3 life."
+  ]
+  let g := addPermanent trcMain untapWatcher ⟨0⟩ ⟨0⟩
+  let g := addPermanent g doomed ⟨0⟩ ⟨0⟩
+  let g := setTapped g (namedPermanent g "Untap Watcher").id true
+  let g := insertObject g mercifulMandate ⟨0⟩ (.hand ⟨0⟩) none
+  let g := passBoth (skipTo g .beginningOfCombat 40)
+  let doomedObj := namedPermanent g "Doomed Attacker"
+  let g := mustApply g ⟨0⟩ (.declareAttackers #[doomedObj.id])
+  let g := withWhiteMana g ⟨0⟩ 2
+  let mm := (g.objects.find? (fun o => o.name == "Merciful Mandate")).get!
+  let lifeBefore := (g.player ⟨0⟩).life
+  let g := mustApply g ⟨0⟩ (.cast mm.id)
+  let g := mustApply g ⟨0⟩ .pay
+  -- Apply `.untilEndOfCombat` debuff with no intervening SBA so CR 725.2c is the SBA check.
+  let g := g.createEffect
+    (.layered (.objects #[doomedObj.id]) (.ptModify 0 (-2)) .untilEndOfCombat)
+  let gPrompt := g.resolveTop -- untaps Untap Watcher (queues 1 waiting trigger), then asks "you may end the combat phase"
+  let gAfter := mustApply gPrompt ⟨0⟩ .accept
+  let gDone := passBoth gAfter
+  let diedAttacking := gAfter.events.any fun e =>
+    match e.change with
+    | .rules (.zone (.moved before _ .battlefield (.graveyard _) _ _)) =>
+      before.name == "Doomed Attacker" && before.attacking
+    | _ => false
+  let part1Ok :=
+    gPrompt.waitingTriggers.size == 1 &&
+    gAfter.step == .postcombatMain &&
+    !gAfter.battlefield.any (·.name == "Doomed Attacker") &&
+    diedAttacking &&
+    gAfter.objects.any (fun o => o.name == "Merciful Mandate" && o.zone == .exile) &&
+    gAfter.stack.size == 1 &&
+    (gDone.player ⟨0⟩).life == lifeBefore + 3
+  -- Part 2: Combat Celebrant extra combat is decremented when ended via CR 725.2d.
+  let g2 := addPermanent trcMain combatCelebrant ⟨0⟩ ⟨0⟩
+  let g2 := insertObject g2 mercifulMandate ⟨0⟩ (.hand ⟨0⟩) none
+  let g2 := passBoth (skipTo g2 .beginningOfCombat 40)
+  let cc := namedPermanent g2 "Combat Celebrant"
+  let g2 := mustApply g2 ⟨0⟩ (.declareAttackers #[cc.id] (exert := #[cc.id]))
+  let g2 := passBoth g2 -- resolve Combat Celebrant's exert trigger (additionalCombatPhases == 1)
+  let g2 := withWhiteMana g2 ⟨0⟩ 2
+  let mm2 := (g2.objects.find? (fun o => o.name == "Merciful Mandate")).get!
+  let g2 := mustApply g2 ⟨0⟩ (.cast mm2.id)
+  let g2 := mustApply g2 ⟨0⟩ .pay
+  let g2After := mustApply (passBoth g2) ⟨0⟩ .accept
+  -- Part 3: CR 725.2g — casting Merciful Mandate outside combat does not end the main phase.
+  let g3 := insertObject trcMain mercifulMandate ⟨0⟩ (.hand ⟨0⟩) none
+  let g3 := withWhiteMana g3 ⟨0⟩ 2
+  let mm3 := (g3.objects.find? (fun o => o.name == "Merciful Mandate")).get!
+  let g3After := passBoth (mustApply (mustApply g3 ⟨0⟩ (.cast mm3.id)) ⟨0⟩ .pay)
+  part1Ok && g2.additionalCombatPhases == 1 &&
+    g2After.step == .beginningOfCombat && g2After.additionalCombatPhases == 0 &&
+    g3After.step == .precombatMain
+
+/- CR 508.4 (*World at War*): only creatures declared as attackers this turn untap
+at the beginning of the extra combat; a tapped creature put onto the battlefield
+attacking never "attacked" and stays tapped. -/
+#guard
+  let g := addPermanent trcMain grayOgre ⟨0⟩ ⟨0⟩
+  let g := insertObject g worldAtWar ⟨0⟩ (.hand ⟨0⟩) none
+  let g := withRedMana g ⟨0⟩ 5
+  let waw := (g.objects.find? (fun o => o.name == "World at War")).get!
+  let g := mustApply g ⟨0⟩ (.cast waw.id)
+  let g := mustApply g ⟨0⟩ .pay
+  let g := passBoth g
+  let g := passBoth (skipTo g .beginningOfCombat 40)
+  let ogre := namedPermanent g "Gray Ogre"
+  let g := mustApply g ⟨0⟩ (.declareAttackers #[ogre.id])
+  -- Put a tapped creature onto the battlefield attacking without declaring it as an attacker.
+  let g := addPermanent g grizzlyBears ⟨0⟩ ⟨0⟩
+  let bear := namedPermanent g "Grizzly Bears"
+  let g := setTapped g bear.id true
+  let g := g.record (GameEvent.becameAttacking g.turnNumber (g.snapshot bear) (.player ⟨1⟩)
+    (cause := .gameRule .spellCast))
+  let gPost := skipTo g .postcombatMain 40
+  let gExtra := passBoth gPost
+  gExtra.step == .beginningOfCombat &&
+    !(namedPermanent gExtra "Gray Ogre").status.tapped &&
+    (namedPermanent gExtra "Grizzly Bears").status.tapped
+
+/- CR 702.62a (*Suspend*): a creature spell cast when its last time counter is removed
+gains haste until its controller loses control of the spell or the permanent it becomes;
+losing and later regaining control does NOT restore haste. -/
+#guard
+  let suspRunner := fromOracle [
+    "Suspended Runner", "{2}{W}", "Creature — Human", "2/2", "Suspend 1—{W}"
+  ]
+  let g := insertObject trcMain suspRunner ⟨0⟩ (.hand ⟨0⟩) none
+  let g := withWhiteMana g ⟨0⟩ 1
+  let sr := (g.objects.find? (fun o => o.name == "Suspended Runner")).get!
+  let g := mustApply g ⟨0⟩ (.suspend sr.id)
+  let gMyUpkeep := trcNextUpkeep (trcNextUpkeep g)
+  let gTrig := passBoth gMyUpkeep  -- upkeep removes last time counter -> triggers suspendCast
+  let gChoice := passBoth gTrig    -- suspendCast trigger resolves -> offers mayCastSuspended
+  let gOnStack := mustApply gChoice ⟨0⟩ .accept
+  let stackSr := (gOnStack.objects.find? (fun o => o.name == "Suspended Runner" && o.zone == .stack)).get!
+  let stackHasHaste := gOnStack.hasHaste stackSr
+  let gEntered := passBoth gOnStack
+  let perm := namedPermanent gEntered "Suspended Runner"
+  let bfHasHaste := gEntered.hasHaste perm
+  -- Can attack immediately the turn it entered despite summoning sickness:
+  let gCombat := passBoth (skipTo gEntered .beginningOfCombat 40)
+  let canAttack := (gCombat.apply ⟨0⟩ (.declareAttackers #[perm.id])).isOk
+  -- Opponent temporarily takes control -> loses haste permanently (even after regaining control):
+  let gStolen := gEntered.createEffect (.layered (.objects #[perm.id]) (.control ⟨1⟩) .untilEndOfTurn)
+  let gStolen := Game.reconcileControlAfterTransition gEntered gStolen
+  let stolenNoHaste := !gStolen.hasHaste (namedPermanent gStolen "Suspended Runner")
+  let gRegained := trcNextUpkeep gStolen
+  let regainedStillNoHaste := !gRegained.hasHaste (namedPermanent gRegained "Suspended Runner")
+  stackHasHaste && bfHasHaste && canAttack && stolenNoHaste && regainedStillNoHaste
+
+/- CR 701.43a (*Exert* + control change + *Unwinding Clock*): an exerted permanent
+still does not untap during the exerter's next untap step even if another player now
+controls it with an "untap during each other player's untap step" effect; the exert
+lock then expires at the end of that untap step. -/
+#guard
+  let exertBot := fromOracle ["Exert Bot", "{2}", "Artifact Creature — Construct", "2/2"]
+  let g := addPermanent trcMain exertBot ⟨0⟩ ⟨0⟩
+  let g := addPermanent g unwindingClock ⟨1⟩ ⟨1⟩
+  let bot := namedPermanent g "Exert Bot"
+  let g := setTapped g bot.id true
+  let g := g.record (GameEvent.exerted g.turnNumber (g.snapshot bot) ⟨0⟩
+    (cause := .turnBased .declareAttackers))
+  let g := g.createEffect (.layered (.objects #[bot.id]) (.control ⟨1⟩) .indefinite)
+  let g := Game.reconcileControlAfterTransition trcMain g
+  -- Advance to player 1's turn, then re-tap Exert Bot before player 0's untap step
+  -- so we specifically test Unwinding Clock during player 0's untap step.
+  let gP1 := trcNextUpkeep g
+  let gP1Tapped := setTapped gP1 (namedPermanent gP1 "Exert Bot").id true
+  let gP0Upkeep := trcNextUpkeep gP1Tapped
+  let botAtP0 := namedPermanent gP0Upkeep "Exert Bot"
+  -- Now the exert lock for P0 has expired; advance to P1's turn, re-tap, and advance to P0's
+  -- next untap step -> Unwinding Clock now untaps it!
+  let gP1Next := trcNextUpkeep gP0Upkeep
+  let gP1NextTapped := setTapped gP1Next (namedPermanent gP1Next "Exert Bot").id true
+  let gNextP0 := trcNextUpkeep gP1NextTapped
+  let botLater := namedPermanent gNextP0 "Exert Bot"
+  botAtP0.status.tapped &&
+    !botAtP0.status.exertedUntilNextUntapOf.contains ⟨0⟩ &&
+    !botLater.status.tapped
+
 end Mtg.Engine.Tests

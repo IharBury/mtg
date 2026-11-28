@@ -1101,6 +1101,8 @@ inductive PostStep where
   | recordUntapStepEnded
   | beginStepAfterPhaseBegan (st : Step)
   | beginStepBody (st : Step)
+  | finishEndCombatPhase (remainingStackIds : Array ObjectId) (actor : PlayerId)
+      (cause : EventCause) (sbaDone : Bool)
   | exileZemoBoastCards (p : PlayerId) (abilityId : ObjectId) (remainingIds : Array ObjectId)
       (fromEventIdx? : Option Nat := none)
   | grantAdventureExilePermission (controller : PlayerId) (cardId : ObjectId)
