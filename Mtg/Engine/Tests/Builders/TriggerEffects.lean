@@ -238,14 +238,14 @@ def triggerReturnLinkedExile : Effect :=
 def triggerGainLifeSearchBasicOnTop (n : Nat) : Effect :=
   { body := .seq #[
       Instruction.gainLifeFixed n,
-      .player (.searchLibrary {
+      .optional .you none (.player (.searchLibrary {
         zones := .libraryOf .you
         filter := .all #[.hasSupertype .basic, .hasType .land]
         count := .upTo (.const 1)
         dest := .library .owner .top
         reveal := true
         shuffle := true
-      })
+      })) .noop
     ] }
 
 /-- Add `types` mana. -/

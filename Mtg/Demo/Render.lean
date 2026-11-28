@@ -644,8 +644,7 @@ def triggerOrderBlock (g : Game) : Option String :=
           String.intercalate "\n" lines
   | _ => none
 
-/-- True when a pending `Pending.mayResolve` offers an optional library search
-(e.g. Warp Core). -/
+/-- True when a pending `Pending.mayResolve` offers an optional library search. -/
 def isOptionalLibrarySearchMayResolve (g : Game) : Bool :=
   match g.currentInterpWait? with
   | some st =>
@@ -718,6 +717,8 @@ def librarySearchBlock (g : Game) (viewer : Option PlayerId := none) : Option St
           "  decline  finish searching (find nothing)"
         else if dest == .battlefieldTappedThenHand && count > 1 then
           s!"  choose <id>... (up to {count} marked *; first to battlefield tapped, rest to hand)  or  decline (find nothing)"
+        else if dest == .handDistinctNames && count > 1 then
+          s!"  choose <id>... (up to {count} with different names marked *)  or  decline (find nothing)"
         else if count == 1 then
           "  choose <id> (marked *)  or  decline (find nothing)"
         else
@@ -767,9 +768,12 @@ def librarySearchBlock (g : Game) (viewer : Option PlayerId := none) : Option St
         let libLines : List String :=
           if lib.isEmpty then [libHeader, "    (empty)"]
           else libHeader :: lib.toList.map (searchLibraryCardLine g ids)
-        some <| String.intercalate "\n"
-          ([s!"{who} searches their library and graveyard for an artifact creature card (mana value ≤ {x}, CR 701.23a; library will be shuffled):",
-            hint] ++ gyLines ++ libLines)
+        let title :=
+          if ids.isEmpty then
+            s!"{who} searches their library and graveyard for an artifact creature card (mana value ≤ {x}, CR 701.23a; no matching cards; library will be shuffled):"
+          else
+            s!"{who} searches their library and graveyard for an artifact creature card (mana value ≤ {x}, CR 701.23a; library will be shuffled):"
+        some <| String.intercalate "\n" ([title, hint] ++ gyLines ++ libLines)
       else
         some s!"{who} is searching their library and graveyard (hidden)"
     else
@@ -1082,6 +1086,8 @@ def header (g : Game) (viewer : Option PlayerId := none) : String :=
         | .visionQuestPick ids _ shuffle =>
           if shuffle && !canSeeSearch g viewer p then
             "searching library and graveyard"
+          else if ids.isEmpty then
+            "search for an artifact creature card: no matching cards (decline to finish and shuffle)"
           else
             s!"choose an artifact creature card ({ids.size}), or decline to find nothing"
         | .kingpinMayPay2Life => "may pay 2 life (accept), or decline"
@@ -1110,6 +1116,8 @@ def header (g : Game) (viewer : Option PlayerId := none) : String :=
           else if canSeeSearch g viewer p then
             if eligible.isEmpty then
               s!"search for {kind}: no matching cards (decline to finish and shuffle)"
+            else if dest == SearchDest.handDistinctNames && count > 1 then
+              s!"search for {kind}: choose up to {count} of {eligible.size} card(s) with different names, or decline to find nothing"
             else
               s!"search for {kind}: choose up to {count} of {eligible.size} card(s), or decline to find nothing"
           else

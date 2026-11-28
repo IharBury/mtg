@@ -145,6 +145,9 @@ inductive SearchDest where
   | battlefieldFromHandOnly
   /-- Into the hand, then shuffle, then discard a card at random (Curse-Marred Demon). -/
   | handThenDiscardRandom
+  /-- Reveal and put into the hand, requiring all chosen cards to have
+  different names (Fblthp, Knows the Way; CR 701.23). -/
+  | handDistinctNames
 deriving DecidableEq, Repr, Inhabited, BEq
 
 /-- Part of an activation cost that needs the player to choose what to pay

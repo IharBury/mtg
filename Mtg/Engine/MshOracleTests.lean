@@ -3343,8 +3343,30 @@ def visionQuestOk : Bool :=
   let top := (g.player ⟨0⟩).library.back!
   let g := retainLibrary g ⟨0⟩ #[top]
   let gSmall := g.beginVisionQuest ⟨0⟩ 2
-  gSmall.pending == .none &&
-    (gSmall.player ⟨0⟩).library.any (fun id => (gSmall.object! id).name == "War Machine, Legacy of Iron") &&
+  let smallChoiceOk :=
+    match gSmall.pending with
+    | .resolutionChoice _ (.visionQuestZones lib gy 2) =>
+      lib.isEmpty && gy.isEmpty &&
+        (let beforeDecl := gSmall.log.size
+         let gDecl := mustApply gSmall ⟨0⟩ .decline
+         let declNew := gDecl.log.extract beforeDecl gDecl.log.size
+         gDecl.pending == .none &&
+           !declNew.any (fun s => mentions s "shuffles") &&
+           declNew.any (fun s => mentions s "finds no artifact creature card") &&
+           (gDecl.player ⟨0⟩).library.any (fun id => (gDecl.object! id).name == "War Machine, Legacy of Iron")) &&
+        (let beforeAcc := gSmall.log.size
+         let gAcc := mustApply gSmall ⟨0⟩ .accept
+         match gAcc.pending with
+         | .resolutionChoice _ (.visionQuestPick ids 2 true) =>
+           ids.isEmpty &&
+             (let gDone := mustApply gAcc ⟨0⟩ .decline
+              let accNew := gDone.log.extract beforeAcc gDone.log.size
+              gDone.pending == .none &&
+                accNew.any (fun s => mentions s "shuffles") &&
+                (gDone.player ⟨0⟩).library.any (fun id => (gDone.object! id).name == "War Machine, Legacy of Iron"))
+         | _ => false)
+    | _ => false
+  smallChoiceOk &&
     (let g := g.beginVisionQuest ⟨0⟩ 4
      match g.pending with
      | .resolutionChoice _ (.visionQuestZones _ _ 4) =>

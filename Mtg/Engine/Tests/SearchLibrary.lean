@@ -111,14 +111,14 @@ def searchForestTapped : Effect :=
     }) }
 
 def searchBasicOnTop : Effect :=
-  { body := .player (.searchLibrary {
+  { body := .optional .you none (.player (.searchLibrary {
       zones := .libraryOf .you
       filter := .all #[.hasSupertype .basic, .hasType .land]
       count := .upTo (.const 1)
       dest := .library .owner .top
       reveal := true
       shuffle := true
-    }) }
+    })) .noop }
 
 def searchDragon (tapped : Bool := false) : Effect :=
   { body := .player (.searchLibrary {

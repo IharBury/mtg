@@ -356,7 +356,7 @@ def finishLibrarySearch (g : Game) (p : PlayerId) (ids : Array ObjectId)
         g.chainPendingReplacement (.finishSearchAfterPlace p none dest after true #[] (some cause))
       else
         g.finishSearchAfterPlace p none dest after true #[] (some cause)
-    | .hand =>
+    | .hand | .handDistinctNames =>
       let (g, cause) := allocSearchStepCause g
       let g := g.record (GameEvent.searched g.turnNumber p p ids (cause := some cause))
       let g := g.withBatch (some cause) fun g =>
@@ -437,19 +437,21 @@ def finishLibrarySearch (g : Game) (p : PlayerId) (ids : Array ObjectId)
       else
         g.finishSearchAfterPlace p none dest after false #[] (some cause)
 
-/-- Search `p`'s library for up to `count` cards matching `pred` (CR 701.23).
-The player looks at all cards in the library (CR 701.23a) and chooses which
-matching cards to find, or none (CR 701.23b). `optional` (or a hand-and/or-library
-search) offers a choice to skip searching the library, in which case the library
-is not looked at or shuffled. -/
-def beginLibrarySearch (g : Game) (p : PlayerId) (pred : CardDef → Bool) (kind : String)
+/-- Search `p`'s library for up to `count` cards matching live-object predicate
+`pred` (CR 701.23). The player looks at all cards in the library (CR 701.23a)
+and chooses which matching cards to find, or none (CR 701.23b). `optional` (or a
+hand-and/or-library search) offers a choice to skip searching the library, in
+which case the library is not looked at or shuffled. -/
+def beginLibrarySearchObj (g : Game) (p : PlayerId) (pred : GameObject → Bool) (kind : String)
     (dest : SearchDest) (count : Nat := 1) (after : Option Instruction := none)
     (alsoHand : Bool := false) (optional : Bool := false) : Game :=
   if !g.stillInGame p then g
   else
-    let keep (id : ObjectId) := (g.findObject? id).any (fun o => isDiscardableCard o && pred (g.baseCard o))
+    let keep (id : ObjectId) := (g.findObject? id).any (fun o => isDiscardableCard o && pred o)
     let pl := g.player p
-    let eligible := (if alsoHand then pl.hand.filter keep else #[]) ++ pl.library.filter keep
+    let eligible :=
+      if count == 0 then #[]
+      else (if alsoHand then pl.hand.filter keep else #[]) ++ pl.library.filter keep
     if optional then
       g.beginResolutionChoice p (.maySearchLibrary eligible count dest after kind)
         s!"{pl.name} may search for {kind}"
@@ -465,6 +467,12 @@ def beginLibrarySearch (g : Game) (p : PlayerId) (pred : CardDef → Bool) (kind
     else
       g.beginResolutionChoice p (.searchLibrary eligible count dest after kind)
         s!"{pl.name} searches for {kind}"
+
+/-- Search `p`'s library for up to `count` cards matching `pred` (CR 701.23). -/
+def beginLibrarySearch (g : Game) (p : PlayerId) (pred : CardDef → Bool) (kind : String)
+    (dest : SearchDest) (count : Nat := 1) (after : Option Instruction := none)
+    (alsoHand : Bool := false) (optional : Bool := false) : Game :=
+  g.beginLibrarySearchObj p (fun o => pred (g.baseCard o)) kind dest count after alsoHand optional
 
 /-- `p` may search for `count` basic land cards and put them onto the
 battlefield tapped (Settle the Wreckage, Avengers Disassembled). Declining

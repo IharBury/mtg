@@ -3558,7 +3558,12 @@ private def replayOk34i4 (gs : Array Game) : Bool :=
       ((gFblthpLib.record (GameEvent.announced gFblthpLib.turnNumber p0Bear.id #[] (some 1) #[])).createEffect
         (ContinuousEffectSpec.copy targetLibId mountain) (cause := some testCause))
   let gFblthp1 :=
-    gFblthp0.applyAbilityEffect p0 fblthpKnowsTheWay.triggeredAbilities[0]!.effect #[] (some p0Bear.id)
+    let g := gFblthp0.applyAbilityEffect p0 fblthpKnowsTheWay.triggeredAbilities[0]!.effect #[] (some p0Bear.id)
+    match g.pending with
+    | .resolutionChoice p (.searchLibrary ids ..) =>
+      if ids == #[targetLibId] then mustApply g p (.choosePermanents ids)
+      else g
+    | _ => g
   let fblthpLayeredOk :=
     mustHold34i4 "4b.fblthp" ((gFblthp1.followMovedToZone? targetLibId (· == .hand p0)).isSome)
 

@@ -1831,4 +1831,62 @@ def freeCloudAfterDeath : Game :=
   canSeeSearch gSearch (some p1) p0 &&
     mentions ((librarySearchBlock gSearch (some p1)).getD "") "Forest"
 
+-- 6. Vision Quest with 0 matching cards still prompts `visionQuestZones`
+--    without revealing the library; accepting shows the full unstarred library.
+#guard
+  let p0 : PlayerId := ⟨0⟩
+  let g0 := addToLibraryTop (emptyHand (emptyLibrary afterDraw p0) p0) ragingGoblin p0
+  let gOffer := g0.beginVisionQuest p0 2
+  let offerBlock := (librarySearchBlock gOffer (some p0)).getD ""
+  let gAccept := mustApply gOffer p0 .accept
+  let acceptBlock := (librarySearchBlock gAccept (some p0)).getD ""
+  mentions offerBlock "search only your graveyard (library is not shuffled)" &&
+    !mentions offerBlock "Raging Goblin" &&
+    mentions acceptBlock "no matching cards" &&
+    mentions acceptBlock "Raging Goblin" &&
+    !mentions acceptBlock "* " &&
+    mentions (header gAccept (some p0)) "no matching cards"
+
+-- 7. Warp Core ("you may search your library for a basic land card, reveal it,
+--    put it into your hand, then shuffle") prompts accept/decline before
+--    showing any library cards, whereas Loyal Tutor ("Search your library for a
+--    planeswalker card, reveal it, then shuffle and put that card on top") is
+--    mandatory and immediately displays the full library.
+#guard
+  let p0 : PlayerId := ⟨0⟩
+  let g0 := addToLibraryTop (addToLibraryTop (emptyHand (emptyLibrary afterDraw p0) p0) ragingGoblin p0) forest p0
+  let gWarp := g0.applyTriggeredAbility p0 warpCore.triggeredAbilities[0]! none #[]
+  let warpOffer := (librarySearchBlock gWarp (some p0)).getD ""
+  let gWarpAcc := mustApply gWarp p0 .accept
+  let warpSearch := (librarySearchBlock gWarpAcc (some p0)).getD ""
+  let gTutor := g0.applyAbilityEffect p0 loyalTutor.spellEffect.get! #[]
+  let tutorSearch := (librarySearchBlock gTutor (some p0)).getD ""
+  (match gWarp.pending with | .resolutionChoice _ (.maySearchLibrary _ 1 .hand _ _) => true | _ => false) &&
+    mentions warpOffer "do not search (library is not shuffled)" &&
+    !mentions warpOffer "Forest" &&
+    !mentions warpOffer "Raging Goblin" &&
+    mentions warpSearch "Forest" &&
+    mentions warpSearch "Raging Goblin" &&
+    (match gTutor.pending with | .resolutionChoice _ (.searchLibrary _ 1 .topAfterShuffle _ _) => true | _ => false) &&
+    mentions tutorSearch "Raging Goblin" &&
+    mentions tutorSearch "Forest"
+
+-- 8. Fblthp, Knows the Way uses the full-library choice with distinct-name
+--    hinting instead of auto-resolving.
+#guard
+  let p0 : PlayerId := ⟨0⟩
+  let g0 := addToLibraryTop (addToLibraryTop (addToLibraryTop
+    (emptyHand (emptyLibrary afterDraw p0) p0) ragingGoblin p0) forest p0) island p0
+  let g0 := addPermanent g0 fblthpKnowsTheWay p0 p0
+  let srcId := (namedPermanent g0 "Fblthp, Knows the Way").id
+  let g0 := g0.record (GameEvent.announced g0.turnNumber srcId (x := some 2))
+  let gSearch := g0.applyAbilityEffect p0 fblthpKnowsTheWay.triggeredAbilities[0]!.effect #[] (some srcId)
+  let block := (librarySearchBlock gSearch (some p0)).getD ""
+  (match gSearch.pending with | .resolutionChoice _ (.searchLibrary _ 2 .handDistinctNames _ _) => true | _ => false) &&
+    mentions block "with different names" &&
+    mentions block "Forest" &&
+    mentions block "Island" &&
+    mentions block "Raging Goblin" &&
+    mentions (header gSearch (some p0)) "with different names"
+
 end Mtg.Demo.RenderTests
