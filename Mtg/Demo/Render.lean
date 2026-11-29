@@ -648,6 +648,56 @@ def triggerOrderBlock (g : Game) : Option String :=
           String.intercalate "\n" lines
   | _ => none
 
+/-- Top-choice label for a pending `Pending.chooseLibraryPlacement` when it is
+a library top-or-bottom choice, or `none` when it is a generic branch choice. -/
+def libraryPlacementTopLabel? (g : Game) : Option String :=
+  match g.pending with
+  | .chooseLibraryPlacement _ id? =>
+    let branch? :=
+      g.currentInterpWait?.bind fun st =>
+        match st.stack.back? with
+        | some (.chooseBranch branches isLib) => some (branches, isLib)
+        | _ => none
+    match branch? with
+    | some (branches, isLib) =>
+      if !isLib && id?.isNone then none
+      else
+        let label :=
+          match branches[0]? with
+          | some (.moveZone _ (.library _ (.fromTop (.const 1)) false) _ _) =>
+            "second from the top"
+          | some (.moveZone _ (.library _ (.fromTop (.const 2)) false) _ _) =>
+            "third from the top"
+          | _ => "top"
+        some label
+    | none => some "top"
+  | _ => none
+
+/-- Snapshot and prompt section for a pending library top-or-bottom placement
+choice (`Pending.chooseLibraryPlacement`), showing the `mode 1` / `mode 2`
+commands. -/
+def libraryPlacementBlock (g : Game) : Option String :=
+  match g.pending, libraryPlacementTopLabel? g with
+  | .chooseLibraryPlacement p id?, some topLabel =>
+    let who := (g.player p).name
+    let card :=
+      match id? with
+      | some id => objectRef g id
+      | none => "the card"
+    let title :=
+      if topLabel == "top" then
+        s!"{who} puts {card} on top or bottom of their library:"
+      else
+        s!"{who} puts {card} {topLabel} or on the bottom of their library:"
+    let topDesc :=
+      if topLabel == "top" then "put on top of your library"
+      else s!"put {topLabel} of your library"
+    some <|
+      s!"{title}\n" ++
+      s!"  mode 1  {topDesc}\n" ++
+      "  mode 2  put on the bottom of your library"
+  | _, _ => none
+
 /-- True when a pending `Pending.mayResolve` offers an optional library search. -/
 def isOptionalLibrarySearchMayResolve (g : Game) : Bool :=
   match g.currentInterpWait? with
@@ -866,17 +916,11 @@ def header (g : Game) (viewer : Option PlayerId := none) : String :=
       s!" [choose trigger order (CR 603.3b, {g.player p |>.name})]"
     | .mayPayGeneric p n =>
       s!" [may pay \{{n}} ({g.player p |>.name})]"
-    | .chooseLibraryPlacement p id? =>
-      let isLib := id?.isSome ||
-        match g.currentInterpWait? with
-        | some st =>
-          match st.stack.back? with
-          | some (.chooseBranch _ isLib) => isLib
-          | _ => true
-        | none => true
-      if isLib then
-        s!" [choose top or bottom ({g.player p |>.name})]"
-      else
+    | .chooseLibraryPlacement p _ =>
+      match libraryPlacementTopLabel? g with
+      | some topLabel =>
+        s!" [choose {topLabel} (mode 1) or bottom (mode 2) ({g.player p |>.name})]"
+      | none =>
         s!" [choose one ({g.player p |>.name})]"
     | .mayAttachEquipment p .. =>
       s!" [may attach Equipment ({g.player p |>.name})]"
@@ -1272,8 +1316,13 @@ def snapshot (g : Game) (viewer : Option PlayerId := none) : String :=
     match librarySearchBlock g viewer with
     | some block => [block]
     | none => []
+  let libraryPlacement :=
+    match libraryPlacementBlock g with
+    | some block => [block]
+    | none => []
   String.intercalate "\n\n"
     (header g viewer :: cost ++ assign ++ legend ++ triggerOrder ++ librarySearch ++
+      libraryPlacement ++
       [stackBlock g, battlefieldBlock g] ++ players ++ exileBlock)
 
 /-- Hide draws and library rearrangements that `viewer` is not allowed to see

@@ -323,6 +323,10 @@ viewer is allowed to see (CR 701.23a / 400.2). -/
 def printLibrarySearch (g : Game) (viewer : Option PlayerId := none) : IO Unit :=
   printIndentedBlock (librarySearchBlock g viewer)
 
+/-- Print a pending library top-or-bottom placement prompt (`mode 1` / `mode 2`). -/
+def printLibraryPlacement (g : Game) : IO Unit :=
+  printIndentedBlock (libraryPlacementBlock g)
+
 /-- Lines listing objects the host must name for a `--norandom` result. -/
 def randomChoiceLines (g : Game) (ids : Array ObjectId) : String :=
   String.intercalate "\n"
@@ -360,13 +364,14 @@ def randomPromptBlock (g : Game) : Option String :=
       some s!"Choose a number from 0 to {n - 1}: random <n>"
 
 /-- Pending cost, combat-damage assignment, legend-rule, trigger order,
-library search, or a `--norandom` result. -/
+library search, library placement, or a `--norandom` result. -/
 def printPendingPrompt (g : Game) (viewer : Option PlayerId := none) : IO Unit := do
   printPendingCost g
   printCombatAssignment g
   printLegendRule g
   printTriggerOrder g
   printLibrarySearch g viewer
+  printLibraryPlacement g
   printIndentedBlock (randomPromptBlock g)
 
 /-- Print log, zone, life, mana, and pending-prompt updates after a step. -/
@@ -489,7 +494,7 @@ def helpInteractive (controlAll : Bool := false)
   tap <id> [id...] [color]  Tap listed permanents for mana (optional W/U/B/R/G)
   mana <id> <n> <mana> [id...]  Activate mana ability n (1-based) of a permanent, adding the listed mana (e.g. WWU); list the permanents or cards that pay its sacrifice or discard cost
   activate <id> [n]    Begin activating an ability (permanent, hand, or graveyard; then tap for mana and pay). n is 1-based when a card has more than one
-  mode <n>             Choose a mode for a modal spell or ability (CR 601.2b / 700.2)
+  mode <n>             Choose a mode for a modal spell, ability, or numbered choice (CR 601.2b / 700.2)
   x <n>                Choose a value for X (CR 107.3a / 601.2b)
   cast <id>            Begin casting a spell (CR 601.2a)
   cast <id> adventure  Cast an adventurer card as its Adventure (CR 716.3)

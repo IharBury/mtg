@@ -2014,4 +2014,54 @@ def freeCloudAfterDeath : Game :=
     mentions (objectLine gLost lostBears) "indestructible×1" &&
     !mentions (objectLine gLost lostBears) "indestructible×1 indestructible"
 
+-- Library top-or-bottom placement rendering (`Pending.chooseLibraryPlacement`):
+-- 1. Standard top-or-bottom choice shows `mode 1` / `mode 2` in `header`,
+--    `libraryPlacementBlock`, and `snapshot`.
+#guard
+  let bear := namedPermanent ownerLibraryChoice "Grizzly Bears"
+  let hdr := header ownerLibraryChoice
+  let block := (libraryPlacementBlock ownerLibraryChoice).getD ""
+  let snap := snapshot ownerLibraryChoice
+  libraryPlacementTopLabel? ownerLibraryChoice == some "top" &&
+    mentions hdr "[choose top (mode 1) or bottom (mode 2) (Nissa)]" &&
+    mentions block s!"Nissa puts {bear.id} Grizzly Bears on top or bottom of their library:" &&
+    mentions block "mode 1  put on top of your library" &&
+    mentions block "mode 2  put on the bottom of your library" &&
+    mentions snap "[choose top (mode 1) or bottom (mode 2) (Nissa)]" &&
+    mentions snap "mode 1  put on top of your library" &&
+    mentions snap "mode 2  put on the bottom of your library"
+
+-- 2. A `chooseBranch` with `.fromTop (.const 1)` describes `mode 1` as
+--    "second from the top", while a direct non-branch placement still prompts
+--    `mode 1` (top) / `mode 2` (bottom), and a non-library branch omits the
+--    library placement block and keeps `[choose one ...]`.
+#guard
+  let p0 : PlayerId := ⟨0⟩
+  let g0 := addPermanent afterDraw grizzlyBears p0 p0
+  let bear := namedPermanent g0 "Grizzly Bears"
+  let gSecond := g0.applyEffect p0
+    (Effect.mkSpell .anyTarget
+      (.moveZone (.target 0) (.library .owner (.fromTop (.const 1)) true) .put {}))
+    #[Target.permanent bear.id]
+  let gDirect := g0.change (.pending (.chooseLibraryPlacement p0 (some bear.id)))
+  let gGeneric := g0.changes #[
+    .pushContinuationFrame {
+      interpWait? := some {
+        ctx := { controller := p0 }, queue := #[],
+        stack := #[.chooseBranch #[Instruction.drawFixed 1, Instruction.noop] false] } },
+    .pending (.chooseLibraryPlacement p0 none)]
+  let secondBlock := (libraryPlacementBlock gSecond).getD ""
+  libraryPlacementTopLabel? gSecond == some "second from the top" &&
+    mentions (header gSecond) "[choose second from the top (mode 1) or bottom (mode 2) (Chandra)]" &&
+    mentions secondBlock s!"Chandra puts {bear.id} Grizzly Bears second from the top or on the bottom of their library:" &&
+    mentions secondBlock "mode 1  put second from the top of your library" &&
+    mentions secondBlock "mode 2  put on the bottom of your library" &&
+    libraryPlacementTopLabel? gDirect == some "top" &&
+    mentions (header gDirect) "[choose top (mode 1) or bottom (mode 2) (Chandra)]" &&
+    (libraryPlacementBlock gDirect).isSome &&
+    (libraryPlacementTopLabel? gGeneric).isNone &&
+    (libraryPlacementBlock gGeneric).isNone &&
+    mentions (header gGeneric) "[choose one (Chandra)]" &&
+    !mentions (header gGeneric) "mode 1"
+
 end Mtg.Demo.RenderTests
