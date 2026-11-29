@@ -20,7 +20,7 @@ Instead of template or prototype enumeration, the parser uses **deterministic le
 
 | Module | Stage / Responsibility |
 | :--- | :--- |
-| [`OracleNorm.lean`](../Mtg/Engine/Card/OracleNorm.lean) | Linear `Array Char` text normalization (`replaceWord`, reminder-text and `{CHAOS}` stripping, flavor ability-word stripping, self-reference folding). |
+| [`OracleNorm.lean`](../Mtg/Engine/Card/OracleNorm.lean) | Linear `Array Char` text utilities (whitespace collapsing, balanced reminder-text `(...)` and `{CHAOS}` stripping, flavor ability-word stripping, ASCII lowercasing). |
 | [`Parser/FrameSplit.lean`](../Mtg/Engine/Card/Parser/FrameSplit.lean) | **Stage 1**: Face splitting (`//`, `//ADV//`, `//PREP//`), name/mana header, `TypeLine`, P/T `PrintedStat`, color indicator, loyalty, defense, Vanguard modifiers, chapter & loyalty headers. |
 | [`Parser/Lexer.lean`](../Mtg/Engine/Card/Parser/Lexer.lean) | **Stage 2**: Mechanic-label extraction (`MechanicLabel`), quote-aware span extraction (`extractQuotedSpans`), and top-level splitting (`splitTopLevelColon`, `splitTopLevelSentences`). |
 | [`Parser/ParagraphClass.lean`](../Mtg/Engine/Card/Parser/ParagraphClass.lean) | **Stage 3**: Top-level [`parseOracleCardCompositional`](../Mtg/Engine/Card/Parser/ParagraphClass.lean) deterministic paragraph classification and face assembly. |
@@ -46,7 +46,7 @@ Instead of template or prototype enumeration, the parser uses **deterministic le
 
 ### Stage 2 — Normalization & Quote-Aware Lexing ([`Lexer.lean`](../Mtg/Engine/Card/Parser/Lexer.lean) & [`OracleNorm.lean`](../Mtg/Engine/Card/OracleNorm.lean))
 
-- **Linear text normalization**: [`OracleNorm.lean`](../Mtg/Engine/Card/OracleNorm.lean) strips balanced reminder text `(...)` (CR 207.2a) and `{CHAOS}` headers (CR 207.4), performs linear `Array Char` word replacement ([`replaceWord`](../Mtg/Engine/Card/OracleNorm.lean)), and folds self-references (`<FullCardName>`, legend short names, `"this <type>"`) outside quoted strings.
+- **Linear text normalization**: [`OracleNorm.lean`](../Mtg/Engine/Card/OracleNorm.lean) collapses whitespace, strips balanced reminder text `(...)` (CR 207.2a) via [`dropReminderText`](../Mtg/Engine/Card/OracleNorm.lean) and `{CHAOS}` headers (CR 207.4) via [`stripChaosSymbol`](../Mtg/Engine/Card/OracleNorm.lean), and strips flavor-only ability words via [`stripAbilityWords`](../Mtg/Engine/Card/OracleNorm.lean).
 - **Mechanic labels vs. flavor ability words**: [`extractLeadingLabel`](../Mtg/Engine/Card/Parser/Lexer.lean) extracts mechanic-carrying labels ([`MechanicLabel`](../Mtg/Engine/Card/Parser/Lexer.lean) — `Power-up —`, `Exhaust —`, `Boast —`, `Eminence —`, `Infinity —`, modal anchors, etc.) *before* stripping flavor-only CR 207.2c ability words (such as `Landfall —`).
 - **Quote-aware delimiters**: [`extractQuotedSpans`](../Mtg/Engine/Card/Parser/Lexer.lean), [`splitTopLevelColon`](../Mtg/Engine/Card/Parser/Lexer.lean), and [`splitTopLevelSentences`](../Mtg/Engine/Card/Parser/Lexer.lean) ignore `:` and `.` inside `"..."` spans so granted abilities (`Other artifacts you control have "{T}: Add {C}."`, planeswalker emblem text, and token abilities) stay intact for recursive Stage 3–5 parsing.
 

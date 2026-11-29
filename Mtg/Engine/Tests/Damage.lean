@@ -641,7 +641,7 @@ def hunterSacrificesFireleaper : Game :=
 #guard hunterSacrificesFireleaper.log.any (fun s => mentions s "sacrifices Goblin Fireleaper")
 #guard hunterSacrificesFireleaper.log.any (fun s => mentions s "dies trigger is put on the stack")
 
-/- CR 702.15b: `dealDamageLoseIndestructibleExileTo` from a source with lifelink
+/- CR 702.15b: `Effect.dealDamageLoseIndestructibleExile` from a source with lifelink
 gains life in the same batch as the damage while creating Smite's continuous effects. -/
 #guard
   let llSrc : CardDef :=
@@ -651,7 +651,8 @@ gains life in the same batch as the damage while creating Smite's continuous eff
   let tgt := namedPermanent g0 "Grizzly Bears"
   let beforeLife := (g0.player ⟨0⟩).life
   let startIdx := g0.events.size
-  let g1 := g0.dealDamageLoseIndestructibleExileTo tgt 2 (g0.snapshot src)
+  let g1 := g0.applyEffect ⟨0⟩ (Effect.dealDamageLoseIndestructibleExile 2) #[.permanent tgt.id]
+    (sourceId := some src.id)
   let newEvs := g1.events.extract startIdx g1.events.size
   let dmgBatch := newEvs.findSome? fun e =>
     match e.change with

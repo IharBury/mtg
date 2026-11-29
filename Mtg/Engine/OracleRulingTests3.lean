@@ -1025,7 +1025,7 @@ def lordOfEaglesGenericOnlyOk : Bool :=
 def smiteExileAnyDeathOk : Bool :=
   let g := addPermanent afterDraw grizzlyBears ⟨1⟩ ⟨1⟩
   let b := namedPermanent g "Grizzly Bears"
-  let g := g.dealDamageLoseIndestructibleExileTo b 0 (g.snapshot b)
+  let g := g.applyEffect ⟨0⟩ (Effect.dealDamageLoseIndestructibleExile 0) #[.permanent b.id] (sourceId := some b.id)
   g.untilEotExileIfDies (namedPermanent g "Grizzly Bears") &&
     (ruling 285).comment.contains "not just if it dies due to damage" &&
     (ruling 332).comment.contains "doesn't have indestructible"

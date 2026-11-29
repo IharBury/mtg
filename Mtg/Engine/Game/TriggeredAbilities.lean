@@ -7,9 +7,8 @@ import Mtg.Engine.Game.Interpreter
 chapters, reflexive triggers, and keyword triggers) to the unified
 `Interpreter.applyUnifiedAbility` machine. Also retains the small set of
 mode-memory (`applyAllianceMode`, `applyGollumMode`), Palantír choice
-(`offerPalantirChoice`), attacking-token (`createAndMarkTokensAttacking`), and
-multi-connive (`runConniveObjects`) helpers referenced by interactive choice
-and replacement-resumption handlers.
+(`offerPalantirChoice`), and attacking-token (`createAndMarkTokensAttacking`)
+helpers referenced by interactive choice and replacement-resumption handlers.
 -/
 
 namespace Mtg.Engine
@@ -179,21 +178,6 @@ def createAndMarkTokensAttacking (g : Game) (controller : PlayerId)
               let itemKind := (tokenSpecOfCardDef? b.printed).getD kind
               EnteringAttackItem.token b.controller itemKind b.tapped opts (some b.printed.name)
             g.promptEnteringAttackItems items (cause := cause)
-
-/-- Run `applyConnive` across `ids` sequentially, pausing and chaining
-`.continueConnives` if a step opens a pending choice or `--norandom` request. -/
-partial def runConniveObjects (g : Game) (controller : PlayerId)
-    (ids : Array ObjectId) : Game :=
-  match ids[0]? with
-  | none => g
-  | some id =>
-    let rest := ids.extract 1 ids.size
-    let g := g.applyConnive controller (some id)
-    if rest.isEmpty then g
-    else if g.pending != .none || g.afterRandom != .none then
-      g.chainPendingReplacement (.continueConnives controller rest)
-    else
-      g.runConniveObjects controller rest
 
 /-- Resolve a triggered ability through the unified `Instruction` interpreter
 (`Interpreter.applyUnifiedAbility`, CR 603 / 608). -/

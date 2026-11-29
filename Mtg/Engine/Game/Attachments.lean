@@ -1,4 +1,4 @@
-import Mtg.Engine.Game.Tokens
+import Mtg.Engine.Game.Core
 
 /-!
 # Attach and unattach (CR 701.3)

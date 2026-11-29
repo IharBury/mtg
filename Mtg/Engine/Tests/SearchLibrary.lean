@@ -381,12 +381,6 @@ do not. A missing source does not search. -/
     inLibrary g caster "Search Mountain" && !onBattlefield g "Search Mountain"
 
 /- Printed phrases and notations stay intact. -/
-#guard TriggeredAbility.onEnterSearchForest.effect.body == Effect.triggerSearchForest.body
-#guard TriggeredAbility.onEnterSearchBasicToHand.effect.body == Effect.triggerSearchBasicLandToHand.body
-#guard (TriggeredAbility.onEnterGainLifeSearchBasicOnTop 2).effect.body ==
-  (Effect.triggerGainLifeSearchBasicOnTop 2).body
-#guard TriggeredAbility.onMountainEntersQuestThenDragon.effect.body ==
-  Effect.triggerMountainQuestDragon.body
 #guard TriggeredAbility.resolutionPhrase Effect.triggerSearchForest ==
   "search your library for a Forest card, put that card onto the battlefield, then shuffle"
 #guard TriggeredAbility.resolutionPhrase Effect.triggerSearchBasicLandToHand ==

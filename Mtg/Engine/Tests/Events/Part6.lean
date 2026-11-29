@@ -142,7 +142,7 @@ section Phase28Item3EventAlignment
   let gVillainCon := gLeftOnly.beginMayHaveVillainConnive p1 atkId atkId
   let gSacLeast := gLeftOnly.sacrificeLeastPowerCreature p1
   let gDiscHand := gLeftOnly.discardEntireHand p1
-  let gExSub := gLeftOnly.exileTopPlayIfYouControlSubtype p1 2 .elf
+  let gExSub := gLeftOnly.applyEffect p1 (Effect.exileTopPlayIfYouControlSubtype 2 "Elf") #[]
   let gRiddles := gLeftOnly.riddlesInTheDark p1 2 false
   let gTreasures := gLeftOnly.createTreasureTokens p1 2
   let gGainLifeSearch := gLeftOnly.applyEffect p0 (Effect.gainLifeSearchBasicPlusOne 2) #[.player p1] (sourceId := some atkId)
@@ -159,7 +159,9 @@ section Phase28Item3EventAlignment
     gVillainCon.events.size == sIdx &&
     gSacLeast.events.size == sIdx &&
     gDiscHand.events.size == sIdx &&
-    gExSub.events.size == sIdx &&
+    !(gExSub.events.extract sIdx gExSub.events.size).any (fun e =>
+      match e.change with | .rules _ => true | .engine _ => false) &&
+    (gExSub.player p1).library == (gLeftOnly.player p1).library &&
     gRiddles.events.size == sIdx &&
     gTreasures.battlefield.size == gLeftOnly.battlefield.size &&
     gTreasures.log.back? == some "no token is created (CR 800.4b)" &&
@@ -633,18 +635,20 @@ section Phase29Item3EventAlignment
   let gDraw7 := gLeft.drawPerSevenCardGraveyard p1
   let gMayWheel := gLeft.mayDiscardHandDrawThatMany p1 true
   let gWheel := gLeft.discardHandThenDraw p1 3
-  let gExSubLoop := gLeft.exileTopPlayIfYouControlSubtypeLoop p1 .bear 2 none
+  let gExSubLoop := gLeft.applyEffect p1 (Effect.exileTopPlayIfYouControlSubtype 2 "Bear") #[]
   let gFinGrima := gLeft.finishGrimaDirectCast p1 p1 p0BearId #[p0BearId] none
   let gExLoop := gLeft.exileUntilInstantOrSorceryLoop p1 p0 false none #[p0BearId]
-  let gGrimaEntry := gLeft.grimaExileUntilInstantOrSorcery p0 p1 false
   let gExPlayNext := gLeft.resolveExileTopPlayUntilEndOfNextTurn p1
   let gGrantPost := gLeft.runPostStep (.grantPlayUntilEndOfNextTurn p1 p0BearId none)
 
   let allDepartedNoOpsOk :=
     expandOppOk &&
     #[gTrigStack, gQueueRefl, gPutRefl, gLookCast, gFinConnive, gAppConnive,
-      gBehold, gDraw7, gMayWheel, gWheel, gExSubLoop, gFinGrima, gExLoop,
-      gGrimaEntry, gExPlayNext, gGrantPost].all (fun g => g.events.size == sIdx) &&
+      gBehold, gDraw7, gMayWheel, gWheel, gFinGrima, gExLoop,
+      gExPlayNext, gGrantPost].all (fun g => g.events.size == sIdx) &&
+    !(gExSubLoop.events.extract sIdx gExSubLoop.events.size).any (fun e =>
+      match e.change with | .rules _ => true | .engine _ => false) &&
+    (gExSubLoop.player p1).library == (gLeft.player p1).library &&
     (gExLoop.player p1).library.size == (gLeft.player p1).library.size
 
   mustHold "1.allDepartedNoOpsOk" allDepartedNoOpsOk &&
@@ -699,12 +703,10 @@ section Phase29Item4EventAlignment
       (.layered (.objects #[exId]) (.copy renamedDef) .indefinite)
       (cause := some testCause)
   let gWithSrcLog := gExRenamed.withSourceOnBattlefield (some exId) (fun g _ => g)
-  let gIncPlanLog := gExRenamed.incrementPlanSource p0 (some exId)
   let gSacPlanLog := gExRenamed.sacrificePlanIfOnBattlefield (some exId)
   let layer1ResolutionNameLogsOk :=
     gRenamed.name (gRenamed.object! p0BearId) == renamedDef.name &&
     gWithSrcLog.log.back? == some s!"{renamedDef.name} is no longer on the battlefield" &&
-    gIncPlanLog.log.back? == some s!"{renamedDef.name} is no longer on the battlefield" &&
     gSacPlanLog.log.back? == some s!"{renamedDef.name} is no longer on the battlefield"
 
   -- 1c. `TriggeredAbilities.revealLibrary` `.untilCreature` / `.revealedManaValueAtMostLands`
@@ -730,7 +732,7 @@ section Phase29Item4EventAlignment
   mustHold "1b.layer1ResolutionNameLogsOk" layer1ResolutionNameLogsOk &&
   mustHold "1c.layer1RevealLibraryOk" layer1RevealLibraryOk &&
   mustHold "1.replay"
-    (replayOk #[gDeparted, gRenamed, gExRenamed, gWithSrcLog, gIncPlanLog, gSacPlanLog, gAfterRevealUntilCreature])
+    (replayOk #[gDeparted, gRenamed, gExRenamed, gWithSrcLog, gSacPlanLog, gAfterRevealUntilCreature])
 
 end Phase29Item4EventAlignment
 
@@ -981,7 +983,11 @@ section Phase30Item4EventAlignment
   --     log `g.name` (Layer 1 copy name):
   let gRevealed := gCopiedLeg.revealHand p0
   let gReturned := gCopiedLeg.returnToHand p0BearId p0 (cause := some testCause)
-  let gExiled := gCopiedLeg.exilePermanentsLoop #[p0BearId] (cause := some testCause)
+  let gExiled :=
+    gCopiedLeg.applyUnified p0
+      { targets := { slots := #[{ domain := .object .battlefield .anyObject }] }
+        body := .moveZone (.target 0) .exile .exile {} }
+      #[.permanent p0BearId]
   let layer1NamesOk :=
     (gRevealed.log.back?.getD "").endsWith s!"{legBearDef.name})" &&
     gReturned.log.back? == some s!"{legBearDef.name} is returned to {(gReturned.player p0).name}'s hand" &&
@@ -1067,10 +1073,6 @@ section Phase31Item1EventAlignment
     (gP0ControlsP1Bear.change (.pushContinuationFrame {})).change
       (.pending (.resolutionChoice p0 (.maySacrificeAnotherForDrawTreasure p1BearId)))
   let gAfterSacDrawLeave := gPendSacDraw.concede p1
-  let gPendSacThese :=
-    (gP0ControlsP1Bear.change (.pushContinuationFrame {})).change
-      (.pending (.resolutionChoice p0 (.maySacrificeThese 1 #[p1BearId])))
-  let gAfterSacTheseLeave := gPendSacThese.concede p1
   let gPendSheHulk :=
     (gBase.change (.pushContinuationFrame {})).change
       (.pending (.resolutionChoice p0 (.sheHulkMayDamage 2 (.permanent p1BearId) (some p0BearId))))
@@ -1089,7 +1091,6 @@ section Phase31Item1EventAlignment
     gAfterAttachAnyLeave.pending != Pending.resolutionChoice p0 (.attachAnyEquipment p1BearId #[eqId]) &&
     gAfterSacPowLeave.pending != Pending.resolutionChoice p0 (.maySacrificeAnotherCreatureForPower p1BearId) &&
     gAfterSacDrawLeave.pending != Pending.resolutionChoice p0 (.maySacrificeAnotherForDrawTreasure p1BearId) &&
-    gAfterSacTheseLeave.pending != Pending.resolutionChoice p0 (.maySacrificeThese 1 #[p1BearId]) &&
     gAfterSheHulkLeave.pending != Pending.resolutionChoice p0 (.sheHulkMayDamage 2 (.permanent p1BearId) (some p0BearId)) &&
     gAfterWidowLeave.pending != Pending.resolutionChoice p0 (.widowMayCounter (some p1BearId) none) &&
     (gAfterLeastPowLeave.followMovedToZone? p0BearId (· == .graveyard p0)).isSome
@@ -1137,7 +1138,7 @@ section Phase31Item1EventAlignment
   mustHold "1.replay"
     (replayOk #[gAfterSacCr, gAfterLegend, gAfterMayAttachEq, gAfterMayBolg,
       gAfterLibPlace, gAfterAmassLeave, gAfterAttachAnyLeave, gAfterSacPowLeave,
-      gAfterSacDrawLeave, gAfterSacTheseLeave, gAfterSheHulkLeave, gAfterWidowLeave,
+      gAfterSacDrawLeave, gAfterSheHulkLeave, gAfterWidowLeave,
       gAfterLeastPowLeave, gAfterMayLandLeave, gRestoreLegend, gRestoreDeparted])
 
 end Phase31Item1EventAlignment

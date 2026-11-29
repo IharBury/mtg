@@ -409,7 +409,7 @@ section Phase59Item2EventAlignment
   let gMovC0 := addPermanent (addPermanent g0 bear p0 p0) hero p0 p0
   let srcCId := (gMovC0.permanentsOf p0).find? (·.name == bear.name) |>.get!.id
   let dstCId := (gMovC0.permanentsOf p0).find? (·.name == hero.name) |>.get!.id
-  let cRepA : ReplacementId := { kind := .addCountersPut, object := some srcCId }
+  let cRepA : ReplacementId := { kind := .extraCounterOnPermanents, object := some srcCId }
   let cRepB : ReplacementId := { kind := .multiplyCountersPut, object := some dstCId }
   let gMovC1 :=
     (gMovC0.recordPutCounters srcCId .plusOnePlusOne 2 (byPlayer := some p0) (cause := some testCause)).recordPutCounters

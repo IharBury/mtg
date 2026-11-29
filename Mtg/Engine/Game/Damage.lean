@@ -1,4 +1,4 @@
-import Mtg.Engine.Game.ActivationCosts
+import Mtg.Engine.Game.Leaving
 
 /-!
 # Damage, destruction, and life (CR 120 / 119)

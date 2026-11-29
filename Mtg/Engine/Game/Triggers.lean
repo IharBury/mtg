@@ -1,3 +1,4 @@
+import Mtg.Engine.Game.Leaving
 import Mtg.Engine.Game.Targeting
 
 /-!
@@ -424,21 +425,6 @@ def addLoreAfterDrawStep (g : Game) : Game :=
     (g.withBatchCore (some (.turnBased .sagaLoreOnMain)) fun g =>
       g.addLoreAfterDrawStepIds sagaIds).flushQueuedLinkedExile
 
-/-- Apply `f` to each battlefield permanent matching `pred`. -/
-def foldBattlefield (g : Game) (pred : GameObject → Bool)
-    (f : Game → GameObject → Game) : Game :=
-  Id.run do
-    let mut g := g
-    for o in g.battlefield do
-      if pred o then
-        g := f g o
-    return g
-
-/-- Apply `f` to each battlefield permanent `p` controls, optionally skipping one id. -/
-def foldControlledPermanents (g : Game) (p : PlayerId)
-    (excludeId : Option ObjectId := none) (f : Game → GameObject → Game) : Game :=
-  g.foldBattlefield (fun o => g.controlledBy o p && excludeId != some o.id) f
-
 /-- Tap an untapped permanent and queue becomes-tapped triggers (CR 603.2e).
 Entering the battlefield tapped is not becoming tapped; only a change from
 untapped to tapped fires these abilities (Hawkeye's Bow, Trick Arrows,
@@ -453,13 +439,6 @@ def becomeTapped (g : Game) (o : GameObject)
     let happened := GameEvent.tapped g.turnNumber (g.snapshot o) true during
       (cause := g.resolveOptionalCause cause (fallbackCtrl := g.controllerOf o))
     (g.record happened).logMsg s!"{oName} becomes tapped"
-
-/-- Apply `f` to each creature `p` controls, optionally skipping one id. -/
-def forEachControlledCreature (g : Game) (p : PlayerId)
-    (f : Game → GameObject → Game) (excludeId : Option ObjectId := none) : Game :=
-  g.withBatch none fun g =>
-    g.foldControlledPermanents p excludeId fun g o =>
-      if g.isCreature o then f g o else g
 
 /-- If a stacked triggered ability still needs targets, prompt its controller
 (CR 603.3d / 601.2c). -/

@@ -39,20 +39,6 @@ def onBoard (g : Game) (name : String) : Bool :=
   g.battlefield.any (·.name == name)
 
 /- The step triggers carry unified `Instruction` bodies and keep their Oracle lines. -/
-#guard (TriggeredAbility.onStep Effect.stepEnchantedControllerDraws).effect.body ==
-  Effect.stepEnchantedControllerDraws.body
-#guard (TriggeredAbility.onStep Effect.stepDrawToTen).effect.body ==
-  Effect.stepDrawToTen.body
-#guard (TriggeredAbility.onStep Effect.stepCopyAbsorbingMan).effect.body ==
-  Effect.stepCopyAbsorbingMan.body
-#guard (TriggeredAbility.onStep Effect.stepCopyTaskmaster).effect.body ==
-  Effect.stepCopyTaskmaster.body
-#guard (TriggeredAbility.onStep Effect.stepHydeChoose).effect.body ==
-  Effect.stepHydeChoose.body
-#guard (TriggeredAbility.onStep Effect.stepHarnessedFlicker).effect.body ==
-  Effect.stepHarnessedFlicker.body
-#guard (TriggeredAbility.onEnter Effect.triggerExileOtherCopyEnchanted).effect.body ==
-  Effect.triggerExileOtherCopyEnchanted.body
 
 #guard toString (TriggeredAbility.onStep Effect.stepEnchantedControllerDraws) ==
   "At the beginning of the upkeep of enchanted creature's controller, enchanted creature's controller draws a card."

@@ -1,4 +1,5 @@
 import Mtg.Engine.Game.CastExtras
+import Mtg.Engine.Game.ModeledTriggers
 
 /-!
 # Unified `Instruction` Interpreter & `stepEnv` (CR 608 / 614.6 / 616.1)
@@ -2789,20 +2790,31 @@ private def execSearchLibrary (g : Game) (env : EvalEnv) (ctx : InterpCtx)
   if !g.stillInGame searcher then g
   else
     let alsoHand := spec.zones.zones.contains .hand
+    let alsoGraveyard := spec.zones.zones.contains .graveyard
     let count :=
       match spec.count with
       | .anyNumber =>
-        (g.player searcher).library.size + (if alsoHand then (g.player searcher).hand.size else 0)
+        (g.player searcher).library.size +
+          (if alsoHand then (g.player searcher).hand.size else 0) +
+          (if alsoGraveyard then (g.player searcher).graveyard.size else 0)
       | _ => (evalInterpCountRange g env spec.count).2
     let pred (o : GameObject) : Bool :=
       EvalExpr.evalObjectPred g env (.live o) spec.filter
     let rawLabel := ToOracle.toOracle {} spec.filter
     let label :=
-      if rawLabel.endsWith " card" || rawLabel.endsWith " cards" then rawLabel
+      if rawLabel.endsWith " card" || rawLabel.endsWith " cards" ||
+          rawLabel.contains " card " || rawLabel.contains " cards " then rawLabel
       else s!"{rawLabel} card"
+    let extraCounters : CounterBag := spec.mods.enterCounters.filterMap fun (k, ve) =>
+      let n := (EvalExpr.evalValue g env ve).toNat
+      if n > 0 then some (k, n) else none
     let sdest : SearchDest :=
       if alsoHand && spec.zones.zones.contains .library then
         .battlefieldFromHandOrLibrary
+      else if alsoGraveyard && spec.zones.zones.contains .library then
+        .battlefieldFromGraveyardOrLibrary extraCounters
+      else if alsoGraveyard && !spec.zones.zones.contains .library then
+        .battlefieldFromGraveyardOnly extraCounters
       else if spec.groupConstraint? == some .distinctNames &&
           (match spec.dest with | .hand _ => true | _ => false) then
         .handDistinctNames
@@ -2818,6 +2830,7 @@ private def execSearchLibrary (g : Game) (env : EvalEnv) (ctx : InterpCtx)
     g.beginLibrarySearchObj searcher pred label sdest (count := count)
       (alsoHand := alsoHand)
       (optional := optional)
+      (alsoGraveyard := alsoGraveyard)
 
 private def execPlayer (g : Game) (ctx : InterpCtx) (op : PlayerOp) :
     Game × Option StepOutcome × Array InterpCont :=
@@ -4293,6 +4306,13 @@ partial def resumeInterpreter (g : Game) (st : InterpState) : Game := Id.run do
             g := g.change (.stepEnv (g.currentStepEnv.filter (·.1 != interpExcessDamageVar)))
           let outcome := g.summarizeStepOutcome startEventIdx stepEffectId effOverride?
           g := g.change (.bindStepOutcome v outcome)
+          let skipDepartedForEachFollow : Bool :=
+            match body with
+            | .ifCond (.cmp .lt (.aggregate .count .one (.filter (.stepObjects v') _)) _) _ .noop =>
+              v == v' &&
+                g.currentStepEnv.any fun (kv, out) =>
+                  kv != v && !out.players.isEmpty && !out.players.any g.stillInGame
+            | _ => false
           let shareCause : Bool :=
             match body with
             | .installEffect (.createDelayedTrigger ..) => true
@@ -4308,12 +4328,13 @@ partial def resumeInterpreter (g : Game) (st : InterpState) : Game := Id.run do
             ctx := { ctx with oneShotEffectId := id }
           else
             ctx := { ctx with oneShotEffectId := ⟨0⟩ }
-          queue := #[body]
+          queue := if skipDepartedForEachFollow then #[] else #[body]
         | .forEachPlayerRest v players body =>
-          match players[0]? with
+          let living := players.filter g.stillInGame
+          match living[0]? with
           | none => pure ()
           | some p =>
-            let rem := players.extract 1 players.size
+            let rem := living.extract 1 living.size
             if !rem.isEmpty then
               stack := stack.push (.forEachPlayerRest v rem body)
             g := g.change (.bindStepOutcome v { players := #[p], succeeded := true })

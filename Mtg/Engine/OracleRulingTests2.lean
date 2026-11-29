@@ -1248,7 +1248,7 @@ def garrisonTapsSelfOk : Bool :=
 def smiteZeroDamage : Game :=
   let g := addPermanent afterDraw grizzlyBears ⟨1⟩ ⟨1⟩
   let b := namedPermanent g "Grizzly Bears"
-  g.dealDamageLoseIndestructibleExileTo b 0 (g.snapshot b)
+  g.applyEffect ⟨0⟩ (Effect.dealDamageLoseIndestructibleExile 0) #[.permanent b.id] (sourceId := some b.id)
 
 def smiteZeroDamageOk : Bool :=
   let b := namedPermanent smiteZeroDamage "Grizzly Bears"

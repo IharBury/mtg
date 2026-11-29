@@ -429,7 +429,6 @@ section Phase60Item2EventAlignment
   let gLowerEmit := Game.emitExpiredPlayFromExileLogs gLowerRand gLowerMid lowerStartIdx
   let pfeBoundariesOk :=
     (PendingReplacement.connive p0 none).isPlayFromExileDeferBoundaryLeaf &&
-    (PendingReplacement.continueConnives p0 #[]).isPlayFromExileDeferBoundaryLeaf &&
     (PendingReplacement.createAndMarkTokensAttacking p0 (.predefined .treasure) 1 false false none none).isPlayFromExileDeferBoundaryLeaf &&
     (PendingReplacement.finishSearchAfterPlace p0 exId (.exileLinked none) .none false #[] none).isPlayFromExileDeferBoundaryLeaf &&
     (PendingReplacement.finishPostStep (.conniveTricksterTarget p0 none none)).isPlayFromExileDeferBoundaryLeaf &&

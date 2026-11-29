@@ -63,12 +63,6 @@ abbrev detachDefense := Parser.detachDefense
 abbrev detachHandLife := Parser.detachHandLife
 abbrev parseLoyaltyAbilityLine := Parser.parseLoyaltyAbilityLine
 
-/-- True when `line` is the non-keyword CR 509.1b static ability `"~ can't be blocked."` -/
-def isCantBeBlockedLine (cardName line : String) : Bool :=
-  let prepared := prepareLine cardName line
-  let cleaned := dropLeadingThis ((prepared.replace "." "").trimAscii.copy)
-  cleaned == "can't be blocked"
-
 /-- Parse a CR 702 keyword line (including `Equip` and `Cycling`) via
 `Parser.parseKeywordLine`, stripping leading `{CHAOS}` and CR 207.2c ability
 words while retaining cumulative multiplicity (CR 702.83b / 702.85 / 702.108b). -/

@@ -17,22 +17,89 @@ namespace Mtg.Engine.Tests
 open Mtg.Engine
 open OracleNorm
 
-/-- A stored line's cached normal forms equal normalizing it for the card,
-whether or not the card's name occurs in the line. -/
-def normLineAgrees (cardName line : String) : Bool :=
-  let n := NormLine.of line
-  n.unitFor cardName (nameKeys cardName) == normalizeUnit cardName line &&
-    n.structuralFor cardName (nameKeys cardName) == normalizeStructural cardName line
+/-! ### Live `OracleNorm` decoration-stripping guards (CR 207.2a, 207.2c, 207.2d, 207.4) -/
 
-#guard normLineAgrees "Shock" "Draw two cards."
-#guard normLineAgrees "Shock" "Shock deals 2 damage to any target."
-#guard normLineAgrees "Gandalf, Spark Starter" "Gandalf deals 2 damage to any target."
-#guard normLineAgrees "Bilbo, Retired Burglar" "Put a +1/+1 counter on Bilbo's ally."
-#guard normLineAgrees "Elven Raft-Steerer" "Other Elven creatures you control get +1/+1."
-#guard normLineAgrees "Lightning Bolt"
-  "Landfall — Whenever a land you control enters, this creature gets +1/+1 until end of turn. (Reminder.)"
-#guard (NormLine.of "Draw two cards.").unit == normalizeUnit "Shock" "Draw two cards."
-#guard mentionsNameKey (nameKeys "Shock") (NormLine.of "Shock deals 2 damage to any target.").base
+#guard dropReminderText
+  "Menace (This creature can't be blocked except by two or more creatures.)" ==
+  "Menace"
+#guard dropReminderText
+  "(This creature can't be blocked except by two or more creatures.)" == ""
+#guard dropReminderText "({T}: Add {U} or {R}.)" == ""
+#guard dropReminderText "Menace (outer (inner) still reminder)" == "Menace"
+#guard dropReminderText
+  "Kicker {1}{R} (You may pay an additional {2}{G} as you cast this spell.)" ==
+  "Kicker {1}{R}"
+
+-- CR 207.2c: every ability word is ignored, in any case, wherever it labels
+-- an ability. A word that merely shares letters with an ability word is not.
+#guard abilityWords.length == 66
+#guard abilityWords.head? == some "adamant"
+#guard abilityWords.getLast? == some "will of the council"
+#guard abilityWords.all fun w =>
+  stripAbilityWords s!"{w} — Draw a card." == "Draw a card."
+#guard abilityWords.all fun w =>
+  stripAbilityWords s!"{w.map Char.toUpper} — Draw a card." == "Draw a card."
+#guard stripAbilityWords "Battlefront — Draw a card." == "Draw a card."
+#guard stripAbilityWords "Federation — Draw a card." == "Draw a card."
+#guard stripAbilityWords "Rulebreaker — Draw a card." == "Draw a card."
+#guard stripAbilityWords "Seek out — Draw a card." == "Draw a card."
+#guard stripAbilityWords "Strange new worlds — Draw a card." == "Draw a card."
+#guard stripAbilityWords
+    ("Council" ++ String.ofList [Char.ofNat 0x2019] ++
+      "s Dilemma — Starting with you, each player votes.") ==
+  "Starting with you, each player votes."
+#guard stripAbilityWords "Descend 4 — {T}: Add {B}{B}." == "{T}: Add {B}{B}."
+#guard stripAbilityWords "Descend 8 — {T}: Add {U}{B}." == "{T}: Add {U}{B}."
+#guard stripAbilityWords "Descend — This creature gets +1/+1." ==
+  "Descend — This creature gets +1/+1."
+#guard stripAbilityWords
+    "This Saga gains \"Landfall — Whenever a land you control enters, draw a card.\"" ==
+  "This Saga gains \"Whenever a land you control enters, draw a card.\""
+#guard stripAbilityWords "Ferocious — Landfall — Whenever you attack, draw a card." ==
+  "Whenever you attack, draw a card."
+#guard stripAbilityWords "Choose one — • Draw a card. • Create a Treasure token." ==
+  "Choose one — • Draw a card. • Create a Treasure token."
+#guard stripAbilityWords "You have the will of the council in hand." ==
+  "You have the will of the council in hand."
+#guard stripAbilityWords
+    "You have the will of the council — Starting with you, each player votes." ==
+  "You have the will of the council — Starting with you, each player votes."
+#guard stripAbilityWords "I — Spell Mastery — Draw a card." == "I — Draw a card."
+#guard stripAbilityWords "• Pack Tactics — Draw a card." == "• Draw a card."
+#guard stripAbilityWords "afraid — draw a card." == "afraid — draw a card."
+#guard stripAbilityWords "Boast — {1}: Draw a card." == "Boast — {1}: Draw a card."
+#guard stripAbilityWords "Exhaust — {4}{G}: Draw a card." ==
+  "Exhaust — {4}{G}: Draw a card."
+#guard stripAbilityWords "Power-up — {4}{W}: Draw a card." ==
+  "Power-up — {4}{W}: Draw a card."
+#guard stripAbilityWord "Boast — {1}: Draw a card." == "{1}: Draw a card."
+#guard stripAbilityWord "Power-up — {4}{W}: Draw a card." == "{4}{W}: Draw a card."
+#guard stripAbilityWord "Street Justice — Exile target creature." ==
+  "Exile target creature."
+
+-- CR 207.4: the chaos symbol to the left of a chaos ability has no rules
+-- meaning. Towashi is read as the ability that follows the symbol.
+#guard stripChaosSymbol
+    "{CHAOS} Whenever chaos ensues, distribute three +1/+1 counters among one, two, or three target creatures you control." ==
+  "Whenever chaos ensues, distribute three +1/+1 counters among one, two, or three target creatures you control."
+#guard stripChaosSymbol
+    "{chaos} Whenever chaos ensues, distribute three +1/+1 counters among one, two, or three target creatures you control." ==
+  "Whenever chaos ensues, distribute three +1/+1 counters among one, two, or three target creatures you control."
+#guard stripChaosSymbol "{Chaos}Menace" == "Menace"
+#guard stripChaosSymbol "{CHAOS}" == ""
+#guard stripChaosSymbol "{CHAOS} {CHAOS} Whenever chaos ensues, draw a card." ==
+  "Whenever chaos ensues, draw a card."
+#guard stripChaosSymbol
+    "This gains \"{CHAOS} Whenever chaos ensues, draw a card.\"" ==
+  "This gains \"Whenever chaos ensues, draw a card.\""
+#guard stripChaosSymbol "• {CHAOS} Draw a card." == "• Draw a card."
+#guard stripChaosSymbol "{C} Whenever chaos ensues, draw a card." ==
+  "{C} Whenever chaos ensues, draw a card."
+#guard stripChaosSymbol "Whenever you roll {CHAOS}, draw a card." ==
+  "Whenever you roll {CHAOS}, draw a card."
+#guard stripAbilityWords (stripChaosSymbol
+    "{CHAOS} Landfall — Whenever a land you control enters, draw a card.") ==
+  "Whenever a land you control enters, draw a card."
 
 #guard parseManaCost "{1}{G}" == some (ManaCost.ofGenericAndColor 1 .green)
 #guard parseManaCost "{W}" == some (ManaCost.ofColor .white)
@@ -820,7 +887,7 @@ private def roundTripsOracleCard (raw : String) : Bool :=
 
 -- Phase 7: Unified `TriggerPattern`, Saga chapters in `triggeredAbilities`,
 -- per-trigger `ModalSpec` modes, Path of Ancestry `isManaSpentCastScry`,
--- and novel compositional triggered abilities parsed by `Parser.parseNovelTriggeredAbilityLine`.
+-- and novel compositional triggered abilities parsed by `AbilityGrammar`.
 #guard [
   -- Novel compositional triggers never printed in the catalog:
   "Tap Scribe\n{1}{U}\nEnchantment\nWhenever a Wizard creature you control becomes tapped, you gain 2 life.",
@@ -980,14 +1047,14 @@ private def roundTripsOracleCard (raw : String) : Bool :=
     | .error _ => false
   hetGroupOk && hetLimitOk && hetZonesOk && hetOnceRejected && homMergedOk
 
--- Phase 8: Stage-4 compositional `Parser.parseInstructionEffect`, unified `ModalSpec`
+-- Phase 8: Stage-4 compositional `Parser.parseEffectComp`, unified `ModalSpec`
 -- (`Choose one or both`, teamwork `altCountIf?`, subtype `altCountIf?`), and folded
 -- `"Empower Jace"` round-trip checks.
 #guard
-  (Parser.parseInstructionEffect "Draw two cards, then scry 1.").isSome &&
-  (Parser.parseInstructionEffect "Destroy target creature. You gain 2 life.").isSome &&
-  (Parser.parseInstructionEffect "Choose one or both — • Draw a card. • Each opponent loses 2 life.").isSome &&
-  (Parser.parseInstructionEffect "You may pay {2}. If you do, draw two cards.").isSome
+  (Parser.parseEffectComp "Draw two cards, then scry 1.").isSome &&
+  (Parser.parseEffectComp "Destroy target creature. You gain 2 life.").isSome &&
+  (Parser.parseEffectComp "Choose one or both — • Draw a card. • Each opponent loses 2 life.").isSome &&
+  (Parser.parseEffectComp "You may pay {2}. If you do, draw two cards.").isSome
 
 #guard [
   "Jace's Bolt\n{1}{R}\nSorcery\nJace's Bolt deals 2 damage to target creature. Empower Jace 3.",

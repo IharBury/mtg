@@ -1,4 +1,5 @@
-import Mtg.Engine.Game.Actions
+import Mtg.Engine.Game.Allocation
+import Mtg.Engine.Game.Decisions
 
 /-!
 # Starting a game (CR 103)

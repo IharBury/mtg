@@ -1,4 +1,4 @@
-import Mtg.Engine.Game.StateBasedActions
+import Mtg.Engine.Game.EvalExpr
 
 /-!
 # Priority and play timing (CR 117 / 116.2a)
@@ -74,12 +74,6 @@ def combatLocksNonManaAbilities (g : Game) : Bool :=
             match r with
             | .game (.lockNonManaDuringPhase .combat _) => true
             | _ => false)
-
-/-- Loyalty counters among Jace planeswalkers `p` controls. -/
-def jaceLoyaltyAmong (g : Game) (p : PlayerId) : Nat :=
-  (g.permanentsOf p).foldl (fun acc o =>
-    if g.isPlaneswalker o && g.hasSubtype o .jace then acc + o.status.loyaltyCounters
-    else acc) 0
 
 /-- Whether `ab`'s cost requires its source to be a permanent on the battlefield
 (CR 113.6 / 602.2b). -/

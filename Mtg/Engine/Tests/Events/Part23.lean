@@ -443,7 +443,6 @@ section Phase57Item2EventAlignment
     (gB, srcId, mcId, exId)
   let (gSim0, simSrc, simMc, _) := mkBatchSetup
   let gSimDestroy := gSim0.destroyPermanentsLoop #[simSrc, simMc] (cause := some testCause)
-  let gSimExile := gSim0.exilePermanentsLoop #[simSrc, simMc] (cause := some testCause)
   let gSimFlicker := gSim0.flickerPermanents #[simSrc, simMc] (cause := some testCause)
   let gSimReturn := gSim0.returnCreaturesNotOfType .goblin
   let gSimInterp :=
@@ -451,7 +450,6 @@ section Phase57Item2EventAlignment
       { body := .moveZone (.inZones .battlefield (.hasType .creature)) .exile .exile {} } #[]
   let fiveLoopsDeferOk :=
     countBearExpLogs gSimDestroy == 1 &&
-    countBearExpLogs gSimExile == 1 &&
     countBearExpLogs gSimFlicker == 1 &&
     countBearExpLogs gSimReturn == 1 &&
     countBearExpLogs gSimInterp == 1
@@ -558,7 +556,7 @@ section Phase57Item2EventAlignment
   mustHold "2b_ctrlRevLog" ctrlRevLogOk &&
   mustHold "2b_embExileLog" embExileLogOk &&
   mustHold "2.replay"
-    (replayOk #[gEndCtrlEmitted, gEcResumed, gAnnih2, gSimDestroy, gSimExile,
+    (replayOk #[gEndCtrlEmitted, gEcResumed, gAnnih2, gSimDestroy,
       gSimFlicker, gSimReturn, gSimInterp, gPoison3, gPreAmb4, gCtrlRev2, gEmb2])
 
 end Phase57Item2EventAlignment
@@ -583,7 +581,7 @@ section Phase57Item3EventAlignment
   let eoGoad := { eoNone with goaded := true }
   let eoRing := { eoNone with ringBearer := true }
   let predCheck (eo : EventObject) (tag : PermanentDesignationTag) : Bool :=
-    (GameEvent.moved 1 eo .battlefield (.graveyard p0) (cause := testCause)).matchesTriggerPattern
+    eventMatchesViaCore g0 (GameEvent.moved 1 eo .battlefield (.graveyard p0) (cause := testCause))
       p0 none (.zoneChange (.hasDesignation tag) (.ofZone .battlefield) (.ofZone .graveyard))
   let desigPredOk :=
     !predCheck eoNone .prepared && predCheck eoPrep .prepared && !predCheck eoPrep .harnessed &&
@@ -911,10 +909,10 @@ section Phase57Item4EventAlignment
   let (gTokHand3, _) := gTokHand2.move t2.id (.hand p0) none (cause := some testCause)
   let gTokHand4 := insertObject gTokHand3 bear p0 (.hand p0)
   -- `p0` has 3 objects in hand (2 bounced tokens + 1 real Bear): `discardableHandIds.size == 1 ≤ 2`,
-  -- so `.discardTwo` redirect when `p1` concedes does NOT softlock on `p0`!
-  let gDiscTwoPrompt :=
-    gTokHand4.change (.pending (.resolutionChoice p1 (.discardTwo p1 #[p0] 0)))
-  let gDiscTwoAfter := mustApply gDiscTwoPrompt p1 .concede
+  -- so unified `garrukDiscardTwoEffect` discards only the real Bear and finishes without softlocking on tokens!
+  let gDiscTwoPrompt := gTokHand4.applyEffect p1 garrukDiscardTwoEffect #[]
+  let realBearHandId := (gTokHand4.discardableHandIds p0)[0]!
+  let gDiscTwoAfter := mustApply gDiscTwoPrompt p0 (.discard realBearHandId)
   let discardTwoTokenOk :=
     (gTokHand4.player p0).hand.size == 3 &&
     (gTokHand4.discardableHandIds p0).size == 1 &&
@@ -949,7 +947,7 @@ section Phase57Item4EventAlignment
     gGyCastTokIdle.pending == .none && gGyCastTokIdle.stack.isEmpty &&
     mayUpToRejectsTok && lookedRejectsTok && castFreeCopyRejectsNonExile
 
-  -- 4a(iv). Remaining non-card leaks: `beginVisionQuest`/`finishVisionQuest`, `Interpreter`
+  -- 4a(iv). Remaining non-card leaks: `beginLibrarySearch` (`alsoGraveyard`), `Interpreter`
   --         `.reveal` / hand choice moves ignore bounced tokens, and `permSpec.copyAndCast` does
   --         NOT turn an exiled token into a castable copy:
   let artTokDef : CardDef := {
@@ -959,9 +957,16 @@ section Phase57Item4EventAlignment
   }
   let (gArtTok0, artTok) := g0.createOneToken p0 artTokDef (cause := some testCause)
   let (gArtTokGy, artTokGyId) := gArtTok0.move artTok.id (.graveyard p0) none (cause := some testCause)
-  let gVqOffered := gArtTokGy.beginVisionQuest p0 1
+  let gVqOffered :=
+    gArtTokGy.beginLibrarySearch p0 (fun c => c.isArtifact && c.isCreature && c.manaValue ≤ 1)
+      "an artifact creature card" (.battlefieldFromGraveyardOrLibrary #[(.plusOnePlusOne, 1)])
+      (alsoGraveyard := true)
   let gVqDone := applyIdle gVqOffered
-  let gVqFinDone := gArtTokGy.finishVisionQuest p0 (some artTokGyId) 1 false
+  let gVqAccepted := mustApply gVqOffered p0 .accept
+  let vqRejectsTok :=
+    match gVqAccepted.apply p0 (.choosePermanents #[artTokGyId]) with
+    | .error msg => msg.contains "That card can't be found"
+    | .ok _ => false
   let gRevTokDone :=
     gTokHand1.applyUnified p0
       { body := .player (.reveal .you (.inZones (.handOf .you) .anyObject)) } #[]
@@ -972,12 +977,13 @@ section Phase57Item4EventAlignment
   let newRevLogs := gRevTokDone.log.extract gTokHand1.log.size gRevTokDone.log.size
   let remainingNonCardOk :=
     (match gVqOffered.pending with
-     | .resolutionChoice _ (.visionQuestZones lib gy 1) => lib.isEmpty && gy.isEmpty
+     | .resolutionChoice _ (.maySearchLibrary eligible 1 (.battlefieldFromGraveyardOrLibrary #[(.plusOnePlusOne, 1)]) _ _) =>
+       eligible.isEmpty
      | _ => false) &&
     gVqDone.pending == .none &&
     gVqDone.log.any (·.contains "finds no artifact creature card") &&
-    gVqFinDone.log.any (·.contains "That card can't be found") &&
-    (gVqFinDone.permanentsOf p0).isEmpty &&
+    vqRejectsTok &&
+    (gVqAccepted.permanentsOf p0).isEmpty &&
     !newRevLogs.any (·.contains gobTokDef.name) &&
     gCopyCastTok.pending == .none &&
     gCopyCastTok.stack.isEmpty
@@ -988,7 +994,7 @@ section Phase57Item4EventAlignment
   mustHold "4a_remainingNonCard" remainingNonCardOk &&
   mustHold "4.replay"
     (replayOk #[gMoxCast, gDiscTwoAfter, gCascTokIdle, gMayCardsTokIdle, gGyCastTokIdle,
-      gVqOffered, gVqDone, gVqFinDone, gRevTokDone, gCopyCastTok])
+      gVqOffered, gVqDone, gVqAccepted, gRevTokDone, gCopyCastTok])
 
 end Phase57Item4EventAlignment
 

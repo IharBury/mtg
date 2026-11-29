@@ -1,3 +1,4 @@
+import Mtg.Engine.Tests.AstBuilders
 import Mtg.Engine.Catalog
 import Mtg.Engine.Catalog.MarvelSuperHeroes
 import Mtg.Engine.Catalog.RealityFracture
@@ -19,25 +20,8 @@ open Mtg.Engine.Catalog
 
 /-! ### Core `Catalog.lean` helpers and staples -/
 
-#guard
-  let c := gainLifeDualLand "Silent Plaza" .blue .black
-  c.manaAbilities == #[.colored .blue, .colored .black] &&
-    c.triggeredAbilities == #[.onEnterGainLife 1] &&
-    c.entersTappedUnconditionally &&
-    (c.summary.splitOn "you gain 1 life").length > 1 &&
-    (c.summary.splitOn "{T}: Add {U} or {B}").length > 1
-
-#guard
-  let c := conditionalDualLand "Silent Lair" .blue .black
-  c.enteredOrBasicAddMana == #[.colored .blue, .colored .black] &&
-    c.requiresEnteredOrBasicAdd &&
-    (c.summary.splitOn "{T}: Add {C}").length > 1 &&
-    (c.summary.splitOn "entered this turn").length > 1 &&
-    c.activatedAbilities[0]?.bind (·.manaProduction?) == some { spec := .fixedOne .colorless }
-
 #guard (legendaryCreature "Silent Legend" ManaCost.empty #[] 1 1).hasSupertype .legendary
 #guard (creature "Silent Legend" ManaCost.empty #[] 1 1 (supertypes := #[.legendary])).hasSupertype .legendary
-#guard (legendaryLand "Silent Keep" "").hasSupertype .legendary
 #guard (instant "Silent Bolt" (ManaCost.ofColor .red) "" (some (Effect.dealDamage 1))).isInstant
 #guard (sorcery "Silent Flame" (ManaCost.ofColor .red) "" (some (Effect.dealDamage 1))).isSorcery
 
@@ -91,7 +75,6 @@ open Mtg.Engine.Catalog
   let c := artifactCreature "Silent Construct" ManaCost.empty #["Construct"] 1 1
     (supertypes := #[.legendary])
   c.hasSupertype .legendary && c.hasType .artifact && c.hasType .creature
-#guard (powerUpAbility (Effect.putPlusOnePlusOneOnSource 1) (ManaCost.ofGeneric 3)).isPowerUp
 #guard (KeywordAbility.mergeAll #[#[Keyword.flying], #[Keyword.trample], #[Keyword.haste]]) ==
   #[Keyword.flying, Keyword.trample, Keyword.haste]
 #guard (aura "Silent Strands" (ManaCost.ofGenericAndColor 3 .green) "").isAura

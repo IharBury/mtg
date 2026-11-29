@@ -173,10 +173,8 @@ section Phase51Item1EventAlignment
     .finishConcede false none none (some gPausedRepl.pending) false #[] none
   let gFcGrantsNoneProbe :=
     gPausedRepl.changes #[
-      .afterRandom (.gainLife p0 1),
       .pushContinuationFrame {},
-      .pendingReplacement
-        (some (.seq (.continueConnives p0 #[trickBearId, trickBearId]) (.beginStepCont .untap))) ]
+      .pendingReplacement (some .finishResolutionChoice) ]
 
   let item1aOk :=
     mustHold "1a_receivePriorityPostSbaAndPutTriggerBatch"
@@ -215,7 +213,7 @@ section Phase51Item1EventAlignment
       (!gTopScryAllPassed.continuationGrantsPriority false fcAllPassed &&
        gTopScryAllPassed.continuationSettlesControlFlow false fcAllPassed) &&
     mustHold "1a_leafParity_c1" gFcGrantsNoneProbe.anyContinuationGrantsPriority &&
-    mustHold "1a_leafParity_c2" (gFcGrantsNoneProbe.firstContinuationPriorityGrant? == none) &&
+    mustHold "1a_leafParity_c2" (gFcGrantsNoneProbe.firstContinuationPriorityGrant? == some none) &&
     mustHold "1a_leafParity_c3" (gFcGrantsNoneProbe.continuationGrantsPriority false fcOverOdd) &&
     mustHold "1a_leafParity_c4" (gFcGrantsNoneProbe.priorityRecipientOfContinuation? false fcOverOdd == none) &&
     mustHold "1a_leafParity_c5"

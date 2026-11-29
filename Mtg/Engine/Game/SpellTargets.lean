@@ -1,4 +1,4 @@
-import Mtg.Engine.Game.LandsAndMana
+import Mtg.Engine.Game.Targeting
 
 /-!
 # Announcing targets and modes (CR 601.2b–d)
@@ -379,10 +379,6 @@ def targetPreferenceOf (g : Game) (obj : GameObject) : TargetPreference :=
       | none => fromObj
     else fromObj
   | none => fromObj
-
-/-- True when two permanents share a card type (CR 205.2). -/
-def sharesCardType (g : Game) (a b : GameObject) : Bool :=
-  (g.types a).any (fun t => (g.types b).contains t)
 
 /-- Current instance of the word “target” being announced (0-based).
 Skipped optional slots count toward this index so the next instance is

@@ -887,7 +887,11 @@ def copyTokenOriginalOk : Bool :=
   let g := setTapped (g.recordPutCounters tok.id .plusOnePlusOne 3) tok.id true
   let dest := namedPermanent g "Aerial Doombot"
   let tok := g.object! tok.id
-  let g := g.becomeCopyOf dest tok
+  let copyEff : Effect := {
+    targets := { slots := #[{ domain := .object .battlefield .anyObject }, { domain := .object .battlefield .anyObject }] }
+    body := .installEffect (.applyContinuous .indefinite (.target 0) (.becomeCopyOf (.target 1) #[]))
+  }
+  let g := g.applyEffect ⟨0⟩ copyEff #[.permanent dest.id, .permanent tok.id]
   let dest := g.object! dest.id
   g.name dest == "Soldier" &&
     g.power dest == 1 &&
@@ -904,15 +908,19 @@ def copyTokenOriginalOk : Bool :=
 /-- Rulings 155 / 194 / 195 / 198 / 199 / 201: a copy of a copy uses the
 copied characteristics. -/
 def copyOfCopyOk : Bool :=
+  let copyEff : Effect := {
+    targets := { slots := #[{ domain := .object .battlefield .anyObject }, { domain := .object .battlefield .anyObject }] }
+    body := .installEffect (.applyContinuous .indefinite (.target 0) (.becomeCopyOf (.target 1) #[]))
+  }
   let g := addPermanent afterDraw aerialDoombot ⟨0⟩ ⟨0⟩
   let g := addPermanent g sHIELDDeploymentDrone ⟨0⟩ ⟨0⟩
   let g := addPermanent g futuristForge ⟨0⟩ ⟨0⟩
   let drone := namedPermanent g "S.H.I.E.L.D. Deployment Drone"
   let dest := namedPermanent g "Aerial Doombot"
-  let g := g.becomeCopyOf dest drone
+  let g := g.applyEffect ⟨0⟩ copyEff #[.permanent dest.id, .permanent drone.id]
   let dest := g.object! dest.id
   let forge := namedPermanent g "Futurist Forge"
-  let g := g.becomeCopyOf forge dest
+  let g := g.applyEffect ⟨0⟩ copyEff #[.permanent forge.id, .permanent dest.id]
   let forge := g.object! forge.id
   g.name dest == "S.H.I.E.L.D. Deployment Drone" &&
     g.name forge == "S.H.I.E.L.D. Deployment Drone" &&

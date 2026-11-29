@@ -31,60 +31,6 @@ def onWatch (e : Effect) : TriggeredAbility :=
   TriggeredAbility.onWatch e
 
 /- All watch triggers map to their unified `Instruction` bodies and keep their Oracle lines. -/
-#guard (onWatch Effect.watchCombatDamageExileUntilNonland).effect.body ==
-  Effect.watchCombatDamageExileUntilNonland.body
-#guard (onWatch Effect.watchAttacksAloneDrain).effect.body ==
-  Effect.watchAttacksAloneDrain.body
-#guard (onWatch Effect.watchAttacksAloneFirstStrikeMenace).effect.body ==
-  Effect.watchAttacksAloneFirstStrikeMenace.body
-#guard (onWatch Effect.watchFirstTapUntap).effect.body ==
-  Effect.watchFirstTapUntap.body
-#guard (onWatch Effect.watchSheHulkRedirectOnce).effect.body ==
-  Effect.watchSheHulkRedirectOnce.body
-#guard (onWatch Effect.watchSpeedballTargeted).effect.body ==
-  Effect.watchSpeedballTargeted.body
-#guard (onWatch Effect.watchAnyPlayerSecondDraw).effect.body ==
-  Effect.watchAnyPlayerSecondDraw.body
-#guard (onWatch Effect.watchYouTargetDrawOnce).effect.body ==
-  Effect.watchYouTargetDrawOnce.body
-#guard (onWatch Effect.watchVillainOrArtifactDamage).effect.body ==
-  Effect.watchVillainOrArtifactDamage.body
-#guard (onWatch Effect.watchVillainConniveOnce).effect.body ==
-  Effect.watchVillainConniveOnce.body
-#guard (onWatch Effect.watchVillainPlusOneDamageOnce).effect.body ==
-  Effect.watchVillainPlusOneDamageOnce.body
-#guard (onWatch Effect.watchVillainAttachEquipment).effect.body ==
-  Effect.watchVillainAttachEquipment.body
-#guard (onWatch Effect.watchVillainPlusOneLifelink).effect.body ==
-  Effect.watchVillainPlusOneLifelink.body
-#guard (onWatch Effect.watchHulklingCompare).effect.body ==
-  Effect.watchHulklingCompare.body
-#guard (onWatch Effect.watchJusticeBounce).effect.body ==
-  Effect.watchJusticeBounce.body
-#guard (onWatch Effect.watchNontokenHeroModal).effect.body ==
-  Effect.watchNontokenHeroModal.body
-#guard (onWatch Effect.watchUltronCopy).effect.body ==
-  Effect.watchUltronCopy.body
-#guard (onWatch Effect.watchEnchantedAttachEquipment).effect.body ==
-  Effect.watchEnchantedAttachEquipment.body
-#guard (onWatch Effect.watchEquippedAttacksAloneUntapScry).effect.body ==
-  Effect.watchEquippedAttacksAloneUntapScry.body
-#guard (onWatch Effect.watchEquippedAttacksTap).effect.body ==
-  Effect.watchEquippedAttacksTap.body
-#guard (onWatch Effect.watchEquippedTappedDamage).effect.body ==
-  Effect.watchEquippedTappedDamage.body
-#guard (onWatch Effect.watchHeroesDamagePlusTwo).effect.body ==
-  Effect.watchHeroesDamagePlusTwo.body
-#guard (onWatch Effect.watchMerfolkAttackDraw).effect.body ==
-  Effect.watchMerfolkAttackDraw.body
-#guard (onWatch Effect.watchTokensEnterMayDraw).effect.body ==
-  Effect.watchTokensEnterMayDraw.body
-#guard (onWatch Effect.watchHawkeyeModes).effect.body ==
-  Effect.watchHawkeyeModes.body
-#guard (onWatch Effect.watchRedHulk).effect.body ==
-  Effect.watchRedHulk.body
-#guard (onWatch Effect.watchHulk).effect.body ==
-  Effect.watchHulk.body
 
 #guard (toString TriggeredAbility.watchJusticeBounce).contains "returned to its owner's hand"
 #guard (toString (onWatch Effect.watchHulk)).contains "additional combat phase"

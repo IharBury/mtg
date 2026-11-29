@@ -77,11 +77,6 @@ toughness, and rules. A line that is exactly `//` starts the back face. -/
 @[irreducible, noinline] def fromOracle (lines : List String) : CardDef :=
   parseOracleCard! (String.intercalate "\n" lines)
 
-/-- A basic land whose name is also its land type (CR 305.6). -/
-@[irreducible, noinline] def basicLand (landName : String) (color : Color) : CardDef :=
-  card landName #[.land] (subtypes := #[landName]) (supertypes := #[.basic])
-    (oracleText := s!"(\{T}: Add \{{color.letter}}.)")
-
 def plains : CardDef :=
   fromOracle [
     "Plains",
@@ -269,15 +264,6 @@ across `chapters` (CR 715.2d). -/
     (triggeredAbilities := triggeredAbilities)
     (staticAbilities := staticAbilities)
 
-/-- A legendary land. -/
-@[irreducible, noinline] def legendaryLand (name : String) (oracleText : String)
-    (activatedAbilities : Array ActivatedAbility := #[])
-    (subtypes : Array Subtype := #[])
-    (staticAbilities : Array StaticAbility := #[]) : CardDef :=
-  land name oracleText (supertypes := #[.legendary])
-    (activatedAbilities := activatedAbilities) (subtypes := subtypes)
-    (staticAbilities := staticAbilities)
-
 /-- A Treasure token (CR 111 / 111.10a). -/
 def treasureToken : CardDef :=
   fromOracle [
@@ -286,15 +272,6 @@ def treasureToken : CardDef :=
     "Token",
     "{T}, Sacrifice this token: Add one mana of any color.",
   ]
-
-/-- A creature token with a color indicator (CR 202.2e). -/
-def tokenCreature (name : String) (subtypes : Array Subtype)
-    (power toughness : Int) (color : Color)
-    (keywords : Array KeywordAbility := #[]) : CardDef :=
-  creature name ManaCost.empty subtypes power toughness
-    (colorIndicator := some (ColorSet.singleton color))
-    (keywords := keywords)
-    (isToken := true)
 
 /-- A 1/1 white Human Soldier creature token. -/
 def humanSoldierToken : CardDef :=
@@ -503,12 +480,6 @@ def adventure (name : String) (manaCost : ManaCost) (_oracleText : String)
   spellAbility := some { effect := spellEffect, additionalCosts }
 }
 
-/-- A red instant that deals `amount` damage to any target. -/
-@[irreducible, noinline] def damageInstant (name : String) (amount : Nat) : CardDef :=
-  instant name (ManaCost.ofColor .red)
-    s!"{name} deals {amount} damage to any target."
-    (some (Effect.dealDamage amount))
-
 def grizzlyBears : CardDef :=
   fromOracle [
     "Grizzly Bears",
@@ -619,35 +590,5 @@ def giantGrowth : CardDef :=
 /-- Repeat a card `n` times. -/
 def copies (n : Nat) (c : CardDef) : Array CardDef :=
   Array.replicate n c
-
-/-- Activated ability that is a power-up (activate only once; reduced if
-the source entered this turn). -/
-def powerUpAbility (effect : Effect) (mana : ManaCost)
-    (tap : Bool := false) : ActivatedAbility :=
-  activated effect mana (tap := tap) (lifetimeLimit? := some 1) (tag? := some .powerUp)
-
-/-- `{T}: Add {A} or {B}.` for a dual land's two colors. -/
-def dualAddClause (a b : Color) : String :=
-  s!"\{T}: Add {manaSymbolsText #[.colored a, .colored b] " or "}."
-
-/-- Dual land: enters tapped, gains 1 life, `{T}: Add` one of two colors.
-The Oracle text is reconstructed from the colors. -/
-@[irreducible, noinline] def gainLifeDualLand (name : String) (a b : Color) : CardDef :=
-  land name
-    s!"This land enters tapped.\nWhen this land enters, you gain 1 life.\n{dualAddClause a b}"
-    (triggeredAbilities := #[.onEnterGainLife 1])
-    (activatedAbilities := #[
-      ActivatedAbility.manaAbility (.oneOf (.explicit #[.colored a, .colored b]) (.const 1))])
-
-/-- Dual land: `{T}: Add {C}` plus a two-color tap that requires this land
-entered this turn or a basic land you control. The Oracle text is
-reconstructed from the colors. -/
-@[irreducible, noinline] def conditionalDualLand (name : String) (a b : Color) : CardDef :=
-  land name
-    s!"\{T}: Add \{C}.\n{dualAddClause a b} Activate only if this land entered this turn or if you control a basic land."
-    (activatedAbilities := #[
-      ActivatedAbility.manaSimple .colorless,
-      ActivatedAbility.manaAbility (.oneOf (.explicit #[.colored a, .colored b]) (.const 1))
-        (condition? := some ActivatedAbility.condEnteredThisTurnOrControlBasicLand)])
 
 end Mtg.Engine.Catalog

@@ -1,4 +1,6 @@
 import Mtg.Engine.Game.Costs
+import Mtg.Engine.Game.LandsAndMana
+import Mtg.Engine.Game.SpellTargets
 
 /-!
 # Casting legality and payment (CR 601)
@@ -814,16 +816,6 @@ def choiceHelpsPay (pool : ManaPool) (ch : TapManaChoice)
   else
     let covered (pl : ManaPool) := pl.coveredMana cost spend
     covered (ch.applyToPool pool) > covered pool
-
-/-- Whether tapping `src` for `t` covers more of `cost` than the current pool. -/
-def typeHelpsPay (g : Game) (p : PlayerId) (src : GameObject) (t : ManaType)
-    (cost : ManaCost) (spend : ManaSpend := {}) (prop? : Option ProposedSpell := none) : Bool :=
-  let amount := g.manaFromTap src t (prop? := prop?) (spend := spend)
-  if amount == 0 then false
-  else
-    let pool := (g.player p).manaPool
-    let covered (pool : ManaPool) := pool.coveredMana cost spend
-    covered (g.poolAfterTap pool src t (prop? := prop?) (spend := spend)) > covered pool
 
 /-- Select the best `TapManaChoice` among `choices` for `pool` and `cost`:
 prefer single-type `.tapForMana` choices when viable, otherwise mixed-color

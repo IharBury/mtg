@@ -736,7 +736,7 @@ def grimaEmptyLibraryBecomesLibraryOk : Bool :=
   let g := addToLibraryTop g mountain ⟨1⟩
   let g := addToLibraryTop g mountain ⟨1⟩
   let before := (g.player ⟨1⟩).library.size
-  let g := (g.grimaExileUntilInstantOrSorcery ⟨0⟩ ⟨1⟩ false).resolveRandom
+  let g := (let (g, c) := g.allocDelayedCause (some ⟨0⟩); g.exileUntilInstantOrSorceryLoop ⟨1⟩ ⟨0⟩ false (cause := some c)).resolveRandom
   (g.player ⟨1⟩).library.size == before &&
     !(g.objects.any (fun o => o.zone == .exile && o.name == "Mountain")) &&
     g.log.any (fun s => mentions s "become that player's library") &&
@@ -747,7 +747,7 @@ def grimaEmptyLibraryBecomesLibraryOk : Bool :=
 def grimaFaceUpCastDuringResolveOk : Bool :=
   let g := addToLibraryTop afterDraw mountain ⟨1⟩
   let g := addToLibraryTop g lightningBolt ⟨1⟩
-  let g := g.grimaExileUntilInstantOrSorcery ⟨0⟩ ⟨1⟩ true
+  let g := let (g, c) := g.allocDelayedCause (some ⟨0⟩); g.exileUntilInstantOrSorceryLoop ⟨1⟩ ⟨0⟩ true (cause := some c)
   g.objects.any (fun o => o.name == "Lightning Bolt" && o.zone == .stack) &&
     g.log.any (fun s => mentions s "face up") &&
     g.log.any (fun s => mentions s "as the ability resolves") &&
@@ -826,7 +826,8 @@ def bardTargetsRecruitSoldierOk : Bool :=
   match soldier with
   | none => false
   | some tok =>
-    let g := g.applyBardBowman tok.id
+    let bard := namedPermanent g "Bard the Bowman"
+    let g := g.applyTriggeredAbility ⟨0⟩ bardTheBowman.triggeredAbilities[0]! (some bard.id) #[.permanent tok.id]
     tok.printed.isToken &&
       (namedPermanent g "Human Soldier").status.plusOnePlusOne == 1 &&
       g.hasLifelink (namedPermanent g "Human Soldier") &&
@@ -886,7 +887,7 @@ def fiendHunterOwnerLeavesStaysExiledOk : Bool :=
   let g := addPermanent afterDraw fiendHunter ⟨0⟩ ⟨0⟩
   let g := addPermanent g grizzlyBears ⟨1⟩ ⟨1⟩
   let src := namedPermanent g "Fiend Hunter"
-  let g := g.exileForLeaveTrigger (some src.id) (namedPermanent g "Grizzly Bears")
+  let g := g.exileSearchedLinked ⟨0⟩ (namedPermanent g "Grizzly Bears").id (some src.id)
   let g := g.playerLeavesGame ⟨0⟩
   g.objects.any (fun o => o.name == "Grizzly Bears" && o.zone == .exile) &&
     !(g.battlefield.any (fun o => o.name == "Grizzly Bears")) &&
@@ -899,7 +900,7 @@ def fiendHunterReturnIsNewObjectOk : Bool :=
   let g := addPermanent g grizzlyBears ⟨1⟩ ⟨1⟩
   let oldId := (namedPermanent g "Grizzly Bears").id
   let src := namedPermanent g "Fiend Hunter"
-  let g := g.exileForLeaveTrigger (some src.id) (namedPermanent g "Grizzly Bears")
+  let g := g.exileSearchedLinked ⟨0⟩ (namedPermanent g "Grizzly Bears").id (some src.id)
   let src := namedPermanent g "Fiend Hunter"
   let g := g.returnLinkedExile src
   let returned := namedPermanent g "Grizzly Bears"
@@ -1061,10 +1062,10 @@ def bilboFailedAdventureNoLaterCastOk : Bool :=
 def palantirIllegalTargetOk : Bool :=
   let g := addPermanent afterDraw palantirOfOrthanc ⟨0⟩ ⟨0⟩
   let src := namedPermanent g "Palantír of Orthanc"
-  let g := g.applyPalantir src.id none
+  let g := g.applyTriggeredAbility ⟨0⟩ palantirOfOrthanc.triggeredAbilities[0]! (some src.id) #[]
   (namedPermanent g "Palantír of Orthanc").status.influence == 0 &&
     g.pending == .none &&
-    g.log.any (fun s => mentions s "No influence counter") &&
+    g.log.any (fun s => mentions s "The target is no longer legal") &&
     (ruling 338).comment.contains "You won't put an influence counter"
 
 #guard palantirIllegalTargetOk
@@ -1145,7 +1146,7 @@ def riddlesFourZeroFaceDownOk : Bool :=
 def flameshapeWizardToCastNotResolveOk : Bool :=
   let g := addToLibraryTop afterDraw lightningBolt ⟨0⟩
   let g := addToLibraryTop g mountain ⟨0⟩
-  let g := g.exileTopPlayIfYouControlSubtype ⟨0⟩ 2 .wizard
+  let g := g.applyEffect ⟨0⟩ (Effect.exileTopPlayIfYouControlSubtype 2 "Wizard") #[]
   let bolt :=
     match g.objects.find? (fun o => o.name == "Lightning Bolt" && o.zone == .exile) with
     | some o => o

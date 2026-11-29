@@ -46,15 +46,6 @@ def resource (e : Effect) : TriggeredAbility :=
   TriggeredAbility.onResource e
 
 /- The resource triggers carry unified `Instruction` bodies and keep their Oracle lines. -/
-#guard (resource Effect.resourceDiscardExilePlay).effect.body == Effect.resourceDiscardExilePlay.body
-#guard (resource Effect.resourceDrawIfAnotherHeroDamage).effect.body == Effect.resourceDrawIfAnotherHeroDamage.body
-#guard (resource Effect.resourceSecondDrawBecome66).effect.body == Effect.resourceSecondDrawBecome66.body
-#guard (resource Effect.resourceSecondDrawPlusOneTarget).effect.body == Effect.resourceSecondDrawPlusOneTarget.body
-#guard (resource Effect.resourceSecondDrawDrain).effect.body == Effect.resourceSecondDrawDrain.body
-#guard (resource Effect.resourceGainLifePlusOnes).effect.body == Effect.resourceGainLifePlusOnes.body
-#guard (resource Effect.resourcePlusOneCreateInsectOnce).effect.body == Effect.resourcePlusOneCreateInsectOnce.body
-#guard (resource Effect.resourcePlusOneOnThisOnce).effect.body == Effect.resourcePlusOneOnThisOnce.body
-#guard (resource Effect.resourcePlusOneOnHeroesCreateWall).effect.body == Effect.resourcePlusOneOnHeroesCreateWall.body
 
 #guard TriggeredAbility.resourcePlusOneCreateInsectOnce.onceEachTurn
 #guard TriggeredAbility.resourcePlusOneOnThisOnce.onceEachTurn

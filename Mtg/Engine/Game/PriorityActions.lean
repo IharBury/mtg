@@ -1,4 +1,4 @@
-import Mtg.Engine.Game.Activation
+import Mtg.Engine.Game.Decisions
 
 /-!
 # Passing, paying, and conceding

@@ -1,4 +1,5 @@
 import Mtg.Engine.Game.Mulligans
+import Mtg.Engine.Game.SpellResolution
 
 /-!
 # Decision handlers
@@ -2218,8 +2219,6 @@ private partial def advanceProbeOnResumeCore (g : Game) (hasQueuedPending : Bool
     else
       advanceProbeOnResumeCore resA.game resA.hasQueuedPending b
         followedByFinishChoice followedByExplicitPriority? (innerFuel := innerFuel)
-  | .continueConnives _ ids =>
-    { game := g, hasQueuedPending := if ids.size > 1 && g.afterRandom != .none then true else hasQueuedPending }
   | pr@(.restorePending _ _ _ _ rewindProposal) =>
     match probeRestorePendingCore g hasQueuedPending pr
         followedByFinishChoice followedByExplicitPriority? with
@@ -7885,8 +7884,6 @@ partial def resumePendingReplacementCore (g : Game) (pr : PendingReplacement)
     g.addLoreAfterDrawStepIds sagaIds
   | .copyNontokenCreatures controller snapshots cause =>
     g.copyNontokenCreaturesStep controller snapshots cause
-  | .copyPermanentTokens controller card remaining cause priorRecentCount pushedFrame =>
-    g.createPermanentCopyTokens controller card remaining cause (some priorRecentCount) pushedFrame
   | .finishArtifactCopyToken =>
     g.finishArtifactCopyTokens
   | .finishManaAbilityMountainTrigger player sourceId =>
@@ -8534,14 +8531,12 @@ partial def resumePendingReplacementCore (g : Game) (pr : PendingReplacement)
     g.finishAmassOn controller armyId subtype n (attach := attach) (stage := stage) (cause := cause)
   | .finishFreshAmass controller subtype n attach cause startEventIdx =>
     g.finishFreshAmass controller subtype n attach (cause := cause) (startEventIdx := startEventIdx)
-  | .finishDealDamageLoseIndestructibleExile targetId targetName n cause =>
-    g.finishDealDamageLoseIndestructibleExile targetId targetName n cause
   | .finishPlaceSearched p fromId name tapped _ =>
     g.finishPlaceSearched p fromId name tapped
-  | .placeSearchedBatch p remainingIds tapped cause entered preBattlefield fromEventIdx? =>
+  | .placeSearchedBatch p remainingIds tapped cause entered preBattlefield fromEventIdx? extraEntersWith =>
     g.placeSearchedBatch p remainingIds tapped (cause := cause)
       (entered := entered) (preBattlefield := preBattlefield)
-      (fromEventIdx? := fromEventIdx?)
+      (fromEventIdx? := fromEventIdx?) (extraEntersWith := extraEntersWith)
   | .finishSearchAfterPlace p fromId dest after fromLibrary handRest cause =>
     g.finishSearchAfterPlace p fromId dest after fromLibrary handRest cause
   | .surveilMoveLoop p remainingGy cause fromEventIdx? =>
@@ -8568,11 +8563,6 @@ partial def resumePendingReplacementCore (g : Game) (pr : PendingReplacement)
     g.finishPutLandFromHand fromId
   | .finishBeginOnBattlefield fromId remainingIds =>
     g.finishBeginOnBattlefield fromId remainingIds
-  | .addFinalityTo targetId n byPlayer entersWith cause =>
-    match g.findObject? targetId with
-    | some tgt =>
-      g.addFinalityTo tgt n (byPlayer := byPlayer) (entersWith := entersWith) (cause := cause)
-    | none => g
   | .loseLifeAfterDraw p life cause =>
     g.loseLife p life (cause := cause)
   | .continueInterpreter st =>
@@ -8607,15 +8597,6 @@ partial def resumePendingReplacementCore (g : Game) (pr : PendingReplacement)
     g.runSpellModesAndEmpower controller modeEffects remainingTargets castFromGraveyard kicked giftPromised chosenX sourceId skippedOptionalSlots lastKnownPower lastKnownToughness
   | .empowerJace controller n stage targetId cause =>
     g.empowerJaceStep controller n stage targetId cause
-  | .continueConnives controller remainingIds =>
-    g.runConniveObjects controller remainingIds
-  | .dealDamageToEachCreatureMatching remainingIds n onlyNonSubtype exceptControllerTokens onlyOpponentsOf source cause startEventIdx suppressLifelink =>
-    g.dealDamageToEachCreatureMatchingIds remainingIds n
-      (onlyNonSubtype := onlyNonSubtype)
-      (exceptControllerTokens := exceptControllerTokens)
-      (onlyOpponentsOf := onlyOpponentsOf)
-      (source := source) (cause := cause)
-      (startEventIdx := startEventIdx) (suppressLifelink := suppressLifelink)
   | .destroyPermanentsLoop remainingIds allCandidates countNote obGainLifeFor logMsgAfter preBattlefield cause fromEventIdx? =>
     g.destroyPermanentsLoop remainingIds
       (allCandidates := allCandidates) (countNote := countNote)
@@ -8656,9 +8637,6 @@ partial def resumePendingReplacementCore (g : Game) (pr : PendingReplacement)
     g.millCardsLoop p remainingIds (emptyTail := emptyTail) (cause := cause)
       (logCard := logCard) (freshCount := freshCount) (fromEventIdx? := fromEventIdx?)
       (deferPlayFromExileLogs := deferPlayFromExileLogs)
-  | .exilePermanentsLoop remainingIds logExile cause logCard fromEventIdx? =>
-    g.exilePermanentsLoop remainingIds (logExile := logExile) (cause := cause)
-      (logCard := logCard) (fromEventIdx? := fromEventIdx?)
   | .flickerLoop remainingIds exiledPreIds enteredFromIds logText stage tapped onlyLandTapped clearExileFields cause preBattlefield fromEventIdx? deferPlayFromExileLogs =>
     g.resumeFlickerLoop remainingIds exiledPreIds enteredFromIds logText stage
       tapped onlyLandTapped clearExileFields cause preBattlefield fromEventIdx?
@@ -8751,10 +8729,6 @@ partial def runPostStep (g : Game) (step : PostStep)
       let g := g.logMsg s!"{(g.player p).name} puts {g.name entered} onto the battlefield"
       g.afterPermanentEnters entered
     | none => g
-  | .continueDiscardTwo controller rest draws chosen =>
-    g.continueDiscardTwo controller rest draws chosen
-  | .finishDiscardTwoDraws controller baseDraws oppIds startIdx =>
-    g.finishDiscardTwoDraws controller baseDraws oppIds startIdx
   | .enteredBattlefieldPutRestBottomRandom p cardId rest cause =>
     let g :=
       match g.followMovedToZone? cardId (· == .battlefield) with
@@ -8796,16 +8770,6 @@ partial def runPostStep (g : Game) (step : PostStep)
         | _ => g
       if isLand then g.afterLandEnters entered else g.afterPermanentEnters entered
     | none => g
-  | .putOntoBattlefieldHasteAtFour p cardId x shuffle =>
-    let g :=
-      match g.followMovedToZone? cardId (· == .battlefield) with
-      | some entered =>
-        let name := g.name entered
-        let g := g.afterPermanentEnters entered
-        let g := if x >= 4 then g.grantUntilEotLogged (g.object! entered.id) #[Keyword.haste] else g
-        g.logMsg s!"{name} is put onto the battlefield"
-      | none => g
-    if shuffle then g.shuffleThen p .none else g
   | .revealPutCreaturesStep p remaining put enteredFromIds cause fromEventIdx? =>
     g.finishRevealPutCreaturesStep p remaining put enteredFromIds (cause := cause)
       (fromEventIdx? := fromEventIdx?)
@@ -9253,14 +9217,6 @@ partial def runPostStep (g : Game) (step : PostStep)
     else g
   | .runAfterRandom after =>
     g.runInGameAfterRandom after (guardDeparted := true)
-  | .grantLifelinkUntilEot cardId cause =>
-    match g.findObject? cardId with
-    | some cur =>
-      if cur.isOnBattlefield then
-        let g := g.createEffect (.keywordsUntilEot cur.id #[Keyword.lifelink]) (cause := cause)
-        g.logMsg s!"{g.name cur} gains lifelink until end of turn"
-      else g
-    | none => g
   | .endTurnAfterCleanupStepEnded =>
     g.endTurnAfterCleanupStepEnded
   | .finishEndCombatPhase rem actor cause sbaDone =>
@@ -9316,20 +9272,9 @@ partial def runPostStep (g : Game) (step : PostStep)
     | none => g
   | .finishExileUntilSourceLeaves sourceId fromId =>
     g.finishExileUntilSourceLeaves sourceId fromId
-  | .finishExileForLeaveTrigger sourceId fromId =>
-    g.finishExileForLeaveTrigger sourceId fromId
   | .exileTopForPlayLoop fromPlayer caster remaining mayCastStyle cause pendingFromId fromEventIdx? =>
     g.exileTopForPlayLoop fromPlayer caster remaining mayCastStyle cause pendingFromId
       (fromEventIdx? := fromEventIdx?)
-  | .exileTopPlayIfYouControlSubtypeLoop p subtype remaining cause movedId fromEventIdx? =>
-    g.exileTopPlayIfYouControlSubtypeLoop p subtype remaining cause movedId
-      (fromEventIdx? := fromEventIdx?)
-  | .exileTopMayCastUpToLoop fromPlayer caster remaining casts cause exiled pendingFromId fromEventIdx? =>
-    g.exileTopMayCastUpToLoop fromPlayer caster remaining casts cause exiled pendingFromId
-      (fromEventIdx? := fromEventIdx?)
-  | .offerMayCastUpToFromExile caster preIds casts =>
-    let arrived := preIds.filterMap (fun pid => (g.followMovedToZone? pid (· == Zone.exile)).map GameObject.id)
-    g.finishExileTopMayCastUpToOffer caster arrived casts
   | .finishExileUntilNextEndStep controller fromId cause =>
     g.finishExileUntilNextEndStep controller fromId cause
   | .logDiscardedCount p preDiscards =>
@@ -9409,8 +9354,6 @@ partial def runPostStep (g : Game) (step : PostStep)
     if g.proposedSpell.isSome then g.changeProposal (.choiceCostPaid true) else g
   | .moveIdsInOrderLoop ids dest log cause placedCount prevMoved fromEventIdx? =>
     g.moveIdsInOrderLoop ids dest log cause placedCount prevMoved (fromEventIdx? := fromEventIdx?)
-  | .incrementPlanSource controller sourceId =>
-    g.incrementPlanSource controller sourceId
   | .millOpponentsOnly opponents n cause fromEventIdx? =>
     g.millOpponentsOnly opponents n cause (fromEventIdx? := fromEventIdx?)
   | .conniveTricksterTarget caster connive sourceId =>
@@ -9442,12 +9385,6 @@ partial def runPostStep (g : Game) (step : PostStep)
     g.damageUpToOneAndPlayerLoop controller kind remaining n srcName sourceId cause startEventIdx
   | .applyAggregatedLifelink startEventIdx cause =>
     g.applyAggregatedLifelinkSince startEventIdx (cause := cause)
-  | .dealDamageLoseIndestructibleExileTo targetId n source =>
-    match (g.findObject? targetId).filter (·.isOnBattlefield) with
-    | some o => g.dealDamageLoseIndestructibleExileTo o n source
-    | none => g
-  | .dealDamageToEachNonSubtypeAndOpponents controller n subtype sourceId cause =>
-    g.dealDamageToEachNonSubtypeAndOpponents controller n subtype sourceId (cause := cause)
   | .movePublicCardsToHandLoop p remainingIds maxLeft playerPutsStyle cause pendingCard requirePublicZone fromEventIdx? =>
     g.movePublicCardsToHandLoop p remainingIds maxLeft playerPutsStyle cause pendingCard requirePublicZone
       (fromEventIdx? := fromEventIdx?)

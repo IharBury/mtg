@@ -132,16 +132,6 @@ def onAttackMayMill (n : Nat) : GrantedAbility :=
     }
   }
 
-/-- `"Whenever this token attacks, scry n."` -/
-def onAttackScry (n : Nat) : GrantedAbility :=
-  .triggered {
-    word := .whenever
-    pattern := .thisAttacks
-    effect := {
-      body := .player (.scry .you (.const (Int.ofNat n)))
-    }
-  }
-
 /-- `"Whenever this token attacks, surveil n."` -/
 def onAttackSurveil (n : Nat) : GrantedAbility :=
   .triggered {
@@ -502,16 +492,6 @@ def kobold : TokenSpec :=
 def mite : TokenSpec :=
   creature #[.phyrexian, .mite] 1 1 ColorSet.empty
     (types := #[.artifact, .creature]) (abilities := #[.toxic 1, .cantBlock])
-
-def sharkX : TokenSpec :=
-  .custom {
-    types := #[.creature]
-    subtypes := #[.shark]
-    colors := ColorSet.singleton .blue
-    power? := some .chosenX
-    toughness? := some .chosenX
-    keywords := #[Keyword.flying]
-  }
 
 def gingerbrute : TokenSpec :=
   .custom {

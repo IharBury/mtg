@@ -1,4 +1,4 @@
-import Mtg.Engine.Game.PowerToughness
+import Mtg.Engine.Game.Core
 
 /-!
 # Object allocation

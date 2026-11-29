@@ -1,3 +1,4 @@
+import Mtg.Engine.Tests.AstBuilders
 import Mtg.Engine.Card.ActivatedAbility
 import Mtg.Engine.Card.Counter
 import Mtg.Engine.Card.Effect
@@ -385,27 +386,6 @@ def riddlesInTheDark : Effect :=
       rest := .leaveInPlace
     }))
 
-def supperForSpiders : Effect :=
-  mkSpell .none
-    (.moveZone
-      (.inZones (.graveyardOf .opponents) (.all #[.hasType .creature, .putIntoGraveyardFromBattlefieldThisTurn]))
-      (.battlefield .controller) .put {
-        enterTypeMod? := some { types := #[.artifact], subtypes := #[.food] }
-        enterAsPredefined? := some .food
-      })
-
-def eaglesAreComing : Effect :=
-  mkSpell (.ofDomain (.object .battlefield (.all #[.hasType .creature, .ownedBy .you])))
-    (.bind ⟨0⟩ (Instruction.bounce .allTargets)
-      (.installEffect (.createDelayedTrigger {
-        pattern := .stepEachUpkeep
-        duration := .indefinite
-        oneShot := true
-        effect := {
-          body := Instruction.createTokens .birdSoldier (.stepMetric .movedCount ⟨0⟩)
-        }
-      })))
-
 def lookAtTopLandsGainLife (n life : Nat) : Effect :=
   mkSpell .none
     (.seq #[
@@ -704,14 +684,6 @@ def maySacArtifactOrDiscardDraw (cards : Nat) : Effect :=
     (Instruction.may .you (some CostSpec.sacrificeArtifactOrDiscardCard)
       (Instruction.drawFixed cards))
 
-def returnUpToTwoGyModal : Effect :=
-  mkSpell (.single {
-      domain := .object .yourGraveyard (.all #[
-        .any #[.hasType .artifact, .hasType .creature, .hasType .enchantment, .hasType .land],
-        .isKind .card])
-      count := .upTo 2 })
-    (.moveZone .allTargets (.hand .controller) .returnToHand {})
-
 def artifactSpellsCostLessThisTurn (n : Nat) : Effect :=
   mkSpell .none
     (.installEffect (.applyRule .untilEndOfTurn
@@ -857,13 +829,6 @@ def searchBasicBeholdElfUntap : Effect :=
 def twoPlayersDraw : Effect :=
   mkAbility .twoPlayers
     (.seq #[Instruction.drawFixed 1 (.target 0), Instruction.drawFixed 1 (.target 1)])
-
-def drawEqualSacrificedPowerThenDiscard : Effect :=
-  mkAbility .none
-    (.seq #[
-      Instruction.draw (.aggregate .sum (.stat .power) .costPaidObjects),
-      Instruction.discardFixed 1
-    ])
 
 def arwenShare : Effect :=
   mkAbility .anotherCreature
@@ -1285,71 +1250,7 @@ def fraUntargeted (body : Instruction) : Effect :=
 
 /-! ## White -/
 
-def generousRevival : Effect :=
-  fraSpell (.creatureCardInYourGraveyardMvAtMost 3)
-    (.moveZone (.target 0) (.battlefield .controller) .put {
-      enterCounters := #[(.plusOnePlusOne, .const 1)]
-    })
-
-def hexhavenBattalion : Effect :=
-  fraUntargeted (Instruction.createTokensFixed .cadet 3)
-
-def kindredJudgment : Effect :=
-  fraUntargeted
-    (.bind ⟨0⟩ (.player (.choose .you .creatureType))
-      (Instruction.destroy (.inZones .battlefield (.all #[
-        .hasType .creature, .not (.hasSubtype (.fromStep ⟨0⟩))
-      ]))))
-
-def loyalTutor : Effect :=
-  fraUntargeted
-    (.player (.searchLibrary {
-      zones := .libraryOf .you
-      filter := .hasType .planeswalker
-      count := .upTo (.const 1)
-      dest := .library .owner .top false
-      reveal := true
-      shuffle := true
-    }))
-
-def predictivePreparations : Effect :=
-  fraSpell (.single { domain := .creature, count := .between 1 2 })
-    (Instruction.putPlusOne .allTargets 1)
-
-def prophesiedEnd : Effect :=
-  fraSpell .creature
-    (.bind ⟨0⟩ (Instruction.destroy (.target 0))
-      (Instruction.ifThen (.exists (.filter (.target 0) (.not (.combatRole .attacking))))
-        (Instruction.drawFixed 1 (.controllerOf (.target 0)))))
-
-def refuteDestiny : Effect :=
-  fraSpellOn (.object .battlefield (.all #[
-      .any #[.hasType .creature, .hasType .planeswalker],
-      .any #[.hasColor (.literal .green), .hasColor (.literal .blue)]]))
-    (.seq #[Instruction.exile (.target 0), Instruction.surveilFixed 1])
-
-def returnToTheLightRealms : Effect :=
-  fraUntargeted
-    (.moveZone (.inZones (.graveyardOf .you) (.all #[.isKind .permanentCard, .not (.hasType .land)]))
-      (.battlefield .controller) .put {})
-
-def yourFateEndsHere : Effect :=
-  fraSpellOn (.object .battlefield (.all #[
-      .any #[.hasType .creature, .hasType .planeswalker],
-      .stat .manaValue .ge (.const 3)]))
-    (.seq #[Instruction.destroy (.target 0), Instruction.surveilFixed 1])
-
 /-! ## Blue -/
-
-def cruelCalculations : Effect :=
-  fraSpell .player
-    (Instruction.draw (.playerMetric .cardsMilledThisTurn (.target 0)))
-
-def preciseRedaction : Effect :=
-  fraSpellOn (.object .stack (.all #[
-      .any #[.hasColor (.literal .white), .hasColor (.literal .black)],
-      .isKind .spell]))
-    (Instruction.counter (.target 0))
 
 def sphinxsApproach : Effect :=
   fraUntargeted
@@ -1370,9 +1271,6 @@ def sphinxsApproach : Effect :=
         }))
     ])
 
-def unsummon : Effect :=
-  fraSpell .creature (Instruction.bounce (.target 0))
-
 def unwindHistory : Effect :=
   fraSpellOn (.object .battlefield (.all #[
       .hasType .creature, .controlledBy .opponent, .stat .manaValue .le (.const 3)]))
@@ -1389,47 +1287,6 @@ def arcOfFortune : Effect :=
 
 /-! ## Black -/
 
-def castAwayDoubt : Effect :=
-  fraUntargeted
-    (.seq #[Instruction.drawFixed 2, Instruction.dealDamageFixed (.players .eachPlayer) 2])
-
-def extendedAbsence : Effect :=
-  fraSpell .creatureOrPlaneswalker
-    (.seq #[
-      Instruction.exile (.target 0),
-      Instruction.dealDamageFixed (.players .opponents) 1,
-      Instruction.gainLifeFixed 1
-    ])
-
-def extrapolateTheImpossible : Effect :=
-  fraUntargeted
-    (Instruction.may .you none
-      (.player (.inspectLibrary {
-        source := .outsideTheGame .you 2
-        action := .takeMatching .anyObject (.exact (.const 1)) (.hand .controller)
-        rest := .leaveInPlace
-        chooser := .opponents
-      })))
-
-def overwriteTheMultiverse : Effect :=
-  fraUntargeted
-    (.bind ⟨0⟩ (Instruction.exile allCreaturesExpr)
-      (Instruction.empower .jace (.stepMetric .movedCount ⟨0⟩)))
-
-def rewriteRegrets : Effect :=
-  fraSpellOn (.object .yourGraveyard (.all #[
-      .any #[.hasType .creature, .hasType .planeswalker],
-      .isKind .card,
-      .stat .manaValue .le (.const 6)]))
-    (.moveZone (.target 0) (.battlefield .controller) .put {})
-
-def solveForDisappointment : Effect :=
-  fraSpell .opponent
-    (.moveZone (.inZones (.handOf (.target 0)) (.all #[.isKind .permanentCard, .not (.hasType .land)]))
-      .graveyard .discard {
-        choice? := some { chooser := .controller, count := .exact (.const 1), revealFirst := true }
-      })
-
 def terminalCriticism : Effect :=
   fraSpellOn (.object .battlefield (.all #[
       .any #[.hasType .creature, .hasType .planeswalker],
@@ -1437,36 +1294,6 @@ def terminalCriticism : Effect :=
     (.seq #[Instruction.destroy (.target 0), Instruction.gainLifeFixed 1])
 
 /-! ## Red -/
-
-def artifistAcumen : Effect :=
-  fraUntargeted
-    (.seq #[
-      Instruction.grantKeywords creaturesYouControlExpr #[Keyword.firstStrike],
-      Instruction.drawFixed 1
-    ])
-
-def awakenTheInferno : Effect :=
-  fraSpell (.ofSlots #[.of .oppCreatureOrPlaneswalker, { domain := .creatureYouControl, count := .upTo 1 }])
-    (.seq #[
-      Instruction.dealDamageFixed (.targetSlot 0) 6,
-      Instruction.putPlusOne (.target 1) 1
-    ])
-
-def commandTheStage : Effect :=
-  let wizardTokens : ObjectExpr :=
-    .inZones .battlefield (.all #[.isToken true, .hasSubtype (.literal .wizard), .controlledBy .you])
-  fraUntargeted
-    (.bind ⟨0⟩ (Instruction.createTokensFixed .cadet 1)
-      (Instruction.putPlusOne (.diff wizardTokens (.stepObjects ⟨0⟩)) 1))
-
-def essenceBurn : Effect :=
-  fraSpellOn (.object .battlefield (.all #[
-      .any #[.hasColor (.literal .black), .hasColor (.literal .green)],
-      .any #[.hasType .creature, .hasType .planeswalker]]))
-    (.seq #[
-      Instruction.exileIfDiesThisTurn (.target 0),
-      Instruction.dealDamageFixed (.targetSlot 0) 5
-    ])
 
 def moltenTide : Effect :=
   fraUntargeted
@@ -1490,111 +1317,7 @@ def enroot : Effect :=
       shuffle := true
     }))
 
-def flourishingGrapple : Effect :=
-  fraSpell (.ofSlots #[
-      .of (.object .battlefield (.all #[
-        .any #[.hasType .creature, .hasType .planeswalker],
-        .controlledBy .opponent,
-        .any #[.hasColor (.literal .red), .hasColor (.literal .white)]])),
-      .of .creatureYouControl])
-    (.seq #[
-      Instruction.loseAllAbilities (.target 0),
-      Instruction.dealDamage (.targetSlot 0) (.objectStat .power (.target 1)) (.target 1)
-    ])
-
-def restoreWithEmpathy : Effect :=
-  fraSpell .permanentCardInYourGraveyard
-    (.seq #[
-      .moveZone (.target 0) (.hand .controller) .returnToHand {},
-      Instruction.gainLifeFixed 4
-    ])
-
-def somethingWorthSaving : Effect :=
-  fraUntargeted
-    (.seq #[
-      .player (.inspectLibrary {
-        source := .millCards .you (.const 4)
-        action := .takeMatching (.isKind .permanentCard) (.upTo (.const 1)) (.hand .controller)
-        rest := .leaveInPlace
-      }),
-      Instruction.gainLifeFixed 1
-    ])
-
-def tethermagesAdvantage : Effect :=
-  fraSpell .creature
-    (.seq #[
-      Instruction.pumpFixed (.target 0) 2 2,
-      Instruction.grantKeywords (.target 0) #[Keyword.reach],
-      Instruction.untap (.target 0)
-    ])
-
 /-! ## Multicolor -/
-
-def clashOfElements : Effect :=
-  fraSpell .nonland
-    (.optional (.ownerOf (.target 0)) none
-      (.seq #[
-        Instruction.putOnLibrary (.target 0) .top,
-        Instruction.dealDamageFixed (.players (.ownerOf (.target 0))) 2
-      ])
-      (Instruction.putOnLibrary (.target 0) .bottom))
-
-def entrustTheSpark : Effect :=
-  fraUntargeted
-    (Instruction.may .you
-      (some (CostSpec.ofItem (.sacrifice (.count (.const 1)) (.filter (.hasType .planeswalker)))))
-      (.player (.searchLibrary {
-        zones := .libraryOf .you
-        filter := .hasType .planeswalker
-        count := .upTo (.const 1)
-        dest := .battlefield .controller
-        reveal := false
-        shuffle := true
-      })))
-
-def plusOneThenGrant (n : Nat) (k : Array KeywordAbility) (upToOne := false) : Effect :=
-  let spec : TargetSpec :=
-    if upToOne then .single { domain := .creature, count := .upTo 1 } else .creature
-  fraSpell spec
-    (.seq #[Instruction.putPlusOne (.target 0) n, Instruction.grantKeywords (.target 0) k])
-
-def recursiveRecruitment : Effect :=
-  fraUntargeted
-    (.bind ⟨0⟩ (Instruction.createTokensFixed .cadet 2)
-      (Instruction.ifThen (.castPred (.castFrom .graveyard .this))
-        (Instruction.putCounters (.stepObjects ⟨0⟩) .plusOnePlusOne
-          (.binary .divFloor (.playerMetric .graveyardSize .you) (.const 3)))))
-
-def stingingVitriol : Effect :=
-  fraSpell .opponent
-    (.seq #[
-      Instruction.dealDamageFixed (.targetSlot 0) 2,
-      .moveZone (.inZones (.handOf (.target 0)) (.not (.hasType .land))) .graveyard .discard {
-        choice? := some { chooser := .controller, count := .exact (.const 1), revealFirst := true }
-      }
-    ])
-
-def twinnedVision : Effect :=
-  fraUntargeted
-    (.ifCond (.not (.castPred (.castFrom .hand .this)))
-      (Instruction.drawFixed 2) (Instruction.drawFixed 1))
-
-def twistedFates : Effect :=
-  let targetPlayerCreatures : ObjectExpr :=
-    .inZones .battlefield (.all #[.hasType .creature, .controlledBy (.ofExpr (.target 1))])
-  fraSpell (.ofSlots #[.of .nonland, .of .anyPlayer])
-    (.seq #[
-      Instruction.destroy (.target 0),
-      Instruction.putPlusOne targetPlayerCreatures 1
-    ])
-
-def vindictiveTriumph : Effect :=
-  fraSpell .creatureOrPlaneswalker
-    (.moveZone (.target 0) .exile .exile {
-      delayedReturn? := some (.returnIfThenExileAtEndStep (.stat .manaValue .le (.const 3)) true .controller)
-    })
-
-def tamsResistance : Effect := plusOneThenGrant 1 #[Keyword.vigilance] (upToOne := true)
 
 /-! ## Modes of modal triggered abilities -/
 

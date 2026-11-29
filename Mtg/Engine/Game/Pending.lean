@@ -143,6 +143,12 @@ inductive SearchDest where
   /-- Onto the battlefield from the hand only after declining to search the
   library; never looks at or shuffles the library (CR 701.23). -/
   | battlefieldFromHandOnly
+  /-- Onto the battlefield from the graveyard and/or library after choosing to
+  search the library; always shuffles afterward (Vision Quest, CR 701.23). -/
+  | battlefieldFromGraveyardOrLibrary (extraCounters : CounterBag := #[])
+  /-- Onto the battlefield from the graveyard only after declining to search
+  the library; never looks at or shuffles the library (CR 701.23). -/
+  | battlefieldFromGraveyardOnly (extraCounters : CounterBag := #[])
   /-- Into the hand, then shuffle, then discard a card at random (Curse-Marred Demon). -/
   | handThenDiscardRandom
   /-- Reveal and put into the hand, requiring all chosen cards to have
@@ -355,8 +361,6 @@ inductive ResolutionChoice where
   /-- You may put one of the milled permanent cards `ids` into your hand;
   then you gain `life` life. -/
   | mayPutMilledPermanent (ids : Array ObjectId) (life : Nat)
-  /-- You may do `next` (accept or decline). -/
-  | mayThen (next : Instruction) (sourceId : Option ObjectId)
   /-- You may pay `{n}`; if you do, do `next`. -/
   | mayPayThen (n : Nat) (next : Instruction) (sourceId : Option ObjectId)
   /-- You may discard a card; if you do, do `next`. -/
@@ -409,11 +413,6 @@ inductive ResolutionChoice where
   sacrificed together once everyone has chosen. -/
   | sacrificeCreatureEach (controller : PlayerId) (rest : Array PlayerId)
     (chosen : Array ObjectId)
-  /-- The choosing opponent picks two cards to discard; all chosen cards are
-  discarded simultaneously in one batch, then `controller` draws a card for
-  each opponent who didn't discard two nonland cards. -/
-  | discardTwo (controller : PlayerId) (rest : Array PlayerId) (draws : Nat)
-      (chosen : Array (PlayerId × Array ObjectId) := #[])
   /-- You may move all counters from `fromId` onto `toId` (The Ozolith). -/
   | mayMoveAllCounters (fromId toId : ObjectId)
   /-- Tap untapped creatures with total power `power` or more to pay the crew
@@ -443,8 +442,6 @@ inductive ResolutionChoice where
   /-- You may sacrifice another creature or artifact. If you do, draw a card
   and create a Treasure (The Sackville-Bagginses). -/
   | maySacrificeAnotherForDrawTreasure (sourceId : ObjectId)
-  /-- You may sacrifice `n` of `ids`. Declining pays nothing. -/
-  | maySacrificeThese (n : Nat) (ids : Array ObjectId)
   /-- You may pay `symbols`. If you do, do `next` (Silvan Reveler). -/
   | mayPaySymbolsThen (symbols : Array ManaSymbol) (next : Instruction) (sourceId : ObjectId)
   /-- Choose any number of Equipment to attach to `hostId`. Declining
@@ -578,12 +575,6 @@ inductive ResolutionChoice where
   /-- Choose even (mode 0) or odd (mode 1), then destroy each other creature
   whose mana value has that quality (Thanos). -/
   | oddOrEvenDestroy (sourceId : Option ObjectId)
-  /-- Search the library as well as the graveyard (accept), or only the
-  graveyard (decline), for Vision Quest. -/
-  | visionQuestZones (libIds gyIds : Array ObjectId) (x : Nat)
-  /-- Put one of these artifact creatures onto the battlefield with `x`
-  +1/+1 counters. Shuffle afterward when `shuffle` is true. -/
-  | visionQuestPick (ids : Array ObjectId) (x : Nat) (shuffle : Bool)
   /-- You may pay 2 life so creatures you control assign combat damage equal
   to their toughness (The Kingpin of Crime). -/
   | kingpinMayPay2Life

@@ -68,9 +68,9 @@ Every type, parser production, and runtime rule follows the **6 November 2026** 
 | `Mtg.Engine.CardModel` | `true` | `-O1 -mllvm -regalloc=fast` *(package default)* | `Color`, `Mana`, `Turn`, `TypeLine`, `Zone`, and `Card/*` AST/model modules up through `CardDef.lean`. Strictly acyclic below `Game` and `OracleParser`, so `Mtg.Engine.Game` starts compiling as soon as `CardDef` links, in parallel with `Mtg.Engine.OracleParser`. |
 | `Mtg.Engine.OracleParser` | `true` | `-O1 -mllvm -regalloc=fast` *(package default)* | `OracleNorm.lean`, `Card/Parser/*`, `ParseOracle.lean`, and the `Card.lean` umbrella. Downstream catalog and test modules call compiled `-O1` `parseOracleCard!` via this plugin. |
 | `Mtg.Engine.Catalog` | `false` *(interpreted)* | — | `Catalog.lean`, the set catalog modules under `Catalog/`, and `Supported.lean`. Kept un-precompiled so downstream `lake` jobs do not reload a shared initializer that re-parses the full catalog; `parseOracleCard!` itself executes at native `-O1` speed via the `Mtg.Engine.OracleParser` plugin. |
-| `Mtg.Engine.Game` | `true` | `-O0` *(library override)* | `Game.lean`, `Game/*`, `Deck`, `Rng`, `Rules`. Overridden to `-O0` in the `Mtg.Engine.Game` `[[lean_lib]]` entry of [`lakefile.toml`](../lakefile.toml) because `Mtg.Engine.Game` emits large generated C files on the serial critical path, cutting C compilation substantially while keeping `CardModel` and `OracleParser` at `-O1`. |
+| `Mtg.Engine.Game` | `true` | `-O0` *(library override)* | `Game.lean`, `Game/*`, `Deck`, `Rng`, `Rules`. Imports across `Game/*` form a parallelizable DAG above `Core.lean`, and `-O0` in [`lakefile.toml`](../lakefile.toml) keeps C compilation fast on large generated files while `CardModel` and `OracleParser` stay at `-O1`. |
 | `Mtg.Engine.Fixture` | `true` | `-O1 -mllvm -regalloc=fast` | Reusable opening hands and prebuilt test game states (including minimal small-deck 2-player, 3-player, and Two-Headed Giant presets and `afterDrawFrame`), loaded once by downstream `#guard` suites. |
-| `Mtg.Engine` | `false` | — | Top-level library tying together `Agent`, `OracleRulings`, `Tests.lean`, `Tests/*` (including `#guard`-free `Tests/Common.lean`, `Tests/DemoFixtures.lean`, `Tests/Events/Common.lean`, `Tests/Builders/`, `Tests/CardModelGuards.lean`, `Tests/CardGuards.lean`, `Tests/CatalogGuards.lean`, `Tests/CatalogHobbitGuards.lean`, `Tests/GameGuards.lean`, `Tests/OracleDataGuards.lean`, `Tests/StarTrek.lean`, and `Tests/StarTrekCommander.lean`), and parallelized oracle ruling test modules. Neither `Card/`, `Game/`, nor `Catalog/` imports `Tests/`. |
+| `Mtg.Engine` | `false` | — | Top-level library tying together `Agent`, `OracleRulings`, `Tests.lean`, `Tests/*` (including `#guard`-free `Tests/AstBuilders.lean`, `Tests/Common.lean`, `Tests/DemoFixtures.lean`, `Tests/Events/Common.lean`, `Tests/Builders/`, `Tests/CardModelGuards.lean`, `Tests/CardGuards.lean`, `Tests/CatalogGuards.lean`, `Tests/CatalogHobbitGuards.lean`, `Tests/GameGuards.lean`, `Tests/OracleDataGuards.lean`, `Tests/StarTrek.lean`, and `Tests/StarTrekCommander.lean`), and parallelized oracle ruling test modules. Neither `Card/`, `Game/`, nor `Catalog/` imports `Tests/`. |
 | `MtgDemo` / `mtg-demo` | `false` | — | Console demo, text renderer (`Mtg/Demo/Render.lean`), Welcome Decks, deck-list parser, and render `#guard` suites (`Mtg/Demo/RenderTests.lean`, importing narrow `Mtg.Engine.Tests.DemoFixtures`). |
 | `oracle-roundtrip` | — | — | [`Mtg/OracleRoundtrip.lean`](../Mtg/OracleRoundtrip.lean) executable verifying smoke parses, full-catalog `modellingError?`, per-set name uniqueness, catalog-to-ruling card-name coverage, and structural `BEq CardDef` round-trips across all cards in `supportedCatalogCards`. |
 
@@ -85,7 +85,7 @@ Every type, parser production, and runtime rule follows the **6 November 2026** 
    - [`beqCardDef`](../Mtg/Engine/Card/CardDef.lean) defines an explicit structural `BEq CardDef` recursing over `otherFace : Option CardDef` without `maxRecDepth` overrides.
 3. **Parser Throughput Barriers**:
    - Parser entry points (`parseOracleCard` / `parseOracleCard!` in [`ParseOracle.lean`](../Mtg/Engine/Card/ParseOracle.lean)) and [`supportedCatalogCards`](../Mtg/Engine/Catalog/Supported.lean) are marked `@[irreducible, noinline]`.
-   - Text normalization ([`replaceWord`](../Mtg/Engine/Card/OracleNorm.lean)) operates linearly over `Array Char`, and Stage 3–4 parsing uses deterministic leading-word/prefix dispatch so full-catalog round-trips complete in a few seconds.
+   - Text stripping ([`dropReminderText`](../Mtg/Engine/Card/OracleNorm.lean) / [`stripAbilityWords`](../Mtg/Engine/Card/OracleNorm.lean)) operates linearly over `Array Char`, and Stage 3–4 parsing uses deterministic leading-word/prefix dispatch so full-catalog round-trips complete in a few seconds.
 
 ## Verification Gates
 
@@ -100,7 +100,7 @@ Every change is verified against three gates:
    - Top-level test modules imported via the [`OracleRulings.lean`](../Mtg/Engine/OracleRulings.lean) facade—comprising the sharded ruling suites (`OracleRulingTests*.lean`, `MshOracleTests*.lean`, `FraOracleTests*.lean`, `FrcOracleTests.lean`, `TrkOracleTests*.lean`, `TrcOracleTests*.lean`, checking the [`uniqueOracleRulingCount`](../Mtg/Engine/OracleData.lean) table in `OracleData.lean`) alongside the card and model test modules (`FraCardTests*.lean`, `CatalogModelTests.lean`)
    - `Mtg/Demo/Check*.lean`
    - `Mtg/Demo/RenderTests.lean`
-   - Remaining in-module `#guard`s (`Card/OracleNorm.lean`, `Demo/DeckList.lean`, `Demo/WelcomeDecks.lean`)
+   - Remaining in-module `#guard`s (`Demo/DeckList.lean`, `Demo/WelcomeDecks.lean`)
 2. **Full-Catalog Structural Round-Trip & Invariant Verification**:
    ```sh
    lake exe oracle-roundtrip

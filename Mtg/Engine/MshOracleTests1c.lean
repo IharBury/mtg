@@ -1023,25 +1023,26 @@ def callDamageControlModesOk : Bool :=
 /-- Vision Quest puts an artifact creature of mana value X or less onto the
 battlefield with X +1/+1 counters, and haste when X is 4 or greater. -/
 def visionQuestOk : Bool :=
+  let vqEff := visionQuest.spellEffect.get!
   let g := addToLibraryTop afterDraw warMachineLegacyOfIron ⟨0⟩
   let top := (g.player ⟨0⟩).library.back!
   let g := retainLibrary g ⟨0⟩ #[top]
-  let gSmall := g.beginVisionQuest ⟨0⟩ 2
+  let gSmall := g.applyEffect ⟨0⟩ vqEff #[] (chosenX := some 2)
   let smallChoiceOk :=
     match gSmall.pending with
-    | .resolutionChoice _ (.visionQuestZones lib gy 2) =>
-      lib.isEmpty && gy.isEmpty &&
+    | .resolutionChoice _ (.maySearchLibrary eligible 1 (.battlefieldFromGraveyardOrLibrary #[(.plusOnePlusOne, 2)]) _ _) =>
+      eligible.isEmpty &&
         (let beforeDecl := gSmall.log.size
          let gDecl := mustApply gSmall ⟨0⟩ .decline
          let declNew := gDecl.log.extract beforeDecl gDecl.log.size
          gDecl.pending == .none &&
            !declNew.any (fun s => mentions s "shuffles") &&
-           declNew.any (fun s => mentions s "finds no artifact creature card") &&
+           declNew.any (fun s => mentions s "finds no artifact creature") &&
            (gDecl.player ⟨0⟩).library.any (fun id => (gDecl.object! id).name == "War Machine, Legacy of Iron")) &&
         (let beforeAcc := gSmall.log.size
          let gAcc := mustApply gSmall ⟨0⟩ .accept
          match gAcc.pending with
-         | .resolutionChoice _ (.visionQuestPick ids 2 true) =>
+         | .resolutionChoice _ (.searchLibrary ids 1 (.battlefieldFromGraveyardOrLibrary #[(.plusOnePlusOne, 2)]) _ _) =>
            ids.isEmpty &&
              (let gDone := mustApply gAcc ⟨0⟩ .decline
               let accNew := gDone.log.extract beforeAcc gDone.log.size
@@ -1051,12 +1052,12 @@ def visionQuestOk : Bool :=
          | _ => false)
     | _ => false
   smallChoiceOk &&
-    (let g := g.beginVisionQuest ⟨0⟩ 4
+    (let g := g.applyEffect ⟨0⟩ vqEff #[] (chosenX := some 4)
      match g.pending with
-     | .resolutionChoice _ (.visionQuestZones _ _ 4) =>
+     | .resolutionChoice _ (.maySearchLibrary _ 1 (.battlefieldFromGraveyardOrLibrary #[(.plusOnePlusOne, 4)]) _ _) =>
        let g := mustApply g ⟨0⟩ .accept
        match g.pending with
-       | .resolutionChoice _ (.visionQuestPick ids 4 true) =>
+       | .resolutionChoice _ (.searchLibrary ids 1 (.battlefieldFromGraveyardOrLibrary #[(.plusOnePlusOne, 4)]) _ _) =>
          ids.contains top &&
            (let g := mustApply g ⟨0⟩ (.choosePermanents #[top])
             let machine := namedPermanent g "War Machine, Legacy of Iron"

@@ -1,3 +1,4 @@
+import Mtg.Engine.Tests.AstBuilders
 import Mtg.Engine.Catalog
 import Mtg.Engine.Fixture
 import Mtg.Engine.Game

@@ -1,4 +1,6 @@
+import Mtg.Engine.Game.CombatAssignment
 import Mtg.Engine.Game.Library
+import Mtg.Engine.Game.Phasing
 
 /-!
 # Game end and leaving the game (CR 104 / 800.4)
@@ -291,7 +293,6 @@ private def contEmitsPfeBeforeBoundary (idx : Nat) : PendingReplacement → Bool
   | .moveCardsToGraveyardLoop _ _ (some fi)
   | .sacrificePermanentsLoop _ _ _ _ _ (some fi)
   | .destroyPermanentsLoop _ _ _ _ _ _ _ (some fi)
-  | .exilePermanentsLoop _ _ _ _ (some fi)
   | .flickerLoop _ _ _ _ _ _ _ _ _ _ (some fi) false
   | .untapStepPermanents _ (some fi)
   | .untapPermanentsLoop _ _ _ _ (some fi)
@@ -302,8 +303,7 @@ private def contEmitsPfeBeforeBoundary (idx : Nat) : PendingReplacement → Bool
   | .commitEnteringAttackItems _ _ _ _ _ (some fi)
   | .finishEnteringAttackCards _ _ (some fi)
   | .dealAssignedCombatDamage _ (some fi)
-  | .dealDamageToEachCreatureMatching _ _ _ _ _ _ _ (some fi) _
-  | .placeSearchedBatch _ _ _ _ _ _ (some fi)
+  | .placeSearchedBatch _ _ _ _ _ _ (some fi) _
   | .placeSearchedGraveyardLoop _ _ _ (some fi)
   | .surveilMoveLoop _ _ _ (some fi)
   | .finishSurveilPostMove _ _ _ _ _ (some fi)
@@ -311,8 +311,6 @@ private def contEmitsPfeBeforeBoundary (idx : Nat) : PendingReplacement → Bool
   | .finishPostStep (.damageUpToOneAndPlayerLoop _ _ _ _ _ _ _ (some fi))
   | .finishPostStep (.exileZemoBoastCards _ _ _ (some fi))
   | .finishPostStep (.exileSearchedLinkedLoop _ _ _ _ _ (some fi))
-  | .finishPostStep (.exileTopPlayIfYouControlSubtypeLoop _ _ _ _ _ (some fi))
-  | .finishPostStep (.exileTopMayCastUpToLoop _ _ _ _ _ _ _ (some fi))
   | .finishPostStep (.moveIdsInOrderLoop _ _ _ _ _ _ (some fi))
   | .finishPostStep (.millOpponentsOnly _ _ _ (some fi))
   | .finishPostStep (.returnOwnedCreaturesLoop _ _ _ _ _ _ (some fi))
@@ -2391,32 +2389,6 @@ def redirectPendingAfterLeave (g : Game) (p : PlayerId)
           if q != p && liveIds.size == 1 then chosen.push (q, liveIds[0]!)
           else chosen
         advanceSacDamagersAfterLeave g controller living chosen'
-    | .discardTwo controller rest draws chosen =>
-      let living := rest.filter g.stillInGame
-      let chosenLiving := chosen.filter (fun (r, _) => g.stillInGame r)
-      if q != p then
-        if living != rest || chosenLiving != chosen then
-          (g, .resolutionChoice q (.discardTwo controller living draws chosenLiving))
-        else (g, pending)
-      else
-        let g := clearPendingAnd g clearProp
-        match living[0]? with
-        | some next =>
-          if (g.discardableHandIds next).size > 2 then
-            (g.logMsg s!"{(g.player next).name} discards two cards",
-             .resolutionChoice next (.discardTwo controller (living.extract 1 living.size) draws chosenLiving))
-          else
-            let g :=
-              g.withOuterContStashed fun g =>
-                g.chainPendingReplacement (.finishPostStep (.continueDiscardTwo controller living draws chosenLiving))
-            (g, .none)
-        | none =>
-          let g :=
-            if (g.stillInGame controller && draws > 0) || !chosenLiving.isEmpty then
-              g.withOuterContStashed fun g =>
-                g.chainPendingReplacement (.finishPostStep (.continueDiscardTwo controller #[] draws chosenLiving))
-            else g
-          (g, .none)
     | .worldsPutCreatures _ =>
       if q != p then
         let g :=
@@ -2847,21 +2819,6 @@ def redirectPendingAfterLeave (g : Game) (p : PlayerId)
         let g := declineInterpChoice (clearPending g)
         (g, .none)
       else (g, pending)
-    | .maySacrificeThese n ids =>
-      if q == p then
-        let g := if clearProp.isEmpty then g else g.changes clearProp
-        let g := declineInterpChoice (clearPending g)
-        (g, .none)
-      else
-        let liveIds := ids.filter (fun id =>
-          (g.findObject? id).any (fun o => o.isOnBattlefield && g.controlledBy o q))
-        if liveIds.size < n then
-          let g := g.logMsg "Nothing to sacrifice"
-          let g := declineInterpChoice (clearPending g)
-          (g, .none)
-        else if liveIds != ids then
-          (g, .resolutionChoice q (.maySacrificeThese n liveIds))
-        else (g, pending)
     | .sheHulkMayDamage _ target sourceId =>
       if q == p then
         let g := if clearProp.isEmpty then g else g.changes clearProp

@@ -1834,12 +1834,15 @@ def freeCloudAfterDeath : Game :=
   canSeeSearch gSearch (some p1) p0 &&
     mentions ((librarySearchBlock gSearch (some p1)).getD "") "Forest"
 
--- 6. Vision Quest with 0 matching cards still prompts `visionQuestZones`
---    without revealing the library; accepting shows the full unstarred library.
+-- 6. Graveyard-or-library search with 0 matching cards still prompts
+--    `maySearchLibrary` without revealing the library; accepting shows the full unstarred library.
 #guard
   let p0 : PlayerId := ⟨0⟩
   let g0 := addToLibraryTop (emptyHand (emptyLibrary afterDraw p0) p0) ragingGoblin p0
-  let gOffer := g0.beginVisionQuest p0 2
+  let gOffer := g0.beginLibrarySearch p0
+    (fun c => c.isArtifact && c.isCreature && c.manaValue ≤ 2)
+    "an artifact creature card" (.battlefieldFromGraveyardOrLibrary #[(.plusOnePlusOne, 2)])
+    (alsoGraveyard := true)
   let offerBlock := (librarySearchBlock gOffer (some p0)).getD ""
   let gAccept := mustApply gOffer p0 .accept
   let acceptBlock := (librarySearchBlock gAccept (some p0)).getD ""

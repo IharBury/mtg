@@ -69,11 +69,6 @@ def manaSources (g : Game) (p : PlayerId) : Array (GameObject × Array ManaType)
 def countSubtype (g : Game) (p : PlayerId) (subtype : CardSubtype) : Nat :=
   (g.permanentsOf p).filter (fun o => g.hasSubtype o subtype) |>.size
 
-/-- Greatest mana value among permanents `p` controls matching `pred`. -/
-def greatestManaValueAmong (g : Game) (p : PlayerId) (pred : GameObject → Bool) : Nat :=
-  (g.permanentsOf p).foldl (fun acc o =>
-    if pred o then max acc (g.objectManaValue o) else acc) 0
-
 /-- Mana in `p`'s pool plus mana from each of their untapped sources, skipping
 any source in `excludeIds` (used when `{T}` or tap-cost picks reserve those
 permanents). Each source is counted as its first mana type (green for any color),

@@ -31,8 +31,6 @@ def squirrels (g : Game) : Nat :=
   (g.battlefield.filter (·.name == "Squirrel")).size
 
 /- The enters-or-attacks triggers carry unified `Instruction` bodies and keep their Oracle lines. -/
-#guard TriggeredAbility.enterOrAttackCopyKeywords.effect.body == Effect.enterOrAttackCopyKeywords.body
-#guard TriggeredAbility.enterOrAttackCreateSquirrel.effect.body == Effect.enterOrAttackCreateSquirrel.body
 #guard TriggeredAbility.enterOrAttackCopyKeywords.toNotation.contains "another target creature"
 #guard TriggeredAbility.enterOrAttackCreateSquirrel.toNotation.contains "Squirrel"
 

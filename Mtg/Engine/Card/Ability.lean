@@ -1834,14 +1834,6 @@ partial def flatten : Instruction → Array Instruction
   | .seq steps => steps.foldl (fun acc s => acc ++ flatten s) #[]
   | i => #[i]
 
-/-- Smart sequence constructor flattening nested `.seq` and eliding `.noop`. -/
-def mkSeq (steps : Array Instruction) : Instruction :=
-  let flat := steps.foldl (fun acc s => acc ++ flatten s) #[]
-  match flat.toList with
-  | [] => .noop
-  | [s] => s
-  | _ => .seq flat
-
 end Instruction
 
 end Mtg.Engine

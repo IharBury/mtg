@@ -615,7 +615,7 @@ not stop other zones, works on any permanent, and stacks redundantly. -/
 def finalityExileOk : Bool :=
   let g := addPermanent afterDraw grizzlyBears ⟨0⟩ ⟨0⟩
   let o := namedPermanent g "Grizzly Bears"
-  let g := g.addFinalityTo o 2
+  let g := g.addCounters o .finality 2
   let o := namedPermanent g "Grizzly Bears"
   o.status.finality == 2 &&
     (let g := g.destroyPermanent o
@@ -633,7 +633,7 @@ def finalityExileOk : Bool :=
 def finalityOtherZoneOk : Bool :=
   let g := addPermanent afterDraw grizzlyBears ⟨0⟩ ⟨0⟩
   let o := namedPermanent g "Grizzly Bears"
-  let g := g.addFinalityTo o 1
+  let g := g.addCounters o .finality 1
   let o := namedPermanent g "Grizzly Bears"
   let g := g.returnToHand o.id ⟨0⟩
   (g.player ⟨0⟩).hand.any (fun id => (g.object! id).name == "Grizzly Bears") &&

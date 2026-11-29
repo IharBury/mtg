@@ -107,20 +107,6 @@ def scopePermanentsYouControl : ObjectFilter :=
 def scopeOpponentsPermanents : ObjectFilter :=
   { zones := .battlefield, pred := .controlledBy .opponent }
 
-/-- Canonical battlefield filter for creatures you control of subtype `sub`. -/
-def scopeCreaturesOfSubtypeYouControl (sub : CardSubtype) : ObjectFilter :=
-  { zones := .battlefield
-    pred := .all #[.hasType .creature, .hasSubtype (.literal sub), .controlledBy .you] }
-
-/-- Canonical battlefield filter for permanents you control of subtype `sub`. -/
-def scopeSubtypeYouControl (sub : CardSubtype) : ObjectFilter :=
-  { zones := .battlefield, pred := .all #[.hasSubtype (.literal sub), .controlledBy .you] }
-
-/-- Canonical battlefield filter for other permanents you control of subtype `sub`. -/
-def scopeOtherSubtypeYouControl (sub : CardSubtype) : ObjectFilter :=
-  { zones := .battlefield
-    pred := .all #[.otherThan .this, .hasSubtype (.literal sub), .controlledBy .you] }
-
 /-- Canonical `ObjectPred` matching any subtype in `subs`. -/
 def anySubtypePred (subs : Array CardSubtype) : ObjectPred :=
   match subs.toList with
@@ -134,11 +120,6 @@ def scopeOtherCreaturesOfSubtypesYouControl (subs : Array CardSubtype) : ObjectF
   else
     { zones := .battlefield
       pred := .all #[.otherThan .this, .hasType .creature, anySubtypePred subs, .controlledBy .you] }
-
-/-- Canonical battlefield filter for other permanents you control of any subtype in `subs`. -/
-def scopeOtherSubtypesYouControl (subs : Array CardSubtype) : ObjectFilter :=
-  { zones := .battlefield
-    pred := .all #[.otherThan .this, anySubtypePred subs, .controlledBy .you] }
 
 /-- Canonical stack filter for instant and sorcery spells you control. -/
 def scopeInstantSorcerySpellsYouControl : ObjectFilter :=
@@ -185,14 +166,6 @@ def condControlSubtype (sub : CardSubtype) : Condition :=
 /-- Condition: you control another permanent with subtype `sub`. -/
 def condControlOtherSubtype (sub : CardSubtype) : Condition :=
   .exists (.inZones .battlefield (.all #[.otherThan .this, .hasSubtype (.literal sub), .controlledBy .you]))
-
-/-- Condition: you control `n` or more other permanents with subtype `sub`. -/
-def condControlNOtherSubtype (n : Nat) (sub : CardSubtype) : Condition :=
-  .cmp .ge (countBf (.all #[.otherThan .this, .hasSubtype (.literal sub), .controlledBy .you])) (.const n)
-
-/-- Condition: you control a permanent with any subtype in `subs`. -/
-def condControlAnySubtype (subs : Array CardSubtype) : Condition :=
-  .exists (.inZones .battlefield (.all #[anySubtypePred subs, .controlledBy .you]))
 
 /-- Condition: you control a land with any subtype in `subs`. -/
 def condControlLandAnySubtype (subs : Array CardSubtype) : Condition :=
@@ -261,10 +234,6 @@ def condSagaLoreCountersAtLeast (n : Nat) : Condition :=
 def condSelfHasCounter (k : CounterKind) : Condition :=
   .forAll .this (.counterCount (some k) .ge (.const 1))
 
-/-- Condition: you control a planeswalker with subtype `sub`. -/
-def condControlPlaneswalkerSubtype (sub : CardSubtype) : Condition :=
-  .exists (.inZones .battlefield (.all #[.hasType .planeswalker, .hasSubtype (.literal sub), .controlledBy .you]))
-
 /-! ### 7. Canonical CR-Semantic Smart Constructors -/
 
 /-- `This creature can't be blocked.` (CR 509.1b). -/
@@ -275,30 +244,9 @@ def cantBeBlocked : StaticAbility :=
 def cantBlock : StaticAbility :=
   .ruleModifying none (.combat (.cantBlock .self none))
 
-/-- `This creature can't block unless you control a ...` (empty = can't block at all). -/
-def cantBlockUnlessYouControl (subtypes : Array CardSubtype) : StaticAbility :=
-  if subtypes.isEmpty then cantBlock
-  else .ruleModifying none (.combat (.cantBlock .self (some (condControlAnySubtype subtypes))))
-
-/-- `This creature can't be blocked except by N or more creatures.` -/
-def cantBeBlockedExceptBy (n : Nat) : StaticAbility :=
-  .ruleModifying none (.combat (.minBlockers .self n))
-
 /-- `This creature can't be blocked by more than N creature(s).` -/
 def cantBeBlockedByMoreThan (n : Nat) : StaticAbility :=
   .ruleModifying none (.combat (.maxBlockers .self n))
-
-/-- `This creature can't be blocked by tokens.` -/
-def cantBeBlockedByTokens : StaticAbility :=
-  .ruleModifying none (.combat (.cantBeBlockedBy .self (.isToken true)))
-
-/-- `This creature can't be blocked by creatures with power N or less.` -/
-def cantBeBlockedByPowerAtMost (n : Int) : StaticAbility :=
-  .ruleModifying none (.combat (.cantBeBlockedBy .self (.all #[.hasType .creature, .stat .power .le (.const n)])))
-
-/-- `This creature can't be blocked by creatures with power N or greater.` -/
-def cantBeBlockedByPowerAtLeast (n : Int) : StaticAbility :=
-  .ruleModifying none (.combat (.cantBeBlockedBy .self (.all #[.hasType .creature, .stat .power .ge (.const n)])))
 
 /-- `This creature can't be blocked if its power is N or less.` -/
 def cantBeBlockedIfPowerAtMost (n : Int) : StaticAbility :=
@@ -318,241 +266,20 @@ def smallCreaturesYouControlUnblockable : StaticAbility :=
 def attacksEachCombatIfAble : StaticAbility :=
   .ruleModifying none (.combat (.attacksEachCombatIfAble .self))
 
-/-- `This creature can't attack unless you control N or more other <subtype>s.` -/
-def cantAttackUnlessYouControlNOther (n : Nat) (subtype : CardSubtype) : StaticAbility :=
-  .ruleModifying none (.combat (.cantAttackUnless .self (condControlNOtherSubtype n subtype)))
-
-/-- `As long as you've scried or surveilled this turn, this creature can attack as though it didn't have defender.` -/
-def attackDespiteDefenderIfScried : StaticAbility :=
-  .ruleModifying (some condScriedOrSurveilledThisTurn) (.combat (.attackDespiteDefender .self))
-
-/-- `Creatures you control can attack as though they didn't have defender.` -/
-def creaturesAttackDespiteDefender : StaticAbility :=
-  .ruleModifying none (.combat (.attackDespiteDefender (.matching scopeCreaturesYouControl)))
-
-/-- `As long as you have an enduring story, creatures can't attack you unless their controller pays {N} for each.` -/
-def creaturesCantAttackYouUnlessPayIfEnduringStory (n : Nat) : StaticAbility :=
-  .ruleModifying (some condEnduringStory)
-    (.combat (.attackTax (.hasType .creature) .you (CostSpec.ofGeneric n)))
-
-/-- `Creatures with flying can't attack you or block creatures you control.` -/
-def flyingCantAttackYouOrBlockYours : StaticAbility :=
-  let flier : ObjectPred := .all #[.hasType .creature, .hasKeyword .flying]
-  .ruleModifying none (.all #[
-    .combat (.cantAttackPlayer flier .you),
-    .combat (.cantBlockMatching flier (.all #[.hasType .creature, .controlledBy .you]))
-  ])
-
-/-- `Each creature you control with toughness greater than its power assigns combat damage equal to its toughness rather than its power.` -/
-def toughnessAssignsCombatDamage : StaticAbility :=
-  .ruleModifying none (.combat (.assignCombatDamageByToughness scopeCreaturesYouControl true))
-
 /-- `If this creature's power is negative, it assigns combat damage as though its power were positive.` -/
 def negativePowerAssignsAsPositive : StaticAbility :=
   .ruleModifying none (.combat (.assignNegativePowerAsPositive .self))
-
-/-- `Other <subtypes> you control have trample.` (empty = `Other creatures you control have trample.`). -/
-def otherCreaturesHaveTrample (subtypes : Array CardSubtype) : StaticAbility :=
-  .continuous none (scopeOtherCreaturesOfSubtypesYouControl subtypes) (.grantKeywords #[Keyword.trample])
 
 /-- `Other <subtypes> creatures you control get +P/+T.` -/
 def otherCreaturesGet (subtypes : Array CardSubtype) (power toughness : Int) : StaticAbility :=
   .continuous none (scopeOtherCreaturesOfSubtypesYouControl subtypes)
     (.modifyPT (.const power) (.const toughness))
 
-/-- `Creatures you control get +P/+T.` -/
-def creaturesYouControlGet (power toughness : Int) : StaticAbility :=
-  .continuous none scopeCreaturesYouControl (.modifyPT (.const power) (.const toughness))
-
-/-- `Creatures you control get +2/+2 and have flying.` -/
-def creaturesYouControlGetAndHave (power toughness : Int) (k : Array KeywordAbility) : StaticAbility :=
-  .continuous none scopeCreaturesYouControl
-    (.all #[.modifyPT (.const power) (.const toughness), .grantKeywords k])
-
-/-- `Creatures your opponents control get +P/+T.` -/
-def opponentsCreaturesGet (power toughness : Int) : StaticAbility :=
-  .continuous none scopeOpponentsCreatures (.modifyPT (.const power) (.const toughness))
-
-/-- `Creatures you control of <subtype> get +P/+T.` -/
-def creaturesYouControlOfSubtypeGet (subtype : CardSubtype) (power toughness : Int) : StaticAbility :=
-  .continuous none (scopeCreaturesOfSubtypeYouControl subtype)
-    (.modifyPT (.const power) (.const toughness))
-
-/-- `Creatures you control of the chosen type get +P/+T.` -/
-def chosenTypeCreaturesGet (power toughness : Int) : StaticAbility :=
-  .continuous none
-    { zones := .battlefield
-      pred := .all #[.hasType .creature, .hasSubtype .chosenOnSource, .controlledBy .you] }
-    (.modifyPT (.const power) (.const toughness))
-
-/-- `Legendary creatures you control get +P/+T and have ward {w}.` -/
-def legendaryCreaturesGetAndWard (power toughness : Int) (ward : Nat) : StaticAbility :=
-  .continuous none
-    { zones := .battlefield
-      pred := .all #[.hasSupertype .legendary, .hasType .creature, .controlledBy .you] }
-    (.all #[.modifyPT (.const power) (.const toughness), .grantKeywords #[.ward (CostSpec.ofGeneric ward)]])
-
-/-- `Nonlegendary creatures you control get +P/+T.` -/
-def nonlegendaryCreaturesGet (power toughness : Int) : StaticAbility :=
-  .continuous none
-    { zones := .battlefield
-      pred := .all #[.not (.hasSupertype .legendary), .hasType .creature, .controlledBy .you] }
-    (.modifyPT (.const power) (.const toughness))
-
-/-- `Armies you control have trample.` -/
-def armiesYouControlHaveTrample : StaticAbility :=
-  .continuous none (scopeCreaturesOfSubtypeYouControl .army) (.grantKeywords #[Keyword.trample])
-
-/-- `Creatures you control have <keywords>.` -/
-def creaturesYouControlHave (k : Array KeywordAbility) : StaticAbility :=
-  .continuous none scopeCreaturesYouControl (.grantKeywords k)
-
-/-- `Lands you control have hexproof.` -/
-def landsHaveHexproof : StaticAbility :=
-  .continuous none scopeLandsYouControl (.grantKeywords #[Keyword.hexproof])
-
-/-- `Thopters you control have haste.` -/
-def subtypeYouControlHave (sub : CardSubtype) (k : Array KeywordAbility) : StaticAbility :=
-  .continuous none (scopeSubtypeYouControl sub) (.grantKeywords k)
-
-/-- `Artifact creatures you control have vigilance.` -/
-def artifactCreaturesHaveVigilance : StaticAbility :=
-  .continuous none
-    { zones := .battlefield
-      pred := .all #[.hasType .artifact, .hasType .creature, .controlledBy .you] }
-    (.grantKeywords #[Keyword.vigilance])
-
-/-- `Creature tokens you control get +1/+0 and have vigilance.` -/
-def creatureTokensGetAndHave (power toughness : Int) (k : Array KeywordAbility) : StaticAbility :=
-  .continuous none
-    { zones := .battlefield
-      pred := .all #[.hasType .creature, .isToken true, .controlledBy .you] }
-    (.all #[.modifyPT (.const power) (.const toughness), .grantKeywords k])
-
-/-- `Attacking creature tokens you control have <keywords>.` -/
-def attackingTokensHave (k : Array KeywordAbility) : StaticAbility :=
-  .continuous none
-    { zones := .battlefield
-      pred := .all #[.combatRole .attacking, .hasType .creature, .isToken true, .controlledBy .you] }
-    (.grantKeywords k)
-
-/-- `Creatures you control with +1/+1 counters on them have <keywords>.` -/
-def creaturesWithPlusOneHave (k : Array KeywordAbility) : StaticAbility :=
-  .continuous none
-    { zones := .battlefield
-      pred := .all #[.hasType .creature, .controlledBy .you, .counterCount (some .plusOnePlusOne) .ge (.const 1)] }
-    (.grantKeywords k)
-
-/-- `Each other creature you control with a +1/+1 counter on it has <keywords>.` -/
-def otherPlusOneCreaturesHave (k : Array KeywordAbility) : StaticAbility :=
-  .continuous none
-    { zones := .battlefield
-      pred := .all #[.otherThan .this, .hasType .creature, .controlledBy .you,
-                     .counterCount (some .plusOnePlusOne) .ge (.const 1)] }
-    (.grantKeywords k)
-
-/-- `Each creature you control that you've put one or more +1/+1 counters on this turn has hexproof.` -/
-def hexproofIfPlusOneThisTurn : StaticAbility :=
-  .continuous none
-    { zones := .battlefield
-      pred := .all #[.hasType .creature, .controlledBy .you,
-                     .receivedCounterThisTurn (some .plusOnePlusOne) (some .you)] }
-    (.grantKeywords #[Keyword.hexproof])
-
 /-- `As long as you've put one or more +1/+1 counters on this creature this turn, it has flying.` -/
 def flyingIfPlusOneThisTurn : StaticAbility :=
   .continuous
     (some (.forAll .this (.receivedCounterThisTurn (some .plusOnePlusOne) (some .you))))
     scopeSelf (.grantKeywords #[Keyword.flying])
-
-/-- `This creature has hexproof as long as it hasn't dealt combat damage yet.` -/
-def hexproofUntilCombatDamage : StaticAbility :=
-  .continuous
-    (some (.forAll .this (.not (.dealtDamageThisTurn true none false))))
-    scopeSelf (.grantKeywords #[Keyword.hexproof])
-
-/-- `During your turn, this creature has first strike.` -/
-def firstStrikeDuringYourTurn : StaticAbility :=
-  .continuous (some .isYourTurn) scopeSelf (.grantKeywords #[Keyword.firstStrike])
-
-/-- `This creature has vigilance as long as you control a Jace planeswalker.` -/
-def vigilanceIfPlaneswalkerSubtype (sub : CardSubtype) : StaticAbility :=
-  .continuous (some (condControlPlaneswalkerSubtype sub)) scopeSelf
-    (.grantKeywords #[Keyword.vigilance])
-
-/-- `As long as an opponent was dealt noncombat damage this turn, this creature has flying and haste.` -/
-def flyingHasteIfOpponentDealtNoncombat : StaticAbility :=
-  .continuous (some condOpponentDealtNoncombatDamageThisTurn) scopeSelf
-    (.grantKeywords #[Keyword.flying, Keyword.haste])
-
-/-- `This creature gets +1/+0 and has flying as long as there are seven or more cards in your graveyard.` -/
-def powerAndFlyingIfSevenInGraveyard : StaticAbility :=
-  .continuous (some (condGraveyardAtLeast 7)) scopeSelf
-    (.all #[.modifyPT (.const 1) (.const 0), .grantKeywords #[Keyword.flying]])
-
-/-- `Threshold — this creature gets +P/+T as long as there are seven or more cards in your graveyard.` -/
-def thresholdGets (power toughness : Int) : StaticAbility :=
-  .continuous (some (condGraveyardAtLeast 7)) scopeSelf
-    (.modifyPT (.const power) (.const toughness))
-
-/-- `This creature has <kw> as long as you control another <subtype>.` -/
-def keywordIfYouControlOtherSubtype (kw : KeywordAbility) (subtype : CardSubtype) : StaticAbility :=
-  .continuous (some (condControlOtherSubtype subtype)) scopeSelf (.grantKeywords #[kw])
-
-def hasteIfYouControlOtherSubtype (subtype : CardSubtype) : StaticAbility :=
-  keywordIfYouControlOtherSubtype Keyword.haste subtype
-
-def lifelinkIfYouControlOtherSubtype (subtype : CardSubtype) : StaticAbility :=
-  keywordIfYouControlOtherSubtype Keyword.lifelink subtype
-
-/-- `During your turn, creatures you control that are equipped have <keywords>.` -/
-def equippedCreaturesHaveKeywordsDuringYourTurn (k : Array KeywordAbility) : StaticAbility :=
-  .continuous (some .isYourTurn)
-    { zones := .battlefield
-      pred := .all #[
-        .hasType .creature,
-        .controlledBy .you,
-        .hasAttachment { zones := .battlefield, pred := .hasSubtype (.literal .equipment) }
-      ] }
-    (.grantKeywords k)
-
-/-- `As long as you have an enduring story, this gets +P/+T and has <keywords>.` -/
-def getsAndHasIfEnduringStory (power toughness : Int) (k : Array KeywordAbility) : StaticAbility :=
-  let mods : Array ContinuousModification :=
-    (if power != 0 || toughness != 0 then #[.modifyPT (.const power) (.const toughness)] else #[]) ++
-    (if k.isEmpty then #[] else #[.grantKeywords k])
-  .continuous (some condEnduringStory) scopeSelf (ContinuousModification.ofArray mods)
-
-/-- `As long as you have an enduring story, creatures you control get +P/+T.` -/
-def creaturesYouControlGetIfEnduringStory (power toughness : Int) : StaticAbility :=
-  .continuous (some condEnduringStory) scopeCreaturesYouControl
-    (.modifyPT (.const power) (.const toughness))
-
-/-- `As long as you have an enduring story, artifacts and creatures you control have ward {w}.` -/
-def artifactsAndCreaturesHaveWardIfEnduringStory (ward : Nat) : StaticAbility :=
-  .continuous (some condEnduringStory)
-    { zones := .battlefield
-      pred := .all #[.any #[.hasType .artifact, .hasType .creature], .controlledBy .you] }
-    (.grantKeywords #[.ward (CostSpec.ofGeneric ward)])
-
-/-- `As long as there are <min> or more creature cards in your graveyard, this creature gets +P/+T.` -/
-def getsIfGyCreatureCards (min : Nat) (power toughness : Int) : StaticAbility :=
-  .continuous (some (condGyCreatureCardsAtLeast min)) scopeSelf
-    (.modifyPT (.const power) (.const toughness))
-
-/-- `As long as there are <min> or more creature cards in your graveyard, this creature gets +P/+T and is all creature types.` -/
-def getsAndAllTypesIfGyCreatureCards (min : Nat) (power toughness : Int) : StaticAbility :=
-  .continuous (some (condGyCreatureCardsAtLeast min)) scopeSelf
-    (.all #[.modifyPT (.const power) (.const toughness), .addAllCreatureTypes])
-
-/-- `As long as you control an artifact creature or a Plan, this has indestructible.` -/
-def indestructibleIfArtifactCreatureOrPlan : StaticAbility :=
-  .continuous
-    (some (.exists (.inZones .battlefield (.all #[
-      .any #[.all #[.hasType .artifact, .hasType .creature], .hasSubtype (.literal .plan)],
-      .controlledBy .you
-    ]))))
-    scopeSelf (.grantKeywords #[Keyword.indestructible])
 
 /-- `As long as there are N or more lore counters among Sagas you control, this has hexproof and indestructible.` -/
 def hexproofIndestructibleIfLore (n : Nat) : StaticAbility :=
@@ -566,145 +293,15 @@ def corruptedToxicLifelink : StaticAbility :=
       pred := .all #[.hasType .creature, .controlledBy .you, .hasKeyword .toxic] }
     (.grantKeywords #[Keyword.lifelink])
 
-/-- `As long as this has a shield counter on it, you and other <subtype>s you control have hexproof.` -/
-def youAndOtherSubtypeHaveHexproofIfShield (subtype : CardSubtype) : StaticAbility :=
-  .continuous (some (condSelfHasCounter .shield)) (scopeOtherSubtypeYouControl subtype)
-    (.all #[.grantKeywords #[Keyword.hexproof], .applyRule (.player (.hexproof .you))])
-
 /-- `You and creatures you control have protection from the chosen card type.` -/
 def protectionFromChosenCardType : StaticAbility :=
   .continuous none scopeCreaturesYouControl
     (.all #[.grantKeywords #[.protection .chosenCardType],
             .applyRule (.player (.protectionFrom .you .chosenCardType))])
 
-/-- `Enchanted creature gets +P/+T.` -/
-def enchantedCreatureGets (power toughness : Int) : StaticAbility :=
-  .continuous none scopeEnchantedCreature (.modifyPT (.const power) (.const toughness))
-
 /-- `Equipped creature gets +P/+T.` -/
 def equippedCreatureGets (power toughness : Int) : StaticAbility :=
   .continuous none scopeEquippedCreature (.modifyPT (.const power) (.const toughness))
-
-/-- `Equipped creature has <keywords>.` -/
-def equippedCreatureHasKeywords (k : Array KeywordAbility) : StaticAbility :=
-  .continuous none scopeEquippedCreature (.grantKeywords k)
-
-/-- `Enchanted creature gets +P/+T and has <keywords>.` -/
-def enchantedCreatureGetsAndHas (power toughness : Int) (k : Array KeywordAbility) : StaticAbility :=
-  .continuous none scopeEnchantedCreature
-    (.all #[.modifyPT (.const power) (.const toughness), .grantKeywords k])
-
-/-- `Equipped creature gets +P/+T and has <keywords>.` -/
-def equippedCreatureGetsAndHas (power toughness : Int) (k : Array KeywordAbility) : StaticAbility :=
-  .continuous none scopeEquippedCreature
-    (.all #[.modifyPT (.const power) (.const toughness), .grantKeywords k])
-
-/-- `Equipped creature gets +P/+T and has ward {w}.` -/
-def equippedCreatureGetsAndWard (power toughness : Int) (ward : Nat) : StaticAbility :=
-  .continuous none scopeEquippedCreature
-    (.all #[.modifyPT (.const power) (.const toughness), .grantKeywords #[.ward (CostSpec.ofGeneric ward)]])
-
-/-- `Enchanted creature has ward {w}.` -/
-def enchantedCreatureHasWard (ward : Nat) : StaticAbility :=
-  .continuous none scopeEnchantedCreature (.grantKeywords #[.ward (CostSpec.ofGeneric ward)])
-
-/-- `Equipped creature gets +P/+T and has <keywords> and ward {w}.` -/
-def equippedCreatureGetsHasAndWard (power toughness : Int) (k : Array KeywordAbility) (ward : Nat) : StaticAbility :=
-  .continuous none scopeEquippedCreature
-    (.all #[.modifyPT (.const power) (.const toughness),
-            .grantKeywords (k.push (.ward (CostSpec.ofGeneric ward)))])
-
-/-- `Enchanted creature gets +P/+T and has <keywords> and ward {w}.` -/
-def enchantedCreatureGetsHasAndWard (power toughness : Int) (k : Array KeywordAbility) (ward : Nat) : StaticAbility :=
-  .continuous none scopeEnchantedCreature
-    (.all #[.modifyPT (.const power) (.const toughness),
-            .grantKeywords (k.push (.ward (CostSpec.ofGeneric ward)))])
-
-/-- `Enchanted creature gets +P/+T, has <keywords>, and is a legendary <subtypes> in addition to its other types.` -/
-def enchantedCreatureGetsHasAndTypes (power toughness : Int) (k : Array KeywordAbility)
-    (types : Array CardSubtype) : StaticAbility :=
-  let mods : Array ContinuousModification :=
-    #[.modifyPT (.const power) (.const toughness), .grantKeywords k] ++
-    (if types.isEmpty then #[]
-     else #[.modifyTypes { mode := .addDedup, subtypes := types, supertypes := #[.legendary] }])
-  .continuous none scopeEnchantedCreature (ContinuousModification.ofArray mods)
-
-/-- `Enchanted permanent is a Construct creature with base power and toughness 5/5 in addition to its other types.` -/
-def enchantedIsConstruct55 : StaticAbility :=
-  .continuous none scopeEnchantedPermanent
-    (.all #[
-      .modifyTypes { mode := .addDedup, types := #[.artifact, .creature], subtypes := #[.construct] },
-      .setBasePT (some (.const 5)) (some (.const 5))
-    ])
-
-/-- `Enchanted creature is a <subtype> and can't attack or block.` -/
-def enchantedIsOnlySubtypeCantAttackOrBlock (subtype : CardSubtype) : StaticAbility :=
-  .continuous none scopeEnchantedCreature
-    (.all #[
-      .modifyTypes { mode := .setAndKeepNoncreatureSubtypes, subtypes := #[subtype] },
-      .applyRule (.all #[.combat (.cantAttack .self), .combat (.cantBlock .self)])
-    ])
-
-/-- `Enchanted creature loses all abilities and doesn't untap during its controller's untap step.` -/
-def enchantedLosesAbilitiesDoesntUntap : StaticAbility :=
-  .continuous none scopeEnchantedCreature
-    (.all #[.loseAllAbilities, .applyRule (.game (.doesntUntapDuringUntapStep .self none))])
-
-/-- `Enchanted creature loses all abilities and can't become untapped.` -/
-def enchantedLosesAbilitiesCantUntap : StaticAbility :=
-  .continuous none scopeEnchantedCreature
-    (.all #[.loseAllAbilities, .applyRule (.game (.cantBecomeUntapped .self))])
-
-/-- `Equipped creature has <keywords> and can't be blocked.` -/
-def equippedCreatureHasKeywordsAndCantBeBlocked (k : Array KeywordAbility) : StaticAbility :=
-  .continuous none scopeEquippedCreature
-    (.all #[.grantKeywords k, .grantStatic #[cantBeBlocked]])
-
-/-- `During your turn, equipped creature has hexproof and can't be blocked.` -/
-def equippedHexproofUnblockableDuringYourTurn : StaticAbility :=
-  .continuous (some .isYourTurn) scopeEquippedCreature
-    (.all #[.grantKeywords #[Keyword.hexproof], .grantStatic #[cantBeBlocked]])
-
-/-- `Equipped creature gets +2/+0 and has "Whenever this creature attacks, it gains your choice of trample or deathtouch until end of turn."` -/
-def equippedGetsAndAttackChooseKeyword : StaticAbility :=
-  .continuous none scopeEquippedCreature
-    (.all #[
-      .modifyPT (.const 2) (.const 0),
-      .grantTriggered #[TriggeredAbility.ofPattern .thisAttacks
-        (.player (.choose .you (.keyword #[Keyword.trample, Keyword.deathtouch])))]
-    ])
-
-/-- `Equipped creature gets +1/+0 and has flying and "Whenever this creature attacks, you gain 1 life."` -/
-def equippedGetsFlyingAndAttackGainLife : StaticAbility :=
-  .continuous none scopeEquippedCreature
-    (.all #[
-      .modifyPT (.const 1) (.const 0),
-      .grantKeywords #[Keyword.flying],
-      .grantTriggered #[TriggeredAbility.ofPattern .thisAttacks (Instruction.gainLifeFixed 1)]
-    ])
-
-/-- `Equipped creature gets +P/+T and has trample and "Whenever this creature deals combat damage to a player or planeswalker, create that many Treasure tokens."` -/
-def equippedGetsTrampleAndCombatTreasures (power toughness : Int) : StaticAbility :=
-  .continuous none scopeEquippedCreature
-    (.all #[
-      .modifyPT (.const power) (.const toughness),
-      .grantKeywords #[Keyword.trample],
-      .grantTriggered #[TriggeredAbility.ofPattern .thisDealsCombatDamageToPlayerOrPlaneswalker
-        (Instruction.createTokens .treasure .eventAmount)]
-    ])
-
-/-- `Equipped creature has first strike and gets +1/+0 for each instant and sorcery card in your graveyard.` -/
-def equippedFirstStrikePlusPerInstantSorcery : StaticAbility :=
-  let cnt : ValueExpr :=
-    .aggregate .count .one
-      (.inZones .yourGraveyard (.all #[.isCard, .any #[.hasType .instant, .hasType .sorcery]]))
-  .continuous none scopeEquippedCreature
-    (.all #[.grantKeywords #[Keyword.firstStrike], .modifyPT cnt (.const 0)])
-
-/-- `Other <subtypes> you control have "{T}: Add <mana>."` -/
-def otherSubtypeHaveTapAddOneOf (subtypes : Array CardSubtype) (mana : Array ManaType) : StaticAbility :=
-  .continuous none (scopeOtherSubtypesYouControl subtypes)
-    (.grantActivated #[ActivatedAbility.manaAbility (.oneOf (.explicit mana) (.const 1)) CostSpec.tapOnly])
 
 /-- `Creatures you control have "{T}: Add one mana of any color."` -/
 def grantCreaturesTapAddAnyColor : StaticAbility :=
@@ -715,21 +312,6 @@ def grantCreaturesTapAddAnyColor : StaticAbility :=
 def grantLandsTapAnyColor : StaticAbility :=
   .continuous none scopeLandsYouControl
     (.grantActivated #[ActivatedAbility.manaAbility (.oneOf .anyColor (.const 1)) CostSpec.tapOnly])
-
-/-- `Planeswalkers you control have "<activated ability>."` -/
-def planeswalkersYouControlHave (abilities : Array ActivatedAbility) : StaticAbility :=
-  .continuous none scopePlaneswalkersYouControl (.grantActivated abilities)
-
-/-- `Planeswalkers you control have "No more than one creature can attack this planeswalker each combat."` -/
-def planeswalkersAttackedByOneAtMost : StaticAbility :=
-  .continuous none scopePlaneswalkersYouControl
-    (.grantStatic #[.ruleModifying none (.combat (.maxAttackersPerPermanent .self 1))])
-
-/-- `This has all activated abilities of all <subtype> cards in your graveyard.` -/
-def copyActivatedFromGySubtype (subtype : CardSubtype) : StaticAbility :=
-  .continuous none scopeSelf
-    (.copyActivatedFrom { zones := .yourGraveyard
-                          pred := .all #[.isCard, .hasSubtype (.literal subtype)] })
 
 /-- `Instant and sorcery spells you control have split second.` (CR 702.61). -/
 def instantSorcerySplitSecond : StaticAbility :=
@@ -768,57 +350,17 @@ def powerPerCreatureAndPlaneswalkerCard : StaticAbility :=
       (.inZones .yourGraveyard (.all #[.isCard, .any #[.hasType .creature, .hasType .planeswalker]]))
   .continuous none scopeSelf (.modifyPT cnt (.const 0))
 
-/-- Dynamic Layer 7c: `This creature gets +P/+0 for each other artifact you control.` -/
-def getsPowerPerOtherArtifact (power : Int) : StaticAbility :=
-  let cnt := countBf (.all #[.otherThan .this, .hasType .artifact, .controlledBy .you])
-  .continuous none scopeSelf (.modifyPT (scaledValue power cnt) (.const 0))
-
-/-- Dynamic Layer 7c: `This creature gets +P/+0 for each Equipment attached to it.` -/
-def getsPowerPerAttachedEquipment (power : Int) : StaticAbility :=
-  let cnt := countBf (.all #[.hasSubtype (.literal .equipment), .attachedTo .this])
-  .continuous none scopeSelf (.modifyPT (scaledValue power cnt) (.const 0))
-
-/-- Dynamic Layer 7c: `Other <subtype>s you control get +1/+0 for each artifact token you control.` -/
-def otherSubtypeGetPowerPerArtifactToken (subtype : CardSubtype) : StaticAbility :=
-  let cnt := countBf (.all #[.hasType .artifact, .isToken true, .controlledBy .you])
-  .continuous none (scopeOtherSubtypeYouControl subtype) (.modifyPT cnt (.const 0))
-
 -- Characteristic-defining abilities (CR 604.3)
 
 def powerToughnessEqualLandsYouControl : StaticAbility :=
   let n := countBf (.all #[.hasType .land, .controlledBy .you])
   .characteristicDefining (.setPT (some n) (some n))
 
-def powerEqualCardsInHand : StaticAbility :=
-  .characteristicDefining (.setPT (some (.playerMetric .handSize .you)) none)
-
-def powerEqualCreaturesYouControl : StaticAbility :=
-  .characteristicDefining (.setPT (some (countBf (.all #[.hasType .creature, .controlledBy .you]))) none)
-
-def powerEqualSubtypeYouControl (subtype : CardSubtype) : StaticAbility :=
-  .characteristicDefining
-    (.setPT (some (countBf (.all #[.hasSubtype (.literal subtype), .controlledBy .you]))) none)
-
-def powerEqualLegendaryCreaturesYouControl : StaticAbility :=
-  .characteristicDefining
-    (.setPT (some (countBf (.all #[.hasSupertype .legendary, .hasType .creature, .controlledBy .you]))) none)
-
 def ptEqualGraveyardCardTypes : StaticAbility :=
   let n : ValueExpr := .cardTypeCount (.inZones .anyGraveyard .isCard)
   .characteristicDefining (.setPT (some n) (some (.binary .add n (.const 1))))
 
-def powerEqualsBasicLandTypes : StaticAbility :=
-  let n : ValueExpr :=
-    .basicLandTypeCount (.inZones .battlefield (.all #[.hasType .land, .controlledBy .you]))
-  .characteristicDefining (.setPT (some n) none)
-
 -- Player, Play, Trigger, and Game rule-modifying statics
-
-def noMaximumHandSize : StaticAbility :=
-  .ruleModifying none (.player (.maxHandSize .you none))
-
-def maximumHandSize (n : Nat) : StaticAbility :=
-  .ruleModifying none (.player (.maxHandSize .you (some n)))
 
 def extraLandIfOtherSubtype (sub : CardSubtype) : StaticAbility :=
   .ruleModifying (some (condControlOtherSubtype sub)) (.player (.additionalLands .you 1))
@@ -862,21 +404,11 @@ def castFromHandFreeUpToCreatures : StaticAbility :=
   .ruleModifying none
     (.play (.mayPlayFrom .you .hand (.stat .manaValue .le nCreatures) (freeCast := true)))
 
-def flashIfYouControlSubtype (sub : CardSubtype) : StaticAbility :=
-  .ruleModifying (some (condControlSubtype sub))
-    (.play (.castAsThoughFlash .you .anyObject (thisSpell := true)))
-
 def firstCreatureHasFlash : StaticAbility :=
   .ruleModifying none (.play (.castAsThoughFlash .you (.hasType .creature) (nthEachTurn? := some 1)))
 
-def flashIfOpponentCastThisTurn : StaticAbility :=
-  .ruleModifying (some condOpponentCastSpellThisTurn) (.play (.castAsThoughFlash .you .anyObject))
-
 def spellCantBeCountered : StaticAbility :=
   .ruleModifying none (.play (.spellCantBeCountered none))
-
-def castOnlyIfGraveyardAtLeast (n : Nat) : StaticAbility :=
-  .ruleModifying none (.play (.castRestriction (condOtherCardsInGraveyardAtLeast n)))
 
 def mayBeginOnBattlefield : StaticAbility :=
   .ruleModifying none (.play .mayBeginOnBattlefield)
@@ -884,34 +416,10 @@ def mayBeginOnBattlefield : StaticAbility :=
 def canBeCommander : StaticAbility :=
   .ruleModifying none (.play .canBeCommander)
 
-def extraTriggerIfEnduringStorySubtype (subtype : CardSubtype) : StaticAbility :=
-  .ruleModifying (some condEnduringStory)
-    (.trigger (.extraTrigger (scopeSubtypeYouControl subtype) 1))
-
-def extraTriggerAnotherYouControl (subtypes : Array CardSubtype) (types : Array CardType) : StaticAbility :=
-  let predParts : Array ObjectPred :=
-    subtypes.map (fun s => .hasSubtype (.literal s)) ++ types.map ObjectPred.hasType
-  let kindPred : ObjectPred :=
-    match predParts.toList with
-    | [p] => p
-    | _ => .any predParts
-  .ruleModifying none
-    (.trigger (.extraTrigger { zones := .battlefield
-                               pred := .all #[.otherThan .this, kindPred, .controlledBy .you] } 1))
-
-def equippedTriggersAgain : StaticAbility :=
-  .ruleModifying none (.trigger (.extraTrigger scopeEquippedCreature 1))
-
 def enteringArtifactsCreaturesDontTrigger : StaticAbility :=
   .ruleModifying none
     (.trigger (.suppressEnteringTriggers { zones := .battlefield
                                            pred := .any #[.hasType .artifact, .hasType .creature] }))
-
-def doesntUntap : StaticAbility :=
-  .ruleModifying none (.game (.doesntUntapDuringUntapStep .self none))
-
-def doesntUntapUnlessEnduringStory : StaticAbility :=
-  .ruleModifying none (.game (.doesntUntapDuringUntapStep .self (some condEnduringStory)))
 
 def noSpellsOrAbilitiesDuringCombat : StaticAbility :=
   .ruleModifying none (.game (.lockNonManaDuringPhase .combat .any))
@@ -940,15 +448,6 @@ def costReductionIfTargetAttackingNontoken (n : Nat) : StaticAbility :=
 def costReductionIfTargetAttacking (n : Nat) : StaticAbility :=
   .costModifier (some (condTargetsCreature (.combatRole .attacking))) .thisSpell (.reduceGeneric (.const n))
 
-def costReductionIfYouControl (n : Nat) (sub : CardSubtype) : StaticAbility :=
-  .costModifier (some (condControlSubtype sub)) .thisSpell (.reduceGeneric (.const n))
-
-def costReductionIfYouControlLegendary (n : Nat) : StaticAbility :=
-  .costModifier (some condControlLegendaryCreature) .thisSpell (.reduceGeneric (.const n))
-
-def costReductionIfGyCreaturesAtLeast (min n : Nat) : StaticAbility :=
-  .costModifier (some (condGyCreatureCardsAtLeast min)) .thisSpell (.reduceGeneric (.const n))
-
 def costReductionEqualFlyingPower : StaticAbility :=
   let v : ValueExpr :=
     .aggregate .sum (.stat .power)
@@ -975,21 +474,6 @@ def costsLessIfCastNoncreature (n : Nat := 2) : StaticAbility :=
 
 def freeCastIfControlCommander : StaticAbility :=
   .costModifier (some condControlCommander) .thisSpell .alternativeFree
-
-def subtypeSpellsCostLess (subtype : CardSubtype) (n : Nat) : StaticAbility :=
-  .costModifier none (.spells .you (.hasSubtype (.literal subtype))) (.reduceGeneric (.const n))
-
-def typeSpellsCostLess (ty : CardType) (n : Nat) : StaticAbility :=
-  .costModifier none (.spells .you (.hasType ty)) (.reduceGeneric (.const n))
-
-def supertypeSpellsCostLess (s : Supertype) (n : Nat) : StaticAbility :=
-  .costModifier none (.spells .you (.hasSupertype s)) (.reduceGeneric (.const n))
-
-def noncreatureSpellsCostLess (n : Nat := 1) : StaticAbility :=
-  .costModifier none (.spells .you (.not (.hasType .creature))) (.reduceGeneric (.const n))
-
-def opponentsNoncreatureSpellsCostMore (n : Nat := 1) : StaticAbility :=
-  .costModifier none (.spells .opponent (.not (.hasType .creature))) (.increaseGeneric (.const n))
 
 def firstCreatureCostsLess (n : Nat) : StaticAbility :=
   .costModifier none (.spells .you (.hasType .creature) (nthEachTurn? := some 1)) (.reduceGeneric (.const n))
@@ -1025,9 +509,6 @@ def firstEquipFreeIfEnduringStory : StaticAbility :=
       (nthEachTurn? := some 1))
     .alternativeFree
 
-def otherPowerUpCostsLess (n : Nat) : StaticAbility :=
-  .costModifier none (.abilities .you (some .powerUp) scopeOtherCreaturesYouControl) (.reduceGeneric (.const n))
-
 -- Replacement & prevention statics (CR 614 / 615)
 
 def entersTapped : StaticAbility :=
@@ -1035,27 +516,6 @@ def entersTapped : StaticAbility :=
 
 def entersTappedUnless (cond : Condition) : StaticAbility :=
   .replacement none (.entersTapped .self (some cond))
-
-def entersTappedUnlessLegendary : StaticAbility :=
-  entersTappedUnless condControlLegendaryCreature
-
-def entersTappedUnlessEquipment : StaticAbility :=
-  entersTappedUnless (condControlSubtype .equipment)
-
-def entersTappedUnlessPlaneswalker : StaticAbility :=
-  entersTappedUnless condControlPlaneswalker
-
-def entersTappedUnlessTwoOtherLands : StaticAbility :=
-  entersTappedUnless (condControlNOtherLands 2)
-
-def entersTappedUnlessAnySubtype (subs : Array CardSubtype) : StaticAbility :=
-  entersTappedUnless (condControlLandAnySubtype subs)
-
-def entersTappedUnlessNBasics (n : Nat) : StaticAbility :=
-  entersTappedUnless (condControlNBasicLands n)
-
-def entersTappedUnlessOppLands (n : Nat) : StaticAbility :=
-  entersTappedUnless (condOpponentsControlNLands n)
 
 def entersTappedUnlessPayLife (n : Nat) : StaticAbility :=
   .replacement none (.entersTappedUnlessPay (CostSpec.ofItems #[.payLife (.const n)]))
@@ -1114,9 +574,6 @@ def asEntersMayCopyCreatureHasteUntilEot : StaticAbility :=
 
 def exileOpponentsDyingCreatures : StaticAbility :=
   .replacement none (.exileInsteadOfDying scopeOpponentsCreatures none)
-
-def exileOppDeathCreateWolf : StaticAbility :=
-  .replacement none (.exileInsteadOfDying scopeOpponentsCreatures (some .wolf))
 
 def tokenDoubling : StaticAbility :=
   .replacement none (.multiplyTokens .you 2)

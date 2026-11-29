@@ -542,10 +542,6 @@ def answerResolutionChoice (g : Game) (p : PlayerId) (answer : ChoiceAnswer) : E
   | .mayPutMilledPermanent _ life, .decline =>
     return (g.gainLife p life).finishResolutionChoice
   | .mayPutMilledPermanent .., _ => throw "Choose a milled permanent card, or decline"
-  | .mayThen next sourceId, .accept =>
-    return (applyOrChainInstr g p next sourceId).finishResolutionChoice
-  | .mayThen .., .decline => return g.finishResolutionChoice
-  | .mayThen .., _ => throw "Answer accept or decline"
   | .mayPayThen n next sourceId, .accept =>
     if !(g.player p).manaPool.canPay (ManaCost.ofGeneric n) then
       throw s!"{(g.player p).name} cannot pay \{{n}}; add mana first"
@@ -799,18 +795,6 @@ def answerResolutionChoice (g : Game) (p : PlayerId) (answer : ChoiceAnswer) : E
       return (g.continueSacrificeEach controller rest chosen).finishResolutionChoice
     else throw "Choose a creature to sacrifice"
   | .sacrificeCreatureEach .., _ => throw "Choose a creature to sacrifice"
-  | .discardTwo controller rest draws chosen, .objects ids =>
-    let hand := g.discardableHandIds p
-    if ids.size != 2 || ids[0]! == ids[1]! || !ids.all hand.contains then
-      throw "Choose two different cards from your hand"
-    let g := g.continueDiscardTwo controller rest draws (chosen.push (p, ids))
-    return g.finishResolutionChoice
-  | .discardTwo controller rest draws chosen, .decline =>
-    let hand := g.discardableHandIds p
-    if hand.size < 2 then
-      return (g.continueDiscardTwo controller rest draws (chosen.push (p, hand))).finishResolutionChoice
-    else throw "Choose two cards to discard"
-  | .discardTwo .., _ => throw "Choose two cards to discard"
   | .mayMoveAllCounters fromId toId, .accept =>
     match g.findObject? fromId, g.findObject? toId with
     | some src, some dst =>
@@ -1124,21 +1108,6 @@ def answerResolutionChoice (g : Game) (p : PlayerId) (answer : ChoiceAnswer) : E
   | .maySacrificeAnotherForDrawTreasure _, .decline =>
     return g.finishResolutionChoice
   | .maySacrificeAnotherForDrawTreasure _, _ => throw "Choose a creature or artifact to sacrifice, or decline"
-  | .maySacrificeThese n ids, .objects chosen =>
-    if chosen.size != n || chosen.toList.eraseDups.length != chosen.size ||
-        !chosen.all (ids.contains ·) then
-      throw s!"Choose {n} to sacrifice, or decline"
-    for id in chosen do
-      let some o := g.findObject? id | throw "no such object"
-      if !o.isOnBattlefield || !g.controlledBy o p then
-        throw s!"Can't sacrifice {g.name o}"
-    let preBf := g.battlefield
-    let g := g.withBatch none fun g =>
-      g.sacrificePermanentsLoop (chosen.map ((p, ·))) (preBattlefield := some preBf)
-    return g.finishResolutionChoice
-  | .maySacrificeThese _ _, .decline =>
-    return g.finishResolutionChoice
-  | .maySacrificeThese n _, _ => throw s!"Choose {n} to sacrifice, or decline"
   | .mayPaySymbolsThen symbols next sourceId, .accept =>
     let cost : ManaCost := { symbols := symbols }
     if !(g.player p).manaPool.canPay cost then
@@ -1932,23 +1901,6 @@ def answerResolutionChoice (g : Game) (p : PlayerId) (answer : ChoiceAnswer) : E
     | none =>
       return (g.destroyCreaturesByManaParity sourceId (m == 0)).finishResolutionChoice
   | .oddOrEvenDestroy _, _ => throw "Choose even (0) or odd (1)"
-  | .visionQuestZones lib gy x, .accept =>
-    if lib.isEmpty && gy.isEmpty && (g.player p).library.isEmpty then
-      return (g.finishVisionQuest p none x true).finishResolutionChoice
-    else
-      return g.change (.pending (.resolutionChoice p (.visionQuestPick (lib ++ gy) x true)))
-  | .visionQuestZones _ gy x, .decline =>
-    if gy.isEmpty then
-      return (g.logMsg s!"{(g.player p).name} finds no artifact creature card").finishResolutionChoice
-    else
-      return g.change (.pending (.resolutionChoice p (.visionQuestPick gy x false)))
-  | .visionQuestZones .., _ => throw "Search your library as well (accept), or only your graveyard (decline)"
-  | .visionQuestPick ids x shuffle, .objects #[id] =>
-    if !ids.contains id then throw "That card can't be found"
-    return (g.finishVisionQuest p (some id) x shuffle).finishResolutionChoice
-  | .visionQuestPick _ x shuffle, .decline =>
-    return (g.finishVisionQuest p none x shuffle).finishResolutionChoice
-  | .visionQuestPick .., _ => throw "Choose an artifact creature, or decline to find nothing"
   | .kingpinMayPay2Life, .accept =>
     let g ← g.payLifeCost p 2 (forObject := resolvingForObj)
     return ((g.createEffect (.assignCombatDamageEqualToughnessUntilEot p))
@@ -2176,7 +2128,8 @@ def answerResolutionChoice (g : Game) (p : PlayerId) (answer : ChoiceAnswer) : E
       return (g.change (.pending (.resolutionChoice p (.searchLibrary eligible count dest after kind)))).logMsg
         s!"{(g.player p).name} searches for {kind}"
   | .maySearchLibrary eligible count dest after kind, .decline =>
-    if dest == .battlefieldFromHandOrLibrary then
+    match dest with
+    | .battlefieldFromHandOrLibrary =>
       let handEligible := eligible.filter (fun id => (g.findObject? id).any (·.zone == .hand p))
       if handEligible.isEmpty then
         return (g.logMsg s!"{(g.player p).name} doesn't search their library").finishResolutionChoice
@@ -2184,7 +2137,15 @@ def answerResolutionChoice (g : Game) (p : PlayerId) (answer : ChoiceAnswer) : E
         return (g.change (.pending (.resolutionChoice p
             (.searchLibrary handEligible count .battlefieldFromHandOnly after kind)))).logMsg
           s!"{(g.player p).name} searches their hand for {kind}"
-    else
+    | .battlefieldFromGraveyardOrLibrary extraCounters =>
+      let gyEligible := eligible.filter (fun id => (g.findObject? id).any (·.zone == .graveyard p))
+      if gyEligible.isEmpty then
+        return (g.logMsg s!"{(g.player p).name} finds no {searchNoun kind}").finishResolutionChoice
+      else
+        return (g.change (.pending (.resolutionChoice p
+            (.searchLibrary gyEligible count (.battlefieldFromGraveyardOnly extraCounters) after kind)))).logMsg
+          s!"{(g.player p).name} searches their graveyard for {kind}"
+    | _ =>
       return (g.logMsg s!"{(g.player p).name} doesn't search their library").finishResolutionChoice
   | .maySearchLibrary .., _ => throw "Search (accept), or decline"
   | .searchLibrary eligible count dest after kind, .objects ids =>
@@ -2507,7 +2468,6 @@ def defaultChoiceAction (g : Game) (p : PlayerId) (choice : ResolutionChoice) : 
   | .mayPutMilledPermanent ids _ =>
     let valid := ids.filter fun id => (g.findObject? id).any (fun o => isPublicZone o.zone)
     if valid.isEmpty then .decline else .choosePermanents (valid.extract 0 1)
-  | .mayThen .. => .accept
   | .mayPayThen n .. =>
     if (g.player p).manaPool.canPay (ManaCost.ofGeneric n) then .accept else .decline
   | .mayDiscardThen .. => .decline
@@ -2557,9 +2517,6 @@ def defaultChoiceAction (g : Game) (p : PlayerId) (choice : ResolutionChoice) : 
   | .sacrificeCreatureEach .. =>
     let cands := (g.creaturesControlledBy p).map (·.id)
     if cands.isEmpty then .decline else .choosePermanents (cands.extract 0 1)
-  | .discardTwo .. =>
-    let hand := g.discardableHandIds p
-    if hand.size < 2 then .decline else .choosePermanents (hand.extract 0 2)
   | .mayMoveAllCounters .. => .accept
   | .crew _ vehicleId n =>
     let tapSrc := g.proposedSpell.any (·.tapSource)
@@ -2633,7 +2590,6 @@ def defaultChoiceAction (g : Game) (p : PlayerId) (choice : ResolutionChoice) : 
     if types.isEmpty then .decline else .chooseMode 0
   | .maySacrificeAnotherCreatureForPower _ => .decline
   | .maySacrificeAnotherForDrawTreasure _ => .decline
-  | .maySacrificeThese _ _ => .decline
   | .mayPaySymbolsThen symbols .. =>
     if (g.player p).manaPool.canPay { symbols := symbols } then .accept else .decline
   | .attachAnyEquipment hostId eligible =>
@@ -2773,11 +2729,6 @@ def defaultChoiceAction (g : Game) (p : PlayerId) (choice : ResolutionChoice) : 
   | .mayDrawThenEachOpponentDraws _ => .decline
   | .mayPutHeroFromHandOrDraw _ => .decline
   | .oddOrEvenDestroy _ => .chooseMode 0
-  | .visionQuestZones lib _ _ => if lib.isEmpty then .decline else .accept
-  | .visionQuestPick ids _ _ =>
-    match ids[0]? with
-    | some id => .choosePermanents #[id]
-    | none => .decline
   | .kingpinMayPay2Life => .decline
   | .daredevilMayExile _ => .decline
   | .exploreMayGraveyard _ => .decline
@@ -2953,11 +2904,18 @@ def defaultChoiceAction (g : Game) (p : PlayerId) (choice : ResolutionChoice) : 
       | some id => .cast id
       | none => .decline
   | .maySearchLibrary eligible _ dest .. =>
-    if dest == .battlefieldFromHandOrLibrary &&
-        eligible.any (fun id => (g.findObject? id).any (·.zone == .hand p)) then
-      .decline
-    else if eligible.isEmpty then .decline
-    else .accept
+    match dest with
+    | .battlefieldFromHandOrLibrary =>
+      if eligible.any (fun id => (g.findObject? id).any (·.zone == .hand p)) || eligible.isEmpty then
+        .decline
+      else .accept
+    | .battlefieldFromGraveyardOrLibrary _ =>
+      if eligible.any (fun id => (g.findObject? id).any (·.zone == .graveyard p)) || eligible.isEmpty then
+        .decline
+      else .accept
+    | _ =>
+      if eligible.isEmpty then .decline
+      else .accept
   | .searchLibrary eligible count dest .. =>
     if eligible.isEmpty then .decline
     else if dest == .handDistinctNames then

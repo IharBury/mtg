@@ -346,7 +346,7 @@ private def equipDef16 : CardDef := {
   let impPermId := (gPP2.battlefield.filter (·.name == "Phase16 Impending Bear"))[0]!.id
   let wasCreatureAtZero : Bool := gPP2.isCreature (gPP2.object! impPermId)
   let gPP3 : Game := gPP2.withResolvingContext none opp fun g =>
-    g.addIndestructibleCounter (g.object! hostId) 1 (cause := some (.oneShotEffect none none (some opp)))
+    g.addCounters (g.object! hostId) .indestructible 1 (cause := some (.oneShotEffect none none (some opp)))
   let gPP4 : Game := gPP3.addCounters (gPP3.object! impPermId) .time 1 (cause := some testCause)
   let gPP5 : Game := gPP4.createEffect
     (.replacement { id := { kind := .multiplyCountersPut, object := some hostId },
@@ -354,7 +354,7 @@ private def equipDef16 : CardDef := {
     (cause := some testCause)
   let evBeforeZero := gPP5.events.size
   let logBeforeZero := gPP5.log.size
-  let gPP6 : Game := gPP5.addLifelinkCounter (gPP5.object! hostId) 1 (cause := some testCause)
+  let gPP6 : Game := gPP5.addCounters (gPP5.object! hostId) .lifelink 1 (cause := some testCause)
   let pumpsSubOk : Bool :=
     mustHold "3d.wasCrea" wasCreatureAtZero &&
     mustHold "3d.notCrea" (!gPP4.isCreature (gPP4.object! impPermId)) &&
@@ -681,9 +681,9 @@ private def equipDef16 : CardDef := {
     (after := some { id := some ⟨205⟩, owner := me, zone := .graveyard me, types := #[.creature], token := true })
     (cause := testCause)
   let gyTriggerOk : Bool :=
-    !animArtMoved.matchesTriggerPattern me none .creatureCardPutIntoYourGy &&
-    impCreaMoved.matchesTriggerPattern me none .creatureCardPutIntoYourGy &&
-    !tokCreaMoved.matchesTriggerPattern me none .creatureCardPutIntoYourGy
+    !eventMatchesViaCore miniAfterDraw animArtMoved me none .creatureCardPutIntoYourGy &&
+    eventMatchesViaCore miniAfterDraw impCreaMoved me none .creatureCardPutIntoYourGy &&
+    !eventMatchesViaCore miniAfterDraw tokCreaMoved me none .creatureCardPutIntoYourGy
 
   let gM0 : Game := quiet miniAfterDraw
   let lib0 := (gM0.player me).library
@@ -783,16 +783,16 @@ private def equipDef16 : CardDef := {
       (gOwn2.events.extract preConcedeIdx gOwn2.events.size).filter (fun e =>
         e.change == .engine .clearProposalCheckpoint) |>.size
     let cpLeaveOk := unrelatedCpKept && gOwn2.proposalCheckpoint.isNone && clearCpCount == 1
-    -- 9e. `.discardTwo`: an opponent leaving the game before discarding (CR 800.4) does NOT increment `draws`!
-    let gD0 := (insertObject (insertObject g3 bear p2 (.hand p2)) bear p2 (.hand p2)).continueDiscardTwo p0 #[p1, p2] 0
+    -- 9e. Garruk `−3` (`garrukDiscardTwoEffect`): an opponent leaving the game before discarding (CR 800.4) does NOT draw a card!
+    let gD0 := (insertObject (insertObject g3 bear p2 (.hand p2)) bear p2 (.hand p2)).applyEffect p0 garrukDiscardTwoEffect #[]
     let p0HandBefore := (gD0.player p0).hand.size
     let gD1 := gD0.concede p1
     let p2Bears := ((gD1.player p2).hand.filter (fun id => (gD1.object! id).name == bear.name)).extract 0 2
-    let gD2 := mustApply gD1 p2 (.choosePermanents p2Bears)
-    let gDLast0 := g3.change (.pending (.resolutionChoice p1 (.discardTwo p0 #[] 1)))
-    let gDLast1 := gDLast0.concede p1
+    let gD2 := mustApply (mustApply gD1 p2 (.discard p2Bears[0]!)) p2 (.discard p2Bears[1]!)
+    let gDLast0 := (emptyHand g3 p1).applyEffect p0 garrukDiscardTwoEffect #[]
+    let gDLast1 := gDLast0.concede p2
     let discardTwoLeaveOk :=
-      gD1.pending == .resolutionChoice p2 (.discardTwo p0 #[] 0) &&
+      (match gD1.pending with | .chooseDiscardCard q _ => q == p2 | _ => false) &&
       (gD2.player p0).hand.size == p0HandBefore &&
       (gDLast1.player p0).hand.size == (g3.player p0).hand.size + 1 &&
       [gD1, gD2, gDLast1].all (fun g => Game.replayEvents g.events == g && allRulesEventsClassified g)
@@ -1909,7 +1909,7 @@ private def mkThreePlayer18 (_seed : UInt64 := 0) : Game := miniThreePlayer
 
   -- 1b. 0-event pause replay parity (`withBatch` pausing on `chooseReplacement` before recording any `RulesEvent`):
   let idDrawA : ReplacementId := { kind := .drawTwoExceptFirstDrawStep, object := some bId }
-  let idDrawB : ReplacementId := { kind := .drawThreeExceptFirstDrawStep, object := some hId }
+  let idDrawB : ReplacementId := { kind := .replaceDraw, object := some hId }
   let gDr0 : Game :=
     (g0.createEffect
       (.replacement { id := idDrawA, source := some bId, controller := some me, affectedPlayer := me,
@@ -2370,7 +2370,10 @@ private def mkThreePlayer18 (_seed : UInt64 := 0) : Game := miniThreePlayer
   let origBear := (gCp0.battlefield.filter (·.name == bear.name))[0]!.id
   let tmplId := (gCp0.battlefield.filter (·.name == "Phase18 Legendary Template"))[0]!.id
   let gCp1 : Game := gCp0.withBatch (some testCause) fun g =>
-    g.becomeCopyOf (g.object! origBear) (g.object! tmplId)
+    g.applyUnified me
+      { targets := { slots := #[{ domain := .object .battlefield .anyObject }, { domain := .object .battlefield .anyObject }] }
+        body := .installEffect (.applyContinuous .indefinite (.target 0) (.becomeCopyOf (.target 1) #[])) }
+      #[.permanent origBear, .permanent tmplId]
   let gCpStack : Game := gCp1.putTriggeredAbilityOnStack me (gCp1.object! origBear) selfCopyAb "enter" (eventCause := some testCause)
   let (gCpGone, _) := gCpStack.move origBear (.graveyard me) none (verb := some .destroy) (cause := some testCause)
   let gCpRes : Game := gCpGone.resolveTop
@@ -2504,8 +2507,13 @@ private def mkThreePlayer18 (_seed : UInt64 := 0) : Game := miniThreePlayer
     (gAuFizzled.events.extract preAuRes gAuFizzled.events.size).any (fun e =>
       match e.change with | .rules (.stackObject (.removedOnResolution ..)) => true | _ => false)
 
-  -- 7a2. CR 303.4f/g: `createPermanentCopyTokens` on an Aura template when NO creature is on `.battlefield` creates 0 tokens!
-  let gAuTokEmpty : Game := miniAfterDraw.createPermanentCopyTokens me aura18Def 2 (cause := some testCause)
+  -- 7a2. CR 303.4f/g: unified copy-token creation on an Aura template when NO creature is on `.battlefield` creates 0 tokens!
+  let copyTwoHasteSac : Effect := {
+    body := .create (.tokens .you (.const 2)
+      (.copyOf (.inZones (.graveyardOf .you) .anyObject) #[])
+      { grantKeywordsUntilEot := #[Keyword.haste], delayedAction? := some .sacrificeAtEndStep })
+  }
+  let gAuTokEmpty : Game := (insertObject miniAfterDraw aura18Def me (.graveyard me)).applyUnified me copyTwoHasteSac #[]
   let auraTokenNoHostOk : Bool :=
     !(gAuTokEmpty.permanentsOf me).any (·.name == "Phase18 Aura")
 
@@ -2520,7 +2528,7 @@ private def mkThreePlayer18 (_seed : UInt64 := 0) : Game := miniThreePlayer
   let tokenCopyNoReturnOk : Bool :=
     !(gTkChecked.permanentsOf me).any (·.name == bear.name)
 
-  -- 7c. Two-pass `createPermanentCopyTokens` (`remaining == 2`): both tokens enter in the same batch before Pass 2 haste + delayed sacrifice,
+  -- 7c. Unified two-copy token creation (`count == 2`): both tokens enter in the same batch before haste + delayed sacrifice,
   --     and temporary `ContinuationFrame` is popped cleanly!
   let anotherEntersWatcherDef : CardDef := {
     hero with
@@ -2530,9 +2538,10 @@ private def mkThreePlayer18 (_seed : UInt64 := 0) : Game := miniThreePlayer
         { body := Instruction.gainLifeFixed 1 }
     ]
   }
-  let preContSize := miniAfterDraw.continuations.size
-  let preCpBatchIdx := miniAfterDraw.events.size
-  let gTwoPass : Game := miniAfterDraw.createPermanentCopyTokens me anotherEntersWatcherDef 2 (cause := some testCause)
+  let gTwoBase := insertObject miniAfterDraw anotherEntersWatcherDef me (.graveyard me)
+  let preContSize := gTwoBase.continuations.size
+  let preCpBatchIdx := gTwoBase.events.size
+  let gTwoPass : Game := gTwoBase.applyUnified me copyTwoHasteSac #[]
   let createdBatches := (gTwoPass.events.extract preCpBatchIdx gTwoPass.events.size).filterMap fun e =>
     match e.change with
     | .rules (.zone (.created ..)) => e.batch
@@ -3703,7 +3712,7 @@ private def mkTwoHeadedGiant20 (_seed : UInt64 := 0) : Game := miniTwoHeadedGian
   let gFh0 : Game := addPermanent (addPermanent miniAfterDraw { bear with name := "Phase20 Hunter" } me me) hero opp20 opp20
   let hunterId := (gFh0.battlefield.filter (·.name == "Phase20 Hunter"))[0]!.id
   let huntedObj := (gFh0.battlefield.filter (·.name == hero.name))[0]!
-  let gFh1 : Game := gFh0.exileForLeaveTrigger (some hunterId) huntedObj (cause := some testCause)
+  let gFh1 : Game := gFh0.exileSearchedLinked me huntedObj.id (some hunterId) (cause := some testCause)
   let (gFhDead, _) := gFh1.move hunterId (.graveyard me) none (verb := some .destroy) (cause := some testCause)
   let gFhReturned : Game :=
     gFhDead.withResolvingContext (some hunterId) me fun g =>

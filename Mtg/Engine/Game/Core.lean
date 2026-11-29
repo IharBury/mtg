@@ -1052,11 +1052,6 @@ def followMovedToZone? (g : Game) (id : ObjectId) (expectedZone : Zone → Bool)
       else (g.objects.find? (·.id == afterId)).filter (·.zone == toZone)
     | none => none
 
-/-- Resolve `id` on the battlefield when it is still a battlefield permanent
-(CR 400.7 / 608.2h). -/
-def followToBattlefield? (g : Game) (id : ObjectId) : Option GameObject :=
-  (g.findObject? id).filter (·.isOnBattlefield)
-
 /-- Like `followMovedToZone?`, also returning the `fromZone` recorded on `id`'s
 immediate `ZoneEvent.moved` (or `o.zone` when `id` itself is in `expectedZone`). -/
 def followMovedWithOrigin? (g : Game) (id : ObjectId) (expectedZone : Zone → Bool) :
@@ -1374,11 +1369,6 @@ def formatWinMessage (g : Game) (winners : Array PlayerId) : String :=
 /-- Living opponents of `p` (CR 102.2 / 810). -/
 def livingOpponents (g : Game) (p : PlayerId) : Array Player :=
   g.livingPlayers.filter (fun pl => pl.id != p && !g.areTeammates p pl.id)
-
-/-- True when any living opponent of `p` (or that opponent's Two-Headed Giant
-team, CR 810.10a,d) has at least `n` poison counters. -/
-def opponentPoisonedAtLeast (g : Game) (p : PlayerId) (n : Nat) : Bool :=
-  (g.livingOpponents p).any (fun opp => g.teamPoison opp.id ≥ n)
 
 def battlefield (g : Game) : Array GameObject :=
   g.objects.filter GameObject.isOnBattlefield
@@ -2296,7 +2286,6 @@ private def resolutionChoiceAnyObjId (fc : ResolutionChoice) (pred : ObjectId �
   | .mayPutMilledPermanent ids _
   | .castCopiesFree ids _ _
   | .sacrificeCreatureEach _ _ ids
-  | .maySacrificeThese _ ids
   | .sacrificeLeastPower ids
   | .sacrificeNontokenEach _ ids
   | .orderLibraryBottom ids
@@ -2306,13 +2295,11 @@ private def resolutionChoiceAnyObjId (fc : ResolutionChoice) (pred : ObjectId �
   | .mayCastUpToFromExile ids _
   | .hydeRemoveCounter ids
   | .mayPutHeroFromHandOrDraw ids
-  | .visionQuestPick ids _ _
   | .newTargetsForCopies ids
   | .riddlesSplit ids
   | .worldsPutCreatures ids
   | .mayBeginOnBattlefield ids => checkValidObjIds pred ids
   | .mayCastSuspended id => checkValidObjId pred id
-  | .mayThen _ sid
   | .mayPayThen _ _ sid
   | .mayDiscardThen _ sid
   | .discardThenStun _ sid
@@ -2331,14 +2318,12 @@ private def resolutionChoiceAnyObjId (fc : ResolutionChoice) (pred : ObjectId �
   | .discardThen _ sid cid => checkValidOptObjId pred sid || checkValidOptObjId pred cid
   | .stackTriggerUnusedMode oid sid _ _ =>
     checkValidObjId pred oid || checkValidOptObjId pred sid
-  | .discardTwo _ _ _ chosen => chosen.any (fun (_, ids) => checkValidObjIds pred ids)
   | .mayMoveAllCounters fid tid
   | .crew fid tid _
   | .zemoBoastExile fid tid => checkValidObjId pred fid || checkValidObjId pred tid
   | .attachAnyEquipment hid elig => checkValidObjId pred hid || checkValidObjIds pred elig
   | .mayRevealToHand l e _
   | .nickFuryPut l e
-  | .visionQuestZones l e _
   | .riddlesChoosePile _ l e
   | .revealPutCreatures l e _ => checkValidObjIds pred l || checkValidObjIds pred e
   | .nickFuryMayTransform id os
@@ -2417,7 +2402,6 @@ private def postStepAnyObjId (st : PostStep) (pred : ObjectId → Bool)
   | .enteredBattlefieldSilent id _
   | .returnedBattlefieldEndStep id _
   | .returnedToBattlefield id _
-  | .putOntoBattlefieldHasteAtFour _ id _ _
   | .addPlusOnesToSource id _
   | .logPutsIntoHand _ id _
   | .logInfluenceThenScryTwo id _
@@ -2435,10 +2419,8 @@ private def postStepAnyObjId (st : PostStep) (pred : ObjectId → Bool)
   | .drawOneThenPlusOnesForDiscards _ sid
   | .addPlusOnesForLoggedDiscards _ sid
   | .queueTapAndStunReflexive _ _ sid
-  | .sheHulkAfterDamage _ _ sid
-  | .incrementPlanSource _ sid => checkValidOptObjId pred sid
+  | .sheHulkAfterDamage _ _ sid => checkValidOptObjId pred sid
   | .conniveTricksterTarget _ s1 s2 => checkValidOptObjId pred s1 || checkValidOptObjId pred s2
-  | .continueDiscardTwo _ _ _ chosen => chosen.any (fun (_, ids) => checkValidObjIds pred ids)
   | .enteredBattlefieldPutRestBottomRandom _ cid rest c
   | .nickFuryMayTransformOrBottom _ cid rest c =>
     checkValidObjId pred cid || checkValidObjIds pred rest ||
@@ -2448,8 +2430,7 @@ private def postStepAnyObjId (st : PostStep) (pred : ObjectId → Bool)
       c.any (eventCauseAnyObjId · pred prospectivePred etbCostProspective?)
   | .hawkeyeArrows _ _ tgts _ sid =>
     tgts.any (targetAnyObjId pred) || checkValidOptObjId pred sid
-  | .dealDamageToEachOpponent _ _ sid c _
-  | .dealDamageToEachNonSubtypeAndOpponents _ _ _ sid c =>
+  | .dealDamageToEachOpponent _ _ sid c _ =>
     checkValidOptObjId pred sid || c.any (eventCauseAnyObjId · pred prospectivePred etbCostProspective?)
   | .revealPutCreaturesStep _ r p e c _ =>
     checkValidObjIds pred r || checkValidObjIds pred p ||
@@ -2471,15 +2452,13 @@ private def postStepAnyObjId (st : PostStep) (pred : ObjectId → Bool)
   | .discardMultiHandIdsLoop rem _ c _ =>
     rem.any (fun (_, id) => checkValidObjId pred id) ||
       c.any (eventCauseAnyObjId · pred prospectivePred etbCostProspective?)
-  | .continueOpeningBegin ids
-  | .offerMayCastUpToFromExile _ ids _ => checkValidObjIds pred ids
+  | .continueOpeningBegin ids => checkValidObjIds pred ids
   | .exileFromRevealedHandAfterMove _ _ eid _ sid
   | .topOrBottomDamageFollowup eid _ _ _ _ sid =>
     checkValidObjId pred eid || checkValidOptObjId pred sid
   | .resumeProposalCostAfterLeave _ savedP =>
     pendingAnyObjId savedP pred prospectivePred etbCostProspective?
   | .runAfterRandom ar => afterRandomAnyObjId ar pred
-  | .grantLifelinkUntilEot id c
   | .grantAdventureExilePermission _ id c
   | .grantPlayUntilEndOfNextTurn _ id c =>
     checkValidObjId pred id || c.any (eventCauseAnyObjId · pred prospectivePred etbCostProspective?)
@@ -2499,15 +2478,10 @@ private def postStepAnyObjId (st : PostStep) (pred : ObjectId → Bool)
     checkValidObjIds pred rem || c.any (eventCauseAnyObjId · pred prospectivePred etbCostProspective?) ||
       checkValidOptObjId pred pf
   | .finishExileUntilSourceLeaves sid fid
-  | .finishExileForLeaveTrigger sid fid
   | .recordCostSacrificedPower sid fid _ =>
     checkValidOptObjId pred sid || checkValidObjId pred fid
-  | .exileTopForPlayLoop _ _ _ _ c pf _
-  | .exileTopPlayIfYouControlSubtypeLoop _ _ _ c pf _ =>
+  | .exileTopForPlayLoop _ _ _ _ c pf _ =>
     c.any (eventCauseAnyObjId · pred prospectivePred etbCostProspective?) || checkValidOptObjId pred pf
-  | .exileTopMayCastUpToLoop _ _ _ _ c ex pf _ =>
-    c.any (eventCauseAnyObjId · pred prospectivePred etbCostProspective?) || checkValidObjIds pred ex ||
-      checkValidOptObjId pred pf
   | .resolveCascadeLoop _ _ c ex pf _ =>
     eventCauseAnyObjId c pred prospectivePred etbCostProspective? || checkValidObjIds pred ex ||
       checkValidOptObjId pred pf
@@ -2525,8 +2499,6 @@ private def postStepAnyObjId (st : PostStep) (pred : ObjectId → Bool)
   | .moveIdsInOrderLoop ids _ _ c _ pm _ =>
     checkValidObjIds pred ids || c.any (eventCauseAnyObjId · pred prospectivePred etbCostProspective?) ||
       pm.any (fun (id, _) => checkValidObjId pred id)
-  | .dealDamageLoseIndestructibleExileTo tid _ src =>
-    checkValidObjId pred tid || eventObjAnyObjId pred src
   | .movePublicCardsToHandLoop _ rem _ _ c pc _ _ =>
     checkValidObjIds pred rem || c.any (eventCauseAnyObjId · pred prospectivePred etbCostProspective?) ||
       pc.any (fun (id, _) => checkValidObjId pred id)
@@ -2578,7 +2550,6 @@ private partial def pendingReplacementAnyObjId (pr : PendingReplacement)
   | .createTreasureTokens _ _ _ c
   | .draw _ _ c
   | .copyNontokenCreatures _ _ c
-  | .copyPermanentTokens _ _ _ c _ _
   | .setLife _ _ _ c
   | .loseLifeAfterDraw _ _ c => c.any (eventCauseAnyObjId · pred prospectivePred etbCostProspective?)
   | .addPlusOnePlusOneTo tid _ _ _ c
@@ -2588,7 +2559,6 @@ private partial def pendingReplacementAnyObjId (pr : PendingReplacement)
   | .untapPermanent tid _ _ c _
   | .addLoreCounters tid _ c
   | .finishPlaceSearched _ tid _ _ c
-  | .addFinalityTo tid _ _ _ c
   | .counterStackSpell tid _ _ _ c _ _ =>
     checkValidObjId pred tid || c.any (eventCauseAnyObjId · pred prospectivePred etbCostProspective?)
   | .destroyPermanent tid c pb _ _ =>
@@ -2649,12 +2619,10 @@ private partial def pendingReplacementAnyObjId (pr : PendingReplacement)
       checkValidObjIds pred cop || checkValidObjIds pred ia ||
       (ie ++ ica).any (fun (a, b) => checkValidObjId pred a || checkValidObjId pred b) ||
       lg.any (fun (_, _, ids) => checkValidObjIds pred ids)
-  | .finishDealDamageLoseIndestructibleExile tid _ _ c
   | .finishProliferateEachKind _ tid _ _ c =>
     checkValidObjId pred tid || eventCauseAnyObjId c pred prospectivePred etbCostProspective?
   | .untapStepPermanents ids _
-  | .addLoreAfterDrawStep ids
-  | .continueConnives _ ids => checkValidObjIds pred ids
+  | .addLoreAfterDrawStep ids => checkValidObjIds pred ids
   | .restorePending p _ _ _ _ => pendingAnyObjId p pred prospectivePred etbCostProspective?
   | .restorePausedBatch _ _ _ c objs pls effs pend stk _ qle =>
     c.any (eventCauseAnyObjId · pred prospectivePred etbCostProspective?) || objs.any (gameObjAnyObjId pred) ||
@@ -2689,7 +2657,7 @@ private partial def pendingReplacementAnyObjId (pr : PendingReplacement)
   | .finishAmassOn _ aid _ _ att _ c =>
     checkValidObjId pred aid || checkValidOptObjId pred att ||
       c.any (eventCauseAnyObjId · pred prospectivePred etbCostProspective?)
-  | .placeSearchedBatch _ rem _ c ent pb _ =>
+  | .placeSearchedBatch _ rem _ c ent pb _ _ =>
     checkValidObjIds pred rem || c.any (eventCauseAnyObjId · pred prospectivePred etbCostProspective?) ||
       ent.any (fun (id, _) => checkValidObjId pred id) ||
       pb.any (·.any (gameObjAnyObjId pred))
@@ -2720,9 +2688,6 @@ private partial def pendingReplacementAnyObjId (pr : PendingReplacement)
     interpStateAnyObjId st pred prospectivePred etbCostProspective?
   | .empowerJace _ _ _ tid c =>
     checkValidOptObjId pred tid || c.any (eventCauseAnyObjId · pred prospectivePred etbCostProspective?)
-  | .dealDamageToEachCreatureMatching rem _ _ _ _ src c _ _ =>
-    checkValidObjIds pred rem || src.any (eventObjAnyObjId pred) ||
-      c.any (eventCauseAnyObjId · pred prospectivePred etbCostProspective?)
   | .destroyPermanentsLoop r a _ _ _ pb c _ =>
     checkValidObjIds pred r || checkValidObjIds pred a ||
       pb.any (·.any (gameObjAnyObjId pred)) || c.any (eventCauseAnyObjId · pred prospectivePred etbCostProspective?)
@@ -2739,9 +2704,6 @@ private partial def pendingReplacementAnyObjId (pr : PendingReplacement)
   | .finishLinkedExileMove r pb pl e _ =>
     checkValidObjIds pred r || pb.any (·.any (gameObjAnyObjId pred)) ||
       pl.any (fun (id, _) => checkValidObjId pred id) || checkValidObjIds pred e
-  | .exilePermanentsLoop r _ c lc _ =>
-    checkValidObjIds pred r || c.any (eventCauseAnyObjId · pred prospectivePred etbCostProspective?) ||
-      lc.any (fun (id, _) => checkValidObjId pred id)
   | .flickerLoop r ex ent _ _ _ _ _ c pb _ _ =>
     checkValidObjIds pred r || checkValidObjIds pred ex || checkValidObjIds pred ent ||
       c.any (eventCauseAnyObjId · pred prospectivePred etbCostProspective?) || pb.any (·.any (gameObjAnyObjId pred))
@@ -5108,12 +5070,6 @@ def cardsInHandPowerUntilEot (g : Game) (o : GameObject) : Bool :=
       id == o.id && g.durationActive d
     | _ => false
 
-def commandEffectUntilTurnOf (g : Game) (o : GameObject) : Option PlayerId :=
-  g.activeEffects.foldl (fun acc (_, s) =>
-    match s with
-    | .gameRule (.commandEmblem id) (.untilNextTurnOf p) => if id == o.id then some p else acc
-    | _ => acc) none
-
 def controlUntilEot (g : Game) (o : GameObject) : Bool :=
   let applied := g.appliedControlEffectIds o
   g.activeEffects.any fun (eid, s) =>
@@ -5213,14 +5169,6 @@ deriving Inhabited
 @[inline] def TextChange.applyStaticAbility (tcs : Array TextChange) (ab : StaticAbility) : StaticAbility :=
   HasTextChange.applyTextChanges tcs ab
 
-/-- Apply Layer 3 text changes to a `TriggerPattern` (CR 612.2 / 613.1c). -/
-@[inline] def TextChange.applyTriggerPattern (tcs : Array TextChange) (p : TriggerPattern) : TriggerPattern :=
-  HasTextChange.applyTextChanges tcs p
-
-/-- Apply Layer 3 text changes to a `TargetSpec` (CR 612.2 / 613.1c). -/
-@[inline] def TextChange.applyTargetSpec (tcs : Array TextChange) (ts : TargetSpec) : TargetSpec :=
-  HasTextChange.applyTextChanges tcs ts
-
 /-- Apply Layer 3 text changes to a one-shot `Effect` (CR 612.2 / 613.1c). -/
 @[inline] def TextChange.applyEffect (tcs : Array TextChange) (e : Effect) : Effect :=
   HasTextChange.applyTextChanges tcs e
@@ -5297,16 +5245,6 @@ def evalLayer3 (g : Game) (o : GameObject) : Array TextChange :=
           cur := cur.push chosen.tc
           rem := rem.filter (fun e => e.idx != chosen.idx)
         return cur
-
-/-- Apply Layer 3 text changes to an `AdditionalCostSpec` (CR 612.2 / 613.1c). -/
-@[inline] def TextChange.applyAdditionalCost (tcs : Array TextChange)
-    (ac : AdditionalCostSpec) : AdditionalCostSpec :=
-  HasTextChange.applyTextChanges tcs ac
-
-/-- Apply Layer 3 text changes to a `SpellAbility` (CR 612.2 / 613.1c). -/
-@[inline] def TextChange.applySpellAbility (tcs : Array TextChange)
-    (sa : SpellAbility) : SpellAbility :=
-  HasTextChange.applyTextChanges tcs sa
 
 /-- Additional casting costs on `face` after Layer 3 text-changing effects on `o`
 (CR 118.8 / 612 / 613.1c). -/
@@ -6124,14 +6062,6 @@ def loggedCreatureSpells (g : Game) (p : PlayerId) : Nat :=
 def loggedNoncreatureSpells (g : Game) (p : PlayerId) : Nat :=
   GameEvent.noncreatureSpells g.events g.turnNumber p
 
-/-- Creatures `p` has attacked with this turn. -/
-def loggedAttacks (g : Game) (p : PlayerId) : Nat :=
-  GameEvent.attacks g.events g.turnNumber p
-
-/-- Cards milled from `p`'s library this turn. -/
-def loggedMilled (g : Game) (p : PlayerId) : Nat :=
-  GameEvent.milled g.events g.turnNumber p
-
 /-- `p` has scried at least one card this turn. Scry 0 does not count. -/
 def loggedScried (g : Game) (p : PlayerId) : Bool :=
   GameEvent.scried g.events g.turnNumber p
@@ -6144,14 +6074,6 @@ def loggedSurveilled (g : Game) (p : PlayerId) : Bool :=
 def loggedArtifactEntered (g : Game) (p : PlayerId) : Bool :=
   GameEvent.artifactEntered g.events g.turnNumber p
 
-/-- `p` has attacked with a permanent of `subtype` this turn. -/
-def loggedAttackedWithSubtype (g : Game) (p : PlayerId) (subtype : CardSubtype) : Bool :=
-  GameEvent.attackedWithSubtype g.events g.turnNumber p subtype
-
-/-- A permanent of `subtype` has entered under `p`'s control this turn. -/
-def loggedSubtypeEntered (g : Game) (p : PlayerId) (subtype : CardSubtype) : Bool :=
-  GameEvent.subtypeEntered g.events g.turnNumber p subtype
-
 /-- `p` has activated a loyalty ability this turn. -/
 def loggedActivatedLoyalty (g : Game) (p : PlayerId) : Bool :=
   GameEvent.activatedLoyalty g.events g.turnNumber p
@@ -6159,10 +6081,6 @@ def loggedActivatedLoyalty (g : Game) (p : PlayerId) : Bool :=
 /-- `p` was dealt noncombat damage this turn. -/
 def loggedNoncombatDamage (g : Game) (p : PlayerId) : Bool :=
   GameEvent.dealtNoncombat g.events g.turnNumber p
-
-/-- `p` was dealt noncombat damage last turn. -/
-def loggedNoncombatDamageLastTurn (g : Game) (p : PlayerId) : Bool :=
-  g.turnNumber > 0 && GameEvent.dealtNoncombat g.events (g.turnNumber - 1) p
 
 /-- `id` entered the battlefield this turn. -/
 def loggedEntered (g : Game) (id : ObjectId) : Bool :=
@@ -6180,10 +6098,6 @@ def loggedCastManaValues (g : Game) (p : PlayerId) : Array Nat :=
 def loggedDiscards (g : Game) (p : PlayerId) : Nat :=
   GameEvent.discards g.events g.turnNumber p
 
-/-- Life `p` has lost this turn. -/
-def loggedLifeLost (g : Game) (p : PlayerId) : Nat :=
-  GameEvent.lifeLost g.events g.turnNumber p
-
 /-- Resolutions `p`'s counting ability has recorded this turn (optionally scoped to `sourceId` / `ability`). -/
 def loggedResolutions (g : Game) (p : PlayerId)
     (sourceId : Option ObjectId := none) (ability : Option TriggeredAbility := none) : Nat :=
@@ -6200,10 +6114,6 @@ def loggedSourceTriggeredThisTurn (g : Game) (sourceId : ObjectId) : Bool :=
 /-- Lands `p` has played this turn. -/
 def loggedLandsPlayed (g : Game) (p : PlayerId) : Nat :=
   GameEvent.landsPlayed g.events g.turnNumber p
-
-/-- Graveyard ids of creatures that died this turn. -/
-def loggedCreaturesToGraveyard (g : Game) : Array ObjectId :=
-  GameEvent.creaturesToGraveyard g.events g.turnNumber
 
 /-- Graveyard id of the most recent attacking creature that died. -/
 def loggedLastDiedAttacker (g : Game) : Option ObjectId :=
@@ -6406,18 +6316,6 @@ def dealtDamageThisTurn (g : Game) (id : ObjectId) : Bool :=
         pkts.any (fun pkt => pkt.amount > 0 && pkt.source.id == some id)
       | _ => false
 
-/-- True when `id` has dealt combat damage since it entered the battlefield. -/
-def dealtCombatDamage (g : Game) (id : ObjectId) : Bool :=
-  g.events.foldl (fun dealt e =>
-    match e.change with
-    | .rules (.zone (.moved _ after _ .battlefield ..)) =>
-      if after.id == some id then false else dealt
-    | .rules (.zone (.created obj _)) =>
-      if obj.zone == .battlefield && obj.id == some id then false else dealt
-    | .rules (.damage (.dealt pkts)) =>
-      dealt || pkts.any (fun pkt => pkt.combat && pkt.amount > 0 && pkt.source.id == some id)
-    | _ => dealt) false
-
 /-- Distinct players `id` dealt combat damage to this turn. -/
 def combatDamageToPlayers (g : Game) (id : ObjectId) : Array PlayerId :=
   g.events.foldl (fun acc e =>
@@ -6484,10 +6382,6 @@ def drewFromEmpty (g : Game) (p : PlayerId) : Bool :=
 def loreAmongSagas (g : Game) (p : PlayerId) : Nat :=
   (g.permanentsOf p).foldl (fun acc o =>
     if g.hasSubtype o .saga then acc + o.status.lore else acc) 0
-
-/-- Whether `p` controls a Jace planeswalker after Layer 4 (CR 613.1d). -/
-def controlsJacePlaneswalker (g : Game) (p : PlayerId) : Bool :=
-  (g.permanentsOf p).any (fun x => g.isPlaneswalker x && g.hasSubtype x .jace)
 
 /-- True when a grantor of hexproof or damage prevention is still on the
 battlefield. -/
@@ -12439,17 +12333,6 @@ def landHasLanternGrant (g : Game) (o : GameObject) : Bool :=
       false
     else (g.evalLayer6Fast o).lanternGrant
 
-/-- Whether `o` retains an active Emrakul `{T}: Add {C}{C}` grant in Layer 6. -/
-def hasActiveColorlessGrant (g : Game) (o : GameObject) : Bool :=
-  if !o.isOnBattlefield || o.isLkiSnapshot then false
-  else
-    let hasGrant := g.activeEffects.any fun (_, s) =>
-      match s with
-      | .permission _ (.colorlessGrant landId _) d => landId == o.id && g.durationActive d
-      | _ => false
-    if !hasGrant then false
-    else (g.evalLayer6Fast o).colorlessGrant
-
 /-- Whether `p` controls a permanent with storied in Layer 6. -/
 def controlsStoried (g : Game) (p : PlayerId) : Bool :=
   (g.permanentsOf p).any (fun o => g.hasStoried o)
@@ -12654,12 +12537,6 @@ def lastKnownPowerOf? (g : Game) (id : ObjectId) : Option Int :=
 def lastKnownToughnessOf? (g : Game) (id : ObjectId) : Option Int :=
   ((g.stack.find? (·.objectId == id)).bind (·.lastKnownToughness)).orElse
     (fun _ => (g.lastKnownBefore? id).bind (·.toughness))
-
-/-- Controller of `o`, or its last-known battlefield controller from `ZoneEvent.moved` (CR 113.7a / 608.2h). -/
-def lastControllerOf? (g : Game) (o : GameObject) : Option PlayerId :=
-  if o.zone == .battlefield then g.controllerOf o
-  else ((g.lastKnownBefore? o.id).bind (·.controller)).orElse (fun _ => o.controller)
-
 
 /-- Player who must declare blockers now. -/
 def currentBlockersPlayer (g : Game) : PlayerId :=
@@ -13047,11 +12924,6 @@ def otherCastManaValueThisTurn (g : Game) (p : PlayerId) : Nat :=
 def landsYouControl (g : Game) (p : PlayerId) : Nat :=
   (g.permanentsOf p).filter (g.isLand ·) |>.size
 
-/-- Whether `o` currently has a “P/T equal to lands you control” ability.
-This characteristic-defining ability functions in all zones (CR 208.2a / 604.3). -/
-def hasLandsYouControlPT (g : Game) (o : GameObject) : Bool :=
-  (g.staticAbilities o).any (· == StaticAbility.powerToughnessEqualLandsYouControl)
-
 /-- Number of card types among cards in all graveyards (Tarmogoyf). Card
 types, not cards, are counted, and supertypes are not card types (rulings
 797 / 800). -/
@@ -13065,11 +12937,6 @@ def graveyardCardTypeCount (g : Game) : Nat :=
       else acc
     | _ => acc) (#[] : Array CardType)
   types.size
-
-/-- Basic land types among lands `p` controls (domain; CR 305.6). -/
-def basicLandTypesAmong (g : Game) (p : PlayerId) : Nat :=
-  (#[CardSubtype.plains, .island, .swamp, .mountain, .forest].filter (fun t =>
-    (g.permanentsOf p).any (fun o => g.isLand o && g.hasSubtype o t))).size
 
 /-- Componentwise sum of two power/toughness bonuses. -/
 def addStats (a b : Int × Int) : Int × Int :=
@@ -13535,21 +13402,6 @@ def characteristicBasePower (g : Game) (o : GameObject) : Int :=
 /-- Characteristic toughness before pumps, counters, and attached bonuses. -/
 def characteristicBaseToughness (g : Game) (o : GameObject) : Int :=
   (g.characteristicBasePT o).2
-
-/-- Unified Layer 7c continuous P/T bonus on `o` from all stratified
-`StaticAbility.continuous _ _ (.modifyPT ...)` abilities across battlefield
-permanents (self, attached Auras/Equipment, allied lords, opponent debuffers)
-and command-zone emblems (CR 114.4 / 604.2 / 613.4c), plus Equipment hone
-counters and `.untilNextTurnOf` P/T-modifying effects. -/
-def staticContinuousPTBonus (g : Game) (o : GameObject) : Int × Int :=
-  if o.isLkiSnapshot then (0, 0)
-  else
-    let n : Int := (o.status.plusOnePlusOne : Int) - (o.status.minusOneMinusOne : Int)
-    let s0 := addStats (g.characteristicBasePTAux #[] o) (g.pumpOf o)
-    let s1 := addStats (addStats s0 (n, n)) (g.artifactCountPump o)
-    g.staticContinuousPTBonusAux #[] o s1
-
--- Layer 7d: P/T-switching effects (CR 613.4d / 613.7)
 
 def snapshotPT (g : Game) (o : GameObject) : Int × Int :=
   g.snapshotPTAux #[] o
@@ -14292,17 +14144,6 @@ def bestActivePlayPermission? (g : Game) (o : GameObject)
       match best? with
       | none => some perm
       | some b => if score perm >= score b then some perm else some b) none
-
-/-- Whether `p` currently controls a legendary creature. -/
-def controlsLegendaryCreature (g : Game) (p : PlayerId)
-    (ok : GameObject → Bool := fun _ => true) : Bool :=
-  (g.permanentsOf p).any (fun o =>
-    ok o && g.isCreature o && g.isLegendary o)
-
-/-- Whether `p` currently controls an Equipment. -/
-def controlsEquipment (g : Game) (p : PlayerId)
-    (ok : GameObject → Bool := fun _ => true) : Bool :=
-  (g.permanentsOf p).any (fun o => ok o && g.isEquipment o)
 
 /-- Intrinsic enters-tapped replacement check for whether `o` enters the battlefield
 tapped under `p`'s control (CR 614.1c / 614.12 / 616.1e; rulings 808 / 809). -/
@@ -15601,17 +15442,6 @@ def saveFromDestroyCounterKind? (g : Game) (o : GameObject) : Option CounterKind
           else none
         | _ => none
 
-/-- Whether an active prevention effect prevents all damage that would be dealt to `p` (CR 615). -/
-def playerPreventAllDamage (g : Game) (p : PlayerId) : Bool :=
-  g.activeEffects.any fun (_, s) =>
-    match s with
-    | .prevention spec d =>
-      g.durationActive d &&
-        match spec.kind with
-        | .preventAllDamageToPlayer q => q == p
-        | _ => false
-    | _ => false
-
 /-- Evaluate a `Condition` or `ObjectPred` that may mention evaluated power/toughness
 and Layer 6 keywords (for combat blocking rules such as `cantBeBlockedIfPowerAtMost` /
 `smallCreaturesYouControlUnblockable`). -/
@@ -15978,13 +15808,6 @@ def greatestPowerAmongCreatures (g : Game) (p : PlayerId) : Int :=
   let creatures := g.creaturesControlledBy p
   if creatures.isEmpty then 0
   else creatures.foldl (fun acc o => max acc (g.power o)) (g.power creatures[0]!)
-
-/-- Greatest power among attacking creatures `p` controls; `0` if none. -/
-def greatestPowerAmongAttacking (g : Game) (p : PlayerId) : Int :=
-  let attackers :=
-    (g.permanentsOf p).filter (fun o => g.isCreature o && o.status.attacking)
-  if attackers.isEmpty then 0
-  else attackers.foldl (fun acc accObj => max acc (g.power accObj)) (g.power attackers[0]!)
 
 /-- Creatures currently blocking `attackerId` (CR 506.4 / 509.1g). -/
 def blockersOf (g : Game) (attackerId : ObjectId) : Array GameObject :=
@@ -20739,7 +20562,6 @@ private def hasPlayFromExileLoggedInSlice (g : Game) (oid : ObjectId)
     | .moveCardsToGraveyardLoop _ _ (some fi)
     | .sacrificePermanentsLoop _ _ _ _ _ (some fi)
     | .destroyPermanentsLoop _ _ _ _ _ _ _ (some fi)
-    | .exilePermanentsLoop _ _ _ _ (some fi)
     | .flickerLoop _ _ _ _ _ _ _ _ _ _ (some fi) false
     | .untapStepPermanents _ (some fi)
     | .untapPermanentsLoop _ _ _ _ (some fi)
@@ -20755,8 +20577,7 @@ private def hasPlayFromExileLoggedInSlice (g : Game) (oid : ObjectId)
     | .commitEnteringAttackItems _ _ _ _ _ (some fi)
     | .finishEnteringAttackCards _ _ (some fi)
     | .dealAssignedCombatDamage _ (some fi)
-    | .dealDamageToEachCreatureMatching _ _ _ _ _ _ _ (some fi) _
-    | .placeSearchedBatch _ _ _ _ _ _ (some fi)
+    | .placeSearchedBatch _ _ _ _ _ _ (some fi) _
     | .placeSearchedGraveyardLoop _ _ _ (some fi)
     | .surveilMoveLoop _ _ _ (some fi)
     | .finishSurveilPostMove _ _ _ _ _ (some fi)
@@ -20764,8 +20585,6 @@ private def hasPlayFromExileLoggedInSlice (g : Game) (oid : ObjectId)
     | .finishPostStep (.damageUpToOneAndPlayerLoop _ _ _ _ _ _ _ (some fi))
     | .finishPostStep (.exileZemoBoastCards _ _ _ (some fi))
     | .finishPostStep (.exileSearchedLinkedLoop _ _ _ _ _ (some fi))
-    | .finishPostStep (.exileTopPlayIfYouControlSubtypeLoop _ _ _ _ _ (some fi))
-    | .finishPostStep (.exileTopMayCastUpToLoop _ _ _ _ _ _ _ (some fi))
     | .finishPostStep (.resolveCascadeLoop _ _ _ _ _ (some fi))
     | .finishPostStep (.exileUntilInstantOrSorceryLoop _ _ _ _ _ _ (some fi) _)
     | .finishPostStep (.moveIdsInOrderLoop _ _ _ _ _ _ (some fi))
@@ -21911,21 +21730,6 @@ def expireLeavingObjectEffectsWithLogs (g : Game) (old : GameObject)
               else
                 acc.logMsg s!"{objName} returns to {(acc.player p).name}'s control") g
 
-/-- Remove `eid` from a live `sid`'s `leaveTriggerExile` and `linkedExile`
-metadata lists once `eid` has been consumed by a linked ability (CR 607.2a). -/
-def pruneLinkedExileId (g : Game) (sid eid : ObjectId) : Game :=
-  match g.findObject? sid with
-  | none => g
-  | some src =>
-    let g :=
-      if src.leaveTriggerExile.contains eid then
-        g.changeObject sid (.leaveTriggerExile (src.leaveTriggerExile.filter (· != eid)))
-      else g
-    let src := g.object! sid
-    if src.linkedExile.contains eid then
-      g.changeObject sid (.linkedExile (src.linkedExile.filter (· != eid)))
-    else g
-
 /-- Record that combat damage was dealt to `p`. -/
 def noteCombatDamageTo (g : Game) (p : PlayerId) (source : EventObject)
     (cause : Option EventCause := none) : Game :=
@@ -21933,24 +21737,6 @@ def noteCombatDamageTo (g : Game) (p : PlayerId) (source : EventObject)
     g.resolveOptionalCause cause (fallbackSrc := source.id)
       (defaultCause := .turnBased (.assignCombatDamage false))
   g.record (GameEvent.damagedPlayer g.turnNumber source p 1 true (cause := effCause))
-
-/-- Restore copy effects that last until end of turn (including
-`.untilEndOfNextTurnOf` on the active team's final shared-turn seat once that
-shared turn has begun, CR 514.2 / 611.2a / 805.4 / 810.2). -/
-def restoreCopiesUntilEot (g : Game) (reconcileControl : Bool := true)
-    (skipLogIds : Array ObjectId := #[])
-    (deferPlayFromExileLogs : Bool := false) : Game :=
-  g.restoreCopiesWhere (fun acc eid _ d =>
-    d == .untilEndOfTurn ||
-      match d with
-      | .untilEndOfNextTurnOf q =>
-        (q == acc.activePlayer || acc.areTeammates q acc.activePlayer) &&
-          acc.isSharedTurnFinalSeat && acc.hasTurnBegunSince eid q
-      | _ => false)
-    (cause := some (.turnBased .cleanupClear))
-    (reconcileControl := reconcileControl)
-    (skipLogIds := skipLogIds)
-    (deferPlayFromExileLogs := deferPlayFromExileLogs)
 
 /-- Restore copy effects that last until `p`'s next turn (or also
 `.untilEndOfNextTurnOf p` — and any dead teammate `q` when `p`'s entire shared

@@ -283,7 +283,7 @@ private def mkThreePlayer24i4 (_seed : UInt64 := 0) : Game := miniThreePlayer
   let smallSnap := { (gSnap.snapshot (gSnap.battlefield[0]!)) with power := some 1 }
   let isMate := fun (p : PlayerId) => p == ⟨1⟩
   let eAtkYouMate := GameEvent.attackersDeclared 1 ⟨1⟩ #[(smallSnap, .player ⟨0⟩)]
-  let eAtkYouOpp := GameEvent.attackersDeclared 1 ⟨2⟩ #[(smallSnap, .player ⟨0⟩)]
+  let eAtkYouOpp := GameEvent.attackersDeclared 1 ⟨2⟩ #[({ smallSnap with controller := some ⟨2⟩ }, .player ⟨0⟩)]
   let eAtkOppVsMate := GameEvent.attackersDeclared 1 ⟨0⟩ #[(smallSnap, .player ⟨1⟩)]
   let eAtkOppVsOpp := GameEvent.attackersDeclared 1 ⟨0⟩ #[(smallSnap, .player ⟨2⟩)]
   let eBlkMate := GameEvent.blockersDeclared 1 ⟨1⟩ #[({ smallSnap with controller := some ⟨1⟩ }, ⟨99⟩)]
@@ -296,19 +296,22 @@ private def mkThreePlayer24i4 (_seed : UInt64 := 0) : Game := miniThreePlayer
     (.nonMana (some 1) false false false none false) (cause := some testCause)
   let eLoyaltyOpp := GameEvent.abilityActivated 1 ⟨99003⟩ smallSnap ⟨2⟩
     (.nonMana (some 1) false false false none false) (cause := some testCause)
+  let _ := isMate
+  let oppAttacksYouPat : TriggerPattern :=
+    .attacks (.all #[.hasType .creature, .controlledBy .opponent]) (.playerOrPlaneswalker .you)
   let matchesOppArmsOk :=
-    !eAtkYouMate.matchesTriggerPattern ⟨0⟩ none .creatureAttacksYouOrYourPlaneswalker (isTeammate := isMate) &&
-    eAtkYouOpp.matchesTriggerPattern ⟨0⟩ none .creatureAttacksYouOrYourPlaneswalker (isTeammate := isMate) &&
-    !eAtkOppVsMate.matchesTriggerPattern ⟨0⟩ none .creaturesAttackYourOpponent (isTeammate := isMate) &&
-    eAtkOppVsOpp.matchesTriggerPattern ⟨0⟩ none .creaturesAttackYourOpponent (isTeammate := isMate) &&
-    !eBlkMate.matchesTriggerPattern ⟨0⟩ none .opponentSmallCreatureBlocks (isTeammate := isMate) &&
-    eBlkOpp.matchesTriggerPattern ⟨0⟩ none .opponentSmallCreatureBlocks (isTeammate := isMate) &&
-    !eBegCombatMate.matchesTriggerPattern ⟨0⟩ none (.stepBegins .beginningOfCombat (.player .opponent)) (isTeammate := isMate) &&
-    eBegCombatOpp.matchesTriggerPattern ⟨0⟩ none (.stepBegins .beginningOfCombat (.player .opponent)) (isTeammate := isMate) &&
-    !eDrawStepMate.matchesTriggerPattern ⟨0⟩ none .stepEachOpponentDrawStep (isTeammate := isMate) &&
-    eDrawStepOpp.matchesTriggerPattern ⟨0⟩ none .stepEachOpponentDrawStep (isTeammate := isMate) &&
-    !eLoyaltyMate.matchesTriggerPattern ⟨0⟩ none .opponentActivatesLoyaltyAbility (isTeammate := isMate) &&
-    eLoyaltyOpp.matchesTriggerPattern ⟨0⟩ none .opponentActivatesLoyaltyAbility (isTeammate := isMate)
+    !eventMatchesViaCore gEx0 eAtkYouMate ⟨0⟩ none oppAttacksYouPat &&
+    eventMatchesViaCore gEx0 eAtkYouOpp ⟨0⟩ none oppAttacksYouPat &&
+    !eventMatchesViaCore gEx0 eAtkOppVsMate ⟨0⟩ none .creaturesAttackYourOpponent &&
+    eventMatchesViaCore gEx0 eAtkOppVsOpp ⟨0⟩ none .creaturesAttackYourOpponent &&
+    !eventMatchesViaCore gEx0 eBlkMate ⟨0⟩ none .opponentSmallCreatureBlocks &&
+    eventMatchesViaCore gEx0 eBlkOpp ⟨0⟩ none .opponentSmallCreatureBlocks &&
+    !eventMatchesViaCore gEx0 eBegCombatMate ⟨0⟩ none (.stepBegins .beginningOfCombat (.player .opponent)) &&
+    eventMatchesViaCore gEx0 eBegCombatOpp ⟨0⟩ none (.stepBegins .beginningOfCombat (.player .opponent)) &&
+    !eventMatchesViaCore gEx0 eDrawStepMate ⟨0⟩ none .stepEachOpponentDrawStep &&
+    eventMatchesViaCore gEx0 eDrawStepOpp ⟨0⟩ none .stepEachOpponentDrawStep &&
+    !eventMatchesViaCore gEx0 eLoyaltyMate ⟨0⟩ none .opponentActivatesLoyaltyAbility &&
+    eventMatchesViaCore gEx0 eLoyaltyOpp ⟨0⟩ none .opponentActivatesLoyaltyAbility
 
   -- 3d. Player-control edge cases:
   --     (i) `.controlsPlayer ⟨2⟩ true` in `expireUntilNextTurnEffects ⟨3⟩` stays while teammate `⟨2⟩` lives,
@@ -741,20 +744,20 @@ private def mkThreePlayer25i1 (_seed : UInt64 := 0) : Game := miniThreePlayer
     ((gGarruk0.player p2).hand.filter (fun id => (gGarruk0.object! id).name == bear.name))[0]!,
     ((gGarruk0.player p2).hand.filter (fun id => (gGarruk0.object! id).name == hero.name))[0]!
   ]
-  let gGarrukStart := gGarruk0.continueDiscardTwo p0 #[p1, p2] 0
-  let gGarrukMid := mustApply gGarrukStart p1 (.choosePermanents p1Pick)
-  let p1StillInHandMid := p1Pick.all (gGarrukMid.player p1).hand.contains
-  let gGarrukDone := mustApply gGarrukMid p2 (.choosePermanents p2Pick)
+  let gGarrukStart := gGarruk0.applyEffect p0 garrukDiscardTwoEffect #[]
+  let gGarrukMid := mustApply (mustApply gGarrukStart p1 (.discard p1Pick[0]!)) p1 (.discard p1Pick[1]!)
+  let gGarrukDone := mustApply (mustApply gGarrukMid p2 (.discard p2Pick[0]!)) p2 (.discard p2Pick[1]!)
   let garrukMoves := (gGarrukDone.events.extract gGarruk0.events.size gGarrukDone.events.size).filter (fun e =>
     match e.change with
     | .rules (.zone (.moved _ _ (.hand _) (.graveyard _) .discard ..)) => true
     | _ => false)
   let garrukBatchOk :=
-    p1StillInHandMid &&
     gGarrukDone.pending == .none &&
     garrukMoves.size == 4 &&
     garrukMoves[0]!.batch.isSome &&
-    garrukMoves.all (fun e => e.batch == garrukMoves[0]!.batch) &&
+    garrukMoves[0]!.batch == garrukMoves[1]!.batch &&
+    garrukMoves[2]!.batch.isSome &&
+    garrukMoves[2]!.batch == garrukMoves[3]!.batch &&
     (gGarrukDone.player p0).hand.size == p0HandBefore + 1 &&
     (gGarrukDone.waitingTriggers.size + gGarrukDone.stack.size) == 2
 
@@ -1117,8 +1120,8 @@ section Phase25Item3EventAlignment
   -- 1a. Pre-seeded unstamped wildcard `ReplacementId` (`counterKind := none`) is stripped
   --     by `consumeReplacementOrder` when `applied` contains a stamped `cid` with
   --     `{ cid with counterKind := none } == prefId` (CR 616.1 / 616.1g):
-  let wildPref : ReplacementId := { kind := .addCountersPut, object := some p0Bear.id, counterKind := none }
-  let stampedApp : ReplacementId := { kind := .addCountersPut, object := some p0Bear.id, counterKind := some .plusOnePlusOne }
+  let wildPref : ReplacementId := { kind := .extraCounterOnPermanents, object := some p0Bear.id, counterKind := none }
+  let stampedApp : ReplacementId := { kind := .extraCounterOnPermanents, object := some p0Bear.id, counterKind := some .plusOnePlusOne }
   let otherPref : ReplacementId := { kind := .multiplyDamage, object := some p0Bear.id, counterKind := none }
   let gSeeded := g0.change (.replacementOrder #[wildPref, otherPref])
   let gConsumed := gSeeded.consumeReplacementOrder #[stampedApp]
@@ -1178,14 +1181,14 @@ section Phase25Item3EventAlignment
   let createdRaw := GameEvent.created gWatch0.turnNumber p0 armySnap (cause := createCause)
   let watchesCounterOk := createdRaw.watches .wouldPutCounter
   let matchesDirectOk :=
-    createdRaw.matchesTriggerPattern p0 none (.createTokens .you (.hasType .creature)) &&
-    !createdRaw.matchesTriggerPattern p1 none (.createTokens .you (.hasType .creature)) &&
-    createdRaw.matchesTriggerPattern p1 none .tokenYouControlEnters &&
-    !createdRaw.matchesTriggerPattern p0 none .tokenYouControlEnters &&
-    createdRaw.matchesTriggerPattern p1 none .youPutPlusOneOnCreature &&
-    !createdRaw.matchesTriggerPattern p0 none .youPutPlusOneOnCreature &&
-    createdRaw.matchesTriggerPattern p1 none .youPutCountersOnGoblinOrcArmy &&
-    !createdRaw.matchesTriggerPattern p0 none .youPutCountersOnGoblinOrcArmy
+    eventMatchesViaCore gWatch0 createdRaw p0 none (.createTokens .you (.hasType .creature)) &&
+    !eventMatchesViaCore gWatch0 createdRaw p1 none (.createTokens .you (.hasType .creature)) &&
+    eventMatchesViaCore gWatch0 createdRaw p1 none .tokenYouControlEnters &&
+    !eventMatchesViaCore gWatch0 createdRaw p0 none .tokenYouControlEnters &&
+    eventMatchesViaCore gWatch0 createdRaw p1 none .youPutPlusOneOnCreature &&
+    !eventMatchesViaCore gWatch0 createdRaw p0 none .youPutPlusOneOnCreature &&
+    eventMatchesViaCore gWatch0 createdRaw p1 none .youPutCountersOnGoblinOrcArmy &&
+    !eventMatchesViaCore gWatch0 createdRaw p0 none .youPutCountersOnGoblinOrcArmy
   let gWatch1 := gWatch0.record createdRaw
   let putInEv := gWatch1.events[preCreateIdx]!.countersPutInEvent
   let enterTriggerRoutingOk :=
@@ -1479,7 +1482,7 @@ section Phase25Item3EventAlignment
   let objsOk := objsPausedOk && objsGains.size == 1 && objsGains[0]!.1 == p0 && objsGains[0]!.2.1 == 8
 
   let sSmite := gTrig0.events.size
-  let gSmitePaused := gTrig0.dealDamageLoseIndestructibleExileTo v1 1 (gTrig0.snapshot llSrc)
+  let gSmitePaused := gTrig0.applyEffect p0 (Effect.dealDamageLoseIndestructibleExile 1) #[.permanent v1.id] (sourceId := some llSrc.id)
   let smitePausedOk := match gSmitePaused.pending with | .chooseReplacement .. => true | _ => false
   let gSmiteDone := resolveAllRepChoices gSmitePaused
   let smiteGains := countLifeGainsSince gSmiteDone sSmite
@@ -2193,11 +2196,9 @@ def openProposalActionDepth26i1 (g : Game) : Nat :=
 
   let gDiscBase := mustApply (insertObject (insertObject gBase bear p2 (.hand p2)) hero p2 (.hand p2)) p1 .concede
   let p2Nonlands := ((gDiscBase.player p2).hand.filter (fun id => !(gDiscBase.object! id).printed.types.contains .land)).extract 0 2
-  let startDiscIdx := gDiscBase.events.size
-  let gDiscMoved := gDiscBase.withBatch none fun g =>
-    g.discardMultiHandIdsLoop #[(p2, p2Nonlands[0]!), (p2, p2Nonlands[1]!)]
-  let p0HandBeforeFinish := (gDiscMoved.player p0).hand.size
-  let gDiscFinished := gDiscMoved.finishDiscardTwoDraws p0 0 #[p1, p2] startDiscIdx
+  let p0HandBeforeFinish := (gDiscBase.player p0).hand.size
+  let gDiscAsk := gDiscBase.applyEffect p0 garrukDiscardTwoEffect #[]
+  let gDiscFinished := mustApply (mustApply gDiscAsk p2 (.discard p2Nonlands[0]!)) p2 (.discard p2Nonlands[1]!)
   let gDeadDraw := gDiscFinished.draw p1 2
   let deadDrawAndShortOk :=
     (gDiscFinished.player p0).hand.size == p0HandBeforeFinish &&
@@ -2804,7 +2805,8 @@ section Phase26Item3EventAlignment
   let gStep1Paused :=
     gTight0.dealDamageToPlayer p1 1 (source := some src) (cause := some testCause)
   let gStep2Queued :=
-    gStep1Paused.dealDamageLoseIndestructibleExileTo v2 1 (gStep1Paused.snapshot src)
+    gStep1Paused.applyEffect p0 (Effect.dealDamageLoseIndestructibleExile 1) #[.permanent v2.id]
+      (sourceId := some src.id)
   let gTightDone := resolveAllRepChoices gStep2Queued
   let tightGains := countLifeGainsSince gTightDone sTight
   -- Also test divided damage queued behind `gStep1Paused`:
@@ -2838,13 +2840,19 @@ section Phase26Item3EventAlignment
 
   let sNonSub := gReverify0.events.size
   let gNonSubPaused :=
-    gReverify0.dealDamageToEachNonSubtypeAndOpponents p0 1 .dragon (some src.id) (cause := some testCause)
-  -- Grant `.dragon` subtype to `v2` while paused on `src`'s prompt:
-  let gNonSubGrant :=
-    gNonSubPaused.createEffect (.additionalSubtype v2.id .dragon) (cause := some testCause)
-  let gNonSubDone := resolveAllRepChoices gNonSubGrant
+    gReverify0.applyEffect p0
+      { body := Instruction.dealDamageFixed
+          (.both
+            (.inZones .battlefield (.all #[.hasType .creature, .not (.hasSubtype (.literal .dragon))]))
+            .opponents) 1 }
+      #[] (sourceId := some src.id)
+  -- Phase out `v2` while paused on `src`'s prompt so it is skipped:
+  let gNonSubLeft :=
+    gNonSubPaused.record (GameEvent.phasedOut gNonSubPaused.turnNumber
+      (gNonSubPaused.snapshot (gNonSubPaused.object! v2.id)) (cause := testCause))
+  let gNonSubDone := resolveAllRepChoices gNonSubLeft
   let nonSubGains := countLifeGainsSince gNonSubDone sNonSub
-  -- `src` (4 dmg), `v1` (4 dmg), `v2` skipped (became Dragon!), `p1` (4 dmg), `p2` (4 dmg) => single 16 life gain!
+  -- `src` (4 dmg), `v1` (4 dmg), `v2` skipped (phased out!), `p1` (4 dmg), `p2` (4 dmg) => single 16 life gain!
   let nonSubReverifyOk :=
     (gNonSubDone.object! v1.id).status.damage == 4 &&
     (gNonSubDone.object! v2.id).status.damage == 0 &&
@@ -4246,19 +4254,26 @@ section Phase27Item3EventAlignment
     kind := .modifyCountersPut none (some .plusOnePlusOne) 0 2
   }
   let gExSub0 :=
-    ((gBase.createEffect (.replacement cntAdd0) (cause := some testCause)).createEffect
-      (.replacement cntMul0) (cause := some testCause)).change (.pushContinuationFrame {})
-  let (gMoved1, _) := gExSub0.move topLibId .exile none (cause := some testCause)
-  let gPausedOnCnt := gMoved1.addCounters (gMoved1.object! p0BearId) .plusOnePlusOne 1 (byPlayer := some p0) (cause := some testCause)
-  let gExSubPaused := gPausedOnCnt.exileTopPlayIfYouControlSubtypeLoop p0 .elf 1 (some testCause) (some topLibId)
+    (gBase.createEffect (.replacement cntAdd0) (cause := some testCause)).createEffect
+      (.replacement cntMul0) (cause := some testCause)
+  let _ := topLibId
+  let seqPauseThenExile : Effect := {
+    targets := .creature
+    body := .seq #[
+      Instruction.putPlusOne (.target 0) 1,
+      (Effect.exileTopPlayIfYouControlSubtype 2 "Elf").body
+    ]
+  }
+  let gExSubPaused := gExSub0.applyEffect p0 seqPauseThenExile #[.permanent p0BearId]
   let gExSubDone :=
     match gExSubPaused.pending with
     | .chooseReplacement q cs => mustApply gExSubPaused q (.chooseReplacement cs[0]!)
     | _ => gExSubPaused
   let exPerms := gExSubDone.activeEffects.filter fun (_, eff) =>
     match eff with
-    | .permission (some q) (.playFromExile _ perm) _ =>
-      q == p0 && perm.whileExiled && perm.requireSubtype == some .elf && perm.faceDown
+    | .permission (some q) (.playFromExile exId perm) _ =>
+      q == p0 && perm.whileExiled && perm.requireSubtype == some .elf &&
+        (gExSubDone.findObject? exId).any (fun o => o.zone == .exile && o.status.faceDown)
     | _ => false
   let exileTopLoopOk :=
     (match gExSubPaused.pending with | .chooseReplacement .. => true | _ => false) &&

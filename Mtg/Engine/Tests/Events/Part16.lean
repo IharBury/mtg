@@ -597,10 +597,10 @@ section Phase50Item3EventAlignment
   let phasedSuppressedOk :=
     phasedSnap.phasedOut &&
     phasedCtrEv.countersPutInEvent.isEmpty &&
-    !phasedCtrEv.matchesTriggerPattern p0 none .youPutPlusOneOnCreature &&
-    !phasedCtrEv.matchesTriggerPattern p0 none .youPutCountersOnGoblinOrcArmy &&
-    !phasedTapEv.matchesTriggerPattern p0 (some ghObj0.id) .thisBecomesTapped &&
-    !phasedTapEv.matchesTriggerPattern p0 (some ghObj0.id) .creaturesYouControlBecomeTapped &&
+    !eventMatchesViaCore gPo1 phasedCtrEv p0 none .youPutPlusOneOnCreature &&
+    !eventMatchesViaCore gPo1 phasedCtrEv p0 none .youPutCountersOnGoblinOrcArmy &&
+    !eventMatchesViaCore gPo1 phasedTapEv p0 (some ghObj0.id) .thisBecomesTapped &&
+    !eventMatchesViaCore gPo1 phasedTapEv p0 (some ghObj0.id) .creaturesYouControlBecomeTapped &&
     gPoBatch.waitingTriggers.isEmpty
 
   -- 3b(ii). Intra-batch LKI fallback in `Core.matchTriggers` for `.youPutPlusOne` and

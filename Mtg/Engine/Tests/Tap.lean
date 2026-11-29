@@ -227,9 +227,6 @@ source to still be there. -/
   !(obj g "Hawk").status.tapped
 
 /- Printed phrases and notations stay intact. -/
-#guard TriggeredAbility.onAttackTapHumansDraw.effect.body == Effect.triggerTapHumansDraw.body
-#guard TriggeredAbility.onEnterTapEnchantedRemoveCounters.effect.body ==
-  Effect.triggerTapEnchantedRemoveCounters.body
 #guard TriggeredAbility.resolutionPhrase tapEnchantedOnly == "tap enchanted creature"
 #guard TriggeredAbility.resolutionPhrase Effect.triggerTapHumansDraw ==
   "you may tap any number of untapped Humans you control. Draw a card for each Human tapped this way"
