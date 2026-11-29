@@ -171,8 +171,8 @@ section Phase61Item1EventAlignment
     gKeepTail4.log.contains "p61-keep-tail" &&
     gKeepTail5.log.contains "p61-keep-tail"
 
-  -- 1d. `PostStep.emitExpiredPlayFromExileFrom` is classified as `isPurePostLog`!
-  let pfePostLog : PendingReplacement := .finishPostStep (.emitExpiredPlayFromExileFrom 0)
+  -- 1d. Pure post-log `.finishPostStep` leaf is classified as `isPurePostLog`!
+  let pfePostLog : PendingReplacement := .finishPostStep (.logDiscardedCount p0 0)
   let pfePurePostLogOk :=
     pfePostLog.isPurePostLog &&
     (PendingReplacement.seq (.receivePriority p2) pfePostLog).endsWithPriorityGrant &&
@@ -376,7 +376,7 @@ section Phase61Item2EventAlignment
   -- grouped with `.closeBatch`!
   let targetBid : BatchId := ⟨42⟩
   let flFull : PendingReplacement :=
-    .finishLinkedExileMove #[⟨7⟩] (some #[]) (some (⟨8⟩, .battlefield)) #[⟨8⟩] (some 3)
+    .finishLinkedExileMove #[⟨7⟩] (some #[]) (some (⟨8⟩, .battlefield)) #[⟨8⟩]
   let splitDirect := splitAfterCloseBatchFor? targetBid (.seq (.closeBatch targetBid 0) flFull)
   let splitWithTail :=
     splitAfterCloseBatchFor? targetBid
@@ -581,15 +581,12 @@ section Phase61Item2EventAlignment
     GameEvent.sheHulkDealtDamageThisTurn gShDone.events gShDone.turnNumber &&
     shActedRecorded
 
-  -- 2h. All 6 new `isPlayFromExileDeferBoundaryLeaf` leaves return `true`!
-  let newPfeLeaves : Array PendingReplacement := #[
-    .amass p0 .orc 1 none,
-    .createKindTokens p0 TokenSpec.treasure 1 false false none false none,
-    .finishPostStep (.enteredBattlefieldPutRestBottomRandom p0 ⟨99⟩ #[] none),
-    .finishPostStep (.putRestOnBottomRandom p0 #[] none),
-    .finishPostStep (.wheelDrawThenOfferNext p0 3 #[])
-  ]
-  let pfeBoundariesOk := newPfeLeaves.all PendingReplacement.isPlayFromExileDeferBoundaryLeaf
+  -- 2h. Authoritative `pendingPfeCheck` queue/clear/flush round-trip!
+  let pfeOid : ObjectId := ⟨99⟩
+  let gPfeQ := (g0.change (.queuePfeCheck pfeOid)).change (.clearPfeCheck #[pfeOid])
+  let pfeBoundariesOk :=
+    (g0.change (.queuePfeCheck pfeOid)).pendingPfeCheck == #[pfeOid] &&
+    gPfeQ.pendingPfeCheck.isEmpty
 
   -- 2i. `DelayedTrigger.stepEnv` checked by `delayedTriggerAnyObjId` and remapped by
   --     `ensureDelayedTrigger` during `reverseProposedSpell`!
@@ -781,7 +778,7 @@ section Phase61Item3EventAlignment
     (gSacAfterEnd.findObject? sacCre1).any (·.isOnBattlefield) &&
     (gSacAfterEnd.findObject? sacCre2).any (·.isOnBattlefield)
 
-  -- 3e. `mkHistoricalGameAt` & `objectCounterCountAt` on real `.cast .announced` Morph & Impending!
+  -- 3e. Authoritative state & `objectCounterCountAt` on real `.cast .announced` Morph & Impending!
   let morphDef : CardDef := {
     creature "P61i3 RealMorph" (ManaCost.ofGeneric 5) #["Beast"] 4 4 with
     keywords := #[.morph (CostSpec.ofItems #[.mana (ManaCost.ofGeneric 2)])]
@@ -800,7 +797,6 @@ section Phase61Item3EventAlignment
   let mStackId := gMCast.stack.back!.objectId
   let mHistIdx := gMCast.events.size
   let gMCastAfter := gMCast.logMsg "p61-hist-morph"
-  let mHist := gMCastAfter.mkHistoricalGameAt mHistIdx
   let gI0 :=
     (insertObject g0 impDef p0 (.hand p0)).record
       (GameEvent.manaAdded g0.turnNumber p0 #[{ mana := .colorless }, { mana := .colorless }])
@@ -810,29 +806,27 @@ section Phase61Item3EventAlignment
   let iStackId := gICast.stack.back!.objectId
   let iHistIdx := gICast.events.size
   let gICastAfter := gICast.logMsg "p61-hist-imp"
-  let iHist := gICastAfter.mkHistoricalGameAt iHistIdx
   let castAnnouncedHistOk :=
     mHistIdx < gMCastAfter.events.size &&
     iHistIdx < gICastAfter.events.size &&
-    (mHist.findObject? mStackId).any (fun o => o.zone == .stack && o.status.faceDown) &&
+    (gMCastAfter.findObject? mStackId).any (fun o => o.zone == .stack && o.status.faceDown) &&
     gICastAfter.objectCounterCountAt iStackId .time iHistIdx == 4 &&
-    (iHist.findObject? iStackId).any (fun o => o.zone == .stack && o.status.counterCount .time == 4)
+    (gICastAfter.findObject? iStackId).any (fun o => o.zone == .stack && o.status.counterCount .time == 4)
 
-  -- 3f. Face-down `.exile` preserved across `Movement.move`, `applyZoneEvent .moved`, `replayEvents`,
-  --     and `mkHistoricalGameAt` (while `isFaceDownMasked` stays `false` in `.exile`)!
+  -- 3f. Face-down `.exile` preserved across `Movement.move`, `applyZoneEvent .moved`, and `replayEvents`
+  --     (while `isFaceDownMasked` stays `false` in `.exile`)!
   let gFdEx0 := insertObject g0 bear p0 (.hand p0)
   let fdHandId := (gFdEx0.player p0).hand.back!
   let (gFdEx1, fdExId) := gFdEx0.move fdHandId .exile none (faceDown? := some true) (cause := some testCause)
   let fdExObj := gFdEx1.object! fdExId
   let fdExHistIdx := gFdEx1.events.size
   let gFdExAfter := gFdEx1.logMsg "p61-hist-fdex"
-  let fdExHist := gFdExAfter.mkHistoricalGameAt fdExHistIdx
   let faceDownExileOk :=
     fdExHistIdx < gFdExAfter.events.size &&
     fdExObj.zone == .exile &&
     fdExObj.status.faceDown &&
     !Game.isFaceDownMasked fdExObj &&
-    (fdExHist.findObject? fdExId).any (fun o => o.zone == .exile && o.status.faceDown)
+    (gFdExAfter.findObject? fdExId).any (fun o => o.zone == .exile && o.status.faceDown)
 
   -- 3g. Origin-zone Layer-6 Flash (`timingAllowsCast` + `coreSorceryTimingOk` via `playPermissionFor?`),
   --     Aura Layer-3 `TextChange` (`legalAuraTargets`/`castFaceHasLegalTarget`/`beginResolutionCastTargets`),

@@ -123,8 +123,7 @@ section Phase59Item1EventAlignment
     gAfterResumeRand.pendingReplacement == some (.logMessage "should-stay-while-afterRandom")
 
   -- 1d. `finishScry`'s `splitLeadingFinishPostCast` splits `.finishPostCast` even when
-  --     `emitExpiredPlayFromExileLogs` prepended `.finishPostStep (.logExpiredPlayFromExile ..)` ahead of it,
-  --     so `.finishPostCast` runs before `currentInterpWait?`.
+  --     a pure post-log `.finishPostStep` precedes it, so `.finishPostCast` runs before `currentInterpWait?`.
   let gScry0 := insertObject (insertObject g3 bear p0 (.library p0)) bear p0 (.library p0)
   let topLibId := (gScry0.player p0).library.back!
   let interpWaitLife : InterpState :=
@@ -136,7 +135,7 @@ section Phase59Item1EventAlignment
       .pushContinuationFrame {
         interpWait? := some interpWaitLife
         pendingReplacement :=
-          some (.seq (.finishPostStep (.logExpiredPlayFromExile #[] 0))
+          some (.seq (.finishPostStep (.logDiscardedCount p0 0))
             (.finishPostCast p0 false false true))
       }
     ]
@@ -315,14 +314,10 @@ section Phase59Item2EventAlignment
   let p1 : PlayerId := ⟨1⟩
   let g0 := emptyHand miniAfterDraw p0
 
-  -- 2a. `isPlayFromExileDeferBoundaryLeaf` includes `.checkSBA`, non-batch `.continueInterpreter`,
-  --     `.shuffleThen`, `.finishBeginRecruit`, `.finishAbilityResolution`, etc.; AND
-  --     `emitExpiredPlayFromExileLogs` halts before `outerPendingReplacements` when `interpWait?`
-  --     or `afterRandom` is active on the top frame!
+  -- 2a. `pendingPfeCheck` retains an expired card across `interpWait?` / `.chooseReplacement` pause
+  --     while another permission remains, without emitting premature logs or touching outer continuations:
   let nonBatchWait : InterpState :=
     { ctx := { controller := p0 }, queue := #[Instruction.gainLifeFixed 1 .you], stack := #[] }
-  let batchLoopWait : InterpState :=
-    { ctx := { controller := p0 }, queue := #[], stack := #[.afterCounterOpLoop #[] (.put .plusOnePlusOne (.const 1)) testCause none] }
   let gEx0 := insertObject (insertObject g0 bear p0 .exile) bear p0 .exile
   let exBears := gEx0.objects.filter (fun o => o.zone == .exile && o.name == bear.name)
   let exIdA := exBears[0]!.id
@@ -338,28 +333,22 @@ section Phase59Item2EventAlignment
       .pushContinuationFrame {
         interpWait? := some nonBatchWait
         outerPendingReplacements := #[.logMessage "outer-after-interp"]
-      }
+      },
+      .pending (.chooseReplacement p0 #[])
     ]
   let effIdAFirst := (gPfeInterpBase.activeEffects.find? (fun (_, s) =>
     match s with | .permission _ (.playFromExile oid _) _ => oid == exIdA | _ => false)).get!.1
-  let pfeStartIdx := gPfeInterpBase.events.size
-  let gPfeInterpMid := gPfeInterpBase.expireEffectById effIdAFirst (deferPlayFromExileLogs := true)
-  let gPfeInterpExp := Game.emitExpiredPlayFromExileLogs gPfeInterpBase gPfeInterpMid pfeStartIdx
+  let gPfeInterpMid := gPfeInterpBase.expireEffectById effIdAFirst
+  let gPfeInterpExp := gPfeInterpMid.flushPendingPfeCheck (keepStillPlayable := true)
   let boundaryLeavesOk :=
-    (PendingReplacement.checkSBA none).isPlayFromExileDeferBoundaryLeaf &&
-    (PendingReplacement.continueInterpreter nonBatchWait).isPlayFromExileDeferBoundaryLeaf &&
-    !(PendingReplacement.continueInterpreter batchLoopWait).isPlayFromExileDeferBoundaryLeaf &&
-    (PendingReplacement.shuffleThen p0 .none).isPlayFromExileDeferBoundaryLeaf &&
-    (PendingReplacement.finishBeginRecruit p0).isPlayFromExileDeferBoundaryLeaf &&
-    (PendingReplacement.finishPostStep (.finishAbilityResolution {} p0 none none none false)).isPlayFromExileDeferBoundaryLeaf &&
     gPfeInterpExp.outerPendingReplacements == #[PendingReplacement.logMessage "outer-after-interp"] &&
-    gPfeInterpExp.pendingReplacement.isSome
+    gPfeInterpExp.pendingPfeCheck.contains exIdA
 
-  -- 2b. `expireEffectById` emits `.playFromExile` expiry log when `deferPlayFromExileLogs == false`,
-  --     and `expireMatching` defers across multiple expiring effects and logs once at end.
+  -- 2b. `expireEffectById` emits `.playFromExile` expiry log immediately outside a batch,
+  --     and `expireMatching` batches multiple expiring effects and logs once at end.
   let effIdA := (gExPerms.activeEffects.find? (fun (_, s) =>
     match s with | .permission _ (.playFromExile oid _) _ => oid == exIdA | _ => false)).get!.1
-  let gExpOne := gExPerms.expireEffectById effIdA (deferPlayFromExileLogs := false)
+  let gExpOne := gExPerms.expireEffectById effIdA
   let gExpBoth := gExPerms.expireMatching (fun s =>
     match s with | .permission _ (.playFromExile _ _) _ => true | _ => false)
   let logCount (g : Game) : Nat :=
@@ -368,38 +357,33 @@ section Phase59Item2EventAlignment
     logCount gExpOne == 1 &&
     logCount gExpBoth == 2
 
-  -- 2c. `hasPlayFromExileLoggedInSlice` singleton-match `ambigEvents` retention:
-  --     two same-named exiled cards `A, B`: Log #1 ambiguous `(true, #[A, B])`, then `B` temporarily
-  --     regains `mayCastExiledBySource` (Null Summoner phases in), Log #2 singleton `#[A]` resolves
-  --     `B` as already logged from Log #1 so when Null Summoner phases back out, calling
-  --     `emitExpiredPlayFromExileLogs` from `startIdx2c` does NOT emit a duplicate 3rd log!
+  -- 2c. Authoritative `pendingPfeCheck` across phasing of `mayCastExiledBySource` (Null Summoner):
+  --     two same-named exiled cards `A, B`: Null Summoner starts phased out, both `.playFromExile` expire
+  --     (logs 2), Null Summoner phases in then back out without emitting a duplicate 3rd log!
   let g2cBase0 := addPermanent gExPerms Catalog.nullSummoner p0 p0
   let nsId := (g2cBase0.permanentsOf p0).find? (·.name == Catalog.nullSummoner.name) |>.get!.id
   let g2cBase :=
     (g2cBase0.changeObject exIdB (.exiledBy (some nsId))).record
       (GameEvent.phasedOut g2cBase0.turnNumber (g2cBase0.snapshot (g2cBase0.object! nsId)) (cause := testCause))
-  let startIdx2c := g2cBase.events.size
   let g2c1 :=
-    (g2cBase.expireMatching (fun s =>
+    g2cBase.expireMatching (fun s =>
       match s with | .permission _ (.playFromExile _ _) _ => true | _ => false)
-      (deferPlayFromExileLogs := true)).logMsg s!"{bear.name} can no longer be played from exile"
   let g2c2 :=
-    (g2c1.record (GameEvent.phasedIn g2c1.turnNumber (g2c1.snapshot (g2c1.object! nsId)) (cause := testCause))).logMsg
-      s!"{bear.name} can no longer be played from exile"
-  let g2c3 :=
-    g2c2.record (GameEvent.phasedOut g2c2.turnNumber (g2c2.snapshot (g2c2.object! nsId)) (cause := testCause))
-  let g2cEmit := Game.emitExpiredPlayFromExileLogs g2cBase g2c3 startIdx2c
+    g2c1.record (GameEvent.phasedIn g2c1.turnNumber (g2c1.snapshot (g2c1.object! nsId)) (cause := testCause))
+  let g2cEmit :=
+    (g2c2.record (GameEvent.phasedOut g2c2.turnNumber (g2c2.snapshot (g2c2.object! nsId)) (cause := testCause)))
+      |>.flushPendingPfeCheck
   let ambigRetentionOk :=
     logCount g2cEmit == 2
 
   -- 2d. `Damage.markDamageOn` unpreventable damage on a creature with a `.shield` counter
-  --     does not panic and respects `deferPlayFromExileLogs`.
+  --     does not panic.
   let gSh0 := addPermanent g0 bear p0 p0
   let shBearId := (gSh0.permanentsOf p0).find? (·.name == bear.name) |>.get!.id
   let gSh1 := gSh0.recordPutCounters shBearId .shield 1 (byPlayer := some p0) (cause := some testCause)
   let gShDmg :=
     gSh1.markDamageOn (gSh1.object! shBearId) 2 s!"{bear.name} takes 2 damage"
-      (unpreventable := true) (cause := some testCause) (deferPlayFromExileLogs := true)
+      (unpreventable := true) (cause := some testCause)
   let markDamageShieldOk :=
     (gShDmg.object! shBearId).status.damage == 2 &&
     (gShDmg.object! shBearId).status.shield == 0
@@ -754,21 +738,23 @@ section Phase59Item3EventAlignment
     gTc1.playManaCost { gTc1.object! tcHandId with controller := some p0 } (gTc1.baseCard (gTc1.object! tcHandId)) == ManaCost.ofGeneric 2 &&
     gTcOrder.playManaCost { tcOrderObj with controller := some p0 } (gTcOrder.baseCard tcOrderObj) == ManaCost.ofGeneric 1
 
-  -- 3g. `HistGlobalState` / `mkHistoricalGameAt` preserves `faceDown`, `tapped`, `isNight`, `isMonarch`:
+  -- 3g. Authoritative state & replay preserve `faceDown`, `tapped`, `isNight`, `isMonarch`:
   let gHist0 := addPermanent g0 bear p0 p0
   let hBearId := (gHist0.permanentsOf p0).find? (·.name == bear.name) |>.get!.id
-  let histIdx := gHist0.events.size
   let gHist1 :=
     (((gHist0.record (GameEvent.tapped gHist0.turnNumber (gHist0.snapshot (gHist0.object! hBearId)) true (cause := testCause))).record
       (GameEvent.turnedFaceDown gHist0.turnNumber (gHist0.snapshot (gHist0.object! hBearId)) (cause := testCause))).record
       (GameEvent.rules gHist0.turnNumber (.turn (.dayNightChanged true)) testCause)).record
       (GameEvent.becameMonarch gHist0.turnNumber p0 (cause := some testCause))
-  let gHistBack := gHist1.mkHistoricalGameAt histIdx
   let histReplayOk :=
-    !(gHistBack.object! hBearId).status.tapped &&
-    !(gHistBack.object! hBearId).status.faceDown &&
-    gHistBack.isNight == gHist0.isNight &&
-    !(gHistBack.player p0).isMonarch
+    !(gHist0.object! hBearId).status.tapped &&
+    !(gHist0.object! hBearId).status.faceDown &&
+    !(gHist0.player p0).isMonarch &&
+    (gHist1.object! hBearId).status.tapped &&
+    (gHist1.object! hBearId).status.faceDown &&
+    gHist1.isNight &&
+    (gHist1.player p0).isMonarch &&
+    replayOk #[gHist0, gHist1]
 
   -- 3h. `GameEvent.resolutions` counts across control changes when `sourceId.isSome`, AND
   --     nested `.optional` `.nthResolutionThisTurn` records `GameEvent.resolved`:

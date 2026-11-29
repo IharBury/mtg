@@ -453,28 +453,16 @@ def markDamageOn (g : Game) (o : GameObject) (n : Int) (msg : String)
     (applied : Array ReplacementId := #[])
     (consumeOrder : Bool := true)
     (cause : Option EventCause := none)
-    (deferPlayFromExileLogs : Bool := false)
-    (skipReplace : Bool := false)
-    (fromEventIdx? : Option Nat := none) : Game :=
+    (skipReplace : Bool := false) : Game :=
   let srcSnap :=
     (source.map g.refreshOrKeepDamageSnapshot)
       |>.orElse (fun _ => sourceObj.map g.snapshotDamageSource)
       |>.orElse (fun _ => g.resolvingDamageSourceEvent?)
-  let finishDeferred (g : Game) : Game :=
-    match fromEventIdx? with
-    | some idx =>
-      if !deferPlayFromExileLogs then
-        if g.sbaPaused || (match g.pending with | .chooseReplacement .. => true | _ => false) then
-          g.chainPendingReplacement (.finishPostStep (.emitExpiredPlayFromExileFrom idx))
-        else emitExpiredPlayFromExileLogsLazy (fun _ => g.mkHistoricalGameAt idx) g idx
-      else g
-    | none => g
   if !skipReplace && replaced.isNone &&
       (g.sbaPaused || (match g.pending with | .chooseReplacement .. => true | _ => false)) then
     g.chainPendingReplacement
-      (.markDamageOn o.id n.toNat msg deathtouch srcSnap combat unpreventable cause
-        deferPlayFromExileLogs skipReplace fromEventIdx?)
-  else if !o.isOnBattlefield then finishDeferred g
+      (.markDamageOn o.id n.toNat msg deathtouch srcSnap combat unpreventable cause skipReplace)
+  else if !o.isOnBattlefield then g
   else
   let src? :=
     sourceObj.orElse (fun _ => g.damageSourceObjFromSnapshot? srcSnap)
@@ -489,8 +477,7 @@ def markDamageOn (g : Game) (o : GameObject) (n : Int) (msg : String)
   match rep.choice? with
   | some (chooser, choices) =>
     g.promptChooseReplacement chooser choices
-      (.markDamageOn o.id n.toNat msg deathtouch srcSnap combat unpreventable cause
-        deferPlayFromExileLogs skipReplace fromEventIdx?)
+      (.markDamageOn o.id n.toNat msg deathtouch srcSnap combat unpreventable cause skipReplace)
   | none =>
   let g := if consumeOrder then g.consumeReplacementOrder rep.applied else g
   let srcEvent : EventObject :=
@@ -505,7 +492,7 @@ def markDamageOn (g : Game) (o : GameObject) (n : Int) (msg : String)
         g.record (GameEvent.damagePrevented g.turnNumber srcEvent (.permanent (g.snapshot o))
           rep.preventedAmount prevCause)
       else g
-    finishDeferred (g.logMsg s!"Damage that would be dealt to {g.name o} is prevented")
+    g.logMsg s!"Damage that would be dealt to {g.name o} is prevented" 
   else
   let cause := rep.cause
   let defaultCause :=
@@ -534,60 +521,48 @@ def markDamageOn (g : Game) (o : GameObject) (n : Int) (msg : String)
           rep.preventedAmount shieldCause)
       else g
     let g := g.recordRemoveCounters o.id .shield 1 (byPlayer := ctrl) (noActor := ctrl.isNone)
-      (cause := some shieldCause) (deferPlayFromExileLogs := deferPlayFromExileLogs || fromEventIdx?.isSome)
-    finishDeferred (g.logMsg s!"A shield counter is removed from {oName} instead of damage")
+      (cause := some shieldCause)
+    g.logMsg s!"A shield counter is removed from {oName} instead of damage"
   else if n > 0 && rep.shieldRemoved && unpreventable then
-    let hitFromIdx := fromEventIdx?.getD g.events.size
-    let ownHitDefer := !deferPlayFromExileLogs
     let g := g.recordRemoveCounters o.id .shield 1 (byPlayer := ctrl) (noActor := ctrl.isNone)
-      (cause := some shieldCause) (deferPlayFromExileLogs := true)
+      (cause := some shieldCause)
     let g := g.logMsg s!"A shield counter is removed from {oName} (unpreventable damage)"
     let amt := rep.amount.toNat
     if g.sbaPaused then
       if amt > 0 then
         g.chainPendingReplacement
-          (.markDamageOn o.id amt msg deathtouch srcSnap combat unpreventable (some dmgCause)
-            deferPlayFromExileLogs true (if ownHitDefer then some hitFromIdx else fromEventIdx?))
-      else if ownHitDefer then
-        g.chainPendingReplacement (.finishPostStep (.emitExpiredPlayFromExileFrom hitFromIdx))
+          (.markDamageOn o.id amt msg deathtouch srcSnap combat unpreventable (some dmgCause) true)
       else g
     else
-      let g :=
-        match g.findObject? o.id with
-        | some marked =>
-          if marked.isOnBattlefield then
-            let g :=
-              if amt > 0 then
-                let g :=
-                  if hasHealsOther g marked then
-                    g.record (GameEvent.damageMarkedCleared g.turnNumber #[marked.id] (cause := dmgCause))
+      match g.findObject? o.id with
+      | some marked =>
+        if marked.isOnBattlefield then
+          let g :=
+            if amt > 0 then
+              let g :=
+                if hasHealsOther g marked then
+                  g.record (GameEvent.damageMarkedCleared g.turnNumber #[marked.id] (cause := dmgCause))
+                else g
+              let marked := g.findObject? marked.id |>.getD marked
+              let happened := GameEvent.damaged g.turnNumber srcEvent (g.snapshot marked) amt combat (cause := dmgCause)
+              let g := g.record happened
+              let g :=
+                if g.isCreature marked then
+                  g.record (GameEvent.damageMarked g.turnNumber marked.id amt (cause := dmgCause))
+                else g
+              match g.findObject? o.id with
+              | some cur =>
+                if cur.isOnBattlefield && g.isPlaneswalker cur then
+                  let lose := min amt (cur.status.counterCount .loyalty)
+                  if lose > 0 then
+                    g.recordRemoveCounters cur.id .loyalty lose (noActor := true) (cause := some dmgCause)
                   else g
-                let marked := g.findObject? marked.id |>.getD marked
-                let happened := GameEvent.damaged g.turnNumber srcEvent (g.snapshot marked) amt combat (cause := dmgCause)
-                let g := g.record happened
-                let g :=
-                  if g.isCreature marked then
-                    g.record (GameEvent.damageMarked g.turnNumber marked.id amt (cause := dmgCause))
-                  else g
-                match g.findObject? o.id with
-                | some cur =>
-                  if cur.isOnBattlefield && g.isPlaneswalker cur then
-                    let lose := min amt (cur.status.counterCount .loyalty)
-                    if lose > 0 then
-                      g.recordRemoveCounters cur.id .loyalty lose (noActor := true) (cause := some dmgCause)
-                        (deferPlayFromExileLogs := true)
-                    else g
-                  else g
-                | none => g
-              else g
-            if amt > 0 && !msg.isEmpty then g.logMsg msg else g
-          else g
-        | none => g
-      if ownHitDefer then
-        if g.sbaPaused || (match g.pending with | .chooseReplacement .. => true | _ => false) then
-          g.chainPendingReplacement (.finishPostStep (.emitExpiredPlayFromExileFrom hitFromIdx))
-        else emitExpiredPlayFromExileLogsLazy (fun _ => g.mkHistoricalGameAt hitFromIdx) g hitFromIdx
-      else g
+                else g
+              | none => g
+            else g
+          if amt > 0 && !msg.isEmpty then g.logMsg msg else g
+        else g
+      | none => g
   else
   -- CR 120.3c / 120.3e: damage dealt to a creature is marked on it; damage
   -- dealt to a planeswalker removes up to its remaining loyalty counters.
@@ -612,13 +587,11 @@ def markDamageOn (g : Game) (o : GameObject) (n : Int) (msg : String)
           let lose := min amt (cur.status.counterCount .loyalty)
           if lose > 0 then
             g.recordRemoveCounters cur.id .loyalty lose (noActor := true) (cause := some dmgCause)
-              (deferPlayFromExileLogs := deferPlayFromExileLogs || fromEventIdx?.isSome)
           else g
         else g
       | none => g
     else g
-  let g := if amt > 0 && !msg.isEmpty then g.logMsg msg else g
-  finishDeferred g
+  if amt > 0 && !msg.isEmpty then g.logMsg msg else g
 
 /-- Increase `p`'s life total (CR 119.3), running the CR 616.1 replacement loop
 for any active `.modifyLifeGain` replacement effects. Gaining 0 life does
@@ -730,13 +703,12 @@ def gainLife (g : Game) (p : PlayerId) (n : Nat)
 def dealDamageToPermanent (g : Game) (o : GameObject) (n : Int)
     (source : Option EventObject := none)
     (cause : Option EventCause := none)
-    (suppressLifelink : Bool := false)
-    (deferPlayFromExileLogs : Bool := false) : Game :=
+    (suppressLifelink : Bool := false) : Game :=
   let srcEvent? :=
     (source.map g.refreshOrKeepDamageSnapshot).orElse (fun _ => g.resolvingDamageSourceEvent?)
   if g.sbaPaused then
     g.chainPendingReplacement
-      (.dealDamageToPermanent o.id n.toNat srcEvent? cause suppressLifelink deferPlayFromExileLogs)
+      (.dealDamageToPermanent o.id n.toNat srcEvent? cause suppressLifelink)
   else
   let srcObj? :=
     (g.damageSourceObjFromSnapshot? srcEvent?).orElse (fun _ => g.resolvingMovedDamageSource?)
@@ -746,7 +718,7 @@ def dealDamageToPermanent (g : Game) (o : GameObject) (n : Int)
   match rep.choice? with
   | some (chooser, choices) =>
     g.promptChooseReplacement chooser choices
-      (.dealDamageToPermanent o.id n.toNat srcEvent? cause suppressLifelink deferPlayFromExileLogs)
+      (.dealDamageToPermanent o.id n.toNat srcEvent? cause suppressLifelink)
   | none =>
     let g := g.consumeReplacementOrder rep.applied
     let dealtAmt := rep.amount
@@ -762,7 +734,6 @@ def dealDamageToPermanent (g : Game) (o : GameObject) (n : Int)
     let g :=
       g.markDamageOn o n s!"{g.name o} is dealt {dealtAmt} damage"
         (source := srcEvent?) (sourceObj := srcObj?) (replaced := some rep) (cause := cause)
-        (deferPlayFromExileLogs := deferPlayFromExileLogs)
     if suppressLifelink then g
     else
       let dmgCause :=
@@ -785,8 +756,7 @@ def dealDamageFrom (g : Game) (sourceName : String) (o : GameObject) (n : Int)
     (deathtouch := false) (source : Option GameObject := none)
     (sourceSnap : Option EventObject := none)
     (cause : Option EventCause := none)
-    (suppressLifelink : Bool := false)
-    (deferPlayFromExileLogs : Bool := false) : Game :=
+    (suppressLifelink : Bool := false) : Game :=
   let resolvedSrc? :=
     source.orElse (fun _ => g.damageSourceObjFromSnapshot? sourceSnap)
       |>.orElse (fun _ => g.resolvingMovedDamageSource?)
@@ -795,7 +765,7 @@ def dealDamageFrom (g : Game) (sourceName : String) (o : GameObject) (n : Int)
       (sourceSnap.map g.refreshOrKeepDamageSnapshot)
         |>.orElse (fun _ => resolvedSrc?.map g.snapshotDamageSource)
     g.chainPendingReplacement
-      (.dealDamageFrom sourceName srcEvent? o.id n.toNat deathtouch cause suppressLifelink deferPlayFromExileLogs)
+      (.dealDamageFrom sourceName srcEvent? o.id n.toNat deathtouch cause suppressLifelink)
   else
   match resolvedSrc? with
   | some src =>
@@ -807,7 +777,7 @@ def dealDamageFrom (g : Game) (sourceName : String) (o : GameObject) (n : Int)
     match rep.choice? with
     | some (chooser, choices) =>
       g.promptChooseReplacement chooser choices
-        (.dealDamageFrom sourceName (some srcSnap) o.id n.toNat deathtouch cause suppressLifelink deferPlayFromExileLogs)
+        (.dealDamageFrom sourceName (some srcSnap) o.id n.toNat deathtouch cause suppressLifelink)
     | none =>
       let g := g.consumeReplacementOrder rep.applied
       if rep.prevented && !rep.shieldRemoved && !g.preventsAllDamageTo o then
@@ -856,7 +826,6 @@ def dealDamageFrom (g : Game) (sourceName : String) (o : GameObject) (n : Int)
           g.markDamageOn o n s!"{sourceName} deals {dealtAmt} damage to {g.name o}"
             (deathtouch || hasDt) (source := some srcEvent)
             (sourceObj := liveSrc?.orElse (fun _ => some src)) (replaced := some rep) (cause := rep.cause)
-            (deferPlayFromExileLogs := deferPlayFromExileLogs)
         if suppressLifelink then g
         else
           let dmgCause :=
@@ -876,7 +845,7 @@ def dealDamageFrom (g : Game) (sourceName : String) (o : GameObject) (n : Int)
     match rep.choice? with
     | some (chooser, choices) =>
       g.promptChooseReplacement chooser choices
-        (.dealDamageFrom sourceName srcEvent? o.id n.toNat deathtouch cause suppressLifelink deferPlayFromExileLogs)
+        (.dealDamageFrom sourceName srcEvent? o.id n.toNat deathtouch cause suppressLifelink)
     | none =>
       let g := g.consumeReplacementOrder rep.applied
       if rep.prevented && !rep.shieldRemoved && !g.preventsAllDamageTo o then
@@ -894,7 +863,6 @@ def dealDamageFrom (g : Game) (sourceName : String) (o : GameObject) (n : Int)
         let dealtAmt := rep.amount
         g.markDamageOn o n s!"{sourceName} deals {dealtAmt} damage to {g.name o}" deathtouch
           (source := srcEvent?) (replaced := some rep) (consumeOrder := false) (cause := rep.cause)
-          (deferPlayFromExileLogs := deferPlayFromExileLogs)
 
 /-- Deal `n` damage to a player and log the resulting life total (CR 120). -/
 def dealDamageToPlayer (g : Game) (pid : PlayerId) (n : Int)
@@ -1102,11 +1070,9 @@ def dealDamageToEachOpponent (g : Game) (controller : PlayerId) (n : Int)
 /-- Deal this creature's power (or pre-snapshotted `amount`) as damage to `dest` (one side of a fight). -/
 def dealFightDamage (g : Game) (src dest : GameObject)
     (cause : Option EventCause := none)
-    (amount : Option Nat := none)
-    (deferPlayFromExileLogs : Bool := false) : Game :=
+    (amount : Option Nat := none) : Game :=
   let amt : Int := Int.ofNat (amount.getD (g.power src).toNat)
   g.dealDamageFrom (g.name src) dest amt (source := some src) (cause := cause)
-    (deferPlayFromExileLogs := deferPlayFromExileLogs)
 
 /-- Both sides of a fight deal damage simultaneously (CR 701.14a–c): if a
 creature fights itself (`src.id == dest.id`), it deals a single `2 * power`
@@ -1127,7 +1093,6 @@ def fightCreatures (g : Game) (src dest : GameObject)
             (ctrl.orElse (fun _ => g.controllerOf src)))
     g.withBatch defaultCause fun g =>
     let c := cause.orElse (fun _ => g.currentBatch.bind (·.2))
-    let fightFromIdx := g.events.size
     if src.id == dest.id then
       let selfAmt := 2 * (g.power src).toNat
       g.dealFightDamage src src (cause := c) (amount := some selfAmt)
@@ -1135,22 +1100,15 @@ def fightCreatures (g : Game) (src dest : GameObject)
       let srcAmt := (g.power src).toNat
       let destAmt := (g.power dest).toNat
       let g := g.dealFightDamage src dest (cause := c) (amount := some srcAmt)
-        (deferPlayFromExileLogs := true)
       if g.sbaPaused then
-        g.chainPendingReplacement (.dealFightDamage dest.id src.id c (some destAmt) false (some fightFromIdx))
+        g.chainPendingReplacement (.dealFightDamage dest.id src.id c (some destAmt))
       else
-        let g :=
-          match g.findObject? dest.id, g.findObject? src.id with
-          | some dest, some src =>
-            if dest.isOnBattlefield && src.isOnBattlefield && g.isCreature dest && g.isCreature src then
-              g.dealFightDamage dest src (cause := c) (amount := some destAmt)
-                (deferPlayFromExileLogs := true)
-            else g
-          | _, _ => g
-        if g.sbaPaused then
-          g.chainPendingReplacement (.finishPostStep (.emitExpiredPlayFromExileFrom fightFromIdx))
-        else
-          emitExpiredPlayFromExileLogsLazy (fun _ => g.mkHistoricalGameAt fightFromIdx) g fightFromIdx
+        match g.findObject? dest.id, g.findObject? src.id with
+        | some dest, some src =>
+          if dest.isOnBattlefield && src.isOnBattlefield && g.isCreature dest && g.isCreature src then
+            g.dealFightDamage dest src (cause := c) (amount := some destAmt)
+          else g
+        | _, _ => g
 
 /-- Decrease `p`'s life total (CR 119.3). Losing 0 life does nothing
 (CR 119.3). Loss of life is not damage (CR 119.3 / 120.3). -/

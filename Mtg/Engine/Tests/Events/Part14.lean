@@ -951,14 +951,12 @@ section Phase48Item3EventAlignment
   let gAfterNestedProsp := addPermanent gProspNested bear p0 p0
   let realNestedPerm := (gAfterNestedProsp.permanentsOf p0).back!
 
-  -- 3c(ii). Historical counter LKI on departed `missingObjs` in `mkHistoricalGameAt`,
+  -- 3c(ii). Historical counter LKI in `objectCounterCountAt`,
   --         live `counters` on `Attachments.unattachFrom`, and `count?.isNone` guard in `objectCounterCountAt`:
   let gDepCnt0 := addPermanent g4 bear p0 p0
   let depCntId := (gDepCnt0.permanentsOf p0)[0]!.id
   let gDepCnt1 := gDepCnt0.recordPutCounters depCntId .plusOnePlusOne 3 (some p0) (cause := some testCause)
   let gDepCntQuiet := (quiet gDepCnt1).ceaseToExist depCntId (cause := some testCause)
-  let histDepAt0 := gDepCntQuiet.mkHistoricalGameAt 0
-  let depAt0Obj? := histDepAt0.findObject? depCntId
 
   -- `Attachments.unattachFrom` stamps live `o.status.toCounterBag` on `snap.counters`:
   let gUnatt0 :=
@@ -1016,8 +1014,8 @@ section Phase48Item3EventAlignment
        gAfterNestedProsp.objectZoneAndPhasedOutAt? prospId preRealNestedIdx == none &&
        gAfterNestedProsp.objectZoneAndPhasedOutAt? prospId gAfterNestedProsp.events.size == some (Zone.battlefield, false)) &&
     mustHold "3c_missingObjCountersUnattachAndCountGuard"
-      (depAt0Obj?.any (fun (o : GameObject) => o.status.plusOnePlusOne == 3) &&
-       histDepAt0.power (depAt0Obj?.get!) == 5 &&
+      (gDepCntQuiet.objectCounterCountAt depCntId .plusOnePlusOne 0 == 3 &&
+       gDepCnt1.power (gDepCnt1.object! depCntId) == 5 &&
        unattSnapCounters? == some #[(CounterKind.charge, 2)] &&
        gCntGuard1.objectCounterCountAt cgId .charge 1 == 2) &&
     mustHold "3c_preLogDepartedNonStartTeamGuard"

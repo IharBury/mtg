@@ -224,155 +224,9 @@ def coDepartingIdsExport (g : Game) (seedIds : Array ObjectId) : Array ObjectId 
 
 private def prePhaseOutLkiCtrl? (pre : Game) (preObj : GameObject)
     (fallback : PlayerId) : Option PlayerId :=
-  (pre.controllerOf preObj).orElse fun _ =>
-    let (prePoIdx, poSnapCtrl?) : Nat × Option PlayerId :=
-      match pre.latestPhaseOutIdxOf? preObj with
-      | some poIdx =>
-        match pre.events[poIdx]? with
-        | some ev =>
-          match ev.change with
-          | .engine (.materializeObject obj _) =>
-            (poIdx + 1,
-             (obj.defaultController.orElse (fun _ => obj.controller)).orElse
-               (fun _ => some obj.owner))
-          | .rules (.zone (.moved _ after ..)) =>
-            (poIdx + 1, after.controller)
-          | .rules (.zone (.created eo c)) =>
-            (poIdx + 1, eo.controller.orElse (fun _ => some c))
-          | .rules (.permanent (.phasedOut eo _)) =>
-            (pre.phaseOutBatchStartIdx poIdx, eo.controller)
-          | _ =>
-            (pre.phaseOutBatchStartIdx poIdx, none)
-        | none => (pre.phaseOutBatchStartIdx poIdx, none)
-      | none => (0, none)
-    let gAtPo := pre.mkHistoricalGameAt prePoIdx
-    (gAtPo.findObject? preObj.id).bind gAtPo.controllerOf
-      |>.orElse (fun _ => poSnapCtrl?)
-      |>.orElse (fun _ => some fallback)
-
-private def interpWaitEmitsPfe (idx : Nat) (w : InterpState) : Bool :=
-  w.queue.isEmpty &&
-    match w.stack.back? with
-    | some (.afterMoveLoop _ _ _ _ _ (some fi))
-    | some (.afterCounterOpLoop _ _ _ (some fi) _)
-    | some (.afterImmediateFlickerExileLoop _ _ _ _ _ _ (some fi) false)
-    | some (.afterImmediateFlickerReturnLoop _ _ _ _ _ _ _ (some fi) false)
-    | some (.afterCopyAndCastExileLoop _ _ _ _ _ (some fi))
-    | some (.afterRevealUntilExileLoop _ _ _ _ _ _ (some fi))
-    | some (.afterDamagePermanentsLoop _ _ _ _ _ fi _)
-    | some (.afterDividedDamageLoop _ _ _ fi _)
-    | some (.afterMixedDamageLoop _ _ _ fi _ _ _ _) => fi ≤ idx
-    | _ => false
-
-/-- Returns `(emitsBeforeBoundary, hitBoundary)` for whether `pr` emits
-`emitExpiredPlayFromExileLogs` covering `idx..` before any priority/reversal
-boundary. -/
-private def contEmitsPfeBeforeBoundary (idx : Nat) : PendingReplacement → Bool × Bool
-  | .seq a b =>
-    let (emA, hitA) := contEmitsPfeBeforeBoundary idx a
-    if emA then (true, false)
-    else if hitA then (false, true)
-    else contEmitsPfeBeforeBoundary idx b
-  | .leavePlayersWhoLost _ _ _ _ (some fi)
-  | .finishConcede _ _ _ _ _ _ _ (some fi)
-  | .concedePlayersLoop _ _ _ _ _ _ _ _ _ _ (some fi)
-  | .payCostPickItems _ _ _ _ _ (some fi) _
-  | .finishActivationExtraCosts _ _ _ _ _ _ _ _ _ _ _ (some fi)
-  | .finishActivateManaAbilityPicks _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ (some fi) _
-  | .finishPostStep (.resolveCascadeLoop _ _ _ _ _ (some fi))
-  | .finishPostStep (.exileUntilInstantOrSorceryLoop _ _ _ _ _ _ (some fi) _)
-  | .checkSBA (some fi) =>
-    (fi ≤ idx, fi > idx)
-  | .continueInterpreter w =>
-    if interpWaitEmitsPfe idx w then (true, false)
-    else (false, !w.isPureBatchLoopCont)
-  | .dealFightDamage _ _ _ _ false (some fi)
-  | .markDamageOn _ _ _ _ _ _ _ _ false _ (some fi)
-  | .endControlExileLoop _ _ _ _ (some fi) false
-  | .moveSimultaneousToGraveyard _ _ _ false (some fi)
-  | .moveCardsToGraveyardLoop _ _ (some fi)
-  | .sacrificePermanentsLoop _ _ _ _ _ (some fi)
-  | .destroyPermanentsLoop _ _ _ _ _ _ _ (some fi)
-  | .flickerLoop _ _ _ _ _ _ _ _ _ _ (some fi) false
-  | .untapStepPermanents _ (some fi)
-  | .untapPermanentsLoop _ _ _ _ (some fi)
-  | .millCardsLoop _ _ _ _ _ _ (some fi) false
-  | .putToBattlefieldLoop _ _ _ _ _ _ _ _ _ _ _ (some fi)
-  | .finishLinkedExileMove _ _ _ _ (some fi)
-  | .returnLinkedExileLoop _ _ _ _ _ (some fi)
-  | .commitEnteringAttackItems _ _ _ _ _ (some fi)
-  | .finishEnteringAttackCards _ _ (some fi)
-  | .dealAssignedCombatDamage _ (some fi)
-  | .placeSearchedBatch _ _ _ _ _ _ (some fi) _
-  | .placeSearchedGraveyardLoop _ _ _ (some fi)
-  | .surveilMoveLoop _ _ _ (some fi)
-  | .finishSurveilPostMove _ _ _ _ _ (some fi)
-  | .finishPostStep (.finishSurveilHandMove _ _ _ _ _ (some fi))
-  | .finishPostStep (.damageUpToOneAndPlayerLoop _ _ _ _ _ _ _ (some fi))
-  | .finishPostStep (.exileZemoBoastCards _ _ _ (some fi))
-  | .finishPostStep (.exileSearchedLinkedLoop _ _ _ _ _ (some fi))
-  | .finishPostStep (.moveIdsInOrderLoop _ _ _ _ _ _ (some fi))
-  | .finishPostStep (.millOpponentsOnly _ _ _ (some fi))
-  | .finishPostStep (.returnOwnedCreaturesLoop _ _ _ _ _ _ (some fi))
-  | .finishPostStep (.placeSearchedHandLoop _ _ _ _ (some fi))
-  | .finishPostStep (.applyRiddlesToHandLoop _ _ _ (some fi))
-  | .finishPostStep (.exileCardsLoop _ _ (some fi))
-  | .finishPostStep (.returnToHandLoop _ _ (some fi))
-  | .finishPostStep (.discardCleanupIds _ _ _ (some fi))
-  | .finishPostStep (.discardHandIdsLoop _ _ _ _ (some fi))
-  | .finishPostStep (.discardMultiHandIdsLoop _ _ _ (some fi))
-  | .finishPostStep (.chooseCardsToHandLoop _ _ _ _ (some fi))
-  | .finishPostStep (.movePublicCardsToHandLoop _ _ _ _ _ _ _ (some fi))
-  | .finishPostStep (.exileOpponentLibrariesLoop _ _ _ _ _ (some fi))
-  | .finishPostStep (.revealPutCreaturesStep _ _ _ _ _ (some fi))
-  | .finishPostStep (.exileTopForPlayLoop _ _ _ _ _ _ (some fi))
-  | .finishPostStep (.emitExpiredPlayFromExileFrom fi) => (fi ≤ idx, false)
-  | pr => (false, pr.startsWithPlayFromExileDeferBoundary)
-
-/-- Whether an already-queued continuation that executes after the paused
-`.endControlExileLoop` (without an intervening priority/reversal boundary) will
-emit `emitExpiredPlayFromExileLogs` covering `idx..`. Synchronous callers that
-emit on return do not qualify, so paused `.endControlExileLoop` clears
-`deferPlayFromExileLogs := false` unless such a queued owner exists. -/
-private def hasQueuedPfeEmitterAfter (g : Game) (afterHere? : Option PendingReplacement)
-    (idx : Nat) : Bool := Id.run do
-  if let some pr := afterHere? then
-    let (em, hit) := contEmitsPfeBeforeBoundary idx pr
-    if em then return true
-    if hit then return false
-  if g.continuations.isEmpty then return false
-  for off in [0:g.continuations.size] do
-    let fi := g.continuations.size - 1 - off
-    let frame := g.continuations[fi]!
-    -- On lower frames (`off > 0`), `drainPendingContinuations` halts on
-    -- `afterRandom != .none` before inspecting `frame.pendingReplacement`.
-    if off > 0 then
-      if frame.afterRandom != .none then
-        return false
-      if let some pr := frame.pendingReplacement then
-        let (em, hit) := contEmitsPfeBeforeBoundary idx pr
-        if em then return true
-        if hit then return false
-    if frame.afterRandom != .none then
-      return false
-    let interpBlockedByDeferredExile :=
-      g.proposedSpell.isNone &&
-        (frame.pendingMayCastFromExile.isSome || frame.pendingFreeCopies.isSome)
-    if let some w := frame.interpWait? then
-      if !interpBlockedByDeferredExile then
-        if interpWaitEmitsPfe idx w then
-          return true
-        return false
-    for oOff in [0:frame.outerPendingReplacements.size] do
-      let oi := frame.outerPendingReplacements.size - 1 - oOff
-      let outer := frame.outerPendingReplacements[oi]!
-      let (em, hit) := contEmitsPfeBeforeBoundary idx outer
-      if em then return true
-      if hit then return false
-    if frame.resolutionFinish.isSome || frame.pendingMayCastFromExile.isSome ||
-        frame.pendingFreeCopies.isSome || frame.interpWait?.isSome then
-      return false
-  return false
+  (pre.controllerOf preObj)
+    |>.orElse (fun _ => preObj.status.phasedOutController)
+    |>.orElse (fun _ => some fallback)
 
 /-- Exile each `(oid, logLine, prevCtrl)` in `remaining` sequentially (CR 800.4a /
 800.4c), pausing and chaining `.endControlExileLoop` if a CR 616.1 replacement
@@ -383,23 +237,14 @@ def runEndControlExileLoop (g : Game)
     (cause : Option EventCause := none)
     (pendingLog : Option (ObjectId × String) := none)
     (extraSkipIds : Array ObjectId := #[])
-    (suppressInteractive : Bool := false)
-    (fromEventIdx? : Option Nat := none)
-    (deferPlayFromExileLogs : Bool := false) : Game :=
+    (suppressInteractive : Bool := false) : Game :=
   let quiet :=
     suppressInteractive || g.openBatchSuppressInteractive || g.over || g.suppressInteractiveReplay
-  let loopFromIdx := fromEventIdx?.getD g.events.size
-  if remaining.isEmpty && pendingLog.isNone && fromEventIdx?.isNone then g
+  if remaining.isEmpty && pendingLog.isNone then g
   else if !quiet && g.sbaPaused then
-    let pauseDefer := deferPlayFromExileLogs && hasQueuedPfeEmitterAfter g none loopFromIdx
     g.chainPendingReplacement
-      (.endControlExileLoop remaining cause pendingLog extraSkipIds (some loopFromIdx) pauseDefer)
+      (.endControlExileLoop remaining cause pendingLog extraSkipIds)
   else
-    let gEntryLoop := g
-    let mkPreLoop : Unit → Game := fun () =>
-      match fromEventIdx? with
-      | some idx => if idx < gEntryLoop.events.size then gEntryLoop.mkHistoricalGameAt idx else gEntryLoop
-      | none => gEntryLoop
     let priorCont? := g.pendingReplacement
     let g := if priorCont?.isSome then g.change (.pendingReplacement none) else g
     let runLoop (g : Game) : Game := Id.run do
@@ -416,16 +261,13 @@ def runEndControlExileLoop (g : Game)
             let (g', _) := g.move oid .exile none (cause := cause)
               (lkiController? := prevCtrl) (skipUnattachIds := skipIds)
               (suppressInteractive := suppressInteractive)
-              (deferPlayFromExileLogs := true)
             g := g'
             let nowQuiet :=
               suppressInteractive || g.openBatchSuppressInteractive || g.over || g.suppressInteractiveReplay
             if !nowQuiet && g.sbaPaused then
               let rem := remaining.extract (i + 1) remaining.size
-              let pauseDefer :=
-                deferPlayFromExileLogs && hasQueuedPfeEmitterAfter g priorCont? loopFromIdx
               g := g.chainPendingReplacement
-                (.endControlExileLoop rem cause (some (oid, logLine)) skipIds (some loopFromIdx) pauseDefer)
+                (.endControlExileLoop rem cause (some (oid, logLine)) skipIds)
               return g
             if (g.followMovedToZone? oid (· == .exile)).isSome then
               g := g.logMsg logLine
@@ -437,20 +279,12 @@ def runEndControlExileLoop (g : Game)
           (suppressInteractive := suppressInteractive)
       else
         runLoop g
-    let rec hasPendingEndControlLoop : PendingReplacement → Bool
-      | .endControlExileLoop .. => true
-      | .seq a b => hasPendingEndControlLoop a || hasPendingEndControlLoop b
-      | _ => false
-    let pausedSelf := g.pendingReplacement.any hasPendingEndControlLoop
-    let g :=
-      match priorCont? with
-      | some prior => g.chainPendingReplacement prior
-      | none => g
-    if deferPlayFromExileLogs || pausedSelf then g
-    else emitExpiredPlayFromExileLogsLazy mkPreLoop g loopFromIdx
+    match priorCont? with
+    | some prior => g.chainPendingReplacement prior
+    | none => g
 
 private def inActiveEndControlExile (oid : ObjectId) : PendingReplacement → Bool
-  | .endControlExileLoop remaining _ pendingLog _ _ _ =>
+  | .endControlExileLoop remaining _ pendingLog _ =>
     pendingLog.any (·.1 == oid) || remaining.any (·.1 == oid)
   | .seq a b => inActiveEndControlExile oid a || inActiveEndControlExile oid b
   | _ => false
@@ -529,12 +363,11 @@ def endControlEffectById (g : Game) (eid : EffectId)
       (extraSkipIds := skipIds) (suppressInteractive := suppressInteractive)
 
 /-- Reconcile `.ringBearer` designation loss, CR 506.4 combat removal, and
-CR 800.4c control-ending exile across `pre -> post` for battlefield permanents
-(CR 506.4 / 613.1a–b / 800.4c). -/
-@[export mtg_game_reconcile_control_after_transition]
-def reconcileControlAfterTransition (pre post : Game)
-    (cause : Option EventCause := none) (deferPlayFromExileLogs : Bool := false)
-    (fromEventIdx? : Option Nat := none) : Game :=
+CR 800.4c control-ending exile from a lightweight pre-transition `PreControlEntry`
+snapshot to `post` for battlefield permanents (CR 506.4 / 613.1a–b / 800.4c). -/
+@[export mtg_game_reconcile_control_with_snapshot]
+def reconcileControlWithSnapshot (preCtrls : Array PreControlEntry) (post : Game)
+    (cause : Option EventCause := none) : Game :=
   let alreadyQueuedForExile (g : Game) (oid : ObjectId) : Bool :=
     g.pendingReplacement.any (inActiveEndControlExile oid) ||
       g.outerPendingReplacements.any (inActiveEndControlExile oid)
@@ -542,12 +375,12 @@ def reconcileControlAfterTransition (pre post : Game)
     post.objects.foldl (fun acc o =>
       if !o.isOnBattlefield then acc
       else
-        match pre.findObject? o.id, acc.findObject? o.id with
-        | some preObj, some cur =>
-          if !preObj.isBattlefieldObject || !cur.isOnBattlefield then acc
+        match preCtrls.find? (·.id == o.id), acc.findObject? o.id with
+        | some entry, some cur =>
+          if !cur.isOnBattlefield then acc
           else
             let prev? :=
-              if preObj.isOnBattlefield then pre.controllerOf preObj
+              if entry.onBattlefield then entry.controller?
               else (acc.players.find? (fun pl => pl.ringBearerId == some cur.id)).map (·.id)
             match prev? with
             | some prev =>
@@ -573,71 +406,51 @@ def reconcileControlAfterTransition (pre post : Game)
             else false
         if !stillControlled then acc.expireEffectById eid (cause := cause) else acc
       | _ => acc) g
-  let g := removeFromCombatOnControlChange pre g (cause := cause)
+  let g := removeFromCombatOnControlChangeWithSnapshot preCtrls g (cause := cause)
   let exileQueue : Array (ObjectId × String × Option PlayerId) :=
     g.objects.filterMap fun cur =>
       if !cur.isOnBattlefield then none
       else
-        match pre.findObject? cur.id with
+        match preCtrls.find? (·.id == cur.id) with
         | none => none
-        | some preObj =>
-          if preObj.isOnBattlefield then
-            if !(pre.appliedControlEffectIds preObj).isEmpty &&
-                (g.appliedControlEffectIds cur).isEmpty then
+        | some entry =>
+          if entry.onBattlefield then
+            if entry.hadControlEffect && (g.appliedControlEffectIds cur).isEmpty then
               let fallback := (cur.defaultController.orElse (fun _ => cur.controller)).getD cur.owner
               if (g.player fallback).leftTheGame && !alreadyQueuedForExile g cur.id then
-                some (cur.id, s!"{g.name cur} is exiled (CR 800.4c)", pre.controllerOf preObj)
+                some (cur.id, s!"{g.name cur} is exiled (CR 800.4c)", entry.controller?)
               else none
             else none
-          else if preObj.isBattlefieldObject then
+          else
             if !(g.appliedControlEffectIds cur).isEmpty then none
             else
               let fallback := (cur.defaultController.orElse (fun _ => cur.controller)).getD cur.owner
               if !(g.player fallback).leftTheGame || alreadyQueuedForExile g cur.id then none
               else
-                let (prePoIdx, poSnapCtrl?) : Nat × Option PlayerId :=
-                  match pre.latestPhaseOutIdxOf? preObj with
-                  | some poIdx =>
-                    match pre.events[poIdx]? with
-                    | some ev =>
-                      match ev.change with
-                      | .engine (.materializeObject obj _) =>
-                        (poIdx + 1,
-                         (obj.defaultController.orElse (fun _ => obj.controller)).orElse
-                           (fun _ => some obj.owner))
-                      | .rules (.zone (.moved _ after ..)) =>
-                        (poIdx + 1, after.controller)
-                      | .rules (.zone (.created eo c)) =>
-                        (poIdx + 1, eo.controller.orElse (fun _ => some c))
-                      | .rules (.permanent (.phasedOut eo _)) =>
-                        (pre.phaseOutBatchStartIdx poIdx, eo.controller)
-                      | _ =>
-                        (pre.phaseOutBatchStartIdx poIdx, none)
-                    | none => (pre.phaseOutBatchStartIdx poIdx, none)
-                  | none => (0, none)
-                let gAtPo :=
-                  if !(pre.appliedControlEffectIds preObj).isEmpty then pre
-                  else pre.mkHistoricalGameAt prePoIdx
                 let hadPriorCtrl :=
-                  !(pre.appliedControlEffectIds preObj).isEmpty ||
-                    (gAtPo.findObject? cur.id).any (fun oPo => !(gAtPo.appliedControlEffectIds oPo).isEmpty) ||
+                  entry.hadControlEffect ||
+                    entry.phasedOutController?.any (· != fallback) ||
                     (g.controllerOf cur).isNone
                 if hadPriorCtrl then
                   let lkiCtrl :=
-                    (pre.controllerOf preObj)
-                      |>.orElse (fun _ => (gAtPo.findObject? cur.id).bind gAtPo.controllerOf)
-                      |>.orElse (fun _ => poSnapCtrl?)
+                    entry.controller?
+                      |>.orElse (fun _ => entry.phasedOutController?)
                       |>.orElse (fun _ => some fallback)
                   some (cur.id, s!"{g.name cur} is exiled (CR 800.4c)", lkiCtrl)
                 else none
-          else none
   if exileQueue.isEmpty then g
   else
     let skipIds := g.coDepartingIds (exileQueue.map (·.1))
     g.runEndControlExileLoop exileQueue (cause := some (.gameRule .playerLeftGame))
       (extraSkipIds := skipIds)
-      (fromEventIdx? := fromEventIdx?.orElse (fun _ => some pre.events.size))
-      (deferPlayFromExileLogs := deferPlayFromExileLogs)
+
+/-- Reconcile `.ringBearer` designation loss, CR 506.4 combat removal, and
+CR 800.4c control-ending exile across `pre -> post` for battlefield permanents
+(CR 506.4 / 613.1a–b / 800.4c). -/
+@[export mtg_game_reconcile_control_after_transition]
+def reconcileControlAfterTransition (pre post : Game)
+    (cause : Option EventCause := none) : Game :=
+  reconcileControlWithSnapshot pre.capturePreControlSnapshot post (cause := cause)
 
 /-- Expire a simultaneous group of `.copy` (`preExpire`, run with
 `reconcileControl := false`) and `.control` (`eids`) continuous effects against
@@ -651,9 +464,7 @@ def endControlEffectsSimultaneously (g : Game) (eids : Array EffectId)
     (preExpire : Game → Game := id)
     (preState? : Option Game := none)
     (extraSkipIds : Array ObjectId := #[])
-    (suppressInteractive : Bool := false)
-    (deferPlayFromExileLogs : Bool := false)
-    (fromEventIdx? : Option Nat := none) : Game :=
+    (suppressInteractive : Bool := false) : Game :=
   let hadOpenBatch := g.currentBatch.isSome
   let pre := preState?.getD g
   let alreadyQueuedForExile (g0 : Game) (oid : ObjectId) : Bool :=
@@ -780,8 +591,6 @@ def endControlEffectsSimultaneously (g : Game) (eids : Array EffectId)
       let skipIds := g.coDepartingIds (exileQueue.map (·.1) ++ extraSkipIds)
       g.runEndControlExileLoop exileQueue (cause := some (.gameRule .playerLeftGame))
         (extraSkipIds := skipIds) (suppressInteractive := suppressInteractive)
-        (fromEventIdx? := fromEventIdx?.orElse (fun _ => some pre.events.size))
-        (deferPlayFromExileLogs := deferPlayFromExileLogs)
   if !hadOpenBatch then
     g.flushQueuedLinkedExile (suppressInteractive := suppressInteractive)
   else g
@@ -864,14 +673,14 @@ def reconcilePostReplayDepartures (g : Game) (suppressInteractive : Bool := fals
               departedIds.any ((withoutDepartingCtrl acc).controlledBy o ·) then
             acc.ceaseToExist o.id (cause := leaveCause) (reconcileControl := false)
               (suppressReturnLog := true) (preState? := some pre) (skipLogIds := skipPreIds)
-              (deferPlayFromExileLogs := true) (coLeavingIds := allCoLeaving)
+              (coLeavingIds := allCoLeaving)
           else acc) g0
       g1.objects.foldl (fun acc o =>
         if o.zone == .command && !representedByCard o &&
             departedIds.any (fun p => o.owner == p || (withoutDepartingCtrl acc).controlledBy o p) then
           acc.ceaseToExist o.id (cause := leaveCause) (reconcileControl := false)
             (suppressReturnLog := true) (preState? := some pre) (skipLogIds := skipPreIds)
-            (deferPlayFromExileLogs := true) (coLeavingIds := allCoLeaving)
+            (coLeavingIds := allCoLeaving)
         else acc) g1
     let g :=
       if ctrlEids.isEmpty && stackCmdCeaseIds.isEmpty then
@@ -881,8 +690,6 @@ def reconcilePostReplayDepartures (g : Game) (suppressInteractive : Bool := fals
           (preExpire := fun g0 => ceaseDepartedStackAndCommand (expireDepartedControlsPlayers g0))
           (preState? := some pre) (extraSkipIds := skipPreIds)
           (suppressInteractive := suppressInteractive)
-          (deferPlayFromExileLogs := true)
-          (fromEventIdx? := some pre.events.size)
     let alreadyQueued (oid : ObjectId) : Bool :=
       g.pendingReplacement.any (inActiveEndControlExile oid) ||
         g.outerPendingReplacements.any (inActiveEndControlExile oid)
@@ -905,11 +712,10 @@ def reconcilePostReplayDepartures (g : Game) (suppressInteractive : Bool := fals
         let skipIds := g.coDepartingIds (orphanExiles.map (·.1))
         let g := g.runEndControlExileLoop orphanExiles (cause := leaveCause)
           (extraSkipIds := skipIds) (suppressInteractive := suppressInteractive)
-          (fromEventIdx? := some pre.events.size) (deferPlayFromExileLogs := true)
         if g.currentBatch.isNone then
           g.flushQueuedLinkedExile (suppressInteractive := suppressInteractive)
         else g
-    emitExpiredPlayFromExileLogs pre g pre.events.size
+    g.flushPendingPfeCheck (keepStillPlayable := g.hasPendingPfeWork)
 
 /-- Record removing counters across one or more `(kind, n)` pairs on `id` via
 `PermanentEvent.counters` first, then expire all `.whileSourceHasCounter`
@@ -918,7 +724,7 @@ pre-removal snapshot `pre` (CR 122.1 / 611.2a / 704.5q / 800.4c). -/
 def recordRemoveCountersMulti (g : Game) (id : ObjectId)
     (removals : Array (CounterKind × Nat))
     (byPlayer : Option PlayerId := none) (cause : Option EventCause := none)
-    (noActor : Bool := false) (deferPlayFromExileLogs : Bool := false) : Game :=
+    (noActor : Bool := false) : Game :=
   match g.findObject? id with
   | none => g
   | some o0 =>
@@ -985,7 +791,6 @@ def recordRemoveCountersMulti (g : Game) (id : ObjectId)
       let skipIds :=
         pre.coDepartingIds endingEmbIds (endingCtrlEids := ctrlEids)
           (endingCopyEids := copyEids) (includePhasedOut := true)
-      let fromIdx := g.events.size
       let preExpire (g0 : Game) : Game :=
         let g1 :=
           g0.restoreCopiesWhere
@@ -1007,7 +812,7 @@ def recordRemoveCountersMulti (g : Game) (id : ObjectId)
               | .whileSourceHasCounter src k => src == id && zeroedKinds.contains k
               | _ => false)
             (cause := expCause) (reconcileControl := false) (preState? := some pre)
-            (skipLogIds := skipIds) (deferPlayFromExileLogs := true)
+            (skipLogIds := skipIds)
         g2.expireMatching
           (fun s =>
             match s with
@@ -1017,16 +822,13 @@ def recordRemoveCountersMulti (g : Game) (id : ObjectId)
               | .whileSourceHasCounter src k => src == id && zeroedKinds.contains k
               | _ => false)
           (cause := expCause) (reconcileControl := false) (preState? := some pre)
-          (deferPlayFromExileLogs := true)
       let gOut :=
         if !ctrlEids.isEmpty || hadWhileCounterCtrlOrCopy then
           g.endControlEffectsSimultaneously ctrlEids (cause := expCause)
             (preExpire := preExpire) (preState? := some pre) (extraSkipIds := skipIds)
-            (deferPlayFromExileLogs := true) (fromEventIdx? := some fromIdx)
         else
           preExpire g
-      if deferPlayFromExileLogs then return gOut
-      else return emitExpiredPlayFromExileLogs pre gOut fromIdx
+      return gOut
 
 /-- Record removing up to `n` counters of `kind` from `id` via
 `PermanentEvent.counters` (CR 122.1). Clamps to the current counter count,
@@ -1035,9 +837,9 @@ effects immediately when `kind` reaches `0` simultaneously against the pre-remov
 snapshot (CR 611.2a / 800.4c). -/
 def recordRemoveCounters (g : Game) (id : ObjectId) (kind : CounterKind) (n : Nat := 1)
     (byPlayer : Option PlayerId := none) (cause : Option EventCause := none)
-    (noActor : Bool := false) (deferPlayFromExileLogs : Bool := false) : Game :=
+    (noActor : Bool := false) : Game :=
   g.recordRemoveCountersMulti id #[(kind, n)] (byPlayer := byPlayer)
-    (cause := cause) (noActor := noActor) (deferPlayFromExileLogs := deferPlayFromExileLogs)
+    (cause := cause) (noActor := noActor)
 
 /-- Remove all counters currently on `id`, emitting one `PermanentEvent.counters`
 removal per non-zero counter kind in a single batch before expiring matching
@@ -1231,8 +1033,7 @@ Ante stays (CR 800.4n). -/
 def objectLeavesTheGame (g : Game) (o : GameObject) (_leavingPlayer : PlayerId)
     (reconcileControl : Bool := true) (returnLinkedExile : Bool := true)
     (preState? : Option Game := none)
-    (skipUnattachIds : Array ObjectId := #[])
-    (deferPlayFromExileLogs : Bool := false) : Game :=
+    (skipUnattachIds : Array ObjectId := #[]) : Game :=
   let cause := some (EventCause.gameRule .playerLeftGame)
   if o.zone == .ante then g
   else
@@ -1259,7 +1060,6 @@ def objectLeavesTheGame (g : Game) (o : GameObject) (_leavingPlayer : PlayerId)
         removeFromCombatOnControlChange pre post (cause := cause)
       else
         reconcileControlAfterTransition pre post (cause := cause)
-          (deferPlayFromExileLogs := deferPlayFromExileLogs)
     let pre := preState?.getD g
     if o.zone == .battlefield then
       let g := g.withBatch cause fun g =>
@@ -1267,7 +1067,7 @@ def objectLeavesTheGame (g : Game) (o : GameObject) (_leavingPlayer : PlayerId)
         let g := g.removePreparedCopy o.id
         let g := g.ceaseToExist o.id (cause := cause) (reconcileControl := false)
           (suppressReturnLog := !reconcileControl) (preState? := preState?)
-          (skipLogIds := skipUnattachIds) (deferPlayFromExileLogs := deferPlayFromExileLogs)
+          (skipLogIds := skipUnattachIds)
         if reconcileControl then reconcileOnLeave pre g else g
       if returnLinkedExile && !o.linkedExile.isEmpty then
         g.returnLinkedExileMoves o.linkedExile
@@ -1275,7 +1075,7 @@ def objectLeavesTheGame (g : Game) (o : GameObject) (_leavingPlayer : PlayerId)
     else
       let g := g.ceaseToExist o.id (cause := cause) (reconcileControl := false)
         (suppressReturnLog := !reconcileControl) (preState? := preState?)
-        (skipLogIds := skipUnattachIds) (deferPlayFromExileLogs := deferPlayFromExileLogs)
+        (skipLogIds := skipUnattachIds)
       if reconcileControl then reconcileOnLeave pre g else g
 
 private def findPausedCloseBatch? : PendingReplacement → Option (BatchId × Nat)
@@ -1495,21 +1295,21 @@ private def hasProposalBoundaryStep (caster : PlayerId) : PendingReplacement →
 private def clearAbortedSavedInCont (caster : PlayerId) :
     PendingReplacement → PendingReplacement
   | .seq a b => .seq (clearAbortedSavedInCont caster a) (clearAbortedSavedInCont caster b)
-  | .concedePlayersLoop rem wp mrb wip spp wacd (some sp) po dep rw fromIdx? =>
+  | .concedePlayersLoop rem wp mrb wip spp wacd (some sp) po dep rw =>
     if isProposalPromptFor caster sp then
-      .concedePlayersLoop rem wp mrb wip spp wacd none po dep rw fromIdx?
+      .concedePlayersLoop rem wp mrb wip spp wacd none po dep rw
     else
-      .concedePlayersLoop rem wp mrb wip spp wacd (some sp) po dep rw fromIdx?
-  | .finishConcede wip spp wacd (some sp) po dep rw fromIdx? =>
+      .concedePlayersLoop rem wp mrb wip spp wacd (some sp) po dep rw
+  | .finishConcede wip spp wacd (some sp) po dep rw =>
     if isProposalPromptFor caster sp then
-      .finishConcede wip spp wacd none po dep rw fromIdx?
+      .finishConcede wip spp wacd none po dep rw
     else
-      .finishConcede wip spp wacd (some sp) po dep rw fromIdx?
-  | .leavePlayersWhoLost (some sp) po dep rw fromIdx? =>
+      .finishConcede wip spp wacd (some sp) po dep rw
+  | .leavePlayersWhoLost (some sp) po dep rw =>
     if isProposalPromptFor caster sp then
-      .leavePlayersWhoLost none po dep rw fromIdx?
+      .leavePlayersWhoLost none po dep rw
     else
-      .leavePlayersWhoLost (some sp) po dep rw fromIdx?
+      .leavePlayersWhoLost (some sp) po dep rw
   | .restorePending rp po log dep rw =>
     if isProposalPromptFor caster rp then
       .restorePending .none po none dep rw
@@ -3661,8 +3461,7 @@ def playerLeavesGameCore (g : Game) (p : PlayerId)
     (pendingIn : Option Pending := none)
     (departedIn : Array PlayerId := #[])
     (rewindProposalIn : Option Bool := none)
-    (prePopCont? : Option (Option PendingReplacement) := none)
-    (deferPlayFromExileLogs : Bool := false) :
+    (prePopCont? : Option (Option PendingReplacement) := none) :
     Game × Option Pending × Bool × Option Bool :=
   if (g.player p).leftTheGame then (g, none, false, rewindProposalIn)
   else
@@ -3696,7 +3495,6 @@ def playerLeavesGameCore (g : Game) (p : PlayerId)
     let rewindAbortedProposal :=
       wasAbortedProposal && g.proposalCheckpoint.isSome &&
         g.proposedSpell.any (fun prop => prop.caster != p && g.stillInGame prop.caster)
-    let preLeave0 := g
     let (g, (savedPreLeavePending?, pushedOuterCont?, hadPreBodyCont)) := g.withBatchCoreReturn cause fun g =>
       let preBodyPending := pendingIn.getD g.pending
       let abortedCaster? := if wasAbortedProposal then g.proposedSpell.map (·.caster) else none
@@ -3843,8 +3641,7 @@ def playerLeavesGameCore (g : Game) (p : PlayerId)
             | some o =>
               acc.objectLeavesTheGame o p (reconcileControl := false)
                 (returnLinkedExile := false) (preState? := some preLeave)
-                (skipUnattachIds := coDepartingIds)
-                (deferPlayFromExileLogs := true)) g0
+                (skipUnattachIds := coDepartingIds)) g0
         let g2 := expireControlsPlayers g1
         let g3 :=
           g2.objects.foldl (fun acc o =>
@@ -3852,7 +3649,6 @@ def playerLeavesGameCore (g : Game) (p : PlayerId)
               acc.ceaseToExist o.id (cause := cause) (reconcileControl := false)
                 (suppressReturnLog := true) (preState? := some preLeave)
                 (skipLogIds := coDepartingIds) (coLeavingIds := allCoLeaving)
-                (deferPlayFromExileLogs := true)
             else acc) g2
         g3.objects.foldl (fun acc o =>
           if o.zone == .command &&
@@ -3861,13 +3657,11 @@ def playerLeavesGameCore (g : Game) (p : PlayerId)
             acc.ceaseToExist o.id (cause := cause) (reconcileControl := false)
               (suppressReturnLog := true) (preState? := some preLeave)
               (skipLogIds := coDepartingIds) (coLeavingIds := allCoLeaving)
-              (deferPlayFromExileLogs := true)
           else acc) g3
       let g :=
         g.endControlEffectsSimultaneously ctrlEids (cause := cause)
           (preExpire := preExpireLeave) (preState? := some preLeave)
-          (extraSkipIds := coDepartingIds) (deferPlayFromExileLogs := true)
-          (fromEventIdx? := some preLeave.events.size)
+          (extraSkipIds := coDepartingIds)
       let bodyExilePending? := if g.pending != .none then some g.pending else none
       let bodyExileCont? := g.pendingReplacement
       let g :=
@@ -3879,14 +3673,12 @@ def playerLeavesGameCore (g : Game) (p : PlayerId)
           if o.zone == .stack && acc.controlledBy o p && !representedByCard o then
             acc.ceaseToExist o.id (cause := cause) (reconcileControl := false)
               (preState? := some preLeave) (skipLogIds := coDepartingIds)
-              (deferPlayFromExileLogs := true)
           else acc) g
       let g :=
         g.objects.foldl (fun acc o =>
           if o.zone == .command && (o.owner == p || acc.controlledBy o p) && !representedByCard o then
             acc.ceaseToExist o.id (cause := cause) (reconcileControl := false)
               (preState? := some preLeave) (skipLogIds := coDepartingIds)
-              (deferPlayFromExileLogs := true)
           else acc) g
       let still := g.objects.filter (fun o =>
         let fallback := (o.defaultController.orElse (fun _ => o.controller)).getD o.owner
@@ -4181,7 +3973,6 @@ def playerLeavesGameCore (g : Game) (p : PlayerId)
               | none => g
             | none => g
           let g := g.runEndControlExileLoop exileQueue (cause := cause) (extraSkipIds := coDepartingIds)
-            (fromEventIdx? := some preLeave.events.size) (deferPlayFromExileLogs := true)
           let choicesStillValid := g.replacementChoiceValid q choices (allowLost := true)
           let savedPreLeavePending? : Option Pending :=
             if choicesStillValid then some preBodyPending else deferredPost?
@@ -4206,14 +3997,12 @@ def playerLeavesGameCore (g : Game) (p : PlayerId)
                 let redirC? := g.pendingReplacement
                 let g := g.changes #[.pending bp, .pendingReplacement bodyExileCont?]
                 let g := g.runEndControlExileLoop exileQueue (cause := cause) (extraSkipIds := coDepartingIds)
-                  (fromEventIdx? := some preLeave.events.size) (deferPlayFromExileLogs := true)
                 let g := g.chainPendingReplacement (.restorePending redirP false (departed := departed))
                 match redirC? with
                 | some rc => g.chainPendingReplacement rc
                 | none => g
               | none =>
                 g.runEndControlExileLoop exileQueue (cause := cause) (extraSkipIds := coDepartingIds)
-                  (fromEventIdx? := some preLeave.events.size) (deferPlayFromExileLogs := true)
             (g, (none, preBodyContReopen?, hadPreBodyCont))
           else
             let savedPreLeavePending0? : Option Pending :=
@@ -4244,7 +4033,6 @@ def playerLeavesGameCore (g : Game) (p : PlayerId)
                 | none => g
               | none => g
             let g := g.runEndControlExileLoop exileQueue (cause := cause) (extraSkipIds := coDepartingIds)
-              (fromEventIdx? := some preLeave.events.size) (deferPlayFromExileLogs := true)
             (g, (savedPreLeavePending?, combinedOuter?, hadPreBodyCont))
       | _ =>
         let preRedirEvSize := g.events.size
@@ -4301,14 +4089,12 @@ def playerLeavesGameCore (g : Game) (p : PlayerId)
               let redirC? := g.pendingReplacement
               let g := g.changes #[.pending bp, .pendingReplacement bodyExileCont?]
               let g := g.runEndControlExileLoop exileQueue (cause := cause) (extraSkipIds := coDepartingIds)
-                (fromEventIdx? := some preLeave.events.size) (deferPlayFromExileLogs := true)
               let g := g.chainPendingReplacement (.restorePending redirP false (departed := departed))
               match redirC? with
               | some rc => g.chainPendingReplacement rc
               | none => g
             | none =>
               g.runEndControlExileLoop exileQueue (cause := cause) (extraSkipIds := coDepartingIds)
-                (fromEventIdx? := some preLeave.events.size) (deferPlayFromExileLogs := true)
           (g, (none, preBodyContReopen?, hadPreBodyCont))
         else
           let savedPreLeavePending0? : Option Pending :=
@@ -4340,7 +4126,6 @@ def playerLeavesGameCore (g : Game) (p : PlayerId)
               | none => g
             | none => g
           let g := g.runEndControlExileLoop exileQueue (cause := cause) (extraSkipIds := coDepartingIds)
-            (fromEventIdx? := some preLeave.events.size) (deferPlayFromExileLogs := true)
           (g, (savedPreLeavePending?, combinedOuter?, hadPreBodyCont))
     let allLinked := linkedExileIds ++ g.queuedLinkedExile
     let g := if g.queuedLinkedExile.isEmpty then g else g.change .clearQueuedLinkedExile
@@ -4411,14 +4196,8 @@ def playerLeavesGameCore (g : Game) (p : PlayerId)
         (g, savedPreLeavePending?, pushedOuterCont?, none)
     let popOuter := pushedOuterCont?.isSome
     if deferRestore then
-      let g :=
-        if deferPlayFromExileLogs || g.over then g
-        else emitExpiredPlayFromExileLogs preLeave0 g preLeave0.events.size
       (g, savedPreLeavePending?, popOuter, deferredRewind)
     else
-      let g :=
-        if deferPlayFromExileLogs || g.over then g
-        else emitExpiredPlayFromExileLogs preLeave0 g preLeave0.events.size
       let g :=
         g.restoreSavedPostLeave savedPreLeavePending? popOuter
           (departed := departed) (rewindProposal := deferredRewind)
@@ -4439,18 +4218,12 @@ def leavePlayersWhoLostCore (g : Game)
     (savedIn : Option Pending := none) (popOuterIn : Bool := false)
     (departedIn : Array PlayerId := #[])
     (rewindProposalIn : Option Bool := none)
-    (flushDismissed : Bool := true)
-    (deferPlayFromExileLogs : Bool := false) :
+    (flushDismissed : Bool := true) :
     Game × Option Pending × Bool × Array PlayerId × Option Bool :=
   if g.over then (g, none, false, departedIn, none)
   else if g.sbaPaused then
     (g, savedIn, popOuterIn, departedIn, rewindProposalIn)
   else Id.run do
-    let preLeaves := g
-    let fromIdx := preLeaves.events.size
-    let emitPfe (gCur : Game) : Game :=
-      if deferPlayFromExileLogs || gCur.over then gCur
-      else emitExpiredPlayFromExileLogs preLeaves gCur fromIdx
     let mut g := g
     let mut saved? := savedIn
     let mut popOuter := popOuterIn
@@ -4464,7 +4237,7 @@ def leavePlayersWhoLostCore (g : Game)
     if g.over then
       return (g, none, false, departed, none)
     if g.sbaPaused then
-      return (emitPfe g, saved?, popOuter, departed, rewindProposal)
+      return (g, saved?, popOuter, departed, rewindProposal)
     if let some hadPreBodyCont := rewindProposal then
       if !g.sbaPaused && (g.currentBatch.isNone || g.isPreProposalCheckpointBatch) then
         let (g', s', po') := g.applyDeferredProposalRewind saved? popOuter departed hadPreBodyCont
@@ -4473,7 +4246,7 @@ def leavePlayersWhoLostCore (g : Game)
         popOuter := po'
         rewindProposal := none
         if g.sbaPaused then
-          return (emitPfe g, saved?, popOuter, departed, none)
+          return (g, saved?, popOuter, departed, none)
     for pl in g.players do
       if g.over then
         return (g, none, false, departed, none)
@@ -4486,7 +4259,7 @@ def leavePlayersWhoLostCore (g : Game)
         if g.over then
           return (g, none, false, departed, none)
         if g.sbaPaused then
-          return (emitPfe g, saved?, popOuter, departed, rewindProposal)
+          return (g, saved?, popOuter, departed, rewindProposal)
         if let some hadPreBodyCont := rewindProposal then
           if !g.sbaPaused && (g.currentBatch.isNone || g.isPreProposalCheckpointBatch) then
             let (g', s', po') := g.applyDeferredProposalRewind saved? popOuter departed hadPreBodyCont
@@ -4495,7 +4268,7 @@ def leavePlayersWhoLostCore (g : Game)
             popOuter := po'
             rewindProposal := none
             if g.sbaPaused then
-              return (emitPfe g, saved?, popOuter, departed, none)
+              return (g, saved?, popOuter, departed, none)
         let prePopCont? : Option (Option PendingReplacement) :=
           if popOuter then some g.pendingReplacement else none
         if popOuter then
@@ -4512,7 +4285,7 @@ def leavePlayersWhoLostCore (g : Game)
         let (g', newlySaved?, po, rw) :=
           g.playerLeavesGameCore pl.id (deferRestore := true) (pendingIn := pendingIn)
             (departedIn := departed) (rewindProposalIn := rewindProposal)
-            (prePopCont? := prePopCont?) (deferPlayFromExileLogs := true)
+            (prePopCont? := prePopCont?)
         g := g'
         departed := if departed.contains pl.id then departed else departed.push pl.id
         popOuter := popOuter || po
@@ -4541,7 +4314,7 @@ def leavePlayersWhoLostCore (g : Game)
           | none, some b => some b
           | none, none => none
         if g.sbaPaused then
-          return (emitPfe g, saved?, popOuter, departed, rewindProposal)
+          return (g, saved?, popOuter, departed, rewindProposal)
     if flushDismissed then
       let (gfEnd, pofEnd) :=
         g.flushDismissedPausedBatch saved? popOuter (hasDeferredRewind := rewindProposal.isSome)
@@ -4550,7 +4323,7 @@ def leavePlayersWhoLostCore (g : Game)
     if g.over then
       return (g, none, false, departed, none)
     if g.sbaPaused then
-      return (emitPfe g, saved?, popOuter, departed, rewindProposal)
+      return (g, saved?, popOuter, departed, rewindProposal)
     if let some hadPreBodyCont := rewindProposal then
       if !g.sbaPaused && (g.currentBatch.isNone || g.isPreProposalCheckpointBatch) then
         let (g', s', po') := g.applyDeferredProposalRewind saved? popOuter departed hadPreBodyCont
@@ -4559,7 +4332,7 @@ def leavePlayersWhoLostCore (g : Game)
         popOuter := po'
         rewindProposal := none
         if g.sbaPaused then
-          return (emitPfe g, saved?, popOuter, departed, none)
+          return (g, saved?, popOuter, departed, none)
     if !g.sbaPaused && g.pending != .none then
       let (g', s', po') :=
         g.stashPostRewindPending saved?
@@ -4573,7 +4346,8 @@ def leavePlayersWhoLostCore (g : Game)
         | none => g'
       saved? := s'
       popOuter := po'.isSome
-    return (emitPfe g, saved?, popOuter, departed, rewindProposal)
+    g := g.flushPendingPfeCheck (keepStillPlayable := g.hasPendingPfeWork)
+    return (g, saved?, popOuter, departed, rewindProposal)
 
 /-- Perform CR 800.4a for every player who has lost but has not yet left.
 Skipped when the game has already ended (two-player games, CR 104.2a). If a
@@ -4583,26 +4357,17 @@ departing player's departure pauses on `Pending.chooseReplacement`, chains
 def leavePlayersWhoLost (g : Game)
     (savedIn : Option Pending := none) (popOuterIn : Bool := false)
     (departedIn : Array PlayerId := #[])
-    (rewindProposalIn : Option Bool := none)
-    (fromEventIdx? : Option Nat := none) : Game :=
-  let gEntry := g
-  let mkPre : Unit → Game := fun () =>
-    match fromEventIdx? with
-    | some idx => gEntry.mkHistoricalGameAt idx
-    | none => gEntry
-  let fromIdx := fromEventIdx?.getD g.events.size
+    (rewindProposalIn : Option Bool := none) : Game :=
   let (g, saved?, popOuter, departed, rewindProposal) :=
     g.leavePlayersWhoLostCore savedIn popOuterIn departedIn rewindProposalIn
-      (deferPlayFromExileLogs := true)
   if g.sbaPaused then
     if g.players.any (fun r => r.lost && !r.leftTheGame) || saved?.isSome || popOuter ||
         !departed.isEmpty || rewindProposal.isSome then
       g.chainPendingReplacement
-        (.leavePlayersWhoLost saved? popOuter departed rewindProposal (some fromIdx))
-    else if g.over then g
-    else emitExpiredPlayFromExileLogsLazy mkPre g fromIdx
+        (.leavePlayersWhoLost saved? popOuter departed rewindProposal)
+    else g
   else
-    let g := if g.over then g else emitExpiredPlayFromExileLogsLazy mkPre g fromIdx
+    let g := g.flushPendingPfeCheck (keepStillPlayable := g.hasPendingPfeWork)
     g.restoreSavedPostLeave saved? popOuter (departed := departed) (rewindProposal := rewindProposal)
 
 def emptyManaPools (g : Game) : Game :=

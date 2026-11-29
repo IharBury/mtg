@@ -252,10 +252,10 @@ def mountainLine (g : Game) : String :=
   mentions line "(tapped)" && mentions line "(summoning sickness)" &&
     mentions line "(tapped) (summoning sickness)"
 
--- Untap clears sickness; occupants stay put, but the battlefield reprints.
+-- Starting the controller's next turn clears sickness; occupants stay put, but the battlefield reprints.
 #guard
   let before := insertObject started llanowarElves ⟨0⟩ .battlefield (some ⟨0⟩)
-  let after := before.beginStep .untap
+  let after := before.startNextTurn.startNextTurn
   let o := lastPermanent after
   (zoneObjectIds before .battlefield) == (zoneObjectIds after .battlefield) &&
     battlefieldView before != battlefieldView after &&

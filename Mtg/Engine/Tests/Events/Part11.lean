@@ -726,7 +726,6 @@ section Phase45Item3EventAlignment
   -- `EventObject.defaultController` preserved across temporary `.control p1`:
   let gDefCtrl0 := addPermanent g3 bear p0 p0
   let dcBear := (gDefCtrl0.permanentsOf p0)[0]!
-  let preCtrlEffIdx := gDefCtrl0.events.size
   let gDefCtrlStolen :=
     gDefCtrl0.createEffect (.layered (.objects #[dcBear.id]) (.control p1) .untilEndOfTurn)
       (cause := some testCause)
@@ -734,7 +733,6 @@ section Phase45Item3EventAlignment
   let (gDefCtrlExiled, _) := gDefCtrlStolen.move dcBear.id .exile none (cause := some testCause)
   let gDefCtrlAfterEot := gDefCtrlExiled.clearEOT
   let lkiAfterEotObj := Game.damageSourceObjectFromLki stolenSnap
-  let histAtPreCtrl := gDefCtrlAfterEot.mkHistoricalGameAt preCtrlEffIdx
 
   -- `.created` with non-token `bear` (`adjustTokenCardDef`) + `printed := none` `toCardDef` fallback:
   let (gTokCard0, tokFromBear) := g3.createOneToken p0 bear (cause := some testCause)
@@ -755,23 +753,19 @@ section Phase45Item3EventAlignment
   }
   let gSynthCreated :=
     gTokCard0.record (GameEvent.created gTokCard0.turnNumber p0 synthEo (cause := testCause))
-  let postSynthCreateIdx := gSynthCreated.events.size
   let gSynthCeased := gSynthCreated.ceaseToExist synthId (cause := some testCause)
-  let histAtSynth := gSynthCeased.mkHistoricalGameAt postSynthCreateIdx
 
   let item3bOk :=
     gDeadTokPostTrig.objectZoneAndPhasedOutAt? deadTok.id deadBoundIdx == none &&
     gDeadTokPostTrig.objectCounterCountAt deadTok.id .plusOnePlusOne deadBoundIdx == 0 &&
-    ((gDeadTokPostTrig.mkHistoricalGameAt deadBoundIdx).findObject? deadTok.id).isNone &&
     stolenSnap.controller == some p1 &&
     stolenSnap.defaultController == some p0 &&
     lkiAfterEotObj.defaultController == some p0 &&
     gDefCtrlAfterEot.controllerOf lkiAfterEotObj == some p1 &&
-    (histAtPreCtrl.findObject? dcBear.id).any (fun o => histAtPreCtrl.controllerOf o == some p0) &&
+    gDefCtrl0.controllerOf (gDefCtrl0.object! dcBear.id) == some p0 &&
     (replayedTokCard.object! tokFromBear.id).printed.isToken &&
-    (gTokCard0.mkHistoricalGameAt gTokCard0.events.size |>.object! tokFromBear.id).printed.isToken &&
-    (histAtSynth.findObject? synthId).any (fun o =>
-      o.name == "P45i3 SynthSpirit" && o.printed.isToken && histAtSynth.isCreature o)
+    (gSynthCreated.findObject? synthId).any (fun o =>
+      o.name == "P45i3 SynthSpirit" && o.printed.isToken && gSynthCreated.isCreature o)
 
   -- 3c. Batch-end `Phasing.phaseOutPermanentsLoop` CR 800.4c / CR 702.26b reconciliation,
   --     hoisted general `phaseOutBatchStartIdx` across non-phasing rules events,

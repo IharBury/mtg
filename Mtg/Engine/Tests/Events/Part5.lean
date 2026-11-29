@@ -259,15 +259,15 @@ private def mkThreePlayer24i4 (_seed : UInt64 := 0) : Game := miniThreePlayer
   let gExAfter := gExTurnSeat1.startNextTurnAndBegin
   let sharedExtraTurnOk :=
     gExQueued.log.any (·.contains "Chandra and Nissa take an extra turn") &&
-    gExQueued.extraTurns == #[⟨0⟩, ⟨1⟩] &&
+    gExQueued.extraTurnPlayers == #[⟨0⟩, ⟨1⟩] &&
     gExRegMate.activePlayer == ⟨1⟩ &&
     gExRegMate.turnNumber == 1 &&
     !gExRegMate.powerUpsForbidden &&
-    gExRegMate.extraTurns == #[⟨0⟩, ⟨1⟩] &&
+    gExRegMate.extraTurnPlayers == #[⟨0⟩, ⟨1⟩] &&
     gExTurnSeat0.activePlayer == ⟨0⟩ &&
     gExTurnSeat0.turnNumber == 2 &&
     gExTurnSeat0.powerUpsForbidden &&
-    gExTurnSeat0.extraTurns == #[⟨1⟩] &&
+    gExTurnSeat0.extraTurnPlayers == #[⟨1⟩] &&
     !gExTurnSeat0.isSharedTurnFinalSeat &&
     gExTurnSeat1.activePlayer == ⟨1⟩ &&
     gExTurnSeat1.turnNumber == 2 &&

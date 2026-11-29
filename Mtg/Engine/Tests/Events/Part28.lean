@@ -507,13 +507,13 @@ section Phase62Item2EventAlignment
   -- 2a. `withBatchCoreReturn` nested `| some =>` `innerOpenedPause`:
   --     (i) Opening a non-SBA prompt while `g.pendingReplacement` was already `some` keeps `innerEndCause?`
   --         when `g1.pending != .none && g1.pendingReplacement != g.pendingReplacement`;
-  --     (ii) Queuing a deferred PFE log with `g1.pending == .none` does NOT leak `innerEndCause?` onto an
+  --     (ii) Queuing a non-prompt continuation with `g1.pending == .none` does NOT leak `innerEndCause?` onto an
   --          enclosing `prevCause? = none` batch!
   let (gNestedNoLeak, nestedBatchCauseAfterNoLeak) :=
     g0.withBatchCoreReturn none fun gOuter =>
       let (gInner, _) :=
         gOuter.withBatchCoreReturn (some testCause) fun gIn =>
-          (gIn.chainPendingReplacement (.finishPostStep (.emitExpiredPlayFromExileFrom 0)), ())
+          (gIn.chainPendingReplacement (.logMessage "post-log"), ())
       (gInner, gInner.currentBatch.bind (·.2))
   let nestedBatchCauseAfterPrompt :=
     (g0.withBatchCoreReturn none fun gOuter =>
@@ -721,24 +721,12 @@ section Phase62Item2EventAlignment
     match gBmuRevAnn.reverseToProposalCheckpoint? with
     | .ok g => g
     | .error _ => gBmuRevAnn
-  let newPfeLeaves : Array PendingReplacement := #[
-    .finishFreshAmass p0 .orc 1 none none,
-    .finishPostStep (.hawkeyeArrows p0 #[] #[] 0 none),
-    .finishSbaSweep #[] #[] .dyingCreatures #[] #[] #[] #[] #[] #[] #[] #[] false,
-    .afterLastPermanentEnters (some ⟨1⟩) false none,
-    .finishPutLandFromHand ⟨1⟩,
-    .finishPostStep (.putArtifactOntoBattlefield p0 ⟨1⟩ none),
-    .finishPostStep (.enteredBattlefieldSilent ⟨1⟩ false),
-    .finishPostStep (.returnedBattlefieldEndStep ⟨1⟩ false),
-    .finishPostStep (.returnedToBattlefield ⟨1⟩ false)
-  ]
   let gPhase0 := addPermanent g0 bear p0 p0
   let phaseBearId := (gPhase0.permanentsOf p0).find? (·.name == bear.name) |>.get!.id
   let gPhasedOut := gPhase0.phaseOut (gPhase0.object! phaseBearId)
   let gPhasedIn := gPhasedOut.phaseInControlled p0
   let pfeAndPhaseOk :=
     gBmuRevDone.proposalCheckpoint.isNone &&
-    newPfeLeaves.all PendingReplacement.isPlayFromExileDeferBoundaryLeaf &&
     (gPhasedOut.object! phaseBearId).status.phasedOut &&
     !(gPhasedIn.object! phaseBearId).status.phasedOut
 
@@ -1087,8 +1075,8 @@ section Phase62Item3EventAlignment
     gEmb0.landHasLanternGrant embForest &&
     gEmbHand.timingAllowsCast p0 bear (card? := some embHandBear)
 
-  -- 3f. `mkHistoricalGameAt` prefix-bounded `chosenX`: spell on `.stack` BEFORE `.cast .announced`
-  --     must have `chosenX == none` (MV 1), and AFTER `.cast .announced (chosenX := some 4)` has `chosenX == some 4` (MV 5)!
+  -- 3f. Authoritative `chosenX`: spell on `.stack` BEFORE `.cast .announced`
+  --     has `chosenX == none` (MV 1), and AFTER `.cast .announced (chosenX := some 4)` has `chosenX == some 4` (MV 5)!
   let xSpellDef : CardDef := {
     name := "P62i3 XSpell", manaCost := { symbols := #[.x, .colored .green] }, types := #[.sorcery]
     spellAbility := some { effect := Effect.gainLife 1 }
@@ -1096,17 +1084,12 @@ section Phase62Item3EventAlignment
   let gX0 := insertObject g0 xSpellDef p0 (.hand p0)
   let gXProposed := mustApply gX0 p0 (.cast (gX0.player p0).hand.back!)
   let xSpellId := gXProposed.proposedSpell.get!.spellId
-  let idxBeforeX := gXProposed.events.size
   let gXAnnounced := mustApply gXProposed p0 (.chooseX 4)
-  let idxAfterX := gXAnnounced.events.size
   let gXAfterTail := gXAnnounced.logMsg "p62-hist-x-tail"
-  let gHistBeforeX := gXAfterTail.mkHistoricalGameAt idxBeforeX
-  let gHistAfterX := gXAfterTail.mkHistoricalGameAt idxAfterX
   let histChosenXOk :=
-    idxBeforeX < gXAfterTail.events.size &&
-    idxAfterX < gXAfterTail.events.size &&
-    (gHistBeforeX.findObject? xSpellId).any (fun o => o.chosenX == none && gHistBeforeX.objectManaValue o == 1) &&
-    (gHistAfterX.findObject? xSpellId).any (fun o => o.chosenX == some 4 && gHistAfterX.objectManaValue o == 5)
+    (gXProposed.findObject? xSpellId).any (fun o => o.chosenX == none && gXProposed.objectManaValue o == 1) &&
+    (gXAnnounced.findObject? xSpellId).any (fun o => o.chosenX == some 4 && gXAnnounced.objectManaValue o == 5) &&
+    (gXAfterTail.findObject? xSpellId).any (fun o => o.chosenX == some 4 && gXAfterTail.objectManaValue o == 5)
 
   mustHold "3a_myriadAndCreate" myriadAndCreateOk &&
   mustHold "3b_faceDownMove" faceDownMoveOk &&

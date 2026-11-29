@@ -17,79 +17,60 @@ private def effectDuration : ContinuousEffect → EffectDuration
   | .layered _ _ d | .playerRule _ _ d | .gameRule _ d
   | .replacement _ d | .prevention _ d | .permission _ _ d => d
 
-/-- Expire a `.playFromExile oid perm` continuous effect `eid` as part of a
-turn/step transition starting at `pre`, logging `"{name} can no longer be played
-from exile"` at most once for `oid` when `oid` had a playable permission in
-`pre` and now has none (CR 611.2). -/
-private def expirePlayFromExileEffect (pre g : Game) (eid : EffectId) (_oid : ObjectId)
-    (cause : Option EventCause) (reconcileControl : Bool := true)
-    (deferLogs : Bool := false) : Game :=
-  if deferLogs then
-    g.expireEffectById eid (cause := cause) (reconcileControl := reconcileControl)
-      (preState? := some pre) (deferPlayFromExileLogs := true)
-  else
-    let fromIdx := g.events.size
-    let g := g.expireEffectById eid (cause := cause) (reconcileControl := reconcileControl)
-      (preState? := some pre) (deferPlayFromExileLogs := true)
-    emitExpiredPlayFromExileLogs pre g fromIdx
-
 /-- Expire every active continuous effect whose duration satisfies `pred`,
 handling `.control` via `endControlEffectById` and `.copy` log messages (CR 611.2a). -/
 def expireEffectsByDuration (g : Game) (pred : EffectId → EffectDuration → Bool)
     (cause : Option EventCause) : Game :=
-  let pre := g
-  let fromIdx := pre.events.size
-  let ctrlEids := g.activeEffects.filterMap fun (eid, e) =>
-    match e with
-    | .layered _ (.control _) d => if pred eid d then some eid else none
-    | _ => none
-  let expCopyEids := g.activeEffects.filterMap fun (eid, e) =>
-    match e with
-    | .layered _ (.copy _) d => if pred eid d then some eid else none
-    | _ => none
-  let endingEmbIds0 : Array ObjectId :=
-    g.activeEffects.foldl (fun acc (eid, e) =>
+  let run (g : Game) : Game :=
+    let pre := g
+    let ctrlEids := g.activeEffects.filterMap fun (eid, e) =>
       match e with
-      | .gameRule (.commandEmblem id) d =>
-        if pred eid d && !acc.contains id then acc.push id else acc
-      | _ => acc) #[]
-  let endingEmbIds := g.expandTransitiveCommandEmblems endingEmbIds0
-  let hasEmblem := !endingEmbIds.isEmpty
-  let skipIds :=
-    g.coDepartingIds endingEmbIds (endingCtrlEids := ctrlEids)
-      (endingCopyEids := expCopyEids) (includePhasedOut := true)
-  let g :=
-    if ctrlEids.isEmpty && expCopyEids.isEmpty && !hasEmblem then g
-    else
-      g.endControlEffectsSimultaneously ctrlEids (cause := cause)
-        (preState? := some pre) (extraSkipIds := skipIds)
-        (deferPlayFromExileLogs := true) (fromEventIdx? := some fromIdx)
-        (preExpire := fun g0 =>
-          let g1 :=
-            g0.restoreCopiesWhere
-              (fun acc eid _ d =>
-                pred eid d ||
-                  (!endingEmbIds.isEmpty &&
-                    match acc.activeEffect? eid with
-                    | some ce =>
-                      endingEmbIds.any (acc.effectExpiresWithLeavingObj · .command endingEmbIds ce)
-                    | none => false))
-              (cause := cause) (reconcileControl := false)
-              (skipLogIds := skipIds) (preState? := some pre)
-          g1.ceaseEndingCommandEmblemsWhere pred (cause := cause) (reconcileControl := false)
-            (preState? := some pre) (skipLogIds := skipIds) (deferPlayFromExileLogs := true))
-  let g :=
+      | .layered _ (.control _) d => if pred eid d then some eid else none
+      | _ => none
+    let expCopyEids := g.activeEffects.filterMap fun (eid, e) =>
+      match e with
+      | .layered _ (.copy _) d => if pred eid d then some eid else none
+      | _ => none
+    let endingEmbIds0 : Array ObjectId :=
+      g.activeEffects.foldl (fun acc (eid, e) =>
+        match e with
+        | .gameRule (.commandEmblem id) d =>
+          if pred eid d && !acc.contains id then acc.push id else acc
+        | _ => acc) #[]
+    let endingEmbIds := g.expandTransitiveCommandEmblems endingEmbIds0
+    let hasEmblem := !endingEmbIds.isEmpty
+    let skipIds :=
+      g.coDepartingIds endingEmbIds (endingCtrlEids := ctrlEids)
+        (endingCopyEids := expCopyEids) (includePhasedOut := true)
+    let g :=
+      if ctrlEids.isEmpty && expCopyEids.isEmpty && !hasEmblem then g
+      else
+        g.endControlEffectsSimultaneously ctrlEids (cause := cause)
+          (preState? := some pre) (extraSkipIds := skipIds)
+          (preExpire := fun g0 =>
+            let g1 :=
+              g0.restoreCopiesWhere
+                (fun acc eid _ d =>
+                  pred eid d ||
+                    (!endingEmbIds.isEmpty &&
+                      match acc.activeEffect? eid with
+                      | some ce =>
+                        endingEmbIds.any (acc.effectExpiresWithLeavingObj · .command endingEmbIds ce)
+                      | none => false))
+                (cause := cause) (reconcileControl := false)
+                (skipLogIds := skipIds) (preState? := some pre)
+            g1.ceaseEndingCommandEmblemsWhere pred (cause := cause) (reconcileControl := false)
+              (preState? := some pre) (skipLogIds := skipIds))
     g.activeEffects.foldl (fun acc (eid, e) =>
       if !pred eid (effectDuration e) then acc
       else
         match e with
-        | .permission _ (.playFromExile oid perm) _ =>
+        | .permission _ (.playFromExile _ perm) _ =>
           if perm.fromAdventure || perm.whileExiled then acc
-          else expirePlayFromExileEffect pre acc eid oid cause (deferLogs := true)
+          else acc.expireEffectById eid (cause := cause) (preState? := some pre)
         | _ =>
-          acc.expireEffectById eid (cause := cause) (preState? := some pre)
-            (deferPlayFromExileLogs := true)) g
-  emitExpiredPlayFromExileLogs pre g fromIdx
+          acc.expireEffectById eid (cause := cause) (preState? := some pre)) g
+  if g.currentBatch.isNone then g.withBatchCore cause run else run g
 
 /-- Expire effects lasting until the end of `st` (CR 500.5). -/
 def expireAtStepEnd (g : Game) (st : Step) : Game :=
@@ -146,15 +127,13 @@ def recordStepBegan (g : Game) (st : Step) : Game :=
 800.4i / 805.4 / 810.2). -/
 def expirePlayPermissions (g : Game) (endingPlayer : PlayerId)
     (cause : Option EventCause := some (.turnBased .cleanupClear))
-    (preState? : Option Game := none)
-    (deferLogs : Bool := false) : Game :=
+    (preState? : Option Game := none) : Game :=
   let pre := preState?.getD g
-  let fromIdx := g.events.size
   let departed := cause == some (.turnBased .expireAtStepBegin)
-  let g :=
+  let run (g : Game) : Game :=
     g.activeEffects.foldl (fun g (eid, e) =>
       match e with
-      | .permission p (.playFromExile oid perm) d =>
+      | .permission p (.playFromExile _ perm) d =>
         if perm.fromAdventure || perm.whileExiled then g
         else
           let grantee := p.getD perm.player
@@ -172,10 +151,10 @@ def expirePlayPermissions (g : Game) (endingPlayer : PlayerId)
                 (q == endingPlayer || g.areTeammates q endingPlayer) &&
                   g.isSharedTurnFinalSeat && g.hasTurnBegunSince eid q
             | _ => false
-          if expires then expirePlayFromExileEffect pre g eid oid cause (deferLogs := true)
+          if expires then g.expireEffectById eid (cause := cause) (preState? := some pre)
           else g
       | _ => g) g
-  if deferLogs then g else emitExpiredPlayFromExileLogs pre g fromIdx
+  if g.currentBatch.isNone then g.withBatchCore cause run else run g
 
 /-- Clear “once each turn” activation counts and `"this turn"` / `"until end of turn"`
 player rules, permissions, and delayed triggers as a turn ends (CR 514.2 / 805.4 / 810.2). -/
@@ -274,7 +253,6 @@ def clearEOT (g : Game) : Game :=
           | _ => none
         let endingEmbIds := g.expandTransitiveCommandEmblems endingEmbIds0
         let pre := g
-        let fromIdx := pre.events.size
         let skipIds :=
           g.coDepartingIds endingEmbIds (endingCtrlEids := ctrlEids)
             (endingCopyEids := copyEids) (includePhasedOut := true)
@@ -286,8 +264,7 @@ def clearEOT (g : Game) : Game :=
                 pre.isSharedTurnFinalSeat && pre.hasTurnBegunSince eid q
             | _ => false
         g := g.endControlEffectsSimultaneously ctrlEids (cause := cause)
-          (extraSkipIds := skipIds) (deferPlayFromExileLogs := true)
-          (fromEventIdx? := some fromIdx)
+          (extraSkipIds := skipIds)
           (preExpire := fun g0 =>
             let g0 :=
               g0.restoreCopiesWhere
@@ -302,17 +279,16 @@ def clearEOT (g : Game) : Game :=
                 (skipLogIds := skipIds) (preState? := some pre)
             g0.ceaseEndingCommandEmblemsWhere endsAtEot
               (cause := cause) (reconcileControl := false) (preState? := some pre)
-              (skipLogIds := skipIds) (deferPlayFromExileLogs := true))
+              (skipLogIds := skipIds))
           (preState? := some pre)
         g := g.expirePlayPermissions g.activePlayer (cause := cause) (preState? := some pre)
-          (deferLogs := true)
         for pl in g.players do
           if pl.id != g.activePlayer && g.stillInGame pl.id then
             g := g.activeEffects.foldl (fun g (eid, e) =>
               match e with
-              | .permission p (.playFromExile oid perm) .untilEndOfTurn =>
+              | .permission p (.playFromExile _ perm) .untilEndOfTurn =>
                 if perm.fromAdventure || perm.whileExiled || p.getD perm.player != pl.id then g
-                else expirePlayFromExileEffect pre g eid oid cause (deferLogs := true)
+                else g.expireEffectById eid (cause := cause) (preState? := some pre)
               | _ => g) g
         g := g.clearTurnActivations
         for o in g.battlefield do
@@ -337,7 +313,6 @@ def clearEOT (g : Game) : Game :=
           | .layered _ (.copy ..) _ | .layered _ (.control _) _ => false
           | .layered _ _ .untilEndOfTurn | .gameRule _ .untilEndOfTurn => true
           | _ => false) (cause := cause)
-        g := emitExpiredPlayFromExileLogs pre g fromIdx
         -- CR 514.2 / 702.26d: remove marked damage from all permanents, including phased-out ones.
         let damagedIds :=
           (g.objects.filter (fun o => o.zone == .battlefield && o.status.damage != 0)).map (·.id)
@@ -349,18 +324,9 @@ def clearEOT (g : Game) : Game :=
 /-- Discard `ids` during cleanup (CR 514.1), pausing and chaining
 `.finishPostStep .discardCleanupIds` if a discard replacement opens
 `Pending.chooseReplacement`. -/
-def discardCleanupIds (g : Game) (p : PlayerId) (ids : Array ObjectId)
-    (fromEventIdx? : Option Nat := none) : Game := Id.run do
-  let deferPfe := ids.size > 1 || fromEventIdx?.isSome
-  let loopFromIdx := fromEventIdx?.getD g.events.size
+def discardCleanupIds (g : Game) (p : PlayerId) (ids : Array ObjectId) : Game := Id.run do
   if g.sbaPaused then
-    return g.chainPendingReplacement
-      (.finishPostStep (.discardCleanupIds p ids none (if deferPfe then some loopFromIdx else none)))
-  let preLoopStart := g
-  let mkPreLoop : Unit → Game := fun _ =>
-    match fromEventIdx? with
-    | some idx => g.mkHistoricalGameAt idx
-    | none => preLoopStart
+    return g.chainPendingReplacement (.finishPostStep (.discardCleanupIds p ids none))
   let mut g := g
   for i in [0:ids.size] do
     let id := ids[i]!
@@ -373,18 +339,16 @@ def discardCleanupIds (g : Game) (p : PlayerId) (ids : Array ObjectId)
           let owner := card.owner
           let (g', _) := g.move id (.graveyard owner) none (verb := some .discard) (actor := some p)
             (cause := some (.turnBased .cleanupDiscard))
-            (deferPlayFromExileLogs := deferPfe)
           g := g'
           if g.sbaPaused then
             let rem := ids.extract (i + 1) ids.size
             g := g.chainPendingReplacement
-              (.finishPostStep (.discardCleanupIds p rem (some (id, owner))
-                (if deferPfe then some loopFromIdx else none)))
+              (.finishPostStep (.discardCleanupIds p rem (some (id, owner))))
             return g
           if (g.followMovedToZone? id (· == .graveyard owner)).isSome then
             g := g.logMsg s!"{pl.name} discards {name} (cleanup)"
       | none => pure ()
-  return if deferPfe then emitExpiredPlayFromExileLogsLazy mkPreLoop g loopFromIdx else g
+  return g
 
 /-- Discard down to maximum hand size (CR 514.1). This turn-based action does
 not use the stack; the engine discards from the back of the hand array. -/
@@ -418,10 +382,8 @@ permissions, and remaining `.untilNextTurnOf` effects, skipping copies,
 (CR 611.2a / 805.4 / 810.2). -/
 def expireUntilTurnCommandEffects (g : Game) (p : PlayerId) (includeTeammates : Bool := false)
     (skipControl : Bool := false) (skipLogIds : Array ObjectId := #[])
-    (preState? : Option Game := none)
-    (deferLogs : Bool := false) : Game :=
+    (preState? : Option Game := none) : Game :=
   let pre := preState?.getD g
-  let fromIdx := g.events.size
   let matchesTurnOf (q : PlayerId) : Bool :=
     q == p || (includeTeammates && g.areTeammates q p)
   let cause := some (EventCause.turnBased .expireAtStepBegin)
@@ -450,7 +412,7 @@ def expireUntilTurnCommandEffects (g : Game) (p : PlayerId) (includeTeammates : 
       g0.ceaseEndingCommandEmblemsWhere
         (fun _ d => match d with | .untilNextTurnOf q => matchesTurnOf q | _ => false)
         (cause := cause) (reconcileControl := false) (preState? := some pre)
-        (skipLogIds := effSkipIds) (deferPlayFromExileLogs := true)
+        (skipLogIds := effSkipIds)
     g0.activeEffects.foldl (fun acc (eid, e) =>
       match e with
       | .layered _ (.copy ..) _ | .layered _ (.control _) _ => acc
@@ -461,30 +423,29 @@ def expireUntilTurnCommandEffects (g : Game) (p : PlayerId) (includeTeammates : 
         if q == q' then acc
         else if matchesTurnOf q' then
           acc.expireEffectById eid (cause := cause) (reconcileControl := false)
-            (preState? := some pre) (deferPlayFromExileLogs := true)
+            (preState? := some pre)
         else acc
       | .playerRule _ .lifeCantChange _ => acc
-      | .permission _ (.playFromExile oid perm) (.untilNextTurnOf q) =>
+      | .permission _ (.playFromExile _ perm) (.untilNextTurnOf q) =>
         if perm.fromAdventure || perm.whileExiled || !matchesTurnOf q then acc
-        else expirePlayFromExileEffect pre acc eid oid cause (reconcileControl := false)
-          (deferLogs := true)
+        else acc.expireEffectById eid (cause := cause) (reconcileControl := false)
+          (preState? := some pre)
       | e =>
         match effectDuration e with
         | .untilNextTurnOf q =>
           if matchesTurnOf q then
             acc.expireEffectById eid (cause := cause) (reconcileControl := false)
-              (preState? := some pre) (deferPlayFromExileLogs := true)
+              (preState? := some pre)
           else acc
         | _ => acc) g0
-  let g :=
+  let run (g : Game) : Game :=
     if skipControl then
       expireNonControl g
     else
       g.endControlEffectsSimultaneously ctrlEids (cause := cause)
         (extraSkipIds := effSkipIds)
         (preExpire := expireNonControl) (preState? := some pre)
-        (deferPlayFromExileLogs := true) (fromEventIdx? := some fromIdx)
-  if deferLogs then g else emitExpiredPlayFromExileLogs pre g fromIdx
+  if g.currentBatch.isNone then g.withBatchCore cause run else run g
 
 /-- Expire effects that last until `p`'s next turn (CR 800.4m) and clear
 that player's last-turn information (CR 800.4i). -/
@@ -502,7 +463,6 @@ def expireUntilNextTurnEffects (g : Game) (p : PlayerId) : Game :=
       if teamHasLiving then g
       else targets.foldl (fun acc t => acc.expireGoadedFor t) g
     let pre := g
-    let fromIdx := pre.events.size
     let g :=
       if teamHasLiving then g
       else
@@ -548,10 +508,10 @@ def expireUntilNextTurnEffects (g : Game) (p : PlayerId) : Game :=
           let g0 :=
             g0.ceaseEndingCommandEmblemsWhere endsForDeparted
               (cause := cause) (reconcileControl := false) (preState? := some pre)
-              (skipLogIds := skipIds) (deferPlayFromExileLogs := true)
+              (skipLogIds := skipIds)
           let g0 := g0.expireUntilTurnCommandEffects p
             (includeTeammates := !teamHasLiving) (skipControl := true)
-            (skipLogIds := skipIds) (preState? := some pre) (deferLogs := true)
+            (skipLogIds := skipIds) (preState? := some pre)
           let g0 := g0.expireMatching (fun
             | .layered _ (.copy ..) _ | .layered _ (.control _) _
             | .permission _ (.playFromExile ..) _ => false
@@ -559,7 +519,6 @@ def expireUntilNextTurnEffects (g : Game) (p : PlayerId) : Game :=
               match effectDuration e with
               | .untilEndOfNextTurnOf q => matchesDeparted q
               | _ => false) (cause := cause) (reconcileControl := false) (preState? := some pre)
-              (deferPlayFromExileLogs := true)
           targets.foldl (fun acc t =>
             let isSelfProt (s : ContinuousEffectSpec) : Bool :=
               match s with
@@ -573,7 +532,6 @@ def expireUntilNextTurnEffects (g : Game) (p : PlayerId) : Game :=
               if acc.hasActiveEffect (.protectionFromEverything t) then
                 acc.expireMatching (· == .protectionFromEverything t) (cause := cause)
                   (reconcileControl := false) (preState? := some pre)
-                  (deferPlayFromExileLogs := true)
                   |>.logMsg
                     s!"{(acc.player t).name}'s protection from everything ends (CR 800.4m)"
               else acc
@@ -581,7 +539,6 @@ def expireUntilNextTurnEffects (g : Game) (p : PlayerId) : Game :=
               if acc.activeEffects.any (fun (_, s) => isSelfProt s) then
                 acc.expireMatching isSelfProt (cause := cause)
                   (reconcileControl := false) (preState? := some pre)
-                  (deferPlayFromExileLogs := true)
                   |>.logMsg
                     s!"{(acc.player t).name}'s protection ends (CR 800.4m)"
               else acc
@@ -589,17 +546,14 @@ def expireUntilNextTurnEffects (g : Game) (p : PlayerId) : Game :=
               if acc.activeEffects.any (fun (_, s) => isSelfHex s) then
                 acc.expireMatching isSelfHex (cause := cause)
                   (reconcileControl := false) (preState? := some pre)
-                  (deferPlayFromExileLogs := true)
               else acc
             acc.expireMatching (· == .lifeCantChange t) (cause := cause)
-              (reconcileControl := false) (preState? := some pre)
-              (deferPlayFromExileLogs := true)) g0
+              (reconcileControl := false) (preState? := some pre)) g0
         g.endControlEffectsSimultaneously ctrlEids (cause := cause)
           (extraSkipIds := skipIds)
           (preExpire := expireNonControl) (preState? := some pre)
-          (deferPlayFromExileLogs := true) (fromEventIdx? := some fromIdx)
     let g := targets.foldl (fun acc t =>
-      acc.expirePlayPermissions t (cause := cause) (preState? := some pre) (deferLogs := true)) g
+      acc.expirePlayPermissions t (cause := cause) (preState? := some pre)) g
     let g := g.expireMatching (fun
       | .playerRule q (.additionalLands _) .untilEndOfTurn
       | .playerRule q .jaceLoyaltyAtInstantSpeed .untilEndOfTurn
@@ -619,8 +573,7 @@ def expireUntilNextTurnEffects (g : Game) (p : PlayerId) : Game :=
         matchesDeparted q || ((them == p || g.areTeammates them p) && !teamHasLiving)
       | .playerRule q (.controlsPlayer them true) _ =>
         matchesDeparted q || ((them == p || g.areTeammates them p) && !teamHasLiving)
-      | _ => false) (cause := cause) (deferPlayFromExileLogs := true)
-    let g := emitExpiredPlayFromExileLogs pre g fromIdx
+      | _ => false) (cause := cause)
     let expiredDt := g.delayedTriggers.filter (fun dt =>
       (match dt.kind with
        | .attackPumpPerPlains
@@ -629,53 +582,6 @@ def expireUntilNextTurnEffects (g : Game) (p : PlayerId) : Game :=
        | _ => false) && matchesDeparted dt.controller)
     expiredDt.foldl (fun g dt =>
       g.record (GameEvent.delayedTriggerExpired g.turnNumber dt (.turnBased .expireAtStepBegin))) g
-
-/-- Pending extra-turn causes reconstructed from `g.events`, aligned with `g.extraTurns`
-(including CR 805.8 team extra turns). -/
-private def pendingExtraTurnCauses (g : Game) : Array EventCause :=
-  let dropLost (stk : Array (PlayerId × EventCause)) (lost : Array PlayerId) :
-      Array (PlayerId × EventCause) :=
-    (stk.toList.dropWhile (fun (p, _) => lost.contains p)).toArray
-  let updateLost (lost : Array PlayerId) (p : PlayerId) (isLost : Bool) : Array PlayerId :=
-    if isLost then (if lost.contains p then lost else lost.push p)
-    else lost.filter (· != p)
-  let (stk, _, _, _) := g.events.foldl
-    (fun ((stk, lost, seats, seatsExtra) :
-        Array (PlayerId × EventCause) × Array PlayerId × Array PlayerId × Bool) e =>
-      match e.change with
-      | .engine (.startingPlayer v) =>
-        (stk, lost, #[v], false)
-      | .rules (.player (.lost p _)) | .rules (.player (.leftGame p)) =>
-        (stk, updateLost lost p true, seats, seatsExtra)
-      | .engine (.addPlayer pl) =>
-        (stk, updateLost lost pl.id (pl.lost || pl.leftTheGame), seats, seatsExtra)
-      | .rules (.turn (.extraTurnAdded p _)) =>
-        match e.cause? with
-        | some c =>
-          let team := (g.teamMembers p).map (fun q => (q, c))
-          let inProgress :=
-            g.countInProgressSharedExtraSeats seats seatsExtra (stk.map Prod.fst)
-          let stk' := stk.extract 0 inProgress ++ team ++ stk.extract inProgress stk.size
-          (stk', lost, seats, seatsExtra)
-        | none => (stk, lost, seats, seatsExtra)
-      | .rules (.turn (.turnBegan p extra)) =>
-        let sameShared :=
-          extra == seatsExtra && !seats.isEmpty &&
-            g.areTeammates seats[0]! p && !seats.contains p
-        let seats' := if sameShared then seats.push p else #[p]
-        if extra then
-          let trimmed := dropLost stk lost
-          let next :=
-            if (trimmed[0]?.map Prod.fst) == some p then trimmed.extract 1 trimmed.size
-            else trimmed
-          (next, lost, seats', true)
-        else if sameShared then
-          (stk, lost, seats', false)
-        else
-          (dropLost stk lost, lost, seats', false)
-      | _ => (stk, lost, seats, seatsExtra))
-    (#[], #[], #[⟨0⟩], false)
-  stk.map Prod.snd
 
 /-- Whether `st` is the first step of its phase (CR 500.1). -/
 private def isPhaseStartStep : Step → Bool
@@ -686,18 +592,11 @@ private def isPhaseStartStep : Step → Bool
 (CR 502.3), pausing on `Pending.chooseReplacement` (`PendingReplacement.untapStepPermanents`)
 when competing `.stunCounterUntap` replacement effects tie (CR 122.1d / 616.1) or
 when removing a stun counter opens a CR 800.4c pause. -/
-def untapStepPermanents (g : Game) (ids : Array ObjectId)
-    (fromEventIdx? : Option Nat := none) : Game :=
-  if ids.isEmpty && fromEventIdx?.isNone then g
+def untapStepPermanents (g : Game) (ids : Array ObjectId) : Game :=
+  if ids.isEmpty then g
   else if g.sbaPaused then
-    g.chainPendingReplacement (.untapStepPermanents ids fromEventIdx?)
+    g.chainPendingReplacement (.untapStepPermanents ids)
   else
-  let preLoopStart := g
-  let mkPreLoop : Unit → Game := fun _ =>
-    match fromEventIdx? with
-    | some idx => g.mkHistoricalGameAt idx
-    | none => preLoopStart
-  let loopFromIdx := fromEventIdx?.getD g.events.size
   let ap := g.activePlayer
   let baseCause := EventCause.turnBased .untapAll
   Id.run do
@@ -746,7 +645,7 @@ def untapStepPermanents (g : Game) (ids : Array ObjectId)
           match choice? with
           | some (chooser, choices) =>
             let rest := ids.extract (idx - 1) ids.size
-            g := g.promptChooseReplacement chooser choices (.untapStepPermanents rest (some loopFromIdx))
+            g := g.promptChooseReplacement chooser choices (.untapStepPermanents rest)
             return g
           | none =>
             g := g.consumeReplacementOrder applied
@@ -755,10 +654,9 @@ def untapStepPermanents (g : Game) (ids : Array ObjectId)
               g := g.logMsg s!"A stun counter is removed from {oName} instead of untapping it"
               g := g.recordRemoveCounters o.id .stun 1 (byPlayer := some ap)
                 (cause := some (cause'.getD baseCause))
-                (deferPlayFromExileLogs := true)
               if g.sbaPaused then
                 let rest := ids.extract idx ids.size
-                g := g.chainPendingReplacement (.untapStepPermanents rest (some loopFromIdx))
+                g := g.chainPendingReplacement (.untapStepPermanents rest)
                 return g
             else
               let ctrlName := (g.player ((g.controllerOf o).getD ap)).name
@@ -771,7 +669,7 @@ def untapStepPermanents (g : Game) (ids : Array ObjectId)
     for o in g.battlefield do
       if o.status.exertedUntilNextUntapOf.contains ap then
         g := g.record (GameEvent.exertCleared g.turnNumber (g.snapshot o) ap (cause := baseCause))
-    return emitExpiredPlayFromExileLogsLazy mkPreLoop g loopFromIdx
+    return g
 
 def expireFinishedNextTurnPlayerControl (g : Game) : Game :=
   let cause := some (EventCause.turnBased .expireAtStepBegin)
@@ -788,7 +686,7 @@ def expireFinishedNextTurnPlayerControl (g : Game) : Game :=
 (CR 805.8). -/
 private def sharedTurnInProgressExtraSeats (g : Game) (seats : Array PlayerId)
     (seatsExtra : Bool) : Nat :=
-  g.countInProgressSharedExtraSeats seats seatsExtra g.extraTurns
+  g.countInProgressSharedExtraSeats seats seatsExtra g.extraTurnPlayers
 
 /-- Run `startNextTurnCore`'s pre-`continueStartNextTurn` setup: expire final-seat EOT
 play-from-exile permissions, record `turnEnded`, and compute `(nextP, departed)`
@@ -803,20 +701,17 @@ def prepareStartNextTurn (g : Game) : Game × PlayerId × Array PlayerId :=
       g.withBatch none fun g =>
         let cause := some (EventCause.turnBased .cleanupClear)
         let pre := g
-        let fromIdx := pre.events.size
         let g := g.expirePlayPermissions ending (cause := cause) (preState? := some pre)
-          (deferLogs := true)
         let g := g.players.foldl (fun g pl =>
           if pl.id != ending && g.stillInGame pl.id then
             g.activeEffects.foldl (fun g (eid, e) =>
               match e with
-              | .permission p (.playFromExile oid perm) .untilEndOfTurn =>
+              | .permission p (.playFromExile _ perm) .untilEndOfTurn =>
                 if perm.fromAdventure || perm.whileExiled || p.getD perm.player != pl.id then g
-                else expirePlayFromExileEffect pre g eid oid cause (deferLogs := true)
+                else g.expireEffectById eid (cause := cause) (preState? := some pre)
               | _ => g) g
           else g) g
-        let g := g.clearTurnActivations
-        emitExpiredPlayFromExileLogs pre g fromIdx
+        g.clearTurnActivations
     else g
   let g := g.record (GameEvent.turnEnded g.turnNumber ending)
   let lastReg := g.lastRegularTurnSeat
@@ -826,9 +721,9 @@ def prepareStartNextTurn (g : Game) : Game × PlayerId × Array PlayerId :=
   let (targetP, targetExtra) : PlayerId × Bool := Id.run do
     if !midRegularShared then
       let mut sIdx := 0
-      while sIdx < g.extraTurns.size && !g.stillInGame g.extraTurns[sIdx]! do
+      while sIdx < g.extraTurns.size && !g.stillInGame g.extraTurns[sIdx]!.1 do
         sIdx := sIdx + 1
-      if let some q := (g.extraTurns.extract sIdx g.extraTurns.size)[0]? then
+      if let some (q, _) := (g.extraTurns.extract sIdx g.extraTurns.size)[0]? then
         return (q, true)
     let n := g.players.size
     for k in [1:n+1] do
@@ -845,14 +740,14 @@ def prepareStartNextTurn (g : Game) : Game × PlayerId × Array PlayerId :=
     let mut departed : Array PlayerId := #[]
     if !midRegularShared then
       let mut skipIdx := 0
-      while skipIdx < g.extraTurns.size && !g.stillInGame g.extraTurns[skipIdx]! do
-        let d := g.extraTurns[skipIdx]!
+      while skipIdx < g.extraTurns.size && !g.stillInGame g.extraTurns[skipIdx]!.1 do
+        let d := g.extraTurns[skipIdx]!.1
         let extraSeatEnding :=
           seatsExtra && !sameShared && skipIdx < inProgressExtraSeats
         if !extraSeatEnding && !departed.contains d then
           departed := departed.push d
         skipIdx := skipIdx + 1
-      if let some q := (g.extraTurns.extract skipIdx g.extraTurns.size)[0]? then
+      if let some (q, _) := (g.extraTurns.extract skipIdx g.extraTurns.size)[0]? then
         return (q, departed)
     let n := g.players.size
     for k in [1:n+1] do
@@ -943,10 +838,8 @@ def beginTurnStartExpiryPrefix (g : Game) : Game :=
           g.coDepartingIds endingEmbIds (endingCtrlEids := ctrlEids)
             (endingCopyEids := copyEids) (includePhasedOut := true)
         let preTurnExp := g
-        let fromIdx := preTurnExp.events.size
         let g := g.endControlEffectsSimultaneously ctrlEids (cause := cause)
           (extraSkipIds := skipIds) (preState? := some preTurnExp)
-          (deferPlayFromExileLogs := true) (fromEventIdx? := some fromIdx)
           (preExpire := fun g0 =>
             let g0 :=
               g0.restoreCopiesWhere
@@ -962,8 +855,7 @@ def beginTurnStartExpiryPrefix (g : Game) : Game :=
                 (cause := cause) (reconcileControl := false)
                 (skipLogIds := skipIds) (preState? := some preTurnExp)
             g0.expireUntilTurnCommandEffects p (includeTeammates := true) (skipControl := true)
-              (skipLogIds := skipIds) (preState? := some preTurnExp) (deferLogs := true))
-        let g := emitExpiredPlayFromExileLogs preTurnExp g fromIdx
+              (skipLogIds := skipIds) (preState? := some preTurnExp))
         let paused :=
           match g.pending with
           | .chooseReplacement .. | .chooseLegend .. => true
@@ -985,10 +877,12 @@ partial def continueStartNextTurn (g : Game) (nextP : PlayerId)
   for i in [0:remainingDeparted.size] do
     let dep := remainingDeparted[i]!
     if !alreadyExpired.contains dep then
-      if !(g.teamMembers dep).any g.stillInGame then
+      let teamDead := !(g.teamMembers dep).any g.stillInGame
+      if teamDead then
         for m in g.teamMembers dep do
           if !alreadyExpired.contains m then
             alreadyExpired := alreadyExpired.push m
+        g := g.record (GameEvent.departedTurnSkipped g.turnNumber dep)
       else
         alreadyExpired := alreadyExpired.push dep
       g := g.expireUntilNextTurnEffects dep
@@ -1005,18 +899,17 @@ partial def continueStartNextTurn (g : Game) (nextP : PlayerId)
   let (seats, seatsExtra) := g.currentSharedTurnState
   let midRegularShared := !seatsExtra && !g.isSharedTurnFinalSeat
   let inProgressExtraSeats := sharedTurnInProgressExtraSeats g seats seatsExtra
-  let pendingExtraCauses := pendingExtraTurnCauses g
   let lastReg := g.lastRegularTurnSeat
   let regEnd := (g.teamMembers lastReg).back? |>.getD lastReg
   let (targetP, targetExtra) : PlayerId × Bool := Id.run do
     if !midRegularShared then
       let mut sIdx := 0
-      while sIdx < g.extraTurns.size && !g.stillInGame g.extraTurns[sIdx]! do
+      while sIdx < g.extraTurns.size && !g.stillInGame g.extraTurns[sIdx]!.1 do
         sIdx := sIdx + 1
-      if let some q := (g.extraTurns.extract sIdx g.extraTurns.size)[0]? then
+      if let some (q, _) := (g.extraTurns.extract sIdx g.extraTurns.size)[0]? then
         return (q, true)
     let n := g.players.size
-    let fromExtra := !midRegularShared && g.extraTurns.contains nextP
+    let fromExtra := !midRegularShared && g.extraTurnPlayers.contains nextP
     if fromExtra || !g.stillInGame nextP then
       let startIdx := if fromExtra then regEnd.idx + 1 else nextP.idx
       for k in [0:n] do
@@ -1034,14 +927,14 @@ partial def continueStartNextTurn (g : Game) (nextP : PlayerId)
   let mut skipIdx := 0
   let mut unexpiredExtra : Array PlayerId := #[]
   if !midRegularShared then
-    while skipIdx < g.extraTurns.size && !g.stillInGame g.extraTurns[skipIdx]! do
-      let d := g.extraTurns[skipIdx]!
+    while skipIdx < g.extraTurns.size && !g.stillInGame g.extraTurns[skipIdx]!.1 do
+      let d := g.extraTurns[skipIdx]!.1
       let extraSeatEnding :=
         seatsExtra && !sameShared && skipIdx < inProgressExtraSeats
       if !extraSeatEnding && !alreadyExpired.contains d && !unexpiredExtra.contains d then
         unexpiredExtra := unexpiredExtra.push d
       skipIdx := skipIdx + 1
-  let nextExtra? :=
+  let nextExtra? : Option (PlayerId × EventCause) :=
     if midRegularShared then none
     else (g.extraTurns.extract skipIdx g.extraTurns.size)[0]?
   if !sameShared && g.stillInGame targetP then
@@ -1052,12 +945,12 @@ partial def continueStartNextTurn (g : Game) (nextP : PlayerId)
   if (!g.stillInGame nextP || !unexpiredExtra.isEmpty) && !g.over &&
       g.players.any (fun pl => g.stillInGame pl.id) then
     match nextExtra? with
-    | some q =>
+    | some (q, _) =>
       if q != nextP || !unexpiredExtra.isEmpty then
         return g.continueStartNextTurn q unexpiredExtra runBeginTurn alreadyExpired
     | none =>
       let n := g.players.size
-      let fromExtra := !midRegularShared && g.extraTurns.contains nextP
+      let fromExtra := !midRegularShared && g.extraTurnPlayers.contains nextP
       let appendDepartedTeammates (base : Array PlayerId) (q : PlayerId) : Array PlayerId :=
         if !sameShared then
           (g.teamMembers q).foldl (fun acc tm =>
@@ -1093,8 +986,7 @@ partial def continueStartNextTurn (g : Game) (nextP : PlayerId)
         return g.continueStartNextTurn nextP' newlyDeparted runBeginTurn alreadyExpired
   let (gNext, didBeginTurn) : Game × Bool :=
     match nextExtra? with
-    | some q =>
-      let extraCause? := (pendingExtraCauses.extract skipIdx pendingExtraCauses.size)[0]?
+    | some (q, extraCause) =>
       let sameShared :=
         seatsExtra && !seats.isEmpty && g.areTeammates seats[0]! q && !seats.contains q
       let nextTurnNum := if sameShared then g.turnNumber else g.turnNumber + 1
@@ -1103,8 +995,7 @@ partial def continueStartNextTurn (g : Game) (nextP : PlayerId)
       let g := g.change (.cleanupGivesPriority false)
       let g :=
         if !g.powerUpsForbidden then
-          let cause := extraCause? <|> some (.gameRule .continuousEffect)
-          g.createEffect .powerUpsForbiddenThisTurn (cause := cause)
+          g.createEffect .powerUpsForbiddenThisTurn (cause := some extraCause)
         else g
       (g.logMsg s!"It is now {(g.player q).name}'s extra turn {g.turnNumber}", true)
     | none =>

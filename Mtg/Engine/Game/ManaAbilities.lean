@@ -980,7 +980,6 @@ private def finishActivateManaAbilityPicksCore (g : Game) (p : PlayerId) (id : O
     (exileSymIds : Array ObjectId := #[]) (extraEffect? : Option Effect := none)
     (removeIndestructible : Bool := false) (removePlusOnesCount : Nat := 0)
     (crewIds : Array ObjectId := #[]) (putStunOnSource : Bool := false)
-    (fromEventIdx? : Option Nat := none)
     (crewPower? : Option Nat := none)
     (wasPaused : Bool := true) (hasFollowingSeq : Bool := false)
     (followedByFinishChoice : Bool := false)
@@ -1052,10 +1051,6 @@ private def finishActivateManaAbilityPicksCore (g : Game) (p : PlayerId) (id : O
           return abortNow g
       | none => return abortNow g
   let mut g := g
-  let hasPreExileSymWork :=
-    removeIndestructible || removePlusOnesCount > 0 || !crewIds.isEmpty || putStunOnSource || !picks.isEmpty
-  let counterFromIdx := fromEventIdx?.getD g.events.size
-  let mut removedAnyCounter := fromEventIdx?.isSome && hasPreExileSymWork
   if removeIndestructible then
     match g.findObject? id with
     | some curSrc =>
@@ -1063,15 +1058,14 @@ private def finishActivateManaAbilityPicksCore (g : Game) (p : PlayerId) (id : O
         return abortNow g
       let srcName := g.name curSrc
       g := g.recordRemoveCounters id .indestructible 1 (byPlayer := some p)
-        (cause := some (.costPayment .removeCounters p (some id))) (deferPlayFromExileLogs := true)
+        (cause := some (.costPayment .removeCounters p (some id)))
       g := g.logMsg s!"{srcName} loses an indestructible counter"
-      removedAnyCounter := true
       if g.sbaPaused then
         g := g.chainPendingReplacement
           (.finishActivateManaAbilityPicks p id oname mana picks costIds tap sacrificeSelf
             activatedIdx restriction damageYou isMountain prevPending
             exileSelf powerUp exhaust riders exileFromZone? discardSelf exileSymIds extraEffect?
-            false removePlusOnesCount crewIds putStunOnSource (some counterFromIdx) crewPower?)
+            false removePlusOnesCount crewIds putStunOnSource crewPower?)
         return (g, false)
     | none => return abortNow g
   if removePlusOnesCount > 0 then
@@ -1081,19 +1075,16 @@ private def finishActivateManaAbilityPicksCore (g : Game) (p : PlayerId) (id : O
         return abortNow g
       let srcName := g.name curSrc
       g := g.recordRemoveCounters id .plusOnePlusOne removePlusOnesCount (byPlayer := some p)
-        (cause := some (.costPayment .removeCounters p (some id))) (deferPlayFromExileLogs := true)
+        (cause := some (.costPayment .removeCounters p (some id)))
       g := g.logMsg s!"{(g.player p).name} removes {removePlusOnesCount} +1/+1 counters from {srcName}"
-      removedAnyCounter := true
       if g.sbaPaused then
         g := g.chainPendingReplacement
           (.finishActivateManaAbilityPicks p id oname mana picks costIds tap sacrificeSelf
             activatedIdx restriction damageYou isMountain prevPending
             exileSelf powerUp exhaust riders exileFromZone? discardSelf exileSymIds extraEffect?
-            false 0 crewIds putStunOnSource (some counterFromIdx) crewPower?)
+            false 0 crewIds putStunOnSource crewPower?)
         return (g, false)
     | none => return abortNow g
-  if removedAnyCounter then
-    g := emitExpiredPlayFromExileLogsLazy (fun _ => g.mkHistoricalGameAt counterFromIdx) g counterFromIdx
   if let some crewN := crewPower? then
     let mut crewPow : Int := 0
     for cid in crewIds do
@@ -1165,10 +1156,6 @@ private def finishActivateManaAbilityPicksCore (g : Game) (p : PlayerId) (id : O
       return (g, false)
     if !pickPaid then
       return abortNow g
-  let symFromIdx? : Option Nat :=
-    if hasPreExileSymWork then none else fromEventIdx?
-  let symFromIdx := symFromIdx?.getD g.events.size
-  let needSymEmit := !exileSymIds.isEmpty || symFromIdx?.isSome
   for j in [0:exileSymIds.size] do
     if g.over || !g.stillInGame p then
       return abortNow g
@@ -1178,8 +1165,7 @@ private def finishActivateManaAbilityPicksCore (g : Game) (p : PlayerId) (id : O
       if card.zone != .graveyard p || !isDiscardableCard card then
         return abortNow g
       let msg := s!"{(g.player p).name} exiles {g.name card} from their graveyard"
-      g := (g.move cid .exile none (cause := some (.costPayment .exile p (some id)))
-        (deferPlayFromExileLogs := true)).1
+      g := (g.move cid .exile none (cause := some (.costPayment .exile p (some id)))).1
       if g.sbaPaused || (match g.pending with | .chooseReplacement .. => true | _ => false) then
         let remSyms := exileSymIds.extract (j + 1) exileSymIds.size
         g := g.chainPendingReplacement (.finishPostStep (.logExiledIfInExile cid msg))
@@ -1187,14 +1173,12 @@ private def finishActivateManaAbilityPicksCore (g : Game) (p : PlayerId) (id : O
           (.finishActivateManaAbilityPicks p id oname mana #[] #[] tap sacrificeSelf
             activatedIdx restriction damageYou isMountain prevPending
             exileSelf powerUp exhaust riders exileFromZone? discardSelf remSyms extraEffect?
-            false 0 #[] false (some symFromIdx))
+            false 0 #[] false)
         return (g, false)
       if (g.followMovedToZone? cid (· == .exile)).isSome then
         g := g.logMsg msg
     | none =>
       return abortNow g
-  if needSymEmit then
-    g := emitExpiredPlayFromExileLogsLazy (fun _ => g.mkHistoricalGameAt symFromIdx) g symFromIdx
   if g.over || !g.stillInGame p then
     return abortNow g
   let tapAlreadyPaid := manaSourceTapPaidSinceCkpt g p id
@@ -1312,7 +1296,6 @@ def finishActivateManaAbilityPicks (g : Game) (p : PlayerId) (id : ObjectId) (on
     (exileSymIds : Array ObjectId := #[]) (extraEffect? : Option Effect := none)
     (removeIndestructible : Bool := false) (removePlusOnesCount : Nat := 0)
     (crewIds : Array ObjectId := #[]) (putStunOnSource : Bool := false)
-    (fromEventIdx? : Option Nat := none)
     (crewPower? : Option Nat := none)
     (wasPaused : Bool := true) (hasFollowingSeq : Bool := false)
     (followedByFinishChoice : Bool := false)
@@ -1323,7 +1306,7 @@ def finishActivateManaAbilityPicks (g : Game) (p : PlayerId) (id : ObjectId) (on
     (exileFromZone? := exileFromZone?) (discardSelf := discardSelf)
     (exileSymIds := exileSymIds) (extraEffect? := extraEffect?)
     (removeIndestructible := removeIndestructible) (removePlusOnesCount := removePlusOnesCount)
-    (crewIds := crewIds) (putStunOnSource := putStunOnSource) (fromEventIdx? := fromEventIdx?)
+    (crewIds := crewIds) (putStunOnSource := putStunOnSource)
     (crewPower? := crewPower?)
     (wasPaused := wasPaused) (hasFollowingSeq := hasFollowingSeq)
     (followedByFinishChoice := followedByFinishChoice)
@@ -1641,9 +1624,6 @@ def activateManaAbility (g : Game) (p : PlayerId) (id : ObjectId) (idx : Nat)
     g := g.record (GameEvent.manaSpent g.turnNumber p spentUnits (some id)
       (cause := some (.costPayment .mana p (some id))))
   g ← g.payLifeCost p d.payLife (forObject := some id)
-  let preCounters := g
-  let costFromIdx := g.events.size
-  let mut removedAnyCounter := false
   let remPlusOnes := if d.removeAnyNumberPlusOne then removePlusOnesCount else 0
   if d.removeStoryCounter then
     let some curSrc := g.findObject? id | throw s!"{oname} is no longer on the battlefield"
@@ -1651,16 +1631,14 @@ def activateManaAbility (g : Game) (p : PlayerId) (id : ObjectId) (idx : Nat)
       throw s!"{oname} doesn't have a story counter to remove"
     let srcName := g.name curSrc
     g := g.recordRemoveCounters id .story 1 (byPlayer := some p)
-      (cause := some (.costPayment .removeCounters p (some id))) (deferPlayFromExileLogs := true)
+      (cause := some (.costPayment .removeCounters p (some id)))
     g := g.logMsg s!"{(g.player p).name} removes a story counter from {srcName}"
-    removedAnyCounter := true
     if g.sbaPaused then
       g := g.chainPendingReplacement
         (.finishActivateManaAbilityPicks p id oname mana d.picks pickIds d.tap d.sacrificeSelf
           d.activatedIdx effRestriction effDamageYou isMountain prevPending
           d.exileSelf d.isPowerUp d.isExhaust effRiders d.exileFromZone? d.discardSelf exileSymIds effExtraEffect?
-          d.removeIndestructibleCounter remPlusOnes crewIds d.putStunCounterOnSource (some costFromIdx)
-          d.crewPower?)
+          d.removeIndestructibleCounter remPlusOnes crewIds d.putStunCounterOnSource d.crewPower?)
       if let some outer := outerCont? then
         g := g.chainPendingReplacement outer
       return g
@@ -1668,14 +1646,13 @@ def activateManaAbility (g : Game) (p : PlayerId) (id : ObjectId) (idx : Nat)
     let some curSrc := g.findObject? id | throw s!"{oname} is no longer on the battlefield"
     if !curSrc.isOnBattlefield || !g.controlledBy curSrc p || curSrc.status.indestructibleCounters == 0 then
       throw s!"{oname} doesn't have an indestructible counter to remove"
-    g ← g.payRemoveIndestructibleCounter curSrc (some id) (deferPlayFromExileLogs := true)
-    removedAnyCounter := true
+    g ← g.payRemoveIndestructibleCounter curSrc (some id)
     if g.sbaPaused then
       g := g.chainPendingReplacement
         (.finishActivateManaAbilityPicks p id oname mana d.picks pickIds d.tap d.sacrificeSelf
           d.activatedIdx effRestriction effDamageYou isMountain prevPending
           d.exileSelf d.isPowerUp d.isExhaust effRiders d.exileFromZone? d.discardSelf exileSymIds effExtraEffect?
-          false remPlusOnes crewIds d.putStunCounterOnSource (some costFromIdx) d.crewPower?)
+          false remPlusOnes crewIds d.putStunCounterOnSource d.crewPower?)
       if let some outer := outerCont? then
         g := g.chainPendingReplacement outer
       return g
@@ -1685,20 +1662,17 @@ def activateManaAbility (g : Game) (p : PlayerId) (id : ObjectId) (idx : Nat)
       throw s!"{oname} doesn't have {removePlusOnesCount} +1/+1 counters"
     let srcName := g.name curSrc
     g := g.recordRemoveCounters id .plusOnePlusOne removePlusOnesCount (byPlayer := some p)
-      (cause := some (.costPayment .removeCounters p (some id))) (deferPlayFromExileLogs := true)
+      (cause := some (.costPayment .removeCounters p (some id)))
     g := g.logMsg s!"{(g.player p).name} removes {removePlusOnesCount} +1/+1 counters from {srcName}"
-    removedAnyCounter := true
     if g.sbaPaused then
       g := g.chainPendingReplacement
         (.finishActivateManaAbilityPicks p id oname mana d.picks pickIds d.tap d.sacrificeSelf
           d.activatedIdx effRestriction effDamageYou isMountain prevPending
           d.exileSelf d.isPowerUp d.isExhaust effRiders d.exileFromZone? d.discardSelf exileSymIds effExtraEffect?
-          false 0 crewIds d.putStunCounterOnSource (some costFromIdx) d.crewPower?)
+          false 0 crewIds d.putStunCounterOnSource d.crewPower?)
       if let some outer := outerCont? then
         g := g.chainPendingReplacement outer
       return g
-  if removedAnyCounter then
-    g := emitExpiredPlayFromExileLogs preCounters g costFromIdx
   if let some crewN := d.crewPower? then
     let mut crewPow : Int := 0
     for cid in crewIds do

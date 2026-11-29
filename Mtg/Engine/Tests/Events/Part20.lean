@@ -198,13 +198,13 @@ section Phase54Item1EventAlignment
   let prSeqLivePrompt : PendingReplacement :=
     .seq (.restorePending (.chooseTargets p0) false) (.receivePriority p3)
 
-  -- 1b(iii). `drainProbeNonPriorityCont` `.gainLife`, `.finishPostStep (.logExpiredPlayFromExile ..)`,
+  -- 1b(iii). `drainProbeNonPriorityCont` `.gainLife`, pure post-log leaf,
   --          and `.leavePlayersWhoLost`, plus `.seq` tail preservation:
   let gDrainLethal0 := g4.loseLife p0 20 (cause := some testCause)
   let prDrainLeave : PendingReplacement :=
     .seq (.leavePlayersWhoLost none false #[p0] none) (.receivePriority p0)
   let prDrainLogPfe : PendingReplacement :=
-    .seq (.finishPostStep (.logExpiredPlayFromExile #[] 0)) (.receivePriority p2)
+    .seq (.finishPostStep (.logDiscardedCount p0 0)) (.receivePriority p2)
   let prDrainGain : PendingReplacement :=
     .seq (.gainLife p0 3 (some testCause)) (.receivePriority p2)
 
@@ -346,13 +346,12 @@ section Phase54Item2EventAlignment
       (cause := some testCause)).createEffect
       (.permission (some p0) (.playFromExile twinId2 { player := p0 }) .untilEndOfTurn)
       (cause := some testCause)
-  let twinStartIdx := gTwin1.events.size
   let twinPreLogs := gTwin1.log.size
   let gTwinExp := gTwin1.expireEffectsByDuration (fun _ d => d == .untilEndOfTurn) (some testCause)
   let twinLogs1 :=
     (gTwinExp.log.extract twinPreLogs gTwinExp.log.size).filter (·.endsWith "can no longer be played from exile")
-  -- Calling `logExpiredPlayFromExileIds #[twinId1, twinId2] twinStartIdx` again must NOT emit duplicates:
-  let gTwinExp2 := gTwinExp.logExpiredPlayFromExileIds #[twinId1, twinId2] twinStartIdx
+  -- Calling `flushPendingPfeCheck` again must NOT emit duplicates:
+  let gTwinExp2 := gTwinExp.flushPendingPfeCheck
   let twinLogs2 :=
     (gTwinExp2.log.extract twinPreLogs gTwinExp2.log.size).filter (·.endsWith "can no longer be played from exile")
 
@@ -591,9 +590,9 @@ section Phase54Item3EventAlignment
       (g.move protBearId (.graveyard p0) none (verb := some .destroy) (cause := some testCause)).1
   let epMatchesProt := !gProtDied.waitingTriggers.isEmpty
 
-  -- 3a(iii). `lkiCombatWindow` / `lkiAttackingAlone` `ceasedToExist` & `.moved`-to-battlefield anchors:
+  -- 3a(iii). Authoritative `EventObject.attackingAlone` on `ceasedToExist`:
   --          `p0` attacks with TWO creatures (`hasteBear`, `hero`); `hasteBear` is owned by `p1` (stolen by `p0`)
-  --          so when `p1` concedes, `hasteBear` `ceasedToExist` (`hero` is still attacking) -> `lkiAttackingAlone` on `hasteBear` is FALSE!
+  --          so when `p1` concedes, `hasteBear` `ceasedToExist` (`hero` is still attacking) -> `eo.attackingAlone` is FALSE!
   let hasteBearDef : CardDef := { bear with name := "P54i3 HasteBear", keywords := #[Keyword.haste] }
   let gCbt0 := addPermanent (addPermanent g3 hasteBearDef p1 p1) hero p0 p0
   let cbtBearId := (gCbt0.permanentsOf p1)[0]!.id
@@ -605,8 +604,7 @@ section Phase54Item3EventAlignment
   let gCbtLeave := mustApply gCbtAtk p1 .concede
   let bearCeasedLki := GameEvent.lastKnownBefore? gCbtLeave.events cbtBearId
   let ceasedNotAlone :=
-    bearCeasedLki.any fun eo =>
-      !gCbtLeave.lkiAttackingAlone gCbtLeave.events eo.attacking eo.id eo.controller none
+    bearCeasedLki.any fun eo => !eo.attackingAlone
 
   -- 3a(iv). Departed-host `.attachedTo` LKI vs live unattached Equipment & `attFilter.zones.owner`:
   let eqDef : CardDef := { name := "P54i3 Sword", types := #[.artifact], subtypes := #["Equipment"] }

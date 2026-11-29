@@ -548,7 +548,7 @@ section Phase42Item2EventAlignment
   let extraSharedGuardOk :=
     gExPrep.activePlayer == ⟨0⟩ &&
     gExPrep.currentSharedTurnIsExtra &&
-    gExPrep.extraTurns == #[⟨1⟩] &&
+    gExPrep.extraTurnPlayers == #[⟨1⟩] &&
     gExTeamB.activePlayer == ⟨2⟩ &&
     gExTeamB.activeEffects.any (fun (_, e) => e.duration == .untilNextTurnOf ⟨1⟩) &&
     gExTeamB.name (gExTeamB.object! tb2.id) == hero.name
@@ -702,7 +702,6 @@ section Phase42Item3EventAlignment
   let gLostVsLeft0 := addPermanent g4 bear p0 p2
   let cDefP2 := (gLostVsLeft0.permanentsOf p2)[0]!
   let gAfterLostOnly := gLostVsLeft0.record (GameEvent.playerLost gLostVsLeft0.turnNumber p2 .conceded (cause := some testCause))
-  let betweenEvLen := gAfterLostOnly.events.size
   let gAfterLeft := gAfterLostOnly.record (GameEvent.playerLeftGame gAfterLostOnly.turnNumber p2 (cause := some testCause))
 
   -- (iii) `.whileSourceHasCounter` Layer 2 control in `hasSummoningSickness` (created in log and pre-`events[0]` + expired):
@@ -753,8 +752,8 @@ section Phase42Item3EventAlignment
     gStolenIn.hasSummoningSickness (gStolenIn.object! p1PhBear.id) &&
     gQuietPhIn.hasSummoningSickness (gQuietPhIn.object! p1PhBear.id) &&
     gMidPhToggled.hasSummoningSickness (gMidPhToggled.object! midBear.id) &&
-    gAfterLeft.controllerOfAt (gAfterLeft.object! cDefP2.id) betweenEvLen == some p2 &&
-    gAfterLeft.controllerOfAt (gAfterLeft.object! cDefP2.id) gAfterLeft.events.size == none &&
+    gAfterLostOnly.controllerOf (gAfterLostOnly.object! cDefP2.id) == some p2 &&
+    gAfterLeft.controllerOf (gAfterLeft.object! cDefP2.id) == none &&
     cntReadyBefore && gCntToggled.hasSummoningSickness (gCntToggled.object! cntBear.id) &&
     preCntReadyBefore &&
     gPreCntExpired.activeEffects.isEmpty &&
@@ -820,13 +819,13 @@ section Phase42Item3EventAlignment
     gHistAfterP1Concede.activePlayer == p2 &&
     !(gHistAfterP1Concede.object! matStealId).status.phasedOut &&
     gPreSrcOut.controllerOf (gPreSrcOut.object! preId) == some p0 &&
-    gPreSrcOut.controllerOfAt (gPreSrcOut.object! preId) 0 == some p1 &&
+    (gPreSrcOut.object! preId).status.phasedOutController == some p1 &&
     gPreExpiredAndSkip.activePlayer == p2 &&
     !(gPreExpiredAndSkip.object! preId).status.phasedOut &&
     !gAfterRealConcede.activeEffects.any (fun (_, s) => s == .layered (.objects #[concedePreId]) (.control p1) .indefinite) &&
     gAfterRealConcede.controllerOf (gAfterRealConcede.object! concedePreId) == some p2 &&
-    gAfterRealConcede.controllerOfAt (gAfterRealConcede.object! concedePreId) 0 == some p1 &&
-    gAfterRealConcede.controllerOfAt (gAfterRealConcede.object! revPreId) 0 == some p2 &&
+    (gAfterRealConcede.object! concedePreId).status.phasedOutController == some p1 &&
+    (gAfterRealConcede.object! revPreId).status.phasedOutController == some p2 &&
     gAfterRealConcedeSkip.activePlayer == p2 &&
     !(gAfterRealConcedeSkip.object! concedePreId).status.phasedOut
 
@@ -1144,7 +1143,7 @@ section Phase43Item1EventAlignment
     (gPreLostDone.player p1).leftTheGame &&
     (gPreLostDone.player p0).life == (g4.player p0).life + 4 &&
     peelSbaDid &&
-    (match gPeelSba1.pendingReplacement with | some (.seq (.checkSBA _) _) => true | _ => false) &&
+    (match gPeelSba1.pendingReplacement with | some (.seq .checkSBA _) => true | _ => false) &&
     (gPeelSbaDone.player p0).life == (g4.player p0).life + 6 &&
     ordGains == #[2, 3, 5]
   let item1aOk := concedeFlushOk && queuedRepauseOk && rechainingAndOrderOk
@@ -1502,8 +1501,8 @@ section Phase43Item2EventAlignment
 
   let item2cOk :=
     gTwoRounds0.activePlayer == ⟨0⟩ &&
-    gTwoRounds0.extraTurns == #[⟨1⟩, ⟨0⟩, ⟨1⟩] &&
-    gSplicedTeamB.extraTurns == #[⟨1⟩, ⟨2⟩, ⟨3⟩, ⟨0⟩, ⟨1⟩] &&
+    gTwoRounds0.extraTurnPlayers == #[⟨1⟩, ⟨0⟩, ⟨1⟩] &&
+    gSplicedTeamB.extraTurnPlayers == #[⟨1⟩, ⟨2⟩, ⟨3⟩, ⟨0⟩, ⟨1⟩] &&
     gAfterA1.activePlayer == ⟨2⟩ &&
     !gExPermAfterSkip.activeEffects.any (fun (_, e) =>
       match e with | .permission _ (.playFromExile ..) _ => true | _ => false)
@@ -1598,14 +1597,11 @@ section Phase43Item3EventAlignment
     gDeadBid1.createEffect
       (.layered (.objects #[watchBearId]) (.control p1) (.whileInZone deadBid (.graveyard p0)))
       (cause := some testCause)
-  let postDeadIdx := gDeadBid2.events.size
   let gDeadBid3 := gDeadBid2.gainLife p0 1 (cause := some testCause)
 
-  -- (ii) `isInitialMaterialize`:
-  --      - Pre-existing object `preExistBear` referenced by `.designation` at `events[0]` BEFORE an in-place `.materializeObject`
-  --        is NOT treated as initial (`objectZoneAndPhasedOutAt? preExistBear.id 0 == some (.battlefield, false)`);
-  --      - Pre-existing object `olderPreBear` with SMALLER ID than `newerPreHero` (referenced at `events[0]`) followed by
-  --        in-place `.materializeObject olderPreBear` is NOT treated as initial (`monotonic ID/timestamp` check)!
+  -- (ii) `isInitial` on `.materializeObject`:
+  --      In-place `.materializeObject olderPreBear` stamps `isInitial := false`, so `objectZoneAndPhasedOutAt?`
+  --      preserves pre-event `.battlefield` state at index 0.
   let gMatRef0 := quiet (addPermanent (addPermanent g4 bear p0 p0) hero p0 p0)
   let olderPreBear := (gMatRef0.permanentsOf p0).find? (·.name == bear.name) |>.get!
   let newerPreHero := (gMatRef0.permanentsOf p0).find? (·.name == hero.name) |>.get!
@@ -1614,31 +1610,26 @@ section Phase43Item3EventAlignment
       (.materializeObject olderPreBear)
 
   let item3bOk :=
-    gTokAfter0.controllerOfAt (gTokAfter0.object! tokId) 0 == none &&
     gTokAfter0.objectZoneAndPhasedOutAt? tokId 0 == none &&
-    gHand0.controllerOfAt (gHand0.object! handCardId) 0 == none &&
     gHand0.objectZoneAndPhasedOutAt? handCardId 0 == none &&
-    gMovedAfter0.controllerOfAt (gMovedAfter0.object! bfNewId) 1 == none &&
     gMovedAfter0.objectZoneAndPhasedOutAt? bfNewId 1 == none &&
     newGyId != deadBid &&
-    gDeadBid3.controllerOfAt (gDeadBid3.object! watchBearId) postDeadIdx == some p0 &&
+    gDeadBid3.controllerOf (gDeadBid3.object! watchBearId) == some p0 &&
     olderPreBear.id.raw < newerPreHero.id.raw &&
     gMatRef1.objectZoneAndPhasedOutAt? olderPreBear.id 0 == some (Zone.battlefield, false) &&
-    gMatRef1.controllerOfAt (gMatRef1.object! olderPreBear.id) 0 == some p0
+    gMatRef1.controllerOf (gMatRef1.object! olderPreBear.id) == some p0
 
   -- 3c. `Phasing`:
-  --     (i) Pre-`events[0]` (`sinceIdx? == none`) phased-out permanent under departed `p1` when `turnBegan` at `events[0]`
-  --         skips `p1` (`p0 -> p2`, reconstructing `initAp := p0` backward across `events[0]`): phases in at `events[0]`!
-  --     (ii) Pre-`events[0]` EXTRA turn (`turnBegan p2 (extra := true)` at `events[0]`): CR 500.7 `!extra` guard does NOT
-  --          treat departed `p1`'s regular turn as skipped during `p2`'s extra turn!
+  --     (i) Pre-`events[0]` (`phasedOutEventIdx == none`, `phasedOutController == some p1`) phased-out permanent
+  --         under departed `p1` phases in when `startNextTurnAndBegin` skips `p1` (`p0 -> p2`, emitting `departedTurnSkipped`);
+  --     (ii) Taking an EXTRA turn for `p2` does NOT skip departed `p1`'s regular turn (CR 500.7)!
   let gPhTmp := addPermanent (mustApply g4 p1 .concede) bear p0 p1
   let phTarget := (gPhTmp.objects.filter (fun o => o.zone == .battlefield && o.name == bear.name))[0]!
   let gPhSkip0 := quiet (gPhTmp.phaseOut phTarget (cause := some testCause))
   let phSkipId := phTarget.id
-  let gPhSkipRegular :=
-    (gPhSkip0.record (GameEvent.turnBegan (gPhSkip0.turnNumber + 1) p2 (extra := false))).phaseInControlled p2
+  let gPhSkipRegular := gPhSkip0.startNextTurnAndBegin
   let gPhSkipOnExtra :=
-    (gPhSkip0.record (GameEvent.turnBegan (gPhSkip0.turnNumber + 1) p2 (extra := true))).phaseInControlled p2
+    (gPhSkip0.record (GameEvent.extraTurnAdded gPhSkip0.turnNumber p2 (cause := testCause))).startNextTurnAndBegin
 
   let item3cOk :=
     (gPhSkip0.object! phSkipId).status.phasedOut &&
@@ -2547,9 +2538,8 @@ section Phase44Item3EventAlignment
     gCntMatZero.objectCounterCountAt cntObj0.id .plusOnePlusOne 0 == 2 &&
     gCntMatZero.objectCounterCountAt cntObj0.id .plusOnePlusOne 1 == 2 &&
     gNonInit1.objectZoneAndPhasedOutAt? nonInitHandObj.id 0 == some (.hand p0, false) &&
-    gNonInit1.controllerOfAt (gNonInit1.object! nonInitHandObj.id) 0 == none &&
     gNonInit1.hasSummoningSickness (gNonInit1.object! nonInitHandObj.id) &&
-    gDfcTransformed.controllerOfAt (gDfcTransformed.object! dfcId) 0 == some p1 &&
+    gDfc0.controllerOf (gDfc0.object! dfcId) == some p1 &&
     gDfcTransformed.controllerOf (gDfcTransformed.object! dfcId) == some p0 &&
     gDfcTransformed.controlChanged (gDfcTransformed.object! dfcId)
 

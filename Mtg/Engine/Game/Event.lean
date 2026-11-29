@@ -840,6 +840,8 @@ inductive TurnEvent where
   | extraPhaseAdded (phase : Phase) (afterPhase : PhaseRef := .current)
       (followedByMain : Bool := false) (untapAttackedAtStart : Bool := false) -- 500.8
   | extraStepAdded (step : Step) (anchor : StepAnchor)            -- 500.9
+  /-- A departed player (and their entire team, if any) would have begun a turn here (CR 702.26m–n / 800.4j). -/
+  | departedTurnSkipped (player : PlayerId)
 deriving DecidableEq, Repr, Inhabited, BEq
 
 /-- How a spell was proposed to be cast (CR 601.2a). -/
@@ -1037,13 +1039,12 @@ inductive PostStep where
   | returnedBattlefieldEndStep (cardId : ObjectId) (isLand : Bool)
   | returnedToBattlefield (cardId : ObjectId) (isLand : Bool)
   | revealPutCreaturesStep (p : PlayerId) (remaining put enteredFromIds : Array ObjectId)
-      (cause : Option EventCause) (fromEventIdx? : Option Nat := none)
+      (cause : Option EventCause)
   | shuffleThenGainLife (p : PlayerId) (life : Nat)
   | dealDamageToEachOpponent (p : PlayerId) (amount : Nat) (sourceId : Option ObjectId)
       (cause : Option EventCause) (startEventIdx : Option Nat := none)
   | discardCleanupIds (p : PlayerId) (remainingIds : Array ObjectId)
       (justDiscarded : Option (ObjectId × PlayerId) := none)
-      (fromEventIdx? : Option Nat := none)
   | postSbaCleanup (sba : Bool)
   | cleanupStepAfterDiscard
   | wheelDrawThenOfferNext (p : PlayerId) (cards : Nat) (rest : Array PlayerId := #[])
@@ -1066,13 +1067,12 @@ inductive PostStep where
   | continueAfterDiscardStep (remaining : Array PlayerId) (samePlayer : Bool := false)
       (count : Nat := 1)
   | discardHandIdsLoop (p : PlayerId) (ids : Array ObjectId) (logEach : Bool)
-      (cause : Option EventCause) (fromEventIdx? : Option Nat := none)
+      (cause : Option EventCause)
   | discardMultiHandIdsLoop (remaining : Array (PlayerId × ObjectId)) (logEach : Bool)
-      (cause : Option EventCause) (fromEventIdx? : Option Nat := none)
+      (cause : Option EventCause)
   | closeDiscardBatchStep
   | finishSurveilHandMove (p : PlayerId) (fromId : ObjectId) (cardName : String)
       (remainingGy : Array ObjectId) (cause : Option EventCause)
-      (fromEventIdx? : Option Nat := none)
   | logPutsIntoHand (revealer : PlayerId) (fromId : ObjectId) (cardName : String)
   | logInfluenceThenScryTwo (sourceId : ObjectId) (beforeInfluence : Nat)
   | logCreatedTokensSummary (controller : PlayerId) (startEventIdx : Nat)
@@ -1098,36 +1098,30 @@ inductive PostStep where
   | finishEndCombatPhase (remainingStackIds : Array ObjectId) (actor : PlayerId)
       (cause : EventCause) (sbaDone : Bool)
   | exileZemoBoastCards (p : PlayerId) (abilityId : ObjectId) (remainingIds : Array ObjectId)
-      (fromEventIdx? : Option Nat := none)
   | grantAdventureExilePermission (controller : PlayerId) (cardId : ObjectId)
       (cause : Option EventCause)
   | exileSearchedLinkedLoop (p : PlayerId) (remainingIds : Array ObjectId)
       (sourceId : Option ObjectId) (cause : Option EventCause)
       (pendingFromId : Option ObjectId := none)
-      (fromEventIdx? : Option Nat := none)
   | grantPlayUntilEndOfNextTurn (p : PlayerId) (cardId : ObjectId) (cause : Option EventCause)
   | finishExileUntilSourceLeaves (sourceId : Option ObjectId) (fromId : ObjectId)
   | exileTopForPlayLoop (fromPlayer caster : PlayerId) (remaining : Nat) (mayCastStyle : Bool)
       (cause : Option EventCause) (pendingFromId : Option ObjectId := none)
-      (fromEventIdx? : Option Nat := none)
   | finishExileUntilNextEndStep (controller : PlayerId) (fromId : ObjectId) (cause : EventCause)
   | logDiscardedCount (p : PlayerId) (preDiscards : Nat)
   | logGiftTreasureGiven (recipient : PlayerId)
   | logDelayedBirdSoldiersCreated (controller : PlayerId) (startEventIdx : Nat)
   | resolveCascadeLoop (p : PlayerId) (maxMv : Nat) (cause : EventCause)
       (exiled : Array ObjectId := #[]) (pendingFromId : Option ObjectId := none)
-      (fromEventIdx? : Option Nat := none)
   | exileUntilInstantOrSorceryLoop (victim controller : PlayerId) (castTheCard : Bool)
       (cause : Option EventCause) (others : Array ObjectId := #[])
       (pendingFromId : Option ObjectId := none)
-      (fromEventIdx? : Option Nat := none)
       (promptChoice : Bool := false)
   | finishGrimaDirectCast (controller victim : PlayerId) (fromId : ObjectId)
       (others : Array ObjectId) (cause : Option EventCause)
   | exileFromRevealedHandAfterMove (p victim : PlayerId) (fromId : ObjectId)
       (cardName : String) (sourceId : Option ObjectId)
   | logExiledIfInExile (fromId : ObjectId) (msg : String)
-  | logExpiredPlayFromExile (ids : Array ObjectId) (startEventIdx : Nat := 0)
   | recordCostSacrificedPower (abilityId : Option ObjectId) (fromId : ObjectId) (pw : Int)
   | logReturnedToHand (fromId : ObjectId) (to : PlayerId) (cardName : String)
   | finishPaySneak (p : PlayerId) (spellId attackerId : ObjectId)
@@ -1143,9 +1137,7 @@ inductive PostStep where
   | moveIdsInOrderLoop (ids : Array ObjectId) (dest : Zone) (log : String)
       (cause : Option EventCause) (placedCount : Nat := 0)
       (prevMoved : Option (ObjectId × Zone) := none)
-      (fromEventIdx? : Option Nat := none)
   | millOpponentsOnly (opponents : Array PlayerId) (n : Nat) (cause : Option EventCause)
-      (fromEventIdx? : Option Nat := none)
   | conniveTricksterTarget (caster : PlayerId) (connive : Option ObjectId)
       (sourceId : Option ObjectId)
   | topOrBottomDamageFollowup (fromId : ObjectId) (owner : PlayerId) (cardName : String)
@@ -1162,11 +1154,9 @@ inductive PostStep where
       (maxLeft : Nat) (playerPutsStyle : Bool) (cause : Option EventCause)
       (pendingCard : Option (ObjectId × String) := none)
       (requirePublicZone : Bool := true)
-      (fromEventIdx? : Option Nat := none)
   | exileOpponentLibrariesLoop (remainingOpps : Array PlayerId)
       (curOpp : Option PlayerId := none) (curIds : Array ObjectId := #[])
       (movedAnyForCur : Bool := false) (pendingId : Option ObjectId := none)
-      (fromEventIdx? : Option Nat := none)
   /-- Log `msg` only if `cardId` arrived in `owner`'s graveyard (CR 614.6); also
   used for the CR 303.4g stack-Aura graveyard log. -/
   | logDiscardIfInGraveyard (cardId : ObjectId) (owner : PlayerId) (msg : String)
@@ -1175,7 +1165,6 @@ inductive PostStep where
   | chooseCardsToHandLoop (p : PlayerId) (remainingIds : Array ObjectId)
       (cause : Option EventCause)
       (pendingCard : Option (ObjectId × PlayerId × String) := none)
-      (fromEventIdx? : Option Nat := none)
   /-- Log `msg` only if some counter kind on `targetId` increased over `before`
   (CR 122.1 / 614.6). -/
   | logIfCountersIncreased (targetId : ObjectId) (before : CounterBag) (msg : String)
@@ -1185,23 +1174,18 @@ inductive PostStep where
       (ab? : Option TriggeredAbility) (alreadyResolved : Bool)
   | untapStepAfterPhaseIn
   | returnToHandLoop (remainingIds : Array ObjectId) (cause : Option EventCause := none)
-      (fromEventIdx? : Option Nat := none)
   | returnOwnedCreaturesLoop (p : PlayerId) (remainingIds : Array ObjectId)
       (cause : EventCause) (srcId : Option ObjectId) (returnedCount : Nat := 0)
       (pendingCard : Option (ObjectId × PlayerId × String) := none)
-      (fromEventIdx? : Option Nat := none)
   | placeSearchedHandLoop (p : PlayerId) (remainingIds : Array ObjectId)
       (cause : Option EventCause := none)
       (pendingCard : Option (ObjectId × String) := none)
-      (fromEventIdx? : Option Nat := none)
   | applyRiddlesToHandLoop (p : PlayerId) (remainingHand : Array ObjectId)
-      (toGy : Array ObjectId) (fromEventIdx? : Option Nat := none)
+      (toGy : Array ObjectId)
   | exileCardsLoop (remainingIds : Array ObjectId) (cause : Option EventCause := none)
-      (fromEventIdx? : Option Nat := none)
   | finishInspectLibraryRest (p : PlayerId) (restSpec : RestPlacement)
       (rest : Array ObjectId) (cause : EventCause)
   | fightCreatures (srcId destId : ObjectId) (cause : Option EventCause := none)
-  | emitExpiredPlayFromExileFrom (fromEventIdx : Nat)
 deriving Inhabited, BEq
 
 /-- Stage of `StateBasedActions.finishSbaSweep` across `Pending.chooseReplacement` pauses. -/
@@ -1360,7 +1344,6 @@ inductive InterpCont where
   | afterExileReturnBriefly (dstP : PlayerId) (fromId : ObjectId) (cardName : String)
       (returnable : Bool) (cause : EventCause)
       (tapped : Bool := true) (mods : MoveMods := {})
-      (deferPlayFromExileLogs : Bool := false)
   /-- Post-return follow-up for returning a permanent tapped and exiling it at end step. -/
   | afterReturnTappedEndStepExile (dstP : PlayerId) (fromId : ObjectId)
       (cardName : String) (cause : EventCause)
@@ -1412,7 +1395,6 @@ inductive InterpCont where
   /-- Remaining objects in a multi-object zone move loop. -/
   | afterMoveLoop (remainingIds : Array ObjectId) (dest : DestZoneSpec)
       (verb : ZoneVerb) (mods : MoveMods) (cause : EventCause)
-      (fromEventIdx? : Option Nat := none)
   /-- Remaining permanents in a multi-permanent damage loop with aggregated lifelink. -/
   | afterDamagePermanentsLoop (remainingIds : Array ObjectId) (amt : Nat) (srcName : String)
       (srcSnap? : Option EventObject) (oppOnlyCtrl? : Option PlayerId)
@@ -1420,17 +1402,13 @@ inductive InterpCont where
   /-- Remaining targets in a divided-damage loop with mid-pause CR 608.2b legality recheck and aggregated lifelink. -/
   | afterDividedDamageLoop (remaining : Array (Nat × Target × Nat)) (srcName : String)
       (srcSnap? : Option EventObject) (startEventIdx : Nat) (cause : EventCause)
-  /-- Remaining targets in a multi-object `execCounterOp` loop with CR 800.4c pause handling
-  and deferred `.playFromExile` expiry logging across the batch. -/
+  /-- Remaining targets in a multi-object `execCounterOp` loop with CR 800.4c pause handling. -/
   | afterCounterOpLoop (remainingIds : Array ObjectId) (mode : CounterModifyMode)
-      (cause : EventCause) (fromEventIdx? : Option Nat := none)
-      (distributeShares? : Option (Array Nat) := none)
-  /-- Remaining targets in `execMoveZone` `copyAndCast` exile loop with CR 616.1 pause handling
-  and deferred `.playFromExile` expiry logging across the batch before creating copies. -/
+      (cause : EventCause) (distributeShares? : Option (Array Nat) := none)
+  /-- Remaining targets in `execMoveZone` `copyAndCast` exile loop with CR 616.1 pause handling. -/
   | afterCopyAndCastExileLoop (remainingIds : Array ObjectId) (exiledIds : Array ObjectId)
       (gp : GrantPlayPermSpec) (cause : EventCause)
       (pendingFrom? : Option (ObjectId × String) := none)
-      (fromEventIdx? : Option Nat := none)
   /-- Put remaining moved counters onto `targetId` after a `.moveAll`/`.moveOne`
   removal or placement paused on CR 800.4c / 616.1 (CR 122.5). -/
   | afterMoveCountersPut (targetId : ObjectId) (remainingCounters : Array (CounterKind × Nat))
@@ -1449,7 +1427,6 @@ inductive InterpCont where
   on CR 616.1 replacement. -/
   | afterExileImmediateReturn (dstP : PlayerId) (fromId : ObjectId) (tapped : Bool)
       (mods : MoveMods) (exileAtEndStep : Bool) (cause : EventCause)
-      (deferPlayFromExileLogs : Bool := false)
   /-- Finish enter mods, optional end-step exile delayed trigger, and ETB triggers
   after `putOntoBattlefield` in an immediate return paused on CR 616.1 replacement. -/
   | afterReturnImmediate (fromId : ObjectId) (mods : MoveMods) (exileAtEndStep : Bool)
@@ -1458,19 +1435,14 @@ inductive InterpCont where
   | afterImmediateFlickerExileLoop (remaining : Array ImmediateFlickerItem)
       (allItems : Array ImmediateFlickerItem) (mods : MoveMods)
       (exileAtEndStep briefLog : Bool) (cause : EventCause)
-      (fromEventIdx? : Option Nat := none)
-      (deferPlayFromExileLogs : Bool := false)
   /-- Start Batch 2 (return from exile) after Batch 1 of an immediate flicker closed. -/
   | afterImmediateFlickerStartReturn (allItems : Array ImmediateFlickerItem) (mods : MoveMods)
       (exileAtEndStep briefLog : Bool) (cause : EventCause)
-      (deferPlayFromExileLogs : Bool := false)
   /-- Generalized two-batch immediate-flicker return stage (Batch 2). -/
   | afterImmediateFlickerReturnLoop (remaining : Array (ImmediateFlickerItem × ObjectId))
       (allReturned : Array (ImmediateFlickerItem × ObjectId)) (mods : MoveMods)
       (exileAtEndStep briefLog : Bool) (cause : EventCause)
       (preBattlefield : Option (Array GameObject) := none)
-      (fromEventIdx? : Option Nat := none)
-      (deferPlayFromExileLogs : Bool := false)
   /-- Post-return stage (Stage 3) after Batch 2 of an immediate flicker closed. -/
   | afterImmediateFlickerPostReturn (returned : Array (ImmediateFlickerItem × ObjectId))
       (mods : MoveMods) (exileAtEndStep briefLog : Bool) (cause : EventCause)
@@ -1479,7 +1451,6 @@ inductive InterpCont where
   | afterRevealUntilExileLoop (p : PlayerId) (matchPred : ObjectPred) (limit : Nat)
       (hits : Array ObjectId) (cause : EventCause)
       (pendingTop? : Option ObjectId := none)
-      (fromEventIdx? : Option Nat := none)
 deriving Repr, Inhabited, BEq
 
 /-- Complete resumable state of the unified `Instruction` interpreter. -/
@@ -1504,22 +1475,16 @@ inductive PendingReplacement where
   | dealDamageFrom (sourceName : String) (source : Option EventObject) (targetId : ObjectId)
       (n : Nat) (deathtouch : Bool)
       (cause : Option EventCause) (suppressLifelink : Bool := false)
-      (deferPlayFromExileLogs : Bool := false)
   | dealFightDamage (sourceId targetId : ObjectId) (cause : Option EventCause)
       (amount : Option Nat := none)
-      (deferPlayFromExileLogs : Bool := false)
-      (fromEventIdx? : Option Nat := none)
   | dealDamageToPermanent (targetId : ObjectId) (n : Nat)
       (source : Option EventObject)
       (cause : Option EventCause) (suppressLifelink : Bool := false)
-      (deferPlayFromExileLogs : Bool := false)
   | markDamageOn (targetId : ObjectId) (n : Nat) (msg : String)
       (deathtouch : Bool) (source : Option EventObject) (combat : Bool)
       (unpreventable : Bool) (cause : Option EventCause)
-      (deferPlayFromExileLogs : Bool := false)
       (skipReplace : Bool := false)
-      (fromEventIdx? : Option Nat := none)
-  | dealAssignedCombatDamage (startIdx : Nat := 0) (fromEventIdx? : Option Nat := none)
+  | dealAssignedCombatDamage (startIdx : Nat := 0)
   | gainLife (p : PlayerId) (n : Nat) (cause : Option EventCause)
   | addPlusOnePlusOneTo (targetId : ObjectId) (n : Nat) (entersWith : Bool)
       (byPlayer : Option PlayerId) (cause : Option EventCause)
@@ -1548,16 +1513,12 @@ inductive PendingReplacement where
       (cause : Option EventCause)
       (lkiController? : Option PlayerId := none)
       (skipUnattachIds : Array ObjectId := #[])
-      (deferPlayFromExileLogs : Bool := false)
   | moveSimultaneousToGraveyard (ids : Array ObjectId)
       (preBattlefield : Option (Array GameObject))
       (cause : Option EventCause)
-      (deferPlayFromExileLogs : Bool := false)
-      (fromEventIdx? : Option Nat := none)
   | destroyPermanent (targetId : ObjectId) (cause : Option EventCause)
       (preBattlefield : Option (Array GameObject) := none)
       (reason : Option String := none)
-      (deferPlayFromExileLogs : Bool := false)
   | createToken (controller : PlayerId) (card : CardDef) (tapped : Bool)
       (attacking : Bool) (attackingTarget : Option AttackTarget)
       (applyFoodBonus : Bool) (extraCounters : CounterBag)
@@ -1583,11 +1544,9 @@ inductive PendingReplacement where
       (cause : Option EventCause) (resetRecent : Bool)
       (postEntries : Array (ObjectId × PlayerId × String × List EnterMod × EnteringAttackLog) := #[])
       (preBattlefield : Option (Array GameObject) := none)
-      (fromEventIdx? : Option Nat := none)
   | finishEnteringAttackCards
       (postEntries : Array (ObjectId × PlayerId × String × List EnterMod × EnteringAttackLog))
       (cause : Option EventCause)
-      (fromEventIdx? : Option Nat := none)
   | finishEnteringAttackCard (newId : Option ObjectId) (effectController : PlayerId)
       (cardName : String) (mods : List EnterMod)
       (logKind : EnteringAttackLog) (cause : Option EventCause)
@@ -1611,11 +1570,9 @@ inductive PendingReplacement where
       (illegalEquips : Array (ObjectId × ObjectId) := #[])
       (illegalCreatureAtts : Array (ObjectId × ObjectId) := #[])
       (legendGroups : Array (PlayerId × String × Array ObjectId) := #[])
-      (deferPlayFromExileLogs : Bool := false)
   | untapPermanent (targetId : ObjectId) (duringUntapStep : Bool := false)
       (logUntap : Bool := true) (cause : Option EventCause := none)
-      (deferPlayFromExileLogs : Bool := false)
-  | untapStepPermanents (ids : Array ObjectId) (fromEventIdx? : Option Nat := none)
+  | untapStepPermanents (ids : Array ObjectId)
   | addLoreCounters (sagaId : ObjectId) (n : Nat) (cause : Option EventCause)
   | addLoreAfterDrawStep (sagaIds : Array ObjectId)
   | copyNontokenCreatures (controller : PlayerId) (snapshots : Array CardDef)
@@ -1631,7 +1588,7 @@ inductive PendingReplacement where
       (players : Array Player) (effects : Array (EffectId × ContinuousEffectSpec))
       (pending : Pending) (stack : Array StackEntry := #[])
       (closeIfOrphaned : Bool := true) (queuedLinkedExile : Array ObjectId := #[])
-  | checkSBA (fromEventIdx? : Option Nat := none)
+  | checkSBA
   | receivePriority (p : PlayerId)
   | completeActivation (hadOuterReplacement hadOpenContinuation : Bool)
   | finishBecomeActivated (caster : PlayerId) (sourceName : String)
@@ -1649,7 +1606,7 @@ inductive PendingReplacement where
       (hadOuterReplacement : Bool := false)
   | endProposalAction (clearCkpt : Bool := false)
   | payCostPickItems (p : PlayerId) (abilityId sourceId : Option ObjectId) (pick : CostPick)
-      (remainingIds : Array ObjectId) (fromEventIdx? : Option Nat := none)
+      (remainingIds : Array ObjectId)
       (counterKinds : Array CounterKind := #[])
   | finishActivationExtraCosts (p : PlayerId) (sourceId : ObjectId)
       (forObject : Option ObjectId) (sacrificeSource exileSource : Bool)
@@ -1659,7 +1616,6 @@ inductive PendingReplacement where
       (removePlusOnes : Option Nat := none)
       (loyaltyDelta : Option Int := none)
       (putStun : Bool := false)
-      (fromEventIdx? : Option Nat := none)
   | finishPostLoyaltyActivated (caster : PlayerId) (sourceName : String)
       (sourceId : Option ObjectId) (activation : Option ActivatedAbility)
       (abilityId : Option ObjectId)
@@ -1676,7 +1632,6 @@ inductive PendingReplacement where
       (exileSymIds : Array ObjectId := #[]) (extraEffect? : Option Effect := none)
       (removeIndestructible : Bool := false) (removePlusOnesCount : Nat := 0)
       (crewIds : Array ObjectId := #[]) (putStunOnSource : Bool := false)
-      (fromEventIdx? : Option Nat := none)
       (crewPower? : Option Nat := none)
   | finishActivateManaAbilityPostSac (p : PlayerId) (id : ObjectId) (oname : String)
       (srcSnap : EventObject) (mana : Array ManaType) (tap : Bool)
@@ -1704,16 +1659,13 @@ inductive PendingReplacement where
       (cause : Option EventCause)
       (entered : Array (ObjectId × String) := #[])
       (preBattlefield : Option (Array GameObject) := none)
-      (fromEventIdx? : Option Nat := none)
       (extraEntersWith : CounterBag := #[])
   | finishSearchAfterPlace (p : PlayerId) (fromId : Option ObjectId)
       (dest : SearchDest) (after : Option Instruction) (fromLibrary : Bool)
       (handRest : Array ObjectId := #[]) (cause : Option EventCause := none)
   | surveilMoveLoop (p : PlayerId) (remainingGy : Array ObjectId) (cause : Option EventCause)
-      (fromEventIdx? : Option Nat := none)
   | finishSurveilPostMove (p : PlayerId) (card : GameObject) (fromId : ObjectId)
       (remainingGy : Array ObjectId) (cause : Option EventCause)
-      (fromEventIdx? : Option Nat := none)
   | finishLibraryLook
   | requestOrderInto (ids : Array ObjectId) (dest : Zone) (log : String)
       (cause : Option EventCause)
@@ -1748,13 +1700,11 @@ inductive PendingReplacement where
       (logMsgAfter : Option String := none)
       (preBattlefield : Option (Array GameObject) := none)
       (cause : Option EventCause := none)
-      (fromEventIdx? : Option Nat := none)
   | sacrificePermanentsLoop (remaining : Array (PlayerId × ObjectId))
       (preBattlefield : Option (Array GameObject) := none)
       (cause : Option EventCause := none)
       (createBeastFor : Option PlayerId := none)
       (passiveLog : Bool := false)
-      (fromEventIdx? : Option Nat := none)
   | putToBattlefieldLoop (controller : PlayerId) (remainingIds : Array ObjectId)
       (enteredFromIds : Array ObjectId := #[]) (useCardOwner : Bool := false)
       (haste : Bool := false) (tapped : Bool := false)
@@ -1762,29 +1712,23 @@ inductive PendingReplacement where
       (entryLog : PutBattlefieldEntryLog := .none)
       (cause : Option EventCause := none)
       (preBattlefield : Option (Array GameObject) := none)
-      (fromEventIdx? : Option Nat := none)
   | returnLinkedExileLoop (remainingIds : Array ObjectId)
       (cause : Option EventCause := none)
       (enteredFromIds : Array ObjectId := #[])
       (preBattlefield : Option (Array GameObject) := none)
       (pendingLog : Option (ObjectId × Zone) := none)
-      (fromEventIdx? : Option Nat := none)
   | putShadowCounter (targetId : ObjectId)
   | finishShadowCounter (targetId : ObjectId) (before : Nat)
   | finishLinkedExileMove (remainingIds : Array ObjectId)
       (preBattlefield : Option (Array GameObject) := none)
       (pendingLog : Option (ObjectId × Zone) := none)
       (enteredFromIds : Array ObjectId := #[])
-      (fromEventIdx? : Option Nat := none)
   | untapPermanentsLoop (remainingIds : Array ObjectId)
       (cause : Option EventCause := none)
       (logged : Bool := false) (sourceId : Option ObjectId := none)
-      (fromEventIdx? : Option Nat := none)
   | millCardsLoop (p : PlayerId) (remainingIds : Array ObjectId)
       (emptyTail : Bool := false) (cause : Option EventCause := none)
       (logCard : Option String := none) (freshCount : Option Nat := none)
-      (fromEventIdx? : Option Nat := none)
-      (deferPlayFromExileLogs : Bool := false)
   | flickerLoop (remainingIds : Array ObjectId)
       (exiledPreIds : Array ObjectId := #[])
       (enteredFromIds : Array ObjectId := #[])
@@ -1792,8 +1736,6 @@ inductive PendingReplacement where
       (stage : FlickerStage := .exileBatch) (tapped : Bool := false) (onlyLandTapped : Bool := false)
       (clearExileFields : Bool := false) (cause : Option EventCause := none)
       (preBattlefield : Option (Array GameObject) := none)
-      (fromEventIdx? : Option Nat := none)
-      (deferPlayFromExileLogs : Bool := false)
   | finishMillChooseForHand (p : PlayerId) (preIds : Array ObjectId)
       (types : Array CardType) (matchedPreIds : Array ObjectId)
       (max : Nat) (mustOne : Bool) (allMatches : Bool := false)
@@ -1808,35 +1750,28 @@ inductive PendingReplacement where
       (postMove : Bool := false)
   | leavePlayersWhoLost (savedPending : Option Pending := none) (popOuter : Bool := false)
       (departed : Array PlayerId := #[]) (rewindProposal : Option Bool := none)
-      (fromEventIdx? : Option Nat := none)
   | endControlExileLoop (remaining : Array (ObjectId × String × Option PlayerId))
       (cause : Option EventCause := none)
       (pendingLog : Option (ObjectId × String) := none)
       (extraSkipIds : Array ObjectId := #[])
-      (fromEventIdx? : Option Nat := none)
-      (deferPlayFromExileLogs : Bool := false)
   | beginStepCont (step : Step)
   | finishCleanupAfterClearEot
   | continueStartNextTurn (nextP : PlayerId) (remainingDeparted : Array PlayerId)
       (runBeginTurn : Bool := false) (alreadyExpired : Array PlayerId := #[])
   | beginTurnAfterStartExpiry
   | moveCardsToGraveyardLoop (ids : Array ObjectId) (cause : Option EventCause := none)
-      (fromEventIdx? : Option Nat := none)
   | placeSearchedGraveyardLoop (ids : Array ObjectId) (cause : Option EventCause := none)
       (pendingLog : Option (ObjectId × PlayerId × String) := none)
-      (fromEventIdx? : Option Nat := none)
   | finishConcede (wasIdlePriority : Bool) (savedPendingPrio : Option PlayerId)
       (wasAssigningCombatDamage : Option Bool := none)
       (savedPending : Option Pending := none) (popOuter : Bool := false)
       (departed : Array PlayerId := #[]) (rewindProposal : Option Bool := none)
-      (fromEventIdx? : Option Nat := none)
   | concedePlayersLoop (remaining : Array PlayerId)
       (wasPregame midResolutionOrBatch wasIdlePriority : Bool)
       (savedPendingPrio : Option PlayerId)
       (wasAssigningCombatDamage : Option Bool := none)
       (savedPending : Option Pending := none) (popOuter : Bool := false)
       (departed : Array PlayerId := #[]) (rewindProposal : Option Bool := none)
-      (fromEventIdx? : Option Nat := none)
   | afterWardResolved
   | runPostCastCleanup (cleanup : PostCastCleanup)
   | continueCheckpointReplay (remainingStream fullKeptStream : Array (Bool × GameEvent))
@@ -1849,12 +1784,12 @@ inductive PendingReplacement where
   | phaseOutPermanentsLoop (remainingIds : Array ObjectId)
       (cause : Option EventCause := none)
       (preSnaps : Array (ObjectId × EventObject) := #[])
-      (startEventIdx : Option Nat := none)
+      (preCtrls : Option (Array PreControlEntry) := none)
       (reconcile : Bool := true)
   | phaseInControlled (p : PlayerId) (includeTeammates : Bool := false)
   | phaseInControlledLoop (remainingIds : Array ObjectId)
       (cause : Option EventCause := none)
-      (startEventIdx : Option Nat := none)
+      (preCtrls : Option (Array PreControlEntry) := none)
       (reconcile : Bool := true)
       (allowDirectSingle : Bool := false)
   /-- Resume the unified `Instruction` interpreter after a CR 616.1
@@ -1974,8 +1909,11 @@ inductive EngineChange where
   | addPlayer (pl : Player)
   /-- Materialize a non-token `GameObject` directly into `g.objects` and its zone
   (pregame deck/sideboard cards, CR 114 command-zone emblems/effect objects,
-  CR 602.2a proposed stack abilities, and test fixtures). -/
+  CR 602.2a proposed stack abilities, and test fixtures). `isInitial` is `true`
+  when `obj.id` did not previously exist in `g.objects` and `false` for in-place
+  updates. -/
   | materializeObject (obj : GameObject) (libraryPosition : Option LibraryPosition := none)
+      (isInitial : Bool := true)
   /-- Update an object's non-rules engine metadata. -/
   | object (id : ObjectId) (c : ObjectChange)
   /-- Update the stack. -/
@@ -2026,6 +1964,9 @@ inductive EngineChange where
   | enqueueWaitingTriggers (wts : Array WaitingTrigger)
   | queueLinkedExile (ids : Array ObjectId)
   | clearQueuedLinkedExile
+  | queuePfeCheck (oid : ObjectId)
+  | clearPfeCheck (oids : Array ObjectId)
+  | logPlayFromExileExpired (oid : ObjectId) (name : String)
   | replacementOrder (ids : Array ReplacementId)
   | castingFromTop (v : Bool)
   | sbaChecked
@@ -2061,8 +2002,6 @@ instance : BEq GameEvent := ⟨instBEqPendingReplacement.beq_6⟩
 without altering prompts, priority, or control flow) that is transparent to
 trailing priority-grant checks. -/
 def PendingReplacement.isPurePostLog : PendingReplacement → Bool
-  | .finishPostStep (.logExpiredPlayFromExile ..)
-  | .finishPostStep (.emitExpiredPlayFromExileFrom ..)
   | .logMessage _
   | .logPutCounterDelta ..
   | .finishPostStep (.logDiscardIfInGraveyard ..)
@@ -2204,206 +2143,6 @@ def PendingReplacement.endsWithNonProposalPriorityGrant : PendingReplacement →
     else b.endsWithNonProposalPriorityGrant
   | _ => false
 
-/-- Whether `pr` is a pure trailing priority-granting leaf (performing no
-board/cleanup/concede mutations that could expire or exile sources) before
-which deferred `.logExpiredPlayFromExile` post-steps should be inserted so
-expiry logs emit before `PriorityEvent.received` (CR 117.3 / 611.2). -/
-def PendingReplacement.isPurePriorityGrantLeaf : PendingReplacement → Bool
-  | .receivePriority _ => true
-  | .finishPostStep (.beginStepBody st) =>
-    match st with
-    | .upkeep | .beginningOfCombat | .endOfCombat | .postcombatMain | .end => true
-    | _ => false
-  | _ => false
-
-/-- Whether every leaf in `pr` is either a pure priority-grant leaf or a pure
-post-log leaf (performing no mutations). -/
-def PendingReplacement.isPurePriorityGrantOrPostLog : PendingReplacement → Bool
-  | .seq a b => a.isPurePriorityGrantOrPostLog && b.isPurePriorityGrantOrPostLog
-  | leaf => leaf.isPurePriorityGrantLeaf || leaf.isPurePostLog
-
-/-- Whether the leftmost leaf of `pr` is a pure priority-grant leaf. -/
-def PendingReplacement.startsWithPurePriorityGrant : PendingReplacement → Bool
-  | .seq a _ => a.startsWithPurePriorityGrant
-  | leaf => leaf.isPurePriorityGrantLeaf
-
-/-- Whether `pr` ends with a pure priority-grant leaf (ignoring pure post-log tails). -/
-def PendingReplacement.endsWithPurePriorityGrant : PendingReplacement → Bool
-  | .seq a b =>
-    if b.isPurePostLog then a.endsWithPurePriorityGrant
-    else b.endsWithPurePriorityGrant
-  | leaf => leaf.isPurePriorityGrantLeaf
-
-/-- Whether `pr` is a pure trailing priority-grant tail (starting with a pure
-priority-grant leaf and containing only pure priority-grant or pure post-log
-leaves). -/
-def PendingReplacement.isPurePriorityGrantTail (pr : PendingReplacement) : Bool :=
-  pr.startsWithPurePriorityGrant && pr.isPurePriorityGrantOrPostLog
-
-/-- Insert `postStep` immediately before any trailing pure priority-grant tail
-(or before a pure post-log tail sitting after a pure priority-grant leaf) in
-`pr`, or at the end of `pr` when `pr` does not end with a pure priority-grant
-leaf. -/
-def PendingReplacement.insertBeforeTrailingPriorityGrant
-    (pr postStep : PendingReplacement) : PendingReplacement :=
-  match pr with
-  | .seq a b =>
-    if b.isPurePriorityGrantTail ||
-        (b.isPurePriorityGrantOrPostLog && a.endsWithPurePriorityGrant) then
-      .seq (a.insertBeforeTrailingPriorityGrant postStep) b
-    else
-      .seq a (b.insertBeforeTrailingPriorityGrant postStep)
-  | leaf =>
-    if leaf.isPurePriorityGrantLeaf then .seq postStep leaf
-    else .seq leaf postStep
-
-/-- Whether `st` is a single pure batch-loop continuation (no queued instructions
-and no prompt/priority/random-opening continuation on `stack`), rather than an
-arbitrary interpreter resumption. -/
-def InterpState.isPureBatchLoopCont (st : InterpState) : Bool :=
-  st.queue.isEmpty &&
-    match st.stack.toList with
-    | [.afterMoveLoop ..]
-    | [.afterDamagePermanentsLoop ..]
-    | [.afterDividedDamageLoop ..]
-    | [.afterMixedDamageLoop ..]
-    | [.afterCounterOpLoop ..]
-    | [.afterCopyAndCastExileLoop ..]
-    | [.afterImmediateFlickerExileLoop ..]
-    | [.afterImmediateFlickerReturnLoop ..]
-    | [.afterMoveCountersPut ..]
-    | [.logIfCountersIncreased ..]
-    | [.applyAggregatedLifelink ..] => true
-    | _ => false
-
-/-- Whether `pr` is a boundary leaf (priority grant, mutating-then-priority
-completion, turn/step/resolution/cleanup/concede/leave/proposal completion,
-SBA check, random/prompt-opening continuation, non-batch `.continueInterpreter`,
-or proposal-reversing `.restorePending`) ahead of which deferred
-`.logExpiredPlayFromExile` post-steps must be placed so expiry logs emit before
-`PriorityEvent.received` / prompts and are never dropped by CR 734.1 proposal
-reversal (CR 117.3 / 611.2 / 734.1). -/
-def PendingReplacement.isPlayFromExileDeferBoundaryLeaf : PendingReplacement → Bool
-  | .restorePending .none false _ _ none => false
-  | .continueInterpreter st => !st.isPureBatchLoopCont
-  | .checkSBA _
-  | .finishSbaSweep ..
-  | .afterLastPermanentEnters ..
-  | .finishFreshAmass ..
-  | .finishPutLandFromHand ..
-  | .receivePriority _
-  | .finishResolutionChoice
-  | .afterWardResolved
-  | .restorePending ..
-  | .finishCleanupAfterClearEot
-  | .beginTurnAfterStartExpiry
-  | .continueStartNextTurn ..
-  | .finishConcede ..
-  | .concedePlayersLoop ..
-  | .leavePlayersWhoLost ..
-  | .beginStepCont _
-  | .finishBeginOnBattlefield ..
-  | .shuffleThen ..
-  | .connive ..
-  | .amass ..
-  | .createKindTokens ..
-  | .createAndMarkTokensAttacking ..
-  | .finishSearchAfterPlace ..
-  | .finishMillChooseForHand ..
-  | .finishBeginRecruit ..
-  | .finishDrawThenBeginDiscard ..
-  | .finishConniveDraws ..
-  | .finishChooseDiscardCard ..
-  | .finishDiscardForDrawMay ..
-  | .finishSacArtifactOrDiscardDraw ..
-  | .finishRecruitDiscard ..
-  | .requestOrderInto ..
-  | .finishProliferateTarget ..
-  | .continueSpellModes ..
-  | .runModalManaEffect ..
-  | .finishPostStep (.beginStepBody _)
-  | .finishPostStep (.beginStepAfterPhaseBegan _)
-  | .finishPostStep .startNextTurnAndBegin
-  | .finishPostStep .endTurnAfterCleanupStepEnded
-  | .finishPostStep .advanceAfterStepEnded
-  | .finishPostStep .cleanupStepAfterDiscard
-  | .finishPostStep (.postSbaCleanup _)
-  | .finishPostStep .afterTriggerTargetsChosen
-  | .finishPostStep (.continueOpeningBegin _)
-  | .finishPostStep .recordUntapStepEnded
-  | .finishPostStep .untapStepAfterPhaseIn
-  | .finishPostStep (.finishAbilityResolution ..)
-  | .finishPostStep (.shuffleThenGainLife ..)
-  | .finishPostStep (.runAfterRandom _)
-  | .finishPostStep (.resolveCascadeLoop ..)
-  | .finishPostStep (.exileUntilInstantOrSorceryLoop ..)
-  | .finishPostStep (.beginDiscardCardsStep ..)
-  | .finishPostStep (.continueAfterDiscardStep ..)
-  | .finishPostStep (.wheelOfferNext ..)
-  | .finishPostStep (.wheelDrawThenOfferNext ..)
-  | .finishPostStep (.enteredBattlefieldPutRestBottomRandom ..)
-  | .finishPostStep (.putRestOnBottomRandom ..)
-  | .finishPostStep (.putArtifactOntoBattlefield ..)
-  | .finishPostStep (.hawkeyeArrows ..)
-  | .finishPostStep (.enteredBattlefieldSilent ..)
-  | .finishPostStep (.returnedBattlefieldEndStep ..)
-  | .finishPostStep (.returnedToBattlefield ..)
-  | .finishPostStep (.searchLibraryPlaneswalker ..)
-  | .finishPostStep (.searchLibrarySphinx ..)
-  | .finishPostStep (.nickFuryMayTransformOrBottom ..)
-  | .finishPostStep (.logInfluenceThenScryTwo ..)
-  | .finishPostStep (.conniveTricksterTarget ..)
-  | .finishPostStep (.finishGrimaDirectCast ..)
-  | .finishPostStep (.finishInspectLibraryRest ..)
-  | .finishPostStep (.resumeProposalCostAfterLeave ..)
-  | .finishPostStep (.resumeChooseModeAfterLeave ..)
-  | .finishPostStep (.resumeChooseTargetsAfterLeave ..)
-  | .finishPostStep (.resumeTriggerModesAfterLeave ..)
-  | .finishPostStep (.resumeUpToTriggerModesAfterLeave ..)
-  | .finishPostStep (.resumeHawkeyeModesAfterLeave ..)
-  | .finishPostCast ..
-  | .finishBecomeCast ..
-  | .finishProposedSpellCosts ..
-  | .completeActivation ..
-  | .finishBecomeActivated ..
-  | .finishPostLoyaltyActivated ..
-  | .finishTurnFaceUp ..
-  | .payCostPickItems ..
-  | .finishActivationExtraCosts ..
-  | .finishActivateManaAbilityPicks ..
-  | .finishActivateManaAbilityPostSac ..
-  | .runPostCastCleanup .. => true
-  | _ => false
-
-/-- Whether `pr` contains any play-from-exile defer boundary leaf. -/
-def PendingReplacement.containsPlayFromExileDeferBoundary : PendingReplacement → Bool
-  | .seq a b =>
-    a.containsPlayFromExileDeferBoundary || b.containsPlayFromExileDeferBoundary
-  | leaf => leaf.isPlayFromExileDeferBoundaryLeaf
-
-/-- Whether the leftmost leaf of `pr` is a play-from-exile defer boundary leaf. -/
-def PendingReplacement.startsWithPlayFromExileDeferBoundary : PendingReplacement → Bool
-  | .seq a _ => a.startsWithPlayFromExileDeferBoundary
-  | leaf => leaf.isPlayFromExileDeferBoundaryLeaf
-
-/-- Insert `postStep` immediately before the first play-from-exile defer boundary
-leaf in `pr`, or at the end of `pr` when `pr` contains no boundary leaf. -/
-def PendingReplacement.insertBeforeFirstDeferBoundary
-    (pr postStep : PendingReplacement) : PendingReplacement :=
-  match pr with
-  | .seq a b =>
-    if a.containsPlayFromExileDeferBoundary then
-      .seq (a.insertBeforeFirstDeferBoundary postStep) b
-    else if b.startsWithPlayFromExileDeferBoundary then
-      .seq (.seq a postStep) b
-    else if b.containsPlayFromExileDeferBoundary then
-      .seq a (b.insertBeforeFirstDeferBoundary postStep)
-    else
-      .seq (.seq a b) postStep
-  | leaf =>
-    if leaf.isPlayFromExileDeferBoundaryLeaf then .seq postStep leaf
-    else .seq leaf postStep
-
 /-- Ensure a `PendingReplacement` continuation ends with a priority grant
 without appending `.finishResolutionChoice` onto a continuation that already grants priority. -/
 def PendingReplacement.ensureEndsWithFinishResolutionChoice (pr : PendingReplacement) : PendingReplacement :=
@@ -2414,13 +2153,6 @@ def PendingReplacement.ensureEndsWithFinishResolutionChoice (pr : PendingReplace
     | .seq a b => .seq a b.ensureEndsWithFinishResolutionChoice
     | other => .seq other .finishResolutionChoice
 
-/-- Whether `pr` already contains a deferred `.finishPostStep (.logExpiredPlayFromExile ids _)`
-covering `oid`. -/
-def PendingReplacement.containsDeferredPlayFromExile (oid : ObjectId) : PendingReplacement → Bool
-  | .finishPostStep (.logExpiredPlayFromExile ids _) => ids.contains oid
-  | .seq a b => a.containsDeferredPlayFromExile oid || b.containsDeferredPlayFromExile oid
-  | _ => false
-
 /-- Record that `p` left the game on any nested `.restorePending`,
 `.leavePlayersWhoLost`, `.finishConcede`, or `.concedePlayersLoop`
 continuation so `.restorePending` re-runs `redirectPendingAfterLeave`
@@ -2428,13 +2160,13 @@ once the replacement pause finishes (CR 616.1 / 800.4). -/
 def PendingReplacement.appendDeparted (p : PlayerId) : PendingReplacement → PendingReplacement
   | .restorePending pend popOuter promptLog dep rw =>
     .restorePending pend popOuter promptLog (if dep.contains p then dep else dep.push p) rw
-  | .leavePlayersWhoLost saved popOuter dep rw fromIdx? =>
-    .leavePlayersWhoLost saved popOuter (if dep.contains p then dep else dep.push p) rw fromIdx?
-  | .finishConcede wasIdle prio wasCombat saved popOuter dep rw fromIdx? =>
-    .finishConcede wasIdle prio wasCombat saved popOuter (if dep.contains p then dep else dep.push p) rw fromIdx?
-  | .concedePlayersLoop rem wp mid wasIdle prio wasCombat saved popOuter dep rw fromIdx? =>
+  | .leavePlayersWhoLost saved popOuter dep rw =>
+    .leavePlayersWhoLost saved popOuter (if dep.contains p then dep else dep.push p) rw
+  | .finishConcede wasIdle prio wasCombat saved popOuter dep rw =>
+    .finishConcede wasIdle prio wasCombat saved popOuter (if dep.contains p then dep else dep.push p) rw
+  | .concedePlayersLoop rem wp mid wasIdle prio wasCombat saved popOuter dep rw =>
     .concedePlayersLoop rem wp mid wasIdle prio wasCombat saved popOuter
-      (if dep.contains p then dep else dep.push p) rw fromIdx?
+      (if dep.contains p then dep else dep.push p) rw
   | .seq a b => .seq (a.appendDeparted p) (b.appendDeparted p)
   | other => other
 
@@ -2445,9 +2177,9 @@ def PendingReplacement.appendDepartedMany (dep : Array PlayerId) (cont : Pending
 /-- Collect any departed players already recorded on a `PendingReplacement` tree. -/
 def PendingReplacement.collectDeparted : PendingReplacement → Array PlayerId
   | .restorePending _ _ _ dep _ => dep
-  | .leavePlayersWhoLost _ _ dep _ _ => dep
-  | .finishConcede _ _ _ _ _ dep _ _ => dep
-  | .concedePlayersLoop _ _ _ _ _ _ _ _ dep _ _ => dep
+  | .leavePlayersWhoLost _ _ dep _ => dep
+  | .finishConcede _ _ _ _ _ dep _ => dep
+  | .concedePlayersLoop _ _ _ _ _ _ _ _ dep _ => dep
   | .seq a b =>
     b.collectDeparted.foldl (fun acc p => if acc.contains p then acc else acc.push p) a.collectDeparted
   | _ => #[]
@@ -2457,12 +2189,12 @@ checkpoint continuations can be compared modulo post-checkpoint departures. -/
 def PendingReplacement.withoutDeparted : PendingReplacement → PendingReplacement
   | .restorePending pend popOuter promptLog _ rw =>
     .restorePending pend popOuter promptLog #[] rw
-  | .leavePlayersWhoLost saved popOuter _ rw fromIdx? =>
-    .leavePlayersWhoLost saved popOuter #[] rw fromIdx?
-  | .finishConcede wasIdle prio wasCombat saved popOuter _ rw fromIdx? =>
-    .finishConcede wasIdle prio wasCombat saved popOuter #[] rw fromIdx?
-  | .concedePlayersLoop rem wp mid wasIdle prio wasCombat saved popOuter _ rw fromIdx? =>
-    .concedePlayersLoop rem wp mid wasIdle prio wasCombat saved popOuter #[] rw fromIdx?
+  | .leavePlayersWhoLost saved popOuter _ rw =>
+    .leavePlayersWhoLost saved popOuter #[] rw
+  | .finishConcede wasIdle prio wasCombat saved popOuter _ rw =>
+    .finishConcede wasIdle prio wasCombat saved popOuter #[] rw
+  | .concedePlayersLoop rem wp mid wasIdle prio wasCombat saved popOuter _ rw =>
+    .concedePlayersLoop rem wp mid wasIdle prio wasCombat saved popOuter #[] rw
   | .seq a b => .seq a.withoutDeparted b.withoutDeparted
   | other => other
 
@@ -2628,6 +2360,8 @@ def moved (turn : Nat) (before : EventObject) (fromZone toZone : Zone)
         controller := if toZone == .battlefield || toZone == .stack then before.controller else none
         tapped := false
         attacking := false
+        blocked := false
+        attackingAlone := false
         blocking := false
         attachedTo := none
         counters := if toZone == .battlefield then entersWith else #[] }
@@ -2883,6 +2617,12 @@ def extraPhaseAdded (turn : Nat) (phase : Phase) (afterPhase : PhaseRef := .curr
 def extraStepAdded (turn : Nat) (step : Step) (anchor : StepAnchor)
     (cause : EventCause) : GameEvent :=
   rules turn (.turn (.extraStepAdded step anchor)) cause
+
+/-- Departed `player`'s turn would have begun here (CR 702.26m–n / 800.4j). -/
+def departedTurnSkipped (turn : Nat) (player : PlayerId)
+    (cause : Option EventCause := none) : GameEvent :=
+  rules turn (.turn (.departedTurnSkipped player))
+    (cause.getD (.gameRule .stepAdvance))
 
 /-- The step or phase changed (CR 500.1). -/
 def stepped (turn : Nat) (step : Step) (active : PlayerId)
@@ -3407,7 +3147,7 @@ def castEventBound (events : Array GameEvent) (spell : ObjectId) : Nat :=
         | .rules (.cast (.abilityActivated ab ..)) => ab == spell
         | .rules (.triggerQueue (.putOnStack stObj ..)) => stObj == spell
         | .rules (.stackObject (.copied _ copy _)) => copy.id == some spell
-        | .engine (.materializeObject obj _) =>
+        | .engine (.materializeObject obj _ _) =>
           obj.id == spell &&
             (obj.abilityEffect.isSome || obj.triggeredAbility.isSome || obj.zone == .battlefield)
         | .rules (.zone (.moved _ after _ .battlefield ..)) =>

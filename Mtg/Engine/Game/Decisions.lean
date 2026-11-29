@@ -17,55 +17,38 @@ namespace Game
 Zemo's boast cost inside the caller's batch, pausing and chaining
 `.finishPostStep .exileZemoBoastCards` if a CR 616.1 replacement choice opens. -/
 def exileZemoBoastCards (g : Game) (p : PlayerId) (abilityId : ObjectId)
-    (remainingIds : Array ObjectId) (fromEventIdx? : Option Nat := none) : Game := Id.run do
+    (remainingIds : Array ObjectId) : Game := Id.run do
   let cause := some (EventCause.costPayment .exile p (some abilityId))
-  let loopFromIdx := fromEventIdx?.getD g.events.size
-  let gEntry := g
-  let mkPreLoop : Unit → Game := fun () =>
-    match fromEventIdx? with
-    | some idx => gEntry.mkHistoricalGameAt idx
-    | none => gEntry
   let mut g := g
   if g.sbaPaused then
     return g.chainPendingReplacement
-      (.finishPostStep (.exileZemoBoastCards p abilityId remainingIds (some loopFromIdx)))
+      (.finishPostStep (.exileZemoBoastCards p abilityId remainingIds))
   for i in [0:remainingIds.size] do
     let id := remainingIds[i]!
     if (g.player p).graveyard.contains id then
       let (g', _) := g.move id .exile none (actor := some p) (cause := cause)
-        (deferPlayFromExileLogs := true)
       g := g'
       if g.sbaPaused then
         let rem := remainingIds.extract (i + 1) remainingIds.size
-        g := g.chainPendingReplacement
-          (.finishPostStep (.exileZemoBoastCards p abilityId rem (some loopFromIdx)))
+        if !rem.isEmpty then
+          g := g.chainPendingReplacement
+            (.finishPostStep (.exileZemoBoastCards p abilityId rem))
         return g
-  if !remainingIds.isEmpty || fromEventIdx?.isSome then
-    g := emitExpiredPlayFromExileLogsLazy mkPreLoop g loopFromIdx
   return g
 
 /-- Return each remaining owned creature in `remainingIds` to its owner's hand
-inside the caller's batch, deferring `.playFromExile` expiry logs across the
-loop, pausing via `.finishPostStep (.returnOwnedCreaturesLoop ..)` on a CR 616.1
-replacement choice, and scheduling `returnedCount` Bird Soldier tokens for the
-next upkeep when finished (The Eagles Are Coming!). -/
+inside the caller's batch, pausing via `.finishPostStep (.returnOwnedCreaturesLoop ..)`
+on a CR 616.1 replacement choice, and scheduling `returnedCount` Bird Soldier
+tokens for the next upkeep when finished (The Eagles Are Coming!). -/
 def returnOwnedCreaturesLoop (g : Game) (p : PlayerId)
     (remainingIds : Array ObjectId) (cause : EventCause) (srcId : Option ObjectId)
     (returnedCount : Nat := 0)
-    (pendingCard : Option (ObjectId × PlayerId × String) := none)
-    (fromEventIdx? : Option Nat := none) : Game := Id.run do
-  let loopFromIdx := fromEventIdx?.getD g.events.size
-  let gEntry := g
-  let mkPreLoop : Unit → Game := fun () =>
-    match fromEventIdx? with
-    | some idx => gEntry.mkHistoricalGameAt idx
-    | none => gEntry
+    (pendingCard : Option (ObjectId × PlayerId × String) := none) : Game := Id.run do
   let mut g := g
   let mut count := returnedCount
   if g.sbaPaused then
     return g.chainPendingReplacement
-      (.finishPostStep (.returnOwnedCreaturesLoop p remainingIds cause srcId count pendingCard
-        (some loopFromIdx)))
+      (.finishPostStep (.returnOwnedCreaturesLoop p remainingIds cause srcId count pendingCard))
   if let some (pid, owner, name) := pendingCard then
     if (g.followMovedToZone? pid (· == .hand owner)).isSome then
       g := g.logMsg s!"{name} is returned to {(g.player owner).name}'s hand"
@@ -78,19 +61,16 @@ def returnOwnedCreaturesLoop (g : Game) (p : PlayerId)
         let name := g.name o
         let owner := o.owner
         let (g', _) := g.move o.id (.hand owner) none (cause := some cause)
-          (deferPlayFromExileLogs := true)
         g := g'
         if g.sbaPaused then
           let rem := remainingIds.extract (i + 1) remainingIds.size
           return g.chainPendingReplacement
             (.finishPostStep (.returnOwnedCreaturesLoop p rem cause srcId count
-              (some (o.id, owner, name)) (some loopFromIdx)))
+              (some (o.id, owner, name))))
         if (g.followMovedToZone? o.id (· == .hand owner)).isSome then
           g := g.logMsg s!"{name} is returned to {(g.player owner).name}'s hand"
           count := count + 1
     | none => pure ()
-  if !remainingIds.isEmpty || pendingCard.isSome || fromEventIdx?.isSome then
-    g := emitExpiredPlayFromExileLogsLazy mkPreLoop g loopFromIdx
   if count > 0 then
     let src := srcId.bind g.damageSourceById?
     g := (g.registerDelayedTrigger
@@ -332,8 +312,6 @@ private def isDrainableProbeLeaf : PendingReplacement → Bool
   | .runModalManaEffect ..
   | .finishManaAbilityMountainTrigger ..
   | .endProposalAction ..
-  | .finishPostStep (.logExpiredPlayFromExile ..)
-  | .finishPostStep (.emitExpiredPlayFromExileFrom ..)
   | .finishPostStep (.conniveTricksterTarget ..)
   | .finishPostStep (.finishAbilityResolution ..)
   | .finishPostStep (.grantAdventureExilePermission ..)
@@ -401,28 +379,25 @@ private partial def drainProbeNonPriorityCont (g : Game) : PendingReplacement �
     else if g.pending != .none || g.afterRandom != .none || g.pendingReplacement.isSome then
       g.chainPendingReplacement b
     else drainProbeNonPriorityCont g b
-  | .finishPostStep (.discardCleanupIds p remainingIds _ fromEventIdx?) =>
+  | .finishPostStep (.discardCleanupIds p remainingIds _) =>
     let g := clearProbeReplacement g
-    drainProbePausedStep (g.discardCleanupIds p remainingIds (fromEventIdx? := fromEventIdx?))
-  | .endControlExileLoop remaining cause pendingLog extraSkipIds fromEventIdx? deferPlayFromExileLogs =>
+    drainProbePausedStep (g.discardCleanupIds p remainingIds)
+  | .endControlExileLoop remaining cause pendingLog extraSkipIds =>
     let g := clearProbeReplacement g
     drainProbePausedStep (g.runEndControlExileLoop remaining (cause := cause)
-      (pendingLog := pendingLog) (extraSkipIds := extraSkipIds)
-      (fromEventIdx? := fromEventIdx?)
-      (deferPlayFromExileLogs := deferPlayFromExileLogs))
-  | .leavePlayersWhoLost savedPending popOuter departed rewindProposal fromEventIdx? =>
+      (pendingLog := pendingLog) (extraSkipIds := extraSkipIds))
+  | .leavePlayersWhoLost savedPending popOuter departed rewindProposal =>
     let g := clearProbeReplacement g
-    let (g', _, sOut, poOut, depOut, rwOut, effFromIdx?) :=
-      g.checkSBACountedWithLeavesCoreWithIdx savedPending popOuter departed rewindProposal
-        (deferRestore := true) (deferPlayFromExileLogs := false)
-        (fromEventIdx? := fromEventIdx?)
+    let (g', _, sOut, poOut, depOut, rwOut) :=
+      g.checkSBACountedWithLeavesCore savedPending popOuter departed rewindProposal
+        (deferRestore := true)
     let g' := if depOut.isEmpty then g' else g'.appendDepartedManyToContinuations depOut
     let g' :=
       if g'.over then g'
       else if g'.sbaPaused then
         if g'.players.any (fun r => r.lost && !r.leftTheGame) || sOut.isSome || poOut ||
             !depOut.isEmpty || rwOut.isSome then
-          g'.chainPendingReplacement (.leavePlayersWhoLost sOut poOut depOut rwOut effFromIdx?)
+          g'.chainPendingReplacement (.leavePlayersWhoLost sOut poOut depOut rwOut)
         else g'
       else if sOut.isSome || poOut || rwOut.isSome then
         g'.chainPendingReplacement
@@ -975,18 +950,19 @@ private partial def continueStartNextTurnRecipient? (g : Game) (nextP : PlayerId
         return none
   let (seats, seatsExtra) := g.currentSharedTurnState
   let midRegularShared := !seatsExtra && !g.isSharedTurnFinalSeat
-  let inProgressExtraSeats := g.countInProgressSharedExtraSeats seats seatsExtra g.extraTurns
+  let extraPlayers := g.extraTurnPlayers
+  let inProgressExtraSeats := g.countInProgressSharedExtraSeats seats seatsExtra extraPlayers
   let lastReg := g.lastRegularTurnSeat
   let regEnd := (g.teamMembers lastReg).back? |>.getD lastReg
   let (targetP, targetExtra) : PlayerId × Bool := Id.run do
     if !midRegularShared then
       let mut sIdx := 0
-      while sIdx < g.extraTurns.size && !g.stillInGame g.extraTurns[sIdx]! do
+      while sIdx < extraPlayers.size && !g.stillInGame extraPlayers[sIdx]! do
         sIdx := sIdx + 1
-      if let some q := (g.extraTurns.extract sIdx g.extraTurns.size)[0]? then
+      if let some q := (extraPlayers.extract sIdx extraPlayers.size)[0]? then
         return (q, true)
     let n := g.players.size
-    let fromExtra := !midRegularShared && g.extraTurns.contains nextP
+    let fromExtra := !midRegularShared && extraPlayers.contains nextP
     if fromExtra || !g.stillInGame nextP then
       let startIdx := if fromExtra then regEnd.idx + 1 else nextP.idx
       for k in [0:n] do
@@ -1004,8 +980,8 @@ private partial def continueStartNextTurnRecipient? (g : Game) (nextP : PlayerId
   let mut skipIdx := 0
   let mut unexpiredExtra : Array PlayerId := #[]
   if !midRegularShared then
-    while skipIdx < g.extraTurns.size && !g.stillInGame g.extraTurns[skipIdx]! do
-      let d := g.extraTurns[skipIdx]!
+    while skipIdx < extraPlayers.size && !g.stillInGame extraPlayers[skipIdx]! do
+      let d := extraPlayers[skipIdx]!
       let extraSeatEnding :=
         seatsExtra && !sameShared && skipIdx < inProgressExtraSeats
       if !extraSeatEnding && !alreadyExpired.contains d && !unexpiredExtra.contains d then
@@ -1013,7 +989,7 @@ private partial def continueStartNextTurnRecipient? (g : Game) (nextP : PlayerId
       skipIdx := skipIdx + 1
   let nextExtra? :=
     if midRegularShared then none
-    else (g.extraTurns.extract skipIdx g.extraTurns.size)[0]?
+    else (extraPlayers.extract skipIdx extraPlayers.size)[0]?
   if !sameShared && g.stillInGame targetP then
     for tm in g.teamMembers targetP do
       if !g.stillInGame tm &&
@@ -1027,7 +1003,7 @@ private partial def continueStartNextTurnRecipient? (g : Game) (nextP : PlayerId
         return continueStartNextTurnRecipient? g q unexpiredExtra runBeginTurn alreadyExpired
     | none =>
       let n := g.players.size
-      let fromExtra := !midRegularShared && g.extraTurns.contains nextP
+      let fromExtra := !midRegularShared && extraPlayers.contains nextP
       let appendDepartedTeammates (base : Array PlayerId) (q : PlayerId) : Array PlayerId :=
         if !sameShared then
           (g.teamMembers q).foldl (fun acc tm =>
@@ -2165,11 +2141,10 @@ private partial def probeRestorePendingCore (g : Game) (hasQueuedPending : Bool)
 
 private partial def probeLeavePlayersWhoLost (g : Game) (hasQueuedPending : Bool)
     (savedPending : Option Pending) (popOuter : Bool)
-    (departed : Array PlayerId) (rewindProposal : Option Bool)
-    (fromEventIdx? : Option Nat := none) : RestoreProbeOutcome :=
+    (departed : Array PlayerId) (rewindProposal : Option Bool) : RestoreProbeOutcome :=
   let g1 :=
     drainProbeNonPriorityCont g
-      (.leavePlayersWhoLost savedPending popOuter departed rewindProposal fromEventIdx?)
+      (.leavePlayersWhoLost savedPending popOuter departed rewindProposal)
   if g1.over || g1.pending != .none || g1.afterRandom != .none then
     .paused g1 hasQueuedPending
       (if g1.over then true else pausedPromptSettles g1 hasQueuedPending g1.pending)
@@ -2235,8 +2210,8 @@ private partial def advanceProbeOnResumeCore (g : Game) (hasQueuedPending : Bool
       { res with
         reversedProposal := res.reversedProposal || revHere,
         preReverseGame? := res.preReverseGame? <|> (if revHere then some g else none) }
-  | .leavePlayersWhoLost savedPending popOuter departed rewindProposal fromEventIdx? =>
-    match probeLeavePlayersWhoLost g hasQueuedPending savedPending popOuter departed rewindProposal fromEventIdx? with
+  | .leavePlayersWhoLost savedPending popOuter departed rewindProposal =>
+    match probeLeavePlayersWhoLost g hasQueuedPending savedPending popOuter departed rewindProposal with
     | .paused g' q' _ =>
       { game := g', hasQueuedPending := q',
         reversedProposal := false,
@@ -2998,20 +2973,19 @@ private partial def advanceProbeOnResumeCore (g : Game) (hasQueuedPending : Bool
         hasQueuedPending := if g1.pending != .none || g1.afterRandom != .none then true else hasQueuedPending,
         reversedProposal := rev,
         preReverseGame? := if rev then some g else none }
-  | .payCostPickItems p abilityId sourceId pick remainingIds fromEventIdx? counterKinds =>
+  | .payCostPickItems p abilityId sourceId pick remainingIds counterKinds =>
     if let .chooseReplacement .. := g.pending then { game := g, hasQueuedPending := true }
     else
       let g1 := g.payCostPickItems p abilityId sourceId pick remainingIds
         (followedByFinishChoice := followedByFinishChoice)
         (followedByExplicitPriority? := followedByExplicitPriority?)
-        (fromEventIdx? := fromEventIdx?)
         (counterKinds := counterKinds)
       let rev := !g.hasActiveManaProposalCheckpoint && g.proposedSpell.isSome && g.proposalCheckpoint.isSome && g1.proposedSpell.isNone
       { game := g1,
         hasQueuedPending := if g1.pending != .none || g1.afterRandom != .none then true else hasQueuedPending,
         reversedProposal := rev,
         preReverseGame? := if rev then some g else none }
-  | .finishActivationExtraCosts p sourceId forObject sacrificeSource exileSource stage sinceIdx removeIndestructible removePlusOnes? loyaltyDelta? putStun fromEventIdx? =>
+  | .finishActivationExtraCosts p sourceId forObject sacrificeSource exileSource stage sinceIdx removeIndestructible removePlusOnes? loyaltyDelta? putStun =>
     if let .chooseReplacement .. := g.pending then { game := g, hasQueuedPending := true }
     else
       let g1 := g.finishActivationExtraCosts p sourceId forObject sacrificeSource exileSource stage
@@ -3020,7 +2994,6 @@ private partial def advanceProbeOnResumeCore (g : Game) (hasQueuedPending : Bool
         (removePlusOnes := removePlusOnes?)
         (loyaltyDelta := loyaltyDelta?)
         (putStun := putStun)
-        (fromEventIdx? := fromEventIdx?)
         (followedByFinishChoice := followedByFinishChoice)
         (followedByExplicitPriority? := followedByExplicitPriority?)
       let rev := !g.hasActiveManaProposalCheckpoint && g.proposedSpell.isSome && g.proposalCheckpoint.isSome && g1.proposedSpell.isNone
@@ -4953,13 +4926,13 @@ private partial def runManaAbilityProbeStep (g : Game) (pr : PendingReplacement)
     (followedByFinishChoice : Bool := false)
     (followedByExplicitPriority? : Option PlayerId := none) : Game :=
   match pr with
-  | .finishActivateManaAbilityPicks p id oname mana remainingPicks remainingCostIds tap sacrificeSelf activatedIdx restriction damageYou isMountain prevPending exileSelf powerUp exhaust riders exileFromZone? discardSelf exileSymIds extraEffect? removeIndestructible removePlusOnesCount crewIds putStunOnSource fromEventIdx? crewPower? =>
+  | .finishActivateManaAbilityPicks p id oname mana remainingPicks remainingCostIds tap sacrificeSelf activatedIdx restriction damageYou isMountain prevPending exileSelf powerUp exhaust riders exileFromZone? discardSelf exileSymIds extraEffect? removeIndestructible removePlusOnesCount crewIds putStunOnSource crewPower? =>
     g.finishActivateManaAbilityPicks p id oname mana remainingPicks remainingCostIds tap sacrificeSelf activatedIdx restriction damageYou isMountain prevPending
       (exileSelf := exileSelf) (powerUp := powerUp) (exhaust := exhaust) (riders := riders)
       (exileFromZone? := exileFromZone?) (discardSelf := discardSelf) (exileSymIds := exileSymIds)
       (extraEffect? := extraEffect?) (removeIndestructible := removeIndestructible)
       (removePlusOnesCount := removePlusOnesCount) (crewIds := crewIds)
-      (putStunOnSource := putStunOnSource) (fromEventIdx? := fromEventIdx?)
+      (putStunOnSource := putStunOnSource)
       (crewPower? := crewPower?) (hasFollowingSeq := true)
       (followedByFinishChoice := followedByFinishChoice)
       (followedByExplicitPriority? := followedByExplicitPriority?)
@@ -5413,7 +5386,6 @@ private partial def classifyPayCostPickItems (g : Game) (p : PlayerId)
     (abilityId sourceId : Option ObjectId) (pick : CostPick) (remainingIds : Array ObjectId)
     (followedByFinishChoice : Bool := false)
     (followedByExplicitPriority? : Option PlayerId := none)
-    (fromEventIdx? : Option Nat := none)
     (counterKinds : Array CounterKind := #[]) : ConcedePriorityOutcome :=
   if g.over || g.livingPlayers.isEmpty then .settlesPromptOrOver
   else if let .chooseReplacement .. := g.pending then .noGrant
@@ -5421,7 +5393,6 @@ private partial def classifyPayCostPickItems (g : Game) (p : PlayerId)
     let (g1, ok) := g.payCostPickItemsChecked p abilityId sourceId pick remainingIds
       (followedByFinishChoice := followedByFinishChoice)
       (followedByExplicitPriority? := followedByExplicitPriority?)
-      (fromEventIdx? := fromEventIdx?)
       (counterKinds := counterKinds)
     if !ok then
       if !g.hasActiveManaProposalCheckpoint && g.currentBatch.isNone then
@@ -5446,7 +5417,6 @@ private partial def classifyFinishActivationExtraCosts (g : Game) (p : PlayerId)
     (sacrificeSource exileSource : Bool) (stage : ActivationExtraCostStage) (sinceIdx : Nat)
     (removeIndestructible : Bool := false) (removePlusOnes? : Option Nat := none)
     (loyaltyDelta? : Option Int := none) (putStun : Bool := false)
-    (fromEventIdx? : Option Nat := none)
     (followedByFinishChoice : Bool := false)
     (followedByExplicitPriority? : Option PlayerId := none) : ConcedePriorityOutcome :=
   if g.over || g.livingPlayers.isEmpty then .settlesPromptOrOver
@@ -5458,7 +5428,6 @@ private partial def classifyFinishActivationExtraCosts (g : Game) (p : PlayerId)
       (removePlusOnes := removePlusOnes?)
       (loyaltyDelta := loyaltyDelta?)
       (putStun := putStun)
-      (fromEventIdx? := fromEventIdx?)
       (followedByFinishChoice := followedByFinishChoice)
       (followedByExplicitPriority? := followedByExplicitPriority?)
     if !g.hasActiveManaProposalCheckpoint && g.proposedSpell.isSome && g1.proposedSpell.isNone then
@@ -5628,14 +5597,14 @@ partial def continuationGrantsPriority (g : Game) (hasQueuedPending : Bool := fa
         followedByFinishChoice followedByExplicitPriority? with
     | .implicitResolutionChoice | .grants _ => true
     | _ => false
-  | .payCostPickItems p abilityId sourceId pick remainingIds fromEventIdx? counterKinds =>
+  | .payCostPickItems p abilityId sourceId pick remainingIds counterKinds =>
     match classifyPayCostPickItems g p abilityId sourceId pick remainingIds
-        followedByFinishChoice followedByExplicitPriority? fromEventIdx? counterKinds with
+        followedByFinishChoice followedByExplicitPriority? counterKinds with
     | .implicitResolutionChoice | .grants _ => true
     | _ => false
-  | .finishActivationExtraCosts p sourceId forObject sacrificeSource exileSource stage sinceIdx removeIndestructible removePlusOnes? loyaltyDelta? putStun fromEventIdx? =>
+  | .finishActivationExtraCosts p sourceId forObject sacrificeSource exileSource stage sinceIdx removeIndestructible removePlusOnes? loyaltyDelta? putStun =>
     match classifyFinishActivationExtraCosts g p sourceId forObject sacrificeSource exileSource stage sinceIdx
-        removeIndestructible removePlusOnes? loyaltyDelta? putStun fromEventIdx?
+        removeIndestructible removePlusOnes? loyaltyDelta? putStun
         followedByFinishChoice followedByExplicitPriority? with
     | .implicitResolutionChoice | .grants _ => true
     | _ => false
@@ -5645,13 +5614,13 @@ partial def continuationGrantsPriority (g : Game) (hasQueuedPending : Bool := fa
         followedByFinishChoice followedByExplicitPriority? with
     | .implicitResolutionChoice | .grants _ => true
     | _ => false
-  | .finishConcede wasIdlePriority savedPendingPrio wasAssigningCombatDamage savedPending popOuter departed rewindProposal _ =>
+  | .finishConcede wasIdlePriority savedPendingPrio wasAssigningCombatDamage savedPending popOuter departed rewindProposal =>
     match classifyFinishConcedePriority g wasIdlePriority savedPendingPrio
         wasAssigningCombatDamage savedPending popOuter (runSba := true)
         (departed := departed) (rewindProposal := rewindProposal) with
     | .implicitResolutionChoice | .grants _ => true
     | _ => false
-  | .concedePlayersLoop remaining wp mid wasIdlePriority savedPendingPrio wasAssigningCombatDamage savedPending popOuter departed rewindProposal _ =>
+  | .concedePlayersLoop remaining wp mid wasIdlePriority savedPendingPrio wasAssigningCombatDamage savedPending popOuter departed rewindProposal =>
     !wp &&
       match classifyConcedePlayersLoop g remaining wasIdlePriority savedPendingPrio
           wasAssigningCombatDamage savedPending popOuter
@@ -5701,8 +5670,8 @@ partial def continuationGrantsPriority (g : Game) (hasQueuedPending : Bool := fa
       match preparePausedReplacementProbe? gOpened with
       | some gNext => anyContinuationGrantsPriority gNext
       | none => false
-  | .leavePlayersWhoLost savedPending popOuter departed rewindProposal fromEventIdx? =>
-    match probeLeavePlayersWhoLost g hasQueuedPending savedPending popOuter departed rewindProposal fromEventIdx? with
+  | .leavePlayersWhoLost savedPending popOuter departed rewindProposal =>
+    match probeLeavePlayersWhoLost g hasQueuedPending savedPending popOuter departed rewindProposal with
     | .delegate g' q' nextPr =>
       continuationGrantsPriority g' q' nextPr
         followedByFinishChoice followedByExplicitPriority? followedByNonProposalPriorityGrant
@@ -5796,8 +5765,8 @@ partial def continuationSettlesControlFlow (g : Game) (hasQueuedPending : Bool :
     | .delegate g' q' nextPr =>
       continuationSettlesControlFlow g' q' nextPr
         followedByFinishChoice followedByExplicitPriority? followedByNonProposalPriorityGrant
-  | .leavePlayersWhoLost savedPending popOuter departed rewindProposal fromEventIdx? =>
-    match probeLeavePlayersWhoLost g hasQueuedPending savedPending popOuter departed rewindProposal fromEventIdx? with
+  | .leavePlayersWhoLost savedPending popOuter departed rewindProposal =>
+    match probeLeavePlayersWhoLost g hasQueuedPending savedPending popOuter departed rewindProposal with
     | .paused _ _ settles => settles
     | .delegate g' q' nextPr =>
       continuationSettlesControlFlow g' q' nextPr
@@ -5838,11 +5807,11 @@ partial def continuationSettlesControlFlow (g : Game) (hasQueuedPending : Bool :
       | .finishPostStep .cleanupStepAfterDiscard =>
         let gR := drainProbePausedStep g
         gR.over || !gR.livingPlayers.isEmpty
-      | .finishConcede wasIdlePriority savedPendingPrio wasAssigningCombatDamage savedPending popOuter departed rewindProposal _ =>
+      | .finishConcede wasIdlePriority savedPendingPrio wasAssigningCombatDamage savedPending popOuter departed rewindProposal =>
         classifyFinishConcedePriority g wasIdlePriority savedPendingPrio
           wasAssigningCombatDamage savedPending popOuter (runSba := true)
           (departed := departed) (rewindProposal := rewindProposal) != .noGrant
-      | .concedePlayersLoop remaining wp mid wasIdlePriority savedPendingPrio wasAssigningCombatDamage savedPending popOuter departed rewindProposal _ =>
+      | .concedePlayersLoop remaining wp mid wasIdlePriority savedPendingPrio wasAssigningCombatDamage savedPending popOuter departed rewindProposal =>
         if wp then true
         else
           classifyConcedePlayersLoop g remaining wasIdlePriority savedPendingPrio
@@ -5896,12 +5865,12 @@ partial def continuationSettlesControlFlow (g : Game) (hasQueuedPending : Bool :
       | .finishPostStep (.resumeProposalCostAfterLeave p savedP) =>
         classifyResumeProposalCostAfterLeave g p savedP
           followedByFinishChoice followedByExplicitPriority? != .noGrant
-      | .payCostPickItems p abilityId sourceId pick remainingIds fromEventIdx? counterKinds =>
+      | .payCostPickItems p abilityId sourceId pick remainingIds counterKinds =>
         classifyPayCostPickItems g p abilityId sourceId pick remainingIds
-          followedByFinishChoice followedByExplicitPriority? fromEventIdx? counterKinds != .noGrant
-      | .finishActivationExtraCosts p sourceId forObject sacrificeSource exileSource stage sinceIdx removeIndestructible removePlusOnes? loyaltyDelta? putStun fromEventIdx? =>
+          followedByFinishChoice followedByExplicitPriority? counterKinds != .noGrant
+      | .finishActivationExtraCosts p sourceId forObject sacrificeSource exileSource stage sinceIdx removeIndestructible removePlusOnes? loyaltyDelta? putStun =>
         classifyFinishActivationExtraCosts g p sourceId forObject sacrificeSource exileSource stage sinceIdx
-          removeIndestructible removePlusOnes? loyaltyDelta? putStun fromEventIdx?
+          removeIndestructible removePlusOnes? loyaltyDelta? putStun
           followedByFinishChoice followedByExplicitPriority? != .noGrant
       | .finishActivateManaAbilityPicks p _ _ _ _ _ _ _ _ _ _ _ prevPending ..
       | .finishActivateManaAbilityPostSac p _ _ _ _ _ _ _ _ _ prevPending .. =>
@@ -6093,18 +6062,18 @@ partial def priorityRecipientOfContinuation? (g : Game) (hasQueuedPending : Bool
           followedByFinishChoice followedByExplicitPriority? with
       | .grants (some q) => some q
       | _ => none
-  | .payCostPickItems p abilityId sourceId pick remainingIds fromEventIdx? counterKinds =>
+  | .payCostPickItems p abilityId sourceId pick remainingIds counterKinds =>
     if g.over || g.livingPlayers.isEmpty || hasQueuedPending then none
     else
       match classifyPayCostPickItems g p abilityId sourceId pick remainingIds
-          followedByFinishChoice followedByExplicitPriority? fromEventIdx? counterKinds with
+          followedByFinishChoice followedByExplicitPriority? counterKinds with
       | .grants (some q) => some q
       | _ => none
-  | .finishActivationExtraCosts p sourceId forObject sacrificeSource exileSource stage sinceIdx removeIndestructible removePlusOnes? loyaltyDelta? putStun fromEventIdx? =>
+  | .finishActivationExtraCosts p sourceId forObject sacrificeSource exileSource stage sinceIdx removeIndestructible removePlusOnes? loyaltyDelta? putStun =>
     if g.over || g.livingPlayers.isEmpty || hasQueuedPending then none
     else
       match classifyFinishActivationExtraCosts g p sourceId forObject sacrificeSource exileSource stage sinceIdx
-          removeIndestructible removePlusOnes? loyaltyDelta? putStun fromEventIdx?
+          removeIndestructible removePlusOnes? loyaltyDelta? putStun
           followedByFinishChoice followedByExplicitPriority? with
       | .grants (some q) => some q
       | _ => none
@@ -6116,11 +6085,11 @@ partial def priorityRecipientOfContinuation? (g : Game) (hasQueuedPending : Bool
           followedByFinishChoice followedByExplicitPriority? with
       | .grants (some q) => some q
       | _ => none
-  | .finishConcede wasIdlePriority savedPendingPrio wasAssigningCombatDamage savedPending popOuter departed rewindProposal _ =>
+  | .finishConcede wasIdlePriority savedPendingPrio wasAssigningCombatDamage savedPending popOuter departed rewindProposal =>
     finishConcedePriorityRecipient? g wasIdlePriority savedPendingPrio wasAssigningCombatDamage
       savedPending popOuter (runSba := true) (departed := departed)
       (rewindProposal := rewindProposal)
-  | .concedePlayersLoop remaining false mid wasIdlePriority savedPendingPrio wasAssigningCombatDamage savedPending popOuter departed rewindProposal _ =>
+  | .concedePlayersLoop remaining false mid wasIdlePriority savedPendingPrio wasAssigningCombatDamage savedPending popOuter departed rewindProposal =>
     concedePlayersLoopRecipient? g remaining wasIdlePriority savedPendingPrio
       wasAssigningCombatDamage savedPending popOuter
       (departedIn := departed) (rewindProposalIn := rewindProposal)
@@ -6157,8 +6126,8 @@ partial def priorityRecipientOfContinuation? (g : Game) (hasQueuedPending : Bool
       match preparePausedReplacementProbe? gOpened with
       | some gNext => (firstContinuationPriorityGrant? gNext).bind id
       | none => none
-  | .leavePlayersWhoLost savedPending popOuter departed rewindProposal fromEventIdx? =>
-    match probeLeavePlayersWhoLost g hasQueuedPending savedPending popOuter departed rewindProposal fromEventIdx? with
+  | .leavePlayersWhoLost savedPending popOuter departed rewindProposal =>
+    match probeLeavePlayersWhoLost g hasQueuedPending savedPending popOuter departed rewindProposal with
     | .delegate g' q' nextPr =>
       priorityRecipientOfContinuation? g' q' nextPr
         followedByFinishChoice followedByExplicitPriority? followedByNonProposalPriorityGrant
@@ -6260,8 +6229,8 @@ private partial def firstPriorityGrantLeaf? (g : Game) (hasQueuedPending : Bool 
       match preparePausedReplacementProbe? gOpened with
       | some gNext => firstContinuationPriorityGrantLeaf? gNext
       | none => none
-  | .leavePlayersWhoLost savedPending popOuter departed rewindProposal fromEventIdx? =>
-    match probeLeavePlayersWhoLost g hasQueuedPending savedPending popOuter departed rewindProposal fromEventIdx? with
+  | .leavePlayersWhoLost savedPending popOuter departed rewindProposal =>
+    match probeLeavePlayersWhoLost g hasQueuedPending savedPending popOuter departed rewindProposal with
     | .delegate g' q' nextPr =>
       firstPriorityGrantLeaf? g' q' nextPr
         followedByFinishChoice followedByExplicitPriority? followedByNonProposalPriorityGrant
@@ -6357,14 +6326,14 @@ private partial def firstPriorityGrantLeaf? (g : Game) (hasQueuedPending : Bool 
                 followedByFinishChoice followedByExplicitPriority? with
             | .implicitResolutionChoice | .grants none => true
             | _ => false
-          | .payCostPickItems p abilityId sourceId pick remainingIds fromEventIdx? counterKinds =>
+          | .payCostPickItems p abilityId sourceId pick remainingIds counterKinds =>
             match classifyPayCostPickItems g p abilityId sourceId pick remainingIds
-                followedByFinishChoice followedByExplicitPriority? fromEventIdx? counterKinds with
+                followedByFinishChoice followedByExplicitPriority? counterKinds with
             | .implicitResolutionChoice | .grants none => true
             | _ => false
-          | .finishActivationExtraCosts p sourceId forObject sacrificeSource exileSource stage sinceIdx removeIndestructible removePlusOnes? loyaltyDelta? putStun fromEventIdx? =>
+          | .finishActivationExtraCosts p sourceId forObject sacrificeSource exileSource stage sinceIdx removeIndestructible removePlusOnes? loyaltyDelta? putStun =>
             match classifyFinishActivationExtraCosts g p sourceId forObject sacrificeSource exileSource stage sinceIdx
-                removeIndestructible removePlusOnes? loyaltyDelta? putStun fromEventIdx?
+                removeIndestructible removePlusOnes? loyaltyDelta? putStun
                 followedByFinishChoice followedByExplicitPriority? with
             | .implicitResolutionChoice | .grants none => true
             | _ => false
@@ -6374,13 +6343,13 @@ private partial def firstPriorityGrantLeaf? (g : Game) (hasQueuedPending : Bool 
                 followedByFinishChoice followedByExplicitPriority? with
             | .implicitResolutionChoice | .grants none => true
             | _ => false
-          | .finishConcede wasIdlePriority savedPendingPrio wasAssigningCombatDamage savedPending popOuter departed rewindProposal _ =>
+          | .finishConcede wasIdlePriority savedPendingPrio wasAssigningCombatDamage savedPending popOuter departed rewindProposal =>
             match classifyFinishConcedePriority g wasIdlePriority savedPendingPrio
                 wasAssigningCombatDamage savedPending popOuter (runSba := true)
                 (departed := departed) (rewindProposal := rewindProposal) with
             | .implicitResolutionChoice | .grants none => true
             | _ => false
-          | .concedePlayersLoop remaining false mid wasIdlePriority savedPendingPrio wasAssigningCombatDamage savedPending popOuter departed rewindProposal _ =>
+          | .concedePlayersLoop remaining false mid wasIdlePriority savedPendingPrio wasAssigningCombatDamage savedPending popOuter departed rewindProposal =>
             match classifyConcedePlayersLoop g remaining wasIdlePriority savedPendingPrio
                 wasAssigningCombatDamage savedPending popOuter
                 (departedIn := departed) (rewindProposalIn := rewindProposal)
@@ -6516,8 +6485,8 @@ private partial def continuationUsesImplicitPendingPriority (g : Game)
         followedByFinishChoice followedByExplicitPriority? followedByNonProposalPriorityGrant
     | .paused gOpened _ settles =>
       classifyOpenedPromptUsesImplicitPrio gOpened settles
-  | .leavePlayersWhoLost savedPending popOuter departed rewindProposal fromEventIdx? =>
-    match probeLeavePlayersWhoLost g hasQueuedPending savedPending popOuter departed rewindProposal fromEventIdx? with
+  | .leavePlayersWhoLost savedPending popOuter departed rewindProposal =>
+    match probeLeavePlayersWhoLost g hasQueuedPending savedPending popOuter departed rewindProposal with
     | .delegate g' q' nextPr =>
       continuationUsesImplicitPendingPriority g' q' nextPr
         followedByFinishChoice followedByExplicitPriority? followedByNonProposalPriorityGrant
@@ -6603,22 +6572,22 @@ private partial def continuationUsesImplicitPendingPriority (g : Game)
           followedByFinishChoice followedByExplicitPriority? with
       | .implicitResolutionChoice => true
       | _ => false
-  | .payCostPickItems p abilityId sourceId pick remainingIds fromEventIdx? counterKinds =>
+  | .payCostPickItems p abilityId sourceId pick remainingIds counterKinds =>
     if g.over || g.livingPlayers.isEmpty then false
     else
       match classifyPayCostPickItems g p abilityId sourceId pick remainingIds
-          followedByFinishChoice followedByExplicitPriority? fromEventIdx? counterKinds with
+          followedByFinishChoice followedByExplicitPriority? counterKinds with
       | .implicitResolutionChoice => true
       | _ => false
-  | .finishActivationExtraCosts p sourceId forObject sacrificeSource exileSource stage sinceIdx removeIndestructible removePlusOnes? loyaltyDelta? putStun fromEventIdx? =>
+  | .finishActivationExtraCosts p sourceId forObject sacrificeSource exileSource stage sinceIdx removeIndestructible removePlusOnes? loyaltyDelta? putStun =>
     if g.over || g.livingPlayers.isEmpty then false
     else
       match classifyFinishActivationExtraCosts g p sourceId forObject sacrificeSource exileSource stage sinceIdx
-          removeIndestructible removePlusOnes? loyaltyDelta? putStun fromEventIdx?
+          removeIndestructible removePlusOnes? loyaltyDelta? putStun
           followedByFinishChoice followedByExplicitPriority? with
       | .implicitResolutionChoice => true
       | _ => false
-  | .finishConcede wasIdlePriority savedPendingPrio wasAssigningCombatDamage savedPending popOuter departed rewindProposal _ =>
+  | .finishConcede wasIdlePriority savedPendingPrio wasAssigningCombatDamage savedPending popOuter departed rewindProposal =>
     if g.over || g.livingPlayers.isEmpty then false
     else
       match classifyFinishConcedePriority g wasIdlePriority savedPendingPrio
@@ -6627,7 +6596,7 @@ private partial def continuationUsesImplicitPendingPriority (g : Game)
       | .implicitResolutionChoice => true
       | .settlesPromptOrOver => savedPendingPrio.isNone
       | _ => false
-  | .concedePlayersLoop remaining wp mid wasIdlePriority savedPendingPrio wasAssigningCombatDamage savedPending popOuter departed rewindProposal _ =>
+  | .concedePlayersLoop remaining wp mid wasIdlePriority savedPendingPrio wasAssigningCombatDamage savedPending popOuter departed rewindProposal =>
     if wp || g.over || g.livingPlayers.isEmpty then false
     else
       match classifyConcedePlayersLoop g remaining wasIdlePriority savedPendingPrio
@@ -6934,6 +6903,7 @@ partial def finishAndGrantPriority (g : Game)
     if entryExplicitGrant || drainedSetPendingPrio || hadEntryPending || g.pendingPriority == some target then g
     else g.change (.pendingPriority (some target))
   else if g.pending != .none || g.afterRandom != .none || alreadyGrants then
+    let g := g.flushPendingPfeCheck (keepStillPlayable := g.hasPendingPfeWork)
     let target := g.priorityInstead p
     let openedPrompt := g.pending != .none || g.afterRandom != .none
     let hasExplicitPostGrant :=
@@ -7031,7 +7001,8 @@ partial def finishResolutionChoice (g : Game)
     else if let .chooseReplacement .. := g.pending then
       if g.anyContinuationSettlesControlFlow then g
       else g.chainPendingReplacement .finishResolutionChoice
-    else if g.pending != .none || g.afterRandom != .none then g
+    else if g.pending != .none || g.afterRandom != .none then
+      g.flushPendingPfeCheck (keepStillPlayable := g.hasPendingPfeWork)
     else
       let g := g.popEmptyContinuationFrames
       if g.proposedSpell.any (fun prop =>
@@ -7094,14 +7065,7 @@ partial def finishConcedePriority (g : Game) (wasIdlePriority : Bool)
     (popOuter : Bool := false)
     (runSba : Bool := false)
     (departed : Array PlayerId := #[])
-    (rewindProposal : Option Bool := none)
-    (fromEventIdx? : Option Nat := none) : Game :=
-  let finishFromIdx := fromEventIdx?.getD g.events.size
-  let gEntryFinish := g
-  let mkPreFinish0 : Unit → Game := fun () =>
-    match fromEventIdx? with
-    | some idx => gEntryFinish.mkHistoricalGameAt idx
-    | none => gEntryFinish
+    (rewindProposal : Option Bool := none) : Game :=
   let g := g.popEmptyContinuationFrames
   let (g, popOuter) :=
     if runSba && !g.over then (g, popOuter)
@@ -7116,27 +7080,19 @@ partial def finishConcedePriority (g : Game) (wasIdlePriority : Bool)
         (g, savedPending, popOuter, rewindProposal)
     | none =>
       (g, savedPending, popOuter, none)
-  let (g, _, savedPending, popOuter, departed, rewindProposal, sbaFromIdx?) :=
+  let (g, _, savedPending, popOuter, departed, rewindProposal) :=
     if runSba && !g.over then
-      g.checkSBACountedWithLeavesCoreWithIdx savedPending popOuter departed rewindProposal
-        (deferRestore := true) (fromEventIdx? := some finishFromIdx)
+      g.checkSBACountedWithLeavesCore savedPending popOuter departed rewindProposal
+        (deferRestore := true)
     else
-      (g, false, savedPending, popOuter, departed, rewindProposal, some finishFromIdx)
-  let effFinishFromIdx :=
-    match sbaFromIdx? with
-    | some idx => min finishFromIdx idx
-    | none => finishFromIdx
-  let gForPreFinish := g
-  let mkPreFinish : Unit → Game := fun () =>
-    if effFinishFromIdx < finishFromIdx then gForPreFinish.mkHistoricalGameAt effFinishFromIdx
-    else mkPreFinish0 ()
+      (g, false, savedPending, popOuter, departed, rewindProposal)
   if g.over then g.completeActiveResolutions
   else if g.sbaPaused then
     g.chainPendingReplacement
       (.finishConcede wasIdlePriority savedPendingPrio wasAssigningCombatDamage
-        savedPending popOuter departed rewindProposal (some effFinishFromIdx))
+        savedPending popOuter departed rewindProposal)
   else
-    let g := emitExpiredPlayFromExileLogsLazy mkPreFinish g effFinishFromIdx
+    let g := g.flushPendingPfeCheck (keepStillPlayable := g.hasPendingPfeWork)
     let g :=
       match savedPending with
       | some sp =>
@@ -7203,16 +7159,9 @@ partial def concedePlayersLoop (g : Game) (remaining : Array PlayerId)
     (savedIn : Option Pending := none)
     (popOuterIn : Bool := false)
     (departedIn : Array PlayerId := #[])
-    (rewindProposalIn : Option Bool := none)
-    (fromEventIdx? : Option Nat := none) : Game := Id.run do
+    (rewindProposalIn : Option Bool := none) : Game := Id.run do
   if g.over then
     return g.completeActiveResolutions
-  let concedeFromIdx := fromEventIdx?.getD g.events.size
-  let gEntryConcede := g
-  let mkPreConcede : Unit → Game := fun () =>
-    match fromEventIdx? with
-    | some idx => gEntryConcede.mkHistoricalGameAt idx
-    | none => gEntryConcede
   let mut g := g
   let mut saved? := savedIn
   let mut popOuter := popOuterIn
@@ -7236,8 +7185,7 @@ partial def concedePlayersLoop (g : Game) (remaining : Array PlayerId)
           if !remHere.contains r then
             return g.chainPendingReplacement
               (.concedePlayersLoop remHere wasPregame midResolutionOrBatch wasIdlePriority
-                savedPendingPrio wasAssigningCombatDamage saved? popOuter departed rewindProposal
-                (some concedeFromIdx))
+                savedPendingPrio wasAssigningCombatDamage saved? popOuter departed rewindProposal)
         | _ => pure ()
       if let some hadPreBodyCont := rewindProposal then
         if !g.sbaPaused && (g.currentBatch.isNone || g.isPreProposalCheckpointBatch) then
@@ -7252,8 +7200,7 @@ partial def concedePlayersLoop (g : Game) (remaining : Array PlayerId)
             if !remHere.contains r then
               return g.chainPendingReplacement
                 (.concedePlayersLoop remHere wasPregame midResolutionOrBatch wasIdlePriority
-                  savedPendingPrio wasAssigningCombatDamage saved? popOuter departed none
-                  (some concedeFromIdx))
+                  savedPendingPrio wasAssigningCombatDamage saved? popOuter departed none)
           | _ => pure ()
       let prePopCont? : Option (Option PendingReplacement) :=
         if popOuter then some g.pendingReplacement else none
@@ -7271,7 +7218,7 @@ partial def concedePlayersLoop (g : Game) (remaining : Array PlayerId)
       let (g', newlySaved?, po, rw) :=
         g.playerLeavesGameCore pid (deferRestore := true) (pendingIn := pendingIn)
           (departedIn := departed) (rewindProposalIn := rewindProposal)
-          (prePopCont? := prePopCont?) (deferPlayFromExileLogs := true)
+          (prePopCont? := prePopCont?)
       g := g'
       departed := if departed.contains pid then departed else departed.push pid
       popOuter := popOuter || po
@@ -7309,10 +7256,9 @@ partial def concedePlayersLoop (g : Game) (remaining : Array PlayerId)
               rewindProposal.isSome then
             return g.chainPendingReplacement
               (.concedePlayersLoop rem wasPregame midResolutionOrBatch wasIdlePriority
-                savedPendingPrio wasAssigningCombatDamage saved? popOuter departed rewindProposal
-                (some concedeFromIdx))
+                savedPendingPrio wasAssigningCombatDamage saved? popOuter departed rewindProposal)
           else
-            return emitExpiredPlayFromExileLogsLazy mkPreConcede g concedeFromIdx
+            return g
       | _ => pure ()
   let (gf, pof) := g.flushDismissedPausedBatch saved? popOuter (hasDeferredRewind := rewindProposal.isSome)
   g := gf
@@ -7333,9 +7279,8 @@ partial def concedePlayersLoop (g : Game) (remaining : Array PlayerId)
     if g.sbaPaused then
       return g.chainPendingReplacement
         (.concedePlayersLoop #[] true midResolutionOrBatch wasIdlePriority
-          savedPendingPrio wasAssigningCombatDamage saved? popOuter departed rewindProposal
-          (some concedeFromIdx))
-    g := emitExpiredPlayFromExileLogsLazy mkPreConcede g concedeFromIdx
+          savedPendingPrio wasAssigningCombatDamage saved? popOuter departed rewindProposal)
+    g := g.flushPendingPfeCheck (keepStillPlayable := g.hasPendingPfeWork)
     g :=
       match saved? with
       | some sp =>
@@ -7368,12 +7313,11 @@ partial def concedePlayersLoop (g : Game) (remaining : Array PlayerId)
           rewindProposal.isSome then
         return g.chainPendingReplacement
           (.concedePlayersLoop #[] false true wasIdlePriority
-            savedPendingPrio wasAssigningCombatDamage saved? popOuter departed rewindProposal
-            (some concedeFromIdx))
+            savedPendingPrio wasAssigningCombatDamage saved? popOuter departed rewindProposal)
       else
-        return emitExpiredPlayFromExileLogsLazy mkPreConcede g concedeFromIdx
+        return g
     else
-      g := emitExpiredPlayFromExileLogsLazy mkPreConcede g concedeFromIdx
+      g := g.flushPendingPfeCheck (keepStillPlayable := g.hasPendingPfeWork)
       g :=
         match saved? with
         | some sp =>
@@ -7392,7 +7336,7 @@ partial def concedePlayersLoop (g : Game) (remaining : Array PlayerId)
             | some popped => (g.change .popOuterPendingReplacement).chainPendingReplacement popped
             | none => g
           else g
-      if g.pending != .none then return g
+      if g.pending != .none then return g.flushPendingPfeCheck (keepStillPlayable := g.hasPendingPfeWork)
       else
         g := g.popEmptyContinuationFrames
         let runSba :=
@@ -7401,15 +7345,13 @@ partial def concedePlayersLoop (g : Game) (remaining : Array PlayerId)
             g.currentInterpWait?.isNone
         return g.finishConcedePriority wasIdlePriority savedPendingPrio wasAssigningCombatDamage
           none false (runSba := runSba) (departed := departed)
-          (fromEventIdx? := some concedeFromIdx)
   else if g.sbaPaused then
     return g.chainPendingReplacement
       (.finishConcede wasIdlePriority savedPendingPrio wasAssigningCombatDamage
-        saved? popOuter departed rewindProposal (some concedeFromIdx))
+        saved? popOuter departed rewindProposal)
   else
     return g.finishConcedePriority wasIdlePriority savedPendingPrio wasAssigningCombatDamage
       saved? popOuter (runSba := true) (departed := departed) (rewindProposal := rewindProposal)
-      (fromEventIdx? := some concedeFromIdx)
 
 private partial def hasNestedManaAbilityPostStep (gCur : Game) (curPr : PendingReplacement)
     (fuel : Nat := 16) : Bool × Game :=
@@ -7484,9 +7426,9 @@ private partial def hasNestedManaAbilityPostStep (gCur : Game) (curPr : PendingR
     | .finishPostLoyaltyActivated ..
     | .finishTurnFaceUp .. =>
       (true, gCur)
-    | .leavePlayersWhoLost savedPending popOuter departed rewindProposal fromEventIdx? =>
+    | .leavePlayersWhoLost savedPending popOuter departed rewindProposal =>
       let gL := probeGameForPendingReplacement gCur
-      match probeLeavePlayersWhoLost gL false savedPending popOuter departed rewindProposal fromEventIdx? with
+      match probeLeavePlayersWhoLost gL false savedPending popOuter departed rewindProposal with
       | .paused _ _ _ => (false, gCur)
       | .delegate g' _ nextPr => hasNestedManaAbilityPostStep g' nextPr fuel'
     | _ => (false, gCur)
@@ -7504,9 +7446,9 @@ private partial def stepCanReverseProposal (origPr : PendingReplacement) (gCur :
       let (canA, gAfterA, depthAfterA) := stepCanReverseProposal origPr gCur outerDepth a fuel'
       if canA then (true, gAfterA, depthAfterA)
       else stepCanReverseProposal origPr gAfterA depthAfterA b fuel'
-    | .leavePlayersWhoLost savedPending popOuter departed rewindProposal fromEventIdx? =>
+    | .leavePlayersWhoLost savedPending popOuter departed rewindProposal =>
       let gL := probeGameForPendingReplacement gCur
-      match probeLeavePlayersWhoLost gL false savedPending popOuter departed rewindProposal fromEventIdx? with
+      match probeLeavePlayersWhoLost gL false savedPending popOuter departed rewindProposal with
       | .paused _ _ _ => (false, gCur, outerDepth)
       | .delegate g' _ nextPr =>
         let g' := g'.popEmptyTopContinuationFrames
@@ -7682,58 +7624,37 @@ partial def resumePendingReplacementCore (g : Game) (pr : PendingReplacement)
     let srcObj := g.damageSourceObjFromSnapshot? source
     g.dealDamageToPlayers players (Int.ofNat n) (source := srcObj) (sourceSnap := source)
       (cause := cause) (startEventIdx := startEventIdx) (suppressLifelink := suppressLifelink)
-  | .dealDamageFrom sourceName source targetId n deathtouch cause suppressLifelink deferPlayFromExileLogs =>
+  | .dealDamageFrom sourceName source targetId n deathtouch cause suppressLifelink =>
     match g.findObject? targetId with
     | some tgt =>
       let srcObj? := g.damageSourceObjFromSnapshot? source
       g.dealDamageFrom sourceName tgt (Int.ofNat n) (deathtouch := deathtouch)
         (source := srcObj?) (sourceSnap := source) (cause := cause)
         (suppressLifelink := suppressLifelink)
-        (deferPlayFromExileLogs := deferPlayFromExileLogs)
     | none => g
-  | .dealFightDamage sourceId targetId cause amount deferPlayFromExileLogs fromEventIdx? =>
-    let g :=
-      match g.findObject? sourceId, g.findObject? targetId with
-      | some src, some dest =>
-        if src.isOnBattlefield && dest.isOnBattlefield && g.isCreature src && g.isCreature dest then
-          g.dealFightDamage src dest (cause := cause) (amount := amount)
-            (deferPlayFromExileLogs := deferPlayFromExileLogs || fromEventIdx?.isSome)
-        else g
-      | _, _ => g
-    match fromEventIdx? with
-    | some idx =>
-      if deferPlayFromExileLogs then g
-      else if g.sbaPaused || (match g.pending with | .chooseReplacement .. => true | _ => false) then
-        g.chainPendingReplacement (.finishPostStep (.emitExpiredPlayFromExileFrom idx))
-      else
-        emitExpiredPlayFromExileLogsLazy (fun _ => g.mkHistoricalGameAt idx) g idx
-    | none => g
-  | .dealDamageToPermanent targetId n source cause suppressLifelink deferPlayFromExileLogs =>
+  | .dealFightDamage sourceId targetId cause amount =>
+    match g.findObject? sourceId, g.findObject? targetId with
+    | some src, some dest =>
+      if src.isOnBattlefield && dest.isOnBattlefield && g.isCreature src && g.isCreature dest then
+        g.dealFightDamage src dest (cause := cause) (amount := amount)
+      else g
+    | _, _ => g
+  | .dealDamageToPermanent targetId n source cause suppressLifelink =>
     match g.findObject? targetId with
     | some tgt =>
       g.dealDamageToPermanent tgt (Int.ofNat n) (source := source) (cause := cause)
         (suppressLifelink := suppressLifelink)
-        (deferPlayFromExileLogs := deferPlayFromExileLogs)
     | none => g
-  | .markDamageOn targetId n msg deathtouch source combat unpreventable cause deferPlayFromExileLogs skipReplace fromEventIdx? =>
+  | .markDamageOn targetId n msg deathtouch source combat unpreventable cause skipReplace =>
     match g.findObject? targetId with
     | some tgt =>
       let srcObj := g.damageSourceObjFromSnapshot? source
       g.markDamageOn tgt (Int.ofNat n) msg (deathtouch := deathtouch) (combat := combat)
         (source := source) (sourceObj := srcObj) (unpreventable := unpreventable)
-        (cause := cause) (deferPlayFromExileLogs := deferPlayFromExileLogs)
-        (skipReplace := skipReplace) (fromEventIdx? := fromEventIdx?)
-    | none =>
-      match fromEventIdx? with
-      | some idx =>
-        if deferPlayFromExileLogs then g
-        else if g.sbaPaused || (match g.pending with | .chooseReplacement .. => true | _ => false) then
-          g.chainPendingReplacement (.finishPostStep (.emitExpiredPlayFromExileFrom idx))
-        else
-          emitExpiredPlayFromExileLogsLazy (fun _ => g.mkHistoricalGameAt idx) g idx
-      | none => g
-  | .dealAssignedCombatDamage startIdx fromEventIdx? =>
-    g.dealAssignedCombatDamage startIdx (fromEventIdx? := fromEventIdx?) (isResume := true)
+        (cause := cause) (skipReplace := skipReplace)
+    | none => g
+  | .dealAssignedCombatDamage startIdx =>
+    g.dealAssignedCombatDamage startIdx (isResume := true)
   | .gainLife p n cause =>
     g.gainLife p n (cause := cause)
   | .addPlusOnePlusOneTo targetId n entersWith byPlayer cause =>
@@ -7758,7 +7679,7 @@ partial def resumePendingReplacementCore (g : Game) (pr : PendingReplacement)
       attacking attackingTarget transformed returnedAsArtifact onlyFoodArtifact
       extraEntersWith libraryPosition fromStackTime applyHope preBattlefield
       isCopy overridePrinted adventurerCard summoningSick attachedTo enterMods cause
-      lkiController? skipUnattachIds deferPlayFromExileLogs =>
+      lkiController? skipUnattachIds =>
     (g.move id dest controller (tapped := tapped) (summoningSick := summoningSick)
       (attachedTo := attachedTo) (applyHope := applyHope)
       (attacking := attacking) (attackingTarget := attackingTarget)
@@ -7769,16 +7690,13 @@ partial def resumePendingReplacementCore (g : Game) (pr : PendingReplacement)
       (overridePrinted := overridePrinted) (adventurerCard := adventurerCard)
       (faceDown? := faceDown?) (fromStackTime? := some fromStackTime)
       (enterMods := enterMods) (cause := cause)
-      (lkiController? := lkiController?) (skipUnattachIds := skipUnattachIds)
-      (deferPlayFromExileLogs := deferPlayFromExileLogs)).1
-  | .moveSimultaneousToGraveyard ids preBattlefield cause deferPlayFromExileLogs fromEventIdx? =>
+      (lkiController? := lkiController?) (skipUnattachIds := skipUnattachIds)).1
+  | .moveSimultaneousToGraveyard ids preBattlefield cause =>
     g.moveSimultaneousToGraveyard ids (preBattlefield := preBattlefield) (cause := cause)
-      (deferPlayFromExileLogs := deferPlayFromExileLogs) (fromEventIdx? := fromEventIdx?)
-  | .destroyPermanent targetId cause preBattlefield reason deferPlayFromExileLogs =>
+  | .destroyPermanent targetId cause preBattlefield reason =>
     match g.findObject? targetId with
     | some tgt =>
       g.destroyPermanent tgt (preBattlefield := preBattlefield) (cause := cause) (reason := reason)
-        (deferPlayFromExileLogs := deferPlayFromExileLogs)
     | none => g
   | .createToken controller card tapped attacking attackingTarget applyFoodBonus extraCounters recordRecent cause count =>
     (g.createToken controller card (tapped := tapped) (attacking := attacking)
@@ -7798,12 +7716,11 @@ partial def resumePendingReplacementCore (g : Game) (pr : PendingReplacement)
     g.createAndMarkTokensAttacking controller kind n tapped holds (sourceId := sourceId)
       (cause := cause) (copyEnv := copyEnv) (extraCounters := extraCounters)
       (attackTargetOptions := attackTargetOptions)
-  | .commitEnteringAttackItems chosen cause resetRecent postEntries preBattlefield fromEventIdx? =>
+  | .commitEnteringAttackItems chosen cause resetRecent postEntries preBattlefield =>
     g.commitEnteringAttackItems chosen (cause := cause) (resetRecent := resetRecent)
       (postEntries := postEntries) (preBattlefield := preBattlefield)
-      (fromEventIdx? := fromEventIdx?)
-  | .finishEnteringAttackCards postEntries cause fromEventIdx? =>
-    g.finishEnteringAttackCards postEntries (cause := cause) (fromEventIdx? := fromEventIdx?)
+  | .finishEnteringAttackCards postEntries cause =>
+    g.finishEnteringAttackCards postEntries (cause := cause)
   | .finishEnteringAttackCard newId? effectController cardName mods logKind cause =>
     match newId?.bind (fun id => g.followMovedToZone? id (· == .battlefield)) with
     | some entered =>
@@ -7838,11 +7755,10 @@ partial def resumePendingReplacementCore (g : Game) (pr : PendingReplacement)
     g.drawSubDraws p remaining applied (cause := cause)
   | .connive controller sourceId =>
     g.applyConnive controller sourceId
-  | .finishSbaSweep moves preBattlefield stage pwMoves sagaMoves tokensOutsideBf copiesOutside illegalAuras illegalEquips illegalCreatureAtts legendGroups deferPlayFromExileLogs =>
+  | .finishSbaSweep moves preBattlefield stage pwMoves sagaMoves tokensOutsideBf copiesOutside illegalAuras illegalEquips illegalCreatureAtts legendGroups =>
     (g.finishSbaSweep moves preBattlefield stage pwMoves sagaMoves tokensOutsideBf
-      copiesOutside illegalAuras illegalEquips illegalCreatureAtts legendGroups
-      (deferPlayFromExileLogs := deferPlayFromExileLogs)).1
-  | .untapPermanent targetId duringUntapStep logUntap cause deferPlayFromExileLogs =>
+      copiesOutside illegalAuras illegalEquips illegalCreatureAtts legendGroups).1
+  | .untapPermanent targetId duringUntapStep logUntap cause =>
     match g.findObject? targetId with
     | some tgt =>
       if tgt.isOnBattlefield && !duringUntapStep && logUntap then
@@ -7853,27 +7769,23 @@ partial def resumePendingReplacementCore (g : Game) (pr : PendingReplacement)
         else
           g.untapPermanent tgt (duringUntapStep := duringUntapStep)
             (logUntap := logUntap) (cause := cause)
-            (deferPlayFromExileLogs := deferPlayFromExileLogs)
       else
         g.untapPermanent tgt (duringUntapStep := duringUntapStep)
           (logUntap := logUntap) (cause := cause)
-          (deferPlayFromExileLogs := deferPlayFromExileLogs)
     | none => g
-  | .untapStepPermanents ids fromEventIdx? =>
-    g.untapStepPermanents ids (fromEventIdx? := fromEventIdx?)
-  | .moveCardsToGraveyardLoop ids cause fromEventIdx? =>
-    g.moveCardsToGraveyardLoop ids cause (fromEventIdx? := fromEventIdx?)
-  | .placeSearchedGraveyardLoop ids cause pendingLog fromEventIdx? =>
-    g.placeSearchedGraveyardLoop ids cause pendingLog (fromEventIdx? := fromEventIdx?)
-  | .finishConcede wasIdlePriority savedPendingPrio wasAssigningCombatDamage savedPending popOuter departed rewindProposal fromEventIdx? =>
+  | .untapStepPermanents ids =>
+    g.untapStepPermanents ids
+  | .moveCardsToGraveyardLoop ids cause =>
+    g.moveCardsToGraveyardLoop ids cause
+  | .placeSearchedGraveyardLoop ids cause pendingLog =>
+    g.placeSearchedGraveyardLoop ids cause pendingLog
+  | .finishConcede wasIdlePriority savedPendingPrio wasAssigningCombatDamage savedPending popOuter departed rewindProposal =>
     g.finishConcedePriority wasIdlePriority savedPendingPrio wasAssigningCombatDamage
       savedPending popOuter (runSba := true) (departed := departed) (rewindProposal := rewindProposal)
-      (fromEventIdx? := fromEventIdx?)
-  | .concedePlayersLoop remaining wasPregame midResolutionOrBatch wasIdlePriority savedPendingPrio wasAssigningCombatDamage savedPending popOuter departed rewindProposal fromEventIdx? =>
+  | .concedePlayersLoop remaining wasPregame midResolutionOrBatch wasIdlePriority savedPendingPrio wasAssigningCombatDamage savedPending popOuter departed rewindProposal =>
     g.concedePlayersLoop remaining wasPregame midResolutionOrBatch wasIdlePriority
       savedPendingPrio wasAssigningCombatDamage savedPending popOuter
       (departedIn := departed) (rewindProposalIn := rewindProposal)
-      (fromEventIdx? := fromEventIdx?)
   | .afterWardResolved =>
     g.afterWardResolved
   | .addLoreCounters sagaId n cause =>
@@ -8386,8 +8298,8 @@ partial def resumePendingReplacementCore (g : Game) (pr : PendingReplacement)
     g.finishOpenBatchAndLinkedExile batchId startIdx
   | .restorePausedBatch batchId startIdx wasDiscard cause objects players effects pending stack closeIfOrphaned queuedLinkedExile =>
     g.restorePausedBatch batchId startIdx wasDiscard cause objects players effects pending stack closeIfOrphaned queuedLinkedExile
-  | .checkSBA fromEventIdx? =>
-    let (g, _, departed) := g.checkSBACountedWithLeaves (fromEventIdx? := fromEventIdx?)
+  | .checkSBA =>
+    let (g, _, departed) := g.checkSBACountedWithLeaves
     if departed.isEmpty then g else g.appendDepartedManyToContinuations departed
   | .receivePriority p =>
     g.finishAndGrantPriority p
@@ -8480,20 +8392,18 @@ partial def resumePendingReplacementCore (g : Game) (pr : PendingReplacement)
   | .endProposalAction clearCkpt =>
     let g := if clearCkpt && g.proposalCheckpoint.isSome then g.change .clearProposalCheckpoint else g
     if g.proposalCheckpoint.isSome then g.change .endProposalAction else g
-  | .payCostPickItems p abilityId sourceId pick remainingIds fromEventIdx? counterKinds =>
+  | .payCostPickItems p abilityId sourceId pick remainingIds counterKinds =>
     g.payCostPickItems p abilityId sourceId pick remainingIds
       (followedByFinishChoice := followedByFinishChoice)
       (followedByExplicitPriority? := followedByExplicitPriority?)
-      (fromEventIdx? := fromEventIdx?)
       (counterKinds := counterKinds)
-  | .finishActivationExtraCosts p sourceId forObject sacrificeSource exileSource stage sinceIdx removeIndestructible removePlusOnes? loyaltyDelta? putStun fromEventIdx? =>
+  | .finishActivationExtraCosts p sourceId forObject sacrificeSource exileSource stage sinceIdx removeIndestructible removePlusOnes? loyaltyDelta? putStun =>
     g.finishActivationExtraCosts p sourceId forObject sacrificeSource exileSource stage
       (sinceIdx := sinceIdx)
       (removeIndestructible := removeIndestructible)
       (removePlusOnes := removePlusOnes?)
       (loyaltyDelta := loyaltyDelta?)
       (putStun := putStun)
-      (fromEventIdx? := fromEventIdx?)
       (followedByFinishChoice := followedByFinishChoice)
       (followedByExplicitPriority? := followedByExplicitPriority?)
   | .finishPostLoyaltyActivated caster srcName srcId act abId srcSnap srcOrig hadOuter hadOpenCont =>
@@ -8501,13 +8411,13 @@ partial def resumePendingReplacementCore (g : Game) (pr : PendingReplacement)
       (followedByFinishChoice := followedByFinishChoice)
       (followedByExplicitPriority? := followedByExplicitPriority?)
     if hadOuter then g else resumeAfterBecomeCast g
-  | .finishActivateManaAbilityPicks p id oname mana remainingPicks remainingCostIds tap sacrificeSelf activatedIdx restriction damageYou isMountain prevPending exileSelf powerUp exhaust riders exileFromZone? discardSelf exileSymIds extraEffect? removeIndestructible removePlusOnesCount crewIds putStunOnSource fromEventIdx? crewPower? =>
+  | .finishActivateManaAbilityPicks p id oname mana remainingPicks remainingCostIds tap sacrificeSelf activatedIdx restriction damageYou isMountain prevPending exileSelf powerUp exhaust riders exileFromZone? discardSelf exileSymIds extraEffect? removeIndestructible removePlusOnesCount crewIds putStunOnSource crewPower? =>
     g.finishActivateManaAbilityPicks p id oname mana remainingPicks remainingCostIds tap sacrificeSelf activatedIdx restriction damageYou isMountain prevPending
       (exileSelf := exileSelf) (powerUp := powerUp) (exhaust := exhaust) (riders := riders)
       (exileFromZone? := exileFromZone?) (discardSelf := discardSelf) (exileSymIds := exileSymIds)
       (extraEffect? := extraEffect?) (removeIndestructible := removeIndestructible)
       (removePlusOnesCount := removePlusOnesCount) (crewIds := crewIds)
-      (putStunOnSource := putStunOnSource) (fromEventIdx? := fromEventIdx?)
+      (putStunOnSource := putStunOnSource)
       (crewPower? := crewPower?) (hasFollowingSeq := hasFollowingSeq)
       (followedByFinishChoice := followedByFinishChoice)
       (followedByExplicitPriority? := followedByExplicitPriority?)
@@ -8533,16 +8443,16 @@ partial def resumePendingReplacementCore (g : Game) (pr : PendingReplacement)
     g.finishFreshAmass controller subtype n attach (cause := cause) (startEventIdx := startEventIdx)
   | .finishPlaceSearched p fromId name tapped _ =>
     g.finishPlaceSearched p fromId name tapped
-  | .placeSearchedBatch p remainingIds tapped cause entered preBattlefield fromEventIdx? extraEntersWith =>
+  | .placeSearchedBatch p remainingIds tapped cause entered preBattlefield extraEntersWith =>
     g.placeSearchedBatch p remainingIds tapped (cause := cause)
       (entered := entered) (preBattlefield := preBattlefield)
-      (fromEventIdx? := fromEventIdx?) (extraEntersWith := extraEntersWith)
+      (extraEntersWith := extraEntersWith)
   | .finishSearchAfterPlace p fromId dest after fromLibrary handRest cause =>
     g.finishSearchAfterPlace p fromId dest after fromLibrary handRest cause
-  | .surveilMoveLoop p remainingGy cause fromEventIdx? =>
-    g.surveilMoveLoop p remainingGy cause (fromEventIdx? := fromEventIdx?)
-  | .finishSurveilPostMove p card fromId remainingGy cause fromEventIdx? =>
-    g.finishSurveilPostMove p card fromId remainingGy cause (fromEventIdx? := fromEventIdx?)
+  | .surveilMoveLoop p remainingGy cause =>
+    g.surveilMoveLoop p remainingGy cause
+  | .finishSurveilPostMove p card fromId remainingGy cause =>
+    g.finishSurveilPostMove p card fromId remainingGy cause
   | .finishLibraryLook =>
     g.finishLibraryLookCore
   | .requestOrderInto ids dest log cause =>
@@ -8597,50 +8507,45 @@ partial def resumePendingReplacementCore (g : Game) (pr : PendingReplacement)
     g.runSpellModesAndEmpower controller modeEffects remainingTargets castFromGraveyard kicked giftPromised chosenX sourceId skippedOptionalSlots lastKnownPower lastKnownToughness
   | .empowerJace controller n stage targetId cause =>
     g.empowerJaceStep controller n stage targetId cause
-  | .destroyPermanentsLoop remainingIds allCandidates countNote obGainLifeFor logMsgAfter preBattlefield cause fromEventIdx? =>
+  | .destroyPermanentsLoop remainingIds allCandidates countNote obGainLifeFor logMsgAfter preBattlefield cause =>
     g.destroyPermanentsLoop remainingIds
       (allCandidates := allCandidates) (countNote := countNote)
       (obGainLifeFor := obGainLifeFor) (logMsgAfter := logMsgAfter)
       (preBattlefield := preBattlefield) (cause := cause)
-      (fromEventIdx? := fromEventIdx?)
-  | .sacrificePermanentsLoop remaining preBattlefield cause createBeastFor passiveLog fromEventIdx? =>
+  | .sacrificePermanentsLoop remaining preBattlefield cause createBeastFor passiveLog =>
     g.sacrificePermanentsLoop remaining
       (preBattlefield := preBattlefield) (cause := cause)
       (createBeastFor := createBeastFor) (passiveLog := passiveLog)
-      (fromEventIdx? := fromEventIdx?)
-  | .putToBattlefieldLoop controller remainingIds enteredFromIds useCardOwner haste tapped isLandEnters onlyFoodArtifact entryLog cause preBattlefield fromEventIdx? =>
+  | .putToBattlefieldLoop controller remainingIds enteredFromIds useCardOwner haste tapped isLandEnters onlyFoodArtifact entryLog cause preBattlefield =>
     g.putToBattlefieldLoop controller remainingIds
       (enteredFromIds := enteredFromIds) (useCardOwner := useCardOwner)
       (haste := haste) (tapped := tapped) (isLandEnters := isLandEnters)
       (onlyFoodArtifact := onlyFoodArtifact) (entryLog := entryLog) (cause := cause)
-      (preBattlefield := preBattlefield) (fromEventIdx? := fromEventIdx?)
-  | .returnLinkedExileLoop remainingIds cause enteredFromIds preBattlefield pendingLog fromEventIdx? =>
+      (preBattlefield := preBattlefield)
+  | .returnLinkedExileLoop remainingIds cause enteredFromIds preBattlefield pendingLog =>
     g.returnLinkedExileLoop remainingIds (cause := cause)
       (enteredFromIds := enteredFromIds) (preBattlefield := preBattlefield)
-      (pendingLog := pendingLog) (fromEventIdx? := fromEventIdx?)
+      (pendingLog := pendingLog)
   | .putShadowCounter targetId =>
     match g.findObject? targetId with
     | some o => g.putShadowCounter o
     | none => g
   | .finishShadowCounter targetId before =>
     g.finishShadowCounter targetId before
-  | .finishLinkedExileMove remainingIds preBattlefield pendingLog enteredFromIds fromEventIdx? =>
-    if preBattlefield.isSome || pendingLog.isSome || !enteredFromIds.isEmpty || fromEventIdx?.isSome then
+  | .finishLinkedExileMove remainingIds preBattlefield pendingLog enteredFromIds =>
+    if preBattlefield.isSome || pendingLog.isSome || !enteredFromIds.isEmpty then
       g.runLinkedExileBatch remainingIds preBattlefield pendingLog enteredFromIds
-        (fromEventIdx? := fromEventIdx?)
     else
       g.returnLinkedExileMoves remainingIds
-  | .untapPermanentsLoop remainingIds cause logged sourceId fromEventIdx? =>
+  | .untapPermanentsLoop remainingIds cause logged sourceId =>
     g.untapPermanentsLoop remainingIds (cause := cause) (logged := logged)
-      (sourceId := sourceId) (fromEventIdx? := fromEventIdx?)
-  | .millCardsLoop p remainingIds emptyTail cause logCard freshCount fromEventIdx? deferPlayFromExileLogs =>
+      (sourceId := sourceId)
+  | .millCardsLoop p remainingIds emptyTail cause logCard freshCount =>
     g.millCardsLoop p remainingIds (emptyTail := emptyTail) (cause := cause)
-      (logCard := logCard) (freshCount := freshCount) (fromEventIdx? := fromEventIdx?)
-      (deferPlayFromExileLogs := deferPlayFromExileLogs)
-  | .flickerLoop remainingIds exiledPreIds enteredFromIds logText stage tapped onlyLandTapped clearExileFields cause preBattlefield fromEventIdx? deferPlayFromExileLogs =>
+      (logCard := logCard) (freshCount := freshCount)
+  | .flickerLoop remainingIds exiledPreIds enteredFromIds logText stage tapped onlyLandTapped clearExileFields cause preBattlefield =>
     g.resumeFlickerLoop remainingIds exiledPreIds enteredFromIds logText stage
-      tapped onlyLandTapped clearExileFields cause preBattlefield fromEventIdx?
-      (deferPlayFromExileLogs := deferPlayFromExileLogs)
+      tapped onlyLandTapped clearExileFields cause preBattlefield
   | .finishMillChooseForHand p preIds types matchedPreIds max mustOne allMatches maxPut cause =>
     if allMatches then
       let pred : GameObject → Bool :=
@@ -8669,15 +8574,14 @@ partial def resumePendingReplacementCore (g : Game) (pr : PendingReplacement)
       g.finishReturnStackSpell spellId owner name
     else
       g.returnStackSpell spellId
-  | .leavePlayersWhoLost savedPending popOuter departed rewindProposal fromEventIdx? =>
+  | .leavePlayersWhoLost savedPending popOuter departed rewindProposal =>
     let (g, _, _, _, departed, _) :=
       g.checkSBACountedWithLeavesCore savedPending popOuter departed rewindProposal
-        (deferRestore := false) (fromEventIdx? := fromEventIdx?)
+        (deferRestore := false)
     if departed.isEmpty then g else g.appendDepartedManyToContinuations departed
-  | .endControlExileLoop remaining cause pendingLog extraSkipIds fromEventIdx? deferPlayFromExileLogs =>
+  | .endControlExileLoop remaining cause pendingLog extraSkipIds =>
     g.runEndControlExileLoop remaining (cause := cause) (pendingLog := pendingLog)
-      (extraSkipIds := extraSkipIds) (fromEventIdx? := fromEventIdx?)
-      (deferPlayFromExileLogs := deferPlayFromExileLogs)
+      (extraSkipIds := extraSkipIds)
   | .beginStepCont st =>
     g.beginStepCont st
   | .finishCleanupAfterClearEot =>
@@ -8708,13 +8612,13 @@ partial def resumePendingReplacementCore (g : Game) (pr : PendingReplacement)
         !g.sbaPaused && !g.pendingReplacement.any PendingReplacement.hasCheckpointReplay then
       g.reconcilePostReplayDepartures (suppressInteractive := quiet)
     else g
-  | .phaseOutPermanentsLoop remainingIds cause preSnaps startEventIdx reconcile =>
+  | .phaseOutPermanentsLoop remainingIds cause preSnaps preCtrls reconcile =>
     g.phaseOutPermanentsLoop remainingIds (cause := cause) (preSnaps := preSnaps)
-      (startEventIdx := startEventIdx) (reconcile := reconcile)
+      (preCtrls := preCtrls) (reconcile := reconcile)
   | .phaseInControlled p includeTeammates =>
     g.phaseInControlled p (includeTeammates := includeTeammates)
-  | .phaseInControlledLoop remainingIds cause startEventIdx reconcile allowDirectSingle =>
-    g.phaseInControlledLoop remainingIds (cause := cause) (startEventIdx := startEventIdx)
+  | .phaseInControlledLoop remainingIds cause preCtrls reconcile allowDirectSingle =>
+    g.phaseInControlledLoop remainingIds (cause := cause) (preCtrls := preCtrls)
       (reconcile := reconcile) (allowDirectSingle := allowDirectSingle)
 
 /-- Execute a deferred `PostStep` continuation after a CR 616.1
@@ -8770,16 +8674,15 @@ partial def runPostStep (g : Game) (step : PostStep)
         | _ => g
       if isLand then g.afterLandEnters entered else g.afterPermanentEnters entered
     | none => g
-  | .revealPutCreaturesStep p remaining put enteredFromIds cause fromEventIdx? =>
+  | .revealPutCreaturesStep p remaining put enteredFromIds cause =>
     g.finishRevealPutCreaturesStep p remaining put enteredFromIds (cause := cause)
-      (fromEventIdx? := fromEventIdx?)
   | .shuffleThenGainLife p life =>
     g.withContinuationFrame fun g =>
       (g.requestShuffle p (.gainLife p life)).continueIfShuffled
   | .dealDamageToEachOpponent p amount sourceId cause startEventIdx =>
     g.dealDamageToEachOpponent p amount (source := sourceId.bind g.damageSourceById?)
       (cause := cause) (startEventIdx := startEventIdx)
-  | .discardCleanupIds p remainingIds justDiscarded fromEventIdx? =>
+  | .discardCleanupIds p remainingIds justDiscarded =>
     let g :=
       match justDiscarded with
       | some (cid, owner) =>
@@ -8792,7 +8695,7 @@ partial def runPostStep (g : Game) (step : PostStep)
           g.logMsg s!"{(g.player p).name} discards {name} (cleanup)"
         | none => g
       | none => g
-    g.discardCleanupIds p remainingIds (fromEventIdx? := fromEventIdx?)
+    g.discardCleanupIds p remainingIds
   | .postSbaCleanup sba =>
     g.finishPostSbaCleanup sba
   | .cleanupStepAfterDiscard =>
@@ -8906,10 +8809,10 @@ partial def runPostStep (g : Game) (step : PostStep)
     g.beginDiscardCards players (resuming := g.thirstDiscardsLeft > 0 || g.discardBatch.isSome)
   | .continueAfterDiscardStep remaining samePlayer count =>
     g.continueAfterDiscard remaining (samePlayer := samePlayer) (count := count)
-  | .discardHandIdsLoop p ids logEach cause fromEventIdx? =>
-    g.discardHandIdsLoop p ids (logEach := logEach) (cause := cause) (fromEventIdx? := fromEventIdx?)
-  | .discardMultiHandIdsLoop remaining logEach cause fromEventIdx? =>
-    g.discardMultiHandIdsLoop remaining (logEach := logEach) (cause := cause) (fromEventIdx? := fromEventIdx?)
+  | .discardHandIdsLoop p ids logEach cause =>
+    g.discardHandIdsLoop p ids (logEach := logEach) (cause := cause)
+  | .discardMultiHandIdsLoop remaining logEach cause =>
+    g.discardMultiHandIdsLoop remaining (logEach := logEach) (cause := cause)
   | .closeDiscardBatchStep =>
     g.closeCurrentDiscardBatch
   | .logPutsIntoHand revealer fromId cardName =>
@@ -8931,8 +8834,8 @@ partial def runPostStep (g : Game) (step : PostStep)
     g.logCreatedTokensSummary controller startEventIdx
   | .putRestOnBottomRandom p rest cause =>
     g.putRestOnBottomRandom p rest (cause := cause)
-  | .returnToHandLoop remainingIds cause fromEventIdx? =>
-    g.returnPermanentsToHandLoop remainingIds (cause := cause) (fromEventIdx? := fromEventIdx?)
+  | .returnToHandLoop remainingIds cause =>
+    g.returnPermanentsToHandLoop remainingIds (cause := cause)
   | .millSourceInfluenceCount controller sourceId =>
     if g.stillInGame controller then
       let n := ((g.damageSourceById? sourceId).map (·.status.influence)).getD 0
@@ -9247,8 +9150,8 @@ partial def runPostStep (g : Game) (step : PostStep)
     g.beginStepAfterPhaseBegan st
   | .beginStepBody st =>
     g.beginStepBody st
-  | .exileZemoBoastCards p abilityId remainingIds fromEventIdx? =>
-    g.exileZemoBoastCards p abilityId remainingIds (fromEventIdx? := fromEventIdx?)
+  | .exileZemoBoastCards p abilityId remainingIds =>
+    g.exileZemoBoastCards p abilityId remainingIds
   | .grantAdventureExilePermission controller cardId cause =>
     match g.followMovedToZone? cardId (· == .exile) with
     | some o =>
@@ -9258,9 +9161,8 @@ partial def runPostStep (g : Game) (step : PostStep)
         (g.createEffect (.playPermission o.id { player := controller, fromAdventure := true }) (cause := cause))
           |>.logMsg s!"{g.name o} is exiled. {(g.player controller).name} may cast it for as long as it remains exiled (CR 716.3d)"
     | none => g
-  | .exileSearchedLinkedLoop p remainingIds sourceId cause pendingFromId fromEventIdx? =>
+  | .exileSearchedLinkedLoop p remainingIds sourceId cause pendingFromId =>
     g.exileSearchedLinkedLoop p remainingIds sourceId cause pendingFromId
-      (fromEventIdx? := fromEventIdx?)
   | .grantPlayUntilEndOfNextTurn p cardId cause =>
     match g.followMovedToZone? cardId (· == .exile) with
     | some moved =>
@@ -9272,9 +9174,8 @@ partial def runPostStep (g : Game) (step : PostStep)
     | none => g
   | .finishExileUntilSourceLeaves sourceId fromId =>
     g.finishExileUntilSourceLeaves sourceId fromId
-  | .exileTopForPlayLoop fromPlayer caster remaining mayCastStyle cause pendingFromId fromEventIdx? =>
+  | .exileTopForPlayLoop fromPlayer caster remaining mayCastStyle cause pendingFromId =>
     g.exileTopForPlayLoop fromPlayer caster remaining mayCastStyle cause pendingFromId
-      (fromEventIdx? := fromEventIdx?)
   | .finishExileUntilNextEndStep controller fromId cause =>
     g.finishExileUntilNextEndStep controller fromId cause
   | .logDiscardedCount p preDiscards =>
@@ -9287,11 +9188,11 @@ partial def runPostStep (g : Game) (step : PostStep)
       let cnt := (g.tokensCreatedSince startEventIdx).size
       g.logMsg s!"{(g.player controller).name}'s delayed triggered ability creates {cnt} Bird Soldier token(s)"
     else g
-  | .resolveCascadeLoop p maxMv cause exiled pendingFromId fromEventIdx? =>
-    g.resolveCascadeLoop p maxMv cause exiled pendingFromId (fromEventIdx? := fromEventIdx?)
-  | .exileUntilInstantOrSorceryLoop victim controller castTheCard cause others pendingFromId fromEventIdx? promptChoice =>
+  | .resolveCascadeLoop p maxMv cause exiled pendingFromId =>
+    g.resolveCascadeLoop p maxMv cause exiled pendingFromId
+  | .exileUntilInstantOrSorceryLoop victim controller castTheCard cause others pendingFromId promptChoice =>
     g.exileUntilInstantOrSorceryLoop victim controller castTheCard cause others pendingFromId
-      (fromEventIdx? := fromEventIdx?) (promptChoice := promptChoice)
+      (promptChoice := promptChoice)
   | .finishGrimaDirectCast controller victim fromId others cause =>
     g.finishGrimaDirectCast controller victim fromId others cause
   | .exileFromRevealedHandAfterMove p victim fromId cardName sourceId =>
@@ -9302,8 +9203,6 @@ partial def runPostStep (g : Game) (step : PostStep)
     | none => g
   | .logExiledIfInExile fromId msg =>
     if (g.followMovedToZone? fromId (· == .exile)).isSome then g.logMsg msg else g
-  | .logExpiredPlayFromExile ids startEventIdx =>
-    g.logExpiredPlayFromExileIds ids startEventIdx
   | .recordCostSacrificedPower abilityId fromId pw =>
     if !(g.findObject? fromId).any (·.isOnBattlefield) then
       match abilityId with
@@ -9327,12 +9226,12 @@ partial def runPostStep (g : Game) (step : PostStep)
     g.logMsg s!"{(g.player p).name} pays a beam me up cost"
   | .finishMoveToOwnerGraveyardLog fromId fromZone owner cardName reason verb =>
     g.finishMoveToOwnerGraveyardLog fromId fromZone owner cardName reason verb
-  | .finishSurveilHandMove p fromId cardName remainingGy cause fromEventIdx? =>
+  | .finishSurveilHandMove p fromId cardName remainingGy cause =>
     let g :=
       if (g.followMovedToZone? fromId (· == .hand p)).isSome then
         g.logMsg s!"{(g.player p).name} puts {cardName} into their hand"
       else g
-    g.surveilMoveLoop p remainingGy cause (fromEventIdx? := fromEventIdx?)
+    g.surveilMoveLoop p remainingGy cause
   | .logPutOnOwnerLibrary fromId owner cardName top msgOverride =>
     if (g.followMovedToZone? fromId (· == .library owner)).isSome then
       let side := if top then "top" else "bottom"
@@ -9352,10 +9251,10 @@ partial def runPostStep (g : Game) (step : PostStep)
       | none => g
   | .markNonManaCostPaid =>
     if g.proposedSpell.isSome then g.changeProposal (.choiceCostPaid true) else g
-  | .moveIdsInOrderLoop ids dest log cause placedCount prevMoved fromEventIdx? =>
-    g.moveIdsInOrderLoop ids dest log cause placedCount prevMoved (fromEventIdx? := fromEventIdx?)
-  | .millOpponentsOnly opponents n cause fromEventIdx? =>
-    g.millOpponentsOnly opponents n cause (fromEventIdx? := fromEventIdx?)
+  | .moveIdsInOrderLoop ids dest log cause placedCount prevMoved =>
+    g.moveIdsInOrderLoop ids dest log cause placedCount prevMoved
+  | .millOpponentsOnly opponents n cause =>
+    g.millOpponentsOnly opponents n cause
   | .conniveTricksterTarget caster connive sourceId =>
     g.conniveTricksterTarget caster connive (sourceId := sourceId)
   | .topOrBottomDamageFollowup fromId owner cardName top damage sourceId =>
@@ -9385,26 +9284,22 @@ partial def runPostStep (g : Game) (step : PostStep)
     g.damageUpToOneAndPlayerLoop controller kind remaining n srcName sourceId cause startEventIdx
   | .applyAggregatedLifelink startEventIdx cause =>
     g.applyAggregatedLifelinkSince startEventIdx (cause := cause)
-  | .movePublicCardsToHandLoop p remainingIds maxLeft playerPutsStyle cause pendingCard requirePublicZone fromEventIdx? =>
+  | .movePublicCardsToHandLoop p remainingIds maxLeft playerPutsStyle cause pendingCard requirePublicZone =>
     g.movePublicCardsToHandLoop p remainingIds maxLeft playerPutsStyle cause pendingCard requirePublicZone
-      (fromEventIdx? := fromEventIdx?)
-  | .exileOpponentLibrariesLoop remainingOpps curOpp curIds movedAnyForCur pendingId fromEventIdx? =>
+  | .exileOpponentLibrariesLoop remainingOpps curOpp curIds movedAnyForCur pendingId =>
     g.exileOpponentLibrariesLoop remainingOpps curOpp curIds movedAnyForCur pendingId
-      (fromEventIdx? := fromEventIdx?)
   | .logDiscardIfInGraveyard cardId owner msg =>
     if (g.followMovedToZone? cardId (· == .graveyard owner)).isSome then g.logMsg msg else g
-  | .chooseCardsToHandLoop p remainingIds cause pendingCard fromEventIdx? =>
-    g.chooseCardsToHandLoop p remainingIds cause pendingCard (fromEventIdx? := fromEventIdx?)
-  | .returnOwnedCreaturesLoop p remainingIds cause srcId returnedCount pendingCard fromEventIdx? =>
+  | .chooseCardsToHandLoop p remainingIds cause pendingCard =>
+    g.chooseCardsToHandLoop p remainingIds cause pendingCard
+  | .returnOwnedCreaturesLoop p remainingIds cause srcId returnedCount pendingCard =>
     g.returnOwnedCreaturesLoop p remainingIds cause srcId returnedCount pendingCard
-      (fromEventIdx? := fromEventIdx?)
-  | .placeSearchedHandLoop p remainingIds cause pendingCard fromEventIdx? =>
+  | .placeSearchedHandLoop p remainingIds cause pendingCard =>
     g.placeSearchedHandLoop p remainingIds (cause := cause) (pendingCard := pendingCard)
-      (fromEventIdx? := fromEventIdx?)
-  | .applyRiddlesToHandLoop p remainingHand toGy fromEventIdx? =>
-    g.applyRiddlesToHandLoop p remainingHand toGy (fromEventIdx? := fromEventIdx?)
-  | .exileCardsLoop remainingIds cause fromEventIdx? =>
-    g.exileCardsLoop remainingIds (cause := cause) (fromEventIdx? := fromEventIdx?)
+  | .applyRiddlesToHandLoop p remainingHand toGy =>
+    g.applyRiddlesToHandLoop p remainingHand toGy
+  | .exileCardsLoop remainingIds cause =>
+    g.exileCardsLoop remainingIds (cause := cause)
   | .logIfCountersIncreased targetId before msg =>
     g.logIfCountersIncreased targetId before msg
   | .afterTriggerTargetsChosen =>
@@ -9417,8 +9312,6 @@ partial def runPostStep (g : Game) (step : PostStep)
     match g.findObject? srcId, g.findObject? destId with
     | some src, some dest => g.fightCreatures src dest (cause := cause)
     | _, _ => g
-  | .emitExpiredPlayFromExileFrom fromEventIdx =>
-    emitExpiredPlayFromExileLogsLazy (fun _ => g.mkHistoricalGameAt fromEventIdx) g fromEventIdx
 
 /-- Ask `prop.caster` to choose what pays the first of `picks` (reversing under
 CR 734.1 if `cands.size < pick.count`), or finish the activation when none remain. -/
@@ -9510,55 +9403,38 @@ partial def finishLibraryLook (g : Game) : Game :=
 /-- Move remaining surveil graveyard cards sequentially, chaining
 `finishSurveilPostMove` whenever a move pauses on `Pending.chooseReplacement`. -/
 partial def surveilMoveLoop (g : Game) (p : PlayerId) (remainingGy : Array ObjectId)
-    (cause : Option EventCause) (fromEventIdx? : Option Nat := none) : Game :=
-  let loopFromIdx := fromEventIdx?.getD g.events.size
-  let gEntry := g
-  let mkPreLoop : Unit → Game := fun () =>
-    match fromEventIdx? with
-    | some idx => gEntry.mkHistoricalGameAt idx
-    | none => gEntry
+    (cause : Option EventCause) : Game :=
   if g.sbaPaused then
-    g.chainPendingReplacement (.surveilMoveLoop p remainingGy cause (some loopFromIdx))
-  else if !g.stillInGame p then
-    if fromEventIdx?.isSome then emitExpiredPlayFromExileLogsLazy mkPreLoop g loopFromIdx else g
+    g.chainPendingReplacement (.surveilMoveLoop p remainingGy cause)
+  else if !g.stillInGame p then g
   else
     match remainingGy[0]? with
-    | none =>
-      if fromEventIdx?.isSome then emitExpiredPlayFromExileLogsLazy mkPreLoop g loopFromIdx else g
+    | none => g
     | some id =>
       let rest := remainingGy.extract 1 remainingGy.size
       match g.findObject? id with
-      | none => g.surveilMoveLoop p rest cause (fromEventIdx? := some loopFromIdx)
+      | none => g.surveilMoveLoop p rest cause
       | some card =>
         let (g, _) := g.move id (.graveyard p) none (cause := cause)
-          (deferPlayFromExileLogs := true)
         if g.sbaPaused then
           g.chainPendingReplacement
-            (.finishSurveilPostMove p card id rest cause (some loopFromIdx))
+            (.finishSurveilPostMove p card id rest cause)
         else
-          g.finishSurveilPostMove p card id rest cause (fromEventIdx? := some loopFromIdx)
+          g.finishSurveilPostMove p card id rest cause
 
 /-- Run post-graveyard-move surveil-to-hand checks and continue `surveilMoveLoop`. -/
 partial def finishSurveilPostMove (g : Game) (p : PlayerId) (card : GameObject)
-    (fromId : ObjectId) (remainingGy : Array ObjectId) (cause : Option EventCause)
-    (fromEventIdx? : Option Nat := none) : Game :=
-  let loopFromIdx := fromEventIdx?.getD g.events.size
-  let gEntry := g
-  let mkPreLoop : Unit → Game := fun () =>
-    match fromEventIdx? with
-    | some idx => gEntry.mkHistoricalGameAt idx
-    | none => gEntry
+    (fromId : ObjectId) (remainingGy : Array ObjectId) (cause : Option EventCause) : Game :=
   if g.sbaPaused then
     g.chainPendingReplacement
-      (.finishSurveilPostMove p card fromId remainingGy cause (some loopFromIdx))
+      (.finishSurveilPostMove p card fromId remainingGy cause)
   else
     match g.followMovedToZone? fromId (· == Zone.graveyard p) with
     | none =>
-      g.surveilMoveLoop p remainingGy cause (fromEventIdx? := some loopFromIdx)
+      g.surveilMoveLoop p remainingGy cause
     | some gyObj =>
       let g := g.logMsg s!"{(g.player p).name} puts {g.name card} into their graveyard (surveil)"
-      if !g.stillInGame p then
-        emitExpiredPlayFromExileLogsLazy mkPreLoop g loopFromIdx
+      if !g.stillInGame p then g
       else
         let returnToHand : Bool :=
           match g.surveilReturnMvAtMost with
@@ -9566,19 +9442,17 @@ partial def finishSurveilPostMove (g : Game) (p : PlayerId) (card : GameObject)
           | none => false
         if returnToHand then
           let (g', _) := g.move gyObj.id (.hand p) none (cause := cause)
-            (deferPlayFromExileLogs := true)
           if g'.sbaPaused then
             g'.chainPendingReplacement
-              (.finishPostStep (.finishSurveilHandMove p gyObj.id (g.name card) remainingGy cause
-                (some loopFromIdx)))
+              (.finishPostStep (.finishSurveilHandMove p gyObj.id (g.name card) remainingGy cause))
           else
             let g' :=
               if (g'.followMovedToZone? gyObj.id (· == .hand p)).isSome then
                 g'.logMsg s!"{(g'.player p).name} puts {g'.name card} into their hand"
               else g'
-            g'.surveilMoveLoop p remainingGy cause (fromEventIdx? := some loopFromIdx)
+            g'.surveilMoveLoop p remainingGy cause
         else
-          g.surveilMoveLoop p remainingGy cause (fromEventIdx? := some loopFromIdx)
+          g.surveilMoveLoop p remainingGy cause
 
 /-- Put remaining counter kinds and any `+1/+1` counter on `targetId` during
 proliferate, chaining `.finishProliferateTarget` on `Pending.chooseReplacement`. -/
@@ -11938,20 +11812,12 @@ def keepLegend (g : Game) (p : PlayerId) (id : ObjectId) : Except String Game :=
     let sweepPreBf? :=
       (outerCont?.bind findSweepPreBf?).orElse
         (fun _ => g.outerPendingReplacements.findSomeRev? findSweepPreBf?)
-    let rec hasFinishSbaSweepDefer : PendingReplacement → Bool
-      | .finishSbaSweep _ _ _ _ _ _ _ _ _ _ _ deferPfe => deferPfe
-      | .seq a b => hasFinishSbaSweepDefer a || hasFinishSbaSweepDefer b
-      | _ => false
-    let deferOuter : Bool :=
-      outerCont?.any hasFinishSbaSweepDefer || g.outerPendingReplacements.any hasFinishSbaSweepDefer
     let preBf :=
       sweepPreBf?.getD
         (if g.currentBatch.isSome then g.openBatchObjects.filter GameObject.isOnBattlefield
          else g.battlefield)
     let g := g.change (.pending .none) |>.logMsg
       s!"{(g.player p).name} keeps {g.name kept} (legend rule, CR 704.5j)"
-    let preLegend := g
-    let legFromIdx := g.events.size
     let g := g.withBatch
       (some (.stateBased .legendRule)) fun g => Id.run do
         let mut g := g
@@ -11964,14 +11830,12 @@ def keepLegend (g : Game) (p : PlayerId) (id : ObjectId) : Except String Game :=
                 s!"{g.name o} is put into its owner's graveyard (legend rule, CR 704.5j)"
                 (preBattlefield := some preBf)
                 (cause := some (.stateBased .legendRule))
-                (deferPlayFromExileLogs := true)
               if let .chooseReplacement .. := g.pending then
                 let rem := (others.extract (i + 1) others.size).filter fun rid =>
                   (g.findObject? rid).any (g.isMatchingLegendCandidate p name preBatchLegendIds)
-                if !rem.isEmpty || !deferOuter then
+                if !rem.isEmpty then
                   g := g.chainPendingReplacement
-                    (.moveSimultaneousToGraveyard rem (some preBf) (some (.stateBased .legendRule))
-                      deferOuter (if deferOuter then none else some legFromIdx))
+                    (.moveSimultaneousToGraveyard rem (some preBf) (some (.stateBased .legendRule)))
                 return g
           | none => pure ()
         return g
@@ -11981,9 +11845,6 @@ def keepLegend (g : Game) (p : PlayerId) (id : ObjectId) : Except String Game :=
         if hasFinishSbaSweepAny outer then g.chainPendingReplacement outer
         else g.reattachOuterCont (some outer)
       | none => g
-    let g :=
-      if !deferOuter && !g.sbaPaused then emitExpiredPlayFromExileLogs preLegend g legFromIdx
-      else g
     return g.finishAndGrantPriority
   | _ => throw "Not time to apply the legend rule (CR 704.5j)"
 

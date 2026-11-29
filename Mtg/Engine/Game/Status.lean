@@ -40,6 +40,9 @@ structure Status where
   tapped : Bool := false
   damage : Int := 0
   summoningSick : Bool := true
+  /-- True once this permanent's control has changed or been affected by a Layer-2
+  control-changing effect while on the battlefield (CR 302.6 / 613.1b). -/
+  controlChanged : Bool := false
   attacking : Bool := false
   /-- Player, planeswalker, or battle this creature is attacking (CR 508.1b / 506.3).
   Set with `attacking`. -/
@@ -57,6 +60,12 @@ structure Status where
   phasedOut : Bool := false
   /-- Host this Aura or Equipment phased out with. -/
   phasedWith : Option ObjectId := none
+  /-- Controller of this permanent as it phased out (CR 702.26b / 702.26m–n / 800.4c).
+  Cleared when it phases back in. -/
+  phasedOutController : Option PlayerId := none
+  /-- `Game.events` index of this permanent's most recent phase-out or phased-out arrival.
+  Cleared when it phases back in. -/
+  phasedOutEventIdx : Option Nat := none
   /-- The Mind Stone (or similar) has been harnessed. -/
   harnessed : Bool := false
   /-- This permanent is currently showing its back face (MSH modal DFC). -/

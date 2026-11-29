@@ -86,53 +86,45 @@ def givePromisedGift (g : Game) (to : PlayerId) : Game :=
 /-- Pause-safe loop for `resolveCascade` (CR 702.85a / 616.1). -/
 partial def resolveCascadeLoop (g : Game) (p : PlayerId) (maxMv : Nat)
     (cause : EventCause) (exiled : Array ObjectId := #[])
-    (pendingFromId : Option ObjectId := none)
-    (fromEventIdx? : Option Nat := none) : Game :=
-  let loopFromIdx := fromEventIdx?.getD g.events.size
-  let finishPfe (g : Game) : Game :=
-    if fromEventIdx?.isSome || g.events.size > loopFromIdx then
-      emitExpiredPlayFromExileLogsLazy (fun _ => g.mkHistoricalGameAt loopFromIdx) g loopFromIdx
-    else g
+    (pendingFromId : Option ObjectId := none) : Game :=
   match pendingFromId with
   | some fid =>
     if g.sbaPaused || (match g.pending with | .chooseReplacement .. => true | _ => false) then
       g.chainPendingReplacement
-        (.finishPostStep (.resolveCascadeLoop p maxMv cause exiled (some fid) (some loopFromIdx)))
-    else if !g.stillInGame p then finishPfe g
+        (.finishPostStep (.resolveCascadeLoop p maxMv cause exiled (some fid)))
+    else if !g.stillInGame p then g
     else
       match g.followMovedToZone? fid (· == .exile) with
       | some card =>
         let exiled := exiled.push card.id
         if !g.isLand card && g.objectManaValue card < maxMv then
           let g := g.logMsg s!"{(g.player p).name} exiles cards for cascade (less than {maxMv})"
-          let g := finishPfe g
           let others := exiled.filter (· != card.id)
           g.beginResolutionChoice p (.mayCastCascade card.id others)
             s!"{(g.player p).name} may cast {g.name card} without paying its mana cost (cascade)"
         else
-          g.resolveCascadeLoop p maxMv cause exiled none (some loopFromIdx)
+          g.resolveCascadeLoop p maxMv cause exiled none
       | none =>
-        g.resolveCascadeLoop p maxMv cause exiled none (some loopFromIdx)
+        g.resolveCascadeLoop p maxMv cause exiled none
   | none =>
     if g.sbaPaused || (match g.pending with | .chooseReplacement .. => true | _ => false) then
       g.chainPendingReplacement
-        (.finishPostStep (.resolveCascadeLoop p maxMv cause exiled none (some loopFromIdx)))
-    else if !g.stillInGame p then finishPfe g
+        (.finishPostStep (.resolveCascadeLoop p maxMv cause exiled none))
+    else if !g.stillInGame p then g
     else
       match (g.player p).library.back? with
       | none =>
         let g := g.logMsg s!"{(g.player p).name} exiles cards for cascade (less than {maxMv})"
-        let g := finishPfe g
         g.requestOrderInto exiled (.library p)
           s!"No cheaper nonland card was exiled; {(g.player p).name} puts the exiled cards on the bottom of their library in a random order"
           (cause := some cause)
       | some id =>
-        let (g, _) := g.move id .exile none (cause := some cause) (deferPlayFromExileLogs := true)
+        let (g, _) := g.move id .exile none (cause := some cause)
         if g.sbaPaused || (match g.pending with | .chooseReplacement .. => true | _ => false) then
           g.chainPendingReplacement
-            (.finishPostStep (.resolveCascadeLoop p maxMv cause exiled (some id) (some loopFromIdx)))
+            (.finishPostStep (.resolveCascadeLoop p maxMv cause exiled (some id)))
         else
-          g.resolveCascadeLoop p maxMv cause exiled (some id) (some loopFromIdx)
+          g.resolveCascadeLoop p maxMv cause exiled (some id)
 
 /-- Cascade (CR 702.85a): exile from the top until a nonland card with mana
 value less than `maxMv`. The player may cast it without paying its mana
@@ -405,8 +397,7 @@ def finishExileUntilNextEndStep (g : Game) (ctrl : PlayerId) (fromId : ObjectId)
 
 /-- Exile `o` and return it at the beginning of the next end step. -/
 def exileUntilNextEndStep (g : Game) (o : GameObject)
-    (cause : Option EventCause := none)
-    (deferPlayFromExileLogs : Bool := false) : Game :=
+    (cause : Option EventCause := none) : Game :=
   let curCtrl := g.controllerOf o
   let (g, cause) :=
     match cause with
@@ -414,7 +405,6 @@ def exileUntilNextEndStep (g : Game) (o : GameObject)
     | none => g.allocDelayedCause curCtrl
   let ctrl := curCtrl.getD o.owner
   let (g, _) := g.move o.id .exile none (cause := some cause)
-    (deferPlayFromExileLogs := deferPlayFromExileLogs)
   if let .chooseReplacement .. := g.pending then
     g.chainPendingReplacement
       (.finishPostStep (.finishExileUntilNextEndStep ctrl o.id cause))

@@ -191,10 +191,9 @@ def replaceUntap (g : Game) (o : GameObject)
 CR 616.1 untap replacements compete (CR 122.1d / 616.1). -/
 def untapPermanent (g : Game) (o : GameObject)
     (duringUntapStep : Bool := false) (logUntap : Bool := true)
-    (cause : Option EventCause := none)
-    (deferPlayFromExileLogs : Bool := false) : Game :=
+    (cause : Option EventCause := none) : Game :=
   if g.sbaPaused then
-    g.chainPendingReplacement (.untapPermanent o.id duringUntapStep logUntap cause deferPlayFromExileLogs)
+    g.chainPendingReplacement (.untapPermanent o.id duringUntapStep logUntap cause)
   else if !o.isOnBattlefield || !o.status.tapped || g.hostCantBecomeUntapped o then g
   else
     let defaultCause : EventCause :=
@@ -209,7 +208,7 @@ def untapPermanent (g : Game) (o : GameObject)
       match choice? with
       | some (chooser, choices) =>
         g.promptChooseReplacement chooser choices
-          (.untapPermanent o.id duringUntapStep logUntap (some defaultCause) deferPlayFromExileLogs)
+          (.untapPermanent o.id duringUntapStep logUntap (some defaultCause))
       | none =>
         let g := g.consumeReplacementOrder applied
         if stunned then
@@ -217,7 +216,6 @@ def untapPermanent (g : Game) (o : GameObject)
           let ctrl := g.controllerOf o
           let g := g.recordRemoveCounters o.id .stun 1 (byPlayer := ctrl) (noActor := ctrl.isNone)
             (cause := some (cause'.getD defaultCause))
-            (deferPlayFromExileLogs := deferPlayFromExileLogs)
           g.logMsg s!"A stun counter is removed from {oName} instead of untapping it (CR 122.1d)"
         else
           let g := g.record untap
@@ -226,21 +224,13 @@ def untapPermanent (g : Game) (o : GameObject)
 
 /-- Untap each permanent in `ids` sequentially inside an open or standalone
 batch, pausing on `Pending.chooseReplacement` or `sbaPaused` when stun-counter
-replacements tie or remove a counter-dependent effect, and emitting expired
-`.playFromExile` logs once at batch exit. -/
+replacements tie or remove a counter-dependent effect. -/
 def untapPermanentsLoop (g : Game) (ids : Array ObjectId)
     (cause : Option EventCause := none)
-    (logged : Bool := false) (sourceId : Option ObjectId := none)
-    (fromEventIdx? : Option Nat := none) : Game := Id.run do
-  let loopFromIdx := fromEventIdx?.getD g.events.size
+    (logged : Bool := false) (sourceId : Option ObjectId := none) : Game := Id.run do
   if g.sbaPaused || (match g.pending with | .chooseReplacement .. => true | _ => false) then
     return g.chainPendingReplacement
-      (.untapPermanentsLoop ids cause logged sourceId (some loopFromIdx))
-  let preLoopStart := g
-  let mkPreLoop : Unit → Game := fun _ =>
-    match fromEventIdx? with
-    | some idx => g.mkHistoricalGameAt idx
-    | none => preLoopStart
+      (.untapPermanentsLoop ids cause logged sourceId)
   let mut g := g
   for i in [0:ids.size] do
     let id := ids[i]!
@@ -256,16 +246,16 @@ def untapPermanentsLoop (g : Game) (ids : Array ObjectId)
             let baseCause :=
               cause.getD (g.resolveOptionalCause none (fallbackSrc := sourceId)
                 (fallbackCtrl := g.controllerOf o) (defaultCause := .turnBased .untapAll))
-            g := g.untapPermanent o (cause := some baseCause) (deferPlayFromExileLogs := true)
+            g := g.untapPermanent o (cause := some baseCause)
         else
-          g := g.untapPermanent o (cause := cause) (deferPlayFromExileLogs := true)
+          g := g.untapPermanent o (cause := cause)
         if g.sbaPaused then
           let rem := ids.extract (i + 1) ids.size
           g := g.chainPendingReplacement
-            (.untapPermanentsLoop rem cause logged sourceId (some loopFromIdx))
+            (.untapPermanentsLoop rem cause logged sourceId)
           return g
     | none => pure ()
-  return emitExpiredPlayFromExileLogsLazy mkPreLoop g loopFromIdx
+  return g
 
 /-- Timestamp-ordered maximum hand size (CR 613.7a; MSH 184 / 376). `none` is "no maximum". -/
 def effectiveMaxHandSize (g : Game) (p : PlayerId) : Option Nat :=

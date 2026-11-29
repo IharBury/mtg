@@ -514,19 +514,6 @@ def evalPlayerMetricSingle (g : Game) (env : EvalEnv) (m : PlayerMetric) (p : Pl
   | .opponentsAttackedThisCombat => Int.ofNat (st.opponentsAttackedThisCombat p)
   | .one => 1
 
-/-- Whether an LKI attacking creature `eo` was attacking alone when it left combat
-(CR 506.5 / 608.2h). Delegates to `Core.lkiAttackingAlone`. -/
-private def lkiAttackingAlone (st : Game) (env : EvalEnv) (events : Array GameEvent)
-    (eo : EventObject) : Bool :=
-  st.lkiAttackingAlone events eo.attacking eo.id eo.controller env.eventIdx?
-
-/-- Whether an LKI attacking creature `eo` became blocked in the combat phase
-containing its departure or phasing out (CR 509.1h / 608.2h / 702.26b).
-Delegates to `Core.lkiWasBlocked`. -/
-private def lkiWasBlocked (st : Game) (env : EvalEnv) (events : Array GameEvent)
-    (eo : EventObject) : Bool :=
-  st.lkiWasBlocked events eo.attacking eo.id env.eventIdx?
-
 /-! ### Core Mutual Evaluators -/
 
 mutual
@@ -724,13 +711,13 @@ private partial def evalCombatRole (g : Game) (env : EvalEnv) (v : ObjectView)
         match eo.attackingTarget with
         | some (.player p) => ps.contains p
         | _ => false
-    | .attackingAlone => lkiAttackingAlone st env st.events eo
+    | .attackingAlone => eo.attackingAlone
     | .blocking => eo.blocking
     | .blockingObject atkExpr =>
       let atkIds := (evalObjects g env atkExpr).filterMap ObjectView.id?
       eo.blockingIds.any atkIds.contains
-    | .blocked => eo.attacking && lkiWasBlocked st env st.events eo
-    | .unblocked => eo.attacking && !lkiWasBlocked st env st.events eo
+    | .blocked => eo.attacking && eo.blocked
+    | .unblocked => eo.attacking && !eo.blocked
 
 /-- Evaluate `ObjectPred` on an `ObjectView` (live or LKI). -/
 partial def evalObjectPred (g : Game) (env : EvalEnv) (v : ObjectView) (pred : ObjectPred) : Bool :=

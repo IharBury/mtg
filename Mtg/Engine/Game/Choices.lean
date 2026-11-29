@@ -97,18 +97,10 @@ def drawPerSevenCardGraveyard (g : Game) (p : PlayerId) : Game :=
 
 /-- Pause-safe loop discarding `ids` from `p`'s hand inside an open batch. -/
 def discardHandIdsLoop (g : Game) (p : PlayerId) (ids : Array ObjectId)
-    (logEach : Bool := false) (cause : Option EventCause := none)
-    (fromEventIdx? : Option Nat := none) : Game := Id.run do
-  let deferPfe := ids.size > 1 || fromEventIdx?.isSome
-  let loopFromIdx := fromEventIdx?.getD g.events.size
+    (logEach : Bool := false) (cause : Option EventCause := none) : Game := Id.run do
   if g.sbaPaused then
     return g.chainPendingReplacement
-      (.finishPostStep (.discardHandIdsLoop p ids logEach cause (if deferPfe then some loopFromIdx else none)))
-  let preLoopStart := g
-  let mkPreLoop : Unit → Game := fun _ =>
-    match fromEventIdx? with
-    | some idx => g.mkHistoricalGameAt idx
-    | none => preLoopStart
+      (.finishPostStep (.discardHandIdsLoop p ids logEach cause))
   let mut g := g
   for i in [0:ids.size] do
     let id := ids[i]!
@@ -119,35 +111,27 @@ def discardHandIdsLoop (g : Game) (p : PlayerId) (ids : Array ObjectId)
         let msg := s!"{(g.player p).name} discards {g.name o}"
         let owner := o.owner
         let (g', _) := g.move id (.graveyard owner) none (verb := some .discard)
-          (actor := some p) (cause := cause) (deferPlayFromExileLogs := deferPfe)
+          (actor := some p) (cause := cause)
         g := g'
         if g.sbaPaused then
           if logEach then
             g := g.chainPendingReplacement (.finishPostStep (.logDiscardIfInGraveyard id owner msg))
           let rem := ids.extract (i + 1) ids.size
-          if !rem.isEmpty || deferPfe then
+          if !rem.isEmpty then
             g := g.chainPendingReplacement
-              (.finishPostStep (.discardHandIdsLoop p rem logEach cause (if deferPfe then some loopFromIdx else none)))
+              (.finishPostStep (.discardHandIdsLoop p rem logEach cause))
           return g
         if logEach && (g.followMovedToZone? id (· == .graveyard owner)).isSome then
           g := g.logMsg msg
-  return if deferPfe then emitExpiredPlayFromExileLogsLazy mkPreLoop g loopFromIdx else g
+  return g
 
 /-- Pause-safe loop discarding `(p, id)` pairs across multiple players inside a
 single shared open batch (CR 101.4 / 603.2c / 701.9b). -/
 def discardMultiHandIdsLoop (g : Game) (remaining : Array (PlayerId × ObjectId))
-    (logEach : Bool := false) (cause : Option EventCause := none)
-    (fromEventIdx? : Option Nat := none) : Game := Id.run do
-  let deferPfe := remaining.size > 1 || fromEventIdx?.isSome
-  let loopFromIdx := fromEventIdx?.getD g.events.size
+    (logEach : Bool := false) (cause : Option EventCause := none) : Game := Id.run do
   if g.sbaPaused then
     return g.chainPendingReplacement
-      (.finishPostStep (.discardMultiHandIdsLoop remaining logEach cause (if deferPfe then some loopFromIdx else none)))
-  let preLoopStart := g
-  let mkPreLoop : Unit → Game := fun _ =>
-    match fromEventIdx? with
-    | some idx => g.mkHistoricalGameAt idx
-    | none => preLoopStart
+      (.finishPostStep (.discardMultiHandIdsLoop remaining logEach cause))
   let mut g := g
   for i in [0:remaining.size] do
     let (p, id) := remaining[i]!
@@ -158,19 +142,19 @@ def discardMultiHandIdsLoop (g : Game) (remaining : Array (PlayerId × ObjectId)
         let msg := s!"{(g.player p).name} discards {g.name o}"
         let owner := o.owner
         let (g', _) := g.move id (.graveyard owner) none (verb := some .discard)
-          (actor := some p) (cause := cause) (deferPlayFromExileLogs := deferPfe)
+          (actor := some p) (cause := cause)
         g := g'
         if g.sbaPaused then
           if logEach then
             g := g.chainPendingReplacement (.finishPostStep (.logDiscardIfInGraveyard id owner msg))
           let rem := remaining.extract (i + 1) remaining.size
-          if !rem.isEmpty || deferPfe then
+          if !rem.isEmpty then
             g := g.chainPendingReplacement
-              (.finishPostStep (.discardMultiHandIdsLoop rem logEach cause (if deferPfe then some loopFromIdx else none)))
+              (.finishPostStep (.discardMultiHandIdsLoop rem logEach cause))
           return g
         if logEach && (g.followMovedToZone? id (· == .graveyard owner)).isSome then
           g := g.logMsg msg
-  return if deferPfe then emitExpiredPlayFromExileLogsLazy mkPreLoop g loopFromIdx else g
+  return g
 
 /-- Discard every card in `p`'s hand. Zero cards is a legal discard and is
 logged (Sauron, the Dark Lord). -/
@@ -237,20 +221,11 @@ def putToBattlefieldLoop (g : Game) (controller : PlayerId)
     (onlyFoodArtifact : Bool := false)
     (entryLog : PutBattlefieldEntryLog := .none)
     (cause : Option EventCause := none)
-    (preBattlefield : Option (Array GameObject) := none)
-    (fromEventIdx? : Option Nat := none) : Game := Id.run do
-  let deferPfe := remainingIds.size > 1 || fromEventIdx?.isSome
-  let loopFromIdx := fromEventIdx?.getD g.events.size
+    (preBattlefield : Option (Array GameObject) := none) : Game := Id.run do
   if g.sbaPaused then
     return g.chainPendingReplacement
       (.putToBattlefieldLoop controller remainingIds enteredFromIds
-        useCardOwner haste tapped isLandEnters onlyFoodArtifact entryLog cause preBattlefield
-        (if deferPfe then some loopFromIdx else none))
-  let preLoopStart := g
-  let mkPreLoop : Unit → Game := fun _ =>
-    match fromEventIdx? with
-    | some idx => g.mkHistoricalGameAt idx
-    | none => preLoopStart
+        useCardOwner haste tapped isLandEnters onlyFoodArtifact entryLog cause preBattlefield)
   let preBf := preBattlefield.getD g.battlefield
   let mut g := g
   let mut entered := enteredFromIds
@@ -268,21 +243,16 @@ def putToBattlefieldLoop (g : Game) (controller : PlayerId)
             g.move id .battlefield (some ctrl)
               (summoningSick := true) (applyHope := false)
               (onlyFoodArtifact := true) (preBattlefield := some preBf) (cause := cause)
-              (deferPlayFromExileLogs := deferPfe)
           else
             g.putOntoBattlefield id ctrl (tapped := tapped)
               (preBattlefield := some preBf) (cause := cause)
-              (deferPlayFromExileLogs := deferPfe)
         g := g'
         entered := entered.push id
         if g.sbaPaused then
           let rem := remainingIds.extract (i + 1) remainingIds.size
           return g.chainPendingReplacement
             (.putToBattlefieldLoop controller rem entered
-              useCardOwner haste tapped isLandEnters onlyFoodArtifact entryLog cause (some preBf)
-              (if deferPfe then some loopFromIdx else none))
-  if deferPfe then
-    g := emitExpiredPlayFromExileLogsLazy mkPreLoop g loopFromIdx
+              useCardOwner haste tapped isLandEnters onlyFoodArtifact entryLog cause (some preBf))
   for j in [0:entered.size] do
     let fromId := entered[j]!
     match g.followMovedToZone? fromId (· == .battlefield) with
@@ -305,7 +275,7 @@ def putToBattlefieldLoop (g : Game) (controller : PlayerId)
         if !remEntered.isEmpty then
           g := g.chainPendingReplacement
             (.putToBattlefieldLoop controller #[] remEntered
-              useCardOwner haste tapped isLandEnters onlyFoodArtifact entryLog cause (some preBf) none)
+              useCardOwner haste tapped isLandEnters onlyFoodArtifact entryLog cause (some preBf))
         return g
   return g
 
@@ -341,22 +311,14 @@ partial def exileUntilInstantOrSorceryLoop (g : Game) (victim controller : Playe
     (castTheCard : Bool) (cause : Option EventCause := none)
     (others : Array ObjectId := #[])
     (pendingFromId : Option ObjectId := none)
-    (fromEventIdx? : Option Nat := none)
     (promptChoice : Bool := false) : Game := Id.run do
-  let loopFromIdx := fromEventIdx?.getD g.events.size
   if g.sbaPaused then
     return g.chainPendingReplacement
-      (.finishPostStep (.exileUntilInstantOrSorceryLoop victim controller castTheCard cause others pendingFromId (some loopFromIdx) promptChoice))
-  let preLoopStart := g
-  let mkPreLoop : Unit → Game := fun _ =>
-    match fromEventIdx? with
-    | some idx => g.mkHistoricalGameAt idx
-    | none => preLoopStart
+      (.finishPostStep (.exileUntilInstantOrSorceryLoop victim controller castTheCard cause others pendingFromId promptChoice))
   let mut g := g
   let mut others := others
   let mut found : Option ObjectId := none
   let mut stuck := false
-  let mut movedAny := fromEventIdx?.isSome
   if let some fid := pendingFromId then
     if let some moved := g.followMovedToZone? fid (· == .exile) then
       g := g.logMsg s!"{(g.player victim).name} exiles {g.name moved} face up"
@@ -369,12 +331,11 @@ partial def exileUntilInstantOrSorceryLoop (g : Game) (victim controller : Playe
   while found.isNone && !stuck && g.stillInGame victim && !(g.player victim).library.isEmpty do
     let top := (g.player victim).library.back!
     let name := g.name (g.object! top)
-    let (g', _) := g.move top .exile none (cause := cause) (deferPlayFromExileLogs := true)
+    let (g', _) := g.move top .exile none (cause := cause)
     g := g'
-    movedAny := true
     if g.sbaPaused then
       return g.chainPendingReplacement
-        (.finishPostStep (.exileUntilInstantOrSorceryLoop victim controller castTheCard cause others (some top) (some loopFromIdx) promptChoice))
+        (.finishPostStep (.exileUntilInstantOrSorceryLoop victim controller castTheCard cause others (some top) promptChoice))
     if let some moved := g.followMovedToZone? top (· == .exile) then
       g := g.logMsg s!"{(g.player victim).name} exiles {name} face up"
       if g.isInstantOrSorcery moved then
@@ -383,8 +344,6 @@ partial def exileUntilInstantOrSorceryLoop (g : Game) (victim controller : Playe
         others := others.push moved.id
     else if (g.player victim).library.back? == some top then
       stuck := true
-  if movedAny then
-    g := emitExpiredPlayFromExileLogsLazy mkPreLoop g loopFromIdx
   match found with
   | none =>
     if !g.stillInGame victim then return g
@@ -421,72 +380,66 @@ def canPaySarumanWard (g : Game) (p : PlayerId) : Bool :=
     | none => false)
 
 /-- Pause-safe loop moving the chosen Riddles pile to `p`'s hand before moving
-the other pile to the graveyard, deferring `.playFromExile` expiry logs across
-the batch (CR 616.1 / 704.3). -/
+the other pile to the graveyard (CR 616.1 / 704.3). -/
 def applyRiddlesToHandLoop (g : Game) (p : PlayerId)
-    (remainingHand toGy : Array ObjectId)
-    (fromEventIdx? : Option Nat := none) : Game :=
-  if remainingHand.isEmpty && fromEventIdx?.isNone then
+    (remainingHand toGy : Array ObjectId) : Game :=
+  if remainingHand.isEmpty then
     if toGy.isEmpty then g
     else if g.sbaPaused || (match g.pending with | .chooseReplacement .. => true | _ => false) then
-      g.chainPendingReplacement (.finishPostStep (.applyRiddlesToHandLoop p #[] toGy none))
+      g.chainPendingReplacement (.finishPostStep (.applyRiddlesToHandLoop p #[] toGy))
     else
       g.withBatch none fun g =>
         g.moveCardsToGraveyardLoop toGy
   else if g.sbaPaused || (match g.pending with | .chooseReplacement .. => true | _ => false) then
     g.chainPendingReplacement
-      (.finishPostStep (.applyRiddlesToHandLoop p remainingHand toGy fromEventIdx?))
+      (.finishPostStep (.applyRiddlesToHandLoop p remainingHand toGy))
   else
     let runHand (g : Game) : Game × Bool := Id.run do
       let mut g := g
-      let startIdx := fromEventIdx?.getD g.events.size
       for i in [0:remainingHand.size] do
         let id := remainingHand[i]!
-        g := (g.move id (.hand p) none (deferPlayFromExileLogs := true)).1
+        g := (g.move id (.hand p) none).1
         if g.sbaPaused || (match g.pending with | .chooseReplacement .. => true | _ => false) then
           let rem := remainingHand.extract (i + 1) remainingHand.size
-          return (g.chainPendingReplacement
-            (.finishPostStep (.applyRiddlesToHandLoop p rem #[] (some startIdx))), true)
-      g := emitExpiredPlayFromExileLogsLazy (fun _ => g.mkHistoricalGameAt startIdx) g startIdx
+          if !rem.isEmpty then
+            return (g.chainPendingReplacement
+              (.finishPostStep (.applyRiddlesToHandLoop p rem #[])), true)
+          return (g, true)
       return (g, false)
-    match fromEventIdx? with
-    | some _ =>
-      let (g1, paused) := runHand g
-      if paused || toGy.isEmpty then g1
-      else g1.withBatch none fun g => g.moveCardsToGraveyardLoop toGy
-    | none =>
-      let (g1, paused) := g.withBatchReturn none fun g => runHand g
-      if toGy.isEmpty then g1
-      else if paused then
-        g1.chainPendingReplacement (.finishPostStep (.applyRiddlesToHandLoop p #[] toGy none))
-      else
-        g1.withBatch none fun g =>
-          g.moveCardsToGraveyardLoop toGy
+    let (g1, paused) := g.withBatchReturn none fun g => runHand g
+    if toGy.isEmpty then g1
+    else if paused then
+      g1.chainPendingReplacement (.finishPostStep (.applyRiddlesToHandLoop p #[] toGy))
+    else
+      g1.withBatch none fun g =>
+        g.moveCardsToGraveyardLoop toGy
 
-/-- Move each card in `ids` sequentially into `.exile`, deferring `.playFromExile`
-expiry logs across the batch and pausing via `PostStep.exileCardsLoop` on
-`Pending.chooseReplacement` / `sbaPaused` (CR 616.1 / 704.3). -/
+/-- Move each card in `ids` sequentially into `.exile`, pausing via
+`PostStep.exileCardsLoop` on `Pending.chooseReplacement` / `sbaPaused`
+(CR 616.1 / 704.3). -/
 def exileCardsLoop (g : Game) (ids : Array ObjectId)
-    (cause : Option EventCause := none)
-    (fromEventIdx? : Option Nat := none) : Game :=
-  if ids.isEmpty && fromEventIdx?.isNone then g
+    (cause : Option EventCause := none) : Game :=
+  if ids.isEmpty then g
   else if g.sbaPaused || (match g.pending with | .chooseReplacement .. => true | _ => false) then
-    g.chainPendingReplacement (.finishPostStep (.exileCardsLoop ids cause fromEventIdx?))
+    g.chainPendingReplacement (.finishPostStep (.exileCardsLoop ids cause))
   else
-    Id.run do
-      let loopFromIdx := fromEventIdx?.getD g.events.size
+    let runLoop (g : Game) : Game := Id.run do
       let mut g := g
       for i in [0:ids.size] do
         let id := ids[i]!
         if g.findObject? id |>.isSome then
-          g := (g.move id .exile none (cause := cause)
-            (deferPlayFromExileLogs := true)).1
+          g := (g.move id .exile none (cause := cause)).1
           if g.sbaPaused || (match g.pending with | .chooseReplacement .. => true | _ => false) then
             let rem := ids.extract (i + 1) ids.size
-            g := g.chainPendingReplacement
-              (.finishPostStep (.exileCardsLoop rem cause (some loopFromIdx)))
+            if !rem.isEmpty then
+              g := g.chainPendingReplacement
+                (.finishPostStep (.exileCardsLoop rem cause))
             return g
-      return emitExpiredPlayFromExileLogsLazy (fun _ => g.mkHistoricalGameAt loopFromIdx) g loopFromIdx
+      return g
+    if ids.size > 1 && g.currentBatch.isNone then
+      g.withBatch cause runLoop
+    else
+      runLoop g
 
 /-- Put one Riddles pile into `p`'s hand and the other into the graveyard.
 The face-down pile is not revealed when it is the one that goes to hand. -/
