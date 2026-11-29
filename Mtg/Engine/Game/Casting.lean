@@ -1232,72 +1232,47 @@ def runPostCastCleanup (g : Game) : Game :=
             s!"{(g.player caster).name} puts the rest on the bottom of their library in a random order"
           g.requestOrderInto unchosen (.library caster) msg
 
-/-- Core proposal reversal: restores `proposalCheckpoint`, reapplies CR 734.1
-irreversible library actions, runs deferred `postCastCleanup`, and reports
-whether `Decisions.finishResolutionChoice` should resume an active continuation
-(CR 601.2 / 602.2 / 734.1–734.2). -/
+/-- Core proposal reversal: unwinds the delimited `.proposalScope` checkpoint,
+reapplies CR 734.1 irreversible library actions, runs deferred `postCastCleanup`,
+and reports `(g, shouldDrainTasks, needsIdlePriority)` (CR 601.2 / 602.2 /
+734.1–734.2). -/
 def reverseProposedSpellCore? (g : Game) (resumeContinuation : Bool := false)
     (extraLog : Option String := none)
     (alwaysGrantPriority : Bool := false)
     (skipDepartureReconcile : Bool := false)
-    (followedByFinishChoice : Bool := false)
-    (followedByExplicitPriority? : Option PlayerId := none)
     (suppressPriorityGrant : Bool := false) : Except String (Game × Bool × Bool) := do
   match g.proposedSpell with
   | none => return (g, false, false)
   | some prop =>
-    let g := g.popNestedManaProposalCheckpoint
+    let g := g.popNestedManaProposalScope
     let name := (g.player prop.caster).name
-    let baseTriggers := (g.proposalCheckpoint.map (·.state.waitingTriggers.size)).getD 0
-    let baseEventSize := (g.proposalCheckpoint.map (·.eventsSize)).getD g.events.size
+    let ckpt? := g.currentProposalCheckpoint?
+    let baseTriggers := (ckpt?.map (·.state.waitingTriggers.size)).getD 0
+    let baseEventSize := (ckpt?.map (·.eventsSize)).getD g.events.size
     let allDeparted : Array PlayerId :=
-      match g.proposalCheckpoint with
+      match ckpt? with
       | some ckpt => g.playersDepartedSinceCheckpoint ckpt
       | none => #[]
     let doReconcileDep := !skipDepartureReconcile && !allDeparted.isEmpty
-    let ckptPending : Pending := (g.proposalCheckpoint.map (·.state.pending)).getD .none
-    let ckptOrigCont? : Option PendingReplacement :=
-      g.proposalCheckpoint.bind fun ckpt =>
-        (ckpt.state.continuations.back?.getD {}).pendingReplacement
-    let ckptOuters : Array PendingReplacement :=
-      g.proposalCheckpoint.map (fun ckpt =>
-        (ckpt.state.continuations.back?.getD {}).outerPendingReplacements) |>.getD #[]
-    let preRewindOuters : Array PendingReplacement := g.outerPendingReplacements
-    let ckptMovedToOuter : Bool :=
-      if !doReconcileDep then false
+    let ckptPending : Pending := (ckpt?.map (·.state.pending)).getD .none
+    let postScopeDepFrames : Array TaskFrame :=
+      if !doReconcileDep then #[]
       else
-        g.proposalCheckpoint.any fun ckpt =>
-          ((ckpt.state.continuations.back?.getD {}).pendingReplacement).any fun ckptCont => Id.run do
-            let slice := g.events.extract (min ckpt.eventsSize g.events.size) g.events.size
-            for ev in slice do
-              match ev with
-              | .engine _ (.continuation (.pushOuterPendingReplacement pushed)) _ =>
-                if pushed == ckptCont then return true
-              | .engine _ (.beginProposalAction _) _
-              | .engine _ (.proposedSpell (some _)) _
-              | .engine _ (.continuation .popOuterPendingReplacement) _
-              | .rules _ (.player (.lost ..)) _ _
-              | .rules _ (.player (.leftGame ..)) _ _ =>
-                return false
-              | _ => pure ()
-            return false
-    let ckptUntouchedBeforeLeave : Bool :=
-      if !doReconcileDep then false
-      else
-        g.proposalCheckpoint.any fun ckpt =>
-          g.ckptPendingReplacementUntouchedBeforeLeave ckpt allDeparted
-    let hadConsumedOrig : Bool :=
-      ckptOrigCont?.isSome && !(ckptMovedToOuter || ckptUntouchedBeforeLeave)
-    let startExtraIdx :=
-      if ckptMovedToOuter && ckptOuters.size < preRewindOuters.size then
-        ckptOuters.size + 1
-      else
-        ckptOuters.size
-    let extraDepartureOuters : Array PendingReplacement :=
-      if doReconcileDep && startExtraIdx < preRewindOuters.size then
-        (preRewindOuters.extract startExtraIdx preRewindOuters.size).map
-          (PendingReplacement.appendDepartedMany allDeparted)
-      else #[]
+        match g.currentProposalScope? with
+        | none => #[]
+        | some (scopeEvSz, _, _) => Id.run do
+          let mut scopeIdx := g.tasks.size
+          for i in [0:g.tasks.size] do
+            if g.tasks[i]!.proposalScopeEventsSize? == some scopeEvSz then
+              scopeIdx := i
+          let mut out : Array TaskFrame := #[]
+          for i in [scopeIdx + 1 : g.tasks.size] do
+            let f := g.tasks[i]!
+            match f with
+            | .sbaFixpoint _ | .driver (.concedeTail _) =>
+              out := out.push (f.appendDepartedMany allDeparted)
+            | _ => pure ()
+          return out
     let reversed :=
       match prop.kind with
       | .spell => "the casting is reversed (CR 601.2 / 734.1)"
@@ -1316,199 +1291,66 @@ def reverseProposedSpellCore? (g : Game) (resumeContinuation : Bool := false)
     let g :=
       if !doReconcileDep || g.over then g
       else Id.run do
-        let seqOpt (a? b? : Option PendingReplacement) : Option PendingReplacement :=
-          match a?, b? with
-          | some a, some b => some (.seq a b)
-          | some a, none => some a
-          | none, some b => some b
-          | none, none => none
-        let mut g :=
-          match ckptOrigCont?, g.pendingReplacement with
-          | some origCont, some curCont =>
-            let stripped? := PendingReplacement.dropTargetModDeparted origCont curCont
-            if stripped? != some curCont then g.change (.pendingReplacement stripped?) else g
-          | _, _ => g
-        let rawCkptRestoreTarget : Option PendingReplacement :=
-          if ckptPending != .none then some (.restorePending ckptPending false) else none
-        let mut strippedDeferredCkptPending := false
-        if let some target := rawCkptRestoreTarget then
-          if let some curCont := g.pendingReplacement then
-            if PendingReplacement.containsModDeparted target curCont then
-              let stripped? := PendingReplacement.dropTargetModDeparted target curCont
-              if stripped? != some curCont then
-                g := g.change (.pendingReplacement stripped?)
-              strippedDeferredCkptPending := true
+        let mut g := g
         if !g.over && g.afterRandom.player?.any (fun r => allDeparted.contains r || !g.stillInGame r) then
           g := g.change (.afterRandom .none)
-        if hadConsumedOrig && g.pending == .none && g.afterRandom == .none then
-          while g.continuations.back? == some {} do
-            g := g.change .popContinuationFrame
-        g := g.appendDepartedManyToContinuations allDeparted
-        let keepOrigCont? : Option PendingReplacement :=
-          if ckptMovedToOuter || ckptUntouchedBeforeLeave then
-            match (if ckptMovedToOuter && ckptOuters.size < preRewindOuters.size then
-                     some preRewindOuters[ckptOuters.size]!
-                   else ckptOrigCont?).map (·.appendDepartedMany allDeparted) with
-            | some origDep =>
-              if extraDepartureOuters.any (PendingReplacement.containsModDeparted origDep) then
-                none
-              else some origDep
-            | none => none
-          else none
-        let extraToPush : Array PendingReplacement :=
-          if ckptMovedToOuter && !extraDepartureOuters.isEmpty then
-            match keepOrigCont? with
-            | some keepOrig =>
-              extraDepartureOuters.set! 0 (.seq extraDepartureOuters[0]! keepOrig)
-            | none => extraDepartureOuters
-          else
-            extraDepartureOuters
-        if !extraToPush.isEmpty then
-          if g.continuations.isEmpty then
-            g := g.change (.pushContinuationFrame {})
-          g := extraToPush.foldl (fun acc o => acc.change (.pushOuterPendingReplacement o)) g
-        let restored? : Option PendingReplacement :=
-          if ckptMovedToOuter && !extraDepartureOuters.isEmpty then none else keepOrigCont?
-        let mut restoreCkptPending? : Option PendingReplacement := none
-        if !g.sbaPaused && ckptPending != .none && g.pending == ckptPending then
+        g := g.appendDepartedManyToTasks allDeparted
+        let restoreCkpt := !g.sbaPaused && ckptPending != .none && g.pending == ckptPending
+        if restoreCkpt then
           g := g.change (.pending .none)
-          restoreCkptPending? := some (.restorePending ckptPending false none allDeparted none)
-        else if strippedDeferredCkptPending then
-          restoreCkptPending? := some (.restorePending ckptPending false none allDeparted none)
-        let ckptWasRandom : Bool :=
-          match ckptPending with | .resolveRandom _ => true | _ => false
-        let freshCont? := g.pendingReplacement
-        if !quiet && !g.sbaPaused && g.pending == .none &&
-            (g.afterRandom == .none || (ckptWasRandom && restoreCkptPending?.isSome)) &&
-            freshCont?.isNone then
-          if let some rp := restoreCkptPending? then
-            g := g.resumePendingReplacementFwd rp
-          if !g.over then
-            if let some rest := restored? then
-              if g.continuations.isEmpty then
-                g := g.change (.pushContinuationFrame {})
-              if g.pendingReplacement != some rest then
-                g := g.chainPendingReplacement rest
-          if g.pending == .none && g.afterRandom == .none && g.pendingReplacement.isNone then
-            while g.continuations.back? == some {} do
-              g := g.change .popContinuationFrame
-          return g
-        else
-          let combinedCont? := seqOpt freshCont? (seqOpt restoreCkptPending? restored?)
-          match combinedCont? with
-          | some combined =>
-            if g.continuations.isEmpty then
-              g := g.change (.pushContinuationFrame {})
-            if g.pendingReplacement != some combined then
-              g := g.change (.pendingReplacement (some combined))
-          | none =>
-            if g.pendingReplacement.isSome then
-              g := g.change (.pendingReplacement none)
-            if g.pending == .none && g.afterRandom == .none then
-              while g.continuations.back? == some {} do
-                g := g.change .popContinuationFrame
-          return g
+          let ckptWasRandom : Bool :=
+            match ckptPending with | .resolveRandom _ => true | _ => false
+          if !quiet && (g.afterRandom == .none || ckptWasRandom) then
+            let rBase := g.tasks.size
+            g := (g.pushTask (.work (.restorePending ckptPending none allDeparted))).runUntilIdleOrPromptFwd rBase
+          else
+            g := g.chainWork (.restorePending ckptPending none allDeparted)
+        for f in postScopeDepFrames do
+          g :=
+            if g.sbaPaused then
+              match g.currentBatch with
+              | some (curBid, _) =>
+                match g.indexBelowCloseBatch? curBid with
+                | some _ => g.insertRestoreAfterOpenBatch f
+                | none => g.chainTask f
+              | none => g.chainTask f
+            else g.pushTask f
+        return g
     if quiet || g.suppressInteractiveReplay then
       return (g, false, false)
-    let explicitPrio? : Option PlayerId :=
-      if followedByFinishChoice then none else followedByExplicitPriority?
-    let prio := g.priorityInstead (explicitPrio?.getD prop.caster)
-    let stashPendingPrio (g : Game) : Game :=
-      if g.pendingPriority == some prio then g
-      else g.change (.pendingPriority (some prio))
+    let prio := g.priorityInstead prop.caster
     if g.over then
-      return (if suppressPriorityGrant then g else g.receivePriority prio, false, false)
-    if followedByFinishChoice && g.sbaPaused then
-      let postSettles := g.anyPostPromptContinuationSettlesControlFlowFwd
+      return (if suppressPriorityGrant then g else g.completeActiveResolutions, false, false)
+    if g.pending != .none || g.afterRandom != .none then
       let g :=
-        if !prop.resolutionCast && g.pendingPriority.isNone &&
-            (!postSettles || g.hasPostPromptImplicitPendingPriorityContinuationFwd) then
-          stashPendingPrio g
-        else g
-      let g :=
-        if postSettles then g
-        else g.chainPendingReplacement .finishResolutionChoice
+        if !suppressPriorityGrant && !prop.resolutionCast then g.ensureControlOwner prio else g
       return (g, false, false)
-    if explicitPrio?.isSome then
-      if g.sbaPaused then
-        let g := if g.continuations.isEmpty then g.change (.pushContinuationFrame {}) else g
-        let g :=
-          if g.anyPostPromptContinuationGrantsPriorityFwd then
-            if g.hasPostPromptImplicitPendingPriorityContinuationFwd then
-              stashPendingPrio g
-            else g
-          else
-            let g :=
-              if g.hasPostPromptImplicitPendingPriorityContinuationFwd then
-                stashPendingPrio g
-              else g
-            g.chainPendingReplacement (.receivePriority prio)
-        return (g, false, false)
-      else if g.pending != .none || g.afterRandom != .none then
-        return (stashPendingPrio g, false, false)
-      else if !g.continuations.isEmpty || g.pendingReplacement.isSome ||
-          g.currentInterpWait?.isSome then
-        return (g, true, false)
-      else if !g.over && g.triggerNeedingTargets.isSome then
-        let g := stashPendingPrio g
-        return (if alwaysGrantPriority then g else g.promptTriggerTargetsIfNeeded, false, false)
-      else
-        return (if suppressPriorityGrant then g else g.receivePriority prio, false, false)
-    let g :=
-      if !suppressPriorityGrant && g.pending == .none && g.continuations.isEmpty &&
-          !followedByFinishChoice && g.priority != prio then
-        g.change (.priority prio)
-      else g
-    if followedByFinishChoice && !g.sbaPaused then
+    if (resumeContinuation || doReconcileDep) && (!g.continuations.isEmpty || !g.tasks.isEmpty) then
       let g :=
-        if !prop.resolutionCast && g.pendingPriority.isNone then
-          let hasOpenPrompt := g.pending != .none || g.afterRandom != .none
-          let settles :=
-            if hasOpenPrompt then g.anyPostPromptContinuationSettlesControlFlowFwd
-            else g.anyContinuationSettlesControlFlowFwd
-          let usesImplicit :=
-            if hasOpenPrompt then g.hasPostPromptImplicitPendingPriorityContinuationFwd
-            else g.hasImplicitPendingPriorityContinuationFwd
-          if !settles || usesImplicit then stashPendingPrio g else g
-        else g
+        if !suppressPriorityGrant && !prop.resolutionCast then g.ensureControlOwner prio else g
       return (g, true, false)
-    else if (resumeContinuation || (doReconcileDep && g.pending == .none && g.afterRandom == .none)) &&
-        (!g.continuations.isEmpty || g.pendingReplacement.isSome) then
-      return (g, true, false)
-    else if g.pending == .none && g.continuations.isEmpty then
+    if g.continuations.isEmpty && g.tasks.isEmpty then
       let needsIdlePrio :=
         alwaysGrantPriority || g.waitingTriggers.size > baseTriggers ||
           hasUnreversedActions || (!g.over && g.triggerNeedingTargets.isSome)
       if suppressPriorityGrant then
         return (g, false, needsIdlePrio)
-      else if alwaysGrantPriority then
+      else if needsIdlePrio then
         if !g.over && g.triggerNeedingTargets.isSome then
-          return (stashPendingPrio g, false, false)
+          let g := g.ensureControlOwner prio
+          return (if alwaysGrantPriority then g else g.promptTriggerTargetsIfNeeded, false, false)
         else
           return (g.receivePriority prio, false, false)
       else
-        let g :=
-          if g.waitingTriggers.size > baseTriggers || hasUnreversedActions then
-            g.receivePriority prio
-          else g
-        let g :=
-          if !g.over && g.pending == .none && g.continuations.isEmpty &&
-              g.triggerNeedingTargets.isSome then
-            (stashPendingPrio g).promptTriggerTargetsIfNeeded
-          else g
+        let g := if g.priority != prio then g.change (.priority prio) else g
         return (g, false, false)
     else
       return (g, false, false)
-
-@[extern "mtg_game_drain_pending_continuations"]
-private opaque drainPendingContinuations (g : Game) : Game := g
 
 @[extern "mtg_game_reverse_proposed_spell"]
 private opaque reverseProposedSpell (g : Game) (resumeContinuation : Bool := false)
     (extraLog : Option String := none) (alwaysGrantPriority : Bool := false)
     (skipDepartureReconcile : Bool := false)
-    (followedByFinishChoice : Bool := false)
-    (followedByExplicitPriority? : Option PlayerId := none)
     (suppressPriorityGrant : Bool := false) : Game := g
 
 @[extern "mtg_game_proposal_cost_prompt_still_payable"]
@@ -1518,19 +1360,43 @@ opaque proposalCostPromptStillPayableFwd (g : Game) (caster : PlayerId) (p : Pen
 opaque reverseProposedSpellExceptFwd (g : Game) (resumeContinuation : Bool := false)
     (extraLog : Option String := none) (alwaysGrantPriority : Bool := false)
     (skipDepartureReconcile : Bool := false)
-    (followedByFinishChoice : Bool := false)
-    (followedByExplicitPriority? : Option PlayerId := none)
     (suppressPriorityGrant : Bool := false) :
     Except String Game := .ok g
 
 @[extern "mtg_game_resume_after_become_cast"]
 opaque resumeAfterBecomeCastFwd (g : Game) : Game := g
 
-/-- Clear `.payWard` once a ward cost is paid or declined, draining any active
-`pendingReplacement` / `outerPendingReplacements` continuations before finishing
-active resolutions, trigger target announcements, or priority (CR 702.21a / 608.2n). -/
-partial def afterWardResolved (g : Game) : Game :=
-  let reverseOrphanedIfOver (g : Game) : Game :=
+private def insertAfterWardDriver (g : Game) : Game :=
+  let scopeFloor : Nat := Id.run do
+    let mut i := g.tasks.size
+    while i > 0 do
+      i := i - 1
+      if g.tasks[i]!.isProposalScope then return i + 1
+    return 0
+  let hasAfterWardAboveScope : Bool :=
+    (g.tasks.extract scopeFloor g.tasks.size).any fun
+      | .driver .afterWard => true
+      | _ => false
+  if hasAfterWardAboveScope then g
+  else
+    let insertAt : Nat := Id.run do
+      for i in [scopeFloor : g.tasks.size] do
+        if !g.tasks[i]!.isDriver then return i
+      return g.tasks.size
+    let g' := g.change (.insertTask insertAt (.driver .afterWard))
+    match g.taskInsertBase with
+    | some b => if insertAt <= b then { g' with taskInsertBase := some (b + 1) } else g'
+    | none => g'
+
+/-- Trampoline step for `ControlDriver.afterWard` (CR 702.21a / 608.2n):
+complete active resolutions, reopen deferred exile/free-copy casts, reverse any
+orphaned proposal, prompt trigger targets, and hand off to priority once idle. -/
+def stepAfterWard (g : Game) : Game :=
+  let g :=
+    match g.pending with
+    | .payWard .. => g.change (.pending .none)
+    | _ => g
+  if g.over then
     let g :=
       if g.proposedSpell.any (fun prop =>
           !g.stillInGame prop.caster || (g.findObject? prop.spellId).isNone) then
@@ -1538,146 +1404,59 @@ partial def afterWardResolved (g : Game) : Game :=
           (resumeContinuation := true) (alwaysGrantPriority := true)
       else g
     g.completeActiveResolutions
-  let replaceTopOuters (g : Game) (popCount : Nat) (nextOuters : Array PendingReplacement) : Game :=
-    let g := if g.continuations.isEmpty then g.change (.pushContinuationFrame {}) else g
-    let g := (Array.replicate popCount EngineChange.popOuterPendingReplacement).foldl Game.change g
-    (nextOuters.map EngineChange.pushOuterPendingReplacement).foldl Game.change g
-  let rec finishWardTail (g : Game) : Game :=
-    if g.sbaPaused then
-      if g.anyContinuationSettlesControlFlowFwd then g
-      else g.chainPendingReplacement .afterWardResolved
-    else if let .chooseReplacement .. := g.pending then
-      if g.anyContinuationSettlesControlFlowFwd then g
-      else g.chainPendingReplacement .afterWardResolved
-    else if g.pending != .none || g.afterRandom != .none then
-      g
-    else if g.pendingReplacement.isSome then
-      if g.anyContinuationSettlesControlFlowFwd then g
-      else g.chainPendingReplacement .afterWardResolved
-    else if let some outer := g.outerPendingReplacements.back? then
-      let g := g.changes #[.popOuterPendingReplacement, .pendingReplacement (some outer)]
-      if g.anyContinuationSettlesControlFlowFwd then g
-      else g.chainPendingReplacement .afterWardResolved
-    else if !g.over && g.proposedSpell.isNone &&
-        (g.pendingMayCastFromExile.isSome || g.pendingFreeCopies.isSome) then
-      let g := g.reopenDeferredExileCasts
-      if let .chooseReplacement .. := g.pending then
-        if g.anyContinuationSettlesControlFlowFwd then g
-        else g.chainPendingReplacement .afterWardResolved
-      else if g.over || g.pending != .none || g.afterRandom != .none then
-        g
-      else
-        finishWardTail g
+  else if g.pending != .none || g.afterRandom != .none then
+    if g.proposedSpell.isSome then g.insertAfterWardDriver
+    else if g.hasControlOwner then g else g.insertBottomDriver .afterWard
+  else if g.proposedSpell.isNone &&
+      (g.pendingMayCastFromExile.isSome || g.pendingFreeCopies.isSome) then
+    let g := g.reopenDeferredExileCasts
+    if g.over then g.completeActiveResolutions
+    else g.chainTask (.driver .afterWard)
+  else
+    let g := g.completeActiveResolutions
+    if g.over then g
+    else if g.pending != .none || g.afterRandom != .none || !g.continuations.isEmpty then
+      if g.proposedSpell.isSome then g.insertAfterWardDriver
+      else if g.hasControlOwner then g else g.insertBottomDriver .afterWard
+    else if g.triggerNeedingTargets.isSome then
+      let g := g.ensureControlOwner g.activePlayer
+      g.promptTriggerTargetsIfNeeded
+    else if g.proposedSpell.any (fun prop =>
+        !g.stillInGame prop.caster || (g.findObject? prop.spellId).isNone) then
+      let g :=
+        (if g.pending == .none then g else g.change (.pending .none)).reverseProposedSpell
+          (resumeContinuation := true) (alwaysGrantPriority := true)
+      if !g.over && g.pending == .none && g.continuations.isEmpty &&
+          g.triggerNeedingTargets.isSome then
+        g.promptTriggerTargetsIfNeeded
+      else g
+    else if g.proposedSpell.isSome then g
     else
-      let g := g.completeActiveResolutions
-      if g.over then g
-      else if let .chooseReplacement .. := g.pending then
-        if g.anyContinuationSettlesControlFlowFwd then g
-        else g.chainPendingReplacement .afterWardResolved
-      else if g.pending != .none || g.afterRandom != .none then g
-      else if g.triggerNeedingTargets.isSome then g.promptTriggerTargetsIfNeeded
-      else if g.proposedSpell.any (fun prop =>
-          !g.stillInGame prop.caster || (g.findObject? prop.spellId).isNone) then
-        let g :=
-          (if g.pending == .none then g else g.change (.pending .none)).reverseProposedSpell
-            (resumeContinuation := true) (alwaysGrantPriority := true)
-        if !g.over && g.pending == .none && g.continuations.isEmpty &&
-            g.triggerNeedingTargets.isSome then
-          g.promptTriggerTargetsIfNeeded
-        else g
-      else if g.proposedSpell.isSome then g
-      else
-        let prio := g.pendingPriority.getD g.activePlayer
-        g.receivePriority prio
+      g.ensureControlOwner g.activePlayer
+
+/-- Clear `.payWard` once a ward cost is paid or declined, queueing
+`ControlDriver.afterWard` above any active `.proposalScope` boundary and below
+active `.work`/`.interp` frames, then draining the trampoline (CR 702.21a / 608.2n). -/
+def afterWardResolved (g : Game) : Game :=
   let g :=
     match g.pending with
     | .payWard .. => g.change (.pending .none)
     | _ => g
-  let postPromptSettles (gCur : Game) : Bool :=
-    let cs : Array EngineChange :=
-      (if !gCur.sbaPaused && gCur.pending != .none then #[EngineChange.pending .none] else #[]) ++
-      (if gCur.afterRandom != .none then #[EngineChange.afterRandom .none] else #[])
-    (if cs.isEmpty then gCur else gCur.changes cs).anyContinuationSettlesControlFlowFwd
-  if g.over then
-    reverseOrphanedIfOver g
-  else if (g.currentInterpWait?.isSome) &&
-      (g.pending != .none || g.afterRandom != .none) then
-    if postPromptSettles g then g
-    else
-      let existing := g.outerPendingReplacements
-      replaceTopOuters g existing.size (#[.afterWardResolved] ++ existing)
-  else if g.currentInterpWait?.isSome then
-    let stashedPending := g.pendingReplacement
-    let stashedOuters := g.outerPendingReplacements
-    let g := if stashedPending.isSome then g.change (.pendingReplacement none) else g
-    let g := (Array.replicate stashedOuters.size EngineChange.popOuterPendingReplacement).foldl Game.change g
-    let rec drainTriggerWithDeferredExile (g : Game) : Game :=
-      let g := g.drainPendingContinuations
-      if !g.over && (g.currentInterpWait?.isSome) &&
-          g.pending == .none && g.afterRandom == .none && g.proposedSpell.isNone &&
-          (g.pendingMayCastFromExile.isSome || g.pendingFreeCopies.isSome) then
-        let g := g.reopenDeferredExileCasts
-        if !g.over && g.pending == .none && g.afterRandom == .none then
-          drainTriggerWithDeferredExile g
-        else g
-      else g
-    let g := drainTriggerWithDeferredExile g
-    if g.over then
-      reverseOrphanedIfOver g
-    else
-      let drainSuffix :=
-        if g.pending != .none || g.afterRandom != .none then g.outerPendingReplacements
-        else #[]
-      if g.currentInterpWait?.isSome then
-        let gRestored :=
-          match stashedPending with
-          | some c => replaceTopOuters g drainSuffix.size ((stashedOuters.push c) ++ drainSuffix)
-          | none =>
-            if stashedOuters.isEmpty then g
-            else replaceTopOuters g drainSuffix.size (stashedOuters ++ drainSuffix)
-        if postPromptSettles gRestored then gRestored
-        else
-          let wardCont :=
-            match stashedPending with
-            | some c => .seq c .afterWardResolved
-            | none => .afterWardResolved
-          replaceTopOuters g drainSuffix.size ((stashedOuters.push wardCont) ++ drainSuffix)
-      else
-        let g :=
-          if g.pending != .none || g.afterRandom != .none then
-            let wardTail :=
-              match stashedPending with
-              | some c => stashedOuters.push c
-              | none => stashedOuters
-            if wardTail.isEmpty then g
-            else replaceTopOuters g drainSuffix.size (wardTail ++ drainSuffix)
-          else
-            let g :=
-              match stashedPending with
-              | some c => g.chainPendingReplacement c
-              | none => g
-            if stashedOuters.isEmpty then g
-            else replaceTopOuters g drainSuffix.size (stashedOuters ++ drainSuffix)
-        finishWardTail g
-  else
-    finishWardTail g
+  let g := g.insertAfterWardDriver
+  g.runUntilIdleOrPromptFwd 0
 
 /-- Whether an active resolution or pending choice was already open before the
-current spell or ability proposal began (ignoring any `ContinuationFrame` pushed
-solely by `promptChooseReplacement` during mana abilities or multi-step cost
-payments, CR 117.3c / 601.2 / 602.2). -/
+current spell or ability proposal began (CR 117.3c / 601.2 / 602.2). -/
 def proposalHadOpenContinuation (g : Game) (fallback : Option Bool := none) : Bool :=
-  match g.proposalCheckpoint with
+  match g.currentProposalCheckpoint? with
   | some ckpt => !ckpt.state.continuations.isEmpty || ckpt.state.pending != .none
   | none => fallback.getD (!g.continuations.isEmpty)
 
 /-- Run post-cast cleanup, offer any remaining `pendingMayCastFromExile` or
-`pendingFreeCopies` casts, and resume active continuations or grant priority
-(CR 601.2i / 117.3c). -/
+`pendingFreeCopies` casts, and ensure an enclosing priority driver runs when
+`grantPriority` is true (CR 601.2i / 117.3c). -/
 def finishPostCast (g : Game) (p : PlayerId)
-    (grantPriority : Bool := true)
-    (hadOuterReplacement : Bool := false)
-    (hadOpenContinuation : Bool := false) : Game :=
+    (grantPriority : Bool := true) : Game :=
   let g := g.runPostCastCleanup
   -- Doom Reigns Supreme: offer another exiled spell after this cast finishes.
   let g : Game :=
@@ -1714,48 +1493,18 @@ def finishPostCast (g : Game) (p : PlayerId)
         else
           (g.change (.pendingFreeCopies none)).beginResolutionChoice q (.castCopiesFree alive budget castsLeft)
     | none => g
-  let prio := if hadOpenContinuation then g.activePlayer else p
-  if !grantPriority || hadOuterReplacement then g
-  else if let .chooseReplacement .. := g.pending then
-    if g.anyContinuationSettlesControlFlowFwd then
-      if g.hasImplicitPendingPriorityContinuationFwd && g.pendingPriority.isNone then
-        g.change (.pendingPriority (some (g.priorityInstead prio)))
-      else g
-    else if g.currentInterpWait?.isSome then
-      let g :=
-        if g.pendingPriority.isNone then
-          g.change (.pendingPriority (some (g.priorityInstead prio)))
-        else g
-      g.chainPendingReplacement .finishResolutionChoice
-    else
-      g.chainPendingReplacement (.receivePriority prio)
-  else if g.pending != .none then g
-  else if g.currentInterpWait?.isSome || g.pendingReplacement.isSome ||
-      !g.outerPendingReplacements.isEmpty then
-    if g.anyContinuationSettlesControlFlowFwd then
-      if g.hasImplicitPendingPriorityContinuationFwd && g.pendingPriority.isNone then
-        g.change (.pendingPriority (some (g.priorityInstead prio)))
-      else g
-    else
-      let g :=
-        if g.pendingPriority.isNone then
-          g.change (.pendingPriority (some (g.priorityInstead prio)))
-        else g
-      g.chainPendingReplacement .finishResolutionChoice
-  else g.receivePriority prio
+  if !grantPriority || g.over then g
+  else g.ensureControlOwnerAndDrainIfIdle p
 
 def becomeCast (g : Game) (p : PlayerId) (spell : GameObject)
-    (grantPriority : Bool := true)
-    (hadOuterReplacement : Bool := false)
-    (hadOpenContinuation : Option Bool := none) : Game :=
-  let openCont := g.proposalHadOpenContinuation hadOpenContinuation
+    (grantPriority : Bool := true) : Game :=
   if let .chooseReplacement .. := g.pending then
-    g.chainPendingReplacement (.finishBecomeCast p spell.id grantPriority hadOuterReplacement openCont)
+    g.chainWork (.finishBecomeCast p spell.id grantPriority)
   else
     let grantSuspendHaste :=
       g.proposedSpell.any (fun prop => prop.spellId == spell.id && prop.grantHasteWhileControlled)
     let clearProp := if g.proposedSpell.isSome then #[EngineChange.proposedSpell none] else #[]
-    let clearCkpt := if g.proposalCheckpoint.isSome then #[EngineChange.clearProposalCheckpoint] else #[]
+    let clearCkpt := if g.hasProposalScope then #[EngineChange.clearProposalScope] else #[]
     let g := g.changes (clearProp ++ clearCkpt ++ #[EngineChange.castingFromTop false])
     let g :=
       if grantSuspendHaste && g.isCreature spell then
@@ -1793,25 +1542,15 @@ def becomeCast (g : Game) (p : PlayerId) (spell : GameObject)
         g.beginScry p 1
       else g
     if let .scry .. := g.pending then
+      let g := if grantPriority then g.ensureControlOwner p else g
       let needsDeferredPostCast :=
         g.postCastCleanup.isSome || g.pendingMayCastFromExile.isSome ||
-          g.pendingFreeCopies.isSome ||
-          g.currentInterpWait?.isSome || g.pendingReplacement.isSome ||
-          hadOuterReplacement || !grantPriority ||
-          (grantPriority && !openCont && p != g.activePlayer)
+          g.pendingFreeCopies.isSome
       if needsDeferredPostCast then
-        let existingOuter? := g.pendingReplacement
-        let g := if existingOuter?.isSome then g.change (.pendingReplacement none) else g
-        let g := g.chainPendingReplacement
-          (.finishPostCast p grantPriority (hadOuterReplacement || existingOuter?.isSome) openCont)
-        match existingOuter? with
-        | some outer =>
-          g.chainProposalOuterCont p outer (grantPriority := grantPriority)
-            (hadOuterReplacement := hadOuterReplacement) (openCont := openCont)
-        | none => g
+        g.chainWork (.finishPostCast p grantPriority)
       else g
     else
-      g.finishPostCast p grantPriority hadOuterReplacement openCont
+      g.finishPostCast p grantPriority
 
 /-- After targets are announced, reduce the locked-in cost if the spell cares
 about a damaged, tapped, or attacking nontoken target, or the ability about
@@ -1887,35 +1626,24 @@ def lockInTargetCostReduction (g : Game) : Game :=
         if nRed == 0 then g
         else g.changeProposal (.reduceCostBy (ManaCost.ofGeneric nRed))
 
-/-- Finish the post-loyalty steps (`clearProposalCheckpoint`, `abilityActivated`,
-and priority / continuation resumption) of `becomeActivated`. -/
+/-- Finish the post-loyalty steps (`clearProposalScope`, `abilityActivated`,
+and priority / control-flow resumption) of `becomeActivated`. -/
 def finishPostLoyaltyActivated (g : Game) (p : PlayerId) (sourceName : String)
     (sourceId : Option ObjectId := none) (activation : Option ActivatedAbility := none)
     (abilityId : Option ObjectId := none)
     (sourceSnap : Option EventObject := none)
-    (srcObj? : Option GameObject := none)
-    (hadOuterReplacement : Bool := false)
-    (openCont : Bool := false)
-    (followedByFinishChoice : Bool := false)
-    (followedByExplicitPriority? : Option PlayerId := none) : Game :=
-  let prio := if openCont then g.activePlayer else p
+    (srcObj? : Option GameObject := none) : Game :=
   if g.over || !g.stillInGame p ||
       !abilityId.all (fun aid =>
         sourceId == some aid || (g.findObject? aid).any (·.zone == .stack)) then
-    if g.proposedSpell.isSome && g.proposalCheckpoint.isSome then
+    if g.proposedSpell.isSome && g.hasProposalScope then
       g.reverseProposedSpell (resumeContinuation := true)
-        (followedByFinishChoice := followedByFinishChoice)
-        (followedByExplicitPriority? := followedByExplicitPriority?)
     else
       let clearProp := if g.proposedSpell.isSome then #[EngineChange.proposedSpell none] else #[]
-      let clearCkpt := if g.proposalCheckpoint.isSome then #[EngineChange.clearProposalCheckpoint] else #[]
+      let clearCkpt := if g.hasProposalScope then #[EngineChange.clearProposalScope] else #[]
       let g := g.changes (clearProp ++ clearCkpt)
-      if !g.over && !hadOuterReplacement && g.pending == .none then
-        if g.pendingReplacement.isSome || !g.outerPendingReplacements.isEmpty ||
-            g.currentInterpWait?.isSome then
-          g.chainFinishChoicePreservingPriority prio
-        else
-          g.receivePriority (g.priorityInstead prio)
+      if !g.over && g.pending == .none && g.afterRandom == .none then
+        g.ensureControlOwnerAndDrainIfIdle p
       else g
   else
     let chosenX :=
@@ -1946,88 +1674,54 @@ def finishPostLoyaltyActivated (g : Game) (p : PlayerId) (sourceName : String)
         | _, _ => none
     let isExhaust : Bool := activation.any (·.isExhaust)
     let clearProp := if g.proposedSpell.isSome then #[EngineChange.proposedSpell none] else #[]
-    let clearCkpt := if g.proposalCheckpoint.isSome then #[EngineChange.clearProposalCheckpoint] else #[]
+    let clearCkpt := if g.hasProposalScope then #[EngineChange.clearProposalScope] else #[]
     let g := g.changes (clearProp ++ clearCkpt)
     let g := g.record (GameEvent.abilityActivated g.turnNumber abilityObjId source p
       (.nonMana loyaltyDelta isEquip isPowerUp isBoast abilityIdx isExhaust))
     let g := g.logMsg s!"{(g.player p).name} activates {sourceName}"
-    if g.pending != .none then g
-    else if hadOuterReplacement then
-      g
-    else if g.currentInterpWait?.isSome || g.pendingReplacement.isSome ||
-        !g.outerPendingReplacements.isEmpty then
-      g.chainFinishChoicePreservingPriority prio
-    else g.receivePriority prio
+    g.ensureControlOwnerAndDrainIfIdle p
 
 /-- Finish turning a face-down permanent face up once all morph/megamorph/disguise
 costs have been paid, deferring `GameEvent.turnedFaceUp`, clearing proposal state,
 and granting priority across `Pending.chooseReplacement` (CR 116.2b / 708.8). -/
-def completeTurnFaceUp (g : Game) (caster : PlayerId) (spellId : ObjectId)
-    (hadOuterReplacement : Bool := false)
-    (followedByFinishChoice : Bool := false)
-    (followedByExplicitPriority? : Option PlayerId := none) : Game × Bool :=
+def completeTurnFaceUp (g : Game) (caster : PlayerId) (spellId : ObjectId) : Game :=
   if g.over || !g.stillInGame caster then
-    if !g.over && g.proposedSpell.isSome && g.proposalCheckpoint.isSome then
-      (g.reverseProposedSpell (resumeContinuation := true)
-        (followedByFinishChoice := followedByFinishChoice)
-        (followedByExplicitPriority? := followedByExplicitPriority?), false)
+    if !g.over && g.proposedSpell.isSome && g.hasProposalScope then
+      g.reverseProposedSpell (resumeContinuation := true)
     else if g.over then
-      (g, false)
+      g
     else
       let clearPending : Array EngineChange :=
         if isProposalPromptFor caster g.pending then #[.pending .none] else #[]
       let clearProp : Array EngineChange :=
         if g.proposedSpell.isSome then #[.proposedSpell none] else #[]
       let clearCkpt : Array EngineChange :=
-        if g.proposalCheckpoint.isSome then #[.clearProposalCheckpoint] else #[]
+        if g.hasProposalScope then #[.clearProposalScope] else #[]
       let changes := clearPending ++ clearProp ++ clearCkpt
       let g := if changes.isEmpty then g else g.changes changes
-      if g.over || g.pending != .none then (g, false)
-      else if !hadOuterReplacement && (g.pendingReplacement.isSome ||
-          !g.outerPendingReplacements.isEmpty || g.currentInterpWait?.isSome) then
-        let g := g.chainFinishChoicePreservingPriority caster
-        if !g.over && g.pending == .none && g.pendingReplacement.isNone then
-          (g.drainPendingContinuations, false)
-        else (g, true)
-      else if !hadOuterReplacement && g.continuations.isEmpty then
-        (g.receivePriority (g.priorityInstead caster), false)
-      else
-        (g, !g.over && g.pending == .none)
+      if g.over || g.pending != .none || g.afterRandom != .none then g
+      else g.ensureControlOwnerAndDrainIfIdle caster
   else if let .chooseReplacement .. := g.pending then
-    (g.chainPendingReplacement (.finishTurnFaceUp caster spellId hadOuterReplacement), false)
+    g.chainWork (.finishTurnFaceUp caster spellId)
   else
     match (g.findObject? spellId).filter (fun o =>
         o.isOnBattlefield && o.status.faceDown && g.controlledBy o caster) with
     | none =>
-      if g.proposedSpell.isSome && g.proposalCheckpoint.isSome then
-        (g.reverseProposedSpell (resumeContinuation := true)
-          (followedByFinishChoice := followedByFinishChoice)
-          (followedByExplicitPriority? := followedByExplicitPriority?), false)
+      if g.proposedSpell.isSome && g.hasProposalScope then
+        g.reverseProposedSpell (resumeContinuation := true)
       else
-        let wasIdle := g.pending == .none || isProposalPromptFor caster g.pending
         let clearPending : Array EngineChange :=
           if isProposalPromptFor caster g.pending then #[.pending .none] else #[]
         let clearCkpt : Array EngineChange :=
-          if g.proposalCheckpoint.isSome then #[.clearProposalCheckpoint] else #[]
+          if g.hasProposalScope then #[.clearProposalScope] else #[]
         let g := g.changes (clearPending ++ #[.proposedSpell none, .consecutivePasses 0] ++ clearCkpt)
-        if !g.over && !hadOuterReplacement && wasIdle && g.pending == .none &&
-            g.continuations.isEmpty && g.pendingReplacement.isNone &&
-            g.outerPendingReplacements.isEmpty && g.currentInterpWait?.isNone then
-          (g.receivePriority (g.priorityInstead caster), false)
-        else if !g.over && !hadOuterReplacement && g.pending == .none &&
-            (g.pendingReplacement.isSome || !g.outerPendingReplacements.isEmpty ||
-              g.currentInterpWait?.isSome) then
-          let g := g.chainFinishChoicePreservingPriority caster
-          if !g.over && g.pending == .none && g.pendingReplacement.isNone then
-            (g.drainPendingContinuations, false)
-          else (g, !g.over && g.pending == .none)
-        else
-          (g, !g.over && g.pending == .none)
+        if g.over || g.pending != .none || g.afterRandom != .none then g
+        else g.ensureControlOwnerAndDrainIfIdle caster
     | some o =>
       let clearPending : Array EngineChange :=
         if isProposalPromptFor caster g.pending then #[.pending .none] else #[]
       let clearCkpt : Array EngineChange :=
-        if g.proposalCheckpoint.isSome then #[.clearProposalCheckpoint] else #[]
+        if g.hasProposalScope then #[.clearProposalScope] else #[]
       let g := g.changes (clearPending ++ #[.proposedSpell none, .consecutivePasses 0] ++ clearCkpt)
       let pre := g
       let g := g.record
@@ -2035,39 +1729,16 @@ def completeTurnFaceUp (g : Game) (caster : PlayerId) (spellId : ObjectId)
           (cause := .specialAction .turnFaceUp caster))
       let objName := (g.findObject? spellId).map g.name |>.getD (g.name o)
       let g := g.logMsg s!"{(g.player caster).name} turns {objName} face up"
-      let hadPreReconcileCont :=
-        g.currentInterpWait?.isSome || g.pendingReplacement.isSome || !g.outerPendingReplacements.isEmpty
       let g :=
         (reconcileControlAfterTransition pre g (cause := some (.specialAction .turnFaceUp caster)))
           |>.flushQueuedLinkedExile
-      let skipTail := g.over || hadOuterReplacement
-      let chainFinishChoice := !skipTail && hadPreReconcileCont
-      let g :=
-        if skipTail then g
-        else if chainFinishChoice then
-          g.chainFinishChoicePreservingPriority caster
-        else
-          let g :=
-            if !g.sbaPaused && g.pending != .none && g.pendingPriority.isNone then
-              match g.pending with
-              | .chooseReplacement .. => g
-              | _ => g.change (.pendingPriority (some (g.priorityInstead caster)))
-            else g
-          g.receivePriority caster
-      if hadOuterReplacement then (g, !g.over && g.pending == .none)
-      else if !g.over && g.pending == .none then (g.drainPendingContinuations, false)
-      else (g, false)
+      g.ensureControlOwnerAndDrainIfIdle caster
 
 def becomeActivated (g : Game) (p : PlayerId) (sourceName : String)
     (sourceId : Option ObjectId := none) (activation : Option ActivatedAbility := none)
     (abilityId : Option ObjectId := none)
     (sourceSnapshot : Option EventObject := none)
-    (sourceOriginal : Option GameObject := none)
-    (hadOuterReplacement : Bool := false)
-    (hadOpenContinuation : Option Bool := none)
-    (followedByFinishChoice : Bool := false)
-    (followedByExplicitPriority? : Option PlayerId := none) : Game :=
-  let openCont := g.proposalHadOpenContinuation hadOpenContinuation
+    (sourceOriginal : Option GameObject := none) : Game :=
   let activation := activation <|> g.proposedSpell.bind (·.activation)
   let abilityId := abilityId <|> g.proposedSpell.map (·.spellId) <|> g.stack.back?.map (·.objectId)
   let sourceSnap :=
@@ -2076,8 +1747,8 @@ def becomeActivated (g : Game) (p : PlayerId) (sourceName : String)
   let srcObj? : Option GameObject :=
     (sourceId.bind g.findObject?) <|> sourceOriginal <|> g.proposedSpell.map (·.original)
   if let .chooseReplacement .. := g.pending then
-    g.chainPendingReplacement (.finishBecomeActivated p sourceName sourceId activation
-      abilityId sourceSnap srcObj? hadOuterReplacement openCont)
+    g.chainWork (.finishBecomeActivated p sourceName sourceId activation
+      abilityId sourceSnap srcObj?)
   else
     let chosenX :=
       ((abilityId.bind g.findObject?).bind (·.chosenX)).getD 0
@@ -2098,69 +1769,41 @@ def becomeActivated (g : Game) (p : PlayerId) (sourceName : String)
               g.loyaltyActivatedThisTurn src.id ||
               (k < 0 && (src.status.loyaltyCounters : Int) < -k)
     if unpaidLoyaltyUnpayable then
-      if g.proposedSpell.isSome && g.proposalCheckpoint.isSome then
+      if g.proposedSpell.isSome && g.hasProposalScope then
         g.reverseProposedSpell (resumeContinuation := true)
-          (followedByFinishChoice := followedByFinishChoice)
-          (followedByExplicitPriority? := followedByExplicitPriority?)
       else
         let clearProp := if g.proposedSpell.isSome then #[EngineChange.proposedSpell none] else #[]
-        let clearCkpt := if g.proposalCheckpoint.isSome then #[EngineChange.clearProposalCheckpoint] else #[]
+        let clearCkpt := if g.hasProposalScope then #[EngineChange.clearProposalScope] else #[]
         let g := g.changes (clearProp ++ clearCkpt)
-        let prio := if openCont then g.activePlayer else p
-        if !g.over && !hadOuterReplacement && g.pending == .none then
-          if g.pendingReplacement.isSome || !g.outerPendingReplacements.isEmpty ||
-              g.currentInterpWait?.isSome then
-            g.chainFinishChoicePreservingPriority prio
-          else
-            g.receivePriority (g.priorityInstead prio)
+        if !g.over && g.pending == .none && g.afterRandom == .none then
+          g.ensureControlOwnerAndDrainIfIdle p
         else g
     else
-      let localOuter? := g.pendingReplacement
-      let hadOuter := hadOuterReplacement || localOuter?.isSome
-      let g := if localOuter?.isSome then g.change (.pendingReplacement none) else g
-      let g :=
-        match activation.bind (·.cost.netLoyaltyDelta chosenX) with
-        | some k =>
-          match sourceId.bind g.findObject? with
-          | some src =>
-            if !(g.proposedSpell.any ProposedSpell.loyaltyPaid) &&
-                !g.sourceCounterCostPaidFor src.id abilityId .loyalty (some .loyalty) sinceIdx then
-              g.payLoyaltyDelta p src k (forObject := abilityId)
-            else g
-          | none => g
-        | none => g
-      if let .chooseReplacement .. := g.pending then
-        let g := g.chainPendingReplacement (.finishPostLoyaltyActivated p sourceName sourceId
-          activation abilityId sourceSnap srcObj? hadOuter openCont)
-        match localOuter? with
-        | some outer =>
-          g.chainProposalOuterCont p outer (hadOuterReplacement := hadOuterReplacement)
-            (openCont := openCont)
-        | none => g
-      else
+      (g.withFreshTaskScope fun g =>
         let g :=
-          match localOuter? with
-          | some outer =>
-            g.chainProposalOuterCont p outer (hadOuterReplacement := hadOuterReplacement)
-              (openCont := openCont)
+          match activation.bind (·.cost.netLoyaltyDelta chosenX) with
+          | some k =>
+            match sourceId.bind g.findObject? with
+            | some src =>
+              if !(g.proposedSpell.any ProposedSpell.loyaltyPaid) &&
+                  !g.sourceCounterCostPaidFor src.id abilityId .loyalty (some .loyalty) sinceIdx then
+                g.payLoyaltyDelta p src k (forObject := abilityId)
+              else g
+            | none => g
           | none => g
-        g.finishPostLoyaltyActivated p sourceName sourceId activation abilityId sourceSnap
-          srcObj? hadOuter openCont
-          (followedByFinishChoice := followedByFinishChoice)
-          (followedByExplicitPriority? := followedByExplicitPriority?)
+        if let .chooseReplacement .. := g.pending then
+          (g.chainWork (.finishPostLoyaltyActivated p sourceName sourceId
+            activation abilityId sourceSnap srcObj?), ())
+        else
+          (g.finishPostLoyaltyActivated p sourceName sourceId activation abilityId sourceSnap
+            srcObj?, ())).1
 
 /-- Finish paying the proposed activation once its mana is paid and every
 chosen cost is paid: tap, life, and the source's own costs, then put it on
 the stack (CR 601.2h–i / 602.2b). -/
-def completeActivation (g : Game) (prop : ProposedSpell)
-    (hadOuterReplacement : Bool := false)
-    (hadOpenContinuation : Option Bool := none)
-    (followedByFinishChoice : Bool := false)
-    (followedByExplicitPriority? : Option PlayerId := none) : Except String Game := do
-  let openCont := g.proposalHadOpenContinuation hadOpenContinuation
+def completeActivation (g : Game) (prop : ProposedSpell) : Except String Game := do
   if let .chooseReplacement .. := g.pending then
-    return (g.change (.consecutivePasses 0)).chainPendingReplacement
-      (.completeActivation hadOuterReplacement openCont)
+    return (g.change (.consecutivePasses 0)).chainWork .completeActivation
   let some sid := prop.sourceId | throw "The ability has no source"
   let x := ((g.findObject? prop.spellId).bind (·.chosenX)).getD 0
   let srcSnap := (g.findObject? sid).map g.snapshot |>.orElse (fun _ => some prop.originalSnapshot)
@@ -2168,62 +1811,32 @@ def completeActivation (g : Game) (prop : ProposedSpell)
     if prop.originalSnapshot.name.isEmpty then g.name prop.original
     else prop.originalSnapshot.name
   let srcName := (g.findObject? sid).map g.name |>.getD fallbackName
-  let localOuter? := g.pendingReplacement
-  let hadOuter := hadOuterReplacement || localOuter?.isSome
-  let g0 := if localOuter?.isSome then g.change (.pendingReplacement none) else g
-  let g ← g0.payActivationExtraCosts prop.caster sid prop.tapSource prop.sacrificeSource
-    prop.payLife prop.discardSource prop.activation (if prop.removePlusOneX then x else 0)
-    (callerOuter? := localOuter?)
-    (followedByFinishChoice := followedByFinishChoice)
-    (followedByExplicitPriority? := followedByExplicitPriority?)
-  if g.proposedSpell.isNone then
-    return g
-  if prop.needsSacrificeOther then
-    let prompt := s!"{(g.player prop.caster).name} must sacrifice another creature or artifact"
-    if let .chooseReplacement .. := g.pending then
-      let g := (g.change (.consecutivePasses 0)).chainPendingReplacement
-        (.restorePending (.sacrificePermanent prop.caster sid) (promptLog := some prompt))
-      return match localOuter? with
-        | some outer => g.chainPendingReplacement outer
-        | none => g
-    else
-      if (g.sacrificeCreatureOrArtifactChoices prop.caster sid).isEmpty then
-        throw "No creature or artifact to sacrifice"
-      let g :=
-        match localOuter? with
-        | some outer => g.chainPendingReplacement outer
-        | none => g
-      let g := g.changes #[.pending (.sacrificePermanent prop.caster sid), .consecutivePasses 0]
-      return g.logMsg prompt
-  let paused := match g.pending with | .chooseReplacement .. => true | _ => false
-  let g :=
-    if !paused then
-      match localOuter? with
-      | some outer =>
-        g.chainProposalOuterCont prop.caster outer (hadOuterReplacement := hadOuterReplacement)
-          (openCont := openCont)
-      | none => g
-    else g
-  let clearPending : Array EngineChange :=
-    if paused then #[] else #[.pending .none]
-  let g := g.changes (clearPending ++ #[.consecutivePasses 0])
-  let g := g.becomeActivated prop.caster srcName prop.sourceId prop.activation
-    (abilityId := some prop.spellId)
-    (sourceSnapshot := srcSnap)
-    (sourceOriginal := some prop.original)
-    (hadOuterReplacement := hadOuter)
-    (hadOpenContinuation := some openCont)
-    (followedByFinishChoice := followedByFinishChoice)
-    (followedByExplicitPriority? := followedByExplicitPriority?)
-  let g :=
-    if paused then
-      match localOuter? with
-      | some outer =>
-        g.chainProposalOuterCont prop.caster outer (hadOuterReplacement := hadOuterReplacement)
-          (openCont := openCont)
-      | none => g
-    else g
-  return g
+  let prevBase := g.taskInsertBase
+  let runBody (g : Game) : Except String Game := do
+    let g ← g.payActivationExtraCosts prop.caster sid prop.tapSource prop.sacrificeSource
+      prop.payLife prop.discardSource prop.activation (if prop.removePlusOneX then x else 0)
+    if g.proposedSpell.isNone then
+      return g
+    if prop.needsSacrificeOther then
+      let prompt := s!"{(g.player prop.caster).name} must sacrifice another creature or artifact"
+      if let .chooseReplacement .. := g.pending then
+        return (g.change (.consecutivePasses 0)).chainWork
+          (.restorePending (.sacrificePermanent prop.caster sid) (promptLog := some prompt))
+      else
+        if (g.sacrificeCreatureOrArtifactChoices prop.caster sid).isEmpty then
+          throw "No creature or artifact to sacrifice"
+        let g := g.changes #[.pending (.sacrificePermanent prop.caster sid), .consecutivePasses 0]
+        return g.logMsg prompt
+    let paused := match g.pending with | .chooseReplacement .. => true | _ => false
+    let clearPending : Array EngineChange :=
+      if paused then #[] else #[.pending .none]
+    let g := g.changes (clearPending ++ #[.consecutivePasses 0])
+    return g.becomeActivated prop.caster srcName prop.sourceId prop.activation
+      (abilityId := some prop.spellId)
+      (sourceSnapshot := srcSnap)
+      (sourceOriginal := some prop.original)
+  let g1 ← runBody { g with taskInsertBase := some g.tasks.size }
+  return { g1 with taskInsertBase := prevBase.map (min · g1.tasks.size) }
 
 /-- Whether the proposed spell or ability still needs targets announced (CR 601.2c). -/
 def proposedNeedsTarget (g : Game) (prop : ProposedSpell) : Bool :=

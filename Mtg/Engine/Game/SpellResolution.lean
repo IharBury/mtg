@@ -73,7 +73,7 @@ def resolveDelayedTrigger (g : Game) (controller : PlayerId) (kind : DelayedTrig
       let startEventIdx := g.events.size
       let g := g.createKindTokens controller .birdSoldier n (cause := some cause)
       if g.sbaPaused then
-        g.chainPendingReplacement (.finishPostStep (.logDelayedBirdSoldiersCreated controller startEventIdx))
+        g.chainWork (.finishPostStep (.logDelayedBirdSoldiersCreated controller startEventIdx))
       else
         let created := (g.tokensCreatedSince startEventIdx).size
         g.logMsg s!"{(g.player controller).name}'s delayed triggered ability creates {created} Bird Soldier token(s)"
@@ -95,7 +95,7 @@ def resolveDelayedTrigger (g : Game) (controller : PlayerId) (kind : DelayedTrig
           let isLand := g.isLand o
           let (g', _) := g.putOntoBattlefield id owner (cause := some cause)
           if g'.sbaPaused then
-            g'.chainPendingReplacement (.finishPostStep (.returnedBattlefieldEndStep id isLand))
+            g'.chainWork (.finishPostStep (.returnedBattlefieldEndStep id isLand))
           else
             match g'.followMovedToZone? id (· == .battlefield) with
             | some back =>
@@ -116,7 +116,7 @@ def resolveDelayedTrigger (g : Game) (controller : PlayerId) (kind : DelayedTrig
         let msg := s!"{g.name o} is exiled (beginning of end step)"
         let (g', _) := g.move id .exile none (cause := some cause)
         if g'.sbaPaused then
-          g'.chainPendingReplacement (.finishPostStep (.logExiledIfInExile id msg))
+          g'.chainWork (.finishPostStep (.logExiledIfInExile id msg))
         else if (g'.followMovedToZone? id (· == .exile)).isSome then
           g'.logMsg msg
         else g'
@@ -145,7 +145,7 @@ def resolveDelayedTrigger (g : Game) (controller : PlayerId) (kind : DelayedTrig
         let msg := s!"{g.name o} is exiled (end of combat)"
         let (g', _) := g.move id .exile none (cause := some cause)
         if g'.sbaPaused then
-          g'.chainPendingReplacement (.finishPostStep (.logExiledIfInExile id msg))
+          g'.chainWork (.finishPostStep (.logExiledIfInExile id msg))
         else if (g'.followMovedToZone? id (· == .exile)).isSome then
           g'.logMsg msg
         else g'
@@ -165,7 +165,7 @@ def resolveDelayedTrigger (g : Game) (controller : PlayerId) (kind : DelayedTrig
         let isLand := g.isLand o
         let (g', _) := g.putOntoBattlefield id who (cause := some cause)
         if g'.sbaPaused then
-          g'.chainPendingReplacement (.finishPostStep (.returnedToBattlefield id isLand))
+          g'.chainWork (.finishPostStep (.returnedToBattlefield id isLand))
         else
           match g'.followMovedToZone? id (· == .battlefield) with
           | some back =>
@@ -262,7 +262,7 @@ partial def runSpellModesAndEmpower (g : Game) (controller : PlayerId)
     if restModes.isEmpty then g
     else if (g.pending != pendingBefore && g.pending != .none) ||
         (g.afterRandom != randomBefore && g.afterRandom != .none) then
-      g.chainPendingReplacement
+      g.chainWork
         (.continueSpellModes controller restModes restTargets
           castFromGraveyard kicked giftPromised chosenX sourceId
           restSkipped lastKnownPower lastKnownToughness)
@@ -274,6 +274,12 @@ partial def runSpellModesAndEmpower (g : Game) (controller : PlayerId)
 def resolveTop (g : Game) : Game :=
   if g.stack.isEmpty then g
   else
+    let runWithResolutionFrame (g : Game) (frame : ContinuationFrame) (body : Game → Game) : Game :=
+      let (g, stop, _) := g.withProtectedTaskPrefix fun g =>
+        let g := g.change (.pushContinuationFrame frame)
+        let g := g.pushTask (.driver .finishResolution)
+        g.withFreshTaskScope fun g => (body g, ())
+      g.runUntilIdleOrPromptFwd stop
     let entry := g.stack.back!
     match g.findObject? entry.objectId with
     | none => (g.change .popStack).logMsg "The spell left the stack unexpectedly"
@@ -296,15 +302,14 @@ def resolveTop (g : Game) : Game :=
           g.ceaseToExist obj.id (cause := some (.gameRule .abilityFinishedResolving))
         else
           let snap := g.snapshot obj
-          let g := g.change (.pushContinuationFrame {
+          runWithResolutionFrame g {
             resolvingContext := some (ctxSrc, entry.controller)
             resolvingAbility := some obj.id
             resolvingSkippedSlots := entry.skippedOptionalSlots
             resolvingModes := resolvingModes?
-            resolutionFinish := some (.ability obj.id snap entry.controller obj.sourceId) })
-          let g := g.withBatch (some dtCause) (fun g =>
-            g.resolveDelayedTrigger entry.controller dtKind dtCause obj.triggerCauseId obj.sourceId entry.targets)
-          g.completeActiveResolutions
+            resolutionFinish := some (.ability obj.id snap entry.controller obj.sourceId) } fun g =>
+              g.withBatch (some dtCause) (fun g =>
+                g.resolveDelayedTrigger entry.controller dtKind dtCause obj.triggerCauseId obj.sourceId entry.targets)
       else if let some rawE := obj.abilityEffect then
         let tcs := g.evalLayer3 obj
         let e0 := if tcs.isEmpty then rawE else TextChange.applyEffect tcs rawE
@@ -343,15 +348,13 @@ def resolveTop (g : Game) : Game :=
             g.ceaseToExist obj.id (cause := some (.gameRule .abilityFinishedResolving))
           else
             let snap := g.snapshot obj
-            let g := g.change (.pushContinuationFrame {
+            runWithResolutionFrame g {
               resolvingContext := some (ctxSrc, entry.controller)
               resolvingAbility := some obj.id
               resolvingDivision := entry.dividedDamage
               resolvingSkippedSlots := entry.skippedOptionalSlots
               resolvingModes := resolvingModes?
-              resolutionFinish := some (.ability obj.id snap entry.controller obj.sourceId) })
-            let g := runAbilityBody g
-            g.completeActiveResolutions
+              resolutionFinish := some (.ability obj.id snap entry.controller obj.sourceId) } runAbilityBody
         | none =>
           if g.abilityTargetsAllIllegal entry.controller obj (some e) none entry.targets
               entry.skippedOptionalSlots then
@@ -362,15 +365,13 @@ def resolveTop (g : Game) : Game :=
             g.ceaseToExist obj.id (cause := some (.gameRule .abilityFinishedResolving))
           else
             let snap := g.snapshot obj
-            let g := g.change (.pushContinuationFrame {
+            runWithResolutionFrame g {
               resolvingContext := some (ctxSrc, entry.controller)
               resolvingAbility := some obj.id
               resolvingDivision := entry.dividedDamage
               resolvingSkippedSlots := entry.skippedOptionalSlots
               resolvingModes := resolvingModes?
-              resolutionFinish := some (.ability obj.id snap entry.controller obj.sourceId) })
-            let g := runAbilityBody g
-            g.completeActiveResolutions
+              resolutionFinish := some (.ability obj.id snap entry.controller obj.sourceId) } runAbilityBody
       else if let some rawT := obj.triggeredAbility then
         let tcs := g.evalLayer3 obj
         let t := if tcs.isEmpty then rawT else TextChange.applyTriggeredAbility tcs rawT
@@ -392,16 +393,15 @@ def resolveTop (g : Game) : Game :=
           let sagaChapter := t.chapterNumbers?.bind (·[0]?)
           let snap := g.snapshot obj
           let srcName := (g.name obj).replace "'s ability" ""
-          let g := g.change (.pushContinuationFrame {
+          runWithResolutionFrame g {
             resolvingContext := some (ctxSrc, entry.controller)
             resolvingAbility := some obj.id
             resolvingDivision := entry.dividedDamage
             resolvingSkippedSlots := entry.skippedOptionalSlots
             resolvingModes := resolvingModes?
-            resolutionFinish := some (.ability obj.id snap entry.controller obj.sourceId sagaChapter) })
-          let g := g.applyTriggeredAbility entry.controller t obj.sourceId
-            entry.targets entry.dividedDamage entry.lastKnownPower entry.lastKnownToughness srcName
-          g.completeActiveResolutions
+            resolutionFinish := some (.ability obj.id snap entry.controller obj.sourceId sagaChapter) } fun g =>
+              g.applyTriggeredAbility entry.controller t obj.sourceId
+                entry.targets entry.dividedDamage entry.lastKnownPower entry.lastKnownToughness srcName
       else
         -- CR 608.2b / 608.3b: an instant, sorcery, or targeted Aura spell whose
         -- targets are all illegal doesn't resolve, so none of its effects happen
@@ -456,7 +456,7 @@ def resolveTop (g : Game) : Game :=
             let msg := s!"{g.name obj} is exiled (flashback)"
             let (g, _) := g.move obj.id .exile none (cause := finishCause)
             if let .chooseReplacement .. := g.pending then
-              g.chainPendingReplacement (.finishPostStep (.logExiledIfInExile obj.id msg))
+              g.chainWork (.finishPostStep (.logExiledIfInExile obj.id msg))
             else if (g.followMovedToZone? obj.id (· == .exile)).isSome then
               g.logMsg msg
             else g
@@ -473,12 +473,6 @@ def resolveTop (g : Game) : Game :=
           let chosenSpellModes : Array Nat :=
             if entry.extraModes.isEmpty then entry.chosenMode.toArray
             else (entry.chosenMode.toArray ++ entry.extraModes).qsort (· < ·)
-          let g := g.change (.pushContinuationFrame {
-            resolvingContext := some (ctxSrc, entry.controller)
-            resolvingSpell := some obj.id
-            resolvingModes := if chosenSpellModes.isEmpty then none else some chosenSpellModes
-            resolvingSkippedSlots := entry.skippedOptionalSlots
-            resolutionFinish := some (.spell entry snap fromGy) })
           let bc := g.baseCard obj
           let modeEffects : Array Effect :=
             if entry.extraModes.isEmpty || isReturnUpToTwoGyModal bc then
@@ -486,31 +480,35 @@ def resolveTop (g : Game) : Game :=
             else
               let evalModes := g.evalSpellModes entry.controller obj
               ((entry.chosenMode.toArray ++ entry.extraModes).qsort (· < ·)).filterMap (evalModes[·]?)
-          -- CR 702.131a: Ascend on a resolving instant or sorcery spell is a spell ability.
-          let g :=
-            if g.isInstantOrSorcery obj && g.hasAscend obj then
-              g.grantDesignationIfNeeded entry.controller (·.citysBlessing)
-                (fun g p => g.permanentCount p ≥ 10) .citysBlessing "has the city's blessing"
-            else g
-          let g :=
-            match giftTo, g.isInstantOrSorcery obj with
-            | some to, true => g.givePromisedGift to
-            | _, _ => g
-          -- Several chosen modes resolve in printed order, each with the targets
-          -- announced for its own instances of “target” (CR 700.2 / 608.2c).
-          let g :=
-            if g.pending != .none || g.afterRandom != .none then
-              if !modeEffects.isEmpty then
-                g.chainPendingReplacement
-                  (.continueSpellModes entry.controller modeEffects entry.targets
-                    fromGy kicked giftTo.isSome chosenX (some obj.id)
-                    entry.skippedOptionalSlots entry.lastKnownPower entry.lastKnownToughness)
-              else g
-            else
-              g.runSpellModesAndEmpower entry.controller modeEffects entry.targets
-                fromGy kicked giftTo.isSome chosenX (some obj.id)
-                entry.skippedOptionalSlots entry.lastKnownPower entry.lastKnownToughness
-          g.completeActiveResolutions
+          runWithResolutionFrame g {
+            resolvingContext := some (ctxSrc, entry.controller)
+            resolvingSpell := some obj.id
+            resolvingModes := if chosenSpellModes.isEmpty then none else some chosenSpellModes
+            resolvingSkippedSlots := entry.skippedOptionalSlots
+            resolutionFinish := some (.spell entry snap fromGy) } fun g =>
+              -- CR 702.131a: Ascend on a resolving instant or sorcery spell is a spell ability.
+              let g :=
+                if g.isInstantOrSorcery obj && g.hasAscend obj then
+                  g.grantDesignationIfNeeded entry.controller (·.citysBlessing)
+                    (fun g p => g.permanentCount p ≥ 10) .citysBlessing "has the city's blessing"
+                else g
+              let g :=
+                match giftTo, g.isInstantOrSorcery obj with
+                | some to, true => g.givePromisedGift to
+                | _, _ => g
+              -- Several chosen modes resolve in printed order, each with the targets
+              -- announced for its own instances of “target” (CR 700.2 / 608.2c).
+              if g.pending != .none || g.afterRandom != .none then
+                if !modeEffects.isEmpty then
+                  g.chainWork
+                    (.continueSpellModes entry.controller modeEffects entry.targets
+                      fromGy kicked giftTo.isSome chosenX (some obj.id)
+                      entry.skippedOptionalSlots entry.lastKnownPower entry.lastKnownToughness)
+                else g
+              else
+                g.runSpellModesAndEmpower entry.controller modeEffects entry.targets
+                  fromGy kicked giftTo.isSome chosenX (some obj.id)
+                  entry.skippedOptionalSlots entry.lastKnownPower entry.lastKnownToughness
 
 end Game
 end Mtg.Engine

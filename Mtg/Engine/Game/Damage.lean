@@ -21,7 +21,7 @@ def resolvingDamageSource? (g : Game) : Option GameObject :=
   match (g.resolvingAbility.bind g.findObject?).bind (fun ab => ab.sourceId.bind g.damageSourceById?) with
   | some s => some s
   | none =>
-  match g.currentInterpWait?.bind (fun st => st.ctx.sourceId.bind g.damageSourceById?) with
+  match g.topInterp?.bind (fun st => st.ctx.sourceId.bind g.damageSourceById?) with
   | some s => some s
   | none => none
 
@@ -65,7 +65,7 @@ def refreshOrKeepDamageSnapshot (g : Game) (eo : EventObject) : EventObject :=
 source is no longer at its original `ObjectId`. -/
 private def resolvingDepartedSourceId? (g : Game) : Option ObjectId :=
   (g.resolvingAbility.bind g.findObject?).bind (·.sourceId)
-    |>.orElse (fun _ => g.currentInterpWait?.bind (·.ctx.sourceId))
+    |>.orElse (fun _ => g.topInterp?.bind (·.ctx.sourceId))
     |>.orElse (fun _ => g.currentResolvingContext?.bind Prod.fst)
 
 /-- The resolving damage source object, using `lastKnownBefore?` LKI if the
@@ -460,7 +460,7 @@ def markDamageOn (g : Game) (o : GameObject) (n : Int) (msg : String)
       |>.orElse (fun _ => g.resolvingDamageSourceEvent?)
   if !skipReplace && replaced.isNone &&
       (g.sbaPaused || (match g.pending with | .chooseReplacement .. => true | _ => false)) then
-    g.chainPendingReplacement
+    g.chainWork
       (.markDamageOn o.id n.toNat msg deathtouch srcSnap combat unpreventable cause skipReplace)
   else if !o.isOnBattlefield then g
   else
@@ -530,7 +530,7 @@ def markDamageOn (g : Game) (o : GameObject) (n : Int) (msg : String)
     let amt := rep.amount.toNat
     if g.sbaPaused then
       if amt > 0 then
-        g.chainPendingReplacement
+        g.chainWork
           (.markDamageOn o.id amt msg deathtouch srcSnap combat unpreventable (some dmgCause) true)
       else g
     else
@@ -599,7 +599,7 @@ nothing (CR 119.9). -/
 def gainLife (g : Game) (p : PlayerId) (n : Nat)
     (cause : Option EventCause := none) : Game :=
   if g.sbaPaused then
-    g.chainPendingReplacement (.gainLife p n cause)
+    g.chainWork (.gainLife p n cause)
   else if !g.stillInGame p then g
   else
   let propCause := g.resolveOptionalCause cause (fallbackCtrl := some p)
@@ -707,7 +707,7 @@ def dealDamageToPermanent (g : Game) (o : GameObject) (n : Int)
   let srcEvent? :=
     (source.map g.refreshOrKeepDamageSnapshot).orElse (fun _ => g.resolvingDamageSourceEvent?)
   if g.sbaPaused then
-    g.chainPendingReplacement
+    g.chainWork
       (.dealDamageToPermanent o.id n.toNat srcEvent? cause suppressLifelink)
   else
   let srcObj? :=
@@ -764,7 +764,7 @@ def dealDamageFrom (g : Game) (sourceName : String) (o : GameObject) (n : Int)
     let srcEvent? :=
       (sourceSnap.map g.refreshOrKeepDamageSnapshot)
         |>.orElse (fun _ => resolvedSrc?.map g.snapshotDamageSource)
-    g.chainPendingReplacement
+    g.chainWork
       (.dealDamageFrom sourceName srcEvent? o.id n.toNat deathtouch cause suppressLifelink)
   else
   match resolvedSrc? with
@@ -879,7 +879,7 @@ def dealDamageToPlayer (g : Game) (pid : PlayerId) (n : Int)
       |>.orElse (fun _ => g.resolvingDamageSourceEvent?)
   let pl := g.player pid
   if g.sbaPaused then
-    g.chainPendingReplacement
+    g.chainWork
       (.dealDamageToPlayer pid n.toNat srcSnap (!preventable) cause suppressLifelink)
   else if !g.stillInGame pid then g
   else
@@ -1025,7 +1025,7 @@ def dealDamageToPlayers (g : Game) (players : Array PlayerId) (n : Int)
       |>.orElse (fun _ => source.map g.snapshotDamageSource)
       |>.orElse (fun _ => g.resolvingDamageSourceEvent?)
   if g.sbaPaused then
-    g.chainPendingReplacement
+    g.chainWork
       (.dealDamageToPlayers players n.toNat srcSnap cause startEventIdx suppressLifelink)
   else
   g.withBatch cause fun g => Id.run do
@@ -1040,7 +1040,7 @@ def dealDamageToPlayers (g : Game) (players : Array PlayerId) (n : Int)
         if g.sbaPaused then
           let rem := players.extract (i + 1) players.size
           if !rem.isEmpty || !suppressLifelink then
-            g := g.chainPendingReplacement
+            g := g.chainWork
               (.dealDamageToPlayers rem n.toNat srcSnap c (some sIdx) suppressLifelink)
           return g
     if !suppressLifelink then
@@ -1081,7 +1081,7 @@ snapshotted upfront before dealing either side's damage / lifelink (CR 701.14a).
 def fightCreatures (g : Game) (src dest : GameObject)
     (cause : Option EventCause := none) : Game :=
   if g.sbaPaused then
-    g.chainPendingReplacement (.finishPostStep (.fightCreatures src.id dest.id cause))
+    g.chainWork (.finishPostStep (.fightCreatures src.id dest.id cause))
   else if !src.isOnBattlefield || !dest.isOnBattlefield || !g.isCreature src || !g.isCreature dest then
     g
   else
@@ -1101,7 +1101,7 @@ def fightCreatures (g : Game) (src dest : GameObject)
       let destAmt := (g.power dest).toNat
       let g := g.dealFightDamage src dest (cause := c) (amount := some srcAmt)
       if g.sbaPaused then
-        g.chainPendingReplacement (.dealFightDamage dest.id src.id c (some destAmt))
+        g.chainWork (.dealFightDamage dest.id src.id c (some destAmt))
       else
         match g.findObject? dest.id, g.findObject? src.id with
         | some dest, some src =>
@@ -1115,7 +1115,7 @@ def fightCreatures (g : Game) (src dest : GameObject)
 def loseLife (g : Game) (p : PlayerId) (n : Nat)
     (cause : Option EventCause := none) : Game :=
   if g.sbaPaused then
-    if n == 0 then g else g.chainPendingReplacement (.loseLifeAfterDraw p n cause)
+    if n == 0 then g else g.chainWork (.loseLifeAfterDraw p n cause)
   else if n == 0 || !g.stillInGame p then g
   else
     let pl := g.player p
@@ -1132,7 +1132,7 @@ if less, `p` loses the difference. -/
 def setLife (g : Game) (p : PlayerId) (life : Int) (msg : String)
     (cause : Option EventCause := none) : Game :=
   if g.sbaPaused then
-    g.chainPendingReplacement (.setLife p life msg cause)
+    g.chainWork (.setLife p life msg cause)
   else if !g.stillInGame p then g
   else
     let pl := g.player p
@@ -1141,7 +1141,7 @@ def setLife (g : Game) (p : PlayerId) (life : Int) (msg : String)
     else if life > pl.life then
       let g := g.gainLife p (life - pl.life).toNat (cause := cause)
       if g.sbaPaused then
-        g.chainPendingReplacement (.logMessage msg)
+        g.chainWork (.logMessage msg)
       else
         g.logMsg msg
     else if life < pl.life then
@@ -1189,12 +1189,12 @@ def drawThenLoseLife (g : Game) (p : PlayerId) (cards life : Nat) : Game :=
         let (g, c) := g.allocDelayedCause (some p)
         (g, some c)
   if g.sbaPaused then
-    let g := g.chainPendingReplacement (.draw p cards sharedCause?)
-    g.chainPendingReplacement (.loseLifeAfterDraw p life sharedCause?)
+    let g := g.chainWork (.draw p cards sharedCause?)
+    g.chainWork (.loseLifeAfterDraw p life sharedCause?)
   else
     let g := g.draw p cards (cause := sharedCause?)
     if g.sbaPaused then
-      g.chainPendingReplacement (.loseLifeAfterDraw p life sharedCause?)
+      g.chainWork (.loseLifeAfterDraw p life sharedCause?)
     else
       g.loseLife p life (cause := sharedCause?)
 

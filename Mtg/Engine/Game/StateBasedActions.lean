@@ -97,7 +97,7 @@ def destroyPermanent (g : Game) (o : GameObject)
     (preBattlefield : Option (Array GameObject) := none)
     (reason : Option String := none) : Game :=
   if g.sbaPaused then
-    g.chainPendingReplacement (.destroyPermanent o.id cause preBattlefield reason)
+    g.chainWork (.destroyPermanent o.id cause preBattlefield reason)
   else
   let (checkG, checkO) := g.preBatchDestroyCheck o
   if checkG.hasIndestructible checkO then
@@ -208,7 +208,7 @@ def finishSbaSweep (g : Game) (moves : Array SbaGraveyardMove)
             g := g.logMsg s!"{k} +1/+1 and -1/-1 counter pair(s) are removed from {oName}"
             changed := true
             if g.sbaPaused then
-              return (g.chainPendingReplacement (.finishSbaSweep moves preBf (.counterAnnihilation (i + 1))
+              return (g.chainWork (.finishSbaSweep moves preBf (.counterAnnihilation (i + 1))
                 pwMoves sagaMoves tokensOutsideBf copiesOutside illegalAuras
                 illegalEquips illegalCreatureAtts legendGroups), (true, true))
       | none => pure ()
@@ -228,7 +228,7 @@ def finishSbaSweep (g : Game) (moves : Array SbaGraveyardMove)
           changed := true
           if let .chooseReplacement _ _ := g.pending then
             let rem := moves.extract (i + 1) moves.size
-            return (g.chainPendingReplacement (.finishSbaSweep rem preBf .dyingCreatures
+            return (g.chainWork (.finishSbaSweep rem preBf .dyingCreatures
               pwMoves sagaMoves tokensOutsideBf copiesOutside illegalAuras
               illegalEquips illegalCreatureAtts legendGroups), (true, true))
       | none => pure ()
@@ -248,7 +248,7 @@ def finishSbaSweep (g : Game) (moves : Array SbaGraveyardMove)
           changed := true
           if let .chooseReplacement _ _ := g.pending then
             let rem := pwList.extract (i + 1) pwList.size
-            return (g.chainPendingReplacement (.finishSbaSweep rem preBf .planeswalkersAndLegend
+            return (g.chainWork (.finishSbaSweep rem preBf .planeswalkersAndLegend
               #[] sagaMoves tokensOutsideBf copiesOutside illegalAuras
               illegalEquips illegalCreatureAtts legendGroups), (true, true))
       | none => pure ()
@@ -267,7 +267,7 @@ def finishSbaSweep (g : Game) (moves : Array SbaGraveyardMove)
             g := g.change (.pending (.chooseLegend p name ids))
             g := g.logMsg
               s!"{(g.player p).name} chooses which {name} to keep (legend rule, CR 704.5j)"
-            g := g.chainPendingReplacement (.finishSbaSweep #[] preBf .planeswalkersAndLegend
+            g := g.chainWork (.finishSbaSweep #[] preBf .planeswalkersAndLegend
               #[] sagaMoves tokensOutsideBf copiesOutside illegalAuras
               illegalEquips illegalCreatureAtts restGroups)
             return (g, (true, true))
@@ -288,14 +288,13 @@ def finishSbaSweep (g : Game) (moves : Array SbaGraveyardMove)
                   changed := true
                   if let .chooseReplacement _ _ := g.pending then
                     let remOthers := others.extract (oi + 1) others.size
-                    let tail := PendingReplacement.finishSbaSweep #[] preBf .planeswalkersAndLegend
+                    let tail := WorkStep.finishSbaSweep #[] preBf .planeswalkersAndLegend
                       #[] sagaMoves tokensOutsideBf copiesOutside illegalAuras
                       illegalEquips illegalCreatureAtts restGroups
-                    let cont :=
-                      if remOthers.isEmpty then tail
-                      else .seq (.moveSimultaneousToGraveyard remOthers (some preBf)
-                        (some (.stateBased .legendRule))) tail
-                    return (g.chainPendingReplacement cont, (true, true))
+                    if !remOthers.isEmpty then
+                      g := g.chainWork (.moveSimultaneousToGraveyard remOthers (some preBf)
+                        (some (.stateBased .legendRule)))
+                    return (g.chainWork tail, (true, true))
               | none => pure ()
   if isCounterStage || stage == .dyingCreatures || stage == .planeswalkersAndLegend ||
       stage == .tokensOutside then
@@ -311,7 +310,7 @@ def finishSbaSweep (g : Game) (moves : Array SbaGraveyardMove)
           changed := true
           if g.sbaPaused then
             let remToks := tokensOutsideBf.extract (ti + 1) tokensOutsideBf.size
-            return (g.chainPendingReplacement (.finishSbaSweep #[] preBf .tokensOutside
+            return (g.chainWork (.finishSbaSweep #[] preBf .tokensOutside
               #[] sagaMoves remToks copiesOutside illegalAuras
               illegalEquips illegalCreatureAtts #[]), (true, true))
       | none => pure ()
@@ -332,7 +331,7 @@ def finishSbaSweep (g : Game) (moves : Array SbaGraveyardMove)
           changed := true
           if g.sbaPaused then
             let remCopies := copiesOutside.extract (ci + 1) copiesOutside.size
-            return (g.chainPendingReplacement (.finishSbaSweep #[] preBf .copiesOutside
+            return (g.chainWork (.finishSbaSweep #[] preBf .copiesOutside
               #[] sagaMoves #[] remCopies illegalAuras
               illegalEquips illegalCreatureAtts #[]), (true, true))
       | none => pure ()
@@ -352,7 +351,7 @@ def finishSbaSweep (g : Game) (moves : Array SbaGraveyardMove)
           changed := true
           if let .chooseReplacement _ _ := g.pending then
             let rem := sagaList.extract (i + 1) sagaList.size
-            return (g.chainPendingReplacement (.finishSbaSweep rem preBf .finalChapterSagas
+            return (g.chainWork (.finishSbaSweep rem preBf .finalChapterSagas
               #[] #[] #[] #[] illegalAuras illegalEquips illegalCreatureAtts #[]), (true, true))
       | none => pure ()
   do
@@ -382,7 +381,7 @@ def finishSbaSweep (g : Game) (moves : Array SbaGraveyardMove)
           changed := true
           if let .chooseReplacement _ _ := g.pending then
             let rem := auraList.extract (i + 1) auraList.size
-            return (g.chainPendingReplacement (.finishSbaSweep rem preBf .illegalAttachments
+            return (g.chainWork (.finishSbaSweep rem preBf .illegalAttachments
               #[] #[] #[] #[] #[] illegalEquips illegalCreatureAtts #[]), (true, true))
       | none => pure ()
   -- Illegally attached Equipment captured at start of pass (CR 704.5n / 702.16d).
@@ -427,478 +426,12 @@ def normalizePendingLegendChoice (g : Game) : Game × Bool × Bool :=
       (g.change (.pending .none), false, true)
   | _ => (g, false, false)
 
-/-- Perform applicable state-based actions (CR 704.3). The `Bool` is `true` if
-any state-based action was performed (used by CR 514.3a). If a legend-rule
-choice is required (CR 704.5j), the check pauses: that SBA is not finished,
-so CR 704.3 does not yet repeat, put triggers on the stack, or grant
-priority. `keepLegend` resumes the loop. -/
-private def peelLeadingSbaOrLeave? :
-    PendingReplacement → Option (PendingReplacement × Option PendingReplacement)
-  | pr@.checkSBA => some (pr, none)
-  | pr@(.leavePlayersWhoLost ..) => some (pr, none)
-  | .seq a b =>
-    match peelLeadingSbaOrLeave? a with
-    | some (lead, some rem) => some (lead, some (.seq rem b))
-    | some (lead, none) => some (lead, some b)
-    | none => none
-  | _ => none
-
-private def seqOptPending :
-    Option PendingReplacement → Option PendingReplacement → Option PendingReplacement
-  | some a, some b => some (.seq a b)
-  | some a, none => some a
-  | none, b? => b?
-
-private def pushOuterSuffix (g : Game) (suf : PendingReplacement) : Game :=
-  let g := if g.continuations.isEmpty then g.change (.pushContinuationFrame {}) else g
-  g.change (.pushOuterPendingReplacement suf)
-
-/-- Pop `oCaller?` (when `popOuterCaller`) then `o0?` (when `po0`) and push a
-single combined `O_0 >> rest? >> O_caller` entry onto `outerPendingReplacements`. -/
-private def combineOuterContinuations (g : Game)
-    (po0 : Bool) (rest? : Option PendingReplacement) (popOuterCaller : Bool) :
-    Game × Bool :=
-  if rest?.isNone && !popOuterCaller then (g, po0)
-  else if rest?.isNone && !po0 then (g, popOuterCaller)
-  else Id.run do
-    let mut g := g
-    let oCaller? : Option PendingReplacement :=
-      if popOuterCaller then g.outerPendingReplacements.back? else none
-    if oCaller?.isSome then
-      g := g.change .popOuterPendingReplacement
-    let o0? : Option PendingReplacement :=
-      if po0 then g.outerPendingReplacements.back? else none
-    if o0?.isSome then
-      g := g.change .popOuterPendingReplacement
-    match seqOptPending (seqOptPending o0? rest?) oCaller? with
-    | some comb => return (pushOuterSuffix g comb, true)
-    | none => return (g, false)
-
-private def mergeLeaveArgs (g : Game)
-    (s0 : Option Pending) (po0 : Bool) (d0 : Array PlayerId) (rw0 : Option Bool)
-    (savedIn : Option Pending) (popOuterIn : Bool)
-    (departedIn : Array PlayerId) (rewindProposalIn : Option Bool)
-    (rest? : Option PendingReplacement := none) :
-    Game × Option Pending × Bool × Array PlayerId × Option Bool := Id.run do
-  let departed :=
-    departedIn.foldl (fun acc pid => if acc.contains pid then acc else acc.push pid) d0
-  let rw? := rw0 <|> rewindProposalIn
-  match s0, savedIn with
-  | some oldP, some newP =>
-    if oldP != .none && newP != .none then
-      let mut g := g
-      let oCaller? : Option PendingReplacement :=
-        if popOuterIn then g.outerPendingReplacements.back? else none
-      if oCaller?.isSome then
-        g := g.change .popOuterPendingReplacement
-      let o0? : Option PendingReplacement :=
-        if po0 then g.outerPendingReplacements.back? else none
-      if o0?.isSome then
-        g := g.change .popOuterPendingReplacement
-      let restoreNew : PendingReplacement := .restorePending newP false (departed := departed)
-      let tailAfterRest := g.chainRestoreAfterOpenBatch restoreNew oCaller?
-      let outer :=
-        match seqOptPending o0? rest? with
-        | some pre => .seq pre tailAfterRest
-        | none => tailAfterRest
-      return (pushOuterSuffix g outer, some oldP, true, departed, rw?)
-  | _, _ => pure ()
-  let (g0, popOuter0) := combineOuterContinuations g po0 rest? popOuterIn
-  let mut saved? := s0
-  match s0, savedIn with
-  | none, s => saved? := s
-  | some .none, s => saved? := s.orElse (fun _ => some .none)
-  | some _, _ => pure ()
-  return (g0, saved?, popOuter0, departed, rw?)
-
-private def splitFirstLeave? :
-    PendingReplacement →
-      Option (Option PendingReplacement × PendingReplacement × Option PendingReplacement)
-  | pr@(.leavePlayersWhoLost ..) => some (none, pr, none)
-  | .seq a b =>
-    match splitFirstLeave? a with
-    | some (before?, leaf, after?) =>
-      some (before?, leaf, seqOptPending after? (some b))
-    | none =>
-      match splitFirstLeave? b with
-      | some (before?, leaf, after?) =>
-        some (seqOptPending (some a) before?, leaf, after?)
-      | none => none
-  | _ => none
-
-private def splitFirstLeaveOrSba? :
-    PendingReplacement →
-      Option (Option PendingReplacement × PendingReplacement × Option PendingReplacement)
-  | pr@(.leavePlayersWhoLost ..) => some (none, pr, none)
-  | pr@.checkSBA => some (none, pr, none)
-  | .seq a b =>
-    match splitFirstLeaveOrSba? a with
-    | some (before?, leaf, after?) =>
-      some (before?, leaf, seqOptPending after? (some b))
-    | none =>
-      match splitFirstLeaveOrSba? b with
-      | some (before?, leaf, after?) =>
-        some (seqOptPending (some a) before?, leaf, after?)
-      | none => none
-  | _ => none
-
-private def chainOrMergeLeave (g0 : Game)
-    (saved? : Option Pending) (popOuter : Bool)
-    (departed : Array PlayerId) (rewindProposal : Option Bool) : Game :=
-  match g0.pendingReplacement with
-  | none =>
-    g0.chainPendingReplacement
-      (.leavePlayersWhoLost saved? popOuter departed rewindProposal)
-  | some pr =>
-    match (splitFirstLeave? pr).orElse (fun _ => splitFirstLeaveOrSba? pr) with
-    | some (before?, .leavePlayersWhoLost s0 po0 d0 rw0, after?) =>
-      let foldTail :=
-        after?.isSome &&
-          (po0 || popOuter || s0.isSome || saved?.isSome || rw0.isSome || rewindProposal.isSome)
-      let (g1, sm, pom, dm, rwm) :=
-        mergeLeaveArgs g0 s0 po0 d0 rw0 saved? popOuter departed rewindProposal
-          (rest? := if foldTail then after? else none)
-      let newLeaf : PendingReplacement :=
-        .leavePlayersWhoLost sm pom dm rwm
-      let withBefore :=
-        match before? with
-        | some bef => .seq bef newLeaf
-        | none => newLeaf
-      let pr' :=
-        if foldTail then withBefore
-        else
-          match after? with
-          | some tail => .seq withBefore tail
-          | none => withBefore
-      g1.change (.pendingReplacement (some pr'))
-    | some (before?, .checkSBA, after?) =>
-      let foldTail := after?.isSome && (popOuter || saved?.isSome || rewindProposal.isSome)
-      let (g1, pom) :=
-        if foldTail then combineOuterContinuations g0 false after? popOuter
-        else (g0, popOuter)
-      let newLeaf : PendingReplacement :=
-        .leavePlayersWhoLost saved? pom departed rewindProposal
-      let withBefore :=
-        match before? with
-        | some bef => .seq bef newLeaf
-        | none => newLeaf
-      let pr' :=
-        if foldTail then withBefore
-        else
-          match after? with
-          | some tail => .seq withBefore tail
-          | none => withBefore
-      g1.change (.pendingReplacement (some pr'))
-    | _ =>
-      g0.chainPendingReplacement
-        (.leavePlayersWhoLost saved? popOuter departed rewindProposal)
-
-private def chainOrMergeSba (g0 : Game) : Game :=
-  match g0.pendingReplacement with
-  | none => g0.chainPendingReplacement .checkSBA
-  | some pr =>
-    if (splitFirstLeave? pr).isSome || (splitFirstLeaveOrSba? pr).isSome then g0
-    else g0.chainPendingReplacement .checkSBA
-
-private def rewriteRepausedPostCloseBatch (g : Game) (curBid? : Option BatchId)
-    (flushedFromPending : Bool)
-    (savedIn : Option Pending) (popOuterAfterFlush : Bool)
-    (departedIn : Array PlayerId) (rewindProposalIn : Option Bool)
-    (deferRestore : Bool)
-    (flushedPendingAfter? : Option PendingReplacement := none) :
-    Game × Option Pending × Bool × Array PlayerId × Option Bool := Id.run do
-  let mut g := g
-  if flushedFromPending then
-    match curBid?.bind (fun curBid => g.pendingReplacement.bind (splitAfterCloseBatchFor? curBid)) with
-    | some (throughClose, curAfter0?) =>
-      let curAfter? := seqOptPending curAfter0? flushedPendingAfter?
-      if deferRestore then
-        let g0 := g.change (.pendingReplacement (some throughClose))
-        match curAfter?.bind peelLeadingSbaOrLeave? with
-        | some (.leavePlayersWhoLost s0 po0 d0 rw0, outerTail?) =>
-          let (gm, sm, pom, dm, rwm) :=
-            mergeLeaveArgs g0 s0 po0 d0 rw0 savedIn popOuterAfterFlush departedIn rewindProposalIn
-              (rest? := outerTail?)
-          return (gm, sm, pom, dm, rwm)
-        | some (.checkSBA, outerTail?) =>
-          let (gp, po1) := combineOuterContinuations g0 false outerTail? popOuterAfterFlush
-          return (gp, savedIn, po1, departedIn, rewindProposalIn)
-        | _ =>
-          let (gp, po1) := combineOuterContinuations g0 false curAfter? popOuterAfterFlush
-          return (gp, savedIn, po1, departedIn, rewindProposalIn)
-      else
-        let (g1, savedM, poM, depM, rwM, remTail?) :=
-          match curAfter?.bind peelLeadingSbaOrLeave? with
-          | some (.leavePlayersWhoLost s0 po0 d0 rw0, outerTail?) =>
-            if outerTail?.isSome &&
-                (po0 || popOuterAfterFlush || s0.isSome || savedIn.isSome || rw0.isSome || rewindProposalIn.isSome) then
-              let (gm, sm, pom, dm, rwm) :=
-                mergeLeaveArgs g s0 po0 d0 rw0 savedIn popOuterAfterFlush departedIn rewindProposalIn
-                  (rest? := outerTail?)
-              (gm, sm, pom, dm, rwm, none)
-            else
-              let (gm, sm, pom, dm, rwm) :=
-                mergeLeaveArgs g s0 po0 d0 rw0 savedIn popOuterAfterFlush departedIn rewindProposalIn
-              (gm, sm, pom, dm, rwm, outerTail?)
-          | some (.checkSBA, outerTail?) =>
-            if outerTail?.isSome && (popOuterAfterFlush || savedIn.isSome || rewindProposalIn.isSome) then
-              let (gp, po1) := combineOuterContinuations g false outerTail? popOuterAfterFlush
-              (gp, savedIn, po1, departedIn, rewindProposalIn, none)
-            else
-              (g, savedIn, popOuterAfterFlush, departedIn, rewindProposalIn, outerTail?)
-          | _ =>
-            if curAfter?.isSome && (popOuterAfterFlush || savedIn.isSome || rewindProposalIn.isSome) then
-              let (gp, po1) := combineOuterContinuations g false curAfter? popOuterAfterFlush
-              (gp, savedIn, po1, departedIn, rewindProposalIn, none)
-            else
-              (g, savedIn, popOuterAfterFlush, departedIn, rewindProposalIn, curAfter?)
-        g := g1
-        let newHead? : Option PendingReplacement :=
-          if savedM.isSome || poM || !depM.isEmpty || rwM.isSome ||
-              g.players.any (fun r => r.lost && !r.leftTheGame) then
-            some (.leavePlayersWhoLost savedM poM depM rwM)
-          else
-            some .checkSBA
-        let newAfter? := seqOptPending newHead? remTail?
-        let newPr :=
-          match newAfter? with
-          | some after => .seq throughClose after
-          | none => throughClose
-        g := g.change (.pendingReplacement (some newPr))
-        return (g, savedM, poM, depM, rwM)
-    | none =>
-      if deferRestore then
-        match flushedPendingAfter?.bind peelLeadingSbaOrLeave? with
-        | some (.leavePlayersWhoLost s0 po0 d0 rw0, outerTail?) =>
-          let (gm, sm, pom, dm, rwm) :=
-            mergeLeaveArgs g s0 po0 d0 rw0 savedIn popOuterAfterFlush departedIn rewindProposalIn
-              (rest? := outerTail?)
-          return (gm, sm, pom, dm, rwm)
-        | some (.checkSBA, outerTail?) =>
-          let (gp, po1) := combineOuterContinuations g false outerTail? popOuterAfterFlush
-          return (gp, savedIn, po1, departedIn, rewindProposalIn)
-        | _ =>
-          let (gp, po1) := combineOuterContinuations g false flushedPendingAfter? popOuterAfterFlush
-          return (gp, savedIn, po1, departedIn, rewindProposalIn)
-      else
-        let (g1, savedM, poM, depM, rwM, remTail?) :=
-          match flushedPendingAfter?.bind peelLeadingSbaOrLeave? with
-          | some (.leavePlayersWhoLost s0 po0 d0 rw0, outerTail?) =>
-            if outerTail?.isSome &&
-                (po0 || popOuterAfterFlush || s0.isSome || savedIn.isSome || rw0.isSome || rewindProposalIn.isSome) then
-              let (gm, sm, pom, dm, rwm) :=
-                mergeLeaveArgs g s0 po0 d0 rw0 savedIn popOuterAfterFlush departedIn rewindProposalIn
-                  (rest? := outerTail?)
-              (gm, sm, pom, dm, rwm, none)
-            else
-              let (gm, sm, pom, dm, rwm) :=
-                mergeLeaveArgs g s0 po0 d0 rw0 savedIn popOuterAfterFlush departedIn rewindProposalIn
-              (gm, sm, pom, dm, rwm, outerTail?)
-          | some (.checkSBA, outerTail?) =>
-            if outerTail?.isSome && (popOuterAfterFlush || savedIn.isSome || rewindProposalIn.isSome) then
-              let (gp, po1) := combineOuterContinuations g false outerTail? popOuterAfterFlush
-              (gp, savedIn, po1, departedIn, rewindProposalIn, none)
-            else
-              (g, savedIn, popOuterAfterFlush, departedIn, rewindProposalIn, outerTail?)
-          | _ =>
-            if flushedPendingAfter?.isSome && (popOuterAfterFlush || savedIn.isSome || rewindProposalIn.isSome) then
-              let (gp, po1) := combineOuterContinuations g false flushedPendingAfter? popOuterAfterFlush
-              (gp, savedIn, po1, departedIn, rewindProposalIn, none)
-            else
-              (g, savedIn, popOuterAfterFlush, departedIn, rewindProposalIn, flushedPendingAfter?)
-        g := g1
-        let newHead? : Option PendingReplacement :=
-          if savedM.isSome || poM || !depM.isEmpty || rwM.isSome ||
-              g.players.any (fun r => r.lost && !r.leftTheGame) then
-            some (.leavePlayersWhoLost savedM poM depM rwM)
-          else
-            some .checkSBA
-        if let some suf := seqOptPending newHead? remTail? then
-          g := g.chainPendingReplacement suf
-        return (g, savedM, poM, depM, rwM)
+/-- Perform a single simultaneous CR 704.5 state-based action pass inside a
+batch without chaining `.sbaFixpoint` or running `leavePlayersWhoLostCore`.
+Returns `(g, didAnyAction)`. -/
+def runSingleSbaPass (g : Game) : Game × Bool :=
+  if g.over || g.sbaPaused then (g, false)
   else
-    let pushedAfter? : Option PendingReplacement :=
-      if popOuterAfterFlush then g.outerPendingReplacements.back? else none
-    if pushedAfter?.isSome then
-      g := g.change .popOuterPendingReplacement
-    if deferRestore then
-      match pushedAfter?.bind peelLeadingSbaOrLeave? with
-      | some (.leavePlayersWhoLost s0 po0 d0 rw0, outerTail?) =>
-        let (gm, sm, pom, dm, rwm) :=
-          mergeLeaveArgs g s0 po0 d0 rw0 savedIn false departedIn rewindProposalIn
-            (rest? := outerTail?)
-        return (gm, sm, pom, dm, rwm)
-      | some (.checkSBA, outerTail?) =>
-        let (gp, po1) := combineOuterContinuations g false outerTail? false
-        return (gp, savedIn, po1, departedIn, rewindProposalIn)
-      | _ =>
-        let (gp, po1) := combineOuterContinuations g false pushedAfter? false
-        return (gp, savedIn, po1, departedIn, rewindProposalIn)
-    else
-      let (g1, savedM, poM, depM, rwM, remTail?) :=
-        match pushedAfter?.bind peelLeadingSbaOrLeave? with
-        | some (.leavePlayersWhoLost s0 po0 d0 rw0, outerTail?) =>
-          if outerTail?.isSome &&
-              (po0 || popOuterAfterFlush || s0.isSome || savedIn.isSome || rw0.isSome || rewindProposalIn.isSome) then
-            let (gm, sm, pom, dm, rwm) :=
-              mergeLeaveArgs g s0 po0 d0 rw0 savedIn false departedIn rewindProposalIn
-                (rest? := outerTail?)
-            (gm, sm, pom, dm, rwm, none)
-          else
-            let (gm, sm, pom, dm, rwm) :=
-              mergeLeaveArgs g s0 po0 d0 rw0 savedIn false departedIn rewindProposalIn
-            (gm, sm, pom, dm, rwm, outerTail?)
-        | some (.checkSBA, outerTail?) =>
-          if outerTail?.isSome && (popOuterAfterFlush || savedIn.isSome || rewindProposalIn.isSome) then
-            let (gp, po1) := combineOuterContinuations g false outerTail? false
-            (gp, savedIn, po1, departedIn, rewindProposalIn, none)
-          else
-            (g, savedIn, false, departedIn, rewindProposalIn, outerTail?)
-        | _ =>
-          if pushedAfter?.isSome && (popOuterAfterFlush || savedIn.isSome || rewindProposalIn.isSome) then
-            let (gp, po1) := combineOuterContinuations g false pushedAfter? false
-            (gp, savedIn, po1, departedIn, rewindProposalIn, none)
-          else
-            (g, savedIn, false, departedIn, rewindProposalIn, pushedAfter?)
-      g := g1
-      match curBid?.bind (fun curBid => g.pendingReplacement.bind (splitAfterCloseBatchFor? curBid)) with
-      | some (throughClose, innerAfter?) =>
-        let (g', poM, remTail?) :=
-          if poM && innerAfter?.isSome then
-            let o0? := g.outerPendingReplacements.back?
-            let g0 := if o0?.isSome then g.change .popOuterPendingReplacement else g
-            (g0, false, seqOptPending o0? remTail?)
-          else
-            (g, poM, remTail?)
-        g := g'
-        let newHead? : Option PendingReplacement :=
-          if savedM.isSome || poM || !depM.isEmpty || rwM.isSome ||
-              g.players.any (fun r => r.lost && !r.leftTheGame) then
-            some (.leavePlayersWhoLost savedM poM depM rwM)
-          else
-            some .checkSBA
-        let newAfter? := seqOptPending newHead? (seqOptPending innerAfter? remTail?)
-        let newPr :=
-          match newAfter? with
-          | some after => .seq throughClose after
-          | none => throughClose
-        g := g.change (.pendingReplacement (some newPr))
-        return (g, savedM, poM, depM, rwM)
-      | none =>
-        let newHead? : Option PendingReplacement :=
-          if savedM.isSome || poM || !depM.isEmpty || rwM.isSome ||
-              g.players.any (fun r => r.lost && !r.leftTheGame) then
-            some (.leavePlayersWhoLost savedM poM depM rwM)
-          else
-            some .checkSBA
-        if let some suf := seqOptPending newHead? remTail? then
-          g := g.chainPendingReplacement suf
-        return (g, savedM, poM, depM, rwM)
-
-partial def checkSBACounted (g : Game)
-    (savedIn : Option Pending := none) (popOuterIn : Bool := false)
-    (departedIn : Array PlayerId := #[])
-    (rewindProposalIn : Option Bool := none)
-    (deferRestore : Bool := false)
-    (fromLeavesLoop : Bool := false) : Game × Bool :=
-  let chainSbaPauseTail (g0 : Game) (saved? : Option Pending) (popOuter : Bool)
-      (departed : Array PlayerId) (rewindProposal : Option Bool)
-      (forceLeave : Bool := false) : Game :=
-    if deferRestore then g0
-    else if forceLeave || saved?.isSome || popOuter || !departed.isEmpty ||
-        rewindProposal.isSome || g0.players.any (fun r => r.lost && !r.leftTheGame) then
-      chainOrMergeLeave g0 saved? popOuter departed rewindProposal
-    else
-      chainOrMergeSba g0
-  if g.over then (g, false)
-  else
-    -- Waiting for a legend-rule choice: do not apply further SBAs until
-    -- the player keeps one copy (CR 704.5j). Narrow or drop a stale prompt
-    -- before `g.sbaPaused` returns `(g, false)` or `withBatchReturn` opens a batch.
-    let (g, returnEarly, clearedInvalidLegend) := g.normalizePendingLegendChoice
-    if returnEarly || g.sbaPaused then (g, false)
-    else
-    let savedForFlush := if clearedInvalidLegend then none else savedIn
-    let shouldFlush :=
-      !(rewindProposalIn.isSome && g.isPreProposalCheckpointBatch) &&
-        (clearedInvalidLegend ||
-          (!g.sbaPaused && g.pending == .none && g.currentBatch.isSome &&
-            g.openBatchAwaitedPausePrompt &&
-            savedForFlush.all g.batchPausePromptGoneOrInvalid))
-    let flushedBid? : Option BatchId :=
-      if shouldFlush then g.currentBatch.map Prod.fst else none
-    let flushedFromPending : Bool :=
-      flushedBid?.any (fun bid => (g.pendingReplacement.bind (splitAfterCloseBatchFor? bid)).isSome)
-    let flushedPendingAfter? : Option PendingReplacement :=
-      flushedBid?.bind (fun bid => (g.pendingReplacement.bind (splitAfterCloseBatchFor? bid)).bind Prod.snd)
-    let (g, popOuterIn) :=
-      if shouldFlush then
-        g.flushDismissedPausedBatch savedForFlush popOuterIn
-          (hasDeferredRewind := rewindProposalIn.isSome)
-          (chainAfterOnRepause := false)
-      else (g, popOuterIn)
-    if g.over then (g, true)
-    else if flushedBid?.isSome && g.sbaPaused then
-      let (g, _, _, _, _) :=
-        rewriteRepausedPostCloseBatch g (g.currentBatch.map Prod.fst) flushedFromPending
-          savedIn popOuterIn departedIn rewindProposalIn deferRestore
-          (flushedPendingAfter? := flushedPendingAfter?)
-      (g, true)
-    else
-    match g.pending with
-    | .chooseReplacement .. | .chooseLegend .. =>
-      (chainSbaPauseTail g savedIn popOuterIn departedIn rewindProposalIn, true)
-    | _ =>
-    let (g, savedIn, popOuterIn, departedIn, rewindProposalIn, outerAfter?, peeledLeave, peeledSba) :
-        Game × Option Pending × Bool × Array PlayerId × Option Bool ×
-          Option PendingReplacement × Bool × Bool :=
-      if shouldFlush && !deferRestore && g.currentBatch.isNone then
-        match g.pendingReplacement with
-        | some pr =>
-          let g1 := g.change (.pendingReplacement none)
-          match peelLeadingSbaOrLeave? pr with
-          | some (.leavePlayersWhoLost s0 po0 d0 rw0, rest?) =>
-            if rest?.isSome &&
-                (po0 || popOuterIn || s0.isSome || savedIn.isSome || rw0.isSome || rewindProposalIn.isSome) then
-              let (gm, sm, pom, dm, rwm) :=
-                mergeLeaveArgs g1 s0 po0 d0 rw0 savedIn popOuterIn departedIn rewindProposalIn
-                  (rest? := rest?)
-              (gm, sm, pom, dm, rwm, none, true, false)
-            else
-              let (gm, sm, pom, dm, rwm) :=
-                mergeLeaveArgs g1 s0 po0 d0 rw0 savedIn popOuterIn departedIn rewindProposalIn
-              (gm, sm, pom, dm, rwm, rest?, true, false)
-          | some (.checkSBA, rest?) =>
-            if rest?.isSome && (popOuterIn || savedIn.isSome || rewindProposalIn.isSome) then
-              let (g2, po1) := combineOuterContinuations g1 false rest? popOuterIn
-              (g2, savedIn, po1, departedIn, rewindProposalIn, none, false, true)
-            else
-              (g1, savedIn, popOuterIn, departedIn, rewindProposalIn, rest?, false, true)
-          | _ =>
-            if popOuterIn || savedIn.isSome || rewindProposalIn.isSome then
-              let (g2, po1) := combineOuterContinuations g1 false (some pr) popOuterIn
-              (g2, savedIn, po1, departedIn, rewindProposalIn, none, false, false)
-            else
-              (g1, savedIn, popOuterIn, departedIn, rewindProposalIn, some pr, false, false)
-        | none =>
-          if popOuterIn then
-            match g.outerPendingReplacements.back?.bind peelLeadingSbaOrLeave? with
-            | some (.leavePlayersWhoLost s0 po0 d0 rw0, rest?) =>
-              let g1 := g.change .popOuterPendingReplacement
-              let (gm, sm, pom, dm, rwm) :=
-                mergeLeaveArgs g1 s0 po0 d0 rw0 savedIn false departedIn rewindProposalIn
-                  (rest? := rest?)
-              (gm, sm, pom, dm, rwm, none, true, false)
-            | some (.checkSBA, rest?) =>
-              let g1 := g.change .popOuterPendingReplacement
-              let (g2, po1) := combineOuterContinuations g1 false rest? false
-              (g2, savedIn, po1, departedIn, rewindProposalIn, none, false, true)
-            | _ =>
-              (g, savedIn, popOuterIn, departedIn, rewindProposalIn, none, false, false)
-          else
-            (g, savedIn, popOuterIn, departedIn, rewindProposalIn, none, false, false)
-      else
-        (g, savedIn, popOuterIn, departedIn, rewindProposalIn, none, false, false)
     let (g, (changed, _paused)) := g.withBatchReturn none fun g => Id.run do
       let mut g := g
       let mut changed := false
@@ -1067,278 +600,186 @@ partial def checkSBACounted (g : Game)
       return g.finishSbaSweep victims preBf (.counterAnnihilation 0) pwMoves sagaMoves tokensOutsideBf
         copiesOutside illegalAuras illegalEquips illegalCreatureAtts legendGroups
         (changedIn := changed)
-    let (g, didOut) :=
-      match g.pending with
-      | .chooseReplacement .. | .chooseLegend .. =>
-        let g := chainSbaPauseTail g savedIn popOuterIn departedIn rewindProposalIn
-          (forceLeave := peeledLeave)
-        (g, true)
-      | _ =>
-        let g :=
-          if !g.over && !deferRestore then
-            if ((peeledLeave || peeledSba) &&
-                  (savedIn.isSome || popOuterIn || !departedIn.isEmpty || rewindProposalIn.isSome ||
-                    g.players.any (fun r => r.lost && !r.leftTheGame))) ||
-                (!fromLeavesLoop &&
-                  (savedIn.isSome || popOuterIn || !departedIn.isEmpty || rewindProposalIn.isSome ||
-                    ((shouldFlush && g.currentBatch.isNone) &&
-                      g.players.any (fun r => r.lost && !r.leftTheGame)))) then
-              chainOrMergeLeave g savedIn popOuterIn departedIn rewindProposalIn
-            else if (peeledLeave || peeledSba) && changed then
-              chainOrMergeSba g
-            else g
-          else g
-        (g, changed || clearedInvalidLegend)
-    let g :=
-      match outerAfter? with
-      | some outer => g.chainPendingReplacement outer
-      | none => g
-    (g, didOut)
+    (g, changed || g.sbaPaused)
 
-/-- Core of `checkSBACountedWithLeaves`: repeats `checkSBACounted` and
-`leavePlayersWhoLostCore` until neither performs an action or the game ends /
-pauses on a pending choice, returning the updated `(g, didSba, saved?, popOuter,
-departed, rewindProposal)` tuple. When `deferRestore` is `true`, suppresses
-internal `.leavePlayersWhoLost` / `.checkSBA` chaining on pause and skips
-`restoreSavedPostLeave` at fixpoint completion so callers such as
-`finishConcedePriority` own post-SBA restoration (CR 104.5 / 704.3 / 800.4a). -/
-partial def checkSBACountedWithLeavesCore (g : Game)
-    (savedIn : Option Pending := none) (popOuterIn : Bool := false)
-    (departedIn : Array PlayerId := #[])
-    (rewindProposalIn : Option Bool := none)
-    (deferRestore : Bool := false)
-    (outerAfterIn? : Option PendingReplacement := none) :
-    Game × Bool × Option Pending × Bool × Array PlayerId × Option Bool :=
-  let rec contHasSbaOrLeave : PendingReplacement → Bool
-    | .checkSBA | .leavePlayersWhoLost .. => true
-    | .seq a b => contHasSbaOrLeave a || contHasSbaOrLeave b
-    | _ => false
-  if g.over then (g, false, none, false, departedIn, none)
+private def chainSbaFixpoint (g : Game) (st : SbaFixpointState) : Game :=
+  match g.currentBatch with
+  | some (curBid, _) =>
+    match g.indexBelowCloseBatch? curBid with
+    | some cbIdx =>
+      let idx :=
+        match g.taskInsertBase with
+        | some b => min cbIdx b
+        | none => cbIdx
+      let g' := g.change (.insertTask idx (.sbaFixpoint st))
+      match g.taskInsertBase with
+      | some b => if idx == b then { g' with taskInsertBase := some (b + 1) } else g'
+      | none => g'
+    | none => g.chainTask (.sbaFixpoint st)
+  | none => g.chainTask (.sbaFixpoint st)
+
+private def popSubsumedBareSbaFixpoint (g : Game) (hadOpenBatch : Bool) : Game :=
+  if hadOpenBatch && g.currentBatch.isNone && !g.sbaPaused && g.pending == .none then
+    match g.tasks.back? with
+    | some (.sbaFixpoint st') =>
+      if st'.savedPending.isNone && st'.departed.isEmpty && !st'.rewindProposal && !st'.forCleanup then
+        g.change .popTask
+      else g
+    | _ => g
+  else g
+
+/-- Run the idempotent CR 704.3 / 800.4a SBA + player-departure fixpoint
+synchronously until it ends the game, pauses on a pending choice, or reaches
+fixpoint. Does NOT push `.sbaFixpoint` on pause and does NOT call
+`restoreSavedPostLeave` at fixpoint — callers (`stepSbaFixpoint`,
+`stepConcedeTail`, `checkSBACountedWithLeaves`) decide what frame to chain on
+pause and how to finish at fixpoint. Returns `(g, stOut, reachedFixpoint)`. -/
+partial def runSbaFixpointCore (g : Game) (st : SbaFixpointState) :
+    Game × SbaFixpointState × Bool :=
+  if g.over then (g, st, true)
   else
-  let (g, popOuterIn, outerAfterIn?) :=
-    if outerAfterIn?.isSome && (deferRestore || savedIn.isSome || popOuterIn || rewindProposalIn.isSome) then
-      let (gf, pof) := combineOuterContinuations g popOuterIn outerAfterIn? false
-      (gf, pof, none)
+    let (g, returnEarly, clearedInvalidLegend) := g.normalizePendingLegendChoice
+    let st := { st with didSba := st.didSba || clearedInvalidLegend }
+    if returnEarly || g.sbaPaused then
+      (g, st, false)
     else
-      (g, popOuterIn, outerAfterIn?)
-  let (g, _, clearedInvalidLegend) := g.normalizePendingLegendChoice
-  let entryPaused := g.sbaPaused
-  let savedForFlush := if clearedInvalidLegend then none else savedIn
-  let shouldFlush :=
-    !(rewindProposalIn.isSome && g.isPreProposalCheckpointBatch) &&
-      (clearedInvalidLegend ||
-        (!g.sbaPaused && g.pending == .none && g.currentBatch.isSome &&
-          g.openBatchAwaitedPausePrompt &&
-          savedForFlush.all g.batchPausePromptGoneOrInvalid))
-  let flushedBid? : Option BatchId :=
-    if shouldFlush then g.currentBatch.map Prod.fst else none
-  let flushedFromPending : Bool :=
-    flushedBid?.any (fun bid => (g.pendingReplacement.bind (splitAfterCloseBatchFor? bid)).isSome)
-  let flushedPendingAfter? : Option PendingReplacement :=
-    flushedBid?.bind (fun bid => (g.pendingReplacement.bind (splitAfterCloseBatchFor? bid)).bind Prod.snd)
-  let (g, popOuterIn) :=
-    if shouldFlush then
-      g.flushDismissedPausedBatch savedForFlush popOuterIn
-        (hasDeferredRewind := rewindProposalIn.isSome)
-        (chainAfterOnRepause := false)
-    else (g, popOuterIn)
-  if g.over then (g, shouldFlush, none, false, departedIn, none)
-  else if flushedBid?.isSome && g.sbaPaused then
-    let (g, savedM, poM, depM, rwM) :=
-      rewriteRepausedPostCloseBatch g (g.currentBatch.map Prod.fst) flushedFromPending
-        savedIn popOuterIn departedIn rewindProposalIn deferRestore
-        (flushedPendingAfter? := flushedPendingAfter?)
-    let (g, poM) :=
-      match outerAfterIn? with
-      | some oa =>
-        if deferRestore || savedM.isSome || poM || !depM.isEmpty || rwM.isSome ||
-            g.players.any (fun r => r.lost && !r.leftTheGame) then
-          let (g1, po1) := combineOuterContinuations g poM (some oa) false
-          let g2 :=
-            if !deferRestore && po1 && !poM then
-              chainOrMergeLeave g1 savedM po1 depM rwM
-            else g1
-          (g2, po1)
-        else
-          (g.chainPendingReplacement oa, poM)
-      | none => (g, poM)
-    (g, true, savedM, poM, depM, rwM)
-  else
-  let (g, savedIn, popOuterIn, departedIn, rewindProposalIn, outerAfter?) :
-      Game × Option Pending × Bool × Array PlayerId × Option Bool × Option PendingReplacement :=
-    if shouldFlush && !g.over && !g.sbaPaused && g.currentBatch.isNone then
-      match g.pendingReplacement.bind peelLeadingSbaOrLeave? with
-      | some (.leavePlayersWhoLost s0 po0 d0 rw0, rest?) =>
-        let g1 := g.change (.pendingReplacement none)
-        let fullRest? := seqOptPending rest? outerAfterIn?
-        if fullRest?.isSome &&
-            (deferRestore || po0 || popOuterIn || s0.isSome || savedIn.isSome || rw0.isSome || rewindProposalIn.isSome) then
-          let (gm, sm, pom, dm, rwm) :=
-            mergeLeaveArgs g1 s0 po0 d0 rw0 savedIn popOuterIn departedIn rewindProposalIn
-              (rest? := fullRest?)
-          (gm, sm, pom, dm, rwm, none)
-        else
-          let (gm, sm, pom, dm, rwm) :=
-            mergeLeaveArgs g1 s0 po0 d0 rw0 savedIn popOuterIn departedIn rewindProposalIn
-          (gm, sm, pom, dm, rwm, fullRest?)
-      | some (.checkSBA, rest?) =>
-        let g1 := g.change (.pendingReplacement none)
-        let fullRest? := seqOptPending rest? outerAfterIn?
-        if fullRest?.isSome && (deferRestore || popOuterIn || savedIn.isSome || rewindProposalIn.isSome) then
-          let (g2, po1) := combineOuterContinuations g1 false fullRest? popOuterIn
-          (g2, savedIn, po1, departedIn, rewindProposalIn, none)
-        else
-          (g1, savedIn, popOuterIn, departedIn, rewindProposalIn, fullRest?)
-      | _ =>
-        match g.pendingReplacement with
-        | some pr =>
-          let g1 := g.change (.pendingReplacement none)
-          let fullPr := match outerAfterIn? with | some oa => .seq pr oa | none => pr
-          if deferRestore || popOuterIn || savedIn.isSome || rewindProposalIn.isSome then
-            let (g2, po1) := combineOuterContinuations g1 false (some fullPr) popOuterIn
-            (g2, savedIn, po1, departedIn, rewindProposalIn, none)
-          else
-            (g1, savedIn, popOuterIn, departedIn, rewindProposalIn, some fullPr)
-        | none =>
-          if popOuterIn then
-            match g.outerPendingReplacements.back?.bind peelLeadingSbaOrLeave? with
-            | some (.leavePlayersWhoLost s0 po0 d0 rw0, rest?) =>
-              let g1 := g.change .popOuterPendingReplacement
-              let fullRest? := seqOptPending rest? outerAfterIn?
-              let (gm, sm, pom, dm, rwm) :=
-                mergeLeaveArgs g1 s0 po0 d0 rw0 savedIn false departedIn rewindProposalIn
-                  (rest? := fullRest?)
-              (gm, sm, pom, dm, rwm, none)
-            | some (.checkSBA, rest?) =>
-              let g1 := g.change .popOuterPendingReplacement
-              let fullRest? := seqOptPending rest? outerAfterIn?
-              let (g2, po1) := combineOuterContinuations g1 false fullRest? false
-              (g2, savedIn, po1, departedIn, rewindProposalIn, none)
-            | _ =>
-              if outerAfterIn?.isSome then
-                let (g2, po1) := combineOuterContinuations g popOuterIn outerAfterIn? false
-                (g2, savedIn, po1, departedIn, rewindProposalIn, none)
-              else
-                (g, savedIn, popOuterIn, departedIn, rewindProposalIn, none)
-          else
-            (g, savedIn, popOuterIn, departedIn, rewindProposalIn, outerAfterIn?)
-    else
-      if outerAfterIn?.isSome && (deferRestore || popOuterIn || savedIn.isSome || rewindProposalIn.isSome) then
-        let (g2, po1) := combineOuterContinuations g popOuterIn outerAfterIn? false
-        (g2, savedIn, po1, departedIn, rewindProposalIn, none)
-      else
-        (g, savedIn, popOuterIn, departedIn, rewindProposalIn, outerAfterIn?)
-  let (reenterAfterRewind?, outerAfter?) :
-      Option (Game × Bool × Option Pending × Bool × Array PlayerId × Option Bool) ×
-        Option PendingReplacement :=
-    match rewindProposalIn with
-    | some hadPreBodyCont =>
-      if !g.over && !g.sbaPaused && (g.currentBatch.isNone || g.isPreProposalCheckpointBatch) then
-        let (gFolded, poFolded) :=
-          if outerAfter?.isSome then combineOuterContinuations g popOuterIn outerAfter? false
-          else (g, popOuterIn)
-        let (g', s', po') := gFolded.applyDeferredProposalRewind savedIn poFolded departedIn hadPreBodyCont
-        let (g'', didMore, savedOut, poOut, depOut, rwOut) :=
-          g'.checkSBACountedWithLeavesCore s' po' departedIn none (deferRestore := deferRestore)
-        (some (g'', clearedInvalidLegend || didMore, savedOut, poOut, depOut, rwOut), none)
-      else (none, outerAfter?)
-    | none => (none, outerAfter?)
-  let (gOut, didOut, sOut, poOut, depOut, rwOut, outerAfter?) :
-      Game × Bool × Option Pending × Bool × Array PlayerId × Option Bool × Option PendingReplacement :=
-    if let some (gR, dR, sR, pR, depR, rwR) := reenterAfterRewind? then
-      (gR, dR, sR, pR, depR, rwR, outerAfter?)
-    else
-      let wasPaused := g.sbaPaused
-      let hasPendingLosers :=
-        !g.over && !wasPaused && g.players.any (fun r => r.lost && !r.leftTheGame)
-      let skipForOpenResolvingBatch :=
-        g.currentBatch.isSome && !wasPaused && !g.openBatchAwaitedPausePrompt
-      let (g, didSba) :=
-        if hasPendingLosers || skipForOpenResolvingBatch then (g, false)
-        else
-          g.checkSBACounted savedIn popOuterIn departedIn rewindProposalIn
-            (deferRestore := deferRestore) (fromLeavesLoop := true)
-      let didAny := didSba || clearedInvalidLegend
-      if g.over then (g, didAny, none, false, departedIn, none, none)
-      else if wasPaused && (savedIn.isSome || popOuterIn || !departedIn.isEmpty || rewindProposalIn.isSome) then
-        let (g, popOuterIn, outerAfter?) :=
-          if outerAfter?.isSome then
-            let (gf, pof) := combineOuterContinuations g popOuterIn outerAfter? false
-            (gf, pof, none)
-          else (g, popOuterIn, outerAfter?)
-        let g :=
-          if deferRestore then g
-          else chainOrMergeLeave g savedIn popOuterIn departedIn rewindProposalIn
-        (g, didAny, savedIn, popOuterIn, departedIn, rewindProposalIn, outerAfter?)
+      let flushSaved? := if clearedInvalidLegend then none else st.savedPending
+      let prevBatch := g.currentBatch
+      let prevEvSize := g.events.size
+      let g := g.flushDismissedPausedBatch flushSaved? (hasDeferredRewind := st.rewindProposal)
+      let g := popSubsumedBareSbaFixpoint g prevBatch.isSome
+      let didFlush := g.currentBatch != prevBatch || g.events.size != prevEvSize
+      let st := { st with didSba := st.didSba || didFlush }
+      if g.over then (g, st, true)
+      else if g.sbaPaused then (g, st, false)
+      else if st.rewindProposal &&
+          (g.currentBatch.isNone || g.isPreProposalCheckpointBatch) then
+        let (g', s') := g.applyDeferredProposalRewind st.savedPending st.departed
+        let st' := { st with savedPending := s', rewindProposal := false }
+        if g'.over then (g', st', true)
+        else if g'.sbaPaused then (g', st', false)
+        else g'.runSbaFixpointCore st'
       else if g.pending != .none then
-        let g :=
-          if !entryPaused && wasPaused && !deferRestore &&
-              !(savedIn.isSome || popOuterIn || !departedIn.isEmpty || rewindProposalIn.isSome) then
-            chainOrMergeSba g
-          else if !wasPaused && !deferRestore && g.sbaPaused && g.pendingReplacement.any contHasSbaOrLeave then
-            chainOrMergeSba g
-          else g
-        (g, didAny, savedIn, popOuterIn, departedIn, rewindProposalIn, outerAfter?)
+        let moreWork := st.savedPending.isSome || st.rewindProposal || st.forCleanup ||
+          g.players.any (fun r => r.lost && !r.leftTheGame)
+        (g, st, !moreWork)
       else
-        let leftBefore := (g.players.filter (·.leftTheGame)).size
-        let (g, saved?, popOuter, departed, rewindProposal) :=
-          g.leavePlayersWhoLostCore savedIn popOuterIn departedIn rewindProposalIn
-            (flushDismissed := false)
-        let anyLeft := (g.players.filter (·.leftTheGame)).size > leftBefore
-        if g.over then (g, didAny || anyLeft, none, false, departed, none, none)
-        else
-        let needFoldOuter :=
-          outerAfter?.isSome &&
-            (deferRestore || saved?.isSome || popOuter || rewindProposal.isSome ||
-              (g.sbaPaused &&
-                (g.players.any (fun r => r.lost && !r.leftTheGame) || !departed.isEmpty)))
-        let (g, popOuter, outerAfter?) :=
-          if needFoldOuter then
-            let (gf, pof) := combineOuterContinuations g popOuter outerAfter? false
-            (gf, pof, none)
-          else
-            (g, popOuter, outerAfter?)
-        if g.sbaPaused then
-          let g :=
-            if deferRestore then g
-            else if g.players.any (fun r => r.lost && !r.leftTheGame) || saved?.isSome || popOuter ||
-                !departed.isEmpty || rewindProposal.isSome then
-              chainOrMergeLeave g saved? popOuter departed rewindProposal
-            else
-              chainOrMergeSba g
-          (g, true, saved?, popOuter, departed, rewindProposal, outerAfter?)
+        let hasPendingLosers := g.players.any (fun r => r.lost && !r.leftTheGame)
+        let skipForOpenResolvingBatch :=
+          g.currentBatch.isSome && !g.openBatchAwaitedPausePrompt
+        let (g, didSba) :=
+          if hasPendingLosers || skipForOpenResolvingBatch then (g, false)
+          else g.runSingleSbaPass
+        let st := { st with didSba := st.didSba || didSba }
+        if g.over then (g, st, true)
+        else if g.sbaPaused then (g, st, false)
         else if g.pending != .none then
-          (g, didAny || anyLeft, saved?, popOuter, departed, rewindProposal, outerAfter?)
-        else if didSba || anyLeft || hasPendingLosers then
-          let (g', didMore, saved'?, popOuter', departed', rewindProposal') :=
-            g.checkSBACountedWithLeavesCore saved? popOuter departed rewindProposal
-              (deferRestore := deferRestore) (outerAfterIn? := outerAfter?)
-          (g', didAny || anyLeft || didMore, saved'?, popOuter', departed', rewindProposal', none)
-        else if deferRestore then
-          (g, didAny, saved?, popOuter, departed, rewindProposal, outerAfter?)
+          let moreWork := st.savedPending.isSome || st.rewindProposal || st.forCleanup ||
+            g.players.any (fun r => r.lost && !r.leftTheGame)
+          (g, st, !moreWork)
         else
-          (g.restoreSavedPostLeave saved? popOuter
-             (departed := departed) (rewindProposal := rewindProposal),
-           didAny, none, false, departed, none, outerAfter?)
-  let gOut :=
-    if gOut.over then gOut
-    else
-      match outerAfter? with
-      | some outer => gOut.chainPendingReplacement outer
-      | none => gOut
-  (gOut, didOut, sOut, poOut, depOut, rwOut)
+          let leftBefore := (g.players.filter (·.leftTheGame)).size
+          let (g, saved?, departed, rewindProposal) :=
+            g.leavePlayersWhoLostCore st.savedPending st.departed st.rewindProposal
+              (flushDismissed := false)
+          let anyLeft := (g.players.filter (·.leftTheGame)).size > leftBefore
+          let st := { st with
+            didSba := st.didSba || anyLeft
+            savedPending := saved?
+            departed := departed
+            rewindProposal := rewindProposal }
+          let g := if anyLeft && !departed.isEmpty then g.appendDepartedManyToTasks departed else g
+          if g.over then (g, st, true)
+          else if g.sbaPaused then (g, st, false)
+          else if g.pending != .none then
+            let moreWork := st.savedPending.isSome || st.rewindProposal || st.forCleanup ||
+              g.players.any (fun r => r.lost && !r.leftTheGame)
+            (g, st, !moreWork)
+          else if didSba || anyLeft || hasPendingLosers then
+            g.runSbaFixpointCore st
+          else
+            (g, st, true)
 
-/-- Repeat `checkSBACounted` and `leavePlayersWhoLostCore` until neither performs
-an action or the game ends / pauses on a pending choice, restoring any deferred
-saved pending decision once at the end of the fixpoint (CR 704.3 / 800.4a). -/
+/-- Trampoline step for `TaskFrame.sbaFixpoint` (CR 704.3 / 800.4a / 514.3a). -/
+def stepSbaFixpoint (g : Game) (st : SbaFixpointState) : Game :=
+  let (g, stOut, done) := g.runSbaFixpointCore st
+  if g.over then g
+  else if !done then
+    g.chainSbaFixpoint stOut
+  else
+    let g :=
+      if stOut.forCleanup then
+        g.chainTask (.driver (.turnStep (.postSbaCleanup stOut.didSba)))
+      else g
+    if stOut.deferRestore then g
+    else
+      g.restoreSavedPostLeave stOut.savedPending
+        (departed := stOut.departed) (rewindProposal := stOut.rewindProposal)
+
+/-- Repeat `runSingleSbaPass` and `leavePlayersWhoLostCore` until neither
+performs an action or the game ends / pauses on a pending choice, chaining
+`TaskFrame.sbaFixpoint` on pause and restoring any deferred saved pending
+decision once at fixpoint (CR 704.3 / 800.4a). -/
 def checkSBACountedWithLeaves (g : Game)
-    (savedIn : Option Pending := none) (popOuterIn : Bool := false)
+    (savedIn : Option Pending := none)
     (departedIn : Array PlayerId := #[])
-    (rewindProposalIn : Option Bool := none) : Game × Bool × Array PlayerId :=
-  let (g, didSba, _, _, departed, _) :=
-    g.checkSBACountedWithLeavesCore savedIn popOuterIn departedIn rewindProposalIn
-      (deferRestore := false)
-  (g, didSba, departed)
+    (rewindProposalIn : Bool := false) : Game × Bool × Array PlayerId :=
+  if g.over then (g, false, departedIn)
+  else
+    let (g, returnEarly, clearedInvalidLegend) := g.normalizePendingLegendChoice
+    let hasDeferred := savedIn.isSome || !departedIn.isEmpty || rewindProposalIn
+    if returnEarly || g.sbaPaused then
+      if hasDeferred then
+        let g := g.chainSbaFixpoint {
+          didSba := clearedInvalidLegend
+          savedPending := savedIn
+          departed := departedIn
+          rewindProposal := rewindProposalIn }
+        (g, clearedInvalidLegend, departedIn)
+      else
+        (g, false, departedIn)
+    else
+      let (g, (stOut, done)) := g.withTaskScopeReturn fun g =>
+        let hadBatch := g.currentBatch.isSome
+        let g :=
+          if clearedInvalidLegend then
+            let g := g.flushDismissedPausedBatch none (hasDeferredRewind := rewindProposalIn)
+            popSubsumedBareSbaFixpoint g hadBatch
+          else g
+        let initSt : SbaFixpointState := {
+          didSba := clearedInvalidLegend
+          savedPending := savedIn
+          departed := departedIn
+          rewindProposal := rewindProposalIn }
+        let (g, stOut, done) :=
+          if g.over then (g, initSt, true)
+          else if g.sbaPaused then (g, initSt, false)
+          else g.runSbaFixpointCore initSt
+        let g :=
+          if !g.over && !done then g.chainSbaFixpoint stOut
+          else g
+        (g, (stOut, done))
+      if g.over || !done then (g, stOut.didSba, stOut.departed)
+      else
+        let g := g.restoreSavedPostLeave stOut.savedPending
+          (departed := stOut.departed) (rewindProposal := stOut.rewindProposal)
+        (g, stOut.didSba, stOut.departed)
+
+/-- Perform a single pass of state-based actions and return `(g, didAnyAction)` (CR 704.3).
+Use `checkSBACountedWithLeaves` / `checkSBA` for the full SBA + player-departure fixpoint. -/
+def checkSBACounted (g : Game) : Game × Bool :=
+  if g.over then (g, false)
+  else
+    let (g, returnEarly, clearedInvalidLegend) := g.normalizePendingLegendChoice
+    if returnEarly || g.sbaPaused then (g, clearedInvalidLegend)
+    else
+      let g :=
+        if clearedInvalidLegend then g.flushDismissedPausedBatch none false
+        else g
+      if g.over || g.sbaPaused then (g, clearedInvalidLegend)
+      else
+        let (g, didSba) := g.runSingleSbaPass
+        (g, didSba || clearedInvalidLegend)
 
 def checkSBA (g : Game) : Game :=
   (g.checkSBACountedWithLeaves).1

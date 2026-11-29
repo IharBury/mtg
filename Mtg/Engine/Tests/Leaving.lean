@@ -167,7 +167,7 @@ def unlessPaysLeaveAsked : Game :=
 
 #guard
   match unlessPaysLeaveAsked.pending with
-  | .payOrLetCounter p 3 _ => p == ⟨0⟩ && unlessPaysLeaveAsked.currentInterpWait?.isSome
+  | .payOrLetCounter p 3 _ => p == ⟨0⟩ && unlessPaysLeaveAsked.topInterp?.isSome
   | _ => false
 
 def unlessPaysLeftUnpaid : Game :=
@@ -191,7 +191,7 @@ def mayLeaveAsked : Game :=
 
 #guard
   match mayLeaveAsked.pending with
-  | .mayResolve p => p == ⟨0⟩ && mayLeaveAsked.currentInterpWait?.isSome
+  | .mayResolve p => p == ⟨0⟩ && mayLeaveAsked.topInterp?.isSome
   | _ => false
 
 def mayLeft : Game :=
@@ -203,7 +203,7 @@ def mayLeft : Game :=
   (mayLeft.player ⟨0⟩).leftTheGame &&
     (mayLeft.player ⟨0⟩).life == 20 &&
     mayLeft.pending == .none &&
-    mayLeft.currentInterpWait?.isNone &&
+    mayLeft.topInterp?.isNone &&
     !mayLeft.over
 
 -- Final discarder leaving during `chooseDiscardCard` clears `conniveSource`

@@ -1031,7 +1031,7 @@ inductive PutBattlefieldEntryLog where
   | entersTapped
 deriving DecidableEq, Repr, Inhabited, BEq
 
-/-- Deferred post-step continuation (`Decisions.runPostStep`) resumed after a CR 616.1
+/-- Deferred post-step continuation (`Continuations.runPostStep`) resumed after a CR 616.1
 `Pending.chooseReplacement` pause finishes. -/
 inductive PostStep where
   | putArtifactOntoBattlefield (p : PlayerId) (cardId : ObjectId) (hostId : Option ObjectId)
@@ -1049,8 +1049,6 @@ inductive PostStep where
       (cause : Option EventCause) (startEventIdx : Option Nat := none)
   | discardCleanupIds (p : PlayerId) (remainingIds : Array ObjectId)
       (justDiscarded : Option (ObjectId × PlayerId) := none)
-  | postSbaCleanup (sba : Bool)
-  | cleanupStepAfterDiscard
   | wheelDrawThenOfferNext (p : PlayerId) (cards : Nat) (rest : Array PlayerId := #[])
   | wheelOfferNext (cards : Nat) (rest : Array PlayerId) (accepted : Array PlayerId := #[])
   | wheelDrawsLoop (cards : Nat) (remainingPlayers : Array PlayerId)
@@ -1093,12 +1091,6 @@ inductive PostStep where
       (chosen : Array Nat)
   | resumeProposalCostAfterLeave (p : PlayerId) (savedP : Pending)
   | runAfterRandom (after : AfterRandom)
-  | endTurnAfterCleanupStepEnded
-  | startNextTurnAndBegin
-  | advanceAfterStepEnded
-  | recordUntapStepEnded
-  | beginStepAfterPhaseBegan (st : Step)
-  | beginStepBody (st : Step)
   | finishEndCombatPhase (remainingStackIds : Array ObjectId) (actor : PlayerId)
       (cause : EventCause) (sbaDone : Bool)
   | exileZemoBoastCards (p : PlayerId) (abilityId : ObjectId) (remainingIds : Array ObjectId)
@@ -1176,7 +1168,6 @@ inductive PostStep where
   | finishAbilityResolution (snap : EventObject) (controller : PlayerId)
       (sourceId : Option ObjectId) (sagaChapter : Option Nat)
       (ab? : Option TriggeredAbility) (alreadyResolved : Bool)
-  | untapStepAfterPhaseIn
   | returnToHandLoop (remainingIds : Array ObjectId) (cause : Option EventCause := none)
   | returnOwnedCreaturesLoop (p : PlayerId) (remainingIds : Array ObjectId)
       (cause : EventCause) (srcId : Option ObjectId) (returnedCount : Nat := 0)
@@ -1466,7 +1457,7 @@ deriving Repr, Inhabited, BEq
 
 /-- Pre-batch game state snapshot shared across `CoreGameState` (`Game` /
 `ProposalCheckpoint`), `EngineChange.pauseBatch`, and
-`PendingReplacement.restorePausedBatch` for CR 603.10 look-back triggers.
+`WorkStep.restorePausedBatch` for CR 603.10 look-back triggers.
 `startIdx?` records the `Game.events` index where the snapshot was captured so
 `EngineChange.pauseBatch` can reference that index without embedding board
 arrays in `Game.events`. -/
@@ -1479,9 +1470,9 @@ structure OpenBatchSnapshot where
   startIdx? : Option Nat := none
 deriving Inhabited, BEq
 
-/-- Non-`PendingReplacement` mutations to the top frame of `Game.continuations`
-that may be replayed inside a CR 734.1 kept checkpoint stream. -/
-inductive FrameFieldChange where
+/-- Mutations to the top frame of `Game.continuations`. Acyclic (independent of
+`TaskFrame` / `WorkStep`), so `ReplayableEngineChange` uses it directly. -/
+inductive ContinuationChange where
   | pendingDrawAfterScry (v : Option (PlayerId × Nat))
   | recentTokenIds (v : Array ObjectId)
   | pendingFreeCopies (v : Option (PlayerId × Array ObjectId × Nat × Nat))
@@ -1505,12 +1496,11 @@ inductive FrameFieldChange where
   | pendingResolvedEvent (v : Option (EventObject × PlayerId × EventCause))
   | stepEnv (v : Array (VarId × StepOutcome))
   | bindStepOutcome (v : VarId) (o : StepOutcome)
-  | interpWait? (v : Option InterpState)
 deriving Inhabited, BEq
 
 /-- Non-scaffolding `EngineChange` subset that can survive CR 734.1
-kept-stream filtering (never containing `PendingReplacement` or
-`ContinuationFrame`, keeping `PendingReplacement`..`GameEvent` acyclic). -/
+kept-stream filtering (never containing `TaskFrame` or `ContinuationFrame`,
+keeping `TaskFrame`..`GameEvent` strictly acyclic). -/
 inductive ReplayableEngineChange where
   | player (p : PlayerId) (c : PlayerChange)
   | addPlayer (pl : Player)
@@ -1521,9 +1511,8 @@ inductive ReplayableEngineChange where
   | pushStack (e : StackEntry)
   | popStack
   | stackEntry (objectId : ObjectId) (c : StackEntryChange)
-  | continuation (c : FrameFieldChange)
+  | continuation (c : ContinuationChange)
   | priority (v : PlayerId)
-  | pendingPriority (v : Option PlayerId)
   | pendingBlockerAssignments (v : Array CreatureCombatAssignment)
   | startingPlayer (v : PlayerId)
   | nextEffectId (v : Nat)
@@ -1548,7 +1537,7 @@ inductive ReplayableEngineChange where
 deriving Inhabited, BEq
 
 /-- A non-scaffolding `GameEvent` kept for CR 734.1–734.2 checkpoint replay.
-Defined independently of `PendingReplacement` so `PendingReplacement`..`GameEvent`
+Defined independently of `TaskFrame` so `TaskFrame`..`GameEvent`
 is strictly acyclic. -/
 inductive CheckpointReplayEvent where
   | rules (turn : Nat) (e : RulesEvent) (cause : EventCause) (batch : Option BatchId := none)
@@ -1568,10 +1557,121 @@ structure CheckpointReplayState where
   keptOrigNextEffs : Array Nat := #[]
 deriving Inhabited, BEq
 
-/-- Continuation stored while waiting for a player to answer `Pending.chooseReplacement`
-when multiple replacement or prevention effects compete in the same CR 616.1a–e tier. -/
-inductive PendingReplacement where
-  | seq (first rest : PendingReplacement)
+/-- Explicit state machine for CR 500 / 502 / 514 turn, phase, and step transitions,
+stepped uniformly by `TaskFrame.driver (.turnStep st)` on the trampoline so every
+stage pauses uniformly on `g.sbaPaused` / `g.pending != .none`. -/
+inductive TurnMachineState where
+  /-- Begin a player's turn: run CR 500.4 turn-start expiry prefix, then `.beginTurnAfterStartExpiry`. -/
+  | beginTurn
+  /-- Finish deferred turn-start protection/life-lock expiry, then begin `.untap` followed by `.upkeep`. -/
+  | beginTurnAfterStartExpiry
+  /-- Begin step `step` (clear checkpoints/pending/passes, record `phaseBegan` if phase start). -/
+  | beginStep (step : Step)
+  /-- Continue into `step` after step/phase-end replacement pauses (handles combat cleanup / extra combat log). -/
+  | beginStepCont (step : Step)
+  /-- Record `stepBegan step`, then enter `.beginStepBody step`. -/
+  | beginStepAfterPhaseBegan (step : Step)
+  /-- Execute turn-based actions and priority/prompt entry for `step`. -/
+  | beginStepBody (step : Step)
+  /-- Untap permanents during untap step after CR 502.1 phase-in completes. -/
+  | untapStepAfterPhaseIn
+  /-- Record `stepEnded .untap` after untap step permanents finish untapping. -/
+  | recordUntapStepEnded
+  /-- Run `clearEOT` after cleanup discard-to-max-hand-size completes (CR 514.2). -/
+  | cleanupAfterDiscard
+  /-- Run cleanup SBA fixpoint after `clearEOT` completes (CR 514.3). -/
+  | cleanupAfterClearEot
+  /-- Complete cleanup after cleanup SBA fixpoint finishes: grant priority (CR 514.3a) or end cleanup/turn. -/
+  | postSbaCleanup (sba : Bool)
+  /-- Record `phaseEnded .ending` and start next turn once `stepEnded .cleanup` completes. -/
+  | endTurnAfterCleanupStepEnded
+  /-- Advance to the next living player's turn (`runBeginTurn := true` enters `.beginTurn` afterward). -/
+  | startNextTurn (runBeginTurn : Bool := true)
+  /-- Resume departed-player skipped-turn expiry and `turnBegan` across pauses (CR 800.4k / 800.4m). -/
+  | continueStartNextTurn (nextP : PlayerId) (remainingDeparted : Array PlayerId)
+      (runBeginTurn : Bool := false) (alreadyExpired : Array PlayerId := #[])
+  /-- Advance from the current step after all living players pass with an empty stack (CR 500.2). -/
+  | advanceStep
+  /-- Record `phaseEnded` and enter the next step after `stepEnded` replacement pauses complete. -/
+  | advanceAfterStepEnded
+deriving Inhabited, BEq
+
+/-- State for the idempotent CR 704.3 / 800.4a SBA + player-departure fixpoint
+driver (`TaskFrame.sbaFixpoint`). -/
+structure SbaFixpointState where
+  /-- True if any SBA or player departure occurred in an earlier pass (CR 514.3a). -/
+  didSba : Bool := false
+  /-- Non-SBA pending decision saved across player departures until fixpoint completes. -/
+  savedPending : Option Pending := none
+  /-- Players who have departed during this fixpoint (for CR 800.4 redirection on restore). -/
+  departed : Array PlayerId := #[]
+  /-- Whether an aborted proposal rewind is deferred until open departure batches finish. -/
+  rewindProposal : Bool := false
+  /-- True when driving CR 514.3 cleanup SBAs (schedules `.postSbaCleanup didSba` at fixpoint). -/
+  forCleanup : Bool := false
+  /-- True when the caller (e.g. `.concedeTail`) owns restoring `savedPending` after fixpoint. -/
+  deferRestore : Bool := false
+deriving Inhabited, BEq
+
+/-- State for the CR 104.3a / 800.4a / 810.8a concession tail driver (`ControlDriver.concedeTail`). -/
+structure ConcedeTailState where
+  remaining : Array PlayerId := #[]
+  wasPregame : Bool := false
+  midResolutionOrBatch : Bool := false
+  wasIdlePriority : Bool := false
+  savedPriority : Option PlayerId := none
+  wasAssigningCombatDamage : Option Bool := none
+  savedPending : Option Pending := none
+  departed : Array PlayerId := #[]
+  rewindProposal : Bool := false
+  didSba : Bool := false
+deriving Inhabited, BEq
+
+/-- Proposal owner metadata stored on a delimited CR 734.1 `.proposalScope` frame. -/
+inductive ProposalCompleteStep where
+  /-- Casting a spell from priority (`grantPriority := true`) or during resolution (`grantPriority := false`). -/
+  | spell (grantPriority : Bool := true)
+  /-- Activating a non-mana ability (CR 602.2). -/
+  | activatedAbility
+  /-- Turning a face-down permanent face up (CR 116.2b / 702.37e). -/
+  | turnFaceUp
+  /-- Activating a mana ability (CR 605.3 / 734.1), optionally nested inside another prompt or proposal. -/
+  | manaAbility (prevPending : Pending := .none)
+deriving Inhabited, BEq
+
+/-- Stage of the CR 117.3 / 603.3b / 704.3 `receivePriority` loop. -/
+inductive PriorityStage where
+  /-- Complete active resolutions, run SBAs, stack waiting triggers, then recheck SBAs before granting priority. -/
+  | full
+  /-- SBA fixpoint completed for this pass; stack waiting triggers or grant priority if idle. -/
+  | afterSba
+  /-- Placed one player's triggers in this CR 603.3b pass; continue stacking remaining players before rechecking SBAs. -/
+  | stackingTriggers
+deriving DecidableEq, Inhabited, BEq
+
+/-- Explicit control-flow owner on `Game.tasks` (`TaskFrame.driver`).
+Atomic `.work` frames never invent priority grants or mutate ambient priority;
+control flow returns naturally to the enclosing `.driver` on `g.tasks`. -/
+inductive ControlDriver where
+  /-- CR 117.3 / 603.3b / 704.3: complete active resolutions, run SBAs & trigger stacking, then grant priority to `p`. -/
+  | receivePriority (p : PlayerId) (stage : PriorityStage := .full)
+  /-- CR 608.2n / 608.2p / 608.3: reopen deferred exile/free-copy casts and finish resolving stack object(s). -/
+  | finishResolution
+  /-- CR 500 / 502 / 514: advance the explicit turn/phase/step state machine. -/
+  | turnStep (state : TurnMachineState)
+  /-- CR 702.21a: complete ward resolution after `.payWard` is paid or declined. -/
+  | afterWard
+  /-- CR 104.3a / 800.4a / 810.8a: finish conceding player departure(s) and post-concession restoration/priority. -/
+  | concedeTail (state : ConcedeTailState)
+deriving Inhabited, BEq
+
+/-- Atomic rules action, batch close, or loop/completion continuation stored
+inside `TaskFrame.work` when an operation pauses on `Pending.chooseReplacement`
+or `Pending.chooseLegend` (CR 616.1 / 704.5j). Keeps top-level control-flow
+drivers out of `WorkStep` (completion steps that finish a cast, activation,
+mana ability, or post-leave prompt delegate priority ownership to
+`ensureControlOwner`). -/
+inductive WorkStep where
   | dealDamageToPlayer (p : PlayerId) (n : Nat)
       (source : Option EventObject) (unpreventable : Bool)
       (cause : Option EventCause) (suppressLifelink : Bool := false)
@@ -1659,7 +1759,6 @@ inductive PendingReplacement where
   | afterLastPermanentEnters (fromId : Option ObjectId := none) (isPlayLand : Bool := false)
       (attachedToHost : Option ObjectId := none)
   | addExtraCombatDamageStep
-  | finishResolutionChoice
   | shuffleThen (player : PlayerId) (onDone : AfterRandom)
   | draw (p : PlayerId) (n : Nat) (cause : Option EventCause)
   | drawOne (p : PlayerId) (applied : Array ReplacementId) (drawStepFirst : Bool)
@@ -1685,30 +1784,22 @@ inductive PendingReplacement where
       (cause : Option EventCause)
   | finishArtifactCopyToken
   | finishManaAbilityMountainTrigger (player : PlayerId) (sourceId : ObjectId)
-  | restorePending (p : Pending) (popOuter : Bool := false)
-      (promptLog : Option String := none) (departed : Array PlayerId := #[])
-      (rewindProposal : Option Bool := none)
+  | restorePending (p : Pending) (promptLog : Option String := none)
+      (departed : Array PlayerId := #[]) (rewindProposal : Bool := false)
   | closeBatch (batchId : BatchId) (startIdx : Nat)
   | restorePausedBatch (batchId : BatchId) (startIdx : Nat) (wasDiscard : Bool)
       (cause : Option EventCause) (snapshot : OpenBatchSnapshot)
       (closeIfOrphaned : Bool := true) (queuedLinkedExile : Array ObjectId := #[])
-  | checkSBA
-  | receivePriority (p : PlayerId)
-  | completeActivation (hadOuterReplacement hadOpenContinuation : Bool)
+  | completeActivation
   | finishBecomeActivated (caster : PlayerId) (sourceName : String)
       (sourceId : Option ObjectId) (activation : Option ActivatedAbility)
       (abilityId : Option ObjectId)
       (sourceSnapshot : Option EventObject) (sourceOriginal : Option GameObject)
-      (hadOuterReplacement hadOpenContinuation : Bool)
   | finishBecomeCast (caster : PlayerId) (spellId : ObjectId) (grantPriority : Bool)
-      (hadOuterReplacement hadOpenContinuation : Bool)
   | finishPostCast (caster : PlayerId) (grantPriority : Bool)
-      (hadOuterReplacement hadOpenContinuation : Bool)
-  | finishProposedSpellCosts (stage : ProposedSpellCostStage)
-      (grantPriority hadOuterReplacement hadOpenContinuation : Bool)
+  | finishProposedSpellCosts (stage : ProposedSpellCostStage) (grantPriority : Bool)
   | finishTurnFaceUp (caster : PlayerId) (spellId : ObjectId)
-      (hadOuterReplacement : Bool := false)
-  | endProposalAction (clearCkpt : Bool := false)
+  | endProposalAction (clearScope : Bool := false)
   | payCostPickItems (p : PlayerId) (abilityId sourceId : Option ObjectId) (pick : CostPick)
       (remainingIds : Array ObjectId)
       (counterKinds : Array CounterKind := #[])
@@ -1724,7 +1815,6 @@ inductive PendingReplacement where
       (sourceId : Option ObjectId) (activation : Option ActivatedAbility)
       (abilityId : Option ObjectId)
       (sourceSnapshot : Option EventObject) (sourceOriginal : Option GameObject)
-      (hadOuterReplacement hadOpenContinuation : Bool)
   | finishActivateManaAbilityPicks (p : PlayerId) (id : ObjectId) (oname : String)
       (mana : Array ManaType) (remainingPicks : Array CostPick)
       (remainingCostIds : Array ObjectId) (tap sacrificeSelf : Bool)
@@ -1852,31 +1942,13 @@ inductive PendingReplacement where
       (postMove : Bool := false) (name : String := "")
   | returnStackSpell (spellId : ObjectId) (owner : PlayerId) (name : String)
       (postMove : Bool := false)
-  | leavePlayersWhoLost (savedPending : Option Pending := none) (popOuter : Bool := false)
-      (departed : Array PlayerId := #[]) (rewindProposal : Option Bool := none)
   | endControlExileLoop (remaining : Array (ObjectId × String × Option PlayerId))
       (cause : Option EventCause := none)
       (pendingLog : Option (ObjectId × String) := none)
       (extraSkipIds : Array ObjectId := #[])
-  | beginStepCont (step : Step)
-  | finishCleanupAfterClearEot
-  | continueStartNextTurn (nextP : PlayerId) (remainingDeparted : Array PlayerId)
-      (runBeginTurn : Bool := false) (alreadyExpired : Array PlayerId := #[])
-  | beginTurnAfterStartExpiry
   | moveCardsToGraveyardLoop (ids : Array ObjectId) (cause : Option EventCause := none)
   | placeSearchedGraveyardLoop (ids : Array ObjectId) (cause : Option EventCause := none)
       (pendingLog : Option (ObjectId × PlayerId × String) := none)
-  | finishConcede (wasIdlePriority : Bool) (savedPendingPrio : Option PlayerId)
-      (wasAssigningCombatDamage : Option Bool := none)
-      (savedPending : Option Pending := none) (popOuter : Bool := false)
-      (departed : Array PlayerId := #[]) (rewindProposal : Option Bool := none)
-  | concedePlayersLoop (remaining : Array PlayerId)
-      (wasPregame midResolutionOrBatch wasIdlePriority : Bool)
-      (savedPendingPrio : Option PlayerId)
-      (wasAssigningCombatDamage : Option Bool := none)
-      (savedPending : Option Pending := none) (popOuter : Bool := false)
-      (departed : Array PlayerId := #[]) (rewindProposal : Option Bool := none)
-  | afterWardResolved
   | runPostCastCleanup (cleanup : PostCastCleanup)
   | continueCheckpointReplay (state : CheckpointReplayState)
   | phaseOutPermanentsLoop (remainingIds : Array ObjectId)
@@ -1890,17 +1962,32 @@ inductive PendingReplacement where
       (preCtrls : Option (Array PreControlEntry) := none)
       (reconcile : Bool := true)
       (allowDirectSingle : Bool := false)
-  /-- Resume the unified `Instruction` interpreter after a CR 616.1
-  replacement choice completes (CR 608.2c / 614.6). -/
-  | continueInterpreter (state : InterpState)
+deriving Inhabited, BEq
+
+/-- One frame on the unified LIFO `Game.tasks` stack stepped by
+`Trampoline.runUntilIdleOrPrompt`. Strictly separates atomic work, suspended
+`Instruction` interpreter execution, delimited CR 734.1 proposal scopes,
+idempotent SBA/leave fixpoints, and explicit control-flow drivers. -/
+inductive TaskFrame where
+  /-- Atomic rules action, batch close, or loop; never grants priority. -/
+  | work (step : WorkStep)
+  /-- Suspended unified `Instruction` interpreter state. -/
+  | interp (state : InterpState)
+  /-- Delimited CR 734.1 unwind boundary keyed by pre-proposal `eventsSize`
+  (paired with `Game.proposalCheckpoints` without embedding `CoreGameState`
+  in `Game.events`). -/
+  | proposalScope (eventsSize : Nat) (caster : PlayerId) (onComplete : ProposalCompleteStep)
+  /-- Idempotent CR 704.3 / 800.4a SBA + player-departure fixpoint driver. -/
+  | sbaFixpoint (state : SbaFixpointState)
+  /-- Explicit top-level control-flow owner (priority, resolution, turns, ward, concede). -/
+  | driver (owner : ControlDriver)
 deriving Inhabited, BEq
 
 /-- One frame of mid-resolution continuation state (CR 608.2). Grouping the
 active resolution registers plus `resolvingContext`, `resolvingSpell`,
 `resolvingAbility`, `resolvingDivision`, `afterRandom`, `resolutionFinish`,
-`pendingReplacement`, `stepEnv`, and `interpWait?` into a frame on
-`Game.continuations` prevents nested resolution choices (reflexive triggers,
-replacement choices, cast-during-resolution) from clobbering outer frames. -/
+and `stepEnv` into a frame on `Game.continuations` prevents nested resolution
+choices (reflexive triggers, cast-during-resolution) from clobbering outer frames. -/
 structure ContinuationFrame where
   /-- Draw these cards after the current scry finishes (e.g. Hithlain Knots). -/
   pendingDrawAfterScry : Option (PlayerId × Nat) := none
@@ -1918,11 +2005,6 @@ structure ContinuationFrame where
   postCastCleanup : Option PostCastCleanup := none
   /-- After the pending surveil, a card with mana value at most this put into the graveyard goes to hand. -/
   surveilReturnMvAtMost : Option Nat := none
-  /-- Continuation for an event paused on `Pending.chooseReplacement` (CR 616.1). -/
-  pendingReplacement : Option PendingReplacement := none
-  /-- Outer `pendingReplacement` continuations saved while an interactive choice
-  handler runs so inner CR 616.1 pauses cannot overwrite them. -/
-  outerPendingReplacements : Array PendingReplacement := #[]
   /-- Source of the current connive action, if any (MSH / CR 701.50). -/
   conniveSource : Option ObjectId := none
   /-- Remaining discards for Thirst for Knowledge (MSH 344). -/
@@ -1964,40 +2046,6 @@ structure ContinuationFrame where
   pendingResolvedEvent : Option (EventObject × PlayerId × EventCause) := none
   /-- Lexical `stepEnv` bindings from bound `Instruction.bind` steps and interactive choices (CR 608.2c / 614.6). -/
   stepEnv : Array (VarId × StepOutcome) := #[]
-  /-- Suspended unified `Instruction` interpreter state waiting on an
-  interactive `Pending` choice or `AfterRandom.continueInterpreter`. -/
-  interpWait? : Option InterpState := none
-deriving Inhabited, BEq
-
-/-- Mutations to the top frame of `Game.continuations`. -/
-inductive ContinuationChange where
-  | pendingDrawAfterScry (v : Option (PlayerId × Nat))
-  | recentTokenIds (v : Array ObjectId)
-  | pendingFreeCopies (v : Option (PlayerId × Array ObjectId × Nat × Nat))
-  | pendingMayCastFromExile (v : Option (PlayerId × Array ObjectId × Nat))
-  | postCastCleanup (v : Option PostCastCleanup)
-  | surveilReturnMvAtMost (v : Option Nat)
-  | pendingReplacement (v : Option PendingReplacement)
-  | pushOuterPendingReplacement (v : PendingReplacement)
-  | popOuterPendingReplacement
-  | conniveSource (v : Option ObjectId)
-  | thirstDiscardsLeft (v : Nat)
-  | thirstDiscardType (v : CardType)
-  | pendingDiscardsLeft (v : Nat)
-  | discardCountPerPlayer (v : Nat)
-  | discardBatch (v : Option (BatchId × Nat))
-  | stagedAttackTokenBatches (v : Array ProposedTokenBatch)
-  | stashedCause (v : Option EventCause)
-  | resolvingSpell (v : Option ObjectId)
-  | resolvingAbility (v : Option ObjectId)
-  | resolvingDivision (v : Array Nat)
-  | resolvingSkippedSlots (v : Array Nat)
-  | afterRandom (v : AfterRandom)
-  | resolutionFinish (v : Option ResolutionFinish)
-  | pendingResolvedEvent (v : Option (EventObject × PlayerId × EventCause))
-  | stepEnv (v : Array (VarId × StepOutcome))
-  | bindStepOutcome (v : VarId) (o : StepOutcome)
-  | interpWait? (v : Option InterpState)
 deriving Inhabited, BEq
 
 /-- Internal engine state mutations that are not rules-level occurrences. -/
@@ -2019,14 +2067,19 @@ inductive EngineChange where
   | pushStack (e : StackEntry)
   | popStack
   | stackEntry (objectId : ObjectId) (c : StackEntryChange)
-  /-- Update or checkpoint the proposed spell or ability (CR 601.2 / 602.2 / 734.1). -/
+  /-- Update or delimit the proposed spell or ability (CR 601.2 / 602.2 / 734.1). -/
   | proposedSpell (v : Option ProposedSpell)
   | proposal (c : ProposalChange)
   | proposalChanges (cs : Array ProposalChange)
-  | saveProposalCheckpoint
-  | clearProposalCheckpoint
+  | pushProposalScope (caster : PlayerId) (onComplete : ProposalCompleteStep)
+  | clearProposalScope
   | beginProposalAction (kind : ProposalActionKind)
   | endProposalAction
+  /-- Update the unified LIFO `Game.tasks` stack. -/
+  | pushTask (frame : TaskFrame)
+  | popTask
+  | insertTask (idx : Nat) (frame : TaskFrame)
+  | setTasks (frames : Array TaskFrame)
   /-- Journal or clear an open rules-event batch paused on a player choice (CR 616.1).
   Production pauses store only `startIdx?` (reconstructed on replay without
   embedding board snapshots in `Game.events`); `snapshot?` is `some` only for
@@ -2041,7 +2094,6 @@ inductive EngineChange where
   | continuation (c : ContinuationChange)
   /-- Update game fields. -/
   | priority (v : PlayerId)
-  | pendingPriority (v : Option PlayerId)
   | pendingBlockerAssignments (v : Array CreatureCombatAssignment)
   | startingPlayer (v : PlayerId)
   | pending (v : Pending)
@@ -2085,59 +2137,6 @@ inductive GameEvent where
   | engine (turn : Nat) (c : EngineChange) (batch : Option BatchId := none)
 deriving Inhabited, BEq
 
-def ContinuationChange.toFrameFieldChange? : ContinuationChange → Option FrameFieldChange
-  | .pendingDrawAfterScry v => some (.pendingDrawAfterScry v)
-  | .recentTokenIds v => some (.recentTokenIds v)
-  | .pendingFreeCopies v => some (.pendingFreeCopies v)
-  | .pendingMayCastFromExile v => some (.pendingMayCastFromExile v)
-  | .postCastCleanup v => some (.postCastCleanup v)
-  | .surveilReturnMvAtMost v => some (.surveilReturnMvAtMost v)
-  | .pendingReplacement _ | .pushOuterPendingReplacement _ | .popOuterPendingReplacement => none
-  | .conniveSource v => some (.conniveSource v)
-  | .thirstDiscardsLeft v => some (.thirstDiscardsLeft v)
-  | .thirstDiscardType v => some (.thirstDiscardType v)
-  | .pendingDiscardsLeft v => some (.pendingDiscardsLeft v)
-  | .discardCountPerPlayer v => some (.discardCountPerPlayer v)
-  | .discardBatch v => some (.discardBatch v)
-  | .stagedAttackTokenBatches v => some (.stagedAttackTokenBatches v)
-  | .stashedCause v => some (.stashedCause v)
-  | .resolvingSpell v => some (.resolvingSpell v)
-  | .resolvingAbility v => some (.resolvingAbility v)
-  | .resolvingDivision v => some (.resolvingDivision v)
-  | .resolvingSkippedSlots v => some (.resolvingSkippedSlots v)
-  | .afterRandom v => some (.afterRandom v)
-  | .resolutionFinish v => some (.resolutionFinish v)
-  | .pendingResolvedEvent v => some (.pendingResolvedEvent v)
-  | .stepEnv v => some (.stepEnv v)
-  | .bindStepOutcome v o => some (.bindStepOutcome v o)
-  | .interpWait? v => some (.interpWait? v)
-
-def FrameFieldChange.toContinuationChange : FrameFieldChange → ContinuationChange
-  | .pendingDrawAfterScry v => .pendingDrawAfterScry v
-  | .recentTokenIds v => .recentTokenIds v
-  | .pendingFreeCopies v => .pendingFreeCopies v
-  | .pendingMayCastFromExile v => .pendingMayCastFromExile v
-  | .postCastCleanup v => .postCastCleanup v
-  | .surveilReturnMvAtMost v => .surveilReturnMvAtMost v
-  | .conniveSource v => .conniveSource v
-  | .thirstDiscardsLeft v => .thirstDiscardsLeft v
-  | .thirstDiscardType v => .thirstDiscardType v
-  | .pendingDiscardsLeft v => .pendingDiscardsLeft v
-  | .discardCountPerPlayer v => .discardCountPerPlayer v
-  | .discardBatch v => .discardBatch v
-  | .stagedAttackTokenBatches v => .stagedAttackTokenBatches v
-  | .stashedCause v => .stashedCause v
-  | .resolvingSpell v => .resolvingSpell v
-  | .resolvingAbility v => .resolvingAbility v
-  | .resolvingDivision v => .resolvingDivision v
-  | .resolvingSkippedSlots v => .resolvingSkippedSlots v
-  | .afterRandom v => .afterRandom v
-  | .resolutionFinish v => .resolutionFinish v
-  | .pendingResolvedEvent v => .pendingResolvedEvent v
-  | .stepEnv v => .stepEnv v
-  | .bindStepOutcome v o => .bindStepOutcome v o
-  | .interpWait? v => .interpWait? v
-
 def EngineChange.toReplayable? : EngineChange → Option ReplayableEngineChange
   | .player p c => some (.player p c)
   | .addPlayer pl => some (.addPlayer pl)
@@ -2147,9 +2146,8 @@ def EngineChange.toReplayable? : EngineChange → Option ReplayableEngineChange
   | .pushStack e => some (.pushStack e)
   | .popStack => some .popStack
   | .stackEntry oid c => some (.stackEntry oid c)
-  | .continuation c => c.toFrameFieldChange?.map .continuation
+  | .continuation c => some (.continuation c)
   | .priority v => some (.priority v)
-  | .pendingPriority v => some (.pendingPriority v)
   | .pendingBlockerAssignments v => some (.pendingBlockerAssignments v)
   | .startingPlayer v => some (.startingPlayer v)
   | .nextEffectId v => some (.nextEffectId v)
@@ -2172,8 +2170,9 @@ def EngineChange.toReplayable? : EngineChange → Option ReplayableEngineChange
   | .castingFromTop v => some (.castingFromTop v)
   | .sbaChecked => some .sbaChecked
   | .proposedSpell _ | .proposal _ | .proposalChanges _
-  | .saveProposalCheckpoint | .clearProposalCheckpoint
+  | .pushProposalScope .. | .clearProposalScope
   | .beginProposalAction _ | .endProposalAction
+  | .pushTask _ | .popTask | .insertTask .. | .setTasks _
   | .pauseBatch .. | .setPausedBatchCause _ | .clearPausedBatch
   | .pushContinuationFrame _ | .popContinuationFrame
   | .pending _ | .waitingTriggers _ | .enqueueWaitingTriggers _
@@ -2188,9 +2187,8 @@ def ReplayableEngineChange.toEngineChange : ReplayableEngineChange → EngineCha
   | .pushStack e => .pushStack e
   | .popStack => .popStack
   | .stackEntry oid c => .stackEntry oid c
-  | .continuation c => .continuation c.toContinuationChange
+  | .continuation c => .continuation c
   | .priority v => .priority v
-  | .pendingPriority v => .pendingPriority v
   | .pendingBlockerAssignments v => .pendingBlockerAssignments v
   | .startingPlayer v => .startingPlayer v
   | .nextEffectId v => .nextEffectId v
@@ -2226,283 +2224,69 @@ def CheckpointReplayEvent.toGameEvent : CheckpointReplayEvent → GameEvent
   | .rules t r cause batch => .rules t r cause batch
   | .engine t c batch => .engine t c.toEngineChange batch
 
-/-- Whether `pr` is a pure post-log continuation (emitting only log messages
-without altering prompts, priority, or control flow) that is transparent to
-trailing priority-grant checks. -/
-def PendingReplacement.isPurePostLog : PendingReplacement → Bool
-  | .logMessage _
-  | .logPutCounterDelta ..
-  | .finishPostStep (.logDiscardIfInGraveyard ..)
-  | .finishPostStep (.logExiledIfInExile ..)
-  | .finishPostStep (.logReturnedToHand ..)
-  | .finishPostStep (.logPutsIntoHand ..)
-  | .finishPostStep (.logPutOnOwnerLibrary ..)
-  | .finishPostStep (.logIfCountersIncreased ..)
-  | .finishPostStep (.finishMoveToOwnerGraveyardLog ..)
-  | .finishPostStep (.logDiscardedCount ..)
-  | .finishPostStep (.logGiftTreasureGiven ..)
-  | .finishPostStep (.logCreatedTokensSummary ..)
-  | .finishPostStep (.logDelayedBirdSoldiersCreated ..)
-  | .returnStackSpell _ _ _ true
-  | .counterStackSpell _ _ false _ _ true _ => true
-  | .seq a b => a.isPurePostLog && b.isPurePostLog
+/-- Whether `f` is any top-level control-flow driver frame. -/
+@[inline] def TaskFrame.isDriver : TaskFrame → Bool
+  | .driver _ => true
   | _ => false
 
-/-- Whether a `PendingReplacement` continuation ends with `.finishResolutionChoice`
-(ignoring pure post-log tails). -/
-def PendingReplacement.endsWithFinishResolutionChoice : PendingReplacement → Bool
-  | .finishResolutionChoice => true
-  | .seq a b =>
-    if b.isPurePostLog then a.endsWithFinishResolutionChoice
-    else b.endsWithFinishResolutionChoice
+/-- Whether `f` owns post-work control flow (priority grant, turn progression,
+ward completion, or concession tail). Deliberately excludes `.driver .finishResolution`,
+so a bare `resolveTop` test fixture without an enclosing priority driver does not
+invent a priority grant unless a prompt is answered through a player decision. -/
+@[inline] def TaskFrame.isControlOwner : TaskFrame → Bool
+  | .driver (.receivePriority ..)
+  | .driver (.turnStep _)
+  | .driver .afterWard
+  | .driver (.concedeTail _) => true
   | _ => false
 
-/-- Whether a `PendingReplacement` continuation contains a suppressed checkpoint replay. -/
-def PendingReplacement.hasSuppressedCheckpointReplay : PendingReplacement → Bool
-  | .continueCheckpointReplay st => st.suppressInteractive
-  | .seq a b => a.hasSuppressedCheckpointReplay || b.hasSuppressedCheckpointReplay
+/-- Whether `f` is a delimited CR 734.1 proposal scope boundary. -/
+@[inline] def TaskFrame.isProposalScope : TaskFrame → Bool
+  | .proposalScope .. => true
   | _ => false
 
-/-- Whether a `PendingReplacement` continuation contains any checkpoint replay. -/
-def PendingReplacement.hasCheckpointReplay : PendingReplacement → Bool
-  | .continueCheckpointReplay .. => true
-  | .seq a b => a.hasCheckpointReplay || b.hasCheckpointReplay
+/-- Whether `f` is a delimited CR 734.1 mana-ability proposal scope boundary. -/
+@[inline] def TaskFrame.isManaProposalScope : TaskFrame → Bool
+  | .proposalScope _ _ (.manaAbility _) => true
   | _ => false
 
-/-- Whether `st` unconditionally grants priority (either directly or after
-silent cleanup turn advancement) without opening a non-replacement prompt. -/
-def PendingReplacement.stepAlwaysGrantsPriority : Step → Bool
-  | .upkeep | .draw | .precombatMain | .beginningOfCombat
-  | .endOfCombat | .postcombatMain | .end | .cleanup => true
-  | .untap | .declareAttackers | .declareBlockers | .combatDamage => false
+/-- Pre-proposal `eventsSize` checkpoint key if `f` is a `.proposalScope`. -/
+@[inline] def TaskFrame.proposalScopeEventsSize? : TaskFrame → Option Nat
+  | .proposalScope evSz _ _ => some evSz
+  | _ => none
 
-/-- Update `hasQueuedPending` across a `PendingReplacement` tree without `Game`
-state: clears to `false` on draining leaves and preserves on neutral leaves. -/
-def PendingReplacement.nextQueuedPending (hasQueuedPending : Bool := false) :
-    PendingReplacement → Bool
-  | .seq a1 a2 => a2.nextQueuedPending (a1.nextQueuedPending hasQueuedPending)
-  | .receivePriority _ | .finishResolutionChoice | .afterWardResolved
-  | .runPostCastCleanup _
-  | .beginTurnAfterStartExpiry
-  | .finishCleanupAfterClearEot
-  | .finishPostStep .startNextTurnAndBegin
-  | .finishPostStep .endTurnAfterCleanupStepEnded
-  | .finishPostStep .cleanupStepAfterDiscard
-  | .finishPostStep (.postSbaCleanup _) => false
-  | .finishConcede _ _ wc .. => if wc.isNone then false else hasQueuedPending
-  | .beginStepCont st
-  | .finishPostStep (.beginStepBody st)
-  | .finishPostStep (.beginStepAfterPhaseBegan st) =>
-    if stepAlwaysGrantsPriority st then false else hasQueuedPending
-  | .concedePlayersLoop _ wp mid _ _ wc .. =>
-    if !wp && !mid && wc.isNone then false else hasQueuedPending
-  | .finishPostCast _ _ hadOuter _
-  | .finishBecomeCast _ _ _ hadOuter _
-  | .finishProposedSpellCosts _ _ hadOuter _
-  | .completeActivation hadOuter _
-  | .finishBecomeActivated _ _ _ _ _ _ _ hadOuter _
-  | .finishPostLoyaltyActivated _ _ _ _ _ _ _ hadOuter _
-  | .finishTurnFaceUp _ _ hadOuter =>
-    if !hadOuter then false else hasQueuedPending
-  | .finishActivateManaAbilityPicks _ _ _ _ _ _ _ _ _ _ _ _ prevPending ..
-  | .finishActivateManaAbilityPostSac _ _ _ _ _ _ _ _ _ _ prevPending .. =>
-    if prevPending == .none then false else hasQueuedPending
-  | _ => hasQueuedPending
-
-/-- Whether a `PendingReplacement` continuation already ends by granting
-priority (`.receivePriority` / `.finishResolutionChoice` / `.finishPostCast` /
-`.finishBecomeCast` with `grantPriority == true` / `.finishConcede` /
-mana-ability completions with `prevPending == .none`), ignoring pure post-log tails. -/
-def PendingReplacement.endsWithPriorityGrant (pr : PendingReplacement)
-    (hasQueuedPending : Bool := false) : Bool :=
-  match pr with
-  | .receivePriority _ | .finishResolutionChoice | .afterWardResolved
-  | .beginTurnAfterStartExpiry
-  | .finishCleanupAfterClearEot
-  | .finishPostStep .startNextTurnAndBegin
-  | .finishPostStep .endTurnAfterCleanupStepEnded
-  | .finishPostStep .cleanupStepAfterDiscard
-  | .finishPostStep (.postSbaCleanup _) => true
-  | .finishConcede _ _ wc .. => wc.isNone
-  | .beginStepCont st
-  | .finishPostStep (.beginStepBody st)
-  | .finishPostStep (.beginStepAfterPhaseBegan st) =>
-    stepAlwaysGrantsPriority st
-  | .concedePlayersLoop _ wp mid _ _ wc .. => !wp && !mid && wc.isNone
-  | .finishPostCast _ _ hadOuter _ => !hadOuter
-  | .finishBecomeCast _ _ grantPriority hadOuter _ =>
-    grantPriority && !hadOuter
-  | .finishProposedSpellCosts _ grantPriority hadOuter _ =>
-    grantPriority && !hadOuter
-  | .completeActivation hadOuter _
-  | .finishBecomeActivated _ _ _ _ _ _ _ hadOuter _
-  | .finishPostLoyaltyActivated _ _ _ _ _ _ _ hadOuter _
-  | .finishTurnFaceUp _ _ hadOuter =>
-    !hadOuter || hasQueuedPending
-  | .finishActivateManaAbilityPicks _ _ _ _ _ _ _ _ _ _ _ _ prevPending ..
-  | .finishActivateManaAbilityPostSac _ _ _ _ _ _ _ _ _ _ prevPending .. =>
-    prevPending == .none
-  | .seq a b =>
-    if b.isPurePostLog then a.endsWithPriorityGrant hasQueuedPending
-    else b.endsWithPriorityGrant (a.nextQueuedPending hasQueuedPending)
+/-- Whether `f` is an interactive-suppressed CR 734.1 checkpoint replay frame. -/
+@[inline] def TaskFrame.hasSuppressedCheckpointReplay : TaskFrame → Bool
+  | .work (.continueCheckpointReplay st) => st.suppressInteractive
   | _ => false
 
-/-- Whether a `PendingReplacement` continuation ends with a non-proposal priority
-grant (`.receivePriority`, `.finishResolutionChoice`, `.finishConcede`,
-`.afterWardResolved`, an idle `.concedePlayersLoop`, or an unconditionally
-priority-granting step/turn/cleanup continuation), excluding
-proposal-completion continuations and ignoring pure post-log tails. -/
-def PendingReplacement.endsWithNonProposalPriorityGrant : PendingReplacement → Bool
-  | .receivePriority _ | .finishResolutionChoice | .afterWardResolved
-  | .beginTurnAfterStartExpiry
-  | .finishCleanupAfterClearEot
-  | .finishPostStep .startNextTurnAndBegin
-  | .finishPostStep .endTurnAfterCleanupStepEnded
-  | .finishPostStep .cleanupStepAfterDiscard
-  | .finishPostStep (.postSbaCleanup _) => true
-  | .finishConcede _ _ wc .. => wc.isNone
-  | .beginStepCont st
-  | .finishPostStep (.beginStepBody st)
-  | .finishPostStep (.beginStepAfterPhaseBegan st) =>
-    stepAlwaysGrantsPriority st
-  | .concedePlayersLoop _ wp mid _ _ wc .. => !wp && !mid && wc.isNone
-  | .seq a b =>
-    if b.isPurePostLog then a.endsWithNonProposalPriorityGrant
-    else b.endsWithNonProposalPriorityGrant
+/-- Whether `f` is any CR 734.1 checkpoint replay frame. -/
+@[inline] def TaskFrame.hasCheckpointReplay : TaskFrame → Bool
+  | .work (.continueCheckpointReplay _) => true
   | _ => false
 
-/-- Ensure a `PendingReplacement` continuation ends with a priority grant
-without appending `.finishResolutionChoice` onto a continuation that already grants priority. -/
-def PendingReplacement.ensureEndsWithFinishResolutionChoice (pr : PendingReplacement) : PendingReplacement :=
-  if pr.endsWithPriorityGrant then pr
-  else
-    match pr with
-    | .finishResolutionChoice => .finishResolutionChoice
-    | .seq a b => .seq a b.ensureEndsWithFinishResolutionChoice
-    | other => .seq other .finishResolutionChoice
-
-/-- Record that `p` left the game on any nested `.restorePending`,
-`.leavePlayersWhoLost`, `.finishConcede`, or `.concedePlayersLoop`
-continuation so `.restorePending` re-runs `redirectPendingAfterLeave`
-once the replacement pause finishes (CR 616.1 / 800.4). -/
-def PendingReplacement.appendDeparted (p : PlayerId) : PendingReplacement → PendingReplacement
-  | .restorePending pend popOuter promptLog dep rw =>
-    .restorePending pend popOuter promptLog (if dep.contains p then dep else dep.push p) rw
-  | .leavePlayersWhoLost saved popOuter dep rw =>
-    .leavePlayersWhoLost saved popOuter (if dep.contains p then dep else dep.push p) rw
-  | .finishConcede wasIdle prio wasCombat saved popOuter dep rw =>
-    .finishConcede wasIdle prio wasCombat saved popOuter (if dep.contains p then dep else dep.push p) rw
-  | .concedePlayersLoop rem wp mid wasIdle prio wasCombat saved popOuter dep rw =>
-    .concedePlayersLoop rem wp mid wasIdle prio wasCombat saved popOuter
-      (if dep.contains p then dep else dep.push p) rw
-  | .seq a b => .seq (a.appendDeparted p) (b.appendDeparted p)
+/-- Record that `p` left the game on any `.restorePending`, `.sbaFixpoint`, or
+`.concedeTail` frame so prompt restoration re-runs `redirectPendingAfterLeave`
+once pauses complete (CR 616.1 / 800.4). -/
+def TaskFrame.appendDeparted (p : PlayerId) : TaskFrame → TaskFrame
+  | .work (.restorePending pend promptLog dep rw) =>
+    .work (.restorePending pend promptLog (if dep.contains p then dep else dep.push p) rw)
+  | .sbaFixpoint st =>
+    .sbaFixpoint { st with departed := if st.departed.contains p then st.departed else st.departed.push p }
+  | .driver (.concedeTail st) =>
+    .driver (.concedeTail { st with
+      departed := if st.departed.contains p then st.departed else st.departed.push p })
   | other => other
 
-def PendingReplacement.appendDepartedMany (dep : Array PlayerId) (cont : PendingReplacement) :
-    PendingReplacement :=
-  dep.foldl (fun c p => c.appendDeparted p) cont
+def TaskFrame.appendDepartedMany (dep : Array PlayerId) (f : TaskFrame) : TaskFrame :=
+  dep.foldl (fun acc p => acc.appendDeparted p) f
 
-/-- Collect any departed players already recorded on a `PendingReplacement` tree. -/
-def PendingReplacement.collectDeparted : PendingReplacement → Array PlayerId
-  | .restorePending _ _ _ dep _ => dep
-  | .leavePlayersWhoLost _ _ dep _ => dep
-  | .finishConcede _ _ _ _ _ dep _ => dep
-  | .concedePlayersLoop _ _ _ _ _ _ _ _ dep _ => dep
-  | .seq a b =>
-    b.collectDeparted.foldl (fun acc p => if acc.contains p then acc else acc.push p) a.collectDeparted
+/-- Collect any departed players already recorded on `f`. -/
+def TaskFrame.collectDeparted : TaskFrame → Array PlayerId
+  | .work (.restorePending _ _ dep _) => dep
+  | .sbaFixpoint st => st.departed
+  | .driver (.concedeTail st) => st.departed
   | _ => #[]
-
-/-- Strip recorded `departed` lists to `#[]` across a `PendingReplacement` tree so
-checkpoint continuations can be compared modulo post-checkpoint departures. -/
-def PendingReplacement.withoutDeparted : PendingReplacement → PendingReplacement
-  | .restorePending pend popOuter promptLog _ rw =>
-    .restorePending pend popOuter promptLog #[] rw
-  | .leavePlayersWhoLost saved popOuter _ rw =>
-    .leavePlayersWhoLost saved popOuter #[] rw
-  | .finishConcede wasIdle prio wasCombat saved popOuter _ rw =>
-    .finishConcede wasIdle prio wasCombat saved popOuter #[] rw
-  | .concedePlayersLoop rem wp mid wasIdle prio wasCombat saved popOuter _ rw =>
-    .concedePlayersLoop rem wp mid wasIdle prio wasCombat saved popOuter #[] rw
-  | .seq a b => .seq a.withoutDeparted b.withoutDeparted
-  | other => other
-
-private def PendingReplacement.toSeqLeaves : PendingReplacement → Array PendingReplacement
-  | .seq a b => a.toSeqLeaves ++ b.toSeqLeaves
-  | other => #[other]
-
-private def PendingReplacement.ofSeqLeaves? (leaves : Array PendingReplacement) :
-    Option PendingReplacement :=
-  match leaves[0]? with
-  | none => none
-  | some first =>
-    some ((leaves.extract 1 leaves.size).foldl (fun acc x => .seq acc x) first)
-
-private def PendingReplacement.containsSubtreeBase (targetBase : PendingReplacement) :
-    PendingReplacement → Bool
-  | .seq a b =>
-    (PendingReplacement.seq a b).withoutDeparted == targetBase ||
-      PendingReplacement.containsSubtreeBase targetBase a ||
-      PendingReplacement.containsSubtreeBase targetBase b
-  | other => other.withoutDeparted == targetBase
-
-/-- Whether `cur` contains `target` modulo `withoutDeparted` (including across
-`.seq` reassociation such as `ensureEndsWithFinishResolutionChoice`). -/
-def PendingReplacement.containsModDeparted (target : PendingReplacement)
-    (cur : PendingReplacement) : Bool :=
-  let targetBase := target.withoutDeparted
-  if PendingReplacement.containsSubtreeBase targetBase cur then true
-  else
-    let tLeaves := targetBase.toSeqLeaves
-    if tLeaves.size <= 1 then false
-    else
-      let cLeaves := cur.withoutDeparted.toSeqLeaves
-      if cLeaves.size < tLeaves.size then false
-      else
-        Id.run do
-          for i in [0 : cLeaves.size - tLeaves.size + 1] do
-            if cLeaves.extract i (i + tLeaves.size) == tLeaves then
-              return true
-          return false
-
-private def PendingReplacement.dropSubtreeBase (targetBase : PendingReplacement) :
-    PendingReplacement → Option PendingReplacement
-  | .seq a b =>
-    if (PendingReplacement.seq a b).withoutDeparted == targetBase then none
-    else
-      match PendingReplacement.dropSubtreeBase targetBase a,
-            PendingReplacement.dropSubtreeBase targetBase b with
-      | none, none => none
-      | some a', none => some a'
-      | none, some b' => some b'
-      | some a', some b' => some (.seq a' b')
-  | other =>
-    if other.withoutDeparted == targetBase then none else some other
-
-/-- Remove occurrences of `target` modulo `withoutDeparted` from `cur`. -/
-def PendingReplacement.dropTargetModDeparted (target : PendingReplacement)
-    (cur : PendingReplacement) : Option PendingReplacement :=
-  let targetBase := target.withoutDeparted
-  if PendingReplacement.containsSubtreeBase targetBase cur then
-    PendingReplacement.dropSubtreeBase targetBase cur
-  else
-    let tLeaves := targetBase.toSeqLeaves
-    if tLeaves.size <= 1 then some cur
-    else
-      let origLeaves := cur.toSeqLeaves
-      let baseLeaves := origLeaves.map (·.withoutDeparted)
-      if baseLeaves.size < tLeaves.size then some cur
-      else
-        Id.run do
-          let mut out : Array PendingReplacement := #[]
-          let mut i : Nat := 0
-          while i < origLeaves.size do
-            if i + tLeaves.size <= origLeaves.size &&
-                baseLeaves.extract i (i + tLeaves.size) == tLeaves then
-              i := i + tLeaves.size
-            else
-              out := out.push origLeaves[i]!
-              i := i + 1
-          return PendingReplacement.ofSeqLeaves? out
 
 namespace EngineChange
 @[inline] def pendingDrawAfterScry (v : Option (PlayerId × Nat)) : EngineChange := .continuation (.pendingDrawAfterScry v)
@@ -2511,9 +2295,6 @@ namespace EngineChange
 @[inline] def pendingMayCastFromExile (v : Option (PlayerId × Array ObjectId × Nat)) : EngineChange := .continuation (.pendingMayCastFromExile v)
 @[inline] def postCastCleanup (v : Option PostCastCleanup) : EngineChange := .continuation (.postCastCleanup v)
 @[inline] def surveilReturnMvAtMost (v : Option Nat) : EngineChange := .continuation (.surveilReturnMvAtMost v)
-@[inline] def pendingReplacement (v : Option PendingReplacement) : EngineChange := .continuation (.pendingReplacement v)
-@[inline] def pushOuterPendingReplacement (v : PendingReplacement) : EngineChange := .continuation (.pushOuterPendingReplacement v)
-@[inline] def popOuterPendingReplacement : EngineChange := .continuation .popOuterPendingReplacement
 @[inline] def conniveSource (v : Option ObjectId) : EngineChange := .continuation (.conniveSource v)
 @[inline] def thirstDiscardsLeft (v : Nat) : EngineChange := .continuation (.thirstDiscardsLeft v)
 @[inline] def thirstDiscardType (v : CardType) : EngineChange := .continuation (.thirstDiscardType v)
@@ -2531,7 +2312,6 @@ namespace EngineChange
 @[inline] def pendingResolvedEvent (v : Option (EventObject × PlayerId × EventCause)) : EngineChange := .continuation (.pendingResolvedEvent v)
 @[inline] def stepEnv (v : Array (VarId × StepOutcome)) : EngineChange := .continuation (.stepEnv v)
 @[inline] def bindStepOutcome (v : VarId) (o : StepOutcome) : EngineChange := .continuation (.bindStepOutcome v o)
-@[inline] def interpWait? (v : Option InterpState) : EngineChange := .continuation (.interpWait? v)
 end EngineChange
 
 namespace GameEvent

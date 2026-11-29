@@ -102,12 +102,12 @@ def finishShadowCounter (g : Game) (targetId : ObjectId) (before : Nat) : Game :
 /-- Put a shadow counter on `o`. It has shadow and is a Wraith. -/
 def putShadowCounter (g : Game) (o : GameObject) : Game :=
   if let .chooseReplacement .. := g.pending then
-    g.chainPendingReplacement (.putShadowCounter o.id)
+    g.chainWork (.putShadowCounter o.id)
   else
     let before := o.status.counterCount .shadow
     let g := g.recordPutCounters o.id .shadow 1 (byPlayer := g.controllerOf o)
     if let .chooseReplacement .. := g.pending then
-      g.chainPendingReplacement (.finishShadowCounter o.id before)
+      g.chainWork (.finishShadowCounter o.id before)
     else
       g.finishShadowCounter o.id before
 

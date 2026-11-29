@@ -317,7 +317,7 @@ partial def move (g : Game) (id : ObjectId) (dest : Zone)
       if dest == .battlefield then g.resolveEnteringAttackTarget? enterCtrl attacking attackingTarget
       else none
     let isAttacking := resolvedAttackTarget.isSome
-    (g.chainPendingReplacement
+    (g.chainWork
       (.move id dest controller verb actor faceDown? tapped
         isAttacking resolvedAttackTarget nightBack returnedAsArtifact onlyFoodArtifact
         extraEntersWith libraryPosition fromStackTime applyHope preBattlefield
@@ -515,7 +515,7 @@ partial def move (g : Game) (id : ObjectId) (dest : Zone)
               (cause := cause) (suppressInteractive := suppressInteractive)
           let msg := s!"{oldName} goes to the graveyard (instant or sorcery face can't enter the battlefield; CR 701.27j / 712.11b)"
           if let .chooseReplacement .. := g'.pending then
-            (g'.chainPendingReplacement
+            (g'.chainWork
                 (.finishPostStep (.logDiscardIfInGraveyard old.id old.owner msg)),
               (gyId, none, false))
           else if (g'.followMovedToZone? old.id (· == .graveyard old.owner)).isSome then
@@ -540,7 +540,7 @@ partial def move (g : Game) (id : ObjectId) (dest : Zone)
             let msg := s!"{oldName} goes to the graveyard (can't be attached legally; CR 303.4g)"
             -- CR 614.6: log only once the Aura actually reaches its owner's graveyard.
             if let .chooseReplacement .. := g'.pending then
-              (g'.chainPendingReplacement
+              (g'.chainWork
                   (.finishPostStep (.logDiscardIfInGraveyard old.id old.owner msg)),
                 (gyId, none, false))
             else if (g'.followMovedToZone? old.id (· == .graveyard old.owner)).isSome then
@@ -831,7 +831,7 @@ private partial def logLinkedExileReturn (g : Game) (fromId : ObjectId) (dest : 
 
 /-- Execute a batch of CR 610.3 linked-exile returns inside an open post-departure
 batch, checking returning Auras against `preBattlefield` (CR 303.4f) and pausing
-via `PendingReplacement.finishLinkedExileMove` if a return opens a choice. -/
+via `WorkStep.finishLinkedExileMove` if a return opens a choice. -/
 partial def runLinkedExileBatch (g : Game) (ids : Array ObjectId)
     (preBattlefield : Option (Array GameObject) := none)
     (pendingLog : Option (ObjectId × Zone) := none)
@@ -840,7 +840,7 @@ partial def runLinkedExileBatch (g : Game) (ids : Array ObjectId)
   let quiet := suppressInteractive || g.openBatchSuppressInteractive || g.over || g.suppressInteractiveReplay
   if ids.isEmpty && pendingLog.isNone && enteredFromIds.isEmpty then g
   else if !quiet && (match g.pending with | .chooseReplacement .. | .chooseLegend .. => true | _ => false) then
-    g.chainPendingReplacement (.finishLinkedExileMove ids preBattlefield pendingLog enteredFromIds)
+    g.chainWork (.finishLinkedExileMove ids preBattlefield pendingLog enteredFromIds)
   else Id.run do
     let preBf := preBattlefield.getD g.battlefield
     let mut g := g
@@ -897,7 +897,7 @@ partial def runLinkedExileBatch (g : Game) (ids : Array ObjectId)
           if !quiet && (match g.pending with | .chooseReplacement .. | .chooseLegend .. => true | _ => false) then
             let rem := ids.extract (i + 1) ids.size
             let logItem := movedDest?.map (fun d => (o.id, d))
-            g := g.chainPendingReplacement (.finishLinkedExileMove rem (some preBf) logItem entered)
+            g := g.chainWork (.finishLinkedExileMove rem (some preBf) logItem entered)
             return g
           if let some dest := movedDest? then
             g := logLinkedExileReturn g o.id dest
@@ -909,7 +909,7 @@ partial def runLinkedExileBatch (g : Game) (ids : Array ObjectId)
         if !quiet && (match g.pending with | .chooseReplacement .. | .chooseLegend .. => true | _ => false) then
           let remEntered := entered.extract (k + 1) entered.size
           if !remEntered.isEmpty then
-            g := g.chainPendingReplacement (.finishLinkedExileMove #[] (some preBf) none remEntered)
+            g := g.chainWork (.finishLinkedExileMove #[] (some preBf) none remEntered)
           return g
     return g
 
@@ -925,7 +925,7 @@ partial def flushQueuedLinkedExile (g : Game) (suppressInteractive : Bool := fal
 
 /-- Return CR 610.3 linked-exile cards in a separate post-departure batch once
 any enclosing departure batch closes (CR 610.3 / 603.10), pausing via
-`PendingReplacement.finishLinkedExileMove` if a choice is currently open. -/
+`WorkStep.finishLinkedExileMove` if a choice is currently open. -/
 partial def returnLinkedExileMoves (g : Game) (ids : Array ObjectId)
     (suppressInteractive : Bool := false) : Game :=
   let quiet := suppressInteractive || g.openBatchSuppressInteractive || g.over || g.suppressInteractiveReplay
@@ -933,7 +933,7 @@ partial def returnLinkedExileMoves (g : Game) (ids : Array ObjectId)
   else if g.currentBatch.isSome then
     g.change (.queueLinkedExile ids)
   else if !quiet && (match g.pending with | .chooseReplacement .. | .chooseLegend .. => true | _ => false) then
-    g.chainPendingReplacement (.finishLinkedExileMove ids none)
+    g.chainWork (.finishLinkedExileMove ids none)
   else
     let g :=
       g.withBatchCore none
@@ -1021,7 +1021,7 @@ def moveToOwnerGraveyard (g : Game) (o : GameObject) (reason : String)
   let (g, _) := g.move fromId (.graveyard owner) none (verb := verb) (actor := actor)
     (preBattlefield := preBattlefield) (cause := cause)
   if g.sbaPaused then
-    g.chainPendingReplacement
+    g.chainWork
       (.finishPostStep (.finishMoveToOwnerGraveyardLog fromId fromZone owner cardName reason verb))
   else
     g.finishMoveToOwnerGraveyardLog fromId fromZone owner cardName reason verb
@@ -1044,7 +1044,7 @@ def moveSimultaneousToGraveyard (g : Game) (ids : Array ObjectId)
         if g.sbaPaused then
           let rem := ids.extract (i + 1) ids.size
           if !rem.isEmpty then
-            g := g.chainPendingReplacement
+            g := g.chainWork
               (.moveSimultaneousToGraveyard rem (some preBf) batchCause)
           return g
     return g
@@ -1106,7 +1106,7 @@ def counterStackSpell (g : Game) (spellId : ObjectId) (exilePermanent := false)
     (grantFreeCast := false) (controller : Option PlayerId := none) : Game :=
   let ctrl := controller.orElse (fun _ => g.currentResolvingContext?.bind Prod.snd)
   if g.sbaPaused then
-    g.chainPendingReplacement
+    g.chainWork
       (.counterStackSpell spellId exilePermanent grantFreeCast ctrl none false "")
   else
   match g.findObject? spellId with
@@ -1138,7 +1138,7 @@ def counterStackSpell (g : Game) (spellId : ObjectId) (exilePermanent := false)
       let (g, _) := g.move spellId dest none
         (verb := some .counter) (actor := ctrl) (cause := some cause)
       if g.sbaPaused then
-        g.chainPendingReplacement
+        g.chainWork
           (.counterStackSpell spellId exilePermanent grantFreeCast ctrl (some cause) true name)
       else
         g.finishCounterStackSpell spellId grantFreeCast ctrl cause name
@@ -1186,7 +1186,7 @@ def sacrificePermanentsLoop (g : Game) (remaining : Array (PlayerId × ObjectId)
     (createBeastFor : Option PlayerId := none)
     (passiveLog : Bool := false) : Game :=
   if g.sbaPaused then
-    g.chainPendingReplacement
+    g.chainWork
       (.sacrificePermanentsLoop remaining preBattlefield cause createBeastFor passiveLog)
   else
     let runLoop (g : Game) : Game := Id.run do
@@ -1204,7 +1204,7 @@ def sacrificePermanentsLoop (g : Game) (remaining : Array (PlayerId × ObjectId)
               (cause := cause) (preBattlefield := some preBf)
             if g.sbaPaused then
               let rem := remaining.extract (i + 1) remaining.size
-              g := g.chainPendingReplacement
+              g := g.chainWork
                 (.sacrificePermanentsLoop rem (some preBf) cause createBeastFor passiveLog)
               return g
         | none => pure ()
@@ -1258,13 +1258,13 @@ def advanceFixedEnteringAttackItems
   return (remaining.extract idx remaining.size, acc)
 
 /-- Move each card in `ids` sequentially into its owner's graveyard, pausing
-via `PendingReplacement.moveCardsToGraveyardLoop` if any card opens a CR 616.1
+via `WorkStep.moveCardsToGraveyardLoop` if any card opens a CR 616.1
 `Pending.chooseReplacement` or `Pending.chooseLegend` choice. -/
 def moveCardsToGraveyardLoop (g : Game) (ids : Array ObjectId)
     (cause : Option EventCause := none) : Game :=
   if ids.isEmpty then g
   else if g.sbaPaused then
-    g.chainPendingReplacement (.moveCardsToGraveyardLoop ids cause)
+    g.chainWork (.moveCardsToGraveyardLoop ids cause)
   else
     Id.run do
       let mut g := g
@@ -1274,7 +1274,7 @@ def moveCardsToGraveyardLoop (g : Game) (ids : Array ObjectId)
           g := (g.move id (.graveyard o.owner) none (cause := cause)).1
           if g.sbaPaused then
             let rem := ids.extract (i + 1) ids.size
-            g := g.chainPendingReplacement (.moveCardsToGraveyardLoop rem cause)
+            g := g.chainWork (.moveCardsToGraveyardLoop rem cause)
             return g
       return g
 
@@ -1300,6 +1300,9 @@ def probeAfterSneakReturn (g : Game) (caster : PlayerId) (spellId : ObjectId)
         { gPre with
           pending := .none
           continuations := #[]
+          tasks := #[]
+          taskInsertBase := none
+          taskStopDepths := #[]
           currentBatch := none
           queuedLinkedExile := #[] }
       let cause := some (EventCause.costPayment .returnToHand caster (some spellId))

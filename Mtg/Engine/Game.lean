@@ -39,6 +39,10 @@ import Mtg.Engine.Game.SpellResolution
 import Mtg.Engine.Game.Combat
 import Mtg.Engine.Game.Turns
 import Mtg.Engine.Game.Mulligans
+import Mtg.Engine.Game.ProposalResume
+import Mtg.Engine.Game.Concede
+import Mtg.Engine.Game.Continuations
+import Mtg.Engine.Game.Trampoline
 import Mtg.Engine.Game.Decisions
 import Mtg.Engine.Game.CastSpell
 import Mtg.Engine.Game.Activation

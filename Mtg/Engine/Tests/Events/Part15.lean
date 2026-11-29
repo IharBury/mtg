@@ -63,9 +63,9 @@ section Phase49Item1EventAlignment
         #[.continuation (.pendingFreeCopies (some (p0, #[copyExId], 0, 0)))]))
       p0 (.chooseMode 0)
 
-  -- 1a(ii). `Leaving.playerLeavesGameCore` attaches `.finishResolutionChoice` onto `outerPendingReplacements`
-  --         when departure pauses on a linked-exile return replacement (`oddEvenDef` returning to `p1`
-  --         when `p2` concedes) while `p0` holds a surviving `pendingMayCastFromExile` stash:
+  -- 1a(ii). `Leaving.playerLeavesGameCore` / `Concede.stepConcedeTail` keep `pendingMayCastFromExile`
+  --         intact and reopen it once a linked-exile return replacement (`oddEvenDef` returning to `p1`
+  --         when `p2` concedes) finishes:
   let gLink0 := addPermanent (insertObject g4 zeroInstDef p0 .exile) oddEvenDef p1 p1
   let exInstId := (gLink0.objects.filter (fun (o : GameObject) => o.zone == .exile)).back!.id
   let oddPerm := (gLink0.permanentsOf p1).back!
@@ -79,27 +79,22 @@ section Phase49Item1EventAlignment
   let gLinkPaused := mustApply gLink3 p2 .concede
   let gLinkReopened := mustApply gLinkPaused p1 (.chooseMode 0)
 
-  -- 1a(iii). `Casting.finishPostCast` & `Decisions` probes (`continuationGrantsPriority` /
-  --          `priorityRecipientOfContinuation?`) preserve cross-seat `pendingMayCastFromExile`,
-  --          intercept in `receivePriority`, and clear `pendingFreeCopies` before `beginResolutionChoice`:
+  -- 1a(iii). `Casting.finishPostCast` & trampoline priority execution preserve cross-seat `pendingMayCastFromExile`,
+  --          intercept in `stepReceivePriority`, and clear `pendingFreeCopies` before `beginResolutionChoice`:
   let gCross0 := insertObject (insertObject g4 zeroInstDef p0 .exile) zeroInstDef p1 (.hand p1)
   let crossExId := (gCross0.objects.filter (fun (o : GameObject) => o.zone == .exile)).back!.id
   let gCrossP1Prio :=
     (mustApply gCross0 p0 .pass).change
       (.pushContinuationFrame { pendingMayCastFromExile := some (p0, #[crossExId], 1) })
-  let crossGrantsBefore :=
-    gCrossP1Prio.continuationGrantsPriority false (.finishPostCast p1 true false false)
-  let crossRecipBefore :=
-    gCrossP1Prio.priorityRecipientOfContinuation? false (.finishPostCast p1 true false false)
+  let gCrossFinishRun :=
+    (gCrossP1Prio.pushTask (.work (.finishPostCast p1 true))).runUntilIdleOrPrompt 0
   let gCrossAfterP1Cast := mustApply gCrossP1Prio p1 (.cast (gCrossP1Prio.player p1).hand.back!)
 
   let gEmptyStashP1 :=
     (mustApply gCross0 p0 .pass).change
       (.pushContinuationFrame { pendingMayCastFromExile := some (p0, #[], 1) })
-  let emptyStashGrants :=
-    gEmptyStashP1.continuationGrantsPriority false (.finishPostCast p1 true false false)
-  let emptyStashRecip :=
-    gEmptyStashP1.priorityRecipientOfContinuation? false (.finishPostCast p1 true false false)
+  let gEmptyStashRun :=
+    (gEmptyStashP1.pushTask (.work (.finishPostCast p1 true))).runUntilIdleOrPrompt 0
 
   let gFreeCopyCast0 := insertObject (insertObject g4 zeroInstDef p0 (.hand p0)) zeroInstDef p0 (.hand p0)
   let (gFreeCopyCast1, freeCopyId) :=
@@ -108,9 +103,9 @@ section Phase49Item1EventAlignment
     gFreeCopyCast1.change (.pushContinuationFrame { pendingFreeCopies := some (p0, #[freeCopyId], 5, 1) })
   let gAfterP0CastFreeCopy := mustApply gFreeCopyCast2 p0 (.cast (gFreeCopyCast2.player p0).hand.back!)
 
-  -- Departed grantee (`!g.stillInGame p2`): `finishPostCast p2 (grantPriority := false)` and
-  -- `Decisions` probes clear `p2`'s own `pendingMayCastFromExile` / `pendingFreeCopies` stashes
-  -- and cease leftover exiled copies without opening `.beginResolutionChoice`, letting `completeActiveResolutions` pop:
+  -- Departed grantee (`!g.stillInGame p2`): `finishPostCast p2` clears `p2`'s own
+  -- `pendingMayCastFromExile` / `pendingFreeCopies` stashes and ceases leftover exiled copies
+  -- without opening `.beginResolutionChoice`, letting `completeActiveResolutions` pop & hand off priority:
   let gDepStash0 := mustApply (insertObject (insertObject g4 zeroInstDef p0 .exile) zeroInstDef p0 (.hand p0)) p2 .concede
   let depExInstId := (gDepStash0.objects.filter (fun (o : GameObject) => o.zone == .exile)).back!.id
   let (gDepStash1, depFreeCopyId) :=
@@ -121,10 +116,13 @@ section Phase49Item1EventAlignment
         pendingMayCastFromExile := some (p2, #[depExInstId], 1)
         pendingFreeCopies := some (p2, #[depFreeCopyId], 5, 1)
       })
-  let depStashGrants :=
-    gDepStash2.continuationGrantsPriority false (.finishPostCast p2 true false false)
-  let depStashRecip :=
-    gDepStash2.priorityRecipientOfContinuation? false (.finishPostCast p2 true false true)
+  let gDepDirectRun :=
+    (gDepStash2.pushTask (.work (.finishPostCast p2 true))).runUntilIdleOrPrompt 0
+  let gDepInResRun :=
+    (gDepStash2.changes #[
+      .pushTask (.driver (.receivePriority p0)),
+      .pushTask (.driver .finishResolution),
+      .pushTask (.work (.finishPostCast p2 true)) ]).runUntilIdleOrPrompt 0
   let gDepPostCastDone :=
     (gDepStash2.finishPostCast p2 (grantPriority := false)).completeActiveResolutions
 
@@ -139,82 +137,94 @@ section Phase49Item1EventAlignment
       ((match gLinkPaused.pending with | .chooseReplacement q _ => q == p1 | _ => false) &&
        gLinkReopened.pending == .resolutionChoice p0 (.mayCastUpToFromExile #[exInstId] 1)) &&
     mustHold "1a_crossSeatFinishPostCastAndFreeCopiesClear"
-      (!crossGrantsBefore &&
-       crossRecipBefore.isNone &&
+      (gCrossFinishRun.pending == .resolutionChoice p0 (.mayCastUpToFromExile #[crossExId] 1) &&
+       gCrossFinishRun.pendingMayCastFromExile.isNone &&
+       gCrossFinishRun.queuedPriorityRecipient? == some p1 &&
        gCrossAfterP1Cast.pending == .resolutionChoice p0 (.mayCastUpToFromExile #[crossExId] 1) &&
        gCrossAfterP1Cast.pendingMayCastFromExile.isNone &&
-       emptyStashGrants &&
-       emptyStashRecip == some p1 &&
+       gEmptyStashRun.pending == .none &&
+       gEmptyStashRun.priority == p1 &&
+       gEmptyStashRun.pendingMayCastFromExile.isNone &&
        gAfterP0CastFreeCopy.pending == .resolutionChoice p0 (.castCopiesFree #[freeCopyId] 5 1) &&
        gAfterP0CastFreeCopy.pendingFreeCopies.isNone &&
-       depStashGrants &&
-       depStashRecip == some p0 &&
+       gDepDirectRun.pending == .none &&
+       gDepDirectRun.priority == p3 &&
+       (gDepDirectRun.findObject? depFreeCopyId).isNone &&
+       gDepInResRun.pending == .none &&
+       gDepInResRun.priority == p0 &&
+       gDepInResRun.continuations.isEmpty &&
+       (gDepInResRun.findObject? depFreeCopyId).isNone &&
        gDepPostCastDone.pending == .none &&
        gDepPostCastDone.pendingMayCastFromExile.isNone &&
        gDepPostCastDone.pendingFreeCopies.isNone &&
        (gDepPostCastDone.findObject? depFreeCopyId).isNone &&
        gDepPostCastDone.continuations.isEmpty)
 
-  -- 1b(i). `StateBasedActions.checkSBACountedWithLeavesCore` folds `outerAfterIn?` AFTER
-  --        restoring `saved?` (`Pending.mayPayGeneric p1 1`), rather than executing `outerAfterIn?` early:
+  -- 1b(i). `StateBasedActions.checkSBACountedWithLeaves` restores `savedIn` (`Pending.mayPayGeneric p1 1`)
+  --        at fixpoint BEFORE lower queued `.work` (`.gainLife p0 3`) runs:
   let gSbaOuter0 :=
     (g4.loseLife p2 20 (cause := some testCause)).changes #[
       .pushContinuationFrame {},
-      .pending (.mayPayGeneric p1 1) ]
-  let (gSbaOuterPaused, _, _, _, _, _) :=
-    gSbaOuter0.checkSBACountedWithLeavesCore (outerAfterIn? := some (.gainLife p0 3 (some testCause)))
+      .pushTask (.work (.gainLife p0 3 (some testCause))) ]
+  let (gSbaOuterPaused, _, _) :=
+    gSbaOuter0.checkSBACountedWithLeaves (savedIn := some (.mayPayGeneric p1 1))
   let gSbaOuterAfterDecline := mustApply gSbaOuterPaused p1 .decline
 
-  -- 1b(ii). `Decisions` `.restorePending` probes on `.resolveRandom (.chooseObject #[onePermId, missingId])`
-  --         (< 2 live objects -> non-pausing pop of outer `.receivePriority p1`) and `rewindProposal`:
+  -- 1b(ii). `WorkStep.restorePending` on `.resolveRandom (.chooseObject #[onePermId, missingId])`
+  --         (< 2 live objects -> auto-resolves without opening a prompt and resumes `.driver (.receivePriority p1)`)
+  --         and `rewindProposal := true` unwinding `.proposalScope` to enclosing `.driver (.receivePriority p1)`:
   let gOnePerm := addPermanent g4 bear p0 p0
   let onePermId := (gOnePerm.permanentsOf p0)[0]!.id
-  let gProbeRandomSingle :=
+  let gProbeRandomSingle0 :=
     gOnePerm.changes #[
-      .pending (.chooseReplacement p0 #[]),
-      .pushContinuationFrame {
-        afterRandom := .gainLife p0 1
-        pendingReplacement := some (.restorePending (.resolveRandom (.chooseObject #[onePermId, ⟨999001⟩])) true none #[] none)
-        outerPendingReplacements := #[.receivePriority p1]
-      } ]
+      .pushContinuationFrame { afterRandom := .gainLife p0 1 },
+      .pushTask (.driver (.receivePriority p1)) ]
+  let gProbeRandomSingleRun :=
+    (gProbeRandomSingle0.stepTaskFrame
+      (.work (.restorePending (.resolveRandom (.chooseObject #[onePermId, ⟨999001⟩]))))).runUntilIdleOrPrompt 0
   let bigInstDef : CardDef := { bigSorcDef with name := "P49i1 HugeInst", types := #[.instant] }
   let gRewindBase0 := insertObject g4 bigInstDef p2 (.hand p2)
-  let gRewindBaseP2 := gRewindBase0.change (.priority p2)
+  let gRewindBaseP2 := (gRewindBase0.change (.priority p2)).pushTask (.driver (.receivePriority p1))
   let gRewindProposed := mustApply gRewindBaseP2 p2 (.cast (gRewindBaseP2.player p2).hand.back!)
-  let gProbeRewind :=
-    gRewindProposed.changes (
+  let gProbeRewindRun :=
+    (gRewindProposed.changes (
       #[.pending .none] ++
       (if gRewindProposed.continuations.isEmpty then #[.pushContinuationFrame {}] else #[]) ++
-      #[.pushOuterPendingReplacement (.receivePriority p1),
-        .pendingReplacement (some (.restorePending .none true none #[p2] (some false)))])
+      #[.pushTask (.work (.restorePending .none none #[p2] true))])).runUntilIdleOrPrompt 0
 
-  -- 1b(iii). `PendingReplacement.move` & `.chooseReplacement` `replacementOrder` step-probe draining:
+  -- 1b(iii). `WorkStep.move` & `.chooseReplacement` draining into an enclosing `.driver (.receivePriority p1)`:
   let gMoveProbe0 := insertObject g4 oddEvenDef p0 (.hand p0)
   let handOddId := (gMoveProbe0.player p0).hand.back!
   let (gMovePaused, _) := gMoveProbe0.putOntoBattlefield handOddId p0 (cause := some testCause)
-  let gMovePausedSeq :=
-    match gMovePaused.pendingReplacement with
-    | some movePr =>
-      gMovePaused.change (.pendingReplacement (some (.seq movePr (.receivePriority p1))))
-    | none => gMovePaused
+  let gMovePausedSeq := gMovePaused.change (.insertTask 0 (.driver (.receivePriority p1)))
+  let gMoveDone := mustApply gMovePausedSeq p0 (.chooseMode 0)
 
   let item1bOk :=
     mustHold "1b_sbaOuterAfterFolding"
       (gSbaOuterPaused.pending == Pending.mayPayGeneric p1 1 &&
+       (gSbaOuterPaused.player p2).leftTheGame &&
        (gSbaOuterPaused.player p0).life == 20 &&
        (gSbaOuterAfterDecline.player p0).life == 23) &&
-    mustHold "1b_restorePendingRandomAndRewindProbes"
-      (gProbeRandomSingle.firstContinuationPriorityGrant? == some (some p1) &&
-       gProbeRewind.firstContinuationPriorityGrant? == some (some p1)) &&
-    mustHold "1b_moveAndReplacementOrderProbeDraining"
+    mustHold "1b_restorePendingRandomAndRewindExecution"
+      (gProbeRandomSingleRun.pending == .none &&
+       (gProbeRandomSingleRun.player p0).life == 21 &&
+       gProbeRandomSingleRun.priority == p1 &&
+       gProbeRewindRun.proposedSpell.isNone &&
+       gProbeRewindRun.pending == .none &&
+       gProbeRewindRun.priority == p1) &&
+    mustHold "1b_moveAndReplacementOrderTrampolineDrain"
       ((match gMovePausedSeq.pending with | .chooseReplacement q _ => q == p0 | _ => false) &&
-       gMovePausedSeq.firstContinuationPriorityGrant? == some (some p1))
+       gMovePausedSeq.queuedPriorityRecipient? == some p1 &&
+       gMoveDone.pending == .none &&
+       gMoveDone.priority == p1 &&
+       (gMoveDone.permanentsOf p0).any (·.name == oddEvenDef.name))
 
   mustHold "1a" item1aOk &&
   mustHold "1b" item1bOk &&
   mustHold "1.replay"
-    (replayOk #[gRepEmptyDone, gLinkPaused, gLinkReopened, gCrossAfterP1Cast,
-      gAfterP0CastFreeCopy, gDepPostCastDone, gSbaOuterPaused, gSbaOuterAfterDecline, gMovePausedSeq])
+    (replayOk #[gRepEmptyDone, gLinkPaused, gLinkReopened, gCrossFinishRun, gCrossAfterP1Cast,
+      gEmptyStashRun, gAfterP0CastFreeCopy, gDepDirectRun, gDepInResRun, gDepPostCastDone,
+      gSbaOuterPaused, gSbaOuterAfterDecline, gProbeRandomSingleRun, gProbeRewindRun, gMoveDone])
 
 end Phase49Item1EventAlignment
 
@@ -941,7 +951,7 @@ section Phase49Item4EventAlignment
        (gIfElseGift.player p1).life == 17 &&
        (gMayAccepted.player p1).life == 14 &&
        (gSpellOrChosen.player p1).life == 14 &&
-       gVisOffered.currentInterpWait?.any (fun st => st.ctx.lastKnownPower == some 4 && st.ctx.lastKnownToughness == some 6)) &&
+       gVisOffered.topInterp?.any (fun st => st.ctx.lastKnownPower == some 4 && st.ctx.lastKnownToughness == some 6)) &&
     mustHold "4b_treasureSourceInLogPhasedOutCreatedAndBfZone"
       (GameEvent.isTreasureSourceInLog gPoTr1.events poTrObj.id &&
        (gPoTrMana.player p0).manaPool.units.all (·.fromTreasure) &&
@@ -1300,7 +1310,7 @@ section Phase1AbilityAlignmentReview
     gCastGy0.restrictionAllowsProposed (some .notSpellsFromHand) fakeProp
 
   -- 7. StoredEvalEnv propagation across createAndMarkTokensAttacking (both holds arms &
-  --    across PendingReplacement pause), unified life-gained token creation, and
+  --    across WorkStep pause), unified life-gained token creation, and
   --    ResolutionChoice.mayCreateTokens
   let gCopyAtk0 := gCopy0.beginStep .declareAttackers
   let atkCopyNoHolds :=
@@ -1314,7 +1324,7 @@ section Phase1AbilityAlignmentReview
     gCopyAtk0.createAndMarkTokensAttacking p0 atkCopySubjSpec 1 true true
       (copyEnv := { triggerSubjectId := some origObj.id })
   -- Replacement pause inside createAndMarkTokensAttacking preserves copyEnv across both
-  -- promptChooseReplacement and chainPendingReplacement:
+  -- promptChooseReplacement and chainWork:
   let foodCopySpec : TokenSpec :=
     .copyOf (.target 0) #[.setName "Paused Copy", .setBasePT 1 1, .removeSupertype .legendary,
       .addTypes #[.artifact], .addSubtypes #[.food]]

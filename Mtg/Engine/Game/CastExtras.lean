@@ -79,7 +79,7 @@ def givePromisedGift (g : Game) (to : PlayerId) : Game :=
   else
     let (g, _) := g.createToken to treasureToken
     if let .chooseReplacement .. := g.pending then
-      g.chainPendingReplacement (.finishPostStep (.logGiftTreasureGiven to))
+      g.chainWork (.finishPostStep (.logGiftTreasureGiven to))
     else
       g.logMsg s!"{(g.player to).name} is given a Treasure (gift)"
 
@@ -90,7 +90,7 @@ partial def resolveCascadeLoop (g : Game) (p : PlayerId) (maxMv : Nat)
   match pendingFromId with
   | some fid =>
     if g.sbaPaused || (match g.pending with | .chooseReplacement .. => true | _ => false) then
-      g.chainPendingReplacement
+      g.chainWork
         (.finishPostStep (.resolveCascadeLoop p maxMv cause exiled (some fid)))
     else if !g.stillInGame p then g
     else
@@ -108,7 +108,7 @@ partial def resolveCascadeLoop (g : Game) (p : PlayerId) (maxMv : Nat)
         g.resolveCascadeLoop p maxMv cause exiled none
   | none =>
     if g.sbaPaused || (match g.pending with | .chooseReplacement .. => true | _ => false) then
-      g.chainPendingReplacement
+      g.chainWork
         (.finishPostStep (.resolveCascadeLoop p maxMv cause exiled none))
     else if !g.stillInGame p then g
     else
@@ -121,7 +121,7 @@ partial def resolveCascadeLoop (g : Game) (p : PlayerId) (maxMv : Nat)
       | some id =>
         let (g, _) := g.move id .exile none (cause := some cause)
         if g.sbaPaused || (match g.pending with | .chooseReplacement .. => true | _ => false) then
-          g.chainPendingReplacement
+          g.chainWork
             (.finishPostStep (.resolveCascadeLoop p maxMv cause exiled (some id)))
         else
           g.resolveCascadeLoop p maxMv cause exiled (some id)
@@ -406,7 +406,7 @@ def exileUntilNextEndStep (g : Game) (o : GameObject)
   let ctrl := curCtrl.getD o.owner
   let (g, _) := g.move o.id .exile none (cause := some cause)
   if let .chooseReplacement .. := g.pending then
-    g.chainPendingReplacement
+    g.chainWork
       (.finishPostStep (.finishExileUntilNextEndStep ctrl o.id cause))
   else
     g.finishExileUntilNextEndStep ctrl o.id cause
@@ -430,16 +430,15 @@ def putLandFromHandTapped (g : Game) (p : PlayerId) (id : ObjectId) :
     let some land := g.findObject? id | throw "no such object"
     if !isDiscardableCard land || !g.isLand land then
       throw s!"{g.name land} is not a land card"
-    let outerCont? := g.pendingReplacement
-    let g := if outerCont?.isSome then g.change (.pendingReplacement none) else g
-    let g := g.change (.pending .none)
-    let (g, _) := g.putOntoBattlefield id p (tapped := true)
-    let g :=
-      if g.pending != .none then
-        g.chainPendingReplacement (.finishPutLandFromHand id)
-      else
-        g.finishPutLandFromHand id
-    return g.reattachOuterCont outerCont?
+    return (g.withFreshTaskScope fun g =>
+      let g := g.change (.pending .none)
+      let (g, _) := g.putOntoBattlefield id p (tapped := true)
+      let g :=
+        if g.pending != .none then
+          g.chainWork (.finishPutLandFromHand id)
+        else
+          g.finishPutLandFromHand id
+      (g, ())).1
   | _ => throw "Not time to put a land from hand onto the battlefield"
 
 end Game

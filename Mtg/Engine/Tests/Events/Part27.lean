@@ -42,72 +42,81 @@ section Phase61Item1EventAlignment
         id := dRidB, source := some qLeyB, controller := some p0, affectedPlayer := p0,
         kind := .multiplyDamage none 2 }) (cause := some testCause)
 
-  -- 1a. `probeRestorePendingCore.afterFlushed` `.seq` ordering, multi-entry
-  --     `outerPendingReplacements`, and cycle `queued := false` parity!
-  let gSeqOrder :=
-    g3.changes #[
-      .pushContinuationFrame {
-        outerPendingReplacements := #[.receivePriority p2]
-      }
-    ]
-  let seqOrderPr : PendingReplacement :=
-    .seq (.restorePending .none false) (.restorePending (.mayResolve p0) false)
-  let gMultiOuter :=
-    g3.changes #[
-      .pushContinuationFrame {
-        outerPendingReplacements := #[.restorePending (.mayResolve p0) false, .finishResolutionChoice]
-        pendingReplacement := some (.restorePending .none false)
-      }
-    ]
-  -- Cycle guard `inner == pr`: `.restorePending .none false` while `pendingReplacement` holds the same node:
-  let gCycleSelf :=
-    g3.changes #[
-      .pushContinuationFrame {
-        pendingReplacement := some (.restorePending .none false)
-      }
-    ]
+  -- 1a. `.restorePending .none` chaining into `.restorePending (.mayResolve p0)` pauses
+  --     ahead of `.driver (.receivePriority p2)` / `.driver .finishResolution`, and stacked
+  --     `.restorePending .none` frames without a driver drain cleanly to idle without spinning!
+  let gSeqOrderRun :=
+    (g3.pushTasks #[
+      .work (.restorePending .none),
+      .work (.restorePending (.mayResolve p0)),
+      .driver (.receivePriority p2)
+    ]).runUntilIdleOrPrompt 0
+  let gMultiOuterRun :=
+    (g3.pushTasks #[
+      .work (.restorePending .none),
+      .work (.restorePending (.mayResolve p0)),
+      .driver .finishResolution
+    ]).runUntilIdleOrPrompt 0
+  let gCycleSelfRun :=
+    (g3.pushTasks #[
+      .work (.restorePending .none),
+      .work (.restorePending .none)
+    ]).runUntilIdleOrPrompt 0
   let afterFlushedFixOk :=
-    !gSeqOrder.continuationGrantsPriority false seqOrderPr &&
-    gSeqOrder.priorityRecipientOfContinuation? false seqOrderPr == none &&
-    gSeqOrder.continuationSettlesControlFlow false seqOrderPr &&
-    !gMultiOuter.anyContinuationGrantsPriority &&
-    gMultiOuter.firstContinuationPriorityGrant? == none &&
-    gMultiOuter.anyContinuationSettlesControlFlow &&
-    !gCycleSelf.continuationGrantsPriority false (.restorePending .none false) &&
-    !gCycleSelf.continuationSettlesControlFlow false (.restorePending .none false)
+    gSeqOrderRun.pending == .mayResolve p0 &&
+    gSeqOrderRun.priority == p0 &&
+    gSeqOrderRun.queuedPriorityRecipient? == some p2 &&
+    gMultiOuterRun.pending == .mayResolve p0 &&
+    gMultiOuterRun.hasDriver &&
+    !gMultiOuterRun.hasControlOwner &&
+    gCycleSelfRun.pending == .none &&
+    gCycleSelfRun.tasks.isEmpty &&
+    !gCycleSelfRun.hasControlOwner
 
-  -- 1b. Recursive `isManaAbilityContinuation` & `isSilentFinishPostCast` and left-nested
-  --     `.seq (.seq a b) c` `openedNewPrompt` probes!
-  let manaPostSac : PendingReplacement :=
+  -- 1b. Pure post-log + mana ability post-sac / silent `.finishPostCast` / replacement pause
+  --     all preserve an enclosing `.driver (.receivePriority p2)` on the trampoline!
+  let manaPostSac : WorkStep :=
     .finishActivateManaAbilityPostSac p0 ⟨99910⟩ "Rock" {} #[ManaType.colored .green] false (some 0) none 0 false .none
-  let nestedManaSeq : PendingReplacement :=
-    .seq
-      (.seq (.finishPostStep (.logExiledIfInExile ⟨99911⟩ "exiled")) manaPostSac)
-      (.receivePriority p2)
-  let silentPostCastSeq : PendingReplacement :=
-    .seq
-      (.seq (.finishPostStep (.logExiledIfInExile ⟨99911⟩ "exiled")) (.finishPostCast p0 false false false))
-      (.receivePriority p2)
-  -- Left-nested `.seq (.seq a b) c` where `a` opens `.chooseReplacement`, `b` is a log, `c` grants `p2`:
-  let leftNestedRepl : PendingReplacement :=
-    .seq
-      (.seq (.restorePending (.chooseReplacement p0 #[dRidA, dRidB]) false) (.logMessage "mid"))
-      (.receivePriority p2)
+  let gNestedManaQueued :=
+    g3.pushTasks #[
+      .work (.finishPostStep (.logExiledIfInExile ⟨99911⟩ "exiled")),
+      .work manaPostSac,
+      .driver (.receivePriority p2)
+    ]
+  let gNestedManaRun := gNestedManaQueued.runUntilIdleOrPrompt 0
+  let gSilentPostCastQueued :=
+    g3.pushTasks #[
+      .work (.finishPostStep (.logExiledIfInExile ⟨99911⟩ "exiled")),
+      .work (.finishPostCast p0 false),
+      .driver (.receivePriority p2)
+    ]
+  let gSilentPostCastRun := gSilentPostCastQueued.runUntilIdleOrPrompt 0
+  let gLeftNestedQueued :=
+    gRep.pushTasks #[
+      .work (.restorePending (.chooseReplacement p0 #[dRidA, dRidB])),
+      .work (.logMessage "mid"),
+      .driver (.receivePriority p2)
+    ]
+  let gLeftNestedPaused := gLeftNestedQueued.runUntilIdleOrPrompt 0
+  let gLeftNestedDone := mustApply gLeftNestedPaused p0 (.chooseReplacement dRidA)
   let seqProbesOk :=
-    g3.continuationGrantsPriority false nestedManaSeq &&
-    g3.priorityRecipientOfContinuation? false nestedManaSeq == some p2 &&
-    g3.firstPriorityGrantRecipient? false nestedManaSeq == some (some p2) &&
-    g3.continuationGrantsPriority false silentPostCastSeq &&
-    g3.priorityRecipientOfContinuation? false silentPostCastSeq == some p2 &&
-    gRep.continuationGrantsPriority false leftNestedRepl &&
-    gRep.priorityRecipientOfContinuation? false leftNestedRepl == some p2 &&
-    gRep.firstPriorityGrantRecipient? false leftNestedRepl == some (some p2) &&
-    gRep.continuationSettlesControlFlow false leftNestedRepl
+    gNestedManaQueued.queuedPriorityRecipient? == some p2 &&
+    gNestedManaRun.pending == .none &&
+    gNestedManaRun.priority == p2 &&
+    (gNestedManaRun.player p0).manaPool.units.size == 1 &&
+    gSilentPostCastQueued.queuedPriorityRecipient? == some p2 &&
+    gSilentPostCastRun.pending == .none &&
+    gSilentPostCastRun.priority == p2 &&
+    gLeftNestedPaused.pending == .chooseReplacement p0 #[dRidA, dRidB] &&
+    gLeftNestedPaused.queuedPriorityRecipient? == some p2 &&
+    gLeftNestedDone.pending == .none &&
+    gLeftNestedDone.log.contains "mid" &&
+    gLeftNestedDone.priority == p2
 
-  -- 1c. `hasNestedManaAbilityPostStep` / `advanceProbeOnResumeCore` nested-checkpoint reversal
-  --     across the 7 `resume*AfterLeave`/`afterTriggerTargetsChosen` post-steps and 6
-  --     proposal-completion leaves, while keeping `.payCostPickItems`/`.finishActivationExtraCosts`/
-  --     `.finishResolutionChoice`/`.receivePriority`/`.afterWardResolved` on `(false, gCur)`!
+  -- 1c. Nested mana-ability `.proposalScope` reversal across the 10 direct reversing `WorkStep`
+  --     leaves (dropping speculative tails above `.proposalScope`) and the 3 trigger-mode
+  --     `resume*TriggerModesAfterLeave` leaves (reversing at the `.proposalScope` boundary),
+  --     while non-reversing drivers/work keep a live proposal and run subsequent work!
   let nonActSpell : CardDef := {
     name := "P61i1 NonActInstant"
     manaCost := ManaCost.ofColor .blue
@@ -115,55 +124,76 @@ section Phase61Item1EventAlignment
     spellAbility := some { effect := Effect.gainLife 2 }
   }
   let gNonAct0 :=
-    ((insertObject (emptyHand g3 p0) nonActSpell p1 (.hand p1)).change (.priority p1)).change
-      (.pendingPriority none)
+    (insertObject (emptyHand g3 p0) nonActSpell p1 (.hand p1)).change (.priority p1)
   let naHandId := (gNonAct0.player p1).hand.back!
   let gOuterProp := mustApply gNonAct0 p1 (.cast naHandId)
   let outerSpellId := gOuterProp.proposedSpell.get!.spellId
   let gNestedCkpt :=
-    (gOuterProp.change .saveProposalCheckpoint).change (.beginProposalAction .manaAbility)
+    (gOuterProp.pushProposalScope p1 (.manaAbility (.activateManaAbilities p1))).change
+      (.beginProposalAction .manaAbility)
   let gNestedGone :=
     ((gNestedCkpt.change (.pending .none)).move outerSpellId (.graveyard p1) none (cause := some testCause)).1
-  let revLeaves13 : Array PendingReplacement := #[
+  let revLeaves10 : Array WorkStep := #[
     .finishPostStep (.resumeChooseModeAfterLeave p1),
     .finishPostStep (.resumeChooseTargetsAfterLeave p1),
     .finishPostStep .afterTriggerTargetsChosen,
+    .finishPostStep (.resumeProposalCostAfterLeave p1 (.activateManaAbilities p1)),
+    .finishBecomeCast p1 outerSpellId true,
+    .finishProposedSpellCosts .finalize true,
+    .completeActivation,
+    .finishBecomeActivated p1 "Src" none none (some outerSpellId) none none,
+    .finishPostLoyaltyActivated p1 "Src" none none (some outerSpellId) none none,
+    .finishTurnFaceUp p1 outerSpellId
+  ]
+  let revTrigLeaves3 : Array WorkStep := #[
     .finishPostStep (.resumeTriggerModesAfterLeave p1 ⟨99920⟩ 1 #[]),
     .finishPostStep (.resumeUpToTriggerModesAfterLeave p1 ⟨99920⟩ 1 #[]),
-    .finishPostStep (.resumeHawkeyeModesAfterLeave p1 ⟨99920⟩ 1 #[]),
-    .finishPostStep (.resumeProposalCostAfterLeave p1 (.activateManaAbilities p1)),
-    .finishBecomeCast p1 outerSpellId true false false,
-    .finishProposedSpellCosts .finalize true false false,
-    .completeActivation false false,
-    .finishBecomeActivated p1 "Src" none none (some outerSpellId) none none false false,
-    .finishPostLoyaltyActivated p1 "Src" none none (some outerSpellId) none none false false,
-    .finishTurnFaceUp p1 outerSpellId false
+    .finishPostStep (.resumeHawkeyeModesAfterLeave p1 ⟨99920⟩ 1 #[])
   ]
-  -- Each of the 13 unguarded reversing leaves must reverse the outer proposal under a nested mana
-  -- checkpoint and drop a trailing `.logMessage` (not run it)!
-  let revLeaves13Ok :=
-    revLeaves13.all fun leaf =>
-      let gR := gNestedGone.resumePendingReplacement (.seq leaf (.logMessage "p61-must-drop-leaf-tail"))
-      gR.proposedSpell.isNone && !gR.log.contains "p61-must-drop-leaf-tail"
-  -- Conversely, non-reversing leaves (`.finishResolutionChoice`, `.receivePriority`, `.afterWardResolved`,
-  -- `.payCostPickItems`, `.finishActivationExtraCosts`) must NOT drop trailing `.logMessage` via
-  -- `hasNestedManaAbilityPostStep`:
+  -- Each of the 10 direct reversing leaves unwinds the outer proposal under a nested mana
+  -- `.proposalScope` and drops a trailing `.logMessage` queued above `.proposalScope`!
+  let revLeaves10Ok :=
+    revLeaves10.all fun leaf =>
+      let gR :=
+        (gNestedGone.pushTasks #[
+          .work leaf,
+          .work (.logMessage "p61-must-drop-leaf-tail")
+        ]).runUntilIdleOrPrompt 0
+      gR.proposedSpell.isNone && !gR.hasProposalScope && !gR.log.contains "p61-must-drop-leaf-tail"
+  -- Each of the 3 trigger-mode leaves hands back to the trampoline, which reverses the orphaned
+  -- outer proposal cleanly at the `.proposalScope` boundary!
+  let revTrigLeaves3Ok :=
+    revTrigLeaves3.all fun leaf =>
+      let gR := (gNestedGone.pushTask (.work leaf)).runUntilIdleOrPrompt 0
+      gR.proposedSpell.isNone && !gR.hasProposalScope
+  let revLeaves13Ok := revLeaves10Ok && revTrigLeaves3Ok
+  -- Conversely, non-reversing drivers & work steps on a live proposal MUST run subsequent
+  -- `.work (.logMessage "p61-keep-tail")` without unwinding `.proposalScope`:
   let gKeepTail1 :=
-    (gNestedCkpt.change (.pending .none)).resumePendingReplacement
-      (.seq (.receivePriority p2) (.logMessage "p61-keep-tail"))
+    ((gNestedCkpt.change (.pending .none)).pushTasks #[
+      .driver (.receivePriority p2),
+      .work (.logMessage "p61-keep-tail")
+    ]).runUntilIdleOrPrompt 0
   let gKeepTail2 :=
-    (gNestedCkpt.change (.pending .none)).resumePendingReplacement
-      (.seq .finishResolutionChoice (.logMessage "p61-keep-tail"))
+    ((gNestedCkpt.change (.pending .none)).pushTasks #[
+      .driver .finishResolution,
+      .work (.logMessage "p61-keep-tail")
+    ]).runUntilIdleOrPrompt 0
   let gKeepTail3 :=
-    (gNestedCkpt.change (.pending .none)).resumePendingReplacement
-      (.seq .afterWardResolved (.logMessage "p61-keep-tail"))
+    ((gNestedCkpt.change (.pending .none)).pushTasks #[
+      .driver .afterWard,
+      .work (.logMessage "p61-keep-tail")
+    ]).runUntilIdleOrPrompt 0
   let gKeepTail4 :=
-    (gNestedCkpt.change (.pending .none)).resumePendingReplacement
-      (.seq (.payCostPickItems p1 none (some ⟨99921⟩) .discardACard #[]) (.logMessage "p61-keep-tail"))
+    ((gNestedCkpt.change (.pending .none)).pushTasks #[
+      .work (.payCostPickItems p1 none (some ⟨99921⟩) .discardACard #[]),
+      .work (.logMessage "p61-keep-tail")
+    ]).runUntilIdleOrPrompt 0
   let gKeepTail5 :=
-    (gNestedCkpt.change (.pending .none)).resumePendingReplacement
-      (.seq (.finishActivationExtraCosts p1 ⟨99921⟩ none false false)
-        (.logMessage "p61-keep-tail"))
+    ((gNestedCkpt.change (.pending .none)).pushTasks #[
+      .work (.finishActivationExtraCosts p1 ⟨99921⟩ none false false),
+      .work (.logMessage "p61-keep-tail")
+    ]).runUntilIdleOrPrompt 0
   let nonRevKeptOk :=
     gKeepTail1.log.contains "p61-keep-tail" &&
     gKeepTail2.log.contains "p61-keep-tail" &&
@@ -171,32 +201,51 @@ section Phase61Item1EventAlignment
     gKeepTail4.log.contains "p61-keep-tail" &&
     gKeepTail5.log.contains "p61-keep-tail"
 
-  -- 1d. Pure post-log `.finishPostStep` leaf is classified as `isPurePostLog`!
-  let pfePostLog : PendingReplacement := .finishPostStep (.logDiscardedCount p0 0)
+  -- 1d. Pure post-log `.work` leaf preserves priority/resolution drivers without clobbering control flow!
+  let pfePostLog : WorkStep := .finishPostStep (.logDiscardedCount p0 0)
+  let gPfeLogBeforeP2 :=
+    (g3.pushTasks #[.work pfePostLog, .driver (.receivePriority p2)]).runUntilIdleOrPrompt 0
+  let gPfeLogAfterP2 :=
+    (g3.pushTasks #[.driver (.receivePriority p2), .work pfePostLog]).runUntilIdleOrPrompt 0
+  let gPfeLogFc :=
+    (g3.pushTasks #[.work pfePostLog, .driver .finishResolution]).runUntilIdleOrPrompt 0
   let pfePurePostLogOk :=
-    pfePostLog.isPurePostLog &&
-    (PendingReplacement.seq (.receivePriority p2) pfePostLog).endsWithPriorityGrant &&
-    (PendingReplacement.seq .finishResolutionChoice pfePostLog).endsWithFinishResolutionChoice
+    gPfeLogBeforeP2.priority == p2 &&
+    gPfeLogBeforeP2.tasks.isEmpty &&
+    gPfeLogAfterP2.priority == p2 &&
+    gPfeLogAfterP2.tasks.isEmpty &&
+    gPfeLogFc.tasks.isEmpty &&
+    !gPfeLogFc.hasControlOwner
 
-  -- 1e. `prepareReverseInRestorePending` deferred idle priority: when an unreversed action happened
-  --     during proposal casting, reversing inside `.restorePending` with `followedByExplicitPriority?`
-  --     or `followedByFinishChoice` must NOT emit a premature or duplicate `PriorityEvent.received`!
-  let gUnrevProp0 := gOuterProp.gainLife p0 1 (cause := some testCause)
-  let gUnrevGone :=
-    ((gUnrevProp0.change (.pending .none)).move outerSpellId (.graveyard p1) none (cause := some testCause)).1
-  let preEvCount := gNonAct0.events.size
+  -- 1e. Deferred idle priority on proposal reversal: when an action occurred during proposal
+  --     casting, reversing inside `.restorePending` over an enclosing `.driver (.receivePriority p2)`
+  --     or `.driver .finishResolution` emits `EngineChange.priority` EXACTLY ONCE (no duplicate)!
+  let gNonActWithP2 := gNonAct0.pushTask (.driver (.receivePriority p2))
+  let gOuterPropP2 := mustApply gNonActWithP2 p1 (.cast naHandId)
+  let outerSpellIdP2 := gOuterPropP2.proposedSpell.get!.spellId
+  let gUnrevGoneP2 :=
+    (((gOuterPropP2.gainLife p0 1 (cause := some testCause)).change (.pending .none)).move
+      outerSpellIdP2 (.graveyard p1) none (cause := some testCause)).1
+  let preEvCountP2 := gNonActWithP2.events.size
   let gRevExpl :=
-    gUnrevGone.resumePendingReplacement
-      (.seq (.restorePending (.activateManaAbilities p1) false none #[p1] none) (.receivePriority p2))
+    (gUnrevGoneP2.pushTask
+      (.work (.restorePending (.activateManaAbilities p1) none #[p1]))).runUntilIdleOrPrompt 0
   let explPrioEvs :=
-    (gRevExpl.events.extract preEvCount gRevExpl.events.size).filter fun
+    (gRevExpl.events.extract preEvCountP2 gRevExpl.events.size).filter fun
       | .engine _ (.priority _) _ => true
       | _ => false
+  let gNonActWithFc := gNonAct0.pushTask (.driver .finishResolution)
+  let gOuterPropFc := mustApply gNonActWithFc p1 (.cast naHandId)
+  let outerSpellIdFc := gOuterPropFc.proposedSpell.get!.spellId
+  let gUnrevGoneFc :=
+    (((gOuterPropFc.gainLife p0 1 (cause := some testCause)).change (.pending .none)).move
+      outerSpellIdFc (.graveyard p1) none (cause := some testCause)).1
+  let preEvCountFc := gNonActWithFc.events.size
   let gRevFc :=
-    gUnrevGone.resumePendingReplacement
-      (.seq (.restorePending (.activateManaAbilities p1) false none #[p1] none) .finishResolutionChoice)
+    (gUnrevGoneFc.pushTask
+      (.work (.restorePending (.activateManaAbilities p1) none #[p1]))).runUntilIdleOrPrompt 0
   let fcPrioEvs :=
-    (gRevFc.events.extract preEvCount gRevFc.events.size).filter fun
+    (gRevFc.events.extract preEvCountFc gRevFc.events.size).filter fun
       | .engine _ (.priority _) _ => true
       | _ => false
   let deferredIdlePrioOk :=
@@ -207,79 +256,84 @@ section Phase61Item1EventAlignment
     gRevFc.priority == p1 &&
     fcPrioEvs.size == 1
 
-  -- 1f. CR 117.3b–c `resolutionCast := true` vs non-resolution `Casting.lean:1417` & `poppedTail?`!
-  --     (i) Non-active player `p1` reversing a `resolutionCast := true` spell with `followedByFinishChoice`
-  --         must NOT stash `p1` in `pendingPriority`; `.finishResolutionChoice` returns priority to `p0` (`activePlayer`)!
+  -- 1f. CR 117.3b–c `resolutionCast := true` vs non-resolution proposal reversal:
+  --     (i) Non-active player `p1` reversing a `resolutionCast := true` spell over `.driver .finishResolution`
+  --         must NOT stash `p1`; priority returns to `p0` (`activePlayer`, CR 117.3b)!
   let gResCast0 :=
-    insertObject (emptyHand g3 p0) nonActSpell p1 .exile
+    (insertObject (emptyHand g3 p0) nonActSpell p1 .exile).pushTask (.driver .finishResolution)
   let resExId := (gResCast0.objects.filter (·.zone == .exile)).back!.id
   let gResCastProp := gResCast0.castAsPartOfResolution p1 resExId (withoutManaCost := false)
   let resSpellId := gResCastProp.proposedSpell.get!.spellId
   let gResCastGone :=
     ((gResCastProp.change (.pending .none)).move resSpellId (.graveyard p1) none (cause := some testCause)).1
+  let resCastCorePrio :=
+    match gResCastGone.reverseProposedSpellCore? (resumeContinuation := true) with
+    | .ok (gCore, _, _) => gCore.queuedPriorityRecipient?
+    | .error _ => some p1
   let gResCastRevDirect :=
-    gResCastGone.reverseProposedSpell (resumeContinuation := true) (followedByFinishChoice := true)
+    gResCastGone.reverseProposedSpell (resumeContinuation := true)
   let gResCastRevRestore :=
-    gResCastGone.resumePendingReplacement
-      (.seq (.restorePending (.activateManaAbilities p1) false none #[p1] none) .finishResolutionChoice)
-  --     (ii) Non-resolution cast (`!prop.resolutionCast`) reversing through `Casting.lean:1417`
-  --          with an open non-settling continuation frame STILL stashes `p1` in `pendingPriority`!
+    (gResCastGone.pushTask
+      (.work (.restorePending (.activateManaAbilities p1) none #[p1]))).runUntilIdleOrPrompt 0
+  --     (ii) Non-resolution cast (`!prop.resolutionCast`) reversing with open non-settling work
+  --          beneath `.proposalScope` STILL inserts `.driver (.receivePriority p1)` (CR 117.3c)!
   let gNonActWithLog :=
-    gNonAct0.change (.pushContinuationFrame { pendingReplacement := some (.logMessage "open-non-settling") })
+    gNonAct0.pushTask (.work (.logMessage "open-non-settling"))
   let gNonResOpenProp := mustApply gNonActWithLog p1 (.cast naHandId)
   let nonResOpenCorePrio :=
     match (gNonResOpenProp.change (.pending .none)).reverseProposedSpellCore?
-        (resumeContinuation := false) (followedByFinishChoice := true) with
-    | .ok (gCore, _, _) => gCore.pendingPriority
+        (resumeContinuation := true) with
+    | .ok (gCore, _, _) => gCore.queuedPriorityRecipient?
     | .error _ => none
   let gNonResRevOpenCont :=
-    (gNonResOpenProp.change (.pending .none)).reverseProposedSpell
-      (resumeContinuation := false) (followedByFinishChoice := true)
-  --     (iii) `.restorePending` `poppedTail? = some tailSeq`: stashes caster `p1` on `followedByFinishChoice`,
-  --           and avoids duplicate `.receivePriority` when `tailSeq` already grants priority (`p2`)!
+    (gNonResOpenProp.change (.pending .none)).reverseProposedSpell (resumeContinuation := true)
+  --     (iii) Outer work + `.driver .finishResolution` beneath `.proposalScope` returns priority
+  --           to `p1` after running outer work; explicit `.driver (.receivePriority p2)` beneath
+  --           `.proposalScope` grants priority to `p2` ONCE without duplicating!
+  let gPoppedFcBase :=
+    mustApply (gNonAct0.pushTasks #[.work (.logMessage "popped-tail"), .driver .finishResolution])
+      p1 (.cast naHandId)
+  let poppedFcSpellId := gPoppedFcBase.proposedSpell.get!.spellId
   let gPoppedFc :=
-    (gUnrevGone.change (.pushContinuationFrame {
-      outerPendingReplacements := #[.logMessage "popped-tail"]
-    })).resumePendingReplacement
-      (.seq (.restorePending (.activateManaAbilities p1) true none #[p1] none)
-        .finishResolutionChoice)
-  let prePoppedExplEv := gNonAct0.events.size
-  let gPoppedExpl :=
-    (gUnrevGone.change (.pushContinuationFrame {
-      outerPendingReplacements := #[.receivePriority p2]
-    })).resumePendingReplacement
-      (.seq (.restorePending (.activateManaAbilities p1) true none #[p1] none)
-        (.receivePriority p0))
+    ((((gPoppedFcBase.gainLife p0 1 (cause := some testCause)).change (.pending .none)).move
+      poppedFcSpellId (.graveyard p1) none (cause := some testCause)).1.pushTask
+        (.work (.restorePending (.activateManaAbilities p1) none #[p1]))).runUntilIdleOrPrompt 0
+  let prePoppedExplEv := gNonActWithP2.events.size
+  let gPoppedExpl := gRevExpl
   let poppedExplPrioEvs :=
     (gPoppedExpl.events.extract prePoppedExplEv gPoppedExpl.events.size).filter fun
       | .engine _ (.priority _) _ => true
       | _ => false
   let cr117StashOk :=
     gResCastProp.proposedSpell.any (·.resolutionCast) &&
+    resCastCorePrio == none &&
     gResCastRevDirect.proposedSpell.isNone &&
-    gResCastRevDirect.pendingPriority.isNone &&
+    gResCastRevDirect.priority == p0 &&
     gResCastRevRestore.proposedSpell.isNone &&
     gResCastRevRestore.priority == p0 &&
     nonResOpenCorePrio == some p1 &&
     gNonResRevOpenCont.proposedSpell.isNone &&
+    gNonResRevOpenCont.log.contains "open-non-settling" &&
     gNonResRevOpenCont.priority == p1 &&
     gPoppedFc.proposedSpell.isNone &&
+    gPoppedFc.log.contains "popped-tail" &&
     gPoppedFc.priority == p1 &&
     gPoppedExpl.proposedSpell.isNone &&
     gPoppedExpl.priority == p2 &&
     poppedExplPrioEvs.size == 1
 
-  -- 1g. Semantic `chainProposalOuterCont` check: semantically settling `outer` (such as
-  --     `.finishPostStep .advanceAfterStepEnded` or `.seq (.receivePriority p2) (.logMessage "x")`)
-  --     does NOT append a duplicate `.finishResolutionChoice`!
-  let outerAdv : PendingReplacement := .finishPostStep .advanceAfterStepEnded
-  let outerSeqP2 : PendingReplacement := .seq (.receivePriority p2) (.logMessage "after-p2")
-  let gChainedAdv := g3.chainProposalOuterCont p1 outerAdv
-  let gChainedSeqP2 := g3.chainProposalOuterCont p1 outerSeqP2
+  -- 1g. `ensureControlOwner` respects existing control owners (`.driver (.turnStep .advanceAfterStepEnded)`
+  --     and `.driver (.receivePriority p2)`) without appending duplicate drivers!
+  let outerAdv : TaskFrame := .driver (.turnStep .advanceAfterStepEnded)
+  let gChainedAdv := (g3.pushTask outerAdv).ensureControlOwner p1
+  let gChainedSeqP2 :=
+    (g3.pushTasks #[.work (.logMessage "after-p2"), .driver (.receivePriority p2)]).ensureControlOwner p1
   let semanticChainOk :=
-    gChainedAdv.pendingReplacement == some outerAdv &&
-    gChainedSeqP2.pendingReplacement == some outerSeqP2 &&
-    gChainedSeqP2.pendingPriority.isNone
+    gChainedAdv.hasControlOwner &&
+    gChainedAdv.tasks == #[outerAdv] &&
+    gChainedSeqP2.hasControlOwner &&
+    gChainedSeqP2.tasks == #[.driver (.receivePriority p2), .work (.logMessage "after-p2")] &&
+    gChainedSeqP2.queuedPriorityRecipient? == some p2
 
   -- 1h. CR 601.2h Teamwork total-power revalidation: shrink chosen Teamwork creature's power
   --     during CR 601.2g -> both `finishProposedSpell` AND `tapTeamworkCreaturesForProposed`
@@ -330,8 +384,9 @@ section Phase61Item1EventAlignment
   mustHold "1g_semanticChain" semanticChainOk &&
   mustHold "1h_teamworkReval" teamworkRevalOk &&
   mustHold "1.replay"
-    (replayOk #[gRevExpl, gRevFc, gResCastRevDirect, gResCastRevRestore,
-      gNonResRevOpenCont, gPoppedFc, gPoppedExpl, gChainedAdv, gChainedSeqP2,
+    (replayOk #[gSeqOrderRun, gMultiOuterRun, gCycleSelfRun, gNestedManaRun, gSilentPostCastRun,
+      gLeftNestedDone, gPfeLogBeforeP2, gPfeLogAfterP2, gRevExpl, gRevFc, gResCastRevDirect,
+      gResCastRevRestore, gNonResRevOpenCont, gPoppedFc, gPoppedExpl, gChainedAdv, gChainedSeqP2,
       gTwPayFinish])
 
 end Phase61Item1EventAlignment
@@ -367,24 +422,22 @@ section Phase61Item2EventAlignment
         id := dRidB, source := some qLeyB, controller := some p0, affectedPlayer := p0,
         kind := .multiplyDamage none 2 }) (cause := some testCause)
 
-  -- 2a. `withBatchCoreReturn` `keepOpen` with pre-existing `pendingReplacement` and `g1.pending == .none`
+  -- 2a. `withBatchCoreReturn` `keepOpen` with pre-existing queued work and `g1.pending == .none`
   --     MUST close the batch cleanly instead of leaking `currentBatch`!
-  let gPrePr :=
-    g0.change (.pushContinuationFrame { pendingReplacement := some (.logMessage "pre-existing") })
+  let gPrePr := g0.pushTask (.work (.logMessage "pre-existing"))
   let (gAfterBatch, _) := gPrePr.withBatchCoreReturn none fun gB => (gB.gainLife p0 1 (cause := some testCause), ())
-  -- `splitAfterCloseBatchFor?` keeps paused `.finishLinkedExileMove` with non-default trailing fields
+  -- `indexBelowCloseBatch?` keeps paused `.finishLinkedExileMove` with non-default trailing fields
   -- grouped with `.closeBatch`!
   let targetBid : BatchId := ⟨42⟩
-  let flFull : PendingReplacement :=
+  let flFull : WorkStep :=
     .finishLinkedExileMove #[⟨7⟩] (some #[]) (some (⟨8⟩, .battlefield)) #[⟨8⟩]
-  let splitDirect := splitAfterCloseBatchFor? targetBid (.seq (.closeBatch targetBid 0) flFull)
-  let splitWithTail :=
-    splitAfterCloseBatchFor? targetBid
-      (.seq (.closeBatch targetBid 0) (.seq flFull (.logMessage "after-close")))
+  let gSplitDirect := g0.pushTasks #[.work (.closeBatch targetBid 0), .work flFull]
+  let gSplitWithTail :=
+    g0.pushTasks #[.work (.closeBatch targetBid 0), .work flFull, .work (.logMessage "after-close")]
   let batchAndSplitOk :=
     gAfterBatch.currentBatch.isNone &&
-    splitDirect == some (.seq (.closeBatch targetBid 0) flFull, none) &&
-    splitWithTail == some (.seq (.closeBatch targetBid 0) flFull, some (.logMessage "after-close"))
+    gSplitDirect.indexBelowCloseBatch? targetBid == some 0 &&
+    gSplitWithTail.indexBelowCloseBatch? targetBid == some 1
 
   -- 2b. `.afterCopyAndCastExileLoop` copy-outside-batch: pause during exile, resume -> exile batch
   --     closes BEFORE copy creation (separate `BatchId`s)!
@@ -633,7 +686,7 @@ section Phase61Item2EventAlignment
     gLegPaused.sbaPaused &&
     (gLegDmg.object! legIds[0]!).status.damage == 0 &&
     (gLegDmg.player p0).life == (gLegSba0.player p0).life &&
-    gLegDmg.pendingReplacement.isSome
+    (gLegDmg.tasks.any fun | .work (.dealDamageToPermanent ..) => true | _ => false)
 
   mustHold "2a_batchAndSplit" batchAndSplitOk &&
   mustHold "2b_copyOutsideBatch" copyOutsideBatchOk &&

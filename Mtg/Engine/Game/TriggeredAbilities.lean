@@ -52,7 +52,7 @@ def applyAllianceMode (g : Game) (sourceId : ObjectId) (mode : Nat) : Game :=
             | none => g) g
         let msg := s!"{(g.player c).name} puts a +1/+1 counter on each creature they control"
         if let .chooseReplacement .. := g.pending then
-          g.chainPendingReplacement (.logMessage msg)
+          g.chainWork (.logMessage msg)
         else
           g.logMsg msg
       | some c, 2 =>
@@ -103,7 +103,7 @@ def createAndMarkTokensAttacking (g : Game) (controller : PlayerId)
   if g.sbaPaused then
     if n == 0 then g
     else
-      g.chainPendingReplacement
+      g.chainWork
         (.createAndMarkTokensAttacking controller kind n tapped holds sourceId cause
           effectiveCopyEnv extraCounters attackTargetOptions)
   else if !holds then
@@ -146,14 +146,10 @@ def createAndMarkTokensAttacking (g : Game) (controller : PlayerId)
         }
         match choice? with
         | some (chooser, choices) =>
-          let outerCont? := g.pendingReplacement
-          let g := if outerCont?.isSome then g.change (.pendingReplacement none) else g
-          let g := g.promptChooseReplacement chooser choices
-            (.createAndMarkTokensAttacking controller kind n tapped holds sourceId cause
-              effectiveCopyEnv extraCounters attackTargetOptions)
-          match outerCont? with
-          | some outer => g.chainPendingReplacement outer
-          | none => g
+          (g.withFreshTaskScope fun g =>
+            (g.promptChooseReplacement chooser choices
+              (.createAndMarkTokensAttacking controller kind n tapped holds sourceId cause
+                effectiveCopyEnv extraCounters attackTargetOptions), ())).1
         | none =>
           let g := g.consumeReplacementOrder applied
           let expanded : Array ProposedTokenBatch := batches.foldl (fun acc b =>

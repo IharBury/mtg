@@ -176,21 +176,20 @@ def choosePutArtifactFromHand (g : Game) (p : PlayerId) (cardId : ObjectId) :
     if !isDiscardableCard o || !g.isArtifact o then
       throw s!"{g.name o} is not an artifact card"
     let name := g.name o
-    let outerCont? := g.pendingReplacement
-    let g := if outerCont?.isSome then g.change (.pendingReplacement none) else g
-    let g := g.change (.pending .none)
-    let (g, newId) := g.putOntoBattlefield cardId p
-    let g :=
-      if g.sbaPaused then
-        g.chainPendingReplacement
-          (.finishPostStep (.putArtifactOntoBattlefield p cardId hostId))
-      else
-        let entered := g.object! newId
-        if entered.isOnBattlefield then
-          let g := g.logMsg s!"{(g.player p).name} puts {name} onto the battlefield"
-          g.afterPermanentEnters entered
-        else g
-    return g.reattachOuterCont outerCont?
+    return (g.withFreshTaskScope fun g =>
+      let g := g.change (.pending .none)
+      let (g, newId) := g.putOntoBattlefield cardId p
+      let g :=
+        if g.sbaPaused then
+          g.chainWork
+            (.finishPostStep (.putArtifactOntoBattlefield p cardId hostId))
+        else
+          let entered := g.object! newId
+          if entered.isOnBattlefield then
+            let g := g.logMsg s!"{(g.player p).name} puts {name} onto the battlefield"
+            g.afterPermanentEnters entered
+          else g
+      (g, ())).1
   | _ => throw "Not time to put an artifact from your hand"
 
 /-- Mill opponents without returning a reflexive-trigger flag, deferring across
@@ -198,7 +197,7 @@ any open `Pending.chooseReplacement` pause. -/
 def millOpponentsOnly (g : Game) (opponents : Array PlayerId) (n : Nat)
     (cause : Option EventCause := none) : Game :=
   if g.sbaPaused then
-    g.chainPendingReplacement (.finishPostStep (.millOpponentsOnly opponents n cause))
+    g.chainWork (.finishPostStep (.millOpponentsOnly opponents n cause))
   else
     g.withBatch cause fun g => Id.run do
       let mut g := g
@@ -208,7 +207,7 @@ def millOpponentsOnly (g : Game) (opponents : Array PlayerId) (n : Nat)
         if g.sbaPaused then
           let rem := opponents.extract (i + 1) opponents.size
           if !rem.isEmpty then
-            g := g.chainPendingReplacement
+            g := g.chainWork
               (.finishPostStep (.millOpponentsOnly rem n cause))
           return g
       return g
@@ -239,7 +238,7 @@ def exileUntilSourceLeaves (g : Game) (sourceId : Option ObjectId) (o : GameObje
     | none => g.allocDelayedCause fallbackCtrl sourceId
   let (g, _) := g.move o.id .exile none (cause := some linkCause)
   if g.sbaPaused then
-    g.chainPendingReplacement (.finishPostStep (.finishExileUntilSourceLeaves sourceId o.id))
+    g.chainWork (.finishPostStep (.finishExileUntilSourceLeaves sourceId o.id))
   else
     g.finishExileUntilSourceLeaves sourceId o.id
 
@@ -253,7 +252,7 @@ def returnLinkedExileLoop (g : Game) (remainingIds : Array ObjectId)
     (preBattlefield : Option (Array GameObject) := none)
     (pendingLog : Option (ObjectId × Zone) := none) : Game := Id.run do
   if g.sbaPaused then
-    return g.chainPendingReplacement
+    return g.chainWork
       (.returnLinkedExileLoop remainingIds cause enteredFromIds preBattlefield pendingLog)
   let preBf := preBattlefield.getD g.battlefield
   let mut g := g
@@ -276,7 +275,7 @@ def returnLinkedExileLoop (g : Game) (remainingIds : Array ObjectId)
           let (g', _) := g.move id (.hand p) none (cause := cause)
           if g'.sbaPaused then
             let rem := remainingIds.extract (i + 1) remainingIds.size
-            return g'.chainPendingReplacement
+            return g'.chainWork
               (.returnLinkedExileLoop rem cause entered (some preBf) (some (id, .hand p)))
           if let some moved := g'.followMovedToZone? id (· == .hand p) then
             g := g'.logMsg s!"{g'.name moved} returns to {(g'.player p).name}'s hand"
@@ -286,7 +285,7 @@ def returnLinkedExileLoop (g : Game) (remainingIds : Array ObjectId)
           let (g', _) := g.move id (.graveyard p) none (cause := cause)
           if g'.sbaPaused then
             let rem := remainingIds.extract (i + 1) remainingIds.size
-            return g'.chainPendingReplacement
+            return g'.chainWork
               (.returnLinkedExileLoop rem cause entered (some preBf) (some (id, .graveyard p)))
           if let some moved := g'.followMovedToZone? id (· == .graveyard p) then
             g := g'.logMsg s!"{g'.name moved} returns to {(g'.player p).name}'s graveyard"
@@ -299,7 +298,7 @@ def returnLinkedExileLoop (g : Game) (remainingIds : Array ObjectId)
           entered := entered.push id
           if g.sbaPaused then
             let rem := remainingIds.extract (i + 1) remainingIds.size
-            return g.chainPendingReplacement
+            return g.chainWork
               (.returnLinkedExileLoop rem cause entered (some preBf) none)
   for j in [0:entered.size] do
     let fromId := entered[j]!
@@ -313,7 +312,7 @@ def returnLinkedExileLoop (g : Game) (remainingIds : Array ObjectId)
       if g.sbaPaused then
         let remEntered := entered.extract (j + 1) entered.size
         if !remEntered.isEmpty then
-          g := g.chainPendingReplacement
+          g := g.chainWork
             (.returnLinkedExileLoop #[] cause remEntered (some preBf) none)
         return g
   return g
@@ -401,7 +400,7 @@ def exileTopForPlayLoop (g : Game) (fromPlayer caster : PlayerId)
     else
       s!"{ownerName} exiles {cardName} and may play it this turn"
   if let .chooseReplacement .. := g.pending then
-    return g.chainPendingReplacement
+    return g.chainWork
       (.finishPostStep (.exileTopForPlayLoop fromPlayer caster remaining mayCastStyle cause? pendingFromId))
   let mut g := g
   if let some fid := pendingFromId then
@@ -424,7 +423,7 @@ def exileTopForPlayLoop (g : Game) (fromPlayer caster : PlayerId)
       g := g'
       if let .chooseReplacement .. := g.pending then
         let rem := remaining - (i + 1)
-        return g.chainPendingReplacement
+        return g.chainWork
           (.finishPostStep (.exileTopForPlayLoop fromPlayer caster rem mayCastStyle cause? (some top)))
       if let some moved := g.followMovedToZone? top (· == .exile) then
         if g.stillInGame caster then
@@ -483,7 +482,7 @@ def extortDrain (g : Game) (controller : PlayerId) : Game :=
         let c := batchCause.orElse (fun _ => g.currentBatch.bind (·.2))
         g.gainLife controller lost (cause := c)
   if let .chooseReplacement .. := g.pending then
-    g.chainPendingReplacement (.logMessage "Extort is paid")
+    g.chainWork (.logMessage "Extort is paid")
   else
     g.logMsg "Extort is paid"
 
@@ -606,7 +605,7 @@ def finishEnteringAttackCard (g : Game) (newId : ObjectId)
       | m :: rest =>
         let g := g.applyEnterMod effectController newId m (cause := cause)
         if g.sbaPaused then
-          g.chainPendingReplacement
+          g.chainWork
             (.finishEnteringAttackCard (some newId) effectController cardName rest logKind cause)
         else
           g.finishEnteringAttackCard newId effectController cardName rest logKind (cause := cause)
@@ -643,7 +642,7 @@ partial def finishEnteringAttackCards (g : Game)
       let g := g.finishEnteringAttackCard enteredObj.id effectController cardName mods logKind (cause := cause)
       if rest.isEmpty then g
       else if g.pending != .none then
-        g.chainPendingReplacement (.finishEnteringAttackCards rest cause)
+        g.chainWork (.finishEnteringAttackCards rest cause)
       else
         g.finishEnteringAttackCards rest cause
 
@@ -670,102 +669,97 @@ def commitEnteringAttackItems (g : Game)
         let g := if staged.isEmpty then g else g.change (.stagedAttackTokenBatches #[])
         let g := if g.continuations.isEmpty && resetRecent then g.change (.pushContinuationFrame {}) else g
         let g := if resetRecent then g.change (.recentTokenIds #[]) else g
-        let outerCont? := g.pendingReplacement
-        let g := if outerCont?.isSome then g.change (.pendingReplacement none) else g
-        let g :=
-          if !staged.isEmpty then
-            let n := min staged.size chosen.size
-            let finalBatches : Array ProposedTokenBatch := (List.range n).toArray.map fun i =>
-              let b := staged[i]!
-              let atkTgt := chosen[i]!.2
-              { b with
-                attacking := atkTgt.isSome
-                attackingTarget := atkTgt }
-            let startEventIdx := g.events.size
-            let g :=
-              g.withBatch cause fun g =>
-                (g.createTokenBatches finalBatches (recordRecent := true) (cause := cause)).1
-            if let .chooseReplacement .. := g.pending then
-              g.chainPendingReplacement (.finishPostStep (.logCreatedTokensSummary controller startEventIdx))
-            else
-              g.logCreatedTokensSummary controller startEventIdx
-          else
-            let initialBatches : Array ProposedTokenBatch := chosen.filterMap fun (item, atkTgt) =>
-              match item with
-              | .token ctrl kind tapped _ _ =>
-                (g.resolveTokenPrinted? kind (controller := ctrl)).map fun printed => {
-                  controller := ctrl
-                  printed
-                  count := 1
-                  tapped := tapped
+        (g.withFreshTaskScope fun g =>
+          let g :=
+            if !staged.isEmpty then
+              let n := min staged.size chosen.size
+              let finalBatches : Array ProposedTokenBatch := (List.range n).toArray.map fun i =>
+                let b := staged[i]!
+                let atkTgt := chosen[i]!.2
+                { b with
                   attacking := atkTgt.isSome
-                  attackingTarget := atkTgt
-                  cause := cause
-                }
-              | _ => none
-            let (batches, applied, choice?) := g.replaceTokenBatchesChoice initialBatches
-            match choice? with
-            | some (chooser, choices) =>
-              g.promptChooseReplacement chooser choices
-                (.commitEnteringAttackItems chosen cause false)
-            | none =>
-              let g := g.consumeReplacementOrder applied
-              let expanded := batches.foldl (fun acc b =>
-                Id.run do
-                  let mut acc := acc
-                  for _ in [0:b.count] do
-                    acc := acc.push { b with count := 1 }
-                  return acc) #[]
+                  attackingTarget := atkTgt }
               let startEventIdx := g.events.size
               let g :=
                 g.withBatch cause fun g =>
-                  (g.createTokenBatches expanded (recordRecent := true) (cause := cause)).1
+                  (g.createTokenBatches finalBatches (recordRecent := true) (cause := cause)).1
               if let .chooseReplacement .. := g.pending then
-                g.chainPendingReplacement (.finishPostStep (.logCreatedTokensSummary controller startEventIdx))
+                g.chainWork (.finishPostStep (.logCreatedTokensSummary controller startEventIdx))
               else
                 g.logCreatedTokensSummary controller startEventIdx
-        match outerCont? with
-        | some outer => g.chainPendingReplacement outer
-        | none => g
+            else
+              let initialBatches : Array ProposedTokenBatch := chosen.filterMap fun (item, atkTgt) =>
+                match item with
+                | .token ctrl kind tapped _ _ =>
+                  (g.resolveTokenPrinted? kind (controller := ctrl)).map fun printed => {
+                    controller := ctrl
+                    printed
+                    count := 1
+                    tapped := tapped
+                    attacking := atkTgt.isSome
+                    attackingTarget := atkTgt
+                    cause := cause
+                  }
+                | _ => none
+              let (batches, applied, choice?) := g.replaceTokenBatchesChoice initialBatches
+              match choice? with
+              | some (chooser, choices) =>
+                g.promptChooseReplacement chooser choices
+                  (.commitEnteringAttackItems chosen cause false)
+              | none =>
+                let g := g.consumeReplacementOrder applied
+                let expanded := batches.foldl (fun acc b =>
+                  Id.run do
+                    let mut acc := acc
+                    for _ in [0:b.count] do
+                      acc := acc.push { b with count := 1 }
+                    return acc) #[]
+                let startEventIdx := g.events.size
+                let g :=
+                  g.withBatch cause fun g =>
+                    (g.createTokenBatches expanded (recordRecent := true) (cause := cause)).1
+                if let .chooseReplacement .. := g.pending then
+                  g.chainWork (.finishPostStep (.logCreatedTokensSummary controller startEventIdx))
+                else
+                  g.logCreatedTokensSummary controller startEventIdx
+          (g, ())).1
     | _ => g
   else
-    let outerCont? := g.pendingReplacement
-    let g := if outerCont?.isSome then g.change (.pendingReplacement none) else g
+    let outerTaskDepth := g.tasks.size
     let g :=
-      g.withBatch cause fun g => Id.run do
-        let preBf := preBattlefield.getD g.battlefield
-        let mut g := g
-        let mut entries := postEntries
-        for i in [0:chosen.size] do
-          let (item, atkTgt) := chosen[i]!
-          match item with
-          | .token .. => pure ()
-          | .card cardId enteringController effectController tapped returnedAsArtifact extraEntersWith mods logKind _ =>
-            if let some o := g.findObject? cardId then
-              let (g', _) := g.putOntoBattlefield o.id enteringController (tapped := tapped)
-                (attacking := atkTgt.isSome) (attackingTarget := atkTgt)
-                (returnedAsArtifact := returnedAsArtifact)
-                (extraEntersWith := extraEntersWith)
-                (enterMods := mods.toArray)
-                (preBattlefield := some preBf)
-                (cause := cause)
-              g := g'
-              entries := entries.push (o.id, effectController, g.name o, mods, logKind)
-              if let .chooseReplacement .. := g.pending then
-                let rem := chosen.extract (i + 1) chosen.size
-                if !rem.isEmpty then
-                  g := g.chainPendingReplacement
-                    (.commitEnteringAttackItems rem cause false entries (some preBf))
-                else
-                  g := g.chainPendingReplacement
-                    (.finishEnteringAttackCards entries cause)
-                return g
-        return g.finishEnteringAttackCards entries cause
-    let g :=
-      match outerCont? with
-      | some outer => g.chainPendingReplacement outer
-      | none => g
-    if g.currentBatch.isNone && g.pending == .none && g.pendingReplacement.isNone then
+      (g.withFreshTaskScope fun g =>
+        let g :=
+          g.withBatch cause fun g => Id.run do
+            let preBf := preBattlefield.getD g.battlefield
+            let mut g := g
+            let mut entries := postEntries
+            for i in [0:chosen.size] do
+              let (item, atkTgt) := chosen[i]!
+              match item with
+              | .token .. => pure ()
+              | .card cardId enteringController effectController tapped returnedAsArtifact extraEntersWith mods logKind _ =>
+                if let some o := g.findObject? cardId then
+                  let (g', _) := g.putOntoBattlefield o.id enteringController (tapped := tapped)
+                    (attacking := atkTgt.isSome) (attackingTarget := atkTgt)
+                    (returnedAsArtifact := returnedAsArtifact)
+                    (extraEntersWith := extraEntersWith)
+                    (enterMods := mods.toArray)
+                    (preBattlefield := some preBf)
+                    (cause := cause)
+                  g := g'
+                  entries := entries.push (o.id, effectController, g.name o, mods, logKind)
+                  if let .chooseReplacement .. := g.pending then
+                    let rem := chosen.extract (i + 1) chosen.size
+                    if !rem.isEmpty then
+                      g := g.chainWork
+                        (.commitEnteringAttackItems rem cause false entries (some preBf))
+                    else
+                      g := g.chainWork
+                        (.finishEnteringAttackCards entries cause)
+                    return g
+            return g.finishEnteringAttackCards entries cause
+        (g, ())).1
+    if g.currentBatch.isNone && g.pending == .none && g.tasks.size <= outerTaskDepth then
       g.promptTriggerTargetsIfNeeded
     else g
 
@@ -919,7 +913,7 @@ def applyOneDelayedSynthetic (g : Game) (who : PlayerId) (n : Nat) (cause : Even
   let (g, hits, rest) := g.revealUntilCards who (fun c => (g.baseCard c).isCreature) n (cause := some cause)
   let g := g.putHitsToBattlefield who hits (cause := some cause)
   if let .chooseReplacement .. := g.pending then
-    g.chainPendingReplacement (.shuffleThen who .none)
+    g.chainWork (.shuffleThen who .none)
   else
     g.restBottomCards who rest true (cause := some cause)
 
@@ -953,7 +947,7 @@ def runHawkeyeArrows (g : Game) (controller : PlayerId) (modes : Array Nat)
     if let .chooseReplacement .. := g.pending then
       let rem := modes.extract (k + 1) modes.size
       if !rem.isEmpty then
-        g := g.chainPendingReplacement
+        g := g.chainWork
           (.finishPostStep (.hawkeyeArrows controller rem targets idx sourceId))
       return g
   return g

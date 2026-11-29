@@ -41,7 +41,7 @@ private def enterCard (g : Game) (card : CardDef) (p : PlayerId)
   let (g, newId) := g.putOntoBattlefield obj.id p (tapped := tapped)
     (summoningSick := false) (preBattlefield := preBattlefield)
   if let .chooseReplacement .. := g.pending then
-    g.chainPendingReplacement (.afterLastPermanentEnters (some obj.id) false)
+    g.chainWork (.afterLastPermanentEnters (some obj.id) false)
   else
     g.afterPermanentEnters (g.object! newId)
 

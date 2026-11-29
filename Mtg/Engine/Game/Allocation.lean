@@ -240,7 +240,7 @@ def afterPermanentEntersInBatch (g : Game) (o : GameObject) : Game :=
   | some cur =>
     if !cur.isOnBattlefield then
       if let .chooseReplacement .. := g.pending then
-        g.chainPendingReplacement (.afterLastPermanentEnters (some o.id))
+        g.chainWork (.afterLastPermanentEnters (some o.id))
       else g
     else
       let g := g.applyEntersWith (g.object! o.id)

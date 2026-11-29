@@ -249,25 +249,22 @@ section Phase41Item1EventAlignment
     gDrainAfterConcede.currentBatch.isNone &&
     gDrainAfterConcede.pending == .none
 
-  -- Direct `checkSBACounted` AND `checkSBACountedWithLeavesCore` with `savedIn := some (.mayPayGeneric p0 1)` + `p1` at 0 life:
+  -- Direct `checkSBACounted` AND `checkSBACountedWithLeaves` with `savedIn := some (.mayPayGeneric p0 1)` + `p1` at 0 life:
   let (gDirInv0, _) := gDrainPaused.move drB2.id .exile none (cause := some testCause) (suppressInteractive := true)
   let (gDirCounted, dirDid) := gDirInv0.checkSBACounted
   let gSavedInv0 := gDirInv0.setLifeTotal p1 0
-  let (gSavedLeaves, savedDid, savedOut?, popOut, depOut, rwOut) :=
-    gSavedInv0.checkSBACountedWithLeavesCore (savedIn := some (.mayPayGeneric p0 1)) (deferRestore := false)
+  let (gSavedLeaves, savedDid, depOut) :=
+    gSavedInv0.checkSBACountedWithLeaves (savedIn := some (.mayPayGeneric p0 1))
   let savedAndLeavesOk :=
     dirDid &&
     (gDirCounted.findObject? drTokId).isNone &&
     gDirCounted.currentBatch.isNone &&
     savedDid &&
-    savedOut?.isNone &&
-    !popOut &&
     depOut == #[p1] &&
-    rwOut.isNone &&
     (gSavedLeaves.player p1).leftTheGame &&
     (gSavedLeaves.findObject? drTokId).isNone &&
     gSavedLeaves.pending == .mayPayGeneric p0 1 &&
-    gSavedLeaves.pendingReplacement.isNone
+    gSavedLeaves.tasks.isEmpty
 
   -- `g.over` during flush in a 2-player game returns `(g, true)` without opening a post-game Pass 2 batch:
   let g2p0 :=
@@ -309,41 +306,45 @@ section Phase41Item1EventAlignment
     g2pFlushedOver.over && overDid && noPostOverOpenBatch
   let item1bOk := pass1BeforePass2Ok && savedAndLeavesOk && midFlushPauseOk
 
-  -- 1c. `hasFollowingSeq` propagation across `.seq` (even when `g0.pendingReplacement.isSome`) and `.restorePending`:
+  -- 1c. Enclosing control-owner preservation across LIFO `Game.tasks` and `WorkStep.restorePending`:
   let gManaSeqBase := (addPermanent g4 p2LandDef p0 p0).change (.priority p2)
   let seqLand := (gManaSeqBase.permanentsOf p0)[0]!
-  let manaPostSac : PendingReplacement :=
+  let manaPostSac : WorkStep :=
     .finishActivateManaAbilityPostSac p0 seqLand.id seqLand.printed.name
       (gManaSeqBase.snapshot seqLand) #[.colorless] false (some 0) .none 0 false .none
-  -- (i) `.seq` when `g0.pendingReplacement.isSome`: `first` still gets `hasFollowingSeq == true` and does NOT grant priority to `p0`!
+  -- (i) `manaPostSac` with enclosing `.driver (.receivePriority p2)` and outer `.gainLife` tasks does NOT grant priority to `p0`!
   let gSeqWithPending0 :=
     gManaSeqBase.changes #[
       .pushContinuationFrame {},
-      .pendingReplacement (some (.gainLife p1 2 (some testCause))) ]
-  let gSeqWithPendingDone :=
-    (gSeqWithPending0.resumePendingReplacement
-      (.seq manaPostSac (.gainLife p0 4 (some testCause)))).drainPendingContinuations
-  -- (ii) `.restorePending` (`resumePoppedIfNoPrompt`) inside `.seq`:
+      .pushTask (.driver (.receivePriority p2)),
+      .pushTask (.work (.gainLife p1 2 (some testCause))),
+      .pushTask (.work (.gainLife p0 4 (some testCause))),
+      .pushTask (.work manaPostSac) ]
+  let gSeqWithPendingDone := gSeqWithPending0.runUntilIdleOrPrompt 0
+  -- (ii) `.restorePending .none` before `manaPostSac` and `.gainLife p0 5`:
   let gRpNoPrompt0 :=
     gManaSeqBase.changes #[
       .pushContinuationFrame {},
-      .pushOuterPendingReplacement manaPostSac ]
-  let gRpNoPromptDone :=
-    gRpNoPrompt0.resumePendingReplacement
-      (.seq (.restorePending .none true none #[] none) (.gainLife p0 5 (some testCause)))
-  -- (iii) `.restorePending` (`shouldSplitBatch`) inside `.seq`:
+      .pushTask (.driver (.receivePriority p2)),
+      .pushTask (.work (.gainLife p0 5 (some testCause))),
+      .pushTask (.work manaPostSac),
+      .pushTask (.work (.restorePending .none)) ]
+  let gRpNoPromptDone := gRpNoPrompt0.runUntilIdleOrPrompt 0
+  -- (iii) `.restorePending .none` (`shouldSplitBatch` below `.closeBatch`) before `manaPostSac` and `.gainLife p0 6`:
   let splitBid : BatchId := ⟨gManaSeqBase.nextBatchId⟩
   let gRpSplit0 :=
     gManaSeqBase.changes #[
       .pauseBatch splitBid (some testCause) none (some {
         objects := gManaSeqBase.objects, players := gManaSeqBase.players,
-        effects := gManaSeqBase.activeEffects, pending := .none, stack := gManaSeqBase.stack }),
+        effects := gManaSeqBase.activeEffects, pending := .chooseLegend p0 bear.name #[], stack := gManaSeqBase.stack }),
       .pushContinuationFrame {},
-      .pushOuterPendingReplacement (.seq (.closeBatch splitBid gManaSeqBase.events.size) manaPostSac) ]
-  let gRpSplitDone :=
-    gRpSplit0.resumePendingReplacement
-      (.seq (.restorePending .none true none #[] none) (.gainLife p0 6 (some testCause)))
-  -- (iv) `.restorePending` (`poppedTail?` on proposal reversal) inside `.seq`:
+      .pushTask (.driver (.receivePriority p2)),
+      .pushTask (.work (.gainLife p0 6 (some testCause))),
+      .pushTask (.work manaPostSac),
+      .pushTask (.work (.closeBatch splitBid gManaSeqBase.events.size)),
+      .pushTask (.work (.restorePending .none)) ]
+  let gRpSplitDone := gRpSplit0.runUntilIdleOrPrompt 0
+  -- (iv) `.restorePending` proposal reversal unwinding `.proposalScope` to enclosing `manaPostSac`, `.gainLife p0 7`, and `.receivePriority p2`:
   let (gRpTail0, rpAb) := gManaSeqBase.putStackAbility seqLand p0 (abilityEffect := some (Effect.gainLife 1))
   let rpProp : ProposedSpell := {
     caster := p0, cost := ManaCost.ofGeneric 1, spellId := rpAb.id, original := rpAb
@@ -352,27 +353,28 @@ section Phase41Item1EventAlignment
   let gRpTailReady :=
     gRpTail0.changes #[
       .pushContinuationFrame {},
-      .pushOuterPendingReplacement manaPostSac,
-      .saveProposalCheckpoint,
-      .proposedSpell (some rpProp) ]
-  let gRpTailDone :=
-    gRpTailReady.resumePendingReplacement
-      (.seq (.restorePending (.activateManaAbilities p1) true none #[p1] none) (.gainLife p0 7 (some testCause)))
-  -- (v) `.restorePending` (`ckptWasRandom` with `restored?.isSome`) preserves `restored?` without premature priority:
+      .pushTask (.driver (.receivePriority p2)),
+      .pushTask (.work (.gainLife p0 7 (some testCause))),
+      .pushTask (.work manaPostSac),
+      .pushProposalScope p0 .activatedAbility,
+      .proposedSpell (some rpProp),
+      .pushTask (.work (.restorePending (.activateManaAbilities p1) none #[p1])) ]
+  let gRpTailDone := gRpTailReady.runUntilIdleOrPrompt 0
+  -- (v) `.restorePending` reversing to `.resolveRandom` checkpoint preserves outer `.gainLife p0 8` without premature execution:
   let gRpRnd0 :=
     gManaSeqBase.changes #[
       .pushContinuationFrame { afterRandom := .draw p0 1 },
       .pending (.resolveRandom (.shuffleLibrary p0)),
-      .pendingReplacement (some (.gainLife p0 8 (some testCause))),
-      .saveProposalCheckpoint ]
+      .pushTask (.work (.gainLife p0 8 (some testCause))),
+      .pushProposalScope p0 .activatedAbility ]
   let (gRpRnd1, rndAb) := gRpRnd0.putStackAbility seqLand p0 (abilityEffect := some (Effect.gainLife 1))
   let rndProp : ProposedSpell := {
     caster := p0, cost := ManaCost.ofGeneric 1, spellId := rndAb.id, original := rndAb
     originalSnapshot := gRpRnd1.snapshot rndAb, kind := .activatedAbility, sourceId := some seqLand.id
   }
   let gRpRndDone :=
-    (gRpRnd1.change (.proposedSpell (some rndProp))).resumePendingReplacement
-      (.restorePending (.activateManaAbilities p1) false none #[p1] none)
+    (gRpRnd1.changes #[.pending .none, .proposedSpell (some rndProp)]).stepWorkStep
+      (.restorePending (.activateManaAbilities p1) none #[p1])
   let baseP0Life := (gManaSeqBase.player p0).life
   let item1cOk :=
     gSeqWithPendingDone.priority == p2 &&
@@ -387,7 +389,8 @@ section Phase41Item1EventAlignment
     gRpTailDone.proposedSpell.isNone &&
     (gRpTailDone.player p0).life == baseP0Life + 7 &&
     gRpRndDone.pending == .resolveRandom (.shuffleLibrary p0) &&
-    gRpRndDone.pendingReplacement == some (.gainLife p0 8 (some testCause))
+    gRpRndDone.tasks.back? == some (.work (.gainLife p0 8 (some testCause))) &&
+    (gRpRndDone.player p0).life == baseP0Life
 
   mustHold "1a.legendAttSnapshot" item1aOk &&
   mustHold "1b.sbaBatchDrain" item1bOk &&
@@ -783,10 +786,10 @@ section Phase41Item3EventAlignment
           kind := .entersWithExtraCounters none .plusOnePlusOne 2 }) (cause := some testCause))
     (g2, tRidA)
 
-  -- Branch (i) `nextExtra?.isSome`: `extraTurns == #[p2, p3]`, `continueStartNextTurn p2 #[p1] true` pauses on `p1`'s CR 800.4c `linkedExile` return;
+  -- Branch (i) `nextExtra?.isSome`: `extraTurns == #[p2, p3]`, `continueStartNextTurn p2 #[p1] true #[]` pauses on `p1`'s CR 800.4c `linkedExile` return;
   -- while paused, `p2` concedes (`!g.stillInGame p2`, `nextExtra? == some p3`), then `p0` resolves replacement -> `p2`'s effect expires AND `p3`'s extra turn begins!
   let (gExSome0, ridSome) := mkPausedTurnStart #[p2, p3]
-  let gExSomePaused := gExSome0.continueStartNextTurn p2 #[p1] true
+  let gExSomePaused := gExSome0.runTurnStep (.continueStartNextTurn p2 #[p1] true #[])
   let gExSomeP2Gone := mustApply gExSomePaused p2 .concede
   let gExSomeResumed := mustApply gExSomeP2Gone p0 (.chooseReplacement ridSome)
   let nextExtraSomeOk :=
@@ -799,7 +802,7 @@ section Phase41Item3EventAlignment
       | _ => false)
 
   -- Also verify with `runBeginTurn := false` so `p3`'s `.untilNextTurnOf p3` stays active while `p2`'s `.untilNextTurnOf p2` expires!
-  let gExSomeNoBeginPaused := gExSome0.continueStartNextTurn p2 #[p1] false
+  let gExSomeNoBeginPaused := gExSome0.runTurnStep (.continueStartNextTurn p2 #[p1] false #[])
   let gExSomeNoBeginResumed :=
     mustApply (mustApply gExSomeNoBeginPaused p2 .concede) p0 (.chooseReplacement ridSome)
   let nextExtraSomeExactOk :=
@@ -812,7 +815,7 @@ section Phase41Item3EventAlignment
   let p4 : PlayerId := ⟨4⟩
   let (gExNone0a, ridNone) := mkPausedTurnStart #[p2, p3]
   let gExNone0 := gExNone0a.change (.addPlayer { id := p4, name := "Ajani" })
-  let gExNonePaused := gExNone0.continueStartNextTurn p2 #[p1] false
+  let gExNonePaused := gExNone0.runTurnStep (.continueStartNextTurn p2 #[p1] false #[])
   let gExNoneBothGone := mustApply (mustApply gExNonePaused p2 .concede) p3 .concede
   let gExNoneResumed := mustApply gExNoneBothGone p0 (.chooseReplacement ridNone)
   let nextExtraNoneMultiOk :=
@@ -919,11 +922,11 @@ section Phase41Item4EventAlignment
     match gUntappedLater.payCostPick p0 none (some dorkObj.id) .tapUntappedCreature #[dorkObj.id] with
     | .ok g => g
     | .error e => panic! e
-  -- (iii) `ResolutionChoices.mayPayPickThen` with `resolvingAbility := some trigAb.id` AND an outer `proposalCheckpoint` from before the tap (`eventsSize == prePriorTapIdx`):
+  -- (iii) `ResolutionChoices.mayPayPickThen` with `resolvingAbility := some trigAb.id` AND an outer `.proposalScope` from before the tap (`eventsSize == prePriorTapIdx`):
   let gWithOldCkpt :=
     setTapped
       (readyControlledForTurn
-        ((gPrior0.change .saveProposalCheckpoint).becomeTapped dorkObj
+        ((gPrior0.pushProposalScope p0 .activatedAbility).becomeTapped dorkObj
           (cause := some (.costPayment .tap p0 (some dorkObj.id)))) p0)
       dorkObj.id false
   let (gFraTrig0, trigAb) := gWithOldCkpt.allocStackAbility (gWithOldCkpt.object! dorkObj.id) p0
@@ -940,7 +943,7 @@ section Phase41Item4EventAlignment
     gFraPaid.pending == .none
   let item4aOk := multiCounterDirectOk && multiCounterProposalOk && priorTapAndFraOk
 
-  -- 4b. `!hasFollowingSeq` guard on replacement-paused pain-mana abilities in `ManaAbilities.finishActivateManaAbilityPostSac`:
+  -- 4b. Enclosing control-owner & task-order preservation on replacement-paused pain-mana abilities in `ManaAbilities.finishActivateManaAbilityPostSac`:
   let painLandDef : CardDef := {
     name := "P41i4 PainForge"
     types := #[.land]
@@ -970,19 +973,19 @@ section Phase41Item4EventAlignment
       (.replacement {
         id := dRidB, source := some pmLeyB, controller := some p0, affectedPlayer := p0,
         kind := .multiplyDamage none 2 }) (cause := some testCause)).change (.priority p2))
-  -- Inside `.seq first rest` (`hasFollowingSeq == true`), `finishActivateManaAbilityPostSac` with `damageYou := 1` and `prevPending := .none`
-  -- pauses on `Pending.chooseReplacement` WITHOUT chaining `.receivePriority p0` ahead of `rest`:
-  -- Set `p1` at 0 life so premature `.receivePriority p0` would run SBAs and eliminate `p1` before `rest` runs!
+  -- With enclosing `.driver (.receivePriority p2)` and outer `.gainLife p1 5` + `.logExiledIfInExile` below
+  -- `finishActivateManaAbilityPostSac`, pausing on `Pending.chooseReplacement` does NOT run SBAs or grant priority
+  -- ahead of the outer tasks (saving `p1` from 0 life to 5 life before priority reaches `p2`!):
   let gPmSeq0 := gPmReady.setLifeTotal p1 0
   let gPmSeqPaused :=
-    gPmSeq0.resumePendingReplacement
-      (.seq
-        (.finishActivateManaAbilityPostSac p0 pmObj.id pmObj.printed.name
-          (gPmSeq0.snapshot pmObj) #[.colored .red] true (some 0) .none 1 false .none)
-        (.seq (.gainLife p2 1 (some testCause))
-          (.finishPostStep (.logExiledIfInExile markerBear.id "after-pain-mana-seq"))))
+    (gPmSeq0.changes #[
+      .pushTask (.driver (.receivePriority p2)),
+      .pushTask (.work (.finishPostStep (.logExiledIfInExile markerBear.id "after-pain-mana-seq"))),
+      .pushTask (.work (.gainLife p1 5 (some testCause))),
+      .pushTask (.work (.finishActivateManaAbilityPostSac p0 pmObj.id pmObj.printed.name
+        (gPmSeq0.snapshot pmObj) #[.colored .red] true (some 0) .none 1 false .none)) ]).runUntilIdleOrPrompt 0
   let gPmSeqResumed := mustApply gPmSeqPaused p0 (.chooseReplacement dRidA)
-  -- Standalone (`hasFollowingSeq == false`) pain-mana activation DOES chain `.receivePriority p0`:
+  -- Standalone pain-mana activation DOES schedule `.driver (.receivePriority p0)` at the bottom of `g.tasks`:
   let pmIdx := (gPmReady.manaAbilityDefs (gPmReady.object! pmObj.id)).findIdx? (fun d => d.damageYou > 0) |>.get!
   let gPmStandalonePaused : Game :=
     match (gPmReady.change (.priority p0)).activateManaAbility p0 pmObj.id pmIdx #[.colored .red] with
@@ -991,8 +994,10 @@ section Phase41Item4EventAlignment
   let gPmStandaloneResumed := mustApply gPmStandalonePaused p0 (.chooseReplacement dRidA)
   let item4bOk :=
     (match gPmSeqPaused.pending with | .chooseReplacement chooser _ => chooser == p0 | _ => false) &&
+    gPmSeqPaused.queuedPriorityRecipient? == some p2 &&
     gPmSeqResumed.priority == p2 &&
     !(gPmSeqResumed.player p1).lost &&
+    (gPmSeqResumed.player p1).life == 5 &&
     (gPmSeqResumed.log.filter (·.endsWith "after-pain-mana-seq")).size == 1 &&
     gPmStandaloneResumed.priority == p0
 

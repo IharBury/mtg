@@ -546,7 +546,7 @@ def enterPermanent (g : Game) (card : CardDef) (p : PlayerId) : Game :=
   let id := (handCardNamed g p card.name).id
   let (g, newId) := g.putOntoBattlefield id p (summoningSick := false)
   if let .chooseReplacement .. := g.pending then
-    g.chainPendingReplacement (.afterLastPermanentEnters (some id) false)
+    g.chainWork (.afterLastPermanentEnters (some id) false)
   else
     g.afterPermanentEnters (g.object! newId)
 

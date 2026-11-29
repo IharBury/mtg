@@ -21,7 +21,7 @@ def returnToHand (g : Game) (id : ObjectId) (to : PlayerId)
     let name := g.name o
     let (g, _) := g.move id (.hand to) none (verb := some .returnToHand) (cause := cause)
     if let .chooseReplacement .. := g.pending then
-      g.chainPendingReplacement (.finishPostStep (.logReturnedToHand id to name))
+      g.chainWork (.finishPostStep (.logReturnedToHand id to name))
     else if (g.followMovedToZone? id (· == .hand to)).isSome then
       g.logMsg s!"{name} is returned to {(g.player to).name}'s hand"
     else g
@@ -45,7 +45,7 @@ def paySneak (g : Game) (p : PlayerId) (spellId : ObjectId) (attackerId : Object
   let cause := some (EventCause.costPayment .returnToHand p (some spellId))
   let g := g.returnToHand attackerId attacker.owner (cause := cause)
   if g.sbaPaused then
-    return g.chainPendingReplacement
+    return g.chainWork
       (.finishPostStep (.finishPaySneak p spellId attackerId atkTarget cause))
   let g := g.record (GameEvent.announced g.turnNumber spellId
     (costs := #[.sneak attackerId atkTarget]) (cause := cause))
@@ -65,7 +65,7 @@ def payBeamMeUp (g : Game) (p : PlayerId) (spellId : ObjectId) (creatureId : Obj
   let cause := some (EventCause.costPayment .returnToHand p (some spellId))
   let g := g.returnToHand creatureId creature.owner (cause := cause)
   if g.sbaPaused then
-    return g.chainPendingReplacement
+    return g.chainWork
       (.finishPostStep (.finishPayBeamMeUp p spellId creatureId cause))
   let g := g.record (GameEvent.announced g.turnNumber spellId
     (costs := #[.beamMeUp creatureId]) (cause := cause))

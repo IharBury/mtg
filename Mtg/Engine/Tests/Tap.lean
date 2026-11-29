@@ -85,7 +85,7 @@ def rejects (g : Game) (ids : Array ObjectId) (needle : String) : Bool :=
 A choice that is not an untapped Human you control is refused. -/
 #guard
   offered.pending == .tapHumans caster &&
-    offered.currentInterpWait?.isSome &&
+    offered.topInterp?.isSome &&
     handSize offered == handSize village &&
     logContains offered "may tap any number of untapped Humans"
 
@@ -99,7 +99,7 @@ A choice that is not an untapped Human you control is refused. -/
   (obj g "Townsfolk").status.tapped && (obj g "Scout").status.tapped &&
     !(obj g "Bear").status.tapped &&
     handSize g == handSize village + 2 &&
-    g.pending == .none && g.currentInterpWait?.isNone
+    g.pending == .none && g.topInterp?.isNone
 
 #guard
   let g := mustApply offered caster (.choosePermanents #[])

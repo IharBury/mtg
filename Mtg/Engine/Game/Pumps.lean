@@ -187,13 +187,13 @@ def replaceUntap (g : Game) (o : GameObject)
         none)
 
 /-- Untap `o` on the battlefield, running `replaceUntap` and pausing on
-`Pending.chooseReplacement` (`PendingReplacement.untapPermanent`) if multiple
+`Pending.chooseReplacement` (`WorkStep.untapPermanent`) if multiple
 CR 616.1 untap replacements compete (CR 122.1d / 616.1). -/
 def untapPermanent (g : Game) (o : GameObject)
     (duringUntapStep : Bool := false) (logUntap : Bool := true)
     (cause : Option EventCause := none) : Game :=
   if g.sbaPaused then
-    g.chainPendingReplacement (.untapPermanent o.id duringUntapStep logUntap cause)
+    g.chainWork (.untapPermanent o.id duringUntapStep logUntap cause)
   else if !o.isOnBattlefield || !o.status.tapped || g.hostCantBecomeUntapped o then g
   else
     let defaultCause : EventCause :=
@@ -229,7 +229,7 @@ def untapPermanentsLoop (g : Game) (ids : Array ObjectId)
     (cause : Option EventCause := none)
     (logged : Bool := false) (sourceId : Option ObjectId := none) : Game := Id.run do
   if g.sbaPaused || (match g.pending with | .chooseReplacement .. => true | _ => false) then
-    return g.chainPendingReplacement
+    return g.chainWork
       (.untapPermanentsLoop ids cause logged sourceId)
   let mut g := g
   for i in [0:ids.size] do
@@ -251,7 +251,7 @@ def untapPermanentsLoop (g : Game) (ids : Array ObjectId)
           g := g.untapPermanent o (cause := cause)
         if g.sbaPaused then
           let rem := ids.extract (i + 1) ids.size
-          g := g.chainPendingReplacement
+          g := g.chainWork
             (.untapPermanentsLoop rem cause logged sourceId)
           return g
     | none => pure ()
@@ -358,7 +358,7 @@ def addCounters (g : Game) (o : GameObject) (kind : CounterKind) (n : Nat := 1)
       if entersWith then byPlayer.orElse (fun _ => g.controllerOf o)
       else byPlayer.orElse (fun _ => g.counterPutter (g.controllerOf o))
     if g.sbaPaused then
-      g.chainPendingReplacement (.addCounters o.id kind n entersWith putter cause)
+      g.chainWork (.addCounters o.id kind n entersWith putter cause)
     else
       let (n', applied, cause', choice?, _) :=
         g.replaceCountersPutChoice o kind n (putter := putter)
@@ -407,7 +407,7 @@ def finishAmassOn (g : Game) (controller : PlayerId) (armyId : ObjectId)
     (subtype : CardSubtype) (n : Nat) (attach : Option ObjectId := none)
     (stage : AmassStage := .putCounters) (cause : Option EventCause := none) : Game :=
   if g.sbaPaused then
-    g.chainPendingReplacement (.finishAmassOn controller armyId subtype n attach stage cause)
+    g.chainWork (.finishAmassOn controller armyId subtype n attach stage cause)
   else if stage == .postCounters then
     g.finishAmassOnPost controller armyId subtype n attach cause
   else
@@ -432,7 +432,7 @@ def finishAmassOn (g : Game) (controller : PlayerId) (armyId : ObjectId)
         let army := g.object! army.id
         let g := g.addPlusOnePlusOneTo army n (cause := cause)
         if g.sbaPaused then
-          g.chainPendingReplacement (.finishAmassOn controller armyId subtype n attach .postCounters cause)
+          g.chainWork (.finishAmassOn controller armyId subtype n attach .postCounters cause)
         else
           g.finishAmassOnPost controller armyId subtype n attach cause
 
@@ -470,7 +470,7 @@ def amass (g : Game) (controller : PlayerId) (subtype : CardSubtype) (n : Nat)
     (attach : Option ObjectId := none)
     (cause : Option EventCause := none) : Game :=
   if g.sbaPaused then
-    g.chainPendingReplacement (.amass controller subtype n attach cause)
+    g.chainWork (.amass controller subtype n attach cause)
   else
   let (g, cause) : Game × Option EventCause :=
     match cause with
@@ -498,7 +498,7 @@ def amass (g : Game) (controller : PlayerId) (subtype : CardSubtype) (n : Nat)
       let startEventIdx := g.events.size
       let (g, _) := g.createToken controller (armyToken subtype) (cause := cause)
       if g.sbaPaused then
-        g.chainPendingReplacement (.finishFreshAmass controller subtype n attach cause startEventIdx)
+        g.chainWork (.finishFreshAmass controller subtype n attach cause startEventIdx)
       else
         g.finishFreshAmass controller subtype n attach (cause := cause) (startEventIdx := startEventIdx)
 
@@ -539,7 +539,7 @@ partial def finishProliferateEachKind (g : Game) (controller : PlayerId)
       | some o => g.addPlusOnePlusOneTo o 1 (byPlayer := some controller) (cause := some effCause)
       | none => g
     if g.sbaPaused then
-      g.chainPendingReplacement (.finishProliferateEachKind controller targetId remainingKinds false effCause)
+      g.chainWork (.finishProliferateEachKind controller targetId remainingKinds false effCause)
     else
       g.finishProliferateEachKind controller targetId remainingKinds false effCause
   else
@@ -548,7 +548,7 @@ partial def finishProliferateEachKind (g : Game) (controller : PlayerId)
       let restKinds := remainingKinds.extract 1 remainingKinds.size
       let g := g.recordPutCounters targetId kind 1 (byPlayer := some controller) (cause := some effCause)
       if g.sbaPaused then
-        g.chainPendingReplacement (.finishProliferateEachKind controller targetId restKinds false effCause)
+        g.chainWork (.finishProliferateEachKind controller targetId restKinds false effCause)
       else
         g.finishProliferateEachKind controller targetId restKinds false effCause
     | none =>

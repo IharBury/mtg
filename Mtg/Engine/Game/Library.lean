@@ -156,7 +156,7 @@ partial def drawSubDraws (g : Game) (p : PlayerId) (remaining : Nat)
     if g.pending != .none then
       let rem := remaining - (i + 1)
       if rem > 0 then
-        g := g.chainPendingReplacement (.drawSubDraws p rem applied cause)
+        g := g.chainWork (.drawSubDraws p rem applied cause)
       return g
   return g
 end
@@ -165,7 +165,7 @@ def draw (g : Game) (p : PlayerId) (n : Nat := 1)
     (cause : Option EventCause := none) : Game :=
   if !g.stillInGame p then g
   else if g.sbaPaused then
-    if n == 0 then g else g.chainPendingReplacement (.draw p n cause)
+    if n == 0 then g else g.chainWork (.draw p n cause)
   else
   let (g0, cause?) : Game × Option EventCause :=
     match cause with
@@ -197,7 +197,7 @@ def draw (g : Game) (p : PlayerId) (n : Nat := 1)
       if g.pending != .none then
         let rem := n - (i + 1)
         if rem > 0 then
-          g := g.chainPendingReplacement (.draw p rem cause?)
+          g := g.chainWork (.draw p rem cause?)
         return g
     return g
 
@@ -215,7 +215,7 @@ def finishBeginRecruit (g : Game) (p : PlayerId) : Game :=
 def beginRecruit (g : Game) (p : PlayerId) : Game :=
   let g := g.draw p 1
   if g.sbaPaused then
-    g.chainPendingReplacement (.finishBeginRecruit p)
+    g.chainWork (.finishBeginRecruit p)
   else
     g.finishBeginRecruit p
 
@@ -232,7 +232,7 @@ def returnStackSpell (g : Game) (spellId : ObjectId) : Game :=
   if g.sbaPaused then
     let owner := (g.findObject? spellId).map (·.owner) |>.getD g.activePlayer
     let name := (g.findObject? spellId).map g.name |>.getD ""
-    g.chainPendingReplacement (.returnStackSpell spellId owner name false)
+    g.chainWork (.returnStackSpell spellId owner name false)
   else
   match g.findObject? spellId with
   | none => g.logMsg "The spell is no longer on the stack"
@@ -244,7 +244,7 @@ def returnStackSpell (g : Game) (spellId : ObjectId) : Game :=
       let owner := o.owner
       let (g, _) := g.move spellId (.hand owner) none
       if g.sbaPaused then
-        g.chainPendingReplacement (.returnStackSpell spellId owner name true)
+        g.chainWork (.returnStackSpell spellId owner name true)
       else
         g.finishReturnStackSpell spellId owner name
 
@@ -295,7 +295,7 @@ def moveIdsInOrderLoop (g : Game) (ids : Array ObjectId) (dest : Zone)
     | .chooseReplacement .. | .chooseLegend .. => true
     | _ => false
   if isPaused g then
-    g.chainPendingReplacement
+    g.chainWork
       (.finishPostStep (.moveIdsInOrderLoop ids dest log cause placedCount prevMoved))
   else
   let placedCount :=
@@ -328,7 +328,7 @@ def moveIdsInOrderLoop (g : Game) (ids : Array ObjectId) (dest : Zone)
         g := g'
         if isPaused g then
           let rem := ids.extract (i + 1) ids.size
-          g := g.chainPendingReplacement
+          g := g.chainWork
             (.finishPostStep (.moveIdsInOrderLoop rem dest log cause placed (some (id, .library p))))
           return g
         if (g.followMovedToZone? id (· == .library p)).isSome then
@@ -352,7 +352,7 @@ def moveIdsInOrderLoop (g : Game) (ids : Array ObjectId) (dest : Zone)
         g := g'
         if isPaused g then
           let rem := ids.extract (i + 1) ids.size
-          g := g.chainPendingReplacement
+          g := g.chainWork
             (.finishPostStep (.moveIdsInOrderLoop rem dest log cause placed (some (id, dest))))
           return g
         if (g.followMovedToZone? id (· == dest)).isSome then
@@ -422,7 +422,7 @@ def requestOrderInto (g : Game) (ids : Array ObjectId) (dest : Zone)
           (g, some c)
         | none => (g, none)
   if let .chooseReplacement .. := g.pending then
-    g.chainPendingReplacement (.requestOrderInto ids dest log cause)
+    g.chainWork (.requestOrderInto ids dest log cause)
   else if ids.size ≤ 1 || g.pending != .none then
     g.moveIdsInOrder ids dest (cause := cause) (log := log)
   else

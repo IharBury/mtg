@@ -22,25 +22,32 @@ inductive ChoiceAnswer where
   | name (name : String)
 deriving Repr, BEq
 
+private def withFreshTaskScopeM {ε : Type} (g : Game) (f : Game → Except ε Game) : Except ε Game := do
+  let prev := g.taskInsertBase
+  let g1 ← f { g with taskInsertBase := some g.tasks.size }
+  return { g1 with taskInsertBase := prev.map (min · g1.tasks.size) }
+
 private def applyOrChainInstr (g : Game) (p : PlayerId) (next : Instruction)
     (sourceId : Option ObjectId) : Game :=
   if let .chooseReplacement .. := g.pending then
-    g.chainPendingReplacement (.continueInterpreter {
+    g.chainTask (.interp {
       ctx := { controller := p, sourceId }
       queue := #[next]
       stack := #[] })
   else
     g.runInstruction { controller := p, sourceId } next
 
-private def bindInterpChoiceOverride? (g : Game) (ov : StepOutcome) : Option Game :=
-  match g.currentInterpWait? with
-  | some st =>
-    match st.stack.back? with
-    | some (.bindClose v sIdx eid body _) =>
-      let st' := { st with stack := st.stack.pop.push (.bindClose v sIdx eid body (some ov)) }
-      some (g.change (.interpWait? (some st')))
-    | _ => none
-  | none => none
+private def bindInterpChoiceOverride? (g : Game) (ov : StepOutcome) : Option Game := Id.run do
+  let mut i := g.tasks.size
+  while i > 0 do
+    i := i - 1
+    if let .interp st := g.tasks[i]! then
+      match st.stack.back? with
+      | some (.bindClose v sIdx eid body _) =>
+        let st' := { st with stack := st.stack.pop.push (.bindClose v sIdx eid body (some ov)) }
+        return some (g.change (.setTasks (g.tasks.set! i (.interp st'))))
+      | _ => return none
+  return none
 
 /-- Cast one of the copies of a pending “cast copies without paying their mana
 costs” choice (Uldaros Theorix). X is 0 (ruling 806). -/
@@ -117,46 +124,41 @@ def castFreeCopy (g : Game) (p : PlayerId) (id : ObjectId) : Except String Game 
   if lifeInstead && !g.canPayLife p mv then
     throw s!"{(g.player p).name} can't pay {mv} life to cast {face.name} (CR 119.4)"
   let rest := ids.filter (· != id)
-  let g := g.change .saveProposalCheckpoint
-  let g :=
-    match g.pendingReplacement with
-    | some outer =>
-      let g := if g.continuations.isEmpty then g.change (.pushContinuationFrame {}) else g
-      g.changes #[.pushOuterPendingReplacement outer, .pendingReplacement none]
-    | none => g
-  let (g, newId) := g.move id .stack (some p) (verb := some .cast) (actor := some p)
-    (isCopy := some true) (cause := some (.gameRule .spellCast))
-  if !(g.findObject? newId).any (·.zone == .stack) then
-    throw s!"{face.name} cannot be moved to the stack"
-  let g := g.putStackEntry p newId
-  let way : CastWay :=
-    if isFree then .alternative "free copy"
-    else if lifeInstead then .alternative "pay life"
-    else .normal
-  let g := g.record (GameEvent.proposed g.turnNumber newId p card.zone way)
-  let g := g.changes #[.pending .none, .pendingFreeCopies (some (p, rest, budget - mv, castsLeft - 1))]
-  let g := g.logMsg
-    (if isFree then
-      s!"{(g.player p).name} casts a copy of {face.name} without paying its mana cost"
-     else
-      s!"{(g.player p).name} casts a copy of {face.name}")
-  let cost := g.playManaCost { card with controller := some p } face
-    (origPerm := origPerm) (flashback := some false)
-    (explicitAltCost := false) (useImplicitPermissions := false)
-  let needsSacrifice := (g.mandatorySacrificeFilterFor? card face).isSome
-  let altCostUsed :=
-    isFree || origPerm.any (fun pm => pm.withoutManaCost || pm.payLifeEqualManaValue)
-  let payLife := if lifeInstead then mv else 0
-  let prop : ProposedSpell := {
-    caster := p, cost, payLife, spellId := newId, original := card
-    originalSnapshot := origSnap, origPerm
-    needsSacrificeOther := needsSacrifice
-    alternativeCost := altCostUsed, resolutionCast := true
-    maxCastManaValue? := some budget }
-  let g' := g.beginResolutionCastTargets p prop
-  return if g'.pending == .none && (g'.findObject? newId).any (·.zone == .stack) then
-    g'.finishResolutionChoice
-  else g'
+  let g := g.pushProposalScope p (.spell false)
+  withFreshTaskScopeM g fun g => do
+    let (g, newId) := g.move id .stack (some p) (verb := some .cast) (actor := some p)
+      (isCopy := some true) (cause := some (.gameRule .spellCast))
+    if !(g.findObject? newId).any (·.zone == .stack) then
+      throw s!"{face.name} cannot be moved to the stack"
+    let g := g.putStackEntry p newId
+    let way : CastWay :=
+      if isFree then .alternative "free copy"
+      else if lifeInstead then .alternative "pay life"
+      else .normal
+    let g := g.record (GameEvent.proposed g.turnNumber newId p card.zone way)
+    let g := g.changes #[.pending .none, .pendingFreeCopies (some (p, rest, budget - mv, castsLeft - 1))]
+    let g := g.logMsg
+      (if isFree then
+        s!"{(g.player p).name} casts a copy of {face.name} without paying its mana cost"
+       else
+        s!"{(g.player p).name} casts a copy of {face.name}")
+    let cost := g.playManaCost { card with controller := some p } face
+      (origPerm := origPerm) (flashback := some false)
+      (explicitAltCost := false) (useImplicitPermissions := false)
+    let needsSacrifice := (g.mandatorySacrificeFilterFor? card face).isSome
+    let altCostUsed :=
+      isFree || origPerm.any (fun pm => pm.withoutManaCost || pm.payLifeEqualManaValue)
+    let payLife := if lifeInstead then mv else 0
+    let prop : ProposedSpell := {
+      caster := p, cost, payLife, spellId := newId, original := card
+      originalSnapshot := origSnap, origPerm
+      needsSacrificeOther := needsSacrifice
+      alternativeCost := altCostUsed, resolutionCast := true
+      maxCastManaValue? := some budget }
+    let g' := g.beginResolutionCastTargets p prop
+    return if g'.pending == .none && (g'.findObject? newId).any (·.zone == .stack) then
+      g'.finishResolutionChoice
+    else g'
 
 /-- Reveal the face-up pile, then let an opponent choose which pile goes to hand. -/
 def continueRiddlesSplit (g : Game) (controller : PlayerId)
@@ -324,13 +326,9 @@ private def finishProposalCostPick (g : Game) (p : PlayerId) (prop : ProposedSpe
     (sourceId : ObjectId) (picks : Array CostPick) (pick : CostPick)
     (ids : Array ObjectId) (counterKinds : Array CounterKind)
     (tapSrc sacSrc discSrc : Bool) : Except String Game := do
-  let outerCont? := g.pendingReplacement
-  let openCont := g.proposalHadOpenContinuation
-  let g0 := if outerCont?.isSome then g.change (.pendingReplacement none) else g
-  let g ← g0.payCostPick p (some prop.spellId) (some sourceId) pick ids
+  let g ← g.payCostPick p (some prop.spellId) (some sourceId) pick ids
     (tapSource := tapSrc) (sacrificeOrExileSource := sacSrc)
     (discardOrExileHandSource := discSrc)
-    (callerOuter? := outerCont?)
     (counterKinds := counterKinds)
   if g.proposedSpell.isNone then
     return g
@@ -340,14 +338,7 @@ private def finishProposalCostPick (g : Game) (p : PlayerId) (prop : ProposedSpe
     else
       (gCur.findObject? prop.spellId).any (·.zone == .stack)
   let restPicks := picks.extract 1 picks.size
-  let pausedBeforeContinue := match g.pending with | .chooseReplacement .. => true | _ => false
   if !g.propHasRemainingExtraCosts prop (remainingPicks := restPicks) then
-    let g :=
-      if !pausedBeforeContinue then
-        match outerCont? with
-        | some outer => g.chainProposalOuterCont p outer (openCont := openCont)
-        | none => g
-      else g
     let fallbackName :=
       if prop.originalSnapshot.name.isEmpty then g.name prop.original
       else prop.originalSnapshot.name
@@ -357,65 +348,22 @@ private def finishProposalCostPick (g : Game) (p : PlayerId) (prop : ProposedSpe
       (abilityId := some prop.spellId)
       (sourceSnapshot := some prop.originalSnapshot)
       (sourceOriginal := some prop.original)
-      (hadOuterReplacement := outerCont?.isSome)
-      (hadOpenContinuation := some openCont)
-    if g.proposedSpell.isNone && !completedAfterContinue g then
-      return g
-    let g :=
-      if pausedBeforeContinue then
-        match outerCont? with
-        | some outer => g.chainProposalOuterCont p outer (openCont := openCont)
-        | none => g
-      else g
-    return g.resumeAfterBecomeCast
-  else if restPicks.isEmpty && !pausedBeforeContinue then
-    let g :=
-      match outerCont? with
-      | some outer => g.chainPendingReplacement outer
-      | none => g
-    let g ← g.continueCostPicks prop restPicks true
-      (hadOuterReplacement := false)
-      (hadOpenContinuation := some openCont)
     if g.proposedSpell.isNone && !completedAfterContinue g then
       return g
     return g.resumeAfterBecomeCast
   else
     let g ← g.continueCostPicks prop restPicks true
-      (hadOuterReplacement := outerCont?.isSome)
-      (hadOpenContinuation := some openCont)
     if g.proposedSpell.isNone && !completedAfterContinue g then
       return g
-    let g :=
-      match outerCont? with
-      | some outer =>
-        if restPicks.isEmpty && !prop.needsSacrificeOther then
-          g.chainProposalOuterCont p outer (openCont := openCont)
-        else g.chainPendingReplacement outer
-      | none => g
     return g.resumeAfterBecomeCast
 
 def answerResolutionChoice (g : Game) (p : PlayerId) (answer : ChoiceAnswer) : Except String Game := do
   let .resolutionChoice q choice := g.pending | throw "Nothing to choose now"
   if p != q then
     throw s!"Only {(g.player q).name} may choose"
-  let isProposalOrAcceptCast : Bool :=
-    match choice with
-    | .crew .. | .costPicks .. | .zemoBoastExile ..
-    | .chooseCostCounterKinds _ _ _ _ _ _ _ none => true
-    | .mayCastCascade .. | .mayCastGrima .. | .mayCastCopy ..
-    | .mayCastInstantSorceryFromHand .. | .mayCastUpToFromExile ..
-    | .mayCastSuspended ..
-    | .mayCastCards .. | .mayCastFromGraveyard .. => answer != .decline
-    | _ => false
+  withFreshTaskScopeM g fun g => do
   let gPre := g
   let g := g.change (.pending .none)
-  let g :=
-    if !isProposalOrAcceptCast then
-      match g.pendingReplacement with
-      | some outer =>
-        g.changes #[.pushOuterPendingReplacement outer, .pendingReplacement none]
-      | none => g
-    else g
   let resolvingForObj :=
     g.resolvingAbility <|>
       g.resolvingSpell <|>
@@ -434,7 +382,7 @@ def answerResolutionChoice (g : Game) (p : PlayerId) (answer : ChoiceAnswer) : E
     let g :=
       if answer == .decline then g.logMsg s!"{(g.player p).name} keeps their hand"
       else g
-    let g := g.runPostStep (.wheelOfferNext n rest accepted')
+    let g := g.stepPostStep (.wheelOfferNext n rest accepted')
     return g.finishResolutionChoice
   | .mayWheel .., _ => throw "Answer accept or decline"
   | .maySacrificePlaneswalker, .objects #[id] =>
@@ -444,9 +392,9 @@ def answerResolutionChoice (g : Game) (p : PlayerId) (answer : ChoiceAnswer) : E
     let g := g.sacrificeToGraveyard pw s!"{(g.player p).name} sacrifices {g.name pw}"
     let g :=
       if let .chooseReplacement .. := g.pending then
-        g.chainPendingReplacement (.finishPostStep (.searchLibraryPlaneswalker p))
+        g.chainWork (.finishPostStep (.searchLibraryPlaneswalker p))
       else
-        g.runPostStep (.searchLibraryPlaneswalker p)
+        g.stepPostStep (.searchLibraryPlaneswalker p)
     return g.finishResolutionChoice
   | .maySacrificePlaneswalker, .decline =>
     return (g.logMsg s!"{(g.player p).name} doesn't sacrifice a planeswalker").finishResolutionChoice
@@ -463,7 +411,7 @@ def answerResolutionChoice (g : Game) (p : PlayerId) (answer : ChoiceAnswer) : E
         let pos : LibraryPosition := if top then .top else .bottom
         let (g, _) := g.move id (.library owner) none (libraryPosition := some pos)
         if let .chooseReplacement .. := g.pending then
-          return (g.chainPendingReplacement
+          return (g.chainWork
             (.finishPostStep (.topOrBottomDamageFollowup id owner oName top damage sid))).finishResolutionChoice
         else
           let arrived := (g.followMovedToZone? id (· == .library owner)).isSome
@@ -491,9 +439,9 @@ def answerResolutionChoice (g : Game) (p : PlayerId) (answer : ChoiceAnswer) : E
     let exileLog := s!"{(g.player p).name} exiles five cards named Sphinx's Approach"
     let g :=
       if g.sbaPaused then
-        g.chainPendingReplacement (.seq (.logMessage exileLog) (.finishPostStep (.searchLibrarySphinx p)))
+        (g.chainWork (.logMessage exileLog)).chainWork (.finishPostStep (.searchLibrarySphinx p))
       else
-        (g.logMsg exileLog).runPostStep (.searchLibrarySphinx p)
+        (g.logMsg exileLog).stepPostStep (.searchLibrarySphinx p)
     return g.finishResolutionChoice
   | .sphinxsApproach _, .decline => return g.finishResolutionChoice
   | .sphinxsApproach _, _ => throw "Answer accept or decline"
@@ -519,7 +467,7 @@ def answerResolutionChoice (g : Game) (p : PlayerId) (answer : ChoiceAnswer) : E
     let (g, _) := g.move id (.hand revealer) none
     let g :=
       if g.sbaPaused then
-        g.chainPendingReplacement (.finishPostStep (.logPutsIntoHand revealer id name))
+        g.chainWork (.finishPostStep (.logPutsIntoHand revealer id name))
       else if (g.followMovedToZone? id (· == Zone.hand revealer)).isSome then
         g.logMsg s!"{(g.player revealer).name} puts {name} into their hand"
       else g
@@ -535,7 +483,7 @@ def answerResolutionChoice (g : Game) (p : PlayerId) (answer : ChoiceAnswer) : E
     let g := g.returnToHand id p
     let g :=
       if let .chooseReplacement .. := g.pending then
-        g.chainPendingReplacement (.finishPostStep (.gainLifePlayer p life))
+        g.chainWork (.finishPostStep (.gainLifePlayer p life))
       else
         g.gainLife p life
     return g.finishResolutionChoice
@@ -563,13 +511,13 @@ def answerResolutionChoice (g : Game) (p : PlayerId) (answer : ChoiceAnswer) : E
     let g := g.discardFromHand p id
     let g :=
       if let .chooseReplacement .. := g.pending then
-        g.chainPendingReplacement (.finishPostStep (.drawOneThenPlusOnesForDiscards p causeId))
+        g.chainWork (.finishPostStep (.drawOneThenPlusOnesForDiscards p causeId))
       else
-        g.runPostStep (.drawOneThenPlusOnesForDiscards p causeId)
+        g.stepPostStep (.drawOneThenPlusOnesForDiscards p causeId)
     return g.finishResolutionChoice
   | .discardThen _ _ causeId, .decline =>
     if (g.discardableHandIds p).isEmpty then
-      return (g.runPostStep (.drawOneThenPlusOnesForDiscards p causeId)).finishResolutionChoice
+      return (g.stepPostStep (.drawOneThenPlusOnesForDiscards p causeId)).finishResolutionChoice
     else throw "Choose a card to discard"
   | .discardThen .., _ => throw "Choose a card to discard"
   | .discardThenStun n sourceId, .objects ids =>
@@ -583,9 +531,9 @@ def answerResolutionChoice (g : Game) (p : PlayerId) (answer : ChoiceAnswer) : E
       g.discardHandIdsLoop p ids (logEach := true)
     let g :=
       if let .chooseReplacement .. := g.pending then
-        g.chainPendingReplacement (.finishPostStep (.queueTapAndStunReflexive p nonland sourceId))
+        g.chainWork (.finishPostStep (.queueTapAndStunReflexive p nonland sourceId))
       else
-        g.runPostStep (.queueTapAndStunReflexive p nonland sourceId)
+        g.stepPostStep (.queueTapAndStunReflexive p nonland sourceId)
     return g.finishResolutionChoice
   | .discardThenStun .., _ => throw "Choose the cards to discard"
   | .maySacrificeThen types next sourceId, .objects #[id] =>
@@ -619,10 +567,10 @@ def answerResolutionChoice (g : Game) (p : PlayerId) (answer : ChoiceAnswer) : E
     let (g, _) := g.move id .exile none
     let g :=
       if let .chooseReplacement .. := g.pending then
-        g.chainPendingReplacement
+        g.chainWork
           (.finishPostStep (.exileFromRevealedHandAfterMove p victim id name sourceId))
       else
-        g.runPostStep (.exileFromRevealedHandAfterMove p victim id name sourceId)
+        g.stepPostStep (.exileFromRevealedHandAfterMove p victim id name sourceId)
     return g.finishResolutionChoice
   | .exileFromRevealedHand victim _, .decline =>
     if (g.revealedHandChoices victim false).isEmpty then return g.finishResolutionChoice
@@ -821,7 +769,7 @@ def answerResolutionChoice (g : Game) (p : PlayerId) (answer : ChoiceAnswer) : E
                   | none => g
                 else g
               if let .chooseReplacement .. := g.pending then
-                g.chainPendingReplacement (.finishPostStep (.logIfCountersIncreased toId dstBefore msg))
+                g.chainWork (.finishPostStep (.logIfCountersIncreased toId dstBefore msg))
               else
                 g.logIfCountersIncreased toId dstBefore msg
         return g.finishResolutionChoice
@@ -855,18 +803,15 @@ def answerResolutionChoice (g : Game) (p : PlayerId) (answer : ChoiceAnswer) : E
       pure c)
     let total : Int := crew.foldl (fun acc c => acc + g.effectiveCrewPowerInt c vehicleId) 0
     if total < Int.ofNat n then throw s!"Total power {total} is less than {n}"
-    let outerCont? := g.pendingReplacement
-    let openCont := g.proposalHadOpenContinuation
-    let g0 := if outerCont?.isSome then g.change (.pendingReplacement none) else g
     let cause := some (EventCause.costPayment .tap p (some abilityId))
-    let g := g0.withProposalAction .costAction fun g =>
+    let g := g.withProposalAction .costAction fun g =>
       g.withBatch cause fun g =>
         crew.foldl (fun g c =>
           g.becomeTapped (g.object! c.id) (cause := cause)) g
     let paused := match g.pending with | .chooseReplacement .. => true | _ => false
     let g :=
       if paused then
-        g.chainPendingReplacement (.finishPostStep .markNonManaCostPaid)
+        g.chainWork (.finishPostStep .markNonManaCostPaid)
       else if g.proposedSpell.isSome then
         g.changeProposal (.choiceCostPaid true)
       else g
@@ -876,38 +821,11 @@ def answerResolutionChoice (g : Game) (p : PlayerId) (answer : ChoiceAnswer) : E
       let picks := (curProp.activation.map costPicksOf).getD #[]
       let completedAfterContinue (gCur : Game) : Bool :=
         (gCur.findObject? curProp.spellId).any (·.zone == .stack)
-      if picks.isEmpty && !paused then
-        let g :=
-          match outerCont? with
-          | some outer => g.chainPendingReplacement outer
-          | none => g
-        let g ← g.continueCostPicks curProp picks true
-          (hadOuterReplacement := false)
-          (hadOpenContinuation := some openCont)
-        if g.proposedSpell.isNone && !completedAfterContinue g then
-          return g
-        return g.resumeAfterBecomeCast
-      else
-        let g ← g.continueCostPicks curProp picks true
-          (hadOuterReplacement := outerCont?.isSome)
-          (hadOpenContinuation := some openCont)
-        if g.proposedSpell.isNone && !completedAfterContinue g then
-          return g
-        let g :=
-          match outerCont? with
-          | some outer =>
-            if picks.isEmpty && !curProp.needsSacrificeOther then
-              g.chainProposalOuterCont p outer (openCont := openCont)
-            else g.chainPendingReplacement outer
-          | none => g
-        return g.resumeAfterBecomeCast
+      let g ← g.continueCostPicks curProp picks true
+      if g.proposedSpell.isNone && !completedAfterContinue g then
+        return g
+      return g.resumeAfterBecomeCast
     | none =>
-      let g :=
-        if !paused then
-          match outerCont? with
-          | some outer => g.chainProposalOuterCont p outer (openCont := openCont)
-          | none => g
-        else g
       let actName := ((g.findObject? vehicleId).map g.name).getD vName
       let g := (if g.consecutivePasses != 0 then g.change (.consecutivePasses 0) else g).becomeActivated p
         actName (some vehicleId)
@@ -915,17 +833,9 @@ def answerResolutionChoice (g : Game) (p : PlayerId) (answer : ChoiceAnswer) : E
         (abilityId := some abilityId)
         (sourceSnapshot := prop?.map (·.originalSnapshot))
         (sourceOriginal := prop?.map (·.original))
-        (hadOuterReplacement := outerCont?.isSome)
-        (hadOpenContinuation := some openCont)
       if prop?.isSome && g.proposedSpell.isNone &&
           !(g.findObject? abilityId).any (·.zone == .stack) then
         return g
-      let g :=
-        if paused then
-          match outerCont? with
-          | some outer => g.chainProposalOuterCont p outer (openCont := openCont)
-          | none => g
-        else g
       return g.resumeAfterBecomeCast
   | .crew _ vehicleId n, .decline =>
     let exclSelf :=
@@ -1088,9 +998,9 @@ def answerResolutionChoice (g : Game) (p : PlayerId) (answer : ChoiceAnswer) : E
     let g := g.sacrificeToGraveyard o s!"{(g.player p).name} sacrifices {g.name o}"
     let g :=
       if let .chooseReplacement .. := g.pending then
-        g.chainPendingReplacement (.finishPostStep (.addPlusOnesToSource sourceId pw))
+        g.chainWork (.finishPostStep (.addPlusOnesToSource sourceId pw))
       else
-        g.runPostStep (.addPlusOnesToSource sourceId pw)
+        g.stepPostStep (.addPlusOnesToSource sourceId pw)
     return g.finishResolutionChoice
   | .maySacrificeAnotherCreatureForPower _, .decline =>
     return g.finishResolutionChoice
@@ -1246,9 +1156,9 @@ def answerResolutionChoice (g : Game) (p : PlayerId) (answer : ChoiceAnswer) : E
     let g := g.enterFromNickFury p id (cause := some cause)
     let g :=
       if let .chooseReplacement .. := g.pending then
-        g.chainPendingReplacement (.finishPostStep (.nickFuryMayTransformOrBottom p id rest (some cause)))
+        g.chainWork (.finishPostStep (.nickFuryMayTransformOrBottom p id rest (some cause)))
       else
-        g.runPostStep (.nickFuryMayTransformOrBottom p id rest (some cause))
+        g.stepPostStep (.nickFuryMayTransformOrBottom p id rest (some cause))
     return g.finishResolutionChoice
   | .nickFuryPut looked _, .decline =>
     return (g.putRestOnBottomRandom p looked).finishResolutionChoice
@@ -1339,7 +1249,7 @@ def answerResolutionChoice (g : Game) (p : PlayerId) (answer : ChoiceAnswer) : E
     let g := g.discardFromHand p id
     let g :=
       if let .chooseReplacement .. := g.pending then
-        g.chainPendingReplacement (.finishPostStep (.drawCardsPlayer p 1))
+        g.chainWork (.finishPostStep (.drawCardsPlayer p 1))
       else
         g.draw p 1
     return g.finishResolutionChoice
@@ -1359,56 +1269,26 @@ def answerResolutionChoice (g : Game) (p : PlayerId) (answer : ChoiceAnswer) : E
       | none => .black
     if !g.canPayZemoBoast p ids col then
       throw "Choose black cards from your graveyard with fifteen or more black mana symbols among their mana costs"
-    let outerCont? := g.pendingReplacement
-    let openCont := g.proposalHadOpenContinuation
-    let g0 := if outerCont?.isSome then g.change (.pendingReplacement none) else g
     let cause := some (EventCause.costPayment .exile p (some abilityId))
-    let g := g0.withProposalAction .costAction fun g =>
+    let g := g.withProposalAction .costAction fun g =>
       g.withBatch cause fun g =>
         g.exileZemoBoastCards p abilityId ids
     let paused := match g.pending with | .chooseReplacement .. => true | _ => false
     let g :=
       if paused then
-        g.chainPendingReplacement (.finishPostStep (.finishZemoBoastExileLogs p sourceId ids))
+        g.chainWork (.finishPostStep (.finishZemoBoastExileLogs p sourceId ids))
       else
-        g.runPostStep (.finishZemoBoastExileLogs p sourceId ids)
+        g.stepPostStep (.finishZemoBoastExileLogs p sourceId ids)
     match g.proposedSpell.filter (fun pr => g.propHasRemainingExtraCosts pr) with
     | some curProp =>
       let picks := (curProp.activation.map costPicksOf).getD #[]
       let completedAfterContinue (gCur : Game) : Bool :=
         (gCur.findObject? curProp.spellId).any (·.zone == .stack)
-      if picks.isEmpty && !paused then
-        let g :=
-          match outerCont? with
-          | some outer => g.chainPendingReplacement outer
-          | none => g
-        let g ← g.continueCostPicks curProp picks true
-          (hadOuterReplacement := false)
-          (hadOpenContinuation := some openCont)
-        if g.proposedSpell.isNone && !completedAfterContinue g then
-          return g
-        return g.resumeAfterBecomeCast
-      else
-        let g ← g.continueCostPicks curProp picks true
-          (hadOuterReplacement := outerCont?.isSome)
-          (hadOpenContinuation := some openCont)
-        if g.proposedSpell.isNone && !completedAfterContinue g then
-          return g
-        let g :=
-          match outerCont? with
-          | some outer =>
-            if picks.isEmpty && !curProp.needsSacrificeOther then
-              g.chainProposalOuterCont p outer (openCont := openCont)
-            else g.chainPendingReplacement outer
-          | none => g
-        return g.resumeAfterBecomeCast
+      let g ← g.continueCostPicks curProp picks true
+      if g.proposedSpell.isNone && !completedAfterContinue g then
+        return g
+      return g.resumeAfterBecomeCast
     | none =>
-      let g :=
-        if !paused then
-          match outerCont? with
-          | some outer => g.chainProposalOuterCont p outer (openCont := openCont)
-          | none => g
-        else g
       let name := ((g.findObject? sourceId).map g.name).getD
         ((prop?.map (fun pr =>
           if pr.originalSnapshot.name.isEmpty then g.name pr.original
@@ -1419,17 +1299,9 @@ def answerResolutionChoice (g : Game) (p : PlayerId) (answer : ChoiceAnswer) : E
         (abilityId := some abilityId)
         (sourceSnapshot := prop?.map (fun pr => pr.originalSnapshot))
         (sourceOriginal := prop?.map (fun pr => pr.original))
-        (hadOuterReplacement := outerCont?.isSome)
-        (hadOpenContinuation := some openCont)
       if prop?.isSome && g.proposedSpell.isNone &&
           !(g.findObject? abilityId).any (·.zone == .stack) then
         return g
-      let g :=
-        if paused then
-          match outerCont? with
-          | some outer => g.chainProposalOuterCont p outer (openCont := openCont)
-          | none => g
-        else g
       return g.resumeAfterBecomeCast
   | .zemoBoastExile _ sourceId, .decline =>
     let col :=
@@ -1447,13 +1319,9 @@ def answerResolutionChoice (g : Game) (p : PlayerId) (answer : ChoiceAnswer) : E
       throw "Choose cards to exile to pay the boast cost (CR 602.2b)"
   | .zemoBoastExile .., _ => throw "Choose the cards to exile, or decline"
   | .mayCastCascade cardId others, .accept =>
-    let g := gPre.change .saveProposalCheckpoint
+    let g := gPre.pushProposalScope p (.spell false)
     let g :=
       if g.continuations.isEmpty then g.change (.pushContinuationFrame {}) else g
-    let g :=
-      match g.pendingReplacement with
-      | some outer => g.changes #[.pushOuterPendingReplacement outer, .pendingReplacement none]
-      | none => g
     let g := g.changes #[
       .postCastCleanup (some (.cascadeBottom p cardId others)),
       .pending .none
@@ -1473,13 +1341,9 @@ def answerResolutionChoice (g : Game) (p : PlayerId) (answer : ChoiceAnswer) : E
       (cause := cause)).finishResolutionChoice
   | .mayCastCascade .., _ => throw "Cast it (accept), or decline"
   | .mayCastGrima cardId others victim, .accept =>
-    let g := gPre.change .saveProposalCheckpoint
+    let g := gPre.pushProposalScope p (.spell false)
     let g :=
       if g.continuations.isEmpty then g.change (.pushContinuationFrame {}) else g
-    let g :=
-      match g.pendingReplacement with
-      | some outer => g.changes #[.pushOuterPendingReplacement outer, .pendingReplacement none]
-      | none => g
     let g := g.changes #[
       .postCastCleanup (some (.grimaBottom victim cardId others)),
       .pending .none
@@ -1505,13 +1369,9 @@ def answerResolutionChoice (g : Game) (p : PlayerId) (answer : ChoiceAnswer) : E
         let perms := gPre.playPermissionsFor p o
         perms.isEmpty || perms.any (·.withoutManaCost)
       | none => true
-    let g := gPre.change .saveProposalCheckpoint
+    let g := gPre.pushProposalScope p (.spell false)
     let g :=
       if g.continuations.isEmpty then g.change (.pushContinuationFrame {}) else g
-    let g :=
-      match g.pendingReplacement with
-      | some outer => g.changes #[.pushOuterPendingReplacement outer, .pendingReplacement none]
-      | none => g
     let g := g.changes #[
       .postCastCleanup (some (.copyCeaseToExist copyId)),
       .pending .none
@@ -1597,13 +1457,7 @@ def answerResolutionChoice (g : Game) (p : PlayerId) (answer : ChoiceAnswer) : E
       throw s!"{face.name} has no legal target"
     if let some err := g.mandatorySacrificeError? p o.id face then
       throw err
-    let g := gPre.change .saveProposalCheckpoint
-    let g :=
-      match g.pendingReplacement with
-      | some outer =>
-        let g := if g.continuations.isEmpty then g.change (.pushContinuationFrame {}) else g
-        g.changes #[.pushOuterPendingReplacement outer, .pendingReplacement none]
-      | none => g
+    let g := gPre.pushProposalScope p (.spell false)
     let g := g.change (.pending .none)
     let g' := g.castAsPartOfResolution p id (callerCheckpoint := true)
     return if g'.pending == .none then g'.finishResolutionChoice else g'
@@ -1641,13 +1495,7 @@ def answerResolutionChoice (g : Game) (p : PlayerId) (answer : ChoiceAnswer) : E
     if let some err := g.mandatorySacrificeError? p o.id face then
       throw err
     let rest := eligible.filter (· != id)
-    let g := gPre.change .saveProposalCheckpoint
-    let g :=
-      match g.pendingReplacement with
-      | some outer =>
-        let g := if g.continuations.isEmpty then g.change (.pushContinuationFrame {}) else g
-        g.changes #[.pushOuterPendingReplacement outer, .pendingReplacement none]
-      | none => g
+    let g := gPre.pushProposalScope p (.spell false)
     let g := g.changes #[
       .pending .none,
       .pendingMayCastFromExile (if left > 1 && !rest.isEmpty then some (p, rest, left - 1) else none)
@@ -1699,13 +1547,7 @@ def answerResolutionChoice (g : Game) (p : PlayerId) (answer : ChoiceAnswer) : E
       throw s!"{face.name} has no legal target"
     if let some err := g.mandatorySacrificeError? p o.id face then
       throw err
-    let g := gPre.change .saveProposalCheckpoint
-    let g :=
-      match g.pendingReplacement with
-      | some outer =>
-        let g := if g.continuations.isEmpty then g.change (.pushContinuationFrame {}) else g
-        g.changes #[.pushOuterPendingReplacement outer, .pendingReplacement none]
-      | none => g
+    let g := gPre.pushProposalScope p (.spell false)
     let g := g.change (.pending .none)
     let g := g.castAsPartOfResolution p cardId (callerCheckpoint := true)
       (grantHasteWhileControlled := true)
@@ -1727,7 +1569,7 @@ def answerResolutionChoice (g : Game) (p : PlayerId) (answer : ChoiceAnswer) : E
   | .hydeMode _, _ => throw "Choose mode 0 or 1"
   | .hydeRemoveCounter ids, .objects #[id] =>
     if !ids.contains id then throw "Choose a creature with a counter"
-    match g.currentInterpWait? with
+    match g.topInterp? with
     | some st =>
       match g.findObject? id with
       | some o =>
@@ -1800,12 +1642,13 @@ def answerResolutionChoice (g : Game) (p : PlayerId) (answer : ChoiceAnswer) : E
         let pushedFrame := g.continuations.isEmpty
         let g := if pushedFrame then g.change (.pushContinuationFrame {}) else g
         let g := g.change (.recentTokenIds #[])
+        let baseTasks := g.tasks.size
         let (g, _) := g.createToken p copiable (recordRecent := true)
         if let .chooseReplacement .. := g.pending then
-          g.chainPendingReplacement .finishArtifactCopyToken
+          g.chainWork .finishArtifactCopyToken
         else
           let g := g.finishArtifactCopyTokens
-          if pushedFrame && g.pending == Pending.none && g.pendingReplacement.isNone then
+          if pushedFrame && g.pending == Pending.none && g.tasks.size == baseTasks then
             g.change .popContinuationFrame
           else g
     return g.finishResolutionChoice
@@ -1828,7 +1671,7 @@ def answerResolutionChoice (g : Game) (p : PlayerId) (answer : ChoiceAnswer) : E
       let (g, _) := g.move oldId .exile none (cause := some cause)
       let g :=
         if let .chooseReplacement .. := g.pending then
-          g.chainPendingReplacement
+          g.chainWork
             (.finishPostStep (.grantPlayUntilEndOfNextTurn p oldId (some cause)))
         else
           match g.followMovedToZone? oldId (· == Zone.exile) with
@@ -1858,7 +1701,7 @@ def answerResolutionChoice (g : Game) (p : PlayerId) (answer : ChoiceAnswer) : E
       | none => g.logMsg "The target is no longer legal"
     let g :=
       if let .chooseReplacement .. := g.pending then
-        g.chainPendingReplacement
+        g.chainWork
           (.finishPostStep (.conniveTricksterTarget caster connive sourceId))
       else
         g.conniveTricksterTarget caster connive (sourceId := sourceId)
@@ -1870,9 +1713,9 @@ def answerResolutionChoice (g : Game) (p : PlayerId) (answer : ChoiceAnswer) : E
     let g := g.draw p n
     let g :=
       if let .chooseReplacement .. := g.pending then
-        g.chainPendingReplacement (.finishPostStep (.checkDrawThenOpponentsDraw p before))
+        g.chainWork (.finishPostStep (.checkDrawThenOpponentsDraw p before))
       else
-        g.runPostStep (.checkDrawThenOpponentsDraw p before)
+        g.stepPostStep (.checkDrawThenOpponentsDraw p before)
     return g.finishResolutionChoice
   | .mayDrawThenEachOpponentDraws _, .decline =>
     return (g.logMsg s!"{(g.player p).name} doesn't draw").finishResolutionChoice
@@ -1885,9 +1728,9 @@ def answerResolutionChoice (g : Game) (p : PlayerId) (answer : ChoiceAnswer) : E
     let (g, _) := g.putOntoBattlefield id p
     let g :=
       if let .chooseReplacement .. := g.pending then
-        g.chainPendingReplacement (.finishPostStep (.enteredBattlefieldSilent id))
+        g.chainWork (.finishPostStep (.enteredBattlefieldSilent id))
       else
-        g.runPostStep (.enteredBattlefieldSilent id)
+        g.stepPostStep (.enteredBattlefieldSilent id)
     return g.finishResolutionChoice
   | .mayPutHeroFromHandOrDraw _, .decline =>
     return (g.draw p 1).finishResolutionChoice
@@ -1925,7 +1768,7 @@ def answerResolutionChoice (g : Game) (p : PlayerId) (answer : ChoiceAnswer) : E
       let msg := s!"{pl.name} puts {cName} into {destDesc}"
       let (g, _) := g.move cardId (.graveyard destOwner) none
       if let .chooseReplacement .. := g.pending then
-        return (g.chainPendingReplacement
+        return (g.chainWork
           (.finishPostStep (.logDiscardIfInGraveyard cardId destOwner msg))).finishResolutionChoice
       else
         let g :=
@@ -1960,7 +1803,7 @@ def answerResolutionChoice (g : Game) (p : PlayerId) (answer : ChoiceAnswer) : E
         (fun g tgt => g.dealDamageToTarget tgt amount (source := sourceId.bind g.damageSourceById?))
         sourceId none
     if g.sbaPaused then
-      return (g.chainPendingReplacement
+      return (g.chainWork
         (.finishPostStep (.sheHulkAfterDamage p startIdx sourceId))).finishResolutionChoice
     else
       let g :=
@@ -1993,10 +1836,10 @@ def answerResolutionChoice (g : Game) (p : PlayerId) (answer : ChoiceAnswer) : E
     let g := g.mill controller n (cause := cause?)
     let g :=
       if let .chooseReplacement .. := g.pending then
-        g.chainPendingReplacement
+        g.chainWork
           (.finishPostStep (.loseLifeForMilledManaValue p tops cause?))
       else
-        g.runPostStep (.loseLifeForMilledManaValue p tops cause?)
+        g.stepPostStep (.loseLifeForMilledManaValue p tops cause?)
     return g.finishResolutionChoice
   | .palantirMayDraw .., _ => throw "Have that player draw (accept), or decline"
   | .mayCastCards eligible withoutPaying exileInstead maxMv?, .objects #[id] =>
@@ -2056,13 +1899,7 @@ def answerResolutionChoice (g : Game) (p : PlayerId) (answer : ChoiceAnswer) : E
         throw s!"{rawFace.name} has no legal target"
       if let some err := g.mandatorySacrificeError? p o.id rawFace then
         throw err
-    let g := gPre.change .saveProposalCheckpoint
-    let g :=
-      match g.pendingReplacement with
-      | some outer =>
-        let g := if g.continuations.isEmpty then g.change (.pushContinuationFrame {}) else g
-        g.changes #[.pushOuterPendingReplacement outer, .pendingReplacement none]
-      | none => g
+    let g := gPre.pushProposalScope p (.spell false)
     let g := g.change (.pending .none)
     let g' := g.castAsPartOfResolution p id (withoutManaCost := withoutPaying)
       (exileInstantSorceryInstead := exileInstead) (callerCheckpoint := true)
@@ -2107,13 +1944,7 @@ def answerResolutionChoice (g : Game) (p : PlayerId) (answer : ChoiceAnswer) : E
     if rawPerm.any (·.payLifeEqualManaValue) &&
         !g.canPayLife p (g.objectManaValue o) then
       throw s!"{(g.player p).name} can't pay {g.objectManaValue o} life to cast {face.name} (CR 119.4)"
-    let g := gPre.change .saveProposalCheckpoint
-    let g :=
-      match g.pendingReplacement with
-      | some outer =>
-        let g := if g.continuations.isEmpty then g.change (.pushContinuationFrame {}) else g
-        g.changes #[.pushOuterPendingReplacement outer, .pendingReplacement none]
-      | none => g
+    let g := gPre.pushProposalScope p (.spell false)
     let g := g.change (.pending .none)
     let g' := g.castAsPartOfResolution p id (withoutManaCost := false)
       (exileInstantSorceryInstead := true) (callerCheckpoint := true)
@@ -2433,8 +2264,8 @@ def answerResolutionChoice (g : Game) (p : PlayerId) (answer : ChoiceAnswer) : E
           let (g, _) := g.move id .battlefield (some o.owner)
             (cause := some (.gameRule .staticAbility))
           if let .chooseReplacement .. := g.pending then
-            let g := g.chainPendingReplacement (.finishBeginOnBattlefield id rest)
-            return if wasAwaiting then g else g.chainPendingReplacement .finishResolutionChoice
+            let g := g.chainWork (.finishBeginOnBattlefield id rest)
+            return if wasAwaiting then g else g.finishResolutionChoice
           else
             let g := g.finishBeginOnBattlefield id rest
             return if wasAwaiting then g else g.finishResolutionChoice

@@ -333,7 +333,7 @@ def addLoreCounters (g : Game) (saga : GameObject) (n : Nat)
     (cause : Option EventCause := some (.turnBased .sagaLoreOnMain)) : Game :=
   if let .chooseReplacement .. := g.pending then
     let baseCause := cause.getD (.turnBased .sagaLoreOnMain)
-    g.chainPendingReplacement (.addLoreCounters saga.id n (some baseCause))
+    g.chainWork (.addLoreCounters saga.id n (some baseCause))
   else
   match g.controllerOf saga with
   | some p =>
@@ -410,7 +410,7 @@ def addLoreAfterDrawStepIds (g : Game) (sagaIds : Array ObjectId) : Game :=
           if let .chooseReplacement .. := g.pending then
             let rest := sagaIds.extract idx sagaIds.size
             if !rest.isEmpty then
-              g := g.chainPendingReplacement (.addLoreAfterDrawStep rest)
+              g := g.chainWork (.addLoreAfterDrawStep rest)
             idx := sagaIds.size
       | none => pure ()
     return g

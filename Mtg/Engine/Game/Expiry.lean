@@ -31,11 +31,10 @@ def prePhaseOutLkiCtrl? (pre : Game) (preObj : GameObject)
     |>.orElse (fun _ => preObj.status.phasedOutController)
     |>.orElse (fun _ => some fallback)
 
-/-- Whether `oid` is already queued in an active `.endControlExileLoop` continuation. -/
-def inActiveEndControlExile (oid : ObjectId) : PendingReplacement → Bool
-  | .endControlExileLoop remaining _ pendingLog _ =>
+/-- Whether `oid` is already queued in an active `.endControlExileLoop` task frame. -/
+def inActiveEndControlExile (oid : ObjectId) : TaskFrame → Bool
+  | .work (.endControlExileLoop remaining _ pendingLog _) =>
     pendingLog.any (·.1 == oid) || remaining.any (·.1 == oid)
-  | .seq a b => inActiveEndControlExile oid a || inActiveEndControlExile oid b
   | _ => false
 
 /-- Compute the transitive closure of `seedIds` under CR 800.4a / 800.4c control-loss
@@ -254,8 +253,7 @@ partial def reconcileControlWithSnapshot (preCtrls : Array PreControlEntry) (pos
     (suppressInteractive : Bool := false)
     (combatCause? : Option EventCause := none) : Game :=
   let alreadyQueuedForExile (g : Game) (oid : ObjectId) : Bool :=
-    g.pendingReplacement.any (inActiveEndControlExile oid) ||
-      g.outerPendingReplacements.any (inActiveEndControlExile oid)
+    g.tasks.any (inActiveEndControlExile oid)
   let matchesBf (o : GameObject) : Bool :=
     if includePhasedOut then o.isBattlefieldObject else o.isOnBattlefield
   let g :=
@@ -1297,7 +1295,7 @@ def recordPutCounters (g : Game) (id : ObjectId) (kind : CounterKind) (n : Nat)
     (byPlayer : Option PlayerId := none) (cause : Option EventCause := none) : Game :=
   if n == 0 then g
   else if match g.pending with | .chooseReplacement .. | .chooseLegend .. => true | _ => false then
-    g.chainPendingReplacement (.recordPutCounters id kind n byPlayer cause)
+    g.chainWork (.recordPutCounters id kind n byPlayer cause)
   else
     match g.findObject? id with
     | none => g
@@ -1342,7 +1340,7 @@ def putCountersExceptPlusOne (g : Game) (id : ObjectId) («from» : Status)
       let mut g := g
       for (kind, cnt) in bag do
         if match g.pending with | .chooseReplacement .. | .chooseLegend .. => true | _ => false then
-          g := g.chainPendingReplacement (.recordPutCounters id kind (cnt + extra) byPlayer cause)
+          g := g.chainWork (.recordPutCounters id kind (cnt + extra) byPlayer cause)
         else
           g := g.recordPutCounters id kind (cnt + extra) (byPlayer := byPlayer) (cause := cause)
       return g).flushQueuedLinkedExileFwd

@@ -101,8 +101,8 @@ private def mkTwoHeadedGiant21 (_seed : UInt64 := 0) : Game := miniTwoHeadedGian
   let gFlush0 : Game :=
     (miniAfterDrawFrame.changes #[
       .bindStepOutcome ⟨999⟩ { succeeded := false },
-      .interpWait? (some { ctx := { controller := me }, queue := #[], stack := #[.unlessPays me (Instruction.drawFixed 1)] }),
-      .pushOuterPendingReplacement (.restorePending (.scry me 1) false)
+      .pushTask (.work (.restorePending (.scry me 1))),
+      .pushTask (.interp { ctx := { controller := me }, queue := #[], stack := #[.unlessPays me (Instruction.drawFixed 1)] })
     ])
   let handBeforeFlush := (gFlush0.player me).hand.size
   let gFlush1 : Game := gFlush0.drainPendingContinuations
@@ -700,12 +700,12 @@ def opp22 : PlayerId := ⟨1⟩
   -- 1c. Sentinel-free `Option ObjectId := none` prompts:
   let gPlace0 : Game :=
     miniAfterDrawFrame.changes #[
-      .interpWait? (some { ctx := { controller := me }, queue := #[], stack := #[.chooseBranch #[Instruction.drawFixed 1, Instruction.noop] false] }),
+      .pushTask (.interp { ctx := { controller := me }, queue := #[], stack := #[.chooseBranch #[Instruction.drawFixed 1, Instruction.noop] false] }),
       .pending (.chooseLibraryPlacement me none)]
   let gPlace1 : Game := mustApply gPlace0 me .chooseTop
   let gWardNone0 : Game :=
     let g := miniAfterDrawFrame.changes #[
-      .interpWait? (some { ctx := { controller := me }, queue := #[], stack := #[.unlessPays me (Instruction.drawFixed 1)] }),
+      .pushTask (.interp { ctx := { controller := me }, queue := #[], stack := #[.unlessPays me (Instruction.drawFixed 1)] }),
       .pending (.payOrLetCounter me 2 none)]
     mustApply g me .decline
   let art22 : CardDef := { name := "Phase22 Art", types := #[.artifact] }
@@ -842,7 +842,7 @@ def opp22 : PlayerId := ⟨1⟩
     let g := insertObject miniAfterDraw boltDraw22 opp22 (.graveyard opp22)
     let bId := (g.player opp22).graveyard.back!
     let g := (g.change (.pushContinuationFrame {})).change
-      (.continuation (.pendingReplacement (some (.restorePending (.scry me 1) false))))
+      (.pushTask (.work (.restorePending (.scry me 1))))
     let sarEff : Effect := {
       targets := (.ofDomain (.object .anyGraveyard (.isKind .card)))
       body := .bind ⟨0⟩ (.moveZone (.target 0) .exile .exile {})
@@ -863,7 +863,7 @@ def opp22 : PlayerId := ⟨1⟩
     let srcId := (g.battlefield.filter (·.name == bear.name))[0]!.id
     let g := g.record (GameEvent.announced g.turnNumber srcId (x := some 1))
     let g := (g.change (.pushContinuationFrame {})).change
-      (.continuation (.pendingReplacement (some (.restorePending (.scry me 1) false))))
+      (.pushTask (.work (.restorePending (.scry me 1))))
     let g := g.applyAbilityEffect me fblthpKnowsTheWay.triggeredAbilities[0]!.effect #[] (some srcId)
     let g := match g.pending with
       | .resolutionChoice p (.searchLibrary ids ..) => mustApply g p (.choosePermanents ids)
@@ -878,7 +878,7 @@ def opp22 : PlayerId := ⟨1⟩
     let g := insertObject miniAfterDraw boltDraw22 me .exile
     let exId := (g.objects.filter (fun o => o.name == "Phase22 Copy Bolt" && o.zone == .exile))[0]!.id
     (g.change (.pushContinuationFrame {})).changes #[
-      .continuation (.pendingReplacement (some (.restorePending (.scry me 1) false))),
+      .pushTask (.work (.restorePending (.scry me 1))),
       .pending (.mayCastExiledElseDamage me exId 2 none)]
   let exBoltId := (gCastExBase.objects.filter (fun o => o.name == "Phase22 Copy Bolt" && o.zone == .exile))[0]!.id
   let gCastExOk : Game :=
@@ -1021,7 +1021,7 @@ def opp22 : PlayerId := ⟨1⟩
     let spId := (g.player me).hand.back!
     let g := mustApply g me (.cast spId)
     let g := (g.change (.pushContinuationFrame {})).change
-      (.continuation (.pendingReplacement (some (.restorePending (.scry me 1) false))))
+      (.insertTask 0 (.work (.restorePending (.scry me 1))))
     mustApply g me .pay
   let propOuterOk : Bool :=
     gPropOuterCast.pending == .scry me 1 &&
@@ -1077,7 +1077,7 @@ def opp22 : PlayerId := ⟨1⟩
     let g := insertObject miniAfterDraw sneakSacCreature22 me (.hand me)
     let spId := (g.player me).hand.back!
     let orig := g.object! spId
-    let g := g.change .saveProposalCheckpoint
+    let g := g.pushProposalScope me (.spell true)
     let (g, newSpId) := g.move spId .stack (some me) (verb := some .cast) (actor := some me)
     g.changes #[
       .proposedSpell (some { caster := me, spellId := newSpId, original := orig, cost := ManaCost.empty, needsSacrificeOther := true }),
@@ -1088,7 +1088,7 @@ def opp22 : PlayerId := ⟨1⟩
     let g := insertObject g zeroInstant22 me (.hand me)
     let spId := (g.player me).hand.back!
     let orig := g.object! spId
-    let g := g.change .saveProposalCheckpoint
+    let g := g.pushProposalScope me (.spell true)
     let (g, newSpId) := g.move spId .stack (some me) (verb := some .cast) (actor := some me)
     g.changes #[
       .proposedSpell (some { caster := me, spellId := newSpId, original := orig, cost := ManaCost.empty, needsDiscardCard := true }),
@@ -1253,29 +1253,27 @@ def opp23 : PlayerId := ⟨1⟩
 --    post-`becomeCast` pause chaining, `moveIdsInOrder` `.fromTop` offsets, and
 --    `triggerLootLandEntersTapped` graveyard-only check.
 #guard
-  -- 1a. `drainPendingContinuations` drains `interpWait?` BEFORE `outerPendingReplacements`:
+  -- 1a. `drainPendingContinuations` drains `.interp` BEFORE lower `.restorePending` on `tasks`:
   let gDrain0 : Game :=
-    miniAfterDraw.change (.pushContinuationFrame {
-      resolvingContext := some (none, me)
-      interpWait? := some { ctx := { controller := me }, queue := #[Instruction.gainLifeFixed 3], stack := #[] }
-      outerPendingReplacements := #[.restorePending (.scry me 1)]
-    })
+    miniAfterDraw.changes #[
+      .pushContinuationFrame { resolvingContext := some (none, me) },
+      .pushTask (.work (.restorePending (.scry me 1))),
+      .pushTask (.interp { ctx := { controller := me }, queue := #[Instruction.gainLifeFixed 3], stack := #[] })
+    ]
   let gDrain1 : Game := gDrain0.drainPendingContinuations
   let drainOrderOk : Bool :=
     (gDrain1.player me).life == (miniAfterDraw.player me).life + 3 &&
     gDrain1.pending == .scry me 1 &&
-    gDrain1.outerPendingReplacements.isEmpty
+    gDrain1.tasks.isEmpty
 
-  -- 1b. Non-mana `payWard` (`.discardCard` & `.fivePoison`) runs `outerCont?` BEFORE `.afterWardResolved` (Phase 33 Item 1):
+  -- 1b. Non-mana `payWard` (`.discardCard` & `.fivePoison`) runs outer task BEFORE `.afterWardResolved` (Phase 33 Item 1):
   let gWard0 : Game :=
     let g := insertObject (insertObject miniAfterDraw bear me (.hand me)) hero me .stack (some me)
     let spId := (g.objects.filter (fun o => o.name == hero.name && o.zone == .stack))[0]!.id
     let g := g.putStackEntry me spId
     (g.changes #[
-      .pushContinuationFrame {
-        resolvingContext := some (none, opp23)
-        pendingReplacement := some (.restorePending (.scry me 1))
-      },
+      .pushContinuationFrame { resolvingContext := some (none, opp23) },
+      .pushTask (.work (.restorePending (.scry me 1))),
       .pending (.payWard me spId CostSpec.discardCard)
     ])
   let handCardId := (gWard0.player me).hand.back!
@@ -1286,21 +1284,19 @@ def opp23 : PlayerId := ⟨1⟩
   let gWardPsn : Game := mustApply gWardPsn0 me .pay
   let wardOrderOk : Bool :=
     gWardDisc.pending == .scry me 1 &&
-    gWardDisc.pendingReplacement == none &&
+    gWardDisc.tasks == #[.driver .afterWard] &&
     gWardPsn.pending == .scry me 1 &&
-    gWardPsn.pendingReplacement == none &&
+    gWardPsn.tasks == #[.driver .afterWard] &&
     (gWardPsn.player me).poison == 5
 
   -- 1c. `beginResolutionCastTargets`: 0-mana untargeted exiled creature cast via `.mayCastExiledElseDamage`
-  --     chains outer continuation after `becomeCast` without losing the outer continuation!
+  --     preserves outer continuation after `becomeCast` without losing the outer continuation!
   let gResCast0 : Game :=
     let g := insertObject miniAfterDraw { bear with manaCost := ManaCost.empty } me .exile
     let exId := (g.objects.filter (fun o => o.name == bear.name && o.zone == .exile))[0]!.id
     g.changes #[
-      .pushContinuationFrame {
-        resolvingContext := some (none, me)
-        pendingReplacement := some (.restorePending (.scry me 1))
-      },
+      .pushContinuationFrame { resolvingContext := some (none, me) },
+      .pushTask (.work (.restorePending (.scry me 1))),
       .pending (.mayCastExiledElseDamage me exId 2 none)
     ]
   let exCastId := (gResCast0.objects.filter (fun o => o.name == bear.name && o.zone == .exile))[0]!.id
@@ -1426,7 +1422,7 @@ def opp23 : PlayerId := ⟨1⟩
     let g := addPermanent miniAfterDraw bear opp23 opp23
     let bid := (g.battlefield.filter (·.name == bear.name))[0]!.id
     let (g, _) := g.move bid .exile none (cause := some testCause)
-    g.runPostStep (.topOrBottomDamageFollowup bid opp23 bear.name true 2 none)
+    g.stepPostStep (.topOrBottomDamageFollowup bid opp23 bear.name true 2 none)
   let clashShockDef23 : CardDef := {
     forest with
     name := "Phase23 Clash Linked Shock"
@@ -2152,7 +2148,7 @@ def resolveChoice24i1 (g : Game) : Game :=
     let spId := (g.objects.filter (fun o => o.name == hero.name && o.zone == .stack))[0]!.id
     let g := g.putStackEntry me spId
     let g := withGyExile24i1 g true
-    g.change (.pushContinuationFrame { pendingReplacement := some (.restorePending (.scry me 1)) })
+    g.changes #[.pushContinuationFrame {}, .pushTask (.work (.restorePending (.scry me 1)))]
   let bearId := (base.battlefield.filter (·.name == bear.name))[0]!.id
   let spId := (base.objects.filter (fun o => o.name == hero.name && o.zone == .stack))[0]!.id
   let run (pending : Pending) (movedId : ObjectId) : Game × Game × Bool :=

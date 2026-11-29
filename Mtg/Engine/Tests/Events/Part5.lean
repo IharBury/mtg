@@ -638,7 +638,7 @@ private def mkThreePlayer25i1 (_seed : UInt64 := 0) : Game := miniThreePlayer
   let p0LifeBefore := (gPal0.player p0).life
   let p0LibBefore := (gPal0.player p0).library.size
   let gPalAsk :=
-    (gPal0.chainPendingReplacement (.finishPostStep (.gainLifePlayer p0 5))).change
+    (gPal0.chainWork (.finishPostStep (.gainLifePlayer p0 5))).change
       (.pending (.resolutionChoice p1 (.palantirMayDraw p0 palId)))
   let gPalLeft := mustApply gPalAsk p1 .concede
 
@@ -653,7 +653,7 @@ private def mkThreePlayer25i1 (_seed : UInt64 := 0) : Game := miniThreePlayer
   let atkItem : EnteringAttackItem :=
     .card atkCardId p0 p0 false false #[] [] .putOntoBattlefield #[.player p1]
   let gAtkPaused :=
-    (gAtk0.chainPendingReplacement (.finishPostStep (.gainLifePlayer p0 4))).commitEnteringAttackItems
+    (gAtk0.chainWork (.finishPostStep (.gainLifePlayer p0 4))).commitEnteringAttackItems
       #[(atkItem, some (.player p1))] (some testCause)
   let gAtkDone :=
     match gAtkPaused.pending with
@@ -1341,7 +1341,7 @@ section Phase25Item3EventAlignment
   let (gBefore0, drawCause) := g4.allocDelayedCause (some p0)
   let gBeforeDraw := gBefore0.draw p0 1 (cause := some drawCause)
   let idxOppLoop := gBeforeDraw.events.size
-  let gOppLoop := gBeforeDraw.runPostStep (.checkDrawThenOpponentsDraw p0 0)
+  let gOppLoop := gBeforeDraw.stepPostStep (.checkDrawThenOpponentsDraw p0 0)
   let loopDraws := (gOppLoop.events.extract idxOppLoop gOppLoop.events.size).filter fun e =>
     match e.change with
     | .rules (.zone (.moved _ _ _ _ (.draw _ _) _ _ _)) => true
@@ -1577,7 +1577,7 @@ def mkSixSeatThreeTeams25i4 (seed : UInt64 := 2540) : Game :=
   --     steals the monarchy before resolution (Ruling 938):
   let gMon2hg0 := (mkTwoHeadedGiant24i4 2541).becomeMonarch ⟨0⟩
   let gSeat0End := gMon2hg0.record (GameEvent.stepped gMon2hg0.turnNumber .end ⟨0⟩)
-  let gSeat1 := (gSeat0End.startNextTurnCore false).record (GameEvent.stepped gMon2hg0.turnNumber .end ⟨1⟩)
+  let gSeat1 := (gSeat0End.startNextTurn).record (GameEvent.stepped gMon2hg0.turnNumber .end ⟨1⟩)
   let seat1TrigQueued :=
     gSeat0End.waitingTriggers.isEmpty &&
     gSeat1.waitingTriggers.size == 1 &&
@@ -1636,7 +1636,7 @@ def mkSixSeatThreeTeams25i4 (seed : UInt64 := 2540) : Game :=
   -- Lethal combat damage: `⟨0⟩` is at 2 life on `⟨2⟩`'s turn; `⟨1⟩`'s bear deals 2 combat damage to `⟨0⟩`.
   -- `⟨0⟩`'s monarch trigger is removed when `⟨0⟩` loses/leaves (CR 800.4a,d), so active player `⟨2⟩`
   -- inherits the monarchy via CR 726.4 and `⟨1⟩` never steals it from a dead trigger!
-  let g3Lethal0 := ((g3Bears.startNextTurnCore false).startNextTurnCore false).loseLife ⟨0⟩ 18 (cause := some testCause)
+  let g3Lethal0 := ((g3Bears.startNextTurn).startNextTurn).loseLife ⟨0⟩ 18 (cause := some testCause)
   let g3LethalHit := g3Lethal0.withBatch (some combatCause) fun g =>
     let g := g.record (GameEvent.damagedPlayer g.turnNumber
       (g.snapshotDamageSource (g.object! b1)) ⟨0⟩ 2 true (cause := combatCause))
@@ -1656,7 +1656,7 @@ def mkSixSeatThreeTeams25i4 (seed : UInt64 := 2540) : Game :=
   --     final Seat `⟨1⟩` (`isSharedTurnFinalSeat`), `⟨1⟩` leaving passes monarchy to `⟨2⟩`:
   let g6 := (mkSixSeatThreeTeams25i4 2543).becomeMonarch ⟨4⟩
   let g6MidLeave := (g6.playerLeavesGame ⟨0⟩).playerLeavesGame ⟨4⟩
-  let g6FinalSeat := ((mkSixSeatThreeTeams25i4 2544).startNextTurnCore false).becomeMonarch ⟨1⟩
+  let g6FinalSeat := ((mkSixSeatThreeTeams25i4 2544).startNextTurn).becomeMonarch ⟨1⟩
   let g6FinalLeave := g6FinalSeat.playerLeavesGame ⟨1⟩
   let successionOk :=
     (g6MidLeave.player ⟨1⟩).isMonarch &&
@@ -1723,7 +1723,7 @@ def mkSixSeatThreeTeams25i4 (seed : UInt64 := 2540) : Game :=
   let g3Ex3 := g3Ex1.createEffect
     (.layered (.objects #[exBearId]) (.ptModify 1 1) (.untilEndOfNextTurnOf ⟨1⟩))
     (cause := some testCause)
-  let g3ExDeparted := (g3Ex3.concede ⟨1⟩).startNextTurnCore false
+  let g3ExDeparted := (g3Ex3.concede ⟨1⟩).startNextTurn
   let departedDedupOk :=
     g3ExDeparted.activePlayer == ⟨2⟩ &&
     g3ExDeparted.activeEffects.isEmpty &&
@@ -1771,7 +1771,7 @@ def mkSixSeatThreeTeams25i4 (seed : UInt64 := 2540) : Game :=
   let concedeFlushOk :=
     (g3JConcede.player ⟨0⟩).leftTheGame &&
     g3JConcede.pending != .payOrLetCounter ⟨0⟩ 2 none &&
-    g3JConcede.currentInterpWait?.isNone
+    g3JConcede.topInterp?.isNone
 
   -- `.merfolkAttackPlayer`, `.creatureAttacksYouOrYourPlaneswalker`, and *Garruk, Curse Breaker* locked attackers:
   let merfolkDef : CardDef := creature "P25i4 Merfolk" ManaCost.empty #["Merfolk"] 2 2
@@ -2019,7 +2019,7 @@ def openProposalActionDepth26i1 (g : Game) : Nat :=
     openProposalActionDepth26i1 gPaused == 1 &&
     treasGyId != treasId &&
     (gAfterConcede.player p1).leftTheGame &&
-    gRev.proposalCheckpoint.isNone &&
+    gRev.proposalCheckpoints.isEmpty &&
     gRev.proposedSpell.isNone &&
     gRev.pending == .none &&
     (gRev.player p1).leftTheGame &&
@@ -2077,14 +2077,14 @@ def openProposalActionDepth26i1 (g : Game) : Nat :=
   -- `p1` concedes -> `p0`'s proposal of `p1`'s card is aborted and `p2ExId` is re-offered!
   let gNonOwnerProp :=
     (mustApply (gExPerm.change (.pushContinuationFrame {})) p0 (.cast p1ExId)).changes #[
-      .clearProposalCheckpoint,
+      .clearProposalScope,
       .continuation (.pendingMayCastFromExile (some (p0, #[p1ExId, p2ExId], 1))) ]
   let gNonOwnerAborted := mustApply gNonOwnerProp p1 .concede
   let nonOwnerAbortOk :=
     gNonOwnerProp.proposedSpell.isSome &&
     (gNonOwnerAborted.player p1).leftTheGame &&
     gNonOwnerAborted.proposedSpell.isNone &&
-    gNonOwnerAborted.proposalCheckpoint.isNone &&
+    gNonOwnerAborted.proposalCheckpoints.isEmpty &&
     (gNonOwnerAborted.findObject? p1ExId).isNone &&
     (match gNonOwnerAborted.pending with
      | .resolutionChoice q (.mayCastUpToFromExile ids left) => q == p0 && ids == #[p2ExId] && left == 1
@@ -2108,7 +2108,7 @@ def openProposalActionDepth26i1 (g : Game) : Nat :=
     (g6Conceded.player ⟨0⟩).leftTheGame &&
     (g6Conceded.player ⟨1⟩).leftTheGame &&
     g6Conceded.proposedSpell.isNone &&
-    g6Conceded.proposalCheckpoint.isNone &&
+    g6Conceded.proposalCheckpoints.isEmpty &&
     g6Conceded.pending == .none &&
     g6Conceded.stillInGame g6Conceded.priority
 
@@ -2184,10 +2184,10 @@ def openProposalActionDepth26i1 (g : Game) : Nat :=
     | _ => gPausedSba
   let popOuterOnceOk :=
     (match gPausedSba.pending with | .chooseReplacement q _ => q == p2 | _ => false) &&
-    !gPausedSba.outerPendingReplacements.isEmpty &&
+    !gPausedSba.tasks.isEmpty &&
     (gPausedSba.player p0).life == p0LifeBefore &&
     gAfterSba.pending == .none &&
-    gAfterSba.outerPendingReplacements.isEmpty &&
+    gAfterSba.tasks.isEmpty &&
     (gAfterSba.player p0).life == p0LifeBefore - 4
 
   -- 3b. `.mayMoveAllCounters` stale `toId` after `removeAllCountersFrom` triggers CR 800.4c exile of `toId`,
@@ -3311,7 +3311,7 @@ private def mkTwoHeadedGiant26i4 (seed : UInt64 := 2641) (startingSeat : Nat := 
     gComb0.waitingTriggers.size == 2 &&
     gEnd0.waitingTriggers.isEmpty
   -- Seat 1 (`isSharedTurnFirstSeat = false`, `isSharedTurnFinalSeat = true`):
-  let g2hgSeat1 := g2hg.startNextTurnCore false
+  let g2hgSeat1 := g2hg.startNextTurn
   let gUp1 := (g2hgSeat1.change (.waitingTriggers #[])).record (GameEvent.stepped g2hgSeat1.turnNumber .upkeep ⟨1⟩)
   let gMain1 := (g2hgSeat1.change (.waitingTriggers #[])).record (GameEvent.stepped g2hgSeat1.turnNumber .precombatMain ⟨1⟩)
   let gComb1 := (g2hgSeat1.change (.waitingTriggers #[])).record (GameEvent.stepped g2hgSeat1.turnNumber .beginningOfCombat ⟨1⟩)
@@ -3446,8 +3446,6 @@ private def mkTwoHeadedGiant26i4 (seed : UInt64 := 2641) (startingSeat : Nat := 
     pendingMayCastFromExile := none
     postCastCleanup := none
     surveilReturnMvAtMost := none
-    pendingReplacement := none
-    outerPendingReplacements := #[]
     conniveSource := none
     thirstDiscardsLeft := 0
     thirstDiscardType := .artifact
@@ -3466,7 +3464,6 @@ private def mkTwoHeadedGiant26i4 (seed : UInt64 := 2641) (startingSeat : Nat := 
     resolutionFinish := none
     pendingResolvedEvent := none
     stepEnv := #[]
-    interpWait? := none
   }
 
   mustHold "4a.battleAndTwoPlayersOk" (battleExcludedOk && splitAloneOk && twoPlayersOk) &&
@@ -3585,7 +3582,7 @@ section Phase27Item1EventAlignment
   let nonRepDepSpanAndCleanupOk :=
     shockChoicePaused &&
     gAfterConcede.pending == .activateManaAbilities p0 &&
-    gRev.proposalCheckpoint.isNone &&
+    gRev.proposalCheckpoints.isEmpty &&
     gRev.proposedSpell.isNone &&
     gRev.pending == .none &&
     (gRev.player p1).leftTheGame &&
@@ -3650,15 +3647,14 @@ section Phase27Item1EventAlignment
       (GameEvent.playerLost gBase.turnNumber p1 .lifeZeroOrLess (cause := some (.stateBased .lifeZeroOrLess)))).record
       (GameEvent.playerLost gBase.turnNumber p2 .lifeZeroOrLess (cause := some (.stateBased .lifeZeroOrLess)))
   let gLostWithOuter :=
-    (gLost0.change (.pendingReplacement (some (.continueInterpreter { ctx := { controller := p0 }, queue := #[Instruction.scryFixed 1], stack := #[] })))).change
+    (gLost0.change (.pushTask (.interp { ctx := { controller := p0 }, queue := #[Instruction.scryFixed 1], stack := #[] }))).change
       (.pending (.scry p0 1))
   let gAfterBothLeft := gLostWithOuter.leavePlayersWhoLost
   let multiLeavePopOuterOk :=
     (gAfterBothLeft.player p1).leftTheGame &&
     (gAfterBothLeft.player p2).leftTheGame &&
     gAfterBothLeft.pending == .scry p0 1 &&
-    gAfterBothLeft.outerPendingReplacements.isEmpty &&
-    gAfterBothLeft.pendingReplacement == some (.continueInterpreter { ctx := { controller := p0 }, queue := #[Instruction.scryFixed 1], stack := #[] })
+    gAfterBothLeft.tasks == #[.interp { ctx := { controller := p0 }, queue := #[Instruction.scryFixed 1], stack := #[] }]
 
   -- 2b. Stack ability (`!representedByCard o`) controlled by `p0` from a `p1`-owned permanent
   --     survives when `p1` leaves the game (both when already on `.stack` and when proposed in
@@ -3849,19 +3845,19 @@ section Phase27Item1EventAlignment
     types := #[.instant]
     spellAbility := some { effect := { body := Instruction.gainLifeFixed 1 }, additionalCosts := #[AdditionalCostSpec.mandatory CostSpec.sacrificeCreature] }
   }
-  let stashedCont : PendingReplacement := .continueInterpreter { ctx := { controller := p0 }, queue := #[Instruction.scryFixed 1], stack := #[] }
+  let stashedTask : TaskFrame := .interp { ctx := { controller := p0 }, queue := #[Instruction.scryFixed 1], stack := #[] }
   let gStash0 :=
     ((insertObject (insertObject (insertObject (addPermanent gBase bear p0 p0) rSpellDef p0 .exile) rSpellDef p0 (.hand p0))
       rSpellDef p0 (.graveyard p0)).change (.pushContinuationFrame {})).change
-      (.pendingReplacement (some stashedCont))
+      (.pushTask stashedTask)
   let exId := (gStash0.objects.filter (fun o => o.zone == .exile && o.name == rSpellDef.name))[0]!.id
   let handId := (gStash0.player p0).hand.back!
   let gyId := (gStash0.player p0).graveyard.back!
   let checkStashed (fc : ResolutionChoice) (act : Action) : Bool :=
     let gAsk := gStash0.change (.pending (.resolutionChoice p0 fc))
     let gAcc := mustApply gAsk p0 act
-    gAcc.pendingReplacement.isNone &&
-      gAcc.outerPendingReplacements.back? == some stashedCont &&
+    gAcc.tasks[0]? == some stashedTask &&
+      gAcc.tasks.back?.any TaskFrame.isProposalScope &&
       Game.replayEvents gAcc.events == gAcc
   let stashOk :=
     checkStashed (.mayCastCascade exId #[exId]) .accept &&
@@ -4284,7 +4280,7 @@ section Phase27Item3EventAlignment
       { body := Instruction.ifThen (.playerPred .you .isMonarch) (Instruction.createTokensFixed .gingerbrute 1) } #[] none
   let makeFrcPreservesRecentOk :=
     gAfterMakeFrc.recentTokenIds == #[p0BearId] &&
-    gAfterMakeFrc.pendingReplacement.isSome
+    !gAfterMakeFrc.tasks.isEmpty
 
   -- 2b. `exileTopPlayIfYouControlSubtypeLoop` pauses across `Pending.chooseReplacement` after card 1's
   --     exile move, grants the face-down play permission to the post-move exile object once the
@@ -4327,11 +4323,11 @@ section Phase27Item3EventAlignment
     gExSubDone.pending == .none &&
     exPerms.size == 2
 
-  -- 2c. `Decisions.resumePendingReplacement` `.untapPermanent` respects `hostCantBecomeUntapped`:
+  -- 2c. `stepWorkStep` `.untapPermanent` respects `hostCantBecomeUntapped`:
   let gTappedBear :=
     (gBase.becomeTapped (gBase.object! p0BearId)).createEffect
       (.gameRule (.cantUntap p0BearId p0BearId) (.whileSourceOnBattlefield p0BearId)) (cause := some testCause)
-  let gResumeUntap := gTappedBear.resumePendingReplacement (.untapPermanent p0BearId false true none)
+  let gResumeUntap := gTappedBear.stepWorkStep (.untapPermanent p0BearId false true none)
   let untapGuardOk :=
     (gResumeUntap.object! p0BearId).status.tapped &&
     gResumeUntap.log.any (·.contains "can't become untapped")
@@ -4494,7 +4490,7 @@ section Phase27Item4EventAlignment
       (cause := some testCause)
   -- Mark `p2` as lost and advance to `p1` (final seat of Team A's shared turn):
   let gP2Lost :=
-    (gTurns1.record (GameEvent.playerLost gTurns1.turnNumber p2 .lifeZeroOrLess (cause := some (.stateBased .lifeZeroOrLess)))).startNextTurnCore false
+    (gTurns1.record (GameEvent.playerLost gTurns1.turnNumber p2 .lifeZeroOrLess (cause := some (.stateBased .lifeZeroOrLess)))).startNextTurn
   -- At the end of `p1`'s seat (`isSharedTurnFinalSeat == true`), `clearEOT` keeps `p2`'s
   -- `.legendRuleOffThisTurn p2` (since `p2.lost == true` per CR 800.4i), while `startNextTurnCore`
   -- expires living non-active `p3`'s `.playFromExile _ .untilEndOfTurn` and then
@@ -4502,7 +4498,7 @@ section Phase27Item4EventAlignment
   let gAfterClearEot := gP2Lost.clearEOT
   let legendKeptAcrossClearEot :=
     gAfterClearEot.hasActiveEffect (.legendRuleOffThisTurn p2)
-  let gNextTurn := gP2Lost.startNextTurnCore false
+  let gNextTurn := gP2Lost.startNextTurn
   let legendExpiredAndNonActivePermExpired :=
     !gNextTurn.hasActiveEffect (.legendRuleOffThisTurn p2) &&
     !gNextTurn.activeEffects.any (fun (_, eff) =>
@@ -4600,25 +4596,28 @@ section Phase28Item1EventAlignment
   -- pops `outerPendingReplacements` and immediately executes the popped continuation
   -- (`.continueInterpreter { ctx := { controller := p0 }, queue := #[Instruction.scryFixed 1], stack := #[] }`):
   let gRestorePopped0 :=
-    ((gWithDrawSpec.change (.pushContinuationFrame {})).change
-      (.pushOuterPendingReplacement (.continueInterpreter { ctx := { controller := p0 }, queue := #[Instruction.scryFixed 1], stack := #[] }))).resumePendingReplacement
-      (.restorePending (.chooseReplacement p0 #[rColorStale]) true)
+    (gWithDrawSpec.changes #[
+      .pushContinuationFrame {},
+      .pushTask (.interp { ctx := { controller := p0 }, queue := #[Instruction.scryFixed 1], stack := #[] }),
+      .pushTask (.work (.restorePending (.chooseReplacement p0 #[rColorStale])))
+    ]).runUntilIdleOrPrompt 0
   let gRestoreCostNoProp :=
-    ((gWithDrawSpec.change (.pushContinuationFrame {})).change
-      (.pushOuterPendingReplacement (.continueInterpreter { ctx := { controller := p0 }, queue := #[Instruction.scryFixed 1], stack := #[] }))).resumePendingReplacement
-      (.restorePending (.sacrificePermanent p1 p0BearId) true)
+    (gWithDrawSpec.changes #[
+      .pushContinuationFrame {},
+      .pushTask (.interp { ctx := { controller := p0 }, queue := #[Instruction.scryFixed 1], stack := #[] }),
+      .pushTask (.work (.restorePending (.sacrificePermanent p1 p0BearId)))
+    ]).runUntilIdleOrPrompt 0
   let restorePoppedImmediateOk :=
-    gRestorePopped0.outerPendingReplacements.isEmpty &&
+    gRestorePopped0.tasks.isEmpty &&
     gRestorePopped0.pending == .scry p0 1 &&
-    gRestoreCostNoProp.outerPendingReplacements.isEmpty &&
-    gRestoreCostNoProp.pendingReplacement.isNone &&
+    gRestoreCostNoProp.tasks.isEmpty &&
     gRestoreCostNoProp.pending == .scry p0 1
 
   -- When `checkSBACountedWithLeaves` causes `p1` (at 0 life) to lose and leave while `p0` had
   -- `.scry p0 1` saved in `savedIn`, it defers `restoreSavedPostLeave` until the end of the SBA fixpoint:
   let gSbaDefer0 :=
     (gWithDrawSpec.change (.pushContinuationFrame {})).loseLife p1 20 (cause := some testCause)
-  let (gSbaDefer1, _, _) := gSbaDefer0.checkSBACountedWithLeaves (some (.scry p0 1)) false
+  let (gSbaDefer1, _, _) := gSbaDefer0.checkSBACountedWithLeaves (savedIn := some (.scry p0 1))
   let sbaDeferredRestoreOk :=
     (gSbaDefer1.player p1).leftTheGame &&
     gSbaDefer1.pending == .scry p0 1
@@ -4639,14 +4638,12 @@ section Phase28Item1EventAlignment
   let g3 := mkThreePlayer27i1 2815
 
   -- 2a. `redirectPendingAfterLeave` `.chooseDiscardCard p1 #[]` clears `g.pending` to `.none`
-  --     before calling `continueAfterDiscard`, so a follow-up continuation (`pendingReplacement :=
-  --     some (.continueInterpreter { ctx := { controller := p0 }, queue := #[Instruction.scryFixed 1], stack := #[] })`) opens `.scry p0 1` without being clobbered:
+  --     before calling `continueAfterDiscard`, so a follow-up `.interp` task opens `.scry p0 1` without being clobbered:
   let gDiscLast0 :=
-    ((insertObject g3 bear p1 (.hand p1)).change
-      (.pushContinuationFrame {
-        discardCountPerPlayer := 1
-        pendingReplacement := some (.continueInterpreter { ctx := { controller := p0 }, queue := #[Instruction.scryFixed 1], stack := #[] })
-      })).change (.pending (.chooseDiscardCard p1 #[]))
+    (insertObject g3 bear p1 (.hand p1)).changes #[
+      .pushContinuationFrame { discardCountPerPlayer := 1 },
+      .pushTask (.interp { ctx := { controller := p0 }, queue := #[Instruction.scryFixed 1], stack := #[] }),
+      .pending (.chooseDiscardCard p1 #[])]
   let gDiscLastAfterLeave := gDiscLast0.playerLeavesGame p1
   let discLastContOk :=
     (gDiscLastAfterLeave.player p1).leftTheGame &&

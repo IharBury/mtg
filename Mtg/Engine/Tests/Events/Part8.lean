@@ -55,8 +55,8 @@ section Phase39Item1EventAlignment
     (gCol0.createEffect
       (.replacement {
         id := copyExId, source := some p3CloneTarget.id, controller := some p0, affectedPlayer := p0,
-        kind := .entersAsCopyCreatureUntilEot exVictimId p3CloneTarget.id }) (cause := some testCause)).change
-      .saveProposalCheckpoint
+        kind := .entersAsCopyCreatureUntilEot exVictimId p3CloneTarget.id }) (cause := some testCause)).pushProposalScope
+      p0 .activatedAbility
   let (gCol1, colPropAb) := gColCkpt0.putStackAbility p2Altar p0 (abilityEffect := some (Effect.gainLife 1))
   let colProp : ProposedSpell := {
     caster := p0, cost := ManaCost.empty, spellId := colPropAb.id, original := colPropAb
@@ -131,8 +131,8 @@ section Phase39Item1EventAlignment
       (.playerRule p0 (.controlsPlayer p4 false) .indefinite)
       (cause := some testCause)).createEffect
       (.control syncAltar.id p0) (cause := some testCause)).createEffect
-      (.layered (.objects #[syncOrphan.id]) (.control p3) .indefinite) (cause := some testCause)).change
-      .saveProposalCheckpoint
+      (.layered (.objects #[syncOrphan.id]) (.control p3) .indefinite) (cause := some testCause)).pushProposalScope
+      p0 .activatedAbility
   -- Proposal-time control effect (`p0` controls `syncOrphan`) keeps `syncOrphan` on `.battlefield` when `p1` concedes live,
   -- and is undone on reversal so `p3`'s departure leaves `syncOrphan` reverting to departed `p1` for `reconcilePostReplayDepartures`!
   let gSyncAct := gSyncCkpt.createEffect (.layered (.objects #[syncOrphan.id]) (.control p0) .indefinite) (cause := some testCause)
@@ -182,7 +182,7 @@ section Phase39Item1EventAlignment
   let supRidA : ReplacementId := { kind := .entersWithExtraCounters, object := some supLeyA, counterKind := some .plusOnePlusOne }
   let supRidB : ReplacementId := { kind := .entersWithExtraCounters, object := some supLeyB, counterKind := some .plusOnePlusOne }
   let supOuterPrompt : Pending := .mayCastExiledElseDamage p0 supExCard.id 0 none
-  let supOrigCont : PendingReplacement := .gainLife p0 5 (some testCause)
+  let supOrigCont : WorkStep := .gainLife p0 5 (some testCause)
   let supLifeBefore := (gSup0.player p0).life
   let gSupCkpt :=
     (((((gSup0.exileUntilSourceLeaves (some supCage.id) supBear (cause := some testCause)).createEffect
@@ -196,10 +196,8 @@ section Phase39Item1EventAlignment
         kind := .entersWithExtraCounters none .plusOnePlusOne 2 }) (cause := some testCause)).changes #[
       .pushContinuationFrame {},
       .pending supOuterPrompt,
-      .pendingReplacement (some supOrigCont),
-      .saveProposalCheckpoint,
-      .pushOuterPendingReplacement supOrigCont,
-      .pendingReplacement none ]
+      .pushTask (.work supOrigCont),
+      .pushProposalScope p0 .activatedAbility ]
   let gSupAct0 := gSupCkpt.change (.beginProposalAction .costAction)
   let (gSupAct1, supAb) := gSupAct0.putStackAbility supAltar p0 (abilityEffect := some (Effect.gainLife 1))
   let supSacCause := some (EventCause.costPayment .sacrifice p0 (some supAb.id))
@@ -215,18 +213,16 @@ section Phase39Item1EventAlignment
   let gSupReady :=
     (gSupRet.changes #[.proposedSpell (some supProp), .pending (.activateManaAbilities p0)]).change .endProposalAction
   let gSupAfterP1 :=
-    (mustApply gSupReady p1 .concede).change
-      (.pushContinuationFrame {
-        pendingReplacement := some (.continueCheckpointReplay { suppressInteractive := true }) })
+    (mustApply gSupReady p1 .concede).pushTask
+      (.work (.continueCheckpointReplay { suppressInteractive := true }))
   -- Reversing under `suppressInteractiveReplay == true` (while `!g.over`) suppresses `supRidA`/`supRidB` on `supBear`'s
   -- CR 610.3 return, clears `suppressInteractiveReplay` back to checkpoint's `false`, AND restores `supOuterPrompt` + `supOrigCont`!
   let gSupReversed := mustApply gSupAfterP1 p0 .pay
   let gSupDrained := (mustApply gSupReversed p0 .decline).drainPendingContinuations
   -- Queued `.runPostCastCleanup` continuation is also skipped when `g.suppressInteractiveReplay` holds (`!g.over`):
   let gSupCleanupQuiet :=
-    (gSup0.change (.pushContinuationFrame {
-      pendingReplacement := some (.continueCheckpointReplay { suppressInteractive := true })
-    })).resumePendingReplacement (.runPostCastCleanup (.cascadeBottom p0 supExCard.id #[]))
+    (gSup0.pushTask (.work (.continueCheckpointReplay { suppressInteractive := true }))).stepWorkStep
+      (.runPostCastCleanup (.cascadeBottom p0 supExCard.id #[]))
   let wasSuppressedSplitOk :=
     gSupAfterP1.suppressInteractiveReplay &&
     !gSupReversed.over &&
@@ -246,7 +242,7 @@ section Phase39Item1EventAlignment
 
 end Phase39Item1EventAlignment
 
-/-! ### Phase 39 Item 2: Unstamped-`.engine` `ckptPendingReplacementUntouchedBeforeLeave`, `.resolveRandom` `restoreCkptPending?` ordering & `resumeContinuation == false` draining, and cross-batch `preBatchLegendSnapshotValid` / `validLegendChoiceIds` -/
+/-! ### Phase 39 Item 2: Delimited `.proposalScope` unwind vs pre-proposal outer tasks, `.resolveRandom` checkpoint restore ordering & `resumeContinuation == false` draining, and cross-batch `preBatchLegendSnapshotValid` / `validLegendChoiceIds` -/
 section Phase39Item2EventAlignment
 
 #guard
@@ -262,13 +258,13 @@ section Phase39Item2EventAlignment
     creature "P39i2 Morph" ManaCost.empty #["Human"] 2 2 with keywords := #[.morph (CostSpec.ofGeneric 1)]
   }
 
-  -- 2a. Unstamped-`.engine` `ckptPendingReplacementUntouchedBeforeLeave`:
-  --     When `ckptOrigCont?` (`+6` life) was ALREADY consumed via an unstamped `.engine` `.pendingReplacement none`
+  -- 2a. Delimited `.proposalScope` unwind vs pre-proposal outer tasks:
+  --     When a proposal-internal `+6` life task above `.proposalScope` was ALREADY consumed
   --     before `p2` left the game, reversing across:
   --     (i) `Leaving.rewindAbortedProposalOnLeave`,
-  --     (ii) `Decisions.reverseOrResumePopped`, and
+  --     (ii) `WorkStep.restorePending` reversal, and
   --     (iii) standalone `Casting.reverseProposedSpellCore?`
-  --     must NOT re-run the already-consumed `ckptOrigCont?`!
+  --     must NOT re-run that consumed proposal-internal task!
   let gBase :=
     addPermanent (addPermanent (addPermanent g4 bear p3 p3) auraDef p2 p2) morphDef p0 p0
   let p3Bear := (gBase.permanentsOf p3)[0]!
@@ -277,17 +273,16 @@ section Phase39Item2EventAlignment
   let gBaseFd := setFaceDown gBase morphId true
   let morphObj := gBaseFd.object! morphId
   let baseLife := (gBaseFd.player p0).life
-  let origGain6 : PendingReplacement := .gainLife p0 6 (some testCause)
-  -- `ckpt` saves `pendingReplacement := some origGain6`, and then `origGain6` is consumed via an UNSTAMPED
-  -- `.pendingReplacement none` (plus `+6` life) BEFORE any player leaves!
+  let origGain6 : WorkStep := .gainLife p0 6 (some testCause)
+  -- `origGain6` runs INSIDE `.proposalScope` (pushed above `.proposalScope`, then popped and executed) BEFORE any player leaves!
   let gConsumedCkpt :=
     ((gBaseFd.createEffect
       (.layered (.objects #[p3Bear.id]) (.control p0) (.whileSourceOnBattlefield p2Aura.id))
       (cause := some testCause)).changes #[
       .pushContinuationFrame {},
-      .pendingReplacement (some origGain6),
-      .saveProposalCheckpoint,
-      .pendingReplacement none,
+      .pushProposalScope p0 .activatedAbility,
+      .pushTask (.work origGain6),
+      .popTask,
       .popContinuationFrame ]).gainLife p0 6 (cause := some testCause)
 
   -- Path (i): `Leaving.rewindAbortedProposalOnLeave` (`p2` concedes in a batch, aborting `ab1`):
@@ -298,7 +293,7 @@ section Phase39Item2EventAlignment
   }
   let gLeaveConsumed := mustApply (gC1.changes #[.proposedSpell (some prop1), .pending (.chooseX p0)]) p2 .concede
 
-  -- Path (ii): `Decisions.reverseOrResumePopped`:
+  -- Path (ii): `WorkStep.restorePending` reversal:
   let prop2 : ProposedSpell := {
     caster := p0, cost := ManaCost.ofGeneric 1, spellId := morphObj.id, original := morphObj
     originalSnapshot := gConsumedCkpt.snapshot morphObj, kind := .turnFaceUp, sourceId := some morphObj.id
@@ -306,8 +301,8 @@ section Phase39Item2EventAlignment
   let gPopConsumed :=
     (((gConsumedCkpt.record (GameEvent.playerLeftGame gConsumedCkpt.turnNumber p1 (cause := some (.gameRule .playerLeftGame)))).createEffect
       (.control morphObj.id p2) (cause := some testCause)).change
-      (.proposedSpell (some prop2))).resumePendingReplacement
-      (.restorePending (.activateManaAbilities p0) false none #[p1] none)
+      (.proposedSpell (some prop2))).stepWorkStep
+      (.restorePending (.activateManaAbilities p0) none #[p1])
       |>.drainPendingContinuations
 
   -- Path (iii): Standalone `Casting.reverseProposedSpellCore?`:
@@ -315,16 +310,15 @@ section Phase39Item2EventAlignment
     mustApply (gConsumedCkpt.changes #[.proposedSpell (some prop2), .pending (.activateManaAbilities p0)]) p1 .concede
   let gStandConsumed := mustApply gStandAfterP1 p0 .pay
 
-  -- Conversely, when `ckptOrigCont?` (`origGain6`) was NOT moved to `outerPendingReplacements` (`ckptMovedToOuter == false`)
-  -- and remained untouched in `g.pendingReplacement` until `playerLeavesGameCore` emitted unstamped `.pendingReplacement none`
-  -- immediately before batched `PlayerEvent.leftGame`, `ckptPendingReplacementUntouchedBeforeLeave` returns `true` and preserves `origGain6`:
+  -- Conversely, when `origGain6` sits BELOW `.proposalScope` as an enclosing pre-proposal outer task,
+  -- it remains untouched across mid-proposal departures and executes once after reversal:
   let gUntouchedCkpt :=
     (gBaseFd.createEffect
       (.layered (.objects #[p3Bear.id]) (.control p0) (.whileSourceOnBattlefield p2Aura.id))
       (cause := some testCause)).changes #[
       .pushContinuationFrame {},
-      .pendingReplacement (some origGain6),
-      .saveProposalCheckpoint ]
+      .pushTask (.work origGain6),
+      .pushProposalScope p0 .activatedAbility ]
   let (gU1, uAb1) := gUntouchedCkpt.putStackAbility p3Bear p0 (abilityEffect := some (Effect.gainLife 1))
   let uProp1 : ProposedSpell := {
     caster := p0, cost := ManaCost.empty, spellId := uAb1.id, original := uAb1
@@ -347,29 +341,27 @@ section Phase39Item2EventAlignment
     (gLeaveUntouched.player p0).life == baseLife + 6 &&
     (gStandUntouched.player p0).life == baseLife + 6
 
-  -- 2b. (i) `Decisions.reverseOrResumePopped` `.resolveRandom` `restoreCkptPending?`-before-`restored?` ordering, and
+  -- 2b. (i) `WorkStep.restorePending` `.resolveRandom` checkpoint-pending-before-outer-task ordering, and
   --     (ii) `Casting.reverseProposedSpellCore?` `resumeContinuation := false` draining reconciled `.endControlExileLoop`:
-  let origGain5 : PendingReplacement := .gainLife p0 5 (some testCause)
+  let origGain5 : WorkStep := .gainLife p0 5 (some testCause)
   let gRndCkpt :=
     gBaseFd.changes #[
       .pushContinuationFrame {},
       .pending (.resolveRandom (.shuffleLibrary p1)),
-      .pendingReplacement (some origGain5),
-      .saveProposalCheckpoint,
-      .pushOuterPendingReplacement origGain5,
-      .pendingReplacement none ]
+      .pushTask (.work origGain5),
+      .pushProposalScope p0 .turnFaceUp ]
   let gRndPostLeave :=
     (((gRndCkpt.record (GameEvent.playerLeftGame gRndCkpt.turnNumber p1 (cause := some (.gameRule .playerLeftGame)))).createEffect
       (.control morphObj.id p2) (cause := some testCause)).change
-      (.proposedSpell (some prop2))).resumePendingReplacement
-      (.restorePending (.activateManaAbilities p0) false none #[p1] none)
+      (.proposedSpell (some prop2))).stepWorkStep
+      (.restorePending (.activateManaAbilities p0) none #[p1])
       |>.drainPendingContinuations
   -- (ii) `resumeContinuation := false` with `reconcilePostReplayDepartures` queuing `.endControlExileLoop`:
   let gDrainBase := addPermanent gBaseFd bear p0 p1
   let p1Orph := (gDrainBase.permanentsOf p1)[0]!
   let gDrainCkpt :=
     (gDrainBase.createEffect (.layered (.objects #[p1Orph.id]) (.control p1) .indefinite)
-      (cause := some testCause)).change .saveProposalCheckpoint
+      (cause := some testCause)).pushProposalScope p0 .turnFaceUp
   let gDrainPostLeave :=
     (gDrainCkpt.record (GameEvent.playerLeftGame gDrainCkpt.turnNumber p1 (cause := some (.gameRule .playerLeftGame)))).changes #[
       .proposedSpell (some prop2),
@@ -378,7 +370,7 @@ section Phase39Item2EventAlignment
   let randomOrderAndDrainOk :=
     gRndPostLeave.pending == Pending.none &&
     (gRndPostLeave.player p0).life == baseLife + 5 &&
-    gDrainRev.pendingReplacement.isNone &&
+    gDrainRev.tasks.isEmpty &&
     (gDrainRev.followMovedToZone? p1Orph.id (· == .exile)).isSome
 
   -- 2c. Cross-batch `preBatchLegendSnapshotValid` / `validLegendChoiceIds` re-validation when a `.rules` change
@@ -417,25 +409,28 @@ section Phase39Item2EventAlignment
     match gKeepInBatch.currentBatch with
     | some (b, _) => gKeepInBatch.finishOpenBatch b pauseStartIdx
     | none => gKeepInBatch
-  -- `nextQueuedPendingOnResume` / `continuationGrantsPriority` (`finishAndGrantPriority` `alreadyGrants`)
-  -- also uses `validLegendChoiceIds` while `currentBatch.isSome` (`!preBatchLegendSnapshotValid`),
-  -- inspecting `popOuter` when `liveIds.size < 2`:
+  -- Trampoline execution through `.closeBatch` + invalidated `.chooseLegend` + `.finishTurnFaceUp`
+  -- respects an enclosing `.driver (.receivePriority p2)` vs granting priority to `p0`:
   let pauseBid := (gInBatchExpired.currentBatch.get!).1
   let gPred0 :=
     gInBatchExpired.changes #[
       .pending .none,
       .priority p1,
       .pushContinuationFrame {},
-      .pushOuterPendingReplacement
-        (.restorePending (.chooseMode p2) false none #[p3] none),
-      .pendingReplacement
-        (some (.seq (.closeBatch pauseBid pauseStartIdx)
-          (.seq (.restorePending (.chooseLegend p0 bear.name legIds) true none #[] none)
-            (.finishTurnFaceUp p2 ⟨999998⟩ true)))) ]
+      .pushTask (.work (.restorePending (.chooseMode p2) none #[p3])),
+      .pushTask (.work (.finishTurnFaceUp p2 ⟨999998⟩)),
+      .pushTask (.work (.restorePending (.chooseLegend p0 bear.name legIds))),
+      .pushTask (.work (.closeBatch pauseBid pauseStartIdx)) ]
   let gPredDone := gPred0.finishAndGrantPriority p0
   let gPredOuterP2 :=
-    ((gPred0.change .popOuterPendingReplacement).change
-      (.pushOuterPendingReplacement (.receivePriority p2))).finishAndGrantPriority p0
+    (gInBatchExpired.changes #[
+      .pending .none,
+      .priority p1,
+      .pushContinuationFrame {},
+      .pushTask (.driver (.receivePriority p2)),
+      .pushTask (.work (.finishTurnFaceUp p2 ⟨999998⟩)),
+      .pushTask (.work (.restorePending (.chooseLegend p0 bear.name legIds))),
+      .pushTask (.work (.closeBatch pauseBid pauseStartIdx)) ]).finishAndGrantPriority p0
   let crossBatchLegendOk :=
     validBeforeExpiry &&
     invalidAfterExpiry &&
@@ -444,7 +439,7 @@ section Phase39Item2EventAlignment
     gKeepClosed.pending == Pending.none &&
     (gKeepClosed.permanentsOf p0).size == 2 &&
     gPredDone.currentBatch.isNone &&
-    gPredDone.outerPendingReplacements.isEmpty &&
+    gPredDone.tasks.isEmpty &&
     gPredDone.priority == p0 &&
     gPredOuterP2.currentBatch.isNone &&
     gPredOuterP2.priority == p2
@@ -666,7 +661,7 @@ section Phase39Item3EventAlignment
   let tappedKeepHost :=
     ((gUntap0.permanentsOf p0).filter (fun o => o.name == hostDef.name && o.id != uPhHost.id))[0]!
   let gUntapPre := gUntap0.becomeTapped tappedKeepHost (cause := some testCause)
-  let gUntapPaused := gUntapPre.beginTurnAfterStartExpiry
+  let gUntapPaused := gUntapPre.runTurnStep .beginTurnAfterStartExpiry
   let pausedBeforeUntap :=
     gUntapPaused.step == .untap &&
     (gUntapPaused.object! tappedKeepHost.id).status.tapped &&
@@ -842,7 +837,9 @@ section Phase39Item4EventAlignment
     | .ok g => g
     | .error e => panic! e
   let nestedCkptSaved :=
-    gNestedMaPaused.outerProposalCheckpoints.size == 1 && gNestedMaPaused.hasActiveManaProposalCheckpoint
+    gNestedMaPaused.proposalCheckpoints.size == 2 &&
+    gNestedMaPaused.isNestedManaProposalScope &&
+    gNestedMaPaused.hasActiveManaProposalScope
   -- Steal `maBearId` (`p2` gains control) during the replacement pause, then answer `sacRidA`:
   -- `finishActivateManaAbilityPicks` sees `maBearId` is no longer controlled by `p0`, reverses ONLY the nested mana
   -- checkpoint (`maBaubleId` returns to `.battlefield`, `maBearId` stays untapped, NO mana added), and restores
@@ -856,8 +853,9 @@ section Phase39Item4EventAlignment
   let resumedCostRevalidationOk :=
     nestedCkptSaved &&
     gNestedMaReversed.proposedSpell.isSome &&
-    gNestedMaReversed.outerProposalCheckpoints.isEmpty &&
-    gNestedMaReversed.proposalCheckpoint.isSome &&
+    gNestedMaReversed.proposalCheckpoints.size == 1 &&
+    gNestedMaReversed.hasProposalScope &&
+    !gNestedMaReversed.hasActiveManaProposalScope &&
     gNestedMaReversed.pending == .activateManaAbilities p0 &&
     (gNestedMaReversed.permanentsOf p0).any (·.id == maBaubleId) &&
     !(gNestedMaReversed.object! maBearId).status.tapped &&
@@ -867,14 +865,14 @@ section Phase39Item4EventAlignment
     (gLsReversedOnSteal.object! lsPwId).status.loyaltyCounters == 3
 
   -- 4c. Continuation-safe `ManaAbilities.abortDepartedManaAbilityCont`:
-  --     When an enclosing continuation (`outerPendingReplacements := #[.gainLife p1 4 ...]`) is active while `p0`
+  --     When an enclosing task (`.work (.gainLife p1 4 ...)`) is active while `p0`
   --     pauses a standalone sacrifice mana ability on `.chooseReplacement` and concedes, `abortDepartedManaAbilityCont`
   --     reverses the standalone mana checkpoint AND drains `.gainLife p1 4` before granting priority to `p1`!
   let p1LifeBefore := (gMaNest1.player p1).life
   let gContMa0 :=
     gMaNest1.changes #[
       .pushContinuationFrame {},
-      .pushOuterPendingReplacement (.gainLife p1 4 (some testCause)),
+      .pushTask (.work (.gainLife p1 4 (some testCause))),
       .pending (.mayPayGeneric p0 1) ]
   let gContMaPaused :=
     match gContMa0.activateManaAbility p0 maAltarId 0 #[.colored .green] #[maBaubleId, maBearId] with
@@ -888,7 +886,7 @@ section Phase39Item4EventAlignment
     gContMaConceded.priority == p1
 
   -- 4d. `Casting.completeTurnFaceUp` entry guard (`g.over` / `!g.stillInGame caster`), `.chooseLegend` prompt preservation,
-  --     post-reconcile `flushQueuedLinkedExile` + `.chooseReplacement` pause ordering, and `.finishTurnFaceUp` `callerShouldResume`:
+  --     post-reconcile `flushQueuedLinkedExile` + `.chooseReplacement` pause ordering, and `.finishTurnFaceUp` trampoline resume:
   let flyerMorphDef : CardDef := {
     creature "P39i4 SkyMorph" ManaCost.empty #["Bird"] 2 2 with
     keywords := #[Keyword.flying, .morph (CostSpec.ofGeneric 1)]
@@ -906,15 +904,15 @@ section Phase39Item4EventAlignment
   let tfLeyA := (gTfBase.permanentsOf p0).find? (·.name == leyADef.name) |>.get!.id
   let tfLeyB := (gTfBase.permanentsOf p0).find? (·.name == leyBDef.name) |>.get!.id
   let gTfFd := setFaceDown gTfBase tfMorphId true
-  -- (i) `g.over` entry guard returns `(g, false)` untouched:
+  -- (i) `g.over` entry guard returns `g` untouched:
   let gTfOver := gTfFd.record (GameEvent.gameEnded gTfFd.turnNumber (.won p0) (cause := some testCause))
-  let (gTfOverAfter, tfOverRes) := gTfOver.completeTurnFaceUp p0 tfMorphId
+  let gTfOverAfter := gTfOver.completeTurnFaceUp p0 tfMorphId
   -- (ii) `.chooseLegend` prompt on `p0` is preserved across `completeTurnFaceUp`:
   let gTfLegend0 :=
     (gTfFd.createEffect
       (.layered (.objects (tfBears.map (·.id))) (.types .add #[] #[] #[.legendary]) .indefinite)
       (cause := some testCause)).checkSBA
-  let (gTfLegendAfter, tfLegendRes) := gTfLegend0.completeTurnFaceUp p0 tfMorphId
+  let gTfLegendAfter := gTfLegend0.completeTurnFaceUp p0 tfMorphId
   -- (iii) Post-reconcile `flushQueuedLinkedExile` + `.chooseReplacement` pause ordering:
   --       `depMorphId` (owned by `p0`, defaultControlled by departed `p1`, printed with `flying := true`) is face down
   --       (so Layer 1 `baseCard` lacks `flying`) and controlled by `p0` via `.creaturesWithout #[Keyword.flying]`,
@@ -935,30 +933,30 @@ section Phase39Item4EventAlignment
       (.replacement {
         id := tfRidB, source := some tfLeyB, controller := some p0, affectedPlayer := p0,
         kind := .entersWithExtraCounters none .plusOnePlusOne 2 }) (cause := some testCause))
-  let (gTfPausedOnReturn, tfPausedCallerRes) := gTfPause1.completeTurnFaceUp p0 depMorphId
+  let gTfPausedOnReturn := gTfPause1.completeTurnFaceUp p0 depMorphId
   let pausedAtReturnOk :=
-    !tfPausedCallerRes &&
+    gTfPausedOnReturn.hasControlOwner &&
     (gTfPausedOnReturn.followMovedToZone? depMorphId (· == .exile)).isSome &&
     match gTfPausedOnReturn.pending with | .chooseReplacement .. => true | _ => false
   let gTfPauseResolved := mustApply gTfPausedOnReturn p0 (.chooseReplacement tfRidA)
-  -- (iv) `.finishTurnFaceUp` `callerShouldResume` when `spellId` left `.battlefield` (no checkpoint) with an outer continuation:
+  -- (iv) `.finishTurnFaceUp` when `spellId` left `.battlefield` (no checkpoint) with an outer task:
   let tfResumeBaseLife := (gTfFd.player p0).life
   let (gTfGone0, _) := gTfFd.move tfMorphId .exile (cause := some testCause)
   let gTfGone1 :=
     (gTfGone0.changes #[
       .pushContinuationFrame {},
-      .pendingReplacement (some (.gainLife p0 3 (some testCause))) ]).resumePendingReplacement
-      (.finishTurnFaceUp p0 tfMorphId false)
+      .pushTask (.work (.gainLife p0 3 (some testCause))),
+      .pushTask (.work (.finishTurnFaceUp p0 tfMorphId)) ]).runUntilIdleOrPrompt 0
   let completeTurnFaceUpOk :=
-    !tfOverRes &&
+    gTfOverAfter == gTfOver &&
     (gTfOverAfter.object! tfMorphId).status.faceDown &&
-    !tfLegendRes &&
     !(gTfLegendAfter.object! tfMorphId).status.faceDown &&
     gTfLegendAfter.pending == gTfLegend0.pending &&
     pausedAtReturnOk &&
     ((gTfPauseResolved.permanentsOf p0).filter (·.name == bear.name)).size == 2 &&
     gTfPauseResolved.priority == p0 &&
-    (gTfGone1.player p0).life == tfResumeBaseLife + 3
+    (gTfGone1.player p0).life == tfResumeBaseLife + 3 &&
+    gTfGone1.priority == p0
 
   mustHold "4a.plusXSupport" plusXSupportOk &&
   mustHold "4b.loyaltyToStunPause" loyaltyToStunPauseOk &&
@@ -1029,14 +1027,15 @@ section Phase40Item1EventAlignment
         id := qRidB, source := some qLeyB, controller := some p0, affectedPlayer := p0,
         kind := .entersWithExtraCounters none .plusOnePlusOne 2 }) (cause := some testCause)).changes #[
       .pushContinuationFrame { postCastCleanup := some (.cascadeBottom p0 qExHero.id #[qExHero.id, qExHero2.id]) },
-      .saveProposalCheckpoint ]
+      .pushProposalScope p0 .activatedAbility ]
   let gQReplayReady :=
-    ((gQCkpt.restoreProposalCheckpoint gQCkpt.proposalCheckpoint.get!).record
+    (((match gQCkpt.reverseToProposalCheckpoint? with | .ok g => g | .error e => panic! e)).record
       (GameEvent.playerLeftGame gQCkpt.turnNumber p1 (cause := some (.gameRule .playerLeftGame)))).record
       (GameEvent.playerLeftGame gQCkpt.turnNumber p3 (cause := some (.gameRule .playerLeftGame)))
   let gQAfterQuietCont :=
-    (gQReplayReady.change (.pushContinuationFrame {})).resumePendingReplacement
-      (.continueCheckpointReplay { suppressInteractive := true })
+    (gQReplayReady.changes #[
+      .pushContinuationFrame {},
+      .pushTask (.work (.continueCheckpointReplay { suppressInteractive := true })) ]).runUntilIdleOrPrompt 0
   let (gQCast1, qAb) :=
     (gQCkpt.createEffect (.layered (.objects #[qCage.id]) (.control p0) .indefinite) (cause := some testCause)).putStackAbility
       qAltar p0 (abilityEffect := some (Effect.gainLife 1))
@@ -1045,15 +1044,13 @@ section Phase40Item1EventAlignment
     originalSnapshot := gQCast1.snapshot qAb, kind := .activatedAbility, sourceId := some qAltar.id
   }
   let gQCastSup :=
-    ((mustApply (gQCast1.changes #[.proposedSpell (some qProp), .pending (.activateManaAbilities p0)]) p1 .concede).change
-      (.pushContinuationFrame {
-        pendingReplacement := some (.continueCheckpointReplay { suppressInteractive := true }) }))
+    (mustApply (gQCast1.changes #[.proposedSpell (some qProp), .pending (.activateManaAbilities p0)]) p1 .concede).pushTask
+      (.work (.continueCheckpointReplay { suppressInteractive := true }))
   let gQCastRev := mustApply gQCastSup p0 .pay
   let qPropLeave : ProposedSpell := { qProp with cost := ManaCost.empty }
   let gQLeaveSup :=
-    ((mustApply (gQCast1.changes #[.proposedSpell (some qPropLeave), .pending (.chooseX p0)]) p1 .concede).change
-      (.pushContinuationFrame {
-        pendingReplacement := some (.continueCheckpointReplay { suppressInteractive := true }) }))
+    (mustApply (gQCast1.changes #[.proposedSpell (some qPropLeave), .pending (.chooseX p0)]) p1 .concede).pushTask
+      (.work (.continueCheckpointReplay { suppressInteractive := true }))
   let gQLeaveRev := mustApply gQLeaveSup p3 .concede
   let gSimCtrl0 :=
     ((gQ0.createEffect (.layered (.objects #[qBear.id]) (.control p1) .indefinite) (cause := some testCause)).createEffect
@@ -1065,7 +1062,7 @@ section Phase40Item1EventAlignment
   let noFalseDepartedCtrlLog :=
     !newSimLogs.any (fun s => (s.splitOn s!"{p1Name} regains control").length > 1 || (s.splitOn s!"returns to {p1Name}").length > 1)
   let gDepPendCkpt :=
-    (g4.changes #[.pending (.mayPayGeneric p1 1), .saveProposalCheckpoint]).concede p1
+    (g4.changes #[.pending (.mayPayGeneric p1 1), .pushProposalScope p0 (.spell true)]).concede p1
   let gDepPendRev :=
     match gDepPendCkpt.reverseToProposalCheckpoint? with
     | .ok g => g
@@ -1081,32 +1078,37 @@ section Phase40Item1EventAlignment
     gSimCtrlAfter.controlledBy (gSimCtrlAfter.object! qBear.id) p0 &&
     gDepPendRev.pending == .none
 
-  -- 1b. Full-slice `ckptPendingReplacementUntouchedBeforeLeave` & `restoreCkptPending?`-before-`ckptOrigCont?` outer-bundle splitting:
+  -- 1b. Delimited `.proposalScope` isolation across cost actions + multi-leave & checkpoint prompt-before-outer-task ordering:
   let gMorph0 := addPermanent (addPermanent g4 altarDef p2 p2) morphDef p0 p0
   let mAltar := (gMorph0.permanentsOf p2)[0]!
   let mId := (gMorph0.permanentsOf p0).find? (·.name == morphDef.name) |>.get!.id
   let gMorphFd := setFaceDown gMorph0 mId true
   let mObj := gMorphFd.object! mId
   let mBaseLife := (gMorphFd.player p0).life
-  let origGain6 : PendingReplacement := .gainLife p0 6 (some testCause)
+  let origGain6 : WorkStep := .gainLife p0 6 (some testCause)
+  -- Outer `origGain6` below `.proposalScope` stays untouched across proposal cost action & bystander `p1` departure:
   let gCostStash0 :=
     (gMorphFd.createEffect (.control mAltar.id p0) (cause := some testCause)).changes #[
       .pushContinuationFrame {},
-      .pendingReplacement (some origGain6),
-      .saveProposalCheckpoint,
-      .beginProposalAction .costAction,
-      .pendingReplacement none ]
+      .pushTask (.work origGain6),
+      .pushProposalScope p0 .activatedAbility,
+      .beginProposalAction .costAction ]
   let gCostStash1 :=
-    (gCostStash0.gainLife p0 1 (cause := some testCause)).changes #[
-      .pendingReplacement (some origGain6),
-      .endProposalAction ]
-  let stashCkpt := gCostStash1.proposalCheckpoint.get!
-  let costStashUntouchedOk := gCostStash1.ckptPendingReplacementUntouchedBeforeLeave stashCkpt #[]
-  let gMultiAfterP1 := mustApply (gCostStash1.change (.pending (.mayPayGeneric p0 1))) p1 .concede
+    (gCostStash0.gainLife p0 1 (cause := some testCause)).change .endProposalAction
+  let costStashUntouchedOk :=
+    gCostStash1.tasks[0]? == some (.work origGain6) &&
+    gCostStash1.tasks.back?.any TaskFrame.isProposalScope
+  -- Proposal-internal `origGain6` above `.proposalScope` consumed after `p1` concedes is NOT re-run when `p2` aborts:
+  let gMultiStart :=
+    (gMorphFd.createEffect (.control mAltar.id p0) (cause := some testCause)).changes #[
+      .pushContinuationFrame {},
+      .pushProposalScope p0 .activatedAbility,
+      .pushTask (.work origGain6),
+      .pending (.mayPayGeneric p0 1) ]
+  let gMultiAfterP1 := mustApply gMultiStart p1 .concede
   let gMultiConsumed :=
-    (gMultiAfterP1.changes #[.pending .none, .pendingReplacement none, .popContinuationFrame]).gainLife p0 6 (cause := some testCause)
-  let multiCkpt := gMultiConsumed.proposalCheckpoint.get!
-  let multiConsumedFalseOk := !(gMultiConsumed.ckptPendingReplacementUntouchedBeforeLeave multiCkpt #[p1])
+    (gMultiAfterP1.changes #[.pending .none, .popTask, .popContinuationFrame]).gainLife p0 6 (cause := some testCause)
+  let multiConsumedFalseOk := !gMultiConsumed.tasks.contains (.work origGain6)
   let (gMultiAb0, abMulti) := gMultiConsumed.putStackAbility mAltar p0 (abilityEffect := some (Effect.gainLife 1))
   let multiProp : ProposedSpell := {
     caster := p0, cost := ManaCost.empty, spellId := abMulti.id, original := abMulti
@@ -1119,22 +1121,29 @@ section Phase40Item1EventAlignment
       (.control mAltar.id p0) (cause := some testCause)).changes #[
       .pushContinuationFrame {},
       .pending (.mayPayGeneric p0 1),
-      .pendingReplacement (some origGain6),
-      .saveProposalCheckpoint ]
+      .pushTask (.work origGain6),
+      .pushProposalScope p0 .turnFaceUp ]
+  let depPlus2 : WorkStep := .gainLife p0 2 (some testCause)
+  let gOrderDualCkpt :=
+    ((gMorphFd.record (GameEvent.playerLeftGame gMorphFd.turnNumber p1 (cause := some (.gameRule .playerLeftGame)))).createEffect
+      (.control mAltar.id p0) (cause := some testCause)).changes #[
+      .pushContinuationFrame {},
+      .pending (.mayPayGeneric p0 1),
+      .pushTask (.work origGain6),
+      .pushTask (.work depPlus2),
+      .pushProposalScope p0 .turnFaceUp ]
   let orderProp : ProposedSpell := {
     caster := p0, cost := ManaCost.ofGeneric 1, spellId := mObj.id, original := mObj
-    originalSnapshot := gOrderCkpt.snapshot mObj, kind := .turnFaceUp, sourceId := some mObj.id, resolutionCast := true
+    originalSnapshot := gOrderDualCkpt.snapshot mObj, kind := .turnFaceUp, sourceId := some mObj.id, resolutionCast := true
   }
-  let depPlus2 : PendingReplacement := .gainLife p0 2 (some testCause)
   let gOrderPopped :=
-    ((((gOrderCkpt.createEffect (.control mObj.id p3) (cause := some testCause)).changes #[
-      .proposedSpell (some orderProp),
-      .pendingReplacement none,
-      .pushOuterPendingReplacement (.seq depPlus2 origGain6) ])).resumePendingReplacement
-      (.restorePending (.activateManaAbilities p0) true none #[p1] none))
+    (((gOrderDualCkpt.createEffect (.control mObj.id p3) (cause := some testCause)).changes #[
+      .pending .none,
+      .proposedSpell (some orderProp) ])).stepWorkStep
+      (.restorePending (.activateManaAbilities p0) none #[p1])
   let orderBeforePromptOk :=
     gOrderPopped.pending == .mayPayGeneric p0 1 &&
-    (gOrderPopped.player p0).life == mBaseLife + 2
+    (gOrderPopped.player p0).life == mBaseLife
   let gOrderAfterDecline := (mustApply gOrderPopped p0 .decline).drainPendingContinuations
   let (gOrdL0, abOrd) := gOrderCkpt.putStackAbility mAltar p0 (abilityEffect := some (Effect.gainLife 1))
   let ordLeaveProp : ProposedSpell := {
@@ -1155,26 +1164,27 @@ section Phase40Item1EventAlignment
     ordLeaveBeforeOk &&
     (gOrdLeaveDrained.player p0).life == mBaseLife + 6
 
-  -- 1c. `.seq` inner sub-continuation & `afterRandom` ordering + `stepCanReverseProposal` (`.finishTurnFaceUp`, `.finishBecomeActivated`, `.finishPostLoyaltyActivated`):
+  -- 1c. Trampoline `afterRandom` pause ordering, LIFO task execution, and `.finishTurnFaceUp` proposal reversal discarding speculative tasks above `.proposalScope`:
   let gSeqRnd0 :=
     g4.changes #[
       .pushContinuationFrame { afterRandom := .draw p0 1 },
-      .pushContinuationFrame {} ]
-  let gSeqRnd1 :=
-    gSeqRnd0.resumePendingReplacement
-      (.seq (.restorePending .none false none #[] none) (.gainLife p0 4 (some testCause)))
+      .pushContinuationFrame {},
+      .pushTask (.work (.gainLife p0 4 (some testCause))),
+      .pushTask (.work (.restorePending .none)) ]
+  let gSeqRnd1 := gSeqRnd0.runUntilIdleOrPrompt 0
   let seqAfterRandomOk :=
     gSeqRnd1.afterRandom != .none &&
     (gSeqRnd1.player p0).life == (gSeqRnd0.player p0).life &&
-    gSeqRnd1.pendingReplacement == some (.gainLife p0 4 (some testCause))
+    gSeqRnd1.tasks == #[.work (.gainLife p0 4 (some testCause))]
   let gInner0 :=
     g4.changes #[
       .pushContinuationFrame {},
-      .pushOuterPendingReplacement (.seq (.gainLife p0 3 (some testCause)) (.gainLife p1 5 (some testCause))) ]
+      .pushTask (.work (.gainLife p2 7 (some testCause))),
+      .pushTask (.work (.gainLife p1 5 (some testCause))),
+      .pushTask (.work (.gainLife p0 3 (some testCause))),
+      .pushTask (.work (.restorePending .none)) ]
   let gInnerPreIdx := gInner0.events.size
-  let gInnerDone :=
-    gInner0.resumePendingReplacement
-      (.seq (.restorePending .none true none #[] none) (.gainLife p2 7 (some testCause)))
+  let gInnerDone := gInner0.runUntilIdleOrPrompt 0
   let innerGains : Array PlayerId :=
     (gInnerDone.events.extract gInnerPreIdx gInnerDone.events.size).filterMap fun ev =>
       match ev with
@@ -1183,8 +1193,8 @@ section Phase40Item1EventAlignment
   let gStepRevCkpt :=
     gMorphFd.changes #[
       .pushContinuationFrame {},
-      .pendingReplacement (some origGain6),
-      .saveProposalCheckpoint ]
+      .pushTask (.work origGain6),
+      .pushProposalScope p0 .turnFaceUp ]
   let stepRevProp : ProposedSpell := {
     caster := p0, cost := ManaCost.ofGeneric 1, spellId := mObj.id, original := mObj
     originalSnapshot := gStepRevCkpt.snapshot mObj, kind := .turnFaceUp, sourceId := some mObj.id, resolutionCast := true
@@ -1192,8 +1202,8 @@ section Phase40Item1EventAlignment
   let gStepRevDone :=
     (((gStepRevCkpt.createEffect (.control mObj.id p2) (cause := some testCause)).changes #[
       .proposedSpell (some stepRevProp),
-      .pendingReplacement none ]).resumePendingReplacement
-      (.seq (.finishTurnFaceUp p0 mObj.id true) (.gainLife p0 9 (some testCause))))
+      .pushTask (.work (.gainLife p0 9 (some testCause))),
+      .pushTask (.work (.finishTurnFaceUp p0 mObj.id)) ]).runUntilIdleOrPrompt 0)
       |>.drainPendingContinuations
   let seqAndStepRevOk :=
     seqAfterRandomOk &&
@@ -1634,21 +1644,21 @@ section Phase40Item3EventAlignment
     outAcrossTeamC &&
     inAfterSkipTeamA
 
-  -- 3c. Mid-pause `nextP` departure in `Turns.continueStartNextTurn`, `g.over` entry guards across `Turns`,
-  --     and `Turns.beginTurn` deferred protection/life-lock expiry across control-end pause & `pendingReplacement.isSome`:
+  -- 3c. Mid-pause `nextP` departure in `TurnMachineState.continueStartNextTurn`, `g.over` entry guards across `Turns`,
+  --     and `Turns.beginTurn` deferred protection/life-lock expiry across control-end pause & queued `.beginTurnAfterStartExpiry`:
   let gMid0 :=
     (g3.createEffect (.layered noTrampleScope (.ptModify 2 2) (.untilNextTurnOf p1)) (cause := some testCause)).concede p1
-  let gMidNext := gMid0.continueStartNextTurn p1 #[] true
+  let gMidNext := gMid0.runTurnStep (.continueStartNextTurn p1 #[] true #[])
   let midNextOk :=
     gMidNext.activePlayer == p2 &&
     gMidNext.activeEffects.isEmpty
   let gOver := g3.record (GameEvent.gameEnded g3.turnNumber (.won p0) (cause := some testCause))
   let turnsOverGuardsOk :=
     gOver.expireUntilNextTurnEffects p0 == gOver &&
-    gOver.continueStartNextTurn p1 #[] true == gOver &&
-    gOver.runUntapStepAfterPhaseIn == gOver &&
+    gOver.runTurnStep (.continueStartNextTurn p1 #[] true #[]) == gOver &&
+    gOver.runTurnStep .untapStepAfterPhaseIn == gOver &&
     gOver.beginStep .upkeep == gOver &&
-    gOver.beginTurnAfterStartExpiry == gOver &&
+    gOver.runTurnStep .beginTurnAfterStartExpiry == gOver &&
     gOver.beginTurn == gOver
   let gBt0 :=
     addPermanent
@@ -1685,17 +1695,16 @@ section Phase40Item3EventAlignment
     (gBtResumed.permanentsOf p0).all (·.id != btCage.id) &&
     gBtResumed.step == .upkeep
   let gBtContOnly :=
-    ((g3.createEffect (.protectionFromEverything p0) (cause := some testCause)).chainPendingReplacement
-      (.restorePending .none false (some "pre-beginTurn-cont"))).beginTurn
+    (g3.createEffect (.protectionFromEverything p0) (cause := some testCause)).changes #[
+      .pushTask (.driver (.turnStep .beginTurnAfterStartExpiry)),
+      .pushTask (.work (.logMessage "pre-beginTurn-cont")) ]
   let contOnlyDeferredOk :=
     gBtContOnly.activeEffects.any (fun (_, e) => e == .protectionFromEverything p0) &&
-    gBtContOnly.pendingReplacement.isSome
-  let gBtContResumed :=
-    match gBtContOnly.pendingReplacement with
-    | some cont => (gBtContOnly.change (.pendingReplacement none)).resumePendingReplacement cont
-    | none => gBtContOnly
+    gBtContOnly.tasks.size == 2
+  let gBtContResumed := gBtContOnly.runUntilIdleOrPrompt 0
   let contOnlyResumedOk :=
     !gBtContResumed.activeEffects.any (fun (_, e) => e == .protectionFromEverything p0) &&
+    gBtContResumed.log.any (·.endsWith "pre-beginTurn-cont") &&
     gBtContResumed.step == .upkeep
   let turnsGuardsAndDeferOk :=
     midNextOk &&
@@ -1724,7 +1733,7 @@ section Phase40Item4EventAlignment
   let g3 := miniAfterDraw.change (.addPlayer { id := p2, name := "Liliana" })
 
   -- 4a. `fid == sid` `source*ForCost` detection, `.tapTwoUntappedArtifacts` mid-batch unpayability,
-  --     and mid-cost `findObject?` + single `outer?` synchronous reversal in `ActivationCosts` / `Casting`:
+  --     and mid-cost `findObject?` + `.proposalScope` synchronous reversal in `ActivationCosts` / `Casting`:
   let artDefA : CardDef := { name := "P40i4 ArtA", types := #[.artifact] }
   let storyAb : ActivatedAbility := {
     cost := CostSpec.ofItems #[.tapSelf, .removeCounters (.exact 1) (some .story) .self]
@@ -1770,19 +1779,18 @@ section Phase40Item4EventAlignment
     originalSnapshot := gTap2Base.snapshot tap2Art
     kind := .activatedAbility
   }
-  let outerTap2 : PendingReplacement := .finishPostStep (.logExiledIfInExile markerFromId "outer-tap2")
+  let outerTap2 : WorkStep := .finishPostStep (.logExiledIfInExile markerFromId "outer-tap2")
   let gTap2Pre :=
-    (gTap2Base.chainPendingReplacement outerTap2).changes
-      #[.saveProposalCheckpoint, .pendingReplacement none, .proposedSpell (some propTap2)]
+    (gTap2Base.chainWork outerTap2).changes
+      #[.pushProposalScope p0 .activatedAbility, .proposedSpell (some propTap2)]
   let (gTap2Abort, tap2PaidOk) :=
     gTap2Pre.payCostPickItemsChecked p0 (some tap2Art.id) (some tap2Art.id)
       .tapTwoUntappedArtifacts #[tap2Art.id, tap2Art.id]
-      (outerToRestore? := some outerTap2)
   let tap2MidBatchAbortOk :=
     !tap2PaidOk &&
     gTap2Abort.currentBatch.isNone &&
     gTap2Abort.proposedSpell.isNone &&
-    gTap2Abort.proposalCheckpoint.isNone &&
+    gTap2Abort.proposalCheckpoints.isEmpty &&
     !(gTap2Abort.object! tap2Art.id).status.tapped &&
     (gTap2Abort.log.filter (·.endsWith "outer-tap2")).size == 1
 
@@ -1794,11 +1802,11 @@ section Phase40Item4EventAlignment
       (.layered (.objects #[storySrc.id]) (.control p0) (.whileSourceHasCounter storySrc.id .story))
       (cause := some (.gameRule .staticAbility))).concede p1)
   let gStoryWithOuter :=
-    gStoryReady.chainPendingReplacement (.finishPostStep (.logExiledIfInExile markerFromId "outer-story"))
+    gStoryReady.chainWork (.finishPostStep (.logExiledIfInExile markerFromId "outer-story"))
   let gStoryAfterAct := mustApply gStoryWithOuter p0 (.activate storySrc.id 0)
   let midCostStoryAbortOk :=
     gStoryAfterAct.proposedSpell.isNone &&
-    gStoryAfterAct.proposalCheckpoint.isNone &&
+    gStoryAfterAct.proposalCheckpoints.isEmpty &&
     (gStoryAfterAct.findObject? storySrc.id).isNone &&
     (gStoryAfterAct.log.filter (·.endsWith "outer-story")).size == 1 &&
     !gStoryAfterAct.events.back?.any (fun e => e.change == .engine .endProposalAction)
@@ -1808,7 +1816,7 @@ section Phase40Item4EventAlignment
     mustHold "4a.midCostStory" midCostStoryAbortOk
 
   -- 4b. `ManaAbilities`: synchronous unpayable second pick returns `.error`, and `abortDepartedManaAbilityCont`
-  --     respects `hasFollowingSeq` & dead-player priority fallback:
+  --     respects enclosing control owner & dead-player priority fallback:
   let comboManaAb : ActivatedAbility := {
     cost := CostSpec.ofItems #[.sacrifice (.exact 1) (.filter (.hasType .artifact)), .tapObjects (.exact 1) (.all #[.hasType .creature, .tapped false, .controlledBy .you])]
     effect := Effect.addMana #[.colorless]
@@ -1831,23 +1839,24 @@ section Phase40Item4EventAlignment
     match gManaSteal.activateManaAbility p0 altarObj.id 0 #[.colorless] #[fodderArt.id, stolenBear.id] with
     | .error _ => true
     | .ok _ => false
-  -- `hasFollowingSeq` in `resumePendingReplacement` `.seq` avoids granting priority before outer `rest` runs,
+  -- Enclosing `.driver (.receivePriority p2)` prevents premature priority grant before outer work runs,
   -- and dead-player fallback grants priority to living `priorityInstead` (`p1`) instead of departed `p0`:
   let gSeqAbort0 := (gMana0.concede p0).change (.priority p2)
   let gSeqAborted :=
-    gSeqAbort0.resumePendingReplacement
-      (.seq
-        (.finishActivateManaAbilityPostSac p0 altarObj.id altarObj.printed.name
-          (gMana0.snapshot altarObj) #[.colorless] false (some 0) .none 0 false .none)
-        (.seq (.gainLife p2 1 (some testCause))
-          (.finishPostStep (.logExiledIfInExile markerFromId "after-mana-abort-seq"))))
+    (gSeqAbort0.changes #[
+      .pushTask (.driver (.receivePriority p2)),
+      .pushTask (.work (.finishPostStep (.logExiledIfInExile markerFromId "after-mana-abort-seq"))),
+      .pushTask (.work (.gainLife p2 1 (some testCause))),
+      .pushTask (.work (.finishActivateManaAbilityPostSac p0 altarObj.id altarObj.printed.name
+        (gMana0.snapshot altarObj) #[.colorless] false (some 0) .none 0 false .none)) ]).runUntilIdleOrPrompt 0
   let hasFollowingSeqOk :=
     gSeqAborted.priority == p2 &&
+    (gSeqAborted.player p2).life == (gSeqAbort0.player p2).life + 1 &&
     (gSeqAborted.log.filter (·.endsWith "after-mana-abort-seq")).size == 1
   let gDeadFallback :=
-    ((g3.concede p0).change (.priority p0)).finishActivateManaAbilityPostSac
+    (((g3.concede p0).change (.priority p0)).finishActivateManaAbilityPostSac
       p0 ⟨9999⟩ "GoneSrc" (gMana0.snapshot altarObj)
-      #[.colorless] false none .none 0 false .none
+      #[.colorless] false none .none 0 false .none).runUntilIdleOrPrompt 0
   let deadPlayerFallbackOk :=
     gDeadFallback.priority == p1 &&
     gDeadFallback.stillInGame p1
@@ -1869,7 +1878,7 @@ section Phase40Item4EventAlignment
   let zeroMorphPrioOk :=
     !(gMfZeroUp.object! mfZeroId).status.faceDown &&
     gMfZeroUp.priority == p1 &&
-    gMfZeroUp.proposalCheckpoint.isNone
+    gMfZeroUp.proposalCheckpoints.isEmpty
 
   let gMfPause0 :=
     addPermanent (addPermanent (addPermanent (addPermanent g3 morphZero p1 p1) bear p1 p1) leyADef4 p1 p1) leyBDef4 p1 p1
@@ -1889,7 +1898,7 @@ section Phase40Item4EventAlignment
         id := mfRidB, source := some mfLeyB, controller := some p1, affectedPlayer := p1,
         kind := .entersWithExtraCounters none .plusOnePlusOne 2 }) (cause := some testCause)).changes
       #[.priority p1, .queueLinkedExile #[exiledBearId]])
-  let (gMfTurnPaused, _) := gMfPauseReady.completeTurnFaceUp p1 mfPId
+  let gMfTurnPaused := gMfPauseReady.completeTurnFaceUp p1 mfPId
   let gMfTurnResumed := mustApply gMfTurnPaused p1 (.chooseReplacement mfRidA)
   let morphReconcileCasterPrioOk :=
     (match gMfTurnPaused.pending with | .chooseReplacement chooser _ => chooser == p1 | _ => false) &&
@@ -1915,7 +1924,7 @@ section Phase40Item4EventAlignment
     needsDiscardCard := true
   }
   let gSacDiscPrompt :=
-    gSacDiscDown.changes #[.saveProposalCheckpoint, .proposedSpell (some propSacDisc), .pending (.sacrificePermanent p0 sdMorphId)]
+    gSacDiscDown.changes #[.pushProposalScope p0 .turnFaceUp, .proposedSpell (some propSacDisc), .pending (.sacrificePermanent p0 sdMorphId)]
   let gAfterSac := mustApply gSacDiscPrompt p0 (.sacrifice sdFodderId)
   let gAfterDisc := mustApply gAfterSac p0 (.discard sdHandCardId)
   let propTurnCp : ProposedSpell := {
@@ -1927,26 +1936,26 @@ section Phase40Item4EventAlignment
     originalSnapshot := gSacDiscDown.snapshot sdMorphObj
     kind := .turnFaceUp
   }
-  let gTurnCp0 := gSacDiscDown.changes #[.saveProposalCheckpoint, .proposedSpell (some propTurnCp)]
+  let gTurnCp0 := gSacDiscDown.changes #[.pushProposalScope p0 .turnFaceUp, .proposedSpell (some propTurnCp)]
   let gTurnCpDone : Game :=
-    match gTurnCp0.continueCostPicks propTurnCp #[] false false (some false) with
+    match gTurnCp0.continueCostPicks propTurnCp #[] false with
     | .ok g' => g'
     | .error e => panic! e
   let gTurnFinDone : Game :=
-    match gTurnCp0.finishProposedSpellCosts .finalize true false false with
+    match gTurnCp0.finishProposedSpellCosts .finalize true with
     | .ok g' => g'
     | .error e => panic! e
   let turnCpAndFinOk :=
     !(gTurnCpDone.object! sdMorphId).status.faceDown &&
-    gTurnCpDone.proposalCheckpoint.isNone &&
+    gTurnCpDone.proposalCheckpoints.isEmpty &&
     !(gTurnFinDone.object! sdMorphId).status.faceDown &&
-    gTurnFinDone.proposalCheckpoint.isNone
+    gTurnFinDone.proposalCheckpoints.isEmpty
   let sacThenDiscardMorphOk :=
     gAfterSac.pending == .discardForAdditionalCost p0 &&
     (gAfterSac.object! sdMorphId).status.faceDown &&
     gAfterDisc.pending == .none &&
     !(gAfterDisc.object! sdMorphId).status.faceDown &&
-    gAfterDisc.proposalCheckpoint.isNone
+    gAfterDisc.proposalCheckpoints.isEmpty
   let item4cOk := zeroMorphPrioOk && morphReconcileCasterPrioOk && sacThenDiscardMorphOk && turnCpAndFinOk
 
   -- 4d. Combined `loyaltyX` + `removePlusOneX` in `CastSpell.announceX` and `Agent.choose` / `Agent.maxAffordableX` `exclude`:

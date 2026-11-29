@@ -30,29 +30,32 @@ section Phase50Item1EventAlignment
     staticAbilities := #[.asEntersChooseOddEven]
   }
 
-  -- 1a(i). CR 800.4j `priorityInstead` normalization across `Decisions` probes when `p0`
+  -- 1a(i). CR 800.4j `priorityInstead` normalization across trampoline execution when `p0`
   --        (`g.activePlayer`) has left the game (`g.priorityInstead p0 == p1`):
   let gP0Gone := (mustApply g4 p0 .concede).change (.pending .none)
   let gP0GoneSba := addPermanent gP0Gone zeroToughDef p1 p1
-  let cleanupRecip :=
-    gP0GoneSba.priorityRecipientOfContinuation? false .finishCleanupAfterClearEot
-  let stepUpkeepRecip :=
-    gP0Gone.priorityRecipientOfContinuation? false (.beginStepCont .upkeep)
-  let bodyUpkeepRecip :=
-    gP0Gone.priorityRecipientOfContinuation? false (.finishPostStep (.beginStepBody .upkeep))
-  let bodyAtkRecip :=
-    gP0Gone.priorityRecipientOfContinuation? false (.finishPostStep (.beginStepBody .declareAttackers))
-  let postCastDepCasterRecip :=
-    gP0Gone.priorityRecipientOfContinuation? false (.finishPostCast p0 true false false)
-  let postCastOpenContRecip :=
-    gP0Gone.priorityRecipientOfContinuation? false (.finishPostCast p2 true false true)
+  let gCleanupRun := gP0GoneSba.runTurnStep .cleanupAfterClearEot
+  let gStepUpkeepRun := gP0Gone.runTurnStep (.beginStepCont .upkeep)
+  let gBodyUpkeepRun := gP0Gone.runTurnStep (.beginStepBody .upkeep)
+  let gBodyAtkRun := gP0Gone.runTurnStep (.beginStepBody .declareAttackers)
+  let gPostCastDepCasterRun :=
+    (gP0Gone.pushTask (.work (.finishPostCast p0 true))).runUntilIdleOrPrompt 0
+  let gPostCastOpenContRun :=
+    (gP0Gone.changes #[
+      .pushContinuationFrame {},
+      .pushTask (.driver (.receivePriority p0)),
+      .pushTask (.driver .finishResolution),
+      .pushTask (.work (.finishPostCast p2 true)) ]).runUntilIdleOrPrompt 0
   let gPostCastRuntime := gP0Gone.finishPostCast p0 (grantPriority := true)
-  let becomeCastGoneSpellRecip :=
-    gP0Gone.priorityRecipientOfContinuation? false (.finishBecomeCast p2 ⟨999999⟩ true false true)
-  let recvDepartedRecip :=
-    gP0Gone.priorityRecipientOfContinuation? false (.receivePriority p0)
-  let recvLivingRecip :=
-    gP0Gone.priorityRecipientOfContinuation? false (.receivePriority p2)
+  let gBecomeCastGoneSpellRun :=
+    (gP0Gone.changes #[
+      .pushContinuationFrame {},
+      .pushTask (.driver (.receivePriority p0)),
+      .pushTask (.work (.finishBecomeCast p2 ⟨999999⟩ true)) ]).runUntilIdleOrPrompt 0
+  let gRecvDepartedRun :=
+    (gP0Gone.pushTask (.driver (.receivePriority p0))).runUntilIdleOrPrompt 0
+  let gRecvLivingRun :=
+    (gP0Gone.pushTask (.driver (.receivePriority p2))).runUntilIdleOrPrompt 0
   let actShrineDef : CardDef := {
     name := "P50i1 Shrine"
     types := #[.artifact]
@@ -61,153 +64,144 @@ section Phase50Item1EventAlignment
       effect := Effect.gainLife 1
     }]
   }
-  let gP0GoneWithShrine := (addPermanent gP0Gone actShrineDef p2 p2).change (.priority p2)
+  let gP0GoneWithShrine :=
+    ((addPermanent gP0Gone actShrineDef p2 p2).change (.priority p2)).pushTask (.driver (.receivePriority p0))
   let shrineId := (gP0GoneWithShrine.permanentsOf p2).find? (·.name == actShrineDef.name) |>.get!.id
   let gP0GoneWithProp := (mustApply gP0GoneWithShrine p2 (.activate shrineId 0)).change (.pending .none)
-  let compActRecip :=
-    gP0GoneWithProp.priorityRecipientOfContinuation? false (.completeActivation false true)
-  let becomeActRecip :=
-    gP0Gone.priorityRecipientOfContinuation? false
-      (.finishBecomeActivated p2 "Src" none none none none none false true)
-  let loyActRecip :=
-    gP0Gone.priorityRecipientOfContinuation? false
-      (.finishPostLoyaltyActivated p2 "Src" none none none none none false true)
-  let postSbaCleanupRecip :=
-    gP0Gone.priorityRecipientOfContinuation? false (.finishPostStep (.postSbaCleanup true))
+  let gCompActRun :=
+    (gP0GoneWithProp.pushTask (.work .completeActivation)).runUntilIdleOrPrompt 0
+  let gBecomeActRun :=
+    (gP0Gone.changes #[
+      .pushTask (.driver (.receivePriority p0)),
+      .pushTask (.work (.finishBecomeActivated p2 "Src" none none none none none)) ]).runUntilIdleOrPrompt 0
+  let gLoyActRun :=
+    (gP0Gone.changes #[
+      .pushTask (.driver (.receivePriority p0)),
+      .pushTask (.work (.finishPostLoyaltyActivated p2 "Src" none none none none none)) ]).runUntilIdleOrPrompt 0
+  let gPostSbaCleanupRun := gP0Gone.runTurnStep (.postSbaCleanup true)
 
-  -- 1a(ii). `.beginTurnAfterStartExpiry` departed-active-player probe parity & untap pause draining:
-  let expTurnGrants := gP0Gone.continuationGrantsPriority false .beginTurnAfterStartExpiry
-  let expTurnRecip := gP0Gone.priorityRecipientOfContinuation? false .beginTurnAfterStartExpiry
-  let gExpTurnResumed := gP0Gone.resumePendingReplacement .beginTurnAfterStartExpiry
+  -- 1a(ii). `.beginTurnAfterStartExpiry` departed-active-player execution & untap phase-in draining:
+  let gExpTurnResumed := gP0Gone.runTurnStep .beginTurnAfterStartExpiry
 
-  -- Deferred `protectionFromEverything` turn-start expiry + `.untap` replacement pause draining:
+  -- Deferred `protectionFromEverything` turn-start expiry + `.untap` phase-in draining:
   let gProtExp :=
     gP0Gone.createEffect (.protectionFromEverything p0) (cause := some testCause)
-  let protExpGrants := gProtExp.continuationGrantsPriority false .beginTurnAfterStartExpiry
-  let protExpRecip := gProtExp.priorityRecipientOfContinuation? false .beginTurnAfterStartExpiry
-  let gProtExpResumed := gProtExp.resumePendingReplacement .beginTurnAfterStartExpiry
+  let gProtExpResumed := gProtExp.runTurnStep .beginTurnAfterStartExpiry
 
-  -- Pre-paused `.chooseReplacement` queuing `.phaseInControlled p0` drains cleanly in `.beginTurnAfterStartExpiry`:
-  let gUntapPaused :=
-    gP0Gone.changes #[
+  -- Queued `.phaseInControlled p0` above `.beginTurnAfterStartExpiry` drains cleanly into `.upkeep` with priority `p1`:
+  let gUntapPausedRun :=
+    (gP0Gone.changes #[
       .pushContinuationFrame {},
-      .pendingReplacement (some (.phaseInControlled p0)),
-      .pending (.chooseReplacement p1 #[]) ]
-  let untapPausedGrants := gUntapPaused.continuationGrantsPriority false .beginTurnAfterStartExpiry
-  let untapPausedRecip := gUntapPaused.priorityRecipientOfContinuation? false .beginTurnAfterStartExpiry
+      .pushTask (.driver (.turnStep .beginTurnAfterStartExpiry)),
+      .pushTask (.work (.phaseInControlled p0)) ]).runUntilIdleOrPrompt 0
   let g2pOver := mustApply miniAfterDraw p0 .concede
+  let g2pOverRun := g2pOver.runTurnStep .beginTurnAfterStartExpiry
 
-  -- 1a(iii). `Decisions.keepLegend` continuation-first priority routing:
+  -- 1a(iii). `Decisions.keepLegend` enclosing-driver priority routing:
   let gKeepBase := addPermanent (addPermanent g4 legBearDef p0 p0) legBearDef p0 p0
   let keepLegIds := ((gKeepBase.permanentsOf p0).filter (·.name == legBearDef.name)).map (·.id)
   let gKeepQueuedP2 :=
     gKeepBase.changes #[
       .pushContinuationFrame {},
-      .pendingReplacement (some (.receivePriority p2)),
+      .pushTask (.driver (.receivePriority p2)),
       .pending (.chooseLegend p0 legBearDef.name keepLegIds) ]
   let gKeepResumed := mustApply gKeepQueuedP2 p0 (.keepLegend keepLegIds[0]!)
 
   let item1aOk :=
-    mustHold "1a_priorityInsteadProbes"
+    mustHold "1a_priorityInsteadExecution"
       (gP0Gone.priorityInstead p0 == p1 &&
-       cleanupRecip == some p1 &&
-       stepUpkeepRecip == some p1 &&
-       bodyUpkeepRecip == some p1 &&
-       bodyAtkRecip == some p1 &&
-       postCastDepCasterRecip == some p1 &&
-       postCastOpenContRecip == some p1 &&
+       gCleanupRun.cleanupGivesPriority && gCleanupRun.priority == p1 && gCleanupRun.pending == .none &&
+       gStepUpkeepRun.step == .upkeep && gStepUpkeepRun.priority == p1 && gStepUpkeepRun.pending == .none &&
+       gBodyUpkeepRun.priority == p1 && gBodyUpkeepRun.pending == .none &&
+       gBodyAtkRun.priority == p1 && gBodyAtkRun.pending == .none &&
+       gPostCastDepCasterRun.priority == p1 && gPostCastDepCasterRun.pending == .none &&
+       gPostCastOpenContRun.priority == p1 && gPostCastOpenContRun.pending == .none &&
        gPostCastRuntime.priority == p1 &&
-       becomeCastGoneSpellRecip == some p1 &&
-       recvDepartedRecip == some p1 &&
-       recvLivingRecip == some p2 &&
-       compActRecip == some p1 &&
-       becomeActRecip == some p1 &&
-       loyActRecip == some p1 &&
-       postSbaCleanupRecip == some p1) &&
+       gBecomeCastGoneSpellRun.priority == p1 && gBecomeCastGoneSpellRun.pending == .none &&
+       gRecvDepartedRun.priority == p1 && gRecvDepartedRun.pending == .none &&
+       gRecvLivingRun.priority == p2 && gRecvLivingRun.pending == .none &&
+       gCompActRun.priority == p1 && gCompActRun.pending == .none &&
+       gBecomeActRun.priority == p1 && gBecomeActRun.pending == .none &&
+       gLoyActRun.priority == p1 && gLoyActRun.pending == .none &&
+       gPostSbaCleanupRun.cleanupGivesPriority && gPostSbaCleanupRun.priority == p1 && gPostSbaCleanupRun.pending == .none) &&
     mustHold "1a_beginTurnAfterStartExpiryParity"
-      (expTurnGrants &&
-       expTurnRecip == some p1 &&
-       gExpTurnResumed.step == .upkeep &&
+      (gExpTurnResumed.step == .upkeep &&
        gExpTurnResumed.priority == p1 &&
-       protExpGrants &&
-       protExpRecip == some p1 &&
+       gExpTurnResumed.pending == .none &&
        gProtExpResumed.step == .upkeep &&
        gProtExpResumed.priority == p1 &&
-       untapPausedGrants &&
-       untapPausedRecip == some p1 &&
-       !g2pOver.continuationGrantsPriority false .beginTurnAfterStartExpiry &&
-       (g2pOver.priorityRecipientOfContinuation? false .beginTurnAfterStartExpiry).isNone) &&
+       gProtExpResumed.pending == .none &&
+       gUntapPausedRun.step == .upkeep &&
+       gUntapPausedRun.priority == p1 &&
+       gUntapPausedRun.pending == .none &&
+       g2pOverRun.over &&
+       g2pOverRun.events.size == g2pOver.events.size) &&
     mustHold "1a_keepLegendContinuationFirst"
       (gKeepResumed.pending == .none &&
        gKeepResumed.priority == p2)
 
-  -- 1b. `StateBasedActions.checkSBACounted` & `checkSBACountedWithLeavesCore` post-close
-  --     repause restoration across BOTH `curBid? == none` (`g.currentBatch.isNone && g.sbaPaused`)
-  --     and `curBid? == some newBid` (`newBid != bid`, `chainAfterOnRepause := false`), for both
-  --     `flushedFromPending = true` and `flushedFromPending = false`, plus `savedIn` & `outerAfterIn?`:
+  -- 1b. `StateBasedActions.checkSBACountedWithLeaves` post-close repause restoration across BOTH
+  --     `curBid? == none` (`g.currentBatch.isNone && g.sbaPaused`) and `curBid? == some newBid`
+  --     (`newBid != origBid`), preserving lower queued prompts, work tails, and pending losers without double-chaining:
   let liveP1Prompt : Pending := .mayPayGeneric p1 2
-  let mkNoBatchRepauseBase (inPending : Bool) : Game × Array ObjectId := Id.run do
+  let mkNoBatchRepauseBase (lowerTasks : Array TaskFrame) : Game × Array ObjectId := Id.run do
     let gA := insertObject (mustApply g4 p3 .concede) oddEvenDef p0 (.hand p0)
     let batchStartIdx := gA.events.size
     let (gPaused0, _) :=
       gA.putOntoBattlefield (gA.player p0).hand.back! p0 (cause := some testCause)
     let (bid, _) := gPaused0.currentBatch.get!
-    -- Set an invalidated legend prompt (`clearedInvalidLegend == true` in `normalizePendingLegendChoice`)
-    -- so `shouldFlush` fires even when `savedIn` holds a live prompt for `p1`:
     let gLeg :=
       addPermanent (addPermanent (gPaused0.changes #[
         .pending (.chooseLegend p3 legBearDef.name #[⟨99998⟩, ⟨99999⟩]),
-        .pendingReplacement none ]) legBearDef p0 p0) legBearDef p0 p0
+        .setTasks #[] ]) legBearDef p0 p0) legBearDef p0 p0
     let legIds := ((gLeg.permanentsOf p0).filter (·.name == legBearDef.name)).map (·.id)
-    -- `splitAfterCloseBatchFor? bid` recurses into the RHS when the LHS has no `bid`, so
-    -- `closePrefix` clears `currentBatch` (`curBid? == none`) and pauses on `.chooseLegend p0`!
-    let prePauseNoBatch : PendingReplacement :=
-      .seq (.closeBatch ⟨99999⟩ gLeg.events.size)
-        (.restorePending (.chooseLegend p0 legBearDef.name legIds) false)
-    let closeAndTail : PendingReplacement :=
-      .seq prePauseNoBatch
-        (.seq (.closeBatch bid batchStartIdx)
-          (.seq .checkSBA (.gainLife p0 5 (some testCause))))
+    -- `flushDismissedPausedBatch` drains prefix tasks down to `indexBelowCloseBatch? bid`:
+    -- `.closeBatch ⟨99999⟩` clears `currentBatch` (`curBid? == none`), then `.restorePending (.chooseLegend p0)` repauses!
     let gOut :=
-      if inPending then
-        gLeg.changes #[
-          .pushContinuationFrame {},
-          .pendingReplacement (some closeAndTail) ]
-      else
-        gLeg.changes #[
-          .pushContinuationFrame {},
-          .pushOuterPendingReplacement closeAndTail ]
+      gLeg.changes #[
+        .pushContinuationFrame {},
+        .setTasks (lowerTasks ++ #[
+          .work (.closeBatch bid batchStartIdx),
+          .work (.restorePending (.chooseLegend p0 legBearDef.name legIds)),
+          .work (.closeBatch ⟨99999⟩ gLeg.events.size) ]) ]
     return (gOut, legIds)
 
-  -- (i) `checkSBACounted` with `curBid? == none` and `flushedFromPending = true` + live `savedIn`:
-  let (gSbaPend0, sbaPendLegs) := mkNoBatchRepauseBase true
-  let (gSbaPend1, sbaPendChanged) :=
-    gSbaPend0.checkSBACounted (savedIn := some liveP1Prompt) (departedIn := #[p3])
+  -- (i) `curBid? == none` repause with lower `.work (.restorePending liveP1Prompt)` above `.gainLife p0 5`:
+  let (gSbaPend0, sbaPendLegs) :=
+    mkNoBatchRepauseBase #[
+      .work (.gainLife p0 5 (some testCause)),
+      .work (.restorePending liveP1Prompt none #[p3]),
+      .sbaFixpoint {} ]
+  let (gSbaPend1, sbaPendChanged, _) :=
+    gSbaPend0.checkSBACountedWithLeaves (departedIn := #[p3])
   let gSbaPendAfterKeep := mustApply gSbaPend1 p0 (.keepLegend sbaPendLegs[0]!)
   let gSbaPendDone := mustApply gSbaPendAfterKeep p1 .decline
 
-  -- (ii) `checkSBACounted` with `curBid? == none` and `flushedFromPending = false` (`popOuterIn = true`) + live `savedIn`:
-  let (gSbaOuter0, sbaOuterLegs) := mkNoBatchRepauseBase false
-  let (gSbaOuter1, sbaOuterChanged) :=
-    gSbaOuter0.checkSBACounted (savedIn := some liveP1Prompt)
-      (popOuterIn := true) (departedIn := #[p3])
+  -- (ii) `curBid? == none` repause with lower `.sbaFixpoint { savedPending := some liveP1Prompt }` above `.gainLife p0 5`:
+  let (gSbaOuter0, sbaOuterLegs) :=
+    mkNoBatchRepauseBase #[
+      .work (.gainLife p0 5 (some testCause)),
+      .sbaFixpoint { savedPending := some liveP1Prompt, departed := #[p3] } ]
+  let (gSbaOuter1, sbaOuterChanged, _) :=
+    gSbaOuter0.checkSBACountedWithLeaves (departedIn := #[p3])
   let gSbaOuterAfterKeep := mustApply gSbaOuter1 p0 (.keepLegend sbaOuterLegs[0]!)
   let gSbaOuterDone := mustApply gSbaOuterAfterKeep p1 .decline
 
-  -- (iii) `checkSBACountedWithLeavesCore` with `curBid? == none`, `flushedFromPending = true`,
-  --       `outerAfterIn?`, and pending loser `p2` (`r.lost && !r.leftTheGame`):
-  let (gCorePend0, corePendLegs) := mkNoBatchRepauseBase true
+  -- (iii) `curBid? == none` repause with lower `.gainLife p0 7` + `.gainLife p0 5` and pending loser `p2`:
+  let (gCorePend0, corePendLegs) :=
+    mkNoBatchRepauseBase #[
+      .work (.gainLife p0 7 (some testCause)),
+      .work (.gainLife p0 5 (some testCause)),
+      .sbaFixpoint {} ]
   let gCorePendLoser :=
     gCorePend0.record (GameEvent.playerLost gCorePend0.turnNumber p2 .lifeZeroOrLess)
-  let (gCorePend1, corePendChanged, _, _, _, _) :=
-    gCorePendLoser.checkSBACountedWithLeavesCore
-      (departedIn := #[p3])
-      (outerAfterIn? := some (.gainLife p0 7 (some testCause)))
+  let (gCorePend1, corePendChanged, _) :=
+    gCorePendLoser.checkSBACountedWithLeaves (departedIn := #[p3])
   let gCorePendDone := mustApply gCorePend1 p0 (.keepLegend corePendLegs[0]!)
 
-  -- (iv) `curBid? == some newBid` (`newBid != bid`) via `queuedLinkedExile` returning `oddEvenDef`
-  --      on `.closeBatch bid`: verifies `chainAfterOnRepause := false` prevents double-chaining
-  --      `flushedPendingAfter?` (`life == 32`, not `37`) while folding `outerAfterIn?` + loser `p2`:
+  -- (iv) `curBid? == some newBid` (`newBid != origBid`) via `queuedLinkedExile` returning `oddEvenDef`
+  --      on `.closeBatch bid`: verifies no double-chaining of lower `.gainLife 5` (`life == 32`, not `37`)
+  --      while running `.gainLife 7` + loser `p2`:
   let (gNewBid0, newBidLegs, origBid) : Game × Array ObjectId × BatchId := Id.run do
     let gA0 := insertObject (mustApply g4 p3 .concede) oddEvenDef p0 .exile
     let exOddId := gA0.objects.back!.id
@@ -219,21 +213,20 @@ section Phase50Item1EventAlignment
     let gLeg :=
       addPermanent (addPermanent (gPaused0.changes #[
         .pending (.chooseLegend p3 legBearDef.name #[⟨99998⟩, ⟨99999⟩]),
-        .pendingReplacement none,
+        .setTasks #[],
         .queueLinkedExile #[exOddId],
         .pushContinuationFrame {} ]) legBearDef p0 p0) legBearDef p0 p0
     let legIds := ((gLeg.permanentsOf p0).filter (·.name == legBearDef.name)).map (·.id)
-    let closeAndTail : PendingReplacement :=
-      .seq (.closeBatch bid batchStartIdx)
-        (.seq .checkSBA (.gainLife p0 5 (some testCause)))
     let gWithLoser :=
-      (gLeg.change (.pendingReplacement (some closeAndTail))).record
+      (gLeg.change (.setTasks #[
+        .work (.gainLife p0 7 (some testCause)),
+        .work (.gainLife p0 5 (some testCause)),
+        .sbaFixpoint {},
+        .work (.closeBatch bid batchStartIdx) ])).record
         (GameEvent.playerLost gLeg.turnNumber p2 .lifeZeroOrLess)
     return (gWithLoser, legIds, bid)
-  let (gNewBid1, newBidChanged, _, newBidPop, _, _) :=
-    gNewBid0.checkSBACountedWithLeavesCore
-      (departedIn := #[p3])
-      (outerAfterIn? := some (.gainLife p0 7 (some testCause)))
+  let (gNewBid1, newBidChanged, _) :=
+    gNewBid0.checkSBACountedWithLeaves (departedIn := #[p3])
   let gNewBidAfterMode := mustApply gNewBid1 p0 (.chooseMode 0)
   let gNewBidDone := mustApply gNewBidAfterMode p0 (.keepLegend newBidLegs[0]!)
 
@@ -254,16 +247,15 @@ section Phase50Item1EventAlignment
        (gSbaOuterAfterKeep.player p0).life == 20 &&
        gSbaOuterDone.pending == .none &&
        (gSbaOuterDone.player p0).life == 25) &&
-    mustHold "1b_checkSBACountedWithLeavesCoreNoBatchOuterAfterAndLoser"
+    mustHold "1b_checkSBACountedWithLeavesNoBatchOuterAfterAndLoser"
       (corePendChanged &&
        gCorePend1.currentBatch.isNone &&
        (match gCorePend1.pending with | .chooseLegend q _ _ => q == p0 | _ => false) &&
        (gCorePendDone.player p2).leftTheGame &&
        gCorePendDone.pending == .none &&
        (gCorePendDone.player p0).life == 32) &&
-    mustHold "1b_checkSBACountedWithLeavesCoreNewBatchNoDoubleChain"
+    mustHold "1b_checkSBACountedWithLeavesNewBatchNoDoubleChain"
       (newBidChanged &&
-       newBidPop &&
        gNewBid1.currentBatch.any (fun (b, _) => b != origBid) &&
        (match gNewBid1.pending with | .chooseReplacement q _ => q == p0 | _ => false) &&
        (gNewBidAfterMode.player p2).leftTheGame &&
@@ -271,11 +263,12 @@ section Phase50Item1EventAlignment
        gNewBidDone.pending == .none &&
        (gNewBidDone.player p0).life == 32)
 
-  mustHold "1a.probesAndKeepLegend" item1aOk &&
-  mustHold "1b.sbaPostCloseRepauseRewrite" item1bOk &&
+  mustHold "1a.priorityInsteadAndKeepLegend" item1aOk &&
+  mustHold "1b.sbaPostCloseRepause" item1bOk &&
   mustHold "1.replay"
     (replayOk #[
-      gP0Gone, gPostCastRuntime, gExpTurnResumed, gProtExpResumed, gKeepResumed,
+      gP0Gone, gCleanupRun, gStepUpkeepRun, gPostCastRuntime, gCompActRun, gExpTurnResumed,
+      gProtExpResumed, gUntapPausedRun, gKeepResumed,
       gSbaPend1, gSbaPendAfterKeep, gSbaPendDone,
       gSbaOuter1, gSbaOuterAfterKeep, gSbaOuterDone,
       gCorePend1, gCorePendDone,
@@ -521,30 +514,32 @@ section Phase50Item3EventAlignment
   let gIndP1Gone := mustApply gIndDeferred p1 .concede
   let gIndResumed := mustApply gIndP1Gone p0 (.chooseMode 0)
 
-  -- 3a(ii). `PendingReplacement.phaseInControlledLoop` explicit `allowDirectSingle`:
-  --         - `Game.splitAfterCloseBatchFor?` preserves both `false` and `true`;
-  --         - `.phaseInControlledLoop #[eq.id] cause none false false` (`startEventIdx == none`,
-  --           `allowDirectSingle == false`) does NOT bypass `canPhaseInDirectly` (CR 702.26h),
-  --           whereas direct `g.phaseIn eq` (`allowDirectSingle := true`) DOES phase `eq` in!
+  -- 3a(ii). `WorkStep.phaseInControlledLoop` explicit `allowDirectSingle`:
+  --         - `Game.indexBelowCloseBatch?` includes post-close `.phaseInControlledLoop #[] _ _ true _`
+  --           for both `allowDirectSingle == false` and `allowDirectSingle == true`;
+  --         - `.phaseInControlledLoop #[eq.id] cause none false false` (`allowDirectSingle == false`)
+  --           does NOT bypass `canPhaseInDirectly` (CR 702.26h), whereas `allowDirectSingle == true`
+  --           and direct `g.phaseIn eq` DO phase `eq` in!
   let testBid : BatchId := ⟨42⟩
-  let prSplitFalse : PendingReplacement :=
-    .seq (.closeBatch testBid 0)
-      (.seq (.phaseInControlledLoop #[] (some testCause) none true false) (.receivePriority p0))
-  let prSplitTrue : PendingReplacement :=
-    .seq (.closeBatch testBid 0)
-      (.seq (.phaseInControlledLoop #[] (some testCause) none true true) (.receivePriority p0))
-  let splitPreservesFalse :=
-    Game.splitAfterCloseBatchFor? testBid prSplitFalse ==
-      some (PendingReplacement.seq (.closeBatch testBid 0) (.phaseInControlledLoop #[] (some testCause) none true false),
-            some (PendingReplacement.receivePriority p0))
-  let splitPreservesTrue :=
-    Game.splitAfterCloseBatchFor? testBid prSplitTrue ==
-      some (PendingReplacement.seq (.closeBatch testBid 0) (.phaseInControlledLoop #[] (some testCause) none true true),
-            some (PendingReplacement.receivePriority p0))
+  let gSplitFalse :=
+    gIndPhased.change (.setTasks #[
+      .driver (.receivePriority p0),
+      .work (.phaseInControlledLoop #[] (some testCause) none true false),
+      .work (.closeBatch testBid 0) ])
+  let gSplitTrue :=
+    gIndPhased.change (.setTasks #[
+      .driver (.receivePriority p0),
+      .work (.phaseInControlledLoop #[] (some testCause) none true true),
+      .work (.closeBatch testBid 0) ])
+  let splitPreservesFalse := gSplitFalse.indexBelowCloseBatch? testBid == some 1
+  let splitPreservesTrue := gSplitTrue.indexBelowCloseBatch? testBid == some 1
 
   let gLoopBlocked :=
-    gIndPhased.resumePendingReplacement
-      (.phaseInControlledLoop #[eqObj0.id] (some (.turnBased .phaseInOut)) none false false)
+    (gIndPhased.pushTask
+      (.work (.phaseInControlledLoop #[eqObj0.id] (some (.turnBased .phaseInOut)) none false false))).runUntilIdleOrPrompt 0
+  let gLoopAllowed :=
+    (gIndPhased.pushTask
+      (.work (.phaseInControlledLoop #[eqObj0.id] (some (.turnBased .phaseInOut)) none false true))).runUntilIdleOrPrompt 0
   let gDirectAllowed :=
     gIndPhased.phaseIn (gIndPhased.object! eqObj0.id) (cause := some testCause)
 
@@ -556,6 +551,7 @@ section Phase50Item3EventAlignment
       (splitPreservesFalse &&
        splitPreservesTrue &&
        (gLoopBlocked.object! eqObj0.id).status.phasedOut &&
+       !(gLoopAllowed.object! eqObj0.id).status.phasedOut &&
        !(gDirectAllowed.object! eqObj0.id).status.phasedOut)
 
   -- 3b(i). CR 702.26b `!phasedOut` counter/tap trigger suppression across `Event.countersPutInEvent`,
@@ -905,7 +901,7 @@ private def isAcceptDirect4 (a : Action) : Bool :=
 
   -- 4b(ii). Explicit `chosenX = some 0` precedence over permanent `sourceId` `chosenXOf? == some 5`
   --         across unified `Interpreter` (`warriorsX`, `applyUnifiedAbility`),
-  --         `.continueInterpreter`, `.continueSpellModes`, `acceptMay`, `chooseSpellOr`, and `Instruction.addMana`:
+  --         `TaskFrame.interp`, `WorkStep.continueSpellModes`, `acceptMay`, `chooseSpellOr`, and `Instruction.addMana`:
   let xHydraPermDef : CardDef :=
     creature "P50i4 XSourceHydra" { symbols := #[.x] } #["Hydra"] 3 3
   let gXSrc0 := (insertObject gBase xHydraPermDef p0 (.hand p0)).addMana p0 .colorless 5
@@ -933,7 +929,7 @@ private def isAcceptDirect4 (a : Action) : Bool :=
   let gAbFallback :=
     gXSrcBf.applyAbilityEffect p0 loseXEff #[] (sourceId := some xSrcId) (chosenX := none)
 
-  -- 3. `.continueInterpreter` (`chosenX := 0`, `lastKnownToughness := some 7`):
+  -- 3. `TaskFrame.interp` (`chosenX := 0`, `lastKnownToughness := some 7`):
   --    On-battlefield `xSrcId` (`3/3`) deals `0 + 3 = 3` (`20 -> 17`, proving `chosenX = 0` beats
   --    `xSrcId`'s `chosenXOf? = some 5` and is not swapped with `lastKnownToughness = some 7`), and
   --    off-battlefield (`sourceId := none`) deals `0 + 7 = 7` (`20 -> 13`, proving `lastKnownToughness`
@@ -943,24 +939,24 @@ private def isAcceptDirect4 (a : Action) : Bool :=
     Instruction.loseLife (.objectStat .toughness .this) .opponents
   ]
   let gContAbZero :=
-    gXSrcBf.resumePendingReplacement
-      (.continueInterpreter {
+    (gXSrcBf.pushTask
+      (.interp {
         ctx := { controller := p0, sourceId := some xSrcId, chosenX := 0, lastKnownPower := some 4, lastKnownToughness := some 7 }
         queue := loseXAndTghQueue
         stack := #[]
-      })
+      })).runUntilIdleOrPrompt 0
   let gContAbLkiZero :=
-    gXSrcBf.resumePendingReplacement
-      (.continueInterpreter {
+    (gXSrcBf.pushTask
+      (.interp {
         ctx := { controller := p0, sourceId := none, chosenX := 0, lastKnownPower := some 4, lastKnownToughness := some 7 }
         queue := loseXAndTghQueue
         stack := #[]
-      })
+      })).runUntilIdleOrPrompt 0
 
-  -- 4. `.continueSpellModes` (`chosenX := some 0`, `sourceId := some xSrcId`):
+  -- 4. `WorkStep.continueSpellModes` (`chosenX := some 0`, `sourceId := some xSrcId`):
   let gContModesZero :=
-    gXSrcBf.resumePendingReplacement
-      (.continueSpellModes p0 #[loseXEff] #[] false false false (some 0) (some xSrcId))
+    (gXSrcBf.pushTask
+      (.work (.continueSpellModes p0 #[loseXEff] #[] false false false (some 0) (some xSrcId)))).runUntilIdleOrPrompt 0
 
   -- 5. `acceptMay` & `chooseSpellOr` (`chosenX := some 0`, `sourceId := some xSrcId`):
   let mayXEff : Effect := {
@@ -991,7 +987,7 @@ private def isAcceptDirect4 (a : Action) : Bool :=
     gXSrcBf.applyAbilityEffect p0 addManaXEff #[] (sourceId := some xSrcId) (chosenX := none)
 
   let unlessCtxOk :=
-    match gUnless0.currentInterpWait? with
+    match gUnless0.topInterp? with
     | some st =>
       st.ctx.castFromGraveyard && st.ctx.kicked && st.ctx.giftPromised &&
         st.ctx.chosenX == 4 && st.ctx.lastKnownPower == some 5 && st.ctx.lastKnownToughness == some 7

@@ -13,7 +13,7 @@ namespace Mtg.Engine
 /-- Read-only evaluation environment for pure expression queries over
 `(Game, EvalEnv)` (CR 109.3 / 109.5 / 400.7 / 603.10 / 608.2h).
 Parameterized by `Snap` so serializable continuations (`Pending`,
-`PendingReplacement`) store `StoredEvalEnv := EvalEnvOf Unit` while live
+`WorkStep`) store `StoredEvalEnv := EvalEnvOf Unit` while live
 evaluation uses `EvalEnv := EvalEnvOf GameSnapshot`. -/
 structure EvalEnvOf (Snap : Type) where
   /-- Controller of the spell, ability, or static ability ("you", CR 109.5). -/
@@ -51,7 +51,7 @@ structure EvalEnvOf (Snap : Type) where
   eventIdx? : Option Nat := none
 deriving Repr, Inhabited, BEq
 
-/-- Snapshot-free `EvalEnv` stored inside serializable `Pending` / `PendingReplacement`
+/-- Snapshot-free `EvalEnv` stored inside serializable `Pending` / `WorkStep`
 continuations (CR 707.2 / 707.9 / 111.12). -/
 abbrev StoredEvalEnv := EvalEnvOf Unit
 
@@ -111,7 +111,7 @@ inductive AfterRandom where
   | beholdUntap (p : PlayerId) (landId : ObjectId) (subtype : CardSubtype)
 /-- Discard a card at random after the shuffle (Curse-Marred Demon). -/
   | discardRandom (p : PlayerId)
-  /-- Resume the unified `Instruction` interpreter stashed on `ContinuationFrame.interpWait?`. -/
+  /-- Resume the unified `Instruction` interpreter stashed as `TaskFrame.interp` on `Game.tasks`. -/
   | continueInterpreter (p : PlayerId)
 deriving DecidableEq, Repr, Inhabited, BEq
 
