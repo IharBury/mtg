@@ -909,10 +909,8 @@ section Phase57Item4EventAlignment
   let (gTokHand3, _) := gTokHand2.move t2.id (.hand p0) none (cause := some testCause)
   let gTokHand4 := insertObject gTokHand3 bear p0 (.hand p0)
   -- `p0` has 3 objects in hand (2 bounced tokens + 1 real Bear): `discardableHandIds.size == 1 ≤ 2`,
-  -- so unified `garrukDiscardTwoEffect` discards only the real Bear and finishes without softlocking on tokens!
-  let gDiscTwoPrompt := gTokHand4.applyEffect p1 garrukDiscardTwoEffect #[]
-  let realBearHandId := (gTokHand4.discardableHandIds p0)[0]!
-  let gDiscTwoAfter := mustApply gDiscTwoPrompt p0 (.discard realBearHandId)
+  -- so unified `garrukDiscardTwoEffect` auto-discards only the real Bear without prompting or softlocking!
+  let gDiscTwoAfter := gTokHand4.applyEffect p1 garrukDiscardTwoEffect #[]
   let discardTwoTokenOk :=
     (gTokHand4.player p0).hand.size == 3 &&
     (gTokHand4.discardableHandIds p0).size == 1 &&

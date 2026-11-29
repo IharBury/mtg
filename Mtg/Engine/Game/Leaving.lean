@@ -2773,6 +2773,30 @@ def redirectPendingAfterLeave (g : Game) (p : PlayerId)
           else if liveIds != ids then
             (g, .resolutionChoice q (.chooseCards liveIds max .keepDestroyRest))
           else (g, pending)
+        | .collectDiscard =>
+          let liveIds := ids.filter fun id =>
+            (g.findObject? id).any (fun o => o.zone == .hand q && isDiscardableCard o)
+          let g :=
+            match g.currentInterpWait? with
+            | some st =>
+              match st.stack.back? with
+              | some (.collectDiscardPlayers cnt cur rest ch afterB) =>
+                let livingRest := rest.filter g.stillInGame
+                let livingCh := ch.filter (fun (pid, _) => g.stillInGame pid)
+                if livingRest != rest || livingCh != ch then
+                  g.change (.interpWait? (some {
+                    st with stack := st.stack.pop.push (.collectDiscardPlayers cnt cur livingRest livingCh afterB)
+                  }))
+                else g
+              | _ => g
+            | none => g
+          if liveIds.size ≤ max then
+            let g := g.withOuterContStashed fun g =>
+              (clearPending g).finishChooseCards q liveIds .collectDiscard
+            (g, g.pending)
+          else if liveIds != ids then
+            (g, .resolutionChoice q (.chooseCards liveIds max .collectDiscard))
+          else (g, pending)
         | _ =>
           let liveIds := ids.filter (fun id => (g.findObject? id).isSome)
           if liveIds.isEmpty then

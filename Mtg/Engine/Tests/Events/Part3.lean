@@ -788,11 +788,11 @@ private def equipDef16 : CardDef := {
     let p0HandBefore := (gD0.player p0).hand.size
     let gD1 := gD0.concede p1
     let p2Bears := ((gD1.player p2).hand.filter (fun id => (gD1.object! id).name == bear.name)).extract 0 2
-    let gD2 := mustApply (mustApply gD1 p2 (.discard p2Bears[0]!)) p2 (.discard p2Bears[1]!)
+    let gD2 := mustApply gD1 p2 (.choosePermanents p2Bears)
     let gDLast0 := (emptyHand g3 p1).applyEffect p0 garrukDiscardTwoEffect #[]
     let gDLast1 := gDLast0.concede p2
     let discardTwoLeaveOk :=
-      (match gD1.pending with | .chooseDiscardCard q _ => q == p2 | _ => false) &&
+      (match gD1.pending with | .resolutionChoice q (.chooseCards _ 2 .collectDiscard) => q == p2 | _ => false) &&
       (gD2.player p0).hand.size == p0HandBefore &&
       (gDLast1.player p0).hand.size == (g3.player p0).hand.size + 1 &&
       [gD1, gD2, gDLast1].all (fun g => Game.replayEvents g.events == g && allRulesEventsClassified g)

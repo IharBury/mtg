@@ -2216,6 +2216,12 @@ def answerResolutionChoice (g : Game) (p : PlayerId) (answer : ChoiceAnswer) : E
     | .putCounters _ _ minCount =>
       let req := min minCount ids.size
       if chosen.size < req then throw s!"Choose at least {req} permanent(s)"
+    | .collectDiscard =>
+      let live := ids.filter fun id =>
+        (g.findObject? id).any (fun o => o.zone == .hand p && isDiscardableCard o)
+      let req := min max live.size
+      if chosen.size != req || !chosen.all (live.contains ·) then
+        throw s!"Choose {req} card(s) to discard"
     | _ => pure ()
     let cause := g.stashedCause.orElse (fun _ => ids[0]?.bind g.lastMoveCauseOf?)
     let g := if g.stashedCause.isSome then g.change (.stashedCause none) else g
@@ -2230,6 +2236,11 @@ def answerResolutionChoice (g : Game) (p : PlayerId) (answer : ChoiceAnswer) : E
     | .putCounters _ _ minCount =>
       let live := ids.filter fun id => (g.findObject? id).any (·.isOnBattlefield)
       if minCount > 0 && !live.isEmpty then throw s!"Choose {min minCount live.size} permanent(s)"
+    | .collectDiscard =>
+      let live := ids.filter fun id =>
+        (g.findObject? id).any (fun o => o.zone == .hand p && isDiscardableCard o)
+      if max > 0 && !live.isEmpty then
+        throw s!"Choose {min max live.size} card(s) to discard"
     | _ => pure ()
     let cause := g.stashedCause.orElse (fun _ => ids[0]?.bind g.lastMoveCauseOf?)
     let g := if g.stashedCause.isSome then g.change (.stashedCause none) else g
@@ -2643,6 +2654,11 @@ def defaultChoiceAction (g : Game) (p : PlayerId) (choice : ResolutionChoice) : 
       let live := ids.filter (fun id => (g.findObject? id).any (·.isOnBattlefield))
       let pickN := min (max.min live.size) (Nat.max minCount 1)
       if live.isEmpty || pickN == 0 then .decline else .choosePermanents (live.extract 0 pickN)
+    | .collectDiscard =>
+      let live := ids.filter fun id =>
+        (g.findObject? id).any (fun o => o.zone == .hand p && isDiscardableCard o)
+      let req := min max live.size
+      if req == 0 then .decline else .choosePermanents (live.extract 0 req)
   | .blackGatePlayer _ players =>
     if players.isEmpty then .decline else .chooseMode 0
   | .sacrificeNontokenEach .. =>

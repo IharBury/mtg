@@ -799,6 +799,8 @@ def finishChooseCards (g : Game) (p : PlayerId) (chosen : Array ObjectId)
       g.withBatch cause? fun g =>
         liveChosen.foldl (fun g o =>
           g.addCounters o kind n (byPlayer := some p) (cause := cause?)) g
+  | .collectDiscard =>
+    g.change (.bindStepOutcome ⟨999⟩ { objects := chosen, succeeded := true })
 
 def offerCardChoice (g : Game) (p : PlayerId) (ids : Array ObjectId) (max : Nat)
     (purpose : CardChoice) (msg : String) (cause : Option EventCause := none) : Game :=

@@ -1009,16 +1009,22 @@ def header (g : Game) (viewer : Option PlayerId := none) : String :=
         | .orderLibraryBottom ids =>
           s!"put {ids.size} card(s) on the bottom in any order: choose <id> ... with the first card on the bottom"
         | .chooseCards ids max purpose =>
-          let what :=
-            match purpose with
-            | .toHand true => "choose one card for your hand"
-            | .toHand false => s!"choose up to {max} card(s) for your hand"
-            | .creaturesToBattlefield => "put any number of creature cards onto the battlefield"
-            | .landsTappedGainLife _ => "put any number of land cards onto the battlefield tapped"
-            | .keepDestroyRest => s!"choose up to {max} creature(s) to keep"
-            | .amassArmy subtype n _ => s!"choose an Army to amass {subtype}s {n}"
-            | .putCounters kind n _ => s!"choose up to {max} permanent(s) to put {kind.countersPhrase n} on"
-          s!"{what} ({ids.size} card(s)): choose <id> ..., or decline"
+          match purpose with
+          | .collectDiscard =>
+            let req := min max ids.size
+            s!"choose {req} card(s) to discard ({ids.size} card(s) in hand): choose <id> ..."
+          | _ =>
+            let what :=
+              match purpose with
+              | .toHand true => "choose one card for your hand"
+              | .toHand false => s!"choose up to {max} card(s) for your hand"
+              | .creaturesToBattlefield => "put any number of creature cards onto the battlefield"
+              | .landsTappedGainLife _ => "put any number of land cards onto the battlefield tapped"
+              | .keepDestroyRest => s!"choose up to {max} creature(s) to keep"
+              | .amassArmy subtype n _ => s!"choose an Army to amass {subtype}s {n}"
+              | .putCounters kind n _ => s!"choose up to {max} permanent(s) to put {kind.countersPhrase n} on"
+              | .collectDiscard => ""
+            s!"{what} ({ids.size} card(s)): choose <id> ..., or decline"
         | .blackGatePlayer _ players =>
           let names := (List.range players.size).map (fun i =>
             s!"{i} {(g.player players[i]!).name}")

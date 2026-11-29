@@ -302,6 +302,9 @@ inductive CardChoice where
   | amassArmy (subtype : CardSubtype) (n : Nat) (attach : Option ObjectId)
   /-- Put `n` counters of `kind` on each chosen permanent (`minCount` required when enough exist). -/
   | putCounters (kind : CounterKind) (n : Nat) (minCount : Nat := 1)
+  /-- Choose exactly `min max live.size` cards from hand and pass them back to the
+  suspended interpreter via `interpChoiceVar` without moving them yet (CR 101.4 / 701.9b). -/
+  | collectDiscard
 deriving DecidableEq, Repr, Inhabited, BEq
 
 /-- How to log a permanent after it enters the battlefield via `EnteringAttackItem.card`. -/

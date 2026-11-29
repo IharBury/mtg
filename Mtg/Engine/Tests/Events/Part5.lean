@@ -670,7 +670,7 @@ private def mkThreePlayer25i1 (_seed : UInt64 := 0) : Game := miniThreePlayer
   mustHold "2.replay" (replayOk #[gConnLeft, gPalLeft, gAtkPaused, gAtkDone])
 
 -- 3. CR 101.4 / 118.12a / 121.2 / 121.2c / 603.2c / 701.9b–c:
---    Simultaneous discard batching for *Thirst for Knowledge*, *Garruk, Veiled Butcher* (`continueDiscardTwo`),
+--    Simultaneous discard batching for *Thirst for Knowledge*, *Garruk, Veiled Butcher* (`garrukDiscardTwoEffect`),
 --    and *Variable Chaser // Arc of Fortune* (`eachPlayerMayWheel`).
 #guard
   let p0 : PlayerId := ⟨0⟩
@@ -725,7 +725,7 @@ private def mkThreePlayer25i1 (_seed : UInt64 := 0) : Game := miniThreePlayer
     oneDiscardTrig runThirstDeclineTwoArts &&
     oneDiscardTrig runThirstSimultaneousTwoArts
 
-  -- 3b. *Garruk, Veiled Butcher* (`continueDiscardTwo`): APNAP choices collected before moving any card,
+  -- 3b. *Garruk, Veiled Butcher* (`garrukDiscardTwoEffect`): APNAP choices collected before moving any card,
   --     all 4 chosen cards discarded in one shared batch, and `controller` draws 1 card for `p1` (< 2 nonlands):
   let gGarruk0 :=
     insertObject
@@ -745,21 +745,65 @@ private def mkThreePlayer25i1 (_seed : UInt64 := 0) : Game := miniThreePlayer
     ((gGarruk0.player p2).hand.filter (fun id => (gGarruk0.object! id).name == hero.name))[0]!
   ]
   let gGarrukStart := gGarruk0.applyEffect p0 garrukDiscardTwoEffect #[]
-  let gGarrukMid := mustApply (mustApply gGarrukStart p1 (.discard p1Pick[0]!)) p1 (.discard p1Pick[1]!)
-  let gGarrukDone := mustApply (mustApply gGarrukMid p2 (.discard p2Pick[0]!)) p2 (.discard p2Pick[1]!)
+  let gGarrukMid := mustApply gGarrukStart p1 (.choosePermanents p1Pick)
+  let p1StillInHandMid := p1Pick.all (gGarrukMid.player p1).hand.contains
+  let gGarrukDone := mustApply gGarrukMid p2 (.choosePermanents p2Pick)
   let garrukMoves := (gGarrukDone.events.extract gGarruk0.events.size gGarrukDone.events.size).filter (fun e =>
     match e.change with
     | .rules (.zone (.moved _ _ (.hand _) (.graveyard _) .discard ..)) => true
     | _ => false)
   let garrukBatchOk :=
+    p1StillInHandMid &&
     gGarrukDone.pending == .none &&
     garrukMoves.size == 4 &&
     garrukMoves[0]!.batch.isSome &&
-    garrukMoves[0]!.batch == garrukMoves[1]!.batch &&
-    garrukMoves[2]!.batch.isSome &&
-    garrukMoves[2]!.batch == garrukMoves[3]!.batch &&
+    garrukMoves.all (fun e => e.batch == garrukMoves[0]!.batch) &&
     (gGarrukDone.player p0).hand.size == p0HandBefore + 1 &&
     (gGarrukDone.waitingTriggers.size + gGarrukDone.stack.size) == 2
+
+  -- 3b2. *Garruk, Veiled Butcher* across a CR 616.1 replacement pause mid-batch:
+  --      draws wait until the single shared batch completes, and an opponent who concedes
+  --      during the replacement pause is excluded from the end-of-batch `stillInGame` draw count:
+  let gRepSrcs :=
+    addPermanent
+      (addPermanent gGarruk0 { name := "P25i1 Garruk Rep A", types := #[.enchantment] } p0 p0)
+      { name := "P25i1 Garruk Rep B", types := #[.enchantment] } p0 p0
+  let gRepA := (gRepSrcs.battlefield.filter (·.name == "P25i1 Garruk Rep A"))[0]!.id
+  let gRepB := (gRepSrcs.battlefield.filter (·.name == "P25i1 Garruk Rep B"))[0]!.id
+  let gGarrukRep0 :=
+    (gRepSrcs.createEffect
+      (.replacement { id := { kind := .exileOppDeath, object := some gRepA },
+                      source := some gRepA, controller := some p0, affectedPlayer := p1,
+                      kind := .exileInsteadOfGraveyard (some p1Pick[0]!) false }) (cause := some testCause)).createEffect
+      (.replacement { id := { kind := .exileOppDeath, object := some gRepB },
+                      source := some gRepB, controller := some p0, affectedPlayer := p1,
+                      kind := .exileInsteadOfGraveyard (some p1Pick[0]!) false }) (cause := some testCause)
+  let gGarrukRepStart := gGarrukRep0.applyEffect p0 garrukDiscardTwoEffect #[]
+  let gGarrukRepMid := mustApply gGarrukRepStart p1 (.choosePermanents p1Pick)
+  let gGarrukRepPaused := mustApply gGarrukRepMid p2 (.choosePermanents p2Pick)
+  let gGarrukRepDone :=
+    match gGarrukRepPaused.pending with
+    | .chooseReplacement chooser cs => mustApply gGarrukRepPaused chooser (.chooseReplacement cs[0]!)
+    | _ => gGarrukRepPaused
+  let garrukRepMoves := (gGarrukRepDone.events.extract gGarrukRep0.events.size gGarrukRepDone.events.size).filter (fun e =>
+    match e.change with
+    | .rules (.zone (.moved _ _ (.hand _) _ .discard ..)) => true
+    | _ => false)
+  let garrukRepPauseOk :=
+    (match gGarrukRepPaused.pending with | .chooseReplacement q _ => q == p1 | _ => false) &&
+    gGarrukRepPaused.currentBatch.isSome &&
+    (gGarrukRepPaused.player p0).hand.size == p0HandBefore &&
+    gGarrukRepDone.pending == .none &&
+    gGarrukRepDone.currentBatch.isNone &&
+    garrukRepMoves.size == 4 &&
+    garrukRepMoves[0]!.batch.isSome &&
+    garrukRepMoves.all (fun e => e.batch == garrukRepMoves[0]!.batch) &&
+    (gGarrukRepDone.player p0).hand.size == p0HandBefore + 1
+  let gGarrukRepLeave := mustApply gGarrukRepPaused p1 .concede
+  let garrukRepLeaveOk :=
+    gGarrukRepLeave.pending == .none &&
+    gGarrukRepLeave.currentBatch.isNone &&
+    (gGarrukRepLeave.player p0).hand.size == p0HandBefore
 
   -- 3c. *Variable Chaser // Arc of Fortune* (`eachPlayerMayWheel`): APNAP yes/no choices collected before
   --     discarding all accepting players' hands in one shared batch, followed by individual CR 121.2 draws:
@@ -801,10 +845,13 @@ private def mkThreePlayer25i1 (_seed : UInt64 := 0) : Game := miniThreePlayer
 
   mustHold "3a.thirstBatchOk" thirstBatchOk &&
   mustHold "3b.garrukBatchOk" garrukBatchOk &&
+  mustHold "3b2.garrukRepPauseOk" garrukRepPauseOk &&
+  mustHold "3b2.garrukRepLeaveOk" garrukRepLeaveOk &&
   mustHold "3c.wheelBatchOk" wheelBatchOk &&
   mustHold "3.replay" (replayOk #[
     runThirstSeq, runThirstDeclineTwoArts, runThirstSimultaneousTwoArts,
     gGarrukStart, gGarrukMid, gGarrukDone,
+    gGarrukRepPaused, gGarrukRepDone, gGarrukRepLeave,
     gWheelAsk0, gWheelAsk1, gWheelAsk2, gWheelDone
   ])
 
@@ -2099,7 +2146,7 @@ def openProposalActionDepth26i1 (g : Game) : Nat :=
 --    `popOuter` single-pop preservation across paused post-leave SBA continuations,
 --    stale-ID `.mayMoveAllCounters` & `surveilMoveLoop`, `.tricksterLibrary` connive tail,
 --    `.scry`/`.surveil` departure `declineMayThenCore` + `finishLibraryLookCore`,
---    `finishDiscardTwoDraws` departed-opponent filter, and `Library.draw` departed-player no-op.
+--    `afterCollectDiscardBatch` departed-opponent filter, and `Library.draw` departed-player no-op.
 #guard
   let p0 : PlayerId := ⟨0⟩
   let p1 : PlayerId := ⟨1⟩
@@ -2168,7 +2215,7 @@ def openProposalActionDepth26i1 (g : Game) : Nat :=
 
   -- 3c. `.tricksterLibrary` target departure runs `.conniveTricksterTarget`,
   --     `.surveil` departure runs `declineMayThenCore` + `finishLibraryLookCore`,
-  --     `finishDiscardTwoDraws` ignores departed opponents, and `Library.draw` no-ops on departed player:
+  --     `afterCollectDiscardBatch` ignores departed opponents, and `Library.draw` no-ops on departed player:
   let gTr0 := addPermanent (addPermanent gBase bear p0 p0) bear p1 p1
   let conniveBearId := (gTr0.battlefield.filter (·.controller == some p0))[0]!.id
   let targetBearId := (gTr0.battlefield.filter (·.controller == some p1))[0]!.id
@@ -2198,7 +2245,7 @@ def openProposalActionDepth26i1 (g : Game) : Nat :=
   let p2Nonlands := ((gDiscBase.player p2).hand.filter (fun id => !(gDiscBase.object! id).printed.types.contains .land)).extract 0 2
   let p0HandBeforeFinish := (gDiscBase.player p0).hand.size
   let gDiscAsk := gDiscBase.applyEffect p0 garrukDiscardTwoEffect #[]
-  let gDiscFinished := mustApply (mustApply gDiscAsk p2 (.discard p2Nonlands[0]!)) p2 (.discard p2Nonlands[1]!)
+  let gDiscFinished := mustApply gDiscAsk p2 (.choosePermanents p2Nonlands)
   let gDeadDraw := gDiscFinished.draw p1 2
   let deadDrawAndShortOk :=
     (gDiscFinished.player p0).hand.size == p0HandBeforeFinish &&

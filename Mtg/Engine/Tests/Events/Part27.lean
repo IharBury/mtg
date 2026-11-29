@@ -1219,6 +1219,7 @@ section Phase61Item4EventAlignment
     .chooseCards #[staleId] 1 (.amassArmy .orc 1 none),
     .chooseCards #[staleId] 0 (.amassArmy .orc 1 none),
     .chooseCards #[staleId] 0 (.toHand true),
+    .chooseCards #[staleId] 2 .collectDiscard,
     .discardFromRevealedHand p1 false,
     .discardThen .noop none none,
     .exileFromRevealedHand p1 none,

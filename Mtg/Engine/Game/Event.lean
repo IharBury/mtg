@@ -1397,6 +1397,18 @@ inductive InterpCont where
   | worldsCollectPlayers (exiledVar : VarId) (rest : Array PlayerId) (chosen : Array ObjectId)
   /-- Worlds Within Worlds: after putting chosen creatures onto the battlefield, return unchosen. -/
   | worldsAfterPut (exiledVar : VarId) (validChosen : Array (ObjectId × PlayerId × String))
+  /-- APNAP simultaneous multi-player discard collection (CR 101.4 / 701.9b):
+  collect each living player's `count` card choices before moving all chosen
+  cards in one shared batch, then run `afterBatch?` (`(minMatch, matchPred, follow)`). -/
+  | collectDiscardPlayers (count : Nat) (currentPlayer? : Option PlayerId)
+      (rest : Array PlayerId) (chosen : Array (PlayerId × Array ObjectId))
+      (afterBatch? : Option (Nat × ObjectPred × Instruction))
+  /-- Resume after a simultaneous multi-player discard batch (possibly paused on
+  CR 616.1 replacement choices), running `follow` once for each player in
+  `opps` still in the game who discarded fewer than `minMatch` cards matching
+  `matchPred` in `g.events[startEventIdx..]` (CR 614.6 / 800.4). -/
+  | afterCollectDiscardBatch (opps : Array PlayerId) (startEventIdx : Nat)
+      (minMatch : Nat) (matchPred : ObjectPred) (follow : Instruction)
   /-- Remaining objects in a multi-object zone move loop. -/
   | afterMoveLoop (remainingIds : Array ObjectId) (dest : DestZoneSpec)
       (verb : ZoneVerb) (mods : MoveMods) (cause : EventCause)

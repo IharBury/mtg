@@ -2205,6 +2205,8 @@ private def interpContAnyObjId (k : InterpCont) (pred : ObjectId → Bool)
   | .worldsCollectPlayers _ _ preIds => checkValidObjIds pred preIds
   | .afterDrawAddPlusOnesForDiscards _ tid? => checkValidOptObjId pred tid?
   | .worldsAfterPut _ vc => vc.any (fun (id, _, _) => checkValidObjId pred id)
+  | .collectDiscardPlayers _ _ _ chosen _ =>
+    chosen.any (fun (_, ids) => checkValidObjIds pred ids)
   | .afterDamagePermanentsLoop rem _ _ src? _ _ c =>
     checkValidObjIds pred rem || src?.any (eventObjAnyObjId pred) ||
       eventCauseAnyObjId c pred prospectivePred etbCostProspective?
@@ -18618,6 +18620,8 @@ private def remapProposalInterpCont (ro : ObjectId → ObjectId) (re : EffectId 
       (remapProposalCause ro re c)
   | .worldsCollectPlayers ev rest ch => .worldsCollectPlayers ev rest (ch.map ro)
   | .worldsAfterPut ev vc => .worldsAfterPut ev (vc.map (fun (id, p, nm) => (ro id, p, nm)))
+  | .collectDiscardPlayers cnt cur rest ch afterB =>
+    .collectDiscardPlayers cnt cur rest (ch.map (fun (p, ids) => (p, ids.map ro))) afterB
   | .afterMoveLoop rem dest verb mods c fi? =>
     .afterMoveLoop (rem.map ro) dest verb mods (remapProposalCause ro re c) fi?
   | .afterDamagePermanentsLoop rem amt nm src? opp idx c =>
