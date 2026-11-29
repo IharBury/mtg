@@ -2711,12 +2711,8 @@ def applyTurnEvent (g : Game) (e : TurnEvent) : Game :=
     else if phase == .postcombatMain && g.pendingExtraMainAfterCombat > 0 then
       { g with pendingExtraMainAfterCombat := g.pendingExtraMainAfterCombat - 1 }
     else g
-  | .stepBegan st active =>
-    let (seats, _) := g.currentSharedTurnState (some priorLimit)
-    let firstSeatUntap :=
-      seats.isEmpty || seats == #[active] || !g.areTeammates seats[0]! active
-    let g := { g with step := st, assignedCombatDamage := #[] }
-    if st == .untap && firstSeatUntap then g.clearSummoningSickFor active else g
+  | .stepBegan st _ =>
+    { g with step := st, assignedCombatDamage := #[] }
   | .stepEnded st =>
     if st == .combatDamage then { g with assignedCombatDamage := #[] } else g
   | .phaseEnded phase =>
@@ -14708,13 +14704,16 @@ def sbaPaused (g : Game) : Bool :=
   | .chooseReplacement .. | .chooseLegend .. => true
   | _ => false
 
-/-- True while simultaneous player departures or `PendingReplacement`
-continuations remain in flight and may still remove another play-from-exile
-permission or `mayCastExiledBySource` source before priority or a prompt. -/
+/-- True while an open prompt, simultaneous player departure, `afterRandom` step,
+suspended interpreter wait, or `PendingReplacement` continuation remains in
+flight and may still remove another play-from-exile permission or
+`mayCastExiledBySource` source before the transition completes. -/
 def hasPendingPfeWork (g : Game) : Bool :=
-  g.players.any (fun pl => pl.lost && !pl.leftTheGame) ||
+  g.pending != .none ||
+    g.players.any (fun pl => pl.lost && !pl.leftTheGame) ||
     g.continuations.any (fun f =>
-      f.pendingReplacement.isSome || !f.outerPendingReplacements.isEmpty)
+      f.pendingReplacement.isSome || !f.outerPendingReplacements.isEmpty ||
+      f.afterRandom != .none || f.interpWait?.isSome)
 
 /-- Flush `g.pendingPfeCheck` once outside any open batch and not paused on a
 CR 616.1 / legend-rule choice: for each tracked exiled card `oid` that is still

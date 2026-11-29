@@ -507,7 +507,7 @@ partial def receivePriority (g : Game) (p : PlayerId) (recheckSba := true) : Gam
     else if let .chooseReplacement .. := g.pending then
       chainOrKeepReplacement g p
     else if g.pending != .none then
-      let g := g.flushPendingPfeCheck (keepStillPlayable := false)
+      let g := g.flushPendingPfeCheck (keepStillPlayable := g.hasPendingPfeWork)
       if hadEntryPending then g else savePendingP g p
     else
       let g := if recheckSba then g.checkSBA else g
@@ -519,13 +519,13 @@ partial def receivePriority (g : Game) (p : PlayerId) (recheckSba := true) : Gam
       else if let .chooseReplacement .. := g.pending then
         chainOrKeepReplacement g p
       else if g.pending != .none then
-        savePendingP (g.flushPendingPfeCheck (keepStillPlayable := false)) p
+        savePendingP (g.flushPendingPfeCheck (keepStillPlayable := g.hasPendingPfeWork)) p
       else
         match g.nextTriggerStackingPlayer? with
         | none =>
           if g.waitingTriggers.isEmpty then
             if recheckSba then
-              let g := g.flushPendingPfeCheck (keepStillPlayable := false)
+              let g := g.flushPendingPfeCheck (keepStillPlayable := g.hasPendingPfeWork)
               if g.pendingPriority.isSome then
                 g.changes #[.priority p, .consecutivePasses 0, .pendingPriority none]
               else

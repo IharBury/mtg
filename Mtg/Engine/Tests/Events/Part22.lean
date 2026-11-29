@@ -438,9 +438,10 @@ section Phase56Item2EventAlignment
     countBearExpLogs gAmbSingle1 == 1 &&
     countBearExpLogs gAmbSingle2 == 3
 
-  -- 2a(iii). While paused on `.chooseReplacement` with `mayCastExiledBySource` still live,
-  --          `pendingPfeCheck` retains `outExId` across `flushPendingPfeCheck (keepStillPlayable := true)`
-  --          and emits no premature log until `outMayCastId` leaves:
+  -- 2a(iii). While paused on `.chooseReplacement` or an open prompt with queued work and
+  --          `mayCastExiledBySource` still live, `pendingPfeCheck` retains `outExId` across
+  --          `flushPendingPfeCheck`, `finishAndGrantPriority`, `finishResolutionChoice`, and
+  --          `receivePriority`, emitting the expiry log ONCE when the queued work removes `outMayCastId`:
   let gOutPlaceBase := insertObject (addPermanent g4 mayCastFromExileDef p0 p0) bear p0 .exile
   let outMayCastId := (gOutPlaceBase.permanentsOf p0).back!.id
   let outExId := (gOutPlaceBase.objects.filter (·.zone == .exile)).back!.id
@@ -458,10 +459,29 @@ section Phase56Item2EventAlignment
       .pending (.chooseReplacement p0 #[])
     ]).expireEffectById outEid (cause := some testCause)
   let gOutPlaceDef := gOutPlacePaused.flushPendingPfeCheck (keepStillPlayable := true)
+  let gPromptPfe0 :=
+    (gOutPlace1.changes #[
+      .pushContinuationFrame {
+        pendingReplacement := some (.sacrificePermanentsLoop #[(p0, outMayCastId)] none (some testCause))
+      },
+      .pending (.mayPayGeneric p0 1)
+    ]).expireEffectById outEid (cause := some testCause)
+  let gPromptPfeFgp := gPromptPfe0.finishAndGrantPriority p0
+  let gPromptPfeFrc := gPromptPfe0.finishResolutionChoice
+  let gPromptPfeRecv := gPromptPfe0.receivePriority p0
+  let gPromptPfeDone := mustApply gPromptPfeFgp p0 .decline
   let outerPlaceOk :=
     countBearExpLogs gOutPlaceDef == 0 &&
     gOutPlaceDef.pendingPfeCheck.contains outExId &&
-    gOutPlaceDef.outerPendingReplacements.size == 2
+    gOutPlaceDef.outerPendingReplacements.size == 2 &&
+    countBearExpLogs gPromptPfeFgp == 0 &&
+    gPromptPfeFgp.pendingPfeCheck.contains outExId &&
+    countBearExpLogs gPromptPfeFrc == 0 &&
+    gPromptPfeFrc.pendingPfeCheck.contains outExId &&
+    countBearExpLogs gPromptPfeRecv == 0 &&
+    gPromptPfeRecv.pendingPfeCheck.contains outExId &&
+    countBearExpLogs gPromptPfeDone == 1 &&
+    gPromptPfeDone.pendingPfeCheck.isEmpty
 
   -- 2b(i)–(ii). Simultaneous `sacrificePermanentsLoop` & `chooseLegend` `.playFromExile` deferral
   --             when a `.playFromExile` source moves BEFORE a `mayCastExiledBySource` permanent in the same batch:

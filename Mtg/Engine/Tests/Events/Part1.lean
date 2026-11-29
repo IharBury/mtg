@@ -2303,15 +2303,21 @@ a creature whose controller changes mid-turn without haste becomes summoning-sic
     !gRedundant.hasSummoningSickness (gRedundant.object! hOpp.id) &&
     gRedundantExp.controllerOf (gRedundantExp.object! hOpp.id) == some me &&
     !gRedundantExp.hasSummoningSickness (gRedundantExp.object! hOpp.id)
-  -- 2. Scoped `.creaturesControlledBy opp -> .control me` effect
+  -- 2. Scoped `.creaturesControlledBy opp -> .control me` effect & `.untilNextTurnOf` return through untap (CR 302.6)
   let gScoped :=
     g0.createEffect (.layered (.creaturesControlledBy opp) (.control me) .indefinite)
   let gScopedNext := gScoped.startNextTurn.startNextTurn
+  let gUntilNextReturn :=
+    (g0.createEffect (.layered (.objects #[bMe.id]) (.control opp) (.untilNextTurnOf me))).startNextTurnAndBegin.startNextTurnAndBegin
   let scopedOk :=
     gScoped.controllerOf (gScoped.object! hOpp.id) == some me &&
     gScoped.hasSummoningSickness (gScoped.object! hOpp.id) &&
     gScopedNext.controllerOf (gScopedNext.object! hOpp.id) == some me &&
-    !gScopedNext.hasSummoningSickness (gScopedNext.object! hOpp.id)
+    !gScopedNext.hasSummoningSickness (gScopedNext.object! hOpp.id) &&
+    gUntilNextReturn.step == .upkeep &&
+    gUntilNextReturn.controllerOf (gUntilNextReturn.object! bMe.id) == some me &&
+    (gUntilNextReturn.object! bMe.id).status.summoningSick &&
+    gUntilNextReturn.hasSummoningSickness (gUntilNextReturn.object! bMe.id)
   -- 3. Treasure token & flickered land animated on the same turn
   let gTr := g0.createTreasureTokens me 1
   let tr := (gTr.battlefield.filter (·.name == "Treasure"))[0]!

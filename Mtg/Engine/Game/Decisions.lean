@@ -6903,7 +6903,7 @@ partial def finishAndGrantPriority (g : Game)
     if entryExplicitGrant || drainedSetPendingPrio || hadEntryPending || g.pendingPriority == some target then g
     else g.change (.pendingPriority (some target))
   else if g.pending != .none || g.afterRandom != .none || alreadyGrants then
-    let g := g.flushPendingPfeCheck (keepStillPlayable := false)
+    let g := g.flushPendingPfeCheck (keepStillPlayable := g.hasPendingPfeWork)
     let target := g.priorityInstead p
     let openedPrompt := g.pending != .none || g.afterRandom != .none
     let hasExplicitPostGrant :=
@@ -7002,7 +7002,7 @@ partial def finishResolutionChoice (g : Game)
       if g.anyContinuationSettlesControlFlow then g
       else g.chainPendingReplacement .finishResolutionChoice
     else if g.pending != .none || g.afterRandom != .none then
-      g.flushPendingPfeCheck (keepStillPlayable := false)
+      g.flushPendingPfeCheck (keepStillPlayable := g.hasPendingPfeWork)
     else
       let g := g.popEmptyContinuationFrames
       if g.proposedSpell.any (fun prop =>
@@ -7336,7 +7336,7 @@ partial def concedePlayersLoop (g : Game) (remaining : Array PlayerId)
             | some popped => (g.change .popOuterPendingReplacement).chainPendingReplacement popped
             | none => g
           else g
-      if g.pending != .none then return g.flushPendingPfeCheck (keepStillPlayable := false)
+      if g.pending != .none then return g.flushPendingPfeCheck (keepStillPlayable := g.hasPendingPfeWork)
       else
         g := g.popEmptyContinuationFrames
         let runSba :=
