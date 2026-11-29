@@ -1510,8 +1510,6 @@ def activateManaAbility (g : Game) (p : PlayerId) (id : ObjectId) (idx : Nat)
   if !g.canPayLife p d.payLife then
     throw s!"{pl.name} cannot pay {d.payLife} life"
   let preTasks := g.tasks
-  let preEvIdx := g.events.size
-  let base := g.tasks.size
   let prevPending := g.pending
   let isMountain := o.isOnBattlefield && g.hasSubtype o .mountain && d.tap && !mana.isEmpty
   let needsManaCkpt :=
@@ -1519,11 +1517,6 @@ def activateManaAbility (g : Game) (p : PlayerId) (id : ObjectId) (idx : Nat)
       d.removeIndestructibleCounter || d.removeAnyNumberPlusOne ||
       d.putStunCounterOnSource || !crewIds.isEmpty || !exileSymIds.isEmpty
   let hadOuterCkpt := g.hasProposalScope
-  let mut g := g
-  if needsManaCkpt then
-    g := g.pushProposalScope p (.manaAbility prevPending)
-  if hadOuterCkpt then
-    g := g.change (.beginProposalAction (.manaAbility (some id)))
   let prevTaskBase := g.taskInsertBase
   let runBody (g : Game) : Except String Game := do
     let mut g := g
@@ -1611,9 +1604,15 @@ def activateManaAbility (g : Game) (p : PlayerId) (id : ObjectId) (idx : Nat)
     if cleanSyncAbort then
       throw s!"{oname}'s ability has a cost that can't be paid"
     return gAfter
-  let g1 ← runBody { g with taskInsertBase := some g.tasks.size }
-  g := { g1 with taskInsertBase := prevTaskBase.map (fun b => Game.adjustStopDepth preTasks g1.events preEvIdx b (shiftAtZeroDriver := true)) }
-  let stop := Game.adjustStopDepth preTasks g.events preEvIdx base
+  let (g, stop, _) ← g.withProtectedTaskPrefixM fun g => do
+    let mut g := g
+    if needsManaCkpt then
+      g := g.pushProposalScope p (.manaAbility prevPending)
+    if hadOuterCkpt then
+      g := g.change (.beginProposalAction (.manaAbility (some id)))
+    let g1 ← runBody { g with taskInsertBase := some g.tasks.size }
+    let g2 := { g1 with taskInsertBase := prevTaskBase.map (Game.remapTaskInsertBase preTasks g1.tasks) }
+    return (g2, ())
   if !g.over && g.pending == .none && g.afterRandom == .none && !g.sbaPaused then
     return g.runUntilIdleOrPromptFwd stop
   else

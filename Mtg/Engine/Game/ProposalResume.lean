@@ -303,10 +303,9 @@ def reverseProposedSpell? (g : Game) (resumeContinuation : Bool := false)
     (suppressPriorityGrant := suppressPriorityGrant)
   if !shouldDrain then
     return g
-  else if suppressPriorityGrant then
-    return g.runUntilIdleOrPromptFwd 0
   else
-    return (g.ensureControlOwner g.activePlayer).runUntilIdleOrPromptFwd 0
+    let g := if suppressPriorityGrant then g else g.ensureControlOwner g.activePlayer
+    return g.runUntilIdleOrPromptFwd g.activeStopDepth
 
 /-- Non-monadic wrapper around `reverseProposedSpell?`. -/
 @[export mtg_game_reverse_proposed_spell]
@@ -327,7 +326,7 @@ onto the stack without opening a new `Pending`. -/
 @[export mtg_game_resume_after_become_cast]
 def resumeAfterBecomeCast (g : Game) : Game :=
   if g.pending == .none && g.afterRandom == .none && !g.over then
-    g.runUntilIdleOrPromptFwd 0
+    g.runUntilIdleOrPromptFwd g.activeStopDepth
   else g
 
 /-- Ask `prop.caster` to choose what pays the first of `picks` (reversing under

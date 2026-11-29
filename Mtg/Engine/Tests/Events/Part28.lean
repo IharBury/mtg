@@ -1501,23 +1501,86 @@ section Phase5StopDepthRegression
     !gTurn1.log.contains "outer-B" &&
     !gTurn1.log.contains "outer-A"
 
-  -- 4. Direct `Game.adjustStopDepth` shift semantics across `.insertTask`,
-  --    `.clearProposalScope`, and `.setTasks`:
-  let gShiftIns := gAB.change (.insertTask 0 (.driver .finishResolution))
-  let gShiftAt := gAB.change (.insertTask 2 (.work (.logMessage "above-stop")))
+  -- 4. Direct live `Game.taskStopDepths` / `withProtectedTaskPrefix` / `pushStopDepth`
+  --    semantics across `.insertTask`, `.clearProposalScope`, and nested clamping:
+  let (gShiftIns, stopIns, _) := gAB.withProtectedTaskPrefix fun g =>
+    (g.change (.insertTask 0 (.driver .finishResolution)), ())
+  let (gShiftAt, stopAt, _) := gAB.withProtectedTaskPrefix fun g =>
+    (g.change (.insertTask 2 (.work (.logMessage "above-stop"))), ())
   let gShiftScope0 := (gAB.pushProposalScope p0 (.spell false)).pushTask (.work (.logMessage "top"))
-  let gShiftScope1 := gShiftScope0.change .clearProposalScope
-  let adjustDirectOk :=
-    Game.adjustStopDepth gAB.tasks gShiftIns.events gAB.events.size 2 == 3 &&
-    Game.adjustStopDepth gAB.tasks gShiftAt.events gAB.events.size 2 == 2 &&
-    Game.adjustStopDepth gShiftScope0.tasks gShiftScope1.events gShiftScope0.events.size 3 == 2 &&
-    Game.adjustStopDepth gShiftScope0.tasks gShiftScope1.events gShiftScope0.events.size 2 == 2
+  let (gShiftScope1, stopScopeBelow, _) :=
+    let g1 := (gShiftScope0.pushStopDepth 3).change .clearProposalScope
+    (g1.popStopDepth, g1.activeStopDepth, ())
+  let (gShiftScope2, stopScopeAt, _) :=
+    let g1 := (gShiftScope0.pushStopDepth 2).change .clearProposalScope
+    (g1.popStopDepth, g1.activeStopDepth, ())
+  let clampStop := ((gAB.pushStopDepth 2).pushStopDepth 0).activeStopDepth
+  let liveStopDepthOk :=
+    stopIns == 3 && gShiftIns.taskStopDepths.isEmpty &&
+    stopAt == 2 && gShiftAt.taskStopDepths.isEmpty &&
+    stopScopeBelow == 2 && gShiftScope1.taskStopDepths.isEmpty &&
+    stopScopeAt == 2 && gShiftScope2.taskStopDepths.isEmpty &&
+    clampStop == 2
+
+  -- 5. Proposal reversal inside nested `runUntilIdleOrPrompt 2` across checkpoint event
+  --    truncation (`g.events.size < preStepEvIdx`):
+  --    (a) `shouldDrain == true` via `.finishBecomeCast` whose spell left the stack:
+  --        `reverseProposedSpell?` must drain only to `activeStopDepth` (shifted `2 -> 3`
+  --        by `ensureControlOwner`) and leave `[receivePriority, A, B]` intact;
+  --    (b) `shouldDrain == false` with a pre-proposal open prompt (`Pending.chooseX`):
+  --        checkpoint truncation + `ensureControlOwner` still shifts `activeStopDepth`
+  --        from `2` to `3` so clearing the prompt and resuming never pops `B`.
+  let gPropBase := insertObject gAB bear p0 (.hand p0)
+  let propBearObj := gPropBase.object! (gPropBase.player p0).hand.back!
+  let missingProp : ProposedSpell := {
+    caster := p0
+    cost := ManaCost.ofGeneric 2
+    spellId := ⟨99999⟩
+    original := propBearObj
+  }
+  let gRevDrain0 :=
+    ((((gPropBase.pushProposalScope p0 (.spell false)).change (.proposedSpell (some missingProp))).logMsg
+      "speculative-1").logMsg "speculative-2").pushTask (.work (.finishBecomeCast p0 ⟨99999⟩ true))
+  let gRevDrain := gRevDrain0.runUntilIdleOrPrompt 2
+  let gRevOpenBase := gPropBase.change (.pending (.chooseX p0))
+  let gRevOpen0 :=
+    ((((gRevOpenBase.pushProposalScope p0 (.spell false)).changes
+      #[.pending .none, .proposedSpell (some missingProp)]).logMsg
+      "speculative-open-1").logMsg "speculative-open-2")
+  let gRevOpenMid := (gRevOpen0.pushStopDepth 2).reverseProposedSpell (resumeContinuation := true)
+  let revOpenMidStop := gRevOpenMid.activeStopDepth
+  let gRevOpenResumed :=
+    ((gRevOpenMid.change (.pending .none)).runUntilIdleOrPrompt gRevOpenMid.activeStopDepth).popStopDepth
+  let gRevOpenViaLoop :=
+    (gRevOpen0.pushTask (.work (.finishBecomeCast p0 ⟨99999⟩ true))).runUntilIdleOrPrompt 2
+  let revTruncAndNestedDrainOk :=
+    gRevDrain.events.size < gRevDrain0.events.size &&
+    gRevDrain.proposedSpell.isNone &&
+    gRevDrain.pending == .none &&
+    gRevDrain.tasks == expectedAB &&
+    gRevDrain.taskStopDepths.isEmpty &&
+    !gRevDrain.log.contains "outer-B" &&
+    !gRevDrain.log.contains "outer-A" &&
+    gRevOpenMid.events.size < gRevOpen0.events.size &&
+    gRevOpenMid.pending == .chooseX p0 &&
+    revOpenMidStop == 3 &&
+    gRevOpenResumed.tasks == expectedAB &&
+    gRevOpenResumed.taskStopDepths.isEmpty &&
+    !gRevOpenResumed.log.contains "outer-B" &&
+    !gRevOpenResumed.log.contains "outer-A" &&
+    gRevOpenViaLoop.pending == .chooseX p0 &&
+    gRevOpenViaLoop.tasks == expectedAB &&
+    gRevOpenViaLoop.taskStopDepths.isEmpty &&
+    !gRevOpenViaLoop.log.contains "outer-B"
 
   mustHold "p5_postCastNoPop" postCastNoPopOk &&
   mustHold "p5_midInsertNoPop" midInsertNoPopOk &&
   mustHold "p5_turnStop" turnStopOk &&
-  mustHold "p5_adjustDirect" adjustDirectOk &&
-  mustHold "p5.replay" (replayOk #[gPostCast, gPostLoy, gFaceUp, gMidInsert, gTurn1])
+  mustHold "p5_liveStopDepth" liveStopDepthOk &&
+  mustHold "p5_revTruncAndNestedDrain" revTruncAndNestedDrainOk &&
+  mustHold "p5.replay"
+    (replayOk #[gPostCast, gPostLoy, gFaceUp, gMidInsert, gTurn1,
+      gRevDrain, gRevOpenResumed, gRevOpenViaLoop])
 
 end Phase5StopDepthRegression
 

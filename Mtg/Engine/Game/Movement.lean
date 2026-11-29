@@ -1302,6 +1302,7 @@ def probeAfterSneakReturn (g : Game) (caster : PlayerId) (spellId : ObjectId)
           continuations := #[]
           tasks := #[]
           taskInsertBase := none
+          taskStopDepths := #[]
           currentBatch := none
           queuedLinkedExile := #[] }
       let cause := some (EventCause.costPayment .returnToHand caster (some spellId))

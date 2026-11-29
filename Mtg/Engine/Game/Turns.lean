@@ -1110,11 +1110,8 @@ def stepTurnMachine (g : Game) (st : TurnMachineState) : Game :=
 /-- Step `st` synchronously inside a fresh task scope and drive the trampoline
 until idle, a prompt opens, or `g.tasks` returns to its prior depth. -/
 def runTurnStep (g : Game) (st : TurnMachineState) : Game :=
-  let preTasks := g.tasks
-  let preEvIdx := g.events.size
-  let base := g.tasks.size
-  let (g1, _) := g.withFreshTaskScope fun g => (g.stepTurnMachine st, ())
-  let stop := Game.adjustStopDepth preTasks g1.events preEvIdx base
+  let (g1, stop, _) := g.withProtectedTaskPrefix fun g =>
+    g.withFreshTaskScope fun g => (g.stepTurnMachine st, ())
   g1.runUntilIdleOrPromptFwd stop
 
 /-- Begin the active player's turn (CR 500.4 / 502). -/

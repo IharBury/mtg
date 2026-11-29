@@ -50,12 +50,8 @@ def playLand (g : Game) (p : PlayerId) (id : ObjectId) : Except String Game := d
     throw s!"{g.name card} is not a land"
   if !g.mayPlayLand p card then
     throw (g.playLandZoneError p card)
-  let preTasks := g.tasks
-  let preEvIdx := g.events.size
-  let base := g.tasks.size
-  let g := g.withPushedTask (.driver (.receivePriority p)) fun g =>
-    g.finishPlayLand p id
-  let stop := Game.adjustStopDepth preTasks g.events preEvIdx base
+  let (g, stop, _) := g.withProtectedTaskPrefix fun g =>
+    (g.withPushedTask (.driver (.receivePriority p)) fun g => g.finishPlayLand p id, ())
   return g.runUntilIdleOrPromptFwd stop
 
 def manaSources (g : Game) (p : PlayerId) : Array (GameObject × Array ManaType) :=

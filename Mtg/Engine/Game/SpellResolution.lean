@@ -275,13 +275,10 @@ def resolveTop (g : Game) : Game :=
   if g.stack.isEmpty then g
   else
     let runWithResolutionFrame (g : Game) (frame : ContinuationFrame) (body : Game → Game) : Game :=
-      let preTasks := g.tasks
-      let preEvIdx := g.events.size
-      let base := g.tasks.size
-      let g := g.change (.pushContinuationFrame frame)
-      let g := g.pushTask (.driver .finishResolution)
-      let (g, _) := g.withFreshTaskScope fun g => (body g, ())
-      let stop := Game.adjustStopDepth preTasks g.events preEvIdx base
+      let (g, stop, _) := g.withProtectedTaskPrefix fun g =>
+        let g := g.change (.pushContinuationFrame frame)
+        let g := g.pushTask (.driver .finishResolution)
+        g.withFreshTaskScope fun g => (body g, ())
       g.runUntilIdleOrPromptFwd stop
     let entry := g.stack.back!
     match g.findObject? entry.objectId with

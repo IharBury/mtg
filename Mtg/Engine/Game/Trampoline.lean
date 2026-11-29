@@ -28,97 +28,67 @@ def stepTaskFrame (g : Game) (frame : TaskFrame) : Game :=
     | .afterWard => g.stepAfterWard
     | .concedeTail st => g.stepConcedeTail st
 
-/-- Step `Game.tasks` until the game ends, a player/random prompt opens, a
-delimited `.proposalScope` boundary is reached, or `g.tasks.size ≤ stopDepth`.
-Saves and restores `Game.taskInsertBase` so nested local drains never clobber an
-enclosing scope, propagates newly departed players to lower waiting frames, and
-flushes `pendingPfeCheck` at the top-level exit boundary. -/
-@[export mtg_game_run_until_idle_or_prompt]
-partial def runUntilIdleOrPrompt (g : Game) (stopDepth : Nat := 0) : Game :=
-  let prevBase := g.taskInsertBase
-  let g := Id.run do
-    let mut g := { g with taskInsertBase := none }
-    let mut stop := min stopDepth g.tasks.size
-    let mut fuel : Nat := 100000
-    let mut finished := false
-    while fuel > 0 do
-      fuel := fuel - 1
-      if g.over then
-        match g.tasks.back? with
-        | some (.work (.continueCheckpointReplay st)) =>
-          if g.tasks.size > stop && g.pending == .none && g.afterRandom == .none then
-            g := g.change .popTask
-            let preStepTasks := g.tasks
-            let preStepEvIdx := g.events.size
-            let (g1, _) := g.withFreshTaskScope fun g =>
-              (g.stepWorkStep (.continueCheckpointReplay st), ())
-            g := g1
-            if stop > 0 then
-              stop := Game.adjustStopDepth preStepTasks g.events preStepEvIdx stop
-          else
-            finished := true
-            break
-        | _ =>
-          if !g.suppressInteractiveReplay &&
-              g.proposedSpell.any (fun prop =>
-                !g.stillInGame prop.caster || (g.findObject? prop.spellId).isNone) then
-            g := (if g.pending == .none then g else g.change (.pending .none)).reverseProposedSpell
-              (resumeContinuation := true) (alwaysGrantPriority := true)
-          if stop == 0 && !g.suppressInteractiveReplay &&
-              (!g.continuations.isEmpty || !g.tasks.isEmpty) then
-            g := g.completeActiveResolutions
-          finished := true
-          break
-      if g.pending != .none || g.afterRandom != .none || g.tasks.size ≤ stop then
-        finished := true
-        break
-      match g.tasks.back? with
-      | none =>
-        finished := true
-        break
-      | some (.proposalScope ..) =>
-        finished := true
-        break
-      | some frame =>
-        let gBefore := g
-        g := g.popEmptyTopContinuationFrames.change .popTask
-        let preStepTasks := g.tasks
-        let preStepEvIdx := g.events.size
-        let (g1, _) := g.withFreshTaskScope fun g => (g.stepTaskFrame frame, ())
-        g := g1
-        if stop > 0 then
-          stop := Game.adjustStopDepth preStepTasks g.events preStepEvIdx stop
-        let newlyDeparted :=
-          g.players.foldl (fun acc pl =>
-            if pl.leftTheGame && !(gBefore.player pl.id).leftTheGame && !acc.contains pl.id then
-              acc.push pl.id
-            else acc) #[]
-        if !newlyDeparted.isEmpty then
-          g := g.appendDepartedManyToTasks newlyDeparted
-    if !finished then
-      let stillRunnable : Bool :=
-        if g.over then
-          match g.tasks.back? with
-          | some (.work (.continueCheckpointReplay _)) =>
-            g.tasks.size > stop && g.pending == .none && g.afterRandom == .none
-          | _ => false
-        else
-          g.pending == .none && g.afterRandom == .none && g.tasks.size > stop &&
-            !(g.tasks.back?.any TaskFrame.isProposalScope)
-      if stillRunnable then
-        panic! s!"Trampoline.runUntilIdleOrPrompt: exhausted step budget with {g.tasks.size} task(s) remaining (stopDepth={stop})"
-      else if g.over then
+/-- Tail-recursive core trampoline loop: steps `Game.tasks` in LIFO order until
+the game ends (after finishing any pending checkpoint replay), a player/random
+prompt opens, a delimited `.proposalScope` boundary is reached, or
+`g.tasks.size ≤ g.activeStopDepth`. Compiles to a constant-space loop with no
+artificial step cap. -/
+private partial def runTrampolineLoop (g : Game) : Game :=
+  let stop := g.activeStopDepth
+  if g.over then
+    match g.tasks.back? with
+    | some (.work (.continueCheckpointReplay st)) =>
+      if g.tasks.size > stop && g.pending == .none && g.afterRandom == .none then
+        let g := g.change .popTask
+        let (g, _) := g.withFreshTaskScope fun g =>
+          (g.stepWorkStep (.continueCheckpointReplay st), ())
+        runTrampolineLoop g
+      else g
+    | _ =>
+      let g :=
         if !g.suppressInteractiveReplay &&
             g.proposedSpell.any (fun prop =>
               !g.stillInGame prop.caster || (g.findObject? prop.spellId).isNone) then
-          g := (if g.pending == .none then g else g.change (.pending .none)).reverseProposedSpell
+          (if g.pending == .none then g else g.change (.pending .none)).reverseProposedSpell
             (resumeContinuation := true) (alwaysGrantPriority := true)
-        if stop == 0 && !g.suppressInteractiveReplay &&
-            (!g.continuations.isEmpty || !g.tasks.isEmpty) then
-          g := g.completeActiveResolutions
-    return g
-  let g := { g with taskInsertBase := prevBase.map (min · g.tasks.size) }
-  if stopDepth != 0 || g.suppressInteractiveReplay then g
+        else g
+      if g.activeStopDepth == 0 && !g.suppressInteractiveReplay &&
+          (!g.continuations.isEmpty || !g.tasks.isEmpty) then
+        g.completeActiveResolutions
+      else g
+  else if g.pending != .none || g.afterRandom != .none || g.tasks.size ≤ stop then
+    g
+  else
+    match g.tasks.back? with
+    | none | some (.proposalScope ..) => g
+    | some frame =>
+      let gBefore := g
+      let g := g.popEmptyTopContinuationFrames.change .popTask
+      let (g, _) := g.withFreshTaskScope fun g => (g.stepTaskFrame frame, ())
+      let newlyDeparted :=
+        g.players.foldl (fun acc pl =>
+          if pl.leftTheGame && !(gBefore.player pl.id).leftTheGame && !acc.contains pl.id then
+            acc.push pl.id
+          else acc) #[]
+      let g := if newlyDeparted.isEmpty then g else g.appendDepartedManyToTasks newlyDeparted
+      runTrampolineLoop g
+
+/-- Step `Game.tasks` until the game ends, a player/random prompt opens, a
+delimited `.proposalScope` boundary is reached, or `g.tasks.size ≤ g.activeStopDepth`.
+Tracks `stopDepth` live on `Game.taskStopDepths` (clamped at or above any
+enclosing stop depth), saves and restores `Game.taskInsertBase`, propagates
+newly departed players to lower waiting frames, and flushes `pendingPfeCheck` at
+the top-level exit boundary. -/
+@[export mtg_game_run_until_idle_or_prompt]
+partial def runUntilIdleOrPrompt (g : Game) (stopDepth : Nat := 0) : Game :=
+  let prevBase := g.taskInsertBase
+  let preTasks := g.tasks
+  let g := ({ g with taskInsertBase := none }).pushStopDepth stopDepth
+  let g := runTrampolineLoop g
+  let finalStop := g.activeStopDepth
+  let g := g.popStopDepth
+  let g := { g with taskInsertBase := prevBase.map (Game.remapTaskInsertBase preTasks g.tasks) }
+  if finalStop != 0 || g.suppressInteractiveReplay then g
   else
     let g :=
       if !g.over && g.pending == .none && g.afterRandom == .none then
