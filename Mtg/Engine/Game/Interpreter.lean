@@ -1,5 +1,6 @@
 import Mtg.Engine.Game.CastExtras
 import Mtg.Engine.Game.ModeledTriggers
+import Mtg.Engine.Game.Phasing
 
 /-!
 # Unified `Instruction` Interpreter & `stepEnv` (CR 608 / 614.6 / 616.1)

@@ -23,8 +23,7 @@ structure Player where
   /-- Cards drawn as the game begins (CR 103.5); normally seven. -/
   startingHandSize : Nat := 7
   manaPool : ManaPool := {}
-  poison : Nat := 0
-  /-- Non-poison counters on this player (CR 122.1). -/
+  /-- Counters on this player, including poison counters (CR 122.1 / 122.1f). -/
   counters : Array (CounterKind × Nat) := #[]
   lost : Bool := false
   /-- CR 800.4a has already been performed for this player. -/
@@ -65,12 +64,18 @@ namespace Player
 
 /-- Number of counters of `kind` on `pl` (CR 122.1). -/
 def counterCount (pl : Player) (kind : CounterKind) : Nat :=
-  match kind with
-  | .poison => pl.poison
-  | _ =>
-    match pl.counters.find? (·.1 == kind) with
-    | some (_, n) => n
-    | none => 0
+  match pl.counters.find? (·.1 == kind) with
+  | some (_, n) => n
+  | none => 0
+
+/-- Number of poison counters on `pl` (CR 122.1f). -/
+@[inline] def poison (pl : Player) : Nat :=
+  pl.counterCount .poison
+
+/-- Set the count of `kind` counters on `pl` (dropping zero entries, CR 122.1). -/
+def setCounter (pl : Player) (kind : CounterKind) (count : Nat) : Player :=
+  let without := pl.counters.filter (·.1 != kind)
+  { pl with counters := if count == 0 then without else without.push (kind, count) }
 
 end Player
 

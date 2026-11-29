@@ -487,7 +487,7 @@ section Phase51Item2EventAlignment
   let gBtCopyDone := gBtCopy1.beginTurn
   let btCopyLogs := gBtCopyDone.log.extract preBtCopyLog gBtCopyDone.log.size
 
-  -- Co-departing permanents via `coDepartingIdsExport` (`coDepartingIdsFwd`) in `Movement.move`
+  -- Co-departing permanents via direct `Expiry.coDepartingIds` in `Movement.move`
   -- and `Attachments.ceaseToExist` (phased-in CR 800.4c exile vs phased-out CR 702.26b preservation),
   -- plus phased-out battlefield-seed CR 800.4c exile in `playerLeavesGameCore` (`includePhasedOut := true`):
   let anchorMoveDef : CardDef := { name := "P51i2 MoveAnchor", types := #[.artifact] }
@@ -565,15 +565,14 @@ section Phase51Item2EventAlignment
       (coDepsForP2.contains cmdBfId &&
        coDepsForP2.contains depHostId &&
        coDepsForP2.contains tokEq.id &&
-       (gLiveMoveSetup.coDepartingIdsExport #[moveAnchorId]).contains phDepId &&
-       (gLiveCeaseSetup.coDepartingIdsExport #[ceaseEmbId]).contains phDepId &&
+       (gLiveMoveSetup.coDepartingIds #[moveAnchorId]).contains phDepId &&
+       (gLiveCeaseSetup.coDepartingIds #[ceaseEmbId]).contains phDepId &&
        (gLiveAfterMove.followMovedToZone? phDepId (· == .exile)).isSome &&
        (gLiveAfterCease.followMovedToZone? phDepId (· == .exile)).isSome &&
        !liveMoveLogs.any (·.contains "is no longer a copy of") &&
        !liveCeaseLogs.any (·.contains "is no longer a copy of") &&
        !liveCeaseLogs.any (·.contains "returns to") &&
-       gPhMoveSetup.coDepartingIdsExport #[moveAnchorId] == gPhMoveSetup.coDepartingIds #[moveAnchorId] &&
-       !(gPhMoveSetup.coDepartingIdsExport #[moveAnchorId]).contains phDepId &&
+       !(gPhMoveSetup.coDepartingIds #[moveAnchorId]).contains phDepId &&
        (gPhAfterMove.object! phDepId).status.phasedOut &&
        phMoveLogs.any (· == s!"{bear.name} is no longer a copy of {copy1Def.name}") &&
        (gPhLeaveSetup.coDepartingIds #[moveAnchorId] (departingPlayer? := some p2) (includePhasedOut := true)).contains phDepId &&

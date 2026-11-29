@@ -217,7 +217,7 @@ section Phase39Item1EventAlignment
   let gSupAfterP1 :=
     (mustApply gSupReady p1 .concede).change
       (.pushContinuationFrame {
-        pendingReplacement := some (.continueCheckpointReplay #[] #[] #[] #[] #[] 0 true #[]) })
+        pendingReplacement := some (.continueCheckpointReplay { suppressInteractive := true }) })
   -- Reversing under `suppressInteractiveReplay == true` (while `!g.over`) suppresses `supRidA`/`supRidB` on `supBear`'s
   -- CR 610.3 return, clears `suppressInteractiveReplay` back to checkpoint's `false`, AND restores `supOuterPrompt` + `supOrigCont`!
   let gSupReversed := mustApply gSupAfterP1 p0 .pay
@@ -225,7 +225,7 @@ section Phase39Item1EventAlignment
   -- Queued `.runPostCastCleanup` continuation is also skipped when `g.suppressInteractiveReplay` holds (`!g.over`):
   let gSupCleanupQuiet :=
     (gSup0.change (.pushContinuationFrame {
-      pendingReplacement := some (.continueCheckpointReplay #[] #[] #[] #[] #[] 0 true #[])
+      pendingReplacement := some (.continueCheckpointReplay { suppressInteractive := true })
     })).resumePendingReplacement (.runPostCastCleanup (.cascadeBottom p0 supExCard.id #[]))
   let wasSuppressedSplitOk :=
     gSupAfterP1.suppressInteractiveReplay &&
@@ -393,8 +393,7 @@ section Phase39Item2EventAlignment
   let pauseBid : BatchId := ⟨gLegWithEff.nextBatchId⟩
   let pauseStartIdx := gLegWithEff.events.size
   let gInBatch0 :=
-    gLegWithEff.change (.pauseBatch pauseBid (some testCause)
-      gLegWithEff.objects gLegWithEff.players gLegWithEff.activeEffects gLegWithEff.pending gLegWithEff.stack)
+    gLegWithEff.change (.pauseBatch pauseBid (some testCause) (some pauseStartIdx) none)
   let gInBatchPrompt := gInBatch0.change (.pending (.chooseLegend p0 bear.name legIds))
   let validBeforeExpiry :=
     gInBatchPrompt.preBatchLegendSnapshotValid &&
@@ -1037,7 +1036,7 @@ section Phase40Item1EventAlignment
       (GameEvent.playerLeftGame gQCkpt.turnNumber p3 (cause := some (.gameRule .playerLeftGame)))
   let gQAfterQuietCont :=
     (gQReplayReady.change (.pushContinuationFrame {})).resumePendingReplacement
-      (.continueCheckpointReplay #[] #[] #[] #[] #[] 0 true #[])
+      (.continueCheckpointReplay { suppressInteractive := true })
   let (gQCast1, qAb) :=
     (gQCkpt.createEffect (.layered (.objects #[qCage.id]) (.control p0) .indefinite) (cause := some testCause)).putStackAbility
       qAltar p0 (abilityEffect := some (Effect.gainLife 1))
@@ -1048,13 +1047,13 @@ section Phase40Item1EventAlignment
   let gQCastSup :=
     ((mustApply (gQCast1.changes #[.proposedSpell (some qProp), .pending (.activateManaAbilities p0)]) p1 .concede).change
       (.pushContinuationFrame {
-        pendingReplacement := some (.continueCheckpointReplay #[] #[] #[] #[] #[] 0 true #[]) }))
+        pendingReplacement := some (.continueCheckpointReplay { suppressInteractive := true }) }))
   let gQCastRev := mustApply gQCastSup p0 .pay
   let qPropLeave : ProposedSpell := { qProp with cost := ManaCost.empty }
   let gQLeaveSup :=
     ((mustApply (gQCast1.changes #[.proposedSpell (some qPropLeave), .pending (.chooseX p0)]) p1 .concede).change
       (.pushContinuationFrame {
-        pendingReplacement := some (.continueCheckpointReplay #[] #[] #[] #[] #[] 0 true #[]) }))
+        pendingReplacement := some (.continueCheckpointReplay { suppressInteractive := true }) }))
   let gQLeaveRev := mustApply gQLeaveSup p3 .concede
   let gSimCtrl0 :=
     ((gQ0.createEffect (.layered (.objects #[qBear.id]) (.control p1) .indefinite) (cause := some testCause)).createEffect

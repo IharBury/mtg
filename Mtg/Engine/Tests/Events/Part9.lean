@@ -335,8 +335,9 @@ section Phase41Item1EventAlignment
   let splitBid : BatchId := ⟨gManaSeqBase.nextBatchId⟩
   let gRpSplit0 :=
     gManaSeqBase.changes #[
-      .pauseBatch splitBid (some testCause) gManaSeqBase.objects gManaSeqBase.players
-        gManaSeqBase.activeEffects .none gManaSeqBase.stack,
+      .pauseBatch splitBid (some testCause) none (some {
+        objects := gManaSeqBase.objects, players := gManaSeqBase.players,
+        effects := gManaSeqBase.activeEffects, pending := .none, stack := gManaSeqBase.stack }),
       .pushContinuationFrame {},
       .pushOuterPendingReplacement (.seq (.closeBatch splitBid gManaSeqBase.events.size) manaPostSac) ]
   let gRpSplitDone :=

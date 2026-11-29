@@ -74,13 +74,13 @@ def defaultLegendToKeep (g : Game) (ids : Array ObjectId) : ObjectId :=
 /-- Reconstruct the pre-batch board state when `o.id` already existed on the
 battlefield at the start of an enclosing simultaneous batch (CR 608.2c / 701.8b). -/
 private def preBatchDestroyCheck (g : Game) (o : GameObject) : Game × GameObject :=
-  if g.currentBatch.isSome && !g.openBatchObjects.isEmpty then
+  if g.currentBatch.isSome && !g.openBatch.objects.isEmpty then
     let preG : Game :=
       { g with
-        objects := g.openBatchObjects
-        players := g.openBatchPlayers
-        activeEffects := g.openBatchEffects
-        stack := g.openBatchStack }
+        objects := g.openBatch.objects
+        players := g.openBatch.players
+        activeEffects := g.openBatch.effects
+        stack := g.openBatch.stack }
     match preG.findObject? o.id with
     | some preO =>
       if preO.isOnBattlefield then (preG, preO) else (g, o)

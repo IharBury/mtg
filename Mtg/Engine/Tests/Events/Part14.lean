@@ -942,7 +942,7 @@ section Phase48Item3EventAlignment
         .pushContinuationFrame {},
         .pendingReplacement
           (some (.restorePausedBatch dummyBid 0 false (some (.costPayment .life p0 (some prospId)))
-            g4.objects g4.players g4.activeEffects .none g4.stack)),
+            { objects := g4.objects, players := g4.players, effects := g4.activeEffects, pending := .none, stack := g4.stack })),
         .pendingReplacement none,
         .popContinuationFrame ])).record
       (GameEvent.life g4.turnNumber p0 2 (gained := false)

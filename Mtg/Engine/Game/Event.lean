@@ -264,6 +264,11 @@ def EffectDuration.isTimedResolvingDuration : EffectDuration → Bool
   | .whileSourceOnBattlefield _ | .whileTapped _ | .whileSourceHasCounter _ _
   | .whileControlledBy _ _ | .whileInZone _ _ | .indefinite => false
 
+/-- Whether this duration ends in the cleanup step of the current turn (CR 514.2). -/
+@[inline] def EffectDuration.endsAtCleanup : EffectDuration → Bool
+  | .untilEndOfTurn => true
+  | _ => false
+
 /-- Closed-data scope of a layered continuous effect (CR 611.2c / 611.3). -/
 inductive ObjectScope where
   /-- Specific object(s) locked in when the effect was created (CR 611.2c). -/
@@ -663,9 +668,8 @@ inductive ContinuousEffectEvent where
   | expired (id : EffectId) (spec? : Option ContinuousEffectSpec := none)
 deriving Repr, Inhabited, BEq
 
-/-- Who or what receives or loses counters (CR 122.1). Players carry poison
-counters (`Player.poison`, CR 122.1f) as well as other counter kinds
-(`Player.counters`, CR 122.1). -/
+/-- Who or what receives or loses counters (CR 122.1). Players store all
+counters, including poison counters (CR 122.1f), in `Player.counters`. -/
 inductive CounterTarget where
   | object (o : EventObject)
   | player (p : PlayerId)
@@ -1460,7 +1464,109 @@ structure InterpState where
   stack : Array InterpCont := #[]
 deriving Repr, Inhabited, BEq
 
-mutual
+/-- Pre-batch game state snapshot shared across `CoreGameState` (`Game` /
+`ProposalCheckpoint`), `EngineChange.pauseBatch`, and
+`PendingReplacement.restorePausedBatch` for CR 603.10 look-back triggers.
+`startIdx?` records the `Game.events` index where the snapshot was captured so
+`EngineChange.pauseBatch` can reference that index without embedding board
+arrays in `Game.events`. -/
+structure OpenBatchSnapshot where
+  objects : Array GameObject := #[]
+  players : Array Player := #[]
+  effects : Array (EffectId × ContinuousEffectSpec) := #[]
+  pending : Pending := .none
+  stack : Array StackEntry := #[]
+  startIdx? : Option Nat := none
+deriving Inhabited, BEq
+
+/-- Non-`PendingReplacement` mutations to the top frame of `Game.continuations`
+that may be replayed inside a CR 734.1 kept checkpoint stream. -/
+inductive FrameFieldChange where
+  | pendingDrawAfterScry (v : Option (PlayerId × Nat))
+  | recentTokenIds (v : Array ObjectId)
+  | pendingFreeCopies (v : Option (PlayerId × Array ObjectId × Nat × Nat))
+  | pendingMayCastFromExile (v : Option (PlayerId × Array ObjectId × Nat))
+  | postCastCleanup (v : Option PostCastCleanup)
+  | surveilReturnMvAtMost (v : Option Nat)
+  | conniveSource (v : Option ObjectId)
+  | thirstDiscardsLeft (v : Nat)
+  | thirstDiscardType (v : CardType)
+  | pendingDiscardsLeft (v : Nat)
+  | discardCountPerPlayer (v : Nat)
+  | discardBatch (v : Option (BatchId × Nat))
+  | stagedAttackTokenBatches (v : Array ProposedTokenBatch)
+  | stashedCause (v : Option EventCause)
+  | resolvingSpell (v : Option ObjectId)
+  | resolvingAbility (v : Option ObjectId)
+  | resolvingDivision (v : Array Nat)
+  | resolvingSkippedSlots (v : Array Nat)
+  | afterRandom (v : AfterRandom)
+  | resolutionFinish (v : Option ResolutionFinish)
+  | pendingResolvedEvent (v : Option (EventObject × PlayerId × EventCause))
+  | stepEnv (v : Array (VarId × StepOutcome))
+  | bindStepOutcome (v : VarId) (o : StepOutcome)
+  | interpWait? (v : Option InterpState)
+deriving Inhabited, BEq
+
+/-- Non-scaffolding `EngineChange` subset that can survive CR 734.1
+kept-stream filtering (never containing `PendingReplacement` or
+`ContinuationFrame`, keeping `PendingReplacement`..`GameEvent` acyclic). -/
+inductive ReplayableEngineChange where
+  | player (p : PlayerId) (c : PlayerChange)
+  | addPlayer (pl : Player)
+  | materializeObject (obj : GameObject) (libraryPosition : Option LibraryPosition := none)
+      (isInitial : Bool := true)
+  | object (id : ObjectId) (c : ObjectChange)
+  | removeStackEntry (objectId : ObjectId)
+  | pushStack (e : StackEntry)
+  | popStack
+  | stackEntry (objectId : ObjectId) (c : StackEntryChange)
+  | continuation (c : FrameFieldChange)
+  | priority (v : PlayerId)
+  | pendingPriority (v : Option PlayerId)
+  | pendingBlockerAssignments (v : Array CreatureCombatAssignment)
+  | startingPlayer (v : PlayerId)
+  | nextEffectId (v : Nat)
+  | pregameRandom (v : PregameRandom)
+  | log (v : Array String)
+  | logMsg (msg : String)
+  | format (v : Format)
+  | brawl (v : Bool)
+  | consecutivePasses (v : Nat)
+  | cleanupGivesPriority (v : Bool)
+  | awaitingOpeningBegin (v : Bool)
+  | mulliganToDeclare (v : Array PlayerId)
+  | willMulligan (v : Array PlayerId)
+  | pushWillMulligan (p : PlayerId)
+  | mulliganToBottom (v : Array PlayerId)
+  | blockersQueue (v : Array PlayerId)
+  | queuePfeCheck (oid : ObjectId)
+  | clearPfeCheck (oids : Array ObjectId)
+  | logPlayFromExileExpired (oid : ObjectId) (name : String)
+  | castingFromTop (v : Bool)
+  | sbaChecked
+deriving Inhabited, BEq
+
+/-- A non-scaffolding `GameEvent` kept for CR 734.1–734.2 checkpoint replay.
+Defined independently of `PendingReplacement` so `PendingReplacement`..`GameEvent`
+is strictly acyclic. -/
+inductive CheckpointReplayEvent where
+  | rules (turn : Nat) (e : RulesEvent) (cause : EventCause) (batch : Option BatchId := none)
+  | engine (turn : Nat) (c : ReplayableEngineChange) (batch : Option BatchId := none)
+deriving Inhabited, BEq
+
+/-- Resumable state for a CR 734.1–734.2 kept-stream checkpoint replay paused
+on `Pending.chooseReplacement` or `Pending.chooseLegend`. -/
+structure CheckpointReplayState where
+  cursor : Nat := 0
+  fullKeptStream : Array (Bool × CheckpointReplayEvent) := #[]
+  revMap : Array (ObjectId × ObjectId) := #[]
+  liveObjMap : Array (ObjectId × ObjectId) := #[]
+  effRevMap : Array (EffectId × EffectId) := #[]
+  minPostCkptEffId : Nat := 0
+  suppressInteractive : Bool := false
+  keptOrigNextEffs : Array Nat := #[]
+deriving Inhabited, BEq
 
 /-- Continuation stored while waiting for a player to answer `Pending.chooseReplacement`
 when multiple replacement or prevention effects compete in the same CR 616.1a–e tier. -/
@@ -1584,9 +1690,7 @@ inductive PendingReplacement where
       (rewindProposal : Option Bool := none)
   | closeBatch (batchId : BatchId) (startIdx : Nat)
   | restorePausedBatch (batchId : BatchId) (startIdx : Nat) (wasDiscard : Bool)
-      (cause : Option EventCause) (objects : Array GameObject)
-      (players : Array Player) (effects : Array (EffectId × ContinuousEffectSpec))
-      (pending : Pending) (stack : Array StackEntry := #[])
+      (cause : Option EventCause) (snapshot : OpenBatchSnapshot)
       (closeIfOrphaned : Bool := true) (queuedLinkedExile : Array ObjectId := #[])
   | checkSBA
   | receivePriority (p : PlayerId)
@@ -1774,13 +1878,7 @@ inductive PendingReplacement where
       (departed : Array PlayerId := #[]) (rewindProposal : Option Bool := none)
   | afterWardResolved
   | runPostCastCleanup (cleanup : PostCastCleanup)
-  | continueCheckpointReplay (remainingStream fullKeptStream : Array (Bool × GameEvent))
-      (revMap : Array (ObjectId × ObjectId))
-      (liveObjMap : Array (ObjectId × ObjectId) := #[])
-      (effRevMap : Array (EffectId × EffectId) := #[])
-      (minPostCkptEffId : Nat := 0)
-      (suppressInteractive : Bool := false)
-      (keptOrigNextEffs : Array Nat := #[])
+  | continueCheckpointReplay (state : CheckpointReplayState)
   | phaseOutPermanentsLoop (remainingIds : Array ObjectId)
       (cause : Option EventCause := none)
       (preSnaps : Array (ObjectId × EventObject) := #[])
@@ -1795,7 +1893,7 @@ inductive PendingReplacement where
   /-- Resume the unified `Instruction` interpreter after a CR 616.1
   replacement choice completes (CR 608.2c / 614.6). -/
   | continueInterpreter (state : InterpState)
-deriving Inhabited
+deriving Inhabited, BEq
 
 /-- One frame of mid-resolution continuation state (CR 608.2). Grouping the
 active resolution registers plus `resolvingContext`, `resolvingSpell`,
@@ -1869,7 +1967,7 @@ structure ContinuationFrame where
   /-- Suspended unified `Instruction` interpreter state waiting on an
   interactive `Pending` choice or `AfterRandom.continueInterpreter`. -/
   interpWait? : Option InterpState := none
-deriving Inhabited
+deriving Inhabited, BEq
 
 /-- Mutations to the top frame of `Game.continuations`. -/
 inductive ContinuationChange where
@@ -1900,7 +1998,7 @@ inductive ContinuationChange where
   | stepEnv (v : Array (VarId × StepOutcome))
   | bindStepOutcome (v : VarId) (o : StepOutcome)
   | interpWait? (v : Option InterpState)
-deriving Inhabited
+deriving Inhabited, BEq
 
 /-- Internal engine state mutations that are not rules-level occurrences. -/
 inductive EngineChange where
@@ -1929,11 +2027,12 @@ inductive EngineChange where
   | clearProposalCheckpoint
   | beginProposalAction (kind : ProposalActionKind)
   | endProposalAction
-  /-- Journal or clear an open rules-event batch paused on a player choice (CR 616.1). -/
+  /-- Journal or clear an open rules-event batch paused on a player choice (CR 616.1).
+  Production pauses store only `startIdx?` (reconstructed on replay without
+  embedding board snapshots in `Game.events`); `snapshot?` is `some` only for
+  explicit custom snapshots. -/
   | pauseBatch (batchId : BatchId) (cause : Option EventCause)
-      (objects : Array GameObject) (players : Array Player)
-      (effects : Array (EffectId × ContinuousEffectSpec)) (pending : Pending)
-      (stack : Array StackEntry := #[])
+      (startIdx? : Option Nat := none) (snapshot? : Option OpenBatchSnapshot := none)
   | setPausedBatchCause (cause : Option EventCause)
   | clearPausedBatch
   /-- Update the continuation frame stack. -/
@@ -1970,13 +2069,13 @@ inductive EngineChange where
   | replacementOrder (ids : Array ReplacementId)
   | castingFromTop (v : Bool)
   | sbaChecked
-deriving Inhabited
+deriving Inhabited, BEq
 
 /-- One change to the game, without the turn number. -/
 inductive GameChange where
   | rules (e : RulesEvent)
   | engine (c : EngineChange)
-deriving Inhabited
+deriving Inhabited, BEq
 
 /-- A game state change on a given turn (CR 500). `Game.events` records each
 one that happens. Every `RulesEvent` carries an explicit `EventCause`;
@@ -1984,19 +2083,148 @@ internal `EngineChange` mutations are cause-free. -/
 inductive GameEvent where
   | rules (turn : Nat) (e : RulesEvent) (cause : EventCause) (batch : Option BatchId := none)
   | engine (turn : Nat) (c : EngineChange) (batch : Option BatchId := none)
-deriving Inhabited
+deriving Inhabited, BEq
 
-end
+def ContinuationChange.toFrameFieldChange? : ContinuationChange → Option FrameFieldChange
+  | .pendingDrawAfterScry v => some (.pendingDrawAfterScry v)
+  | .recentTokenIds v => some (.recentTokenIds v)
+  | .pendingFreeCopies v => some (.pendingFreeCopies v)
+  | .pendingMayCastFromExile v => some (.pendingMayCastFromExile v)
+  | .postCastCleanup v => some (.postCastCleanup v)
+  | .surveilReturnMvAtMost v => some (.surveilReturnMvAtMost v)
+  | .pendingReplacement _ | .pushOuterPendingReplacement _ | .popOuterPendingReplacement => none
+  | .conniveSource v => some (.conniveSource v)
+  | .thirstDiscardsLeft v => some (.thirstDiscardsLeft v)
+  | .thirstDiscardType v => some (.thirstDiscardType v)
+  | .pendingDiscardsLeft v => some (.pendingDiscardsLeft v)
+  | .discardCountPerPlayer v => some (.discardCountPerPlayer v)
+  | .discardBatch v => some (.discardBatch v)
+  | .stagedAttackTokenBatches v => some (.stagedAttackTokenBatches v)
+  | .stashedCause v => some (.stashedCause v)
+  | .resolvingSpell v => some (.resolvingSpell v)
+  | .resolvingAbility v => some (.resolvingAbility v)
+  | .resolvingDivision v => some (.resolvingDivision v)
+  | .resolvingSkippedSlots v => some (.resolvingSkippedSlots v)
+  | .afterRandom v => some (.afterRandom v)
+  | .resolutionFinish v => some (.resolutionFinish v)
+  | .pendingResolvedEvent v => some (.pendingResolvedEvent v)
+  | .stepEnv v => some (.stepEnv v)
+  | .bindStepOutcome v o => some (.bindStepOutcome v o)
+  | .interpWait? v => some (.interpWait? v)
 
--- Derive the 6-way mutual `BEq` tuple once instead of emitting six identical
--- copies across `PendingReplacement`..`GameEvent` (`Repr` is unused on game state).
-deriving instance BEq for PendingReplacement
+def FrameFieldChange.toContinuationChange : FrameFieldChange → ContinuationChange
+  | .pendingDrawAfterScry v => .pendingDrawAfterScry v
+  | .recentTokenIds v => .recentTokenIds v
+  | .pendingFreeCopies v => .pendingFreeCopies v
+  | .pendingMayCastFromExile v => .pendingMayCastFromExile v
+  | .postCastCleanup v => .postCastCleanup v
+  | .surveilReturnMvAtMost v => .surveilReturnMvAtMost v
+  | .conniveSource v => .conniveSource v
+  | .thirstDiscardsLeft v => .thirstDiscardsLeft v
+  | .thirstDiscardType v => .thirstDiscardType v
+  | .pendingDiscardsLeft v => .pendingDiscardsLeft v
+  | .discardCountPerPlayer v => .discardCountPerPlayer v
+  | .discardBatch v => .discardBatch v
+  | .stagedAttackTokenBatches v => .stagedAttackTokenBatches v
+  | .stashedCause v => .stashedCause v
+  | .resolvingSpell v => .resolvingSpell v
+  | .resolvingAbility v => .resolvingAbility v
+  | .resolvingDivision v => .resolvingDivision v
+  | .resolvingSkippedSlots v => .resolvingSkippedSlots v
+  | .afterRandom v => .afterRandom v
+  | .resolutionFinish v => .resolutionFinish v
+  | .pendingResolvedEvent v => .pendingResolvedEvent v
+  | .stepEnv v => .stepEnv v
+  | .bindStepOutcome v o => .bindStepOutcome v o
+  | .interpWait? v => .interpWait? v
 
-instance : BEq ContinuationFrame := ⟨instBEqPendingReplacement.beq_2⟩
-instance : BEq ContinuationChange := ⟨instBEqPendingReplacement.beq_3⟩
-instance : BEq EngineChange := ⟨instBEqPendingReplacement.beq_4⟩
-instance : BEq GameChange := ⟨instBEqPendingReplacement.beq_5⟩
-instance : BEq GameEvent := ⟨instBEqPendingReplacement.beq_6⟩
+def EngineChange.toReplayable? : EngineChange → Option ReplayableEngineChange
+  | .player p c => some (.player p c)
+  | .addPlayer pl => some (.addPlayer pl)
+  | .materializeObject obj libPos isInitial => some (.materializeObject obj libPos isInitial)
+  | .object id c => some (.object id c)
+  | .removeStackEntry oid => some (.removeStackEntry oid)
+  | .pushStack e => some (.pushStack e)
+  | .popStack => some .popStack
+  | .stackEntry oid c => some (.stackEntry oid c)
+  | .continuation c => c.toFrameFieldChange?.map .continuation
+  | .priority v => some (.priority v)
+  | .pendingPriority v => some (.pendingPriority v)
+  | .pendingBlockerAssignments v => some (.pendingBlockerAssignments v)
+  | .startingPlayer v => some (.startingPlayer v)
+  | .nextEffectId v => some (.nextEffectId v)
+  | .pregameRandom v => some (.pregameRandom v)
+  | .log v => some (.log v)
+  | .logMsg msg => some (.logMsg msg)
+  | .format v => some (.format v)
+  | .brawl v => some (.brawl v)
+  | .consecutivePasses v => some (.consecutivePasses v)
+  | .cleanupGivesPriority v => some (.cleanupGivesPriority v)
+  | .awaitingOpeningBegin v => some (.awaitingOpeningBegin v)
+  | .mulliganToDeclare v => some (.mulliganToDeclare v)
+  | .willMulligan v => some (.willMulligan v)
+  | .pushWillMulligan p => some (.pushWillMulligan p)
+  | .mulliganToBottom v => some (.mulliganToBottom v)
+  | .blockersQueue v => some (.blockersQueue v)
+  | .queuePfeCheck oid => some (.queuePfeCheck oid)
+  | .clearPfeCheck oids => some (.clearPfeCheck oids)
+  | .logPlayFromExileExpired oid name => some (.logPlayFromExileExpired oid name)
+  | .castingFromTop v => some (.castingFromTop v)
+  | .sbaChecked => some .sbaChecked
+  | .proposedSpell _ | .proposal _ | .proposalChanges _
+  | .saveProposalCheckpoint | .clearProposalCheckpoint
+  | .beginProposalAction _ | .endProposalAction
+  | .pauseBatch .. | .setPausedBatchCause _ | .clearPausedBatch
+  | .pushContinuationFrame _ | .popContinuationFrame
+  | .pending _ | .waitingTriggers _ | .enqueueWaitingTriggers _
+  | .queueLinkedExile _ | .clearQueuedLinkedExile | .replacementOrder _ => none
+
+def ReplayableEngineChange.toEngineChange : ReplayableEngineChange → EngineChange
+  | .player p c => .player p c
+  | .addPlayer pl => .addPlayer pl
+  | .materializeObject obj libPos isInitial => .materializeObject obj libPos isInitial
+  | .object id c => .object id c
+  | .removeStackEntry oid => .removeStackEntry oid
+  | .pushStack e => .pushStack e
+  | .popStack => .popStack
+  | .stackEntry oid c => .stackEntry oid c
+  | .continuation c => .continuation c.toContinuationChange
+  | .priority v => .priority v
+  | .pendingPriority v => .pendingPriority v
+  | .pendingBlockerAssignments v => .pendingBlockerAssignments v
+  | .startingPlayer v => .startingPlayer v
+  | .nextEffectId v => .nextEffectId v
+  | .pregameRandom v => .pregameRandom v
+  | .log v => .log v
+  | .logMsg msg => .logMsg msg
+  | .format v => .format v
+  | .brawl v => .brawl v
+  | .consecutivePasses v => .consecutivePasses v
+  | .cleanupGivesPriority v => .cleanupGivesPriority v
+  | .awaitingOpeningBegin v => .awaitingOpeningBegin v
+  | .mulliganToDeclare v => .mulliganToDeclare v
+  | .willMulligan v => .willMulligan v
+  | .pushWillMulligan p => .pushWillMulligan p
+  | .mulliganToBottom v => .mulliganToBottom v
+  | .blockersQueue v => .blockersQueue v
+  | .queuePfeCheck oid => .queuePfeCheck oid
+  | .clearPfeCheck oids => .clearPfeCheck oids
+  | .logPlayFromExileExpired oid name => .logPlayFromExileExpired oid name
+  | .castingFromTop v => .castingFromTop v
+  | .sbaChecked => .sbaChecked
+
+/-- Filter and project a `GameEvent` into a CR 734.1 `CheckpointReplayEvent`,
+dropping proposal/trigger/batch/continuation scaffolding (`none`). -/
+def GameEvent.toCheckpointReplayEvent? : GameEvent → Option CheckpointReplayEvent
+  | .rules _ (.triggerQueue (.triggered ..)) _ _
+  | .rules _ (.delayedTrigger (.consumed ..)) _ _ => none
+  | .rules t r cause batch => some (.rules t r cause batch)
+  | .engine t c batch => c.toReplayable?.map (fun rc => .engine t rc batch)
+
+/-- Re-embed a CR 734.1 `CheckpointReplayEvent` as a `GameEvent`. -/
+def CheckpointReplayEvent.toGameEvent : CheckpointReplayEvent → GameEvent
+  | .rules t r cause batch => .rules t r cause batch
+  | .engine t c batch => .engine t c.toEngineChange batch
 
 /-- Whether `pr` is a pure post-log continuation (emitting only log messages
 without altering prompts, priority, or control flow) that is transparent to
@@ -2031,7 +2259,7 @@ def PendingReplacement.endsWithFinishResolutionChoice : PendingReplacement → B
 
 /-- Whether a `PendingReplacement` continuation contains a suppressed checkpoint replay. -/
 def PendingReplacement.hasSuppressedCheckpointReplay : PendingReplacement → Bool
-  | .continueCheckpointReplay _ _ _ _ _ _ suppressInteractive _ => suppressInteractive
+  | .continueCheckpointReplay st => st.suppressInteractive
   | .seq a b => a.hasSuppressedCheckpointReplay || b.hasSuppressedCheckpointReplay
   | _ => false
 

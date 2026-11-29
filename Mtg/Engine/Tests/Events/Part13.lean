@@ -702,15 +702,13 @@ section Phase47Item3EventAlignment
   let gapBid : BatchId := ⟨gBatchGap0.nextBatchId⟩
   let gBatchStep1 :=
     (gBatchGap0.change
-      (.pauseBatch gapBid (some testCause) gBatchGap0.objects gBatchGap0.players
-        gBatchGap0.activeEffects gBatchGap0.pending gBatchGap0.stack)).phaseOut bg1 (cause := some testCause)
+      (.pauseBatch gapBid (some testCause) (some gBatchGap0.events.size) none)).phaseOut bg1 (cause := some testCause)
   let gBatchStep2 :=
     (gBatchStep1.change .clearPausedBatch).record
       (GameEvent.life gBatchStep1.turnNumber p0 1 (gained := true) (cause := testCause))
   let gBatchGap1 :=
     ((gBatchStep2.change
-      (.pauseBatch gapBid (some testCause) gBatchStep2.objects gBatchStep2.players
-        gBatchStep2.activeEffects gBatchStep2.pending gBatchStep2.stack)).phaseOut
+      (.pauseBatch gapBid (some testCause) (some gBatchStep2.events.size) none)).phaseOut
       (gBatchStep2.object! bg2.id) (cause := some testCause)).change .clearPausedBatch
   let bg1Idx? := gBatchGap1.events.findIdx? fun ev =>
     match ev.change with | .rules (.permanent (.phasedOut eo)) => eo.id == some bg1.id | _ => false

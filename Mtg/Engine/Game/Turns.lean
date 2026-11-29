@@ -1,4 +1,5 @@
 import Mtg.Engine.Game.Combat
+import Mtg.Engine.Game.Phasing
 import Mtg.Engine.Game.Pumps
 
 /-!
@@ -18,59 +19,22 @@ private def effectDuration : ContinuousEffect → EffectDuration
   | .replacement _ d | .prevention _ d | .permission _ _ d => d
 
 /-- Expire every active continuous effect whose duration satisfies `pred`,
-handling `.control` via `endControlEffectById` and `.copy` log messages (CR 611.2a). -/
+routing `.copy`, `.commandEmblem`, `.control`, and remaining effects through
+`expireEffectSet` (CR 611.2a). -/
 def expireEffectsByDuration (g : Game) (pred : EffectId → EffectDuration → Bool)
     (cause : Option EventCause) : Game :=
-  let run (g : Game) : Game :=
-    let pre := g
-    let ctrlEids := g.activeEffects.filterMap fun (eid, e) =>
-      match e with
-      | .layered _ (.control _) d => if pred eid d then some eid else none
-      | _ => none
-    let expCopyEids := g.activeEffects.filterMap fun (eid, e) =>
-      match e with
-      | .layered _ (.copy _) d => if pred eid d then some eid else none
-      | _ => none
-    let endingEmbIds0 : Array ObjectId :=
-      g.activeEffects.foldl (fun acc (eid, e) =>
+  g.expireEffectSet
+    (fun _ eid e =>
+      pred eid (effectDuration e) &&
         match e with
-        | .gameRule (.commandEmblem id) d =>
-          if pred eid d && !acc.contains id then acc.push id else acc
-        | _ => acc) #[]
-    let endingEmbIds := g.expandTransitiveCommandEmblems endingEmbIds0
-    let hasEmblem := !endingEmbIds.isEmpty
-    let skipIds :=
-      g.coDepartingIds endingEmbIds (endingCtrlEids := ctrlEids)
-        (endingCopyEids := expCopyEids) (includePhasedOut := true)
-    let g :=
-      if ctrlEids.isEmpty && expCopyEids.isEmpty && !hasEmblem then g
-      else
-        g.endControlEffectsSimultaneously ctrlEids (cause := cause)
-          (preState? := some pre) (extraSkipIds := skipIds)
-          (preExpire := fun g0 =>
-            let g1 :=
-              g0.restoreCopiesWhere
-                (fun acc eid _ d =>
-                  pred eid d ||
-                    (!endingEmbIds.isEmpty &&
-                      match acc.activeEffect? eid with
-                      | some ce =>
-                        endingEmbIds.any (acc.effectExpiresWithLeavingObj · .command endingEmbIds ce)
-                      | none => false))
-                (cause := cause) (reconcileControl := false)
-                (skipLogIds := skipIds) (preState? := some pre)
-            g1.ceaseEndingCommandEmblemsWhere pred (cause := cause) (reconcileControl := false)
-              (preState? := some pre) (skipLogIds := skipIds))
-    g.activeEffects.foldl (fun acc (eid, e) =>
-      if !pred eid (effectDuration e) then acc
-      else
-        match e with
-        | .permission _ (.playFromExile _ perm) _ =>
-          if perm.fromAdventure || perm.whileExiled then acc
-          else acc.expireEffectById eid (cause := cause) (preState? := some pre)
-        | _ =>
-          acc.expireEffectById eid (cause := cause) (preState? := some pre)) g
-  if g.currentBatch.isNone then g.withBatchCore cause run else run g
+        | .permission _ (.playFromExile _ perm) _ => !perm.fromAdventure && !perm.whileExiled
+        | _ => true)
+    { cause := cause
+      includePhasedOut := true
+      openBatch := true
+      reconcileControl := true
+      flushLinkedExile := true
+      controlLogStyle := .revertsTo }
 
 /-- Expire effects lasting until the end of `st` (CR 500.5). -/
 def expireAtStepEnd (g : Game) (st : Step) : Game :=
@@ -170,29 +134,11 @@ def clearTurnActivations (g : Game) : Game :=
       g := g.expireMatching (fun
         | .permission _ (.flashback _) .untilEndOfTurn => true
         | _ => false) (cause := cause)
-      for pl in g.players do
-        if !g.stillInGame pl.id then
-          -- Keep last-known this-turn info until that turn would have begun
-          -- (CR 800.4i).
-          pure ()
-        else do
-          g := g.expireMatching (fun
-            | .playerRule p (.additionalLands _) .untilEndOfTurn
-            | .playerRule p .jaceLoyaltyAtInstantSpeed .untilEndOfTurn
-            | .playerRule p .legendRuleOff .untilEndOfTurn
-            | .playerRule p (.mountainExtraRed _) .untilEndOfTurn
-            | .playerRule p (.cantAttackJaces _) .untilEndOfTurn
-            | .playerRule p .cantCastSpells .untilEndOfTurn
-            | .playerRule p .nextSpellCantBeCountered .untilEndOfTurn
-            | .playerRule p (.nextSpellHasKeyword _ _) .untilEndOfTurn
-            | .playerRule p (.typeSpellCostLess _ _) .untilEndOfTurn
-            | .playerRule p (.supertypeSpellCostLess _ _) .untilEndOfTurn
-            | .playerRule p .lifeLocked .untilEndOfTurn
-            | .playerRule p .protectionFromEverything .untilEndOfTurn
-            | .playerRule p (.protectionFrom _ _ _) .untilEndOfTurn
-            | .playerRule p (.hexproof _ _ _) .untilEndOfTurn
-            | .playerRule p (.controlsPlayer _ false) .untilEndOfTurn => p == pl.id
-            | _ => false) (cause := cause)
+      -- Keep departed players' last-known this-turn rules until their skipped turn (CR 800.4i).
+      g := g.expireMatching (fun
+        | .playerRule _ (.controlsPlayer _ true) _ => false
+        | .playerRule p _ d => d.endsAtCleanup && g.stillInGame p
+        | _ => false) (cause := cause)
       let expiredDt := g.delayedTriggers.filter (fun dt =>
         g.stillInGame dt.controller &&
         (match dt.kind with
@@ -218,76 +164,34 @@ def clearEOT (g : Game) : Game :=
         g := g.expireMatching (fun
           | .replacement _ .untilEndOfTurn | .prevention _ .untilEndOfTurn => true
           | _ => false) (cause := cause)
-        -- Each control-changing effect ends or counts down on its own across all
-        -- ObjectScopes, while all simultaneously ending control/copy effects share
-        -- one pre-expiry controller snapshot (CR 514.2 / 613.7 / 800.4c).
-        let ctrlEids := g.activeEffects.filterMap fun (eid, e) =>
-          match e with
-          | .layered _ (.control _) .untilEndOfTurn => some eid
-          | .layered _ (.control _) (.untilEndOfNextTurnOf q) =>
-            if (q == g.activePlayer || g.areTeammates q g.activePlayer) &&
-                g.isSharedTurnFinalSeat && g.hasTurnBegunSince eid q then
-              some eid
-            else none
-          | _ => none
-        let endingEmbIds0 : Array ObjectId :=
-          g.activeEffects.foldl (fun acc (eid, e) =>
-            match e with
-            | .gameRule (.commandEmblem id) .untilEndOfTurn =>
-              if !acc.contains id then acc.push id else acc
-            | .gameRule (.commandEmblem id) (.untilEndOfNextTurnOf q) =>
-              if (q == g.activePlayer || g.areTeammates q g.activePlayer) &&
-                  g.isSharedTurnFinalSeat && g.hasTurnBegunSince eid q &&
-                  !acc.contains id then
-                acc.push id
-              else acc
-            | _ => acc) #[]
-        let copyEids := g.activeEffects.filterMap fun (eid, e) =>
-          match e with
-          | .layered _ (.copy _) .untilEndOfTurn => some eid
-          | .layered _ (.copy _) (.untilEndOfNextTurnOf q) =>
-            if (q == g.activePlayer || g.areTeammates q g.activePlayer) &&
-                g.isSharedTurnFinalSeat && g.hasTurnBegunSince eid q then
-              some eid
-            else none
-          | _ => none
-        let endingEmbIds := g.expandTransitiveCommandEmblems endingEmbIds0
+        -- Each control-changing, copy, and command-emblem effect ending at EOT
+        -- shares one outer pre-expiry snapshot (CR 514.2 / 613.7 / 800.4c).
         let pre := g
-        let skipIds :=
-          g.coDepartingIds endingEmbIds (endingCtrlEids := ctrlEids)
-            (endingCopyEids := copyEids) (includePhasedOut := true)
         let endsAtEot (eid : EffectId) (d : EffectDuration) : Bool :=
-          d == .untilEndOfTurn ||
+          d.endsAtCleanup ||
             match d with
             | .untilEndOfNextTurnOf q =>
               (q == pre.activePlayer || pre.areTeammates q pre.activePlayer) &&
                 pre.isSharedTurnFinalSeat && pre.hasTurnBegunSince eid q
             | _ => false
-        g := g.endControlEffectsSimultaneously ctrlEids (cause := cause)
-          (extraSkipIds := skipIds)
-          (preExpire := fun g0 =>
-            let g0 :=
-              g0.restoreCopiesWhere
-                (fun acc eid _ d =>
-                  endsAtEot eid d ||
-                    (!endingEmbIds.isEmpty &&
-                      match acc.activeEffect? eid with
-                      | some ce =>
-                        endingEmbIds.any (acc.effectExpiresWithLeavingObj · .command endingEmbIds ce)
-                      | none => false))
-                (cause := cause) (reconcileControl := false)
-                (skipLogIds := skipIds) (preState? := some pre)
-            g0.ceaseEndingCommandEmblemsWhere endsAtEot
-              (cause := cause) (reconcileControl := false) (preState? := some pre)
-              (skipLogIds := skipIds))
-          (preState? := some pre)
+        g := g.expireEffectSet (fun _ eid e => endsAtEot eid (effectDuration e)) {
+          cause := cause
+          preState? := some pre
+          includePhasedOut := true
+          openBatch := false
+          reconcileControl := true
+          reconcileIfEmpty := true
+          flushLinkedExile := false
+          controlLogStyle := .revertsTo
+          expireRemaining := false
+        }
         g := g.expirePlayPermissions g.activePlayer (cause := cause) (preState? := some pre)
         for pl in g.players do
           if pl.id != g.activePlayer && g.stillInGame pl.id then
             g := g.activeEffects.foldl (fun g (eid, e) =>
               match e with
-              | .permission p (.playFromExile _ perm) .untilEndOfTurn =>
-                if perm.fromAdventure || perm.whileExiled || p.getD perm.player != pl.id then g
+              | .permission p (.playFromExile _ perm) d =>
+                if !d.endsAtCleanup || perm.fromAdventure || perm.whileExiled || p.getD perm.player != pl.id then g
                 else g.expireEffectById eid (cause := cause) (preState? := some pre)
               | _ => g) g
         g := g.clearTurnActivations
@@ -311,7 +215,7 @@ def clearEOT (g : Game) : Game :=
             | _ => acc) g
         g := g.expireMatching (fun
           | .layered _ (.copy ..) _ | .layered _ (.control _) _ => false
-          | .layered _ _ .untilEndOfTurn | .gameRule _ .untilEndOfTurn => true
+          | .layered _ _ d | .gameRule _ d => d.endsAtCleanup
           | _ => false) (cause := cause)
         -- CR 514.2 / 702.26d: remove marked damage from all permanents, including phased-out ones.
         let damagedIds :=
@@ -375,77 +279,49 @@ def expireGoadedFor (g : Game) (p : PlayerId) (includeTeammates : Bool := false)
         (cause := .turnBased .expireAtStepBegin))) g) g
 
 /-- Expire active effects whose duration is `.untilNextTurnOf` `p` (or teammates
-when `includeTeammates`): command emblems (via `ceaseEndingCommandEmblemsWhere`),
-control-change effects (unless `skipControl`), non-adventure play-from-exile
-permissions, and remaining `.untilNextTurnOf` effects, skipping copies,
-`.protectionFromEverything`, self-`.protectionFrom`, and `.lifeCantChange`
-(CR 611.2a / 805.4 / 810.2). -/
+when `includeTeammates`): command emblems, control-change effects (unless
+`skipControl`), non-adventure play-from-exile permissions, and remaining
+`.untilNextTurnOf` effects, skipping copies, `.protectionFromEverything`,
+self-`.protectionFrom`, and `.lifeCantChange` (CR 611.2a / 805.4 / 810.2). -/
 def expireUntilTurnCommandEffects (g : Game) (p : PlayerId) (includeTeammates : Bool := false)
     (skipControl : Bool := false) (skipLogIds : Array ObjectId := #[])
     (preState? : Option Game := none) : Game :=
-  let pre := preState?.getD g
   let matchesTurnOf (q : PlayerId) : Bool :=
     q == p || (includeTeammates && g.areTeammates q p)
   let cause := some (EventCause.turnBased .expireAtStepBegin)
-  let ctrlEids :=
-    if skipControl then #[]
-    else
-      g.activeEffects.filterMap fun (eid, e) =>
-        match e with
-        | .layered _ (.control _) (.untilNextTurnOf q) =>
-          if matchesTurnOf q then some eid else none
-        | _ => none
-  let endingEmbIds0 : Array ObjectId :=
-    g.activeEffects.foldl (fun acc (_, e) =>
-      match e with
-      | .gameRule (.commandEmblem id) (.untilNextTurnOf q) =>
-        if matchesTurnOf q && !acc.contains id then acc.push id else acc
-      | _ => acc) #[]
-  let endingEmbIds := g.expandTransitiveCommandEmblems endingEmbIds0
-  let effSkipIds :=
-    let base :=
-      if skipControl then #[]
-      else g.coDepartingIds endingEmbIds (endingCtrlEids := ctrlEids) (includePhasedOut := true)
-    skipLogIds.foldl (fun acc id => if acc.contains id then acc else acc.push id) base
-  let expireNonControl (g0 : Game) : Game :=
-    let g0 :=
-      g0.ceaseEndingCommandEmblemsWhere
-        (fun _ d => match d with | .untilNextTurnOf q => matchesTurnOf q | _ => false)
-        (cause := cause) (reconcileControl := false) (preState? := some pre)
-        (skipLogIds := effSkipIds)
-    g0.activeEffects.foldl (fun acc (eid, e) =>
-      match e with
-      | .layered _ (.copy ..) _ | .layered _ (.control _) _ => acc
-      | .playerRule q .lifeCantChange (.untilNextTurnOf q')
-      | .playerRule q .protectionFromEverything (.untilNextTurnOf q')
-      | .playerRule q (.protectionFrom _ _ _) (.untilNextTurnOf q')
-      | .playerRule q (.hexproof _ _ _) (.untilNextTurnOf q') =>
-        if q == q' then acc
-        else if matchesTurnOf q' then
-          acc.expireEffectById eid (cause := cause) (reconcileControl := false)
-            (preState? := some pre)
-        else acc
-      | .playerRule _ .lifeCantChange _ => acc
-      | .permission _ (.playFromExile _ perm) (.untilNextTurnOf q) =>
-        if perm.fromAdventure || perm.whileExiled || !matchesTurnOf q then acc
-        else acc.expireEffectById eid (cause := cause) (reconcileControl := false)
-          (preState? := some pre)
-      | e =>
-        match effectDuration e with
-        | .untilNextTurnOf q =>
-          if matchesTurnOf q then
-            acc.expireEffectById eid (cause := cause) (reconcileControl := false)
-              (preState? := some pre)
-          else acc
-        | _ => acc) g0
-  let run (g : Game) : Game :=
-    if skipControl then
-      expireNonControl g
-    else
-      g.endControlEffectsSimultaneously ctrlEids (cause := cause)
-        (extraSkipIds := effSkipIds)
-        (preExpire := expireNonControl) (preState? := some pre)
-  if g.currentBatch.isNone then g.withBatchCore cause run else run g
+  let pred (_ : Game) (_ : EffectId) (e : ContinuousEffect) : Bool :=
+    match e with
+    | .layered _ (.copy ..) _ => false
+    | .layered _ (.control _) (.untilNextTurnOf q) => !skipControl && matchesTurnOf q
+    | .layered _ (.control _) _ => false
+    | .playerRule q .lifeCantChange (.untilNextTurnOf q')
+    | .playerRule q .protectionFromEverything (.untilNextTurnOf q')
+    | .playerRule q (.protectionFrom _ _ _) (.untilNextTurnOf q')
+    | .playerRule q (.hexproof _ _ _) (.untilNextTurnOf q') =>
+      q != q' && matchesTurnOf q'
+    | .playerRule _ .lifeCantChange _ => false
+    | .permission _ (.playFromExile _ perm) (.untilNextTurnOf q) =>
+      !perm.fromAdventure && !perm.whileExiled && matchesTurnOf q
+    | e =>
+      match effectDuration e with
+      | .untilNextTurnOf q => matchesTurnOf q
+      | _ => false
+  g.expireEffectSet pred {
+    cause := cause
+    preState? := preState?
+    extraSkipIds := skipLogIds
+    computeCoDeparting := !skipControl
+    includePhasedOut := true
+    openBatch := true
+    reconcileControl := !skipControl
+    reconcileIfEmpty := !skipControl
+    flushLinkedExile := !skipControl
+    controlLogStyle := if skipControl then .none else .revertsTo
+    expireCopy := false
+    expireControl := !skipControl
+    expireEmblems := true
+    expireRemaining := true
+  }
 
 /-- Expire effects that last until `p`'s next turn (CR 800.4m) and clear
 that player's last-turn information (CR 800.4i). -/
@@ -466,59 +342,26 @@ def expireUntilNextTurnEffects (g : Game) (p : PlayerId) : Game :=
     let g :=
       if teamHasLiving then g
       else
-        let ctrlEids := g.activeEffects.filterMap fun (eid, e) =>
+        let pred (_ : Game) (_ : EffectId) (e : ContinuousEffect) : Bool :=
           match e with
-          | .layered _ (.control _) (.untilNextTurnOf q)
-          | .layered _ (.control _) (.untilEndOfNextTurnOf q) =>
-            if matchesDeparted q then some eid else none
-          | _ => none
-        let copyEids := g.activeEffects.filterMap fun (eid, e) =>
-          match e with
-          | .layered _ (.copy _) (.untilNextTurnOf q)
-          | .layered _ (.copy _) (.untilEndOfNextTurnOf q) =>
-            if matchesDeparted q then some eid else none
-          | _ => none
-        let endingEmbIds0 : Array ObjectId :=
-          g.activeEffects.foldl (fun acc (_, e) =>
-            match e with
-            | .gameRule (.commandEmblem id) (.untilNextTurnOf q)
-            | .gameRule (.commandEmblem id) (.untilEndOfNextTurnOf q) =>
-              if matchesDeparted q && !acc.contains id then acc.push id else acc
-            | _ => acc) #[]
-        let endingEmbIds := g.expandTransitiveCommandEmblems endingEmbIds0
-        let skipIds :=
-          g.coDepartingIds endingEmbIds (endingCtrlEids := ctrlEids)
-            (endingCopyEids := copyEids) (includePhasedOut := true)
-        let endsForDeparted (_ : EffectId) (d : EffectDuration) : Bool :=
-          match d with
-          | .untilNextTurnOf q | .untilEndOfNextTurnOf q => matchesDeparted q
-          | _ => false
-        let expireNonControl (g0 : Game) : Game :=
-          let g0 :=
-            g0.restoreCopiesWhere
-              (fun acc eid _ d =>
-                endsForDeparted eid d ||
-                  (!endingEmbIds.isEmpty &&
-                    match acc.activeEffect? eid with
-                    | some ce =>
-                      endingEmbIds.any (acc.effectExpiresWithLeavingObj · .command endingEmbIds ce)
-                    | none => false))
-              (cause := cause) (reconcileControl := false)
-              (skipLogIds := skipIds) (preState? := some pre)
-          let g0 :=
-            g0.ceaseEndingCommandEmblemsWhere endsForDeparted
-              (cause := cause) (reconcileControl := false) (preState? := some pre)
-              (skipLogIds := skipIds)
-          let g0 := g0.expireUntilTurnCommandEffects p
-            (includeTeammates := !teamHasLiving) (skipControl := true)
-            (skipLogIds := skipIds) (preState? := some pre)
-          let g0 := g0.expireMatching (fun
-            | .layered _ (.copy ..) _ | .layered _ (.control _) _
-            | .permission _ (.playFromExile ..) _ => false
-            | e =>
-              match effectDuration e with
-              | .untilEndOfNextTurnOf q => matchesDeparted q
-              | _ => false) (cause := cause) (reconcileControl := false) (preState? := some pre)
+          | .layered _ (.copy _) d | .layered _ (.control _) d | .gameRule (.commandEmblem _) d =>
+            match d with
+            | .untilNextTurnOf q | .untilEndOfNextTurnOf q => matchesDeparted q
+            | _ => false
+          | .playerRule q .lifeCantChange (.untilNextTurnOf q')
+          | .playerRule q .protectionFromEverything (.untilNextTurnOf q')
+          | .playerRule q (.protectionFrom _ _ _) (.untilNextTurnOf q')
+          | .playerRule q (.hexproof _ _ _) (.untilNextTurnOf q') =>
+            q != q' && matchesDeparted q'
+          | .playerRule _ .lifeCantChange _ => false
+          | .permission _ (.playFromExile _ perm) (.untilNextTurnOf q) =>
+            !perm.fromAdventure && !perm.whileExiled && matchesDeparted q
+          | .permission _ (.playFromExile ..) _ => false
+          | e =>
+            match effectDuration e with
+            | .untilNextTurnOf q | .untilEndOfNextTurnOf q => matchesDeparted q
+            | _ => false
+        let expireSelfProtAndLife (g0 : Game) (_ : Game) (_ : Array ObjectId) : Game :=
           targets.foldl (fun acc t =>
             let isSelfProt (s : ContinuousEffectSpec) : Bool :=
               match s with
@@ -549,30 +392,26 @@ def expireUntilNextTurnEffects (g : Game) (p : PlayerId) : Game :=
               else acc
             acc.expireMatching (· == .lifeCantChange t) (cause := cause)
               (reconcileControl := false) (preState? := some pre)) g0
-        g.endControlEffectsSimultaneously ctrlEids (cause := cause)
-          (extraSkipIds := skipIds)
-          (preExpire := expireNonControl) (preState? := some pre)
+        g.expireEffectSet pred {
+          cause := cause
+          preState? := some pre
+          includePhasedOut := true
+          openBatch := false
+          reconcileControl := true
+          reconcileIfEmpty := true
+          flushLinkedExile := false
+          controlLogStyle := .revertsTo
+          afterEmblemsHook? := some expireSelfProtAndLife
+        }
     let g := targets.foldl (fun acc t =>
       acc.expirePlayPermissions t (cause := cause) (preState? := some pre)) g
     let g := g.expireMatching (fun
-      | .playerRule q (.additionalLands _) .untilEndOfTurn
-      | .playerRule q .jaceLoyaltyAtInstantSpeed .untilEndOfTurn
-      | .playerRule q .legendRuleOff .untilEndOfTurn
-      | .playerRule q (.mountainExtraRed _) .untilEndOfTurn
-      | .playerRule q (.cantAttackJaces _) .untilEndOfTurn
-      | .playerRule q .cantCastSpells .untilEndOfTurn
-      | .playerRule q .nextSpellCantBeCountered .untilEndOfTurn
-      | .playerRule q (.nextSpellHasKeyword _ _) .untilEndOfTurn
-      | .playerRule q .lifeLocked .untilEndOfTurn
-      | .playerRule q .protectionFromEverything .untilEndOfTurn
-      | .playerRule q (.protectionFrom _ _ _) .untilEndOfTurn
-      | .playerRule q (.hexproof _ _ _) .untilEndOfTurn
-      | .playerRule q (.typeSpellCostLess _ _) .untilEndOfTurn
-      | .playerRule q (.supertypeSpellCostLess _ _) .untilEndOfTurn => matchesDeparted q
-      | .playerRule q (.controlsPlayer them false) .untilEndOfTurn =>
-        matchesDeparted q || ((them == p || g.areTeammates them p) && !teamHasLiving)
+      | .playerRule q (.controlsPlayer them false) d =>
+        d.endsAtCleanup &&
+          (matchesDeparted q || ((them == p || g.areTeammates them p) && !teamHasLiving))
       | .playerRule q (.controlsPlayer them true) _ =>
         matchesDeparted q || ((them == p || g.areTeammates them p) && !teamHasLiving)
+      | .playerRule q _ d => d.endsAtCleanup && matchesDeparted q
       | _ => false) (cause := cause)
     let expiredDt := g.delayedTriggers.filter (fun dt =>
       (match dt.kind with
@@ -817,45 +656,32 @@ def beginTurnStartExpiryPrefix (g : Game) : Game :=
           | _ => false
         let g := expiredCtrl.foldl (fun acc (eid, _) => acc.expireEffectById eid (cause := cause)) g
         let g := g.expireGoadedFor p (includeTeammates := true)
-        let ctrlEids := g.activeEffects.filterMap fun (eid, e) =>
-          match e with
-          | .layered _ (.control _) (.untilNextTurnOf q) =>
-            if q == p || g.areTeammates q p then some eid else none
-          | _ => none
-        let copyEids := g.activeEffects.filterMap fun (eid, e) =>
-          match e with
-          | .layered _ (.copy _) (.untilNextTurnOf q) =>
-            if q == p || g.areTeammates q p then some eid else none
-          | _ => none
-        let endingEmbIds0 : Array ObjectId :=
-          g.activeEffects.foldl (fun acc (_, e) =>
-            match e with
-            | .gameRule (.commandEmblem id) (.untilNextTurnOf q) =>
-              if (q == p || g.areTeammates q p) && !acc.contains id then acc.push id else acc
-            | _ => acc) #[]
-        let endingEmbIds := g.expandTransitiveCommandEmblems endingEmbIds0
-        let skipIds :=
-          g.coDepartingIds endingEmbIds (endingCtrlEids := ctrlEids)
-            (endingCopyEids := copyEids) (includePhasedOut := true)
         let preTurnExp := g
-        let g := g.endControlEffectsSimultaneously ctrlEids (cause := cause)
-          (extraSkipIds := skipIds) (preState? := some preTurnExp)
-          (preExpire := fun g0 =>
-            let g0 :=
-              g0.restoreCopiesWhere
-                (fun acc eid _ d =>
-                  (match d with
-                   | .untilNextTurnOf q => q == p || preTurnExp.areTeammates q p
-                   | _ => false) ||
-                  (!endingEmbIds.isEmpty &&
-                    match acc.activeEffect? eid with
-                    | some ce =>
-                      endingEmbIds.any (acc.effectExpiresWithLeavingObj · .command endingEmbIds ce)
-                    | none => false))
-                (cause := cause) (reconcileControl := false)
-                (skipLogIds := skipIds) (preState? := some preTurnExp)
-            g0.expireUntilTurnCommandEffects p (includeTeammates := true) (skipControl := true)
-              (skipLogIds := skipIds) (preState? := some preTurnExp))
+        let matchesTurn (q : PlayerId) : Bool := q == p || preTurnExp.areTeammates q p
+        let pred (_ : Game) (_ : EffectId) (e : ContinuousEffect) : Bool :=
+          match e with
+          | .playerRule q .lifeCantChange (.untilNextTurnOf q')
+          | .playerRule q .protectionFromEverything (.untilNextTurnOf q')
+          | .playerRule q (.protectionFrom _ _ _) (.untilNextTurnOf q')
+          | .playerRule q (.hexproof _ _ _) (.untilNextTurnOf q') =>
+            q != q' && matchesTurn q'
+          | .playerRule _ .lifeCantChange _ => false
+          | .permission _ (.playFromExile _ perm) (.untilNextTurnOf q) =>
+            !perm.fromAdventure && !perm.whileExiled && matchesTurn q
+          | e =>
+            match effectDuration e with
+            | .untilNextTurnOf q => matchesTurn q
+            | _ => false
+        let g := g.expireEffectSet pred {
+          cause := cause
+          preState? := some preTurnExp
+          includePhasedOut := true
+          openBatch := false
+          reconcileControl := true
+          reconcileIfEmpty := true
+          flushLinkedExile := false
+          controlLogStyle := .revertsTo
+        }
         let paused :=
           match g.pending with
           | .chooseReplacement .. | .chooseLegend .. => true

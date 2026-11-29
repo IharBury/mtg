@@ -118,8 +118,9 @@ section Phase45Item1EventAlignment
   let deadPromptIds := (gNonSba0.objects.filter (·.zone == .exile)).map (·.id)
   let gNonSbaOpen :=
     gNonSba0.changes #[
-      .pauseBatch oldFlushBid (some testCause) gNonSba0.objects gNonSba0.players gNonSba0.activeEffects
-        (.chooseLegend p0 bear.name deadPromptIds) gNonSba0.stack,
+      .pauseBatch oldFlushBid (some testCause) none (some {
+        objects := gNonSba0.objects, players := gNonSba0.players, effects := gNonSba0.activeEffects,
+        pending := .chooseLegend p0 bear.name deadPromptIds, stack := gNonSba0.stack }),
       .pushContinuationFrame {},
       .pushOuterPendingReplacement (.gainLife p0 5 (some testCause)),
       .pendingReplacement (some (.seq (.closeBatch oldFlushBid gNonSba0.events.size)
@@ -168,8 +169,9 @@ section Phase45Item1EventAlignment
     PendingReplacement.seq (.gainLife ⟨0⟩ 6 (some testCause)) (.closeBatch resBid g2hgRes1.events.size)
   let g2hgResOpen :=
     g2hgRes1.changes #[
-      .pauseBatch resBid (some testCause) g2hgRes1.objects g2hgRes1.players g2hgRes1.activeEffects
-        .none g2hgRes1.stack,
+      .pauseBatch resBid (some testCause) none (some {
+        objects := g2hgRes1.objects, players := g2hgRes1.players, effects := g2hgRes1.activeEffects,
+        pending := .none, stack := g2hgRes1.stack }),
       .pushContinuationFrame {},
       .pendingReplacement (some resClose),
       .saveProposalCheckpoint,
@@ -206,8 +208,7 @@ section Phase45Item1EventAlignment
       .pending .none ]
   let freshResBid : BatchId := ⟨9465⟩
   let gFreshRes :=
-    (gAfterSyncRepl.change (.pauseBatch freshResBid (some testCause)
-      gAfterSyncRepl.objects gAfterSyncRepl.players gAfterSyncRepl.activeEffects .none gAfterSyncRepl.stack)).gainLife
+    (gAfterSyncRepl.change (.pauseBatch freshResBid (some testCause) (some gAfterSyncRepl.events.size) none)).gainLife
       p0 2 (cause := some testCause)
   let (gFreshAfterSba, _) := gFreshRes.checkSBACountedWithLeavesCore
   let freshResSkipOk : Bool :=
@@ -329,8 +330,9 @@ section Phase45Item1EventAlignment
   let gMultiLegPaused :=
     gMultiLeg1.changes #[
       .pushContinuationFrame {},
-      .pauseBatch multiBid (some testCause) gMultiLeg1.objects gMultiLeg1.players gMultiLeg1.activeEffects
-        (.chooseLegend p0 legBearDef.name p0LegIds) gMultiLeg1.stack,
+      .pauseBatch multiBid (some testCause) none (some {
+        objects := gMultiLeg1.objects, players := gMultiLeg1.players, effects := gMultiLeg1.activeEffects,
+        pending := .chooseLegend p0 legBearDef.name p0LegIds, stack := gMultiLeg1.stack }),
       .pendingReplacement (some (.closeBatch multiBid multiStartIdx)),
       .pending (.chooseLegend p1 legHeroDef.name p1LegIds),
       .pending (.chooseLegend p0 legBearDef.name p0LegIds) ]

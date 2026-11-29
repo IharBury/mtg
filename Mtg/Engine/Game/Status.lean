@@ -43,9 +43,7 @@ structure Status where
   /-- True once this permanent's control has changed or been affected by a Layer-2
   control-changing effect while on the battlefield (CR 302.6 / 613.1b). -/
   controlChanged : Bool := false
-  attacking : Bool := false
-  /-- Player, planeswalker, or battle this creature is attacking (CR 508.1b / 506.3).
-  Set with `attacking`. -/
+  /-- Player, planeswalker, or battle this creature is attacking (CR 508.1b / 506.3). -/
   attackingTarget : Option AttackTarget := none
   /-- Attacking creatures this creature is blocking (CR 509.1a / 510.1d). -/
   blocking : Array ObjectId := #[]
@@ -84,8 +82,6 @@ structure Status where
   manifested : Bool := false
   /-- Players during whose next untap step this permanent won't untap because they exerted it (CR 701.43a). -/
   exertedUntilNextUntapOf : Array PlayerId := #[]
-  /-- Goaded for as long as this flag remains (CR 701.15b). -/
-  goaded : Bool := false
   /-- Players currently goading this permanent (CR 701.15b). -/
   goadedBy : Array PlayerId := #[]
   /-- Players whose goad designation on this permanent ends as their next turn
@@ -141,6 +137,14 @@ def toCounterBag (s : Status) : CounterBag :=
 /-- Replace the counter fields of `s` with the counts in `bag` (CR 122.1). -/
 def withCounterBag (s : Status) (bag : CounterBag) : Status :=
   { s with counters := bag.canonical }
+
+/-- Whether this permanent is attacking (CR 508.1b / 506.3). -/
+@[inline] def attacking (s : Status) : Bool :=
+  s.attackingTarget.isSome
+
+/-- Whether this permanent is goaded (CR 701.15b). -/
+@[inline] def goaded (s : Status) : Bool :=
+  !s.goadedBy.isEmpty
 
 /-- The planeswalker `s` is attacking, if any (CR 506.3 / 508.1b). -/
 def attackingPlaneswalker? (s : Status) : Option ObjectId :=

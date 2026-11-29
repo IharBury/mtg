@@ -82,6 +82,8 @@ structure LkiLayer6 where
   activatedAbilities : Array ActivatedAbility := #[]
   ringBearer : Bool := false
   attackingAlone : Bool := false
+  attacking : Bool := false
+  goaded : Bool := false
 deriving Repr, Inhabited, BEq
 
 /-- An object currently in the game (CR 109). -/
