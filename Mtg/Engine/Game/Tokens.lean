@@ -97,7 +97,6 @@ def createOneToken (g : Game) (controller : PlayerId) (printed : CardDef)
         status := {
           tapped := tapped
           summoningSick := true
-          attacking := isAttacking
           attackingTarget := resolvedAttackTarget
           prepared := printed.entersPrepared
         }
@@ -142,10 +141,10 @@ def createOneToken (g : Game) (controller : PlayerId) (printed : CardDef)
           gProbe.resolveEnteringAttackTarget? finalCtrl isAttacking resolvedAttackTarget
         else none
       let obj :=
-        if effectiveAttackTarget == obj.status.attackingTarget && effectiveAttackTarget.isSome == obj.status.attacking then
+        if effectiveAttackTarget == obj.status.attackingTarget then
           obj
         else
-          { obj with status := { obj.status with attacking := effectiveAttackTarget.isSome, attackingTarget := effectiveAttackTarget } }
+          { obj with status := { obj.status with attackingTarget := effectiveAttackTarget } }
       let resolvedEtbCause := g.resolveOptionalCause etb.cause (fallbackCtrl := some controller)
       let snapObj : EventObject :=
         match etb.tempCopyUntilEot with
@@ -304,7 +303,7 @@ def replaceTokenBatchesChoice (g : Game) (initialBatches : Array ProposedTokenBa
       let hasArtifact := batches.any (fun b => g.tokenBatchIsArtifact b.controller b.printed)
       let preBatchPermOk (o : GameObject) : Bool :=
         g.currentBatch.isNone ||
-          g.openBatchObjects.any (fun pre => pre.id == o.id && pre.isOnBattlefield)
+          g.openBatch.objects.any (fun pre => pre.id == o.id && pre.isOnBattlefield)
       let ctrlPerms := (g.permanentsOf ctrl).filter preBatchPermOk
       let mut specs : Array ReplacementSpec := #[]
       for o in ctrlPerms do

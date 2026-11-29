@@ -3708,9 +3708,7 @@ section Phase35Item2EventAlignment
   --     `reverseToProposalCheckpoint?` restores `ckpt.currentBatch` intact:
   let ckptOnlyBid : BatchId := ⟨gSetup0.nextBatchId⟩
   let gCkptBatch0 :=
-    (gSetup0.change
-      (.pauseBatch ckptOnlyBid (some testCause) gSetup0.objects gSetup0.players
-        gSetup0.activeEffects gSetup0.pending gSetup0.stack)).change
+    (gSetup0.change (.pauseBatch ckptOnlyBid (some testCause) (some gSetup0.events.size) none)).change
       .saveProposalCheckpoint
   let (gCkptBatch1, abCkptBatch) :=
     gCkptBatch0.putStackAbility p3PropSrc p0 (abilityEffect := some (Effect.gainLife 1))

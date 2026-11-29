@@ -2135,7 +2135,9 @@ section Phase44Item1EventAlignment
     PendingReplacement.seq (.gainLife p0 7 (some testCause)) (.closeBatch preCkptBid gPreB1.events.size)
   let gPreBOpen :=
     gPreB1.changes #[
-      .pauseBatch preCkptBid (some testCause) gPreB1.objects gPreB1.players gPreB1.activeEffects .none gPreB1.stack,
+      .pauseBatch preCkptBid (some testCause) none (some {
+        objects := gPreB1.objects, players := gPreB1.players, effects := gPreB1.activeEffects,
+        pending := .none, stack := gPreB1.stack }),
       .pushContinuationFrame {},
       .pendingReplacement (some preBatchClose),
       .saveProposalCheckpoint,
@@ -2197,13 +2199,16 @@ section Phase44Item1EventAlignment
   let gStashedLegendBatch :=
     gLegAfterP2.changes #[
       .pending .none,
-      .pauseBatch stashedBid (some testCause) gLegPaused.objects gLegPaused.players
-        gLegPaused.activeEffects (.chooseLegend p0 bear.name legBears) gLegPaused.stack ]
+      .pauseBatch stashedBid (some testCause) none (some {
+        objects := gLegPaused.objects, players := gLegPaused.players, effects := gLegPaused.activeEffects,
+        pending := .chooseLegend p0 bear.name legBears, stack := gLegPaused.stack }) ]
   let openBatchFallbackValid := gStashedLegendBatch.preBatchLegendSnapshotValid
   let emptyBid : BatchId := ⟨gLegAfterP2.nextBatchId + 41⟩
   let gEmptyPromptBatch :=
     g4.changes #[
-      .pauseBatch emptyBid (some testCause) g4.objects g4.players g4.activeEffects .none g4.stack ]
+      .pauseBatch emptyBid (some testCause) none (some {
+        objects := g4.objects, players := g4.players, effects := g4.activeEffects,
+        pending := .none, stack := g4.stack }) ]
   let emptyPromptInvalid := !gEmptyPromptBatch.preBatchLegendSnapshotValid
 
   let item1bOk :=

@@ -131,7 +131,7 @@ def planFromLandfall : Game :=
 def teamworkAnnouncedStrike : Game :=
   let g := addPermanent afterDraw grizzlyBears ⟨0⟩ ⟨0⟩
   let g := insertObject g grayOgre ⟨1⟩ .battlefield (some ⟨1⟩)
-    { attacking := true, summoningSick := false }
+    { attackingTarget := some (.player ⟨0⟩), summoningSick := false }
   let g := addToHand g helicarrierStrike ⟨0⟩
   let g := withMana g ⟨0⟩ .white 1
   let g := mustApply g ⟨0⟩ (.cast (handCardNamed g ⟨0⟩ "Helicarrier Strike").id)

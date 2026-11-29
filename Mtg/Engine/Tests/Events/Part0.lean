@@ -671,8 +671,8 @@ player (poison and non-poison, CR 122.1). -/
   let g8 := g7.applyChange (.rules (.permanent (.counters (.player me) .charge (.removed 1) none)))
   (g1.object! b.id).status == { b.status with counters := #[(.plusOnePlusOne, 3)] } &&
     (g2.object! b.id).status == { b.status with counters := #[(.plusOnePlusOne, 2)] } &&
-    (g3.player me) == { (g0.player me) with poison := 4 } &&
-    (g4.player me) == { (g0.player me) with poison := 3 } &&
+    (g3.player me) == (g0.player me).setCounter .poison 4 &&
+    (g4.player me) == (g0.player me).setCounter .poison 3 &&
     (g5.object! b.id).status == { b.status with counters := #[(.plusOnePlusOne, 2), (.poison, 2)] } &&
     (g6.object! b.id).status == { b.status with counters := #[(.plusOnePlusOne, 2), (.poison, 1)] } &&
     (g7.player me).counterCount .charge == 3 &&

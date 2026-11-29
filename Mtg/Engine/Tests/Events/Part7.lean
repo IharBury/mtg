@@ -1197,7 +1197,9 @@ private def lifeGainsSince37i1 (g : Game) (startIdx : Nat) (p : PlayerId) : Arra
       (.layered (.objects #[p3IsoBear.id]) (.control p0) (.whileSourceOnBattlefield p2IsoAura.id))
       (cause := some testCause)).changes #[
       .pushContinuationFrame {},
-      .pauseBatch origBid (some testCause) gIso0.objects gIso0.players gIso0.activeEffects (.scry p0 1) gIso0.stack,
+      .pauseBatch origBid (some testCause) none (some {
+        objects := gIso0.objects, players := gIso0.players, effects := gIso0.activeEffects,
+        pending := .scry p0 1, stack := gIso0.stack }),
       .queueLinkedExile #[preExId],
       .pending (.scry p0 1),
       .pendingReplacement (some (.seq (.gainLife p0 5 (some testCause)) (.closeBatch origBid origStartIdx))),
@@ -1626,7 +1628,9 @@ private def lifeGainsSince37i2 (g : Game) (startIdx : Nat) (p : PlayerId) : Arra
       (deferRestore := true) (rewindProposalIn := some false)
   let gSpSplitReady :=
     gSpAfterP2.changes #[
-      .pauseBatch splitBid (some testCause) gSpAfterP2.objects gSpAfterP2.players gSpAfterP2.activeEffects .none gSpAfterP2.stack ]
+      .pauseBatch splitBid (some testCause) none (some {
+        objects := gSpAfterP2.objects, players := gSpAfterP2.players, effects := gSpAfterP2.activeEffects,
+        pending := .none, stack := gSpAfterP2.stack }) ]
   let gSpDrained :=
     (gSpSplitReady.resumePendingReplacement
       (.seq
@@ -1718,8 +1722,9 @@ private def lifeGainsSince37i2 (g : Game) (startIdx : Nat) (p : PlayerId) : Arra
   let gFlPaused :=
     gFlLeft.changes #[
       .pushContinuationFrame {},
-      .pauseBatch flBid (some testCause) gFlLeft.objects gFlLeft.players gFlLeft.activeEffects
-        (.chooseReplacement p1 #[]) gFlLeft.stack,
+      .pauseBatch flBid (some testCause) none (some {
+        objects := gFlLeft.objects, players := gFlLeft.players, effects := gFlLeft.activeEffects,
+        pending := .chooseReplacement p1 #[], stack := gFlLeft.stack }),
       .queueLinkedExile #[flExiledId],
       .pendingReplacement (some (.closeBatch flBid gFlLeft.events.size)) ]
   let gFlSba1 := gFlPaused.checkSBA
@@ -1905,8 +1910,9 @@ section Phase37Item3EventAlignment
   let popB := (gPopLoop0.permanentsOf p2)[1]!
   let gPopLoop1 :=
     (gPopLoop0.changes #[
-      .pauseBatch popPauseBid (some testCause) gPopLoop0.objects gPopLoop0.players gPopLoop0.activeEffects
-        (.chooseReplacement p0 #[]) gPopLoop0.stack ]).phaseOut popA (cause := some testCause)
+      .pauseBatch popPauseBid (some testCause) none (some {
+        objects := gPopLoop0.objects, players := gPopLoop0.players, effects := gPopLoop0.activeEffects,
+        pending := .chooseReplacement p0 #[], stack := gPopLoop0.stack }) ]).phaseOut popA (cause := some testCause)
   let gPopLoopResumed :=
     gPopLoop1.resumePendingReplacement
       (.seq (.phaseOutPermanentsLoop #[popB.id] (some testCause)) (.closeBatch popPauseBid gPopLoop0.events.size))
@@ -2987,8 +2993,9 @@ section Phase38Item3EventAlignment
   let pinStartIdx := gPinOut.events.size
   let gPinLoop1 :=
     (gPinOut.changes #[
-      .pauseBatch pinPauseBid (some (.turnBased .phaseInOut)) gPinOut.objects gPinOut.players gPinOut.activeEffects
-        (.chooseReplacement p0 #[]) gPinOut.stack ]).phaseIn (gPinOut.object! pinA.id) (cause := some (.turnBased .phaseInOut))
+      .pauseBatch pinPauseBid (some (.turnBased .phaseInOut)) none (some {
+        objects := gPinOut.objects, players := gPinOut.players, effects := gPinOut.activeEffects,
+        pending := .chooseReplacement p0 #[], stack := gPinOut.stack }) ]).phaseIn (gPinOut.object! pinA.id) (cause := some (.turnBased .phaseInOut))
   let gPinLoopResumed :=
     gPinLoop1.resumePendingReplacement
       (.seq (.phaseInControlledLoop #[pinB.id] (some (.turnBased .phaseInOut))) (.closeBatch pinPauseBid pinStartIdx))

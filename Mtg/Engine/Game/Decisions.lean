@@ -1448,17 +1448,17 @@ private partial def prepareReverseInRestorePending (g : Game)
     match g.proposalCheckpoint with
     | some ckpt => g.playersDepartedSinceCheckpoint ckpt departed
     | none => departed
-  let ckptPending : Pending := (g.proposalCheckpoint.map (·.pending)).getD .none
+  let ckptPending : Pending := (g.proposalCheckpoint.map (·.state.pending)).getD .none
   let ckptOrigCont? : Option PendingReplacement :=
     g.proposalCheckpoint.bind fun ckpt =>
-      (ckpt.continuations.back?.getD {}).pendingReplacement
+      (ckpt.state.continuations.back?.getD {}).pendingReplacement
   let ckptOuters : Array PendingReplacement :=
     g.proposalCheckpoint.map (fun ckpt =>
-      (ckpt.continuations.back?.getD {}).outerPendingReplacements) |>.getD #[]
+      (ckpt.state.continuations.back?.getD {}).outerPendingReplacements) |>.getD #[]
   let preRewindOuters : Array PendingReplacement := g.outerPendingReplacements
   let ckptMovedToOuter : Bool :=
     g.proposalCheckpoint.any fun ckpt =>
-      ((ckpt.continuations.back?.getD {}).pendingReplacement).any fun ckptCont => Id.run do
+      ((ckpt.state.continuations.back?.getD {}).pendingReplacement).any fun ckptCont => Id.run do
         let slice := g.events.extract (min ckpt.eventsSize g.events.size) g.events.size
         for ev in slice do
           match ev with
@@ -8296,8 +8296,8 @@ partial def resumePendingReplacementCore (g : Game) (pr : PendingReplacement)
           flushUnlessPaysWait (resumePoppedIfNoPrompt g)
   | .closeBatch batchId startIdx =>
     g.finishOpenBatchAndLinkedExile batchId startIdx
-  | .restorePausedBatch batchId startIdx wasDiscard cause objects players effects pending stack closeIfOrphaned queuedLinkedExile =>
-    g.restorePausedBatch batchId startIdx wasDiscard cause objects players effects pending stack closeIfOrphaned queuedLinkedExile
+  | .restorePausedBatch batchId startIdx wasDiscard cause snapshot closeIfOrphaned queuedLinkedExile =>
+    g.restorePausedBatch batchId startIdx wasDiscard cause snapshot closeIfOrphaned queuedLinkedExile
   | .checkSBA =>
     let (g, _, departed) := g.checkSBACountedWithLeaves
     if departed.isEmpty then g else g.appendDepartedManyToContinuations departed
@@ -8596,12 +8596,9 @@ partial def resumePendingReplacementCore (g : Game) (pr : PendingReplacement)
       let g := if g.continuations.isEmpty then g.change (.pushContinuationFrame {}) else g
       let g := ((g.change (.postCastCleanup (some cleanup))).runPostCastCleanup).drainLocalPendingReplacement
       if g.pending == .none && g.afterRandom == .none then g.popEmptyTopContinuationFrames else g
-  | .continueCheckpointReplay remainingStream fullKeptStream revMap liveObjMap effRevMap minPostCkptEffId suppressInteractive keptOrigNextEffs =>
-    let quiet := suppressInteractive || g.over || g.suppressInteractiveReplay
-    let g := g.replayKeptStreamCore remainingStream fullKeptStream revMap liveObjMap effRevMap
-      (minPostCkptEffId := minPostCkptEffId)
-      (suppressInteractive := quiet)
-      (keptOrigNextEffs := keptOrigNextEffs)
+  | .continueCheckpointReplay st =>
+    let quiet := st.suppressInteractive || g.over || g.suppressInteractiveReplay
+    let g := g.replayKeptStreamCore { st with suppressInteractive := quiet }
       (runBatch := if quiet then
         (fun g0 f =>
           (g0.withBatchCore none f (suppressInteractive := true)).flushQueuedLinkedExile
@@ -11814,7 +11811,7 @@ def keepLegend (g : Game) (p : PlayerId) (id : ObjectId) : Except String Game :=
         (fun _ => g.outerPendingReplacements.findSomeRev? findSweepPreBf?)
     let preBf :=
       sweepPreBf?.getD
-        (if g.currentBatch.isSome then g.openBatchObjects.filter GameObject.isOnBattlefield
+        (if g.currentBatch.isSome then g.openBatch.objects.filter GameObject.isOnBattlefield
          else g.battlefield)
     let g := g.change (.pending .none) |>.logMsg
       s!"{(g.player p).name} keeps {g.name kept} (legend rule, CR 704.5j)"

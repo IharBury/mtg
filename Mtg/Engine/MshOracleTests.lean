@@ -78,7 +78,7 @@ def teamworkPaidOk : Bool :=
   let bears := namedPermanent g "Grizzly Bears"
   let g := g.markAttacking bears.id
   let g := insertObject g grayOgre ⟨1⟩ .battlefield (some ⟨1⟩)
-    { attacking := true, summoningSick := false }
+    { attackingTarget := some (.player ⟨0⟩), summoningSick := false }
   let g := addToHand g helicarrierStrike ⟨0⟩
   let g := withMana g ⟨0⟩ .white 1
   let g := mustApply g ⟨0⟩ (.cast (handCardNamed g ⟨0⟩ "Helicarrier Strike").id)

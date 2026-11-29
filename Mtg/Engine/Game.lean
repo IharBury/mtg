@@ -4,6 +4,7 @@ import Mtg.Engine.Game.Stack
 import Mtg.Engine.Game.Pending
 import Mtg.Engine.Game.Player
 import Mtg.Engine.Game.Core
+import Mtg.Engine.Game.Expiry
 import Mtg.Engine.Game.Designations
 import Mtg.Engine.Game.EvalExpr
 import Mtg.Engine.Game.Phasing

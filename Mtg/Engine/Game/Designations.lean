@@ -1,4 +1,4 @@
-import Mtg.Engine.Game.Core
+import Mtg.Engine.Game.Expiry
 
 /-!
 # Player designations

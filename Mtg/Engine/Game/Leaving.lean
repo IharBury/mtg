@@ -1,6 +1,5 @@
 import Mtg.Engine.Game.CombatAssignment
 import Mtg.Engine.Game.Library
-import Mtg.Engine.Game.Phasing
 
 /-!
 # Game end and leaving the game (CR 104 / 800.4)
@@ -77,161 +76,11 @@ def changeControl (g : Game) (o : GameObject) (p : PlayerId)
     g.createEffect (.control o.id p untilEot turnEndsLeft untilSourceLeaves) (cause := cause)
       |>.logMsg s!"{(g.player p).name} gains control of {g.name o}"
 
-/-- Compute the transitive closure of `seedIds` under CR 800.4a / 800.4c control-loss
-exile (including `.gameRule (.commandEmblem embId)` -> `.whileInZone embId .command` emblem
-chains), so co-departing permanents suppress spurious copy/control-reversion and
-unattach logs before they are exiled (CR 114.5 / 611.2a / 702.26b,d / 800.4a,c).
-`includePhasedOut` defaults to `false` to match `reconcileControlAfterTransition`
-(`!cur.isOnBattlefield`, CR 702.26b), which keeps phased-out permanents phased out
-across `Movement.move`, `Attachments.ceaseToExist`, and `runEndControlExileLoop`;
-callers that feed `endControlEffectsSimultaneously` (`isBattlefieldObject`,
-CR 702.26d / 800.4c) pass `includePhasedOut := true`. -/
-def coDepartingIds (g : Game) (seedIds : Array ObjectId)
-    (endingCtrlEids : Array EffectId := #[])
-    (endingCopyEids : Array EffectId := #[])
-    (departingPlayer? : Option PlayerId := none)
-    (includePhasedOut : Bool := false) : Array ObjectId := Id.run do
-  let pushUnique (arr : Array ObjectId) (oid : ObjectId) : Array ObjectId :=
-    if arr.contains oid then arr else arr.push oid
-  let expandEmblemSources (effs : Array (EffectId × ContinuousEffectSpec))
-      (srcs : Array ObjectId) : Array ObjectId := Id.run do
-    let mut out := srcs
-    for _ in [0:effs.size] do
-      let prevSize := out.size
-      for (_, e) in effs do
-        if let .gameRule (.commandEmblem embId) d := e then
-          let matchesSrc :=
-            match d with
-            | .whileSourceOnBattlefield src
-            | .untilSourceLeaves src
-            | .whileSourceHasCounter src _
-            | .whileInZone src _ => out.contains src
-            | _ => false
-          if matchesSrc && !out.contains embId then
-            out := out.push embId
-      if out.size == prevSize then
-        break
-    return out
-  let filterAfterSources (curG : Game) (srcs : Array ObjectId)
-      (dropEids : Array EffectId := #[]) : Game × Array ObjectId :=
-    let allSrcs := expandEmblemSources curG.activeEffects srcs
-    let nextObjs := curG.objects.filter (fun o => !allSrcs.contains o.id)
-    let nextEffs := curG.activeEffects.filter fun (eid, e) =>
-      !dropEids.contains eid &&
-        !(allSrcs.any (fun sid => effectObject? e == some sid)) &&
-        match e with
-        | .gameRule (.commandEmblem _) (.whileSourceOnBattlefield src)
-        | .gameRule (.commandEmblem _) (.untilSourceLeaves src)
-        | .gameRule (.commandEmblem _) (.whileSourceHasCounter src _)
-        | .gameRule (.commandEmblem _) (.whileInZone src _)
-        | .layered _ (.control _) (.whileSourceOnBattlefield src)
-        | .layered _ (.control _) (.untilSourceLeaves src)
-        | .layered _ (.control _) (.whileSourceHasCounter src _)
-        | .layered _ (.control _) (.whileInZone src _)
-        | .layered _ (.copy _) (.whileSourceOnBattlefield src)
-        | .layered _ (.copy _) (.untilSourceLeaves src)
-        | .layered _ (.copy _) (.whileSourceHasCounter src _)
-        | .layered _ (.copy _) (.whileInZone src _) =>
-          !allSrcs.contains src
-        | .layered (.objects ids) (.control _) _
-        | .layered (.objects ids) (.copy _) _ =>
-          !(ids.any allSrcs.contains &&
-            ids.all (fun id => allSrcs.contains id || !(nextObjs.any (·.id == id))))
-        | _ => true
-    ({ curG with objects := nextObjs, activeEffects := nextEffs }, allSrcs)
-  let initSeeds := seedIds.foldl pushUnique #[]
-  let nonBfZoneEmblems : Array ObjectId :=
-    g.activeEffects.foldl (fun acc (_, e) =>
-      match e with
-      | .gameRule (.commandEmblem embId) (.whileInZone src dz) =>
-        if initSeeds.contains src && (g.findObject? src).any (·.zone == dz) then
-          pushUnique acc embId
-        else acc
-      | _ => acc) #[]
-  let cmdInitSeeds :=
-    expandEmblemSources g.activeEffects
-      ((initSeeds.filter (fun sid =>
-        (g.findObject? sid).any (fun o => o.isBattlefieldObject || o.zone == .command))) ++
-        nonBfZoneEmblems)
-  let simultaneousEndCtrlEids : Array EffectId :=
-    g.activeEffects.filterMap fun (eid, e) =>
-      if endingCtrlEids.contains eid then some eid
-      else
-        match e with
-        | .layered _ (.control _) (.whileSourceOnBattlefield src)
-        | .layered _ (.control _) (.untilSourceLeaves src)
-        | .layered _ (.control _) (.whileSourceHasCounter src _) =>
-          if cmdInitSeeds.contains src then some eid else none
-        | .layered _ (.control _) (.whileInZone src dz) =>
-          if cmdInitSeeds.contains src ||
-              (initSeeds.contains src && (g.findObject? src).any (·.zone == dz)) then
-            some eid
-          else none
-        | _ => none
-  let simultaneousEndCopyEids : Array EffectId :=
-    g.activeEffects.filterMap fun (eid, e) =>
-      if endingCopyEids.contains eid then some eid
-      else
-        match e with
-        | .layered _ (.copy _) (.whileSourceOnBattlefield src)
-        | .layered _ (.copy _) (.untilSourceLeaves src)
-        | .layered _ (.copy _) (.whileSourceHasCounter src _) =>
-          if cmdInitSeeds.contains src then some eid else none
-        | .layered _ (.copy _) (.whileInZone src dz) =>
-          if cmdInitSeeds.contains src ||
-              (initSeeds.contains src && (g.findObject? src).any (·.zone == dz)) then
-            some eid
-          else none
-        | _ => none
-  let gAfterInitSimul : Game :=
-    { g with
-      activeEffects := g.activeEffects.filter fun (eid, _) =>
-        !simultaneousEndCtrlEids.contains eid && !simultaneousEndCopyEids.contains eid }
-  let phasedOutExpiringSimultaneously (o : GameObject) : Bool :=
-    includePhasedOut &&
-      let applied := g.appliedControlEffectIds o
-      !applied.isEmpty && (gAfterInitSimul.appliedControlEffectIds o).isEmpty
-  let (cur0, expanded0) := filterAfterSources g initSeeds (endingCtrlEids ++ endingCopyEids)
-  let mut cur := cur0
-  let mut result := expanded0.foldl pushUnique initSeeds
-  for _ in [0:cur.objects.size] do
-    let departing := cur.objects.filter fun o =>
-      let fallback := (o.defaultController.orElse (fun _ => o.controller)).getD o.owner
-      match departingPlayer? with
-      | some p =>
-        cur.controlledBy o p ||
-          ((o.isOnBattlefield || (o.isBattlefieldObject && (fallback == p || phasedOutExpiringSimultaneously o))) &&
-            (cur.appliedControlEffectIds o).isEmpty &&
-            (cur.player fallback).leftTheGame)
-      | none =>
-        (o.isOnBattlefield || (o.isBattlefieldObject && phasedOutExpiringSimultaneously o)) &&
-          (cur.appliedControlEffectIds o).isEmpty &&
-          (cur.player fallback).leftTheGame
-    if departing.isEmpty then
-      break
-    let depIds := departing.map (·.id)
-    let (nextCur, expandedDep) := filterAfterSources cur depIds
-    for oid in depIds do
-      result := pushUnique result oid
-    for oid in expandedDep do
-      result := pushUnique result oid
-    cur := nextCur
-  return result
-
-@[export mtg_game_co_departing_ids]
-def coDepartingIdsExport (g : Game) (seedIds : Array ObjectId) : Array ObjectId :=
-  g.coDepartingIds seedIds
-
-private def prePhaseOutLkiCtrl? (pre : Game) (preObj : GameObject)
-    (fallback : PlayerId) : Option PlayerId :=
-  (pre.controllerOf preObj)
-    |>.orElse (fun _ => preObj.status.phasedOutController)
-    |>.orElse (fun _ => some fallback)
-
 /-- Exile each `(oid, logLine, prevCtrl)` in `remaining` sequentially (CR 800.4a /
 800.4c), pausing and chaining `.endControlExileLoop` if a CR 616.1 replacement
 choice opens and emitting `logLine` only once the permanent has arrived in
 `.exile` (CR 614.6). -/
+@[export mtg_game_run_end_control_exile_loop]
 def runEndControlExileLoop (g : Game)
     (remaining : Array (ObjectId × String × Option PlayerId))
     (cause : Option EventCause := none)
@@ -282,12 +131,6 @@ def runEndControlExileLoop (g : Game)
     match priorCont? with
     | some prior => g.chainPendingReplacement prior
     | none => g
-
-private def inActiveEndControlExile (oid : ObjectId) : PendingReplacement → Bool
-  | .endControlExileLoop remaining _ pendingLog _ =>
-    pendingLog.any (·.1 == oid) || remaining.any (·.1 == oid)
-  | .seq a b => inActiveEndControlExile oid a || inActiveEndControlExile oid b
-  | _ => false
 
 /-- End the Layer 2 control-changing effect recorded under `eid` across every
 battlefield permanent it applies to (singleton `.objects #[id]`, multi-target
@@ -362,239 +205,6 @@ def endControlEffectById (g : Game) (eid : EffectId)
     g.runEndControlExileLoop exileQueue (cause := some (.gameRule .playerLeftGame))
       (extraSkipIds := skipIds) (suppressInteractive := suppressInteractive)
 
-/-- Reconcile `.ringBearer` designation loss, CR 506.4 combat removal, and
-CR 800.4c control-ending exile from a lightweight pre-transition `PreControlEntry`
-snapshot to `post` for battlefield permanents (CR 506.4 / 613.1a–b / 800.4c). -/
-@[export mtg_game_reconcile_control_with_snapshot]
-def reconcileControlWithSnapshot (preCtrls : Array PreControlEntry) (post : Game)
-    (cause : Option EventCause := none) : Game :=
-  let alreadyQueuedForExile (g : Game) (oid : ObjectId) : Bool :=
-    g.pendingReplacement.any (inActiveEndControlExile oid) ||
-      g.outerPendingReplacements.any (inActiveEndControlExile oid)
-  let g :=
-    post.objects.foldl (fun acc o =>
-      if !o.isOnBattlefield then acc
-      else
-        match preCtrls.find? (·.id == o.id), acc.findObject? o.id with
-        | some entry, some cur =>
-          if !cur.isOnBattlefield then acc
-          else
-            let prev? :=
-              if entry.onBattlefield then entry.controller?
-              else (acc.players.find? (fun pl => pl.ringBearerId == some cur.id)).map (·.id)
-            match prev? with
-            | some prev =>
-              if acc.controllerOf cur != some prev && (acc.player prev).ringBearerId == some cur.id then
-                acc.record (GameEvent.designation acc.turnNumber
-                  { acc.snapshot cur with controller := some prev, ringBearer := true }
-                  .ringBearer false (cause := cause.getD (.gameRule .staticAbility)))
-              else acc
-            | none => acc
-        | _, _ => acc) post
-  -- CR 702.62a / 611.2b: effects lasting "until you lose control" / "for as long as
-  -- you control" end permanently once that player no longer controls the object.
-  let g :=
-    g.activeEffects.foldl (fun acc (eid, eff) =>
-      match eff.duration with
-      | .whileControlledBy src ctrl =>
-        let stillControlled :=
-          match acc.findObject? src with
-          | none => false
-          | some cur =>
-            if cur.zone == .stack then cur.controller == some ctrl
-            else if cur.isOnBattlefield then acc.controllerOf cur == some ctrl
-            else false
-        if !stillControlled then acc.expireEffectById eid (cause := cause) else acc
-      | _ => acc) g
-  let g := removeFromCombatOnControlChangeWithSnapshot preCtrls g (cause := cause)
-  let exileQueue : Array (ObjectId × String × Option PlayerId) :=
-    g.objects.filterMap fun cur =>
-      if !cur.isOnBattlefield then none
-      else
-        match preCtrls.find? (·.id == cur.id) with
-        | none => none
-        | some entry =>
-          if entry.onBattlefield then
-            if entry.hadControlEffect && (g.appliedControlEffectIds cur).isEmpty then
-              let fallback := (cur.defaultController.orElse (fun _ => cur.controller)).getD cur.owner
-              if (g.player fallback).leftTheGame && !alreadyQueuedForExile g cur.id then
-                some (cur.id, s!"{g.name cur} is exiled (CR 800.4c)", entry.controller?)
-              else none
-            else none
-          else
-            if !(g.appliedControlEffectIds cur).isEmpty then none
-            else
-              let fallback := (cur.defaultController.orElse (fun _ => cur.controller)).getD cur.owner
-              if !(g.player fallback).leftTheGame || alreadyQueuedForExile g cur.id then none
-              else
-                let hadPriorCtrl :=
-                  entry.hadControlEffect ||
-                    entry.phasedOutController?.any (· != fallback) ||
-                    (g.controllerOf cur).isNone
-                if hadPriorCtrl then
-                  let lkiCtrl :=
-                    entry.controller?
-                      |>.orElse (fun _ => entry.phasedOutController?)
-                      |>.orElse (fun _ => some fallback)
-                  some (cur.id, s!"{g.name cur} is exiled (CR 800.4c)", lkiCtrl)
-                else none
-  if exileQueue.isEmpty then g
-  else
-    let skipIds := g.coDepartingIds (exileQueue.map (·.1))
-    g.runEndControlExileLoop exileQueue (cause := some (.gameRule .playerLeftGame))
-      (extraSkipIds := skipIds)
-
-/-- Reconcile `.ringBearer` designation loss, CR 506.4 combat removal, and
-CR 800.4c control-ending exile across `pre -> post` for battlefield permanents
-(CR 506.4 / 613.1a–b / 800.4c). -/
-@[export mtg_game_reconcile_control_after_transition]
-def reconcileControlAfterTransition (pre post : Game)
-    (cause : Option EventCause := none) : Game :=
-  reconcileControlWithSnapshot pre.capturePreControlSnapshot post (cause := cause)
-
-/-- Expire a simultaneous group of `.copy` (`preExpire`, run with
-`reconcileControl := false`) and `.control` (`eids`) continuous effects against
-a single outer `pre := preState?.getD g` snapshot, then reconcile CR 506.4
-combat removal, CR 701.54a `.ringBearer` designation loss, reversion logs, and
-CR 800.4c exile once across `pre -> post` before running `runEndControlExileLoop`
-(and flushing `queuedLinkedExile` when no enclosing batch was open on entry)
-(CR 506.4 / 611.2a / 613.1a–b / 701.54a / 800.4c). -/
-def endControlEffectsSimultaneously (g : Game) (eids : Array EffectId)
-    (cause : Option EventCause := none)
-    (preExpire : Game → Game := id)
-    (preState? : Option Game := none)
-    (extraSkipIds : Array ObjectId := #[])
-    (suppressInteractive : Bool := false) : Game :=
-  let hadOpenBatch := g.currentBatch.isSome
-  let pre := preState?.getD g
-  let alreadyQueuedForExile (g0 : Game) (oid : ObjectId) : Bool :=
-    g0.pendingReplacement.any (inActiveEndControlExile oid) ||
-      g0.outerPendingReplacements.any (inActiveEndControlExile oid)
-  let g := preExpire g
-  let preExpiredCtrlEids : Array EffectId :=
-    pre.activeEffects.filterMap fun (eid, e) =>
-      match e with
-      | .layered _ (.control _) _ =>
-        if (g.activeEffect? eid).isNone then some eid else none
-      | _ => none
-  let activeEids := eids.filter (fun eid => (g.activeEffect? eid).isSome)
-  let allEndingEids :=
-    preExpiredCtrlEids.foldl (fun acc eid =>
-      if acc.contains eid then acc else acc.push eid) activeEids
-  let explicitIds : Array ObjectId :=
-    allEndingEids.foldl (fun acc eid =>
-      match (g.activeEffect? eid).orElse (fun _ => pre.activeEffect? eid) with
-      | some (.layered (.objects ids) (.control _) _) =>
-        ids.foldl (fun a oid => if a.contains oid then a else a.push oid) acc
-      | _ => acc) #[]
-  let candidates : Array (ObjectId × Option PlayerId × Bool) :=
-    pre.objects.filterMap fun o =>
-      if !o.isBattlefieldObject then none
-      else
-        let applied := pre.appliedControlEffectIds o
-        let anyApplied := allEndingEids.any (fun eid => applied.contains eid)
-        let appliedChangedInPreExpire :=
-          match g.findObject? o.id with
-          | some postO =>
-            postO.isBattlefieldObject && g.appliedControlEffectIds postO != applied
-          | none => false
-        let changedInPreExpire :=
-          match g.findObject? o.id with
-          | some postO =>
-            postO.isBattlefieldObject &&
-              (g.controllerOf postO != pre.controllerOf o || appliedChangedInPreExpire)
-          | none => false
-        if anyApplied || explicitIds.contains o.id || changedInPreExpire then
-          some (o.id, pre.controllerOf o, anyApplied || (!applied.isEmpty && appliedChangedInPreExpire))
-        else none
-  let combatCause : Option EventCause :=
-    if allEndingEids.isEmpty && candidates.isEmpty then cause
-    else some (g.resolveOptionalCause cause (defaultCause := .gameRule .continuousEffect))
-  let g :=
-    activeEids.foldl (fun acc eid =>
-      acc.expireEffectById eid (cause := cause) (reconcileControl := false)
-        (preState? := some pre)) g
-  let g := removeFromCombatOnControlChange pre g (cause := combatCause)
-  let (g, candExileQueue) :=
-    candidates.foldl (fun (acc, exiles) (oid, prevCtrl, hadControlChange) =>
-      match acc.findObject? oid with
-      | none => (acc, exiles)
-      | some cur =>
-        if !cur.isBattlefieldObject then (acc, exiles)
-        else
-          let othersRemain := !(acc.appliedControlEffectIds cur).isEmpty
-          let curCtrl := acc.controllerOf cur
-          let acc :=
-            match prevCtrl with
-            | some prev =>
-              if curCtrl != prevCtrl && (acc.player prev).ringBearerId == some oid then
-                acc.record (GameEvent.designation acc.turnNumber
-                  { acc.snapshot cur with controller := some prev, ringBearer := true }
-                  .ringBearer false (cause := cause.getD (.gameRule .staticAbility)))
-              else acc
-            | none => acc
-          if othersRemain then
-            let acc :=
-              if curCtrl != prevCtrl && !extraSkipIds.contains oid then
-                acc.logMsg s!"{acc.name cur} reverts to {(acc.player (curCtrl.getD cur.owner)).name}'s control"
-              else acc
-            (acc, exiles)
-          else if !hadControlChange then (acc, exiles)
-          else
-            let dest := (cur.defaultController.orElse (fun _ => cur.controller)).getD cur.owner
-            if (acc.player dest).leftTheGame then
-              if alreadyQueuedForExile acc oid || exiles.any (·.1 == oid) then
-                (acc, exiles)
-              else
-                let exileCtrl := prevCtrl.orElse (fun _ => prePhaseOutLkiCtrl? pre ((pre.findObject? oid).getD cur) dest)
-                (acc, exiles.push (oid, s!"{acc.name cur} is exiled (CR 800.4c)", exileCtrl))
-            else if curCtrl != prevCtrl && !extraSkipIds.contains oid then
-              (acc.logMsg s!"{acc.name cur} reverts to {(acc.player dest).name}'s control", exiles)
-            else (acc, exiles)) (g, #[])
-  let g :=
-    g.objects.foldl (fun acc o =>
-      if !o.isBattlefieldObject then acc
-      else
-        match pre.findObject? o.id, acc.findObject? o.id with
-        | some preObj, some cur =>
-          if !preObj.isBattlefieldObject || !cur.isBattlefieldObject then acc
-          else
-            match pre.controllerOf preObj with
-            | some prev =>
-              if acc.controllerOf cur != some prev && (acc.player prev).ringBearerId == some cur.id then
-                acc.record (GameEvent.designation acc.turnNumber
-                  { acc.snapshot cur with controller := some prev, ringBearer := true }
-                  .ringBearer false (cause := cause.getD (.gameRule .staticAbility)))
-              else acc
-            | none => acc
-        | _, _ => acc) g
-  let secondaryExileQueue : Array (ObjectId × String × Option PlayerId) :=
-    g.objects.filterMap fun cur =>
-      if !cur.isBattlefieldObject then none
-      else if candExileQueue.any (·.1 == cur.id) || alreadyQueuedForExile g cur.id then none
-      else
-        match pre.findObject? cur.id with
-        | none => none
-        | some preObj =>
-          if !preObj.isBattlefieldObject then none
-          else if !(pre.appliedControlEffectIds preObj).isEmpty &&
-              (g.appliedControlEffectIds cur).isEmpty then
-            let fallback := (cur.defaultController.orElse (fun _ => cur.controller)).getD cur.owner
-            if (g.player fallback).leftTheGame then
-              some (cur.id, s!"{g.name cur} is exiled (CR 800.4c)", prePhaseOutLkiCtrl? pre preObj fallback)
-            else none
-          else none
-  let exileQueue := candExileQueue ++ secondaryExileQueue
-  let g :=
-    if exileQueue.isEmpty then g
-    else
-      let skipIds := g.coDepartingIds (exileQueue.map (·.1) ++ extraSkipIds)
-      g.runEndControlExileLoop exileQueue (cause := some (.gameRule .playerLeftGame))
-        (extraSkipIds := skipIds) (suppressInteractive := suppressInteractive)
-  if !hadOpenBatch then
-    g.flushQueuedLinkedExile (suppressInteractive := suppressInteractive)
-  else g
-
 /-- Reconcile game-over finality, departed Layer 2 `.control` effects, departed
 CR 724 `.controlsPlayer` effects (ended under CR 800.4a), departed non-card
 `.stack` / `.command` objects, and unqueued CR 800.4c orphan battlefield
@@ -656,17 +266,23 @@ def reconcilePostReplayDepartures (g : Game) (suppressInteractive : Bool := fals
       let g0 :=
         if stackCmdCeaseObjs.isEmpty && allEmbs.isEmpty then g0
         else
-          g0.restoreCopiesWhere
-            (fun acc eid _ _ =>
-              match acc.activeEffect? eid with
-              | some ce =>
-                stackCmdCeaseObjs.any (fun (lid, lz) =>
-                  acc.effectExpiresWithLeavingObj lid lz allCoLeaving ce) ||
-                allEmbs.any (fun embId =>
-                  acc.effectExpiresWithLeavingObj embId .command allCoLeaving ce)
-              | none => false)
-            (cause := leaveCause) (reconcileControl := false)
-            (skipLogIds := skipPreIds) (preState? := some pre)
+          g0.expireEffectSet
+            (fun acc _ ce =>
+              stackCmdCeaseObjs.any (fun (lid, lz) =>
+                acc.effectExpiresWithLeavingObj lid lz allCoLeaving ce) ||
+              allEmbs.any (fun embId =>
+                acc.effectExpiresWithLeavingObj embId .command allCoLeaving ce))
+            { cause := leaveCause
+              preState? := some pre
+              extraSkipIds := skipPreIds
+              computeCoDeparting := false
+              openBatch := false
+              reconcileControl := false
+              flushLinkedExile := false
+              controlLogStyle := .none
+              expireControl := false
+              expireEmblems := false
+              expireRemaining := false }
       let g1 :=
         g0.objects.foldl (fun acc o =>
           if o.zone == .stack && !representedByCard o &&
@@ -761,74 +377,20 @@ def recordRemoveCountersMulti (g : Game) (id : ObjectId)
           | .gameRule (.commandEmblem _) (.whileSourceHasCounter src k) =>
             src == id && zeroedKinds.contains k
           | _ => false
-      let ctrlEids := g.activeEffects.filterMap fun (eid, e) =>
-        match e with
-        | .layered _ (.control _) (.whileSourceHasCounter src k) =>
-          if src == id && zeroedKinds.contains k then some eid else none
-        | _ => none
-      let endingEmbIds0 : Array ObjectId :=
-        g.activeEffects.foldl (fun acc (_, e) =>
-          match e with
-          | .gameRule (.commandEmblem embId) (.whileSourceHasCounter src k) =>
-            if src == id && zeroedKinds.contains k && !acc.contains embId then acc.push embId
-            else acc
-          | _ => acc) #[]
-      let endingEmbIds := g.expandTransitiveCommandEmblems endingEmbIds0
-      let copyEids := g.activeEffects.filterMap fun (eid, e) =>
-        match e with
-        | .layered _ (.copy _) (.whileSourceHasCounter src k) =>
-          if src == id && zeroedKinds.contains k then some eid
-          else if !endingEmbIds.isEmpty &&
-              endingEmbIds.any (g.effectExpiresWithLeavingObj · .command endingEmbIds e) then
-            some eid
-          else none
-        | .layered _ (.copy _) _ =>
-          if !endingEmbIds.isEmpty &&
-              endingEmbIds.any (g.effectExpiresWithLeavingObj · .command endingEmbIds e) then
-            some eid
-          else none
-        | _ => none
-      let skipIds :=
-        pre.coDepartingIds endingEmbIds (endingCtrlEids := ctrlEids)
-          (endingCopyEids := copyEids) (includePhasedOut := true)
-      let preExpire (g0 : Game) : Game :=
-        let g1 :=
-          g0.restoreCopiesWhere
-            (fun acc eid _ d =>
-              (match d with
-               | .whileSourceHasCounter src k => src == id && zeroedKinds.contains k
-               | _ => false) ||
-                (!endingEmbIds.isEmpty &&
-                  match acc.activeEffect? eid with
-                  | some ce =>
-                    endingEmbIds.any (acc.effectExpiresWithLeavingObj · .command endingEmbIds ce)
-                  | none => false))
-            (cause := expCause) (reconcileControl := false) (skipLogIds := skipIds)
-            (preState? := some pre)
-        let g2 :=
-          g1.ceaseEndingCommandEmblemsWhere
-            (fun _ d =>
-              match d with
-              | .whileSourceHasCounter src k => src == id && zeroedKinds.contains k
-              | _ => false)
-            (cause := expCause) (reconcileControl := false) (preState? := some pre)
-            (skipLogIds := skipIds)
-        g2.expireMatching
-          (fun s =>
-            match s with
-            | .layered _ (.control _) _ => false
-            | _ =>
-              match s.duration with
-              | .whileSourceHasCounter src k => src == id && zeroedKinds.contains k
-              | _ => false)
-          (cause := expCause) (reconcileControl := false) (preState? := some pre)
-      let gOut :=
-        if !ctrlEids.isEmpty || hadWhileCounterCtrlOrCopy then
-          g.endControlEffectsSimultaneously ctrlEids (cause := expCause)
-            (preExpire := preExpire) (preState? := some pre) (extraSkipIds := skipIds)
-        else
-          preExpire g
-      return gOut
+      let matchesZeroed (_ : Game) (_ : EffectId) (e : ContinuousEffect) : Bool :=
+        match e.duration with
+        | .whileSourceHasCounter src k => src == id && zeroedKinds.contains k
+        | _ => false
+      return g.expireEffectSet matchesZeroed {
+        cause := expCause
+        preState? := some pre
+        includePhasedOut := true
+        openBatch := false
+        reconcileControl := true
+        reconcileIfEmpty := hadWhileCounterCtrlOrCopy
+        flushLinkedExile := true
+        controlLogStyle := .revertsTo
+      }
 
 /-- Record removing up to `n` counters of `kind` from `id` via
 `PermanentEvent.counters` (CR 122.1). Clamps to the current counter count,
@@ -1008,15 +570,23 @@ def sacrificeLeastPowerCreature (g : Game) (p : PlayerId)
 def endControlChangingEffect (g : Game) (o : GameObject)
     (cause : Option EventCause := none) : Game :=
   let applied := g.appliedControlEffectIds o
-  let ids := g.activeEffects.filterMap (fun (eid, e) =>
+  let pred (_ : Game) (eid : EffectId) (e : ContinuousEffect) : Bool :=
     match e with
-    | .layered (.objects oids) (.control _) _ =>
-      if oids.contains o.id || applied.contains eid then some eid else none
-    | .layered _ (.control _) _ =>
-      if applied.contains eid then some eid else none
-    | _ => none)
-  let skipIds := g.coDepartingIds #[] (endingCtrlEids := ids) (includePhasedOut := true)
-  g.endControlEffectsSimultaneously ids (cause := cause) (extraSkipIds := skipIds)
+    | .layered (.objects oids) (.control _) _ => oids.contains o.id || applied.contains eid
+    | .layered _ (.control _) _ => applied.contains eid
+    | _ => false
+  g.expireEffectSet pred {
+    cause := cause
+    includePhasedOut := true
+    openBatch := false
+    reconcileControl := true
+    reconcileIfEmpty := true
+    flushLinkedExile := true
+    controlLogStyle := .revertsTo
+    expireCopy := false
+    expireEmblems := false
+    expireRemaining := false
+  }
 
 /-- Gain control of `o` until end of turn (CR 611.2a). -/
 def giveControlUntilEot (g : Game) (o : GameObject) (p : PlayerId) : Game :=
@@ -1392,7 +962,7 @@ def preBatchLegendSnapshotValid (g : Game)
   match g.currentBatch with
   | none => false
   | some (curBid, _) =>
-    if g.openBatchObjects.isEmpty then false
+    if g.openBatch.objects.isEmpty then false
     else Id.run do
       let earliestBatchIdx := findEarliestBatchIdx g curBid
       let startIdx :=
@@ -1419,7 +989,7 @@ def preBatchLegendSnapshotValid (g : Game)
       if let .chooseLegend q _ pIds := g.pending then
         if overlapsTarget pIds then
           effCtrls := pushEffCtrl effCtrls q
-      if let .chooseLegend q _ pIds := g.openBatchPending then
+      if let .chooseLegend q _ pIds := g.openBatch.pending then
         if overlapsTarget pIds then
           effCtrls := pushEffCtrl effCtrls q
       for i in [startIdx : g.events.size] do
@@ -1437,7 +1007,7 @@ def preBatchLegendSnapshotValid (g : Game)
             for x in pIds do
               if !fromPending.contains x then
                 fromPending := fromPending.push x
-        if let .chooseLegend q _ pIds := g.openBatchPending then
+        if let .chooseLegend q _ pIds := g.openBatch.pending then
           if overlapsTarget pIds then
             effCtrls := pushEffCtrl effCtrls q
             for x in pIds do
@@ -1450,10 +1020,10 @@ def preBatchLegendSnapshotValid (g : Game)
         promptIds.filter (fun pid => (g.findObject? pid).any (·.isOnBattlefield))
       let preG : Game :=
         { g with
-          objects := g.openBatchObjects
-          players := g.openBatchPlayers
-          activeEffects := g.openBatchEffects
-          stack := g.openBatchStack }
+          objects := g.openBatch.objects
+          players := g.openBatch.players
+          activeEffects := g.openBatch.effects
+          stack := g.openBatch.stack }
       let isPromptAttachment (tid : ObjectId) : Bool :=
         (preG.findObject? tid).any (fun att =>
           att.isOnBattlefield && !att.status.faceDown &&
@@ -1519,7 +1089,7 @@ def preBatchLegendSnapshotValid (g : Game)
             | .combat (.removedFromCombat _) => isDepartureCleanup
             | .continuousEffect (.expired eid spec?) =>
               isDepartureCleanup &&
-                (spec?.orElse fun _ => (g.openBatchEffects.find? (·.1 == eid)).map Prod.snd).any fun spec =>
+                (spec?.orElse fun _ => (g.openBatch.effects.find? (·.1 == eid)).map Prod.snd).any fun spec =>
                   match spec with
                   | .permission .. | .replacement .. | .prevention .. | .gameRule .. =>
                     !promptLegendChanged curPreG
@@ -1581,7 +1151,7 @@ def preBatchLegendSnapshotValid (g : Game)
       return !promptIds.isEmpty
 
 /-- Candidate `ObjectId`s in `ids` that satisfied CR 704.5j for `p` and `name`
-in `g.openBatchObjects` when `g.preBatchLegendSnapshotValid` holds
+in `g.openBatch.objects` when `g.preBatchLegendSnapshotValid` holds
 (CR 704.3 / 704.5j / 704.8). -/
 def preBatchLegendChoiceIds (g : Game) (p : PlayerId) (name : String)
     (ids : Array ObjectId) (startIdxOverride? : Option Nat := none) : Array ObjectId :=
@@ -1589,10 +1159,10 @@ def preBatchLegendChoiceIds (g : Game) (p : PlayerId) (name : String)
       (candidateIds := ids) (promptCtrl? := some p) then
     let preG : Game :=
       { g with
-        objects := g.openBatchObjects
-        players := g.openBatchPlayers
-        activeEffects := g.openBatchEffects
-        stack := g.openBatchStack }
+        objects := g.openBatch.objects
+        players := g.openBatch.players
+        activeEffects := g.openBatch.effects
+        stack := g.openBatch.stack }
     ids.filter fun oid =>
       (preG.findObject? oid).any fun preO =>
         preO.isOnBattlefield && preG.controlledBy preO p &&
@@ -1687,7 +1257,7 @@ def targetProposalCheckpoint? (g : Game) : Option ProposalCheckpoint :=
 g.currentBatch.map Prod.fst` for some open batch). -/
 def isPreProposalCheckpointBatch (g : Game) : Bool :=
   match g.currentBatch, g.targetProposalCheckpoint? with
-  | some (curBid, _), some ckpt => ckpt.currentBatch.map Prod.fst == some curBid
+  | some (curBid, _), some ckpt => ckpt.state.currentBatch.map Prod.fst == some curBid
   | _, _ => false
 
 /-- `EngineChange`s to clear an aborted no-rewind proposal (popping any active
@@ -3053,11 +2623,9 @@ linked-exile batch has closed, or finish `batchId` immediately when
 `redirectPendingAfterLeave` ended the batch's awaiting prompt while the leave
 batch owned `currentBatch` (CR 603.2c / 701.9b / 800.4a). -/
 def restorePausedBatch (g : Game) (batchId : BatchId) (startIdx : Nat) (wasDiscard : Bool)
-    (cause : Option EventCause) (objects : Array GameObject)
-    (players : Array Player) (effects : Array (EffectId × ContinuousEffectSpec))
-    (pending : Pending) (stack : Array StackEntry := #[])
+    (cause : Option EventCause) (snapshot : OpenBatchSnapshot)
     (closeIfOrphaned : Bool := true) (queuedLinkedExile : Array ObjectId := #[]) : Game :=
-  let g := g.change (.pauseBatch batchId cause objects players effects pending stack)
+  let g := g.pauseBatchWithSnapshot batchId cause snapshot
   let g :=
     if queuedLinkedExile.isEmpty then g else g.change (.queueLinkedExile queuedLinkedExile)
   if !closeIfOrphaned then g
@@ -3108,7 +2676,7 @@ def openBatchAwaitedPausePrompt (g : Game) : Bool :=
   match g.currentBatch with
   | none => false
   | some (curBid, _) =>
-    if isPausePrompt g.openBatchPending then true
+    if isPausePrompt g.openBatch.pending then true
     else Id.run do
       let earliestBatchIdx := findEarliestBatchIdx g curBid
       let startIdx :=
@@ -3122,7 +2690,7 @@ def openBatchAwaitedPausePrompt (g : Game) : Bool :=
       let endIdx :=
         match g.targetProposalCheckpoint? with
         | some ckpt =>
-          if ckpt.currentBatch.map Prod.fst == some curBid then
+          if ckpt.state.currentBatch.map Prod.fst == some curBid then
             min ckpt.eventsSize g.events.size
           else g.events.size
         | none => g.events.size
@@ -3160,13 +2728,13 @@ def rewindAbortedProposalOnLeave (g : Game)
       match g.proposalCheckpoint with
       | some ckpt => g.playersDepartedSinceCheckpoint ckpt departed
       | none => departed
-    let ckptPending : Pending := (g.proposalCheckpoint.map (·.pending)).getD .none
+    let ckptPending : Pending := (g.proposalCheckpoint.map (·.state.pending)).getD .none
     let ckptOrigCont? : Option PendingReplacement :=
       g.proposalCheckpoint.bind fun ckpt =>
-        (ckpt.continuations.back?.getD {}).pendingReplacement
+        (ckpt.state.continuations.back?.getD {}).pendingReplacement
     let ckptOuters : Array PendingReplacement :=
       g.proposalCheckpoint.map (fun ckpt =>
-        (ckpt.continuations.back?.getD {}).outerPendingReplacements) |>.getD #[]
+        (ckpt.state.continuations.back?.getD {}).outerPendingReplacements) |>.getD #[]
     let preRewindOuters : Array PendingReplacement :=
       if pushedOuterCont?.isSome && g.outerPendingReplacements.back? == pushedOuterCont? then
         g.outerPendingReplacements.pop
@@ -3174,7 +2742,7 @@ def rewindAbortedProposalOnLeave (g : Game)
         g.outerPendingReplacements
     let ckptMovedToOuter : Bool :=
       g.proposalCheckpoint.any fun ckpt =>
-        ((ckpt.continuations.back?.getD {}).pendingReplacement).any fun ckptCont => Id.run do
+        ((ckpt.state.continuations.back?.getD {}).pendingReplacement).any fun ckptCont => Id.run do
           let slice := g.events.extract (min ckpt.eventsSize g.events.size) g.events.size
           for ev in slice do
             match ev with
@@ -3484,8 +3052,7 @@ def playerLeavesGameCore (g : Game) (p : PlayerId)
             ((g.pendingReplacement.bind (findPausedCloseBatchFor? origBid)).orElse
               (fun _ => g.outerPendingReplacements.findSomeRev? (findPausedCloseBatchFor? origBid)))
               |>.getD (findEarliestBatchIdx g origBid)
-        some (origBid, origStartIdx, wasDiscard, origCause, g.openBatchObjects,
-          g.openBatchPlayers, g.openBatchEffects, g.openBatchPending, g.openBatchStack)
+        some (origBid, origStartIdx, wasDiscard, origCause, g.openBatch)
       | none => none
     let savedQueuedLinkedExile :=
       if savedPausedBatch?.isSome then g.queuedLinkedExile else #[]
@@ -3617,23 +3184,28 @@ def playerLeavesGameCore (g : Game) (p : PlayerId)
           allEmbs.foldl (fun acc id => if acc.contains id then acc else acc.push id)
             (ownedIds ++ stackCmdCeaseIds)
         let g0 :=
-          g0.restoreCopiesWhere
-            (fun acc eid _ d =>
+          g0.expireEffectSet
+            (fun acc _ ce =>
               allLeavingObjs.any (fun o =>
                 (o.zone == .battlefield &&
-                  match d with
+                  match ce.duration with
                   | .whileSourceOnBattlefield src | .untilSourceLeaves src
                   | .whileSourceHasCounter src _ => src == o.id
                   | _ => false) ||
-                match acc.activeEffect? eid with
-                | some ce => acc.effectExpiresWithLeavingObj o.id o.zone allCoLeaving ce
-                | none => false) ||
+                acc.effectExpiresWithLeavingObj o.id o.zone allCoLeaving ce) ||
               (!allEmbs.isEmpty &&
-                match acc.activeEffect? eid with
-                | some ce => allEmbs.any (acc.effectExpiresWithLeavingObj · .command allEmbs ce)
-                | none => false))
-            (cause := cause) (reconcileControl := false)
-            (skipLogIds := coDepartingIds) (preState? := some preLeave)
+                allEmbs.any (acc.effectExpiresWithLeavingObj · .command allEmbs ce)))
+            { cause := cause
+              preState? := some preLeave
+              extraSkipIds := coDepartingIds
+              computeCoDeparting := false
+              openBatch := false
+              reconcileControl := false
+              flushLinkedExile := false
+              controlLogStyle := .none
+              expireControl := false
+              expireEmblems := false
+              expireRemaining := false }
         let g1 :=
           owned.foldl (fun acc o =>
             match acc.findObject? o.id with
@@ -4039,7 +3611,7 @@ def playerLeavesGameCore (g : Game) (p : PlayerId)
         let (g, redirPending) : Game × Pending :=
           match preBodyPending, savedPausedBatch? with
           | .chooseLegend q name ids,
-              some (origBid, origStartIdx, _, origCause, origObjs, origPls, origEffs, origPend, origStk) =>
+              some (origBid, origStartIdx, _, origCause, origSnap) =>
             if q == p then
               g.redirectPendingAfterLeave p (abortedProposal := wasAbortedProposal)
                 (pending := preBodyPending) (alreadyClearedProposalCkpt := clearedAbortedCkpt0)
@@ -4047,11 +3619,7 @@ def playerLeavesGameCore (g : Game) (p : PlayerId)
               let gView : Game :=
                 { g with
                   currentBatch := some (origBid, origCause)
-                  openBatchObjects := origObjs
-                  openBatchPlayers := origPls
-                  openBatchEffects := origEffs
-                  openBatchPending := origPend
-                  openBatchStack := origStk }
+                  openBatch := origSnap }
               let liveIds :=
                 gView.validLegendChoiceIds q name ids (startIdxOverride? := some origStartIdx)
               if liveIds.size < 2 then
@@ -4142,28 +3710,28 @@ def playerLeavesGameCore (g : Game) (p : PlayerId)
     let depPaused0 := g.sbaPaused || g.currentBatch.isSome
     let keptPausedBatch? :=
       match savedPausedBatch? with
-      | some (origBid, origStartIdx, wasDiscard, origCause, origObjs, origPls, origEffs, origPend, origStk) =>
+      | some (origBid, origStartIdx, wasDiscard, origCause, origSnap) =>
         let hasQueuedClose :=
           (g.pendingReplacement.bind (findPausedCloseBatchFor? origBid)).isSome ||
             (pushedOuterCont?.bind (findPausedCloseBatchFor? origBid)).isSome ||
             (g.outerPendingReplacements.findSomeRev? (findPausedCloseBatchFor? origBid)).isSome
         if !shouldRewindProposal || hasQueuedClose then
-          some (origBid, origStartIdx, wasDiscard, origCause, origObjs, origPls, origEffs, origPend, origStk)
+          some (origBid, origStartIdx, wasDiscard, origCause, origSnap)
         else none
       | none => none
     let g :=
       match keptPausedBatch? with
-      | some (origBid, origStartIdx, wasDiscard, origCause, origObjs, origPls, origEffs, origPend, origStk) =>
+      | some (origBid, origStartIdx, wasDiscard, origCause, origSnap) =>
         if depPaused0 then
           g.chainPendingReplacement
-            (.restorePausedBatch origBid origStartIdx wasDiscard origCause origObjs origPls origEffs origPend origStk true savedQueuedLinkedExile)
+            (.restorePausedBatch origBid origStartIdx wasDiscard origCause origSnap true savedQueuedLinkedExile)
         else
-          g.restorePausedBatch origBid origStartIdx wasDiscard origCause origObjs origPls origEffs origPend origStk true savedQueuedLinkedExile
+          g.restorePausedBatch origBid origStartIdx wasDiscard origCause origSnap true savedQueuedLinkedExile
       | none => g
     let isPreCkptBatch :=
       keptPausedBatch?.any fun info =>
         g.targetProposalCheckpoint?.any fun ckpt =>
-          ckpt.currentBatch.map Prod.fst == some info.1
+          ckpt.state.currentBatch.map Prod.fst == some info.1
     let depPaused := depPaused0 || g.sbaPaused || (g.currentBatch.isSome && !isPreCkptBatch)
     let (g, pushedOuterCont?) :=
       if pushedOuterCont?.isNone && depPaused && !g.over && !g.suppressInteractiveReplay &&

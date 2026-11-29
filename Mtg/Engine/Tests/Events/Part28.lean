@@ -123,7 +123,7 @@ section Phase62Item1EventAlignment
     let g0 := addPermanent gNonAct0 etbTrigDef p0 p0
     let bStart := g0.events.size
     let bId : BatchId := ⟨g0.nextBatchId⟩
-    let g1 := g0.change (.pauseBatch bId (some testCause) g0.objects g0.players g0.activeEffects g0.pending g0.stack)
+    let g1 := g0.change (.pauseBatch bId (some testCause) (some bStart) none)
     let g2 := (g1.createOneToken p0 bear (cause := some testCause)).1
     let g3 := g2.change (.pushContinuationFrame {
       pendingReplacement := if withIdle then some (.logMessage "orig-consumed") else none

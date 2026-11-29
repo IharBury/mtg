@@ -1,4 +1,4 @@
-import Mtg.Engine.Game.Core
+import Mtg.Engine.Game.Expiry
 
 /-!
 # Attach and unattach (CR 701.3)
@@ -59,7 +59,7 @@ def ceaseToExist (g : Game) (id : ObjectId) (cause : Option EventCause := none)
       g.activeEffects.any fun (_, e) => g.effectExpiresWithLeavingObj old.id old.zone coLeavingIds e
     let effSkipLogIds : Array ObjectId :=
       if old.isBattlefieldObject || old.zone == .command || hasLeavingEffect then
-        (coDepartingIdsFwd g #[old.id]).foldl
+        (g.coDepartingIds #[old.id]).foldl
           (fun acc cid => if acc.contains cid then acc else acc.push cid) skipLogIds
       else skipLogIds
     let snap :=
@@ -76,62 +76,10 @@ def ceaseToExist (g : Game) (id : ObjectId) (cause : Option EventCause := none)
       (suppressReturnLog := suppressReturnLog) (skipLogIds := effSkipLogIds)
       (coLeavingIds := allEmbIds) (includeWhileSource := old.zone == .battlefield)
     if reconcileControl then
-      reconcileControlAfterTransitionFwd pre g (cause := expCause)
+      reconcileControlAfterTransition pre g (cause := expCause)
     else g
   | none =>
     g.record (GameEvent.ceasedToExist g.turnNumber { id := some id } (cause := effCause))
-
-/-- Cease every command-zone object referenced by an active `.gameRule (.commandEmblem id) d`
-matching `pred eid d` (plus transitive child emblems), recording `ceasedToExist` for all
-ending emblems before expiring their leaving effects simultaneously so stacked `.copy`
-effects across sibling emblems collapse into a single copy-end log (CR 114.5 / 611.2a). -/
-def ceaseEndingCommandEmblemsWhere (g : Game) (pred : EffectId → EffectDuration → Bool)
-    (cause : Option EventCause := none) (reconcileControl : Bool := false)
-    (preState? : Option Game := none)
-    (skipLogIds : Array ObjectId := #[]) : Game :=
-  let pre := preState?.getD g
-  let seedIds : Array ObjectId :=
-    g.activeEffects.foldl (fun acc (eid, e) =>
-      match e with
-      | .gameRule (.commandEmblem id) d =>
-        if pred eid d && !acc.contains id then acc.push id else acc
-      | _ => acc) #[]
-  let endingIds := g.expandTransitiveCommandEmblems seedIds
-  let embEntries : Array (GameObject × String) :=
-    endingIds.filterMap fun id =>
-      match g.findObject? id with
-      | some o =>
-        if o.zone == .command then
-          some (o, pre.name ((pre.findObject? id).getD o))
-        else none
-      | none => none
-  if embEntries.isEmpty then g
-  else
-    let effSkipLogIds : Array ObjectId :=
-      (coDepartingIdsFwd g (embEntries.map (·.1.id))).foldl
-        (fun acc cid => if acc.contains cid then acc else acc.push cid) skipLogIds
-    let expCause := cause.orElse (fun _ => some (.gameRule .leavingZone))
-    let g :=
-      embEntries.foldl (fun acc (old, _) =>
-        let effCause :=
-          acc.resolveOptionalCause cause (fallbackSrc := some old.id)
-            (defaultCause := .gameRule .leavingZone)
-        let snap :=
-          { (pre.snapshot ((pre.findObject? old.id).getD old)) with
-            id := some old.id
-            zone := old.zone }
-        acc.record (GameEvent.ceasedToExist acc.turnNumber snap (cause := effCause))) g
-    let g :=
-      embEntries.foldl (fun acc (old, _) =>
-        acc.expireLeavingObjectEffectsWithLogs old (cause := expCause)
-          (preState? := some pre) (suppressEmblemLog := true)
-          (suppressReturnLog := true) (skipLogIds := effSkipLogIds)
-          (coLeavingIds := endingIds)) g
-    let g :=
-      if reconcileControl then
-        reconcileControlAfterTransitionFwd pre g (cause := expCause)
-      else g
-    embEntries.foldl (fun acc (_, embName) => acc.logMsg s!"{embName} ends") g
 
 /-- Move an object to a new zone, assigning a new object identity (CR 400.7).
 Auras and Equipment attached to a permanent that leaves the battlefield

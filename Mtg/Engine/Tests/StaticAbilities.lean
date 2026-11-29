@@ -848,12 +848,12 @@ private def addToZone (g : Game) (card : CardDef) (owner : PlayerId) (z : Zone)
   let gAtk1 := { gAtk0.record (GameEvent.rules gAtk0.turnNumber
     (.combat (.attackersDeclared p0 #[(a1Snap, .player p1)])) testCause) with
     objects := gAtk0.objects.map fun (o : GameObject) =>
-      if o.id == a1Id then { o with status := { o.status with attacking := true, attackingTarget := some (.player p1) } }
+      if o.id == a1Id then { o with status := { o.status with attackingTarget := some (.player p1) } }
       else o }
   -- a1 attacked alone targeting p1: +1 (attackedThisTurn) +2 (attackingAlone) +1 (attackingPlayer) = 2 + 4 = 6.
   let gAtk2 : Game := { gAtk1 with
     objects := gAtk1.objects.map fun (o : GameObject) =>
-      if o.id == a2Id then { o with status := { o.status with attacking := true, attackingTarget := some (.player p1) } }
+      if o.id == a2Id then { o with status := { o.status with attackingTarget := some (.player p1) } }
       else o }
   -- With a2 also attacking, a1 is no longer attacking alone: 2 + 1 + 1 = 4.
   -- `.combatRole (.blockingObject ...)`:

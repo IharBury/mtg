@@ -1248,26 +1248,26 @@ def reverseProposedSpellCore? (g : Game) (resumeContinuation : Bool := false)
   | some prop =>
     let g := g.popNestedManaProposalCheckpoint
     let name := (g.player prop.caster).name
-    let baseTriggers := (g.proposalCheckpoint.map (·.waitingTriggers.size)).getD 0
+    let baseTriggers := (g.proposalCheckpoint.map (·.state.waitingTriggers.size)).getD 0
     let baseEventSize := (g.proposalCheckpoint.map (·.eventsSize)).getD g.events.size
     let allDeparted : Array PlayerId :=
       match g.proposalCheckpoint with
       | some ckpt => g.playersDepartedSinceCheckpoint ckpt
       | none => #[]
     let doReconcileDep := !skipDepartureReconcile && !allDeparted.isEmpty
-    let ckptPending : Pending := (g.proposalCheckpoint.map (·.pending)).getD .none
+    let ckptPending : Pending := (g.proposalCheckpoint.map (·.state.pending)).getD .none
     let ckptOrigCont? : Option PendingReplacement :=
       g.proposalCheckpoint.bind fun ckpt =>
-        (ckpt.continuations.back?.getD {}).pendingReplacement
+        (ckpt.state.continuations.back?.getD {}).pendingReplacement
     let ckptOuters : Array PendingReplacement :=
       g.proposalCheckpoint.map (fun ckpt =>
-        (ckpt.continuations.back?.getD {}).outerPendingReplacements) |>.getD #[]
+        (ckpt.state.continuations.back?.getD {}).outerPendingReplacements) |>.getD #[]
     let preRewindOuters : Array PendingReplacement := g.outerPendingReplacements
     let ckptMovedToOuter : Bool :=
       if !doReconcileDep then false
       else
         g.proposalCheckpoint.any fun ckpt =>
-          ((ckpt.continuations.back?.getD {}).pendingReplacement).any fun ckptCont => Id.run do
+          ((ckpt.state.continuations.back?.getD {}).pendingReplacement).any fun ckptCont => Id.run do
             let slice := g.events.extract (min ckpt.eventsSize g.events.size) g.events.size
             for ev in slice do
               match ev with
@@ -1668,7 +1668,7 @@ solely by `promptChooseReplacement` during mana abilities or multi-step cost
 payments, CR 117.3c / 601.2 / 602.2). -/
 def proposalHadOpenContinuation (g : Game) (fallback : Option Bool := none) : Bool :=
   match g.proposalCheckpoint with
-  | some ckpt => !ckpt.continuations.isEmpty || ckpt.pending != .none
+  | some ckpt => !ckpt.state.continuations.isEmpty || ckpt.state.pending != .none
   | none => fallback.getD (!g.continuations.isEmpty)
 
 /-- Run post-cast cleanup, offer any remaining `pendingMayCastFromExile` or

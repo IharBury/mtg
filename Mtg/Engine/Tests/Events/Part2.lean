@@ -3036,7 +3036,7 @@ follow-ups (Path of Ancestry scry, `pendingMayCastFromExile`, and
   let (gTwTarget, gTwReverted, gPaidCardsDone, gPaidGyDone, teamworkAndPaidCastOk) :=
     let g0 := addPermanent miniAfterDraw whiteDorkDef me me
     let dorkId := (g0.battlefield.filter (·.name == "Phase15 White Dork"))[0]!.id
-    let g0 := insertObject g0 bear opp .battlefield (some opp) { attacking := true, summoningSick := false }
+    let g0 := insertObject g0 bear opp .battlefield (some opp) { attackingTarget := some (.player me), summoningSick := false }
     let ogreId := (g0.battlefield.filter (fun o => o.name == bear.name && o.controller == some opp))[0]!.id
     let g0 := insertObject g0 teamworkStrikeDef me (.hand me)
     let hsId := (g0.player me).hand.back!

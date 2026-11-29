@@ -2817,7 +2817,7 @@ private def mkThreePlayer18 (_seed : UInt64 := 0) : Game := miniThreePlayer
     controller := some ⟨0⟩
     defaultController := some ⟨0⟩
     zone := .battlefield
-    status := { summoningSick := true, attacking := true, attackingTarget := none }
+    status := { summoningSick := true, attackingTarget := none }
     timestamp := g2hgNoOpp.timestamp + 1
   }
   let g2hgUntargetedAtk : Game :=
@@ -2826,7 +2826,7 @@ private def mkThreePlayer18 (_seed : UInt64 := 0) : Game := miniThreePlayer
   let tokObjSelf : GameObject := {
     tokObjNone with
     id := atk2hgSelf
-    status := { summoningSick := true, attacking := true, attackingTarget := some (.player ⟨0⟩) }
+    status := { summoningSick := true, attackingTarget := some (.player ⟨0⟩) }
     timestamp := g2hgUntargetedAtk.timestamp + 1
   }
   let g2hgStampedSelf : Game :=
@@ -2835,7 +2835,7 @@ private def mkThreePlayer18 (_seed : UInt64 := 0) : Game := miniThreePlayer
   let tokObjMate : GameObject := {
     tokObjNone with
     id := atk2hgMate
-    status := { summoningSick := true, attacking := true, attackingTarget := some (.player ⟨1⟩) }
+    status := { summoningSick := true, attackingTarget := some (.player ⟨1⟩) }
     timestamp := g2hgStampedSelf.timestamp + 1
   }
   let g2hgStampedBoth : Game :=

@@ -392,7 +392,7 @@ def viewHasDesignation (st : Game) (v : ObjectView) (tag : PermanentDesignationT
   match v, tag with
   | .live o, .ringBearer => st.isAnyRingBearer o
   | .lki eo, .ringBearer => eo.ringBearer
-  | .live o, .goaded => o.status.goaded || !o.status.goadedBy.isEmpty
+  | .live o, .goaded => o.status.goaded || o.lkiLayer6.any (·.goaded)
   | .lki eo, .goaded => eo.goaded || !eo.goadedBy.isEmpty
   | .live o, .prepared => o.status.prepared
   | .lki eo, .prepared =>
@@ -682,25 +682,26 @@ private partial def evalCombatRole (g : Game) (env : EvalEnv) (v : ObjectView)
   let st := boardState g env
   match v with
   | .live o =>
+    let isAtk := o.status.attacking || o.lkiLayer6.any (·.attacking)
     match role with
-    | .attacking => o.status.attacking
+    | .attacking => isAtk
     | .attackingPlayer who =>
-      if !o.status.attacking then false
+      if !isAtk then false
       else
         let ps := evalPlayer g env who
         match o.status.attackingTarget with
         | some (.player p) => ps.contains p
         | _ => false
     | .attackingAlone =>
-      o.status.attacking &&
+      isAtk &&
         (st.battlefield.filter (fun x =>
           x.status.attacking && st.controllerOf x == st.controllerOf o)).size == 1
     | .blocking => !o.status.blocking.isEmpty
     | .blockingObject atkExpr =>
       let atkIds := (evalObjects g env atkExpr).filterMap ObjectView.id?
       o.status.blocking.any atkIds.contains
-    | .blocked => o.status.attacking && o.status.blocked
-    | .unblocked => o.status.attacking && !o.status.blocked
+    | .blocked => isAtk && o.status.blocked
+    | .unblocked => isAtk && !o.status.blocked
   | .lki eo =>
     match role with
     | .attacking => eo.attacking

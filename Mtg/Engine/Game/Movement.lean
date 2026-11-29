@@ -91,13 +91,13 @@ deriving Repr, Inhabited, BEq
 simultaneous batch (`openBatch*`) already held `old` in `old.zone` before any
 co-departing permanent or SBA mutation changed `g` (CR 603.10a / 608.2h / 704.8). -/
 private def preBatchBoardFor (g : Game) (old : GameObject) : Game × GameObject :=
-  if g.currentBatch.isSome && !g.openBatchObjects.isEmpty then
+  if g.currentBatch.isSome && !g.openBatch.objects.isEmpty then
     let preG : Game :=
       { g with
-        objects := g.openBatchObjects
-        players := g.openBatchPlayers
-        activeEffects := g.openBatchEffects
-        stack := g.openBatchStack }
+        objects := g.openBatch.objects
+        players := g.openBatch.players
+        activeEffects := g.openBatch.effects
+        stack := g.openBatch.stack }
     match preG.findObject? old.id with
     | some preOld =>
       if preOld.zone == old.zone && preOld.status.phasedOut == old.status.phasedOut then
@@ -403,7 +403,6 @@ partial def move (g : Game) (id : ObjectId) (dest : Zone)
               manifested := isManifest
               tapped := tapped
               summoningSick := summoningSick
-              attacking := isAttacking
               attackingTarget := resolvedAttackTarget
               prepared := prepared }
           else if targetZone == .stack || targetZone == .exile then
@@ -572,7 +571,7 @@ partial def move (g : Game) (id : ObjectId) (dest : Zone)
         g.activeEffects.any fun (_, e) => g.effectExpiresWithLeavingObj old.id old.zone #[] e
       let effSkipIds : Array ObjectId :=
         if old.isBattlefieldObject || old.zone == .command || hasLeavingEffect then
-          (coDepartingIdsFwd g #[old.id]).foldl
+          (g.coDepartingIds #[old.id]).foldl
             (fun acc cid => if acc.contains cid then acc else acc.push cid) skipUnattachIds
         else skipUnattachIds
       let g :=
@@ -780,7 +779,7 @@ partial def move (g : Game) (id : ObjectId) (dest : Zone)
         if weaverBonus > 0 then
           g.logMsg s!"{g.nameWithToken (g.object! newId)} enters with {weaverBonus} additional +1/+1 counter(s)"
         else g
-      let g := reconcileControlAfterTransitionFwd preMove g (cause := some baseHappenedCause)
+      let g := reconcileControlAfterTransition preMove g (cause := some baseHappenedCause)
       (g, (newId, headSource, true))
   if !didMove then (g, newId)
   else

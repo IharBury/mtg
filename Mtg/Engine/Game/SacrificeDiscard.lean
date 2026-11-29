@@ -92,8 +92,7 @@ def beginDiscardCards (g : Game) (players : Array PlayerId) (count : Nat := 1)
           let startIdx := g.events.size
           let batchCause :=
             g.currentResolvingContext?.map fun (src, ctrl) => .oneShotEffect none src ctrl
-          let g := g.change (.pauseBatch batchId batchCause
-            g.objects g.players g.activeEffects g.pending g.stack)
+          let g := g.change (.pauseBatch batchId batchCause (some startIdx) none)
           g.change (.discardBatch (some (batchId, startIdx)))
         else g
       (g.change (.pending (.chooseDiscardCard p rest))).logMsg
