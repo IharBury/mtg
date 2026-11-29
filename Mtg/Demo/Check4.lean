@@ -503,5 +503,22 @@ def graveyardHas (g : Game) (name : String) : Bool :=
           gDone.pending == .none &&
             (gDone.log.extract before gDone.log.size).any (fun s => Tests.mentions s "shuffles")
 
-
-
+-- Interactive library top-or-bottom placement: `mode 1` puts the card on top,
+-- `mode 2` puts it on the bottom, and the prompt lists both commands.
+#guard
+  let block := (libraryPlacementBlock Tests.ownerLibraryChoice).getD ""
+  let topOk :=
+    match applyInteractiveAsActor Tests.ownerLibraryChoice "mode" ["1"] with
+    | .error _ => false
+    | .ok gTop =>
+      gTop.pending == .none &&
+        ((gTop.player ⟨1⟩).library.back?.map fun id => (gTop.object! id).name) ==
+          some "Grizzly Bears"
+  let bottomOk :=
+    match applyInteractiveAsActor Tests.ownerLibraryChoice "mode" ["2"] with
+    | .error _ => false
+    | .ok gBot =>
+      gBot.pending == .none &&
+        ((gBot.player ⟨1⟩).library[0]?.map fun id => (gBot.object! id).name) ==
+          some "Grizzly Bears"
+  Tests.mentions block "mode 1" && Tests.mentions block "mode 2" && topOk && bottomOk
