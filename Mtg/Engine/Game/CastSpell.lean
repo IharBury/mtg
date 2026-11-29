@@ -227,7 +227,7 @@ def castSpell (g : Game) (p : PlayerId) (id : ObjectId) (asAdventure : Bool := f
   let fromTop :=
     original.zone == .library p && (g.player p).library.back? == some id
   let prepSrc := origPerm.bind (·.prepareSource)
-  let g := g.change .saveProposalCheckpoint
+  let g := g.pushProposalScope p (.spell true)
   let (g, newId) := g.move id .stack (some p) (verb := some .cast) (actor := some p)
     (isCopy := if prepSrc.isSome then some true else none)
     (overridePrinted := if asAdventure then some rawFace else none)

@@ -1064,7 +1064,7 @@ def ironManCombatPutEquipmentOk : Bool :=
       bow.isOnBattlefield &&
       bow.attachedTo == some iron.id &&
       g.pending == .none &&
-      g.currentInterpWait?.isNone
+      g.topInterp?.isNone
   | _ => false
 
 #guard ironManCombatPutEquipmentOk
@@ -1079,7 +1079,7 @@ def ironManCombatDeclinePutOk : Bool :=
   let g := mustApply g ⟨0⟩ .decline
   (handCardNamed g ⟨0⟩ "Hawkeye's Bow").zone == .hand ⟨0⟩ &&
     g.pending == .none &&
-    g.currentInterpWait?.isNone &&
+    g.topInterp?.isNone &&
     g.log.any (fun s => mentions s "declines to put an artifact")
 
 #guard ironManCombatDeclinePutOk
@@ -1095,7 +1095,7 @@ def ironManCombatPutNonEquipmentOk : Bool :=
   let g := mustApply g ⟨0⟩ (.cast stone.id)
   let stone := namedPermanent g "The Mind Stone"
   stone.isOnBattlefield && stone.attachedTo.isNone &&
-    g.currentInterpWait?.isNone
+    g.topInterp?.isNone
 
 #guard ironManCombatPutNonEquipmentOk
 

@@ -41,74 +41,87 @@ section Phase52Item1EventAlignment
     ]
   }
 
-  -- 1a(i). `Entering.receivePriority` `.chooseReplacement` settlement guards (`!anyContinuationSettlesControlFlowFwd`):
-  --        (a) Already paused on `.chooseReplacement` with settling non-priority continuation `.beginStepCont .declareAttackers`:
-  --            `receivePriority p2` does NOT append duplicate `.receivePriority p2`!
+  -- 1a(i). `Entering.receivePriority` `.chooseReplacement` control-owner guards (`!g.hasControlOwner`):
+  --        (a) Already paused on `.chooseReplacement` with an existing control owner `.driver (.turnStep (.beginStepCont .declareAttackers))`:
+  --            `receivePriority p2` does NOT insert a duplicate `.driver (.receivePriority p2 .full)`!
   let gRepSettling :=
     g4.changes #[
       .pushContinuationFrame {},
-      .pendingReplacement (some (.beginStepCont .declareAttackers)),
+      .pushTask (.driver (.turnStep (.beginStepCont .declareAttackers))),
       .pending (.chooseReplacement p0 #[]) ]
   let gRepAfterRecvSettling := gRepSettling.receivePriority p2
-  --        (b) Already paused on `.chooseReplacement` with implicit priority grant `.finishResolutionChoice`:
-  --            `receivePriority p2` preserves `savePendingP g p2` (`pendingPriority == some p2`) without chaining `.receivePriority p2`!
+  --        (b) Already paused on `.chooseReplacement` with `.driver .finishResolution` (not a control owner):
+  --            `receivePriority p2` inserts `.driver (.receivePriority p2 .full)` beneath it so priority returns to `p2` once idle!
   let gRepImplicit :=
     g4.changes #[
       .pushContinuationFrame {},
-      .pendingReplacement (some .finishResolutionChoice),
+      .pushTask (.driver .finishResolution),
       .pending (.chooseReplacement p0 #[]) ]
   let gRepAfterRecvImplicit := gRepImplicit.receivePriority p2
-  --        (c) Already paused on `.chooseReplacement` with NON-settling continuation `.finishPostStep (.logExiledIfInExile ...)`:
-  --            `receivePriority p2` DOES chain `.receivePriority p2`!
-  let nonSettlingCont : PendingReplacement := .finishPostStep (.logExiledIfInExile ⟨9999⟩ "msg")
+  let gRepAfterRecvImplicitDone := (gRepAfterRecvImplicit.change (.pending .none)).runUntilIdleOrPrompt 0
+  --        (c) Already paused on `.chooseReplacement` with atomic work `.work (.finishPostStep (.logExiledIfInExile ...))`:
+  --            `receivePriority p2` inserts `.driver (.receivePriority p2 .full)` beneath the work frame!
+  let nonSettlingWork : WorkStep := .finishPostStep (.logExiledIfInExile ⟨9999⟩ "msg")
   let gRepNonSettling :=
     g4.changes #[
       .pushContinuationFrame {},
-      .pendingReplacement (some nonSettlingCont),
+      .pushTask (.work nonSettlingWork),
       .pending (.chooseReplacement p0 #[]) ]
   let gRepAfterRecvNonSettling := gRepNonSettling.receivePriority p2
+  let gRepAfterRecvNonSettlingDone := (gRepAfterRecvNonSettling.change (.pending .none)).runUntilIdleOrPrompt 0
 
-  -- 1a(ii). `Decisions` `receivePriorityOutcome` across post-`resolveTop` (`classifyFinishConcedePriority`),
-  --         cleanup (`finishCleanupAfterClearEotRecipient?`, `.postSbaCleanup`), `continueStartNextTurnRecipient?`,
-  --         and turn-starting `startNextTurnCore` probes:
-  let fcAllPassed : PendingReplacement := .finishConcede true none none none false #[] none
+  -- 1a(ii). Direct trampoline runs across post-`resolveTop` concede tail, cleanup SBA/trigger steps,
+  --         and turn-starting `.startNextTurn` / `.continueStartNextTurn` / `.beginTurnAfterStartExpiry`:
   let zeroLegBearDef : CardDef := { legBearDef with manaCost := ManaCost.zero }
-  -- Post-`resolveTop` resolving a second duplicate legend -> `checkSBA` opens `.chooseLegend` -> NOT a priority grant, settles!
+  -- Post-`resolveTop` resolving a second duplicate legend -> `.sbaFixpoint` opens `.chooseLegend` before granting priority!
   let gStackLeg0 := addPermanent (insertObject g4 zeroLegBearDef p0 (.hand p0)) legBearDef p0 p0
   let gStackLeg1 := mustApply gStackLeg0 p0 (.cast (gStackLeg0.player p0).hand.back!)
   let gStackLegAllPassed := gStackLeg1.change (.consecutivePasses 4)
+  let gStackLegRun := gStackLegAllPassed.runConcedeTail { wasIdlePriority := true }
 
-  -- `finishCleanupAfterClearEotRecipient?` opening `.chooseLegend` pauses on `.chooseLegend` (NOT priority grant; settles = true):
+  -- `.cleanupAfterClearEot` opening `.chooseLegend` pauses on `.chooseLegend` before granting cleanup priority:
   let gCleanupLeg0 := addPermanent (addPermanent g4 legBearDef p0 p0) legBearDef p0 p0
+  let gCleanupLegRun := gCleanupLeg0.runTurnStep .cleanupAfterClearEot
   -- `.postSbaCleanup true` when a waiting trigger requires targets (`.chooseTargets`) or ordering (`.chooseTriggerToStack`):
   let gCleanupTgt0 := addPermanent g4 tgtDiesDef p1 p1
   let (gCleanupTgt1, _, _) := gCleanupTgt0.checkSBACountedWithLeaves
+  let gPostSbaTgtRun := gCleanupTgt1.runTurnStep (.postSbaCleanup true)
   let gCleanupOrder0 := addPermanent g4 twoDiesDef p1 p1
   let (gCleanupOrder1, _, _) := gCleanupOrder0.checkSBACountedWithLeaves
+  let gPostSbaOrderRun := gCleanupOrder1.runTurnStep (.postSbaCleanup true)
 
-  -- Turn-starting probes (`continueStartNextTurnRecipient?`, `.startNextTurnAndBegin`, `.endTurnAfterCleanupStepEnded`,
-  -- `.postSbaCleanup false`): next player `p1` has a live `legBearDef` AND a phased-out `legBearDef` that phases in
-  -- during `p1`'s untap step, so `p1`'s upkeep `checkSBA` opens `.chooseLegend` (grant = false, settles = true)!
+  -- Healthy next-turn transitions advance to `p1`'s upkeep and grant `p1` priority:
+  let gStartNextRun := g4.runTurnStep (.startNextTurn true)
+  let gEndTurnRun := g4.runTurnStep .endTurnAfterCleanupStepEnded
+  let gPostSbaFalseRun := g4.runTurnStep (.postSbaCleanup false)
+
+  -- Turn-starting transitions when next player `p1` has a live `legBearDef` AND a phased-out `legBearDef`
+  -- that phases in during `p1`'s untap step: `p1`'s upkeep `.sbaFixpoint` opens `.chooseLegend`!
   let gNextLeg0 := addPermanent (addPermanent g4 legBearDef p1 p1) legBearDef p1 p1
   let nextLeg2Id := (gNextLeg0.permanentsOf p1)[1]!.id
   let gNextLegPhased := gNextLeg0.phaseOut (gNextLeg0.object! nextLeg2Id) (cause := some testCause)
+  let gNextLegStartRun := gNextLegPhased.runTurnStep (.startNextTurn true)
+  let gNextLegContRun := gNextLegPhased.runTurnStep (.continueStartNextTurn p1 #[] true)
 
   -- 1b. Resolution-cast `.finishProposedSpellCosts` (`grantPriority == false`), pre-`.finalize` stage failures,
-  --     unpaid `sneakAttacker` exclusion, and `.finishResolutionChoice` prompt-vs-priority split:
+  --     unpaid `sneakAttacker` exclusion, and `finishResolutionChoice` prompt-vs-priority split:
   let gEx0 := insertObject g4 zeroInstDef p2 .exile
   let exCardId := (gEx0.objects.filter (·.zone == .exile)).back!.id
   let gFrcOpensExile :=
     gEx0.changes #[.pushContinuationFrame {}, .pendingMayCastFromExile (some (p2, #[exCardId], 1))]
+  let gFrcOpensExileRun := gFrcOpensExile.finishResolutionChoice
   let gFrcOpensTargets :=
     (gCleanupTgt1.putTriggerBatch gCleanupTgt1.currentTriggerBatch).change (.pending .none)
-  let gFrcGrants := g4
+  let gFrcOpensTargetsRun := gFrcOpensTargets.finishResolutionChoice
+  let gFrcGrantsRun := (g4.change (.priority p1)).finishResolutionChoice
 
   -- Resolution-cast proposed spell on stack (`prop.resolutionCast == true`, `grantPriority == false`):
   let gRes0 := insertObject (emptyHand g4 p0) zeroInstDef p0 (.hand p0)
   let resOrigId := (gRes0.player p0).hand.back!
   let resOrig := gRes0.object! resOrigId
-  let gResCkpt := gRes0.change .saveProposalCheckpoint
+  let gResCkpt := gRes0.pushProposalScope p0 (.spell false)
   let (gResOnStack, resSpellId) := gResCkpt.move resOrigId .stack (some p0) (verb := some .cast) (actor := some p0)
+  let gResOnStack := gResOnStack.putStackEntry p0 resSpellId
   let resProp : ProposedSpell := {
     caster := p0
     spellId := resSpellId
@@ -118,13 +131,19 @@ section Phase52Item1EventAlignment
     resolutionCast := true
   }
   let gResPropClean := gResOnStack.change (.proposedSpell (some resProp))
+  let gResPropCleanRun :=
+    ((gResPropClean.change (.priority p1)).pushTask (.work (.finishProposedSpellCosts .finalize false))).runUntilIdleOrPrompt 0
+  let gResPropCleanOuterRun :=
+    ((gResPropClean.change (.insertTask 0 (.driver (.receivePriority p2 .full)))).pushTask
+      (.work (.finishProposedSpellCosts .finalize false))).runUntilIdleOrPrompt 0
   let gResPropExBase := insertObject gResPropClean zeroInstDef p2 .exile
   let resExId := (gResPropExBase.objects.filter (·.zone == .exile)).back!.id
   let gResPropWithExile :=
     gResPropExBase.changes #[
       .pushContinuationFrame {},
       .pendingMayCastFromExile (some (p2, #[resExId], 1)) ]
-  let prResFinalize : PendingReplacement := .finishProposedSpellCosts .finalize false false false
+  let gResPropWithExileRun :=
+    (gResPropWithExile.pushTask (.work (.finishProposedSpellCosts .finalize false))).runUntilIdleOrPrompt 0
 
   -- Pre-`.finalize` stage failures (`.teamwork` tapped, `.behold` missing Dragon, `.sneak` blocked/not-declare-blockers):
   let gTw0 := addPermanent gResPropClean bear p0 p0
@@ -132,15 +151,21 @@ section Phase52Item1EventAlignment
   let gTwTapped :=
     (setTapped gTw0 twBearId true).change
       (.proposedSpell (some { resProp with resolutionCast := false, teamworkPaid := true, teamworkCreatures := #[twBearId] }))
-  let gTwTappedNoCkpt := gTwTapped.change .clearProposalCheckpoint
+  let gTwTappedRun :=
+    (gTwTapped.pushTask (.work (.finishProposedSpellCosts .teamwork true))).runUntilIdleOrPrompt 0
+  let gTwTappedNoCkpt := gTwTapped.clearProposalScope
   let gBeholdMissing :=
     gResPropClean.change
       (.proposedSpell (some { resProp with resolutionCast := false, needsBehold := some .dragon }))
-  let gBeholdMissingNoCkpt := gBeholdMissing.change .clearProposalCheckpoint
+  let gBeholdMissingRun :=
+    (gBeholdMissing.pushTask (.work (.finishProposedSpellCosts .behold true))).runUntilIdleOrPrompt 0
+  let gBeholdMissingNoCkpt := gBeholdMissing.clearProposalScope
   let gSneakBlocked :=
     gTw0.change
       (.proposedSpell (some { resProp with resolutionCast := false, sneakAttacker := some twBearId }))
-  -- Unpaid `sneakAttacker` excluded from `sacrificeCreatureOrArtifactChoices` on `.finishProposedSpellCosts .sneak true false false`:
+  let gSneakBlockedRun :=
+    (gSneakBlocked.pushTask (.work (.finishProposedSpellCosts .sneak true))).runUntilIdleOrPrompt 0
+  -- Unpaid `sneakAttacker` excluded from `sacrificeCreatureOrArtifactChoices` on `.finishProposedSpellCosts .sneak true`:
   let gSneakSoleSac0 :=
     let g := addPermanent (insertObject g4 zeroInstDef p0 (.hand p0)) bear p0 p0
     let atkId := (g.permanentsOf p0)[0]!.id
@@ -150,7 +175,7 @@ section Phase52Item1EventAlignment
     let g := mustApply g p1 (.declareBlockers #[])
     let spId := (g.player p0).hand.back!
     let orig := g.object! spId
-    let g := g.change .saveProposalCheckpoint
+    let g := g.pushProposalScope p0 (.spell true)
     let (g, stId) := g.move spId .stack (some p0) (verb := some .cast) (actor := some p0)
     g.change (.proposedSpell (some {
       caster := p0
@@ -161,11 +186,15 @@ section Phase52Item1EventAlignment
       sneakAttacker := some atkId
       needsSacrificeOther := true
     }))
-  let gSneakSoleSacNoCkpt := gSneakSoleSac0.change .clearProposalCheckpoint
+  let gSneakSoleSacRun :=
+    (gSneakSoleSac0.pushTask (.work (.finishProposedSpellCosts .sneak true))).runUntilIdleOrPrompt 0
+  let gSneakSoleSacNoCkpt := gSneakSoleSac0.clearProposalScope
   let gSneakWithExtraSac := addPermanent gSneakSoleSac0 hero p0 p0
+  let gSneakWithExtraSacRun :=
+    (gSneakWithExtraSac.pushTask (.work (.finishProposedSpellCosts .sneak true))).runUntilIdleOrPrompt 0
 
   -- PR #700 review regressions:
-  -- (1) `postSbaCleanupRecipient?` runs `receivePriority` with `recheckSba := true` (checking SBAs even on `.postSbaCleanup true`
+  -- (1) `.postSbaCleanup true` runs `.receivePriority` at `.full` (checking SBAs even on `.postSbaCleanup true`
   --     and before stacking waiting triggers per CR 704.3):
   let gCleanupLegWithTrig :=
     let wt : WaitingTrigger := {
@@ -175,18 +204,21 @@ section Phase52Item1EventAlignment
       pattern := .thisDies
     }
     gCleanupLeg0.change (.waitingTriggers #[wt])
-  -- (2) `beginTurnAfterStartExpiryRecipient?` stops with `none` when `drainProbePausedStep` leaves `.chooseReplacement`
-  --     (`alreadyOrderedCycle`) or `pendingReplacement.isSome` (instead of letting `beginStepContRecipient?` clear `.pending`):
+  let gPostSbaLegRun := gCleanupLeg0.runTurnStep (.postSbaCleanup true)
+  let gPostSbaLegTrigRun := gCleanupLegWithTrig.runTurnStep (.postSbaCleanup true)
+  -- (2) `.beginTurnAfterStartExpiry` stops without clearing an active `.chooseReplacement` or preempting a
+  --     higher paused frame on `g.tasks`:
   let repCycleId : ReplacementId := { kind := .replaceDraw, player := some p0 }
   let gTurnCycle :=
     g4.changes #[
       .replacementOrder #[repCycleId],
       .pending (.chooseReplacement p0 #[repCycleId]) ]
-  let gTurnPendingRep :=
-    g4.changes #[
-      .pushContinuationFrame {},
-      .pendingReplacement (some (.receivePriority p0)) ]
-  -- (3) `hasAvailableDiscardForProposed` matches runtime `finishProposedSpellCosts .finalize` after `paySneak`:
+  let gTurnCycleRun := gTurnCycle.runTurnStep .beginTurnAfterStartExpiry
+  let gTurnPausedRun :=
+    (gCleanupLeg0.changes #[
+      .pushTask (.driver (.turnStep .beginTurnAfterStartExpiry)),
+      .pushTask (.driver (.receivePriority p0 .full)) ]).runUntilIdleOrPrompt 0
+  -- (3) `finishProposedSpellCosts .sneak` -> `.finalize` after `paySneak`:
   --     an owned card returned to hand by `paySneak` opens `.discardForAdditionalCost`, whereas both an owned token
   --     (not a card under CR 108.2b / 111.8) and an opponent-owned attacker leave `p0` with no discardable card and
   --     reverse under CR 734.1:
@@ -200,7 +232,7 @@ section Phase52Item1EventAlignment
     let g := mustApply g p1 (.declareBlockers #[])
     let spId := (g.player p0).hand.back!
     let orig := g.object! spId
-    let g := g.change .saveProposalCheckpoint
+    let g := g.pushProposalScope p0 (.spell true)
     let (g, stId) := g.move spId .stack (some p0) (verb := some .cast) (actor := some p0)
     g.change (.proposedSpell (some {
       caster := p0
@@ -213,117 +245,164 @@ section Phase52Item1EventAlignment
     }))
   let gSneakTokDisc0 := mkSneakDiscardProbe tokBearDef p0
   let gSneakTokDiscRun :=
-    match gSneakTokDisc0.finishProposedSpellCosts .sneak true false false with
+    match gSneakTokDisc0.finishProposedSpellCosts .sneak true with
     | .ok g => g
     | .error e => panic! s!"gSneakTokDiscRun failed: {e}"
   let gSneakOppDisc0 := mkSneakDiscardProbe bear p1
-  let gSneakOppDiscNoCkpt := gSneakOppDisc0.change .clearProposalCheckpoint
+  let gSneakOppDiscNoCkpt := gSneakOppDisc0.clearProposalScope
   let gSneakOppDiscRun :=
-    match gSneakOppDisc0.finishProposedSpellCosts .sneak true false false with
+    match gSneakOppDisc0.finishProposedSpellCosts .sneak true with
     | .ok g => g
     | .error e => panic! s!"gSneakOppDiscRun failed: {e}"
   let gSneakCardDisc0 := mkSneakDiscardProbe bear p0
   let gSneakCardDiscRun :=
-    match gSneakCardDisc0.finishProposedSpellCosts .sneak true false false with
+    match gSneakCardDisc0.finishProposedSpellCosts .sneak true with
     | .ok g => g
     | .error e => panic! s!"gSneakCardDiscRun failed: {e}"
 
+  let isLegendPromptFor (g : Game) (who : PlayerId) : Bool :=
+    match g.pending with
+    | .chooseLegend q nm ids => q == who && nm == legBearDef.name && ids.size == 2
+    | _ => false
+
   let item1aOk :=
     mustHold "1a_receivePriorityChooseReplacementGuards"
-      (gRepAfterRecvSettling.pendingReplacement == gRepSettling.pendingReplacement &&
-       gRepAfterRecvImplicit.pendingReplacement == gRepImplicit.pendingReplacement &&
-       gRepAfterRecvImplicit.pendingPriority == some p2 &&
-       gRepAfterRecvNonSettling.pendingReplacement == some (.seq nonSettlingCont (.receivePriority p2))) &&
+      (gRepAfterRecvSettling.tasks == gRepSettling.tasks &&
+       gRepAfterRecvImplicit.tasks == #[.driver (.receivePriority p2 .full), .driver .finishResolution] &&
+       gRepAfterRecvImplicit.queuedPriorityRecipient? == some p2 &&
+       gRepAfterRecvImplicitDone.pending == .none &&
+       gRepAfterRecvImplicitDone.priority == p2 &&
+       gRepAfterRecvNonSettling.tasks == #[.driver (.receivePriority p2 .full), .work nonSettlingWork] &&
+       gRepAfterRecvNonSettling.queuedPriorityRecipient? == some p2 &&
+       gRepAfterRecvNonSettlingDone.pending == .none &&
+       gRepAfterRecvNonSettlingDone.priority == p2) &&
     mustHold "1a_postResolveTopLegend"
-      (!gStackLegAllPassed.continuationGrantsPriority false fcAllPassed &&
-       gStackLegAllPassed.continuationSettlesControlFlow false fcAllPassed &&
-       gStackLegAllPassed.priorityRecipientOfContinuation? false fcAllPassed == none) &&
+      (gStackLegRun.stack.isEmpty &&
+       isLegendPromptFor gStackLegRun p0 &&
+       gStackLegRun.queuedPriorityRecipient? == some p0) &&
     mustHold "1a_cleanupClearEotLegend"
-      (!gCleanupLeg0.continuationGrantsPriority false .finishCleanupAfterClearEot &&
-       gCleanupLeg0.priorityRecipientOfContinuation? false .finishCleanupAfterClearEot == none &&
-       gCleanupLeg0.continuationSettlesControlFlow false .finishCleanupAfterClearEot) &&
+      (!gCleanupLegRun.cleanupGivesPriority &&
+       isLegendPromptFor gCleanupLegRun p0) &&
     mustHold "1a_postSbaCleanupChecksSba"
-      (!gCleanupLeg0.continuationGrantsPriority false (.finishPostStep (.postSbaCleanup true)) &&
-       gCleanupLeg0.priorityRecipientOfContinuation? false (.finishPostStep (.postSbaCleanup true)) == none &&
-       !gCleanupLegWithTrig.continuationGrantsPriority false (.finishPostStep (.postSbaCleanup true)) &&
-       gCleanupLegWithTrig.priorityRecipientOfContinuation? false (.finishPostStep (.postSbaCleanup true)) == none) &&
+      (gPostSbaLegRun.cleanupGivesPriority &&
+       isLegendPromptFor gPostSbaLegRun p0 &&
+       gPostSbaLegRun.queuedPriorityRecipient? == some p0 &&
+       gPostSbaLegTrigRun.cleanupGivesPriority &&
+       isLegendPromptFor gPostSbaLegTrigRun p0 &&
+       !gPostSbaLegTrigRun.waitingTriggers.isEmpty &&
+       gPostSbaLegTrigRun.queuedPriorityRecipient? == some p0) &&
     mustHold "1a_postSbaCleanupTriggers"
-      (!gCleanupTgt1.continuationGrantsPriority false (.finishPostStep (.postSbaCleanup true)) &&
-       gCleanupTgt1.continuationSettlesControlFlow false (.finishPostStep (.postSbaCleanup true)) &&
-       !gCleanupOrder1.continuationGrantsPriority false (.finishPostStep (.postSbaCleanup true)) &&
-       gCleanupOrder1.continuationSettlesControlFlow false (.finishPostStep (.postSbaCleanup true))) &&
+      (gPostSbaTgtRun.pending == .chooseTargets p1 &&
+       gPostSbaTgtRun.queuedPriorityRecipient? == some p0 &&
+       gPostSbaOrderRun.pending == .chooseTriggerToStack p1 &&
+       gPostSbaOrderRun.queuedPriorityRecipient? == some p0) &&
     mustHold "1a_startNextTurnHealthy"
-      (g4.continuationGrantsPriority false (.finishPostStep .startNextTurnAndBegin) &&
-       g4.priorityRecipientOfContinuation? false (.finishPostStep .startNextTurnAndBegin) == some p1 &&
-       g4.priorityRecipientOfContinuation? false (.finishPostStep .endTurnAfterCleanupStepEnded) == some p1 &&
-       g4.priorityRecipientOfContinuation? false (.finishPostStep (.postSbaCleanup false)) == some p1) &&
+      (gStartNextRun.pending == .none &&
+       gStartNextRun.activePlayer == p1 &&
+       gStartNextRun.step == .upkeep &&
+       gStartNextRun.priority == p1 &&
+       gEndTurnRun.pending == .none &&
+       gEndTurnRun.activePlayer == p1 &&
+       gEndTurnRun.step == .upkeep &&
+       gEndTurnRun.priority == p1 &&
+       gPostSbaFalseRun.pending == .none &&
+       gPostSbaFalseRun.activePlayer == p1 &&
+       gPostSbaFalseRun.step == .upkeep &&
+       gPostSbaFalseRun.priority == p1) &&
     mustHold "1a_startNextTurnUpkeepLegend"
-      (!gNextLegPhased.continuationGrantsPriority false (.finishPostStep .startNextTurnAndBegin) &&
-       gNextLegPhased.priorityRecipientOfContinuation? false (.finishPostStep .startNextTurnAndBegin) == none &&
-       gNextLegPhased.continuationSettlesControlFlow false (.finishPostStep .startNextTurnAndBegin) &&
-       !gNextLegPhased.continuationGrantsPriority false (.continueStartNextTurn p1 #[] true) &&
-       gNextLegPhased.continuationSettlesControlFlow false (.continueStartNextTurn p1 #[] true)) &&
+      (gNextLegStartRun.activePlayer == p1 &&
+       gNextLegStartRun.step == .upkeep &&
+       isLegendPromptFor gNextLegStartRun p1 &&
+       gNextLegStartRun.queuedPriorityRecipient? == some p1 &&
+       gNextLegContRun.activePlayer == p1 &&
+       gNextLegContRun.step == .upkeep &&
+       isLegendPromptFor gNextLegContRun p1 &&
+       gNextLegContRun.queuedPriorityRecipient? == some p1) &&
     mustHold "1a_beginTurnAfterStartExpiryStopsOnPrompt"
-      (!gTurnCycle.continuationGrantsPriority false .beginTurnAfterStartExpiry &&
-       gTurnCycle.priorityRecipientOfContinuation? false .beginTurnAfterStartExpiry == none &&
-       !gTurnPendingRep.continuationGrantsPriority false .beginTurnAfterStartExpiry &&
-       gTurnPendingRep.priorityRecipientOfContinuation? false .beginTurnAfterStartExpiry == none)
+      (gTurnCycleRun.pending == .chooseReplacement p0 #[repCycleId] &&
+       gTurnCycleRun.step == gTurnCycle.step &&
+       isLegendPromptFor gTurnPausedRun p0 &&
+       gTurnPausedRun.step == gCleanupLeg0.step &&
+       gTurnPausedRun.tasks.contains (.driver (.turnStep .beginTurnAfterStartExpiry)))
 
   let item1bOk :=
     mustHold "1b_finishResolutionChoiceSplit"
-      (!gFrcOpensExile.continuationGrantsPriority false .finishResolutionChoice &&
-       gFrcOpensExile.continuationSettlesControlFlow false .finishResolutionChoice &&
-       !gFrcOpensTargets.continuationGrantsPriority false .finishResolutionChoice &&
-       gFrcOpensTargets.continuationSettlesControlFlow false .finishResolutionChoice &&
-       gFrcGrants.continuationGrantsPriority false .finishResolutionChoice &&
-       gFrcGrants.continuationSettlesControlFlow false .finishResolutionChoice) &&
+      (gFrcOpensExileRun.pending == .resolutionChoice p2 (.mayCastUpToFromExile #[exCardId] 1) &&
+       gFrcOpensExileRun.queuedPriorityRecipient? == some p0 &&
+       gFrcOpensTargetsRun.pending == .chooseTargets p1 &&
+       gFrcOpensTargetsRun.queuedPriorityRecipient? == some p0 &&
+       gFrcGrantsRun.pending == .none &&
+       gFrcGrantsRun.priority == p0 &&
+       gFrcGrantsRun.tasks.isEmpty) &&
     mustHold "1b_resolutionCastFinishProposedSpellCosts"
-      (gResPropClean.continuationGrantsPriority false prResFinalize &&
-       gResPropClean.continuationSettlesControlFlow false prResFinalize &&
-       gResPropClean.priorityRecipientOfContinuation? false prResFinalize == none &&
-       gResPropClean.firstPriorityGrantRecipient? false prResFinalize == some none &&
-       !gResPropWithExile.continuationGrantsPriority false prResFinalize &&
-       gResPropWithExile.continuationSettlesControlFlow false prResFinalize) &&
+      (gResPropCleanRun.pending == .none &&
+       gResPropCleanRun.proposedSpell.isNone &&
+       !gResPropCleanRun.hasProposalScope &&
+       gResPropCleanRun.stack.size == 1 &&
+       gResPropCleanRun.priority == p0 &&
+       gResPropCleanOuterRun.pending == .none &&
+       gResPropCleanOuterRun.proposedSpell.isNone &&
+       !gResPropCleanOuterRun.hasProposalScope &&
+       gResPropCleanOuterRun.stack.size == 1 &&
+       gResPropCleanOuterRun.priority == p2 &&
+       gResPropWithExileRun.pending == .resolutionChoice p2 (.mayCastUpToFromExile #[resExId] 1) &&
+       gResPropWithExileRun.proposedSpell.isNone &&
+       !gResPropWithExileRun.hasProposalScope &&
+       gResPropWithExileRun.stack.size == 1 &&
+       gResPropWithExileRun.queuedPriorityRecipient? == some p0) &&
     mustHold "1b_preFinalizeStageAndUnpaidSneakAttacker"
-      (gTwTapped.continuationGrantsPriority false (.finishProposedSpellCosts .teamwork true false false) &&
-       gTwTapped.continuationSettlesControlFlow false (.finishProposedSpellCosts .teamwork true false false) &&
-       gTwTapped.priorityRecipientOfContinuation? false (.finishProposedSpellCosts .teamwork true false false) == some p0 &&
-       !gTwTappedNoCkpt.continuationGrantsPriority false (.finishProposedSpellCosts .teamwork true false false) &&
-       !gTwTappedNoCkpt.continuationSettlesControlFlow false (.finishProposedSpellCosts .teamwork true false false) &&
-       gBeholdMissing.continuationGrantsPriority false (.finishProposedSpellCosts .behold true false false) &&
-       gBeholdMissing.priorityRecipientOfContinuation? false (.finishProposedSpellCosts .behold true false false) == some p0 &&
-       !gBeholdMissingNoCkpt.continuationGrantsPriority false (.finishProposedSpellCosts .behold true false false) &&
-       gSneakBlocked.continuationGrantsPriority false (.finishProposedSpellCosts .sneak true false false) &&
-       gSneakBlocked.priorityRecipientOfContinuation? false (.finishProposedSpellCosts .sneak true false false) == some p0 &&
-       gSneakSoleSac0.continuationGrantsPriority false (.finishProposedSpellCosts .sneak true false false) &&
-       !gSneakSoleSacNoCkpt.continuationGrantsPriority false (.finishProposedSpellCosts .sneak true false false) &&
-       !gSneakSoleSacNoCkpt.continuationSettlesControlFlow false (.finishProposedSpellCosts .sneak true false false) &&
-       !gSneakWithExtraSac.continuationGrantsPriority false (.finishProposedSpellCosts .sneak true false false) &&
-       gSneakWithExtraSac.continuationSettlesControlFlow false (.finishProposedSpellCosts .sneak true false false)) &&
+      (gTwTappedRun.pending == .none &&
+       gTwTappedRun.proposedSpell.isNone &&
+       !gTwTappedRun.hasProposalScope &&
+       gTwTappedRun.stack.isEmpty &&
+       gTwTappedRun.priority == p0 &&
+       !(gTwTappedNoCkpt.finishProposedSpellCosts .teamwork true).isOk &&
+       gBeholdMissingRun.pending == .none &&
+       gBeholdMissingRun.proposedSpell.isNone &&
+       !gBeholdMissingRun.hasProposalScope &&
+       gBeholdMissingRun.stack.isEmpty &&
+       gBeholdMissingRun.priority == p0 &&
+       !(gBeholdMissingNoCkpt.finishProposedSpellCosts .behold true).isOk &&
+       gSneakBlockedRun.pending == .none &&
+       gSneakBlockedRun.proposedSpell.isNone &&
+       !gSneakBlockedRun.hasProposalScope &&
+       gSneakBlockedRun.stack.isEmpty &&
+       gSneakBlockedRun.priority == p0 &&
+       gSneakSoleSacRun.pending == .none &&
+       gSneakSoleSacRun.proposedSpell.isNone &&
+       !gSneakSoleSacRun.hasProposalScope &&
+       gSneakSoleSacRun.stack.isEmpty &&
+       gSneakSoleSacRun.priority == p0 &&
+       !(gSneakSoleSacNoCkpt.finishProposedSpellCosts .sneak true).isOk &&
+       (match gSneakWithExtraSacRun.pending with | .sacrificePermanent q _ => q == p0 | _ => false) &&
+       gSneakWithExtraSacRun.proposedSpell.isSome) &&
     mustHold "1b_sneakDiscardTokenVsCard"
       (gSneakTokDiscRun.pending == .none &&
        gSneakTokDiscRun.proposedSpell.isNone &&
-       gSneakTokDisc0.continuationGrantsPriority false (.finishProposedSpellCosts .sneak true false false) &&
-       gSneakTokDisc0.continuationSettlesControlFlow false (.finishProposedSpellCosts .sneak true false false) &&
-       gSneakTokDisc0.priorityRecipientOfContinuation? false (.finishProposedSpellCosts .sneak true false false) == some p0 &&
+       !gSneakTokDiscRun.hasProposalScope &&
+       gSneakTokDiscRun.stack.isEmpty &&
+       gSneakTokDiscRun.priority == p0 &&
        gSneakOppDiscRun.pending == .none &&
        gSneakOppDiscRun.proposedSpell.isNone &&
-       gSneakOppDisc0.continuationGrantsPriority false (.finishProposedSpellCosts .sneak true false false) &&
-       gSneakOppDisc0.continuationSettlesControlFlow false (.finishProposedSpellCosts .sneak true false false) &&
-       gSneakOppDisc0.priorityRecipientOfContinuation? false (.finishProposedSpellCosts .sneak true false false) == some p0 &&
-       !gSneakOppDiscNoCkpt.continuationGrantsPriority false (.finishProposedSpellCosts .sneak true false false) &&
-       !gSneakOppDiscNoCkpt.continuationSettlesControlFlow false (.finishProposedSpellCosts .sneak true false false) &&
+       !gSneakOppDiscRun.hasProposalScope &&
+       gSneakOppDiscRun.stack.isEmpty &&
+       gSneakOppDiscRun.priority == p0 &&
+       !(gSneakOppDiscNoCkpt.finishProposedSpellCosts .sneak true).isOk &&
        gSneakCardDiscRun.pending == .discardForAdditionalCost p0 &&
-       !gSneakCardDisc0.continuationGrantsPriority false (.finishProposedSpellCosts .sneak true false false) &&
-       gSneakCardDisc0.continuationSettlesControlFlow false (.finishProposedSpellCosts .sneak true false false))
+       gSneakCardDiscRun.proposedSpell.isSome)
 
   mustHold "1a.priorityAndTurnCleanupProbes" item1aOk &&
   mustHold "1b.resolutionCastAndStageProbes" item1bOk &&
   mustHold "1.replay"
     (replayOk #[
-      gRepAfterRecvSettling, gRepAfterRecvImplicit, gRepAfterRecvNonSettling,
-      gStackLegAllPassed, gCleanupLeg0, gCleanupTgt1, gCleanupOrder1, gNextLegPhased,
-      gFrcOpensExile, gResPropClean, gResPropWithExile, gTwTapped, gSneakSoleSac0, gSneakWithExtraSac,
+      gRepAfterRecvSettling, gRepAfterRecvImplicit, gRepAfterRecvImplicitDone,
+      gRepAfterRecvNonSettling, gRepAfterRecvNonSettlingDone,
+      gStackLegRun, gCleanupLegRun, gPostSbaLegRun, gPostSbaLegTrigRun,
+      gPostSbaTgtRun, gPostSbaOrderRun, gStartNextRun, gEndTurnRun, gPostSbaFalseRun,
+      gNextLegStartRun, gNextLegContRun, gTurnCycleRun, gTurnPausedRun,
+      gFrcOpensExileRun, gFrcOpensTargetsRun, gFrcGrantsRun,
+      gResPropCleanRun, gResPropCleanOuterRun, gResPropWithExileRun,
+      gTwTappedRun, gBeholdMissingRun, gSneakBlockedRun, gSneakSoleSacRun, gSneakWithExtraSacRun,
       gSneakTokDiscRun, gSneakOppDiscRun, gSneakCardDiscRun ])
 
 end Phase52Item1EventAlignment
@@ -503,15 +582,12 @@ section Phase52Item2EventAlignment
     g := mustApply g p3 .concede
     g := g.changes #[
       .pushContinuationFrame {},
-      .pendingReplacement (some (.endControlExileLoop #[(summId, s!"{nullSummonerDef.name} is exiled (CR 800.4c)", some p0)] (some testCause) none #[])),
+      .pushTask (.work (.endControlExileLoop #[(summId, s!"{nullSummonerDef.name} is exiled (CR 800.4c)", some p0)] (some testCause) none #[])),
       .pending (.chooseReplacement p0 #[]) ]
     g := g.expireMatching (fun | .permission _ (.playFromExile ..) _ => true | _ => false) (cause := some testCause)
     return g
   let prePauseLog := gPauseEx0.log.size
-  let gPauseExResumed :=
-    match gPauseEx0.pendingReplacement with
-    | some pr => (gPauseEx0.changes #[.pending .none, .pendingReplacement none]).resumePendingReplacement pr
-    | none => gPauseEx0
+  let gPauseExResumed := (gPauseEx0.change (.pending .none)).runUntilIdleOrPrompt 0
   let pauseExLogs := gPauseExResumed.log.extract prePauseLog gPauseExResumed.log.size
 
   -- 2b(iii). `.whileInZone` `.copy` / `.control` expiry logs in `Movement.move` (exile -> graveyard) and non-`.command` `ceaseToExist`:

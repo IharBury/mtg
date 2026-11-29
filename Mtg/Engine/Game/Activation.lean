@@ -212,7 +212,7 @@ def activateAbility (g : Game) (p : PlayerId) (id : ObjectId) (abilityIdx : Nat)
     match turnUpCost? with
     | some cost =>
       let pl := g.player p
-      let g := g.changes #[.saveProposalCheckpoint, .consecutivePasses 0]
+      let g := (g.pushProposalScope p .turnFaceUp).change (.consecutivePasses 0)
       if cost.includesManaPayment then
         let prop : ProposedSpell := {
           caster := p
@@ -226,25 +226,7 @@ def activateAbility (g : Game) (p : PlayerId) (id : ObjectId) (abilityIdx : Nat)
         let g := g.changes #[.pending (.activateManaAbilities p), .proposedSpell (some prop)]
         return g.logMsg s!"{pl.name} may activate mana abilities to turn {g.name o} face up (CR 601.2g / 702.37e)"
       else
-        let localOuter? := g.pendingReplacement
-        let g0 := if localOuter?.isSome then g.change (.pendingReplacement none) else g
-        let paused0 := match g0.pending with | .chooseReplacement .. => true | _ => false
-        let willReverse := !paused0 && !g0.over && g0.proposedSpell.isSome && g0.proposalCheckpoint.isSome &&
-          !(g0.stillInGame p &&
-            (g0.findObject? o.id).any (fun cur =>
-              cur.isOnBattlefield && cur.status.faceDown && g0.controlledBy cur p))
-        let openCont := g0.proposalHadOpenContinuation
-        let (g, callerShouldResume) :=
-          g0.completeTurnFaceUp p o.id (hadOuterReplacement := localOuter?.isSome)
-        let g :=
-          if willReverse then g
-          else
-            match localOuter? with
-            | some outer => g.chainProposalOuterCont p outer (openCont := openCont)
-            | none => g
-        return if !willReverse && (callerShouldResume || (!g.over && g.pending == .none && localOuter?.isSome)) then
-          g.resumeAfterBecomeCastFwd
-        else g
+        return g.completeTurnFaceUp p o.id
     | none => throw s!"{g.name o} is face down"
   let defs := g.manaAbilityDefs o
   if let some i := (List.range defs.size).find? (fun i => defs[i]!.activatedIdx == some abilityIdx) then
@@ -264,7 +246,7 @@ def activateAbility (g : Game) (p : PlayerId) (id : ObjectId) (abilityIdx : Nat)
   let origSnap := g.snapshot o
   let pl := g.player p
   let effect := g.expandEachOpponentEffect p ab.effect
-  let g := g.change .saveProposalCheckpoint
+  let g := g.pushProposalScope p .activatedAbility
   let (g, abilityObj) := g.putStackAbility o p
     (abilityEffect := if ab.isModal then none else some effect)
   let newId := abilityObj.id

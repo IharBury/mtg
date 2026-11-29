@@ -17,11 +17,9 @@ Key properties:
   bound to `v` in `ContinuationFrame.stepEnv` before running `body`.
 - **Full pause/resume across replacements, interactive choices, and random
   ordering**:
-  - `Pending.chooseReplacement` chains `PendingReplacement.continueInterpreter st`.
-  - Interactive `Pending` choices stash `some st` in `ContinuationFrame.interpWait?`
-    and resume via `Game.resumeInterpWaitIfReady` when `g.pending == .none`.
-  - `Pending.randomOrder` stashes `some st` in `interpWait?` with
-    `AfterRandom.continueInterpreter`.
+  - Replacements, interactive `Pending` choices, and `Pending.randomOrder`
+    all suspend via `TaskFrame.interp st` on `Game.tasks` and resume through
+    the single trampoline via `Game.stepInterpreter`.
 -/
 
 namespace Mtg.Engine
@@ -509,7 +507,7 @@ private def finishExileReturnBriefly (g : Game) (ctx : InterpCtx) (dstP : Player
         (onlyFoodArtifact := mods.enterAsPredefined? == some .food)
         (enterMods := enterMods) (cause := some cause)
       if g.sbaPaused then
-        g.chainPendingReplacement (.continueInterpreter {
+        g.chainTask (.interp {
           ctx, queue := #[],
           stack := #[.afterReturnTappedEndStepExile dstP moved.id cardName cause tapped mods] })
       else
@@ -555,7 +553,7 @@ private def finishExileImmediateReturn (g : Game) (ctx : InterpCtx) (dstP : Play
         (onlyFoodArtifact := mods.enterAsPredefined? == some .food)
         (enterMods := enterMods) (cause := some cause)
       if g.sbaPaused then
-        g.chainPendingReplacement (.continueInterpreter {
+        g.chainTask (.interp {
           ctx, queue := #[], stack := #[.afterReturnImmediate moved.id mods exileAtEndStep cause] })
       else
         finishReturnImmediate g ctx moved.id mods exileAtEndStep cause
@@ -574,7 +572,7 @@ private def execImmediateFlickerExileLoop (g : Game) (ctx : InterpCtx)
         if g.sbaPaused then
           let rem := remaining.extract (i + 1) remaining.size
           if !rem.isEmpty then
-            g := g.chainPendingReplacement (.continueInterpreter {
+            g := g.chainTask (.interp {
               ctx, queue := #[],
               stack := #[.afterImmediateFlickerExileLoop rem allItems mods exileAtEndStep briefLog cause] })
           return g
@@ -611,7 +609,7 @@ private def execImmediateFlickerReturnLoop (g : Game) (ctx : InterpCtx)
         if g.sbaPaused then
           let rem := remaining.extract (i + 1) remaining.size
           if !rem.isEmpty then
-            g := g.chainPendingReplacement (.continueInterpreter {
+            g := g.chainTask (.interp {
               ctx, queue := #[],
               stack := #[.afterImmediateFlickerReturnLoop rem allReturn mods exileAtEndStep briefLog cause
                 (some preBf)] })
@@ -645,7 +643,7 @@ private def finishImmediateFlickerPostReturn (g : Game) (ctx : InterpCtx)
         if g.sbaPaused then
           let rem := returned.extract (k + 1) returned.size
           if !rem.isEmpty then
-            g := g.chainPendingReplacement (.continueInterpreter {
+            g := g.chainTask (.interp {
               ctx, queue := #[],
               stack := #[.afterImmediateFlickerPostReturn rem mods exileAtEndStep briefLog cause] })
           return g
@@ -798,7 +796,7 @@ private def moveOneObject (g : Game) (env : EvalEnv) (ctx : InterpCtx) (o : Game
         else
           let (g, _) := g.move o.id .exile none (cause := some cause)
           if g.sbaPaused then
-            (g.chainPendingReplacement (.continueInterpreter {
+            (g.chainTask (.interp {
               ctx, queue := #[],
               stack := #[.afterExileImmediateReturn dstP o.id tapped mods false cause] }), none)
           else
@@ -809,7 +807,7 @@ private def moveOneObject (g : Game) (env : EvalEnv) (ctx : InterpCtx) (o : Game
         let dstP := resolveDestPlayer g env o under
         let (g, _) := g.move o.id .exile none (cause := some cause)
         if g.sbaPaused then
-          (g.chainPendingReplacement (.continueInterpreter {
+          (g.chainTask (.interp {
             ctx, queue := #[],
             stack := #[.afterExileImmediateReturn dstP o.id tapped mods true cause] }), none)
         else
@@ -819,7 +817,7 @@ private def moveOneObject (g : Game) (env : EvalEnv) (ctx : InterpCtx) (o : Game
         let dstP := resolveDestPlayer g env o under
         let (g, _) := g.move o.id .exile none (cause := some cause)
         if g.sbaPaused then
-          (g.chainPendingReplacement (.continueInterpreter {
+          (g.chainTask (.interp {
             ctx, queue := #[],
             stack := #[.afterExileReturnBriefly dstP o.id oName ok cause tapped mods] }), none)
         else
@@ -884,7 +882,7 @@ private def moveOneObject (g : Game) (env : EvalEnv) (ctx : InterpCtx) (o : Game
         (onlyFoodArtifact := mods.enterAsPredefined? == some .food)
         (enterMods := enterMods) (cause := some cause)
       if g.sbaPaused then
-        (g.chainPendingReplacement (.continueInterpreter {
+        (g.chainTask (.interp {
           ctx, queue := #[], stack := #[.afterPutToBattlefield o.id fromGyOrExile mods cause] }), none)
       else
         (finishPutToBattlefield g env ctx o.id fromGyOrExile mods cause, none)
@@ -933,7 +931,7 @@ private partial def execMoveLoopStep (g : Game) (env : EvalEnv) (ctx : InterpCtx
       if g.sbaPaused then
         let rem := ids.extract (i + 1) ids.size
         if !rem.isEmpty then
-          g := g.chainPendingReplacement (.continueInterpreter {
+          g := g.chainTask (.interp {
             ctx, queue := #[], stack := #[.afterMoveLoop rem dest verb mods cause] })
         return g
   return g
@@ -1024,7 +1022,7 @@ private def execCopyAndCastExileOnly (g : Game) (ctx : InterpCtx)
       g := g1
       if g.sbaPaused then
         let rem := remainingIds.extract (i + 1) remainingIds.size
-        g := g.chainPendingReplacement (.continueInterpreter {
+        g := g.chainTask (.interp {
           ctx, queue := #[],
           stack := #[.afterCopyAndCastExileLoop rem xs gp cause (some (cur.id, oName))] })
         return (g, xs)
@@ -1322,7 +1320,7 @@ private def execMoveZone (g : Game) (ctx : InterpCtx) (objs : ObjectExpr) (dest 
           let (g, exiledIds) := g.withBatchReturn (some cause) fun g =>
             execCopyAndCastExileOnly g ctx origIds #[] gp cause
           if g.sbaPaused then
-            (g.chainPendingReplacement (.continueInterpreter {
+            (g.chainTask (.interp {
               ctx, queue := #[], stack := #[.afterCopyAndCastCopies origIds gp cause] }), #[])
           else (finishCopyAndCastCopies g env ctx exiledIds gp cause, #[])
         | none => (g, #[])
@@ -1568,7 +1566,7 @@ private def putMovedCountersStep (g : Game) (ctx : InterpCtx) (targetId : Object
       if g.sbaPaused || (match g.pending with | .chooseReplacement .. => true | _ => false) then
         let remBag := bag.extract (j + 1) bag.size
         if !remBag.isEmpty then
-          g := g.chainPendingReplacement (.continueInterpreter {
+          g := g.chainTask (.interp {
             ctx, queue := #[], stack := #[.afterMoveCountersPut targetId remBag cause] })
         return g
   return g
@@ -1653,7 +1651,7 @@ private def execCounterOpStep (g : Game) (ctx : InterpCtx)
               if !bag.isEmpty then
                 g := g.recordRemoveCountersMulti src.id bag (cause := some cause)
                 if g.sbaPaused then
-                  g := g.chainPendingReplacement (.continueInterpreter {
+                  g := g.chainTask (.interp {
                     ctx, queue := #[], stack := #[.afterMoveCountersPut cur.id bag cause] })
                 else
                   g := putMovedCountersStep g ctx cur.id bag cause
@@ -1663,7 +1661,7 @@ private def execCounterOpStep (g : Game) (ctx : InterpCtx)
               g := g.recordRemoveCounters src.id kind 1 (cause := some cause)
               let bag := #[(kind, 1)]
               if g.sbaPaused then
-                g := g.chainPendingReplacement (.continueInterpreter {
+                g := g.chainTask (.interp {
                   ctx, queue := #[], stack := #[.afterMoveCountersPut cur.id bag cause] })
               else
                 g := putMovedCountersStep g ctx cur.id bag cause
@@ -1688,7 +1686,7 @@ private def execCounterOpStep (g : Game) (ctx : InterpCtx)
               else g.recordPutCounters cur.id k cnt (byPlayer := some ctx.controller) (cause := some cause)) g
             let msg := s!"Counters are put on {dstName}"
             if g.sbaPaused then
-              g := g.chainPendingReplacement (.continueInterpreter {
+              g := g.chainTask (.interp {
                 ctx, queue := #[], stack := #[.logIfCountersIncreased cur.id dstBefore msg] })
             else
               g := g.logIfCountersIncreased cur.id dstBefore msg
@@ -1736,7 +1734,7 @@ private def execCounterOpStep (g : Game) (ctx : InterpCtx)
             | .distribute .. => some (distributeShares.extract (i + 1) distributeShares.size)
             | _ => none
           if !rem.isEmpty then
-            g := g.chainPendingReplacement (.continueInterpreter {
+            g := g.chainTask (.interp {
               ctx, queue := #[],
               stack := #[.afterCounterOpLoop rem mode cause remShares?] })
           return g
@@ -1891,7 +1889,7 @@ private def execPermanent (g : Game) (ctx : InterpCtx) (op : PermanentOp) : Game
     live.foldl (fun g o => g.transformPermanent ctx.controller (some o.id) (cause := some cause)) g
   | .turnFaceUp objs =>
     let live := (resolveLiveObjects g env objs).filter (fun o => o.isOnBattlefield && o.status.faceDown)
-    live.foldl (fun g o => (g.completeTurnFaceUp ctx.controller o.id).1) g
+    live.foldl (fun g o => g.completeTurnFaceUp ctx.controller o.id) g
   | .phaseOut objs _ =>
     let live := (resolveLiveObjects g env objs).filter (fun o => o.isOnBattlefield && !o.status.phasedOut)
     if live.isEmpty then g
@@ -2024,7 +2022,7 @@ private def dealDamagePermanentsStep (g : Game) (ctx : InterpCtx)
           (cause := some cause) (suppressLifelink := true)
         if g.sbaPaused || (match g.pending with | .chooseReplacement .. => true | _ => false) then
           let rem := remainingIds.extract (i + 1) remainingIds.size
-          g := g.chainPendingReplacement (.continueInterpreter {
+          g := g.chainTask (.interp {
             ctx, queue := #[],
             stack := #[.afterDamagePermanentsLoop rem amt srcName srcSnap? oppOnlyCtrl? startEventIdx cause] })
           return g
@@ -2057,7 +2055,7 @@ private def dealDividedDamageStep (g : Game) (ctx : InterpCtx)
       | .card _ => pure ()
       if g.sbaPaused || (match g.pending with | .chooseReplacement .. => true | _ => false) then
         let rem := remaining.extract (i + 1) remaining.size
-        g := g.chainPendingReplacement (.continueInterpreter {
+        g := g.chainTask (.interp {
           ctx, queue := #[],
           stack := #[.afterDividedDamageLoop rem srcName srcSnap? startEventIdx cause] })
         return g
@@ -2105,7 +2103,7 @@ private def dealMixedDamageStep (g : Game) (ctx : InterpCtx)
       | .card _ => pure ()
       if g.sbaPaused then
         let rem := remaining.extract (i + 1) remaining.size
-        g := g.chainPendingReplacement (.continueInterpreter {
+        g := g.chainTask (.interp {
           ctx, queue := #[],
           stack := #[.afterMixedDamageLoop rem srcName srcSnap? startEventIdx cause
             trackExcess ex curPendingExcess?] })
@@ -2210,7 +2208,7 @@ private def execDamage (g : Game) (ctx : InterpCtx) (op : DamageOp) : Game × Op
               (dealMixedDamageStep g ctx items srcName srcSnap? startIdx batchCause).1
             (g, none)
       else if g.sbaPaused then
-        (g.chainPendingReplacement (.continueInterpreter {
+        (g.chainTask (.interp {
           ctx, queue := #[.damage op], stack := #[] }), none)
       else if flags.divided && !flags.trackExcess then
         let startIdx := g.events.size
@@ -2332,7 +2330,7 @@ private def execExploreOne (g : Game) (ctx : InterpCtx) (explorer? : Option Game
         let destOwner := card.owner
         let (g, _) := g.move top (.hand destOwner) none
         if g.sbaPaused then
-          g.chainPendingReplacement (.continueInterpreter {
+          g.chainTask (.interp {
             ctx, queue := #[], stack := #[.exploreAfterLandMove explorerCtrl top destOwner cName] })
         else if (g.followMovedToZone? top (· == .hand destOwner)).isSome then
           let destDesc :=
@@ -2348,7 +2346,7 @@ private def execExploreOne (g : Game) (ctx : InterpCtx) (explorer? : Option Game
             if o.isOnBattlefield then g.addPlusOnePlusOneTo o 1 (byPlayer := some explorerCtrl) else g
           | none => g
         if g.sbaPaused then
-          g.chainPendingReplacement (.continueInterpreter {
+          g.chainTask (.interp {
             ctx, queue := #[], stack := #[.exploreOfferGraveyard explorerCtrl top] })
         else
           g.offerExploreMayGraveyard explorerCtrl top
@@ -2375,7 +2373,7 @@ def resolveRandomCreatureReveal (g : Game) (p : PlayerId) (revealed : Array Obje
   | some _ =>
     let (g, newId) := g.putOntoBattlefield chosen p (cause := cause)
     if g.sbaPaused then
-      g.chainPendingReplacement
+      g.chainWork
         (.finishPostStep (.enteredBattlefieldPutRestBottomRandom libraryOwner chosen rest cause))
     else
       let g :=
@@ -2404,7 +2402,7 @@ private def distinctSearchMoveStep (g : Game) (ctx : InterpCtx) (controller : Pl
       if g.sbaPaused then
         let rem := remainingIds.extract (i + 1) remainingIds.size
         if !rem.isEmpty then
-          g := g.chainPendingReplacement (.continueInterpreter {
+          g := g.chainTask (.interp {
             ctx, queue := #[], stack := #[.afterDistinctSearchMove controller rem cause] })
         return g
       if !g.stillInGame controller then return g
@@ -2535,7 +2533,7 @@ private def execInspectLibrary (g : Game) (env : EvalEnv) (ctx : InterpCtx)
                 let g :=
                   if spec.rest == .leaveInPlace then g
                   else if paused then
-                    g.chainPendingReplacement (.finishPostStep (.finishInspectLibraryRest p spec.rest rest cause))
+                    g.chainWork (.finishPostStep (.finishInspectLibraryRest p spec.rest rest cause))
                   else
                     g.finishInspectLibraryRest p spec.rest rest cause
                 (g, none, #[])
@@ -2567,7 +2565,7 @@ private def execInspectLibrary (g : Game) (env : EvalEnv) (ctx : InterpCtx)
                 let g :=
                   if spec.rest == .leaveInPlace then g
                   else if paused then
-                    g.chainPendingReplacement (.finishPostStep (.finishInspectLibraryRest p spec.rest rest cause))
+                    g.chainWork (.finishPostStep (.finishInspectLibraryRest p spec.rest rest cause))
                   else
                     g.finishInspectLibraryRest p spec.rest rest cause
                 (g, none, #[])
@@ -2580,7 +2578,7 @@ private def execInspectLibrary (g : Game) (env : EvalEnv) (ctx : InterpCtx)
               let g :=
                 if spec.rest == .leaveInPlace then g
                 else if paused then
-                  g.chainPendingReplacement (.finishPostStep (.finishInspectLibraryRest p spec.rest rest cause))
+                  g.chainWork (.finishPostStep (.finishInspectLibraryRest p spec.rest rest cause))
                 else
                   g.finishInspectLibraryRest p spec.rest rest cause
               (g, none, #[])
@@ -2646,7 +2644,7 @@ private def execInspectLibrary (g : Game) (env : EvalEnv) (ctx : InterpCtx)
           (tapped := mods.tapped) (cause := some effCause)
         let g :=
           if g.sbaPaused then
-            g.chainPendingReplacement (.continueInterpreter {
+            g.chainTask (.interp {
               ctx, queue := #[], stack := #[.afterRevealUntil p rest shuffle #[] effCause] })
           else
             g.restBottomCards p rest shuffle (cause := some effCause)
@@ -2655,7 +2653,7 @@ private def execInspectLibrary (g : Game) (env : EvalEnv) (ctx : InterpCtx)
         let g := g.putHitsToBattlefield p hits (cause := some effCause)
         let g :=
           if g.sbaPaused then
-            g.chainPendingReplacement (.continueInterpreter {
+            g.chainTask (.interp {
               ctx, queue := #[], stack := #[.afterRevealUntil p rest shuffle hits effCause] })
           else
             let g := applyDackOnHits g p hits effCause
@@ -2666,7 +2664,7 @@ private def execInspectLibrary (g : Game) (env : EvalEnv) (ctx : InterpCtx)
           execMoveLoopStep g env ctx hits dest .put mods effCause
         let g :=
           if g.sbaPaused then
-            g.chainPendingReplacement (.continueInterpreter {
+            g.chainTask (.interp {
               ctx, queue := #[], stack := #[.afterRevealUntil p rest shuffle #[] effCause] })
           else
             g.restBottomCards p rest shuffle (cause := some effCause)
@@ -3089,7 +3087,7 @@ def endCombatPhaseContinue (g : Game) (remainingStackIds : Array ObjectId)
               (cause := some cause)).1
             if let .chooseReplacement .. := g.pending then
               let rest := remainingStackIds.extract (i + 1) remainingStackIds.size
-              return g.chainPendingReplacement
+              return g.chainWork
                 (.finishPostStep (.finishEndCombatPhase rest actor cause false))
     -- CR 725.2c: check state-based actions while creatures/planeswalkers are still
     -- in combat and "until end of combat" effects are still active.
@@ -3097,7 +3095,7 @@ def endCombatPhaseContinue (g : Game) (remainingStackIds : Array ObjectId)
     if g.over then
       return g
     if let .chooseReplacement .. := g.pending then
-      return g.chainPendingReplacement
+      return g.chainWork
         (.finishPostStep (.finishEndCombatPhase #[] actor cause false))
   -- CR 725.2d: remove all creatures and planeswalkers from combat, expire
   -- "until end of combat" effects, empty mana pools, and skip straight to the
@@ -4037,21 +4035,21 @@ private def pauseIfNeeded (g : Game) (st : InterpState) (pendingBefore : Pending
   else if st.queue.isEmpty && st.stack.isEmpty then
     if g.pending != pendingBefore || g.afterRandom != randomBefore then
       match g.pending with
-      | .resolutionChoice _ (.visionMode ..) => (g.change (.interpWait? (some st)), true)
+      | .resolutionChoice _ (.visionMode ..) => (g.chainTask (.interp st), true)
       | _ => (g, true)
     else (g, false)
   else if g.sbaPaused then
-    (g.chainPendingReplacement (.continueInterpreter st), true)
+    (g.chainTask (.interp st), true)
   else if g.pending != pendingBefore && g.pending != .none then
     match g.pending with
     | .resolveRandom .. =>
-      let g := g.change (.interpWait? (some st))
+      let g := g.chainTask (.interp st)
       let g := if g.afterRandom == .none then g.change (.afterRandom (.continueInterpreter st.ctx.controller)) else g
       (g, true)
     | _ =>
-      (g.change (.interpWait? (some st)), true)
+      (g.chainTask (.interp st), true)
   else if g.afterRandom != randomBefore && g.afterRandom != .none then
-    (g.change (.interpWait? (some st)), true)
+    (g.chainTask (.interp st), true)
   else (g, false)
 
 private partial def evalCondWithCtx (g : Game) (env : EvalEnv) (ctx : InterpCtx)
@@ -4188,7 +4186,8 @@ private def freezeReflexiveTargetEffect (g : Game) (env : EvalEnv) (eff : Effect
   { eff with targets := { spec with slots := spec.slots.map freezeSlot } }
 
 /-- Resume the unified `Instruction` continuation-stack machine from `st`. -/
-partial def resumeInterpreter (g : Game) (st : InterpState) : Game := Id.run do
+partial def resumeInterpreter (g : Game) (st : InterpState) : Game :=
+  g.withTaskScope fun g => Id.run do
   let mut g := g
   let initialPending := g.pending
   let mut ctx := st.ctx
@@ -4201,10 +4200,10 @@ partial def resumeInterpreter (g : Game) (st : InterpState) : Game := Id.run do
     if g.pending != initialPending then
       if g.sbaPaused then
         if queue.isEmpty && stack.isEmpty then return g
-        else return g.chainPendingReplacement (.continueInterpreter { ctx, queue, stack })
+        else return g.chainTask (.interp { ctx, queue, stack })
       if g.pending != .none then
         if queue.isEmpty && stack.isEmpty then return g
-        else return g.change (.interpWait? (some { ctx, queue, stack }))
+        else return g.chainTask (.interp { ctx, queue, stack })
     match queue[0]? with
     | none =>
       -- Pop the top continuation frame on `stack`.
@@ -4499,7 +4498,7 @@ partial def resumeInterpreter (g : Game) (st : InterpState) : Game := Id.run do
           if !conts.isEmpty then
             stack := stack ++ conts
             if g.sbaPaused then
-              return g.chainPendingReplacement (.continueInterpreter { ctx, queue, stack })
+              return g.chainTask (.interp { ctx, queue, stack })
         | .afterImmediateFlickerReturnLoop rem allReturn mods exileAtEndStep briefLog cause preBf =>
           if g.currentBatch.isSome then
             g := execImmediateFlickerReturnLoop g ctx rem allReturn mods exileAtEndStep briefLog cause preBf
@@ -4518,7 +4517,7 @@ partial def resumeInterpreter (g : Game) (st : InterpState) : Game := Id.run do
           if let some cont := nextCont? then
             stack := stack.push cont
             if g.sbaPaused then
-              return g.chainPendingReplacement (.continueInterpreter { ctx, queue, stack })
+              return g.chainTask (.interp { ctx, queue, stack })
     | some instr =>
       let restQueue := queue.extract 1 queue.size
       queue := restQueue
@@ -4550,7 +4549,7 @@ partial def resumeInterpreter (g : Game) (st : InterpState) : Game := Id.run do
             let preIds := lib.extract (lib.size - take) lib.size
             g := g.mill ctx.controller n
             if g.sbaPaused then
-              g := g.chainPendingReplacement (.continueInterpreter {
+              g := g.chainTask (.interp {
                 ctx, queue := #[], stack := #[.afterMillOfferPermanentOrGainLife ctx.controller preIds life] })
             else
               let choices := preIds.filterMap fun id =>
@@ -4606,7 +4605,7 @@ partial def resumeInterpreter (g : Game) (st : InterpState) : Game := Id.run do
                (.ifCond (.exists (.filter (.stepObjects _) (.not (.hasType .land)))) (.queueReflexiveTrigger _) .noop)] =>
             g := g.draw ctx.controller 2
             if g.sbaPaused then
-              g := g.chainPendingReplacement (.continueInterpreter {
+              g := g.chainTask (.interp {
                 ctx, queue := #[], stack := #[.afterDrawBeginDiscardThenStun ctx.controller 2] })
             else
               let cnt := Nat.min 2 (g.discardableHandIds ctx.controller).size
@@ -4690,7 +4689,7 @@ partial def resumeInterpreter (g : Game) (st : InterpState) : Game := Id.run do
             if (g.discardableHandIds ctx.controller).isEmpty then
               g := g.draw ctx.controller 1
               if g.sbaPaused then
-                g := g.chainPendingReplacement (.continueInterpreter {
+                g := g.chainTask (.interp {
                   ctx, queue := #[], stack := #[.afterDrawAddPlusOnesForDiscards ctx.controller ctx.triggerSubjectId] })
               else
                 let n := g.loggedDiscards ctx.controller
@@ -4737,7 +4736,7 @@ partial def resumeInterpreter (g : Game) (st : InterpState) : Game := Id.run do
               match ok with
               | none => pure ()
               | some none =>
-                g := g.chainPendingReplacement (.finishPostStep (.logInfluenceThenScryTwo sid before))
+                g := g.chainWork (.finishPostStep (.logInfluenceThenScryTwo sid before))
                 if !queue.isEmpty then stack := stack.push (.seqRest queue)
                 queue := #[step3]
               | some (some _) =>
@@ -4763,7 +4762,7 @@ partial def resumeInterpreter (g : Game) (st : InterpState) : Game := Id.run do
               | .player (.inspectLibrary { source := .revealUntil _ _ _ true, .. }) => true
               | _ => false) then
             if !queue.isEmpty then stack := stack.push (.seqRest queue)
-            g := g.chainPendingReplacement (.continueInterpreter { ctx, queue := #[.bind v step body], stack })
+            g := g.chainTask (.interp { ctx, queue := #[.bind v step body], stack })
             return g
           let handledSpecial : Bool × Game × Option Instruction :=
             match step, body with
@@ -5114,7 +5113,7 @@ partial def resumeInterpreter (g : Game) (st : InterpState) : Game := Id.run do
                     g := g.withBatch (some cause) fun g =>
                       g.copyNontokenCreaturesStep p snapshots (cause := some cause)
                     if g.sbaPaused then
-                      g := g.chainPendingReplacement (.continueInterpreter {
+                      g := g.chainTask (.interp {
                         ctx, queue := #[], stack := #[.afterTokensEnter startEventIdx p {} cause] })
                     else
                       g := applyAfterTokensEnter g env ctx startEventIdx p {} cause
@@ -5837,7 +5836,7 @@ partial def resumeInterpreter (g : Game) (st : InterpState) : Game := Id.run do
         | .damage op =>
           if g.sbaPaused then
             if !queue.isEmpty then stack := stack.push (.seqRest queue)
-            return g.chainPendingReplacement (.continueInterpreter { ctx, queue := #[.damage op], stack })
+            return g.chainTask (.interp { ctx, queue := #[.damage op], stack })
           let pendingBefore := g.pending
           let randomBefore := g.afterRandom
           let (g1, ov?) := execDamage g ctx op
@@ -5967,31 +5966,22 @@ def runInstruction (g : Game) (ctx : InterpCtx) (instr : Instruction) : Game :=
         else (g, ctx)
       g.resumeInterpreter { ctx, queue := #[instr], stack := #[] }
 
-private def hasQueuedContinueInterp (pr : PendingReplacement) : Bool :=
-  match pr with
-  | .continueInterpreter .. => true
-  | .seq a b => hasQueuedContinueInterp a || hasQueuedContinueInterp b
-  | _ => false
-
-/-- Resume any suspended interpreter continuation stored in `ContinuationFrame.interpWait?`
-once `g.pending == .none`. -/
-def resumeInterpWaitIfReady (g : Game) : Game :=
-  if g.pending != .none then g
-  else
-    match g.currentInterpWait? with
-    | none => g
-    | some st =>
-      let g := g.change (.interpWait? none)
-      let canDropStepEnvOnlyFrame :=
-        g.continuations.isEmpty ||
-          (g.continuations.size == 1 && { g.topFrame with stepEnv := #[] } == {})
-      let g := g.withContinuationFrame fun g => g.resumeInterpreter st
-      if canDropStepEnvOnlyFrame && g.pending == .none && g.afterRandom == .none &&
-          !g.pendingReplacement.any hasQueuedContinueInterp &&
-          !g.outerPendingReplacements.any hasQueuedContinueInterp &&
-          g.continuations.size == 1 && { g.topFrame with stepEnv := #[] } == {} then
-        g.change .popContinuationFrame
-      else g
+/-- Execute one popped `TaskFrame.interp st` frame on the trampoline, dropping a
+temporary `stepEnv`-only `ContinuationFrame` once no further `.interp` frames
+remain queued. -/
+def stepInterpreter (g : Game) (st : InterpState) : Game :=
+  let canDropStepEnvOnlyFrame :=
+    g.continuations.isEmpty ||
+      (g.continuations.size == 1 && { g.topFrame with stepEnv := #[] } == {})
+  let g := g.withContinuationFrame fun g => g.resumeInterpreter st
+  let hasMoreInterp := g.tasks.any fun
+    | .interp _ => true
+    | _ => false
+  if canDropStepEnvOnlyFrame && g.pending == .none && g.afterRandom == .none &&
+      !hasMoreInterp &&
+      g.continuations.size == 1 && { g.topFrame with stepEnv := #[] } == {} then
+    g.change .popContinuationFrame
+  else g
 
 /-! ### Unified Public Effect Entrypoints (Spells, Activated, Saga chapters, Triggers) -/
 

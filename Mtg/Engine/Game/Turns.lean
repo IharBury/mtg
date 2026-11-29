@@ -230,7 +230,7 @@ def clearEOT (g : Game) : Game :=
 `Pending.chooseReplacement`. -/
 def discardCleanupIds (g : Game) (p : PlayerId) (ids : Array ObjectId) : Game := Id.run do
   if g.sbaPaused then
-    return g.chainPendingReplacement (.finishPostStep (.discardCleanupIds p ids none))
+    return g.chainWork (.finishPostStep (.discardCleanupIds p ids none))
   let mut g := g
   for i in [0:ids.size] do
     let id := ids[i]!
@@ -246,7 +246,7 @@ def discardCleanupIds (g : Game) (p : PlayerId) (ids : Array ObjectId) : Game :=
           g := g'
           if g.sbaPaused then
             let rem := ids.extract (i + 1) ids.size
-            g := g.chainPendingReplacement
+            g := g.chainWork
               (.finishPostStep (.discardCleanupIds p rem (some (id, owner))))
             return g
           if (g.followMovedToZone? id (· == .graveyard owner)).isSome then
@@ -428,13 +428,13 @@ private def isPhaseStartStep : Step → Bool
   | _ => false
 
 /-- Untap each remaining permanent in `ids` during the active player's untap step
-(CR 502.3), pausing on `Pending.chooseReplacement` (`PendingReplacement.untapStepPermanents`)
+(CR 502.3), pausing on `Pending.chooseReplacement` (`WorkStep.untapStepPermanents`)
 when competing `.stunCounterUntap` replacement effects tie (CR 122.1d / 616.1) or
 when removing a stun counter opens a CR 800.4c pause. -/
 def untapStepPermanents (g : Game) (ids : Array ObjectId) : Game :=
   if ids.isEmpty then g
   else if g.sbaPaused then
-    g.chainPendingReplacement (.untapStepPermanents ids)
+    g.chainWork (.untapStepPermanents ids)
   else
   let ap := g.activePlayer
   let baseCause := EventCause.turnBased .untapAll
@@ -495,7 +495,7 @@ def untapStepPermanents (g : Game) (ids : Array ObjectId) : Game :=
                 (cause := some (cause'.getD baseCause))
               if g.sbaPaused then
                 let rest := ids.extract idx ids.size
-                g := g.chainPendingReplacement (.untapStepPermanents rest)
+                g := g.chainWork (.untapStepPermanents rest)
                 return g
             else
               let ctrlName := (g.player ((g.controllerOf o).getD ap)).name
@@ -527,7 +527,64 @@ private def sharedTurnInProgressExtraSeats (g : Game) (seats : Array PlayerId)
     (seatsExtra : Bool) : Nat :=
   g.countInProgressSharedExtraSeats seats seatsExtra g.extraTurnPlayers
 
-/-- Run `startNextTurnCore`'s pre-`continueStartNextTurn` setup: expire final-seat EOT
+/-- Shared pure helper for CR 500.4 / 800.4k,m / 805.8: scan leading departed
+extra-turn seats (recording any unexpired ones not part of an ending shared extra
+turn) and find the first living extra turn, if any. -/
+private def scanExtraTurnQueue (g : Game) (midRegularShared seatsExtra sameShared : Bool)
+    (inProgressExtraSeats : Nat) (alreadyExpired : Array PlayerId) :
+    Option (PlayerId × EventCause) × Array PlayerId := Id.run do
+  if midRegularShared then
+    return (none, #[])
+  let mut skipIdx := 0
+  let mut departed : Array PlayerId := #[]
+  while skipIdx < g.extraTurns.size && !g.stillInGame g.extraTurns[skipIdx]!.1 do
+    let d := g.extraTurns[skipIdx]!.1
+    let extraSeatEnding :=
+      seatsExtra && !sameShared && skipIdx < inProgressExtraSeats
+    if !extraSeatEnding && !alreadyExpired.contains d && !departed.contains d then
+      departed := departed.push d
+    skipIdx := skipIdx + 1
+  return ((g.extraTurns.extract skipIdx g.extraTurns.size)[0]?, departed)
+
+/-- Shared pure helper: append any departed teammates of `q` not yet in `alreadyExpired`
+or `base` when starting a new shared turn (CR 800.4k,m / 805.8). -/
+private def appendDepartedTeammates (g : Game) (sameShared : Bool)
+    (alreadyExpired base : Array PlayerId) (q : PlayerId) : Array PlayerId :=
+  if !sameShared && g.stillInGame q then
+    (g.teamMembers q).foldl (fun acc tm =>
+      if !g.stillInGame tm && !alreadyExpired.contains tm && !acc.contains tm then
+        acc.push tm
+      else acc) base
+  else base
+
+/-- Shared pure helper: compute `(targetP, targetExtra, sameShared)` for the next
+turn seat given `seats`, `seatsExtra`, `midRegularShared`, `regEnd`, and optional
+fallback regular scan starting point. -/
+private def nextTurnTarget (g : Game) (seats : Array PlayerId)
+    (seatsExtra midRegularShared : Bool) (startIdx : Nat) (startOffset : Nat)
+    (fallbackP : PlayerId) (keepIfLiving : Bool := false) :
+    PlayerId × Bool × Bool :=
+  let (targetP, targetExtra) : PlayerId × Bool := Id.run do
+    if !midRegularShared then
+      let mut sIdx := 0
+      while sIdx < g.extraTurns.size && !g.stillInGame g.extraTurns[sIdx]!.1 do
+        sIdx := sIdx + 1
+      if let some (q, _) := (g.extraTurns.extract sIdx g.extraTurns.size)[0]? then
+        return (q, true)
+    if keepIfLiving && g.stillInGame fallbackP then
+      return (fallbackP, false)
+    let n := g.players.size
+    for k in [0:n] do
+      let q : PlayerId := ⟨(startIdx + startOffset + k) % n⟩
+      if g.stillInGame q then
+        return (q, false)
+    return (fallbackP, false)
+  let sameShared :=
+    g.stillInGame targetP && targetExtra == seatsExtra && !seats.isEmpty &&
+      g.areTeammates seats[0]! targetP && !seats.contains targetP
+  (targetP, targetExtra, sameShared)
+
+/-- Run `startNextTurn`'s pre-`continueStartNextTurn` setup: expire final-seat EOT
 play-from-exile permissions, record `turnEnded`, and compute `(nextP, departed)`
 (CR 500.4 / 800.4k,m / 805.8). -/
 def prepareStartNextTurn (g : Game) : Game × PlayerId × Array PlayerId :=
@@ -557,53 +614,27 @@ def prepareStartNextTurn (g : Game) : Game × PlayerId × Array PlayerId :=
   let regEnd := (g.teamMembers lastReg).back? |>.getD lastReg
   let regAnchor := if seatsExtra then regEnd else ending
   let inProgressExtraSeats := sharedTurnInProgressExtraSeats g seats seatsExtra
-  let (targetP, targetExtra) : PlayerId × Bool := Id.run do
-    if !midRegularShared then
-      let mut sIdx := 0
-      while sIdx < g.extraTurns.size && !g.stillInGame g.extraTurns[sIdx]!.1 do
-        sIdx := sIdx + 1
-      if let some (q, _) := (g.extraTurns.extract sIdx g.extraTurns.size)[0]? then
-        return (q, true)
-    let n := g.players.size
-    for k in [1:n+1] do
-      let q : PlayerId := ⟨(regAnchor.idx + k) % n⟩
-      if g.stillInGame q then
-        return (q, false)
-    return (ending, false)
-  let sameShared :=
-    g.stillInGame targetP && targetExtra == seatsExtra && !seats.isEmpty &&
-      g.areTeammates seats[0]! targetP && !seats.contains targetP
+  let (_, _, sameShared) :=
+    nextTurnTarget g seats seatsExtra midRegularShared regAnchor.idx 1 ending
   let endingCurrentRegularShared (q : PlayerId) : Bool :=
     !seatsExtra && !sameShared && seats.any (fun s => s == q || g.areTeammates s q)
-  let (nextP, departed0) := Id.run do
-    let mut departed : Array PlayerId := #[]
-    if !midRegularShared then
-      let mut skipIdx := 0
-      while skipIdx < g.extraTurns.size && !g.stillInGame g.extraTurns[skipIdx]!.1 do
-        let d := g.extraTurns[skipIdx]!.1
-        let extraSeatEnding :=
-          seatsExtra && !sameShared && skipIdx < inProgressExtraSeats
-        if !extraSeatEnding && !departed.contains d then
-          departed := departed.push d
-        skipIdx := skipIdx + 1
-      if let some (q, _) := (g.extraTurns.extract skipIdx g.extraTurns.size)[0]? then
-        return (q, departed)
-    let n := g.players.size
-    for k in [1:n+1] do
-      let q : PlayerId := ⟨(regAnchor.idx + k) % n⟩
-      if !g.stillInGame q then
-        if !endingCurrentRegularShared q && !departed.contains q then
-          departed := departed.push q
-      else
-        return (q, departed)
-    return (ending, departed)
-  let departed :=
-    if !sameShared && g.stillInGame nextP then
-      (g.teamMembers nextP).foldl (fun acc tm =>
-        if !g.stillInGame tm && !acc.contains tm then
-          acc.push tm
-        else acc) departed0
-    else departed0
+  let (nextExtra?, extraDeparted) :=
+    scanExtraTurnQueue g midRegularShared seatsExtra sameShared inProgressExtraSeats #[]
+  let (nextP, departed0) :=
+    match nextExtra? with
+    | some (q, _) => (q, extraDeparted)
+    | none => Id.run do
+      let mut departed := extraDeparted
+      let n := g.players.size
+      for k in [1:n+1] do
+        let q : PlayerId := ⟨(regAnchor.idx + k) % n⟩
+        if !g.stillInGame q then
+          if !endingCurrentRegularShared q && !departed.contains q then
+            departed := departed.push q
+        else
+          return (q, departed)
+      return (ending, departed)
+  let departed := appendDepartedTeammates g sameShared #[] departed0 nextP
   (g, nextP, departed)
 
 /-- Expire `.protectionFromEverything` and `.lifeCantChange` for `p`'s team at
@@ -637,8 +668,8 @@ def expireTurnStartProtectionAndLife (g : Game) (p : PlayerId) : Game :=
          else s!"{(g.player q).name}'s life total can change again")
     else g) g
 
-/-- Run `beginTurn`'s CR 500.4 turn-start expiry prefix (before chaining or calling
-`beginTurnAfterStartExpiry`), shared between runtime `beginTurn` and priority probes. -/
+/-- Run `beginTurn`'s CR 500.4 turn-start expiry prefix (before chaining
+`TurnMachineState.beginTurnAfterStartExpiry`). -/
 def beginTurnStartExpiryPrefix (g : Game) : Game :=
   if g.over then g
   else
@@ -650,6 +681,7 @@ def beginTurnStartExpiryPrefix (g : Game) : Game :=
     if !g.isSharedTurnFirstSeat then g
     else
       g.withBatch none fun g =>
+        let startTasks := g.tasks.size
         let expiredCtrl := g.activeEffects.filter fun (eid, e) =>
           match e with
           | .playerRule _ (.controlsPlayer them true) _ => g.hasTurnAfterBegunSince eid them
@@ -682,20 +714,15 @@ def beginTurnStartExpiryPrefix (g : Game) : Game :=
           flushLinkedExile := false
           controlLogStyle := .revertsTo
         }
-        let paused :=
-          match g.pending with
-          | .chooseReplacement .. | .chooseLegend .. => true
-          | _ => g.pendingReplacement.isSome
+        let paused := g.sbaPaused || g.tasks.size > startTasks
         if paused || g.over then g
         else g.expireTurnStartProtectionAndLife p
 
-mutual
-
-/-- Resume `startNextTurn` across departed-player `expireUntilNextTurnEffects` pauses
-(CR 800.4k / 800.4m), optionally entering `beginTurn` once `turnBegan` is recorded. -/
-partial def continueStartNextTurn (g : Game) (nextP : PlayerId)
-    (remainingDeparted : Array PlayerId) (runBeginTurn : Bool := false)
-    (alreadyExpired : Array PlayerId := #[]) : Game := Id.run do
+/-- Single-step executor for `TurnMachineState.continueStartNextTurn`
+(CR 800.4k / 800.4m / 805.8). -/
+private def stepContinueStartNextTurn (g : Game) (nextP : PlayerId)
+    (remainingDeparted : Array PlayerId) (runBeginTurn : Bool)
+    (alreadyExpired : Array PlayerId) : Game := Id.run do
   if g.over then
     return g
   let mut g := g
@@ -711,80 +738,39 @@ partial def continueStartNextTurn (g : Game) (nextP : PlayerId)
         g := g.record (GameEvent.departedTurnSkipped g.turnNumber dep)
       else
         alreadyExpired := alreadyExpired.push dep
+      let tasksBefore := g.tasks.size
       g := g.expireUntilNextTurnEffects dep
       if g.over then
         return g
-      let paused :=
-        match g.pending with
-        | .chooseReplacement .. | .chooseLegend .. => true
-        | _ => g.pendingReplacement.isSome
-      if paused then
+      if g.sbaPaused || g.pending != .none || g.afterRandom != .none || g.tasks.size > tasksBefore then
         let rem := remainingDeparted.extract (i + 1) remainingDeparted.size
-        return g.chainPendingReplacement
-          (.continueStartNextTurn nextP rem runBeginTurn alreadyExpired)
+        return g.chainTask (.driver (.turnStep (.continueStartNextTurn nextP rem runBeginTurn alreadyExpired)))
   let (seats, seatsExtra) := g.currentSharedTurnState
   let midRegularShared := !seatsExtra && !g.isSharedTurnFinalSeat
   let inProgressExtraSeats := sharedTurnInProgressExtraSeats g seats seatsExtra
   let lastReg := g.lastRegularTurnSeat
   let regEnd := (g.teamMembers lastReg).back? |>.getD lastReg
-  let (targetP, targetExtra) : PlayerId × Bool := Id.run do
-    if !midRegularShared then
-      let mut sIdx := 0
-      while sIdx < g.extraTurns.size && !g.stillInGame g.extraTurns[sIdx]!.1 do
-        sIdx := sIdx + 1
-      if let some (q, _) := (g.extraTurns.extract sIdx g.extraTurns.size)[0]? then
-        return (q, true)
-    let n := g.players.size
-    let fromExtra := !midRegularShared && g.extraTurnPlayers.contains nextP
-    if fromExtra || !g.stillInGame nextP then
-      let startIdx := if fromExtra then regEnd.idx + 1 else nextP.idx
-      for k in [0:n] do
-        let q : PlayerId := ⟨(startIdx + k) % n⟩
-        if g.stillInGame q then
-          return (q, false)
-    return (nextP, false)
-  let sameShared :=
-    g.stillInGame targetP && targetExtra == seatsExtra && !seats.isEmpty &&
-      g.areTeammates seats[0]! targetP && !seats.contains targetP
+  let fromExtra := !midRegularShared && g.extraTurnPlayers.contains nextP
+  let (targetP, _, sameShared) :=
+    nextTurnTarget g seats seatsExtra midRegularShared
+      (if fromExtra then regEnd.idx else nextP.idx)
+      (if fromExtra then 1 else 0)
+      nextP (keepIfLiving := !fromExtra)
   let endingCurrentRegularShared (q : PlayerId) : Bool :=
     !seatsExtra && !sameShared && seats.any (fun s => s == q || g.areTeammates s q)
   let endingCurrentExtraShared (q : PlayerId) : Bool :=
     seatsExtra && !sameShared && seats.any (fun s => s == q || g.areTeammates s q)
-  let mut skipIdx := 0
-  let mut unexpiredExtra : Array PlayerId := #[]
-  if !midRegularShared then
-    while skipIdx < g.extraTurns.size && !g.stillInGame g.extraTurns[skipIdx]!.1 do
-      let d := g.extraTurns[skipIdx]!.1
-      let extraSeatEnding :=
-        seatsExtra && !sameShared && skipIdx < inProgressExtraSeats
-      if !extraSeatEnding && !alreadyExpired.contains d && !unexpiredExtra.contains d then
-        unexpiredExtra := unexpiredExtra.push d
-      skipIdx := skipIdx + 1
-  let nextExtra? : Option (PlayerId × EventCause) :=
-    if midRegularShared then none
-    else (g.extraTurns.extract skipIdx g.extraTurns.size)[0]?
-  if !sameShared && g.stillInGame targetP then
-    for tm in g.teamMembers targetP do
-      if !g.stillInGame tm &&
-          !alreadyExpired.contains tm && !unexpiredExtra.contains tm then
-        unexpiredExtra := unexpiredExtra.push tm
+  let (nextExtra?, extraUnexpired) :=
+    scanExtraTurnQueue g midRegularShared seatsExtra sameShared inProgressExtraSeats alreadyExpired
+  let unexpiredExtra := appendDepartedTeammates g sameShared alreadyExpired extraUnexpired targetP
   if (!g.stillInGame nextP || !unexpiredExtra.isEmpty) && !g.over &&
       g.players.any (fun pl => g.stillInGame pl.id) then
     match nextExtra? with
     | some (q, _) =>
       if q != nextP || !unexpiredExtra.isEmpty then
-        return g.continueStartNextTurn q unexpiredExtra runBeginTurn alreadyExpired
+        return g.chainTask (.driver (.turnStep (.continueStartNextTurn q unexpiredExtra runBeginTurn alreadyExpired)))
     | none =>
       let n := g.players.size
-      let fromExtra := !midRegularShared && g.extraTurnPlayers.contains nextP
-      let appendDepartedTeammates (base : Array PlayerId) (q : PlayerId) : Array PlayerId :=
-        if !sameShared then
-          (g.teamMembers q).foldl (fun acc tm =>
-            if !g.stillInGame tm &&
-                !alreadyExpired.contains tm && !acc.contains tm then
-              acc.push tm
-            else acc) base
-        else base
       let (nextP', newlyDeparted) := Id.run do
         let mut newly := unexpiredExtra
         if fromExtra then
@@ -797,7 +783,7 @@ partial def continueStartNextTurn (g : Game) (nextP : PlayerId)
               if !endingCurrentRegularShared q && !alreadyExpired.contains q && !newly.contains q then
                 newly := newly.push q
             else
-              return (q, appendDepartedTeammates newly q)
+              return (q, appendDepartedTeammates g sameShared alreadyExpired newly q)
           return (regEnd, newly)
         else
           for k in [0:n] do
@@ -806,10 +792,10 @@ partial def continueStartNextTurn (g : Game) (nextP : PlayerId)
               if !endingCurrentRegularShared q && !alreadyExpired.contains q && !newly.contains q then
                 newly := newly.push q
             else
-              return (q, appendDepartedTeammates newly q)
+              return (q, appendDepartedTeammates g sameShared alreadyExpired newly q)
           return (nextP, newly)
       if g.stillInGame nextP' && (nextP' != nextP || !newlyDeparted.isEmpty) then
-        return g.continueStartNextTurn nextP' newlyDeparted runBeginTurn alreadyExpired
+        return g.chainTask (.driver (.turnStep (.continueStartNextTurn nextP' newlyDeparted runBeginTurn alreadyExpired)))
   let (gNext, didBeginTurn) : Game × Bool :=
     match nextExtra? with
     | some (q, extraCause) =>
@@ -836,385 +822,329 @@ partial def continueStartNextTurn (g : Game) (nextP : PlayerId)
         (g.logMsg s!"It is now {(g.player nextP).name}'s turn {g.turnNumber}", true)
       else (g, false)
   if runBeginTurn && didBeginTurn && !gNext.over && gNext.stillInGame gNext.activePlayer then
-    gNext.beginTurn
-  else gNext
+    return gNext.chainTask (.driver (.turnStep .beginTurn))
+  else return gNext
 
-partial def startNextTurnCore (g : Game) (runBeginTurn : Bool) : Game :=
-  let (g, nextP, departed) := g.prepareStartNextTurn
-  g.continueStartNextTurn nextP departed runBeginTurn
-
-/-- Advance to the next living player's turn after a cleanup step ends, and begin that turn. -/
-partial def startNextTurnAndBegin (g : Game) : Game :=
-  g.startNextTurnCore true
-
-/-- Record `phaseEnded .ending` and advance to the next turn once `stepEnded .cleanup` finishes. -/
-partial def endTurnAfterCleanupStepEnded (g : Game) : Game :=
-  let g := g.recordPhaseEnded .ending
-  if let .chooseReplacement .. := g.pending then
-    g.chainPendingReplacement (.finishPostStep .startNextTurnAndBegin)
-  else
-    g.startNextTurnAndBegin
-
-/-- Complete `.cleanup` once `checkSBACountedWithLeaves` has finished (CR 514.3 / 514.3a). -/
-partial def finishPostSbaCleanup (g : Game) (sba : Bool) : Game :=
-  if g.over then g
-  else if sba || g.hasWaitingTriggers then
-    let g := g.change (.cleanupGivesPriority true)
-    let g := g.logMsg "Players receive priority during cleanup (CR 514.3a)"
-    g.receivePriority g.activePlayer
-  else
-    -- The cleanup step ends (CR 500.3) and the turn ends.
-    let g := g.emptyManaPools
-    let g := g.recordStepEnded .cleanup
-    if let .chooseReplacement .. := g.pending then
-      g.chainPendingReplacement (.finishPostStep .endTurnAfterCleanupStepEnded)
-    else
-      g.endTurnAfterCleanupStepEnded
-
-/-- Run cleanup SBAs after `clearEOT` completes (CR 514.3 / 514.3a / 704.3). -/
-partial def finishCleanupAfterClearEot (g : Game) : Game :=
-  let (g, sba, _) := g.checkSBACountedWithLeaves
+/-- Single-step executor for the explicit CR 500 / 502 / 514 turn state machine
+(`TaskFrame.driver (.turnStep st)`). Each stage executes synchronously and chains
+its next `TurnMachineState`, `.sbaFixpoint`, or `.receivePriority` onto `g.tasks`
+so every replacement, legend-rule, or player-choice pause suspends uniformly. -/
+def stepTurnMachine (g : Game) (st : TurnMachineState) : Game :=
   if g.over then g
   else
-    match g.pending with
-    | .chooseReplacement .. =>
-      g.chainPendingReplacement (.finishPostStep (.postSbaCleanup sba))
-    | .chooseLegend .. =>
-      g.chainPendingReplacement (.finishPostStep (.postSbaCleanup true))
-    | _ =>
-      g.finishPostSbaCleanup sba
-
-/-- Run `clearEOT` and cleanup SBAs once `discardToMaxHandSize` finishes (CR 514.2–514.3). -/
-partial def finishCleanupStepAfterDiscard (g : Game) : Game :=
-  let g := g.clearEOT
-  if let .chooseReplacement .. := g.pending then
-    g.chainPendingReplacement .finishCleanupAfterClearEot
-  else
-    g.finishCleanupAfterClearEot
-
-/-- Untap the active player's permanents and record `stepEnded .untap` once
-CR 502.1 phase-in (and any replacement or legend-rule pause it opened) finishes
-(CR 502.3–502.4). -/
-partial def runUntapStepAfterPhaseIn (g : Game) : Game :=
-  if g.over then g
-  else
-    let ap := g.activePlayer
-    let ownIds := (g.permanentsOf ap).map (·.id)
-    let otherIds :=
-      (g.battlefield.filter (fun o => g.untapsDuringOtherUntapStep o ap && !ownIds.contains o.id)).map (·.id)
-    let ids := ownIds ++ otherIds
-    let g := g.withBatch (some (.turnBased .untapAll)) fun g =>
-      if ids.isEmpty then
-        let baseCause := EventCause.turnBased .untapAll
-        g.battlefield.foldl (fun acc o =>
-          if o.status.exertedUntilNextUntapOf.contains ap then
-            acc.record (GameEvent.exertCleared acc.turnNumber (acc.snapshot o) ap (cause := baseCause))
-          else acc) g
+    match st with
+    | .beginTurn =>
+      let g := g.beginTurnStartExpiryPrefix
+      if g.over then g
+      else g.chainTask (.driver (.turnStep .beginTurnAfterStartExpiry))
+    | .beginTurnAfterStartExpiry =>
+      let p := g.activePlayer
+      let needDeferred :=
+        g.isSharedTurnFirstSeat &&
+          (g.teamMembers p).any (fun q =>
+            g.activeEffects.any (fun (_, s) =>
+              s == .lifeCantChange q || s == .protectionFromEverything q ||
+                (match s with
+                 | .playerRule r (.protectionFrom _ _ _) (.untilNextTurnOf r')
+                 | .playerRule r (.hexproof _ _ _) (.untilNextTurnOf r') => r == q && r' == q
+                 | _ => false)))
+      let g :=
+        if needDeferred then
+          g.withBatch none (fun g => g.expireTurnStartProtectionAndLife p)
+        else g
+      if g.over then g
       else
-        g.untapStepPermanents ids
-    match g.pending with
-    | .chooseReplacement .. | .chooseLegend .. =>
-      g.chainPendingReplacement (.finishPostStep .recordUntapStepEnded)
-    | _ =>
-      -- No priority (CR 502.4). Immediately continue.
-      g.recordStepEnded .untap
-
-/-- Execute the body of `beginStep st` once `phaseBegan` and `stepBegan` have finished. -/
-partial def beginStepBody (g : Game) (st : Step) : Game :=
-  let g := g.logMsg s!"— Turn {g.turnNumber}, {g.player g.activePlayer |>.name}: {st} —"
-  match st with
-  | .untap =>
-    let ap := g.activePlayer
-    -- CR 502.1 / 805.4a–b / 810.2: phased-out permanents controlled by the active
-    -- player (or their team on the shared turn's first seat) phase in before untapping.
-    let g := if g.isSharedTurnFirstSeat then g.phaseInControlled ap (includeTeammates := true) else g
-    match g.pending with
-    | .chooseReplacement .. | .chooseLegend .. =>
-      g.chainPendingReplacement (.finishPostStep .untapStepAfterPhaseIn)
-    | _ =>
-      if g.pendingReplacement.isSome then
-        g.chainPendingReplacement (.finishPostStep .untapStepAfterPhaseIn)
-      else
-        g.runUntapStepAfterPhaseIn
-  | .draw =>
-    if g.skipsFirstDraw then
-      -- CR 103.8a–b / 500.11 / 614.10 / 810.6: to skip a step is to proceed
-      -- past it as though it didn't exist. Nothing happens during it — no
-      -- turn-based draw, and no player receives priority.
-      let crRef := if (g.teamMembers g.activePlayer).size > 1 then "CR 103.8b / 810.6" else "CR 103.8a"
-      let g := g.logMsg s!"{g.player g.activePlayer |>.name} skips their first draw step ({crRef})"
-      let g := g.recordPhaseEnded .beginning
-      if let .chooseReplacement .. := g.pending then
-        g.chainPendingReplacement (.beginStepCont .precombatMain)
-      else
-        g.beginStep .precombatMain
-    else
-      -- The turn-based draw happens before triggers (ruling 770).
-      let g := g.draw g.activePlayer 1 (cause := some (.turnBased .drawStepDraw))
-      if let .chooseReplacement .. := g.pending then
-        g.chainPendingReplacement (.receivePriority g.activePlayer)
-      else
-        g.receivePriority g.activePlayer
-  | .declareAttackers =>
-    if !g.stillInGame g.activePlayer then
-      g.receivePriority g.activePlayer
-    else
-      g.change (.pending .declareAttackers)
-  | .declareBlockers =>
-    let attackers := g.battlefield.filter (·.status.attacking)
-    if attackers.isEmpty then
-      -- CR 509.1 / 508.8: declare blockers step began because creatures attacked
-      -- earlier this combat even though none remain attacking; skip blocker
-      -- declaration and grant priority.
-      (g.change (.blockersQueue #[])).receivePriority g.activePlayer
-    else
-      let ps := g.defendingPlayers
-      let teamQueue := ps.foldl (fun (acc : Array PlayerId) pid =>
-        if acc.any (fun q => q == pid || g.areTeammates q pid) then acc
-        else acc.push pid) #[]
-      if teamQueue.isEmpty then
-        let opp := g.defendingPlayer
-        if attackers.any (·.status.attackingTarget.isNone) &&
-            (g.livingOpponents g.activePlayer).any (fun pl => pl.id == opp) then
-          g.changes #[.pending .declareBlockers, .blockersQueue #[opp]]
+        -- No player receives priority during untap (CR 502.4); chain `.untap`
+        -- followed by `.upkeep` in FIFO order on the current task scope.
+        let g := g.chainTask (.driver (.turnStep (.beginStep .untap)))
+        g.chainTask (.driver (.turnStep (.beginStepCont .upkeep)))
+    | .beginStep step =>
+      let g := Id.run do
+        let mut g := g
+        while g.tasks.any TaskFrame.isProposalScope do
+          g := g.change .clearProposalScope
+        return g
+      let g := g.changes #[
+        .pending .none,
+        .consecutivePasses 0,
+        .cleanupGivesPriority false,
+        .proposedSpell none ]
+      let g :=
+        if step == .draw && g.skipsFirstDraw then g
+        else if isPhaseStartStep step then
+          g.recordPhaseBegan step.phase
+        else g
+      if g.over then g
+      else g.chainTask (.driver (.turnStep (.beginStepAfterPhaseBegan step)))
+    | .beginStepCont step =>
+      let g :=
+        if g.step == .endOfCombat && step == .beginningOfCombat then
+          g.clearCombat.logMsg "An additional combat phase begins"
+        else if g.step == .endOfCombat && step != .endOfCombat then
+          g.clearCombat
+        else g
+      if g.over then g
+      else g.chainTask (.driver (.turnStep (.beginStep step)))
+    | .beginStepAfterPhaseBegan step =>
+      let g := if step == .draw && g.skipsFirstDraw then g else g.recordStepBegan step
+      if g.over then g
+      else g.chainTask (.driver (.turnStep (.beginStepBody step)))
+    | .beginStepBody step =>
+      let g := g.logMsg s!"— Turn {g.turnNumber}, {g.player g.activePlayer |>.name}: {step} —"
+      match step with
+      | .untap =>
+        let ap := g.activePlayer
+        -- CR 502.1 / 805.4a–b / 810.2: phased-out permanents controlled by the active
+        -- player (or their team on the shared turn's first seat) phase in before untapping.
+        let g := if g.isSharedTurnFirstSeat then g.phaseInControlled ap (includeTeammates := true) else g
+        if g.over then g
+        else g.chainTask (.driver (.turnStep .untapStepAfterPhaseIn))
+      | .draw =>
+        if g.skipsFirstDraw then
+          -- CR 103.8a–b / 500.11 / 614.10 / 810.6: to skip a step is to proceed
+          -- past it as though it didn't exist. Nothing happens during it — no
+          -- turn-based draw, and no player receives priority.
+          let crRef := if (g.teamMembers g.activePlayer).size > 1 then "CR 103.8b / 810.6" else "CR 103.8a"
+          let g := g.logMsg s!"{g.player g.activePlayer |>.name} skips their first draw step ({crRef})"
+          let g := g.recordPhaseEnded .beginning
+          if g.over then g
+          else g.chainTask (.driver (.turnStep (.beginStepCont .precombatMain)))
         else
-          -- CR 509.1 / 800.4: attackers remain (CR 506.4c), but every attacked
-          -- player has left the game (or no living opponent remains); skip blocker
+          -- The turn-based draw happens before triggers (ruling 770).
+          let g := g.draw g.activePlayer 1 (cause := some (.turnBased .drawStepDraw))
+          if g.over then g
+          else g.chainTask (.driver (.receivePriority g.activePlayer))
+      | .declareAttackers =>
+        if !g.stillInGame g.activePlayer then
+          g.chainTask (.driver (.receivePriority g.activePlayer))
+        else
+          g.change (.pending .declareAttackers)
+      | .declareBlockers =>
+        let attackers := g.battlefield.filter (·.status.attacking)
+        if attackers.isEmpty then
+          -- CR 509.1 / 508.8: declare blockers step began because creatures attacked
+          -- earlier this combat even though none remain attacking; skip blocker
           -- declaration and grant priority.
-          (g.change (.blockersQueue #[])).receivePriority g.activePlayer
-      else
-        g.changes #[.pending .declareBlockers, .blockersQueue teamQueue]
-  | .combatDamage =>
-      g.beginCombatDamageAssignment
-  | .upkeep =>
-    let ap := g.activePlayer
-    g.receivePriority ap
-  | .beginningOfCombat =>
-    let ap := g.activePlayer
-    let g :=
-      if g.extraCombatUntapAttacked then
-        -- CR 508.4 / World at War ruling 1693: only creatures declared as attackers
-        -- this turn "attacked"; creatures put onto the battlefield attacking did not.
-        let attackedIds : Array ObjectId :=
-          g.battlefield.filterMap fun o =>
-            if g.isCreature o && o.status.tapped && g.declaredAsAttackerThisTurn o.id then
-              some o.id
-            else none
-        if attackedIds.isEmpty then g
-        else g.untapPermanentsLoop attackedIds (cause := some (.gameRule .spellCast)) (logged := true)
-      else g
-    if let .chooseReplacement .. := g.pending then
-      g.chainPendingReplacement (.receivePriority ap)
-    else
-      g.receivePriority ap
-  | .end =>
-    g.receivePriority g.activePlayer
-  | .cleanup =>
-    -- CR 514.1–514.3.
-    let g := g.discardToMaxHandSize
-    if let .chooseReplacement .. := g.pending then
-      g.chainPendingReplacement (.finishPostStep .cleanupStepAfterDiscard)
-    else
-      g.finishCleanupStepAfterDiscard
-  | .precombatMain =>
-    let ap := g.activePlayer
-    let g := g.addLoreAfterDrawStep
-    if let .chooseReplacement .. := g.pending then
-      g.chainPendingReplacement (.receivePriority ap)
-    else
-      g.receivePriority ap
-  | _ =>
-    g.receivePriority g.activePlayer
-
-/-- Record `stepBegan st` and enter `beginStepBody st` after `recordPhaseBegan` finishes. -/
-partial def beginStepAfterPhaseBegan (g : Game) (st : Step) : Game :=
-  let g := if st == .draw && g.skipsFirstDraw then g else g.recordStepBegan st
-  if let .chooseReplacement .. := g.pending then
-    g.chainPendingReplacement (.finishPostStep (.beginStepBody st))
-  else
-    g.beginStepBody st
-
-/-- `partial` because a silent cleanup (CR 514.3) immediately begins the next
-turn, and a skipped draw step (CR 103.8a / 500.11) immediately begins
-precombat main; both re-enter `beginStep`. -/
-partial def beginStep (g : Game) (st : Step) : Game :=
-  if g.over then g
-  else
-    let g := Id.run do
-      let mut g := g
-      while g.proposalCheckpoint.isSome do
-        g := g.change .clearProposalCheckpoint
-      return g
-    let g := g.changes #[
-      .pending .none,
-      .consecutivePasses 0,
-      .cleanupGivesPriority false,
-      .proposedSpell none ]
-    let g :=
-      if st == .draw && g.skipsFirstDraw then g
-      else if isPhaseStartStep st then
-        g.recordPhaseBegan st.phase
-      else g
-    if let .chooseReplacement .. := g.pending then
-      g.chainPendingReplacement (.finishPostStep (.beginStepAfterPhaseBegan st))
-    else
-      g.beginStepAfterPhaseBegan st
-
-/-- Continue into `st` after step/phase-end replacement pauses resolve. -/
-partial def beginStepCont (g : Game) (st : Step) : Game :=
-  if g.step == .endOfCombat && st == .beginningOfCombat then
-    g.clearCombat
-      |>.logMsg "An additional combat phase begins"
-      |>.beginStep .beginningOfCombat
-  else if g.step == .endOfCombat && st != .endOfCombat then
-    g.clearCombat |>.beginStep st
-  else
-    g.beginStep st
-
-/-- Enter `.untap` and `.upkeep` after CR 500.4 turn-start expiry completes. -/
-partial def beginTurnAfterStartExpiry (g : Game) : Game :=
-  if g.over then g
-  else
-    let p := g.activePlayer
-    let needDeferred :=
-      g.isSharedTurnFirstSeat &&
-        (g.teamMembers p).any (fun q =>
-          g.activeEffects.any (fun (_, s) =>
-            s == .lifeCantChange q || s == .protectionFromEverything q ||
-              (match s with
-               | .playerRule r (.protectionFrom _ _ _) (.untilNextTurnOf r')
-               | .playerRule r (.hexproof _ _ _) (.untilNextTurnOf r') => r == q && r' == q
-               | _ => false)))
-    let g :=
-      if needDeferred then
-        g.withBatch none (fun g => g.expireTurnStartProtectionAndLife p)
-      else g
-    if g.over then g
-    else
-      -- No player receives priority during untap (CR 502.4).
-      let g := g.beginStep .untap
-      match g.pending with
-      | .chooseReplacement .. | .chooseLegend .. =>
-        g.chainPendingReplacement (.beginStepCont .upkeep)
-      | _ =>
-        if g.pendingReplacement.isSome then
-          g.chainPendingReplacement (.beginStepCont .upkeep)
+          (g.change (.blockersQueue #[])).chainTask (.driver (.receivePriority g.activePlayer))
         else
-          g.beginStep .upkeep
-
-partial def beginTurn (g : Game) : Game :=
-  let g := g.beginTurnStartExpiryPrefix
-  if g.over then g
-  else
-    match g.pending with
-    | .chooseReplacement .. | .chooseLegend .. =>
-      g.chainPendingReplacement .beginTurnAfterStartExpiry
-    | _ =>
-      if g.pendingReplacement.isSome then
-        g.chainPendingReplacement .beginTurnAfterStartExpiry
+          let ps := g.defendingPlayers
+          let teamQueue := ps.foldl (fun (acc : Array PlayerId) pid =>
+            if acc.any (fun q => q == pid || g.areTeammates q pid) then acc
+            else acc.push pid) #[]
+          if teamQueue.isEmpty then
+            let opp := g.defendingPlayer
+            if attackers.any (·.status.attackingTarget.isNone) &&
+                (g.livingOpponents g.activePlayer).any (fun pl => pl.id == opp) then
+              g.changes #[.pending .declareBlockers, .blockersQueue #[opp]]
+            else
+              -- CR 509.1 / 800.4: attackers remain (CR 506.4c), but every attacked
+              -- player has left the game (or no living opponent remains); skip blocker
+              -- declaration and grant priority.
+              (g.change (.blockersQueue #[])).chainTask (.driver (.receivePriority g.activePlayer))
+          else
+            g.changes #[.pending .declareBlockers, .blockersQueue teamQueue]
+      | .combatDamage =>
+        g.beginCombatDamageAssignment
+      | .upkeep =>
+        g.chainTask (.driver (.receivePriority g.activePlayer))
+      | .beginningOfCombat =>
+        let ap := g.activePlayer
+        let g :=
+          if g.extraCombatUntapAttacked then
+            -- CR 508.4 / World at War ruling 1693: only creatures declared as attackers
+            -- this turn "attacked"; creatures put onto the battlefield attacking did not.
+            let attackedIds : Array ObjectId :=
+              g.battlefield.filterMap fun o =>
+                if g.isCreature o && o.status.tapped && g.declaredAsAttackerThisTurn o.id then
+                  some o.id
+                else none
+            if attackedIds.isEmpty then g
+            else g.untapPermanentsLoop attackedIds (cause := some (.gameRule .spellCast)) (logged := true)
+          else g
+        if g.over then g
+        else g.chainTask (.driver (.receivePriority ap))
+      | .end =>
+        g.chainTask (.driver (.receivePriority g.activePlayer))
+      | .cleanup =>
+        -- CR 514.1–514.3.
+        let g := g.discardToMaxHandSize
+        if g.over then g
+        else g.chainTask (.driver (.turnStep .cleanupAfterDiscard))
+      | .precombatMain =>
+        let ap := g.activePlayer
+        let g := g.addLoreAfterDrawStep
+        if g.over then g
+        else g.chainTask (.driver (.receivePriority ap))
+      | _ =>
+        g.chainTask (.driver (.receivePriority g.activePlayer))
+    | .untapStepAfterPhaseIn =>
+      let ap := g.activePlayer
+      let ownIds := (g.permanentsOf ap).map (·.id)
+      let otherIds :=
+        (g.battlefield.filter (fun o => g.untapsDuringOtherUntapStep o ap && !ownIds.contains o.id)).map (·.id)
+      let ids := ownIds ++ otherIds
+      let g := g.withBatch (some (.turnBased .untapAll)) fun g =>
+        if ids.isEmpty then
+          let baseCause := EventCause.turnBased .untapAll
+          g.battlefield.foldl (fun acc o =>
+            if o.status.exertedUntilNextUntapOf.contains ap then
+              acc.record (GameEvent.exertCleared acc.turnNumber (acc.snapshot o) ap (cause := baseCause))
+            else acc) g
+        else
+          g.untapStepPermanents ids
+      if g.over then g
+      else g.chainTask (.driver (.turnStep .recordUntapStepEnded))
+    | .recordUntapStepEnded =>
+      -- No priority (CR 502.4). Any enclosing `.beginStepCont .upkeep` runs next.
+      g.recordStepEnded .untap
+    | .cleanupAfterDiscard =>
+      let g := g.clearEOT
+      if g.over then g
+      else g.chainTask (.driver (.turnStep .cleanupAfterClearEot))
+    | .cleanupAfterClearEot =>
+      -- CR 514.3 / 704.3: run cleanup SBAs via `.sbaFixpoint { forCleanup := true }`,
+      -- which schedules `.postSbaCleanup stOut.didSba` at fixpoint.
+      g.chainTask (.sbaFixpoint { forCleanup := true })
+    | .postSbaCleanup sba =>
+      if sba || g.hasWaitingTriggers then
+        let g := g.change (.cleanupGivesPriority true)
+        let g := g.logMsg "Players receive priority during cleanup (CR 514.3a)"
+        g.chainTask (.driver (.receivePriority g.activePlayer))
       else
-        g.beginTurnAfterStartExpiry
+        -- The cleanup step ends (CR 500.3) and the turn ends.
+        let g := g.emptyManaPools
+        let g := g.recordStepEnded .cleanup
+        if g.over then g
+        else g.chainTask (.driver (.turnStep .endTurnAfterCleanupStepEnded))
+    | .endTurnAfterCleanupStepEnded =>
+      let g := g.recordPhaseEnded .ending
+      if g.over then g
+      else g.chainTask (.driver (.turnStep (.startNextTurn true)))
+    | .startNextTurn runBeginTurn =>
+      let (g, nextP, departed) := g.prepareStartNextTurn
+      if g.over then g
+      else g.chainTask (.driver (.turnStep (.continueStartNextTurn nextP departed runBeginTurn #[])))
+    | .continueStartNextTurn nextP remainingDeparted runBeginTurn alreadyExpired =>
+      g.stepContinueStartNextTurn nextP remainingDeparted runBeginTurn alreadyExpired
+    | .advanceStep =>
+      let g := g.emptyManaPools
+      match g.step.next? with
+      | some st =>
+        -- CR 508.8: skip declare blockers and combat damage only if no creature was
+        -- declared as an attacker or put onto the battlefield attacking this combat.
+        let attackers := g.battlefield.filter (·.status.attacking)
+        let hadAttackersThisCombat : Bool :=
+          if g.step != .declareAttackers then true
+          else
+            let combatBoundIdx? :=
+              (List.range g.events.size).reverse.find? fun idx =>
+                let e := g.events[idx]!
+                e.turn == g.turnNumber &&
+                  match e.change with
+                  | .rules (.turn (.phaseBegan .combat))
+                  | .rules (.turn (.phaseEnded .combat)) => true
+                  | _ => false
+            let slice : Array GameEvent :=
+              match combatBoundIdx? with
+              | some boundIdx => g.events.extract (boundIdx + 1) g.events.size
+              | none =>
+                let stepStartIdx? :=
+                  (List.range g.events.size).reverse.find? fun idx =>
+                    let e : GameEvent := g.events[idx]!
+                    e.turn == g.turnNumber &&
+                      match e.change with
+                      | .rules (.turn (.stepBegan .declareAttackers _)) => true
+                      | _ => false
+                match stepStartIdx? with
+                | some startIdx => g.events.extract (startIdx + 1) g.events.size
+                | none => g.events.filter (·.turn == g.turnNumber)
+            !attackers.isEmpty ||
+              slice.any fun e =>
+                match e.change with
+                | .rules (.combat (.attackersDeclared _ decls)) => !decls.isEmpty
+                | .rules (.combat (.becameAttacking ..)) => true
+                | _ => false
+        if g.step == .declareAttackers && !hadAttackersThisCombat then
+          let g := g.recordStepEnded g.step
+          if g.over then g
+          else g.chainTask (.driver (.turnStep (.beginStepCont .endOfCombat)))
+        else if g.step == .combatDamage && g.pendingRegularCombatDamage then
+          let g := g.recordStepEnded .combatDamage
+          if g.over then g
+          else g.chainTask (.driver (.turnStep (.beginStepCont .combatDamage)))
+        else if g.nextStepIsExtraCombat then
+          let curStep := g.step
+          let g := g.recordStepEnded curStep
+          if g.over then g
+          else g.chainTask (.driver (.turnStep .advanceAfterStepEnded))
+        else
+          let curStep := g.step
+          let g := g.recordStepEnded curStep
+          if g.over then g
+          else if curStep.phase != st.phase then
+            g.chainTask (.driver (.turnStep .advanceAfterStepEnded))
+          else
+            g.chainTask (.driver (.turnStep (.beginStepCont st)))
+      | none =>
+        -- Leaving cleanup. If CR 514.3a granted priority this step, another
+        -- cleanup step begins; otherwise the turn ends (CR 514.3 / 500.3).
+        let g := g.recordStepEnded .cleanup
+        if g.over then g
+        else if g.cleanupGivesPriority then
+          g.chainTask (.driver (.turnStep (.beginStepCont .cleanup)))
+        else
+          g.chainTask (.driver (.turnStep .endTurnAfterCleanupStepEnded))
+    | .advanceAfterStepEnded =>
+      if g.nextStepIsExtraCombat then
+        let g := g.recordPhaseEnded g.step.phase
+        if g.over then g
+        else g.chainTask (.driver (.turnStep (.beginStepCont .beginningOfCombat)))
+      else
+        match g.step.next? with
+        | some st =>
+          let g := g.recordPhaseEnded g.step.phase
+          if g.over then g
+          else g.chainTask (.driver (.turnStep (.beginStepCont st)))
+        | none => g
 
-end
+/-- Step `st` synchronously inside a fresh task scope and drive the trampoline
+until idle, a prompt opens, or `g.tasks` returns to its prior depth. -/
+def runTurnStep (g : Game) (st : TurnMachineState) : Game :=
+  let preScopes := (g.tasks.filter TaskFrame.isProposalScope).size
+  let base := g.tasks.size
+  let (g1, _) := g.withFreshTaskScope fun g => (g.stepTurnMachine st, ())
+  let postScopes := (g1.tasks.filter TaskFrame.isProposalScope).size
+  g1.runUntilIdleOrPromptFwd (base - (preScopes - postScopes))
+
+/-- Begin the active player's turn (CR 500.4 / 502). -/
+def beginTurn (g : Game) : Game :=
+  g.runTurnStep .beginTurn
+
+/-- Begin step `st` of the current turn. -/
+def beginStep (g : Game) (st : Step) : Game :=
+  g.runTurnStep (.beginStep st)
+
+/-- Advance after all living players pass with an empty stack (CR 500.2). -/
+def advanceStep (g : Game) : Game :=
+  g.runTurnStep .advanceStep
 
 /-- Advance to the next living player's turn after a cleanup step ends.
 A player who has left does not begin a turn (CR 800.4k); effects that last
 until that turn expire when it would have begun (CR 800.4m). -/
 def startNextTurn (g : Game) : Game :=
-  g.startNextTurnCore false
+  g.runTurnStep (.startNextTurn false)
 
-/-- Advance after both players pass with an empty stack (CR 500.2). -/
-def advanceStep (g : Game) : Game :=
-  let g := g.emptyManaPools
-  match g.step.next? with
-  | some st =>
-    -- CR 508.8: skip declare blockers and combat damage only if no creature was
-    -- declared as an attacker or put onto the battlefield attacking this combat.
-    let attackers := g.battlefield.filter (·.status.attacking)
-    let hadAttackersThisCombat : Bool :=
-      if g.step != .declareAttackers then true
-      else
-        let combatBoundIdx? :=
-          (List.range g.events.size).reverse.find? fun idx =>
-            let e := g.events[idx]!
-            e.turn == g.turnNumber &&
-              match e.change with
-              | .rules (.turn (.phaseBegan .combat))
-              | .rules (.turn (.phaseEnded .combat)) => true
-              | _ => false
-        let slice : Array GameEvent :=
-          match combatBoundIdx? with
-          | some boundIdx => g.events.extract (boundIdx + 1) g.events.size
-          | none =>
-            let stepStartIdx? :=
-              (List.range g.events.size).reverse.find? fun idx =>
-                let e : GameEvent := g.events[idx]!
-                e.turn == g.turnNumber &&
-                  match e.change with
-                  | .rules (.turn (.stepBegan .declareAttackers _)) => true
-                  | _ => false
-            match stepStartIdx? with
-            | some startIdx => g.events.extract (startIdx + 1) g.events.size
-            | none => g.events.filter (·.turn == g.turnNumber)
-        !attackers.isEmpty ||
-          slice.any fun e =>
-            match e.change with
-            | .rules (.combat (.attackersDeclared _ decls)) => !decls.isEmpty
-            | .rules (.combat (.becameAttacking ..)) => true
-            | _ => false
-    if g.step == .declareAttackers && !hadAttackersThisCombat then
-      let g := g.recordStepEnded g.step
-      if let .chooseReplacement .. := g.pending then
-        g.chainPendingReplacement (.beginStepCont .endOfCombat)
-      else
-        g.beginStep .endOfCombat
-    else if g.step == .combatDamage && g.pendingRegularCombatDamage then
-      let g := g.recordStepEnded .combatDamage
-      if let .chooseReplacement .. := g.pending then
-        g.chainPendingReplacement (.beginStepCont .combatDamage)
-      else
-        g.beginStep .combatDamage
-    else if g.nextStepIsExtraCombat then
-      let curStep := g.step
-      let g := g.recordStepEnded curStep
-      if let .chooseReplacement .. := g.pending then
-        g.chainPendingReplacement (.finishPostStep .advanceAfterStepEnded)
-      else
-        let g := g.recordPhaseEnded curStep.phase
-        if let .chooseReplacement .. := g.pending then
-          g.chainPendingReplacement (.beginStepCont .beginningOfCombat)
-        else
-          g.beginStepCont .beginningOfCombat
-    else
-      let g := g.recordStepEnded g.step
-      if let .chooseReplacement .. := g.pending then
-        if g.step.phase != st.phase then
-          g.chainPendingReplacement (.finishPostStep .advanceAfterStepEnded)
-        else
-          g.chainPendingReplacement (.beginStepCont st)
-      else
-        let g :=
-          if g.step.phase != st.phase then
-            g.recordPhaseEnded g.step.phase
-          else g
-        if let .chooseReplacement .. := g.pending then
-          g.chainPendingReplacement (.beginStepCont st)
-        else
-          g.beginStepCont st
-  | none =>
-    -- Leaving cleanup. If CR 514.3a granted priority this step, another
-    -- cleanup step begins; otherwise the turn ends (CR 514.3 / 500.3).
-    let g := g.recordStepEnded .cleanup
-    if g.cleanupGivesPriority then
-      if let .chooseReplacement .. := g.pending then
-        g.chainPendingReplacement (.beginStepCont .cleanup)
-      else
-        g.beginStep .cleanup
-    else
-      if let .chooseReplacement .. := g.pending then
-        g.chainPendingReplacement (.finishPostStep .endTurnAfterCleanupStepEnded)
-      else
-        g.endTurnAfterCleanupStepEnded
+/-- Advance to the next living player's turn after a cleanup step ends, and begin that turn. -/
+def startNextTurnAndBegin (g : Game) : Game :=
+  g.runTurnStep (.startNextTurn true)
+
+/-- Run `clearEOT` and cleanup SBAs once `discardToMaxHandSize` finishes (CR 514.2–514.3). -/
+def finishCleanupStepAfterDiscard (g : Game) : Game :=
+  g.runTurnStep .cleanupAfterDiscard
+
+/-- Complete `.cleanup` once cleanup SBAs finish (CR 514.3 / 514.3a). -/
+def finishPostSbaCleanup (g : Game) (sba : Bool) : Game :=
+  g.runTurnStep (.postSbaCleanup sba)
 
 end Game
 end Mtg.Engine

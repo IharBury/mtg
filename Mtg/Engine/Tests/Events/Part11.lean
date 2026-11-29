@@ -24,8 +24,8 @@ section Phase45Item1EventAlignment
   let leyBDef : CardDef := { name := "P45i1 LeyB", types := #[.enchantment] }
   let p2AnchorDef : CardDef := { name := "P45i1 P2Anchor", types := #[.artifact] }
 
-  -- 1a(i). `rewriteRepausedPostCloseBatch` `flushedFromPending && !deferRestore`
-  --        preserves `O_0 >> outerTail >> O_caller` ordering (30 -> 40 -> 47):
+  -- 1a(i). Multi-group legend invalidation with `checkSBACountedWithLeaves` preserves
+  --        LIFO post-batch task ordering (30 -> 40 -> 47):
   let gTwoGrp0 :=
     addPermanent
       (addPermanent
@@ -34,26 +34,24 @@ section Phase45Item1EventAlignment
       legHeroDef p0 p0
   let gTwoPaused0 := gTwoGrp0.checkSBA
   let oldBid1 := (gTwoPaused0.currentBatch.map Prod.fst).get!
-  let (closePrefix1, _) := (gTwoPaused0.pendingReplacement.bind (Game.splitAfterCloseBatchFor? oldBid1)).get!
+  let closePrefixTasks :=
+    match gTwoPaused0.indexBelowCloseBatch? oldBid1 with
+    | some idx => gTwoPaused0.tasks.extract idx gTwoPaused0.tasks.size
+    | none => gTwoPaused0.tasks
   let grp1CopyId := match gTwoPaused0.pending with | .chooseLegend _ _ ids => ids[0]! | _ => ⟨999999⟩
-  let o0Cont := PendingReplacement.setLife p0 30 "o0" (some testCause)
-  let tailCont := PendingReplacement.setLife p0 40 "tail" (some testCause)
-  let oCallerCont := PendingReplacement.gainLife p0 7 (some testCause)
+  let o0Cont : WorkStep := .setLife p0 30 "o0" (some testCause)
+  let tailCont : WorkStep := .setLife p0 40 "tail" (some testCause)
+  let oCallerCont : WorkStep := .gainLife p0 7 (some testCause)
   let (gOrd1Inv, _) :=
-    (gTwoPaused0.changes #[
-      .pendingReplacement (some (.seq closePrefix1
-        (.seq (.leavePlayersWhoLost none true #[] none) tailCont))),
-      .pushOuterPendingReplacement o0Cont,
-      .pushOuterPendingReplacement oCallerCont ]).move grp1CopyId .exile none (cause := some testCause)
-        (suppressInteractive := true)
-  let (gOrd1Mid, _, _, _, _, _) :=
-    gOrd1Inv.checkSBACountedWithLeavesCore (popOuterIn := true) (deferRestore := false)
+    (gTwoPaused0.change (.setTasks
+      (#[.work oCallerCont, .work tailCont, .work o0Cont, .sbaFixpoint {}] ++ closePrefixTasks))).move
+        grp1CopyId .exile none (cause := some testCause) (suppressInteractive := true)
+  let (gOrd1Mid, _, _) := gOrd1Inv.checkSBACountedWithLeaves
   let grp2KeepId := match gOrd1Mid.pending with | .chooseLegend _ _ ids => ids[0]! | _ => ⟨999998⟩
   let gOrd1Done := (mustApply gOrd1Mid p0 (.keepLegend grp2KeepId)).drainPendingContinuations
 
-  -- 1a(ii). `rewriteRepausedPostCloseBatch` `!flushedFromPending && !deferRestore`
-  --         sequences `throughClose >> O_0 >> remTail` (ret2 enters -> 40 -> 47) when a repaused
-  --         linked-exile return opens a new batch `newBid`:
+  -- 1a(ii). Multi-card `queuedLinkedExile` return re-pausing in `newBid` after `oldBid2` flushes
+  --         sequences `ret2 enters -> 40 -> 47`:
   let gInner0 :=
     addPermanent
       (addPermanent
@@ -85,20 +83,20 @@ section Phase45Item1EventAlignment
   let ret2Id := exRetIds[1]!
   let gInnerPaused := gInner1.checkSBA
   let oldBid2 := (gInnerPaused.currentBatch.map Prod.fst).get!
-  let (closeOld2, _) := (gInnerPaused.pendingReplacement.bind (Game.splitAfterCloseBatchFor? oldBid2)).get!
+  let closeOld2Tasks :=
+    match gInnerPaused.indexBelowCloseBatch? oldBid2 with
+    | some idx => gInnerPaused.tasks.extract idx gInnerPaused.tasks.size
+    | none => gInnerPaused.tasks
   let inGrpCopy := match gInnerPaused.pending with | .chooseLegend _ _ ids => ids[0]! | _ => ⟨999997⟩
-  let inPausedWithLink :=
-    PendingReplacement.seq closeOld2
-      (.seq (.finishLinkedExileMove #[ret1Id, ret2Id])
-        (.seq (.leavePlayersWhoLost none true #[] none) (.gainLife p0 7 (some testCause))))
   let (gInnerInv, _) :=
     (gInnerPaused.changes #[
-      .pendingReplacement none,
-      .pushOuterPendingReplacement (.setLife p0 40 "o0_2" (some testCause)),
-      .pushOuterPendingReplacement inPausedWithLink ]).move inGrpCopy .exile none (cause := some testCause)
+      .queueLinkedExile #[ret1Id, ret2Id],
+      .setTasks
+        (#[.work (.gainLife p0 7 (some testCause)),
+           .work (.setLife p0 40 "o0_2" (some testCause)),
+           .sbaFixpoint {}] ++ closeOld2Tasks) ]).move inGrpCopy .exile none (cause := some testCause)
         (suppressInteractive := true)
-  let (gInnerMid, _, _, _, _, _) :=
-    gInnerInv.checkSBACountedWithLeavesCore (popOuterIn := true) (deferRestore := false)
+  let (gInnerMid, _, _) := gInnerInv.checkSBACountedWithLeaves
   let gInnerAfter1 := mustApply gInnerMid p0 (.chooseReplacement inRidA)
   let gInnerAfter2 := (mustApply gInnerAfter1 p0 (.chooseReplacement inRidA)).drainPendingContinuations
   let ret2MovedIdx? := gInnerAfter2.events.findIdx? fun ev =>
@@ -108,8 +106,8 @@ section Phase45Item1EventAlignment
   let o0Life40Idx? := gInnerAfter2.events.findIdx? fun ev =>
     ev.change == .engine (.logMsg "o0_2")
 
-  -- 1a(iii). `checkSBACountedWithLeavesCore` non-SBA flushed `some pr` pushed ahead of `O_caller`,
-  --          plus direct `checkSBACounted` (`!fromLeavesLoop`) chaining `savedIn`:
+  -- 1a(iii). `checkSBACountedWithLeaves` flushing a non-SBA batch ahead of outer tasks (`30 -> 35`),
+  --          plus direct `checkSBACountedWithLeaves (savedIn := some (.mayPayGeneric p0 2))`:
   let oldFlushBid : BatchId := ⟨9451⟩
   let gNonSba0 :=
     insertObject
@@ -122,19 +120,18 @@ section Phase45Item1EventAlignment
         objects := gNonSba0.objects, players := gNonSba0.players, effects := gNonSba0.activeEffects,
         pending := .chooseLegend p0 bear.name deadPromptIds, stack := gNonSba0.stack }),
       .pushContinuationFrame {},
-      .pushOuterPendingReplacement (.gainLife p0 5 (some testCause)),
-      .pendingReplacement (some (.seq (.closeBatch oldFlushBid gNonSba0.events.size)
-        (.setLife p0 30 "nonSbaPr" (some testCause)))) ]
-  let (gNonSbaPaused, _, _, _, _, _) :=
-    gNonSbaOpen.checkSBACountedWithLeavesCore (popOuterIn := true) (deferRestore := false)
+      .pushTask (.work (.gainLife p0 5 (some testCause))),
+      .pushTask (.work (.setLife p0 30 "nonSbaPr" (some testCause))),
+      .pushTask (.work (.closeBatch oldFlushBid gNonSba0.events.size)) ]
+  let (gNonSbaPaused, _, _) := gNonSbaOpen.checkSBACountedWithLeaves
   let nonSbaHeroKeep := match gNonSbaPaused.pending with | .chooseLegend _ _ ids => ids[0]! | _ => ⟨999996⟩
   let gNonSbaDone := (mustApply gNonSbaPaused p0 (.keepLegend nonSbaHeroKeep)).drainPendingContinuations
-  let (gDirectSba, _) := g4.checkSBACounted (savedIn := some (.mayPayGeneric p0 2))
+  let (gDirectSba, _, _) := g4.checkSBACountedWithLeaves (savedIn := some (.mayPayGeneric p0 2))
   let gDirectDrained := gDirectSba.drainPendingContinuations
 
   -- 1a(iv). `openBatchAwaitedPausePrompt` protects an open resolving batch `preCkptBid` across
   --         both seats of a 2HG team concede (`p2` + `p3`), preventing premature `.closeBatch`
-  --         and CR 704.3 mid-resolution SBA sweeps after `p2` clears `proposalCheckpoint`:
+  --         and CR 704.3 mid-resolution SBA sweeps after `p2` unwinds `.proposalScope`:
   let cfg2hg1 : StartConfig := {
     seats := #[
       { name := "A0", deck := testRedDeck, teammate := some ⟨1⟩ },
@@ -165,18 +162,15 @@ section Phase45Item1EventAlignment
       (.layered (.objects #[c0Bear.id]) (.control ⟨0⟩) (.whileSourceOnBattlefield b0Anc.id))
       (cause := some testCause)
   let resBid : BatchId := ⟨9452⟩
-  let resClose :=
-    PendingReplacement.seq (.gainLife ⟨0⟩ 6 (some testCause)) (.closeBatch resBid g2hgRes1.events.size)
   let g2hgResOpen :=
     g2hgRes1.changes #[
       .pauseBatch resBid (some testCause) none (some {
         objects := g2hgRes1.objects, players := g2hgRes1.players, effects := g2hgRes1.activeEffects,
         pending := .none, stack := g2hgRes1.stack }),
       .pushContinuationFrame {},
-      .pendingReplacement (some resClose),
-      .saveProposalCheckpoint,
-      .pushOuterPendingReplacement resClose,
-      .pendingReplacement none ]
+      .pushTask (.work (.closeBatch resBid g2hgRes1.events.size)),
+      .pushTask (.work (.gainLife ⟨0⟩ 6 (some testCause))),
+      .pushProposalScope ⟨0⟩ .activatedAbility ]
   let (g2hgRes2, resAb) := g2hgResOpen.putStackAbility c0Bear ⟨0⟩ (abilityEffect := some (Effect.gainLife 1))
   let resProp : ProposedSpell := {
     caster := ⟨0⟩, cost := ManaCost.empty, spellId := resAb.id, original := resAb
@@ -210,7 +204,7 @@ section Phase45Item1EventAlignment
   let gFreshRes :=
     (gAfterSyncRepl.change (.pauseBatch freshResBid (some testCause) (some gAfterSyncRepl.events.size) none)).gainLife
       p0 2 (cause := some testCause)
-  let (gFreshAfterSba, _) := gFreshRes.checkSBACountedWithLeavesCore
+  let (gFreshAfterSba, _, _) := gFreshRes.checkSBACountedWithLeaves
   let freshResSkipOk : Bool :=
     !gFreshRes.openBatchAwaitedPausePrompt &&
     gFreshAfterSba.currentBatch.map Prod.fst == some freshResBid &&
@@ -333,7 +327,7 @@ section Phase45Item1EventAlignment
       .pauseBatch multiBid (some testCause) none (some {
         objects := gMultiLeg1.objects, players := gMultiLeg1.players, effects := gMultiLeg1.activeEffects,
         pending := .chooseLegend p0 legBearDef.name p0LegIds, stack := gMultiLeg1.stack }),
-      .pendingReplacement (some (.closeBatch multiBid multiStartIdx)),
+      .pushTask (.work (.closeBatch multiBid multiStartIdx)),
       .pending (.chooseLegend p1 legHeroDef.name p1LegIds),
       .pending (.chooseLegend p0 legBearDef.name p0LegIds) ]
   let gMultiAfterP2 := mustApply gMultiLegPaused p2 .concede
@@ -351,22 +345,25 @@ section Phase45Item1EventAlignment
        gMultiAfterP2.currentBatch.isSome &&
        !gMultiAfterP2.preBatchLegendSnapshotValid)
 
-  -- 1c. Explicit priority preservation across `finishAndGrantPriority`, `resumePendingReplacementCore`
-  --     (`.finishPostCast` & `reverseOrResumePopped`), `finishResolutionChoice`, and `Actions.applyAction` sacrifice:
+  -- 1c. Explicit priority preservation across `finishAndGrantPriority`, `Trampoline.runUntilIdleOrPrompt`
+  --     (`.finishPostCast` & `.proposalScope` unwind), `finishResolutionChoice`, and `Actions.applyAction` sacrifice:
   let gEntryExp0 :=
     (addPermanent (addPermanent g4 legBearDef p0 p0) legBearDef p0 p0).changes #[
       .pushContinuationFrame {},
-      .pendingReplacement (some (.receivePriority p3)) ]
+      .pushTask (.driver (.receivePriority p3)) ]
   let gEntryExpPaused := gEntryExp0.finishAndGrantPriority p0
   let expBearKeep := match gEntryExpPaused.pending with | .chooseLegend _ _ ids => ids[0]! | _ => ⟨999995⟩
   let gEntryExpDone := mustApply gEntryExpPaused p0 (.keepLegend expBearKeep)
 
   let gPostCastExp :=
-    (g4.changes #[.pushContinuationFrame {}]).resumePendingReplacement
-      (.seq (.finishPostCast p0 false false false)
-        (.seq (.gainLife p0 4 (some testCause)) (.receivePriority p3)))
+    (g4.changes #[
+      .pushContinuationFrame {},
+      .pushTask (.driver (.receivePriority p3)),
+      .pushTask (.work (.gainLife p0 4 (some testCause))),
+      .pushTask (.work (.finishPostCast p0 false)) ]).runUntilIdleOrPrompt 0
 
-  -- Illegal resolution-cast reversal inside `.seq (.restorePending (.sacrificePermanent p0 revStackId) false) ...`:
+  -- Illegal resolution-cast reversal unwinding `.proposalScope`: discards speculative `.gainLife p0 9` above scope
+  -- while preserving enclosing `.driver (.receivePriority p3)` below scope:
   let revSacSpellDef : CardDef := {
     name := "P45i1 UnpayableSac"
     manaCost := ManaCost.empty
@@ -378,7 +375,8 @@ section Phase45Item1EventAlignment
   let gRevExpCkpt :=
     gRevExp0.changes #[
       .pushContinuationFrame {},
-      .saveProposalCheckpoint ]
+      .pushTask (.driver (.receivePriority p3)),
+      .pushProposalScope p0 (.spell false) ]
   let (gRevExpMoved, revStackId) := gRevExpCkpt.move revSpellObj.id .stack (some p0) (verb := some .cast)
     (cause := some testCause)
   let gRevExpOnStack := gRevExpMoved.putStackEntry p0 revStackId
@@ -388,15 +386,16 @@ section Phase45Item1EventAlignment
     needsSacrificeOther := true, resolutionCast := true
   }
   let gRevExp1 :=
-    (gRevExpOnStack.change (.proposedSpell (some revProp))).resumePendingReplacement
-      (.seq (.restorePending (.sacrificePermanent p0 revStackId) false)
-        (.seq (.gainLife p0 9 (some testCause)) (.receivePriority p3)))
+    (gRevExpOnStack.changes #[
+      .proposedSpell (some revProp),
+      .pushTask (.work (.gainLife p0 9 (some testCause))),
+      .pushTask (.work (.restorePending (.sacrificePermanent p0 revStackId))) ]).runUntilIdleOrPrompt 0
 
-  -- `finishResolutionChoice` & resolution-cast sacrifice respecting `outerPendingReplacements` `.receivePriority p3`:
+  -- `finishResolutionChoice` & resolution-cast sacrifice respecting enclosing `.driver (.receivePriority p3)`:
   let gOuterFra :=
     (g4.changes #[
       .pushContinuationFrame {},
-      .pushOuterPendingReplacement (.receivePriority p3) ]).finishResolutionChoice
+      .pushTask (.driver (.receivePriority p3)) ]).finishResolutionChoice
   let sacCastDef : CardDef := {
     name := "P45i1 AltarRite"
     manaCost := ManaCost.empty
@@ -406,7 +405,7 @@ section Phase45Item1EventAlignment
   let gSacRes0 :=
     (insertObject (addPermanent g4 bear p0 p0) sacCastDef p0 .exile).changes #[
       .pushContinuationFrame {},
-      .pushOuterPendingReplacement (.receivePriority p3) ]
+      .pushTask (.driver (.receivePriority p3)) ]
   let sacFodder := (gSacRes0.permanentsOf p0)[0]!.id
   let sacExSpell := (gSacRes0.objects.filter (·.zone == .exile))[0]!.id
   let gSacRes1 := gSacRes0.castAsPartOfResolution p0 sacExSpell
@@ -414,7 +413,7 @@ section Phase45Item1EventAlignment
 
   let item1cOk :=
     mustHold "1c_i_entryExp"
-      (gEntryExpPaused.pendingPriority == some p3 && gEntryExpDone.priority == p3) &&
+      (gEntryExpPaused.queuedPriorityRecipient? == some p3 && gEntryExpDone.priority == p3) &&
     mustHold "1c_ii_postCast"
       ((gPostCastExp.player p0).life == 24 && gPostCastExp.priority == p3) &&
     mustHold "1c_ii_revExp"
@@ -488,7 +487,7 @@ section Phase45Item2EventAlignment
   -- Back-to-back 2HG turns (`!sameShared`, Regular -> Extra) for surviving `⟨0⟩` after teammate `⟨1⟩` departed:
   let gBack0 := addPermanent g2hg0 bear ⟨0⟩ ⟨0⟩
   let backBearId := (gBack0.permanentsOf ⟨0⟩)[0]!.id
-  let (gA1Gone, _, _, _) :=
+  let (gA1Gone, _, _) :=
     (gBack0.record (GameEvent.playerLost gBack0.turnNumber ⟨1⟩ .lifeZeroOrLess)).playerLeavesGameCore ⟨1⟩
   let gBack1 :=
     (gA1Gone.createEffect
@@ -666,9 +665,9 @@ section Phase45Item3EventAlignment
   let p2 : PlayerId := ⟨2⟩
   let g3 := miniAfterDraw.change (.addPlayer { id := p2, name := "Liliana" })
 
-  -- 3a. `Core.isInitialMaterialize`:
+  -- 3a. `EngineChange.materializeObject` `isInitial`:
   --     (i) unmaterialized ETB replacement lookahead `ReplacementId.object` (`⟨99999⟩`) does NOT poison later `addPermanent`;
-  --     (ii) `.payWard` `.sacrificePermanents` `chosen`, `.surveilMoveLoop` `remainingGy`, and `PendingReplacement` `gameChangeMaxTs`:
+  --     (ii) `.payWard` `.sacrificePermanents` `chosen`, `.surveilMoveLoop` `remainingGy`, and `WorkStep` task frames:
   let lookRid : ReplacementId := { kind := .entersWithExtraCounters, object := some ⟨99999⟩ }
   let gLook0 :=
     g3.changes #[
@@ -693,8 +692,8 @@ section Phase45Item3EventAlignment
   let gSurvRef1 :=
     (gSurvRef0.changes #[
       .pushContinuationFrame {},
-      .pendingReplacement (some (.surveilMoveLoop p0 #[survLibId] (some testCause))),
-      .pendingReplacement none ]).change (.materializeObject survLibObj)
+      .pushTask (.work (.surveilMoveLoop p0 #[survLibId] (some testCause))),
+      .popTask ]).change (.materializeObject survLibObj)
 
   let gMaxTs0 := quiet (addPermanent g3 bear p0 p0)
   let tsPerm := (gMaxTs0.permanentsOf p0)[0]!
@@ -704,8 +703,8 @@ section Phase45Item3EventAlignment
   let gMaxTs1 :=
     (gMaxTs0.changes #[
       .pushContinuationFrame {},
-      .pendingReplacement (some (.destroyPermanent ⟨1⟩ (some testCause) (some #[hiTsSnapObj]))),
-      .pendingReplacement none ]).change (.materializeObject tsPerm)
+      .pushTask (.work (.destroyPermanent ⟨1⟩ (some testCause) (some #[hiTsSnapObj]))),
+      .popTask ]).change (.materializeObject tsPerm)
 
   let item3aOk :=
     gLook1.objectZoneAndPhasedOutAt? freshAfterLookId preLookIdx == none &&
@@ -925,7 +924,7 @@ section Phase45Item4EventAlignment
     underRejected
 
   -- 4b. Stack-resolved permanent & stack-copy `Event.castEventBound == 0`,
-  --     nested mana `targetProposalCheckpoint?`, and nested-stack `.clearProposalCheckpoint` abort cleanup:
+  --     nested mana `targetProposalCheckpoint?`, and nested-stack `.clearProposalScope` abort cleanup:
   let treasureTokDef4 : CardDef := {
     name := "Treasure"
     types := #[.artifact]
@@ -984,16 +983,16 @@ section Phase45Item4EventAlignment
   let sacPodId := (gNested0.permanentsOf p0).find? (·.name == sacSelfAbDef.name) |>.get!.id
   let pickManaId := (gNested0.permanentsOf p0).find? (·.name == pickManaDef.name) |>.get!.id
   let gNestedOuter := mustApply gNested0 p0 (.activate sacPodId 0)
-  let outerCkptEvSize := (gNestedOuter.proposalCheckpoint.map (·.eventsSize)).getD 999999
+  let outerCkptEvSize := (gNestedOuter.currentProposalCheckpoint?.map (·.eventsSize)).getD 999999
   let (gNestedSacMoved, _) :=
     gNestedOuter.move sacPodId (.graveyard p0) none (verb := some .sacrifice)
       (actor := some p0) (cause := some (.costPayment .sacrifice p0 (some pickManaId)))
   let gNestedManaOpen :=
     gNestedSacMoved.changes #[
-      .saveProposalCheckpoint,
+      .pushProposalScope p0 (.manaAbility gNestedSacMoved.pending),
       .beginProposalAction (.manaAbility (some pickManaId)) ]
   let nestedUsesOuterCkpt :=
-    gNestedManaOpen.isNestedManaProposalCheckpoint &&
+    gNestedManaOpen.isNestedManaProposalScope &&
     (gNestedManaOpen.targetProposalCheckpoint?.map (·.eventsSize)) == some outerCkptEvSize &&
     gNestedManaOpen.sourceRemovedByCostSince p0 sacPodId outerCkptEvSize &&
     gNestedManaOpen.sourceStillPayable gNestedManaOpen.proposedSpell.get!
@@ -1024,12 +1023,13 @@ section Phase45Item4EventAlignment
        GameEvent.castEventBound gWithStackCopy.events copySnapEo.id.get! == 0) &&
     mustHold "4b_ii"
       (nestedUsesOuterCkpt &&
-       gNestedAbortedByP0.proposalCheckpoint.isNone &&
-       gNestedAbortedByP0.outerProposalCheckpoints.isEmpty) &&
+       !gNestedAbortedByP0.hasProposalScope &&
+       gNestedAbortedByP0.proposalCheckpoints.isEmpty) &&
     mustHold "4b_iii"
       (atChooseAltCost &&
        gAltAfterP2.proposedSpell.isNone &&
-       gAltAfterP2.proposalCheckpoint.isNone &&
+       !gAltAfterP2.hasProposalScope &&
+       gAltAfterP2.proposalCheckpoints.isEmpty &&
        gAltAfterP2.stack.isEmpty)
 
   -- 4c. Disjoint combined activation costs (`needsSacrificeOther`, `.crew`, `.sacrificeEquipmentAttachedToSource`)

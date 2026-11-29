@@ -2048,10 +2048,9 @@ def freeCloudAfterDeath : Game :=
     #[Target.permanent bear.id]
   let gDirect := g0.change (.pending (.chooseLibraryPlacement p0 (some bear.id)))
   let gGeneric := g0.changes #[
-    .pushContinuationFrame {
-      interpWait? := some {
-        ctx := { controller := p0 }, queue := #[],
-        stack := #[.chooseBranch #[Instruction.drawFixed 1, Instruction.noop] false] } },
+    .pushTask (.interp {
+      ctx := { controller := p0 }, queue := #[],
+      stack := #[.chooseBranch #[Instruction.drawFixed 1, Instruction.noop] false] }),
     .pending (.chooseLibraryPlacement p0 none)]
   let secondBlock := (libraryPlacementBlock gSecond).getD ""
   libraryPlacementTopLabel? gSecond == some "second from the top" &&

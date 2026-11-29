@@ -91,46 +91,43 @@ def runEndControlExileLoop (g : Game)
     suppressInteractive || g.openBatchSuppressInteractive || g.over || g.suppressInteractiveReplay
   if remaining.isEmpty && pendingLog.isNone then g
   else if !quiet && g.sbaPaused then
-    g.chainPendingReplacement
+    g.chainWork
       (.endControlExileLoop remaining cause pendingLog extraSkipIds)
   else
-    let priorCont? := g.pendingReplacement
-    let g := if priorCont?.isSome then g.change (.pendingReplacement none) else g
-    let runLoop (g : Game) : Game := Id.run do
-      let mut g := g
-      if let some (fromId, logLine) := pendingLog then
-        if (g.followMovedToZone? fromId (· == .exile)).isSome then
-          g := g.logMsg logLine
-      for i in [0:remaining.size] do
-        let (oid, logLine, prevCtrl) := remaining[i]!
-        if let some cur := g.findObject? oid then
-          if cur.isBattlefieldObject || cur.zone == .stack || cur.zone == .command then
-            let remExileIds := (remaining.extract i remaining.size).map (·.1)
-            let skipIds := g.coDepartingIds (remExileIds ++ extraSkipIds)
-            let (g', _) := g.move oid .exile none (cause := cause)
-              (lkiController? := prevCtrl) (skipUnattachIds := skipIds)
-              (suppressInteractive := suppressInteractive)
-            g := g'
-            let nowQuiet :=
-              suppressInteractive || g.openBatchSuppressInteractive || g.over || g.suppressInteractiveReplay
-            if !nowQuiet && g.sbaPaused then
-              let rem := remaining.extract (i + 1) remaining.size
-              g := g.chainPendingReplacement
-                (.endControlExileLoop rem cause (some (oid, logLine)) skipIds)
-              return g
-            if (g.followMovedToZone? oid (· == .exile)).isSome then
-              g := g.logMsg logLine
-      return g
-    let g :=
-      if remaining.size > 1 && g.currentBatch.isNone then
-        (g.withBatchCore (cause.orElse (fun _ => some (.gameRule .playerLeftGame)))
-          runLoop (suppressInteractive := suppressInteractive)).flushQueuedLinkedExile
-          (suppressInteractive := suppressInteractive)
-      else
-        runLoop g
-    match priorCont? with
-    | some prior => g.chainPendingReplacement prior
-    | none => g
+    (g.withFreshTaskScope fun g =>
+      let runLoop (g : Game) : Game := Id.run do
+        let mut g := g
+        if let some (fromId, logLine) := pendingLog then
+          if (g.followMovedToZone? fromId (· == .exile)).isSome then
+            g := g.logMsg logLine
+        for i in [0:remaining.size] do
+          let (oid, logLine, prevCtrl) := remaining[i]!
+          if let some cur := g.findObject? oid then
+            if cur.isBattlefieldObject || cur.zone == .stack || cur.zone == .command then
+              let remExileIds := (remaining.extract i remaining.size).map (·.1)
+              let skipIds := g.coDepartingIds (remExileIds ++ extraSkipIds)
+              let (g', _) := g.move oid .exile none (cause := cause)
+                (lkiController? := prevCtrl) (skipUnattachIds := skipIds)
+                (suppressInteractive := suppressInteractive)
+              g := g'
+              let nowQuiet :=
+                suppressInteractive || g.openBatchSuppressInteractive || g.over || g.suppressInteractiveReplay
+              if !nowQuiet && g.sbaPaused then
+                let rem := remaining.extract (i + 1) remaining.size
+                g := g.chainWork
+                  (.endControlExileLoop rem cause (some (oid, logLine)) skipIds)
+                return g
+              if (g.followMovedToZone? oid (· == .exile)).isSome then
+                g := g.logMsg logLine
+        return g
+      let g :=
+        if remaining.size > 1 && g.currentBatch.isNone then
+          (g.withBatchCore (cause.orElse (fun _ => some (.gameRule .playerLeftGame)))
+            runLoop (suppressInteractive := suppressInteractive)).flushQueuedLinkedExile
+            (suppressInteractive := suppressInteractive)
+        else
+          runLoop g
+      (g, ())).1
 
 /-- End the Layer 2 control-changing effect recorded under `eid` across every
 battlefield permanent it applies to (singleton `.objects #[id]`, multi-target
@@ -148,8 +145,7 @@ def endControlEffectById (g : Game) (eid : EffectId)
   | none => g
   | some spec =>
     let alreadyQueuedForExile (acc : Game) (oid : ObjectId) : Bool :=
-      acc.pendingReplacement.any (inActiveEndControlExile oid) ||
-        acc.outerPendingReplacements.any (inActiveEndControlExile oid)
+      acc.tasks.any (inActiveEndControlExile oid)
     let explicitIds : Array ObjectId :=
       match spec with
       | .layered (.objects ids) (.control _) _ => ids
@@ -307,8 +303,7 @@ def reconcilePostReplayDepartures (g : Game) (suppressInteractive : Bool := fals
           (preState? := some pre) (extraSkipIds := skipPreIds)
           (suppressInteractive := suppressInteractive)
     let alreadyQueued (oid : ObjectId) : Bool :=
-      g.pendingReplacement.any (inActiveEndControlExile oid) ||
-        g.outerPendingReplacements.any (inActiveEndControlExile oid)
+      g.tasks.any (inActiveEndControlExile oid)
     let orphanExiles : Array (ObjectId × String × Option PlayerId) :=
       g.objects.filterMap fun cur =>
         if !cur.isOnBattlefield || alreadyQueued cur.id then none
@@ -425,7 +420,7 @@ def addPlusOnePlusOneTo (g : Game) (o : GameObject) (n : Nat := 1)
     (entersWith := false) (byPlayer : Option PlayerId := none)
     (cause : Option EventCause := none) : Game :=
   if g.sbaPaused then
-    g.chainPendingReplacement (.addPlusOnePlusOneTo o.id n entersWith byPlayer cause)
+    g.chainWork (.addPlusOnePlusOneTo o.id n entersWith byPlayer cause)
   else if n == 0 then g
   else
   let putter0 := byPlayer.orElse (fun _ => g.counterPutter (g.controllerOf o))
@@ -648,52 +643,42 @@ def objectLeavesTheGame (g : Game) (o : GameObject) (_leavingPlayer : PlayerId)
         (skipLogIds := skipUnattachIds)
       if reconcileControl then reconcileOnLeave pre g else g
 
-private def findPausedCloseBatch? : PendingReplacement → Option (BatchId × Nat)
-  | .closeBatch b s => some (b, s)
-  | .seq a b => findPausedCloseBatch? a <|> findPausedCloseBatch? b
-  | _ => none
+/-- Find the `startIdx` of a queued `.work (.closeBatch target startIdx)` on `g.tasks`. -/
+def findPausedCloseBatchStartIdx? (g : Game) (target : BatchId) : Option Nat :=
+  g.tasks.findSomeRev? fun
+    | .work (.closeBatch b s) => if b == target then some s else none
+    | _ => none
 
-private def findPausedCloseBatchFor? (target : BatchId) : PendingReplacement → Option Nat
-  | .closeBatch b s => if b == target then some s else none
-  | .seq a b => findPausedCloseBatchFor? target a <|> findPausedCloseBatchFor? target b
-  | _ => none
+/-- Find the topmost `(batchId, startIdx)` of any `.work (.closeBatch ..)` on `g.tasks`. -/
+def findTopPausedCloseBatch? (g : Game) : Option (BatchId × Nat) :=
+  g.tasks.findSomeRev? fun
+    | .work (.closeBatch b s) => some (b, s)
+    | _ => none
 
-/-- Split `pr` into `(throughClose, afterClose?)` right after `.closeBatch target _`
-(including an immediately following `.finishLinkedExileMove _` if present), or
-`none` if `pr` contains no `.closeBatch target _` (CR 616.1 / 734.1 / 800.4a). -/
-def splitAfterCloseBatchFor? (target : BatchId) :
-    PendingReplacement → Option (PendingReplacement × Option PendingReplacement)
-  | .closeBatch b s =>
-    if b == target then some (.closeBatch b s, none) else none
-  | .seq a b =>
-    match splitAfterCloseBatchFor? target a with
-    | some (pre, some rem) =>
-      some (pre, some (.seq rem b))
-    | some (pre, none) =>
-      match b with
-      | fl@(.finishLinkedExileMove ..) =>
-        some (.seq pre fl, none)
-      | .phaseOutPermanentsLoop #[] c ps s true =>
-        some (.seq pre (.phaseOutPermanentsLoop #[] c ps s true), none)
-      | .phaseInControlledLoop #[] c s true allowDirectSingle =>
-        some (.seq pre (.phaseInControlledLoop #[] c s true allowDirectSingle), none)
-      | .seq (fl@(.finishLinkedExileMove ..)) rest =>
-        some (.seq pre fl, some rest)
-      | .seq (.phaseOutPermanentsLoop #[] c ps s true) rest =>
-        some (.seq pre (.phaseOutPermanentsLoop #[] c ps s true), some rest)
-      | .seq (.phaseInControlledLoop #[] c s true allowDirectSingle) rest =>
-        some (.seq pre (.phaseInControlledLoop #[] c s true allowDirectSingle), some rest)
-      | _ =>
-        some (pre, some b)
-    | none =>
-      match splitAfterCloseBatchFor? target b with
-      | some (pre, rem?) => some (.seq a pre, rem?)
-      | none => none
-  | _ => none
+/-- Index on `g.tasks` immediately below `.work (.closeBatch target _)` (including
+an immediately following post-close tail such as `.finishLinkedExileMove` or an
+empty `phaseOutPermanentsLoop`/`phaseInControlledLoop`), so inserting a frame at
+this index runs it right after batch `target` closes (CR 616.1 / 734.1 / 800.4a). -/
+def indexBelowCloseBatch? (g : Game) (target : BatchId) : Option Nat := Id.run do
+  let mut i := g.tasks.size
+  while i > 0 do
+    i := i - 1
+    if let .work (.closeBatch b _) := g.tasks[i]! then
+      if b == target then
+        let isPostCloseTail : TaskFrame → Bool
+          | .work (.finishLinkedExileMove ..) => true
+          | .work (.phaseOutPermanentsLoop #[] _ _ _ true) => true
+          | .work (.phaseInControlledLoop #[] _ _ true _) => true
+          | _ => false
+        if i > 0 && isPostCloseTail g.tasks[i - 1]! then
+          return some (i - 1)
+        else
+          return some i
+  return none
 
-private def hasCloseBatchFor (g : Game) (target : BatchId) : Bool :=
-  (g.pendingReplacement.bind (findPausedCloseBatchFor? target)).isSome ||
-    (g.outerPendingReplacements.findSomeRev? (findPausedCloseBatchFor? target)).isSome
+/-- Whether `g.tasks` contains `.work (.closeBatch target _)`. -/
+def hasCloseBatchFor (g : Game) (target : BatchId) : Bool :=
+  (g.findPausedCloseBatchStartIdx? target).isSome
 
 private def findEarliestBatchIdx (g : Game) (target : BatchId) : Nat := Id.run do
   for i in [0:g.events.size] do
@@ -720,17 +705,10 @@ private def sanitizeEnteringAttackItem (g : Game) : EnteringAttackItem → Optio
     if !g.stillInGame c || (g.findObject? cid).isNone then none
     else some (.card cid c effCtrl tapped retArt extra mods logKind (filterLivingAttackTargets g c opts))
 
-/-- Run `f` with the outer `g.pendingReplacement` stashed, re-chaining it after
-whatever `f` leaves (including a fresh `Pending.chooseReplacement` continuation
-from a graveyard / stack-leave replacement), so the outer continuation is not
-clobbered when a player leaves the game (CR 616.1 / 800.4a,f–h). -/
-private def withOuterContStashed (g : Game) (f : Game → Game) : Game :=
-  let outerCont? := g.pendingReplacement
-  let g := if outerCont?.isSome then g.change (.pendingReplacement none) else g
-  let g := f g
-  match outerCont? with
-  | some outer => g.chainPendingReplacement outer
-  | none => g
+/-- Run `f` inside a fresh synchronous task scope above existing `g.tasks`
+frames so any work chained by `f` runs before outer tasks (CR 616.1 / 800.4a). -/
+private def withFreshScope (g : Game) (f : Game → Game) : Game :=
+  (g.withFreshTaskScope fun g => (f g, ())).1
 
 private partial def advanceSacDamagersAfterLeave (g : Game) (controller : PlayerId)
     (opponents : Array PlayerId) (chosen : Array (PlayerId × ObjectId)) : Game × Pending :=
@@ -742,7 +720,7 @@ private partial def advanceSacDamagersAfterLeave (g : Game) (controller : Player
     else
       let preBf := g.battlefield
       let g :=
-        g.withOuterContStashed fun g =>
+        g.withFreshScope fun g =>
           g.withBatch none fun g =>
             g.sacrificePermanentsLoop chosen (preBattlefield := some preBf)
       (g, g.pending)
@@ -837,74 +815,136 @@ def isProposalPromptFor (caster : PlayerId) : Pending → Bool
   | .resolutionChoice q (.zemoBoastExile ..) => q == caster
   | _ => false
 
-private def isProposalBoundaryStep (caster : PlayerId) : PendingReplacement → Bool
-  | .endProposalAction ..
-  | .finishProposedSpellCosts ..
-  | .completeActivation ..
-  | .finishBecomeCast ..
-  | .finishBecomeActivated ..
-  | .finishPostLoyaltyActivated ..
-  | .finishTurnFaceUp ..
-  | .payCostPickItems ..
-  | .finishActivationExtraCosts ..
-  | .finishActivateManaAbilityPicks ..
-  | .finishActivateManaAbilityPostSac ..
-  | .runModalManaEffect ..
-  | .finishManaAbilityMountainTrigger .. => true
-  | .finishPostStep (.resumeProposalCostAfterLeave q _)
-  | .finishPostStep (.resumeChooseModeAfterLeave q)
-  | .finishPostStep (.resumeChooseTargetsAfterLeave q) => q == caster
-  | .restorePending rp po log dep rw =>
-    !po && rw.isNone && (dep.isEmpty || log.isSome) && isProposalPromptFor caster rp
+/-- Clear any saved pending prompt belonging to an aborted proposal of `caster`
+on a surviving `.restorePending`, `.sbaFixpoint`, or `.concedeTail` task frame. -/
+private def clearAbortedProposalPromptInFrame (caster : PlayerId) : TaskFrame → TaskFrame
+  | .work (.restorePending rp log dep rw) =>
+    if isProposalPromptFor caster rp then .work (.restorePending .none none dep rw)
+    else .work (.restorePending rp log dep rw)
+  | .sbaFixpoint st =>
+    match st.savedPending with
+    | some sp =>
+      if isProposalPromptFor caster sp then .sbaFixpoint { st with savedPending := none }
+      else .sbaFixpoint st
+    | none => .sbaFixpoint st
+  | .driver (.concedeTail st) =>
+    match st.savedPending with
+    | some sp =>
+      if isProposalPromptFor caster sp then .driver (.concedeTail { st with savedPending := none })
+      else .driver (.concedeTail st)
+    | none => .driver (.concedeTail st)
+  | f => f
+
+private def isProposalBoundaryFrame (caster : PlayerId) : TaskFrame → Bool
+  | .work (.endProposalAction ..)
+  | .work (.finishProposedSpellCosts ..)
+  | .work (.completeActivation ..)
+  | .work (.finishBecomeCast ..)
+  | .work (.finishBecomeActivated ..)
+  | .work (.finishPostLoyaltyActivated ..)
+  | .work (.finishTurnFaceUp ..)
+  | .work (.payCostPickItems ..)
+  | .work (.finishActivationExtraCosts ..)
+  | .work (.finishActivateManaAbilityPicks ..)
+  | .work (.finishActivateManaAbilityPostSac ..)
+  | .work (.runModalManaEffect ..)
+  | .work (.finishManaAbilityMountainTrigger ..) => true
+  | .work (.finishPostStep (.resumeProposalCostAfterLeave q _))
+  | .work (.finishPostStep (.resumeChooseModeAfterLeave q))
+  | .work (.finishPostStep (.resumeChooseTargetsAfterLeave q)) => q == caster
+  | .work (.restorePending rp log dep rw) =>
+    !rw && (dep.isEmpty || log.isSome) && isProposalPromptFor caster rp
   | _ => false
 
-private def hasProposalBoundaryStep (caster : PlayerId) : PendingReplacement → Bool
-  | .seq a b => hasProposalBoundaryStep caster a || hasProposalBoundaryStep caster b
-  | step => isProposalBoundaryStep caster step
+/-- Whether the paused batch `bid` (whose `.work (.closeBatch bid _)` sits on
+`g.tasks`) belongs outside the active target `.proposalScope` — either sitting
+strictly below the scope (pre-proposal open batch) or belonging to an unrelated
+/ post-departure replacement layer with no proposal-boundary frames for
+`caster?` (CR 616.1 / 800.4a). -/
+private def isNonProposalPausedBatch (g : Game) (caster? : Option PlayerId)
+    (bid : BatchId) : Bool := Id.run do
+  let mut cbIdx? : Option Nat := none
+  for i in [0:g.tasks.size] do
+    if let .work (.closeBatch b _) := g.tasks[i]! then
+      if b == bid then cbIdx? := some i
+  let some cbIdx := cbIdx? | return false
+  match g.targetProposalScope? with
+  | none => return true
+  | some (scopeEvSz, _, _) =>
+    let mut scopeIdx? : Option Nat := none
+    for i in [0:g.tasks.size] do
+      if g.tasks[i]!.proposalScopeEventsSize? == some scopeEvSz then
+        scopeIdx? := some i
+    let some scopeIdx := scopeIdx? | return true
+    if cbIdx < scopeIdx then return true
+    let mut layerStart := scopeIdx + 1
+    let mut i := cbIdx
+    while i > scopeIdx + 1 do
+      i := i - 1
+      match g.tasks[i]! with
+      | .sbaFixpoint _ | .driver (.concedeTail _) | .work (.restorePausedBatch ..) =>
+        layerStart := i + 1
+        break
+      | _ => pure ()
+    return !(caster?.any fun c =>
+      (g.tasks.extract layerStart g.tasks.size).any (isProposalBoundaryFrame c))
 
-private def clearAbortedSavedInCont (caster : PlayerId) :
-    PendingReplacement → PendingReplacement
-  | .seq a b => .seq (clearAbortedSavedInCont caster a) (clearAbortedSavedInCont caster b)
-  | .concedePlayersLoop rem wp mrb wip spp wacd (some sp) po dep rw =>
-    if isProposalPromptFor caster sp then
-      .concedePlayersLoop rem wp mrb wip spp wacd none po dep rw
-    else
-      .concedePlayersLoop rem wp mrb wip spp wacd (some sp) po dep rw
-  | .finishConcede wip spp wacd (some sp) po dep rw =>
-    if isProposalPromptFor caster sp then
-      .finishConcede wip spp wacd none po dep rw
-    else
-      .finishConcede wip spp wacd (some sp) po dep rw
-  | .leavePlayersWhoLost (some sp) po dep rw =>
-    if isProposalPromptFor caster sp then
-      .leavePlayersWhoLost none po dep rw
-    else
-      .leavePlayersWhoLost (some sp) po dep rw
-  | .restorePending rp po log dep rw =>
-    if isProposalPromptFor caster rp then
-      .restorePending .none po none dep rw
-    else
-      .restorePending rp po log dep rw
-  | step => step
-
-private def stripAbortedProposalCont (caster : PlayerId) :
-    PendingReplacement → Option PendingReplacement
-  | .seq a b =>
-    if hasProposalBoundaryStep caster b then
-      if !hasProposalBoundaryStep caster a && (findPausedCloseBatch? a).isSome then
-        match stripAbortedProposalCont caster b with
-        | some b' => some (.seq (clearAbortedSavedInCont caster a) b')
-        | none => some (clearAbortedSavedInCont caster a)
-      else
-        stripAbortedProposalCont caster b
-    else if hasProposalBoundaryStep caster a then
-      match stripAbortedProposalCont caster a with
-      | some a' => some (.seq a' (clearAbortedSavedInCont caster b))
-      | none => some (clearAbortedSavedInCont caster b)
-    else
-      some (.seq (clearAbortedSavedInCont caster a) (clearAbortedSavedInCont caster b))
-  | step =>
-    if isProposalBoundaryStep caster step then none else some (clearAbortedSavedInCont caster step)
+/-- Strip an aborted non-rewound proposal's `.proposalScope` (including any
+nested mana-ability scope) and proposal-internal frames above it on `g.tasks`,
+preserving outer tasks below the scope and any active `.sbaFixpoint`,
+`.concedeTail`, or non-proposal paused batch frames above it (CR 800.4a). -/
+private def stripAbortedProposalTasks (g : Game) (caster : PlayerId)
+    (clearScopes : Bool := true) : Game := Id.run do
+  let targetEvSz? := g.targetProposalScope?.map (·.1)
+  match targetEvSz? with
+  | none =>
+    let nextTasks := g.tasks.map (clearAbortedProposalPromptInFrame caster)
+    if nextTasks == g.tasks then return g
+    else return g.change (.setTasks nextTasks)
+  | some targetEvSz =>
+    let mut scopeIdx? : Option Nat := none
+    for i in [0:g.tasks.size] do
+      if g.tasks[i]!.proposalScopeEventsSize? == some targetEvSz then
+        scopeIdx? := some i
+    match scopeIdx? with
+    | none =>
+      let nextTasks := g.tasks.map (clearAbortedProposalPromptInFrame caster)
+      if nextTasks == g.tasks then return g
+      else return g.change (.setTasks nextTasks)
+    | some scopeIdx =>
+      let isPostProposalBoundary (gCur : Game) : TaskFrame → Bool
+        | .sbaFixpoint _ | .driver (.concedeTail _) | .work (.restorePausedBatch ..) => true
+        | .work (.closeBatch bid _) => isNonProposalPausedBatch gCur (some caster) bid
+        | _ => false
+      let mut scopeCount : Nat := 0
+      let mut inProp := true
+      for i in [scopeIdx : g.tasks.size] do
+        let f := g.tasks[i]!
+        if inProp then
+          if isPostProposalBoundary g f then
+            inProp := false
+          else if f.isProposalScope then
+            scopeCount := scopeCount + 1
+      let mut g := g
+      let scopesToClear := if clearScopes then scopeCount else scopeCount - 1
+      for _ in [0:scopesToClear] do
+        g := g.change .clearProposalScope
+      -- Now rebuild `g.tasks` without the dropped proposal-internal frames.
+      let mut out : Array TaskFrame := #[]
+      let keepEnd := if clearScopes then scopeIdx else scopeIdx + 1
+      for i in [0:min keepEnd g.tasks.size] do
+        out := out.push (clearAbortedProposalPromptInFrame caster g.tasks[i]!)
+      let mut inProp2 := true
+      for i in [min keepEnd g.tasks.size : g.tasks.size] do
+        let f := g.tasks[i]!
+        if inProp2 then
+          if isPostProposalBoundary g f then
+            inProp2 := false
+            out := out.push (clearAbortedProposalPromptInFrame caster f)
+        else
+          out := out.push (clearAbortedProposalPromptInFrame caster f)
+      if out == g.tasks then return g
+      else return g.change (.setTasks out)
 
 private def revertGoneStagedTargets (g : Game) (e? : Option StackEntry)
     (staged : Array Target) : Array Target :=
@@ -972,9 +1012,7 @@ def preBatchLegendSnapshotValid (g : Game)
           if g.discardBatch.map Prod.fst == some curBid then
             min ((g.discardBatch.map Prod.snd).getD earliestBatchIdx) earliestBatchIdx
           else
-            let closeIdx? :=
-              (g.pendingReplacement.bind (findPausedCloseBatchFor? curBid)).orElse
-                (fun _ => g.outerPendingReplacements.findSomeRev? (findPausedCloseBatchFor? curBid))
+            let closeIdx? := g.findPausedCloseBatchStartIdx? curBid
             min (closeIdx?.getD earliestBatchIdx) earliestBatchIdx
       let targetIds : Array ObjectId := candidateIds
       let overlapsTarget (pIds : Array ObjectId) : Bool :=
@@ -1189,89 +1227,36 @@ def validLegendChoiceIds (g : Game) (p : PlayerId) (name : String)
     ids.filter fun oid =>
       (g.findObject? oid).any (g.isMatchingLegendCandidate p name preBatchLegendIds)
 
-/-- Whether `g.proposalCheckpoint` (`current`) is a nested mana-ability
-checkpoint inside an enclosing spell/ability proposal
-(`!g.outerProposalCheckpoints.isEmpty` and `g.events` after
-`current.eventsSize` has an unclosed
-`EngineChange.beginProposalAction (.manaAbility _)` with no
-`EngineChange.proposedSpell (some _)`) (CR 601.2 / 602.2 / 605.3 / 734.1). -/
-def isNestedManaProposalCheckpoint (g : Game) : Bool :=
-  if g.outerProposalCheckpoints.isEmpty then false
-  else
-    match g.proposalCheckpoint with
-    | none => false
-    | some current => Id.run do
-      let slice := g.events.extract (min current.eventsSize g.events.size) g.events.size
-      let mut depth : Nat := 0
-      let mut outerIsMana : Bool := false
-      for ev in slice do
-        match ev.change with
-        | .engine (.proposedSpell (some _)) =>
-          return false
-        | .engine (.beginProposalAction kind) =>
-          if depth == 0 then
-            outerIsMana :=
-              match kind with
-              | .manaAbility _ => true
-              | _ => false
-          depth := depth + 1
-        | .engine .endProposalAction =>
-          if depth > 0 then
-            depth := depth - 1
-            if depth == 0 then
-              outerIsMana := false
-        | _ => pure ()
-      return depth > 0 && outerIsMana
-
-/-- Whether `g.proposalCheckpoint` is a standalone mana-ability checkpoint
-with no enclosing spell/ability proposal (`g.outerProposalCheckpoints.isEmpty &&
-g.proposalCheckpoint.isSome && g.proposedSpell.isNone`). -/
-def isStandaloneManaProposalCheckpoint (g : Game) : Bool :=
-  g.outerProposalCheckpoints.isEmpty && g.proposalCheckpoint.isSome && g.proposedSpell.isNone
-
-/-- Whether `g.proposalCheckpoint` is an active mana-ability checkpoint
-(either nested inside a spell/ability proposal or standalone). -/
-def hasActiveManaProposalCheckpoint (g : Game) : Bool :=
-  g.isNestedManaProposalCheckpoint || g.isStandaloneManaProposalCheckpoint
-
-/-- If `g.proposalCheckpoint` is a nested mana-ability checkpoint inside an
-enclosing spell/ability proposal, pop that nested mana checkpoint once via
-`EngineChange.clearProposalCheckpoint` so the caller reads and reverses the
-enclosing spell checkpoint (CR 601.2 / 602.2 / 605.3 / 734.1). -/
-def popNestedManaProposalCheckpoint (g : Game) : Game :=
-  if g.isNestedManaProposalCheckpoint then g.change .clearProposalCheckpoint else g
-
-/-- The active spell/ability proposal checkpoint that an aborted proposal rewind
-targets: when `g.isNestedManaProposalCheckpoint` holds, the outer spell/ability
-checkpoint on `g.outerProposalCheckpoints.back?` (falling back to
-`g.proposalCheckpoint`), and `g.proposalCheckpoint` otherwise (matching
-`popNestedManaProposalCheckpoint` and `EngineChange.clearProposalCheckpoint`). -/
-def targetProposalCheckpoint? (g : Game) : Option ProposalCheckpoint :=
-  if g.isNestedManaProposalCheckpoint then
-    g.outerProposalCheckpoints.back?.orElse (fun _ => g.proposalCheckpoint)
-  else
-    g.proposalCheckpoint
-
-/-- Whether `g.currentBatch` is the pre-existing open batch recorded on
-`g.targetProposalCheckpoint?` (`ckpt.currentBatch.map Prod.fst ==
-g.currentBatch.map Prod.fst` for some open batch). -/
-def isPreProposalCheckpointBatch (g : Game) : Bool :=
-  match g.currentBatch, g.targetProposalCheckpoint? with
-  | some (curBid, _), some ckpt => ckpt.state.currentBatch.map Prod.fst == some curBid
-  | _, _ => false
-
 /-- `EngineChange`s to clear an aborted no-rewind proposal (popping any active
-nested mana checkpoint first before clearing `proposedSpell` and the promoted
-spell/ability checkpoint, unless `alreadyClearedCkpt` indicates the aborted
-proposal's checkpoints were already popped earlier in the same departure). -/
+nested mana scope first before clearing `proposedSpell` and the promoted
+spell/ability scope, unless `alreadyClearedCkpt` indicates the aborted
+proposal's scopes were already popped earlier in the same departure). -/
 private def clearAbortedProposalChanges (g : Game) (alreadyClearedCkpt : Bool := false) :
     Array EngineChange :=
   if alreadyClearedCkpt then
     if g.proposedSpell.isSome then #[.proposedSpell none] else #[]
   else
-    (if g.isNestedManaProposalCheckpoint then #[.clearProposalCheckpoint] else #[]) ++
-      #[.proposedSpell none] ++
-      (if g.proposalCheckpoint.isSome then #[.clearProposalCheckpoint] else #[])
+    (if g.isNestedManaProposalScope then #[.clearProposalScope] else #[]) ++
+      (if g.proposedSpell.isSome then #[.proposedSpell none] else #[]) ++
+      (if g.hasProposalScope then #[.clearProposalScope] else #[])
+
+/-- Remove the topmost `.interp` frame from `g.tasks`, if any. -/
+private def dropTopInterp (g : Game) : Game := Id.run do
+  let mut i := g.tasks.size
+  while i > 0 do
+    i := i - 1
+    if let .interp _ := g.tasks[i]! then
+      return g.change (.setTasks (g.tasks.eraseIdx! i))
+  return g
+
+/-- Replace the topmost `.interp` frame on `g.tasks` with `st`, if any. -/
+private def updateTopInterp (g : Game) (st : InterpState) : Game := Id.run do
+  let mut i := g.tasks.size
+  while i > 0 do
+    i := i - 1
+    if let .interp _ := g.tasks[i]! then
+      return g.change (.setTasks (g.tasks.set! i (.interp st)))
+  return g
 
 /-- After `p` leaves, pending costs they would pay are not paid (CR 800.4f)
 and other pending choices they would make are skipped or passed on
@@ -1284,7 +1269,7 @@ def redirectPendingAfterLeave (g : Game) (p : PlayerId)
     (alreadyClearedProposalCkpt : Bool := false) : Game × Pending :=
   let abortedProp := abortedProposal || g.isProposalAbortedByLeave p
   let rewindAbortedProp :=
-    abortedProp && g.proposalCheckpoint.isSome &&
+    abortedProp && g.hasProposalScope &&
       g.proposedSpell.any (fun prop => prop.caster != p && g.stillInGame prop.caster)
   let clearProp : Array EngineChange :=
     if abortedProp && !rewindAbortedProp then
@@ -1302,10 +1287,10 @@ def redirectPendingAfterLeave (g : Game) (p : PlayerId)
     | some (.unlessPays _ ifUnpaid) => match ifUnpaid with | .noop => false | _ => true
     | _ => false
   let declineInterpChoice (g : Game) : Game :=
-    match g.currentInterpWait? with
+    match g.topInterp? with
     | some st =>
       if st.ctx.controller == p && !hasDeclineBranch st && st.queue.isEmpty && st.stack.size <= 1 then
-        g.change (.interpWait? none)
+        dropTopInterp g
       else
         g.change (.bindStepOutcome ⟨999⟩ { objects := #[], chosenNumber := -1, succeeded := false })
     | none => g
@@ -1348,7 +1333,7 @@ def redirectPendingAfterLeave (g : Game) (p : PlayerId)
     if q == p then
       let g := clearPending g
       let g := g.logMsg s!"{(g.player p).name} does not pay (CR 800.4f)"
-      match g.currentInterpWait? with
+      match g.topInterp? with
       | some st =>
         match st.stack.back? with
         | some (.unlessPays ..) =>
@@ -1360,7 +1345,7 @@ def redirectPendingAfterLeave (g : Game) (p : PlayerId)
             if g.controlledBy o p then (declineInterpChoice g, .none)
             else
               let g :=
-                g.withOuterContStashed fun g =>
+                g.withFreshScope fun g =>
                   g.counterStackSpell o.id (controller := some st.ctx.controller)
               (g, g.pending)
       | none =>
@@ -1371,7 +1356,7 @@ def redirectPendingAfterLeave (g : Game) (p : PlayerId)
           if g.controlledBy o p then (g, .none)
           else
             let g :=
-              g.withOuterContStashed fun g =>
+              g.withFreshScope fun g =>
                 g.counterStackSpell o.id (controller := some caster)
             (g, g.pending)
     else
@@ -1380,7 +1365,7 @@ def redirectPendingAfterLeave (g : Game) (p : PlayerId)
         if !(g.findObject? sid).any (·.zone == .stack) then
           let g := clearPending g
           let g :=
-            match g.currentInterpWait? with
+            match g.topInterp? with
             | some st =>
               if let some (.unlessPays ..) := st.stack.back? then
                 g.change (.bindStepOutcome ⟨999⟩ { succeeded := true })
@@ -1389,7 +1374,7 @@ def redirectPendingAfterLeave (g : Game) (p : PlayerId)
           (g, .none)
         else (g, pending)
       | none =>
-        match g.currentInterpWait? with
+        match g.topInterp? with
         | some st =>
           if !g.stillInGame st.ctx.controller || interpTargetsAllIllegal g st then
             let g := clearPending g
@@ -1411,7 +1396,7 @@ def redirectPendingAfterLeave (g : Game) (p : PlayerId)
         else
           let wardCtrl := ((g.resolvingAbility.bind g.findObject?).bind (·.controller)).getD (g.opponent p)
           let g :=
-            g.withOuterContStashed fun g =>
+            g.withFreshScope fun g =>
               g.counterStackSpell spellId (controller := some wardCtrl)
           (g, g.pending)
     else if !(g.findObject? spellId).any (·.zone == .stack) then
@@ -1428,7 +1413,7 @@ def redirectPendingAfterLeave (g : Game) (p : PlayerId)
           let g := (clearPending g).logMsg s!"{(g.player q).name} cannot finish paying ward"
           let wardCtrl := ((g.resolvingAbility.bind g.findObject?).bind (·.controller)).getD (g.opponent q)
           let g :=
-            g.withOuterContStashed fun g =>
+            g.withFreshScope fun g =>
               g.counterStackSpell spellId (controller := some wardCtrl)
           (g, g.pending)
         else (g, pending)
@@ -1455,7 +1440,7 @@ def redirectPendingAfterLeave (g : Game) (p : PlayerId)
         let g := g.logForPlayers skipped (fun r =>
           s!"{(g.player r).name} has no creature to sacrifice")
         let g := clearPending g
-        let g := g.withOuterContStashed fun g => g.finishChosenSacrifices chosen
+        let g := g.withFreshScope fun g => g.finishChosenSacrifices chosen
         (g, g.pending)
       | some (np, rest) =>
         let prefixIdx := livingRem.findIdx? (· == np) |>.getD 0
@@ -1512,34 +1497,31 @@ def redirectPendingAfterLeave (g : Game) (p : PlayerId)
       else (g, pending)
   | .chooseReplacement q _ =>
     let caster? := g.proposedSpell.map (·.caster)
-    let hasPropBoundary :=
-      caster?.any (fun c =>
-        g.pendingReplacement.any (hasProposalBoundaryStep c) ||
-          g.outerPendingReplacements.any (hasProposalBoundaryStep c))
     let nonPropBatchRepl :=
-      !hasPropBoundary &&
-        g.currentBatch.any (fun info => hasCloseBatchFor g info.1)
+      g.currentBatch.any (fun info => isNonProposalPausedBatch g caster? info.1)
     if abortedProp && !nonPropBatchRepl then
-      let remCont? :=
-        match caster?, g.pendingReplacement with
-        | some c, some pr =>
-          if hasProposalBoundaryStep c pr then stripAbortedProposalCont c pr else some pr
-        | _, _ => none
-      let closeInfo? :=
-        (g.pendingReplacement.bind findPausedCloseBatch?).orElse (fun _ =>
-          g.outerPendingReplacements.findSomeRev? findPausedCloseBatch?)
-      let g := clearPendingAnd g (#[.pendingReplacement remCont?] ++ clearProp)
+      let closeInfo? := g.findTopPausedCloseBatch?
+      let g :=
+        if !rewindAbortedProp then
+          match caster? with
+          | some c => stripAbortedProposalTasks g c (clearScopes := !alreadyClearedProposalCkpt)
+          | none => g
+        else g
+      let g :=
+        if g.pending != .none then g.change (.pending .none) else g
+      let g :=
+        if !rewindAbortedProp && g.proposedSpell.isSome then g.change (.proposedSpell none) else g
       let g :=
         match closeInfo? with
         | some (batchId, startIdx) =>
-          if g.currentBatch.map Prod.fst == some batchId && !hasCloseBatchFor g batchId then
+          if g.currentBatch.map Prod.fst == some batchId && !g.hasCloseBatchFor batchId then
             (g.finishOpenBatch batchId startIdx).flushQueuedLinkedExile
           else g
         | none => if g.currentBatch.isSome then g.change .clearPausedBatch else g
       (g, .none)
     else if q == p then
-      -- CR 800.4h: keep `pendingReplacement` and any enclosing open batch intact so
-      -- draining continuations transfers the replacement choice to the next living
+      -- CR 800.4h: keep `g.tasks` and any enclosing open batch intact so
+      -- draining tasks transfers the replacement choice to the next living
       -- player (via `selectNextReplacementStep`) or finishes the event cleanly.
       (clearPendingAnd g clearProp, .none)
     else
@@ -1596,16 +1578,16 @@ def redirectPendingAfterLeave (g : Game) (p : PlayerId)
       (clearPendingAnd g clearProp, .none)
     else
       let g :=
-        g.withOuterContStashed fun g =>
-          (clearPending g).chainPendingReplacement (.finishPostStep (.resumeChooseModeAfterLeave q))
+        g.withFreshScope fun g =>
+          (clearPending g).chainWork (.finishPostStep (.resumeChooseModeAfterLeave q))
       (g, .none)
   | .chooseTargets q =>
     if q == p || abortedProp then
       (clearPendingAnd g clearProp, .none)
     else
       let g :=
-        g.withOuterContStashed fun g =>
-          (clearPending g).chainPendingReplacement (.finishPostStep (.resumeChooseTargetsAfterLeave q))
+        g.withFreshScope fun g =>
+          (clearPending g).chainWork (.finishPostStep (.resumeChooseTargetsAfterLeave q))
       (g, .none)
   | .activateManaAbilities q | .chooseX q
   | .chooseAdditionalCost q | .chooseKicker q | .chooseRepeatableCost q _ | .chooseGift q
@@ -1620,8 +1602,8 @@ def redirectPendingAfterLeave (g : Game) (p : PlayerId)
       (clearPendingAnd g clearProp, .none)
     else
       let g :=
-        g.withOuterContStashed fun g =>
-          (clearPending g).chainPendingReplacement (.finishPostStep (.resumeProposalCostAfterLeave q pending))
+        g.withFreshScope fun g =>
+          (clearPending g).chainWork (.finishPostStep (.resumeProposalCostAfterLeave q pending))
       (g, .none)
   | .resolutionChoice q choice =>
     match choice with
@@ -1631,8 +1613,8 @@ def redirectPendingAfterLeave (g : Game) (p : PlayerId)
         (clearPendingAnd g clearProp, .none)
       else
         let g :=
-          g.withOuterContStashed fun g =>
-            (clearPending g).chainPendingReplacement (.finishPostStep (.resumeProposalCostAfterLeave q pending))
+          g.withFreshScope fun g =>
+            (clearPending g).chainWork (.finishPostStep (.resumeProposalCostAfterLeave q pending))
         (g, .none)
     | .chooseCostCounterKinds _ _ _ tid _ remIds chosen (some _) =>
       if q == p then
@@ -1686,8 +1668,8 @@ def redirectPendingAfterLeave (g : Game) (p : PlayerId)
           let g :=
             if acceptedLiving.isEmpty then g
             else
-              g.withOuterContStashed fun g =>
-                g.chainPendingReplacement (.finishPostStep (.wheelOfferNext n #[] acceptedLiving))
+              g.withFreshScope fun g =>
+                g.chainWork (.finishPostStep (.wheelOfferNext n #[] acceptedLiving))
           (g, .none)
         | some next =>
           (g.logMsg s!"{(g.player next).name} may discard their hand and draw {n} cards",
@@ -1713,7 +1695,7 @@ def redirectPendingAfterLeave (g : Game) (p : PlayerId)
           let preBf := g.battlefield
           let g := clearPending g
           let g :=
-            g.withOuterContStashed fun g =>
+            g.withFreshScope fun g =>
               g.withBatch none fun g =>
                 g.sacrificePermanentsLoop pairs (preBattlefield := some preBf)
                   (createBeastFor := if youSacrificed then some controller else none)
@@ -1738,7 +1720,7 @@ def redirectPendingAfterLeave (g : Game) (p : PlayerId)
           let preBf := g.battlefield
           let g := clearPending g
           let g :=
-            g.withOuterContStashed fun g =>
+            g.withFreshScope fun g =>
               g.withBatch none fun g =>
                 g.sacrificePermanentsLoop pairs (preBattlefield := some preBf)
           (g, g.pending)
@@ -1762,13 +1744,13 @@ def redirectPendingAfterLeave (g : Game) (p : PlayerId)
     | .worldsPutCreatures _ =>
       if q != p then
         let g :=
-          match g.currentInterpWait? with
+          match g.topInterp? with
           | some st =>
             match st.stack.back? with
             | some (.worldsCollectPlayers ev rest ch) =>
               let living := rest.filter g.stillInGame
               if living != rest then
-                g.change (.interpWait? (some { st with stack := st.stack.pop.push (.worldsCollectPlayers ev living ch) }))
+                g.updateTopInterp { st with stack := st.stack.pop.push (.worldsCollectPlayers ev living ch) }
               else g
             | _ => g
           | none => g
@@ -1793,8 +1775,8 @@ def redirectPendingAfterLeave (g : Game) (p : PlayerId)
         let (restAfter, chosen') := advanceFixedEnteringAttackItems remClean chosenClean
         if restAfter.isEmpty then
           let g :=
-            g.withOuterContStashed fun g =>
-              (clearPending g).chainPendingReplacement
+            g.withFreshScope fun g =>
+              (clearPending g).chainWork
                 (.commitEnteringAttackItems chosen' cause true)
           (g, .none)
         else if restAfter != remaining || chosen' != chosen then
@@ -1813,8 +1795,8 @@ def redirectPendingAfterLeave (g : Game) (p : PlayerId)
            .resolutionChoice nextCtrl (.chooseEnteringAttackTarget restAfter chosen' cause))
         | none =>
           let g :=
-            g.withOuterContStashed fun g =>
-              (clearPending g).chainPendingReplacement
+            g.withFreshScope fun g =>
+              (clearPending g).chainWork
                 (.commitEnteringAttackItems chosen' cause true)
           (g, .none)
     | .discardFromRevealedHand victim _ | .exileFromRevealedHand victim _ =>
@@ -1836,10 +1818,10 @@ def redirectPendingAfterLeave (g : Game) (p : PlayerId)
           | some id =>
             let name := g.name (g.object! id)
             let g :=
-              g.withOuterContStashed fun g =>
+              g.withFreshScope fun g =>
                 let (g, _) := g.move id (.hand revealer) none
                 if let .chooseReplacement .. := g.pending then
-                  g.chainPendingReplacement (.finishPostStep (.logPutsIntoHand revealer id name))
+                  g.chainWork (.finishPostStep (.logPutsIntoHand revealer id name))
                 else if (g.followMovedToZone? id (· == .hand revealer)).isSome then
                   g.logMsg s!"{(g.player revealer).name} puts {name} into their hand"
                 else g
@@ -1856,18 +1838,13 @@ def redirectPendingAfterLeave (g : Game) (p : PlayerId)
           (g.logMsg s!"{opp.name} chooses a pile (CR 800.4h)",
            .resolutionChoice opp.id (.riddlesChoosePile controller faceUp faceDown))
         | none =>
-          let outerCont? := g.pendingReplacement
-          let g :=
-            clearPendingAnd g (if outerCont?.isSome then #[.pendingReplacement none] else #[])
-          let g := g.withBatch none fun g =>
-            faceUp.foldl (fun acc id =>
-              if (acc.findObject? id).isSome then (acc.move id (.hand controller) none).1 else acc) g
-          let g := g.withBatch none fun g =>
-            g.moveCardsToGraveyardLoop faceDown
-          let g :=
-            match outerCont? with
-            | some outer => g.chainPendingReplacement outer
-            | none => g
+          let g := g.withFreshScope fun g =>
+            let g := clearPending g
+            let g := g.withBatch none fun g =>
+              faceUp.foldl (fun acc id =>
+                if (acc.findObject? id).isSome then (acc.move id (.hand controller) none).1 else acc) g
+            g.withBatch none fun g =>
+              g.moveCardsToGraveyardLoop faceDown
           (g, g.pending)
       else (g, pending)
     | .palantirMayDraw controller sourceId =>
@@ -1877,8 +1854,8 @@ def redirectPendingAfterLeave (g : Game) (p : PlayerId)
         let g := clearPendingAnd g clearProp
         let g :=
           if g.stillInGame controller then
-            g.withOuterContStashed fun g =>
-              g.chainPendingReplacement (.finishPostStep (.millSourceInfluenceCount controller sourceId))
+            g.withFreshScope fun g =>
+              g.chainWork (.finishPostStep (.millSourceInfluenceCount controller sourceId))
           else g
         (g, .none)
       else (g, pending)
@@ -1893,8 +1870,8 @@ def redirectPendingAfterLeave (g : Game) (p : PlayerId)
           else g
         let g :=
           if g.stillInGame caster && connive.isSome then
-            g.withOuterContStashed fun g =>
-              g.chainPendingReplacement (.finishPostStep (.conniveTricksterTarget caster connive sourceId))
+            g.withFreshScope fun g =>
+              g.chainWork (.finishPostStep (.conniveTricksterTarget caster connive sourceId))
           else g
         (g, .none)
       else (g, pending)
@@ -1921,7 +1898,7 @@ def redirectPendingAfterLeave (g : Game) (p : PlayerId)
               (g.logMsg log, .resolveRandom (.orderInto live (.library victim) cause))
             else
               let g :=
-                g.withOuterContStashed fun g =>
+                g.withFreshScope fun g =>
                   g.requestOrderInto live (.library victim) log (cause := cause)
               (g, g.pending)
         else (g, .none)
@@ -1946,8 +1923,8 @@ def redirectPendingAfterLeave (g : Game) (p : PlayerId)
         (clearPendingAnd g clearProp, .none)
       else
         let g :=
-          g.withOuterContStashed fun g =>
-            (clearPending g).chainPendingReplacement
+          g.withFreshScope fun g =>
+            (clearPending g).chainWork
               (.finishPostStep (.resumeTriggerModesAfterLeave q objId remaining chosen))
         (g, .none)
     | .upToTriggerModes objId remaining chosen =>
@@ -1955,8 +1932,8 @@ def redirectPendingAfterLeave (g : Game) (p : PlayerId)
         (clearPendingAnd g clearProp, .none)
       else
         let g :=
-          g.withOuterContStashed fun g =>
-            (clearPending g).chainPendingReplacement
+          g.withFreshScope fun g =>
+            (clearPending g).chainWork
               (.finishPostStep (.resumeUpToTriggerModesAfterLeave q objId remaining chosen))
         (g, .none)
     | .hawkeyeModes left chosen objId? =>
@@ -1968,8 +1945,8 @@ def redirectPendingAfterLeave (g : Game) (p : PlayerId)
           (clearPending g, .none)
         | some objId =>
           let g :=
-            g.withOuterContStashed fun g =>
-              (clearPending g).chainPendingReplacement
+            g.withFreshScope fun g =>
+              (clearPending g).chainWork
                 (.finishPostStep (.resumeHawkeyeModesAfterLeave q objId left chosen))
           (g, .none)
     | .stackHydeMode objId | .stackTriggerUnusedMode objId _ _ _ =>
@@ -2058,14 +2035,14 @@ def redirectPendingAfterLeave (g : Game) (p : PlayerId)
           (clearPending g, .none)
         else if liveIds.size == 1 then
           if liveAttacking && attackingTarget.isNone then
-            let g := g.withOuterContStashed fun g =>
-              (clearPending g).chainPendingReplacement
+            let g := g.withFreshScope fun g =>
+              (clearPending g).chainWork
                 (.createAndMarkTokensAttacking q (.copyOf (.target 0) mods) count tapped true
                   sourceId cause { controller := q, targetSlots := #[#[.permanent liveIds[0]!]] }
                   extraCounters liveOpts)
             (g, .none)
           else
-            let g := g.withOuterContStashed fun g =>
+            let g := g.withFreshScope fun g =>
               let g := clearPending g
               match g.resolveCopyTokenForObject? liveIds[0]! mods with
               | none => g.logMsg "no token is created (CR 111.5 / 111.12)"
@@ -2087,7 +2064,7 @@ def redirectPendingAfterLeave (g : Game) (p : PlayerId)
       else
         let liveTied := (g.leastPowerCreatures q).map (·.id)
         if liveTied.size ≤ 1 then
-          let g := g.withOuterContStashed fun g =>
+          let g := g.withFreshScope fun g =>
             (clearPending g).sacrificeLeastPowerCreature q
           (g, g.pending)
         else if liveTied != ids then
@@ -2102,7 +2079,7 @@ def redirectPendingAfterLeave (g : Game) (p : PlayerId)
         let live := (g.permanentsOf q).filter (fun o => g.isCreature o && o.status.hasCounters) |>.map (·.id)
         if live.size ≤ 1 then
           let targets := if live.isEmpty then #[] else #[Target.permanent live[0]!]
-          let g := g.withOuterContStashed fun g =>
+          let g := g.withFreshScope fun g =>
             (clearPending g).applyHydeMode q none 1 targets
           (g, g.pending)
         else if live != ids then
@@ -2120,13 +2097,13 @@ def redirectPendingAfterLeave (g : Game) (p : PlayerId)
             (g.findObject? id).any (fun o =>
               o.isOnBattlefield && g.controlledBy o q && g.hasSubtype o .army))
           if liveIds.isEmpty then
-            let g := g.withOuterContStashed fun g =>
+            let g := g.withFreshScope fun g =>
               let cause := g.stashedCause
               let g := (clearPending g).change (.stashedCause none)
               g.amass q subtype n attach (cause := cause)
             (g, g.pending)
           else if liveIds.size == 1 then
-            let g := g.withOuterContStashed fun g =>
+            let g := g.withFreshScope fun g =>
               let cause := g.stashedCause
               let g := (clearPending g).change (.stashedCause none)
               g.finishAmassOn q liveIds[0]! subtype n attach (cause := cause)
@@ -2137,7 +2114,7 @@ def redirectPendingAfterLeave (g : Game) (p : PlayerId)
         | .keepDestroyRest =>
           let liveIds := (g.battlefield.filter (g.isCreature ·)).map (·.id)
           if liveIds.size ≤ max then
-            let g := g.withOuterContStashed fun g =>
+            let g := g.withFreshScope fun g =>
               (clearPending g).finishChooseCards q liveIds .keepDestroyRest
             (g, g.pending)
           else if liveIds != ids then
@@ -2147,21 +2124,21 @@ def redirectPendingAfterLeave (g : Game) (p : PlayerId)
           let liveIds := ids.filter fun id =>
             (g.findObject? id).any (fun o => o.zone == .hand q && isDiscardableCard o)
           let g :=
-            match g.currentInterpWait? with
+            match g.topInterp? with
             | some st =>
               match st.stack.back? with
               | some (.collectDiscardPlayers cnt cur rest ch afterB) =>
                 let livingRest := rest.filter g.stillInGame
                 let livingCh := ch.filter (fun (pid, _) => g.stillInGame pid)
                 if livingRest != rest || livingCh != ch then
-                  g.change (.interpWait? (some {
+                  g.updateTopInterp {
                     st with stack := st.stack.pop.push (.collectDiscardPlayers cnt cur livingRest livingCh afterB)
-                  }))
+                  }
                 else g
               | _ => g
             | none => g
           if liveIds.size ≤ max then
-            let g := g.withOuterContStashed fun g =>
+            let g := g.withFreshScope fun g =>
               (clearPending g).finishChooseCards q liveIds .collectDiscard
             (g, g.pending)
           else if liveIds != ids then
@@ -2229,7 +2206,7 @@ def redirectPendingAfterLeave (g : Game) (p : PlayerId)
         let g := declineInterpChoice (clearPending g)
         (g, .none)
       else if !(sourceId.bind g.findObject?).any (·.isOnBattlefield) then
-        let g := g.withOuterContStashed fun g =>
+        let g := g.withFreshScope fun g =>
           (clearPending g).grantWidowCast q exiled
         (g, g.pending)
       else if exiled.any (fun id => (g.findObject? id).isNone) then
@@ -2290,7 +2267,7 @@ def redirectPendingAfterLeave (g : Game) (p : PlayerId)
         (g, .none)
       else if !(g.findObject? id).any (fun o =>
           o.isOnBattlefield && (g.baseCard o).otherFace.isSome && !g.cantTransform o) then
-        let g := g.withOuterContStashed fun g =>
+        let g := g.withFreshScope fun g =>
           let cause := g.lastMoveCauseOf? id
                     let g := declineInterpChoice (clearPending g)
           g.putRestOnBottomRandom q rest (cause := cause)
@@ -2304,7 +2281,7 @@ def redirectPendingAfterLeave (g : Game) (p : PlayerId)
       else
         let liveIds := ids.filter (fun id => (g.findObject? id).any (·.zone == .library q))
         if liveIds.size ≤ 1 then
-          let g := g.withOuterContStashed fun g =>
+          let g := g.withFreshScope fun g =>
             let cause := g.stashedCause.orElse (fun _ => liveIds[0]?.bind g.lastMoveCauseOf?)
             let g := g.changes #[.stashedCause none]
             let g := declineInterpChoice (clearPending g)
@@ -2386,7 +2363,7 @@ def redirectPendingAfterLeave (g : Game) (p : PlayerId)
         let liveOthers := others.filter (fun id => (g.findObject? id).any (·.zone == .exile))
         if !(g.findObject? cardId).any (·.zone == .exile) then
           let g :=
-            g.withOuterContStashed fun g =>
+            g.withFreshScope fun g =>
               let cause := g.lastMoveCauseOf? cardId
               let g := declineInterpChoice (clearPending g)
               if liveOthers.isEmpty then g
@@ -2415,8 +2392,8 @@ def redirectPendingAfterLeave (g : Game) (p : PlayerId)
       let g := g.changes (#[.surveilReturnMvAtMost none] ++ clearProp)
       let g := declineInterpChoice (clearPending g)
       let g :=
-        g.withOuterContStashed fun g =>
-          g.chainPendingReplacement .finishLibraryLook
+        g.withFreshScope fun g =>
+          g.chainWork .finishLibraryLook
       (g, .none)
     else (g, pending)
   | .sacrificeCreature q =>
@@ -2466,8 +2443,8 @@ def redirectPendingAfterLeave (g : Game) (p : PlayerId)
       let g := g.logMsg s!"{(g.player p).name} declines (CR 800.4f)"
       let g :=
         if n > 0 then
-          g.withOuterContStashed fun g =>
-            g.chainPendingReplacement
+          g.withFreshScope fun g =>
+            g.chainWork
               (.finishPostStep (.dealDamageToEachOpponent p n sid (some (g.resolvingOrRuleCause p sid))))
         else g
       (g, .none)
@@ -2475,8 +2452,8 @@ def redirectPendingAfterLeave (g : Game) (p : PlayerId)
             let g := declineInterpChoice (clearPending g)
       let g :=
         if n > 0 then
-          g.withOuterContStashed fun g =>
-            g.chainPendingReplacement
+          g.withFreshScope fun g =>
+            g.chainWork
               (.finishPostStep (.dealDamageToEachOpponent q n sid (some (g.resolvingOrRuleCause q sid))))
         else g
       (g, .none)
@@ -2499,7 +2476,7 @@ def redirectPendingAfterLeave (g : Game) (p : PlayerId)
   | .mayResolve q =>
     if q == p then
       let hasDeclineBranch : Bool :=
-        match g.currentInterpWait? with
+        match g.topInterp? with
         | some st =>
           match st.stack.back? with
           | some (.branchOnChoice _ onNo) => match onNo with | .noop => false | _ => true
@@ -2510,7 +2487,7 @@ def redirectPendingAfterLeave (g : Game) (p : PlayerId)
       let g := if hasDeclineBranch then g.logMsg s!"{(g.player p).name} declines (CR 800.4f)" else g
       (g, .none)
     else
-      match g.currentInterpWait? with
+      match g.topInterp? with
       | some st =>
         if interpTargetsAllIllegal g st then
           ((declineInterpChoice (clearPending g)).logMsg "The target is no longer legal", .none)
@@ -2521,7 +2498,7 @@ def redirectPendingAfterLeave (g : Game) (p : PlayerId)
     else
       let isLibChoice :=
         id?.isSome ||
-          match g.currentInterpWait? with
+          match g.topInterp? with
           | some st =>
             match st.stack.back? with
             | some (.chooseBranch _ isLib) => isLib
@@ -2530,7 +2507,7 @@ def redirectPendingAfterLeave (g : Game) (p : PlayerId)
       if isLibChoice && id?.any (fun id => !(g.findObject? id).any (·.isOnBattlefield)) then
         ((declineInterpChoice (clearPending g)).logMsg "The target is no longer legal", .none)
       else if !isLibChoice &&
-          g.currentInterpWait?.any (interpTargetsAllIllegal g) then
+          g.topInterp?.any (interpTargetsAllIllegal g) then
         ((declineInterpChoice (clearPending g)).logMsg "The target is no longer legal", .none)
       else (g, pending)
   | .resolveRandom req =>
@@ -2545,8 +2522,8 @@ def redirectPendingAfterLeave (g : Game) (p : PlayerId)
         else
           let after := g.afterRandom
           let g :=
-            g.withOuterContStashed fun g =>
-              (clearPendingAnd g #[.afterRandom .none]).chainPendingReplacement
+            g.withFreshScope fun g =>
+              (clearPendingAnd g #[.afterRandom .none]).chainWork
                 (.finishPostStep (.runAfterRandom after))
           (g, .none)
       else if g.afterRandom.player?.any (fun r => r == p || !g.stillInGame r) then
@@ -2565,19 +2542,19 @@ def redirectPendingAfterLeave (g : Game) (p : PlayerId)
         else
           let after := g.afterRandom
           let g :=
-            g.withOuterContStashed fun g =>
-              (clearPendingAnd g #[.afterRandom .none]).chainPendingReplacement
+            g.withFreshScope fun g =>
+              (clearPendingAnd g #[.afterRandom .none]).chainWork
                 (.finishPostStep (.runAfterRandom after))
           (g, .none)
       else if liveIds.size == 1 then
         let g :=
-          g.withOuterContStashed fun g =>
+          g.withFreshScope fun g =>
             let after := g.afterRandom
             let clearAfter : Array EngineChange :=
               if after != .none then #[.afterRandom .none] else #[]
             let g := (clearPendingAnd g clearAfter).moveIdsInOrder liveIds dest (cause := cause)
             if after != .none && !after.player?.any (fun r => r == p || !g.stillInGame r) then
-              g.chainPendingReplacement (.finishPostStep (.runAfterRandom after))
+              g.chainWork (.finishPostStep (.runAfterRandom after))
             else g
         (g, g.pending)
       else if liveIds != ids then
@@ -2592,7 +2569,7 @@ def redirectPendingAfterLeave (g : Game) (p : PlayerId)
         | .revealRandomCreatureThenBottom ctrl revealed =>
           if ctrl != p && g.stillInGame ctrl then
             let g :=
-              g.withOuterContStashed fun g =>
+              g.withFreshScope fun g =>
                 let cause := g.stashedCause
                 let g := clearPendingAnd g #[.afterRandom .none, .stashedCause none]
                 g.putRestOnBottomRandom ctrl
@@ -2605,7 +2582,7 @@ def redirectPendingAfterLeave (g : Game) (p : PlayerId)
           (clearPendingAnd g #[.afterRandom .none, .stashedCause none], .none)
       else if liveIds.size == 1 then
         let g :=
-          g.withOuterContStashed fun g =>
+          g.withFreshScope fun g =>
             g.autoResolveSingleChooseObject liveIds[0]!
         (g, g.pending)
       else if liveIds != ids then
@@ -2683,9 +2660,7 @@ def openBatchAwaitedPausePrompt (g : Game) : Bool :=
         if g.discardBatch.map Prod.fst == some curBid then
           min ((g.discardBatch.map Prod.snd).getD earliestBatchIdx) earliestBatchIdx
         else
-          let closeIdx? :=
-            (g.pendingReplacement.bind (findPausedCloseBatchFor? curBid)).orElse
-              (fun _ => g.outerPendingReplacements.findSomeRev? (findPausedCloseBatchFor? curBid))
+          let closeIdx? := g.findPausedCloseBatchStartIdx? curBid
           min (closeIdx?.getD earliestBatchIdx) earliestBatchIdx
       let endIdx :=
         match g.targetProposalCheckpoint? with
@@ -2711,75 +2686,63 @@ def openBatchAwaitedPausePrompt (g : Game) : Bool :=
         | _ => pure ()
       return lastNonNone?.any isPausePrompt
 
+/-- Insert `frame` into the pre-leave layer — below `.work (.closeBatch curBid _)`
+when `g.currentBatch` holds an open batch in `g.tasks`, and below the current
+scope's `taskInsertBase` so any subsequent `.sbaFixpoint` runs before `frame`
+(CR 616.1 / 800.4a). -/
+def insertRestoreAfterOpenBatch (g : Game) (frame : TaskFrame) : Game :=
+  let base := g.taskInsertBase.getD g.tasks.size
+  let idx : Nat :=
+    match g.currentBatch with
+    | some (curBid, _) =>
+      match g.indexBelowCloseBatch? curBid with
+      | some cbIdx => min cbIdx base
+      | none => base
+    | none => base
+  let g' := g.change (.insertTask idx frame)
+  match g.taskInsertBase with
+  | some b =>
+    if idx == b then { g' with taskInsertBase := some (b + 1) } else g'
+  | none => g'
+
 /-- Roll back an active proposal aborted by a player's departure using
 `reverseToProposalCheckpoint?`, the reversal log, and `runPostCastCleanup`
-without granting priority or resuming continuations early (CR 601.2 / 602.2 /
+without granting priority or resuming outer tasks early (CR 601.2 / 602.2 /
 734.1 / 800.4a). -/
 def rewindAbortedProposalOnLeave (g : Game)
-    (departed : Array PlayerId := #[])
-    (pushedOuterCont? : Option PendingReplacement := none)
-    (clearCkptPendingReplacement : Bool := false) :
-    Game × Option PendingReplacement :=
+    (departed : Array PlayerId := #[]) : Game :=
   match g.proposedSpell with
-  | none => (g, pushedOuterCont?)
+  | none => g
   | some prop =>
-    let g := g.popNestedManaProposalCheckpoint
+    let g := g.popNestedManaProposalScope
     let allDeparted : Array PlayerId :=
-      match g.proposalCheckpoint with
+      match g.currentProposalCheckpoint? with
       | some ckpt => g.playersDepartedSinceCheckpoint ckpt departed
       | none => departed
-    let ckptPending : Pending := (g.proposalCheckpoint.map (·.state.pending)).getD .none
-    let ckptOrigCont? : Option PendingReplacement :=
-      g.proposalCheckpoint.bind fun ckpt =>
-        (ckpt.state.continuations.back?.getD {}).pendingReplacement
-    let ckptOuters : Array PendingReplacement :=
-      g.proposalCheckpoint.map (fun ckpt =>
-        (ckpt.state.continuations.back?.getD {}).outerPendingReplacements) |>.getD #[]
-    let preRewindOuters : Array PendingReplacement :=
-      if pushedOuterCont?.isSome && g.outerPendingReplacements.back? == pushedOuterCont? then
-        g.outerPendingReplacements.pop
-      else
-        g.outerPendingReplacements
-    let ckptMovedToOuter : Bool :=
-      g.proposalCheckpoint.any fun ckpt =>
-        ((ckpt.state.continuations.back?.getD {}).pendingReplacement).any fun ckptCont => Id.run do
-          let slice := g.events.extract (min ckpt.eventsSize g.events.size) g.events.size
-          for ev in slice do
-            match ev with
-            | .engine _ (.continuation (.pushOuterPendingReplacement pushed)) _ =>
-              if pushed == ckptCont then return true
-            | .engine _ (.beginProposalAction _) _
-            | .engine _ (.proposedSpell (some _)) _
-            | .engine _ (.continuation .popOuterPendingReplacement) _
-            | .rules _ (.player (.lost ..)) _ _
-            | .rules _ (.player (.leftGame ..)) _ _ =>
-              return false
-            | _ => pure ()
-          return false
-    let ckptUntouchedBeforeLeave : Bool :=
-      g.proposalCheckpoint.any fun ckpt =>
-        g.ckptPendingReplacementUntouchedBeforeLeave ckpt allDeparted
-          (poppedOuter? := pushedOuterCont?)
-    let startExtraIdx :=
-      if ckptMovedToOuter && ckptOuters.size < preRewindOuters.size then
-        ckptOuters.size + 1
-      else
-        ckptOuters.size
-    let extraDepartureOuters : Array PendingReplacement :=
-      if startExtraIdx < preRewindOuters.size then
-        (preRewindOuters.extract startExtraIdx preRewindOuters.size).map
-          (PendingReplacement.appendDepartedMany allDeparted)
-      else #[]
+    let ckptPending : Pending := (g.currentProposalCheckpoint?.map (·.state.pending)).getD .none
+    -- Preserve any active departure fixpoint/concede frames stacked above the
+    -- target `.proposalScope` so unwinding the proposal does not lose an outer
+    -- multi-player departure driver.
+    let postScopeDepFrames : Array TaskFrame :=
+      match g.currentProposalScope? with
+      | none => #[]
+      | some (scopeEvSz, _, _) => Id.run do
+        let mut scopeIdx := g.tasks.size
+        for i in [0:g.tasks.size] do
+          if g.tasks[i]!.proposalScopeEventsSize? == some scopeEvSz then
+            scopeIdx := i
+        let mut out : Array TaskFrame := #[]
+        for i in [scopeIdx + 1 : g.tasks.size] do
+          let f := g.tasks[i]!
+          match f with
+          | .sbaFixpoint _ | .driver (.concedeTail _) =>
+            out := out.push (f.appendDepartedMany allDeparted)
+          | _ => pure ()
+        return out
     let wasSuppressed := g.suppressInteractiveReplay
     match g.reverseToProposalCheckpoint? with
-    | .error _ => (g, pushedOuterCont?)
+    | .error _ => g
     | .ok g =>
-      let g :=
-        match ckptOrigCont?, g.pendingReplacement with
-        | some origCont, some curCont =>
-          let stripped? := PendingReplacement.dropTargetModDeparted origCont curCont
-          if stripped? != some curCont then g.change (.pendingReplacement stripped?) else g
-        | _, _ => g
       let name := (g.player prop.caster).name
       let reversed :=
         match prop.kind with
@@ -2790,248 +2753,114 @@ def rewindAbortedProposalOnLeave (g : Game)
       let g :=
         if g.over || wasSuppressed || g.suppressInteractiveReplay then g
         else g.runPostCastCleanupFwd
-      let rawCkptRestoreTarget : Option PendingReplacement :=
-        if !g.over && ckptPending != .none && (pushedOuterCont?.isSome || !allDeparted.isEmpty) then
-          some (.restorePending ckptPending false)
-        else none
-      let (g, strippedDeferredCkptPending) : Game × Bool :=
-        match rawCkptRestoreTarget, g.pendingReplacement with
-        | some target, some curCont =>
-          if PendingReplacement.containsModDeparted target curCont then
-            let stripped? := PendingReplacement.dropTargetModDeparted target curCont
-            (if stripped? != some curCont then g.change (.pendingReplacement stripped?) else g, true)
-          else
-            (g, false)
-        | _, _ => (g, false)
       let g :=
         if !g.over && g.afterRandom.player?.any (fun r => allDeparted.contains r || !g.stillInGame r) then
           g.change (.afterRandom .none)
         else g
       let g :=
-        if !allDeparted.isEmpty then g.appendDepartedManyToContinuations allDeparted else g
-      let seqOpt (a? b? : Option PendingReplacement) : Option PendingReplacement :=
-        match a?, b? with
-        | some a, some b => some (.seq a b)
-        | some a, none => some a
-        | none, some b => some b
-        | none, none => none
-      let (depOnlyOuter?, strippedOrigFromOuter) : Option PendingReplacement × Bool :=
-        match pushedOuterCont?, ckptOrigCont? with
-        | some outer, some origCont =>
-          if !g.over && (ckptMovedToOuter || ckptUntouchedBeforeLeave) &&
-              PendingReplacement.containsModDeparted origCont outer then
-            (PendingReplacement.dropTargetModDeparted origCont outer, true)
-          else
-            (some outer, false)
-        | outer?, _ => (outer?, false)
-      let keepOrigCont? : Option PendingReplacement :=
-        if !g.over &&
-            (ckptMovedToOuter || (strippedOrigFromOuter && ckptUntouchedBeforeLeave) ||
-              (!clearCkptPendingReplacement && ckptUntouchedBeforeLeave)) then
-          match (if ckptMovedToOuter && ckptOuters.size < preRewindOuters.size then
-                   some preRewindOuters[ckptOuters.size]!
-                 else ckptOrigCont?).map (·.appendDepartedMany allDeparted) with
-          | some origDep =>
-            if depOnlyOuter?.any (PendingReplacement.containsModDeparted origDep) ||
-                extraDepartureOuters.any (PendingReplacement.containsModDeparted origDep) then
-              none
-            else
-              some origDep
-          | none => none
-        else none
-      let extraToPush : Array PendingReplacement :=
-        if ckptMovedToOuter && !extraDepartureOuters.isEmpty then
-          match keepOrigCont? with
-          | some keepOrig =>
-            extraDepartureOuters.set! 0 (.seq extraDepartureOuters[0]! keepOrig)
-          | none => extraDepartureOuters
-        else
-          extraDepartureOuters
+        if !allDeparted.isEmpty then g.appendDepartedManyToTasks allDeparted else g
       let g :=
-        if extraToPush.isEmpty then g
-        else
-          let g := if g.continuations.isEmpty then g.change (.pushContinuationFrame {}) else g
-          extraToPush.foldl (fun acc o => acc.change (.pushOuterPendingReplacement o)) g
-      let tailOrig? : Option PendingReplacement :=
-        if ckptMovedToOuter && !extraDepartureOuters.isEmpty then none else keepOrigCont?
-      let (g, restoreCkptPending?) : Game × Option PendingReplacement :=
         if !g.over && !g.sbaPaused && ckptPending != .none && g.pending == ckptPending &&
-            (pushedOuterCont?.isSome || !allDeparted.isEmpty) then
-          (g.change (.pending .none),
-            some (.restorePending ckptPending false none allDeparted none))
-        else if !g.over && strippedDeferredCkptPending then
-          (g, some (.restorePending ckptPending false none allDeparted none))
-        else
-          (g, none)
-      let postOuterTail? : Option PendingReplacement :=
-        seqOpt depOnlyOuter? (seqOpt restoreCkptPending? tailOrig?)
-      let (g, outCont?) :=
-        if !g.sbaPaused then
-          let freshKeptCont? := g.pendingReplacement
-          let combined := seqOpt freshKeptCont? postOuterTail?
-          let g := if g.pendingReplacement.isSome then g.change (.pendingReplacement none) else g
-          (g, combined)
-        else
-          (g, postOuterTail?)
-      (g, outCont?)
-
-/-- Chain an additional pending decision `extra?` behind `primary?`, prepending a
-`.restorePending` continuation onto `pushedOuterCont?` when both are non-`.none`
-so neither decision is dropped (CR 608.2 / 800.4a). -/
-def chainSavedPending (primary? extra? : Option Pending)
-    (pushedOuterCont? : Option PendingReplacement)
-    (departed : Array PlayerId) :
-    Option Pending × Option PendingReplacement :=
-  match primary?, extra? with
-  | some p1, some p2 =>
-    if p1 == .none then (some p2, pushedOuterCont?)
-    else if p2 == .none then (some p1, pushedOuterCont?)
-    else
-      let restoreExtra : PendingReplacement :=
-        .restorePending p2 false (departed := departed)
-      let combined :=
-        match pushedOuterCont? with
-        | some outer => some (.seq restoreExtra outer)
-        | none => some restoreExtra
-      (some p1, combined)
-  | some p1, none => (some p1, pushedOuterCont?)
-  | none, some p2 => (some p2, pushedOuterCont?)
-  | none, none => (none, pushedOuterCont?)
-
-/-- Place `restoreOld` after `curBid`'s `.closeBatch` prefix inside `popped?`
-when `g.currentBatch` holds an open batch `curBid`, so `flushDismissedPausedBatch`
-closes `curBid` before `restoreOld` opens and does not drop `saved?` (CR 616.1 /
-800.4a). -/
-def chainRestoreAfterOpenBatch (g : Game) (restoreOld : PendingReplacement)
-    (popped? : Option PendingReplacement) : PendingReplacement :=
-  match g.currentBatch, popped? with
-  | some (curBid, _), some popped =>
-    match splitAfterCloseBatchFor? curBid popped with
-    | some (closePrefix, some after) => .seq closePrefix (.seq restoreOld after)
-    | some (closePrefix, none) => .seq closePrefix restoreOld
-    | none => .seq restoreOld popped
-  | _, some popped => .seq restoreOld popped
-  | _, none => restoreOld
+            !allDeparted.isEmpty then
+          (g.change (.pending .none)).chainWork (.restorePending ckptPending none allDeparted)
+        else g
+      postScopeDepFrames.foldl (fun acc f =>
+        if acc.sbaPaused then
+          match acc.currentBatch with
+          | some (curBid, _) =>
+            match acc.indexBelowCloseBatch? curBid with
+            | some _ => acc.insertRestoreAfterOpenBatch f
+            | none => acc.chainTask f
+          | none => acc.chainTask f
+        else acc.pushTask f) g
 
 /-- If `rewindAbortedProposalOnLeave` opened a non-replacement prompt (such as
 `.resolveRandom (.orderInto …)` from `runPostCastCleanup`), capture it into
-`saved?` and chain any prior saved prompt `oldP` at the front of
-`pushedOuterCont?` so neither prompt is dropped (CR 608.2 / 800.4a). -/
+`saved?` and queue any prior saved prompt `oldP` onto `g.tasks` so neither
+prompt is dropped (CR 608.2 / 800.4a). -/
 def stashPostRewindPending (g : Game)
-    (saved? : Option Pending)
-    (pushedOuterCont? : Option PendingReplacement)
-    (departed : Array PlayerId) :
-    Game × Option Pending × Option PendingReplacement :=
+    (saved? : Option Pending) (departed : Array PlayerId) :
+    Game × Option Pending :=
   if !g.sbaPaused && g.pending != .none then
     let sp := g.pending
     let g := g.change (.pending .none)
-    let (saved?, pushedOuterCont?) :=
-      chainSavedPending (some sp) saved? pushedOuterCont? departed
-    (g, saved?, pushedOuterCont?)
+    match saved? with
+    | some oldP =>
+      if oldP == .none then (g, some sp)
+      else
+        let g := g.insertRestoreAfterOpenBatch (.work (.restorePending oldP none departed))
+        (g, some sp)
+    | none => (g, some sp)
   else
-    (g, saved?, pushedOuterCont?)
+    (g, saved?)
 
 /-- Apply a deferred aborted-proposal rewind once a departure's replacement
-pause finishes, preserving any outer continuation on `g.outerPendingReplacements`
-and chaining any restored post-cast cleanup prompt with `saved?` (CR 734.1 / 800.4a). -/
+pause finishes, capturing any restored post-cast cleanup prompt into `saved?`
+(CR 734.1 / 800.4a). -/
 def applyDeferredProposalRewind (g : Game)
-    (saved? : Option Pending) (popOuter : Bool)
-    (departed : Array PlayerId)
-    (hadPreBodyCont : Bool) : Game × Option Pending × Bool :=
-  let popped? : Option PendingReplacement :=
-    if popOuter then g.outerPendingReplacements.back? else none
-  let g := if popped?.isSome then g.change .popOuterPendingReplacement else g
-  let (g, pushedOuterCont?) :=
-    g.rewindAbortedProposalOnLeave departed popped? hadPreBodyCont
-  let (g, saved?, pushedOuterCont?) :=
-    g.stashPostRewindPending saved? pushedOuterCont? departed
-  let g :=
-    match pushedOuterCont? with
-    | some outer =>
-      let g := if g.continuations.isEmpty then g.change (.pushContinuationFrame {}) else g
-      g.change (.pushOuterPendingReplacement outer)
-    | none => g
-  (g, saved?, pushedOuterCont?.isSome)
+    (saved? : Option Pending) (departed : Array PlayerId) :
+    Game × Option Pending :=
+  let g := g.rewindAbortedProposalOnLeave departed
+  g.stashPostRewindPending saved? departed
 
 /-- If `g.currentBatch` holds a restored paused batch `curBid` whose awaiting
 pause prompt was already dismissed (`!g.sbaPaused && g.pending == .none` and
-`saved?.all g.batchPausePromptGoneOrInvalid`), run the prefix of the continuation
+`saved?.all g.batchPausePromptGoneOrInvalid`), drain the prefix of `g.tasks`
 through `.closeBatch curBid _` so `curBid` closes cleanly before any deferred
 proposal rewind or post-departure SBA pass runs (CR 616.1 / 704.5j / 734.1 /
 800.4a). -/
-def flushDismissedPausedBatch (g : Game) (saved? : Option Pending) (popOuter : Bool)
-    (hasDeferredRewind : Bool := false)
-    (chainAfterOnRepause : Bool := true) :
-    Game × Bool :=
-  if g.over || g.sbaPaused || g.pending != .none then (g, popOuter)
-  else if hasDeferredRewind && g.isPreProposalCheckpointBatch then (g, popOuter)
-  else if !g.openBatchAwaitedPausePrompt then (g, popOuter)
-  else if !saved?.all g.batchPausePromptGoneOrInvalid then
-    (g, popOuter)
+def flushDismissedPausedBatch (g : Game) (saved? : Option Pending)
+    (hasDeferredRewind : Bool := false) : Game :=
+  if g.over || g.sbaPaused || g.pending != .none then g
+  else if hasDeferredRewind && g.isPreProposalCheckpointBatch then g
+  else if !g.openBatchAwaitedPausePrompt then g
+  else if !saved?.all g.batchPausePromptGoneOrInvalid then g
   else
     match g.currentBatch with
-    | none => (g, popOuter)
+    | none => g
     | some (curBid, _) =>
-      match g.pendingReplacement.bind (splitAfterCloseBatchFor? curBid) with
-      | some (closePrefix, afterClose?) =>
-        let g := (g.change (.pendingReplacement none)).resumePendingReplacementFwd closePrefix
-        let g :=
-          if chainAfterOnRepause || !g.sbaPaused then
-            match afterClose? with
-            | some after => g.chainPendingReplacement after
-            | none => g
-          else g
-        (g, popOuter)
-      | none =>
-        if !popOuter then (g, popOuter)
-        else
-          match g.outerPendingReplacements.back?.bind (splitAfterCloseBatchFor? curBid) with
-          | none => (g, popOuter)
-          | some (closePrefix, afterClose?) =>
-            let g := g.change .popOuterPendingReplacement
-            let (g, popOuter) :=
-              match afterClose? with
-              | some after =>
-                let g := if g.continuations.isEmpty then g.change (.pushContinuationFrame {}) else g
-                (g.change (.pushOuterPendingReplacement after), true)
-              | none =>
-                (g, false)
-            (g.resumePendingReplacementFwd closePrefix, popOuter)
+      match g.indexBelowCloseBatch? curBid with
+      | none => g
+      | some stopDepth => g.runUntilIdleOrPromptFwd stopDepth
 
-/-- Restore a non-SBA pending decision saved across `playerLeavesGameCore`,
-popping any pushed outer `pendingReplacement` when unpaused (CR 800.4a). -/
-def restoreSavedPostLeave (g : Game) (saved? : Option Pending) (popOuter : Bool)
-    (departed : Array PlayerId := #[]) (rewindProposal : Option Bool := none) : Game :=
+/-- Restore a non-SBA pending decision saved across `playerLeavesGameCore` once
+any leave pause completes (CR 800.4a). -/
+def restoreSavedPostLeave (g : Game) (saved? : Option Pending)
+    (departed : Array PlayerId := #[]) (rewindProposal : Bool := false) : Game :=
   match saved? with
   | none =>
-    if !popOuter && rewindProposal.isNone then g
-    else if g.sbaPaused || g.pendingReplacement.isSome then
-      g.chainPendingReplacement
-        (.restorePending .none popOuter (departed := departed) (rewindProposal := rewindProposal))
+    if !rewindProposal then
+      let g := g.flushDismissedPausedBatch none false
+      if !g.over && g.pending == .none && g.afterRandom == .none then
+        match g.tasks.back? with
+        | some (.work (.restorePending ..)) | some (.interp _) =>
+          g.runUntilIdleOrPromptFwd (g.tasks.size - 1)
+        | _ => g
+      else g
+    else if g.sbaPaused then
+      g.chainWork (.restorePending .none none departed true)
     else
-      g.resumePendingReplacementFwd
-        (.restorePending .none popOuter (departed := departed) (rewindProposal := rewindProposal))
+      let base := g.tasks.size
+      (g.pushTask (.work (.restorePending .none none departed true))).runUntilIdleOrPromptFwd base
   | some saved =>
-    if g.sbaPaused || g.pendingReplacement.isSome then
-      g.chainPendingReplacement
-        (.restorePending saved popOuter (departed := departed) (rewindProposal := rewindProposal))
+    if g.sbaPaused then
+      g.chainWork (.restorePending saved none departed rewindProposal)
     else
-      g.resumePendingReplacementFwd
-        (.restorePending saved popOuter (departed := departed) (rewindProposal := rewindProposal))
+      let base := g.tasks.size
+      (g.pushTask (.work (.restorePending saved none departed rewindProposal))).runUntilIdleOrPromptFwd base
 
 /-- Core implementation of `playerLeavesGame` (CR 800.4 / 800.4a). When
-`deferRestore` is `true`, returns `(g, savedPreLeavePending?, popOuter, deferredRewind)`
+`deferRestore` is `true`, returns `(g, savedPreLeavePending?, deferredRewind)`
 instead of chaining `.restorePending` immediately so multi-player departure
 loops (`leavePlayersWhoLost`, `concede`) can finish remaining departures and
-post-departure SBAs before restoring `savedPreLeavePending?` / `popOuter`. -/
+post-departure SBAs before restoring `savedPreLeavePending?`. -/
 def playerLeavesGameCore (g : Game) (p : PlayerId)
     (deferRestore : Bool := false)
     (pendingIn : Option Pending := none)
     (departedIn : Array PlayerId := #[])
-    (rewindProposalIn : Option Bool := none)
-    (prePopCont? : Option (Option PendingReplacement) := none) :
-    Game × Option Pending × Bool × Option Bool :=
-  if (g.player p).leftTheGame then (g, none, false, rewindProposalIn)
+    (rewindProposalIn : Bool := false) :
+    Game × Option Pending × Bool :=
+  if (g.player p).leftTheGame then (g, none, rewindProposalIn)
   else
     let departed := if departedIn.contains p then departedIn else departedIn.push p
     let cause := some (EventCause.gameRule .playerLeftGame)
@@ -3049,9 +2878,7 @@ def playerLeavesGameCore (g : Game) (p : PlayerId)
           if wasDiscard then
             (g.discardBatch.map Prod.snd).getD 0
           else
-            ((g.pendingReplacement.bind (findPausedCloseBatchFor? origBid)).orElse
-              (fun _ => g.outerPendingReplacements.findSomeRev? (findPausedCloseBatchFor? origBid)))
-              |>.getD (findEarliestBatchIdx g origBid)
+            (g.findPausedCloseBatchStartIdx? origBid).getD (findEarliestBatchIdx g origBid)
         some (origBid, origStartIdx, wasDiscard, origCause, g.openBatch)
       | none => none
     let savedQueuedLinkedExile :=
@@ -3060,60 +2887,32 @@ def playerLeavesGameCore (g : Game) (p : PlayerId)
     let g := if !savedQueuedLinkedExile.isEmpty then g.change .clearQueuedLinkedExile else g
     let wasAbortedProposal := g.isProposalAbortedByLeave p
     let rewindAbortedProposal :=
-      wasAbortedProposal && g.proposalCheckpoint.isSome &&
+      wasAbortedProposal && g.hasProposalScope &&
         g.proposedSpell.any (fun prop => prop.caster != p && g.stillInGame prop.caster)
-    let (g, (savedPreLeavePending?, pushedOuterCont?, hadPreBodyCont)) := g.withBatchCoreReturn cause fun g =>
-      let preBodyPending := pendingIn.getD g.pending
-      let abortedCaster? := if wasAbortedProposal then g.proposedSpell.map (·.caster) else none
-      let hasPropBoundaryInPending :=
-        abortedCaster?.any (fun c => g.pendingReplacement.any (hasProposalBoundaryStep c))
-      let nonProposalSavedBatchRepl :=
-        !hasPropBoundaryInPending &&
-          savedPausedBatch?.any (fun info =>
-            (g.pendingReplacement.bind (findPausedCloseBatchFor? info.1)).isSome)
-      let abortingReplacementProposal :=
-        wasAbortedProposal &&
-          (((match preBodyPending with | .chooseReplacement .. => true | _ => false) &&
-              !nonProposalSavedBatchRepl) ||
-            hasPropBoundaryInPending)
-      let stripCont (pr? : Option PendingReplacement) : Option PendingReplacement :=
-        match abortedCaster?, pr? with
-        | some c, some pr =>
-          if abortingReplacementProposal || hasProposalBoundaryStep c pr then
-            stripAbortedProposalCont c pr
-          else some (clearAbortedSavedInCont c pr)
-        | _, pr? => if abortingReplacementProposal then none else pr?
-      let preBodyCont? := (stripCont g.pendingReplacement).map (PendingReplacement.appendDepartedMany departed)
-      let hadPreBodyCont :=
-        rewindProposalIn.getD
-          (match prePopCont? with
-           | some prePop => (stripCont prePop).isSome
-           | none => preBodyCont?.isSome)
-      let g :=
-        match abortedCaster?, g.outerPendingReplacements.back? with
-        | some c, some back =>
-          if hasProposalBoundaryStep c back then
-            let replaced := (stripAbortedProposalCont c back).getD (.restorePending .none false (departed := departed))
-            g.changes #[.popOuterPendingReplacement, .pushOuterPendingReplacement replaced]
-          else
-            let cleared := clearAbortedSavedInCont c back
-            if cleared != back then
-              g.changes #[.popOuterPendingReplacement, .pushOuterPendingReplacement cleared]
-            else g
-        | _, _ => g
-      let clearingAtStart := abortingReplacementProposal && !rewindAbortedProposal
-      let startClearChanges :=
-        if clearingAtStart then clearAbortedProposalChanges g false else #[]
-      let clearedAbortedCkpt0 :=
-        clearingAtStart &&
-          startClearChanges.any (fun c =>
-            match c with | .clearProposalCheckpoint => true | _ => false)
-      let g :=
-        g.changes
-          ((if g.pending != .none then #[EngineChange.pending .none] else #[]) ++
-           (if g.pendingReplacement.isSome then #[EngineChange.pendingReplacement none] else #[]) ++
-           startClearChanges)
-      let g := g.appendDepartedManyToContinuations departed
+    let preBodyPending := pendingIn.getD g.pending
+    let abortedCaster? := if wasAbortedProposal then g.proposedSpell.map (·.caster) else none
+    let nonProposalSavedBatchRepl :=
+      savedPausedBatch?.any (fun info => isNonProposalPausedBatch g abortedCaster? info.1)
+    let abortingReplacementProposal :=
+      wasAbortedProposal &&
+        (match preBodyPending with | .chooseReplacement .. => true | _ => false) &&
+        !nonProposalSavedBatchRepl
+    let clearingAtStart := abortingReplacementProposal && !rewindAbortedProposal
+    let g :=
+      if wasAbortedProposal && !rewindAbortedProposal then
+        match abortedCaster? with
+        | some c => stripAbortedProposalTasks g c (clearScopes := clearingAtStart)
+        | none => g
+      else g
+    let clearedAbortedCkpt0 := clearingAtStart
+    let g :=
+      if clearingAtStart && g.proposedSpell.isSome then g.change (.proposedSpell none) else g
+    let g := if g.pending != .none then g.change (.pending .none) else g
+    let g := g.appendDepartedManyToTasks departed
+    let prevBase := g.taskInsertBase
+    let startTaskSize := g.tasks.size
+    let g := { g with taskInsertBase := some startTaskSize }
+    let (g, savedPreLeavePending?) := g.withBatchCoreReturn cause fun g =>
       let preLeave := g
       let g := g.record (GameEvent.playerLeftGame g.turnNumber p (cause := cause))
       let g := g.logMsg s!"{(g.player p).name} leaves the game"
@@ -3235,11 +3034,12 @@ def playerLeavesGameCore (g : Game) (p : PlayerId)
           (preExpire := preExpireLeave) (preState? := some preLeave)
           (extraSkipIds := coDepartingIds)
       let bodyExilePending? := if g.pending != .none then some g.pending else none
-      let bodyExileCont? := g.pendingReplacement
+      let bodyExileBase := g.taskInsertBase.getD g.tasks.size
+      let bodyExileTasks := g.tasks.extract bodyExileBase g.tasks.size
       let g :=
         g.changes
           ((if bodyExilePending?.isSome then #[EngineChange.pending .none] else #[]) ++
-           (if bodyExileCont?.isSome then #[EngineChange.pendingReplacement none] else #[]))
+           (if !bodyExileTasks.isEmpty then #[EngineChange.setTasks (g.tasks.extract 0 bodyExileBase)] else #[]))
       let g :=
         g.objects.foldl (fun acc o =>
           if o.zone == .stack && acc.controlledBy o p && !representedByCard o then
@@ -3254,10 +3054,8 @@ def playerLeavesGameCore (g : Game) (p : PlayerId)
           else acc) g
       let still := g.objects.filter (fun o =>
         let fallback := (o.defaultController.orElse (fun _ => o.controller)).getD o.owner
-        !bodyExileCont?.any (inActiveEndControlExile o.id) &&
-          !preBodyCont?.any (inActiveEndControlExile o.id) &&
-          !g.pendingReplacement.any (inActiveEndControlExile o.id) &&
-          !g.outerPendingReplacements.any (inActiveEndControlExile o.id) &&
+        !bodyExileTasks.any (inActiveEndControlExile o.id) &&
+          !g.tasks.any (inActiveEndControlExile o.id) &&
           (g.controlledBy o p ||
             ((o.isOnBattlefield || (o.isBattlefieldObject && fallback == p)) &&
               (g.appliedControlEffectIds o).isEmpty &&
@@ -3281,8 +3079,6 @@ def playerLeavesGameCore (g : Game) (p : PlayerId)
         else g
       let g :=
         if g.priority == p then g.change (.priority (g.nextLiving p)) else g
-      let g :=
-        if g.pendingPriority == some p then g.change (.pendingPriority (some (g.nextLiving p))) else g
       let runPostCastAndPropCleanup (g : Game) (curPending : Pending := g.pending)
           (alreadyClearedCkpt : Bool := false) : Game × Pending :=
         let clearPropInCleanup : Array EngineChange :=
@@ -3303,15 +3099,15 @@ def playerLeavesGameCore (g : Game) (p : PlayerId)
                   (g, some c)
                 | none => (g, none)
           if let .chooseReplacement .. := g.pending then
-            let g := g.withOuterContStashed fun g => g.requestOrderInto ids dest log (cause := cause)
+            let g := g.withFreshScope fun g => g.requestOrderInto ids dest log (cause := cause)
             (g, curPending)
           else if curPending != .none then
-            let g := g.withOuterContStashed fun g => g.moveIdsInOrder ids dest (cause := cause) (log := log)
+            let g := g.withFreshScope fun g => g.moveIdsInOrder ids dest (cause := cause) (log := log)
             (g, curPending)
           else if ids.size > 1 then
             (g.logMsg log, .resolveRandom (.orderInto ids dest cause))
           else
-            let g := g.withOuterContStashed fun g => g.requestOrderInto ids dest log (cause := cause)
+            let g := g.withFreshScope fun g => g.requestOrderInto ids dest log (cause := cause)
             (g, g.pending)
         let prePostCastEvCount := g.events.size
         let (g, curPending) :=
@@ -3403,12 +3199,12 @@ def playerLeavesGameCore (g : Game) (p : PlayerId)
           alreadyClearedCkpt ||
             postCastSlice.any fun ev =>
               match ev.change with
-              | .engine .clearProposalCheckpoint => true
+              | .engine .clearProposalScope => true
               | _ => false
         let curPending := if curPending == .none && postCastTouchedPending then g.pending else curPending
         let g :=
           if (!rewindAbortedProposal && wasAbortedProposal &&
-                (g.proposedSpell.isSome || (!postCastClearedCkpt && g.proposalCheckpoint.isSome))) ||
+                (g.proposedSpell.isSome || (!postCastClearedCkpt && g.hasProposalScope))) ||
               g.proposedSpell.any (fun (prop : ProposedSpell) => prop.caster == p) then
             let cs := clearAbortedProposalChanges g postCastClearedCkpt
             if cs.isEmpty then g else g.changes cs
@@ -3473,39 +3269,58 @@ def playerLeavesGameCore (g : Game) (p : PlayerId)
           else (g, curPending)
         | none => (g, curPending)
       let origBid? : Option BatchId := savedPausedBatch?.map (·.1)
-      let deferPostCleanupAfterOrigBatch (preDismissed : Bool) (postPrompt : Pending)
-          (saved? : Option Pending) (combined? : Option PendingReplacement) :
-          Option Pending × Option PendingReplacement :=
+      let deferPostCleanupAfterOrigBatch (gCur : Game) (preDismissed : Bool)
+          (postPrompt : Pending) (saved? : Option Pending) : Game × Option Pending :=
         if preDismissed && postPrompt != .none &&
             (match postPrompt with | .chooseReplacement .. => false | _ => true) then
-          match origBid?, combined? with
-          | some origBid, some comb =>
-            match splitAfterCloseBatchFor? origBid comb with
-            | some (closePrefix, afterClose?) =>
-              let restorePost : PendingReplacement :=
-                .restorePending postPrompt false (departed := departed)
-              let nextOuter : PendingReplacement :=
-                match afterClose? with
-                | some after => .seq closePrefix (.seq restorePost after)
-                | none => .seq closePrefix restorePost
-              (none, some nextOuter)
-            | none => (saved?, combined?)
-          | _, _ => (saved?, combined?)
+          match origBid? with
+          | some origBid =>
+            match gCur.indexBelowCloseBatch? origBid with
+            | some idx =>
+              let restorePost : TaskFrame :=
+                .work (.restorePending postPrompt none departed)
+              (gCur.change (.insertTask idx restorePost), none)
+            | none => (gCur, saved?)
+          | none => (gCur, saved?)
         else
-          (saved?, combined?)
-      let ensureDeferredExileReopen (gCur : Game) (hasActivePrompt : Bool)
-          (outer? : Option PendingReplacement) : Option PendingReplacement :=
+          (gCur, saved?)
+      let ensureDeferredExileReopen (gCur : Game) (hasActivePrompt : Bool) : Game :=
         let canReopen :=
           (if wasAbortedProposal then !rewindAbortedProposal else gCur.proposedSpell.isNone) &&
             (gCur.pendingMayCastFromExile.isSome || gCur.pendingFreeCopies.isSome)
-        if canReopen && (hasActivePrompt || preBodyPending != .none || outer?.isSome) then
-          match outer? with
-          | some outer =>
-            if gCur.continuationSettlesControlFlowFwd outer then some outer
-            else some (.seq outer .finishResolutionChoice)
-          | none => some .finishResolutionChoice
+        if canReopen && !gCur.hasControlOwner &&
+            (hasActivePrompt || preBodyPending != .none || !gCur.tasks.isEmpty) then
+          gCur.insertBottomDriver .finishResolution
         else
-          outer?
+          gCur
+      let reattachBodyExile (gCur : Game) : Game :=
+        -- Any tasks already on `gCur.tasks` (pre-body tasks + redirected cleanup
+        -- tasks) belong to the pre-leave layer; advance `taskInsertBase` above
+        -- them so `bodyExileTasks`, `exileQueue`, `closeBatch`, and post-leave
+        -- work all run before them.
+        let gCur := { gCur with taskInsertBase := some gCur.tasks.size }
+        let gCur :=
+          match bodyExilePending? with
+          | some bp =>
+            let gCur := gCur.change (.pending bp)
+            bodyExileTasks.foldl (fun (acc : Game) f => acc.pushTask f) gCur
+          | none => gCur
+        gCur.runEndControlExileLoop exileQueue (cause := cause) (extraSkipIds := coDepartingIds)
+      let reattachOpenedReplacement (gCur : Game) (redirP : Pending) : Game :=
+        let gCur := ensureDeferredExileReopen gCur true
+        match bodyExilePending? with
+        | some bp =>
+          let savedBase := gCur.taskInsertBase
+          let gCur := gCur.pushTask (.work (.restorePending redirP none departed))
+          let exileBase := gCur.tasks.size
+          let gCur := bodyExileTasks.foldl (fun (acc : Game) f => acc.pushTask f) gCur
+          let gCur := gCur.change (.pending bp)
+          let gCur :=
+            ({ gCur with taskInsertBase := some exileBase }).runEndControlExileLoop
+              exileQueue (cause := cause) (extraSkipIds := coDepartingIds)
+          { gCur with taskInsertBase := savedBase.map (min · gCur.tasks.size) }
+        | none =>
+          gCur.runEndControlExileLoop exileQueue (cause := cause) (extraSkipIds := coDepartingIds)
       match preBodyPending with
       | .chooseReplacement q choices =>
         if q != p && !abortingReplacementProposal then
@@ -3513,42 +3328,23 @@ def playerLeavesGameCore (g : Game) (p : PlayerId)
           let (g, postCleanupPending) :=
             runPostCastAndPropCleanup g (if choicesStillValidPre then preBodyPending else .none)
               (alreadyClearedCkpt := clearedAbortedCkpt0)
+          let g := if g.pending != .none then g.change (.pending .none) else g
           let g :=
-            if g.pending != .none then g.change (.pending .none) else g
-          let combinedOuter0? : Option PendingReplacement :=
             ensureDeferredExileReopen g
               (choicesStillValidPre || postCleanupPending != .none || bodyExilePending?.isSome)
-              (match g.pendingReplacement, preBodyCont? with
-               | some rCont, some preCont => some (.seq rCont preCont)
-               | some rCont, none => some rCont
-               | none, some preCont => some preCont
-               | none, none => none)
-          let g := if g.pendingReplacement.isSome then g.change (.pendingReplacement none) else g
           let postSaved0? : Option Pending :=
             if postCleanupPending != .none && postCleanupPending != preBodyPending then
               some postCleanupPending
             else none
-          let (deferredPost?, combinedOuter?) :=
-            deferPostCleanupAfterOrigBatch
+          let (g, deferredPost?) :=
+            deferPostCleanupAfterOrigBatch g
               (!choicesStillValidPre && postCleanupPending != preBodyPending)
-              postCleanupPending postSaved0? combinedOuter0?
-          let g :=
-            match combinedOuter? with
-            | some outer => g.change (.pushOuterPendingReplacement outer)
-            | none => g
-          let g :=
-            match bodyExilePending? with
-            | some bp =>
-              let g := g.change (.pending bp)
-              match bodyExileCont? with
-              | some bc => g.change (.pendingReplacement (some bc))
-              | none => g
-            | none => g
-          let g := g.runEndControlExileLoop exileQueue (cause := cause) (extraSkipIds := coDepartingIds)
+              postCleanupPending postSaved0?
+          let g := reattachBodyExile g
           let choicesStillValid := g.replacementChoiceValid q choices (allowLost := true)
           let savedPreLeavePending? : Option Pending :=
             if choicesStillValid then some preBodyPending else deferredPost?
-          (g, (savedPreLeavePending?, combinedOuter?, hadPreBodyCont))
+          (g, savedPreLeavePending?)
         else
           let (g, postCleanupPending) :=
             runPostCastAndPropCleanup g .none (alreadyClearedCkpt := clearedAbortedCkpt0)
@@ -3557,55 +3353,16 @@ def playerLeavesGameCore (g : Game) (p : PlayerId)
             | .chooseReplacement .. => true
             | _ => false
           if openedNewReplacement then
-            let preBodyContReopen? := ensureDeferredExileReopen g true preBodyCont?
-            let g :=
-              match preBodyContReopen? with
-              | some outer => g.change (.pushOuterPendingReplacement outer)
-              | none => g
-            let g :=
-              match bodyExilePending? with
-              | some bp =>
-                let redirP := postCleanupPending
-                let redirC? := g.pendingReplacement
-                let g := g.changes #[.pending bp, .pendingReplacement bodyExileCont?]
-                let g := g.runEndControlExileLoop exileQueue (cause := cause) (extraSkipIds := coDepartingIds)
-                let g := g.chainPendingReplacement (.restorePending redirP false (departed := departed))
-                match redirC? with
-                | some rc => g.chainPendingReplacement rc
-                | none => g
-              | none =>
-                g.runEndControlExileLoop exileQueue (cause := cause) (extraSkipIds := coDepartingIds)
-            (g, (none, preBodyContReopen?, hadPreBodyCont))
+            (reattachOpenedReplacement g postCleanupPending, none)
           else
             let savedPreLeavePending0? : Option Pending :=
               if postCleanupPending != .none then some postCleanupPending else none
+            let g := if g.pending != .none then g.change (.pending .none) else g
             let g :=
-              if g.pending != .none then g.change (.pending .none) else g
-            let combinedOuter0? : Option PendingReplacement :=
               ensureDeferredExileReopen g (postCleanupPending != .none || bodyExilePending?.isSome)
-                (match g.pendingReplacement, preBodyCont? with
-                 | some rCont, some preCont => some (.seq rCont preCont)
-                 | some rCont, none => some rCont
-                 | none, some preCont => some preCont
-                 | none, none => none)
-            let g := if g.pendingReplacement.isSome then g.change (.pendingReplacement none) else g
-            let (savedPreLeavePending?, combinedOuter?) :=
-              deferPostCleanupAfterOrigBatch true postCleanupPending
-                savedPreLeavePending0? combinedOuter0?
-            let g :=
-              match combinedOuter? with
-              | some outer => g.change (.pushOuterPendingReplacement outer)
-              | none => g
-            let g :=
-              match bodyExilePending? with
-              | some bp =>
-                let g := g.change (.pending bp)
-                match bodyExileCont? with
-                | some bc => g.change (.pendingReplacement (some bc))
-                | none => g
-              | none => g
-            let g := g.runEndControlExileLoop exileQueue (cause := cause) (extraSkipIds := coDepartingIds)
-            (g, (savedPreLeavePending?, combinedOuter?, hadPreBodyCont))
+            let (g, savedPreLeavePending?) :=
+              deferPostCleanupAfterOrigBatch g true postCleanupPending savedPreLeavePending0?
+            (reattachBodyExile g, savedPreLeavePending?)
       | _ =>
         let preRedirEvSize := g.events.size
         let (g, redirPending) : Game × Pending :=
@@ -3636,7 +3393,7 @@ def playerLeavesGameCore (g : Game) (p : PlayerId)
           clearedAbortedCkpt0 ||
             (g.events.extract preRedirEvSize g.events.size).any fun ev =>
               match ev.change with
-              | .engine .clearProposalCheckpoint => true
+              | .engine .clearProposalScope => true
               | _ => false
         let (g, postRedirPending) :=
           runPostCastAndPropCleanup g redirPending (alreadyClearedCkpt := redirClearedCkpt)
@@ -3645,76 +3402,35 @@ def playerLeavesGameCore (g : Game) (p : PlayerId)
           | .chooseReplacement .. => true
           | _ => false
         if openedNewReplacement then
-          let preBodyContReopen? := ensureDeferredExileReopen g true preBodyCont?
-          let g :=
-            match preBodyContReopen? with
-            | some outer => g.change (.pushOuterPendingReplacement outer)
-            | none => g
-          let g :=
-            match bodyExilePending? with
-            | some bp =>
-              let redirP := postRedirPending
-              let redirC? := g.pendingReplacement
-              let g := g.changes #[.pending bp, .pendingReplacement bodyExileCont?]
-              let g := g.runEndControlExileLoop exileQueue (cause := cause) (extraSkipIds := coDepartingIds)
-              let g := g.chainPendingReplacement (.restorePending redirP false (departed := departed))
-              match redirC? with
-              | some rc => g.chainPendingReplacement rc
-              | none => g
-            | none =>
-              g.runEndControlExileLoop exileQueue (cause := cause) (extraSkipIds := coDepartingIds)
-          (g, (none, preBodyContReopen?, hadPreBodyCont))
+          (reattachOpenedReplacement g postRedirPending, none)
         else
           let savedPreLeavePending0? : Option Pending :=
             if postRedirPending != .none then some postRedirPending else none
+          let g := if g.pending != .none then g.change (.pending .none) else g
           let g :=
-            if g.pending != .none then g.change (.pending .none) else g
-          let combinedOuter0? : Option PendingReplacement :=
             ensureDeferredExileReopen g (postRedirPending != .none || bodyExilePending?.isSome)
-              (match g.pendingReplacement, preBodyCont? with
-               | some rCont, some preCont => some (.seq rCont preCont)
-               | some rCont, none => some rCont
-               | none, some preCont => some preCont
-               | none, none => none)
-          let g := if g.pendingReplacement.isSome then g.change (.pendingReplacement none) else g
-          let (savedPreLeavePending?, combinedOuter?) :=
-            deferPostCleanupAfterOrigBatch
+          let (g, savedPreLeavePending?) :=
+            deferPostCleanupAfterOrigBatch g
               (preBodyPending == .none || redirPending == .none)
-              postRedirPending savedPreLeavePending0? combinedOuter0?
-          let g :=
-            match combinedOuter? with
-            | some outer => g.change (.pushOuterPendingReplacement outer)
-            | none => g
-          let g :=
-            match bodyExilePending? with
-            | some bp =>
-              let g := g.change (.pending bp)
-              match bodyExileCont? with
-              | some bc => g.change (.pendingReplacement (some bc))
-              | none => g
-            | none => g
-          let g := g.runEndControlExileLoop exileQueue (cause := cause) (extraSkipIds := coDepartingIds)
-          (g, (savedPreLeavePending?, combinedOuter?, hadPreBodyCont))
+              postRedirPending savedPreLeavePending0?
+          (reattachBodyExile g, savedPreLeavePending?)
     let allLinked := linkedExileIds ++ g.queuedLinkedExile
     let g := if g.queuedLinkedExile.isEmpty then g else g.change .clearQueuedLinkedExile
     let g :=
       if allLinked.isEmpty then g
       else if g.sbaPaused || g.currentBatch.isSome then
-        g.chainPendingReplacement (.finishLinkedExileMove allLinked)
+        g.chainWork (.finishLinkedExileMove allLinked)
       else
         g.returnLinkedExileMoves allLinked
     let shouldRewindProposal :=
       rewindAbortedProposal &&
-        g.proposalCheckpoint.isSome &&
+        g.hasProposalScope &&
         g.proposedSpell.any (fun prop => g.stillInGame prop.caster)
     let depPaused0 := g.sbaPaused || g.currentBatch.isSome
     let keptPausedBatch? :=
       match savedPausedBatch? with
       | some (origBid, origStartIdx, wasDiscard, origCause, origSnap) =>
-        let hasQueuedClose :=
-          (g.pendingReplacement.bind (findPausedCloseBatchFor? origBid)).isSome ||
-            (pushedOuterCont?.bind (findPausedCloseBatchFor? origBid)).isSome ||
-            (g.outerPendingReplacements.findSomeRev? (findPausedCloseBatchFor? origBid)).isSome
+        let hasQueuedClose := g.hasCloseBatchFor origBid
         if !shouldRewindProposal || hasQueuedClose then
           some (origBid, origStartIdx, wasDiscard, origCause, origSnap)
         else none
@@ -3723,7 +3439,7 @@ def playerLeavesGameCore (g : Game) (p : PlayerId)
       match keptPausedBatch? with
       | some (origBid, origStartIdx, wasDiscard, origCause, origSnap) =>
         if depPaused0 then
-          g.chainPendingReplacement
+          g.chainWork
             (.restorePausedBatch origBid origStartIdx wasDiscard origCause origSnap true savedQueuedLinkedExile)
         else
           g.restorePausedBatch origBid origStartIdx wasDiscard origCause origSnap true savedQueuedLinkedExile
@@ -3733,43 +3449,36 @@ def playerLeavesGameCore (g : Game) (p : PlayerId)
         g.targetProposalCheckpoint?.any fun ckpt =>
           ckpt.state.currentBatch.map Prod.fst == some info.1
     let depPaused := depPaused0 || g.sbaPaused || (g.currentBatch.isSome && !isPreCkptBatch)
-    let (g, pushedOuterCont?) :=
-      if pushedOuterCont?.isNone && depPaused && !g.over && !g.suppressInteractiveReplay &&
+    let g :=
+      if depPaused && !g.over && !g.suppressInteractiveReplay &&
           (if wasAbortedProposal then !rewindAbortedProposal else g.proposedSpell.isNone) &&
-          (g.pendingMayCastFromExile.isSome || g.pendingFreeCopies.isSome) then
-        let g := if g.continuations.isEmpty then g.change (.pushContinuationFrame {}) else g
-        (g.change (.pushOuterPendingReplacement .finishResolutionChoice), some .finishResolutionChoice)
-      else (g, pushedOuterCont?)
-    let (g, savedPreLeavePending?, pushedOuterCont?, deferredRewind) :=
+          (g.pendingMayCastFromExile.isSome || g.pendingFreeCopies.isSome) &&
+          !g.hasControlOwner then
+        g.insertBottomDriver .finishResolution
+      else g
+    let (g, savedPreLeavePending?, deferredRewind) :=
       if shouldRewindProposal then
         if !depPaused then
-          let g :=
-            if pushedOuterCont?.isSome && g.outerPendingReplacements.back? == pushedOuterCont? then
-              g.change .popOuterPendingReplacement
-            else g
-          let (g, pushedOuterCont?) :=
-            g.rewindAbortedProposalOnLeave departed pushedOuterCont? hadPreBodyCont
-          let (g, savedPreLeavePending?, pushedOuterCont?) :=
-            g.stashPostRewindPending savedPreLeavePending? pushedOuterCont? departed
-          let g :=
-            match pushedOuterCont? with
-            | some outer =>
-              let g := if g.continuations.isEmpty then g.change (.pushContinuationFrame {}) else g
-              g.change (.pushOuterPendingReplacement outer)
-            | none => g
-          (g, savedPreLeavePending?, pushedOuterCont?, none)
+          let g := g.rewindAbortedProposalOnLeave departed
+          let (g, savedPreLeavePending?) := g.stashPostRewindPending savedPreLeavePending? departed
+          (g, savedPreLeavePending?, false)
         else
-          (g, savedPreLeavePending?, pushedOuterCont?, some hadPreBodyCont)
+          (g, savedPreLeavePending?, true)
       else
-        (g, savedPreLeavePending?, pushedOuterCont?, none)
-    let popOuter := pushedOuterCont?.isSome
+        (g, savedPreLeavePending?, false)
+    let leaveBase := g.taskInsertBase.getD g.tasks.size
+    let preLeaveShift := if leaveBase >= startTaskSize then leaveBase - startTaskSize else 0
     if deferRestore then
-      (g, savedPreLeavePending?, popOuter, deferredRewind)
+      let g :=
+        { g with
+          taskInsertBase := prevBase.map (fun b => min (b + preLeaveShift) g.tasks.size) }
+      (g, savedPreLeavePending?, deferredRewind)
     else
       let g :=
-        g.restoreSavedPostLeave savedPreLeavePending? popOuter
+        g.restoreSavedPostLeave savedPreLeavePending?
           (departed := departed) (rewindProposal := deferredRewind)
-      (g, none, false, none)
+      let g := { g with taskInsertBase := prevBase.map (min · g.tasks.size) }
+      (g, none, false)
 
 /-- `p` loses and leaves the game (CR 800.4 / 800.4a). Owned objects leave
 immediately (until-leaves one-shots return); control-changing effects that
@@ -3778,71 +3487,56 @@ they control are exiled. This is not a state-based action. -/
 def playerLeavesGame (g : Game) (p : PlayerId) : Game :=
   (g.playerLeavesGameCore p false).1
 
-/-- Core of `leavePlayersWhoLost`: returns `(g, saved?, popOuter, departed, rewindProposal)`
-without immediately restoring `saved?` / `popOuter`, so `checkSBACounted` can
-thread them across the post-departure SBA pass and only restore after all SBAs
-finish (CR 104.5 / 800.4a). -/
+/-- Core of `leavePlayersWhoLost`: returns `(g, saved?, departed, rewindProposal)`
+without immediately restoring `saved?`, so `stepSbaFixpoint` / `checkSBACounted`
+can thread them across the post-departure SBA pass and only restore after all
+SBAs finish (CR 104.5 / 800.4a). -/
 def leavePlayersWhoLostCore (g : Game)
-    (savedIn : Option Pending := none) (popOuterIn : Bool := false)
+    (savedIn : Option Pending := none)
     (departedIn : Array PlayerId := #[])
-    (rewindProposalIn : Option Bool := none)
+    (rewindProposalIn : Bool := false)
     (flushDismissed : Bool := true) :
-    Game × Option Pending × Bool × Array PlayerId × Option Bool :=
-  if g.over then (g, none, false, departedIn, none)
+    Game × Option Pending × Array PlayerId × Bool :=
+  if g.over then (g, none, departedIn, false)
   else if g.sbaPaused then
-    (g, savedIn, popOuterIn, departedIn, rewindProposalIn)
+    (g, savedIn, departedIn, rewindProposalIn)
   else Id.run do
     let mut g := g
     let mut saved? := savedIn
-    let mut popOuter := popOuterIn
     let mut departed := departedIn
     let mut rewindProposal := rewindProposalIn
     if flushDismissed then
-      let (gf0, pof0) :=
-        g.flushDismissedPausedBatch saved? popOuter (hasDeferredRewind := rewindProposal.isSome)
-      g := gf0
-      popOuter := pof0
+      g := g.flushDismissedPausedBatch saved? (hasDeferredRewind := rewindProposal)
     if g.over then
-      return (g, none, false, departed, none)
+      return (g, none, departed, false)
     if g.sbaPaused then
-      return (g, saved?, popOuter, departed, rewindProposal)
-    if let some hadPreBodyCont := rewindProposal then
+      return (g, saved?, departed, rewindProposal)
+    if rewindProposal then
       if !g.sbaPaused && (g.currentBatch.isNone || g.isPreProposalCheckpointBatch) then
-        let (g', s', po') := g.applyDeferredProposalRewind saved? popOuter departed hadPreBodyCont
+        let (g', s') := g.applyDeferredProposalRewind saved? departed
         g := g'
         saved? := s'
-        popOuter := po'
-        rewindProposal := none
+        rewindProposal := false
         if g.sbaPaused then
-          return (g, saved?, popOuter, departed, none)
+          return (g, saved?, departed, false)
     for pl in g.players do
       if g.over then
-        return (g, none, false, departed, none)
+        return (g, none, departed, false)
       if pl.lost && !(g.player pl.id).leftTheGame then
         if flushDismissed then
-          let (gf, pof) :=
-            g.flushDismissedPausedBatch saved? popOuter (hasDeferredRewind := rewindProposal.isSome)
-          g := gf
-          popOuter := pof
+          g := g.flushDismissedPausedBatch saved? (hasDeferredRewind := rewindProposal)
         if g.over then
-          return (g, none, false, departed, none)
+          return (g, none, departed, false)
         if g.sbaPaused then
-          return (g, saved?, popOuter, departed, rewindProposal)
-        if let some hadPreBodyCont := rewindProposal then
+          return (g, saved?, departed, rewindProposal)
+        if rewindProposal then
           if !g.sbaPaused && (g.currentBatch.isNone || g.isPreProposalCheckpointBatch) then
-            let (g', s', po') := g.applyDeferredProposalRewind saved? popOuter departed hadPreBodyCont
+            let (g', s') := g.applyDeferredProposalRewind saved? departed
             g := g'
             saved? := s'
-            popOuter := po'
-            rewindProposal := none
+            rewindProposal := false
             if g.sbaPaused then
-              return (g, saved?, popOuter, departed, none)
-        let prePopCont? : Option (Option PendingReplacement) :=
-          if popOuter then some g.pendingReplacement else none
-        if popOuter then
-          if let some popped := g.outerPendingReplacements.back? then
-            g := (g.change .popOuterPendingReplacement).chainPendingReplacement popped
-          popOuter := false
+              return (g, saved?, departed, false)
         let pendingIn := if g.pending == .none then saved? else none
         if pendingIn.isSome then
           saved? := none
@@ -3850,93 +3544,71 @@ def leavePlayersWhoLostCore (g : Game)
           if let some prop := g.proposedSpell then
             if saved?.any (isProposalPromptFor prop.caster) then
               saved? := none
-        let (g', newlySaved?, po, rw) :=
+        let (g', newlySaved?, rw) :=
           g.playerLeavesGameCore pl.id (deferRestore := true) (pendingIn := pendingIn)
             (departedIn := departed) (rewindProposalIn := rewindProposal)
-            (prePopCont? := prePopCont?)
         g := g'
         departed := if departed.contains pl.id then departed else departed.push pl.id
-        popOuter := popOuter || po
         match saved?, newlySaved? with
         | none, s => saved? := s
         | some .none, s => saved? := s.orElse (fun _ => some .none)
         | some oldP, some newP =>
           if newP != .none then
-            let popped? : Option PendingReplacement :=
-              if popOuter then g.outerPendingReplacements.back? else none
-            if popped?.isSome then
-              g := g.change .popOuterPendingReplacement
-            let restoreOld : PendingReplacement := .restorePending oldP false (departed := departed)
-            let outer := g.chainRestoreAfterOpenBatch restoreOld popped?
-            if g.continuations.isEmpty then
-              g := g.change (.pushContinuationFrame {})
-            g := g.change (.pushOuterPendingReplacement outer)
-            popOuter := true
+            g := g.insertRestoreAfterOpenBatch (.work (.restorePending oldP none departed))
             saved? := some newP
         | some _, none => pure ()
-        rewindProposal :=
-          match rewindProposal, rw with
-          | some a, some _ => some a
-          | some a, none =>
-            if g.proposedSpell.isSome && g.proposalCheckpoint.isSome then some a else none
-          | none, some b => some b
-          | none, none => none
+        rewindProposal := rw || (rewindProposal && g.proposedSpell.isSome && g.hasProposalScope)
         if g.sbaPaused then
-          return (g, saved?, popOuter, departed, rewindProposal)
+          return (g, saved?, departed, rewindProposal)
     if flushDismissed then
-      let (gfEnd, pofEnd) :=
-        g.flushDismissedPausedBatch saved? popOuter (hasDeferredRewind := rewindProposal.isSome)
-      g := gfEnd
-      popOuter := pofEnd
+      g := g.flushDismissedPausedBatch saved? (hasDeferredRewind := rewindProposal)
     if g.over then
-      return (g, none, false, departed, none)
+      return (g, none, departed, false)
     if g.sbaPaused then
-      return (g, saved?, popOuter, departed, rewindProposal)
-    if let some hadPreBodyCont := rewindProposal then
+      return (g, saved?, departed, rewindProposal)
+    if rewindProposal then
       if !g.sbaPaused && (g.currentBatch.isNone || g.isPreProposalCheckpointBatch) then
-        let (g', s', po') := g.applyDeferredProposalRewind saved? popOuter departed hadPreBodyCont
+        let (g', s') := g.applyDeferredProposalRewind saved? departed
         g := g'
         saved? := s'
-        popOuter := po'
-        rewindProposal := none
+        rewindProposal := false
         if g.sbaPaused then
-          return (g, saved?, popOuter, departed, none)
+          return (g, saved?, departed, false)
     if !g.sbaPaused && g.pending != .none then
-      let (g', s', po') :=
-        g.stashPostRewindPending saved?
-          (if popOuter then g.outerPendingReplacements.back? else none) departed
-      let g' := if popOuter && g'.outerPendingReplacements.back?.isSome then g'.change .popOuterPendingReplacement else g'
-      g :=
-        match po' with
-        | some outer =>
-          let g'' := if g'.continuations.isEmpty then g'.change (.pushContinuationFrame {}) else g'
-          g''.change (.pushOuterPendingReplacement outer)
-        | none => g'
+      let (g', s') := g.stashPostRewindPending saved? departed
+      g := g'
       saved? := s'
-      popOuter := po'.isSome
     g := g.flushPendingPfeCheck (keepStillPlayable := g.hasPendingPfeWork)
-    return (g, saved?, popOuter, departed, rewindProposal)
+    return (g, saved?, departed, rewindProposal)
 
 /-- Perform CR 800.4a for every player who has lost but has not yet left.
 Skipped when the game has already ended (two-player games, CR 104.2a). If a
 departing player's departure pauses on `Pending.chooseReplacement`, chains
-`.leavePlayersWhoLost` for any remaining losers and deferred `savedPending`
-(CR 104.5 / 800.4a). -/
+`.sbaFixpoint` for any remaining losers, post-departure SBAs, and deferred
+`savedPending` (CR 104.5 / 800.4a). -/
 def leavePlayersWhoLost (g : Game)
-    (savedIn : Option Pending := none) (popOuterIn : Bool := false)
+    (savedIn : Option Pending := none)
     (departedIn : Array PlayerId := #[])
-    (rewindProposalIn : Option Bool := none) : Game :=
-  let (g, saved?, popOuter, departed, rewindProposal) :=
-    g.leavePlayersWhoLostCore savedIn popOuterIn departedIn rewindProposalIn
-  if g.sbaPaused then
-    if g.players.any (fun r => r.lost && !r.leftTheGame) || saved?.isSome || popOuter ||
-        !departed.isEmpty || rewindProposal.isSome then
-      g.chainPendingReplacement
-        (.leavePlayersWhoLost saved? popOuter departed rewindProposal)
-    else g
+    (rewindProposalIn : Bool := false) : Game :=
+  let (g, (saved?, departed, rewindProposal)) := g.withTaskScopeReturn fun g =>
+    let (g, saved?, departed, rewindProposal) :=
+      g.leavePlayersWhoLostCore savedIn departedIn rewindProposalIn
+    let g :=
+      if g.sbaPaused then
+        if g.players.any (fun r => r.lost && !r.leftTheGame) || saved?.isSome ||
+            !departed.isEmpty || rewindProposal then
+          g.chainTask (.sbaFixpoint {
+            savedPending := saved?
+            departed := departed
+            rewindProposal := rewindProposal
+            deferRestore := false })
+        else g
+      else g
+    (g, (saved?, departed, rewindProposal))
+  if g.sbaPaused then g
   else
     let g := g.flushPendingPfeCheck (keepStillPlayable := g.hasPendingPfeWork)
-    g.restoreSavedPostLeave saved? popOuter (departed := departed) (rewindProposal := rewindProposal)
+    g.restoreSavedPostLeave saved? (departed := departed) (rewindProposal := rewindProposal)
 
 def emptyManaPools (g : Game) : Game :=
   if !g.players.any (fun pl => g.stillInGame pl.id && !pl.manaPool.isEmpty) then g

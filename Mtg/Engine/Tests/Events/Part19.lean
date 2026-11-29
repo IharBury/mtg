@@ -38,40 +38,53 @@ section Phase53Item1EventAlignment
   }
   let lethalAtkDef : CardDef := creature "P53i1 Lethal" ManaCost.empty #["Giant"] 25 25
 
-  -- 1a(i). `Entering.receivePriority` & `Decisions.finishAndGrantPriority` prompt-settling
-  --        `pendingPriority` preservation: `.finishResolutionChoice` settles via
-  --        `pendingMayCastFromExile` (`finishResolutionChoiceGrantsPriority == false`,
-  --        `anyContinuationSettlesControlFlow == true`, `hasImplicitPendingPriorityContinuation == true`),
-  --        so `receivePriority p2` and `finishAndGrantPriority p2` MUST preserve `pendingPriority == some p2`!
+  -- 1a(i). `Entering.receivePriority` & `Trampoline.finishAndGrantPriority` prompt-settling
+  --        priority preservation: `.driver .finishResolution` is not a control owner, so
+  --        `receivePriority p2` and `finishAndGrantPriority p2` insert `.driver (.receivePriority p2 .full)`
+  --        beneath it, and once `.chooseReplacement` clears, `.finishResolution` opens the exile-cast
+  --        prompt while preserving `queuedPriorityRecipient? == some p2`!
   let gEx0 := insertObject g4 zeroInstDef p0 .exile
   let exCardId := (gEx0.objects.filter (·.zone == .exile)).back!.id
   let gPromptSettleRep :=
     gEx0.changes #[
       .pushContinuationFrame {},
       .pendingMayCastFromExile (some (p0, #[exCardId], 1)),
-      .pendingReplacement (some .finishResolutionChoice),
+      .pushTask (.driver .finishResolution),
       .pending (.chooseReplacement p0 #[])
     ]
   let gAfterRecvPrompt := gPromptSettleRep.receivePriority p2
+  let gAfterRecvPromptRun := (gAfterRecvPrompt.change (.pending .none)).runUntilIdleOrPrompt 0
   let gAfterFinishGrantPrompt := gPromptSettleRep.finishAndGrantPriority p2
+  let gAfterFinishGrantPromptRun := (gAfterFinishGrantPrompt.change (.pending .none)).runUntilIdleOrPrompt 0
 
   -- 1a(ii). `Casting.finishPostCast` `.chooseReplacement` ordering:
-  --         (a) With `hadOuterReplacement == true`, `finishPostCast` does NOT chain `.finishResolutionChoice`
-  --             ahead of caller-owned outer continuation;
-  --         (b) With `hadOuterReplacement == false` and already-settling `.chooseReplacement` continuation
-  --             (`.finishResolutionChoice` with `pendingMayCastFromExile`), `finishPostCast` preserves
-  --             `pendingPriority` without chaining a duplicate `.receivePriority`.
+  --         (a) With `grantPriority := false` (or an existing control owner), `finishPostCast` does NOT
+  --             prepend `.finishResolution` or duplicate `.receivePriority` ahead of caller-owned outer tasks;
+  --         (b) With `grantPriority := true` and `.driver .finishResolution` + `pendingMayCastFromExile`,
+  --             `finishPostCast p2` inserts `.driver (.receivePriority p2 .full)` beneath `.finishResolution`
+  --             so resolving `.chooseReplacement` opens the exile-cast prompt while preserving `some p2`.
+  let outerTailWork : WorkStep := .finishPostStep (.logExiledIfInExile ⟨9999⟩ "tail")
   let gPostCastOuter0 :=
     g4.changes #[
       .pushContinuationFrame {},
-      .pendingReplacement (some (.finishPostStep (.logExiledIfInExile ⟨9999⟩ "tail"))),
+      .pushTask (.work outerTailWork),
       .pending (.chooseReplacement p0 #[])
     ]
-  let gPostCastOuter1 := gPostCastOuter0.finishPostCast p0 (hadOuterReplacement := true)
-  let gPostCastSettling1 := gPromptSettleRep.finishPostCast p2 (hadOuterReplacement := false)
+  let gPostCastOuter1 := gPostCastOuter0.finishPostCast p0 (grantPriority := false)
+  let gPostCastOuterOwner0 :=
+    g4.changes #[
+      .pushContinuationFrame {},
+      .pushTask (.driver (.turnStep (.beginStepCont .declareAttackers))),
+      .pushTask (.work outerTailWork),
+      .pending (.chooseReplacement p0 #[])
+    ]
+  let gPostCastOuterOwner1 := gPostCastOuterOwner0.finishPostCast p0 (grantPriority := true)
+  let gPostCastSettling1 := gPromptSettleRep.finishPostCast p2 (grantPriority := true)
+  let gPostCastSettlingRun := (gPostCastSettling1.change (.pending .none)).runUntilIdleOrPrompt 0
 
-  -- 1a(iii). `Decisions.advanceProbeOnResume` `proposedSpell` clearing on `.seq (.finishPostCast ..) .finishResolutionChoice`,
-  --          and `hadOuter == true` `.finishProposedSpellCosts .finalize` prompt/reversal settlement:
+  -- 1a(iii). `[.driver .finishResolution, .work (.finishPostCast p0 true)]` settling to `p0` priority
+  --          even with a stale `proposedSpell`, and `.work (.finishProposedSpellCosts .finalize true)`
+  --          opening `.sacrificePermanent` rather than falling through to `.driver .finishResolution`:
   let gWithProp0 := insertObject g4 zeroInstDef p0 (.hand p0)
   let spellId0 := (gWithProp0.player p0).hand.back!
   let fakeProp0 : ProposedSpell := {
@@ -81,86 +94,112 @@ section Phase53Item1EventAlignment
     original := gWithProp0.object! spellId0
   }
   let gStalePropSeq :=
-    gWithProp0.changes #[
+    (gWithProp0.change (.priority p1)).changes #[
       .proposedSpell (some fakeProp0),
       .pushContinuationFrame {},
-      .pendingReplacement (some (.seq (.finishPostCast p0 true true false) .finishResolutionChoice)),
+      .pushTask (.driver .finishResolution),
+      .pushTask (.work (.finishPostCast p0 true)),
       .pending (.chooseReplacement p0 #[])
     ]
+  let gStalePropSeqRun := (gStalePropSeq.change (.pending .none)).runUntilIdleOrPrompt 0
+  let gWithPropStack0 := addPermanent gWithProp0 bear p0 p0
+  let gWithPropStack1 := gWithPropStack0.pushProposalScope p0 (.spell true)
+  let (gWithPropStack2, stackSpellId0) :=
+    gWithPropStack1.move spellId0 .stack (some p0) (verb := some .cast) (actor := some p0)
+  let stackProp0 : ProposedSpell := {
+    caster := p0
+    cost := ManaCost.zero
+    spellId := stackSpellId0
+    original := gWithProp0.object! spellId0
+    originalSnapshot := gWithProp0.snapshot (gWithProp0.object! spellId0)
+    needsSacrificeOther := true
+  }
   let gFinalizeSacPrompt :=
-    (addPermanent gWithProp0 bear p0 p0).changes #[
-      .proposedSpell (some { fakeProp0 with needsSacrificeOther := true }),
+    gWithPropStack2.changes #[
+      .proposedSpell (some stackProp0),
       .pushContinuationFrame {},
-      .pendingReplacement (some (.seq (.finishProposedSpellCosts .finalize true true false) .finishResolutionChoice)),
+      .insertTask 0 (.driver .finishResolution),
+      .pushTask (.work (.finishProposedSpellCosts .finalize true)),
       .pending (.chooseReplacement p0 #[])
     ]
+  let gFinalizeSacPromptRun := (gFinalizeSacPrompt.change (.pending .none)).runUntilIdleOrPrompt 0
 
-  -- 1a(iv). `finishResolutionChoiceGrantsPriority` runtime alignment:
-  --         (a) `afterRandom != .none` -> does NOT grant priority;
-  --         (b) outer continuation is non-priority prompt `.beginStepCont .declareAttackers` -> does NOT grant;
-  --         (c) duplicate legends on battlefield -> final `receivePriorityOutcome` opens `.chooseLegend` -> does NOT grant;
-  --         (d) outer continuation is explicit `.receivePriority p2` -> `firstContinuationPriorityGrant? == some (some p2)`.
+  -- 1a(iv). `finishResolutionChoice` / `.driver .finishResolution` runtime alignment:
+  --         (a) `afterRandom != .none` -> trampoline stops without popping `.finishResolution` or granting priority;
+  --         (b) outer task is `.driver (.turnStep (.beginStepCont .declareAttackers))` -> opens `.declareAttackers`;
+  --         (c) outer task is `.driver (.receivePriority p2 .full)` -> grants priority to `p2`;
+  --         (d) duplicate legends on battlefield -> `.sbaFixpoint` opens `.chooseLegend` before granting priority.
   let gFrcRand :=
     g4.changes #[
       .pushContinuationFrame {},
       .afterRandom (.draw p0 1),
-      .pendingReplacement (some .finishResolutionChoice),
+      .pushTask (.driver .finishResolution),
       .pending (.chooseReplacement p0 #[])
     ]
+  let gFrcRandRun := (gFrcRand.change (.pending .none)).runUntilIdleOrPrompt 0
   let gFrcOuterPrompt :=
     g4.changes #[
       .pushContinuationFrame {},
-      .pushOuterPendingReplacement (.beginStepCont .declareAttackers),
-      .pendingReplacement (some .finishResolutionChoice),
+      .pushTask (.driver (.turnStep (.beginStepCont .declareAttackers))),
+      .pushTask (.driver .finishResolution),
       .pending (.chooseReplacement p0 #[])
     ]
+  let gFrcOuterPromptRun := (gFrcOuterPrompt.change (.pending .none)).runUntilIdleOrPrompt 0
   let gFrcOuterExplicit :=
     g4.changes #[
       .pushContinuationFrame {},
-      .pushOuterPendingReplacement (.receivePriority p2),
-      .pendingReplacement (some .finishResolutionChoice),
+      .pushTask (.driver (.receivePriority p2 .full)),
+      .pushTask (.driver .finishResolution),
       .pending (.chooseReplacement p0 #[])
     ]
+  let gFrcOuterExplicitRun := (gFrcOuterExplicit.change (.pending .none)).runUntilIdleOrPrompt 0
   let gFrcLegend :=
     (addPermanent (addPermanent g4 legBearDef p0 p0) legBearDef p0 p0).changes #[
       .pushContinuationFrame {},
-      .pendingReplacement (some .finishResolutionChoice),
+      .pushTask (.driver .finishResolution),
       .pending (.chooseReplacement p0 #[])
     ]
+  let gFrcLegendRun := (gFrcLegend.change (.pending .none)).finishResolutionChoice
 
-  -- 1b(i). `.draw` step probe (`stepPriorityRecipient?`):
-  --        Empty library in 2-player game (turn 2) -> CR 704.5b loss -> game over (`none`);
-  --        Empty library in 4-player game (turn 2) -> `p0` loses, next living `p1` gets priority (`some p1`);
-  --        `g.skipsFirstDraw` preserved (turn 1, starting player `p0`) -> skips draw, enters `.precombatMain` (`some p0`).
+  -- 1b(i). `.draw` step (`TurnMachineState.beginStepBody .draw`):
+  --        Empty library in 2-player game (turn 2) -> CR 704.5b loss -> game over;
+  --        Empty library in 4-player game (turn 2) -> `p0` loses, next living `p1` gets priority;
+  --        `g.skipsFirstDraw` preserved (turn 1, starting player `p0`) -> skips draw, enters `.precombatMain` (`p0`).
   let gDrawEmpty2 := (clearLibrary miniAfterDraw p0).record (GameEvent.turnBegan 2 p0)
+  let gDrawEmpty2Run := gDrawEmpty2.runTurnStep (.beginStepBody .draw)
   let gDrawEmpty4 := (clearLibrary g4 p0).record (GameEvent.turnBegan 2 p0)
+  let gDrawEmpty4Run := gDrawEmpty4.runTurnStep (.beginStepBody .draw)
   let gDrawSkip := (clearLibrary miniAfterDraw p0).change (.startingPlayer p0)
+  let gDrawSkipRun := gDrawSkip.runTurnStep (.beginStepBody .draw)
 
-  -- 1b(ii). `.combatDamage` step probe (`stepPriorityRecipient?`):
-  --         Lethal unblocked attacker in 2-player game -> game over (`none`);
-  --         Unblocked attacker with 2 simultaneous combat-damage triggers -> ordering prompt (`none`).
+  -- 1b(ii). `.combatDamage` step (`TurnMachineState.beginStepBody .combatDamage`):
+  --         Lethal unblocked attacker in 2-player game -> game over;
+  --         Unblocked attacker with 2 simultaneous combat-damage triggers -> `.chooseTriggerToStack p0`.
   let gCbtLethal0 := addPermanent miniAfterDraw lethalAtkDef p0 p0
   let lethalId := (gCbtLethal0.permanentsOf p0)[0]!.id
   let gCbtLethal :=
     mustApply (mustApply (gCbtLethal0.beginStep .declareAttackers) p0 (.declareAttackers #[lethalId] none #[] #[]) |>.advanceStep)
       p1 (.declareBlockers #[])
+  let gCbtLethalRun := gCbtLethal.runTurnStep (.beginStepBody .combatDamage)
   let gCbtTrig0 := addPermanent miniAfterDraw twoDmgTrigDef p0 p0
   let trigAtkId := (gCbtTrig0.permanentsOf p0)[0]!.id
   let gCbtTrig :=
     mustApply (mustApply (gCbtTrig0.beginStep .declareAttackers) p0 (.declareAttackers #[trigAtkId] none #[] #[]) |>.advanceStep)
       p1 (.declareBlockers #[])
+  let gCbtTrigRun := gCbtTrig.runTurnStep (.beginStepBody .combatDamage)
 
-  -- 1b(iii). `drainProbeNonPriorityCont` unhandled leaf (`.dealDamageToPlayer`) is NOT dropped:
-  let unhandledDmgCont : PendingReplacement :=
-    .dealDamageToPlayer p1 3 none false none false
+  -- 1b(iii). Atomic `.work (.dealDamageToPlayer ...)` is NOT dropped and does NOT invent priority on its own:
+  let unhandledDmgWork : WorkStep := .dealDamageToPlayer p1 3 none false none false
   let gUnhandledRep :=
     g4.changes #[
       .pushContinuationFrame {},
-      .pendingReplacement (some unhandledDmgCont),
+      .pushTask (.work unhandledDmgWork),
       .pending (.chooseReplacement p0 #[])
     ]
+  let gUnhandledRecv := gUnhandledRep.receivePriority p2
+  let gUnhandledRun := (gUnhandledRecv.change (.pending .none)).runUntilIdleOrPrompt 0
 
-  -- 1b(iv). `wasAssigningCombatDamage = some false` in `classifyFinishConcedePriority`:
+  -- 1b(iv). `wasAssigningCombatDamage = some false` in `ConcedeTailState`:
   --         p0 attacks with a bear, p1 blocks it cleanly (no multi-attacker ambiguity),
   --         so `continueBlockerCombatAssignment` finishes without prompt and grants priority to `p0`!
   let gBlk0 := addPermanent (addPermanent g4 bear p0 p0) bear p1 p1
@@ -170,10 +209,10 @@ section Phase53Item1EventAlignment
     mustApply (gBlk0.beginStep .declareAttackers) p0 (.declareAttackers #[atkAId] (some p1) #[] #[])
   let gBlkDone :=
     mustApply gBlkAtk.advanceStep p1 (.declareBlockers #[(blkId, atkAId)])
-  let fcCombatDone : PendingReplacement :=
-    .finishConcede false none (some false) none false #[] none
+  let gBlkCombatRun :=
+    (gBlkDone.change (.priority p2)).runConcedeTail { wasAssigningCombatDamage := some false }
 
-  -- 1b(v). Sneak discard/sacrifice probes with opponent-owned attacker + `linkedExile` & caster-owned attacker:
+  -- 1b(v). Sneak discard/sacrifice with opponent-owned attacker + `linkedExile` & caster-owned attacker:
   let sneakDiscDef : CardDef := {
     bear with
     name := "P53i1 SneakDisc"
@@ -204,6 +243,10 @@ section Phase53Item1EventAlignment
     sneakAttacker := some snkOppAtkId
   }
   let gSnkOppWithProp := gSnkOpp0.change (.proposedSpell (some snkOppProp))
+  let gSnkOppWithScope :=
+    gSnkOpp0.changes #[.pushProposalScope p0 (.spell true), .proposedSpell (some snkOppProp)]
+  let gSnkOppScopeRun :=
+    (gSnkOppWithScope.pushTask (.work (.finishProposedSpellCosts .sneak true))).runUntilIdleOrPrompt 0
   -- Also test `probeAfterUnpaidSneak` returns `linkedExile` bear to p0's battlefield, making sacrifice available:
   let gSnkAfterOppProbe := gSnkOpp0.probeAfterUnpaidSneak snkOppProp
   -- And caster-owned attacker returns to p0's hand, making discard available from an empty hand:
@@ -224,11 +267,15 @@ section Phase53Item1EventAlignment
     sneakAttacker := some snkOwnAtkId
   }
   let gSnkOwnAfterProbe := gSnkOwn0.probeAfterUnpaidSneak snkOwnProp
+  let gSnkOwnWithScope :=
+    gSnkOwn0.changes #[.pushProposalScope p0 (.spell true), .proposedSpell (some snkOwnProp)]
+  let gSnkOwnScopeRun :=
+    (gSnkOwnWithScope.pushTask (.work (.finishProposedSpellCosts .sneak true))).runUntilIdleOrPrompt 0
 
-  -- 1b(vi). Turn-face-up (`probeCompleteTurnFaceUpOutcome` / `advanceProbeOnResume`) `hadOuter := false`
+  -- 1b(vi). Turn-face-up (`completeTurnFaceUp` / `.finishTurnFaceUp` / `.finishProposedSpellCosts`)
   --         runtime parity (explicit `caster` grant, legend-rule SBA prompt, `flushQueuedLinkedExile`
-  --         `.chooseReplacement` pause with `receivePriority caster` vs `hadOuter := true` `.finishResolutionChoice`,
-  --         non-recursive classification under an already-open `.chooseReplacement`, and `.seq` tail propagation):
+  --         `.chooseReplacement` pause with standalone `receivePriority caster` vs enclosing outer driver,
+  --         deferral under an already-open `.chooseReplacement`, and outer-driver preservation):
   let morphCleanDef : CardDef := {
     creature "P53i1 MorphClean" ManaCost.empty #["Human"] 3 3 with
     keywords := #[.morph CostSpec.empty]
@@ -241,7 +288,7 @@ section Phase53Item1EventAlignment
   let gMorphClean0 := addPermanent g4 morphCleanDef p1 p1
   let morphCleanId := (gMorphClean0.permanentsOf p1)[0]!.id
   let gMorphClean := setFaceDown gMorphClean0 morphCleanId true
-  let gMorphCleanRun := gMorphClean.resumePendingReplacement (.finishTurnFaceUp p1 morphCleanId false)
+  let gMorphCleanRun := (gMorphClean.pushTask (.work (.finishTurnFaceUp p1 morphCleanId))).runUntilIdleOrPrompt 0
   let morphCleanProp : ProposedSpell := {
     caster := p1
     cost := ManaCost.empty
@@ -251,12 +298,21 @@ section Phase53Item1EventAlignment
     originalSnapshot := gMorphClean.snapshot (gMorphClean.object! morphCleanId)
     kind := .turnFaceUp
   }
-  let gMorphCleanProp := gMorphClean.changes #[.saveProposalCheckpoint, .proposedSpell (some morphCleanProp)]
+  let gMorphCleanProp := gMorphClean.changes #[.pushProposalScope p1 .turnFaceUp, .proposedSpell (some morphCleanProp)]
+  let gMorphCleanPropRun :=
+    (gMorphCleanProp.pushTask (.work (.finishProposedSpellCosts .finalize true))).runUntilIdleOrPrompt 0
+  let gMorphCleanPropNoGrantRun :=
+    (gMorphCleanProp.pushTask (.work (.finishProposedSpellCosts .finalize false))).runUntilIdleOrPrompt 0
 
   let gMorphLeg0 := addPermanent (addPermanent g4 morphLegDef p1 p1) morphLegDef p1 p1
   let morphLegId := (gMorphLeg0.permanentsOf p1)[1]!.id
   let gMorphLeg := setFaceDown gMorphLeg0 morphLegId true
-  let gMorphLegRun := gMorphLeg.resumePendingReplacement (.finishTurnFaceUp p1 morphLegId false)
+  let gMorphLegRun := (gMorphLeg.pushTask (.work (.finishTurnFaceUp p1 morphLegId))).runUntilIdleOrPrompt 0
+  let gMorphLegSeqRun :=
+    (gMorphLeg.changes #[
+      .pushTask (.driver .finishResolution),
+      .pushTask (.work (.finishTurnFaceUp p1 morphLegId))
+    ]).runUntilIdleOrPrompt 0
 
   let leyADef : CardDef := { name := "P53i1 LeyA", types := #[.enchantment] }
   let leyBDef : CardDef := { name := "P53i1 LeyB", types := #[.enchantment] }
@@ -279,8 +335,14 @@ section Phase53Item1EventAlignment
         id := ridB, source := some leyBId, controller := some p0, affectedPlayer := p0,
         kind := .entersWithExtraCounters none .plusOnePlusOne 2 }) (cause := some testCause)).change
       (.queueLinkedExile #[exiledRetId]))
-  let gMorphFlushRun := gMorphFlush.resumePendingReplacement (.finishTurnFaceUp p1 morphFlushId false)
-  let gMorphFlushOuterRun := gMorphFlush.resumePendingReplacement (.finishTurnFaceUp p1 morphFlushId true)
+  let gMorphFlushRun := (gMorphFlush.pushTask (.work (.finishTurnFaceUp p1 morphFlushId))).runUntilIdleOrPrompt 0
+  let gMorphFlushDone := mustApply gMorphFlushRun p0 (.chooseReplacement ridA)
+  let gMorphFlushOuterRun :=
+    (gMorphFlush.changes #[
+      .pushTask (.driver (.turnStep (.beginStepCont .declareAttackers))),
+      .pushTask (.work (.finishTurnFaceUp p1 morphFlushId))
+    ]).runUntilIdleOrPrompt 0
+  let gMorphFlushOuterDone := mustApply gMorphFlushOuterRun p0 (.chooseReplacement ridA)
 
   -- Face-up waiting under an already-open `.chooseReplacement` (both real sacrifice deferral and direct `.chooseReplacement`):
   let gMorphSac0 := addPermanent (addPermanent g4 morphCleanDef p1 p1) bear p1 p1
@@ -302,28 +364,31 @@ section Phase53Item1EventAlignment
     needsSacrificeOther := true
   }
   let gMorphSacPrompt :=
-    gMorphSac1.changes #[.saveProposalCheckpoint, .proposedSpell (some morphSacProp), .pending (.sacrificePermanent p1 morphSacId)]
+    gMorphSac1.changes #[.pushProposalScope p1 .turnFaceUp, .proposedSpell (some morphSacProp), .pending (.sacrificePermanent p1 morphSacId)]
   let gMorphSacPaused := mustApply gMorphSacPrompt p1 (.sacrifice morphFodId)
   let gMorphSacDone := mustApply gMorphSacPaused p1 (.chooseReplacement idExMorphFod)
-  let gMorphOpenFalse :=
+  let gMorphOpenSolo :=
     gMorphClean.changes #[
       .pushContinuationFrame {},
-      .pendingReplacement (some (.finishTurnFaceUp p1 morphCleanId false)),
+      .pushTask (.work (.finishTurnFaceUp p1 morphCleanId)),
       .pending (.chooseReplacement p0 #[])
     ]
-  let gMorphOpenTrue :=
+  let gMorphOpenSoloStillPaused := gMorphOpenSolo.runUntilIdleOrPrompt 0
+  let gMorphOpenSoloResumed := (gMorphOpenSolo.change (.pending .none)).runUntilIdleOrPrompt 0
+  let gMorphOpenOuter :=
     gMorphClean.changes #[
       .pushContinuationFrame {},
-      .pendingReplacement (some (.finishTurnFaceUp p1 morphCleanId true)),
+      .pushTask (.driver (.receivePriority p2 .full)),
+      .pushTask (.work (.finishTurnFaceUp p1 morphCleanId)),
       .pending (.chooseReplacement p0 #[])
     ]
+  let gMorphOpenOuterResumed := (gMorphOpenOuter.change (.pending .none)).runUntilIdleOrPrompt 0
 
   -- `.finishProposedSpellCosts`:
-  -- (a) while `.chooseReplacement` is open (`Decisions.lean:5526-5528`), resuming ANY stage returns
-  --     immediately without inspecting stage failures, sacrifice/discard costs, or morph status;
-  -- (b) once `.chooseReplacement` is resolved (via `mustApply (.chooseReplacement ridA)`,
-  --     `anyContinuation*`, or cleared `pending == .none`) or on non-replacement `.activateManaAbilities`,
-  --     the `Decisions.lean:5638` path clears `pending`, flips, and preserves `localOuter?`;
+  -- (a) while `.chooseReplacement` is open, stepping ANY stage defers immediately
+  --     without inspecting stage failures, sacrifice/discard costs, or morph status;
+  -- (b) once `.chooseReplacement` is resolved (via `mustApply (.chooseReplacement ridA)`)
+  --     or on non-replacement `.activateManaAbilities`, it clears `pending`, flips, and honors outer drivers;
   -- (c) departed morph defers while `.chooseReplacement` is open and reverses once cleared/resolved.
   let morphLegProp : ProposedSpell := {
     caster := p1
@@ -335,342 +400,335 @@ section Phase53Item1EventAlignment
     kind := .turnFaceUp
   }
   let gMorphLegProp :=
-    gMorphLeg.changes #[.saveProposalCheckpoint, .proposedSpell (some morphLegProp)]
+    gMorphLeg.changes #[.pushProposalScope p1 .turnFaceUp, .proposedSpell (some morphLegProp)]
   let gMorphLegPropOpen :=
     gMorphLegProp.change (.pending (.chooseReplacement p0 #[ridA, ridB]))
   let gMorphLegPropOpenRun :=
-    gMorphLegPropOpen.resumePendingReplacement (.finishProposedSpellCosts .finalize true false false)
+    gMorphLegPropOpen.stepWorkStep (.finishProposedSpellCosts .finalize true)
   let gMorphLegPropQueued :=
     gMorphLegPropOpen.changes #[
       .pushContinuationFrame {},
-      .pendingReplacement (some (.seq (.finishProposedSpellCosts .finalize true true false) .finishResolutionChoice))
+      .insertTask 0 (.driver .finishResolution),
+      .pushTask (.work (.finishProposedSpellCosts .finalize true))
     ]
   let gMorphLegPropResolved := mustApply gMorphLegPropQueued p0 (.chooseReplacement ridA)
   let gMorphCleanPropOpen :=
     gMorphCleanProp.change (.pending (.chooseReplacement p0 #[ridA, ridB]))
   let gMorphCleanPropOpenRun :=
-    gMorphCleanPropOpen.resumePendingReplacement (.finishProposedSpellCosts .finalize true false false)
+    gMorphCleanPropOpen.stepWorkStep (.finishProposedSpellCosts .finalize true)
   let gMorphCleanPropQueued :=
     gMorphCleanPropOpen.changes #[
       .pushContinuationFrame {},
-      .pendingReplacement (some (.finishProposedSpellCosts .finalize true false false))
+      .pushTask (.work (.finishProposedSpellCosts .finalize true))
     ]
   let gMorphCleanPropResolved := mustApply gMorphCleanPropQueued p0 (.chooseReplacement ridA)
   let gMorphCleanPropPayMana :=
     gMorphCleanProp.change (.pending (.activateManaAbilities p1))
+  let gMorphCleanPropPayManaRun :=
+    match gMorphCleanPropPayMana.finishProposedSpellCosts .finalize true with
+    | .ok g => g.runUntilIdleOrPrompt 0
+    | .error e => panic! s!"gMorphCleanPropPayManaRun failed: {e}"
+  let gMorphCleanPropPayManaOuterRun :=
+    match (gMorphCleanPropPayMana.change (.insertTask 0 (.driver (.receivePriority p2 .full)))).finishProposedSpellCosts .finalize true with
+    | .ok g => g.runUntilIdleOrPrompt 0
+    | .error e => panic! s!"gMorphCleanPropPayManaOuterRun failed: {e}"
   let gMorphPropPrefixSelf :=
     gMorphCleanProp.changes #[
       .pushContinuationFrame {},
-      .pendingReplacement (some (.seq (.receivePriority p2) (.finishProposedSpellCosts .finalize true false false)))
+      .insertTask 0 (.driver (.receivePriority p2 .full)),
+      .pushTask (.work (.finishProposedSpellCosts .finalize true))
     ]
-  let gMorphPropPrefixSelfRun :=
-    match gMorphPropPrefixSelf.finishProposedSpellCosts .finalize true false false with
-    | .ok g => g
-    | .error e => panic! s!"gMorphPropPrefixSelfRun failed: {e}"
-  let gMorphPropPrefixOtherFaceUp :=
+  let gMorphPropPrefixSelfRun := gMorphPropPrefixSelf.runUntilIdleOrPrompt 0
+  let gMorphPropPrefixOtherWork :=
     gMorphCleanProp.changes #[
       .pushContinuationFrame {},
-      .pendingReplacement (some (.seq (.receivePriority p2) (.finishTurnFaceUp p1 morphCleanId true)))
+      .insertTask 0 (.driver (.receivePriority p2 .full)),
+      .insertTask 1 (.work (.gainLife p0 1 (some testCause))),
+      .pushTask (.work (.finishProposedSpellCosts .finalize true))
     ]
-  let gMorphPropPrefixOtherFaceUpRun :=
-    match gMorphPropPrefixOtherFaceUp.finishProposedSpellCosts .finalize true false false with
-    | .ok g => g
-    | .error e => panic! s!"gMorphPropPrefixOtherFaceUpRun failed: {e}"
+  let gMorphPropPrefixOtherWorkRun := gMorphPropPrefixOtherWork.runUntilIdleOrPrompt 0
   let gMorphPropOtherFaceUpThenRecv :=
     gMorphCleanProp.changes #[
       .pushContinuationFrame {},
-      .pendingReplacement (some (.seq (.finishTurnFaceUp p1 morphCleanId true) (.receivePriority p2)))
+      .insertTask 0 (.driver (.receivePriority p2 .full)),
+      .insertTask 1 (.work (.finishTurnFaceUp p1 morphCleanId)),
+      .pushTask (.work (.finishProposedSpellCosts .finalize true))
     ]
-  let gMorphPropOtherFaceUpThenRecvRun :=
-    match gMorphPropOtherFaceUpThenRecv.finishProposedSpellCosts .finalize true false false with
-    | .ok g => g
-    | .error e => panic! s!"gMorphPropOtherFaceUpThenRecvRun failed: {e}"
+  let gMorphPropOtherFaceUpThenRecvRun := gMorphPropOtherFaceUpThenRecv.runUntilIdleOrPrompt 0
   let gMorphGoneNoRep :=
     (gMorphCleanProp.move morphCleanId (.graveyard p1) none (verb := some .destroy) (cause := some testCause)).1
-  let gMorphGoneNoRepNoCkpt := gMorphGoneNoRep.change .clearProposalCheckpoint
+  let gMorphGoneNoRepNoCkpt := gMorphGoneNoRep.clearProposalScope
   let gMorphGoneNoRepRun :=
-    gMorphGoneNoRep.resumePendingReplacement (.finishProposedSpellCosts .finalize true false false)
+    (gMorphGoneNoRep.pushTask (.work (.finishProposedSpellCosts .finalize true))).runUntilIdleOrPrompt 0
+  let gMorphGoneNoRepNoGrantRun :=
+    (gMorphGoneNoRep.pushTask (.work (.finishProposedSpellCosts .finalize false))).runUntilIdleOrPrompt 0
   let gMorphGoneOpenRep := gMorphGoneNoRep.change (.pending (.chooseReplacement p0 #[ridA, ridB]))
-  let gMorphGoneOpenRepNoCkpt := gMorphGoneOpenRep.change .clearProposalCheckpoint
+  let gMorphGoneOpenRepNoCkpt := gMorphGoneOpenRep.clearProposalScope
   let gMorphGoneOpenRepRun :=
-    gMorphGoneOpenRep.resumePendingReplacement (.finishProposedSpellCosts .finalize true false false)
+    gMorphGoneOpenRep.stepWorkStep (.finishProposedSpellCosts .finalize true)
+  let gMorphGoneOpenRepNoCkptRun :=
+    gMorphGoneOpenRepNoCkpt.stepWorkStep (.finishProposedSpellCosts .finalize true)
   let gMorphGoneQueued :=
     gMorphGoneOpenRep.changes #[
       .pushContinuationFrame {},
-      .pendingReplacement (some (.finishProposedSpellCosts .finalize true false false))
+      .pushTask (.work (.finishProposedSpellCosts .finalize true))
     ]
   let gMorphGoneResolved := mustApply gMorphGoneQueued p0 (.chooseReplacement ridA)
   let morphSacOpenProp : ProposedSpell := { morphCleanProp with needsSacrificeOther := true }
   let gMorphSacNoRep :=
-    gMorphClean.changes #[.saveProposalCheckpoint, .proposedSpell (some morphSacOpenProp)]
+    gMorphClean.changes #[.pushProposalScope p1 .turnFaceUp, .proposedSpell (some morphSacOpenProp)]
+  let gMorphSacNoRepRun :=
+    (gMorphSacNoRep.pushTask (.work (.finishProposedSpellCosts .teamwork true))).runUntilIdleOrPrompt 0
   let gMorphSacOpenRep :=
     gMorphSacNoRep.change (.pending (.chooseReplacement p0 #[ridA, ridB]))
   let gMorphSacOpenRepTeamRun :=
-    gMorphSacOpenRep.resumePendingReplacement (.finishProposedSpellCosts .teamwork true false false)
+    gMorphSacOpenRep.stepWorkStep (.finishProposedSpellCosts .teamwork true)
+  let gMorphSacOpenRepBeholdRun :=
+    gMorphSacOpenRep.stepWorkStep (.finishProposedSpellCosts .behold true)
+  let gMorphSacOpenRepSneakRun :=
+    gMorphSacOpenRep.stepWorkStep (.finishProposedSpellCosts .sneak true)
   let gMorphSacOpenRepFinRun :=
-    gMorphSacOpenRep.resumePendingReplacement (.finishProposedSpellCosts .finalize true false false)
+    gMorphSacOpenRep.stepWorkStep (.finishProposedSpellCosts .finalize true)
 
-  -- Unstripped `.seq (.finishTurnFaceUp ..) tail` under an already-open `.chooseReplacement`:
-  let gMorphLegOpenSeqFalse :=
-    gMorphLeg.changes #[
+  -- Queued `[.driver ..., .work (.finishTurnFaceUp ..)]` under an already-open `.chooseReplacement`:
+  let gMorphLegOpenSeqRun :=
+    (gMorphLeg.changes #[
       .pushContinuationFrame {},
-      .pendingReplacement (some (.seq (.finishTurnFaceUp p1 morphLegId false) .finishResolutionChoice)),
+      .pushTask (.driver .finishResolution),
+      .pushTask (.work (.finishTurnFaceUp p1 morphLegId)),
       .pending (.chooseReplacement p0 #[])
-    ]
-  let gMorphLegOpenSeqTrue :=
-    gMorphLeg.changes #[
-      .pushContinuationFrame {},
-      .pendingReplacement (some (.seq (.finishTurnFaceUp p1 morphLegId true) .finishResolutionChoice)),
-      .pending (.chooseReplacement p0 #[])
-    ]
-  let gMorphCleanOpenSeqFalse :=
-    gMorphClean.changes #[
-      .pushContinuationFrame {},
-      .pendingReplacement (some (.seq (.finishTurnFaceUp p1 morphCleanId false) (.receivePriority p2))),
-      .pending (.chooseReplacement p0 #[])
-    ]
-  let gMorphCleanOpenSeqTrue :=
-    gMorphClean.changes #[
-      .pushContinuationFrame {},
-      .pendingReplacement (some (.seq (.finishTurnFaceUp p1 morphCleanId true) (.receivePriority p2))),
-      .pending (.chooseReplacement p0 #[])
-    ]
+    ]).change (.pending .none) |>.runUntilIdleOrPrompt 0
 
-  -- Post-resume `g1.priority` classification with pre-existing `pendingReplacement` vs `outerPendingReplacements`:
-  let gMorphPreRecv :=
-    gMorphClean.changes #[
+  -- Post-resume `priority` with enclosing `.driver (.receivePriority p2 .full)` and/or intermediate work:
+  let gMorphPreRecvRun :=
+    (gMorphClean.changes #[
       .pushContinuationFrame {},
-      .pendingReplacement (some (.receivePriority p2))
-    ]
-  let gMorphPreRecvRun := gMorphPreRecv.resumePendingReplacement (.finishTurnFaceUp p1 morphCleanId false)
-  let gMorphPreOuter :=
-    gMorphClean.changes #[
+      .pushTask (.driver (.receivePriority p2 .full)),
+      .pushTask (.work (.finishTurnFaceUp p1 morphCleanId))
+    ]).runUntilIdleOrPrompt 0
+  let gMorphPreOuterRun :=
+    (gMorphClean.changes #[
       .pushContinuationFrame {},
-      .pushOuterPendingReplacement (.receivePriority p2),
-      .pendingReplacement (some (.gainLife p0 1 (some testCause)))
-    ]
-  let gMorphPreOuterRun := gMorphPreOuter.resumePendingReplacement (.finishTurnFaceUp p1 morphCleanId false)
-  let gMorphOnlyOuter :=
-    gMorphClean.changes #[
-      .pushContinuationFrame {},
-      .pushOuterPendingReplacement (.receivePriority p2)
-    ]
-  let gMorphOnlyOuterRun := gMorphOnlyOuter.resumePendingReplacement (.finishTurnFaceUp p1 morphCleanId false)
+      .pushTask (.driver (.receivePriority p2 .full)),
+      .pushTask (.work (.gainLife p0 1 (some testCause))),
+      .pushTask (.work (.finishTurnFaceUp p1 morphCleanId))
+    ]).runUntilIdleOrPrompt 0
 
   let item1aOk :=
-    mustHold "1a_receivePriorityPreservesPendingPriorityOnPromptSettle"
-      (gAfterRecvPrompt.pendingPriority == some p2 &&
-       gAfterRecvPrompt.pendingReplacement == some .finishResolutionChoice) &&
-    mustHold "1a_finishAndGrantPriorityPreservesPendingPriorityOnPromptSettle"
-      (gAfterFinishGrantPrompt.pendingPriority == some p2 &&
-       gAfterFinishGrantPrompt.pendingReplacement == some .finishResolutionChoice) &&
+    mustHold "1a_receivePriorityPreservesPriorityOnPromptSettle"
+      (gAfterRecvPrompt.queuedPriorityRecipient? == some p2 &&
+       gAfterRecvPrompt.tasks == #[.driver (.receivePriority p2 .full), .driver .finishResolution] &&
+       gAfterRecvPromptRun.pending == .resolutionChoice p0 (.mayCastUpToFromExile #[exCardId] 1) &&
+       gAfterRecvPromptRun.queuedPriorityRecipient? == some p2) &&
+    mustHold "1a_finishAndGrantPriorityPreservesPriorityOnPromptSettle"
+      (gAfterFinishGrantPrompt.queuedPriorityRecipient? == some p2 &&
+       gAfterFinishGrantPrompt.tasks == #[.driver (.receivePriority p2 .full), .driver .finishResolution] &&
+       gAfterFinishGrantPromptRun.pending == .resolutionChoice p0 (.mayCastUpToFromExile #[exCardId] 1) &&
+       gAfterFinishGrantPromptRun.queuedPriorityRecipient? == some p2) &&
     mustHold "1a_finishPostCastOuterDoesNotPrependFrc"
-      (gPostCastOuter1.pendingReplacement == gPostCastOuter0.pendingReplacement) &&
-    mustHold "1a_finishPostCastSettlingPreservesPendingPriority"
-      (gPostCastSettling1.pendingPriority == some p2 &&
-       gPostCastSettling1.pendingReplacement == some .finishResolutionChoice) &&
-    mustHold "1a_advanceProbeClearsProposedSpellOnSeq"
-      (gStalePropSeq.anyContinuationGrantsPriority &&
-       gStalePropSeq.anyContinuationSettlesControlFlow &&
-       !gFinalizeSacPrompt.anyContinuationGrantsPriority &&
-       gFinalizeSacPrompt.anyContinuationSettlesControlFlow) &&
+      (gPostCastOuter1.tasks == gPostCastOuter0.tasks &&
+       gPostCastOuterOwner1.tasks == gPostCastOuterOwner0.tasks) &&
+    mustHold "1a_finishPostCastSettlingPreservesQueuedPriority"
+      (gPostCastSettling1.queuedPriorityRecipient? == some p2 &&
+       gPostCastSettling1.tasks == #[.driver (.receivePriority p2 .full), .driver .finishResolution] &&
+       gPostCastSettlingRun.pending == .resolutionChoice p0 (.mayCastUpToFromExile #[exCardId] 1) &&
+       gPostCastSettlingRun.queuedPriorityRecipient? == some p2) &&
+    mustHold "1a_postCastAndFinalizeSacPromptRuntime"
+      (gStalePropSeqRun.pending == .none &&
+       gStalePropSeqRun.priority == p0 &&
+       gStalePropSeqRun.tasks.isEmpty &&
+       gFinalizeSacPromptRun.pending == .sacrificePermanent p0 stackSpellId0 &&
+       gFinalizeSacPromptRun.proposedSpell.isSome &&
+       gFinalizeSacPromptRun.hasProposalScope) &&
     mustHold "1a_finishResolutionChoiceRuntimeAlignment"
-      (!gFrcRand.anyContinuationGrantsPriority &&
-       !gFrcOuterPrompt.anyContinuationGrantsPriority &&
-       gFrcOuterPrompt.anyContinuationSettlesControlFlow &&
-       gFrcOuterExplicit.firstContinuationPriorityGrant? == some (some p2) &&
-       !gFrcLegend.anyContinuationGrantsPriority &&
-       gFrcLegend.anyContinuationSettlesControlFlow)
+      (gFrcRandRun.afterRandom == .draw p0 1 &&
+       gFrcRandRun.tasks == #[.driver .finishResolution] &&
+       gFrcRandRun.queuedPriorityRecipient?.isNone &&
+       gFrcOuterPromptRun.pending == .declareAttackers &&
+       gFrcOuterPromptRun.queuedPriorityRecipient?.isNone &&
+       gFrcOuterExplicit.queuedPriorityRecipient? == some p2 &&
+       gFrcOuterExplicitRun.pending == .none &&
+       gFrcOuterExplicitRun.priority == p2 &&
+       gFrcOuterExplicitRun.tasks.isEmpty &&
+       (match gFrcLegendRun.pending with | .chooseLegend q nm ids => q == p0 && nm == legBearDef.name && ids.size == 2 | _ => false) &&
+       gFrcLegendRun.queuedPriorityRecipient? == some p0)
 
   let item1bOk :=
     mustHold "1b_drawStepProbes"
-      (gDrawEmpty2.priorityRecipientOfContinuation? false (.finishPostStep (.beginStepBody .draw)) == none &&
-       gDrawEmpty4.priorityRecipientOfContinuation? false (.finishPostStep (.beginStepBody .draw)) == some p1 &&
-       gDrawSkip.priorityRecipientOfContinuation? false (.finishPostStep (.beginStepBody .draw)) == some p0) &&
+      (gDrawEmpty2Run.over &&
+       (gDrawEmpty2Run.player p0).lost &&
+       !gDrawEmpty4Run.over &&
+       (gDrawEmpty4Run.player p0).leftTheGame &&
+       gDrawEmpty4Run.pending == .none &&
+       gDrawEmpty4Run.priority == p1 &&
+       !gDrawSkipRun.over &&
+       !(gDrawSkipRun.player p0).lost &&
+       gDrawSkipRun.step == .precombatMain &&
+       gDrawSkipRun.pending == .none &&
+       gDrawSkipRun.priority == p0) &&
     mustHold "1b_combatDamageStepProbes"
-      (gCbtLethal.priorityRecipientOfContinuation? false (.finishPostStep (.beginStepBody .combatDamage)) == none &&
-       gCbtTrig.priorityRecipientOfContinuation? false (.finishPostStep (.beginStepBody .combatDamage)) == none) &&
-    mustHold "1b_unhandledDrainLeafNotDropped"
-      (!gUnhandledRep.anyContinuationGrantsPriority &&
-       gUnhandledRep.priorityRecipientOfContinuation? false unhandledDmgCont == none) &&
+      (gCbtLethalRun.over &&
+       (gCbtLethalRun.player p1).lost &&
+       !gCbtTrigRun.over &&
+       gCbtTrigRun.pending == .chooseTriggerToStack p0 &&
+       gCbtTrigRun.queuedPriorityRecipient? == some p0) &&
+    mustHold "1b_atomicWorkLeafNotDropped"
+      (!gUnhandledRep.hasControlOwner &&
+       gUnhandledRep.queuedPriorityRecipient?.isNone &&
+       gUnhandledRecv.tasks == #[.driver (.receivePriority p2 .full), .work unhandledDmgWork] &&
+       gUnhandledRun.pending == .none &&
+       gUnhandledRun.priority == p2 &&
+       (gUnhandledRun.player p1).life == (g4.player p1).life - 3) &&
     mustHold "1b_wasAssigningCombatDamageGrantsWhenUnambiguous"
-      (gBlkDone.continuationGrantsPriority false fcCombatDone &&
-       gBlkDone.priorityRecipientOfContinuation? false fcCombatDone == some p0) &&
+      (gBlkCombatRun.pending == .none &&
+       gBlkCombatRun.priority == p0 &&
+       gBlkCombatRun.tasks.isEmpty) &&
     mustHold "1b_sneakLinkedExileAndOwnerDiscardProbes"
       ((gSnkAfterOppProbe.player p0).hand.isEmpty && -- opp's attacker went to opp's hand, NOT p0's!
        !(gSnkAfterOppProbe.permanentsOf p0).isEmpty && -- linkedExile bear returned to p0!
        (gSnkOwnAfterProbe.player p0).hand.size == 1 && -- caster-owned attacker returned to p0's hand!
-       !gSnkOppWithProp.continuationGrantsPriority false (.finishProposedSpellCosts .sneak true false false)) &&
-    mustHold "1b_turnFaceUpHadOuterAndOpenReplacementProbes"
-      (gMorphClean.continuationGrantsPriority false (.finishTurnFaceUp p1 morphCleanId false) &&
-       gMorphClean.continuationSettlesControlFlow false (.finishTurnFaceUp p1 morphCleanId false) &&
-       gMorphClean.priorityRecipientOfContinuation? false (.finishTurnFaceUp p1 morphCleanId false) == some p1 &&
-       gMorphClean.firstPriorityGrantRecipient? false (.finishTurnFaceUp p1 morphCleanId false) == some (some p1) &&
-       gMorphCleanRun.pending == .none &&
+       !(gSnkOppWithProp.finishProposedSpellCosts .sneak true).isOk &&
+       gSnkOppScopeRun.pending == .none &&
+       gSnkOppScopeRun.proposedSpell.isNone &&
+       gSnkOppScopeRun.priority == p0 &&
+       gSnkOwnScopeRun.pending == .discardForAdditionalCost p0 &&
+       gSnkOwnScopeRun.proposedSpell.isSome) &&
+    mustHold "1b_turnFaceUpOuterDriverAndOpenReplacementRuntime"
+      (gMorphCleanRun.pending == .none &&
        gMorphCleanRun.priority == p1 &&
+       gMorphCleanRun.tasks.isEmpty &&
        !(gMorphCleanRun.object! morphCleanId).status.faceDown &&
-       gMorphCleanProp.priorityRecipientOfContinuation? false (.finishProposedSpellCosts .finalize true false false) == some p1 &&
-       !gMorphLeg.continuationGrantsPriority false (.finishTurnFaceUp p1 morphLegId false) &&
-       gMorphLeg.continuationSettlesControlFlow false (.finishTurnFaceUp p1 morphLegId false) &&
-       gMorphLeg.priorityRecipientOfContinuation? false (.finishTurnFaceUp p1 morphLegId false) == none &&
+       gMorphCleanPropRun.pending == .none &&
+       gMorphCleanPropRun.priority == p1 &&
+       gMorphCleanPropRun.proposedSpell.isNone &&
+       !gMorphCleanPropRun.hasProposalScope &&
+       !(gMorphCleanPropRun.object! morphCleanId).status.faceDown &&
+       gMorphCleanPropNoGrantRun.pending == .none &&
+       gMorphCleanPropNoGrantRun.priority == p1 &&
+       !(gMorphCleanPropNoGrantRun.object! morphCleanId).status.faceDown &&
        (match gMorphLegRun.pending with | .chooseLegend q _ _ => q == p1 | _ => false) &&
-       !gMorphLeg.continuationGrantsPriority false (.seq (.finishTurnFaceUp p1 morphLegId false) .finishResolutionChoice) &&
-       gMorphLeg.continuationSettlesControlFlow false (.seq (.finishTurnFaceUp p1 morphLegId false) .finishResolutionChoice) &&
-       gMorphClean.priorityRecipientOfContinuation? false (.seq (.finishTurnFaceUp p1 morphCleanId true) (.receivePriority p2)) == some p2 &&
-       gMorphFlush.continuationGrantsPriority false (.finishTurnFaceUp p1 morphFlushId false) &&
-       gMorphFlush.priorityRecipientOfContinuation? false (.finishTurnFaceUp p1 morphFlushId false) == some p1 &&
-       gMorphFlush.firstPriorityGrantRecipient? false (.finishTurnFaceUp p1 morphFlushId false) == some (some p1) &&
+       gMorphLegRun.queuedPriorityRecipient? == some p1 &&
+       (match gMorphLegSeqRun.pending with | .chooseLegend q _ _ => q == p1 | _ => false) &&
+       gMorphLegSeqRun.queuedPriorityRecipient? == some p1 &&
        (match gMorphFlushRun.pending with | .chooseReplacement q cs => q == p0 && cs.size == 2 | _ => false) &&
-       gMorphFlushRun.firstContinuationPriorityGrant? == some (some p1) &&
-       !gMorphFlush.continuationGrantsPriority false (.finishTurnFaceUp p1 morphFlushId true) &&
-       gMorphFlush.priorityRecipientOfContinuation? false (.finishTurnFaceUp p1 morphFlushId true) == none &&
-       gMorphFlush.firstPriorityGrantRecipient? false (.finishTurnFaceUp p1 morphFlushId true) == none &&
+       gMorphFlushRun.queuedPriorityRecipient? == some p1 &&
+       gMorphFlushDone.pending == .none &&
+       gMorphFlushDone.priority == p1 &&
        (match gMorphFlushOuterRun.pending with | .chooseReplacement q cs => q == p0 && cs.size == 2 | _ => false) &&
-       gMorphFlushOuterRun.firstContinuationPriorityGrant? == none &&
+       gMorphFlushOuterRun.queuedPriorityRecipient?.isNone &&
+       gMorphFlushOuterDone.pending == .declareAttackers &&
        (match gMorphSacPaused.pending with | .chooseReplacement q cs => q == p1 && cs.size == 2 | _ => false) &&
-       gMorphSacPaused.anyContinuationSettlesControlFlow &&
-       gMorphSacPaused.anyContinuationGrantsPriority &&
-       gMorphSacPaused.firstContinuationPriorityGrant? == some (some p1) &&
-       gMorphSacPaused.continuationSettlesControlFlow false (.finishTurnFaceUp p1 morphSacId false) &&
-       gMorphSacPaused.continuationGrantsPriority false (.finishTurnFaceUp p1 morphSacId false) &&
-       (gMorphSacPaused.change (.pendingReplacement none)).priorityRecipientOfContinuation? false (.finishTurnFaceUp p1 morphSacId false) == some p1 &&
+       (gMorphSacPaused.object! morphSacId).status.faceDown &&
+       gMorphSacPaused.tasks.contains (.work (.finishTurnFaceUp p1 morphSacId)) &&
        gMorphSacDone.pending == .none &&
        gMorphSacDone.priority == p1 &&
+       gMorphSacDone.proposedSpell.isNone &&
+       !gMorphSacDone.hasProposalScope &&
        !(gMorphSacDone.object! morphSacId).status.faceDown &&
-       gMorphOpenFalse.anyContinuationSettlesControlFlow &&
-       gMorphOpenFalse.anyContinuationGrantsPriority &&
-       gMorphOpenFalse.firstContinuationPriorityGrant? == some (some p1) &&
-       gMorphOpenFalse.continuationSettlesControlFlow false (.finishTurnFaceUp p1 morphCleanId false) &&
-       gMorphOpenFalse.priorityRecipientOfContinuation? false (.finishTurnFaceUp p1 morphCleanId false) == some p1 &&
-       !gMorphOpenTrue.anyContinuationSettlesControlFlow &&
-       !gMorphOpenTrue.anyContinuationGrantsPriority &&
-       !gMorphOpenTrue.continuationSettlesControlFlow false (.finishTurnFaceUp p1 morphCleanId true) &&
-       -- `.finishProposedSpellCosts` deferred immediately while `.chooseReplacement` is open (`Decisions.lean:5526-5528`):
+       gMorphOpenSoloStillPaused.pending == .chooseReplacement p0 #[] &&
+       (gMorphOpenSoloStillPaused.object! morphCleanId).status.faceDown &&
+       gMorphOpenSoloResumed.pending == .none &&
+       gMorphOpenSoloResumed.priority == p1 &&
+       !(gMorphOpenSoloResumed.object! morphCleanId).status.faceDown &&
+       gMorphOpenOuterResumed.pending == .none &&
+       gMorphOpenOuterResumed.priority == p2 &&
+       !(gMorphOpenOuterResumed.object! morphCleanId).status.faceDown &&
+       -- `.finishProposedSpellCosts` deferred immediately while `.chooseReplacement` is open:
        gMorphLegPropOpenRun.pending == .chooseReplacement p0 #[ridA, ridB] &&
        (gMorphLegPropOpenRun.object! morphLegId).status.faceDown &&
-       !gMorphLegPropOpen.continuationGrantsPriority false (.finishProposedSpellCosts .finalize true false false) &&
-       gMorphLegPropOpen.continuationSettlesControlFlow false (.finishProposedSpellCosts .finalize true false false) &&
-       !gMorphLegPropOpen.continuationGrantsPriority false (.seq (.finishProposedSpellCosts .finalize true false false) .finishResolutionChoice) &&
-       gMorphLegPropOpen.continuationSettlesControlFlow false (.seq (.finishProposedSpellCosts .finalize true false false) .finishResolutionChoice) &&
-       !gMorphLegPropOpen.continuationGrantsPriority false (.seq (.finishProposedSpellCosts .finalize true true false) .finishResolutionChoice) &&
-       !gMorphLegPropOpen.continuationSettlesControlFlow false (.seq (.finishProposedSpellCosts .finalize true true false) .finishResolutionChoice) &&
+       gMorphLegPropOpenRun.tasks.back? == some (.work (.finishProposedSpellCosts .finalize true)) &&
        gMorphCleanPropOpenRun.pending == .chooseReplacement p0 #[ridA, ridB] &&
        (gMorphCleanPropOpenRun.object! morphCleanId).status.faceDown &&
-       !gMorphCleanPropOpen.continuationGrantsPriority false (.finishProposedSpellCosts .finalize true false false) &&
-       gMorphCleanPropOpen.continuationSettlesControlFlow false (.finishProposedSpellCosts .finalize true false false) &&
-       gMorphCleanPropOpen.priorityRecipientOfContinuation? false (.finishProposedSpellCosts .finalize true false false) == none &&
-       -- Once `.chooseReplacement` is resolved (real `mustApply (.chooseReplacement ridA)`, `anyContinuation*`,
-       -- cleared `pending == .none`) or on non-replacement `.activateManaAbilities` (`Decisions.lean:5638`):
-       !gMorphLegProp.continuationGrantsPriority false (.finishProposedSpellCosts .finalize true false false) &&
-       gMorphLegProp.continuationSettlesControlFlow false (.finishProposedSpellCosts .finalize true false false) &&
-       !gMorphLegProp.continuationGrantsPriority false (.seq (.finishProposedSpellCosts .finalize true true false) .finishResolutionChoice) &&
-       gMorphLegProp.continuationSettlesControlFlow false (.seq (.finishProposedSpellCosts .finalize true true false) .finishResolutionChoice) &&
-       !gMorphLegPropQueued.anyContinuationGrantsPriority &&
-       gMorphLegPropQueued.anyContinuationSettlesControlFlow &&
+       gMorphCleanPropOpenRun.tasks.back? == some (.work (.finishProposedSpellCosts .finalize true)) &&
+       -- Once `.chooseReplacement` is resolved or on non-replacement `.activateManaAbilities`:
        !(gMorphLegPropResolved.object! morphLegId).status.faceDown &&
        gMorphLegPropResolved.proposedSpell.isNone &&
+       !gMorphLegPropResolved.hasProposalScope &&
        (match gMorphLegPropResolved.pending with | .chooseLegend q _ _ => q == p1 | _ => false) &&
-       gMorphCleanProp.priorityRecipientOfContinuation? false (.finishProposedSpellCosts .finalize false false false) == some p1 &&
-       gMorphCleanPropQueued.anyContinuationGrantsPriority &&
-       gMorphCleanPropQueued.firstContinuationPriorityGrant? == some (some p1) &&
+       gMorphLegPropResolved.queuedPriorityRecipient? == some p1 &&
        !(gMorphCleanPropResolved.object! morphCleanId).status.faceDown &&
        gMorphCleanPropResolved.proposedSpell.isNone &&
+       !gMorphCleanPropResolved.hasProposalScope &&
        gMorphCleanPropResolved.pending == .none &&
        gMorphCleanPropResolved.priority == p1 &&
-       gMorphCleanPropPayMana.priorityRecipientOfContinuation? false (.finishProposedSpellCosts .finalize true false false) == some p1 &&
-       gMorphCleanPropPayMana.priorityRecipientOfContinuation? false (.seq (.finishProposedSpellCosts .finalize true true false) (.receivePriority p2)) == some p2 &&
-       -- Non-self prefix/suffix preservation in `localOuter?` (`removeExactPendingReplacement`):
+       gMorphCleanPropPayManaRun.pending == .none &&
+       gMorphCleanPropPayManaRun.priority == p1 &&
+       !(gMorphCleanPropPayManaRun.object! morphCleanId).status.faceDown &&
+       gMorphCleanPropPayManaOuterRun.pending == .none &&
+       gMorphCleanPropPayManaOuterRun.priority == p2 &&
+       !(gMorphCleanPropPayManaOuterRun.object! morphCleanId).status.faceDown &&
+       -- Enclosing driver and intermediate work preservation below `.proposalScope`:
        gMorphPropPrefixSelfRun.pending == .none &&
        gMorphPropPrefixSelfRun.priority == p2 &&
-       gMorphPropPrefixSelf.priorityRecipientOfContinuation? false (.finishProposedSpellCosts .finalize true false false) == some p2 &&
-       gMorphPropPrefixOtherFaceUpRun.pending == .none &&
-       gMorphPropPrefixOtherFaceUpRun.priority == p2 &&
-       gMorphPropPrefixOtherFaceUp.continuationGrantsPriority false (.finishProposedSpellCosts .finalize true false false) &&
-       gMorphPropPrefixOtherFaceUp.priorityRecipientOfContinuation? false (.finishProposedSpellCosts .finalize true false false) == some p2 &&
-       gMorphPropPrefixOtherFaceUp.firstPriorityGrantRecipient? false (.finishProposedSpellCosts .finalize true false false) == some (some p2) &&
+       gMorphPropPrefixOtherWorkRun.pending == .none &&
+       gMorphPropPrefixOtherWorkRun.priority == p2 &&
+       (gMorphPropPrefixOtherWorkRun.player p0).life == (g4.player p0).life + 1 &&
        gMorphPropOtherFaceUpThenRecvRun.pending == .none &&
        gMorphPropOtherFaceUpThenRecvRun.priority == p2 &&
-       gMorphPropOtherFaceUpThenRecv.priorityRecipientOfContinuation? false (.finishProposedSpellCosts .finalize true false false) == some p2 &&
        -- Departed morph defers while `.chooseReplacement` is open (leaving proposal in place)
-       -- and classifies as proposal reversal once `.chooseReplacement` is no longer open:
+       -- and reverses once `.chooseReplacement` is no longer open:
        gMorphGoneOpenRepRun.pending == .chooseReplacement p0 #[ridA, ridB] &&
        gMorphGoneOpenRepRun.proposedSpell.isSome &&
-       !gMorphGoneOpenRep.continuationGrantsPriority false (.finishProposedSpellCosts .finalize true false false) &&
-       gMorphGoneOpenRep.continuationSettlesControlFlow false (.finishProposedSpellCosts .finalize true false false) &&
-       gMorphGoneOpenRep.priorityRecipientOfContinuation? false (.finishProposedSpellCosts .finalize true false false) == none &&
-       !gMorphGoneOpenRep.continuationGrantsPriority false (.finishProposedSpellCosts .finalize false false false) &&
-       gMorphGoneOpenRep.continuationSettlesControlFlow false (.finishProposedSpellCosts .finalize false false false) &&
-       !gMorphGoneOpenRep.continuationGrantsPriority false (.finishProposedSpellCosts .finalize true true false) &&
-       !gMorphGoneOpenRep.continuationSettlesControlFlow false (.finishProposedSpellCosts .finalize true true false) &&
-       !gMorphGoneOpenRepNoCkpt.continuationGrantsPriority false (.finishProposedSpellCosts .finalize true false false) &&
-       gMorphGoneOpenRepNoCkpt.continuationSettlesControlFlow false (.finishProposedSpellCosts .finalize true false false) &&
+       gMorphGoneOpenRepNoCkptRun.pending == .chooseReplacement p0 #[ridA, ridB] &&
+       gMorphGoneOpenRepNoCkptRun.proposedSpell.isSome &&
        gMorphGoneNoRepRun.proposedSpell.isNone &&
+       !gMorphGoneNoRepRun.hasProposalScope &&
        gMorphGoneNoRepRun.pending == .none &&
        gMorphGoneNoRepRun.priority == p1 &&
-       gMorphGoneNoRep.priorityRecipientOfContinuation? false (.finishProposedSpellCosts .finalize true false false) == some p1 &&
-       gMorphGoneNoRep.continuationGrantsPriority false (.finishProposedSpellCosts .finalize false false false) &&
-       !gMorphGoneNoRepNoCkpt.continuationGrantsPriority false (.finishProposedSpellCosts .finalize true false false) &&
-       !gMorphGoneNoRepNoCkpt.continuationSettlesControlFlow false (.finishProposedSpellCosts .finalize true false false) &&
-       gMorphGoneQueued.anyContinuationGrantsPriority &&
-       gMorphGoneQueued.firstContinuationPriorityGrant? == some (some p1) &&
+       gMorphGoneNoRepNoGrantRun.proposedSpell.isNone &&
+       gMorphGoneNoRepNoGrantRun.pending == .none &&
+       gMorphGoneNoRepNoGrantRun.priority == p1 &&
+       !(gMorphGoneNoRepNoCkpt.finishProposedSpellCosts .finalize true).isOk &&
        gMorphGoneResolved.proposedSpell.isNone &&
+       !gMorphGoneResolved.hasProposalScope &&
        gMorphGoneResolved.pending == .none &&
        gMorphGoneResolved.priority == p1 &&
-       -- Early stages / unpayable sacrifice also defer immediately under open `.chooseReplacement`:
+       -- Early stages / unpayable sacrifice also defer immediately under open `.chooseReplacement`
+       -- and reverse cleanly once no `.chooseReplacement` is open:
        gMorphSacOpenRepTeamRun.pending == .chooseReplacement p0 #[ridA, ridB] &&
        gMorphSacOpenRepTeamRun.proposedSpell.isSome &&
+       gMorphSacOpenRepBeholdRun.pending == .chooseReplacement p0 #[ridA, ridB] &&
+       gMorphSacOpenRepBeholdRun.proposedSpell.isSome &&
+       gMorphSacOpenRepSneakRun.pending == .chooseReplacement p0 #[ridA, ridB] &&
+       gMorphSacOpenRepSneakRun.proposedSpell.isSome &&
        gMorphSacOpenRepFinRun.pending == .chooseReplacement p0 #[ridA, ridB] &&
        gMorphSacOpenRepFinRun.proposedSpell.isSome &&
-       !gMorphSacOpenRep.continuationGrantsPriority false (.finishProposedSpellCosts .teamwork true false false) &&
-       gMorphSacOpenRep.continuationSettlesControlFlow false (.finishProposedSpellCosts .teamwork true false false) &&
-       !gMorphSacOpenRep.continuationGrantsPriority false (.finishProposedSpellCosts .behold true false false) &&
-       gMorphSacOpenRep.continuationSettlesControlFlow false (.finishProposedSpellCosts .behold true false false) &&
-       !gMorphSacOpenRep.continuationGrantsPriority false (.finishProposedSpellCosts .sneak true false false) &&
-       gMorphSacOpenRep.continuationSettlesControlFlow false (.finishProposedSpellCosts .sneak true false false) &&
-       !gMorphSacOpenRep.continuationGrantsPriority false (.finishProposedSpellCosts .finalize true false false) &&
-       gMorphSacOpenRep.continuationSettlesControlFlow false (.finishProposedSpellCosts .finalize true false false) &&
-       !gMorphSacOpenRep.continuationGrantsPriority false (.seq (.finishProposedSpellCosts .teamwork true true false) .finishResolutionChoice) &&
-       !gMorphSacOpenRep.continuationSettlesControlFlow false (.seq (.finishProposedSpellCosts .teamwork true true false) .finishResolutionChoice) &&
-       gMorphSacNoRep.priorityRecipientOfContinuation? false (.finishProposedSpellCosts .teamwork true false false) == some p1 &&
-       -- Unstripped `.seq (.finishTurnFaceUp ..) tail` under open `.chooseReplacement`:
-       !gMorphLegOpenSeqFalse.continuationGrantsPriority false (.seq (.finishTurnFaceUp p1 morphLegId false) .finishResolutionChoice) &&
-       gMorphLegOpenSeqFalse.continuationSettlesControlFlow false (.seq (.finishTurnFaceUp p1 morphLegId false) .finishResolutionChoice) &&
-       !gMorphLegOpenSeqFalse.anyContinuationGrantsPriority &&
-       gMorphLegOpenSeqFalse.anyContinuationSettlesControlFlow &&
-       !gMorphLegOpenSeqTrue.continuationGrantsPriority false (.seq (.finishTurnFaceUp p1 morphLegId true) .finishResolutionChoice) &&
-       gMorphLegOpenSeqTrue.continuationSettlesControlFlow false (.seq (.finishTurnFaceUp p1 morphLegId true) .finishResolutionChoice) &&
-       !gMorphLegOpenSeqTrue.anyContinuationGrantsPriority &&
-       gMorphLegOpenSeqTrue.anyContinuationSettlesControlFlow &&
-       gMorphCleanOpenSeqFalse.priorityRecipientOfContinuation? false (.seq (.finishTurnFaceUp p1 morphCleanId false) (.receivePriority p2)) == some p1 &&
-       gMorphCleanOpenSeqFalse.firstContinuationPriorityGrant? == some (some p1) &&
-       gMorphCleanOpenSeqTrue.priorityRecipientOfContinuation? false (.seq (.finishTurnFaceUp p1 morphCleanId true) (.receivePriority p2)) == some p2 &&
-       gMorphCleanOpenSeqTrue.firstContinuationPriorityGrant? == some (some p2) &&
-       -- Post-resume `g1.priority` with pre-existing `pendingReplacement` vs `outerPendingReplacements`:
+       gMorphSacNoRepRun.proposedSpell.isNone &&
+       !gMorphSacNoRepRun.hasProposalScope &&
+       gMorphSacNoRepRun.pending == .none &&
+       gMorphSacNoRepRun.priority == p1 &&
+       -- Queued legend morph under open `.chooseReplacement` opens `.chooseLegend p1` on resume:
+       (match gMorphLegOpenSeqRun.pending with | .chooseLegend q _ _ => q == p1 | _ => false) &&
+       gMorphLegOpenSeqRun.queuedPriorityRecipient? == some p1 &&
+       -- Post-resume `priority` with enclosing `.driver (.receivePriority p2 .full)` and intermediate work:
        gMorphPreRecvRun.pending == .none &&
        gMorphPreRecvRun.priority == p2 &&
-       gMorphPreRecv.continuationGrantsPriority false (.finishTurnFaceUp p1 morphCleanId false) &&
-       gMorphPreRecv.priorityRecipientOfContinuation? false (.finishTurnFaceUp p1 morphCleanId false) == some p2 &&
-       gMorphPreRecv.firstPriorityGrantRecipient? false (.finishTurnFaceUp p1 morphCleanId false) == some (some p2) &&
        gMorphPreOuterRun.pending == .none &&
        gMorphPreOuterRun.priority == p2 &&
-       gMorphPreOuter.priorityRecipientOfContinuation? false (.finishTurnFaceUp p1 morphCleanId false) == some p2 &&
-       gMorphOnlyOuterRun.pending == .none &&
-       gMorphOnlyOuterRun.priority == p2 &&
-       gMorphOnlyOuter.priorityRecipientOfContinuation? false (.finishTurnFaceUp p1 morphCleanId false) == some p2)
+       (gMorphPreOuterRun.player p0).life == (g4.player p0).life + 1)
 
   mustHold "1a" item1aOk &&
   mustHold "1b" item1bOk &&
   mustHold "1.replay"
     (replayOk #[
-      gAfterRecvPrompt, gAfterFinishGrantPrompt, gPostCastOuter1, gPostCastSettling1,
-      gStalePropSeq, gFinalizeSacPrompt, gFrcRand, gFrcOuterPrompt, gFrcOuterExplicit, gFrcLegend,
-      gDrawEmpty2, gDrawEmpty4, gDrawSkip, gCbtLethal, gCbtTrig, gBlkDone, gSnkOpp0, gSnkOwn0,
-      gMorphCleanRun, gMorphLegRun, gMorphFlushRun, gMorphFlushOuterRun, gMorphSacPaused, gMorphSacDone,
+      gAfterRecvPrompt, gAfterRecvPromptRun, gAfterFinishGrantPrompt, gAfterFinishGrantPromptRun,
+      gPostCastOuter1, gPostCastOuterOwner1, gPostCastSettling1, gPostCastSettlingRun,
+      gStalePropSeqRun, gFinalizeSacPromptRun, gFrcRandRun, gFrcOuterPromptRun,
+      gFrcOuterExplicitRun, gFrcLegendRun,
+      gDrawEmpty2Run, gDrawEmpty4Run, gDrawSkipRun, gCbtLethalRun, gCbtTrigRun,
+      gUnhandledRun, gBlkCombatRun, gSnkOppScopeRun, gSnkOwnScopeRun,
+      gMorphCleanRun, gMorphCleanPropRun, gMorphCleanPropNoGrantRun,
+      gMorphLegRun, gMorphLegSeqRun, gMorphFlushRun, gMorphFlushDone,
+      gMorphFlushOuterRun, gMorphFlushOuterDone, gMorphSacPaused, gMorphSacDone,
+      gMorphOpenSoloStillPaused, gMorphOpenSoloResumed, gMorphOpenOuterResumed,
       gMorphLegPropOpenRun, gMorphLegPropResolved, gMorphCleanPropOpenRun, gMorphCleanPropResolved,
-      gMorphPropPrefixSelfRun, gMorphPropPrefixOtherFaceUpRun, gMorphPropOtherFaceUpThenRecvRun,
-      gMorphGoneNoRepRun, gMorphGoneOpenRepRun, gMorphGoneResolved,
-      gMorphSacOpenRepTeamRun, gMorphSacOpenRepFinRun,
-      gMorphPreRecvRun, gMorphPreOuterRun, gMorphOnlyOuterRun ])
+      gMorphCleanPropPayManaRun, gMorphCleanPropPayManaOuterRun,
+      gMorphPropPrefixSelfRun, gMorphPropPrefixOtherWorkRun, gMorphPropOtherFaceUpThenRecvRun,
+      gMorphGoneNoRepRun, gMorphGoneNoRepNoGrantRun, gMorphGoneOpenRepRun,
+      gMorphGoneOpenRepNoCkptRun, gMorphGoneResolved,
+      gMorphSacNoRepRun, gMorphSacOpenRepTeamRun, gMorphSacOpenRepBeholdRun,
+      gMorphSacOpenRepSneakRun, gMorphSacOpenRepFinRun, gMorphLegOpenSeqRun,
+      gMorphPreRecvRun, gMorphPreOuterRun ])
 
 end Phase53Item1EventAlignment
 

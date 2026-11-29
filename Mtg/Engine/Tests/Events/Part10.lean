@@ -124,171 +124,163 @@ section Phase42Item1EventAlignment
   let (firstGrpName, firstGrpIds) :=
     match gTwoGrpPaused0.pending with | .chooseLegend _ nm ids => (nm, ids) | _ => ("", #[])
   let secondGrpName := if firstGrpName == bear.name then hero.name else bear.name
-  -- Append an outer `.gainLife p1 5` AFTER `.closeBatch origTwoBid _` (after `.checkSBA`), exile one member of group 1 to invalidate it,
-  -- and set `p1` at 0 life: with `deferRestore := false`, `.leavePlayersWhoLost` runs right after `.closeBatch` ahead of `.gainLife p1 5`
-  -- (eliminating `p1` and pausing on `Pending.mayPayGeneric p0 1`); with `deferRestore := true`, `.checkSBA` is stripped after `.closeBatch`
-  -- so `.gainLife p1 5` runs immediately and saves `p1` at 5 life before `keepLegend`'s `receivePriority` checks SBAs!
+  -- Append an outer `.gainLife p1 5` right below `.closeBatch origTwoBid _` (above `.sbaFixpoint`), exile one member of group 1 to invalidate it,
+  -- and set `p1` at 0 life: `checkSBACountedWithLeaves` chains `.sbaFixpoint` above `.gainLife p1 5` (so after Group 2 `keepLegend`,
+  -- `.sbaFixpoint` runs ahead of `.gainLife p1 5`, eliminating `p1` and restoring `Pending.mayPayGeneric p0 1`);
+  -- `runSbaFixpointCore` with `deferRestore := true` does NOT push `.sbaFixpoint` above `.gainLife p1 5`, so after Group 2 `keepLegend`,
+  -- `.gainLife p1 5` runs right after `.closeBatch` and saves `p1` at 5 life!
   let gRepausePend0 :=
-    ((gTwoGrpPaused0.chainPendingReplacement (.gainLife p1 5 (some testCause))).setLifeTotal p1 0)
+    ((gTwoGrpPaused0.chainWork (.gainLife p1 5 (some testCause))).setLifeTotal p1 0)
   let (gRepausePendInv, _) := gRepausePend0.move firstGrpIds[0]! .exile none (cause := some testCause) (suppressInteractive := true)
-  -- (i-a) `flushedFromPending == true`, `deferRestore := false`:
-  let (gRepPendMid, repPendDid, repPendSaved?, repPendPop, repPendDep, repPendRw) :=
-    gRepausePendInv.checkSBACountedWithLeavesCore
-      (savedIn := some (.mayPayGeneric p0 1)) (popOuterIn := false) (departedIn := #[p2]) (deferRestore := false)
+  -- (i-a) `checkSBACountedWithLeaves` (chains `.sbaFixpoint` on pause):
+  let (gRepPendMid, repPendDid, repPendDep) :=
+    gRepausePendInv.checkSBACountedWithLeaves
+      (savedIn := some (.mayPayGeneric p0 1)) (departedIn := #[p2])
   let secondKeepId := match gRepPendMid.pending with | .chooseLegend _ _ ids => ids[0]! | _ => ⟨999999⟩
   let gRepPendDone := mustApply gRepPendMid p0 (.keepLegend secondKeepId)
-  -- (i-b) `flushedFromPending == true`, `deferRestore := true` strips leading `.checkSBA` after `.closeBatch`:
-  let (gRepPendDeferMid, _, _, _, _, _) :=
-    gRepausePendInv.checkSBACountedWithLeavesCore
-      (savedIn := some (.mayPayGeneric p0 1)) (popOuterIn := false) (departedIn := #[p2]) (deferRestore := true)
+  -- (i-b) `runSbaFixpointCore` (`deferRestore := true`, does not push `.sbaFixpoint`):
+  let (gRepPendDeferMid, stPendDefer, donePendDefer) :=
+    gRepausePendInv.runSbaFixpointCore
+      { savedPending := some (.mayPayGeneric p0 1), departed := #[p2], deferRestore := true }
   let gRepPendDeferDone := mustApply gRepPendDeferMid p0 (.keepLegend secondKeepId)
-  -- (i-c) `flushedFromPending == false` (outer-stack `2858–2872` arm: `pendingReplacement := none`, `outerPendingReplacements` holds the paused batch cont):
-  let pausedCont := gRepausePendInv.pendingReplacement.get!
+  -- (i-c) Same with an additional outer task at index 0 below `.sbaFixpoint`:
   let gRepauseOuterInv :=
-    gRepausePendInv.changes #[.pendingReplacement none, .pushOuterPendingReplacement pausedCont]
-  let (gRepOuterMid, repOuterDid, _, repOuterPop, _, _) :=
-    gRepauseOuterInv.checkSBACountedWithLeavesCore
-      (savedIn := some (.mayPayGeneric p0 1)) (popOuterIn := true) (departedIn := #[p2]) (deferRestore := false)
+    gRepausePendInv.change (.insertTask 0 (.work (.gainLife p0 2 (some testCause))))
+  let (gRepOuterMid, repOuterDid, _) :=
+    gRepauseOuterInv.checkSBACountedWithLeaves
+      (savedIn := some (.mayPayGeneric p0 1)) (departedIn := #[p2])
   let gRepOuterDone := mustApply gRepOuterMid p0 (.keepLegend secondKeepId)
-  let (gRepOuterDeferMid, _, _, repOuterDeferPop, _, _) :=
-    gRepauseOuterInv.checkSBACountedWithLeavesCore
-      (savedIn := some (.mayPayGeneric p0 1)) (popOuterIn := true) (departedIn := #[p2]) (deferRestore := true)
+  let (gRepOuterDeferMid, stOuterDefer, doneOuterDefer) :=
+    gRepauseOuterInv.runSbaFixpointCore
+      { savedPending := some (.mayPayGeneric p0 1), departed := #[p2], deferRestore := true }
   let gRepOuterDeferDone := mustApply gRepOuterDeferMid p0 (.keepLegend secondKeepId)
 
   let repauseRewriteOk :=
-    repPendDid && repPendSaved? == some (.mayPayGeneric p0 1) && repPendPop && repPendDep == #[p2] && repPendRw.isNone &&
+    repPendDid && repPendDep == #[p2] &&
     gRepPendMid.currentBatch.map Prod.fst == some origTwoBid &&
     (match gRepPendMid.pending with | .chooseLegend q nm ids => q == p0 && nm == secondGrpName && ids.size == 2 | _ => false) &&
     (gRepPendDone.player p1).leftTheGame &&
     gRepPendDone.pending == .mayPayGeneric p0 1 &&
-    -- With `deferRestore := true`, `.checkSBA` was stripped so `.gainLife p1 5` ran right after `.closeBatch` and saved `p1` at 5 life:
+    -- With `runSbaFixpointCore` (`deferRestore := true`), `.gainLife p1 5` ran right after `.closeBatch` and saved `p1` at 5 life:
+    !donePendDefer && stPendDefer.savedPending == some (.mayPayGeneric p0 1) &&
     !(gRepPendDeferDone.player p1).leftTheGame &&
     (gRepPendDeferDone.player p1).life == 5 &&
-    repOuterDid && repOuterPop &&
+    repOuterDid &&
     gRepOuterMid.currentBatch.map Prod.fst == some origTwoBid &&
     (gRepOuterDone.player p1).leftTheGame &&
     gRepOuterDone.pending == .mayPayGeneric p0 1 &&
-    repOuterDeferPop &&
+    !doneOuterDefer && stOuterDefer.savedPending == some (.mayPayGeneric p0 1) &&
     !(gRepOuterDeferDone.player p1).leftTheGame &&
-    (gRepOuterDeferDone.player p1).life == 5
+    (gRepOuterDeferDone.player p1).life == 5 &&
+    (gRepOuterDeferDone.player p0).life == (gTwoGrpBase.player p0).life + 2
 
-  -- (ii) `mergeLeaveArgs` in `checkSBACountedWithLeavesCore`, `rewriteRepausedPostCloseBatch`, and `checkSBACounted`:
+  -- (ii) `runSbaFixpointCore`, prompt-collision stashing in `leavePlayersWhoLostCore`, and `checkSBACounted`:
   let gMerge0 :=
     g4.changes #[
       .pending (.chooseLegend p0 "Stale" #[⟨999999⟩]),
       .pushContinuationFrame {},
-      .pendingReplacement (some (.seq
-        (.leavePlayersWhoLost (some (.scry p0 1)) false #[p2] none)
-        (.gainLife p0 3 (some testCause)))) ]
-  let (gMerged1, _, mSaved1, mPop1, mDep1, mRw1) :=
-    gMerge0.checkSBACountedWithLeavesCore
-      (savedIn := none) (popOuterIn := false) (departedIn := #[p3]) (rewindProposalIn := none)
-      (deferRestore := true)
-  -- Collision where BOTH `s0` (`some (.scry p0 1)`) and `savedIn` (`some (.mayPayGeneric p0 1)`) are non-`.none`:
-  let (gMergedBoth, _, mSavedBoth, mPopBoth, mDepBoth, _) :=
-    gMerge0.checkSBACountedWithLeavesCore
-      (savedIn := some (.mayPayGeneric p0 1)) (popOuterIn := false) (departedIn := #[p3]) (rewindProposalIn := none)
-      (deferRestore := true)
-  -- `rw0 <|> rewindProposalIn` (`some false <|> some true == some false`) on mid-flush re-pause:
-  let closeOnly := match gTwoGrpPaused0.pendingReplacement with | some (.seq cb _) => cb | _ => .checkSBA
-  let gRepMerge0 :=
-    gTwoGrpPaused0.change (.pendingReplacement (some (.seq
-      closeOnly
-      (.leavePlayersWhoLost (some (.scry p0 1)) false #[p2] (some false)))))
-  let (gRepMergeInv, _) := gRepMerge0.move firstGrpIds[0]! .exile none (cause := some testCause) (suppressInteractive := true)
-  let (_, _, rmSaved, _, rmDep, rmRw) :=
-    gRepMergeInv.checkSBACountedWithLeavesCore
-      (savedIn := none) (popOuterIn := false) (departedIn := #[p3]) (rewindProposalIn := some true)
-      (deferRestore := true)
-  -- `checkSBACounted` peeling `.leavePlayersWhoLost` (with `p1` at 0 life) and re-chaining it ahead of `.gainLife p0 3`:
+      .pushTask (.work (.gainLife p0 3 (some testCause))),
+      .pushTask (.sbaFixpoint { savedPending := some (.scry p0 1), departed := #[p2] }) ]
+  let (gMerged1, stMerged1, doneMerged1) :=
+    gMerge0.runSbaFixpointCore
+      { savedPending := none, departed := #[p3], rewindProposal := false, deferRestore := true }
+  -- Prompt collision where BOTH `savedIn` (`some (.mayPayGeneric p0 1)`) and open `g.pending` (`some (.scry p0 1)`) are non-`.none`:
+  let gCollide0 :=
+    (g4.record (GameEvent.playerLost g4.turnNumber p1 .conceded (cause := some testCause))).changes #[
+      .pushContinuationFrame {},
+      .pending (.scry p0 1) ]
+  let (gMergedBoth, mSavedBoth, mDepBoth, _) :=
+    gCollide0.leavePlayersWhoLostCore
+      (savedIn := some (.mayPayGeneric p0 1)) (departedIn := #[p3])
+  -- Mid-flush re-pause preserving `SbaFixpointState` fields (`savedPending`, `departed`, `rewindProposal := false`):
+  let (gRepMergeInv, _) := gTwoGrpPaused0.move firstGrpIds[0]! .exile none (cause := some testCause) (suppressInteractive := true)
+  let (_, stRepMerge, doneRepMerge) :=
+    gRepMergeInv.runSbaFixpointCore
+      { savedPending := some (.scry p0 1), departed := #[p2, p3], rewindProposal := false, deferRestore := true }
+  -- `checkSBACounted` running SBA + leave for `p1` at 0 life while preserving queued `.sbaFixpoint` ahead of `.gainLife p0 3`:
   let gCountedLeave0 := (gMerge0.setLifeTotal p1 0)
   let (gCountedLeave1, countedLeaveDid) := gCountedLeave0.checkSBACounted
   let gCountedLeaveDone := gCountedLeave1.drainPendingContinuations
 
-  -- (iii) Recursive leftmost `.seq` peeling at depth 3 (both on `pendingReplacement` and on `outerPendingReplacements`):
-  let deepSeq : PendingReplacement :=
-    .seq
-      (.seq
-        (.seq .checkSBA (.gainLife p0 2 (some testCause)))
-        (.gainLife p0 3 (some testCause)))
-      (.gainLife p0 4 (some testCause))
+  -- (iii) Deep LIFO `Game.tasks` stack draining after stale `.chooseLegend` normalization:
+  let deepTasks : Array TaskFrame := #[
+    .work (.gainLife p0 4 (some testCause)),
+    .work (.gainLife p0 3 (some testCause)),
+    .work (.gainLife p0 2 (some testCause)),
+    .sbaFixpoint {} ]
   let gDeepPend0 :=
     g4.changes #[
       .pending (.chooseLegend p0 "Stale" #[⟨999999⟩]),
       .pushContinuationFrame {},
-      .pendingReplacement (some deepSeq) ]
+      .setTasks deepTasks ]
   let (gDeepPend1, _) := gDeepPend0.checkSBACounted
   let gDeepPendDone := gDeepPend1.drainPendingContinuations
-  let gDeepOuter0 :=
-    g4.changes #[
-      .pending (.chooseLegend p0 "Stale" #[⟨999999⟩]),
-      .pushContinuationFrame {},
-      .pushOuterPendingReplacement deepSeq ]
-  let (gDeepOuterDone, _, _, deepOuterPop, _, _) :=
-    gDeepOuter0.checkSBACountedWithLeavesCore (popOuterIn := true) (deferRestore := false)
+  let (gDeepOuterMid, _, _) := gDeepPend0.checkSBACountedWithLeaves
+  let gDeepOuterDone := gDeepOuterMid.drainPendingContinuations
 
   let mergeAndPeelOk :=
-    mSaved1 == some (.scry p0 1) && mPop1 && mDep1 == #[p2, p3] && mRw1.isNone &&
-    gMerged1.currentBatch.isNone && gMerged1.pendingReplacement.isNone &&
-    gMerged1.outerPendingReplacements == #[.gainLife p0 3 (some testCause)] &&
-    gMergedBoth.currentBatch.isNone && gMergedBoth.pendingReplacement.isNone &&
-    mSavedBoth == some (.scry p0 1) && mPopBoth && mDepBoth == #[p2, p3] &&
-    gMergedBoth.outerPendingReplacements ==
-      #[.seq (.gainLife p0 3 (some testCause))
-             (.restorePending (.mayPayGeneric p0 1) false (departed := #[p2, p3]))] &&
-    rmSaved == some (.scry p0 1) && rmDep == #[p2, p3] && rmRw == some false &&
-    countedLeaveDid && (gCountedLeave1.player p1).lost && !(gCountedLeave1.player p1).leftTheGame &&
+    doneMerged1 && stMerged1.didSba && stMerged1.departed == #[p3] && !stMerged1.rewindProposal &&
+    gMerged1.currentBatch.isNone && gMerged1.pending == .none &&
+    gMerged1.tasks == #[.work (.gainLife p0 3 (some testCause)), .sbaFixpoint { savedPending := some (.scry p0 1), departed := #[p2] }] &&
+    gMergedBoth.currentBatch.isNone &&
+    mSavedBoth == some (.scry p0 1) && mDepBoth == #[p3, p1] &&
+    gMergedBoth.tasks == #[.work (.restorePending (.mayPayGeneric p0 1) none #[p3, p1])] &&
+    !doneRepMerge && stRepMerge.savedPending == some (.scry p0 1) && stRepMerge.departed == #[p2, p3] && !stRepMerge.rewindProposal &&
+    countedLeaveDid && (gCountedLeave1.player p1).lost &&
     (gCountedLeaveDone.player p1).leftTheGame &&
     gCountedLeaveDone.pending == .scry p0 1 &&
-    gDeepPend1.pendingReplacement != some deepSeq &&
+    gDeepPend1.pending == .none &&
     (gDeepPendDone.player p0).life == (g4.player p0).life + 9 &&
-    !deepOuterPop &&
-    (gDeepOuterDone.player p0).life == (g4.player p0).life + 9
+    gDeepPendDone.tasks.isEmpty &&
+    (gDeepOuterDone.player p0).life == (g4.player p0).life + 9 &&
+    gDeepOuterDone.tasks.isEmpty
   let item1bOk := repauseRewriteOk && mergeAndPeelOk
 
-  -- 1c. `ManaAbilities` priority deferral (`finishAndGrantPriorityFwd`, `anyContinuationGrantsPriorityFwd`, `isCarrierOnlyFrame`):
+  -- 1c. `ManaAbilities` priority deferral on the unified `TaskFrame` stack (`ensureControlOwner`, `.interp`, `.driver`):
   --     Set `p1` at 0 life and non-active `p2` holding priority so any premature `receivePriority` eliminates `p1` before queued work!
   let gMana0 := ((addPermanent (addPermanent g4 p2LandDef p2 p2) painLandDef p2 p2).change (.priority p2)).setLifeTotal p1 0
   let p2Forest := (gMana0.permanentsOf p2).find? (·.name == p2LandDef.name) |>.get!
   let p2Pain := (gMana0.permanentsOf p2).find? (·.name == painLandDef.name) |>.get!
-  -- (i) Unpaused mana ability with `outerPendingReplacements := #[.gainLife p1 5]` drains outer continuation BEFORE `receivePriority p2`:
+  -- (i) Unpaused mana ability with outer `.work (.gainLife p1 5)` drains outer work BEFORE `.driver (.receivePriority p2)`:
   let gManaOuter0 :=
-    gMana0.changes #[.pushContinuationFrame {}, .pushOuterPendingReplacement (.gainLife p1 5 (some testCause))]
+    gMana0.changes #[.pushContinuationFrame {}, .pushTask (.work (.gainLife p1 5 (some testCause)))]
   let gManaOuterDone :=
-    gManaOuter0.finishActivateManaAbilityPostSac p2 p2Forest.id p2Forest.printed.name
-      (gManaOuter0.snapshot p2Forest) #[.colorless] true (some 0) .none 0 false .none (wasPaused := false)
-  -- (ii) Unpaused mana ability when `outerPendingReplacements` already grants priority (`.receivePriority p3`):
+    (gManaOuter0.finishActivateManaAbilityPostSac p2 p2Forest.id p2Forest.printed.name
+      (gManaOuter0.snapshot p2Forest) #[.colorless] true (some 0) .none 0 false .none (wasPaused := false)).runUntilIdleOrPrompt 0
+  -- (ii) Unpaused mana ability when `g.tasks` already has an explicit control owner (`.driver (.receivePriority p3)`):
   let gManaOuterPrio0 :=
-    (gMana0.setLifeTotal p1 20).changes #[.pushContinuationFrame {}, .pushOuterPendingReplacement (.receivePriority p3)]
+    (gMana0.setLifeTotal p1 20).changes #[.pushContinuationFrame {}, .pushTask (.driver (.receivePriority p3))]
   let gManaOuterPrioDone :=
-    gManaOuterPrio0.finishActivateManaAbilityPostSac p2 p2Forest.id p2Forest.printed.name
-      (gManaOuterPrio0.snapshot p2Forest) #[.colorless] true (some 0) .none 0 false .none (wasPaused := false)
-  -- (iii) Unpaused mana ability with `interpWait?` (`gainLifeFixed 5` for `p1`):
+    (gManaOuterPrio0.finishActivateManaAbilityPostSac p2 p2Forest.id p2Forest.printed.name
+      (gManaOuterPrio0.snapshot p2Forest) #[.colorless] true (some 0) .none 0 false .none (wasPaused := false)).runUntilIdleOrPrompt 0
+  -- (iii) Unpaused mana ability with suspended `.interp` (`gainLifeFixed 5` for `p1`):
   let interpWaitP1 : InterpState := {
     ctx := { controller := p1, sourceId := some p2Forest.id }
     queue := #[Instruction.gainLifeFixed 5]
     stack := #[]
   }
   let gManaTrigSeq0 :=
-    gMana0.change (.pushContinuationFrame { interpWait? := some interpWaitP1 })
+    gMana0.changes #[.pushContinuationFrame {}, .pushTask (.interp interpWaitP1)]
   let gManaTrigSeqDone :=
-    gManaTrigSeq0.finishActivateManaAbilityPostSac p2 p2Forest.id p2Forest.printed.name
-      (gManaTrigSeq0.snapshot p2Forest) #[.colorless] true (some 0) .none 0 false .none (wasPaused := false)
+    (gManaTrigSeq0.finishActivateManaAbilityPostSac p2 p2Forest.id p2Forest.printed.name
+      (gManaTrigSeq0.snapshot p2Forest) #[.colorless] true (some 0) .none 0 false .none (wasPaused := false)).runUntilIdleOrPrompt 0
   let gManaMayRes0 :=
-    gMana0.change (.pushContinuationFrame {
-      interpWait? := some { interpWaitP1 with stack := #[.branchOnChoice (Instruction.gainLifeFixed 5) .noop], queue := #[] }
-      stepEnv := #[(⟨999⟩, { succeeded := true })]
-    })
+    gMana0.changes #[
+      .pushContinuationFrame { stepEnv := #[(⟨999⟩, { succeeded := true })] },
+      .pushTask (.interp { interpWaitP1 with stack := #[.branchOnChoice (Instruction.gainLifeFixed 5) .noop], queue := #[] }) ]
   let gManaMayResDone :=
-    gManaMayRes0.finishActivateManaAbilityPostSac p2 p2Forest.id p2Forest.printed.name
-      (gManaMayRes0.snapshot p2Forest) #[.colorless] true (some 0) .none 0 false .none (wasPaused := false)
-  -- (iv) Unpaused mana ability inside an active non-empty resolution frame (`resolvingAbility := some ab.id`) with no queued work:
+    (gManaMayRes0.finishActivateManaAbilityPostSac p2 p2Forest.id p2Forest.printed.name
+      (gManaMayRes0.snapshot p2Forest) #[.colorless] true (some 0) .none 0 false .none (wasPaused := false)).runUntilIdleOrPrompt 0
+  -- (iv) Unpaused mana ability inside an active non-empty resolution frame (`resolvingAbility := some ab.id`) during a mana prompt:
   let (gManaResFrame0, activeAb) := gMana0.allocStackAbility p2Forest p2
-  let gManaResFrame1 := gManaResFrame0.change (.pushContinuationFrame { resolvingAbility := some activeAb.id })
+  let gManaResFrame1 :=
+    gManaResFrame0.changes #[
+      .pushContinuationFrame { resolvingAbility := some activeAb.id },
+      .pending (.mayPayGeneric p2 1) ]
   let gManaResFrameDone :=
     gManaResFrame1.finishActivateManaAbilityPostSac p2 p2Forest.id p2Forest.printed.name
-      (gManaResFrame1.snapshot p2Forest) #[.colorless] true (some 0) .none 0 false .none (wasPaused := false)
-  -- (v) Pain-land `Pending.chooseReplacement` pause with `outerPendingReplacements := #[.gainLife p1 5]` on non-active `p2`:
+      (gManaResFrame1.snapshot p2Forest) #[.colorless] true (some 0) .none 0 false (.mayPayGeneric p2 1) (wasPaused := false)
+  -- (v) Pain-land `Pending.chooseReplacement` pause with outer `.work (.gainLife p1 5)` on non-active `p2`:
   let gPain0 := addPermanent (addPermanent gMana0 leyADef p2 p2) leyBDef p2 p2
   let pLeyA := (gPain0.permanentsOf p2).find? (·.name == leyADef.name) |>.get!.id
   let pLeyB := (gPain0.permanentsOf p2).find? (·.name == leyBDef.name) |>.get!.id
@@ -301,43 +293,45 @@ section Phase42Item1EventAlignment
       (.replacement { id := pRidB, source := some pLeyB, controller := some p2, affectedPlayer := p2, kind := .multiplyDamage none 2 })
       (cause := some testCause)).changes #[
         .pushContinuationFrame {},
-        .pushOuterPendingReplacement (.gainLife p1 5 (some testCause)) ])
+        .pushTask (.work (.gainLife p1 5 (some testCause))) ])
   let painIdx := (gPainReady.manaAbilityDefs (gPainReady.object! p2Pain.id)).findIdx? (fun d => d.damageYou > 0) |>.get!
   let gPainPaused : Game :=
     match gPainReady.activateManaAbility p2 p2Pain.id painIdx #[.colored .red] with
     | .ok g => g
     | .error e => panic! e
   let gPainResumed := mustApply gPainPaused p2 (.chooseReplacement pRidA)
-  -- Pain-land inside an active `resolvingAbility` frame with no queued work does NOT chain `.receivePriority`:
+  -- Pain-land inside an active `resolvingAbility` frame during `.mayPayGeneric p2 1` restores `.mayPayGeneric p2 1` without running SBAs:
   let gPainInRes0 :=
     (((gPain0.createEffect
       (.replacement { id := pRidA, source := some pLeyA, controller := some p2, affectedPlayer := p2, kind := .addNoncombatDamage none 1 })
       (cause := some testCause)).createEffect
       (.replacement { id := pRidB, source := some pLeyB, controller := some p2, affectedPlayer := p2, kind := .multiplyDamage none 2 })
-      (cause := some testCause)).change (.pushContinuationFrame { resolvingAbility := some activeAb.id }))
+      (cause := some testCause)).changes #[
+        .pushContinuationFrame { resolvingAbility := some activeAb.id },
+        .pending (.mayPayGeneric p2 1) ])
   let gPainInResPaused :=
     gPainInRes0.finishActivateManaAbilityPostSac p2 p2Pain.id p2Pain.printed.name
-      (gPainInRes0.snapshot p2Pain) #[.colored .red] true (some painIdx) .none 1 false .none (wasPaused := false)
+      (gPainInRes0.snapshot p2Pain) #[.colored .red] true (some painIdx) .none 1 false (.mayPayGeneric p2 1) (wasPaused := false)
   let gPainInResResumed := mustApply gPainInResPaused p2 (.chooseReplacement pRidA)
-  -- (vi) `abortDepartedManaAbilityCont` when `p2` already departed while `outerPendingReplacements` holds `.gainLife p1 5`:
+  -- (vi) `abortDepartedManaAbilityCont` when `p2` already departed while `g.tasks` holds `.work (.gainLife p1 5)`:
   let gAbortDep0 :=
     ((gMana0.record (GameEvent.playerLost gMana0.turnNumber p2 .conceded (cause := some testCause))).record
       (GameEvent.playerLeftGame gMana0.turnNumber p2 (cause := some testCause))).changes #[
         .pushContinuationFrame {},
-        .pushOuterPendingReplacement (.gainLife p1 5 (some testCause)) ]
+        .pushTask (.work (.gainLife p1 5 (some testCause))) ]
   let gAbortDepDone :=
-    gAbortDep0.finishActivateManaAbilityPostSac p2 p2Forest.id p2Forest.printed.name
-      (gAbortDep0.snapshot p2Forest) #[.colorless] true (some 0) .none 0 false .none (wasPaused := true)
+    (gAbortDep0.finishActivateManaAbilityPostSac p2 p2Forest.id p2Forest.printed.name
+      (gAbortDep0.snapshot p2Forest) #[.colorless] true (some 0) .none 0 false .none (wasPaused := true)).runUntilIdleOrPrompt 0
 
   let item1cOk :=
     !(gManaOuterDone.player p1).lost && (gManaOuterDone.player p1).life == 5 && gManaOuterDone.priority == p2 &&
     gManaOuterPrioDone.priority == p3 &&
     !(gManaTrigSeqDone.player p1).lost && (gManaTrigSeqDone.player p1).life == 5 && gManaTrigSeqDone.priority == p2 &&
     !(gManaMayResDone.player p1).lost && (gManaMayResDone.player p1).life == 5 && gManaMayResDone.priority == p2 &&
-    !(gManaResFrameDone.player p1).lost && gManaResFrameDone.continuations.size == 1 &&
-    gPainPaused.pendingPriority == some p2 &&
+    !(gManaResFrameDone.player p1).lost && gManaResFrameDone.pending == .mayPayGeneric p2 1 && gManaResFrameDone.continuations.size == 1 &&
+    gPainPaused.queuedPriorityRecipient? == some p2 &&
     !(gPainResumed.player p1).lost && (gPainResumed.player p1).life == 5 && gPainResumed.priority == p2 &&
-    !(gPainInResResumed.player p1).lost &&
+    !(gPainInResResumed.player p1).lost && gPainInResResumed.pending == .mayPayGeneric p2 1 &&
     !(gAbortDepDone.player p1).lost && (gAbortDepDone.player p1).life == 5 && gAbortDepDone.priority == p0
 
   mustHold "1a.cumulativeLegendAtt" item1aOk &&
@@ -851,14 +845,14 @@ section Phase42Item4EventAlignment
 
   -- 4a. Resolving stack-object `abId` (`g.resolvingAbility <|> g.resolvingSpell`) before `resolvingForObj` (`o.sourceId`)
   --     in `ResolutionChoices` `.mayPayPickThen`:
-  --     Save `proposalCheckpoint`, record a same-checkpoint `.costPayment .tap p0 (some dorkObj.id)`, untap `dorkObj`,
+  --     Push `.proposalScope`, record a same-checkpoint `.costPayment .tap p0 (some dorkObj.id)`, untap `dorkObj`,
   --     and resolve `.mayPayPickThen .tapUntappedCreature` under `resolvingAbility := some trigAb.id` (whose `o.sourceId == some dorkObj.id`!)
   --     and under `resolvingSpell := some spellObj.id`:
   let gAb0 := readyControlledForTurn (addPermanent g2 bear p0 p0) p0
   let dorkObj := (gAb0.permanentsOf p0).find? (·.name == bear.name) |>.get!
   let gSameCkptTap :=
     setTapped
-      ((gAb0.change .saveProposalCheckpoint).becomeTapped dorkObj
+      ((gAb0.pushProposalScope p0 .activatedAbility).becomeTapped dorkObj
         (cause := some (.costPayment .tap p0 (some dorkObj.id))))
       dorkObj.id false
   let (gWithTrigAb, trigAb) := gSameCkptTap.allocStackAbility (gSameCkptTap.object! dorkObj.id) p0
@@ -1042,26 +1036,25 @@ section Phase43Item1EventAlignment
       (.oneOf (.explicit #[.colored .red, .colored .green]) (.const 1)) (damageYou := 1)]
   }
 
-  -- 1a. Dismissed-batch SBA flushing in `concede` (`finishConcedePriority` preserving non-active `savedPendingPrio`)
-  --     and `queuedLinkedExile` re-pause rewriting (`newBid != origBid` in `rewriteRepausedPostCloseBatch`
-  --     for both `deferRestore == false` and `deferRestore == true`), plus `checkSBACounted` non-pausing
-  --     re-chaining / `contHasLeave` merging and `combineOuterContinuations` `O_0 >> rest >> O_caller` ordering:
-  -- (i) `concede` on a stale paused batch (`.chooseLegend p2 ...` with non-active `pendingPriority := some p3`
-  --     and `.checkSBA` in `pendingReplacement` after `.closeBatch`): `p2` conceding flushes the dismissed batch,
-  --     peels `.checkSBA`, runs SBAs (killing 1/0 `fragileLordDef`), and grants priority to `p3` (NOT `p0`)!
+  -- 1a. Dismissed-batch SBA flushing in `concede` (`concedeTail` preserving non-active `savedPriority`),
+  --     `queuedLinkedExile` re-pause (`newBid != origBid`) under `checkSBACountedWithLeaves` vs `runSbaFixpointCore`,
+  --     and LIFO `Game.tasks` ordering across `checkSBACounted`:
+  -- (i) `concede` on a stale paused batch (`.chooseLegend p2 ...` with non-active `.driver (.receivePriority p3)`
+  --     and `.sbaFixpoint` on `g.tasks`): `p2` conceding flushes the dismissed batch,
+  --     runs SBAs (killing 1/0 `fragileLordDef`), and grants priority to `p3` (NOT `p0`)!
   let gP2LegPaused :=
     (addPermanent (addPermanent g4 legBearDef p2 p2) legBearDef p2 p2).receivePriority p3
   let gWithZeroToughness := addPermanent gP2LegPaused fragileLordDef p0 p0
   let zeroToughId := (gWithZeroToughness.permanentsOf p0).find? (·.name == fragileLordDef.name) |>.get!.id
   let gAfterP2Concede := mustApply gWithZeroToughness p2 .concede
   let concedeFlushOk :=
-    gP2LegPaused.pendingPriority == some p3 &&
+    gP2LegPaused.queuedPriorityRecipient? == some p3 &&
     gAfterP2Concede.currentBatch.isNone &&
     gAfterP2Concede.pending == .none &&
     (gAfterP2Concede.followMovedToZone? zeroToughId (· == .graveyard p0)).isSome &&
     gAfterP2Concede.priority == p3
 
-  -- (ii) `queuedLinkedExile` `newBid != origBid` re-pause in `checkSBACountedWithLeavesCore`:
+  -- (ii) `queuedLinkedExile` `newBid != origBid` re-pause in `checkSBACountedWithLeaves` vs `runSbaFixpointCore`:
   --      Pause on a 2-copy legend batch `origQBid` for `p0`, queue an exiled creature `exBear` (`entersTappedUnlessPayLife := some 2`)
   --      in `queuedLinkedExile`, chain `.gainLife p1 5` after `.closeBatch`, set `p1` at 0 life, and exile one legend copy
   --      so `origQBid` flushes and `returnQueuedLinkedExile` re-pauses on `newBid != origQBid`:
@@ -1074,42 +1067,41 @@ section Phase43Item1EventAlignment
   let origQBid := gQPaused0.currentBatch.get!.1
   let qLegId0 := match gQPaused0.pending with | .chooseLegend _ _ ids => ids[0]! | _ => ⟨999999⟩
   let gQQueued :=
-    ((gQPaused0.change (.queueLinkedExile #[exBearId])).chainPendingReplacement
+    ((gQPaused0.change (.queueLinkedExile #[exBearId])).chainWork
       (.gainLife p1 5 (some testCause))).setLifeTotal p1 0
   let (gQInv, _) := gQQueued.move qLegId0 .exile none (cause := some testCause) (suppressInteractive := true)
-  let (gQRepFalse, qDidFalse, qSavedFalse, _, qDepFalse, _) :=
-    gQInv.checkSBACountedWithLeavesCore
-      (savedIn := some (.mayPayGeneric p0 1)) (departedIn := #[p2]) (deferRestore := false)
+  let (gQRepFalse, qDidFalse, qDepFalse) :=
+    gQInv.checkSBACountedWithLeaves
+      (savedIn := some (.mayPayGeneric p0 1)) (departedIn := #[p2])
   let newQBid := gQRepFalse.currentBatch.get!.1
   let qRidFalse := match gQRepFalse.pending with | .chooseReplacement _ rids => rids[0]! | _ => { kind := .entersTappedDeclinePayLife }
   let gQRepFalseDone := mustApply gQRepFalse p0 (.chooseReplacement qRidFalse)
-  let (gQRepTrue, _, _, qPoTrue, _, _) :=
-    gQInv.checkSBACountedWithLeavesCore
-      (savedIn := some (.mayPayGeneric p0 1)) (departedIn := #[p2]) (deferRestore := true)
+  let (gQRepTrue, stQTrue, doneQTrue) :=
+    gQInv.runSbaFixpointCore
+      { savedPending := some (.mayPayGeneric p0 1), departed := #[p2], deferRestore := true }
   let qRidTrue := match gQRepTrue.pending with | .chooseReplacement _ rids => rids[0]! | _ => { kind := .entersTappedDeclinePayLife }
   let gQRepTrueDone := mustApply gQRepTrue p0 (.chooseReplacement qRidTrue)
   let gQRepTrueDrained := gQRepTrueDone.drainPendingContinuations
   let queuedRepauseOk :=
-    qDidFalse && qSavedFalse == some (.mayPayGeneric p0 1) && qDepFalse == #[p2] &&
+    qDidFalse && qDepFalse == #[p2] &&
     newQBid != origQBid &&
     (match gQRepFalse.pending with | .chooseReplacement q _ => q == p0 | _ => false) &&
-    -- `deferRestore := false`: `.leavePlayersWhoLost` ran right after `newQBid` closed (ahead of `.gainLife p1 5`), so `p1` left and `.mayPayGeneric` restored:
+    -- `checkSBACountedWithLeaves`: `.sbaFixpoint` ran right after `newQBid` closed (ahead of `.gainLife p1 5`), so `p1` left and `.mayPayGeneric` restored:
     (gQRepFalseDone.player p1).leftTheGame &&
     gQRepFalseDone.pending == .mayPayGeneric p0 1 &&
-    -- `deferRestore := true`: `.checkSBA` / `.leavePlayersWhoLost` was NOT chained on `newQBid`, and `.gainLife p1 5` was stashed on `outerPendingReplacements` (`qPoTrue == true`):
-    qPoTrue &&
+    -- `runSbaFixpointCore` (`deferRestore := true`): `.sbaFixpoint` was NOT pushed above `.gainLife p1 5`, so `.gainLife p1 5` saved `p1` at 5 life:
+    !doneQTrue && stQTrue.savedPending == some (.mayPayGeneric p0 1) &&
     !(gQRepTrueDone.player p1).leftTheGame &&
     !(gQRepTrueDrained.player p1).leftTheGame &&
     (gQRepTrueDrained.player p1).life == 5
 
-  -- (iii) `checkSBACounted` non-pausing re-chaining (peeled `.leavePlayersWhoLost none false #[] none` with pre-existing
-  --       `lost && !leftTheGame` player `p1`, and peeled `.checkSBA` when `changed == true`) + `chainOrMergeLeave` upgrade
-  --       of post-`.closeBatch` `.checkSBA` + `combineOuterContinuations` (`O_0 >> rest >> O_caller` ordering):
+  -- (iii) `checkSBACounted` with pre-existing lost player `p1` / 0-toughness `fragileLordDef` + LIFO `Game.tasks` ordering:
   let gPreLost0 :=
     (g4.record (GameEvent.playerLost g4.turnNumber p1 .conceded (cause := some testCause))).changes #[
       .pending (.chooseLegend p0 "Stale" #[⟨999999⟩]),
       .pushContinuationFrame {},
-      .pendingReplacement (some (.seq (.leavePlayersWhoLost none false #[] none) (.gainLife p0 4 (some testCause)))) ]
+      .pushTask (.work (.gainLife p0 4 (some testCause))),
+      .pushTask (.sbaFixpoint {}) ]
   let (gPreLost1, _) := gPreLost0.checkSBACounted
   let gPreLostDone := gPreLost1.drainPendingContinuations
 
@@ -1117,23 +1109,23 @@ section Phase43Item1EventAlignment
     (addPermanent g4 fragileLordDef p0 p0).changes #[
       .pending (.chooseLegend p0 "Stale" #[⟨999999⟩]),
       .pushContinuationFrame {},
-      .pendingReplacement (some (.seq .checkSBA (.gainLife p0 6 (some testCause)))) ]
+      .pushTask (.work (.gainLife p0 6 (some testCause))),
+      .pushTask (.sbaFixpoint {}) ]
   let (gPeelSba1, peelSbaDid) := gPeelSba0.checkSBACounted
-  -- `peelSbaDid == true` (`fragileLordDef` died), so `.checkSBA` was re-chained ahead of `.gainLife p0 6`:
+  -- `peelSbaDid == true` (`fragileLordDef` died), and `.sbaFixpoint {}` remains ahead of `.gainLife p0 6`:
   let gPeelSbaDone := gPeelSba1.drainPendingContinuations
 
-  -- `combineOuterContinuations` ordering (`O_0 >> rest >> O_caller` when `po0 == true` and `popOuterCaller == true`):
+  -- LIFO task stack ordering (`+2` -> `+3` -> `+5` after `.sbaFixpoint {}`):
   let gOrder0 :=
     g4.changes #[
       .pending (.chooseLegend p0 "Stale" #[⟨999999⟩]),
       .pushContinuationFrame {},
-      -- Outer stack bottom-to-top: push inner `O_0` (`+2`) first, then outer `O_caller` (`+5`) on top so `back?` pops `O_caller` then `O_0`!
-      .pushOuterPendingReplacement (.gainLife p0 2 (some testCause)),
-      .pushOuterPendingReplacement (.gainLife p0 5 (some testCause)),
-      .pendingReplacement (some (.seq (.leavePlayersWhoLost none true #[] none) (.gainLife p0 3 (some testCause)))) ]
+      .pushTask (.work (.gainLife p0 5 (some testCause))),
+      .pushTask (.work (.gainLife p0 3 (some testCause))),
+      .pushTask (.work (.gainLife p0 2 (some testCause))),
+      .pushTask (.sbaFixpoint {}) ]
   let preOrdEvIdx := gOrder0.events.size
-  let (gOrderDone, _, _, _, _, _) :=
-    gOrder0.checkSBACountedWithLeavesCore (popOuterIn := true) (deferRestore := false)
+  let gOrderDone := (gOrder0.checkSBA).drainPendingContinuations
   let ordGains :=
     (gOrderDone.events.extract preOrdEvIdx gOrderDone.events.size).filterMap fun ev =>
       match ev.change with
@@ -1143,7 +1135,7 @@ section Phase43Item1EventAlignment
     (gPreLostDone.player p1).leftTheGame &&
     (gPreLostDone.player p0).life == (g4.player p0).life + 4 &&
     peelSbaDid &&
-    (match gPeelSba1.pendingReplacement with | some (.seq .checkSBA _) => true | _ => false) &&
+    gPeelSba1.tasks.back? == some (.sbaFixpoint {}) &&
     (gPeelSbaDone.player p0).life == (g4.player p0).life + 6 &&
     ordGains == #[2, 3, 5]
   let item1aOk := concedeFlushOk && queuedRepauseOk && rechainingAndOrderOk
@@ -1234,38 +1226,36 @@ section Phase43Item1EventAlignment
     gCumAfterP2.pending == .chooseLegend p0 bear.name cBears &&
     gCumFlushed.pending == .none && gCumFlushed.currentBatch.isNone
 
-  -- 1c. `.finishResolutionChoice` `pendingPriority` stamping (`Decisions.finishAndGrantPriority` & `ManaAbilities`),
-  --     unpaused non-carrier `ContinuationFrame` draining in `ManaAbilities`, and `prevPending == .none`
-  --     outer-continuation stashing + checkpoint-before-clear ordering in `activateManaAbility`:
-  -- (i) `finishAndGrantPriority p2` when `outerPendingReplacements` has `.gainLife p0 2` (does NOT grant priority):
-  --     `pendingPriority` is stamped to `some p2` before chaining `.finishResolutionChoice`, so `p2` (NOT `activePlayer == p0`) receives priority!
+  -- 1c. Explicit bottom control-owner (`ensureControlOwner`) across `finishAndGrantPriority` & `activateManaAbility`,
+  --     unpaused non-carrier `ContinuationFrame` draining in `ManaAbilities`, and pre-existing `.work` draining:
+  -- (i) `finishAndGrantPriority p2` when `g.tasks` has `.work (.gainLife p0 2)` (no control owner):
+  --     inserts `.driver (.receivePriority p2)` at index 0, so `p2` (NOT `activePlayer == p0`) receives priority!
   let gFgp0 :=
     (g4.change (.priority p2)).changes #[
       .pushContinuationFrame {},
-      .pushOuterPendingReplacement (.gainLife p0 2 (some testCause)) ]
+      .pushTask (.work (.gainLife p0 2 (some testCause))) ]
   let gFgpDone := gFgp0.finishAndGrantPriority p2
   -- (ii) Unpaused mana ability inside a non-carrier `ContinuationFrame` (`resolvingAbility := some ab.id`) with
-  --      `outerPendingReplacements := #[.gainLife p1 5]` on non-active `p2` (`p1` at 0 life): drains `outerPendingReplacements`
-  --      synchronously and grants priority to `p2`!
+  --      outer `.work (.gainLife p1 5)` on non-active `p2` (`p1` at 0 life): drains outer `.gainLife p1 5`
+  --      before `.driver (.receivePriority p2)` checks SBAs and grants priority to `p2`!
   let gManaBase := ((addPermanent (addPermanent g4 p2LandDef p2 p2) painLandDef p2 p2).change (.priority p2)).setLifeTotal p1 0
   let p2Forest := (gManaBase.permanentsOf p2).find? (·.name == p2LandDef.name) |>.get!
   let (gNonCarrier0, dummyAb) := gManaBase.allocStackAbility p2Forest p2
   let gNonCarrier1 :=
     gNonCarrier0.changes #[
       .pushContinuationFrame { resolvingAbility := some dummyAb.id },
-      .pushOuterPendingReplacement (.gainLife p1 5 (some testCause)) ]
+      .pushTask (.work (.gainLife p1 5 (some testCause))) ]
   let gNonCarrierDone : Game :=
     match gNonCarrier1.activateManaAbility p2 p2Forest.id 0 #[.colored .green] with
-    | .ok g => g
+    | .ok g => g.runUntilIdleOrPrompt 0
     | .error e => panic! e
-  -- (iii) `activateManaAbility` with `prevPending == .none` and pre-existing `pendingReplacement := some (.gainLife p1 5)`:
-  --       stashes `pendingReplacement` onto `outerPendingReplacements` AFTER `saveProposalCheckpoint` (so checkpoint holds original
-  --       `pendingReplacement`), drains `.gainLife p1 5` before `receivePriority p2`, and leaves `pendingReplacement == none`!
+  -- (iii) `activateManaAbility` with `prevPending == .none` and pre-existing `.work (.gainLife p1 5)`:
+  --       drains `.gainLife p1 5` before `.driver (.receivePriority p2)`, and leaves `tasks` empty!
   let gStash0 :=
-    gManaBase.chainPendingReplacement (.gainLife p1 5 (some testCause))
+    gManaBase.chainWork (.gainLife p1 5 (some testCause))
   let gStashDone : Game :=
     match gStash0.activateManaAbility p2 p2Forest.id 0 #[.colored .green] with
-    | .ok g => g
+    | .ok g => g.runUntilIdleOrPrompt 0
     | .error e => panic! e
 
   let item1cOk :=
@@ -1273,7 +1263,7 @@ section Phase43Item1EventAlignment
     gFgpDone.priority == p2 &&
     !(gNonCarrierDone.player p1).lost && (gNonCarrierDone.player p1).life == 5 && gNonCarrierDone.priority == p2 &&
     !(gStashDone.player p1).lost && (gStashDone.player p1).life == 5 &&
-    gStashDone.pendingReplacement.isNone && gStashDone.priority == p2
+    gStashDone.tasks.isEmpty && gStashDone.priority == p2
 
   mustHold "1a.concedeFlushRepauseAndOrder" item1aOk &&
   mustHold "1b.legendSnapshotMultiAndNarrow" item1bOk &&
@@ -2071,12 +2061,10 @@ section Phase44Item1EventAlignment
   let leyBDef : CardDef := { name := "P44i1 LeyB", types := #[.enchantment] }
   let p3LandDef : CardDef := { name := "P44i1 Forest", types := #[.land], activatedAbilities := #[ActivatedAbility.manaAbility (.sequence #[(.colored .green, .const 1)])] }
 
-  -- 1a(i). `!flushedFromPending && !deferRestore` in `rewriteRepausedPostCloseBatch`:
-  --        Pause on 2-group legend batch (`grp1` + `grp2`), move `pausedCont` onto `outerPendingReplacements`,
-  --        set `p1` to 0 life, and invalidate `grp1` so `checkSBACountedWithLeavesCore (deferRestore := false)`
-  --        flushes `grp1` from `outerPendingReplacements` (`!flushedFromPending`) and re-pauses on `grp2`:
-  --        `.leavePlayersWhoLost` MUST be chained directly onto `g.pendingReplacement` (NOT `outerPendingReplacements`),
-  --        so a subsequent `flushedFromPending == true` invalidation of `grp2` still runs `.leavePlayersWhoLost`!
+  -- 1a(i). Multi-group legend invalidation across consecutive `checkSBACountedWithLeaves` calls:
+  --        Pause on 2-group legend batch (`grp1` + `grp2`), set `p1` to 0 life, and invalidate `grp1` so
+  --        `checkSBACountedWithLeaves` flushes `grp1` and re-pauses on `grp2` with `.sbaFixpoint` chained on `g.tasks`;
+  --        subsequently invalidating `grp2` still runs the queued `.sbaFixpoint`, eliminates `p1`, and restores `.mayPayGeneric p0 1`!
   let gTwoGrp0 :=
     addPermanent
       (addPermanent
@@ -2085,22 +2073,17 @@ section Phase44Item1EventAlignment
       legHeroDef p0 p0
   let gTwoPaused0 := gTwoGrp0.checkSBA
   let grp1CopyId := match gTwoPaused0.pending with | .chooseLegend _ _ ids => ids[0]! | _ => ⟨999999⟩
-  let pausedCont0 := gTwoPaused0.pendingReplacement.get!
   let (gGrp1Inv0, _) :=
-    (gTwoPaused0.changes #[
-      .pendingReplacement none,
-      .pushOuterPendingReplacement pausedCont0 ]).setLifeTotal p1 0
-      |>.move grp1CopyId .exile none (cause := some testCause) (suppressInteractive := true)
-  let (gRepMid1, repDid1, _, repPop1, _, _) :=
-    gGrp1Inv0.checkSBACountedWithLeavesCore
-      (savedIn := some (.mayPayGeneric p0 1)) (popOuterIn := true) (departedIn := #[p2]) (deferRestore := false)
+    (gTwoPaused0.setLifeTotal p1 0).move grp1CopyId .exile none (cause := some testCause) (suppressInteractive := true)
+  let (gRepMid1, repDid1, _) :=
+    gGrp1Inv0.checkSBACountedWithLeaves
+      (savedIn := some (.mayPayGeneric p0 1)) (departedIn := #[p2])
   let grp2CopyId := match gRepMid1.pending with | .chooseLegend _ _ ids => ids[0]! | _ => ⟨999998⟩
   let (gGrp2Inv, _) := gRepMid1.move grp2CopyId .exile none (cause := some testCause) (suppressInteractive := true)
-  let (gRepAfterSecondFlush, _, _, _, _, _) :=
-    gGrp2Inv.checkSBACountedWithLeavesCore (deferRestore := false)
+  let (gRepAfterSecondFlush, _, _) := gGrp2Inv.checkSBACountedWithLeaves
   let gRepDrained := gRepAfterSecondFlush.drainPendingContinuations
 
-  -- 1a(ii). `isPreProposalCheckpointBatch` across `flushDismissedPausedBatch`, `shouldFlush`, `.restorePending`,
+  -- 1a(ii). `isPreProposalCheckpointBatch` across `flushDismissedPausedBatch`, `.restorePending`,
   --         and `applyDeferredProposalRewind` when a proposal started inside an already-open batch `preCkptBid`
   --         is aborted by a departure that pauses on its own departure batch `depBid`:
   let preCkptBid : BatchId := ⟨9441⟩
@@ -2131,18 +2114,15 @@ section Phase44Item1EventAlignment
       (.replacement {
         id := preRidB, source := some preLeyB, controller := some p0, affectedPlayer := p0,
         kind := .entersWithExtraCounters none .plusOnePlusOne 2 }) (cause := some testCause))
-  let preBatchClose :=
-    PendingReplacement.seq (.gainLife p0 7 (some testCause)) (.closeBatch preCkptBid gPreB1.events.size)
   let gPreBOpen :=
     gPreB1.changes #[
       .pauseBatch preCkptBid (some testCause) none (some {
         objects := gPreB1.objects, players := gPreB1.players, effects := gPreB1.activeEffects,
         pending := .none, stack := gPreB1.stack }),
       .pushContinuationFrame {},
-      .pendingReplacement (some preBatchClose),
-      .saveProposalCheckpoint,
-      .pushOuterPendingReplacement preBatchClose,
-      .pendingReplacement none ]
+      .pushTask (.work (.closeBatch preCkptBid gPreB1.events.size)),
+      .pushTask (.work (.gainLife p0 7 (some testCause))),
+      .pushProposalScope p0 .activatedAbility ]
   let (gPreB2, preAb) := gPreBOpen.putStackAbility preTargetBear p0 (abilityEffect := some (Effect.gainLife 1))
   let preProp : ProposedSpell := {
     caster := p0, cost := ManaCost.empty, spellId := preAb.id, original := preAb
@@ -2155,15 +2135,14 @@ section Phase44Item1EventAlignment
   let gPreBResolved := mustApply gPreBPausedOnDep p0 (.chooseReplacement preRidA)
 
   let item1aOk :=
-    repDid1 && !repPop1 &&
-    gRepMid1.pendingReplacement.isSome &&
-    gRepMid1.outerPendingReplacements.isEmpty &&
+    repDid1 &&
+    !gRepMid1.tasks.isEmpty &&
     (gRepDrained.player p1).leftTheGame &&
     gRepDrained.pending == .mayPayGeneric p0 1 &&
     depBatchId.isSome && depBatchId != some preCkptBid &&
     (gPreBResolved.player p2).leftTheGame &&
     gPreBResolved.proposedSpell.isNone &&
-    gPreBResolved.proposalCheckpoint.isNone &&
+    gPreBResolved.proposalCheckpoints.isEmpty &&
     gPreBResolved.currentBatch.isNone &&
     (gPreBResolved.player p0).life == 27
 
@@ -2218,36 +2197,44 @@ section Phase44Item1EventAlignment
     openBatchFallbackValid &&
     emptyPromptInvalid
 
-  -- 1c. `ensureEndsWithFinishResolutionChoice` `endsWithPriorityGrant` guard, `finishResolutionChoice` `alreadyGrants`,
-  --     left-to-right `firstPriorityGrantRecipient?` / `hasImplicitPriorityContinuation`, and non-stale `pendingPriority` stamping:
-  let explicitTail := PendingReplacement.seq (.gainLife p0 1 (some testCause)) (.receivePriority p3)
-  let ensurePreservesExplicit := explicitTail.ensureEndsWithFinishResolutionChoice == explicitTail
+  -- 1c. Explicit control-flow owner (`TaskFrame.isControlOwner` / `hasControlOwner` / `queuedPriorityRecipient?`),
+  --     `finishResolutionChoice` & `finishAndGrantPriority` respecting existing `.driver (.receivePriority _)`,
+  --     and `.driver .finishResolution` (non-owner) receiving explicit bottom `.driver (.receivePriority p3)`:
+  let gExplicitTail :=
+    g4.changes #[
+      .pushTask (.driver (.receivePriority p3)),
+      .pushTask (.work (.gainLife p0 1 (some testCause))) ]
+  let gExplicitTailDrained := gExplicitTail.finishAndGrantPriority p0
+  let ensurePreservesExplicit :=
+    gExplicitTail.hasControlOwner &&
+    gExplicitTail.queuedPriorityRecipient? == some p3 &&
+    (gExplicitTailDrained.player p0).life == (g4.player p0).life + 1 &&
+    gExplicitTailDrained.priority == p3
   let gFraAlready :=
-    (g4.changes #[.pushContinuationFrame {}, .pendingReplacement (some (.receivePriority p3))]).finishResolutionChoice
+    (g4.changes #[.pushContinuationFrame {}, .pushTask (.driver (.receivePriority p3))]).finishResolutionChoice
   let gExplicitOuterThroughFrc :=
     g4.changes #[
-      .pendingPriority (some p1),
       .pushContinuationFrame {},
-      .pushOuterPendingReplacement (.receivePriority p2),
-      .pendingReplacement (some .finishResolutionChoice) ]
+      .pushTask (.driver (.receivePriority p2)),
+      .pushTask (.driver .finishResolution) ]
   let explicitThroughFrcDetected :=
-    !gExplicitOuterThroughFrc.hasImplicitPriorityContinuation &&
-    gExplicitOuterThroughFrc.firstContinuationPriorityGrant? == some (some p2)
+    gExplicitOuterThroughFrc.hasControlOwner &&
+    gExplicitOuterThroughFrc.queuedPriorityRecipient? == some p2
   let gExplicitDrained := gExplicitOuterThroughFrc.finishAndGrantPriority p3
   let gImplicitWithStale :=
     g4.changes #[
-      .pendingPriority (some p1),
       .pushContinuationFrame {},
-      .pushOuterPendingReplacement (.gainLife p0 0 (some testCause)),
-      .pendingReplacement (some .finishResolutionChoice) ]
-  let implicitDetected := gImplicitWithStale.hasImplicitPriorityContinuation
+      .pushTask (.work (.gainLife p0 0 (some testCause))),
+      .pushTask (.driver .finishResolution) ]
+  let implicitDetected :=
+    !gImplicitWithStale.hasControlOwner &&
+    gImplicitWithStale.queuedPriorityRecipient?.isNone
   let gStampedOverStale := gImplicitWithStale.finishAndGrantPriority p3
   let gManaStale0 :=
     (addPermanent g4 p3LandDef p3 p3).changes #[
       .priority p3,
-      .pendingPriority (some p1),
       .pushContinuationFrame {},
-      .pushOuterPendingReplacement .finishResolutionChoice ]
+      .pushTask (.driver .finishResolution) ]
   let p3LandId := (gManaStale0.permanentsOf p3)[0]!.id
   let gManaStamped := mustApply gManaStale0 p3 (.tapForMana p3LandId (.colored .green))
 
@@ -2259,10 +2246,10 @@ section Phase44Item1EventAlignment
     implicitDetected &&
     gStampedOverStale.priority == p3 &&
     (gStampedOverStale.events.any fun ev =>
-      ev.change == .engine (.pendingPriority (some p3))) &&
+      ev.change == .engine (.insertTask 0 (.driver (.receivePriority p3)))) &&
     gManaStamped.priority == p3 &&
     (gManaStamped.events.any fun ev =>
-      ev.change == .engine (.pendingPriority (some p3)))
+      ev.change == .engine (.insertTask 0 (.driver (.receivePriority p3))))
 
   mustHold "1a.repauseChainAndPreCkptBatch" item1aOk &&
   mustHold "1b.preBatchLegendSnapshotValid" item1bOk &&
@@ -2411,7 +2398,7 @@ section Phase44Item2EventAlignment
     | .error e => panic! e
   let gTWithBear := addPermanent gT0 bear ⟨0⟩ ⟨0⟩
   let a0BearId := (gTWithBear.permanentsOf ⟨0⟩)[0]!.id
-  let (gB1Gone, _, _, _) :=
+  let (gB1Gone, _, _) :=
     (gTWithBear.record (GameEvent.playerLost gTWithBear.turnNumber ⟨3⟩ .lifeZeroOrLess)).playerLeavesGameCore ⟨3⟩
   let gB1Eff :=
     (gB1Gone.createEffect

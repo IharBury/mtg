@@ -53,7 +53,7 @@ def placeSearched (g : Game) (p : PlayerId) (id : ObjectId) (tapped : Bool)
     let (g, newId) := g.putOntoBattlefield id p (tapped := tapped)
       (cause := cause)
     if g.pending != .none then
-      (g.chainPendingReplacement (.finishPlaceSearched p id name tapped cause), some id)
+      (g.chainWork (.finishPlaceSearched p id name tapped cause), some id)
     else
       (g.finishPlaceSearched p id name tapped cause, some newId)
 
@@ -63,7 +63,7 @@ def placeSearchedHandLoop (g : Game) (p : PlayerId) (ids : Array ObjectId)
     (cause : Option EventCause := none)
     (pendingCard : Option (ObjectId × String) := none) : Game := Id.run do
   if g.sbaPaused || (match g.pending with | .chooseReplacement .. => true | _ => false) then
-    return g.chainPendingReplacement
+    return g.chainWork
       (.finishPostStep (.placeSearchedHandLoop p ids cause pendingCard))
   let mut g := g
   if let some (fromId, name) := pendingCard then
@@ -81,7 +81,7 @@ def placeSearchedHandLoop (g : Game) (p : PlayerId) (ids : Array ObjectId)
       g := g'
       if g.sbaPaused then
         let rem := ids.extract (i + 1) ids.size
-        return g.chainPendingReplacement
+        return g.chainWork
           (.finishPostStep (.placeSearchedHandLoop p rem cause (some (id, name))))
       if (g.followMovedToZone? id (· == .hand p)).isSome then
         g := g.logMsg s!"{(g.player p).name} reveals {name} and puts it into their hand"
@@ -94,7 +94,7 @@ def placeSearchedGraveyardLoop (g : Game) (ids : Array ObjectId)
     (cause : Option EventCause := none)
     (pendingLog : Option (ObjectId × PlayerId × String) := none) : Game := Id.run do
   if g.sbaPaused then
-    return g.chainPendingReplacement
+    return g.chainWork
       (.placeSearchedGraveyardLoop ids cause pendingLog)
   let mut g := g
   if let some (fromId, owner, name) := pendingLog then
@@ -111,7 +111,7 @@ def placeSearchedGraveyardLoop (g : Game) (ids : Array ObjectId)
       g := g'
       if g.sbaPaused then
         let rem := ids.extract (i + 1) ids.size
-        return g.chainPendingReplacement
+        return g.chainWork
           (.placeSearchedGraveyardLoop rem cause (some (id, owner, name)))
       if (g.followMovedToZone? id (· == .graveyard owner)).isSome then
         g := g.logMsg s!"{name} is put into {(g.player owner).name}'s graveyard"
@@ -124,7 +124,7 @@ def exileSearchedLinkedLoop (g : Game) (p : PlayerId) (ids : Array ObjectId)
     (source : Option ObjectId) (cause : Option EventCause := none)
     (pendingFromId : Option ObjectId := none) : Game := Id.run do
   if g.sbaPaused then
-    return g.chainPendingReplacement
+    return g.chainWork
       (.finishPostStep (.exileSearchedLinkedLoop p ids source cause pendingFromId))
   let mut g := g
   if let some fid := pendingFromId then
@@ -149,7 +149,7 @@ def exileSearchedLinkedLoop (g : Game) (p : PlayerId) (ids : Array ObjectId)
       g := g2
       if g.sbaPaused then
         let rem := ids.extract (i + 1) ids.size
-        return g.chainPendingReplacement
+        return g.chainWork
           (.finishPostStep (.exileSearchedLinkedLoop p rem source (some linkCause) (some id)))
       if let some moved := g.followMovedToZone? id (· == .exile) then
         if let some src := source.bind g.findObject? then
@@ -195,19 +195,19 @@ def applySearchAfter (g : Game) : Game :=
 
 /-- Shuffle, then run `onDone`. A random pause keeps `onDone` until the
 host supplies the order. An as-enters or replacement choice already waiting
-completes first and then runs the shuffle via `PendingReplacement.shuffleThen`. -/
+completes first and then runs the shuffle via `WorkStep.shuffleThen`. -/
 def shuffleThen (g : Game) (p : PlayerId) (onDone : AfterRandom) : Game :=
   if !g.stillInGame p then
     if onDone != .none && !onDone.player?.any (fun r => !g.stillInGame r) then
       if g.pending != .none && g.pendingRandom?.isNone then
-        g.chainPendingReplacement (.shuffleThen p onDone)
+        g.chainWork (.shuffleThen p onDone)
       else
         g.withContinuationFrame fun g =>
           let g := (g.change (.afterRandom onDone)).continueIfShuffled
           g.applySearchAfter
     else g
   else if g.pending != .none && g.pendingRandom?.isNone then
-    g.chainPendingReplacement (.shuffleThen p onDone)
+    g.chainWork (.shuffleThen p onDone)
   else
     g.withContinuationFrame fun g =>
       let g := g.requestShuffle p onDone
@@ -246,7 +246,7 @@ def placeSearchedBatchCore (g : Game) (p : PlayerId) (remainingIds : Array Objec
       entered := entered.push (id, name)
       if g.sbaPaused || g.pending != .none then
         let rem := remainingIds.extract (i + 1) remainingIds.size
-        return g.chainPendingReplacement
+        return g.chainWork
           (.placeSearchedBatch p rem tapped cause entered (some preBf) extraEntersWith)
   for i in [0:entered.size] do
     let (fromId, name) := entered[i]!
@@ -254,7 +254,7 @@ def placeSearchedBatchCore (g : Game) (p : PlayerId) (remainingIds : Array Objec
     if g.sbaPaused || g.pending != .none then
       let remEntered := entered.extract (i + 1) entered.size
       if !remEntered.isEmpty then
-        g := g.chainPendingReplacement
+        g := g.chainWork
           (.placeSearchedBatch p #[] tapped cause remEntered (some preBf) extraEntersWith)
       return g
   return g
@@ -326,7 +326,7 @@ def finishLibrarySearch (g : Game) (p : PlayerId) (ids : Array ObjectId)
       let g := g.record (GameEvent.searched g.turnNumber p p ids (cause := some cause))
       let g := g.placeSearchedBatch p ids tapped (cause := some cause)
       if g.pending != .none then
-        g.chainPendingReplacement (.finishSearchAfterPlace p none dest after true #[] (some cause))
+        g.chainWork (.finishSearchAfterPlace p none dest after true #[] (some cause))
       else
         g.finishSearchAfterPlace p none dest after true #[] (some cause)
     | .hand | .handDistinctNames =>
@@ -347,7 +347,7 @@ def finishLibrarySearch (g : Game) (p : PlayerId) (ids : Array ObjectId)
       let g := g.withBatch (some cause) fun g =>
         g.placeSearchedGraveyardLoop ids (cause := some cause)
       if g.pending != .none then
-        g.chainPendingReplacement (.finishSearchAfterPlace p none dest after true #[] (some cause))
+        g.chainWork (.finishSearchAfterPlace p none dest after true #[] (some cause))
       else
         g.finishSearchAfterPlace p none dest after true #[] (some cause)
     | .topAfterShuffle =>
@@ -374,7 +374,7 @@ def finishLibrarySearch (g : Game) (p : PlayerId) (ids : Array ObjectId)
         | some id => (g.placeSearched p id true (cause := some cause)).1
         | none => g
       if g.pending != .none then
-        g.chainPendingReplacement
+        g.chainWork
           (.finishSearchAfterPlace p ids[0]? dest after true handRest (some cause))
       else
         g.finishSearchAfterPlace p ids[0]? dest after true handRest (some cause)
@@ -386,7 +386,7 @@ def finishLibrarySearch (g : Game) (p : PlayerId) (ids : Array ObjectId)
         let g := g.record (GameEvent.searched g.turnNumber p p ids (cause := some cause))
         let (g, _) := g.placeSearched p id true (cause := some cause)
         if g.pending != .none then
-          g.chainPendingReplacement
+          g.chainWork
             (.finishSearchAfterPlace p (some id) dest after true #[] (some cause))
         else
           g.finishSearchAfterPlace p (some id) dest after true #[] (some cause)
@@ -397,7 +397,7 @@ def finishLibrarySearch (g : Game) (p : PlayerId) (ids : Array ObjectId)
       let g := g.record (GameEvent.searched g.turnNumber p p libIds (cause := some cause))
       let g := g.placeSearchedBatch p ids false (cause := some cause)
       if g.pending != .none then
-        g.chainPendingReplacement
+        g.chainWork
           (.finishSearchAfterPlace p none dest after true #[] (some cause))
       else
         g.finishSearchAfterPlace p none dest after true #[] (some cause)
@@ -405,7 +405,7 @@ def finishLibrarySearch (g : Game) (p : PlayerId) (ids : Array ObjectId)
       let (g, cause) := allocSearchStepCause g
       let g := g.placeSearchedBatch p ids false (cause := some cause)
       if g.pending != .none then
-        g.chainPendingReplacement
+        g.chainWork
           (.finishSearchAfterPlace p none dest after false #[] (some cause))
       else
         g.finishSearchAfterPlace p none dest after false #[] (some cause)
@@ -417,7 +417,7 @@ def finishLibrarySearch (g : Game) (p : PlayerId) (ids : Array ObjectId)
       let g := g.placeSearchedBatch p ids false (cause := some cause)
         (extraEntersWith := extraCounters)
       if g.pending != .none then
-        g.chainPendingReplacement
+        g.chainWork
           (.finishSearchAfterPlace p none dest after true #[] (some cause))
       else
         g.finishSearchAfterPlace p none dest after true #[] (some cause)
@@ -426,7 +426,7 @@ def finishLibrarySearch (g : Game) (p : PlayerId) (ids : Array ObjectId)
       let g := g.placeSearchedBatch p ids false (cause := some cause)
         (extraEntersWith := extraCounters)
       if g.pending != .none then
-        g.chainPendingReplacement
+        g.chainWork
           (.finishSearchAfterPlace p none dest after false #[] (some cause))
       else
         g.finishSearchAfterPlace p none dest after false #[] (some cause)
@@ -521,7 +521,7 @@ def resolveExileTopPlayUntilEndOfNextTurn (g : Game) (p : PlayerId) : Game :=
       let (g, cause) := g.allocDelayedCause (some p)
       let (g, _) := g.move top .exile none (cause := some cause)
       if let .chooseReplacement .. := g.pending then
-        g.chainPendingReplacement
+        g.chainWork
           (.finishPostStep (.grantPlayUntilEndOfNextTurn p top (some cause)))
       else
         match g.followMovedToZone? top (· == .exile) with

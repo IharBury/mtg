@@ -99,7 +99,7 @@ def drawPerSevenCardGraveyard (g : Game) (p : PlayerId) : Game :=
 def discardHandIdsLoop (g : Game) (p : PlayerId) (ids : Array ObjectId)
     (logEach : Bool := false) (cause : Option EventCause := none) : Game := Id.run do
   if g.sbaPaused then
-    return g.chainPendingReplacement
+    return g.chainWork
       (.finishPostStep (.discardHandIdsLoop p ids logEach cause))
   let mut g := g
   for i in [0:ids.size] do
@@ -115,10 +115,10 @@ def discardHandIdsLoop (g : Game) (p : PlayerId) (ids : Array ObjectId)
         g := g'
         if g.sbaPaused then
           if logEach then
-            g := g.chainPendingReplacement (.finishPostStep (.logDiscardIfInGraveyard id owner msg))
+            g := g.chainWork (.finishPostStep (.logDiscardIfInGraveyard id owner msg))
           let rem := ids.extract (i + 1) ids.size
           if !rem.isEmpty then
-            g := g.chainPendingReplacement
+            g := g.chainWork
               (.finishPostStep (.discardHandIdsLoop p rem logEach cause))
           return g
         if logEach && (g.followMovedToZone? id (· == .graveyard owner)).isSome then
@@ -130,7 +130,7 @@ single shared open batch (CR 101.4 / 603.2c / 701.9b). -/
 def discardMultiHandIdsLoop (g : Game) (remaining : Array (PlayerId × ObjectId))
     (logEach : Bool := false) (cause : Option EventCause := none) : Game := Id.run do
   if g.sbaPaused then
-    return g.chainPendingReplacement
+    return g.chainWork
       (.finishPostStep (.discardMultiHandIdsLoop remaining logEach cause))
   let mut g := g
   for i in [0:remaining.size] do
@@ -146,10 +146,10 @@ def discardMultiHandIdsLoop (g : Game) (remaining : Array (PlayerId × ObjectId)
         g := g'
         if g.sbaPaused then
           if logEach then
-            g := g.chainPendingReplacement (.finishPostStep (.logDiscardIfInGraveyard id owner msg))
+            g := g.chainWork (.finishPostStep (.logDiscardIfInGraveyard id owner msg))
           let rem := remaining.extract (i + 1) remaining.size
           if !rem.isEmpty then
-            g := g.chainPendingReplacement
+            g := g.chainWork
               (.finishPostStep (.discardMultiHandIdsLoop rem logEach cause))
           return g
         if logEach && (g.followMovedToZone? id (· == .graveyard owner)).isSome then
@@ -177,7 +177,7 @@ def discardEntireHand (g : Game) (p : PlayerId) (cause : Option EventCause := no
     let g := g.withBatch cause? fun g =>
       g.discardHandIdsLoop p ids (logEach := false) (cause := cause?)
     if g.sbaPaused then
-      g.chainPendingReplacement (.finishPostStep (.logDiscardedCount p preDiscards))
+      g.chainWork (.finishPostStep (.logDiscardedCount p preDiscards))
     else
       let discarded := g.loggedDiscards p - preDiscards
       g.logMsg s!"{(g.player p).name} discards {discarded} card(s)"
@@ -193,7 +193,7 @@ def mayDiscardHandDrawThatMany (g : Game) (p : PlayerId) (doDiscard : Bool) : Ga
     let g := g.discardEntireHand p
     if n == 0 then g
     else if g.sbaPaused then
-      g.chainPendingReplacement (.finishPostStep (.wheelDrawThenOfferNext p n))
+      g.chainWork (.finishPostStep (.wheelDrawThenOfferNext p n))
     else g.draw p n
 
 /-- Discard the hand, then draw `n` cards. An empty hand is a legal discard
@@ -204,11 +204,11 @@ def discardHandThenDraw (g : Game) (p : PlayerId) (n : Nat) : Game :=
     let g := g.discardEntireHand p
     if n == 0 then g
     else if g.sbaPaused then
-      g.chainPendingReplacement (.finishPostStep (.wheelDrawThenOfferNext p n))
+      g.chainWork (.finishPostStep (.wheelDrawThenOfferNext p n))
     else g.draw p n
 
 /-- Move or put each card in `remainingIds` onto the battlefield sequentially,
-pausing on `Pending.chooseReplacement` (`PendingReplacement.putToBattlefieldLoop`)
+pausing on `Pending.chooseReplacement` (`WorkStep.putToBattlefieldLoop`)
 and running `afterPermanentEnters` / `afterLandEnters` (plus optional haste,
 entry log, or Food-artifact log) only after all cards have finished entering. -/
 def putToBattlefieldLoop (g : Game) (controller : PlayerId)
@@ -223,7 +223,7 @@ def putToBattlefieldLoop (g : Game) (controller : PlayerId)
     (cause : Option EventCause := none)
     (preBattlefield : Option (Array GameObject) := none) : Game := Id.run do
   if g.sbaPaused then
-    return g.chainPendingReplacement
+    return g.chainWork
       (.putToBattlefieldLoop controller remainingIds enteredFromIds
         useCardOwner haste tapped isLandEnters onlyFoodArtifact entryLog cause preBattlefield)
   let preBf := preBattlefield.getD g.battlefield
@@ -250,7 +250,7 @@ def putToBattlefieldLoop (g : Game) (controller : PlayerId)
         entered := entered.push id
         if g.sbaPaused then
           let rem := remainingIds.extract (i + 1) remainingIds.size
-          return g.chainPendingReplacement
+          return g.chainWork
             (.putToBattlefieldLoop controller rem entered
               useCardOwner haste tapped isLandEnters onlyFoodArtifact entryLog cause (some preBf))
   for j in [0:entered.size] do
@@ -273,7 +273,7 @@ def putToBattlefieldLoop (g : Game) (controller : PlayerId)
       if g.sbaPaused then
         let remEntered := entered.extract (j + 1) entered.size
         if !remEntered.isEmpty then
-          g := g.chainPendingReplacement
+          g := g.chainWork
             (.putToBattlefieldLoop controller #[] remEntered
               useCardOwner haste tapped isLandEnters onlyFoodArtifact entryLog cause (some preBf))
         return g
@@ -313,7 +313,7 @@ partial def exileUntilInstantOrSorceryLoop (g : Game) (victim controller : Playe
     (pendingFromId : Option ObjectId := none)
     (promptChoice : Bool := false) : Game := Id.run do
   if g.sbaPaused then
-    return g.chainPendingReplacement
+    return g.chainWork
       (.finishPostStep (.exileUntilInstantOrSorceryLoop victim controller castTheCard cause others pendingFromId promptChoice))
   let mut g := g
   let mut others := others
@@ -334,7 +334,7 @@ partial def exileUntilInstantOrSorceryLoop (g : Game) (victim controller : Playe
     let (g', _) := g.move top .exile none (cause := cause)
     g := g'
     if g.sbaPaused then
-      return g.chainPendingReplacement
+      return g.chainWork
         (.finishPostStep (.exileUntilInstantOrSorceryLoop victim controller castTheCard cause others (some top) promptChoice))
     if let some moved := g.followMovedToZone? top (· == .exile) then
       g := g.logMsg s!"{(g.player victim).name} exiles {name} face up"
@@ -361,7 +361,7 @@ partial def exileUntilInstantOrSorceryLoop (g : Game) (victim controller : Playe
       let (g', _) := g.move instId .stack (some controller)
         (verb := some .cast) (actor := some controller) (cause := cause)
       if g'.sbaPaused then
-        return g'.chainPendingReplacement
+        return g'.chainWork
           (.finishPostStep (.finishGrimaDirectCast controller victim instId others cause))
       return g'.finishGrimaDirectCast controller victim instId others cause
     else if !g.stillInGame victim then return g
@@ -386,12 +386,12 @@ def applyRiddlesToHandLoop (g : Game) (p : PlayerId)
   if remainingHand.isEmpty then
     if toGy.isEmpty then g
     else if g.sbaPaused || (match g.pending with | .chooseReplacement .. => true | _ => false) then
-      g.chainPendingReplacement (.finishPostStep (.applyRiddlesToHandLoop p #[] toGy))
+      g.chainWork (.finishPostStep (.applyRiddlesToHandLoop p #[] toGy))
     else
       g.withBatch none fun g =>
         g.moveCardsToGraveyardLoop toGy
   else if g.sbaPaused || (match g.pending with | .chooseReplacement .. => true | _ => false) then
-    g.chainPendingReplacement
+    g.chainWork
       (.finishPostStep (.applyRiddlesToHandLoop p remainingHand toGy))
   else
     let runHand (g : Game) : Game × Bool := Id.run do
@@ -402,14 +402,14 @@ def applyRiddlesToHandLoop (g : Game) (p : PlayerId)
         if g.sbaPaused || (match g.pending with | .chooseReplacement .. => true | _ => false) then
           let rem := remainingHand.extract (i + 1) remainingHand.size
           if !rem.isEmpty then
-            return (g.chainPendingReplacement
+            return (g.chainWork
               (.finishPostStep (.applyRiddlesToHandLoop p rem #[])), true)
           return (g, true)
       return (g, false)
     let (g1, paused) := g.withBatchReturn none fun g => runHand g
     if toGy.isEmpty then g1
     else if paused then
-      g1.chainPendingReplacement (.finishPostStep (.applyRiddlesToHandLoop p #[] toGy))
+      g1.chainWork (.finishPostStep (.applyRiddlesToHandLoop p #[] toGy))
     else
       g1.withBatch none fun g =>
         g.moveCardsToGraveyardLoop toGy
@@ -421,7 +421,7 @@ def exileCardsLoop (g : Game) (ids : Array ObjectId)
     (cause : Option EventCause := none) : Game :=
   if ids.isEmpty then g
   else if g.sbaPaused || (match g.pending with | .chooseReplacement .. => true | _ => false) then
-    g.chainPendingReplacement (.finishPostStep (.exileCardsLoop ids cause))
+    g.chainWork (.finishPostStep (.exileCardsLoop ids cause))
   else
     let runLoop (g : Game) : Game := Id.run do
       let mut g := g
@@ -432,7 +432,7 @@ def exileCardsLoop (g : Game) (ids : Array ObjectId)
           if g.sbaPaused || (match g.pending with | .chooseReplacement .. => true | _ => false) then
             let rem := ids.extract (i + 1) ids.size
             if !rem.isEmpty then
-              g := g.chainPendingReplacement
+              g := g.chainWork
                 (.finishPostStep (.exileCardsLoop rem cause))
             return g
       return g
@@ -463,12 +463,7 @@ def applyRiddlesPiles (g : Game) (p : PlayerId) (faceUp faceDown : Array ObjectI
       g.logMsg "The face-down pile is put into hand without being revealed"
     else
       g.logMsg "The face-up pile is put into hand"
-  let outerCont? := g.pendingReplacement
-  let g := if outerCont?.isSome then g.change (.pendingReplacement none) else g
-  let g := g.applyRiddlesToHandLoop p toHand toGy
-  match outerCont? with
-  | some outer => g.chainPendingReplacement outer
-  | none => g
+  (g.withFreshTaskScope fun g => (g.applyRiddlesToHandLoop p toHand toGy, ())).1
 
 /-- Split the top four library cards into a face-up pile and a face-down pile.
 A 4/0 split is legal. The face-down pile is not revealed if it is put into

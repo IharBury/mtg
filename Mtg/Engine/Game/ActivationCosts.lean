@@ -12,14 +12,12 @@ sacrificing, discarding, exiling, or tapping them.
 namespace Mtg.Engine
 namespace Game
 
-/-- Forward reference to `Decisions.reverseProposedSpell` (resolved at link time via `@[export]`). -/
+/-- Forward reference to `ProposalResume.reverseProposedSpell` (resolved at link time via `@[export]`). -/
 @[extern "mtg_game_reverse_proposed_spell"]
 private opaque reverseProposedSpellFwd (g : Game) (resumeContinuation : Bool := false)
     (extraLog : Option String := none)
     (alwaysGrantPriority : Bool := false)
     (skipDepartureReconcile : Bool := false)
-    (followedByFinishChoice : Bool := false)
-    (followedByExplicitPriority? : Option PlayerId := none)
     (suppressPriorityGrant : Bool := false) : Game := g
 
 /-- Forward reference to `ManaAbilities.canTapForPlainMana` (resolved at link time via `@[export]`). -/
@@ -463,23 +461,14 @@ chaining `.payCostPickItems` if an earlier move or sacrifice pauses on
 item in `ids` was paid or queued across a replacement pause. -/
 def payCostPickItemsChecked (g : Game) (p : PlayerId) (abilityId sourceId : Option ObjectId)
     (pick : CostPick) (ids : Array ObjectId)
-    (outerToRestore? : Option PendingReplacement := none)
-    (followedByFinishChoice : Bool := false)
-    (followedByExplicitPriority? : Option PlayerId := none)
     (counterKinds : Array CounterKind := #[]) : Game × Bool :=
   if g.sbaPaused then
-    (g.chainPendingReplacement
+    (g.chainWork
       (.payCostPickItems p abilityId sourceId pick ids counterKinds), true)
   else
     let abortOrNoop (g0 : Game) : Game :=
-      if !g0.hasActiveManaProposalCheckpoint && g0.proposedSpell.isSome then
-        let g1 :=
-          match outerToRestore? with
-          | some outer => g0.chainPendingReplacement outer
-          | none => g0
-        g1.reverseProposedSpellFwd (resumeContinuation := true)
-          (followedByFinishChoice := followedByFinishChoice)
-          (followedByExplicitPriority? := followedByExplicitPriority?)
+      if !g0.hasActiveManaProposalScope && g0.proposedSpell.isSome then
+        g0.reverseProposedSpellFwd (resumeContinuation := true)
       else g0
     let itemPayable (g0 : Game) (id : ObjectId) : Bool :=
       match g0.findObject? id with
@@ -540,7 +529,7 @@ def payCostPickItemsChecked (g : Game) (p : PlayerId) (abilityId sourceId : Opti
                 else s!"{name} exiles {g.name o}"
               g := (g.move id .exile none (cause := some (.costPayment .exile p forObj))).1
               if g.sbaPaused then
-                g := g.chainPendingReplacement (.finishPostStep (.logExiledIfInExile id msg))
+                g := g.chainWork (.finishPostStep (.logExiledIfInExile id msg))
               else if (g.followMovedToZone? id (· == .exile)).isSome then
                 g := g.logMsg msg
             | .custom (.returnToHand ..) =>
@@ -576,7 +565,7 @@ def payCostPickItemsChecked (g : Game) (p : PlayerId) (abilityId sourceId : Opti
                   (cause := some (.costPayment .sacrifice p forObj))
                 if records then
                   if g.sbaPaused then
-                    g := g.chainPendingReplacement
+                    g := g.chainWork
                       (.finishPostStep (.recordCostSacrificedPower abilityId id pw))
                   else if !(g.findObject? id).any (·.isOnBattlefield) then
                     if let some aid := abilityId then
@@ -590,7 +579,7 @@ def payCostPickItemsChecked (g : Game) (p : PlayerId) (abilityId sourceId : Opti
                 -- CR 614.6 / 701.9a: log the discard only once the card reaches
                 -- its owner's graveyard.
                 if g.sbaPaused then
-                  g := g.chainPendingReplacement
+                  g := g.chainWork
                     (.finishPostStep (.logDiscardIfInGraveyard id owner msg))
                 else if (g.followMovedToZone? id (· == .graveyard owner)).isSome then
                   g := g.logMsg msg
@@ -598,7 +587,7 @@ def payCostPickItemsChecked (g : Game) (p : PlayerId) (abilityId sourceId : Opti
               let rem := ids.extract (i + 1) ids.size
               let remKinds := counterKinds.extract (i + 1) counterKinds.size
               if !rem.isEmpty then
-                g := g.chainPendingReplacement
+                g := g.chainWork
                   (.payCostPickItems p abilityId sourceId pick rem remKinds)
               return (g, true)
         return (g, true)
@@ -616,14 +605,8 @@ chaining `.payCostPickItems` if an earlier move or sacrifice pauses on
 `Pending.chooseReplacement` (`pick.count >= 2`). -/
 def payCostPickItems (g : Game) (p : PlayerId) (abilityId sourceId : Option ObjectId)
     (pick : CostPick) (ids : Array ObjectId)
-    (outerToRestore? : Option PendingReplacement := none)
-    (followedByFinishChoice : Bool := false)
-    (followedByExplicitPriority? : Option PlayerId := none)
     (counterKinds : Array CounterKind := #[]) : Game :=
   (g.payCostPickItemsChecked p abilityId sourceId pick ids
-    (outerToRestore? := outerToRestore?)
-    (followedByFinishChoice := followedByFinishChoice)
-    (followedByExplicitPriority? := followedByExplicitPriority?)
     (counterKinds := counterKinds)).1
 
 /-- Pay a combined net loyalty delta `k` on `o` (CR 606.3 / 606.4 / 606.5 / 606.6 / 118.11). -/
@@ -653,6 +636,11 @@ def payLoyaltyCost (g : Game) (p : PlayerId) (o : GameObject) (sym : LoyaltySymb
   let chosenX := ((forObject.bind g.findObject?).bind (·.chosenX)).getD 0
   g.payLoyaltyDelta p o (sym.netDelta chosenX) (forObject := forObject)
 
+private def withFreshTaskScopeM {ε : Type} (g : Game) (f : Game → Except ε Game) : Except ε Game := do
+  let prev := g.taskInsertBase
+  let g1 ← f { g with taskInsertBase := some g.tasks.size }
+  return { g1 with taskInsertBase := prev.map (min · g1.tasks.size) }
+
 /-- Pay `pick` with `ids` for the ability `abilityId` of `sourceId`
 (CR 601.2h). The power of a creature sacrificed for an ability that refers
 to it is recorded on the ability (Tom, Bert, and William). -/
@@ -661,11 +649,9 @@ def payCostPick (g : Game) (p : PlayerId) (abilityId sourceId : Option ObjectId)
     (tapSource : Bool := false)
     (sacrificeOrExileSource : Bool := false)
     (discardOrExileHandSource : Bool := false)
-    (callerOuter? : Option PendingReplacement := none)
-    (followedByFinishChoice : Bool := false)
-    (followedByExplicitPriority? : Option PlayerId := none)
     (counterKinds : Array CounterKind := #[]) : Except String Game :=
-  g.withProposalActionM .costAction fun g => do
+  g.withProposalActionM .costAction fun g =>
+  withFreshTaskScopeM g fun g => do
   let allowsMultiplicity : Bool :=
     match pick with
     | .custom (.removeCounters ..) => true
@@ -697,27 +683,15 @@ def payCostPick (g : Game) (p : PlayerId) (abilityId sourceId : Option ObjectId)
         if o.status.counterCount k < neededK then
           throw s!"{g.name o} doesn't have {k.countersPhrase neededK} to remove"
   let sinceIdx := (g.targetProposalCheckpoint?.map (·.eventsSize)).getD g.events.size
-  let hadProp := g.proposedSpell.isSome
-  let outer? := g.pendingReplacement
-  let outerForAbort? := outer?.orElse (fun _ => callerOuter?)
   let abortMissingSource (g0 : Game) : Game :=
-    if !g0.hasActiveManaProposalCheckpoint && g0.proposedSpell.isSome then
-      let g1 :=
-        match outerForAbort? with
-        | some outer => g0.chainPendingReplacement outer
-        | none => g0
-      g1.reverseProposedSpellFwd (resumeContinuation := true)
-        (followedByFinishChoice := followedByFinishChoice)
-        (followedByExplicitPriority? := followedByExplicitPriority?)
-    else
-      match outer? with
-      | some outer => g0.chainPendingReplacement outer
-      | none => g0
+    if !g0.hasActiveManaProposalScope && g0.proposedSpell.isSome then
+      g0.reverseProposedSpellFwd (resumeContinuation := true)
+    else g0
   let requireLiveSource (g0 : Game) (sid : ObjectId) : Option GameObject :=
     match g0.findObject? sid with
     | some cur => if cur.isOnBattlefield && g0.controlledBy cur p then some cur else none
     | none => none
-  let mut g := if outer?.isSome then g.change (.pendingReplacement none) else g
+  let mut g := g
   let isBfSacPick : Bool :=
     match pick with
     | .tapUntappedCreature | .tapTwoUntappedArtifacts
@@ -802,28 +776,24 @@ def payCostPick (g : Game) (p : PlayerId) (abilityId sourceId : Option ObjectId)
                 g := g.logMsg s!"{(g.player p).name} removes a story counter from {srcName}"
                 if g.sbaPaused then
                   if needIndestRem || needPlusRem?.isSome || loyDelta?.isSome || needStun then
-                    g := g.chainPendingReplacement
+                    g := g.chainWork
                       (.finishActivationExtraCosts p sid forObj false false .removeCounters sinceIdx
                         needIndestRem needPlusRem? loyDelta? needStun)
-                  g := g.chainPendingReplacement
+                  g := g.chainWork
                     (.payCostPickItems p abilityId sourceId pick ids counterKinds)
-                  return match outer? with
-                    | some outer => g.chainPendingReplacement outer
-                    | none => g
+                  return g
               if needIndestRem then
                 let some curSrc := requireLiveSource g sid | return abortMissingSource g
                 if curSrc.status.indestructibleCounters == 0 then return abortMissingSource g
                 g := (← g.payRemoveIndestructibleCounter curSrc forObj)
                 if g.sbaPaused then
                   if needPlusRem?.isSome || loyDelta?.isSome || needStun then
-                    g := g.chainPendingReplacement
+                    g := g.chainWork
                       (.finishActivationExtraCosts p sid forObj false false .removeCounters sinceIdx
                         false needPlusRem? loyDelta? needStun)
-                  g := g.chainPendingReplacement
+                  g := g.chainWork
                     (.payCostPickItems p abilityId sourceId pick ids counterKinds)
-                  return match outer? with
-                    | some outer => g.chainPendingReplacement outer
-                    | none => g
+                  return g
               if needPlusRem?.isSome then
                 let some curSrc := requireLiveSource g sid | return abortMissingSource g
                 if curSrc.status.plusOnePlusOne < effRemovePlusOnes then return abortMissingSource g
@@ -837,14 +807,12 @@ def payCostPick (g : Game) (p : PlayerId) (abilityId sourceId : Option ObjectId)
                   s!"{(g.player p).name} removes {effRemovePlusOnes} +1/+1 counters from {srcName}"
                 if g.sbaPaused then
                   if loyDelta?.isSome || needStun then
-                    g := g.chainPendingReplacement
+                    g := g.chainWork
                       (.finishActivationExtraCosts p sid forObj false false .removeCounters sinceIdx
                         false none loyDelta? needStun)
-                  g := g.chainPendingReplacement
+                  g := g.chainWork
                     (.payCostPickItems p abilityId sourceId pick ids counterKinds)
-                  return match outer? with
-                    | some outer => g.chainPendingReplacement outer
-                    | none => g
+                  return g
               if let some k := loyDelta? then
                 let loyaltyAlreadyPaid :=
                   g.proposedSpell.any (·.loyaltyPaid) ||
@@ -858,33 +826,21 @@ def payCostPick (g : Game) (p : PlayerId) (abilityId sourceId : Option ObjectId)
                   if let .chooseReplacement .. := g.pending then
                     if a.cost.putStunCounterOnSource &&
                         !g.sourceCounterCostPaidFor sid forObj .putCounters (some .stun) sinceIdx then
-                      g := g.chainPendingReplacement
+                      g := g.chainWork
                         (.finishActivationExtraCosts p sid forObj false false .stunAndSacrifice sinceIdx)
-                    g := g.chainPendingReplacement
+                    g := g.chainWork
                       (.payCostPickItems p abilityId sourceId pick ids counterKinds)
-                    return match outer? with
-                      | some outer => g.chainPendingReplacement outer
-                      | none => g
+                    return g
               if a.cost.putStunCounterOnSource &&
                   !g.sourceCounterCostPaidFor sid forObj .putCounters (some .stun) sinceIdx then
                 let some _ := requireLiveSource g sid | return abortMissingSource g
                 g := g.putCountersDeferredLog sid .stun 1 (some p) (.playerPutsOn p)
                   (cause := some (.costPayment .putCounters p forObj))
                 if let .chooseReplacement .. := g.pending then
-                  g := g.chainPendingReplacement
+                  g := g.chainWork
                     (.payCostPickItems p abilityId sourceId pick ids counterKinds)
-                  return match outer? with
-                    | some outer => g.chainPendingReplacement outer
-                    | none => g
-  g := g.payCostPickItems p abilityId sourceId pick ids (outerToRestore? := outerForAbort?)
-    (followedByFinishChoice := followedByFinishChoice)
-    (followedByExplicitPriority? := followedByExplicitPriority?)
-    (counterKinds := counterKinds)
-  if hadProp && g.proposedSpell.isNone then
-    return g
-  return match outer? with
-    | some outer => g.chainPendingReplacement outer
-    | none => g
+                  return g
+  return g.payCostPickItems p abilityId sourceId pick ids (counterKinds := counterKinds)
 
 /-- Finish the remaining steps of `payActivationExtraCosts` after an earlier
 counter or sacrifice step paused on `Pending.chooseReplacement` or `sbaPaused`. -/
@@ -895,23 +851,14 @@ def finishActivationExtraCosts (g : Game) (p : PlayerId) (sourceId : ObjectId)
     (removeIndestructible : Bool := false)
     (removePlusOnes : Option Nat := none)
     (loyaltyDelta : Option Int := none)
-    (putStun : Bool := false)
-    (outerToRestore? : Option PendingReplacement := none)
-    (followedByFinishChoice : Bool := false)
-    (followedByExplicitPriority? : Option PlayerId := none) : Game := Id.run do
+    (putStun : Bool := false) : Game := Id.run do
   if g.sbaPaused || (match g.pending with | .chooseReplacement .. => true | _ => false) then
-    return g.chainPendingReplacement
+    return g.chainWork
       (.finishActivationExtraCosts p sourceId forObject sacrificeSource exileSource stage sinceIdx
         removeIndestructible removePlusOnes loyaltyDelta putStun)
   let abortOrNoop (g0 : Game) : Game :=
-    if !g0.hasActiveManaProposalCheckpoint && g0.proposedSpell.isSome then
-      let g1 :=
-        match outerToRestore? with
-        | some outer => g0.chainPendingReplacement outer
-        | none => g0
-      g1.reverseProposedSpellFwd (resumeContinuation := true)
-        (followedByFinishChoice := followedByFinishChoice)
-        (followedByExplicitPriority? := followedByExplicitPriority?)
+    if !g0.hasActiveManaProposalScope && g0.proposedSpell.isSome then
+      g0.reverseProposedSpellFwd (resumeContinuation := true)
     else g0
   if g.over || !g.stillInGame p then
     return abortOrNoop g
@@ -929,7 +876,7 @@ def finishActivationExtraCosts (g : Game) (p : PlayerId) (sourceId : ObjectId)
         g := g.logMsg s!"{srcName} loses an indestructible counter"
         if g.sbaPaused then
           if removePlusOnes.isSome || loyaltyDelta.isSome || putStun || sacrificeSource || exileSource then
-            g := g.chainPendingReplacement
+            g := g.chainWork
               (.finishActivationExtraCosts p sourceId forObject sacrificeSource exileSource
                 .removeCounters sinceIdx false removePlusOnes loyaltyDelta putStun)
           return g
@@ -950,7 +897,7 @@ def finishActivationExtraCosts (g : Game) (p : PlayerId) (sourceId : ObjectId)
           g := g.logMsg s!"{(g.player p).name} removes {cnt} +1/+1 counters from {srcName}"
           if g.sbaPaused then
             if loyaltyDelta.isSome || putStun || sacrificeSource || exileSource then
-              g := g.chainPendingReplacement
+              g := g.chainWork
                 (.finishActivationExtraCosts p sourceId forObject sacrificeSource exileSource
                   .removeCounters sinceIdx false none loyaltyDelta putStun)
             return g
@@ -974,11 +921,11 @@ def finishActivationExtraCosts (g : Game) (p : PlayerId) (sourceId : ObjectId)
             let needsStun :=
               putStun && !g.sourceCounterCostPaidFor sourceId forObject .putCounters (some .stun) sinceIdx
             if needsStun then
-              g := g.chainPendingReplacement
+              g := g.chainWork
                 (.finishActivationExtraCosts p sourceId forObject sacrificeSource exileSource
                   .stunAndSacrifice sinceIdx)
             else if sacrificeSource || exileSource then
-              g := g.chainPendingReplacement
+              g := g.chainWork
                 (.finishActivationExtraCosts p sourceId forObject sacrificeSource exileSource
                   .sacrificeAndExile sinceIdx)
             return g
@@ -996,7 +943,7 @@ def finishActivationExtraCosts (g : Game) (p : PlayerId) (sourceId : ObjectId)
           (cause := some (.costPayment .putCounters p forObject))
         if let .chooseReplacement .. := g.pending then
           if sacrificeSource || exileSource then
-            g := g.chainPendingReplacement
+            g := g.chainWork
               (.finishActivationExtraCosts p sourceId forObject sacrificeSource exileSource
                 .sacrificeAndExile sinceIdx)
           return g
@@ -1014,7 +961,7 @@ def finishActivationExtraCosts (g : Game) (p : PlayerId) (sourceId : ObjectId)
         (cause := some (.costPayment .sacrifice p forObject))
       if let .chooseReplacement .. := g.pending then
         if exileSource then
-          g := g.chainPendingReplacement
+          g := g.chainWork
             (.finishActivationExtraCosts p sourceId forObject false exileSource .exileOnly sinceIdx)
         return g
     | none =>
@@ -1030,7 +977,7 @@ def finishActivationExtraCosts (g : Game) (p : PlayerId) (sourceId : ObjectId)
       g := (g.move sourceId .exile none
         (cause := some (.costPayment .exile p forObject))).1
       if let .chooseReplacement .. := g.pending then
-        g := g.chainPendingReplacement
+        g := g.chainWork
           (.finishPostStep (.logExiledIfInExile sourceId msg))
       else if (g.followMovedToZone? sourceId (· == .exile)).isSome then
         g := g.logMsg msg
@@ -1045,14 +992,11 @@ def payActivationExtraCosts (g : Game) (p : PlayerId) (sourceId : ObjectId)
     (tapSource sacrificeSource : Bool) (payLife : Nat := 0)
     (discardSource : Bool := false)
     (ab : Option ActivatedAbility := none) (removePlusOnes : Nat := 0)
-    (forObject? : Option ObjectId := none)
-    (callerOuter? : Option PendingReplacement := none)
-    (followedByFinishChoice : Bool := false)
-    (followedByExplicitPriority? : Option PlayerId := none) :
+    (forObject? : Option ObjectId := none) :
     Except String Game :=
-  g.withProposalActionM .costAction fun g => do
+  g.withProposalActionM .costAction fun g =>
+  withFreshTaskScopeM g fun g => do
   let sinceIdx := (g.targetProposalCheckpoint?.map (·.eventsSize)).getD g.events.size
-  let hadProp := g.proposedSpell.isSome
   let forObject := forObject? <|> g.proposedSpell.map (·.spellId) <|> some sourceId
   let exileSource := ab.any (·.cost.exileSourceFromBattlefield)
   let sacrificeOrExileSource :=
@@ -1098,62 +1042,50 @@ def payActivationExtraCosts (g : Game) (p : PlayerId) (sourceId : ObjectId)
     if !(src.zone == .hand src.owner && src.owner == p && isDiscardableCard src) then
       throw s!"{g.name src} is not in your hand"
     let g ← g.payLifeCost p payLife (forObject := forObject)
-    let outer? := g.pendingReplacement
-    let g := if outer?.isSome then g.change (.pendingReplacement none) else g
     let msg := s!"{(g.player p).name} exiles {g.name src} from their hand"
     let g := (g.move sourceId .exile none (cause := some (.costPayment .exile p forObject))).1
     let g :=
       if let .chooseReplacement .. := g.pending then
-        g.chainPendingReplacement (.finishPostStep (.logExiledIfInExile sourceId msg))
+        g.chainWork (.finishPostStep (.logExiledIfInExile sourceId msg))
       else if (g.followMovedToZone? sourceId (· == .exile)).isSome then
         g.logMsg msg
       else g
-    return match outer? with | some outer => g.chainPendingReplacement outer | none => g
+    return g
   if discardSource then
     if !(src.zone == .hand src.owner && src.owner == p && isDiscardableCard src) then
       throw s!"{g.name src} is not in your hand"
     let g ← g.payLifeCost p payLife (forObject := forObject)
     let some src := g.findObject? sourceId | do
-      if !g.hasActiveManaProposalCheckpoint && g.proposedSpell.isSome then
-        let g1 :=
-          match callerOuter? with
-          | some outer => g.chainPendingReplacement outer
-          | none => g
-        return g1.reverseProposedSpellFwd (resumeContinuation := true)
-          (followedByFinishChoice := followedByFinishChoice)
-          (followedByExplicitPriority? := followedByExplicitPriority?)
+      if !g.hasActiveManaProposalScope && g.proposedSpell.isSome then
+        return g.reverseProposedSpellFwd (resumeContinuation := true)
       else
         return g
-    let outer? := g.pendingReplacement
-    let g := if outer?.isSome then g.change (.pendingReplacement none) else g
     let msg := s!"{(g.player p).name} discards {g.name src}"
     let costKind : CostKind := if ab.any (·.isCycling) then .cycle else .discard
     let (g, _) := g.move sourceId (.graveyard src.owner) none (verb := some .discard)
       (actor := some p) (cause := some (.costPayment costKind p forObject))
     let g :=
       if let .chooseReplacement .. := g.pending then
-        g.chainPendingReplacement (.finishPostStep (.logDiscardIfInGraveyard sourceId src.owner msg))
+        g.chainWork (.finishPostStep (.logDiscardIfInGraveyard sourceId src.owner msg))
       else if (g.followMovedToZone? sourceId (· == .graveyard src.owner)).isSome then
         g.logMsg msg
       else g
-    return match outer? with | some outer => g.chainPendingReplacement outer | none => g
+    return g
   let fromGraveyardAb := rawFromGy && !rawFromHand && !needsBfSource
   if fromGraveyardAb then
     if !(src.zone == .graveyard src.owner && src.owner == p && isDiscardableCard src) then
       throw s!"{g.name src} is not in your graveyard"
     let g ← g.payLifeCost p payLife (forObject := forObject)
     if ab.any (·.cost.exileSourceFromGraveyard) then
-      let outer? := g.pendingReplacement
-      let g := if outer?.isSome then g.change (.pendingReplacement none) else g
       let msg := s!"{(g.player p).name} exiles {g.name src} from their graveyard"
       let g := (g.move sourceId .exile none (cause := some (.costPayment .exile p forObject))).1
       let g :=
         if let .chooseReplacement .. := g.pending then
-          g.chainPendingReplacement (.finishPostStep (.logExiledIfInExile sourceId msg))
+          g.chainWork (.finishPostStep (.logExiledIfInExile sourceId msg))
         else if (g.followMovedToZone? sourceId (· == .exile)).isSome then
           g.logMsg msg
         else g
-      return match outer? with | some outer => g.chainPendingReplacement outer | none => g
+      return g
     return g
   let fromHandAb :=
     !discardSource && !ab.any (·.cost.exileSourceFromHand) &&
@@ -1200,26 +1132,15 @@ def payActivationExtraCosts (g : Game) (p : PlayerId) (sourceId : ObjectId)
           throw s!"{g.name src}'s loyalty ability was already activated this turn (CR 606.3)"
         if k < 0 && (src.status.loyaltyCounters : Int) < -k then
           throw s!"{g.name src} doesn't have {-k} loyalty counters to remove (CR 606.4)"
-  let outer? := g.pendingReplacement
-  let outerForAbort? := outer?.orElse (fun _ => callerOuter?)
   let abortMissingSource (g0 : Game) : Game :=
-    if !g0.hasActiveManaProposalCheckpoint && g0.proposedSpell.isSome then
-      let g1 :=
-        match outerForAbort? with
-        | some outer => g0.chainPendingReplacement outer
-        | none => g0
-      g1.reverseProposedSpellFwd (resumeContinuation := true)
-        (followedByFinishChoice := followedByFinishChoice)
-        (followedByExplicitPriority? := followedByExplicitPriority?)
-    else
-      match outer? with
-      | some outer => g0.chainPendingReplacement outer
-      | none => g0
+    if !g0.hasActiveManaProposalScope && g0.proposedSpell.isSome then
+      g0.reverseProposedSpellFwd (resumeContinuation := true)
+    else g0
   let requireLiveSource (g0 : Game) : Option GameObject :=
     match g0.findObject? sourceId with
     | some cur => if cur.isOnBattlefield && g0.controlledBy cur p then some cur else none
     | none => none
-  let mut g := if outer?.isSome then g.change (.pendingReplacement none) else g
+  let mut g := g
   if tapNeeded then
     let some curSrc := requireLiveSource g | return abortMissingSource g
     if curSrc.status.tapped then return abortMissingSource g
@@ -1249,11 +1170,9 @@ def payActivationExtraCosts (g : Game) (p : PlayerId) (sourceId : ObjectId)
       g := g.logMsg s!"{(g.player p).name} removes a story counter from {srcName}"
       if g.sbaPaused then
         if needIndestRem || needPlusRem?.isSome || loyDelta?.isSome || needStun || sacrificeSource || exileSource then
-          g := g.chainPendingReplacement
+          g := g.chainWork
             (.finishActivationExtraCosts p sourceId forObject sacrificeSource exileSource
               .removeCounters sinceIdx needIndestRem needPlusRem? loyDelta? needStun)
-        if let some outer := outer? then
-          g := g.chainPendingReplacement outer
         return g
     if needIndestRem then
       let some curSrc := requireLiveSource g | return abortMissingSource g
@@ -1261,11 +1180,9 @@ def payActivationExtraCosts (g : Game) (p : PlayerId) (sourceId : ObjectId)
       g := (← g.payRemoveIndestructibleCounter curSrc forObject)
       if g.sbaPaused then
         if needPlusRem?.isSome || loyDelta?.isSome || needStun || sacrificeSource || exileSource then
-          g := g.chainPendingReplacement
+          g := g.chainWork
             (.finishActivationExtraCosts p sourceId forObject sacrificeSource exileSource
               .removeCounters sinceIdx false needPlusRem? loyDelta? needStun)
-        if let some outer := outer? then
-          g := g.chainPendingReplacement outer
         return g
     if needPlusRem?.isSome then
       let some curSrc := requireLiveSource g | return abortMissingSource g
@@ -1280,11 +1197,9 @@ def payActivationExtraCosts (g : Game) (p : PlayerId) (sourceId : ObjectId)
         s!"{(g.player p).name} removes {removePlusOnes} +1/+1 counters from {srcName}"
       if g.sbaPaused then
         if loyDelta?.isSome || needStun || sacrificeSource || exileSource then
-          g := g.chainPendingReplacement
+          g := g.chainWork
             (.finishActivationExtraCosts p sourceId forObject sacrificeSource exileSource
               .removeCounters sinceIdx false none loyDelta? needStun)
-        if let some outer := outer? then
-          g := g.chainPendingReplacement outer
         return g
     if let some k := loyDelta? then
       let loyaltyAlreadyPaid :=
@@ -1301,15 +1216,13 @@ def payActivationExtraCosts (g : Game) (p : PlayerId) (sourceId : ObjectId)
             a.cost.putStunCounterOnSource &&
               !g.sourceCounterCostPaidFor sourceId forObject .putCounters (some .stun) sinceIdx
           if needsStun then
-            g := g.chainPendingReplacement
+            g := g.chainWork
               (.finishActivationExtraCosts p sourceId forObject sacrificeSource exileSource
                 .stunAndSacrifice sinceIdx)
           else if sacrificeSource || exileSource then
-            g := g.chainPendingReplacement
+            g := g.chainWork
               (.finishActivationExtraCosts p sourceId forObject sacrificeSource exileSource
                 .sacrificeAndExile sinceIdx)
-          if let some outer := outer? then
-            g := g.chainPendingReplacement outer
           return g
     if a.cost.putStunCounterOnSource &&
         !g.sourceCounterCostPaidFor sourceId forObject .putCounters (some .stun) sinceIdx then
@@ -1318,22 +1231,13 @@ def payActivationExtraCosts (g : Game) (p : PlayerId) (sourceId : ObjectId)
         (cause := some (.costPayment .putCounters p forObject))
       if let .chooseReplacement .. := g.pending then
         if sacrificeSource || exileSource then
-          g := g.chainPendingReplacement
+          g := g.chainWork
             (.finishActivationExtraCosts p sourceId forObject sacrificeSource exileSource
               .sacrificeAndExile sinceIdx)
-        if let some outer := outer? then
-          g := g.chainPendingReplacement outer
         return g
   | none => pure ()
-  g := g.finishActivationExtraCosts p sourceId forObject sacrificeSource exileSource
-    .sacrificeAndExile (sinceIdx := sinceIdx) (outerToRestore? := outerForAbort?)
-    (followedByFinishChoice := followedByFinishChoice)
-    (followedByExplicitPriority? := followedByExplicitPriority?)
-  if hadProp && g.proposedSpell.isNone then
-    return g
-  if let some outer := outer? then
-    g := g.chainPendingReplacement outer
-  return g
+  return g.finishActivationExtraCosts p sourceId forObject sacrificeSource exileSource
+    .sacrificeAndExile (sinceIdx := sinceIdx)
 
 /-- Colored mana symbols of `col` among `ids` for Zemo's boast, counting hybrid
 symbols that include `col` (MSH 128 / CR 612.2). -/

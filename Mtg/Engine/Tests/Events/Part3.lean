@@ -251,7 +251,7 @@ private def equipDef16 : CardDef := {
       kind := .turnFaceUp
       needsSacrificeOther := true
     }
-    let gMfPrompt := gMf0.changes #[.saveProposalCheckpoint, .proposedSpell (some propMorph), .pending (.sacrificePermanent me mId)]
+    let gMfPrompt := gMf0.changes #[.pushProposalScope me .turnFaceUp, .proposedSpell (some propMorph), .pending (.sacrificePermanent me mId)]
     let gMfPaused := mustApply gMfPrompt me (.sacrifice fodderId)
     let gMfDone := mustApply gMfPaused me (.chooseReplacement idExFod)
     let morphSacOk :=
@@ -262,7 +262,7 @@ private def equipDef16 : CardDef := {
         match e.change with | .rules (.permanent (.turnedFaceUp eo)) => eo.id == some mId | _ => false) &&
       gMfDone.pending == .none &&
       !(gMfDone.object! mId).status.faceDown &&
-      gMfDone.proposalCheckpoint.isNone &&
+      gMfDone.proposalCheckpoints.isEmpty &&
       gMfDone.proposedSpell.isNone &&
       gMfDone.events.any (fun e =>
         match e.change with | .rules (.permanent (.turnedFaceUp eo)) => eo.id == some mId | _ => false)
@@ -760,15 +760,15 @@ private def equipDef16 : CardDef := {
     let gRLeft := gRP.concede p1
     let repResumeOk :=
       gRLeft.pending == .none &&
-      gRLeft.pendingReplacement.isNone &&
-      -- `p1`'s replacement effects left with `docR1`, and `pendingReplacement` resumed so `bR0` got its 2 `+1/+1` counters!
+      gRLeft.tasks.isEmpty &&
+      -- `p1`'s replacement effects left with `docR1`, and `tasks` resumed so `bR0` got its 2 `+1/+1` counters!
       (gRLeft.object! bR0).status.plusOnePlusOne == 2
-    -- 9d. `.chooseTargets p1` for a triggered ability while `p0` has an unrelated `proposalCheckpoint` does NOT pop `p0`'s checkpoint,
-    --     and when `p0` concedes during `p0`'s own spell `.chooseTargets p0`, `.clearProposalCheckpoint` is emitted ONCE (not twice)!
-    let gC0 := (g3.change .saveProposalCheckpoint).change (.pending (.chooseTargets p1))
+    -- 9d. `.chooseTargets p1` for a triggered ability while `p0` has an unrelated `proposalScope` does NOT pop `p0`'s checkpoint,
+    --     and when `p0` concedes during `p0`'s own spell `.chooseTargets p0`, `.clearProposalScope` is emitted ONCE (not twice)!
+    let gC0 := (g3.pushProposalScope p0 (.spell true)).change (.pending (.chooseTargets p1))
     let gC1 := gC0.concede p1
-    let unrelatedCpKept := gC1.proposalCheckpoint.isSome
-    let gC1Clean := gC1.change .clearProposalCheckpoint
+    let unrelatedCpKept := gC1.hasProposalScope
+    let gC1Clean := gC1.clearProposalScope
     let pingDef9 : CardDef := {
       lightningBolt with
       name := "Phase16 Target Bolt"
@@ -781,8 +781,8 @@ private def equipDef16 : CardDef := {
     let gOwn2 := gOwn1.concede p0
     let clearCpCount :=
       (gOwn2.events.extract preConcedeIdx gOwn2.events.size).filter (fun e =>
-        e.change == .engine .clearProposalCheckpoint) |>.size
-    let cpLeaveOk := unrelatedCpKept && gOwn2.proposalCheckpoint.isNone && clearCpCount == 1
+        e.change == .engine .clearProposalScope) |>.size
+    let cpLeaveOk := unrelatedCpKept && gOwn2.proposalCheckpoints.isEmpty && clearCpCount == 1
     -- 9e. Garruk `−3` (`garrukDiscardTwoEffect`): an opponent leaving the game before discarding (CR 800.4) does NOT draw a card!
     let gD0 := (insertObject (insertObject g3 bear p2 (.hand p2)) bear p2 (.hand p2)).applyEffect p0 garrukDiscardTwoEffect #[]
     let p0HandBefore := (gD0.player p0).hand.size
@@ -961,7 +961,7 @@ private def worldsDef17 : CardDef :=
     cause := testCause
   }
   let gR0 : Game := gR0.record (GameEvent.delayedTriggerCreated gR0.turnNumber dtSpec)
-  let gCkpt : Game := gR0.change .saveProposalCheckpoint
+  let gCkpt : Game := gR0.pushProposalScope me (.spell true)
   let gAct0 : Game :=
     gCkpt.withProposalAction .costAction fun g =>
       let g := g.moveToOwnerGraveyard (g.object! heroId) "dies" (verb := some .sacrifice) (cause := some testCause)
@@ -1441,12 +1441,9 @@ private def worldsDef17 : CardDef :=
   let legs := gLeg0.battlefield.filter (·.name == "Phase17 Legend")
   let gyBeforeLeg := (gLeg0.player me).graveyard.size
   let gLegPaused : Game := gLeg0.finishCleanupStepAfterDiscard
-  let rec leftNestedDepth? : PendingReplacement → Option Nat
-    | .finishSbaSweep .. => some 0
-    | .seq a _ => (· + 1) <$> leftNestedDepth? a
-    | _ => none
   let nestedSeqPausedOk : Bool :=
-    (gLegPaused.pendingReplacement.bind leftNestedDepth?).any (· >= 2)
+    gLegPaused.tasks.size >= 2 &&
+    gLegPaused.tasks.any (fun | .work (.finishSbaSweep ..) => true | _ => false)
   let gLegResumed : Game := mustApply gLegPaused me (.keepLegend legs[0]!.id)
   -- `zeroWatcher17` died in stage 0 yet still saw the unkept `Phase17 Legend` die via recursive `findSweepPreBf?`!
   let legNestedSeqOk : Bool :=
@@ -1521,10 +1518,14 @@ private def worldsDef17 : CardDef :=
   let gWWWCast : Game := mustApply gWWW0 me (.cast wwwHand)
   let preWWWRes := gWWWCast.events.size
   let gWWWPrmpt : Game := gWWWCast.resolveTop
-  let gWWWDone : Game :=
+  let gWWWAfterMe : Game :=
     match gWWWPrmpt.pending with
     | .resolutionChoice p (.worldsPutCreatures _) => mustApply gWWWPrmpt p (.choosePermanents #[heroInHand])
     | _ => gWWWPrmpt
+  let gWWWDone : Game :=
+    match gWWWAfterMe.pending with
+    | .resolutionChoice p (.worldsPutCreatures _) => mustApply gWWWAfterMe p .decline
+    | _ => gWWWAfterMe
   let wwwSlice := gWWWDone.events.extract preWWWRes gWWWDone.events.size
   let bPutHandToBf := wwwSlice.findSome? fun e =>
     match e.change with | .rules (.zone (.moved _ _ (.hand _) .battlefield ..)) => e.batch | _ => none
@@ -1749,7 +1750,7 @@ private def worldsDef17 : CardDef :=
   -- Chain unified `.afterMoveLoop` (returning exiled card to owner's hand) behind `gDummyPause`'s `Pending.chooseReplacement`:
   let logBeforeWWW := gDummyPause.log.size
   let gWWWPaused : Game :=
-    gDummyPause.chainPendingReplacement (.continueInterpreter {
+    gDummyPause.chainTask (.interp {
       ctx := { controller := me }
       queue := #[]
       stack := #[.afterMoveLoop #[exWWWHand] (.hand .owner) .returnToHand {} testCause]
@@ -1967,10 +1968,10 @@ private def mkThreePlayer18 (_seed : UInt64 := 0) : Game := miniThreePlayer
 
 -- 2. `outerPendingReplacements` / `endsWithPriorityGrant`, `runLinkedExileBatch` Pass 2, `shuffleSourceIntoLibrary`, & reflexive-sacrifice pause-safety.
 #guard
-  -- 2a. `outerPendingReplacements` with `endsWithPriorityGrant`: inner `finishAndGrantPriority` defers priority grant!
+  -- 2a. Existing `.driver (.receivePriority opp18)` on `tasks`: inner `finishAndGrantPriority` defers priority grant!
   let gOut0 : Game :=
     miniAfterDrawFrame.change
-      (.continuation (.pushOuterPendingReplacement (.receivePriority opp18)))
+      (.pushTask (.driver (.receivePriority opp18)))
   let idCnt1 : ReplacementId := { kind := .extraCounterOnPermanents, object := some ⟨500⟩, counterKind := some .plusOnePlusOne }
   let idCnt2 : ReplacementId := { kind := .multiplyCountersPut, object := some ⟨501⟩ }
   let gOutB : Game := addPermanent gOut0 bear me me
@@ -1981,21 +1982,19 @@ private def mkThreePlayer18 (_seed : UInt64 := 0) : Game := miniThreePlayer
   let gOutPaused : Game :=
     (gOutB.addPlusOnePlusOneTo (gOutB.object! outBear) 1 (cause := some testCause)).finishAndGrantPriority me
   let endsCheckOk : Bool :=
-    PendingReplacement.endsWithPriorityGrant (.receivePriority opp18) &&
-    PendingReplacement.endsWithPriorityGrant .finishResolutionChoice &&
-    PendingReplacement.endsWithPriorityGrant (.seq (.gainLife me 1 none) (.receivePriority me)) &&
-    !PendingReplacement.endsWithPriorityGrant (.gainLife me 1 none)
+    TaskFrame.isControlOwner (.driver (.receivePriority opp18)) &&
+    !TaskFrame.isControlOwner (.work (.gainLife me 1 none))
   let gOutDone : Game :=
     let g1 := mustApply gOutPaused me (.chooseReplacement idCnt1)
     match g1.pending with
     | .chooseReplacement _ cs => mustApply g1 me (.chooseReplacement cs[0]!)
     | _ => g1
-  -- Non-granting oldest outer frame (`[0] = .gainLife`) + priority-granting newer outer frame (`[1]`) or inner `pendingReplacement`:
-  -- `finishAndGrantPriority` must still see the existing priority grant and not append a duplicate `.receivePriority`.
+  -- Non-granting work frame (`[0] = .gainLife`) + priority-granting control driver (`[1]`) or chained `.receivePriority`:
+  -- `finishAndGrantPriority` must still see the existing control owner and not append a duplicate `.receivePriority`.
   let gNewerOuter0 : Game :=
     (miniAfterDrawFrame.change
-      (.continuation (.pushOuterPendingReplacement (.gainLife me 1 (some testCause))))).change
-      (.continuation (.pushOuterPendingReplacement (.receivePriority opp18)))
+      (.pushTask (.work (.gainLife me 1 (some testCause))))).change
+      (.pushTask (.driver (.receivePriority opp18)))
   let gNewerOuterB : Game := addPermanent gNewerOuter0 bear me me
   let newerBear := (gNewerOuterB.battlefield.filter (·.name == bear.name))[0]!.id
   let gNewerOuterB : Game :=
@@ -2004,7 +2003,7 @@ private def mkThreePlayer18 (_seed : UInt64 := 0) : Game := miniThreePlayer
   let gNewerOuterPaused : Game :=
     (gNewerOuterB.addPlusOnePlusOneTo (gNewerOuterB.object! newerBear) 1 (cause := some testCause)).finishAndGrantPriority me
   let newerPausedNoDup : Bool :=
-    !gNewerOuterPaused.pendingReplacement.any PendingReplacement.endsWithPriorityGrant
+    (gNewerOuterPaused.tasks.filter TaskFrame.isControlOwner).size == 1
   let gNewerOuterDone : Game :=
     let g1 := mustApply gNewerOuterPaused me (.chooseReplacement idCnt1)
     match g1.pending with
@@ -2012,17 +2011,17 @@ private def mkThreePlayer18 (_seed : UInt64 := 0) : Game := miniThreePlayer
     | _ => g1
   let gInnerGrants0 : Game :=
     miniAfterDrawFrame.change
-      (.continuation (.pushOuterPendingReplacement (.gainLife me 1 (some testCause))))
+      (.pushTask (.work (.gainLife me 1 (some testCause))))
   let gInnerGrantsB : Game := addPermanent gInnerGrants0 bear me me
   let innerBear := (gInnerGrantsB.battlefield.filter (·.name == bear.name))[0]!.id
   let gInnerGrantsB : Game :=
     (gInnerGrantsB.createEffect (.replacement { id := idCnt1, affectedPlayer := me, kind := .modifyCountersPut none (some .plusOnePlusOne) 1 1 }) (cause := some testCause)).createEffect
       (.replacement { id := idCnt2, affectedPlayer := me, kind := .modifyCountersPut none (some .plusOnePlusOne) 0 3 }) (cause := some testCause)
   let gInnerGrantsPaused0 : Game :=
-    (gInnerGrantsB.addPlusOnePlusOneTo (gInnerGrantsB.object! innerBear) 1 (cause := some testCause)).chainPendingReplacement (.receivePriority opp18)
+    (gInnerGrantsB.addPlusOnePlusOneTo (gInnerGrantsB.object! innerBear) 1 (cause := some testCause)).chainTask (.driver (.receivePriority opp18))
   let gInnerGrantsPaused : Game := gInnerGrantsPaused0.finishAndGrantPriority me
   let innerNoDup : Bool :=
-    gInnerGrantsPaused.pendingReplacement == gInnerGrantsPaused0.pendingReplacement
+    gInnerGrantsPaused.tasks == gInnerGrantsPaused0.tasks
   let outerDeferPriorityOk : Bool :=
     endsCheckOk && gOutDone.priority == opp18 &&
     newerPausedNoDup && gNewerOuterDone.priority == opp18 &&
@@ -2155,7 +2154,7 @@ private def mkThreePlayer18 (_seed : UInt64 := 0) : Game := miniThreePlayer
   let hostHero := (gRev0.battlefield.filter (·.name == hero.name))[0]!.id
   let gRev0 : Game := gRev0.changeObject hostHero (.linkedExile #[linkedCard])
   let liveTop := (gRev0.player me).library.back!
-  let gRevCkpt : Game := gRev0.change .saveProposalCheckpoint
+  let gRevCkpt : Game := gRev0.pushProposalScope me (.spell true)
   let (gRevTmp, revTmpObj) := gRevCkpt.allocObject bear me .stack (some me)
   let gIrrev : Game :=
     gRevTmp.withProposalAction (.manaAbility (some hostHero)) fun g =>
@@ -2692,7 +2691,7 @@ private def mkThreePlayer18 (_seed : UInt64 := 0) : Game := miniThreePlayer
     (gBt0.createEffect (.commandEmblemUntilTurnOf embId opp18) (cause := some testCause)).record
       (GameEvent.designation gBt0.turnNumber (gBt0.snapshot (gBt0.object! goadBear)) (.goaded opp18) true (cause := testCause))
   let preBtIdx := gBt1.events.size
-  let gBt2 : Game := gBt1.startNextTurnCore true
+  let gBt2 : Game := gBt1.startNextTurnAndBegin
   let btSlice := gBt2.events.extract preBtIdx gBt2.events.size
   let ceaseIdx? := btSlice.findIdx? (fun e => match e.change with | .rules (.zone (.ceasedToExist eo)) => eo.id == some embId | _ => false)
   let goadClearIdx? := btSlice.findIdx? (fun e => match e.change with | .rules (.permanent (.designation _ (.goaded p) false)) => p == opp18 | _ => false)
@@ -3015,7 +3014,7 @@ private def mkTwoHeadedGiant19 (_seed : UInt64 := 0) : Game := miniTwoHeadedGian
     gWd1.changes #[
       .priority opp19,
       .pending (.payWard me boltStackId (CostSpec.ofGeneric 2)),
-      .pendingReplacement (some (.receivePriority me))]
+      .pushTask (.driver (.receivePriority me))]
   let gWdDeclined : Game := mustApply gWd2 me .decline
   let wardDeclineOk : Bool :=
     gWdDeclined.pending == .none &&
@@ -3770,13 +3769,12 @@ private def mkTwoHeadedGiant20 (_seed : UInt64 := 0) : Game := miniTwoHeadedGian
   let wdTrigEntry := gWdCast.stack.back!
   let gWdPrompt0 : Game := gWdCast.resolveTop
   -- Push a post-ward log continuation into `outerPendingReplacements` and verify declining ward drains it!
-  let gWdPrompt : Game := gWdPrompt0.change (.continuation (.pushOuterPendingReplacement (.logMessage "Phase20 post-ward continuation ran")))
+  let gWdPrompt : Game := gWdPrompt0.change (.pushTask (.work (.logMessage "Phase20 post-ward continuation ran")))
   let gWdDeclined : Game := mustApply gWdPrompt me .decline
   let wardContinuationOk : Bool :=
     (gWdCast.object! wdTrigEntry.objectId).triggeredAbility.isSome &&
     gWdDeclined.pending == .none &&
-    gWdDeclined.pendingReplacement.isNone &&
-    gWdDeclined.outerPendingReplacements.isEmpty &&
+    gWdDeclined.tasks.isEmpty &&
     gWdDeclined.log.any (·.contains "Phase20 post-ward continuation ran")
 
   -- 3c. CR 122.1c SBA shield-counter destruction & CR 800.4a damage/life departure guards!

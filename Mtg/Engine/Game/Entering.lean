@@ -85,7 +85,7 @@ def enterFromNickFury (g : Game) (controller : PlayerId) (id : ObjectId)
     let nightBack := g.isNight && (g.baseCard o).daybound && (g.baseCard o).otherFace.isSome
     let (g, newId) := g.putOntoBattlefield id controller (nightBack := nightBack) (cause := cause)
     if let .chooseReplacement .. := g.pending then
-      g.chainPendingReplacement (.afterLastPermanentEnters (some id))
+      g.chainWork (.afterLastPermanentEnters (some id))
     else
       match g.findObject? newId with
       | some entered =>
@@ -143,7 +143,7 @@ def resolveAuraSpell (g : Game) (entry : StackEntry) (obj : GameObject) : Game :
     let (g, newId) := g.putOntoBattlefield obj.id entry.controller
       (verb := some .resolve) (actor := some entry.controller) (cause := finishCause)
     if let .chooseReplacement .. := g.pending then
-      g.chainPendingReplacement (.afterLastPermanentEnters (some obj.id))
+      g.chainWork (.afterLastPermanentEnters (some obj.id))
     else
       match g.findObject? newId with
       | some o =>
@@ -170,7 +170,7 @@ def resolveAuraSpell (g : Game) (entry : StackEntry) (obj : GameObject) : Game :
           (attachedTo := some host.id) (verb := some .resolve) (actor := some entry.controller)
           (cause := finishCause)
         if let .chooseReplacement .. := g.pending then
-          g.chainPendingReplacement
+          g.chainWork
             (.afterLastPermanentEnters (some obj.id) (attachedToHost := some host.id))
         else
           match g.findObject? newId with
@@ -197,7 +197,7 @@ def resolveAdventureSpell (g : Game) (entry : StackEntry) (obj : GameObject) : G
     let (g, _) := g.move obj.id .exile none
       (verb := some .resolve) (actor := some entry.controller) (cause := finishCause)
     if let .chooseReplacement .. := g.pending then
-      g.chainPendingReplacement
+      g.chainWork
         (.finishPostStep (.grantAdventureExilePermission entry.controller obj.id finishCause))
     else
       match g.followMovedToZone? obj.id (· == .exile) with
@@ -263,7 +263,7 @@ def finishOneResolution (g : Game) (fin : ResolutionFinish) : Game :=
           g.change (.removeStackEntry objId)
         else g
     if g.sbaPaused then
-      g.chainPendingReplacement
+      g.chainWork
         (.finishPostStep (.finishAbilityResolution snap controller sourceId sagaChapter ab? alreadyResolved))
     else
       g.finishAbilityResolutionTail snap controller sourceId sagaChapter ab? alreadyResolved
@@ -313,7 +313,7 @@ def finishOneResolution (g : Game) (fin : ResolutionFinish) : Game :=
               (actor := some entry.controller)
               (cause := some finishCause)
             if let .chooseReplacement .. := g.pending then
-              g.chainPendingReplacement (.afterLastPermanentEnters (some obj.id))
+              g.chainWork (.afterLastPermanentEnters (some obj.id))
             else
               match g.findObject? newId with
               | some o =>
@@ -333,7 +333,7 @@ def finishOneResolution (g : Game) (fin : ResolutionFinish) : Game :=
             let (g, _) := g.move obj.id .exile none
               (verb := some .resolve) (actor := some entry.controller) (cause := some finishCause)
             if let .chooseReplacement .. := g.pending then
-              g.chainPendingReplacement
+              g.chainWork
                 (.finishPostStep (.logExiledIfInExile obj.id s!"{objName} is exiled (flashback)"))
             else if (g.followMovedToZone? obj.id (· == .exile)).isSome then
               g.logMsg s!"{objName} is exiled (flashback)"
@@ -384,13 +384,19 @@ partial def reopenDeferredExileCasts (g : Game) : Game :=
         (g.change (.pendingFreeCopies none)).beginResolutionChoice q (.castCopiesFree alive budget castsLeft)
   | none => g
 
+/-- True when `g.tasks` still has non-driver work, an active interpreter frame,
+or an SBA fixpoint pending ahead of resolution cleanup. -/
+private def hasBlockingResolutionTasks (g : Game) : Bool :=
+  g.tasks.any fun
+    | .work _ | .interp _ | .sbaFixpoint _ => true
+    | .proposalScope .. | .driver _ => false
+
 /-- Drain completed `ContinuationFrame`s once all `Pending`, `afterRandom`, and
 batch continuations have finished, running deferred CR 608.2n / 608.2p / 608.3
 stack-exit actions and popping frames back to `#[]`. -/
 partial def completeActiveResolutions (g : Game) : Game :=
   if !g.over && (g.pending != .none || g.afterRandom != .none || g.currentBatch.isSome ||
-      g.pendingReplacement.isSome || !g.outerPendingReplacements.isEmpty ||
-      g.currentInterpWait?.isSome ||
+      g.hasBlockingResolutionTasks ||
       (g.proposedSpell.isNone &&
         (g.pendingMayCastFromExile.isSome || g.pendingFreeCopies.isSome))) then g
   else
@@ -404,13 +410,11 @@ partial def completeActiveResolutions (g : Game) : Game :=
           if g.afterRandom != .none then
             g := g.change (.afterRandom .none)
           if g.proposedSpell.isSome then
-            g := g.changes #[.proposedSpell none, .clearProposalCheckpoint]
-          while g.proposalCheckpoint.isSome do
-            g := g.change .clearProposalCheckpoint
-          if g.pendingReplacement.isSome then
-            g := g.change (.pendingReplacement none)
-          while !g.outerPendingReplacements.isEmpty do
-            g := g.change .popOuterPendingReplacement
+            g := g.change (.proposedSpell none)
+          while g.hasProposalScope do
+            g := g.change .clearProposalScope
+          if !g.tasks.isEmpty then
+            g := g.change (.setTasks #[])
           return g
       else g.promptTriggerTargetsIfNeeded
     | some top =>
@@ -449,122 +453,122 @@ partial def completeActiveResolutions (g : Game) : Game :=
           .resolvingDivision #[]]
         let g := g.finishOneResolution fin
         if g.pending != .none || g.afterRandom != .none || g.currentBatch.isSome ||
-            g.pendingReplacement.isSome || !g.outerPendingReplacements.isEmpty ||
-            g.currentInterpWait?.isSome ||
+            g.hasBlockingResolutionTasks ||
             (g.proposedSpell.isNone &&
               (g.pendingMayCastFromExile.isSome || g.pendingFreeCopies.isSome)) then g
         else completeActiveResolutions (g.change .popContinuationFrame)
       else
         completeActiveResolutions (g.change .popContinuationFrame)
 
-/-- CR 704.3 / 603.3b: finish any completed active resolutions, check state-based
-actions, then put waiting triggers on the stack in APNAP order (each player
-choosing the order of their own). After that batch, check state-based actions
-again. Repeat until idle, then `p` receives priority. `recheckSba` is false
-while still placing the current batch (targets or the next player's triggers). -/
-partial def receivePriority (g : Game) (p : PlayerId) (recheckSba := true) : Game :=
-  let p := g.priorityInstead p
-  let savePendingP (g : Game) (prio : PlayerId) : Game :=
-    let target := g.priorityInstead prio
-    if g.pendingPriority == some target then g else g.change (.pendingPriority (some target))
-  let hadEntryPending := g.pending != .none
-  let chainOrKeepReplacement (g : Game) (prio : PlayerId) : Game :=
-    if g.anyContinuationSettlesControlFlowFwd then
-      if g.hasImplicitPendingPriorityContinuationFwd &&
-          (!hadEntryPending || g.pendingPriority.isNone) then
-        savePendingP g prio
-      else g
-    else
-      g.chainPendingReplacement (.receivePriority prio)
-  if !g.over && g.pending == .none && g.afterRandom == .none &&
-      g.proposedSpell.isNone &&
+/-- Trampoline step for `ControlDriver.finishResolution` (CR 117.3b / 608.2n /
+608.2p / 608.3): reopen deferred exile/free-copy casts once active prompts and
+proposals clear, drain completed `ContinuationFrame`s, and ensure an enclosing
+priority driver exists when resolution completes. -/
+def stepFinishResolution (g : Game) : Game :=
+  if g.over then
+    g.completeActiveResolutions
+  else if g.pending != .none || g.afterRandom != .none then
+    g.chainTask (.driver .finishResolution)
+  else if g.proposedSpell.isNone &&
       (g.pendingMayCastFromExile.isSome || g.pendingFreeCopies.isSome) then
-    let oldP := p
-    let g := (savePendingP g p).reopenDeferredExileCasts
-    let p := g.priorityInstead p
-    if let .chooseReplacement .. := g.pending then
-      let g := chainOrKeepReplacement g p
-      if g.anyContinuationSettlesControlFlowFwd &&
-          g.pendingPriority == some oldP && oldP != p then
-        savePendingP g p
-      else g
-    else if g.pending != .none || g.afterRandom != .none then
-      if g.pendingPriority == some oldP && oldP != p then savePendingP g p else g
-    else if g.currentInterpWait?.isSome ||
-        g.pendingReplacement.isSome || !g.outerPendingReplacements.isEmpty then
-      g.finishAndGrantPriorityFwd p
-    else
-      g.receivePriority p recheckSba
+    let g := g.reopenDeferredExileCasts
+    if g.over then g.completeActiveResolutions
+    else g.chainTask (.driver .finishResolution)
   else
-    let g :=
-      if g.over || (g.pending == .none && g.afterRandom == .none) then
-        g.completeActiveResolutions
-      else g
-    let p := g.priorityInstead p
+    let g := g.completeActiveResolutions
     if g.over then g
-    else if g.legendChoicePending? then
-      if hadEntryPending then g else savePendingP g p
-    else if let .chooseReplacement .. := g.pending then
-      chainOrKeepReplacement g p
-    else if g.pending != .none then
-      let g := g.flushPendingPfeCheck (keepStillPlayable := g.hasPendingPfeWork)
-      if hadEntryPending then g else savePendingP g p
-    else
-      let g := if recheckSba then g.checkSBA else g
-      let p := g.priorityInstead p
-      if g.over then g.completeActiveResolutions
-      -- CR 704.3 / 704.5j: a required legend-rule choice is part of performing
-      -- the SBA. Do not put triggers on the stack or grant priority yet.
-      else if g.legendChoicePending? then savePendingP g p
-      else if let .chooseReplacement .. := g.pending then
-        chainOrKeepReplacement g p
-      else if g.pending != .none then
-        savePendingP (g.flushPendingPfeCheck (keepStillPlayable := g.hasPendingPfeWork)) p
+    else if !g.continuations.isEmpty ||
+        (g.proposedSpell.isNone &&
+          (g.pendingMayCastFromExile.isSome || g.pendingFreeCopies.isSome)) then
+      g.chainTask (.driver .finishResolution)
+    else g
+
+/-- Trampoline step for `ControlDriver.receivePriority` (CR 117.3 / 603.3b /
+704.3): complete active resolutions, run SBAs via `.sbaFixpoint`, stack waiting
+triggers in APNAP order, recheck SBAs, and grant priority to `p` once idle. -/
+def stepReceivePriority (g : Game) (p : PlayerId) (stage : PriorityStage) : Game :=
+  let p := g.priorityInstead p
+  if g.over then
+    g.completeActiveResolutions
+  else if g.pending != .none || g.afterRandom != .none then
+    g.chainTask (.driver (.receivePriority p stage))
+  else
+    match stage with
+    | .full =>
+      if g.proposedSpell.isNone &&
+          (g.pendingMayCastFromExile.isSome || g.pendingFreeCopies.isSome) then
+        let g := g.reopenDeferredExileCasts
+        if g.over then g.completeActiveResolutions
+        else g.chainTask (.driver (.receivePriority (g.priorityInstead p) .full))
       else
-        match g.nextTriggerStackingPlayer? with
-        | none =>
-          if g.waitingTriggers.isEmpty then
-            if recheckSba then
-              let g := g.flushPendingPfeCheck (keepStillPlayable := g.hasPendingPfeWork)
-              if g.pendingPriority.isSome then
-                g.changes #[.priority p, .consecutivePasses 0, .pendingPriority none]
-              else
-                g.changes #[.priority p, .consecutivePasses 0]
-            else
-              -- Finished this CR 603.3b pass; check SBAs and any new triggers.
-              receivePriority g p true
+        let g := g.completeActiveResolutions
+        let p := g.priorityInstead p
+        if g.over then g
+        else if g.pending != .none || g.afterRandom != .none || !g.continuations.isEmpty then
+          g.chainTask (.driver (.receivePriority p .full))
+        else if g.triggerNeedingTargets.isSome then
+          (g.chainTask (.driver (.receivePriority p .full))).promptTriggerTargetsIfNeeded
+        else
+          let g := g.chainTask (.sbaFixpoint {})
+          g.chainTask (.driver (.receivePriority p .afterSba))
+    | .afterSba | .stackingTriggers =>
+      if g.triggerNeedingTargets.isSome then
+        (g.chainTask (.driver (.receivePriority p stage))).promptTriggerTargetsIfNeeded
+      else
+      match g.nextTriggerStackingPlayer? with
+      | none =>
+        if g.waitingTriggers.isEmpty then
+          if stage == .afterSba then
+            g.changes #[.priority p, .consecutivePasses 0]
           else
-            let g := g.putTriggerBatch g.currentTriggerBatch
-            let p := g.priorityInstead p
-            if g.over then g.completeActiveResolutions
-            else if g.pending != .none then savePendingP g p
-            else receivePriority g p true
-        | some q =>
-          let mine := g.waitingTriggersOf q
-          let allIdentical :=
-            mine.size ≤ 1 ||
-              mine.all (fun w =>
-                w.source.id == mine[0]!.source.id &&
-                  w.ability == mine[0]!.ability &&
-                  w.pattern == mine[0]!.pattern &&
-                  w.causeId == mine[0]!.causeId &&
-                  w.causeIds == mine[0]!.causeIds &&
-                  w.causeController == mine[0]!.causeController &&
-                  w.lastKnownPower == mine[0]!.lastKnownPower &&
-                  w.lastKnownToughness == mine[0]!.lastKnownToughness &&
-                  w.delayedTrigger == mine[0]!.delayedTrigger &&
-                  w.abilityEffect == mine[0]!.abilityEffect &&
-                  w.isReflexive == mine[0]!.isReflexive)
-          if allIdentical || mine.all (·.ordered) then
-            let g := g.putTriggerBatch mine
-            let p := g.priorityInstead p
-            if g.over then g.completeActiveResolutions
-            else if g.pending != .none then savePendingP g p
-            else receivePriority g p false
-          else
-            let g := savePendingP g p
-            (g.change (.pending (.chooseTriggerToStack q))).logMsg
-              s!"{(g.player q).name} chooses the order of triggered abilities (CR 603.3b)"
+            -- Finished this CR 603.3b pass; recheck SBAs and any new triggers.
+            g.chainTask (.driver (.receivePriority p .full))
+        else
+          let g := g.putTriggerBatch g.currentTriggerBatch
+          let p := g.priorityInstead p
+          if g.over then g.completeActiveResolutions
+          else g.chainTask (.driver (.receivePriority p .full))
+      | some q =>
+        let mine := g.waitingTriggersOf q
+        let allIdentical :=
+          mine.size ≤ 1 ||
+            mine.all (fun w =>
+              w.source.id == mine[0]!.source.id &&
+                w.ability == mine[0]!.ability &&
+                w.pattern == mine[0]!.pattern &&
+                w.causeId == mine[0]!.causeId &&
+                w.causeIds == mine[0]!.causeIds &&
+                w.causeController == mine[0]!.causeController &&
+                w.lastKnownPower == mine[0]!.lastKnownPower &&
+                w.lastKnownToughness == mine[0]!.lastKnownToughness &&
+                w.delayedTrigger == mine[0]!.delayedTrigger &&
+                w.abilityEffect == mine[0]!.abilityEffect &&
+                w.isReflexive == mine[0]!.isReflexive)
+        if allIdentical || mine.all (·.ordered) then
+          let g := g.putTriggerBatch mine
+          let p := g.priorityInstead p
+          if g.over then g.completeActiveResolutions
+          else g.chainTask (.driver (.receivePriority p .stackingTriggers))
+        else
+          let g := g.chainTask (.driver (.receivePriority p .stackingTriggers))
+          (g.change (.pending (.chooseTriggerToStack q))).logMsg
+            s!"{(g.player q).name} chooses the order of triggered abilities (CR 603.3b)"
+
+/-- CR 704.3 / 603.3b: finish any completed active resolutions, check state-based
+actions, put waiting triggers on the stack in APNAP order, recheck SBAs, and
+grant priority to `p`. `recheckSba` is false while still placing the current
+CR 603.3b batch. -/
+def receivePriority (g : Game) (p : PlayerId) (recheckSba := true) : Game :=
+  let p := g.priorityInstead p
+  let stage : PriorityStage := if recheckSba then .full else .stackingTriggers
+  if g.over then g.completeActiveResolutions
+  else if g.pending != .none || g.afterRandom != .none then
+    if g.hasControlOwner then g
+    else g.insertBottomDriver (.receivePriority p stage)
+  else
+    let base := g.tasks.size
+    let g := (g.pushTask (.driver (.receivePriority p stage))).runUntilIdleOrPromptFwd base
+    if g.over && !g.suppressInteractiveReplay then g.completeActiveResolutions else g
 
 /-- Emit the post-`recordPutCounters` log for `oid` from its `kind` counter
 delta since `before`. -/
@@ -600,18 +604,18 @@ def logPutCounterDelta (g : Game) (oid : ObjectId) (kind : CounterKind)
         g.logMsg s!"{g.name o} received {kind.countersPhrase k}"
 
 /-- Run `recordPutCounters` on `oid` and emit `logPutCounterDelta` synchronously
-or defer via `PendingReplacement.logPutCounterDelta` when
+or defer via `WorkStep.logPutCounterDelta` when
 `Pending.chooseReplacement` opened. -/
 def putCountersDeferredLog (g : Game) (oid : ObjectId) (kind : CounterKind)
     (n : Nat) (byPlayer : Option PlayerId) (logKind : PutCounterLog)
     (cause : Option EventCause := none) : Game :=
   if g.sbaPaused then
-    g.chainPendingReplacement (.putCountersDeferredLog oid kind n byPlayer logKind cause)
+    g.chainWork (.putCountersDeferredLog oid kind n byPlayer logKind cause)
   else
     let before := ((g.findObject? oid).map (·.status.counterCount kind)).getD 0
     let g := g.recordPutCounters oid kind n (byPlayer := byPlayer) (cause := cause)
     if g.sbaPaused then
-      g.chainPendingReplacement (.logPutCounterDelta oid kind before logKind)
+      g.chainWork (.logPutCounterDelta oid kind before logKind)
     else
       g.logPutCounterDelta oid kind before logKind
 

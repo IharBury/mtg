@@ -286,12 +286,11 @@ def apply (g : Game) (p : PlayerId) (a : Action) : Except String Game := do
   let g ← g.applyAction p a
   let g :=
     if g.pending == .none && g.afterRandom == .none &&
-        (g.pendingReplacement.isSome || !g.outerPendingReplacements.isEmpty ||
-          g.currentInterpWait?.isSome) && !g.over then
-      g.drainPendingContinuations
+        !g.tasks.isEmpty && !(g.tasks.back?.any TaskFrame.isProposalScope) && !g.over then
+      g.runUntilIdleOrPrompt 0
     else g
   let g :=
-    if g.pending == .none && g.afterRandom == .none && g.currentInterpWait?.isNone &&
+    if g.pending == .none && g.afterRandom == .none && g.topInterp?.isNone &&
         g.waitingTriggers.size > beforeWaiting && !g.over then
       g.receivePriority g.priority
     else g
@@ -340,7 +339,7 @@ def twoPlayersEachDraw (g : Game) (a b : PlayerId) : Except String Game := do
     | none => (g, none)
   let g := g.draw first 1 (cause := cause?)
   if let .chooseReplacement .. := g.pending then
-    return g.chainPendingReplacement (.finishPostStep (.drawCardsPlayer second 1 cause?))
+    return g.chainWork (.finishPostStep (.drawCardsPlayer second 1 cause?))
   else
     return g.draw second 1 (cause := cause?)
 

@@ -68,29 +68,10 @@ def finishProposedSpell (g : Game) : Except String Game := do
         else paid
       | _, _ => paid
   if prop.kind == .turnFaceUp && !prop.needsSacrificeOther && !prop.needsDiscardCard then
-    let localOuter? := g.pendingReplacement
-    let g0 := if localOuter?.isSome then g.change (.pendingReplacement none) else g
-    let paused0 := match g0.pending with | .chooseReplacement .. => true | _ => false
-    let willReverse := !paused0 && !g0.over && g0.proposedSpell.isSome && g0.proposalCheckpoint.isSome &&
-      !(g0.stillInGame prop.caster &&
-        (g0.findObject? prop.spellId).any (fun cur =>
-          cur.isOnBattlefield && cur.status.faceDown && g0.controlledBy cur prop.caster))
-    let openCont := g0.proposalHadOpenContinuation
-    let (g, callerShouldResume) :=
-      g0.completeTurnFaceUp prop.caster prop.spellId (hadOuterReplacement := localOuter?.isSome)
-    let g :=
-      if willReverse then g
-      else
-        match localOuter? with
-        | some outer => g.chainProposalOuterCont prop.caster outer (openCont := openCont)
-        | none => g
-    return if !willReverse && (callerShouldResume || (!g.over && g.pending == .none && localOuter?.isSome)) then
-      g.resumeAfterBecomeCast
-    else g
+    return g.completeTurnFaceUp prop.caster prop.spellId
   if prop.kind == .activatedAbility then
     return (← g.beginActivationPayment prop)
-  let openCont := g.proposalHadOpenContinuation
-  g.finishProposedSpellCosts .teamwork (!prop.resolutionCast) false openCont
+  g.finishProposedSpellCosts .teamwork (!prop.resolutionCast)
 
 /-- Pay the proposed spell or ability (CR 601.2h / 602.2b). If the cost
 cannot be paid, the action is reversed (CR 734.1). -/
@@ -113,23 +94,23 @@ def pay (g : Game) (p : PlayerId) : Except String Game := do
       throw s!"Only {(g.player q).name} may pay ward"
     match cost.solePoisonCounters? with
     | some n =>
-      let outerCont? := g.pendingReplacement
-      let g := if outerCont?.isSome then g.change (.pendingReplacement none) else g
-      let g := g.record
-        (GameEvent.poisoned g.turnNumber p n (cause := .costPayment .ward p (some spellId)))
-      let phrase :=
-        if n == 1 then "a poison counter" else s!"{englishNumber n} poison counters"
-      let g := g.logMsg s!"{(g.player p).name} gets {phrase} (ward)"
-      return g.finishWardAndDrain outerCont?
+      let (g, _) := g.withFreshTaskScope fun g =>
+        let g := g.record
+          (GameEvent.poisoned g.turnNumber p n (cause := .costPayment .ward p (some spellId)))
+        let phrase :=
+          if n == 1 then "a poison counter" else s!"{englishNumber n} poison counters"
+        (g.logMsg s!"{(g.player p).name} gets {phrase} (ward)", ())
+      return g.finishWardAndDrain
     | none =>
       match cost.items.toList with
       | [.payLife (.const n)] =>
         if n < 0 then throw "Invalid ward life cost"
-        let outerCont? := g.pendingReplacement
-        let g := if outerCont?.isSome then g.change (.pendingReplacement none) else g
-        let g ← g.payLifeCost p n.toNat (forObject := some spellId)
+        let prev := g.taskInsertBase
+        let g1 ← ({ g with taskInsertBase := some g.tasks.size }).payLifeCost p n.toNat
+          (forObject := some spellId)
           (cause := some (.costPayment .ward p (some spellId)))
-        return g.finishWardAndDrain outerCont?
+        let g := { g1 with taskInsertBase := prev.map (min · g1.tasks.size) }
+        return g.finishWardAndDrain
       | _ => throw "No spell or ability is waiting to be paid for (CR 601.2h)"
   | _ => throw "No spell or ability is waiting to be paid for (CR 601.2h)"
 
@@ -275,12 +256,7 @@ def pass (g : Game) (p : PlayerId) : Except String Game := do
     let g := g.change (.consecutivePasses 0)
     if !g.stack.isEmpty then
       let g := g.resolveTop
-      if let .chooseReplacement .. := g.pending then
-        return if g.anyContinuationSettlesControlFlowFwd then g
-          else g.chainPendingReplacement (.receivePriority g.activePlayer)
-      if g.pending != .none || g.afterRandom != .none then
-        return g
-      return g.receivePriority g.activePlayer
+      return (g.ensureControlOwner g.activePlayer).runUntilIdleOrPrompt 0
     else
       return g.advanceStep
   else
@@ -310,18 +286,25 @@ def concede (g : Game) (p : PlayerId) : Game :=
           match g.pending with
           | .declareMulligan _ => true
           | _ => false
-      let wasIdlePriority := g.pending == .none && g.pendingPriority.isNone
-      let savedPendingPrio := g.pendingPriority
+      let savedPriority := g.queuedPriorityRecipient?
+      let wasIdlePriority := g.pending == .none && savedPriority.isNone && g.tasks.isEmpty
       let wasAssigningCombatDamage : Option Bool :=
         match g.pending with
         | .assignCombatDamage _ fa => some fa
         | _ => none
       let midResolutionOrBatch :=
-        g.currentBatch.isSome || g.pendingReplacement.isSome ||
-          !g.outerPendingReplacements.isEmpty ||
-          !g.continuations.isEmpty || g.currentInterpWait?.isSome
-      g.concedePlayersLoop (#[p] ++ mates) wasPregame midResolutionOrBatch
-        wasIdlePriority savedPendingPrio wasAssigningCombatDamage
+        g.currentBatch.isSome || !g.continuations.isEmpty ||
+          g.tasks.any (fun
+            | .work _ | .interp _ | .sbaFixpoint _ | .driver .finishResolution => true
+            | _ => false)
+      g.runConcedeTail {
+        remaining := #[p] ++ mates
+        wasPregame
+        midResolutionOrBatch
+        wasIdlePriority
+        savedPriority
+        wasAssigningCombatDamage
+      }
 
 end Game
 end Mtg.Engine

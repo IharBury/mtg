@@ -532,7 +532,7 @@ def choose (g : Game) (actor : PlayerId) : Option Action :=
       | some eq => some (.choosePermanents #[eq.id])
       | none => some .decline
     | .mayResolve _ =>
-      match g.currentInterpWait?.bind (fun st => st.stack.back?) with
+      match g.topInterp?.bind (fun st => st.stack.back?) with
       | some (.branchOnChoice onYes _) =>
         match onYes with
         | .life (.lose ..) | .moveZone _ .graveyard .discard _ => some .decline

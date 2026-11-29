@@ -22,8 +22,6 @@ structure CoreGameState where
   stack : Array StackEntry := #[]
   activePlayer : PlayerId := ⟨0⟩
   priority : PlayerId := ⟨0⟩
-  /-- Player slated to receive priority once SBA / trigger-stacking pauses finish (CR 117.3 / 117.5). -/
-  pendingPriority : Option PlayerId := none
   step : Step := .untap
   turnNumber : Nat := 1
   startingPlayer : PlayerId := ⟨0⟩
@@ -87,6 +85,10 @@ structure CoreGameState where
   /-- Stack of mid-resolution continuation frames (CR 608.2). Top of stack
   is `continuations.back?.getD {}`. -/
   continuations : Array ContinuationFrame := #[]
+  /-- Unified LIFO stack of pending work, suspended interpreter states,
+  delimited CR 734.1 proposal scopes, SBA/leave fixpoints, and explicit
+  control-flow drivers stepped by `Trampoline.runUntilIdleOrPrompt`. -/
+  tasks : Array TaskFrame := #[]
   /-- Ordered `ReplacementId` preferences supplied by players via `chooseReplacement`
   (CR 616.1); consulted by the replacement/prevention loop when multiple
   candidates tie in the lowest applicable priority tier (CR 616.1a–e). -/
@@ -127,10 +129,12 @@ deriving Inhabited, BEq
 
 structure Game extends CoreGameState where
   openBatchSuppressInteractive : Bool := false
-  /-- Pre-proposal checkpoint captured before a spell or ability proposal begins (CR 734.1). -/
-  proposalCheckpoint : Option ProposalCheckpoint := none
-  /-- Outer proposal checkpoints saved while a nested cast-during-resolution proposal is active. -/
-  outerProposalCheckpoints : Array ProposalCheckpoint := #[]
+  /-- Transient insertion base on `g.tasks` active only during a synchronous
+  trampoline step or player action (`withFreshTaskScope`); always `none` at rest. -/
+  taskInsertBase : Option Nat := none
+  /-- Pre-proposal checkpoints paired by `eventsSize` with active
+  `TaskFrame.proposalScope` frames on `g.tasks` (CR 734.1). -/
+  proposalCheckpoints : Array ProposalCheckpoint := #[]
   /-- State changes that happened this game, oldest first (CR 603.2 / 614.1).
   Conditions ask this log whether an action happened. Triggers and
   replacement effects match the same events. A replaced change is not
@@ -143,16 +147,98 @@ abbrev GameSnapshot := Game
 
 namespace Game
 
-/-- Whether any frame in `frames` holds a `PendingReplacement` continuation
-with `suppressInteractive == true`. -/
-def continuationsHaveSuppressedReplay (frames : Array ContinuationFrame) : Bool :=
-  frames.any fun f =>
-    f.pendingReplacement.any (·.hasSuppressedCheckpointReplay) ||
-      f.outerPendingReplacements.any (·.hasSuppressedCheckpointReplay)
-
-/-- True while a suppressed checkpoint replay continuation is active. -/
+/-- True while a suppressed CR 734.1 checkpoint replay frame is active on `g.tasks`. -/
 @[inline] def suppressInteractiveReplay (g : Game) : Bool :=
-  continuationsHaveSuppressedReplay g.continuations
+  g.tasks.any TaskFrame.hasSuppressedCheckpointReplay
+
+/-- True while any explicit control-flow owner (priority, turn, ward, or concede)
+is active on `g.tasks`. -/
+@[inline] def hasControlOwner (g : Game) : Bool :=
+  g.tasks.any TaskFrame.isControlOwner
+
+/-- True while any `.driver` frame (including `.finishResolution`) is on `g.tasks`. -/
+@[inline] def hasDriver (g : Game) : Bool :=
+  g.tasks.any TaskFrame.isDriver
+
+/-- True while any delimited CR 734.1 `.proposalScope` frame is on `g.tasks`. -/
+@[inline] def hasProposalScope (g : Game) : Bool :=
+  g.tasks.any TaskFrame.isProposalScope
+
+/-- Topmost (innermost) delimited `.proposalScope` frame on `g.tasks`. -/
+def currentProposalScope? (g : Game) : Option (Nat × PlayerId × ProposalCompleteStep) :=
+  g.tasks.findSomeRev? fun
+    | .proposalScope evSz caster onComplete => some (evSz, caster, onComplete)
+    | _ => none
+
+/-- Look up the `ProposalCheckpoint` paired with `.proposalScope evSz ..`. -/
+def proposalCheckpointFor? (g : Game) (evSz : Nat) : Option ProposalCheckpoint :=
+  g.proposalCheckpoints.findSomeRev? fun c =>
+    if c.eventsSize == evSz then some c else none
+
+/-- Active innermost CR 734.1 `ProposalCheckpoint`, if any `.proposalScope` is open. -/
+def currentProposalCheckpoint? (g : Game) : Option ProposalCheckpoint :=
+  g.currentProposalScope?.bind fun (evSz, _, _) => g.proposalCheckpointFor? evSz
+
+/-- Number of open `.proposalScope` frames on `g.tasks`. -/
+def proposalScopeCount (g : Game) : Nat :=
+  g.tasks.foldl (fun n f => if f.isProposalScope then n + 1 else n) 0
+
+/-- True when the innermost open `.proposalScope` is a mana ability (CR 605.3). -/
+def isTopProposalScopeMana (g : Game) : Bool :=
+  match g.currentProposalScope? with
+  | some (_, _, .manaAbility _) => true
+  | _ => false
+
+/-- True when the innermost open `.proposalScope` is a mana ability nested inside
+an enclosing proposal scope (CR 601.2 / 602.2 / 605.3 / 734.1). -/
+def isNestedManaProposalScope (g : Game) : Bool :=
+  g.isTopProposalScopeMana && g.proposalScopeCount ≥ 2
+
+/-- True when the innermost open `.proposalScope` is a standalone mana ability
+with no enclosing proposal scope. -/
+def isStandaloneManaProposalScope (g : Game) : Bool :=
+  g.isTopProposalScopeMana && g.proposalScopeCount == 1
+
+/-- True when a mana-ability `.proposalScope` is currently active (nested or standalone). -/
+@[inline] def hasActiveManaProposalScope (g : Game) : Bool :=
+  g.isTopProposalScopeMana
+
+/-- The active spell/ability `.proposalScope` targeted by an aborted proposal
+rewind: skips one nested mana-ability scope when `g.isNestedManaProposalScope`
+holds, otherwise returns `g.currentProposalScope?`. -/
+def targetProposalScope? (g : Game) : Option (Nat × PlayerId × ProposalCompleteStep) :=
+  if g.isNestedManaProposalScope then Id.run do
+    let mut seenTop := false
+    let mut i := g.tasks.size
+    while i > 0 do
+      i := i - 1
+      match g.tasks[i]! with
+      | .proposalScope evSz caster onComplete =>
+        if seenTop then return some (evSz, caster, onComplete)
+        else seenTop := true
+      | _ => pure ()
+    return g.currentProposalScope?
+  else
+    g.currentProposalScope?
+
+/-- The `ProposalCheckpoint` paired with `g.targetProposalScope?`. -/
+def targetProposalCheckpoint? (g : Game) : Option ProposalCheckpoint :=
+  g.targetProposalScope?.bind fun (evSz, _, _) => g.proposalCheckpointFor? evSz
+
+/-- Whether `g.currentBatch` is the pre-existing open batch recorded on
+`g.targetProposalCheckpoint?`. -/
+def isPreProposalCheckpointBatch (g : Game) : Bool :=
+  match g.currentBatch, g.targetProposalCheckpoint? with
+  | some (curBid, _), some ckpt => ckpt.state.currentBatch.map Prod.fst == some curBid
+  | _, _ => false
+
+/-- True while a suspended unified `Instruction` interpreter frame is on `g.tasks`. -/
+@[inline] def hasPendingInterp (g : Game) : Bool :=
+  g.tasks.any fun | .interp _ => true | _ => false
+
+/-- Topmost suspended `InterpState` on `g.tasks`, if any. -/
+def topInterp? (g : Game) : Option InterpState :=
+  g.tasks.findSomeRev? fun | .interp st => some st | _ => none
 
 /-- Capture the current pre-batch board snapshot together with its event-log index. -/
 @[inline] def captureOpenBatchSnapshot (g : Game) : OpenBatchSnapshot :=
@@ -173,6 +259,7 @@ def continuationsHaveSuppressedReplay (frames : Array ContinuationFrame) : Bool 
     pending := snap.pending
     stack := snap.stack
     openBatchSuppressInteractive := false
+    taskInsertBase := none
     events := match eventsEnd? with
       | some n => g.events.extract 0 (min n g.events.size)
       | none => g.events }
@@ -193,8 +280,6 @@ def continuationsHaveSuppressedReplay (frames : Array ContinuationFrame) : Bool 
 @[inline] def pendingMayCastFromExile (g : Game) := g.topFrame.pendingMayCastFromExile
 @[inline] def postCastCleanup (g : Game) := g.topFrame.postCastCleanup
 @[inline] def surveilReturnMvAtMost (g : Game) := g.topFrame.surveilReturnMvAtMost
-@[inline] def pendingReplacement (g : Game) := g.topFrame.pendingReplacement
-@[inline] def outerPendingReplacements (g : Game) := g.topFrame.outerPendingReplacements
 @[inline] def conniveSource (g : Game) := g.topFrame.conniveSource
 @[inline] def thirstDiscardsLeft (g : Game) := g.topFrame.thirstDiscardsLeft
 @[inline] def thirstDiscardType (g : Game) := g.topFrame.thirstDiscardType
@@ -216,7 +301,6 @@ def continuationsHaveSuppressedReplay (frames : Array ContinuationFrame) : Bool 
 @[inline] def resolutionFinish (g : Game) := g.topFrame.resolutionFinish
 @[inline] def pendingResolvedEvent (g : Game) := g.topFrame.pendingResolvedEvent
 @[inline] def currentStepEnv (g : Game) : Array (VarId × StepOutcome) := g.topFrame.stepEnv
-@[inline] def currentInterpWait? (g : Game) : Option InterpState := g.topFrame.interpWait?
 @[inline] def extraTurnPlayers (g : Game) : Array PlayerId := g.extraTurns.map Prod.fst
 
 end Game
@@ -1250,7 +1334,7 @@ def currentResolvingContext? (g : Game) : Option (Option ObjectId × Option Play
       match g.resolvingContext with
       | some (src, ctrl) => some (src, some ctrl)
       | none =>
-        g.currentInterpWait?.bind fun st =>
+        g.topInterp?.bind fun st =>
           if st.ctx.oneShotEffectId.raw != 0 then some (st.ctx.sourceId, some st.ctx.controller)
           else none
 
@@ -2753,12 +2837,16 @@ def applyDelayedTriggerEvent (g : Game) (e : DelayedTriggerEvent) : Game :=
 def captureProposalCheckpoint (g : Game) (eventsSize : Nat) : ProposalCheckpoint :=
   { eventsSize, state := g.toCoreGameState }
 
-/-- Restore `g` from `ckpt`, truncating `g.events` back to `ckpt.eventsSize` (CR 734.1). -/
+/-- Restore `g` from `ckpt`, truncating `g.events` back to `ckpt.eventsSize`,
+unwinding `g.tasks` back to `ckpt.state.tasks`, and retaining only outer
+`ProposalCheckpoint`s still referenced by `.proposalScope` frames in
+`ckpt.state.tasks` (CR 734.1). -/
 def restoreProposalCheckpoint (g : Game) (ckpt : ProposalCheckpoint) : Game :=
+  let activeEvSizes := ckpt.state.tasks.filterMap TaskFrame.proposalScopeEventsSize?
   { ckpt.state with
     openBatchSuppressInteractive := false
-    proposalCheckpoint := g.outerProposalCheckpoints.back?
-    outerProposalCheckpoints := g.outerProposalCheckpoints.pop
+    taskInsertBase := none
+    proposalCheckpoints := g.proposalCheckpoints.filter (fun c => activeEvSizes.contains c.eventsSize)
     events := g.events.extract 0 (min ckpt.eventsSize g.events.size) }
 
 /-- Players who have left the game since `ckpt` was captured (`pl.leftTheGame` now,
@@ -2772,145 +2860,6 @@ def playersDepartedSinceCheckpoint (g : Game) (ckpt : ProposalCheckpoint)
     else acc) #[]
   extra.foldl (fun acc p => if acc.contains p then acc else acc.push p) since
 
-/-- Whether `ckpt`'s top continuation frame held a `pendingReplacement` that
-remained unconsumed across `ckpt.eventsSize .. g.events.size`, tracking
-temporary cost/mana outer-continuation stashes, `outerPendingReplacements`
-bundles, and `Leaving.playerLeavesGameCore`'s pre-`leftGame` header / popped
-outer bundle (CR 734.1 / 800.4a). -/
-def ckptPendingReplacementUntouchedBeforeLeave (g : Game) (ckpt : ProposalCheckpoint)
-    (_allDeparted : Array PlayerId)
-    (poppedOuter? : Option PendingReplacement := none) : Bool :=
-  Id.run do
-    let some origCont := (ckpt.state.continuations.back?.getD {}).pendingReplacement
-      | return false
-    let origBase := origCont.withoutDeparted
-    let slice := g.events.extract (min ckpt.eventsSize g.events.size) g.events.size
-    let mut hasRootFrame : Bool := true
-    let mut frameDepth : Nat := 0
-    let mut poppedOrigInFlight : Bool := false
-    let mut proposalActionDepth : Nat := 0
-    let mut curHasOrig : Bool := true
-    let mut outerStack : Array Bool := #[]
-    let mut stashedPreAction : Bool := false
-    let mut stashedInProposalAction : Bool := false
-    let mut stashedForLeaveHeader : Bool := false
-    let mut heldInLeaveBatch? : Option BatchId := none
-    for ev in slice do
-      match ev with
-      | .engine _ (.pushContinuationFrame _) _ =>
-        if !hasRootFrame then
-          if poppedOrigInFlight then
-            hasRootFrame := true
-            poppedOrigInFlight := false
-          else
-            return false
-        else
-          frameDepth := frameDepth + 1
-      | .engine _ .popContinuationFrame _ =>
-        if !hasRootFrame then
-          return false
-        else if frameDepth > 0 then
-          frameDepth := frameDepth - 1
-        else if poppedOrigInFlight then
-          hasRootFrame := false
-        else
-          return false
-      | .engine _ (.beginProposalAction _) _ =>
-        if !hasRootFrame then return false
-        poppedOrigInFlight := false
-        stashedForLeaveHeader := false
-        if stashedPreAction then
-          stashedInProposalAction := true
-          stashedPreAction := false
-        proposalActionDepth := proposalActionDepth + 1
-      | .engine _ .endProposalAction _ =>
-        if !hasRootFrame then return false
-        poppedOrigInFlight := false
-        stashedForLeaveHeader := false
-        stashedPreAction := false
-        if proposalActionDepth > 0 then
-          proposalActionDepth := proposalActionDepth - 1
-          if proposalActionDepth == 0 then
-            stashedInProposalAction := false
-      | .engine _ (.continuation (.pendingReplacement none)) _ =>
-        if !hasRootFrame then return false
-        if frameDepth == 0 then
-          let hadOrig := curHasOrig
-          curHasOrig := false
-          if hadOrig then
-            if proposalActionDepth > 0 then
-              stashedInProposalAction := true
-            else
-              stashedPreAction := true
-            stashedForLeaveHeader := true
-      | .engine _ (.continuation (.pendingReplacement (some pr))) _ =>
-        if !hasRootFrame then return false
-        if frameDepth == 0 then
-          poppedOrigInFlight := false
-          stashedForLeaveHeader := false
-          let has := PendingReplacement.containsModDeparted origBase pr
-          curHasOrig := has
-          if has then
-            stashedPreAction := false
-            stashedInProposalAction := false
-            heldInLeaveBatch? := none
-      | .engine _ (.continuation (.pushOuterPendingReplacement pr)) _ =>
-        if !hasRootFrame then return false
-        if frameDepth == 0 then
-          poppedOrigInFlight := false
-          stashedForLeaveHeader := false
-          let has := PendingReplacement.containsModDeparted origBase pr
-          outerStack := outerStack.push has
-          if has then
-            heldInLeaveBatch? := none
-            stashedPreAction := false
-      | .engine _ (.continuation .popOuterPendingReplacement) _ =>
-        if !hasRootFrame then return false
-        if frameDepth == 0 then
-          stashedForLeaveHeader := false
-          let poppedHas := outerStack.back?.getD false
-          if !outerStack.isEmpty then
-            outerStack := outerStack.pop
-          if poppedHas then
-            poppedOrigInFlight := true
-      | .engine _ .saveProposalCheckpoint _ =>
-        if !hasRootFrame then return false
-        poppedOrigInFlight := false
-        stashedForLeaveHeader := false
-      | .engine _ (.proposedSpell (some _)) _
-      | .engine _ (.afterRandom _) _ =>
-        if !hasRootFrame then return false
-        poppedOrigInFlight := false
-        stashedForLeaveHeader := false
-        if proposalActionDepth == 0 then
-          stashedPreAction := false
-      | .engine _ (.pending p) _ =>
-        if !hasRootFrame then return false
-        if p != .none then
-          poppedOrigInFlight := false
-          stashedForLeaveHeader := false
-          if proposalActionDepth == 0 then
-            stashedPreAction := false
-      | .rules _ (.player (.leftGame _)) _ (some bid) =>
-        if !hasRootFrame then return false
-        poppedOrigInFlight := false
-        if stashedForLeaveHeader then
-          heldInLeaveBatch? := some bid
-          stashedForLeaveHeader := false
-        stashedPreAction := false
-      | .rules .. =>
-        if !hasRootFrame then return false
-        poppedOrigInFlight := false
-        stashedForLeaveHeader := false
-        stashedPreAction := false
-      | _ =>
-        if !hasRootFrame then return false
-    if heldInLeaveBatch?.isSome && g.currentBatch.map Prod.fst != heldInLeaveBatch? then
-      heldInLeaveBatch? := none
-    return (hasRootFrame && (curHasOrig || stashedInProposalAction || outerStack.any id ||
-      heldInLeaveBatch?.isSome)) ||
-      (poppedOrigInFlight && poppedOuter?.any (PendingReplacement.containsModDeparted origBase))
-
 @[noinline] private def applyContinuationChange (f : ContinuationFrame)
     (cc : ContinuationChange) : ContinuationFrame :=
   match cc with
@@ -2920,9 +2869,6 @@ def ckptPendingReplacementUntouchedBeforeLeave (g : Game) (ckpt : ProposalCheckp
   | .pendingMayCastFromExile v => { f with pendingMayCastFromExile := v }
   | .postCastCleanup v => { f with postCastCleanup := v }
   | .surveilReturnMvAtMost v => { f with surveilReturnMvAtMost := v }
-  | .pendingReplacement v => { f with pendingReplacement := v }
-  | .pushOuterPendingReplacement v => { f with outerPendingReplacements := f.outerPendingReplacements.push v }
-  | .popOuterPendingReplacement => { f with outerPendingReplacements := f.outerPendingReplacements.pop }
   | .conniveSource v => { f with conniveSource := v }
   | .thirstDiscardsLeft v => { f with thirstDiscardsLeft := v }
   | .thirstDiscardType v => { f with thirstDiscardType := v }
@@ -2941,7 +2887,6 @@ def ckptPendingReplacementUntouchedBeforeLeave (g : Game) (ckpt : ProposalCheckp
   | .stepEnv v => { f with stepEnv := v }
   | .bindStepOutcome v o =>
     { f with stepEnv := (f.stepEnv.filter (·.1 != v)).push (v, o) }
-  | .interpWait? v => { f with interpWait? := v }
 
 /-- Process one `EngineChange` in isolation. -/
 def applyEngineChange (g : Game) (c : EngineChange) : Game :=
@@ -3012,19 +2957,55 @@ def applyEngineChange (g : Game) (c : EngineChange) : Game :=
     match g.proposedSpell with
     | some prop => { g with proposedSpell := some (pcs.foldl ProposedSpell.applyChange prop) }
     | none => g
-  | .saveProposalCheckpoint =>
-    let outers :=
-      match g.proposalCheckpoint with
-      | some prev => g.outerProposalCheckpoints.push prev
-      | none => g.outerProposalCheckpoints
+  | .pushProposalScope caster onComplete =>
+    let evSz := g.events.size - 1
+    let ckpt := g.captureProposalCheckpoint evSz
+    let frame : TaskFrame := .proposalScope evSz caster onComplete
     { g with
-      proposalCheckpoint := some (g.captureProposalCheckpoint (g.events.size - 1))
-      outerProposalCheckpoints := outers }
-  | .clearProposalCheckpoint =>
-    { g with
-      proposalCheckpoint := g.outerProposalCheckpoints.back?
-      outerProposalCheckpoints := g.outerProposalCheckpoints.pop }
+      tasks := g.tasks.push frame
+      proposalCheckpoints := g.proposalCheckpoints.push ckpt }
+  | .clearProposalScope =>
+    let idx? : Option Nat := Id.run do
+      let mut i := g.tasks.size
+      while i > 0 do
+        i := i - 1
+        if g.tasks[i]!.isProposalScope then
+          return some i
+      return none
+    match idx? with
+    | none => g
+    | some idx =>
+      let evSz? := g.tasks[idx]!.proposalScopeEventsSize?
+      let nextTasks := g.tasks.eraseIdx! idx
+      let nextBase := g.taskInsertBase.map fun b => if idx < b then b - 1 else b
+      let nextCkpts :=
+        match evSz? with
+        | some evSz =>
+          match g.proposalCheckpoints.findIdx? (·.eventsSize == evSz) with
+          | some ci => g.proposalCheckpoints.eraseIdx! ci
+          | none => g.proposalCheckpoints
+        | none => g.proposalCheckpoints
+      { g with
+        tasks := nextTasks
+        taskInsertBase := nextBase
+        proposalCheckpoints := nextCkpts }
   | .beginProposalAction _ | .endProposalAction => g
+  | .pushTask frame =>
+    { g with tasks := g.tasks.push frame }
+  | .popTask =>
+    let nextTasks := g.tasks.pop
+    let nextBase := g.taskInsertBase.map (min · nextTasks.size)
+    { g with tasks := nextTasks, taskInsertBase := nextBase }
+  | .insertTask idx frame =>
+    let pos := min idx g.tasks.size
+    let nextTasks := g.tasks.extract 0 pos ++ #[frame] ++ g.tasks.extract pos g.tasks.size
+    let nextBase := g.taskInsertBase.map fun b => if pos < b then b + 1 else b
+    { g with tasks := nextTasks, taskInsertBase := nextBase }
+  | .setTasks frames =>
+    let nextBase := g.taskInsertBase.map (min · frames.size)
+    let liveScopeEvSizes := frames.filterMap TaskFrame.proposalScopeEventsSize?
+    let nextCkpts := g.proposalCheckpoints.filter (fun ck => liveScopeEvSizes.contains ck.eventsSize)
+    { g with tasks := frames, taskInsertBase := nextBase, proposalCheckpoints := nextCkpts }
   | .pauseBatch batchId cause startIdx? snap? =>
     let snap : OpenBatchSnapshot :=
       match snap? with
@@ -3062,7 +3043,6 @@ def applyEngineChange (g : Game) (c : EngineChange) : Game :=
   | .continuation cc =>
     g.modifyTopFrame (applyContinuationChange · cc)
   | .priority v => { g with priority := v }
-  | .pendingPriority v => { g with pendingPriority := v }
   | .pendingBlockerAssignments v => { g with pendingBlockerAssignments := v }
   | .startingPlayer v => { g with startingPlayer := v, activePlayer := v }
   | .pending v => { g with pending := v }
@@ -8978,6 +8958,13 @@ def nextLiving (g : Game) (p : PlayerId) : PlayerId :=
 def priorityInstead (g : Game) (p : PlayerId) : PlayerId :=
   if !g.stillInGame p then g.nextLiving p else p
 
+/-- Player slated to receive priority once current tasks/pauses finish, derived
+from the nearest `.driver (.receivePriority p _)` frame on `g.tasks` (CR 117.3 / 800.4j). -/
+def pendingPriority (g : Game) : Option PlayerId :=
+  g.tasks.findSomeRev? fun
+    | .driver (.receivePriority p _) => some (g.priorityInstead p)
+    | _ => none
+
 /-- How many creatures `p` currently controls. -/
 def countCreaturesControlledBy (g : Game) (p : PlayerId) : Nat :=
   (g.creaturesControlledBy p).size
@@ -14557,16 +14544,14 @@ def sbaPaused (g : Game) : Bool :=
   | .chooseReplacement .. | .chooseLegend .. => true
   | _ => false
 
-/-- True while an open prompt, simultaneous player departure, `afterRandom` step,
-suspended interpreter wait, or `PendingReplacement` continuation remains in
-flight and may still remove another play-from-exile permission or
-`mayCastExiledBySource` source before the transition completes. -/
+/-- True while an open task, prompt, simultaneous player departure, or
+`afterRandom` step remains in flight and may still remove another play-from-exile
+permission or `mayCastExiledBySource` source before the transition completes. -/
 def hasPendingPfeWork (g : Game) : Bool :=
-  g.pending != .none ||
+  !g.tasks.isEmpty ||
+    g.pending != .none ||
     g.players.any (fun pl => pl.lost && !pl.leftTheGame) ||
-    g.continuations.any (fun f =>
-      f.pendingReplacement.isSome || !f.outerPendingReplacements.isEmpty ||
-      f.afterRandom != .none || f.interpWait?.isSome)
+    g.continuations.any (fun f => f.afterRandom != .none)
 
 /-- Flush `g.pendingPfeCheck` once outside any open batch and not paused on a
 CR 616.1 / legend-rule choice: for each tracked exiled card `oid` that is still
@@ -14648,13 +14633,117 @@ def pauseBatchWithSnapshot (g : Game) (batchId : BatchId) (cause : Option EventC
   | none =>
     g.change (.pauseBatch batchId cause none (some snap))
 
-/-- Append `next` after the currently stored `g.pendingReplacement` (if any), so
-multi-step operations resume remaining work once `Pending.chooseReplacement` finishes. -/
-def chainPendingReplacement (g : Game) (next : PendingReplacement) : Game :=
-  let g := if g.continuations.isEmpty then g.change (.pushContinuationFrame {}) else g
-  match g.pendingReplacement with
-  | some first => g.change (.pendingReplacement (some (.seq first next)))
-  | none => g.change (.pendingReplacement (some next))
+/-- Push `frame` onto the top of the LIFO `g.tasks` stack. -/
+def pushTask (g : Game) (frame : TaskFrame) : Game :=
+  g.change (.pushTask frame)
+
+/-- Push `frames` onto `g.tasks` so `frames[0]` runs first (LIFO order). -/
+def pushTasks (g : Game) (frames : Array TaskFrame) : Game :=
+  frames.foldr (fun f acc => acc.pushTask f) g
+
+/-- Chain `frame` to run AFTER any tasks already queued inside the current
+synchronous pause chain (`g.taskInsertBase` when inside a trampoline step or
+player action; otherwise right above the topmost non-`.work` boundary so direct
+helper calls unwind in FIFO order while executing LIFO from the back). -/
+def chainTask (g : Game) (frame : TaskFrame) : Game :=
+  let base : Nat :=
+    match g.taskInsertBase with
+    | some b => min b g.tasks.size
+    | none =>
+      Id.run do
+        let mut i := g.tasks.size
+        while i > 0 do
+          match g.tasks[i - 1]! with
+          | .work _ => i := i - 1
+          | _ => break
+        return i
+  if base < g.tasks.size then g.change (.insertTask base frame)
+  else g.change (.pushTask frame)
+
+/-- Chain an atomic `WorkStep` onto `g.tasks`. Structurally prohibited from
+inventing priority grants or mutating ambient priority. -/
+def chainWork (g : Game) (step : WorkStep) : Game :=
+  g.chainTask (.work step)
+
+/-- Insert a bottom-most `ControlDriver` at index `0` of `g.tasks`, shifting any
+active `taskInsertBase` right by 1 so work chained in the current scope still
+runs before the bottom-most driver. -/
+def insertBottomDriver (g : Game) (d : ControlDriver) : Game :=
+  let g' := g.change (.insertTask 0 (.driver d))
+  match g.taskInsertBase with
+  | some b => { g' with taskInsertBase := some (b + 1) }
+  | none => g'
+
+/-- Ensure `g.tasks` has a bottom-most control-flow owner; if none is present
+(and `!g.over`), insert `.driver (.receivePriority (g.priorityInstead p))` at
+index `0` so priority returns to `p` once all higher work completes (CR 117.3). -/
+def ensureControlOwner (g : Game) (p : PlayerId) : Game :=
+  if g.over || g.hasControlOwner then g
+  else g.insertBottomDriver (.receivePriority (g.priorityInstead p))
+
+/-- Insert `.driver .finishResolution` right above any bottom `.driver` frames
+(below all `.work` / `.interp` / `.sbaFixpoint` frames) if not already present,
+shifting `taskInsertBase` whenever the insertion is at or below it. -/
+def ensureFinishResolutionDriver (g : Game) : Game :=
+  if g.tasks.any (· == .driver .finishResolution) then g
+  else
+    let idx := Id.run do
+      let mut i := 0
+      while i < g.tasks.size do
+        match g.tasks[i]! with
+        | .driver _ => i := i + 1
+        | _ => break
+      return i
+    let g' :=
+      if idx < g.tasks.size then g.change (.insertTask idx (.driver .finishResolution))
+      else g.change (.pushTask (.driver .finishResolution))
+    match g.taskInsertBase with
+    | some b => if idx ≤ b then { g' with taskInsertBase := some (b + 1) } else g'
+    | none => g'
+
+/-- Run `f` with a fresh synchronous task-chaining scope anchored at `g.tasks.size`,
+restoring any outer `taskInsertBase` on return (always `none` at rest). -/
+def withFreshTaskScope {α : Type} (g : Game) (f : Game → Game × α) : Game × α :=
+  let prev := g.taskInsertBase
+  let (g1, res) := f { g with taskInsertBase := some g.tasks.size }
+  ({ g1 with taskInsertBase := prev.map (min · g1.tasks.size) }, res)
+
+/-- Run `f` inside an active synchronous task-chaining scope, initializing
+`taskInsertBase := some g.tasks.size` only if none is active yet. -/
+def withTaskScopeReturn {α : Type} (g : Game) (f : Game → Game × α) : Game × α :=
+  match g.taskInsertBase with
+  | some _ => f g
+  | none => g.withFreshTaskScope f
+
+def withTaskScope (g : Game) (f : Game → Game) : Game :=
+  (g.withTaskScopeReturn (fun g => (f g, ()))).1
+
+def withTaskScopeM {ε : Type} (g : Game) (f : Game → Except ε Game) : Except ε Game := do
+  match g.taskInsertBase with
+  | some _ => f g
+  | none =>
+    let g1 ← f { g with taskInsertBase := some g.tasks.size }
+    return { g1 with taskInsertBase := none }
+
+/-- Push `frame` onto `g.tasks` and run `f` with a fresh task scope above it,
+so any work chained by `f` runs before `frame`. -/
+def withPushedTask (g : Game) (frame : TaskFrame) (f : Game → Game) : Game :=
+  let g0 := g.pushTask frame
+  (g0.withFreshTaskScope (fun g => (f g, ()))).1
+
+/-- Push a delimited CR 734.1 `.proposalScope` frame paired with a captured
+`ProposalCheckpoint` in `g.proposalCheckpoints`. -/
+def pushProposalScope (g : Game) (caster : PlayerId) (onComplete : ProposalCompleteStep) : Game :=
+  g.change (.pushProposalScope caster onComplete)
+
+/-- Clear the topmost `.proposalScope` frame and its paired `ProposalCheckpoint`. -/
+def clearProposalScope (g : Game) : Game :=
+  g.change .clearProposalScope
+
+/-- If the topmost `.proposalScope` is a nested mana-ability scope inside an
+enclosing proposal, pop it once so reversal targets the enclosing proposal. -/
+def popNestedManaProposalScope (g : Game) : Game :=
+  if g.isNestedManaProposalScope then g.clearProposalScope else g
 
 private def replayEventCore (g : Game) (e : GameEvent) : Game :=
   let g := { g with events := g.events.push e }
@@ -14785,6 +14874,9 @@ def withBatchCoreReturn {α : Type} (g : Game) (cause : Option EventCause := non
   let isPausePending : Pending → Bool
     | .chooseReplacement .. | .chooseLegend .. => true
     | _ => false
+  let isPauseTask : TaskFrame → Bool
+    | .work _ | .sbaFixpoint _ => true
+    | _ => false
   let quiet0 := suppressInteractive || g.openBatchSuppressInteractive || g.over || g.suppressInteractiveReplay
   match g.currentBatch with
   | some (batchId, prevCause?) =>
@@ -14802,7 +14894,8 @@ def withBatchCoreReturn {α : Type} (g : Game) (cause : Option EventCause := non
         let nowPaused := isPausePending g1.pending
         let innerOpenedPause :=
           (!wasPaused && nowPaused) ||
-            (g1.pending != .none && g1.pendingReplacement.isSome && g1.pendingReplacement != g.pendingReplacement)
+            (g1.pending != .none &&
+              g1.tasks.filter isPauseTask != g.tasks.filter isPauseTask)
         let innerEndCause? := (g1.currentBatch.map Prod.snd).join
         let targetCause? : Option EventCause :=
           if innerOpenedPause then innerEndCause?
@@ -14860,11 +14953,11 @@ def withBatchCoreReturn {α : Type} (g : Game) (cause : Option EventCause := non
         match g1.pending with
         | .chooseReplacement .. | .chooseLegend .. => true
         | .none => false
-        | _ => g1.pendingReplacement.isSome && g1.pendingReplacement != g.pendingReplacement
+        | _ => g1.tasks.filter isPauseTask != g.tasks.filter isPauseTask
     if keepOpen then
       let batchCause? := (g1.currentBatch.map Prod.snd).join
       let g2 := g1.pauseBatchWithSnapshot batchId batchCause? preSnap
-      (g2.chainPendingReplacement (.closeBatch batchId startIdx), res)
+      (g2.chainWork (.closeBatch batchId startIdx), res)
     else
       (g1.finishOpenBatchSync batchId startIdx
         (suppressInteractive := suppressInteractive || g.openBatchSuppressInteractive || g1.suppressInteractiveReplay), res)
@@ -14878,41 +14971,35 @@ def withBatchCore (g : Game) (cause : Option EventCause := none) (f : Game → G
 proposal with `EngineChange.beginProposalAction` / `endProposalAction` so
 `reverseToProposalCheckpoint?` reverses or retains the entire action as a unit (CR 734.1). -/
 def withProposalAction (g : Game) (kind : ProposalActionKind) (f : Game → Game) : Game :=
-  if g.proposalCheckpoint.isNone then f g
+  if !g.hasProposalScope then f g
   else
     let g0 := g.change (.beginProposalAction kind)
     let g1 := f g0
-    if g1.proposalCheckpoint.isNone || (g.proposedSpell.isSome && g1.proposedSpell.isNone) then
+    if !g1.hasProposalScope || (g.proposedSpell.isSome && g1.proposedSpell.isNone) then
       g1
     else if g1.sbaPaused then
-      g1.chainPendingReplacement .endProposalAction
+      g1.chainWork (.endProposalAction false)
     else
       g1.change .endProposalAction
 
 /-- Monadic `Except` variant of `withProposalAction`: emits `beginProposalAction` /
-`endProposalAction` around `f` when `g.proposalCheckpoint.isSome`, propagating `.error` untouched. -/
+`endProposalAction` around `f` when `g.hasProposalScope`, propagating `.error` untouched. -/
 def withProposalActionM {ε : Type} (g : Game) (kind : ProposalActionKind)
     (f : Game → Except ε Game) : Except ε Game := do
-  if g.proposalCheckpoint.isNone then f g
+  if !g.hasProposalScope then f g
   else
     let g0 := g.change (.beginProposalAction kind)
     let g1 ← f g0
-    if g1.proposalCheckpoint.isNone || (g.proposedSpell.isSome && g1.proposedSpell.isNone) then
+    if !g1.hasProposalScope || (g.proposedSpell.isSome && g1.proposedSpell.isNone) then
       return g1
     else if g1.sbaPaused then
-      return g1.chainPendingReplacement .endProposalAction
+      return g1.chainWork (.endProposalAction false)
     else
       return g1.change .endProposalAction
 
 /-- Forward reference to `Casting.runPostCastCleanup` (resolved at link time via `@[export]`). -/
 @[extern "mtg_game_run_post_cast_cleanup"]
 opaque runPostCastCleanupFwd (g : Game) : Game := g
-
-/-- Forward reference to `Decisions.resumePendingReplacement` (resolved at link time via `@[export]`). -/
-@[extern "mtg_game_resume_pending_replacement"]
-opaque resumePendingReplacementFwd (g : Game) (pr : PendingReplacement)
-    (followedByFinishChoice : Bool := false)
-    (followedByExplicitPriority? : Option PlayerId := none) : Game := g
 
 /-- Forward reference to `Movement.flushQueuedLinkedExile` (resolved at link time via `@[export]`). -/
 @[extern "mtg_game_flush_queued_linked_exile"]
@@ -14922,120 +15009,9 @@ opaque flushQueuedLinkedExileFwd (g : Game) (suppressInteractive : Bool := false
 @[extern "mtg_game_reconcile_post_replay_departures"]
 opaque reconcilePostReplayDeparturesFwd (g : Game) (suppressInteractive : Bool := false) : Game := g
 
-/-- Forward reference to `Decisions.finishAndGrantPriority` (resolved at link time via `@[export]`). -/
-@[extern "mtg_game_finish_and_grant_priority"]
-opaque finishAndGrantPriorityFwd (g : Game) (prio : PlayerId) : Game := g
-
-/-- Forward reference to `Decisions.anyContinuationGrantsPriority` (resolved at link time via `@[export]`). -/
-@[extern "mtg_game_any_continuation_grants_priority"]
-opaque anyContinuationGrantsPriorityFwd (g : Game) : Bool := false
-
-/-- Forward reference to `Decisions.anyPostPromptContinuationGrantsPriority` (resolved at link time via `@[export]`). -/
-@[extern "mtg_game_any_post_prompt_continuation_grants_priority"]
-opaque anyPostPromptContinuationGrantsPriorityFwd (g : Game) : Bool := false
-
-/-- Forward reference to `Decisions.anyContinuationSettlesControlFlow` (resolved at link time via `@[export]`). -/
-@[extern "mtg_game_any_continuation_settles_control_flow"]
-opaque anyContinuationSettlesControlFlowFwd (g : Game) : Bool := false
-
-/-- Forward reference to `Decisions.anyPostPromptContinuationSettlesControlFlow` (resolved at link time via `@[export]`). -/
-@[extern "mtg_game_any_post_prompt_continuation_settles_control_flow"]
-opaque anyPostPromptContinuationSettlesControlFlowFwd (g : Game) : Bool := false
-
-/-- Forward reference to `Decisions.hasImplicitPriorityContinuation` (resolved at link time via `@[export]`). -/
-@[extern "mtg_game_has_implicit_priority_continuation"]
-opaque hasImplicitPriorityContinuationFwd (g : Game) : Bool := false
-
-/-- Forward reference to `Decisions.hasImplicitPendingPriorityContinuation` (resolved at link time via `@[export]`). -/
-@[extern "mtg_game_has_implicit_pending_priority_continuation"]
-opaque hasImplicitPendingPriorityContinuationFwd (g : Game) : Bool := false
-
-/-- Forward reference to `Decisions.hasPostPromptImplicitPendingPriorityContinuation` (resolved at link time via `@[export]`). -/
-@[extern "mtg_game_has_post_prompt_implicit_pending_priority_continuation"]
-opaque hasPostPromptImplicitPendingPriorityContinuationFwd (g : Game) : Bool := false
-
-/-- Forward reference to `Decisions.continuationUsesImplicitPendingPriorityExport` (resolved at link time via `@[export]`). -/
-@[extern "mtg_game_continuation_uses_implicit_pending_priority"]
-opaque continuationUsesImplicitPendingPriorityFwd (g : Game) (pr : PendingReplacement) : Bool := false
-
-/-- Forward reference to `Decisions.continuationSettlesControlFlowExport` (resolved at link time via `@[export]`). -/
-@[extern "mtg_game_continuation_settles_control_flow"]
-opaque continuationSettlesControlFlowFwd (g : Game) (pr : PendingReplacement) : Bool := false
-
-/-- Forward reference to `Decisions.drainPendingContinuations` (resolved at link time via `@[export]`). -/
-@[extern "mtg_game_drain_pending_continuations"]
-opaque drainPendingContinuationsFwd (g : Game) : Game := g
-
-/-- Drain `g.pendingReplacement` locally while `!g.over && g.pending == .none &&
-g.afterRandom == .none`, without touching `triggerSequenceRest` or
-`outerPendingReplacements` (CR 603.2c / 616.1 / 734.1). -/
-partial def drainLocalPendingReplacement (g : Game) : Game :=
-  if g.over || g.pending != .none || g.afterRandom != .none then g
-  else
-    match g.pendingReplacement with
-    | some cont =>
-      let g := Id.run do
-        let mut g := g.change (.pendingReplacement none)
-        while g.continuations.back? == some {} do
-          g := g.change .popContinuationFrame
-        return g
-      let g := g.resumePendingReplacementFwd cont false
-      g.drainLocalPendingReplacement
-    | none => g
-
-/-- Reattach a detached `outerCont?` after an interactive choice completes:
-when an active interpreter wait (`currentInterpWait?`) is waiting to resume in
-`drainPendingContinuations` (CR 608.2c), push `outer` onto
-`outerPendingReplacements` so the interpreter resumes *before* `outer` runs;
-otherwise chain `outer` into `pendingReplacement`. -/
-def reattachOuterCont (g : Game) (outerCont? : Option PendingReplacement) : Game :=
-  match outerCont? with
-  | none => g
-  | some outer =>
-    if g.currentInterpWait?.isSome then
-      let g := if g.continuations.isEmpty then g.change (.pushContinuationFrame {}) else g
-      g.change (.pushOuterPendingReplacement outer)
-    else
-      g.chainPendingReplacement outer
-
-/-- Chain a detached proposal-completion `outer` continuation, preserving CR 117.3c
-priority for `prio` in `pendingPriority` whenever `grantPriority` holds,
-`!hadOuterReplacement`, `!openCont`, `outer` does not settle control flow or
-relies on implicit `pendingPriority`
-(`!continuationSettlesControlFlowFwd || continuationUsesImplicitPendingPriorityFwd`),
-and `g.pendingPriority` is not yet set, before appending `.finishResolutionChoice`
-(when `!hadOuterReplacement && !outerSettles`). -/
-def chainProposalOuterCont (g : Game) (prio : PlayerId)
-    (outer : PendingReplacement) (grantPriority : Bool := true)
-    (hadOuterReplacement : Bool := false) (openCont : Bool := false) : Game :=
-  let outerSettles := g.continuationSettlesControlFlowFwd outer
-  let wrapped :=
-    if hadOuterReplacement || outerSettles then outer
-    else .seq outer .finishResolutionChoice
-  let g :=
-    if !g.over && grantPriority && !hadOuterReplacement && !openCont &&
-        (!outerSettles || g.continuationUsesImplicitPendingPriorityFwd outer) &&
-        g.pendingPriority.isNone then
-      g.change (.pendingPriority (some (g.priorityInstead prio)))
-    else g
-  g.chainPendingReplacement wrapped
-
-/-- When a proposal-completion tail (`completeTurnFaceUp`, `finishPostLoyaltyActivated`,
-`becomeActivated`, `.finishBecomeCast`, `SacrificeDiscard`) has queued continuations
-(`pendingReplacement`, `outerPendingReplacements`, or `currentInterpWait?`), preserve
-CR 117.3c priority for `prio` in `pendingPriority` when no explicit priority recipient
-is queued and chain `.finishResolutionChoice` if no continuation settles control flow. -/
-def chainFinishChoicePreservingPriority (g : Game) (prio : PlayerId) : Game :=
-  if g.over then g
-  else
-    let openCont := g.anyContinuationSettlesControlFlowFwd
-    let g :=
-      if (!openCont || g.hasImplicitPendingPriorityContinuationFwd) &&
-          g.pendingPriority.isNone then
-        g.change (.pendingPriority (some (g.priorityInstead prio)))
-      else g
-    if openCont then g
-    else g.chainPendingReplacement .finishResolutionChoice
+/-- Forward reference to `Trampoline.runUntilIdleOrPrompt` (resolved at link time via `@[export]`). -/
+@[extern "mtg_game_run_until_idle_or_prompt"]
+opaque runUntilIdleOrPromptFwd (g : Game) (stopDepth : Nat := 0) : Game := g
 
 def isProposalReplayPaused (g : Game) : Bool :=
   match g.pending with
@@ -15250,112 +15226,6 @@ private def remapProposalObjectChange (ro : ObjectId → ObjectId) : ObjectChang
 private def remapProposalStepOutcome (ro : ObjectId → ObjectId) (o : StepOutcome) : StepOutcome :=
   { o with objects := o.objects.map ro }
 
-private def remapProposalStoredEvalEnv (ro : ObjectId → ObjectId) (env : StoredEvalEnv) : StoredEvalEnv :=
-  { env with
-    sourceId := env.sourceId.map ro
-    sourceSnapshot := env.sourceSnapshot.map (remapProposalEventObj ro)
-    targetSlots := env.targetSlots.map (·.map (remapProposalTarget ro))
-    triggerSubjectId := env.triggerSubjectId.map ro
-    triggerSubjectIds := env.triggerSubjectIds.map ro
-    triggerSubjectSnapshot := env.triggerSubjectSnapshot.map (remapProposalEventObj ro)
-    costPaidObjects := env.costPaidObjects.map ro
-    stepEnv := env.stepEnv.map (fun (vid, o) => (vid, remapProposalStepOutcome ro o))
-    lkiObjects := env.lkiObjects.map (fun (id, eo) => (ro id, remapProposalEventObj ro eo)) }
-
-private def remapProposalImmediateFlickerItem (ro : ObjectId → ObjectId)
-    (it : ImmediateFlickerItem) : ImmediateFlickerItem :=
-  { it with origId := ro it.origId }
-
-private def remapProposalInterpCont (ro : ObjectId → ObjectId) (re : EffectId → EffectId) :
-    InterpCont → InterpCont
-  | .bindClose v idx eid body extra? =>
-    .bindClose v idx (re eid) body (extra?.map (remapProposalStepOutcome ro))
-  | .forEachObjectRest v ids body => .forEachObjectRest v (ids.map ro) body
-  | .afterPutToBattlefield fid fge mods c =>
-    .afterPutToBattlefield (ro fid) fge mods (remapProposalCause ro re c)
-  | .afterExileReturnBriefly dstP fid nm ret c tap mods =>
-    .afterExileReturnBriefly dstP (ro fid) nm ret (remapProposalCause ro re c) tap mods
-  | .afterReturnTappedEndStepExile dstP fid nm c tap mods =>
-    .afterReturnTappedEndStepExile dstP (ro fid) nm (remapProposalCause ro re c) tap mods
-  | .logIfCountersIncreased tid bef msg => .logIfCountersIncreased (ro tid) bef msg
-  | .applyAggregatedLifelink idx c => .applyAggregatedLifelink idx (remapProposalCause ro re c)
-  | .exploreAfterLandMove ctrl cid ow nm => .exploreAfterLandMove ctrl (ro cid) ow nm
-  | .exploreOfferGraveyard ctrl cid => .exploreOfferGraveyard ctrl (ro cid)
-  | .afterRevealUntil p rest sh dack c =>
-    .afterRevealUntil p (rest.map ro) sh (dack.map ro) (remapProposalCause ro re c)
-  | .afterDistinctSearchMove p rem c =>
-    .afterDistinctSearchMove p (rem.map ro) (remapProposalCause ro re c)
-  | .afterMillOfferPermanentOrGainLife p ids life =>
-    .afterMillOfferPermanentOrGainLife p (ids.map ro) life
-  | .afterDrawAddPlusOnesForDiscards p tid? => .afterDrawAddPlusOnesForDiscards p (tid?.map ro)
-  | .afterTokensEnter idx p mods c => .afterTokensEnter idx p mods (remapProposalCause ro re c)
-  | .afterCreateTokensLoop rem n spec mods ec copyEnv c =>
-    .afterCreateTokensLoop rem n spec mods ec (remapProposalStoredEvalEnv ro copyEnv)
-      (remapProposalCause ro re c)
-  | .worldsCollectPlayers ev rest ch => .worldsCollectPlayers ev rest (ch.map ro)
-  | .worldsAfterPut ev vc => .worldsAfterPut ev (vc.map (fun (id, p, nm) => (ro id, p, nm)))
-  | .collectDiscardPlayers cnt cur rest ch afterB =>
-    .collectDiscardPlayers cnt cur rest (ch.map (fun (p, ids) => (p, ids.map ro))) afterB
-  | .afterMoveLoop rem dest verb mods c =>
-    .afterMoveLoop (rem.map ro) dest verb mods (remapProposalCause ro re c)
-  | .afterDamagePermanentsLoop rem amt nm src? opp idx c =>
-    .afterDamagePermanentsLoop (rem.map ro) amt nm (src?.map (remapProposalEventObj ro)) opp idx
-      (remapProposalCause ro re c)
-  | .afterDividedDamageLoop rem nm src? idx c =>
-    .afterDividedDamageLoop (rem.map (fun (si, t, n) => (si, remapProposalTarget ro t, n))) nm
-      (src?.map (remapProposalEventObj ro)) idx (remapProposalCause ro re c)
-  | .afterMixedDamageLoop rem nm src? idx c te acc pe? =>
-    .afterMixedDamageLoop (rem.map (fun (t, n) => (remapProposalTarget ro t, n))) nm
-      (src?.map (remapProposalEventObj ro)) idx (remapProposalCause ro re c) te acc
-      (pe?.map (fun (oid, lethal, pIdx) => (ro oid, lethal, pIdx)))
-  | .afterCounterOpLoop rem mode c shares? =>
-    .afterCounterOpLoop (rem.map ro) mode (remapProposalCause ro re c) shares?
-  | .afterCopyAndCastExileLoop rem ex gp c pf? =>
-    .afterCopyAndCastExileLoop (rem.map ro) (ex.map ro) gp (remapProposalCause ro re c)
-      (pf?.map (fun (id, nm) => (ro id, nm)))
-  | .afterCopyAndCastCopies origIds gp c =>
-    .afterCopyAndCastCopies (origIds.map ro) gp (remapProposalCause ro re c)
-  | .afterExileImmediateReturn dstP fid tap mods exEnd c =>
-    .afterExileImmediateReturn dstP (ro fid) tap mods exEnd (remapProposalCause ro re c)
-  | .afterReturnImmediate fid mods exEnd c =>
-    .afterReturnImmediate (ro fid) mods exEnd (remapProposalCause ro re c)
-  | .afterImmediateFlickerExileLoop rem all mods exEnd br c =>
-    .afterImmediateFlickerExileLoop (rem.map (remapProposalImmediateFlickerItem ro))
-      (all.map (remapProposalImmediateFlickerItem ro)) mods exEnd br
-      (remapProposalCause ro re c)
-  | .afterImmediateFlickerStartReturn all mods exEnd br c =>
-    .afterImmediateFlickerStartReturn (all.map (remapProposalImmediateFlickerItem ro))
-      mods exEnd br (remapProposalCause ro re c)
-  | .afterImmediateFlickerReturnLoop rem all mods exEnd br c pb? =>
-    .afterImmediateFlickerReturnLoop
-      (rem.map (fun (it, eid) => (remapProposalImmediateFlickerItem ro it, ro eid)))
-      (all.map (fun (it, eid) => (remapProposalImmediateFlickerItem ro it, ro eid)))
-      mods exEnd br (remapProposalCause ro re c)
-      (pb?.map (·.map (remapProposalGameObj ro)))
-  | .afterImmediateFlickerPostReturn ret mods exEnd br c =>
-    .afterImmediateFlickerPostReturn
-      (ret.map (fun (it, eid) => (remapProposalImmediateFlickerItem ro it, ro eid)))
-      mods exEnd br (remapProposalCause ro re c)
-  | .afterRevealUntilExileLoop p mp lim hits c pt? =>
-    .afterRevealUntilExileLoop p mp lim (hits.map ro) (remapProposalCause ro re c) (pt?.map ro)
-  | .afterMoveCountersPut tid rem c =>
-    .afterMoveCountersPut (ro tid) rem (remapProposalCause ro re c)
-  | k => k
-
-private def remapProposalInterpState (ro : ObjectId → ObjectId) (re : EffectId → EffectId)
-    (st : InterpState) : InterpState :=
-  { st with
-    ctx := { st.ctx with
-      sourceId := st.ctx.sourceId.map ro
-      sourceSnapshot := st.ctx.sourceSnapshot.map (remapProposalEventObj ro)
-      targets := st.ctx.targets.map (remapProposalTarget ro)
-      targetSlots := st.ctx.targetSlots.map (·.map (remapProposalTarget ro))
-      triggerSubjectId := st.ctx.triggerSubjectId.map ro
-      triggerSubjectIds := st.ctx.triggerSubjectIds.map ro
-      triggerSubjectSnapshot := st.ctx.triggerSubjectSnapshot.map (remapProposalEventObj ro)
-      oneShotEffectId := re st.ctx.oneShotEffectId }
-    stack := st.stack.map (remapProposalInterpCont ro re) }
-
 private def remapProposalContinuationChange (ro : ObjectId → ObjectId) (re : EffectId → EffectId) :
     ContinuationChange → ContinuationChange
   | .recentTokenIds v => .recentTokenIds (v.map ro)
@@ -15388,7 +15258,6 @@ private def remapProposalContinuationChange (ro : ObjectId → ObjectId) (re : E
       (remapProposalEventObj ro eo, p, remapProposalCause ro re c)))
   | .stepEnv v => .stepEnv (v.map (fun (vid, o) => (vid, remapProposalStepOutcome ro o)))
   | .bindStepOutcome vid o => .bindStepOutcome vid (remapProposalStepOutcome ro o)
-  | .interpWait? v => .interpWait? (v.map (remapProposalInterpState ro re))
   | cc => cc
 
 /-- Step one `CheckpointReplayEvent` inside `replayKeptStreamCore` (CR 734.1–734.2 /
@@ -15682,7 +15551,7 @@ private def remapProposalContinuationChange (ro : ObjectId → ObjectId) (re : E
       | .engine t (.object oid oc) _ =>
         (gCur.record (.engine t (.object (ro oid) (remapProposalObjectChange ro oc))), liveMap, effRev, matIds)
       | .engine t (.continuation cc) _ =>
-        let (gCur1, cc', effRev1) := ensureContinuationChange ro re gCur effRev cc.toContinuationChange
+        let (gCur1, cc', effRev1) := ensureContinuationChange ro re gCur effRev cc
         (gCur1.record (.engine t (.continuation cc')), liveMap, effRev1, matIds)
       | .engine t (.pendingBlockerAssignments asgns) _ =>
         let asgns' := asgns.map (fun a =>
@@ -15698,16 +15567,6 @@ private def remapProposalContinuationChange (ro : ObjectId → ObjectId) (re : E
                 gCur.nextLiving nextP
               else nextP
             gCur.record (.engine t (.priority nextP'))
-          else gCur
-        (gNext, liveMap, effRev, matIds)
-      | .engine t (.pendingPriority (some nextP)) _ =>
-        let gNext :=
-          if fromAction || gCur.pendingPriority.any (fun q => (gCur.player q).leftTheGame) then
-            let nextP' :=
-              if (gCur.player nextP).leftTheGame && !gCur.livingPlayers.isEmpty then
-                gCur.nextLiving nextP
-              else nextP
-            gCur.record (.engine t (.pendingPriority (some nextP')))
           else gCur
         (gNext, liveMap, effRev, matIds)
       | .rules t (.zone (.moved before after fromZ toZ verb actor entersWith libPos)) cause batch =>
@@ -16077,12 +15936,12 @@ private def remapProposalContinuationChange (ro : ObjectId → ObjectId) (re : E
   res
 
 /-- Shared core for CR 734.1 / 734.2 kept-stream replay (`restoreProposalCheckpointWith`
-and `PendingReplacement.continueCheckpointReplay`). Replays `st.fullKeptStream`
-from `st.cursor`, draining local non-paused `pendingReplacement` continuations
-immediately after each `runBatch` and stopping only when
-`Pending.chooseReplacement` or `Pending.chooseLegend` opens, chaining any
-remaining slice via `PendingReplacement.continueCheckpointReplay` (CR 603.2c /
-610.3 / 616.1 / 734.1–734.2 / 800.4a). -/
+and `WorkStep.continueCheckpointReplay`). Replays `st.fullKeptStream`
+from `st.cursor`, draining local non-paused tasks immediately after each
+`runBatch` and stopping only when `Pending.chooseReplacement` or
+`Pending.chooseLegend` opens, chaining any remaining slice via
+`WorkStep.continueCheckpointReplay` (CR 603.2c / 610.3 / 616.1 / 734.1–734.2 /
+800.4a). -/
 def replayKeptStreamCore (g : Game) (st : CheckpointReplayState)
     (runBatch : Game → (Game → Game) → Game := fun g0 f => g0.withBatchCore none f) : Game := Id.run do
   let fullKeptStream := st.fullKeptStream
@@ -16148,12 +16007,13 @@ def replayKeptStreamCore (g : Game) (st : CheckpointReplayState)
             let (g1, l', e', m') := stepEvent fullIdx0 fromAct0 (g0, l0, e0, m0) ev0
             (g1, (l', e', m')))
           (suppressInteractive := true)).2
+      let batchBase := gAcc.tasks.size
       gAcc := runBatch gAcc (fun g0 => (stepEvent fullIdx0 fromAct0 (g0, l0, e0, m0) ev0).1)
       mutLiveMap := l1
       mutEffMap := e1
       materializedIds := m1
       if !(suppressInteractive || gAcc.over || gAcc.suppressInteractiveReplay) then
-        gAcc := gAcc.drainLocalPendingReplacement
+        gAcc := gAcc.runUntilIdleOrPromptFwd batchBase
       idx := idx + 1
     | .rules _ _ _ (some bid) =>
       let mut grp : Array (Nat × Bool × CheckpointReplayEvent) := #[(fullIdx0, fromAct0, ev0)]
@@ -16193,16 +16053,17 @@ def replayKeptStreamCore (g : Game) (st : CheckpointReplayState)
               grpSnap.foldl (fun st (fi, fa, e) => stepEvent fi fa st e) (g0, l0, e0, m0)
             (g1, (l', e', m')))
           (suppressInteractive := true)).2
+      let batchBase := gAcc.tasks.size
       gAcc := runBatch gAcc (fun g0 =>
         (grpSnap.foldl (fun st (fi, fa, e) => stepEvent fi fa st e) (g0, l0, e0, m0)).1)
       mutLiveMap := l1
       mutEffMap := e1
       materializedIds := m1
       if !(suppressInteractive || gAcc.over || gAcc.suppressInteractiveReplay) then
-        gAcc := gAcc.drainLocalPendingReplacement
+        gAcc := gAcc.runUntilIdleOrPromptFwd batchBase
   if isProposalReplayPaused gAcc &&
       (idx < fullKeptStream.size || gAcc.players.any (·.leftTheGame)) then
-    gAcc := gAcc.chainPendingReplacement
+    gAcc := gAcc.chainWork
       (.continueCheckpointReplay {
         cursor := idx
         fullKeptStream := fullKeptStream
@@ -16218,18 +16079,18 @@ private inductive ProposalSliceUnit where
   | action (idx : Nat) (kind : ProposalActionKind) (events : Array GameEvent)
   | standalone (idx : Nat) (event : GameEvent)
 
-/-- Restore `g` to its saved `proposalCheckpoint`, then reapply whole CR 734.1
-irreversible mana abilities and cost actions from the undone proposal slice
-(actions that moved cards to a library, moved cards from a library to any zone
-other than `.stack`, shuffled a library, revealed cards from a library, or
-reordered library cards via scry/surveil, plus upstream mana abilities whose
+/-- Restore `g` to its active CR 734.1 `.proposalScope` checkpoint, then reapply
+whole CR 734.1 irreversible mana abilities and cost actions from the undone
+proposal slice (actions that moved cards to a library, moved cards from a library
+to any zone other than `.stack`, shuffled a library, revealed cards from a library,
+or reordered library cards via scry/surveil, plus upstream mana abilities whose
 FIFO mana paid for an unreversed mana ability), as well as any unbracketed
 irreversible library events (CR 734.1–734.2). -/
 def reverseToProposalCheckpointCore? (g : Game)
     (runBatch : Game → (Game → Game) → Game := fun g0 f => g0.withBatchCore none f)
     (flushLinked : Game → Game := id) :
     Except String Game := do
-  let some ckpt := g.proposalCheckpoint
+  let some ckpt := g.currentProposalCheckpoint?
     | throw "No proposal checkpoint to reverse (CR 734.1)"
   pure <| Id.run do
   let slice := g.events.extract (min ckpt.eventsSize g.events.size) g.events.size
@@ -16262,6 +16123,7 @@ def reverseToProposalCheckpointCore? (g : Game)
     | .engine _ (.stackEntry ..)
     | .rules _ (.cast _) _ _
     | .rules _ _ (.costPayment ..) _
+    | .rules _ _ (.gameRule .abilityActivated) _
     | .rules _ (.player (.manaAdded ..)) _ _
     | .rules _ (.player (.manaSpent ..)) _ _ => true
     | _ => false
@@ -16301,7 +16163,6 @@ def reverseToProposalCheckpointCore? (g : Game)
       | some (b, _) => if depTriggerBatches.contains b then #[] else #[b]
       | none => #[]
     let mut inDepSpan : Bool := false
-    let mut depOuterDepth : Nat := 0
     let mut pendingDepPlayers : Array PlayerId := #[]
     let mut gameEndedInDep : Bool := false
     let mut depReplacementPending : Bool := false
@@ -16330,7 +16191,7 @@ def reverseToProposalCheckpointCore? (g : Game)
               match ev with
               | .rules _ _ (.costPayment ..) _ => true
               | _ => false)
-        if inDepSpan && depOuterDepth == 0 && pendingDepPlayers.isEmpty && !gameEndedInDep &&
+        if inDepSpan && pendingDepPlayers.isEmpty && !gameEndedInDep &&
             !blockedByDepRep && isProposalResumeEvent ev then
           inDepSpan := false
           depReplacementPending := false
@@ -16343,25 +16204,21 @@ def reverseToProposalCheckpointCore? (g : Game)
         nextStIdx := nextStIdx + 1
         match ev with
         | .engine _ (.pauseBatch bid ..) =>
-          if !nonDepBatches.contains bid then
+          if nonDepBatches.contains bid then
+            if pendingDepPlayers.isEmpty && !gameEndedInDep && depPausedBatch?.isNone then
+              inDepSpan := false
+              depReplacementPending := false
+          else
             depPausedBatch? := some bid
         | .engine _ .clearPausedBatch =>
           depPausedBatch? := none
-        | .engine _ (.continuation (.pushOuterPendingReplacement _)) =>
-          depOuterDepth := depOuterDepth + 1
-        | .engine _ (.continuation .popOuterPendingReplacement) =>
-          if depOuterDepth > 0 then
-            depOuterDepth := depOuterDepth - 1
-          if depOuterDepth == 0 && pendingDepPlayers.isEmpty && !gameEndedInDep &&
-              !depReplacementPending && depPausedBatch?.isNone then
-            inDepSpan := false
         | .engine _ (.pending p) =>
           match p with
           | .chooseReplacement .. | .chooseLegend .. =>
             depReplacementPending := true
           | _ =>
             depReplacementPending := false
-            if depOuterDepth == 0 && pendingDepPlayers.isEmpty && !gameEndedInDep &&
+            if pendingDepPlayers.isEmpty && !gameEndedInDep &&
                 depPausedBatch?.isNone && isProposalPromptPending p then
               inDepSpan := false
         | _ => pure ()
@@ -16578,18 +16435,20 @@ def reverseToProposalCheckpointCore? (g : Game)
   let wasSuppressed := g.suppressInteractiveReplay
   let quietReplay := wasGameOver || wasSuppressed
   let mut gAcc := g.restoreProposalCheckpoint ckpt
+  let preScopeTasks? : Option (Array TaskFrame) :=
+    match g.tasks.findIdx? (fun f => f.proposalScopeEventsSize? == some ckpt.eventsSize) with
+    | some scopeIdx =>
+      let pre := g.tasks.extract 0 scopeIdx
+      if pre != gAcc.tasks then some pre else none
+    | none => none
+  if let some preTasks := preScopeTasks? then
+    gAcc := gAcc.change (.setTasks preTasks)
   let needsIsolation :=
     !keptStream.isEmpty ||
       (!quietReplay && !gAcc.over && !gAcc.suppressInteractiveReplay && gAcc.postCastCleanup.isSome &&
-        (gAcc.pending != .none || gAcc.currentBatch.isSome || gAcc.pendingReplacement.isSome))
+        (gAcc.pending != .none || gAcc.currentBatch.isSome || !gAcc.tasks.isEmpty))
   if !needsIsolation then
     return gAcc
-  let findPausedCloseFor? (target : BatchId) : PendingReplacement → Option Nat :=
-    let rec go : PendingReplacement → Option Nat
-      | .closeBatch b s => if b == target then some s else none
-      | .seq a b => go a <|> go b
-      | _ => none
-    go
   let findEarliestIdx (g0 : Game) (target : BatchId) : Nat := Id.run do
     for i in [0:g0.events.size] do
       match g0.events[i]! with
@@ -16606,117 +16465,106 @@ def reverseToProposalCheckpointCore? (g : Game)
         if wasDiscard then
           (gAcc.discardBatch.map Prod.snd).getD 0
         else
-          ((gAcc.pendingReplacement.bind (findPausedCloseFor? origBid)).orElse
-            (fun _ => gAcc.outerPendingReplacements.findSomeRev? (findPausedCloseFor? origBid)))
-            |>.getD (findEarliestIdx gAcc origBid)
+          (gAcc.tasks.findSomeRev? fun
+            | .work (.closeBatch b s) => if b == origBid then some s else none
+            | _ => none).getD (findEarliestIdx gAcc origBid)
       some (origBid, origStartIdx, wasDiscard, origCause, gAcc.openBatch)
     | none => none
   let ckptQueuedLinkedExile := gAcc.queuedLinkedExile
   let ckptPending := gAcc.pending
-  let ckptCont? := gAcc.pendingReplacement
   if ckptPausedBatch?.isSome then
     gAcc := gAcc.change .clearPausedBatch
   if !ckptQueuedLinkedExile.isEmpty then
     gAcc := gAcc.change .clearQueuedLinkedExile
   if ckptPending != .none then
     gAcc := gAcc.change (.pending .none)
-  if ckptCont?.isSome then
-    gAcc := gAcc.change (.pendingReplacement none)
-  if !keptStream.isEmpty then
-    gAcc := gAcc.replayKeptStreamCore
-      { cursor := 0
-        fullKeptStream := finalKeptStream
-        revMap := finalRevMap
-        minPostCkptEffId := ckpt.state.nextEffectId
-        suppressInteractive := quietReplay
-        keptOrigNextEffs := finalKeptOrigNextEffs }
-      (runBatch := if quietReplay then
-        (fun g0 f =>
-          (g0.withBatchCore none f (suppressInteractive := true)).flushQueuedLinkedExileFwd
-            (suppressInteractive := true))
-      else runBatch)
-    if !wasGameOver && !isProposalReplayPaused gAcc && gAcc.players.any (·.leftTheGame) then
-      gAcc := gAcc.reconcilePostReplayDeparturesFwd (suppressInteractive := quietReplay)
-  if wasGameOver || gAcc.over then
-    if !isProposalReplayPaused gAcc && ckptPausedBatch?.isNone && !ckptQueuedLinkedExile.isEmpty then
+  return (gAcc.withFreshTaskScope fun gAcc => Id.run do
+    let mut gAcc := gAcc
+    if !keptStream.isEmpty then
+      gAcc := gAcc.replayKeptStreamCore
+        { cursor := 0
+          fullKeptStream := finalKeptStream
+          revMap := finalRevMap
+          minPostCkptEffId := ckpt.state.nextEffectId
+          suppressInteractive := quietReplay
+          keptOrigNextEffs := finalKeptOrigNextEffs }
+        (runBatch := if quietReplay then
+          (fun g0 f =>
+            (g0.withBatchCore none f (suppressInteractive := true)).flushQueuedLinkedExileFwd
+              (suppressInteractive := true))
+        else runBatch)
+      if !wasGameOver && !isProposalReplayPaused gAcc && gAcc.players.any (·.leftTheGame) then
+        gAcc := gAcc.reconcilePostReplayDeparturesFwd (suppressInteractive := quietReplay)
+    if wasGameOver || gAcc.over then
+      if !isProposalReplayPaused gAcc && ckptPausedBatch?.isNone && !ckptQueuedLinkedExile.isEmpty then
+        gAcc := gAcc.change (.queueLinkedExile ckptQueuedLinkedExile)
+      return (gAcc, ())
+    let preReplayDeparted := g.playersDepartedSinceCheckpoint ckpt
+    let ckptDeparted := gAcc.playersDepartedSinceCheckpoint ckpt preReplayDeparted
+    let nowSuppressed := wasSuppressed || gAcc.suppressInteractiveReplay
+    if isProposalReplayPaused gAcc then
+      let deferredCleanup? := if gAcc.over || nowSuppressed then none else gAcc.postCastCleanup
+      if deferredCleanup?.isSome then
+        gAcc := gAcc.change (.postCastCleanup none)
+      if let some cleanup := deferredCleanup? then
+        gAcc := gAcc.chainWork (.runPostCastCleanup cleanup)
+      match ckptPausedBatch? with
+      | some (origBid, origStartIdx, wasDiscard, origCause, origSnap) =>
+        gAcc := gAcc.chainWork
+          (.restorePausedBatch origBid origStartIdx wasDiscard origCause origSnap false ckptQueuedLinkedExile)
+      | none =>
+        if !ckptQueuedLinkedExile.isEmpty then
+          gAcc := gAcc.chainWork (.finishLinkedExileMove ckptQueuedLinkedExile none)
+      if !gAcc.over && ckptPending != .none then
+        gAcc := gAcc.chainWork (.restorePending ckptPending none ckptDeparted)
+      return (gAcc, ())
+    if ckptPausedBatch?.isNone && !ckptQueuedLinkedExile.isEmpty then
       gAcc := gAcc.change (.queueLinkedExile ckptQueuedLinkedExile)
-    return gAcc
-  let preReplayDeparted := g.playersDepartedSinceCheckpoint ckpt
-  let ckptDeparted := gAcc.playersDepartedSinceCheckpoint ckpt preReplayDeparted
-  let nowSuppressed := wasSuppressed || gAcc.suppressInteractiveReplay
-  if isProposalReplayPaused gAcc then
-    let deferredCleanup? := if gAcc.over || nowSuppressed then none else gAcc.postCastCleanup
-    if deferredCleanup?.isSome then
-      gAcc := gAcc.change (.postCastCleanup none)
-    if let some cleanup := deferredCleanup? then
-      gAcc := gAcc.chainPendingReplacement (.runPostCastCleanup cleanup)
+      if nowSuppressed then
+        gAcc := gAcc.flushQueuedLinkedExileFwd (suppressInteractive := true)
+      else
+        let base := gAcc.tasks.size
+        gAcc := (flushLinked gAcc).runUntilIdleOrPromptFwd base
+    if gAcc.over then
+      return (gAcc, ())
+    let ckptDeparted := gAcc.playersDepartedSinceCheckpoint ckpt ckptDeparted
+    let nowSuppressed := nowSuppressed || gAcc.suppressInteractiveReplay
+    if isProposalReplayPaused gAcc then
+      let deferredCleanup? := if gAcc.over || nowSuppressed then none else gAcc.postCastCleanup
+      if deferredCleanup?.isSome then
+        gAcc := gAcc.change (.postCastCleanup none)
+      if let some cleanup := deferredCleanup? then
+        gAcc := gAcc.chainWork (.runPostCastCleanup cleanup)
+      if !gAcc.over && ckptPending != .none then
+        gAcc := gAcc.chainWork (.restorePending ckptPending none ckptDeparted)
+      return (gAcc, ())
+    if !nowSuppressed && !gAcc.over then
+      let base := gAcc.tasks.size
+      gAcc := gAcc.runPostCastCleanupFwd.runUntilIdleOrPromptFwd base
+    if gAcc.over then
+      return (gAcc, ())
+    let ckptDeparted := gAcc.playersDepartedSinceCheckpoint ckpt ckptDeparted
+    if gAcc.pending != .none || gAcc.afterRandom != .none || isProposalReplayPaused gAcc then
+      match ckptPausedBatch? with
+      | some (origBid, origStartIdx, wasDiscard, origCause, origSnap) =>
+        gAcc := gAcc.chainWork
+          (.restorePausedBatch origBid origStartIdx wasDiscard origCause origSnap false ckptQueuedLinkedExile)
+      | none => pure ()
+      if !gAcc.over && ckptPending != .none then
+        gAcc := gAcc.chainWork (.restorePending ckptPending none ckptDeparted)
+      return (gAcc, ())
     match ckptPausedBatch? with
-    | some (origBid, origStartIdx, wasDiscard, origCause, origSnap) =>
-      gAcc := gAcc.chainPendingReplacement
-        (.restorePausedBatch origBid origStartIdx wasDiscard origCause origSnap false ckptQueuedLinkedExile)
-    | none =>
+    | some (origBid, _, _, origCause, origSnap) =>
+      gAcc := gAcc.pauseBatchWithSnapshot origBid origCause origSnap
       if !ckptQueuedLinkedExile.isEmpty then
-        gAcc := gAcc.chainPendingReplacement (.finishLinkedExileMove ckptQueuedLinkedExile none)
-    if !gAcc.over && ckptPending != .none then
-      gAcc := gAcc.chainPendingReplacement (.restorePending ckptPending false none ckptDeparted none)
-    if !gAcc.over then
-      if let some origCont := ckptCont? then
-        gAcc := gAcc.chainPendingReplacement origCont
-    return gAcc
-  if ckptPausedBatch?.isNone && !ckptQueuedLinkedExile.isEmpty then
-    gAcc := gAcc.change (.queueLinkedExile ckptQueuedLinkedExile)
-    if nowSuppressed then
-      gAcc := gAcc.flushQueuedLinkedExileFwd (suppressInteractive := true)
-    else
-      gAcc := (flushLinked gAcc).drainLocalPendingReplacement
-  if gAcc.over then
-    return gAcc
-  let ckptDeparted := gAcc.playersDepartedSinceCheckpoint ckpt ckptDeparted
-  let nowSuppressed := nowSuppressed || gAcc.suppressInteractiveReplay
-  if isProposalReplayPaused gAcc then
-    let deferredCleanup? := if gAcc.over || nowSuppressed then none else gAcc.postCastCleanup
-    if deferredCleanup?.isSome then
-      gAcc := gAcc.change (.postCastCleanup none)
-    if let some cleanup := deferredCleanup? then
-      gAcc := gAcc.chainPendingReplacement (.runPostCastCleanup cleanup)
-    if !gAcc.over && ckptPending != .none then
-      gAcc := gAcc.chainPendingReplacement (.restorePending ckptPending false none ckptDeparted none)
-    if !gAcc.over then
-      if let some origCont := ckptCont? then
-        gAcc := gAcc.chainPendingReplacement origCont
-    return gAcc
-  if !nowSuppressed && !gAcc.over then
-    gAcc := gAcc.runPostCastCleanupFwd.drainLocalPendingReplacement
-  if gAcc.over then
-    return gAcc
-  let ckptDeparted := gAcc.playersDepartedSinceCheckpoint ckpt ckptDeparted
-  if gAcc.pending != .none || gAcc.afterRandom != .none || isProposalReplayPaused gAcc then
-    match ckptPausedBatch? with
-    | some (origBid, origStartIdx, wasDiscard, origCause, origSnap) =>
-      gAcc := gAcc.chainPendingReplacement
-        (.restorePausedBatch origBid origStartIdx wasDiscard origCause origSnap false ckptQueuedLinkedExile)
+        gAcc := gAcc.change (.queueLinkedExile ckptQueuedLinkedExile)
     | none => pure ()
     if !gAcc.over && ckptPending != .none then
-      gAcc := gAcc.chainPendingReplacement (.restorePending ckptPending false none ckptDeparted none)
-    if !gAcc.over then
-      if let some origCont := ckptCont? then
-        gAcc := gAcc.chainPendingReplacement origCont
-    return gAcc
-  match ckptPausedBatch? with
-  | some (origBid, _, _, origCause, origSnap) =>
-    gAcc := gAcc.pauseBatchWithSnapshot origBid origCause origSnap
-    if !ckptQueuedLinkedExile.isEmpty then
-      gAcc := gAcc.change (.queueLinkedExile ckptQueuedLinkedExile)
-  | none => pure ()
-  if !gAcc.over && ckptPending != .none then
-    if !ckptDeparted.isEmpty then
-      gAcc := gAcc.chainPendingReplacement (.restorePending ckptPending false none ckptDeparted none)
-    else
-      gAcc := gAcc.change (.pending ckptPending)
-  if !gAcc.over then
-    if let some origCont := ckptCont? then
-      gAcc := gAcc.chainPendingReplacement origCont
-  return gAcc
+      if !ckptDeparted.isEmpty then
+        gAcc := gAcc.chainWork (.restorePending ckptPending none ckptDeparted)
+      else
+        gAcc := gAcc.change (.pending ckptPending)
+    return (gAcc, ())).1
 
 /-- Commit a batch of simultaneous rules events with explicit per-event causes
 under a single `BatchId`, then evaluate batch-level triggers once (CR 603.2c / 704.3). -/
@@ -16857,20 +16705,16 @@ def consumeReplacementOrder (g : Game) (applied : Array ReplacementId) : Game :=
     if next == g.replacementOrder then g
     else g.change (.replacementOrder next)
 
-/-- Open `Pending.chooseReplacement` for `chooser` over `choices` and stash
-`cont` in `g.pendingReplacement` so `Action.chooseReplacement` can resume the
-event once the player chooses (CR 616.1). -/
+/-- Open `Pending.chooseReplacement` for `chooser` over `choices` and chain
+`step` onto `g.tasks` so `Action.chooseReplacement` can resume the event once
+the player chooses (CR 616.1). -/
 def promptChooseReplacement (g : Game) (chooser : PlayerId)
-    (choices : Array ReplacementId) (cont : PendingReplacement)
+    (choices : Array ReplacementId) (step : WorkStep)
     (suppressInteractive : Bool := false) : Game :=
   if suppressInteractive || g.openBatchSuppressInteractive || g.over || g.suppressInteractiveReplay then
     g
   else
-    let g := if g.continuations.isEmpty then g.change (.pushContinuationFrame {}) else g
-    g.changes #[
-      .pending (.chooseReplacement chooser choices),
-      .pendingReplacement (some cont)
-    ]
+    (g.change (.pending (.chooseReplacement chooser choices))).chainWork step
 
 /-- Add and process a `PlayerChange` for `p`. -/
 def changePlayer (g : Game) (p : PlayerId) (c : PlayerChange) : Game :=
@@ -17081,26 +16925,20 @@ def beginResolutionChoice (g : Game) (p : PlayerId) (choice : ResolutionChoice) 
   let g := g.change (.pending (.resolutionChoice p choice))
   if msg.isEmpty then g else g.logMsg msg
 
-/-- Append departed player `p` to any `.restorePending`, `.leavePlayersWhoLost`,
-`.finishConcede`, or `.concedePlayersLoop` continuation in `g.pendingReplacement`
-or `g.outerPendingReplacements` so `.restorePending` re-runs
-`redirectPendingAfterLeave` after the replacement pause finishes (CR 616.1 / 800.4). -/
-def appendDepartedToContinuations (g : Game) (p : PlayerId) : Game :=
-  let g :=
-    match g.pendingReplacement with
-    | some cont =>
-      let cont' := cont.appendDeparted p
-      if cont' != cont then g.change (.pendingReplacement (some cont')) else g
-    | none => g
-  let outers := g.outerPendingReplacements
-  let outers' := outers.map (·.appendDeparted p)
-  if outers' == outers then g
-  else
-    let g := (List.range outers.size).foldl (fun acc _ => acc.change .popOuterPendingReplacement) g
-    outers'.foldl (fun acc c => acc.change (.pushOuterPendingReplacement c)) g
+/-- Append departed player `p` to any `.restorePending`, `.sbaFixpoint`, or
+`.concedeTail` frame on `g.tasks` so prompt restoration re-runs
+`redirectPendingAfterLeave` after pauses finish (CR 616.1 / 800.4). -/
+def appendDepartedToTasks (g : Game) (p : PlayerId) : Game :=
+  let nextTasks := g.tasks.map (·.appendDeparted p)
+  if nextTasks == g.tasks then g
+  else g.change (.setTasks nextTasks)
 
-def appendDepartedManyToContinuations (g : Game) (dep : Array PlayerId) : Game :=
-  dep.foldl (fun acc p => acc.appendDepartedToContinuations p) g
+def appendDepartedManyToTasks (g : Game) (dep : Array PlayerId) : Game :=
+  if dep.isEmpty then g
+  else
+    let nextTasks := g.tasks.map (TaskFrame.appendDepartedMany dep)
+    if nextTasks == g.tasks then g
+    else g.change (.setTasks nextTasks)
 
 end Game
 end Mtg.Engine

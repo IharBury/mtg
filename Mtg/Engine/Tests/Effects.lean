@@ -176,7 +176,7 @@ def dawnLastHope : Game :=
     (dawnLastHope.player ⟨0⟩).life == (started.player ⟨0⟩).life + 4 &&
     !(dawnLastHope.battlefield.any (fun o => o.name == "Dawn of a New Age")) &&
     dawnLastHope.pending == .none &&
-    dawnLastHope.currentInterpWait?.isNone &&
+    dawnLastHope.topInterp?.isNone &&
     dawnLastHope.log.any (fun s => mentions s "is sacrificed")
 
 /-- Hope counters still on Dawn: draw, and it stays. -/
@@ -191,7 +191,7 @@ def dawnKeepsHope : Game :=
     (dawnKeepsHope.player ⟨0⟩).life == (started.player ⟨0⟩).life &&
     (namedPermanent dawnKeepsHope "Dawn of a New Age").status.hope == 1 &&
     dawnKeepsHope.pending == .none &&
-    dawnKeepsHope.currentInterpWait?.isNone &&
+    dawnKeepsHope.topInterp?.isNone &&
     !(dawnKeepsHope.log.any (fun s => mentions s "is sacrificed"))
 
 /-- No hope counter to remove: no draw. The sacrifice step still sees none
@@ -206,7 +206,7 @@ def dawnNoHope : Game :=
     (dawnNoHope.player ⟨0⟩).life == (started.player ⟨0⟩).life + 4 &&
     !(dawnNoHope.battlefield.any (fun o => o.name == "Dawn of a New Age")) &&
     dawnNoHope.pending == .none &&
-    dawnNoHope.currentInterpWait?.isNone &&
+    dawnNoHope.topInterp?.isNone &&
     dawnNoHope.log.any (fun s => mentions s "is sacrificed")
 
 #guard dawnOfANewAge.triggeredAbilities == #[.onYourEndStepRemoveHopeDrawSac]
@@ -221,7 +221,7 @@ def garrisonAsks : Game :=
   garrisonAsks.pending == .tapHumans ⟨0⟩ &&
     (garrisonAsks.player ⟨0⟩).hand.size == (started.player ⟨0⟩).hand.size &&
     !(namedPermanent garrisonAsks "Minas Tirith Garrison").status.tapped &&
-    garrisonAsks.currentInterpWait?.isSome
+    garrisonAsks.topInterp?.isSome
 
 /-- The Garrison may tap itself, then draw one card, before anyone gets priority. -/
 def garrisonTapsItself : Game :=
@@ -232,7 +232,7 @@ def garrisonTapsItself : Game :=
   (namedPermanent garrisonTapsItself "Minas Tirith Garrison").status.tapped &&
     (garrisonTapsItself.player ⟨0⟩).hand.size == (started.player ⟨0⟩).hand.size + 1 &&
     garrisonTapsItself.pending == .none &&
-    garrisonTapsItself.currentInterpWait?.isNone
+    garrisonTapsItself.topInterp?.isNone
 
 /-- Declining taps nothing and draws nothing. -/
 def garrisonDeclines : Game :=
@@ -519,7 +519,7 @@ def shortswordEntered : Game :=
   let sword := namedPermanent shortswordEntered "Dwarven Shortsword"
   dwarf.printed.isToken && sword.attachedTo == some dwarf.id &&
     shortswordEntered.pending == .none &&
-    shortswordEntered.currentInterpWait?.isNone
+    shortswordEntered.topInterp?.isNone
 
 /-- Old Thrush gains 2 life, then you may search a basic land to the top.
 The search is the last step, so declining it ends the resolution. -/
@@ -547,7 +547,7 @@ def thrushDeclines : Game :=
 #guard
   let n := thrushOffers.log.size
   thrushDeclines.pending == .none &&
-    thrushDeclines.currentInterpWait?.isNone &&
+    thrushDeclines.topInterp?.isNone &&
     (thrushDeclines.player ⟨0⟩).library.back?.any (fun id =>
       (thrushDeclines.object! id).name == "Forest") &&
     !(thrushDeclines.log.extract n thrushDeclines.log.size).any
@@ -561,7 +561,7 @@ def thrushFinds : Game :=
 
 #guard
   thrushFinds.pending == .none &&
-    thrushFinds.currentInterpWait?.isNone &&
+    thrushFinds.topInterp?.isNone &&
     (thrushFinds.player ⟨0⟩).library.back? == some ((thrushOffers.player ⟨0⟩).library.back!) &&
     thrushFinds.log.any (fun s => mentions s "on top of their library")
 
@@ -598,7 +598,7 @@ def oriClears : Game :=
     (namedPermanent oriClears "Shielded Relic").status.shield == 0 &&
     (oriClears.player ⟨0⟩).life == (started.player ⟨0⟩).life + 3 &&
     oriClears.pending == .none &&
-    oriClears.currentInterpWait?.isNone &&
+    oriClears.topInterp?.isNone &&
     oriClears.log.any (fun s => mentions s "is indestructible and isn't destroyed") &&
     oriClears.log.any (fun s => mentions s "shield counter is removed")
 
@@ -613,7 +613,7 @@ def oriNothing : Game :=
   (oriNothing.player ⟨0⟩).life == (started.player ⟨0⟩).life &&
     oriNothing.battlefield.any (fun o => o.name == "My Sword") &&
     oriNothing.pending == .none &&
-    oriNothing.currentInterpWait?.isNone
+    oriNothing.topInterp?.isNone
 
 /-- Aragorn and Arwen puts a +1/+1 counter on each other creature you control,
 then gains 1 life for each of those creatures. The source, your noncreatures,
@@ -634,7 +634,7 @@ def wedShares : Game :=
     (namedPermanent wedShares "Gray Ogre").status.plusOnePlusOne == 0 &&
     (wedShares.player ⟨0⟩).life == (started.player ⟨0⟩).life + 2 &&
     wedShares.pending == .none &&
-    wedShares.currentInterpWait?.isNone &&
+    wedShares.topInterp?.isNone &&
     wedShares.log.any (fun s => mentions s "Grizzly Bears gets") &&
     wedShares.log.any (fun s => mentions s "Llanowar Elves gets") &&
     wedShares.log.any (fun s => mentions s "gains 2 life")
@@ -652,7 +652,7 @@ def wedAlone : Game :=
     (namedPermanent wedAlone "Gray Ogre").status.plusOnePlusOne == 0 &&
     (wedAlone.player ⟨0⟩).life == (started.player ⟨0⟩).life &&
     wedAlone.pending == .none &&
-    wedAlone.currentInterpWait?.isNone &&
+    wedAlone.topInterp?.isNone &&
     !(wedAlone.log.any (fun s => mentions s "gets")) &&
     !(wedAlone.log.any (fun s => mentions s "gains"))
 
@@ -719,38 +719,38 @@ def arrowNoTarget : Game :=
         | _ => false)
   !arrowWyrm.battlefield.any (fun o => o.name == "Wyrm") && buried &&
     arrowWyrm.pending == .none &&
-    arrowWyrm.currentInterpWait?.isNone &&
+    arrowWyrm.topInterp?.isNone &&
     arrowWyrm.log.any (fun s => mentions s "Wyrm is destroyed")
 #guard
   (namedPermanent arrowGiant "Hill Giant").isOnBattlefield &&
     (namedPermanent arrowGiant "Hill Giant").status.damage == 1 &&
     arrowGiant.pending == .none &&
-    arrowGiant.currentInterpWait?.isNone &&
+    arrowGiant.topInterp?.isNone &&
     !(arrowGiant.log.any (fun s => mentions s "is destroyed"))
 #guard
   (namedPermanent arrowShielded "Wyrm").isOnBattlefield &&
     (namedPermanent arrowShielded "Wyrm").status.damage == 0 &&
     (namedPermanent arrowShielded "Wyrm").status.shield == 0 &&
     arrowShielded.pending == .none &&
-    arrowShielded.currentInterpWait?.isNone &&
+    arrowShielded.topInterp?.isNone &&
     arrowShielded.log.any (fun s => mentions s "shield counter is removed") &&
     !(arrowShielded.log.any (fun s => mentions s "is destroyed"))
 #guard
   (namedPermanent arrowAdamant "Adamant Wyrm").isOnBattlefield &&
     (namedPermanent arrowAdamant "Adamant Wyrm").status.damage == 1 &&
     arrowAdamant.pending == .none &&
-    arrowAdamant.currentInterpWait?.isNone &&
+    arrowAdamant.topInterp?.isNone &&
     arrowAdamant.log.any (fun s => mentions s "is indestructible and isn't destroyed")
 #guard
   (arrowPlayer.player ⟨1⟩).life == (started.player ⟨1⟩).life - 1 &&
     arrowPlayer.pending == .none &&
-    arrowPlayer.currentInterpWait?.isNone &&
+    arrowPlayer.topInterp?.isNone &&
     !(arrowPlayer.log.any (fun s => mentions s "is destroyed"))
 #guard
   (namedPermanent arrowNoTarget "Wyrm").isOnBattlefield &&
     (namedPermanent arrowNoTarget "Wyrm").status.damage == 0 &&
     arrowNoTarget.pending == .none &&
-    arrowNoTarget.currentInterpWait?.isNone
+    arrowNoTarget.topInterp?.isNone
 
 /-- Mirkwood Nurturer returns another permanent you control, then puts a
 +1/+1 counter on itself only when that return happens. Choosing nothing,
@@ -790,7 +790,7 @@ def nurturerSourceGone : Game :=
       (nurturerReturns.object! id).name == "Nursery Relic") &&
     (namedPermanent nurturerReturns "Mirkwood Nurturer").status.plusOnePlusOne == 1 &&
     nurturerReturns.pending == .none &&
-    nurturerReturns.currentInterpWait?.isNone &&
+    nurturerReturns.topInterp?.isNone &&
     nurturerReturns.log.any (fun s =>
       mentions s "Nursery Relic is returned to Chandra's hand") &&
     nurturerReturns.log.any (fun s =>
@@ -799,7 +799,7 @@ def nurturerSourceGone : Game :=
   (namedPermanent nurturerDeclines "Nursery Relic").isOnBattlefield &&
     (namedPermanent nurturerDeclines "Mirkwood Nurturer").status.plusOnePlusOne == 0 &&
     nurturerDeclines.pending == .none &&
-    nurturerDeclines.currentInterpWait?.isNone &&
+    nurturerDeclines.topInterp?.isNone &&
     !(nurturerDeclines.log.any (fun s => mentions s "is returned")) &&
     !(nurturerDeclines.log.any (fun s => mentions s "gets a +1/+1 counter")) &&
     !(nurturerDeclines.log.any (fun s => mentions s "The target is no longer legal"))
@@ -807,7 +807,7 @@ def nurturerSourceGone : Game :=
   (namedPermanent nurturerIllegal "Foe Relic").isOnBattlefield &&
     (namedPermanent nurturerIllegal "Mirkwood Nurturer").status.plusOnePlusOne == 0 &&
     nurturerIllegal.pending == .none &&
-    nurturerIllegal.currentInterpWait?.isNone &&
+    nurturerIllegal.topInterp?.isNone &&
     nurturerIllegal.log.any (fun s => mentions s "The target is no longer legal") &&
     !(nurturerIllegal.log.any (fun s => mentions s "is returned")) &&
     !(nurturerIllegal.log.any (fun s => mentions s "gets a +1/+1 counter"))
@@ -816,7 +816,7 @@ def nurturerSourceGone : Game :=
     (nurturerSourceGone.player ⟨0⟩).hand.any (fun id =>
       (nurturerSourceGone.object! id).name == "Nursery Relic") &&
     nurturerSourceGone.pending == .none &&
-    nurturerSourceGone.currentInterpWait?.isNone &&
+    nurturerSourceGone.topInterp?.isNone &&
     nurturerSourceGone.log.any (fun s =>
       mentions s "Nursery Relic is returned to Chandra's hand") &&
     !(nurturerSourceGone.log.any (fun s => mentions s "gets a +1/+1 counter"))
@@ -1288,7 +1288,7 @@ def unlessPaysDestroyAsked : Game :=
 #guard
   match unlessPaysDestroyAsked.pending with
   | .payOrLetCounter p 2 _ =>
-    p == ⟨1⟩ && unlessPaysDestroyAsked.currentInterpWait?.isSome
+    p == ⟨1⟩ && unlessPaysDestroyAsked.topInterp?.isSome
   | _ => false
 
 def unlessPaysDestroyDeclined : Game :=
@@ -1298,7 +1298,7 @@ def unlessPaysDestroyDeclined : Game :=
 
 #guard unlessPaysDestroyDeclined.objects.any (fun o =>
   o.name == "Gray Ogre" && o.zone == .graveyard ⟨1⟩)
-#guard unlessPaysDestroyDeclined.currentInterpWait?.isNone
+#guard unlessPaysDestroyDeclined.topInterp?.isNone
 
 def unlessPaysDestroyPaid : Game :=
   let g := withRedMana unlessPaysDestroyAsked ⟨1⟩ 2
@@ -1320,14 +1320,14 @@ def ownerLibraryChoice : Game :=
   match ownerLibraryChoice.pending with
   | .chooseLibraryPlacement p id =>
     p == ⟨1⟩ && id == some (namedPermanent ownerLibraryChoice "Grizzly Bears").id &&
-      ownerLibraryChoice.currentInterpWait?.isSome
+      ownerLibraryChoice.topInterp?.isSome
   | _ => false
 
 def ownerLibraryTop : Game :=
   mustApply ownerLibraryChoice ⟨1⟩ .chooseTop
 
 #guard
-  ownerLibraryTop.currentInterpWait?.isNone &&
+  ownerLibraryTop.topInterp?.isNone &&
     ((ownerLibraryTop.player ⟨1⟩).library.back?.map fun id =>
       (ownerLibraryTop.object! id).name) == some "Grizzly Bears" &&
     !ownerLibraryTop.battlefield.any (fun o => o.name == "Grizzly Bears")
@@ -1381,7 +1381,7 @@ def mayGainLifeAsked : Game :=
 #guard
   match mayGainLifeAsked.pending with
   | .mayResolve p =>
-    p == ⟨0⟩ && mayGainLifeAsked.currentInterpWait?.isSome &&
+    p == ⟨0⟩ && mayGainLifeAsked.topInterp?.isSome &&
       mayGainLifeAsked.actor == some ⟨0⟩
   | _ => false
 #guard
@@ -1401,7 +1401,7 @@ def mayGainLifeDeclined : Game :=
 #guard
   (mayGainLifeDeclined.player ⟨0⟩).life == (afterDraw.player ⟨0⟩).life &&
     mayGainLifeDeclined.pending == .none &&
-    mayGainLifeDeclined.currentInterpWait?.isNone
+    mayGainLifeDeclined.topInterp?.isNone
 
 def mayGainLifeAccepted : Game :=
   mustApply mayGainLifeAsked ⟨0⟩ .accept
@@ -1409,7 +1409,7 @@ def mayGainLifeAccepted : Game :=
 #guard
   (mayGainLifeAccepted.player ⟨0⟩).life == (afterDraw.player ⟨0⟩).life + (3 : Int) &&
     mayGainLifeAccepted.pending == .none &&
-    mayGainLifeAccepted.currentInterpWait?.isNone
+    mayGainLifeAccepted.topInterp?.isNone
 
 #guard
   match mayGainLifeAsked.apply ⟨1⟩ .accept with
@@ -1516,7 +1516,7 @@ def spellOrAsked : Game :=
 #guard
   match spellOrAsked.pending with
   | .chooseTriggerOr p =>
-    p == ⟨0⟩ && spellOrAsked.currentInterpWait?.isSome
+    p == ⟨0⟩ && spellOrAsked.topInterp?.isSome
   | _ => false
 
 def spellOrDrew : Game :=
@@ -1525,7 +1525,7 @@ def spellOrDrew : Game :=
 #guard
   (spellOrDrew.player ⟨0⟩).hand.size == (afterDraw.player ⟨0⟩).hand.size + 1 &&
     (spellOrDrew.player ⟨0⟩).life == (afterDraw.player ⟨0⟩).life &&
-    spellOrDrew.currentInterpWait?.isNone
+    spellOrDrew.topInterp?.isNone
 
 def spellOrGained : Game :=
   mustApply spellOrAsked ⟨0⟩ (.chooseMode 1)
@@ -1539,7 +1539,7 @@ def spellOrScried : Game :=
 
 #guard
   match spellOrScried.pending with
-  | .scry p 1 _ => p == ⟨0⟩ && spellOrScried.currentInterpWait?.isNone
+  | .scry p 1 _ => p == ⟨0⟩ && spellOrScried.topInterp?.isNone
   | _ => false
 
 #guard
@@ -1547,7 +1547,7 @@ def spellOrScried : Game :=
   let g := afterDraw.applyEffect ⟨0⟩
     (Effect.mkSpell .none
       (.chooseModes { modes := #[Effect.draw 1], chooseAtResolution := true })) #[]
-  (g.player ⟨0⟩).hand.size == before + 1 && g.pending == .none && g.currentInterpWait?.isNone
+  (g.player ⟨0⟩).hand.size == before + 1 && g.pending == .none && g.topInterp?.isNone
 
 #guard uneasyPartings.spellEffect == some Effect.putOnTopOrBottom
 

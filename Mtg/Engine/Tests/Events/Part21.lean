@@ -7,12 +7,10 @@ open Mtg.Engine.Catalog
 open Mtg.Engine.Game
 open Mtg.Engine.Tests
 
-/-! ### Phase 55 Item 1: `.seq` priority & deferral-tail probe parity, `finishAndGrantPriority`
-post-drain `pendingPriority`, `afterWardResolved` / `classifyAfterWardResolvedFuel`,
-runtime continuation-ordering fixes (`becomeCast`, `completeTurnFaceUp`, `wrapOuter`,
-`PriorityActions.finishProposedSpell`, `Decisions.putCardsOnBottom`), `drainProbePausedStep`
-`.chooseLegend` preservation, `.receivePriority` / `receivePriorityOutcome`, mana-ability &
-`probeRestorePendingCore` & `stepCanReverseProposal` leaves, and concede `.chooseReplacement` draining -/
+/-! ### Phase 55 Item 1: Task-stack priority & deferral-tail parity, `finishAndGrantPriority`
+post-drain priority preservation, `afterWard`, runtime continuation ordering (`becomeCast`,
+`completeTurnFaceUp`, `Decisions.putCardsOnBottom`), SBA `.chooseLegend` preservation,
+`.receivePriority`, mana-ability / `restorePending` leaves, and concede SBA handling -/
 section Phase55Item1EventAlignment
 
 #guard
@@ -33,111 +31,148 @@ section Phase55Item1EventAlignment
   let ridA : ReplacementId := { kind := .replaceDraw, player := some p0 }
   let ridB : ReplacementId := { kind := .replaceDraw, player := some p1 }
 
-  -- 1a(i). Pure post-log tails transparent to `endsWithPriorityGrant` / `endsWithFinishResolutionChoice` /
-  --        `endsWithNonProposalPriorityGrant`, plus `.seq` pre-`b` check and newly opened `.chooseReplacement` probing:
-  let logTail1 : PendingReplacement := .logMessage "tail"
-  let logTail2 : PendingReplacement := .finishPostStep (.logDiscardedCount p0 0)
-  let seqRecvLog : PendingReplacement := .seq (.receivePriority p2) logTail1
-  let seqFrcLog : PendingReplacement := .seq .finishResolutionChoice logTail2
+  -- 1a(i). Pure post-log work frames alongside `.driver (.receivePriority p2 .full)` / `.driver .finishResolution`,
+  --        plus newly opened `.chooseReplacement` pausing cleanly above `.driver (.receivePriority p2 .full)`:
+  let logTail1 : WorkStep := .logMessage "tail"
+  let logTail2 : WorkStep := .finishPostStep (.logDiscardedCount p0 0)
+  let gSeqRecvLogRun :=
+    (g4.changes #[
+      .pushTask (.work logTail1),
+      .pushTask (.driver (.receivePriority p2 .full))
+    ]).runUntilIdleOrPrompt 0
+  let gSeqFrcLogRun :=
+    (g4.changes #[
+      .pushContinuationFrame {},
+      .pushTask (.work logTail2),
+      .pushTask (.driver (.receivePriority p2 .full)),
+      .pushTask (.driver .finishResolution)
+    ]).runUntilIdleOrPrompt 0
   let seqEventHelpersOk :=
-    seqRecvLog.endsWithPriorityGrant false &&
-    seqRecvLog.endsWithNonProposalPriorityGrant &&
-    seqFrcLog.endsWithFinishResolutionChoice &&
-    seqFrcLog.endsWithPriorityGrant false &&
-    g4.continuationGrantsPriority false seqRecvLog &&
-    g4.priorityRecipientOfContinuation? false seqRecvLog == some p2 &&
-    g4.firstPriorityGrantRecipient? false seqRecvLog == some (some p2)
+    gSeqRecvLogRun.pending == .none &&
+    gSeqRecvLogRun.priority == p2 &&
+    gSeqRecvLogRun.tasks.isEmpty &&
+    gSeqRecvLogRun.log.back? == some "tail" &&
+    gSeqFrcLogRun.pending == .none &&
+    gSeqFrcLogRun.priority == p2 &&
+    gSeqFrcLogRun.tasks.isEmpty
 
-  -- Newly opened `.chooseReplacement` inside `.seq a b` probes `resA.game.chainPendingReplacement b`:
+  -- Newly opened `.chooseReplacement` inside `[.driver (.receivePriority p2 .full), .work moveDieWork]`
+  -- pauses cleanly on `.chooseReplacement p0` and grants priority to `p2` once resolved:
   let headWolfDef : CardDef := {
     bear with name := "P55i1 HeadWolf", staticAbilities := #[.exileOppDeathCreateWolf]
   }
   let gRepSeq0 := addPermanent (addPermanent g4 bear p0 p0) headWolfDef p1 p1
   let repBearId := (gRepSeq0.permanentsOf p0)[0]!.id
   let gRepSeq1 := gRepSeq0.recordPutCounters repBearId .finality 1 (some p0) (cause := some testCause)
-  let moveDieCont : PendingReplacement :=
+  let moveDieWork : WorkStep :=
     .move repBearId (.graveyard p0) none (some .destroy) none false false false none false false false #[] (some .bottom) 0 true none none none none true none #[] (some testCause)
-  let seqOpenRep := PendingReplacement.seq moveDieCont (.receivePriority p2)
+  let gRepSeqPaused :=
+    (gRepSeq1.changes #[
+      .pushTask (.driver (.receivePriority p2 .full)),
+      .pushTask (.work moveDieWork)
+    ]).runUntilIdleOrPrompt 0
+  let repChoice0? :=
+    match gRepSeqPaused.pending with
+    | .chooseReplacement _ cs => cs[0]?
+    | _ => none
+  let gRepSeqDone :=
+    match repChoice0? with
+    | some c0 => mustApply gRepSeqPaused p0 (.chooseReplacement c0)
+    | none => gRepSeqPaused
   let seqOpenRepOk :=
-    gRepSeq1.continuationGrantsPriority false seqOpenRep &&
-    gRepSeq1.continuationSettlesControlFlow false seqOpenRep &&
-    gRepSeq1.priorityRecipientOfContinuation? false seqOpenRep == some p2 &&
-    gRepSeq1.firstPriorityGrantRecipient? false seqOpenRep == some (some p2)
+    (match gRepSeqPaused.pending with | .chooseReplacement q cs => q == p0 && cs.size == 2 | _ => false) &&
+    gRepSeqPaused.queuedPriorityRecipient? == some p2 &&
+    gRepSeqDone.pending == .none &&
+    gRepSeqDone.priority == p2 &&
+    gRepSeqDone.tasks.isEmpty
 
-  -- 1a(ii). `.seq` `(followedByFinishChoice, followedByExplicitPriority?)` reversal threading:
+  -- 1a(ii). Proposal reversal via `.resumeProposalCostAfterLeave` unwinds `.proposalScope`
+  --         and restores outer `.driver (.receivePriority p3 .full)` vs `[.driver (.receivePriority p2 .full), .driver .finishResolution]`:
   let sorc1Def : CardDef := {
     name := "P55i1 Sorc1"
     manaCost := ManaCost.ofGeneric 1
     types := #[.sorcery]
     spellAbility := some { effect := Effect.gainLife 2 }
   }
-  let gRevBase0 :=
-    (insertObject (addPermanent (emptyHand g4 p0) forest p0 p0) sorc1Def p0 (.hand p0)).change
-      (.pendingPriority (some p2))
-  let tmpForestId := (gRevBase0.permanentsOf p0)[0]!.id
-  let gRevCast := mustApply gRevBase0 p0 (.cast (gRevBase0.player p0).hand.back!)
-  let (gRevNoLand, _) := gRevCast.move tmpForestId .exile none (cause := some testCause)
-  let gRevProp := gRevNoLand.change (.pending .none)
-  let revCostLeaf : PendingReplacement :=
+  let revCostWork : WorkStep :=
     .finishPostStep (.resumeProposalCostAfterLeave p0 (.discardForAdditionalCost p0))
-  let seqRevExplicitP3 : PendingReplacement := .seq revCostLeaf (.receivePriority p3)
-  let seqRevFinishChoice : PendingReplacement := .seq revCostLeaf .finishResolutionChoice
-  let gSeqRevP3Run := gRevProp.resumePendingReplacement seqRevExplicitP3
-  let gSeqRevFcRun := gRevProp.resumePendingReplacement seqRevFinishChoice
+  let gRevBaseP3 :=
+    (insertObject (addPermanent (emptyHand g4 p0) forest p0 p0) sorc1Def p0 (.hand p0)).pushTask
+      (.driver (.receivePriority p3 .full))
+  let tmpForestP3Id := (gRevBaseP3.permanentsOf p0)[0]!.id
+  let gRevCastP3 := mustApply gRevBaseP3 p0 (.cast (gRevBaseP3.player p0).hand.back!)
+  let (gRevNoLandP3, _) := gRevCastP3.move tmpForestP3Id .exile none (cause := some testCause)
+  let gSeqRevP3Run :=
+    ((gRevNoLandP3.change (.pending .none)).pushTask (.work revCostWork)).runUntilIdleOrPrompt 0
+
+  let gRevBaseFc :=
+    (insertObject (addPermanent (emptyHand g4 p0) forest p0 p0) sorc1Def p0 (.hand p0)).changes #[
+      .pushContinuationFrame {},
+      .pushTask (.driver (.receivePriority p2 .full)),
+      .pushTask (.driver .finishResolution)
+    ]
+  let tmpForestFcId := (gRevBaseFc.permanentsOf p0)[0]!.id
+  let gRevCastFc := mustApply gRevBaseFc p0 (.cast (gRevBaseFc.player p0).hand.back!)
+  let (gRevNoLandFc, _) := gRevCastFc.move tmpForestFcId .exile none (cause := some testCause)
+  let gSeqRevFcRun :=
+    ((gRevNoLandFc.change (.pending .none)).pushTask (.work revCostWork)).runUntilIdleOrPrompt 0
   let seqReversalThreadingOk :=
-    gRevProp.continuationGrantsPriority false seqRevExplicitP3 &&
-    gRevProp.priorityRecipientOfContinuation? false seqRevExplicitP3 == some p3 &&
-    gRevProp.firstPriorityGrantRecipient? false seqRevExplicitP3 == some (some p3) &&
+    gSeqRevP3Run.pending == .none &&
+    gSeqRevP3Run.proposedSpell.isNone &&
+    !gSeqRevP3Run.hasProposalScope &&
     gSeqRevP3Run.priority == p3 &&
-    gRevProp.continuationGrantsPriority false seqRevFinishChoice &&
-    gRevProp.firstPriorityGrantRecipient? false seqRevFinishChoice == some none &&
+    gSeqRevFcRun.pending == .none &&
+    gSeqRevFcRun.proposedSpell.isNone &&
+    !gSeqRevFcRun.hasProposalScope &&
     gSeqRevFcRun.priority == p2
 
-  -- 1a(iii). `finishAndGrantPriority` post-drain `pendingPriority` preservation:
-  -- Draining `.finishPostCast p1 true false false` opens `.chooseLegend p0` while `Entering.receivePriority p1`
-  -- sets `pendingPriority := some p1`; `finishAndGrantPriority p2` must NOT overwrite `pendingPriority` with `p2`!
+  -- 1a(iii). `finishAndGrantPriority` post-drain priority preservation:
+  -- Draining `.work (.finishPostCast p1 true)` opens `.chooseLegend p0` while queueing `.driver (.receivePriority p1 .afterSba)`;
+  -- calling `finishAndGrantPriority p2` afterwards must NOT overwrite `p1` with `p2`!
   let gPostDrainPrio0 :=
     (addPermanent (addPermanent g4 legBearDef p0 p0) legBearDef p0 p0).changes #[
       .pushContinuationFrame {},
-      .pendingReplacement (some (.finishPostCast p1 true false false))
+      .pushTask (.work (.finishPostCast p1 true))
     ]
-  let gPostDrainPrio1 := gPostDrainPrio0.finishAndGrantPriority p2
+  let gPostDrainPrioPaused := gPostDrainPrio0.runUntilIdleOrPrompt 0
+  let gPostDrainPrio1 := gPostDrainPrioPaused.finishAndGrantPriority p2
   let postDrainPrioOk :=
     (match gPostDrainPrio1.pending with | .chooseLegend q _ _ => q == p0 | _ => false) &&
-    gPostDrainPrio1.pendingPriority == some p1
+    gPostDrainPrio1.queuedPriorityRecipient? == some p1
 
-  -- 1a(iv). `Decisions.putCardsOnBottom` preserves `pendingPriority` / drains `outerPendingReplacements`
-  --         when `mulliganToBottom` is empty on the `currentInterpWait?.isNone` arm:
+  -- 1a(iv). `Decisions.putCardsOnBottom` drains outer `.driver (.receivePriority p3 .full)`
+  --         when `mulliganToBottom` is empty:
   let gBot0 :=
     (insertObject (emptyHand g4 p0) bear p0 (.hand p0)).changes #[
       .pending (.putOnBottom p0 1),
-      .pendingPriority (some p2),
       .pushContinuationFrame {},
-      .pushOuterPendingReplacement (.receivePriority p3)
+      .pushTask (.driver (.receivePriority p3 .full))
     ]
   let botCardId := (gBot0.player p0).hand[0]!
   let gBot1 := mustApply gBot0 p0 (.putOnBottom #[botCardId])
   let putBottomOk :=
     gBot1.pending == .none &&
-    gBot1.priority == p3
+    gBot1.priority == p3 &&
+    gBot1.tasks.isEmpty
 
-  -- 1b(i). `drainProbePausedStep` preserves fresh `.chooseLegend` prompts (does not auto-resolve them):
+  -- 1b(i). `.sbaFixpoint` processes pending player loss and preserves fresh `.chooseLegend` prompt:
   let gLegSba0 :=
     (addPermanent (addPermanent g4 legBearDef p0 p0) legBearDef p0 p0).record
       (GameEvent.playerLost g4.turnNumber p2 .lifeZeroOrLess)
-  let leaveWithFreshLeg : PendingReplacement := .leavePlayersWhoLost none false #[] none
+  let gLegSbaRun := (gLegSba0.pushTask (.sbaFixpoint {})).runUntilIdleOrPrompt 0
   let freshLegendPreservedOk :=
-    !gLegSba0.continuationGrantsPriority false leaveWithFreshLeg &&
-    gLegSba0.continuationSettlesControlFlow false leaveWithFreshLeg
+    (gLegSbaRun.player p2).leftTheGame &&
+    (match gLegSbaRun.pending with | .chooseLegend q nm ids => q == p0 && nm == legBearDef.name && ids.size == 2 | _ => false)
 
-  -- 1b(ii). `.receivePriority p1` routed through `classifyFinishAndGrantPriority` when outer holds `.receivePriority p2`,
-  --         and `receivePriorityOutcome` maps implicit `some none` to `some p1` when `!hadEntryPending`:
+  -- 1b(ii). Outer `.driver (.receivePriority p2 .full)` wins after inner `.receivePriority p1`,
+  --         and `receivePriority p1` reopens deferred `pendingMayCastFromExile` before granting priority:
   let gRecvOuter0 :=
     g4.changes #[
       .pushContinuationFrame {},
-      .pushOuterPendingReplacement (.receivePriority p2)
+      .pushTask (.driver (.receivePriority p2 .full)),
+      .pushTask (.driver (.receivePriority p1 .full))
     ]
-  let gRecvOuterRun := gRecvOuter0.resumePendingReplacement (.receivePriority p1)
+  let gRecvOuterRun := gRecvOuter0.runUntilIdleOrPrompt 0
   let gRecvNoEntryEx0 := insertObject g4 zeroInstDef p0 .exile
   let exCardId := (gRecvNoEntryEx0.objects.filter (·.zone == .exile)).back!.id
   let gRecvImplicitNoEntry :=
@@ -145,52 +180,76 @@ section Phase55Item1EventAlignment
       .pushContinuationFrame {},
       .pendingMayCastFromExile (some (p0, #[exCardId], 1))
     ]
+  let gRecvImplicitRun := gRecvImplicitNoEntry.receivePriority p1
   let receivePriorityParityOk :=
-    gRecvOuter0.priorityRecipientOfContinuation? false (.receivePriority p1) == some p2 &&
+    gRecvOuterRun.pending == .none &&
     gRecvOuterRun.priority == p2 &&
-    !gRecvImplicitNoEntry.continuationGrantsPriority false (.receivePriority p1) &&
-    gRecvImplicitNoEntry.continuationSettlesControlFlow false (.receivePriority p1)
+    gRecvOuterRun.tasks.isEmpty &&
+    gRecvImplicitRun.pending == .resolutionChoice p0 (.mayCastUpToFromExile #[exCardId] 1) &&
+    gRecvImplicitRun.queuedPriorityRecipient? == some p1
 
-  -- 1b(iii). Mana-ability `.dealDamageToPlayer` / `.runModalManaEffect` / `.endProposalAction` probes:
+  -- 1b(iii). Mana-ability `.runModalManaEffect` (opens prompt), `.dealDamageToPlayer`, and `.endProposalAction`:
   let gModalMana0 := addPermanent g4 bear p0 p0
   let modalSrcId := (gModalMana0.permanentsOf p0)[0]!.id
   let modalPromptEff : Effect := {
     body := .optional .you none (Effect.gainLife 1).body .noop
   }
-  let modalManaCont : PendingReplacement := .runModalManaEffect p0 modalSrcId modalPromptEff
-  let painDmgCont : PendingReplacement := .dealDamageToPlayer p1 2 none false (some testCause)
+  let gModalManaRun :=
+    (gModalMana0.changes #[
+      .pushTask (.driver (.receivePriority p2 .full)),
+      .pushTask (.work (.runModalManaEffect p0 modalSrcId modalPromptEff))
+    ]).runUntilIdleOrPrompt 0
+  let gPainDmgRun :=
+    ((g4.change (.priority p3)).pushTask (.work (.dealDamageToPlayer p1 2 none false (some testCause)))).runUntilIdleOrPrompt 0
+  let gEndPropActRun :=
+    ((g4.change (.priority p3)).pushTask (.work (.endProposalAction false))).runUntilIdleOrPrompt 0
   let manaProbesOk :=
-    gModalMana0.continuationSettlesControlFlow false modalManaCont &&
-    !gModalMana0.continuationGrantsPriority false modalManaCont &&
-    !g4.continuationSettlesControlFlow false painDmgCont &&
-    !g4.continuationSettlesControlFlow false (.endProposalAction false)
+    gModalManaRun.pending == .mayResolve p0 &&
+    gModalManaRun.queuedPriorityRecipient? == some p2 &&
+    gPainDmgRun.pending == .none &&
+    gPainDmgRun.tasks.isEmpty &&
+    gPainDmgRun.priority == p3 &&
+    (gPainDmgRun.player p1).life == (g4.player p1).life - 2 &&
+    gEndPropActRun.pending == .none &&
+    gEndPropActRun.tasks.isEmpty &&
+    gEndPropActRun.priority == p3
 
-  -- 1b(iv). `probeRestorePendingCore` `.tricksterLibrary` runs `conniveTricksterTarget` (opens discard prompt -> settles):
+  -- 1b(iv). `WorkStep.restorePending` `.tricksterLibrary` runs `conniveTricksterTarget` (opens discard prompt):
   let gTrick0 := mustApply (addPermanent (insertObject g4 bear p0 (.library p0)) bear p0 p0) p2 .concede
   let trickBearId := (gTrick0.permanentsOf p0)[0]!.id
-  let trickRestore : PendingReplacement :=
-    .restorePending (.resolutionChoice p2 (.tricksterLibrary p0 trickBearId (some trickBearId))) false
-  let gTrickRun := gTrick0.resumePendingReplacement trickRestore
+  let trickRestoreWork : WorkStep :=
+    .restorePending (.resolutionChoice p2 (.tricksterLibrary p0 trickBearId (some trickBearId)))
+  let gTrickRun :=
+    (gTrick0.changes #[
+      .pushTask (.driver (.receivePriority p1 .full)),
+      .pushTask (.work trickRestoreWork)
+    ]).runUntilIdleOrPrompt 0
   let trickProbeOk :=
-    gTrick0.continuationSettlesControlFlow false trickRestore &&
-    !gTrick0.continuationGrantsPriority false trickRestore &&
-    gTrickRun.pending != .none
+    gTrickRun.pending != .none &&
+    gTrickRun.queuedPriorityRecipient? == some p1
 
-  -- 1b(v). Concede classifiers drain `.chooseReplacement` (finding priority grant) while stopping on `.chooseLegend`:
+  -- 1b(v). Concede tail pauses on `.chooseLegend` and grants `savedPriority` once resolved:
   let gConcedeLeg0 := addPermanent (addPermanent g4 legBearDef p0 p0) legBearDef p0 p0
-  let fcRunSba : PendingReplacement := .finishConcede false (some p1) none none false #[] none
+  let gConcedeLegRun := gConcedeLeg0.runConcedeTail { savedPriority := some p1 }
+  let legKeepId := (gConcedeLeg0.permanentsOf p0)[0]!.id
+  let gConcedeLegDone := mustApply gConcedeLegRun p0 (.keepLegend legKeepId)
   let concedeLegendStopsOk :=
-    !gConcedeLeg0.continuationGrantsPriority false fcRunSba &&
-    gConcedeLeg0.continuationSettlesControlFlow false fcRunSba
+    (match gConcedeLegRun.pending with | .chooseLegend q nm ids => q == p0 && nm == legBearDef.name && ids.size == 2 | _ => false) &&
+    gConcedeLegRun.hasControlOwner &&
+    gConcedeLegDone.pending == .none &&
+    gConcedeLegDone.priority == p1
 
-  -- 1b(vi). `finishPostCastOutcome` returns `.noGrant` on non-settling `.chooseReplacement` when `!grantPriority`:
+  -- 1b(vi). `finishPostCast` with `grantPriority := false` on `.chooseReplacement` does not queue a priority grant:
   let gRepNonSettle :=
     g4.changes #[
       .pushContinuationFrame {},
       .pending (.chooseReplacement p0 #[ridA, ridB])
     ]
+  let gRepNonSettleRun := gRepNonSettle.finishPostCast p0 (grantPriority := false)
   let postCastNonSettleOk :=
-    !gRepNonSettle.continuationSettlesControlFlow false (.finishPostCast p0 false true false)
+    gRepNonSettleRun.pending == .chooseReplacement p0 #[ridA, ridB] &&
+    !gRepNonSettleRun.hasControlOwner &&
+    gRepNonSettleRun.tasks.isEmpty
 
   mustHold "1a_seqEventHelpers" seqEventHelpersOk &&
   mustHold "1a_seqOpenRep" seqOpenRepOk &&
@@ -204,12 +263,17 @@ section Phase55Item1EventAlignment
   mustHold "1b_concedeLegendStops" concedeLegendStopsOk &&
   mustHold "1b_postCastNonSettle" postCastNonSettleOk &&
   mustHold "1.replay"
-    (replayOk #[gSeqRevP3Run, gSeqRevFcRun, gPostDrainPrio1, gBot1, gRecvOuterRun, gTrickRun])
+    (replayOk #[
+      gSeqRecvLogRun, gSeqFrcLogRun, gRepSeqPaused, gRepSeqDone,
+      gSeqRevP3Run, gSeqRevFcRun, gPostDrainPrio1, gBot1,
+      gLegSbaRun, gRecvOuterRun, gRecvImplicitRun,
+      gModalManaRun, gPainDmgRun, gEndPropActRun,
+      gTrickRun, gConcedeLegRun, gConcedeLegDone, gRepNonSettleRun ])
 
 end Phase55Item1EventAlignment
 
 /-! ### Phase 55 Item 2: `hasPlayFromExileLoggedInSlice` multi-group & `startIdx`-scoped
-`loggedInSlice`, `finishConcedePriority` SBA-loser `.playFromExile` logs,
+`loggedInSlice`, `Concede.stepConcedeTail` SBA-loser `.playFromExile` logs,
 `emitExpiredPlayFromExileLogs` pre-priority-grant ordering, `runEndControlExileLoop` `priorCont?`
 ordering, multi-move / SBA / turn `deferPlayFromExileLogs` threading, and `.control`-expiry
 reconciliation in `restoreControlUntilSourceLeaves` / `expireWhileSourceEffects` / `expireEffectById` -/
@@ -277,7 +341,7 @@ section Phase55Item2EventAlignment
   let gEmitPaused :=
     (gEmitPerm.changes #[
       .pushContinuationFrame {},
-      .pendingReplacement (some (.receivePriority p1)),
+      .pushTask (.driver (.receivePriority p1 .full)),
       .pending (.chooseReplacement p0 #[])
     ]).expireEffectById emitEid2 (cause := some testCause)
   let gEmitDeferred := gEmitPaused.flushPendingPfeCheck (keepStillPlayable := true)
@@ -289,7 +353,7 @@ section Phase55Item2EventAlignment
     countBearExpLogs gEmitCleared == 1 &&
     gEmitCleared.pendingPfeCheck.isEmpty
 
-  -- 2a(iii). `Decisions.finishConcedePriority` emits `.playFromExile` expiry log for SBA-losing player:
+  -- 2a(iii). `Concede.stepConcedeTail` emits `.playFromExile` expiry log for SBA-losing player:
   let gConSba0 := insertObject (addPermanent g4 bear p2 p2) bear p0 .exile
   let conSbaSrcId := (gConSba0.permanentsOf p2)[0]!.id
   let conSbaExId := (gConSba0.objects.filter (·.zone == .exile)).back!.id

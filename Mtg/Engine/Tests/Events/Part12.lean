@@ -20,24 +20,24 @@ section Phase46Item1EventAlignment
       (.addPlayer { id := p3, name := "Jace" })
   let legBearDef : CardDef := { bear with name := "P46i1 LegBear", supertypes := #[.legendary] }
 
-  -- 1a(i)-(ii). `StateBasedActions.chainOrMergeLeave` splits `.seq` at the first `.leavePlayersWhoLost`
-  --             or `.checkSBA` leaf and folds any right-hand sibling `tail` between `O_0` and `O_caller`
-  --             (`O_0 >> tail >> O_caller`) before restoring `saved?`:
+  -- 1a(i)-(ii). `StateBasedActions.checkSBACountedWithLeaves` on a paused `.chooseLegend`
+  --             pushes an idempotent `.sbaFixpoint` on `g.tasks` above lower queued `.work`
+  --             frames, restores `savedIn` at fixpoint before lower work runs, and drains
+  --             lower `.work` frames in LIFO order (`100 >> 10 >> 1`) once the prompt resolves:
   let gLegBase := addPermanent (addPermanent g4 legBearDef p0 p0) legBearDef p0 p0
   let legIds := ((gLegBase.permanentsOf p0).filter (·.name == legBearDef.name)).map (·.id)
   let gOrdLeave0 :=
     gLegBase.changes #[
       .pushContinuationFrame {},
-      .pushOuterPendingReplacement (.gainLife p0 100 (some testCause)),
-      .pushOuterPendingReplacement (.gainLife p0 1 (some testCause)),
-      .pendingReplacement
-        (some (.seq (.leavePlayersWhoLost none true #[p2] none)
-                    (.gainLife p0 10 (some testCause)))),
+      .pushTask (.work (.gainLife p0 1 (some testCause))),
+      .pushTask (.work (.gainLife p0 10 (some testCause))),
+      .pushTask (.work (.gainLife p0 100 (some testCause))),
+      .pushTask (.sbaFixpoint { departed := #[p2] }),
       .pending (.chooseLegend p0 legBearDef.name legIds) ]
   let preOrdLeaveIdx := gOrdLeave0.events.size
   let (gOrdLeaveMerged, _, _) :=
     (gOrdLeave0.record (GameEvent.playerLost gOrdLeave0.turnNumber p2 .lifeZeroOrLess)).checkSBACountedWithLeaves
-      (savedIn := some (.mayPayGeneric p0 3)) (popOuterIn := true) (departedIn := #[p3])
+      (savedIn := some (.mayPayGeneric p0 3)) (departedIn := #[p3])
   let gOrdLeaveAtPrompt := mustApply gOrdLeaveMerged p0 (.keepLegend legIds[0]!)
   let gOrdLeaveDone := mustApply gOrdLeaveAtPrompt p0 .decline
   let ordLeaveSlice := gOrdLeaveDone.events.extract preOrdLeaveIdx gOrdLeaveDone.events.size
@@ -54,13 +54,14 @@ section Phase46Item1EventAlignment
   let gOrdSba0 :=
     gLegBase.changes #[
       .pushContinuationFrame {},
-      .pushOuterPendingReplacement (.gainLife p0 1 (some testCause)),
-      .pendingReplacement (some (.seq .checkSBA (.gainLife p0 10 (some testCause)))),
+      .pushTask (.work (.gainLife p0 1 (some testCause))),
+      .pushTask (.work (.gainLife p0 10 (some testCause))),
+      .pushTask (.sbaFixpoint {}),
       .pending (.chooseLegend p0 legBearDef.name legIds) ]
   let preOrdSbaIdx := gOrdSba0.events.size
   let (gOrdSbaMerged, _, _) :=
     (gOrdSba0.record (GameEvent.playerLost gOrdSba0.turnNumber p2 .lifeZeroOrLess)).checkSBACountedWithLeaves
-      (savedIn := some (.mayPayGeneric p0 4)) (popOuterIn := true) (departedIn := #[p2])
+      (savedIn := some (.mayPayGeneric p0 4)) (departedIn := #[p2])
   let gOrdSbaAtPrompt := mustApply gOrdSbaMerged p0 (.keepLegend legIds[0]!)
   let gOrdSbaDone := mustApply gOrdSbaAtPrompt p0 .decline
   let ordSbaSlice := gOrdSbaDone.events.extract preOrdSbaIdx gOrdSbaDone.events.size
@@ -107,12 +108,14 @@ section Phase46Item1EventAlignment
   let item1aOk :=
     mustHold "1a_leaveSeqOrder"
       (gOrdLeaveAtPrompt.pending == .mayPayGeneric p0 3 &&
+       (gOrdLeaveAtPrompt.player p2).leftTheGame &&
        (gOrdLeaveAtPrompt.player p0).life == 20 &&
        leaveOrderOk &&
        (gOrdLeaveDone.player p0).life == 131 &&
        gOrdLeaveDone.pending == .none) &&
     mustHold "1a_sbaSeqOrder"
       (gOrdSbaAtPrompt.pending == .mayPayGeneric p0 4 &&
+       (gOrdSbaAtPrompt.player p2).leftTheGame &&
        (gOrdSbaAtPrompt.player p0).life == 20 &&
        sbaOrderOk &&
        (gOrdSbaDone.player p0).life == 31 &&
@@ -128,22 +131,29 @@ section Phase46Item1EventAlignment
        gFreeCpCastDone.pendingFreeCopies.isNone &&
        (gFreeCpCastDone.findObject? cp2Obj.id).isNone)
 
-  -- 1b. `continuationGrantsPriority`, `priorityRecipientOfContinuation?`, `endsWithPriorityGrant`,
-  --     `endsWithNonProposalPriorityGrant`, and `nextQueuedPending`:
+  -- 1b. Direct trampoline runtime tests for `ControlDriver.concedeTail`, `WorkStep.finishPostCast`,
+  --     `ControlDriver.turnStep` (cleanup/turn/combat), and explicit `ControlDriver` ownership:
   let gP1Gone := mustApply g4 p1 .concede
-  let fcOrdinary : PendingReplacement := .finishConcede true (some p1) none none false #[] none
-  let fcCombatDmg : PendingReplacement := .finishConcede false (some p2) (some true) none false #[] none
+  let fcOrdinary : ConcedeTailState := { wasIdlePriority := true, savedPriority := some p1 }
+  let fcCombatDmg : ConcedeTailState := { savedPriority := some p2, wasAssigningCombatDamage := some true }
   let gWithQueuedCont :=
-    g4.changes #[.pushContinuationFrame {}, .pushOuterPendingReplacement (.gainLife p0 1 (some testCause))]
+    g4.changes #[.pushContinuationFrame {}, .pushTask (.work (.gainLife p0 1 (some testCause)))]
+  let gWithQueuedStep := gWithQueuedCont.stepConcedeTail { savedPriority := some p2 }
+  let gWithQueuedRun := gWithQueuedStep.runUntilIdleOrPrompt 0
   let gAllPassed := g4.change (.consecutivePasses 4)
-  let cplOrdinary : PendingReplacement :=
-    .concedePlayersLoop #[p1] false false true (some p1) none none false #[] none
-  -- End-to-end `finishAndGrantPriority p0` must NOT hijack `.finishConcede`'s explicit `p2` grant:
+  let gAllPassedRun := gAllPassed.runConcedeTail { wasIdlePriority := true }
+  let gAllPassedCombatRun :=
+    (gAllPassed.record (GameEvent.stepBegan gAllPassed.turnNumber .beginningOfCombat p0)).runConcedeTail
+      { wasIdlePriority := true }
+  let cplOrdinary : ConcedeTailState := { remaining := #[p1], wasIdlePriority := true, savedPriority := some p1 }
+  let gFcOrdRun := gP1Gone.runConcedeTail fcOrdinary
+  let gCplOrdRun := g4.runConcedeTail cplOrdinary
+  -- End-to-end `finishAndGrantPriority p0` must NOT hijack `.concedeTail`'s explicit `p2` grant:
   let gFcQueued :=
-    (gP1Gone.changes #[.pushContinuationFrame {}, .pendingReplacement (some fcOrdinary)]).finishAndGrantPriority p0
+    (gP1Gone.changes #[.pushContinuationFrame {}, .pushTask (.driver (.concedeTail fcOrdinary))]).finishAndGrantPriority p0
 
-  -- `.finishPostCast`: `hadOpenContinuation == false` (`some caster`), `hadOpenContinuation == true` (`some activePlayer`),
-  -- and `none` when `pendingFreeCopies` opens `.castCopiesFree`:
+  -- `WorkStep.finishPostCast`: direct cast grants caster (`p1`), enclosing resolution driver preserves `p0`,
+  -- castable `pendingFreeCopies` opens `.castCopiesFree`, and exhausted copies cease to exist (CR 704.5e):
   let gPcWithCastable :=
     gFreeCp0.changes #[
       .pushContinuationFrame {},
@@ -152,20 +162,29 @@ section Phase46Item1EventAlignment
     gFreeCp0.changes #[
       .pushContinuationFrame {},
       .continuation (.pendingFreeCopies (some (p1, #[cp1Obj.id], 0, 0))) ]
+  let gPcDirect := (g4.pushTask (.work (.finishPostCast p1 true))).runUntilIdleOrPrompt 0
+  let gPcInRes :=
+    (g4.changes #[
+      .pushContinuationFrame {},
+      .pushTask (.driver (.receivePriority p0)),
+      .pushTask (.driver .finishResolution),
+      .pushTask (.work (.finishPostCast p1 true)) ]).runUntilIdleOrPrompt 0
+  let gPcCastableRun := (gPcWithCastable.pushTask (.work (.finishPostCast p1 true))).runUntilIdleOrPrompt 0
+  let gPcExhaustedRun := (gPcExhausted.pushTask (.work (.finishPostCast p1 true))).runUntilIdleOrPrompt 0
 
-  -- Step / turn / cleanup continuations:
-  let csntNoBegin : PendingReplacement := .continueStartNextTurn p1 #[] false
-  let csntLiveP1 : PendingReplacement := .continueStartNextTurn p1 #[] true
-  let csntDeadP1 : PendingReplacement := .continueStartNextTurn p1 #[] true
-  let cleanupDiscLeaf : PendingReplacement := .finishPostStep .cleanupStepAfterDiscard
-  let postSbaTrueLeaf : PendingReplacement := .finishPostStep (.postSbaCleanup true)
-  let postSbaFalseLeaf : PendingReplacement := .finishPostStep (.postSbaCleanup false)
+  -- Step / turn / cleanup drivers:
+  let gCsntNoBegin := (g4.change (.priority p3)).runTurnStep (.continueStartNextTurn p1 #[] false)
+  let gCsntLiveP1 := g4.runTurnStep (.continueStartNextTurn p1 #[] true)
+  let gCsntDeadP1 := gP1Gone.runTurnStep (.continueStartNextTurn p1 #[] true)
+  let gCleanupDiscRun := g4.runTurnStep .cleanupAfterDiscard
+  let gPostSbaTrueRun := g4.runTurnStep (.postSbaCleanup true)
+  let gPostSbaFalseRun := g4.runTurnStep (.postSbaCleanup false)
   let gCleanupQueued :=
     (g4.changes #[
       .pushContinuationFrame {},
-      .pendingReplacement (some postSbaFalseLeaf) ]).finishAndGrantPriority p3
+      .pushTask (.driver (.turnStep (.postSbaCleanup false))) ]).finishAndGrantPriority p3
 
-  -- Combat step leaves (`.untap`, `.declareAttackers`, `.declareBlockers`, `.combatDamage`):
+  -- Combat step drivers (`.untap`, `.declareAttackers`, `.declareBlockers`, `.combatDamage`):
   let gAtkReady := addPermanent g4 bear p0 p0
   let atkId := (gAtkReady.permanentsOf p0)[0]!.id
   let gWithAttacker :=
@@ -181,98 +200,121 @@ section Phase46Item1EventAlignment
       (GameEvent.becameBlocked gMultiBlocked0.turnNumber
         (gMultiBlocked0.snapshot (gMultiBlocked0.object! atkId)) p1BlkIds
         (cause := some (.turnBased .declareBlockers)))
+  let gFcCombatMulti := gMultiBlocked.runConcedeTail fcCombatDmg
+  let gFcCombatEmpty := g4.runConcedeTail fcCombatDmg
+  let gUntapRun := (g4.change (.priority p3)).runTurnStep (.beginStepCont .untap)
+  let gDeclAtkRun := g4.runTurnStep (.beginStepBody .declareAttackers)
+  let gDeclBlkEmptyRun := (g4.change (.priority p3)).runTurnStep (.beginStepBody .declareBlockers)
+  let gDeclBlkAtkRun := gWithAttacker.runTurnStep (.beginStepBody .declareBlockers)
+  let gCombatDmgUnblkRun := (gWithAttacker.change (.priority p3)).runTurnStep (.beginStepBody .combatDamage)
+  let gCombatDmgMultiRun := gMultiBlocked.runTurnStep (.beginStepBody .combatDamage)
 
-  let tricksterRestore : PendingReplacement :=
-    .seq (.restorePending (.resolutionChoice p1 (.tricksterLibrary p0 ⟨99999⟩ (some ⟨99998⟩) none)) true)
-      (.gainLife p0 0 none)
+  let tricksterTasks : Array EngineChange := #[
+    .pushTask (.work (.gainLife p0 0 none)),
+    .pushTask (.work (.restorePending (.resolutionChoice p1 (.tricksterLibrary p0 ⟨99999⟩ (some ⟨99998⟩) none)))) ]
   let gFcQueuedViaRestore :=
-    gP1Gone.changes #[
-      .pendingPriority (some p2),
+    gP1Gone.changes (#[
       .pushContinuationFrame {},
-      .pushOuterPendingReplacement (.finishConcede false (some p2) none none false #[] none),
-      .pendingReplacement (some tricksterRestore) ]
+      .pushTask (.driver (.concedeTail { savedPriority := some p2 })) ] ++ tricksterTasks)
   let gFcAfterQueued := gFcQueuedViaRestore.finishAndGrantPriority p0
   let gFcImplicitViaRestore :=
-    gP1Gone.changes #[
-      .pendingPriority (some p2),
+    gP1Gone.changes (#[
       .pushContinuationFrame {},
-      .pushOuterPendingReplacement (.finishConcede false none none none false #[] none),
-      .pendingReplacement (some tricksterRestore) ]
+      .pushTask (.driver (.concedeTail {})) ] ++ tricksterTasks)
   let gFcAfterImplicit := gFcImplicitViaRestore.finishAndGrantPriority p0
   let gPcQueuedViaRestore :=
-    gP1Gone.changes #[
-      .pendingPriority (some p2),
+    gP1Gone.changes (#[
       .pushContinuationFrame {},
-      .pushOuterPendingReplacement (.finishPostCast p3 true false false),
-      .pendingReplacement (some tricksterRestore) ]
+      .pushTask (.driver (.receivePriority p3)),
+      .pushTask (.work (.finishPostCast p3 true)) ] ++ tricksterTasks)
   let prePcAfterLen := gPcQueuedViaRestore.events.size
   let gPcAfterQueued := gPcQueuedViaRestore.finishAndGrantPriority p0
   let noPcOverwriteToP0 :=
     !(gPcAfterQueued.events.extract prePcAfterLen gPcAfterQueued.events.size).any fun ev =>
-      ev.change == .engine (.pendingPriority (some p0))
+      ev.change == .engine (.insertTask 0 (.driver (.receivePriority p0))) ||
+        ev.change == .engine (.pushTask (.driver (.receivePriority p0)))
 
   let item1bOk :=
     mustHold "1b_finishConcede"
-      (gP1Gone.priorityRecipientOfContinuation? false fcOrdinary == some p2 &&
-       gP1Gone.priorityRecipientOfContinuation? true fcOrdinary == some p2 &&
+      (gFcOrdRun.pending == .none &&
+       gFcOrdRun.priority == p2 &&
        gFcQueued.priority == p2 &&
-       !gFcQueuedViaRestore.hasImplicitPriorityContinuation &&
+       gFcQueued.pending == .none &&
+       gFcQueuedViaRestore.hasControlOwner &&
        gFcAfterQueued.priority == p2 &&
-       gFcImplicitViaRestore.hasImplicitPriorityContinuation &&
+       gFcImplicitViaRestore.hasControlOwner &&
+       gFcImplicitViaRestore.queuedPriorityRecipient?.isNone &&
        gFcAfterImplicit.priority == p0 &&
-       gMultiBlocked.priorityRecipientOfContinuation? false fcCombatDmg == none &&
-       g4.priorityRecipientOfContinuation? false fcCombatDmg == some p0 &&
-       gWithQueuedCont.priorityRecipientOfContinuation? false (.finishConcede false (some p2) none none false #[] none) == none &&
-       gAllPassed.priorityRecipientOfContinuation? false (.finishConcede true none none none false #[] none) == some p0 &&
-       (((gAllPassed.record (GameEvent.stepBegan gAllPassed.turnNumber .beginningOfCombat p0)).priorityRecipientOfContinuation? false (.finishConcede true none none none false #[] none)) == none) &&
-       g4.priorityRecipientOfContinuation? false cplOrdinary == some p2 &&
-       g4.priorityRecipientOfContinuation? true cplOrdinary == some p2) &&
+       gFcCombatMulti.pending == .assignCombatDamage p0 true &&
+       gFcCombatEmpty.pending == .none &&
+       gFcCombatEmpty.priority == p0 &&
+       gWithQueuedStep.queuedPriorityRecipient? == some p2 &&
+       (gWithQueuedStep.player p0).life == 20 &&
+       (gWithQueuedRun.player p0).life == 21 &&
+       gWithQueuedRun.priority == p2 &&
+       gAllPassedRun.step == .beginningOfCombat &&
+       gAllPassedRun.priority == p0 &&
+       gAllPassedRun.pending == .none &&
+       gAllPassedCombatRun.step == .declareAttackers &&
+       gAllPassedCombatRun.pending == .declareAttackers &&
+       (gCplOrdRun.player p1).leftTheGame &&
+       gCplOrdRun.pending == .none &&
+       gCplOrdRun.priority == p2) &&
     mustHold "1b_finishPostCast"
-      (g4.priorityRecipientOfContinuation? false (.finishPostCast p1 true false false) == some p1 &&
-       g4.priorityRecipientOfContinuation? true (.finishPostCast p1 true false false) == some p1 &&
-       g4.priorityRecipientOfContinuation? false (.finishPostCast p1 true false true) == some p0 &&
-       g4.priorityRecipientOfContinuation? true (.finishPostCast p1 true false true) == some p0 &&
-       !gPcQueuedViaRestore.hasImplicitPriorityContinuation &&
+      (gPcDirect.pending == .none &&
+       gPcDirect.priority == p1 &&
+       gPcInRes.pending == .none &&
+       gPcInRes.priority == p0 &&
+       gPcQueuedViaRestore.hasControlOwner &&
+       gPcQueuedViaRestore.queuedPriorityRecipient? == some p3 &&
        gPcAfterQueued.priority == p3 &&
        noPcOverwriteToP0 &&
-       gPcWithCastable.priorityRecipientOfContinuation? false (.finishPostCast p1 true false false) == none &&
-       gPcExhausted.priorityRecipientOfContinuation? false (.finishPostCast p1 true false false) == some p1) &&
+       gPcCastableRun.pending == .resolutionChoice p1 (.castCopiesFree #[cp1Obj.id] 2 1) &&
+       gPcExhaustedRun.pending == .none &&
+       gPcExhaustedRun.priority == p1 &&
+       (gPcExhaustedRun.findObject? cp1Obj.id).isNone) &&
     mustHold "1b_cleanupAndTurn"
-      (cleanupDiscLeaf.endsWithPriorityGrant &&
-       cleanupDiscLeaf.endsWithNonProposalPriorityGrant &&
-       !cleanupDiscLeaf.nextQueuedPending true &&
-       postSbaFalseLeaf.endsWithPriorityGrant &&
-       postSbaFalseLeaf.endsWithNonProposalPriorityGrant &&
-       !postSbaFalseLeaf.nextQueuedPending true &&
-       !csntNoBegin.endsWithPriorityGrant &&
-       !g4.continuationGrantsPriority false csntNoBegin &&
-       g4.priorityRecipientOfContinuation? false csntNoBegin == none &&
-       g4.continuationGrantsPriority false csntLiveP1 &&
-       g4.priorityRecipientOfContinuation? false csntLiveP1 == some p1 &&
-       gP1Gone.continuationGrantsPriority false csntDeadP1 &&
-       gP1Gone.priorityRecipientOfContinuation? false csntDeadP1 == some p2 &&
-       g4.continuationGrantsPriority false cleanupDiscLeaf &&
-       g4.priorityRecipientOfContinuation? false postSbaTrueLeaf == some p0 &&
-       g4.priorityRecipientOfContinuation? false postSbaFalseLeaf == some p1 &&
+      (gCsntNoBegin.activePlayer == p1 &&
+       gCsntNoBegin.priority == p3 &&
+       gCsntNoBegin.pending == .none &&
+       !gCsntNoBegin.hasControlOwner &&
+       gCsntLiveP1.activePlayer == p1 &&
+       gCsntLiveP1.step == .upkeep &&
+       gCsntLiveP1.priority == p1 &&
+       gCsntLiveP1.pending == .none &&
+       gCsntDeadP1.activePlayer == p2 &&
+       gCsntDeadP1.step == .upkeep &&
+       gCsntDeadP1.priority == p2 &&
+       gCsntDeadP1.pending == .none &&
+       gCleanupDiscRun.activePlayer == p1 &&
+       gCleanupDiscRun.step == .upkeep &&
+       gCleanupDiscRun.priority == p1 &&
+       gPostSbaTrueRun.cleanupGivesPriority &&
+       gPostSbaTrueRun.priority == p0 &&
+       gPostSbaTrueRun.pending == .none &&
+       gPostSbaFalseRun.activePlayer == p1 &&
+       gPostSbaFalseRun.step == .upkeep &&
+       gPostSbaFalseRun.priority == p1 &&
        gCleanupQueued.activePlayer == p1 &&
        gCleanupQueued.priority == p1) &&
     mustHold "1b_combatSteps"
-      (!PendingReplacement.endsWithPriorityGrant (.beginStepCont .untap) true &&
-       !g4.continuationGrantsPriority false (.beginStepCont .untap) &&
-       g4.priorityRecipientOfContinuation? true (.beginStepCont .untap) == none &&
-       !g4.continuationGrantsPriority false (.finishPostStep (.beginStepBody .declareAttackers)) &&
-       g4.priorityRecipientOfContinuation? false (.finishPostStep (.beginStepBody .declareAttackers)) == none &&
-       g4.continuationGrantsPriority false (.finishPostStep (.beginStepBody .declareBlockers)) &&
-       g4.priorityRecipientOfContinuation? false (.finishPostStep (.beginStepBody .declareBlockers)) == some p0 &&
-       !gWithAttacker.continuationGrantsPriority false (.finishPostStep (.beginStepBody .declareBlockers)) &&
-       gWithAttacker.priorityRecipientOfContinuation? false (.finishPostStep (.beginStepBody .declareBlockers)) == none &&
-       gWithAttacker.continuationGrantsPriority false (.finishPostStep (.beginStepBody .combatDamage)) &&
-       gWithAttacker.priorityRecipientOfContinuation? false (.finishPostStep (.beginStepBody .combatDamage)) == some p0 &&
-       !gMultiBlocked.continuationGrantsPriority false (.finishPostStep (.beginStepBody .combatDamage)) &&
-       gMultiBlocked.priorityRecipientOfContinuation? false (.finishPostStep (.beginStepBody .combatDamage)) == none)
+      (gUntapRun.step == .untap &&
+       gUntapRun.priority == p3 &&
+       gUntapRun.pending == .none &&
+       !gUntapRun.hasControlOwner &&
+       gDeclAtkRun.pending == .declareAttackers &&
+       gDeclBlkEmptyRun.pending == .none &&
+       gDeclBlkEmptyRun.priority == p0 &&
+       gDeclBlkAtkRun.pending == .declareBlockers &&
+       gCombatDmgUnblkRun.pending == .none &&
+       gCombatDmgUnblkRun.priority == p0 &&
+       (gCombatDmgUnblkRun.player p1).life == 18 &&
+       gCombatDmgMultiRun.pending == .assignCombatDamage p0 true)
 
-  -- 1c. `.seq` proposal-reversal coverage across `.resumeChooseTargetsAfterLeave` / `.resumeChooseModeAfterLeave`
-  --     (`followedByExplicitPriority?` forwarding & `| some none => none` clearing):
+  -- 1c. Delimited `.proposalScope` unwind on targetless reversal via `.resumeChooseTargetsAfterLeave`:
+  --     discards speculative tasks queued inside the proposal (`gainLife 9` / inner `.receivePriority p3`)
+  --     while preserving any enclosing control owner beneath `.proposalScope` (`.receivePriority p3`),
+  --     or falling back to `activePlayer` (`p0`) when only `.finishResolution` sits beneath `.proposalScope`:
   let oppTgtSpellDef : CardDef := {
     name := "P46i1 HexBolt"
     manaCost := ManaCost.empty
@@ -284,36 +326,43 @@ section Phase46Item1EventAlignment
   }
   let gTgtRev0 := insertObject (addPermanent g4 hero p1 p1) oppTgtSpellDef p0 (.hand p0)
   let tgtHandId := (gTgtRev0.player p0).hand.back!
-  let gTgtProposed := mustApply gTgtRev0 p0 (.cast tgtHandId)
-  let p1HeroId := (gTgtProposed.permanentsOf p1)[0]!.id
-  let (gTgtHeroGone, _) := (gTgtProposed.change (.pending .none)).move p1HeroId .exile none (cause := some testCause)
-  -- `.resumeChooseTargetsAfterLeave p0` reverses `p0`'s targetless proposal, stops `.seq` before `gainLife 9`,
-  -- and forwards `followedByExplicitPriority? := some p3`!
+  let gTgtProposedP3 := mustApply (gTgtRev0.pushTask (.driver (.receivePriority p3))) p0 (.cast tgtHandId)
+  let p1HeroId := (gTgtProposedP3.permanentsOf p1)[0]!.id
+  let (gTgtHeroGoneP3, _) :=
+    (gTgtProposedP3.change (.pending .none)).move p1HeroId .exile none (cause := some testCause)
+  -- `.resumeChooseTargetsAfterLeave p0` reverses `p0`'s targetless proposal, unwinds `.proposalScope`
+  -- (discarding `gainLife 9`), and resumes the enclosing `.driver (.receivePriority p3)`:
   let gTgtSeqRev :=
-    gTgtHeroGone.resumePendingReplacement
-      (.seq (.finishPostStep (.resumeChooseTargetsAfterLeave p0))
-        (.seq (.gainLife p0 9 (some testCause)) (.receivePriority p3)))
-  -- Nested `.seq`: inner `.finishResolutionChoice` (`firstPriorityGrantRecipient? == some none`) clears outer
-  -- `followedByExplicitPriority? == some p3` so active-player priority (`p0`) is granted instead of `p3`:
+    (gTgtHeroGoneP3.changes #[
+      .pushTask (.work (.gainLife p0 9 (some testCause))),
+      .pushTask (.work (.finishPostStep (.resumeChooseTargetsAfterLeave p0))) ]).runUntilIdleOrPrompt 0
+  -- Speculative `.driver (.receivePriority p3)` pushed ABOVE `.proposalScope` is discarded on unwind,
+  -- leaving `.driver .finishResolution` below `.proposalScope` to grant active-player priority (`p0`):
+  let gTgtProposedFin := mustApply (gTgtRev0.pushTask (.driver .finishResolution)) p0 (.cast tgtHandId)
+  let p1HeroIdFin := (gTgtProposedFin.permanentsOf p1)[0]!.id
+  let (gTgtHeroGoneFin, _) :=
+    (gTgtProposedFin.change (.pending .none)).move p1HeroIdFin .exile none (cause := some testCause)
   let gImplicitClearsOuter :=
-    gTgtHeroGone.resumePendingReplacement
-      (.seq
-        (.seq (.finishPostStep (.resumeChooseTargetsAfterLeave p0)) .finishResolutionChoice)
-        (.receivePriority p3))
+    (gTgtHeroGoneFin.changes #[
+      .pushTask (.driver (.receivePriority p3)),
+      .pushTask (.work (.finishPostStep (.resumeChooseTargetsAfterLeave p0))) ]).runUntilIdleOrPrompt 0
 
   let item1cOk :=
     gTgtSeqRev.proposedSpell.isNone &&
     (gTgtSeqRev.player p0).life == 20 &&
     gTgtSeqRev.priority == p3 &&
+    gTgtSeqRev.tasks.isEmpty &&
     gImplicitClearsOuter.proposedSpell.isNone &&
-    gImplicitClearsOuter.priority == p0
+    gImplicitClearsOuter.priority == p0 &&
+    gImplicitClearsOuter.tasks.isEmpty
 
-  mustHold "1a.chainOrMergeLeaveSeqAndFreeCopies" item1aOk &&
-  mustHold "1b.priorityRecipientAndStepGrants" item1bOk &&
-  mustHold "1c.seqReversalAndImplicitClear" item1cOk &&
+  mustHold "1a.sbaFixpointOrderAndFreeCopies" item1aOk &&
+  mustHold "1b.priorityDriverAndStepGrants" item1bOk &&
+  mustHold "1c.proposalScopeUnwindAndOwner" item1cOk &&
   mustHold "1.replay"
     (replayOk #[gOrdLeaveDone, gOrdSbaDone, gFreeCpAfterP2, gFreeCpReversed, gFreeCpCastDone,
-      gFcQueued, gFcAfterQueued, gPcAfterQueued, gCleanupQueued, gMultiBlocked, gTgtSeqRev, gImplicitClearsOuter])
+      gFcOrdRun, gCplOrdRun, gFcQueued, gFcAfterQueued, gPcAfterQueued, gCleanupQueued,
+      gMultiBlocked, gTgtSeqRev, gImplicitClearsOuter])
 
 end Phase46Item1EventAlignment
 

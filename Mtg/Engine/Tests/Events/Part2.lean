@@ -56,7 +56,7 @@ unified CR 614.12 / 616.1 ETB replacement pipeline. -/
   let spellRevOk :=
     midReplayOk &&
     noPhantomRules &&
-    gRev.proposalCheckpoint.isNone &&
+    gRev.proposalCheckpoints.isEmpty &&
     gRev.proposedSpell.isNone &&
     gRev.pending == .none &&
     gRev.priority == gPropBase0.priority &&
@@ -183,7 +183,7 @@ unified CR 614.12 / 616.1 ETB replacement pipeline. -/
     (gProposed.record (GameEvent.revealed gProposed.turnNumber me #[libCardId]
       (cause := some (.gameRule .spellCast)))).reverseProposedSpell
   let baseRestored (g : Game) : Bool :=
-    g.proposalCheckpoint.isNone &&
+    g.proposalCheckpoints.isEmpty &&
     g.proposedSpell.isNone &&
     g.stack.isEmpty &&
     g.priority == me &&
@@ -294,14 +294,14 @@ unified CR 614.12 / 616.1 ETB replacement pipeline. -/
       match g.answerResolutionChoice me (.objects #[boltH]) with
       | .ok g' => g'
       | .error _ => g
-    let clearedOnFail := gBlocked.proposalCheckpoint.isNone
+    let clearedOnFail := gBlocked.proposalCheckpoints.isEmpty
     let (gMid, _) := gBlocked.move ssStackId (.graveyard opp) none (cause := some testCause)
     let gMid := gMid.gainLife me 5
     let gSecondRev := gMid.castAsPartOfResolution me remH
     (clearedOnFail, gSecondRev, remH)
   let mayCastCkptOk :=
     gMayCastCkpt.1 &&
-    gMayCastCkpt.2.1.proposalCheckpoint.isNone &&
+    gMayCastCkpt.2.1.proposalCheckpoints.isEmpty &&
     gMayCastCkpt.2.1.proposedSpell.isNone &&
     (gMayCastCkpt.2.1.player me).life == (25 : Int) &&
     ((gMayCastCkpt.2.1.player me).hand.contains gMayCastCkpt.2.2) &&
@@ -898,7 +898,7 @@ departed-source `lastKnownBefore?` LKI + Step 4 audits. -/
     let g := g.change .endProposalAction
     mustApply g me .pay
   let actionIrrevOk :=
-    gActRev.proposalCheckpoint.isNone &&
+    gActRev.proposalCheckpoints.isEmpty &&
     gActRev.proposedSpell.isNone &&
     ((gActRev.player me).hand.contains bigSpellH) &&
     (gActRev.object! filterId).status.tapped &&
@@ -938,7 +938,7 @@ departed-source `lastKnownBefore?` LKI + Step 4 audits. -/
   let painPausedAtChoice :=
     match gPainPaused.pending with
     | .chooseReplacement p cs =>
-      p == me && cs.size == 2 && gPainPaused.proposalCheckpoint.isSome
+      p == me && cs.size == 2 && gPainPaused.hasProposalScope
     | _ => false
   let painMidReplayOk := Game.replayEvents gPainPaused.events == gPainPaused
   let gPainResolved :=
@@ -952,7 +952,7 @@ departed-source `lastKnownBefore?` LKI + Step 4 audits. -/
     gPainResolved.pending == .activateManaAbilities me &&
     (gPainResolved.player me).life == 17 && -- (1 * 2) + 1 = 3 damage dealt
     Game.replayEvents gPainResolved.events == gPainResolved &&
-    gPainRev.proposalCheckpoint.isNone &&
+    gPainRev.proposalCheckpoints.isEmpty &&
     !(gPainRev.object! painCkptId).status.tapped &&
     (gPainRev.player me).life == 20 &&
     ((gPainRev.player me).hand.contains painSpellH) &&
@@ -1040,7 +1040,7 @@ departed-source `lastKnownBefore?` LKI + Step 4 audits. -/
   let gSeqRev :=
     let g := insertObject miniAfterDraw modalKickerDef me (.hand me)
     let rid := ((g.player me).hand.filter (fun id => (g.object! id).name == "Phase13 Modal Kicker"))[0]!
-    let g := (g.change (.pushContinuationFrame {})).change (.interpWait? (some {
+    let g := (g.change (.pushContinuationFrame {})).change (.pushTask (.interp {
       ctx := { controller := me }
       queue := #[Instruction.gainLifeFixed 1]
       stack := #[]
@@ -1050,7 +1050,7 @@ departed-source `lastKnownBefore?` LKI + Step 4 audits. -/
     let gKick := mustApply gMode me (.announceKicker true)
     mustApply gKick me .pay
   let seqContOk :=
-    gSeqRev.currentInterpWait?.isNone &&
+    gSeqRev.topInterp?.isNone &&
     (gSeqRev.player me).life == 21 &&
     Game.replayEvents gSeqRev.events == gSeqRev
   -- (c) Doom Reigns `.mayCastUpToFromExile`: reversing a paused first exiled cast restores the choice for the second!
@@ -1630,7 +1630,7 @@ departed-source `lastKnownBefore?` LKI + Step 4 audits. -/
   -- (`beginActivationPayment` / `afterTargetsChosen`) and `chooseCastFromLooked`
   -- (`beginResolutionCastTargets` illegal mode/target, synchronous cast, and decline):
   let mkSeqFrame (g : Game) (gain : Nat) : Game :=
-    (g.change (.pushContinuationFrame {})).change (.interpWait? (some {
+    (g.change (.pushContinuationFrame {})).change (.pushTask (.interp {
       ctx := { controller := me }
       queue := #[Instruction.gainLifeFixed gain]
       stack := #[]
@@ -1652,7 +1652,7 @@ departed-source `lastKnownBefore?` LKI + Step 4 audits. -/
     let gMana := mustApply gAct me (.tapForMana trId (.colored .red))
     (mustApply gMana me .pay, trId)
   let actPayRevOk :=
-    gActPayRev.1.currentInterpWait?.isNone &&
+    gActPayRev.1.topInterp?.isNone &&
     gActPayRev.1.continuations.isEmpty &&
     (gActPayRev.1.player me).life == 24 &&
     (gActPayRev.1.findObject? gActPayRev.2).any (·.isOnBattlefield) &&
@@ -1681,7 +1681,7 @@ departed-source `lastKnownBefore?` LKI + Step 4 audits. -/
     let gTapOne := gAct.becomeTapped (gAct.object! tr0) (cause := some testCause)
     mustApply gTapOne me (.target (.player me))
   let actTargetRevOk :=
-    gActTargetRev.currentInterpWait?.isNone &&
+    gActTargetRev.topInterp?.isNone &&
     gActTargetRev.continuations.isEmpty &&
     (gActTargetRev.player me).life == 24 &&
     gActTargetRev.stack.isEmpty &&
@@ -1720,13 +1720,13 @@ departed-source `lastKnownBefore?` LKI + Step 4 audits. -/
   let gLookDec := mustApply gLookSync0 me .decline
   let lookedContAllOk :=
     lookNoTgtRejected && lookNoModeRejected &&
-    gLookNoTgt.currentInterpWait?.isNone && gLookNoTgt.continuations.isEmpty &&
+    gLookNoTgt.topInterp?.isNone && gLookNoTgt.continuations.isEmpty &&
     (gLookNoTgt.player me).life == 23 && gLookNoTgt.stack.isEmpty &&
-    gLookNoMode.currentInterpWait?.isNone && gLookNoMode.continuations.isEmpty &&
+    gLookNoMode.topInterp?.isNone && gLookNoMode.continuations.isEmpty &&
     (gLookNoMode.player me).life == 23 && gLookNoMode.stack.isEmpty &&
-    gLookSync.currentInterpWait?.isNone && gLookSync.continuations.isEmpty &&
+    gLookSync.topInterp?.isNone && gLookSync.continuations.isEmpty &&
     (gLookSync.player me).life == 23 && gLookSync.stack.size == 1 &&
-    gLookDec.currentInterpWait?.isNone && gLookDec.continuations.isEmpty &&
+    gLookDec.topInterp?.isNone && gLookDec.continuations.isEmpty &&
     (gLookDec.player me).life == 23 && gLookDec.stack.isEmpty &&
     [gLookNoTgt, gLookNoMode, gLookSync, gLookDec].all (fun g => Game.replayEvents g.events == g)
   let reviewRound2ContOk := actPayRevOk && actTargetRevOk && lookedContAllOk
@@ -1812,7 +1812,7 @@ departed-source `lastKnownBefore?` LKI + Step 4 audits. -/
   let paidActStates := [gFreeActPaid, gManaActPaid, gCostPicksPaid, gSacOtherPaid, gCrewPaid]
   let reviewRound3ContOk :=
     paidActStates.all (fun g =>
-      g.currentInterpWait?.isNone &&
+      g.topInterp?.isNone &&
       g.continuations.isEmpty &&
       (g.player me).life == 24 &&
       g.stack.size == 1 &&
@@ -1912,7 +1912,7 @@ departed-source `lastKnownBefore?` LKI + Step 4 audits. -/
     (match gQueueSpellPaused.pending with | .chooseReplacement p cs => p == me && cs.size == 2 | _ => false) &&
     gQueueSpellDone.pending == .none &&
     gQueueSpellDone.pendingMayCastFromExile.isNone &&
-    gQueueSpellDone.currentInterpWait?.isNone &&
+    gQueueSpellDone.topInterp?.isNone &&
     gQueueSpellDone.continuations.isEmpty &&
     gQueueSpellDone.waitingTriggers.isEmpty &&
     (gQueueSpellDone.player me).life == 24 &&
@@ -1932,7 +1932,7 @@ departed-source `lastKnownBefore?` LKI + Step 4 audits. -/
     let headId := (g.battlefield.filter (·.name == "Phase13 Head Hunt"))[0]!.id
     let idHead : ReplacementId := { kind := .exileOppDeath, object := some headId }
     let g := g.recordPutCounters artBearId .finality 1 (some me) (cause := some testCause)
-    let g := (mkSeqFrame g 4).change (.pendingReplacement (some .checkSBA))
+    let g := (mkSeqFrame g 4).change (.pushTask (.sbaFixpoint {}))
     let g := mustApply g me (.activate engId 0)
     let g := mustApply g me (.tapForMana trId (.colored .red))
     let g := mustApply g me .pay
@@ -1942,7 +1942,7 @@ departed-source `lastKnownBefore?` LKI + Step 4 audits. -/
   let actOuterRepOk :=
     (match gActOuterPaused.pending with | .chooseReplacement p cs => p == me && cs.size == 2 | _ => false) &&
     gActOuterDone.pending == .none &&
-    gActOuterDone.currentInterpWait?.isNone &&
+    gActOuterDone.topInterp?.isNone &&
     gActOuterDone.continuations.isEmpty &&
     gActOuterDone.waitingTriggers.isEmpty &&
     (gActOuterDone.player me).life == 24 &&
@@ -2348,7 +2348,7 @@ follow-ups (Path of Ancestry scry, `pendingMayCastFromExile`, and
     (gPainResumed.player me).life == 14 &&
     gPainRev.pending == .none &&
     gPainRev.proposedSpell.isNone &&
-    gPainRev.proposalCheckpoint.isNone &&
+    gPainRev.proposalCheckpoints.isEmpty &&
     gPainRev.stack.isEmpty &&
     (gPainRev.player me).hand.contains painSpellId &&
     !(gPainRev.object! painLandId).status.tapped &&
@@ -3000,11 +3000,11 @@ follow-ups (Path of Ancestry scry, `pendingMayCastFromExile`, and
       (gManaSba.player opp).manaPool.green == 1 &&
       !(gPrompt.battlefield.any (·.id == dIdB)) &&
       gPrompt.pending == .chooseTargets me &&
-      gPrompt.pendingPriority == some opp &&
+      gPrompt.queuedPriorityRecipient? == some opp &&
       gAfterTarget.pending == .none &&
       gAfterTarget.stack.size == 1 &&
       gAfterTarget.priority == opp &&
-      gAfterTarget.pendingPriority.isNone
+      gAfterTarget.queuedPriorityRecipient?.isNone
     (gManaSba, gPrompt, gAfterTarget, ok)
   let standaloneManaAndPrioOk :=
     manaAndPrioOk &&
@@ -3173,19 +3173,19 @@ follow-ups (Path of Ancestry scry, `pendingMayCastFromExile`, and
     let _ := painManaLandDef
     let gN0 := insertObject miniAfterDraw wDrawDef me .exile
     let exId := (gN0.objects.filter (fun o => o.name == "Phase15 Paid Draw" && o.zone == .exile))[0]!.id
-    let gN1 := (gN0.change .saveProposalCheckpoint).change (.pushContinuationFrame {})
+    let gN1 := (gN0.pushProposalScope me (.spell true)).change (.pushContinuationFrame {})
     let gNPaused := gN1.castAsPartOfResolution me exId (withoutManaCost := false)
     let gNInnerRev := mustApply gNPaused me .pay
-    let gNOuterCleared := (gNInnerRev.change .clearProposalCheckpoint).change .popContinuationFrame
+    let gNOuterCleared := gNInnerRev.clearProposalScope.change .popContinuationFrame
     let ok :=
       gRetPrio.stack.size == 2 &&
       (match gRetWardPrompt.pending with | .payWard p _ cost _ => (p == me) && cost.soleGenericMana? == some 2 | _ => false) &&
       gNPaused.pending == .activateManaAbilities me &&
-      gNPaused.outerProposalCheckpoints.size == 1 &&
-      gNInnerRev.outerProposalCheckpoints.isEmpty &&
-      gNInnerRev.proposalCheckpoint.isSome &&
+      gNPaused.proposalCheckpoints.size == 2 &&
+      gNInnerRev.proposalCheckpoints.size == 1 &&
+      gNInnerRev.hasProposalScope &&
       (gNInnerRev.objects.any (fun o => o.id == exId && o.zone == .exile)) &&
-      gNOuterCleared.proposalCheckpoint.isNone
+      gNOuterCleared.proposalCheckpoints.isEmpty
     (gRetWardPrompt, gNPaused, gNOuterCleared, ok)
   let wardAndNestedAllOk :=
     batchStackAndNestedCpOk &&

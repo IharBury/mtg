@@ -30,7 +30,7 @@ def finishPlayLand (g : Game) (p : PlayerId) (id : ObjectId) (tapped : Bool := f
       (cause := some (.specialAction .playLand p))
     let g := g.logMsg s!"{(g.player p).name} plays {g.name card}"
     if let .chooseReplacement .. := g.pending then
-      g.chainPendingReplacement (.afterLastPermanentEnters (some id) (isPlayLand := true))
+      g.chainWork (.afterLastPermanentEnters (some id) (isPlayLand := true))
     else
       match g.findObject? newId with
       | some entered =>
@@ -50,12 +50,10 @@ def playLand (g : Game) (p : PlayerId) (id : ObjectId) : Except String Game := d
     throw s!"{g.name card} is not a land"
   if !g.mayPlayLand p card then
     throw (g.playLandZoneError p card)
-  let g := g.finishPlayLand p id
-  if let .chooseReplacement .. := g.pending then
-    return g.chainPendingReplacement (.receivePriority p)
-  if g.pending != .none then
-    return g
-  return g.receivePriority p
+  let base := g.tasks.size
+  let g := g.withPushedTask (.driver (.receivePriority p)) fun g =>
+    g.finishPlayLand p id
+  return g.runUntilIdleOrPromptFwd base
 
 def manaSources (g : Game) (p : PlayerId) : Array (GameObject × Array ManaType) :=
   g.permanentsOf p |>.filterMap (fun o =>

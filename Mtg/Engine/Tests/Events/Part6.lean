@@ -10,15 +10,15 @@ open Mtg.Engine
 open Mtg.Engine.Catalog
 open Mtg.Engine.Tests
 
-/-! ### Phase 28 Item 2: Idle-priority & mid-proposal `concede` / `finishConcedePriority`
+/-! ### Phase 28 Item 2: Idle-priority & mid-proposal `concede` / `Concede.runConcedeTail`
 (`popEmptyContinuationFrames`, `runSba`, `promptTriggerTargetsIfNeeded`) and
-`chooseCastFromLooked` / `castAsPartOfResolution` `outerPendingReplacements` stashing -/
+`chooseCastFromLooked` / `castAsPartOfResolution` outer `TaskFrame` preservation below `.proposalScope` -/
 section Phase28Item2EventAlignment
 
 -- 1. Mid-proposal `concede` pops trailing empty `ContinuationFrame`s, runs SBAs (`runSba := true`)
---    and calls `promptTriggerTargetsIfNeeded` in `finishConcedePriority`, and
---    `castAsPartOfResolution` / `chooseCastFromLooked` stash `g.pendingReplacement` onto
---    `outerPendingReplacements` (CR 117.3 / 603.3 / 608.2g / 704.3 / 800.4a).
+--    and calls `promptTriggerTargetsIfNeeded` in `Concede.runConcedeTail`, and
+--    `castAsPartOfResolution` / `chooseCastFromLooked` preserve outer tasks below
+--    the delimited `.proposalScope` boundary (CR 117.3 / 603.3 / 608.2g / 704.3 / 800.4a).
 #guard
   let p0 : PlayerId := ⟨0⟩
   let p1 : PlayerId := ⟨1⟩
@@ -27,8 +27,8 @@ section Phase28Item2EventAlignment
   -- 1a. Mid-proposal `concede`: `p1` is proposing a spell (`g.proposedSpell.isSome`) with an empty
   --     trailing `ContinuationFrame` (`{}`) while `p0` controls a 2/2 Bear with 2 marked damage AND
   --     a stacked targeted trigger (`triggerNeedingTargets`) is waiting for `p0` to choose targets.
-  --     When `p1` concedes, `concedePlayersLoop` aborts the proposal, pops the empty continuation
-  --     frame, sets `runSba := true`, destroys the lethally damaged Bear via SBA 704.5g, and
+  --     When `p1` concedes, `stepConcedeTail` aborts the proposal, pops the empty continuation
+  --     frame, runs SBAs, destroys the lethally damaged Bear via SBA 704.5g, and
   --     prompts `p0` for the trigger's targets via `promptTriggerTargetsIfNeeded`!
   let gMid0 :=
     insertObject (addPermanent g3 bear p0 p0) bear p1 (.hand p1)
@@ -51,29 +51,30 @@ section Phase28Item2EventAlignment
     (gAfterMidConcede.followMovedToZone? p0BearId (· == .graveyard p0)).isSome &&
     gAfterMidConcede.pending == .chooseTargets p0
 
-  -- 1b. `castAsPartOfResolution` and `chooseCastFromLooked` stash `g.pendingReplacement` onto
-  --     `outerPendingReplacements` before entering `proposeCast`:
+  -- 1b. `castAsPartOfResolution` and `chooseCastFromLooked` preserve outer tasks on `g.tasks`
+  --     below the new delimited `.proposalScope` frame:
   let costSpellDef : CardDef := {
     name := "P28i2 Free Sac Bolt"
     manaCost := ⟨#[.colored .red]⟩
     types := #[.instant]
     spellAbility := some { effect := { body := Instruction.gainLifeFixed 1 }, additionalCosts := #[AdditionalCostSpec.mandatory CostSpec.sacrificeCreature] }
   }
-  let stashedPr : PendingReplacement :=
-    .continueInterpreter { ctx := { controller := p0 }, queue := #[Instruction.scryFixed 1], stack := #[] }
+  let stashedTask : TaskFrame :=
+    .interp { ctx := { controller := p0 }, queue := #[Instruction.scryFixed 1], stack := #[] }
   let gCastRes0 :=
     ((insertObject (addPermanent miniAfterDraw bear p0 p0) costSpellDef p0 .exile).change
-      (.pushContinuationFrame {})).change (.pendingReplacement (some stashedPr))
+      (.pushContinuationFrame {})).change (.pushTask stashedTask)
   let exBoltId := (gCastRes0.objects.filter (fun o => o.zone == .exile && o.name == costSpellDef.name))[0]!.id
   let gCastRes1 := gCastRes0.castAsPartOfResolution p0 exBoltId (withoutManaCost := true)
   let castAsPartOfResStashOk :=
-    gCastRes1.pendingReplacement.isNone &&
-    gCastRes1.outerPendingReplacements.back? == some stashedPr &&
+    gCastRes1.tasks.back?.any TaskFrame.isProposalScope &&
+    gCastRes1.tasks.pop.back? == some stashedTask &&
     gCastRes1.proposedSpell.isSome
 
   let gLookCast0 :=
-    ((insertObject (addPermanent miniAfterDraw bear p0 p0) costSpellDef p0 (.library p0)).change
-      (.pushContinuationFrame { pendingReplacement := some stashedPr }))
+    ((insertObject (addPermanent miniAfterDraw bear p0 p0) costSpellDef p0 (.library p0)).changes #[
+      .pushContinuationFrame {},
+      .pushTask stashedTask ])
   let libBoltId := (gLookCast0.player p0).library.back!
   let gLookCast1 := gLookCast0.change (.pending (.mayCastFromLooked p0 #[libBoltId] 5))
   let gLookCast2 :=
@@ -81,8 +82,8 @@ section Phase28Item2EventAlignment
     | .ok g' => g'
     | .error e => panic! e
   let chooseCastFromLookedStashOk :=
-    gLookCast2.pendingReplacement.isNone &&
-    gLookCast2.outerPendingReplacements.back? == some stashedPr &&
+    gLookCast2.tasks.back?.any TaskFrame.isProposalScope &&
+    gLookCast2.tasks.pop.back? == some stashedTask &&
     gLookCast2.proposedSpell.isSome
 
   mustHold "1a.midProposalConcedeSbaAndTrigOk" midProposalConcedeSbaAndTrigOk &&
@@ -299,29 +300,27 @@ section Phase29Item1EventAlignment
 
   -- 1a. `replacementChoiceValid` `allowLost := true` preserves co-departing `p1`'s
   --     `.chooseReplacement` across `p0`'s departure in `leavePlayersWhoLost`, so `p1`'s
-  --     subsequent departure takes the `q == p` branch and runs `runPostCastAndPropCleanup`
-  --     to resume `p2`'s outer continuation (`.beginScryOne p2`):
+  --     subsequent departure takes the `q == p` branch and runs `runPostCastAndPropCleanup`,
+  --     allowing the trampoline to resume `p2`'s outer `.interp` task (`.scry p2 1`):
   let rConnive : ReplacementId := { kind := .extraDrawOnConnive, object := none }
-  let scryP2Pr : PendingReplacement :=
-    .continueInterpreter { ctx := { controller := p2 }, queue := #[Instruction.scryFixed 1], stack := #[] }
-  let scryP0Pr : PendingReplacement :=
-    .continueInterpreter { ctx := { controller := p0 }, queue := #[Instruction.scryFixed 1], stack := #[] }
+  let scryP2Task : TaskFrame :=
+    .interp { ctx := { controller := p2 }, queue := #[Instruction.scryFixed 1], stack := #[] }
+  let scryP0Task : TaskFrame :=
+    .interp { ctx := { controller := p0 }, queue := #[Instruction.scryFixed 1], stack := #[] }
   let gCoLost0 :=
-    ((g3.change (.pushContinuationFrame {
-        pendingReplacement := some scryP2Pr
-      })).record
+    ((g3.changes #[.pushContinuationFrame {}, .pushTask scryP2Task]).record
       (GameEvent.playerLost g3.turnNumber p0 .lifeZeroOrLess (cause := some (.stateBased .lifeZeroOrLess)))).record
       (GameEvent.playerLost g3.turnNumber p1 .lifeZeroOrLess (cause := some (.stateBased .lifeZeroOrLess)))
   let allowLostFlagOk :=
     !gCoLost0.replacementChoiceValid p1 #[rConnive] (allowLost := false) &&
     gCoLost0.replacementChoiceValid p1 #[rConnive] (allowLost := true)
   let gCoLost1 := gCoLost0.change (.pending (.chooseReplacement p1 #[rConnive]))
-  let (gAfterP0Core, savedAfterP0?) := gCoLost1.playerLeavesGameCore p0 (deferRestore := true)
+  let (gAfterP0Core, savedAfterP0?, _) := gCoLost1.playerLeavesGameCore p0 (deferRestore := true)
   let gAfterCoLostLeave :=
-    gCoLost0.leavePlayersWhoLost (savedIn := some (.chooseReplacement p1 #[rConnive]))
+    (gCoLost0.leavePlayersWhoLost (savedIn := some (.chooseReplacement p1 #[rConnive]))).runUntilIdleOrPrompt 0
   let coDepartingChooseReplOk :=
     allowLostFlagOk &&
-    savedAfterP0?.1 == some (Pending.chooseReplacement p1 #[rConnive]) &&
+    savedAfterP0? == some (Pending.chooseReplacement p1 #[rConnive]) &&
     (gAfterCoLostLeave.player p0).leftTheGame &&
     (gAfterCoLostLeave.player p1).leftTheGame &&
     gAfterCoLostLeave.pending == .scry p2 1
@@ -368,7 +367,7 @@ section Phase29Item1EventAlignment
     gCopiesSecondGone.pending == .resolutionChoice p0 (.newTargetsForCopySlot #[p0SpellId] 1 #[.player p0])
 
   -- 1c. `.crew`, `.zemoBoastExile`, and `.chooseTeamworkCreatures` revalidation in `.restorePending`,
-  --     `checkReversal`, `decline`, `pickTeamworkCreatures`, `Game.applyIdle`, and `Agent.choose`:
+  --     proposal-scope unwind, `decline`, `pickTeamworkCreatures`, `Game.applyIdle`, and `Agent.choose`:
   let wall04 : CardDef := { bear with name := "P29i1 Wall 0/4", power := some (.fixed 0), toughness := some (.fixed 4) }
   let vehicleDef : CardDef := {
     name := "P29i1 Skiff", types := #[.artifact], subtypes := #["Vehicle"]
@@ -387,7 +386,7 @@ section Phase29Item1EventAlignment
   let vehId := (gCost0.permanentsOf p0).find? (·.name == vehicleDef.name) |>.get!.id
   let handBoltId := (gCost0.player p0).hand.back!
   let (gCost1, stackBoltId) :=
-    ((gCost0.changes #[.pushContinuationFrame {}, .saveProposalCheckpoint]).move
+    ((gCost0.changes #[.pushContinuationFrame {}, .pushProposalScope p0 (.spell true)]).move
       handBoltId .stack (some p0) (cause := some testCause))
   let propCost : ProposedSpell := {
     caster := p0, cost := default, spellId := stackBoltId, original := gCost0.object! handBoltId
@@ -395,31 +394,27 @@ section Phase29Item1EventAlignment
   let gWithProp :=
     gCost1.changes #[.pushStack { objectId := stackBoltId, controller := p0, targets := #[] }, .proposedSpell (some propCost)]
 
-  -- `.restorePending` + `checkReversal` inside `.seq`:
+  -- `.restorePending` + delimited `.proposalScope` unwind:
   -- Untapped power for `p0` is `0 + 2 = 2`. So `crew` / `chooseTeamworkCreatures` needing `3`
-  -- fails revalidation and reverses `proposedSpell`, and `checkReversal` stops `.seq` from running
-  -- the second half (`scryP0Pr`), whereas needing `2` succeeds and
-  -- opens the prompt!
+  -- fails revalidation and reverses `proposedSpell`, unwinding `.proposalScope` so proposal-internal
+  -- tasks stacked above it (`scryP0Task`) do not run, whereas needing `2` succeeds and opens the prompt!
   let gCrewFailSeq :=
-    gWithProp.resumePendingReplacement
-      (.seq (.restorePending (.resolutionChoice p0 (.crew vehId vehId 3)) false)
-            scryP0Pr)
+    ((gWithProp.pushTask scryP0Task).pushTask
+      (.work (.restorePending (.resolutionChoice p0 (.crew vehId vehId 3))))).runUntilIdleOrPrompt 0
   let gCrewOk :=
-    gWithProp.resumePendingReplacement (.restorePending (.resolutionChoice p0 (.crew vehId vehId 2)) false)
+    gWithProp.stepWorkStep (.restorePending (.resolutionChoice p0 (.crew vehId vehId 2)))
   let gZemoOk :=
-    gWithProp.resumePendingReplacement (.restorePending (.resolutionChoice p0 (.zemoBoastExile bearId bearId)) false)
+    gWithProp.stepWorkStep (.restorePending (.resolutionChoice p0 (.zemoBoastExile bearId bearId)))
   let gZemoFailSeq :=
     let gyId := (gWithProp.player p0).graveyard.back!
     let (gNoGy, _) := gWithProp.move gyId .exile none (cause := some testCause)
-    gNoGy.resumePendingReplacement
-      (.seq (.restorePending (.resolutionChoice p0 (.zemoBoastExile bearId bearId)) false)
-            scryP0Pr)
+    ((gNoGy.pushTask scryP0Task).pushTask
+      (.work (.restorePending (.resolutionChoice p0 (.zemoBoastExile bearId bearId))))).runUntilIdleOrPrompt 0
   let gTwFailSeq :=
-    gWithProp.resumePendingReplacement
-      (.seq (.restorePending (.chooseTeamworkCreatures p0 3) false)
-            scryP0Pr)
+    ((gWithProp.pushTask scryP0Task).pushTask
+      (.work (.restorePending (.chooseTeamworkCreatures p0 3)))).runUntilIdleOrPrompt 0
   let gTwOk :=
-    gWithProp.resumePendingReplacement (.restorePending (.chooseTeamworkCreatures p0 2) false)
+    gWithProp.stepWorkStep (.restorePending (.chooseTeamworkCreatures p0 2))
   let restoreCostRevalOk :=
     gCrewFailSeq.proposedSpell.isNone && gCrewFailSeq.pending == .none &&
     gCrewOk.proposedSpell.isSome && gCrewOk.pending == .resolutionChoice p0 (.crew vehId vehId 2) &&
@@ -589,7 +584,7 @@ section Phase29Item3EventAlignment
 --    `applyConnive`), `Choices` (`beholdQuality`, `drawPerSevenCardGraveyard`,
 --    `mayDiscardHandDrawThatMany`, `discardHandThenDraw`, `exileTopPlayIfYouControlSubtypeLoop`,
 --    `finishGrimaDirectCast`, `exileUntilInstantOrSorceryLoop`, `grimaExileUntilInstantOrSorcery`),
---    `LibrarySearch.resolveExileTopPlayUntilEndOfNextTurn`, and `Decisions.runPostStep`
+--    `LibrarySearch.resolveExileTopPlayUntilEndOfNextTurn`, and `Continuations.stepPostStep`
 --    `.grantPlayUntilEndOfNextTurn` check `g.stillInGame` (CR 800.4a).
 #guard
   let p0 : PlayerId := ⟨0⟩
@@ -628,7 +623,7 @@ section Phase29Item3EventAlignment
   --     `drawPerSevenCardGraveyard`, `mayDiscardHandDrawThatMany`, `discardHandThenDraw`,
   --     `exileTopPlayIfYouControlSubtypeLoop`, `finishGrimaDirectCast`, `exileUntilInstantOrSorceryLoop`,
   --     `grimaExileUntilInstantOrSorcery`), `LibrarySearch.resolveExileTopPlayUntilEndOfNextTurn`,
-  --     and `Decisions.runPostStep` `.grantPlayUntilEndOfNextTurn`:
+  --     and `Continuations.stepPostStep` `.grantPlayUntilEndOfNextTurn`:
   let gFinConnive := gLeft.finishConniveDraws p1 #[] none
   let gAppConnive := gLeft.applyConnive p1 (some p0BearId)
   let gBehold := gLeft.beholdQuality p1 .bear
@@ -639,7 +634,7 @@ section Phase29Item3EventAlignment
   let gFinGrima := gLeft.finishGrimaDirectCast p1 p1 p0BearId #[p0BearId] none
   let gExLoop := gLeft.exileUntilInstantOrSorceryLoop p1 p0 false none #[p0BearId]
   let gExPlayNext := gLeft.resolveExileTopPlayUntilEndOfNextTurn p1
-  let gGrantPost := gLeft.runPostStep (.grantPlayUntilEndOfNextTurn p1 p0BearId none)
+  let gGrantPost := gLeft.stepPostStep (.grantPlayUntilEndOfNextTurn p1 p0BearId none)
 
   let allDepartedNoOpsOk :=
     expandOppOk &&
@@ -736,7 +731,7 @@ section Phase29Item4EventAlignment
 
 end Phase29Item4EventAlignment
 
-/-! ### Phase 30 Item 1: `Leaving.redirectPendingAfterLeave` and `Decisions.resumePendingReplacement` `.restorePending` revalidation -/
+/-! ### Phase 30 Item 1: `Leaving.redirectPendingAfterLeave` and `Continuations.stepWorkStep` `.restorePending` revalidation -/
 section Phase30Item1EventAlignment
 
 #guard
@@ -819,15 +814,15 @@ section Phase30Item1EventAlignment
   let sacCreatureNonLeaverOk :=
     gAfterSacCreatureLeave.pending != Pending.sacrificeCreature p0
 
-  -- 1g. `Decisions.resumePendingReplacement` `.restorePending` for `.assignCombatDamage p0 true`
+  -- 1g. `Continuations.stepWorkStep` `.restorePending` for `.assignCombatDamage p0 true`
   --     (when no combat damage assignment is needed) and
   --     `.resolutionChoice p0 (.tricksterLibrary p0 p1BearId none)` (when `p1BearId` left the battlefield):
   let (gBlockersGone, _) := gBase.move p1BearId (.graveyard p1) none (cause := some testCause)
   let gRestoreCombat :=
-    gBlockersGone.resumePendingReplacement (.restorePending (.assignCombatDamage p0 true) false)
+    gBlockersGone.stepWorkStep (.restorePending (.assignCombatDamage p0 true))
   let gRestoreTrickster :=
-    gBlockersGone.resumePendingReplacement
-      (.restorePending (.resolutionChoice p0 (.tricksterLibrary p0 p1BearId none)) false)
+    gBlockersGone.stepWorkStep
+      (.restorePending (.resolutionChoice p0 (.tricksterLibrary p0 p1BearId none)))
   let restorePendingOk :=
     gRestoreCombat.pending != Pending.assignCombatDamage p0 true &&
     gRestoreTrickster.pending != Pending.resolutionChoice p0 (.tricksterLibrary p0 p1BearId none) &&
@@ -906,9 +901,9 @@ section Phase30Item3EventAlignment
   let gMoveOrder := gLeft.moveIdsInOrderLoop #[p0BearId] (.library p1) "ordered"
   let gReqOrder := gLeft.requestOrderInto #[p0BearId] (.library p1) "ordered"
   let gWidowCast := gLeft.grantWidowCast p1 (some p0BearId)
-  let gPostNick := gLeft.runPostStep (.nickFuryMayTransformOrBottom p1 p0BearId #[] none)
-  let gPostOppDraw := gLeft.runPostStep (.opponentsDrawOneLoop p1 #[p1] none)
-  let gPostLoseMill := gLeft.runPostStep (.loseLifeForMilledManaValue p1 #[p0BearId] none)
+  let gPostNick := gLeft.stepPostStep (.nickFuryMayTransformOrBottom p1 p0BearId #[] none)
+  let gPostOppDraw := gLeft.stepPostStep (.opponentsDrawOneLoop p1 #[p1] none)
+  let gPostLoseMill := gLeft.stepPostStep (.loseLifeForMilledManaValue p1 #[p0BearId] none)
   let gPostShuffle := gLeft.shuffleThen p1 .none
   let gPostPutMill :=
     gLeft.resumeInterpreter { ctx := { controller := p1 }, queue := #[], stack := #[.afterMillOfferPermanentOrGainLife p1 #[p0BearId] 3] }
@@ -932,7 +927,7 @@ section Phase30Item3EventAlignment
   --    logs `"{name} is exiled"` without creating a `.playPermission` effect for `p1`:
   let (gExBear, exBearId) := gLeft.move p0BearId .exile none (cause := some testCause)
   let effCountBefore := gExBear.activeEffects.size
-  let gAdvGone := gExBear.runPostStep (.grantAdventureExilePermission p1 p0BearId (some testCause))
+  let gAdvGone := gExBear.stepPostStep (.grantAdventureExilePermission p1 p0BearId (some testCause))
   let advGoneOk :=
     gAdvGone.activeEffects.size == effCountBefore &&
     gAdvGone.log.back? == some s!"{gExBear.name (gExBear.object! exBearId)} is exiled"
@@ -1000,7 +995,7 @@ section Phase30Item4EventAlignment
 
 end Phase30Item4EventAlignment
 
-/-! ### Phase 31 Item 1: `redirectPendingAfterLeave` `q != p` revalidation, `interpWait?` departure cleanup, and `resumePendingReplacement` `.restorePending` (`departed`) revalidation -/
+/-! ### Phase 31 Item 1: `redirectPendingAfterLeave` `q != p` revalidation, `TaskFrame.interp` departure cleanup, and `stepWorkStep` `.restorePending` (`departed`) revalidation -/
 section Phase31Item1EventAlignment
 
 #guard
@@ -1030,13 +1025,14 @@ section Phase31Item1EventAlignment
   let gPendMayBolg := gP0ControlsP1Bear.change (.pending (.maySacrificeAnotherBolg p0 p0BearId))
   let gAfterMayBolg := gPendMayBolg.concede p1
   let gPendLibPlace :=
-    (gBase.change (.pushContinuationFrame {
-      interpWait? := some {
+    (gBase.changes #[
+      .pushContinuationFrame {},
+      .pushTask (.interp {
         ctx := { controller := p0 }
         queue := #[]
         stack := #[.chooseBranch #[Instruction.drawFixed 1, Instruction.noop] true]
-      }
-    })).change (.pending (.chooseLibraryPlacement p0 (some p1BearId)))
+      }),
+      .pending (.chooseLibraryPlacement p0 (some p1BearId)) ])
   let gAfterLibPlace := gPendLibPlace.concede p1
 
   let nonFraLeaveRevalOk :=
@@ -1095,40 +1091,41 @@ section Phase31Item1EventAlignment
     gAfterWidowLeave.pending != Pending.resolutionChoice p0 (.widowMayCounter (some p1BearId) none) &&
     (gAfterLeastPowLeave.followMovedToZone? p0BearId (· == .graveyard p0)).isSome
 
-  -- 1c. `interpWait?` `.branchOnChoice` in `redirectPendingAfterLeave` declines cleanly
+  -- 1c. `TaskFrame.interp` `.branchOnChoice` in `redirectPendingAfterLeave` declines cleanly
   --     when `p1` concedes during `.mayPutLandFromHand p1`:
   let gPendMayLand :=
-    (gBase.change (.pushContinuationFrame {
-      interpWait? := some {
+    gBase.changes #[
+      .pushContinuationFrame {},
+      .pushTask (.interp {
         ctx := { controller := p1 }
         queue := #[]
         stack := #[.branchOnChoice (Instruction.drawFixed 1) .noop]
-      }
-    })).change (.pending (.mayPutLandFromHand p1))
+      }),
+      .pending (.mayPutLandFromHand p1) ]
   let gAfterMayLandLeave := gPendMayLand.concede p1
   let mayThenDropLeaveOk :=
-    gAfterMayLandLeave.currentInterpWait?.isNone
+    gAfterMayLandLeave.topInterp?.isNone
 
-  -- 1d. `Decisions.resumePendingReplacement` `.restorePending saved checkSBA promptLog departed`:
+  -- 1d. `Continuations.stepWorkStep` `.restorePending saved promptLog departed`:
   --     revalidates `saved` after post-leave exile / SBA and routes `departed` through
   --     `redirectPendingAfterLeave`:
   let (gP1BearGone, _) := gBase.move p1BearId (.graveyard p1) none (cause := some testCause)
   let gRestoreLegend :=
-    gP1BearGone.resumePendingReplacement
-      (.restorePending (.chooseLegend p0 bear.name #[p0BearId, p1BearId]) false)
+    gP1BearGone.stepWorkStep
+      (.restorePending (.chooseLegend p0 bear.name #[p0BearId, p1BearId]))
   let gLeftP1 := gBase.playerLeavesGame p1
   let gRestoreDeparted :=
-    (gLeftP1.change (.pushContinuationFrame {
-      interpWait? := some {
+    (gLeftP1.changes #[
+      .pushContinuationFrame {},
+      .pushTask (.interp {
         ctx := { controller := p1 }
         queue := #[]
         stack := #[.branchOnChoice (Instruction.drawFixed 1) .noop]
-      }
-    })).resumePendingReplacement
-      (.restorePending (.mayPutLandFromHand p1) false none #[p1])
+      }) ]).stepWorkStep
+      (.restorePending (.mayPutLandFromHand p1) none #[p1])
   let restorePendingRevalOk :=
     gRestoreLegend.pending == .none &&
-    gRestoreDeparted.currentInterpWait?.isNone &&
+    gRestoreDeparted.topInterp?.isNone &&
     gRestoreDeparted.pending == .none
 
   mustHold "1a.nonFraLeaveRevalOk" nonFraLeaveRevalOk &&
@@ -1223,7 +1220,7 @@ section Phase31Item3EventAlignment
   --     when it arrived in `.library p0` and logs the arrival message after moving `p0Hand1`:
   let (gMoved0, _) := gBase.move p0Hand0 (.library p0) none (libraryPosition := some .bottom) (cause := some testCause)
   let gLoopDone :=
-    gMoved0.runPostStep
+    gMoved0.stepPostStep
       (.moveIdsInOrderLoop #[p0Hand1] (.library p0) "puts cards on bottom" (some testCause) 0 (some (p0Hand0, .library p0)))
   let moveOrderPrevOk :=
     gLoopDone.log.back? == some "puts cards on bottom" &&
@@ -1348,7 +1345,7 @@ section Phase32Item1EventAlignment
     (((gWithAbOnStack.loseLife p1 20 (cause := some testCause)).change
       (.pushContinuationFrame {
         resolutionFinish := some (.ability abObjId abSnap p0 (some p0Bear.id) none)
-      })).change (.pushContinuationFrame {})).change (.pendingReplacement (some .checkSBA))
+      })).change (.pushContinuationFrame {})).change (.pushTask (.sbaFixpoint {}))
   let gFraGameOver := gResolvingLethal.finishResolutionChoice
   let gPrioGameOver := gResolvingLethal.finishAndGrantPriority p0
   let gameOverTeardownOk :=
@@ -1362,7 +1359,7 @@ section Phase32Item1EventAlignment
     (gPrioGameOver.findObject? abObjId).isNone
 
   -- 1c. `ResolutionEffects.finishChooseCards` `.landsTappedGainLife` and
-  --     `Decisions.runPostStep` `.shuffleThenGainLife` pop their `ContinuationFrame` when
+  --     `Continuations.stepPostStep` `.shuffleThenGainLife` pop their `ContinuationFrame` when
   --     `(g.player p0).library.size ≤ 1` and `g.continuations.isEmpty`:
   let gOneCardLib := gBase.mill p0 ((gBase.player p0).library.size - 1) (cause := some testCause)
   let gTwoCardWithForest := insertObject gOneCardLib forest p0 (.library p0)
@@ -1371,7 +1368,7 @@ section Phase32Item1EventAlignment
   let gAfterLandsGain :=
     gTwoCardWithForest.finishChooseCards p0 #[forestId] (.landsTappedGainLife 3) (cause := some testCause)
   let gAfterShuffleGain :=
-    gOneCardLib.runPostStep (.shuffleThenGainLife p0 4)
+    gOneCardLib.stepPostStep (.shuffleThenGainLife p0 4)
   let smallLibShuffleFrameOk :=
     (gOneCardLib.player p0).library.size == 1 &&
     gOneCardLib.continuations.isEmpty &&
@@ -1539,7 +1536,7 @@ section Phase32Item2EventAlignment
     gUnusedGone.pending == .none &&
     gHydeGone.pending == .none
 
-  -- 2d. `Pending.promptPlayer?` and unified `Decisions.resumePendingReplacement` `.restorePending`:
+  -- 2d. `Pending.promptPlayer?` and unified `Continuations.stepWorkStep` `.restorePending`:
   let promptPlayerHelperOk :=
     Pending.none.promptPlayer? == none &&
     Pending.declareAttackers.promptPlayer? == none &&
@@ -1563,15 +1560,15 @@ section Phase32Item2EventAlignment
   let trigTargetId := gTrigOnP1.stack.back!.objectId
   let gP1Gone := gTrigOnP1.playerLeavesGame p1
   let gRestoreTargetsAfterDep :=
-    (gP1Gone.resumePendingReplacement (.restorePending (.chooseTargets p0) false none #[p1])).drainPendingContinuations
+    (gP1Gone.stepWorkStep (.restorePending (.chooseTargets p0) none #[p1])).runUntilIdleOrPrompt 0
   -- When `p1` ALREADY left the game before `.restorePending` was queued (`departed == #[]`),
   -- `effectiveDeparted` prepends `p1` from `p.promptPlayer?` so `.mayDiscardDraw p1 1` is declined:
   let gLeftP1 := gBase.playerLeavesGame p1
   let gRestorePreDeparted :=
-    gLeftP1.resumePendingReplacement (.restorePending (.mayDiscardDraw p1 1) false none #[])
+    gLeftP1.stepWorkStep (.restorePending (.mayDiscardDraw p1 1) none #[])
   let gLeftP0 := gBase.playerLeavesGame p0
   let gRestorePreDepartedAttackers :=
-    gLeftP0.resumePendingReplacement (.restorePending .declareAttackers false none #[])
+    gLeftP0.stepWorkStep (.restorePending .declareAttackers none #[])
 
   let unifiedRestorePendingOk :=
     promptPlayerHelperOk &&
@@ -1616,7 +1613,7 @@ section Phase32Item3EventAlignment
   --     (i) `q != p` when `cardId` (owned by `p1` in `.exile`) leaves the game with `p1`:
   --         clears the prompt and deals `n` damage to remaining opponent `p2`;
   --     (ii) `q != p` when `cardId` is owned by `p0` (still in `.exile`): keeps the prompt open;
-  --     (iii) `q == p` with `interpWait?`: declines cleanly, logs
+  --     (iii) `q == p` with `TaskFrame.interp`: declines cleanly, logs
   --         `"declines (CR 800.4f)"`, and deals `n` damage to remaining opponents.
   let gWithP1Exiled := insertObject gBase bear p1 .exile
   let p1ExiledId := (gWithP1Exiled.objects.filter (fun o => o.owner == p1 && o.zone == .exile))[0]!.id
@@ -1632,19 +1629,20 @@ section Phase32Item3EventAlignment
       (.pending (.mayCastExiledElseDamage p0 p0ExiledId 3 (some p0BearId)))).concede p1
 
   let gCastExSelfLeave :=
-    ((gWithP0Exiled.change (.pushContinuationFrame {
-      interpWait? := some {
+    (gWithP0Exiled.changes #[
+      .pushContinuationFrame {},
+      .pushTask (.interp {
         ctx := { controller := p1 }
         queue := #[]
         stack := #[.branchOnChoice (Instruction.drawFixed 1) .noop]
-      }
-    })).change (.pending (.mayCastExiledElseDamage p1 p0ExiledId 2 none))).concede p1
+      }),
+      .pending (.mayCastExiledElseDamage p1 p0ExiledId 2 none) ]).concede p1
 
   let mayCastExiledLeaveOk :=
     gCastExP1Card.pending != .mayCastExiledElseDamage p0 p1ExiledId 3 (some p0BearId) &&
     (gCastExP1Card.player p2).life == p2LifeBefore - 3 &&
     gCastExP0Card.pending == .mayCastExiledElseDamage p0 p0ExiledId 3 (some p0BearId) &&
-    gCastExSelfLeave.currentInterpWait?.isNone &&
+    gCastExSelfLeave.topInterp?.isNone &&
     gCastExSelfLeave.log.any (·.endsWith "declines (CR 800.4f)") &&
     (gCastExSelfLeave.player p0).life == (gWithP0Exiled.player p0).life - 2 &&
     (gCastExSelfLeave.player p2).life == (gWithP0Exiled.player p2).life - 2
@@ -1734,9 +1732,9 @@ private def mustApply33i1 (g : Game) (p : PlayerId) (a : Action) : Game :=
   let g3Base := addPermanent (addPermanent (addPermanent g3 bear p0 p0) hero p1 p1) bear p2 p2
   let p1Hero3 := (g3Base.permanentsOf p1).find? (·.name == hero.name) |>.get!
 
-  -- 1a. Game-over active-resolution & transient prompt/proposal/continuation teardown across
-  --     `completeActiveResolutions`, `concede`, `receivePriority`, `finishConcedePriority`,
-  --     `concedePlayersLoop`, and `finishHostRandom`:
+  -- 1a. Game-over active-resolution & transient prompt/proposal/task teardown across
+  --     `completeActiveResolutions`, `concede`, `receivePriority`, `Concede.runConcedeTail`,
+  --     and `finishHostRandom`:
   let simpleAb : TriggeredAbility := TriggeredAbility.mkTrigger (.gainLife .you) (Effect.gainLife 1)
   let gAbStack := gBase.putTriggeredAbilityOnStack p0 p0Bear simpleAb "triggers" (eventCause := some testCause)
   let abObjId := gAbStack.stack.back!.objectId
@@ -1755,9 +1753,9 @@ private def mustApply33i1 (g : Game) (p : PlayerId) (a : Action) : Game :=
       .pending (.chooseMode p0),
       .afterRandom (.gainLife p0 1),
       .proposedSpell (some dummyProp),
-      .saveProposalCheckpoint,
-      .pendingReplacement (some .checkSBA),
-      .pushOuterPendingReplacement .checkSBA ]
+      .pushProposalScope p0 (.spell true),
+      .pushTask (.sbaFixpoint {}),
+      .pushTask (.sbaFixpoint {}) ]
   let isTornDown (g : Game) : Bool :=
     g.over &&
     g.continuations.isEmpty &&
@@ -1766,20 +1764,23 @@ private def mustApply33i1 (g : Game) (p : PlayerId) (a : Action) : Game :=
     g.pending == .none &&
     g.afterRandom == .none &&
     g.proposedSpell.isNone &&
-    g.proposalCheckpoint.isNone &&
-    g.pendingReplacement.isNone &&
-    g.outerPendingReplacements.isEmpty
+    g.proposalCheckpoints.isEmpty &&
+    g.tasks.isEmpty
 
   let gConcedeOver := gMidResDirty.concede p1
   let gLethalMidRes := gMidResDirty.loseLife p1 20 (cause := some testCause)
-  let gReceivePrioEntryOver := gLethalMidRes.checkSBA.receivePriority p0
+  let gLethalOver := gLethalMidRes.checkSBACounted.1
+  let gReceivePrioEntryOver := gLethalOver.receivePriority p0
   let gReceivePrioSbaOver :=
-    (gLethalMidRes.changes #[.pending .none, .afterRandom .none, .pendingReplacement none]).receivePriority p0
+    (gLethalMidRes.changes #[
+      .pending .none,
+      .afterRandom .none,
+      .setTasks (gLethalMidRes.tasks.filter TaskFrame.isProposalScope) ]).receivePriority p0
   let gFinishConcedeOver :=
-    gLethalMidRes.checkSBA.finishConcedePriority false none
+    gLethalOver.runConcedeTail {}
   let gConcedeLoopOver :=
-    gLethalMidRes.checkSBA.concedePlayersLoop #[p1] false true false none none none false #[]
-  let gHostRandomOver := gLethalMidRes.checkSBA.finishHostRandom
+    gLethalOver.runConcedeTail { remaining := #[p1], midResolutionOrBatch := true }
+  let gHostRandomOver := gLethalOver.finishHostRandom
 
   let gameOverTeardownOk :=
     isTornDown gConcedeOver &&
@@ -1793,10 +1794,10 @@ private def mustApply33i1 (g : Game) (p : PlayerId) (a : Action) : Game :=
   --     (and `openPromptWith` frame push for `.resolutionChoice`):
   let gEmptyFrameBeforeTargets :=
     ((gBase.change (.pushContinuationFrame {})).change
-      (.pendingReplacement (some (.restorePending (.chooseTargets p0))))).drainPendingContinuations
+      (.pushTask (.work (.restorePending (.chooseTargets p0))))).drainPendingContinuations
   let gRestoreFraPushesFrame :=
     ((gBase.change (.pushContinuationFrame {})).change
-      (.pendingReplacement (some (.restorePending (.resolutionChoice p0 (.mayCreateTokens .treasure 1)))))).drainPendingContinuations
+      (.pushTask (.work (.restorePending (.resolutionChoice p0 (.mayCreateTokens .treasure 1)))))).drainPendingContinuations
   let emptyTopFrameOk :=
     gBase.continuations.isEmpty &&
     gEmptyFrameBeforeTargets.pending == .chooseTargets p0 &&
@@ -1804,10 +1805,10 @@ private def mustApply33i1 (g : Game) (p : PlayerId) (a : Action) : Game :=
     gRestoreFraPushesFrame.pending == .resolutionChoice p0 (.mayCreateTokens .treasure 1) &&
     gRestoreFraPushesFrame.continuations.size == 1
 
-  -- 1c. Ward `outerCont?` ordering (`finishWardAndDrain`, `sacrificeForActivation` `.payWard`,
+  -- 1c. Ward task ordering (`finishWardAndDrain`, `sacrificeForActivation` `.payWard`,
   --     and `afterWardResolved` guard):
-  --     Paying ward with an outer `PendingReplacement` runs `outerCont?` (which pauses on a
-  --     prompt) BEFORE `afterWardResolved` grants idle priority or pops frames prematurely:
+  --     Paying ward with a queued `.work` task runs the `.work` task (which pauses on a
+  --     prompt) BEFORE `.driver .afterWard` grants idle priority or pops frames prematurely:
   let gWithForest := addPermanent gBase forest p0 p0
   let fId := (gWithForest.permanentsOf p0).find? (·.name == forest.name) |>.get!.id
   let gWithMana := mustApply33i1 gWithForest p0 (.tapForMana fId (.colored .green))
@@ -1816,20 +1817,20 @@ private def mustApply33i1 (g : Game) (p : PlayerId) (a : Action) : Game :=
   let gWardSetup :=
     ((gWardStack1.change (.pushContinuationFrame {})).changes #[
       .pending (.payWard p0 wardAbId1 (CostSpec.ofGeneric 1)),
-      .pendingReplacement (some (.restorePending (.mayDiscardDraw p0 1))) ])
+      .pushTask (.work (.restorePending (.mayDiscardDraw p0 1))) ])
   let gWardPaidMana := mustApply33i1 gWardSetup p0 .payGeneric
   let gWardStack2 := gBase.putTriggeredAbilityOnStack p0 p0Bear simpleAb "triggers" (eventCause := some testCause)
   let wardAbId2 := gWardStack2.stack.back!.objectId
   let gWardSacSetup :=
     ((gWardStack2.change (.pushContinuationFrame {})).changes #[
       .pending (.payWard p0 wardAbId2 (CostSpec.sacrificePermanents 1) #[]),
-      .pendingReplacement (some (.restorePending (.mayDiscardDraw p0 1))) ])
+      .pushTask (.work (.restorePending (.mayDiscardDraw p0 1))) ])
   let gWardPaidSac := mustApply33i1 gWardSacSetup p0 (.sacrifice p0Bear.id)
   let wardOuterOrderOk :=
     gWardPaidMana.pending == .mayDiscardDraw p0 1 &&
-    gWardPaidMana.pendingReplacement == none &&
+    gWardPaidMana.tasks == #[.driver .afterWard] &&
     gWardPaidSac.pending == .mayDiscardDraw p0 1 &&
-    gWardPaidSac.pendingReplacement == none
+    gWardPaidSac.tasks == #[.driver .afterWard]
 
   -- 1d. Unified `.mayResolve` departure handling (`.branchOnChoice` decline & illegal targets),
   --     `.chooseCards` `.stashedCause none`, `.orderLibraryBottom`, and `.searchLibrary` (`plusOneAfterSearch`):
@@ -1843,13 +1844,14 @@ private def mustApply33i1 (g : Game) (p : PlayerId) (a : Action) : Game :=
   let gMayTargetGone := gBeginMayAfterStale.concede p1
   -- `q == p` on `.mayResolve` with `.branchOnChoice` `onNo` resumes `.ifYouDont` branch:
   let gMayIfYouDont :=
-    ((g3Base.change (.pushContinuationFrame {
-      interpWait? := some {
+    (g3Base.changes #[
+      .pushContinuationFrame {},
+      .pushTask (.interp {
         ctx := { controller := p1, sourceId := some p1Hero3.id }
         queue := #[]
         stack := #[.branchOnChoice (Instruction.gainLifeFixed 1) (Instruction.loseLifeFixed 3 .opponents)]
-      }
-    })).change (.pending (.mayResolve p1))).concede p1
+      }),
+      .pending (.mayResolve p1) ]).concede p1
   -- `.chooseCards` (`q == p`) clears `.stashedCause none`:
   let gChooseCardsLeave :=
     ((g3Base.change (.pushContinuationFrame { stashedCause := some testCause })).change
@@ -1870,7 +1872,7 @@ private def mustApply33i1 (g : Game) (p : PlayerId) (a : Action) : Game :=
 
   let mayAndScratchCleanupOk :=
     gMayTargetGone.pending == .none &&
-    gMayTargetGone.currentInterpWait?.isNone &&
+    gMayTargetGone.topInterp?.isNone &&
     gMayTargetGone.continuations.isEmpty &&
     gMayTargetGone.log.any (· == "The target is no longer legal") &&
     gMayIfYouDont.pending == .none &&
@@ -1897,7 +1899,7 @@ private def mustApply33i1 (g : Game) (p : PlayerId) (a : Action) : Game :=
 
 end Phase33Item1EventAlignment
 
-/-! ### Phase 33 Item 2: Modal `chosen` revalidation & departed-seat guards in `runPostStep`, and `.restorePending` cost/2HG-combat/`.unlessPays` completion -/
+/-! ### Phase 33 Item 2: Modal `chosen` revalidation & departed-seat guards in `stepPostStep`, and `.restorePending` cost/2HG-combat/`.unlessPays` completion -/
 section Phase33Item2EventAlignment
 
 private def mustApply33i2 (g : Game) (p : PlayerId) (a : Action) : Game :=
@@ -1913,7 +1915,7 @@ private def mustApply33i2 (g : Game) (p : PlayerId) (a : Action) : Game :=
   let gBase := addPermanent (addPermanent g3 bear p0 p0) hero p1 p1
   let p0Bear := (gBase.permanentsOf p0).find? (·.name == bear.name) |>.get!
 
-  -- 2a. Departed-seat `!g.stillInGame p` and controller/caster guards in `Decisions.runPostStep`:
+  -- 2a. Departed-seat `!g.stillInGame p` and controller/caster guards in `Continuations.stepPostStep`:
   let gLeftP1 := gBase.playerLeavesGame p1
   let oppTrig : TriggeredAbility :=
     TriggeredAbility.mkTrigger (.gainLife .you) { targets := .creature, body := Instruction.tap (.target 0) }
@@ -1921,8 +1923,8 @@ private def mustApply33i2 (g : Game) (p : PlayerId) (a : Action) : Game :=
   let p0TrigId := gP0TrigAwaiting.stack.back!.objectId
   -- Calling `.resumeChooseTargetsAfterLeave p1` (departed) or `.resumeChooseTargetsAfterLeave p2`
   -- (living non-controller) prompts `p0` via `afterTriggerTargetsChosen` instead of removing `p0`'s trigger:
-  let gTargetPostDeparted := (gP0TrigAwaiting.change (.pending .none)).runPostStep (.resumeChooseTargetsAfterLeave p1)
-  let gTargetPostWrongSeat := (gP0TrigAwaiting.change (.pending .none)).runPostStep (.resumeChooseTargetsAfterLeave p2)
+  let gTargetPostDeparted := (gP0TrigAwaiting.change (.pending .none)).stepPostStep (.resumeChooseTargetsAfterLeave p1)
+  let gTargetPostWrongSeat := (gP0TrigAwaiting.change (.pending .none)).stepPostStep (.resumeChooseTargetsAfterLeave p2)
   -- When `p0` has an open `proposedSpell`, `.resumeChooseTargetsAfterLeave p2` neither reverses/grants priority
   -- when `prop.spellId` is gone nor leaves `p0`'s live targeted proposal without `.chooseTargets p0`:
   let tapSpellDef : CardDef := {
@@ -1933,12 +1935,12 @@ private def mustApply33i2 (g : Game) (p : PlayerId) (a : Action) : Game :=
   }
   let gTap0 := insertObject gLeftP1 tapSpellDef p0 (.hand p0)
   let gTapCast := mustApply33i2 gTap0 p0 (.cast (gTap0.player p0).hand.back!)
-  let gTargetOtherPropLive := (gTapCast.change (.pending .none)).runPostStep (.resumeChooseTargetsAfterLeave p2)
+  let gTargetOtherPropLive := (gTapCast.change (.pending .none)).stepPostStep (.resumeChooseTargetsAfterLeave p2)
   let vanishedProp : ProposedSpell := { gTapCast.proposedSpell.get! with spellId := ⟨999999⟩ }
   let vanishedPropP2 : ProposedSpell := { vanishedProp with caster := p2 }
   let gVanishedOnCastP2 := gTapCast.changes #[.proposedSpell (some vanishedPropP2), .pending .none]
-  let gTargetOwnPropGone := gVanishedOnCastP2.runPostStep (.resumeChooseTargetsAfterLeave p2)
-  let gTargetOtherPropGone := gVanishedOnCastP2.runPostStep (.resumeChooseTargetsAfterLeave p0)
+  let gTargetOwnPropGone := gVanishedOnCastP2.stepPostStep (.resumeChooseTargetsAfterLeave p2)
+  let gTargetOtherPropGone := gVanishedOnCastP2.stepPostStep (.resumeChooseTargetsAfterLeave p0)
   -- Queued waiting trigger proves whether `receivePriority` ran (which stacks waiting triggers):
   let probeWt : WaitingTrigger := {
     controller := p0
@@ -1949,21 +1951,21 @@ private def mustApply33i2 (g : Game) (p : PlayerId) (a : Action) : Game :=
     eventCause := some testCause
   }
   let gTrigWithProbe := (gP0TrigAwaiting.change (.pending .none)).change (.waitingTriggers #[probeWt])
-  let gOwnVanishedWithTrig := gTrigWithProbe.changes #[.saveProposalCheckpoint, .proposedSpell (some vanishedProp)]
+  let gOwnVanishedWithTrig := gTrigWithProbe.changes #[.pushProposalScope p0 (.spell true), .proposedSpell (some vanishedProp)]
   let gOtherCasterVanishedWithTrig :=
-    gTrigWithProbe.changes #[.pendingPriority (some p0), .saveProposalCheckpoint, .proposedSpell (some vanishedPropP2)]
-  -- (1) Own vanished proposal (`caster == p2` while `activePlayer == p0` and `ckpt.pendingPriority == some p0`, plus `caster == p0`)
-  --     + `p0`'s trigger: reverses the proposal, overwrites `pendingPriority`, prompts `.chooseTargets p0`, and returns priority to caster:
-  let gTargetOwnSeatWithTrig := gOwnVanishedWithTrig.runPostStep (.resumeChooseTargetsAfterLeave p0)
+    gTrigWithProbe.changes #[.pushProposalScope p2 (.spell true), .proposedSpell (some vanishedPropP2)]
+  -- (1) Own vanished proposal (`caster == p2` while `activePlayer == p0`, plus `caster == p0`)
+  --     + `p0`'s trigger: reverses the proposal, queues priority for caster, prompts `.chooseTargets p0`, and returns priority to caster:
+  let gTargetOwnSeatWithTrig := gOwnVanishedWithTrig.stepPostStep (.resumeChooseTargetsAfterLeave p0)
   let gTargetOwnSeatAnnounced := mustApply33i2 gTargetOwnSeatWithTrig p0 (.target (.permanent p0Bear.id))
-  let gTargetOwnP2SeatWithTrig := gOtherCasterVanishedWithTrig.runPostStep (.resumeChooseTargetsAfterLeave p2)
+  let gTargetOwnP2SeatWithTrig := gOtherCasterVanishedWithTrig.stepPostStep (.resumeChooseTargetsAfterLeave p2)
   let gTargetOwnP2SeatAnnounced := mustApply33i2 gTargetOwnP2SeatWithTrig p0 (.target (.permanent p0Bear.id))
   -- (2) Other player's vanished proposal (`caster != p` on both `p == p2` and `caster == p2, p == p0`) + `p0`'s trigger:
   --     prompts `.chooseTargets p0` first, and once `p0Bear.id` is announced, `afterTriggerTargetsChosen` reverses the
   --     vanished proposal (preserving `p0TrigId`'s target) and runs `receivePriority` for the vanished caster:
-  let gTargetOtherPropGoneWithTrig := gOwnVanishedWithTrig.runPostStep (.resumeChooseTargetsAfterLeave p2)
+  let gTargetOtherPropGoneWithTrig := gOwnVanishedWithTrig.stepPostStep (.resumeChooseTargetsAfterLeave p2)
   let gTargetOtherAnnouncedA := mustApply33i2 gTargetOtherPropGoneWithTrig p0 (.target (.permanent p0Bear.id))
-  let gTargetOtherCasterSameSeat := gOtherCasterVanishedWithTrig.runPostStep (.resumeChooseTargetsAfterLeave p0)
+  let gTargetOtherCasterSameSeat := gOtherCasterVanishedWithTrig.stepPostStep (.resumeChooseTargetsAfterLeave p0)
   let gTargetOtherAnnouncedB := mustApply33i2 gTargetOtherCasterSameSeat p0 (.target (.permanent p0Bear.id))
   -- (3) No-legal-target trigger (`ceaseToExist` CR 603.3d) alongside own vs other vanished `proposedSpell`:
   let tokOnlyTrig : TriggeredAbility :=
@@ -1975,20 +1977,20 @@ private def mustApply33i2 (g : Game) (p : PlayerId) (a : Action) : Game :=
       (.pending .none)).change (.waitingTriggers #[probeWt])
   let noLegalTrigId := gNoLegalTrig0.stack.back!.objectId
   let gNoLegalOwnRemoved :=
-    (gNoLegalTrig0.changes #[.pendingPriority (some p0), .saveProposalCheckpoint, .proposedSpell (some vanishedPropP2)]).runPostStep
+    (gNoLegalTrig0.changes #[.pushProposalScope p2 (.spell true), .proposedSpell (some vanishedPropP2)]).stepPostStep
       (.resumeChooseTargetsAfterLeave p2)
   let gNoLegalOtherRemoved :=
-    (gNoLegalTrig0.changes #[.pendingPriority (some p0), .saveProposalCheckpoint, .proposedSpell (some vanishedPropP2)]).runPostStep
+    (gNoLegalTrig0.changes #[.pushProposalScope p2 (.spell true), .proposedSpell (some vanishedPropP2)]).stepPostStep
       (.resumeChooseTargetsAfterLeave p0)
   -- (4) Plain `reverseProposedSpell` (`alwaysGrantPriority == false`) while `p0TrigId` still needs targets:
   --     both with a post-checkpoint kept stack entry + `probeWt` (stacks `waitingTriggers` via `receivePriority` and prompts `.chooseTargets p0`)
-  --     and with no waiting triggers / kept events (prompts `.chooseTargets p0` and stashes `pendingPriority = some p2`):
+  --     and with no waiting triggers / kept events (prompts `.chooseTargets p0` and queues priority for `p2`):
   let gPlainRevWithTrig :=
     (gOtherCasterVanishedWithTrig.change (.stackEntry p0TrigId .clearChosenModes)).reverseProposedSpell
   let gPlainRevAnnounced := mustApply33i2 gPlainRevWithTrig p0 (.target (.permanent p0Bear.id))
   let gPlainRevNoWt :=
-    (gP0TrigAwaiting.changes #[.pending .none, .pendingPriority (some p0),
-      .saveProposalCheckpoint, .proposedSpell (some vanishedPropP2)]).reverseProposedSpell
+    (gP0TrigAwaiting.changes #[.pending .none,
+      .pushProposalScope p2 (.spell true), .proposedSpell (some vanishedPropP2)]).reverseProposedSpell
   -- (5) Proposal reversal when a kept `.player (.gameEnded ..)` event is replayed while a non-proposal
   --     stacked trigger still needs targets (`triggerNeedingTargets.isSome`): both `alwaysGrantPriority`
   --     (`.resumeChooseTargetsAfterLeave` and `afterTriggerTargetsChosen`) and plain `reverseProposedSpell`
@@ -2003,30 +2005,30 @@ private def mustApply33i2 (g : Game) (p : PlayerId) (a : Action) : Game :=
     })).putTriggeredAbilityOnStack p0 p0Bear oppTrig "triggers" (eventCause := some testCause)).change (.pending .none))
   let overTrigId := gOverStackCont.stack.back!.objectId
   let gOverBaseCont :=
-    ((gOverStackCont.changes #[.saveProposalCheckpoint, .proposedSpell (some vanishedProp)]).playerLeavesGame
+    ((gOverStackCont.changes #[.pushProposalScope p0 (.spell true), .proposedSpell (some vanishedProp)]).playerLeavesGame
       p2).decideGameIfFinished.get!
   let gOverBaseFlat :=
-    ((gP0TrigAwaiting.changes #[.pending .none, .saveProposalCheckpoint, .proposedSpell (some vanishedProp)]).playerLeavesGame
+    ((gP0TrigAwaiting.changes #[.pending .none, .pushProposalScope p0 (.spell true), .proposedSpell (some vanishedProp)]).playerLeavesGame
       p2).decideGameIfFinished.get!
-  let gOverAlwaysGrantCont := gOverBaseCont.runPostStep (.resumeChooseTargetsAfterLeave p0)
-  let gOverAlwaysGrantFlat := gOverBaseFlat.runPostStep (.resumeChooseTargetsAfterLeave p0)
+  let gOverAlwaysGrantCont := gOverBaseCont.stepPostStep (.resumeChooseTargetsAfterLeave p0)
+  let gOverAlwaysGrantFlat := gOverBaseFlat.stepPostStep (.resumeChooseTargetsAfterLeave p0)
   let gOverPlainRevCont := gOverBaseCont.reverseProposedSpell
   let gOverPlainRevFlat := gOverBaseFlat.reverseProposedSpell
-  let gOverOtherSeatLeave := gOverBaseCont.runPostStep (.resumeChooseTargetsAfterLeave p2)
+  let gOverOtherSeatLeave := gOverBaseCont.stepPostStep (.resumeChooseTargetsAfterLeave p2)
   let gOverAfterTrigBracketed :=
     (((gOverStackCont.changes #[
-      .saveProposalCheckpoint,
+      .pushProposalScope p0 (.spell true),
       .proposedSpell (some vanishedProp),
       .beginProposalAction .costAction,
       .stackEntry overTrigId (.targetsAnnounced true),
       .endProposalAction]).playerLeavesGame p2).decideGameIfFinished.get!).afterTriggerTargetsChosen
   let gOverAfterTrigDirect := gOverBaseCont.afterTriggerTargetsChosen
   let gModePostDeparted :=
-    ((gLeftP1.change (.pushContinuationFrame {})).runPostStep (.resumeTriggerModesAfterLeave p1 p0TrigId 1 #[]))
+    ((gLeftP1.change (.pushContinuationFrame {})).stepPostStep (.resumeTriggerModesAfterLeave p1 p0TrigId 1 #[])).runUntilIdleOrPrompt 0
   let gUpToPostDeparted :=
-    ((gLeftP1.change (.pushContinuationFrame {})).runPostStep (.resumeUpToTriggerModesAfterLeave p1 p0TrigId 1 #[]))
+    ((gLeftP1.change (.pushContinuationFrame {})).stepPostStep (.resumeUpToTriggerModesAfterLeave p1 p0TrigId 1 #[])).runUntilIdleOrPrompt 0
   let gHkPostDeparted :=
-    ((gLeftP1.change (.pushContinuationFrame {})).runPostStep (.resumeHawkeyeModesAfterLeave p1 p0TrigId 1 #[]))
+    ((gLeftP1.change (.pushContinuationFrame {})).stepPostStep (.resumeHawkeyeModesAfterLeave p1 p0TrigId 1 #[])).runUntilIdleOrPrompt 0
   let departedSeatGuardsOk :=
     (gTargetPostDeparted.findObject? p0TrigId).any (·.zone == .stack) &&
     gTargetPostDeparted.pending == .chooseTargets p0 &&
@@ -2050,7 +2052,7 @@ private def mustApply33i2 (g : Game) (p : PlayerId) (a : Action) : Game :=
     gTargetOwnSeatAnnounced.waitingTriggers.isEmpty &&
     gTargetOwnP2SeatWithTrig.proposedSpell.isNone &&
     gTargetOwnP2SeatWithTrig.pending == .chooseTargets p0 &&
-    gTargetOwnP2SeatWithTrig.pendingPriority == some p2 &&
+    gTargetOwnP2SeatWithTrig.queuedPriorityRecipient? == some p2 &&
     gTargetOwnP2SeatAnnounced.pending == .none &&
     gTargetOwnP2SeatAnnounced.proposedSpell.isNone &&
     gTargetOwnP2SeatAnnounced.priority == p2 &&
@@ -2085,13 +2087,13 @@ private def mustApply33i2 (g : Game) (p : PlayerId) (a : Action) : Game :=
     gNoLegalOtherRemoved.waitingTriggers.isEmpty &&
     gPlainRevWithTrig.proposedSpell.isNone &&
     gPlainRevWithTrig.pending == .chooseTargets p0 &&
-    gPlainRevWithTrig.pendingPriority == some p2 &&
+    gPlainRevWithTrig.queuedPriorityRecipient? == some p2 &&
     gPlainRevAnnounced.waitingTriggers.isEmpty &&
     gPlainRevAnnounced.pending == .none &&
     gPlainRevAnnounced.priority == p2 &&
     gPlainRevNoWt.proposedSpell.isNone &&
     gPlainRevNoWt.pending == .chooseTargets p0 &&
-    gPlainRevNoWt.pendingPriority == some p2 &&
+    gPlainRevNoWt.queuedPriorityRecipient? == some p2 &&
     gOverAlwaysGrantCont.over && gOverAlwaysGrantCont.pending == .none &&
     gOverAlwaysGrantCont.continuations.isEmpty && gOverAlwaysGrantCont.proposedSpell.isNone &&
     (gOverAlwaysGrantCont.findObject? resAbId).isNone &&
@@ -2172,7 +2174,7 @@ private def mustApply33i2 (g : Game) (p : PlayerId) (a : Action) : Game :=
   let gTrigModesPicked0 := mustApply33i2 gTrigModesStack p0 (.chooseMode 0)
   let gTrigModesAfterLeave := gTrigModesPicked0.concede p1
   let gTrigModesFinalize0 :=
-    (gTrigModesAfterLeave.change (.pending .none)).runPostStep
+    (gTrigModesAfterLeave.change (.pending .none)).stepPostStep
       (.resumeTriggerModesAfterLeave p0 trigModesObjId 0 #[1, 2])
   let trigModesRevalOk :=
     gTrigModesAfterLeave.pending == .resolutionChoice p0 (.triggerModes trigModesObjId 2 #[]) &&
@@ -2183,10 +2185,10 @@ private def mustApply33i2 (g : Game) (p : PlayerId) (a : Action) : Game :=
   --       when `chosen` contained invalidated mode `0`, `validChosen` filters out `0` (re-opening when
   --       another legal mode remains choosable, or finalizing `validChosen` when none remain):
   let gUpToReopen :=
-    ((gTrigModesAfterLeave.change (.pushContinuationFrame {})).change (.pending .none)).runPostStep
+    ((gTrigModesAfterLeave.change (.pushContinuationFrame {})).change (.pending .none)).stepPostStep
       (.resumeUpToTriggerModesAfterLeave p0 trigModesObjId 0 #[0, 1])
   let gUpToFilter :=
-    ((gTrigModesAfterLeave.change (.pushContinuationFrame {})).change (.pending .none)).runPostStep
+    ((gTrigModesAfterLeave.change (.pushContinuationFrame {})).change (.pending .none)).stepPostStep
       (.resumeUpToTriggerModesAfterLeave p0 trigModesObjId 0 #[0, 1, 2])
   let gHkNoCreatures := g3
   let gHkStack :=
@@ -2196,7 +2198,7 @@ private def mustApply33i2 (g : Game) (p : PlayerId) (a : Action) : Game :=
   let hkObjId := gHkStack.stack.back!.objectId
   -- Mode 0 (`Net — target creature`) is illegal on empty battlefield while mode 2 (`Boomerang`) is legal:
   let gHkFiltered :=
-    (gHkStack.change (.pending .none)).runPostStep (.resumeHawkeyeModesAfterLeave p0 hkObjId 1 #[0, 2])
+    (gHkStack.change (.pending .none)).stepPostStep (.resumeHawkeyeModesAfterLeave p0 hkObjId 1 #[0, 2])
   let upToAndHkFilterOk :=
     gUpToReopen.pending == .resolutionChoice p0 (.upToTriggerModes trigModesObjId 1 #[1]) &&
     gUpToFilter.pending == .none &&
@@ -2207,7 +2209,7 @@ private def mustApply33i2 (g : Game) (p : PlayerId) (a : Action) : Game :=
   -- 2c. `.restorePending` proposal-cost `proposalCostPromptStillPayable`, 2HG attacker
   --     `.assignCombatDamage`, and `.unlessPays` flushing:
   let gRestoreDeadCost :=
-    gLeftP1.resumePendingReplacement (.restorePending (.discardForAdditionalCost p1) false none #[])
+    gLeftP1.stepWorkStep (.restorePending (.discardForAdditionalCost p1) none #[])
   -- `.assignCombatDamage q true`: departed `q` with no living teammate needing assignment clears
   -- `pendingBlockerAssignments` and logs CR 800.4j, whereas living `q` without needing assignment
   -- keeps `pendingBlockerAssignments` untouched and does NOT log CR 800.4j:
@@ -2215,10 +2217,10 @@ private def mustApply33i2 (g : Game) (p : PlayerId) (a : Action) : Game :=
   let dummyAsgn : CreatureCombatAssignment := { source := p0BearId, toCreatures := #[], toPlayer := 2 }
   let gWithAsgnLiving := gBase.change (.pendingBlockerAssignments #[dummyAsgn])
   let gRestoreLivingAtk :=
-    gWithAsgnLiving.resumePendingReplacement (.restorePending (.assignCombatDamage p0 true) false none #[])
+    gWithAsgnLiving.stepWorkStep (.restorePending (.assignCombatDamage p0 true) none #[])
   let gWithAsgnDead := (gWithAsgnLiving.playerLeavesGame p0).change (.pendingBlockerAssignments #[dummyAsgn])
   let gRestoreDeadAtk :=
-    gWithAsgnDead.resumePendingReplacement (.restorePending (.assignCombatDamage p0 true) false none #[])
+    gWithAsgnDead.stepWorkStep (.restorePending (.assignCombatDamage p0 true) none #[])
   -- 2HG (`areTeammates p0 p1`): when `p0` departed and living teammate `p1` controls a multi-blocked
   -- attacker needing assignment, `.restorePending (.assignCombatDamage p0 true)` hands off to `p1` (CR 800.4h):
   let g2HG0 := mkTwoHeadedGiant18 3302
@@ -2233,20 +2235,21 @@ private def mustApply33i2 (g : Game) (p : PlayerId) (a : Action) : Game :=
         #[(g2HG1.snapshot (g2HG1.object! b1Id), p1AtkId), (g2HG1.snapshot (g2HG1.object! b2Id), p1AtkId)])).record
       (GameEvent.becameBlocked g2HG1.turnNumber (g2HG1.snapshot (g2HG1.object! p1AtkId)) #[b1Id, b2Id])).playerLeavesGame p0
   let g2HGHandoff :=
-    g2HGCombat.resumePendingReplacement (.restorePending (.assignCombatDamage p0 true) false none #[])
+    g2HGCombat.stepWorkStep (.restorePending (.assignCombatDamage p0 true) none #[])
   -- `.unlessPays` flushing in `.restorePending` when `p1` left via `playerLeavesGame`:
   let gUnless0 :=
-    ((gBase.change (.pushContinuationFrame {
-      interpWait? := some {
+    gBase.changes #[
+      .pushContinuationFrame {},
+      .pushTask (.interp {
         ctx := { controller := p0 }
         queue := #[]
         stack := #[.unlessPays p1 (Instruction.gainLifeFixed 3)]
-      }
-    })).change (.pending (.payOrLetCounter p1 2 none)))
+      }),
+      .pending (.payOrLetCounter p1 2 none) ]
   let p0LifeBefore := (gUnless0.player p0).life
   let gUnlessLeft := (gUnless0.change (.pending .none)).playerLeavesGame p1
   let gUnlessRestored :=
-    gUnlessLeft.resumePendingReplacement (.restorePending (.payOrLetCounter p1 2 none) false none #[p1])
+    (gUnlessLeft.stepWorkStep (.restorePending (.payOrLetCounter p1 2 none) none #[p1])).runUntilIdleOrPrompt 0
 
   let restorePendingCompleteOk :=
     gRestoreDeadCost.pending == .none &&
@@ -2259,7 +2262,7 @@ private def mustApply33i2 (g : Game) (p : PlayerId) (a : Action) : Game :=
     g2HGHandoff.pending == .assignCombatDamage p1 true &&
     g2HGHandoff.log.any (·.endsWith "assigns combat damage (CR 800.4h)") &&
     gUnlessRestored.pending == .none &&
-    gUnlessRestored.currentInterpWait?.isNone &&
+    gUnlessRestored.topInterp?.isNone &&
     (gUnlessRestored.player p0).life == p0LifeBefore + 3
 
   mustHold "2a.departedSeatGuardsOk" departedSeatGuardsOk &&
@@ -2321,21 +2324,20 @@ private def mustApply33i3 (g : Game) (p : PlayerId) (a : Action) : Game :=
   let stolenVehId := (gStolenVeh0.permanentsOf p0).find? (·.name == "P33 Skiff") |>.get!.id
   let gCrewStolen := mustApply33i3 gStolenVeh0 p0 (.activate stolenVehId 0)
   let gCrewStolenAfterLeave := gCrewStolen.concede p1
-  -- When `.resumeProposalCostAfterLeave` reverses a living caster's proposal inside `.seq first rest`,
-  -- `checkReversal` stops un-checkpointed proposal tails (`gCrewSeqTail`), while a pre-proposal
-  -- continuation saved in `proposalCheckpoint` (`gCrewCkptAfterLeave`) runs once via `reverseProposedSpell`:
+  -- When `.resumeProposalCostAfterLeave` reverses a living caster's proposal,
+  -- `.proposalScope` unwind discards proposal-internal tails above the scope (`gCrewSeqTail`),
+  -- while a pre-proposal task saved below `.proposalScope` (`gCrewCkptAfterLeave`) runs once via `reverseProposedSpell`:
   let p0LifeBeforeCrew := (gStolenVeh0.player p0).life
   let gStolenVehWithCont :=
     gStolenVeh0.changes #[
       .pushContinuationFrame {},
-      .pendingReplacement (some (.finishPostStep (.gainLifePlayer p0 3))) ]
+      .pushTask (.work (.finishPostStep (.gainLifePlayer p0 3))) ]
   let gCrewCkptAfterLeave := (mustApply33i3 gStolenVehWithCont p0 (.activate stolenVehId 0)).concede p1
   let savedCrewPending := gCrewStolen.pending
   let (gCrewVehGone, _) := (gCrewStolen.change (.pending .none)).move stolenVehId .exile none (cause := some testCause)
   let gCrewSeqTail :=
-    gCrewVehGone.resumePendingReplacement
-      (.seq (.finishPostStep (.resumeProposalCostAfterLeave p0 savedCrewPending))
-            (.finishPostStep (.gainLifePlayer p0 3)))
+    ((gCrewVehGone.pushTask (.work (.finishPostStep (.gainLifePlayer p0 3)))).pushTask
+      (.work (.finishPostStep (.resumeProposalCostAfterLeave p0 savedCrewPending)))).runUntilIdleOrPrompt 0
 
   let gOwnVeh0 := addPermanent gBase vehicleDef p0 p0
   let ownVehId := (gOwnVeh0.permanentsOf p0).find? (·.name == "P33 Skiff") |>.get!.id
@@ -2478,10 +2480,10 @@ private def mustApply33i3 (g : Game) (p : PlayerId) (a : Action) : Game :=
     ((gLeftP1.change (.pushContinuationFrame {})).change
       (.afterRandom (.gainLife p0 3))).finishAfterRandom false
   let gPostRunGainSurviving :=
-    gLeftP1.runPostStep (.runAfterRandom (.gainLife p0 3))
+    gLeftP1.stepPostStep (.runAfterRandom (.gainLife p0 3))
   let p1LifeDeadBefore := (gLeftP1.player p1).life
   let gPostRunGainDeparted :=
-    gLeftP1.runPostStep (.runAfterRandom (.gainLife p1 5))
+    gLeftP1.stepPostStep (.runAfterRandom (.gainLife p1 5))
   -- `Actions.rawActor` on `.resolveRandom (.orderInto #[] (.outside p2) none)` returns `some p2`:
   let gOrderOutside := gBase.change (.pending (.resolveRandom (.orderInto #[] (.outside p2) none)))
 
@@ -2637,7 +2639,7 @@ private def mustApply33i4 (g : Game) (p : PlayerId) (a : Action) : Game :=
   }
   let gZemoPrompt :=
     (gZemoStack.change (.pushContinuationFrame {})).changes #[
-      .saveProposalCheckpoint,
+      .pushProposalScope p0 .activatedAbility,
       .proposedSpell (some zemoProp),
       .pending (.resolutionChoice p0 (.zemoBoastExile abId zemoSrc.id)) ]
   let gZemoActivated := mustApply33i4 gZemoPrompt p0 (.choosePermanents #[blackGyId])
@@ -2660,7 +2662,7 @@ private def mustApply33i4 (g : Game) (p : PlayerId) (a : Action) : Game :=
 
 end Phase33Item4EventAlignment
 
-/-! ### Phase 34 Item 1: `reverseToProposalCheckpointCore?` non-proposal modal trigger preservation, `finishResolutionChoice` / `finishAndGrantPriority` / `afterWardResolved` proposal reversal & `interpWait?` ordering -/
+/-! ### Phase 34 Item 1: `reverseToProposalCheckpointCore?` non-proposal modal trigger preservation, `finishResolutionChoice` / `finishAndGrantPriority` / `afterWardResolved` proposal reversal & `TaskFrame.interp` ordering -/
 section Phase34Item1EventAlignment
 
 #guard
@@ -2687,7 +2689,7 @@ section Phase34Item1EventAlignment
       p0 p0Bear simpleTrigAb "triggers" (eventCause := some testCause)
   let modalTrigId := gWithTrigs0.stack[0]!.objectId
   let noLegalTrigId := gWithTrigs0.stack[1]!.objectId
-  let gModalCp0 := gWithTrigs0.change .saveProposalCheckpoint
+  let gModalCp0 := gWithTrigs0.change (.pushProposalScope p0 (.spell true))
   let (gModalCp1, modalStackBoltId) := gModalCp0.move handBoltId .stack (some p0) (cause := some testCause)
   let modalBoltProp : ProposedSpell := {
     caster := p0
@@ -2725,7 +2727,7 @@ section Phase34Item1EventAlignment
     mustHold "1a.noLegalRemoved" (!gReversedModal.stack.any (·.objectId == noLegalTrigId)) &&
     mustHold "1a.noLegalGone" (gReversedModal.findObject? noLegalTrigId).isNone
 
-  let gCp0 := gBase.change .saveProposalCheckpoint
+  let gCp0 := gBase.change (.pushProposalScope p0 (.spell true))
   let (gCp1, stackBoltId) := gCp0.move handBoltId .stack (some p0) (cause := some testCause)
   let boltProp : ProposedSpell := {
     caster := p0
@@ -2792,7 +2794,7 @@ section Phase34Item1EventAlignment
   --     - Game-over (`g.over`) reverses orphaned `proposedSpell` before `completeActiveResolutions`;
   --     - Live `proposedSpell` returns without granting idle priority;
   --     - Vanished `proposedSpell` reverses via `reverseProposedSpell`;
-  --     - `interpWait?` (`.branchOnChoice` and queued instruction) resumes and drains
+  --     - `TaskFrame.interp` (`.branchOnChoice` and queued instruction) resumes and drains
   --       before popping the continuation frame.
   let gWardOver := gOverWithProp.afterWardResolved
   let gWardLiveProp :=
@@ -2800,22 +2802,23 @@ section Phase34Item1EventAlignment
   let gWardVanishedProp := gVanishedProp.afterWardResolved
   let interpCtx34 : InterpCtx := { controller := p0, sourceId := some p0Bear.id }
   let gWardMayResume :=
-    ((gBase.change (.pushContinuationFrame {
-      interpWait? := some {
+    (gBase.changes #[
+      .pushContinuationFrame { stepEnv := #[(⟨999⟩, { succeeded := true })] },
+      .pushTask (.interp {
         ctx := interpCtx34
         queue := #[]
         stack := #[.branchOnChoice (Instruction.gainLifeFixed 4) .noop]
-      }
-      stepEnv := #[(⟨999⟩, { succeeded := true })]
-    })).change (.pending .none)).afterWardResolved
+      }),
+      .pending .none ]).afterWardResolved
   let gWardTrigSeqResume :=
-    ((gBase.change (.pushContinuationFrame {
-      interpWait? := some {
+    (gBase.changes #[
+      .pushContinuationFrame {},
+      .pushTask (.interp {
         ctx := interpCtx34
         queue := #[Instruction.gainLifeFixed 4]
         stack := #[]
-      }
-    })).change (.pending .none)).afterWardResolved
+      }),
+      .pending .none ]).afterWardResolved
 
   let afterWardOk :=
     gWardOver.over && gWardOver.proposedSpell.isNone &&
@@ -2826,7 +2829,7 @@ section Phase34Item1EventAlignment
     gWardVanishedProp.proposedSpell.isNone &&
     (gWardVanishedProp.player p0).hand.contains handBoltId &&
     (gWardMayResume.player p0).life == (gBase.player p0).life + 4 &&
-    gWardMayResume.currentInterpWait?.isNone &&
+    gWardMayResume.topInterp?.isNone &&
     gWardMayResume.continuations.isEmpty &&
     (gWardTrigSeqResume.player p0).life == (gBase.player p0).life + 4 &&
     gWardTrigSeqResume.continuations.isEmpty &&
@@ -2860,7 +2863,7 @@ section Phase34Item2EventAlignment
   -- 2a. `proposalCostPromptStillPayable`:
   --     Requires `!g.over && g.stillInGame caster` and a matching `g.proposedSpell` whose `spellId`
   --     is still on `.stack` (or on `.battlefield` for `.turnFaceUp`).
-  let gCp0 := gBase.change .saveProposalCheckpoint
+  let gCp0 := gBase.change (.pushProposalScope p0 (.spell true))
   let (gCp1, stackBoltId) := gCp0.move handBoltId .stack (some p0) (cause := some testCause)
   let boltProp : ProposedSpell := {
     caster := p0
@@ -2888,7 +2891,7 @@ section Phase34Item2EventAlignment
     }))
   let (gTurnFaceUpGone0, _) := gTurnFaceUpProp.move p0Bear.id (.graveyard p0) none (cause := some testCause)
   let gRestoreVanishedCost :=
-    gVanishedProp.resumePendingReplacement (.restorePending (.discardForAdditionalCost p0) false none #[])
+    gVanishedProp.stepWorkStep (.restorePending (.discardForAdditionalCost p0) none #[])
 
   let proposalCostPayableOk :=
     gLiveProp.proposalCostPromptStillPayable p0 (.discardForAdditionalCost p0) &&
@@ -2901,32 +2904,32 @@ section Phase34Item2EventAlignment
     gRestoreVanishedCost.proposedSpell.isNone &&
     (gRestoreVanishedCost.player p0).hand.contains handBoltId
 
-  -- 2b. `resumePendingReplacement` `.restorePending` departed-seat ordering:
+  -- 2b. `stepWorkStep` `.restorePending` departed-seat ordering:
   --     When `saved` has `promptSeat? == some p1` and `!g.stillInGame p1`, `effectiveDeparted`
   --     prepends `p1` (`#[p1] ++ departed.filter (· != p1)`) even when `departed` was `#[p2]`!
   let gLeftP1 := gBase.playerLeavesGame p1
   let gRestoreDepartedSeat :=
-    ((gLeftP1.change (.pushContinuationFrame {})).change (.pending .none)).resumePendingReplacement
-      (.restorePending (.mayDiscardDraw p1 1) false none #[p2])
+    ((gLeftP1.change (.pushContinuationFrame {})).change (.pending .none)).stepWorkStep
+      (.restorePending (.mayDiscardDraw p1 1) none #[p2])
   let departedSeatOrderOk :=
     gRestoreDepartedSeat.pending == .none &&
     gRestoreDepartedSeat.continuations.isEmpty &&
     gRestoreDepartedSeat.log.any (·.endsWith "declines (CR 800.4f)")
 
-  -- 2c. `runPostStep` (`.resumeChooseModeAfterLeave`, `.resumeChooseTargetsAfterLeave`,
+  -- 2c. `stepPostStep` (`.resumeChooseModeAfterLeave`, `.resumeChooseTargetsAfterLeave`,
   --     `.resumeTriggerModesAfterLeave`, `.resumeUpToTriggerModesAfterLeave`,
   --     `.resumeHawkeyeModesAfterLeave`, and `.resumeProposalCostAfterLeave`):
   --     - Game-over (`g.over`) reverses any orphaned `proposedSpell` before `completeActiveResolutions`;
-  --     - Departed `p1` tears down via `finishResolutionChoice` without re-opening `.resolutionChoice` or emitting
+  --     - Departed `p1` tears down cleanly without re-opening `.resolutionChoice` or emitting
   --       post-departure announcements or stack removals;
   --     - Living `p0` with vanished `proposedSpell` reverses in `.resumeChooseModeAfterLeave`,
   --       `.resumeChooseTargetsAfterLeave`, and `.resumeProposalCostAfterLeave`.
-  let gOverModePost := gOverProp.runPostStep (.resumeChooseModeAfterLeave p0)
-  let gOverTargPost := gOverProp.runPostStep (.resumeChooseTargetsAfterLeave p0)
-  let gOverTrigModePost := gOverProp.runPostStep (.resumeTriggerModesAfterLeave p0 stackBoltId 1 #[])
-  let gOverUpToModePost := gOverProp.runPostStep (.resumeUpToTriggerModesAfterLeave p0 stackBoltId 1 #[])
-  let gOverHkModePost := gOverProp.runPostStep (.resumeHawkeyeModesAfterLeave p0 stackBoltId 1 #[])
-  let gOverCostPost := gOverProp.runPostStep (.resumeProposalCostAfterLeave p0 (.discardForAdditionalCost p0))
+  let gOverModePost := gOverProp.stepPostStep (.resumeChooseModeAfterLeave p0)
+  let gOverTargPost := gOverProp.stepPostStep (.resumeChooseTargetsAfterLeave p0)
+  let gOverTrigModePost := (gOverProp.stepPostStep (.resumeTriggerModesAfterLeave p0 stackBoltId 1 #[])).runUntilIdleOrPrompt 0
+  let gOverUpToModePost := (gOverProp.stepPostStep (.resumeUpToTriggerModesAfterLeave p0 stackBoltId 1 #[])).runUntilIdleOrPrompt 0
+  let gOverHkModePost := (gOverProp.stepPostStep (.resumeHawkeyeModesAfterLeave p0 stackBoltId 1 #[])).runUntilIdleOrPrompt 0
+  let gOverCostPost := gOverProp.stepPostStep (.resumeProposalCostAfterLeave p0 (.discardForAdditionalCost p0))
 
   let simpleTrigAb : TriggeredAbility := TriggeredAbility.mkTrigger (.gainLife .you) (Effect.gainLife 1)
   let gP1TrigStack :=
@@ -2936,16 +2939,17 @@ section Phase34Item2EventAlignment
     (gP1TrigStack.record (GameEvent.playerLeftGame gP1TrigStack.turnNumber p1)).changes #[
       .pushContinuationFrame {},
       .pending .none ]
+  let gP1TrigFinished := gP1TrigLeft.finishResolutionChoice
   let gDepartedTrigModes :=
-    gP1TrigLeft.runPostStep (.resumeTriggerModesAfterLeave p1 p1TrigId 1 #[])
+    (gP1TrigLeft.stepPostStep (.resumeTriggerModesAfterLeave p1 p1TrigId 1 #[])).runUntilIdleOrPrompt 0
   let gDepartedUpToModes :=
-    gP1TrigLeft.runPostStep (.resumeUpToTriggerModesAfterLeave p1 p1TrigId 1 #[])
+    (gP1TrigLeft.stepPostStep (.resumeUpToTriggerModesAfterLeave p1 p1TrigId 1 #[])).runUntilIdleOrPrompt 0
   let gDepartedHkModes :=
-    gP1TrigLeft.runPostStep (.resumeHawkeyeModesAfterLeave p1 p1TrigId 1 #[])
+    (gP1TrigLeft.stepPostStep (.resumeHawkeyeModesAfterLeave p1 p1TrigId 1 #[])).runUntilIdleOrPrompt 0
 
-  let gVanishedModePost := gVanishedProp.runPostStep (.resumeChooseModeAfterLeave p0)
-  let gVanishedTargPost := gVanishedProp.runPostStep (.resumeChooseTargetsAfterLeave p0)
-  let gVanishedCostPost := gVanishedProp.runPostStep (.resumeProposalCostAfterLeave p0 (.discardForAdditionalCost p0))
+  let gVanishedModePost := gVanishedProp.stepPostStep (.resumeChooseModeAfterLeave p0)
+  let gVanishedTargPost := gVanishedProp.stepPostStep (.resumeChooseTargetsAfterLeave p0)
+  let gVanishedCostPost := gVanishedProp.stepPostStep (.resumeProposalCostAfterLeave p0 (.discardForAdditionalCost p0))
 
   let resumePostStepsOk :=
     mustHold "2c.overPostSteps"
@@ -2953,7 +2957,12 @@ section Phase34Item2EventAlignment
         (fun g => g.over && g.proposedSpell.isNone && (g.player p0).hand.contains handBoltId)) &&
     mustHold "2c.departedTrigModes"
       ((#[gDepartedTrigModes, gDepartedUpToModes, gDepartedHkModes]).all
-        (fun g => g.pending == .none && g.continuations.isEmpty && g == gP1TrigLeft.finishResolutionChoice)) &&
+        (fun g =>
+          g.pending == .none && g.continuations.isEmpty && g.tasks.isEmpty &&
+          g.stack == gP1TrigFinished.stack &&
+          g.priority == gP1TrigFinished.priority &&
+          !(g.events.extract gP1TrigLeft.events.size g.events.size).any (fun e =>
+            match e.change with | .rules _ => true | _ => false))) &&
     mustHold "2c.vanishedPostSteps"
       ((#[gVanishedModePost, gVanishedTargPost, gVanishedCostPost]).all
         (fun g => g.proposedSpell.isNone && (g.player p0).hand.contains handBoltId))
@@ -3008,7 +3017,7 @@ section Phase34Item3EventAlignment
   -- `p0` proposes an activated ability from `p1Hero` (`sourceId == some p1Hero.id`) while at `.chooseX p0`:
   -- when `p1` concedes, `isProposalAbortedByLeave p1 == true` immediately reverses `p0`'s proposal
   -- (rolling back journaled proposal actions and not emitting `.ceasedToExist` for `p0`'s stack ability)!
-  let gCpChooseX0 := gBase.change .saveProposalCheckpoint
+  let gCpChooseX0 := gBase.change (.pushProposalScope p0 .activatedAbility)
   let (gCpChooseX1, p1SrcAbObj) := gCpChooseX0.putStackAbility p1Hero p0 (abilityEffect := some (Effect.gainLife 1))
   let gCpChooseX2 :=
     gCpChooseX1.withProposalAction .costAction fun g =>
@@ -3032,12 +3041,12 @@ section Phase34Item3EventAlignment
       match ev with
       | .rules _ (.zone (.ceasedToExist snap)) _ _ => snap.id == some p1SrcAbObj.id
       | _ => false
-  -- Outer non-proposal continuation preserved across unpaused leave rewind (`Comment 1`):
+  -- Outer non-proposal task preserved below `.proposalScope` across unpaused leave rewind (`Comment 1`):
   let gWithOuter0 :=
     gBase.changes #[
       .pushContinuationFrame {},
-      .pendingReplacement (some (.gainLife p0 2 (some testCause))),
-      .saveProposalCheckpoint ]
+      .pushTask (.work (.gainLife p0 2 (some testCause))),
+      .pushProposalScope p0 .activatedAbility ]
   let (gWithOuter1, outerSrcAbObj) :=
     gWithOuter0.putStackAbility p1Hero p0 (abilityEffect := some (Effect.gainLife 1))
   let outerSrcProp : ProposedSpell := {
@@ -3053,10 +3062,10 @@ section Phase34Item3EventAlignment
     gWithOuter1.changes #[
       .proposedSpell (some outerSrcProp),
       .pending (.chooseX p0) ]
-  let gChooseXWithOuterAfterLeave := gChooseXWithOuter.playerLeavesGame p1
+  let gChooseXWithOuterAfterLeave := (gChooseXWithOuter.playerLeavesGame p1).runUntilIdleOrPrompt 0
   -- Deferred rewind (`rewindProposal := true`) still rewinds when `p1` only controlled `p0Bear`
   -- and control returned to `p0` during `p1`'s departure (`Comment 2`):
-  let gStolenSrc0 := gBearStolen.change .saveProposalCheckpoint
+  let gStolenSrc0 := gBearStolen.change (.pushProposalScope p0 .activatedAbility)
   let (gStolenSrc1, stolenSrcAbObj) :=
     gStolenSrc0.putStackAbility p0Bear p0 (abilityEffect := some (Effect.gainLife 1))
   let stolenSrcProp : ProposedSpell := {
@@ -3072,11 +3081,11 @@ section Phase34Item3EventAlignment
     gStolenSrc1.changes #[
       .proposedSpell (some stolenSrcProp),
       .pending (.chooseX p0) ]
-  let (gStolenLeaveCore, savedStolen?, popOuterStolen, _) :=
+  let (gStolenLeaveCore, savedStolen?, rwStolen) :=
     gStolenSrcChooseX.playerLeavesGameCore p1 (deferRestore := true)
   -- Also test `restorePending .none` with `rewindProposal := true` after `p1` left (when `sourceStillPayable` is true again):
   let gStolenDeferred0 :=
-    (gBearStolen.concede p1).change .saveProposalCheckpoint
+    (gBearStolen.concede p1).change (.pushProposalScope p0 .activatedAbility)
   let (gStolenDeferred1, stolenDefAbObj) :=
     gStolenDeferred0.putStackAbility p0Bear p0 (abilityEffect := some (Effect.gainLife 1))
   let stolenDefProp : ProposedSpell := {
@@ -3091,11 +3100,11 @@ section Phase34Item3EventAlignment
   let gStolenDeferred2 :=
     gStolenDeferred1.change (.proposedSpell (some stolenDefProp))
   let gStolenDeferredRewound :=
-    gStolenDeferred2.resumePendingReplacement
-      (.restorePending .none false (departed := #[p1]) (rewindProposal := some false))
-  -- Unrelated `restorePending .none` (`rewindProposal := none`) does NOT reverse a legal `{T}` activation
+    gStolenDeferred2.stepWorkStep
+      (.restorePending .none none (departed := #[p1]) (rewindProposal := true))
+  -- Unrelated `restorePending .none` (`rewindProposal := false`) does NOT reverse a legal `{T}` activation
   -- whose `{T}` cost was already paid (`Comment 2`):
-  let gTapPaid0 := gBase.change .saveProposalCheckpoint
+  let gTapPaid0 := gBase.change (.pushProposalScope p0 .activatedAbility)
   let (gTapPaid1, tapPaidAbObj) :=
     gTapPaid0.putStackAbility p0Bear p0 (abilityEffect := some (Effect.gainLife 1))
   let gTapPaid2 :=
@@ -3113,19 +3122,16 @@ section Phase34Item3EventAlignment
   }
   let gTapPaid3 := gTapPaid2.change (.proposedSpell (some tapPaidProp))
   let gTapPaidAfterUnrelatedRestore :=
-    gTapPaid3.resumePendingReplacement
-      (.restorePending .none false (departed := #[p1]) (rewindProposal := none))
-  -- Deferred rewind on a `castAsPartOfResolution` checkpoint (`ckpt.pendingReplacement == some (.gainLife p0 2 ...)`
-  -- moved to `outerPendingReplacements` after `saveProposalCheckpoint`, so `hadPreBodyCont == false` at leave time)
-  -- when the departure also pushed a leave-built outer continuation (`popOuter == true`, `+3` life) preserves both
-  -- the checkpoint's resolution continuation AND the leave-built outer continuation (`Review #3 Comment 1`):
+    gTapPaid3.stepWorkStep
+      (.restorePending .none none (departed := #[p1]) (rewindProposal := false))
+  -- Deferred rewind on a `castAsPartOfResolution` scope (`+2` life below `.proposalScope`)
+  -- when the departure also paused a departure batch with a post-leave continuation (`+3` life)
+  -- preserves both the pre-proposal resolution task AND the departure-batch continuation (`Review #3 Comment 1`):
   let gResCastCkpt0 :=
-    gBase.changes #[
+    (gBase.change (.addPlayer { id := ⟨3⟩, name := "Jace" })).changes #[
       .pushContinuationFrame {},
-      .pendingReplacement (some (.gainLife p0 2 (some testCause))),
-      .saveProposalCheckpoint,
-      .pushOuterPendingReplacement (.gainLife p0 2 (some testCause)),
-      .pendingReplacement none ]
+      .pushTask (.work (.gainLife p0 2 (some testCause))),
+      .pushProposalScope p0 .activatedAbility ]
   let (gResCastCkpt1, resCastAbObj) :=
     gResCastCkpt0.putStackAbility p0Bear p0 (abilityEffect := some (Effect.gainLife 1))
   let resCastProp : ProposedSpell := {
@@ -3138,13 +3144,21 @@ section Phase34Item3EventAlignment
     sourceId := some p0Bear.id
     resolutionCast := true
   }
+  let depBid34 : BatchId := ⟨905⟩
+  let gResCastDep :=
+    (gResCastCkpt1.change (.proposedSpell (some resCastProp))).record
+      (GameEvent.playerLeftGame gResCastCkpt1.turnNumber p1
+        (cause := some (.gameRule .playerLeftGame)))
+  let depStartIdx34 := gResCastDep.events.size
   let gResCastWithLeaveOuter :=
-    gResCastCkpt1.changes #[
-      .proposedSpell (some resCastProp),
-      .pushOuterPendingReplacement (.gainLife p0 3 (some testCause)) ]
+    gResCastDep.changes #[
+      .pauseBatch depBid34 (some (.gameRule .playerLeftGame)) (some depStartIdx34)
+        (some { gResCastDep.openBatch with pending := .chooseReplacement p1 #[] }),
+      .pushTask (.work (.closeBatch depBid34 depStartIdx34)),
+      .pushTask (.work (.gainLife p0 3 (some testCause))) ]
   let gResCastDeferredRestore :=
-    gResCastWithLeaveOuter.resumePendingReplacement
-      (.restorePending .none true (departed := #[p1]) (rewindProposal := some false))
+    (gResCastWithLeaveOuter.pushTask
+      (.work (.restorePending .none none (departed := #[p1]) (rewindProposal := true)))).runUntilIdleOrPrompt 0
   -- Chaining `runPostCastCleanup`'s `.resolveRandom (.orderInto ...)` with an already-saved departure prompt
   -- (`saved? == some (.scry p0 ...)`) keeps both prompts instead of dropping `.orderInto` (`Review #3 Comment 2`):
   let gCasc2 :=
@@ -3161,7 +3175,7 @@ section Phase34Item3EventAlignment
     gCasc2.changes #[
       .pushContinuationFrame {},
       .postCastCleanup (some (.cascadeBottom p0 cascCard0 #[cascCard1, cascCard2])),
-      .saveProposalCheckpoint ]
+      .pushProposalScope p0 (.spell false) ]
   let (gCascStack0, cascStackId) := gCascCkpt.move cascCard0 .stack (some p0) (cause := some testCause)
   let cascProp : ProposedSpell := {
     caster := p0
@@ -3175,8 +3189,8 @@ section Phase34Item3EventAlignment
   let savedScryPrompt : Pending := .scry p0 1
   let gCascWithProp := gCascStack0.change (.proposedSpell (some cascProp))
   let gCascRestored :=
-    gCascWithProp.resumePendingReplacement
-      (.restorePending savedScryPrompt false (departed := #[p1]) (rewindProposal := some false))
+    gCascWithProp.stepWorkStep
+      (.restorePending savedScryPrompt none (departed := #[p1]) (rewindProposal := true))
   let cascOpenedOrderInto :=
     match gCascRestored.pending with
     | .resolveRandom (.orderInto ids (.library q) _) =>
@@ -3186,60 +3200,60 @@ section Phase34Item3EventAlignment
     match gCascRestored.supplyOrder #[cascCard0, cascCard1, cascCard2] with
     | .ok g' => g'
     | .error _ => gCascRestored
-  -- A second departure in `leavePlayersWhoLostCore` while `rewindProposalIn == some false`
-  -- and `popOuterIn == true` keeps `hadPreBodyCont = false` instead of flipping to `true`
-  -- from the popped outer continuation (`Review #4`):
+  -- A second departure in `leavePlayersWhoLostCore` while `rewindProposalIn == true`
+  -- preserves both the departure batch continuation and the pre-proposal resolution task (`Review #4`):
   let gMultiLeave0 :=
     (gResCastWithLeaveOuter.createEffect (.control p0Bear.id p2) (cause := some testCause)).record
       (GameEvent.playerLost gResCastWithLeaveOuter.turnNumber p2 .conceded)
-  let (gMultiAfter, sMulti, poMulti, depMulti, rwMulti) :=
+  let (gMultiAfter, sMulti, depMulti, rwMulti) :=
     gMultiLeave0.withBatchReturn none fun g =>
-      let (g', s', po', dep', rw') :=
-        g.leavePlayersWhoLostCore none true #[p1] (some false)
-      (g', (s', po', dep', rw'))
+      let (g', s', dep', rw') :=
+        g.leavePlayersWhoLostCore none #[p1] true (flushDismissed := false)
+      (g', (s', dep', rw'))
   let gMultiRestored :=
-    gMultiAfter.restoreSavedPostLeave sMulti poMulti (departed := depMulti) (rewindProposal := rwMulti)
+    (gMultiAfter.restoreSavedPostLeave sMulti (departed := depMulti) (rewindProposal := rwMulti)).runUntilIdleOrPrompt 0
 
   let sourceAndLeaveAbortOk :=
     !gBear1Counter.sourceStillPayable removeXProp &&
     gBear2Counters.sourceStillPayable removeXProp &&
     !gBearStolen.sourceStillPayable removeXProp &&
     gChooseXAfterP1Leave.proposedSpell.isNone &&
-    gChooseXAfterP1Leave.proposalCheckpoint.isNone &&
+    gChooseXAfterP1Leave.proposalCheckpoints.isEmpty &&
     gChooseXAfterP1Leave.pending == .none &&
     (gChooseXAfterP1Leave.findObject? p1SrcAbObj.id).isNone &&
     !(gChooseXAfterP1Leave.object! p0Bear.id).status.tapped &&
     !p1SrcAbCeasedOnP1Leave &&
     gChooseXAfterP1Leave.log.any (·.contains "the activation is reversed (CR 602.2 / 734.1)") &&
     gChooseXWithOuterAfterLeave.proposedSpell.isNone &&
-    gChooseXWithOuterAfterLeave.proposalCheckpoint.isNone &&
+    gChooseXWithOuterAfterLeave.proposalCheckpoints.isEmpty &&
     (gChooseXWithOuterAfterLeave.player p0).life == (gBase.player p0).life + 2 &&
     gStolenLeaveCore.proposedSpell.isNone &&
-    gStolenLeaveCore.proposalCheckpoint.isNone &&
+    gStolenLeaveCore.proposalCheckpoints.isEmpty &&
     savedStolen?.isNone &&
-    !popOuterStolen &&
+    !rwStolen &&
+    gStolenLeaveCore.tasks.isEmpty &&
     gStolenDeferred2.sourceStillPayable stolenDefProp &&
     gStolenDeferredRewound.proposedSpell.isNone &&
-    gStolenDeferredRewound.proposalCheckpoint.isNone &&
+    gStolenDeferredRewound.proposalCheckpoints.isEmpty &&
     !gTapPaid3.sourceStillPayable tapPaidProp &&
     gTapPaidAfterUnrelatedRestore.proposedSpell.isSome &&
-    gTapPaidAfterUnrelatedRestore.proposalCheckpoint.isSome &&
+    gTapPaidAfterUnrelatedRestore.hasProposalScope &&
     gResCastDeferredRestore.proposedSpell.isNone &&
-    gResCastDeferredRestore.proposalCheckpoint.isNone &&
+    gResCastDeferredRestore.proposalCheckpoints.isEmpty &&
     (gResCastDeferredRestore.player p0).life == (gBase.player p0).life + 5 &&
     cascOpenedOrderInto &&
     gCascAfterOrder.pending == savedScryPrompt &&
-    poMulti &&
+    rwMulti &&
     gMultiRestored.proposedSpell.isNone &&
-    gMultiRestored.proposalCheckpoint.isNone &&
+    gMultiRestored.proposalCheckpoints.isEmpty &&
     (gMultiRestored.player p0).life == (gBase.player p0).life + 5
 
   -- 3b. `redirectPendingAfterLeave`:
   -- (i) `.payOrLetCounter`:
   --     - `q == p1` with `p0`'s spell on stack counters `p0`'s spell (unless `controlledBy o p1`);
-  --     - `q == p0` when `spellId` left `.stack` clears `.payOrLetCounter` & `interpWait?`;
+  --     - `q == p0` when `spellId` left `.stack` clears `.payOrLetCounter` & `TaskFrame.interp`;
   --     - `q == p0` with `spellId == none` and `.unlessPays` whose target left (or controller left)
-  --       clears `.payOrLetCounter` & `interpWait?`.
+  --       clears `.payOrLetCounter` & `TaskFrame.interp`.
   let (gBoltStack0, stackBoltId) := gBase.move handBoltId .stack (some p0) (cause := some testCause)
   let gBoltOnStack :=
     gBoltStack0.change (.pushStack {
@@ -3249,25 +3263,28 @@ section Phase34Item3EventAlignment
       targetsAnnounced := true
     })
   let gPayOrCounterP1Leaves :=
-    ((gBoltOnStack.change (.pushContinuationFrame {
-      interpWait? := some { ctx := { controller := p0 }, queue := #[], stack := #[] }
-    })).change (.pending (.payOrLetCounter p1 2 (some stackBoltId)))).concede p1
+    (gBoltOnStack.changes #[
+      .pushContinuationFrame {},
+      .pushTask (.interp { ctx := { controller := p0 }, queue := #[], stack := #[] }),
+      .pending (.payOrLetCounter p1 2 (some stackBoltId)) ]).concede p1
   let gPayOrCounterSpellGone :=
-    ((gBase.change (.pushContinuationFrame {
-      interpWait? := some {
+    (gBase.changes #[
+      .pushContinuationFrame {},
+      .pushTask (.interp {
         ctx := { controller := p1 }
         queue := #[]
         stack := #[.unlessPays p0 (Instruction.gainLifeFixed 1)]
-      }
-    })).change (.pending (.payOrLetCounter p0 2 (some stackBoltId)))).concede p1
+      }),
+      .pending (.payOrLetCounter p0 2 (some stackBoltId)) ]).concede p1
   let gPayOrCounterInsteadIllegal :=
-    ((gBase.change (.pushContinuationFrame {
-      interpWait? := some {
+    (gBase.changes #[
+      .pushContinuationFrame {},
+      .pushTask (.interp {
         ctx := { controller := p0, targets := #[Target.permanent p1Hero.id], targetSpec := .creature }
         queue := #[]
         stack := #[.unlessPays p0 (Instruction.tap (.target 0))]
-      }
-    })).change (.pending (.payOrLetCounter p0 2 none))).concede p1
+      }),
+      .pending (.payOrLetCounter p0 2 none) ]).concede p1
 
   -- (ii) `.castCopiesFree`, `.mayCastCopy`, and `.mayCastCascade`:
   let (gCopy0, exCopyId1) := gBase.move handBoltId .exile none (isCopy := some true) (cause := some testCause)
@@ -3291,13 +3308,14 @@ section Phase34Item3EventAlignment
 
   -- (iii) `.chooseTriggerOr`, `.tapHumans`, and `.mayPutArtifactFromHand`:
   let gTrigOrP1Leaves :=
-    ((gBase.change (.pushContinuationFrame {
-      interpWait? := some {
+    (gBase.changes #[
+      .pushContinuationFrame {},
+      .pushTask (.interp {
         ctx := { controller := p1, sourceId := some p0Bear.id }
         queue := #[]
         stack := #[.chooseBranch #[Instruction.gainLifeFixed 2] false]
-      }
-    })).change (.pending (.chooseTriggerOr p1))).concede p1
+      }),
+      .pending (.chooseTriggerOr p1) ]).concede p1
   let gTapHumansP1Leaves :=
     ((gBase.change (.pushContinuationFrame {})).change (.pending (.tapHumans p1))).concede p1
   let gPutArtP1Leaves :=
@@ -3439,7 +3457,7 @@ section Phase34Item4EventAlignment
       (gCleanedUp.log.any (·.endsWith "discards Cloned Cleanup Card (cleanup)"))
 
   -- (iv) `SpellResolution.resolveTop`: resolves a cloned stack ability whose Layer 1 name is
-  --      `"Cloned Trigger Source's ability"`, pausing on `.mayResolve p0` with `currentInterpWait?.isSome`:
+  --      `"Cloned Trigger Source's ability"`, pausing on `.mayResolve p0` with `topInterp?.isSome`:
   let pauseTrigAb : TriggeredAbility :=
     TriggeredAbility.mkTrigger (.gainLife .you) {
       body := Instruction.may .you none (Instruction.drawFixed 1)
@@ -3456,7 +3474,7 @@ section Phase34Item4EventAlignment
     mustHold "4b.resolveTop"
       (gTrigCopied.name (gTrigCopied.object! stackTrigId) == "Cloned Trigger Source's ability" &&
        gTrigResolving.pending == .mayResolve p0 &&
-       gTrigResolving.currentInterpWait?.isSome)
+       gTrigResolving.topInterp?.isSome)
 
   let layeredQueriesOk :=
     fblthpLayeredOk && expireLogOk && cleanupLogOk && resolveTopSrcNameOk
@@ -3468,7 +3486,7 @@ section Phase34Item4EventAlignment
 
 end Phase34Item4EventAlignment
 
-/-! ### Phase 35 Item 1: Preserve `proposalCheckpoint` resolution continuations across multi-player departures when an earlier non-aborting departure precedes an aborting departure -/
+/-! ### Phase 35 Item 1: Preserve pre-proposal resolution tasks below `.proposalScope` across multi-player departures when an earlier non-aborting departure precedes an aborting departure -/
 section Phase35Item1EventAlignment
 
 #guard
@@ -3483,15 +3501,14 @@ section Phase35Item1EventAlignment
   let baseLife := (gBase.player p0).life
   let leaveCause : EventCause := .gameRule .playerLeftGame
 
-  -- Shared `castAsPartOfResolution` checkpoint where `ckpt.pendingReplacement == some (.gainLife p0 2 ...)`
-  -- is moved to `outerPendingReplacements` right after `saveProposalCheckpoint` (`ckptMovedToOuter == true`):
+  -- Shared `castAsPartOfResolution` setup with pre-proposal resolution tasks (`+2` and `+3` life)
+  -- stacked below `.proposalScope`:
   let gResCast0 :=
     gBase.changes #[
       .pushContinuationFrame {},
-      .pendingReplacement (some (.gainLife p0 2 (some testCause))),
-      .saveProposalCheckpoint,
-      .pushOuterPendingReplacement (.gainLife p0 2 (some testCause)),
-      .pendingReplacement none ]
+      .pushTask (.work (.gainLife p0 2 (some testCause))),
+      .pushTask (.work (.gainLife p0 3 (some testCause))),
+      .pushProposalScope p0 .activatedAbility ]
   let (gResCast1, resCastAbObj) :=
     gResCast0.putStackAbility p0Bear p0 (abilityEffect := some (Effect.gainLife 1))
   let resCastProp : ProposedSpell := {
@@ -3504,52 +3521,60 @@ section Phase35Item1EventAlignment
     sourceId := some p0Bear.id
     resolutionCast := true
   }
-  -- `p3` controls `p0Bear` (so `p2` leaving first does NOT abort `resCastProp`, while `p3` leaving second DOES abort it),
-  -- and `g.pendingReplacement` holds `.gainLife p0 3` when `p2` departs (`p2` sets `popOuter = true`, `rewindProposal = none`):
+  -- `p3` controls `p0Bear` (so `p2` leaving first does NOT abort `resCastProp`, while `p3` leaving second DOES abort it):
   let gMultiSetup :=
     (gResCast1.createEffect (.control p0Bear.id p3) (cause := some testCause)).changes #[
       .proposedSpell (some resCastProp),
-      .pending (.chooseX p0),
-      .pendingReplacement (some (.gainLife p0 3 (some testCause))) ]
+      .pending (.chooseX p0) ]
 
   -- 1a. `leavePlayersWhoLostCore` across `#[p2, p3]`:
-  --     `p2` leaves without aborting (`rewindProposal = none`, `popOuter = true`), then `p3` leaves and aborts
-  --     (`prePopCont? = some none` -> `hadPreBodyCont = false`, `ckptMovedToOuter = true`):
-  --     both `ckpt`'s `+2` life AND `p2`'s `+3` life run (`+5` life total)!
+  --     `p2` leaves without aborting, then `p3` leaves and aborts:
+  --     both pre-proposal tasks below `.proposalScope` (`+2` and `+3` life) run (`+5` life total)!
   let gLostBoth :=
     (gMultiSetup.record (GameEvent.playerLost gMultiSetup.turnNumber p2 .conceded (cause := some leaveCause))).record
       (GameEvent.playerLost gMultiSetup.turnNumber p3 .conceded (cause := some leaveCause))
-  let (gLpwlAfter, sLpwl, poLpwl, depLpwl, rwLpwl) := gLostBoth.leavePlayersWhoLostCore
+  let (gLpwlAfter, sLpwl, depLpwl, rwLpwl) := gLostBoth.leavePlayersWhoLostCore
   let gLpwlRestored :=
-    gLpwlAfter.restoreSavedPostLeave sLpwl poLpwl (departed := depLpwl) (rewindProposal := rwLpwl)
-  let gLpwlDirect := gLostBoth.leavePlayersWhoLost
+    (gLpwlAfter.restoreSavedPostLeave sLpwl (departed := depLpwl) (rewindProposal := rwLpwl)).runUntilIdleOrPrompt 0
+  let gLpwlDirect := gLostBoth.leavePlayersWhoLost.runUntilIdleOrPrompt 0
 
-  -- 1b. Team `concede p2` (`concedePlayersLoop #[p2, p3]`) across the same `castAsPartOfResolution` setup:
+  -- 1b. Team `concede p2` (`stepConcedeTail` across `#[p2, p3]`) across the same `castAsPartOfResolution` setup:
   let gConcedeBoth := gMultiSetup.concede p2
 
-  -- 1c. `prePopCont?` with `.seq (.completeActivation ..) keeper` strips `.completeActivation` to `some keeper`
-  --     (`hadPreBodyCont = true`), AND `ckptMovedToOuter == true` still preserves `ckpt`'s moved `+2` life
-  --     alongside `keeper` (`+4` life) and `p2`'s popped outer continuation (`+3` life) -> `+9` life total!
+  -- 1c. Proposal-internal `.completeActivation` pushed ABOVE `.proposalScope` is discarded on rewind,
+  --     while all three pre-proposal tasks below `.proposalScope` (`+2`, `+3`, `+4` life) survive (`+9` life total)!
+  let gStripBase0 :=
+    gBase.changes #[
+      .pushContinuationFrame {},
+      .pushTask (.work (.gainLife p0 2 (some testCause))),
+      .pushTask (.work (.gainLife p0 3 (some testCause))),
+      .pushTask (.work (.gainLife p0 4 (some testCause))),
+      .pushProposalScope p0 .activatedAbility ]
+  let (gStripBase1, stripAbObj) :=
+    gStripBase0.putStackAbility p0Bear p0 (abilityEffect := some (Effect.gainLife 1))
+  let stripProp : ProposedSpell := {
+    resCastProp with
+    spellId := stripAbObj.id
+    original := stripAbObj
+    originalSnapshot := gStripBase1.snapshot stripAbObj
+  }
   let gStripKeeper0 :=
-    (((gResCast1.createEffect (.control p0Bear.id p3) (cause := some testCause)).changes #[
-      .proposedSpell (some resCastProp),
+    ((gStripBase1.createEffect (.control p0Bear.id p3) (cause := some testCause)).changes #[
+      .proposedSpell (some stripProp),
       .pending (.chooseX p0),
-      .pushOuterPendingReplacement (.gainLife p0 3 (some testCause)),
-      .pendingReplacement
-        (some (.seq (.completeActivation false false) (.gainLife p0 4 (some testCause)))) ]).record
-      (GameEvent.playerLost gResCast1.turnNumber p3 .conceded (cause := some leaveCause)))
-  let (gStripAfter, sStrip, poStrip, depStrip, rwStrip) :=
-    gStripKeeper0.leavePlayersWhoLostCore none true #[p2] none
+      .pushTask (.work .completeActivation) ]).record
+      (GameEvent.playerLost gStripBase1.turnNumber p3 .conceded (cause := some leaveCause))
+  let (gStripAfter, sStrip, depStrip, rwStrip) :=
+    gStripKeeper0.leavePlayersWhoLostCore none #[p2] false
   let gStripRestored :=
-    gStripAfter.restoreSavedPostLeave sStrip poStrip (departed := depStrip) (rewindProposal := rwStrip)
+    (gStripAfter.restoreSavedPostLeave sStrip (departed := depStrip) (rewindProposal := rwStrip)).runUntilIdleOrPrompt 0
 
-  -- 1d. Non-moved pre-proposal `ckpt.pendingReplacement` (`!ckptMovedToOuter`, stayed in `g.pendingReplacement`
-  --     across `saveProposalCheckpoint`) is NOT duplicated across either `#[p3, p2]` or `#[p2, p3]` departure:
+  -- 1d. Single pre-proposal task below `.proposalScope` is NOT duplicated across either `#[p3, p2]` or `#[p2, p3]` departure:
   let gNonMoved0 :=
     gBase.changes #[
       .pushContinuationFrame {},
-      .pendingReplacement (some (.gainLife p0 2 (some testCause))),
-      .saveProposalCheckpoint ]
+      .pushTask (.work (.gainLife p0 2 (some testCause))),
+      .pushProposalScope p0 .activatedAbility ]
   let (gNonMoved1, nonMovedAbObj) :=
     gNonMoved0.putStackAbility p0Bear p0 (abilityEffect := some (Effect.gainLife 1))
   let nonMovedProp : ProposedSpell := {
@@ -3572,18 +3597,19 @@ section Phase35Item1EventAlignment
     ((gLpwlRestored.player p2).leftTheGame &&
       (gLpwlRestored.player p3).leftTheGame &&
       gLpwlRestored.proposedSpell.isNone &&
-      gLpwlRestored.proposalCheckpoint.isNone &&
+      gLpwlRestored.proposalCheckpoints.isEmpty &&
       (gLpwlRestored.player p0).life == baseLife + 5 &&
       (gLpwlDirect.player p0).life == baseLife + 5) &&
-  mustHold "1b.concedePlayersLoop"
+  mustHold "1b.concedeTail"
     ((gConcedeBoth.player p2).leftTheGame &&
       (gConcedeBoth.player p3).leftTheGame &&
       gConcedeBoth.proposedSpell.isNone &&
-      gConcedeBoth.proposalCheckpoint.isNone &&
+      gConcedeBoth.proposalCheckpoints.isEmpty &&
       (gConcedeBoth.player p0).life == baseLife + 5) &&
   mustHold "1c.stripKeeperAndMovedCkpt"
     (gStripRestored.proposedSpell.isNone &&
-      gStripRestored.proposalCheckpoint.isNone &&
+      gStripRestored.proposalCheckpoints.isEmpty &&
+      gStripRestored.stack.isEmpty &&
       (gStripRestored.player p0).life == baseLife + 9) &&
   mustHold "1d.nonMovedNotDuplicated"
     (gNonMovedAbortFirst.proposedSpell.isNone &&
@@ -3643,11 +3669,11 @@ section Phase35Item2EventAlignment
   --     and pausing on `.chooseReplacement p3` with `.closeBatch origBid` queued) while `p0` has an active
   --     proposal whose source (`p3PropSrc`) is owned by `p3`:
   --     - `playerLeavesGameCore p3 (deferRestore := true)` retains `origBid` in `g.currentBatch`
-  --       and defers `rewindAbortedProposalOnLeave` (`rw == some true`, `popOuter == true`);
+  --       and defers `rewindAbortedProposalOnLeave` (`rw == true`);
   --     - `restoreSavedPostLeave` and `concede p3` finish returning `b1ExId`, close `origBid`
   --       (queuing/stacking `P35i2 Returned Bear`'s `.onEnterDraw 1` trigger), clear `g.currentBatch`,
   --       dismiss `p0`'s stale `.chooseX` prompt, and rewind `p0`'s proposal!
-  let gCkptP3 := gLinkedP3.change .saveProposalCheckpoint
+  let gCkptP3 := gLinkedP3.change (.pushProposalScope p0 .activatedAbility)
   let (gPropStackP3, abObjP3) :=
     gCkptP3.putStackAbility p3PropSrc p0 (abilityEffect := some (Effect.gainLife 1))
   let propOnP3 : ProposedSpell := {
@@ -3663,10 +3689,10 @@ section Phase35Item2EventAlignment
     gPropStackP3.changes #[.proposedSpell (some propOnP3), .pending (.chooseX p0)]
   let gPausedP3 := gPropActiveP3.concede p2
   let origBidP3? := gPausedP3.currentBatch.map Prod.fst
-  let (gCoreP3, savedCoreP3?, popOuterCoreP3, rwCoreP3) :=
+  let (gCoreP3, savedCoreP3?, rwCoreP3) :=
     gPausedP3.playerLeavesGameCore p3 (deferRestore := true)
   let gRestoredCoreP3 :=
-    gCoreP3.restoreSavedPostLeave savedCoreP3? popOuterCoreP3 (departed := #[p3]) (rewindProposal := rwCoreP3)
+    (gCoreP3.restoreSavedPostLeave savedCoreP3? (departed := #[p3]) (rewindProposal := rwCoreP3)).runUntilIdleOrPrompt 0
   let gConcedeP3 := gPausedP3.concede p3
   let etbTriggered (g : Game) : Bool :=
     (g.permanentsOf p0).any (·.name == b0EtbDef.name) &&
@@ -3684,7 +3710,7 @@ section Phase35Item2EventAlignment
   let p3PropSrcP0 := (gSetupP0.permanentsOf p3).find? (·.name == bear.name) |>.get!
   let p0ExId := (gSetupP0.objects.find? (·.name == p0DualAsEnters.name)).get!.id
   let gLinkedP0 := gSetupP0.changeObject oringIdP0 (.linkedExile #[p0ExId])
-  let gCkptP0 := gLinkedP0.change .saveProposalCheckpoint
+  let gCkptP0 := gLinkedP0.change (.pushProposalScope p0 .activatedAbility)
   let (gPropStackP0, abObjP0) :=
     gCkptP0.putStackAbility p3PropSrcP0 p0 (abilityEffect := some (Effect.gainLife 1))
   let propOnP0 : ProposedSpell := {
@@ -3709,7 +3735,7 @@ section Phase35Item2EventAlignment
   let ckptOnlyBid : BatchId := ⟨gSetup0.nextBatchId⟩
   let gCkptBatch0 :=
     (gSetup0.change (.pauseBatch ckptOnlyBid (some testCause) (some gSetup0.events.size) none)).change
-      .saveProposalCheckpoint
+      (.pushProposalScope p0 .activatedAbility)
   let (gCkptBatch1, abCkptBatch) :=
     gCkptBatch0.putStackAbility p3PropSrc p0 (abilityEffect := some (Effect.gainLife 1))
   let propCkptBatch : ProposedSpell := {
@@ -3728,20 +3754,19 @@ section Phase35Item2EventAlignment
   mustHold "2a.coreRetainsBatchAndDefersRewind"
     (origBidP3?.isSome &&
       gCoreP3.currentBatch.map Prod.fst == origBidP3? &&
-      popOuterCoreP3 &&
-      rwCoreP3 == some true &&
+      rwCoreP3 &&
       gCoreP3.proposedSpell.isSome) &&
   mustHold "2a.restoredClosesBatchAndRewinds"
     (gRestoredCoreP3.currentBatch.isNone &&
       gRestoredCoreP3.pending == .none &&
       gRestoredCoreP3.proposedSpell.isNone &&
-      gRestoredCoreP3.proposalCheckpoint.isNone &&
+      gRestoredCoreP3.proposalCheckpoints.isEmpty &&
       etbTriggered gRestoredCoreP3) &&
   mustHold "2a.concedeClosesBatchAndRewinds"
     (gConcedeP3.currentBatch.isNone &&
       gConcedeP3.pending == .none &&
       gConcedeP3.proposedSpell.isNone &&
-      gConcedeP3.proposalCheckpoint.isNone &&
+      gConcedeP3.proposalCheckpoints.isEmpty &&
       etbTriggered gConcedeP3) &&
   mustHold "2b.livingChooserKeepsPromptThenRewinds"
     (origBidP0?.isSome &&
@@ -3749,7 +3774,7 @@ section Phase35Item2EventAlignment
       gAfterP3LeaveOnP0Prompt.proposedSpell.isSome &&
       gAfterP0Done.currentBatch.isNone &&
       gAfterP0Done.proposedSpell.isNone &&
-      gAfterP0Done.proposalCheckpoint.isNone &&
+      gAfterP0Done.proposalCheckpoints.isEmpty &&
       gAfterP0Done.pending == .none &&
       (gAfterP0Done.permanentsOf p0).any (fun o =>
         o.name == p0DualAsEnters.name &&
@@ -3757,7 +3782,7 @@ section Phase35Item2EventAlignment
         o.status.chosenCreatureType.isSome)) &&
   mustHold "2c.ckptOnlyBatchPreserved"
     (gAfterCkptOnlyLeave.proposedSpell.isNone &&
-      gAfterCkptOnlyLeave.proposalCheckpoint.isNone &&
+      gAfterCkptOnlyLeave.proposalCheckpoints.isEmpty &&
       gAfterCkptOnlyLeave.currentBatch.map Prod.fst == some ckptOnlyBid) &&
   mustHold "2.replay"
     (replayOk #[gPausedP3, gCoreP3, gRestoredCoreP3, gConcedeP3,
@@ -3765,18 +3790,19 @@ section Phase35Item2EventAlignment
 
 end Phase35Item2EventAlignment
 
-/-! ### Phase 35 Item 3: Thread `savedPending`, `popOuter`, `departed`, and `rewindProposal` with `deferRestore` across `Decisions.finishConcedePriority` and `StateBasedActions.checkSBACounted` / `checkSBACountedWithLeavesCore` -/
+/-! ### Phase 35 Item 3: Thread `savedPending`, `departed`, and `rewindProposal` with `deferRestore` across `Concede.runConcedeTail` and `StateBasedActions.runSbaFixpointCore` -/
 section Phase35Item3EventAlignment
 
-private def hasLeaveOrCheckSbaCont : PendingReplacement → Bool
-  | .leavePlayersWhoLost .. | .checkSBA .. => true
-  | .seq a b => hasLeaveOrCheckSbaCont a || hasLeaveOrCheckSbaCont b
-  | _ => false
+private def hasSbaFixpointTask (g : Game) : Bool :=
+  g.tasks.any fun
+    | .sbaFixpoint _ => true
+    | _ => false
 
-private def countFinishConcedeCont : PendingReplacement → Nat
-  | .finishConcede .. => 1
-  | .seq a b => countFinishConcedeCont a + countFinishConcedeCont b
-  | _ => 0
+private def countConcedeTailTasks (g : Game) : Nat :=
+  g.tasks.foldl (fun acc f =>
+    match f with
+    | .driver (.concedeTail _) => acc + 1
+    | _ => acc) 0
 
 #guard
   let p0 : PlayerId := ⟨0⟩
@@ -3788,28 +3814,31 @@ private def countFinishConcedeCont : PendingReplacement → Nat
       (.addPlayer { id := p3, name := "Jace" })
   let baseLife := (g4.player p0).life
 
-  -- 3a(i). `finishConcedePriority` SBA pass pauses on `.chooseLegend` (both direct with `popOuter`
-  --        continuation AND end-to-end `concede p1` with `savedPending` from `midResolutionOrBatch == false`):
-  --        chains a SINGLE `.finishConcede` carrying `savedPending`, `popOuter`, `departed`, `rewindProposal`
-  --        (with NO `.leavePlayersWhoLost` / `.checkSBA`), restores `savedPending` when `keepLegend` resolves,
-  --        and runs the outer continuation once (`+3` life) when `savedPending` completes!
+  -- 3a(i). `runConcedeTail` SBA pass pauses on `.chooseLegend` (both direct with outer task
+  --        AND end-to-end `concede p1` with `savedPending` from `midResolutionOrBatch == false`):
+  --        chains a SINGLE `.driver (.concedeTail ...)` carrying `savedPending`, `departed`, `rewindProposal`
+  --        (with NO `.sbaFixpoint`), restores `savedPending` when `keepLegend` resolves,
+  --        and runs the outer task once (`+3` life) when `savedPending` completes!
   let legDef : CardDef := { bear with name := "P35i3 Legend", supertypes := #[.legendary] }
   let gLeg0 := addPermanent (addPermanent g4 legDef p0 p0) legDef p0 p0
   let legIds := (gLeg0.permanentsOf p0).filter (·.name == legDef.name) |>.map (·.id)
   let gLegDirect :=
     (gLeg0.logLookAtTop p0 1 (looked := gLeg0.scryLookedIds p0 1)).changes #[
       .pushContinuationFrame {},
-      .pushOuterPendingReplacement (.gainLife p0 3 (some testCause)) ]
+      .pushTask (.work (.gainLife p0 3 (some testCause))) ]
   let gLegDirectPaused :=
-    gLegDirect.finishConcedePriority false (some p0) none (some (.scry p0 1)) true
-      (runSba := true) (departed := #[p1])
+    gLegDirect.runConcedeTail {
+      savedPriority := some p0
+      savedPending := some (.scry p0 1)
+      departed := #[p1]
+    }
   let gLegDirectResolved := mustApply gLegDirectPaused p0 (.keepLegend legIds[0]!)
   let gLegDirectAfterScry :=
     mustApply gLegDirectResolved p0 (.scry (gLegDirectResolved.scryLookedIds p0 1) #[])
 
   let gLegE2e0 :=
     (gLeg0.changeControl (gLeg0.object! legIds[1]!) p1 (untilEot := true) (cause := some testCause)).change
-      .saveProposalCheckpoint
+      (.pushProposalScope p0 .activatedAbility)
   let (gLegE2e1, legAbObj) :=
     gLegE2e0.putStackAbility (gLegE2e0.object! legIds[0]!) p0 (abilityEffect := some (Effect.gainLife 1))
   let legProp : ProposedSpell := {
@@ -3823,14 +3852,14 @@ private def countFinishConcedeCont : PendingReplacement → Nat
 
   let legPausedContOk :=
     gLegDirectPaused.legendChoicePending? &&
-    gLegDirectPaused.pendingReplacement.any (fun pr =>
-      !hasLeaveOrCheckSbaCont pr && countFinishConcedeCont pr == 1) &&
+    !hasSbaFixpointTask gLegDirectPaused &&
+    countConcedeTailTasks gLegDirectPaused == 1 &&
     gLegE2ePaused.legendChoicePending? &&
-    gLegE2ePaused.pendingReplacement.any (fun pr =>
-      !hasLeaveOrCheckSbaCont pr && countFinishConcedeCont pr == 1)
+    !hasSbaFixpointTask gLegE2ePaused &&
+    countConcedeTailTasks gLegE2ePaused == 1
 
-  -- 3a(ii). `finishConcedePriority` SBA pass pauses on `.chooseReplacement` (0/0 creature dying with two
-  --         replacement choices on `p0` while `savedPending = some (.scry p0 1)` and `popOuter = true`):
+  -- 3a(ii). `runConcedeTail` SBA pass pauses on `.chooseReplacement` (0/0 creature dying with two
+  --         replacement choices on `p0` while `savedPending = some (.scry p0 1)` and outer task queued):
   let zeroDef : CardDef := { bear with name := "P35i3 Zero", power := some (.fixed 0), toughness := some (.fixed 0) }
   let leyA3 : CardDef := { name := "P35i3 LeyA", types := #[.enchantment] }
   let leyB3 : CardDef := { name := "P35i3 LeyB", types := #[.enchantment] }
@@ -3850,39 +3879,40 @@ private def countFinishConcedeCont : PendingReplacement → Nat
                       kind := .exileInsteadOfGraveyard (some zeroId) false })
       (cause := some testCause)).changes #[
       .pushContinuationFrame {},
-      .pushOuterPendingReplacement (.gainLife p0 3 (some testCause)) ]
+      .pushTask (.work (.gainLife p0 3 (some testCause))) ]
   let gSbaReplPaused :=
-    gSbaRepl1.finishConcedePriority false (some p0) none (some (.scry p0 1)) true
-      (runSba := true) (departed := #[p1])
+    gSbaRepl1.runConcedeTail {
+      savedPriority := some p0
+      savedPending := some (.scry p0 1)
+      departed := #[p1]
+    }
   let sbaReplPausedOk :=
     (match gSbaReplPaused.pending with
      | .chooseReplacement q cs => q == p0 && cs == #[rid3A, rid3B]
      | _ => false) &&
-    gSbaReplPaused.pendingReplacement.any (fun pr =>
-      !hasLeaveOrCheckSbaCont pr && countFinishConcedeCont pr == 1)
+    !hasSbaFixpointTask gSbaReplPaused &&
+    countConcedeTailTasks gSbaReplPaused == 1
   let gSbaReplResolved := mustApply gSbaReplPaused p0 (.chooseReplacement rid3A)
   let gSbaReplAfterScry :=
     mustApply gSbaReplResolved p0 (.scry (gSbaReplResolved.scryLookedIds p0 1) #[])
 
-  -- 3b. Secondary loser `p2` loses during `finishConcedePriority`'s SBA pass (`p2` is at 0 life):
-  --     (i) Direct `finishConcedePriority` with `castAsPartOfResolution` (`+2` life in `ckpt` moved to outer)
-  --         plus `p1`'s `+3` life in `outerPendingReplacements` (`popOuter = true`, `departed = #[p1]`):
-  --         `checkSBACountedWithLeavesCore (deferRestore := true)` threads `popOuter` / `departed` into
-  --         `leavePlayersWhoLostCore` without premature `restoreSavedPostLeave`, and `finishConcedePriority`
-  --         runs both `+2` and `+3` life (`baseLife + 5`)!
+  -- 3b. Secondary loser `p2` loses during `runConcedeTail`'s SBA pass (`p2` is at 0 life):
+  --     (i) Direct `runConcedeTail` with `castAsPartOfResolution` (`+2` and `+3` life below `.proposalScope`,
+  --         `departed = #[p1]`): `runSbaFixpointCore (deferRestore := true)` threads `departed` into
+  --         `leavePlayersWhoLostCore` without premature `restoreSavedPostLeave`, and `runConcedeTail`
+  --         drains both `+2` and `+3` life (`baseLife + 5`)!
   --     (ii) End-to-end `concede p1` from `midResolutionOrBatch == false` while `p0` is at `.chooseX p0`
   --          on `secBear` (controlled by `p2` at 0 life): `p1` leaves with `saved? = some (.chooseX p0)`,
-  --          `finishConcedePriority` runs SBAs, `p2` loses and aborts `p0`'s proposal, clearing `saved?`
-  --          and rewinding `proposedSpell` / `proposalCheckpoint` cleanly!
+  --          `runConcedeTail` runs SBAs, `p2` loses and aborts `p0`'s proposal, clearing `saved?`
+  --          and rewinding `proposedSpell` / `proposalCheckpoints` cleanly!
   let gSec0 := addPermanent g4 bear p0 p0
   let secBear := (gSec0.permanentsOf p0)[0]!
   let gSec1 :=
     gSec0.changes #[
       .pushContinuationFrame {},
-      .pendingReplacement (some (.gainLife p0 2 (some testCause))),
-      .saveProposalCheckpoint,
-      .pushOuterPendingReplacement (.gainLife p0 2 (some testCause)),
-      .pendingReplacement none ]
+      .pushTask (.work (.gainLife p0 2 (some testCause))),
+      .pushTask (.work (.gainLife p0 3 (some testCause))),
+      .pushProposalScope p0 .activatedAbility ]
   let (gSec2, secAbObj) :=
     gSec1.putStackAbility secBear p0 (abilityEffect := some (Effect.gainLife 1))
   let secProp : ProposedSpell := {
@@ -3897,16 +3927,17 @@ private def countFinishConcedeCont : PendingReplacement → Nat
   }
   let gSec3 :=
     ((gSec2.createEffect (.control secBear.id p2) (cause := some testCause)).loseLife p2 20
-      (cause := some testCause)).changes #[
-      .proposedSpell (some secProp),
-      .pushOuterPendingReplacement (.gainLife p0 3 (some testCause)) ]
+      (cause := some testCause)).change (.proposedSpell (some secProp))
   let gSecFcp :=
-    gSec3.finishConcedePriority false (some p0) none (some (.chooseX p0)) true
-      (runSba := true) (departed := #[p1])
+    gSec3.runConcedeTail {
+      savedPriority := some p0
+      savedPending := some (.chooseX p0)
+      departed := #[p1]
+    }
 
   let gSecE2e0 :=
     ((gSec0.createEffect (.control secBear.id p2) (cause := some testCause)).loseLife p2 20
-      (cause := some testCause)).change .saveProposalCheckpoint
+      (cause := some testCause)).change (.pushProposalScope p0 .activatedAbility)
   let (gSecE2e1, secE2eAbObj) :=
     gSecE2e0.putStackAbility secBear p0 (abilityEffect := some (Effect.gainLife 1))
   let secE2eProp : ProposedSpell := {
@@ -3930,12 +3961,12 @@ private def countFinishConcedeCont : PendingReplacement → Nat
   mustHold "3b.secondaryLoserThreadsAndRewinds"
     ((gSecFcp.player p2).leftTheGame &&
       gSecFcp.proposedSpell.isNone &&
-      gSecFcp.proposalCheckpoint.isNone &&
+      gSecFcp.proposalCheckpoints.isEmpty &&
       (gSecFcp.player p0).life == baseLife + 5 &&
       (gSecAfterConcedeP1.player p1).leftTheGame &&
       (gSecAfterConcedeP1.player p2).leftTheGame &&
       gSecAfterConcedeP1.proposedSpell.isNone &&
-      gSecAfterConcedeP1.proposalCheckpoint.isNone &&
+      gSecAfterConcedeP1.proposalCheckpoints.isEmpty &&
       gSecAfterConcedeP1.pending == .none) &&
   mustHold "3.replay"
     (replayOk #[gLegDirectPaused, gLegDirectResolved, gLegDirectAfterScry,
@@ -3944,7 +3975,7 @@ private def countFinishConcedeCont : PendingReplacement → Nat
 
 end Phase35Item3EventAlignment
 
-/-! ### Phase 35 Item 4: Complete `Choices.sourceStillPayable`, `Leaving.isProposalAbortedByLeave` indirect control-loss detection, `Decisions.proposalCostPromptStillPayable`, and `Decisions.runPostStep` `.resumeChooseModeAfterLeave` / `.resumeChooseTargetsAfterLeave` source-payability checks -/
+/-! ### Phase 35 Item 4: Complete `Choices.sourceStillPayable`, `Leaving.isProposalAbortedByLeave` indirect control-loss detection, `Decisions.proposalCostPromptStillPayable`, and `Continuations.stepPostStep` `.resumeChooseModeAfterLeave` / `.resumeChooseTargetsAfterLeave` source-payability checks -/
 section Phase35Item4EventAlignment
 
 #guard
@@ -4016,7 +4047,7 @@ section Phase35Item4EventAlignment
   let mkIndirectGame (dur : EffectDuration) : Game :=
     let g0 :=
       (gBase.createEffect (.layered (.objects #[p2Bear.id]) (.control p0) dur)
-        (cause := some testCause)).change .saveProposalCheckpoint
+        (cause := some testCause)).change (.pushProposalScope p0 .activatedAbility)
     let (g1, abObj) := g0.putStackAbility p2Bear p0 (abilityEffect := some (Effect.gainLife 1))
     let prop : ProposedSpell := {
       caster := p0, cost := ManaCost.empty, spellId := abObj.id, original := abObj
@@ -4030,7 +4061,7 @@ section Phase35Item4EventAlignment
     (gBase.recordPutCounters p1Aura.id .charge 1 (some p1) (cause := some testCause)) |> fun gC =>
       let g0 :=
         (gC.createEffect (.layered (.objects #[p2Bear.id]) (.control p0) (.whileSourceHasCounter p1Aura.id .charge))
-          (cause := some testCause)).change .saveProposalCheckpoint
+          (cause := some testCause)).change (.pushProposalScope p0 .activatedAbility)
       let (g1, abObj) := g0.putStackAbility p2Bear p0 (abilityEffect := some (Effect.gainLife 1))
       let prop : ProposedSpell := {
         caster := p0, cost := ManaCost.empty, spellId := abObj.id, original := abObj
@@ -4047,7 +4078,7 @@ section Phase35Item4EventAlignment
   let gDep0 :=
     ((gBase.createEffect (.control p2Bear.id p1) (cause := some testCause)).createEffect
       (.layered (.creaturesControlledBy p1) (.control p0) .indefinite)
-      (cause := some testCause)).change .saveProposalCheckpoint
+      (cause := some testCause)).change (.pushProposalScope p0 .activatedAbility)
   let (gDep1, depAbObj) := gDep0.putStackAbility p2Bear p0 (abilityEffect := some (Effect.gainLife 1))
   let depProp : ProposedSpell := {
     caster := p0, cost := ManaCost.empty, spellId := depAbObj.id, original := depAbObj
@@ -4060,7 +4091,7 @@ section Phase35Item4EventAlignment
   let gReclaimed0 :=
     ((gBase.createEffect (.control p0Bear.id p1) (cause := some testCause)).createEffect
       (.layered (.objects #[p0Bear.id]) (.control p0) (.whileSourceOnBattlefield p1Aura.id))
-      (cause := some testCause)).change .saveProposalCheckpoint
+      (cause := some testCause)).change (.pushProposalScope p0 .activatedAbility)
   let (gReclaimed1, recAbObj) := gReclaimed0.putStackAbility p0Bear p0 (abilityEffect := some (Effect.gainLife 1))
   let recProp : ProposedSpell := {
     caster := p0, cost := ManaCost.empty, spellId := recAbObj.id, original := recAbObj
@@ -4075,14 +4106,14 @@ section Phase35Item4EventAlignment
     gIndWhileInZone.isProposalAbortedByLeave p1 &&
     gIndWhileCnt.isProposalAbortedByLeave p1 &&
     gIndConceded.proposedSpell.isNone &&
-    gIndConceded.proposalCheckpoint.isNone &&
+    gIndConceded.proposalCheckpoints.isEmpty &&
     gIndConceded.pending == .none &&
     gIndLeftDirect.proposedSpell.isNone &&
-    gIndLeftDirect.proposalCheckpoint.isNone &&
+    gIndLeftDirect.proposalCheckpoints.isEmpty &&
     gIndCntConceded.proposedSpell.isNone &&
     gDep2.isProposalAbortedByLeave p1 &&
     gDepConceded.proposedSpell.isNone &&
-    gDepConceded.proposalCheckpoint.isNone &&
+    gDepConceded.proposalCheckpoints.isEmpty &&
     !gReclaimed2.isProposalAbortedByLeave p1 &&
     gReclaimedAfterP1.proposedSpell.isSome &&
     gReclaimedAfterP1.pending == .chooseX p0
@@ -4177,10 +4208,10 @@ section Phase35Item4EventAlignment
     gPwMinusX3Ok.proposalCostPromptStillPayable p0 sacPwPrompt &&
     !gPwMinusX4Fail.proposalCostPromptStillPayable p0 sacPwPrompt
 
-  -- 4d. `Decisions.runPostStep` `.resumeChooseModeAfterLeave` and `.resumeChooseTargetsAfterLeave`:
+  -- 4d. `Continuations.stepPostStep` `.resumeChooseModeAfterLeave` and `.resumeChooseTargetsAfterLeave`:
   let mode1 : Effect := Effect.gainLife 1
   let mode2 : Effect := Effect.gainLife 2
-  let gModeCkpt := gBase.change .saveProposalCheckpoint
+  let gModeCkpt := gBase.change (.pushProposalScope p0 .activatedAbility)
   let (gMode1, modeAbObj) := gModeCkpt.putStackAbility p0Bear p0 (abilityEffect := some mode1)
   let modalAbProp : ProposedSpell := {
     caster := p0, cost := ManaCost.empty, spellId := modeAbObj.id, original := modeAbObj
@@ -4188,18 +4219,18 @@ section Phase35Item4EventAlignment
     sourceId := some p0Bear.id, abilityModes := #[mode1, mode2], tapSource := true
   }
   let gModalAbLegal :=
-    (gMode1.change (.proposedSpell (some modalAbProp))).runPostStep (.resumeChooseModeAfterLeave p0)
+    (gMode1.change (.proposedSpell (some modalAbProp))).stepPostStep (.resumeChooseModeAfterLeave p0)
   let gModalAbStolen :=
     ((gMode1.createEffect (.control p0Bear.id p2) (cause := some testCause)).change
-      (.proposedSpell (some modalAbProp))).runPostStep (.resumeChooseModeAfterLeave p0)
+      (.proposedSpell (some modalAbProp))).stepPostStep (.resumeChooseModeAfterLeave p0)
 
-  let gMorphCkpt := gMorph0.change .saveProposalCheckpoint
+  let gMorphCkpt := gMorph0.change (.pushProposalScope p0 .turnFaceUp)
   let gMorphModeLegal :=
-    (gMorphCkpt.changes #[.proposedSpell (some morphProp), .pending (.chooseMode p0)]).runPostStep
+    (gMorphCkpt.changes #[.proposedSpell (some morphProp), .pending (.chooseMode p0)]).stepPostStep
       (.resumeChooseModeAfterLeave p0)
   let gMorphModeStolen :=
     ((gMorphCkpt.createEffect (.control morphObj.id p2) (cause := some testCause)).changes #[
-      .proposedSpell (some morphProp), .pending (.chooseMode p0) ]).runPostStep
+      .proposedSpell (some morphProp), .pending (.chooseMode p0) ]).stepPostStep
       (.resumeChooseModeAfterLeave p0)
 
   let targEff : Effect := { targets := .player, body := Instruction.gainLifeFixed 1 }
@@ -4210,20 +4241,20 @@ section Phase35Item4EventAlignment
     sourceId := some p0Bear.id, tapSource := true
   }
   let gTargLegal :=
-    (gTarg1.changes #[.proposedSpell (some targAbProp), .pending (.chooseTargets p0)]).runPostStep
+    (gTarg1.changes #[.proposedSpell (some targAbProp), .pending (.chooseTargets p0)]).stepPostStep
       (.resumeChooseTargetsAfterLeave p0)
   let gTargStolen :=
     ((gTarg1.createEffect (.control p0Bear.id p2) (cause := some testCause)).changes #[
-      .proposedSpell (some targAbProp), .pending (.chooseTargets p0) ]).runPostStep
+      .proposedSpell (some targAbProp), .pending (.chooseTargets p0) ]).stepPostStep
       (.resumeChooseTargetsAfterLeave p0)
 
   let postStepPayabilityOk :=
     gModalAbLegal.proposedSpell.isSome && gModalAbLegal.pending == .chooseMode p0 &&
-    gModalAbStolen.proposedSpell.isNone && gModalAbStolen.proposalCheckpoint.isNone &&
+    gModalAbStolen.proposedSpell.isNone && gModalAbStolen.proposalCheckpoints.isEmpty &&
     gMorphModeLegal.proposedSpell.isSome &&
-    gMorphModeStolen.proposedSpell.isNone && gMorphModeStolen.proposalCheckpoint.isNone &&
+    gMorphModeStolen.proposedSpell.isNone && gMorphModeStolen.proposalCheckpoints.isEmpty &&
     gTargLegal.proposedSpell.isSome && gTargLegal.pending == .chooseTargets p0 &&
-    gTargStolen.proposedSpell.isNone && gTargStolen.proposalCheckpoint.isNone
+    gTargStolen.proposedSpell.isNone && gTargStolen.proposalCheckpoints.isEmpty
 
   mustHold "4a.sourceCountersPayable" sourceCountersPayableOk &&
   mustHold "4b.indirectAbort" indirectAbortOk &&

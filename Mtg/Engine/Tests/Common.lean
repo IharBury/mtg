@@ -162,7 +162,7 @@ def enterPermanent (g : Game) (card : CardDef) (p : PlayerId) : Game :=
   let (g, obj) := g.allocObject card p (.outside p) none
   let (g, newId) := g.putOntoBattlefield obj.id p (summoningSick := false)
   if let .chooseReplacement .. := g.pending then
-    g.chainPendingReplacement (.afterLastPermanentEnters (some obj.id) false)
+    g.chainWork (.afterLastPermanentEnters (some obj.id) false)
   else
     g.afterPermanentEnters (g.object! newId)
 
@@ -451,14 +451,14 @@ def dummyProposal (_g : Game) (kind : ProposalKind) (src : GameObject) (cost : M
 
 /-- True when the proposed cost is paid (not reversed). -/
 def paidOk (g : Game) (prop : ProposedSpell) : Bool :=
-  let g := g.changes #[.saveProposalCheckpoint, .proposedSpell (some prop)]
+  let g := (g.pushProposalScope prop.caster (.spell true)).change (.proposedSpell (some prop))
   match g.finishProposedSpell with
   | .error _ => false
   | .ok g' => !g'.log.any (fun s => mentions s "reversed")
 
 /-- True when the engine reverses the proposal for lack of payable mana. -/
 def reversedPay (g : Game) (prop : ProposedSpell) : Bool :=
-  let g := g.changes #[.saveProposalCheckpoint, .proposedSpell (some prop)]
+  let g := (g.pushProposalScope prop.caster (.spell true)).change (.proposedSpell (some prop))
   match g.finishProposedSpell with
   | .error _ => true
   | .ok g' => g'.log.any (fun s => mentions s "reversed")

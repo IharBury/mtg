@@ -38,119 +38,133 @@ section Phase58Item1EventAlignment
         id := dRidB, source := some qLeyB, controller := some p0, affectedPlayer := p0,
         kind := .multiplyDamage none 2 }) (cause := some testCause)
 
-  -- 1a(i). `advanceLiveQueueStep` recomputes `nextQ` after clearing `.chooseReplacement` (so
-  --        a subsequent `.beginStepCont .untap` is NOT poisoned into falsely granting priority,
-  --        and `.receivePriority p2` behind a replacement-opening step still reports `some (some p2)`),
-  --        and clears `pendingReplacement` cleanly on `alreadyOrderedCycle` without spinning.
-  let dmgStep : PendingReplacement := .dealDamageToPlayer p0 1 none false (some testCause) false
+  -- 1a(i). Replacement pauses preserve enclosing drivers cleanly:
+  --        a subsequent `.driver (.turnStep (.beginStepCont .untap))` runs untap WITHOUT granting
+  --        priority (CR 502.4), `.driver (.receivePriority p2)` hands priority to `p2` after
+  --        answering `.chooseReplacement`, and pre-ordered `replacementOrder` drains without spinning.
+  let dmgStep : WorkStep := .dealDamageToPlayer p0 1 none false (some testCause) false
   let gNextQUntap :=
-    gRep.changes #[
-      .pushContinuationFrame {
-        outerPendingReplacements := #[.beginStepCont .untap]
-        pendingReplacement := some dmgStep
-      }
-    ]
+    gRep.pushTasks #[.work dmgStep, .driver (.turnStep (.beginStepCont .untap))]
+  let gNextQUntapPaused := gNextQUntap.runUntilIdleOrPrompt 0
+  let gNextQUntapDone := mustApply gNextQUntapPaused p0 (.chooseReplacement dRidA)
+  let untapGrantedPrio :=
+    (gNextQUntapDone.events.extract gNextQUntapPaused.events.size gNextQUntapDone.events.size).any fun e =>
+      match e.change with
+      | .engine (.priority _) => true
+      | _ => false
   let gNextQPrio :=
-    gRep.changes #[
-      .pushContinuationFrame {
-        outerPendingReplacements := #[.receivePriority p2]
-        pendingReplacement := some dmgStep
-      }
-    ]
+    gRep.pushTasks #[.work dmgStep, .driver (.receivePriority p2)]
+  let gNextQPrioPaused := gNextQPrio.runUntilIdleOrPrompt 0
+  let gNextQPrioDone := mustApply gNextQPrioPaused p0 (.chooseReplacement dRidA)
   let gAlreadyOrdered :=
-    (gRep.change (.replacementOrder #[dRidA, dRidB])).changes #[
-      .pushContinuationFrame {
-        outerPendingReplacements := #[.receivePriority p2]
-        pendingReplacement := some (.seq dmgStep (.logMessage "after"))
-      }
+    (gRep.change (.replacementOrder #[dRidA, dRidB])).pushTasks #[
+      .work dmgStep,
+      .work (.logMessage "after"),
+      .driver (.receivePriority p2)
     ]
+  let gAlreadyOrderedRun := gAlreadyOrdered.runUntilIdleOrPrompt 0
   let advLiveQueueOk :=
-    !gNextQUntap.anyContinuationGrantsPriority &&
-    !gNextQUntap.anyContinuationSettlesControlFlow &&
-    gNextQPrio.firstContinuationPriorityGrant? == some (some p2) &&
-    gAlreadyOrdered.firstContinuationPriorityGrant? == some (some p2)
+    gNextQUntap.hasControlOwner &&
+    gNextQUntap.queuedPriorityRecipient? == none &&
+    (match gNextQUntapPaused.pending with | .chooseReplacement q _ => q == p0 | _ => false) &&
+    gNextQUntapDone.pending == .none &&
+    gNextQUntapDone.tasks.isEmpty &&
+    gNextQUntapDone.step == .untap &&
+    !gNextQUntapDone.playersReceivePriority &&
+    !untapGrantedPrio &&
+    gNextQPrio.queuedPriorityRecipient? == some p2 &&
+    (match gNextQPrioPaused.pending with | .chooseReplacement q _ => q == p0 | _ => false) &&
+    gNextQPrioPaused.queuedPriorityRecipient? == some p2 &&
+    gNextQPrioDone.pending == .none &&
+    gNextQPrioDone.priority == p2 &&
+    gAlreadyOrderedRun.pending == .none &&
+    gAlreadyOrderedRun.tasks.isEmpty &&
+    gAlreadyOrderedRun.log.contains "after" &&
+    gAlreadyOrderedRun.priority == p2
 
-  -- 1a(ii). Multi-frame empty top frames (`#[frame0, {}]`): all 4 top-level queue probes AND
-  --         `drainPendingContinuations` pop empty top frames so Frame 0 continuations are never stranded.
+  -- 1a(ii). Multi-frame empty top frames (`#[{}, {}]`): `drainPendingContinuations` pops
+  --         empty continuation frames so queued drivers on `g.tasks` are never stranded.
   let gMultiFrame :=
     g3.changes #[
-      .pushContinuationFrame {
-        outerPendingReplacements := #[.receivePriority p2]
-      },
-      .pushContinuationFrame {}
+      .pushContinuationFrame {},
+      .pushContinuationFrame {},
+      .pushTask (.driver (.receivePriority p2))
     ]
   let gMultiFrameDrained := gMultiFrame.drainPendingContinuations
   let multiFrameOk :=
-    gMultiFrame.firstContinuationPriorityGrant? == some (some p2) &&
-    gMultiFrame.anyContinuationGrantsPriority &&
-    gMultiFrame.anyContinuationSettlesControlFlow &&
-    !gMultiFrame.hasImplicitPendingPriorityContinuation &&
-    gMultiFrameDrained.priority == p2
+    gMultiFrame.hasControlOwner &&
+    gMultiFrame.queuedPriorityRecipient? == some p2 &&
+    gMultiFrameDrained.priority == p2 &&
+    gMultiFrameDrained.continuations.isEmpty &&
+    gMultiFrameDrained.tasks.isEmpty
 
-  -- 1a(iii). `currentInterpWait?` simulated ahead of `outerPendingReplacements` in top-level queue probes:
-  --          an interpreter wait that opens a blocking prompt (scry 1) settles control flow ahead of
-  --          a lower `outerPendingReplacements` `.receivePriority p2`.
+  -- 1a(iii). Suspended `.interp` ahead of lower drivers on `g.tasks`:
+  --          an interpreter wait that opens a blocking prompt (scry 1) pauses ahead of
+  --          a lower `.driver (.receivePriority p2)` or `.driver .finishResolution`, and
+  --          finishing the scry hands control cleanly to that lower driver.
   let gWithLib := insertObject (insertObject g3 bear p0 (.library p0)) bear p0 (.library p0)
   let scryWait : InterpState :=
     { ctx := { controller := p0 }
       queue := #[.player (.scry .you (.const 1))]
       stack := #[] }
   let gInterpAheadExplicit :=
-    gWithLib.changes #[
-      .pushContinuationFrame {
-        outerPendingReplacements := #[.receivePriority p2]
-        interpWait? := some scryWait
-      }
-    ]
+    gWithLib.pushTasks #[.interp scryWait, .driver (.receivePriority p2)]
+  let gInterpAheadExplicitRun := gInterpAheadExplicit.runUntilIdleOrPrompt 0
+  let gInterpAheadExplicitDone :=
+    mustApply gInterpAheadExplicitRun p0 (.scry #[(gWithLib.player p0).library.back!] #[])
   let gInterpAheadImplicit :=
-    gWithLib.changes #[
-      .pushContinuationFrame {
-        outerPendingReplacements := #[.finishResolutionChoice]
-        interpWait? := some scryWait
-      }
-    ]
+    gWithLib.pushTasks #[.interp scryWait, .driver .finishResolution]
+  let gInterpAheadImplicitRun := gInterpAheadImplicit.runUntilIdleOrPrompt 0
+  let gInterpAheadImplicitDone :=
+    mustApply gInterpAheadImplicitRun p0 (.scry #[(gWithLib.player p0).library.back!] #[])
   let interpWaitProbeOk :=
-    gInterpAheadExplicit.firstContinuationPriorityGrant? == none &&
-    !gInterpAheadExplicit.anyContinuationGrantsPriority &&
-    gInterpAheadExplicit.anyContinuationSettlesControlFlow &&
-    !gInterpAheadExplicit.hasImplicitPendingPriorityContinuation &&
-    gInterpAheadImplicit.firstContinuationPriorityGrant? == none &&
-    gInterpAheadImplicit.anyContinuationSettlesControlFlow &&
-    gInterpAheadImplicit.hasImplicitPendingPriorityContinuation
+    gInterpAheadExplicitRun.pending == .scry p0 1 &&
+    gInterpAheadExplicitRun.priority == p0 &&
+    gInterpAheadExplicitRun.queuedPriorityRecipient? == some p2 &&
+    gInterpAheadExplicitDone.pending == .none &&
+    gInterpAheadExplicitDone.priority == p2 &&
+    gInterpAheadImplicitRun.pending == .scry p0 1 &&
+    gInterpAheadImplicitRun.hasDriver &&
+    !gInterpAheadImplicitRun.hasControlOwner &&
+    gInterpAheadImplicitDone.pending == .none &&
+    gInterpAheadImplicitDone.priority == p0 &&
+    gInterpAheadImplicitDone.tasks.isEmpty
 
-  -- 1a(iv). Runtime-drain vs post-prompt top-level queue probing:
-  --         while a non-`sbaPaused` prompt is open (`.scry p0 1`) with `.receivePriority p2`
-  --         queued behind it, runtime probes stop immediately (matching `drainPendingContinuations`),
-  --         while `finishAndGrantPriority p1` uses post-prompt probing and sees explicit `p2` so it
-  --         does NOT clobber `pendingPriority` to `some p1`!
+  -- 1a(iv). Open non-`sbaPaused` prompt (`.scry p0 1`):
+  --         `drainPendingContinuations` stops immediately while `.scry p0 1` is open;
+  --         `finishAndGrantPriority p1` preserves an existing `.driver (.receivePriority p2)`
+  --         without clobbering it, while inserting `.driver (.receivePriority p1)` beneath
+  --         `.driver .finishResolution` (which is not a control owner)!
   let gOpenNonSba :=
-    (gWithLib.change (.pending (.scry p0 1))).changes #[
-      .pushContinuationFrame {
-        outerPendingReplacements := #[.receivePriority p2]
-      }
-    ]
+    (gWithLib.change (.pending (.scry p0 1))).pushTask (.driver (.receivePriority p2))
+  let gOpenNonSbaDrained := gOpenNonSba.drainPendingContinuations
   let gOpenNonSbaFin := gOpenNonSba.finishAndGrantPriority p1
+  let gOpenNonSbaFinDone :=
+    mustApply gOpenNonSbaFin p0 (.scry #[(gWithLib.player p0).library.back!] #[])
   let gOpenNonSbaImplicit :=
-    (gWithLib.change (.pending (.scry p0 1))).changes #[
-      .pushContinuationFrame {
-        outerPendingReplacements := #[.finishResolutionChoice]
-      }
-    ]
+    (gWithLib.change (.pending (.scry p0 1))).pushTask (.driver .finishResolution)
   let gOpenNonSbaImplicitFin := gOpenNonSbaImplicit.finishAndGrantPriority p1
+  let gOpenNonSbaImplicitFinDone :=
+    mustApply gOpenNonSbaImplicitFin p0 (.scry #[(gWithLib.player p0).library.back!] #[])
   let runtimeVsPostPromptOk :=
-    gOpenNonSba.firstContinuationPriorityGrant? == none &&
-    !gOpenNonSba.anyContinuationGrantsPriority &&
-    !gOpenNonSba.anyContinuationSettlesControlFlow &&
-    !gOpenNonSba.hasImplicitPendingPriorityContinuation &&
-    gOpenNonSbaFin.pendingPriority == none &&
-    gOpenNonSbaImplicitFin.pendingPriority == some p1
+    gOpenNonSbaDrained.pending == .scry p0 1 &&
+    gOpenNonSbaDrained.priority == p0 &&
+    gOpenNonSbaFin.pending == .scry p0 1 &&
+    gOpenNonSbaFin.queuedPriorityRecipient? == some p2 &&
+    gOpenNonSbaFinDone.pending == .none &&
+    gOpenNonSbaFinDone.priority == p2 &&
+    gOpenNonSbaImplicitFin.pending == .scry p0 1 &&
+    gOpenNonSbaImplicitFin.queuedPriorityRecipient? == some p1 &&
+    gOpenNonSbaImplicitFinDone.pending == .none &&
+    gOpenNonSbaImplicitFinDone.priority == p1
 
-  -- 1a(v). Unified drainable leaves (`.continueInterpreter`, `.shuffleThen`) settle
-  --        `continuationSettlesControlFlow` and preserve implicit `pendingPriority`, and
-  --        `.afterTriggerTargetsChosen` uses implicit `pendingPriority` even when opening a target prompt.
-  let gContInterp := gWithLib.chainPendingReplacement (.continueInterpreter scryWait)
-  let gShuffleTwo := gWithLib.chainPendingReplacement (.shuffleThen p0 .none)
-  let gTrigWait :=
+  -- 1a(v). Unified `.interp`, `.work (.shuffleThen ..)`, and `.work (.finishPostStep .afterTriggerTargetsChosen)`
+  --        open their respective prompts while preserving an enclosing `.driver (.receivePriority p2)`:
+  let gContInterpRun :=
+    (gWithLib.pushTasks #[.interp scryWait, .driver (.receivePriority p2)]).runUntilIdleOrPrompt 0
+  let gShuffleTwoRun :=
+    (gWithLib.pushTasks #[.work (.shuffleThen p0 .none), .driver (.receivePriority p2)]).runUntilIdleOrPrompt 0
+  let gTrigWaitRun :=
     let g1 := addPermanent g3 bear p1 p1
     let trigSrc := (g1.permanentsOf p1)[0]!
     let trigAb : TriggeredAbility :=
@@ -159,24 +173,28 @@ section Phase58Item1EventAlignment
     let g2 := g1.change (.enqueueWaitingTriggers #[{
       controller := p0, source := trigSrc, ability := trigAb, pattern := .thisEnters
     }])
-    g2.chainPendingReplacement (.finishPostStep .afterTriggerTargetsChosen)
+    (g2.pushTasks #[
+      .work (.finishPostStep .afterTriggerTargetsChosen),
+      .driver (.receivePriority p2)
+    ]).runUntilIdleOrPrompt 0
   let unifiedDrainAndTrigOk :=
-    gContInterp.anyContinuationSettlesControlFlow &&
-    gContInterp.hasImplicitPendingPriorityContinuation &&
-    gShuffleTwo.anyContinuationSettlesControlFlow &&
-    gShuffleTwo.hasImplicitPendingPriorityContinuation &&
-    gTrigWait.anyContinuationSettlesControlFlow &&
-    gTrigWait.hasImplicitPendingPriorityContinuation
+    gContInterpRun.pending == .scry p0 1 &&
+    gContInterpRun.queuedPriorityRecipient? == some p2 &&
+    gShuffleTwoRun.pendingRandom?.isSome &&
+    gShuffleTwoRun.queuedPriorityRecipient? == some p2 &&
+    gTrigWaitRun.pending == .chooseTargets p0 &&
+    gTrigWaitRun.queuedPriorityRecipient? == some p2
 
-  -- 1a(vi). `chainProposalOuterCont` & `reverseProposedSpellCore?` preserve non-active caster `p1`
-  --         in `pendingPriority` when `outer` / `g.pendingReplacement` relies on implicit
-  --         `pendingPriority` (such as `.finishResolutionChoice` or `.seq (.logMessage ..) .finishResolutionChoice`).
-  let gChImp0 := g3.chainProposalOuterCont p1 .finishResolutionChoice
-    (grantPriority := true) (hadOuterReplacement := false) (openCont := false)
-  let gChImp1 := g3.chainProposalOuterCont p1 (.seq (.logMessage "after") .finishResolutionChoice)
-    (grantPriority := true) (hadOuterReplacement := false) (openCont := false)
-  let gChExp := g3.chainProposalOuterCont p1 (.receivePriority p2)
-    (grantPriority := true) (hadOuterReplacement := false) (openCont := false)
+  -- 1a(vi). `ensureControlOwner` & `reverseProposedSpellCore?` preserve non-active caster `p1`
+  --         when `.driver .finishResolution` (with or without `.work`) has no control owner,
+  --         while respecting an existing explicit `.driver (.receivePriority p2)`.
+  let gChImp0 := (g3.pushTask (.driver .finishResolution)).ensureControlOwner p1
+  let gChImp0Run := gChImp0.runUntilIdleOrPrompt 0
+  let gChImp1 :=
+    (g3.pushTasks #[.work (.logMessage "after"), .driver .finishResolution]).ensureControlOwner p1
+  let gChImp1Run := gChImp1.runUntilIdleOrPrompt 0
+  let gChExp := (g3.pushTask (.driver (.receivePriority p2))).ensureControlOwner p1
+  let gChExpRun := gChExp.runUntilIdleOrPrompt 0
   let gP1Prio := g3.change (.priority p1)
   let instCostDef : CardDef := {
     name := "P58i1 Inst"
@@ -189,50 +207,61 @@ section Phase58Item1EventAlignment
   let gRevProp := mustApply gRev0 p1 (.cast instId)
   let gRevPaused :=
     let g0' :=
-      ((gRev0.change (.pending (.chooseReplacement p0 #[dRidA, dRidB]))).chainPendingReplacement
-        .finishResolutionChoice).change .saveProposalCheckpoint
+      ((gRev0.change (.pending (.chooseReplacement p0 #[dRidA, dRidB]))).pushTask
+        (.driver .finishResolution)).pushProposalScope p1 (.spell true)
     g0'.change (.proposedSpell gRevProp.proposedSpell)
   let revImplOk :=
-    match gRevPaused.reverseProposedSpellCore? (resumeContinuation := true)
-        (followedByExplicitPriority? := some p1) with
-    | .ok (gR, _) => gR.pendingPriority == some p1
+    match gRevPaused.reverseProposedSpellCore? (resumeContinuation := true) with
+    | .ok (gR, _, _) => gR.queuedPriorityRecipient? == some p1
     | .error _ => false
   let implicitProposalOk :=
-    gChImp0.pendingPriority == some p1 &&
-    gChImp1.pendingPriority == some p1 &&
-    gChExp.pendingPriority == none &&
+    gChImp0.queuedPriorityRecipient? == some p1 &&
+    gChImp0Run.priority == p1 &&
+    gChImp1.queuedPriorityRecipient? == some p1 &&
+    gChImp1Run.priority == p1 &&
+    gChImp1Run.log.contains "after" &&
+    gChExp.queuedPriorityRecipient? == some p2 &&
+    gChExpRun.priority == p2 &&
     revImplOk
 
-  -- 1a(vii). `stepCanReverseProposal` recognizes `.finishResolutionChoice` / `.receivePriority`
-  --          inside `.seq first rest` so reversing a dead proposal drops `rest`, AND
-  --          `.leavePlayersWhoLost` + `.restorePending` probe does not panic on `outerDepth`.
+  -- 1a(vii). Reversing a dead caster's proposal unwinds the delimited `.proposalScope` boundary
+  --          (dropping speculative tasks above it), `finishResolutionChoice` reverses an orphaned
+  --          proposal cleanly, and `.sbaFixpoint` + `.restorePending .none` flows into `.receivePriority p2`.
   let gDeadProp :=
     let g1 := (gRevProp.change (.pending .none)).record (GameEvent.playerLeftGame gRevProp.turnNumber p1)
-    g1.resumePendingReplacement (.seq .finishResolutionChoice (.logMessage "SHOULD_NOT_RUN"))
+    (g1.pushTasks #[
+      .work (.finishProposedSpellCosts .finalize true),
+      .work (.logMessage "SHOULD_NOT_RUN")
+    ]).runUntilIdleOrPrompt 0
   let gDeadProp2 :=
     let g1 := (gRevProp.change (.pending .none)).record (GameEvent.playerLeftGame gRevProp.turnNumber p1)
-    g1.resumePendingReplacement (.seq (.receivePriority p0) (.logMessage "SHOULD_NOT_RUN"))
-  let gOuterDepthProbe :=
-    g3.changes #[
-      .pushContinuationFrame {
-        outerPendingReplacements := #[.receivePriority p2]
-        pendingReplacement := some (.seq (.leavePlayersWhoLost none false #[p1]) (.restorePending .none false none #[] none))
-      }
+    g1.finishResolutionChoice
+  let gOuterDepthQueued :=
+    g3.pushTasks #[
+      .sbaFixpoint { departed := #[p1] },
+      .work (.restorePending .none none #[] false),
+      .driver (.receivePriority p2)
     ]
+  let gOuterDepthRun := gOuterDepthQueued.runUntilIdleOrPrompt 0
   let stepCanReverseOk :=
     gDeadProp.proposedSpell.isNone &&
+    !gDeadProp.hasProposalScope &&
     !gDeadProp.log.any (· == "SHOULD_NOT_RUN") &&
     gDeadProp2.proposedSpell.isNone &&
-    !gDeadProp2.log.any (· == "SHOULD_NOT_RUN") &&
-    gOuterDepthProbe.firstContinuationPriorityGrant? == some (some p2)
+    !gDeadProp2.hasProposalScope &&
+    gDeadProp2.priority == p2 &&
+    gOuterDepthQueued.queuedPriorityRecipient? == some p2 &&
+    gOuterDepthRun.pending == .none &&
+    gOuterDepthRun.tasks.isEmpty &&
+    gOuterDepthRun.priority == p2
 
-  -- 1b. Interactive continuation ordering & `openCont`:
-  --     - `afterTriggerTargetsChosen` & `stackTriggers` drain queued continuations before `receivePriority`;
-  --     - `finishScry` splits only leading `.finishPostCast` prefix ahead of `currentInterpWait?`;
-  --     - `keepLegend` routes non-`.finishSbaSweep` outer through `reattachOuterCont` behind `currentInterpWait?`;
-  --     - `.restorePending` for `.resolveRandom (.chooseObject ids)` runs `currentInterpWait?`
-  --       ahead of `outerCont?`/`popped?`;
-  --     - `.turnFaceUp` preserves queued `outerPendingReplacements` (`openCont`) cleanly.
+  -- 1b. Interactive continuation ordering on the unified LIFO `Game.tasks` stack:
+  --     - `afterTriggerTargetsChosen` & `stackTriggers` drain queued `.work` before `.driver (.receivePriority ..)`;
+  --     - `finishScry` runs `.finishPostCast` -> `.interp` -> outer `.work` in LIFO order;
+  --     - `keepLegend` runs `.interp` ahead of outer `.work`;
+  --     - `.restorePending` for `.resolveRandom (.chooseObject ids)` runs `.interp`
+  --       ahead of inner and outer `.work`;
+  --     - `.turnFaceUp` preserves queued outer `.work` cleanly.
   let logIdx? (base g : Game) (msg : String) : Option Nat :=
     (g.events.extract base.events.size g.events.size).findIdx? fun e =>
       match e.change with
@@ -250,7 +279,7 @@ section Phase58Item1EventAlignment
       | _ => false
 
   let gAfterTrigQueued :=
-    (g3.change (.pendingPriority (some p1))).chainPendingReplacement (.logMessage "QUEUED_BEFORE_PRIO")
+    g3.pushTasks #[.work (.logMessage "QUEUED_BEFORE_PRIO"), .driver (.receivePriority p1)]
   let gAfterTrigDone := gAfterTrigQueued.afterTriggerTargetsChosen
   let afterTrigOrderOk :=
     match logIdx? gAfterTrigQueued gAfterTrigDone "QUEUED_BEFORE_PRIO",
@@ -268,8 +297,10 @@ section Phase58Item1EventAlignment
       { controller := p0, source := bObj, ability := tAb2, pattern := .thisEnters }
     ])
     let g3' := g2.change (.pending (.chooseTriggerToStack p0))
-    let g4' := g3'.change (.pendingPriority (some p1))
-    g4'.chainPendingReplacement (.logMessage "QUEUED_BEFORE_STACK_TRIG_PRIO")
+    g3'.pushTasks #[
+      .work (.logMessage "QUEUED_BEFORE_STACK_TRIG_PRIO"),
+      .driver (.receivePriority p1 .stackingTriggers)
+    ]
   let gStackTrigDone :=
     match gStackTrig0.stackTriggers p0 #[0, 1] with
     | .ok g => g
@@ -285,9 +316,10 @@ section Phase58Item1EventAlignment
       queue := #[.life (.gain .you (.const 1))]
       stack := #[] }
   let gScrySplit0 :=
-    (gWithLib.beginScry p0 1).changes #[
-      .interpWait? (some interpLogWait),
-      .pendingReplacement (some (.seq (.finishPostCast p0 false true true) (.logMessage "POST_OUTER")))
+    (gWithLib.beginScry p0 1).pushTasks #[
+      .work (.finishPostCast p0 false),
+      .interp interpLogWait,
+      .work (.logMessage "POST_OUTER")
     ]
   let gScrySplit1 := mustApply gScrySplit0 p0 (.scry #[] #[(gWithLib.player p0).library.back!])
   let scrySplitOk :=
@@ -302,11 +334,9 @@ section Phase58Item1EventAlignment
   let gLeg0 := addPermanent (addPermanent g3 legDef p0 p0) legDef p0 p0
   let legIds := (gLeg0.permanentsOf p0).map (·.id)
   let gLegPrompt :=
-    (gLeg0.change (.pending (.chooseLegend p0 legDef.name legIds))).changes #[
-      .pushContinuationFrame {
-        interpWait? := some interpLogWait
-        pendingReplacement := some (.logMessage "LEGEND_OUTER")
-      }
+    (gLeg0.change (.pending (.chooseLegend p0 legDef.name legIds))).pushTasks #[
+      .interp interpLogWait,
+      .work (.logMessage "LEGEND_OUTER")
     ]
   let gLegDone := mustApply gLegPrompt p0 (.keepLegend legIds[0]!)
   let keepLegendOrderOk :=
@@ -315,16 +345,13 @@ section Phase58Item1EventAlignment
     | _, _ => false
 
   let gRestoreChoice0 :=
-    g3.changes #[
-      .pushContinuationFrame {
-        outerPendingReplacements := #[.logMessage "POPPED_OUTER"]
-        interpWait? := some interpLogWait
-        pendingReplacement := some (.logMessage "INLINE_OUTER")
-      }
+    g3.pushTasks #[
+      .work (.restorePending (.resolveRandom (.chooseObject #[⟨99999⟩]))),
+      .interp interpLogWait,
+      .work (.logMessage "INLINE_OUTER"),
+      .work (.logMessage "POPPED_OUTER")
     ]
-  let gRestoreChoice1 :=
-    (gRestoreChoice0.resumePendingReplacement
-      (.restorePending (.resolveRandom (.chooseObject #[⟨99999⟩])) true none #[] none)).drainPendingContinuations
+  let gRestoreChoice1 := gRestoreChoice0.runUntilIdleOrPrompt 0
   let restoreOrderOk :=
     match gainIdx? gRestoreChoice0 gRestoreChoice1,
           logIdx? gRestoreChoice0 gRestoreChoice1 "INLINE_OUTER",
@@ -332,8 +359,8 @@ section Phase58Item1EventAlignment
     | some gi, some ii, some pi => gi < ii && ii < pi
     | _, _, _ => false
 
-  -- `.turnFaceUp` `openCont`: queued `.logMessage "TFU_OUTER"` in `outerPendingReplacements`
-  -- runs cleanly after turning a face-down creature with Morph `{0}` face up!
+  -- `.turnFaceUp` outer work: queued `.work (.logMessage "TFU_OUTER")` runs cleanly
+  -- after turning a face-down creature with Morph `{0}` face up!
   let morphZeroDef : CardDef := {
     creature "P58i1 FreeMorph" ManaCost.empty #["Shapeshifter"] 2 2 with
     keywords := #[.morph {}]
@@ -342,11 +369,7 @@ section Phase58Item1EventAlignment
   let morphId := (gTfu0.permanentsOf p0).find? (·.name == morphZeroDef.name) |>.get!.id
   let gTfuFd :=
     (gTfu0.record (GameEvent.turnedFaceDown gTfu0.turnNumber (gTfu0.snapshot (gTfu0.object! morphId))
-      (cause := testCause))).changes #[
-      .pushContinuationFrame {
-        outerPendingReplacements := #[.logMessage "TFU_OUTER"]
-      }
-    ]
+      (cause := testCause))).pushTask (.work (.logMessage "TFU_OUTER"))
   let gTfuDone := mustApply gTfuFd p0 (.activate morphId 0)
   let turnFaceUpOpenContOk :=
     !(gTfuDone.object! morphId).status.faceDown &&
@@ -366,9 +389,11 @@ section Phase58Item1EventAlignment
   mustHold "1b_restoreOrder" restoreOrderOk &&
   mustHold "1b_turnFaceUpOpenCont" turnFaceUpOpenContOk &&
   mustHold "1.replay"
-    (replayOk #[gMultiFrameDrained, gOpenNonSbaFin, gOpenNonSbaImplicitFin,
-      gChImp0, gChImp1, gDeadProp, gDeadProp2, gAfterTrigDone, gStackTrigDone,
-      gScrySplit1, gLegDone, gRestoreChoice1, gTfuDone])
+    (replayOk #[gNextQUntapDone, gNextQPrioDone, gAlreadyOrderedRun, gMultiFrameDrained,
+      gInterpAheadExplicitDone, gInterpAheadImplicitDone, gOpenNonSbaFinDone,
+      gOpenNonSbaImplicitFinDone, gChImp0Run, gChImp1Run, gChExpRun, gDeadProp, gDeadProp2,
+      gOuterDepthRun, gAfterTrigDone, gStackTrigDone, gScrySplit1, gLegDone, gRestoreChoice1,
+      gTfuDone])
 
 end Phase58Item1EventAlignment
 
@@ -465,7 +490,7 @@ section Phase58Item2EventAlignment
     gCtrl1.controlledBy (gCtrl1.object! ctrlBearId) p0 && ctrlReturnLogs.isEmpty
 
   let gLeave0 := addPermanent (addPermanent g3 bear p0 p1) { bear with name := "P58i2 P1Ctrl" } p0 p1
-  let (gLeave1, _, _, _) := gLeave0.playerLeavesGameCore p1
+  let (gLeave1, _, _) := gLeave0.playerLeavesGameCore p1
   let playerLeaveOk :=
     (gLeave1.player p1).leftTheGame &&
     (gLeave1.permanentsOf p1).isEmpty &&

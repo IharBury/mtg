@@ -944,7 +944,7 @@ def whiteWidowPlusOneOk : Bool :=
     (some widow.id) #[Target.permanent bears.id]
   let g := mustApply g ⟨0⟩ (.chooseMode 0)
   (g.object! bears.id).status.plusOnePlusOne == 1 &&
-    g.currentInterpWait?.isNone && g.pending == .none
+    g.topInterp?.isNone && g.pending == .none
 
 #guard whiteWidowPlusOneOk
 

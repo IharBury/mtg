@@ -283,7 +283,7 @@ def applyOwnerPutsLibraryThenConnive (g : Game) (controller : PlayerId)
               s!"{name} is put second from the top of {(g.player owner).name}'s library"
           let (g, _) := g.move id (.library owner) none (libraryPosition := some pos)
           if let .chooseReplacement .. := g.pending then
-            g.chainPendingReplacement
+            g.chainWork
               (.finishPostStep (.logPutOnOwnerLibrary id owner name (!putOnBottom) (some msg)))
           else if (g.followMovedToZone? id (· == .library owner)).isSome then
             g.logMsg msg

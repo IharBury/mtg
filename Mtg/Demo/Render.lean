@@ -654,7 +654,7 @@ def libraryPlacementTopLabel? (g : Game) : Option String :=
   match g.pending with
   | .chooseLibraryPlacement _ id? =>
     let branch? :=
-      g.currentInterpWait?.bind fun st =>
+      g.topInterp?.bind fun st =>
         match st.stack.back? with
         | some (.chooseBranch branches isLib) => some (branches, isLib)
         | _ => none
@@ -700,7 +700,7 @@ def libraryPlacementBlock (g : Game) : Option String :=
 
 /-- True when a pending `Pending.mayResolve` offers an optional library search. -/
 def isOptionalLibrarySearchMayResolve (g : Game) : Bool :=
-  match g.currentInterpWait? with
+  match g.topInterp? with
   | some st =>
     match st.stack.back? with
     | some (.branchOnChoice (.player (.searchLibrary _)) .noop) => true

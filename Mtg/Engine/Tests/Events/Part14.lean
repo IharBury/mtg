@@ -32,7 +32,7 @@ section Phase48Item1EventAlignment
   }
   let legBearDef : CardDef := { bear with name := "P48i1 LegBear", supertypes := #[.legendary] }
 
-  -- 1a(i). `Entering.completeActiveResolutions` preserves `continuations` when `interpWait?.isSome`
+  -- 1a(i). `Entering.completeActiveResolutions` preserves `continuations` when a `.interp` task is queued
   --        or `proposedSpell.isNone && (pendingMayCastFromExile.isSome || pendingFreeCopies.isSome)` holds:
   let gEx0 := insertObject g4 zeroInstDef p0 .exile
   let exCardId := (gEx0.objects.filter (fun (o : GameObject) => o.zone == Zone.exile)).back!.id
@@ -40,7 +40,7 @@ section Phase48Item1EventAlignment
   let gMayThenHold :=
     (gEx0.changes #[
       .pushContinuationFrame frameWithCtx,
-      .interpWait? (some { ctx := { controller := p0 }, queue := #[Instruction.gainLifeFixed 1], stack := #[] })
+      .pushTask (.interp { ctx := { controller := p0 }, queue := #[Instruction.gainLifeFixed 1], stack := #[] })
     ]).completeActiveResolutions
   let gDefExHold :=
     (gEx0.changes #[
@@ -51,13 +51,13 @@ section Phase48Item1EventAlignment
       .pushContinuationFrame frameWithCtx,
       .continuation (.pendingFreeCopies (some (p0, #[exCardId], 3, 1))) ]).completeActiveResolutions
 
-  -- 1a(ii). `Leaving.playerLeavesGameCore` `ensureDeferredExileReopen` when `!wasAbortedProposal`
-  --         and outer continuation is non-`finishResolutionChoice` (`.receivePriority p0`):
+  -- 1a(ii). `Leaving.playerLeavesGameCore` / `Concede.stepConcedeTail` reopen deferred exile casts
+  --         when `!wasAbortedProposal` and an enclosing `.driver (.receivePriority p0)` sits on `g.tasks`:
   let gLeaveNonFra0 :=
     gEx0.changes #[
       .pushContinuationFrame {},
       .continuation (.pendingMayCastFromExile (some (p0, #[exCardId], 1))),
-      .pendingReplacement (some (.receivePriority p0)),
+      .pushTask (.driver (.receivePriority p0)),
       .pending (.mayPayGeneric p2 1) ]
   let gLeaveNonFraReopened := mustApply gLeaveNonFra0 p2 .concede
 
@@ -137,8 +137,8 @@ section Phase48Item1EventAlignment
         .continuation (.pendingMayCastFromExile (some (p0, #[exCardId], 1))) ])
       p0 (.chooseMode 0)
 
-  -- 1a(iv). `afterWardResolved` with `interpWait?.isSome` + `pendingMayCastFromExile.isSome`
-  --         reopens `.resolutionChoice` and parks `.afterWardResolved` on `outerPendingReplacements` instead of looping;
+  -- 1a(iv). `afterWardResolved` with `.interp` + `pendingMayCastFromExile.isSome` runs `.interp`,
+  --         reopens `.resolutionChoice`, and chains `.driver .afterWard` on `g.tasks` instead of looping;
   --         `afterTriggerTargetsChosen` consumes only `.chooseTargets _` and defers reopen while `pending != .none || afterRandom != .none`:
   let interpWaitP0 : InterpState := {
     ctx := { controller := p0, sourceId := some tgtAnchor.id }
@@ -147,10 +147,9 @@ section Phase48Item1EventAlignment
   }
   let gWardTrigSeqReopen :=
     mustApply
-      (gWardTriggered.change (.pushContinuationFrame {
-        interpWait? := some interpWaitP0
-        pendingMayCastFromExile := some (p0, #[exCardId], 1)
-      }))
+      (gWardTriggered.changes #[
+        .pushContinuationFrame { pendingMayCastFromExile := some (p0, #[exCardId], 1) },
+        .pushTask (.interp interpWaitP0) ])
       p0 .decline
   let gWardTrigSeqFinished := mustApply gWardTrigSeqReopen p0 .decline
   let gTrigKeepNonTargetPending :=
@@ -173,49 +172,47 @@ section Phase48Item1EventAlignment
        gLeaveNonFraReopened.pendingMayCastFromExile.isNone) &&
     mustHold "1a_reopenAheadOfTriggerTargetsAndCeaseCopies"
       (gFgpBeforeTrig.pending == .resolutionChoice p0 (.mayCastUpToFromExile #[exCardId] 1) &&
-       gFgpBeforeTrig.pendingPriority == some p2 &&
+       gFgpBeforeTrig.queuedPriorityRecipient? == some p2 &&
        gFfcBeforeTrig.pending == .resolutionChoice p0 (.mayCastUpToFromExile #[exCardId] 1) &&
        (gRecvCeaseThenTrig.findObject? copyExId).isNone &&
        gRecvCeaseThenTrig.pending == .chooseTargets p0 &&
-       gRecvCeaseThenTrig.pendingPriority == some p2 &&
+       gRecvCeaseThenTrig.queuedPriorityRecipient? == some p2 &&
        gAfterTrigTgtReopen.pending == .resolutionChoice p0 (.mayCastUpToFromExile #[exCardId] 1) &&
        gWardAfterDecline.pending == .resolutionChoice p0 (.mayCastUpToFromExile #[exCardId] 1) &&
        gRepReopened.pending == .resolutionChoice p0 (.mayCastUpToFromExile #[exCardId] 1)) &&
     mustHold "1a_wardTrigSeqReopenAndAfterTrigIdleGuard"
       (gWardTrigSeqReopen.pending == .resolutionChoice p0 (.mayCastUpToFromExile #[exCardId] 1) &&
        gWardTrigSeqReopen.pendingMayCastFromExile.isNone &&
-       gWardTrigSeqReopen.currentInterpWait?.isSome &&
-       gWardTrigSeqReopen.outerPendingReplacements == #[.afterWardResolved] &&
+       gWardTrigSeqReopen.topInterp?.isNone &&
+       gWardTrigSeqReopen.tasks.contains (.driver .afterWard) &&
+       (gWardTrigSeqReopen.player p0).life == 24 &&
        gWardTrigSeqFinished.pending == .none &&
        (gWardTrigSeqFinished.player p0).life == 24 &&
+       gWardTrigSeqFinished.tasks.isEmpty &&
        gTrigKeepNonTargetPending.pending == .mayPayGeneric p0 1 &&
        gTrigKeepNonTargetPending.pendingMayCastFromExile.isSome &&
        gTrigKeepAfterRandom.pending == .none &&
        gTrigKeepAfterRandom.afterRandom == .gainLife p0 2 &&
        gTrigKeepAfterRandom.pendingMayCastFromExile.isSome)
 
-  -- 1b. `StateBasedActions` `checkSBACounted` / `rewriteRepausedPostCloseBatch` `foldTail`
-  --     (`s0.isSome && savedIn.isSome && !po0 && !popOuter`) & `Event` `wasAssigningCombatDamage` guards:
+  -- 1b. `StateBasedActions.checkSBACountedWithLeaves` / `runSbaFixpointCore` stacked-prompt &
+  --     post-close batch flush preservation + `ConcedeTailState.wasAssigningCombatDamage` runtime guards:
   let gLegBase := addPermanent (addPermanent g4 legBearDef p0 p0) legBearDef p0 p0
   let legIds := ((gLegBase.permanentsOf p0).filter (·.name == legBearDef.name)).map (·.id)
-  -- `checkSBACounted` (not `checkSBACountedWithLeaves`) with `savedIn := some (.mayPayGeneric p0 4)` and
-  -- queued `.seq (.leavePlayersWhoLost (some (.mayPayGeneric p0 2)) false #[p2] none) (.gainLife p0 9 (some testCause))`:
   let gSbaFold0 :=
     ((gLegBase.record (GameEvent.playerLost gLegBase.turnNumber p2 .lifeZeroOrLess)).record
       (GameEvent.playerLost gLegBase.turnNumber p3 .lifeZeroOrLess)).changes #[
       .pushContinuationFrame {},
-      .pendingReplacement
-        (some (.seq .checkSBA
-                    (.seq (.leavePlayersWhoLost (some (.mayPayGeneric p0 2)) false #[p2] none)
-                          (.gainLife p0 9 (some testCause))))) ]
-  let (gSbaFold1, _) :=
-    gSbaFold0.checkSBACounted (savedIn := some (.mayPayGeneric p0 4)) (departedIn := #[p3])
+      .pushTask (.work (.gainLife p0 9 (some testCause))),
+      .pushTask (.sbaFixpoint { savedPending := some (.mayPayGeneric p0 2), departed := #[p2] }) ]
+  let (gSbaFold1, _, _) :=
+    gSbaFold0.checkSBACountedWithLeaves (savedIn := some (.mayPayGeneric p0 4)) (departedIn := #[p3])
   let gSbaFoldStep1 := mustApply gSbaFold1 p0 (.keepLegend legIds[0]!)
   let gSbaFoldStep2 := mustApply gSbaFoldStep1 p0 .decline
   let gSbaFoldDone := mustApply gSbaFoldStep2 p0 .decline
 
-  -- Pushed-outer (`!flushedFromPending`) `rewriteRepausedPostCloseBatch` with `savedIn := none` and `popOuterIn := true`
-  -- folds `outerTail?` onto `outerPendingReplacements` (`poM == true`) for `.leavePlayersWhoLost none false`, `.checkSBA`, and plain tails:
+  -- Invalidated first legend group flushes only through `.closeBatch curBid` and repauses on the second
+  -- legend group while keeping lower queued `.work` / `.sbaFixpoint` frames intact on `g.tasks`:
   let legHero48Def : CardDef := { hero with supertypes := #[.legendary] }
   let gTwoGrp48Base :=
     addPermanent
@@ -224,249 +221,271 @@ section Phase48Item1EventAlignment
   let gTwoGrp48Paused := gTwoGrp48Base.checkSBA
   let firstGrp48Ids :=
     match gTwoGrp48Paused.pending with | .chooseLegend _ _ ids => ids | _ => #[]
-  let closeOnly48 :=
-    match gTwoGrp48Paused.pendingReplacement with | some (.seq cb _) => cb | _ => .checkSBA
-  let mkPushedOuterRepauseInv (afterClose : PendingReplacement) : Game :=
+  let closeFrame48 : TaskFrame :=
+    (gTwoGrp48Paused.tasks.find? fun | .work (.closeBatch ..) => true | _ => false).getD (.sbaFixpoint {})
+  let mkPushedOuterRepauseInv (lowerTasks : Array TaskFrame) : Game :=
     let (gInv, _) :=
       (gTwoGrp48Paused.changes #[
-        .pendingReplacement none,
         .pushContinuationFrame {},
-        .pushOuterPendingReplacement (.seq closeOnly48 afterClose)
+        .setTasks (lowerTasks.push closeFrame48)
       ]).move firstGrp48Ids[0]! .exile none (cause := some testCause)
         (suppressInteractive := true)
     gInv
   let gRepOuterLeaveInv :=
-    mkPushedOuterRepauseInv
-      (.seq (.leavePlayersWhoLost none false #[p2] none) (.gainLife p0 5 (some testCause)))
-  let (gRepOuterLeaveMid, repOuterLeaveDid, _, repOuterLeavePop, repOuterLeaveDep, _) :=
-    gRepOuterLeaveInv.checkSBACountedWithLeavesCore
-      (savedIn := none) (popOuterIn := true) (departedIn := #[]) (deferRestore := false)
+    mkPushedOuterRepauseInv #[
+      .work (.gainLife p0 5 (some testCause)),
+      .sbaFixpoint { departed := #[p2] } ]
+  let (gRepOuterLeaveMid, repOuterLeaveSt, repOuterLeaveDoneFlg) :=
+    gRepOuterLeaveInv.runSbaFixpointCore {}
   let secondKeep48Id :=
     match gRepOuterLeaveMid.pending with | .chooseLegend _ _ ids => ids[0]! | _ => ⟨999999⟩
   let gRepOuterLeaveDone := mustApply gRepOuterLeaveMid p0 (.keepLegend secondKeep48Id)
 
   let gRepOuterSbaInv :=
-    mkPushedOuterRepauseInv (.seq .checkSBA (.gainLife p0 6 (some testCause)))
-  let (gRepOuterSbaMid, repOuterSbaDid, _, repOuterSbaPop, _, _) :=
-    gRepOuterSbaInv.checkSBACountedWithLeavesCore
-      (savedIn := none) (popOuterIn := true) (departedIn := #[]) (deferRestore := false)
+    mkPushedOuterRepauseInv #[
+      .work (.gainLife p0 6 (some testCause)),
+      .sbaFixpoint {} ]
+  let (gRepOuterSbaMid, repOuterSbaSt, repOuterSbaDoneFlg) :=
+    gRepOuterSbaInv.runSbaFixpointCore {}
   let gRepOuterSbaDone := mustApply gRepOuterSbaMid p0 (.keepLegend secondKeep48Id)
 
   let gRepOuterPlainInv :=
-    mkPushedOuterRepauseInv (.gainLife p0 8 (some testCause))
-  let (gRepOuterPlainMid, repOuterPlainDid, _, repOuterPlainPop, _, _) :=
-    gRepOuterPlainInv.checkSBACountedWithLeavesCore
-      (savedIn := none) (popOuterIn := true) (departedIn := #[p2]) (deferRestore := false)
+    mkPushedOuterRepauseInv #[.work (.gainLife p0 8 (some testCause))]
+  let (gRepOuterPlainMid, repOuterPlainSt, repOuterPlainDoneFlg) :=
+    gRepOuterPlainInv.runSbaFixpointCore { departed := #[p2] }
   let gRepOuterPlainDone := mustApply gRepOuterPlainMid p0 (.keepLegend secondKeep48Id)
 
-  -- Post-flush peel in `checkSBACountedWithLeavesCore` (`shouldFlush && currentBatch.isNone`) with `popOuterIn := false` and `savedIn := none`
-  -- keeps tails sequenced on `pendingReplacement` (`popOuter == false`, `outerPendingReplacements.isEmpty`) for `.leavePlayersWhoLost none false`, `.checkSBA`, and plain `some pr`:
-  let mkStaleLegendFlush (pr : PendingReplacement) : Game :=
+  -- Stale legend choice with `currentBatch == none` clears `.chooseLegend` and leaves lower tasks untouched:
+  let mkStaleLegendFlush (frames : Array TaskFrame) : Game :=
     g4.changes #[
       .pending (.chooseLegend p0 "Stale48" #[⟨999998⟩]),
       .pushContinuationFrame {},
-      .pendingReplacement (some pr) ]
-  let (gFlushLeaveNoFold, _, _, flushLeavePop, flushLeaveDep, _) :=
-    (mkStaleLegendFlush
-      (.seq (.leavePlayersWhoLost none false #[p2] none) (.gainLife p0 5 (some testCause)))).checkSBACountedWithLeavesCore
-      (savedIn := none) (popOuterIn := false) (departedIn := #[]) (deferRestore := false)
-  let (gFlushSbaNoFold, _, _, flushSbaPop, _, _) :=
-    (mkStaleLegendFlush (.seq .checkSBA (.gainLife p0 6 (some testCause)))).checkSBACountedWithLeavesCore
-      (savedIn := none) (popOuterIn := false) (departedIn := #[]) (deferRestore := false)
-  let (gFlushPlainNoFold, _, _, flushPlainPop, _, _) :=
-    (mkStaleLegendFlush (.gainLife p0 8 (some testCause))).checkSBACountedWithLeavesCore
-      (savedIn := none) (popOuterIn := false) (departedIn := #[p2]) (deferRestore := false)
+      .setTasks frames ]
+  let flushLeaveTasks : Array TaskFrame :=
+    #[.work (.gainLife p0 5 (some testCause)), .sbaFixpoint { departed := #[p2] }]
+  let (gFlushLeaveNoFold, flushLeaveSt, flushLeaveDoneFlg) :=
+    (mkStaleLegendFlush flushLeaveTasks).runSbaFixpointCore {}
+  let flushSbaTasks : Array TaskFrame :=
+    #[.work (.gainLife p0 6 (some testCause)), .sbaFixpoint {}]
+  let (gFlushSbaNoFold, flushSbaSt, flushSbaDoneFlg) :=
+    (mkStaleLegendFlush flushSbaTasks).runSbaFixpointCore {}
+  let flushPlainTasks : Array TaskFrame := #[.work (.gainLife p0 8 (some testCause))]
+  let (gFlushPlainNoFold, flushPlainSt, flushPlainDoneFlg) :=
+    (mkStaleLegendFlush flushPlainTasks).runSbaFixpointCore { departed := #[p2] }
 
-  -- Combat-damage `wasAssigningCombatDamage := some true` does NOT report priority grant or clear `nextQueuedPending`:
-  let fcCombat : PendingReplacement :=
-    .finishConcede false none (some true) (some (.mayPayGeneric p0 1)) false #[] none
-  let cplCombat : PendingReplacement :=
-    .concedePlayersLoop #[p2] false false false none (some true) (some (.mayPayGeneric p0 1)) false #[] none
-  let fcIdle : PendingReplacement :=
-    .finishConcede false none none (some (.mayPayGeneric p0 1)) false #[] none
+  -- Combat-damage `wasAssigningCombatDamage := some true` restores saved prompts first and opens
+  -- `.assignCombatDamage` (rather than granting priority) when multi-blocked, whereas idle concedes grant priority:
+  let gAtk48 := addPermanent g4 bear p0 p0
+  let atk48Id := (gAtk48.permanentsOf p0)[0]!.id
+  let gWithAtk48 :=
+    gAtk48.record (GameEvent.attacked gAtk48.turnNumber p0 (gAtk48.snapshot (gAtk48.object! atk48Id)) p1)
+  let gMultiBlk48_0 := addPermanent (addPermanent gWithAtk48 bear p1 p1) hero p1 p1
+  let blk48Ids := (gMultiBlk48_0.permanentsOf p1).map (·.id)
+  let gMultiBlk48 :=
+    (gMultiBlk48_0.record
+      (GameEvent.blockersDeclared gMultiBlk48_0.turnNumber p1
+        #[(gMultiBlk48_0.snapshot (gMultiBlk48_0.object! blk48Ids[0]!), atk48Id),
+          (gMultiBlk48_0.snapshot (gMultiBlk48_0.object! blk48Ids[1]!), atk48Id)]
+        (cause := some (.turnBased .declareBlockers)))).record
+      (GameEvent.becameBlocked gMultiBlk48_0.turnNumber
+        (gMultiBlk48_0.snapshot (gMultiBlk48_0.object! atk48Id)) blk48Ids
+        (cause := some (.turnBased .declareBlockers)))
+  let gFcCombatSaved :=
+    gMultiBlk48.runConcedeTail { wasAssigningCombatDamage := some true, savedPending := some (.mayPayGeneric p0 1) }
+  let gFcCombatPrompt :=
+    gMultiBlk48.runConcedeTail { wasAssigningCombatDamage := some true }
+  let gCplCombatPrompt :=
+    gMultiBlk48.runConcedeTail { remaining := #[p2], wasAssigningCombatDamage := some true }
+  let gFcIdleSaved := g4.runConcedeTail { savedPending := some (.mayPayGeneric p0 1) }
+  let gFcIdleDone := mustApply gFcIdleSaved p0 .decline
   let eventCombatGuardsOk :=
-    !fcCombat.endsWithPriorityGrant false &&
-    !fcCombat.endsWithNonProposalPriorityGrant &&
-    PendingReplacement.nextQueuedPending true fcCombat &&
-    !cplCombat.endsWithPriorityGrant false &&
-    !cplCombat.endsWithNonProposalPriorityGrant &&
-    PendingReplacement.nextQueuedPending true cplCombat &&
-    fcIdle.endsWithPriorityGrant false &&
-    fcIdle.endsWithNonProposalPriorityGrant &&
-    !PendingReplacement.nextQueuedPending true fcIdle
+    gFcCombatSaved.pending == .mayPayGeneric p0 1 &&
+    gFcCombatPrompt.pending == .assignCombatDamage p0 true &&
+    (gCplCombatPrompt.player p2).leftTheGame &&
+    gCplCombatPrompt.pending == .assignCombatDamage p0 true &&
+    gFcIdleSaved.pending == .mayPayGeneric p0 1 &&
+    gFcIdleDone.pending == .none &&
+    gFcIdleDone.priority == p0
 
   let item1bOk :=
     mustHold "1b_checkSBACountedFoldTail"
-      (gSbaFoldStep1.pending == .mayPayGeneric p0 2 &&
-       gSbaFoldStep2.pending == .mayPayGeneric p0 4 &&
+      (gSbaFoldStep1.pending == .mayPayGeneric p0 4 &&
+       gSbaFoldStep2.pending == .mayPayGeneric p0 2 &&
        gSbaFoldDone.pending == .none &&
        (gSbaFoldDone.player p0).life == 29 &&
        (gSbaFoldDone.player p2).leftTheGame &&
        (gSbaFoldDone.player p3).leftTheGame) &&
     mustHold "1b_pushedOuterRepauseFoldTail"
-      (repOuterLeaveDid && repOuterLeavePop && repOuterLeaveDep == #[p2] &&
-       gRepOuterLeaveMid.outerPendingReplacements == #[.gainLife p0 5 (some testCause)] &&
+      (repOuterLeaveSt.didSba && !repOuterLeaveDoneFlg &&
+       gRepOuterLeaveMid.tasks.contains (.work (.gainLife p0 5 (some testCause))) &&
        (gRepOuterLeaveDone.player p0).life == 25 &&
-       repOuterSbaDid && repOuterSbaPop &&
-       gRepOuterSbaMid.outerPendingReplacements == #[.gainLife p0 6 (some testCause)] &&
+       repOuterSbaSt.didSba && !repOuterSbaDoneFlg &&
+       gRepOuterSbaMid.tasks.contains (.work (.gainLife p0 6 (some testCause))) &&
        (gRepOuterSbaDone.player p0).life == 26 &&
-       repOuterPlainDid && repOuterPlainPop &&
-       gRepOuterPlainMid.outerPendingReplacements == #[.gainLife p0 8 (some testCause)] &&
+       repOuterPlainSt.didSba && !repOuterPlainDoneFlg && repOuterPlainSt.departed == #[p2] &&
+       gRepOuterPlainMid.tasks.contains (.work (.gainLife p0 8 (some testCause))) &&
        (gRepOuterPlainDone.player p0).life == 28) &&
-    mustHold "1b_flushPeelNoFoldWhenNoSavedOrPopOuter"
-      (!flushLeavePop && flushLeaveDep == #[p2] &&
-       gFlushLeaveNoFold.outerPendingReplacements.isEmpty &&
-       gFlushLeaveNoFold.pendingReplacement == some (.gainLife p0 5 (some testCause)) &&
-       !flushSbaPop &&
-       gFlushSbaNoFold.outerPendingReplacements.isEmpty &&
-       gFlushSbaNoFold.pendingReplacement == some (.gainLife p0 6 (some testCause)) &&
-       !flushPlainPop &&
-       gFlushPlainNoFold.outerPendingReplacements.isEmpty &&
-       gFlushPlainNoFold.pendingReplacement == some (.gainLife p0 8 (some testCause))) &&
+    mustHold "1b_flushPeelPreservesTasksWhenNoBatch"
+      (flushLeaveSt.didSba && flushLeaveDoneFlg &&
+       gFlushLeaveNoFold.tasks == flushLeaveTasks &&
+       ((gFlushLeaveNoFold.runUntilIdleOrPrompt 0).player p0).life == 25 &&
+       flushSbaSt.didSba && flushSbaDoneFlg &&
+       gFlushSbaNoFold.tasks == flushSbaTasks &&
+       ((gFlushSbaNoFold.runUntilIdleOrPrompt 0).player p0).life == 26 &&
+       flushPlainSt.didSba && flushPlainDoneFlg && flushPlainSt.departed == #[p2] &&
+       gFlushPlainNoFold.tasks == flushPlainTasks &&
+       ((gFlushPlainNoFold.runUntilIdleOrPrompt 0).player p0).life == 28) &&
     mustHold "1b_eventCombatDamageGuards" eventCombatGuardsOk
 
-  -- 1c(i). `Decisions` `.restorePending` outer-pop threading across nested `.restorePending _ true`
-  --        and `.seq a b` (`continuationGrantsPriority`, `priorityRecipientOfContinuation?`,
-  --        `stepCanReverseProposal`, and `resumePendingReplacement` `nextFollowedByFinishChoice`):
+  -- 1c(i). Nested `.restorePending .none` LIFO unwinding, delimited `.proposalScope` reversal
+  --        undoing speculative life gain & discarding trailing speculative tasks, and enclosing driver handoff:
   let sorc1Def : CardDef := {
     name := "P48i1 Sorc1"
     manaCost := ManaCost.ofGeneric 1
     types := #[.sorcery]
     spellAbility := some { effect := Effect.gainLife 2 }
   }
-  let gUnpayable0 :=
-    (insertObject (addPermanent (emptyHand g4 p0) forest p0 p0) sorc1Def p0 (.hand p0)).change
-      (.pendingPriority (some p2))
-  let tmpForestId := (gUnpayable0.permanentsOf p0)[0]!.id
-  let gCastPaused := mustApply gUnpayable0 p0 (.cast (gUnpayable0.player p0).hand.back!)
-  let (gNoForest, _) := gCastPaused.move tmpForestId .exile none (cause := some testCause)
-  let gUnpayableProp := gNoForest.change (.pending .none)
-  let revCostStep : PendingReplacement :=
-    .finishPostStep (.resumeProposalCostAfterLeave p0 (.discardForAdditionalCost p0))
-  let twoPopsOnly : PendingReplacement :=
-    .seq (.restorePending .none true none #[] none)
-         (.restorePending .none true none #[] none)
-  -- Two nested `.restorePending .none true` popping `[.gainLife p0 1, .receivePriority p1]`:
-  -- `continuationGrantsPriority` returns `true` and `priorityRecipientOfContinuation?` returns `some p1`!
-  let gPopsGrantBase :=
-    g4.changes #[
+  let gUnpayableBase :=
+    insertObject (addPermanent (emptyHand g4 p0) forest p0 p0) sorc1Def p0 (.hand p0)
+  let tmpForestId := (gUnpayableBase.permanentsOf p0)[0]!.id
+  let sorc1HandId := (gUnpayableBase.player p0).hand.back!
+  let mkUnpayableProp (outerTasks : Array TaskFrame) : Game :=
+    let g0 := outerTasks.foldl (fun acc f => acc.pushTask f) gUnpayableBase
+    let gCastPaused := mustApply g0 p0 (.cast sorc1HandId)
+    let (gNoForest, _) := gCastPaused.move tmpForestId .exile none (cause := some testCause)
+    gNoForest.change (.pending .none)
+  let revCostStep : TaskFrame :=
+    .work (.finishPostStep (.resumeProposalCostAfterLeave p0 (.discardForAdditionalCost p0)))
+  -- Two nested `.restorePending .none` above `.gainLife p0 1` and `.driver (.receivePriority p1)` run in LIFO order:
+  let gPopsGrantRun :=
+    (g4.changes #[
       .pushContinuationFrame {},
-      .pushOuterPendingReplacement (.receivePriority p1),
-      .pushOuterPendingReplacement (.gainLife p0 1 (some testCause)) ]
-  let nestedGrantsP1 := gPopsGrantBase.continuationGrantsPriority false twoPopsOnly
-  let nestedRecip? :=
-    gPopsGrantBase.priorityRecipientOfContinuation? false
-      (.seq (.gainLife p0 1 (some testCause)) twoPopsOnly)
-  -- Two nested `.restorePending .none true` popping `[.gainLife p0 1, revCostStep]`:
-  -- `stepCanReverseProposal` tracks `outerDepth` (`2 -> 1 -> 0`) so `.seq` sees `revCostStep` and skips trailing `.gainLife p0 7`!
-  let gNestedRestoreBase :=
-    gUnpayableProp.changes #[
-      .pushContinuationFrame {},
-      .pushOuterPendingReplacement revCostStep,
-      .pushOuterPendingReplacement (.gainLife p0 1 (some testCause)) ]
+      .pushTask (.driver (.receivePriority p1)),
+      .pushTask (.work (.gainLife p0 1 (some testCause))),
+      .pushTask (.work (.restorePending .none)),
+      .pushTask (.work (.restorePending .none)) ]).runUntilIdleOrPrompt 0
+  -- Speculative `.gainLife p0 1` before `revCostStep` is rolled back AND trailing `.gainLife p0 7` above `.proposalScope`
+  -- is discarded when `revCostStep` unwinds `.proposalScope` to the enclosing `.receivePriority p2`:
   let gNestedRestoreResumed :=
-    gNestedRestoreBase.resumePendingReplacement
-      (.seq twoPopsOnly (.gainLife p0 7 (some testCause)))
-
-  -- `nextFollowedByFinishChoice`: `.seq revCostStep (.restorePending .none true none #[] none)` where outer top is `.finishResolutionChoice`
-  -- reverses `gUnpayableProp` and grants `pendingPriority == p2` (whereas outer top `.receivePriority p3` grants `p3`):
+    ((mkUnpayableProp #[.driver (.receivePriority p2)]).changes #[
+      .pushContinuationFrame {},
+      .pushTask (.work (.gainLife p0 7 (some testCause))),
+      .pushTask revCostStep,
+      .pushTask (.work (.gainLife p0 1 (some testCause))),
+      .pushTask (.work (.restorePending .none)),
+      .pushTask (.work (.restorePending .none)) ]).runUntilIdleOrPrompt 0
+  -- Enclosing `.driver (.receivePriority p2)` + `.driver .finishResolution` vs `.driver (.receivePriority p3)` beneath `.proposalScope`:
   let gOuterFraResumed :=
-    (gUnpayableProp.changes #[
+    ((mkUnpayableProp #[.driver (.receivePriority p2), .driver .finishResolution]).changes #[
       .pushContinuationFrame {},
-      .pushOuterPendingReplacement .finishResolutionChoice ]).resumePendingReplacement
-      (.seq revCostStep (.restorePending .none true none #[] none))
+      .pushTask (.work (.restorePending .none)),
+      .pushTask revCostStep ]).runUntilIdleOrPrompt 0
   let gOuterP3Resumed :=
-    (gUnpayableProp.changes #[
+    ((mkUnpayableProp #[.driver (.receivePriority p3)]).changes #[
       .pushContinuationFrame {},
-      .pushOuterPendingReplacement (.receivePriority p3) ]).resumePendingReplacement
-      (.seq revCostStep (.restorePending .none true none #[] none))
+      .pushTask (.work (.restorePending .none)),
+      .pushTask revCostStep ]).runUntilIdleOrPrompt 0
 
-  -- 1c(ii). `drainProbeNonPriorityCont` `.closeBatch` + `.returnLinkedExileLoop` SBA prediction:
-  --         At cleanup (`postSbaCleanup false`), if `pendingReplacement` holds `.returnLinkedExileLoop #[zeroToughId]`,
-  --         the returned 0/0 creature triggers Pass-1 SBA in `postSbaCleanup`, granting priority to `activePlayer == p0`
-  --         rather than advancing to `p1`'s turn!
+  -- 1c(ii). Cleanup linked-exile return of a `0/0` Germ runs BEFORE `.cleanupAfterClearEot`,
+  --         triggering a Pass-1 cleanup SBA (CR 514.3a) that grants priority to `p0` instead of starting `p1`'s turn:
   let zeroToughDef : CardDef := creature "P48i1 Germ" ManaCost.empty #["Germ"] 0 0
   let gGermEx0 :=
     (insertObject g4 zeroToughDef p0 .exile).record
       (GameEvent.stepBegan g4.turnNumber .cleanup p0 (cause := some testCause))
   let germExId := (gGermEx0.objects.filter (fun (o : GameObject) => o.zone == Zone.exile)).back!.id
-  let gProbeLinked :=
-    gGermEx0.changes #[
+  let gProbeLinkedRun :=
+    (gGermEx0.changes #[
       .pushContinuationFrame {},
-      .pendingReplacement
-        (some (.seq (.returnLinkedExileLoop #[germExId] (some testCause))
-                    .finishCleanupAfterClearEot)),
-      .pending (.chooseReplacement p0 #[]) ]
-  let gProbeEmptyLinked :=
-    gGermEx0.changes #[
+      .pushTask (.driver (.turnStep .cleanupAfterClearEot)),
+      .pushTask (.work (.returnLinkedExileLoop #[germExId] (some testCause))) ]).runUntilIdleOrPrompt 0
+  let gProbeEmptyLinkedRun :=
+    (gGermEx0.changes #[
       .pushContinuationFrame {},
-      .pendingReplacement (some .finishCleanupAfterClearEot),
-      .pending (.chooseReplacement p0 #[]) ]
+      .pushTask (.driver (.turnStep .cleanupAfterClearEot)) ]).runUntilIdleOrPrompt 0
 
-  -- 1c(iii). `advanceProbeOnResume` walks non-pausing `.assignCombatDamage` outer pops AND departed
-  --          `redirectPendingAfterLeave` `prior` continuations:
-  let gAssignProbeBase :=
-    g4.changes #[
+  -- 1c(iii). Non-pausing `.restorePending (.assignCombatDamage p0 true)` unwinds into lower tasks/drivers,
+  --          and departed `redirectPendingAfterLeave` on `.chooseTargets p0` grants active-player priority
+  --          via `afterTriggerTargetsChosen` while `.chooseMode p0` with no proposal does not:
+  let gAssignProbeRun :=
+    (g4.changes #[
       .pushContinuationFrame {},
-      .pushOuterPendingReplacement (.gainLife p0 2 (some testCause)),
-      .pushOuterPendingReplacement (.receivePriority p1),
-      .pushOuterPendingReplacement (.restorePending .none true none #[] none) ]
-  let gAssignTwoNonPrio :=
-    g4.changes #[
+      .pushTask (.driver (.receivePriority p1)),
+      .pushTask (.work (.gainLife p0 2 (some testCause))),
+      .pushTask (.work (.restorePending .none)),
+      .pushTask (.work (.restorePending (.assignCombatDamage p0 true))) ]).runUntilIdleOrPrompt 0
+  let gAssignTwoNonPrioRun :=
+    ((g4.change (.priority p3)).changes #[
       .pushContinuationFrame {},
-      .pushOuterPendingReplacement (.gainLife p0 2 (some testCause)),
-      .pushOuterPendingReplacement (.gainLife p0 1 (some testCause)),
-      .pushOuterPendingReplacement (.restorePending .none true none #[] none) ]
-  let gAssignBottomPrio :=
-    g4.changes #[
+      .pushTask (.work (.gainLife p0 2 (some testCause))),
+      .pushTask (.work (.gainLife p0 1 (some testCause))),
+      .pushTask (.work (.restorePending .none)),
+      .pushTask (.work (.restorePending (.assignCombatDamage p0 true))) ]).runUntilIdleOrPrompt 0
+  let gAssignBottomPrioRun :=
+    (g4.changes #[
       .pushContinuationFrame {},
-      .pushOuterPendingReplacement (.receivePriority p2),
-      .pushOuterPendingReplacement (.gainLife p0 1 (some testCause)),
-      .pushOuterPendingReplacement (.restorePending .none true none #[] none) ]
-  let assignThenPop : PendingReplacement :=
-    .seq (.restorePending (.assignCombatDamage p0 true) true none #[] none)
-         (.restorePending .none true none #[] none)
+      .pushTask (.driver (.receivePriority p2)),
+      .pushTask (.work (.gainLife p0 1 (some testCause))),
+      .pushTask (.work (.restorePending .none)),
+      .pushTask (.work (.restorePending (.assignCombatDamage p0 true))) ]).runUntilIdleOrPrompt 0
   let gDepPriorBase :=
-    (mustApply g4 p2 .concede).changes #[
+    ((mustApply g4 p2 .concede).change (.priority p3)).changes #[
       .pushContinuationFrame {},
-      .pushOuterPendingReplacement (.gainLife p0 2 (some testCause)) ]
-  let depTargetThenComplete : PendingReplacement :=
-    .seq (.restorePending (.chooseTargets p0) true none #[p2] none)
-         (.completeActivation true false)
-  let depModeThenComplete : PendingReplacement :=
-    .seq (.restorePending (.chooseMode p0) true none #[p2] none)
-         (.completeActivation true false)
+      .pushTask (.work (.gainLife p0 2 (some testCause))),
+      .pushTask (.work .completeActivation) ]
+  let gDepTargetRun :=
+    (gDepPriorBase.pushTask (.work (.restorePending (.chooseTargets p0) none #[p2]))).runUntilIdleOrPrompt 0
+  let gDepModeRun :=
+    (gDepPriorBase.pushTask (.work (.restorePending (.chooseMode p0) none #[p2]))).runUntilIdleOrPrompt 0
 
   let item1cOk :=
-    mustHold "1c_nestedRestoreOuterPop"
-      (nestedGrantsP1 &&
-       nestedRecip? == some p1 &&
+    mustHold "1c_nestedRestoreAndProposalScopeUnwind"
+      (gPopsGrantRun.pending == .none &&
+       (gPopsGrantRun.player p0).life == 21 &&
+       gPopsGrantRun.priority == p1 &&
        gNestedRestoreResumed.proposedSpell.isNone &&
        (gNestedRestoreResumed.player p0).life == 20 &&
+       gNestedRestoreResumed.priority == p2 &&
        gOuterFraResumed.proposedSpell.isNone &&
        gOuterFraResumed.priority == p2 &&
        gOuterP3Resumed.proposedSpell.isNone &&
        gOuterP3Resumed.priority == p3 &&
-       gAssignProbeBase.continuationGrantsPriority false assignThenPop &&
-       gAssignProbeBase.priorityRecipientOfContinuation? false assignThenPop == some p1 &&
-       !gAssignTwoNonPrio.continuationGrantsPriority false assignThenPop &&
-       gAssignBottomPrio.priorityRecipientOfContinuation? false assignThenPop == some p2 &&
-       gDepPriorBase.continuationGrantsPriority false depTargetThenComplete &&
-       gDepPriorBase.firstPriorityGrantRecipient? false depTargetThenComplete == some none &&
-       !gDepPriorBase.continuationGrantsPriority false depModeThenComplete) &&
-    mustHold "1c_drainProbeLinkedExileSba"
-      (gProbeLinked.firstContinuationPriorityGrant? == some (some p0) &&
-       gProbeEmptyLinked.firstContinuationPriorityGrant? == some (some p1))
+       gAssignProbeRun.pending == .none &&
+       (gAssignProbeRun.player p0).life == 22 &&
+       gAssignProbeRun.priority == p1 &&
+       gAssignTwoNonPrioRun.pending == .none &&
+       (gAssignTwoNonPrioRun.player p0).life == 23 &&
+       gAssignTwoNonPrioRun.priority == p3 &&
+       !gAssignTwoNonPrioRun.hasControlOwner &&
+       gAssignBottomPrioRun.pending == .none &&
+       (gAssignBottomPrioRun.player p0).life == 21 &&
+       gAssignBottomPrioRun.priority == p2 &&
+       gDepTargetRun.pending == .none &&
+       (gDepTargetRun.player p0).life == 22 &&
+       gDepTargetRun.priority == p0 &&
+       gDepModeRun.pending == .none &&
+       (gDepModeRun.player p0).life == 22 &&
+       gDepModeRun.priority == p3 &&
+       !gDepModeRun.hasControlOwner) &&
+    mustHold "1c_cleanupLinkedExileSba"
+      (gProbeLinkedRun.cleanupGivesPriority &&
+       gProbeLinkedRun.activePlayer == p0 &&
+       gProbeLinkedRun.priority == p0 &&
+       gProbeLinkedRun.pending == .none &&
+       gProbeEmptyLinkedRun.activePlayer == p1 &&
+       gProbeEmptyLinkedRun.step == .upkeep &&
+       gProbeEmptyLinkedRun.priority == p1 &&
+       gProbeEmptyLinkedRun.pending == .none)
 
   mustHold "1a.completeActiveResAndDeferredReopen" item1aOk &&
-  mustHold "1b.sbaFoldTailAndCombatGuards" item1bOk &&
-  mustHold "1c.restoreOuterPopAndDrainProbeLinked" item1cOk &&
+  mustHold "1b.sbaFixpointAndCombatGuards" item1bOk &&
+  mustHold "1c.restoreUnwindAndCleanupLinkedSba" item1cOk &&
   mustHold "1.replay"
     (replayOk #[gMayThenHold, gDefExHold, gDefCopyHold, gLeaveNonFraReopened,
       gFgpBeforeTrig, gFfcBeforeTrig, gRecvCeaseThenTrig, gAfterTrigTgtReopen,
       gWardAfterDecline, gRepReopened, gWardTrigSeqFinished, gSbaFoldDone,
       gRepOuterLeaveDone, gRepOuterSbaDone, gRepOuterPlainDone,
-      gNestedRestoreResumed, gOuterFraResumed, gOuterP3Resumed])
+      gPopsGrantRun, gNestedRestoreResumed, gOuterFraResumed, gOuterP3Resumed,
+      gProbeLinkedRun, gProbeEmptyLinkedRun, gDepTargetRun, gDepModeRun])
 
 end Phase48Item1EventAlignment
 
@@ -933,17 +952,17 @@ section Phase48Item3EventAlignment
        !(gOrphPhasedIn.object! bladeId).status.phasedOut)
 
   -- 3c(i). Complete `etbCostProspective?` forwarding across `Core.*AnyObjId` (`delayedTriggerAnyObjId`,
-  --        `pendingReplacementAnyObjId`): aborted ETB `.costPayment .life` inside a `PendingReplacement.restorePausedBatch`
+  --        `taskFrameAnyObjId`): aborted ETB `.costPayment .life` inside a `WorkStep.restorePausedBatch`
   --        still keeps `isInitialMaterialize == true` when `prospId` later materializes!
   let prospId : ObjectId := ⟨g4.nextObjectId⟩
   let dummyBid : BatchId := ⟨g4.nextBatchId⟩
   let gProspNested :=
     (((g4.change (.replacementOrder #[{ kind := .entersUntappedPayLife 2, object := some prospId }])).changes #[
         .pushContinuationFrame {},
-        .pendingReplacement
-          (some (.restorePausedBatch dummyBid 0 false (some (.costPayment .life p0 (some prospId)))
+        .pushTask
+          (.work (.restorePausedBatch dummyBid 0 false (some (.costPayment .life p0 (some prospId)))
             { objects := g4.objects, players := g4.players, effects := g4.activeEffects, pending := .none, stack := g4.stack })),
-        .pendingReplacement none,
+        .popTask,
         .popContinuationFrame ])).record
       (GameEvent.life g4.turnNumber p0 2 (gained := false)
         (cause := .costPayment .life p0 (some prospId)))
