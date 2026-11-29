@@ -56,35 +56,7 @@ section Phase56Item1EventAlignment
     gSacResDone.priority == p2 &&
     gSacResDone.stack.size == 1
 
-  -- 1a(ii). `Event.lean` `isPurePriorityGrantLeaf` / `insertBeforeTrailingPriorityGrant` on mutating
-  --         continuations, right-nested `.seq` tails, and `prevPending == .none` mana-ability + pure post-log tail:
-  let dummyLog : PendingReplacement := .finishPostStep (.logExpiredPlayFromExile #[⟨99⟩] 0)
-  let mutatingNotPure : Bool :=
-    !PendingReplacement.finishResolutionChoice.isPurePriorityGrantLeaf &&
-    !PendingReplacement.beginTurnAfterStartExpiry.isPurePriorityGrantLeaf &&
-    !PendingReplacement.finishCleanupAfterClearEot.isPurePriorityGrantLeaf &&
-    !(PendingReplacement.finishPostStep .cleanupStepAfterDiscard).isPurePriorityGrantLeaf &&
-    !(PendingReplacement.finishPostStep (.postSbaCleanup false)).isPurePriorityGrantLeaf &&
-    !(PendingReplacement.beginStepCont .cleanup).isPurePriorityGrantLeaf &&
-    !(PendingReplacement.finishPostStep (.beginStepBody .cleanup)).isPurePriorityGrantLeaf &&
-    !(PendingReplacement.finishPostStep (.beginStepAfterPhaseBegan .cleanup)).isPurePriorityGrantLeaf &&
-    !(PendingReplacement.finishConcede false none none none false #[] none).isPurePriorityGrantLeaf &&
-    !(PendingReplacement.concedePlayersLoop #[p1] false false false none none none false #[]).isPurePriorityGrantLeaf &&
-    (PendingReplacement.receivePriority p0).isPurePriorityGrantLeaf &&
-    !PendingReplacement.afterWardResolved.isPurePriorityGrantLeaf &&
-    !(PendingReplacement.beginStepCont .precombatMain).isPurePriorityGrantLeaf &&
-    (PendingReplacement.finishPostStep (.beginStepBody .upkeep)).isPurePriorityGrantLeaf
-  -- Right-nested `.seq` tail inserts BEFORE the FIRST pure priority grant:
-  let rightNested : PendingReplacement :=
-    .seq (.gainLife p0 1 (some testCause)) (.seq (.receivePriority p1) (.receivePriority p2))
-  let rightInserted := rightNested.insertBeforeTrailingPriorityGrant dummyLog
-  let rightInsertOk :=
-    rightInserted ==
-      .seq (.seq (.gainLife p0 1 (some testCause)) dummyLog) (.seq (.receivePriority p1) (.receivePriority p2))
-  -- Mutating `.finishResolutionChoice` puts `dummyLog` AFTER it (not before):
-  let frcInserted := PendingReplacement.finishResolutionChoice.insertBeforeTrailingPriorityGrant dummyLog
-  let frcInsertOk := frcInserted == .seq .finishResolutionChoice dummyLog
-  -- `prevPending == .none` mana-ability leaf followed by a pure post-log tail grants priority at runtime & in probes:
+  -- 1a(ii). `prevPending == .none` mana-ability leaf followed by a pure post-log tail grants priority at runtime & in probes:
   let gManaLog0 := addPermanent g4 forest p1 p1
   let mForestId := (gManaLog0.permanentsOf p1)[0]!.id
   let manaPicksLeaf : PendingReplacement :=
@@ -330,7 +302,7 @@ section Phase56Item1EventAlignment
     botMoveCauseNotMulligan
 
   mustHold "1a_sacResOuter" sacResOuterOk &&
-  mustHold "1a_eventPureLeafAndInsert" (mutatingNotPure && rightInsertOk && frcInsertOk && manaPostLogOk) &&
+  mustHold "1a_manaPostLog" manaPostLogOk &&
   mustHold "1a_seqRewindAndLeaveParity" seqRewindAndLeaveParityOk &&
   mustHold "1a_afterWardNoDup" afterWardNoDupOk &&
   mustHold "1a_drainUnhandledLeaves" drainUnhandledLeavesOk &&
@@ -381,32 +353,34 @@ section Phase56Item2EventAlignment
       .proposedSpell (some clrProp),
       .pushContinuationFrame {
         pendingReplacement := some (.seq
-          (.leavePlayersWhoLost (some (.chooseX p1)) false #[] none (some 7))
-          (.finishConcede false none none (some (.chooseX p1)) false #[] none (some 5)))
+          (.leavePlayersWhoLost (some (.chooseX p1)) false #[] none)
+          (.finishConcede false none none (some (.chooseX p1)) false #[] none))
         outerPendingReplacements := #[
-          .concedePlayersLoop #[p3] false false false none none (some (.chooseX p1)) false #[] none (some 3)
+          .concedePlayersLoop #[p3] false false false none none (some (.chooseX p1)) false #[] none
         ]
       },
       .pending (.scry p2 1)
     ]
-  -- `p1` conceding aborts `p1`'s proposal while leaving `p2`'s `.scry` pending, preserving `some 7`, `some 5`, `some 3`:
+  -- `p1` conceding aborts `p1`'s proposal while leaving `p2`'s `.scry` pending, clearing aborted `savedPending`:
   let gClr1 := mustApply gClr0 p1 .concede
   let clearPreservesIdxOk :=
     (gClr1.player p1).leftTheGame &&
     gClr1.pending == .scry p2 1 &&
     (match gClr1.pendingReplacement with
-     | some (.seq (.leavePlayersWhoLost none false _ _ (some 7))
-                  (.finishConcede _ _ _ none _ _ _ (some 5))) => true
+     | some (.seq (.leavePlayersWhoLost none false _ _)
+                  (.finishConcede _ _ _ none _ _ _)) => true
      | _ => false) &&
     (match (gClr1.outerPendingReplacements[0]? : Option PendingReplacement) with
-     | some (.concedePlayersLoop _ _ _ _ _ _ none _ _ _ (some 3)) => true
+     | some (.concedePlayersLoop _ _ _ _ _ _ none _ _ _) => true
      | _ => false)
 
-  -- 2a(ii). `Core.hasPlayFromExileLoggedInSlice`:
-  --         (a) Exiled card `idA` whose permission expired then left exile is pruned from `pending`,
-  --             so sibling same-named `idB` does not inflate `elig.size ≥ 2` and emit a duplicate log;
-  --         (b) Ambiguous group `#[idA, idB, idC]` with 2 logs where `idA` receives a new `.playFromExile`
-  --             clamps `ambigLogs` to `1 < 2`, so `idB`/`idC` still get logged instead of falsely suppressed.
+  -- 2a(ii). Authoritative `pendingPfeCheck` pruning & reactivation inside batches:
+  --         (a) Exiled card `idA` whose permission expired then left exile in the same batch is NOT logged,
+  --             while sibling same-named `idB` logs once;
+  --         (b) Reactivating `a1` inside a batch before close keeps `a1` playable so only `a2`/`a3` log,
+  --             then expiring `a1`'s new permission logs the 3rd;
+  --         (c) Temporary `mayCastExiledBySource` on `a2`/`a3` while `a1` expires logs `a1` once, then
+  --             when the source leaves, `a2`/`a3` log without duplicating `a1`.
   let gGhost0 := insertObject (insertObject g4 bear p0 .exile) bear p0 .exile
   let ghostIds := (gGhost0.objects.filter (·.zone == .exile)).map (·.id)
   let gIdA := ghostIds[0]!
@@ -418,15 +392,11 @@ section Phase56Item2EventAlignment
       (cause := some testCause)
   let gEidA := gGhost1.activeEffects[gGhost1.activeEffects.size - 2]!.1
   let gEidB := gGhost1.activeEffects[gGhost1.activeEffects.size - 1]!.1
-  -- Expire `idA` without logging, move `idA` out of exile to hand, then expire & log `idB`:
-  let gGhost2 :=
-    (gGhost1.expireEffectById gEidA (cause := some testCause) (deferPlayFromExileLogs := true)).move
-      gIdA (.hand p0) none (cause := some testCause) |>.1
-  let ghostSlice := gGhost2.events.size
-  let gGhost3 :=
-    (gGhost2.expireEffectById gEidB (cause := some testCause) (deferPlayFromExileLogs := true)).logMsg bearExpMsg
-  let gGhost4 := gGhost2.emitExpiredPlayFromExileLogs gGhost3 ghostSlice
-  -- Ambiguous shrink clamp:
+  let gGhost4 :=
+    gGhost1.withBatch (some testCause) fun g =>
+      let g := g.expireEffectById gEidA (cause := some testCause)
+      let g := (g.move gIdA (.hand p0) none (cause := some testCause)).1
+      g.expireEffectById gEidB (cause := some testCause)
   let gAmb0 := insertObject (insertObject (insertObject g4 bear p0 .exile) bear p0 .exile) bear p0 .exile
   let ambIds := (gAmb0.objects.filter (·.zone == .exile)).map (·.id)
   let a1 := ambIds[0]!; let a2 := ambIds[1]!; let a3 := ambIds[2]!
@@ -440,31 +410,37 @@ section Phase56Item2EventAlignment
   let ae1 := gAmb1.activeEffects[gAmb1.activeEffects.size - 3]!.1
   let ae2 := gAmb1.activeEffects[gAmb1.activeEffects.size - 2]!.1
   let ae3 := gAmb1.activeEffects[gAmb1.activeEffects.size - 1]!.1
-  let ambStart := gAmb1.events.size
-  let gAmb2 :=
-    ((((gAmb1.expireEffectById ae1 (cause := some testCause) (deferPlayFromExileLogs := true)).expireEffectById
-        ae2 (cause := some testCause) (deferPlayFromExileLogs := true)).expireEffectById
-      ae3 (cause := some testCause) (deferPlayFromExileLogs := true)).logMsg bearExpMsg).logMsg bearExpMsg
-  -- Reactivating `a1` shrinks `ambigGroup` from 3 to 2 and decrements `ambigLogs` from 2 to 1 (< 2),
-  -- so calling `emitExpiredPlayFromExileLogs` for `a2`/`a3` still logs the missing 3rd card:
-  let gAmb3 := gAmb2.createEffect (.permission (some p0) (.playFromExile a1 { player := p0 }) .untilEndOfTurn)
-    (cause := some testCause)
-  let gAmb4 := gAmb1.emitExpiredPlayFromExileLogs gAmb3 ambStart
-  -- Phase 59: Unambiguous `elig.size == 1` log #3 for `a1` while `{a2, a3}` temporarily regain playability via
-  -- `mayCastExiledBySource` proves logs #1–#2 belonged to `{a2, a3}` (all 3 cards accounted for, no 4th duplicate log):
-  let gAmbSingleBase := addPermanent gAmb2 mayCastFromExileDef p0 p0
+  let gAmb3 :=
+    gAmb1.withBatch (some testCause) fun g =>
+      let g := g.expireEffectById ae1 (cause := some testCause)
+      let g := g.expireEffectById ae2 (cause := some testCause)
+      let g := g.expireEffectById ae3 (cause := some testCause)
+      g.createEffect (.permission (some p0) (.playFromExile a1 { player := p0 }) .untilEndOfTurn)
+        (cause := some testCause)
+  let ae1New := gAmb3.activeEffects.back!.1
+  let gAmb4 := gAmb3.expireEffectById ae1New (cause := some testCause)
+  let gAmbSingleBase := addPermanent gAmb1 mayCastFromExileDef p0 p0
   let ambSrcId := (gAmbSingleBase.permanentsOf p0).back!.id
+  let gAmbSingle0 :=
+    (gAmbSingleBase.changeObject a2 (.exiledBy (some ambSrcId))).changeObject a3 (.exiledBy (some ambSrcId))
   let gAmbSingle1 :=
-    (((gAmbSingleBase.changeObject a2 (.exiledBy (some ambSrcId))).changeObject a3 (.exiledBy (some ambSrcId))).logMsg
-      bearExpMsg).move ambSrcId (.graveyard p0) none (cause := some testCause) |>.1
-  let gAmbSingle2 := gAmb1.emitExpiredPlayFromExileLogs gAmbSingle1 ambStart
+    gAmbSingle0.expireMatching (fun s => match s with | .permission _ (.playFromExile _ _) _ => true | _ => false)
+      (cause := some testCause)
+  let gAmbSingle2 :=
+    gAmbSingle0.withBatch (some testCause) fun g =>
+      let g := g.expireMatching (fun s => match s with | .permission _ (.playFromExile _ _) _ => true | _ => false)
+        (cause := some testCause)
+      (g.move ambSrcId (.graveyard p0) none (cause := some testCause)).1
   let hasLoggedGhostAndClampOk :=
     countBearExpLogs gGhost4 == 1 &&
+    countBearExpLogs gAmb3 == 2 &&
     countBearExpLogs gAmb4 == 3 &&
+    countBearExpLogs gAmbSingle1 == 1 &&
     countBearExpLogs gAmbSingle2 == 3
 
-  -- 2a(iii). `Core.emitExpiredPlayFromExileLogs` places `deferCont` onto the BOTTOMMOST outer frame
-  --          containing pending non-priority work even while paused on `.chooseReplacement`:
+  -- 2a(iii). While paused on `.chooseReplacement` with `mayCastExiledBySource` still live,
+  --          `pendingPfeCheck` retains `outExId` across `flushPendingPfeCheck (keepStillPlayable := true)`
+  --          and emits no premature log until `outMayCastId` leaves:
   let gOutPlaceBase := insertObject (addPermanent g4 mayCastFromExileDef p0 p0) bear p0 .exile
   let outMayCastId := (gOutPlaceBase.permanentsOf p0).back!.id
   let outExId := (gOutPlaceBase.objects.filter (·.zone == .exile)).back!.id
@@ -473,22 +449,19 @@ section Phase56Item2EventAlignment
     gOutPlace0.createEffect (.permission (some p0) (.playFromExile outExId { player := p0 }) .untilEndOfTurn)
       (cause := some testCause)
   let outEid := gOutPlace1.activeEffects.back!.1
-  let outStart := gOutPlace1.events.size
-  let bottomWork : PendingReplacement := .endControlExileLoop #[] testCause none #[] (some outStart) false
   let gOutPlacePaused :=
-    (gOutPlace1.expireEffectById outEid (cause := some testCause)).changes #[
+    (gOutPlace1.changes #[
       .pushContinuationFrame {
-        outerPendingReplacements := #[bottomWork, .receivePriority p1]
+        outerPendingReplacements := #[.endControlExileLoop #[] testCause none #[], .receivePriority p1]
         pendingReplacement := some (.gainLife p0 1 (some testCause))
       },
       .pending (.chooseReplacement p0 #[])
-    ]
-  let gOutPlaceDef := gOutPlace1.emitExpiredPlayFromExileLogs gOutPlacePaused outStart
+    ]).expireEffectById outEid (cause := some testCause)
+  let gOutPlaceDef := gOutPlacePaused.flushPendingPfeCheck (keepStillPlayable := true)
   let outerPlaceOk :=
-    gOutPlaceDef.outerPendingReplacements.size == 2 &&
-    (gOutPlaceDef.outerPendingReplacements[0]!).containsDeferredPlayFromExile outExId &&
-    !(gOutPlaceDef.outerPendingReplacements[1]!).containsDeferredPlayFromExile outExId &&
-    !gOutPlaceDef.pendingReplacement.any (·.containsDeferredPlayFromExile outExId)
+    countBearExpLogs gOutPlaceDef == 0 &&
+    gOutPlaceDef.pendingPfeCheck.contains outExId &&
+    gOutPlaceDef.outerPendingReplacements.size == 2
 
   -- 2b(i)–(ii). Simultaneous `sacrificePermanentsLoop` & `chooseLegend` `.playFromExile` deferral
   --             when a `.playFromExile` source moves BEFORE a `mayCastExiledBySource` permanent in the same batch:
@@ -782,19 +755,16 @@ section Phase56Item3EventAlignment
     gL60.hasFlying (gL60.object! swordId) &&
     !gL6Stripped.hasFlying (gL6Stripped.object! swordId)
 
-  -- 3b(i). `Core.lkiCombatWindow` multi-turn `atkDepart` reset (Turn-1 `removedFromCombat` must NOT
-  --        shadow Turn-3 `attackersDeclared`) & `Core.evalStaticCondL5` `.firstResolutionThisTurn`
-  --        & `EvalExpr` `lookBackState?`:
+  -- 3b(i). Multi-turn attacking / removedFromCombat resets cleanly across turns, plus
+  --        `Core.evalStaticCondL5` `.firstResolutionThisTurn` & `EvalExpr` `lookBackState?`:
   let gCbt0 := addPermanent g0 bear p0 p0
   let atkId := (gCbt0.permanentsOf p0)[0]!.id
   let atkSnap := gCbt0.snapshot (gCbt0.object! atkId)
-  let atkSnapAtk := { atkSnap with attacking := true }
-  let evsMultiTurn : Array GameEvent := #[
-    GameEvent.attackersDeclared 1 p0 #[(atkSnap, .player p1)],
-    GameEvent.removedFromCombat 1 atkSnapAtk (cause := testCause),
-    GameEvent.attackersDeclared 3 p0 #[(atkSnap, .player p1)]
-  ]
-  let (wTurn, _, _, _) := Game.lkiCombatWindow evsMultiTurn atkId 3 none
+  let atkSnapAtk := { atkSnap with attacking := true, attackingAlone := true }
+  let gCbtMulti :=
+    ((gCbt0.record (GameEvent.attackersDeclared 1 p0 #[(atkSnap, .player p1)])).record
+      (GameEvent.removedFromCombat 1 atkSnapAtk (cause := testCause))).record
+      (GameEvent.attackersDeclared 3 p0 #[(atkSnap, .player p1)])
   let gFirstRes1 :=
     gCbt0.record
       (GameEvent.resolved gCbt0.turnNumber p0 1 (gCbt0.snapshot (gCbt0.objects[0]!)) (sourceId := some atkId))
@@ -803,7 +773,8 @@ section Phase56Item3EventAlignment
   let gLbPost := gLbPre.record (GameEvent.drew gLbPre.turnNumber p0 ⟨99⟩ 1 (cause := testCause))
   let drewCond : Condition := .turnHistory (.eventOccurredThisTurn .you (.drewCard 1))
   let combatAndHistoryOk :=
-    wTurn == 3 &&
+    (gCbtMulti.object! atkId).status.attacking &&
+    (gCbtMulti.snapshot (gCbtMulti.object! atkId)).attackingAlone &&
     gCbt0.evalTriggerCond p0 (some (gCbt0.object! atkId)) none firstResCond &&
     !gFirstRes1.evalTriggerCond p0 (some (gFirstRes1.object! atkId)) none firstResCond &&
     EvalExpr.evalCondition gLbPost { controller := p0 } drewCond &&

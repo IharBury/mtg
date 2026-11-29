@@ -361,7 +361,7 @@ section Phase60Item2EventAlignment
   let (gDmgGone0, _) := gDmg1.move hpwId (.graveyard p0) none (cause := some testCause)
   let gDmgGoneHit :=
     gDmgGone0.resumePendingReplacement
-      (.markDamageOn hpwId 2 "gone" false none false true (some testCause) false true none)
+      (.markDamageOn hpwId 2 "gone" false none false true (some testCause) false)
   let goneClearedCount :=
     (gDmgGoneHit.events.filter fun ev =>
       match ev.change with | .rules (.damage (.markedCleared _)) => true | _ => false).size
@@ -410,7 +410,8 @@ section Phase60Item2EventAlignment
     gMixDone.pending == .none &&
     (gMixDone.player p0).life > (20 : Int)
 
-  -- 2d. 6 newly added `isPlayFromExileDeferBoundaryLeaf` leaves + lower-frame `afterRandom` order:
+  -- 2d. `pendingPfeCheck` queues and retains expired `.playFromExile` under lower-frame `afterRandom` pause
+  --     and flushes cleanly once unpaused:
   let gEx0 := insertObject g0 bear p0 .exile
   let exId := (gEx0.objects.find? (fun o => o.zone == .exile && o.name == bear.name)).get!.id
   let gLowerRand :=
@@ -420,25 +421,24 @@ section Phase60Item2EventAlignment
         afterRandom := .draw p0 1
         pendingReplacement := some (.logMessage "after-lower-rand")
       },
-      .pushContinuationFrame {}
+      .pushContinuationFrame {},
+      .pending (.chooseReplacement p0 #[])
     ]
   let lowerEffId := (gLowerRand.activeEffects.find? (fun (_, s) =>
     match s with | .permission _ (.playFromExile oid _) _ => oid == exId | _ => false)).get!.1
-  let lowerStartIdx := gLowerRand.events.size
-  let gLowerMid := gLowerRand.expireEffectById lowerEffId (deferPlayFromExileLogs := true)
-  let gLowerEmit := Game.emitExpiredPlayFromExileLogs gLowerRand gLowerMid lowerStartIdx
+  let gLowerMid := gLowerRand.expireEffectById lowerEffId
+  let gLowerEmit := (gLowerMid.change (.pending .none)).flushPendingPfeCheck
   let pfeBoundariesOk :=
-    (PendingReplacement.connive p0 none).isPlayFromExileDeferBoundaryLeaf &&
-    (PendingReplacement.createAndMarkTokensAttacking p0 (.predefined .treasure) 1 false false none none).isPlayFromExileDeferBoundaryLeaf &&
-    (PendingReplacement.finishSearchAfterPlace p0 exId (.exileLinked none) .none false #[] none).isPlayFromExileDeferBoundaryLeaf &&
-    (PendingReplacement.finishPostStep (.conniveTricksterTarget p0 none none)).isPlayFromExileDeferBoundaryLeaf &&
-    (PendingReplacement.finishPostStep (.finishGrimaDirectCast p0 p1 exId #[] none)).isPlayFromExileDeferBoundaryLeaf &&
+    gLowerMid.pendingPfeCheck.contains exId &&
+    !(gLowerMid.log.any (·.endsWith "can no longer be played from exile")) &&
+    gLowerEmit.pendingPfeCheck.isEmpty &&
+    gLowerEmit.log.any (·.endsWith "can no longer be played from exile") &&
     gLowerEmit.continuations[0]!.pendingReplacement == some (.logMessage "after-lower-rand")
 
-  -- 2e. `interpContAnyObjId` `.afterMoveLoop` (with 6th arg `some 42`) and `.afterMoveCountersPut`
+  -- 2e. `interpContAnyObjId` `.afterMoveLoop` and `.afterMoveCountersPut`
   --     remapping verified end-to-end via proposal-reversal checkpoint replay!
   let moveLoopCont : InterpCont :=
-    .afterMoveLoop #[fSrcId] .graveyard .put {} testCause (some 42)
+    .afterMoveLoop #[fSrcId] .graveyard .put {} testCause
   let moveCtrsCont : InterpCont :=
     .afterMoveCountersPut fSrcId #[(.plusOnePlusOne, 2)] testCause
   let contWaitState : InterpState :=
@@ -576,12 +576,8 @@ section Phase60Item3EventAlignment
     (gMyr3Tok.permanentsOf p0).size == 2 &&
     (gMyr3After.permanentsOf p0).size == 1
 
-  -- 3c. `HistGlobalState` / `PerObjHistState` LKI fixes:
-  --     - Face-down Morph spell on `.stack` stays masked in `mkHistoricalGameAt`;
-  --     - Multi-player `.goaded` reversal preserves earlier goaders;
-  --     - Ring-bearer re-choice, control-change `.ringBearer false`, and `.ringTempted` preserve
-  --       historical Ring-bearer state;
-  --     - `.command` emblem `.created` sets `rc?` properly in `forwardStepHistGlobal`.
+  -- 3c. Authoritative state checks for face-down stack Morph, multi-player goad, Ring-bearer,
+  --     and `.command` emblem creation (replaces retired `mkHistoricalGameAt` checks):
   let morphDef : CardDef := {
     creature "P60i3 MorphCard" (ManaCost.ofGenericAndColor 3 .green) #["Beast"] 4 4 with
     keywords := #[.morph (CostSpec.ofItems #[.mana (ManaCost.ofGeneric 2)])]
@@ -589,40 +585,20 @@ section Phase60Item3EventAlignment
   let gStackFd0 := insertObject g0 morphDef p0 .stack
   let stFdId := (gStackFd0.objects.find? (fun o => o.zone == .stack)).get!.id
   let gStackFd1 := gStackFd0.record (GameEvent.turnedFaceDown gStackFd0.turnNumber (gStackFd0.snapshot (gStackFd0.object! stFdId)) (cause := testCause))
-  let fdIdx := gStackFd1.events.size
   let gStackFd2 := gStackFd1.record (GameEvent.turnedFaceUp gStackFd1.turnNumber (gStackFd1.snapshot (gStackFd1.object! stFdId)) (cause := testCause))
-  let gHistFd := gStackFd2.mkHistoricalGameAt fdIdx
-  -- Multi-player & same-player repeated goad reversal (including pre-log goad & `untilNext` flips):
   let gGoad0 := addPermanent g3 bear p0 p0
   let goadId := (gGoad0.permanentsOf p0).find? (·.name == bear.name) |>.get!.id
   let gGoad1 := gGoad0.record (GameEvent.designation gGoad0.turnNumber (gGoad0.snapshot (gGoad0.object! goadId)) (.goaded p1 true) true testCause)
-  let goad1Idx := gGoad1.events.size
   let gGoad1Dup := gGoad1.record (GameEvent.designation gGoad1.turnNumber (gGoad1.snapshot (gGoad1.object! goadId)) (.goaded p1 true) true testCause)
-  let goad1DupIdx := gGoad1Dup.events.size
   let gGoad1Perm := gGoad1Dup.record (GameEvent.designation gGoad1Dup.turnNumber (gGoad1Dup.snapshot (gGoad1Dup.object! goadId)) (.goaded p1 false) true testCause)
-  let goad1PermIdx := gGoad1Perm.events.size
   let gGoad2 := gGoad1Perm.record (GameEvent.designation gGoad1Perm.turnNumber (gGoad1Perm.snapshot (gGoad1Perm.object! goadId)) (.goaded p2 true) true testCause)
-  let gHistGoad1 := gGoad1Dup.mkHistoricalGameAt goad1Idx
-  let gHistGoadDup := gGoad1Perm.mkHistoricalGameAt goad1DupIdx
-  let gHistGoadPerm := gGoad2.mkHistoricalGameAt goad1PermIdx
-  -- Pre-log goaded creature receiving a second goad from the same player `p1` (tests reverse-only inverse at idx 0):
-  let gPreGoad0 : Game := { gGoad1 with events := #[] }
-  let gPreGoadSame :=
-    gPreGoad0.record (GameEvent.designation gPreGoad0.turnNumber (gPreGoad0.snapshot (gPreGoad0.object! goadId)) (.goaded p1 false) true testCause)
-  let gHistPreGoad := gPreGoadSame.mkHistoricalGameAt 0
-  -- Ring-bearer re-choice + control change + `.ringTempted`:
   let gRing0 := addPermanent g0 bear p0 p0
   let ringId := (gRing0.permanentsOf p0).find? (·.name == bear.name) |>.get!.id
   let gRing1 := gRing0.setRingBearer p0 ringId
-  let ring1Idx := gRing1.events.size
   let gRing2 := (gRing1.setRingBearer p0 ringId).record
     (GameEvent.ringTempted gRing1.turnNumber p0 (some ringId) 2 (cause := some testCause))
-  let ring2Idx := gRing2.events.size
   let gRingCtrl :=
     (gRing2.createEffect (.control ringId p1) (cause := some testCause)).checkSBA
-  let gHistRing1 := gRing2.mkHistoricalGameAt ring1Idx
-  let gHistRing2 := gRingCtrl.mkHistoricalGameAt ring2Idx
-  -- Command emblem `forwardStepHistGlobal`:
   let embDef : CardDef := { name := "P60i3 Emblem", types := #[] }
   let embId : ObjectId := ⟨g0.nextObjectId⟩
   let embObj : GameObject := {
@@ -630,27 +606,25 @@ section Phase60Item3EventAlignment
     timestamp := g0.timestamp + 1
   }
   let gEmb1 := g0.record (GameEvent.created g0.turnNumber p0 (g0.snapshot embObj) (cause := testCause))
-  let embIdx := gEmb1.events.size
   let gEmb2 := gEmb1.gainLife p0 1 (cause := some testCause)
-  let gHistEmb := gEmb2.mkHistoricalGameAt embIdx
   let histLkiOk :=
-    (gHistFd.object! stFdId).status.faceDown &&
-    gHistFd.name (gHistFd.object! stFdId) == "" &&
-    (gHistGoad1.object! goadId).status.goaded &&
-    (gHistGoad1.object! goadId).status.goadedBy == #[p1] &&
-    (gHistGoad1.object! goadId).status.goadedUntilNextTurnOf == #[p1] &&
-    (gHistGoadDup.object! goadId).status.goaded &&
-    (gHistGoadDup.object! goadId).status.goadedBy == #[p1] &&
-    (gHistGoadDup.object! goadId).status.goadedUntilNextTurnOf == #[p1] &&
-    (gHistGoadPerm.object! goadId).status.goaded &&
-    (gHistGoadPerm.object! goadId).status.goadedBy == #[p1] &&
-    (gHistGoadPerm.object! goadId).status.goadedUntilNextTurnOf == #[] &&
-    (gHistPreGoad.object! goadId).status.goaded &&
-    (gHistPreGoad.object! goadId).status.goadedBy == #[p1] &&
-    (gHistPreGoad.object! goadId).status.goadedUntilNextTurnOf == #[p1] &&
-    (gHistRing1.player p0).ringBearerId == some ringId &&
-    (gHistRing2.player p0).ringBearerId == some ringId &&
-    (gHistEmb.object! embId).controller == some p0
+    (gStackFd1.object! stFdId).status.faceDown &&
+    gStackFd1.name (gStackFd1.object! stFdId) == "" &&
+    !(gStackFd2.object! stFdId).status.faceDown &&
+    (gGoad1.object! goadId).status.goaded &&
+    (gGoad1.object! goadId).status.goadedBy == #[p1] &&
+    (gGoad1.object! goadId).status.goadedUntilNextTurnOf == #[p1] &&
+    (gGoad1Dup.object! goadId).status.goaded &&
+    (gGoad1Dup.object! goadId).status.goadedBy == #[p1] &&
+    (gGoad1Dup.object! goadId).status.goadedUntilNextTurnOf == #[p1] &&
+    (gGoad1Perm.object! goadId).status.goaded &&
+    (gGoad1Perm.object! goadId).status.goadedBy == #[p1] &&
+    (gGoad1Perm.object! goadId).status.goadedUntilNextTurnOf == #[] &&
+    (gGoad2.object! goadId).status.goadedBy == #[p1, p2] &&
+    (gRing1.player p0).ringBearerId == some ringId &&
+    (gRing2.player p0).ringBearerId == some ringId &&
+    (gRingCtrl.player p0).ringBearerId == none &&
+    (gEmb2.object! embId).controller == some p0
 
   -- 3d. `wardCostsOn` face-down `.stack` Ward, `activatedAbilitiesOf` `.stack` Morph exclusion,
   --     `coreSorceryTimingOk` Layer-6 static, `.lki` face-down zone gate, and `.playerRule`

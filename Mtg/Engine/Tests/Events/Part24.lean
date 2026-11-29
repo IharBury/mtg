@@ -389,25 +389,7 @@ section Phase58Item2EventAlignment
   let srcADef : CardDef := { name := "P58i2 SrcA", types := #[.artifact] }
   let srcBDef : CardDef := { name := "P58i2 SrcB", types := #[.artifact] }
 
-  -- 2a(i) & 2a(iii). `isPlayFromExileDeferBoundaryLeaf` includes the 10 new boundary leaves;
-  --                  `emitExpiredPlayFromExileLogs` stops `targetUpdate?` at a boundary slot
-  --                  instead of injecting past `.finishCleanupAfterClearEot` or a proposal-reversal leaf,
-  --                  and respects `.moveSimultaneousToGraveyard` `deferPlayFromExileLogs` flag!
-  let boundaryLeavesOk :=
-    PendingReplacement.isPlayFromExileDeferBoundaryLeaf (.continueStartNextTurn p0 #[] true #[]) &&
-    PendingReplacement.isPlayFromExileDeferBoundaryLeaf (.finishPostStep .advanceAfterStepEnded) &&
-    PendingReplacement.isPlayFromExileDeferBoundaryLeaf
-      (.payCostPickItems p0 none none .sacrificeAnotherCreature #[] none) &&
-    PendingReplacement.isPlayFromExileDeferBoundaryLeaf
-      (.finishActivationExtraCosts p0 ⟨1⟩ none false false .stunAndSacrifice 0) &&
-    PendingReplacement.isPlayFromExileDeferBoundaryLeaf (.finishPostStep (.resumeChooseModeAfterLeave p0)) &&
-    PendingReplacement.isPlayFromExileDeferBoundaryLeaf (.finishPostStep (.resumeChooseTargetsAfterLeave p0)) &&
-    PendingReplacement.isPlayFromExileDeferBoundaryLeaf (.finishPostStep (.resumeProposalCostAfterLeave p0 .none)) &&
-    PendingReplacement.isPlayFromExileDeferBoundaryLeaf (.finishPostStep (.resumeTriggerModesAfterLeave p0 ⟨1⟩ 1 #[])) &&
-    PendingReplacement.isPlayFromExileDeferBoundaryLeaf (.finishPostStep (.resumeUpToTriggerModesAfterLeave p0 ⟨1⟩ 1 #[])) &&
-    PendingReplacement.isPlayFromExileDeferBoundaryLeaf (.finishPostStep (.resumeHawkeyeModesAfterLeave p0 ⟨1⟩ 1 #[]))
-
-  -- Test `expireLeavingObjectEffectsWithLogs` live-emblem deferral + `emitExpiredPlayFromExileLogs` boundary stop:
+  -- 2a(i). Live-emblem `.playFromExile` deferral inside a batch + `pendingPfeCheck` flush:
   let gEmb0 := insertObject (addPermanent g3 srcADef p0 p0) exCardDef p0 .exile
   let srcAId := (gEmb0.permanentsOf p0).find? (·.name == srcADef.name) |>.get!.id
   let exCardId := (gEmb0.objects.find? (·.name == exCardDef.name)).get!.id
@@ -418,341 +400,24 @@ section Phase58Item2EventAlignment
       (cause := some testCause)).createEffect
       (.permission (some p0) (.playFromExile exCardId { player := p0 }) (.whileInZone embId .command))
       (cause := some testCause)
-  let preIdxEmb := gEmb2.events.size
   let gEmbDeferred :=
-    gEmb2.expireLeavingObjectEffectsWithLogs (gEmb2.object! srcAId) (includeWhileSource := true)
+    (gEmb2.change (.pending (.chooseReplacement p0 #[]))).expireLeavingObjectEffectsWithLogs
+      (gEmb2.object! srcAId) (includeWhileSource := true)
   let pfeLogsDuringDefer :=
     (gEmbDeferred.log.extract gEmb2.log.size gEmbDeferred.log.size).filter
       (·.contains "can no longer be played from exile")
-  let gEmbEmitted := emitExpiredPlayFromExileLogs gEmb2 gEmbDeferred preIdxEmb
+  let gEmbEmitted := (gEmbDeferred.change (.pending .none)).drainPendingContinuations
   let pfeLogsAfterEmit :=
     (gEmbEmitted.log.extract gEmb2.log.size gEmbEmitted.log.size).filter
       (·.contains "can no longer be played from exile")
   let emblemDeferOk :=
-    pfeLogsDuringDefer.isEmpty && pfeLogsAfterEmit.size == 1
+    pfeLogsDuringDefer.isEmpty &&
+    gEmbDeferred.pendingPfeCheck.contains exCardId &&
+    pfeLogsAfterEmit.size == 1 &&
+    gEmbEmitted.pendingPfeCheck.isEmpty
 
-  -- Boundary stop + `containsProposalReversal` + `.moveSimultaneousToGraveyard` `deferPlayFromExileLogs`:
-  -- (a) With a second active `.playFromExile` on `exCardId`, `emitExpiredPlayFromExileLogs` enters the
-  --     `deferredIds` injection path:
-  --     - `outerPendingReplacements := #[.logMessage "LATER", .finishCleanupAfterClearEot]` stops at
-  --       `.finishCleanupAfterClearEot` (slot 1), leaving slot 0 = `.logMessage "LATER"` untouched!
-  --     - With an active `proposedSpell`, `outerPendingReplacements := #[.logMessage "LATER", .finishTurnFaceUp ..]`
-  --       stops at `.finishTurnFaceUp` (`containsProposalReversal`), leaving slot 0 = `.logMessage "LATER"` untouched!
-  -- (b) With `fromEventIdx? := some preIdxEmb`, `.moveSimultaneousToGraveyard` with
-  --     `deferPlayFromExileLogs := false` suppresses duplicate emission in `hasPlayFromExileLoggedInSlice`,
-  --     while `deferPlayFromExileLogs := true` does NOT suppress emission.
-  let gEmb2Two :=
-    gEmb2.createEffect (.permission (some p0) (.playFromExile exCardId { player := p0 }) .untilEndOfTurn)
-      (cause := some testCause)
-  let preIdxEmbTwo := gEmb2Two.events.size
-  let gEmbDeferredTwo :=
-    gEmb2Two.expireLeavingObjectEffectsWithLogs (gEmb2Two.object! srcAId) (includeWhileSource := true)
-  let gBound0 :=
-    gEmbDeferredTwo.changes #[
-      .pushContinuationFrame {
-        outerPendingReplacements := #[.logMessage "LATER", .finishCleanupAfterClearEot]
-      }
-    ]
-  let gBound1 := emitExpiredPlayFromExileLogs gEmb2Two gBound0 preIdxEmbTwo
-  let dummyProp : ProposedSpell := {
-    spellId := srcAId, caster := p0, cost := ManaCost.empty, original := gEmb2.object! srcAId,
-    originalSnapshot := gEmb2.snapshot (gEmb2.object! srcAId), kind := .turnFaceUp
-  }
-  let gBoundRev0 :=
-    gEmbDeferredTwo.changes #[
-      .proposedSpell (some dummyProp),
-      .pushContinuationFrame {
-        outerPendingReplacements := #[.logMessage "LATER", .finishTurnFaceUp p0 srcAId false]
-      }
-    ]
-  let gBoundRev1 := emitExpiredPlayFromExileLogs gEmb2Two gBoundRev0 preIdxEmbTwo
-  let gPauseBase := gEmbDeferred.change (.pending (.chooseReplacement p0 #[]))
-  let gMoveSimEmit1 :=
-    (gPauseBase.changes #[
-      .pushContinuationFrame {
-        outerPendingReplacements := #[.moveSimultaneousToGraveyard #[] none (some testCause)
-          (deferPlayFromExileLogs := false) (fromEventIdx? := some preIdxEmb)]
-      }
-    ]).runEndControlExileLoop #[(srcAId, "exile", some p0)] (some testCause)
-      (fromEventIdx? := some preIdxEmb) (deferPlayFromExileLogs := true)
-  let gMoveSimDefer1 :=
-    (gPauseBase.changes #[
-      .pushContinuationFrame {
-        outerPendingReplacements := #[.moveSimultaneousToGraveyard #[] none (some testCause)
-          (deferPlayFromExileLogs := true) (fromEventIdx? := some preIdxEmb)]
-      }
-    ]).runEndControlExileLoop #[(srcAId, "exile", some p0)] (some testCause)
-      (fromEventIdx? := some preIdxEmb) (deferPlayFromExileLogs := true)
-  let gInterpLoopEmit1 :=
-    (gPauseBase.changes #[
-      .pushContinuationFrame {
-        outerPendingReplacements := #[.continueInterpreter {
-          ctx := { controller := p0 }, queue := #[],
-          stack := #[.afterMoveLoop #[] .exile .exile {} testCause (some preIdxEmb)]
-        }]
-      }
-    ]).runEndControlExileLoop #[(srcAId, "exile", some p0)] (some testCause)
-      (fromEventIdx? := some preIdxEmb) (deferPlayFromExileLogs := true)
-  let isDeferredEndCtrl (g : Game) : Option Bool :=
-    match g.pendingReplacement with
-    | some (.endControlExileLoop _ _ _ _ _ d) => some d
-    | _ => none
-  -- PR #712 review regressions:
-  -- (c) Non-reversing `.restorePending .none false` and `.restorePending .none true` over a
-  --     non-reversing outer do NOT cut off later non-boundary slots while `proposedSpell.isSome`;
-  --     whereas `.restorePending .none true` over a reversing outer or a proposal-pause payload
-  --     (`.activateManaAbilities`) with `rewindProposal := none` DOES stop before later slots.
-  let gRestNoRev0 :=
-    gEmbDeferredTwo.changes #[
-      .proposedSpell (some dummyProp),
-      .pushContinuationFrame {
-        outerPendingReplacements := #[.logMessage "NON_BOUNDARY_OUTER"]
-        pendingReplacement := some (.restorePending .none false none #[] none)
-      }
-    ]
-  let gRestNoRev1 := emitExpiredPlayFromExileLogs gEmb2Two gRestNoRev0 preIdxEmbTwo
-  let gRestPopNoRev0 :=
-    gEmbDeferredTwo.changes #[
-      .proposedSpell (some dummyProp),
-      .pushContinuationFrame {
-        outerPendingReplacements := #[.logMessage "NON_BOUNDARY_OUTER"]
-        pendingReplacement := some (.restorePending .none true none #[] none)
-      }
-    ]
-  let gRestPopNoRev1 := emitExpiredPlayFromExileLogs gEmb2Two gRestPopNoRev0 preIdxEmbTwo
-  let gRestPopRev0 :=
-    gEmbDeferredTwo.changes #[
-      .proposedSpell (some dummyProp),
-      .pushContinuationFrame {
-        outerPendingReplacements := #[.logMessage "AFTER_REV", .finishTurnFaceUp p0 srcAId false]
-        pendingReplacement := some (.restorePending .none true none #[] none)
-      }
-    ]
-  let gRestPopRev1 := emitExpiredPlayFromExileLogs gEmb2Two gRestPopRev0 preIdxEmbTwo
-  let gRestPauseRev0 :=
-    gEmbDeferredTwo.changes #[
-      .proposedSpell (some dummyProp),
-      .pushContinuationFrame {
-        outerPendingReplacements := #[.logMessage "AFTER_PAUSE_REV"]
-        pendingReplacement := some (.restorePending (.activateManaAbilities p0) false none #[] none)
-      }
-    ]
-  let gRestPauseRev1 := emitExpiredPlayFromExileLogs gEmb2Two gRestPauseRev0 preIdxEmbTwo
-  -- (d) Bare `.finishResolutionChoice` / `.receivePriority _` on the top frame keeps same-top-frame
-  --     non-boundary outers in `searchSlots` while `proposedSpell.isSome`, without crossing to lower frames!
-  let gBarePrioTop0 :=
-    gEmbDeferredTwo.changes #[
-      .proposedSpell (some dummyProp),
-      .pushContinuationFrame {
-        pendingReplacement := some (.logMessage "LOWER_FRAME")
-      },
-      .pushContinuationFrame {
-        outerPendingReplacements := #[.logMessage "TOP_NON_BOUNDARY"]
-        pendingReplacement := some .finishResolutionChoice
-      }
-    ]
-  let gBarePrioTop1 := emitExpiredPlayFromExileLogs gEmb2Two gBarePrioTop0 preIdxEmbTwo
-  let gBareRecvTop0 :=
-    gEmbDeferredTwo.changes #[
-      .proposedSpell (some dummyProp),
-      .pushContinuationFrame {
-        outerPendingReplacements := #[.logMessage "AFTER_REV", .finishTurnFaceUp p0 srcAId false, .logMessage "BEFORE_REV"]
-        pendingReplacement := some (.receivePriority p0)
-      }
-    ]
-  let gBareRecvTop1 := emitExpiredPlayFromExileLogs gEmb2Two gBareRecvTop0 preIdxEmbTwo
-  -- (e) PR #712 round-2 regressions:
-  --     - `.restorePending .none true` over `.seq (.logMessage "MOVE") .finishResolutionChoice` splices
-  --       inside the popped seq (after `"MOVE"` and before `.finishResolutionChoice`), NOT onto the restore;
-  --     - `twoPopsOnly` over `[.finishTurnFaceUp .., .logMessage "MOVE"]` splices onto `"MOVE"`;
-  --     - `.seq (.logMessage "CLOSE_PREFIX") (.restorePending .none true)` splices inside popped
-  --       `.seq (.logMessage "MOVE") .finishResolutionChoice`, while over a bare reversing outer it
-  --       splices after `"CLOSE_PREFIX"` and before `.restorePending .none true`.
-  let gRestPopSeq0 :=
-    gEmbDeferredTwo.changes #[
-      .proposedSpell (some dummyProp),
-      .pushContinuationFrame {
-        outerPendingReplacements := #[.seq (.logMessage "MOVE") .finishResolutionChoice]
-        pendingReplacement := some (.restorePending .none true none #[] none)
-      }
-    ]
-  let gRestPopSeq1 := emitExpiredPlayFromExileLogs gEmb2Two gRestPopSeq0 preIdxEmbTwo
-  let gTwoPops0 :=
-    gEmbDeferredTwo.changes #[
-      .proposedSpell (some dummyProp),
-      .pushContinuationFrame {
-        outerPendingReplacements := #[.finishTurnFaceUp p0 srcAId false, .logMessage "MOVE"]
-        pendingReplacement := some (.seq (.restorePending .none true none #[] none)
-          (.restorePending .none true none #[] none))
-      }
-    ]
-  let gTwoPops1 := emitExpiredPlayFromExileLogs gEmb2Two gTwoPops0 preIdxEmbTwo
-  let gClosePopSeq0 :=
-    gEmbDeferredTwo.changes #[
-      .proposedSpell (some dummyProp),
-      .pushContinuationFrame {
-        outerPendingReplacements := #[.seq (.logMessage "MOVE") .finishResolutionChoice]
-        pendingReplacement := some (.seq (.logMessage "CLOSE_PREFIX") (.restorePending .none true none #[] none))
-      }
-    ]
-  let gClosePopSeq1 := emitExpiredPlayFromExileLogs gEmb2Two gClosePopSeq0 preIdxEmbTwo
-  let gClosePopBare0 :=
-    gEmbDeferredTwo.changes #[
-      .proposedSpell (some dummyProp),
-      .pushContinuationFrame {
-        outerPendingReplacements := #[.finishTurnFaceUp p0 srcAId false]
-        pendingReplacement := some (.seq (.logMessage "CLOSE_PREFIX") (.restorePending .none true none #[] none))
-      }
-    ]
-  let gClosePopBare1 := emitExpiredPlayFromExileLogs gEmb2Two gClosePopBare0 preIdxEmbTwo
-  -- (f) PR #712 round-3 regressions (reversing or non-restore suffix after a transparent pop):
-  --     - `.seq (.restorePending .none true) .finishResolutionChoice` over `[MOVE]` puts deferred id on `MOVE`;
-  --     - `.seq CLOSE (.seq (.restorePending .none true) .finishResolutionChoice)` over `[.seq MOVE .finishResolutionChoice]`
-  --       puts deferred id after `MOVE` and before `.finishResolutionChoice`;
-  --     - `.seq twoPopsOnly (.logMessage "GAIN_LIFE")` over `[revCostStep, MOVE]` puts deferred id on `MOVE`.
-  let gPopThenFinish0 :=
-    gEmbDeferredTwo.changes #[
-      .proposedSpell (some dummyProp),
-      .pushContinuationFrame {
-        outerPendingReplacements := #[.logMessage "MOVE"]
-        pendingReplacement := some (.seq (.restorePending .none true none #[] none) .finishResolutionChoice)
-      }
-    ]
-  let gPopThenFinish1 := emitExpiredPlayFromExileLogs gEmb2Two gPopThenFinish0 preIdxEmbTwo
-  let gClosePopThenFinish0 :=
-    gEmbDeferredTwo.changes #[
-      .proposedSpell (some dummyProp),
-      .pushContinuationFrame {
-        outerPendingReplacements := #[.seq (.logMessage "MOVE") .finishResolutionChoice]
-        pendingReplacement := some (.seq (.logMessage "CLOSE")
-          (.seq (.restorePending .none true none #[] none) .finishResolutionChoice))
-      }
-    ]
-  let gClosePopThenFinish1 := emitExpiredPlayFromExileLogs gEmb2Two gClosePopThenFinish0 preIdxEmbTwo
-  let gTwoPopsSuffix0 :=
-    gEmbDeferredTwo.changes #[
-      .proposedSpell (some dummyProp),
-      .pushContinuationFrame {
-        outerPendingReplacements := #[.finishTurnFaceUp p0 srcAId false, .logMessage "MOVE"]
-        pendingReplacement := some (.seq (.seq (.restorePending .none true none #[] none)
-          (.restorePending .none true none #[] none)) (.logMessage "GAIN_LIFE"))
-      }
-    ]
-  let gTwoPopsSuffix1 := emitExpiredPlayFromExileLogs gEmb2Two gTwoPopsSuffix0 preIdxEmbTwo
-  -- (g) PR #712 round-4 regressions (top-frame priority drain over an outer containing a
-  --     transparent `.restorePending .none true` followed by non-boundary suffix `"MID"`):
-  --     deferred id must land after `"MID"`, leaving `"INNER"` and lower frames untouched!
-  let gPrioDrainPopSuffix0 :=
-    gEmbDeferredTwo.changes #[
-      .proposedSpell (some dummyProp),
-      .pushContinuationFrame {
-        pendingReplacement := some (.logMessage "LOWER_FRAME")
-      },
-      .pushContinuationFrame {
-        outerPendingReplacements := #[.logMessage "INNER",
-          .seq (.restorePending .none true none #[] none) (.logMessage "MID")]
-        pendingReplacement := some .finishResolutionChoice
-      }
-    ]
-  let gPrioDrainPopSuffix1 := emitExpiredPlayFromExileLogs gEmb2Two gPrioDrainPopSuffix0 preIdxEmbTwo
-  let gSeqFinishDrainPopSuffix0 :=
-    gEmbDeferredTwo.changes #[
-      .proposedSpell (some dummyProp),
-      .pushContinuationFrame {
-        outerPendingReplacements := #[.logMessage "INNER",
-          .seq (.restorePending .none true none #[] none) (.logMessage "MID")]
-        pendingReplacement := some (.seq (.logMessage "MOVE") .finishResolutionChoice)
-      }
-    ]
-  let gSeqFinishDrainPopSuffix1 := emitExpiredPlayFromExileLogs gEmb2Two gSeqFinishDrainPopSuffix0 preIdxEmbTwo
-  let gPrioDrainPopHitPrio0 :=
-    gEmbDeferredTwo.changes #[
-      .proposedSpell (some dummyProp),
-      .pushContinuationFrame {
-        outerPendingReplacements := #[.logMessage "BOTTOM", .finishResolutionChoice,
-          .seq (.restorePending .none true none #[] none) (.logMessage "AFTER_POP")]
-        pendingReplacement := some .finishResolutionChoice
-      }
-    ]
-  let gPrioDrainPopHitPrio1 := emitExpiredPlayFromExileLogs gEmb2Two gPrioDrainPopHitPrio0 preIdxEmbTwo
-  let gEmptyTopPrioFrame0 :=
-    gEmbDeferredTwo.changes #[
-      .proposedSpell (some dummyProp),
-      .pushContinuationFrame {
-        pendingReplacement := some (.logMessage "F0_LOWER")
-      },
-      .pushContinuationFrame {
-        outerPendingReplacements := #[.logMessage "F1_OUTER"]
-        pendingReplacement := some .finishResolutionChoice
-      },
-      .pushContinuationFrame {}
-    ]
-  let gEmptyTopPrioFrame1 := emitExpiredPlayFromExileLogs gEmb2Two gEmptyTopPrioFrame0 preIdxEmbTwo
-  let boundaryStopOk :=
-    gBound1.outerPendingReplacements[0]? == some (.logMessage "LATER") &&
-    (gBound1.outerPendingReplacements[1]?.any (·.containsDeferredPlayFromExile exCardId)) &&
-    gBoundRev1.outerPendingReplacements[0]? == some (.logMessage "LATER") &&
-    (gBoundRev1.outerPendingReplacements[1]?.any (·.containsDeferredPlayFromExile exCardId)) &&
-    isDeferredEndCtrl gMoveSimEmit1 == some true &&
-    isDeferredEndCtrl gMoveSimDefer1 == some false &&
-    isDeferredEndCtrl gInterpLoopEmit1 == some true &&
-    (gRestNoRev1.outerPendingReplacements[0]?.any (·.containsDeferredPlayFromExile exCardId)) &&
-    (gRestPopNoRev1.outerPendingReplacements[0]?.any (·.containsDeferredPlayFromExile exCardId)) &&
-    (gRestPopRev1.pendingReplacement.any (·.containsDeferredPlayFromExile exCardId)) &&
-    gRestPopRev1.outerPendingReplacements[0]? == some (.logMessage "AFTER_REV") &&
-    (gRestPauseRev1.pendingReplacement.any (·.containsDeferredPlayFromExile exCardId)) &&
-    gRestPauseRev1.outerPendingReplacements[0]? == some (.logMessage "AFTER_PAUSE_REV") &&
-    (gBarePrioTop1.outerPendingReplacements[0]?.any (·.containsDeferredPlayFromExile exCardId)) &&
-    gBarePrioTop1.continuations[0]!.pendingReplacement == some (.logMessage "LOWER_FRAME") &&
-    (gBareRecvTop1.outerPendingReplacements[2]?.any (·.containsDeferredPlayFromExile exCardId)) &&
-    gBareRecvTop1.outerPendingReplacements[0]? == some (.logMessage "AFTER_REV") &&
-    !(gRestPopSeq1.pendingReplacement.any (·.containsDeferredPlayFromExile exCardId)) &&
-    (match (gRestPopSeq1.outerPendingReplacements[0]? : Option PendingReplacement) with
-     | some (.seq (.seq (.logMessage "MOVE") d) .finishResolutionChoice) =>
-       d.containsDeferredPlayFromExile exCardId
-     | _ => false) &&
-    !(gTwoPops1.pendingReplacement.any (·.containsDeferredPlayFromExile exCardId)) &&
-    (gTwoPops1.outerPendingReplacements[1]?.any (·.containsDeferredPlayFromExile exCardId)) &&
-    gTwoPops1.outerPendingReplacements[0]? == some (.finishTurnFaceUp p0 srcAId false) &&
-    !(gClosePopSeq1.pendingReplacement.any (·.containsDeferredPlayFromExile exCardId)) &&
-    (match (gClosePopSeq1.outerPendingReplacements[0]? : Option PendingReplacement) with
-     | some (.seq (.seq (.logMessage "MOVE") d) .finishResolutionChoice) =>
-       d.containsDeferredPlayFromExile exCardId
-     | _ => false) &&
-    (match gClosePopBare1.pendingReplacement with
-     | some (.seq (.seq (.logMessage "CLOSE_PREFIX") d) (.restorePending .none true none #[] none)) =>
-       d.containsDeferredPlayFromExile exCardId
-     | _ => false) &&
-    !(gPopThenFinish1.pendingReplacement.any (·.containsDeferredPlayFromExile exCardId)) &&
-    (gPopThenFinish1.outerPendingReplacements[0]?.any (·.containsDeferredPlayFromExile exCardId)) &&
-    !(gClosePopThenFinish1.pendingReplacement.any (·.containsDeferredPlayFromExile exCardId)) &&
-    (match (gClosePopThenFinish1.outerPendingReplacements[0]? : Option PendingReplacement) with
-     | some (.seq (.seq (.logMessage "MOVE") d) .finishResolutionChoice) =>
-       d.containsDeferredPlayFromExile exCardId
-     | _ => false) &&
-    !(gTwoPopsSuffix1.pendingReplacement.any (·.containsDeferredPlayFromExile exCardId)) &&
-    (gTwoPopsSuffix1.outerPendingReplacements[1]?.any (·.containsDeferredPlayFromExile exCardId)) &&
-    gTwoPopsSuffix1.outerPendingReplacements[0]? == some (.finishTurnFaceUp p0 srcAId false) &&
-    gPrioDrainPopSuffix1.outerPendingReplacements[0]? == some (.logMessage "INNER") &&
-    (match (gPrioDrainPopSuffix1.outerPendingReplacements[1]? : Option PendingReplacement) with
-     | some (.seq (.restorePending .none true none #[] none) (.seq (.logMessage "MID") d)) =>
-       d.containsDeferredPlayFromExile exCardId
-     | _ => false) &&
-    gPrioDrainPopSuffix1.continuations[0]!.pendingReplacement == some (.logMessage "LOWER_FRAME") &&
-    gSeqFinishDrainPopSuffix1.outerPendingReplacements[0]? == some (.logMessage "INNER") &&
-    (match (gSeqFinishDrainPopSuffix1.outerPendingReplacements[1]? : Option PendingReplacement) with
-     | some (.seq (.restorePending .none true none #[] none) (.seq (.logMessage "MID") d)) =>
-       d.containsDeferredPlayFromExile exCardId
-     | _ => false) &&
-    (gPrioDrainPopHitPrio1.outerPendingReplacements[0]?.any (·.containsDeferredPlayFromExile exCardId)) &&
-    gPrioDrainPopHitPrio1.outerPendingReplacements[2]? ==
-      some (.seq (.restorePending .none true none #[] none) (.logMessage "AFTER_POP")) &&
-    (gEmptyTopPrioFrame1.continuations[1]!.outerPendingReplacements[0]?.any (·.containsDeferredPlayFromExile exCardId)) &&
-    gEmptyTopPrioFrame1.continuations[0]!.pendingReplacement == some (.logMessage "F0_LOWER")
-
-  -- 2a(ii). `hasPlayFromExileLoggedInSlice` unbatched multi-event + interleaved `.engine`/`.life`
-  --         and bipartite `resolveSaturated` (two overlapping `.playFromExile` expirations on two
-  --         exiled cards with non-uniform eligibility sets):
+  -- 2a(ii). Overlapping `.playFromExile` expirations across interleaved events in a single batch
+  --         and idempotent re-flush:
   let gSlice0 :=
     insertObject (insertObject (addPermanent (addPermanent g3 srcADef p0 p0) srcBDef p0 p0)
       exCardDef p0 .exile)
@@ -768,21 +433,16 @@ section Phase58Item2EventAlignment
         (cause := some testCause)).createEffect
       (.permission (some p0) (.playFromExile ex2 { player := p0 }) (.untilSourceLeaves sB))
         (cause := some testCause)
-  let slicePre := gSlice1
-  let sliceFrom := gSlice1.events.size
-  -- Interleave a life-gain event and an engine log between unbatched expirations:
-  let gSlice2 :=
-    let g := gSlice1.gainLife p0 1 (cause := some testCause)
-    let g := g.logMsg "interleaved"
-    let g := g.expireMatching (fun e => e.duration == .untilSourceLeaves sA)
-      (cause := some testCause) (deferPlayFromExileLogs := true)
-    let g := g.logMsg "between"
-    g.expireMatching (fun e => e.duration == .untilSourceLeaves sB)
-      (cause := some testCause) (deferPlayFromExileLogs := true)
-  let gSlice3 := emitExpiredPlayFromExileLogs slicePre gSlice2 sliceFrom
-  let gSlice4 := emitExpiredPlayFromExileLogs slicePre gSlice3 sliceFrom
+  let gSlice3 :=
+    gSlice1.withBatch (some testCause) fun g =>
+      let g := g.gainLife p0 1 (cause := some testCause)
+      let g := g.logMsg "interleaved"
+      let g := g.expireMatching (fun e => e.duration == .untilSourceLeaves sA) (cause := some testCause)
+      let g := g.logMsg "between"
+      g.expireMatching (fun e => e.duration == .untilSourceLeaves sB) (cause := some testCause)
+  let gSlice4 := gSlice3.flushPendingPfeCheck
   let slicePfeLogs :=
-    (gSlice3.log.extract gSlice2.log.size gSlice3.log.size).filter
+    (gSlice3.log.extract gSlice1.log.size gSlice3.log.size).filter
       (·.contains "can no longer be played from exile")
   let sliceDedupLogs :=
     (gSlice4.log.extract gSlice3.log.size gSlice4.log.size).filter
@@ -872,9 +532,7 @@ section Phase58Item2EventAlignment
     (gDiscLoop1.player p0).hand.isEmpty &&
     (gMillLoop1.player p0).library.isEmpty
 
-  mustHold "2a_boundaryLeaves" boundaryLeavesOk &&
   mustHold "2a_emblemDefer" emblemDeferOk &&
-  mustHold "2a_boundaryStop" boundaryStopOk &&
   mustHold "2a_sliceBipartite" sliceBipartiteOk &&
   mustHold "2a_createEffectsBatch" createEffectsBatchOk &&
   mustHold "2a_playerLeave" playerLeaveOk &&
@@ -883,11 +541,7 @@ section Phase58Item2EventAlignment
   mustHold "2b_ctrOp" ctrOpOk &&
   mustHold "2b_simLoops" simLoopsOk &&
   mustHold "2.replay"
-    (replayOk #[gEmbDeferred, gEmbEmitted, gBound1, gRestNoRev1, gRestPopNoRev1,
-      gRestPopRev1, gRestPauseRev1, gBarePrioTop1, gBareRecvTop1, gRestPopSeq1,
-      gTwoPops1, gClosePopSeq1, gClosePopBare1, gPopThenFinish1, gClosePopThenFinish1,
-      gTwoPopsSuffix1, gPrioDrainPopSuffix1, gSeqFinishDrainPopSuffix1,
-      gPrioDrainPopHitPrio1, gEmptyTopPrioFrame1, gSlice3, gCtrl1,
+    (replayOk #[gEmbDeferred, gEmbEmitted, gSlice3, gCtrl1,
       gLeave1, gSbaAfter, gUntapDone, gCtrOp1, gDiscLoop1, gMillLoop1])
 
 end Phase58Item2EventAlignment
@@ -1046,11 +700,10 @@ section Phase58Item3EventAlignment
   let gPrep1 :=
     gPrep0.record (GameEvent.designation gPrep0.turnNumber (gPrep0.snapshot (gPrep0.object! prepId))
       .prepared true (cause := testCause))
-  let gPrepHist := gPrep1.mkHistoricalGameAt gPrep1.events.size
   let designationLkiOk :=
     g3.wasPreparedAtDeparture? ⟨77777⟩ == none &&
     snapRestored.status.prepared &&
-    (gPrepHist.findObject? prepId).any (·.status.prepared)
+    (gPrep1.findObject? prepId).any (·.status.prepared)
 
   -- 3b(i). Player protection & Hexproof from quality:
   --   - Self-`untilNextTurnOf` `.protectionFrom` survives `expireUntilTurnCommandEffects`,

@@ -196,27 +196,22 @@ def choosePutArtifactFromHand (g : Game) (p : PlayerId) (cardId : ObjectId) :
 /-- Mill opponents without returning a reflexive-trigger flag, deferring across
 any open `Pending.chooseReplacement` pause. -/
 def millOpponentsOnly (g : Game) (opponents : Array PlayerId) (n : Nat)
-    (cause : Option EventCause := none)
-    (fromEventIdx? : Option Nat := none) : Game :=
-  let loopFromIdx := fromEventIdx?.getD g.events.size
+    (cause : Option EventCause := none) : Game :=
   if g.sbaPaused then
-    g.chainPendingReplacement (.finishPostStep (.millOpponentsOnly opponents n cause (some loopFromIdx)))
+    g.chainPendingReplacement (.finishPostStep (.millOpponentsOnly opponents n cause))
   else
-    let preLoopStart := g
-    let mkPreLoop : Unit → Game := fun _ =>
-      match fromEventIdx? with
-      | some idx => g.mkHistoricalGameAt idx
-      | none => preLoopStart
     g.withBatch cause fun g => Id.run do
       let mut g := g
       for i in [0:opponents.size] do
         let pid := opponents[i]!
-        g := g.mill pid n (cause := cause) (deferPlayFromExileLogs := true)
+        g := g.mill pid n (cause := cause)
         if g.sbaPaused then
           let rem := opponents.extract (i + 1) opponents.size
-          return g.chainPendingReplacement
-            (.finishPostStep (.millOpponentsOnly rem n cause (some loopFromIdx)))
-      return emitExpiredPlayFromExileLogsLazy mkPreLoop g loopFromIdx
+          if !rem.isEmpty then
+            g := g.chainPendingReplacement
+              (.finishPostStep (.millOpponentsOnly rem n cause))
+          return g
+      return g
 
 /-- Finish the post-move CR 610.3 link step of `exileUntilSourceLeaves` once
 `g.move` to `.exile` completes. -/
@@ -235,8 +230,7 @@ def finishExileUntilSourceLeaves (g : Game) (sourceId : Option ObjectId)
 /-- Exile `o` until `source` leaves the battlefield, linking the new exile id
 and storing the exiling one-shot `EventCause` for the return (CR 610.3). -/
 def exileUntilSourceLeaves (g : Game) (sourceId : Option ObjectId) (o : GameObject)
-    (cause : Option EventCause := none)
-    (deferPlayFromExileLogs : Bool := false) : Game :=
+    (cause : Option EventCause := none) : Game :=
   let fallbackCtrl :=
     (sourceId.bind g.findObject?).bind (fun src => (g.controllerOf src).orElse (fun _ => some src.owner))
   let (g, linkCause) :=
@@ -244,7 +238,6 @@ def exileUntilSourceLeaves (g : Game) (sourceId : Option ObjectId) (o : GameObje
     | some c => (g, c)
     | none => g.allocDelayedCause fallbackCtrl sourceId
   let (g, _) := g.move o.id .exile none (cause := some linkCause)
-    (deferPlayFromExileLogs := deferPlayFromExileLogs)
   if g.sbaPaused then
     g.chainPendingReplacement (.finishPostStep (.finishExileUntilSourceLeaves sourceId o.id))
   else
@@ -258,19 +251,10 @@ def returnLinkedExileLoop (g : Game) (remainingIds : Array ObjectId)
     (cause : Option EventCause := none)
     (enteredFromIds : Array ObjectId := #[])
     (preBattlefield : Option (Array GameObject) := none)
-    (pendingLog : Option (ObjectId × Zone) := none)
-    (fromEventIdx? : Option Nat := none) : Game := Id.run do
-  let deferPfe := remainingIds.size > 1 || fromEventIdx?.isSome
-  let loopFromIdx := fromEventIdx?.getD g.events.size
+    (pendingLog : Option (ObjectId × Zone) := none) : Game := Id.run do
   if g.sbaPaused then
     return g.chainPendingReplacement
-      (.returnLinkedExileLoop remainingIds cause enteredFromIds preBattlefield pendingLog
-        (if deferPfe then some loopFromIdx else none))
-  let preLoopStart := g
-  let mkPreLoop : Unit → Game := fun _ =>
-    match fromEventIdx? with
-    | some idx => g.mkHistoricalGameAt idx
-    | none => preLoopStart
+      (.returnLinkedExileLoop remainingIds cause enteredFromIds preBattlefield pendingLog)
   let preBf := preBattlefield.getD g.battlefield
   let mut g := g
   if let some (fromId, dest) := pendingLog then
@@ -289,39 +273,34 @@ def returnLinkedExileLoop (g : Game) (remainingIds : Array ObjectId)
         let owner := o.owner
         match o.returnToZone with
         | some (.hand p) =>
-          let (g', _) := g.move id (.hand p) none (cause := cause) (deferPlayFromExileLogs := deferPfe)
+          let (g', _) := g.move id (.hand p) none (cause := cause)
           if g'.sbaPaused then
             let rem := remainingIds.extract (i + 1) remainingIds.size
             return g'.chainPendingReplacement
-              (.returnLinkedExileLoop rem cause entered (some preBf) (some (id, .hand p))
-                (if deferPfe then some loopFromIdx else none))
+              (.returnLinkedExileLoop rem cause entered (some preBf) (some (id, .hand p)))
           if let some moved := g'.followMovedToZone? id (· == .hand p) then
             g := g'.logMsg s!"{g'.name moved} returns to {(g'.player p).name}'s hand"
           else
             g := g'
         | some (.graveyard p) =>
-          let (g', _) := g.move id (.graveyard p) none (cause := cause) (deferPlayFromExileLogs := deferPfe)
+          let (g', _) := g.move id (.graveyard p) none (cause := cause)
           if g'.sbaPaused then
             let rem := remainingIds.extract (i + 1) remainingIds.size
             return g'.chainPendingReplacement
-              (.returnLinkedExileLoop rem cause entered (some preBf) (some (id, .graveyard p))
-                (if deferPfe then some loopFromIdx else none))
+              (.returnLinkedExileLoop rem cause entered (some preBf) (some (id, .graveyard p)))
           if let some moved := g'.followMovedToZone? id (· == .graveyard p) then
             g := g'.logMsg s!"{g'.name moved} returns to {(g'.player p).name}'s graveyard"
           else
             g := g'
         | _ =>
           let (g', _) := g.move id .battlefield (some owner)
-            (preBattlefield := some preBf) (cause := cause) (deferPlayFromExileLogs := deferPfe)
+            (preBattlefield := some preBf) (cause := cause)
           g := g'
           entered := entered.push id
           if g.sbaPaused then
             let rem := remainingIds.extract (i + 1) remainingIds.size
             return g.chainPendingReplacement
-              (.returnLinkedExileLoop rem cause entered (some preBf) none
-                (if deferPfe then some loopFromIdx else none))
-  if deferPfe then
-    g := emitExpiredPlayFromExileLogsLazy mkPreLoop g loopFromIdx
+              (.returnLinkedExileLoop rem cause entered (some preBf) none)
   for j in [0:entered.size] do
     let fromId := entered[j]!
     if let some enteredObj := g.followMovedToZone? fromId (· == .battlefield) then
@@ -335,7 +314,7 @@ def returnLinkedExileLoop (g : Game) (remainingIds : Array ObjectId)
         let remEntered := entered.extract (j + 1) entered.size
         if !remEntered.isEmpty then
           g := g.chainPendingReplacement
-            (.returnLinkedExileLoop #[] cause remEntered (some preBf) none none)
+            (.returnLinkedExileLoop #[] cause remEntered (some preBf) none)
         return g
   return g
 
@@ -415,8 +394,7 @@ def logLookAtTop (g : Game) (p : PlayerId) (n : Nat)
 /-- Pause-safe loop for `exileTopPlayThisTurn` / `exileTopForPlay`. -/
 def exileTopForPlayLoop (g : Game) (fromPlayer caster : PlayerId)
     (remaining : Nat) (mayCastStyle : Bool) (cause? : Option EventCause)
-    (pendingFromId : Option ObjectId := none)
-    (fromEventIdx? : Option Nat := none) : Game := Id.run do
+    (pendingFromId : Option ObjectId := none) : Game := Id.run do
   let fmtMsg (g : Game) (ownerName cardName : String) : String :=
     if mayCastStyle then
       s!"{ownerName} exiles {cardName}; {(g.player caster).name} may cast it"
@@ -424,8 +402,7 @@ def exileTopForPlayLoop (g : Game) (fromPlayer caster : PlayerId)
       s!"{ownerName} exiles {cardName} and may play it this turn"
   if let .chooseReplacement .. := g.pending then
     return g.chainPendingReplacement
-      (.finishPostStep (.exileTopForPlayLoop fromPlayer caster remaining mayCastStyle cause? pendingFromId fromEventIdx?))
-  let loopFromIdx := fromEventIdx?.getD g.events.size
+      (.finishPostStep (.exileTopForPlayLoop fromPlayer caster remaining mayCastStyle cause? pendingFromId))
   let mut g := g
   if let some fid := pendingFromId then
     if let some moved := g.followMovedToZone? fid (· == .exile) then
@@ -433,27 +410,27 @@ def exileTopForPlayLoop (g : Game) (fromPlayer caster : PlayerId)
         g := g.createEffect (.playPermission moved.id { player := caster, landsAllowed := !mayCastStyle }) (cause := cause?)
       g := g.logMsg (fmtMsg g (g.player fromPlayer).name (g.name moved))
   if !g.stillInGame fromPlayer || !g.stillInGame caster then
-    return emitExpiredPlayFromExileLogsLazy (fun _ => g.mkHistoricalGameAt loopFromIdx) g loopFromIdx
+    return g
   for i in [0:remaining] do
     if !g.stillInGame fromPlayer || !g.stillInGame caster then
-      return emitExpiredPlayFromExileLogsLazy (fun _ => g.mkHistoricalGameAt loopFromIdx) g loopFromIdx
+      return g
     let pl := g.player fromPlayer
     if pl.library.isEmpty then
       g := g.logMsg s!"{pl.name} has no cards in their library to exile"
     else
       let top := pl.library.back!
       let cardName := g.name (g.object! top)
-      let (g', _) := g.move top .exile none (cause := cause?) (deferPlayFromExileLogs := true)
+      let (g', _) := g.move top .exile none (cause := cause?)
       g := g'
       if let .chooseReplacement .. := g.pending then
         let rem := remaining - (i + 1)
         return g.chainPendingReplacement
-          (.finishPostStep (.exileTopForPlayLoop fromPlayer caster rem mayCastStyle cause? (some top) (some loopFromIdx)))
+          (.finishPostStep (.exileTopForPlayLoop fromPlayer caster rem mayCastStyle cause? (some top)))
       if let some moved := g.followMovedToZone? top (· == .exile) then
         if g.stillInGame caster then
           g := g.createEffect (.playPermission moved.id { player := caster, landsAllowed := !mayCastStyle }) (cause := cause?)
         g := g.logMsg (fmtMsg g pl.name cardName)
-  return emitExpiredPlayFromExileLogsLazy (fun _ => g.mkHistoricalGameAt loopFromIdx) g loopFromIdx
+  return g
 
 /-- Exile the top `n` cards of `fromPlayer`'s library. `caster` may play
 them this turn. `logAfter ownerName cardName` is the per-card message. -/
@@ -655,25 +632,20 @@ def finishEnteringAttackCard (g : Game) (newId : ObjectId)
 cards that entered the battlefield simultaneously in `commitEnteringAttackItems`. -/
 partial def finishEnteringAttackCards (g : Game)
     (postEntries : Array (ObjectId × PlayerId × String × List EnterMod × EnteringAttackLog))
-    (cause : Option EventCause := none)
-    (fromEventIdx? : Option Nat := none) : Game :=
-  let g :=
-    match fromEventIdx? with
-    | some idx => emitExpiredPlayFromExileLogsLazy (fun _ => g.mkHistoricalGameAt idx) g idx
-    | none => g
+    (cause : Option EventCause := none) : Game :=
   match postEntries[0]? with
   | none => g
   | some (fromId, effectController, cardName, mods, logKind) =>
     let rest := postEntries.extract 1 postEntries.size
     match g.followMovedToZone? fromId (· == .battlefield) with
-    | none => g.finishEnteringAttackCards rest cause none
+    | none => g.finishEnteringAttackCards rest cause
     | some enteredObj =>
       let g := g.finishEnteringAttackCard enteredObj.id effectController cardName mods logKind (cause := cause)
       if rest.isEmpty then g
       else if g.pending != .none then
-        g.chainPendingReplacement (.finishEnteringAttackCards rest cause none)
+        g.chainPendingReplacement (.finishEnteringAttackCards rest cause)
       else
-        g.finishEnteringAttackCards rest cause none
+        g.finishEnteringAttackCards rest cause
 
 /-- Create the tokens or put the cards in `chosen` onto the battlefield with
 their chosen `AttackTarget`s in a single batch, moving all cards onto
@@ -684,8 +656,7 @@ def commitEnteringAttackItems (g : Game)
     (cause : Option EventCause := none)
     (resetRecent : Bool := true)
     (postEntries : Array (ObjectId × PlayerId × String × List EnterMod × EnteringAttackLog) := #[])
-    (preBattlefield : Option (Array GameObject) := none)
-    (fromEventIdx? : Option Nat := none) : Game :=
+    (preBattlefield : Option (Array GameObject) := none) : Game :=
   let hasTokens := chosen.any (fun | (.token .., _) => true | _ => false)
   if hasTokens then
     match chosen[0]? with
@@ -760,8 +731,6 @@ def commitEnteringAttackItems (g : Game)
   else
     let outerCont? := g.pendingReplacement
     let g := if outerCont?.isSome then g.change (.pendingReplacement none) else g
-    let deferPfe := chosen.size > 1 || fromEventIdx?.isSome
-    let loopFromIdx := fromEventIdx?.getD g.events.size
     let g :=
       g.withBatch cause fun g => Id.run do
         let preBf := preBattlefield.getD g.battlefield
@@ -780,20 +749,18 @@ def commitEnteringAttackItems (g : Game)
                 (enterMods := mods.toArray)
                 (preBattlefield := some preBf)
                 (cause := cause)
-                (deferPlayFromExileLogs := deferPfe)
               g := g'
               entries := entries.push (o.id, effectController, g.name o, mods, logKind)
               if let .chooseReplacement .. := g.pending then
                 let rem := chosen.extract (i + 1) chosen.size
                 if !rem.isEmpty then
                   g := g.chainPendingReplacement
-                    (.commitEnteringAttackItems rem cause false entries (some preBf)
-                      (if deferPfe then some loopFromIdx else none))
+                    (.commitEnteringAttackItems rem cause false entries (some preBf))
                 else
                   g := g.chainPendingReplacement
-                    (.finishEnteringAttackCards entries cause (if deferPfe then some loopFromIdx else none))
+                    (.finishEnteringAttackCards entries cause)
                 return g
-        return g.finishEnteringAttackCards entries cause (if deferPfe then some loopFromIdx else none)
+        return g.finishEnteringAttackCards entries cause
     let g :=
       match outerCont? with
       | some outer => g.chainPendingReplacement outer

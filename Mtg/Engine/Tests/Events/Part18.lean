@@ -501,14 +501,12 @@ section Phase52Item2EventAlignment
     g := g.createEffect (.layered (.objects #[summId]) (.control p0) .untilEndOfTurn) (cause := some testCause)
     g := g.createEffect (.permission (some p2) (.playFromExile exId { player := p2 }) .untilEndOfTurn) (cause := some testCause)
     g := mustApply g p3 .concede
-    let pre := g
-    let fromIdx := pre.events.size
-    g := g.expireMatching (fun | .permission _ (.playFromExile ..) _ => true | _ => false) (cause := some testCause)
     g := g.changes #[
       .pushContinuationFrame {},
       .pendingReplacement (some (.endControlExileLoop #[(summId, s!"{nullSummonerDef.name} is exiled (CR 800.4c)", some p0)] (some testCause) none #[])),
       .pending (.chooseReplacement p0 #[]) ]
-    return emitExpiredPlayFromExileLogs pre g fromIdx
+    g := g.expireMatching (fun | .permission _ (.playFromExile ..) _ => true | _ => false) (cause := some testCause)
+    return g
   let prePauseLog := gPauseEx0.log.size
   let gPauseExResumed :=
     match gPauseEx0.pendingReplacement with

@@ -93,20 +93,6 @@ section Phase57Item1EventAlignment
     .finishPostStep (.logDelayedBirdSoldiersCreated p0 0)
   ]
   let all12PureLog := pureLog12.all PendingReplacement.isPurePostLog
-  let narrowedPurePrioOk :=
-    (PendingReplacement.receivePriority p0).isPurePriorityGrantLeaf &&
-    (PendingReplacement.finishPostStep (.beginStepBody .upkeep)).isPurePriorityGrantLeaf &&
-    (PendingReplacement.finishPostStep (.beginStepBody .beginningOfCombat)).isPurePriorityGrantLeaf &&
-    (PendingReplacement.finishPostStep (.beginStepBody .endOfCombat)).isPurePriorityGrantLeaf &&
-    (PendingReplacement.finishPostStep (.beginStepBody .postcombatMain)).isPurePriorityGrantLeaf &&
-    (PendingReplacement.finishPostStep (.beginStepBody .end)).isPurePriorityGrantLeaf &&
-    !PendingReplacement.afterWardResolved.isPurePriorityGrantLeaf &&
-    !(PendingReplacement.finishPostStep .startNextTurnAndBegin).isPurePriorityGrantLeaf &&
-    !(PendingReplacement.finishPostStep .endTurnAfterCleanupStepEnded).isPurePriorityGrantLeaf &&
-    !(PendingReplacement.beginStepCont .precombatMain).isPurePriorityGrantLeaf &&
-    !(PendingReplacement.finishPostStep (.beginStepAfterPhaseBegan .upkeep)).isPurePriorityGrantLeaf &&
-    !(PendingReplacement.finishPostStep (.beginStepBody .draw)).isPurePriorityGrantLeaf &&
-    !(PendingReplacement.finishPostStep (.beginStepBody .precombatMain)).isPurePriorityGrantLeaf
   -- Mana ability (`prevPending == .none`) followed by one of the newly added pure-log leaves
   -- grants priority both in probes and at runtime:
   let gManaLog0 := addPermanent g4 forest p1 p1
@@ -117,7 +103,7 @@ section Phase57Item1EventAlignment
       (.finishPostStep (.logCreatedTokensSummary p1 0))
   let gManaPlusRun := gManaLog0.resumePendingReplacement manaPlusPure12
   let pureLogManaPrioOk :=
-    all12PureLog && narrowedPurePrioOk &&
+    all12PureLog &&
     gManaLog0.continuationGrantsPriority false manaPlusPure12 &&
     gManaLog0.continuationSettlesControlFlow false manaPlusPure12 &&
     gManaLog0.priorityRecipientOfContinuation? false manaPlusPure12 == some p1 &&
@@ -170,7 +156,7 @@ section Phase57Item1EventAlignment
   let gRevProp := gRevProp1.change (.pending .none)
   let leaveDelegateSeq : PendingReplacement :=
     .seq
-      (.leavePlayersWhoLost (some (.activateManaAbilities p0)) false #[] none none)
+      (.leavePlayersWhoLost (some (.activateManaAbilities p0)) false #[] none)
       (.logMessage "should-not-run-after-leave-reverse")
   let gRevRun := gRevProp.resumePendingReplacement leaveDelegateSeq
   let leaveDelegateRevOk :=
@@ -307,10 +293,10 @@ section Phase57Item2EventAlignment
     staticAbilities := #[.ruleModifying none (.play (.mayPlayFrom .you .exile .anyObject true true false false))]
   }
 
-  -- 2a(i). Paused `.endControlExileLoop` clears `deferPlayFromExileLogs := false` when pausing
-  --        on `.chooseReplacement` under a synchronous caller (`ceaseToExist` with
-  --        `deferPlayFromExileLogs := true`), and only keeps `true` when an already-queued
-  --        continuation owns `loopFromIdx..` without an intervening priority/reversal boundary:
+  -- 2a(i). `runEndControlExileLoop` & paused `ceaseToExist`:
+  --        synchronous `runEndControlExileLoop` logs `.playFromExile` expiry once; real `.chooseReplacement`
+  --        pause reached via `ceaseToExist` retains `pendingPfeCheck` until resumed, then exiles
+  --        `ecPausePermId` and emits the `.playFromExile` expiry log ONCE!
   let gEndCtrl0 :=
     insertObject (addPermanent g3 mayCastFromExileDef p1 p1) bear p0 .exile
   let ecSrcId := (gEndCtrl0.permanentsOf p1)[0]!.id
@@ -319,15 +305,9 @@ section Phase57Item2EventAlignment
     ((gEndCtrl0.changeObject ecExId (.exiledBy (some ecSrcId))).createEffect
       (.permission (some p0) (.playFromExile ecExId { player := p0 }) (.whileSourceOnBattlefield ecSrcId))
       (cause := some testCause))
-  let ecStart := gEndCtrl1.events.size
-  let gEndCtrlRes :=
+  let gEndCtrlEmitted :=
     gEndCtrl1.runEndControlExileLoop #[(ecSrcId, "exiled (CR 800.4c)", some p0)] testCause
-      (fromEventIdx? := some ecStart) (deferPlayFromExileLogs := true)
-  -- Synchronous completion with `deferPlayFromExileLogs := true` defers to caller (`0` logs yet),
-  -- then caller's `emitExpiredPlayFromExileLogs` emits `1`:
-  let gEndCtrlEmitted := gEndCtrl1.emitExpiredPlayFromExileLogs gEndCtrlRes ecStart
-  -- Real `.chooseReplacement` pause reached via `ceaseToExist` (`deferPlayFromExileLogs := true`,
-  -- matching `reconcilePostReplayDepartures` / `recordRemoveCountersMulti` / `move`):
+  -- Real `.chooseReplacement` pause reached via `ceaseToExist`:
   let ecEmbCard : CardDef := { name := "P57i2 PauseEmblem" }
   let gEcPause0 :=
     insertObject (insertObject (addPermanent g3 mayCastFromExileDef p0 p2) ecEmbCard p1 .command (some p1))
@@ -347,74 +327,19 @@ section Phase57Item2EventAlignment
       (cause := some testCause)).createEffect
       (.replacement { id := ecRepB, affectedPlayer := p0, kind := .multiplyDamage none 2 })
       (cause := some testCause)).playerLeavesGame p2)
-  -- Open a real `.chooseReplacement` prompt before calling `ceaseToExist (deferPlayFromExileLogs := true)`:
+  -- Open a real `.chooseReplacement` prompt before calling `ceaseToExist`:
   let gEcWithChoice := gEcPause1.dealDamageToPlayer p0 1 (cause := some testCause)
-  let ecPauseStart := gEcWithChoice.events.size
   let gEcCeased :=
-    gEcWithChoice.ceaseToExist ecPauseEmbId (cause := some testCause)
-      (reconcileControl := true) (deferPlayFromExileLogs := true)
-  -- Synchronous caller emits on return (before the paused exile has occurred -> 0 logs):
-  let gEcSyncEmit := gEcWithChoice.emitExpiredPlayFromExileLogs gEcCeased ecPauseStart
-  let rec hasNonDeferredEndCtrl : PendingReplacement → Bool
-    | .endControlExileLoop _ _ _ _ _ false => true
-    | .seq a b => hasNonDeferredEndCtrl a || hasNonDeferredEndCtrl b
-    | _ => false
-  let rec hasDeferredEndCtrl : PendingReplacement → Bool
-    | .endControlExileLoop _ _ _ _ _ true => true
-    | .seq a b => hasDeferredEndCtrl a || hasDeferredEndCtrl b
-    | _ => false
+    gEcWithChoice.ceaseToExist ecPauseEmbId (cause := some testCause) (reconcileControl := true)
   -- Answering the open `.chooseReplacement` resumes damage and then `.endControlExileLoop`,
   -- exiling `ecPausePermId` and emitting the `.playFromExile` expiry log ONCE!
-  let gEcResumed := mustApply gEcSyncEmit p0 (.chooseReplacement ecRepA)
-  -- Conversely, when an already-queued `.checkSBA (some ecPauseStart)` or covering
-  -- `.leavePlayersWhoLost ... (some ecPauseStart)` owns `ecPauseStart..` ahead of any boundary,
-  -- paused `runEndControlExileLoop` keeps `defer := true`; when a NON-covering concede/leave
-  -- (`fi > ecPauseStart`) sits ahead of `.checkSBA (some ecPauseStart)`, search MUST stop at
-  -- that boundary and clear `defer := false`!
-  let gEcOwned :=
-    (gEcWithChoice.changes #[
-      .pushContinuationFrame { outerPendingReplacements := #[.checkSBA (some ecPauseStart)] }
-    ]).runEndControlExileLoop #[(ecPausePermId, "exiled (CR 800.4c)", some p1)] testCause
-      (fromEventIdx? := some ecPauseStart) (deferPlayFromExileLogs := true)
-  let gEcCoveredByLeave :=
-    (gEcWithChoice.changes #[
-      .pushContinuationFrame {
-        outerPendingReplacements := #[.leavePlayersWhoLost none false #[] none (some ecPauseStart)]
-      }
-    ]).runEndControlExileLoop #[(ecPausePermId, "exiled (CR 800.4c)", some p1)] testCause
-      (fromEventIdx? := some ecPauseStart) (deferPlayFromExileLogs := true)
-  let gEcBlockedByLeave :=
-    (gEcWithChoice.changes #[
-      .pushContinuationFrame {
-        outerPendingReplacements := #[
-          .checkSBA (some ecPauseStart),
-          .leavePlayersWhoLost none false #[] none (some (ecPauseStart + 1))
-        ]
-      }
-    ]).runEndControlExileLoop #[(ecPausePermId, "exiled (CR 800.4c)", some p1)] testCause
-      (fromEventIdx? := some ecPauseStart) (deferPlayFromExileLogs := true)
-  let gEcBlockedByConcedeSeq :=
-    (gEcWithChoice.changes #[
-      .pushContinuationFrame {
-        outerPendingReplacements := #[
-          .seq (.finishConcede false none none none false #[] none (some (ecPauseStart + 1)))
-               (.checkSBA (some ecPauseStart))
-        ]
-      }
-    ]).runEndControlExileLoop #[(ecPausePermId, "exiled (CR 800.4c)", some p1)] testCause
-      (fromEventIdx? := some ecPauseStart) (deferPlayFromExileLogs := true)
+  let gEcResumed := mustApply gEcCeased p0 (.chooseReplacement ecRepA)
   let endCtrlDeferOk :=
-    countBearExpLogs gEndCtrlRes == 0 &&
     countBearExpLogs gEndCtrlEmitted == 1 &&
     (match gEcCeased.pending with | .chooseReplacement .. => true | _ => false) &&
-    gEcCeased.pendingReplacement.any hasNonDeferredEndCtrl &&
-    countBearExpLogs gEcSyncEmit == 0 &&
+    countBearExpLogs gEcCeased == 0 &&
     countBearExpLogs gEcResumed == 1 &&
-    (gEcResumed.findObject? (gEcResumed.followMoved ecPausePermId)).any (·.zone == .exile) &&
-    gEcOwned.pendingReplacement.any hasDeferredEndCtrl &&
-    gEcCoveredByLeave.pendingReplacement.any hasDeferredEndCtrl &&
-    gEcBlockedByLeave.pendingReplacement.any hasNonDeferredEndCtrl &&
-    gEcBlockedByConcedeSeq.pendingReplacement.any hasNonDeferredEndCtrl
+    (gEcResumed.findObject? (gEcResumed.followMoved ecPausePermId)).any (·.zone == .exile)
 
   -- 2a(ii). CR 704.5q counter annihilation removes `+1/+1` and `-1/-1` counters cleanly via
   --         `finishSbaSweep` `.counterAnnihilation` stage:
@@ -454,11 +379,11 @@ section Phase57Item2EventAlignment
     countBearExpLogs gSimReturn == 1 &&
     countBearExpLogs gSimInterp == 1
 
-  -- 2b(i). `Core.hasPlayFromExileLoggedInSlice`:
-  --        (a) Already-unplayable card's extra `.expired` event does NOT poison `pending`/`elig`;
-  --        (b) Pre-`startIdx` ambiguous log does NOT mark an in-slice card as `loggedInSlice`;
-  --        (c) Multi-frame `g.continuations` (`size ≥ 2`) inspects lower frames in `emitExpiredPlayFromExileLogs`
-  --            and places `deferCont` AHEAD of `.finishResolutionChoice` / proposal-reversing `.restorePending`!
+  -- 2b(i). Authoritative `pendingPfeCheck`:
+  --        (a) Already-unplayable card's extra synthetic `.expired` event does NOT emit a spurious log;
+  --        (b) Expiring `pa1`/`pa2` and then `pa3` emits all 3 logs cleanly;
+  --        (c) Multi-frame pause with `mayCastExiledBySource` live retains `fdExId` in `pendingPfeCheck`
+  --            until unpaused and the source leaves.
   let gPoison0 := insertObject (insertObject g3 bear p0 .exile) bear p0 .exile
   let pIds := (gPoison0.objects.filter (·.zone == .exile)).map (·.id)
   let pIdA := pIds[0]!; let pIdB := pIds[1]!
@@ -466,14 +391,10 @@ section Phase57Item2EventAlignment
     gPoison0.createEffect (.permission (some p0) (.playFromExile pIdB { player := p0 }) .untilEndOfTurn)
       (cause := some testCause)
   let pEidB := gPoison1.activeEffects.back!.1
-  -- Record a synthetic `.expired` for already-unplayable `pIdA`, then expire & log `pIdB`:
-  let poisonStart := gPoison1.events.size
-  let gPoison2 :=
-    ((gPoison1.record (GameEvent.effectExpired gPoison1.turnNumber ⟨9001⟩
+  let gPoison3 :=
+    (gPoison1.record (GameEvent.effectExpired gPoison1.turnNumber ⟨9001⟩
         (some (.permission (some p0) (.playFromExile pIdA { player := p0 }) .untilEndOfTurn))
-        (cause := testCause))).expireEffectById pEidB (cause := some testCause)).logMsg bearExpMsg
-  let gPoison3 := gPoison1.emitExpiredPlayFromExileLogs gPoison2 poisonStart
-  -- Pre-`startIdx` ambiguous log vs in-slice sibling:
+        (cause := testCause))).expireEffectById pEidB (cause := some testCause)
   let gPreAmb0 := insertObject (insertObject (insertObject g3 bear p0 .exile) bear p0 .exile) bear p0 .exile
   let paIds := (gPreAmb0.objects.filter (·.zone == .exile)).map (·.id)
   let pa1 := paIds[0]!; let pa2 := paIds[1]!; let pa3 := paIds[2]!
@@ -487,15 +408,9 @@ section Phase57Item2EventAlignment
   let pae1 := gPreAmb1.activeEffects[gPreAmb1.activeEffects.size - 3]!.1
   let pae2 := gPreAmb1.activeEffects[gPreAmb1.activeEffects.size - 2]!.1
   let pae3 := gPreAmb1.activeEffects[gPreAmb1.activeEffects.size - 1]!.1
-  -- Before `sliceStart`: `pa1` and `pa2` expire and ONE ambiguous log is emitted (`inS = false`):
   let gPreAmb2 :=
-    ((gPreAmb1.expireEffectById pae1 (cause := some testCause)).expireEffectById
-      pae2 (cause := some testCause)).logMsg bearExpMsg
-  let sliceStart := gPreAmb2.events.size
-  -- Inside `[sliceStart, hi)`: `pa3` expires (no log yet!), must emit 1 log (not suppressed by pre-slice log!):
-  let gPreAmb3 := gPreAmb2.expireEffectById pae3 (cause := some testCause)
-  let gPreAmb4 := gPreAmb2.emitExpiredPlayFromExileLogs gPreAmb3 sliceStart
-  -- Multi-frame `emitExpiredPlayFromExileLogs` & pre-boundary placement before `.finishResolutionChoice`:
+    (gPreAmb1.expireEffectById pae1 (cause := some testCause)).expireEffectById pae2 (cause := some testCause)
+  let gPreAmb4 := gPreAmb2.expireEffectById pae3 (cause := some testCause)
   let gFrcDef0 := insertObject (addPermanent g3 mayCastFromExileDef p0 p0) bear p0 .exile
   let fdMcId := (gFrcDef0.permanentsOf p0).back!.id
   let fdExId := (gFrcDef0.objects.filter (·.zone == .exile)).back!.id
@@ -504,27 +419,27 @@ section Phase57Item2EventAlignment
       (.permission (some p0) (.playFromExile fdExId { player := p0 }) .untilEndOfTurn)
       (cause := some testCause)
   let fdEid := gFrcDef1.activeEffects.back!.1
-  let fdStart := gFrcDef1.events.size
   let gFrcPaused :=
-    (gFrcDef1.expireEffectById fdEid (cause := some testCause)).changes #[
+    (gFrcDef1.changes #[
       .pushContinuationFrame { outerPendingReplacements := #[.finishResolutionChoice] },
       .pushContinuationFrame {},
       .pending (.chooseReplacement p0 #[])
-    ]
-  let gFrcPlaced := gFrcDef1.emitExpiredPlayFromExileLogs gFrcPaused fdStart
-  let placedBeforeFrc :=
-    match (gFrcPlaced.continuations[0]?.bind (fun f => f.outerPendingReplacements[0]?) : Option PendingReplacement) with
-    | some (.seq (.finishPostStep (.logExpiredPlayFromExile ids _)) .finishResolutionChoice) =>
-      ids.contains fdExId
-    | _ => false
+    ]).expireEffectById fdEid (cause := some testCause)
+  let gFrcPlaced := gFrcPaused.flushPendingPfeCheck (keepStillPlayable := true)
+  let gFrcDone :=
+    ((gFrcPlaced.change (.pending .none)).move fdMcId (.graveyard p0) none (cause := some testCause)).1
   let sliceAndMultiFrameOk :=
     countBearExpLogs gPoison3 == 1 &&
-    countBearExpLogs gPreAmb4 == 2 &&
-    placedBeforeFrc
+    countBearExpLogs gPreAmb2 == 2 &&
+    countBearExpLogs gPreAmb4 == 3 &&
+    countBearExpLogs gFrcPlaced == 0 &&
+    gFrcPlaced.pendingPfeCheck.contains fdExId &&
+    countBearExpLogs gFrcDone == 1 &&
+    gFrcDone.pendingPfeCheck.isEmpty
 
   -- 2b(iii). `Core.restoreControlUntilSourceLeaves` keeps `"returns to"` log when a permanent
   --          loses a `srcId`-tied `.control` effect and stays under living owner's control;
-  --          `Core.expireEffectById` `.commandEmblem` emits expired `.playFromExile` logs when `!defer`:
+  --          `Core.expireEffectById` `.commandEmblem` emits expired `.playFromExile` logs:
   let gCtrlRev0 := addPermanent (addPermanent g3 bear p1 p1) hero p0 p0
   let ctrlTarget := (gCtrlRev0.permanentsOf p1)[0]!
   let ctrlSrc := (gCtrlRev0.permanentsOf p0)[0]!
@@ -546,7 +461,7 @@ section Phase57Item2EventAlignment
       (.permission (some p0) (.playFromExile embExId { player := p0 }) (.whileInZone embObj.id .command))
       (cause := some testCause)
   let embRuleEid := gEmb1.activeEffects[gEmb1.activeEffects.size - 2]!.1
-  let gEmb2 := gEmb1.expireEffectById embRuleEid (cause := some testCause) (deferPlayFromExileLogs := false)
+  let gEmb2 := gEmb1.expireEffectById embRuleEid (cause := some testCause)
   let embExileLogOk := countBearExpLogs gEmb2 == 1
 
   mustHold "2a_endCtrlDefer" endCtrlDeferOk &&

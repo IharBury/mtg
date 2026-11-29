@@ -304,8 +304,7 @@ partial def move (g : Game) (id : ObjectId) (dest : Zone)
     (cause : Option EventCause := none)
     (suppressInteractive : Bool := false)
     (lkiController? : Option PlayerId := none)
-    (skipUnattachIds : Array ObjectId := #[])
-    (deferPlayFromExileLogs : Bool := false) : Game × ObjectId :=
+    (skipUnattachIds : Array ObjectId := #[]) : Game × ObjectId :=
   let quietMove :=
     suppressInteractive || g.openBatchSuppressInteractive || g.over || g.suppressInteractiveReplay
   if !quietMove && g.sbaPaused then
@@ -323,7 +322,7 @@ partial def move (g : Game) (id : ObjectId) (dest : Zone)
         isAttacking resolvedAttackTarget nightBack returnedAsArtifact onlyFoodArtifact
         extraEntersWith libraryPosition fromStackTime applyHope preBattlefield
         isCopy overridePrinted adventurerCard summoningSick attachedTo enterMods cause
-        lkiController? skipUnattachIds deferPlayFromExileLogs),
+        lkiController? skipUnattachIds),
      id)
   else
   match g.findObject? id with
@@ -503,7 +502,7 @@ partial def move (g : Game) (id : ObjectId) (dest : Zone)
             isAttacking resolvedAttackTarget nightBack returnedAsArtifact onlyFoodArtifact
             extraEntersWith libraryPosition fromStackTime applyHope preBattlefield
             isCopy overridePrinted adventurerCard summoningSick attachedTo enterMods cause
-            lkiController? skipUnattachIds deferPlayFromExileLogs),
+            lkiController? skipUnattachIds),
          (id, none, false))
       | none =>
       if preCheckStayInstantSorceryDfc then
@@ -671,10 +670,18 @@ partial def move (g : Game) (id : ObjectId) (dest : Zone)
       let g : Game :=
         match (if dest == .battlefield then resolvedAttackTarget else none) with
         | some tgt =>
-          g.record (GameEvent.becameAttacking g.turnNumber (g.snapshot (g.object! newId)) tgt
+          let curObj := g.object! newId
+          let curCtrl := g.controllerOf curObj
+          let alone := !g.battlefield.any (fun x =>
+            x.id != curObj.id && x.status.attacking && g.controllerOf x == curCtrl)
+          let atkSnap :=
+            { (g.snapshot curObj) with
+              attacking := true
+              attackingTarget := some tgt
+              attackingAlone := alone }
+          g.record (GameEvent.becameAttacking g.turnNumber atkSnap tgt
             (cause := baseHappenedCause))
         | none => g
-      let moveExpFromIdx := g.events.size
       let g := g.expireLeavingObjectEffectsWithLogs old (preState? := some preMove)
         (skipLogIds := effSkipIds) (includeWhileSource := old.zone == .battlefield)
       let g :=
@@ -774,10 +781,6 @@ partial def move (g : Game) (id : ObjectId) (dest : Zone)
           g.logMsg s!"{g.nameWithToken (g.object! newId)} enters with {weaverBonus} additional +1/+1 counter(s)"
         else g
       let g := reconcileControlAfterTransitionFwd preMove g (cause := some baseHappenedCause)
-        (deferPlayFromExileLogs := true) (fromEventIdx? := some moveExpFromIdx)
-      let g :=
-        if deferPlayFromExileLogs then g
-        else emitExpiredPlayFromExileLogs preMove g moveExpFromIdx
       (g, (newId, headSource, true))
   if !didMove then (g, newId)
   else
@@ -834,20 +837,13 @@ partial def runLinkedExileBatch (g : Game) (ids : Array ObjectId)
     (preBattlefield : Option (Array GameObject) := none)
     (pendingLog : Option (ObjectId × Zone) := none)
     (enteredFromIds : Array ObjectId := #[])
-    (suppressInteractive : Bool := false)
-    (fromEventIdx? : Option Nat := none) : Game :=
+    (suppressInteractive : Bool := false) : Game :=
   let quiet := suppressInteractive || g.openBatchSuppressInteractive || g.over || g.suppressInteractiveReplay
-  if ids.isEmpty && pendingLog.isNone && enteredFromIds.isEmpty && fromEventIdx?.isNone then g
+  if ids.isEmpty && pendingLog.isNone && enteredFromIds.isEmpty then g
   else if !quiet && (match g.pending with | .chooseReplacement .. | .chooseLegend .. => true | _ => false) then
-    g.chainPendingReplacement (.finishLinkedExileMove ids preBattlefield pendingLog enteredFromIds fromEventIdx?)
+    g.chainPendingReplacement (.finishLinkedExileMove ids preBattlefield pendingLog enteredFromIds)
   else Id.run do
     let preBf := preBattlefield.getD g.battlefield
-    let loopFromIdx := fromEventIdx?.getD g.events.size
-    let preLoopStart := g
-    let mkPreLoop : Unit → Game := fun _ =>
-      match fromEventIdx? with
-      | some idx => g.mkHistoricalGameAt idx
-      | none => preLoopStart
     let mut g := g
     let mut entered := enteredFromIds
     if let some (fromId, dest) := pendingLog then
@@ -866,7 +862,6 @@ partial def runLinkedExileBatch (g : Game) (ids : Array ObjectId)
                 (g.logMsg s!"{name} remains in its current zone (CR 800.4a)", none)
               else
                 let (g', _) := g.move o.id (.hand p) none (cause := linkCause)
-                  (deferPlayFromExileLogs := true)
                 let movedDest? :=
                   if (g'.followMovedToZone? o.id (· == .hand p)).isSome ||
                       (match g'.pending with | .chooseReplacement .. => true | _ => false) then
@@ -878,7 +873,6 @@ partial def runLinkedExileBatch (g : Game) (ids : Array ObjectId)
                 (g.logMsg s!"{name} remains in its current zone (CR 800.4a)", none)
               else
                 let (g', _) := g.move o.id (.graveyard p) none (cause := linkCause)
-                  (deferPlayFromExileLogs := true)
                 let movedDest? :=
                   if (g'.followMovedToZone? o.id (· == .graveyard p)).isSome ||
                       (match g'.pending with | .chooseReplacement .. => true | _ => false) then
@@ -891,7 +885,7 @@ partial def runLinkedExileBatch (g : Game) (ids : Array ObjectId)
               else
                 let (g', _) :=
                   g.move o.id .battlefield (some o.owner) (preBattlefield := some preBf)
-                    (cause := linkCause) (deferPlayFromExileLogs := true)
+                    (cause := linkCause)
                 let movedDest? :=
                   if (g'.followMovedToZone? o.id (· == .battlefield)).isSome ||
                       (match g'.pending with | .chooseReplacement .. => true | _ => false) then
@@ -904,13 +898,11 @@ partial def runLinkedExileBatch (g : Game) (ids : Array ObjectId)
           if !quiet && (match g.pending with | .chooseReplacement .. | .chooseLegend .. => true | _ => false) then
             let rem := ids.extract (i + 1) ids.size
             let logItem := movedDest?.map (fun d => (o.id, d))
-            g := g.chainPendingReplacement (.finishLinkedExileMove rem (some preBf) logItem entered (some loopFromIdx))
+            g := g.chainPendingReplacement (.finishLinkedExileMove rem (some preBf) logItem entered)
             return g
           if let some dest := movedDest? then
             g := logLinkedExileReturn g o.id dest
       | none => pure ()
-    if !ids.isEmpty || fromEventIdx?.isSome then
-      g := emitExpiredPlayFromExileLogsLazy mkPreLoop g loopFromIdx
     for k in [0:entered.size] do
       let fromId := entered[k]!
       if let some enteredObj := g.followMovedToZone? fromId (· == .battlefield) then
@@ -918,7 +910,7 @@ partial def runLinkedExileBatch (g : Game) (ids : Array ObjectId)
         if !quiet && (match g.pending with | .chooseReplacement .. | .chooseLegend .. => true | _ => false) then
           let remEntered := entered.extract (k + 1) entered.size
           if !remEntered.isEmpty then
-            g := g.chainPendingReplacement (.finishLinkedExileMove #[] (some preBf) none remEntered none)
+            g := g.chainPendingReplacement (.finishLinkedExileMove #[] (some preBf) none remEntered)
           return g
     return g
 
@@ -1022,15 +1014,13 @@ resolve, suppressing false graveyard logs when redirected (CR 614.1 / 614.6). -/
 def moveToOwnerGraveyard (g : Game) (o : GameObject) (reason : String)
     (verb : Option ZoneVerb := none) (actor : Option PlayerId := none)
     (preBattlefield : Option (Array GameObject) := none)
-    (cause : Option EventCause := none)
-    (deferPlayFromExileLogs : Bool := false) : Game :=
+    (cause : Option EventCause := none) : Game :=
   let fromId := o.id
   let fromZone := o.zone
   let owner := o.owner
   let cardName := g.name o
   let (g, _) := g.move fromId (.graveyard owner) none (verb := verb) (actor := actor)
     (preBattlefield := preBattlefield) (cause := cause)
-    (deferPlayFromExileLogs := deferPlayFromExileLogs)
   if g.sbaPaused then
     g.chainPendingReplacement
       (.finishPostStep (.finishMoveToOwnerGraveyardLog fromId fromZone owner cardName reason verb))
@@ -1042,16 +1032,8 @@ Sources that also leave do not see “creature cards put into your
 graveyard” (Robot Domination; MSH 138). -/
 def moveSimultaneousToGraveyard (g : Game) (ids : Array ObjectId)
     (preBattlefield : Option (Array GameObject) := none)
-    (cause : Option EventCause := none)
-    (deferPlayFromExileLogs : Bool := false)
-    (fromEventIdx? : Option Nat := none) : Game :=
+    (cause : Option EventCause := none) : Game :=
   g.withBatch cause fun g => Id.run do
-    let preBatchStart := g
-    let mkPreBatch : Unit → Game := fun _ =>
-      match fromEventIdx? with
-      | some idx => g.mkHistoricalGameAt idx
-      | none => preBatchStart
-    let batchFromIdx := fromEventIdx?.getD g.events.size
     let preBf := preBattlefield.getD g.battlefield
     let batchCause := cause.orElse (fun _ => g.currentBatch.bind (·.2))
     let mut g := g
@@ -1060,16 +1042,12 @@ def moveSimultaneousToGraveyard (g : Game) (ids : Array ObjectId)
       if let some o := g.findObject? id then
         g := g.moveToOwnerGraveyard o s!"{g.name o} is put into its owner's graveyard"
           (preBattlefield := some preBf) (cause := batchCause)
-          (deferPlayFromExileLogs := true)
         if g.sbaPaused then
           let rem := ids.extract (i + 1) ids.size
-          if !rem.isEmpty || !deferPlayFromExileLogs then
+          if !rem.isEmpty then
             g := g.chainPendingReplacement
-              (.moveSimultaneousToGraveyard rem (some preBf) batchCause
-                deferPlayFromExileLogs (some batchFromIdx))
+              (.moveSimultaneousToGraveyard rem (some preBf) batchCause)
           return g
-    if !deferPlayFromExileLogs then
-      g := emitExpiredPlayFromExileLogsLazy mkPreBatch g batchFromIdx
     return g
 
 /-- Put `id` onto the battlefield under `controller`, setting tap, sickness,
@@ -1086,8 +1064,7 @@ def putOntoBattlefield (g : Game) (id : ObjectId) (controller : PlayerId)
     (enterMods : Array EnterMod := #[])
     (preBattlefield : Option (Array GameObject) := none)
     (verb : Option ZoneVerb := none) (actor : Option PlayerId := none)
-    (cause : Option EventCause := none)
-    (deferPlayFromExileLogs : Bool := false) : Game × ObjectId :=
+    (cause : Option EventCause := none) : Game × ObjectId :=
   if !g.stillInGame controller then
     let name := g.name (g.object! id)
     (g.logMsg s!"{name} remains in its current zone (CR 800.4b)", id)
@@ -1103,7 +1080,6 @@ def putOntoBattlefield (g : Game) (id : ObjectId) (controller : PlayerId)
       (enterMods := enterMods)
       (preBattlefield := preBattlefield)
       (verb := verb) (actor := actor) (cause := cause)
-      (deferPlayFromExileLogs := deferPlayFromExileLogs)
 
 /-- Complete the post-move permission and log step of `counterStackSpell` once
 any CR 616.1 replacement choice on the stack-leave move has resolved. -/
@@ -1172,15 +1148,13 @@ def counterStackSpell (g : Game) (spellId : ObjectId) (exilePermanent := false)
 `actor` can't sacrifice `o` (e.g. Quark, Humble Proprietor, TRK ruling 1236). -/
 def sacrificeToGraveyard (g : Game) (o : GameObject) (reason : String)
     (cause : Option EventCause := none)
-    (preBattlefield : Option (Array GameObject) := none)
-    (deferPlayFromExileLogs : Bool := false) : Game :=
+    (preBattlefield : Option (Array GameObject) := none) : Game :=
   let actor := (g.controllerOf o).getD o.owner
   if g.cantSacrificeObject actor o then
     g.logMsg s!"{(g.player actor).name} can't sacrifice {g.name o}"
   else
     g.moveToOwnerGraveyard o reason (verb := some .sacrifice) (actor := some actor)
       (preBattlefield := preBattlefield) (cause := cause)
-      (deferPlayFromExileLogs := deferPlayFromExileLogs)
 
 /-- First player in `players` who satisfies `pred`, plus those after them. -/
 def nextActorWhere (_g : Game) (players : Array PlayerId) (pred : PlayerId → Bool) :
@@ -1211,40 +1185,37 @@ def sacrificePermanentsLoop (g : Game) (remaining : Array (PlayerId × ObjectId)
     (preBattlefield : Option (Array GameObject) := none)
     (cause : Option EventCause := none)
     (createBeastFor : Option PlayerId := none)
-    (passiveLog : Bool := false)
-    (fromEventIdx? : Option Nat := none) : Game := Id.run do
+    (passiveLog : Bool := false) : Game :=
   if g.sbaPaused then
-    return g.chainPendingReplacement
-      (.sacrificePermanentsLoop remaining preBattlefield cause createBeastFor passiveLog fromEventIdx?)
-  let preLoopStart := g
-  let mkPreLoop : Unit → Game := fun _ =>
-    match fromEventIdx? with
-    | some idx => g.mkHistoricalGameAt idx
-    | none => preLoopStart
-  let loopFromIdx := fromEventIdx?.getD g.events.size
-  let mut g := g
-  let preBf := preBattlefield.getD g.battlefield
-  for i in [0:remaining.size] do
-    let (who, id) := remaining[i]!
-    match g.findObject? id with
-    | some o =>
-      if o.isOnBattlefield then
-        let msg :=
-          if passiveLog then s!"{g.name o} is sacrificed"
-          else s!"{(g.player who).name} sacrifices {g.name o}"
-        g := g.sacrificeToGraveyard o msg
-          (cause := cause) (preBattlefield := some preBf)
-          (deferPlayFromExileLogs := true)
-        if g.sbaPaused then
-          let rem := remaining.extract (i + 1) remaining.size
-          g := g.chainPendingReplacement
-            (.sacrificePermanentsLoop rem (some preBf) cause createBeastFor passiveLog (some loopFromIdx))
-          return g
-    | none => pure ()
-  g := emitExpiredPlayFromExileLogsLazy mkPreLoop g loopFromIdx
-  if let some ctrl := createBeastFor then
-    g := g.createKindTokens ctrl .beast44trample 1 (cause := cause)
-  return g
+    g.chainPendingReplacement
+      (.sacrificePermanentsLoop remaining preBattlefield cause createBeastFor passiveLog)
+  else
+    let runLoop (g : Game) : Game := Id.run do
+      let mut g := g
+      let preBf := preBattlefield.getD g.battlefield
+      for i in [0:remaining.size] do
+        let (who, id) := remaining[i]!
+        match g.findObject? id with
+        | some o =>
+          if o.isOnBattlefield then
+            let msg :=
+              if passiveLog then s!"{g.name o} is sacrificed"
+              else s!"{(g.player who).name} sacrifices {g.name o}"
+            g := g.sacrificeToGraveyard o msg
+              (cause := cause) (preBattlefield := some preBf)
+            if g.sbaPaused then
+              let rem := remaining.extract (i + 1) remaining.size
+              g := g.chainPendingReplacement
+                (.sacrificePermanentsLoop rem (some preBf) cause createBeastFor passiveLog)
+              return g
+        | none => pure ()
+      if let some ctrl := createBeastFor then
+        g := g.createKindTokens ctrl .beast44trample 1 (cause := cause)
+      return g
+    if remaining.size > 1 && g.currentBatch.isNone then
+      g.withBatch cause runLoop
+    else
+      runLoop g
 
 /-- Sacrifice the chosen creatures simultaneously. -/
 def finishChosenSacrifices (g : Game) (chosen : Array ObjectId) : Game :=
@@ -1291,30 +1262,22 @@ def advanceFixedEnteringAttackItems
 via `PendingReplacement.moveCardsToGraveyardLoop` if any card opens a CR 616.1
 `Pending.chooseReplacement` or `Pending.chooseLegend` choice. -/
 def moveCardsToGraveyardLoop (g : Game) (ids : Array ObjectId)
-    (cause : Option EventCause := none)
-    (fromEventIdx? : Option Nat := none) : Game :=
-  if ids.isEmpty && fromEventIdx?.isNone then g
+    (cause : Option EventCause := none) : Game :=
+  if ids.isEmpty then g
   else if g.sbaPaused then
-    g.chainPendingReplacement (.moveCardsToGraveyardLoop ids cause fromEventIdx?)
+    g.chainPendingReplacement (.moveCardsToGraveyardLoop ids cause)
   else
     Id.run do
-      let preLoopStart := g
-      let mkPreLoop : Unit → Game := fun _ =>
-        match fromEventIdx? with
-        | some idx => g.mkHistoricalGameAt idx
-        | none => preLoopStart
-      let loopFromIdx := fromEventIdx?.getD g.events.size
       let mut g := g
       for i in [0:ids.size] do
         let id := ids[i]!
         if let some o := g.findObject? id then
-          g := (g.move id (.graveyard o.owner) none (cause := cause)
-            (deferPlayFromExileLogs := true)).1
+          g := (g.move id (.graveyard o.owner) none (cause := cause)).1
           if g.sbaPaused then
             let rem := ids.extract (i + 1) ids.size
-            g := g.chainPendingReplacement (.moveCardsToGraveyardLoop rem cause (some loopFromIdx))
+            g := g.chainPendingReplacement (.moveCardsToGraveyardLoop rem cause)
             return g
-      return emitExpiredPlayFromExileLogsLazy mkPreLoop g loopFromIdx
+      return g
 
 /-- Read-only board projection after returning a Sneak attacker (`attackerId`,
 CR 702.190 / 734.1) to its owner's hand without opening interactive choices,

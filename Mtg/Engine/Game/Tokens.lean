@@ -183,7 +183,15 @@ def createOneToken (g : Game) (controller : PlayerId) (printed : CardDef)
         match effectiveAttackTarget, g.findObject? newId with
         | some tgt, some curObj =>
           if curObj.isOnBattlefield then
-            g.record (GameEvent.becameAttacking g.turnNumber (g.snapshot curObj) tgt
+            let curCtrl := g.controllerOf curObj
+            let alone := !g.battlefield.any (fun x =>
+              x.id != curObj.id && x.status.attacking && g.controllerOf x == curCtrl)
+            let atkSnap :=
+              { (g.snapshot curObj) with
+                attacking := true
+                attackingTarget := some tgt
+                attackingAlone := alone }
+            g.record (GameEvent.becameAttacking g.turnNumber atkSnap tgt
               (cause := resolvedEtbCause))
           else g
         | _, _ => g

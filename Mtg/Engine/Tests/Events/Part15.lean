@@ -464,6 +464,7 @@ private def mustStepAgent49i2 (g : Game) (p : PlayerId) : Game :=
   let gAfterTwoStageExp := gTwoStage1.expireUntilNextTurnEffects p2
   let logsAfterTwoStage :=
     gAfterTwoStageExp.events.filterMap fun
+      | .engine _ (.logPlayFromExileExpired _ nm) _ => some s!"{nm} can no longer be played from exile"
       | .engine _ (.logMsg m) _ => if m.endsWith "can no longer be played from exile" then some m else none
       | _ => none
 
@@ -473,6 +474,7 @@ private def mustStepAgent49i2 (g : Game) (p : PlayerId) : Game :=
       (cause := some testCause)).clearEOT
   let nullSuppLogs :=
     gNullSuppExp.events.filterMap fun
+      | .engine _ (.logPlayFromExileExpired _ nm) _ => some s!"{nm} can no longer be played from exile"
       | .engine _ (.logMsg m) _ => if m.endsWith "can no longer be played from exile" then some m else none
       | _ => none
 

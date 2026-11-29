@@ -520,7 +520,7 @@ def kangExtraTurnOk : Bool :=
   let kang := namedPermanent g "Kang the Conqueror"
   let g := g.applyAbilityEffect ⟨0⟩ Effect.plusOneAndExtraTurn #[] (some kang.id)
   (namedPermanent g "Kang the Conqueror").status.plusOnePlusOne == 1 &&
-    g.extraTurns == #[⟨0⟩] &&
+    g.extraTurnPlayers == #[⟨0⟩] &&
     (let gEx := g.startNextTurn
      gEx.activePlayer == ⟨0⟩ && gEx.powerUpsForbidden && gEx.extraTurns.isEmpty &&
        (match gEx.apply ⟨0⟩ (.activate (namedPermanent gEx "Kang the Conqueror").id 0) with

@@ -57,12 +57,13 @@ structure ProposalCheckpoint where
   blockersQueue : Array PlayerId := #[]
   waitingTriggers : Array WaitingTrigger := #[]
   queuedLinkedExile : Array ObjectId := #[]
+  pendingPfeCheck : Array ObjectId := #[]
   isNight : Bool := false
   continuations : Array ContinuationFrame := #[]
   replacementOrder : Array ReplacementId := #[]
   castingFromTop : Bool := false
   delayedTriggers : Array DelayedTrigger := #[]
-  extraTurns : Array PlayerId := #[]
+  extraTurns : Array (PlayerId × EventCause) := #[]
   additionalCombatPhases : Nat := 0
   scheduledPostMainCombats : Array Bool := #[]
   pendingAfterCurrentMainCombats : Array Bool := #[]
@@ -144,6 +145,9 @@ structure Game where
   /-- Exiled `ObjectId`s linked via CR 610.3 “until ~ leaves” waiting to return
   once the enclosing departure batch closes. -/
   queuedLinkedExile : Array ObjectId := #[]
+  /-- Exiled `ObjectId`s whose `.playFromExile` continuous effect expired and are
+  pending a post-transition playability check before logging expiration (CR 611.2). -/
+  pendingPfeCheck : Array ObjectId := #[]
   /-- It is night (CR 732 / 702.145). Used by Nick Fury / daybound (MSH 191). -/
   isNight : Bool := false
   /-- Stack of mid-resolution continuation frames (CR 608.2). Top of stack
@@ -158,8 +162,9 @@ structure Game where
   castingFromTop : Bool := false
   /-- Delayed triggered abilities waiting for their trigger condition (CR 603.7). -/
   delayedTriggers : Array DelayedTrigger := #[]
-  /-- Extra turns to take before the next player in turn order (Kang). -/
-  extraTurns : Array PlayerId := #[]
+  /-- Extra turns to take before the next player in turn order (Kang), each paired
+  with the `EventCause` that created it (CR 500.7 / 800.4a). -/
+  extraTurns : Array (PlayerId × EventCause) := #[]
   /-- Extra combat phases still to begin after the current combat (Hulk enrage). -/
   additionalCombatPhases : Nat := 0
   /-- Extra `[combat, main]` pairs scheduled after the first postcombat main phase
@@ -231,6 +236,7 @@ namespace Game
 @[inline] def pendingResolvedEvent (g : Game) := g.topFrame.pendingResolvedEvent
 @[inline] def currentStepEnv (g : Game) : Array (VarId × StepOutcome) := g.topFrame.stepEnv
 @[inline] def currentInterpWait? (g : Game) : Option InterpState := g.topFrame.interpWait?
+@[inline] def extraTurnPlayers (g : Game) : Array PlayerId := g.extraTurns.map Prod.fst
 
 end Game
 
@@ -436,7 +442,11 @@ def applyPermanentEvent (g : Game) (e : PermanentEvent) : Game :=
     match findEventIdx? object with
     | some i =>
       let o := g.objects[i]!
-      { g with objects := g.objects.set! i { o with status := { o.status with phasedOut := false, phasedWith := none } } }
+      { g with objects := g.objects.set! i { o with status := { o.status with
+          phasedOut := false
+          phasedWith := none
+          phasedOutController := none
+          phasedOutEventIdx := none } } }
     | none => g
   | .transformed object nowBackFace =>
     match findEventIdx? object with
@@ -1542,9 +1552,10 @@ def inferPreLogTurnIsExtra (g : Game) (ap : PlayerId) (t0 : Nat) : Bool :=
             simSeats := #[p]
             simExtra := extra
         | _ => pure ()
+      let extraPlayers := g.extraTurnPlayers
       let survivingPre :=
-        if simQ.size < g.extraTurns.size then
-          g.extraTurns.extract simQ.size g.extraTurns.size
+        if simQ.size < extraPlayers.size then
+          extraPlayers.extract simQ.size extraPlayers.size
         else #[]
       let survCount (q : PlayerId) : Nat := (survivingPre.filter (· == q)).size
       let apSurv := survCount ap
@@ -1760,7 +1771,7 @@ def counterTimestamp (g : Game) (oid : ObjectId) (k : CounterKind) : Nat × Nat 
           alive := true
           ts? := none
           prevCount? := some 0
-      | .engine (.materializeObject o _) =>
+      | .engine (.materializeObject o _ _) =>
         if o.id == oid then
           alive := true
           let c := o.status.counters.count k
@@ -1811,7 +1822,7 @@ def attachmentTimestamp (g : Game) (aura : GameObject) (hostId : ObjectId) : Nat
         if ability == aid && !alive && source.id != some aid then
           alive := true
           ts? := none
-      | .engine (.materializeObject o _) =>
+      | .engine (.materializeObject o _ _) =>
         if o.id == aid then
           alive := true
           ts? := if o.zone == .battlefield && o.attachedTo == some hostId then some i else none
@@ -1853,7 +1864,7 @@ def objectEntryTimestamp (g : Game) (obj : GameObject) : Nat × Nat :=
         if ability == oid && !alive && source.id != some oid then
           alive := true
           ts? := some i
-      | .engine (.materializeObject o _) =>
+      | .engine (.materializeObject o _ _) =>
         if o.id == oid then
           alive := true
           ts? := some i
@@ -1905,1343 +1916,6 @@ private def effectCreatedInfo? (g : Game) (eid : EffectId) : Option (Nat × Even
         if id == eid then return some (i, cause)
       | _ => pure ()
     return none
-
-private def checkValidObjId (pred : ObjectId → Bool) (id : ObjectId) : Bool :=
-  id != noSourceSentinelId && pred id
-
-private def checkValidOptObjId (pred : ObjectId → Bool) : Option ObjectId → Bool
-  | some id => checkValidObjId pred id
-  | none => false
-
-private def checkValidObjIds (pred : ObjectId → Bool) (ids : Array ObjectId) : Bool :=
-  ids.any (checkValidObjId pred)
-
-private def attackTargetAnyObjId (pred : ObjectId → Bool) : AttackTarget → Bool
-  | .planeswalker pid | .battle pid => checkValidObjId pred pid
-  | .player _ => false
-
-private def targetAnyObjId (pred : ObjectId → Bool) : Target → Bool
-  | .permanent tid | .card tid => checkValidObjId pred tid
-  | .player _ => false
-
-private def statusAnyObjId (pred : ObjectId → Bool) (s : Status) : Bool :=
-  s.attackingTarget.any (attackTargetAnyObjId pred) ||
-    checkValidObjIds pred s.blocking ||
-    checkValidOptObjId pred s.phasedWith
-
-private def gameObjAnyObjId (pred : ObjectId → Bool) (o : GameObject) : Bool :=
-  checkValidObjId pred o.id ||
-    statusAnyObjId pred o.status ||
-    checkValidOptObjId pred o.sourceId ||
-    checkValidOptObjId pred o.attachedTo ||
-    checkValidObjIds pred o.linkedExile ||
-    checkValidObjIds pred o.leaveTriggerExile ||
-    checkValidOptObjId pred o.triggerCauseId ||
-    o.triggerCauseStatus.any (statusAnyObjId pred) ||
-    checkValidObjIds pred o.triggerCauseIds ||
-    checkValidOptObjId pred o.exiledBy
-
-private def eventObjAnyObjId (pred : ObjectId → Bool) (eo : EventObject) : Bool :=
-  checkValidOptObjId pred eo.id ||
-    checkValidObjIds pred eo.blockingIds ||
-    checkValidOptObjId pred eo.attachedTo ||
-    eo.attackingTarget.any (attackTargetAnyObjId pred)
-
-private def repEffKindIsProspectiveEnter : ReplacementEffectKind → Bool
-  | .entersTappedSelf
-  | .entersUntappedPayLife _
-  | .entersTappedDeclinePayLife
-  | .entersUntappedBehold _ _
-  | .entersTappedDeclineBehold
-  | .entersUntappedRevealHand _
-  | .entersTappedDeclineRevealHand
-  | .asEntersChooseColor _
-  | .asEntersChooseCreatureTypePrompt
-  | .asEntersChooseCreatureType _
-  | .asEntersChooseOdd _
-  | .asEntersChooseCardNamePrompt
-  | .asEntersChooseCardName _
-  | .asEntersChooseCardType _
-  | .asEntersChooseAnchor _
-  | .asEntersChooseNumber _
-  | .entersUntapped
-  | .entersTappedAndAttacking
-  | .sunburstCounters
-  | .entersWithLoyalty
-  | .entersWithPlusOneCounters
-  | .entersWithXPlusOne
-  | .entersWithIndestructibleCounter
-  | .entersWithShield
-  | .entersWithHopePerCreature
-  | .entersWithSagaLore
-  | .entersUnderControl
-  | .entersAsCopy
-  | .entersAsCopyCreatureUntilEot _
-  | .declineEntersAsCopy
-  | .entersBackFaceUp
-  | .asEntersAttachAura _
-  | .entersWithExtraCounters => true
-  | _ => false
-
-private def repEffKindAnyObjId (pred : ObjectId → Bool) : ReplacementEffectKind → Bool
-  | .entersUntappedBehold bid _ => checkValidObjId pred bid
-  | .entersUntappedRevealHand rid => checkValidObjId pred rid
-  | .entersAsCopyCreatureUntilEot tid => checkValidObjId pred tid
-  | .asEntersAttachAura hid => checkValidObjId pred hid
-  | _ => false
-
-private def repIdAnyObjId (pred : ObjectId → Bool) (r : ReplacementId)
-    (prospectivePred : ObjectId → Bool := pred) : Bool :=
-  let objPred := if repEffKindIsProspectiveEnter r.kind then prospectivePred else pred
-  checkValidOptObjId objPred r.object ||
-    checkValidOptObjId pred r.grantor ||
-    repEffKindAnyObjId pred r.kind
-
-private def repKindAnyObjId (pred : ObjectId → Bool)
-    (prospectivePred : ObjectId → Bool := pred) : ReplacementKind → Bool
-  | .entersTappedSelf oid
-  | .entersUntappedPayLife oid _
-  | .entersTappedDeclinePayLife oid
-  | .entersTappedDeclineBehold oid
-  | .entersTappedDeclineRevealHand oid
-  | .asEntersChooseColor oid _
-  | .asEntersChooseCreatureType oid _
-  | .asEntersChooseOdd oid _
-  | .asEntersChooseCardName oid _
-  | .asEntersChooseCardType oid _
-  | .asEntersChooseAnchor oid _
-  | .asEntersChooseNumber oid _
-  | .entersWithCountersSelf oid _ _
-  | .declineEntersAsCopy oid => checkValidObjId prospectivePred oid
-  | .entersUntappedBehold oid bid _ =>
-    checkValidObjId prospectivePred oid || checkValidObjId pred bid
-  | .entersUntappedRevealHand oid rid =>
-    checkValidObjId prospectivePred oid || checkValidObjId pred rid
-  | .entersAsCopyCreatureUntilEot oid tid =>
-    checkValidObjId prospectivePred oid || checkValidObjId pred tid
-  | .asEntersAttachAura oid hid =>
-    checkValidObjId prospectivePred oid || checkValidObjId pred hid
-  | .entersUnderControl oid _
-  | .entersAsCopy oid _
-  | .entersBackFaceUp oid
-  | .entersUntapped oid
-  | .entersTappedAndAttacking oid
-  | .entersWithExtraCounters oid _ _ => checkValidOptObjId prospectivePred oid
-  | .shieldCounterDestroy oid
-  | .saveFromDestroyRemoveCounters oid _
-  | .reboundExile oid _
-  | .stunCounterUntap oid => checkValidObjId pred oid
-  | .modifyCountersPut oid _ _ _ _ _
-  | .exileInsteadOfStackLeave oid
-  | .exileInsteadOfGraveyard oid _
-  | .addNoncombatDamage oid _
-  | .multiplyDamage oid _ => checkValidOptObjId pred oid
-  | _ => false
-
-private def prevKindAnyObjId (pred : ObjectId → Bool) : PreventionKind → Bool
-  | .preventAllDamageToPermanent tid => checkValidObjId pred tid
-  | .preventAllDamageFromSource sid => checkValidObjId pred sid
-  | .protectionPreventDamage pid sid => checkValidObjId pred pid || checkValidObjId pred sid
-  | .shieldCounterPreventDamage oid => checkValidObjId pred oid
-  | _ => false
-
-private def eventCauseAnyObjId (c : EventCause) (pred : ObjectId → Bool)
-    (prospectivePred : ObjectId → Bool := pred)
-    (etbCostProspective? : CostKind → ObjectId → Bool := fun _ _ => false) : Bool :=
-  match c with
-  | .costPayment kind _ (some id) =>
-    let p :=
-      match kind with
-      | .life | .behold => if etbCostProspective? kind id then prospectivePred else pred
-      | _ => pred
-    checkValidObjId p id
-  | .costPayment _ _ none => false
-  | .oneShotEffect _ src _ => checkValidOptObjId pred src
-  | .replaced rep orig =>
-    repIdAnyObjId pred rep prospectivePred ||
-      eventCauseAnyObjId orig pred prospectivePred etbCostProspective?
-  | _ => false
-
-private def eventCauseReferencesObject (c : EventCause) (oid : ObjectId) : Bool :=
-  eventCauseAnyObjId c (· == oid)
-
-private def specAnyObjId (spec : ContinuousEffectSpec) (pred : ObjectId → Bool)
-    (prospectivePred : ObjectId → Bool := pred) : Bool :=
-  (match spec with
-   | .layered (.objects ids) _ _ => checkValidObjIds pred ids
-   | .playerRule _ (.protectionFrom _ srcId? _) _
-   | .playerRule _ (.hexproof _ srcId? _) _ => checkValidOptObjId pred srcId?
-   | .permission _ (.playFromExile id perm) _ =>
-     checkValidObjId pred id || checkValidOptObjId pred perm.prepareSource
-   | .permission _ (.flashback id) _ => checkValidObjId pred id
-   | .permission _ (.colorlessGrant id c) _ => checkValidObjId pred id || checkValidObjId pred c
-   | .gameRule (.cantUntap id s) _ => checkValidObjId pred id || checkValidObjId pred s
-   | .gameRule (.cantBeBlockedByPlayer id _) _
-   | .gameRule (.cantBeBlockedExceptByHaste id) _
-   | .gameRule (.cantBlock id) _
-   | .gameRule (.uncounterable id) _
-   | .gameRule (.commandEmblem id) _
-   | .gameRule (.extraTrigger id _) _ => checkValidObjId pred id
-   | .replacement r _ =>
-     repIdAnyObjId pred r.id prospectivePred ||
-       checkValidOptObjId pred r.source ||
-       repKindAnyObjId pred prospectivePred r.kind
-   | .prevention p _ =>
-     repIdAnyObjId pred p.id prospectivePred ||
-       checkValidOptObjId pred p.source ||
-       prevKindAnyObjId pred p.kind
-   | _ => false) ||
-  match spec.duration with
-  | .whileSourceOnBattlefield src | .whileTapped src | .untilSourceLeaves src
-  | .whileSourceHasCounter src _ | .whileInZone src _ => checkValidObjId pred src
-  | _ => false
-
-private def specReferencesObject (spec : ContinuousEffectSpec) (oid : ObjectId) : Bool :=
-  specAnyObjId spec (· == oid)
-
-private def delayedKindAnyObjId (pred : ObjectId → Bool) : DelayedTriggerKind → Bool
-  | .endStepReturn oid
-  | .endStepExile oid
-  | .endStepSacrifice oid
-  | .endStepSacrificeUnless oid _
-  | .endOfCombatExile oid
-  | .endOfCombatSacrifice oid
-  | .endStepGraveReturn oid _ => checkValidObjId pred oid
-  | .lokiCopyNextInstantSorceryThisTurn sid _ => checkValidOptObjId pred sid
-  | _ => false
-
-private def stepOutcomeAnyObjId (o : StepOutcome) (pred : ObjectId → Bool) : Bool :=
-  checkValidObjIds pred o.objects
-
-private def delayedTriggerAnyObjId (dt : DelayedTrigger) (pred : ObjectId → Bool)
-    (prospectivePred : ObjectId → Bool := pred)
-    (etbCostProspective? : CostKind → ObjectId → Bool := fun _ _ => false) : Bool :=
-  dt.source.any (gameObjAnyObjId pred) ||
-    delayedKindAnyObjId pred dt.kind ||
-    eventCauseAnyObjId dt.cause pred prospectivePred etbCostProspective? ||
-    dt.stepEnv.any (fun (_, o) => stepOutcomeAnyObjId o pred)
-
-private def stackEntryAnyObjId (e : StackEntry) (pred : ObjectId → Bool)
-    (prospectivePred : ObjectId → Bool := pred)
-    (etbCostProspective? : CostKind → ObjectId → Bool := fun _ _ => false) : Bool :=
-  checkValidObjId pred e.objectId ||
-    e.targets.any (targetAnyObjId pred) ||
-    e.delayedTrigger.any (fun (k, c) =>
-      delayedKindAnyObjId pred k || eventCauseAnyObjId c pred prospectivePred etbCostProspective?)
-
-private def playerAnyObjId (pl : Player) (pred : ObjectId → Bool) : Bool :=
-  checkValidObjIds pred pl.library ||
-    checkValidObjIds pred pl.hand ||
-    checkValidObjIds pred pl.graveyard ||
-    checkValidOptObjId pred pl.ringBearerId ||
-    pl.manaPool.units.any (fun u => checkValidOptObjId pred u.source)
-
-private def enteringAttackItemAnyObjId (it : EnteringAttackItem) (pred : ObjectId → Bool) : Bool :=
-  match it with
-  | .token _ _ _ opts _ => opts.any (attackTargetAnyObjId pred)
-  | .card cid _ _ _ _ _ _ _ opts =>
-    checkValidObjId pred cid || opts.any (attackTargetAnyObjId pred)
-
-private def searchDestAnyObjId (d : SearchDest) (pred : ObjectId → Bool) : Bool :=
-  match d with
-  | .exileLinked sid => checkValidOptObjId pred sid
-  | _ => false
-
-private def afterRandomAnyObjId (ar : AfterRandom) (pred : ObjectId → Bool) : Bool :=
-  match ar with
-  | .revealRandomCreatureThenBottom _ ids | .putOnTop _ ids => checkValidObjIds pred ids
-  | .beholdUntap _ lid _ => checkValidObjId pred lid
-  | _ => false
-
-private def postCastCleanupAnyObjId (pc : PostCastCleanup) (pred : ObjectId → Bool) : Bool :=
-  match pc with
-  | .cascadeBottom _ id os
-  | .grimaBottom _ id os
-  | .lookedBottom _ id os => checkValidObjId pred id || checkValidObjIds pred os
-  | .copyCeaseToExist cid => checkValidObjId pred cid
-
-private def storedEvalEnvAnyObjId (env : StoredEvalEnv) (pred : ObjectId → Bool) : Bool :=
-  checkValidOptObjId pred env.sourceId ||
-    env.sourceSnapshot.any (eventObjAnyObjId pred) ||
-    env.targetSlots.any (·.any (targetAnyObjId pred)) ||
-    checkValidOptObjId pred env.triggerSubjectId ||
-    checkValidObjIds pred env.triggerSubjectIds ||
-    env.triggerSubjectSnapshot.any (eventObjAnyObjId pred) ||
-    checkValidObjIds pred env.costPaidObjects ||
-    env.stepEnv.any (fun (_, o) => stepOutcomeAnyObjId o pred) ||
-    env.lkiObjects.any (fun (id, eo) => checkValidObjId pred id || eventObjAnyObjId pred eo)
-
-private def interpContAnyObjId (k : InterpCont) (pred : ObjectId → Bool)
-    (prospectivePred : ObjectId → Bool := pred)
-    (etbCostProspective? : CostKind → ObjectId → Bool := fun _ _ => false) : Bool :=
-  match k with
-  | .bindClose _ _ _ _ extra? => extra?.any (stepOutcomeAnyObjId · pred)
-  | .forEachObjectRest _ ids _ => checkValidObjIds pred ids
-  | .afterPutToBattlefield fid _ _ c
-  | .afterExileReturnBriefly _ fid _ _ c _ _ _
-  | .afterReturnTappedEndStepExile _ fid _ c _ _
-  | .afterExileImmediateReturn _ fid _ _ _ c _
-  | .afterReturnImmediate fid _ _ c =>
-    checkValidObjId pred fid || eventCauseAnyObjId c pred prospectivePred etbCostProspective?
-  | .logIfCountersIncreased tid _ _
-  | .exploreAfterLandMove _ tid _ _
-  | .exploreOfferGraveyard _ tid => checkValidObjId pred tid
-  | .applyAggregatedLifelink _ c
-  | .afterTokensEnter _ _ _ c => eventCauseAnyObjId c pred prospectivePred etbCostProspective?
-  | .afterCreateTokensLoop _ _ _ _ _ copyEnv c =>
-    storedEvalEnvAnyObjId copyEnv pred ||
-      eventCauseAnyObjId c pred prospectivePred etbCostProspective?
-  | .afterRevealUntil _ rest _ dack c =>
-    checkValidObjIds pred rest || checkValidObjIds pred dack ||
-      eventCauseAnyObjId c pred prospectivePred etbCostProspective?
-  | .afterRevealUntilExileLoop _ _ _ hits c pt? _ =>
-    checkValidObjIds pred hits || checkValidOptObjId pred pt? ||
-      eventCauseAnyObjId c pred prospectivePred etbCostProspective?
-  | .afterDistinctSearchMove _ rem c =>
-    checkValidObjIds pred rem || eventCauseAnyObjId c pred prospectivePred etbCostProspective?
-  | .afterMoveLoop rem _ _ _ c _ =>
-    checkValidObjIds pred rem || eventCauseAnyObjId c pred prospectivePred etbCostProspective?
-  | .afterMillOfferPermanentOrGainLife _ preIds _
-  | .worldsCollectPlayers _ _ preIds => checkValidObjIds pred preIds
-  | .afterDrawAddPlusOnesForDiscards _ tid? => checkValidOptObjId pred tid?
-  | .worldsAfterPut _ vc => vc.any (fun (id, _, _) => checkValidObjId pred id)
-  | .collectDiscardPlayers _ _ _ chosen _ =>
-    chosen.any (fun (_, ids) => checkValidObjIds pred ids)
-  | .afterDamagePermanentsLoop rem _ _ src? _ _ c =>
-    checkValidObjIds pred rem || src?.any (eventObjAnyObjId pred) ||
-      eventCauseAnyObjId c pred prospectivePred etbCostProspective?
-  | .afterDividedDamageLoop rem _ src? _ c =>
-    rem.any (fun (_, t, _) => targetAnyObjId pred t) || src?.any (eventObjAnyObjId pred) ||
-      eventCauseAnyObjId c pred prospectivePred etbCostProspective?
-  | .afterMixedDamageLoop rem _ src? _ c _ _ pe? =>
-    rem.any (fun (t, _) => targetAnyObjId pred t) || src?.any (eventObjAnyObjId pred) ||
-      pe?.any (fun (oid, _, _) => checkValidObjId pred oid) ||
-      eventCauseAnyObjId c pred prospectivePred etbCostProspective?
-  | .afterCounterOpLoop rem _ c _ _ =>
-    checkValidObjIds pred rem || eventCauseAnyObjId c pred prospectivePred etbCostProspective?
-  | .afterCopyAndCastExileLoop rem ex _ c pf? _ =>
-    checkValidObjIds pred rem || checkValidObjIds pred ex ||
-      pf?.any (fun (id, _) => checkValidObjId pred id) ||
-      eventCauseAnyObjId c pred prospectivePred etbCostProspective?
-  | .afterCopyAndCastCopies ids _ c =>
-    checkValidObjIds pred ids || eventCauseAnyObjId c pred prospectivePred etbCostProspective?
-  | .afterImmediateFlickerExileLoop rem all _ _ _ c _ _ =>
-    rem.any (fun it => checkValidObjId pred it.origId) ||
-      all.any (fun it => checkValidObjId pred it.origId) ||
-      eventCauseAnyObjId c pred prospectivePred etbCostProspective?
-  | .afterImmediateFlickerStartReturn all _ _ _ c _ =>
-    all.any (fun it => checkValidObjId pred it.origId) ||
-      eventCauseAnyObjId c pred prospectivePred etbCostProspective?
-  | .afterImmediateFlickerReturnLoop rem all _ _ _ c pb? _ _ =>
-    rem.any (fun (it, eid) => checkValidObjId pred it.origId || checkValidObjId pred eid) ||
-      all.any (fun (it, eid) => checkValidObjId pred it.origId || checkValidObjId pred eid) ||
-      pb?.any (·.any (gameObjAnyObjId pred)) ||
-      eventCauseAnyObjId c pred prospectivePred etbCostProspective?
-  | .afterImmediateFlickerPostReturn ret _ _ _ c =>
-    ret.any (fun (it, eid) => checkValidObjId pred it.origId || checkValidObjId pred eid) ||
-      eventCauseAnyObjId c pred prospectivePred etbCostProspective?
-  | .afterMoveCountersPut tid _ c =>
-    checkValidObjId pred tid || eventCauseAnyObjId c pred prospectivePred etbCostProspective?
-  | _ => false
-
-private def interpStateAnyObjId (st : InterpState) (pred : ObjectId → Bool)
-    (prospectivePred : ObjectId → Bool := pred)
-    (etbCostProspective? : CostKind → ObjectId → Bool := fun _ _ => false) : Bool :=
-  st.ctx.targets.any (targetAnyObjId pred) ||
-    st.ctx.targetSlots.any (·.any (targetAnyObjId pred)) ||
-    checkValidOptObjId pred st.ctx.sourceId ||
-    checkValidOptObjId pred st.ctx.triggerSubjectId ||
-    checkValidObjIds pred st.ctx.triggerSubjectIds ||
-    st.ctx.sourceSnapshot.any (eventObjAnyObjId pred) ||
-    st.ctx.triggerSubjectSnapshot.any (eventObjAnyObjId pred) ||
-    st.stack.any (interpContAnyObjId · pred prospectivePred etbCostProspective?)
-
-private def resolutionChoiceAnyObjId (fc : ResolutionChoice) (pred : ObjectId → Bool)
-    (prospectivePred : ObjectId → Bool := pred)
-    (etbCostProspective? : CostKind → ObjectId → Bool := fun _ _ => false) : Bool :=
-  match fc with
-  | .topOrBottomDamage id _ sid => checkValidObjId pred id || checkValidOptObjId pred sid
-  | .sphinxsApproach id
-  | .mayMovePlusOne id
-  | .allianceMode id _
-  | .gollumMode id _
-  | .triggerModes id _ _
-  | .upToTriggerModes id _ _
-  | .stackHydeMode id
-  | .chooseKeyword id _
-  | .costPicks id _ _
-  | .maySacrificeAnotherCreatureForPower id
-  | .maySacrificeAnotherForDrawTreasure id
-  | .mayPaySymbolsThen _ _ id
-  | .mayBecomeBasePT id _ _
-  | .mayTapSourceThen _ id
-  | .palantirMayDraw _ id
-  | .mayCastCopy id
-  | .ultronMayPay id
-  | .visionMode id _
-  | .moonstoneMayExile id
-  | .blackGatePlayer id _ => checkValidObjId pred id
-  | .chooseCostCounterKinds sid? _ _ tid _ remIds chosen _ =>
-    checkValidOptObjId pred sid? || checkValidObjId pred tid ||
-      checkValidObjIds pred remIds || checkValidObjIds pred (chosen.map Prod.fst)
-  | .extrapolatePick _ ids
-  | .mayPutMilledPermanent ids _
-  | .castCopiesFree ids _ _
-  | .sacrificeCreatureEach _ _ ids
-  | .sacrificeLeastPower ids
-  | .sacrificeNontokenEach _ ids
-  | .orderLibraryBottom ids
-  | .mayCastFromGraveyard ids
-  | .mayCastCards ids _ _ _
-  | .mayCastInstantSorceryFromHand ids
-  | .mayCastUpToFromExile ids _
-  | .hydeRemoveCounter ids
-  | .mayPutHeroFromHandOrDraw ids
-  | .newTargetsForCopies ids
-  | .riddlesSplit ids
-  | .worldsPutCreatures ids
-  | .mayBeginOnBattlefield ids => checkValidObjIds pred ids
-  | .mayCastSuspended id => checkValidObjId pred id
-  | .mayPayThen _ _ sid
-  | .mayDiscardThen _ sid
-  | .discardThenStun _ sid
-  | .maySacrificeThen _ _ sid
-  | .exileFromRevealedHand _ sid
-  | .mayPayPickThen _ _ sid
-  | .mayPayExtort sid
-  | .mayPayManaForReflexive _ _ _ sid
-  | .hawkeyeModes _ _ sid
-  | .mayDiscardHandBalin sid
-  | .hydeMode sid
-  | .oddOrEvenDestroy sid
-  | .daredevilMayExile sid => checkValidOptObjId pred sid
-  | .exploreMayGraveyard cid => checkValidObjId pred cid
-  | .mayCreateTokens _ _ env => storedEvalEnvAnyObjId env pred
-  | .discardThen _ sid cid => checkValidOptObjId pred sid || checkValidOptObjId pred cid
-  | .stackTriggerUnusedMode oid sid _ _ =>
-    checkValidObjId pred oid || checkValidOptObjId pred sid
-  | .mayMoveAllCounters fid tid
-  | .crew fid tid _
-  | .zemoBoastExile fid tid => checkValidObjId pred fid || checkValidObjId pred tid
-  | .attachAnyEquipment hid elig => checkValidObjId pred hid || checkValidObjIds pred elig
-  | .mayRevealToHand l e _
-  | .nickFuryPut l e
-  | .riddlesChoosePile _ l e
-  | .revealPutCreatures l e _ => checkValidObjIds pred l || checkValidObjIds pred e
-  | .nickFuryMayTransform id os
-  | .mayCastCascade id os
-  | .mayCastGrima id os _ => checkValidObjId pred id || checkValidObjIds pred os
-  | .searchLibrary elig _ dest _ _
-  | .maySearchLibrary elig _ dest _ _ =>
-    checkValidObjIds pred elig || searchDestAnyObjId dest pred
-  | .sacrificeDamager ids _ _ chosen =>
-    checkValidObjIds pred ids || chosen.any (fun (_, id) => checkValidObjId pred id)
-  | .sheHulkMayDamage _ tgt sid => targetAnyObjId pred tgt || checkValidOptObjId pred sid
-  | .widowMayCounter sid ex => checkValidOptObjId pred sid || checkValidOptObjId pred ex
-  | .tricksterLibrary _ cid conn sid =>
-    checkValidObjId pred cid || checkValidOptObjId pred conn || checkValidOptObjId pred sid
-  | .mayChangeSpellTarget sid _ stg =>
-    checkValidObjId pred sid || stg.any (targetAnyObjId pred)
-  | .newTargetsForCopySlot copies _ stg =>
-    checkValidObjIds pred copies || stg.any (targetAnyObjId pred)
-  | .chooseCards ids _ purpose =>
-    checkValidObjIds pred ids ||
-      match purpose with
-      | .amassArmy _ _ att => checkValidOptObjId pred att
-      | _ => false
-  | .chooseEnteringAttackTarget rem chosen c =>
-    rem.any (enteringAttackItemAnyObjId · pred) ||
-      chosen.any (fun (it, atgt) =>
-        enteringAttackItemAnyObjId it pred || atgt.any (attackTargetAnyObjId pred)) ||
-      c.any (eventCauseAnyObjId · pred prospectivePred etbCostProspective?)
-  | .chooseTokenCopyObject ids _ _ _ _ atgt _ c sid opts =>
-    checkValidObjIds pred ids ||
-      atgt.any (attackTargetAnyObjId pred) ||
-      opts.any (attackTargetAnyObjId pred) ||
-      c.any (eventCauseAnyObjId · pred prospectivePred etbCostProspective?) ||
-      checkValidOptObjId pred sid
-  | .orderLibraryTop ids => checkValidObjIds pred ids
-  | .replaceDrawRevealLandOrNonland _ rids _ oc rc =>
-    rids.any (repIdAnyObjId pred · prospectivePred) ||
-      oc.any (eventCauseAnyObjId · pred prospectivePred etbCostProspective?) ||
-      rc.any (eventCauseAnyObjId · pred prospectivePred etbCostProspective?)
-  | .reselectAttackTarget ids _ c =>
-    checkValidObjIds pred ids ||
-      c.any (eventCauseAnyObjId · pred prospectivePred etbCostProspective?)
-  | _ => false
-
-private def pendingAnyObjId (p : Pending) (pred : ObjectId → Bool)
-    (prospectivePred : ObjectId → Bool := pred)
-    (etbCostProspective? : CostKind → ObjectId → Bool := fun _ _ => false) : Bool :=
-  match p with
-  | .sacrificePermanent _ sid
-  | .maySacrificeAnotherBolg _ sid => checkValidObjId pred sid
-  | .payWard _ sid _ chosen =>
-    checkValidObjId pred sid || checkValidObjIds pred chosen
-  | .chooseSacrificeCreature _ ids _
-  | .chooseLegend _ _ ids
-  | .mayCastFromLooked _ ids _ => checkValidObjIds pred ids
-  | .chooseLibraryPlacement _ (some id)
-  | .payOrLetCounter _ _ (some id)
-  | .mayPutArtifactFromHand _ (some id) => checkValidObjId pred id
-  | .mayAttachEquipment _ hid sid => checkValidObjId pred hid || checkValidOptObjId pred sid
-  | .mayHaveVillainConnive _ sid vid => checkValidObjId pred sid || checkValidObjId pred vid
-  | .mayCastExiledElseDamage _ cid _ sid _ =>
-    checkValidObjId pred cid || checkValidOptObjId pred sid
-  | .chooseReplacement _ rids => rids.any (repIdAnyObjId pred · prospectivePred)
-  | .resolutionChoice _ fc => resolutionChoiceAnyObjId fc pred prospectivePred etbCostProspective?
-  | .resolveRandom (.orderInto ids _ c) =>
-    checkValidObjIds pred ids || c.any (eventCauseAnyObjId · pred prospectivePred etbCostProspective?)
-  | .resolveRandom (.chooseObject ids) => checkValidObjIds pred ids
-  | _ => false
-
-private def postStepAnyObjId (st : PostStep) (pred : ObjectId → Bool)
-    (prospectivePred : ObjectId → Bool := pred)
-    (etbCostProspective? : CostKind → ObjectId → Bool := fun _ _ => false) : Bool :=
-  match st with
-  | .putArtifactOntoBattlefield _ cid hid =>
-    checkValidObjId pred cid || checkValidOptObjId pred hid
-  | .enteredBattlefieldSilent id _
-  | .returnedBattlefieldEndStep id _
-  | .returnedToBattlefield id _
-  | .addPlusOnesToSource id _
-  | .logPutsIntoHand _ id _
-  | .logInfluenceThenScryTwo id _
-  | .millSourceInfluenceCount _ id
-  | .resumeTriggerModesAfterLeave _ id _ _
-  | .resumeUpToTriggerModesAfterLeave _ id _ _
-  | .resumeHawkeyeModesAfterLeave _ id _ _
-  | .logExiledIfInExile id _
-  | .logReturnedToHand id _ _
-  | .finishMoveToOwnerGraveyardLog id _ _ _ _ _
-  | .logPutOnOwnerLibrary id _ _ _ _
-  | .logDiscardIfInGraveyard id _ _
-  | .logIfCountersIncreased id _ _ => checkValidObjId pred id
-  | .logExpiredPlayFromExile ids _ => checkValidObjIds pred ids
-  | .drawOneThenPlusOnesForDiscards _ sid
-  | .addPlusOnesForLoggedDiscards _ sid
-  | .queueTapAndStunReflexive _ _ sid
-  | .sheHulkAfterDamage _ _ sid => checkValidOptObjId pred sid
-  | .conniveTricksterTarget _ s1 s2 => checkValidOptObjId pred s1 || checkValidOptObjId pred s2
-  | .enteredBattlefieldPutRestBottomRandom _ cid rest c
-  | .nickFuryMayTransformOrBottom _ cid rest c =>
-    checkValidObjId pred cid || checkValidObjIds pred rest ||
-      c.any (eventCauseAnyObjId · pred prospectivePred etbCostProspective?)
-  | .finishSurveilHandMove _ fid _ rem c _ =>
-    checkValidObjId pred fid || checkValidObjIds pred rem ||
-      c.any (eventCauseAnyObjId · pred prospectivePred etbCostProspective?)
-  | .hawkeyeArrows _ _ tgts _ sid =>
-    tgts.any (targetAnyObjId pred) || checkValidOptObjId pred sid
-  | .dealDamageToEachOpponent _ _ sid c _ =>
-    checkValidOptObjId pred sid || c.any (eventCauseAnyObjId · pred prospectivePred etbCostProspective?)
-  | .revealPutCreaturesStep _ r p e c _ =>
-    checkValidObjIds pred r || checkValidObjIds pred p ||
-      checkValidObjIds pred e || c.any (eventCauseAnyObjId · pred prospectivePred etbCostProspective?)
-  | .gainLifePlayer _ _ c
-  | .drawCardsPlayer _ _ c
-  | .millOpponentsOnly _ _ c _
-  | .opponentsDrawOneLoop _ _ c
-  | .applyAggregatedLifelink _ c =>
-    c.any (eventCauseAnyObjId · pred prospectivePred etbCostProspective?)
-  | .discardCleanupIds _ rem jd _ =>
-    checkValidObjIds pred rem || jd.any (fun (id, _) => checkValidObjId pred id)
-  | .loseLifeForMilledManaValue _ ids c
-  | .discardHandIdsLoop _ ids _ c _
-  | .putRestOnBottomRandom _ ids c
-  | .returnToHandLoop ids c _
-  | .exileCardsLoop ids c _ =>
-    checkValidObjIds pred ids || c.any (eventCauseAnyObjId · pred prospectivePred etbCostProspective?)
-  | .discardMultiHandIdsLoop rem _ c _ =>
-    rem.any (fun (_, id) => checkValidObjId pred id) ||
-      c.any (eventCauseAnyObjId · pred prospectivePred etbCostProspective?)
-  | .continueOpeningBegin ids => checkValidObjIds pred ids
-  | .exileFromRevealedHandAfterMove _ _ eid _ sid
-  | .topOrBottomDamageFollowup eid _ _ _ _ sid =>
-    checkValidObjId pred eid || checkValidOptObjId pred sid
-  | .resumeProposalCostAfterLeave _ savedP =>
-    pendingAnyObjId savedP pred prospectivePred etbCostProspective?
-  | .runAfterRandom ar => afterRandomAnyObjId ar pred
-  | .grantAdventureExilePermission _ id c
-  | .grantPlayUntilEndOfNextTurn _ id c =>
-    checkValidObjId pred id || c.any (eventCauseAnyObjId · pred prospectivePred etbCostProspective?)
-  | .finishExileUntilNextEndStep _ id c =>
-    checkValidObjId pred id || eventCauseAnyObjId c pred prospectivePred etbCostProspective?
-  | .finishEndCombatPhase rem _ c _ =>
-    checkValidObjIds pred rem || eventCauseAnyObjId c pred prospectivePred etbCostProspective?
-  | .damageUpToOneAndPlayerLoop _ _ rem _ _ sid c _ =>
-    rem.any (fun (_, t) => targetAnyObjId pred t) ||
-      checkValidOptObjId pred sid || c.any (eventCauseAnyObjId · pred prospectivePred etbCostProspective?)
-  | .exileZemoBoastCards _ aid rem _ =>
-    checkValidObjId pred aid || checkValidObjIds pred rem
-  | .exileSearchedLinkedLoop _ rem sid c pf _ =>
-    checkValidObjIds pred rem || checkValidOptObjId pred sid ||
-      c.any (eventCauseAnyObjId · pred prospectivePred etbCostProspective?) || checkValidOptObjId pred pf
-  | .exileUntilInstantOrSorceryLoop _ _ _ c rem pf _ _ =>
-    checkValidObjIds pred rem || c.any (eventCauseAnyObjId · pred prospectivePred etbCostProspective?) ||
-      checkValidOptObjId pred pf
-  | .finishExileUntilSourceLeaves sid fid
-  | .recordCostSacrificedPower sid fid _ =>
-    checkValidOptObjId pred sid || checkValidObjId pred fid
-  | .exileTopForPlayLoop _ _ _ _ c pf _ =>
-    c.any (eventCauseAnyObjId · pred prospectivePred etbCostProspective?) || checkValidOptObjId pred pf
-  | .resolveCascadeLoop _ _ c ex pf _ =>
-    eventCauseAnyObjId c pred prospectivePred etbCostProspective? || checkValidObjIds pred ex ||
-      checkValidOptObjId pred pf
-  | .finishGrimaDirectCast _ _ fid os c =>
-    checkValidObjId pred fid || checkValidObjIds pred os ||
-      c.any (eventCauseAnyObjId · pred prospectivePred etbCostProspective?)
-  | .finishPaySneak _ sid aid atk c =>
-    checkValidObjId pred sid || checkValidObjId pred aid ||
-      attackTargetAnyObjId pred atk || c.any (eventCauseAnyObjId · pred prospectivePred etbCostProspective?)
-  | .finishPayBeamMeUp _ sid cid c =>
-    checkValidObjId pred sid || checkValidObjId pred cid ||
-      c.any (eventCauseAnyObjId · pred prospectivePred etbCostProspective?)
-  | .finishZemoBoastExileLogs _ sid pids =>
-    checkValidObjId pred sid || checkValidObjIds pred pids
-  | .moveIdsInOrderLoop ids _ _ c _ pm _ =>
-    checkValidObjIds pred ids || c.any (eventCauseAnyObjId · pred prospectivePred etbCostProspective?) ||
-      pm.any (fun (id, _) => checkValidObjId pred id)
-  | .movePublicCardsToHandLoop _ rem _ _ c pc _ _ =>
-    checkValidObjIds pred rem || c.any (eventCauseAnyObjId · pred prospectivePred etbCostProspective?) ||
-      pc.any (fun (id, _) => checkValidObjId pred id)
-  | .exileOpponentLibrariesLoop _ _ cids _ pid _ =>
-    checkValidObjIds pred cids || checkValidOptObjId pred pid
-  | .chooseCardsToHandLoop _ rem c pc _ =>
-    checkValidObjIds pred rem || c.any (eventCauseAnyObjId · pred prospectivePred etbCostProspective?) ||
-      pc.any (fun (id, _, _) => checkValidObjId pred id)
-  | .returnOwnedCreaturesLoop _ rem c sid _ pc _ =>
-    checkValidObjIds pred rem || eventCauseAnyObjId c pred prospectivePred etbCostProspective? ||
-      checkValidOptObjId pred sid || pc.any (fun (id, _, _) => checkValidObjId pred id)
-  | .placeSearchedHandLoop _ rem c pc _ =>
-    checkValidObjIds pred rem || c.any (eventCauseAnyObjId · pred prospectivePred etbCostProspective?) ||
-      pc.any (fun (id, _) => checkValidObjId pred id)
-  | .applyRiddlesToHandLoop _ rem toGy _ =>
-    checkValidObjIds pred rem || checkValidObjIds pred toGy
-  | .finishInspectLibraryRest _ _ rest c =>
-    checkValidObjIds pred rest || eventCauseAnyObjId c pred prospectivePred etbCostProspective?
-  | .fightCreatures sid tid c =>
-    checkValidObjId pred sid || checkValidObjId pred tid ||
-      c.any (eventCauseAnyObjId · pred prospectivePred etbCostProspective?)
-  | .finishAbilityResolution snap _ sid _ _ _ =>
-    eventObjAnyObjId pred snap || checkValidOptObjId pred sid
-  | _ => false
-
-mutual
-
-private partial def pendingReplacementAnyObjId (pr : PendingReplacement)
-    (pred : ObjectId → Bool) (prospectivePred : ObjectId → Bool := pred)
-    (etbCostProspective? : CostKind → ObjectId → Bool := fun _ _ => false) : Bool :=
-  match pr with
-  | .seq a b =>
-    pendingReplacementAnyObjId a pred prospectivePred etbCostProspective? ||
-      pendingReplacementAnyObjId b pred prospectivePred etbCostProspective?
-  | .dealDamageToPlayer _ _ src _ c _
-  | .dealDamageToPlayers _ _ src c _ _ =>
-    src.any (eventObjAnyObjId pred) || c.any (eventCauseAnyObjId · pred prospectivePred etbCostProspective?)
-  | .dealDamageFrom _ src tid _ _ c _ _ =>
-    src.any (eventObjAnyObjId pred) || checkValidObjId pred tid ||
-      c.any (eventCauseAnyObjId · pred prospectivePred etbCostProspective?)
-  | .dealFightDamage sid tid c _ _ _ =>
-    checkValidObjId pred sid || checkValidObjId pred tid ||
-      c.any (eventCauseAnyObjId · pred prospectivePred etbCostProspective?)
-  | .dealDamageToPermanent tid _ src c _ _
-  | .markDamageOn tid _ _ _ src _ _ c _ _ _ =>
-    checkValidObjId pred tid || src.any (eventObjAnyObjId pred) ||
-      c.any (eventCauseAnyObjId · pred prospectivePred etbCostProspective?)
-  | .gainLife _ _ c
-  | .createTreasureTokens _ _ _ c
-  | .draw _ _ c
-  | .copyNontokenCreatures _ _ c
-  | .setLife _ _ _ c
-  | .loseLifeAfterDraw _ _ c => c.any (eventCauseAnyObjId · pred prospectivePred etbCostProspective?)
-  | .addPlusOnePlusOneTo tid _ _ _ c
-  | .addCounters tid _ _ _ _ c
-  | .recordPutCounters tid _ _ _ c
-  | .putCountersDeferredLog tid _ _ _ _ c
-  | .untapPermanent tid _ _ c _
-  | .addLoreCounters tid _ c
-  | .finishPlaceSearched _ tid _ _ c
-  | .counterStackSpell tid _ _ _ c _ _ =>
-    checkValidObjId pred tid || c.any (eventCauseAnyObjId · pred prospectivePred etbCostProspective?)
-  | .destroyPermanent tid c pb _ _ =>
-    checkValidObjId pred tid || c.any (eventCauseAnyObjId · pred prospectivePred etbCostProspective?) ||
-      pb.any (·.any (gameObjAnyObjId pred))
-  | .logPutCounterDelta tid _ _ _
-  | .finishManaAbilityMountainTrigger _ tid
-  | .finishPutLandFromHand tid
-  | .putShadowCounter tid
-  | .finishShadowCounter tid _
-  | .returnStackSpell tid _ _ _
-  | .finishTurnFaceUp _ tid _
-  | .finishBecomeCast _ tid _ _ _ => checkValidObjId pred tid
-  | .move id _ _ _ _ _ _ _ atgt _ _ _ _ _ _ _ pb _ _ _ _ att _ c _ skip _ =>
-    checkValidObjId pred id || atgt.any (attackTargetAnyObjId pred) ||
-      pb.any (·.any (gameObjAnyObjId pred)) || checkValidOptObjId pred att ||
-      c.any (eventCauseAnyObjId · pred prospectivePred etbCostProspective?) || checkValidObjIds pred skip
-  | .moveSimultaneousToGraveyard ids pb c _ _ =>
-    checkValidObjIds pred ids || pb.any (·.any (gameObjAnyObjId pred)) ||
-      c.any (eventCauseAnyObjId · pred prospectivePred etbCostProspective?)
-  | .createToken _ _ _ _ atgt _ _ _ c _ =>
-    atgt.any (attackTargetAnyObjId pred) || c.any (eventCauseAnyObjId · pred prospectivePred etbCostProspective?)
-  | .createKindTokens _ _ _ _ _ atgt _ c copyEnv =>
-    storedEvalEnvAnyObjId copyEnv pred ||
-      atgt.any (attackTargetAnyObjId pred) || c.any (eventCauseAnyObjId · pred prospectivePred etbCostProspective?)
-  | .createTokenBatches batches _ atgt _ _ c =>
-    batches.any (fun b =>
-      b.attackingTarget.any (attackTargetAnyObjId pred) ||
-        b.cause.any (eventCauseAnyObjId · pred prospectivePred etbCostProspective?)) ||
-      atgt.any (attackTargetAnyObjId pred) || c.any (eventCauseAnyObjId · pred prospectivePred etbCostProspective?)
-  | .createAndMarkTokensAttacking _ _ _ _ _ sid c copyEnv _ opts =>
-    checkValidOptObjId pred sid ||
-      storedEvalEnvAnyObjId copyEnv pred ||
-      opts.any (attackTargetAnyObjId pred) ||
-      c.any (eventCauseAnyObjId · pred prospectivePred etbCostProspective?)
-  | .commitEnteringAttackItems chosen c _ pe pb _ =>
-    chosen.any (fun (it, atgt) =>
-      enteringAttackItemAnyObjId it pred || atgt.any (attackTargetAnyObjId pred)) ||
-      c.any (eventCauseAnyObjId · pred prospectivePred etbCostProspective?) ||
-      pe.any (fun (id, _, _, _, _) => checkValidObjId pred id) ||
-      pb.any (·.any (gameObjAnyObjId pred))
-  | .finishEnteringAttackCards pe c _ =>
-    pe.any (fun (id, _, _, _, _) => checkValidObjId pred id) ||
-      c.any (eventCauseAnyObjId · pred prospectivePred etbCostProspective?)
-  | .finishEnteringAttackCard nid _ _ _ _ c =>
-    checkValidOptObjId pred nid || c.any (eventCauseAnyObjId · pred prospectivePred etbCostProspective?)
-  | .afterLastPermanentEnters fid _ hid =>
-    checkValidOptObjId pred fid || checkValidOptObjId pred hid
-  | .shuffleThen _ ar => afterRandomAnyObjId ar pred
-  | .drawOne _ app _ c
-  | .drawSubDraws _ _ app c =>
-    app.any (repIdAnyObjId pred · prospectivePred) ||
-      c.any (eventCauseAnyObjId · pred prospectivePred etbCostProspective?)
-  | .connive _ sid => checkValidOptObjId pred sid
-  | .finishSbaSweep moves pb _ pwm sm tok cop ia ie ica lg _ =>
-    (moves ++ pwm ++ sm).any (fun m => checkValidObjId pred m.objectId) ||
-      pb.any (gameObjAnyObjId pred) || checkValidObjIds pred tok ||
-      checkValidObjIds pred cop || checkValidObjIds pred ia ||
-      (ie ++ ica).any (fun (a, b) => checkValidObjId pred a || checkValidObjId pred b) ||
-      lg.any (fun (_, _, ids) => checkValidObjIds pred ids)
-  | .finishProliferateEachKind _ tid _ _ c =>
-    checkValidObjId pred tid || eventCauseAnyObjId c pred prospectivePred etbCostProspective?
-  | .untapStepPermanents ids _
-  | .addLoreAfterDrawStep ids => checkValidObjIds pred ids
-  | .restorePending p _ _ _ _ => pendingAnyObjId p pred prospectivePred etbCostProspective?
-  | .restorePausedBatch _ _ _ c objs pls effs pend stk _ qle =>
-    c.any (eventCauseAnyObjId · pred prospectivePred etbCostProspective?) || objs.any (gameObjAnyObjId pred) ||
-      pls.any (playerAnyObjId · pred) ||
-      effs.any (fun (_, sp) => specAnyObjId sp pred prospectivePred) ||
-      pendingAnyObjId pend pred prospectivePred etbCostProspective? ||
-      stk.any (stackEntryAnyObjId · pred prospectivePred etbCostProspective?) ||
-      checkValidObjIds pred qle
-  | .finishBecomeActivated _ _ sid _ aid snap orig _ _
-  | .finishPostLoyaltyActivated _ _ sid _ aid snap orig _ _ =>
-    checkValidOptObjId pred sid || checkValidOptObjId pred aid ||
-      snap.any (eventObjAnyObjId pred) || orig.any (gameObjAnyObjId pred)
-  | .payCostPickItems _ aid sid _ rem _ _ =>
-    checkValidOptObjId pred aid || checkValidOptObjId pred sid || checkValidObjIds pred rem
-  | .finishActivationExtraCosts _ sid fo .. =>
-    checkValidObjId pred sid || checkValidOptObjId pred fo
-  | .finishActivateManaAbilityPicks _ id _ _ _ rem _ _ _ _ _ _ prevP _ _ _ _ _ _ exileSymIds _ _ _ crewIds _ _ _ =>
-    checkValidObjId pred id || checkValidObjIds pred rem || checkValidObjIds pred exileSymIds ||
-      checkValidObjIds pred crewIds ||
-      pendingAnyObjId prevP pred prospectivePred etbCostProspective?
-  | .finishActivateManaAbilityPostSac _ id _ snap _ _ _ _ _ _ prevP _ _ _ _ =>
-    checkValidObjId pred id || eventObjAnyObjId pred snap ||
-      pendingAnyObjId prevP pred prospectivePred etbCostProspective?
-  | .runModalManaEffect _ sid _ =>
-    checkValidObjId pred sid
-  | .finishConniveDraws _ ed c _ =>
-    ed.any (fun (_, r) => repIdAnyObjId pred r prospectivePred) ||
-      c.any (eventCauseAnyObjId · pred prospectivePred etbCostProspective?)
-  | .amass _ _ _ att c
-  | .finishFreshAmass _ _ _ att c _ =>
-    checkValidOptObjId pred att || c.any (eventCauseAnyObjId · pred prospectivePred etbCostProspective?)
-  | .finishAmassOn _ aid _ _ att _ c =>
-    checkValidObjId pred aid || checkValidOptObjId pred att ||
-      c.any (eventCauseAnyObjId · pred prospectivePred etbCostProspective?)
-  | .placeSearchedBatch _ rem _ c ent pb _ _ =>
-    checkValidObjIds pred rem || c.any (eventCauseAnyObjId · pred prospectivePred etbCostProspective?) ||
-      ent.any (fun (id, _) => checkValidObjId pred id) ||
-      pb.any (·.any (gameObjAnyObjId pred))
-  | .finishSearchAfterPlace _ fid dest _ _ hr c =>
-    checkValidOptObjId pred fid || searchDestAnyObjId dest pred ||
-      checkValidObjIds pred hr || c.any (eventCauseAnyObjId · pred prospectivePred etbCostProspective?)
-  | .finishSurveilPostMove _ card fid rem c _ =>
-    gameObjAnyObjId pred card || checkValidObjId pred fid ||
-      checkValidObjIds pred rem || c.any (eventCauseAnyObjId · pred prospectivePred etbCostProspective?)
-  | .untapPermanentsLoop ids c _ sid _ =>
-    checkValidObjIds pred ids || c.any (eventCauseAnyObjId · pred prospectivePred etbCostProspective?) ||
-      checkValidOptObjId pred sid
-  | .surveilMoveLoop _ ids c _
-  | .requestOrderInto ids _ _ c
-  | .millCardsLoop _ ids _ c _ _ _ _
-  | .moveCardsToGraveyardLoop ids c _
-  | .phaseInControlledLoop ids c _ _ _ =>
-    checkValidObjIds pred ids || c.any (eventCauseAnyObjId · pred prospectivePred etbCostProspective?)
-  | .finishProliferateTarget _ tid _ _ rtgts pids _ _ _ c =>
-    checkValidObjId pred tid || rtgts.any (targetAnyObjId pred) ||
-      checkValidObjIds pred pids || c.any (eventCauseAnyObjId · pred prospectivePred etbCostProspective?)
-  | .finishChooseDiscardCard _ card _ => gameObjAnyObjId pred card
-  | .finishBeginOnBattlefield fid rem =>
-    checkValidObjId pred fid || checkValidObjIds pred rem
-  | .continueSpellModes _ _ tgts _ _ _ _ sid _ _ _ =>
-    tgts.any (targetAnyObjId pred) || checkValidOptObjId pred sid
-  | .continueInterpreter st =>
-    interpStateAnyObjId st pred prospectivePred etbCostProspective?
-  | .empowerJace _ _ _ tid c =>
-    checkValidOptObjId pred tid || c.any (eventCauseAnyObjId · pred prospectivePred etbCostProspective?)
-  | .destroyPermanentsLoop r a _ _ _ pb c _ =>
-    checkValidObjIds pred r || checkValidObjIds pred a ||
-      pb.any (·.any (gameObjAnyObjId pred)) || c.any (eventCauseAnyObjId · pred prospectivePred etbCostProspective?)
-  | .sacrificePermanentsLoop rem pb c _ _ _ =>
-    rem.any (fun (_, id) => checkValidObjId pred id) ||
-      pb.any (·.any (gameObjAnyObjId pred)) || c.any (eventCauseAnyObjId · pred prospectivePred etbCostProspective?)
-  | .putToBattlefieldLoop _ r e _ _ _ _ _ _ c pb _ =>
-    checkValidObjIds pred r || checkValidObjIds pred e ||
-      c.any (eventCauseAnyObjId · pred prospectivePred etbCostProspective?) || pb.any (·.any (gameObjAnyObjId pred))
-  | .returnLinkedExileLoop r c e pb pl _ =>
-    checkValidObjIds pred r || c.any (eventCauseAnyObjId · pred prospectivePred etbCostProspective?) ||
-      checkValidObjIds pred e || pb.any (·.any (gameObjAnyObjId pred)) ||
-      pl.any (fun (id, _) => checkValidObjId pred id)
-  | .finishLinkedExileMove r pb pl e _ =>
-    checkValidObjIds pred r || pb.any (·.any (gameObjAnyObjId pred)) ||
-      pl.any (fun (id, _) => checkValidObjId pred id) || checkValidObjIds pred e
-  | .flickerLoop r ex ent _ _ _ _ _ c pb _ _ =>
-    checkValidObjIds pred r || checkValidObjIds pred ex || checkValidObjIds pred ent ||
-      c.any (eventCauseAnyObjId · pred prospectivePred etbCostProspective?) || pb.any (·.any (gameObjAnyObjId pred))
-  | .finishMillChooseForHand _ p _ m _ _ _ _ c =>
-    checkValidObjIds pred p || checkValidObjIds pred m ||
-      c.any (eventCauseAnyObjId · pred prospectivePred etbCostProspective?)
-  | .finishPostStep st => postStepAnyObjId st pred prospectivePred etbCostProspective?
-  | .leavePlayersWhoLost sp _ _ _ _
-  | .finishConcede _ _ _ sp _ _ _ _
-  | .concedePlayersLoop _ _ _ _ _ _ sp _ _ _ _ =>
-    sp.any (pendingAnyObjId · pred prospectivePred etbCostProspective?)
-  | .endControlExileLoop rem c pl extra _ _ =>
-    rem.any (fun (id, _, _) => checkValidObjId pred id) ||
-      c.any (eventCauseAnyObjId · pred prospectivePred etbCostProspective?) ||
-      pl.any (fun (id, _) => checkValidObjId pred id) ||
-      checkValidObjIds pred extra
-  | .placeSearchedGraveyardLoop ids c pl _ =>
-    checkValidObjIds pred ids || c.any (eventCauseAnyObjId · pred prospectivePred etbCostProspective?) ||
-      pl.any (fun (id, _, _) => checkValidObjId pred id)
-  | .runPostCastCleanup pc => postCastCleanupAnyObjId pc pred
-  | .continueCheckpointReplay rem full rev lm _ _ _ _ =>
-    (rem ++ full).any (fun (_, ev) =>
-      gameChangeAnyObjId ev.change pred prospectivePred etbCostProspective? ||
-        ev.cause?.any (eventCauseAnyObjId · pred prospectivePred etbCostProspective?)) ||
-      (rev ++ lm).any (fun (a, b) => checkValidObjId pred a || checkValidObjId pred b)
-  | .phaseOutPermanentsLoop rem c ps _ _ =>
-    checkValidObjIds pred rem || c.any (eventCauseAnyObjId · pred prospectivePred etbCostProspective?) ||
-      ps.any (fun (id, eo) => checkValidObjId pred id || eventObjAnyObjId pred eo)
-  | _ => false
-
-private partial def continuationChangeAnyObjId (cc : ContinuationChange)
-    (pred : ObjectId → Bool) (prospectivePred : ObjectId → Bool := pred)
-    (etbCostProspective? : CostKind → ObjectId → Bool := fun _ _ => false) : Bool :=
-  match cc with
-  | .recentTokenIds v => checkValidObjIds pred v
-  | .pendingFreeCopies v => v.any (fun (_, ids, _, _) => checkValidObjIds pred ids)
-  | .pendingMayCastFromExile v => v.any (fun (_, ids, _) => checkValidObjIds pred ids)
-  | .postCastCleanup v => v.any (postCastCleanupAnyObjId · pred)
-  | .conniveSource v
-  | .resolvingSpell v
-  | .resolvingAbility v => checkValidOptObjId pred v
-  | .pendingReplacement v =>
-    v.any (pendingReplacementAnyObjId · pred prospectivePred etbCostProspective?)
-  | .pushOuterPendingReplacement v =>
-    pendingReplacementAnyObjId v pred prospectivePred etbCostProspective?
-  | .stagedAttackTokenBatches v =>
-    v.any (fun b =>
-      b.attackingTarget.any (attackTargetAnyObjId pred) ||
-        b.cause.any (eventCauseAnyObjId · pred prospectivePred etbCostProspective?))
-  | .stashedCause v => v.any (eventCauseAnyObjId · pred prospectivePred etbCostProspective?)
-  | .afterRandom v => afterRandomAnyObjId v pred
-  | .resolutionFinish v =>
-    v.any fun
-      | .ability oid snap _ sid _ =>
-        checkValidObjId pred oid || eventObjAnyObjId pred snap || checkValidOptObjId pred sid
-      | .spell se snap _ =>
-        stackEntryAnyObjId se pred prospectivePred etbCostProspective? || eventObjAnyObjId pred snap
-  | .pendingResolvedEvent v =>
-    v.any (fun (eo, _, c) =>
-      eventObjAnyObjId pred eo || eventCauseAnyObjId c pred prospectivePred etbCostProspective?)
-  | .stepEnv v => v.any (fun (_, o) => stepOutcomeAnyObjId o pred)
-  | .bindStepOutcome _ o => stepOutcomeAnyObjId o pred
-  | .interpWait? v => v.any (interpStateAnyObjId · pred prospectivePred etbCostProspective?)
-  | _ => false
-
-private partial def continuationFrameAnyObjId (f : ContinuationFrame)
-    (pred : ObjectId → Bool) (prospectivePred : ObjectId → Bool := pred)
-    (etbCostProspective? : CostKind → ObjectId → Bool := fun _ _ => false) : Bool :=
-  checkValidObjIds pred f.recentTokenIds ||
-    f.pendingFreeCopies.any (fun (_, ids, _, _) => checkValidObjIds pred ids) ||
-    f.pendingMayCastFromExile.any (fun (_, ids, _) => checkValidObjIds pred ids) ||
-    f.postCastCleanup.any (postCastCleanupAnyObjId · pred) ||
-    f.pendingReplacement.any (pendingReplacementAnyObjId · pred prospectivePred etbCostProspective?) ||
-    f.outerPendingReplacements.any (pendingReplacementAnyObjId · pred prospectivePred etbCostProspective?) ||
-    checkValidOptObjId pred f.conniveSource ||
-    f.stagedAttackTokenBatches.any (fun b =>
-      b.attackingTarget.any (attackTargetAnyObjId pred) ||
-        b.cause.any (eventCauseAnyObjId · pred prospectivePred etbCostProspective?)) ||
-    f.resolvingContext.any (fun (sid, _) => checkValidOptObjId pred sid) ||
-    f.stashedCause.any (eventCauseAnyObjId · pred prospectivePred etbCostProspective?) ||
-    checkValidOptObjId pred f.resolvingSpell ||
-    checkValidOptObjId pred f.resolvingAbility ||
-    afterRandomAnyObjId f.afterRandom pred ||
-    f.resolutionFinish.any (fun
-      | .ability oid snap _ sid _ =>
-        checkValidObjId pred oid || eventObjAnyObjId pred snap || checkValidOptObjId pred sid
-      | .spell se snap _ =>
-        stackEntryAnyObjId se pred prospectivePred etbCostProspective? || eventObjAnyObjId pred snap) ||
-    f.pendingResolvedEvent.any (fun (eo, _, c) =>
-      eventObjAnyObjId pred eo || eventCauseAnyObjId c pred prospectivePred etbCostProspective?) ||
-    f.stepEnv.any (fun (_, o) => stepOutcomeAnyObjId o pred) ||
-    f.interpWait?.any (interpStateAnyObjId · pred prospectivePred etbCostProspective?)
-
-private partial def gameChangeAnyObjId (ch : GameChange) (pred : ObjectId → Bool)
-    (prospectivePred : ObjectId → Bool := pred)
-    (etbCostProspective? : CostKind → ObjectId → Bool := fun _ _ => false) : Bool :=
-  let proposalChangeRefs : ProposalChange → Bool
-    | .tapped ids | .teamworkCreatures ids => checkValidObjIds pred ids
-    | .pushTapped id => checkValidObjId pred id
-    | .origPerm pm => pm.any (fun p => checkValidOptObjId pred p.prepareSource)
-    | _ => false
-  match ch with
-  | .engine (.addPlayer pl) => playerAnyObjId pl pred
-  | .engine (.materializeObject obj _) => gameObjAnyObjId pred obj
-  | .engine (.object id oc) =>
-    checkValidObjId pred id ||
-      match oc with
-      | .linkedExile ids | .leaveTriggerExile ids => checkValidObjIds pred ids
-      | .pushLinkedExile tid | .pushLeaveTriggerExile tid => checkValidObjId pred tid
-      | .exiledBy tid => checkValidOptObjId pred tid
-      | _ => false
-  | .engine (.removeStackEntry id)
-  | .engine (.stackEntry id _) => checkValidObjId pred id
-  | .engine (.pushStack e) => stackEntryAnyObjId e pred prospectivePred etbCostProspective?
-  | .engine (.proposedSpell (some prop)) =>
-    checkValidObjId pred prop.spellId ||
-      checkValidOptObjId pred prop.sourceId ||
-      gameObjAnyObjId pred prop.original ||
-      eventObjAnyObjId pred prop.originalSnapshot ||
-      checkValidObjIds pred prop.tapped ||
-      checkValidObjIds pred prop.teamworkCreatures ||
-      checkValidOptObjId pred prop.sneakAttacker ||
-      checkValidOptObjId pred prop.beamMeUpCreature ||
-      prop.origPerm.any (fun p => checkValidOptObjId pred p.prepareSource)
-  | .engine (.proposal pc) => proposalChangeRefs pc
-  | .engine (.proposalChanges pcs) => pcs.any proposalChangeRefs
-  | .engine (.beginProposalAction (.manaAbility sid)) => checkValidOptObjId pred sid
-  | .engine (.pauseBatch _ c objs pls effs pend stk) =>
-    c.any (eventCauseAnyObjId · pred prospectivePred etbCostProspective?) ||
-      objs.any (gameObjAnyObjId pred) ||
-      pls.any (playerAnyObjId · pred) ||
-      effs.any (fun (_, sp) => specAnyObjId sp pred prospectivePred) ||
-      pendingAnyObjId pend pred prospectivePred etbCostProspective? ||
-      stk.any (stackEntryAnyObjId · pred prospectivePred etbCostProspective?)
-  | .engine (.setPausedBatchCause (some c)) =>
-    eventCauseAnyObjId c pred prospectivePred etbCostProspective?
-  | .engine (.pushContinuationFrame f) =>
-    continuationFrameAnyObjId f pred prospectivePred etbCostProspective?
-  | .engine (.continuation cc) =>
-    continuationChangeAnyObjId cc pred prospectivePred etbCostProspective?
-  | .engine (.waitingTriggers wts)
-  | .engine (.enqueueWaitingTriggers wts) =>
-    wts.any fun wt =>
-      gameObjAnyObjId pred wt.source ||
-        checkValidOptObjId pred wt.causeId ||
-        checkValidObjIds pred wt.causeIds ||
-        wt.cause.any (gameObjAnyObjId pred) ||
-        wt.eventCause.any (eventCauseAnyObjId · pred prospectivePred etbCostProspective?) ||
-        wt.delayedTrigger.any (fun (k, c) =>
-          delayedKindAnyObjId pred k ||
-            eventCauseAnyObjId c pred prospectivePred etbCostProspective?)
-  | .engine (.queueLinkedExile ids) => checkValidObjIds pred ids
-  | .engine (.replacementOrder rids) => rids.any (repIdAnyObjId pred · prospectivePred)
-  | .engine (.pendingBlockerAssignments asgns) =>
-    asgns.any (fun a =>
-      checkValidObjId pred a.source || a.toCreatures.any (fun (cid, _) => checkValidObjId pred cid))
-  | .engine (.pending p) => pendingAnyObjId p pred prospectivePred etbCostProspective?
-  | .rules (.zone (.created eo _))
-  | .rules (.zone (.ceasedToExist eo))
-  | .rules (.permanent (.tapped eo _))
-  | .rules (.permanent (.untapped eo))
-  | .rules (.permanent (.phasedOut eo _))
-  | .rules (.permanent (.phasedIn eo _))
-  | .rules (.permanent (.transformed eo _))
-  | .rules (.permanent (.turnedFaceUp eo))
-  | .rules (.permanent (.turnedFaceDown eo))
-  | .rules (.permanent (.counters (.object eo) ..))
-  | .rules (.permanent (.designation eo _ _)) => eventObjAnyObjId pred eo
-  | .rules (.permanent (.attached eo host prev)) =>
-    eventObjAnyObjId pred eo || checkValidObjId pred host || checkValidOptObjId pred prev
-  | .rules (.permanent (.unattached eo fromHost)) =>
-    eventObjAnyObjId pred eo || checkValidObjId pred fromHost
-  | .rules (.zone (.moved before after ..)) =>
-    eventObjAnyObjId pred before || eventObjAnyObjId pred after
-  | .rules (.damage (.dealt pkts)) =>
-    pkts.any fun pkt =>
-      eventObjAnyObjId pred pkt.source ||
-        match pkt.recipient with
-        | .permanent eo | .battle eo => eventObjAnyObjId pred eo
-        | .player _ => false
-  | .rules (.damage (.marked id _)) => checkValidObjId pred id
-  | .rules (.damage (.markedCleared ids)) => checkValidObjIds pred ids
-  | .rules (.damage (.prevented src rec _)) =>
-    eventObjAnyObjId pred src ||
-      match rec with
-      | .permanent eo | .battle eo => eventObjAnyObjId pred eo
-      | .player _ => false
-  | .rules (.combat (.attackersDeclared _ decls)) =>
-    decls.any (fun (eo, tgt) => eventObjAnyObjId pred eo || attackTargetAnyObjId pred tgt)
-  | .rules (.combat (.becameAttacking eo tgt)) =>
-    eventObjAnyObjId pred eo || attackTargetAnyObjId pred tgt
-  | .rules (.combat (.blockersDeclared _ decls)) =>
-    decls.any (fun (eo, aid) => eventObjAnyObjId pred eo || checkValidObjId pred aid)
-  | .rules (.combat (.becameBlocked eo blks)) =>
-    eventObjAnyObjId pred eo || checkValidObjIds pred blks
-  | .rules (.combat (.remainedUnblocked eo))
-  | .rules (.combat (.removedFromCombat eo)) => eventObjAnyObjId pred eo
-  | .rules (.combat (.damageAssigned _ _ asgns)) =>
-    asgns.any (fun a =>
-      checkValidObjId pred a.source || a.toCreatures.any (fun (cid, _) => checkValidObjId pred cid))
-  | .rules (.cast (.proposed obj ..)) => checkValidObjId pred obj
-  | .rules (.cast (.announced obj _ _ costs)) =>
-    checkValidObjId pred obj || costs.any fun
-      | .teamwork ids => checkValidObjIds pred ids
-      | .behold id | .sacrifice id | .discard id | .beamMeUp id => checkValidObjId pred id
-      | .sneak id atk => checkValidObjId pred id || atk.any (attackTargetAnyObjId pred)
-      | _ => false
-  | .rules (.cast (.targeted obj tgts ..)) =>
-    checkValidObjId pred obj || tgts.any (targetAnyObjId pred)
-  | .rules (.cast (.spellCast spell ..)) => eventObjAnyObjId pred spell
-  | .rules (.cast (.abilityActivated ab src ..)) =>
-    checkValidObjId pred ab || eventObjAnyObjId pred src
-  | .rules (.triggerQueue (.triggered src _ _ _)) => eventObjAnyObjId pred src
-  | .rules (.triggerQueue (.putOnStack stObj src _ spec)) =>
-    checkValidObjId pred stObj ||
-      eventObjAnyObjId pred src ||
-      checkValidOptObjId pred spec.sourceId ||
-      checkValidOptObjId pred spec.triggerCauseId ||
-      checkValidObjIds pred spec.triggerCauseIds ||
-      spec.triggerCauseStatus.any (statusAnyObjId pred) ||
-      spec.delayedTrigger.any (fun (k, c) =>
-        delayedKindAnyObjId pred k || eventCauseAnyObjId c pred prospectivePred etbCostProspective?)
-  | .rules (.triggerQueue (.modeChosen src ..)) => checkValidObjId pred src
-  | .rules (.stackObject (.copied orig copy _)) =>
-    checkValidObjId pred orig || eventObjAnyObjId pred copy
-  | .rules (.stackObject (.resolved eo _ srcId _)) =>
-    eventObjAnyObjId pred eo || checkValidOptObjId pred srcId
-  | .rules (.stackObject (.removedOnResolution eo)) => eventObjAnyObjId pred eo
-  | .rules (.player (.manaAdded _ units))
-  | .rules (.player (.manaEmptied _ units _)) =>
-    units.any (fun u => checkValidOptObjId pred u.source)
-  | .rules (.player (.manaSpent _ units forObj)) =>
-    checkValidOptObjId pred forObj || units.any (fun u => checkValidOptObjId pred u.source)
-  | .rules (.player (.scried _ top bot ..)) =>
-    checkValidObjIds pred top || checkValidObjIds pred bot
-  | .rules (.player (.surveilled _ top gy ..)) =>
-    checkValidObjIds pred top || checkValidObjIds pred gy
-  | .rules (.player (.lookedAt _ cs))
-  | .rules (.player (.revealed _ cs))
-  | .rules (.player (.searched _ _ cs))
-  | .rules (.player (.shuffled _ cs))
-  | .rules (.player (.proliferated _ cs _)) => checkValidObjIds pred cs
-  | .rules (.player (.ringTempted _ b _)) => checkValidOptObjId pred b
-  | .rules (.player (.optionalOnceActed _ s)) => checkValidObjId pred s
-  | .rules (.continuousEffect (.created _ spec))
-  | .rules (.continuousEffect (.expired _ (some spec))) =>
-    specAnyObjId spec pred prospectivePred
-  | .rules (.delayedTrigger (.created dt))
-  | .rules (.delayedTrigger (.consumed dt))
-  | .rules (.delayedTrigger (.expired dt)) =>
-    delayedTriggerAnyObjId dt pred prospectivePred etbCostProspective?
-  | _ => false
-
-end
-
-private def gameChangeReferencesObject (ch : GameChange) (oid : ObjectId) : Bool :=
-  gameChangeAnyObjId ch (· == oid)
-
-mutual
-
-private partial def pendingReplacementMaxTs (pr : PendingReplacement) : Nat :=
-  let objTs (o : GameObject) : Nat :=
-    if o.id != noSourceSentinelId then o.timestamp else 0
-  let objsTs (os : Array GameObject) : Nat :=
-    os.foldl (fun acc o => max acc (objTs o)) 0
-  let optObjsTs (pb : Option (Array GameObject)) : Nat :=
-    pb.map objsTs |>.getD 0
-  match pr with
-  | .seq a b => max (pendingReplacementMaxTs a) (pendingReplacementMaxTs b)
-  | .move _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ pb ..
-  | .moveSimultaneousToGraveyard _ pb ..
-  | .destroyPermanent _ _ pb _ _
-  | .commitEnteringAttackItems _ _ _ _ pb ..
-  | .placeSearchedBatch _ _ _ _ _ pb ..
-  | .destroyPermanentsLoop _ _ _ _ _ pb ..
-  | .sacrificePermanentsLoop _ pb ..
-  | .putToBattlefieldLoop _ _ _ _ _ _ _ _ _ _ pb ..
-  | .returnLinkedExileLoop _ _ _ pb ..
-  | .finishLinkedExileMove _ pb ..
-  | .flickerLoop _ _ _ _ _ _ _ _ _ pb .. => optObjsTs pb
-  | .finishSbaSweep _ pb .. => objsTs pb
-  | .restorePausedBatch _ _ _ _ objs .. => objsTs objs
-  | .finishBecomeActivated _ _ _ _ _ _ orig ..
-  | .finishPostLoyaltyActivated _ _ _ _ _ _ orig .. => orig.map objTs |>.getD 0
-  | .finishSurveilPostMove _ card ..
-  | .finishChooseDiscardCard _ card _ => objTs card
-  | .continueCheckpointReplay rem full .. =>
-    (rem ++ full).foldl (fun acc (_, ev) => max acc (gameChangeMaxTs ev.change)) 0
-  | _ => 0
-
-private partial def gameChangeMaxTs (ch : GameChange) : Nat :=
-  let objTs (o : GameObject) : Nat :=
-    if o.id != noSourceSentinelId then o.timestamp else 0
-  match ch with
-  | .engine (.materializeObject obj _) => objTs obj
-  | .engine (.pauseBatch _ _ objs ..) =>
-    objs.foldl (fun acc o => max acc (objTs o)) 0
-  | .engine (.waitingTriggers wts)
-  | .engine (.enqueueWaitingTriggers wts) =>
-    wts.foldl (fun acc wt =>
-      max acc (max (objTs wt.source) (wt.cause.map objTs |>.getD 0))) 0
-  | .engine (.proposedSpell (some prop)) => objTs prop.original
-  | .engine (.pushContinuationFrame f) =>
-    let prTs := f.pendingReplacement.map pendingReplacementMaxTs |>.getD 0
-    let outerTs :=
-      f.outerPendingReplacements.foldl (fun acc pr => max acc (pendingReplacementMaxTs pr)) 0
-    max prTs outerTs
-  | .engine (.continuation (.pendingReplacement (some pr)))
-  | .engine (.continuation (.pushOuterPendingReplacement pr)) => pendingReplacementMaxTs pr
-  | .rules (.delayedTrigger (.created dt))
-  | .rules (.delayedTrigger (.consumed dt))
-  | .rules (.delayedTrigger (.expired dt)) => dt.source.map objTs |>.getD 0
-  | _ => 0
-
-end
-
-private def newlyCreatedIdsOfChange (ch : GameChange) : Array ObjectId :=
-  match ch with
-  | .engine (.materializeObject obj _) =>
-    if obj.id != noSourceSentinelId then #[obj.id] else #[]
-  | .engine (.pending (.chooseReplacement _ rids))
-  | .engine (.replacementOrder rids) =>
-    rids.foldl (fun acc r =>
-      match r.object with
-      | some id =>
-        if repEffKindIsProspectiveEnter r.kind && id != noSourceSentinelId && !acc.contains id then
-          acc.push id
-        else acc
-      | none => acc) #[]
-  | .rules (.zone (.created eo _)) =>
-    match eo.id with
-    | some id => if id != noSourceSentinelId then #[id] else #[]
-    | none => #[]
-  | .rules (.zone (.moved before after ..)) =>
-    match after.id with
-    | some aid => if before.id != some aid && aid != noSourceSentinelId then #[aid] else #[]
-    | none => #[]
-  | .rules (.cast (.proposed id ..)) =>
-    if id != noSourceSentinelId then #[id] else #[]
-  | .rules (.cast (.abilityActivated ab src _ (.nonMana ..))) =>
-    if src.id != some ab && ab != noSourceSentinelId then #[ab] else #[]
-  | .rules (.triggerQueue (.putOnStack stObj src ..)) =>
-    if src.id != some stObj && stObj != noSourceSentinelId then #[stObj] else #[]
-  | .rules (.stackObject (.copied orig copy _)) =>
-    match copy.id with
-    | some cid => if cid != orig && cid != noSourceSentinelId then #[cid] else #[]
-    | none => #[]
-  | _ => #[]
-
-/-- Precomputed per-`Game` indices allowing `isInitialMaterializeWith` to answer
-`wasMaterializedBefore`, `isUnmaterializedRepLookaheadId`, `isEtbCostProspectiveAt`,
-`postBoundObjectCreatedOrTsUpdated`, and `prefixMaxTs` in $O(1)$ per query instead of
-rescanning `g.events` for every materialize event and object. -/
-private structure InitialMaterializeIndex where
-  firstMatIdx : Std.HashMap ObjectId Nat
-  unmatLookahead : Std.HashMap ObjectId Unit
-  etbCostLifeFirst : Std.HashMap ObjectId Nat
-  etbCostBeholdFirst : Std.HashMap ObjectId Nat
-  lastCreatedIdx : Std.HashMap ObjectId Nat
-  lastTsUpdatedIdx : Std.HashMap ObjectId Nat
-  prefixMaxTs : Array Nat
-
-@[noinline] private def buildInitialMaterializeIndex (g : Game) : InitialMaterializeIndex := Id.run do
-  let recordFirst (m : Std.HashMap ObjectId Nat) (id : ObjectId) (idx : Nat) :
-      Std.HashMap ObjectId Nat :=
-    if m.contains id then m else m.insert id idx
-  let recordFirstOpt (m : Std.HashMap ObjectId Nat) (id? : Option ObjectId) (idx : Nat) :
-      Std.HashMap ObjectId Nat :=
-    match id? with
-    | some id => recordFirst m id idx
-    | none => m
-  let mut firstMatIdx : Std.HashMap ObjectId Nat := {}
-  let mut prospectiveEnterIds : Array ObjectId := #[]
-  let mut etbCostLifeFirst : Std.HashMap ObjectId Nat := {}
-  let mut etbCostBeholdFirst : Std.HashMap ObjectId Nat := {}
-  let mut lastCreatedIdx : Std.HashMap ObjectId Nat := {}
-  let mut lastTsUpdatedIdx : Std.HashMap ObjectId Nat := {}
-  let mut prefixMaxTs : Array Nat := Array.mkEmpty (g.events.size + 1)
-  let mut curMaxTs : Nat := 0
-  prefixMaxTs := prefixMaxTs.push 0
-  for j in [0 : g.events.size] do
-    let ch := g.events[j]!.change
-    curMaxTs := max curMaxTs (gameChangeMaxTs ch)
-    prefixMaxTs := prefixMaxTs.push curMaxTs
-    match ch with
-    | .engine (.materializeObject obj _) =>
-      firstMatIdx := recordFirst firstMatIdx obj.id j
-      lastCreatedIdx := lastCreatedIdx.insert obj.id j
-      lastTsUpdatedIdx := lastTsUpdatedIdx.insert obj.id j
-    | .engine (.pending (.chooseReplacement _ rids))
-    | .engine (.replacementOrder rids) =>
-      for r in rids do
-        if let some id := r.object then
-          if repEffKindIsProspectiveEnter r.kind && id != noSourceSentinelId then
-            prospectiveEnterIds := prospectiveEnterIds.push id
-          match r.kind with
-          | .entersUntappedPayLife .. =>
-            etbCostLifeFirst := recordFirst etbCostLifeFirst id j
-          | .entersUntappedBehold .. =>
-            etbCostBeholdFirst := recordFirst etbCostBeholdFirst id j
-          | _ => pure ()
-    | .rules (.zone (.created eo _)) =>
-      if let some id := eo.id then
-        firstMatIdx := recordFirst firstMatIdx id j
-        lastCreatedIdx := lastCreatedIdx.insert id j
-        lastTsUpdatedIdx := lastTsUpdatedIdx.insert id j
-    | .rules (.zone (.ceasedToExist eo)) =>
-      firstMatIdx := recordFirstOpt firstMatIdx eo.id j
-    | .rules (.zone (.moved before after ..)) =>
-      firstMatIdx := recordFirstOpt firstMatIdx before.id j
-      if let some aid := after.id then
-        firstMatIdx := recordFirst firstMatIdx aid j
-        if before.id != some aid then
-          lastCreatedIdx := lastCreatedIdx.insert aid j
-        lastTsUpdatedIdx := lastTsUpdatedIdx.insert aid j
-    | .rules (.permanent (.turnedFaceUp eo))
-    | .rules (.permanent (.turnedFaceDown eo))
-    | .rules (.permanent (.transformed eo _))
-    | .rules (.permanent (.attached eo ..)) =>
-      if let some id := eo.id then
-        lastTsUpdatedIdx := lastTsUpdatedIdx.insert id j
-    | .rules (.cast (.proposed id ..)) =>
-      firstMatIdx := recordFirst firstMatIdx id j
-      lastCreatedIdx := lastCreatedIdx.insert id j
-      lastTsUpdatedIdx := lastTsUpdatedIdx.insert id j
-    | .rules (.cast (.spellCast eo ..)) =>
-      if let some id := eo.id then
-        lastTsUpdatedIdx := lastTsUpdatedIdx.insert id j
-    | .rules (.cast (.abilityActivated ab src _ kind)) =>
-      firstMatIdx := recordFirst firstMatIdx ab j
-      firstMatIdx := recordFirstOpt firstMatIdx src.id j
-      match kind with
-      | .nonMana .. =>
-        if src.id != some ab then
-          lastCreatedIdx := lastCreatedIdx.insert ab j
-          lastTsUpdatedIdx := lastTsUpdatedIdx.insert ab j
-      | _ => pure ()
-    | .rules (.triggerQueue (.putOnStack stObj src ..)) =>
-      firstMatIdx := recordFirst firstMatIdx stObj j
-      firstMatIdx := recordFirstOpt firstMatIdx src.id j
-      if src.id != some stObj then
-        lastCreatedIdx := lastCreatedIdx.insert stObj j
-        lastTsUpdatedIdx := lastTsUpdatedIdx.insert stObj j
-    | .rules (.stackObject (.copied orig copy _)) =>
-      firstMatIdx := recordFirst firstMatIdx orig j
-      if let some cid := copy.id then
-        firstMatIdx := recordFirst firstMatIdx cid j
-        if copy.id != some orig then
-          lastCreatedIdx := lastCreatedIdx.insert cid j
-          lastTsUpdatedIdx := lastTsUpdatedIdx.insert cid j
-    | _ => pure ()
-  let mut unmatLookahead : Std.HashMap ObjectId Unit := {}
-  if !prospectiveEnterIds.isEmpty then
-    let mut liveIds : Std.HashMap ObjectId Unit := {}
-    for o in g.objects do
-      liveIds := liveIds.insert o.id ()
-    for id in prospectiveEnterIds do
-      if !liveIds.contains id && !firstMatIdx.contains id then
-        unmatLookahead := unmatLookahead.insert id ()
-  return {
-    firstMatIdx, unmatLookahead, etbCostLifeFirst, etbCostBeholdFirst,
-    lastCreatedIdx, lastTsUpdatedIdx, prefixMaxTs
-  }
-
-@[noinline] private def isInitialMaterializeWith (idxData : InitialMaterializeIndex)
-    (g : Game) (oid : ObjectId) (matIdx : Nat) : Bool := Id.run do
-  if oid == noSourceSentinelId then return false
-  let bound := min matIdx g.events.size
-  let matTs : Nat :=
-    match g.events[bound]? with
-    | some (.engine _ (.materializeObject obj _) _) => obj.timestamp
-    | _ => (g.findObject? oid).map (·.timestamp) |>.getD 0
-  if matTs > 0 && idxData.prefixMaxTs[bound]! > matTs then
-    return false
-  for other in g.objects do
-    if other.id != oid && other.id != noSourceSentinelId then
-      let checkId := other.id.raw > oid.raw
-      let checkTs := matTs > 0 && other.timestamp > matTs
-      if checkId || checkTs then
-        let createdAfter := (idxData.lastCreatedIdx.get? other.id).any (· ≥ bound)
-        if !createdAfter && checkId then return false
-        if !createdAfter && checkTs && !((idxData.lastTsUpdatedIdx.get? other.id).any (· ≥ bound)) then
-          return false
-  let hasEtbCostProsp := !idxData.etbCostLifeFirst.isEmpty || !idxData.etbCostBeholdFirst.isEmpty
-  let wasMatBefore (lim : Nat) (id : ObjectId) : Bool :=
-    (idxData.firstMatIdx.get? id).any (· < lim)
-  let isEtbCostProspectiveAt (idx : Nat) (ck : CostKind) (id : ObjectId) : Bool :=
-    if !hasEtbCostProsp || id == noSourceSentinelId then false
-    else
-      let first? :=
-        match ck with
-        | .life => idxData.etbCostLifeFirst.get? id
-        | .behold => idxData.etbCostBeholdFirst.get? id
-        | _ => none
-      first?.any (· < idx) && !wasMatBefore idx id
-  let preBoundReject (id : ObjectId) : Bool :=
-    id == oid || (id.raw > oid.raw && !idxData.unmatLookahead.contains id)
-  let preBoundProspectiveReject (id : ObjectId) : Bool :=
-    (id == oid || id.raw > oid.raw) && wasMatBefore bound id
-  for j in [0:bound] do
-    let ev := g.events[j]!
-    let etbProsp := isEtbCostProspectiveAt j
-    if gameChangeAnyObjId ev.change preBoundReject preBoundProspectiveReject etbProsp then
-      return false
-    if ev.cause?.any (fun c =>
-        eventCauseAnyObjId c preBoundReject preBoundProspectiveReject etbProsp) then
-      return false
-  let mut createdSinceBound : Std.HashMap ObjectId Unit := {}
-  for i in [bound : g.events.size] do
-    let ev := g.events[i]!
-    let isRepChoiceChange :=
-      match ev.change with
-      | .engine (.pending (.chooseReplacement ..))
-      | .engine (.replacementOrder ..) => true
-      | _ => false
-    for cid in newlyCreatedIdsOfChange ev.change do
-      let validNewId :=
-        !isRepChoiceChange ||
-          (idxData.lastCreatedIdx.get? cid).any (· ≥ bound) ||
-          idxData.unmatLookahead.contains cid
-      if cid != oid && validNewId then
-        createdSinceBound := createdSinceBound.insert cid ()
-    let isPreExistingNewer (refId : ObjectId) : Bool :=
-      refId != oid && refId.raw > oid.raw && !createdSinceBound.contains refId
-    let isPreExistingNewerProspective (refId : ObjectId) : Bool :=
-      isPreExistingNewer refId && wasMatBefore bound refId
-    let etbProsp := isEtbCostProspectiveAt i
-    if gameChangeAnyObjId ev.change isPreExistingNewer isPreExistingNewerProspective etbProsp then
-      return false
-    if ev.cause?.any (fun c =>
-        eventCauseAnyObjId c isPreExistingNewer isPreExistingNewerProspective etbProsp) then
-      return false
-  return true
-
-private def isInitialMaterialize (g : Game) (oid : ObjectId) (matIdx : Nat) : Bool :=
-  isInitialMaterializeWith (buildInitialMaterializeIndex g) g oid matIdx
 
 /-- Pre-event `EventObject` snapshot recorded for `oid` on `ch`, if any (CR 113.7a). -/
 private def eventObjectPreSnapshotOf? (ch : GameChange) (oid : ObjectId) : Option EventObject :=
@@ -3311,7 +1985,7 @@ private def abilitySourceLiveAt (g : Game) (evIdx : Nat) (eo : EventObject)
       if before.id == some oid then return false
     | .rules (.zone (.created x _)) =>
       if x.id == some oid then return x.zone == eo.zone
-    | .engine (.materializeObject obj _) =>
+    | .engine (.materializeObject obj _ _) =>
       if obj.id == oid then return obj.zone == eo.zone
     | .rules (.cast (.proposed obj ..)) =>
       if obj == oid then return eo.zone == .stack
@@ -3331,9 +2005,9 @@ private def abilitySourceLiveAt (g : Game) (evIdx : Nat) (eo : EventObject)
       if after.id == some oid then return false
     | .rules (.zone (.created x _)) =>
       if x.id == some oid then return false
-    | .engine (.materializeObject obj _) =>
+    | .engine (.materializeObject obj _ isInitial) =>
       if obj.id == oid then
-        return !g.isInitialMaterialize oid k
+        return !isInitial
     | _ => pure ()
   return (g.findObject? oid).any (fun cur => cur.zone == eo.zone)
 
@@ -3382,7 +2056,7 @@ def objectZoneAndPhasedOutAt? (g : Game) (oid : ObjectId) (evIdx : Nat) :
       | .rules (.zone (.created eo _)) =>
         if eo.id == some oid then
           return some (eo.zone, eo.zone == .battlefield && seenPhased?.getD eo.phasedOut)
-      | .engine (.materializeObject obj _) =>
+      | .engine (.materializeObject obj _ _) =>
         if obj.id == oid then
           return some (obj.zone, obj.zone == .battlefield && seenPhased?.getD obj.status.phasedOut)
       | _ => pure ()
@@ -3409,8 +2083,8 @@ def objectZoneAndPhasedOutAt? (g : Game) (oid : ObjectId) (evIdx : Nat) :
       | .rules (.zone (.created eo _)) =>
         if eo.id == some oid then
           cur? := none
-      | .engine (.materializeObject obj _) =>
-        if obj.id == oid && g.isInitialMaterialize oid i then
+      | .engine (.materializeObject obj _ isInitial) =>
+        if obj.id == oid && isInitial then
           cur? := none
       | _ =>
         if eventObjectIsLiveSubject g i ch oid then
@@ -3426,26 +2100,7 @@ def objectWasPhasedOutAt (g : Game) (o : GameObject) (evIdx : Nat) : Bool :=
 /-- Latest `PermanentEvent.phasedOut` (or phased-out `.materializeObject` /
 arrival) index for `o` in `g.events` when currently phased out (CR 702.26b,e). -/
 def latestPhaseOutIdxOf? (g : Game) (o : GameObject) : Option Nat :=
-  if !o.status.phasedOut then none
-  else Id.run do
-    for rev in [0:g.events.size] do
-      let i := g.events.size - 1 - rev
-      match g.events[i]!.change with
-      | .rules (.permanent (.phasedOut eo _)) =>
-        if eo.id == some o.id then return some i
-      | .engine (.materializeObject obj _) =>
-        if obj.id == o.id && obj.zone == .battlefield && obj.status.phasedOut &&
-            !g.objectWasPhasedOutAt o i then
-          return some i
-      | .rules (.zone (.moved before after _ toZone ..)) =>
-        if after.id == some o.id && toZone == .battlefield && after.phasedOut &&
-            (before.id != some o.id || !g.objectWasPhasedOutAt o i) then
-          return some i
-      | .rules (.zone (.created eo _)) =>
-        if eo.id == some o.id && eo.zone == .battlefield && eo.phasedOut then
-          return some i
-      | _ => pure ()
-    return none
+  if o.status.phasedOut then o.status.phasedOutEventIdx.filter (· < g.events.size) else none
 
 def objectCounterCountAt (g : Game) (oid : ObjectId) (k : CounterKind)
     (evIdx : Nat) : Nat :=
@@ -3486,7 +2141,7 @@ def objectCounterCountAt (g : Game) (oid : ObjectId) (k : CounterKind)
           if let some n := costs.findSome? (fun | .impending n => some n | _ => none) then
             count? := some n
             departed := false
-      | .engine (.materializeObject obj _) =>
+      | .engine (.materializeObject obj _ _) =>
         if obj.id == oid then
           count? := some (obj.status.counters.count k)
           departed := false
@@ -3511,8 +2166,8 @@ def objectCounterCountAt (g : Game) (oid : ObjectId) (k : CounterKind)
         if obj == oid && k == .time &&
             costs.any (fun | .impending _ => true | _ => false) then
           return 0
-      | .engine (.materializeObject obj _) =>
-        if obj.id == oid && g.isInitialMaterialize oid i then
+      | .engine (.materializeObject obj _ isInitial) =>
+        if obj.id == oid && isInitial then
           return 0
       | _ =>
         if eventObjectIsLiveSubject g i ch oid then
@@ -3554,7 +2209,7 @@ def durationActiveContinuouslySince (g : Game) (d : EffectDuration) (pIdx : Nat)
             if eo.id == some src then return false
           | .rules (.zone (.moved before ..)) =>
             if before.id == some src then return false
-          | .engine (.materializeObject obj _) =>
+          | .engine (.materializeObject obj _ _) =>
             if obj.id == src && (obj.zone != .battlefield || obj.status.phasedOut) then
               return false
           | _ => pure ()
@@ -3571,7 +2226,7 @@ def durationActiveContinuouslySince (g : Game) (d : EffectDuration) (pIdx : Nat)
             if eo.id == some src then return false
           | .rules (.zone (.moved before ..)) =>
             if before.id == some src then return false
-          | .engine (.materializeObject obj _) =>
+          | .engine (.materializeObject obj _ _) =>
             if obj.id == src && (obj.zone != .battlefield || obj.status.phasedOut || !obj.status.tapped) then
               return false
           | _ => pure ()
@@ -3584,7 +2239,7 @@ def durationActiveContinuouslySince (g : Game) (d : EffectDuration) (pIdx : Nat)
             if eo.id == some src then return false
           | .rules (.zone (.moved before ..)) =>
             if before.id == some src then return false
-          | .engine (.materializeObject obj _) =>
+          | .engine (.materializeObject obj _ _) =>
             if obj.id == src && obj.zone != .battlefield then
               return false
           | _ => pure ()
@@ -3608,7 +2263,7 @@ def durationActiveContinuouslySince (g : Game) (d : EffectDuration) (pIdx : Nat)
             if eo.id == some src && k' == k then
               cnt := cnt - n
               if cnt == 0 then return false
-          | .engine (.materializeObject obj _) =>
+          | .engine (.materializeObject obj _ _) =>
             if obj.id == src then
               if obj.zone != .battlefield || obj.status.phasedOut then return false
               cnt := obj.status.counters.count k
@@ -3624,7 +2279,7 @@ def durationActiveContinuouslySince (g : Game) (d : EffectDuration) (pIdx : Nat)
           | .rules (.zone (.moved before after _ toZone ..)) =>
             if before.id == some oid && !(after.id == some oid && toZone == z) then
               return false
-          | .engine (.materializeObject obj _) =>
+          | .engine (.materializeObject obj _ _) =>
             if obj.id == oid && obj.zone != z then
               return false
           | _ => pure ()
@@ -4009,13 +2664,13 @@ def applyTurnEvent (g : Game) (e : TurnEvent) : Game :=
     let sameShared :=
       extra == seatsExtra && !seats.isEmpty &&
         g.areTeammates seats[0]! player && !seats.contains player
-    let dropLost (xs : Array PlayerId) : Array PlayerId :=
+    let dropLost (xs : Array (PlayerId × EventCause)) : Array (PlayerId × EventCause) :=
       (xs.toList.dropWhile (fun q =>
-        if q.idx < g.players.size then !g.stillInGame q else true)).toArray
+        if q.1.idx < g.players.size then !g.stillInGame q.1 else true)).toArray
     let restExtra :=
       if extra then
         let trimmed := dropLost g.extraTurns
-        if trimmed[0]? == some player then trimmed.extract 1 trimmed.size
+        if trimmed[0]?.map Prod.fst == some player then trimmed.extract 1 trimmed.size
         else trimmed
       else if sameShared then
         g.extraTurns
@@ -4078,8 +2733,9 @@ def applyTurnEvent (g : Game) (e : TurnEvent) : Game :=
   | .dayNightChanged night =>
     { g with isNight := night }
   | .extraTurnAdded player _ =>
+    let cause := (g.events.back?.bind GameEvent.cause?).getD (.gameRule .continuousEffect)
     let (seats, seatsExtra) := g.currentSharedTurnState (some priorLimit)
-    let team := g.teamMembers player
+    let team := (g.teamMembers player).map (·, cause)
     let inProgress :=
       if !seatsExtra || seats.isEmpty then 0
       else Id.run do
@@ -4090,7 +2746,7 @@ def applyTurnEvent (g : Game) (e : TurnEvent) : Game :=
           | some k => k + 1
           | none => curTeam.size
         let mut cnt : Nat := 0
-        for q in g.extraTurns do
+        for (q, _) in g.extraTurns do
           match (curTeam.extract remIdx curTeam.size).findIdx? (· == q) with
           | some rel =>
             remIdx := remIdx + rel + 1
@@ -4102,6 +2758,7 @@ def applyTurnEvent (g : Game) (e : TurnEvent) : Game :=
       extraTurns :=
         g.extraTurns.extract 0 inProgress ++ team ++
           g.extraTurns.extract inProgress g.extraTurns.size }
+  | .departedTurnSkipped _ => g
   | .extraPhaseAdded phase afterPhase followedByMain untapAttackedAtStart =>
     if phase == .combat then
       match afterPhase with
@@ -4171,6 +2828,7 @@ def captureProposalCheckpoint (g : Game) (eventsSize : Nat) : ProposalCheckpoint
     blockersQueue := g.blockersQueue
     waitingTriggers := g.waitingTriggers
     queuedLinkedExile := g.queuedLinkedExile
+    pendingPfeCheck := g.pendingPfeCheck
     isNight := g.isNight
     continuations := g.continuations
     replacementOrder := g.replacementOrder
@@ -4236,6 +2894,7 @@ def restoreProposalCheckpoint (g : Game) (ckpt : ProposalCheckpoint) : Game :=
     blockersQueue := ckpt.blockersQueue
     waitingTriggers := ckpt.waitingTriggers
     queuedLinkedExile := ckpt.queuedLinkedExile
+    pendingPfeCheck := ckpt.pendingPfeCheck
     isNight := ckpt.isNight
     continuations := ckpt.continuations
     replacementOrder := ckpt.replacementOrder
@@ -4443,7 +3102,7 @@ def applyEngineChange (g : Game) (c : EngineChange) : Game :=
       { g with players := g.players.set! p.idx (pl.applyChange pc) }
     else g
   | .addPlayer pl => { g with players := g.players.push pl }
-  | .materializeObject obj libPos =>
+  | .materializeObject obj libPos _ =>
     let ts : Nat := if obj.timestamp > 0 then obj.timestamp else g.timestamp + 1
     let defaultCtrl : Option PlayerId :=
       if obj.zone == .battlefield then obj.defaultController.orElse (fun _ => obj.controller)
@@ -4585,6 +3244,16 @@ def applyEngineChange (g : Game) (c : EngineChange) : Game :=
   | .replacementOrder ids => { g with replacementOrder := ids }
   | .castingFromTop v => { g with castingFromTop := v }
   | .sbaChecked => g
+  | .queuePfeCheck oid =>
+    if g.pendingPfeCheck.contains oid then g
+    else { g with pendingPfeCheck := g.pendingPfeCheck.push oid }
+  | .clearPfeCheck oids =>
+    if oids.isEmpty then g
+    else { g with pendingPfeCheck := g.pendingPfeCheck.filter (fun id => !oids.contains id) }
+  | .logPlayFromExileExpired oid cardName =>
+    { g with
+      pendingPfeCheck := g.pendingPfeCheck.filter (· != oid)
+      log := g.log.push s!"{cardName} can no longer be played from exile" }
 
 -- Game-wide rule queries (CR 611.2c / 613.11)
 
@@ -6701,7 +5370,7 @@ def departedLinkedExiles (g : Game) (sid : ObjectId) : Array ObjectId × Array O
       if after.id == some sid then (#[], #[]) else (lte, le)
     | .rules (.zone (.created after _)) =>
       if after.id == some sid then (#[], #[]) else (lte, le)
-    | .engine (.materializeObject obj _) =>
+    | .engine (.materializeObject obj _ _) =>
       if obj.id == sid then (obj.leaveTriggerExile, obj.linkedExile) else (lte, le)
     | .engine (.object id oc) =>
       if id != sid then (lte, le)
@@ -6731,7 +5400,7 @@ def departedLinkedObjects (g : Game) (sid : ObjectId) : Array ObjectId :=
       if after.id == some sid then #[] else acc
     | .rules (.zone (.created after _)) =>
       if after.id == some sid then #[] else acc
-    | .engine (.materializeObject obj _) =>
+    | .engine (.materializeObject obj _ _) =>
       if obj.id == sid then obj.linkedObjects else acc
     | .engine (.object id oc) =>
       if id != sid then acc
@@ -6960,303 +5629,6 @@ def departedOrPhasedOutAttachments? (g : Game) (hostId : ObjectId) : Option (Arr
     | _ => pure ()
   return phasedOutFallback?
 
-/-- Index of the last combat-phase start (`phaseBegan .combat` or
-`stepBegan .beginningOfCombat`) on `turn` at or before `limit` in `events`
-(or `0` if none was logged at or before `limit`). -/
-def combatPhaseStartIdxAtOrBefore (events : Array GameEvent) (turn limit : Nat) : Nat := Id.run do
-  let hi := min limit events.size
-  let mut start := 0
-  for i in [0:hi] do
-    let e := events[i]!
-    if e.turn == turn then
-      match e.change with
-      | .rules (.turn (.phaseBegan .combat))
-      | .rules (.turn (.stepBegan .beginningOfCombat _)) => start := i
-      | _ => pure ()
-  return start
-
-/-- Locate the start index of `batch` within `[startIdx, idx]` on `wTurn`. -/
-def batchStartAt (events : Array GameEvent) (wTurn startIdx idx : Nat)
-    (batch : Option BatchId) : Nat :=
-  match batch with
-  | none => idx
-  | some bid => Id.run do
-    let mut s := idx
-    while s > startIdx && s ≤ events.size &&
-        events[s - 1]!.turn == wTurn && events[s - 1]!.batch == some bid do
-      s := s - 1
-    return s
-
-/-- Locate the exclusive end index of the combat phase containing `anchorIdx` on `wTurn`,
-stopping before any turn change, subsequent combat phase, or `oid`'s departure/phasing/removal. -/
-def combatPhaseEndAfter (events : Array GameEvent) (oid : ObjectId)
-    (wTurn anchorIdx : Nat) : Nat := Id.run do
-  let mut endIdx := events.size
-  for i in [(anchorIdx + 1):events.size] do
-    if endIdx == events.size then
-      let e := events[i]!
-      if e.turn != wTurn then
-        endIdx := i
-      else
-        match e.change with
-        | .rules (.turn (.phaseBegan .combat))
-        | .rules (.turn (.stepBegan .beginningOfCombat _)) => endIdx := i
-        | .rules (.combat (.removedFromCombat eo)) =>
-          if eo.id == some oid && eo.attacking then endIdx := i
-        | .rules (.permanent (.phasedOut before _)) =>
-          if before.id == some oid then endIdx := i
-        | .rules (.zone (.moved before _ .battlefield toZ _ _ _ _)) =>
-          if toZ != .battlefield && before.id == some oid then endIdx := i
-        | .rules (.zone (.ceasedToExist before)) =>
-          if before.zone == .battlefield && before.id == some oid then endIdx := i
-        | _ => pure ()
-  return endIdx
-
-/-- Combat-phase event window `(windowTurn, combatStartIdx, atkEndIdx, blockEndIdx)`
-for LKI object `oid`: when `eventIdx?` points to an event for `oid`, anchors directly on
-that event; otherwise locates `oid`'s last attacking battlefield departure, phase-out, or
-`removedFromCombat` event on any turn `≤ defaultTurn` (bounded at `eventIdx?` when
-provided, or its last combat event if it did not depart while attacking), and opens the
-combat window on **that event's turn**. For `.phasedOut` batches, `blockEndIdx` is `bStart`
-so the same-batch `removedFromCombat` emitted by `Phasing.phaseOut` right before `phasedOut`
-does not erase `becameBlocked` (CR 509.1h / 608.2h / 702.26b / 800.4a). -/
-def lkiCombatWindow (events : Array GameEvent) (oid : ObjectId)
-    (defaultTurn : Nat) (eventIdx? : Option Nat := none) : Nat × Nat × Nat × Nat := Id.run do
-  let unbatchedAtkEnd (wTurn eIdx : Nat) : Nat := Id.run do
-    let mut j := eIdx + 1
-    while j < events.size && events[j]!.turn == wTurn do
-      match events[j]!.change with
-      | .rules (.combat (.becameAttacking atk _)) =>
-        if atk.id == some oid then return j + 1
-        j := j + 1
-      | .rules (.turn _)
-      | .rules (.damage _)
-      | .rules (.cast _)
-      | .rules (.stackObject _)
-      | .rules (.combat (.attackersDeclared ..))
-      | .rules (.combat (.blockersDeclared ..))
-      | .rules (.combat (.becameBlocked ..))
-      | .rules (.combat (.remainedUnblocked ..)) =>
-        return eIdx + 1
-      | .rules (.combat (.removedFromCombat eo)) =>
-        if eo.id == some oid then return eIdx + 1
-        j := j + 1
-      | .rules (.zone (.moved before _ .battlefield toZ _ _ _ _)) =>
-        if toZ != .battlefield && before.id == some oid then return eIdx + 1
-        j := j + 1
-      | .rules (.zone (.ceasedToExist before)) =>
-        if before.id == some oid then return eIdx + 1
-        j := j + 1
-      | .rules (.permanent (.phasedOut before _)) =>
-        if before.id == some oid then return eIdx + 1
-        j := j + 1
-      | _ => j := j + 1
-    return eIdx + 1
-  if let some eIdx := eventIdx? then
-    if h : eIdx < events.size then
-      let e := events[eIdx]
-      let wTurn := e.turn
-      let startIdx := combatPhaseStartIdxAtOrBefore events wTurn (eIdx + 1)
-      match e.change with
-      | .rules (.zone (.moved before after fromZ toZ _ _ _ _)) =>
-        if fromZ == .battlefield && toZ != .battlefield && before.id == some oid then
-          let bStart := batchStartAt events wTurn startIdx eIdx e.batch
-          return (wTurn, startIdx, bStart, eIdx)
-        else if fromZ != .battlefield && toZ == .battlefield && after.id == some oid then
-          let mut atkEnd := eIdx + 1
-          if let some bid := e.batch then
-            while atkEnd < events.size &&
-                events[atkEnd]!.turn == wTurn && events[atkEnd]!.batch == some bid do
-              atkEnd := atkEnd + 1
-          else
-            atkEnd := unbatchedAtkEnd wTurn eIdx
-          let blkEnd := combatPhaseEndAfter events oid wTurn eIdx
-          return (wTurn, startIdx, atkEnd, blkEnd)
-      | .rules (.zone (.ceasedToExist before)) =>
-        if before.zone == .battlefield && before.id == some oid then
-          let bStart := batchStartAt events wTurn startIdx eIdx e.batch
-          return (wTurn, startIdx, bStart, eIdx)
-      | .rules (.permanent (.phasedOut before _)) =>
-        if before.id == some oid then
-          let bStart := batchStartAt events wTurn startIdx eIdx e.batch
-          return (wTurn, startIdx, bStart, bStart)
-      | .rules (.combat (.removedFromCombat eo)) =>
-        if eo.id == some oid && eo.attacking then
-          let bStart := batchStartAt events wTurn startIdx eIdx e.batch
-          return (wTurn, startIdx, bStart, eIdx)
-      | .rules (.combat (.attackersDeclared _ decls)) =>
-        if decls.any (·.1.id == some oid) then
-          let blkEnd := combatPhaseEndAfter events oid wTurn eIdx
-          return (wTurn, startIdx, eIdx + 1, blkEnd)
-      | .rules (.combat (.becameAttacking atk _)) =>
-        if atk.id == some oid then
-          let blkEnd := combatPhaseEndAfter events oid wTurn eIdx
-          return (wTurn, startIdx, eIdx + 1, blkEnd)
-      | .rules (.zone (.created obj _)) =>
-        if obj.zone == .battlefield && obj.id == some oid then
-          let mut atkEnd := eIdx + 1
-          if let some bid := e.batch then
-            while atkEnd < events.size &&
-                events[atkEnd]!.turn == wTurn && events[atkEnd]!.batch == some bid do
-              atkEnd := atkEnd + 1
-          else
-            atkEnd := unbatchedAtkEnd wTurn eIdx
-          let blkEnd := combatPhaseEndAfter events oid wTurn eIdx
-          return (wTurn, startIdx, atkEnd, blkEnd)
-      | _ => pure ()
-  let maxTurn :=
-    match eventIdx?.bind (events[·]?) with
-    | some e => min defaultTurn e.turn
-    | none => defaultTurn
-  let scanEnd :=
-    match eventIdx? with
-    | some eIdx => min events.size (eIdx + 1)
-    | none => events.size
-  let mut atkDepart : Option (Nat × Option BatchId × Bool) := none
-  let mut lastCombatIdx : Option Nat := none
-  for i in [0:scanEnd] do
-    let e := events[i]!
-    if e.turn ≤ maxTurn then
-      match e.change with
-      | .rules (.zone (.moved before _ .battlefield toZ _ _ _ _)) =>
-        if toZ != .battlefield && before.id == some oid && before.attacking then
-          atkDepart := some (i, e.batch, false)
-      | .rules (.zone (.ceasedToExist before)) =>
-        if before.zone == .battlefield && before.id == some oid && before.attacking then
-          atkDepart := some (i, e.batch, false)
-      | .rules (.permanent (.phasedOut before _)) =>
-        if before.id == some oid && before.attacking then
-          atkDepart := some (i, e.batch, true)
-      | .rules (.combat (.removedFromCombat eo)) =>
-        if eo.id == some oid && eo.attacking then
-          atkDepart := some (i, e.batch, false)
-      | .rules (.combat (.attackersDeclared _ decls)) =>
-        if decls.any (·.1.id == some oid) then
-          lastCombatIdx := some i
-          atkDepart := none
-      | .rules (.combat (.becameAttacking atk _)) =>
-        if atk.id == some oid then
-          lastCombatIdx := some i
-          atkDepart := none
-      | .rules (.combat (.becameBlocked atk _)) =>
-        if atk.id == some oid then
-          lastCombatIdx := some i
-          atkDepart := none
-      | .rules (.combat (.remainedUnblocked atk)) =>
-        if atk.id == some oid then
-          lastCombatIdx := some i
-          atkDepart := none
-      | _ => pure ()
-  match atkDepart with
-  | some (idx, departBatch, isPhaseOut) =>
-    let wTurn := events[idx]!.turn
-    let startIdx := combatPhaseStartIdxAtOrBefore events wTurn (idx + 1)
-    let bStart := batchStartAt events wTurn startIdx idx departBatch
-    let blkEnd := if isPhaseOut then bStart else idx
-    return (wTurn, startIdx, bStart, blkEnd)
-  | none =>
-    match lastCombatIdx with
-    | some cIdx =>
-      let wTurn := events[cIdx]!.turn
-      let startIdx := combatPhaseStartIdxAtOrBefore events wTurn (cIdx + 1)
-      let phaseEnd := combatPhaseEndAfter events oid wTurn cIdx
-      let blkEnd := if eventIdx?.isSome then min phaseEnd scanEnd else phaseEnd
-      let atkEnd :=
-        if eventIdx?.isSome && wTurn == maxTurn then min phaseEnd scanEnd
-        else cIdx + 1
-      return (wTurn, startIdx, atkEnd, blkEnd)
-    | none =>
-      let startIdx := combatPhaseStartIdxAtOrBefore events maxTurn scanEnd
-      return (maxTurn, startIdx, scanEnd, scanEnd)
-
-/-- Whether an LKI attacking creature was attacking alone when it left combat
-(CR 506.5 / 608.2h). -/
-def lkiAttackingAlone (g : Game) (events : Array GameEvent) (attacking : Bool)
-    (oid? : Option ObjectId) (controller? : Option PlayerId)
-    (eventIdx? : Option Nat := none) : Bool :=
-  if !attacking then false
-  else
-    let pushUniqId (acc : Array ObjectId) (x : ObjectId) : Array ObjectId :=
-      if acc.contains x then acc else acc.push x
-    let defaultTurn := g.turnNumber
-    let (wTurn, startIdx, endIdx) : Nat × Nat × Nat :=
-      match oid? with
-      | some oid =>
-        let (wt, s, atkEnd, _) := lkiCombatWindow events oid defaultTurn eventIdx?
-        (wt, s, atkEnd)
-      | none =>
-        let wt :=
-          match eventIdx?.bind (events[·]?) with
-          | some e => e.turn
-          | none => defaultTurn
-        (wt, combatPhaseStartIdxAtOrBefore events wt events.size, events.size)
-    let (attackers, sawSelf) : Array ObjectId × Bool := Id.run do
-      let mut active : Array ObjectId := #[]
-      let mut foundSelf := false
-      for i in [startIdx:endIdx] do
-        let e := events[i]!
-        if e.turn == wTurn then
-          match e.change with
-          | .rules (.combat (.attackersDeclared p decls)) =>
-            if some p == controller? then
-              for (atk, _) in decls do
-                if let some aid := atk.id then
-                  active := pushUniqId active aid
-                  if oid? == some aid then foundSelf := true
-          | .rules (.combat (.becameAttacking atk _)) =>
-            if atk.controller == controller? then
-              if let some aid := atk.id then
-                active := pushUniqId active aid
-                if oid? == some aid then foundSelf := true
-          | .rules (.combat (.removedFromCombat obj)) =>
-            if let some rid := obj.id then
-              active := active.filter (· != rid)
-          | .rules (.permanent (.phasedOut before _)) =>
-            if let some pid := before.id then
-              active := active.filter (· != pid)
-          | .rules (.zone (.moved before _ .battlefield toZ _ _ _ _)) =>
-            if toZ != .battlefield then
-              if let some lid := before.id then
-                active := active.filter (· != lid)
-          | .rules (.zone (.ceasedToExist before)) =>
-            if before.zone == .battlefield then
-              if let some lid := before.id then
-                active := active.filter (· != lid)
-          | _ => pure ()
-      return (active, foundSelf)
-    if sawSelf then
-      attackers.size == 1
-    else
-      let liveOthers :=
-        if wTurn == g.turnNumber then
-          g.battlefield.filter fun x =>
-            x.status.attacking && g.controllerOf x == controller? && some x.id != oid?
-        else #[]
-      liveOthers.isEmpty && (attackers.filter fun id => some id != oid?).isEmpty
-
-/-- Whether an LKI attacking creature became blocked in the combat phase
-containing its departure or phasing out (CR 509.1h / 608.2h). -/
-def lkiWasBlocked (g : Game) (events : Array GameEvent) (attacking : Bool)
-    (oid? : Option ObjectId) (eventIdx? : Option Nat := none) : Bool :=
-  if !attacking then false
-  else
-    match oid? with
-    | none => false
-    | some oid =>
-      let (wTurn, startIdx, _, endIdx) := lkiCombatWindow events oid g.turnNumber eventIdx?
-      Id.run do
-        let mut blocked := false
-        for i in [startIdx:endIdx] do
-          let e := events[i]!
-          if e.turn == wTurn then
-            match e.change with
-            | .rules (.combat (.becameBlocked atk _)) =>
-              if atk.id == some oid then blocked := true
-            | .rules (.combat (.removedFromCombat obj)) =>
-              if obj.id == some oid then blocked := false
-            | _ => pure ()
-        return blocked
-
 private def staticManaValue (g : Game) (o : GameObject) : Nat :=
   if o.status.faceDown && (o.zone == .battlefield || o.zone == .stack) then 0
   else
@@ -7356,6 +5728,7 @@ def lkiEventObjectAsGameObject (eo : EventObject) (prepared : Option Bool := non
       summoningSick := eo.summoningSick
       attacking := eo.attacking
       attackingTarget := eo.attackingTarget
+      blocked := eo.blocked
       blocking := eo.blockingIds
       phasedOut := eo.phasedOut
       faceDown := eo.faceDown
@@ -7387,6 +5760,7 @@ def lkiEventObjectAsGameObject (eo : EventObject) (prepared : Option Bool := non
       wardCosts := eo.wardCosts
       activatedAbilities := activated
       ringBearer := eo.ringBearer
+      attackingAlone := eo.attackingAlone
     } }
 
 /-- Whether `sid` last held `.prepared` designation according to the event log
@@ -7408,7 +5782,7 @@ def wasPreparedAtDeparture? (g : Game) (sid : ObjectId) : Option Bool :=
           if obj.copiable.isSome then obj.prepared
           else obj.prepared || (obj.printed.getD obj.toCardDef).entersPrepared)
       else acc
-    | .engine (.materializeObject obj _) =>
+    | .engine (.materializeObject obj _ _) =>
       if obj.id == sid then
         some (obj.zone == .battlefield && obj.status.prepared)
       else acc
@@ -7776,8 +6150,7 @@ private partial def evalStaticPredCore (g : Game) (src : GameObject) (srcCtrl : 
         | _ => false
     | .attackingAlone =>
       if target.isLkiSnapshot then
-        let oid? := if target.id == noSourceSentinelId then none else some target.id
-        g.lkiAttackingAlone g.events target.status.attacking oid? (g.controllerOf target) eventIdx?
+        (target.lkiLayer6.map (·.attackingAlone)).getD false
       else
         target.status.attacking &&
           (g.battlefield.filter (fun x =>
@@ -7786,18 +6159,8 @@ private partial def evalStaticPredCore (g : Game) (src : GameObject) (srcCtrl : 
     | .blockingObject atkExpr =>
       let atkIds := (g.evalStaticObjsCore src srcCtrl atkExpr colorOf ok ptOf? kwOf? triggerSubject? hasKwExtra? eventIdx?).map (·.id)
       target.status.blocking.any atkIds.contains
-    | .blocked =>
-      if target.isLkiSnapshot then
-        let oid? := if target.id == noSourceSentinelId then none else some target.id
-        g.lkiWasBlocked g.events target.status.attacking oid? eventIdx?
-      else
-        target.status.attacking && target.status.blocked
-    | .unblocked =>
-      if target.isLkiSnapshot then
-        let oid? := if target.id == noSourceSentinelId then none else some target.id
-        target.status.attacking && !(g.lkiWasBlocked g.events target.status.attacking oid? eventIdx?)
-      else
-        target.status.attacking && !target.status.blocked
+    | .blocked => target.status.attacking && target.status.blocked
+    | .unblocked => target.status.attacking && !target.status.blocked
   | .hasDesignation .prepared => target.status.prepared
   | .hasDesignation .harnessed => target.status.harnessed
   | .hasDesignation .goaded => target.status.goaded || !target.status.goadedBy.isEmpty
@@ -10197,1727 +8560,11 @@ def hasSplitSecond (g : Game) (o : GameObject) : Bool :=
 def hasConvoke (g : Game) (o : GameObject) : Bool :=
   g.hasSimpleKeyword o .convoke
 
-private def isCtrlOrCopyEffectSpec : ContinuousEffectSpec → Bool
-  | .layered _ (.control _) _ | .layered _ (.copy _) _ => true
-  | _ => false
-
-/-- True when `eid` was created or expired as a Layer 1 copy or Layer 2 control effect. -/
-private def isCtrlOrCopyEffectId (g : Game) (eid : EffectId) : Bool :=
-  Id.run do
-    if let some (_, spec) := g.activeEffects.find? (·.1 == eid) then
-      return isCtrlOrCopyEffectSpec spec
-    for rev in [0:g.events.size] do
-      let i := g.events.size - 1 - rev
-      match g.events[i]!.change with
-      | .rules (.continuousEffect (.created id spec)) =>
-        if id == eid then return isCtrlOrCopyEffectSpec spec
-      | .rules (.continuousEffect (.expired id (some spec))) =>
-        if id == eid then return isCtrlOrCopyEffectSpec spec
-      | _ => pure ()
-    return false
-
-/-- Event index marking the end of `ctrl`'s (or `ctrl`'s team's shared turn's)
-most recent turn-begin / untap-begin expiration boundary, matching the forward
-turn/untap scan in $O(\text{turn window})$ (CR 302.6 / 805.4a / 810.2). -/
-private def lastTurnStartIdx? (g : Game) (ctrl : PlayerId) : Option Nat :=
-  Id.run do
-    let mut uIdx? : Option (Nat × PlayerId) := none
-    for rev in [0:g.events.size] do
-      let i := g.events.size - 1 - rev
-      match g.events[i]!.change with
-      | .rules (.turn (.turnBegan ap extra)) =>
-        if ap == ctrl || g.areTeammates ap ctrl then
-          let (seats, seatsExtra) := g.currentSharedTurnState (some i)
-          let sameShared :=
-            extra == seatsExtra && !seats.isEmpty &&
-              g.areTeammates seats[0]! ap && !seats.contains ap
-          if !sameShared then
-            uIdx? := some (i, ap)
-            break
-      | .rules (.turn (.stepBegan .untap ap)) =>
-        if ap == ctrl || g.areTeammates ap ctrl then
-          let (seats, _) := g.currentSharedTurnState (some i)
-          if seats.isEmpty || seats == #[ap] || !g.areTeammates seats[0]! ap then
-            uIdx? := some (i, ap)
-            break
-      | _ => pure ()
-    match uIdx? with
-    | none => return none
-    | some (uIdx, firstSeat) =>
-      let mut tsIdx := uIdx
-      for j in [uIdx + 1 : g.events.size] do
-        let ev := g.events[j]!
-        match ev.change with
-        | .rules (.turn (.turnBegan ap _)) =>
-          if ap == firstSeat then tsIdx := j else break
-        | .rules (.turn (.stepBegan .untap ap)) =>
-          if ap == firstSeat then tsIdx := j else break
-        | .rules (.turn (.stepEnded .untap)) | .rules (.turn (.stepBegan _ _)) =>
-          break
-        | _ =>
-          if ev.cause? == some (.turnBased .expireAtStepBegin) then
-            tsIdx := j
-      return some tsIdx
-
-private def applySnapshotPrinted (pr : CardDef) (isTok : Bool) (printed? : Option CardDef) : CardDef :=
-  match printed? with
-  | none => pr
-  | some p =>
-    if p.otherFace.isSome || pr.otherFace.isNone then
-      adjustTokenCardDef isTok p
-    else if p.name == pr.name then
-      adjustTokenCardDef isTok pr
-    else if pr.otherFace.any (·.name == p.name) then
-      adjustTokenCardDef isTok (swapCardFace pr)
-    else
-      adjustTokenCardDef isTok p
-
-private structure PerObjHistState where
-  z : Zone
-  fd : Bool
-  ph : Bool
-  prep : Bool
-  pr : CardDef
-  tr : Bool
-  dc : Option PlayerId
-  rc : Option PlayerId
-  cx : Option Nat := none
-deriving Inhabited
-
-private def PerObjHistState.ofObj (o : GameObject) : PerObjHistState :=
-  { z := o.zone
-    fd := o.status.faceDown
-    ph := o.status.phasedOut
-    prep := o.status.prepared
-    pr := o.printed
-    tr := o.status.transformed
-    dc := o.defaultController
-    rc := o.controller
-    cx := o.chosenX }
-
-private structure HistObjEntry where
-  z? : Option Zone := none
-  ph? : Option Bool := none
-  fd? : Option Bool := none
-  tr? : Option Bool := none
-  pr? : Option CardDef := none
-  dc? : Option (Option PlayerId) := none
-  rc? : Option (Option PlayerId) := none
-  cx? : Option (Option Nat) := none
-  tap? : Option Bool := none
-  harn? : Option Bool := none
-  goad? : Option (Bool × Array PlayerId × Array PlayerId) := none
-  prep? : Option Bool := none
-  att? : Option (Option ObjectId) := none
-  missingInfo? : Option EventObject := none
-deriving Inhabited
-
-private structure HistGlobalState where
-  effs : Array (EffectId × ContinuousEffectSpec)
-  counterSources : Array (ObjectId × CounterKind)
-  zsOrder : Array ObjectId
-  objs : Std.HashMap ObjectId HistObjEntry
-  ls : Array (PlayerId × Bool)
-  lefts : Array (PlayerId × Bool)
-  ringBearers : Array (PlayerId × Option ObjectId)
-  monarchs : Array (PlayerId × Bool)
-  citysBlessings : Array (PlayerId × Bool)
-  enduringStories : Array (PlayerId × Bool)
-  isNight : Bool
-
-private structure HistoricalSliceState where
-  global : HistGlobalState
-  per : PerObjHistState
-
-private def HistoricalSliceState.z (s : HistoricalSliceState) : Zone := s.per.z
-
-private def mergeHistMissingInfo (cur? : Option EventObject) (eo : EventObject) : EventObject :=
-  match cur? with
-  | some cur =>
-    { eo with
-      printed := if eo.printed.isSome || cur.printed.isNone then eo.printed else cur.printed
-      defaultController :=
-        if eo.zone == .battlefield then
-          eo.defaultController.orElse (fun _ => cur.defaultController)
-        else eo.defaultController
-      chosenOdd := eo.chosenOdd.orElse (fun _ => cur.chosenOdd)
-      chosenCreatureType := eo.chosenCreatureType.orElse (fun _ => cur.chosenCreatureType)
-      chosenColor := eo.chosenColor.orElse (fun _ => cur.chosenColor)
-      chosenName := eo.chosenName.orElse (fun _ => cur.chosenName)
-      chosenCardType := eo.chosenCardType.orElse (fun _ => cur.chosenCardType)
-      chosenAnchor := eo.chosenAnchor.orElse (fun _ => cur.chosenAnchor)
-      chosenNumber := eo.chosenNumber.orElse (fun _ => cur.chosenNumber) }
-  | none => eo
-
-@[inline] private def HistGlobalState.updateObj (gs : HistGlobalState) (oid : ObjectId)
-    (f : HistObjEntry → HistObjEntry) : HistGlobalState :=
-  let objs := gs.objs
-  let gs := { gs with objs := {} }
-  { gs with objs := objs.alter oid (fun cur? => some (f (cur?.getD {}))) }
-
-@[inline] private def HistGlobalState.updateObjWithZone (gs : HistGlobalState) (oid : ObjectId)
-    (z : Zone) (f : HistObjEntry → HistObjEntry) : HistGlobalState :=
-  let objs := gs.objs
-  let zsOrder := gs.zsOrder
-  let gs := { gs with objs := {}, zsOrder := #[] }
-  let hasZ := (objs.get? oid).any (·.z?.isSome)
-  let zsOrder := if hasZ then zsOrder else zsOrder.push oid
-  let objs := objs.alter oid (fun cur? => some (f { cur?.getD {} with z? := some z }))
-  { gs with objs := objs, zsOrder := zsOrder }
-
-private def setHistPlFlag (ls : Array (PlayerId × Bool)) (pid : PlayerId) (v : Bool) :
-    Array (PlayerId × Bool) :=
-  match ls.findIdx? (·.1 == pid) with
-  | some k => ls.set! k (pid, v)
-  | none => ls.push (pid, v)
-
-private def setHistPlOptObj (xs : Array (PlayerId × Option ObjectId)) (pid : PlayerId)
-    (v : Option ObjectId) : Array (PlayerId × Option ObjectId) :=
-  match xs.findIdx? (·.1 == pid) with
-  | some k => xs.set! k (pid, v)
-  | none => xs.push (pid, v)
-
-private def initHistGlobalState (g : Game)
-    (initEffects : Array (EffectId × ContinuousEffectSpec))
-    (counterSources : Array (ObjectId × CounterKind)) : HistGlobalState := Id.run do
-  let mut objs : Std.HashMap ObjectId HistObjEntry :=
-    Std.HashMap.emptyWithCapacity (g.objects.size + 16)
-  for obj in g.objects do
-    objs := objs.insert obj.id {
-      fd? := some obj.status.faceDown
-      tr? := some obj.status.transformed
-      pr? := some obj.printed
-      dc? := some obj.defaultController
-      rc? := some obj.controller
-      tap? := some obj.status.tapped
-      harn? := some obj.status.harnessed
-      goad? := some (obj.status.goaded || !obj.status.goadedBy.isEmpty,
-        obj.status.goadedBy, obj.status.goadedUntilNextTurnOf)
-    }
-  let ringBearers := g.players.map fun pl => (pl.id, pl.ringBearerId)
-  let monarchs := g.players.map fun pl => (pl.id, pl.isMonarch)
-  let citysBlessings := g.players.map fun pl => (pl.id, pl.citysBlessing)
-  let enduringStories := g.players.map fun pl => (pl.id, pl.enduringStory)
-  return {
-    effs := initEffects
-    counterSources := counterSources
-    zsOrder := #[]
-    objs := objs
-    ls := #[]
-    lefts := #[]
-    ringBearers, monarchs, citysBlessings, enduringStories
-    isNight := g.isNight
-  }
-
-private def addTrackedCounterPair (acc : Array (ObjectId × CounterKind))
-    (sid : ObjectId) (k : CounterKind) : Array (ObjectId × CounterKind) :=
-  if acc.contains (sid, k) then acc else acc.push (sid, k)
-
-private def addTrackedCounterSource (acc : Array (ObjectId × CounterKind))
-    (spec : ContinuousEffectSpec) : Array (ObjectId × CounterKind) :=
-  match spec with
-  | .layered _ _ (.whileSourceHasCounter src k) => addTrackedCounterPair acc src k
-  | _ => acc
-
-private def insertPreLogEffectById (effs : Array (EffectId × ContinuousEffectSpec))
-    (eid : EffectId) (spec : ContinuousEffectSpec) : Array (EffectId × ContinuousEffectSpec) :=
-  if effs.any (·.1 == eid) then effs
-  else
-    match effs.findIdx? (fun (eid', _) => eid.raw < eid'.raw) with
-    | some idx =>
-      (effs.extract 0 idx |>.push (eid, spec)) ++ effs.extract idx effs.size
-    | none => effs.push (eid, spec)
-
-private def addTrackedBagFor (acc : Array (ObjectId × CounterKind))
-    (targetId? : Option ObjectId) (sid : ObjectId) (bag : CounterBag) :
-    Array (ObjectId × CounterKind) :=
-  if bag.isEmpty then acc
-  else
-    bag.foldl (fun a (k, n) =>
-      if n > 0 && (targetId?.isNone || targetId? == some sid || k == .lore) then
-        addTrackedCounterPair a sid k
-      else a) acc
-
-private def addPreSnapshotCountersAll (acc : Array (ObjectId × CounterKind))
-    (ch : GameChange) : Array (ObjectId × CounterKind) :=
-  let addEo (a : Array (ObjectId × CounterKind)) (eo : EventObject) :
-      Array (ObjectId × CounterKind) :=
-    if eo.counters.isEmpty then a
-    else
-      match eo.id with
-      | some sid => addTrackedBagFor a none sid eo.counters
-      | none => a
-  match ch with
-  | .rules (.permanent (.tapped eo _))
-  | .rules (.permanent (.untapped eo))
-  | .rules (.permanent (.phasedOut eo _))
-  | .rules (.permanent (.phasedIn eo _))
-  | .rules (.permanent (.transformed eo _))
-  | .rules (.permanent (.turnedFaceUp eo))
-  | .rules (.permanent (.turnedFaceDown eo))
-  | .rules (.permanent (.attached eo _ _))
-  | .rules (.permanent (.unattached eo _))
-  | .rules (.permanent (.designation eo _ _))
-  | .rules (.combat (.becameAttacking eo _))
-  | .rules (.combat (.becameBlocked eo _))
-  | .rules (.combat (.remainedUnblocked eo))
-  | .rules (.combat (.removedFromCombat eo))
-  | .rules (.cast (.spellCast eo ..))
-  | .rules (.cast (.abilityActivated _ eo ..))
-  | .rules (.triggerQueue (.triggered eo ..))
-  | .rules (.triggerQueue (.putOnStack _ eo ..))
-  | .rules (.stackObject (.resolved eo ..))
-  | .rules (.stackObject (.removedOnResolution eo)) => addEo acc eo
-  | .rules (.combat (.attackersDeclared _ decls)) =>
-    decls.foldl (fun a (eo, _) => addEo a eo) acc
-  | .rules (.combat (.blockersDeclared _ decls)) =>
-    decls.foldl (fun a (eo, _) => addEo a eo) acc
-  | .rules (.damage (.dealt pkts)) =>
-    pkts.foldl (fun a pkt =>
-      let a1 :=
-        match pkt.recipient with
-        | .permanent eo | .battle eo => addEo a eo
-        | .player _ => a
-      addEo a1 pkt.source) acc
-  | .rules (.damage (.prevented src rec _)) =>
-    let a1 :=
-      match rec with
-      | .permanent eo | .battle eo => addEo acc eo
-      | .player _ => acc
-    addEo a1 src
-  | _ => acc
-
-@[noinline] private def preLogEffectsAndCounterSources (g : Game)
-    (targetId? : Option ObjectId := none) :
-    Array (EffectId × ContinuousEffectSpec) × Array (ObjectId × CounterKind) := Id.run do
-  let mut createdIds : Array EffectId := #[]
-  let mut expiredCandidates : Array (EffectId × ContinuousEffectSpec) := #[]
-  let mut counterSources : Array (ObjectId × CounterKind) :=
-    g.activeEffects.foldl (fun acc (_, spec) => addTrackedCounterSource acc spec) #[]
-  for i in [0:g.events.size] do
-    let ch := g.events[i]!.change
-    match ch with
-    | .rules (.continuousEffect (.created eid spec)) =>
-      createdIds := createdIds.push eid
-      counterSources := addTrackedCounterSource counterSources spec
-    | .rules (.continuousEffect (.expired eid (some spec))) =>
-      counterSources := addTrackedCounterSource counterSources spec
-      if !expiredCandidates.any (·.1 == eid) then
-        expiredCandidates := expiredCandidates.push (eid, spec)
-    | .rules (.permanent (.counters (.object eo) k ..)) =>
-      if let some sid := eo.id then
-        if targetId?.isNone || targetId? == some sid || k == .lore then
-          counterSources := addTrackedCounterPair counterSources sid k
-        counterSources := addTrackedBagFor counterSources targetId? sid eo.counters
-    | .engine (.materializeObject obj _) =>
-      counterSources := addTrackedBagFor counterSources targetId? obj.id obj.status.counters
-    | .rules (.zone (.moved before after _ _ _ _ entersWith _)) =>
-      if let some bid := before.id then
-        counterSources := addTrackedBagFor counterSources targetId? bid before.counters
-      if let some aid := after.id then
-        counterSources := addTrackedBagFor counterSources targetId? aid (after.counters.merge entersWith)
-    | .rules (.zone (.created eo _))
-    | .rules (.zone (.ceasedToExist eo)) =>
-      if let some sid := eo.id then
-        counterSources := addTrackedBagFor counterSources targetId? sid eo.counters
-    | .rules (.cast (.announced obj _ _ costs)) =>
-      if costs.any (fun | .impending _ => true | _ => false) then
-        if targetId?.isNone || targetId? == some obj then
-          counterSources := addTrackedCounterPair counterSources obj .time
-    | _ =>
-      match targetId? with
-      | some tid =>
-        if let some eo := eventObjectPreSnapshotOf? ch tid then
-          counterSources := addTrackedBagFor counterSources targetId? tid eo.counters
-      | none =>
-        counterSources := addPreSnapshotCountersAll counterSources ch
-  let survivingPreLog := g.activeEffects.filter (fun (eid, _) => !createdIds.contains eid)
-  let initEffects :=
-    expiredCandidates.foldl
-      (fun acc (eid, spec) =>
-        if createdIds.contains eid then acc else insertPreLogEffectById acc eid spec)
-      survivingPreLog
-  return (initEffects, counterSources)
-
-private def perObjApplyReversePreSnap (st : PerObjHistState) (eo : EventObject) :
-    PerObjHistState :=
-  let prevTr := eo.zone == .battlefield && eo.transformed
-  let pr0 := if st.tr != prevTr then swapCardFace st.pr else st.pr
-  { z := eo.zone
-    ph := eo.zone == .battlefield && eo.phasedOut
-    fd := (eo.zone == .battlefield || eo.zone == .stack || eo.zone == .exile) && eo.faceDown
-    prep := if eo.zone != .battlefield then false else st.prep
-    dc :=
-      if eo.zone == .battlefield then
-        eo.defaultController.orElse (fun _ => eo.controller)
-      else none
-    rc := eo.controller
-    cx := if eo.zone == .stack then eo.chosenX else none
-    pr := applySnapshotPrinted pr0 eo.token eo.printed
-    tr := prevTr }
-
-private def perObjApplyReverseCeased (st : PerObjHistState) (eo : EventObject)
-    (prepVal : Bool) : PerObjHistState :=
-  let prevTr := eo.zone == .battlefield && eo.transformed
-  let pr0 := if st.tr != prevTr then swapCardFace st.pr else st.pr
-  { z := eo.zone
-    ph := eo.zone == .battlefield && eo.phasedOut
-    fd := (eo.zone == .battlefield || eo.zone == .stack || eo.zone == .exile) && eo.faceDown
-    prep := prepVal
-    dc :=
-      if eo.zone == .battlefield then
-        eo.defaultController.orElse (fun _ => eo.controller)
-      else none
-    rc := eo.controller
-    cx := if eo.zone == .stack then eo.chosenX else none
-    pr := applySnapshotPrinted pr0 eo.token eo.printed
-    tr := prevTr }
-
-private def perObjApplyReverseMovedAfter (st : PerObjHistState) (after : EventObject)
-    (toZ : Zone) : PerObjHistState :=
-  let newTr := toZ == .battlefield && after.transformed
-  let pr0 := if st.tr != newTr then swapCardFace st.pr else st.pr
-  { z := .outside after.owner
-    ph := false
-    fd := false
-    prep := false
-    dc := none
-    rc := none
-    cx := none
-    pr := applySnapshotPrinted pr0 after.token after.printed
-    tr := newTr }
-
-private def perObjApplyReverseMovedBefore (st : PerObjHistState) (before : EventObject)
-    (fromZ : Zone) (prepVal : Bool) : PerObjHistState :=
-  let prevTr := fromZ == .battlefield && before.transformed
-  let pr0 := if st.tr != prevTr then swapCardFace st.pr else st.pr
-  { z := fromZ
-    ph := fromZ == .battlefield && before.phasedOut
-    fd := (fromZ == .battlefield || fromZ == .stack || fromZ == .exile) && before.faceDown
-    prep := prepVal
-    dc :=
-      if fromZ == .battlefield then
-        before.defaultController.orElse (fun _ => before.controller)
-      else none
-    rc := before.controller
-    cx := if fromZ == .stack then before.chosenX else none
-    pr := applySnapshotPrinted pr0 before.token before.printed
-    tr := prevTr }
-
-private def perObjApplyReverseCreated (st : PerObjHistState) (objOwner : PlayerId)
-    (eo : EventObject) : PerObjHistState :=
-  let newTr := eo.zone == .battlefield && eo.transformed
-  let pr0 := if st.tr != newTr then swapCardFace st.pr else st.pr
-  let eoPrinted :=
-    eo.printed.orElse (fun _ => if !eo.name.isEmpty then some eo.toCardDef else none)
-  { z := .outside objOwner
-    ph := false
-    fd := false
-    prep := false
-    dc := none
-    rc := none
-    cx := none
-    pr := applySnapshotPrinted pr0 eo.token eoPrinted
-    tr := newTr }
-
-private def perObjApplyReverseInitMat (obj : GameObject) : PerObjHistState :=
-  { z := .outside obj.owner
-    ph := false
-    fd := false
-    prep := false
-    pr := obj.printed
-    tr := obj.status.transformed
-    dc := none
-    rc := none
-    cx := none }
-
-private def synthEventObjForMat (obj : GameObject) : EventObject :=
-  { id := some obj.id
-    owner := obj.owner
-    controller := obj.controller
-    defaultController := obj.defaultController
-    zone := obj.zone
-    tapped := obj.status.tapped
-    phasedOut := obj.status.phasedOut
-    faceDown := obj.status.faceDown
-    manifested := obj.status.manifested
-    transformed := obj.status.transformed
-    prepared := obj.status.prepared
-    harnessed := obj.status.harnessed
-    goaded := obj.status.goaded || !obj.status.goadedBy.isEmpty
-    goadedBy := obj.status.goadedBy
-    goadedUntilNextTurnOf := obj.status.goadedUntilNextTurnOf
-    chosenOdd := obj.status.chosenOdd
-    chosenCreatureType := obj.status.chosenCreatureType
-    chosenColor := obj.status.chosenColor
-    chosenName := obj.status.chosenName
-    chosenCardType := obj.status.chosenCardType
-    chosenAnchor := obj.status.chosenAnchor
-    chosenNumber := obj.status.chosenNumber
-    chosenX := if obj.zone == .stack then obj.chosenX else none
-    attachedTo := obj.attachedTo
-    counters := obj.status.counters
-    token := obj.printed.isToken
-    printed := some obj.printed }
-
-private def histUpdateObjEntryFromSnap (cur : HistObjEntry) (z : Zone)
-    (eo : EventObject) (fallbackPr? : Option CardDef := none) : HistObjEntry :=
-  let prevTr := z == .battlefield && eo.transformed
-  let curTr := cur.tr?.getD prevTr
-  let basePr :=
-    cur.pr?.getD
-      (adjustTokenCardDef eo.token ((eo.printed.orElse (fun _ => fallbackPr?)).getD eo.toCardDef))
-  let pr0 := if curTr != prevTr then swapCardFace basePr else basePr
-  let pr' := applySnapshotPrinted pr0 eo.token (eo.printed.orElse (fun _ => fallbackPr?))
-  let dc :=
-    if z == .battlefield then eo.defaultController.orElse (fun _ => eo.controller) else none
-  let fd := (z == .battlefield || z == .stack || z == .exile) && eo.faceDown
-  { cur with
-    fd? := some fd
-    tr? := some prevTr
-    pr? := some pr'
-    dc? := some dc
-    rc? := some eo.controller
-    cx? := some (if z == .stack then eo.chosenX else none)
-    tap? := some (z == .battlefield && eo.tapped)
-    harn? := some (z == .battlefield && eo.harnessed)
-    goad? :=
-      if z == .battlefield then
-        some (eo.goaded || !eo.goadedBy.isEmpty, eo.goadedBy, eo.goadedUntilNextTurnOf)
-      else some (false, #[], #[]) }
-
-private def histClearDepartedObjEntry (cur : HistObjEntry)
-    (eo? : Option EventObject := none) : HistObjEntry :=
-  let pr' :=
-    match cur.pr?, cur.tr? with
-    | some p, some true => swapCardFace p
-    | some p, _ => p
-    | none, _ =>
-      match eo? with
-      | some eo => adjustTokenCardDef eo.token (eo.printed.getD eo.toCardDef)
-      | none => { name := "", types := #[] }
-  { cur with
-    fd? := some false
-    tr? := some false
-    pr? := if cur.pr?.isSome || eo?.isSome then some pr' else cur.pr?
-    dc? := some none
-    rc? := some none
-    cx? := some none
-    tap? := some false
-    harn? := some false
-    goad? := some (false, #[], #[]) }
-
-@[noinline] private def reverseStepHistGlobal (g : Game) (idxData : InitialMaterializeIndex)
-    (defaultBfPrep : ObjectId → EventObject → Bool) (idx : Nat) (ch : GameChange)
-    (gs : HistGlobalState) (nonInitMatIds : Array ObjectId) :
-    HistGlobalState × Array ObjectId × Array (ObjectId × EventObject) × Bool := Id.run do
-  let mut gs := gs
-  let mut nonInitMatIds := nonInitMatIds
-  let mut livePreSnaps : Array (ObjectId × EventObject) := #[]
-  if !nonInitMatIds.isEmpty then
-    let isZoneOrMat :=
-      match ch with
-      | .rules (.zone (.ceasedToExist _))
-      | .rules (.zone (.moved ..))
-      | .rules (.zone (.created ..))
-      | .engine (.materializeObject ..) => true
-      | _ => false
-    if !isZoneOrMat then
-      for nid in nonInitMatIds do
-        if eventObjectIsLiveSubject g idx ch nid then
-          if let some eo := eventObjectPreSnapshotOf? ch nid then
-            livePreSnaps := livePreSnaps.push (nid, eo)
-            gs := gs.updateObjWithZone nid eo.zone fun cur =>
-              histUpdateObjEntryFromSnap
-                { cur with
-                  ph? := some (eo.zone == .battlefield && eo.phasedOut)
-                  prep? := if eo.zone != .battlefield then some false else cur.prep?
-                  att? := some (if eo.zone == .battlefield then eo.attachedTo else none)
-                  missingInfo? := some (mergeHistMissingInfo cur.missingInfo? eo) }
-                eo.zone eo
-  let mut wasInitMat := false
-  match ch with
-  | .rules (.permanent (.designation eo .prepared gained)) =>
-    if let some pid := eo.id then
-      gs := gs.updateObj pid fun cur => { cur with prep? := some (!gained) }
-  | .rules (.permanent (.designation eo .harnessed gained)) =>
-    if let some pid := eo.id then
-      gs := gs.updateObj pid fun cur => { cur with harn? := some (!gained) }
-  | .rules (.permanent (.designation eo (.goaded byP untilNext) gained)) =>
-    if let some pid := eo.id then
-      gs := gs.updateObj pid fun cur =>
-        if !eo.goadedBy.isEmpty || !eo.goaded then
-          { cur with
-            goad? := some (eo.goaded || !eo.goadedBy.isEmpty, eo.goadedBy, eo.goadedUntilNextTurnOf) }
-        else
-          -- Fallback for synthetic `EventObject`s constructed with `goaded := true` and empty `goadedBy`.
-          let (_, gBy, gUntil) := cur.goad?.getD (true, #[], #[])
-          if gained then
-            let gBy' := if gBy.size > 1 then gBy.filter (· != byP) else gBy
-            let gUntil' := if untilNext && gBy.size > 1 then gUntil.filter (· != byP) else gUntil
-            { cur with goad? := some (!gBy'.isEmpty, gBy', gUntil') }
-          else
-            let gBy' := if gBy.contains byP then gBy else gBy.push byP
-            let gUntil' := if untilNext && !gUntil.contains byP then gUntil.push byP else gUntil
-            { cur with goad? := some (true, gBy', gUntil') }
-  | .rules (.permanent (.designation eo .ringBearer gained)) =>
-    if let some pid := eo.id then
-      if gained then
-        if !eo.ringBearer then
-          gs := { gs with
-            ringBearers := gs.ringBearers.map fun (q, rb) =>
-              if rb == some pid then (q, none) else (q, rb) }
-        else if let some c := eo.controller then
-          gs := { gs with ringBearers := setHistPlOptObj gs.ringBearers c (some pid) }
-      else if let some c := eo.controller then
-        gs := { gs with ringBearers := setHistPlOptObj gs.ringBearers c (some pid) }
-  | .rules (.permanent (.tapped eo _)) =>
-    if let some pid := eo.id then
-      gs := gs.updateObj pid fun cur => { cur with tap? := some false }
-  | .rules (.permanent (.untapped eo)) =>
-    if let some pid := eo.id then
-      gs := gs.updateObj pid fun cur => { cur with tap? := some true }
-  | .rules (.permanent (.turnedFaceUp eo)) =>
-    if let some pid := eo.id then
-      gs := gs.updateObj pid fun cur => { cur with fd? := some true }
-  | .rules (.permanent (.turnedFaceDown eo)) =>
-    if let some pid := eo.id then
-      gs := gs.updateObj pid fun cur => { cur with fd? := some false }
-  | .rules (.cast (.announced obj _ x costs)) =>
-    if costs.contains .morph || x.isSome then
-      gs := gs.updateObj obj fun cur =>
-        { cur with
-          fd? := if costs.contains .morph then some false else cur.fd?
-          cx? := if x.isSome then some none else cur.cx? }
-  | .rules (.permanent (.transformed eo _)) =>
-    if let some pid := eo.id then
-      let prevTr := eo.transformed
-      gs := gs.updateObj pid fun cur =>
-        let curTr := cur.tr?.getD prevTr
-        let curPr := cur.pr?.getD (adjustTokenCardDef eo.token (eo.printed.getD eo.toCardDef))
-        let pr0 := if curTr != prevTr then swapCardFace curPr else curPr
-        let pr' := applySnapshotPrinted pr0 eo.token eo.printed
-        { cur with tr? := some prevTr, pr? := some pr' }
-  | .rules (.permanent (.attached eo _ prev)) =>
-    if let some aid := eo.id then
-      gs := gs.updateObj aid fun cur => { cur with att? := some prev }
-  | .rules (.permanent (.unattached eo prevHost)) =>
-    if let some aid := eo.id then
-      gs := gs.updateObj aid fun cur => { cur with att? := some (some prevHost) }
-  | .rules (.permanent (.phasedOut eo _)) =>
-    if let some pid := eo.id then
-      gs := gs.updateObj pid fun cur => { cur with ph? := some false }
-  | .rules (.permanent (.phasedIn eo _)) =>
-    if let some pid := eo.id then
-      gs := gs.updateObj pid fun cur => { cur with ph? := some true }
-  | .rules (.zone (.ceasedToExist eo)) =>
-    if let some cid := eo.id then
-      nonInitMatIds := nonInitMatIds.filter (· != cid)
-      gs := gs.updateObjWithZone cid eo.zone fun cur =>
-        histUpdateObjEntryFromSnap
-          { cur with
-            ph? := some (eo.zone == .battlefield && eo.phasedOut)
-            prep? := some (defaultBfPrep cid eo)
-            att? := some (if eo.zone == .battlefield then eo.attachedTo else none)
-            missingInfo? := some (mergeHistMissingInfo cur.missingInfo? eo) }
-          eo.zone eo
-  | .rules (.zone (.moved before after fromZ _ ..)) =>
-    if let some bid := before.id then
-      nonInitMatIds := nonInitMatIds.filter (· != bid)
-      gs := gs.updateObjWithZone bid fromZ fun cur =>
-        histUpdateObjEntryFromSnap
-          { cur with
-            ph? := some (fromZ == .battlefield && before.phasedOut)
-            prep? := some (defaultBfPrep bid { before with zone := fromZ })
-            att? := some (if fromZ == .battlefield then before.attachedTo else none)
-            missingInfo? := some (mergeHistMissingInfo cur.missingInfo? before) }
-          fromZ before
-    if let some aid := after.id then
-      if before.id != some aid then
-        nonInitMatIds := nonInitMatIds.filter (· != aid)
-        gs := gs.updateObjWithZone aid (.outside after.owner) fun cur =>
-          histClearDepartedObjEntry
-            { cur with
-              ph? := some false
-              prep? := some false
-              att? := some none }
-            (some after)
-  | .rules (.zone (.created eo _)) =>
-    if let some eid := eo.id then
-      nonInitMatIds := nonInitMatIds.filter (· != eid)
-      gs := gs.updateObjWithZone eid (.outside eo.owner) fun cur =>
-        histClearDepartedObjEntry
-          { cur with
-            ph? := some false
-            prep? := some false
-            att? := some none
-            missingInfo? := some (mergeHistMissingInfo cur.missingInfo? eo) }
-          (some eo)
-  | .engine (.materializeObject obj _) =>
-    if isInitialMaterializeWith idxData g obj.id idx then
-      wasInitMat := true
-      nonInitMatIds := nonInitMatIds.filter (· != obj.id)
-      gs := gs.updateObjWithZone obj.id (.outside obj.owner) fun cur =>
-        { cur with
-          ph? := some false
-          fd? := some false
-          tr? := some obj.status.transformed
-          pr? := some obj.printed
-          dc? := some none
-          rc? := some none
-          cx? := some none
-          tap? := some false
-          harn? := some false
-          goad? := some (false, #[], #[])
-          prep? := some false
-          att? := some none
-          missingInfo? := some (mergeHistMissingInfo cur.missingInfo? (synthEventObjForMat obj)) }
-    else if !nonInitMatIds.contains obj.id then
-      nonInitMatIds := nonInitMatIds.push obj.id
-  | .rules (.player (.ringTempted p bearer _)) =>
-    if let some b := bearer then
-      let evBatch := (g.events[idx]?).bind (·.batch)
-      let hasPairedDesig := Id.run do
-        let mut j := idx
-        while j > 0 do
-          j := j - 1
-          match g.events[j]? with
-          | none => break
-          | some pe =>
-            if pe.batch != evBatch then break
-            match pe.change with
-            | .rules (.permanent (.designation eo .ringBearer true)) =>
-              if eo.id == some b then return true
-            | .engine (.logMsg _) => pure ()
-            | _ => break
-        return false
-      if !hasPairedDesig then
-        if ((gs.ringBearers.find? (·.1 == p)).bind Prod.snd) == some b then
-          gs := { gs with ringBearers := setHistPlOptObj gs.ringBearers p none }
-  | .rules (.player (.becameMonarch p prev?)) =>
-    let m1 := setHistPlFlag gs.monarchs p false
-    let m2 :=
-      match prev? with
-      | some prev => setHistPlFlag m1 prev true
-      | none => m1
-    gs := { gs with monarchs := m2 }
-  | .rules (.player (.gainedDesignation p .citysBlessing)) =>
-    gs := { gs with citysBlessings := setHistPlFlag gs.citysBlessings p false }
-  | .rules (.player (.gainedDesignation p .enduringStory)) =>
-    gs := { gs with enduringStories := setHistPlFlag gs.enduringStories p false }
-  | .rules (.player (.lost p _)) =>
-    gs := { gs with ls := setHistPlFlag gs.ls p false }
-  | .rules (.player (.leftGame p)) =>
-    gs := { gs with
-      ls := setHistPlFlag gs.ls p false
-      lefts := setHistPlFlag gs.lefts p false }
-  | .rules (.turn (.dayNightChanged night)) =>
-    gs := { gs with isNight := !night }
-  | _ => pure ()
-  return (gs, nonInitMatIds, livePreSnaps, wasInitMat)
-
-@[noinline] private def reverseStepSinglePerObj (o : GameObject)
-    (defaultBfPrep : ObjectId → EventObject → Bool) (ch : GameChange)
-    (livePreSnaps : Array (ObjectId × EventObject)) (wasInitMat : Bool)
-    (st : PerObjHistState) : PerObjHistState := Id.run do
-  let mut st := st
-  for (nid, eo) in livePreSnaps do
-    if nid == o.id then
-      st := perObjApplyReversePreSnap st eo
-  match ch with
-  | .rules (.permanent (.designation eo .prepared gained)) =>
-    if eo.id == some o.id then st := { st with prep := !gained }
-  | .rules (.permanent (.turnedFaceUp eo)) =>
-    if eo.id == some o.id then st := { st with fd := true }
-  | .rules (.permanent (.turnedFaceDown eo)) =>
-    if eo.id == some o.id then st := { st with fd := false }
-  | .rules (.cast (.announced obj _ x costs)) =>
-    if obj == o.id then
-      st :=
-        { st with
-          fd := if costs.contains .morph then false else st.fd
-          cx := if x.isSome then none else st.cx }
-  | .rules (.permanent (.transformed eo _)) =>
-    if eo.id == some o.id then
-      let pr0 := if st.tr != eo.transformed then swapCardFace st.pr else st.pr
-      st := { st with pr := applySnapshotPrinted pr0 eo.token eo.printed, tr := eo.transformed }
-  | .rules (.permanent (.phasedOut eo _)) =>
-    if eo.id == some o.id then st := { st with ph := false }
-  | .rules (.permanent (.phasedIn eo _)) =>
-    if eo.id == some o.id then st := { st with ph := true }
-  | .rules (.zone (.ceasedToExist eo)) =>
-    if eo.id == some o.id then
-      st := perObjApplyReverseCeased st eo (defaultBfPrep o.id eo)
-  | .rules (.zone (.moved before after fromZ toZ ..)) =>
-    if after.id == some o.id && before.id != some o.id then
-      st := perObjApplyReverseMovedAfter st after toZ
-    if before.id == some o.id then
-      st := perObjApplyReverseMovedBefore st before fromZ
-        (defaultBfPrep o.id { before with zone := fromZ })
-  | .rules (.zone (.created eo _)) =>
-    if eo.id == some o.id then
-      st := perObjApplyReverseCreated st o.owner eo
-  | .engine (.materializeObject obj _) =>
-    if wasInitMat && obj.id == o.id then
-      st := perObjApplyReverseInitMat obj
-  | _ => pure ()
-  return st
-
-@[noinline] private def reverseStepAllPerObj (objs : Array GameObject)
-    (objIdxMap : Std.HashMap ObjectId Nat)
-    (defaultBfPrep : ObjectId → EventObject → Bool) (ch : GameChange)
-    (livePreSnaps : Array (ObjectId × EventObject)) (wasInitMat : Bool)
-    (perObjs : Array PerObjHistState) : Array PerObjHistState := Id.run do
-  let mut perObjs := perObjs
-  for (nid, eo) in livePreSnaps do
-    if let some k := objIdxMap.get? nid then
-      perObjs := perObjs.set! k (perObjApplyReversePreSnap perObjs[k]! eo)
-  match ch with
-  | .rules (.permanent (.designation eo .prepared gained)) =>
-    if let some pid := eo.id then
-      if let some k := objIdxMap.get? pid then
-        perObjs := perObjs.set! k { perObjs[k]! with prep := !gained }
-  | .rules (.permanent (.turnedFaceUp eo)) =>
-    if let some pid := eo.id then
-      if let some k := objIdxMap.get? pid then
-        perObjs := perObjs.set! k { perObjs[k]! with fd := true }
-  | .rules (.permanent (.turnedFaceDown eo)) =>
-    if let some pid := eo.id then
-      if let some k := objIdxMap.get? pid then
-        perObjs := perObjs.set! k { perObjs[k]! with fd := false }
-  | .rules (.cast (.announced obj _ x costs)) =>
-    let isMorph := costs.contains .morph
-    if isMorph || x.isSome then
-      if let some k := objIdxMap.get? obj then
-        let st := perObjs[k]!
-        perObjs := perObjs.set! k
-          { st with
-            fd := if isMorph then false else st.fd
-            cx := if x.isSome then none else st.cx }
-  | .rules (.permanent (.transformed eo _)) =>
-    if let some pid := eo.id then
-      if let some k := objIdxMap.get? pid then
-        let st := perObjs[k]!
-        let pr0 := if st.tr != eo.transformed then swapCardFace st.pr else st.pr
-        perObjs := perObjs.set! k
-          { st with pr := applySnapshotPrinted pr0 eo.token eo.printed, tr := eo.transformed }
-  | .rules (.permanent (.phasedOut eo _)) =>
-    if let some pid := eo.id then
-      if let some k := objIdxMap.get? pid then
-        perObjs := perObjs.set! k { perObjs[k]! with ph := false }
-  | .rules (.permanent (.phasedIn eo _)) =>
-    if let some pid := eo.id then
-      if let some k := objIdxMap.get? pid then
-        perObjs := perObjs.set! k { perObjs[k]! with ph := true }
-  | .rules (.zone (.ceasedToExist eo)) =>
-    if let some cid := eo.id then
-      if let some k := objIdxMap.get? cid then
-        perObjs := perObjs.set! k (perObjApplyReverseCeased perObjs[k]! eo (defaultBfPrep cid eo))
-  | .rules (.zone (.moved before after fromZ toZ ..)) =>
-    if let some aid := after.id then
-      if before.id != some aid then
-        if let some k := objIdxMap.get? aid then
-          perObjs := perObjs.set! k (perObjApplyReverseMovedAfter perObjs[k]! after toZ)
-    if let some bid := before.id then
-      if let some k := objIdxMap.get? bid then
-        perObjs := perObjs.set! k
-          (perObjApplyReverseMovedBefore perObjs[k]! before fromZ
-            (defaultBfPrep bid { before with zone := fromZ }))
-  | .rules (.zone (.created eo _)) =>
-    if let some eid := eo.id then
-      if let some k := objIdxMap.get? eid then
-        perObjs := perObjs.set! k (perObjApplyReverseCreated perObjs[k]! objs[k]!.owner eo)
-  | .engine (.materializeObject obj _) =>
-    if wasInitMat then
-      if let some k := objIdxMap.get? obj.id then
-        perObjs := perObjs.set! k (perObjApplyReverseInitMat obj)
-  | _ => pure ()
-  return perObjs
-
-private def mkDefaultBfPrep (initEffects : Array (EffectId × ContinuousEffectSpec)) :
-    ObjectId → EventObject → Bool :=
-  let hasPreLogPrepareEffect (sid : ObjectId) : Bool :=
-    initEffects.any fun (_, spec) =>
-      match spec with
-      | .permission _ (.playFromExile _ pm) _ => pm.prepareSource == some sid
-      | _ => false
-  fun sid eo =>
-    eo.zone == .battlefield &&
-      (hasPreLogPrepareEffect sid ||
-        (!eo.faceDown &&
-          if eo.copiable.isSome then eo.prepared
-          else eo.prepared || eo.toCardDef.entersPrepared))
-
-@[noinline] private def initHistoricalSliceWith (idxData : InitialMaterializeIndex)
-    (g : Game) (o : GameObject) (allCounters : Bool := false) : HistoricalSliceState := Id.run do
-  let (initEffects, counterSources) :=
-    preLogEffectsAndCounterSources g (if allCounters then none else some o.id)
-  let defaultBfPrep := mkDefaultBfPrep initEffects
-  let mut gs := initHistGlobalState g initEffects counterSources
-  let mut per := PerObjHistState.ofObj o
-  let mut nonInitMatIds : Array ObjectId := #[]
-  for rev in [0:g.events.size] do
-    let idx := g.events.size - 1 - rev
-    let ch := g.events[idx]!.change
-    let (gs', nonInit', livePre, wasInitMat) :=
-      reverseStepHistGlobal g idxData defaultBfPrep idx ch gs nonInitMatIds
-    gs := gs'
-    nonInitMatIds := nonInit'
-    per := reverseStepSinglePerObj o defaultBfPrep ch livePre wasInitMat per
-  return { global := gs, per := per }
-
-private def initHistoricalSlice (g : Game) (o : GameObject)
-    (allCounters : Bool := false) : HistoricalSliceState :=
-  initHistoricalSliceWith (buildInitialMaterializeIndex g) g o allCounters
-
-private def perObjApplyForwardDepart (st : PerObjHistState) (owner : PlayerId) :
-    PerObjHistState :=
-  let pr' := if st.tr then swapCardFace st.pr else st.pr
-  { z := .outside owner, ph := false, fd := false, prep := false,
-    pr := pr', tr := false, dc := none, rc := none, cx := none }
-
-private def perObjApplyForwardMovedAfter (st : PerObjHistState) (after : EventObject)
-    (toZ : Zone) (beforePrinted? : Option CardDef := none) : PerObjHistState :=
-  let newPh := toZ == .battlefield && after.phasedOut
-  let newTr := toZ == .battlefield && after.transformed
-  let pr0 := if st.tr != newTr then swapCardFace st.pr else st.pr
-  let pr' := applySnapshotPrinted pr0 after.token (after.printed.orElse (fun _ => beforePrinted?))
-  let newFd := (toZ == .battlefield || toZ == .stack || toZ == .exile) && after.faceDown
-  let newPrep :=
-    toZ == .battlefield && !newFd &&
-      if after.copiable.isSome then after.prepared
-      else after.prepared || pr'.entersPrepared
-  let newDc :=
-    if toZ == .battlefield then
-      after.defaultController.orElse (fun _ => after.controller)
-    else none
-  let newCx := if toZ == .stack then after.chosenX.orElse (fun _ => st.cx) else none
-  { z := toZ, ph := newPh, fd := newFd, prep := newPrep,
-    pr := pr', tr := newTr, dc := newDc, rc := after.controller, cx := newCx }
-
-private def perObjApplyForwardCreated (st : PerObjHistState) (eo : EventObject)
-    (c : PlayerId) : PerObjHistState :=
-  let newPh := eo.zone == .battlefield && eo.phasedOut
-  let newTr := eo.zone == .battlefield && eo.transformed
-  let pr0 := if st.tr != newTr then swapCardFace st.pr else st.pr
-  let eoPrinted :=
-    eo.printed.orElse (fun _ => if !eo.name.isEmpty then some eo.toCardDef else none)
-  let pr' := applySnapshotPrinted pr0 eo.token eoPrinted
-  let c' := eo.controller.orElse (fun _ => some c)
-  let newFd := (eo.zone == .battlefield || eo.zone == .stack || eo.zone == .exile) && eo.faceDown
-  let newPrep :=
-    eo.zone == .battlefield && !newFd &&
-      if eo.copiable.isSome then eo.prepared
-      else eo.prepared || pr'.entersPrepared
-  let newDc :=
-    if eo.zone == .battlefield then
-      eo.defaultController.orElse (fun _ => c')
-    else none
-  { z := eo.zone, ph := newPh, fd := newFd, prep := newPrep,
-    pr := pr', tr := newTr, dc := newDc, rc := c',
-    cx := if eo.zone == .stack then eo.chosenX else none }
-
-private def perObjApplyForwardMat (obj : GameObject) : PerObjHistState :=
-  { z := obj.zone
-    ph := obj.zone == .battlefield && obj.status.phasedOut
-    fd := obj.status.faceDown
-    prep := obj.zone == .battlefield && obj.status.prepared
-    pr := obj.printed
-    tr := obj.status.transformed
-    dc :=
-      if obj.zone == .battlefield then
-        obj.defaultController.orElse (fun _ => obj.controller)
-      else none
-    rc := obj.controller
-    cx := if obj.zone == .stack then obj.chosenX else none }
-
-@[noinline] private def forwardStepHistGlobal (gs : HistGlobalState) (ch : GameChange) :
-    HistGlobalState × Bool := Id.run do
-  let mut s := gs
-  let mut dirty := false
-  match ch with
-  | .rules (.continuousEffect (.created eid spec)) =>
-    let effs := s.effs
-    let s0 := { s with effs := #[] }
-    s := { s0 with effs := effs.push (eid, spec) }
-    match spec with
-    | .layered .. => dirty := true
-    | _ => pure ()
-  | .rules (.continuousEffect (.expired eid _)) =>
-    if s.effs.any (·.1 == eid) then
-      let effs := s.effs
-      let s0 := { s with effs := #[] }
-      s := { s0 with effs := effs.filter (·.1 != eid) }
-      dirty := true
-  | .rules (.permanent (.designation eo .prepared gained)) =>
-    if let some pid := eo.id then
-      s := s.updateObj pid fun cur => { cur with prep? := some gained }
-      dirty := true
-  | .rules (.permanent (.designation eo .harnessed gained)) =>
-    if let some pid := eo.id then
-      s := s.updateObj pid fun cur => { cur with harn? := some gained }
-      dirty := true
-  | .rules (.permanent (.designation eo (.goaded byP untilNext) gained)) =>
-    if let some pid := eo.id then
-      s := s.updateObj pid fun cur =>
-        let (_, gBy, gUntil) := cur.goad?.getD (false, #[], #[])
-        let (gBy', gUntil') :=
-          if gained then
-            let byNow := if gBy.contains byP then gBy else gBy.push byP
-            let untilNow :=
-              if !untilNext then gUntil.filter (· != byP)
-              else if !gBy.contains byP || gUntil.contains byP then
-                if gUntil.contains byP then gUntil else gUntil.push byP
-              else gUntil
-            (byNow, untilNow)
-          else
-            let untilNow := gUntil.filter (· != byP)
-            let byNow :=
-              if !untilNext || gUntil.contains byP then gBy.filter (· != byP)
-              else gBy
-            (byNow, untilNow)
-        { cur with goad? := some (!gBy'.isEmpty, gBy', gUntil') }
-      dirty := true
-  | .rules (.permanent (.designation eo .ringBearer gained)) =>
-    if let some pid := eo.id then
-      if gained then
-        if let some c := eo.controller then
-          s := { s with ringBearers := setHistPlOptObj s.ringBearers c (some pid) }
-      else
-        s := { s with
-          ringBearers := s.ringBearers.map fun (q, rb) =>
-            if rb == some pid then (q, none) else (q, rb) }
-      dirty := true
-  | .rules (.permanent (.tapped eo _)) =>
-    if let some pid := eo.id then
-      s := s.updateObj pid fun cur => { cur with tap? := some true }
-      dirty := true
-  | .rules (.permanent (.untapped eo)) =>
-    if let some pid := eo.id then
-      s := s.updateObj pid fun cur => { cur with tap? := some false }
-      dirty := true
-  | .rules (.permanent (.turnedFaceUp eo)) =>
-    if let some pid := eo.id then
-      s := s.updateObj pid fun cur => { cur with fd? := some false }
-      dirty := true
-  | .rules (.permanent (.turnedFaceDown eo)) =>
-    if let some pid := eo.id then
-      s := s.updateObj pid fun cur => { cur with fd? := some true }
-      dirty := true
-  | .rules (.cast (.announced obj _ x costs)) =>
-    if costs.contains .morph then
-      s := s.updateObj obj fun cur => { cur with fd? := some true }
-      dirty := true
-    if x.isSome then
-      s := s.updateObj obj fun cur => { cur with cx? := some x }
-      dirty := true
-    if costs.any (fun | .impending _ => true | _ => false) &&
-        s.counterSources.contains (obj, .time) then
-      dirty := true
-  | .rules (.permanent (.transformed eo nowBackFace)) =>
-    if let some pid := eo.id then
-      s := s.updateObj pid fun cur =>
-        let curTr := cur.tr?.getD eo.transformed
-        let curPr := cur.pr?.getD (adjustTokenCardDef eo.token (eo.printed.getD eo.toCardDef))
-        let pr' := if curTr != nowBackFace then swapCardFace curPr else curPr
-        { cur with tr? := some nowBackFace, pr? := some pr' }
-      dirty := true
-  | .rules (.permanent (.attached eo host _)) =>
-    if let some aid := eo.id then
-      s := s.updateObj aid fun cur => { cur with att? := some (some host) }
-      dirty := true
-  | .rules (.permanent (.unattached eo _)) =>
-    if let some aid := eo.id then
-      s := s.updateObj aid fun cur => { cur with att? := some none }
-      dirty := true
-  | .rules (.permanent (.counters (.object eo) k _ _)) =>
-    if eo.id.any (fun sid => s.counterSources.contains (sid, k)) then
-      dirty := true
-  | .rules (.permanent (.phasedOut eo _)) =>
-    if let some pid := eo.id then
-      s := s.updateObj pid fun cur => { cur with ph? := some true }
-      dirty := true
-  | .rules (.permanent (.phasedIn eo _)) =>
-    if let some pid := eo.id then
-      s := s.updateObj pid fun cur => { cur with ph? := some false }
-      dirty := true
-  | .rules (.zone (.ceasedToExist eo)) =>
-    if let some cid := eo.id then
-      s := s.updateObjWithZone cid (.outside eo.owner) fun cur =>
-        histClearDepartedObjEntry
-          { cur with
-            ph? := some false
-            prep? := some false
-            att? := some none }
-          (some eo)
-      dirty := true
-  | .rules (.zone (.moved before after _ toZ ..)) =>
-    if let some bid := before.id then
-      if after.id != some bid then
-        s := s.updateObjWithZone bid (.outside before.owner) fun cur =>
-          histClearDepartedObjEntry
-            { cur with
-              ph? := some false
-              prep? := some false
-              att? := some none }
-            (some before)
-        dirty := true
-    if let some aid := after.id then
-      let effPrinted := after.printed.orElse (fun _ => before.printed)
-      let afterMerged := { after with printed := effPrinted }
-      let newAidPrep :=
-        toZ == .battlefield && !after.faceDown &&
-          if after.copiable.isSome then after.prepared
-          else after.prepared || (effPrinted.getD after.toCardDef).entersPrepared
-      s := s.updateObjWithZone aid toZ fun cur =>
-        let prevCx := cur.cx?.join
-        let updated :=
-          histUpdateObjEntryFromSnap
-            { cur with
-              ph? := some (toZ == .battlefield && after.phasedOut)
-              prep? := some newAidPrep
-              att? := some (if toZ == .battlefield then after.attachedTo else none)
-              missingInfo? := some (mergeHistMissingInfo cur.missingInfo? afterMerged) }
-            toZ afterMerged before.printed
-        { updated with
-          cx? := some (if toZ == .stack then after.chosenX.orElse (fun _ => prevCx) else none) }
-      dirty := true
-  | .rules (.zone (.created eo c)) =>
-    if let some eid := eo.id then
-      let eoWithCtrl :=
-        { eo with
-          controller :=
-            eo.controller.orElse fun _ =>
-              match eo.zone with
-              | .battlefield | .stack | .command => some c
-              | _ => none }
-      let newEidPrep :=
-        eo.zone == .battlefield && !eo.faceDown &&
-          if eo.copiable.isSome then eo.prepared
-          else eo.prepared || (eo.printed.getD eo.toCardDef).entersPrepared
-      s := s.updateObjWithZone eid eo.zone fun cur =>
-        histUpdateObjEntryFromSnap
-          { cur with
-            ph? := some (eo.zone == .battlefield && eo.phasedOut)
-            prep? := some newEidPrep
-            att? := some (if eo.zone == .battlefield then eo.attachedTo else none)
-            missingInfo? := some (mergeHistMissingInfo cur.missingInfo? eoWithCtrl) }
-          eo.zone eoWithCtrl
-      dirty := true
-  | .engine (.materializeObject obj _) =>
-    s := s.updateObjWithZone obj.id obj.zone fun cur =>
-      { cur with
-        ph? := some (obj.zone == .battlefield && obj.status.phasedOut)
-        fd? := some obj.status.faceDown
-        tr? := some obj.status.transformed
-        pr? := some obj.printed
-        dc? := some (if obj.zone == .battlefield then obj.defaultController.orElse (fun _ => obj.controller) else none)
-        rc? := some obj.controller
-        cx? := some (if obj.zone == .stack then obj.chosenX else none)
-        tap? := some (obj.zone == .battlefield && obj.status.tapped)
-        harn? := some (obj.zone == .battlefield && obj.status.harnessed)
-        goad? := some (obj.zone == .battlefield && (obj.status.goaded || !obj.status.goadedBy.isEmpty),
-          obj.status.goadedBy, obj.status.goadedUntilNextTurnOf)
-        prep? := some (obj.zone == .battlefield && obj.status.prepared)
-        att? := some (if obj.zone == .battlefield then obj.attachedTo else none)
-        missingInfo? := some (mergeHistMissingInfo cur.missingInfo? (synthEventObjForMat obj)) }
-    dirty := true
-  | .rules (.player (.ringTempted p bearer _)) =>
-    if let some b := bearer then
-      s := { s with ringBearers := setHistPlOptObj s.ringBearers p (some b) }
-      dirty := true
-  | .rules (.player (.becameMonarch p _)) =>
-    let cleared := s.monarchs.map fun (q, _) => (q, q == p)
-    let monarchs' := if cleared.any (·.1 == p) then cleared else cleared.push (p, true)
-    s := { s with monarchs := monarchs' }
-    dirty := true
-  | .rules (.player (.gainedDesignation p .citysBlessing)) =>
-    s := { s with citysBlessings := setHistPlFlag s.citysBlessings p true }
-    dirty := true
-  | .rules (.player (.gainedDesignation p .enduringStory)) =>
-    s := { s with enduringStories := setHistPlFlag s.enduringStories p true }
-    dirty := true
-  | .rules (.player (.lost p _)) =>
-    s := { s with ls := setHistPlFlag s.ls p true }
-    dirty := true
-  | .rules (.player (.leftGame p)) =>
-    s := { s with
-      ls := setHistPlFlag s.ls p true
-      lefts := setHistPlFlag s.lefts p true
-      monarchs := setHistPlFlag s.monarchs p false }
-    dirty := true
-  | .rules (.turn (.dayNightChanged night)) =>
-    s := { s with isNight := night }
-    dirty := true
-  | _ => pure ()
-  return (s, dirty)
-
-@[noinline] private def forwardStepSinglePerObj (o : GameObject) (st : PerObjHistState)
-    (ch : GameChange) : PerObjHistState × Bool :=
-  match ch with
-  | .rules (.permanent (.designation eo .prepared gained)) =>
-    if eo.id == some o.id then ({ st with prep := gained }, true) else (st, false)
-  | .rules (.permanent (.turnedFaceUp eo)) =>
-    if eo.id == some o.id then ({ st with fd := false }, true) else (st, false)
-  | .rules (.permanent (.turnedFaceDown eo)) =>
-    if eo.id == some o.id then ({ st with fd := true }, true) else (st, false)
-  | .rules (.cast (.announced obj _ x costs)) =>
-    if obj != o.id then (st, false)
-    else
-      let isMorph := costs.contains .morph
-      let isImp := costs.any (fun | .impending _ => true | _ => false)
-      let st' :=
-        { st with
-          fd := if isMorph then true else st.fd
-          cx := x.orElse (fun _ => st.cx) }
-      (st', isMorph || isImp || x.isSome)
-  | .rules (.permanent (.transformed eo nowBackFace)) =>
-    if eo.id == some o.id then
-      let pr' := if st.tr != nowBackFace then swapCardFace st.pr else st.pr
-      ({ st with pr := pr', tr := nowBackFace }, true)
-    else (st, false)
-  | .rules (.permanent (.counters (.object eo) ..)) =>
-    (st, eo.id == some o.id)
-  | .rules (.permanent (.phasedOut eo _)) =>
-    if eo.id == some o.id then ({ st with ph := true }, true) else (st, false)
-  | .rules (.permanent (.phasedIn eo _)) =>
-    if eo.id == some o.id then ({ st with ph := false }, true) else (st, false)
-  | .rules (.zone (.ceasedToExist eo)) =>
-    if eo.id == some o.id then (perObjApplyForwardDepart st eo.owner, true) else (st, false)
-  | .rules (.zone (.moved before after _ toZ ..)) =>
-    if before.id == some o.id && after.id != some o.id then
-      (perObjApplyForwardDepart st before.owner, true)
-    else if after.id == some o.id then
-      (perObjApplyForwardMovedAfter st after toZ before.printed, true)
-    else (st, false)
-  | .rules (.zone (.created eo c)) =>
-    if eo.id == some o.id then (perObjApplyForwardCreated st eo c, true) else (st, false)
-  | .engine (.materializeObject obj _) =>
-    if obj.id == o.id then (perObjApplyForwardMat obj, true) else (st, false)
-  | _ => (st, false)
-
-@[noinline] private def forwardStepAllPerObj (objIdxMap : Std.HashMap ObjectId Nat)
-    (perObjs : Array PerObjHistState) (ch : GameChange) : Array PerObjHistState := Id.run do
-  let mut perObjs := perObjs
-  match ch with
-  | .rules (.permanent (.designation eo .prepared gained)) =>
-    if let some pid := eo.id then
-      if let some k := objIdxMap.get? pid then
-        perObjs := perObjs.set! k { perObjs[k]! with prep := gained }
-  | .rules (.permanent (.turnedFaceUp eo)) =>
-    if let some pid := eo.id then
-      if let some k := objIdxMap.get? pid then
-        perObjs := perObjs.set! k { perObjs[k]! with fd := false }
-  | .rules (.permanent (.turnedFaceDown eo)) =>
-    if let some pid := eo.id then
-      if let some k := objIdxMap.get? pid then
-        perObjs := perObjs.set! k { perObjs[k]! with fd := true }
-  | .rules (.cast (.announced obj _ x costs)) =>
-    let isMorph := costs.contains .morph
-    if isMorph || x.isSome then
-      if let some k := objIdxMap.get? obj then
-        let st := perObjs[k]!
-        perObjs := perObjs.set! k
-          { st with
-            fd := if isMorph then true else st.fd
-            cx := x.orElse (fun _ => st.cx) }
-  | .rules (.permanent (.transformed eo nowBackFace)) =>
-    if let some pid := eo.id then
-      if let some k := objIdxMap.get? pid then
-        let st := perObjs[k]!
-        let pr' := if st.tr != nowBackFace then swapCardFace st.pr else st.pr
-        perObjs := perObjs.set! k { st with pr := pr', tr := nowBackFace }
-  | .rules (.permanent (.phasedOut eo _)) =>
-    if let some pid := eo.id then
-      if let some k := objIdxMap.get? pid then
-        perObjs := perObjs.set! k { perObjs[k]! with ph := true }
-  | .rules (.permanent (.phasedIn eo _)) =>
-    if let some pid := eo.id then
-      if let some k := objIdxMap.get? pid then
-        perObjs := perObjs.set! k { perObjs[k]! with ph := false }
-  | .rules (.zone (.ceasedToExist eo)) =>
-    if let some cid := eo.id then
-      if let some k := objIdxMap.get? cid then
-        perObjs := perObjs.set! k (perObjApplyForwardDepart perObjs[k]! eo.owner)
-  | .rules (.zone (.moved before after _ toZ ..)) =>
-    if let some bid := before.id then
-      if after.id != some bid then
-        if let some k := objIdxMap.get? bid then
-          perObjs := perObjs.set! k (perObjApplyForwardDepart perObjs[k]! before.owner)
-    if let some aid := after.id then
-      if let some k := objIdxMap.get? aid then
-        perObjs := perObjs.set! k (perObjApplyForwardMovedAfter perObjs[k]! after toZ before.printed)
-  | .rules (.zone (.created eo c)) =>
-    if let some eid := eo.id then
-      if let some k := objIdxMap.get? eid then
-        perObjs := perObjs.set! k (perObjApplyForwardCreated perObjs[k]! eo c)
-  | .engine (.materializeObject obj _) =>
-    if let some k := objIdxMap.get? obj.id then
-      perObjs := perObjs.set! k (perObjApplyForwardMat obj)
-  | _ => pure ()
-  return perObjs
-
-private def stepHistoricalSlice (o : GameObject) (st : HistoricalSliceState)
-    (ch : GameChange) : HistoricalSliceState × Bool :=
-  let (g', d1) := forwardStepHistGlobal st.global ch
-  let (p', d2) := forwardStepSinglePerObj o st.per ch
-  ({ global := g', per := p' }, d1 || d2)
-
-private def buildCounterSourceMap (counterSources : Array (ObjectId × CounterKind)) :
-    Std.HashMap ObjectId (Array CounterKind) :=
-  counterSources.foldl (fun m (sid, k) =>
-    let ks := (m.get? sid).getD #[]
-    m.insert sid (ks.push k)) {}
-
-private def applyHistTrackedCounters (g : Game) (csMap : Std.HashMap ObjectId (Array CounterKind))
-    (evLen : Nat) (obj : GameObject) : GameObject :=
-  match csMap.get? obj.id with
-  | none => obj
-  | some ks =>
-    let bag :=
-      ks.foldl (fun acc k => acc.set k (g.objectCounterCountAt obj.id k evLen))
-        obj.status.counters
-    if bag == obj.status.counters then obj
-    else { obj with status := { obj.status with counters := bag } }
-
-private def buildMissingHistObjs (g : Game) (gs : HistGlobalState)
-    (isPresent : ObjectId → Bool) (fallbackOwner : PlayerId)
-    (csMap : Std.HashMap ObjectId (Array CounterKind)) (evLen : Nat) : Array GameObject :=
-  gs.zsOrder.filterMap fun zid =>
-    if isPresent zid then none
-    else
-      match gs.objs.get? zid with
-      | none => none
-      | some ent =>
-        match ent.z? with
-        | none => none
-        | some z =>
-          let nonOutside := match z with | .outside _ => false | _ => true
-          if nonOutside then
-            let pOut := z == .battlefield && (ent.ph?.getD false)
-            let attTo := if z == .battlefield then ent.att?.join else none
-            let info? := ent.missingInfo?
-            let pr : CardDef :=
-              match ent.pr? with
-              | some p => p
-              | none =>
-                match info? with
-                | some eo => adjustTokenCardDef eo.token eo.toCardDef
-                | none => { name := "", types := #[] }
-            let own := (info?.map (·.owner)).getD fallbackOwner
-            let ctrl :=
-              match ent.rc? with
-              | some c => c
-              | none => info?.bind (·.controller)
-            let dc :=
-              if z == .battlefield then
-                match ent.dc? with
-                | some d => d.orElse (fun _ => ctrl)
-                | none => (info?.bind (·.defaultController)).orElse (fun _ => ctrl)
-              else none
-            let fd := (z == .battlefield || z == .stack || z == .exile) &&
-              (ent.fd?.getD (info?.any (·.faceDown)))
-            let tr := z == .battlefield &&
-              (ent.tr?.getD (info?.any (·.transformed)))
-            let prep :=
-              z == .battlefield &&
-                (ent.prep?.getD
-                  (!fd &&
-                    match info? with
-                    | some eo =>
-                      if eo.copiable.isSome then eo.prepared
-                      else eo.prepared || pr.entersPrepared
-                    | none => pr.entersPrepared))
-            let tapped := z == .battlefield && (ent.tap?.getD (info?.any (·.tapped)))
-            let harnessed := z == .battlefield && (ent.harn?.getD (info?.any (·.harnessed)))
-            let (goaded, goadedBy, goadedUntil) :=
-              if z == .battlefield then
-                ent.goad?.getD
-                  (info?.any (fun eo => eo.goaded || !eo.goadedBy.isEmpty),
-                   (info?.map (·.goadedBy)).getD #[],
-                   (info?.map (·.goadedUntilNextTurnOf)).getD #[])
-              else (false, #[], #[])
-            let allowChosen := z == .battlefield && !fd
-            let cx :=
-              if z == .stack then
-                match ent.cx? with
-                | some v => v
-                | none => info?.bind (·.chosenX)
-              else none
-            some (applyHistTrackedCounters g csMap evLen
-              ({ id := zid, printed := pr, owner := own,
-                 defaultController := dc,
-                 controller := ctrl,
-                 attachedTo := attTo,
-                 zone := z,
-                 chosenX := cx,
-                 status := {
-                   tapped := tapped
-                   phasedOut := pOut
-                   faceDown := fd
-                   prepared := prep
-                   transformed := tr
-                   harnessed := harnessed
-                   goaded := goaded
-                   goadedBy := goadedBy
-                   goadedUntilNextTurnOf := goadedUntil
-                   chosenOdd := if allowChosen then info?.bind (·.chosenOdd) else none
-                   chosenCreatureType := if allowChosen then info?.bind (·.chosenCreatureType) else none
-                   chosenColor := if allowChosen then info?.bind (·.chosenColor) else none
-                   chosenName := if allowChosen then info?.bind (·.chosenName) else none
-                   chosenCardType := if allowChosen then info?.bind (·.chosenCardType) else none
-                   chosenAnchor := if allowChosen then info?.bind (·.chosenAnchor) else none
-                   chosenNumber := if allowChosen then info?.bind (·.chosenNumber) else none
-                 } } : GameObject))
-          else none
-
-private def buildHistPlayersAt (g : Game) (gs : HistGlobalState) : Array Player :=
-  g.players.map fun pl =>
-    let v := (gs.ls.find? (·.1 == pl.id)).map Prod.snd |>.getD pl.lost
-    let leftV := (gs.lefts.find? (·.1 == pl.id)).map Prod.snd |>.getD pl.leftTheGame
-    let rb := (gs.ringBearers.find? (·.1 == pl.id)).map Prod.snd |>.getD pl.ringBearerId
-    let mon := (gs.monarchs.find? (·.1 == pl.id)).map Prod.snd |>.getD pl.isMonarch
-    let cb := (gs.citysBlessings.find? (·.1 == pl.id)).map Prod.snd |>.getD pl.citysBlessing
-    let es := (gs.enduringStories.find? (·.1 == pl.id)).map Prod.snd |>.getD pl.enduringStory
-    { pl with
-      lost := v
-      leftTheGame := leftV
-      ringBearerId := rb
-      isMonarch := mon
-      citysBlessing := cb
-      enduringStory := es }
-
-@[noinline] private def mkHistoricalGameForObjAt (g : Game) (o : GameObject)
-    (st : HistoricalSliceState) (evLen : Nat) : Game × GameObject :=
-  let gs := st.global
-  let p := st.per
-  let csMap :=
-    if gs.counterSources.isEmpty then {} else buildCounterSourceMap gs.counterSources
-  let oEnt? := if p.z == .battlefield then gs.objs.get? o.id else none
-  let oAtt :=
-    if p.z == .battlefield then
-      match oEnt?.bind (·.att?) with
-      | some v => v
-      | none => o.attachedTo
-    else none
-  let oTap := p.z == .battlefield && ((oEnt?.bind (·.tap?)).getD o.status.tapped)
-  let oHarn := p.z == .battlefield && ((oEnt?.bind (·.harn?)).getD o.status.harnessed)
-  let (oGoad, oGoadBy, oGoadUntil) :=
-    if p.z == .battlefield then
-      (oEnt?.bind (·.goad?)).getD (o.status.goaded || !o.status.goadedBy.isEmpty,
-        o.status.goadedBy, o.status.goadedUntilNextTurnOf)
-    else (false, #[], #[])
-  let oAt : GameObject :=
-    applyHistTrackedCounters g csMap evLen
-      { o with
-        printed := p.pr
-        zone := p.z
-        defaultController := p.dc
-        controller := p.rc
-        attachedTo := oAtt
-        chosenX := if p.z == .stack then p.cx else none
-        status := {
-          o.status with
-          tapped := oTap
-          faceDown := p.fd
-          phasedOut := p.ph
-          prepared := p.prep
-          transformed := p.tr
-          harnessed := oHarn
-          goaded := oGoad
-          goadedBy := oGoadBy
-          goadedUntilNextTurnOf := oGoadUntil } }
-  let objsAt0 := g.objects.map fun obj =>
-    if obj.id == o.id then oAt
-    else
-      let ent? := gs.objs.get? obj.id
-      let z := (ent?.bind (·.z?)).getD obj.zone
-      let pOut := z == .battlefield && ((ent?.bind (·.ph?)).getD obj.status.phasedOut)
-      let fd := (z == .battlefield || z == .stack || z == .exile) && ((ent?.bind (·.fd?)).getD obj.status.faceDown)
-      let tr := z == .battlefield && ((ent?.bind (·.tr?)).getD obj.status.transformed)
-      let pr := (ent?.bind (·.pr?)).getD obj.printed
-      let dc := (ent?.bind (·.dc?)).getD obj.defaultController
-      let rc := (ent?.bind (·.rc?)).getD obj.controller
-      let cx :=
-        if z == .stack then
-          match ent?.bind (·.cx?) with
-          | some v => v
-          | none => obj.chosenX
-        else none
-      let prep :=
-        z == .battlefield && ((ent?.bind (·.prep?)).getD obj.status.prepared)
-      let tap := z == .battlefield && ((ent?.bind (·.tap?)).getD obj.status.tapped)
-      let harn := z == .battlefield && ((ent?.bind (·.harn?)).getD obj.status.harnessed)
-      let (gd, gdBy, gdUntil) :=
-        if z == .battlefield then
-          (ent?.bind (·.goad?)).getD (obj.status.goaded || !obj.status.goadedBy.isEmpty,
-            obj.status.goadedBy, obj.status.goadedUntilNextTurnOf)
-        else (false, #[], #[])
-      let attTo :=
-        if z == .battlefield then
-          match ent?.bind (·.att?) with
-          | some v => v
-          | none => obj.attachedTo
-        else none
-      applyHistTrackedCounters g csMap evLen
-        { obj with
-          printed := pr
-          zone := z
-          defaultController := dc
-          controller := rc
-          attachedTo := attTo
-          chosenX := cx
-          status := {
-            obj.status with
-            tapped := tap
-            faceDown := fd
-            phasedOut := pOut
-            prepared := prep
-            transformed := tr
-            harnessed := harn
-            goaded := gd
-            goadedBy := gdBy
-            goadedUntilNextTurnOf := gdUntil } }
-  let presentIds : Std.HashMap ObjectId Unit :=
-    g.objects.foldl (fun m obj => m.insert obj.id ()) (Std.HashMap.emptyWithCapacity (g.objects.size + 8))
-  let missingObjs := buildMissingHistObjs g gs presentIds.contains o.owner csMap evLen
-  let objsAt := objsAt0 ++ missingObjs
-  let plsAt := buildHistPlayersAt g gs
-  ({ g with
-     isNight := gs.isNight
-     activeEffects := gs.effs
-     objects := objsAt
-     players := plsAt
-     events := g.events.extract 0 (min evLen g.events.size) }, oAt)
-
-/-- Historical `Game` state reconstructed at event prefix `g.events[0 : evLen]`
-for batch-level Layer 2 / CR 800.4c control reconciliation (CR 613.1 / 702.26b / 800.4c). -/
-@[noinline] def mkHistoricalGameAt (g : Game) (evLen : Nat) : Game :=
-  if evLen ≥ g.events.size then g
-  else Id.run do
-    let bound := min evLen g.events.size
-    let idxData := buildInitialMaterializeIndex g
-    let (initEffects, counterSources) := preLogEffectsAndCounterSources g none
-    let defaultBfPrep := mkDefaultBfPrep initEffects
-    let mut gs := initHistGlobalState g initEffects counterSources
-    let mut objIdxMap : Std.HashMap ObjectId Nat := Std.HashMap.emptyWithCapacity (g.objects.size + 8)
-    let mut perObjs : Array PerObjHistState := Array.mkEmpty g.objects.size
-    for k in [0 : g.objects.size] do
-      let obj := g.objects[k]!
-      objIdxMap := objIdxMap.insert obj.id k
-      perObjs := perObjs.push (PerObjHistState.ofObj obj)
-    let mut nonInitMatIds : Array ObjectId := #[]
-    for rev in [0 : g.events.size] do
-      let idx := g.events.size - 1 - rev
-      let ch := g.events[idx]!.change
-      let (gs', nonInit', livePre, wasInitMat) :=
-        reverseStepHistGlobal g idxData defaultBfPrep idx ch gs nonInitMatIds
-      gs := gs'
-      nonInitMatIds := nonInit'
-      perObjs := reverseStepAllPerObj g.objects objIdxMap defaultBfPrep ch livePre wasInitMat perObjs
-    for i in [0 : bound] do
-      let ch := g.events[i]!.change
-      let (gs', _) := forwardStepHistGlobal gs ch
-      gs := gs'
-      perObjs := forwardStepAllPerObj objIdxMap perObjs ch
-    let csMap :=
-      if gs.counterSources.isEmpty then {} else buildCounterSourceMap gs.counterSources
-    let mut objsAt0 : Array GameObject := Array.mkEmpty g.objects.size
-    for k in [0 : g.objects.size] do
-      let obj := g.objects[k]!
-      let p := perObjs[k]!
-      let ent? := if p.z == .battlefield then gs.objs.get? obj.id else none
-      let oAtt :=
-        if p.z == .battlefield then
-          match ent?.bind (·.att?) with
-          | some v => v
-          | none => obj.attachedTo
-        else none
-      let tap := p.z == .battlefield && ((ent?.bind (·.tap?)).getD obj.status.tapped)
-      let harn := p.z == .battlefield && ((ent?.bind (·.harn?)).getD obj.status.harnessed)
-      let (gd, gdBy, gdUntil) :=
-        if p.z == .battlefield then
-          (ent?.bind (·.goad?)).getD (obj.status.goaded || !obj.status.goadedBy.isEmpty,
-            obj.status.goadedBy, obj.status.goadedUntilNextTurnOf)
-        else (false, #[], #[])
-      let oAt : GameObject :=
-        applyHistTrackedCounters g csMap bound
-          { obj with
-            printed := p.pr
-            zone := p.z
-            defaultController := p.dc
-            controller := p.rc
-            attachedTo := oAtt
-            chosenX := if p.z == .stack then p.cx else none
-            status :=
-              { obj.status with
-                tapped := tap
-                faceDown := p.fd
-                phasedOut := p.ph
-                prepared := p.prep
-                transformed := p.tr
-                harnessed := harn
-                goaded := gd
-                goadedBy := gdBy
-                goadedUntilNextTurnOf := gdUntil } }
-      objsAt0 := objsAt0.push oAt
-    let fallbackOwner :=
-      (g.objects[0]?.map (·.owner)).getD ((g.players[0]?.map (·.id)).getD g.activePlayer)
-    let missingObjs := buildMissingHistObjs g gs objIdxMap.contains fallbackOwner csMap bound
-    let plsAt := buildHistPlayersAt g gs
-    return { g with
-      isNight := gs.isNight
-      activeEffects := gs.effs
-      objects := objsAt0 ++ missingObjs
-      players := plsAt
-      events := g.events.extract 0 bound }
-
-/-- Historical Layer 2 controller of `o` at event prefix `g.events[0 : evLen]`
-(CR 502.1 / 613.1a–b / 702.26m,n / 800.4a). -/
-def controllerOfAt (g : Game) (o : GameObject) (evLen : Nat) : Option PlayerId :=
-  if evLen ≥ g.events.size then
-    if o.zone == .battlefield then g.controllerOf o else o.controller
-  else
-    Id.run do
-      let mut cur := initHistoricalSlice g o
-      for i in [0 : evLen] do
-        let (next, _) := stepHistoricalSlice o cur g.events[i]!.change
-        cur := next
-      let (gAt, oAt) := mkHistoricalGameForObjAt g o cur evLen
-      return if oAt.zone == .battlefield then gAt.controllerOf oAt else oAt.controller
-
 /-- True when summoning sickness currently prevents `o` from attacking or
-paying a `{T}` cost (CR 302.6), using Layer 4 `isCreature`, Layer 2 continuous
-control since the controller's most recent turn began, and Layer 6 `hasHaste`. -/
+paying a `{T}` cost (CR 302.6), using Layer 4 `isCreature`, authoritative
+`o.status.summoningSick` maintained across Layer 2 control changes, and Layer 6 `hasHaste`. -/
 def hasSummoningSickness (g : Game) (o : GameObject) : Bool :=
-  if !o.isOnBattlefield || !g.isCreature o || g.hasHaste o then false
-  else if o.status.summoningSick then true
-  else
-    match g.controllerOf o with
-    | none => false
-    | some ctrl =>
-      Id.run do
-        let turnStartIdx? := g.lastTurnStartIdx? ctrl
-        let startScanIdx :=
-          match turnStartIdx? with
-          | some tsIdx => tsIdx + 1
-          | none => 0
-        let mut counterSourcesAtNow? : Option (Array (ObjectId × CounterKind)) := none
-        let mut idxData? : Option InitialMaterializeIndex := none
-        let mut sawUnoverriddenArrival : Bool := false
-        let mut overrideIdx? : Option Nat := none
-        let mut sawWindowCtrlChange : Bool := false
-        for i in [startScanIdx : g.events.size] do
-          let ev := g.events[i]!
-          match ev.change with
-          | .rules (.zone (.moved before after fromZ toZ ..)) =>
-            if before.id == some o.id && toZ != .battlefield then
-              sawWindowCtrlChange := true
-              overrideIdx? := none
-              sawUnoverriddenArrival := true
-            if after.id == some o.id && toZ == .battlefield then
-              sawWindowCtrlChange := true
-              if fromZ != .battlefield then
-                if !after.summoningSick && after.printed.isSome then
-                  overrideIdx? := some i
-                  sawUnoverriddenArrival := false
-                else
-                  overrideIdx? := none
-                  sawUnoverriddenArrival := true
-          | .rules (.zone (.created eo _)) =>
-            if eo.zone == .battlefield && eo.id == some o.id then
-              sawWindowCtrlChange := true
-              overrideIdx? := none
-              sawUnoverriddenArrival := true
-          | .rules (.continuousEffect (.created _ spec)) =>
-            match spec with
-            | .layered .. => sawWindowCtrlChange := true
-            | _ => pure ()
-          | .rules (.continuousEffect (.expired eid spec?)) =>
-            if spec?.any isCtrlOrCopyEffectSpec || g.isCtrlOrCopyEffectId eid then
-              sawWindowCtrlChange := true
-          | .rules (.permanent (.turnedFaceUp eo))
-          | .rules (.permanent (.turnedFaceDown eo))
-          | .rules (.permanent (.transformed eo _)) =>
-            if eo.id == some o.id then
-              sawWindowCtrlChange := true
-          | .rules (.permanent (.attached ..))
-          | .rules (.permanent (.unattached ..)) =>
-            sawWindowCtrlChange := true
-          | .rules (.permanent (.counters (.object eo) k _ _)) =>
-            if eo.id == some o.id then
-              sawWindowCtrlChange := true
-            else if let some sid := eo.id then
-              if counterSourcesAtNow?.isNone then
-                counterSourcesAtNow? := some (preLogEffectsAndCounterSources g (some o.id)).2
-              if counterSourcesAtNow?.getD #[] |>.contains (sid, k) then
-                sawWindowCtrlChange := true
-          | .rules (.permanent (.phasedOut ..))
-          | .rules (.permanent (.phasedIn ..)) =>
-            sawWindowCtrlChange := true
-          | .engine (.materializeObject obj _) =>
-            sawWindowCtrlChange := true
-            if obj.id == o.id then
-              let idxData :=
-                match idxData? with
-                | some d => d
-                | none => buildInitialMaterializeIndex g
-              if idxData?.isNone then
-                idxData? := some idxData
-              if isInitialMaterializeWith idxData g obj.id i then
-                if obj.zone == .battlefield then
-                  if !obj.status.summoningSick && !obj.printed.isToken then
-                    overrideIdx? := some i
-                    sawUnoverriddenArrival := false
-                  else
-                    overrideIdx? := none
-                    sawUnoverriddenArrival := true
-                else
-                  overrideIdx? := none
-                  sawUnoverriddenArrival := true
-              else if obj.zone != .battlefield ||
-                  (g.objectZoneAndPhasedOutAt? obj.id i).all (·.1 != .battlefield) then
-                overrideIdx? := none
-                sawUnoverriddenArrival := true
-          | .rules (.player (.lost ..)) | .rules (.player (.leftGame ..)) =>
-            sawWindowCtrlChange := true
-          | _ => pure ()
-        if sawUnoverriddenArrival then return true
-        let effStartIdx? := overrideIdx?.orElse (fun _ => turnStartIdx?)
-        let hasActiveCtrlOrCopy :=
-          g.activeEffects.any fun (_, s) =>
-            match s with
-            | .layered _ (.control _) _ | .layered _ (.copy _) _ => true
-            | _ => false
-        if !sawWindowCtrlChange && !hasActiveCtrlOrCopy &&
-            (effStartIdx?.isSome || some ctrl == g.initialControllerOf o) then
-          return false
-        let idxData :=
-          match idxData? with
-          | some d => d
-          | none => buildInitialMaterializeIndex g
-        let mut cur := initHistoricalSliceWith idxData g o
-        match effStartIdx? with
-        | none =>
-          let (g0At, o0At) := mkHistoricalGameForObjAt g o cur 0
-          if o0At.zone != .battlefield then
-            return true
-          if (!o0At.status.phasedOut && g0At.initialControllerOf o0At != some ctrl) ||
-              g0At.controllerOf o0At != some ctrl then
-            return true
-        | some _ => pure ()
-        for i in [0:g.events.size] do
-          let (next, dirty) := stepHistoricalSlice o cur g.events[i]!.change
-          cur := next
-          let checkNow :=
-            match effStartIdx? with
-            | none => dirty
-            | some sIdx => i == sIdx || (i > sIdx && dirty)
-          if checkNow then
-            let (gAt, oAt) := mkHistoricalGameForObjAt g o cur (i + 1)
-            if oAt.zone != .battlefield || gAt.controllerOf oAt != some ctrl then
-              return true
-        return false
+  o.isOnBattlefield && g.isCreature o && !g.hasHaste o && o.status.summoningSick
 
 /-- Evaluated triggered abilities of `o` in Layer 6 (CR 613.1f / 613.7 / 613.8). -/
 def triggeredAbilities (g : Game) (o : GameObject) : Array TriggeredAbility :=
@@ -12209,106 +8856,14 @@ def applyCastEvent (g : Game) (e : CastEvent) : Game :=
           consecutivePasses := 0 }
     | .mana .. => g
 
-/-- Process one `RulesEvent` in isolation. -/
-def applyRulesEvent (g : Game) (r : RulesEvent) : Game :=
-  match r with
-  | .zone e => g.applyZoneEvent e
-  | .permanent e => g.applyPermanentEvent e
-  | .damage e => g.applyDamageEvent e
-  | .life e => g.applyLifeEvent e
-  | .player e => g.applyPlayerEvent e
-  | .turn e => g.applyTurnEvent e
-  | .cast e => g.applyCastEvent e
-  | .triggerQueue e => g.applyTriggerQueueEvent e
-  | .stackObject e => g.applyStackObjectEvent e
-  | .combat e => g.applyCombatEvent e
-  | .continuousEffect e => g.applyContinuousEffectEvent e
-  | .delayedTrigger e => g.applyDelayedTriggerEvent e
-
-/-- Process one `GameChange` in isolation. -/
-def applyChange (g : Game) (c : GameChange) : Game :=
-  match c with
-  | .rules r => g.applyRulesEvent r
-  | .engine e => g.applyEngineChange e
-
 def controlChanged (g : Game) (o : GameObject) : Bool :=
-  if !o.isBattlefieldObject then
-    false
+  if !o.isBattlefieldObject then false
   else
     let defCtrl := o.defaultController.getD o.owner
-    if g.controllerOf o != some defCtrl ||
-        (o.controller.isSome && o.controller != some defCtrl) ||
-        !(g.appliedControlEffectIds o).isEmpty then
-      true
-    else
-      let isPotentialCtrlSpec (sp : ContinuousEffectSpec) : Bool :=
-        match sp with
-        | .layered (.objects ids) (.control _) _ => ids.contains o.id
-        | .layered _ (.control _) _ => true
-        | _ => false
-      let hasPotentialHistCtrlChange :=
-        g.activeEffects.any (fun (_, sp) => isPotentialCtrlSpec sp) ||
-        g.events.any fun ev =>
-          match ev.change with
-          | .rules (.continuousEffect (.created _ sp))
-          | .rules (.continuousEffect (.expired _ (some sp))) => isPotentialCtrlSpec sp
-          | .rules (.continuousEffect (.expired _ none)) => true
-          | .rules (.zone (.moved before after ..)) =>
-            before.id == some o.id || after.id == some o.id
-          | .engine (.materializeObject obj _) =>
-            obj.id == o.id
-          | _ => false
-      if !hasPotentialHistCtrlChange then false
-      else Id.run do
-        let init := initHistoricalSlice g o
-        let mut arrivalSlice : Nat := 0
-        let mut curZ := init.z
-        for i in [0 : g.events.size] do
-          match g.events[i]!.change with
-          | .rules (.zone (.moved before after fromZ toZ ..)) =>
-            if before.id == some o.id && after.id != some o.id then
-              curZ := .outside before.owner
-            else if after.id == some o.id then
-              if toZ == .battlefield &&
-                  (curZ != .battlefield || before.id != some o.id || fromZ != .battlefield) then
-                arrivalSlice := i + 1
-              curZ := toZ
-          | .rules (.zone (.created eo _)) =>
-            if eo.id == some o.id then
-              if eo.zone == .battlefield then
-                arrivalSlice := i + 1
-              curZ := eo.zone
-          | .rules (.zone (.ceasedToExist eo)) =>
-            if eo.id == some o.id then
-              curZ := .outside eo.owner
-          | .engine (.materializeObject obj _) =>
-            if obj.id == o.id then
-              if obj.zone == .battlefield &&
-                  (curZ != .battlefield || g.isInitialMaterialize obj.id i) then
-                arrivalSlice := i + 1
-              curZ := obj.zone
-          | _ => pure ()
-        let curCtrl := g.controllerOf o
-        let checkSlice (slice : HistoricalSliceState) (evLen : Nat) : Bool :=
-          if slice.z != .battlefield then false
-          else
-            let (gAt, oAt) := mkHistoricalGameForObjAt g o slice evLen
-            let defAt := oAt.defaultController.getD oAt.owner
-            let ctrlAt := gAt.controllerOf oAt
-            ctrlAt != some defAt || ctrlAt != curCtrl || ctrlAt != some defCtrl ||
-              !(gAt.appliedControlEffectIds oAt).isEmpty
-        if arrivalSlice == 0 && checkSlice init 0 then
-          return true
-        let mut cur := init
-        for i in [0 : g.events.size] do
-          let (next, dirty) := stepHistoricalSlice o cur g.events[i]!.change
-          cur := next
-          let sliceIdx := i + 1
-          if sliceIdx == arrivalSlice || (sliceIdx > arrivalSlice && dirty) then
-            if checkSlice cur sliceIdx then
-              return true
-        return false
-
+    o.status.controlChanged ||
+      g.controllerOf o != some defCtrl ||
+      (o.controller.isSome && o.controller != some defCtrl) ||
+      !(g.appliedControlEffectIds o).isEmpty
 
 /-- Hidden Lair's colored add ability: this land entered this turn, or you
 control a basic land. -/
@@ -13748,68 +10303,26 @@ def objectManaValue (g : Game) (o : GameObject) (includeLkiX : Bool := false) : 
       let x := (o.chosenX.orElse (fun _ => g.chosenXOf? o.id)).getD 0
       (mc.substituteX x).manaValue
 
-private def latestExileToStackAfterController? (g : Game) (id : ObjectId) : Option PlayerId := Id.run do
+private def latestExileToStackAfter? (g : Game) (id : ObjectId) :
+    Option (Option ObjectId × Option PlayerId) := Id.run do
   let mut i := g.events.size
   while i > 0 do
     i := i - 1
     match g.events[i]!.change with
     | .rules (.zone (.moved before after fromZ toZ ..)) =>
       if fromZ == .exile && toZ == .stack && (before.id == some id || after.id == some id) then
-        return after.controller
+        return some (after.id, after.controller)
       if (fromZ == .exile && toZ != .stack && (before.id == some id || after.id == some id)) ||
           (toZ != .stack && after.id == some id) then
         return none
     | .rules (.zone (.created obj _)) =>
       if obj.id == some id && obj.zone != .stack then
         return none
-    | .engine (.materializeObject obj _) =>
+    | .engine (.materializeObject obj _ _) =>
       if obj.id == id && obj.zone != .stack then
         return none
     | _ => pure ()
   return none
-
-private def exileDepartureIdx? (g : Game) (id : ObjectId) : Option Nat := Id.run do
-  let targetId? : Option ObjectId :=
-    match g.findObject? id with
-    | some o =>
-      if o.zone == .stack then
-        Id.run do
-          let mut j := g.events.size
-          while j > 0 do
-            j := j - 1
-            match g.events[j]!.change with
-            | .rules (.zone (.moved before after .exile .stack ..)) =>
-              if after.id == some id then
-                return before.id
-            | _ => pure ()
-          return none
-      else some id
-    | none =>
-      Id.run do
-        let mut j := g.events.size
-        while j > 0 do
-          j := j - 1
-          match g.events[j]!.change with
-          | .rules (.zone (.moved before after .exile .stack ..)) =>
-            if after.id == some id then
-              return before.id
-          | _ => pure ()
-        return some id
-  match targetId? with
-  | none => return none
-  | some targetId =>
-    let mut i := g.events.size
-    while i > 0 do
-      i := i - 1
-      match g.events[i]!.change with
-      | .rules (.zone (.moved before _ .exile ..)) =>
-        if before.id == some targetId then
-          return some i
-      | .rules (.zone (.ceasedToExist eo)) =>
-        if eo.id == some targetId then
-          return some i
-      | _ => pure ()
-    return none
 
 /-- Null Summoner: `p` may cast a card it exiled via a `.play (.mayPlayFrom .you .exile .. (linkedExile := true))` static. -/
 def mayCastExiledBySource (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
@@ -13835,21 +10348,19 @@ def playPermissionsFor (g : Game) (p : PlayerId) (o : GameObject) : Array PlayPe
     let entries := g.playPermissionEntriesOf o.id
     if entries.isEmpty then #[]
     else
-      let liveInExile := (g.findObject? o.id).any (·.zone == .exile)
+      let liveObj? := g.findObject? o.id
+      let liveInExile := liveObj?.any (·.zone == .exile)
+      let latestAfter? := if liveInExile then none else g.latestExileToStackAfter? o.id
       let stackCtrl? : Option PlayerId :=
-        match g.findObject? o.id with
+        match liveObj? with
         | some live => if live.zone == .stack then live.controller.orElse (fun _ => o.controller) else none
-        | none => g.latestExileToStackAfterController? o.id
-      let needsHistGAt : Bool :=
-        !liveInExile &&
-          entries.any fun (_, _, perm, _) =>
-            perm.requireSubtype.isSome || (perm.prepareSource.isSome && stackCtrl?.isNone)
-      let gAt :=
-        if !needsHistGAt then g
+        | none => latestAfter?.bind Prod.snd
+      let savedDeparturePerms? : Option (Array PlayPermission) :=
+        if liveInExile then none
         else
-          match g.exileDepartureIdx? o.id with
-          | some idx => g.mkHistoricalGameAt idx
-          | none => g
+          (liveObj?.bind (·.exilePlayPermissions)).orElse fun _ =>
+            o.exilePlayPermissions.orElse fun _ =>
+              (latestAfter?.bind Prod.fst).bind g.findObject? |>.bind (·.exilePlayPermissions)
       let matching :=
         entries.filterMap fun (_, grantee, perm, _) =>
           let ok : Bool :=
@@ -13862,14 +10373,22 @@ def playPermissionsFor (g : Game) (p : PlayerId) (o : GameObject) : Array PlayPe
                 match stackCtrl? with
                 | some c => c == p
                 | none =>
-                  (gAt.findObject? src).any (fun prm =>
-                    prm.isOnBattlefield && prm.status.prepared && gAt.controlledBy prm p)
+                  match savedDeparturePerms? with
+                  | some sp => sp.any (fun q => q.player == p && q.prepareSource == some src)
+                  | none =>
+                    (g.findObject? src).any (fun prm =>
+                      prm.isOnBattlefield && prm.status.prepared && g.controlledBy prm p)
             | none => grantee == p
           if ok then some { perm with player := p } else none
       matching.filter fun perm =>
         match perm.requireSubtype with
         | none => true
-        | some t => gAt.controlsAnySubtype p #[t]
+        | some t =>
+          if liveInExile then g.controlsAnySubtype p #[t]
+          else
+            match savedDeparturePerms? with
+            | some sp => sp.any (fun q => q.player == p && q.requireSubtype == some t)
+            | none => g.controlsAnySubtype p #[t]
 
 /-- Un-substituted printed mana cost of `card` when cast as `face` (`none` when
 cast face-down via Morph, whose mana value is `0` per CR 702.37c / 708.2a). -/
@@ -14079,21 +10598,19 @@ def activePlayPermissions (g : Game) (o : GameObject) : Array PlayPermission :=
   let entries := g.playPermissionEntriesOf o.id
   if entries.isEmpty then #[]
   else
-    let liveInExile := (g.findObject? o.id).any (·.zone == .exile)
+    let liveObj? := g.findObject? o.id
+    let liveInExile := liveObj?.any (·.zone == .exile)
+    let latestAfter? := if liveInExile then none else g.latestExileToStackAfter? o.id
     let stackCtrl? : Option PlayerId :=
-      match g.findObject? o.id with
+      match liveObj? with
       | some live => if live.zone == .stack then live.controller <|> o.controller else none
-      | none => g.latestExileToStackAfterController? o.id
-    let needsHistGAt : Bool :=
-      !liveInExile &&
-        entries.any fun (_, _, perm, _) =>
-          perm.requireSubtype.isSome || (perm.prepareSource.isSome && stackCtrl?.isNone)
-    let gAt :=
-      if !needsHistGAt then g
+      | none => latestAfter?.bind Prod.snd
+    let savedDeparturePerms? : Option (Array PlayPermission) :=
+      if liveInExile then none
       else
-        match g.exileDepartureIdx? o.id with
-        | some idx => g.mkHistoricalGameAt idx
-        | none => g
+        (liveObj?.bind (·.exilePlayPermissions)).orElse fun _ =>
+          o.exilePlayPermissions.orElse fun _ =>
+            (latestAfter?.bind Prod.fst).bind g.findObject? |>.bind (·.exilePlayPermissions)
     let matching :=
       entries.filterMap fun (_, grantee, perm, _) =>
         let ctrl? : Option PlayerId :=
@@ -14106,10 +10623,13 @@ def activePlayPermissions (g : Game) (o : GameObject) : Array PlayPermission :=
               | none => none
             else
               stackCtrl? <|>
-                match gAt.findObject? src with
-                | some prm =>
-                  if prm.isOnBattlefield && prm.status.prepared then gAt.controllerOf prm else none
-                | none => none
+                match savedDeparturePerms? with
+                | some sp => (sp.find? (fun q => q.prepareSource == some src)).map (·.player)
+                | none =>
+                  match g.findObject? src with
+                  | some prm =>
+                    if prm.isOnBattlefield && prm.status.prepared then g.controllerOf prm else none
+                  | none => none
           | none => some grantee
         match ctrl? with
         | some c => if g.stillInGame c then some { perm with player := c } else none
@@ -14117,7 +10637,12 @@ def activePlayPermissions (g : Game) (o : GameObject) : Array PlayPermission :=
     matching.filter fun perm =>
       match perm.requireSubtype with
       | none => true
-      | some t => gAt.controlsAnySubtype perm.player #[t]
+      | some t =>
+        if liveInExile then g.controlsAnySubtype perm.player #[t]
+        else
+          match savedDeparturePerms? with
+          | some sp => sp.any (fun q => q.player == perm.player && q.requireSubtype == some t)
+          | none => g.controlsAnySubtype perm.player #[t]
 
 /-- Best active `.playFromExile` permission across living grantees for unattributed
 mana-cost queries (`Costs.playManaCost` when `origPerm == none && card.controller == none`). -/
@@ -14146,6 +10671,217 @@ def bestActivePlayPermission? (g : Game) (o : GameObject)
       match best? with
       | none => some perm
       | some b => if score perm >= score b then some perm else some b) none
+
+/-- Process one `RulesEvent` in isolation. -/
+def applyRulesEvent (g : Game) (r : RulesEvent) : Game :=
+  match r with
+  | .zone e => g.applyZoneEvent e
+  | .permanent e => g.applyPermanentEvent e
+  | .damage e => g.applyDamageEvent e
+  | .life e => g.applyLifeEvent e
+  | .player e => g.applyPlayerEvent e
+  | .turn e => g.applyTurnEvent e
+  | .cast e => g.applyCastEvent e
+  | .triggerQueue e => g.applyTriggerQueueEvent e
+  | .stackObject e => g.applyStackObjectEvent e
+  | .combat e => g.applyCombatEvent e
+  | .continuousEffect e => g.applyContinuousEffectEvent e
+  | .delayedTrigger e => g.applyDelayedTriggerEvent e
+
+/-- Process one `GameChange` in isolation, maintaining authoritative
+`exilePlayPermissions`, `phasedOutController`/`phasedOutEventIdx`, and
+incremental CR 302.6 `summoningSick`/`controlChanged` status deterministically
+across live execution and `replayEvent`. -/
+def applyChange (g : Game) (c : GameChange) : Game :=
+  let evIdx? : Option Nat :=
+    if g.events.size > 0 then some (g.events.size - 1) else none
+  let capturedExilePerms? : Option (ObjectId × Array PlayPermission) :=
+    match c with
+    | .rules (.zone (.moved before after .exile _ ..)) =>
+      let newId : ObjectId := after.id.getD ⟨g.nextObjectId⟩
+      match before.id.bind (fun bid => g.objects.find? (fun o => o.id == bid && o.zone == .exile)) with
+      | some oldEx =>
+        if g.activeEffects.any (fun (_, s) =>
+            match s with
+            | .permission _ (.playFromExile oid _) _ => oid == oldEx.id
+            | _ => false) then
+          some (newId, g.activePlayPermissions oldEx)
+        else none
+      | none => none
+    | _ => none
+  let hasLayer2Ctrl (st : Game) : Bool :=
+    st.activeEffects.any fun (_, s) =>
+      match s with
+      | .layered _ (.control _) _ => true
+      | _ => false
+  let mayAffectLayer2 : Bool :=
+    match c with
+    | .rules (.continuousEffect (.created _ sp)) =>
+      match sp with
+      | .layered _ (.control _) _ | .layered _ (.copy _) _ => true
+      | _ => false
+    | .rules (.continuousEffect (.expired _ _)) =>
+      g.activeEffects.any fun (_, s) =>
+        match s with
+        | .layered _ (.control _) _ | .layered _ (.copy _) _ => true
+        | _ => false
+    | .rules (.player (.leftGame _)) | .rules (.player (.lost _ _)) => true
+    | .engine (.materializeObject obj _ _) =>
+      obj.zone == .battlefield ||
+        (g.findObject? obj.id).any (·.zone == .battlefield) ||
+        hasLayer2Ctrl g
+    | .rules (.zone _) => hasLayer2Ctrl g
+    | .rules (.permanent (.tapped _ _))
+    | .rules (.permanent (.untapped _))
+    | .rules (.permanent (.phasedOut _ _))
+    | .rules (.permanent (.phasedIn _ _))
+    | .rules (.permanent (.transformed _ _))
+    | .rules (.permanent (.turnedFaceUp _))
+    | .rules (.permanent (.turnedFaceDown _))
+    | .rules (.permanent (.attached ..))
+    | .rules (.permanent (.unattached ..))
+    | .rules (.permanent (.counters (.object _) _ _ _)) =>
+      hasLayer2Ctrl g
+    | _ => false
+  let preBf : Array (ObjectId × Option PlayerId) :=
+    if !mayAffectLayer2 then #[]
+    else
+      g.objects.filterMap fun o =>
+        if o.zone == .battlefield then some (o.id, g.controllerOf o) else none
+  let g1 :=
+    match c with
+    | .rules r => g.applyRulesEvent r
+    | .engine e => g.applyEngineChange e
+  let g1 :=
+    match capturedExilePerms? with
+    | some (newId, perms) =>
+      match g1.objects.findIdx? (·.id == newId) with
+      | some i =>
+        let o := g1.objects[i]!
+        { g1 with objects := g1.objects.set! i { o with exilePlayPermissions := some perms } }
+      | none => g1
+    | none => g1
+  let setPhasedFields (st : Game) (oid : ObjectId) (pIdx? : Option Nat)
+      (pCtrl? : Option PlayerId) : Game :=
+    match st.objects.findIdx? (·.id == oid) with
+    | some i =>
+      let o := st.objects[i]!
+      { st with
+        objects := st.objects.set! i
+          { o with status := { o.status with phasedOutEventIdx := pIdx?, phasedOutController := pCtrl? } } }
+    | none => st
+  let g2 :=
+    match c with
+    | .rules (.permanent (.phasedOut object _)) =>
+      match object.id with
+      | some oid =>
+        let preObj? := g.findObject? oid
+        let postObj? := g1.findObject? oid
+        let pCtrl? :=
+          object.controller
+            |>.orElse (fun _ => preObj?.bind g.controllerOf)
+            |>.orElse (fun _ => postObj?.bind (·.defaultController))
+            |>.orElse (fun _ => postObj?.bind (·.controller))
+            |>.orElse (fun _ => postObj?.map (·.owner))
+        setPhasedFields g1 oid evIdx? pCtrl?
+      | none => g1
+    | .rules (.zone (.moved before after _ .battlefield ..)) =>
+      if !after.phasedOut then g1
+      else
+        let newId : ObjectId := after.id.getD ⟨g.nextObjectId⟩
+        let prevSame? :=
+          before.id.bind fun bid =>
+            if after.id == some bid then g.findObject? bid else none
+        match prevSame? with
+        | some prev =>
+          if prev.zone == .battlefield && prev.status.phasedOut then
+            setPhasedFields g1 newId prev.status.phasedOutEventIdx prev.status.phasedOutController
+          else
+            let gIdx := setPhasedFields g1 newId evIdx? none
+            let pCtrl? :=
+              match gIdx.findObject? newId with
+              | some fresh =>
+                (gIdx.controllerOf fresh)
+                  |>.orElse (fun _ => after.controller)
+                  |>.orElse (fun _ => fresh.defaultController)
+                  |>.orElse (fun _ => fresh.controller)
+                  |>.orElse (fun _ => some fresh.owner)
+              | none => after.controller
+            setPhasedFields gIdx newId evIdx? pCtrl?
+        | none =>
+          let gIdx := setPhasedFields g1 newId evIdx? none
+          let pCtrl? :=
+            match gIdx.findObject? newId with
+            | some fresh =>
+              (gIdx.controllerOf fresh)
+                |>.orElse (fun _ => after.controller)
+                |>.orElse (fun _ => fresh.defaultController)
+                |>.orElse (fun _ => fresh.controller)
+                |>.orElse (fun _ => some fresh.owner)
+            | none => after.controller
+          setPhasedFields gIdx newId evIdx? pCtrl?
+    | .rules (.zone (.created object controller)) =>
+      if object.zone != .battlefield || !object.phasedOut then g1
+      else
+        let newId : ObjectId := object.id.getD ⟨g.nextObjectId⟩
+        let gIdx := setPhasedFields g1 newId evIdx? none
+        let pCtrl? :=
+          match gIdx.findObject? newId with
+          | some fresh =>
+            (gIdx.controllerOf fresh)
+              |>.orElse (fun _ => object.controller)
+              |>.orElse (fun _ => some controller)
+          | none => object.controller.orElse (fun _ => some controller)
+        setPhasedFields gIdx newId evIdx? pCtrl?
+    | .engine (.materializeObject obj _ isInitial) =>
+      if obj.zone == .battlefield && obj.status.phasedOut then
+        let prev? := g.findObject? obj.id
+        if !isInitial && prev?.any (fun p => p.zone == .battlefield && p.status.phasedOut) then
+          let pIdx? := obj.status.phasedOutEventIdx.orElse (fun _ => prev?.bind (·.status.phasedOutEventIdx))
+          let pCtrl? := obj.status.phasedOutController.orElse (fun _ => prev?.bind (·.status.phasedOutController))
+          setPhasedFields g1 obj.id pIdx? pCtrl?
+        else
+          let pIdx? := obj.status.phasedOutEventIdx.orElse (fun _ => evIdx?)
+          let gIdx := setPhasedFields g1 obj.id pIdx? obj.status.phasedOutController
+          let pCtrl? :=
+            obj.status.phasedOutController.orElse fun _ =>
+              match gIdx.findObject? obj.id with
+              | some fresh =>
+                (gIdx.controllerOf fresh)
+                  |>.orElse (fun _ => fresh.defaultController)
+                  |>.orElse (fun _ => fresh.controller)
+                  |>.orElse (fun _ => some fresh.owner)
+              | none => obj.controller.orElse (fun _ => some obj.owner)
+          setPhasedFields gIdx obj.id pIdx? pCtrl?
+      else
+        if obj.status.phasedOutController.isSome || obj.status.phasedOutEventIdx.isSome then
+          setPhasedFields g1 obj.id none none
+        else g1
+    | _ => g1
+  if !mayAffectLayer2 then g2
+  else
+    let nonInitMatId? : Option ObjectId :=
+      match c with
+      | .engine (.materializeObject obj _ false) => some obj.id
+      | _ => none
+    let objs' :=
+      g2.objects.map fun o' =>
+        if o'.zone != .battlefield then o'
+        else
+          let (postCtrl, applied) := g2.effectiveControllerWithApplied o'
+          let (sick', cc') :=
+            match preBf.find? (·.1 == o'.id) with
+            | some (_, preCtrl) =>
+              let ctrlChangedNow := preCtrl != postCtrl
+              (o'.status.summoningSick || ctrlChangedNow,
+               o'.status.controlChanged || ctrlChangedNow || !applied.isEmpty)
+            | none =>
+              let matArrival := nonInitMatId? == some o'.id
+              (o'.status.summoningSick || matArrival,
+               o'.status.controlChanged || !applied.isEmpty)
+          if sick' == o'.status.summoningSick && cc' == o'.status.controlChanged then o'
+          else { o' with status := { o'.status with summoningSick := sick', controlChanged := cc' } }
+    { g2 with objects := objs' }
 
 /-- Intrinsic enters-tapped replacement check for whether `o` enters the battlefield
 tapped under `p`'s control (CR 614.1c / 614.12 / 616.1e; rulings 808 / 809). -/
@@ -15862,6 +12598,13 @@ def snapshot (g : Game) (o : GameObject) : EventObject :=
     zone := o.zone
     tapped := o.status.tapped
     attacking := o.status.attacking
+    blocked := o.status.attacking && o.status.blocked
+    attackingAlone :=
+      if o.isLkiSnapshot then (o.lkiLayer6.map (·.attackingAlone)).getD false
+      else
+        o.status.attacking &&
+          (g.battlefield.filter (fun x =>
+            x.status.attacking && g.controllerOf x == g.controllerOf o)).size == 1
     blocking := !o.status.blocking.isEmpty
     blockingIds := o.status.blocking
     phasedOut := o.status.phasedOut
@@ -17958,15 +14701,68 @@ def applySingleRulesEventInBatch (g : Game) (batchId : BatchId) (e : GameEvent) 
       | none => g
     (g, e')
 
+/-- True while a CR 704.3 state-based action sweep is paused awaiting a
+replacement or legend-rule choice. -/
+def sbaPaused (g : Game) : Bool :=
+  match g.pending with
+  | .chooseReplacement .. | .chooseLegend .. => true
+  | _ => false
+
+/-- True while simultaneous player departures or `PendingReplacement`
+continuations remain in flight and may still remove another play-from-exile
+permission or `mayCastExiledBySource` source before priority or a prompt. -/
+def hasPendingPfeWork (g : Game) : Bool :=
+  g.players.any (fun pl => pl.lost && !pl.leftTheGame) ||
+    g.continuations.any (fun f =>
+      f.pendingReplacement.isSome || !f.outerPendingReplacements.isEmpty)
+
+/-- Flush `g.pendingPfeCheck` once outside any open batch and not paused on a
+CR 616.1 / legend-rule choice: for each tracked exiled card `oid` that is still
+live in `.exile` with neither an active play permission nor a living
+`mayCastExiledBySource`, emit `EngineChange.logPlayFromExileExpired oid name`;
+otherwise keep `oid` if `keepStillPlayable` and still live in `.exile`, or clear
+it via `EngineChange.clearPfeCheck` (CR 611.2 / 701.18). -/
+def flushPendingPfeCheck (g : Game) (keepStillPlayable : Bool := false) : Game :=
+  if g.pendingPfeCheck.isEmpty || g.currentBatch.isSome || g.sbaPaused ||
+      g.suppressInteractiveReplay then
+    g
+  else
+    let recordEng (acc : Game) (c : EngineChange) : Game :=
+      let ev := GameEvent.engine acc.turnNumber c
+      ({ acc with events := acc.events.push ev }).applyChange ev.change
+    let ids := g.pendingPfeCheck
+    let (g1, toClear) :=
+      ids.foldl (fun (acc, clearAcc) oid =>
+        match acc.findObject? oid with
+        | some o =>
+          if o.zone == .exile then
+            if (acc.activePlayPermissions o).isEmpty &&
+                !acc.livingPlayers.any (fun pl => acc.mayCastExiledBySource pl.id o) then
+              (recordEng acc (.logPlayFromExileExpired oid (acc.name o)), clearAcc)
+            else if keepStillPlayable then
+              (acc, clearAcc)
+            else
+              (acc, clearAcc.push oid)
+          else
+            (acc, clearAcc.push oid)
+        | none =>
+          (acc, clearAcc.push oid)) (g, #[])
+    if toClear.isEmpty then g1 else recordEng g1 (.clearPfeCheck toClear)
+
 /-- Process one `GameEvent`, appending it to `g.events` and applying its
 `GameChange`. When called outside an active batch, a `.rules` event forms its
 own one-event batch and evaluates triggers immediately (CR 603.2c / 610). -/
 def applyEvent (g : Game) (e : GameEvent) : Game :=
-  match e.change with
-  | .engine _ =>
+  match e with
+  | .engine t (.materializeObject obj libPos isInitial) b =>
+    let isInit := isInitial && !g.objects.any (·.id == obj.id)
+    let e' : GameEvent := .engine t (.materializeObject obj libPos isInit) b
+    let g := { g with events := g.events.push e' }
+    g.applyChange e'.change
+  | .engine .. =>
     let g := { g with events := g.events.push e }
     g.applyChange e.change
-  | .rules _ =>
+  | .rules .. =>
     match g.currentBatch with
     | some (batchId, _) =>
       (g.applySingleRulesEventInBatch batchId e).1
@@ -17976,7 +14772,9 @@ def applyEvent (g : Game) (e : GameEvent) : Game :=
       let g0 := { g with currentBatch := some (batchId, none) }
       let (g1, e') := g0.applySingleRulesEventInBatch batchId e
       let g2 := { g1 with currentBatch := none }
-      g2.closeBatch pre batchId #[e']
+      let g3 := g2.closeBatch pre batchId #[e']
+      if g3.suppressInteractiveReplay then g3
+      else g3.flushPendingPfeCheck (keepStillPlayable := g3.hasPendingPfeWork)
 
 /-- Record a change that happened. Replacements consult an event before
 this, and do not record a change they replace (CR 614.6). -/
@@ -18062,8 +14860,11 @@ private def finishOpenBatchSync (g : Game) (batchId : BatchId) (startIdx : Nat)
     match ev.change with
     | .rules _ => ev.batch == some batchId
     | .engine _ => false)
-  if suppressInteractive || g2.over || g2.suppressInteractiveReplay || batchEvents.isEmpty then g2
-  else g2.closeBatch pre batchId batchEvents
+  let g3 :=
+    if suppressInteractive || g2.over || g2.suppressInteractiveReplay || batchEvents.isEmpty then g2
+    else g2.closeBatch pre batchId batchEvents
+  if suppressInteractive || g3.suppressInteractiveReplay then g3
+  else g3.flushPendingPfeCheck (keepStillPlayable := g3.hasPendingPfeWork)
 
 /-- Close a paused outermost rules-event batch `batchId` that started at `startIdx`,
 clearing the journaled `pauseBatch` state via `EngineChange.clearPausedBatch` and
@@ -18084,15 +14885,11 @@ def finishOpenBatch (g : Game) (batchId : BatchId) (startIdx : Nat) : Game :=
     match ev.change with
     | .rules _ => ev.batch == some batchId
     | .engine _ => false)
-  if g2.over || g2.suppressInteractiveReplay || batchEvents.isEmpty then g2
-  else g2.closeBatch pre batchId batchEvents
-
-/-- True while a CR 704.3 state-based action sweep is paused awaiting a
-replacement or legend-rule choice. -/
-def sbaPaused (g : Game) : Bool :=
-  match g.pending with
-  | .chooseReplacement .. | .chooseLegend .. => true
-  | _ => false
+  let g3 :=
+    if g2.over || g2.suppressInteractiveReplay || batchEvents.isEmpty then g2
+    else g2.closeBatch pre batchId batchEvents
+  if g3.suppressInteractiveReplay then g3
+  else g3.flushPendingPfeCheck (keepStillPlayable := g3.hasPendingPfeWork)
 
 /-- Core batch runner (without `Movement`'s deferred `linkedExile` flush): run `f`
 inside a simultaneous rules-event batch (CR 603.2c / 608.2c / 704.3).
@@ -18194,7 +14991,8 @@ def withBatchCoreReturn {α : Type} (g : Game) (cause : Option EventCause := non
       let g2 := g1.change (.pauseBatch batchId batchCause? preObjs prePls preEffs prePend preStk)
       (g2.chainPendingReplacement (.closeBatch batchId startIdx), res)
     else
-      (g1.finishOpenBatchSync batchId startIdx (suppressInteractive := noInteractive), res)
+      (g1.finishOpenBatchSync batchId startIdx
+        (suppressInteractive := suppressInteractive || g.openBatchSuppressInteractive || g1.suppressInteractiveReplay), res)
 
 /-- Core batch runner (without `Movement`'s deferred `linkedExile` flush). -/
 def withBatchCore (g : Game) (cause : Option EventCause := none) (f : Game → Game)
@@ -18410,7 +15208,8 @@ private def remapProposalGameObjNoId (ro : ObjectId → ObjectId) (o : GameObjec
     triggerCauseId := o.triggerCauseId.map ro
     triggerCauseStatus := o.triggerCauseStatus.map (remapProposalStatus ro)
     triggerCauseIds := o.triggerCauseIds.map ro
-    exiledBy := o.exiledBy.map ro }
+    exiledBy := o.exiledBy.map ro
+    exilePlayPermissions := o.exilePlayPermissions.map (·.map (remapProposalPlayPerm ro)) }
 
 private def remapProposalGameObj (ro : ObjectId → ObjectId) (o : GameObject) : GameObject :=
   { remapProposalGameObjNoId ro o with id := ro o.id }
@@ -18599,8 +15398,8 @@ private def remapProposalInterpCont (ro : ObjectId → ObjectId) (re : EffectId 
   | .forEachObjectRest v ids body => .forEachObjectRest v (ids.map ro) body
   | .afterPutToBattlefield fid fge mods c =>
     .afterPutToBattlefield (ro fid) fge mods (remapProposalCause ro re c)
-  | .afterExileReturnBriefly dstP fid nm ret c tap mods defPfe =>
-    .afterExileReturnBriefly dstP (ro fid) nm ret (remapProposalCause ro re c) tap mods defPfe
+  | .afterExileReturnBriefly dstP fid nm ret c tap mods =>
+    .afterExileReturnBriefly dstP (ro fid) nm ret (remapProposalCause ro re c) tap mods
   | .afterReturnTappedEndStepExile dstP fid nm c tap mods =>
     .afterReturnTappedEndStepExile dstP (ro fid) nm (remapProposalCause ro re c) tap mods
   | .logIfCountersIncreased tid bef msg => .logIfCountersIncreased (ro tid) bef msg
@@ -18622,8 +15421,8 @@ private def remapProposalInterpCont (ro : ObjectId → ObjectId) (re : EffectId 
   | .worldsAfterPut ev vc => .worldsAfterPut ev (vc.map (fun (id, p, nm) => (ro id, p, nm)))
   | .collectDiscardPlayers cnt cur rest ch afterB =>
     .collectDiscardPlayers cnt cur rest (ch.map (fun (p, ids) => (p, ids.map ro))) afterB
-  | .afterMoveLoop rem dest verb mods c fi? =>
-    .afterMoveLoop (rem.map ro) dest verb mods (remapProposalCause ro re c) fi?
+  | .afterMoveLoop rem dest verb mods c =>
+    .afterMoveLoop (rem.map ro) dest verb mods (remapProposalCause ro re c)
   | .afterDamagePermanentsLoop rem amt nm src? opp idx c =>
     .afterDamagePermanentsLoop (rem.map ro) amt nm (src?.map (remapProposalEventObj ro)) opp idx
       (remapProposalCause ro re c)
@@ -18634,36 +15433,36 @@ private def remapProposalInterpCont (ro : ObjectId → ObjectId) (re : EffectId 
     .afterMixedDamageLoop (rem.map (fun (t, n) => (remapProposalTarget ro t, n))) nm
       (src?.map (remapProposalEventObj ro)) idx (remapProposalCause ro re c) te acc
       (pe?.map (fun (oid, lethal, pIdx) => (ro oid, lethal, pIdx)))
-  | .afterCounterOpLoop rem mode c fi? shares? =>
-    .afterCounterOpLoop (rem.map ro) mode (remapProposalCause ro re c) fi? shares?
-  | .afterCopyAndCastExileLoop rem ex gp c pf? fi? =>
+  | .afterCounterOpLoop rem mode c shares? =>
+    .afterCounterOpLoop (rem.map ro) mode (remapProposalCause ro re c) shares?
+  | .afterCopyAndCastExileLoop rem ex gp c pf? =>
     .afterCopyAndCastExileLoop (rem.map ro) (ex.map ro) gp (remapProposalCause ro re c)
-      (pf?.map (fun (id, nm) => (ro id, nm))) fi?
+      (pf?.map (fun (id, nm) => (ro id, nm)))
   | .afterCopyAndCastCopies origIds gp c =>
     .afterCopyAndCastCopies (origIds.map ro) gp (remapProposalCause ro re c)
-  | .afterExileImmediateReturn dstP fid tap mods exEnd c defPfe =>
-    .afterExileImmediateReturn dstP (ro fid) tap mods exEnd (remapProposalCause ro re c) defPfe
+  | .afterExileImmediateReturn dstP fid tap mods exEnd c =>
+    .afterExileImmediateReturn dstP (ro fid) tap mods exEnd (remapProposalCause ro re c)
   | .afterReturnImmediate fid mods exEnd c =>
     .afterReturnImmediate (ro fid) mods exEnd (remapProposalCause ro re c)
-  | .afterImmediateFlickerExileLoop rem all mods exEnd br c fi? defPfe =>
+  | .afterImmediateFlickerExileLoop rem all mods exEnd br c =>
     .afterImmediateFlickerExileLoop (rem.map (remapProposalImmediateFlickerItem ro))
       (all.map (remapProposalImmediateFlickerItem ro)) mods exEnd br
-      (remapProposalCause ro re c) fi? defPfe
-  | .afterImmediateFlickerStartReturn all mods exEnd br c defPfe =>
+      (remapProposalCause ro re c)
+  | .afterImmediateFlickerStartReturn all mods exEnd br c =>
     .afterImmediateFlickerStartReturn (all.map (remapProposalImmediateFlickerItem ro))
-      mods exEnd br (remapProposalCause ro re c) defPfe
-  | .afterImmediateFlickerReturnLoop rem all mods exEnd br c pb? fi? defPfe =>
+      mods exEnd br (remapProposalCause ro re c)
+  | .afterImmediateFlickerReturnLoop rem all mods exEnd br c pb? =>
     .afterImmediateFlickerReturnLoop
       (rem.map (fun (it, eid) => (remapProposalImmediateFlickerItem ro it, ro eid)))
       (all.map (fun (it, eid) => (remapProposalImmediateFlickerItem ro it, ro eid)))
       mods exEnd br (remapProposalCause ro re c)
-      (pb?.map (·.map (remapProposalGameObj ro))) fi? defPfe
+      (pb?.map (·.map (remapProposalGameObj ro)))
   | .afterImmediateFlickerPostReturn ret mods exEnd br c =>
     .afterImmediateFlickerPostReturn
       (ret.map (fun (it, eid) => (remapProposalImmediateFlickerItem ro it, ro eid)))
       mods exEnd br (remapProposalCause ro re c)
-  | .afterRevealUntilExileLoop p mp lim hits c pt? fi? =>
-    .afterRevealUntilExileLoop p mp lim (hits.map ro) (remapProposalCause ro re c) (pt?.map ro) fi?
+  | .afterRevealUntilExileLoop p mp lim hits c pt? =>
+    .afterRevealUntilExileLoop p mp lim (hits.map ro) (remapProposalCause ro re c) (pt?.map ro)
   | .afterMoveCountersPut tid rem c =>
     .afterMoveCountersPut (ro tid) rem (remapProposalCause ro re c)
   | k => k
@@ -18964,7 +15763,7 @@ each `runBatch` and stopping only when `Pending.chooseReplacement` or
                     | _ => false
             if unret.isEmpty then g0 else g0.change (.queueLinkedExile unret)
       match ev with
-      | .engine t (.materializeObject obj libPos) _ =>
+      | .engine t (.materializeObject obj libPos isInitial) _ =>
         let objDeparted :=
           obj.zone != .ante &&
             ((gCur.player obj.owner).leftTheGame ||
@@ -18976,7 +15775,22 @@ each `runBatch` and stopping only when `Pending.chooseReplacement` or
           let objNoId := remapProposalGameObjNoId ro obj
           let (freshId, liveMap') := mintObjId gCur liveMap obj.id
           let obj' := { objNoId with id := freshId }
-          (gCur.record (.engine t (.materializeObject obj' libPos)), liveMap', effRev, matIds')
+          (gCur.record (.engine t (.materializeObject obj' libPos isInitial)), liveMap', effRev, matIds')
+      | .engine t (.queuePfeCheck oid) _ =>
+        let handledInStream :=
+          fullKeptStream.any fun (_, kev) =>
+            match kev with
+            | .engine _ (.logPlayFromExileExpired loid _) _ => loid == oid
+            | .engine _ (.clearPfeCheck oids) _ => oids.contains oid
+            | _ => false
+        if handledInStream then st
+        else (gCur.record (.engine t (.queuePfeCheck (ro oid))), liveMap, effRev, matIds)
+      | .engine t (.clearPfeCheck oids) _ =>
+        let remapped := (oids.map ro).filter gCur.pendingPfeCheck.contains
+        if remapped.isEmpty then st
+        else (gCur.record (.engine t (.clearPfeCheck remapped)), liveMap, effRev, matIds)
+      | .engine t (.logPlayFromExileExpired oid name) _ =>
+        (gCur.record (.engine t (.logPlayFromExileExpired (ro oid) name)), liveMap, effRev, matIds)
       | .engine t (.nextEffectId v) _ =>
         let origNext := effectiveOrigNextEffs.getD fullIdx minPostCkptEffId
         if v > origNext then
@@ -19455,7 +16269,7 @@ def replayKeptStreamCore (g : Game)
   let mut materializedIds : Array ObjectId := Id.run do
     let mut ids : Array ObjectId := #[]
     for i in [0:prefixLen] do
-      if let (_, .engine _ (.materializeObject obj _) _) := fullKeptStream[i]! then
+      if let (_, .engine _ (.materializeObject obj _ _) _) := fullKeptStream[i]! then
         if !ids.contains obj.id then
           ids := ids.push obj.id
     return ids
@@ -19789,7 +16603,7 @@ def reverseToProposalCheckpointCore? (g : Game)
             !obj.id.any (fun oid => g.proposedSpell.any (·.spellId == oid)) then
           let (ia, ist) := markIrrev act? st? irrevActs irrevStIdxs
           irrevActs := ia; irrevStIdxs := ist
-      | .engine _ (.materializeObject obj _) =>
+      | .engine _ (.materializeObject obj _ _) =>
         liveLibIds := setInLib liveLibIds obj.id (isLibZone obj.zone)
       | .rules _ (.cast (.targeted oid ..)) _ _
       | .rules _ (.cast (.announced oid ..)) _ _
@@ -20292,23 +17106,50 @@ def removeFromCombat (g : Game) (o : GameObject) (cause : Option EventCause := n
       (cause := g.resolveOptionalCause cause (fallbackCtrl := g.controllerOf o)))
   else g
 
+/-- Capture lightweight per-battlefield-object controller state before a
+control-changing transition so CR 800.4c / 506.4 reconciliation runs without
+historical event replay. -/
+def capturePreControlSnapshot (g : Game) : Array PreControlEntry :=
+  g.objects.filterMap fun o =>
+    if o.zone != .battlefield then none
+    else
+      some
+        { id := o.id
+          onBattlefield := o.isOnBattlefield
+          controller? := g.controllerOf o
+          phasedOutController? := o.status.phasedOutController
+          hadControlEffect := !(g.appliedControlEffectIds o).isEmpty }
+
 /-- Remove any battlefield permanent from combat whose controller changed
-between `pre` and `post` (CR 506.4). -/
-def removeFromCombatOnControlChange (pre post : Game)
-    (cause : Option EventCause := none) : Game :=
+relative to `preCtrls` (CR 506.4). -/
+def removeFromCombatOnControlChangeWithSnapshot (preCtrls : Array PreControlEntry)
+    (post : Game) (cause : Option EventCause := none) : Game :=
   post.battlefield.foldl (fun acc o =>
-    let preObj := (pre.findObject? o.id).getD o
-    if pre.controllerOf preObj != post.controllerOf o then
+    let preCtrl? :=
+      match preCtrls.find? (·.id == o.id) with
+      | some entry => entry.controller?
+      | none => post.controllerOf o
+    if preCtrl? != post.controllerOf o then
       match acc.findObject? o.id with
       | some cur => acc.removeFromCombat cur (cause := cause)
       | none => acc
     else acc) post
 
+/-- Remove any battlefield permanent from combat whose controller changed
+between `pre` and `post` (CR 506.4). -/
+def removeFromCombatOnControlChange (pre post : Game)
+    (cause : Option EventCause := none) : Game :=
+  removeFromCombatOnControlChangeWithSnapshot pre.capturePreControlSnapshot post (cause := cause)
+
+/-- Forward reference to `Leaving.reconcileControlWithSnapshot` (resolved at link time via `@[export]`). -/
+@[extern "mtg_game_reconcile_control_with_snapshot"]
+opaque reconcileControlWithSnapshotFwd (preCtrls : Array PreControlEntry) (post : Game)
+    (cause : Option EventCause := none) : Game := post
+
 /-- Forward reference to `Leaving.reconcileControlAfterTransition` (resolved at link time via `@[export]`). -/
 @[extern "mtg_game_reconcile_control_after_transition"]
 opaque reconcileControlAfterTransitionFwd (pre post : Game)
-    (cause : Option EventCause := none) (deferPlayFromExileLogs : Bool := false)
-    (fromEventIdx? : Option Nat := none) : Game := post
+    (cause : Option EventCause := none) : Game := post
 
 /-- Forward reference to `Leaving.coDepartingIdsExport` (resolved at link time via `@[export]`). -/
 @[extern "mtg_game_co_departing_ids"]
@@ -20492,766 +17333,6 @@ private def collectControlTargets (pre g : Game) (eid : EffectId) (e : Continuou
         else acc) targets
   | _ => targets
 
-/-- Whether `oid` had a `.playFromExile` permission expire and a matching
-`"{cardName} can no longer be played from exile"` log emitted for `oid` itself
-in `events[startIdx .. endIdx)` with no subsequent re-creation of a
-`.playFromExile` permission for `oid` (CR 611.2). When multiple distinct
-exiled objects have `.playFromExile` expirations, disambiguates logs by
-checking which expired object(s) were unplayable at each log's event index so
-one card's log never suppresses a second distinct same-named card. -/
-private def hasPlayFromExileLoggedInSlice (g : Game) (oid : ObjectId)
-    (cardName : String) (startIdx endIdx : Nat) : Bool := Id.run do
-  let events := g.events
-  let targetMsg := s!"{cardName} can no longer be played from exile"
-  let hi := min endIdx events.size
-  let mut sawExpiry := false
-  let mut sawLogAfterExpiry := false
-  for i in [startIdx:hi] do
-    match events[i]! with
-    | .rules _ (.continuousEffect (.expired _ (some (.permission _ (.playFromExile oid' perm) _)))) _ _ =>
-      if oid' == oid && !perm.fromAdventure && !perm.whileExiled then
-        sawExpiry := true
-    | .rules _ (.continuousEffect (.created _ (.permission _ (.playFromExile oid' _) _))) _ _ =>
-      if oid' == oid then
-        sawExpiry := false
-        sawLogAfterExpiry := false
-    | .engine _ (.logMsg m) _ =>
-      if sawExpiry && m == targetMsg then
-        sawLogAfterExpiry := true
-    | _ => pure ()
-  if !sawLogAfterExpiry then
-    return false
-  let mut allExpired : Array ObjectId := #[]
-  for i in [0:hi] do
-    match events[i]! with
-    | .rules _ (.continuousEffect (.expired _ (some (.permission _ (.playFromExile oid' perm) _)))) _ _ =>
-      if !perm.fromAdventure && !perm.whileExiled && !allExpired.contains oid' then
-        allExpired := allExpired.push oid'
-    | _ => pure ()
-  if allExpired.size ≤ 1 then
-    return true
-  let isPlayableAt (st : Game) (cid : ObjectId) : Bool :=
-    (st.findObject? cid).any fun o =>
-      o.zone == .exile &&
-        (!(st.activePlayPermissions o).isEmpty ||
-          st.livingPlayers.any (fun pl => st.mayCastExiledBySource pl.id o))
-  let isUnplayableAt (st : Game) (cid : ObjectId) : Bool :=
-    (st.findObject? cid).any fun o =>
-      o.zone == .exile && st.name o == cardName &&
-        (st.activePlayPermissions o).isEmpty &&
-        !st.livingPlayers.any (fun pl => st.mayCastExiledBySource pl.id o)
-  let matchesCardName (st : Game) (cid : ObjectId) : Bool :=
-    (st.findObject? cid).any (fun o => st.name o == cardName) ||
-      (g.findObject? cid).any (fun o => g.name o == cardName)
-  let interpWaitHasFromIdxAtMost (expIdx : Nat) (w : InterpState) : Bool :=
-    w.stack.any fun
-      | .afterMoveLoop _ _ _ _ _ (some fi)
-      | .afterCounterOpLoop _ _ _ (some fi) _
-      | .afterCopyAndCastExileLoop _ _ _ _ _ (some fi)
-      | .afterImmediateFlickerExileLoop _ _ _ _ _ _ (some fi) false
-      | .afterImmediateFlickerReturnLoop _ _ _ _ _ _ _ (some fi) false
-      | .afterRevealUntilExileLoop _ _ _ _ _ _ (some fi)
-      | .afterDamagePermanentsLoop _ _ _ _ _ fi _
-      | .afterDividedDamageLoop _ _ _ fi _
-      | .afterMixedDamageLoop _ _ _ fi _ _ _ _ => fi ≤ expIdx
-      | _ => false
-  let rec contHasFromIdxAtMost (expIdx : Nat) : PendingReplacement → Bool
-    | .seq a b => contHasFromIdxAtMost expIdx a || contHasFromIdxAtMost expIdx b
-    | .continueInterpreter w => interpWaitHasFromIdxAtMost expIdx w
-    | .leavePlayersWhoLost _ _ _ _ (some fi)
-    | .endControlExileLoop _ _ _ _ (some fi) false
-    | .finishConcede _ _ _ _ _ _ _ (some fi)
-    | .concedePlayersLoop _ _ _ _ _ _ _ _ _ _ (some fi)
-    | .moveSimultaneousToGraveyard _ _ _ false (some fi)
-    | .moveCardsToGraveyardLoop _ _ (some fi)
-    | .sacrificePermanentsLoop _ _ _ _ _ (some fi)
-    | .destroyPermanentsLoop _ _ _ _ _ _ _ (some fi)
-    | .flickerLoop _ _ _ _ _ _ _ _ _ _ (some fi) false
-    | .untapStepPermanents _ (some fi)
-    | .untapPermanentsLoop _ _ _ _ (some fi)
-    | .payCostPickItems _ _ _ _ _ (some fi) _
-    | .finishActivationExtraCosts _ _ _ _ _ _ _ _ _ _ _ (some fi)
-    | .finishActivateManaAbilityPicks _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ (some fi) _
-    | .dealFightDamage _ _ _ _ false (some fi)
-    | .markDamageOn _ _ _ _ _ _ _ _ false _ (some fi)
-    | .millCardsLoop _ _ _ _ _ _ (some fi) false
-    | .putToBattlefieldLoop _ _ _ _ _ _ _ _ _ _ _ (some fi)
-    | .finishLinkedExileMove _ _ _ _ (some fi)
-    | .returnLinkedExileLoop _ _ _ _ _ (some fi)
-    | .commitEnteringAttackItems _ _ _ _ _ (some fi)
-    | .finishEnteringAttackCards _ _ (some fi)
-    | .dealAssignedCombatDamage _ (some fi)
-    | .placeSearchedBatch _ _ _ _ _ _ (some fi) _
-    | .placeSearchedGraveyardLoop _ _ _ (some fi)
-    | .surveilMoveLoop _ _ _ (some fi)
-    | .finishSurveilPostMove _ _ _ _ _ (some fi)
-    | .finishPostStep (.finishSurveilHandMove _ _ _ _ _ (some fi))
-    | .finishPostStep (.damageUpToOneAndPlayerLoop _ _ _ _ _ _ _ (some fi))
-    | .finishPostStep (.exileZemoBoastCards _ _ _ (some fi))
-    | .finishPostStep (.exileSearchedLinkedLoop _ _ _ _ _ (some fi))
-    | .finishPostStep (.resolveCascadeLoop _ _ _ _ _ (some fi))
-    | .finishPostStep (.exileUntilInstantOrSorceryLoop _ _ _ _ _ _ (some fi) _)
-    | .finishPostStep (.moveIdsInOrderLoop _ _ _ _ _ _ (some fi))
-    | .finishPostStep (.millOpponentsOnly _ _ _ (some fi))
-    | .finishPostStep (.returnOwnedCreaturesLoop _ _ _ _ _ _ (some fi))
-    | .finishPostStep (.placeSearchedHandLoop _ _ _ _ (some fi))
-    | .finishPostStep (.applyRiddlesToHandLoop _ _ _ (some fi))
-    | .finishPostStep (.exileCardsLoop _ _ (some fi))
-    | .finishPostStep (.returnToHandLoop _ _ (some fi))
-    | .finishPostStep (.discardCleanupIds _ _ _ (some fi))
-    | .finishPostStep (.discardHandIdsLoop _ _ _ _ (some fi))
-    | .finishPostStep (.discardMultiHandIdsLoop _ _ _ (some fi))
-    | .finishPostStep (.chooseCardsToHandLoop _ _ _ _ (some fi))
-    | .finishPostStep (.movePublicCardsToHandLoop _ _ _ _ _ _ _ (some fi))
-    | .finishPostStep (.exileOpponentLibrariesLoop _ _ _ _ _ (some fi))
-    | .finishPostStep (.revealPutCreaturesStep _ _ _ _ _ (some fi))
-    | .finishPostStep (.exileTopForPlayLoop _ _ _ _ _ _ (some fi))
-    | .finishPostStep (.emitExpiredPlayFromExileFrom fi)
-    | .checkSBA (some fi) => fi ≤ expIdx
-    | _ => false
-  let frameQueues (x : ObjectId) (expIdx : Nat) (f : ContinuationFrame) : Bool :=
-    f.pendingReplacement.any (fun c =>
-      c.containsDeferredPlayFromExile x || contHasFromIdxAtMost expIdx c) ||
-    f.outerPendingReplacements.any (fun c =>
-      c.containsDeferredPlayFromExile x || contHasFromIdxAtMost expIdx c) ||
-    f.interpWait?.any (interpWaitHasFromIdxAtMost expIdx)
-  let mut pending : Array ObjectId := #[]
-  let mut loggedInSlice : Array ObjectId := #[]
-  -- Each entry `(inSlice, elig)` records an ambiguous log emitted at `i` (`inSlice = i ≥ startIdx`)
-  -- with eligible pending same-named unplayable cards `elig`.
-  let mut ambigEvents : Array (Bool × Array ObjectId) := #[]
-  let mut lastPreStartExpIdx : Array (ObjectId × Nat) := #[]
-  let mut curG? : Option Game := none
-  let mut curIdx : Nat := 0
-  let advanceCurG (targetIdx : Nat) (curGOpt : Option Game) (cIdx : Nat) : Game :=
-    match curGOpt with
-    | none => Game.replayEvents (events.extract 0 targetIdx)
-    | some prev => (events.extract cIdx targetIdx).foldl Game.replayEvent prev
-  let gameWithObjAt (idx : Nat) (replayed : Game) (x : ObjectId) : Game :=
-    if replayed.players.size ≥ g.players.size && (replayed.findObject? x).isSome then replayed
-    else g.mkHistoricalGameAt idx
-  let dropFromAmbig (evts : Array (Bool × Array ObjectId)) (x : ObjectId) :
-      Array (Bool × Array ObjectId) := Id.run do
-    let mut consumed := false
-    let mut out : Array (Bool × Array ObjectId) := #[]
-    for (inS, grp) in evts do
-      if !consumed && grp.contains x then
-        consumed := true
-      else
-        let grp' := grp.filter (· != x)
-        if !grp'.isEmpty then
-          out := out.push (inS, grp')
-    return out
-  let resolveSaturated (pendIn : Array ObjectId) (loggedIn : Array ObjectId)
-      (lastPreIn : Array (ObjectId × Nat)) (evtsIn : Array (Bool × Array ObjectId)) :
-      Array ObjectId × Array ObjectId × Array (ObjectId × Nat) × Array (Bool × Array ObjectId) := Id.run do
-    let mut pend := pendIn
-    let mut logged := loggedIn
-    let mut lastPre := lastPreIn
-    let mut evts := evtsIn.filterMap fun (inS, grp) =>
-      let grp' := grp.filter (pend.contains ·)
-      if grp'.isEmpty then none else some (inS, grp')
-    let mut changed := true
-    while changed && !evts.isEmpty do
-      changed := false
-      if let some idx := evts.findIdx? (fun (_, grp) => grp.size == 1) then
-        let (inS, grp) := evts[idx]!
-        let x := grp[0]!
-        if inS && !logged.contains x then
-          logged := logged.push x
-        pend := pend.filter (· != x)
-        lastPre := lastPre.filter (·.1 != x)
-        let mut nextEvts : Array (Bool × Array ObjectId) := #[]
-        for j in [0:evts.size] do
-          if j != idx then
-            let (inS', g') := evts[j]!
-            let g'' := g'.filter (· != x)
-            if !g''.isEmpty then
-              nextEvts := nextEvts.push (inS', g'')
-        evts := nextEvts
-        changed := true
-      else
-        -- Compute a maximum bipartite matching between `evts` (left, `0..nL-1`) and
-        -- `pend` (right, `0..nR-1`) via augmenting-path BFS (respecting pre-slice vs
-        -- in-slice preference), then extract the unique maximal Hall-tight (saturated)
-        -- subset `T_R = R \ ReachR` via Dulmage-Mendelsohn alternating-path reachability
-        -- from unmatched right vertices `U_R`. Unresolved events in `ReachL` are retained
-        -- with `T_R` removed rather than dropped.
-        let nL := evts.size
-        let nR := pend.size
-        let adj : Array (Array Nat) := evts.map fun (inS, grp) => Id.run do
-          let mut pref : Array Nat := #[]
-          let mut rest : Array Nat := #[]
-          for r in [0:nR] do
-            let x := pend[r]!
-            if grp.contains x then
-              let isPre := lastPre.any (·.1 == x)
-              if (!inS && isPre) || (inS && !isPre) then
-                pref := pref.push r
-              else
-                rest := rest.push r
-          return pref ++ rest
-        let mut matchL : Array (Option Nat) := Array.replicate nL none
-        let mut matchR : Array (Option Nat) := Array.replicate nR none
-        let orderL : Array Nat := Id.run do
-          let mut preL : Array Nat := #[]
-          let mut inL : Array Nat := #[]
-          for e in [0:nL] do
-            if !evts[e]!.1 then preL := preL.push e else inL := inL.push e
-          return preL ++ inL
-        for startE in orderL do
-          let mut visitedR : Array Bool := Array.replicate nR false
-          let mut parentR : Array (Option Nat) := Array.replicate nR none
-          let mut queueL : Array Nat := #[startE]
-          let mut qHead : Nat := 0
-          let mut foundR? : Option Nat := none
-          while qHead < queueL.size && foundR?.isNone do
-            let u := queueL[qHead]!
-            qHead := qHead + 1
-            for r in adj[u]! do
-              if !visitedR[r]! then
-                visitedR := visitedR.set! r true
-                parentR := parentR.set! r (some u)
-                match matchR[r]! with
-                | none =>
-                  foundR? := some r
-                  break
-                | some prevL =>
-                  queueL := queueL.push prevL
-          if let some targetR := foundR? then
-            let mut curR? : Option Nat := some targetR
-            for _ in [0:nR + 1] do
-              match curR? with
-              | none => break
-              | some r =>
-                match parentR[r]! with
-                | none => break
-                | some u =>
-                  let nextR? := matchL[u]!
-                  matchL := matchL.set! u (some r)
-                  matchR := matchR.set! r (some u)
-                  curR? := nextR?
-        let mut reachR : Array Bool := Array.replicate nR false
-        let mut reachL : Array Bool := Array.replicate nL false
-        let mut qR : Array Nat := #[]
-        for r in [0:nR] do
-          if matchR[r]!.isNone then
-            reachR := reachR.set! r true
-            qR := qR.push r
-        let mut qRHead : Nat := 0
-        while qRHead < qR.size do
-          let r := qR[qRHead]!
-          qRHead := qRHead + 1
-          for u in [0:nL] do
-            if !reachL[u]! && adj[u]!.contains r then
-              reachL := reachL.set! u true
-              if let some r' := matchL[u]! then
-                if !reachR[r']! then
-                  reachR := reachR.set! r' true
-                  qR := qR.push r'
-        let mut resolvedIds : Array ObjectId := #[]
-        for r in [0:nR] do
-          if !reachR[r]! then
-            let x := pend[r]!
-            resolvedIds := resolvedIds.push x
-            if let some u := matchR[r]! then
-              if evts[u]!.1 && !logged.contains x then
-                logged := logged.push x
-        if !resolvedIds.isEmpty then
-          pend := pend.filter (fun x => !resolvedIds.contains x)
-          lastPre := lastPre.filter (fun (x, _) => !resolvedIds.contains x)
-          let mut nextEvts : Array (Bool × Array ObjectId) := #[]
-          for j in [0:nL] do
-            if reachL[j]! then
-              let (inS', g') := evts[j]!
-              let g'' := g'.filter (fun x => !resolvedIds.contains x)
-              if !g''.isEmpty then
-                nextEvts := nextEvts.push (inS', g'')
-          evts := nextEvts
-          changed := true
-    return (pend, logged, lastPre, evts)
-  for i in [0:hi] do
-    if i == startIdx && startIdx > 0 && !pending.isEmpty then
-      let stAtStart := advanceCurG startIdx curG? curIdx
-      curG? := some stAtStart
-      curIdx := startIdx
-      let mut toPrune : Array ObjectId := #[]
-      for x in pending do
-        match lastPreStartExpIdx.find? (·.1 == x) with
-        | some (_, expIdx) =>
-          let isQueued :=
-            stAtStart.currentBatch.isSome ||
-              stAtStart.continuations.any (frameQueues x expIdx)
-          if !isQueued then
-            let shouldPrune :=
-              if !isUnplayableAt (gameWithObjAt startIdx stAtStart x) x then true
-              else
-                let batchEnd : Nat := Id.run do
-                  match events[expIdx]!.batch with
-                  | some bid =>
-                    let mut k := expIdx + 1
-                    let mut lastInBatch := expIdx + 1
-                    while k < startIdx do
-                      match events[k]!.batch with
-                      | some b =>
-                        if b == bid then
-                          lastInBatch := k + 1
-                          k := k + 1
-                        else break
-                      | none =>
-                        match events[k]!.change with
-                        | .engine _ => k := k + 1
-                        | _ => break
-                    return lastInBatch
-                  | none =>
-                    let mut k := expIdx + 1
-                    let mut lastInAction := expIdx + 1
-                    while k < startIdx do
-                      let ev := events[k]!
-                      if ev.batch.isSome then break
-                      match ev.change with
-                      | .engine (.priority _)
-                      | .rules (.turn (.turnBegan _ _))
-                      | .rules (.turn (.phaseBegan _))
-                      | .rules (.turn (.stepBegan _))
-                      | .rules (.turn (.stepEnded _))
-                      | .rules (.turn (.phaseEnded _))
-                      | .rules (.turn (.turnEnded _))
-                      | .rules (.cast _) => break
-                      | .engine (.logMsg m) =>
-                        if m == targetMsg then break
-                        k := k + 1
-                      | .engine _ => k := k + 1
-                      | .rules _ =>
-                        lastInAction := k + 1
-                        k := k + 1
-                    return lastInAction
-                let stAfterExp := Game.replayEvents (events.extract 0 batchEnd)
-                !isUnplayableAt (gameWithObjAt batchEnd stAfterExp x) x
-            if shouldPrune then
-              toPrune := toPrune.push x
-        | none => pure ()
-      for x in toPrune do
-        pending := pending.filter (· != x)
-        lastPreStartExpIdx := lastPreStartExpIdx.filter (·.1 != x)
-        ambigEvents := dropFromAmbig ambigEvents x
-    match events[i]! with
-    | .rules _ (.continuousEffect (.expired _ (some (.permission _ (.playFromExile oid' perm) _)))) _ _ =>
-      if !perm.fromAdventure && !perm.whileExiled then
-        let stBefore := advanceCurG i curG? curIdx
-        curG? := some stBefore
-        curIdx := i
-        let stCheck := gameWithObjAt i stBefore oid'
-        let inExileNow := (stCheck.findObject? oid').any (·.zone == .exile)
-        let hadPlayable :=
-          if !inExileNow then false
-          else if isPlayableAt stCheck oid' then true
-          else
-            let preIdx : Nat := Id.run do
-              match events[i]!.batch with
-              | some bid =>
-                let mut k := i
-                let mut firstInBatch := i
-                while k > 0 do
-                  match events[k - 1]!.batch with
-                  | some b =>
-                    if b == bid then
-                      firstInBatch := k - 1
-                      k := k - 1
-                    else break
-                  | none =>
-                    match events[k - 1]!.change with
-                    | .engine _ => k := k - 1
-                    | _ => break
-                return firstInBatch
-              | none =>
-                let mut k := i
-                let mut firstInAction := i
-                while k > 0 do
-                  let ev := events[k - 1]!
-                  if ev.batch.isSome then break
-                  match ev.change with
-                  | .engine (.priority _)
-                  | .rules (.turn (.turnBegan _ _))
-                  | .rules (.turn (.phaseBegan _))
-                  | .rules (.turn (.stepBegan _))
-                  | .rules (.turn (.stepEnded _))
-                  | .rules (.turn (.phaseEnded _))
-                  | .rules (.turn (.turnEnded _))
-                  | .rules (.cast _) => break
-                  | .rules (.continuousEffect (.created _ (.permission _ (.playFromExile oid'' _) _))) =>
-                    if oid'' == oid' then break
-                    else
-                      firstInAction := k - 1
-                      k := k - 1
-                  | .rules (.zone (.moved _ after _ .exile _ _ _ _)) =>
-                    if after.id == some oid' then break
-                    else
-                      firstInAction := k - 1
-                      k := k - 1
-                  | .rules (.zone (.created eo _)) =>
-                    if eo.id == some oid' && eo.zone == .exile then break
-                    else
-                      firstInAction := k - 1
-                      k := k - 1
-                  | .engine (.logMsg m) =>
-                    if m == targetMsg then break
-                    k := k - 1
-                  | .engine _ => k := k - 1
-                  | .rules _ =>
-                    firstInAction := k - 1
-                    k := k - 1
-                return firstInAction
-            if preIdx < i then
-              let stPreRaw := Game.replayEvents (events.extract 0 preIdx)
-              isPlayableAt (gameWithObjAt preIdx stPreRaw oid') oid'
-            else false
-        if hadPlayable then
-          if !pending.contains oid' && (i < startIdx || !loggedInSlice.contains oid') then
-            pending := pending.push oid'
-          if i < startIdx then
-            lastPreStartExpIdx := (lastPreStartExpIdx.filter (·.1 != oid')).push (oid', i)
-    | .rules _ (.continuousEffect (.created _ (.permission _ (.playFromExile oid' _) _))) _ _ =>
-      pending := pending.filter (· != oid')
-      loggedInSlice := loggedInSlice.filter (· != oid')
-      lastPreStartExpIdx := lastPreStartExpIdx.filter (·.1 != oid')
-      ambigEvents := dropFromAmbig ambigEvents oid'
-    | .rules _ (.zone (.moved before _ .exile _ _ _ _ _)) _ _ =>
-      if let some oid' := before.id then
-        pending := pending.filter (· != oid')
-        lastPreStartExpIdx := lastPreStartExpIdx.filter (·.1 != oid')
-        ambigEvents := dropFromAmbig ambigEvents oid'
-    | .rules _ (.zone (.ceasedToExist snap)) _ _ =>
-      if let some oid' := snap.id then
-        pending := pending.filter (· != oid')
-        lastPreStartExpIdx := lastPreStartExpIdx.filter (·.1 != oid')
-        ambigEvents := dropFromAmbig ambigEvents oid'
-    | .engine _ (.logMsg m) _ =>
-      if m == targetMsg && !pending.isEmpty then
-        let curG := advanceCurG i curG? curIdx
-        curG? := some curG
-        curIdx := i
-        let useReplayForElig :=
-          curG.players.size ≥ g.players.size &&
-            pending.all (fun x => (curG.findObject? x).isSome)
-        let evalG := if useReplayForElig then curG else g.mkHistoricalGameAt i
-        let elig0 := pending.filter (isUnplayableAt evalG)
-        let elig :=
-          if !elig0.isEmpty then elig0
-          else
-            let histG := if useReplayForElig then g.mkHistoricalGameAt i else evalG
-            let eligHist := pending.filter (isUnplayableAt histG)
-            if !eligHist.isEmpty then eligHist
-            else pending.filter (matchesCardName histG)
-        if elig.size == 1 then
-          let x := elig[0]!
-          if i ≥ startIdx && !loggedInSlice.contains x then
-            loggedInSlice := loggedInSlice.push x
-          pending := pending.filter (· != x)
-          lastPreStartExpIdx := lastPreStartExpIdx.filter (·.1 != x)
-          let (p', l', lp', ae') := resolveSaturated pending loggedInSlice lastPreStartExpIdx ambigEvents
-          pending := p'
-          loggedInSlice := l'
-          lastPreStartExpIdx := lp'
-          ambigEvents := ae'
-        else if elig.size ≥ 2 then
-          let nextAmbig := ambigEvents.push (i ≥ startIdx, elig)
-          let (p', l', lp', ae') := resolveSaturated pending loggedInSlice lastPreStartExpIdx nextAmbig
-          pending := p'
-          loggedInSlice := l'
-          lastPreStartExpIdx := lp'
-          ambigEvents := ae'
-    | _ => pure ()
-  return loggedInSlice.contains oid
-
-/-- Emit `"{name} can no longer be played from exile"` for each exiled card in
-`ids` that now has neither an active play permission nor a living
-`mayCastExiledBySource` source, skipping cards already logged since
-`startEventIdx` (CR 611.2). -/
-def logExpiredPlayFromExileIds (g : Game) (ids : Array ObjectId)
-    (startEventIdx : Nat := 0) : Game :=
-  (ids.foldl (fun (acc, seen) oid =>
-    if seen.contains oid then (acc, seen)
-    else
-      let seen' := seen.push oid
-      match acc.findObject? oid with
-      | some o =>
-        if o.zone == .exile &&
-            (acc.activePlayPermissions o).isEmpty &&
-            !acc.livingPlayers.any (fun pl => acc.mayCastExiledBySource pl.id o) &&
-            !hasPlayFromExileLoggedInSlice acc oid (acc.name o) startEventIdx acc.events.size then
-          (acc.logMsg s!"{acc.name o} can no longer be played from exile", seen')
-        else (acc, seen')
-      | none => (acc, seen')) (g, #[])).1
-
-private def countPfeLeaves : PendingReplacement → Nat
-  | .seq a b => countPfeLeaves a + countPfeLeaves b
-  | _ => 1
-
-private def insertPfeAfterLeafIdx (pr postStep : PendingReplacement) (targetIdx : Nat) :
-    PendingReplacement :=
-  match pr with
-  | .seq a b =>
-    let nA := countPfeLeaves a
-    if targetIdx < nA then
-      .seq (insertPfeAfterLeafIdx a postStep targetIdx) b
-    else
-      .seq a (insertPfeAfterLeafIdx b postStep (targetIdx - nA))
-  | leaf => .seq leaf postStep
-
-/-- Walk one continuation slot's `PendingReplacement` tree in exact runtime execution order
-for `emitExpiredPlayFromExileLogs` placement:
-- `.restorePending .none false _ _ none` is a transparent no-op;
-- `.restorePending .none true _ _ none` pops and immediately walks the next unpopped outer
-  on the same frame (`outers[nextOut - 1]`) ahead of any suffix in the parent `.seq`;
-- `.receivePriority _` / `.finishResolutionChoice` stops walking the current tree (and any
-  enclosing `.restorePending .none true` suffix) and returns `hitPrio := true` so remaining
-  unpopped outers on the same frame still drain before stopping prior to lower frames;
-- any other defer-boundary leaf (including all 14 proposal-pause `.restorePending` payloads
-  and all non-priority CR 734.1 proposal-reversing leaves) halts the walk immediately. -/
-private def walkPfeSlot (fi : Nat) (outers : Array PendingReplacement)
-    (oi? : Option Nat) (pr : PendingReplacement) (nextOuter : Nat)
-    (lastNonBoundary? : Option (Nat × Option Nat × Nat)) :
-    Nat → Nat × Option (Nat × Option Nat × Nat) × Bool × Bool
-  | 0 => (nextOuter, lastNonBoundary?, true, false)
-  | fuel' + 1 =>
-    let rec go (sub : PendingReplacement) (leafBase nextOut : Nat)
-        (lastNb? : Option (Nat × Option Nat × Nat))
-        (stopped hitPrio stopTree : Bool) :
-        Nat × Nat × Option (Nat × Option Nat × Nat) × Bool × Bool × Bool :=
-      if stopped || stopTree then
-        (leafBase + countPfeLeaves sub, nextOut, lastNb?, stopped, hitPrio, stopTree)
-      else
-        match sub with
-        | .seq a b =>
-          let (baseA, nextOutA, lastNbA, stoppedA, hitPrioA, stopTreeA) :=
-            go a leafBase nextOut lastNb? false hitPrio false
-          go b baseA nextOutA lastNbA stoppedA hitPrioA stopTreeA
-        | .restorePending .none false _ _ none =>
-          (leafBase + 1, nextOut, lastNb?, false, hitPrio, false)
-        | .restorePending .none true _ _ none =>
-          if nextOut > 0 then
-            let poppedOi := nextOut - 1
-            match outers[poppedOi]? with
-            | some poppedPr =>
-              let (nextOut', lastNb', stopped', hitPrio') :=
-                walkPfeSlot fi outers (some poppedOi) poppedPr poppedOi
-                  lastNb? fuel'
-              (leafBase + 1, nextOut', lastNb', stopped', hitPrio || hitPrio', stopped' || hitPrio')
-            | none =>
-              (leafBase + 1, poppedOi, lastNb?, false, hitPrio, false)
-          else
-            (leafBase + 1, nextOut, lastNb?, false, hitPrio, false)
-        | leaf =>
-          let isBarePrio : Bool :=
-            match leaf with
-            | .receivePriority _ | .finishResolutionChoice => true
-            | _ => false
-          if isBarePrio then
-            (leafBase + 1, nextOut, lastNb?, false, true, true)
-          else if leaf.isPlayFromExileDeferBoundaryLeaf then
-            (leafBase + 1, nextOut, lastNb?, true, hitPrio, true)
-          else
-            (leafBase + 1, nextOut, some (fi, oi?, leafBase), false, hitPrio, false)
-    let (_, nextOutEnd, lastNbEnd, stoppedEnd, hitPrioEnd, _) :=
-      go pr 0 nextOuter lastNonBoundary? false false false
-    (nextOutEnd, lastNbEnd, stoppedEnd, hitPrioEnd)
-
-/-- True when `g.events[fromEventIdx..]` contains any non-adventure,
-non-`whileExiled` `.playFromExile` continuous-effect expiration event that
-could require a play-from-exile expiry log (CR 611.2b). -/
-def hasExpiredPlayFromExileEventSince (g : Game) (fromEventIdx : Nat) : Bool :=
-  let n := g.events.size
-  let start := min fromEventIdx n
-  Id.run do
-    for i in [start:n] do
-      match g.events[i]! with
-      | .rules _ (.continuousEffect (.expired _ (some (.permission _ (.playFromExile _ perm) _)))) _ _ =>
-        if !perm.fromAdventure && !perm.whileExiled then
-          return true
-      | _ => pure ()
-    return false
-
-/-- Emit deferred `"{name} can no longer be played from exile"` logs once all
-simultaneously expiring continuous effects in a transition starting at `pre`
-have ended, checking `hadPlayable` on `pre` and post-expiry permissions /
-`mayCastExiledBySource` on `g` (CR 611.2). When `g` is currently paused on a
-CR 616.1 / 704.5j choice (such as a paused `endControlExileLoop` that has not
-yet exiled a `mayCastExiledBySource` source, across any frame of
-`g.continuations`), cards that are still playable before that loop finishes are
-deferred via `.finishPostStep (.logExpiredPlayFromExile _ _)`, placed in
-execution order immediately ahead of any priority-granting, mutating-then-priority,
-or proposal-reversing boundary leaf so expiry logs emit before
-`PriorityEvent.received` and are never dropped on CR 734.1 proposal reversal. -/
-def emitExpiredPlayFromExileLogs (pre g : Game) (fromEventIdx : Nat) : Game :=
-  if !g.hasExpiredPlayFromExileEventSince fromEventIdx then g
-  else
-  let slice := g.events.extract fromEventIdx g.events.size
-  let checkStartIdx := min pre.events.size fromEventIdx
-  let expiredOids : Array ObjectId :=
-    slice.foldl (fun acc ev =>
-      match ev with
-      | .rules _ (.continuousEffect (.expired _ (some (.permission _ (.playFromExile oid perm) _)))) _ _ =>
-        if perm.fromAdventure || perm.whileExiled || acc.contains oid then acc
-        else acc.push oid
-      | _ => acc) #[]
-  let paused :=
-    match g.pending with
-    | .chooseReplacement .. | .chooseLegend .. => true
-    | _ => g.continuations.any fun f =>
-      f.pendingReplacement.isSome || !f.outerPendingReplacements.isEmpty
-  let alreadyDeferred (oid : ObjectId) : Bool :=
-    g.continuations.any fun f =>
-      f.pendingReplacement.any (·.containsDeferredPlayFromExile oid) ||
-        f.outerPendingReplacements.any (·.containsDeferredPlayFromExile oid)
-  let (gOut, deferredIds) :=
-    expiredOids.foldl (fun (acc, deferred) oid =>
-      let hadPlayable :=
-        (pre.findObject? oid).any fun o =>
-          o.zone == .exile &&
-            (!(pre.activePlayPermissions o).isEmpty ||
-              pre.livingPlayers.any (fun pl => pre.mayCastExiledBySource pl.id o))
-      match acc.findObject? oid with
-      | some o =>
-        if o.zone == .exile && hadPlayable &&
-            !hasPlayFromExileLoggedInSlice acc oid (acc.name o) checkStartIdx acc.events.size then
-          if (acc.activePlayPermissions o).isEmpty &&
-              !acc.livingPlayers.any (fun pl => acc.mayCastExiledBySource pl.id o) then
-            (acc.logMsg s!"{acc.name o} can no longer be played from exile", deferred)
-          else if paused && !alreadyDeferred oid then
-            (acc, if deferred.contains oid then deferred else deferred.push oid)
-          else (acc, deferred)
-        else (acc, deferred)
-      | none => (acc, deferred)) (g, #[])
-  if deferredIds.isEmpty then gOut
-  else
-    let deferCont : PendingReplacement :=
-      .finishPostStep (.logExpiredPlayFromExile deferredIds checkStartIdx)
-    let targetUpdate? : Option (Nat × Option Nat × PendingReplacement) := Id.run do
-      let nFrames := gOut.continuations.size
-      if nFrames == 0 then return none
-      let mut lastNonBoundary? : Option (Nat × Option Nat × Nat) := none
-      let mut firstSlot? : Option (Nat × Option Nat × PendingReplacement) := none
-      let mut fallbackFrame? : Option Nat := none
-      let mut stopped := false
-      let mut sawFramePriority := false
-      for step in [0:nFrames] do
-        if stopped || sawFramePriority then
-          break
-        let fi := nFrames - 1 - step
-        let fr := gOut.continuations[fi]!
-        if step > 0 && fr.afterRandom != .none then
-          stopped := true
-          break
-        let interpActive : Bool :=
-          fr.interpWait?.isSome &&
-            !(gOut.proposedSpell.isNone && (fr.pendingMayCastFromExile.isSome || fr.pendingFreeCopies.isSome))
-        let hasMidBarrier : Bool := fr.afterRandom != .none || interpActive
-        let outers := fr.outerPendingReplacements
-        let mut nextOuter := outers.size
-        let popFuel := outers.size + 2
-        if let some pr := fr.pendingReplacement then
-          if firstSlot?.isNone then
-            firstSlot? := some (fi, none, pr)
-          let (no', lnb', st', hitPrio') :=
-            walkPfeSlot fi outers none pr nextOuter lastNonBoundary? popFuel
-          nextOuter := no'
-          lastNonBoundary? := lnb'
-          stopped := st'
-          sawFramePriority := sawFramePriority || hitPrio'
-        if !stopped && hasMidBarrier then
-          if fallbackFrame?.isNone then
-            fallbackFrame? := some fi
-          stopped := true
-        while !stopped && nextOuter > 0 do
-          let oi := nextOuter - 1
-          nextOuter := oi
-          match outers[oi]? with
-          | some opr =>
-            if firstSlot?.isNone then
-              firstSlot? := some (fi, some oi, opr)
-            let (no', lnb', st', hitPrio') :=
-              walkPfeSlot fi outers (some oi) opr nextOuter lastNonBoundary? popFuel
-            nextOuter := no'
-            lastNonBoundary? := lnb'
-            stopped := st'
-            sawFramePriority := sawFramePriority || hitPrio'
-          | none => pure ()
-        let frameStopsDescent : Bool :=
-          fr.resolutionFinish.isSome ||
-            fr.pendingMayCastFromExile.isSome ||
-            fr.pendingFreeCopies.isSome ||
-            fr.afterRandom != .none ||
-            fr.interpWait?.isSome
-        if !stopped && frameStopsDescent then
-          if fallbackFrame?.isNone then
-            fallbackFrame? := some fi
-          stopped := true
-      match lastNonBoundary? with
-      | some (tFi, tOi?, leafIdx) =>
-        let fr := gOut.continuations[tFi]!
-        let origPr? : Option PendingReplacement :=
-          match tOi? with
-          | none => fr.pendingReplacement
-          | some oi => fr.outerPendingReplacements[oi]?
-        match origPr? with
-        | some origPr => return some (tFi, tOi?, insertPfeAfterLeafIdx origPr deferCont leafIdx)
-        | none => return none
-      | none =>
-        match firstSlot? with
-        | some (tFi, tOi?, firstPr) =>
-          return some (tFi, tOi?, .seq deferCont firstPr)
-        | none =>
-          match fallbackFrame? with
-          | some tFi => return some (tFi, none, deferCont)
-          | none => return none
-    match targetUpdate? with
-    | none =>
-      gOut.chainPendingReplacement deferCont
-    | some (targetFi, targetOi?, newPr) =>
-      let nFrames := gOut.continuations.size
-      if targetFi == nFrames - 1 then
-        match targetOi? with
-        | none =>
-          gOut.change (.pendingReplacement (some newPr))
-        | some idx =>
-          let outers := gOut.outerPendingReplacements
-          let cs : Array EngineChange := Id.run do
-            let popCount := outers.size - idx
-            let mut cs : Array EngineChange := #[]
-            for _ in [0:popCount] do
-              cs := cs.push .popOuterPendingReplacement
-            cs := cs.push (.pushOuterPendingReplacement newPr)
-            for k in [idx + 1 : outers.size] do
-              cs := cs.push (.pushOuterPendingReplacement outers[k]!)
-            return cs
-          gOut.changes cs
-      else
-        let origFrame := gOut.continuations[targetFi]!
-        let updatedFrame : ContinuationFrame :=
-          match targetOi? with
-          | none => { origFrame with pendingReplacement := some newPr }
-          | some idx =>
-            { origFrame with
-              outerPendingReplacements := origFrame.outerPendingReplacements.set! idx newPr }
-        let cs : Array EngineChange := Id.run do
-          let popCount := nFrames - targetFi
-          let mut cs : Array EngineChange := #[]
-          for _ in [0:popCount] do
-            cs := cs.push .popContinuationFrame
-          cs := cs.push (.pushContinuationFrame updatedFrame)
-          for k in [targetFi + 1 : nFrames] do
-            cs := cs.push (.pushContinuationFrame gOut.continuations[k]!)
-          return cs
-        gOut.changes cs
-
-/-- Like `emitExpiredPlayFromExileLogs`, but constructs the pre-transition `Game`
-lazily via `mkPre ()` only when `g.events[fromEventIdx..]` actually contains an
-eligible `.playFromExile` continuous-effect expiration event. -/
-def emitExpiredPlayFromExileLogsLazy (mkPre : Unit → Game) (g : Game) (fromEventIdx : Nat) : Game :=
-  if !g.hasExpiredPlayFromExileEventSince fromEventIdx then g
-  else emitExpiredPlayFromExileLogs (mkPre ()) g fromEventIdx
-
 mutual
 
 /-- Record and apply the expiration of the active continuous effect recorded
@@ -21261,8 +17342,7 @@ purely from `g.activeEffects`. -/
 partial def expireEffectById (g : Game) (eid : EffectId)
     (cause : Option EventCause := none) (reconcileControl : Bool := true)
     (preState? : Option Game := none) (suppressEmblemLog : Bool := false)
-    (suppressReturnLog : Bool := false) (skipLogIds : Array ObjectId := #[])
-    (deferPlayFromExileLogs : Bool := false) : Game :=
+    (suppressReturnLog : Bool := false) (skipLogIds : Array ObjectId := #[]) : Game :=
   match g.activeEffect? eid with
   | none => g
   | some eff =>
@@ -21271,114 +17351,128 @@ partial def expireEffectById (g : Game) (eid : EffectId)
       g.resolveOptionalCause cause (defaultCause := .gameRule .continuousEffect)
     match eff with
     | .gameRule (.commandEmblem id) _ =>
-      match g.findObject? id with
-      | some old =>
-        if old.zone == .command then
-          let allEmbIds := expandTransitiveCommandEmblems g #[old.id]
-          let effSkipLogIds : Array ObjectId :=
-            if reconcileControl then
-              (coDepartingIdsFwd pre allEmbIds).foldl
-                (fun acc cid => if acc.contains cid then acc else acc.push cid) skipLogIds
-            else skipLogIds
-          let childEmbNames : Array String :=
-            (allEmbIds.filter (· != old.id)).filterMap fun cid =>
-              match g.findObject? cid with
-              | some co =>
-                if co.zone == .command then
-                  some (pre.name ((pre.findObject? cid).getD co))
-                else none
-              | none => none
-          let embName := pre.name ((pre.findObject? id).getD old)
-          let embCause := g.resolveOptionalCause cause (defaultCause := .gameRule .leavingZone)
-          let fromIdx := g.events.size
-          let snap :=
-            { (pre.snapshot ((pre.findObject? id).getD old)) with
-              id := some old.id
-              zone := old.zone }
-          let g := g.record (GameEvent.ceasedToExist g.turnNumber snap (cause := embCause))
-          let leaving := g.activeEffects.filter (fun (_, e) =>
-            effectExpiresWithLeavingObj g old.id .command allEmbIds e)
-          let allLeaving := g.activeEffects.filter (fun (_, e) =>
-            allEmbIds.any (fun embId => effectExpiresWithLeavingObj g embId .command allEmbIds e))
-          let controlSingles : Array (ObjectId × GameObject) :=
-            if suppressReturnLog then #[]
-            else
-              allLeaving.foldl (fun targets (cEid, e) =>
-                collectControlTargets pre g cEid e targets) #[]
-          let g :=
-            restoreCopiesWhere g
-              (fun acc cEid _ _ =>
-                match acc.activeEffect? cEid with
-                | some ce =>
-                  allEmbIds.any (fun embId => effectExpiresWithLeavingObj acc embId .command allEmbIds ce)
-                | none => false)
-              (cause := some embCause) (reconcileControl := false) (skipLogIds := effSkipLogIds)
-              (preState? := some pre) (deferPlayFromExileLogs := true)
-          let g := leaving.foldl (fun acc (mEid, _) =>
-            let mCause := if mEid == eid then some expCause else some embCause
-            expireEffectById acc mEid (cause := mCause) (reconcileControl := false)
-              (preState? := some pre) (suppressEmblemLog := true)
-              (suppressReturnLog := true) (skipLogIds := effSkipLogIds)
-              (deferPlayFromExileLogs := true)) g
-          let g :=
-            if (g.activeEffect? eid).isSome then
-              g.record (GameEvent.effectExpired g.turnNumber eid eff (cause := expCause))
-            else g
-          let g :=
-            if suppressEmblemLog then g
-            else
-              childEmbNames.foldl (fun acc cName => acc.logMsg s!"{cName} ends")
-                (g.logMsg s!"{embName} ends")
-          let g :=
-            if suppressReturnLog then g
-            else
-              controlSingles.foldl (fun acc (cid, o) =>
-                if effSkipLogIds.contains cid then acc
-                else
-                  match acc.findObject? cid with
-                  | none => acc
-                  | some cur =>
-                    let prevCtrl := pre.controllerOf ((pre.findObject? cid).getD o)
-                    let curCtrl := acc.controllerOf cur
-                    if curCtrl == prevCtrl then acc
-                    else
-                      let objName := acc.name cur
-                      let p := (cur.defaultController.orElse (fun _ => cur.controller)).getD cur.owner
-                      let othersRemain := !(acc.appliedControlEffectIds cur).isEmpty
-                      if othersRemain then
-                        match curCtrl with
-                        | some q =>
-                          if (acc.player q).leftTheGame then acc
-                          else acc.logMsg s!"{objName} returns to {(acc.player q).name}'s control"
-                        | none => acc
-                      else if (acc.player p).leftTheGame then acc
-                      else acc.logMsg s!"{objName} returns to {(acc.player p).name}'s control") g
-          let g :=
+      let run (g : Game) : Game :=
+        match g.findObject? id with
+        | some old =>
+          if old.zone == .command then
+            let allEmbIds := expandTransitiveCommandEmblems g #[old.id]
+            let effSkipLogIds : Array ObjectId :=
+              if reconcileControl then
+                (coDepartingIdsFwd pre allEmbIds).foldl
+                  (fun acc cid => if acc.contains cid then acc else acc.push cid) skipLogIds
+              else skipLogIds
+            let childEmbNames : Array String :=
+              (allEmbIds.filter (· != old.id)).filterMap fun cid =>
+                match g.findObject? cid with
+                | some co =>
+                  if co.zone == .command then
+                    some (pre.name ((pre.findObject? cid).getD co))
+                  else none
+                | none => none
+            let embName := pre.name ((pre.findObject? id).getD old)
+            let embCause := g.resolveOptionalCause cause (defaultCause := .gameRule .leavingZone)
+            let snap :=
+              { (pre.snapshot ((pre.findObject? id).getD old)) with
+                id := some old.id
+                zone := old.zone }
+            let g := g.record (GameEvent.ceasedToExist g.turnNumber snap (cause := embCause))
+            let leaving := g.activeEffects.filter (fun (_, e) =>
+              effectExpiresWithLeavingObj g old.id .command allEmbIds e)
+            let allLeaving := g.activeEffects.filter (fun (_, e) =>
+              allEmbIds.any (fun embId => effectExpiresWithLeavingObj g embId .command allEmbIds e))
+            let controlSingles : Array (ObjectId × GameObject) :=
+              if suppressReturnLog then #[]
+              else
+                allLeaving.foldl (fun targets (cEid, e) =>
+                  collectControlTargets pre g cEid e targets) #[]
+            let g :=
+              restoreCopiesWhere g
+                (fun acc cEid _ _ =>
+                  match acc.activeEffect? cEid with
+                  | some ce =>
+                    allEmbIds.any (fun embId => effectExpiresWithLeavingObj acc embId .command allEmbIds ce)
+                  | none => false)
+                (cause := some embCause) (reconcileControl := false) (skipLogIds := effSkipLogIds)
+                (preState? := some pre)
+            let g := leaving.foldl (fun acc (mEid, _) =>
+              let mCause := if mEid == eid then some expCause else some embCause
+              expireEffectById acc mEid (cause := mCause) (reconcileControl := false)
+                (preState? := some pre) (suppressEmblemLog := true)
+                (suppressReturnLog := true) (skipLogIds := effSkipLogIds)) g
+            let g :=
+              if (g.activeEffect? eid).isSome then
+                g.record (GameEvent.effectExpired g.turnNumber eid eff (cause := expCause))
+              else g
+            let g :=
+              if suppressEmblemLog then g
+              else
+                childEmbNames.foldl (fun acc cName => acc.logMsg s!"{cName} ends")
+                  (g.logMsg s!"{embName} ends")
+            let g :=
+              if suppressReturnLog then g
+              else
+                controlSingles.foldl (fun acc (cid, o) =>
+                  if effSkipLogIds.contains cid then acc
+                  else
+                    match acc.findObject? cid with
+                    | none => acc
+                    | some cur =>
+                      let prevCtrl := pre.controllerOf ((pre.findObject? cid).getD o)
+                      let curCtrl := acc.controllerOf cur
+                      if curCtrl == prevCtrl then acc
+                      else
+                        let objName := acc.name cur
+                        let p := (cur.defaultController.orElse (fun _ => cur.controller)).getD cur.owner
+                        let othersRemain := !(acc.appliedControlEffectIds cur).isEmpty
+                        if othersRemain then
+                          match curCtrl with
+                          | some q =>
+                            if (acc.player q).leftTheGame then acc
+                            else acc.logMsg s!"{objName} returns to {(acc.player q).name}'s control"
+                          | none => acc
+                        else if (acc.player p).leftTheGame then acc
+                        else acc.logMsg s!"{objName} returns to {(acc.player p).name}'s control") g
             if reconcileControl then
               reconcileControlAfterTransitionFwd pre g (cause := some embCause)
-                (deferPlayFromExileLogs := true) (fromEventIdx? := some fromIdx)
             else g
-          if deferPlayFromExileLogs then g else emitExpiredPlayFromExileLogs pre g fromIdx
-        else
+          else
+            g.record (GameEvent.effectExpired g.turnNumber eid eff (cause := expCause))
+        | none =>
           g.record (GameEvent.effectExpired g.turnNumber eid eff (cause := expCause))
-      | none =>
-        g.record (GameEvent.effectExpired g.turnNumber eid eff (cause := expCause))
+      if g.currentBatch.isNone then g.withBatchCore (some expCause) run else run g
     | _ =>
-      let fromIdx := g.events.size
+      let g :=
+        match eff with
+        | .permission _ (.playFromExile oid perm) _ =>
+          if perm.fromAdventure || perm.whileExiled || g.pendingPfeCheck.contains oid then g
+          else
+            let isPlayableOn (st : Game) : Bool :=
+              match st.findObject? oid with
+              | some o =>
+                o.zone == Zone.exile &&
+                  (!(st.activePlayPermissions o).isEmpty ||
+                    st.livingPlayers.any (fun pl => st.mayCastExiledBySource pl.id o))
+              | none => false
+            let playablePreBatch : Bool :=
+              if g.currentBatch.isSome && !g.openBatchObjects.isEmpty then
+                isPlayableOn
+                  { g with
+                    objects := g.openBatchObjects
+                    players := g.openBatchPlayers
+                    activeEffects := g.openBatchEffects
+                    pending := g.openBatchPending
+                    stack := g.openBatchStack }
+              else false
+            if isPlayableOn pre || isPlayableOn g || playablePreBatch then
+              g.change (.queuePfeCheck oid)
+            else g
+        | _ => g
       let g := g.record (GameEvent.effectExpired g.turnNumber eid eff (cause := expCause))
       match eff with
-      | .layered _ (.control _) _ =>
+      | .layered _ (.control _) _ | .layered _ (.copy _) _ =>
         if reconcileControl then
           reconcileControlAfterTransitionFwd pre g (cause := some expCause)
-            (deferPlayFromExileLogs := deferPlayFromExileLogs)
         else g
-      | .layered _ (.copy _) _ =>
-        if reconcileControl then
-          reconcileControlAfterTransitionFwd pre g (cause := some expCause)
-            (deferPlayFromExileLogs := deferPlayFromExileLogs)
-        else g
-      | .permission _ (.playFromExile _ _) _ =>
-        if deferPlayFromExileLogs then g else emitExpiredPlayFromExileLogs pre g fromIdx
       | _ => g
 
 /-- End every active copy effect matching `sel`, each under its own `EffectId`,
@@ -21390,8 +17484,7 @@ partial def restoreCopiesWhere (g : Game)
     (reconcileControl : Bool := true)
     (suppressLog : Bool := false)
     (skipLogIds : Array ObjectId := #[])
-    (preState? : Option Game := none)
-    (deferPlayFromExileLogs : Bool := false) : Game :=
+    (preState? : Option Game := none) : Game :=
   let preRef := preState?.getD g
   let expEids : Array EffectId :=
     g.activeEffects.foldl (fun acc (eid, e) =>
@@ -21443,8 +17536,7 @@ partial def restoreCopiesWhere (g : Game)
     let acc :=
       expEids.foldl (fun acc2 eid =>
         expireEffectById acc2 eid (cause := cause) (reconcileControl := false)
-          (preState? := some preRef) (skipLogIds := skipLogIds)
-          (deferPlayFromExileLogs := deferPlayFromExileLogs)) g
+          (preState? := some preRef) (skipLogIds := skipLogIds)) g
     let effSkipLogIds : Array ObjectId :=
       if reconcileControl && acc.players.any (·.leftTheGame) then
         (coDepartingIdsFwd acc #[]).foldl
@@ -21462,7 +17554,6 @@ partial def restoreCopiesWhere (g : Game)
     if reconcileControl then
       let expCause := acc.resolveOptionalCause cause (defaultCause := .gameRule .continuousEffect)
       reconcileControlAfterTransitionFwd preRef acc (cause := some expCause)
-        (deferPlayFromExileLogs := deferPlayFromExileLogs)
     else acc
 
 end
@@ -21481,19 +17572,20 @@ def expireEffect (g : Game) (eff : ContinuousEffect)
 def expireMatching (g : Game) (pred : ContinuousEffect → Bool)
     (cause : Option EventCause := none) (reconcileControl : Bool := true)
     (preState? : Option Game := none) (suppressEmblemLog : Bool := false)
-    (suppressReturnLog : Bool := false) (skipLogIds : Array ObjectId := #[])
-    (deferPlayFromExileLogs : Bool := false) : Game :=
+    (suppressReturnLog : Bool := false) (skipLogIds : Array ObjectId := #[]) : Game :=
   let pre := preState?.getD g
-  let fromIdx := g.events.size
   let matching := g.activeEffects.filter (fun (_, e) => pred e)
-  let gAfter :=
-    matching.foldl (fun acc (eid, _) =>
-      acc.expireEffectById eid (cause := cause) (reconcileControl := reconcileControl)
-        (preState? := some pre) (suppressEmblemLog := suppressEmblemLog)
-        (suppressReturnLog := suppressReturnLog) (skipLogIds := skipLogIds)
-        (deferPlayFromExileLogs := true)) g
-  if deferPlayFromExileLogs then gAfter
-  else emitExpiredPlayFromExileLogs pre gAfter fromIdx
+  if matching.isEmpty then g
+  else
+    let run (g0 : Game) : Game :=
+      matching.foldl (fun acc (eid, _) =>
+        acc.expireEffectById eid (cause := cause) (reconcileControl := reconcileControl)
+          (preState? := some pre) (suppressEmblemLog := suppressEmblemLog)
+          (suppressReturnLog := suppressReturnLog) (skipLogIds := skipLogIds)) g0
+    if matching.size > 1 && g.currentBatch.isNone then
+      g.withBatchCore cause run
+    else
+      run g
 
 /-- Record and apply the expiration of every active continuous effect equal to
 `eff`, e.g. when their shared duration ends (CR 611). -/
@@ -21564,7 +17656,15 @@ def markAttacking (g : Game) (id : ObjectId) (target : Option AttackTarget := no
       let effCause :=
         g.resolveOptionalCause cause (fallbackSrc := some id)
           (defaultCause := .turnBased .declareAttackers)
-      g.record (GameEvent.becameAttacking g.turnNumber (g.snapshot o) tgt (cause := effCause))
+      let othersAttacking :=
+        g.battlefield.any fun x =>
+          x.id != o.id && x.status.attacking && g.controllerOf x == g.controllerOf o
+      let snap :=
+        { g.snapshot o with
+          attacking := true
+          attackingTarget := some tgt
+          attackingAlone := !othersAttacking }
+      g.record (GameEvent.becameAttacking g.turnNumber snap tgt (cause := effCause))
   | none => g
 
 /-- Record `CombatEvent.blockersDeclared` for `id` blocking `attackers` (CR 509.1g). -/
@@ -21583,7 +17683,8 @@ def markBlocked (g : Game) (id : ObjectId) (blockers : Array ObjectId := #[])
     (cause : Option EventCause := some (.turnBased .declareBlockers)) : Game :=
   match g.findObject? id with
   | some o =>
-    g.record (GameEvent.becameBlocked g.turnNumber (g.snapshot o) blockers (cause := cause))
+    let snap := { g.snapshot o with blocked := true }
+    g.record (GameEvent.becameBlocked g.turnNumber snap blockers (cause := cause))
   | none => g
 
 /-- Expire every until-end-of-turn continuous effect on `o`, each under its
@@ -21599,13 +17700,11 @@ def expireEffectsOnLeavingObject (g : Game) (o : GameObject)
     (reconcileControl : Bool := true)
     (preState? : Option Game := none) (suppressEmblemLog : Bool := false)
     (suppressReturnLog : Bool := false) (skipLogIds : Array ObjectId := #[])
-    (coLeavingIds : Array ObjectId := #[])
-    (deferPlayFromExileLogs : Bool := false) : Game :=
+    (coLeavingIds : Array ObjectId := #[]) : Game :=
   g.expireMatching (fun e => g.effectExpiresWithLeavingObj o.id o.zone coLeavingIds e)
     (cause := cause) (reconcileControl := reconcileControl)
     (preState? := preState?) (suppressEmblemLog := suppressEmblemLog)
     (suppressReturnLog := suppressReturnLog) (skipLogIds := skipLogIds)
-    (deferPlayFromExileLogs := deferPlayFromExileLogs)
 
 /-- Route `.whileInZone old.id old.zone` (and optionally `.whileSource* old.id`
 when `includeWhileSource` is true, plus transitive command emblems and
@@ -21619,120 +17718,119 @@ def expireLeavingObjectEffectsWithLogs (g : Game) (old : GameObject)
     (coLeavingIds : Array ObjectId := #[])
     (includeWhileSource : Bool := false) : Game :=
   let pre := preState?.getD g
-  let matchesWhileSrc (d : EffectDuration) : Bool :=
-    includeWhileSource && old.zone == .battlefield &&
-      match d with
-      | .whileSourceOnBattlefield src | .whileTapped src | .untilSourceLeaves src | .whileSourceHasCounter src _ =>
-        src == old.id
-      | _ => false
-  let baseLeavingIds : Array ObjectId :=
-    if coLeavingIds.isEmpty then #[old.id]
-    else if coLeavingIds.contains old.id then coLeavingIds
-    else coLeavingIds.push old.id
-  let zoneOfLeaving (lid : ObjectId) : Zone :=
-    if lid == old.id then old.zone
-    else
-      (pre.findObject? lid).map (·.zone)
-        |>.orElse (fun _ => (g.findObject? lid).map (·.zone))
-        |>.getD old.zone
-  let seedEmbIds : Array ObjectId :=
-    let initCmds := baseLeavingIds.filter (fun lid => zoneOfLeaving lid == .command)
-    g.activeEffects.foldl (fun acc (_, e) =>
-      match e with
-      | .gameRule (.commandEmblem embId) d =>
-        if !acc.contains embId &&
-            (matchesWhileSrc d ||
-              baseLeavingIds.any (fun lid =>
-                g.effectExpiresWithLeavingObj lid (zoneOfLeaving lid) baseLeavingIds e)) then
-          acc.push embId
-        else acc
-      | _ => acc) initCmds
-  let embIds := g.expandTransitiveCommandEmblems seedEmbIds
-  let liveEmbIds : Array ObjectId :=
-    embIds.filter (fun embId => embId != old.id && (g.findObject? embId).any (·.zone == .command))
-  let leavingIds : Array ObjectId :=
-    embIds.foldl (fun acc id => if acc.contains id then acc else acc.push id) baseLeavingIds
-  let expiresForOld (acc : Game) (ce : ContinuousEffect) : Bool :=
-    matchesWhileSrc ce.duration ||
-      baseLeavingIds.any (fun lid => acc.effectExpiresWithLeavingObj lid (zoneOfLeaving lid) leavingIds ce) ||
-      embIds.any (fun eid => acc.effectExpiresWithLeavingObj eid .command leavingIds ce)
-  let controlTargets : Array (ObjectId × GameObject) :=
-    if suppressReturnLog then #[]
-    else
-      g.activeEffects.foldl (fun targets (eid, e) =>
-        if !expiresForOld g e then targets
-        else collectControlTargets pre g eid e targets (excludeId? := some old.id)) #[]
-  let bfsCommandEmblems : Array (EffectId × ObjectId) :=
-    liveEmbIds.foldl (fun acc embId =>
-      g.activeEffects.foldl (fun a (eid, s) =>
-        match s with
-        | .gameRule (.commandEmblem eidEmb) _ =>
-          if eidEmb == embId && !a.any (·.1 == eid) then a.push (eid, embId) else a
-        | _ => a) acc) #[]
-  let directWhileSrcEmblems : Array (EffectId × ObjectId) :=
-    if !includeWhileSource || old.zone != .battlefield then #[]
-    else
-      g.activeEffects.foldl (fun acc (eid, s) =>
-        match s with
-        | .gameRule (.commandEmblem embId) d =>
-          if matchesWhileSrc d && !liveEmbIds.contains embId && !acc.any (·.1 == eid) then
-            acc.push (eid, embId)
-          else acc
-        | _ => acc) #[]
-  let g :=
-    g.restoreCopiesWhere
-      (fun acc cEid _ _ =>
-        match acc.activeEffect? cEid with
-        | some ce => expiresForOld acc ce
-        | none => false)
-      (cause := cause) (reconcileControl := false)
-      (skipLogIds := skipLogIds) (preState? := some pre)
-      (deferPlayFromExileLogs := true)
-  let g :=
-    (bfsCommandEmblems ++ directWhileSrcEmblems).foldl (fun acc (eid, _) =>
-      acc.expireEffectById eid (cause := cause) (reconcileControl := false)
-        (preState? := some pre) (suppressEmblemLog := suppressEmblemLog)
-        (suppressReturnLog := true) (skipLogIds := skipLogIds)
-        (deferPlayFromExileLogs := true)) g
-  let g := g.expireEffectsOnLeavingObject old (cause := cause) (reconcileControl := false)
-    (preState? := some pre) (suppressEmblemLog := suppressEmblemLog)
-    (suppressReturnLog := true) (skipLogIds := skipLogIds)
-    (coLeavingIds := leavingIds) (deferPlayFromExileLogs := true)
-  let g :=
-    if includeWhileSource && old.zone == .battlefield then
-      g.expireMatching (fun s => matchesWhileSrc s.duration)
-        (cause := cause) (reconcileControl := false)
-        (preState? := some pre) (suppressEmblemLog := suppressEmblemLog)
-        (suppressReturnLog := true) (skipLogIds := skipLogIds)
-        (deferPlayFromExileLogs := true)
-    else g
-  if suppressReturnLog then g
-  else
-    controlTargets.foldl (fun acc (tid, o) =>
-      if skipLogIds.contains tid then acc
+  let run (g : Game) : Game :=
+    let matchesWhileSrc (d : EffectDuration) : Bool :=
+      includeWhileSource && old.zone == .battlefield &&
+        match d with
+        | .whileSourceOnBattlefield src | .whileTapped src | .untilSourceLeaves src | .whileSourceHasCounter src _ =>
+          src == old.id
+        | _ => false
+    let baseLeavingIds : Array ObjectId :=
+      if coLeavingIds.isEmpty then #[old.id]
+      else if coLeavingIds.contains old.id then coLeavingIds
+      else coLeavingIds.push old.id
+    let zoneOfLeaving (lid : ObjectId) : Zone :=
+      if lid == old.id then old.zone
       else
-        match acc.findObject? tid with
-        | none => acc
-        | some cur =>
-          if !cur.isBattlefieldObject then acc
-          else
-            let prevCtrl := pre.controllerOf ((pre.findObject? tid).getD o)
-            let curCtrl := acc.controllerOf cur
-            if curCtrl == prevCtrl then acc
+        (pre.findObject? lid).map (·.zone)
+          |>.orElse (fun _ => (g.findObject? lid).map (·.zone))
+          |>.getD old.zone
+    let seedEmbIds : Array ObjectId :=
+      let initCmds := baseLeavingIds.filter (fun lid => zoneOfLeaving lid == .command)
+      g.activeEffects.foldl (fun acc (_, e) =>
+        match e with
+        | .gameRule (.commandEmblem embId) d =>
+          if !acc.contains embId &&
+              (matchesWhileSrc d ||
+                baseLeavingIds.any (fun lid =>
+                  g.effectExpiresWithLeavingObj lid (zoneOfLeaving lid) baseLeavingIds e)) then
+            acc.push embId
+          else acc
+        | _ => acc) initCmds
+    let embIds := g.expandTransitiveCommandEmblems seedEmbIds
+    let liveEmbIds : Array ObjectId :=
+      embIds.filter (fun embId => embId != old.id && (g.findObject? embId).any (·.zone == .command))
+    let leavingIds : Array ObjectId :=
+      embIds.foldl (fun acc id => if acc.contains id then acc else acc.push id) baseLeavingIds
+    let expiresForOld (acc : Game) (ce : ContinuousEffect) : Bool :=
+      matchesWhileSrc ce.duration ||
+        baseLeavingIds.any (fun lid => acc.effectExpiresWithLeavingObj lid (zoneOfLeaving lid) leavingIds ce) ||
+        embIds.any (fun eid => acc.effectExpiresWithLeavingObj eid .command leavingIds ce)
+    let controlTargets : Array (ObjectId × GameObject) :=
+      if suppressReturnLog then #[]
+      else
+        g.activeEffects.foldl (fun targets (eid, e) =>
+          if !expiresForOld g e then targets
+          else collectControlTargets pre g eid e targets (excludeId? := some old.id)) #[]
+    let bfsCommandEmblems : Array (EffectId × ObjectId) :=
+      liveEmbIds.foldl (fun acc embId =>
+        g.activeEffects.foldl (fun a (eid, s) =>
+          match s with
+          | .gameRule (.commandEmblem eidEmb) _ =>
+            if eidEmb == embId && !a.any (·.1 == eid) then a.push (eid, embId) else a
+          | _ => a) acc) #[]
+    let directWhileSrcEmblems : Array (EffectId × ObjectId) :=
+      if !includeWhileSource || old.zone != .battlefield then #[]
+      else
+        g.activeEffects.foldl (fun acc (eid, s) =>
+          match s with
+          | .gameRule (.commandEmblem embId) d =>
+            if matchesWhileSrc d && !liveEmbIds.contains embId && !acc.any (·.1 == eid) then
+              acc.push (eid, embId)
+            else acc
+          | _ => acc) #[]
+    let g :=
+      g.restoreCopiesWhere
+        (fun acc cEid _ _ =>
+          match acc.activeEffect? cEid with
+          | some ce => expiresForOld acc ce
+          | none => false)
+        (cause := cause) (reconcileControl := false)
+        (skipLogIds := skipLogIds) (preState? := some pre)
+    let g :=
+      (bfsCommandEmblems ++ directWhileSrcEmblems).foldl (fun acc (eid, _) =>
+        acc.expireEffectById eid (cause := cause) (reconcileControl := false)
+          (preState? := some pre) (suppressEmblemLog := suppressEmblemLog)
+          (suppressReturnLog := true) (skipLogIds := skipLogIds)) g
+    let g := g.expireEffectsOnLeavingObject old (cause := cause) (reconcileControl := false)
+      (preState? := some pre) (suppressEmblemLog := suppressEmblemLog)
+      (suppressReturnLog := true) (skipLogIds := skipLogIds)
+      (coLeavingIds := leavingIds)
+    let g :=
+      if includeWhileSource && old.zone == .battlefield then
+        g.expireMatching (fun s => matchesWhileSrc s.duration)
+          (cause := cause) (reconcileControl := false)
+          (preState? := some pre) (suppressEmblemLog := suppressEmblemLog)
+          (suppressReturnLog := true) (skipLogIds := skipLogIds)
+      else g
+    if suppressReturnLog then g
+    else
+      controlTargets.foldl (fun acc (tid, o) =>
+        if skipLogIds.contains tid then acc
+        else
+          match acc.findObject? tid with
+          | none => acc
+          | some cur =>
+            if !cur.isBattlefieldObject then acc
             else
-              let objName := acc.name cur
-              let p := (cur.defaultController.orElse (fun _ => cur.controller)).getD cur.owner
-              let othersRemain := !(acc.appliedControlEffectIds cur).isEmpty
-              if othersRemain then
-                match curCtrl with
-                | some q =>
-                  if (acc.player q).leftTheGame then acc
-                  else acc.logMsg s!"{objName} returns to {(acc.player q).name}'s control"
-                | none => acc
-              else if (acc.player p).leftTheGame then
-                acc
+              let prevCtrl := pre.controllerOf ((pre.findObject? tid).getD o)
+              let curCtrl := acc.controllerOf cur
+              if curCtrl == prevCtrl then acc
               else
-                acc.logMsg s!"{objName} returns to {(acc.player p).name}'s control") g
+                let objName := acc.name cur
+                let p := (cur.defaultController.orElse (fun _ => cur.controller)).getD cur.owner
+                let othersRemain := !(acc.appliedControlEffectIds cur).isEmpty
+                if othersRemain then
+                  match curCtrl with
+                  | some q =>
+                    if (acc.player q).leftTheGame then acc
+                    else acc.logMsg s!"{objName} returns to {(acc.player q).name}'s control"
+                  | none => acc
+                else if (acc.player p).leftTheGame then
+                  acc
+                else
+                  acc.logMsg s!"{objName} returns to {(acc.player p).name}'s control") g
+  if g.currentBatch.isNone then g.withBatchCore cause run else run g
 
 /-- Record that combat damage was dealt to `p`. -/
 def noteCombatDamageTo (g : Game) (p : PlayerId) (source : EventObject)
@@ -21747,8 +17845,7 @@ def noteCombatDamageTo (g : Game) (p : PlayerId) (source : EventObject)
 team has left/lost — when `departed` is true under CR 800.4m / 805.2). -/
 def restoreCopiesUntilNextTurn (g : Game) (p : PlayerId) (departed : Bool := false)
     (reconcileControl : Bool := true)
-    (skipLogIds : Array ObjectId := #[])
-    (deferPlayFromExileLogs : Bool := false) : Game :=
+    (skipLogIds : Array ObjectId := #[]) : Game :=
   g.restoreCopiesWhere (fun acc _ _ d =>
     let deadTeamTeammate (q : PlayerId) : Bool :=
       departed && !(acc.teamMembers p).any acc.stillInGame && acc.areTeammates q p
@@ -21761,7 +17858,6 @@ def restoreCopiesUntilNextTurn (g : Game) (p : PlayerId) (departed : Bool := fal
     (cause := some (.turnBased .expireAtStepBegin))
     (reconcileControl := reconcileControl)
     (skipLogIds := skipLogIds)
-    (deferPlayFromExileLogs := deferPlayFromExileLogs)
 
 /-- Restore copy effects that last until `srcId` leaves the battlefield. -/
 def restoreCopiesUntilSourceLeaves (g : Game) (srcId : ObjectId)
@@ -21786,8 +17882,7 @@ def restoreControlUntilSourceLeaves (g : Game) (srcId : ObjectId)
     (suppressReturnLog : Bool := false)
     (skipLogIds : Array ObjectId := #[])
     (extraSingleTargets : Array (ObjectId × GameObject) := #[])
-    (forceReconcile : Bool := false)
-    (deferPlayFromExileLogs : Bool := false) : Game :=
+    (forceReconcile : Bool := false) : Game :=
   let preRef := preState?.getD g
   let (matchingEids, controlTargets) :=
     g.activeEffects.foldl (fun (eids, targets) (eid, e) =>
@@ -21845,7 +17940,6 @@ def restoreControlUntilSourceLeaves (g : Game) (srcId : ObjectId)
                     acc.logMsg s!"{objName} returns to {(acc.player p).name}'s control") g
     if reconcileControl then
       reconcileControlAfterTransitionFwd preRef g (cause := some resolvedCause)
-        (deferPlayFromExileLogs := deferPlayFromExileLogs)
     else g
 
 /-- Expire continuous effects whose duration is `.whileTapped srcId` (when `srcId` untaps, CR 611.2b). -/
@@ -21867,97 +17961,92 @@ def expireWhileSourceEffects (g : Game) (srcId : ObjectId)
     (reconcileControl : Bool := true)
     (suppressReturnLog : Bool := false)
     (skipLogIds : Array ObjectId := #[])
-    (suppressEmblemLog : Bool := false)
-    (deferPlayFromExileLogs : Bool := false) : Game :=
+    (suppressEmblemLog : Bool := false) : Game :=
   let preRef := preState?.getD g
-  let fromIdx := g.events.size
-  let effSkipLogIds : Array ObjectId :=
-    (coDepartingIdsFwd g #[srcId]).foldl
-      (fun acc cid => if acc.contains cid then acc else acc.push cid) skipLogIds
-  let matchesSrcDuration (d : EffectDuration) : Bool :=
-    match d with
-    | .whileSourceOnBattlefield src | .whileTapped src | .untilSourceLeaves src | .whileSourceHasCounter src _ =>
-      src == srcId
-    | _ => false
-  let seedEmbIds : Array ObjectId :=
-    g.activeEffects.foldl (fun acc (_, s) =>
-      match s with
-      | .gameRule (.commandEmblem embId) d =>
-        if matchesSrcDuration d && !acc.contains embId then acc.push embId else acc
-      | _ => acc) #[]
-  let allEmbCands := g.expandTransitiveCommandEmblems seedEmbIds
-  let emblemIds : Array ObjectId :=
-    allEmbCands.filter (fun embId => (g.findObject? embId).any (·.zone == .command))
-  let bfsCommandEmblems : Array (EffectId × ObjectId) :=
-    emblemIds.foldl (fun acc embId =>
-      g.activeEffects.foldl (fun a (eid, s) =>
-        match s with
-        | .gameRule (.commandEmblem eidEmb) _ =>
-          if eidEmb == embId && !a.any (·.1 == eid) then a.push (eid, embId) else a
-        | _ => a) acc) #[]
-  let directCommandEmblems : Array (EffectId × ObjectId) :=
-    g.activeEffects.foldl (fun acc (eid, s) =>
-      match s with
-      | .gameRule (.commandEmblem embId) d =>
-        if matchesSrcDuration d && !emblemIds.contains embId && !acc.any (·.1 == eid) then
-          acc.push (eid, embId)
-        else acc
-      | _ => acc) #[]
-  let commandEmblemEntries : Array (EffectId × ObjectId) := bfsCommandEmblems ++ directCommandEmblems
-  let expiresWithEmblem (embId : ObjectId) (e : ContinuousEffect) : Bool :=
-    g.effectExpiresWithLeavingObj embId .command emblemIds e
-  let (hadEmbControl, embControlTargets) :=
-    if emblemIds.isEmpty then (false, #[])
-    else
-      g.activeEffects.foldl (fun (hadC, targets) (eid, e) =>
-        if !emblemIds.any (expiresWithEmblem · e) then (hadC, targets)
-        else
-          match e with
-          | .layered _ (.control _) _ =>
-            let targets' :=
-              if suppressReturnLog then targets
-              else collectControlTargets preRef g eid e targets
-            (true, targets')
-          | _ => (hadC, targets)) (false, #[])
-  let hadDirectControl : Bool :=
-    g.activeEffects.any fun (_, e) =>
-      match e with
-      | .layered _ (.control _) d => matchesSrcDuration d
+  let run (g : Game) : Game :=
+    let effSkipLogIds : Array ObjectId :=
+      (coDepartingIdsFwd g #[srcId]).foldl
+        (fun acc cid => if acc.contains cid then acc else acc.push cid) skipLogIds
+    let matchesSrcDuration (d : EffectDuration) : Bool :=
+      match d with
+      | .whileSourceOnBattlefield src | .whileTapped src | .untilSourceLeaves src | .whileSourceHasCounter src _ =>
+        src == srcId
       | _ => false
-  let preCopyEvents := g.events.size
-  let g :=
-    g.restoreCopiesWhere
-      (fun acc eid _ d =>
-        matchesSrcDuration d ||
-          (!emblemIds.isEmpty &&
-            match acc.activeEffect? eid with
-            | some e => emblemIds.any (acc.effectExpiresWithLeavingObj · .command emblemIds e)
-            | none => false))
-      (cause := cause) (reconcileControl := false) (suppressLog := false)
-      (skipLogIds := effSkipLogIds) (preState? := some preRef)
-      (deferPlayFromExileLogs := true)
-  let expiredAnyCopy := g.events.size > preCopyEvents
-  let g :=
-    commandEmblemEntries.foldl (fun acc (eid, _) =>
-      acc.expireEffectById eid (cause := cause) (reconcileControl := false)
-        (preState? := some preRef) (suppressEmblemLog := suppressEmblemLog)
-        (suppressReturnLog := true) (skipLogIds := effSkipLogIds)
-        (deferPlayFromExileLogs := true)) g
-  let g := g.restoreControlUntilSourceLeaves srcId (cause := cause) (preState? := some preRef)
-    (reconcileControl := false) (suppressReturnLog := suppressReturnLog)
-    (skipLogIds := effSkipLogIds) (extraSingleTargets := embControlTargets)
-    (forceReconcile := hadEmbControl)
-  let g := g.expireMatching (fun s => matchesSrcDuration s.duration)
-    (cause := cause) (preState? := some preRef) (reconcileControl := false)
-    (suppressEmblemLog := suppressEmblemLog) (deferPlayFromExileLogs := true)
-  let g :=
+    let seedEmbIds : Array ObjectId :=
+      g.activeEffects.foldl (fun acc (_, s) =>
+        match s with
+        | .gameRule (.commandEmblem embId) d =>
+          if matchesSrcDuration d && !acc.contains embId then acc.push embId else acc
+        | _ => acc) #[]
+    let allEmbCands := g.expandTransitiveCommandEmblems seedEmbIds
+    let emblemIds : Array ObjectId :=
+      allEmbCands.filter (fun embId => (g.findObject? embId).any (·.zone == .command))
+    let bfsCommandEmblems : Array (EffectId × ObjectId) :=
+      emblemIds.foldl (fun acc embId =>
+        g.activeEffects.foldl (fun a (eid, s) =>
+          match s with
+          | .gameRule (.commandEmblem eidEmb) _ =>
+            if eidEmb == embId && !a.any (·.1 == eid) then a.push (eid, embId) else a
+          | _ => a) acc) #[]
+    let directCommandEmblems : Array (EffectId × ObjectId) :=
+      g.activeEffects.foldl (fun acc (eid, s) =>
+        match s with
+        | .gameRule (.commandEmblem embId) d =>
+          if matchesSrcDuration d && !emblemIds.contains embId && !acc.any (·.1 == eid) then
+            acc.push (eid, embId)
+          else acc
+        | _ => acc) #[]
+    let commandEmblemEntries : Array (EffectId × ObjectId) := bfsCommandEmblems ++ directCommandEmblems
+    let expiresWithEmblem (embId : ObjectId) (e : ContinuousEffect) : Bool :=
+      g.effectExpiresWithLeavingObj embId .command emblemIds e
+    let (hadEmbControl, embControlTargets) :=
+      if emblemIds.isEmpty then (false, #[])
+      else
+        g.activeEffects.foldl (fun (hadC, targets) (eid, e) =>
+          if !emblemIds.any (expiresWithEmblem · e) then (hadC, targets)
+          else
+            match e with
+            | .layered _ (.control _) _ =>
+              let targets' :=
+                if suppressReturnLog then targets
+                else collectControlTargets preRef g eid e targets
+              (true, targets')
+            | _ => (hadC, targets)) (false, #[])
+    let hadDirectControl : Bool :=
+      g.activeEffects.any fun (_, e) =>
+        match e with
+        | .layered _ (.control _) d => matchesSrcDuration d
+        | _ => false
+    let preCopyEvents := g.events.size
+    let g :=
+      g.restoreCopiesWhere
+        (fun acc eid _ d =>
+          matchesSrcDuration d ||
+            (!emblemIds.isEmpty &&
+              match acc.activeEffect? eid with
+              | some e => emblemIds.any (acc.effectExpiresWithLeavingObj · .command emblemIds e)
+              | none => false))
+        (cause := cause) (reconcileControl := false) (suppressLog := false)
+        (skipLogIds := effSkipLogIds) (preState? := some preRef)
+    let expiredAnyCopy := g.events.size > preCopyEvents
+    let g :=
+      commandEmblemEntries.foldl (fun acc (eid, _) =>
+        acc.expireEffectById eid (cause := cause) (reconcileControl := false)
+          (preState? := some preRef) (suppressEmblemLog := suppressEmblemLog)
+          (suppressReturnLog := true) (skipLogIds := effSkipLogIds)) g
+    let g := g.restoreControlUntilSourceLeaves srcId (cause := cause) (preState? := some preRef)
+      (reconcileControl := false) (suppressReturnLog := suppressReturnLog)
+      (skipLogIds := effSkipLogIds) (extraSingleTargets := embControlTargets)
+      (forceReconcile := hadEmbControl)
+    let g := g.expireMatching (fun s => matchesSrcDuration s.duration)
+      (cause := cause) (preState? := some preRef) (reconcileControl := false)
+      (suppressEmblemLog := suppressEmblemLog)
     if (!commandEmblemEntries.isEmpty || expiredAnyCopy || hadEmbControl || hadDirectControl) &&
         reconcileControl then
       let resolvedCause := g.resolveOptionalCause cause (defaultCause := .gameRule .leavingZone)
       reconcileControlAfterTransitionFwd preRef g (cause := some resolvedCause)
-        (deferPlayFromExileLogs := true) (fromEventIdx? := some fromIdx)
     else g
-  if deferPlayFromExileLogs then g else emitExpiredPlayFromExileLogs preRef g fromIdx
+  if g.currentBatch.isNone then g.withBatchCore cause run else run g
 
 /-- Last player-controlling effect wins (MSH 259). The controlled player
 remains the active player on their turn (MSH 300) and still controls their

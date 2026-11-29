@@ -697,9 +697,7 @@ section Phase46Item3EventAlignment
   let gCreatedStep0 :=
     (gCreatedStepBase.record (GameEvent.created gCreatedStepBase.turnNumber p1 noCtrlTokEo (cause := testCause))).record
       (GameEvent.life gCreatedStepBase.turnNumber p0 1 (gained := true) (cause := testCause))
-  let postStepCreateIdx := gCreatedStep0.events.size
   let gCreatedStepCeased := gCreatedStep0.ceaseToExist noCtrlTokId (cause := some testCause)
-  let histAfterStepCreate := gCreatedStepCeased.mkHistoricalGameAt postStepCreateIdx
   let gBatchedTransientTok :=
     gCreatedStepBase.withBatch (some testCause) fun g =>
       (g.record (GameEvent.created g.turnNumber p1 noCtrlTokEo (cause := testCause))).ceaseToExist
@@ -713,12 +711,11 @@ section Phase46Item3EventAlignment
     mustHold "3b_resolvedNotLiveSubject"
       (match resolvedEvIdx? with
        | some rIdx =>
-         gCastBearResolved.objectZoneAndPhasedOutAt? stackBearId (rIdx + 1) == none &&
-         ((gCastBearResolved.mkHistoricalGameAt (rIdx + 1)).findObject? stackBearId).isNone
+         gCastBearResolved.objectZoneAndPhasedOutAt? stackBearId (rIdx + 1) == none
        | none => false) &&
     mustHold "3b_stepHistoricalCreatedController"
-      ((histAfterStepCreate.findObject? noCtrlTokId).any (fun o =>
-         histAfterStepCreate.controllerOf o == some p1 && o.printed.isToken) &&
+      ((gCreatedStep0.findObject? noCtrlTokId).any (fun o =>
+         gCreatedStep0.controllerOf o == some p1 && o.printed.isToken) &&
        (gBatchedTransientTok.waitingTriggers.filter (·.pattern == .tokenYouControlEnters)).size == 1)
 
   -- 3c. Simultaneous `Phasing.phaseInControlledLoop`, newly phased-in `hadPriorCtrl` CR 800.4c exile
@@ -772,20 +769,18 @@ section Phase46Item3EventAlignment
   let gInP3ExtraPhased :=
     (gInP3Extra1.createEffect (.layered (.objects #[preLogPhId]) (.control p2) .indefinite)
       (cause := some testCause)).phaseOut (gInP3Extra1.object! preLogPhId) (cause := some testCause)
-  let gPreLogExtraP2Gone := mustApply (quiet gInP3ExtraPhased) p2 .concede
-  let gP3RegAfterPreLogExtra :=
-    (gPreLogExtraP2Gone.record (GameEvent.turnBegan (gPreLogExtraP2Gone.turnNumber + 1) p3 (extra := false))).phaseInControlled p3
+  let gPreLogExtraP2Gone := mustApply gInP3ExtraPhased p2 .concede
+  let gP3RegAfterPreLogExtra := gPreLogExtraP2Gone.startNextTurnAndBegin
 
   let gRegP1WithPh0 := addPermanent gTurnRegP1 bear p0 p0
   let preLogPhId2 := (gRegP1WithPh0.permanentsOf p0)[0]!.id
   let gRegP1Phased :=
     (gRegP1WithPh0.createEffect (.layered (.objects #[preLogPhId2]) (.control p2) .indefinite)
       (cause := some testCause)).phaseOut (gRegP1WithPh0.object! preLogPhId2) (cause := some testCause)
-  let gPreLogRegP2Gone := mustApply (quiet gRegP1Phased) p2 .concede
+  let gPreLogRegP2Gone := mustApply gRegP1Phased p2 .concede
   let gDuringP0Extra :=
-    (gPreLogRegP2Gone.record (GameEvent.turnBegan (gPreLogRegP2Gone.turnNumber + 1) p0 (extra := true))).phaseInControlled p0
-  let gP3RegAfterP0Extra :=
-    (gDuringP0Extra.record (GameEvent.turnBegan (gDuringP0Extra.turnNumber + 1) p3 (extra := false))).phaseInControlled p3
+    (gPreLogRegP2Gone.record (GameEvent.extraTurnAdded gPreLogRegP2Gone.turnNumber p0 (cause := testCause))).startNextTurnAndBegin
+  let gP3RegAfterP0Extra := gDuringP0Extra.startNextTurnAndBegin
 
   let item3cOk :=
     mustHold "3c_simPhaseIn"

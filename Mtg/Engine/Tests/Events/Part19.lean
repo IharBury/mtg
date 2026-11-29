@@ -704,18 +704,14 @@ section Phase53Item2EventAlignment
       (cause := some testCause)).createEffect
       (.permission (some p0) (.playFromExile pfeCardId { player := p0 }) .untilEndOfTurn)
       (cause := some testCause)
-  let pfeStartIdx := gPfe1.events.size
   let pfePreLogs := gPfe1.log.size
-  -- Move relic away AND expire EOT so both playFromExile effects expire; call `logExpiredPlayFromExileIds` twice:
+  -- Move relic away AND expire EOT so both playFromExile effects expire; flushing twice must not duplicate:
   let (gPfe2, _) := gPfe1.move pfeRelicId .exile none (cause := some testCause)
   let gPfe3 := gPfe2.expireEffectsByDuration (fun _ d => d == .untilEndOfTurn) (some testCause)
-  let gPfe4 := gPfe3.logExpiredPlayFromExileIds #[pfeCardId] pfeStartIdx
+  let gPfe4 := gPfe3.flushPendingPfeCheck
   let pfeLogCount :=
     (gPfe4.log.extract pfePreLogs gPfe4.log.size).filter
       (·.endsWith "can no longer be played from exile") |>.size
-  -- Also verify `PendingReplacement.containsDeferredPlayFromExile` detects queued post-step:
-  let deferredPr : PendingReplacement :=
-    .seq (.finishPostStep (.logExpiredPlayFromExile #[pfeCardId] pfeStartIdx)) (.receivePriority p0)
 
   -- 2a(ii). Outer leave-game `.playFromExile` deferral: p1 owns TWO relics each granting `.playFromExile`
   --         on the same exiled card; when p1 leaves the game, only ONE expiry log is emitted!
@@ -819,7 +815,7 @@ section Phase53Item2EventAlignment
   let gOrph4 := gOrph3.phaseInControlled p0
 
   let item2Ok :=
-    mustHold "2a_dedupPlayFromExileLog" (pfeLogCount == 1 && deferredPr.containsDeferredPlayFromExile pfeCardId) &&
+    mustHold "2a_dedupPlayFromExileLog" (pfeLogCount == 1 && gPfe4.pendingPfeCheck.isEmpty) &&
     mustHold "2a_outerLeaveGamePlayFromExileSingleLog" (lpLogCount == 1) &&
     mustHold "2a_whileInZoneEmblemControlRevertsAndCopyCollapses"
       ((gWizAfter.findObject? wizEmbId).isNone &&

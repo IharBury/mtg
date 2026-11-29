@@ -32,7 +32,10 @@ def holds (g : Game) (cond : Condition) : Game × Bool :=
   (g, EvalExpr.evalCondition g { controller := me } cond)
 
 def quiet (g : Game) : Game :=
-  { g with events := #[] }
+  { g with
+    events := #[]
+    objects := g.objects.map fun o =>
+      { o with status := { o.status with phasedOutEventIdx := none } } }
 
 /-- Active control-changing effects on `id`. -/
 def controlEffectsOn (g : Game) (id : ObjectId) : Array (EffectId × ContinuousEffect) :=

@@ -2415,7 +2415,8 @@ def answerResolutionChoice (g : Game) (p : PlayerId) (answer : ChoiceAnswer) : E
           match tgt with
           | .player pid => (g.player pid).name
           | .planeswalker pid | .battle pid => ((g.findObject? pid).map g.name).getD "that permanent"
-        let g := g.record (GameEvent.becameAttacking g.turnNumber (g.snapshot o) tgt (cause := effCause))
+        let snap := { g.snapshot o with attacking := true, attackingTarget := some tgt }
+        let g := g.record (GameEvent.becameAttacking g.turnNumber snap tgt (cause := effCause))
           |>.logMsg s!"{g.name o} is now attacking {who}"
         return nextChoice g rest
   | .mayBeginOnBattlefield ids, .accept =>

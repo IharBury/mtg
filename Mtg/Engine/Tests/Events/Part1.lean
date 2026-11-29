@@ -33,12 +33,12 @@ open Mtg.Engine.Tests
     match e.change with
     | .rules (.turn te) => some te
     | _ => none)
-  g1.extraTurns == #[opp, me] &&
+  g1.extraTurnPlayers == #[opp, me] &&
     g2.additionalCombatPhases == g0.additionalCombatPhases + 1 &&
     g3.turnNumber == g0.turnNumber + 1 &&
     g3.activePlayer == opp &&
     !g3.isFirstTurn &&
-    g3.extraTurns == #[me] &&
+    g3.extraTurnPlayers == #[me] &&
     g4.additionalCombatPhases == g0.additionalCombatPhases &&
     g5.isNight &&
     turnEvents.contains (.stepEnded .draw) &&
@@ -1361,9 +1361,9 @@ surviving player's extra turn inherits its own cause, not the skipped player's. 
       | .rules (.continuousEffect (.created _ .powerUpsForbiddenThisTurn)) => e.cause?
       | _ => none
   let gExtra2 := (gExtra1.clearEOT).startNextTurn
-  gQueued.extraTurns == #[opp, me, me] &&
+  gQueued.extraTurnPlayers == #[opp, me, me] &&
     gExtra1.activePlayer == me &&
-    gExtra1.extraTurns == #[me] &&
+    gExtra1.extraTurnPlayers == #[me] &&
     powerUpsCause? gExtra1 == some causeMe2 &&
     gExtra2.activePlayer == me &&
     gExtra2.extraTurns.isEmpty &&
@@ -2576,9 +2576,8 @@ continuity, plus `post.snapshot` in `.creatureYouControlDealtDamage` and
   let (gArr, arrId) := gHand.putOntoBattlefield handBear.id me
   let gPhOut := gArr.phaseOut (gArr.object! arrId)
   let gPhIn := gPhOut.phaseIn (gPhOut.object! arrId)
-  let arrObj := gArr.object! arrId
-  let gUntapCleared :=
-    gArr.change (.materializeObject { arrObj with status := { arrObj.status with summoningSick := false } } none)
+  let gOppTurn := gArr.startNextTurn
+  let gNextMyTurn := gOppTurn.startNextTurn
   let (gGobHand, handGob) := miniAfterDraw.allocObject ragingGoblin me (.hand me) none
   let (gGobArr, gobId) := gGobHand.putOntoBattlefield handGob.id me
   let gGobStripped :=
@@ -2589,8 +2588,10 @@ continuity, plus `post.snapshot` in `.creatureYouControlDealtDamage` and
   let phaseSickOk :=
     (gPhIn.object! arrId).status.summoningSick &&
     gPhIn.hasSummoningSickness (gPhIn.object! arrId) &&
-    !(gUntapCleared.object! arrId).status.summoningSick &&
-    gUntapCleared.hasSummoningSickness (gUntapCleared.object! arrId) &&
+    (gOppTurn.object! arrId).status.summoningSick &&
+    gOppTurn.hasSummoningSickness (gOppTurn.object! arrId) &&
+    !(gNextMyTurn.object! arrId).status.summoningSick &&
+    !gNextMyTurn.hasSummoningSickness (gNextMyTurn.object! arrId) &&
     !gGobArr.hasSummoningSickness (gGobArr.object! gobId) &&
     gGobStripped.hasSummoningSickness (gGobStripped.object! gobId) &&
     !gPrePhIn.hasSummoningSickness (gPrePhIn.object! preHero.id)

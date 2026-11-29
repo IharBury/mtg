@@ -636,9 +636,8 @@ section Phase47Item3EventAlignment
       (GameEvent.abilityActivated gNonInitMat0.turnNumber ⟨gNonInitMat0.nextObjectId + 50⟩
         (gNonInitMat0.snapshot srcArt) p0 (.nonMana none false false false (some 0) false))).change
       (.materializeObject { srcArt with zone := .exile, controller := none })
-  let histAfterNonInitMat := gNonInitMat1.mkHistoricalGameAt gNonInitMat1.events.size
 
-  -- Target `.materializeObject` counter registration in `preLogEffectsAndCounterSources`:
+  -- Counter persistence across non-initial `.materializeObject` + `objectCounterCountAt`:
   let gPreCnt0 := addPermanent (addPermanent g4 ({ name := "P47i3 CntSrc", types := #[.artifact] }) p0 p0) bear p0 p0
   let cntSrc0 := (gPreCnt0.permanentsOf p0).find? (·.name == "P47i3 CntSrc") |>.get!
   let cntBearId := (gPreCnt0.permanentsOf p0).find? (·.name == bear.name) |>.get!.id
@@ -652,7 +651,6 @@ section Phase47Item3EventAlignment
         (GameEvent.life gPreCnt1.turnNumber p0 1 (gained := false)
           (cause := .costPayment .tap p0 (some cntSrc0.id)))).change
       (.materializeObject cntSrcWithCharge)).ceaseToExist cntSrc0.id (cause := some testCause)
-  let histAtZeroPreCnt := gPreCntQuiet.mkHistoricalGameAt 0
 
   let item3aOk :=
     mustHold "3a_etbProspectiveCostScoping"
@@ -663,8 +661,9 @@ section Phase47Item3EventAlignment
     mustHold "3a_liveSubjectAndMaterialize"
       (gRbDep2.objectZoneAndPhasedOutAt? rbOldObj.id gRbDep2.events.size == none &&
        gSpellAfterRem.objectZoneAndPhasedOutAt? stackSpellObj.id gSpellAfterRem.events.size == none &&
-       histAfterNonInitMat.power (histAfterNonInitMat.object! buffBearId) == 2 &&
-       histAtZeroPreCnt.power (histAtZeroPreCnt.object! cntBearId) == 4)
+       gNonInitMat1.power (gNonInitMat1.object! buffBearId) == 2 &&
+       gPreCnt1.power (gPreCnt1.object! cntBearId) == 4 &&
+       gPreCntQuiet.objectCounterCountAt cntSrc0.id .charge 0 == 1)
 
   -- 3b. Phased-out arrival (`poIdx + 1`) & controllerless newly phased-in CR 800.4c exile,
   --     paused `phaseInControlledLoop` `startEventIdx`, and forward `phaseOutBatchStartIdx`:
@@ -690,11 +689,11 @@ section Phase47Item3EventAlignment
   let gNoCtrlReconciled :=
     Game.reconcileControlAfterTransition gNoCtrlPh0 gNoCtrlPhIn (cause := some testCause)
 
-  -- Paused `phaseInControlledLoop` (`startEventIdx` carried across `.phaseInControlledLoop #[] (some testCause) (some loopStartIdx)`):
+  -- Paused `phaseInControlledLoop` (`preCtrls` carried across `.phaseInControlledLoop #[] (some testCause) (some preCtrls)`):
   let gLoopResume0 := gNoCtrlPhIn
-  let loopStartIdx := gNoCtrlPh0.events.size
+  let loopPreCtrls := gNoCtrlPh0.capturePreControlSnapshot
   let gLoopResumed :=
-    gLoopResume0.resumePendingReplacement (.phaseInControlledLoop #[] (some testCause) (some loopStartIdx))
+    gLoopResume0.resumePendingReplacement (.phaseInControlledLoop #[] (some testCause) (some loopPreCtrls))
 
   -- Forward `phaseOutBatchStartIdx` across an unbatched `.rules` event inside a paused batch:
   let gBatchGap0 := addPermanent (addPermanent g4 bear p0 p0) hero p0 p0
@@ -728,21 +727,11 @@ section Phase47Item3EventAlignment
        | some i1, some i2 => i1 + 1 < i2 && gBatchGap1.phaseOutBatchStartIdx i2 == i1
        | _, _ => false)
 
-  -- 3c. `inferPreLogTurnIsExtra` & `departedNextTurnWouldHaveBegunSince` (`clearEOT` `.powerUpsForbiddenThisTurn`
-  --     expiry, `!addedMidLog` `.addPlayer`, and `dropLost` extra-turn stack reconstruction):
+  -- 3c. Authoritative `departedTurnSkipped` across `clearEOT` & `dropLost` extra-turn skip:
   let gRegT2 := g4.startNextTurnAndBegin
-  let gRegT5 := ((gRegT2.startNextTurnAndBegin).startNextTurnAndBegin).startNextTurnAndBegin
   let gExtraT3 :=
     (gRegT2.record (GameEvent.extraTurnAdded gRegT2.turnNumber p3 (cause := testCause))).startNextTurnAndBegin
-  -- Expire `.powerUpsForbiddenThisTurn` in `clearEOT` both mid-log (after `quiet`) and pre-log (before `quiet`)
-  -- -> `inferPreLogTurnIsExtra` STILL returns `true` in both cases!
-  let gExtraClearedAfterQuiet := (quiet gExtraT3).clearEOT
-  let gExtraClearedPreLog := quiet (gExtraT3.clearEOT)
-  -- Mid-log `.addPlayer` does NOT pollute pre-log `alive` (including wrapped `t == 5` around 4 seats):
-  let p4 : PlayerId := ⟨4⟩
-  let gMidLogAddPlayer := (quiet gRegT2).change (.addPlayer { id := p4, name := "Ajani" })
-  let gMidLogAddPlayerT5 := (quiet gRegT5).change (.addPlayer { id := p4, name := "Ajani" })
-  -- `dropLost` extra-turn stack reconstruction: `p2` gets an extra turn on `p1`'s regular turn, then `p2` concedes
+  -- `dropLost` extra-turn skip: `p2` gets an extra turn on `p1`'s regular turn, then `p2` concedes
   -- before the turn ends; when `startNextTurnAndBegin` advances to `p3`'s regular turn (`extra := false`),
   -- a permanent phased out under `p2` on `p1`'s turn DOES phase in on `p3`'s turn (`p1 -> [p2 departed] -> p3`)!
   let gDropExtra0 := addPermanent gRegT2 bear p0 p0
@@ -757,13 +746,6 @@ section Phase47Item3EventAlignment
   let gDropExtraP3Turn := gDropExtraQuiet.startNextTurnAndBegin
 
   let item3cOk :=
-    mustHold "3c_1_afterQuietClearEot"
-      (gExtraClearedAfterQuiet.inferPreLogTurnIsExtra p3 gExtraClearedAfterQuiet.turnNumber) &&
-    mustHold "3c_2_preLogClearEot"
-      (gExtraClearedPreLog.inferPreLogTurnIsExtra p3 gExtraClearedPreLog.turnNumber) &&
-    mustHold "3c_3_midLogAddPlayer"
-      (!gMidLogAddPlayer.inferPreLogTurnIsExtra p1 gMidLogAddPlayer.turnNumber &&
-       !gMidLogAddPlayerT5.inferPreLogTurnIsExtra p0 gMidLogAddPlayerT5.turnNumber) &&
     mustHold "3c_4_dropExtraActiveP3"
       (gDropExtraP3Turn.activePlayer == p3) &&
     mustHold "3c_5_dropExtraPhasedIn"

@@ -544,8 +544,7 @@ def sacrificeForActivation (g : Game) (p : PlayerId) (id : ObjectId) : Except St
 leading `"discards a card at random"` line is logged too. Logs only once the card
 arrives in its owner's graveyard (CR 614.6 / 701.9a). -/
 def discardFromHand (g : Game) (p : PlayerId) (id : ObjectId) (chooser : Option PlayerId := none)
-    (cause : Option EventCause := none) (atRandom : Bool := false)
-    (deferPlayFromExileLogs : Bool := false) :
+    (cause : Option EventCause := none) (atRandom : Bool := false) :
     Game :=
   match g.findObject? id with
   | none => g
@@ -560,7 +559,6 @@ def discardFromHand (g : Game) (p : PlayerId) (id : ObjectId) (chooser : Option 
       let randomMsg := s!"{(g.player p).name} discards a card at random"
       let (g, _) := g.move id (.graveyard owner) none (verb := some .discard)
         (actor := some p) (cause := cause)
-        (deferPlayFromExileLogs := deferPlayFromExileLogs)
       if let .chooseReplacement .. := g.pending then
         let g :=
           if atRandom then

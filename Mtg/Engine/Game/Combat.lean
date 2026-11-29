@@ -124,7 +124,13 @@ def declareAttackers (g : Game) (p : PlayerId) (ids : Array ObjectId)
       decls := decls.push ({ (g.snapshot o) with attacking := true, attackingTarget := some target }, target)
       steps := steps.push (id, dest, pw?)
     if !decls.isEmpty then
-      g := g.record (GameEvent.attackersDeclared g.turnNumber p decls
+      let taggedDecls :=
+        decls.map fun (eo, tgt) =>
+          let otherDecl := decls.any (fun (eo', _) => eo'.id != eo.id && eo'.controller == eo.controller)
+          let otherLive := g.battlefield.any (fun x =>
+            x.status.attacking && some x.id != eo.id && g.controllerOf x == eo.controller)
+          ({ eo with attackingAlone := !otherDecl && !otherLive }, tgt)
+      g := g.record (GameEvent.attackersDeclared g.turnNumber p taggedDecls
         (cause := some (.turnBased .declareAttackers)))
     for (id, dest, pw?) in steps do
       let o := g.object! id
@@ -219,7 +225,7 @@ def declareBlockers (g : Game) (p : PlayerId) (assignments : Array (ObjectId × 
     for attackerId in blockedAttackers do
       let a := g.object! attackerId
       let bs := (assignments.filter (·.2 == attackerId)).map (·.1)
-      g := g.record (GameEvent.becameBlocked g.turnNumber (g.snapshot a) bs
+      g := g.record (GameEvent.becameBlocked g.turnNumber { (g.snapshot a) with blocked := true } bs
         (cause := some (.turnBased .declareBlockers)))
     -- CR 509.1b / 702.111 / 805.10d / 810.7: enforce both `minBlockersRequired`
     -- and `maxBlockersAllowed` (`g.legalBlockerCount`) on the combined declaration.
@@ -418,18 +424,11 @@ private def buildCombatDamageSteps (asgns : Array CreatureCombatAssignment) : Ar
 
 /-- Apply assigned combat damage simultaneously (CR 510.2 / 702.15b). -/
 def dealAssignedCombatDamage (g : Game) (startIdx : Nat := 0)
-    (fromEventIdx? : Option Nat := none)
     (outerCont? : Option PendingReplacement := none)
     (isResume : Bool := false) : Game :=
   let fs := (g.combatHasFirstStrike || g.hasFirstStrikeAssignmentInCurrentStep) && !g.firstStrikeDamageDone
   let combatCause := some (EventCause.turnBased (.dealCombatDamage fs))
   let isOuterCall := g.currentBatch.isNone && !isResume
-  let loopFromIdx := fromEventIdx?.getD g.events.size
-  let preLoopStart := g
-  let mkPreLoop : Unit → Game := fun _ =>
-    match fromEventIdx? with
-    | some idx => g.mkHistoricalGameAt idx
-    | none => preLoopStart
   let steps := buildCombatDamageSteps g.assignedCombatDamage
   let g := g.withBatch combatCause fun g => Id.run do
     let mut g := g
@@ -454,16 +453,15 @@ def dealAssignedCombatDamage (g : Game) (startIdx : Nat := 0)
           let rep := g.replaceDamage amt (src? := some src) (srcEvent? := some srcEvent)
             (recipientPerm? := some t) (combat := true) (cause := combatCause)
           if let some (chooser, choices) := rep.choice? then
-            return g.promptChooseReplacement chooser choices (.dealAssignedCombatDamage k (some loopFromIdx))
+            return g.promptChooseReplacement chooser choices (.dealAssignedCombatDamage k)
           let dealtAmt := rep.amount
           g := g.markDamageOn t amt
             s!"{g.name src} deals {dealtAmt} combat damage to {g.name t}"
             (deathtouch := g.hasDeathtouch src) (combat := true)
             (source := some srcEvent) (sourceObj := some src)
             (replaced := some rep) (consumeOrder := true) (cause := rep.cause)
-            (deferPlayFromExileLogs := true)
           if g.sbaPaused then
-            return g.chainPendingReplacement (.dealAssignedCombatDamage (k + 1) (some loopFromIdx))
+            return g.chainPendingReplacement (.dealAssignedCombatDamage (k + 1))
       | .toPlayerOrPw srcId amt =>
         if let some src := (g.findObject? srcId).filter (·.isOnBattlefield) then
           let srcEvent := g.snapshot src
@@ -477,21 +475,20 @@ def dealAssignedCombatDamage (g : Game) (startIdx : Nat := 0)
                 let rep := g.replaceDamage amt (src? := some src) (srcEvent? := some srcEvent)
                   (recipientPerm? := some pw) (combat := true) (cause := combatCause)
                 if let some (chooser, choices) := rep.choice? then
-                  return g.promptChooseReplacement chooser choices (.dealAssignedCombatDamage k (some loopFromIdx))
+                  return g.promptChooseReplacement chooser choices (.dealAssignedCombatDamage k)
                 let dealtAmt := rep.amount
                 g := g.markDamageOn pw amt s!"{g.name src} deals {dealtAmt} combat damage to {g.name pw}"
                   (deathtouch := g.hasDeathtouch src) (combat := true)
                   (source := some srcEvent) (sourceObj := some src)
                   (replaced := some rep) (consumeOrder := true) (cause := rep.cause)
-                  (deferPlayFromExileLogs := true)
                 if g.sbaPaused then
-                  return g.chainPendingReplacement (.dealAssignedCombatDamage (k + 1) (some loopFromIdx))
+                  return g.chainPendingReplacement (.dealAssignedCombatDamage (k + 1))
             | none => pure ()
           else if g.isLivingOpponentOf ((g.controllerOf src).getD g.activePlayer) defn then
             let rep := g.replaceDamage amt (src? := some src) (srcEvent? := some srcEvent)
               (recipientPlayer? := some defn) (combat := true) (cause := combatCause)
             if let some (chooser, choices) := rep.choice? then
-              return g.promptChooseReplacement chooser choices (.dealAssignedCombatDamage k (some loopFromIdx))
+              return g.promptChooseReplacement chooser choices (.dealAssignedCombatDamage k)
             g := g.consumeReplacementOrder rep.applied
             let pl := g.player defn
             if rep.prevented then
@@ -553,10 +550,10 @@ def dealAssignedCombatDamage (g : Game) (startIdx : Nat := 0)
             if g.stillInGame pid then
               g := g.gainLife pid totalDealt (cause := combatCause)
               if g.sbaPaused then
-                return g.chainPendingReplacement (.dealAssignedCombatDamage (k + 1) (some loopFromIdx))
+                return g.chainPendingReplacement (.dealAssignedCombatDamage (k + 1))
           | none => pure ()
     g := g.change (.pending .none)
-    return emitExpiredPlayFromExileLogsLazy mkPreLoop g loopFromIdx
+    return g
   if g.sbaPaused || (match g.pending with | .chooseReplacement .. => true | _ => false) then
     if isOuterCall then
       let g := if fs then g.chainPendingReplacement .addExtraCombatDamageStep else g

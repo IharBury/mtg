@@ -731,7 +731,7 @@ in isolation (CR 701.3 / 110.2 / 613.1b / 701.15b). -/
   let bearToHero := GameEvent.damaged 1 bEv hEv 2 false (cause := testCause)
   (g1.object! h.id) == { h with attachedTo := some b.id, timestamp := g0.timestamp + 1 } &&
     (g2.object! h.id) == { h with attachedTo := none, timestamp := g0.timestamp + 1 } &&
-    (g3.object! b.id) == b &&
+    (g3.object! b.id) == { b with status := { b.status with summoningSick := true, controlChanged := true } } &&
     g3.controllerOf (g3.object! b.id) == some opp &&
     g3.controlChanged (g3.object! b.id) &&
     g4.controllerOf (g4.object! b.id) == some me &&

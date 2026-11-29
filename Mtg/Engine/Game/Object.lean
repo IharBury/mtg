@@ -81,6 +81,7 @@ structure LkiLayer6 where
   wardCosts : Array CostSpec := #[]
   activatedAbilities : Array ActivatedAbility := #[]
   ringBearer : Bool := false
+  attackingAlone : Bool := false
 deriving Repr, Inhabited, BEq
 
 /-- An object currently in the game (CR 109). -/
@@ -133,6 +134,9 @@ structure GameObject where
   /-- The permanent that exiled this card, for permissions tied to it (Null
   Summoner). -/
   exiledBy : Option ObjectId := none
+  /-- Play-from-exile permissions that were active on this card as it departed
+  exile (e.g. moving onto the stack to be cast, CR 601.2 / 701.18). -/
+  exilePlayPermissions : Option (Array PlayPermission) := none
   /-- This object is a copy (CR 707 / 707.10). Copies of spells are not cast. -/
   isCopy : Bool := false
   /-- This object is a commander (CR 903.3). Persists across zone changes. -/
@@ -493,6 +497,8 @@ structure EventObject where
   zone            : Zone                 := .battlefield
   tapped          : Bool                 := false
   attacking       : Bool                 := false
+  blocked         : Bool                 := false
+  attackingAlone  : Bool                 := false
   blocking        : Bool                 := false
   blockingIds     : Array ObjectId       := #[]
   phasedOut       : Bool                 := false
@@ -631,5 +637,15 @@ def mountain (o : EventObject) : Bool :=
   o.hasSubtype .mountain
 
 end EventObject
+
+/-- Lightweight pre-transition controller snapshot for CR 800.4c / 506.4
+control-change reconciliation across paused transitions without historical replay. -/
+structure PreControlEntry where
+  id : ObjectId
+  onBattlefield : Bool
+  controller? : Option PlayerId
+  phasedOutController? : Option PlayerId := none
+  hadControlEffect : Bool := false
+deriving Repr, Inhabited, BEq
 
 end Mtg.Engine

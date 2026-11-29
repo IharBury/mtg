@@ -489,8 +489,7 @@ private def finishReturnTappedEndStepExile (g : Game) (ctx : InterpCtx) (dstP : 
 
 private def finishExileReturnBriefly (g : Game) (ctx : InterpCtx) (dstP : PlayerId)
     (fromId : ObjectId) (cardName : String) (returnable : Bool) (cause : EventCause)
-    (tapped : Bool := true) (mods : MoveMods := {})
-    (deferPlayFromExileLogs : Bool := false) : Game :=
+    (tapped : Bool := true) (mods : MoveMods := {}) : Game :=
   match g.followMovedToZone? fromId (· == .exile) with
   | none => g
   | some moved =>
@@ -508,7 +507,6 @@ private def finishExileReturnBriefly (g : Game) (ctx : InterpCtx) (dstP : Player
         (extraEntersWith := extraCounters)
         (onlyFoodArtifact := mods.enterAsPredefined? == some .food)
         (enterMods := enterMods) (cause := some cause)
-        (deferPlayFromExileLogs := deferPlayFromExileLogs)
       if g.sbaPaused then
         g.chainPendingReplacement (.continueInterpreter {
           ctx, queue := #[],
@@ -537,7 +535,7 @@ private def finishReturnImmediate (g : Game) (ctx : InterpCtx) (fromId : ObjectI
 
 private def finishExileImmediateReturn (g : Game) (ctx : InterpCtx) (dstP : PlayerId)
     (fromId : ObjectId) (tapped : Bool) (mods : MoveMods) (exileAtEndStep : Bool)
-    (cause : EventCause) (deferPlayFromExileLogs : Bool := false) : Game :=
+    (cause : EventCause) : Game :=
   match g.followMovedToZone? fromId (· == .exile) with
   | none => g
   | some moved =>
@@ -555,7 +553,6 @@ private def finishExileImmediateReturn (g : Game) (ctx : InterpCtx) (dstP : Play
         (extraEntersWith := extraCounters)
         (onlyFoodArtifact := mods.enterAsPredefined? == some .food)
         (enterMods := enterMods) (cause := some cause)
-        (deferPlayFromExileLogs := deferPlayFromExileLogs)
       if g.sbaPaused then
         g.chainPendingReplacement (.continueInterpreter {
           ctx, queue := #[], stack := #[.afterReturnImmediate moved.id mods exileAtEndStep cause] })
@@ -564,15 +561,7 @@ private def finishExileImmediateReturn (g : Game) (ctx : InterpCtx) (dstP : Play
 
 private def execImmediateFlickerExileLoop (g : Game) (ctx : InterpCtx)
     (remaining allItems : Array ImmediateFlickerItem) (mods : MoveMods)
-    (exileAtEndStep briefLog : Bool) (cause : EventCause)
-    (fromEventIdx? : Option Nat := none)
-    (deferPlayFromExileLogs : Bool := false) : Game := Id.run do
-  let preLoopStart := g
-  let mkPreLoop : Unit → Game := fun _ =>
-    match fromEventIdx? with
-    | some idx => g.mkHistoricalGameAt idx
-    | none => preLoopStart
-  let loopFromIdx := fromEventIdx?.getD g.events.size
+    (exileAtEndStep briefLog : Bool) (cause : EventCause) : Game := Id.run do
   let mut g := g
   for i in [0:remaining.size] do
     let item := remaining[i]!
@@ -580,31 +569,21 @@ private def execImmediateFlickerExileLoop (g : Game) (ctx : InterpCtx)
     | some o =>
       if o.zone != .exile then
         let (g', _) := g.move item.origId .exile none (cause := some cause)
-          (deferPlayFromExileLogs := true)
         g := g'
         if g.sbaPaused then
           let rem := remaining.extract (i + 1) remaining.size
-          if !rem.isEmpty || !deferPlayFromExileLogs then
+          if !rem.isEmpty then
             g := g.chainPendingReplacement (.continueInterpreter {
               ctx, queue := #[],
-              stack := #[.afterImmediateFlickerExileLoop rem allItems mods exileAtEndStep briefLog cause
-                (some loopFromIdx) deferPlayFromExileLogs] })
+              stack := #[.afterImmediateFlickerExileLoop rem allItems mods exileAtEndStep briefLog cause] })
           return g
     | none => pure ()
-  return if deferPlayFromExileLogs then g else emitExpiredPlayFromExileLogsLazy mkPreLoop g loopFromIdx
+  return g
 
 private def execImmediateFlickerReturnLoop (g : Game) (ctx : InterpCtx)
     (remaining allReturn : Array (ImmediateFlickerItem × ObjectId)) (mods : MoveMods)
     (exileAtEndStep briefLog : Bool) (cause : EventCause)
-    (preBattlefield : Option (Array GameObject) := none)
-    (fromEventIdx? : Option Nat := none)
-    (deferPlayFromExileLogs : Bool := false) : Game := Id.run do
-  let preLoopStart := g
-  let mkPreLoop : Unit → Game := fun _ =>
-    match fromEventIdx? with
-    | some idx => g.mkHistoricalGameAt idx
-    | none => preLoopStart
-  let loopFromIdx := fromEventIdx?.getD g.events.size
+    (preBattlefield : Option (Array GameObject) := none) : Game := Id.run do
   let preBf := preBattlefield.getD g.battlefield
   let env := interpEnv g ctx
   let extraCounters : CounterBag := mods.enterCounters.filterMap fun (k, ve) =>
@@ -627,18 +606,17 @@ private def execImmediateFlickerReturnLoop (g : Game) (ctx : InterpCtx)
           (enterMods := enterMods)
           (preBattlefield := some preBf)
           (cause := some cause)
-          (deferPlayFromExileLogs := true)
         g := g'
         if g.sbaPaused then
           let rem := remaining.extract (i + 1) remaining.size
-          if !rem.isEmpty || !deferPlayFromExileLogs then
+          if !rem.isEmpty then
             g := g.chainPendingReplacement (.continueInterpreter {
               ctx, queue := #[],
               stack := #[.afterImmediateFlickerReturnLoop rem allReturn mods exileAtEndStep briefLog cause
-                (some preBf) (some loopFromIdx) deferPlayFromExileLogs] })
+                (some preBf)] })
           return g
     | none => pure ()
-  return if deferPlayFromExileLogs then g else emitExpiredPlayFromExileLogsLazy mkPreLoop g loopFromIdx
+  return g
 
 private def finishImmediateFlickerPostReturn (g : Game) (ctx : InterpCtx)
     (returned : Array (ImmediateFlickerItem × ObjectId)) (mods : MoveMods)
@@ -675,8 +653,7 @@ private def finishImmediateFlickerPostReturn (g : Game) (ctx : InterpCtx)
 
 private def startImmediateFlickerReturnBatch (g : Game) (ctx : InterpCtx)
     (allItems : Array ImmediateFlickerItem) (mods : MoveMods)
-    (exileAtEndStep briefLog : Bool) (cause : EventCause)
-    (deferPlayFromExileLogs : Bool := false) : Game × Array InterpCont := Id.run do
+    (exileAtEndStep briefLog : Bool) (cause : EventCause) : Game × Array InterpCont := Id.run do
   let mut g := g
   let mut toReturn : Array (ImmediateFlickerItem × ObjectId) := #[]
   for item in allItems do
@@ -692,7 +669,7 @@ private def startImmediateFlickerReturnBatch (g : Game) (ctx : InterpCtx)
   let preBf := g.battlefield
   g := g.withBatch (some cause) fun g =>
     execImmediateFlickerReturnLoop g ctx toReturn toReturn mods exileAtEndStep briefLog cause
-      (preBattlefield := some preBf) (deferPlayFromExileLogs := deferPlayFromExileLogs)
+      (preBattlefield := some preBf)
   if g.sbaPaused then
     return (g, #[.afterImmediateFlickerPostReturn toReturn mods exileAtEndStep briefLog cause])
   else
@@ -775,36 +752,31 @@ partial def beginSacDamagers (g : Game) (controller : PlayerId)
         s!"{(g.player p).name} chooses a creature that dealt combat damage to sacrifice"
 
 private def moveOneObject (g : Game) (env : EvalEnv) (ctx : InterpCtx) (o : GameObject)
-    (dest : DestZoneSpec) (verb : ZoneVerb) (mods : MoveMods) (cause : EventCause)
-    (deferPlayFromExileLogs : Bool := false) :
+    (dest : DestZoneSpec) (verb : ZoneVerb) (mods : MoveMods) (cause : EventCause) :
     Game × Option InterpCont :=
   let oName := g.name o
   match dest, verb with
   | .graveyard, .destroy =>
     (if o.isOnBattlefield then
-       g.destroyPermanent o (cause := some cause) (deferPlayFromExileLogs := deferPlayFromExileLogs)
+       g.destroyPermanent o (cause := some cause)
      else g, none)
   | .graveyard, .sacrifice =>
     if o.isOnBattlefield then
       let msg :=
         if some o.id == ctx.sourceId then s!"{oName} is sacrificed"
         else s!"{(g.player (g.controllerOf o |>.getD ctx.controller)).name} sacrifices {oName}"
-      (g.sacrificeToGraveyard o msg (cause := some cause)
-        (deferPlayFromExileLogs := deferPlayFromExileLogs), none)
+      (g.sacrificeToGraveyard o msg (cause := some cause), none)
     else (g, none)
   | .graveyard, .discard =>
     let p := match o.zone with | .hand q => q | _ => o.owner
-    (g.discardFromHand p o.id (chooser := some ctx.controller) (cause := some cause)
-      (deferPlayFromExileLogs := deferPlayFromExileLogs), none)
+    (g.discardFromHand p o.id (chooser := some ctx.controller) (cause := some cause), none)
   | .graveyard, _ =>
     let (g, _) := g.move o.id (.graveyard o.owner) none (verb := some verb) (cause := some cause)
-      (deferPlayFromExileLogs := deferPlayFromExileLogs)
     (g, none)
   | .hand toWho, _ =>
     let dstP := resolveDestPlayer g env o toWho
     if o.zone == .stack then (g.returnStackSpell o.id, none)
-    else (g.returnToHand o.id dstP (cause := some cause)
-      (deferPlayFromExileLogs := deferPlayFromExileLogs), none)
+    else (g.returnToHand o.id dstP (cause := some cause), none)
   | .exile, _ =>
     if mods.exileUntilSourceLeaves then
       let hasSource := (ctx.sourceId.bind g.findObject?).any (·.isOnBattlefield)
@@ -814,7 +786,6 @@ private def moveOneObject (g : Game) (env : EvalEnv) (ctx : InterpCtx) (o : Game
         let canExile := o.isOnBattlefield || (match o.zone with | .hand _ => true | _ => false)
         (if canExile then
            g.exileUntilSourceLeaves ctx.sourceId o (cause := some cause)
-             (deferPlayFromExileLogs := deferPlayFromExileLogs)
          else g, none)
     else
       match mods.delayedReturn? with
@@ -822,43 +793,36 @@ private def moveOneObject (g : Game) (env : EvalEnv) (ctx : InterpCtx) (o : Game
         let dstP := resolveDestPlayer g env o under
         if dstP == o.owner && !moveModsHasExtraEnterMods mods then
           (g.flickerPermanents #[o.id] (logText := "is exiled, then returned to the battlefield")
-            (tapped := tapped) (cause := some cause)
-            (deferPlayFromExileLogs := deferPlayFromExileLogs), none)
+            (tapped := tapped) (cause := some cause), none)
         else
           let (g, _) := g.move o.id .exile none (cause := some cause)
-            (deferPlayFromExileLogs := deferPlayFromExileLogs)
           if g.sbaPaused then
             (g.chainPendingReplacement (.continueInterpreter {
               ctx, queue := #[],
-              stack := #[.afterExileImmediateReturn dstP o.id tapped mods false cause deferPlayFromExileLogs] }), none)
+              stack := #[.afterExileImmediateReturn dstP o.id tapped mods false cause] }), none)
           else
-            (finishExileImmediateReturn g ctx dstP o.id tapped mods false cause
-              (deferPlayFromExileLogs := deferPlayFromExileLogs), none)
+            (finishExileImmediateReturn g ctx dstP o.id tapped mods false cause, none)
       | some (.atNextEndStep _ _) =>
-        (g.exileUntilNextEndStep o (cause := some cause)
-          (deferPlayFromExileLogs := deferPlayFromExileLogs), none)
+        (g.exileUntilNextEndStep o (cause := some cause), none)
       | some (.returnThenExileAtEndStep tapped under) =>
         let dstP := resolveDestPlayer g env o under
         let (g, _) := g.move o.id .exile none (cause := some cause)
-          (deferPlayFromExileLogs := deferPlayFromExileLogs)
         if g.sbaPaused then
           (g.chainPendingReplacement (.continueInterpreter {
             ctx, queue := #[],
-            stack := #[.afterExileImmediateReturn dstP o.id tapped mods true cause deferPlayFromExileLogs] }), none)
+            stack := #[.afterExileImmediateReturn dstP o.id tapped mods true cause] }), none)
         else
-          (finishExileImmediateReturn g ctx dstP o.id tapped mods true cause
-            (deferPlayFromExileLogs := deferPlayFromExileLogs), none)
+          (finishExileImmediateReturn g ctx dstP o.id tapped mods true cause, none)
       | some (.returnIfThenExileAtEndStep pred tapped under) =>
         let ok := EvalExpr.evalObjectPred g env (.live o) pred
         let dstP := resolveDestPlayer g env o under
         let (g, _) := g.move o.id .exile none (cause := some cause)
-          (deferPlayFromExileLogs := deferPlayFromExileLogs)
         if g.sbaPaused then
           (g.chainPendingReplacement (.continueInterpreter {
             ctx, queue := #[],
-            stack := #[.afterExileReturnBriefly dstP o.id oName ok cause tapped mods deferPlayFromExileLogs] }), none)
+            stack := #[.afterExileReturnBriefly dstP o.id oName ok cause tapped mods] }), none)
         else
-          (finishExileReturnBriefly g ctx dstP o.id oName ok cause tapped mods deferPlayFromExileLogs, none)
+          (finishExileReturnBriefly g ctx dstP o.id oName ok cause tapped mods, none)
       | none =>
         let exileCounters : CounterBag := mods.enterCounters.filterMap fun (k, ve) =>
           let n := (EvalExpr.evalValue g env ve).toNat
@@ -866,7 +830,6 @@ private def moveOneObject (g : Game) (env : EvalEnv) (ctx : InterpCtx) (o : Game
         let (g, _) := g.move o.id .exile none
           (extraEntersWith := exileCounters)
           (faceDown? := if mods.enterFaceDown then some true else none) (cause := some cause)
-          (deferPlayFromExileLogs := deferPlayFromExileLogs)
         let g :=
           if mods.linkToSource then
             match ctx.sourceId, g.followMovedToZone? o.id (· == .exile) with
@@ -919,7 +882,6 @@ private def moveOneObject (g : Game) (env : EvalEnv) (ctx : InterpCtx) (o : Game
         (extraEntersWith := extraCounters)
         (onlyFoodArtifact := mods.enterAsPredefined? == some .food)
         (enterMods := enterMods) (cause := some cause)
-        (deferPlayFromExileLogs := deferPlayFromExileLogs)
       if g.sbaPaused then
         (g.chainPendingReplacement (.continueInterpreter {
           ctx, queue := #[], stack := #[.afterPutToBattlefield o.id fromGyOrExile mods cause] }), none)
@@ -941,7 +903,6 @@ private def moveOneObject (g : Game) (env : EvalEnv) (ctx : InterpCtx) (o : Game
     else
       let lpos := EvalExpr.evalLibraryPos g env pos
       let (g, _) := g.move o.id (.library dstP) none (verb := some verb) (libraryPosition := some lpos) (cause := some cause)
-        (deferPlayFromExileLogs := deferPlayFromExileLogs)
       let g :=
         if mods.shuffleAfter || verb == .shuffleIntoLibrary || lpos == .shuffledIn then
           let g :=
@@ -957,15 +918,9 @@ private def moveOneObject (g : Game) (env : EvalEnv) (ctx : InterpCtx) (o : Game
 
 private partial def execMoveLoopStep (g : Game) (env : EvalEnv) (ctx : InterpCtx)
     (ids : Array ObjectId) (dest : DestZoneSpec) (verb : ZoneVerb) (mods : MoveMods)
-    (cause : EventCause) (fromEventIdx? : Option Nat := none) : Game := Id.run do
-  if ids.isEmpty && fromEventIdx?.isNone then
+    (cause : EventCause) : Game := Id.run do
+  if ids.isEmpty then
     return g
-  let preLoopStart := g
-  let mkPreLoop : Unit → Game := fun _ =>
-    match fromEventIdx? with
-    | some idx => g.mkHistoricalGameAt idx
-    | none => preLoopStart
-  let loopFromIdx := fromEventIdx?.getD g.events.size
   let mut g := g
   for i in [0:ids.size] do
     let id := ids[i]!
@@ -973,14 +928,14 @@ private partial def execMoveLoopStep (g : Game) (env : EvalEnv) (ctx : InterpCtx
     | none => pure ()
     | some cur =>
       let (g1, _) := moveOneObject g env ctx cur dest verb mods cause
-        (deferPlayFromExileLogs := true)
       g := g1
       if g.sbaPaused then
         let rem := ids.extract (i + 1) ids.size
-        g := g.chainPendingReplacement (.continueInterpreter {
-          ctx, queue := #[], stack := #[.afterMoveLoop rem dest verb mods cause (some loopFromIdx)] })
+        if !rem.isEmpty then
+          g := g.chainPendingReplacement (.continueInterpreter {
+            ctx, queue := #[], stack := #[.afterMoveLoop rem dest verb mods cause] })
         return g
-  return emitExpiredPlayFromExileLogsLazy mkPreLoop g loopFromIdx
+  return g
 
 private def finishCopyAndCastCopies (g : Game) (env : EvalEnv) (ctx : InterpCtx)
     (exiledIds : Array ObjectId) (gp : GrantPlayPermSpec) (cause : EventCause) : Game :=
@@ -1051,14 +1006,7 @@ private def finishCopyAndCastCopies (g : Game) (env : EvalEnv) (ctx : InterpCtx)
 private def execCopyAndCastExileOnly (g : Game) (ctx : InterpCtx)
     (remainingIds : Array ObjectId) (exiledIds : Array ObjectId)
     (gp : GrantPlayPermSpec) (cause : EventCause)
-    (pendingFrom? : Option (ObjectId × String) := none)
-    (fromEventIdx? : Option Nat := none) : Game × Array ObjectId := Id.run do
-  let preLoopStart := g
-  let mkPreLoop : Unit → Game := fun _ =>
-    match fromEventIdx? with
-    | some idx => g.mkHistoricalGameAt idx
-    | none => preLoopStart
-  let loopFromIdx := fromEventIdx?.getD g.events.size
+    (pendingFrom? : Option (ObjectId × String) := none) : Game × Array ObjectId := Id.run do
   let mut g := g
   let mut xs := exiledIds
   if let some (fid, fName) := pendingFrom? then
@@ -1071,18 +1019,18 @@ private def execCopyAndCastExileOnly (g : Game) (ctx : InterpCtx)
     | none => pure ()
     | some cur =>
       let oName := g.name cur
-      let (g1, _) := g.move cur.id .exile none (cause := some cause) (deferPlayFromExileLogs := true)
+      let (g1, _) := g.move cur.id .exile none (cause := some cause)
       g := g1
       if g.sbaPaused then
         let rem := remainingIds.extract (i + 1) remainingIds.size
         g := g.chainPendingReplacement (.continueInterpreter {
           ctx, queue := #[],
-          stack := #[.afterCopyAndCastExileLoop rem xs gp cause (some (cur.id, oName)) (some loopFromIdx)] })
+          stack := #[.afterCopyAndCastExileLoop rem xs gp cause (some (cur.id, oName))] })
         return (g, xs)
       if let some moved := g.followMovedToZone? cur.id (· == .exile) then
         g := g.logMsg s!"{oName} is exiled"
         xs := xs.push moved.id
-  return (emitExpiredPlayFromExileLogsLazy mkPreLoop g loopFromIdx, xs)
+  return (g, xs)
 
 private def execMoveZone (g : Game) (ctx : InterpCtx) (objs : ObjectExpr) (dest : DestZoneSpec)
     (verb : ZoneVerb) (mods : MoveMods) : Game × Array InterpCont :=
@@ -1414,9 +1362,9 @@ private def execMoveZone (g : Game) (ctx : InterpCtx) (objs : ObjectExpr) (dest 
         let g := g.withBatch (some cause) fun g =>
           execImmediateFlickerExileLoop g ctx items items mods exileAtEndStep briefLog cause
         if g.sbaPaused then
-          (g, #[.afterImmediateFlickerStartReturn items mods exileAtEndStep briefLog cause false])
+          (g, #[.afterImmediateFlickerStartReturn items mods exileAtEndStep briefLog cause])
         else
-          startImmediateFlickerReturnBatch g ctx items mods exileAtEndStep briefLog cause false
+          startImmediateFlickerReturnBatch g ctx items mods exileAtEndStep briefLog cause
       else if targets.size == 1 then
         let o := targets[0]!
         match dest with
@@ -1626,21 +1574,10 @@ private def putMovedCountersStep (g : Game) (ctx : InterpCtx) (targetId : Object
 
 private def execCounterOpStep (g : Game) (ctx : InterpCtx)
     (ids : Array ObjectId) (mode : CounterModifyMode)
-    (cause : EventCause) (fromEventIdx? : Option Nat := none)
+    (cause : EventCause)
     (distributeShares? : Option (Array Nat) := none) : Game := Id.run do
-  if ids.isEmpty && fromEventIdx?.isNone then
+  if ids.isEmpty then
     return g
-  let modeHasRemoval : Bool :=
-    match mode with
-    | .remove .. | .moveAll .. | .moveOne .. => true
-    | _ => false
-  let deferPfe := modeHasRemoval || fromEventIdx?.isSome
-  let preLoopStart := g
-  let mkPreLoop : Unit → Game := fun _ =>
-    match fromEventIdx? with
-    | some idx => g.mkHistoricalGameAt idx
-    | none => preLoopStart
-  let loopFromIdx := fromEventIdx?.getD g.events.size
   let distributeShares : Array Nat :=
     match mode with
     | .distribute _ countExpr =>
@@ -1698,7 +1635,6 @@ private def execCounterOpStep (g : Game) (ctx : InterpCtx)
               let rem := min hi haveN
               if rem > 0 then
                 g := g.recordRemoveCounters cur.id k rem (cause := some cause)
-                  (deferPlayFromExileLogs := true)
             | none =>
               let bag := cur.status.toCounterBag
               let (removals, _) :=
@@ -1709,14 +1645,12 @@ private def execCounterOpStep (g : Game) (ctx : InterpCtx)
                     (if take > 0 then acc.1.push (k, take) else acc.1, acc.2 - take)) (#[], hi)
               if !removals.isEmpty then
                 g := g.recordRemoveCountersMulti cur.id removals (cause := some cause)
-                  (deferPlayFromExileLogs := true)
         | .moveAll fromExpr kind? =>
           if let some src := (resolveLiveObjects g env fromExpr)[0]? then
             if src.isOnBattlefield && src.status.hasCounters then
               let bag := src.status.toCounterBag.filter fun (k, cnt) => cnt > 0 && kind?.all (· == k)
               if !bag.isEmpty then
                 g := g.recordRemoveCountersMulti src.id bag (cause := some cause)
-                  (deferPlayFromExileLogs := true)
                 if g.sbaPaused then
                   g := g.chainPendingReplacement (.continueInterpreter {
                     ctx, queue := #[], stack := #[.afterMoveCountersPut cur.id bag cause] })
@@ -1726,7 +1660,6 @@ private def execCounterOpStep (g : Game) (ctx : InterpCtx)
           if let some src := (resolveLiveObjects g env fromExpr)[0]? then
             if src.isOnBattlefield && src.status.counters.count kind > 0 then
               g := g.recordRemoveCounters src.id kind 1 (cause := some cause)
-                (deferPlayFromExileLogs := true)
               let bag := #[(kind, 1)]
               if g.sbaPaused then
                 g := g.chainPendingReplacement (.continueInterpreter {
@@ -1801,12 +1734,12 @@ private def execCounterOpStep (g : Game) (ctx : InterpCtx)
             match mode with
             | .distribute .. => some (distributeShares.extract (i + 1) distributeShares.size)
             | _ => none
-          if !rem.isEmpty || deferPfe then
+          if !rem.isEmpty then
             g := g.chainPendingReplacement (.continueInterpreter {
               ctx, queue := #[],
-              stack := #[.afterCounterOpLoop rem mode cause (if deferPfe then some loopFromIdx else none) remShares?] })
+              stack := #[.afterCounterOpLoop rem mode cause remShares?] })
           return g
-  return if deferPfe then emitExpiredPlayFromExileLogsLazy mkPreLoop g loopFromIdx else g
+  return g
 
 private def execPermanent (g : Game) (ctx : InterpCtx) (op : PermanentOp) : Game :=
   let env := interpEnv g ctx
@@ -2088,14 +2021,12 @@ private def dealDamagePermanentsStep (g : Game) (ctx : InterpCtx)
         g := g.dealDamageFrom srcName o (Int.ofNat amt)
           (source := srcObj?) (sourceSnap := srcSnap?)
           (cause := some cause) (suppressLifelink := true)
-          (deferPlayFromExileLogs := true)
         if g.sbaPaused || (match g.pending with | .chooseReplacement .. => true | _ => false) then
           let rem := remainingIds.extract (i + 1) remainingIds.size
           g := g.chainPendingReplacement (.continueInterpreter {
             ctx, queue := #[],
             stack := #[.afterDamagePermanentsLoop rem amt srcName srcSnap? oppOnlyCtrl? startEventIdx cause] })
           return g
-  g := emitExpiredPlayFromExileLogsLazy (fun _ => g.mkHistoricalGameAt startEventIdx) g startEventIdx
   return g.applyAggregatedLifelinkSince startEventIdx (cause := some cause)
 
 private def dealDividedDamageStep (g : Game) (ctx : InterpCtx)
@@ -2118,7 +2049,6 @@ private def dealDividedDamageStep (g : Game) (ctx : InterpCtx)
             g := g.dealDamageFrom srcName o (Int.ofNat n)
               (source := srcObj?) (sourceSnap := srcSnap?)
               (cause := some cause) (suppressLifelink := true)
-              (deferPlayFromExileLogs := true)
       | .player pid =>
         if g.stillInGame pid then
           g := g.dealDamageToPlayer pid n (source := srcObj?) (sourceSnap := srcSnap?)
@@ -2130,7 +2060,6 @@ private def dealDividedDamageStep (g : Game) (ctx : InterpCtx)
           ctx, queue := #[],
           stack := #[.afterDividedDamageLoop rem srcName srcSnap? startEventIdx cause] })
         return g
-  g := emitExpiredPlayFromExileLogsLazy (fun _ => g.mkHistoricalGameAt startEventIdx) g startEventIdx
   return g.applyAggregatedLifelinkSince startEventIdx (cause := some cause)
 
 private def dealMixedDamageStep (g : Game) (ctx : InterpCtx)
@@ -2162,7 +2091,7 @@ private def dealMixedDamageStep (g : Game) (ctx : InterpCtx)
             let pIdx := g.events.size
             g := g.dealDamageFrom srcName o (Int.ofNat n)
               (source := srcObj?) (sourceSnap := srcSnap?) (cause := some cause)
-              (suppressLifelink := true) (deferPlayFromExileLogs := true)
+              (suppressLifelink := true)
             if g.sbaPaused then
               curPendingExcess? := if trackExcess then some (oid, lethal, pIdx) else none
             else if trackExcess then
@@ -2180,7 +2109,6 @@ private def dealMixedDamageStep (g : Game) (ctx : InterpCtx)
           stack := #[.afterMixedDamageLoop rem srcName srcSnap? startEventIdx cause
             trackExcess ex curPendingExcess?] })
         return (g, ex, true)
-  g := emitExpiredPlayFromExileLogsLazy (fun _ => g.mkHistoricalGameAt startEventIdx) g startEventIdx
   g := g.applyAggregatedLifelinkSince startEventIdx (cause := some cause)
   if trackExcess && writeExcessVar && ex > 0 then
     g := g.change (.bindStepOutcome interpExcessDamageVar { excessDamage := ex })
@@ -2504,15 +2432,8 @@ def finishInspectLibraryRest (g : Game) (p : PlayerId) (restSpec : RestPlacement
 
 private def execRevealUntilExileLoop (g : Game) (ctx : InterpCtx)
     (p : PlayerId) (matchPred : ObjectPred) (limit : Nat) (hits : Array ObjectId)
-    (cause : EventCause) (pendingTop? : Option ObjectId := none)
-    (fromEventIdx? : Option Nat := none) :
+    (cause : EventCause) (pendingTop? : Option ObjectId := none) :
     Game × Option StepOutcome × Option InterpCont := Id.run do
-  let preLoopStart := g
-  let mkPreLoop : Unit → Game := fun _ =>
-    match fromEventIdx? with
-    | some idx => g.mkHistoricalGameAt idx
-    | none => preLoopStart
-  let loopFromIdx := fromEventIdx?.getD g.events.size
   let mut g := g
   let mut hits := hits
   let mut stuck := false
@@ -2528,10 +2449,10 @@ private def execRevealUntilExileLoop (g : Game) (ctx : InterpCtx)
         stuck := true
   while !stuck && hits.size < limit && g.stillInGame p && !(g.player p).library.isEmpty do
     let top := (g.player p).library.back!
-    let (g', _) := g.move top .exile none (cause := some cause) (deferPlayFromExileLogs := true)
+    let (g', _) := g.move top .exile none (cause := some cause)
     g := g'
     if g.sbaPaused then
-      return (g, none, some (.afterRevealUntilExileLoop p matchPred limit hits cause (some top) (some loopFromIdx)))
+      return (g, none, some (.afterRevealUntilExileLoop p matchPred limit hits cause (some top)))
     let env := interpEnv g ctx
     match g.followMovedToZone? top (· == .exile) with
     | some moved =>
@@ -2541,7 +2462,6 @@ private def execRevealUntilExileLoop (g : Game) (ctx : InterpCtx)
     | none =>
       if (g.player p).library.back? == some top then
         break
-  g := emitExpiredPlayFromExileLogsLazy mkPreLoop g loopFromIdx
   return (g, some { objects := hits, movedCount := hits.size, succeeded := !hits.isEmpty }, none)
 
 private def execInspectLibrary (g : Game) (env : EvalEnv) (ctx : InterpCtx)
@@ -4378,8 +4298,8 @@ partial def resumeInterpreter (g : Game) (st : InterpState) : Game := Id.run do
         | .afterPutToBattlefield fromId fromGyOrExile mods cause =>
           let env := interpEnv g ctx
           g := finishPutToBattlefield g env ctx fromId fromGyOrExile mods cause
-        | .afterExileReturnBriefly dstP fromId cardName returnable cause tapped mods deferPfe =>
-          g := finishExileReturnBriefly g ctx dstP fromId cardName returnable cause tapped mods deferPfe
+        | .afterExileReturnBriefly dstP fromId cardName returnable cause tapped mods =>
+          g := finishExileReturnBriefly g ctx dstP fromId cardName returnable cause tapped mods
         | .afterReturnTappedEndStepExile dstP fromId cardName cause tapped mods =>
           g := finishReturnTappedEndStepExile g ctx dstP fromId cardName cause tapped mods
         | .logIfCountersIncreased targetId before msg =>
@@ -4523,13 +4443,13 @@ partial def resumeInterpreter (g : Game) (st : InterpState) : Game := Id.run do
               if shortCount > 1 then
                 stack := stack.push (.repeatRest (shortCount - 1) follow)
               queue := #[follow]
-        | .afterMoveLoop remainingIds dest verb mods cause fromEventIdx? =>
+        | .afterMoveLoop remainingIds dest verb mods cause =>
           let env := interpEnv g ctx
           if g.currentBatch.isSome then
-            g := execMoveLoopStep g env ctx remainingIds dest verb mods cause fromEventIdx?
+            g := execMoveLoopStep g env ctx remainingIds dest verb mods cause
           else
             g := g.withBatch (some cause) fun g =>
-              execMoveLoopStep g env ctx remainingIds dest verb mods cause fromEventIdx?
+              execMoveLoopStep g env ctx remainingIds dest verb mods cause
         | .afterDamagePermanentsLoop remainingIds amt srcName srcSnap? oppOnlyCtrl? startEventIdx cause =>
           g := dealDamagePermanentsStep g ctx remainingIds amt srcName srcSnap? oppOnlyCtrl? startEventIdx cause
         | .afterDividedDamageLoop remaining srcName srcSnap? startEventIdx cause =>
@@ -4537,59 +4457,59 @@ partial def resumeInterpreter (g : Game) (st : InterpState) : Game := Id.run do
         | .afterMixedDamageLoop remaining srcName srcSnap? startEventIdx cause trackExcess accumExcess pendingExcess? =>
           g := (dealMixedDamageStep g ctx remaining srcName srcSnap? startEventIdx cause
             trackExcess accumExcess pendingExcess? (writeExcessVar := true)).1
-        | .afterCounterOpLoop remainingIds mode cause fromEventIdx? distributeShares? =>
+        | .afterCounterOpLoop remainingIds mode cause distributeShares? =>
           if g.currentBatch.isSome then
-            g := execCounterOpStep g ctx remainingIds mode cause fromEventIdx? distributeShares?
+            g := execCounterOpStep g ctx remainingIds mode cause distributeShares?
           else
             g := g.withBatch (some cause) fun g =>
-              execCounterOpStep g ctx remainingIds mode cause fromEventIdx? distributeShares?
+              execCounterOpStep g ctx remainingIds mode cause distributeShares?
         | .afterMoveCountersPut targetId remainingCounters cause =>
           if g.currentBatch.isSome then
             g := putMovedCountersStep g ctx targetId remainingCounters cause
           else
             g := g.withBatch (some cause) fun g =>
               putMovedCountersStep g ctx targetId remainingCounters cause
-        | .afterCopyAndCastExileLoop remainingIds exiledIds gp cause pendingFrom? fromEventIdx? =>
+        | .afterCopyAndCastExileLoop remainingIds exiledIds gp cause pendingFrom? =>
           let (g1, _) :=
             if g.currentBatch.isSome then
-              execCopyAndCastExileOnly g ctx remainingIds exiledIds gp cause pendingFrom? fromEventIdx?
+              execCopyAndCastExileOnly g ctx remainingIds exiledIds gp cause pendingFrom?
             else
               g.withBatchReturn (some cause) fun g =>
-                execCopyAndCastExileOnly g ctx remainingIds exiledIds gp cause pendingFrom? fromEventIdx?
+                execCopyAndCastExileOnly g ctx remainingIds exiledIds gp cause pendingFrom?
           g := g1
         | .afterCopyAndCastCopies origIds gp cause =>
           let env := interpEnv g ctx
           let exiledIds := origIds.filterMap fun oid =>
             (g.followMovedToZone? oid (· == .exile)).map (·.id)
           g := finishCopyAndCastCopies g env ctx exiledIds gp cause
-        | .afterExileImmediateReturn dstP fromId tapped mods exileAtEndStep cause deferPfe =>
-          g := finishExileImmediateReturn g ctx dstP fromId tapped mods exileAtEndStep cause deferPfe
+        | .afterExileImmediateReturn dstP fromId tapped mods exileAtEndStep cause =>
+          g := finishExileImmediateReturn g ctx dstP fromId tapped mods exileAtEndStep cause
         | .afterReturnImmediate fromId mods exileAtEndStep cause =>
           g := finishReturnImmediate g ctx fromId mods exileAtEndStep cause
-        | .afterImmediateFlickerExileLoop rem allItems mods exileAtEndStep briefLog cause fromEventIdx? deferPfe =>
+        | .afterImmediateFlickerExileLoop rem allItems mods exileAtEndStep briefLog cause =>
           if g.currentBatch.isSome then
-            g := execImmediateFlickerExileLoop g ctx rem allItems mods exileAtEndStep briefLog cause fromEventIdx? deferPfe
+            g := execImmediateFlickerExileLoop g ctx rem allItems mods exileAtEndStep briefLog cause
           else
             g := g.withBatch (some cause) fun g =>
-              execImmediateFlickerExileLoop g ctx rem allItems mods exileAtEndStep briefLog cause fromEventIdx? deferPfe
-        | .afterImmediateFlickerStartReturn allItems mods exileAtEndStep briefLog cause deferPfe =>
-          let (g1, conts) := startImmediateFlickerReturnBatch g ctx allItems mods exileAtEndStep briefLog cause deferPfe
+              execImmediateFlickerExileLoop g ctx rem allItems mods exileAtEndStep briefLog cause
+        | .afterImmediateFlickerStartReturn allItems mods exileAtEndStep briefLog cause =>
+          let (g1, conts) := startImmediateFlickerReturnBatch g ctx allItems mods exileAtEndStep briefLog cause
           g := g1
           if !conts.isEmpty then
             stack := stack ++ conts
             if g.sbaPaused then
               return g.chainPendingReplacement (.continueInterpreter { ctx, queue, stack })
-        | .afterImmediateFlickerReturnLoop rem allReturn mods exileAtEndStep briefLog cause preBf fromEventIdx? deferPfe =>
+        | .afterImmediateFlickerReturnLoop rem allReturn mods exileAtEndStep briefLog cause preBf =>
           if g.currentBatch.isSome then
-            g := execImmediateFlickerReturnLoop g ctx rem allReturn mods exileAtEndStep briefLog cause preBf fromEventIdx? deferPfe
+            g := execImmediateFlickerReturnLoop g ctx rem allReturn mods exileAtEndStep briefLog cause preBf
           else
             g := g.withBatch (some cause) fun g =>
-              execImmediateFlickerReturnLoop g ctx rem allReturn mods exileAtEndStep briefLog cause preBf fromEventIdx? deferPfe
+              execImmediateFlickerReturnLoop g ctx rem allReturn mods exileAtEndStep briefLog cause preBf
         | .afterImmediateFlickerPostReturn returned mods exileAtEndStep briefLog cause =>
           g := finishImmediateFlickerPostReturn g ctx returned mods exileAtEndStep briefLog cause
-        | .afterRevealUntilExileLoop p matchPred limit hits cause pendingTop? fromEventIdx? =>
+        | .afterRevealUntilExileLoop p matchPred limit hits cause pendingTop? =>
           let (g1, ov?, nextCont?) :=
-            execRevealUntilExileLoop g ctx p matchPred limit hits cause pendingTop? fromEventIdx?
+            execRevealUntilExileLoop g ctx p matchPred limit hits cause pendingTop?
           g := g1
           if let some ov := ov? then
             if let some (.bindClose v sIdx eid body _) := stack.back? then

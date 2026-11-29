@@ -36,7 +36,7 @@ section Phase55Item1EventAlignment
   -- 1a(i). Pure post-log tails transparent to `endsWithPriorityGrant` / `endsWithFinishResolutionChoice` /
   --        `endsWithNonProposalPriorityGrant`, plus `.seq` pre-`b` check and newly opened `.chooseReplacement` probing:
   let logTail1 : PendingReplacement := .logMessage "tail"
-  let logTail2 : PendingReplacement := .finishPostStep (.logExpiredPlayFromExile #[] 0)
+  let logTail2 : PendingReplacement := .finishPostStep (.logDiscardedCount p0 0)
   let seqRecvLog : PendingReplacement := .seq (.receivePriority p2) logTail1
   let seqFrcLog : PendingReplacement := .seq .finishResolutionChoice logTail2
   let seqEventHelpersOk :=
@@ -224,11 +224,10 @@ section Phase55Item2EventAlignment
     (miniAfterDraw.change (.addPlayer { id := p2, name := "Liliana" })).change
       (.addPlayer { id := p3, name := "Jace" })
 
-  -- 2a(i). `hasPlayFromExileLoggedInSlice` via `emitExpiredPlayFromExileLogs`:
-  --        (a) Ambiguous 2-object group retires once logged twice, so a 3rd same-named card expiring
-  --            emits its log cleanly without being shadowed;
-  --        (b) `loggedInSlice` is scoped to `i ≥ startIdx`, so a reactivated permission expiring a second
-  --            time at `i ≥ startIdx` is NOT falsely suppressed by an earlier log before `startIdx`.
+  -- 2a(i). Authoritative `pendingPfeCheck` deduplication & reactivation:
+  --        (a) Expiring two same-named exiled cards emits two expiry logs and flushes `pendingPfeCheck`,
+  --            so a subsequent `flushPendingPfeCheck` adds 0 duplicates and a 3rd same-named card logs cleanly;
+  --        (b) Re-granting and re-expiring a permission on `idA` logs again without false suppression.
   let gEx3 := insertObject (insertObject (insertObject g4 bear p0 .exile) bear p0 .exile) bear p0 .exile
   let exIds := (gEx3.objects.filter (·.zone == .exile)).map (·.id)
   let idA := exIds[0]!
@@ -244,35 +243,28 @@ section Phase55Item2EventAlignment
   let eidA := gExGrp1.activeEffects[gExGrp1.activeEffects.size - 2]!.1
   let eidB := gExGrp1.activeEffects[gExGrp1.activeEffects.size - 1]!.1
   let gExGrp2 :=
-    ((gExGrp1.expireEffectById eidA (cause := some testCause) (deferPlayFromExileLogs := true)).expireEffectById eidB
-        (cause := some testCause) (deferPlayFromExileLogs := true))
-      |>.logMsg bearExpMsg
-      |>.logMsg bearExpMsg
-  -- Re-calling `emitExpiredPlayFromExileLogs` over the already-logged `[0..)` slice adds 0 duplicates:
-  let gExGrp2Check := gExGrp1.emitExpiredPlayFromExileLogs gExGrp2 0
-  let sliceStart := gExGrp2.events.size
+    (gExGrp1.expireEffectById eidA (cause := some testCause)).expireEffectById eidB (cause := some testCause)
+  let gExGrp2Check := gExGrp2.flushPendingPfeCheck
   let gExGrp3 :=
     gExGrp2.createEffect (.permission (some p0) (.playFromExile idC { player := p0 }) .untilEndOfTurn)
       (cause := some testCause)
   let eidC := gExGrp3.activeEffects.back!.1
-  let gExGrp4Raw := gExGrp3.expireEffectById eidC (cause := some testCause) (deferPlayFromExileLogs := true)
-  let gExGrp4 := gExGrp3.emitExpiredPlayFromExileLogs gExGrp4Raw sliceStart
-  -- Second expiry of `idA` after `sliceStart2` must NOT be suppressed by pre-`sliceStart2` log:
-  let sliceStart2 := gExGrp4.events.size
+  let gExGrp4 := gExGrp3.expireEffectById eidC (cause := some testCause)
+  -- Second expiry of `idA` must NOT be suppressed by its earlier expiry log:
   let gExReact1 :=
     gExGrp4.createEffect (.permission (some p0) (.playFromExile idA { player := p0 }) .untilEndOfTurn)
       (cause := some testCause)
   let eidA2 := gExReact1.activeEffects.back!.1
-  let gExReact2Raw := gExReact1.expireEffectById eidA2 (cause := some testCause) (deferPlayFromExileLogs := true)
-  let gExReact2 := gExReact1.emitExpiredPlayFromExileLogs gExReact2Raw sliceStart2
+  let gExReact2 := gExReact1.expireEffectById eidA2 (cause := some testCause)
   let hasLoggedDedupOk :=
     countBearExpLogs gExGrp2 == 2 &&
     countBearExpLogs gExGrp2Check == 2 &&
     countBearExpLogs gExGrp4 == 3 &&
     countBearExpLogs gExReact2 == 4
 
-  -- 2a(ii). `emitExpiredPlayFromExileLogs` inserts deferred `.logExpiredPlayFromExile` BEFORE
-  --         trailing `.receivePriority`, preserving `endsWithPriorityGrant` and pre-priority log order:
+  -- 2a(ii). Overlapping `.playFromExile` permissions: expiring one while another remains keeps `emitExId`
+  --         playable (0 logs), and while paused on `.chooseReplacement`, `pendingPfeCheck` retains `emitExId`
+  --         across `flushPendingPfeCheck (keepStillPlayable := true)` until resumed and no longer playable:
   let gEmit0 := insertObject g4 bear p0 .exile
   let emitExId := (gEmit0.objects.filter (·.zone == .exile)).back!.id
   let gEmitPerm :=
@@ -280,21 +272,22 @@ section Phase55Item2EventAlignment
       (cause := some testCause)).createEffect
       (.permission (some p0) (.playFromExile emitExId { player := p0 }) .untilEndOfTurn)
       (cause := some testCause)
-  let emitEid := gEmitPerm.activeEffects.back!.1
-  let emitStart := gEmitPerm.events.size
+  let emitEid1 := gEmitPerm.activeEffects[gEmitPerm.activeEffects.size - 2]!.1
+  let emitEid2 := gEmitPerm.activeEffects.back!.1
   let gEmitPaused :=
-    (gEmitPerm.expireEffectById emitEid (cause := some testCause)).changes #[
+    (gEmitPerm.changes #[
       .pushContinuationFrame {},
       .pendingReplacement (some (.receivePriority p1)),
       .pending (.chooseReplacement p0 #[])
-    ]
-  let gEmitDeferred := gEmitPerm.emitExpiredPlayFromExileLogs gEmitPaused emitStart
+    ]).expireEffectById emitEid2 (cause := some testCause)
+  let gEmitDeferred := gEmitPaused.flushPendingPfeCheck (keepStillPlayable := true)
+  let gEmitCleared :=
+    ((gEmitDeferred.change (.pending .none)).expireEffectById emitEid1 (cause := some testCause)).flushPendingPfeCheck
   let emitPrePrioOk :=
-    match gEmitDeferred.pendingReplacement with
-    | some (.seq (.finishPostStep (.logExpiredPlayFromExile ids _)) (.receivePriority q)) =>
-      ids.contains emitExId && q == p1 &&
-        (PendingReplacement.seq (.finishPostStep (.logExpiredPlayFromExile ids emitStart)) (.receivePriority q)).endsWithPriorityGrant false
-    | _ => false
+    countBearExpLogs gEmitDeferred == 0 &&
+    gEmitDeferred.pendingPfeCheck.contains emitExId &&
+    countBearExpLogs gEmitCleared == 1 &&
+    gEmitCleared.pendingPfeCheck.isEmpty
 
   -- 2a(iii). `Decisions.finishConcedePriority` emits `.playFromExile` expiry log for SBA-losing player:
   let gConSba0 := insertObject (addPermanent g4 bear p2 p2) bear p0 .exile

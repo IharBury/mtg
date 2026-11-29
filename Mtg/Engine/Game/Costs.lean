@@ -14,13 +14,12 @@ namespace Game
 /-- Move `id` to `to`'s hand and log the return if it actually arrives in
 `to`'s hand, deferring the log across `Pending.chooseReplacement`. -/
 def returnToHand (g : Game) (id : ObjectId) (to : PlayerId)
-    (cause : Option EventCause := none) (deferPlayFromExileLogs : Bool := false) : Game :=
+    (cause : Option EventCause := none) : Game :=
   match g.findObject? id with
   | none => g
   | some o =>
     let name := g.name o
     let (g, _) := g.move id (.hand to) none (verb := some .returnToHand) (cause := cause)
-      (deferPlayFromExileLogs := deferPlayFromExileLogs)
     if let .chooseReplacement .. := g.pending then
       g.chainPendingReplacement (.finishPostStep (.logReturnedToHand id to name))
     else if (g.followMovedToZone? id (· == .hand to)).isSome then

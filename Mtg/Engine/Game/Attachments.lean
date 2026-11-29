@@ -48,7 +48,6 @@ def ceaseToExist (g : Game) (id : ObjectId) (cause : Option EventCause := none)
     (preState? : Option Game := none)
     (skipLogIds : Array ObjectId := #[])
     (suppressEmblemLog : Bool := false)
-    (deferPlayFromExileLogs : Bool := false)
     (coLeavingIds : Array ObjectId := #[]) : Game :=
   let effCause :=
     g.resolveOptionalCause cause (fallbackSrc := some id)
@@ -56,7 +55,6 @@ def ceaseToExist (g : Game) (id : ObjectId) (cause : Option EventCause := none)
   match g.findObject? id with
   | some old =>
     let pre := preState?.getD g
-    let fromIdx := g.events.size
     let hasLeavingEffect :=
       g.activeEffects.any fun (_, e) => g.effectExpiresWithLeavingObj old.id old.zone coLeavingIds e
     let effSkipLogIds : Array ObjectId :=
@@ -77,12 +75,9 @@ def ceaseToExist (g : Game) (id : ObjectId) (cause : Option EventCause := none)
       (preState? := some pre) (suppressEmblemLog := suppressEmblemLog)
       (suppressReturnLog := suppressReturnLog) (skipLogIds := effSkipLogIds)
       (coLeavingIds := allEmbIds) (includeWhileSource := old.zone == .battlefield)
-    let g :=
-      if reconcileControl then
-        reconcileControlAfterTransitionFwd pre g (cause := expCause)
-          (deferPlayFromExileLogs := true) (fromEventIdx? := some fromIdx)
-      else g
-    if deferPlayFromExileLogs then g else emitExpiredPlayFromExileLogs pre g fromIdx
+    if reconcileControl then
+      reconcileControlAfterTransitionFwd pre g (cause := expCause)
+    else g
   | none =>
     g.record (GameEvent.ceasedToExist g.turnNumber { id := some id } (cause := effCause))
 
@@ -93,10 +88,8 @@ effects across sibling emblems collapse into a single copy-end log (CR 114.5 / 6
 def ceaseEndingCommandEmblemsWhere (g : Game) (pred : EffectId → EffectDuration → Bool)
     (cause : Option EventCause := none) (reconcileControl : Bool := false)
     (preState? : Option Game := none)
-    (skipLogIds : Array ObjectId := #[])
-    (deferPlayFromExileLogs : Bool := false) : Game :=
+    (skipLogIds : Array ObjectId := #[]) : Game :=
   let pre := preState?.getD g
-  let fromIdx := g.events.size
   let seedIds : Array ObjectId :=
     g.activeEffects.foldl (fun acc (eid, e) =>
       match e with
@@ -137,10 +130,8 @@ def ceaseEndingCommandEmblemsWhere (g : Game) (pred : EffectId → EffectDuratio
     let g :=
       if reconcileControl then
         reconcileControlAfterTransitionFwd pre g (cause := expCause)
-          (deferPlayFromExileLogs := true) (fromEventIdx? := some fromIdx)
       else g
-    let g := embEntries.foldl (fun acc (_, embName) => acc.logMsg s!"{embName} ends") g
-    if deferPlayFromExileLogs then g else emitExpiredPlayFromExileLogs pre g fromIdx
+    embEntries.foldl (fun acc (_, embName) => acc.logMsg s!"{embName} ends") g
 
 /-- Move an object to a new zone, assigning a new object identity (CR 400.7).
 Auras and Equipment attached to a permanent that leaves the battlefield
