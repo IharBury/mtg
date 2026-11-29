@@ -1,4 +1,5 @@
 import Mtg.Engine.Game.CastExtras
+import Mtg.Engine.Game.ModeledTriggers
 
 /-!
 # Unified `Instruction` Interpreter & `stepEnv` (CR 608 / 614.6 / 616.1)
@@ -2789,20 +2790,31 @@ private def execSearchLibrary (g : Game) (env : EvalEnv) (ctx : InterpCtx)
   if !g.stillInGame searcher then g
   else
     let alsoHand := spec.zones.zones.contains .hand
+    let alsoGraveyard := spec.zones.zones.contains .graveyard
     let count :=
       match spec.count with
       | .anyNumber =>
-        (g.player searcher).library.size + (if alsoHand then (g.player searcher).hand.size else 0)
+        (g.player searcher).library.size +
+          (if alsoHand then (g.player searcher).hand.size else 0) +
+          (if alsoGraveyard then (g.player searcher).graveyard.size else 0)
       | _ => (evalInterpCountRange g env spec.count).2
     let pred (o : GameObject) : Bool :=
       EvalExpr.evalObjectPred g env (.live o) spec.filter
     let rawLabel := ToOracle.toOracle {} spec.filter
     let label :=
-      if rawLabel.endsWith " card" || rawLabel.endsWith " cards" then rawLabel
+      if rawLabel.endsWith " card" || rawLabel.endsWith " cards" ||
+          rawLabel.contains " card " || rawLabel.contains " cards " then rawLabel
       else s!"{rawLabel} card"
+    let extraCounters : CounterBag := spec.mods.enterCounters.filterMap fun (k, ve) =>
+      let n := (EvalExpr.evalValue g env ve).toNat
+      if n > 0 then some (k, n) else none
     let sdest : SearchDest :=
       if alsoHand && spec.zones.zones.contains .library then
         .battlefieldFromHandOrLibrary
+      else if alsoGraveyard && spec.zones.zones.contains .library then
+        .battlefieldFromGraveyardOrLibrary extraCounters
+      else if alsoGraveyard && !spec.zones.zones.contains .library then
+        .battlefieldFromGraveyardOnly extraCounters
       else if spec.groupConstraint? == some .distinctNames &&
           (match spec.dest with | .hand _ => true | _ => false) then
         .handDistinctNames
@@ -2818,6 +2830,7 @@ private def execSearchLibrary (g : Game) (env : EvalEnv) (ctx : InterpCtx)
     g.beginLibrarySearchObj searcher pred label sdest (count := count)
       (alsoHand := alsoHand)
       (optional := optional)
+      (alsoGraveyard := alsoGraveyard)
 
 private def execPlayer (g : Game) (ctx : InterpCtx) (op : PlayerOp) :
     Game × Option StepOutcome × Array InterpCont :=
@@ -4310,10 +4323,11 @@ partial def resumeInterpreter (g : Game) (st : InterpState) : Game := Id.run do
             ctx := { ctx with oneShotEffectId := ⟨0⟩ }
           queue := #[body]
         | .forEachPlayerRest v players body =>
-          match players[0]? with
+          let living := players.filter g.stillInGame
+          match living[0]? with
           | none => pure ()
           | some p =>
-            let rem := players.extract 1 players.size
+            let rem := living.extract 1 living.size
             if !rem.isEmpty then
               stack := stack.push (.forEachPlayerRest v rem body)
             g := g.change (.bindStepOutcome v { players := #[p], succeeded := true })
@@ -4454,6 +4468,61 @@ partial def resumeInterpreter (g : Game) (st : InterpState) : Game := Id.run do
           let stillExiled := exiled.filter fun id => (g.findObject? id).any (·.zone == .exile)
           g := g.change (.bindStepOutcome exiledVar {
             objects := stillExiled, movedCount := stillExiled.size, succeeded := !stillExiled.isEmpty })
+        | .collectDiscardPlayers count currentPlayer? rest chosen afterBatch? =>
+          let mut allChosen := chosen
+          if let some prevP := currentPlayer? then
+            let picked := (g.currentStepEnv.find? (·.1 == interpChoiceVar)).map (·.2.objects) |>.getD #[]
+            g := g.change (.bindStepOutcome interpChoiceVar {})
+            if g.stillInGame prevP then
+              allChosen := allChosen.push (prevP, picked)
+          let mut rem := rest
+          let mut prompted := false
+          while !rem.isEmpty && !prompted do
+            let pid := rem[0]!
+            rem := rem.extract 1 rem.size
+            if g.stillInGame pid then
+              let hand := g.discardableHandIds pid
+              if hand.size ≤ count then
+                if hand.isEmpty then
+                  g := g.logMsg s!"{(g.player pid).name} has no cards to discard"
+                allChosen := allChosen.push (pid, hand)
+              else
+                stack := stack.push (.collectDiscardPlayers count (some pid) rem allChosen afterBatch?)
+                g := g.beginResolutionChoice pid (.chooseCards hand count .collectDiscard)
+                  s!"{(g.player pid).name} discards {count} cards"
+                prompted := true
+          if !prompted then
+            let livingChosen := allChosen.filter (fun (pid, _) => g.stillInGame pid)
+            let oppIds := livingChosen.map Prod.fst
+            let pairs := livingChosen.foldl (fun acc (pid, ids) =>
+              acc ++ ids.map (fun id => (pid, id))) #[]
+            let startIdx := g.events.size
+            let cause := interpCause g ctx
+            if !pairs.isEmpty then
+              g := g.withBatch (some cause) fun g =>
+                g.discardMultiHandIdsLoop pairs (logEach := true) (cause := some cause)
+            if let some (minMatch, matchPred, follow) := afterBatch? then
+              stack := stack.push (.afterCollectDiscardBatch oppIds startIdx minMatch matchPred follow)
+        | .afterCollectDiscardBatch opps startIdx minMatch matchPred follow =>
+          let env := interpEnv g ctx
+          let matchedBy (opp : PlayerId) : Nat :=
+            (g.events.extract startIdx g.events.size).foldl (fun acc e =>
+              match e.change with
+              | .rules (.zone (.moved _ after (.hand q) toZone .discard _ _ _)) =>
+                if q == opp && toZone != .hand q && isPublicZone toZone &&
+                    !after.faceDown && EvalExpr.evalObjectPred g env (.lki after) matchPred then
+                  acc + 1
+                else acc
+              | _ => acc) 0
+          let shortCount := (opps.filter (fun opp => g.stillInGame opp && matchedBy opp < minMatch)).size
+          if shortCount > 0 then
+            match follow with
+            | .player (.drawCards who (.const k)) =>
+              queue := #[.player (.drawCards who (.const (k * Int.ofNat shortCount)))]
+            | _ =>
+              if shortCount > 1 then
+                stack := stack.push (.repeatRest (shortCount - 1) follow)
+              queue := #[follow]
         | .afterMoveLoop remainingIds dest verb mods cause fromEventIdx? =>
           let env := interpEnv g ctx
           if g.currentBatch.isSome then
@@ -5076,14 +5145,31 @@ partial def resumeInterpreter (g : Game) (st : InterpState) : Game := Id.run do
                 if paused then return g'
                 g := g'
               | none =>
-                match ps[0]? with
-                | none => queue := #[]
-                | some p0 =>
-                  let rem := ps.extract 1 ps.size
-                  if !rem.isEmpty then
-                    stack := stack.push (.forEachPlayerRest v rem body)
-                  g := g.change (.bindStepOutcome v { players := #[p0], succeeded := true })
-                  queue := #[body]
+                let collectDiscardSpec? : Option (Nat × Option (Nat × ObjectPred × Instruction)) :=
+                  match body with
+                  | .bind vDisc
+                      (.moveZone (.inZones (.handOf (.stepPlayers v1)) .anyObject) .graveyard .discard
+                        { choice? := some { count := .exact (.const n), atRandom := false, filter? := none, unlessMatching? := none, .. }, .. })
+                      (.ifCond (.cmp .lt (.aggregate .count .one (.filter (.stepObjects vDisc') matchPred)) (.const m))
+                        follow .noop) =>
+                    if v == v1 && vDisc == vDisc' && n > 0 && m ≥ 0 then
+                      some (n.toNat, some (m.toNat, matchPred, follow))
+                    else none
+                  | _ => none
+                match collectDiscardSpec? with
+                | some (n, afterBatch?) =>
+                  g := g.change (.bindStepOutcome interpChoiceVar {})
+                  stack := stack.push (.collectDiscardPlayers n none ps #[] afterBatch?)
+                  queue := #[]
+                | none =>
+                  match ps[0]? with
+                  | none => queue := #[]
+                  | some p0 =>
+                    let rem := ps.extract 1 ps.size
+                    if !rem.isEmpty then
+                      stack := stack.push (.forEachPlayerRest v rem body)
+                    g := g.change (.bindStepOutcome v { players := #[p0], succeeded := true })
+                    queue := #[body]
           | .eachObject oe =>
             let oids := resolveObjectIds g env oe
             let batchCopy? : Option (PlayerExpr × Array CopyModification) :=

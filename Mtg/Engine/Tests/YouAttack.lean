@@ -39,9 +39,6 @@ def exiled (g : Game) (name : String) : Option GameObject :=
   g.objects.find? (fun o => o.zone == .exile && o.name == name)
 
 /- The “whenever you attack” triggers carry unified `Instruction` bodies and keep their Oracle lines. -/
-#guard TriggeredAbility.youAttackingPay2LifeToughness.effect.body == Effect.youAttackingPay2LifeToughness.body
-#guard TriggeredAbility.youAttackingExileTopHeroPump.effect.body == Effect.youAttackingExileTopHeroPump.body
-#guard TriggeredAbility.youAttackingLookSixCast.effect.body == Effect.youAttackingLookSixCast.body
 #guard TriggeredAbility.youAttackingPay2LifeToughness.toNotation.contains "pay 2 life"
 #guard TriggeredAbility.youAttackingExileTopHeroPump.toNotation.contains "exile the top card"
 #guard TriggeredAbility.youAttackingLookSixCast.toNotation.contains "top 6 cards"

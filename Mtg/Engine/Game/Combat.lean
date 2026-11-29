@@ -1,4 +1,4 @@
-import Mtg.Engine.Game.SpellResolution
+import Mtg.Engine.Game.Choices
 
 /-!
 # Combat (CR 506–510)

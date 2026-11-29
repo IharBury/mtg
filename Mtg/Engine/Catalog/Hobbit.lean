@@ -483,29 +483,6 @@ def wellWornSpatula : CardDef :=
     "Equip {1} ({1}: Attach to target creature you control. Equip only as a sorcery.)",
   ]
 
-/-- Dual land: enters tapped; `{T}: Add {A} or {B}`; tap, pay, and sacrifice
-for two +1/+1 counters on a typed creature you control. The Oracle text is
-reconstructed from the colors and creature types. -/
-def hobbitDualLand (name : String) (a b : Color) (creatureTypes : Array String) :
-    CardDef :=
-  let plusTwoEffect : Effect :=
-    let spec : TargetSpec :=
-      if creatureTypes.isEmpty then .creatureYouControl
-      else .creatureYouControlAnySubtype (CardSubtype.ofSubtypes creatureTypes)
-    Effect.mkAbility spec (Instruction.putPlusOne (.target 0) 2)
-  land name
-    (s!"This land enters tapped.\n{dualAddClause a b}\n" ++
-      s!"\{2}{manaSymbolsText #[.colored a, .colored b]}, \{T}, Sacrifice this land: " ++
-      s!"Put two +1/+1 counters on target {orJoin creatureTypes.toList} you control. " ++
-      "Activate only as a sorcery.")
-    (activatedAbilities := #[
-      ActivatedAbility.manaAbility
-        (.oneOf (.explicit #[.colored a, .colored b]) (.const 1)),
-      activated
-        plusTwoEffect
-        (ManaCost.ofGenericAndColors 2 [a, b])
-        (tap := true) (sacrificeSource := true) (timing := .sorcery)])
-
 def elvenkingsHalls : CardDef :=
   fromOracle [
     "Elvenking's Halls",

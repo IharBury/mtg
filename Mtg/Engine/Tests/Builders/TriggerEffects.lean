@@ -1,3 +1,4 @@
+import Mtg.Engine.Tests.AstBuilders
 import Mtg.Engine.Card.Trigger
 
 /-!
@@ -633,11 +634,6 @@ def triggerCreateTreasuresEqualDamagedPlayerArtifacts : Effect :=
       (ValueExpr.count (.inZones .battlefield (.all #[
         .hasType .artifact, .controlledBy (.ofExpr (.triggerPlayer .damagedPlayer))]))) }
 
-/-- Deal 1 damage to any target, then amass Orcs 1. -/
-def triggerDeal1ThenAmassOrcs : Effect :=
-  { targets := .anyTarget
-    body := .seq #[Instruction.dealDamageFixed (.targetSlot 0) 1, Instruction.amassFixed 1 .orc] }
-
 /-- Untap all attacking creatures and add an additional combat phase. -/
 def triggerUntapAttackersExtraCombat : Effect :=
   { body := .seq #[
@@ -821,10 +817,6 @@ def triggerOthersOfSubtypeGetEqualSourceToughness (subtype : CardSubtype) : Effe
   { body := Instruction.pump (otherSubtypeYouControlExpr subtype)
       (.objectStat .toughness .this) (.objectStat .toughness .this) }
 
-/-- Plan counter + scry `n`. -/
-def triggerScryAndPlan (n : Nat) : Effect :=
-  { body := .seq #[Instruction.putCounters .this .plan (.const 1), Instruction.scryFixed n] }
-
 /-- Plan counter + each opponent loses `n` life and you gain `n` life. -/
 def triggerDrainAndPlan (n : Nat) : Effect :=
   { body := .seq #[
@@ -962,21 +954,6 @@ def triggerPumpOrCounterIfScried : Effect :=
 def triggerAddGreenPerChargeCounter : Effect :=
   { body := Instruction.addMana { spec := .sequence #[(.colored .green, .counterCount (some .charge) .this)] } }
 
-/-- Fblthp: draw two; if library empty, win the game; else owner shuffles this into library. -/
-def triggerDrawTwoWinIfEmptyShuffleSource : Effect :=
-  { body := .seq #[
-      Instruction.drawFixed 2,
-      .ifCond (.cmp .eq (.playerMetric .librarySize .you) (.const 0))
-        (.player (.setStatus .you .winGame))
-        (.moveZone .this (.library .owner .shuffledIn) .put)
-    ] }
-
-/-- Surveil 1; if a card with MV ≤ life gained this turn is put into your graveyard this way, put it into your hand. -/
-def triggerSurveilReturnIfGainedLife : Effect :=
-  { body := .bind ⟨0⟩ (Instruction.surveilFixed 1)
-      (.moveZone (.filter (.stepObjects ⟨0⟩) (.stat .manaValue .le (.playerMetric .lifeGainedThisTurn .you)))
-        (.hand .owner) .put) }
-
 /-- Exile up to one target creature until this Aura leaves; enchanted creature becomes a copy of it until this leaves. -/
 def triggerExileOtherCopyEnchanted : Effect :=
   { targets := TargetSpec.creature.asUpTo 1
@@ -1069,10 +1046,6 @@ def enterCreateZabu : Effect :=
 def enterOppCreatesTheVoid : Effect :=
   { targets := .opponent
     body := Instruction.createTokensFixed .theVoid 1 (.target 0) }
-
-def enterCreateSturdyShieldAttach : Effect :=
-  { body := .bind ⟨0⟩ (Instruction.createTokensFixed .sturdyShield 1)
-      (.permanent (.attach (.stepObjects ⟨0⟩) .this)) }
 
 def enterExileGyPlayUntilNextTurn : Effect :=
   { targets := .equipmentInstantOrSorceryInYourGraveyard

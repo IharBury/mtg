@@ -172,14 +172,6 @@ def targetsHandOrLibrary : ZoneEndpointSpec → Bool
   | .inZones zs => zs.zones.any (fun z => z == .hand || z == .library)
   | _ => false
 
-/-- True iff concrete `Zone` `z` satisfies this endpoint when owner filtering is
-not needed (owner filtering on `inZones` is checked by callers with `Game`). -/
-def matchesZoneKind (spec : ZoneEndpointSpec) (zk : ZoneKind) : Bool :=
-  match spec with
-  | .any => true
-  | .inZones zs => zs.zones.contains zk
-  | .notIn forbidden => zk != forbidden
-
 end ZoneEndpointSpec
 
 instance : HasTextChange ZoneEndpointSpec where
@@ -414,10 +406,6 @@ def flattenOr : TriggerPattern → Array TriggerPattern
   | .whenCond inner c => inner.flattenOr.map (TriggerPattern.whenCond · c)
   | other => #[other]
 
-/-- Check whether `p` structurally contains a pattern satisfying `pred`. -/
-def anyBranch (p : TriggerPattern) (pred : TriggerPattern → Bool) : Bool :=
-  p.flattenOr.any pred || p.flattenDisjuncts.any (fun (atom, _) => pred atom)
-
 /-- Default leading trigger word for canonical Oracle rendering (CR 603.1). -/
 def defaultWord : TriggerPattern → TriggerWord
   | .stepBegins _ _ => .at
@@ -540,236 +528,35 @@ def permanentLeaves (subject : ObjectPred) : TriggerPattern :=
 
 def thisEnters : TriggerPattern := permanentEnters (.sameAs .this)
 def thisDies : TriggerPattern := permanentDies (.sameAs .this)
-def thisCreatureDies : TriggerPattern := permanentDies (.all #[.sameAs .this, .hasType .creature])
-def thisLeaves : TriggerPattern := permanentLeaves (.sameAs .this)
 def thisAttacks : TriggerPattern := .attacks (.sameAs .this)
-def thisAttacksAlone : TriggerPattern := .attacks (.sameAs .this) .any (alone := true)
-def thisBecomesBlocked : TriggerPattern := .becomesBlocked (.sameAs .this)
-def thisBecomesTapped : TriggerPattern := .becomesTapped (.sameAs .this)
-def thisTappedForTeamwork : TriggerPattern :=
-  .becomesTapped (.sameAs .this) (costKind? := some .teamwork)
 def thisDealtDamage : TriggerPattern := .damageDealt .anyObject (.object (bfFilter (.sameAs .this)))
 def thisDealtNoncombatDamage : TriggerPattern :=
   .damageDealt .anyObject (.object (bfFilter (.sameAs .this))) (noncombatOnly := true)
 def thisDealsCombatDamageToPlayer : TriggerPattern :=
   .damageDealt (.sameAs .this) (.player .any) (combatOnly := true)
-def thisDealsCombatDamageToPlayerOrBattle : TriggerPattern :=
-  .damageDealt (.sameAs .this) (.playerOrObject .any (bfFilter (.hasType .battle))) (combatOnly := true)
-def thisDealsCombatDamageToPlayerOrPlaneswalker : TriggerPattern :=
-  .damageDealt (.sameAs .this) (.playerOrObject .any (bfFilter (.hasType .planeswalker))) (combatOnly := true)
 def thisBecomesTargetByOpponent : TriggerPattern :=
   .becomesTarget (.object (.sameAs .this)) .opponent .spellOrAbility
-def spellTargetsThis : TriggerPattern :=
-  .becomesTarget (.object (.sameAs .this)) .any .spell
 def thisCast : TriggerPattern := .castSpell .you (.sameAs .this)
-def thisDiscarded : TriggerPattern := .discard .you (.sameAs .this)
-def thisCycled : TriggerPattern := .discard .you (.sameAs .this) (mustBeCycle := true)
-
-def enchantedDies : TriggerPattern := permanentDies (.sameAs .attachedHost)
-def equippedAttacks : TriggerPattern := .attacks (.sameAs .attachedHost)
 def equippedAttacksAlone : TriggerPattern := .attacks (.sameAs .attachedHost) .any (alone := true)
-def equippedBecomesTapped : TriggerPattern := .becomesTapped (.sameAs .attachedHost)
-def equippedDealsCombatDamageToPlayer : TriggerPattern :=
-  .damageDealt (.sameAs .attachedHost) (.player .any) (combatOnly := true)
-def enchantedAttacksOrBlocks : TriggerPattern :=
-  .or (.attacks (.sameAs .attachedHost)) (.blocks (.sameAs .attachedHost))
-
 def landYouControlEnters : TriggerPattern :=
   permanentEnters (.all #[.hasType .land, .controlledBy .you])
-def subtypeYouControlEnters (sub : CardSubtype) : TriggerPattern :=
-  permanentEnters (.all #[.hasSubtype (.literal sub), .controlledBy .you])
-def forestYouControlEnters : TriggerPattern := subtypeYouControlEnters .forest
-def mountainYouControlEnters : TriggerPattern := subtypeYouControlEnters .mountain
-def artifactYouControlEnters : TriggerPattern :=
-  permanentEnters (.all #[.hasType .artifact, .controlledBy .you])
-def creatureYouControlEnters : TriggerPattern :=
-  permanentEnters (.all #[.hasType .creature, .controlledBy .you])
-def equipmentYouControlEnters : TriggerPattern :=
-  permanentEnters (.all #[.hasType .artifact, .hasSubtype (.literal .equipment), .controlledBy .you])
-def tokenYouControlEnters : TriggerPattern :=
-  permanentEnters (.all #[.isToken true, .controlledBy .you])
-
-def anotherCreatureYouControlEnters : TriggerPattern :=
-  permanentEnters (.all #[.otherThan .this, .hasType .creature, .controlledBy .you])
-def anotherArtifactYouControlEnters : TriggerPattern :=
-  permanentEnters (.all #[.otherThan .this, .hasType .artifact, .controlledBy .you])
 def anotherSubtypeYouControlEnters (sub : CardSubtype) : TriggerPattern :=
   permanentEnters (.all #[.otherThan .this, .hasSubtype (.literal sub), .controlledBy .you])
-def anotherNontokenCreatureYouControlEnters : TriggerPattern :=
-  permanentEnters (.all #[.otherThan .this, .isToken false, .hasType .creature, .controlledBy .you])
-def anotherNontokenArtifactYouControlEnters : TriggerPattern :=
-  permanentEnters (.all #[.otherThan .this, .isToken false, .hasType .artifact, .controlledBy .you])
-def anotherNontokenSubtypeYouControlEnters (sub : CardSubtype) : TriggerPattern :=
-  permanentEnters (.all #[.otherThan .this, .isToken false, .hasSubtype (.literal sub), .controlledBy .you])
-def anotherVillainOrArtifactYouControlEnters : TriggerPattern :=
-  permanentEnters (.all #[.otherThan .this, .controlledBy .you,
-    .any #[.hasSubtype (.literal .villain), .hasType .artifact]])
-def anotherCreatureOrPlaneswalkerYouControlEnters : TriggerPattern :=
-  permanentEnters (.all #[.otherThan .this, .controlledBy .you,
-    .any #[.hasType .creature, .hasType .planeswalker]])
-def thisOrAnotherCreatureYouControlEnters : TriggerPattern :=
-  permanentEnters (.any #[.sameAs .this, .all #[.hasType .creature, .controlledBy .you]])
-def thisOrNontokenSubtypeYouControlEnters (sub : CardSubtype) : TriggerPattern :=
-  permanentEnters (.any #[.sameAs .this, .all #[.isToken false, .hasSubtype (.literal sub), .controlledBy .you]])
-def thisOrAnotherSubtypeYouControlEnters (sub : CardSubtype) : TriggerPattern :=
-  permanentEnters (.any #[.sameAs .this, .all #[.hasSubtype (.literal sub), .controlledBy .you]])
-def anotherSubtypeOrEquipmentYouControlEnters (sub : CardSubtype) : TriggerPattern :=
-  permanentEnters (.all #[.otherThan .this, .controlledBy .you,
-    .any #[.hasSubtype (.literal sub), .all #[.hasType .artifact, .hasSubtype (.literal .equipment)]]])
-def creatureOpponentControlsEnters : TriggerPattern :=
-  permanentEnters (.all #[.hasType .creature, .controlledBy .opponent])
-def creatureYouControlPowerAtLeastEnters (n : Int) : TriggerPattern :=
-  permanentEnters (.all #[.hasType .creature, .controlledBy .you, .stat .power .ge (.const n)])
-
-def creatureYouControlDies : TriggerPattern :=
-  permanentDies (.all #[.hasType .creature, .controlledBy .you])
-def nontokenCreatureYouControlDies : TriggerPattern :=
-  permanentDies (.all #[.isToken false, .hasType .creature, .controlledBy .you])
-def otherCreaturesDie : TriggerPattern :=
-  permanentDies (.all #[.otherThan .this, .hasType .creature])
-def anotherCreatureOrPlaneswalkerYouControlDies : TriggerPattern :=
-  permanentDies (.all #[.otherThan .this, .controlledBy .you,
-    .any #[.hasType .creature, .hasType .planeswalker]])
-def anotherGoblinOrcArmyYouControlDies : TriggerPattern :=
-  permanentDies (.all #[.otherThan .this, .hasType .creature, .controlledBy .you,
-    .any #[.hasSubtype (.literal .goblin), .hasSubtype (.literal .orc), .hasSubtype (.literal .army)]])
-def villainYouControlDies : TriggerPattern :=
-  permanentDies (.all #[.hasType .creature, .hasSubtype (.literal .villain), .controlledBy .you])
-def attackingCreatureYouControlDies : TriggerPattern :=
-  permanentDies (.all #[.hasType .creature, .combatRole .attacking, .controlledBy .you])
-def anotherCreatureYouControlLeaves : TriggerPattern :=
-  permanentLeaves (.all #[.otherThan .this, .hasType .creature, .controlledBy .you])
-def anotherNonlandYouControlReturnedToHand : TriggerPattern :=
-  .zoneChange (.all #[.otherThan .this, .not (.hasType .land), .controlledBy .you])
-    .battlefield .hand
-def creatureCardLeavesYourGy : TriggerPattern :=
-  .zoneChange (.all #[.hasType .creature, .isKind .card]) .yourGraveyard (.notIn .graveyard)
-def creatureCardPutIntoYourGy : TriggerPattern :=
-  .zoneChange (.all #[.hasType .creature, .isKind .card]) .any .yourGraveyard
-
 def youAttack : TriggerPattern :=
   .attacks (.all #[.hasType .creature, .controlledBy .you])
-def youAttackWithSubtype (sub : CardSubtype) : TriggerPattern :=
-  .attacks (.all #[.hasSubtype (.literal sub), .controlledBy .you])
-def youAttackWithTwoOrMoreToPlayer : TriggerPattern :=
-  .attacks (.all #[.hasType .creature, .controlledBy .you]) (.player .any) (minAttackers := 2)
-def youAttackWithTotalPower (n : Int) : TriggerPattern :=
-  .attacks (.all #[.hasType .creature, .controlledBy .you]) .any (minTotalPower? := some n)
-def creatureYouControlAttacks : TriggerPattern :=
-  .attacks (.all #[.hasType .creature, .controlledBy .you])
-def creatureYouControlAttacksAlone : TriggerPattern :=
-  .attacks (.all #[.hasType .creature, .controlledBy .you]) .any (alone := true)
-def creatureYouControlAttacksPlayerAlone : TriggerPattern :=
-  .attacks (.all #[.hasType .creature, .controlledBy .you]) (.player .any) (alone := true)
-def equippedCreatureYouControlAttacks : TriggerPattern :=
-  .attacks (.all #[.hasType .creature, .controlledBy .you,
-    .hasAttachment { zones := .battlefield, pred := .hasSubtype (.literal .equipment) }])
-def creatureAttacksYouOrYourPlaneswalker : TriggerPattern :=
-  .attacks (.hasType .creature) (.playerOrPlaneswalker .you)
 def creaturesAttackYourOpponent : TriggerPattern :=
   .attacks (.hasType .creature) (.player .opponent)
-def zombieTokenPowerSixAttacks : TriggerPattern :=
-  .attacks (.all #[.isToken true, .hasSubtype (.literal .zombie), .controlledBy .you,
-    .stat .power .ge (.const 6)])
-def sphinxesYouControlAttack : TriggerPattern :=
-  .attacks (.all #[.hasSubtype (.literal .sphinx), .controlledBy .you])
-    (countIntoLastKnown := true)
-def merfolkYouControlAttackPlayer : TriggerPattern :=
-  .attacks (.all #[.hasSubtype (.literal .merfolk), .controlledBy .you]) (.player .any)
-def opponentSmallCreatureBlocks : TriggerPattern :=
-  .blocks (.all #[.hasType .creature, .controlledBy .opponent,
-    .any #[.stat .power .le (.const 1), .stat .toughness .le (.const 1)]])
-
 def combatDamageToYou : TriggerPattern :=
   .damageDealt (.hasType .creature) (.player .you) (combatOnly := true)
-def opponentsDealtCombatDamageYourTurn : TriggerPattern :=
-  .damageDealt .anyObject (.player .opponent) (combatOnly := true) (duringYourTurn := true)
-def opponentsDealtNoncombatDamage : TriggerPattern :=
-  .damageDealt .anyObject (.player .opponent) (noncombatOnly := true)
-def heroesYouControlDealDamageToPlayer : TriggerPattern :=
-  .damageDealt (.all #[.hasSubtype (.literal .hero), .controlledBy .you]) (.player .any)
-def armyYouControlCombatDamageToPlayer : TriggerPattern :=
-  .damageDealt (.all #[.hasSubtype (.literal .army), .controlledBy .you]) (.player .any) (combatOnly := true)
-def creatureYouControlDealtDamage : TriggerPattern :=
-  .damageDealt .anyObject (.object (bfFilter (.all #[.hasType .creature, .controlledBy .you])))
-
 def youCastSpell : TriggerPattern := .castSpell .you .anyObject
-def opponentCastsSpell : TriggerPattern := .castSpell .opponent .anyObject
-def youCastCreature : TriggerPattern := .castSpell .you (.hasType .creature)
 def youCastNoncreature : TriggerPattern := .castSpell .you (.not (.hasType .creature))
 def youCastInstantOrSorcery : TriggerPattern :=
   .castSpell .you (.any #[.hasType .instant, .hasType .sorcery])
-def youCastArtifactOrCreature : TriggerPattern :=
-  .castSpell .you (.any #[.hasType .artifact, .hasType .creature])
 def youCastColor (c : Color) : TriggerPattern := .castSpell .you (.hasColor (.literal c))
-def youCastColorFromHand (c : Color) : TriggerPattern :=
-  .castSpell .you (.hasColor (.literal c)) (fromZone? := some .hand)
-def youCastSubtype (sub : CardSubtype) : TriggerPattern :=
-  .castSpell .you (.hasSubtype (.literal sub))
-def youCastWithTreasure : TriggerPattern :=
-  .castSpell .you .anyObject (manaSpent? := some .fromTreasure)
-def youCastPreparedSpell : TriggerPattern :=
-  .castSpell .you .anyObject (mustBePrepared := true)
-def youCastSecondSpell : TriggerPattern :=
-  .castSpell .you .anyObject (nthOfFilter? := some 2)
-def anyPlayerCastsSecondSpell : TriggerPattern :=
-  .castSpell .any .anyObject (nthOfFilter? := some 2)
-def youCastFirstNoncreature : TriggerPattern :=
-  .castSpell .you (.not (.hasType .creature)) (nthOfFilter? := some 1)
-def opponentCastsFirstNoncreature : TriggerPattern :=
-  .castSpell .opponent (.not (.hasType .creature)) (nthOfFilter? := some 1)
-def opponentCastsSpellMvAtMost (n : Nat) : TriggerPattern :=
-  .castSpell .opponent (.stat .manaValue .le (.const n))
-def opponentCastsMatchingParity : TriggerPattern :=
-  .castSpell .opponent (.statParity .manaValue .chosenOnSource)
-def youCastTargetingCreatureYouControl : TriggerPattern :=
-  .castSpell .you .anyObject
-    (targets? := some (.object (bfFilter (.all #[.hasType .creature, .controlledBy .you]))))
-def youCastTargetingCreature : TriggerPattern :=
-  .castSpell .you .anyObject (targets? := some (.object (bfFilter (.hasType .creature))))
-def youCastInstantSorceryTargetingArtifactOrLand : TriggerPattern :=
-  .castSpell .you (.any #[.hasType .instant, .hasType .sorcery])
-    (targets? := some (.object (bfFilter (.any #[.hasType .artifact, .hasType .land]))))
-def youCastTargetingOpponentOrTheirCreature : TriggerPattern :=
-  .castSpell .you .anyObject
-    (targets? := some (.playerOrObject .opponent (bfFilter (.all #[.hasType .creature, .controlledBy .opponent]))))
-def youCastEquipmentOrTargetingCreatureYouControl : TriggerPattern :=
-  .or (.castSpell .you (.hasSubtype (.literal .equipment)))
-      youCastTargetingCreatureYouControl
-
-def youActivateCreatureAbility : TriggerPattern :=
-  .activateAbility .you (.hasType .creature) .any
-def youActivateLoyaltyAbility (minRemoved : Nat := 0) : TriggerPattern :=
-  .activateAbility .you .anyObject (.loyalty minRemoved)
-def opponentActivatesLoyaltyAbility : TriggerPattern :=
-  .activateAbility .opponent .anyObject (.loyalty 0)
-def youTargetPlayerOrPermanentWithAbility : TriggerPattern :=
-  .becomesTarget .playerOrPermanent .you .ability
-
 def putCountersOnSelf (kind : CounterKind) : TriggerPattern :=
   .putCounters none (some kind) (.sameAs .this)
-def youPutCountersOnGoblinOrcArmy : TriggerPattern :=
-  .putCounters (some .you) none (.all #[.controlledBy .you,
-    .any #[.hasSubtype (.literal .goblin), .hasSubtype (.literal .orc), .hasSubtype (.literal .army)]])
-def youPutLoyaltyCounters : TriggerPattern :=
-  .putCounters (some .you) (some .loyalty) (.hasType .planeswalker)
-def youPutPlusOneOnCreature : TriggerPattern :=
-  .putCounters (some .you) (some .plusOnePlusOne) (.hasType .creature)
-def youPutPlusOneOnOtherCreature : TriggerPattern :=
-  .putCounters (some .you) (some .plusOnePlusOne) (.all #[.otherThan .this, .hasType .creature])
-def youPutPlusOneOnOtherHeroYouControl : TriggerPattern :=
-  .putCounters (some .you) (some .plusOnePlusOne)
-    (.all #[.otherThan .this, .hasSubtype (.literal .hero), .controlledBy .you])
-
-def youSacrificeToken : TriggerPattern := .sacrifice .you (.isToken true)
 def youSacrificeOtherCreature : TriggerPattern :=
   .sacrifice .you (.all #[.otherThan .this, .hasType .creature])
-def creaturesYouControlBecomeTapped : TriggerPattern :=
-  .becomesTapped (.all #[.hasType .creature, .controlledBy .you])
-def creatureYouControlFirstTappedYourTurn : TriggerPattern :=
-  .becomesTapped (.all #[.hasType .creature, .controlledBy .you])
-    (onlyDuringYourTurn := true) (firstTimeThisTurn := true)
-
 def stepYourUpkeep : TriggerPattern := .stepBegins .upkeep (.player .you)
 def stepEachUpkeep : TriggerPattern := .stepBegins .upkeep (.player .any)
 def stepEachOpponentDrawStep : TriggerPattern := .stepBegins .draw (.player .opponent)
@@ -781,22 +568,6 @@ def stepYourEndStep : TriggerPattern := .stepBegins .end (.player .you)
 def stepEachEndStep : TriggerPattern := .stepBegins .end (.player .any)
 def stepEnchantedControllerUpkeep : TriggerPattern :=
   .stepBegins .upkeep (.controllerOf .attachedHost)
-
-def finalSagaChapterResolves : TriggerPattern :=
-  .stackObjectResolves (.all #[.hasSubtype (.literal .saga), .controlledBy .you])
-    (finalSagaChapterOnly := true)
-
-def youScry : TriggerPattern := .playerAction .you .scry
-def youScryOrSurveil : TriggerPattern :=
-  .or (.playerAction .you .scry) (.playerAction .you .surveil)
-def youProliferate : TriggerPattern := .playerAction .you .proliferate
-def theRingTemptsYou : TriggerPattern := .playerAction .you .ringTempts
-def youChooseRingBearer : TriggerPattern := .playerAction .you .chooseRingBearer
-
-def enterOrAttack : TriggerPattern := .or thisEnters thisAttacks
-def castGreenOrForestEnters : TriggerPattern := .or (youCastColor .green) forestYouControlEnters
-def enterOrOpponentDrawsExceptFirst : TriggerPattern :=
-  .or thisEnters (.drawCard .opponent (exceptFirstDrawStep := true))
 
 /-! ### Functorial `HasTextChange` (CR 612 / 613.1c) -/
 

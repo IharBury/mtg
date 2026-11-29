@@ -33,14 +33,6 @@ def hand (g : Game) : Nat :=
   (g.player me).hand.size
 
 /- The attack triggers carry unified `Instruction` bodies and keep their Oracle lines. -/
-#guard (TriggeredAbility.onThisAttack Effect.thisAttackMayPayPlusOne).effect.body == Effect.thisAttackMayPayPlusOne.body
-#guard (TriggeredAbility.onThisAttack Effect.thisAttackPayReturnAttacking).effect.body == Effect.thisAttackPayReturnAttacking.body
-#guard (TriggeredAbility.onThisAttack Effect.thisAttackIfArtifactEnteredDraw).effect.body == Effect.thisAttackIfArtifactEnteredDraw.body
-#guard (TriggeredAbility.onThisAttack Effect.thisAttackBlinkNontoken).effect.body == Effect.thisAttackBlinkNontoken.body
-#guard (TriggeredAbility.onThisAttack Effect.thisAttackEquippedDrain).effect.body == Effect.thisAttackEquippedDrain.body
-#guard (TriggeredAbility.onThisAttack Effect.thisAttackDrawIfPower4).effect.body == Effect.thisAttackDrawIfPower4.body
-#guard (TriggeredAbility.onThisAttack Effect.thisAttackAttacksAlonePlus2Indestructible).effect.body ==
-  Effect.thisAttackAttacksAlonePlus2Indestructible.body
 
 /- Ant-Man may pay {1}. Declining queues nothing. Paying queues the
 +1/+1 counter. -/

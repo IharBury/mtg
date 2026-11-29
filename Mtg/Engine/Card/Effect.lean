@@ -43,20 +43,8 @@ def setBasePT (who : ObjectExpr) (p t : ValueExpr)
     (dur : DurationExpr := .untilEndOfTurn) : Instruction :=
   .installEffect (.applyContinuous dur who (.setBasePT (some p) (some t)))
 
-def setBasePTFixed (who : ObjectExpr) (p t : Int)
-    (dur : DurationExpr := .untilEndOfTurn) : Instruction :=
-  setBasePT who (.const p) (.const t) dur
-
 def cantBeBlocked (who : ObjectExpr) (dur : DurationExpr := .untilEndOfTurn) : Instruction :=
   .installEffect (.applyContinuous dur who (.applyRule (.combat (.cantBeBlocked .self))))
-
-def doublePT (who : ObjectExpr) (dur : DurationExpr := .untilEndOfTurn) : Instruction :=
-  .installEffect (.applyContinuous dur who
-    (.modifyPT (.objectStat .power who) (.objectStat .toughness who)))
-
-def pumpAndTrample (who : ObjectExpr) (p t : Int) : Instruction :=
-  .installEffect (.applyContinuous .untilEndOfTurn who
-    (.all #[.modifyPT (.const p) (.const t), .grantKeywords #[Keyword.trample]]))
 
 def destroy (who : ObjectExpr) (mods : MoveMods := {}) : Instruction :=
   .moveZone who .graveyard .destroy mods
@@ -82,15 +70,8 @@ def tap (who : ObjectExpr) : Instruction :=
 def untap (who : ObjectExpr) : Instruction :=
   .permanent (.setTapped who false)
 
-def tapAndStun (who : ObjectExpr) (n : ValueExpr := .const 1) : Instruction :=
-  .seq #[tap who, putCounters who .stun n]
-
 def becomePrepared (who : ObjectExpr) : Instruction :=
   .permanent (.setDesignation who .prepared true)
-
-def becomeArtifactIndestructible (who : ObjectExpr) : Instruction :=
-  .installEffect (.applyContinuous .untilEndOfTurn who
-    (.all #[.modifyTypes { types := #[.artifact] }, .grantKeywords #[Keyword.indestructible]]))
 
 def putOnLibrary (who : ObjectExpr) (pos : LibraryPosSpec) : Instruction :=
   .moveZone who (.library .owner pos) .put {}
@@ -119,20 +100,11 @@ def discardFixed (n : Nat) (who : PlayerExpr := .you) (atRandom : Bool := false)
 def mill (n : ValueExpr := .const 1) (who : PlayerExpr := .you) : Instruction :=
   .moveZone (.topOfLibrary who n) .graveyard .mill {}
 
-def millFixed (n : Nat) (who : PlayerExpr := .you) : Instruction :=
-  mill (.const (Int.ofNat n)) who
-
 def scry (n : ValueExpr := .const 1) (who : PlayerExpr := .you) : Instruction :=
   .player (.scry who n)
 
-def scryFixed (n : Nat) (who : PlayerExpr := .you) : Instruction :=
-  scry (.const (Int.ofNat n)) who
-
 def surveil (n : ValueExpr := .const 1) (who : PlayerExpr := .you) : Instruction :=
   .player (.surveil who n)
-
-def surveilFixed (n : Nat) (who : PlayerExpr := .you) : Instruction :=
-  surveil (.const (Int.ofNat n)) who
 
 def gainLife (n : ValueExpr) (who : PlayerExpr := .you) : Instruction :=
   .life (.gain who n)
@@ -157,9 +129,6 @@ def createTokensFixed (spec : TokenSpec) (n : Nat)
 def addMana (spec : ManaProductionSpec) (who : PlayerExpr := .you) : Instruction :=
   .player (.addMana who spec)
 
-def addSimpleMana (types : Array ManaType) (who : PlayerExpr := .you) : Instruction :=
-  addMana { spec := .sequence (types.map fun t => (t, .const 1)) } who
-
 /-- Canonical compositional Recruit instruction: draw a card, then discard a card;
 if the discarded card isn't a land card, create a 1/1 white Human Soldier creature token. -/
 def recruit (who : PlayerExpr := .you) : Instruction :=
@@ -169,11 +138,6 @@ def recruit (who : PlayerExpr := .you) : Instruction :=
       (ifThen (.exists (.filter (.stepObjects ⟨0⟩) (.not (.hasType .land))))
         (createTokensFixed .humanSoldier 1 who))
   ]
-
-/-- If the object referred to by `ref` would die this turn, exile it instead. -/
-def exileIfDiesThisTurn (ref : ObjectRef := .target 0) : Instruction :=
-  .installEffect (.applyReplacement .untilEndOfTurn
-    (.exileInsteadOfDying { zones := .battlefield, pred := .sameAs ref } none))
 
 /-- Play an additional land this turn (CR 305.2). -/
 def extraLand (who : PlayerFilter := .you) (count : Nat := 1) : Instruction :=
@@ -196,11 +160,6 @@ def empowerJace (n : Nat) : Instruction :=
 def amass (amount : ValueExpr) (subtype : CardSubtype := .goblin)
     (who : PlayerExpr := .you) : Instruction :=
   .player (.amass who subtype amount)
-
-/-- Amass `subtype` `n`. -/
-def amassFixed (n : Nat) (subtype : CardSubtype := .goblin)
-    (who : PlayerExpr := .you) : Instruction :=
-  amass (.const (Int.ofNat n)) subtype who
 
 /-! ### Structural Predicates (CR 605.1a / 605.1b / Modal / Mana Inspection) -/
 
@@ -2534,9 +2493,6 @@ def dealDamage (amount : Nat) : Effect :=
 def pump (power toughness : Int) : Effect :=
   mkSpell .creature (Instruction.pumpFixed (.target 0) power toughness)
 
-def dealDamageToCreature (amount : Nat) : Effect :=
-  mkSpell .creature (Instruction.dealDamageFixed (.targetSlot 0) amount)
-
 def draw (n : Nat) : Effect :=
   mkSpell .none (Instruction.drawFixed n)
 
@@ -2590,12 +2546,6 @@ def equipEffect (subtype : Option CardSubtype := none) (worthy : Bool := false) 
       | some s => .creatureYouControlSubtype s
       | none => .creatureYouControl
   mkAbility spec (.permanent (.attach .this (.target 0)))
-
-def sourceGets (power toughness : Int) : Effect :=
-  mkAbility .none (Instruction.pumpFixed .this power toughness)
-
-def putPlusOnePlusOneOnSource (n : Nat) : Effect :=
-  mkAbility .none (Instruction.putPlusOne .this n)
 
 def targetCantBeBlockedThisTurn : Effect :=
   mkAbility .creature (Instruction.cantBeBlocked (.target 0))

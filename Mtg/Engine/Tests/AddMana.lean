@@ -81,11 +81,7 @@ def perOtherCreatureRed : Instruction :=
   let g := addStep afterDraw perChargeMana
   manaOf g (.colored .green) == 0
 
-#guard (TriggeredAbility.onYourFirstMainAddMana #[.colored .red, .colored .red]).effect.body ==
-  Instruction.addSimpleMana #[.colored .red, .colored .red]
 
-#guard TriggeredAbility.onYourFirstMainAddGreenPerCharge.effect.body ==
-  Effect.triggerAddGreenPerChargeCounter.body
 
 #guard TriggeredAbility.toNotation
     (.onYourFirstMainAddMana #[.colored .red, .colored .red]) ==

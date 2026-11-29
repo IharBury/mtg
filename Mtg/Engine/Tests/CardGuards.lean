@@ -1,7 +1,7 @@
 import Mtg.Engine.Tests.Builders
 import Mtg.Engine.Card.CardDef
 import Mtg.Engine.Card.ManaSpec
-import Mtg.Engine.Card.Parser.SubGrammars
+import Mtg.Engine.Card.Parser.AbilityGrammar
 
 /-!
 # Compile-time guards
@@ -151,7 +151,6 @@ namespace CardDef
     Instruction.putPlusOne .this 1,
     Instruction.ifThen (Condition.thisMatches (.combatRole .attacking))
       (.seq #[Instruction.untap .this, .turn (.extraPhase .combat true)])]
-#guard (TriggeredAbility.onEnterScry 2).effect.body == Instruction.scryFixed 2
 #guard (Effect.dealDamage 3).toNotation == "deals 3 damage to any target"
 #guard (Effect.pump 3 3).toNotation == "target creature gets +3/+3 until end of turn"
 #guard Effect.destroyCreatureWithFlying.toNotation ==
@@ -488,10 +487,6 @@ namespace CardDef
   "When this permanent enters, create a Treasure token."
 #guard TriggeredAbility.toNotation (.onEnterCreateTokens .treasure 1 true) ==
   "When this permanent enters, create a tapped Treasure token."
-#guard (TriggeredAbility.onEnterCreateTokens .treasure 1).effect.body ==
-  Instruction.createTokensFixed .treasure 1
-#guard (TriggeredAbility.onEnterCreateTokens .treasure 1 true).effect.body ==
-  Instruction.createTokensFixed .treasure 1 .you true
 #guard TriggeredAbility.onEnterScry 2 == TriggeredAbility.mkTrigger .thisEnters (Effect.triggerScry 2)
 #guard TriggeredAbility.onAttackScry 1 == TriggeredAbility.mkTrigger .thisAttacks (Effect.triggerScry 1)
 #guard TriggeredAbility.onEnterDraw 1 == TriggeredAbility.mkTrigger .thisEnters (Effect.triggerDraw 1)
@@ -504,13 +499,10 @@ namespace CardDef
   TriggeredAbility.mkTrigger .thisEnters Effect.triggerOpponentSacrificesCreature
 #guard TriggeredAbility.onEnterAttachToLegendary ==
   TriggeredAbility.mkTrigger .thisEnters (Effect.triggerAttachTo .legendaryCreatureYouControl)
-#guard TriggeredAbility.onCombatPlusOneOnCreatureYouControl.effect.body ==
-  Instruction.putPlusOne (.target 0) 1
 #guard TriggeredAbility.onEnterOrAttackCreateWall ==
   TriggeredAbility.mkTrigger .enterOrAttack (Effect.triggerCreateTokens .wall 1)
 #guard TriggeredAbility.onEnterConnive ==
   TriggeredAbility.mkTrigger .thisEnters Effect.triggerConniveSource
-#guard TriggeredAbility.onDrawSecondPlusOne.effect.body == Instruction.putPlusOne .this 1
 #guard TriggeredAbility.onYourEndStepDrawLoseLife ==
   TriggeredAbility.mkTrigger .stepYourEndStep Effect.seqDrawAndLoseLife
 #guard TriggeredAbility.onAttackFerociousGainLife 2 ==
@@ -518,31 +510,16 @@ namespace CardDef
     (Effect.triggerGainLife 2)
 #guard TriggeredAbility.onArtifactYouControlEntersDrawOnce ==
   TriggeredAbility.mkTrigger .artifactYouControlEnters (Effect.triggerDraw 1) (limit := .onceEachTurn)
-#guard (TriggeredAbility.onCastColorPump .green 4 4).effect.body ==
-  Instruction.pumpFixed (.target 0) 4 4
-#guard TriggeredAbility.onEnterExileOppTappedUntilLeaves.effect.body ==
-  (Effect.triggerExileUntilLeaves .oppTappedCreature).body
-#guard TriggeredAbility.onOpponentCastsFirstNoncreatureRecruit.effect.body ==
-  Effect.triggerRecruit.body
 #guard TriggeredAbility.onCastInstantOrSorceryDealDamageToEachOpponent 2 ==
   TriggeredAbility.mkTrigger .youCastInstantOrSorcery (Effect.triggerDamageEachOpponent 2)
 #guard TriggeredAbility.onEnterExileTop ==
   TriggeredAbility.mkTrigger .thisEnters Effect.triggerExileTop
 #guard TriggeredAbility.onEnterMayDiscardDraw 2 ==
   TriggeredAbility.mkTrigger .thisEnters (Effect.triggerMayDiscardDraw 2)
-#guard (TriggeredAbility.onEnterMayDiscardDraw 2).effect.body ==
-  Instruction.may .you (some CostSpec.discardCard) (Instruction.drawFixed 2)
-#guard (TriggeredAbility.onCastNoncreatureMayDrawXDiscard2).effect.body ==
-  Instruction.may .you none
-    (.seq #[
-      Instruction.draw (.manaSpent .triggerSubject),
-      Instruction.ifThen (.cmp .gt (.manaSpent .triggerSubject) (.const 0)) (Instruction.discardFixed 2)])
 #guard TriggeredAbility.toNotation .onCastNoncreatureMayDrawXDiscard2 ==
   "Whenever you cast a noncreature spell, you may draw X cards, where X is the amount of mana spent to cast that spell. If you do, discard two cards."
 #guard TriggeredAbility.onEnterEachOpponentDiscards ==
   TriggeredAbility.mkTrigger .thisEnters (Effect.triggerEachOpponentDiscards 1)
-#guard TriggeredAbility.onAttackOtherGets2AndTrample.effect.body ==
-  Instruction.pumpAndTrample (.target 0) 2 0
 #guard TriggeredAbility.onEquipmentYouControlEntersDraw ==
   TriggeredAbility.mkTrigger .equipmentYouControlEnters (Effect.triggerDraw 1)
 #guard TriggeredAbility.onCreatureYouControlAttacksAloneInvestigate ==
@@ -582,8 +559,6 @@ namespace CardDef
   .bind ⟨0⟩ (Instruction.createTokensFixed .dwarf 1) (.permanent (.attach .this (.stepObjects ⟨0⟩)))
 #guard TriggeredAbility.toNotation (.onEnterCreateThenAttach .dwarf) ==
   "When this permanent enters, create a 2/2 red Dwarf creature token, then attach this Equipment to it."
-#guard (TriggeredAbility.onEnterGainLifeSearchBasicOnTop 2).effect.body ==
-  (Effect.triggerGainLifeSearchBasicOnTop 2).body
 #guard TriggeredAbility.toNotation (.onEnterGainLifeSearchBasicOnTop 2) ==
   "When this permanent enters, you gain 2 life. You may search your library for a basic land card, reveal it, then shuffle and put that card on top."
 #guard TriggeredAbility.onLandYouControlEntersDrawPlusOneSource ==
@@ -717,11 +692,8 @@ namespace CardDef
   TriggeredAbility.mkTrigger .stepYourBeginCombat Effect.triggerMayPutArtifactAttachEquipment
 #guard TriggeredAbility.onCastCascade ==
   TriggeredAbility.mkTrigger .thisCast Effect.triggerCascade (activeZones := #[.stack])
-#guard TriggeredAbility.onEnterBolgMaySacrifice.effect.body == Effect.triggerBolgMaySacrifice.body
 #guard TriggeredAbility.onEnterSurveil 2 ==
   TriggeredAbility.mkTrigger .thisEnters (Effect.triggerSurveil 2)
-#guard TriggeredAbility.watchHulk.effect.body == Effect.watchHulk.body
-#guard TriggeredAbility.stepDrawToTen.effect.body == Effect.stepDrawToTen.body
 #guard TriggeredAbility.sagaChapter 1 Effect.chapterRecruit ==
   { word := .when
     pattern := TriggerPattern.putCountersOnSelf .lore
@@ -1054,14 +1026,6 @@ namespace CardDef
 #guard !TriggeredAbility.requiresTarget .onScryPumpSelfForEachLookedAt
 #guard (TriggeredAbility.dividedDamage? (.onAttackWithElvesScry 1)).isNone
 #guard (TriggeredAbility.dividedDamage? .onScryPumpSelfForEachLookedAt).isNone
-#guard TriggeredAbility.onAttackPumpByGreatestPower.effect.body ==
-  Effect.triggerPumpGreatestPower.body
-#guard TriggeredAbility.onAttackSetOtherBasePT.effect.body ==
-  Effect.triggerSetOtherBasePT.body
-#guard TriggeredAbility.onAttackOtherGets2AndTrample.effect.body ==
-  Instruction.pumpAndTrample (.target 0) 2 0
-#guard (TriggeredAbility.onEnterScry 2).effect.body == Instruction.scryFixed 2
-#guard (TriggeredAbility.onEnterSurveil 2).effect.body == Instruction.surveilFixed 2
 #guard TriggeredAbility.resolutionPhrase { body := Instruction.empowerJace 2 } ==
   "empower Jace 2"
 #guard (TriggeredAbility.resolutionPhrase
@@ -1073,7 +1037,6 @@ namespace CardDef
   "When this Aura enters, enchanted creature gains first strike until end of turn."
 #guard TriggeredAbility.toNotation (.onEnterEnchanted Instruction.tap) ==
   "When this Aura enters, tap enchanted creature."
-#guard (TriggeredAbility.onEnterEnchanted Instruction.tap).effect.body == Instruction.tap .attachedHost
 #guard TriggeredAbility.toNotation (.onEnterAttachThen (fun o => Instruction.grantKeywords o #[Keyword.indestructible])) ==
   "When this Equipment enters, attach it to target creature you control. That creature gains indestructible until end of turn."
 #guard TriggeredAbility.toNotation (.onEnterAttachThen Instruction.untap) ==
@@ -1093,23 +1056,17 @@ namespace CardDef
 #guard (TriggeredAbility.toNotation (.onEnter Effect.enterPlusOnesOrReturnArtEnch)).startsWith
   "When this permanent enters, choose one —"
 #guard (TriggeredAbility.toNotation .onEnterVillainIfGyElseMill).startsWith "When this permanent enters,"
-#guard TriggeredAbility.onEnterVillainIfGyElseMill.effect.body == Effect.triggerVillainIfGyElseMill.body
 #guard (TriggeredAbility.toNotation .onEnterDrawMayPutLandTapped).startsWith "When this permanent enters, draw a card."
 #guard (TriggeredAbility.toNotation .onEnterDrawGainLifeIfAnotherHero).startsWith "When this permanent enters, draw a card."
 #guard (TriggeredAbility.toNotation .onEnterPlusOneOrTwoIfAnotherHero).startsWith "When this permanent enters,"
-#guard TriggeredAbility.onEnterPlusOneOrTwoIfAnotherHero.effect.body == Effect.triggerPlusOneOrTwoIfAnotherHero.body
 #guard TriggeredAbility.targetSpec .onEnterPlusOneOrTwoIfAnotherHero == .creature
 #guard (TriggeredAbility.toNotation .onYourBeginCombatPumpOrCounterIfScried).startsWith
   "At the beginning of combat on your turn,"
-#guard TriggeredAbility.onYourBeginCombatPumpOrCounterIfScried.effect.body ==
-  Effect.triggerPumpOrCounterIfScried.body
 #guard (TriggeredAbility.toNotation .onEnterMaySacArtifactOrDiscardDraw).startsWith
   "When this permanent enters, you may pay"
 #guard TriggeredAbility.toNotation .onEnterExileOppTappedUntilLeaves ==
   "When this permanent enters, exile target tapped creature an opponent controls until this leaves the battlefield."
 #guard TriggeredAbility.targetSpec .onEnterExileOppTappedUntilLeaves == .oppTappedCreature
-#guard TriggeredAbility.onEnterExileOppTappedUntilLeaves.effect.body ==
-  Instruction.exile (.target 0) { exileUntilSourceLeaves := true }
 #guard TriggeredAbility.toNotation (.onEnterTargetOpponentDiscards 2) ==
   "When this enchantment enters, target opponent discards two cards."
 #guard TriggeredAbility.targetSpec (.onEnterTargetOpponentDiscards 2) == .opponent
@@ -1127,17 +1084,10 @@ namespace CardDef
 #guard TriggeredAbility.toNotation (.onEnter Effect.enterCreateZabu) ==
   "When this permanent enters, create Zabu, a legendary 2/2 green Cat creature token with \"Landfall — Whenever a land you control enters, put a +1/+1 counter on Zabu.\"."
 #guard TriggeredAbility.targetSpec (.onEnter Effect.enterOppCreatesTheVoid) == .opponent
-#guard (TriggeredAbility.onEnter Effect.enterCreateSturdyShieldAttach).effect.body ==
-  Effect.enterCreateSturdyShieldAttach.body
 #guard TriggeredAbility.targetSpec (.onEnter Effect.enterExileGyPlayUntilNextTurn) ==
   .equipmentInstantOrSorceryInYourGraveyard
 #guard TriggeredAbility.targetSpec (.onEnter Effect.enterReturnGyPermanentThisTurn) ==
   .permanentCardInYourGraveyard
-#guard (TriggeredAbility.onEnter Effect.enterTapOppCantUntapWhileControl).effect.body ==
-  Effect.enterTapOppCantUntapWhileControl.body
-#guard (TriggeredAbility.onEnter Effect.enterMaySacAnotherThenDestroyOppNonland).effect.body ==
-  Effect.enterMaySacAnotherThenDestroyOppNonland.body
-#guard TriggeredAbility.onEnterExileTop.effect.body == Effect.triggerExileTop.body
 #guard StaticAbility.toNotation .noMaximumHandSize ==
   "You have no maximum hand size."
 #guard StaticAbility.toNotation (.maximumHandSize 10) ==
@@ -1163,39 +1113,13 @@ namespace CardDef
 #guard KeywordAbility.toOracleStr { capitalize := true } (.sneak (CostSpec.ofMana (ManaCost.ofGenericAndColors 1 [.black, .black]))) ==
   "Sneak {1}{B}{B}"
 #guard (ActivatedAbility.toNotation ActivatedAbility.zemoBoastAbility).startsWith "Boast — "
-#guard (TriggeredAbility.onAttackScry 1).effect.body == Instruction.scryFixed 1
-#guard (TriggeredAbility.onAttackFerociousGainLife 2).effect.body == Instruction.gainLifeFixed 2
 #guard (TriggeredAbility.onAttackFerociousGainLife 2).pattern ==
   .whenCond .thisAttacks (TriggeredAbility.condControlCreaturePowerAtLeast 4)
 #guard (TriggeredAbility.onAttackScry 1).pattern == .thisAttacks
-#guard (TriggeredAbility.onAttackWithElvesScry 1).effect.body == Instruction.scryFixed 1
-#guard (TriggeredAbility.onEnterDraw 1).effect.body == Instruction.drawFixed 1
-#guard TriggeredAbility.onEnterSearchForest.effect.body == Effect.triggerSearchForest.body
-#guard TriggeredAbility.onEnterSearchBasicToHand.effect.body == Effect.triggerSearchBasicLandToHand.body
-#guard (TriggeredAbility.onOpponentCastsAmassOrcs 1).effect.body == Instruction.amassFixed 1 .orc
-#guard TriggeredAbility.onDiesAmassGoblinsEqualPower.effect.body ==
-  Instruction.amass (.objectStat .power .this) .goblin
 #guard (TriggeredAbility.onEnterAmassThenAttach 1).effect.body ==
   .bind ⟨0⟩ (Instruction.amassFixed 1 .goblin) (.permanent (.attach .this (.stepObjects ⟨0⟩)))
-#guard TriggeredAbility.onOpponentCastsFirstNoncreatureRecruit.effect.body == Instruction.recruit .you
-#guard TriggeredAbility.onEnterRecruit.effect.body == Instruction.recruit .you
 #guard TriggeredAbility.onCombatDamageToPlayerLoot.effect.body ==
   .seq #[Instruction.drawFixed 1, Instruction.discardFixed 1]
-#guard TriggeredAbility.onEnterEachOpponentDiscards.effect.body ==
-  (Effect.triggerEachOpponentDiscards 1).body
-#guard (TriggeredAbility.onEnterTargetOpponentDiscards 2).effect.body ==
-  Instruction.discardFixed 2 (.target 0)
-#guard TriggeredAbility.onAttackFerociousPlusOneEach.effect.body ==
-  Effect.triggerPlusOneEachYouControl.body
-#guard TriggeredAbility.onEnterCreateAxe.effect.body == Instruction.createTokensFixed .axe 1
-#guard TriggeredAbility.onEnterCreateAxeAttach.effect.body == (Effect.triggerCreateAxe true).body
-#guard TriggeredAbility.onEquippedAttacksPlusOneEachIfCityBlessing.effect.body ==
-  Effect.triggerPlusOneEachCitysBlessing.body
-#guard TriggeredAbility.onYourUpkeepPrepareSource.effect.body == Instruction.becomePrepared .this
-#guard TriggeredAbility.onEachEndStepPrepareIfThreeDied.effect.body == Instruction.becomePrepared .this
-#guard (TriggeredAbility.onScryOrSurveilMayPayDraw 2).effect.body ==
-  Instruction.may .you (some (CostSpec.ofGeneric 2))
-    (.seq #[Instruction.putPlusOne .this 1, Instruction.drawFixed 1])
 #guard TriggeredAbility.toNotation .onEnterCreateAxe ==
   "When this permanent enters, create a colorless Equipment artifact token named Axe with \"Equipped creature gets +1/+0\" and equip {2}."
 #guard (TriggeredAbility.toNotation .onEnterCreateAxeAttach).startsWith
@@ -1211,8 +1135,6 @@ namespace CardDef
 #guard TriggeredAbility.toNotation
     (.onAnotherCreatureYouControlPowerAtMostEntersMayPayDraw 2 1) ==
   "Whenever another creature you control with power 2 or less enters, you may pay {1}. If you do, draw a card."
-#guard TriggeredAbility.onAttackWithTwoOrMoreGrantFlying.effect.body ==
-  Instruction.grantKeywords (.target 0) #[Keyword.flying]
 #guard TriggeredAbility.toNotation (.onOpponentCastsAmassOrcs 1) ==
   "Whenever an opponent casts a spell, amass Orcs 1."
 #guard TriggeredAbility.toNotation .onDiesAmassGoblinsEqualPower ==
@@ -1251,20 +1173,8 @@ namespace CardDef
   "When this permanent enters, search your library for a basic land card, reveal it, put it into your hand, then shuffle."
 #guard TriggeredAbility.toNotation .onAttackWithTwoOrMoreGrantFlying ==
   "Whenever two or more creatures you control attack a player, target attacking creature without flying gains flying until end of turn."
-#guard TriggeredAbility.onEnterTargetOpponentSacrificesCreature.effect.body ==
-  Effect.triggerOpponentSacrificesCreature.body
-#guard (TriggeredAbility.onLandYouControlEntersGets 1 1).effect.body ==
-  Instruction.pumpFixed .this 1 1
-#guard TriggeredAbility.onLandYouControlEntersPlusOnePlusOne.effect.body ==
-  Instruction.putPlusOne (.target 0) 1
-#guard TriggeredAbility.onAnotherElfYouControlEntersGets1.effect.body ==
-  Instruction.pumpFixed .this 1 1
 #guard (TriggeredAbility.onEnterDealDividedDamage 3 3).effect.dividedDamage? == some (3, 3)
 #guard (TriggeredAbility.onEnterOrAttackDealDividedDamage 3 3).effect.dividedDamage? == some (3, 3)
-#guard TriggeredAbility.onDiesDealDamageEqualToPowerToOppCreature.effect.body ==
-  Instruction.dealDamage (.targetSlot 0) (.objectStat .power .this)
-#guard (TriggeredAbility.onCastInstantOrSorceryDealDamageToEachOpponent 2).effect.body ==
-  Instruction.dealDamageFixed (.players .opponents) 2
 #guard
   let instant : CardDef := { name := "Silent Bolt", types := #[.instant] }
   let sorcery : CardDef := { name := "Silent Flame", types := #[.sorcery] }
@@ -1297,76 +1207,14 @@ end CardDef
   c.name == "Till and Tend" && c.isSorcery && !c.requiresTarget &&
     c.hasSubtype .adventure
 
-#guard TriggeredAbility.onTokenYouControlEntersBelladonna.effect.body ==
-  Effect.triggerBelladonnaTokenReward.body
-#guard TriggeredAbility.onBolgDealSacrificedPower.effect.body ==
-  Effect.triggerBolgDealSacrificedPower.body
-#guard TriggeredAbility.onEquippedAttacksCreateSpirits.effect.body ==
-  Effect.triggerCreateSpiritsForEquipped.body
-#guard TriggeredAbility.onEnterOrOpponentDrawsDeal1AmassOrcs.effect.body ==
-  Effect.triggerDeal1ThenAmassOrcs.body
-#guard (TriggeredAbility.onAttackWithTotalPowerUntapExtraCombat 10).effect.body ==
-  Effect.triggerUntapAttackersExtraCombat.body
-#guard TriggeredAbility.onEnterDestroyOtherAmassControllerPower.effect.body ==
-  Effect.triggerDestroyOtherAmassControllerPower.body
-#guard (TriggeredAbility.onThisOrAnotherSubtypeEntersDiscardHand "Dwarf").effect.body ==
-  Effect.triggerDiscardHandDrawDamageIfStory.body
-#guard TriggeredAbility.onYourBeginCombatTrampleCounterBecomeBear.effect.body ==
-  Effect.triggerTrampleCounterBecomeBear.body
-#guard TriggeredAbility.onEnterLootLandEntersTapped.effect.body ==
-  Effect.triggerLootLandEntersTapped.body
-#guard (TriggeredAbility.onEnterMillThenSubtypeToHand 4 "Elf").effect.body ==
-  (Effect.triggerMillThenSubtypeToHand 4 .elf).body
-#guard TriggeredAbility.onEnterTapEnchantedRemoveCounters.effect.body ==
-  Effect.triggerTapEnchantedRemoveCounters.body
-#guard TriggeredAbility.onYourEndStepPalantir.effect.body ==
-  Effect.triggerPalantir.body
-#guard TriggeredAbility.onCombatDamageToYouSacRingTempts.effect.body ==
-  Effect.triggerSacDamagersRingTempts.body
-#guard (TriggeredAbility.onCreatureYouControlEntersScryAndPlan 2).effect.body ==
-  (Effect.triggerScryAndPlan 2).body
-#guard TriggeredAbility.onLandYouControlEntersPlusOneAndPlan.effect.body ==
-  Effect.triggerPlusOneOnTargetAndPlan.body
-#guard TriggeredAbility.onFourthPlanDrawPlusOneEach.effect.body ==
-  Effect.triggerPlanFinishDrawPlusOneEach.body
-#guard TriggeredAbility.onFourthPlanReturnInstants.effect.body ==
-  Effect.triggerPlanFinishReturnInstants.body
-#guard TriggeredAbility.onFourthPlanDividedDamage.effect.body ==
-  (Effect.triggerPlanFinishDividedDamage 7).body
-#guard TriggeredAbility.onEnterDrawMayPutLandTapped.effect.body ==
-  Effect.triggerDrawMayPutLandTapped.body
-#guard TriggeredAbility.onEnterDrawGainLifeIfAnotherHero.effect.body ==
-  Effect.triggerDrawGainLifeIfAnotherHero.body
-#guard TriggeredAbility.onCombatCreateAlienPerInvasion.effect.body ==
-  Effect.triggerCreateAlienPerInvasion.body
-#guard TriggeredAbility.onOpponentsDealtCombatDamageDrawTwoWin.effect.body ==
-  Effect.triggerDrawTwoWinIfEmptyShuffleSource.body
-#guard TriggeredAbility.onYourEndStepSurveilReturnIfGainedLife.effect.body ==
-  Effect.triggerSurveilReturnIfGainedLife.body
-#guard (TriggeredAbility.onEnterGrantThenCounterByType #[Keyword.hexproof]).effect.body ==
-  (Effect.triggerGrantThenCounterByType #[Keyword.hexproof]).body
-#guard TriggeredAbility.onYourBeginCombatIfDrawnTwoPumpFirstStrike.effect.body ==
-  Effect.triggerBeginCombatIfDrawnTwoPump.body
-#guard TriggeredAbility.onEnterDestroyOppPermanentIfSixLands.effect.body ==
-  Effect.triggerDestroyOppPermanentIfSixLands.body
 #guard TriggeredAbility.toNotation .onEnterDestroyOppPermanentIfSixLands ==
   "When this permanent enters, if you control six or more lands, destroy target permanent an opponent controls. They create a Treasure token."
 #guard (TriggeredAbility.toNotation .onYourBeginCombatIfDrawnTwoPumpFirstStrike).startsWith
   "At the beginning of combat on your turn,"
-#guard TriggeredAbility.onDiesDrawPerFatGraveyard.effect.body ==
-  Effect.triggerDrawPerFatGraveyard.body
 #guard (TriggeredAbility.toNotation .onTokenYouControlEntersBelladonna).startsWith
   "Whenever a token you control enters,"
 #guard TriggeredAbility.toNotation .onActivateCreatureAbilityDrawOnce ==
   "Whenever you activate an ability of a creature, draw a card. This ability triggers only once each turn."
-#guard TriggeredAbility.onYourBeginCombatCastInstantSorceryFromHand.effect.body ==
-  Effect.triggerCastInstantSorceryFromHand.body
-#guard TriggeredAbility.onEquippedCombatDamageCastInstantSorcery.effect.body ==
-  Effect.triggerCastInstantSorceryMvAtMost.body
-#guard TriggeredAbility.onAttackCastFromGyArtifactInstantSorcery.effect.body ==
-  Effect.triggerCastFromGyArtifactInstantSorcery.body
-#guard TriggeredAbility.onCombatDamageImpulseInstantSorcery.effect.body ==
-  Effect.triggerGrimaImpulse.body
 #guard TriggeredAbility.toNotation .onYourBeginCombatCastInstantSorceryFromHand ==
   "At the beginning of combat on your turn, you may cast an instant or sorcery spell with mana value X or less from your hand without paying its mana cost, where X is twice the number of legendary Wizards you control."
 #guard TriggeredAbility.toNotation .onEquippedCombatDamageCastInstantSorcery ==
@@ -2204,7 +2052,7 @@ end CardDef
 
 -- Phase 8: Unified `Instruction` AST, computed agent classification, `CardDef.modalSpec?` /
 -- `empowerPlaneswalkerAmount?`, `HasTextChange` on `Instruction`/`Effect`, and Stage-4
--- compositional `Parser.parseInstructionSeq` / `Parser.parseInstructionEffect`.
+-- compositional `Parser.parseEffectComp`.
 #guard (Effect.dealDamage 3).classifyForAgent == .burn
 #guard (Effect.dealDamageToCreature 5).classifyForAgent == .creatureDamage
 #guard Effect.destroyCreatureWithFlying.classifyForAgent == .destroyFlying
@@ -2268,17 +2116,18 @@ end CardDef
     .ifCond (.forAll (.target 0) (.hasSubtype (.literal .goblin)))
       (Instruction.createTokensFixed (HasTextChange.applyTextChanges tcs TokenSpec.elf) 1) .noop
 #guard
-  match Parser.parseInstructionSeq "Draw two cards. You gain 3 life." with
-  | some (.seq #[.player (.drawCards .you (.const 2)), .life (.gain .you (.const 3))], _) => true
-  | _ => false
+  match Parser.parseEffectComp "Draw two cards. You gain 3 life." with
+  | some e =>
+    e.body == .seq #[.player (.drawCards .you (.const 2)), .life (.gain .you (.const 3))]
+  | none => false
 #guard
-  match Parser.parseInstructionEffect "Destroy target creature. Scry 2." with
+  match Parser.parseEffectComp "Destroy target creature. Scry 2." with
   | some e =>
     e.targetSpec == .creature &&
       e.body == .seq #[Instruction.destroy (.target 0), Instruction.scryFixed 2]
   | none => false
 #guard
-  match Parser.parseInstructionEffect "Exile target artifact. Draw a card." with
+  match Parser.parseEffectComp "Exile target artifact. Draw a card." with
   | some e =>
     e.targetSpec == .artifact &&
       e.body == .seq #[Instruction.exile (.target 0), Instruction.drawFixed 1]

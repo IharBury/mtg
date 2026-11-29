@@ -29,21 +29,6 @@ def undeterminedValue : PrintedStat → Int
 /-- Alias for `undeterminedValue`. -/
 abbrev undetermined := undeterminedValue
 
-/-- True when this printed stat contains a `*` (CR 208.2). -/
-def isStar : PrintedStat → Bool
-  | .fixed _ => false
-  | .star _ => true
-
-/-- Printed constant integer part (`none` for bare `*`, `some k` for `k` or `k+*`). -/
-def printedInt? : PrintedStat → Option Int
-  | .fixed n => some n
-  | .star k => if k == 0 then none else some k
-
-/-- Construct a `PrintedStat` from optional integer and star flag. -/
-def ofParts (n : Option Int) (star : Bool) : Option PrintedStat :=
-  if star then some (.star (n.getD 0))
-  else n.map .fixed
-
 /-- Canonical Oracle rendering of one side of a P/T box (CR 208.1 / 208.2a). -/
 def toOracleStr : PrintedStat → String
   | .fixed n => toString n
@@ -192,14 +177,6 @@ namespace CardDef
 def withKeyword (c : CardDef) (k : KeywordAbility) : CardDef :=
   { c with keywords := KeywordAbility.add c.keywords k }
 
-/-- Merge `ks` onto `c.keywords`, preserving cumulative multiplicity. -/
-def withKeywords (c : CardDef) (ks : Array KeywordAbility) : CardDef :=
-  { c with keywords := KeywordAbility.merge c.keywords ks }
-
-/-- Pure CR 702.1 expansion of all printed keywords on `c`. -/
-def expandedKeywords (c : CardDef) : ExpandedKeyword :=
-  KeywordAbility.expandAll c.keywords
-
 /-- All printed activated abilities on `c`, including CR 702.1 keyword-expanded
 activated abilities (Equip CR 702.6, Cycling/Typecycling CR 702.29, Crew CR 702.122). -/
 def allActivatedAbilities (c : CardDef) : Array ActivatedAbility :=
@@ -261,34 +238,9 @@ def flashbackDiscard (c : CardDef) : Bool :=
 def beamMeUpCost? (c : CardDef) : Option CostSpec :=
   c.keywords.findSome? fun | .beamMeUp cost => some cost | _ => none
 
-/-- True when `c` has Station (CR 702.184). -/
-def hasStation (c : CardDef) : Bool :=
-  KeywordAbility.hasStation c.keywords
-
-/-- True when `c` has Sunburst (CR 702.44). -/
-def hasSunburst (c : CardDef) : Bool :=
-  KeywordAbility.hasSunburst c.keywords
-
 /-- Printed Crew power threshold, if any (CR 702.122). -/
 def crew (c : CardDef) : Option Nat :=
   c.keywords.findSome? fun | .crew n => some n | _ => none
-
-/-- Printed Affinity filters on `c` (CR 702.41). -/
-def affinityFilters (c : CardDef) : Array ObjectFilter :=
-  c.keywords.filterMap fun | .affinity f => some f | _ => none
-
-/-- Printed Affinity subtype (for subtype-based Affinity, CR 702.41). -/
-def affinityForSubtype (c : CardDef) : Option CardSubtype :=
-  c.keywords.findSome? fun
-    | .affinity f =>
-      match f.pred with
-      | .hasSubtype (.literal sub) => some sub
-      | .all ps =>
-        ps.findSome? fun
-          | .hasSubtype (.literal sub) => some sub
-          | _ => none
-      | _ => none
-    | _ => none
 
 /-- True when `c` has Daybound (CR 702.145). -/
 def daybound (c : CardDef) : Bool :=
@@ -309,16 +261,6 @@ def impendingSpec? (c : CardDef) : Option (Nat × CostSpec) :=
 /-- Printed Impending `(counters, ManaCost)`, if any (CR 702.176). -/
 def impending (c : CardDef) : Option (Nat × ManaCost) :=
   c.impendingSpec?.map fun (n, cs) => (n, cs.manaCost)
-
-/-- Printed Protection qualities on `c` (CR 702.16). -/
-def protectionQualities (c : CardDef) : Array ProtectionQuality :=
-  c.keywords.filterMap fun | .protection q => some q | _ => none
-
-/-- Colors `c` has printed protection from (CR 702.16). -/
-def protectionFromColors (c : CardDef) : Array Color :=
-  c.keywords.filterMap fun
-    | .protection (.color (.literal col)) => some col
-    | _ => none
 
 /-- Printed bare Cycling `CostSpec`, if any (CR 702.29a). -/
 def cyclingCost? (c : CardDef) : Option CostSpec :=
@@ -378,23 +320,6 @@ def spellEffect (c : CardDef) : Option Effect :=
 def additionalCosts (c : CardDef) : Array AdditionalCostSpec :=
   (c.spellAbility.map (·.additionalCosts)).getD #[]
 
-/-- Set or replace the resolving spell `Effect` on `c.spellAbility`, preserving
-any existing additional costs. -/
-def withSpellEffect (c : CardDef) (e : Effect) : CardDef :=
-  let sa : SpellAbility :=
-    match c.spellAbility with
-    | some existing => { existing with effect := e }
-    | none => { effect := e }
-  { c with spellAbility := some sa }
-
-/-- Append an additional casting cost onto `c.spellAbility`. -/
-def withAdditionalCost (c : CardDef) (cost : AdditionalCostSpec) : CardDef :=
-  let sa : SpellAbility :=
-    match c.spellAbility with
-    | some existing => { existing with additionalCosts := existing.additionalCosts.push cost }
-    | none => { effect := {}, additionalCosts := #[cost] }
-  { c with spellAbility := some sa }
-
 /-- Set or replace the `SubFace` of `sf.kind` in `c.subFaces`. -/
 def withSubFace (c : CardDef) (sf : SubFace) : CardDef :=
   match c.subFaces.findIdx? (·.kind == sf.kind) with
@@ -421,25 +346,9 @@ def powerValue (c : CardDef) : Option Int :=
 def toughnessValue (c : CardDef) : Option Int :=
   c.toughness.map PrintedStat.undeterminedValue
 
-/-- True when printed power contains `*` (CR 208.2). -/
-def hasPowerStar (c : CardDef) : Bool :=
-  c.power.any PrintedStat.isStar
-
-/-- True when printed toughness contains `*` (CR 208.2). -/
-def hasToughnessStar (c : CardDef) : Bool :=
-  c.toughness.any PrintedStat.isStar
-
 /-- Mandatory additional costs on `c` (CR 118.8 / 601.2b,h). -/
 def mandatoryAdditionalCosts (c : CardDef) : Array CostSpec :=
   c.additionalCosts.filterMap fun a => if a.optional then none else some a.cost
-
-/-- If `c` has a mandatory non-choice single-object sacrifice additional cost,
-return the predicate matching legal permanents to sacrifice. -/
-def mandatorySacrificeFilter? (c : CardDef) : Option ObjectPred :=
-  c.mandatoryAdditionalCosts.findSome? fun cs =>
-    cs.items.findSome? fun
-      | .sacrifice _ (.filter pred) => some pred
-      | _ => none
 
 /-- If `c` has a mandatory choice additional cost (`"A or B"` announced at CR 601.2b),
 return its branches. -/
@@ -709,18 +618,6 @@ def subFaceSummaryLines (a : SubFace) : List String :=
     | none => []
   header :: (kwLines ++ staticLines ++ spellPart)
 
-/-- Adventure name, cost, and spell, without the Gatherer `//ADV//` marker. -/
-def adventureLines (c : CardDef) : List String :=
-  match c.adventure with
-  | none => []
-  | some a => subFaceSummaryLines a
-
-/-- Prepare-spell name, cost, and effect. -/
-def prepareLines (c : CardDef) : List String :=
-  match c.prepareFace with
-  | none => []
-  | some a => subFaceSummaryLines a
-
 /-- Canonical rules-text ability lines for this face (basic-land reminders, deck
 limit, additional costs, activated abilities, static abilities, triggered
 abilities, station striations, and spell ability). Activated bare-cycling
@@ -934,28 +831,12 @@ def canBeCommander (c : CardDef) : Bool :=
       | .play .canBeCommander => true
       | _ => false
 
-/-- True when this card has an `"As this enters, you may have it become a copy ..."` replacement. -/
-def hasAsEntersCopy (c : CardDef) : Bool :=
-  c.staticAbilities.any fun ab =>
-    ab.anyReplacement fun _ spec =>
-      match spec with
-      | .asEntersMayCopy .. => true
-      | _ => false
-
 /-- True when this card has an opening-hand battlefield placement static ability (CR 103.6). -/
 def mayBeginOnBattlefield (c : CardDef) : Bool :=
   c.staticAbilities.any fun ab =>
     ab.anyRule fun _ r =>
       match r with
       | .play .mayBeginOnBattlefield => true
-      | _ => false
-
-/-- True when this card unconditionally enters tapped. -/
-def entersTappedUnconditionally (c : CardDef) : Bool :=
-  c.staticAbilities.any fun ab =>
-    ab.anyReplacement fun _ spec =>
-      match spec with
-      | .entersTapped .self none => true
       | _ => false
 
 /-- Equip worthy: legendary non-Villain creature that's red or white. -/
@@ -1057,22 +938,6 @@ def spellEffect (a : SubFace) : Option Effect :=
 /-- Additional casting costs carried by `a.spellAbility` (CR 118.8). -/
 def additionalCosts (a : SubFace) : Array AdditionalCostSpec :=
   (a.spellAbility.map (·.additionalCosts)).getD #[]
-
-/-- Set or replace the resolving spell `Effect` on `a.spellAbility`. -/
-def withSpellEffect (a : SubFace) (e : Effect) : SubFace :=
-  let sa : SpellAbility :=
-    match a.spellAbility with
-    | some existing => { existing with effect := e }
-    | none => { effect := e }
-  { a with spellAbility := some sa }
-
-/-- Append an additional casting cost onto `a.spellAbility`. -/
-def withAdditionalCost (a : SubFace) (cost : AdditionalCostSpec) : SubFace :=
-  let sa : SpellAbility :=
-    match a.spellAbility with
-    | some existing => { existing with additionalCosts := existing.additionalCosts.push cost }
-    | none => { effect := {}, additionalCosts := #[cost] }
-  { a with spellAbility := some sa }
 
 /-- Fixed Empower Planeswalker amount carried on this alternate face's spell effect. -/
 def empowerPlaneswalkerAmount? (a : SubFace) : Option Nat :=

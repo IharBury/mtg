@@ -112,7 +112,7 @@ Losing none changes nothing. -/
 /- One life for each burden counter on the found source. -/
 #guard
   let g0 := addPermanent afterDraw ring caster caster
-  let g0 := g0.addBurdenCounter (obj g0 "Ring") 4
+  let g0 := g0.addCounters (obj g0 "Ring") .burden 4
   let g := step g0 perBurden (some (pid g0 "Ring"))
   lifeOf g caster == lifeOf g0 caster - 4 && lifeOf g opp == lifeOf g0 opp &&
     logContains g "loses 4 life"
@@ -128,7 +128,7 @@ Losing none changes nothing. -/
 
 #guard
   let g0 := addPermanent afterDraw ring caster caster
-  let g0 := g0.addBurdenCounter (obj g0 "Ring") 3
+  let g0 := g0.addCounters (obj g0 "Ring") .burden 3
   let g := g0.applyTriggeredAbility caster .onYourUpkeepLoseLifePerBurden
     (some (pid g0 "Ring"))
   lifeOf g caster == lifeOf g0 caster - 3 && (obj g "Ring").status.burden == 3
@@ -152,7 +152,7 @@ Losing none changes nothing. -/
 /- Burden life loss uses the same count for every player expression. -/
 #guard
   let g0 := addPermanent afterDraw ring caster caster
-  let g0 := g0.addBurdenCounter (obj g0 "Ring") 5
+  let g0 := g0.addCounters (obj g0 "Ring") .burden 5
   let crossed := step g0 (Instruction.loseLife (.counterCount (some .burden) .this) .opponents)
     (some (pid g0 "Ring"))
   let swapped := step g0 (Instruction.loseLife (.counterCount (some .burden) .this) (.target 0))

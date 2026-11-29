@@ -482,12 +482,15 @@ def graveyardHas (g : Game) (name : String) : Bool :=
            (gDone0.log.extract before0 gDone0.log.size).any (fun s => Tests.mentions s "shuffles their library"))
   dupRejected && distinctOk && declineOk && zeroOk
 
--- Interactive Vision Quest with 0 matches: decline skips shuffle, accept shows
--- library and shuffles on decline.
+-- Interactive Vision Quest-style graveyard-or-library search with 0 matches:
+-- decline skips shuffle, accept shows library and shuffles on decline.
 #guard
   let p0 : PlayerId := ⟨0⟩
   let g0 := Tests.addToLibraryTop (Tests.emptyHand (Tests.emptyLibrary Tests.afterDraw p0) p0) ragingGoblin p0
-  let offered := g0.beginVisionQuest p0 2
+  let offered := g0.beginLibrarySearch p0
+    (fun c => c.isArtifact && c.isCreature && c.manaValue ≤ 2)
+    "an artifact creature card" (.battlefieldFromGraveyardOrLibrary #[(.plusOnePlusOne, 2)])
+    (alsoGraveyard := true)
   let before := offered.log.size
   match applyInteractiveAsActor offered "decline" [] with
   | .error _ => false

@@ -482,10 +482,6 @@ namespace KeywordAbility
 def islandwalk : KeywordAbility :=
   .landwalk (.hasSubtype (.literal .island))
 
-/-- Landwalk for any land subtype (e.g. `.swamp` → swampwalk, CR 702.14). -/
-def subtypeLandwalk (sub : CardSubtype) : KeywordAbility :=
-  .landwalk (.hasSubtype (.literal sub))
-
 /-- Canonical `nonbasic landwalk` keyword ability (CR 702.14). -/
 def nonbasicLandwalk : KeywordAbility :=
   .landwalk (.all #[.hasType .land, .not (.hasSupertype .basic)])
@@ -739,14 +735,6 @@ def merge (a b : Array KeywordAbility) : Array KeywordAbility :=
 def mergeAll (kss : Array (Array KeywordAbility)) : Array KeywordAbility :=
   kss.foldl merge #[]
 
-/-- True when every keyword in `sub` is already present in `sup`. -/
-def containsAll (sup sub : Array KeywordAbility) : Bool :=
-  sub.all sup.contains
-
-/-- Remove all occurrences of simple keyword `s` from `ks`. -/
-def removeSimple (ks : Array KeywordAbility) (s : SimpleKeyword) : Array KeywordAbility :=
-  ks.filter (· != .simple s)
-
 /-- True when `ks` contains `.simple s`. -/
 @[inline] def hasSimple (ks : Array KeywordAbility) (s : SimpleKeyword) : Bool :=
   ks.contains (.simple s)
@@ -778,34 +766,17 @@ def countSimple (ks : Array KeywordAbility) (s : SimpleKeyword) : Nat :=
 @[inline] def hasAscend (ks : Array KeywordAbility) : Bool := hasSimple ks .ascend
 @[inline] def hasStoried (ks : Array KeywordAbility) : Bool := hasSimple ks .storied
 @[inline] def hasDaybound (ks : Array KeywordAbility) : Bool := hasSimple ks .daybound
-@[inline] def hasNightbound (ks : Array KeywordAbility) : Bool := hasSimple ks .nightbound
 @[inline] def hasProwess (ks : Array KeywordAbility) : Bool := hasSimple ks .prowess
-@[inline] def hasCascade (ks : Array KeywordAbility) : Bool := hasSimple ks .cascade
-@[inline] def hasExtort (ks : Array KeywordAbility) : Bool := hasSimple ks .extort
-@[inline] def hasStation (ks : Array KeywordAbility) : Bool := hasSimple ks .station
-@[inline] def hasSunburst (ks : Array KeywordAbility) : Bool := hasSimple ks .sunburst
 @[inline] def hasShroud (ks : Array KeywordAbility) : Bool := hasSimple ks .shroud
 @[inline] def hasFear (ks : Array KeywordAbility) : Bool := hasSimple ks .fear
-@[inline] def hasBattleCry (ks : Array KeywordAbility) : Bool := hasSimple ks .battleCry
-@[inline] def hasMelee (ks : Array KeywordAbility) : Bool := hasSimple ks .melee
 @[inline] def hasRebound (ks : Array KeywordAbility) : Bool := hasSimple ks .rebound
-@[inline] def hasUndaunted (ks : Array KeywordAbility) : Bool := hasSimple ks .undaunted
-
 /-- True when `ks` grants unconditional hexproof (CR 702.11). -/
 def hasHexproof (ks : Array KeywordAbility) : Bool :=
   ks.any fun | .hexproof none => true | _ => false
 
-/-- True when `ks` grants any hexproof (unconditional or from a quality). -/
-def hasAnyHexproof (ks : Array KeywordAbility) : Bool :=
-  ks.any fun | .hexproof _ => true | _ => false
-
 /-- True when `ks` contains Islandwalk (`.landwalk (.hasSubtype (.literal .island))`). -/
 def hasIslandwalk (ks : Array KeywordAbility) : Bool :=
   ks.any fun | .landwalk (.hasSubtype (.literal .island)) => true | _ => false
-
-/-- All landwalk predicates in `ks` (CR 702.14). -/
-def landwalkPreds (ks : Array KeywordAbility) : Array ObjectPred :=
-  ks.filterMap fun | .landwalk pred => some pred | _ => none
 
 /-- All ward `CostSpec`s in `ks`, preserving multiplicity (CR 702.21b). -/
 def wardCosts (ks : Array KeywordAbility) : Array CostSpec :=

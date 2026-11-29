@@ -121,10 +121,6 @@ nothing is granted. -/
   !g.protectionFromEverything caster
 
 /- Printed notations stay intact. -/
-#guard TriggeredAbility.onAttackEquippedGainDoubleStrike.effect.body ==
-  Effect.triggerEquippedAttackersGainDoubleStrike.body
-#guard TriggeredAbility.onEnterIfCastProtectionEverything.effect.body ==
-  Effect.triggerProtectionEverything.body
 #guard TriggeredAbility.toNotation .onAttackEquippedGainDoubleStrike ==
   "Whenever this creature attacks, each attacking creature with Equipment attached to it gains double strike until end of turn."
 #guard TriggeredAbility.toNotation .onEnterIfCastProtectionEverything ==

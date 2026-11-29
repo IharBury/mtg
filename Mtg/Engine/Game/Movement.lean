@@ -1,4 +1,5 @@
 import Mtg.Engine.Game.Attachments
+import Mtg.Engine.Game.Tokens
 
 /-!
 # Zone changes (CR 400)
@@ -59,15 +60,6 @@ def unprepare (g : Game) (o : GameObject) (cause : Option EventCause := none) : 
         (defaultCause := .gameRule .spellCast)
     let g := g.record (GameEvent.designation g.turnNumber (g.snapshot o) .prepared false (cause := resolvedCause))
     (g.removePreparedCopy o.id).logMsg s!"{oName} is no longer prepared"
-
-/-- True when `o` replaces an opposing creature dying with exile (CR 614.6). -/
-def exilesOppDeath? (g : Game) (o : GameObject) : Bool :=
-  let env : EvalEnv := { controller := (g.controllerOf o).getD o.owner, sourceId := some o.id }
-  (g.staticAbilities o).any fun ab =>
-    ab.anyReplacement fun cond? sp =>
-      match sp with
-      | .exileInsteadOfDying _ _ => cond?.all (EvalExpr.evalCondition g env)
-      | _ => false
 
 /-- True when `o` also creates a Wolf after that replacement (Head of the Hunt). -/
 def createsWolfOnOppExileDeath? (g : Game) (o : GameObject) : Bool :=

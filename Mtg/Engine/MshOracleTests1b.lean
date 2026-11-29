@@ -344,9 +344,9 @@ def docSamsonYouPutAllKindsOk : Bool :=
   let g := addPermanent afterDraw docSamsonSuperPsychiatrist ⟨0⟩ ⟨0⟩
   let g := addPermanent g grizzlyBears ⟨0⟩ ⟨0⟩
   let bears := namedPermanent g "Grizzly Bears"
-  let g := g.addIndestructibleCounter bears
-  let g := g.addBurdenCounter (g.object! bears.id)
-  let g := g.addLifelinkCounter (g.object! bears.id)
+  let g := g.addCounters bears .indestructible 1
+  let g := g.addCounters (g.object! bears.id) .burden 1
+  let g := g.addCounters (g.object! bears.id) .lifelink 1
   let g := g.tapAndStunPermanent (g.object! bears.id)
   let marked := g.object! bears.id
   let kinds :=
@@ -367,7 +367,7 @@ def docSamsonYouPutAllKindsOk : Bool :=
   let notTheirs := (gTheirs.object! oppId).status.plusOnePlusOne == 1
   let gPlan := addPermanent g claimTheKingdom ⟨0⟩ ⟨0⟩
   let plan := namedPermanent gPlan "Claim the Kingdom"
-  let gPlan := gPlan.incrementPlanSource ⟨0⟩ (some plan.id)
+  let gPlan := gPlan.addCounters (gPlan.object! plan.id) .plan 1 (byPlayer := some ⟨0⟩)
   let planOk := (gPlan.object! plan.id).status.plan == 2
   let gCap := addPermanent afterDraw docSamsonSuperPsychiatrist ⟨0⟩ ⟨0⟩
   let (gCap, capObj) := gCap.allocObject captainAmericaSuperSoldier ⟨0⟩ (.outside ⟨0⟩) none

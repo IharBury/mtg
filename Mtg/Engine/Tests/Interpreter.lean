@@ -29,7 +29,7 @@ AST and resumable interpreter (see `docs/card-and-ability-model.md` and
    propagation into `Instruction` and `GrantedAbility`.
 7. Unified Saga chapters, FRA/FRC effects, and `GrantedAbility` tokens
    resolved through `Game/Interpreter.lean`.
-8. Novel Stage-4 `Parser.parseInstructionEffect` spells parsed and executed
+8. Novel compositional `Parser.parseEffectComp` spells parsed and executed
    end-to-end through `Interpreter` with full event-log replay fidelity.
 9. `Instruction.forEach` pause/resume with non-zero `VarId` across players and
    objects, plus `Effect.worldsWithinWorlds` APNAP interactive choice execution.
@@ -385,23 +385,23 @@ private def basicIsland : CardDef :=
 
   grantedTokenOk && sagaOk && elspethOk && replayOk #[gTrigRes, gMana, gSaga1, gElsp1]
 
-/-! ## 8. Novel Stage-4 `Parser.parseInstructionEffect` spells executed end-to-end -/
+/-! ## 8. Novel Stage-4 `Parser.parseEffectComp` spells executed end-to-end -/
 
 #guard
   -- 8a. Novel two-sentence draw + life gain spell:
   let novelDrawLife :=
-    match Parser.parseInstructionEffect "Draw two cards. You gain 3 life." with
+    match Parser.parseEffectComp "Draw two cards. You gain 3 life." with
     | some e => e
-    | none => panic! "parseInstructionEffect failed on draw + gain life"
+    | none => panic! "parseEffectComp failed on draw + gain life"
   let g0 := emptyHand afterDraw p0
   let g1 := g0.applyEffect p0 novelDrawLife #[]
   let drawLifeOk := (g1.player p0).hand.size == 2 && (g1.player p0).life == 23
 
   -- 8b. Novel targeted artifact removal + scry 2 spell:
   let novelShatterScry :=
-    match Parser.parseInstructionEffect "Destroy target artifact. Scry 2." with
+    match Parser.parseEffectComp "Destroy target artifact. Scry 2." with
     | some e => e
-    | none => panic! "parseInstructionEffect failed on destroy artifact + scry"
+    | none => panic! "parseEffectComp failed on destroy artifact + scry"
   let gArt0 := addPermanent g0 relicDef p1 p1
   let aid := (gArt0.permanentsOf p1)[0]!.id
   let gArt1 := gArt0.applyEffect p0 novelShatterScry #[.permanent aid]
@@ -411,9 +411,9 @@ private def basicIsland : CardDef :=
 
   -- 8c. Novel `"You may pay {2}. If you do, draw two cards."` parsed & resolved:
   let novelPayDraw :=
-    match Parser.parseInstructionEffect "You may pay {2}. If you do, draw two cards." with
+    match Parser.parseEffectComp "You may pay {2}. If you do, draw two cards." with
     | some e => e
-    | none => panic! "parseInstructionEffect failed on optional pay draw"
+    | none => panic! "parseEffectComp failed on optional pay draw"
   let payAstOk :=
     match novelPayDraw.body with
     | .optional .you (some _) (.player (.drawCards .you (.const 2))) .noop => true

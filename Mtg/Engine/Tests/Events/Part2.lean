@@ -530,7 +530,7 @@ unified CR 614.12 / 616.1 ETB replacement pipeline. -/
   let gPoaCopyHit :=
     let g := addPermanent gPoaCopyHit0 forest me me
     let fstObj := (g.battlefield.filter (·.name == "Forest"))[0]!
-    let g := g.becomeCopyOf fstObj (g.object! poaTemplateId) (exceptName := some "Thespian's Stage")
+    let g := g.createEffect (.layered (.objects #[fstObj.id]) (.copy { g.copiableValues (g.object! poaTemplateId) with name := "Thespian's Stage" }) .indefinite)
     let g := mustApply g me (.tapForMana fstObj.id (.colored .green))
     let g := g.destroyPermanent (g.object! fstObj.id)
     let g := mustApply g me (.cast elfIdD)
@@ -539,7 +539,7 @@ unified CR 614.12 / 616.1 ETB replacement pipeline. -/
   let gPoaCopyMiss :=
     let g := addPermanent gPoaCopyMiss0 forest me me
     let fstObj := (g.battlefield.filter (·.name == "Forest"))[0]!
-    let g := g.becomeCopyOf (g.object! poaOverwrittenId) fstObj
+    let g := g.createEffect (.layered (.objects #[poaOverwrittenId]) (.copy (g.copiableValues fstObj)) .indefinite)
     let g := mustApply g me (.tapForMana poaOverwrittenId (.colored .green))
     let g := g.destroyPermanent (g.object! poaOverwrittenId)
     let g := mustApply g me (.cast elfIdE)
@@ -557,7 +557,7 @@ unified CR 614.12 / 616.1 ETB replacement pipeline. -/
   let gPoaPhasedCopyMiss :=
     let g := addPermanent gPoaPhasedCopy0 forest me me
     let fstObj := (g.battlefield.filter (·.name == "Forest"))[0]!
-    let g := g.becomeCopyOf (g.object! poaPhasedCopyId) fstObj
+    let g := g.createEffect (.layered (.objects #[poaPhasedCopyId]) (.copy (g.copiableValues fstObj)) .indefinite)
     let g := mustApply g me (.tapForMana poaPhasedCopyId (.colored .green))
     let g := g.phaseOut (g.object! poaPhasedCopyId)
     let g := mustApply g me (.cast elfIdG)
@@ -1267,7 +1267,7 @@ departed-source `lastKnownBefore?` LKI + Step 4 audits. -/
     let g := addPermanent miniAfterDraw sagaDef me me
     let sid := (g.battlefield.filter (·.name == "Phase13 Saga"))[0]!.id
     let g := g.createEffect
-      (.replacement { id := { kind := .addCountersPut, object := some sid, grantor := some ⟨8889⟩ },
+      (.replacement { id := { kind := .extraCounterOnPermanents, object := some sid, grantor := some ⟨8889⟩ },
                       affectedPlayer := me, kind := .modifyCountersPut (some sid) none (add := 1) (mult := 1) } .untilEndOfTurn)
     g.createEffect
       (.replacement { id := { kind := .multiplyCountersPut, object := some sid, grantor := some ⟨8890⟩ },
@@ -1281,7 +1281,7 @@ departed-source `lastKnownBefore?` LKI + Step 4 audits. -/
     | _ => false
   -- Choose `+1` first (`(1 + 1) * 2 = 4` lore counters added!).
   let gSagaDone :=
-    pickRepl (fun | .addCountersPut => true | _ => false) gSagaPaused
+    pickRepl (fun | .extraCounterOnPermanents => true | _ => false) gSagaPaused
   let sagaReplacedCauseOk :=
     gSagaDone.events.any (fun e =>
       match e.change, e.cause? with
@@ -3611,10 +3611,10 @@ follow-ups (Path of Ancestry scry, `pendingMayCastFromExile`, and
       { id := some ⟨7⟩, controller := some me, owner := me, types := #[.creature] } .battlefield (.graveyard me)
       (cause := testCause)
     let triggerZeroOk :=
-      zeroMoveEv.matchesTriggerPattern me (some zeroId) .thisDies &&
-      !zeroMoveEv.matchesTriggerPattern me none .thisDies &&
-      !otherMoveEv.matchesTriggerPattern me (some zeroId) .thisDies &&
-      !otherMoveEv.matchesTriggerPattern me none .thisDies
+      eventMatchesViaCore g0 zeroMoveEv me (some zeroId) .thisDies &&
+      !eventMatchesViaCore g0 zeroMoveEv me none .thisDies &&
+      !eventMatchesViaCore g0 otherMoveEv me (some zeroId) .thisDies &&
+      !eventMatchesViaCore g0 otherMoveEv me none .thisDies
     let c0 := g0.object! zeroId
     let otherLibId := ((g0.player me).library.filter (· != zeroId))[0]!
     let gZ1 := g0.createEffect

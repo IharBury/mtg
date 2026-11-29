@@ -587,7 +587,6 @@ section Phase61Item2EventAlignment
     .createKindTokens p0 TokenSpec.treasure 1 false false none false none,
     .finishPostStep (.enteredBattlefieldPutRestBottomRandom p0 ⟨99⟩ #[] none),
     .finishPostStep (.putRestOnBottomRandom p0 #[] none),
-    .finishPostStep (.putOntoBattlefieldHasteAtFour p0 ⟨99⟩ 2 true),
     .finishPostStep (.wheelDrawThenOfferNext p0 3 #[])
   ]
   let pfeBoundariesOk := newPfeLeaves.all PendingReplacement.isPlayFromExileDeferBoundaryLeaf
@@ -1220,12 +1219,12 @@ section Phase61Item4EventAlignment
     .chooseCards #[staleId] 1 (.amassArmy .orc 1 none),
     .chooseCards #[staleId] 0 (.amassArmy .orc 1 none),
     .chooseCards #[staleId] 0 (.toHand true),
+    .chooseCards #[staleId] 2 .collectDiscard,
     .discardFromRevealedHand p1 false,
     .discardThen .noop none none,
     .exileFromRevealedHand p1 none,
     .chooseKeyword staleId #[],
     .sacrificeCreatureEach p0 #[] #[],
-    .discardTwo p0 #[] 0 #[],
     .chooseCreatureType #[],
     .sacrificeLeastPower #[staleId],
     .sacrificeNontokenEach #[] #[],
@@ -1239,8 +1238,6 @@ section Phase61Item4EventAlignment
   let gCostPicksP := gFbCast.change (.pending (.resolutionChoice p0 (.costPicks staleId #[] true)))
   let costPicksDone? :=
     gCostPicksP.apply p0 (defaultChoiceAction gCostPicksP p0 (.costPicks staleId #[] true))
-  -- Also test `.discardTwo` when player has exactly 1 card in hand (`< 2`):
-  let gOneCard := insertObject gEmptyBoth forest p0 (.hand p0)
   let resChoicesSafeOk :=
     safeChoices.all (fun ch =>
       let gP := gEmptyBoth.change (.pending (.resolutionChoice p0 ch))
@@ -1250,12 +1247,6 @@ section Phase61Item4EventAlignment
       | .error _ => false) &&
     (match costPicksDone? with
      | .ok gDone => gDone.pending == .none && gDone.proposedSpell.isNone
-     | .error _ => false) &&
-    (let ch : ResolutionChoice := .discardTwo p0 #[] 0 #[]
-     let gP := gOneCard.change (.pending (.resolutionChoice p0 ch))
-     let act := defaultChoiceAction gP p0 ch
-     match gP.apply p0 act with
-     | .ok gDone => gDone.pending == .none
      | .error _ => false)
 
   mustHold "4a_fbNoStack" fbNoStackOk &&

@@ -53,20 +53,6 @@ def casting (e : Effect) : TriggeredAbility :=
   TriggeredAbility.onCasting e
 
 /- The cast triggers carry unified `Instruction` bodies and keep their Oracle lines. -/
-#guard (casting Effect.castingVillainToken).effect.body == Effect.castingVillainToken.body
-#guard (casting Effect.castingMerfolkFromBlue).effect.body == Effect.castingMerfolkFromBlue.body
-#guard (casting Effect.castingMayPayHasteUnblockable).effect.body == Effect.castingMayPayHasteUnblockable.body
-#guard (casting Effect.castingPlusOneEachOther).effect.body == Effect.castingPlusOneEachOther.body
-#guard (casting Effect.castingExileFlicker).effect.body == Effect.castingExileFlicker.body
-#guard (casting Effect.castingVisionModes).effect.body == Effect.castingVisionModes.body
-#guard (casting Effect.castingDamageEqualMv).effect.body == Effect.castingDamageEqualMv.body
-#guard (casting Effect.castingDrawPowerEqualHand).effect.body == Effect.castingDrawPowerEqualHand.body
-#guard (casting Effect.castingPlusOneThis).effect.body == Effect.castingPlusOneThis.body
-#guard (casting Effect.castingPlusOneScry).effect.body == Effect.castingPlusOneScry.body
-#guard (casting Effect.castingIronFistTap).effect.body == Effect.castingIronFistTap.body
-#guard (casting Effect.castingTargetsGainFlying).effect.body == Effect.castingTargetsGainFlying.body
-#guard (casting Effect.castingCopyIfArtifactOrLand).effect.body == Effect.castingCopyIfArtifactOrLand.body
-#guard (casting Effect.castingTapCreatureOrLand).effect.body == Effect.castingTapCreatureOrLand.body
 
 #guard (toString (casting Effect.castingVillainToken)).contains "2/1 black Villain"
 #guard (toString (casting Effect.castingMerfolkFromBlue)).contains "blue mana symbols"

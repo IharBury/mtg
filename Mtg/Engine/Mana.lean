@@ -276,9 +276,6 @@ def toNotation (cost : ManaCost) : String :=
 instance : ToString ManaCost where
   toString := toNotation
 
-instance : BEq ManaCost where
-  beq a b := a.symbols.toList == b.symbols.toList
-
 end ManaCost
 
 /-- One unit of mana in a mana pool or mana event, with its type, producing
@@ -364,29 +361,17 @@ def countRestricted (p : ManaPool) (t : ManaType) (r : ManaSpendRestriction) : N
 
 /-- Restricted Elf-only amount of this type. -/
 def getElf (p : ManaPool) (t : ManaType) : Nat := p.countRestricted t .elf
-def elfWhite (p : ManaPool) : Nat := p.getElf (.colored .white)
-def elfGreen (p : ManaPool) : Nat := p.getElf (.colored .green)
-
 /-- Restricted instant-or-sorcery-only amount of this type. -/
 def getInst (p : ManaPool) (t : ManaType) : Nat := p.countRestricted t .instantOrSorcery
 
 /-- Restricted Hero-source amount of this type. -/
 def getHero (p : ManaPool) (t : ManaType) : Nat := p.countRestricted t .hero
-def heroWhite (p : ManaPool) : Nat := p.getHero (.colored .white)
-
 /-- Restricted Villain-source amount of this type. -/
 def getVillain (p : ManaPool) (t : ManaType) : Nat := p.countRestricted t .villain
-def villainBlack (p : ManaPool) : Nat := p.getVillain (.colored .black)
-
 /-- Restricted creature-source activation amount of this type. -/
 def getCreature (p : ManaPool) (t : ManaType) : Nat := p.countRestricted t .creatureSource
-def creatureGreen (p : ManaPool) : Nat := p.getCreature (.colored .green)
-
 /-- Colorless mana that cannot be spent to cast a nonartifact spell (Vibranium tokens). -/
 def cantNonartifact (p : ManaPool) : Nat := p.countRestricted .colorless .cantNonartifact
-
-/-- Blue mana that cannot be spent to cast a nonartifact spell (Hydraulic Helper). -/
-def cantNonartifactBlue (p : ManaPool) : Nat := p.countRestricted (.colored .blue) .cantNonartifact
 
 /-- Entries in `p` carrying a spending restriction (CR 106.6). -/
 def restrictedEntries (p : ManaPool) : Array (ManaType × ManaSpendRestriction) :=
@@ -482,10 +467,6 @@ def spendAnyUnit? (p : ManaPool) (spend : ManaSpend := {}) :
     <|> (takeFirst fun u => u.restriction.isNone && u.fromTreasure)
     <|> (takeFirst fun u => u.restriction.isNone && u.riders.isEmpty)
     <|> (takeFirst fun u => u.restriction.isNone)
-
-/-- Spend one mana of any type under `spend` context (CR 106.6). -/
-def spendAny? (p : ManaPool) (spend : ManaSpend := {}) : Option ManaPool :=
-  (p.spendAnyUnit? spend).map Prod.fst
 
 private structure ColorCounts where
   w : Nat := 0

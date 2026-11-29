@@ -45,20 +45,6 @@ def putPalantirInfluence (g : Game) (sourceId : ObjectId) (target : Option Playe
               if after > before then g.logMsg s!"{g.name src} gets an influence counter" else g
             (g, some (some (after > before)))
 
-/-- Palantír of Orthanc: an illegal target means no influence, scry, draw,
-or mill. -/
-def applyPalantir (g : Game) (sourceId : ObjectId) (target : Option PlayerId) : Game :=
-  let before := ((g.findObject? sourceId).map (·.status.influence)).getD 0
-  let (g, ok) := g.putPalantirInfluence sourceId target
-  match ok with
-  | none => g
-  | some none =>
-    g.chainPendingReplacement (.finishPostStep (.logInfluenceThenScryTwo sourceId before))
-  | some (some _) =>
-    match g.findObject? sourceId with
-    | some src => g.beginScry (g.you src) 2
-    | none => g
-
 /-- Copy a spell on the stack, with its modes, targets, X, and paid optional
 costs (CR 707.10), returning the new copy's `ObjectId` (if created). The copy
 is not cast. -/
@@ -232,28 +218,6 @@ def millOpponentsOnly (g : Game) (opponents : Array PlayerId) (n : Nat)
             (.finishPostStep (.millOpponentsOnly rem n cause (some loopFromIdx)))
       return emitExpiredPlayFromExileLogsLazy mkPreLoop g loopFromIdx
 
-/-- Put +1/+1 and lifelink until end of turn on a creature (Bard the Bowman). -/
-def applyBardBowman (g : Game) (targetId : ObjectId) : Game :=
-  match g.findObject? targetId with
-  | none => g.logMsg "The target is no longer legal"
-  | some o =>
-    if !o.isOnBattlefield || !g.isCreature o then
-      g.logMsg "The target is no longer legal"
-    else
-      let cause := g.currentResolvingContext?.map fun (src, ctrl) =>
-        .oneShotEffect none src ctrl
-      g.withBatch cause fun g =>
-        let g := g.addPlusOnePlusOneTo o 1 (cause := cause)
-        if g.sbaPaused then
-          g.chainPendingReplacement
-            (.finishPostStep (.grantLifelinkUntilEot o.id (g.currentBatch.bind (·.2))))
-        else if let some cur := g.findObject? o.id then
-          if cur.isOnBattlefield then
-            let g := g.createEffect (.keywordsUntilEot cur.id #[Keyword.lifelink]) (cause := cause)
-            g.logMsg s!"{g.name cur} gains lifelink until end of turn"
-          else g
-        else g
-
 /-- Finish the post-move CR 610.3 link step of `exileUntilSourceLeaves` once
 `g.move` to `.exile` completes. -/
 def finishExileUntilSourceLeaves (g : Game) (sourceId : Option ObjectId)
@@ -285,29 +249,6 @@ def exileUntilSourceLeaves (g : Game) (sourceId : Option ObjectId) (o : GameObje
     g.chainPendingReplacement (.finishPostStep (.finishExileUntilSourceLeaves sourceId o.id))
   else
     g.finishExileUntilSourceLeaves sourceId o.id
-
-/-- Finish the post-move CR 607.2a link step of `exileForLeaveTrigger` once
-`g.move` to `.exile` completes. -/
-def finishExileForLeaveTrigger (g : Game) (sourceId : Option ObjectId)
-    (fromId : ObjectId) : Game :=
-  match g.followMovedToZone? fromId (· == .exile) with
-  | none => g
-  | some moved =>
-    let g :=
-      match sourceId.bind g.findObject? with
-      | some src => g.changeObject src.id (.pushLeaveTriggerExile moved.id)
-      | none => g
-    g.logMsg s!"{g.name moved} is exiled"
-
-/-- Exile `o` for a leave-the-battlefield trigger (Fiend Hunter). The card
-does not return automatically when the source leaves. -/
-def exileForLeaveTrigger (g : Game) (sourceId : Option ObjectId) (o : GameObject)
-    (cause : Option EventCause := none) : Game :=
-  let (g, _) := g.move o.id .exile none (cause := cause)
-  if g.sbaPaused then
-    g.chainPendingReplacement (.finishPostStep (.finishExileForLeaveTrigger sourceId o.id))
-  else
-    g.finishExileForLeaveTrigger sourceId o.id
 
 /-- Return each exiled id in `remainingIds` simultaneously in two passes
 (moving all cards to their destination zones before running `afterPermanentEnters`,
@@ -412,23 +353,6 @@ def returnLinkedExile (g : Game) (source : GameObject) : Game :=
 
 /-- Named MSH token that carries extra rules text (backed by `TokenSpec`). -/
 def theVoidToken : CardDef := (tokenPrinted? .theVoid).getD default
-
-/-- Increment the source's plan counter if still on the battlefield, deferring
-across any open `Pending.chooseReplacement` pause. -/
-def incrementPlanSource (g : Game) (controller : PlayerId) (sourceId : Option ObjectId) : Game :=
-  if let .chooseReplacement .. := g.pending then
-    g.chainPendingReplacement (.finishPostStep (.incrementPlanSource controller sourceId))
-  else
-    match sourceId.bind g.findObject? with
-    | some o =>
-      if o.isOnBattlefield then
-        let cause := g.resolveOptionalCause none (fallbackSrc := sourceId) (fallbackCtrl := some controller)
-        g.withBatch (g.resolvingBatchCause controller sourceId) fun g =>
-          g.recordPutCounters o.id .plan 1 (byPlayer := some controller) (cause := some cause)
-      else
-        g.logMsg s!"{g.name o} is no longer on the battlefield"
-    | none =>
-      g.logMsg "The ability's source is no longer in play"
 
 /-- Current power of `sourceId` if it is still on the battlefield; otherwise
 last-known power, falling back to the object's current power. -/
@@ -663,80 +587,6 @@ def offerExileCasts (g : Game) (caster : PlayerId) (spells : Array ObjectId)
   else
     g.beginResolutionChoice caster (.mayCastUpToFromExile spells casts)
       s!"{(g.player caster).name} may cast up to {casts} spells from among the exiled cards without paying their mana costs"
-
-/-- Pause-safe loop for `exileTopMayCastUpTo`, running inside an open batch and
-offering up to `casts` free spell casts once all moves complete. -/
-def exileTopMayCastUpToLoop (g : Game) (fromPlayer caster : PlayerId)
-    (remaining casts : Nat) (cause? : Option EventCause)
-    (accIds : Array ObjectId := #[])
-    (pendingFromId : Option ObjectId := none)
-    (fromEventIdx? : Option Nat := none) : Game := Id.run do
-  let loopFromIdx := fromEventIdx?.getD g.events.size
-  if g.sbaPaused then
-    return g.chainPendingReplacement
-      (.finishPostStep (.exileTopMayCastUpToLoop fromPlayer caster remaining casts cause? accIds pendingFromId (some loopFromIdx)))
-  let preLoopStart := g
-  let mkPreLoop : Unit → Game := fun _ =>
-    match fromEventIdx? with
-    | some idx => g.mkHistoricalGameAt idx
-    | none => preLoopStart
-  let mut g := g
-  let mut ids := accIds
-  if let some fid := pendingFromId then
-    if let some moved := g.followMovedToZone? fid (· == .exile) then
-      ids := ids.push moved.id
-      g := g.logMsg s!"{(g.player fromPlayer).name} exiles {g.name moved}"
-  if !g.stillInGame fromPlayer then
-    return emitExpiredPlayFromExileLogsLazy mkPreLoop g loopFromIdx
-  for i in [0:remaining] do
-    if !g.stillInGame fromPlayer then
-      return emitExpiredPlayFromExileLogsLazy mkPreLoop g loopFromIdx
-    let pl := g.player fromPlayer
-    if pl.library.isEmpty then
-      g := g.logMsg s!"{pl.name} has no cards in their library to exile"
-    else
-      let top := pl.library.back!
-      let name := g.name (g.object! top)
-      let (g', _) := g.move top .exile none (cause := cause?) (deferPlayFromExileLogs := true)
-      g := g'
-      if g.sbaPaused then
-        let rem := remaining - (i + 1)
-        return g.chainPendingReplacement
-          (.finishPostStep (.exileTopMayCastUpToLoop fromPlayer caster rem casts cause? ids (some top) (some loopFromIdx)))
-      if let some moved := g.followMovedToZone? top (· == .exile) then
-        ids := ids.push moved.id
-        g := g.logMsg s!"{pl.name} exiles {name}"
-  return emitExpiredPlayFromExileLogsLazy mkPreLoop g loopFromIdx
-
-/-- Offer up to `casts` free casts from `ids` after `exileTopMayCastUpTo`'s
-exile batch has closed. -/
-def finishExileTopMayCastUpToOffer (g : Game) (caster : PlayerId)
-    (ids : Array ObjectId) (casts : Nat) : Game :=
-  let spells := ids.filter (fun id =>
-    (g.findObject? id).any (fun o => o.zone == .exile && isCastableObject o && !g.isLand o))
-  if spells.isEmpty || casts == 0 then g
-  else g.offerExileCasts caster spells casts
-
-/-- Exile the top `n` cards of `fromPlayer`'s library. `caster` may cast up
-to `casts` nonland cards from among them without paying their mana costs. -/
-def exileTopMayCastUpTo (g : Game) (fromPlayer caster : PlayerId) (n casts : Nat) : Game :=
-  let (g0, cause?) : Game × Option EventCause :=
-    if n > 0 && !(g.player fromPlayer).library.isEmpty then
-      let (g, c) := g.allocDelayedCause (some caster)
-      (g, some c)
-    else (g, none)
-  let preIds :=
-    let lib := (g0.player fromPlayer).library
-    let k := min n lib.size
-    (lib.extract (lib.size - k) lib.size).reverse
-  let g := g0.withBatch cause? fun g =>
-    g.exileTopMayCastUpToLoop fromPlayer caster n casts cause?
-  if g.sbaPaused then
-    g.chainPendingReplacement
-      (.finishPostStep (.offerMayCastUpToFromExile caster preIds casts))
-  else
-    let arrived := preIds.filterMap (fun pid => (g.followMovedToZone? pid (· == .exile)).map (·.id))
-    g.finishExileTopMayCastUpToOffer caster arrived casts
 
 /-- Apply one post-entry counter change to the permanent `id` (enters-with
 effects and counters were already pre-seeded and recorded on arrival by
@@ -995,63 +845,6 @@ def hasModeledReflexiveOnStack (g : Game) : Bool :=
   g.stack.any (fun e =>
     ((g.findObject? e.objectId).map (·.isReflexive)).getD false)
 
-/-- Merge subtype names without duplicates. -/
-def mergeSubtypes (xs : Array String) (ys : Array CardSubtype) : Array String :=
-  ys.foldl (fun acc y => if acc.any (· == y.englishName) then acc else acc.push y.englishName) xs
-
-/-- `o` becomes a copy of `src`'s copiable values. The permanent does not
-enter or leave the battlefield (MSH 322 / 326 / 329 / 330). Counters,
-attachments, and status are unchanged. If `src` is already a copy, `o`
-copies whatever `src` copied (MSH 194 / 198 / 199 / 201). -/
-def becomeCopyOf (g : Game) (o : GameObject) (src : GameObject)
-    (untilEot := false) (untilNextTurn := false)
-    (untilSourceLeaves : Option ObjectId := none)
-    (nextTurnOf : Option PlayerId := none)
-    (exceptName : Option String := none)
-    (addSupertypes : Array Supertype := #[])
-    (removeSupertypes : Array Supertype := #[])
-    (addTypes : Array CardType := #[])
-    (addSubtypes : Array CardSubtype := #[])
-    (setPT : Option (Int × Int) := none)
-    (addVigilance := false) (replaceCreatureLine := false) : Game :=
-  let origName := g.name o
-  let printed0 := { g.copiableValues src with isToken := o.printed.isToken }
-  let types :=
-    if replaceCreatureLine then #[.creature]
-    else
-      addTypes.foldl
-        (fun acc t => if acc.any (· == t) then acc else acc.push t)
-        printed0.types
-  let supertypes :=
-    let kept := printed0.supertypes.filter (fun s => !removeSupertypes.any (· == s))
-    addSupertypes.foldl
-      (fun acc s => if acc.any (· == s) then acc else acc.push s)
-      kept
-  let printed : CardDef :=
-    { printed0 with
-      name := exceptName.getD printed0.name
-      types
-      subtypes :=
-        if replaceCreatureLine then addSubtypes.map CardSubtype.englishName
-        else mergeSubtypes printed0.subtypes addSubtypes
-      supertypes
-      power :=
-        match setPT with
-        | some (p, _) => some (.fixed p)
-        | none => printed0.power
-      toughness :=
-        match setPT with
-        | some (_, t) => some (.fixed t)
-        | none => printed0.toughness
-      keywords :=
-        if addVigilance then KeywordAbility.add printed0.keywords Keyword.vigilance
-        else printed0.keywords }
-  let turnPlayer :=
-    nextTurnOf.orElse (fun _ =>
-      if untilNextTurn then (g.controllerOf o).orElse (fun _ => some o.owner) else none)
-  let g := g.createEffect (.copy o.id printed untilEot untilNextTurn untilSourceLeaves turnPlayer)
-  g.logMsg s!"{origName} becomes a copy of {printed0.name}"
-
 /-- Copy an activated or triggered ability on the stack, returning the new
 copy's `ObjectId` if created (CR 707.10 / 800.4d). The copy is not cast or
 activated (MSH 34 / 40 / 66) and uses the same source and X
@@ -1197,64 +990,6 @@ def runHawkeyeArrows (g : Game) (controller : PlayerId) (modes : Array Nat)
           (.finishPostStep (.hawkeyeArrows controller rem targets idx sourceId))
       return g
   return g
-
-def finishVisionQuest (g : Game) (p : PlayerId) (id? : Option ObjectId)
-    (x : Nat) (shuffle : Bool) : Game :=
-  let g :=
-    if shuffle then
-      let foundFromLib :=
-        match id? with
-        | some id =>
-          if (g.findObject? id).any (fun o =>
-              o.zone == .library p && g.isArtifact o && g.isCreature o &&
-                g.objectManaValue o ≤ x) then #[id]
-          else #[]
-        | none => #[]
-      g.record (GameEvent.searched g.turnNumber p p foundFromLib
-        (cause := some (g.resolvingOrRuleCause p)))
-    else g
-  match id? with
-  | none =>
-    let g := g.logMsg s!"{(g.player p).name} finds no artifact creature card"
-    if shuffle then g.shuffleThen p .none else g
-  | some id =>
-    match g.findObject? id with
-    | some o =>
-      if (o.zone == .library p || o.zone == .graveyard p) &&
-          isDiscardableCard o &&
-          g.isArtifact o && g.isCreature o &&
-          g.objectManaValue o ≤ x then
-        let (g, newId) := g.putOntoBattlefield id p
-          (extraEntersWith := if x > 0 then #[(.plusOnePlusOne, x)] else #[])
-        if let .chooseReplacement .. := g.pending then
-          g.chainPendingReplacement (.finishPostStep (.putOntoBattlefieldHasteAtFour p id x shuffle))
-        else
-          let entered := g.object! newId
-          let g :=
-            if entered.isOnBattlefield then
-              let name := g.name entered
-              let g := g.afterPermanentEnters entered
-              let g :=
-                if x ≥ 4 then g.grantUntilEotLogged (g.object! newId) #[Keyword.haste] else g
-              g.logMsg s!"{name} is put onto the battlefield"
-            else g
-          if shuffle then g.shuffleThen p .none else g
-      else
-        let g := g.logMsg "That card can't be found"
-        if shuffle then g.shuffleThen p .none else g
-    | none =>
-      let g := g.logMsg "That card can't be found"
-      if shuffle then g.shuffleThen p .none else g
-
-def beginVisionQuest (g : Game) (p : PlayerId) (x : Nat) : Game :=
-  if !g.stillInGame p then g
-  else
-    let ok (o : GameObject) : Bool :=
-      isDiscardableCard o && g.isArtifact o && g.isCreature o && g.objectManaValue o ≤ x
-    let lib := (g.player p).library.filter (fun id => (g.findObject? id).any ok)
-    let gy := (g.player p).graveyard.filter (fun id => (g.findObject? id).any ok)
-    g.beginResolutionChoice p (.visionQuestZones lib gy x)
-      s!"{(g.player p).name} may search their library and their graveyard"
 
 def conniveTricksterTarget (g : Game) (controller : PlayerId) (id? : Option ObjectId)
     (sourceId : Option ObjectId := none) : Game :=

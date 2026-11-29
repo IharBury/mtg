@@ -1,4 +1,5 @@
 import Mtg.Engine.Game.Entering
+import Mtg.Engine.Game.Timing
 
 /-!
 # Activation costs (CR 601.2h / 602.2b)

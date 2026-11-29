@@ -1,4 +1,4 @@
-import Mtg.Engine.Game.Timing
+import Mtg.Engine.Game.EvalExpr
 
 /-!
 # Legal targets (CR 115)

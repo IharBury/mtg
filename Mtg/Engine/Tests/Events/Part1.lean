@@ -604,7 +604,7 @@ modification or share a `ReplacementId`. -/
 #guard
   let gTerm0 := addPermanent (quiet miniAfterDraw) bear me me
   let bTerm := (gTerm0.battlefield.filter (·.name == "Event Bear"))[0]!
-  let idAddCtr : ReplacementId := { kind := .addCountersPut, object := some bTerm.id }
+  let idAddCtr : ReplacementId := { kind := .extraCounterOnPermanents, object := some bTerm.id }
   let idMulCtr : ReplacementId := { kind := .multiplyCountersPut, object := some bTerm.id }
   let repDupA : ReplacementSpec :=
     { id := idAddCtr, source := some bTerm.id, controller := some me,
@@ -1072,7 +1072,7 @@ and Arwen + Doc Samson ETB counter replacement. -/
     ((gEntAtk0.player me).hand.filter (fun id => (gEntAtk0.object! id).name == "Entering Striker"))[0]!
   let (gEntAtk0, strikerId) :=
     (quiet gEntAtk0).putOntoBattlefield strikerHandId me (cause := some arwCause)
-  let idCtrAdd : ReplacementId := { kind := .addCountersPut, object := some strikerId }
+  let idCtrAdd : ReplacementId := { kind := .extraCounterOnPermanents, object := some strikerId }
   let idCtrMul : ReplacementId := { kind := .multiplyCountersPut, object := some strikerId }
   let gEntAtk0 :=
     (gEntAtk0.createEffect (.replacement {
@@ -1097,7 +1097,7 @@ and Arwen + Doc Samson ETB counter replacement. -/
   -- then the second sub-draw pauses on competing `exceptFirst := true` replacements without restarting the first draw.
   let idDrwAll : ReplacementId := { kind := .replaceDraw, player := some me }
   let idDrwEx2 : ReplacementId := { kind := .drawTwoExceptFirstDrawStep, player := some me }
-  let idDrwEx3 : ReplacementId := { kind := .drawThreeExceptFirstDrawStep, player := some me }
+  let idDrwEx3 : ReplacementId := { kind := .drawTwoExceptFirstDrawStep, object := some ordBear.id, player := some me }
   let drwSubCause : EventCause := .oneShotEffect (some ⟨719⟩) none (some me)
   let gDrwSub0 :=
     (((((quiet started).record (GameEvent.turnBegan started.turnNumber me)).record
@@ -1999,8 +1999,8 @@ reads Layer 1 `copiableValues`. -/
   let b := (g0.battlefield.filter (·.name == "Event Bear"))[0]!
   let gt := (g0.battlefield.filter (·.name == "Phase9 Giant"))[0]!
   let cl := (g0.battlefield.filter (·.name == "Phase9 Clone"))[0]!
-  let gCopy1 := (quiet g0).becomeCopyOf b gt (untilEot := true)
-  let gCopy2 := gCopy1.becomeCopyOf (gCopy1.object! cl.id) (gCopy1.object! b.id) (untilEot := true)
+  let gCopy1 := (quiet g0).createEffect (.layered (.objects #[b.id]) (.copy (g0.copiableValues gt)) .untilEndOfTurn)
+  let gCopy2 := gCopy1.createEffect (.layered (.objects #[cl.id]) (.copy (gCopy1.copiableValues (gCopy1.object! b.id))) .untilEndOfTurn)
   let noPrintedMutation :=
     (gCopy1.object! b.id).printed.name == "Event Bear" &&
     (gCopy2.object! cl.id).printed.name == "Phase9 Clone"
@@ -2241,7 +2241,7 @@ a creature whose controller changes mid-turn without haste becomes summoning-sic
     gOppLeft.controllerOf (gOppLeft.object! b.id) == none
   -- Face-down permanent copied via `becomeCopyOf` and `createToken` (`copiableValues`)
   let gFd := setFaceDown g0 m.id true
-  let gCopied := gFd.becomeCopyOf (gFd.object! cl.id) (gFd.object! m.id) (untilEot := true)
+  let gCopied := gFd.createEffect (.layered (.objects #[cl.id]) (.copy (gFd.copiableValues (gFd.object! m.id))) .untilEndOfTurn)
   let (gTok, tok) := gCopied.createToken me (gCopied.copiableValues (gCopied.object! m.id))
   let clAfter := gTok.object! cl.id
   let tokAfter := gTok.object! tok.id
@@ -2492,7 +2492,7 @@ substitutions vs mana-derived colors):
   let copied := (gPh0.battlefield.filter (·.name == "Event Hero"))[0]!
   let inv := (gPh0.battlefield.filter (·.name == "Phase9 Secret Invasion"))[0]!
   let gUntil :=
-    (gPh0.becomeCopyOf host copied (untilSourceLeaves := some inv.id)).changeControl
+    (gPh0.createEffect (.layered (.objects #[host.id]) (.copy (gPh0.copiableValues copied)) (.untilSourceLeaves inv.id))).changeControl
       host opp (untilSourceLeaves := some inv.id)
   let gUntilPhased := gUntil.phaseOut (gUntil.object! inv.id)
   let gUntilLeft := gUntilPhased.moveToOwnerGraveyard (gUntilPhased.object! inv.id) "leaves"

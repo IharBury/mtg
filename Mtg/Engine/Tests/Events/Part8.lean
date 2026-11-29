@@ -492,10 +492,10 @@ section Phase39Item3EventAlignment
       (.layered (.objects #[cntAtk.id]) (.control p0) (.whileSourceHasCounter srcId k))
       (cause := some testCause)).record
       (GameEvent.becameAttacking gCntBase.turnNumber (gCntBase.snapshot cntAtk) (.player p0) (cause := testCause))
-  let gFin := (prepCounterSteal cntHost.id .finality).addFinalityTo cntHost 1 (cause := some testCause)
-  let gInd := (prepCounterSteal cntHost.id .indestructible).addIndestructibleCounter cntHost 1 (cause := some testCause)
-  let gLife := (prepCounterSteal cntHost.id .lifelink).addLifelinkCounter cntHost 1 (cause := some testCause)
-  let gBur := (prepCounterSteal cntHost.id .burden).addBurdenCounter cntHost 1 (cause := some testCause)
+  let gFin := (prepCounterSteal cntHost.id .finality).addCounters cntHost .finality 1 (cause := some testCause)
+  let gInd := (prepCounterSteal cntHost.id .indestructible).addCounters cntHost .indestructible 1 (cause := some testCause)
+  let gLife := (prepCounterSteal cntHost.id .lifelink).addCounters cntHost .lifelink 1 (cause := some testCause)
+  let gBur := (prepCounterSteal cntHost.id .burden).addCounters cntHost .burden 1 (cause := some testCause)
   let gShield := (prepCounterSteal cntHost.id .shield).addCounters cntHost .shield 1 (cause := some testCause)
   let gLore := (prepCounterSteal cntSaga.id .lore).addLoreCounters cntSaga 1 (cause := some testCause)
   let stoleAndRemoved (g : Game) : Bool :=

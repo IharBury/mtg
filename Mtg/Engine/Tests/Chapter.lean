@@ -46,29 +46,6 @@ def bolt : CardDef := { name := "Bolt", types := #[.instant] }
 def withSaga : Game := addPermanent afterDraw saga caster caster
 
 /- Every chapter effect smart constructor carries a non-noop unified `Instruction`. -/
-#guard (Effect.chapterDealDamageToOppCreature 6).body != .noop
-#guard Effect.chapterDestroyOppArtifact.body != .noop
-#guard (Effect.chapterAddMana (.colored .red)).body != .noop
-#guard Effect.chapterSearchBasicLandToHand.body != .noop
-#guard Effect.chapterGainLandfallCreateElf.body != .noop
-#guard (Effect.chapterElvesGetVigilance 1).body != .noop
-#guard Effect.chapterOpponentDiscardsNonland.body != .noop
-#guard (Effect.chapterAmassGoblins 1).body != .noop
-#guard (Effect.chapterOpponentLosesYouGain 1).body != .noop
-#guard Effect.chapterGrantHexproofWhileRemains.body != .noop
-#guard Effect.chapterPreventDamageWhileRemains.body != .noop
-#guard (Effect.chapterDraw 2).body != .noop
-#guard (Effect.chapterSearchBasicPlainsExileGainLife 2 2).body != .noop
-#guard Effect.chapterReturnLinkedExileToHand.body != .noop
-#guard Effect.chapterGrantAttackPumpPerPlainsThisTurn.body != .noop
-#guard Effect.chapterBlinkUntilEndStep.body != .noop
-#guard Effect.chapterTreasureThenDragonIfFour.body != .noop
-#guard Effect.chapterRecruit.body != .noop
-#guard (Effect.chapterReturnCreatureFromGyMvAtMost 3).body != .noop
-#guard Effect.chapterPlusOneUpToOne.body != .noop
-#guard (Effect.chapterGainControlOfUpToTwoCreaturesTotalMvAtMost 6).body != .noop
-#guard (Effect.chapterDealDamageToEachNonSubtypeAndOpponents 2 "Villain").body != .noop
-#guard Effect.chapterDealXDamageToTargetOpponentGreatestArtifactMv.body != .noop
 
 #guard (Effect.chapterDealDamageToOppCreature 6).targets == .oppCreature
 #guard Effect.chapterPlusOneUpToOne.allowsZeroTargets

@@ -84,7 +84,7 @@ flowchart LR
 When an atomic action batch finishes, [`Core.closeBatch`](../Mtg/Engine/Game/Core.lean) invokes [`Core.matchTriggers`](../Mtg/Engine/Game/Core.lean) with `(pre : GameSnapshot, post : Game)`:
 
 1. **$O(1)$ Batch Pre-Filtering**: [`BatchEventMask`](../Mtg/Engine/Game/Core.lean) ([`BatchEventMask.ofBatch`](../Mtg/Engine/Game/Core.lean)) summarizes which event families occurred in the batch so non-matching triggers are skipped without scanning `batch`.
-2. **Two-Pass Look-Back Split (CR 603.10a–f)**: Each ability's pattern is flattened into atomic disjuncts via [`TriggerPattern.flattenDisjuncts`](../Mtg/Engine/Card/TriggerPattern.lean) and matched via [`Core.matchAtomicPattern`](../Mtg/Engine/Game/Core.lean) (with standalone single-event matching in [`Event.matchesTriggerPattern`](../Mtg/Engine/Game/Event.lean)):
+2. **Two-Pass Look-Back Split (CR 603.10a–f)**: Each ability's pattern is flattened into atomic disjuncts via [`TriggerPattern.flattenDisjuncts`](../Mtg/Engine/Card/TriggerPattern.lean) and matched via [`Core.matchAtomicPattern`](../Mtg/Engine/Game/Core.lean):
    - **Pass A (look-back)**: Evaluates disjuncts with `pat.usesLookBack == true` against `pre` (`GameSnapshot`).
    - **Pass B (current state)**: Evaluates non-look-back disjuncts against `post` (`Game`).
 3. **Batch Grouping & Deduplication**: All `BatchGrouping` modes (`perOccurrence` CR 603.2c, `oncePerBatch` / `perPlayerInBatch` / `perSourceInBatch` CR 700.1, `counterThreshold` CR 715.2b) share a [`TriggerDedupState`](../Mtg/Engine/Game/Core.lean) across Pass A and Pass B so compound `.or` triggers never double-fire on a single event.

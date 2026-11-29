@@ -1,4 +1,4 @@
-import Mtg.Engine.Game.Movement
+import Mtg.Engine.Game.EvalExpr
 
 /-!
 # Combat damage assignment (CR 510.1)

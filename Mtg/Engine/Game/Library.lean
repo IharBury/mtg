@@ -1,4 +1,4 @@
-import Mtg.Engine.Game.CombatAssignment
+import Mtg.Engine.Game.Movement
 
 /-!
 # Draws, shuffles, and library order (CR 121)

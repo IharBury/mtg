@@ -19,31 +19,6 @@ so cost computation locks it in after CR 601.2c target selection. -/
 def mentionsTarget (r : ActivationCostReduction) : Bool :=
   r.amount.mentionsTarget || (r.condition?.map Condition.mentionsTarget |>.getD false)
 
-/-- "This ability costs `{n}` less to activate if you control a legendary creature." -/
-def ifControlLegendary (n : Nat) : ActivationCostReduction :=
-  { amount := .const (Int.ofNat n)
-    condition? := some (.exists (.inZones .battlefield (.all #[
-      .hasSupertype .legendary, .hasType .creature, .controlledBy .you]))) }
-
-/-- "This ability costs `{n}` less to activate for each Equipment you control." -/
-def perEquipment (n : Nat := 1) : ActivationCostReduction :=
-  let eqCount := ValueExpr.count (.inZones .battlefield (.all #[
-    .hasSubtype (.literal .equipment), .controlledBy .you]))
-  { amount := if n == 1 then eqCount else .binary .mul (.const (Int.ofNat n)) eqCount }
-
-/-- "This ability costs `{n}` less to activate if it targets a creature with
-power `maxPower` or less." -/
-def ifTargetPowerAtMost (n : Nat) (maxPower : Int) : ActivationCostReduction :=
-  { amount := .const (Int.ofNat n)
-    condition? := some (.all #[
-      .exists (.target 0),
-      .forAll (.target 0) (.all #[.hasType .creature, .stat .power .le (.const maxPower)])]) }
-
-/-- "This ability costs `{1}` less to activate for each +1/+1 counter on that
-creature." -/
-def perPlusOneOnTarget : ActivationCostReduction :=
-  { amount := .counterCount (some .plusOnePlusOne) (.target 0) }
-
 end ActivationCostReduction
 
 namespace ActivatedAbility
@@ -63,23 +38,9 @@ def condAttackedWithCreaturesAtLeast (n : Nat := 2) : Condition :=
 def condOpponentDealtNoncombatDamageThisTurn : Condition :=
   .turnHistory (.eventOccurredThisTurn .opponent (.dealtDamage false true))
 
-/-- "Activate only if you control a creature with toughness `n` or greater." -/
-def condControlsCreatureToughnessAtLeast (n : Nat) : Condition :=
-  .exists (.inZones .battlefield (.all #[
-    .hasType .creature, .controlledBy .you, .stat .toughness .ge (.const (Int.ofNat n))]))
-
-/-- "Activate only if there are `n` or more creature cards in your graveyard." -/
-def condGraveyardCreatureCardsAtLeast (n : Nat) : Condition :=
-  .cmp .ge (ValueExpr.count (.inZones .yourGraveyard (.all #[.isCard, .hasType .creature])))
-    (.const (Int.ofNat n))
-
 /-- "Activate only if you've scried or surveilled this turn." -/
 def condScriedOrSurveilledThisTurn : Condition :=
   .any #[.turnHistory (.scriedThisTurn .you), .turnHistory (.surveilledThisTurn .you)]
-
-/-- "Activate only if there are `n` or more cards in your graveyard." -/
-def condGraveyardCardsAtLeast (n : Nat) : Condition :=
-  .cmp .ge (.playerMetric .graveyardSize .you) (.const (Int.ofNat n))
 
 /-- "Activate only if there are `n` or more loyalty counters among Jaces you control." -/
 def condJaceLoyaltyAtLeast (n : Nat) : Condition :=
@@ -127,9 +88,6 @@ def allowsZeroTargets (ab : ActivatedAbility) : Bool :=
 
 /-! ### Zone / Timing / Mechanic Predicates -/
 
-def isFromBattlefield (ab : ActivatedAbility) : Bool :=
-  ab.activeZones.contains .battlefield
-
 def isFromGraveyard (ab : ActivatedAbility) : Bool :=
   ab.activeZones.contains .graveyard || ab.cost.exileSourceFromGraveyard
 
@@ -169,12 +127,6 @@ def isEquipWorthy (ab : ActivatedAbility) : Bool :=
   | some (.equip (some pred)) => pred == ObjectPred.worthy
   | _ => false
 
-/-- Extra target filter on an Equip ability, if any (CR 702.6c). -/
-def equipTargetPred? (ab : ActivatedAbility) : Option ObjectPred :=
-  match ab.tag? with
-  | some (.equip pred?) => pred?
-  | _ => none
-
 /-- A cycling or typecycling ability (CR 702.29). -/
 def isCycling (ab : ActivatedAbility) : Bool :=
   match ab.tag? with
@@ -195,18 +147,6 @@ def isPowerUp (ab : ActivatedAbility) : Bool :=
 
 def isExhaust (ab : ActivatedAbility) : Bool :=
   ab.tag? == some .exhaust
-
-def isCrew (ab : ActivatedAbility) : Bool :=
-  match ab.tag? with
-  | some (.crew _) => true
-  | _ => ab.cost.crewPower?.isSome
-
-def isStation (ab : ActivatedAbility) : Bool :=
-  ab.tag? == some .station
-
-/-- True when any cost reduction on this ability depends on a chosen target. -/
-def hasTargetCostReduction (ab : ActivatedAbility) : Bool :=
-  ab.costReductions.any ActivationCostReduction.mentionsTarget
 
 /-- True when this ability has a once-per-turn cap (`turnLimit? = some 1`). -/
 def isOnceEachTurn (ab : ActivatedAbility) : Bool :=
@@ -282,15 +222,6 @@ def manaSimple (t : ManaType) (restriction : Option ManaSpendRestriction := none
 def manaTapSacrificeAnyColor : ActivatedAbility :=
   manaAbility (.oneOf .anyColor (.const 1))
     (CostSpec.ofItems #[.tapSelf, .sacrifice (.exact 1) .self])
-
-/-- `{T}, Sacrifice this permanent: Add three mana of any one color.` (Lotus). -/
-def manaTapSacrificeThreeOfOneColor : ActivatedAbility :=
-  manaAbility (.oneOf .anyColor (.const 3))
-    (CostSpec.ofItems #[.tapSelf, .sacrifice (.exact 1) .self])
-
-/-- `{T}: Add one mana of the chosen color.` -/
-def manaTapChosenColor : ActivatedAbility :=
-  manaAbility (.oneOf .chosenColorOnSource (.const 1))
 
 /-- The crew ability of a Vehicle with Crew `n` (CR 702.122). -/
 def crewAbility (n : Nat) : ActivatedAbility :=

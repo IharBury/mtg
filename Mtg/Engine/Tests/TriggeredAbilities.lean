@@ -81,7 +81,7 @@ private def addToZone (g : Game) (card : CardDef) (owner : PlayerId) (z : Zone)
 
 /-! ### 1. Pattern-Driven `Core.matchTriggers` Across Event Families & Novel Parsed Triggers -/
 
--- Novel triggered abilities parsed via `Parser.parseNovelTriggeredAbilityLine`
+-- Novel triggered abilities parsed via `parseOracleCard` / `AbilityGrammar`
 -- execute end-to-end in `Game`:
 -- (a) "Whenever a Wizard creature you control becomes tapped, you gain 2 life."
 -- (b) "Whenever a spell you control is countered, draw a card." (CR 603.10e)
@@ -711,40 +711,55 @@ private def addToZone (g : Game) (card : CardDef) (owner : PlayerId) (z : Zone)
   let twoDistinctOk := gTwo.waitingTriggers.size == 2
   noCollisionOk && oneDedupOk && twoDistinctOk
 
--- (e) `GameEvent.matchesTriggerPattern` enforces `castSpell` stateful constraints and
+-- (e) `Game.matchTriggers` enforces `castSpell` stateful constraints and
 -- `.activateAbility` loyalty `minRemoved` instead of silently ignoring them.
 #guard
-  let spSnap : EventObject := {
-    id := some ⟨42⟩, owner := p0, controller := some p0, zone := .stack
-    name := "Test Bolt", types := #[.instant]
-  }
-  let castEv := GameEvent.spellCast 1 p0 spSnap (.hand p0) (cause := testCause)
+  let matchesOn (g : Game) (ev : GameEvent) (pat : TriggerPattern) : Bool :=
+    let ab : TriggeredAbility := { word := .whenever, pattern := pat, effect := Effect.gainLife 1 }
+    let wDef : CardDef := {
+      name := "__TestWatcher", types := #[.enchantment], triggeredAbilities := #[ab]
+    }
+    let gW := addPermanent g wDef p0 p0
+    let sid := (gW.permanentsOf p0).find? (·.name == wDef.name) |>.get!.id
+    (Game.matchTriggers gW gW #[ev]).any fun wt => wt.source.id == some sid && wt.pattern == pat
+  let boltDef : CardDef := { name := "Test Bolt", types := #[.instant] }
+  let gBase := quietGame afterDraw
+  let (gSp, spObj) := gBase.allocObject boltDef p0 .stack (some p0)
+  let spSnap := gSp.snapshot spObj
+  let castEv := GameEvent.spellCast gSp.turnNumber p0 spSnap (.hand p0) (cause := testCause)
+  let gOneCast := gSp.record castEv
+  let gTwoCasts := gOneCast.record castEv
   let secondSpellOk :=
-    !castEv.matchesTriggerPattern p0 none .youCastSecondSpell &&
-    !castEv.matchesTriggerPattern p0 none .youCastSecondSpell (castOrdinal? := some 1) &&
-    castEv.matchesTriggerPattern p0 none .youCastSecondSpell (castOrdinal? := some 2)
+    !matchesOn gSp castEv .youCastSecondSpell &&
+    !matchesOn gOneCast castEv .youCastSecondSpell &&
+    matchesOn gTwoCasts castEv .youCastSecondSpell
   let treasurePat := TriggerPattern.castSpell .you .anyObject (manaSpent? := some .fromTreasure)
+  let gTreasureSpent :=
+    gSp.record (GameEvent.manaSpent gSp.turnNumber p0 #[{ mana := .colored .red, fromTreasure := true }]
+      (forObject := some spObj.id) (cause := some testCause))
   let manaSpentOk :=
-    !castEv.matchesTriggerPattern p0 none treasurePat &&
-    castEv.matchesTriggerPattern p0 none treasurePat (manaSpentOk? := some true)
+    !matchesOn gSp castEv treasurePat &&
+    matchesOn gTreasureSpent castEv treasurePat
   let targetPat := TriggerPattern.castSpell .you .anyObject (targets? := some (.player .opponent))
+  let gWithOppTgt :=
+    gSp.change (.pushStack { objectId := spObj.id, controller := p0, targets := #[.player p1] })
   let targetsOk :=
-    !castEv.matchesTriggerPattern p0 none targetPat &&
-    castEv.matchesTriggerPattern p0 none targetPat (targetsOk? := some true)
+    !matchesOn gSp castEv targetPat &&
+    matchesOn gWithOppTgt castEv targetPat
   let pwSnap : EventObject := {
     id := some ⟨99⟩, owner := p0, controller := some p0, zone := .battlefield
     name := "Test Walker", types := #[.planeswalker]
   }
-  let plusOneEv := GameEvent.abilityActivated 1 ⟨100⟩ pwSnap p0 (.nonMana (some 1) false false false) (cause := testCause)
-  let minusTwoEv := GameEvent.abilityActivated 1 ⟨101⟩ pwSnap p0 (.nonMana (some (-2)) false false false) (cause := testCause)
-  let minusThreeEv := GameEvent.abilityActivated 1 ⟨102⟩ pwSnap p0 (.nonMana (some (-3)) false false false) (cause := testCause)
+  let plusOneEv := GameEvent.abilityActivated gBase.turnNumber ⟨100⟩ pwSnap p0 (.nonMana (some 1) false false false) (cause := testCause)
+  let minusTwoEv := GameEvent.abilityActivated gBase.turnNumber ⟨101⟩ pwSnap p0 (.nonMana (some (-2)) false false false) (cause := testCause)
+  let minusThreeEv := GameEvent.abilityActivated gBase.turnNumber ⟨102⟩ pwSnap p0 (.nonMana (some (-3)) false false false) (cause := testCause)
   let rem3Pat := TriggerPattern.activateAbility .you .anyObject (.loyalty 3)
   let rem0Pat := TriggerPattern.activateAbility .you .anyObject (.loyalty 0)
   let loyaltyOk :=
-    !plusOneEv.matchesTriggerPattern p0 none rem3Pat &&
-    !minusTwoEv.matchesTriggerPattern p0 none rem3Pat &&
-    minusThreeEv.matchesTriggerPattern p0 none rem3Pat &&
-    plusOneEv.matchesTriggerPattern p0 none rem0Pat
+    !matchesOn gBase plusOneEv rem3Pat &&
+    !matchesOn gBase minusTwoEv rem3Pat &&
+    matchesOn gBase minusThreeEv rem3Pat &&
+    matchesOn gBase plusOneEv rem0Pat
   secondSpellOk && manaSpentOk && targetsOk && loyaltyOk
 
 -- (f) Shared-event `.perPlayerInBatch` and `.perSourceInBatch` `.or` dedup:

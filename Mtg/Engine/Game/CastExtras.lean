@@ -1,4 +1,4 @@
-import Mtg.Engine.Game.ModeledTriggers
+import Mtg.Engine.Game.ResolutionHelpers
 
 /-!
 # Optional costs, cascade, and the Ring

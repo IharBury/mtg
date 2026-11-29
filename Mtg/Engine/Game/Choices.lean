@@ -316,76 +316,6 @@ def supperForSpidersReturn (g : Game) (controller : PlayerId)
   g.withBatch none fun g =>
     g.putToBattlefieldLoop controller ids (onlyFoodArtifact := true)
 
-/-- Pause-safe loop for `exileTopPlayIfYouControlSubtype`. -/
-def exileTopPlayIfYouControlSubtypeLoop (g : Game) (p : PlayerId)
-    (subtype : CardSubtype) (remaining : Nat) (cause? : Option EventCause)
-    (movedId? : Option ObjectId := none)
-    (fromEventIdx? : Option Nat := none) : Game := Id.run do
-  let deferPfe := remaining > 0 || fromEventIdx?.isSome
-  let loopFromIdx := fromEventIdx?.getD g.events.size
-  if g.sbaPaused then
-    return g.chainPendingReplacement
-      (.finishPostStep (.exileTopPlayIfYouControlSubtypeLoop p subtype remaining cause? movedId?
-        (if deferPfe then some loopFromIdx else none)))
-  let preLoopStart := g
-  let mkPreLoop : Unit → Game := fun _ =>
-    match fromEventIdx? with
-    | some idx => g.mkHistoricalGameAt idx
-    | none => preLoopStart
-  let mut g := g
-  if let some fid := movedId? then
-    if let some moved := g.followMovedToZone? fid (· == .exile) then
-      if g.stillInGame p then
-        g := g.createEffect (.playPermission moved.id {
-            player := p
-            whileExiled := true
-            requireSubtype := some subtype
-            faceDown := true })
-          (cause := cause?)
-      g := g.logMsg s!"{(g.player p).name} exiles a card face down"
-  if !g.stillInGame p then
-    return if deferPfe then emitExpiredPlayFromExileLogsLazy mkPreLoop g loopFromIdx else g
-  for i in [0:remaining] do
-    if !g.stillInGame p then
-      return if deferPfe then emitExpiredPlayFromExileLogsLazy mkPreLoop g loopFromIdx else g
-    let pl := g.player p
-    if pl.library.isEmpty then
-      g := g.logMsg s!"{pl.name} has no cards in their library to exile"
-    else
-      let top := pl.library.back!
-      let (g', _) := g.move top .exile none (cause := cause?) (deferPlayFromExileLogs := true)
-      g := g'
-      if g.sbaPaused then
-        let rem := remaining - (i + 1)
-        return g.chainPendingReplacement
-          (.finishPostStep (.exileTopPlayIfYouControlSubtypeLoop p subtype rem cause? (some top) (some loopFromIdx)))
-      if let some moved := g.followMovedToZone? top (· == .exile) then
-        if g.stillInGame p then
-          g := g.createEffect (.playPermission moved.id {
-              player := p
-              whileExiled := true
-              requireSubtype := some subtype
-              faceDown := true })
-            (cause := cause?)
-        g := g.logMsg s!"{pl.name} exiles a card face down"
-  if deferPfe then
-    g := emitExpiredPlayFromExileLogsLazy mkPreLoop g loopFromIdx
-  return g
-
-/-- Exile the top `n` cards face down. They may be played while exiled if you
-control `subtype` (CR 610.1 / 701.18). Timing and costs are unchanged. -/
-def exileTopPlayIfYouControlSubtype (g : Game) (p : PlayerId) (n : Nat)
-    (subtype : CardSubtype) : Game :=
-  if n == 0 || !g.stillInGame p then g
-  else
-    let (g0, cause?) : Game × Option EventCause :=
-      if (g.player p).library.isEmpty then (g, none)
-      else
-        let (g, c) := g.allocDelayedCause (some p)
-        (g, some c)
-    g0.withBatch cause? fun g =>
-      g.exileTopPlayIfYouControlSubtypeLoop p subtype n cause?
-
 /-- Finish the direct-cast step of `grimaExileUntilInstantOrSorcery` once
 moving `fromId` to `.stack` completes, then put `others` on the bottom of
 `victim`'s library in a random order. -/
@@ -482,18 +412,6 @@ partial def exileUntilInstantOrSorceryLoop (g : Game) (victim controller : Playe
         s!"{(g'.player victim).name} puts the remaining exiled cards on the bottom of their library in a random order"
         (cause := cause)
 
-/-- Exile cards from `victim`'s library until an instant or sorcery, face up.
-An empty library becomes that player's library again. The found card may be
-cast as this ability resolves, ignoring timing. Uncast cards go on the bottom
-in a random order. -/
-def grimaExileUntilInstantOrSorcery (g : Game) (controller victim : PlayerId)
-    (castTheCard : Bool) : Game :=
-  if !g.stillInGame victim then g
-  else
-    let (g, cause) := g.allocDelayedCause (some controller)
-    g.exileUntilInstantOrSorceryLoop victim controller castTheCard
-      (cause := some cause)
-
 /-- True when `p` can pay Saruman's ward (discard an enchantment, instant,
 or sorcery card). -/
 def canPaySarumanWard (g : Game) (p : PlayerId) : Bool :=
@@ -501,11 +419,6 @@ def canPaySarumanWard (g : Game) (p : PlayerId) : Bool :=
     match g.findObject? id with
     | some o => isDiscardableCard o && (g.isEnchantment o || g.isInstantOrSorcery o)
     | none => false)
-
-/-- Legendary artifacts and creatures `p` may sacrifice to Sauron's ward. -/
-def legendaryWardSacrificeChoices (g : Game) (p : PlayerId) : Array GameObject :=
-  (g.permanentsOf p).filter (fun o =>
-    g.isLegendary o && (g.isCreature o || g.isArtifact o))
 
 /-- Pause-safe loop moving the chosen Riddles pile to `p`'s hand before moving
 the other pile to the graveyard, deferring `.playFromExile` expiry logs across
@@ -702,60 +615,6 @@ def exileFailedAdventureFromBilbo (g : Game) (id : ObjectId) : Game :=
     let name := g.name o
     let (g, _) := g.move id .exile none
     g.logMsg s!"{name} is exiled (Bilbo's replacement). It cannot be cast as a permanent"
-
-/-- Create `remaining` token copies of `template` under `controller` with haste
-and end-step sacrifice (Venser) as a two-pass simultaneous entry batch inside
-`withBatch` (CR 603.6a / 603.10), pausing on `Pending.chooseReplacement`
-(`PendingReplacement.copyPermanentTokens`) if token creation or ETB choices
-require interactive CR 616.1 selection. -/
-partial def createPermanentCopyTokens (g : Game) (controller : PlayerId) (template : CardDef)
-    (remaining : Nat) (cause : Option EventCause := none)
-    (priorRecentCount : Option Nat := none) (pushedFrame : Bool := false) : Game :=
-  if g.sbaPaused then
-    let baseCount := priorRecentCount.getD g.recentTokenIds.size
-    g.chainPendingReplacement
-      (.copyPermanentTokens controller template remaining cause baseCount pushedFrame)
-  else
-    let baseCount := priorRecentCount.getD g.recentTokenIds.size
-    let pushed := pushedFrame || (remaining > 0 && g.continuations.isEmpty)
-    let g := if !pushedFrame && pushed then g.change (.pushContinuationFrame {}) else g
-    let g := g.withBatch cause fun g => Id.run do
-      let batchCause := cause.orElse (fun _ => g.currentBatch.bind (·.2))
-      let mut g := g
-      if remaining > 0 then
-        let (g', _) := g.createToken controller template (recordRecent := true)
-          (cause := batchCause) (count := remaining)
-        g := g'
-        if g.sbaPaused then
-          return g.chainPendingReplacement
-            (.copyPermanentTokens controller template 0 batchCause baseCount pushed)
-      let allIds := g.recentTokenIds
-      let ids := allIds.extract baseCount allIds.size
-      if !g.continuations.isEmpty && allIds.size > baseCount then
-        g := g.change (.recentTokenIds (allIds.extract 0 baseCount))
-      let mut anyEntered := false
-      for tid in ids do
-        if let some tok := g.findObject? tid then
-          if tok.isOnBattlefield then
-            anyEntered := true
-            g := g.afterPermanentEntersInBatch tok
-            if let some tok := g.findObject? tid then
-              if tok.isOnBattlefield then
-                g := g.createEffect (.keywordsUntilEot tok.id #[Keyword.haste]) (cause := batchCause)
-                g := g.registerDelayedTrigger {
-                  controller
-                  source := some tok
-                  kind := .endStepSacrifice tok.id
-                  cause := batchCause.getD (.oneShotEffect none none (some controller))
-                }
-      if anyEntered || remaining == 0 then
-        g := g.logMsg "The token copies gain haste and are sacrificed at the next end step"
-      if pushed && g.continuations.back? == some {} then
-        g := g.change .popContinuationFrame
-      return g
-    if g.sbaPaused then g
-    else if g.currentBatch.isNone then g.promptTriggerTargetsIfNeeded
-    else g
 
 /-- Whether the source of a proposed activated ability or face-up action can
 still pay its source-bound costs (CR 602.2b / 606.3–606.4 / 702.37e / 734.1). -/

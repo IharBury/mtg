@@ -1,4 +1,4 @@
-import Mtg.Engine.Game.SpellTargets
+import Mtg.Engine.Game.Movement
 
 /-!
 # Total costs (CR 601.2f–h)

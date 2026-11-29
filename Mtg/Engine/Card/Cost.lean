@@ -59,11 +59,6 @@ def netDelta (sym : LoyaltySymbol) (chosenX : Nat) : Int :=
   | .plusX => Int.ofNat chosenX
   | .minusX => -Int.ofNat chosenX
 
-/-- True when this symbol involves `X` (CR 107.3a). -/
-def hasX : LoyaltySymbol → Bool
-  | .plusX | .minusX => true
-  | _ => false
-
 instance : ToString LoyaltySymbol := ⟨toNotation⟩
 instance : ToOracle LoyaltySymbol := ⟨fun _ => toNotation⟩
 
@@ -91,11 +86,6 @@ namespace CostCountSpec
 
 /-- Fixed natural count `n`. -/
 def exact (n : Nat) : CostCountSpec := .count (.const n)
-
-/-- Extract a constant natural count when `self` is `.count (.const k)` with `k ≥ 0`. -/
-def fixedNat? : CostCountSpec → Option Nat
-  | .count (.const k) => if k ≥ 0 then some k.toNat else none
-  | _ => none
 
 end CostCountSpec
 
@@ -567,12 +557,6 @@ def manaCost (c : CostSpec) : ManaCost :=
 /-- Mana portion of this cost specification. -/
 @[inline] def mana (c : CostSpec) : ManaCost := c.manaCost
 
-/-- Replace all `.mana` items in `c` with `m` (omitting if `m` is empty). -/
-def withMana (c : CostSpec) (m : ManaCost) : CostSpec :=
-  let nonMana := c.items.filter fun | .mana _ => false | _ => true
-  let items := if m.symbols.isEmpty then nonMana else #[CostItem.mana m] ++ nonMana
-  { c with items }
-
 /-- All loyalty symbols in `c` (CR 606.2 / 606.5). -/
 def loyaltySymbols (c : CostSpec) : Array LoyaltySymbol :=
   c.items.filterMap fun
@@ -618,12 +602,6 @@ def sacrificeSource (c : CostSpec) : Bool :=
 /-- True when `c` discards the source card itself (CR 702.29). -/
 def discardSource (c : CostSpec) : Bool :=
   c.items.any fun | .discard _ .self => true | _ => false
-
-/-- Zone from which `c` exiles the source itself, if any. -/
-def exileSourceFrom? (c : CostSpec) : Option ZoneKind :=
-  c.items.findSome? fun
-    | .exile _ zones .self _ => zones.zones[0]?
-    | _ => none
 
 def exileSourceFromGraveyard (c : CostSpec) : Bool :=
   c.items.any fun | .exile _ zones .self _ => zones.zones.contains .graveyard | _ => false
@@ -713,12 +691,9 @@ def solePoisonCounters? (c : CostSpec) : Option Nat :=
 -- Reusable canonical cost builders (zero card-specific constructors).
 
 def tapOnly : CostSpec := ofItem .tapSelf
-def sacSelf : CostSpec := ofItem (.sacrifice (.exact 1) .self)
 def discardCard : CostSpec := ofItem (.discard (.exact 1) .hand)
 def discardNonland : CostSpec := ofItem (.discard (.exact 1) (.matching (.not (.hasType .land))))
 def discardLegendaryCard : CostSpec := ofItem (.discard (.exact 1) (.matching (.hasSupertype .legendary)))
-def discardEnchantmentInstantOrSorcery : CostSpec :=
-  ofItem (.discard (.exact 1) (.matching (.any #[.hasType .enchantment, .hasType .instant, .hasType .sorcery])))
 def discardLegendarySameName : CostSpec :=
   ofItem (.discard (.exact 1) (.matching (.all #[
     .hasSupertype .legendary,
@@ -743,33 +718,16 @@ def sacrificeArtifactOrCreature : CostSpec :=
   ofItem (.sacrifice (.exact 1) (.filter (.any #[.hasType .artifact, .hasType .creature])))
 def sacrificeAnotherCreatureOrArtifactSpec : CostSpec :=
   ofItem (.sacrifice (.exact 1) (.filter (.all #[.otherThan .this, .any #[.hasType .creature, .hasType .artifact]])))
-def sacrificeCreatureOrPlaneswalker : CostSpec :=
-  ofItem (.sacrifice (.exact 1) (.filter (.any #[.hasType .creature, .hasType .planeswalker])))
 def sacrificeAnotherCreatureOrPlaneswalker : CostSpec :=
   ofItem (.sacrifice (.exact 1) (.filter (.all #[.otherThan .this, .any #[.hasType .creature, .hasType .planeswalker]])))
 def sacrificeArtifactOrLand : CostSpec :=
   ofItem (.sacrifice (.exact 1) (.filter (.any #[.hasType .artifact, .hasType .land])))
 def sacrificeEquipmentAttached : CostSpec :=
   ofItem (.sacrifice (.exact 1) (.filter (.all #[.hasSubtype (.literal .equipment), .attachedTo .this])))
-def sacrificePermanents (n : Nat) : CostSpec :=
-  ofItem (.sacrifice (.exact n) (.filter .anyObject))
-
 def sacrificeArtifactOrDiscardNonland : CostSpec :=
   ofItem (.or #[sacrificeArtifact, discardNonland])
 def sacrificeArtifactOrDiscardCard : CostSpec :=
   ofItem (.or #[sacrificeArtifact, discardCard])
-def discardCardOrPayGeneric (n : Nat) : CostSpec :=
-  ofItem (.or #[discardCard, ofGeneric n])
-def sacrificeArtifactOrCreatureOrPayGeneric (n : Nat) : CostSpec :=
-  ofItem (.or #[sacrificeArtifactOrCreature, ofGeneric n])
-def sacrificeCreatureOrPlaneswalkerOrPayGeneric (n : Nat) : CostSpec :=
-  ofItem (.or #[sacrificeCreatureOrPlaneswalker, ofGeneric n])
-def beholdOrPayGeneric (sub : CardSubtype) (n : Nat) : CostSpec :=
-  ofItem (.or #[ofItem (.behold sub), ofGeneric n])
-
-def getPoisonCounters (n : Nat) : CostSpec :=
-  ofItem (.putCounters (.const n) .poison .payer)
-
 def tapUntappedCreature : CostSpec :=
   ofItem (.tapObjects (.exact 1) (.all #[.hasType .creature, .tapped false, .controlledBy .you]))
 def tapTwoUntappedArtifacts : CostSpec :=

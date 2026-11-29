@@ -860,29 +860,6 @@ def creatureYouControlSubtype? (ts : TargetSpec) : Option CardSubtype :=
       | _ => Option.none
   | _ => Option.none
 
-/-- If `ts` is a single slot targeting a creature you control with one or more
-literal subtypes (`target Elf you control`, `target Goblin or Orc you control`),
-return those subtypes. -/
-def creatureYouControlAnySubtype? (ts : TargetSpec) : Option (Array CardSubtype) :=
-  match ts.slots.toList with
-  | [{ domain := .object zs pred, count := .exact 1, groupConstraint? := Option.none, .. }] =>
-    if zs != .battlefield then Option.none
-    else
-      match objPredAtoms pred with
-      | [.hasSubtype (.literal s), .hasType .creature, .controlledBy pf]
-      | [.hasSubtype (.literal s), .controlledBy pf] =>
-        if pf == .you then some #[s] else Option.none
-      | [.any ss, .hasType .creature, .controlledBy pf]
-      | [.any ss, .controlledBy pf] =>
-        if pf == .you then
-          let subs := ss.filterMap fun
-            | .hasSubtype (.literal s) => some s
-            | _ => Option.none
-          if subs.size == ss.size && !subs.isEmpty then some subs else Option.none
-        else Option.none
-      | _ => Option.none
-  | _ => Option.none
-
 /-- True when `ts` is the MSH Equip worthy target (`worthyCreatureYouControl`). -/
 def isWorthyCreatureYouControl (ts : TargetSpec) : Bool :=
   match ts.slots.toList with
@@ -903,17 +880,11 @@ def creature : TargetDomain :=
 def creatureYouControl : TargetDomain :=
   .object .battlefield (.all #[.hasType .creature, .controlledBy .you])
 
-def anotherCreatureYouControl : TargetDomain :=
-  .object .battlefield (.all #[.otherThan .this, .hasType .creature, .controlledBy .you])
-
 def anotherCreature : TargetDomain :=
   .object .battlefield (.all #[.otherThan .this, .hasType .creature])
 
 def oppCreature : TargetDomain :=
   .object .battlefield (.all #[.hasType .creature, .controlledBy .opponent])
-
-def oppTappedCreature : TargetDomain :=
-  .object .battlefield (.all #[.tapped true, .hasType .creature, .controlledBy .opponent])
 
 def creatureWithFlying : TargetDomain :=
   .object .battlefield (.all #[.hasType .creature, .hasKeyword .flying])
@@ -927,17 +898,8 @@ def colorlessNonland : TargetDomain :=
 def artifactOrEnchantment : TargetDomain :=
   .object .battlefield (.any #[.hasType .artifact, .hasType .enchantment])
 
-def artifactOrCreatureYouControl : TargetDomain :=
-  .object .battlefield (.all #[.any #[.hasType .artifact, .hasType .creature], .controlledBy .you])
-
 def nonland : TargetDomain :=
   .object .battlefield (.not (.hasType .land))
-
-def oppNonland : TargetDomain :=
-  .object .battlefield (.all #[.not (.hasType .land), .controlledBy .opponent])
-
-def attackingCreatureWithoutFlying : TargetDomain :=
-  .object .battlefield (.all #[.combatRole .attacking, .hasType .creature, .not (.hasKeyword .flying)])
 
 def creatureYouControlSubtype (s : CardSubtype) : TargetDomain :=
   if s.isCreatureType then
@@ -945,96 +907,20 @@ def creatureYouControlSubtype (s : CardSubtype) : TargetDomain :=
   else
     .object .battlefield (.all #[.hasSubtype (.literal s), .controlledBy .you])
 
-def creatureYouControlAnySubtype (ss : Array CardSubtype) : TargetDomain :=
-  if ss.isEmpty then creatureYouControl
-  else
-    let subPred := ObjectPred.orAny (ss.map fun s => .hasSubtype (.literal s))
-    if ss.all CardSubtype.isCreatureType then
-      .object .battlefield (.all #[subPred, .hasType .creature, .controlledBy .you])
-    else
-      .object .battlefield (.all #[subPred, .controlledBy .you])
-
 def spell : TargetDomain :=
   .object .stack .isSpell
-
-def creatureSpell : TargetDomain :=
-  .object .stack (.all #[.hasType .creature, .isKind .spell])
-
-def creatureSpellPTAtMost (n : Nat) : TargetDomain :=
-  .object .stack (.all #[
-    .hasType .creature,
-    .isKind .spell,
-    .any #[.stat .power .le (.const n), .stat .toughness .le (.const n)]
-  ])
-
-def defendingPlayerCreature : TargetDomain :=
-  .object .battlefield (.all #[.hasType .creature, .controlledBy .defendingPlayer])
-
-def creaturePowerAtLeast (n : Int) : TargetDomain :=
-  .object .battlefield (.all #[.hasType .creature, .stat .power .ge (.const n)])
-
-def creaturePowerAtMost (n : Int) : TargetDomain :=
-  .object .battlefield (.all #[.hasType .creature, .stat .power .le (.const n)])
-
-def creatureYouControlPowerAtMost (n : Int) : TargetDomain :=
-  .object .battlefield (.all #[.hasType .creature, .controlledBy .you, .stat .power .le (.const n)])
-
-def anotherCreatureYouControlPowerAtMost (n : Int) : TargetDomain :=
-  .object .battlefield (.all #[.otherThan .this, .hasType .creature, .controlledBy .you, .stat .power .le (.const n)])
-
-def oppCreaturePowerAtMost (n : Int) : TargetDomain :=
-  .object .battlefield (.all #[.hasType .creature, .controlledBy .opponent, .stat .power .le (.const n)])
 
 def permanent : TargetDomain :=
   .object .battlefield .anyObject
 
-def permanentYouControl : TargetDomain :=
-  .object .battlefield (.controlledBy .you)
-
-def oppPermanent : TargetDomain :=
-  .object .battlefield (.controlledBy .opponent)
-
-def legendaryCreatureYouControl : TargetDomain :=
-  .object .battlefield (.all #[.hasSupertype .legendary, .hasType .creature, .controlledBy .you])
-
 def artifact : TargetDomain :=
   .object .battlefield (.hasType .artifact)
-
-def oppArtifact : TargetDomain :=
-  .object .battlefield (.all #[.hasType .artifact, .controlledBy .opponent])
-
-def artifactYouControl : TargetDomain :=
-  .object .battlefield (.all #[.hasType .artifact, .controlledBy .you])
 
 def artifactToken : TargetDomain :=
   .object .battlefield (.all #[.hasType .artifact, .isToken true])
 
 def land : TargetDomain :=
   .object .battlefield (.hasType .land)
-
-def attackingCreature : TargetDomain :=
-  .object .battlefield (.all #[.combatRole .attacking, .hasType .creature])
-
-def attackingOrBlockingCreature : TargetDomain :=
-  .object .battlefield (.all #[.any #[.combatRole .attacking, .combatRole .blocking], .hasType .creature])
-
-def attackingAloneCreatureYouControl : TargetDomain :=
-  .object .battlefield (.all #[.hasType .creature, .controlledBy .you, .combatRole .attackingAlone])
-
-def equipmentYouControl : TargetDomain :=
-  .object .battlefield (.all #[.hasSubtype (.literal .equipment), .controlledBy .you])
-
-def creatureOrLandYouControl : TargetDomain :=
-  .object .battlefield (.all #[.any #[.hasType .creature, .hasType .land], .controlledBy .you])
-
-def creatureMvAtMost (n : Nat) : TargetDomain :=
-  .object .battlefield (.all #[.hasType .creature, .stat .manaValue .le (.const n)])
-
-def creatureToughnessAtLeast (n : Int) : TargetDomain :=
-  .object .battlefield (.all #[.hasType .creature, .stat .toughness .ge (.const n)])
-
-def enchantmentMvAtLeast (n : Nat) : TargetDomain :=
-  .object .battlefield (.all #[.hasType .enchantment, .stat .manaValue .ge (.const n)])
 
 def noncreatureArtifact : TargetDomain :=
   .object .battlefield (.all #[.not (.hasType .creature), .hasType .artifact])
@@ -1045,47 +931,11 @@ def noncreatureArtifactOrEnchantment : TargetDomain :=
     .all #[.not (.hasType .creature), .hasType .enchantment]
   ])
 
-def oppCreatureDealtDamageThisTurn : TargetDomain :=
-  .object .battlefield (.all #[.hasType .creature, .controlledBy .opponent, .dealtDamageThisTurn false Option.none])
-
-def nonlandNontoken : TargetDomain :=
-  .object .battlefield (.all #[.not (.hasType .land), .isToken false])
-
-def creatureOrPlaneswalker : TargetDomain :=
-  .object .battlefield (.any #[.hasType .creature, .hasType .planeswalker])
-
-def planeswalkerYouControl : TargetDomain :=
-  .object .battlefield (.all #[.hasType .planeswalker, .controlledBy .you])
-
-def oppCreatureOrPlaneswalker : TargetDomain :=
-  .object .battlefield (.all #[.any #[.hasType .creature, .hasType .planeswalker], .controlledBy .opponent])
-
 def worthyCreatureYouControl : TargetDomain :=
   .object .battlefield (ObjectPred.andAll #[ObjectPred.worthy, .controlledBy .you])
 
-def elfInYourGraveyard : TargetDomain :=
-  .object .yourGraveyard (.all #[.hasSubtype (.literal .elf), .isKind .card])
-
-def oppGraveyardCard : TargetDomain :=
-  .object .opponentGraveyard .isCard
-
-def creatureCardInYourGraveyard : TargetDomain :=
-  .object .yourGraveyard (.all #[.hasType .creature, .isKind .card])
-
-def creatureCardInYourGraveyardMvAtMost (n : Nat) : TargetDomain :=
-  .object .yourGraveyard (.all #[.hasType .creature, .isKind .card, .stat .manaValue .le (.const n)])
-
 def permanentCardInYourGraveyard : TargetDomain :=
   .object .yourGraveyard .isPermanentCard
-
-def equipmentInstantOrSorceryInYourGraveyard : TargetDomain :=
-  .object .yourGraveyard (.all #[
-    .any #[.hasSubtype (.literal .equipment), .hasType .instant, .hasType .sorcery],
-    .isKind .card
-  ])
-
-def artEnchCardInYourGraveyard : TargetDomain :=
-  .object .yourGraveyard (.all #[.any #[.hasType .artifact, .hasType .enchantment], .isKind .card])
 
 def creatureOrGyCreatureCard : TargetDomain :=
   .anyOf #[
@@ -1111,142 +961,34 @@ namespace TargetSpec
 
 def creature : TargetSpec := ofDomain .creature
 def creatureYouControl : TargetSpec := ofDomain .creatureYouControl
-def anotherCreatureYouControl : TargetSpec := ofDomain .anotherCreatureYouControl
 def anotherCreature : TargetSpec := ofDomain .anotherCreature
 def anyTarget : TargetSpec := ofDomain (.anyTarget .any)
-def anyOtherTarget : TargetSpec := ofDomain (.anyTarget (.otherThan .this))
 def player : TargetSpec := ofDomain .anyPlayer
 def opponent : TargetSpec := ofDomain .opponent
 def oppCreature : TargetSpec := ofDomain .oppCreature
-def oppTappedCreature : TargetSpec := ofDomain .oppTappedCreature
 def creatureWithFlying : TargetSpec := ofDomain .creatureWithFlying
 def artifactOrLand : TargetSpec := ofDomain .artifactOrLand
 def colorlessNonland : TargetSpec := ofDomain .colorlessNonland
 def artifactOrEnchantment : TargetSpec := ofDomain .artifactOrEnchantment
-def artifactOrCreatureYouControl : TargetSpec := ofDomain .artifactOrCreatureYouControl
 def nonland : TargetSpec := ofDomain .nonland
-def oppNonland : TargetSpec := ofDomain .oppNonland
-def attackingCreatureWithoutFlying : TargetSpec := ofDomain .attackingCreatureWithoutFlying
 def creatureYouControlSubtype (s : CardSubtype) : TargetSpec := ofDomain (.creatureYouControlSubtype s)
-def creatureYouControlAnySubtype (ss : Array CardSubtype) : TargetSpec := ofDomain (.creatureYouControlAnySubtype ss)
 def spell : TargetSpec := ofDomain .spell
-def creatureSpell : TargetSpec := ofDomain .creatureSpell
-def creatureSpellPTAtMost (n : Nat) : TargetSpec := ofDomain (.creatureSpellPTAtMost n)
-def defendingPlayerCreature : TargetSpec := ofDomain .defendingPlayerCreature
-def creaturePowerAtLeast (n : Int) : TargetSpec := ofDomain (.creaturePowerAtLeast n)
-def creaturePowerAtMost (n : Int) : TargetSpec := ofDomain (.creaturePowerAtMost n)
-def creatureYouControlPowerAtMost (n : Int) : TargetSpec := ofDomain (.creatureYouControlPowerAtMost n)
-def anotherCreatureYouControlPowerAtMost (n : Int) : TargetSpec := ofDomain (.anotherCreatureYouControlPowerAtMost n)
-def oppCreaturePowerAtMost (n : Int) : TargetSpec := ofDomain (.oppCreaturePowerAtMost n)
 def permanent : TargetSpec := ofDomain .permanent
-def permanentYouControl : TargetSpec := ofDomain .permanentYouControl
-def oppPermanent : TargetSpec := ofDomain .oppPermanent
-def legendaryCreatureYouControl : TargetSpec := ofDomain .legendaryCreatureYouControl
 def artifact : TargetSpec := ofDomain .artifact
-def oppArtifact : TargetSpec := ofDomain .oppArtifact
-def artifactYouControl : TargetSpec := ofDomain .artifactYouControl
 def artifactToken : TargetSpec := ofDomain .artifactToken
 def land : TargetSpec := ofDomain .land
-def attackingCreature : TargetSpec := ofDomain .attackingCreature
-def attackingOrBlockingCreature : TargetSpec := ofDomain .attackingOrBlockingCreature
-def attackingAloneCreatureYouControl : TargetSpec := ofDomain .attackingAloneCreatureYouControl
-def equipmentYouControl : TargetSpec := ofDomain .equipmentYouControl
-def creatureOrLandYouControl : TargetSpec := ofDomain .creatureOrLandYouControl
-def creatureMvAtMost (n : Nat) : TargetSpec := ofDomain (.creatureMvAtMost n)
-def creatureMvAtMostOrAnyIfTeamwork (n : Nat) : TargetSpec :=
-  single {
-    domain := .creatureMvAtMost n
-    altDomainIf? := some (.castPred (.teamworkPaid .this), .creature)
-  }
-def creatureToughnessAtLeast (n : Int) : TargetSpec := ofDomain (.creatureToughnessAtLeast n)
-def enchantmentMvAtLeast (n : Nat) : TargetSpec := ofDomain (.enchantmentMvAtLeast n)
 def noncreatureArtifact : TargetSpec := ofDomain .noncreatureArtifact
 def noncreatureArtifactOrEnchantment : TargetSpec := ofDomain .noncreatureArtifactOrEnchantment
-def oppCreatureDealtDamageThisTurn : TargetSpec := ofDomain .oppCreatureDealtDamageThisTurn
-def nonlandNontoken : TargetSpec := ofDomain .nonlandNontoken
-def creatureOrPlaneswalker : TargetSpec := ofDomain .creatureOrPlaneswalker
-def planeswalkerYouControl : TargetSpec := ofDomain .planeswalkerYouControl
-def oppCreatureOrPlaneswalker : TargetSpec := ofDomain .oppCreatureOrPlaneswalker
 def worthyCreatureYouControl : TargetSpec := ofDomain .worthyCreatureYouControl
-def elfInYourGraveyard : TargetSpec := ofDomain .elfInYourGraveyard
-def oppGraveyardCard : TargetSpec := ofDomain .oppGraveyardCard
-def creatureCardInYourGraveyard : TargetSpec := ofDomain .creatureCardInYourGraveyard
-def creatureCardInYourGraveyardMvAtMost (n : Nat) : TargetSpec := ofDomain (.creatureCardInYourGraveyardMvAtMost n)
-def creatureCardInYourGraveyardMvAtMostOrAnyIfTeamwork (n : Nat) : TargetSpec :=
-  single {
-    domain := .creatureCardInYourGraveyardMvAtMost n
-    altDomainIf? := some (.castPred (.teamworkPaid .this), .creatureCardInYourGraveyard)
-  }
 def permanentCardInYourGraveyard : TargetSpec := ofDomain .permanentCardInYourGraveyard
-def equipmentInstantOrSorceryInYourGraveyard : TargetSpec := ofDomain .equipmentInstantOrSorceryInYourGraveyard
-def artEnchCardInYourGraveyard : TargetSpec := ofDomain .artEnchCardInYourGraveyard
 def creatureOrGyCreatureCard : TargetSpec := single { domain := .creatureOrGyCreatureCard, count := .upTo 1 }
 def spellOrCreature : TargetSpec := ofDomain .spellOrCreature
 def permanentOrPlayer : TargetSpec := ofDomain .permanentOrPlayer
-def stackAbilityFromSource (ty : CardType) : TargetSpec := ofDomain (.stackAbility .you (.hasType ty))
-
 def twoNonlandsSharingType : TargetSpec :=
   single {
     domain := .nonland
     count := .exact 2
     groupConstraint? := some (.shareCharacteristic .cardType)
-  }
-
-def twoCreaturesOrLandsYouControl : TargetSpec :=
-  single { domain := .creatureOrLandYouControl, count := .exact 2 }
-
-def twoPlayers : TargetSpec :=
-  single { domain := .anyPlayer, count := .exact 2 }
-
-def twoArtifactsYouControl : TargetSpec :=
-  ofSlots #[.of .artifactYouControl, .of .artifactYouControl]
-    #[{ slots := #[0, 1], relation := .distinct }]
-
-def upToTwoCreaturesTotalMvAtMost (n : Nat) : TargetSpec :=
-  single {
-    domain := .creature
-    count := .upTo 2
-    groupConstraint? := some (.totalManaValueAtMost (.const n))
-  }
-
-def playerThenCreature : TargetSpec :=
-  ofSlots #[.of .anyPlayer, .of .creature]
-
-def creatureYouControlThenOppCreature : TargetSpec :=
-  ofSlots #[.of .creatureYouControl, .of .oppCreature]
-
-def oppCreatureThenUpToOneCreatureYouControl : TargetSpec :=
-  ofSlots #[.of .oppCreature, { domain := .creatureYouControl, count := .upTo 1 }]
-
-def equipmentYouControlThenCreatureYouControl : TargetSpec :=
-  ofSlots #[.of .equipmentYouControl, { domain := .creatureYouControl, count := .upTo 1 }]
-
-def upToOneEquipmentThenCreatureYouControl : TargetSpec :=
-  ofSlots #[{ domain := .equipmentYouControl, count := .upTo 1 }, .of .creatureYouControl]
-
-def upToOneCreatureThenPlayer : TargetSpec :=
-  ofSlots #[{ domain := .creature, count := .upTo 1 }, .of .anyPlayer]
-
-def creatureYouControlThenOppCreatureOrPlaneswalker : TargetSpec :=
-  ofSlots #[.of .creatureYouControl, .of .oppCreatureOrPlaneswalker]
-
-def planeswalkerYouControlThenOppCreatureOrPlaneswalker : TargetSpec :=
-  ofSlots #[.of .planeswalkerYouControl, .of .oppCreatureOrPlaneswalker]
-
-/-- `"for each opponent, up to one target <pred> that player controls"` (CR 601.2c). -/
-def forEachOpponentControlled (pred : ObjectPred) (count : CountRange := .upTo 1) : TargetSpec :=
-  single {
-    domain := .object .battlefield (ObjectPred.andAll #[pred, .controlledBy .opponent])
-    count
-    forEach? := some .opponent
-  }
-
-/-- `"for each player, up to one target <pred> that player controls"` (CR 601.2c). -/
-def forEachPlayerControlled (pred : ObjectPred) (count : CountRange := .upTo 1) : TargetSpec :=
-  single {
-    domain := .object .battlefield (ObjectPred.andAll #[pred, .controlledBy .thatPlayer])
-    count
-    forEach? := some .any
   }
 
 end TargetSpec

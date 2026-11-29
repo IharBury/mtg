@@ -302,7 +302,6 @@ inductive ReplacementEffectKind where
   | othersEnterWithPlusOneEqualToughness -- 616.1e (Arwen, Weaver of Hope)
   | extraCounterOnPermanents             -- 122.6 / 614.1a (Doc Samson)
   | extraPlusOneCounter                  -- 122.6 / 614.1a (The Golden Gear)
-  | addCountersPut                       -- 122.6 / 614.1a
   | multiplyCountersPut                  -- 122.6 / 614.1a
   | foodAlsoCreatesTreasure              -- 111 / 614.1a (Bilbo, Fellow Conspirator)
   | artifactTokensBecomeDragons          -- 111 / 614.1a (Draconic Visitor)
@@ -316,7 +315,6 @@ inductive ReplacementEffectKind where
   | finalityCounterExile                 -- 122.1h
   | exileOppDeath                        -- 614.1a (Head of the Hunt, Kalitas, etc.)
   | drawTwoExceptFirstDrawStep           -- 121.2 / 614.11
-  | drawThreeExceptFirstDrawStep         -- 121.2 / 614.11
   | replaceDraw                          -- 121.2 / 614.11
   | replaceDrawWithRevealUntil           -- 121.6 / 614.1a
   | extraDrawOnConnive                   -- 701.50 / 614.1a (Leader)
@@ -607,10 +605,6 @@ def hasSubtype (o : EventObject) (s : CardSubtype) : Bool :=
 
 def equipment (o : EventObject) : Bool :=
   o.artifact && o.hasSubtype .equipment
-
-/-- Goblin, Orc, or Army. -/
-def goblinOrcArmy (o : EventObject) : Bool :=
-  o.hasSubtype .goblin || o.hasSubtype .orc || o.hasSubtype .army
 
 /-- Villain. -/
 def villain (o : EventObject) : Bool :=

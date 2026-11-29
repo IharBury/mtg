@@ -1029,10 +1029,6 @@ deriving DecidableEq, Repr, Inhabited, BEq
 `Pending.chooseReplacement` pause finishes. -/
 inductive PostStep where
   | putArtifactOntoBattlefield (p : PlayerId) (cardId : ObjectId) (hostId : Option ObjectId)
-  | continueDiscardTwo (controller : PlayerId) (rest : Array PlayerId) (draws : Nat)
-      (chosen : Array (PlayerId × Array ObjectId) := #[])
-  | finishDiscardTwoDraws (controller : PlayerId) (baseDraws : Nat)
-      (oppIds : Array PlayerId) (startIdx : Nat)
   | enteredBattlefieldPutRestBottomRandom (p : PlayerId) (cardId : ObjectId)
       (rest : Array ObjectId) (cause : Option EventCause)
   | hawkeyeArrows (controller : PlayerId) (modes : Array Nat) (targets : Array Target)
@@ -1040,7 +1036,6 @@ inductive PostStep where
   | enteredBattlefieldSilent (cardId : ObjectId) (isLand : Bool := false)
   | returnedBattlefieldEndStep (cardId : ObjectId) (isLand : Bool)
   | returnedToBattlefield (cardId : ObjectId) (isLand : Bool)
-  | putOntoBattlefieldHasteAtFour (p : PlayerId) (cardId : ObjectId) (x : Nat) (shuffle : Bool)
   | revealPutCreaturesStep (p : PlayerId) (remaining put enteredFromIds : Array ObjectId)
       (cause : Option EventCause) (fromEventIdx? : Option Nat := none)
   | shuffleThenGainLife (p : PlayerId) (life : Nat)
@@ -1094,7 +1089,6 @@ inductive PostStep where
       (chosen : Array Nat)
   | resumeProposalCostAfterLeave (p : PlayerId) (savedP : Pending)
   | runAfterRandom (after : AfterRandom)
-  | grantLifelinkUntilEot (cardId : ObjectId) (cause : Option EventCause)
   | endTurnAfterCleanupStepEnded
   | startNextTurnAndBegin
   | advanceAfterStepEnded
@@ -1113,18 +1107,9 @@ inductive PostStep where
       (fromEventIdx? : Option Nat := none)
   | grantPlayUntilEndOfNextTurn (p : PlayerId) (cardId : ObjectId) (cause : Option EventCause)
   | finishExileUntilSourceLeaves (sourceId : Option ObjectId) (fromId : ObjectId)
-  | finishExileForLeaveTrigger (sourceId : Option ObjectId) (fromId : ObjectId)
   | exileTopForPlayLoop (fromPlayer caster : PlayerId) (remaining : Nat) (mayCastStyle : Bool)
       (cause : Option EventCause) (pendingFromId : Option ObjectId := none)
       (fromEventIdx? : Option Nat := none)
-  | exileTopPlayIfYouControlSubtypeLoop (p : PlayerId) (subtype : CardSubtype)
-      (remaining : Nat) (cause : Option EventCause) (movedId : Option ObjectId := none)
-      (fromEventIdx? : Option Nat := none)
-  | exileTopMayCastUpToLoop (fromPlayer caster : PlayerId) (remaining casts : Nat)
-      (cause : Option EventCause) (exiled : Array ObjectId)
-      (pendingFromId : Option ObjectId := none)
-      (fromEventIdx? : Option Nat := none)
-  | offerMayCastUpToFromExile (caster : PlayerId) (preIds : Array ObjectId) (casts : Nat)
   | finishExileUntilNextEndStep (controller : PlayerId) (fromId : ObjectId) (cause : EventCause)
   | logDiscardedCount (p : PlayerId) (preDiscards : Nat)
   | logGiftTreasureGiven (recipient : PlayerId)
@@ -1159,7 +1144,6 @@ inductive PostStep where
       (cause : Option EventCause) (placedCount : Nat := 0)
       (prevMoved : Option (ObjectId × Zone) := none)
       (fromEventIdx? : Option Nat := none)
-  | incrementPlanSource (controller : PlayerId) (sourceId : Option ObjectId)
   | millOpponentsOnly (opponents : Array PlayerId) (n : Nat) (cause : Option EventCause)
       (fromEventIdx? : Option Nat := none)
   | conniveTricksterTarget (caster : PlayerId) (connive : Option ObjectId)
@@ -1174,9 +1158,6 @@ inductive PostStep where
       (sourceId : Option ObjectId) (cause : Option EventCause)
       (startEventIdx : Option Nat := none)
   | applyAggregatedLifelink (startEventIdx : Nat) (cause : Option EventCause)
-  | dealDamageLoseIndestructibleExileTo (targetId : ObjectId) (n : Nat) (source : EventObject)
-  | dealDamageToEachNonSubtypeAndOpponents (controller : PlayerId) (n : Nat)
-      (subtype : CardSubtype) (sourceId : Option ObjectId) (cause : Option EventCause)
   | movePublicCardsToHandLoop (p : PlayerId) (remainingIds : Array ObjectId)
       (maxLeft : Nat) (playerPutsStyle : Bool) (cause : Option EventCause)
       (pendingCard : Option (ObjectId × String) := none)
@@ -1416,6 +1397,18 @@ inductive InterpCont where
   | worldsCollectPlayers (exiledVar : VarId) (rest : Array PlayerId) (chosen : Array ObjectId)
   /-- Worlds Within Worlds: after putting chosen creatures onto the battlefield, return unchosen. -/
   | worldsAfterPut (exiledVar : VarId) (validChosen : Array (ObjectId × PlayerId × String))
+  /-- APNAP simultaneous multi-player discard collection (CR 101.4 / 701.9b):
+  collect each living player's `count` card choices before moving all chosen
+  cards in one shared batch, then run `afterBatch?` (`(minMatch, matchPred, follow)`). -/
+  | collectDiscardPlayers (count : Nat) (currentPlayer? : Option PlayerId)
+      (rest : Array PlayerId) (chosen : Array (PlayerId × Array ObjectId))
+      (afterBatch? : Option (Nat × ObjectPred × Instruction))
+  /-- Resume after a simultaneous multi-player discard batch (possibly paused on
+  CR 616.1 replacement choices), running `follow` once for each player in
+  `opps` still in the game who discarded fewer than `minMatch` cards matching
+  `matchPred` in `g.events[startEventIdx..]` (CR 614.6 / 800.4). -/
+  | afterCollectDiscardBatch (opps : Array PlayerId) (startEventIdx : Nat)
+      (minMatch : Nat) (matchPred : ObjectPred) (follow : Instruction)
   /-- Remaining objects in a multi-object zone move loop. -/
   | afterMoveLoop (remainingIds : Array ObjectId) (dest : DestZoneSpec)
       (verb : ZoneVerb) (mods : MoveMods) (cause : EventCause)
@@ -1627,8 +1620,6 @@ inductive PendingReplacement where
   | addLoreAfterDrawStep (sagaIds : Array ObjectId)
   | copyNontokenCreatures (controller : PlayerId) (snapshots : Array CardDef)
       (cause : Option EventCause)
-  | copyPermanentTokens (controller : PlayerId) (card : CardDef) (remaining : Nat)
-      (cause : Option EventCause) (priorRecentCount : Nat := 0) (pushedFrame : Bool := false)
   | finishArtifactCopyToken
   | finishManaAbilityMountainTrigger (player : PlayerId) (sourceId : ObjectId)
   | restorePending (p : Pending) (popOuter : Bool := false)
@@ -1707,8 +1698,6 @@ inductive PendingReplacement where
       (cause : Option EventCause := none)
   | finishFreshAmass (controller : PlayerId) (subtype : CardSubtype) (n : Nat)
       (attach : Option ObjectId) (cause : Option EventCause) (startEventIdx : Nat := 0)
-  | finishDealDamageLoseIndestructibleExile (targetId : ObjectId) (targetName : String)
-      (n : Nat) (cause : EventCause)
   | finishPlaceSearched (p : PlayerId) (fromId : ObjectId) (name : String)
       (tapped : Bool) (cause : Option EventCause)
   | placeSearchedBatch (p : PlayerId) (remainingIds : Array ObjectId) (tapped : Bool)
@@ -1716,6 +1705,7 @@ inductive PendingReplacement where
       (entered : Array (ObjectId × String) := #[])
       (preBattlefield : Option (Array GameObject) := none)
       (fromEventIdx? : Option Nat := none)
+      (extraEntersWith : CounterBag := #[])
   | finishSearchAfterPlace (p : PlayerId) (fromId : Option ObjectId)
       (dest : SearchDest) (after : Option Instruction) (fromLibrary : Bool)
       (handRest : Array ObjectId := #[]) (cause : Option EventCause := none)
@@ -1742,8 +1732,6 @@ inductive PendingReplacement where
   | finishRecruitDiscard (p : PlayerId) (isLand : Bool)
   | finishPutLandFromHand (fromId : ObjectId)
   | finishBeginOnBattlefield (fromId : ObjectId) (remainingIds : Array ObjectId)
-  | addFinalityTo (targetId : ObjectId) (n : Nat) (byPlayer : Option PlayerId)
-      (entersWith : Bool) (cause : Option EventCause)
   | loseLifeAfterDraw (p : PlayerId) (life : Nat) (cause : Option EventCause)
   | continueSpellModes (controller : PlayerId) (modeEffects : Array Effect)
       (remainingTargets : Array Target)
@@ -1754,13 +1742,6 @@ inductive PendingReplacement where
       (lastKnownToughness : Option Int := none)
   | empowerJace (controller : PlayerId) (n : Nat) (stage : EmpowerJaceStage := .initial)
       (targetId : Option ObjectId := none) (cause : Option EventCause := none)
-  | continueConnives (controller : PlayerId) (remainingIds : Array ObjectId)
-  | dealDamageToEachCreatureMatching (remainingIds : Array ObjectId) (n : Nat)
-      (onlyNonSubtype : Option CardSubtype := none)
-      (exceptControllerTokens : Option PlayerId := none)
-      (onlyOpponentsOf : Option PlayerId := none)
-      (source : Option EventObject := none) (cause : Option EventCause := none)
-      (startEventIdx : Option Nat := none) (suppressLifelink : Bool := false)
   | destroyPermanentsLoop (remainingIds : Array ObjectId)
       (allCandidates : Array ObjectId := #[]) (countNote : Bool := false)
       (obGainLifeFor : Option PlayerId := none)
@@ -1804,9 +1785,6 @@ inductive PendingReplacement where
       (logCard : Option String := none) (freshCount : Option Nat := none)
       (fromEventIdx? : Option Nat := none)
       (deferPlayFromExileLogs : Bool := false)
-  | exilePermanentsLoop (remainingIds : Array ObjectId) (logExile : Bool := true)
-      (cause : Option EventCause := none) (logCard : Option (ObjectId × String) := none)
-      (fromEventIdx? : Option Nat := none)
   | flickerLoop (remainingIds : Array ObjectId)
       (exiledPreIds : Array ObjectId := #[])
       (enteredFromIds : Array ObjectId := #[])
@@ -2244,10 +2222,6 @@ def PendingReplacement.isPurePriorityGrantOrPostLog : PendingReplacement → Boo
   | .seq a b => a.isPurePriorityGrantOrPostLog && b.isPurePriorityGrantOrPostLog
   | leaf => leaf.isPurePriorityGrantLeaf || leaf.isPurePostLog
 
-/-- Whether `pr` contains any non-priority, non-post-log mutating work. -/
-def PendingReplacement.hasNonPriorityWork (pr : PendingReplacement) : Bool :=
-  !pr.isPurePriorityGrantOrPostLog
-
 /-- Whether the leftmost leaf of `pr` is a pure priority-grant leaf. -/
 def PendingReplacement.startsWithPurePriorityGrant : PendingReplacement → Bool
   | .seq a _ => a.startsWithPurePriorityGrant
@@ -2331,7 +2305,6 @@ def PendingReplacement.isPlayFromExileDeferBoundaryLeaf : PendingReplacement →
   | .finishBeginOnBattlefield ..
   | .shuffleThen ..
   | .connive ..
-  | .continueConnives ..
   | .amass ..
   | .createKindTokens ..
   | .createAndMarkTokensAttacking ..
@@ -2362,7 +2335,6 @@ def PendingReplacement.isPlayFromExileDeferBoundaryLeaf : PendingReplacement →
   | .finishPostStep (.finishAbilityResolution ..)
   | .finishPostStep (.shuffleThenGainLife ..)
   | .finishPostStep (.runAfterRandom _)
-  | .finishPostStep (.offerMayCastUpToFromExile ..)
   | .finishPostStep (.resolveCascadeLoop ..)
   | .finishPostStep (.exileUntilInstantOrSorceryLoop ..)
   | .finishPostStep (.beginDiscardCardsStep ..)
@@ -2371,13 +2343,11 @@ def PendingReplacement.isPlayFromExileDeferBoundaryLeaf : PendingReplacement →
   | .finishPostStep (.wheelDrawThenOfferNext ..)
   | .finishPostStep (.enteredBattlefieldPutRestBottomRandom ..)
   | .finishPostStep (.putRestOnBottomRandom ..)
-  | .finishPostStep (.putOntoBattlefieldHasteAtFour ..)
   | .finishPostStep (.putArtifactOntoBattlefield ..)
   | .finishPostStep (.hawkeyeArrows ..)
   | .finishPostStep (.enteredBattlefieldSilent ..)
   | .finishPostStep (.returnedBattlefieldEndStep ..)
   | .finishPostStep (.returnedToBattlefield ..)
-  | .finishPostStep (.continueDiscardTwo ..)
   | .finishPostStep (.searchLibraryPlaneswalker ..)
   | .finishPostStep (.searchLibrarySphinx ..)
   | .finishPostStep (.nickFuryMayTransformOrBottom ..)
@@ -3277,444 +3247,6 @@ def watches (e : GameEvent) (watch : ReplacementWatch) : Bool :=
     | .rules (.permanent (.untapped _)) => true
     | _ => false
 
-/-- True when player `p` satisfies `pf` relative to `listener` and `isTeammate`. -/
-@[inline] private def matchesEventPlayer (listener : PlayerId) (isTeammate : PlayerId → Bool)
-    (pf : PlayerFilter) (p : PlayerId) : Bool :=
-  match pf.relation with
-  | .you => p == listener
-  | .opponent => p != listener && !isTeammate p
-  | .teammate => isTeammate p
-  | .anyPlayer => true
-
-/-- True when `z` satisfies `spec` relative to `listener` and `isTeammate`. -/
-private def matchesZoneEndpoint (listener : PlayerId) (isTeammate : PlayerId → Bool)
-    (spec : ZoneEndpointSpec) (z : Zone) : Bool :=
-  let (zk, owner?) : ZoneKind × Option PlayerId :=
-    match z with
-    | .library p => (.library, some p)
-    | .hand p => (.hand, some p)
-    | .battlefield => (.battlefield, none)
-    | .graveyard p => (.graveyard, some p)
-    | .stack => (.stack, none)
-    | .exile => (.exile, none)
-    | .command => (.command, none)
-    | .ante => (.ante, none)
-    | .outside p => (.outside, some p)
-  match spec with
-  | .any => true
-  | .notIn k => zk != k
-  | .inZones zs =>
-    zs.zones.contains zk &&
-      match zs.owner with
-      | .any => true
-      | .matching pf => owner?.any (matchesEventPlayer listener isTeammate pf)
-      | .ofPlayer .you => owner? == some listener
-      | .ofPlayer _ => true
-
-/-- Evaluate a static `ObjectPred` against an `EventObject` snapshot (CR 603.10a). -/
-@[noinline] private partial def evalEventObjPred (listener : PlayerId) (sourceId : Option ObjectId)
-    (isTeammate : PlayerId → Bool) (attachedHostId? : Option ObjectId)
-    (o : EventObject) : ObjectPred → Bool
-  | .all ps => ps.all (evalEventObjPred listener sourceId isTeammate attachedHostId? o)
-  | .any ps => ps.any (evalEventObjPred listener sourceId isTeammate attachedHostId? o)
-  | .not p => !(evalEventObjPred listener sourceId isTeammate attachedHostId? o p)
-  | .sameAs .this => sourceId.isSome && o.id == sourceId
-  | .sameAs .attachedHost =>
-    match attachedHostId? with
-    | some hid => o.id == some hid
-    | none => true
-  | .sameAs _ => true
-  | .otherThan .this =>
-    match sourceId with
-    | some sid => o.id.any (· != sid)
-    | none => true
-  | .otherThan _ => true
-  | .hasType ty => o.types.contains ty
-  | .hasSupertype st => o.supertypes.contains st
-  | .hasSubtype (.literal sub) => o.hasSubtype sub
-  | .hasSubtype _ => !o.subtypes.isEmpty
-  | .hasColor (.literal col) => o.colors.contains col
-  | .hasColor _ => !o.colors.isColorless
-  | .colorCount op n => op.eval (Int.ofNat o.colors.count) (Int.ofNat n)
-  | .named _ => true
-  | .hasKeyword kw => KeywordAbility.hasTag o.keywords kw
-  | .stat .power op (.const n) => o.power.any (op.eval · n)
-  | .stat .toughness op (.const n) => o.toughness.any (op.eval · n)
-  | .stat .manaValue op (.const n) => op.eval (Int.ofNat o.manaValue) n
-  | .stat _ _ _ => true
-  | .statParity _ _ => true
-  | .isToken v => o.token == v
-  | .isFaceDown v => o.faceDown == v
-  | .isCopy v => o.isCopy == v
-  | .isCommander => o.isCommander
-  | .isKind .card => !o.token && !o.isCopy && !o.types.isEmpty
-  | .isKind .permanentCard => !o.token && !o.isCopy && o.types.any CardType.isPermanentType
-  | .isKind .spell => !o.types.isEmpty
-  | .tapped v => o.tapped == v
-  | .phasedOut v => o.phasedOut == v
-  | .combatRole .attacking => o.attacking
-  | .combatRole .blocking => o.blocking
-  | .combatRole _ => true
-  | .hasDesignation .prepared => o.prepared
-  | .hasDesignation .harnessed => o.harnessed
-  | .hasDesignation .goaded => o.goaded || !o.goadedBy.isEmpty
-  | .hasDesignation .ringBearer => o.ringBearer
-  | .counterCount k? op (.const n) =>
-    let cnt := match k? with | some k => o.counters.count k | none => o.counters.foldl (fun a (_, c) => a + c) 0
-    op.eval (Int.ofNat cnt) n
-  | .counterCount _ _ _ => true
-  | .controlledBy pf =>
-    o.controller.any (matchesEventPlayer listener isTeammate pf)
-  | .ownedBy pf => matchesEventPlayer listener isTeammate pf o.owner
-  | .attachedTo _ | .hasAttachment _ | .targets _ | .shares _ _
-  | .wasCast | .castFrom _ | .enteredThisTurn | .attackedThisTurn
-  | .dealtDamageThisTurn .. | .wasDealtDamageThisTurn | .receivedCounterThisTurn ..
-  | .putIntoGraveyardFromBattlefieldThisTurn | .chosenAnchorIs _ => true
-
-@[noinline] private def matchesPatternZone (ze : ZoneEvent) (cause? : Option EventCause)
-    (listener : PlayerId) (sourceId : Option ObjectId) (pat : TriggerPattern)
-    (limit : TriggerLimit) (isTeammate : PlayerId → Bool)
-    (attachedHostId? : Option ObjectId) : Bool :=
-  let objMatches (o : EventObject) (pred : ObjectPred) : Bool :=
-    evalEventObjPred listener sourceId isTeammate attachedHostId? o pred
-  let playerMatches (pf : PlayerFilter) (p : PlayerId) : Bool :=
-    matchesEventPlayer listener isTeammate pf p
-  match ze with
-  | .moved before after fromZone toZone verb actor entersWith _ =>
-    match pat with
-    | .drawCard who exceptFirst =>
-      match verb, actor with
-      | .draw nth isFirst, some p =>
-        playerMatches who p &&
-          (!exceptFirst || !isFirst) &&
-          (match limit with | .nthEachTurn k => nth == k | _ => true)
-      | _, _ => false
-    | .discard who cardPred mustBeCycle =>
-      match fromZone, verb with
-      | .hand p, .discard =>
-        playerMatches who p && toZone != .hand p &&
-          (!mustBeCycle || match cause? with | some (.costPayment .cycle _ _) => true | _ => false) &&
-          (objMatches before cardPred || objMatches after cardPred)
-      | _, _ => false
-    | .sacrifice who subj =>
-      match fromZone, verb with
-      | .battlefield, .sacrifice =>
-        let p := actor.getD (before.controller.getD before.owner)
-        !before.phasedOut && toZone != .battlefield && playerMatches who p && objMatches before subj
-      | _, _ => false
-    | .zoneChange subj fromZ toZ verb? actor? =>
-      let verbOk := verb?.all (· == verb)
-      let actorOk := actor?.all (fun pf => actor.any (playerMatches pf))
-      let zOk :=
-        matchesZoneEndpoint listener isTeammate fromZ fromZone &&
-          matchesZoneEndpoint listener isTeammate toZ toZone
-      if !verbOk || !actorOk || !zOk then false
-      else if toZone == .battlefield && fromZone != .battlefield then
-        !after.phasedOut &&
-          (objMatches after subj ||
-            (subj == .sameAs .this && objMatches before subj))
-      else if pat.usesLookBack then
-        (fromZone != .battlefield || !before.phasedOut) && objMatches before subj
-      else if (match toZone with | .graveyard _ => true | _ => false) then
-        objMatches after subj
-      else
-        objMatches before subj
-    | .putCounters putter? kind? subj =>
-      if toZone != .battlefield || fromZone == .battlefield || after.phasedOut then false
-      else
-        let p := actor.orElse (fun _ => after.controller)
-        let putterOk := putter?.all (fun pf => p.any (playerMatches pf))
-        let ctrOk :=
-          match kind? with
-          | some k => entersWith.count k > 0
-          | none => entersWith.any (fun (_, n) => n > 0)
-        putterOk && ctrOk &&
-          (objMatches after subj || (subj == .sameAs .this && objMatches before subj))
-    | .spellCountered spellPred =>
-      fromZone == .stack && verb == .counter && objMatches before spellPred
-    | _ => false
-  | .created object controller =>
-    if object.zone != .battlefield || object.phasedOut then false
-    else
-      let enterCtrl := object.controller.getD controller
-      let objWithCtrl := { object with controller := some enterCtrl }
-      match pat with
-      | .createTokens who tokenPred =>
-        object.token && playerMatches who controller && objMatches objWithCtrl tokenPred
-      | .zoneChange subj fromZ toZ none none =>
-        matchesZoneEndpoint listener isTeammate fromZ .stack &&
-          matchesZoneEndpoint listener isTeammate toZ .battlefield &&
-          objMatches objWithCtrl subj
-      | .putCounters putter? kind? subj =>
-        let putterOk := putter?.all (fun pf => playerMatches pf enterCtrl)
-        let ctrOk :=
-          match kind? with
-          | some k => object.counters.count k > 0
-          | none => object.counters.any (fun (_, n) => n > 0)
-        putterOk && ctrOk && objMatches objWithCtrl subj
-      | _ => false
-  | .ceasedToExist before =>
-    if before.zone != .battlefield || before.phasedOut then false
-    else
-      match pat with
-      | .zoneChange subj fromZ toZ none none =>
-        matchesZoneEndpoint listener isTeammate fromZ .battlefield &&
-          matchesZoneEndpoint listener isTeammate toZ .exile &&
-          objMatches before subj
-      | _ => false
-
-@[noinline] private def matchesPatternDamage (de : DamageEvent)
-    (listener : PlayerId) (sourceId : Option ObjectId) (pat : TriggerPattern)
-    (isTeammate : PlayerId → Bool) (attachedHostId? : Option ObjectId)
-    (isYourTurn? : Option Bool := none) : Bool :=
-  let objMatches (o : EventObject) (pred : ObjectPred) : Bool :=
-    evalEventObjPred listener sourceId isTeammate attachedHostId? o pred
-  let playerMatches (pf : PlayerFilter) (p : PlayerId) : Bool :=
-    matchesEventPlayer listener isTeammate pf p
-  match de, pat with
-  | .dealt pkts, .damageDealt srcPred recipFilter combatOnly noncombatOnly onlyYourTurn =>
-    (!onlyYourTurn || isYourTurn? == some true) &&
-      pkts.any fun pkt =>
-        pkt.amount > 0 &&
-          (!combatOnly || pkt.combat) &&
-          (!noncombatOnly || !pkt.combat) &&
-          (srcPred == .anyObject ||
-            (sourceId.isNone && srcPred == .sameAs .this) ||
-            (pkt.source.id.isNone && srcPred == .sameAs .this) ||
-            objMatches pkt.source srcPred) &&
-          match recipFilter, pkt.recipient with
-          | .any, _ => true
-          | .player pf, .player p => playerMatches pf p
-          | .object f, .permanent o | .object f, .battle o => objMatches o f.pred
-          | .playerOrObject pf _, .player p => playerMatches pf p
-          | .playerOrObject _ f, .permanent o | .playerOrObject _ f, .battle o => objMatches o f.pred
-          | _, _ => false
-  | _, _ => false
-
-@[noinline] private def matchesPatternCast (ce : CastEvent) (cause? : Option EventCause)
-    (listener : PlayerId) (sourceId : Option ObjectId) (pat : TriggerPattern)
-    (limit : TriggerLimit) (isTeammate : PlayerId → Bool)
-    (attachedHostId? : Option ObjectId)
-    (castOrdinal? : Option Nat := none)
-    (manaSpentOk? : Option Bool := none)
-    (targetsOk? : Option Bool := none)
-    (targetingSourceIsAbility? : Option Bool := none) : Bool :=
-  let objMatches (o : EventObject) (pred : ObjectPred) : Bool :=
-    evalEventObjPred listener sourceId isTeammate attachedHostId? o pred
-  let playerMatches (pf : PlayerFilter) (p : PlayerId) : Bool :=
-    matchesEventPlayer listener isTeammate pf p
-  match ce, pat with
-  | .spellCast spell p fromZone,
-      .castSpell caster spellPred fromZ? manaSpent? mustBePrepared nthFilter? targets? =>
-    let fzOk := fromZ?.all (fun zk => matchesZoneEndpoint listener isTeammate (.inZones { zones := #[zk], owner := .any }) fromZone)
-    let manaOk := manaSpent?.all (fun _ => manaSpentOk? == some true)
-    let prepOk := !mustBePrepared || (spell.isCopy && fromZone == .exile)
-    let effNth? :=
-      nthFilter?.orElse fun _ =>
-        match limit with | .nthEachTurn n => some n | _ => none
-    let nthOk := effNth?.all (fun n => castOrdinal? == some n)
-    let tgtOk := targets?.all (fun _ => targetsOk? == some true)
-    let spOk :=
-      (sourceId.isNone && spellPred == .sameAs .this) || objMatches spell spellPred
-    playerMatches caster p && fzOk && manaOk && prepOk && nthOk && tgtOk && spOk
-  | .abilityActivated _ src p kind, .activateAbility activator srcPred actKind =>
-    let kindOk :=
-      match actKind, kind with
-      | .any, _ => true
-      | .loyalty minRem, .nonMana (some k) .. =>
-        let removed := if k < 0 then (-k).toNat else 0
-        removed ≥ minRem
-      | .manaAbility, .mana .. => true
-      | .nonMana, .nonMana .. => true
-      | _, _ => false
-    playerMatches activator p && kindOk && objMatches src srcPred
-  | .targeted _ targets _ _, .becomesTarget subj byCtrl srcKind =>
-    let kindOk :=
-      match srcKind with
-      | .spellOrAbility => true
-      | .spell => targetingSourceIsAbility? == some false
-      | .ability => targetingSourceIsAbility? == some true
-    let causeOk :=
-      match cause? with
-      | some (.costPayment _ p _) | some (.oneShotEffect _ _ (some p)) => playerMatches byCtrl p
-      | _ => true
-    kindOk && causeOk &&
-      match subj with
-      | .playerOrPermanent =>
-        targets.any fun | .permanent _ | .player _ => true | _ => false
-      | .object (.sameAs .this) =>
-        sourceId.isSome && targets.any fun | .permanent oid => some oid == sourceId | _ => false
-      | .object _ =>
-        targets.any fun | .permanent _ => true | _ => false
-  | _, _ => false
-
-@[noinline] private def matchesPatternCombat (ce : CombatEvent)
-    (listener : PlayerId) (sourceId : Option ObjectId) (pat : TriggerPattern)
-    (isTeammate : PlayerId → Bool) (attachedHostId? : Option ObjectId) : Bool :=
-  let objMatches (o : EventObject) (pred : ObjectPred) : Bool :=
-    evalEventObjPred listener sourceId isTeammate attachedHostId? o pred
-  let playerMatches (pf : PlayerFilter) (p : PlayerId) : Bool :=
-    matchesEventPlayer listener isTeammate pf p
-  let targetMatches (tf : AttackTargetFilter) (t : AttackTarget) : Bool :=
-    match tf, t with
-    | .any, _ => true
-    | .player pf, .player d => playerMatches pf d
-    | .playerOrPlaneswalker pf, .player d => playerMatches pf d
-    | .playerOrPlaneswalker _, .planeswalker _ => true
-    | _, _ => false
-  match ce, pat with
-  | .attackersDeclared attackingPlayer decls, .attacks attPred tgtFilter alone minAtk minPower? _ =>
-    let attackerTeamOk :=
-      match tgtFilter with
-      | .player pf | .playerOrPlaneswalker pf =>
-        if pf.relation == .you then playerMatches .opponent attackingPlayer else true
-      | .any => true
-    if !attackerTeamOk then false
-    else
-    let matched := decls.filter fun (a, tgt) => objMatches a attPred && targetMatches tgtFilter tgt
-    if matched.size < minAtk then false
-    else if alone then
-      match tgtFilter with
-      | .player _ =>
-        matched.any fun (a, tgt) =>
-          match tgt with
-          | .player d => !decls.any fun (a', tgt') => a'.id != a.id && tgt' == .player d
-          | _ => false
-      | _ => decls.size == 1 && matched.size == 1
-    else
-      match minPower? with
-      | some minP =>
-        let tot := matched.foldl (fun acc (a, _) => acc + a.power.getD 0) 0
-        tot ≥ minP
-      | none =>
-        if minAtk ≥ 2 then
-          match tgtFilter with
-          | .player _ =>
-            matched.any fun (_, tgt) =>
-              match tgt with
-              | .player d => (matched.filter fun (_, t') => t' == .player d).size ≥ minAtk
-              | _ => false
-          | _ => true
-        else true
-  | .blockersDeclared _ decls, .blocks blkPred =>
-    decls.any fun (b, _) => objMatches b blkPred
-  | .becameBlocked attacker _, .becomesBlocked attPred =>
-    objMatches attacker attPred
-  | _, _ => false
-
-@[noinline] private def matchesPatternPermanent (pe : PermanentEvent) (cause? : Option EventCause)
-    (listener : PlayerId) (sourceId : Option ObjectId) (pat : TriggerPattern)
-    (isTeammate : PlayerId → Bool) (attachedHostId? : Option ObjectId) : Bool :=
-  let objMatches (o : EventObject) (pred : ObjectPred) : Bool :=
-    evalEventObjPred listener sourceId isTeammate attachedHostId? o pred
-  let playerMatches (pf : PlayerFilter) (p : PlayerId) : Bool :=
-    matchesEventPlayer listener isTeammate pf p
-  match pe, pat with
-  | .tapped object during, .becomesTapped subj onlyYourTurn _ costKind? =>
-    !object.phasedOut &&
-      (!onlyYourTurn || during) &&
-      costKind?.all (fun ck =>
-        match cause? with | some (.costPayment k _ _) => k == ck | _ => false) &&
-      objMatches object subj
-  | .untapped object, .becomesUntapped subj =>
-    !object.phasedOut && objMatches object subj
-  | .phasedOut object _, .phasesOut subj =>
-    objMatches object subj
-  | .unattached att _, .becomesUnattached attPred _ =>
-    objMatches att attPred
-  | .counters (.object object) kind (.put n) actor, .putCounters putter? kind? subj =>
-    object.zone == .battlefield && !object.phasedOut && n > 0 &&
-      kind?.all (· == kind) &&
-      putter?.all (fun pf => actor.any (playerMatches pf)) &&
-      objMatches object subj
-  | .exerted object actor, .exerts subj =>
-    !object.phasedOut && actor == listener && objMatches object subj
-  | _, _ => false
-
-/-- Pure single-`GameEvent` matcher against a `TriggerPattern` (CR 603.2).
-Constraints that depend on full-game history or stack state (`manaSpent?`,
-`nthOfFilter?` / `TriggerLimit.nthEachTurn` on casts, `targets?`,
-`becomesTarget` source kind, `onlyYourTurn` damage) require the corresponding
-optional context arguments and return `false` when unsatisfied or omitted;
-full game-state trigger matching runs through `Game.matchTriggers`. -/
-partial def matchesTriggerPattern (e : GameEvent) (listener : PlayerId)
-    (sourceId : Option ObjectId := none) (pat : TriggerPattern)
-    (limit : TriggerLimit := .unlimited)
-    (isTeammate : PlayerId → Bool := fun _ => false)
-    (attachedHostId? : Option ObjectId := none)
-    (castOrdinal? : Option Nat := none)
-    (manaSpentOk? : Option Bool := none)
-    (targetsOk? : Option Bool := none)
-    (targetingSourceIsAbility? : Option Bool := none)
-    (isYourTurn? : Option Bool := none) : Bool :=
-  match pat with
-  | .whenCond inner _ =>
-    matchesTriggerPattern e listener sourceId inner limit isTeammate attachedHostId?
-      castOrdinal? manaSpentOk? targetsOk? targetingSourceIsAbility? isYourTurn?
-  | .or l r =>
-    matchesTriggerPattern e listener sourceId l limit isTeammate attachedHostId?
-      castOrdinal? manaSpentOk? targetsOk? targetingSourceIsAbility? isYourTurn? ||
-      matchesTriggerPattern e listener sourceId r limit isTeammate attachedHostId?
-        castOrdinal? manaSpentOk? targetsOk? targetingSourceIsAbility? isYourTurn?
-  | _ =>
-    let playerMatches (pf : PlayerFilter) (p : PlayerId) : Bool :=
-      matchesEventPlayer listener isTeammate pf p
-    let objMatches (o : EventObject) (pred : ObjectPred) : Bool :=
-      evalEventObjPred listener sourceId isTeammate attachedHostId? o pred
-    match e.change with
-    | .engine _ => false
-    | .rules r =>
-      match r with
-      | .zone ze =>
-        matchesPatternZone ze e.cause? listener sourceId pat limit isTeammate attachedHostId?
-      | .damage de =>
-        matchesPatternDamage de listener sourceId pat isTeammate attachedHostId? isYourTurn?
-      | .cast ce =>
-        matchesPatternCast ce e.cause? listener sourceId pat limit isTeammate attachedHostId?
-          castOrdinal? manaSpentOk? targetsOk? targetingSourceIsAbility?
-      | .combat ce =>
-        matchesPatternCombat ce listener sourceId pat isTeammate attachedHostId?
-      | .permanent pe =>
-        matchesPatternPermanent pe e.cause? listener sourceId pat isTeammate attachedHostId?
-      | .life le =>
-        match le, pat with
-        | .gained p amount, .gainLife who => amount > 0 && playerMatches who p
-        | .lost p amount _ _, .loseLife who => amount > 0 && playerMatches who p
-        | _, _ => false
-      | .player pe =>
-        match pe, pat with
-        | .scried p _ _ _ asked, .playerAction who .scry => asked > 0 && playerMatches who p
-        | .surveilled p _ _ _ asked, .playerAction who .surveil => asked > 0 && playerMatches who p
-        | .proliferated p _ _, .playerAction who .proliferate => playerMatches who p
-        | .ringTempted p _ _, .playerAction who .ringTempts => playerMatches who p
-        | .ringTempted p (some _) _, .playerAction who .chooseRingBearer => playerMatches who p
-        | .manaAdded p units, .playerAction who .manaAdded => !units.isEmpty && playerMatches who p
-        | .facedDilemma p, .playerAction who .faceDilemma => playerMatches who p
-        | .lost p _, .playerAction who .losesGame => playerMatches who p
-        | _, _ => false
-      | .stackObject se =>
-        match se, pat with
-        | .resolved obj nth _ _, .stackObjectResolves pred finalSagaOnly =>
-          (!finalSagaOnly || (nth == 0 && obj.types.isEmpty && obj.hasSubtype .saga)) &&
-            objMatches obj pred
-        | _, _ => false
-      | .turn (.stepBegan step active) =>
-        match pat with
-        | .stepBegins s ownerSpec =>
-          s == step &&
-            match ownerSpec with
-            | .player pf =>
-              match pf.relation with
-              | .you => active == listener || isTeammate active
-              | _ => playerMatches pf active
-            | .controllerOf _ => active == listener
-        | _ => false
-      | .triggerQueue (.triggered src _ _ _) =>
-        match pat with
-        | .abilityTriggers srcPred => objMatches src srcPred
-        | _ => false
-      | _ => false
-
 /-- Counters put on objects in `e` (CR 122.1 / 122.6), including counters
 placed as an object enters the battlefield via `ZoneEvent.moved.entersWith`
 or `ZoneEvent.created`. -/
@@ -3820,16 +3352,6 @@ def artifactEntered (events : Array GameEvent) (turn : Nat) (p : PlayerId) : Boo
         fromZone != .battlefield && !after.phasedOut && after.controller == some p && after.artifact
       | .rules (.zone (.created object q)) =>
         object.zone == .battlefield && !object.phasedOut && (object.controller.getD q) == p && object.artifact
-      | _ => false
-
-/-- `p` attacked with a permanent of `subtype` on `turn`. -/
-def attackedWithSubtype (events : Array GameEvent) (turn : Nat) (p : PlayerId)
-    (subtype : CardSubtype) : Bool :=
-  events.any fun e =>
-    e.turn == turn &&
-      match e.change with
-      | .rules (.combat (.attackersDeclared q decls)) =>
-        q == p && decls.any (fun (attacker, _) => attacker.hasSubtype subtype)
       | _ => false
 
 /-- A permanent of `subtype` entered under `p`'s control on `turn`. -/
@@ -4037,15 +3559,6 @@ def noncreatureSpells (events : Array GameEvent) (turn : Nat) (p : PlayerId) : N
     else
       match e.change with
       | .rules (.cast (.spellCast spell q _)) => if q == p && !spell.creature then n + 1 else n
-      | _ => n) 0
-
-/-- Creatures `p` attacked with on `turn`. -/
-def attacks (events : Array GameEvent) (turn : Nat) (p : PlayerId) : Nat :=
-  events.foldl (fun n e =>
-    if e.turn != turn then n
-    else
-      match e.change with
-      | .rules (.combat (.attackersDeclared q decls)) => if q == p then n + decls.size else n
       | _ => n) 0
 
 /-- Cards `p` milled on `turn` (CR 701.17a / 701.17c, including replacement redirects). -/

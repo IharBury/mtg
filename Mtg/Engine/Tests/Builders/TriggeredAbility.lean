@@ -1,3 +1,4 @@
+import Mtg.Engine.Tests.AstBuilders
 import Mtg.Engine.Card.TriggeredAbility
 import Mtg.Engine.Tests.Builders.ChapterEffects
 import Mtg.Engine.Tests.Builders.SpellEffects
@@ -40,7 +41,6 @@ def onEnterOrAttackCreateWall : TriggeredAbility :=
   mkTrigger .enterOrAttack (Effect.triggerCreateTokens .wall 1)
 def onEnterAmassGoblins (n : Nat) : TriggeredAbility :=
   mkTrigger .thisEnters (Effect.triggerAmass n .goblin)
-def onEnterRecruit : TriggeredAbility := mkTrigger .thisEnters Effect.triggerRecruit
 def onYouAttackRecruit : TriggeredAbility :=
   mkTrigger .youAttack Effect.triggerRecruit (grouping := .oncePerBatch)
 def onEnterDealDividedDamage (amount maxTargets : Nat) : TriggeredAbility :=
@@ -329,8 +329,6 @@ def onEquippedAttacksCreateSpirits : TriggeredAbility :=
   mkTrigger .equippedAttacks Effect.triggerCreateSpiritsForEquipped
 def onCombatDamageCreateTreasuresEqualPlayerArtifacts : TriggeredAbility :=
   mkTrigger .thisDealsCombatDamageToPlayer Effect.triggerCreateTreasuresEqualDamagedPlayerArtifacts
-def onEnterOrOpponentDrawsDeal1AmassOrcs : TriggeredAbility :=
-  mkTrigger .enterOrOpponentDrawsExceptFirst Effect.triggerDeal1ThenAmassOrcs
 def onAttackWithTotalPowerUntapExtraCombat (n : Int) : TriggeredAbility :=
   mkTrigger (.youAttackWithTotalPower n) Effect.triggerUntapAttackersExtraCombat
     (grouping := .oncePerBatch) (limit := .onceEachTurn)
@@ -382,8 +380,6 @@ def onEachEndStepDrawIfAttackedOrEnteredSubtype (subtype : String) : TriggeredAb
 def onAttackOthersOfSubtypeGetEqualToughness (subtype : String) : TriggeredAbility :=
   mkTrigger .thisAttacks
     (Effect.triggerOthersOfSubtypeGetEqualSourceToughness (CardSubtype.ofOracleD subtype .hero))
-def onCreatureYouControlEntersScryAndPlan (n : Nat) : TriggeredAbility :=
-  mkTrigger .creatureYouControlEnters (Effect.triggerScryAndPlan n)
 def onVillainYouControlEntersDrainAndPlan (n : Nat) : TriggeredAbility :=
   mkTrigger (.subtypeYouControlEnters .villain) (Effect.triggerDrainAndPlan n)
 def onCreatureCardsToGyDrawLoseLifeAndPlan : TriggeredAbility :=
@@ -446,8 +442,6 @@ def onYourUpkeepPrepareSource : TriggeredAbility :=
   mkTrigger .stepYourUpkeep Effect.triggerPrepareSource (interveningIf? := some condSourceNotPrepared)
 def onEachEndStepPrepareIfThreeDied : TriggeredAbility :=
   mkTrigger .stepEachEndStep Effect.triggerPrepareSource (interveningIf? := some (condCreaturesDiedThisTurn 3))
-def onEnterGrantThenCounterByType (k : Array KeywordAbility) : TriggeredAbility :=
-  mkTrigger .thisEnters (Effect.triggerGrantThenCounterByType k)
 def onEnterDestroyOppPermanentIfSixLands : TriggeredAbility :=
   mkTrigger .thisEnters Effect.triggerDestroyOppPermanentIfSixLands
     (interveningIf? := some (condControlLandsAtLeast 6))
@@ -457,11 +451,6 @@ def onYourFirstMainAddGreenPerCharge : TriggeredAbility :=
   mkTrigger .stepYourFirstMain Effect.triggerAddGreenPerChargeCounter
 def onScryOrSurveilMayPayDraw (n : Nat) : TriggeredAbility :=
   mkTrigger .youScryOrSurveil (Effect.triggerMayPayGenericDraw n (plusOneOnSource := true))
-def onOpponentsDealtCombatDamageDrawTwoWin : TriggeredAbility :=
-  mkTrigger .opponentsDealtCombatDamageYourTurn Effect.triggerDrawTwoWinIfEmptyShuffleSource (word := .when) (grouping := .oncePerBatch)
-def onYourEndStepSurveilReturnIfGainedLife : TriggeredAbility :=
-  mkTrigger .stepYourEndStep Effect.triggerSurveilReturnIfGainedLife (interveningIf? := some (condGainedLifeAtLeast 1))
-
 /-! ### Unified triggered abilities -/
 
 def onEnter (e : Effect) : TriggeredAbility := mkTrigger .thisEnters e

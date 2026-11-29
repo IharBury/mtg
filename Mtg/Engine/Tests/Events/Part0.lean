@@ -66,9 +66,9 @@ turn counter is cleared. -/
   let g := (g.record attack).record entered
   let (_, yes) := holds g (.turnHistory (.eventOccurredThisTurn { relation := .you, pred := .any } (.attackedWith (.hasSubtype (.literal .hero)))))
   let (_, no) := holds g (.turnHistory (.eventOccurredThisTurn { relation := .you, pred := .any } (.attackedWith (.hasSubtype (.literal .goblin)))))
-  yes && !no && attack.matchesTriggerPattern me (some ⟨5⟩) .thisAttacks &&
-    entered.matchesTriggerPattern me none (.subtypeYouControlEnters .villain) &&
-    !entered.matchesTriggerPattern me none (.subtypeYouControlEnters .hero) &&
+  yes && !no && eventMatchesViaCore g attack me (some ⟨5⟩) .thisAttacks &&
+    eventMatchesViaCore g entered me none (.subtypeYouControlEnters .villain) &&
+    !eventMatchesViaCore g entered me none (.subtypeYouControlEnters .hero) &&
     GameEvent.subtypeEntered g.events g.turnNumber me .villain &&
     !GameEvent.subtypeEntered g.events g.turnNumber me .goblin
 
@@ -83,15 +83,16 @@ instead. -/
   let exiled := GameEvent.moved 1
     { id := some ⟨7⟩, controller := some me, owner := me, types := #[.creature] } .battlefield .exile
     (cause := testCause)
-  second.matchesTriggerPattern me none (.drawCard .you) &&
-    second.matchesTriggerPattern me none (.drawCard .you) (limit := .nthEachTurn 2) &&
-    second.matchesTriggerPattern ⟨1⟩ none (.drawCard .opponent) (limit := .nthEachTurn 2) &&
-    !second.matchesTriggerPattern ⟨1⟩ none (.drawCard .you) &&
-    death.matchesTriggerPattern me (some ⟨7⟩) .thisDies &&
+  let gBase := quiet miniAfterDraw
+  eventMatchesViaCore gBase second me none (.drawCard .you) &&
+    eventMatchesViaCore gBase second me none (.drawCard .you) (limit := .nthEachTurn 2) &&
+    eventMatchesViaCore gBase second ⟨1⟩ none (.drawCard .opponent) (limit := .nthEachTurn 2) &&
+    !eventMatchesViaCore gBase second ⟨1⟩ none (.drawCard .you) &&
+    eventMatchesViaCore gBase death me (some ⟨7⟩) .thisDies &&
     death.watches .wouldDie &&
     !exiled.isCreatureToGraveyard &&
     !exiled.watches .wouldDie &&
-    (GameEvent.looked 1 me 3).matchesTriggerPattern me none (.playerAction .you .scry)
+    eventMatchesViaCore gBase (GameEvent.looked 1 me 3) me none (.playerAction .you .scry)
 
 /- The engine records a real draw and a real death, and an exile replacement
 records the exile instead of the death. -/
@@ -412,7 +413,7 @@ turn", and an amassed subtype. -/
 #guard
   let g0 := quiet (addPermanent miniAfterDraw bear me me)
   let b := (g0.battlefield.filter (·.name == "Event Bear"))[0]!
-  let g1 := (g0.dealDamageLoseIndestructibleExileTo b 1 (g0.snapshot b)).grantCantBeBlockedThisTurn b
+  let g1 := (g0.applyEffect me (Effect.dealDamageLoseIndestructibleExile 1) #[.permanent b.id] (sourceId := some b.id)).grantCantBeBlockedThisTurn b
   let created := GameEvent.createdEffects g1.events
   created.contains (.loseIndestructibleUntilEot b.id) &&
     created.contains (.exileIfDiesUntilEot b.id) &&
@@ -571,8 +572,8 @@ copy at cleanup and restores the original card only when the source leaves. -/
   let b := (g0.battlefield.filter (·.name == "Event Bear"))[0]!
   let h := (g0.battlefield.filter (·.name == "Event Hero"))[0]!
   let gt := (g0.battlefield.filter (·.name == "Event Giant"))[0]!
-  let g1 := g0.becomeCopyOf b h (untilSourceLeaves := some h.id)
-  let g2 := g1.becomeCopyOf (g1.object! b.id) gt (untilEot := true)
+  let g1 := g0.createEffect (.layered (.objects #[b.id]) (.copy (g0.copiableValues h)) (.untilSourceLeaves h.id))
+  let g2 := g1.createEffect (.layered (.objects #[b.id]) (.copy (g1.copiableValues gt)) .untilEndOfTurn)
   let g3 := (quiet g2).clearEOT
   let g4 := g3.expireWhileSourceEffects h.id
   g2.name (g2.object! b.id) == "Event Giant" &&
@@ -757,10 +758,12 @@ in isolation (CR 701.3 / 110.2 / 613.1b / 701.15b). -/
        | _ => false) &&
        !gNoDt.deathtouchDealtSinceLastSba c.id &&
        gWithDt.deathtouchDealtSinceLastSba c.id) &&
-    heroToPlayer.matchesTriggerPattern me (some h.id) .heroesYouControlDealDamageToPlayer &&
-    !bearToHero.matchesTriggerPattern me (some h.id) .heroesYouControlDealDamageToPlayer &&
-    !(GameEvent.moved 1 { controller := some me, owner := me, types := #[.creature] }
-      .stack .battlefield (cause := testCause)).matchesTriggerPattern me (some b.id) .anotherCreatureYouControlEnters
+    eventMatchesViaCore g0 heroToPlayer me (some h.id) .heroesYouControlDealDamageToPlayer &&
+    !eventMatchesViaCore g0 bearToHero me (some h.id) .heroesYouControlDealDamageToPlayer &&
+    !eventMatchesViaCore g0 (GameEvent.moved 1 (g0.snapshot b)
+      .stack .battlefield (cause := testCause)) me (some b.id) .anotherCreatureYouControlEnters &&
+    eventMatchesViaCore g0 (GameEvent.moved 1 (g0.snapshot h)
+      .stack .battlefield (cause := testCause)) me (some b.id) .anotherCreatureYouControlEnters
 
 /- Phase 2 isolation: applying `ZoneEvent.moved`, `ZoneEvent.created`, and
 `ZoneEvent.ceasedToExist` via `Game.applyChange` atomically updates `g.objects`,
@@ -1957,7 +1960,7 @@ across all constituent moves, transforms, and continuous-effect creations
       | .rules (.zone (.moved ..)) => e.cause?
       | .rules (.permanent (.transformed ..)) => e.cause?
       | _ => none)
-  -- 3. `grimaExileUntilInstantOrSorcery` with `castTheCard := true`
+  -- 3. `exileUntilInstantOrSorceryLoop` with `castTheCard := true`
   let gGrima0 :=
     insertObject g0 shockDef me (.library me)
   let gGrimaSetup :=
@@ -1966,7 +1969,8 @@ across all constituent moves, transforms, and continuous-effect creations
     quiet g
   let gGrimaPending :=
     gGrimaSetup.withResolvingContext (some h.id) me (fun g =>
-      g.grimaExileUntilInstantOrSorcery me me true)
+      let (g, c) := g.allocDelayedCause (some me)
+      g.exileUntilInstantOrSorceryLoop me me true (cause := some c))
   let gGrimaDeclined :=
     match gGrimaPending.answerResolutionChoice me .decline with
     | .ok g' => g'
@@ -1998,10 +2002,10 @@ across all constituent moves, transforms, and continuous-effect creations
       match e.change with
       | .rules (.zone (.moved ..)) => e.cause?
       | _ => none)
-  -- 5. `exileTopPlayIfYouControlSubtype` while resolving
+  -- 5. `Effect.exileTopPlayIfYouControlSubtype` while resolving
   let gExTop :=
     gLibSetup.withResolvingContext (some h.id) me (fun g =>
-      g.exileTopPlayIfYouControlSubtype me 2 .hero)
+      g.applyEffect me (Effect.exileTopPlayIfYouControlSubtype 2 "Hero") #[] (sourceId := some h.id))
   let exTopCauses :=
     gExTop.events.filterMap (fun e =>
       match e.change with

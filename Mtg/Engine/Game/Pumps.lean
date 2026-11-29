@@ -1,5 +1,6 @@
 import Mtg.Engine.Card.Counter
-import Mtg.Engine.Game.SacrificeDiscard
+import Mtg.Engine.Game.Damage
+import Mtg.Engine.Game.Entering
 
 /-!
 # Pumps, grants, and counters (CR 613.4c / 122)
@@ -88,37 +89,6 @@ private def recordCounterPutAndReconcile (g : Game) (o : GameObject) (kind : Cou
   if hasWhileCounterCtrlOrCopy then
     reconcileControlAfterTransition pre g (cause := some finalCause)
   else g
-
-/-- Put `n` finality counters on `o` (MSH). Multiple counters are redundant. -/
-def addFinalityTo (g : Game) (o : GameObject) (n : Nat := 1)
-    (byPlayer : Option PlayerId := none) (entersWith := false)
-    (cause : Option EventCause := none) : Game :=
-  if n == 0 then g
-  else
-  let putter :=
-    if entersWith then byPlayer.orElse (fun _ => g.controllerOf o)
-    else byPlayer.orElse (fun _ => g.counterPutter (g.controllerOf o))
-  if g.sbaPaused then
-    g.chainPendingReplacement (.addFinalityTo o.id n putter entersWith cause)
-  else
-  let (n', applied, cause', choice?, _) :=
-    g.replaceCountersPutChoice o .finality n (putter := putter)
-      (entersWith := entersWith) (cause := cause)
-  match choice? with
-  | some (chooser, choices) =>
-    g.promptChooseReplacement chooser choices
-      (.addFinalityTo o.id n putter entersWith cause)
-  | none =>
-    let g := g.consumeReplacementOrder applied
-    if n' == 0 then g
-    else
-      let g :=
-        if !entersWith then
-          let finalCause := g.resolveOptionalCause cause' (fallbackCtrl := putter)
-          recordCounterPutAndReconcile g o .finality n' putter finalCause
-        else g
-      let oName := (g.findObject? o.id).map g.name |>.getD (g.name o)
-      g.logMsg s!"{oName} gets {CounterKind.finality.countersPhrase n'}"
 
 /-- Frozen in Ice, or a granted “can't become untapped”, blocks every untap.
 Enchanted River's Grasp only skips the untap step. -/
@@ -382,83 +352,6 @@ def tapArtifactsForImprovise (g : Game) (p : PlayerId) (ids : Array ObjectId) :
     return g
   return g.logMsg s!"{(g.player p).name} taps {ids.size} artifact(s) for improvise"
 
-/-- Put an indestructible counter on `o`. -/
-def addIndestructibleCounter (g : Game) (o : GameObject) (n : Nat := 1)
-    (byPlayer : Option PlayerId := none)
-    (cause : Option EventCause := none) : Game :=
-  if n == 0 then g
-  else
-  let putter := byPlayer.orElse (fun _ => g.counterPutter (g.controllerOf o))
-  if g.sbaPaused then
-    g.chainPendingReplacement (.addCounters o.id .indestructible n false putter cause)
-  else
-  let (n', applied, cause', choice?, _) :=
-    g.replaceCountersPutChoice o .indestructible n (putter := putter) (cause := cause)
-  match choice? with
-  | some (chooser, choices) =>
-    g.promptChooseReplacement chooser choices
-      (.addCounters o.id .indestructible n false putter cause)
-  | none =>
-    let g := g.consumeReplacementOrder applied
-    if n' == 0 then g
-    else
-      let g := g.recordCounterPutAndReconcile o .indestructible n' putter
-        (g.resolveOptionalCause cause' (fallbackCtrl := putter))
-      let oName := (g.findObject? o.id).map g.name |>.getD (g.name o)
-      g.logMsg s!"{oName} gets {CounterKind.indestructible.countersPhrase n'}"
-
-/-- Put a lifelink counter on `o`. -/
-def addLifelinkCounter (g : Game) (o : GameObject) (n : Nat := 1)
-    (byPlayer : Option PlayerId := none)
-    (cause : Option EventCause := none) : Game :=
-  if n == 0 then g
-  else
-  let putter := byPlayer.orElse (fun _ => g.counterPutter (g.controllerOf o))
-  if g.sbaPaused then
-    g.chainPendingReplacement (.addCounters o.id .lifelink n false putter cause)
-  else
-  let (n', applied, cause', choice?, _) :=
-    g.replaceCountersPutChoice o .lifelink n (putter := putter) (cause := cause)
-  match choice? with
-  | some (chooser, choices) =>
-    g.promptChooseReplacement chooser choices
-      (.addCounters o.id .lifelink n false putter cause)
-  | none =>
-    let g := g.consumeReplacementOrder applied
-    if n' == 0 then g
-    else
-      let g := g.recordCounterPutAndReconcile o .lifelink n' putter
-        (g.resolveOptionalCause cause' (fallbackCtrl := putter))
-      let oName := (g.findObject? o.id).map g.name |>.getD (g.name o)
-      g.logMsg s!"{oName} gets {CounterKind.lifelink.countersPhrase n'}"
-
-/-- Put a burden counter on `o`. The log includes the new total. -/
-def addBurdenCounter (g : Game) (o : GameObject) (n : Nat := 1)
-    (byPlayer : Option PlayerId := none)
-    (cause : Option EventCause := none) : Game :=
-  if n == 0 then g
-  else
-  let putter := byPlayer.orElse (fun _ => g.counterPutter (g.controllerOf o))
-  if g.sbaPaused then
-    g.chainPendingReplacement (.addCounters o.id .burden n false putter cause)
-  else
-  let (n', applied, cause', choice?, _) :=
-    g.replaceCountersPutChoice o .burden n (putter := putter) (cause := cause)
-  match choice? with
-  | some (chooser, choices) =>
-    g.promptChooseReplacement chooser choices
-      (.addCounters o.id .burden n false putter cause)
-  | none =>
-    let g := g.consumeReplacementOrder applied
-    if n' == 0 then g
-    else
-      let g := g.recordCounterPutAndReconcile o .burden n' putter
-        (g.resolveOptionalCause cause' (fallbackCtrl := putter))
-      let oCur? := g.findObject? o.id
-      let total := (oCur?.map (·.status.burden)).getD (o.status.burden + n')
-      let oName := (oCur?.map g.name).getD (g.name o)
-      g.logMsg s!"{oName} gets {CounterKind.burden.countersPhrase n'} ({total})"
-
 /-- Put `n` counters of `kind` on `o`. +1/+1 counters go through
 `addPlusOnePlusOneTo` so their enters-with bonus and “you put a +1/+1
 counter” triggers still apply. Burden counters keep the total in the log. -/
@@ -470,7 +363,6 @@ def addCounters (g : Game) (o : GameObject) (kind : CounterKind) (n : Nat := 1)
   match kind with
   | .plusOnePlusOne =>
     g.addPlusOnePlusOneTo o n (entersWith := entersWith) (byPlayer := byPlayer) (cause := cause)
-  | .burden => g.addBurdenCounter o n (byPlayer := byPlayer) (cause := cause)
   | kind =>
     let putter :=
       if entersWith then byPlayer.orElse (fun _ => g.controllerOf o)
@@ -493,8 +385,13 @@ def addCounters (g : Game) (o : GameObject) (kind : CounterKind) (n : Nat := 1)
           let g :=
             if entersWith then g
             else g.recordCounterPutAndReconcile o kind n' putter finalCause
-          let oName := (g.findObject? o.id).map g.name |>.getD (g.name o)
-          g.logMsg s!"{oName} gets {kind.countersPhrase n'}"
+          let oCur? := g.findObject? o.id
+          let oName := (oCur?.map g.name).getD (g.name o)
+          if kind == .burden then
+            let total := (oCur?.map (·.status.burden)).getD (o.status.burden + n')
+            g.logMsg s!"{oName} gets {kind.countersPhrase n'} ({total})"
+          else
+            g.logMsg s!"{oName} gets {kind.countersPhrase n'}"
 
 /-- Log and optionally attach `attach` once `finishAmassOn`'s counter placement finishes. -/
 private def finishAmassOnPost (g : Game) (controller : PlayerId) (armyId : ObjectId)
@@ -629,61 +526,6 @@ def amassOrcs (g : Game) (controller : PlayerId) (n : Nat)
 def amassZombies (g : Game) (controller : PlayerId) (n : Nat)
     (cause : Option EventCause := none) : Game :=
   g.amass controller .zombie n (cause := cause)
-
-/-- Finish the until-EOT lose-indestructible and exile-if-dies effects of
-`dealDamageLoseIndestructibleExileTo` once `markDamageOn` finishes (CR 615.6). -/
-def finishDealDamageLoseIndestructibleExile (g : Game) (targetId : ObjectId)
-    (targetName : String) (_n : Nat) (cause : EventCause) : Game :=
-  let name := (g.findObject? targetId).map g.name |>.getD targetName
-  let effId? := cause.oneShotEffectId?
-  let dealt : Nat :=
-    g.events.foldl (fun acc e =>
-      if effId?.isSome && e.cause?.bind EventCause.oneShotEffectId? == effId? then
-        match e.change with
-        | .rules (.damage (.dealt pkts)) =>
-          pkts.foldl (fun s p =>
-            match p.recipient with
-            | .permanent eo => if eo.id == some targetId then s + p.amount else s
-            | _ => s) acc
-        | _ => acc
-      else acc) 0
-  let g := g.createEffects #[.loseIndestructibleUntilEot targetId, .exileIfDiesUntilEot targetId]
-    (cause := some cause)
-  if dealt > 0 then
-    g.logMsg
-      s!"{name} is dealt {dealt} damage, loses indestructible until end of turn, and will be exiled if it would die this turn"
-  else
-    g.logMsg
-      s!"{name} loses indestructible until end of turn and will be exiled if it would die this turn"
-
-/-- Damage plus until-EOT lose-indestructible and exile-if-dies (e.g. Smite).
-Spells apply those three steps in order. This sets the same flags at once. -/
-def dealDamageLoseIndestructibleExileTo (g : Game) (o : GameObject) (n : Nat)
-    (source : EventObject) : Game :=
-  if g.sbaPaused then
-    g.chainPendingReplacement
-      (.finishPostStep (.dealDamageLoseIndestructibleExileTo o.id n source))
-  else
-    let (g, cause) := g.allocDelayedCause source.controller source.id
-    let srcObj := g.damageSourceObjFromSnapshot? (some source)
-    let oName := g.name o
-    let g :=
-      if n == 0 then
-        g.markDamageOn o 0 "" (source := some source) (sourceObj := srcObj) (cause := some cause)
-      else
-        let startIdx := g.events.size
-        g.withBatch (some cause) fun g =>
-          let g := g.markDamageOn o (Int.ofNat n) ""
-            (source := some source) (sourceObj := srcObj) (cause := some cause)
-          if g.sbaPaused then
-            g.chainPendingReplacement
-              (.finishPostStep (.applyAggregatedLifelink startIdx (some cause)))
-          else
-            g.applyAggregatedLifelinkSince startIdx (cause := some cause)
-    if g.sbaPaused then
-      g.chainPendingReplacement (.finishDealDamageLoseIndestructibleExile o.id oName n cause)
-    else
-      g.finishDealDamageLoseIndestructibleExile o.id oName n cause
 
 /-- Until-end-of-turn “can't be blocked” (CR 509.1b / 611.2a). -/
 def grantCantBeBlockedThisTurn (g : Game) (o : GameObject) : Game :=

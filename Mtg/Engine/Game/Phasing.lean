@@ -1,4 +1,4 @@
-import Mtg.Engine.Game.Designations
+import Mtg.Engine.Game.Core
 
 /-!
 # Attachments in play and phasing (CR 702.26)

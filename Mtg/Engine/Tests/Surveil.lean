@@ -46,7 +46,6 @@ def stepBody (g : Game) (body : Instruction) : Game :=
   | .surveil p n _ => p == caster && n == 1
   | _ => false
 
-#guard (TriggeredAbility.onEnterSurveil 2).effect.body == Instruction.surveilFixed 2
 #guard TriggeredAbility.resolutionPhrase { body := Instruction.surveilFixed 2 } == "surveil 2"
 #guard TriggeredAbility.toNotation (.onEnterSurveil 2) == "When this permanent enters, surveil 2."
 

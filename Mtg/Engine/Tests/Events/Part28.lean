@@ -730,8 +730,7 @@ section Phase62Item2EventAlignment
     .finishPostStep (.putArtifactOntoBattlefield p0 ⟨1⟩ none),
     .finishPostStep (.enteredBattlefieldSilent ⟨1⟩ false),
     .finishPostStep (.returnedBattlefieldEndStep ⟨1⟩ false),
-    .finishPostStep (.returnedToBattlefield ⟨1⟩ false),
-    .finishPostStep (.putOntoBattlefieldHasteAtFour p0 ⟨1⟩ 4 false)
+    .finishPostStep (.returnedToBattlefield ⟨1⟩ false)
   ]
   let gPhase0 := addPermanent g0 bear p0 p0
   let phaseBearId := (gPhase0.permanentsOf p0).find? (·.name == bear.name) |>.get!.id

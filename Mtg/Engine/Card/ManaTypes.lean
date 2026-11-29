@@ -304,9 +304,6 @@ deriving DecidableEq, Repr, Inhabited, BEq
 
 namespace ManaSpend
 
-/-- Default non-spell, non-ability mana payment (e.g. ward, attack tax, resolution pay). -/
-def nonSpell : ManaSpend := {}
-
 /-- Mana payment context for casting a spell (CR 106.6). -/
 def forSpell (types : Array CardType := #[]) (supertypes : Array Supertype := #[])
     (subtypes : Array CardSubtype := #[]) (fromHand : Bool := false)
@@ -392,17 +389,9 @@ deriving DecidableEq, Repr, Inhabited, BEq
 
 namespace ManaSpendRestriction
 
-/-- Spend only to cast spells of `subtype` (CR 106.6). -/
-def subtypeSpell (subtype : CardSubtype) : ManaSpendRestriction :=
-  .onlyForSpells (.hasSubtype subtype)
-
 /-- Spend only to cast spells of `subtype` or activate abilities of `subtype` sources (CR 106.6). -/
 def subtypeSpellOrSource (subtype : CardSubtype) : ManaSpendRestriction :=
   .onlyForSpellsOrAbilities (.hasSubtype subtype) (.sourceMatches (.hasSubtype subtype))
-
-/-- Spend only to cast `<subtype>`, Equipment, and Saga spells (CR 106.6). -/
-def subtypeEquipmentSagaSpell (subtype : CardSubtype) : ManaSpendRestriction :=
-  .onlyForSpells (.or (.hasSubtype subtype) (.or (.hasSubtype .equipment) (.hasSubtype .saga)))
 
 /-- Spend only on Elf spells and abilities (CR 106.6). -/
 def elf : ManaSpendRestriction := subtypeSpellOrSource .elf
@@ -428,34 +417,6 @@ def creatureSource : ManaSpendRestriction :=
 /-- Cannot be spent to cast spells from your hand (CR 106.6). -/
 def notSpellsFromHand : ManaSpendRestriction :=
   .notFromZone .hand
-
-/-- Spend only to cast planeswalker spells (CR 106.6). -/
-def planeswalkerSpell : ManaSpendRestriction :=
-  .onlyForSpells (.hasType .planeswalker)
-
-/-- Spend only to cast noncreature spells (CR 106.6). -/
-def noncreatureSpell : ManaSpendRestriction :=
-  .onlyForSpells (.not (.hasType .creature))
-
-/-- Spend only to cast a legendary spell, which then can't be countered (CR 106.6 / 106.12). -/
-def legendarySpell : ManaSpendRestriction :=
-  .onlyForSpells (.hasSupertype .legendary) #[.cantBeCountered]
-
-/-- Spend only to cast Dwarf, Equipment, and Saga spells (CR 106.6). -/
-def dwarfEquipmentSagaSpell : ManaSpendRestriction :=
-  subtypeEquipmentSagaSpell .dwarf
-
-/-- Spend only to cast Equipment spells or activate equip abilities (CR 106.6). -/
-def equipmentOrEquip : ManaSpendRestriction :=
-  .onlyForSpellsOrAbilities (.hasSubtype .equipment) .equip
-
-/-- Spend only to cast artifact spells (CR 106.6). -/
-def artifactSpell : ManaSpendRestriction :=
-  .onlyForSpells (.hasType .artifact)
-
-/-- Spend only to cast Dragon spells (CR 106.6). -/
-def dragonSpell : ManaSpendRestriction :=
-  subtypeSpell .dragon
 
 /-- Spell riders carried by this spending restriction (CR 106.6 / 106.12). -/
 def riders : ManaSpendRestriction → Array SpellRiderSpec

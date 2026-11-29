@@ -600,7 +600,7 @@ def hunterExiledInsteadLeaves : Game :=
   let g := addPermanent afterDraw fiendHunter ⟨0⟩ ⟨0⟩
   let g := addPermanent g grizzlyBears ⟨1⟩ ⟨1⟩
   let hunter := namedPermanent g "Fiend Hunter"
-  let g := g.exileForLeaveTrigger (some hunter.id) (namedPermanent g "Grizzly Bears")
+  let g := g.exileSearchedLinked ⟨0⟩ (namedPermanent g "Grizzly Bears").id (some hunter.id)
   let hunter := namedPermanent g "Fiend Hunter"
   let g := g.createEffect (.exileIfDiesUntilEot hunter.id)
   (g.move (namedPermanent g "Fiend Hunter").id (.graveyard ⟨0⟩) none).1

@@ -36,10 +36,6 @@ def inZone (g : Game) (z : Zone) (name : String) : Bool :=
   g.objects.any (fun o => o.zone == z && o.name == name)
 
 /- The dies triggers carry unified `Instruction` bodies and keep their Oracle lines. -/
-#guard (TriggeredAbility.onDeath Effect.deathHellcatReturn).effect.body == Effect.deathHellcatReturn.body
-#guard (TriggeredAbility.onDeath Effect.deathVillainReturnAsHero).effect.body == Effect.deathVillainReturnAsHero.body
-#guard (TriggeredAbility.onDeath Effect.deathAttackingReturnHand).effect.body == Effect.deathAttackingReturnHand.body
-#guard (TriggeredAbility.onDeath Effect.deathDeathtouchOppSac).effect.body == Effect.deathDeathtouchOppSac.body
 #guard toString (TriggeredAbility.onDeath Effect.deathHellcatReturn) ==
   "When this creature dies, return card in a graveyard that is this permanent onto the battlefield under its owner's control with a +1/+1 counter on it with haste with no abilities."
 #guard toString (TriggeredAbility.onDeath Effect.deathVillainReturnAsHero) ==

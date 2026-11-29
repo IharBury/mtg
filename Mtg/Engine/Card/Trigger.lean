@@ -22,113 +22,11 @@ def dividedAmong (maxTargets : Nat) : String :=
 
 /-! ### Reusable CR 603.4 / 603.2 `Condition` constructors -/
 
-/-- `"you control a creature with power ≥ n"` (Ferocious = 4). -/
-def condControlCreaturePowerAtLeast (n : Int) : Condition :=
-  .exists (.inZones .battlefield (.all #[
-    .hasType .creature, .controlledBy .you, .stat .power .ge (.const n)]))
-
-/-- `"you gained n or more life this turn"`. -/
-def condGainedLifeAtLeast (n : Nat) : Condition :=
-  .cmp .ge (.playerMetric .lifeGainedThisTurn .you) (.const n)
-
-/-- `"you've drawn n or more cards this turn"`. -/
-def condDrawnAtLeast (n : Nat) : Condition :=
-  .cmp .ge (.playerMetric .cardsDrawnThisTurn .you) (.const n)
-
-/-- `"you didn't cast a spell this turn"`. -/
-def condCastNoSpellThisTurn : Condition :=
-  .cmp .eq (.playerMetric .spellsCastThisTurn .you) (.const 0)
-
-/-- `"two or more creatures died this turn"` (`n = 2`) or `"three or more ..."` (`n = 3`). -/
-def condCreaturesDiedThisTurn (n : Nat) : Condition :=
-  .turnHistory (.eventOccurredThisTurn .any (.permanentDied (.hasType .creature) n))
-
-/-- `"an opponent was dealt noncombat damage last turn"`. -/
-def condOpponentDealtNoncombatDamageLastTurn : Condition :=
-  .turnHistory (.eventOccurredLastTurn .opponent (.dealtDamage false true))
-
-/-- `"you've activated a loyalty ability this turn"`. -/
-def condActivatedLoyaltyThisTurn : Condition :=
-  .turnHistory (.eventOccurredThisTurn .you .activatedLoyalty)
-
-/-- `"it isn't a token"` (the source object). -/
-def condSourceNotToken : Condition :=
-  Condition.thisMatches (.isToken false)
-
-/-- `"you cast it"` (the source object). -/
-def condSourceWasCast : Condition :=
-  Condition.thisMatches .wasCast
-
-/-- `"this permanent has counters on it"`. -/
-def condSourceHasCounters : Condition :=
-  Condition.thisMatches (.counterCount none .ge (.const 1))
-
-/-- `"it had counters on it"` (the triggering subject). -/
-def condTriggerSubjectHadCounters : Condition :=
-  Condition.triggerSubjectMatches (.counterCount none .ge (.const 1))
-
 /-- CR 702.176a: `"this permanent's impending cost was paid and it has a time counter on it"`. -/
 def condImpendingPaidWithTimeCounter : Condition :=
   .all #[
     .castPred (.impendingPaid .this),
     .cmp .ge (.counterCount (some .time) .this) (.const 1)]
-
-/-- `"its power is greater than this creature's power or its toughness is greater than this creature's toughness"`. -/
-def condTriggerSubjectGreaterPT : Condition :=
-  .all #[
-    .exists .triggerSubject,
-    .any #[
-      .cmp .gt (.objectStat .power .triggerSubject) (.objectStat .power .this),
-      .cmp .gt (.objectStat .toughness .triggerSubject) (.objectStat .toughness .this)]]
-
-/-- `"you control five or more other Forests"`. -/
-def condFiveOtherForests : Condition :=
-  .cmp .ge
-    (.aggregate .count .one (.inZones .battlefield (.all #[
-      .otherThan .triggerSubject, .hasSubtype (.literal .forest), .controlledBy .you])))
-    (.const 5)
-
-/-- `"you control six or more lands"`. -/
-def condControlLandsAtLeast (n : Nat) : Condition :=
-  .cmp .ge
-    (.aggregate .count .one (.inZones .battlefield (.all #[
-      .hasType .land, .controlledBy .you])))
-    (.const n)
-
-/-- `"this creature isn't prepared"`. -/
-def condSourceNotPrepared : Condition :=
-  Condition.thisMatches (.not (.hasDesignation .prepared))
-
-/-- `"you don't control a planeswalker"`. -/
-def condControlNoPlaneswalker : Condition :=
-  .not (.exists (.inZones .battlefield (.all #[.hasType .planeswalker, .controlledBy .you])))
-
-/-- `"this creature is equipped"` (supports CR 608.2h LKI when source departed). -/
-def condSourceIsEquipped : Condition :=
-  Condition.thisMatches (.hasAttachment { zones := .battlefield, pred := .hasSubtype (.literal .equipment) })
-
-/-- `"an artifact entered the battlefield under your control this turn"`. -/
-def condArtifactEnteredThisTurn : Condition :=
-  .turnHistory (.eventOccurredThisTurn .you (.permanentEntered (.hasType .artifact)))
-
-/-- `"you control another Hero"`. -/
-def condControlAnotherSubtype (sub : CardSubtype) : Condition :=
-  .exists (.inZones .battlefield (.all #[
-    .otherThan .this, .hasSubtype (.literal sub), .controlledBy .you]))
-
-/-- `"you have fewer than n cards in hand"`. -/
-def condHandSizeLessThan (n : Nat) : Condition :=
-  .cmp .lt (.playerMetric .handSize .you) (.const n)
-
-/-- `"you attacked with a {sub} or a {sub} entered under your control this turn"`. -/
-def condAttackedOrEnteredSubtype (sub : CardSubtype) : Condition :=
-  .any #[
-    .turnHistory (.eventOccurredThisTurn .you (.attackedWith (.hasSubtype (.literal sub)) 1)),
-    .turnHistory (.eventOccurredThisTurn .you (.permanentEntered (.hasSubtype (.literal sub))))]
-
-/-- `"you're the monarch"`. -/
-def condYouAreMonarch : Condition :=
-  .playerPred .you .isMonarch
 
 /-- `"this permanent is harnessed"` (CR 702.186 `∞`). -/
 def condSourceHarnessed : Condition :=

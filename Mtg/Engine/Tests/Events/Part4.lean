@@ -795,7 +795,8 @@ def opp22 : PlayerId := ⟨1⟩
     let g := emptyLibrary miniAfterDraw opp22
     let g := insertObject (insertObject g bolt22 opp22 (.library opp22)) land22 opp22 (.library opp22)
     let g := mkPausedGyMove g
-    g.grimaExileUntilInstantOrSorcery me opp22 false
+    let (g, c) := g.allocDelayedCause (some me)
+    g.exileUntilInstantOrSorceryLoop opp22 me false (cause := some c)
   let grimaPaused :=
     match gGrima0.pending with
     | .chooseReplacement p cs => p == me && cs.size == 2 && (gGrima0.player opp22).library.size == 2
@@ -938,7 +939,7 @@ def opp22 : PlayerId := ⟨1⟩
 #guard
   -- 4a. Sequential `putCountersDeferredLog` chains across `Pending.chooseReplacement` so the second
   --     counter-put reads `before` AFTER the first counter-put resolves (logging 4 and 4, never 8!):
-  let idAddCtr22 : ReplacementId := { kind := .addCountersPut, object := some ⟨941⟩ }
+  let idAddCtr22 : ReplacementId := { kind := .extraCounterOnPermanents, object := some ⟨941⟩ }
   let idMulCtr22 : ReplacementId := { kind := .multiplyCountersPut, object := some ⟨942⟩ }
   let gSeq0 : Game :=
     let g := addPermanent miniAfterDraw hero me me
@@ -1366,7 +1367,7 @@ def opp23 : PlayerId := ⟨1⟩
   let gSeqTgt0 : Game :=
     let g := addPermanent (addPermanent miniAfterDraw bear me me) hero me me
     let bId := (g.battlefield.filter (·.name == bear.name))[0]!.id
-    let rAdd : ReplacementId := { kind := .addCountersPut, object := some ⟨981⟩ }
+    let rAdd : ReplacementId := { kind := .extraCounterOnPermanents, object := some ⟨981⟩ }
     let rMul : ReplacementId := { kind := .multiplyCountersPut, object := some ⟨982⟩ }
     let g := g.createEffect (.replacement {
       id := rAdd, source := none, controller := some me, affectedPlayer := me
@@ -1376,7 +1377,7 @@ def opp23 : PlayerId := ⟨1⟩
       kind := .modifyCountersPut (some bId) (some .plusOnePlusOne) (add := 0) (mult := 2) }) (cause := some testCause)
   let t0Id := (gSeqTgt0.battlefield.filter (·.name == bear.name))[0]!.id
   let t1Id := (gSeqTgt0.battlefield.filter (·.name == hero.name))[0]!.id
-  let rAdd23 : ReplacementId := { kind := .addCountersPut, object := some ⟨981⟩ }
+  let rAdd23 : ReplacementId := { kind := .extraCounterOnPermanents, object := some ⟨981⟩ }
   let gSeqPaused : Game :=
     gSeqTgt0.withBatch (some testCause) fun g =>
       g.applyEffect me {
@@ -1407,8 +1408,8 @@ def opp23 : PlayerId := ⟨1⟩
   let oppBearId23 := (gPrev0.battlefield.filter (·.name == bear.name))[0]!.id
   let prePermLog := gPrev0.log.size
   let gSmitePrev : Game :=
-    gPrev0.dealDamageLoseIndestructibleExileTo (gPrev0.object! oppBearId23) 2
-      (gPrev0.snapshot (gPrev0.object! oppBearId23))
+    gPrev0.applyEffect me (Effect.dealDamageLoseIndestructibleExile 2) #[.permanent oppBearId23]
+      (sourceId := some oppBearId23)
   let preOppLog := gPrev0.log.size
   let gOppDmgPrev : Game :=
     gPrev0.applyEffect me { body := Instruction.dealDamageFixed (.players .opponents) 2 } #[]
@@ -1792,7 +1793,7 @@ def opp23 : PlayerId := ⟨1⟩
       id := { kind := .entersWithExtraCounters }, source := none, controller := some me, affectedPlayer := me
       kind := .entersWithExtraCounters none .plusOnePlusOne 1 }) (cause := some testCause)
     let g := g.createEffect (.replacement {
-      id := { kind := .addCountersPut }, source := none, controller := some me, affectedPlayer := me
+      id := { kind := .extraCounterOnPermanents }, source := none, controller := some me, affectedPlayer := me
       kind := .modifyCountersPut none (some .plusOnePlusOne) (add := 1) (mult := 1) }) (cause := some testCause)
     (g.putOntoBattlefield cid me (cause := some testCause)).1
   let unifCounters := (gUnif0.battlefield.filter (·.name == "Phase23 Counter Bear"))[0]!.status.plusOnePlusOne
@@ -1985,7 +1986,7 @@ def withGyExile24i1 (g : Game) (twice : Bool) : Game :=
       (cause := some testCause)
   else g
 
-def rAdd24i1 : ReplacementId := { kind := .addCountersPut, object := some ⟨1985⟩ }
+def rAdd24i1 : ReplacementId := { kind := .extraCounterOnPermanents, object := some ⟨1985⟩ }
 def rMul24i1 : ReplacementId := { kind := .multiplyCountersPut, object := some ⟨1986⟩ }
 
 /-- With `twice`, two competing counter-put replacements on `oid` (add 1, double) that
@@ -2302,11 +2303,12 @@ def resolveChoice24i1 (g : Game) : Game :=
   let gPl0 : Game := addPermanent miniAfterDraw bear me me
   let plId := (gPl0.battlefield.filter (·.name == bear.name))[0]!.id
   let gPlZero0 : Game := withCounterReps24i1 gPl0 plId .influence false
-  let gPlZero1 : Game := gPlZero0.applyPalantir plId (some opp24i1)
+  let palantirTrig : TriggeredAbility := TriggeredAbility.onYourEndStepPalantir
+  let gPlZero1 : Game := gPlZero0.applyTriggeredAbility me palantirTrig (some plId) #[.player opp24i1]
   let gPlPause0 : Game := withCounterReps24i1 gPl0 plId .influence true
-  let gPlPause1 : Game := gPlPause0.applyPalantir plId (some opp24i1)
+  let gPlPause1 : Game := gPlPause0.applyTriggeredAbility me palantirTrig (some plId) #[.player opp24i1]
   let gPlPause2 : Game := resolveChoice24i1 gPlPause1
-  let gPlNorm1 : Game := gPl0.applyPalantir plId (some opp24i1)
+  let gPlNorm1 : Game := gPl0.applyTriggeredAbility me palantirTrig (some plId) #[.player opp24i1]
   let isScry (g : Game) : Bool := match g.pending with | .scry p 2 => p == me | _ => false
   let palantirOk : Bool :=
     (gPlZero1.object! plId).status.influence == 0 &&
@@ -3274,8 +3276,10 @@ def startThreePlayer24i3 : Game :=
       toughOppDef opp24i3 opp24i3
   let llSrc2 := (gDc0.battlefield.filter (·.name == lifelinkerDef.name))[0]!
   let gDcDone :=
-    gDc0.dealDamageToEachCreatureMatching 2 (fun o => o.controller == some opp24i3)
-      (source := some (gDc0.snapshotDamageSource llSrc2)) (cause := some cLife)
+    gDc0.applyEffect me
+      { body := Instruction.dealDamageFixed
+          (.objects (.inZones .battlefield (.all #[.hasType .creature, .controlledBy .opponent]))) 2 }
+      #[] (sourceId := some llSrc2.id)
   let creaturesLifelinkOk :=
     (gDcDone.player me).life == (gDc0.player me).life + 4 &&
     countLifeGainEvents gDc0 gDcDone == 1 &&

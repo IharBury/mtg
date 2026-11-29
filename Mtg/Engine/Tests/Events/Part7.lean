@@ -3057,7 +3057,7 @@ section Phase38Item3EventAlignment
         source := some flAnchorId, controller := some p0, affectedPlayer := p0
         kind := .entersWithExtraCounters none .plusOnePlusOne 1 }) (cause := some testCause)).createEffect
       (.replacement {
-        id := { kind := .addCountersPut, object := some flAnchorId, counterKind := some .plusOnePlusOne }
+        id := { kind := .extraCounterOnPermanents, object := some flAnchorId, counterKind := some .plusOnePlusOne }
         source := some flAnchorId, controller := some p0, affectedPlayer := p0
         kind := .entersWithExtraCounters none .plusOnePlusOne 2 }) (cause := some testCause)
   let (gFin1, finAbObj) := gFin0.putStackAbility (gFin0.object! flAnchorId) p0 (abilityEffect := some (Effect.gainLife 1))
@@ -3154,7 +3154,7 @@ section Phase38Item4EventAlignment
   let pwBaubleIds := (gPw0.permanentsOf p0).filter (·.name == baubleDef.name) |>.map (·.id)
   let pwLeyA := (gPw0.permanentsOf p0).find? (·.name == leyADef.name) |>.get!.id
   let pwLeyB := (gPw0.permanentsOf p0).find? (·.name == leyBDef.name) |>.get!.id
-  let cAddId : ReplacementId := { kind := .addCountersPut, object := some pwLeyA }
+  let cAddId : ReplacementId := { kind := .extraCounterOnPermanents, object := some pwLeyA }
   let cMulId : ReplacementId := { kind := .multiplyCountersPut, object := some pwLeyB }
   let gPwRepl :=
     ((gPw0.recordPutCounters pwId .loyalty 3 (some p0) (cause := some testCause)).createEffect

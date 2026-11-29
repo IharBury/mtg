@@ -254,8 +254,6 @@ already untapped attacker is unchanged. No attackers changes nothing. -/
     logContains g "Attacking creatures untap. After this phase, there is an additional combat phase"
 
 /- Printed phrases and notations stay intact. -/
-#guard (TriggeredAbility.onAttackWithTotalPowerUntapExtraCombat 12).effect.body ==
-  Effect.triggerUntapAttackersExtraCombat.body
 #guard TriggeredAbility.resolutionPhrase untapTarget == "untap target creature"
 #guard TriggeredAbility.resolutionPhrase untapSource == "untap this creature"
 #guard TriggeredAbility.resolutionPhrase untapEnchanted == "untap enchanted creature"

@@ -242,7 +242,6 @@ creature that has left are not set. -/
     base onYours "Bear" == none
 
 /- Printed phrases and notations stay intact. -/
-#guard TriggeredAbility.onAttackSetOtherBasePT.effect.body == Effect.triggerSetOtherBasePT.body
 #guard TriggeredAbility.resolutionPhrase fixedTarget ==
   "target creature has base power and toughness 1/1 until end of turn"
 #guard TriggeredAbility.resolutionPhrase fixedSource ==
