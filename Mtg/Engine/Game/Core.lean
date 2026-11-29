@@ -14660,10 +14660,85 @@ def chainTask (g : Game) (frame : TaskFrame) : Game :=
   if base < g.tasks.size then g.change (.insertTask base frame)
   else g.change (.pushTask frame)
 
-/-- Chain an atomic `WorkStep` onto `g.tasks`. Structurally prohibited from
-inventing priority grants or mutating ambient priority. -/
+/-- Chain a `WorkStep` onto `g.tasks`. -/
 def chainWork (g : Game) (step : WorkStep) : Game :=
   g.chainTask (.work step)
+
+/-- Track how a protected prefix depth `stop` in `preTasks` shifts across all
+task-stack mutations recorded in `events[fromIdx..]` (`.pushProposalScope`,
+`.clearProposalScope`, `.pushTask`, `.popTask`, `.insertTask`, `.setTasks`),
+keeping every frame that originally sat below `stop` protected across
+insertions or deletions below it. -/
+def adjustStopDepth (preTasks : Array TaskFrame) (events : Array GameEvent)
+    (fromIdx : Nat) (stop : Nat) (shiftAtZeroDriver : Bool := false) : Nat := Id.run do
+  if (!shiftAtZeroDriver && stop == 0) || fromIdx >= events.size then
+    return min stop preTasks.size
+  let sameSlot (a b : TaskFrame) : Bool :=
+    a == b ||
+    match a, b with
+    | .sbaFixpoint _, .sbaFixpoint _ => true
+    | .driver (.concedeTail _), .driver (.concedeTail _) => true
+    | _, _ => false
+  let mut curTasks := preTasks
+  let mut curStop := min stop preTasks.size
+  for i in [fromIdx : events.size] do
+    match events[i]!.change with
+    | .engine (.pushProposalScope caster onComplete) =>
+      curTasks := curTasks.push (.proposalScope i caster onComplete)
+    | .engine .clearProposalScope =>
+      let mut idx? : Option Nat := none
+      let mut j := curTasks.size
+      while j > 0 do
+        j := j - 1
+        if curTasks[j]!.isProposalScope then
+          idx? := some j
+          break
+      if let some idx := idx? then
+        curTasks := curTasks.eraseIdx! idx
+        if idx < curStop then curStop := curStop - 1
+    | .engine (.pushTask frame) =>
+      curTasks := curTasks.push frame
+    | .engine .popTask =>
+      curTasks := curTasks.pop
+      curStop := min curStop curTasks.size
+    | .engine (.insertTask idx frame) =>
+      let pos := min idx curTasks.size
+      curTasks := curTasks.extract 0 pos ++ #[frame] ++ curTasks.extract pos curTasks.size
+      if pos < curStop || (shiftAtZeroDriver && curStop == 0 && pos == 0 && frame.isDriver) then
+        curStop := curStop + 1
+    | .engine (.setTasks frames) =>
+      if frames.size == curTasks.size then
+        curTasks := frames
+      else if frames.isEmpty then
+        curTasks := #[]
+        curStop := 0
+      else if frames.size + 1 == curTasks.size then
+        let mut diff := frames.size
+        for k in [0 : frames.size] do
+          if curTasks[k]! != frames[k]! then
+            diff := k
+            break
+        if diff < curStop then curStop := curStop - 1
+        curTasks := frames
+      else if frames.size < curTasks.size && curTasks.extract 0 frames.size == frames then
+        curTasks := frames
+        curStop := min curStop frames.size
+      else
+        let mut matched := 0
+        let mut fi := 0
+        for k in [0 : curStop] do
+          let orig := curTasks[k]!
+          let mut scan := fi
+          while scan < frames.size do
+            if sameSlot orig frames[scan]! then
+              fi := scan + 1
+              matched := matched + 1
+              break
+            scan := scan + 1
+        curTasks := frames
+        curStop := min matched frames.size
+    | _ => pure ()
+  return curStop
 
 /-- Insert a bottom-most `ControlDriver` at index `0` of `g.tasks`, shifting any
 active `taskInsertBase` right by 1 so work chained in the current scope still
@@ -14702,11 +14777,16 @@ def ensureFinishResolutionDriver (g : Game) : Game :=
     | none => g'
 
 /-- Run `f` with a fresh synchronous task-chaining scope anchored at `g.tasks.size`,
-restoring any outer `taskInsertBase` on return (always `none` at rest). -/
+restoring any outer `taskInsertBase` adjusted for task-stack shifts on return
+(always `none` at rest). -/
 def withFreshTaskScope {α : Type} (g : Game) (f : Game → Game × α) : Game × α :=
   let prev := g.taskInsertBase
+  let preTasks := g.tasks
+  let preEvIdx := g.events.size
   let (g1, res) := f { g with taskInsertBase := some g.tasks.size }
-  ({ g1 with taskInsertBase := prev.map (min · g1.tasks.size) }, res)
+  let restoredPrev := prev.map fun b =>
+    Game.adjustStopDepth preTasks g1.events preEvIdx b (shiftAtZeroDriver := true)
+  ({ g1 with taskInsertBase := restoredPrev }, res)
 
 /-- Run `f` inside an active synchronous task-chaining scope, initializing
 `taskInsertBase := some g.tasks.size` only if none is active yet. -/
@@ -15012,6 +15092,18 @@ opaque reconcilePostReplayDeparturesFwd (g : Game) (suppressInteractive : Bool :
 /-- Forward reference to `Trampoline.runUntilIdleOrPrompt` (resolved at link time via `@[export]`). -/
 @[extern "mtg_game_run_until_idle_or_prompt"]
 opaque runUntilIdleOrPromptFwd (g : Game) (stopDepth : Nat := 0) : Game := g
+
+/-- Ensure a bottom-most priority owner for `p`; if `g.tasks` was empty before
+ensuring the owner and no prompt is open, drain the newly inserted priority
+driver immediately without popping pre-existing frames from an enclosing stack. -/
+def ensureControlOwnerAndDrainIfIdle (g : Game) (p : PlayerId) : Game :=
+  if g.over then g
+  else
+    let wasEmpty := g.tasks.isEmpty
+    let g := g.ensureControlOwner p
+    if wasEmpty && g.pending == .none && g.afterRandom == .none && !g.sbaPaused then
+      g.runUntilIdleOrPromptFwd 0
+    else g
 
 def isProposalReplayPaused (g : Game) : Bool :=
   match g.pending with
@@ -16007,13 +16099,16 @@ def replayKeptStreamCore (g : Game) (st : CheckpointReplayState)
             let (g1, l', e', m') := stepEvent fullIdx0 fromAct0 (g0, l0, e0, m0) ev0
             (g1, (l', e', m')))
           (suppressInteractive := true)).2
+      let preTasks := gAcc.tasks
+      let preEvIdx := gAcc.events.size
       let batchBase := gAcc.tasks.size
       gAcc := runBatch gAcc (fun g0 => (stepEvent fullIdx0 fromAct0 (g0, l0, e0, m0) ev0).1)
       mutLiveMap := l1
       mutEffMap := e1
       materializedIds := m1
       if !(suppressInteractive || gAcc.over || gAcc.suppressInteractiveReplay) then
-        gAcc := gAcc.runUntilIdleOrPromptFwd batchBase
+        let stop := Game.adjustStopDepth preTasks gAcc.events preEvIdx batchBase
+        gAcc := gAcc.runUntilIdleOrPromptFwd stop
       idx := idx + 1
     | .rules _ _ _ (some bid) =>
       let mut grp : Array (Nat × Bool × CheckpointReplayEvent) := #[(fullIdx0, fromAct0, ev0)]
@@ -16053,6 +16148,8 @@ def replayKeptStreamCore (g : Game) (st : CheckpointReplayState)
               grpSnap.foldl (fun st (fi, fa, e) => stepEvent fi fa st e) (g0, l0, e0, m0)
             (g1, (l', e', m')))
           (suppressInteractive := true)).2
+      let preTasks := gAcc.tasks
+      let preEvIdx := gAcc.events.size
       let batchBase := gAcc.tasks.size
       gAcc := runBatch gAcc (fun g0 =>
         (grpSnap.foldl (fun st (fi, fa, e) => stepEvent fi fa st e) (g0, l0, e0, m0)).1)
@@ -16060,7 +16157,8 @@ def replayKeptStreamCore (g : Game) (st : CheckpointReplayState)
       mutEffMap := e1
       materializedIds := m1
       if !(suppressInteractive || gAcc.over || gAcc.suppressInteractiveReplay) then
-        gAcc := gAcc.runUntilIdleOrPromptFwd batchBase
+        let stop := Game.adjustStopDepth preTasks gAcc.events preEvIdx batchBase
+        gAcc := gAcc.runUntilIdleOrPromptFwd stop
   if isProposalReplayPaused gAcc &&
       (idx < fullKeptStream.size || gAcc.players.any (·.leftTheGame)) then
     gAcc := gAcc.chainWork
@@ -16523,8 +16621,12 @@ def reverseToProposalCheckpointCore? (g : Game)
       if nowSuppressed then
         gAcc := gAcc.flushQueuedLinkedExileFwd (suppressInteractive := true)
       else
+        let preTasks := gAcc.tasks
+        let preEvIdx := gAcc.events.size
         let base := gAcc.tasks.size
-        gAcc := (flushLinked gAcc).runUntilIdleOrPromptFwd base
+        gAcc := flushLinked gAcc
+        let stop := Game.adjustStopDepth preTasks gAcc.events preEvIdx base
+        gAcc := gAcc.runUntilIdleOrPromptFwd stop
     if gAcc.over then
       return (gAcc, ())
     let ckptDeparted := gAcc.playersDepartedSinceCheckpoint ckpt ckptDeparted
@@ -16539,8 +16641,12 @@ def reverseToProposalCheckpointCore? (g : Game)
         gAcc := gAcc.chainWork (.restorePending ckptPending none ckptDeparted)
       return (gAcc, ())
     if !nowSuppressed && !gAcc.over then
+      let preTasks := gAcc.tasks
+      let preEvIdx := gAcc.events.size
       let base := gAcc.tasks.size
-      gAcc := gAcc.runPostCastCleanupFwd.runUntilIdleOrPromptFwd base
+      gAcc := gAcc.runPostCastCleanupFwd
+      let stop := Game.adjustStopDepth preTasks gAcc.events preEvIdx base
+      gAcc := gAcc.runUntilIdleOrPromptFwd stop
     if gAcc.over then
       return (gAcc, ())
     let ckptDeparted := gAcc.playersDepartedSinceCheckpoint ckpt ckptDeparted

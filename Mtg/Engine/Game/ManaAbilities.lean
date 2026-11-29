@@ -1509,6 +1509,8 @@ def activateManaAbility (g : Game) (p : PlayerId) (id : ObjectId) (idx : Nat)
     else pure none
   if !g.canPayLife p d.payLife then
     throw s!"{pl.name} cannot pay {d.payLife} life"
+  let preTasks := g.tasks
+  let preEvIdx := g.events.size
   let base := g.tasks.size
   let prevPending := g.pending
   let isMountain := o.isOnBattlefield && g.hasSubtype o .mountain && d.tap && !mana.isEmpty
@@ -1610,9 +1612,10 @@ def activateManaAbility (g : Game) (p : PlayerId) (id : ObjectId) (idx : Nat)
       throw s!"{oname}'s ability has a cost that can't be paid"
     return gAfter
   let g1 ← runBody { g with taskInsertBase := some g.tasks.size }
-  g := { g1 with taskInsertBase := prevTaskBase.map (min · g1.tasks.size) }
+  g := { g1 with taskInsertBase := prevTaskBase.map (fun b => Game.adjustStopDepth preTasks g1.events preEvIdx b (shiftAtZeroDriver := true)) }
+  let stop := Game.adjustStopDepth preTasks g.events preEvIdx base
   if !g.over && g.pending == .none && g.afterRandom == .none && !g.sbaPaused then
-    return g.runUntilIdleOrPromptFwd base
+    return g.runUntilIdleOrPromptFwd stop
   else
     return g
 

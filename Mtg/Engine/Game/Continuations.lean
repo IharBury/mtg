@@ -1202,9 +1202,12 @@ def stepWorkStep (g : Game) (step : WorkStep) : Game :=
     if g.over || g.suppressInteractiveReplay then g
     else
       let g := if g.continuations.isEmpty then g.change (.pushContinuationFrame {}) else g
+      let preTasks := g.tasks
+      let preEvIdx := g.events.size
       let base := g.tasks.size
       let g := (g.change (.postCastCleanup (some cleanup))).runPostCastCleanup
-      let g := g.runUntilIdleOrPromptFwd base
+      let stop := Game.adjustStopDepth preTasks g.events preEvIdx base
+      let g := g.runUntilIdleOrPromptFwd stop
       if g.pending == .none && g.afterRandom == .none then g.popEmptyTopContinuationFrames else g
   | .continueCheckpointReplay st =>
     let quiet := st.suppressInteractive || g.over || g.suppressInteractiveReplay

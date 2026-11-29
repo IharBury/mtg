@@ -1494,12 +1494,7 @@ def finishPostCast (g : Game) (p : PlayerId)
           (g.change (.pendingFreeCopies none)).beginResolutionChoice q (.castCopiesFree alive budget castsLeft)
     | none => g
   if !grantPriority || g.over then g
-  else
-    let base := g.tasks.size
-    let g := g.ensureControlOwner p
-    if g.pending == .none && g.afterRandom == .none && !g.sbaPaused then
-      g.runUntilIdleOrPromptFwd base
-    else g
+  else g.ensureControlOwnerAndDrainIfIdle p
 
 def becomeCast (g : Game) (p : PlayerId) (spell : GameObject)
     (grantPriority : Bool := true) : Game :=
@@ -1648,9 +1643,7 @@ def finishPostLoyaltyActivated (g : Game) (p : PlayerId) (sourceName : String)
       let clearCkpt := if g.hasProposalScope then #[EngineChange.clearProposalScope] else #[]
       let g := g.changes (clearProp ++ clearCkpt)
       if !g.over && g.pending == .none && g.afterRandom == .none then
-        let base := g.tasks.size
-        let g := g.ensureControlOwner p
-        g.runUntilIdleOrPromptFwd base
+        g.ensureControlOwnerAndDrainIfIdle p
       else g
   else
     let chosenX :=
@@ -1686,13 +1679,7 @@ def finishPostLoyaltyActivated (g : Game) (p : PlayerId) (sourceName : String)
     let g := g.record (GameEvent.abilityActivated g.turnNumber abilityObjId source p
       (.nonMana loyaltyDelta isEquip isPowerUp isBoast abilityIdx isExhaust))
     let g := g.logMsg s!"{(g.player p).name} activates {sourceName}"
-    if g.over then g
-    else
-      let base := g.tasks.size
-      let g := g.ensureControlOwner p
-      if g.pending == .none && g.afterRandom == .none && !g.sbaPaused then
-        g.runUntilIdleOrPromptFwd base
-      else g
+    g.ensureControlOwnerAndDrainIfIdle p
 
 /-- Finish turning a face-down permanent face up once all morph/megamorph/disguise
 costs have been paid, deferring `GameEvent.turnedFaceUp`, clearing proposal state,
@@ -1713,10 +1700,7 @@ def completeTurnFaceUp (g : Game) (caster : PlayerId) (spellId : ObjectId) : Gam
       let changes := clearPending ++ clearProp ++ clearCkpt
       let g := if changes.isEmpty then g else g.changes changes
       if g.over || g.pending != .none || g.afterRandom != .none then g
-      else
-        let base := g.tasks.size
-        let g := g.ensureControlOwner caster
-        g.runUntilIdleOrPromptFwd base
+      else g.ensureControlOwnerAndDrainIfIdle caster
   else if let .chooseReplacement .. := g.pending then
     g.chainWork (.finishTurnFaceUp caster spellId)
   else
@@ -1732,10 +1716,7 @@ def completeTurnFaceUp (g : Game) (caster : PlayerId) (spellId : ObjectId) : Gam
           if g.hasProposalScope then #[.clearProposalScope] else #[]
         let g := g.changes (clearPending ++ #[.proposedSpell none, .consecutivePasses 0] ++ clearCkpt)
         if g.over || g.pending != .none || g.afterRandom != .none then g
-        else
-          let base := g.tasks.size
-          let g := g.ensureControlOwner caster
-          g.runUntilIdleOrPromptFwd base
+        else g.ensureControlOwnerAndDrainIfIdle caster
     | some o =>
       let clearPending : Array EngineChange :=
         if isProposalPromptFor caster g.pending then #[.pending .none] else #[]
@@ -1751,13 +1732,7 @@ def completeTurnFaceUp (g : Game) (caster : PlayerId) (spellId : ObjectId) : Gam
       let g :=
         (reconcileControlAfterTransition pre g (cause := some (.specialAction .turnFaceUp caster)))
           |>.flushQueuedLinkedExile
-      if g.over then g
-      else
-        let base := g.tasks.size
-        let g := g.ensureControlOwner caster
-        if g.pending == .none && g.afterRandom == .none && !g.sbaPaused then
-          g.runUntilIdleOrPromptFwd base
-        else g
+      g.ensureControlOwnerAndDrainIfIdle caster
 
 def becomeActivated (g : Game) (p : PlayerId) (sourceName : String)
     (sourceId : Option ObjectId := none) (activation : Option ActivatedAbility := none)
@@ -1801,9 +1776,7 @@ def becomeActivated (g : Game) (p : PlayerId) (sourceName : String)
         let clearCkpt := if g.hasProposalScope then #[EngineChange.clearProposalScope] else #[]
         let g := g.changes (clearProp ++ clearCkpt)
         if !g.over && g.pending == .none && g.afterRandom == .none then
-          let base := g.tasks.size
-          let g := g.ensureControlOwner p
-          g.runUntilIdleOrPromptFwd base
+          g.ensureControlOwnerAndDrainIfIdle p
         else g
     else
       (g.withFreshTaskScope fun g =>

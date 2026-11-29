@@ -1665,10 +1665,12 @@ inductive ControlDriver where
   | concedeTail (state : ConcedeTailState)
 deriving Inhabited, BEq
 
-/-- Atomic rules action, batch close, or loop continuation stored inside
-`TaskFrame.work` when an operation pauses on `Pending.chooseReplacement` or
-`Pending.chooseLegend` (CR 616.1 / 704.5j). Structurally prohibited from
-inventing priority grants or owning top-level control flow. -/
+/-- Atomic rules action, batch close, or loop/completion continuation stored
+inside `TaskFrame.work` when an operation pauses on `Pending.chooseReplacement`
+or `Pending.chooseLegend` (CR 616.1 / 704.5j). Keeps top-level control-flow
+drivers out of `WorkStep` (completion steps that finish a cast, activation,
+mana ability, or post-leave prompt delegate priority ownership to
+`ensureControlOwner`). -/
 inductive WorkStep where
   | dealDamageToPlayer (p : PlayerId) (n : Nat)
       (source : Option EventObject) (unpreventable : Bool)

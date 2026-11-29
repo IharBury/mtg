@@ -1452,4 +1452,73 @@ section Phase62Item4EventAlignment
 
 end Phase62Item4EventAlignment
 
+/-! ### Phase 5 Review Regression: `stopDepth` tracking across bottom-driver insertions & prefix edits -/
+section Phase5StopDepthRegression
+
+#guard
+  let p0 : PlayerId := ⟨0⟩
+  let g0 := miniAfterDraw
+  let fA : TaskFrame := .work (.logMessage "outer-A")
+  let fB : TaskFrame := .work (.logMessage "outer-B")
+  let gAB := g0.changes #[.pushTask fA, .pushTask fB]
+
+  -- 1. `finishPostCast`, `finishPostLoyaltyActivated`, and `completeTurnFaceUp` with
+  --    pre-existing `[A, B]` (no control owner) insert `.driver (.receivePriority p0)`
+  --    at index 0 without popping `B`!
+  let gPostCast := gAB.finishPostCast p0 (grantPriority := true)
+  let gPostLoy := gAB.finishPostLoyaltyActivated p0 "TestSrc"
+  let gFaceDown0 := insertObject gAB bear p0 (.hand p0)
+  let fdHandId := (gFaceDown0.player p0).hand.back!
+  let (gFaceDown1, fdId) :=
+    gFaceDown0.move fdHandId .battlefield (some p0) (faceDown? := some true) (cause := some testCause)
+  let gFaceUp := gFaceDown1.completeTurnFaceUp p0 fdId
+  let expectedAB := #[.driver (.receivePriority p0), fA, fB]
+  let postCastNoPopOk :=
+    gPostCast.tasks == expectedAB &&
+    !gPostCast.log.contains "outer-B" &&
+    !gPostCast.log.contains "outer-A" &&
+    gPostLoy.tasks == expectedAB &&
+    !gPostLoy.log.contains "outer-B" &&
+    gFaceUp.tasks == expectedAB &&
+    !gFaceUp.log.contains "outer-B"
+
+  -- 2. Nested `runUntilIdleOrPrompt` (`stopDepth = 2`) where a popped frame above `stopDepth`
+  --    calls `ensureControlOwner` (`.insertTask 0 (.driver (.receivePriority p0))`):
+  --    `stop` must shift `2 -> 3` so `B` (now at index 2) is NOT popped!
+  let gMidInsert0 := gAB.pushTask (.work (.finishBecomeCast p0 ⟨99999⟩ true))
+  let gMidInsert := gMidInsert0.runUntilIdleOrPrompt 2
+  let midInsertNoPopOk :=
+    gMidInsert.tasks == expectedAB &&
+    !gMidInsert.log.contains "outer-B" &&
+    !gMidInsert.log.contains "outer-A"
+
+  -- 3. `runTurnStep` on `[A, .proposalScope .., B]` where `.beginStep .upkeep` clears
+  --    the proposal scope below `base` without popping `B` or `A`:
+  let gTurn0 := ((g0.pushTask fA).pushProposalScope p0 (.spell false)).pushTask fB
+  let gTurn1 := gTurn0.runTurnStep (.beginStep .upkeep)
+  let turnStopOk :=
+    gTurn1.tasks == #[fA, fB] &&
+    !gTurn1.log.contains "outer-B" &&
+    !gTurn1.log.contains "outer-A"
+
+  -- 4. Direct `Game.adjustStopDepth` shift semantics across `.insertTask`,
+  --    `.clearProposalScope`, and `.setTasks`:
+  let gShiftIns := gAB.change (.insertTask 0 (.driver .finishResolution))
+  let gShiftAt := gAB.change (.insertTask 2 (.work (.logMessage "above-stop")))
+  let gShiftScope0 := (gAB.pushProposalScope p0 (.spell false)).pushTask (.work (.logMessage "top"))
+  let gShiftScope1 := gShiftScope0.change .clearProposalScope
+  let adjustDirectOk :=
+    Game.adjustStopDepth gAB.tasks gShiftIns.events gAB.events.size 2 == 3 &&
+    Game.adjustStopDepth gAB.tasks gShiftAt.events gAB.events.size 2 == 2 &&
+    Game.adjustStopDepth gShiftScope0.tasks gShiftScope1.events gShiftScope0.events.size 3 == 2 &&
+    Game.adjustStopDepth gShiftScope0.tasks gShiftScope1.events gShiftScope0.events.size 2 == 2
+
+  mustHold "p5_postCastNoPop" postCastNoPopOk &&
+  mustHold "p5_midInsertNoPop" midInsertNoPopOk &&
+  mustHold "p5_turnStop" turnStopOk &&
+  mustHold "p5_adjustDirect" adjustDirectOk &&
+  mustHold "p5.replay" (replayOk #[gPostCast, gPostLoy, gFaceUp, gMidInsert, gTurn1])
+
+end Phase5StopDepthRegression
+
 end Mtg.Engine.EventTests

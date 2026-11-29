@@ -563,9 +563,7 @@ def dealAssignedCombatDamage (g : Game) (startIdx : Nat := 0)
         g.record (GameEvent.extraStepAdded g.turnNumber .combatDamage .afterCurrent
           (cause := .gameRule .stepAdvance))
       else g
-    let base := g.tasks.size
-    let g := g.ensureControlOwner g.activePlayer
-    g.runUntilIdleOrPromptFwd base
+    g.ensureControlOwnerAndDrainIfIdle g.activePlayer
   else g
 
 /-- Record a legal assignment batch and append it for later dealing. -/
@@ -610,9 +608,7 @@ def beginCombatDamageAssignment (g : Game) : Game :=
   let g := g.changes #[.pending .none, .pendingBlockerAssignments #[]]
   if (g.creaturesAssigningCombatDamage true).isEmpty &&
       (g.creaturesAssigningCombatDamage false).isEmpty then
-    let base := g.tasks.size
-    let g := g.ensureControlOwner g.activePlayer
-    g.runUntilIdleOrPromptFwd base
+    g.ensureControlOwnerAndDrainIfIdle g.activePlayer
   else if g.needsCombatDamageChoice true then
     g.change (.pending (.assignCombatDamage g.activePlayer true))
       |>.logMsg s!"{(g.player g.activePlayer).name} assigns combat damage (CR 510.1c)"

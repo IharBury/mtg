@@ -38,8 +38,9 @@ partial def runUntilIdleOrPrompt (g : Game) (stopDepth : Nat := 0) : Game :=
   let prevBase := g.taskInsertBase
   let g := Id.run do
     let mut g := { g with taskInsertBase := none }
-    let mut stop := stopDepth
-    let mut fuel : Nat := 10000
+    let mut stop := min stopDepth g.tasks.size
+    let mut fuel : Nat := 100000
+    let mut finished := false
     while fuel > 0 do
       fuel := fuel - 1
       if g.over then
@@ -47,10 +48,16 @@ partial def runUntilIdleOrPrompt (g : Game) (stopDepth : Nat := 0) : Game :=
         | some (.work (.continueCheckpointReplay st)) =>
           if g.tasks.size > stop && g.pending == .none && g.afterRandom == .none then
             g := g.change .popTask
+            let preStepTasks := g.tasks
+            let preStepEvIdx := g.events.size
             let (g1, _) := g.withFreshTaskScope fun g =>
               (g.stepWorkStep (.continueCheckpointReplay st), ())
             g := g1
-          else break
+            if stop > 0 then
+              stop := Game.adjustStopDepth preStepTasks g.events preStepEvIdx stop
+          else
+            finished := true
+            break
         | _ =>
           if !g.suppressInteractiveReplay &&
               g.proposedSpell.any (fun prop =>
@@ -60,22 +67,27 @@ partial def runUntilIdleOrPrompt (g : Game) (stopDepth : Nat := 0) : Game :=
           if stop == 0 && !g.suppressInteractiveReplay &&
               (!g.continuations.isEmpty || !g.tasks.isEmpty) then
             g := g.completeActiveResolutions
+          finished := true
           break
       if g.pending != .none || g.afterRandom != .none || g.tasks.size ≤ stop then
+        finished := true
         break
       match g.tasks.back? with
-      | none => break
-      | some (.proposalScope ..) => break
+      | none =>
+        finished := true
+        break
+      | some (.proposalScope ..) =>
+        finished := true
+        break
       | some frame =>
         let gBefore := g
         g := g.popEmptyTopContinuationFrames.change .popTask
-        let preScopesBelow :=
-          if stop > 0 then (g.tasks.extract 0 stop |>.filter TaskFrame.isProposalScope).size else 0
+        let preStepTasks := g.tasks
+        let preStepEvIdx := g.events.size
         let (g1, _) := g.withFreshTaskScope fun g => (g.stepTaskFrame frame, ())
         g := g1
-        if preScopesBelow > 0 then
-          let postScopesBelow := (g.tasks.extract 0 stop |>.filter TaskFrame.isProposalScope).size
-          stop := stop - (preScopesBelow - postScopesBelow)
+        if stop > 0 then
+          stop := Game.adjustStopDepth preStepTasks g.events preStepEvIdx stop
         let newlyDeparted :=
           g.players.foldl (fun acc pl =>
             if pl.leftTheGame && !(gBefore.player pl.id).leftTheGame && !acc.contains pl.id then
@@ -83,6 +95,27 @@ partial def runUntilIdleOrPrompt (g : Game) (stopDepth : Nat := 0) : Game :=
             else acc) #[]
         if !newlyDeparted.isEmpty then
           g := g.appendDepartedManyToTasks newlyDeparted
+    if !finished then
+      let stillRunnable : Bool :=
+        if g.over then
+          match g.tasks.back? with
+          | some (.work (.continueCheckpointReplay _)) =>
+            g.tasks.size > stop && g.pending == .none && g.afterRandom == .none
+          | _ => false
+        else
+          g.pending == .none && g.afterRandom == .none && g.tasks.size > stop &&
+            !(g.tasks.back?.any TaskFrame.isProposalScope)
+      if stillRunnable then
+        panic! s!"Trampoline.runUntilIdleOrPrompt: exhausted step budget with {g.tasks.size} task(s) remaining (stopDepth={stop})"
+      else if g.over then
+        if !g.suppressInteractiveReplay &&
+            g.proposedSpell.any (fun prop =>
+              !g.stillInGame prop.caster || (g.findObject? prop.spellId).isNone) then
+          g := (if g.pending == .none then g else g.change (.pending .none)).reverseProposedSpell
+            (resumeContinuation := true) (alwaysGrantPriority := true)
+        if stop == 0 && !g.suppressInteractiveReplay &&
+            (!g.continuations.isEmpty || !g.tasks.isEmpty) then
+          g := g.completeActiveResolutions
     return g
   let g := { g with taskInsertBase := prevBase.map (min · g.tasks.size) }
   if stopDepth != 0 || g.suppressInteractiveReplay then g
