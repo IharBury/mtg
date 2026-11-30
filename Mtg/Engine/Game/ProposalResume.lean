@@ -701,7 +701,7 @@ def beginResolutionCastTargets (g : Game) (p : PlayerId) (prop : ProposedSpell) 
     let tcs := g.evalLayer3 spell
     if !(effectiveSpellModes face).any (fun e =>
         let m := if tcs.isEmpty then e else TextChange.applyEffect tcs e
-        g.spellModeIsChoosable p m (some prop.spellId)) &&
+        g.modeIsChoosable p m (some prop.spellId)) &&
         !isReturnUpToTwoGyModal face && !face.allowsZeroTargets then
       g.reverseProposedSpell (resumeContinuation := true)
     else

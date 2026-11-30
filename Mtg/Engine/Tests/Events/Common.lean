@@ -34,8 +34,13 @@ def holds (g : Game) (cond : Condition) : Game × Bool :=
 def quiet (g : Game) : Game :=
   { g with
     events := #[]
+    stateIndex := g.stateIndex.clearEventCaches
     objects := g.objects.map fun o =>
-      { o with status := { o.status with phasedOutEventIdx := none } } }
+      { o with
+        entryEventIdx := none
+        attachedEventIdx := none
+        counterEventIdx := #[]
+        status := { o.status with phasedOutEventIdx := none } } }
 
 /-- Active control-changing effects on `id`. -/
 def controlEffectsOn (g : Game) (id : ObjectId) : Array (EffectId × ContinuousEffect) :=
@@ -104,17 +109,14 @@ def eventMatchesViaCore (g : Game) (ev : GameEvent) (listener : PlayerId)
         | none =>
           { id := sid, printed := watcherDef, owner := listener, zone := .battlefield,
             controller := some listener }
-      let objs :=
-        if g.objects.any (·.id == sid) then g.objects.map fun (o : GameObject) => if o.id == sid then obj else o
-        else g.objects.push obj
-      ({ g with objects := objs }, sid)
+      (g.putObject obj, sid)
     | none =>
       let sid : ObjectId := ⟨g.nextObjectId + 1000⟩
       let obj : GameObject := {
         id := sid, printed := watcherDef, owner := listener, zone := .battlefield,
         controller := some listener
       }
-      ({ g with objects := g.objects.push obj }, sid)
+      (g.putObject obj, sid)
   let pre : GameSnapshot := gW
   (Game.matchTriggers pre gW #[ev]).any fun wt => wt.source.id == some sid && wt.pattern == pat
 

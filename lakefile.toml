@@ -86,21 +86,91 @@ globs = [
 name = "Mtg.Engine.Catalog"
 globs = ["Mtg.Engine.Catalog"]
 
-# The rules engine is one plugin, so `#guard` runs compiled game code.
-# Catalog card bodies stay out of this library.
-# Override the package `-O1` to `-O0` here: `Mtg.Engine.Game` emits tens of
-# megabytes of generated C (`Core.c`, `Event.c`, `Decisions.c`, `ResolutionChoices.c`)
-# on the serial critical path, so `-O0` cuts C compilation ~10x (~4 min saved on
-# CI) while keeping `Mtg.Engine.Card` (`parseOracleCard`) at `-O1`.
+# Hot core runtime types, event log, state index, CR 613 Layers 1–7d, and pure
+# `EvalExpr` evaluation. Dropping unused runtime `Repr` instances and splitting
+# `Core.lean` keeps C compilation fast under `-O1 -mllvm -regalloc=fast` so
+# `#guard` suites and gameplay replays execute hot layer/query paths natively.
+[[lean_lib]]
+name = "Mtg.Engine.GameCore"
+precompileModules = true
+roots = [
+  "Mtg.Engine.Game.Status",
+  "Mtg.Engine.Game.Object",
+  "Mtg.Engine.Game.Stack",
+  "Mtg.Engine.Game.Pending",
+  "Mtg.Engine.Game.Player",
+  "Mtg.Engine.Game.Event",
+  "Mtg.Engine.Game.State",
+  "Mtg.Engine.Game.Layers.Base",
+  "Mtg.Engine.Game.Layers.EvalExpr",
+  "Mtg.Engine.Game.Layers.Full",
+  "Mtg.Engine.Game.EvalExpr",
+]
+
+# Remaining rules engine modules compiled as a precompiled plugin at `-O0` to
+# avoid Clang optimization overhead on large control-flow dispatchers
+# (`Interpreter.c`, `Decisions.c`, `ResolutionChoices.c`) while hot layer and
+# expression paths stay at `-O1` in `Mtg.Engine.GameCore`.
 [[lean_lib]]
 name = "Mtg.Engine.Game"
 precompileModules = true
 moreLeancArgs = ["-O0"]
-globs = [
-  "Mtg.Engine.Game.*",
+roots = [
   "Mtg.Engine.Deck",
   "Mtg.Engine.Rng",
   "Mtg.Engine.Rules",
+  "Mtg.Engine.Game",
+  "Mtg.Engine.Game.Actions",
+  "Mtg.Engine.Game.Activation",
+  "Mtg.Engine.Game.ActivationCosts",
+  "Mtg.Engine.Game.Allocation",
+  "Mtg.Engine.Game.Attachments",
+  "Mtg.Engine.Game.CastExtras",
+  "Mtg.Engine.Game.CastSpell",
+  "Mtg.Engine.Game.Casting",
+  "Mtg.Engine.Game.Choices",
+  "Mtg.Engine.Game.Combat",
+  "Mtg.Engine.Game.CombatAssignment",
+  "Mtg.Engine.Game.Concede",
+  "Mtg.Engine.Game.Continuations",
+  "Mtg.Engine.Game.Core",
+  "Mtg.Engine.Game.Costs",
+  "Mtg.Engine.Game.Damage",
+  "Mtg.Engine.Game.Decisions",
+  "Mtg.Engine.Game.Designations",
+  "Mtg.Engine.Game.Entering",
+  "Mtg.Engine.Game.EtbReplacements",
+  "Mtg.Engine.Game.Expiry",
+  "Mtg.Engine.Game.Interpreter",
+  "Mtg.Engine.Game.LandsAndMana",
+  "Mtg.Engine.Game.Leaving",
+  "Mtg.Engine.Game.Library",
+  "Mtg.Engine.Game.LibrarySearch",
+  "Mtg.Engine.Game.ManaAbilities",
+  "Mtg.Engine.Game.ModeledTriggers",
+  "Mtg.Engine.Game.Movement",
+  "Mtg.Engine.Game.Mulligans",
+  "Mtg.Engine.Game.Phasing",
+  "Mtg.Engine.Game.PriorityActions",
+  "Mtg.Engine.Game.ProposalResume",
+  "Mtg.Engine.Game.ProposalReversal",
+  "Mtg.Engine.Game.Pumps",
+  "Mtg.Engine.Game.ResolutionChoices",
+  "Mtg.Engine.Game.ResolutionEffects",
+  "Mtg.Engine.Game.ResolutionHelpers",
+  "Mtg.Engine.Game.SacrificeDiscard",
+  "Mtg.Engine.Game.SpellResolution",
+  "Mtg.Engine.Game.SpellTargets",
+  "Mtg.Engine.Game.Start",
+  "Mtg.Engine.Game.StateBasedActions",
+  "Mtg.Engine.Game.Targeting",
+  "Mtg.Engine.Game.Timing",
+  "Mtg.Engine.Game.Tokens",
+  "Mtg.Engine.Game.Trampoline",
+  "Mtg.Engine.Game.TriggerMatch",
+  "Mtg.Engine.Game.TriggeredAbilities",
+  "Mtg.Engine.Game.Triggers",
+  "Mtg.Engine.Game.Turns",
 ]
 
 # Opening hands and other reused test games. One plugin, so `#guard` reads the

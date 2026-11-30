@@ -490,5 +490,78 @@ def applyReplaceDrawRevealUntil (g : Game) (p : PlayerId) (wantLand : Bool)
     | none =>
       g.putRestOnBottomRandom p revealed (cause := cause)
 
+/-- Run any deferred mid-resolution post-cast cleanup (`PostCastCleanup`) once
+a cast-during-resolution spell finishes casting (`becomeCast`) or reverses
+(`reverseProposedSpellCore?`). -/
+def runPostCastCleanup (g : Game) : Game :=
+  match g.postCastCleanup with
+  | none => g
+  | some cleanup =>
+    let g := g.change (.postCastCleanup none)
+    match cleanup with
+    | .cascadeBottom caster cardId others =>
+      if !g.stillInGame caster then g
+      else
+        let cause := g.lastMoveCauseOf? cardId
+        let landed := g.followMoved cardId
+        let cast := (g.findObject? landed).any (·.zone == .stack)
+        let bottomed := if cast then others else others.push cardId
+        let msg :=
+          if cast then
+            s!"{(g.player caster).name} puts the other exiled cards on the bottom of their library in a random order"
+          else
+            s!"{(g.player caster).name} puts the exiled cards on the bottom of their library in a random order"
+        g.requestOrderInto bottomed (.library caster) msg (cause := cause)
+    | .grimaBottom victim cardId others =>
+      if !g.stillInGame victim then g
+      else
+        let cause := g.lastMoveCauseOf? cardId
+        let landed := g.followMoved cardId
+        let cast := (g.findObject? landed).any (·.zone == .stack)
+        let uncast :=
+          if cast then #[]
+          else if (g.findObject? cardId).any (·.zone == .exile) then #[cardId]
+          else if (g.findObject? landed).any (·.zone == .exile) then #[landed]
+          else #[]
+        let pile := (others ++ uncast).filter (fun id => (g.findObject? id).any (·.zone == .exile))
+        let msg :=
+          s!"{(g.player victim).name} puts the exiled cards that weren't cast on the bottom of their library in a random order"
+        g.requestOrderInto pile (.library victim) msg (cause := cause)
+    | .copyCeaseToExist copyId =>
+      let landed := g.followMoved copyId
+      let onStack :=
+        (g.findObject? landed).any (·.zone == .stack) ||
+          (g.findObject? copyId).any (·.zone == .stack)
+      if onStack then g
+      else
+        let copyCause := some (EventCause.stateBased .copyOutsideStackOrBf)
+        match g.findObject? copyId with
+        | some o =>
+          if o.isCopy then
+            let objName := g.name o
+            (g.ceaseToExist o.id (cause := copyCause)).logMsg s!"The copy of {objName} ceases to exist"
+          else g
+        | none =>
+          match g.findObject? landed with
+          | some o =>
+            if o.isCopy then
+              let objName := g.name o
+              (g.ceaseToExist o.id (cause := copyCause)).logMsg s!"The copy of {objName} ceases to exist"
+            else g
+          | none => g
+    | .lookedBottom caster cardId allLooked =>
+      if !g.stillInGame caster then g
+      else
+        let landed := g.followMoved cardId
+        let cast := (g.findObject? landed).any (·.zone == .stack)
+        let unchosen :=
+          (if cast then allLooked.filter (· != cardId) else allLooked).filter (fun id =>
+            (g.findObject? id).any (·.zone == .library caster))
+        if unchosen.isEmpty then g
+        else
+          let msg :=
+            s!"{(g.player caster).name} puts the rest on the bottom of their library in a random order"
+          g.requestOrderInto unchosen (.library caster) msg
+
 end Game
 end Mtg.Engine

@@ -58,7 +58,7 @@ private def mustParse (raw : String) : CardDef :=
 private def mustApply (g : Game) (p : PlayerId) (a : Action) : Game :=
   match g.apply p a with
   | .ok g' => g'
-  | .error e => panic! s!"apply failed ({reprStr a}): {e}"
+  | .error e => panic! s!"apply failed: {e}"
 
 private def replayOk (gs : Array Game) : Bool :=
   gs.all fun g => Game.replayEvents g.events == g

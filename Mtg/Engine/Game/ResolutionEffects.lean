@@ -136,7 +136,7 @@ def mayCastFromLookedError (g : Game) (p : PlayerId) (ids : Array ObjectId)
       else if isModalSpellFace bc &&
           !(effectiveSpellModes bc).any (fun e =>
             let m := if tcs.isEmpty then e else TextChange.applyEffect tcs e
-            g.spellModeIsChoosable p m (some o.id)) &&
+            g.modeIsChoosable p m (some o.id)) &&
           !isReturnUpToTwoGyModal bc && !bc.allowsZeroTargets then
         some s!"{g.name o} has no legal target and can't be cast"
       else if !g.isAura o && !isModalSpellFace bc && bc.requiresTarget &&
@@ -613,8 +613,8 @@ def commitEnteringAttackItems (g : Game)
             else
               let initialBatches : Array ProposedTokenBatch := chosen.filterMap fun (item, atkTgt) =>
                 match item with
-                | .token ctrl kind tapped _ _ =>
-                  (g.resolveTokenPrinted? kind (controller := ctrl)).map fun printed => {
+                | .token ctrl printed tapped _ =>
+                  some {
                     controller := ctrl
                     printed
                     count := 1
@@ -631,12 +631,7 @@ def commitEnteringAttackItems (g : Game)
                   (.commitEnteringAttackItems chosen cause false)
               | none =>
                 let g := g.consumeReplacementOrder applied
-                let expanded := batches.foldl (fun acc b =>
-                  Id.run do
-                    let mut acc := acc
-                    for _ in [0:b.count] do
-                      acc := acc.push { b with count := 1 }
-                    return acc) #[]
+                let expanded := expandTokenBatches batches
                 let startEventIdx := g.events.size
                 let g :=
                   g.withBatch cause fun g =>

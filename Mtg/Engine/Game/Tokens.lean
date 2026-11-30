@@ -125,11 +125,11 @@ def createOneToken (g : Game) (controller : PlayerId) (printed : CardDef)
             isToken := true
             otherFace := copyCard.otherFace.map (fun f => { f with isToken := true }) }
           let objCopy := { obj with printed := copyTok }
-          { g with
-            objects := g.objects.push objCopy
-            activeEffects := g.activeEffects.push (⟨g.nextEffectId⟩, .copy newId copyTok (untilEot := true))
-            nextEffectId := g.nextEffectId + 1 }
-        | none => { g with objects := g.objects.push obj }
+          let g' := g.putObject objCopy
+          { g' with
+            activeEffects := g'.activeEffects.push (⟨g'.nextEffectId⟩, .copy newId copyTok (untilEot := true))
+            nextEffectId := g'.nextEffectId + 1 }
+        | none => g.putObject obj
       let probeObj := (gProbe.findObject? newId).getD obj
       let finalCtrl := obj.controller.getD controller
       let effectiveAttackTarget : Option AttackTarget :=
@@ -213,6 +213,242 @@ def createOneToken (g : Game) (controller : PlayerId) (printed : CardDef)
       (g, retObj)
     if !hadOpenBatch then (g.flushQueuedLinkedExileFwd, tok) else (g, tok)
 
+/-- A 0/0 black Army creature token of the given subtype (amass). -/
+def armyToken (subtype : CardSubtype) : CardDef := {
+  name := s!"{subtype} Army"
+  types := #[.creature]
+  subtypes := #[subtype.englishName, "Army"]
+  power := some (.fixed 0)
+  toughness := some (.fixed 0)
+  colorIndicator := some (ColorSet.singleton .black)
+  isToken := true
+}
+
+/-- A 0/0 black Goblin Army creature token (amass Goblins). -/
+def goblinArmyToken : CardDef := armyToken .goblin
+
+/-- A 0/0 black Orc Army creature token (amass Orcs). -/
+def orcArmyToken : CardDef := armyToken .orc
+
+/-- A 0/0 black Zombie Army creature token (amass Zombies). -/
+def zombieArmyToken : CardDef := armyToken .zombie
+
+/-- A Food token (CR 111.10b). -/
+def foodToken : CardDef := {
+  name := "Food"
+  types := #[.artifact]
+  subtypes := #["Food"]
+  activatedAbilities := #[{
+    cost := CostSpec.ofItems #[.mana (ManaCost.ofGeneric 2), .tapSelf, .sacrifice (.exact 1) .self]
+    effect := Effect.gainLife 3
+  }]
+  isToken := true
+}
+
+def wolfToken : CardDef :=
+  creatureToken "Wolf" #[.wolf] 2 2 (some .green)
+
+def dwarfToken : CardDef :=
+  creatureToken "Dwarf" #[.dwarf] 2 2 (some .red)
+
+def bearToken : CardDef :=
+  creatureToken "Bear" #[.bear] 2 2 (some .green)
+
+def elfToken : CardDef :=
+  creatureToken "Elf" #[.elf] 1 1 (some .green)
+
+/-- A 6/6 red Dragon creature token with flying. -/
+def dragonToken : CardDef :=
+  creatureToken "Dragon" #[.dragon] 6 6 (some .red) #[Keyword.flying]
+
+/-- A Clue artifact token (CR 111.10f). -/
+def clueToken : CardDef := {
+  name := "Clue"
+  types := #[.artifact]
+  subtypes := #["Clue"]
+  activatedAbilities := #[{
+    cost := CostSpec.ofItems #[.mana (ManaCost.ofGeneric 2), .sacrifice (.exact 1) .self]
+    effect := Effect.abilityDraw 1
+  }]
+  isToken := true
+}
+
+/-- A 1/1 white Soldier creature token. -/
+def soldier11whiteToken : CardDef :=
+  creatureToken "Soldier" #[.soldier] 1 1 (some .white)
+
+/-- A predefined Vibranium artifact token (MSH). Indestructible; `{T}: Add {C}`
+that cannot be spent to cast a nonartifact spell. -/
+def vibraniumToken : CardDef := {
+  name := "Vibranium"
+  types := #[.artifact]
+  subtypes := #["Vibranium"]
+  keywords := #[Keyword.indestructible]
+  activatedAbilities := #[ActivatedAbility.manaSimple .colorless (some .cantNonartifact)]
+  isToken := true
+}
+
+/-- A red and green Heartwood artifact token. `{T}: Add {R} or {G}`. -/
+def heartwoodToken : CardDef := {
+  name := "Heartwood"
+  types := #[.artifact]
+  subtypes := #["Heartwood"]
+  colorIndicator := some ((ColorSet.singleton .red).insert .green)
+  activatedAbilities := #[ActivatedAbility.manaAbility
+    (.oneOf (.explicit #[.colored .red, .colored .green]) (.const 1))]
+  isToken := true
+}
+
+/-- A blue Jace planeswalker token with loyalty 0, `[-1]: Surveil 1`, and
+`[-3]: Draw a card` (Reality Fracture). -/
+def jacePlaneswalkerToken : CardDef := {
+  name := "Jace"
+  types := #[.planeswalker]
+  subtypes := #["Jace"]
+  colorIndicator := some (ColorSet.singleton .blue)
+  loyalty := some 0
+  isToken := true
+  activatedAbilities := #[
+    { cost := CostSpec.ofLoyalty (.minus 1)
+      effect := { body := .player (.surveil .you (.const 1)) } },
+    { cost := CostSpec.ofLoyalty (.minus 3)
+      effect := { body := Instruction.drawFixed 1 .you } }]
+}
+
+/-- A 1/1 colorless Sculpture Treasure artifact creature token. -/
+def sculptureToken : CardDef :=
+  { creatureToken "Sculpture" #[.sculpture, .treasure] 1 1 none
+      (types := #[.artifact, .creature]) with
+    activatedAbilities := #[ActivatedAbility.manaTapSacrificeAnyColor] }
+
+/-- A 2/2 white Cat Soldier creature token named Ajani's Pridemate. -/
+def pridemateToken : CardDef :=
+  { creatureToken "Ajani's Pridemate" #[.cat, .soldier] 2 2 (some .white) with
+    triggeredAbilities := #[TriggeredAbility.onGainLifePlusOne] }
+
+/-- Realize a CR 111.10a–x predefined token into its printed `CardDef`. -/
+def predefinedTokenPrinted : PredefinedToken → CardDef
+  | .treasure => treasureToken
+  | .food => foodToken
+  | .clue => clueToken
+  | .incubator => {
+      name := "Incubator"
+      types := #[.artifact]
+      subtypes := #["Incubator"]
+      isToken := true
+      otherFace := some {
+        name := "Phyrexian Token"
+        types := #[.artifact, .creature]
+        subtypes := #["Phyrexian"]
+        power := some (.fixed 0)
+        toughness := some (.fixed 0)
+        isToken := true }
+      activatedAbilities := #[
+        { effect := { body := .permanent (.transform .this) }
+          cost := CostSpec.ofGeneric 2 } ] }
+  | .map => {
+      name := "Map"
+      types := #[.artifact]
+      subtypes := #["Map"]
+      isToken := true
+      activatedAbilities := #[
+        { effect := {
+            targets := .creatureYouControl
+            body := .player (.explore (.target 0))
+          }
+          cost := CostSpec.ofItems #[.mana (ManaCost.ofGeneric 1), .tapSelf, .sacrifice (.exact 1) .self]
+          timing := .sorcery } ] }
+  | .junk => {
+      name := "Junk"
+      types := #[.artifact]
+      subtypes := #["Junk"]
+      isToken := true
+      activatedAbilities := #[
+        { effect := {
+            body := .moveZone (.topOfLibrary .you (.const 1)) .exile .exile {
+              grantPlayPerm? := some { duration := .untilEndOfTurn, landsAllowed := true }
+            }
+          }
+          cost := CostSpec.ofItems #[.tapSelf, .sacrifice (.exact 1) .self]
+          timing := .sorcery } ] }
+  | .lander => {
+      name := "Lander"
+      types := #[.artifact]
+      subtypes := #["Lander"]
+      isToken := true
+      activatedAbilities := #[
+        { effect := Effect.searchBasicLandTapped
+          cost := CostSpec.ofItems #[.mana (ManaCost.ofGeneric 2), .tapSelf, .sacrifice (.exact 1) .self] } ] }
+  | .mutagen => {
+      name := "Mutagen"
+      types := #[.artifact]
+      subtypes := #["Mutagen"]
+      isToken := true
+      activatedAbilities := #[
+        { effect := {
+            targets := .creature
+            body := Instruction.putCounters (.target 0) .plusOnePlusOne (.const 1)
+          }
+          cost := CostSpec.ofItems #[.mana (ManaCost.ofGeneric 1), .tapSelf, .sacrifice (.exact 1) .self]
+          timing := .sorcery } ] }
+  | .vibranium => vibraniumToken
+  | .heartwood => heartwoodToken
+
+/-- Apply a unified `GrantedAbility` onto a custom token's printed `CardDef` (CR 111.3). -/
+def applyGrantedAbility (c : CardDef) (ab : GrantedAbility) : CardDef :=
+  match ab with
+  | .keyword kw => { c with keywords := KeywordAbility.add c.keywords kw }
+  | .static s => { c with staticAbilities := c.staticAbilities.push s }
+  | .activated a => { c with activatedAbilities := c.activatedAbilities.push a }
+  | .triggered t => { c with triggeredAbilities := c.triggeredAbilities.push t }
+
+/-- Shared `CardDef` builder for `CustomTokenSpec` given already-evaluated power
+and toughness (CR 111.3 / 111.4 / 111.11), preserving all granted `s.abilities`. -/
+def buildCustomTokenPrinted (s : CustomTokenSpec) (pw tg : Option Int) : CardDef :=
+  let defaultName :=
+    if s.subtypes == #[.sculpture, .treasure] then "Sculpture"
+    else String.intercalate " " (s.subtypes.toList.map CardSubtype.englishName)
+  let base : CardDef := {
+    name := s.name?.getD defaultName
+    supertypes := s.supertypes
+    types := s.types
+    subtypes := s.subtypes.map CardSubtype.englishName
+    power := pw.map .fixed
+    toughness := tg.map .fixed
+    loyalty := s.loyalty?
+    colorIndicator := if s.colors.isColorless then none else some s.colors
+    keywords := s.keywords
+    isToken := true
+  }
+  s.abilities.foldl applyGrantedAbility base
+
+/-- Realize a context-independent `CustomTokenSpec` into its printed `CardDef`
+(CR 111.3 / 111.4 / 111.11). Returns `none` when `power?` or `toughness?` requires
+live game state (use `Game.resolveTokenPrinted?` in that case). -/
+def customTokenPrinted? (s : CustomTokenSpec) (x : Nat := 0) : Option CardDef :=
+  let evalOpt : Option ValueExpr → Option (Option Int)
+    | none => some none
+    | some v => (v.evalConst? x).map some
+  match evalOpt s.power?, evalOpt s.toughness? with
+  | some pw, some tg => some (buildCustomTokenPrinted s pw tg)
+  | _, _ => none
+
+/-- Realize a `CustomTokenSpec` into its printed `CardDef` in `(g, env)`
+(CR 111.3 / 111.4 / 111.11), evaluating `ValueExpr` power/toughness dynamically. -/
+def resolveCustomTokenPrinted (g : Game) (env : EvalEnv) (s : CustomTokenSpec) : CardDef :=
+  buildCustomTokenPrinted s
+    (s.power?.map (EvalExpr.evalValue g env))
+    (s.toughness?.map (EvalExpr.evalValue g env))
+
+/-- Resolve a `TokenSpec` produced by a token-creation replacement effect
+(`.replaceTokens` / `.extraTokenWith`) into its printed `CardDef`. -/
+private def resolveReplacementTokenCard (g : Game) (env : EvalEnv) (tok : TokenSpec)
+    (fallback : CardDef) : CardDef :=
+  match tok with
+  | .predefined p => predefinedTokenPrinted p
+  | .custom s => resolveCustomTokenPrinted g env s
+  | .copyOf _ _ => fallback
+
 /-- Synthetic off-battlefield token probe reflecting active wildcard
 `entersAsCopy` replacements so `replaceTokenCreationChoice` evaluates the created
 token's own template and changeling subtypes without pulling in battlefield-scoped
@@ -241,10 +477,9 @@ def tokenBatchProbe (g : Game) (controller : PlayerId) (printed : CardDef) : Gam
     owner := controller
     zone := .command }
 
-/-- True if a proposed token creation of `printed` under `controller` watches
+/-- True if a proposed token creation probed as `probe` under `controller` watches
 `.wouldCreateToken`. -/
-private def tokenBatchWatchesCreation (g : Game) (controller : PlayerId) (printed : CardDef) : Bool :=
-  let probe := g.tokenBatchProbe controller printed
+private def tokenProbeWatchesCreation (g : Game) (controller : PlayerId) (probe : GameObject) : Bool :=
   let proposed := GameEvent.created g.turnNumber controller {
     controller := some controller, owner := controller, zone := .battlefield, token := true
     types := g.types probe
@@ -253,24 +488,22 @@ private def tokenBatchWatchesCreation (g : Game) (controller : PlayerId) (printe
     (cause := .oneShotEffect none none (some controller))
   proposed.watches .wouldCreateToken
 
-/-- True if `printed` under `controller` is created as a Food token (respecting
-`entersAsCopy` and off-battlefield changeling/subtype rules while ignoring
-battlefield-scoped grants). -/
-private def tokenBatchIsFood (g : Game) (controller : PlayerId) (printed : CardDef) : Bool :=
-  g.hasSubtype (g.tokenBatchProbe controller printed) .food
-
-/-- True if `printed` under `controller` is created as an artifact token (respecting
-`entersAsCopy` while ignoring battlefield-scoped effects per ruling 782). -/
-private def tokenBatchIsArtifact (g : Game) (controller : PlayerId) (printed : CardDef) : Bool :=
-  g.isArtifact (g.tokenBatchProbe controller printed)
+/-- Expand multi-count `ProposedTokenBatch`es into single-token (`count := 1`)
+batches in order. -/
+def expandTokenBatches (batches : Array ProposedTokenBatch) : Array ProposedTokenBatch := Id.run do
+  let mut out : Array ProposedTokenBatch := #[]
+  for b in batches do
+    for _ in [0:b.count] do
+      out := out.push { b with count := 1 }
+  return out
 
 /-- Run the CR 616.1 replacement loop across a combined proposed token-creation
 instruction `initialBatches` (CR 608.2c / 614.1a / 614.5 / 614.6 / 616.1),
 returning `(batches, applied, choice?)`.
 Handles:
-- Bilbo, Fellow Conspirator (`foodAlsoCreatesTreasure` / `.createExtraTokenWithFood`)
-- Draconic Visitor (`artifactTokensBecomeDragons` / `.artifactTokensBecome`, rulings 780–782)
-- Bard, King of Dale (`tokenDoubling` / `.multiplyTokenCreation`, rulings 180 / 190)
+- Bilbo, Fellow Conspirator & generic `.extraTokenWith` (`foodAlsoCreatesTreasure` / `.createExtraTokenWithFood`)
+- Draconic Visitor & generic `.replaceTokens` (`artifactTokensBecomeDragons` / `.artifactTokensBecome`, rulings 780–782)
+- Bard, King of Dale & generic `.multiplyTokens` (`tokenDoubling` / `.multiplyTokenCreation`, rulings 180 / 190)
 - Active `ContinuousEffect.replacement` specs for token creation. -/
 def replaceTokenBatchesChoice (g : Game) (initialBatches : Array ProposedTokenBatch)
     (applied : Array ReplacementId := #[])
@@ -284,18 +517,19 @@ def replaceTokenBatchesChoice (g : Game) (initialBatches : Array ProposedTokenBa
   if !applyFoodBonus then
     return (nonEmpty, applied, none)
   let ctrl := nonEmpty[0]!.controller
+  let preBatchPermOk (o : GameObject) : Bool :=
+    g.currentBatch.isNone ||
+      g.openBatch.objects.any (fun pre => pre.id == o.id && pre.isOnBattlefield)
+  let ctrlPerms := (g.permanentsOf ctrl).filter preBatchPermOk
   let res :=
     g.runReplacementLoopPure nonEmpty
       (fun batches =>
-        let anyWatch := batches.any (fun b => g.tokenBatchWatchesCreation b.controller b.printed)
+        let probed := batches.map (fun b => (b, g.tokenBatchProbe b.controller b.printed))
+        let anyWatch := probed.any (fun (b, pr) => g.tokenProbeWatchesCreation b.controller pr)
         if !anyWatch then #[]
         else Id.run do
-          let hasFood := batches.any (fun b => g.tokenBatchIsFood b.controller b.printed)
-          let hasArtifact := batches.any (fun b => g.tokenBatchIsArtifact b.controller b.printed)
-          let preBatchPermOk (o : GameObject) : Bool :=
-            g.currentBatch.isNone ||
-              g.openBatch.objects.any (fun pre => pre.id == o.id && pre.isOnBattlefield)
-          let ctrlPerms := (g.permanentsOf ctrl).filter preBatchPermOk
+          let hasFood := probed.any (fun (_, pr) => g.hasSubtype pr .food)
+          let hasArtifact := probed.any (fun (_, pr) => g.isArtifact pr)
           let mut specs : Array ReplacementSpec := #[]
           for o in ctrlPerms do
             let env : EvalEnv := { controller := ctrl, sourceId := some o.id }
@@ -305,44 +539,30 @@ def replaceTokenBatchesChoice (g : Game) (initialBatches : Array ProposedTokenBa
                 if cond?.all (EvalExpr.evalCondition g env) then
                   for sp in spec.flatten do
                     match sp with
-                    | .extraTokenWith who triggerPred _ _ =>
-                      if includeKindReplacements && EvalExpr.matchesPlayerFilter g env who ctrl then
+                    | .extraTokenWith who triggerPred extraTok extraCount =>
+                      if includeKindReplacements && extraCount > 0 &&
+                          EvalExpr.matchesPlayerFilter g env who ctrl then
                         let matchesBatch :=
                           if triggerPred == .hasSubtype (.literal .food) then hasFood
-                          else batches.any fun b =>
-                            EvalExpr.evalObjectPred g env (.live (g.tokenBatchProbe b.controller b.printed)) triggerPred
+                          else probed.any fun (_, pr) =>
+                            EvalExpr.evalObjectPred g env (.live pr) triggerPred
                         if matchesBatch then
+                          let extraCard := g.resolveReplacementTokenCard env extraTok treasureToken
                           specs := specs.push {
                             id := { kind := .foodAlsoCreatesTreasure, object := some o.id }
                             source := some o.id
                             controller := some ctrl
                             affectedPlayer := ctrl
-                            kind := .createExtraTokenWithFood ctrl treasureToken
+                            kind := .createExtraTokenWithFood ctrl extraCard extraCount triggerPred
                           }
                     | .replaceTokens who fromPred toTok =>
                       if includeKindReplacements && EvalExpr.matchesPlayerFilter g env who ctrl then
                         let matchesBatch :=
                           if fromPred == .hasType .artifact then hasArtifact
-                          else batches.any fun b =>
-                            EvalExpr.evalObjectPred g env (.live (g.tokenBatchProbe b.controller b.printed)) fromPred
+                          else probed.any fun (_, pr) =>
+                            EvalExpr.evalObjectPred g env (.live pr) fromPred
                         if matchesBatch then
-                          let newCard : CardDef :=
-                            match toTok with
-                            | .custom s =>
-                              let defaultName :=
-                                if s.subtypes == #[.sculpture, .treasure] then "Sculpture"
-                                else String.intercalate " " (s.subtypes.toList.map CardSubtype.englishName)
-                              { name := s.name?.getD defaultName
-                                supertypes := s.supertypes
-                                types := s.types
-                                subtypes := s.subtypes.map CardSubtype.englishName
-                                power := (s.power?.map (EvalExpr.evalValue g env)).map .fixed
-                                toughness := (s.toughness?.map (EvalExpr.evalValue g env)).map .fixed
-                                loyalty := s.loyalty?
-                                colorIndicator := if s.colors.isColorless then none else some s.colors
-                                keywords := s.keywords
-                                isToken := true }
-                            | _ => dragon55flyingToken
+                          let newCard := g.resolveReplacementTokenCard env toTok dragon55flyingToken
                           let kindId : ReplacementEffectKind :=
                             if fromPred == .hasType .artifact then .artifactTokensBecomeDragons
                             else .artifactTokensBecome
@@ -369,14 +589,18 @@ def replaceTokenBatchesChoice (g : Game) (initialBatches : Array ProposedTokenBa
             | .replacement spec d =>
               if g.durationActive d then
                 match spec.kind with
-                | .createExtraTokenWithFood p _ =>
-                  if includeKindReplacements && p == ctrl && hasFood then
+                | .createExtraTokenWithFood p _ extraCount triggerPred =>
+                  let matchesBatch :=
+                    if triggerPred == .hasSubtype (.literal .food) then hasFood
+                    else probed.any fun (_, pr) =>
+                      EvalExpr.evalObjectPred g { controller := ctrl, sourceId := spec.source } (.live pr) triggerPred
+                  if includeKindReplacements && extraCount > 0 && p == ctrl && matchesBatch then
                     specs := specs.push { spec with affectedPlayer := ctrl }
                 | .artifactTokensBecome p _ fromPred =>
                   let matchesBatch :=
                     if fromPred == .hasType .artifact then hasArtifact
-                    else batches.any fun b =>
-                      EvalExpr.evalObjectPred g { controller := ctrl } (.live (g.tokenBatchProbe b.controller b.printed)) fromPred
+                    else probed.any fun (_, pr) =>
+                      EvalExpr.evalObjectPred g { controller := ctrl, sourceId := spec.source } (.live pr) fromPred
                   if includeKindReplacements && p == ctrl && matchesBatch then
                     specs := specs.push { spec with affectedPlayer := ctrl }
                 | .multiplyTokenCreation p _ =>
@@ -387,32 +611,38 @@ def replaceTokenBatchesChoice (g : Game) (initialBatches : Array ProposedTokenBa
           return specs.map fun s => ((ReplacementOrPrevention.replacement s).toCandidate, s))
       (fun batches chosen spec =>
         match spec.kind with
-        | .createExtraTokenWithFood _ extraCard => Id.run do
+        | .createExtraTokenWithFood _ extraCard extraCount triggerPred => Id.run do
           let mut updated : Array ProposedTokenBatch := #[]
           let mut bonuses : Array ProposedTokenBatch := #[]
           for b in batches do
-            if g.tokenBatchIsFood b.controller b.printed then
+            let pr := g.tokenBatchProbe b.controller b.printed
+            let matchesB :=
+              if triggerPred == .hasSubtype (.literal .food) then g.hasSubtype pr .food
+              else EvalExpr.evalObjectPred g { controller := b.controller, sourceId := spec.source } (.live pr) triggerPred
+            if matchesB then
               let c' := g.wrapReplacedCause chosen.id b.cause (some b.controller)
               updated := updated.push { b with cause := c' }
-              bonuses := bonuses.push {
-                controller := b.controller
-                printed := extraCard
-                count := b.count
-                tapped := b.tapped
-                attacking := b.attacking
-                attackingTarget := b.attackingTarget
-                extraCounters := b.extraCounters
-                cause := c'
-                isBonus := true
-              }
+              if extraCount > 0 then
+                bonuses := bonuses.push {
+                  controller := b.controller
+                  printed := extraCard
+                  count := b.count * extraCount
+                  tapped := b.tapped
+                  attacking := b.attacking
+                  attackingTarget := b.attackingTarget
+                  extraCounters := b.extraCounters
+                  cause := c'
+                  isBonus := true
+                }
             else
               updated := updated.push b
           return updated ++ bonuses
         | .artifactTokensBecome _ newCard fromPred =>
           batches.map (fun b =>
+            let pr := g.tokenBatchProbe b.controller b.printed
             let matchesB :=
-              if fromPred == .hasType .artifact then g.tokenBatchIsArtifact b.controller b.printed
-              else EvalExpr.evalObjectPred g { controller := b.controller } (.live (g.tokenBatchProbe b.controller b.printed)) fromPred
+              if fromPred == .hasType .artifact then g.isArtifact pr
+              else EvalExpr.evalObjectPred g { controller := b.controller, sourceId := spec.source } (.live pr) fromPred
             if matchesB then
               { b with
                 printed := newCard
@@ -541,12 +771,7 @@ def createToken (g : Game) (controller : PlayerId) (printed : CardDef)
        noTokenCreated controller printed)
     | none =>
     let g := g.consumeReplacementOrder applied
-    let expanded := batches.foldl (fun acc b =>
-      Id.run do
-        let mut acc := acc
-        for _ in [0:b.count] do
-          acc := acc.push { b with count := 1 }
-        return acc) #[]
+    let expanded := expandTokenBatches batches
     g.createTokenBatches expanded (attacking := attacking)
       (attackingTarget := attackingTarget) (extraCounters := extraCounters)
       (recordRecent := recordRecent) (cause := cause)
@@ -561,119 +786,6 @@ def createTreasureTokens (g : Game) (controller : PlayerId) (n : Nat)
     g.logMsg "no token is created (CR 800.4b)"
   else
     (g.createToken controller treasureToken (tapped := tapped) (cause := cause) (count := n)).1
-
-/-- A 0/0 black Army creature token of the given subtype (amass). -/
-def armyToken (subtype : CardSubtype) : CardDef := {
-  name := s!"{subtype} Army"
-  types := #[.creature]
-  subtypes := #[subtype.englishName, "Army"]
-  power := some (.fixed 0)
-  toughness := some (.fixed 0)
-  colorIndicator := some (ColorSet.singleton .black)
-  isToken := true
-}
-
-/-- A 0/0 black Goblin Army creature token (amass Goblins). -/
-def goblinArmyToken : CardDef := armyToken .goblin
-
-/-- A 0/0 black Orc Army creature token (amass Orcs). -/
-def orcArmyToken : CardDef := armyToken .orc
-
-/-- A 0/0 black Zombie Army creature token (amass Zombies). -/
-def zombieArmyToken : CardDef := armyToken .zombie
-
-/-- A Food token (CR 111.10b). -/
-def foodToken : CardDef := {
-  name := "Food"
-  types := #[.artifact]
-  subtypes := #["Food"]
-  activatedAbilities := #[{
-    cost := CostSpec.ofItems #[.mana (ManaCost.ofGeneric 2), .tapSelf, .sacrifice (.exact 1) .self]
-    effect := Effect.gainLife 3
-  }]
-  isToken := true
-}
-
-def wolfToken : CardDef :=
-  creatureToken "Wolf" #[.wolf] 2 2 (some .green)
-
-def dwarfToken : CardDef :=
-  creatureToken "Dwarf" #[.dwarf] 2 2 (some .red)
-
-def bearToken : CardDef :=
-  creatureToken "Bear" #[.bear] 2 2 (some .green)
-
-def elfToken : CardDef :=
-  creatureToken "Elf" #[.elf] 1 1 (some .green)
-
-/-- A 6/6 red Dragon creature token with flying. -/
-def dragonToken : CardDef :=
-  creatureToken "Dragon" #[.dragon] 6 6 (some .red) #[Keyword.flying]
-
-/-- A Clue artifact token (CR 111.10f). -/
-def clueToken : CardDef := {
-  name := "Clue"
-  types := #[.artifact]
-  subtypes := #["Clue"]
-  activatedAbilities := #[{
-    cost := CostSpec.ofItems #[.mana (ManaCost.ofGeneric 2), .sacrifice (.exact 1) .self]
-    effect := Effect.abilityDraw 1
-  }]
-  isToken := true
-}
-
-/-- A 1/1 white Soldier creature token. -/
-def soldier11whiteToken : CardDef :=
-  creatureToken "Soldier" #[.soldier] 1 1 (some .white)
-
-/-- A predefined Vibranium artifact token (MSH). Indestructible; `{T}: Add {C}`
-that cannot be spent to cast a nonartifact spell. -/
-def vibraniumToken : CardDef := {
-  name := "Vibranium"
-  types := #[.artifact]
-  subtypes := #["Vibranium"]
-  keywords := #[Keyword.indestructible]
-  activatedAbilities := #[ActivatedAbility.manaSimple .colorless (some .cantNonartifact)]
-  isToken := true
-}
-
-/-- A red and green Heartwood artifact token. `{T}: Add {R} or {G}`. -/
-def heartwoodToken : CardDef := {
-  name := "Heartwood"
-  types := #[.artifact]
-  subtypes := #["Heartwood"]
-  colorIndicator := some ((ColorSet.singleton .red).insert .green)
-  activatedAbilities := #[ActivatedAbility.manaAbility
-    (.oneOf (.explicit #[.colored .red, .colored .green]) (.const 1))]
-  isToken := true
-}
-
-/-- A blue Jace planeswalker token with loyalty 0, `[-1]: Surveil 1`, and
-`[-3]: Draw a card` (Reality Fracture). -/
-def jacePlaneswalkerToken : CardDef := {
-  name := "Jace"
-  types := #[.planeswalker]
-  subtypes := #["Jace"]
-  colorIndicator := some (ColorSet.singleton .blue)
-  loyalty := some 0
-  isToken := true
-  activatedAbilities := #[
-    { cost := CostSpec.ofLoyalty (.minus 1)
-      effect := { body := .player (.surveil .you (.const 1)) } },
-    { cost := CostSpec.ofLoyalty (.minus 3)
-      effect := { body := Instruction.drawFixed 1 .you } }]
-}
-
-/-- A 1/1 colorless Sculpture Treasure artifact creature token. -/
-def sculptureToken : CardDef :=
-  { creatureToken "Sculpture" #[.sculpture, .treasure] 1 1 none
-      (types := #[.artifact, .creature]) with
-    activatedAbilities := #[ActivatedAbility.manaTapSacrificeAnyColor] }
-
-/-- A 2/2 white Cat Soldier creature token named Ajani's Pridemate. -/
-def pridemateToken : CardDef :=
-  { creatureToken "Ajani's Pridemate" #[.cat, .soldier] 2 2 (some .white) with
-    triggeredAbilities := #[TriggeredAbility.onGainLifePlusOne] }
 
 /-- Jace planeswalker tokens `controller` controls. Nontoken Jace
 planeswalkers don't count, but a token copy of one does (ruling 733). -/
@@ -750,129 +862,6 @@ def empowerJace (g : Game) (controller : PlayerId) (n : Nat)
     (chosen : Option ObjectId := none) (cause : Option EventCause := none) : Game :=
   if !g.stillInGame controller then g
   else g.empowerJaceStep controller n .initial chosen cause
-
-/-- Realize a CR 111.10a–x predefined token into its printed `CardDef`. -/
-def predefinedTokenPrinted : PredefinedToken → CardDef
-  | .treasure => treasureToken
-  | .food => foodToken
-  | .clue => clueToken
-  | .incubator => {
-      name := "Incubator"
-      types := #[.artifact]
-      subtypes := #["Incubator"]
-      isToken := true
-      otherFace := some {
-        name := "Phyrexian Token"
-        types := #[.artifact, .creature]
-        subtypes := #["Phyrexian"]
-        power := some (.fixed 0)
-        toughness := some (.fixed 0)
-        isToken := true }
-      activatedAbilities := #[
-        { effect := { body := .permanent (.transform .this) }
-          cost := CostSpec.ofGeneric 2 } ] }
-  | .map => {
-      name := "Map"
-      types := #[.artifact]
-      subtypes := #["Map"]
-      isToken := true
-      activatedAbilities := #[
-        { effect := {
-            targets := .creatureYouControl
-            body := .player (.explore (.target 0))
-          }
-          cost := CostSpec.ofItems #[.mana (ManaCost.ofGeneric 1), .tapSelf, .sacrifice (.exact 1) .self]
-          timing := .sorcery } ] }
-  | .junk => {
-      name := "Junk"
-      types := #[.artifact]
-      subtypes := #["Junk"]
-      isToken := true
-      activatedAbilities := #[
-        { effect := {
-            body := .moveZone (.topOfLibrary .you (.const 1)) .exile .exile {
-              grantPlayPerm? := some { duration := .untilEndOfTurn, landsAllowed := true }
-            }
-          }
-          cost := CostSpec.ofItems #[.tapSelf, .sacrifice (.exact 1) .self]
-          timing := .sorcery } ] }
-  | .lander => {
-      name := "Lander"
-      types := #[.artifact]
-      subtypes := #["Lander"]
-      isToken := true
-      activatedAbilities := #[
-        { effect := Effect.searchBasicLandTapped
-          cost := CostSpec.ofItems #[.mana (ManaCost.ofGeneric 2), .tapSelf, .sacrifice (.exact 1) .self] } ] }
-  | .mutagen => {
-      name := "Mutagen"
-      types := #[.artifact]
-      subtypes := #["Mutagen"]
-      isToken := true
-      activatedAbilities := #[
-        { effect := {
-            targets := .creature
-            body := Instruction.putCounters (.target 0) .plusOnePlusOne (.const 1)
-          }
-          cost := CostSpec.ofItems #[.mana (ManaCost.ofGeneric 1), .tapSelf, .sacrifice (.exact 1) .self]
-          timing := .sorcery } ] }
-  | .vibranium => vibraniumToken
-  | .heartwood => heartwoodToken
-
-/-- Apply a unified `GrantedAbility` onto a custom token's printed `CardDef` (CR 111.3). -/
-def applyGrantedAbility (c : CardDef) (ab : GrantedAbility) : CardDef :=
-  match ab with
-  | .keyword kw => { c with keywords := KeywordAbility.add c.keywords kw }
-  | .static s => { c with staticAbilities := c.staticAbilities.push s }
-  | .activated a => { c with activatedAbilities := c.activatedAbilities.push a }
-  | .triggered t => { c with triggeredAbilities := c.triggeredAbilities.push t }
-
-/-- Realize a context-independent `CustomTokenSpec` into its printed `CardDef`
-(CR 111.3 / 111.4 / 111.11). Returns `none` when `power?` or `toughness?` requires
-live game state (use `Game.resolveTokenPrinted?` in that case). -/
-def customTokenPrinted? (s : CustomTokenSpec) (x : Nat := 0) : Option CardDef :=
-  let evalOpt : Option ValueExpr → Option (Option Int)
-    | none => some none
-    | some v => (v.evalConst? x).map some
-  match evalOpt s.power?, evalOpt s.toughness? with
-  | some pw, some tg =>
-    let defaultName :=
-      if s.subtypes == #[.sculpture, .treasure] then "Sculpture"
-      else String.intercalate " " (s.subtypes.toList.map CardSubtype.englishName)
-    let base : CardDef := {
-      name := s.name?.getD defaultName
-      supertypes := s.supertypes
-      types := s.types
-      subtypes := s.subtypes.map CardSubtype.englishName
-      power := pw.map .fixed
-      toughness := tg.map .fixed
-      loyalty := s.loyalty?
-      colorIndicator := if s.colors.isColorless then none else some s.colors
-      keywords := s.keywords
-      isToken := true
-    }
-    some (s.abilities.foldl applyGrantedAbility base)
-  | _, _ => none
-
-/-- Realize a `CustomTokenSpec` into its printed `CardDef` in `(g, env)`
-(CR 111.3 / 111.4 / 111.11), evaluating `ValueExpr` power/toughness dynamically. -/
-def resolveCustomTokenPrinted (g : Game) (env : EvalEnv) (s : CustomTokenSpec) : CardDef :=
-  let defaultName :=
-    if s.subtypes == #[.sculpture, .treasure] then "Sculpture"
-    else String.intercalate " " (s.subtypes.toList.map CardSubtype.englishName)
-  let base : CardDef := {
-    name := s.name?.getD defaultName
-    supertypes := s.supertypes
-    types := s.types
-    subtypes := s.subtypes.map CardSubtype.englishName
-    power := (s.power?.map (EvalExpr.evalValue g env)).map .fixed
-    toughness := (s.toughness?.map (EvalExpr.evalValue g env)).map .fixed
-    loyalty := s.loyalty?
-    colorIndicator := if s.colors.isColorless then none else some s.colors
-    keywords := s.keywords
-    isToken := true
-  }
-  s.abilities.foldl applyGrantedAbility base
 
 /-- Apply a CR 707.9 copy exception to a copied `CardDef`. -/
 def applyCopyModification (c : CardDef) (m : CopyModification) : CardDef :=
@@ -1022,29 +1011,6 @@ def resolveTokenPrinted? (g : Game) (spec : TokenSpec) (x : Nat := 0)
   | .copyOf ref mods =>
     let cands := g.resolveCopyTokenCandidates ref mods x copyEnv (controller := controller)
     if cands.size == 1 then some cands[0]!.2 else none
-
-/-- Reverse lookup of a `TokenSpec` matching `c` (ignoring `isToken`), if any. -/
-def tokenSpecOfCardDef? (c : CardDef) : Option TokenSpec :=
-  let known : Array TokenSpec := #[
-    .treasure, .food, .clue, .incubator, .map, .junk, .lander, .mutagen,
-    .vibranium, .heartwood,
-    .humanSoldier, .wolf, .dwarf, .bear, .elf, .spirit, .birdSoldier, .wall,
-    .dragon, .hero32vigilance, .villain21menace, .robotVillain22,
-    .leviathan65hexproof, .soldier11white, .squirrel11green, .wall04defender,
-    .doombot, .insect11green, .moloid, .cadet, .lotus, .jace, .sculpture,
-    .mowu, .pridemate, .beast44trample, .dragon55flying, .forestTentacle,
-    .thopter, .angel33blue, .illusion11blue, .leviathan88hexproof,
-    .axe, .zabu, .theVoid, .redwing, .alien, .sturdyShield, .galactus,
-    .merfolk, .tigerGod,
-    .citizen, .warrior, .insect21flying, .myr, .kobold, .mite, .gingerbrute,
-    .angel44white, .human11white, .goblin11red, .rogue22black
-  ]
-  known.find? (fun k =>
-    match tokenPrinted? k with
-    | some tk => { c with isToken := tk.isToken } == tk
-    | none => false)
-    |>.orElse (fun _ =>
-      known.find? (fun k => (tokenPrinted? k).any (·.name == c.name)))
 
 /-- Token `ObjectId`s created on the battlefield since `startEventIdx` in `g.events`. -/
 def tokensCreatedSince (g : Game) (startEventIdx : Nat) : Array ObjectId :=
@@ -1221,12 +1187,7 @@ partial def copyNontokenCreaturesStep (g : Game) (p : PlayerId)
       g.promptChooseReplacement chooser choices (.copyNontokenCreatures p snapshots baseCause)
     | none =>
       let g := g.consumeReplacementOrder applied
-      let expanded := batches.foldl (fun acc b =>
-        Id.run do
-          let mut acc := acc
-          for _ in [0:b.count] do
-            acc := acc.push { b with count := 1 }
-          return acc) #[]
+      let expanded := expandTokenBatches batches
       if expanded.isEmpty then g
       else
         (g.createTokenBatches expanded (recordRecent := true) (cause := baseCause)).1

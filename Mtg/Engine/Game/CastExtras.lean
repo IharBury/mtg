@@ -1,3 +1,4 @@
+import Mtg.Engine.Game.Designations
 import Mtg.Engine.Game.ResolutionHelpers
 
 /-!

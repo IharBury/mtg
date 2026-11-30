@@ -54,10 +54,15 @@ def declareAttackers (g : Game) (p : PlayerId) (ids : Array ObjectId)
     Except String Game := do
   if g.pending != .declareAttackers || g.priorityInstead g.activePlayer != p then
     throw "Not time to declare attackers"
+  let mut seenAttackers : Array ObjectId := #[]
+  for id in ids do
+    if seenAttackers.contains id then
+      throw "Duplicate attacker declared"
+    seenAttackers := seenAttackers.push id
   for exId in exertAttackers do
     if !ids.contains exId then
       throw "Can only exert a creature as it is declared as an attacker (CR 701.43d)"
-    let eo := g.object! exId
+    let some eo := g.findObject? exId | throw "no such object"
     if !g.canExertAsItAttacks eo then
       throw s!"{g.name eo} cannot be exerted as it attacks (CR 701.43)"
   let g ← g.withBatchM (some (.turnBased .declareAttackers)) fun g => do
@@ -66,7 +71,7 @@ def declareAttackers (g : Game) (p : PlayerId) (ids : Array ObjectId)
     let mut steps : Array (ObjectId × PlayerId × Option GameObject) := #[]
     for i in [0:ids.size] do
       let id := ids[i]!
-      let o := g.object! id
+      let some o := g.findObject? id | throw "no such object"
       if !g.canAttack o then
         throw s!"{g.name o} cannot attack"
       if ids.size == 1 && g.hasCantAttackAlone o then
@@ -133,11 +138,11 @@ def declareAttackers (g : Game) (p : PlayerId) (ids : Array ObjectId)
       g := g.record (GameEvent.attackersDeclared g.turnNumber p taggedDecls
         (cause := some (.turnBased .declareAttackers)))
     for (id, dest, pw?) in steps do
-      let o := g.object! id
+      let some o := g.findObject? id | throw "no such object"
       if !g.hasVigilance o then
         g := g.becomeTapped o (cause := some (.turnBased .declareAttackers))
       if exertAttackers.contains id then
-        let oNow := g.object! id
+        let some oNow := g.findObject? id | throw "no such object"
         g := g.record (GameEvent.exerted g.turnNumber (g.snapshot oNow) p
           (cause := .turnBased .declareAttackers))
         g := g.logMsg s!"{g.player p |>.name} exerts {g.name oNow}"
@@ -173,10 +178,12 @@ def declareAttackers (g : Game) (p : PlayerId) (ids : Array ObjectId)
       if !onlyBlockedByTomik then
         throw s!"{g.name o} must attack if able"
   let tax := ids.foldl (fun acc id =>
-    let o := g.object! id
-    match o.status.attackingTarget with
-    | some (.player d) => acc + g.attackTaxPerCreature d
-    | _ => acc) 0
+    match g.findObject? id with
+    | some o =>
+      match o.status.attackingTarget with
+      | some (.player d) => acc + g.attackTaxPerCreature d
+      | _ => acc
+    | none => acc) 0
   if tax > 0 then
     if !(g.player p).manaPool.canPay (ManaCost.ofGeneric tax) then
       throw s!"{(g.player p).name} must pay {tax} to attack"
@@ -201,8 +208,8 @@ def declareBlockers (g : Game) (p : PlayerId) (assignments : Array (ObjectId × 
     let mut g := g
     let mut decls : Array (EventObject × ObjectId) := #[]
     for (blockerId, attackerId) in assignments do
-      let b := g.object! blockerId
-      let a := g.object! attackerId
+      let some b := g.findObject? blockerId | throw "no such object"
+      let some a := g.findObject? attackerId | throw "no such object"
       let defP := g.defendingPlayerOf a
       let onDefendingTeam :=
         (defP == p || g.areTeammates defP p) &&
@@ -216,13 +223,13 @@ def declareBlockers (g : Game) (p : PlayerId) (assignments : Array (ObjectId × 
         (cause := some (.turnBased .declareBlockers)))
     let mut blockedAttackers : Array ObjectId := #[]
     for (blockerId, attackerId) in assignments do
-      let b := g.object! blockerId
-      let a := g.object! attackerId
+      let some b := g.findObject? blockerId | throw "no such object"
+      let some a := g.findObject? attackerId | throw "no such object"
       if !blockedAttackers.contains attackerId then
         blockedAttackers := blockedAttackers.push attackerId
       g := g.logMsg s!"{g.name b} blocks {g.name a}"
     for attackerId in blockedAttackers do
-      let a := g.object! attackerId
+      let some a := g.findObject? attackerId | throw "no such object"
       let bs := (assignments.filter (·.2 == attackerId)).map (·.1)
       g := g.record (GameEvent.becameBlocked g.turnNumber { (g.snapshot a) with blocked := true } bs
         (cause := some (.turnBased .declareBlockers)))
@@ -421,16 +428,43 @@ private def buildCombatDamageSteps (asgns : Array CreatureCombatAssignment) : Ar
       lifelinkSteps := lifelinkSteps.push (.lifelink asgn.source)
     return steps ++ lifelinkSteps
 
+/-- Accumulate combat damage packets dealt in `g.events[lo:hi]` belonging to
+batch `bid` into `dealtBySrc` (`ObjectId → totalDealt × firstLkiSnap?`). -/
+private def recordBatchCombatDamageSlice (evs : Array GameEvent) (bid : BatchId)
+    (lo hi : Nat) (dealtBySrc : Std.HashMap ObjectId (Nat × Option EventObject)) :
+    Std.HashMap ObjectId (Nat × Option EventObject) := Id.run do
+  let mut acc := dealtBySrc
+  for i in [lo : hi] do
+    let e := evs[i]!
+    if e.batch == some bid then
+      if let .rules (.damage (.dealt pkts)) := e.change then
+        for pkt in pkts do
+          if pkt.combat then
+            if let some sid := pkt.source.id then
+              let (prevAmt, prevSnap?) := acc.getD sid (0, none)
+              acc := acc.insert sid (prevAmt + pkt.amount, prevSnap?.orElse (fun _ => some pkt.source))
+  return acc
+
 /-- Apply assigned combat damage simultaneously (CR 510.2 / 702.15b). -/
 def dealAssignedCombatDamage (g : Game) (startIdx : Nat := 0)
     (isResume : Bool := false) : Game :=
   let fs := (g.combatHasFirstStrike || g.hasFirstStrikeAssignmentInCurrentStep) && !g.firstStrikeDamageDone
   let combatCause := some (EventCause.turnBased (.dealCombatDamage fs))
   let isOuterCall := g.currentBatch.isNone && !isResume
+  let hadOpenBatch := g.currentBatch.isSome
   let steps := buildCombatDamageSteps g.assignedCombatDamage
   let g := g.withBatch combatCause fun g => Id.run do
     let mut g := g
+    let mut dealtBySrc : Std.HashMap ObjectId (Nat × Option EventObject) :=
+      if startIdx > 0 || hadOpenBatch then
+        match g.currentBatch with
+        | some (bid, _) =>
+          let seedLo := g.openBatch.startIdx?.getD 0
+          recordBatchCombatDamageSlice g.events bid seedLo g.events.size {}
+        | none => {}
+      else {}
     for k in [startIdx:steps.size] do
+      let evBefore := g.events.size
       match steps[k]! with
       | .checkEmpty srcId toPlayer =>
         if let some src := (g.findObject? srcId).filter (·.isOnBattlefield) then
@@ -458,6 +492,8 @@ def dealAssignedCombatDamage (g : Game) (startIdx : Nat := 0)
             (deathtouch := g.hasDeathtouch src) (combat := true)
             (source := some srcEvent) (sourceObj := some src)
             (replaced := some rep) (consumeOrder := true) (cause := rep.cause)
+          if let some (bid, _) := g.currentBatch then
+            dealtBySrc := recordBatchCombatDamageSlice g.events bid evBefore g.events.size dealtBySrc
           if g.sbaPaused then
             return g.chainWork (.dealAssignedCombatDamage (k + 1))
       | .toPlayerOrPw srcId amt =>
@@ -479,6 +515,8 @@ def dealAssignedCombatDamage (g : Game) (startIdx : Nat := 0)
                   (deathtouch := g.hasDeathtouch src) (combat := true)
                   (source := some srcEvent) (sourceObj := some src)
                   (replaced := some rep) (consumeOrder := true) (cause := rep.cause)
+                if let some (bid, _) := g.currentBatch then
+                  dealtBySrc := recordBatchCombatDamageSlice g.events bid evBefore g.events.size dealtBySrc
                 if g.sbaPaused then
                   return g.chainWork (.dealAssignedCombatDamage (k + 1))
             | none => pure ()
@@ -523,21 +561,10 @@ def dealAssignedCombatDamage (g : Game) (startIdx : Nat := 0)
                 else
                   g := g.logMsg
                     s!"{g.name src} deals {toPlayer} combat damage to {pl.name} ({(g.player defn).life} life)"
+              if let some (bid, _) := g.currentBatch then
+                dealtBySrc := recordBatchCombatDamageSlice g.events bid evBefore g.events.size dealtBySrc
       | .lifelink srcId =>
-        let (totalDealt, lkiSnap?) : Nat × Option EventObject :=
-          match g.currentBatch with
-          | none => (0, none)
-          | some (bid, _) =>
-            g.events.foldl (fun (acc, snap?) e =>
-              if e.batch != some bid then (acc, snap?)
-              else
-                match e.change with
-                | .rules (.damage (.dealt pkts)) =>
-                  pkts.foldl (fun (s, sn?) p =>
-                    if p.combat && p.source.id == some srcId then
-                      (s + p.amount, sn?.orElse (fun _ => some p.source))
-                    else (s, sn?)) (acc, snap?)
-                | _ => (acc, snap?)) (0, none)
+        let (totalDealt, lkiSnap?) := dealtBySrc.getD srcId (0, none)
         if totalDealt > 0 then
           let lifelinkCtrl? : Option PlayerId :=
             match (g.findObject? srcId).filter (·.isOnBattlefield) with

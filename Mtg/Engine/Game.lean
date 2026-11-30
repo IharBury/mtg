@@ -3,6 +3,12 @@ import Mtg.Engine.Game.Object
 import Mtg.Engine.Game.Stack
 import Mtg.Engine.Game.Pending
 import Mtg.Engine.Game.Player
+import Mtg.Engine.Game.State
+import Mtg.Engine.Game.Layers.Base
+import Mtg.Engine.Game.Layers.EvalExpr
+import Mtg.Engine.Game.Layers.Full
+import Mtg.Engine.Game.EtbReplacements
+import Mtg.Engine.Game.TriggerMatch
 import Mtg.Engine.Game.Core
 import Mtg.Engine.Game.Expiry
 import Mtg.Engine.Game.Designations
@@ -14,6 +20,7 @@ import Mtg.Engine.Game.Attachments
 import Mtg.Engine.Game.Movement
 import Mtg.Engine.Game.CombatAssignment
 import Mtg.Engine.Game.Library
+import Mtg.Engine.Game.ProposalReversal
 import Mtg.Engine.Game.Leaving
 import Mtg.Engine.Game.StateBasedActions
 import Mtg.Engine.Game.Timing
@@ -141,15 +148,22 @@ This module re-exports the `Mtg.Engine.Game.*` files, one per abstraction:
 - `Pending`: Pending decisions
 - `Player`: Players, actions, and setup (CR 102 / 103)
 - `Event`: Game state changes recorded for the whole game (CR 603.2 / 614.1)
-- `Core`: Game state core
+- `State`: Core game state, `StateIndex`, low-level event appliers, and timestamps
+- `Layers.Base`: CR 613 Layers 1–4, play permissions, and event-log queries
+- `Layers.EvalExpr`: Unified `CharacteristicOps`-parameterized pure expression evaluator
+- `Layers.Full`: CR 613 Layers 5–7d, combat queries, and single-pass `Game.snapshot`
+- `EtbReplacements`: Enters-the-battlefield replacement loop (CR 614.1c / 616.1a–g)
+- `TriggerMatch`: Two-pass trigger matching, batch lifecycle, event recording, and replay
+- `Core`: Re-export barrel for decomposed core modules
 - `Designations`: Player designations
 - `Phasing`: Attachments in play and phasing (CR 702.26)
 - `Allocation`: Object allocation
 - `Tokens`: Tokens (CR 111)
 - `Attachments`: Attach and unattach (CR 701.3)
 - `Movement`: Zone changes (CR 400)
-- `Leaving`: Game end and leaving the game (CR 104 / 800.4)
 - `Library`: Draws, shuffles, and library order (CR 121)
+- `ProposalReversal`: CR 734.1–734.2 proposal checkpoint reversal and post-replay departure reconciliation
+- `Leaving`: Game end and leaving the game (CR 104 / 800.4)
 - `CombatAssignment`: Combat damage assignment (CR 510.1)
 - `StateBasedActions`: State-based actions (CR 704)
 - `Timing`: Priority and play timing (CR 117 / 116.2a)

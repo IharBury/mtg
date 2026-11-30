@@ -2237,8 +2237,8 @@ def openProposalActionDepth26i1 (g : Game) : Nat :=
       (.replacement { id := ridB, source := some leyBId, controller := some p0, affectedPlayer := p2,
                       kind := .exileInsteadOfGraveyard (some fragId) false })
       (cause := some testCause)
-    let p1Item : EnteringAttackItem := .token p1 TokenSpec.humanSoldier true #[.player p2]
-    let p0Item : EnteringAttackItem := .token p0 TokenSpec.humanSoldier true #[.player p2]
+    let p1Item : EnteringAttackItem := .token p1 Game.humanSoldierToken true #[.player p2]
+    let p0Item : EnteringAttackItem := .token p0 Game.humanSoldierToken true #[.player p2]
     g.change (.pending (.resolutionChoice p1 (.chooseEnteringAttackTarget #[p1Item] #[(p0Item, some (.player p2))] (some testCause))))
   let gPausedSba := mustApply gPopSetup p1 .concede
   let gAfterSba :=
@@ -4139,14 +4139,15 @@ section Phase27Item2EventAlignment
   }
   let gMt0 := insertObject miniAfterDraw modalTrigPermDef p0 (.hand p0)
   let mtHandId := (gMt0.player p0).hand.back!
-  let (gMtPut, mtPermId) := gMt0.putOntoBattlefield mtHandId p0 (cause := some testCause)
-  -- Layer-3 text change on `mtPermId` (`Elf` -> `Bear`) is seen by `g.triggerModesOf`
-  -- AND updates canonical `ToOracle` rendering (Phase 3 retires stale `noun : String`):
+  -- Layer-3 text change active as `mtPermId` enters (`Elf` -> `Bear`) is applied ONCE when
+  -- `triggeredAbilities` extracts the ETB trigger, seen by `g.triggerModesOf` AND reflected
+  -- in canonical `ToOracle` rendering (Phase 3 retires stale `noun : String`):
   let gMtL3 :=
-    gMtPut.createEffect
-      (.layered (.objects #[mtPermId]) (.text (.replaceCreatureType .elf .bear)) .indefinite)
+    gMt0.createEffect
+      (.layered (.creaturesControlledBy p0) (.text (.replaceCreatureType .elf .bear)) .indefinite)
       (cause := some testCause)
-  let gMtTrig := (gMtL3.afterPermanentEnters (gMtL3.object! mtPermId)).receivePriority p0
+  let (gMtPut, mtPermId) := gMtL3.putOntoBattlefield mtHandId p0 (cause := some testCause)
+  let gMtTrig := gMtPut.receivePriority p0
   let trigStackObj := gMtTrig.object! gMtTrig.stack[0]!.objectId
   let modesL3 := gMtTrig.triggerModesOf trigStackObj
   let triggerModesL3Ok :=

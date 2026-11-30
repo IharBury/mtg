@@ -20,7 +20,7 @@ inductive ChoiceAnswer where
   | discard (id : ObjectId)
   | mode (idx : Nat)
   | name (name : String)
-deriving Repr, BEq
+deriving BEq
 
 private def withFreshTaskScopeM {ε : Type} (g : Game) (f : Game → Except ε Game) : Except ε Game := do
   let prev := g.taskInsertBase
@@ -361,7 +361,7 @@ private def validateResolutionCast (g : Game) (p : PlayerId)
     if isModalSpellFace rawFace &&
         !(effectiveSpellModes rawFace).any (fun e =>
           let m := if tcs.isEmpty then e else TextChange.applyEffect tcs e
-          g.spellModeIsChoosable p m (some o.id)) &&
+          g.modeIsChoosable p m (some o.id)) &&
         !isReturnUpToTwoGyModal rawFace && !rawFace.allowsZeroTargets then
       throw s!"{rawFace.name} has no mode with a legal target"
     if !isModalSpellFace rawFace && (rawFace.requiresTarget || rawFace.isAura) &&
@@ -565,7 +565,7 @@ private def canDefaultCastCard (g : Game) (p : PlayerId) (spec : ResolutionCastS
             if isModalSpellFace face then
               (effectiveSpellModes face).any (fun e =>
                 let m := if tcs.isEmpty then e else TextChange.applyEffect tcs e
-                g.spellModeIsChoosable p m (some o.id)) ||
+                g.modeIsChoosable p m (some o.id)) ||
                 isReturnUpToTwoGyModal face || face.allowsZeroTargets
             else if face.requiresTarget || face.isAura then
               g.castFaceHasLegalTarget p face tcs (some o.id) || face.allowsZeroTargets

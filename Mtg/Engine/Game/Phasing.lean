@@ -101,8 +101,7 @@ def phaseOut (g : Game) (o : GameObject) (cause : Option EventCause := none)
     else
       let openBatchPre? : Option Game :=
         if preSnaps.isEmpty && g.currentBatch.isSome && !g.openBatch.objects.isEmpty then
-          some { g with
-            objects := g.openBatch.objects
+          some { g.withObjects g.openBatch.objects with
             players := g.openBatch.players
             activeEffects := g.openBatch.effects }
         else none

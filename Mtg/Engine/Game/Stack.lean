@@ -19,7 +19,7 @@ inductive Target where
   | permanent (id : ObjectId)
   /-- A card in a graveyard or a spell on the stack (CR 404 / 115.1). -/
   | card (id : ObjectId)
-deriving DecidableEq, Repr, Inhabited, BEq
+deriving DecidableEq, Hashable, Inhabited, BEq
 
 /-- A spell or ability on the stack (CR 405). Last array element is the top. -/
 structure StackEntry where
@@ -45,7 +45,7 @@ structure StackEntry where
   lastKnownPower : Option Int := none
   /-- Trigger parameter / last-known toughness carried by this stack entry (CR 113.7a / 608.2h). -/
   lastKnownToughness : Option Int := none
-deriving Repr, Inhabited, BEq
+deriving Inhabited, BEq
 
 /-- Whether a proposed payment is for a spell (CR 601), an activated ability (CR 602),
 or turning a face-down permanent face up via morph (CR 116.2b / 702.37e). -/
@@ -53,7 +53,7 @@ inductive ProposalKind where
   | spell
   | activatedAbility
   | turnFaceUp
-deriving DecidableEq, Repr, Inhabited, BEq
+deriving DecidableEq, Inhabited, BEq
 
 /-- Snapshot of a spell or activated ability whose total cost is being paid
 (CR 601.2f–h / 602.2b). Used to reverse an illegal action (CR 734.1). -/
@@ -155,6 +155,6 @@ structure ProposedSpell where
   choiceCostPaid : Bool := false
   /-- Upper bound on the resulting spell's mana value (CR 701.57a / 702.85a). -/
   maxCastManaValue? : Option Nat := none
-deriving Repr, Inhabited, BEq
+deriving Inhabited, BEq
 
 end Mtg.Engine

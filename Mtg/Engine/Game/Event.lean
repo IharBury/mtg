@@ -28,14 +28,14 @@ inductive ObjectChange where
   | linkedObjects (v : Array ObjectId)
   | pushLinkedObject (id : ObjectId)
   | exiledBy (v : Option ObjectId)
-deriving Repr, Inhabited, BEq
+deriving Inhabited, BEq
 
 /-- One pregame or format-setup change on a `Player` (CR 102 / 103). -/
 inductive PlayerChange where
   | mulligansTaken (v : Nat)
   | keptOpeningHand (v : Bool)
   | sideboard (v : Array CardDef)
-deriving Repr, Inhabited, BEq
+deriving Inhabited, BEq
 
 /-- One change to a `ProposedSpell` (CR 601.2f–h / 602.2b). -/
 inductive ProposalChange where
@@ -65,7 +65,7 @@ inductive ProposalChange where
   | origPerm (v : Option PlayPermission)
   | loyaltyPaid (v : Bool)
   | choiceCostPaid (v : Bool)
-deriving Repr, Inhabited, BEq
+deriving Inhabited, BEq
 
 /-- The kind of replacement effect (CR 614 / 616.1a–e). -/
 inductive ReplacementKind where
@@ -141,15 +141,17 @@ inductive ReplacementKind where
   | multiplyDamage (source : Option ObjectId) (factor : Nat := 2)
   /-- CR 616.1e / 119: Modifies life gained by `player` (`amount * mult + add`). -/
   | modifyLifeGain (player : PlayerId) (add : Nat := 0) (mult : Nat := 1)
-  /-- CR 616.1e / 111: Creates an extra `extraToken` alongside each Food token created by `player`. -/
+  /-- CR 616.1e / 111: Creates `extraCount` extra `extraToken`s alongside each token
+  matching `triggerPred` created by `player`. -/
   | createExtraTokenWithFood (player : PlayerId) (extraToken : CardDef)
+      (extraCount : Nat := 1) (triggerPred : ObjectPred := .hasSubtype (.literal .food))
   /-- CR 616.1e / 111: Replaces tokens matching `fromPred` created under `player`'s control with `newToken`. -/
   | artifactTokensBecome (player : PlayerId) (newToken : CardDef) (fromPred : ObjectPred := .hasType .artifact)
   /-- CR 616.1e / 111: Multiplies the number of tokens created under `player`'s control by `factor`. -/
   | multiplyTokenCreation (player : PlayerId) (factor : Nat := 2)
   /-- CR 616.1e / 122.1d: Removes a stun counter from `object` instead of untapping it. -/
   | stunCounterUntap (object : ObjectId)
-deriving Repr, Inhabited, BEq
+deriving Inhabited, BEq
 
 /-- Priority tier of a `ReplacementKind` under CR 616.1a–e. -/
 def ReplacementKind.tier : ReplacementKind → ReplacementTier
@@ -169,7 +171,7 @@ structure ReplacementSpec where
   affectedPlayer : PlayerId := ⟨0⟩
   kind : ReplacementKind
   tier : ReplacementTier := kind.tier
-deriving Repr, Inhabited, BEq
+deriving Inhabited, BEq
 
 /-- The kind of prevention effect (CR 615). -/
 inductive PreventionKind where
@@ -185,7 +187,7 @@ inductive PreventionKind where
   | preventAllDamageToPlayer (player : PlayerId)
   /-- CR 122.1c: Shield counter on `object` prevents damage that would be dealt to it and removes a shield counter. -/
   | shieldCounterPreventDamage (object : ObjectId)
-deriving Repr, Inhabited, BEq
+deriving Inhabited, BEq
 
 /-- A prevention effect specification (CR 615). -/
 structure PreventionSpec where
@@ -194,13 +196,13 @@ structure PreventionSpec where
   controller : Option PlayerId := none
   affectedPlayer : PlayerId := ⟨0⟩
   kind : PreventionKind
-deriving Repr, Inhabited, BEq
+deriving Inhabited, BEq
 
 /-- Unified replacement or prevention effect (CR 614–616). -/
 inductive ReplacementOrPrevention where
   | replacement (spec : ReplacementSpec)
   | prevention (spec : PreventionSpec)
-deriving Repr, Inhabited, BEq
+deriving Inhabited, BEq
 
 /-- Priority tier of a replacement or prevention effect under CR 616.1a–e. -/
 def ReplacementOrPrevention.tier : ReplacementOrPrevention → ReplacementTier
@@ -218,7 +220,7 @@ structure ReplacementCandidate where
   spec : ReplacementOrPrevention
   affectedPlayer : PlayerId
   tier : ReplacementTier := spec.tier
-deriving Repr, Inhabited, BEq
+deriving Inhabited, BEq
 
 /-- Construct a `ReplacementCandidate` from a `ReplacementOrPrevention` (CR 616.1). -/
 def ReplacementOrPrevention.toCandidate : ReplacementOrPrevention → ReplacementCandidate
@@ -254,7 +256,7 @@ inductive EffectDuration where
   | whileInZone (obj : ObjectId) (z : Zone)
   /-- Lasts indefinitely (until the affected object leaves its zone, CR 400.7 / 611.2a). -/
   | indefinite
-deriving DecidableEq, Repr, Inhabited, BEq
+deriving DecidableEq, Inhabited, BEq
 
 /-- Whether this duration is a resolving-effect timed or `untilSourceLeaves`
 duration whose affected set is locked in when created (CR 611.2b–c / 702.26b,d,e). -/
@@ -279,7 +281,7 @@ inductive ObjectScope where
   | creaturesWithout (k : Array KeywordAbility)
   /-- Permanents of subtype `s` controlled by `p` (CR 611.3). -/
   | permanentsOfSubtype (p : PlayerId) (s : CardSubtype)
-deriving Repr, Inhabited, BEq
+deriving Inhabited, BEq
 
 /-- Abilities added by a Layer 6 effect (CR 613.1f). -/
 structure AbilitySet where
@@ -288,20 +290,20 @@ structure AbilitySet where
   staticAbilities : Array StaticAbility := #[]
   triggeredAbilities : Array TriggeredAbility := #[]
   ironFistTapGrants : Nat := 0
-deriving Repr, Inhabited, BEq
+deriving Inhabited, BEq
 
 /-- Abilities removed by a Layer 6 effect (CR 613.1f). -/
 inductive AbilityRemoval where
   | none
   | all
   | loseIndestructible
-deriving DecidableEq, Repr, Inhabited, BEq
+deriving DecidableEq, Inhabited, BEq
 
 /-- Layer 7a characteristic-defining ability or dynamic P/T effect (CR 604.3 / 613.4a). -/
 inductive PtCda where
   | cardsInHandPower
   | pumpPerArtifact
-deriving DecidableEq, Repr, Inhabited, BEq
+deriving DecidableEq, Inhabited, BEq
 
 /-- Layered characteristic-modifying effect in CR 613.1 / 613.4 order. -/
 inductive LayerEffect where
@@ -320,7 +322,7 @@ inductive LayerEffect where
   | ptSet (power toughness : Int)                                      -- Layer 7b (CR 613.4b)
   | ptModify (power toughness : Int)                                   -- Layer 7c (CR 613.4c)
   | ptSwitch                                                           -- Layer 7d (CR 613.4d)
-deriving Repr, Inhabited, BEq
+deriving Inhabited, BEq
 
 /-- Continuous rule or cost/restriction effect affecting a player (CR 611.2c / 613.11). -/
 inductive PlayerRule where
@@ -346,7 +348,7 @@ inductive PlayerRule where
   | hexproof (from? : Option QualityFilter := none) (sourceId? : Option ObjectId := none)
       (controller? : Option PlayerId := none)
   | maxHandSize (limit? : Option Nat)
-deriving Repr, Inhabited, BEq
+deriving Inhabited, BEq
 
 /-- Continuous rule or restriction effect affecting game rules or objects (CR 611.2c / 613.11). -/
 inductive GameRule where
@@ -363,14 +365,14 @@ inductive GameRule where
   | uncounterable (object : ObjectId)
   | commandEmblem (object : ObjectId)
   | extraTrigger (object : ObjectId) (extra : Nat)
-deriving Repr, Inhabited, BEq
+deriving Inhabited, BEq
 
 /-- Continuous permission to play or cast an object or spend mana on it (CR 611.2 / 701.18). -/
 inductive PlayPermissionSpec where
   | playFromExile (object : ObjectId) (perm : PlayPermission)
   | flashback (object : ObjectId)
   | colorlessGrant (object : ObjectId) (card : ObjectId)
-deriving Repr, Inhabited, BEq
+deriving Inhabited, BEq
 
 /-- Specification of a continuous effect (CR 611 / 613). -/
 inductive ContinuousEffectSpec where
@@ -380,7 +382,7 @@ inductive ContinuousEffectSpec where
   | replacement (r : ReplacementSpec) (d : EffectDuration := .untilEndOfTurn)
   | prevention (r : PreventionSpec) (d : EffectDuration := .untilEndOfTurn)
   | permission (p : Option PlayerId) (r : PlayPermissionSpec) (d : EffectDuration)
-deriving Repr, Inhabited, BEq
+deriving Inhabited, BEq
 
 abbrev ContinuousEffect := ContinuousEffectSpec
 
@@ -666,20 +668,20 @@ end ContinuousEffectSpec
 inductive ContinuousEffectEvent where
   | created (id : EffectId) (spec : ContinuousEffectSpec)
   | expired (id : EffectId) (spec? : Option ContinuousEffectSpec := none)
-deriving Repr, Inhabited, BEq
+deriving Inhabited, BEq
 
 /-- Who or what receives or loses counters (CR 122.1). Players store all
 counters, including poison counters (CR 122.1f), in `Player.counters`. -/
 inductive CounterTarget where
   | object (o : EventObject)
   | player (p : PlayerId)
-deriving Repr, Inhabited, BEq
+deriving Inhabited, BEq
 
 /-- Whether counters are put on or removed from a target (CR 122.1). -/
 inductive CounterDelta where
   | put (count : Nat)
   | removed (count : Nat)
-deriving DecidableEq, Repr, Inhabited, BEq
+deriving DecidableEq, Inhabited, BEq
 
 /-- Permanent status, counter, attachment, control, and designation events
 (CR 110.5, 122, 701.3, 701.26, 702.26, 708, 712). -/
@@ -702,14 +704,14 @@ inductive PermanentEvent where
   | designation (object : EventObject) (d : PermanentDesignation) (gained : Bool)
   | exerted (object : EventObject) (actor : PlayerId)                        -- 701.43a
   | exertCleared (object : EventObject) (player : PlayerId)                  -- 701.43a
-deriving Repr, Inhabited, BEq
+deriving Inhabited, BEq
 
 /-- Who or what receives damage (CR 120.1 / 120.2). -/
 inductive DamageRecipient where
   | permanent (object : EventObject)
   | player (player : PlayerId)
   | battle (object : EventObject)
-deriving Repr, Inhabited, BEq
+deriving Inhabited, BEq
 
 /-- One packet of damage dealt by a source to a recipient (CR 120.3 / 120.4b).
 Keywords such as deathtouch and lifelink are read from `source`. -/
@@ -718,7 +720,7 @@ structure DamagePacket where
   recipient : DamageRecipient
   amount : Nat
   combat : Bool := false
-deriving Repr, Inhabited, BEq
+deriving Inhabited, BEq
 
 /-- Damage facts and damage results (CR 120.3 / 120.4b). -/
 inductive DamageEvent where
@@ -733,7 +735,7 @@ inductive DamageEvent where
   | markedCleared (objects : Array ObjectId)
   /-- Damage that was prevented (CR 615.1 / 615.6). -/
   | prevented (source : EventObject) (recipient : DamageRecipient) (amount : Nat)
-deriving Repr, Inhabited, BEq
+deriving Inhabited, BEq
 
 /-- Life gain and life loss events (CR 119.2 / 119.3). -/
 inductive LifeEvent where
@@ -744,7 +746,7 @@ inductive LifeEvent where
   "pay N life" (CR 119.4): decreases `Player.life`. -/
   | lost (player : PlayerId) (amount : Nat)
       (fromDamage : Bool := false) (combat : Bool := false)
-deriving DecidableEq, Repr, Inhabited, BEq
+deriving DecidableEq, Inhabited, BEq
 
 /-- Zone-change, token/copy creation, and cease-to-exist events (CR 400.6, 400.7, 111.10, 704.5d–e). -/
 inductive ZoneEvent where
@@ -761,7 +763,7 @@ inductive ZoneEvent where
       (controller : PlayerId)
   | ceasedToExist
       (object : EventObject)
-deriving Repr, Inhabited, BEq
+deriving Inhabited, BEq
 
 /-- Why a player lost the game (CR 104.3 / 704.5a–c). -/
 inductive LossReason where
@@ -770,7 +772,7 @@ inductive LossReason where
   | poison
   | conceded
   | effect
-deriving DecidableEq, Repr, Inhabited, BEq
+deriving DecidableEq, Inhabited, BEq
 
 /-- Player-level actions that don't mutate a single object's zone, status, life,
 or damage (CR 104, 106.4, 500.5, 701.4, 701.20–25, 701.34, 701.54, 702.131, 726, 800.4a). -/
@@ -829,7 +831,7 @@ inductive PlayerEvent where
   | leftGame (player : PlayerId)
   /-- The game ended with `result` (CR 104). -/
   | gameEnded (result : GameResult)
-deriving DecidableEq, Repr, Inhabited, BEq
+deriving DecidableEq, Inhabited, BEq
 
 /-- Turn, phase, and step transitions and extra-turn/phase/step insertion (CR 500). -/
 inductive TurnEvent where
@@ -846,13 +848,13 @@ inductive TurnEvent where
   | extraStepAdded (step : Step) (anchor : StepAnchor)            -- 500.9
   /-- A departed player (and their entire team, if any) would have begun a turn here (CR 702.26m–n / 800.4j). -/
   | departedTurnSkipped (player : PlayerId)
-deriving DecidableEq, Repr, Inhabited, BEq
+deriving DecidableEq, Inhabited, BEq
 
 /-- How a spell was proposed to be cast (CR 601.2a). -/
 inductive CastWay where
   | normal
   | alternative (name : String)          -- flashback, sneak, impending, prepare, miracle, cascade, free copy, etc.
-deriving DecidableEq, Repr, Inhabited, BEq
+deriving DecidableEq, Inhabited, BEq
 
 /-- An additional or alternative cost choice recorded during announcement (CR 601.2b). -/
 inductive AdditionalCostChoice where
@@ -870,14 +872,14 @@ inductive AdditionalCostChoice where
   | sneak (returned : ObjectId) (attackTarget : Option AttackTarget := none)
   | beamMeUp (returned : ObjectId)
   | genericMana (amount : Nat)
-deriving DecidableEq, Repr, Inhabited, BEq
+deriving DecidableEq, Inhabited, BEq
 
 /-- Whether an activated ability is a non-mana or mana ability (CR 602.2b / 605.3b). -/
 inductive ActivationKind where
   | nonMana (loyalty : Option Int) (equip : Bool) (powerUp : Bool) (boast : Bool)
       (abilityIdx : Option Nat := none) (exhaust : Bool := false)
   | mana (abilityIdx : Option Nat := none) (powerUp : Bool := false) (exhaust : Bool := false)
-deriving DecidableEq, Repr, Inhabited, BEq
+deriving DecidableEq, Inhabited, BEq
 
 def ActivationKind.abilityIdx? : ActivationKind → Option Nat
   | .nonMana _ _ _ _ idx _ => idx
@@ -893,7 +895,7 @@ inductive CastEvent where
   | spellCast (spell : EventObject) (player : PlayerId) (fromZone : Zone)          -- 601.2i
   | abilityActivated (ability : ObjectId) (source : EventObject) (player : PlayerId)
       (kind : ActivationKind)                                                       -- 602.2b; mana abilities 605.3b
-deriving Repr, Inhabited, BEq
+deriving Inhabited, BEq
 
 /-- Stack-entry and ability-metadata payload for `TriggerQueueEvent.putOnStack` (CR 603.3 / 603.12). -/
 structure StackTriggerSpec where
@@ -910,7 +912,7 @@ structure StackTriggerSpec where
   triggerCauseController : Option PlayerId := none
   triggerCausePower : Option Int := none
   triggerCauseStatus : Option Status := none
-deriving Repr, Inhabited, BEq
+deriving Inhabited, BEq
 
 /-- Triggered ability queueing and stack placement events (CR 603.2 / 603.3). -/
 inductive TriggerQueueEvent where
@@ -919,7 +921,7 @@ inductive TriggerQueueEvent where
   | putOnStack (stackObj : ObjectId) (source : EventObject) (controller : PlayerId)
       (spec : StackTriggerSpec := {})                                               -- 603.3
   | modeChosen (source : ObjectId) (mode : Nat) (lifetime : Bool := false)          -- 603.3c / 700.2
-deriving Repr, Inhabited, BEq
+deriving Inhabited, BEq
 
 /-- Stack-object events (CR 608 / 707.10). -/
 inductive StackObjectEvent where
@@ -931,7 +933,7 @@ inductive StackObjectEvent where
       (ability : Option TriggeredAbility := none)
   /-- `obj` was removed from the stack on resolution because its intervening “if” condition failed or all its targets were illegal (CR 603.4 / 608.2a / 608.2b). -/
   | removedOnResolution (obj : EventObject)
-deriving Repr, Inhabited, BEq
+deriving Inhabited, BEq
 
 /-- Combat declaration, state transitions, damage assignment, and removal events (CR 506–511). -/
 inductive CombatEvent where
@@ -943,14 +945,14 @@ inductive CombatEvent where
   | damageAssigned (firstStrike : Bool) (forAttackers : Bool)
       (assignments : Array CreatureCombatAssignment)
   | removedFromCombat (object : EventObject)
-deriving Repr, Inhabited, BEq
+deriving Inhabited, BEq
 
 /-- Lifecycle events for CR 603.7 delayed triggered abilities. -/
 inductive DelayedTriggerEvent where
   | created (dt : DelayedTrigger)
   | consumed (dt : DelayedTrigger)
   | expired (dt : DelayedTrigger)
-deriving Repr, Inhabited, BEq
+deriving Inhabited, BEq
 
 /-- A rules-level occurrence in the game (CR 603.2 / 610 / 611 / 614). -/
 inductive RulesEvent where
@@ -978,7 +980,7 @@ inductive RulesEvent where
   | continuousEffect (e : ContinuousEffectEvent)
   /-- Delayed triggered ability creation, consumption, and expiration events (CR 603.7). -/
   | delayedTrigger (e : DelayedTriggerEvent)
-deriving Repr, Inhabited, BEq
+deriving Inhabited, BEq
 
 /-- One batch of identical tokens in a proposed token-creation event, tracked
 through the CR 616.1 replacement loop. -/
@@ -992,7 +994,7 @@ structure ProposedTokenBatch where
   extraCounters : CounterBag := #[]
   cause : Option EventCause := none
   isBonus : Bool := false
-deriving Repr, Inhabited, BEq
+deriving Inhabited, BEq
 
 /-- One pending graveyard move determined during a single CR 704.3 state-based
 action check (`checkSBACounted`). -/
@@ -1002,7 +1004,7 @@ structure SbaGraveyardMove where
   verb : Option ZoneVerb := none
   actor : Option PlayerId := none
   sba : StateBasedAction
-deriving Repr, Inhabited, BEq
+deriving Inhabited, BEq
 
 /-- How `Game.logPutCounterDelta` formats the post-replacement log for `kind`
 counters put on a permanent. -/
@@ -1023,7 +1025,7 @@ inductive PutCounterLog where
   | received
   /-- `"<name> enters with a(n) <kind> counter"` / `"<name> enters with <k> <kind> counters"`. -/
   | entersWith
-deriving DecidableEq, Repr, Inhabited, BEq
+deriving DecidableEq, Inhabited, BEq
 
 /-- Post-entry log mode for `Entering.enterBattlefieldBatch` once arrival on
 `.battlefield` completes. -/
@@ -1033,7 +1035,7 @@ inductive PutBattlefieldEntryLog where
   | entersTapped
   /-- `"<player> puts <name> onto the battlefield[ tapped]"` (`placeSearchedBatch`). -/
   | playerPuts (p : PlayerId)
-deriving DecidableEq, Repr, Inhabited, BEq
+deriving DecidableEq, Inhabited, BEq
 
 /-- Mode of a generic pause-safe multi-object zone-move batch (`WorkStep.moveBatch`). -/
 inductive MoveBatchKind where
@@ -1163,7 +1165,7 @@ inductive SbaSweepStage where
   | copiesOutside
   | finalChapterSagas
   | illegalAttachments
-deriving DecidableEq, Repr, Inhabited, BEq
+deriving DecidableEq, Inhabited, BEq
 
 /-- Stage of `ActivationCosts.finishActivationExtraCosts` across `Pending.chooseReplacement` pauses. -/
 inductive ActivationExtraCostStage where
@@ -1171,26 +1173,26 @@ inductive ActivationExtraCostStage where
   | stunAndSacrifice
   | sacrificeAndExile
   | exileOnly
-deriving DecidableEq, Repr, Inhabited, BEq
+deriving DecidableEq, Inhabited, BEq
 
 /-- Stage of `SacrificeDiscard.finishConniveDraws` across `Pending.chooseReplacement` pauses. -/
 inductive ConniveDrawStage where
   | draws
   | discardOnly
-deriving DecidableEq, Repr, Inhabited, BEq
+deriving DecidableEq, Inhabited, BEq
 
 /-- Stage of `Pumps.finishAmassOn` across `Pending.chooseReplacement` pauses. -/
 inductive AmassStage where
   | putCounters
   | postCounters
-deriving DecidableEq, Repr, Inhabited, BEq
+deriving DecidableEq, Inhabited, BEq
 
 /-- Stage of `Tokens.empowerJaceStep` across `Pending.chooseReplacement` pauses. -/
 inductive EmpowerJaceStage where
   | initial
   | afterTokenCreate
   | afterPutCounters (prevLoyalty : Nat)
-deriving DecidableEq, Repr, Inhabited, BEq
+deriving DecidableEq, Inhabited, BEq
 
 /-- Stage of `ResolutionHelpers.resumeFlickerLoop` across `Pending.chooseReplacement` pauses. -/
 inductive FlickerStage where
@@ -1199,7 +1201,7 @@ inductive FlickerStage where
   | startReturnBatch
   | returnBatch
   | postReturn
-deriving DecidableEq, Repr, Inhabited, BEq
+deriving DecidableEq, Inhabited, BEq
 
 /-- Sequential cost-payment stage of `Decisions.finishProposedSpellCosts`
 across `Pending.chooseReplacement` pauses (CR 601.2h). -/
@@ -1208,7 +1210,7 @@ inductive ProposedSpellCostStage where
   | behold
   | sneak
   | finalize
-deriving DecidableEq, Repr, Inhabited, BEq
+deriving DecidableEq, Inhabited, BEq
 
 /-- Deferred library-bottoming or CR 704.5e copy cleanup run once a mid-resolution
 proposed spell finishes casting (`becomeCast`) or is reversed (`reverseProposedSpell?`). -/
@@ -1217,7 +1219,7 @@ inductive PostCastCleanup where
   | grimaBottom (victim : PlayerId) (cardId : ObjectId) (others : Array ObjectId)
   | copyCeaseToExist (copyId : ObjectId)
   | lookedBottom (caster : PlayerId) (cardId : ObjectId) (allLooked : Array ObjectId)
-deriving Repr, Inhabited, BEq
+deriving Inhabited, BEq
 
 /-- Action boundary marker within a proposal slice so `reverseToProposalCheckpoint?`
 can reverse or retain discrete mana abilities and cost actions as whole CR 734.1
@@ -1225,7 +1227,7 @@ actions. -/
 inductive ProposalActionKind where
   | manaAbility (source : Option ObjectId := none)
   | costAction
-deriving DecidableEq, Repr, Inhabited, BEq
+deriving DecidableEq, Inhabited, BEq
 
 /-- Final CR 608.2n / 608.2p / 608.3 step run when a resolving stack object's
 `ContinuationFrame` completes all `Pending` and `resolveRandom` pauses. -/
@@ -1233,7 +1235,7 @@ inductive ResolutionFinish where
   | ability (objId : ObjectId) (snap : EventObject) (controller : PlayerId)
       (sourceId : Option ObjectId := none) (sagaChapter : Option Nat := none)
   | spell (entry : StackEntry) (snap : EventObject) (fromGy : Bool)
-deriving Repr, Inhabited, BEq
+deriving Inhabited, BEq
 
 /-- Structured mutation to a `StackEntry` identified by `objectId`. -/
 inductive StackEntryChange where
@@ -1241,7 +1243,7 @@ inductive StackEntryChange where
   | targetsAnnounced (done : Bool)
   | lastKnownPT (power toughness : Option Int)
   | clearChosenModes
-deriving Repr, Inhabited, BEq
+deriving Inhabited, BEq
 
 /-- Execution context for the unified Phase-8 `Instruction` interpreter (CR 608.2). -/
 structure InterpCtx where
@@ -1264,7 +1266,7 @@ structure InterpCtx where
   skippedOptionalSlots : Array Nat := #[]
   /-- Active one-shot effect ID for CR 614.6 event-slice outcome summarization. -/
   oneShotEffectId : EffectId := ⟨0⟩
-deriving Repr, Inhabited, BEq
+deriving Inhabited, BEq
 
 /-- Per-target item for immediate-flicker two-batch moves (`DelayedReturnSpec.immediately`,
 `returnThenExileAtEndStep`, `returnIfThenExileAtEndStep`). -/
@@ -1274,13 +1276,13 @@ structure ImmediateFlickerItem where
   cardName : String
   tapped : Bool
   returnable : Bool
-deriving Repr, Inhabited, BEq
+deriving Inhabited, BEq
 
 /-- Continuation action for a random object selected by `RandomRequest.chooseObject`. -/
 inductive RandomObjectAction where
   | discard (p : PlayerId)
   | putBattlefieldRestBottom (controller : PlayerId) (revealed : Array ObjectId)
-deriving Repr, Inhabited, BEq
+deriving Inhabited, BEq
 
 /-- Action run by `InterpCont.onObjectsChoice` once `ResolutionChoice.chooseObjects` delivers its selection. -/
 inductive InterpObjectsAction where
@@ -1297,7 +1299,7 @@ inductive InterpObjectsAction where
   | removeAnyCounterAndDraw (p : PlayerId) (cause : EventCause)
   /-- Deliver chosen objects as a `StepOutcome` override to an enclosing `.bindClose`. -/
   | deliverToBind
-deriving Repr, Inhabited, BEq
+deriving Inhabited, BEq
 
 /-- APNAP simultaneous multi-player choice mode for `InterpCont.collectPlayersChoice` (CR 101.4). -/
 inductive MultiPlayerCollectMode where
@@ -1311,7 +1313,7 @@ inductive MultiPlayerCollectMode where
   | discardCards (count : Nat) (afterBatch? : Option (Nat × ObjectPred × Instruction) := none)
   /-- Each player may choose to discard their hand and draw `drawCount` cards simultaneously. -/
   | mayWheel (drawCount : Nat)
-deriving Repr, Inhabited, BEq
+deriving Inhabited, BEq
 
 /-- Post-batch continuation for `InterpCont.afterMultiPlayerBatch`. -/
 inductive MultiPlayerAfterBatch where
@@ -1324,7 +1326,7 @@ inductive MultiPlayerAfterBatch where
   | wheelDraws (drawCount : Nat) (remainingPlayers : Array PlayerId)
   /-- Tempt `controller` with the Ring after simultaneous combat-damager sacrifices. -/
   | temptRing (controller : PlayerId)
-deriving Repr, Inhabited, BEq
+deriving Inhabited, BEq
 
 /-- One suspended continuation frame inside the unified `Instruction` interpreter. -/
 inductive InterpCont where
@@ -1464,7 +1466,7 @@ inductive InterpCont where
   | afterRevealUntilExileLoop (p : PlayerId) (matchPred : ObjectPred) (limit : Nat)
       (hits : Array ObjectId) (cause : EventCause)
       (pendingTop? : Option ObjectId := none)
-deriving Repr, Inhabited, BEq
+deriving Inhabited, BEq
 
 /-- Complete resumable state of the unified `Instruction` interpreter. -/
 structure InterpState where
@@ -1472,7 +1474,7 @@ structure InterpState where
   queue : Array Instruction := #[]
   pc : Nat := 0
   stack : Array InterpCont := #[]
-deriving Repr, Inhabited, BEq
+deriving Inhabited, BEq
 
 /-- True when all instructions in `st.queue` starting at cursor `st.pc` have been consumed. -/
 @[inline] def InterpState.isQueueEmpty (st : InterpState) : Bool :=
@@ -2958,7 +2960,7 @@ inductive ReplacementWatch where
   | wouldPutCounter
   /-- A permanent would untap. -/
   | wouldUntap
-deriving Repr, Inhabited, BEq, DecidableEq
+deriving Inhabited, BEq, DecidableEq
 
 /-- Whether this change is one `watch` replaces or modifies. -/
 def watches (e : GameEvent) (watch : ReplacementWatch) : Bool :=
@@ -3026,37 +3028,56 @@ def countersPutInEvent (e : GameEvent) : Array (EventObject × CounterKind × Na
 def countersPut (events : Array GameEvent) : Array (EventObject × CounterKind × Nat × Option PlayerId) :=
   events.foldl (fun acc e => acc ++ e.countersPutInEvent) #[]
 
+/-- Fold over events in `[lo, min hi events.size)` belonging to `turn`. -/
+@[inline] def foldTurnRange {α : Type} (events : Array GameEvent) (turn : Nat) (init : α)
+    (f : α → GameEvent → α) (lo : Nat := 0) (hi : Nat := events.size) : α := Id.run do
+  let hi' := min hi events.size
+  let mut acc := init
+  for i in [lo:hi'] do
+    let e := events[i]!
+    if e.turn == turn then
+      acc := f acc e
+  return acc
+
+/-- True when any event in `[lo, min hi events.size)` belonging to `turn` satisfies `p`. -/
+@[inline] def anyTurnRange (events : Array GameEvent) (turn : Nat)
+    (p : GameEvent → Bool) (lo : Nat := 0) (hi : Nat := events.size) : Bool := Id.run do
+  let hi' := min hi events.size
+  for i in [lo:hi'] do
+    let e := events[i]!
+    if e.turn == turn && p e then
+      return true
+  return false
+
 /-- Cards `p` drew on `turn` in `events`. -/
-def draws (events : Array GameEvent) (turn : Nat) (p : PlayerId) : Nat :=
-  events.foldl (fun n e =>
-    if e.turn != turn then n
-    else
-      match e.change with
-      | .rules (.zone (.moved _ _ _ _ (.draw _ _) (some q) _ _)) => if q == p then n + 1 else n
-      | _ => n) 0
+def draws (events : Array GameEvent) (turn : Nat) (p : PlayerId)
+    (lo : Nat := 0) (hi : Nat := events.size) : Nat :=
+  foldTurnRange events turn 0 (fun n e =>
+    match e.change with
+    | .rules (.zone (.moved _ _ _ _ (.draw _ _) (some q) _ _)) => if q == p then n + 1 else n
+    | _ => n) lo hi
 
 /-- Life `p` gained on `turn`. -/
-def lifeGained (events : Array GameEvent) (turn : Nat) (p : PlayerId) : Nat :=
-  events.foldl (fun n e =>
-    if e.turn != turn then n
-    else
-      match e.change with
-      | .rules (.life (.gained q amount)) => if q == p then n + amount else n
-      | _ => n) 0
+def lifeGained (events : Array GameEvent) (turn : Nat) (p : PlayerId)
+    (lo : Nat := 0) (hi : Nat := events.size) : Nat :=
+  foldTurnRange events turn 0 (fun n e =>
+    match e.change with
+    | .rules (.life (.gained q amount)) => if q == p then n + amount else n
+    | _ => n) lo hi
 
 /-- Creatures that died on `turn`. -/
-def creatureDeaths (events : Array GameEvent) (turn : Nat) : Nat :=
-  events.foldl (fun n e =>
-    if e.turn == turn && e.isCreatureToGraveyard then n + 1 else n) 0
+def creatureDeaths (events : Array GameEvent) (turn : Nat)
+    (lo : Nat := 0) (hi : Nat := events.size) : Nat :=
+  foldTurnRange events turn 0 (fun n e =>
+    if e.isCreatureToGraveyard then n + 1 else n) lo hi
 
 /-- Spells `p` cast on `turn`. -/
-def spellsCast (events : Array GameEvent) (turn : Nat) (p : PlayerId) : Nat :=
-  events.foldl (fun n e =>
-    if e.turn != turn then n
-    else
-      match e.change with
-      | .rules (.cast (.spellCast _ q _)) => if q == p then n + 1 else n
-      | _ => n) 0
+def spellsCast (events : Array GameEvent) (turn : Nat) (p : PlayerId)
+    (lo : Nat := 0) (hi : Nat := events.size) : Nat :=
+  foldTurnRange events turn 0 (fun n e =>
+    match e.change with
+    | .rules (.cast (.spellCast _ q _)) => if q == p then n + 1 else n
+    | _ => n) lo hi
 
 /-- Spells `p` cast across the entire game. -/
 def spellsCastThisGame (events : Array GameEvent) (p : PlayerId) : Nat :=
@@ -3066,13 +3087,12 @@ def spellsCastThisGame (events : Array GameEvent) (p : PlayerId) : Nat :=
     | _ => n) 0
 
 /-- Number of times `p` faced a dilemma on `turn` (CR 700.17). -/
-def dilemmasFaced (events : Array GameEvent) (turn : Nat) (p : PlayerId) : Nat :=
-  events.foldl (fun n e =>
-    if e.turn != turn then n
-    else
-      match e.change with
-      | .rules (.player (.facedDilemma q)) => if q == p then n + 1 else n
-      | _ => n) 0
+def dilemmasFaced (events : Array GameEvent) (turn : Nat) (p : PlayerId)
+    (lo : Nat := 0) (hi : Nat := events.size) : Nat :=
+  foldTurnRange events turn 0 (fun n e =>
+    match e.change with
+    | .rules (.player (.facedDilemma q)) => if q == p then n + 1 else n
+    | _ => n) lo hi
 
 /-- Number of extra turns `p` has begun this game (CR 500.7). -/
 def extraTurnsBegunThisGame (events : Array GameEvent) (p : PlayerId) : Nat :=
@@ -3082,61 +3102,60 @@ def extraTurnsBegunThisGame (events : Array GameEvent) (p : PlayerId) : Nat :=
     | _ => n) 0
 
 /-- `p` scried at least one card on `turn`. -/
-def scried (events : Array GameEvent) (turn : Nat) (p : PlayerId) : Bool :=
-  events.any fun e =>
-    e.turn == turn &&
-      match e.change with
-      | .rules (.player (.scried q _ _ _ asked)) => q == p && asked > 0
-      | _ => false
+def scried (events : Array GameEvent) (turn : Nat) (p : PlayerId)
+    (lo : Nat := 0) (hi : Nat := events.size) : Bool :=
+  anyTurnRange events turn (fun e =>
+    match e.change with
+    | .rules (.player (.scried q _ _ _ asked)) => q == p && asked > 0
+    | _ => false) lo hi
 
 /-- `p` surveilled on `turn`. Surveil 0 does not count. -/
-def surveilled (events : Array GameEvent) (turn : Nat) (p : PlayerId) : Bool :=
-  events.any fun e =>
-    e.turn == turn &&
-      match e.change with
-      | .rules (.player (.surveilled q _ _ _ asked)) => q == p && asked > 0
-      | _ => false
+def surveilled (events : Array GameEvent) (turn : Nat) (p : PlayerId)
+    (lo : Nat := 0) (hi : Nat := events.size) : Bool :=
+  anyTurnRange events turn (fun e =>
+    match e.change with
+    | .rules (.player (.surveilled q _ _ _ asked)) => q == p && asked > 0
+    | _ => false) lo hi
 
 /-- An artifact entered under `p`'s control on `turn`. -/
-def artifactEntered (events : Array GameEvent) (turn : Nat) (p : PlayerId) : Bool :=
-  events.any fun e =>
-    e.turn == turn &&
-      match e.change with
-      | .rules (.zone (.moved _ after fromZone .battlefield _ _ _ _)) =>
-        fromZone != .battlefield && !after.phasedOut && after.controller == some p && after.artifact
-      | .rules (.zone (.created object q)) =>
-        object.zone == .battlefield && !object.phasedOut && (object.controller.getD q) == p && object.artifact
-      | _ => false
+def artifactEntered (events : Array GameEvent) (turn : Nat) (p : PlayerId)
+    (lo : Nat := 0) (hi : Nat := events.size) : Bool :=
+  anyTurnRange events turn (fun e =>
+    match e.change with
+    | .rules (.zone (.moved _ after fromZone .battlefield _ _ _ _)) =>
+      fromZone != .battlefield && !after.phasedOut && after.controller == some p && after.artifact
+    | .rules (.zone (.created object q)) =>
+      object.zone == .battlefield && !object.phasedOut && (object.controller.getD q) == p && object.artifact
+    | _ => false) lo hi
 
 /-- A permanent of `subtype` entered under `p`'s control on `turn`. -/
 def subtypeEntered (events : Array GameEvent) (turn : Nat) (p : PlayerId)
-    (subtype : CardSubtype) : Bool :=
-  events.any fun e =>
-    e.turn == turn &&
-      match e.change with
-      | .rules (.zone (.moved _ after fromZone .battlefield _ _ _ _)) =>
-        fromZone != .battlefield && !after.phasedOut && after.controller == some p && after.hasSubtype subtype
-      | .rules (.zone (.created object q)) =>
-        object.zone == .battlefield && !object.phasedOut && (object.controller.getD q) == p && object.hasSubtype subtype
-      | _ => false
+    (subtype : CardSubtype) (lo : Nat := 0) (hi : Nat := events.size) : Bool :=
+  anyTurnRange events turn (fun e =>
+    match e.change with
+    | .rules (.zone (.moved _ after fromZone .battlefield _ _ _ _)) =>
+      fromZone != .battlefield && !after.phasedOut && after.controller == some p && after.hasSubtype subtype
+    | .rules (.zone (.created object q)) =>
+      object.zone == .battlefield && !object.phasedOut && (object.controller.getD q) == p && object.hasSubtype subtype
+    | _ => false) lo hi
 
 /-- `p` activated a loyalty ability on `turn`. -/
-def activatedLoyalty (events : Array GameEvent) (turn : Nat) (p : PlayerId) : Bool :=
-  events.any fun e =>
-    e.turn == turn &&
-      match e.change with
-      | .rules (.cast (.abilityActivated _ _ q (.nonMana (some _) ..))) => q == p
-      | _ => false
+def activatedLoyalty (events : Array GameEvent) (turn : Nat) (p : PlayerId)
+    (lo : Nat := 0) (hi : Nat := events.size) : Bool :=
+  anyTurnRange events turn (fun e =>
+    match e.change with
+    | .rules (.cast (.abilityActivated _ _ q (.nonMana (some _) ..))) => q == p
+    | _ => false) lo hi
 
 /-- `p` was dealt noncombat damage on `turn`. -/
-def dealtNoncombat (events : Array GameEvent) (turn : Nat) (p : PlayerId) : Bool :=
-  events.any fun e =>
-    e.turn == turn &&
-      match e.change with
-      | .rules (.damage (.dealt pkts)) =>
-        pkts.any (fun pkt => !pkt.combat && pkt.amount > 0 && pkt.recipient == .player p)
-      | .rules (.life (.lost q amt true false)) => q == p && amt > 0
-      | _ => false
+def dealtNoncombat (events : Array GameEvent) (turn : Nat) (p : PlayerId)
+    (lo : Nat := 0) (hi : Nat := events.size) : Bool :=
+  anyTurnRange events turn (fun e =>
+    match e.change with
+    | .rules (.damage (.dealt pkts)) =>
+      pkts.any (fun pkt => !pkt.combat && pkt.amount > 0 && pkt.recipient == .player p)
+    | .rules (.life (.lost q amt true false)) => q == p && amt > 0
+    | _ => false) lo hi
 
 /-- Index of the `CastEvent.spellCast` event for `spell`, `0` when `events`
 identifies `spell` as a non-spell stack ability, uncast stack copy, or
@@ -3298,189 +3317,178 @@ def legendaryManaSpentOn (events : Array GameEvent) (spell : ObjectId) : Bool :=
   riderManaSpentOn events spell .cantBeCountered
 
 /-- Creature spells `p` cast on `turn`. -/
-def creatureSpells (events : Array GameEvent) (turn : Nat) (p : PlayerId) : Nat :=
-  events.foldl (fun n e =>
-    if e.turn != turn then n
-    else
-      match e.change with
-      | .rules (.cast (.spellCast spell q _)) => if q == p && spell.creature then n + 1 else n
-      | _ => n) 0
+def creatureSpells (events : Array GameEvent) (turn : Nat) (p : PlayerId)
+    (lo : Nat := 0) (hi : Nat := events.size) : Nat :=
+  foldTurnRange events turn 0 (fun n e =>
+    match e.change with
+    | .rules (.cast (.spellCast spell q _)) => if q == p && spell.creature then n + 1 else n
+    | _ => n) lo hi
 
 /-- Noncreature spells `p` cast on `turn`. -/
-def noncreatureSpells (events : Array GameEvent) (turn : Nat) (p : PlayerId) : Nat :=
-  events.foldl (fun n e =>
-    if e.turn != turn then n
-    else
-      match e.change with
-      | .rules (.cast (.spellCast spell q _)) => if q == p && !spell.creature then n + 1 else n
-      | _ => n) 0
+def noncreatureSpells (events : Array GameEvent) (turn : Nat) (p : PlayerId)
+    (lo : Nat := 0) (hi : Nat := events.size) : Nat :=
+  foldTurnRange events turn 0 (fun n e =>
+    match e.change with
+    | .rules (.cast (.spellCast spell q _)) => if q == p && !spell.creature then n + 1 else n
+    | _ => n) lo hi
 
 /-- Cards `p` milled on `turn` (CR 701.17a / 701.17c, including replacement redirects). -/
-def milled (events : Array GameEvent) (turn : Nat) (p : PlayerId) : Nat :=
-  events.foldl (fun n e =>
-    if e.turn != turn then n
-    else
-      match e.change with
-      | .rules (.zone (.moved _ _ (.library owner) toZone .mill _ _ _)) =>
-        if owner == p && toZone != .library p then n + 1 else n
-      | _ => n) 0
+def milled (events : Array GameEvent) (turn : Nat) (p : PlayerId)
+    (lo : Nat := 0) (hi : Nat := events.size) : Nat :=
+  foldTurnRange events turn 0 (fun n e =>
+    match e.change with
+    | .rules (.zone (.moved _ _ (.library owner) toZone .mill _ _ _)) =>
+      if owner == p && toZone != .library p then n + 1 else n
+    | _ => n) lo hi
 
 /-- `p` has already drawn the first card of their draw step on `turn`. -/
-def drewFirstOfDrawStep (events : Array GameEvent) (turn : Nat) (p : PlayerId) : Bool :=
-  events.any fun e =>
-    e.turn == turn &&
-      match e.change with
-      | .rules (.zone (.moved _ _ _ _ (.draw _ true) (some q) _ _)) => q == p
-      | _ => false
+def drewFirstOfDrawStep (events : Array GameEvent) (turn : Nat) (p : PlayerId)
+    (lo : Nat := 0) (hi : Nat := events.size) : Bool :=
+  anyTurnRange events turn (fun e =>
+    match e.change with
+    | .rules (.zone (.moved _ _ _ _ (.draw _ true) (some q) _ _)) => q == p
+    | _ => false) lo hi
 
 /-- Equip abilities `p` completed on `turn`. -/
-def equipActivations (events : Array GameEvent) (turn : Nat) (p : PlayerId) : Nat :=
-  events.foldl (fun n e =>
-    if e.turn != turn then n
-    else
-      match e.change with
-      | .rules (.cast (.abilityActivated _ _ q (.nonMana _ true ..))) => if q == p then n + 1 else n
-      | _ => n) 0
+def equipActivations (events : Array GameEvent) (turn : Nat) (p : PlayerId)
+    (lo : Nat := 0) (hi : Nat := events.size) : Nat :=
+  foldTurnRange events turn 0 (fun n e =>
+    match e.change with
+    | .rules (.cast (.abilityActivated _ _ q (.nonMana _ true ..))) => if q == p then n + 1 else n
+    | _ => n) lo hi
 
 /-- Mana values of spells `p` cast on `turn`, oldest first. Copies are absent. -/
-def castManaValues (events : Array GameEvent) (turn : Nat) (p : PlayerId) : Array Nat :=
-  events.foldl (fun acc e =>
-    if e.turn != turn then acc
-    else
-      match e.change with
-      | .rules (.cast (.spellCast spell q _)) => if q == p then acc.push spell.manaValue else acc
-      | _ => acc) #[]
+def castManaValues (events : Array GameEvent) (turn : Nat) (p : PlayerId)
+    (lo : Nat := 0) (hi : Nat := events.size) : Array Nat :=
+  foldTurnRange events turn #[] (fun acc e =>
+    match e.change with
+    | .rules (.cast (.spellCast spell q _)) => if q == p then acc.push spell.manaValue else acc
+    | _ => acc) lo hi
 
 /-- Cards `p` discarded on `turn` (CR 701.9c, including replacement redirects). -/
-def discards (events : Array GameEvent) (turn : Nat) (p : PlayerId) : Nat :=
-  events.foldl (fun n e =>
-    if e.turn != turn then n
-    else
-      match e.change with
-      | .rules (.zone (.moved _ _ (.hand q) toZone .discard _ _ _)) =>
-        if q == p && toZone != .hand q then n + 1 else n
-      | _ => n) 0
+def discards (events : Array GameEvent) (turn : Nat) (p : PlayerId)
+    (lo : Nat := 0) (hi : Nat := events.size) : Nat :=
+  foldTurnRange events turn 0 (fun n e =>
+    match e.change with
+    | .rules (.zone (.moved _ _ (.hand q) toZone .discard _ _ _)) =>
+      if q == p && toZone != .hand q then n + 1 else n
+    | _ => n) lo hi
 
 /-- Life `p` lost on `turn`, including life lost to damage. -/
-def lifeLost (events : Array GameEvent) (turn : Nat) (p : PlayerId) : Nat :=
-  events.foldl (fun n e =>
-    if e.turn != turn then n
-    else
-      match e.change with
-      | .rules (.life (.lost q amount _ _)) => if q == p then n + amount else n
-      | _ => n) 0
+def lifeLost (events : Array GameEvent) (turn : Nat) (p : PlayerId)
+    (lo : Nat := 0) (hi : Nat := events.size) : Nat :=
+  foldTurnRange events turn 0 (fun n e =>
+    match e.change with
+    | .rules (.life (.lost q amount _ _)) => if q == p then n + amount else n
+    | _ => n) lo hi
 
 /-- Counted resolutions for `p` on `turn` (optionally filtered to a specific
 `sourceId` and/or `ability` for per-ability resolution counting). -/
 def resolutions (events : Array GameEvent) (turn : Nat) (p : PlayerId)
     (sourceId : Option ObjectId := none)
-    (ability : Option TriggeredAbility := none) : Nat :=
-  events.foldl (fun n e =>
-    if e.turn != turn then n
-    else
-      match e.change with
-      | .rules (.stackObject (.resolved obj nth sId ab?)) =>
-        let ctrlMatch := sourceId.isSome || (obj.controller.getD obj.owner) == p
-        let srcMatch :=
-          match sourceId with
-          | some sid => sId == some sid
-          | none => true
-        let abMatch :=
-          match ability with
-          | some ab => ab? == some ab
-          | none => true
-        if nth > 0 && ctrlMatch && srcMatch && abMatch then n + 1 else n
-      | _ => n) 0
+    (ability : Option TriggeredAbility := none)
+    (lo : Nat := 0) (hi : Nat := events.size) : Nat :=
+  foldTurnRange events turn 0 (fun n e =>
+    match e.change with
+    | .rules (.stackObject (.resolved obj nth sId ab?)) =>
+      let ctrlMatch := sourceId.isSome || (obj.controller.getD obj.owner) == p
+      let srcMatch :=
+        match sourceId with
+        | some sid => sId == some sid
+        | none => true
+      let abMatch :=
+        match ability with
+        | some ab => ab? == some ab
+        | none => true
+      if nth > 0 && ctrlMatch && srcMatch && abMatch then n + 1 else n
+    | _ => n) lo hi
 
 /-- `ab` on `sourceId` has already triggered on `turn` in `events` (CR 603.2h). -/
 def abilityTriggeredThisTurn (events : Array GameEvent) (turn : Nat)
-    (sourceId : ObjectId) (ab : TriggeredAbility) : Bool :=
-  events.any fun e =>
-    e.turn == turn &&
-      match e.change with
-      | .rules (.triggerQueue (.triggered source _ ability _)) =>
-        source.id == some sourceId && ability == ab
-      | _ => false
+    (sourceId : ObjectId) (ab : TriggeredAbility)
+    (lo : Nat := 0) (hi : Nat := events.size) : Bool :=
+  anyTurnRange events turn (fun e =>
+    match e.change with
+    | .rules (.triggerQueue (.triggered source _ ability _)) =>
+      source.id == some sourceId && ability == ab
+    | _ => false) lo hi
 
 /-- An ability on `sourceId` has triggered on `turn` in `events` (CR 603.2h). -/
 def sourceTriggeredThisTurn (events : Array GameEvent) (turn : Nat)
-    (sourceId : ObjectId) : Bool :=
-  events.any fun e =>
-    e.turn == turn &&
-      match e.change with
-      | .rules (.triggerQueue (.triggered source _ _ _)) =>
-        source.id == some sourceId
-      | _ => false
+    (sourceId : ObjectId) (lo : Nat := 0) (hi : Nat := events.size) : Bool :=
+  anyTurnRange events turn (fun e =>
+    match e.change with
+    | .rules (.triggerQueue (.triggered source _ _ _)) =>
+      source.id == some sourceId
+    | _ => false) lo hi
 
 /-- Lands `p` played on `turn` (CR 305.1). -/
-def landsPlayed (events : Array GameEvent) (turn : Nat) (p : PlayerId) : Nat :=
-  events.foldl (fun n e =>
-    if e.turn != turn then n
-    else
-      match e.change with
-      | .rules (.zone (.moved _ _ _ _ .playLand (some q) _ _)) => if q == p then n + 1 else n
-      | _ => n) 0
+def landsPlayed (events : Array GameEvent) (turn : Nat) (p : PlayerId)
+    (lo : Nat := 0) (hi : Nat := events.size) : Nat :=
+  foldTurnRange events turn 0 (fun n e =>
+    match e.change with
+    | .rules (.zone (.moved _ _ _ _ .playLand (some q) _ _)) => if q == p then n + 1 else n
+    | _ => n) lo hi
 
 /-- Graveyard ids of creatures that moved from the battlefield to a graveyard
 on `turn`. The id is the one the card has after it arrives (CR 400.7). -/
-def creaturesToGraveyard (events : Array GameEvent) (turn : Nat) : Array ObjectId :=
-  events.foldl (fun acc e =>
-    if e.turn != turn then acc
-    else
-      match e.change with
-      | .rules (.zone (.moved before after .battlefield (.graveyard _) _ _ _ _)) =>
-        if !before.phasedOut && before.creature then
-          match after.id with
-          | some id => acc.push id
-          | none => acc
-        else acc
-      | _ => acc) #[]
+def creaturesToGraveyard (events : Array GameEvent) (turn : Nat)
+    (lo : Nat := 0) (hi : Nat := events.size) : Array ObjectId :=
+  foldTurnRange events turn #[] (fun acc e =>
+    match e.change with
+    | .rules (.zone (.moved before after .battlefield (.graveyard _) _ _ _ _)) =>
+      if !before.phasedOut && before.creature then
+        match after.id with
+        | some id => acc.push id
+        | none => acc
+      else acc
+    | _ => acc) lo hi
 
 /-- Graveyard id of the most recent attacking creature that died. -/
 def lastDiedAttacker (events : Array GameEvent) : Option ObjectId :=
-  events.foldl (fun acc e =>
+  events.findSomeRev? fun e =>
     match e.change with
     | .rules (.zone (.moved before after .battlefield (.graveyard _) _ _ _ _)) =>
-      if !before.phasedOut && before.creature && before.attacking then after.id <|> acc else acc
-    | _ => acc) none
+      if !before.phasedOut && before.creature && before.attacking then after.id else none
+    | _ => none
 
 /-- Id of the permanent that most recently became tapped. -/
 def lastBecameTapped (events : Array GameEvent) : Option ObjectId :=
-  events.foldl (fun acc e =>
+  events.findSomeRev? fun e =>
     match e.change with
     | .rules (.permanent (.tapped object _)) =>
-      if !object.phasedOut then object.id <|> acc else acc
-    | _ => acc) none
+      if !object.phasedOut then object.id else none
+    | _ => none
 
 /-- Player most recently dealt combat damage. -/
 def lastCombatDamagePlayer (events : Array GameEvent) : Option PlayerId :=
-  events.foldl (fun acc e =>
+  events.findSomeRev? fun e =>
     match e.change with
     | .rules (.damage (.dealt pkts)) =>
-      pkts.foldl (fun acc pkt =>
+      pkts.findSomeRev? fun pkt =>
         match pkt.combat, pkt.recipient with
         | true, .player p => some p
-        | _, _ => acc) acc
-    | _ => acc) none
+        | _, _ => none
+    | _ => none
 
 /-- Someone chose to have The Sensational She-Hulk deal damage on `turn`. -/
-def sheHulkDealtDamageThisTurn (events : Array GameEvent) (turn : Nat) : Bool :=
-  events.any fun e =>
-    e.turn == turn &&
-      match e.change with
-      | .rules (.player (.sheHulkDealtDamage _)) => true
-      | _ => false
+def sheHulkDealtDamageThisTurn (events : Array GameEvent) (turn : Nat)
+    (lo : Nat := 0) (hi : Nat := events.size) : Bool :=
+  anyTurnRange events turn (fun e =>
+    match e.change with
+    | .rules (.player (.sheHulkDealtDamage _)) => true
+    | _ => false) lo hi
 
 /-- `id` entered the battlefield on `turn`. -/
-def objectEntered (events : Array GameEvent) (turn : Nat) (id : ObjectId) : Bool :=
-  events.any fun e =>
-    e.turn == turn &&
-      match e.change with
-      | .rules (.zone (.moved _ after fromZone .battlefield _ _ _ _)) =>
-        fromZone != .battlefield && !after.phasedOut && after.id == some id
-      | .rules (.zone (.created object _)) =>
-        object.zone == .battlefield && !object.phasedOut && object.id == some id
-      | _ => false
+def objectEntered (events : Array GameEvent) (turn : Nat) (id : ObjectId)
+    (lo : Nat := 0) (hi : Nat := events.size) : Bool :=
+  anyTurnRange events turn (fun e =>
+    match e.change with
+    | .rules (.zone (.moved _ after fromZone .battlefield _ _ _ _)) =>
+      fromZone != .battlefield && !after.phasedOut && after.id == some id
+    | .rules (.zone (.created object _)) =>
+      object.zone == .battlefield && !object.phasedOut && object.id == some id
+    | _ => false) lo hi
 
 /-- If `id` is a permanent that entered the battlefield from the stack (or later
 left the battlefield), return the stack `ObjectId` it resolved from (CR 400.7d);
@@ -3693,12 +3701,12 @@ def wasKicked (events : Array GameEvent) (spell : ObjectId) : Bool :=
   timesKicked events spell > 0
 
 /-- Whether `obj` has been exerted on `turn` (CR 701.43). -/
-def exertedThisTurn (events : Array GameEvent) (turn : Nat) (obj : ObjectId) : Bool :=
-  events.any fun e =>
-    e.turn == turn &&
-      match e.change with
-      | .rules (.permanent (.exerted eo _)) => eo.id == some obj
-      | _ => false
+def exertedThisTurn (events : Array GameEvent) (turn : Nat) (obj : ObjectId)
+    (lo : Nat := 0) (hi : Nat := events.size) : Bool :=
+  anyTurnRange events turn (fun e =>
+    match e.change with
+    | .rules (.permanent (.exerted eo _)) => eo.id == some obj
+    | _ => false) lo hi
 
 /-- Recipient promised a gift as `spell` was cast (or copied, CR 707.10 / 400.7d). -/
 def giftPromisedTo? (events : Array GameEvent) (spell : ObjectId) : Option PlayerId :=

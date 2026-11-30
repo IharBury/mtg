@@ -229,13 +229,13 @@ partial def legalTargetsForDomain (g : Game) (caster : PlayerId) (domain : Targe
               else none
             | none => none) #[]
       | .exile =>
-        g.objects.filterMap fun o =>
-          if o.zone == .exile && ownerOk o && EvalExpr.evalObjectPred g env (.live o) pred then
+        (g.zoneObjects .exile).filterMap fun o =>
+          if ownerOk o && EvalExpr.evalObjectPred g env (.live o) pred then
             some (Target.card o.id)
           else none
       | .command =>
-        g.objects.filterMap fun o =>
-          if o.zone == .command && ownerOk o && EvalExpr.evalObjectPred g env (.live o) pred then
+        (g.zoneObjects .command).filterMap fun o =>
+          if ownerOk o && EvalExpr.evalObjectPred g env (.live o) pred then
             some (Target.card o.id)
           else none
       | .ante | .outside => #[]
@@ -270,6 +270,144 @@ private def canAssignDistinctCardTypes : List (Array CardType) → Array CardTyp
   | [], _ => true
   | ts :: rest, used =>
     ts.any fun ty => !used.contains ty && canAssignDistinctCardTypes rest (used.push ty)
+
+/-- Precomputed per-candidate attributes for `GroupTargetConstraint` checks
+during backtracking so Layer 2/4/5 queries run once per candidate instead of on
+every search node. -/
+private structure TargetAttrs where
+  hasObj : Bool := false
+  manaValue : Nat := 0
+  colors : ColorSet := ColorSet.empty
+  types : Array CardType := #[]
+  subtypes : Array CardSubtype := #[]
+  creatureSubtypes : Array CardSubtype := #[]
+  name : String := ""
+  controller? : Option PlayerId := none
+
+/-- Precomputed group-constraint predicate (with evaluated `totalManaValueAtMost`
+cap) for fast backtracking checks over cached `TargetAttrs`. -/
+private inductive PreparedGroupConstraint where
+  | totalManaValueAtMost (cap : Nat)
+  | shareCharacteristic (char : SharedCharacteristic)
+  | distinctControllers
+  | distinctNames
+  | distinctCardTypes
+
+private def prepareGroupConstraint (g : Game) (caster : PlayerId) (sourceId : Option ObjectId) :
+    GroupTargetConstraint → PreparedGroupConstraint
+  | .totalManaValueAtMost capExpr =>
+    let capVal := EvalExpr.evalValue g { controller := caster, sourceId } capExpr
+    .totalManaValueAtMost (if capVal < 0 then 0 else capVal.toNat)
+  | .shareCharacteristic char => .shareCharacteristic char
+  | .distinctControllers => .distinctControllers
+  | .distinctNames => .distinctNames
+  | .distinctCardTypes => .distinctCardTypes
+
+private def computeTargetAttrs (g : Game)
+    (needMv needColors needTypes needSubtypes needCreatureSubtypes needName needCtrl : Bool)
+    (t : Target) : TargetAttrs :=
+  match t with
+  | .player p =>
+    { controller? := if needCtrl then some p else none }
+  | .permanent oid | .card oid =>
+    match g.findObject? oid with
+    | none => {}
+    | some o =>
+      let subs := if needSubtypes || needCreatureSubtypes then g.subtypes o else #[]
+      { hasObj := true
+        manaValue := if needMv then g.objectManaValue o else 0
+        colors := if needColors then g.colors o else ColorSet.empty
+        types := if needTypes then g.types o else #[]
+        subtypes := if needSubtypes then subs else #[]
+        creatureSubtypes := if needCreatureSubtypes then subs.filter CardSubtype.isCreatureType else #[]
+        name := if needName then g.name o else ""
+        controller? := if needCtrl then some ((g.controllerOf o).getD o.owner) else none }
+
+private def buildTargetAttrCache (g : Game)
+    (constraints : Array PreparedGroupConstraint)
+    (targets : Array Target) : Std.HashMap Target TargetAttrs := Id.run do
+  let mut needMv := false
+  let mut needColors := false
+  let mut needTypes := false
+  let mut needSubtypes := false
+  let mut needCreatureSubtypes := false
+  let mut needName := false
+  let mut needCtrl := false
+  for gc in constraints do
+    match gc with
+    | .totalManaValueAtMost _ => needMv := true
+    | .shareCharacteristic .color => needColors := true
+    | .shareCharacteristic .cardType | .distinctCardTypes => needTypes := true
+    | .shareCharacteristic .subtype => needSubtypes := true
+    | .shareCharacteristic .creatureType => needCreatureSubtypes := true
+    | .shareCharacteristic .name | .distinctNames => needName := true
+    | .distinctControllers => needCtrl := true
+  let mut cache : Std.HashMap Target TargetAttrs := {}
+  for t in targets do
+    if !cache.contains t then
+      cache := cache.insert t (computeTargetAttrs g needMv needColors needTypes needSubtypes needCreatureSubtypes needName needCtrl t)
+  return cache
+
+private def satisfiesPreparedConstraint (cache : Std.HashMap Target TargetAttrs)
+    (gc : PreparedGroupConstraint) (targets : Array Target) : Bool :=
+  if targets.isEmpty then true
+  else
+    let attrOf (t : Target) : TargetAttrs := cache.getD t {}
+    match gc with
+    | .totalManaValueAtMost cap =>
+      let total := targets.foldl (fun acc t => acc + (attrOf t).manaValue) 0
+      total ≤ cap
+    | .shareCharacteristic char =>
+      if !targets.all (fun t => (attrOf t).hasObj) then false
+      else
+        match char with
+        | .color =>
+          Color.all.any fun c => targets.all fun t => (attrOf t).colors.contains c
+        | .cardType =>
+          match targets[0]? with
+          | none => true
+          | some t0 =>
+            (attrOf t0).types.any fun ty => targets.all fun t => (attrOf t).types.contains ty
+        | .creatureType =>
+          match targets[0]? with
+          | none => true
+          | some t0 =>
+            (attrOf t0).creatureSubtypes.any fun s =>
+              targets.all fun t => (attrOf t).creatureSubtypes.contains s
+        | .subtype =>
+          match targets[0]? with
+          | none => true
+          | some t0 =>
+            (attrOf t0).subtypes.any fun s =>
+              targets.all fun t => (attrOf t).subtypes.contains s
+        | .name =>
+          match targets[0]? with
+          | none => true
+          | some t0 =>
+            let nm := (attrOf t0).name
+            !nm.isEmpty && targets.all fun t => (attrOf t).name == nm
+    | .distinctControllers =>
+      Id.run do
+        let mut seen : Array PlayerId := #[]
+        for t in targets do
+          match (attrOf t).controller? with
+          | none => return false
+          | some c =>
+            if seen.contains c then return false
+            seen := seen.push c
+        return true
+    | .distinctNames =>
+      Id.run do
+        let mut seen : Array String := #[]
+        for t in targets do
+          let a := attrOf t
+          if a.hasObj && !a.name.isEmpty then
+            if seen.contains a.name then return false
+            seen := seen.push a.name
+        return true
+    | .distinctCardTypes =>
+      let typeSets : Array (Array CardType) := targets.map fun t => (attrOf t).types
+      canAssignDistinctCardTypes typeSets.toList #[]
 
 /-- Whether a tuple of chosen targets jointly satisfies `gc` (CR 115.3 / 205.2 / 601.2c).
 Monotone under adding targets to a partial tuple, so it can be used both for
@@ -339,33 +477,97 @@ def satisfiesGroupConstraint (g : Game) (caster : PlayerId) (sourceId : Option O
 /-- Backtracking solver for a partial or complete flat-position assignment over
 `spec` honoring CR 115.3 pairwise distinctness (`spec.distinctPosGroups`) and all
 intra- and cross-slot `GroupTargetConstraint`s (`spec.constraintPosGroups`).
-Optional positions (`spec.isOptionalPos pos`) may remain unassigned (CR 115.1c). -/
+Optional positions (`spec.isOptionalPos pos`) may remain unassigned (CR 115.1c).
+Uses an $O(1)$ / linear unconstrained fast path when no group constraints couple
+slots, precomputed `TargetAttrs`, and `startIdx` combination symmetry-breaking
+for symmetric positions within the same slot. -/
 def findValidAssignment (g : Game) (caster : PlayerId) (sourceId : Option ObjectId)
-    (spec : TargetSpec) :
-    List (Nat × Array Target) → Array (Nat × Target) → Option (Array (Nat × Target))
-  | [], chosen => some chosen
-  | (pos, part) :: rest, chosen =>
-    let distinctGrps := spec.distinctPosGroups
-    let constraintGrps := spec.constraintPosGroups
-    let compatible (t : Target) : Bool :=
-      chosen.all (fun (j, u) =>
-        !(u == t && distinctGrps.any (fun grp => grp.contains pos && grp.contains j))) &&
-      constraintGrps.all (fun (gc, grp) =>
-        if !grp.contains pos then true
-        else
-          let inGrp := (chosen.filter fun (j, _) => grp.contains j).map (·.2)
-          g.satisfiesGroupConstraint caster sourceId gc (inGrp.push t))
-    let fromPick :=
-      part.findSome? fun t =>
-        if compatible t then
-          g.findValidAssignment caster sourceId spec rest (chosen.push (pos, t))
+    (spec : TargetSpec) (rest : List (Nat × Array Target))
+    (chosen : Array (Nat × Target)) : Option (Array (Nat × Target)) :=
+  if rest.isEmpty then some chosen
+  else
+  let distinctGrps := spec.distinctPosGroups
+  let rawConstraintGrps := spec.constraintPosGroups
+  -- Fast path: when no group constraints exist and every distinct-group lies inside a
+  -- single slot (the common CR 115.3 case) with uniform candidate arrays per group,
+  -- greedy first-available assignment is sound, complete, and linear-time.
+  let distinctWithinSingleSlot :=
+    distinctGrps.all fun grp =>
+      grp.isEmpty ||
+        let s0 := spec.slotIndexOfPos grp[0]!
+        grp.all (fun pos => spec.slotIndexOfPos pos == s0)
+  let allSameSlotParts : Bool :=
+    if !rawConstraintGrps.isEmpty || !distinctWithinSingleSlot then false
+    else Id.run do
+      let mut seenSlotParts : Array (Nat × Array Target) := #[]
+      for (pos, part) in rest do
+        let si := spec.slotIndexOfPos pos
+        match seenSlotParts.find? (·.1 == si) with
+        | some (_, prevPart) =>
+          if prevPart != part then return false
+        | none => seenSlotParts := seenSlotParts.push (si, part)
+      return true
+  if allSameSlotParts then
+    Id.run do
+      let mut cur := chosen
+      for (pos, part) in rest do
+        let pick? := part.find? fun t =>
+          cur.all fun (j, u) =>
+            !(u == t && distinctGrps.any (fun grp => grp.contains pos && grp.contains j))
+        match pick? with
+        | some t => cur := cur.push (pos, t)
+        | none =>
+          if !spec.isOptionalPos pos then return none
+      return some cur
+  else
+  let preparedGrps : Array (PreparedGroupConstraint × Array Nat) :=
+    rawConstraintGrps.map fun (gc, grp) => (g.prepareGroupConstraint caster sourceId gc, grp)
+  let attrCache : Std.HashMap Target TargetAttrs :=
+    if preparedGrps.isEmpty then {}
+    else
+      let allTargets : Array Target := Id.run do
+        let mut ts : Array Target := chosen.map (·.2)
+        for (_, part) in rest do
+          for t in part do
+            ts := ts.push t
+        return ts
+      buildTargetAttrCache g (preparedGrps.map Prod.fst) allTargets
+  let rec go : List (Nat × Array Target) → Array (Nat × Target) →
+      Option (Nat × Nat × Array Target × Nat) → Option (Array (Nat × Target))
+    | [], cur, _ => some cur
+    | (pos, part) :: tail, cur, prevSym? =>
+      let curSlot := spec.slotIndexOfPos pos
+      let startIdx : Nat :=
+        match prevSym? with
+        | some (prevPos, prevSlot, prevPart, prevIdx) =>
+          if prevSlot == curSlot && prevPart == part &&
+              distinctGrps.any (fun grp => grp.contains pos && grp.contains prevPos) &&
+              preparedGrps.all (fun (_, grp) => grp.contains pos == grp.contains prevPos) then
+            prevIdx + 1
+          else 0
+        | none => 0
+      let compatible (t : Target) : Bool :=
+        cur.all (fun (j, u) =>
+          !(u == t && distinctGrps.any (fun grp => grp.contains pos && grp.contains j))) &&
+        preparedGrps.all (fun (pgc, grp) =>
+          if !grp.contains pos then true
+          else
+            let inGrp := (cur.filter fun (j, _) => grp.contains j).map (·.2)
+            satisfiesPreparedConstraint attrCache pgc (inGrp.push t))
+      let fromPick : Option (Array (Nat × Target)) := Id.run do
+        for idx in [startIdx : part.size] do
+          let t := part[idx]!
+          if compatible t then
+            if let some ans := go tail (cur.push (pos, t)) (some (pos, curSlot, part, idx)) then
+              return some ans
+        return none
+      match fromPick with
+      | some ans => some ans
+      | none =>
+        if spec.isOptionalPos pos then
+          go tail cur none
         else none
-    match fromPick with
-    | some ans => some ans
-    | none =>
-      if spec.isOptionalPos pos then
-        g.findValidAssignment caster sourceId spec rest chosen
-      else none
+  go rest chosen none
 
 /-- Whether required flat positions `rest` of `spec` can each be given a target
 from their candidate list, extending `chosen`, while satisfying CR 115.3
@@ -381,24 +583,27 @@ multi-target `"target"` words like `twoNonlandsSharingType`). -/
 def findValidTargetsForCount (g : Game) (caster : PlayerId) (sourceId : Option ObjectId)
     (candidates : Array Target) (count : Nat)
     (gc? : Option GroupTargetConstraint) : Option (Array Target) :=
-  let rec go (need : Nat) (startIdx : Nat) (picked : Array Target) : Option (Array Target) :=
-    match need with
-    | 0 => some picked
-    | k + 1 =>
-      Id.run do
-        for idx in [startIdx:candidates.size] do
-          let t := candidates[idx]!
-          if !picked.contains t then
-            let next := picked.push t
-            let ok :=
-              match gc? with
-              | some gc => g.satisfiesGroupConstraint caster sourceId gc next
-              | none => true
-            if ok then
-              if let some ans := go k (idx + 1) next then
-                return some ans
-        return none
-  go count 0 #[]
+  match gc? with
+  | none =>
+    if candidates.size ≥ count then some (candidates.extract 0 count) else none
+  | some gc =>
+    let pgc := g.prepareGroupConstraint caster sourceId gc
+    let cache := buildTargetAttrCache g #[pgc] candidates
+    let rec go (need : Nat) (startIdx : Nat) (picked : Array Target) : Option (Array Target) :=
+      match need with
+      | 0 => some picked
+      | k + 1 =>
+        if candidates.size - startIdx < k + 1 then none
+        else Id.run do
+          for idx in [startIdx:candidates.size] do
+            let t := candidates[idx]!
+            if !picked.contains t then
+              let next := picked.push t
+              if satisfiesPreparedConstraint cache pgc next then
+                if let some ans := go k (idx + 1) next then
+                  return some ans
+          return none
+    go count 0 #[]
 
 /-- Expand any `forEach?` slot (`"for each opponent, ..."` / `"for each player, ..."`)
 into one concrete per-seat `TargetSlot` per matching player (CR 601.2c / 602.2b).
@@ -491,6 +696,8 @@ def legalTargetsForSpec (g : Game) (caster : PlayerId) (spec : TargetSpec)
     let minReq := slot.minCount
     if minReq <= 1 then
       if minReq == 0 || !cands.isEmpty then cands else #[]
+    else if slot.groupConstraint?.isNone then
+      if cands.size ≥ minReq then cands else #[]
     else
       let indexed := (List.range minReq).map fun pos => (pos, cands)
       if g.slotAssignmentExists caster sourceId spec indexed #[] then cands else #[]

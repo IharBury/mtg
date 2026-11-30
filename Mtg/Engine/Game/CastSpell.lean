@@ -400,7 +400,7 @@ def announceMode (g : Game) (p : PlayerId) (mode : Nat) : Except String Game := 
       let some effect := effModes[mode]? | throw "No such mode (CR 700.2)"
       if !g.sourceStillPayable prop then
         return (← g.reverseProposedSpell? (resumeContinuation := true))
-      if !g.spellModeIsChoosable p effect (some spell.id) then
+      if !g.modeIsChoosable p effect (some spell.id) then
         throw "That mode has no legal target (CR 700.2a)"
       let chosen := g.chosenModesOf spell
       if chosen.contains mode then
@@ -412,7 +412,7 @@ def announceMode (g : Game) (p : PlayerId) (mode : Nat) : Except String Game := 
         s!"{(g.player p).name} chooses mode {mode + 1} ({effect.toNotation}) (CR 601.2b)"
       let chosen := chosen.push mode
       let more := (List.range effModes.size).any (fun i =>
-        !chosen.contains i && g.spellModeIsChoosable p effModes[i]! (some spell.id))
+        !chosen.contains i && g.modeIsChoosable p effModes[i]! (some spell.id))
       if chosen.size < g.maxModesFor p face && more then
         let g := g.change (.pending (.chooseMode p))
         return g.logMsg s!"{(g.player p).name} may choose another mode, or decline (CR 700.2)"

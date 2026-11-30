@@ -98,7 +98,7 @@ def coDepartingIds (g : Game) (seedIds : Array ObjectId)
           !(ids.any allSrcs.contains &&
             ids.all (fun id => allSrcs.contains id || !(nextObjs.any (·.id == id))))
         | _ => true
-    ({ curG with objects := nextObjs, activeEffects := nextEffs }, allSrcs)
+    ({ curG.withObjects nextObjs with activeEffects := nextEffs }, allSrcs)
   let initSeeds := seedIds.foldl pushUnique #[]
   let nonBfZoneEmblems : Array ObjectId :=
     g.activeEffects.foldl (fun acc (_, e) =>

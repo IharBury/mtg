@@ -14,21 +14,14 @@ lookups, waiting-trigger batches stacked in APNAP order (CR 603.3b), and
 namespace Mtg.Engine
 namespace Game
 
-/-- Modes of the triggered ability `obj` (from its source). -/
-def triggerModesOf (g : Game) (obj : GameObject) : Array Effect :=
-  let src? := obj.sourceId.bind g.damageSourceById?
-  let tcs :=
-    match src? with
-    | some src => g.evalLayer3 src
-    | none => g.evalLayer3 obj
-  let raw :=
-    match obj.abilityEffect.bind (·.modalSpec?) with
-    | some ms => ms.modes
-    | none =>
-      match obj.triggeredAbility with
-      | some ab => ab.modeEffects
-      | none => #[]
-  if tcs.isEmpty then raw else raw.map (TextChange.applyEffect tcs)
+/-- Modes of the triggered ability `obj` (already Layer-3 text-changed on extraction). -/
+def triggerModesOf (_g : Game) (obj : GameObject) : Array Effect :=
+  match obj.abilityEffect.bind (·.modalSpec?) with
+  | some ms => ms.modes
+  | none =>
+    match obj.triggeredAbility with
+    | some ab => ab.modeEffects
+    | none => #[]
 
 /-- Individual mode effects for Hawkeye's Trick Arrows reflexive trigger (CR 603.3c / 700.2b). -/
 def hawkeyeModeEffects : Array Effect :=

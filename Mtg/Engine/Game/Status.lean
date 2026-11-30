@@ -21,7 +21,7 @@ inductive AttackTarget where
   | player (p : PlayerId)
   | planeswalker (pw : ObjectId)
   | battle (b : ObjectId)            -- non-goal today (508.1b)
-deriving DecidableEq, Repr, Inhabited, BEq
+deriving DecidableEq, Inhabited, BEq
 
 /-- Modifications applied as a permanent enters the battlefield from a non-cast
 effect (CR 614.1c / 508.4 / 611.2 / 122.6). -/
@@ -33,7 +33,7 @@ inductive EnterMod where
   | counter (kind : CounterKind) (n : Nat) (entersWith : Bool := true)
   | manifest
   | assimilate
-deriving Repr, Inhabited, BEq
+deriving Inhabited, BEq
 
 /-- Permanent status (CR 110.5) and designations (CR 400.7 / 701.54b). -/
 structure Status where
@@ -93,7 +93,7 @@ structure Status where
   chosenCardType : Option CardType := none
   /-- Number chosen as this permanent entered (CR 614.12). -/
   chosenNumber : Option Int := none
-deriving Repr, Inhabited, BEq
+deriving Inhabited, BEq
 
 namespace Status
 

@@ -207,7 +207,7 @@ def castFaceHasLegalTarget (g : Game) (p : PlayerId) (c : CardDef)
     if isModalSpellFace c then
       (effectiveSpellModes c).any (fun e =>
         let m := if tcs.isEmpty then e else TextChange.applyEffect tcs e
-        g.spellModeIsChoosable p m sourceId) ||
+        g.modeIsChoosable p m sourceId) ||
         isReturnUpToTwoGyModal c || c.allowsZeroTargets
     else
       match c.spellEffect with
@@ -284,7 +284,7 @@ def canCastFrontFace (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
     let tcs := g.evalLayer3 o
     (effectiveSpellModes rawFace).any (fun e =>
       let m := if tcs.isEmpty then e else TextChange.applyEffect tcs e
-      g.spellModeIsChoosable p m (some o.id)) ||
+      g.modeIsChoosable p m (some o.id)) ||
       isReturnUpToTwoGyModal rawFace || rawFace.allowsZeroTargets
   else if rawFace.requiresTarget then
     -- CR 601.2b–c / 702.33d,g: a target-replacing kicker may be chosen, so legal kicked
@@ -742,7 +742,7 @@ def validateFrontFaceCast (g : Game) (p : PlayerId) (card : GameObject) (face : 
     let tcs := g.evalLayer3 card
     if !(effectiveSpellModes face).any (fun e =>
         let m := if tcs.isEmpty then e else TextChange.applyEffect tcs e
-        g.spellModeIsChoosable p m (some checkId)) &&
+        g.modeIsChoosable p m (some checkId)) &&
         !isReturnUpToTwoGyModal face && !face.allowsZeroTargets then
       throw s!"{face.name} requires a target"
   else
@@ -799,7 +799,7 @@ def canCastAdventure (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
     if isModalSpellFace face then
       (effectiveSpellModes face).any (fun e =>
         let m := if tcs.isEmpty then e else TextChange.applyEffect tcs e
-        g.spellModeIsChoosable p m (some o.id)) ||
+        g.modeIsChoosable p m (some o.id)) ||
         isReturnUpToTwoGyModal face || face.allowsZeroTargets
     else
       let eff? := face.spellEffect.map (fun e =>
@@ -1157,80 +1157,6 @@ def payCost (g : Game) (p : PlayerId) (cost : ManaCost)
     return g.record
       (GameEvent.manaSpent g.turnNumber p spentUnits forObject
         (cause := some (.costPayment .mana p forObject)))
-
-/-- Run any deferred mid-resolution post-cast cleanup (`PostCastCleanup`) once
-a cast-during-resolution spell finishes casting (`becomeCast`) or reverses
-(`reverseProposedSpellCore?`). -/
-@[export mtg_game_run_post_cast_cleanup]
-def runPostCastCleanup (g : Game) : Game :=
-  match g.postCastCleanup with
-  | none => g
-  | some cleanup =>
-    let g := g.change (.postCastCleanup none)
-    match cleanup with
-    | .cascadeBottom caster cardId others =>
-      if !g.stillInGame caster then g
-      else
-        let cause := g.lastMoveCauseOf? cardId
-        let landed := g.followMoved cardId
-        let cast := (g.findObject? landed).any (·.zone == .stack)
-        let bottomed := if cast then others else others.push cardId
-        let msg :=
-          if cast then
-            s!"{(g.player caster).name} puts the other exiled cards on the bottom of their library in a random order"
-          else
-            s!"{(g.player caster).name} puts the exiled cards on the bottom of their library in a random order"
-        g.requestOrderInto bottomed (.library caster) msg (cause := cause)
-    | .grimaBottom victim cardId others =>
-      if !g.stillInGame victim then g
-      else
-        let cause := g.lastMoveCauseOf? cardId
-        let landed := g.followMoved cardId
-        let cast := (g.findObject? landed).any (·.zone == .stack)
-        let uncast :=
-          if cast then #[]
-          else if (g.findObject? cardId).any (·.zone == .exile) then #[cardId]
-          else if (g.findObject? landed).any (·.zone == .exile) then #[landed]
-          else #[]
-        let pile := (others ++ uncast).filter (fun id => (g.findObject? id).any (·.zone == .exile))
-        let msg :=
-          s!"{(g.player victim).name} puts the exiled cards that weren't cast on the bottom of their library in a random order"
-        g.requestOrderInto pile (.library victim) msg (cause := cause)
-    | .copyCeaseToExist copyId =>
-      let landed := g.followMoved copyId
-      let onStack :=
-        (g.findObject? landed).any (·.zone == .stack) ||
-          (g.findObject? copyId).any (·.zone == .stack)
-      if onStack then g
-      else
-        let copyCause := some (EventCause.stateBased .copyOutsideStackOrBf)
-        match g.findObject? copyId with
-        | some o =>
-          if o.isCopy then
-            let objName := g.name o
-            (g.ceaseToExist o.id (cause := copyCause)).logMsg s!"The copy of {objName} ceases to exist"
-          else g
-        | none =>
-          match g.findObject? landed with
-          | some o =>
-            if o.isCopy then
-              let objName := g.name o
-              (g.ceaseToExist o.id (cause := copyCause)).logMsg s!"The copy of {objName} ceases to exist"
-            else g
-          | none => g
-    | .lookedBottom caster cardId allLooked =>
-      if !g.stillInGame caster then g
-      else
-        let landed := g.followMoved cardId
-        let cast := (g.findObject? landed).any (·.zone == .stack)
-        let unchosen :=
-          (if cast then allLooked.filter (· != cardId) else allLooked).filter (fun id =>
-            (g.findObject? id).any (·.zone == .library caster))
-        if unchosen.isEmpty then g
-        else
-          let msg :=
-            s!"{(g.player caster).name} puts the rest on the bottom of their library in a random order"
-          g.requestOrderInto unchosen (.library caster) msg
 
 /-- Core proposal reversal: unwinds the delimited `.proposalScope` checkpoint,
 reapplies CR 734.1 irreversible library actions, runs deferred `postCastCleanup`,

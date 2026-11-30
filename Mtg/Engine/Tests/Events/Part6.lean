@@ -558,7 +558,7 @@ section Phase29Item2EventAlignment
     { targets := .anyTarget, body := Instruction.dealDamageFixed (.targetSlot 0) 2 } 1
   let gExCasts := gBase.offerExileCasts p0 #[srcId] 1
   let gEntAtk :=
-    gBase.promptEnteringAttackItems #[.token p0 .soldier11white true #[.player p1, .player p2] none]
+    gBase.promptEnteringAttackItems #[.token p0 Game.soldier11whiteToken true #[.player p1, .player p2]]
   let gWorlds :=
     gStack.beginResolutionChoice p0
       (.chooseObjects { candidates := #[srcId], prompt := "put creatures", policy := .range 0 1 true })
