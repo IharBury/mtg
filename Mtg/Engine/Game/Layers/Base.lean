@@ -478,6 +478,7 @@ structure LayerSummary where
   hasType : Bool := false
   hasColor : Bool := false
   hasAbilities : Bool := false
+  hasAbilityRemovalAll : Bool := false
   hasStaticAbilities : Bool := false
   hasGrantedStaticAbilities : Bool := false
   hasCwAbilities : Bool := false
@@ -510,11 +511,13 @@ def layerSummary (g : Game) : LayerSummary :=
         | .colors .. => ls := { ls with hasColor := true }
         | .abilities add rem =>
           let hasGrantStat := !add.staticAbilities.isEmpty
-          let hasStat := rem == .all || hasGrantStat
+          let isRemAll := rem == .all
+          let hasStat := isRemAll || hasGrantStat
           let hasBasic := add.staticAbilities.any (staticIsBasicLandSet 3)
           let isCw := match sc with | .creaturesWithout _ => true | _ => false
           ls := { ls with
             hasAbilities := true
+            hasAbilityRemovalAll := ls.hasAbilityRemovalAll || isRemAll
             hasStaticAbilities := ls.hasStaticAbilities || hasStat
             hasGrantedStaticAbilities := ls.hasGrantedStaticAbilities || hasGrantStat
             hasCwAbilities := ls.hasCwAbilities || isCw

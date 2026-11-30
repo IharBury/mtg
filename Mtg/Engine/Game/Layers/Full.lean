@@ -1083,15 +1083,6 @@ private def extractContinuousL6 (g : Game) (src : GameObject) (srcCtrl : PlayerI
         if d.isEmpty then none else some d
   | _ => none
 
-/-- True when `ab` grants a static ability via `.grantStatic` (CR 613.1f). -/
-private def staticGrantsStatic (ab : StaticAbility) : Bool :=
-  match ab with
-  | .continuous _ _ mod =>
-    modAnyLeaf (fun
-      | .grantStatic sas => !sas.isEmpty
-      | _ => false) mod
-  | _ => false
-
 /-- True when `ab` either strips abilities or grants a static ability (CR 613.1f). -/
 private def staticGrantsOrStripsStatic (ab : StaticAbility) : Bool :=
   match ab with
@@ -1291,21 +1282,25 @@ private def evalLayer6Aux (g : Game) (needStaticsTs : Bool) (mode : Layer6Mode) 
     else
     let ls := g.layerSummary
     let hasCopy := ls.hasCopy
-    let hasStaticEff := ls.hasStaticAbilities
     let bf := g.battlefield
     let cmds := g.zoneObjects .command
     let isStackAb := isStackAbilityObj o
+    let isFull : Bool := mode == .full
+    let isKwMode : Bool := mode == .keywords
     -- Single pass over battlefield + command zone to collect attachments, emblems,
-    -- basic-land-set presence, static grant/strip presence, and kw-dependent L6 statics.
+    -- basic-land-set presence, Layer-6 static grant/strip presence, and kw-dependent L6 statics.
     let (attachedHostIds, hasBoardBasicLandSet, hasBoardStaticGrant, hasPeerStaticOrStrip,
-         hasBoardKwDepL6, oAttachments, emblems) := Id.run do
+         hasBoardStripOrGrant, hasBoardKwDepL6, hasBoardAnyL6, hasBoardKwL6, oAttachments, emblems) := Id.run do
       if isStackAb then
-        return (#[], false, false, false, false, #[], #[])
+        return (#[], false, false, false, false, false, false, false, #[], #[])
       let mut hostIds : Array ObjectId := #[]
       let mut boardBasic := ls.hasBasicLandSet
       let mut boardGrant := false
       let mut peerGrantOrStrip := false
+      let mut boardStripOrGrant := false
       let mut boardKwDep := ls.hasCwAbilities
+      let mut boardAnyL6 := false
+      let mut boardKwL6 := false
       let mut oAtts : Array GameObject := #[]
       let mut embs : Array GameObject := #[]
       let checkBasic := !boardBasic
@@ -1326,41 +1321,66 @@ private def evalLayer6Aux (g : Game) (needStaticsTs : Bool) (mode : Layer6Mode) 
           let srcBc := if hasCopy then g.baseCard src else src.printed
           if !srcBc.staticAbilities.isEmpty then
             for ab in srcBc.staticAbilities do
-              if checkBasic && !boardBasic && staticIsBasicLandSet 3 ab then
-                boardBasic := true
-              if !boardGrant && staticGrantsStatic ab then
-                boardGrant := true
-              if !peerGrantOrStrip &&
-                  ((!isAttachedHostStatic ab && staticGrantsOrStripsStatic ab) ||
-                    staticTransitivelyGrants staticGrantsOrStripsStatic 3 ab) then
-                peerGrantOrStrip := true
-              if checkKwDep && !boardKwDep && isKwDepL6Static 3 ab then
-                boardKwDep := true
+              if let .continuous .. := ab then
+                if checkBasic && !boardBasic && staticIsBasicLandSet 3 ab then
+                  boardBasic := true
+                if !boardAnyL6 && staticAffectsAnyL6 ab then
+                  boardAnyL6 := true
+                if !boardKwL6 && staticAffectsKeywordsL6 ab then
+                  boardKwL6 := true
+                if !boardGrant && staticTransitivelyGrants staticAffectsAnyL6 3 ab then
+                  boardGrant := true
+                if !boardStripOrGrant && staticGrantsOrStripsStatic ab then
+                  boardStripOrGrant := true
+                if !peerGrantOrStrip &&
+                    ((!isAttachedHostStatic ab && staticGrantsOrStripsStatic ab) ||
+                      staticTransitivelyGrants staticGrantsOrStripsStatic 3 ab) then
+                  peerGrantOrStrip := true
+                if checkKwDep && !boardKwDep && isKwDepL6Static 3 ab then
+                  boardKwDep := true
       for emb in cmds do
         if !emb.printed.staticAbilities.isEmpty &&
             (if hasCopy then g.baseCard emb else emb.printed).types.isEmpty then
           embs := embs.push emb
           for ab in emb.printed.staticAbilities do
-            if checkBasic && !boardBasic && staticIsBasicLandSet 3 ab then
-              boardBasic := true
-            if !boardGrant && staticGrantsStatic ab then
-              boardGrant := true
-            if !peerGrantOrStrip &&
-                (staticGrantsOrStripsStatic ab ||
-                  staticTransitivelyGrants staticGrantsOrStripsStatic 3 ab) then
-              peerGrantOrStrip := true
-            if checkKwDep && !boardKwDep && isKwDepL6Static 3 ab then
-              boardKwDep := true
-      return (hostIds, boardBasic, boardGrant, peerGrantOrStrip, boardKwDep, oAtts, embs)
+            if let .continuous .. := ab then
+              if checkBasic && !boardBasic && staticIsBasicLandSet 3 ab then
+                boardBasic := true
+              if !boardAnyL6 && staticAffectsAnyL6 ab then
+                boardAnyL6 := true
+              if !boardKwL6 && staticAffectsKeywordsL6 ab then
+                boardKwL6 := true
+              if !boardGrant && staticTransitivelyGrants staticAffectsAnyL6 3 ab then
+                boardGrant := true
+              if !boardStripOrGrant && staticGrantsOrStripsStatic ab then
+                boardStripOrGrant := true
+              if !peerGrantOrStrip &&
+                  (staticGrantsOrStripsStatic ab ||
+                    staticTransitivelyGrants staticGrantsOrStripsStatic 3 ab) then
+                peerGrantOrStrip := true
+              if checkKwDep && !boardKwDep && isKwDepL6Static 3 ab then
+                boardKwDep := true
+      return (hostIds, boardBasic, boardGrant, peerGrantOrStrip, boardStripOrGrant,
+        boardKwDep, boardAnyL6, boardKwL6, oAtts, embs)
     let hasBasicLandSet := o.isOnBattlefield && hasBoardBasicLandSet
-    let hasAnyStaticGrant := ls.hasGrantedStaticAbilities || hasBoardStaticGrant
     let trackKw : Bool := mode != .statics || hasBoardKwDepL6
-    let isFull : Bool := mode == .full
-    let isKwMode : Bool := mode == .keywords
     let srcRelPred : StaticAbility → Bool :=
       if isFull then staticAffectsAnyL6
       else if trackKw then staticAffectsKeywordsL6
       else staticGrantsOrStripsStatic
+    let effGrantsRelStatic : Bool :=
+      ls.hasGrantedStaticAbilities && g.activeEffects.any fun (_, s) =>
+        match s with
+        | .layered _ (.abilities add _) d =>
+          !add.staticAbilities.isEmpty && g.durationActive d &&
+            add.staticAbilities.any (fun ab => srcRelPred ab || staticTransitivelyGrants srcRelPred 3 ab)
+        | _ => false
+    let hasStaticEff := ls.hasAbilityRemovalAll || effGrantsRelStatic
+    let hasAnyStaticGrant := effGrantsRelStatic || hasBoardStaticGrant
+    let hasBoardRelL6 : Bool :=
+      if isFull then hasBoardAnyL6
+      else if trackKw then hasBoardKwL6
+      else hasBoardStripOrGrant
     let pushUniqMana (acc xs : Array ManaType) : Array ManaType :=
       xs.foldl (fun a t => if a.contains t then a else a.push t) acc
     let peerL6Of (x : GameObject) : Layer6State :=
@@ -1368,7 +1388,7 @@ private def evalLayer6Aux (g : Game) (needStaticsTs : Bool) (mode : Layer6Mode) 
       | fuel' + 1 => evalLayer6Aux g false .keywords fuel' x
       | 0 =>
         let stripped := x.isOnBattlefield && hasBoardBasicLandSet &&
-          (g.evalLayer4Full x).strippedRulesTextByBasicLandSet
+          (g.evalLayer4Full x (some ls)).strippedRulesTextByBasicLandSet
         if isFaceDownMasked x || stripped then
           let ckws := keywordCounterAbilities x
           { kw := ckws, wards := KeywordAbility.wardCosts ckws }
@@ -1394,7 +1414,7 @@ private def evalLayer6Aux (g : Game) (needStaticsTs : Bool) (mode : Layer6Mode) 
       | fuel' + 1 => (evalLayer6Aux g true .statics fuel' x).staticsWithTs
       | 0 =>
         let xStripped := x.isOnBattlefield && hasBoardBasicLandSet &&
-          (g.evalLayer4Full x).strippedRulesTextByBasicLandSet
+          (g.evalLayer4Full x (some ls)).strippedRulesTextByBasicLandSet
         if isFaceDownMasked x || xStripped then #[]
         else
           let (xBc, xTs) := g.baseCardWithTs x
@@ -1414,7 +1434,7 @@ private def evalLayer6Aux (g : Game) (needStaticsTs : Bool) (mode : Layer6Mode) 
     let needL4 := hasBasicLandSet || (isFull && o.isOnBattlefield) || ls.hasAbilities
     let l4 : Layer4Result :=
       if !needL4 then { types := #[], subtypes := #[], supertypes := #[] }
-      else if o.isOnBattlefield then g.evalLayer4Full o
+      else if o.isOnBattlefield then g.evalLayer4Full o (some ls)
       else
         let (ts, subs, sups) := g.evalLayer4 o
         { types := ts, subtypes := subs, supertypes := sups }
@@ -1616,7 +1636,7 @@ private def evalLayer6Aux (g : Game) (needStaticsTs : Bool) (mode : Layer6Mode) 
               addTriggers := if isFull then expandedKeywordTriggers kwArr else #[]
               addProwess := if isFull then KeywordAbility.prowessCount kwArr else 0
             })
-      if !isStackAb then
+      if !isStackAb && (hasAnyStaticGrant || hasBoardRelL6) then
         let globalSimple := !hasStaticEff && !hasBoardBasicLandSet && !hasPeerStaticOrStrip
         if o.isOnBattlefield then
           -- 2. Attached Auras and Equipment at CR 613.7a / 613.7e timestamp (`max(attachmentTs, abTs)`).
@@ -2186,7 +2206,14 @@ def landHasLanternGrant (g : Game) (o : GameObject) : Bool :=
         sc == StaticAbility.scopeLandsYouControl &&
           mod.flatten.any (fun | .grantActivated abs => abs.any (·.isManaAbility) | _ => false)
       | _ => false
-    if !g.layerSummary.hasStaticAbilities && !g.hasPeerOrEmblemStaticLayer6 o isLanternStatic then
+    let ls := g.layerSummary
+    let hasGrantedLantern :=
+      ls.hasGrantedStaticAbilities && g.activeEffects.any fun (_, s) =>
+        match s with
+        | .layered _ (.abilities add _) d =>
+          g.durationActive d && add.staticAbilities.any isLanternStatic
+        | _ => false
+    if !hasGrantedLantern && !g.hasPeerOrEmblemStaticLayer6 o isLanternStatic (some ls.hasCopy) then
       false
     else (g.evalLayer6Fast o).lanternGrant
 
@@ -2982,7 +3009,12 @@ private partial def evalLayer7bAux (g : Game) (visited : Array (ObjectId × (Int
       | .continuous _ _ mod => modSetsBasePT mod
       | _ => false
     let hasStaticBasePt :=
-      ls.hasStaticAbilities || g.hasPeerOrEmblemStaticLayer6 o isBasePtStatic (some ls.hasCopy)
+      (ls.hasGrantedStaticAbilities && g.activeEffects.any fun (_, s) =>
+        match s with
+        | .layered _ (.abilities add _) d =>
+          g.durationActive d && add.staticAbilities.any isBasePtStatic
+        | _ => false) ||
+      g.hasPeerOrEmblemStaticLayer6 o isBasePtStatic (some ls.hasCopy)
     let hasCdaGrantEff :=
       (ls.hasGrantedStaticAbilities && g.activeEffects.any fun (_, s) =>
         match s with
