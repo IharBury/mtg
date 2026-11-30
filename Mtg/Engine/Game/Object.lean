@@ -36,7 +36,7 @@ structure StepOutcome where
   chosenParity? : Option Bool := none
   chosenKeywords : Array KeywordAbility := #[]
   succeeded : Bool := false
-deriving Repr, Inhabited, BEq
+deriving Inhabited, BEq
 
 /-- Permission to play a card from exile (CR 701.18 / 716.3d).
 Duration (`untilEndOfTurn`, `untilEndOfNextTurnOf`, or `whileInZone`) is stored
@@ -70,7 +70,7 @@ structure PlayPermission where
   landsAllowed : Bool := true
   /-- Additional generic mana required when casting this exiled card (CR 601.2f). -/
   extraGenericCost : Nat := 0
-deriving Repr, Inhabited, BEq
+deriving Inhabited, BEq
 
 /-- Frozen Layer-6 ability-retention and evaluated ability/count snapshot carried
 on transient `isLkiSnapshot` `GameObject`s (CR 113.7a / 608.2h / 613.1f). -/
@@ -84,7 +84,7 @@ structure LkiLayer6 where
   attackingAlone : Bool := false
   attacking : Bool := false
   goaded : Bool := false
-deriving Repr, Inhabited, BEq
+deriving Inhabited, BEq
 
 /-- An object currently in the game (CR 109). -/
 structure GameObject where
@@ -163,7 +163,7 @@ structure GameObject where
   /-- Latest `Game.events` index per `CounterKind` currently present on this
   object (count > 0, CR 613.7c), enabling $O(1)$ `counterTimestamp`. -/
   counterEventIdx : Array (CounterKind × Nat) := #[]
-deriving Repr, Inhabited, BEq
+deriving Inhabited, BEq
 
 /-- How one attacking or blocking creature assigns its combat damage (CR 510.1). -/
 structure CreatureCombatAssignment where
@@ -173,7 +173,7 @@ structure CreatureCombatAssignment where
   toCreatures : Array (ObjectId × Int) := #[]
   /-- Remaining damage assigned to the defending player (unblocked or trample). -/
   toPlayer : Int := 0
-deriving Repr, Inhabited, BEq
+deriving Inhabited, BEq
 
 namespace GameObject
 
@@ -237,7 +237,7 @@ inductive GameRuleKind where
   | leavingZone
   | impending             -- 702.176
   | noLegalMode           -- 603.3c / 700.2b
-deriving DecidableEq, Repr, Inhabited, BEq
+deriving DecidableEq, Inhabited, BEq
 
 /-- A turn-based action (CR 703.4). -/
 inductive TurnBasedAction where
@@ -257,7 +257,7 @@ inductive TurnBasedAction where
   | emptyManaPools      -- 500.5 / 703.4q
   | expireAtStepBegin   -- 500.4 / 611.2a
   | expireAtStepEnd     -- 500.5 / 611.2a
-deriving DecidableEq, Repr, Inhabited, BEq
+deriving DecidableEq, Inhabited, BEq
 
 /-- A state-based action (CR 704.5 / 704.6). -/
 inductive StateBasedAction where
@@ -284,7 +284,7 @@ inductive StateBasedAction where
   | illegalBattleProtector -- 704.5x–y / 310.11
   | siegeCompleted      -- 704.5v / 310.7
   | roleLimit           -- 704.5z
-deriving DecidableEq, Repr, Inhabited, BEq
+deriving DecidableEq, Inhabited, BEq
 
 /-- A special action (CR 116.2). -/
 inductive SpecialActionKind where
@@ -295,7 +295,7 @@ inductive SpecialActionKind where
   | foretell            -- 116.2h / 702.143a
   | plot                -- 116.2k / 702.170a
   | unlockDoor          -- 116.2m / 709.5
-deriving DecidableEq, Repr, Inhabited, BEq
+deriving DecidableEq, Inhabited, BEq
 
 /-- The rule or effect kind that a `ReplacementId` identifies (CR 614 / 615). -/
 inductive ReplacementEffectKind where
@@ -369,7 +369,7 @@ inductive ReplacementEffectKind where
   | addLifeGain                          -- 119 / 614.1a
   | multiplyLifeGain                     -- 119 / 614.1a
   | stunCounterUntap                     -- 122.1d
-deriving DecidableEq, Repr, Inhabited, BEq
+deriving DecidableEq, Inhabited, BEq
 
 /-- Identifier for a replacement or prevention effect (CR 614 / 615). -/
 structure ReplacementId where
@@ -379,7 +379,7 @@ structure ReplacementId where
   player : Option PlayerId := none
   counterKind : Option CounterKind := none
   effectId : Option EffectId := none
-deriving DecidableEq, Repr, Inhabited, BEq
+deriving DecidableEq, Inhabited, BEq
 
 /-- Every rules event carries the CR mechanism that caused it (CR 603.2, 610.1,
 703.1, 704.1, 116.1, 118.1, 614.1, 615.1). -/
@@ -400,7 +400,7 @@ inductive EventCause where
   /-- A replacement effect (614) or prevention effect (615) modified a prior
   proposed event. `original` is the cause of the event that was replaced. -/
   | replaced (replacement : ReplacementId) (original : EventCause)
-deriving DecidableEq, Repr, Inhabited, BEq
+deriving DecidableEq, Inhabited, BEq
 
 /-- Extract the `EffectId` if this cause is (or replaces) a one-shot effect (CR 610). -/
 def EventCause.oneShotEffectId? : EventCause → Option EffectId
@@ -448,7 +448,7 @@ inductive DelayedTriggerKind where
   | reboundCast (objectId : ObjectId)
   /-- When the last time counter is removed from `objectId` in exile, `controller` may cast it without paying its mana cost; if it's a creature spell, it gains haste until `controller` loses control of the spell or the permanent it becomes (CR 702.62a Suspend). -/
   | suspendCast (objectId : ObjectId)
-deriving Repr, Inhabited, BEq
+deriving Inhabited, BEq
 
 /-- Whether this delayed trigger fires at most once and is removed from `Game.delayedTriggers` when it triggers (CR 603.7b). -/
 def DelayedTriggerKind.isOneShot : DelayedTriggerKind → Bool
@@ -465,7 +465,7 @@ structure DelayedTrigger where
   stepEnv : Array (VarId × StepOutcome) := #[]
   /-- Optional unified Phase-8 `Instruction` payload for generic delayed triggers. -/
   instruction? : Option Instruction := none
-deriving Repr, Inhabited, BEq
+deriving Inhabited, BEq
 
 /-- A triggered ability waiting to be put onto the stack the next time a
 player would receive priority (CR 603.3 / 603.3b). `source` is a snapshot of
@@ -506,7 +506,7 @@ structure WaitingTrigger where
   /-- True once the controller has chosen the relative stack order for this
   trigger in the current APNAP batch (CR 603.3b). -/
   ordered : Bool := false
-deriving Repr, Inhabited, BEq
+deriving Inhabited, BEq
 
 /-- The object a `GameEvent` is about, as it existed when the change happened
 (CR 113.7a / 613.1). -/
@@ -576,7 +576,7 @@ structure EventObject where
   ironFistTapGrants  : Nat                         := 0
   wardCosts          : Array CostSpec              := #[]
   activatedAbilities : Option (Array ActivatedAbility) := none
-deriving Repr, Inhabited, BEq
+deriving Inhabited, BEq
 
 namespace EventObject
 
@@ -682,6 +682,6 @@ structure PreControlEntry where
   controller? : Option PlayerId
   phasedOutController? : Option PlayerId := none
   hadControlEffect : Bool := false
-deriving Repr, Inhabited, BEq
+deriving Inhabited, BEq
 
 end Mtg.Engine

@@ -49,7 +49,7 @@ structure EvalEnvOf (Snap : Type) where
   /-- Optional index into `g.events` when evaluating an object predicate against a
   specific historical event inside `evalEventPatternOnTurn`. -/
   eventIdx? : Option Nat := none
-deriving Repr, Inhabited, BEq
+deriving Inhabited, BEq
 
 /-- Snapshot-free `EvalEnv` stored inside serializable `Pending` / `WorkStep`
 continuations (CR 707.2 / 707.9 / 111.12). -/
@@ -76,7 +76,7 @@ inductive RandomRequest where
   | chooseObject (ids : Array ObjectId)
   /-- Choose a natural number `0 ≤ i < n` (a coin toss is `n = 2`). -/
   | chooseIndex (n : Nat)
-deriving DecidableEq, Repr, Inhabited, BEq
+deriving DecidableEq, Inhabited, BEq
 
 /-- Pre-game `--norandom` continuation state (CR 103.1–103.5), kept outside
 `ContinuationFrame` so `Game.continuations` remains `#[]` before turn 1. -/
@@ -91,7 +91,7 @@ inductive PregameRandom where
   /-- After this player's library is ordered, draw a new opening hand and
   continue simultaneous mulligans for `rest`. -/
   | mulliganQueue (drawn : PlayerId) (rest : Array PlayerId)
-deriving DecidableEq, Repr, Inhabited, BEq
+deriving DecidableEq, Inhabited, BEq
 
 /-- Work that still belongs to a resolving effect after a `--norandom` result is
 applied. The RNG path runs the same work immediately. -/
@@ -105,7 +105,7 @@ inductive AfterRandom where
   | putOnTop (p : PlayerId) (ids : Array ObjectId)
   /-- Resume the suspended `TaskFrame.interp` stashed on `Game.tasks`. -/
   | continueInterpreter (p : PlayerId)
-deriving DecidableEq, Repr, Inhabited, BEq
+deriving DecidableEq, Inhabited, BEq
 
 /-- Player whose in-game library, hand, life total, or target control this
 `AfterRandom` follow-up acts on, or `none` for `.none` (CR 800.4a). -/
@@ -125,7 +125,7 @@ inductive SearchDest where
   /-- The first chosen card onto the battlefield tapped, remaining cards into
   the hand. -/
   | battlefieldTappedThenHand
-deriving DecidableEq, Repr, Inhabited, BEq
+deriving DecidableEq, Inhabited, BEq
 
 /-- True when paying `c` involves any mana payment (including inside `.or` branches). -/
 def CostSpec.hasMana (c : CostSpec) : Bool :=
@@ -138,7 +138,7 @@ def CostSpec.hasMana (c : CostSpec) : Bool :=
 with (CR 601.2h / 602.2b), represented uniformly by its `CostItem`. -/
 inductive CostPick where
   | custom (item : CostItem)
-deriving Repr, Inhabited, BEq
+deriving Inhabited, BEq
 
 namespace CostPick
 
@@ -228,7 +228,7 @@ inductive EnteringAttackLog where
   | putOntoBattlefield
   | grimReaper
   | ownerGraveyard (losesAbilitiesAndHaste : Bool)
-deriving DecidableEq, Repr, Inhabited, BEq
+deriving DecidableEq, Inhabited, BEq
 
 /-- A card or token waiting for its controller to choose what it enters
 attacking (CR 508.4 / ruling 181). -/
@@ -240,7 +240,7 @@ inductive EnteringAttackItem where
       (extraEntersWith : CounterBag)
       (mods : List EnterMod)
       (logKind : EnteringAttackLog) (options : Array AttackTarget)
-deriving Repr, Inhabited, BEq
+deriving Inhabited, BEq
 
 namespace EnteringAttackItem
 
@@ -266,7 +266,7 @@ inductive BoolDefault where
   | acceptForAgentUnlessBad
   | payManaForAgent
   | declineIfAnyInZone (zone : Zone) (ids : Array ObjectId)
-deriving DecidableEq, Repr, Inhabited, BEq
+deriving DecidableEq, Inhabited, BEq
 
 /-- Liveness and CR 800.4 departure guards attached to `ResolutionChoice.chooseBool`. -/
 structure BoolChoiceGuard where
@@ -278,7 +278,7 @@ structure BoolChoiceGuard where
   leaveDeclineMsg? : Option String := none
   declineLog? : Option String := none
   optionalOnceSource? : Option ObjectId := none
-deriving Repr, Inhabited, BEq
+deriving Inhabited, BEq
 
 /-- Selection validation rule for `ResolutionChoice.chooseObjects`. -/
 inductive ObjectChoicePolicy where
@@ -286,7 +286,7 @@ inductive ObjectChoicePolicy where
       (distinctNames : Bool := false)
   | discardOrType (count : Nat) (escapeType : CardType)
   | costPick (pick : CostPick) (sourceId : Option ObjectId := none) (canDecline : Bool := true)
-deriving Repr, Inhabited, BEq
+deriving Inhabited, BEq
 
 /-- Default pick heuristic for `ResolutionChoice.chooseObjects`. -/
 inductive ObjectChoiceDefault where
@@ -304,7 +304,7 @@ inductive ObjectChoiceDefault where
   | agentAll
   | agentCanAttachTo (hostId : ObjectId)
   | agentArtifactOrLastHand
-deriving DecidableEq, Repr, Inhabited, BEq
+deriving DecidableEq, Inhabited, BEq
 
 /-- Search-rendering metadata carried on a CR 701.23 `chooseObjects` prompt. -/
 structure SearchDisplayInfo where
@@ -313,7 +313,7 @@ structure SearchDisplayInfo where
   shufflesLibrary : Bool := true
   tappedThenHand : Bool := false
   distinctNames : Bool := false
-deriving DecidableEq, Repr, Inhabited, BEq
+deriving DecidableEq, Inhabited, BEq
 
 /-- Action executed when `ResolutionChoice.chooseObjects` is answered. -/
 inductive ObjectChoiceAction where
@@ -340,7 +340,7 @@ inductive ObjectChoiceAction where
   | attachEquipment (hostId : ObjectId) (sourceId : Option ObjectId := none) (anyNumber : Bool := false)
   | putFromHand (tapped : Bool := false) (isArtifact : Bool := false) (hostId : Option ObjectId := none)
   | payPickThen (pick : CostPick) (next : Instruction) (sourceId : Option ObjectId := none)
-deriving Repr, Inhabited, BEq
+deriving Inhabited, BEq
 
 /-- Declarative specification for `ResolutionChoice.chooseObjects`. -/
 structure ObjectChoiceSpec where
@@ -357,7 +357,7 @@ structure ObjectChoiceSpec where
   acceptDiscardAlias : Bool := false
   liveZone? : Option ZoneKind := none
   autoResolveOnSingle : Bool := false
-deriving Repr, Inhabited, BEq
+deriving Inhabited, BEq
 
 /-- Semantic handler kind for `ResolutionChoice.chooseBool`. -/
 inductive BoolChoiceKind where
@@ -375,7 +375,7 @@ inductive BoolChoiceKind where
   | exploreGraveyard (cardId : ObjectId)
   /-- Opponent pile choice for Riddles in the Dark (CR 800.4h redirects if opponent leaves). -/
   | riddlesChoosePile (controller : PlayerId) (faceUp faceDown : Array ObjectId)
-deriving Repr, Inhabited, BEq
+deriving Inhabited, BEq
 
 /-- Target of a `OptionChoiceKind.mode` choice. -/
 inductive ModeChoiceTarget where
@@ -395,7 +395,7 @@ inductive ModeChoiceTarget where
   | replaceDraw (optional : Bool) (applied : Array ReplacementId)
       (firstOfYourDrawStep : Bool) (origCause : Option EventCause := none)
       (replacedCause : Option EventCause := none)
-deriving Repr, Inhabited, BEq
+deriving Inhabited, BEq
 
 /-- Semantic kind for `ResolutionChoice.chooseOption`. -/
 inductive OptionChoiceKind where
@@ -415,7 +415,7 @@ inductive OptionChoiceKind where
       (pick : CostPick) (sourceId : Option ObjectId := none) (nextInstr? : Option Instruction := none)
   | attackTarget (remaining : Array ObjectId) (optional : Bool := true)
       (cause : Option EventCause := none)
-deriving Repr, Inhabited, BEq
+deriving Inhabited, BEq
 
 /-- Post-cast or decline cleanup for `ResolutionChoice.castDuringResolution`. -/
 inductive ResolutionCastCleanup where
@@ -426,7 +426,7 @@ inductive ResolutionCastCleanup where
   | multiExile (castsLeft : Nat)
   | multiFreeCopies (budget : Nat) (castsLeft : Nat)
   | notifyInterp
-deriving Repr, Inhabited, BEq
+deriving Inhabited, BEq
 
 /-- Extra zone/type eligibility filter for `ResolutionChoice.castDuringResolution`. -/
 inductive ResolutionCastFilter where
@@ -435,7 +435,7 @@ inductive ResolutionCastFilter where
   | fromExileNonland
   | fromHandInstantOrSorcery (owner : PlayerId)
   | fromGraveyardArtifactInstantOrSorcery
-deriving DecidableEq, Repr, Inhabited, BEq
+deriving DecidableEq, Inhabited, BEq
 
 /-- Declarative specification for `ResolutionChoice.castDuringResolution`. -/
 structure ResolutionCastSpec where
@@ -452,7 +452,7 @@ structure ResolutionCastSpec where
   filter : ResolutionCastFilter := .any
   cleanup : ResolutionCastCleanup := .none
   prompt : String := "may cast a spell"
-deriving Repr, Inhabited, BEq
+deriving Inhabited, BEq
 
 namespace ResolutionCastSpec
 
@@ -508,7 +508,7 @@ inductive ProposalCostKind where
   | teamworkCreatures (need : Nat)
   | sacrificeArtifactOrCreature
   | discardCard
-deriving Repr, Inhabited, BEq
+deriving Inhabited, BEq
 
 /-- One of eight card-agnostic interactive choice primitives made while an
 effect resolves or a proposal pays its non-mana costs. -/
@@ -535,7 +535,7 @@ inductive ResolutionChoice where
       (remaining : Array EnteringAttackItem)
       (chosen : Array (EnteringAttackItem × Option AttackTarget))
       (cause : Option EventCause := none)
-deriving Repr, Inhabited, BEq
+deriving Inhabited, BEq
 
 /-- Core choice that must be made before priority proceeds. All resolution-time
 and non-mana proposal-cost choices route through `.resolutionChoice`. -/
@@ -598,7 +598,7 @@ inductive Pending where
   | chooseReplacement (player : PlayerId) (choices : Array ReplacementId)
   /-- A random event must be resolved by supplying its result (`--norandom`). -/
   | resolveRandom (req : RandomRequest)
-deriving Repr, Inhabited, BEq
+deriving Inhabited, BEq
 
 /-- The prompt player stored directly on `p` (`none` when `p` does not store a
 player id directly, such as `.none`, `.declareAttackers`, `.declareBlockers`, or

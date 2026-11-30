@@ -13,7 +13,7 @@ namespace Mtg.Engine
 inductive GameResult where
   | won (player : PlayerId)
   | draw
-deriving DecidableEq, Repr, Inhabited, BEq
+deriving DecidableEq, Inhabited, BEq
 
 structure Player where
   id : PlayerId
@@ -58,7 +58,7 @@ structure Player where
   isMonarch : Bool := false
   /-- Creature types of this player's commander, for Path of Ancestry. -/
   commanderCreatureTypes : Array CardSubtype := #[]
-deriving Repr, Inhabited, BEq
+deriving Inhabited, BEq
 
 namespace Player
 
@@ -96,7 +96,7 @@ structure Seat where
   commanderCreatureTypes : Array CardSubtype := #[]
   /-- Two-Headed Giant teammate (CR 810 / MSH 57 / 236). -/
   teammate : Option PlayerId := none
-deriving Repr, Inhabited
+deriving Inhabited
 
 structure StartConfig where
   seats : Array Seat
@@ -224,6 +224,5 @@ inductive Action where
   | chooseName (name : String)
   /-- Choose which applicable replacement or prevention effect to apply next (CR 616.1). -/
   | chooseReplacement (id : ReplacementId)
-deriving Repr
 
 end Mtg.Engine

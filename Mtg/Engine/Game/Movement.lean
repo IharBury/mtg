@@ -79,7 +79,7 @@ structure ZoneMoveReplacementResult where
   applied : Array ReplacementId := #[]
   cause : Option EventCause := none
   choice? : Option (PlayerId × Array ReplacementId) := none
-deriving Repr, Inhabited, BEq
+deriving Inhabited, BEq
 
 /-- Pre-batch game state and object snapshot for `old` when an enclosing
 simultaneous batch (`openBatch*`) already held `old` in `old.zone` before any
@@ -925,15 +925,6 @@ def withBatchExcept {ε α : Type} (g : Game) (cause : Option EventCause := none
 def withBatchM {ε : Type} (g : Game) (cause : Option EventCause := none)
     (f : Game → Except ε Game) : Except ε Game :=
   (g.withBatchExcept cause fun g0 => do return (← f g0, ())).map Prod.fst
-
-/-- Reverse to the saved CR 734.1–734.2 proposal checkpoint, re-running batches
-and flushing any CR 610.3 `linkedExile` returns from kept irreversible moves. -/
-def reverseToProposalCheckpoint? (g : Game) : Except String Game :=
-  let wasOver := g.over || g.suppressInteractiveReplay
-  (g.reverseToProposalCheckpointCore?
-    (runBatch := fun g0 f => g0.withBatch none f)
-    (flushLinked := fun g0 => g0.flushQueuedLinkedExile (suppressInteractive := wasOver))).map
-    (fun g0 => g0.flushQueuedLinkedExile (suppressInteractive := wasOver))
 
 /-- Close a paused batch (`Core.finishOpenBatch`) and flush any CR 610.3
 `linkedExile` returns once the outermost batch closes. -/

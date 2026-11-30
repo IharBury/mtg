@@ -20,7 +20,7 @@ inductive ChoiceAnswer where
   | discard (id : ObjectId)
   | mode (idx : Nat)
   | name (name : String)
-deriving Repr, BEq
+deriving BEq
 
 private def withFreshTaskScopeM {ε : Type} (g : Game) (f : Game → Except ε Game) : Except ε Game := do
   let prev := g.taskInsertBase

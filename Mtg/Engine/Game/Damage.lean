@@ -125,7 +125,7 @@ structure DamageReplacementResult where
   applied : Array ReplacementId := #[]
   cause : Option EventCause := none
   choice? : Option (PlayerId × Array ReplacementId) := none
-deriving Repr, Inhabited, BEq
+deriving Inhabited, BEq
 
 /-- True when a `.shield` counter was already removed from `oid` earlier in the
 currently open combat-damage batch (CR 510.2 / 122.1c). -/

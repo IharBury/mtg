@@ -28,14 +28,14 @@ inductive ObjectChange where
   | linkedObjects (v : Array ObjectId)
   | pushLinkedObject (id : ObjectId)
   | exiledBy (v : Option ObjectId)
-deriving Repr, Inhabited, BEq
+deriving Inhabited, BEq
 
 /-- One pregame or format-setup change on a `Player` (CR 102 / 103). -/
 inductive PlayerChange where
   | mulligansTaken (v : Nat)
   | keptOpeningHand (v : Bool)
   | sideboard (v : Array CardDef)
-deriving Repr, Inhabited, BEq
+deriving Inhabited, BEq
 
 /-- One change to a `ProposedSpell` (CR 601.2f–h / 602.2b). -/
 inductive ProposalChange where
@@ -65,7 +65,7 @@ inductive ProposalChange where
   | origPerm (v : Option PlayPermission)
   | loyaltyPaid (v : Bool)
   | choiceCostPaid (v : Bool)
-deriving Repr, Inhabited, BEq
+deriving Inhabited, BEq
 
 /-- The kind of replacement effect (CR 614 / 616.1a–e). -/
 inductive ReplacementKind where
@@ -151,7 +151,7 @@ inductive ReplacementKind where
   | multiplyTokenCreation (player : PlayerId) (factor : Nat := 2)
   /-- CR 616.1e / 122.1d: Removes a stun counter from `object` instead of untapping it. -/
   | stunCounterUntap (object : ObjectId)
-deriving Repr, Inhabited, BEq
+deriving Inhabited, BEq
 
 /-- Priority tier of a `ReplacementKind` under CR 616.1a–e. -/
 def ReplacementKind.tier : ReplacementKind → ReplacementTier
@@ -171,7 +171,7 @@ structure ReplacementSpec where
   affectedPlayer : PlayerId := ⟨0⟩
   kind : ReplacementKind
   tier : ReplacementTier := kind.tier
-deriving Repr, Inhabited, BEq
+deriving Inhabited, BEq
 
 /-- The kind of prevention effect (CR 615). -/
 inductive PreventionKind where
@@ -187,7 +187,7 @@ inductive PreventionKind where
   | preventAllDamageToPlayer (player : PlayerId)
   /-- CR 122.1c: Shield counter on `object` prevents damage that would be dealt to it and removes a shield counter. -/
   | shieldCounterPreventDamage (object : ObjectId)
-deriving Repr, Inhabited, BEq
+deriving Inhabited, BEq
 
 /-- A prevention effect specification (CR 615). -/
 structure PreventionSpec where
@@ -196,13 +196,13 @@ structure PreventionSpec where
   controller : Option PlayerId := none
   affectedPlayer : PlayerId := ⟨0⟩
   kind : PreventionKind
-deriving Repr, Inhabited, BEq
+deriving Inhabited, BEq
 
 /-- Unified replacement or prevention effect (CR 614–616). -/
 inductive ReplacementOrPrevention where
   | replacement (spec : ReplacementSpec)
   | prevention (spec : PreventionSpec)
-deriving Repr, Inhabited, BEq
+deriving Inhabited, BEq
 
 /-- Priority tier of a replacement or prevention effect under CR 616.1a–e. -/
 def ReplacementOrPrevention.tier : ReplacementOrPrevention → ReplacementTier
@@ -220,7 +220,7 @@ structure ReplacementCandidate where
   spec : ReplacementOrPrevention
   affectedPlayer : PlayerId
   tier : ReplacementTier := spec.tier
-deriving Repr, Inhabited, BEq
+deriving Inhabited, BEq
 
 /-- Construct a `ReplacementCandidate` from a `ReplacementOrPrevention` (CR 616.1). -/
 def ReplacementOrPrevention.toCandidate : ReplacementOrPrevention → ReplacementCandidate
@@ -256,7 +256,7 @@ inductive EffectDuration where
   | whileInZone (obj : ObjectId) (z : Zone)
   /-- Lasts indefinitely (until the affected object leaves its zone, CR 400.7 / 611.2a). -/
   | indefinite
-deriving DecidableEq, Repr, Inhabited, BEq
+deriving DecidableEq, Inhabited, BEq
 
 /-- Whether this duration is a resolving-effect timed or `untilSourceLeaves`
 duration whose affected set is locked in when created (CR 611.2b–c / 702.26b,d,e). -/
@@ -281,7 +281,7 @@ inductive ObjectScope where
   | creaturesWithout (k : Array KeywordAbility)
   /-- Permanents of subtype `s` controlled by `p` (CR 611.3). -/
   | permanentsOfSubtype (p : PlayerId) (s : CardSubtype)
-deriving Repr, Inhabited, BEq
+deriving Inhabited, BEq
 
 /-- Abilities added by a Layer 6 effect (CR 613.1f). -/
 structure AbilitySet where
@@ -290,20 +290,20 @@ structure AbilitySet where
   staticAbilities : Array StaticAbility := #[]
   triggeredAbilities : Array TriggeredAbility := #[]
   ironFistTapGrants : Nat := 0
-deriving Repr, Inhabited, BEq
+deriving Inhabited, BEq
 
 /-- Abilities removed by a Layer 6 effect (CR 613.1f). -/
 inductive AbilityRemoval where
   | none
   | all
   | loseIndestructible
-deriving DecidableEq, Repr, Inhabited, BEq
+deriving DecidableEq, Inhabited, BEq
 
 /-- Layer 7a characteristic-defining ability or dynamic P/T effect (CR 604.3 / 613.4a). -/
 inductive PtCda where
   | cardsInHandPower
   | pumpPerArtifact
-deriving DecidableEq, Repr, Inhabited, BEq
+deriving DecidableEq, Inhabited, BEq
 
 /-- Layered characteristic-modifying effect in CR 613.1 / 613.4 order. -/
 inductive LayerEffect where
@@ -322,7 +322,7 @@ inductive LayerEffect where
   | ptSet (power toughness : Int)                                      -- Layer 7b (CR 613.4b)
   | ptModify (power toughness : Int)                                   -- Layer 7c (CR 613.4c)
   | ptSwitch                                                           -- Layer 7d (CR 613.4d)
-deriving Repr, Inhabited, BEq
+deriving Inhabited, BEq
 
 /-- Continuous rule or cost/restriction effect affecting a player (CR 611.2c / 613.11). -/
 inductive PlayerRule where
@@ -348,7 +348,7 @@ inductive PlayerRule where
   | hexproof (from? : Option QualityFilter := none) (sourceId? : Option ObjectId := none)
       (controller? : Option PlayerId := none)
   | maxHandSize (limit? : Option Nat)
-deriving Repr, Inhabited, BEq
+deriving Inhabited, BEq
 
 /-- Continuous rule or restriction effect affecting game rules or objects (CR 611.2c / 613.11). -/
 inductive GameRule where
@@ -365,14 +365,14 @@ inductive GameRule where
   | uncounterable (object : ObjectId)
   | commandEmblem (object : ObjectId)
   | extraTrigger (object : ObjectId) (extra : Nat)
-deriving Repr, Inhabited, BEq
+deriving Inhabited, BEq
 
 /-- Continuous permission to play or cast an object or spend mana on it (CR 611.2 / 701.18). -/
 inductive PlayPermissionSpec where
   | playFromExile (object : ObjectId) (perm : PlayPermission)
   | flashback (object : ObjectId)
   | colorlessGrant (object : ObjectId) (card : ObjectId)
-deriving Repr, Inhabited, BEq
+deriving Inhabited, BEq
 
 /-- Specification of a continuous effect (CR 611 / 613). -/
 inductive ContinuousEffectSpec where
@@ -382,7 +382,7 @@ inductive ContinuousEffectSpec where
   | replacement (r : ReplacementSpec) (d : EffectDuration := .untilEndOfTurn)
   | prevention (r : PreventionSpec) (d : EffectDuration := .untilEndOfTurn)
   | permission (p : Option PlayerId) (r : PlayPermissionSpec) (d : EffectDuration)
-deriving Repr, Inhabited, BEq
+deriving Inhabited, BEq
 
 abbrev ContinuousEffect := ContinuousEffectSpec
 
@@ -668,20 +668,20 @@ end ContinuousEffectSpec
 inductive ContinuousEffectEvent where
   | created (id : EffectId) (spec : ContinuousEffectSpec)
   | expired (id : EffectId) (spec? : Option ContinuousEffectSpec := none)
-deriving Repr, Inhabited, BEq
+deriving Inhabited, BEq
 
 /-- Who or what receives or loses counters (CR 122.1). Players store all
 counters, including poison counters (CR 122.1f), in `Player.counters`. -/
 inductive CounterTarget where
   | object (o : EventObject)
   | player (p : PlayerId)
-deriving Repr, Inhabited, BEq
+deriving Inhabited, BEq
 
 /-- Whether counters are put on or removed from a target (CR 122.1). -/
 inductive CounterDelta where
   | put (count : Nat)
   | removed (count : Nat)
-deriving DecidableEq, Repr, Inhabited, BEq
+deriving DecidableEq, Inhabited, BEq
 
 /-- Permanent status, counter, attachment, control, and designation events
 (CR 110.5, 122, 701.3, 701.26, 702.26, 708, 712). -/
@@ -704,14 +704,14 @@ inductive PermanentEvent where
   | designation (object : EventObject) (d : PermanentDesignation) (gained : Bool)
   | exerted (object : EventObject) (actor : PlayerId)                        -- 701.43a
   | exertCleared (object : EventObject) (player : PlayerId)                  -- 701.43a
-deriving Repr, Inhabited, BEq
+deriving Inhabited, BEq
 
 /-- Who or what receives damage (CR 120.1 / 120.2). -/
 inductive DamageRecipient where
   | permanent (object : EventObject)
   | player (player : PlayerId)
   | battle (object : EventObject)
-deriving Repr, Inhabited, BEq
+deriving Inhabited, BEq
 
 /-- One packet of damage dealt by a source to a recipient (CR 120.3 / 120.4b).
 Keywords such as deathtouch and lifelink are read from `source`. -/
@@ -720,7 +720,7 @@ structure DamagePacket where
   recipient : DamageRecipient
   amount : Nat
   combat : Bool := false
-deriving Repr, Inhabited, BEq
+deriving Inhabited, BEq
 
 /-- Damage facts and damage results (CR 120.3 / 120.4b). -/
 inductive DamageEvent where
@@ -735,7 +735,7 @@ inductive DamageEvent where
   | markedCleared (objects : Array ObjectId)
   /-- Damage that was prevented (CR 615.1 / 615.6). -/
   | prevented (source : EventObject) (recipient : DamageRecipient) (amount : Nat)
-deriving Repr, Inhabited, BEq
+deriving Inhabited, BEq
 
 /-- Life gain and life loss events (CR 119.2 / 119.3). -/
 inductive LifeEvent where
@@ -746,7 +746,7 @@ inductive LifeEvent where
   "pay N life" (CR 119.4): decreases `Player.life`. -/
   | lost (player : PlayerId) (amount : Nat)
       (fromDamage : Bool := false) (combat : Bool := false)
-deriving DecidableEq, Repr, Inhabited, BEq
+deriving DecidableEq, Inhabited, BEq
 
 /-- Zone-change, token/copy creation, and cease-to-exist events (CR 400.6, 400.7, 111.10, 704.5d–e). -/
 inductive ZoneEvent where
@@ -763,7 +763,7 @@ inductive ZoneEvent where
       (controller : PlayerId)
   | ceasedToExist
       (object : EventObject)
-deriving Repr, Inhabited, BEq
+deriving Inhabited, BEq
 
 /-- Why a player lost the game (CR 104.3 / 704.5a–c). -/
 inductive LossReason where
@@ -772,7 +772,7 @@ inductive LossReason where
   | poison
   | conceded
   | effect
-deriving DecidableEq, Repr, Inhabited, BEq
+deriving DecidableEq, Inhabited, BEq
 
 /-- Player-level actions that don't mutate a single object's zone, status, life,
 or damage (CR 104, 106.4, 500.5, 701.4, 701.20–25, 701.34, 701.54, 702.131, 726, 800.4a). -/
@@ -831,7 +831,7 @@ inductive PlayerEvent where
   | leftGame (player : PlayerId)
   /-- The game ended with `result` (CR 104). -/
   | gameEnded (result : GameResult)
-deriving DecidableEq, Repr, Inhabited, BEq
+deriving DecidableEq, Inhabited, BEq
 
 /-- Turn, phase, and step transitions and extra-turn/phase/step insertion (CR 500). -/
 inductive TurnEvent where
@@ -848,13 +848,13 @@ inductive TurnEvent where
   | extraStepAdded (step : Step) (anchor : StepAnchor)            -- 500.9
   /-- A departed player (and their entire team, if any) would have begun a turn here (CR 702.26m–n / 800.4j). -/
   | departedTurnSkipped (player : PlayerId)
-deriving DecidableEq, Repr, Inhabited, BEq
+deriving DecidableEq, Inhabited, BEq
 
 /-- How a spell was proposed to be cast (CR 601.2a). -/
 inductive CastWay where
   | normal
   | alternative (name : String)          -- flashback, sneak, impending, prepare, miracle, cascade, free copy, etc.
-deriving DecidableEq, Repr, Inhabited, BEq
+deriving DecidableEq, Inhabited, BEq
 
 /-- An additional or alternative cost choice recorded during announcement (CR 601.2b). -/
 inductive AdditionalCostChoice where
@@ -872,14 +872,14 @@ inductive AdditionalCostChoice where
   | sneak (returned : ObjectId) (attackTarget : Option AttackTarget := none)
   | beamMeUp (returned : ObjectId)
   | genericMana (amount : Nat)
-deriving DecidableEq, Repr, Inhabited, BEq
+deriving DecidableEq, Inhabited, BEq
 
 /-- Whether an activated ability is a non-mana or mana ability (CR 602.2b / 605.3b). -/
 inductive ActivationKind where
   | nonMana (loyalty : Option Int) (equip : Bool) (powerUp : Bool) (boast : Bool)
       (abilityIdx : Option Nat := none) (exhaust : Bool := false)
   | mana (abilityIdx : Option Nat := none) (powerUp : Bool := false) (exhaust : Bool := false)
-deriving DecidableEq, Repr, Inhabited, BEq
+deriving DecidableEq, Inhabited, BEq
 
 def ActivationKind.abilityIdx? : ActivationKind → Option Nat
   | .nonMana _ _ _ _ idx _ => idx
@@ -895,7 +895,7 @@ inductive CastEvent where
   | spellCast (spell : EventObject) (player : PlayerId) (fromZone : Zone)          -- 601.2i
   | abilityActivated (ability : ObjectId) (source : EventObject) (player : PlayerId)
       (kind : ActivationKind)                                                       -- 602.2b; mana abilities 605.3b
-deriving Repr, Inhabited, BEq
+deriving Inhabited, BEq
 
 /-- Stack-entry and ability-metadata payload for `TriggerQueueEvent.putOnStack` (CR 603.3 / 603.12). -/
 structure StackTriggerSpec where
@@ -912,7 +912,7 @@ structure StackTriggerSpec where
   triggerCauseController : Option PlayerId := none
   triggerCausePower : Option Int := none
   triggerCauseStatus : Option Status := none
-deriving Repr, Inhabited, BEq
+deriving Inhabited, BEq
 
 /-- Triggered ability queueing and stack placement events (CR 603.2 / 603.3). -/
 inductive TriggerQueueEvent where
@@ -921,7 +921,7 @@ inductive TriggerQueueEvent where
   | putOnStack (stackObj : ObjectId) (source : EventObject) (controller : PlayerId)
       (spec : StackTriggerSpec := {})                                               -- 603.3
   | modeChosen (source : ObjectId) (mode : Nat) (lifetime : Bool := false)          -- 603.3c / 700.2
-deriving Repr, Inhabited, BEq
+deriving Inhabited, BEq
 
 /-- Stack-object events (CR 608 / 707.10). -/
 inductive StackObjectEvent where
@@ -933,7 +933,7 @@ inductive StackObjectEvent where
       (ability : Option TriggeredAbility := none)
   /-- `obj` was removed from the stack on resolution because its intervening “if” condition failed or all its targets were illegal (CR 603.4 / 608.2a / 608.2b). -/
   | removedOnResolution (obj : EventObject)
-deriving Repr, Inhabited, BEq
+deriving Inhabited, BEq
 
 /-- Combat declaration, state transitions, damage assignment, and removal events (CR 506–511). -/
 inductive CombatEvent where
@@ -945,14 +945,14 @@ inductive CombatEvent where
   | damageAssigned (firstStrike : Bool) (forAttackers : Bool)
       (assignments : Array CreatureCombatAssignment)
   | removedFromCombat (object : EventObject)
-deriving Repr, Inhabited, BEq
+deriving Inhabited, BEq
 
 /-- Lifecycle events for CR 603.7 delayed triggered abilities. -/
 inductive DelayedTriggerEvent where
   | created (dt : DelayedTrigger)
   | consumed (dt : DelayedTrigger)
   | expired (dt : DelayedTrigger)
-deriving Repr, Inhabited, BEq
+deriving Inhabited, BEq
 
 /-- A rules-level occurrence in the game (CR 603.2 / 610 / 611 / 614). -/
 inductive RulesEvent where
@@ -980,7 +980,7 @@ inductive RulesEvent where
   | continuousEffect (e : ContinuousEffectEvent)
   /-- Delayed triggered ability creation, consumption, and expiration events (CR 603.7). -/
   | delayedTrigger (e : DelayedTriggerEvent)
-deriving Repr, Inhabited, BEq
+deriving Inhabited, BEq
 
 /-- One batch of identical tokens in a proposed token-creation event, tracked
 through the CR 616.1 replacement loop. -/
@@ -994,7 +994,7 @@ structure ProposedTokenBatch where
   extraCounters : CounterBag := #[]
   cause : Option EventCause := none
   isBonus : Bool := false
-deriving Repr, Inhabited, BEq
+deriving Inhabited, BEq
 
 /-- One pending graveyard move determined during a single CR 704.3 state-based
 action check (`checkSBACounted`). -/
@@ -1004,7 +1004,7 @@ structure SbaGraveyardMove where
   verb : Option ZoneVerb := none
   actor : Option PlayerId := none
   sba : StateBasedAction
-deriving Repr, Inhabited, BEq
+deriving Inhabited, BEq
 
 /-- How `Game.logPutCounterDelta` formats the post-replacement log for `kind`
 counters put on a permanent. -/
@@ -1025,7 +1025,7 @@ inductive PutCounterLog where
   | received
   /-- `"<name> enters with a(n) <kind> counter"` / `"<name> enters with <k> <kind> counters"`. -/
   | entersWith
-deriving DecidableEq, Repr, Inhabited, BEq
+deriving DecidableEq, Inhabited, BEq
 
 /-- Post-entry log mode for `Entering.enterBattlefieldBatch` once arrival on
 `.battlefield` completes. -/
@@ -1035,7 +1035,7 @@ inductive PutBattlefieldEntryLog where
   | entersTapped
   /-- `"<player> puts <name> onto the battlefield[ tapped]"` (`placeSearchedBatch`). -/
   | playerPuts (p : PlayerId)
-deriving DecidableEq, Repr, Inhabited, BEq
+deriving DecidableEq, Inhabited, BEq
 
 /-- Mode of a generic pause-safe multi-object zone-move batch (`WorkStep.moveBatch`). -/
 inductive MoveBatchKind where
@@ -1165,7 +1165,7 @@ inductive SbaSweepStage where
   | copiesOutside
   | finalChapterSagas
   | illegalAttachments
-deriving DecidableEq, Repr, Inhabited, BEq
+deriving DecidableEq, Inhabited, BEq
 
 /-- Stage of `ActivationCosts.finishActivationExtraCosts` across `Pending.chooseReplacement` pauses. -/
 inductive ActivationExtraCostStage where
@@ -1173,26 +1173,26 @@ inductive ActivationExtraCostStage where
   | stunAndSacrifice
   | sacrificeAndExile
   | exileOnly
-deriving DecidableEq, Repr, Inhabited, BEq
+deriving DecidableEq, Inhabited, BEq
 
 /-- Stage of `SacrificeDiscard.finishConniveDraws` across `Pending.chooseReplacement` pauses. -/
 inductive ConniveDrawStage where
   | draws
   | discardOnly
-deriving DecidableEq, Repr, Inhabited, BEq
+deriving DecidableEq, Inhabited, BEq
 
 /-- Stage of `Pumps.finishAmassOn` across `Pending.chooseReplacement` pauses. -/
 inductive AmassStage where
   | putCounters
   | postCounters
-deriving DecidableEq, Repr, Inhabited, BEq
+deriving DecidableEq, Inhabited, BEq
 
 /-- Stage of `Tokens.empowerJaceStep` across `Pending.chooseReplacement` pauses. -/
 inductive EmpowerJaceStage where
   | initial
   | afterTokenCreate
   | afterPutCounters (prevLoyalty : Nat)
-deriving DecidableEq, Repr, Inhabited, BEq
+deriving DecidableEq, Inhabited, BEq
 
 /-- Stage of `ResolutionHelpers.resumeFlickerLoop` across `Pending.chooseReplacement` pauses. -/
 inductive FlickerStage where
@@ -1201,7 +1201,7 @@ inductive FlickerStage where
   | startReturnBatch
   | returnBatch
   | postReturn
-deriving DecidableEq, Repr, Inhabited, BEq
+deriving DecidableEq, Inhabited, BEq
 
 /-- Sequential cost-payment stage of `Decisions.finishProposedSpellCosts`
 across `Pending.chooseReplacement` pauses (CR 601.2h). -/
@@ -1210,7 +1210,7 @@ inductive ProposedSpellCostStage where
   | behold
   | sneak
   | finalize
-deriving DecidableEq, Repr, Inhabited, BEq
+deriving DecidableEq, Inhabited, BEq
 
 /-- Deferred library-bottoming or CR 704.5e copy cleanup run once a mid-resolution
 proposed spell finishes casting (`becomeCast`) or is reversed (`reverseProposedSpell?`). -/
@@ -1219,7 +1219,7 @@ inductive PostCastCleanup where
   | grimaBottom (victim : PlayerId) (cardId : ObjectId) (others : Array ObjectId)
   | copyCeaseToExist (copyId : ObjectId)
   | lookedBottom (caster : PlayerId) (cardId : ObjectId) (allLooked : Array ObjectId)
-deriving Repr, Inhabited, BEq
+deriving Inhabited, BEq
 
 /-- Action boundary marker within a proposal slice so `reverseToProposalCheckpoint?`
 can reverse or retain discrete mana abilities and cost actions as whole CR 734.1
@@ -1227,7 +1227,7 @@ actions. -/
 inductive ProposalActionKind where
   | manaAbility (source : Option ObjectId := none)
   | costAction
-deriving DecidableEq, Repr, Inhabited, BEq
+deriving DecidableEq, Inhabited, BEq
 
 /-- Final CR 608.2n / 608.2p / 608.3 step run when a resolving stack object's
 `ContinuationFrame` completes all `Pending` and `resolveRandom` pauses. -/
@@ -1235,7 +1235,7 @@ inductive ResolutionFinish where
   | ability (objId : ObjectId) (snap : EventObject) (controller : PlayerId)
       (sourceId : Option ObjectId := none) (sagaChapter : Option Nat := none)
   | spell (entry : StackEntry) (snap : EventObject) (fromGy : Bool)
-deriving Repr, Inhabited, BEq
+deriving Inhabited, BEq
 
 /-- Structured mutation to a `StackEntry` identified by `objectId`. -/
 inductive StackEntryChange where
@@ -1243,7 +1243,7 @@ inductive StackEntryChange where
   | targetsAnnounced (done : Bool)
   | lastKnownPT (power toughness : Option Int)
   | clearChosenModes
-deriving Repr, Inhabited, BEq
+deriving Inhabited, BEq
 
 /-- Execution context for the unified Phase-8 `Instruction` interpreter (CR 608.2). -/
 structure InterpCtx where
@@ -1266,7 +1266,7 @@ structure InterpCtx where
   skippedOptionalSlots : Array Nat := #[]
   /-- Active one-shot effect ID for CR 614.6 event-slice outcome summarization. -/
   oneShotEffectId : EffectId := ⟨0⟩
-deriving Repr, Inhabited, BEq
+deriving Inhabited, BEq
 
 /-- Per-target item for immediate-flicker two-batch moves (`DelayedReturnSpec.immediately`,
 `returnThenExileAtEndStep`, `returnIfThenExileAtEndStep`). -/
@@ -1276,13 +1276,13 @@ structure ImmediateFlickerItem where
   cardName : String
   tapped : Bool
   returnable : Bool
-deriving Repr, Inhabited, BEq
+deriving Inhabited, BEq
 
 /-- Continuation action for a random object selected by `RandomRequest.chooseObject`. -/
 inductive RandomObjectAction where
   | discard (p : PlayerId)
   | putBattlefieldRestBottom (controller : PlayerId) (revealed : Array ObjectId)
-deriving Repr, Inhabited, BEq
+deriving Inhabited, BEq
 
 /-- Action run by `InterpCont.onObjectsChoice` once `ResolutionChoice.chooseObjects` delivers its selection. -/
 inductive InterpObjectsAction where
@@ -1299,7 +1299,7 @@ inductive InterpObjectsAction where
   | removeAnyCounterAndDraw (p : PlayerId) (cause : EventCause)
   /-- Deliver chosen objects as a `StepOutcome` override to an enclosing `.bindClose`. -/
   | deliverToBind
-deriving Repr, Inhabited, BEq
+deriving Inhabited, BEq
 
 /-- APNAP simultaneous multi-player choice mode for `InterpCont.collectPlayersChoice` (CR 101.4). -/
 inductive MultiPlayerCollectMode where
@@ -1313,7 +1313,7 @@ inductive MultiPlayerCollectMode where
   | discardCards (count : Nat) (afterBatch? : Option (Nat × ObjectPred × Instruction) := none)
   /-- Each player may choose to discard their hand and draw `drawCount` cards simultaneously. -/
   | mayWheel (drawCount : Nat)
-deriving Repr, Inhabited, BEq
+deriving Inhabited, BEq
 
 /-- Post-batch continuation for `InterpCont.afterMultiPlayerBatch`. -/
 inductive MultiPlayerAfterBatch where
@@ -1326,7 +1326,7 @@ inductive MultiPlayerAfterBatch where
   | wheelDraws (drawCount : Nat) (remainingPlayers : Array PlayerId)
   /-- Tempt `controller` with the Ring after simultaneous combat-damager sacrifices. -/
   | temptRing (controller : PlayerId)
-deriving Repr, Inhabited, BEq
+deriving Inhabited, BEq
 
 /-- One suspended continuation frame inside the unified `Instruction` interpreter. -/
 inductive InterpCont where
@@ -1466,7 +1466,7 @@ inductive InterpCont where
   | afterRevealUntilExileLoop (p : PlayerId) (matchPred : ObjectPred) (limit : Nat)
       (hits : Array ObjectId) (cause : EventCause)
       (pendingTop? : Option ObjectId := none)
-deriving Repr, Inhabited, BEq
+deriving Inhabited, BEq
 
 /-- Complete resumable state of the unified `Instruction` interpreter. -/
 structure InterpState where
@@ -1474,7 +1474,7 @@ structure InterpState where
   queue : Array Instruction := #[]
   pc : Nat := 0
   stack : Array InterpCont := #[]
-deriving Repr, Inhabited, BEq
+deriving Inhabited, BEq
 
 /-- True when all instructions in `st.queue` starting at cursor `st.pc` have been consumed. -/
 @[inline] def InterpState.isQueueEmpty (st : InterpState) : Bool :=
@@ -2960,7 +2960,7 @@ inductive ReplacementWatch where
   | wouldPutCounter
   /-- A permanent would untap. -/
   | wouldUntap
-deriving Repr, Inhabited, BEq, DecidableEq
+deriving Inhabited, BEq, DecidableEq
 
 /-- Whether this change is one `watch` replaces or modifies. -/
 def watches (e : GameEvent) (watch : ReplacementWatch) : Bool :=

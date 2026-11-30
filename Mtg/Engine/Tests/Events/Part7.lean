@@ -2679,7 +2679,7 @@ private def lifeGainsSince38i2 (g : Game) (startIdx : Nat) (p : PlayerId) : Arra
   let gLeaveAfterP1 := mustApply gLeaveReady p1 .concede
   let gLeaveRewound := mustApply gLeaveAfterP1 p2 .concede
   let leaveBeforeDeclineOk :=
-    mustHold s!"2a.i.prePend:{reprStr gLeaveRewound.pending}" (gLeaveRewound.pending == ordOuterPrompt) &&
+    mustHold "2a.i.prePend" (gLeaveRewound.pending == ordOuterPrompt) &&
     mustHold s!"2a.i.preLife:{reprStr (lifeGainsSince38i2 gLeaveRewound ordStartIdx p0)}"
       (lifeGainsSince38i2 gLeaveRewound ordStartIdx p0 == #[])
   let gLeaveDrained := (mustApply gLeaveRewound p0 .decline).runUntilIdleOrPrompt 0
@@ -2702,7 +2702,7 @@ private def lifeGainsSince38i2 (g : Game) (startIdx : Nat) (p : PlayerId) : Arra
       .pushTask (.work (.restorePending (.resolutionChoice p0 (.payProposalCost ordMorph.id (.costPicks #[.custom CostSpec.tapUntappedCreature.items[0]!] false))) none #[p3])),
       .pushTask (.work (.gainLife p0 4 (some testCause))) ]).runUntilIdleOrPrompt 0
   let popBeforeDeclineOk :=
-    mustHold s!"2a.ii.prePend:{reprStr gPopRewound.pending}" (gPopRewound.pending == ordOuterPrompt) &&
+    mustHold "2a.ii.prePend" (gPopRewound.pending == ordOuterPrompt) &&
     mustHold s!"2a.ii.preLife:{reprStr (lifeGainsSince38i2 gPopRewound ordStartIdx p0)}"
       (lifeGainsSince38i2 gPopRewound ordStartIdx p0 == #[4])
   let gPopDrained := (mustApply gPopRewound p0 .decline).runUntilIdleOrPrompt 0
@@ -2717,7 +2717,7 @@ private def lifeGainsSince38i2 (g : Game) (startIdx : Nat) (p : PlayerId) : Arra
     mustApply (gOrdCkpt.changes #[.proposedSpell (some standProp), .pending (.activateManaAbilities p0)]) p1 .concede
   let gStandRewound := mustApply gStandAfterP1 p0 .pay
   let standBeforeDeclineOk :=
-    mustHold s!"2a.iii.prePend:{reprStr gStandRewound.pending}" (gStandRewound.pending == ordOuterPrompt) &&
+    mustHold "2a.iii.prePend" (gStandRewound.pending == ordOuterPrompt) &&
     mustHold s!"2a.iii.preLife:{reprStr (lifeGainsSince38i2 gStandRewound ordStartIdx p0)}"
       (lifeGainsSince38i2 gStandRewound ordStartIdx p0 == #[])
   let gStandDrained := (mustApply gStandRewound p0 .decline).runUntilIdleOrPrompt 0
@@ -2744,7 +2744,7 @@ private def lifeGainsSince38i2 (g : Game) (startIdx : Nat) (p : PlayerId) : Arra
     standBeforeDeclineOk &&
     mustHold s!"2a.iii.postLife:{reprStr (lifeGainsSince38i2 gStandDrained ordStartIdx p0)}"
       (lifeGainsSince38i2 gStandDrained ordStartIdx p0 == #[7]) &&
-    mustHold s!"2a.ar:{reprStr gArScrubbed.afterRandom}" (gArScrubbed.afterRandom == .none)
+    mustHold "2a.ar" (gArScrubbed.afterRandom == .none)
 
 
   -- 2b. `Pending.chooseLegend` CR 704.5j characteristic re-validation across `Leaving`,

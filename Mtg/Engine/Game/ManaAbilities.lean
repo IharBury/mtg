@@ -1838,7 +1838,7 @@ structure TapManaChoice where
   `.activateManaAbility o.id abilityIdx baseAdded #[]` is required (e.g. a
   mixed-color `.combination` tuple). -/
   singleTapType? : Option ManaType := none
-deriving DecidableEq, Repr, Inhabited
+deriving DecidableEq, Inhabited
 
 def TapManaChoice.totalSize (ch : TapManaChoice) : Nat :=
   ch.baseAdded.size + ch.extraRed.size
