@@ -1241,7 +1241,7 @@ def redirectPendingAfterLeave (g : Game) (p : PlayerId)
   let declineInterpChoice (g : Game) : Game :=
     match g.topInterp? with
     | some st =>
-      if st.ctx.controller == p && !hasDeclineBranch st && st.queue.isEmpty && st.stack.size <= 1 then
+      if st.ctx.controller == p && !hasDeclineBranch st && st.isQueueEmpty && st.stack.size <= 1 then
         dropTopInterp g
       else
         g.change (.bindStepOutcome ⟨999⟩ { objects := #[], chosenNumber := -1, succeeded := false })

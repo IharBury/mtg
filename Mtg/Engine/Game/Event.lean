@@ -1318,8 +1318,15 @@ inductive InterpCont where
   /-- Resume after a `RandomRequest.chooseObject` completes with `chosenId?`
   (`none` when all candidate objects vanished before resolving). -/
   | afterRandomObject (action : RandomObjectAction) (chosenId? : Option ObjectId := none)
-  /-- Remaining instructions in a `.seq` block. -/
-  | seqRest (rest : Array Instruction)
+  /-- Remaining instructions in a `.seq` block starting at cursor `pc`. -/
+  | seqRest (rest : Array Instruction) (pc : Nat := 0) (bumpEffectId : Bool := false)
+  /-- Pause-safe CR 701.57a discover exile loop across CR 616.1 replacement pauses. -/
+  | afterDiscoverLoop (p : PlayerId) (maxMv : Nat) (missed : Array ObjectId)
+      (cause : EventCause) (pendingFromId? : Option ObjectId := none)
+  /-- Post-cast fallback for CR 701.57a discover: put `hitId` into hand if still in exile,
+  then put `missed` on the bottom of `p`'s library in a random order. -/
+  | afterDiscoverCast (p : PlayerId) (hitId : ObjectId) (missed : Array ObjectId)
+      (cause : EventCause)
   /-- Close a `.bind v step body` scope once `step` completes: summarize events
   since `startEventIdx` filtered by `stepEffectId`, bind `v`, then run `body`. -/
   | bindClose (v : VarId) (startEventIdx : Nat) (stepEffectId : EffectId)
@@ -1459,8 +1466,13 @@ deriving Repr, Inhabited, BEq
 structure InterpState where
   ctx : InterpCtx := {}
   queue : Array Instruction := #[]
+  pc : Nat := 0
   stack : Array InterpCont := #[]
 deriving Repr, Inhabited, BEq
+
+/-- True when all instructions in `st.queue` starting at cursor `st.pc` have been consumed. -/
+@[inline] def InterpState.isQueueEmpty (st : InterpState) : Bool :=
+  st.pc ≥ st.queue.size
 
 /-- Pre-batch game state snapshot shared across `CoreGameState` (`Game` /
 `ProposalCheckpoint`), `EngineChange.pauseBatch`, and

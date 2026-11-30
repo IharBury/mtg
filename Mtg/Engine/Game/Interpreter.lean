@@ -31,10 +31,6 @@ namespace Game
 their outcome back to suspended `InterpCont` frames. -/
 def interpChoiceVar : VarId := ⟨999⟩
 
-/-- Reserved `stepEnv` slot used by paused `trackExcess` damage loops to hand
-their accumulated excess damage back to the enclosing `.bindClose` frame. -/
-def interpExcessDamageVar : VarId := ⟨998⟩
-
 /-! ### CR 614.6 Event-Slice `StepOutcome` Summarization -/
 
 private def pushUniq {α : Type} [BEq α] (xs : Array α) (x : α) : Array α :=
@@ -2007,8 +2003,7 @@ private def dealDamageBatchStep (g : Game) (ctx : InterpCtx)
     (oppOnlyCtrl? : Option PlayerId := none)
     (logIllegalSlot : Bool := false)
     (trackExcess : Bool := false) (accumExcess : Nat := 0)
-    (pendingExcess? : Option (ObjectId × Nat × Nat) := none)
-    (writeExcessVar : Bool := false) : Game × Nat × Bool := Id.run do
+    (pendingExcess? : Option (ObjectId × Nat × Nat) := none) : Game × Nat × Bool := Id.run do
   if g.sbaPaused then
     let g := g.chainTask (.interp {
       ctx, queue := #[],
@@ -2079,8 +2074,6 @@ private def dealDamageBatchStep (g : Game) (ctx : InterpCtx)
               oppOnlyCtrl? logIllegalSlot trackExcess ex curPendingExcess?] })
           return (g, ex, true)
   g := g.applyAggregatedLifelinkSince startEventIdx (cause := some cause)
-  if trackExcess && writeExcessVar && ex > 0 then
-    g := g.change (.bindStepOutcome interpExcessDamageVar { excessDamage := ex })
   return (g, ex, false)
 
 private def execDamage (g : Game) (ctx : InterpCtx) (op : DamageOp) : Game × Option StepOutcome :=
@@ -2419,6 +2412,62 @@ private def execRevealUntilExileLoop (g : Game) (ctx : InterpCtx)
         break
   return (g, some { objects := hits, movedCount := hits.size, succeeded := !hits.isEmpty }, none)
 
+/-- Pause-safe CR 701.57a discover loop: exiles cards from top of `p`'s library until a
+nonland card with mana value ≤ `maxMv` is exiled (pausing cleanly on `g.sbaPaused` via
+`InterpCont.afterDiscoverLoop`), then offers a free cast with `InterpCont.afterDiscoverCast`
+fallback to hand and random-bottom placement of missed cards. -/
+private def execDiscoverLoop (g : Game) (p : PlayerId) (maxMv : Nat)
+    (missed : Array ObjectId) (cause : EventCause)
+    (pendingFromId? : Option ObjectId := none) :
+    Game × Option StepOutcome × Array InterpCont := Id.run do
+  if g.sbaPaused then
+    return (g, none, #[.afterDiscoverLoop p maxMv missed cause pendingFromId?])
+  if !g.stillInGame p then
+    return (g, none, #[])
+  let mut g := g
+  let mut missed := missed
+  let mut hit? : Option ObjectId := none
+  let mut stuck := false
+  if let some prevTop := pendingFromId? then
+    match g.followMovedToZone? prevTop (· == .exile) with
+    | some o =>
+      if !g.isLand o && g.objectManaValue o ≤ maxMv then
+        hit? := some o.id
+      else
+        missed := missed.push o.id
+    | none =>
+      if (g.player p).library.back? == some prevTop then
+        stuck := true
+  let mut fuel := (g.player p).library.size
+  while fuel > 0 && hit?.isNone && !stuck && g.stillInGame p do
+    fuel := fuel - 1
+    match (g.player p).library.back? with
+    | none => break
+    | some topId =>
+      let (gNext, _) := g.move topId .exile none (cause := some cause)
+      g := gNext
+      if g.sbaPaused then
+        return (g, none, #[.afterDiscoverLoop p maxMv missed cause (some topId)])
+      match g.followMovedToZone? topId (· == .exile) with
+      | some o =>
+        if !g.isLand o && g.objectManaValue o ≤ maxMv then
+          hit? := some o.id
+        else
+          missed := missed.push o.id
+      | none =>
+        if (g.player p).library.back? == some topId then
+          stuck := true
+  match hit? with
+  | none =>
+    g := g.putRestOnBottomRandom p missed (cause := some cause)
+    return (g.logMsg s!"{(g.player p).name} discovers {maxMv} (no matching card found)", none, #[])
+  | some hitId =>
+    let hitName := ((g.findObject? hitId).map g.name).getD "a card"
+    g := g.beginResolutionChoice p (.mayCastCards #[hitId] true false (some maxMv))
+      s!"{(g.player p).name} discovers {maxMv} ({hitName}): may cast without paying its mana cost or put into hand"
+    return (g, some { objects := #[hitId], movedCount := 1, succeeded := true },
+      #[.afterDiscoverCast p hitId missed cause])
+
 private def execInspectLibrary (g : Game) (env : EvalEnv) (ctx : InterpCtx)
     (spec : InspectLibrarySpec) (cause : EventCause) :
     Game × Option StepOutcome × Array InterpCont :=
@@ -2457,6 +2506,19 @@ private def execInspectLibrary (g : Game) (env : EvalEnv) (ctx : InterpCtx)
           let eligible := looked.filter fun id =>
             (g.findObject? id).any fun o => EvalExpr.evalObjectPred g env (.live o) filter
           let anyOrder := spec.rest == .bottomAnyOrder
+          let takeAndPlaceRest (g : Game) : Game × Option StepOutcome × Array InterpCont :=
+            let chosen := eligible.extract 0 (min hi eligible.size)
+            let rest := looked.filter (!chosen.contains ·)
+            let (g, paused) := g.withBatchReturn (some cause) fun g =>
+              let g := execMoveLoopStep g env ctx chosen dest .put mods cause
+              (g, g.sbaPaused || (match g.pending with | .chooseReplacement .. => true | _ => false))
+            let g :=
+              if spec.rest == .leaveInPlace then g
+              else if paused then
+                g.chainWork (.finishPostStep (.finishInspectLibraryRest p spec.rest rest cause))
+              else
+                g.finishInspectLibraryRest p spec.rest rest cause
+            (g, none, #[])
           if chooseRandom && dest == .battlefield .controller && spec.rest == .bottomRandom then
             if eligible.isEmpty then
               let g := g.logMsg "No creature card was revealed"
@@ -2481,18 +2543,7 @@ private def execInspectLibrary (g : Game) (env : EvalEnv) (ctx : InterpCtx)
                     s!"{(g.player chooser).name} may reveal a card from among them and put it into their hand",
                    none, #[])
               else
-                let chosen := eligible.extract 0 (min hi eligible.size)
-                let rest := looked.filter (!chosen.contains ·)
-                let (g, paused) := g.withBatchReturn (some cause) fun g =>
-                  let g := execMoveLoopStep g env ctx chosen dest .put mods cause
-                  (g, g.sbaPaused || (match g.pending with | .chooseReplacement .. => true | _ => false))
-                let g :=
-                  if spec.rest == .leaveInPlace then g
-                  else if paused then
-                    g.chainWork (.finishPostStep (.finishInspectLibraryRest p spec.rest rest cause))
-                  else
-                    g.finishInspectLibraryRest p spec.rest rest cause
-                (g, none, #[])
+                takeAndPlaceRest g
             | .battlefield _ =>
               if mods.tapped && spec.rest == .shuffleIntoLibrary && hi ≥ 100 then
                 (g.offerCardChoice chooser eligible hi (.landsTappedGainLife 0)
@@ -2513,31 +2564,9 @@ private def execInspectLibrary (g : Game) (env : EvalEnv) (ctx : InterpCtx)
                     s!"{(g.player chooser).name} may put a card from among them onto the battlefield",
                    none, #[])
               else
-                let chosen := eligible.extract 0 (min hi eligible.size)
-                let rest := looked.filter (!chosen.contains ·)
-                let (g, paused) := g.withBatchReturn (some cause) fun g =>
-                  let g := execMoveLoopStep g env ctx chosen dest .put mods cause
-                  (g, g.sbaPaused || (match g.pending with | .chooseReplacement .. => true | _ => false))
-                let g :=
-                  if spec.rest == .leaveInPlace then g
-                  else if paused then
-                    g.chainWork (.finishPostStep (.finishInspectLibraryRest p spec.rest rest cause))
-                  else
-                    g.finishInspectLibraryRest p spec.rest rest cause
-                (g, none, #[])
+                takeAndPlaceRest g
             | _ =>
-              let chosen := eligible.extract 0 (min hi eligible.size)
-              let rest := looked.filter (!chosen.contains ·)
-              let (g, paused) := g.withBatchReturn (some cause) fun g =>
-                let g := execMoveLoopStep g env ctx chosen dest .put mods cause
-                (g, g.sbaPaused || (match g.pending with | .chooseReplacement .. => true | _ => false))
-              let g :=
-                if spec.rest == .leaveInPlace then g
-                else if paused then
-                  g.chainWork (.finishPostStep (.finishInspectLibraryRest p spec.rest rest cause))
-                else
-                  g.finishInspectLibraryRest p spec.rest rest cause
-              (g, none, #[])
+              takeAndPlaceRest g
         | .splitIntoPiles splitterExpr _ _ _ _ _ =>
           if splitterExpr == .you then
             (g.beginResolutionChoice p (.riddlesSplit looked)
@@ -2953,45 +2982,7 @@ private def execPlayer (g : Game) (ctx : InterpCtx) (op : PlayerOp) :
     let n := (EvalExpr.evalValue g env amtExpr).toNat
     match (EvalExpr.evalPlayer g env whoExpr)[0]? with
     | none => (g, none, #[])
-    | some p =>
-      if !g.stillInGame p then (g, none, #[])
-      else
-        let (g1, hit?, missed) := Id.run do
-          let mut g := g
-          let mut missed : Array ObjectId := #[]
-          let mut hit? : Option ObjectId := none
-          let mut fuel := (g.player p).library.size
-          while fuel > 0 && hit?.isNone do
-            fuel := fuel - 1
-            match (g.player p).library.back? with
-            | none => break
-            | some topId =>
-              let (gNext, movedId) := g.move topId .exile none (cause := some cause)
-              g := gNext
-              match g.findObject? movedId with
-              | some o =>
-                if !g.isLand o && g.objectManaValue o ≤ n then
-                  hit? := some movedId
-                else
-                  missed := missed.push movedId
-              | none => pure ()
-          return (g, hit?, missed)
-        match hit? with
-        | none =>
-          let g := g1.putRestOnBottomRandom p missed (cause := some cause)
-          (g.logMsg s!"{(g.player p).name} discovers {n} (no matching card found)", none, #[])
-        | some hitId =>
-          let hitName := ((g1.findObject? hitId).map g1.name).getD "a card"
-          let discoverVar : VarId := ⟨996⟩
-          let g := g1.change (.bindStepOutcome discoverVar { objects := #[hitId], movedCount := 1, succeeded := true })
-          let g := g.beginResolutionChoice p (.mayCastCards #[hitId] true false (some n))
-            s!"{(g.player p).name} discovers {n} ({hitName}): may cast without paying its mana cost or put into hand"
-          let fallbackToHand : Instruction :=
-            .moveZone (.stepObjects discoverVar) (.hand .owner) .put {}
-          let postConts : Array InterpCont :=
-            (if missed.isEmpty then #[] else #[.afterRevealUntil p missed false #[] cause]) ++
-            #[.seqRest #[fallbackToHand]]
-          (g, some { objects := #[hitId], movedCount := 1, succeeded := true }, postConts)
+    | some p => execDiscoverLoop g p n #[] cause
   | .choose whoExpr kind =>
     let chooser := (EvalExpr.evalPlayer g env whoExpr)[0]?.getD ctx.controller
     match kind with
@@ -3204,66 +3195,7 @@ private def execStack (g : Game) (ctx : InterpCtx) (op : StackOp) : Game :=
               s!"{g.name o} gains flashback until end of turn"
         | none => g) g
     else if permSpec.copyAndCast then
-      if permSpec.maxCasts? == some 0 || !g.stillInGame beneficiary then g
-      else
-      let reqSub? := (resolvePlayPerm g env permSpec).1.requireSubtype
-      let copyEligible := ids.filter fun id =>
-        (g.findObject? id).any fun o =>
-          isCastableObject o &&
-            (!g.isLand o || canMorphObj o) &&
-            permSpec.filter?.all (EvalExpr.evalObjectPred g env (.live o)) &&
-            maxMv?.all (fun m => g.objectManaValue o ≤ m)
-      let (g, copies) := g.withBatchReturn (some cause) fun g =>
-        copyEligible.foldl (fun (acc : Game × Array ObjectId) id =>
-          let (g, cs) := acc
-          match g.findObject? id with
-          | some card =>
-            if card.zone != .exile || card.printed.isToken ||
-                (g.isLand card && !canMorphObj card) then (g, cs)
-            else
-              let base := g.copiableValues card
-              let copyId : ObjectId := ⟨g.nextObjectId⟩
-              let copyObj : GameObject := {
-                id := copyId
-                printed := { base with
-                  isToken := false
-                  otherFace := base.otherFace.map (fun f => { f with isToken := false }) }
-                owner := beneficiary
-                controller := some beneficiary
-                zone := .exile
-                timestamp := g.timestamp + 1
-                isCopy := true
-              }
-              let g := g.record (GameEvent.created g.turnNumber beneficiary (g.snapshot copyObj) (cause := cause))
-              let g := g.createEffect (.playPermission copyId {
-                player := beneficiary
-                whileExiled := true
-                withoutManaCost := permSpec.freeCast
-                payLifeEqualManaValue := permSpec.payLifeInsteadOfMana
-                anyMana := permSpec.anyManaColor || permSpec.anyManaType
-                requireSubtype := reqSub?
-                ignoreTiming := true
-                landsAllowed := false
-                extraGenericCost := permSpec.extraGenericCost }) (cause := some cause)
-              (g, cs.push copyId)
-          | none => (g, cs)) (g, #[])
-      if copies.isEmpty then g
-      else if permSpec.maxCasts? == some 1 && permSpec.maxTotalManaValue?.isNone && copies.size == 1 then
-        let copyId := copies[0]!
-        let copyName := (g.findObject? copyId).map g.name |>.getD "the card"
-        g.beginResolutionChoice beneficiary (.mayCastCopy copyId)
-          (if permSpec.freeCast then
-            s!"{(g.player beneficiary).name} may cast the copy of {copyName} without paying its mana cost"
-           else
-            s!"{(g.player beneficiary).name} may cast the copy of {copyName}")
-      else
-        let maxMv := maxMv?.getD 1000
-        let maxCasts := permSpec.maxCasts?.getD copies.size
-        g.beginResolutionChoice beneficiary (.castCopiesFree copies maxMv maxCasts)
-          (if permSpec.freeCast then
-            s!"{(g.player beneficiary).name} may cast copies without paying their mana costs"
-           else
-            s!"{(g.player beneficiary).name} may cast copies")
+      finishCopyAndCastCopies g env ctx ids permSpec cause
     else if permSpec.castNow then
       if permSpec.maxCasts? == some 0 || !g.stillInGame beneficiary then g
       else
@@ -3390,6 +3322,20 @@ private def resolveFromStepQualityFilter (env : EvalEnv) : QualityFilter → Qua
     | none => .color (.fromStep sv)
   | .objectPred pred => .objectPred (resolveFromStepPred env pred)
   | q => q
+
+private def applyExchangeControl (g : Game) (a b : GameObject)
+    (dur : EffectDuration) (cause : EventCause) : Game :=
+  if !a.isOnBattlefield || !b.isOnBattlefield then g
+  else
+    match g.controllerOf a, g.controllerOf b with
+    | some c1, some c2 =>
+      if c1 == c2 || !g.stillInGame c1 || !g.stillInGame c2 then g
+      else
+        g.withBatch (some cause) fun g =>
+          let g := g.createEffect (.layered (.objects #[a.id]) (.control c2) dur) (cause := some cause)
+          let g := g.createEffect (.layered (.objects #[b.id]) (.control c1) dur) (cause := some cause)
+          g.logMsg s!"{(g.player c1).name} and {(g.player c2).name} exchange control of {g.name a} and {g.name b}"
+    | _, _ => g
 
 private partial def applyContinuousModToObj (g : Game) (env : EvalEnv) (ctx : InterpCtx)
     (o : GameObject) (dur : EffectDuration) (mod : ContinuousModification)
@@ -3521,18 +3467,7 @@ private partial def applyContinuousModToObj (g : Game) (env : EvalEnv) (ctx : In
   | .exchangeControl otherExpr =>
     match (resolveLiveObjects g env otherExpr)[0]? with
     | none => g
-    | some other =>
-      if !other.isOnBattlefield then g
-      else
-        match g.controllerOf o, g.controllerOf other with
-        | some c1, some c2 =>
-          if c1 == c2 || !g.stillInGame c1 || !g.stillInGame c2 then g
-          else
-            g.withBatch (some cause) fun g =>
-              let g := g.createEffect (.layered (.objects #[o.id]) (.control c2) dur) (cause := some cause)
-              let g := g.createEffect (.layered (.objects #[other.id]) (.control c1) dur) (cause := some cause)
-              g.logMsg s!"{(g.player c1).name} and {(g.player c2).name} exchange control of {g.name o} and {g.name other}"
-        | _, _ => g
+    | some other => applyExchangeControl g o other dur cause
   | .becomeCopyOf srcExpr mods =>
     match (resolveLiveObjects g env srcExpr)[0]? with
     | none =>
@@ -3773,28 +3708,10 @@ private def execInstallEffect (g : Game) (ctx : InterpCtx) (op : InstallEffectOp
         else
           match mod with
           | .exchangeControl otherExpr =>
-            let pair? : Option (GameObject × GameObject) :=
-              match (resolveLiveObjects g env otherExpr).filter (·.isOnBattlefield) with
-              | others =>
-                match live[0]?, others[0]? with
-                | some a, some b => some (a, b)
-                | some a, none =>
-                  match live[1]? with
-                  | some b => some (a, b)
-                  | none => none
-                | _, _ => none
-            match pair? with
-            | none => g
-            | some (a, b) =>
-              match g.controllerOf a, g.controllerOf b with
-              | some c1, some c2 =>
-                if c1 == c2 || !g.stillInGame c1 || !g.stillInGame c2 then g
-                else
-                  g.withBatch (some cause) fun g =>
-                    let g := g.createEffect (.layered (.objects #[a.id]) (.control c2) dur) (cause := some cause)
-                    let g := g.createEffect (.layered (.objects #[b.id]) (.control c1) dur) (cause := some cause)
-                    g.logMsg s!"{(g.player c1).name} and {(g.player c2).name} exchange control of {g.name a} and {g.name b}"
-              | _, _ => g
+            let others := (resolveLiveObjects g env otherExpr).filter (·.isOnBattlefield)
+            match live[0]?, others[0]?.orElse (fun _ => live[1]?) with
+            | some a, some b => applyExchangeControl g a b dur cause
+            | _, _ => g
           | _ =>
             g.withBatch (some cause) fun g =>
               live.foldl (fun g o =>
@@ -4006,28 +3923,49 @@ private def execInstallEffect (g : Game) (ctx : InterpCtx) (op : InstallEffectOp
 
 /-! ### Resumable Continuation-Stack Interpreter Core -/
 
-private def pauseIfNeeded (g : Game) (st : InterpState) (pendingBefore : Pending)
-    (randomBefore : AfterRandom) : Game × Bool :=
-  if g.pending == .none && g.afterRandom == .none then (g, false)
-  else if st.queue.isEmpty && st.stack.isEmpty then
-    if g.pending != pendingBefore || g.afterRandom != randomBefore then
-      match g.pending with
-      | .resolutionChoice _ (.visionMode ..) => (g.chainTask (.interp st), true)
-      | _ => (g, true)
-    else (g, false)
-  else if g.sbaPaused then
-    (g.chainTask (.interp st), true)
-  else if g.pending != pendingBefore && g.pending != .none then
-    match g.pending with
-    | .resolveRandom .. =>
-      let g := g.chainTask (.interp st)
-      let g := if g.afterRandom == .none then g.change (.afterRandom (.continueInterpreter st.ctx.controller)) else g
-      (g, true)
-    | _ =>
-      (g.chainTask (.interp st), true)
-  else if g.afterRandom != randomBefore && g.afterRandom != .none then
-    (g.chainTask (.interp st), true)
-  else (g, false)
+private def mergeStepOutcomeOverride (prev? : Option StepOutcome) (ov : StepOutcome) : StepOutcome :=
+  match prev? with
+  | none => ov
+  | some prev =>
+    { objects := if ov.objects.isEmpty then prev.objects else ov.objects
+      players := if ov.players.isEmpty then prev.players else ov.players
+      movedCount := if ov.movedCount == 0 then prev.movedCount else ov.movedCount
+      createdCount := if ov.createdCount == 0 then prev.createdCount else ov.createdCount
+      damageDealt := if ov.damageDealt == 0 then prev.damageDealt else ov.damageDealt
+      excessDamage := max prev.excessDamage ov.excessDamage
+      lifeChanged := if ov.lifeChanged == 0 then prev.lifeChanged else ov.lifeChanged
+      countersChanged := if ov.countersChanged == 0 then prev.countersChanged else ov.countersChanged
+      sumPower := if ov.sumPower == 0 then prev.sumPower else ov.sumPower
+      chosenNumber := if ov.chosenNumber == 0 then prev.chosenNumber else ov.chosenNumber
+      chosenSubtype? := ov.chosenSubtype? <|> prev.chosenSubtype?
+      chosenColor? := ov.chosenColor? <|> prev.chosenColor?
+      chosenParity? := ov.chosenParity? <|> prev.chosenParity?
+      chosenKeywords := if ov.chosenKeywords.isEmpty then prev.chosenKeywords else ov.chosenKeywords
+      succeeded := prev.succeeded || ov.succeeded }
+
+/-- Deliver a `StepOutcome` override (e.g. tracked excess damage) directly into the
+nearest enclosing `InterpCont.bindClose` frame on `stack` or on an outer suspended
+`TaskFrame.interp` in `g.tasks`, replacing global magic `VarId` registers. -/
+private def deliverStepOutcomeOverride (g : Game) (stack : Array InterpCont)
+    (ov : StepOutcome) : Game × Array InterpCont := Id.run do
+  let mut i := stack.size
+  while i > 0 do
+    i := i - 1
+    if let .bindClose v sIdx eid body prev? := stack[i]! then
+      let merged := mergeStepOutcomeOverride prev? ov
+      return (g, stack.set! i (.bindClose v sIdx eid body (some merged)))
+  let mut ti := g.tasks.size
+  while ti > 0 do
+    ti := ti - 1
+    if let .interp st := g.tasks[ti]! then
+      let mut si := st.stack.size
+      while si > 0 do
+        si := si - 1
+        if let .bindClose v sIdx eid body prev? := st.stack[si]! then
+          let merged := mergeStepOutcomeOverride prev? ov
+          let st' := { st with stack := st.stack.set! si (.bindClose v sIdx eid body (some merged)) }
+          return (g.change (.setTasks (g.tasks.set! ti (.interp st'))), stack)
+  return (g, stack)
 
 private partial def evalCondWithCtx (g : Game) (env : EvalEnv) (ctx : InterpCtx)
     (cond : Condition) : Bool :=
@@ -4048,18 +3986,279 @@ private partial def evalCondWithCtx (g : Game) (env : EvalEnv) (ctx : InterpCtx)
   | .any cs => cs.any (evalCondWithCtx g env ctx)
   | _ => EvalExpr.evalCondition g env cond
 
-private def shiftObjTargetSlot (delta : Nat) : ObjectExpr → ObjectExpr
+private def shiftObjRefTargetSlot (delta : Nat) : ObjectRef → ObjectRef
   | .target s => .target (s + delta)
-  | .filter e p => .filter (shiftObjTargetSlot delta e) p
+  | other => other
+
+private def shiftCastContextPredTargetSlot (delta : Nat) : CastContextPred → CastContextPred
+  | .wasKicked r => .wasKicked (shiftObjRefTargetSlot delta r)
+  | .giftPromised r => .giftPromised (shiftObjRefTargetSlot delta r)
+  | .impendingPaid r => .impendingPaid (shiftObjRefTargetSlot delta r)
+  | .teamworkPaid r => .teamworkPaid (shiftObjRefTargetSlot delta r)
+  | .sneakPaid r => .sneakPaid (shiftObjRefTargetSlot delta r)
+  | .beamMeUpPaid r => .beamMeUpPaid (shiftObjRefTargetSlot delta r)
+  | .castFrom z r => .castFrom z (shiftObjRefTargetSlot delta r)
+  | .castDuringYourMainPhase r => .castDuringYourMainPhase (shiftObjRefTargetSlot delta r)
+  | .manaSpentMatches p r => .manaSpentMatches p (shiftObjRefTargetSlot delta r)
+
+mutual
+private partial def shiftPlayerFilterTargetSlot (delta : Nat) (pf : PlayerFilter) : PlayerFilter :=
+  { pf with pred := shiftPlayerPredTargetSlot delta pf.pred }
+
+private partial def shiftPlayerPredTargetSlot (delta : Nat) : PlayerPred → PlayerPred
+  | .all ps => .all (ps.map (shiftPlayerPredTargetSlot delta))
+  | .anyOf ps => .anyOf (ps.map (shiftPlayerPredTargetSlot delta))
+  | .not p => .not (shiftPlayerPredTargetSlot delta p)
+  | .metric m op rhs => .metric m op (shiftValTargetSlot delta rhs)
+  | .controls f minC => .controls (shiftObjFilterTargetSlot delta f) (shiftValTargetSlot delta minC)
+  | .matchesExpr w => .matchesExpr (shiftPlayerTargetSlot delta w)
+  | other => other
+
+private partial def shiftPlayerTargetSlot (delta : Nat) : PlayerExpr → PlayerExpr
+  | .target s => .target (s + delta)
+  | .controllerOf e => .controllerOf (shiftObjTargetSlot delta e)
+  | .ownerOf e => .ownerOf (shiftObjTargetSlot delta e)
+  | .matching rel p => .matching rel (shiftPlayerPredTargetSlot delta p)
+  | .chosenBy ch cnt pf => .chosenBy (shiftPlayerTargetSlot delta ch) cnt (shiftPlayerFilterTargetSlot delta pf)
+  | .randomPlayer pf => .randomPlayer (shiftPlayerFilterTargetSlot delta pf)
+  | other => other
+
+private partial def shiftCombatRoleTargetSlot (delta : Nat) : CombatRolePred → CombatRolePred
+  | .attackingPlayer w => .attackingPlayer (shiftPlayerTargetSlot delta w)
+  | .blockingObject e => .blockingObject (shiftObjTargetSlot delta e)
+  | other => other
+
+private partial def shiftObjOrPlayerTargetSlot (delta : Nat) : ObjectOrPlayerExpr → ObjectOrPlayerExpr
+  | .object e => .object (shiftObjTargetSlot delta e)
+  | .player w => .player (shiftPlayerTargetSlot delta w)
+  | .either e w => .either (shiftObjTargetSlot delta e) (shiftPlayerTargetSlot delta w)
+
+private partial def shiftRecipientFilterTargetSlot (delta : Nat) : RecipientFilter → RecipientFilter
+  | .player pf => .player (shiftPlayerFilterTargetSlot delta pf)
+  | .object f => .object (shiftObjFilterTargetSlot delta f)
+  | .playerOrObject pf f =>
+    .playerOrObject (shiftPlayerFilterTargetSlot delta pf) (shiftObjFilterTargetSlot delta f)
+  | .any => .any
+
+private partial def shiftZoneOwnerTargetSlot (delta : Nat) : ZoneOwnerSpec → ZoneOwnerSpec
+  | .matching pf => .matching (shiftPlayerFilterTargetSlot delta pf)
+  | .ofPlayer w => .ofPlayer (shiftPlayerTargetSlot delta w)
+  | .any => .any
+
+private partial def shiftZoneSetTargetSlot (delta : Nat) (zs : ZoneSetSpec) : ZoneSetSpec :=
+  { zs with owner := shiftZoneOwnerTargetSlot delta zs.owner }
+
+private partial def shiftObjPredTargetSlot (delta : Nat) : ObjectPred → ObjectPred
+  | .all ps => .all (ps.map (shiftObjPredTargetSlot delta))
+  | .any ps => .any (ps.map (shiftObjPredTargetSlot delta))
+  | .not p => .not (shiftObjPredTargetSlot delta p)
+  | .stat k op rhs => .stat k op (shiftValTargetSlot delta rhs)
+  | .combatRole r => .combatRole (shiftCombatRoleTargetSlot delta r)
+  | .counterCount k? op rhs => .counterCount k? op (shiftValTargetSlot delta rhs)
+  | .sameAs r => .sameAs (shiftObjRefTargetSlot delta r)
+  | .otherThan r => .otherThan (shiftObjRefTargetSlot delta r)
+  | .controlledBy pf => .controlledBy (shiftPlayerFilterTargetSlot delta pf)
+  | .ownedBy pf => .ownedBy (shiftPlayerFilterTargetSlot delta pf)
+  | .attachedTo e => .attachedTo (shiftObjTargetSlot delta e)
+  | .hasAttachment f => .hasAttachment (shiftObjFilterTargetSlot delta f)
+  | .targets t => .targets (shiftObjOrPlayerTargetSlot delta t)
+  | .shares ch e => .shares ch (shiftObjTargetSlot delta e)
+  | .dealtDamageThisTurn c r? t => .dealtDamageThisTurn c (r?.map (shiftRecipientFilterTargetSlot delta)) t
+  | .receivedCounterThisTurn k? pf? =>
+    .receivedCounterThisTurn k? (pf?.map (shiftPlayerFilterTargetSlot delta))
+  | other => other
+
+private partial def shiftObjFilterTargetSlot (delta : Nat) (f : ObjectFilter) : ObjectFilter :=
+  { zones := shiftZoneSetTargetSlot delta f.zones
+    pred := shiftObjPredTargetSlot delta f.pred }
+
+private partial def shiftObjTargetSlot (delta : Nat) : ObjectExpr → ObjectExpr
+  | .target s => .target (s + delta)
+  | .targetsOf e => .targetsOf (shiftObjTargetSlot delta e)
+  | .linkedExile e => .linkedExile (shiftObjTargetSlot delta e)
+  | .linkedObjects e => .linkedObjects (shiftObjTargetSlot delta e)
+  | .inZones zs p => .inZones (shiftZoneSetTargetSlot delta zs) (shiftObjPredTargetSlot delta p)
+  | .topOfLibrary w c => .topOfLibrary (shiftPlayerTargetSlot delta w) (shiftValTargetSlot delta c)
+  | .extremum dir m e => .extremum dir m (shiftObjTargetSlot delta e)
+  | .filter e p => .filter (shiftObjTargetSlot delta e) (shiftObjPredTargetSlot delta p)
   | .union xs => .union (xs.map (shiftObjTargetSlot delta))
   | .diff a b => .diff (shiftObjTargetSlot delta a) (shiftObjTargetSlot delta b)
   | other => other
 
-private def shiftPlayerTargetSlot (delta : Nat) : PlayerExpr → PlayerExpr
-  | .target s => .target (s + delta)
-  | .controllerOf e => .controllerOf (shiftObjTargetSlot delta e)
-  | .ownerOf e => .ownerOf (shiftObjTargetSlot delta e)
+private partial def shiftValTargetSlot (delta : Nat) : ValueExpr → ValueExpr
+  | .objectStat k e => .objectStat k (shiftObjTargetSlot delta e)
+  | .counterCount k? e => .counterCount k? (shiftObjTargetSlot delta e)
+  | .aggregate op m e => .aggregate op m (shiftObjTargetSlot delta e)
+  | .basicLandTypeCount e => .basicLandTypeCount (shiftObjTargetSlot delta e)
+  | .cardTypeCount e => .cardTypeCount (shiftObjTargetSlot delta e)
+  | .subtypeCount cat e => .subtypeCount cat (shiftObjTargetSlot delta e)
+  | .colorCountAmong e => .colorCountAmong (shiftObjTargetSlot delta e)
+  | .playerMetric m w => .playerMetric m (shiftPlayerTargetSlot delta w)
+  | .maxControlled pf p => .maxControlled (shiftPlayerFilterTargetSlot delta pf) (shiftObjPredTargetSlot delta p)
+  | .manaSymbols c? e => .manaSymbols c? (shiftObjTargetSlot delta e)
+  | .manaSpent e d => .manaSpent (shiftObjTargetSlot delta e) d
+  | .castCount k e => .castCount k (shiftObjTargetSlot delta e)
+  | .binary op a b => .binary op (shiftValTargetSlot delta a) (shiftValTargetSlot delta b)
   | other => other
+end
+
+private def shiftLibraryPosTargetSlot (delta : Nat) : LibraryPosSpec → LibraryPosSpec
+  | .fromTop v => .fromTop (shiftValTargetSlot delta v)
+  | other => other
+
+private def shiftEventPatternTargetSlot (delta : Nat) : EventPattern → EventPattern
+  | .permanentEntered p => .permanentEntered (shiftObjPredTargetSlot delta p)
+  | .permanentDied p n => .permanentDied (shiftObjPredTargetSlot delta p) n
+  | .permanentLeftBattlefield p => .permanentLeftBattlefield (shiftObjPredTargetSlot delta p)
+  | .permanentReturnedToHand p => .permanentReturnedToHand (shiftObjPredTargetSlot delta p)
+  | .attackedWith p n => .attackedWith (shiftObjPredTargetSlot delta p) n
+  | .castSpell p => .castSpell (shiftObjPredTargetSlot delta p)
+  | .discardedCard p => .discardedCard (shiftObjPredTargetSlot delta p)
+  | .exerted p => .exerted (shiftObjPredTargetSlot delta p)
+  | other => other
+
+private def shiftEventHistoryPredTargetSlot (delta : Nat) : EventHistoryPred → EventHistoryPred
+  | .scriedThisTurn pf => .scriedThisTurn (shiftPlayerFilterTargetSlot delta pf)
+  | .surveilledThisTurn pf => .surveilledThisTurn (shiftPlayerFilterTargetSlot delta pf)
+  | .eventOccurredThisTurn pf pat =>
+    .eventOccurredThisTurn (shiftPlayerFilterTargetSlot delta pf) (shiftEventPatternTargetSlot delta pat)
+  | .eventOccurredLastTurn pf pat =>
+    .eventOccurredLastTurn (shiftPlayerFilterTargetSlot delta pf) (shiftEventPatternTargetSlot delta pat)
+  | other => other
+
+private partial def shiftCondTargetSlot (delta : Nat) : Condition → Condition
+  | .cmp op a b => .cmp op (shiftValTargetSlot delta a) (shiftValTargetSlot delta b)
+  | .exists e => .exists (shiftObjTargetSlot delta e)
+  | .forAll e p => .forAll (shiftObjTargetSlot delta e) (shiftObjPredTargetSlot delta p)
+  | .allShare e ch => .allShare (shiftObjTargetSlot delta e) ch
+  | .playerPred w p => .playerPred (shiftPlayerTargetSlot delta w) (shiftPlayerPredTargetSlot delta p)
+  | .castPred cp => .castPred (shiftCastContextPredTargetSlot delta cp)
+  | .turnHistory hp => .turnHistory (shiftEventHistoryPredTargetSlot delta hp)
+  | .all cs => .all (cs.map (shiftCondTargetSlot delta))
+  | .any cs => .any (cs.map (shiftCondTargetSlot delta))
+  | .not c => .not (shiftCondTargetSlot delta c)
+  | other => other
+
+private def shiftDurationTargetSlot (delta : Nat) : DurationExpr → DurationExpr
+  | .untilNextTurnOf w => .untilNextTurnOf (shiftPlayerTargetSlot delta w)
+  | .untilEndOfNextTurnOf w => .untilEndOfNextTurnOf (shiftPlayerTargetSlot delta w)
+  | .whileOnBattlefield e => .whileOnBattlefield (shiftObjTargetSlot delta e)
+  | .whileControlledBy e w => .whileControlledBy (shiftObjTargetSlot delta e) (shiftPlayerTargetSlot delta w)
+  | .untilLeavesBattlefield e => .untilLeavesBattlefield (shiftObjTargetSlot delta e)
+  | .whileHasCounter e k => .whileHasCounter (shiftObjTargetSlot delta e) k
+  | .whileInZone e z => .whileInZone (shiftObjTargetSlot delta e) z
+  | .whileTapped e => .whileTapped (shiftObjTargetSlot delta e)
+  | other => other
+
+private def shiftCostCountTargetSlot (delta : Nat) : CostCountSpec → CostCountSpec
+  | .count v => .count (shiftValTargetSlot delta v)
+  | .totalPowerAtLeast v => .totalPowerAtLeast (shiftValTargetSlot delta v)
+  | .totalManaValueAtLeast v => .totalManaValueAtLeast (shiftValTargetSlot delta v)
+  | .totalManaSymbolsAtLeast c? v => .totalManaSymbolsAtLeast c? (shiftValTargetSlot delta v)
+  | other => other
+
+private def shiftSelfOrFilterTargetSlot (delta : Nat) : SelfOrFilter → SelfOrFilter
+  | .filter p => .filter (shiftObjPredTargetSlot delta p)
+  | .self => .self
+
+private def shiftDiscardTargetSlot (delta : Nat) : DiscardCostTarget → DiscardCostTarget
+  | .matching p => .matching (shiftObjPredTargetSlot delta p)
+  | other => other
+
+private def shiftCounterCostTargetSlot (delta : Nat) : CounterCostTarget → CounterCostTarget
+  | .filter p => .filter (shiftObjPredTargetSlot delta p)
+  | .self => .self
+  | .payer => .payer
+
+mutual
+private partial def shiftCostItemTargetSlot (delta : Nat) : CostItem → CostItem
+  | .sacrifice c t => .sacrifice (shiftCostCountTargetSlot delta c) (shiftSelfOrFilterTargetSlot delta t)
+  | .discard c t => .discard (shiftCostCountTargetSlot delta c) (shiftDiscardTargetSlot delta t)
+  | .exile c zs t fd =>
+    .exile (shiftCostCountTargetSlot delta c) (shiftZoneSetTargetSlot delta zs)
+      (shiftSelfOrFilterTargetSlot delta t) fd
+  | .returnToHand c t => .returnToHand (shiftCostCountTargetSlot delta c) (shiftSelfOrFilterTargetSlot delta t)
+  | .putOnLibrary c zs t pos =>
+    .putOnLibrary (shiftCostCountTargetSlot delta c) (shiftZoneSetTargetSlot delta zs)
+      (shiftSelfOrFilterTargetSlot delta t) pos
+  | .tapObjects c p => .tapObjects (shiftCostCountTargetSlot delta c) (shiftObjPredTargetSlot delta p)
+  | .payLife v => .payLife (shiftValTargetSlot delta v)
+  | .removeCounters c k? t =>
+    .removeCounters (shiftCostCountTargetSlot delta c) k? (shiftSelfOrFilterTargetSlot delta t)
+  | .putCounters v k t =>
+    .putCounters (shiftValTargetSlot delta v) k (shiftCounterCostTargetSlot delta t)
+  | .reveal c p => .reveal (shiftCostCountTargetSlot delta c) (shiftObjPredTargetSlot delta p)
+  | .waterbend v => .waterbend (shiftValTargetSlot delta v)
+  | .or cs => .or (cs.map (shiftCostSpecTargetSlot delta))
+  | other => other
+
+private partial def shiftCostSpecTargetSlot (delta : Nat) (cs : CostSpec) : CostSpec :=
+  { cs with items := cs.items.map (shiftCostItemTargetSlot delta) }
+end
+
+private def shiftDestOwnerTargetSlot (delta : Nat) : DestOwnerSpec → DestOwnerSpec
+  | .player w => .player (shiftPlayerTargetSlot delta w)
+  | other => other
+
+private def shiftDestZoneTargetSlot (delta : Nat) : DestZoneSpec → DestZoneSpec
+  | .battlefield u => .battlefield (shiftDestOwnerTargetSlot delta u)
+  | .hand u => .hand (shiftDestOwnerTargetSlot delta u)
+  | .library u pos opt =>
+    .library (shiftDestOwnerTargetSlot delta u) (shiftLibraryPosTargetSlot delta pos) opt
+  | other => other
+
+private def shiftGrantPlayPermTargetSlot (delta : Nat) (gp : GrantPlayPermSpec) : GrantPlayPermSpec :=
+  { gp with
+    duration := shiftDurationTargetSlot delta gp.duration
+    maxTotalManaValue? := gp.maxTotalManaValue?.map (shiftValTargetSlot delta)
+    condition? := gp.condition?.map (shiftCondTargetSlot delta)
+    filter? := gp.filter?.map (shiftObjPredTargetSlot delta)
+    beneficiary? := gp.beneficiary?.map (shiftPlayerTargetSlot delta) }
+
+private def shiftDelayedReturnTargetSlot (delta : Nat) : DelayedReturnSpec → DelayedReturnSpec
+  | .immediately t u => .immediately t (shiftDestOwnerTargetSlot delta u)
+  | .atNextEndStep t u => .atNextEndStep t (shiftDestOwnerTargetSlot delta u)
+  | .returnThenExileAtEndStep t u => .returnThenExileAtEndStep t (shiftDestOwnerTargetSlot delta u)
+  | .returnIfThenExileAtEndStep p t u =>
+    .returnIfThenExileAtEndStep (shiftObjPredTargetSlot delta p) t (shiftDestOwnerTargetSlot delta u)
+
+private def shiftMoveChooserTargetSlot (delta : Nat) : MoveChooser → MoveChooser
+  | .player w => .player (shiftPlayerTargetSlot delta w)
+  | other => other
+
+private def shiftExprCountRangeTargetSlot (delta : Nat) : ExprCountRange → ExprCountRange
+  | .exact v => .exact (shiftValTargetSlot delta v)
+  | .upTo v => .upTo (shiftValTargetSlot delta v)
+  | .between lo hi => .between (shiftValTargetSlot delta lo) (shiftValTargetSlot delta hi)
+  | .anyNumber => .anyNumber
+
+private def shiftMoveChoiceTargetSlot (delta : Nat) (mc : MoveChoiceSpec) : MoveChoiceSpec :=
+  { mc with
+    chooser := shiftMoveChooserTargetSlot delta mc.chooser
+    count := shiftExprCountRangeTargetSlot delta mc.count
+    filter? := mc.filter?.map (shiftObjPredTargetSlot delta)
+    unlessMatching? := mc.unlessMatching?.map (shiftObjPredTargetSlot delta) }
+
+private def shiftMoveModsTargetSlot (delta : Nat) (m : MoveMods) : MoveMods :=
+  { m with
+    attachTo? := m.attachTo?.map (shiftObjTargetSlot delta)
+    enterCounters := m.enterCounters.map fun (k, v) => (k, shiftValTargetSlot delta v)
+    enterCountersIf := m.enterCountersIf.map fun (p, k, v) =>
+      (shiftObjPredTargetSlot delta p, k, shiftValTargetSlot delta v)
+    delayedReturn? := m.delayedReturn?.map (shiftDelayedReturnTargetSlot delta)
+    grantPlayPerm? := m.grantPlayPerm?.map (shiftGrantPlayPermTargetSlot delta)
+    choice? := m.choice?.map (shiftMoveChoiceTargetSlot delta) }
+
+private def shiftDelayedTokenActionTargetSlot (delta : Nat) : DelayedTokenAction → DelayedTokenAction
+  | .sacrificeAtEndStepUnless c => .sacrificeAtEndStepUnless (shiftCondTargetSlot delta c)
+  | other => other
+
+private def shiftEnterModsTargetSlot (delta : Nat) (m : EnterMods) : EnterMods :=
+  { m with
+    attackingPlayer? := m.attackingPlayer?.map (shiftPlayerTargetSlot delta)
+    attachTo? := m.attachTo?.map (shiftObjTargetSlot delta)
+    counters := m.counters.map fun (k, v) => (k, shiftValTargetSlot delta v)
+    delayedAction? := m.delayedAction?.map (shiftDelayedTokenActionTargetSlot delta) }
 
 private def shiftRecipientTargetSlot (delta : Nat) : RecipientExpr → RecipientExpr
   | .targetSlot s => .targetSlot (s + delta)
@@ -4068,49 +4267,362 @@ private def shiftRecipientTargetSlot (delta : Nat) : RecipientExpr → Recipient
   | .both e p => .both (shiftObjTargetSlot delta e) (shiftPlayerTargetSlot delta p)
   | .allTargets => .allTargets
 
+private def shiftCounterModifyTargetSlot (delta : Nat) : CounterModifyMode → CounterModifyMode
+  | .put k v => .put k (shiftValTargetSlot delta v)
+  | .distribute k v => .distribute k (shiftValTargetSlot delta v)
+  | .remove k? c => .remove k? (shiftExprCountRangeTargetSlot delta c)
+  | .moveAll e k? => .moveAll (shiftObjTargetSlot delta e) k?
+  | .moveOne e k => .moveOne (shiftObjTargetSlot delta e) k
+  | .copyFromLki e => .copyFromLki (shiftObjTargetSlot delta e)
+  | .copyMissingKeywords e => .copyMissingKeywords (shiftObjTargetSlot delta e)
+  | other => other
+
+private def shiftInspectSourceTargetSlot (delta : Nat) : InspectSource → InspectSource
+  | .topCards w c r => .topCards (shiftPlayerTargetSlot delta w) (shiftValTargetSlot delta c) r
+  | .revealUntil w p c ex =>
+    .revealUntil (shiftPlayerTargetSlot delta w) (shiftObjPredTargetSlot delta p)
+      (shiftValTargetSlot delta c) ex
+  | .millCards w c => .millCards (shiftPlayerTargetSlot delta w) (shiftValTargetSlot delta c)
+  | .allButBottom w => .allButBottom (shiftPlayerTargetSlot delta w)
+  | .outsideTheGame w n => .outsideTheGame (shiftPlayerTargetSlot delta w) n
+
+private def shiftInspectActionTargetSlot (delta : Nat) : InspectAction → InspectAction
+  | .takeMatching p c d m rev rand =>
+    .takeMatching (shiftObjPredTargetSlot delta p) (shiftExprCountRangeTargetSlot delta c)
+      (shiftDestZoneTargetSlot delta d) (shiftMoveModsTargetSlot delta m) rev rand
+  | .splitIntoPiles sp ch n d1 d2 opt =>
+    .splitIntoPiles (shiftPlayerTargetSlot delta sp) (shiftPlayerTargetSlot delta ch) n
+      (shiftDestZoneTargetSlot delta d1) (shiftDestZoneTargetSlot delta d2) opt
+  | .distributeEachOpponent d m =>
+    .distributeEachOpponent (shiftDestZoneTargetSlot delta d) (shiftMoveModsTargetSlot delta m)
+  | .moveAll d m => .moveAll (shiftDestZoneTargetSlot delta d) (shiftMoveModsTargetSlot delta m)
+  | .none => .none
+
+private def shiftInspectLibraryTargetSlot (delta : Nat) (s : InspectLibrarySpec) : InspectLibrarySpec :=
+  { s with
+    source := shiftInspectSourceTargetSlot delta s.source
+    action := shiftInspectActionTargetSlot delta s.action
+    chooser := shiftPlayerTargetSlot delta s.chooser }
+
+private def shiftSearchLibraryTargetSlot (delta : Nat) (s : SearchLibrarySpec) : SearchLibrarySpec :=
+  { s with
+    searcher := shiftPlayerTargetSlot delta s.searcher
+    zones := shiftZoneSetTargetSlot delta s.zones
+    filter := shiftObjPredTargetSlot delta s.filter
+    count := shiftExprCountRangeTargetSlot delta s.count
+    dest := shiftDestZoneTargetSlot delta s.dest
+    mods := shiftMoveModsTargetSlot delta s.mods
+    secondDest? := s.secondDest?.map fun (d, m) =>
+      (shiftDestZoneTargetSlot delta d, shiftMoveModsTargetSlot delta m)
+    untapIf? := s.untapIf?.map (shiftCondTargetSlot delta) }
+
+private def shiftStaticSubjectTargetSlot (delta : Nat) : StaticSubject → StaticSubject
+  | .self => .self
+  | .matching f => .matching (shiftObjFilterTargetSlot delta f)
+
+private def shiftStaticPlayerRuleTargetSlot (delta : Nat) : StaticPlayerRule → StaticPlayerRule
+  | .maxHandSize w lim => .maxHandSize (shiftPlayerFilterTargetSlot delta w) lim
+  | .additionalLands w n => .additionalLands (shiftPlayerFilterTargetSlot delta w) n
+  | .cantGainLife w => .cantGainLife (shiftPlayerFilterTargetSlot delta w)
+  | .cantLoseGame w => .cantLoseGame (shiftPlayerFilterTargetSlot delta w)
+  | .dontLoseForZeroLife w => .dontLoseForZeroLife (shiftPlayerFilterTargetSlot delta w)
+  | .cantWinGame w => .cantWinGame (shiftPlayerFilterTargetSlot delta w)
+  | .hexproof w fq => .hexproof (shiftPlayerFilterTargetSlot delta w) fq
+  | .protectionFrom w q => .protectionFrom (shiftPlayerFilterTargetSlot delta w) q
+  | .cantCastSpells w p =>
+    .cantCastSpells (shiftPlayerFilterTargetSlot delta w) (shiftObjPredTargetSlot delta p)
+  | .cantSacrifice w p =>
+    .cantSacrifice (shiftPlayerFilterTargetSlot delta w) (shiftObjPredTargetSlot delta p)
+  | .cantAttack w => .cantAttack (shiftPlayerFilterTargetSlot delta w)
+  | .activateAsThoughHaste w sc =>
+    .activateAsThoughHaste (shiftPlayerFilterTargetSlot delta w) (shiftObjFilterTargetSlot delta sc)
+  | .extraAbilityActivation tag sc n =>
+    .extraAbilityActivation tag (shiftObjFilterTargetSlot delta sc) n
+  | .lifeTotalCantChange w => .lifeTotalCantChange (shiftPlayerFilterTargetSlot delta w)
+  | .forbidAbilityActivation w tag =>
+    .forbidAbilityActivation (shiftPlayerFilterTargetSlot delta w) tag
+  | .gainDesignation w d => .gainDesignation (shiftPlayerFilterTargetSlot delta w) d
+  | .controlPlayer w => .controlPlayer (shiftPlayerFilterTargetSlot delta w)
+
+private def shiftStaticPlayRuleTargetSlot (delta : Nat) : StaticPlayRule → StaticPlayRule
+  | .lookAtTopOfLibrary w rev => .lookAtTopOfLibrary (shiftPlayerFilterTargetSlot delta w) rev
+  | .mayPlayFrom w z p la le anyC free once z2? ec? bmu crs =>
+    .mayPlayFrom (shiftPlayerFilterTargetSlot delta w) z
+      (shiftObjPredTargetSlot delta p) la le anyC free once z2? ec? bmu crs
+  | .castAsThoughFlash w p ts nth =>
+    .castAsThoughFlash (shiftPlayerFilterTargetSlot delta w) (shiftObjPredTargetSlot delta p) ts nth
+  | .spellCantBeCountered p? => .spellCantBeCountered (p?.map (shiftObjPredTargetSlot delta))
+  | .nextSpellCantBeCountered w p =>
+    .nextSpellCantBeCountered (shiftPlayerFilterTargetSlot delta w) (shiftObjPredTargetSlot delta p)
+  | .grantKeywordToSpells w p kw nextOnly =>
+    .grantKeywordToSpells (shiftPlayerFilterTargetSlot delta w) (shiftObjPredTargetSlot delta p) kw nextOnly
+  | .castRestriction c => .castRestriction (shiftCondTargetSlot delta c)
+  | .activateLoyaltyAsInstant w p =>
+    .activateLoyaltyAsInstant (shiftPlayerFilterTargetSlot delta w) (shiftObjPredTargetSlot delta p)
+  | other => other
+
+private def shiftStaticCombatRuleTargetSlot (delta : Nat) : StaticCombatRule → StaticCombatRule
+  | .cantAttack s => .cantAttack (shiftStaticSubjectTargetSlot delta s)
+  | .cantAttackAlone s => .cantAttackAlone (shiftStaticSubjectTargetSlot delta s)
+  | .cantAttackUnless s c =>
+    .cantAttackUnless (shiftStaticSubjectTargetSlot delta s) (shiftCondTargetSlot delta c)
+  | .attackTax ap df cs =>
+    .attackTax (shiftObjPredTargetSlot delta ap) (shiftPlayerFilterTargetSlot delta df)
+      (shiftCostSpecTargetSlot delta cs)
+  | .attackPlaneswalkerTax ap pp cs =>
+    .attackPlaneswalkerTax (shiftObjPredTargetSlot delta ap) (shiftObjPredTargetSlot delta pp)
+      (shiftCostSpecTargetSlot delta cs)
+  | .cantAttackPlayer ap df pw? =>
+    .cantAttackPlayer (shiftObjPredTargetSlot delta ap) (shiftPlayerFilterTargetSlot delta df)
+      (pw?.map (shiftObjPredTargetSlot delta))
+  | .attacksEachCombatIfAble s => .attacksEachCombatIfAble (shiftStaticSubjectTargetSlot delta s)
+  | .goaded s => .goaded (shiftStaticSubjectTargetSlot delta s)
+  | .mayExertAsItAttacks s once => .mayExertAsItAttacks (shiftStaticSubjectTargetSlot delta s) once
+  | .attackDespiteDefender s => .attackDespiteDefender (shiftStaticSubjectTargetSlot delta s)
+  | .maxAttackersPerPermanent s n => .maxAttackersPerPermanent (shiftStaticSubjectTargetSlot delta s) n
+  | .cantBlock s c? =>
+    .cantBlock (shiftStaticSubjectTargetSlot delta s) (c?.map (shiftCondTargetSlot delta))
+  | .cantBlockMatching bp ap =>
+    .cantBlockMatching (shiftObjPredTargetSlot delta bp) (shiftObjPredTargetSlot delta ap)
+  | .cantBeBlocked s => .cantBeBlocked (shiftStaticSubjectTargetSlot delta s)
+  | .cantBeBlockedBy s bp =>
+    .cantBeBlockedBy (shiftStaticSubjectTargetSlot delta s) (shiftObjPredTargetSlot delta bp)
+  | .minBlockers s n => .minBlockers (shiftStaticSubjectTargetSlot delta s) n
+  | .maxBlockers s n => .maxBlockers (shiftStaticSubjectTargetSlot delta s) n
+  | .assignCombatDamageByToughness sc onlyGt =>
+    .assignCombatDamageByToughness (shiftObjFilterTargetSlot delta sc) onlyGt
+  | .assignNegativePowerAsPositive s =>
+    .assignNegativePowerAsPositive (shiftStaticSubjectTargetSlot delta s)
+
+private def shiftStaticTriggerRuleTargetSlot (delta : Nat) : StaticTriggerRule → StaticTriggerRule
+  | .extraTrigger sc n ev? =>
+    .extraTrigger (shiftObjFilterTargetSlot delta sc) n (ev?.map (shiftEventPatternTargetSlot delta))
+  | .suppressEnteringTriggers sc =>
+    .suppressEnteringTriggers (shiftObjFilterTargetSlot delta sc)
+
+private def shiftStaticGameRuleTargetSlot (delta : Nat) : StaticGameRule → StaticGameRule
+  | .doesntUntapDuringUntapStep s c? =>
+    .doesntUntapDuringUntapStep (shiftStaticSubjectTargetSlot delta s) (c?.map (shiftCondTargetSlot delta))
+  | .untapDuringOthersUntapStep sc => .untapDuringOthersUntapStep (shiftObjFilterTargetSlot delta sc)
+  | .mayChooseNotToUntap s => .mayChooseNotToUntap (shiftStaticSubjectTargetSlot delta s)
+  | .cantBecomeUntapped s => .cantBecomeUntapped (shiftStaticSubjectTargetSlot delta s)
+  | .crewStationPowerMultiplier s f => .crewStationPowerMultiplier (shiftStaticSubjectTargetSlot delta s) f
+  | .cantBeBeamedUp s => .cantBeBeamedUp (shiftStaticSubjectTargetSlot delta s)
+  | .cantPhaseIn sc => .cantPhaseIn (shiftObjFilterTargetSlot delta sc)
+  | .cantBeTargetedBy s sp ctrl abOnly =>
+    .cantBeTargetedBy (shiftStaticSubjectTargetSlot delta s) (shiftObjPredTargetSlot delta sp)
+      (shiftPlayerFilterTargetSlot delta ctrl) abOnly
+  | .lockNonManaDuringPhase ph w => .lockNonManaDuringPhase ph (shiftPlayerFilterTargetSlot delta w)
+  | .planeswalkersSurviveZeroLoyalty sc =>
+    .planeswalkersSurviveZeroLoyalty (shiftObjFilterTargetSlot delta sc)
+  | .cantHaveCountersPutOn sc k? => .cantHaveCountersPutOn (shiftObjFilterTargetSlot delta sc) k?
+  | .legendRuleDisabled w => .legendRuleDisabled (shiftPlayerFilterTargetSlot delta w)
+
+private def shiftCostTargetSpecTargetSlot (delta : Nat) : CostTargetSpec → CostTargetSpec
+  | .thisSpell => .thisSpell
+  | .spells c p nth notFrom az =>
+    .spells (shiftPlayerFilterTargetSlot delta c) (shiftObjPredTargetSlot delta p) nth notFrom az
+  | .abilities act tag? sc tgt? nth =>
+    .abilities (shiftPlayerFilterTargetSlot delta act) tag? (shiftObjFilterTargetSlot delta sc)
+      (tgt?.map (shiftObjPredTargetSlot delta)) nth
+
+private def shiftCostModTargetSlot (delta : Nat) : CostModification → CostModification
+  | .reduceGeneric v => .reduceGeneric (shiftValTargetSlot delta v)
+  | .increaseGeneric v => .increaseGeneric (shiftValTargetSlot delta v)
+  | .alternativeFree => .alternativeFree
+
+private partial def shiftRuleModTargetSlot (delta : Nat) : RuleModification → RuleModification
+  | .player r => .player (shiftStaticPlayerRuleTargetSlot delta r)
+  | .play r => .play (shiftStaticPlayRuleTargetSlot delta r)
+  | .combat r => .combat (shiftStaticCombatRuleTargetSlot delta r)
+  | .trigger r => .trigger (shiftStaticTriggerRuleTargetSlot delta r)
+  | .game r => .game (shiftStaticGameRuleTargetSlot delta r)
+  | .costMod tgt mod next =>
+    .costMod (shiftCostTargetSpecTargetSlot delta tgt) (shiftCostModTargetSlot delta mod) next
+  | .all rs => .all (rs.map (shiftRuleModTargetSlot delta))
+
+private def shiftTokenSpecTargetSlot (delta : Nat) : TokenSpec → TokenSpec
+  | .predefined k => .predefined k
+  | .custom spec =>
+    .custom { spec with
+      power? := spec.power?.map (shiftValTargetSlot delta)
+      toughness? := spec.toughness?.map (shiftValTargetSlot delta) }
+  | .copyOf ref mods => .copyOf (shiftObjTargetSlot delta ref) mods
+
+private partial def shiftStaticReplTargetSlot (delta : Nat) : StaticReplacementSpec → StaticReplacementSpec
+  | .entersTapped s c? =>
+    .entersTapped (shiftStaticSubjectTargetSlot delta s) (c?.map (shiftCondTargetSlot delta))
+  | .entersTappedUnlessPay c => .entersTappedUnlessPay (shiftCostSpecTargetSlot delta c)
+  | .entersUntapped sc => .entersUntapped (shiftObjFilterTargetSlot delta sc)
+  | .entersTappedAndAttacking sc => .entersTappedAndAttacking (shiftObjFilterTargetSlot delta sc)
+  | .entersWithCounters s k v add =>
+    .entersWithCounters (shiftStaticSubjectTargetSlot delta s) k (shiftValTargetSlot delta v) add
+  | .asEntersMayCopy f d mods cc =>
+    .asEntersMayCopy (shiftObjFilterTargetSlot delta f) (shiftDurationTargetSlot delta d) mods cc
+  | .exileInsteadOfDying sc bt? =>
+    .exileInsteadOfDying (shiftObjFilterTargetSlot delta sc) (bt?.map (shiftTokenSpecTargetSlot delta))
+  | .saveFromDestroyRemoveCounters sc k =>
+    .saveFromDestroyRemoveCounters (shiftObjFilterTargetSlot delta sc) k
+  | .multiplyTokens w f => .multiplyTokens (shiftPlayerFilterTargetSlot delta w) f
+  | .extraTokenWith w tp et cnt =>
+    .extraTokenWith (shiftPlayerFilterTargetSlot delta w) (shiftObjPredTargetSlot delta tp)
+      (shiftTokenSpecTargetSlot delta et) cnt
+  | .replaceTokens w fp rep =>
+    .replaceTokens (shiftPlayerFilterTargetSlot delta w) (shiftObjPredTargetSlot delta fp)
+      (shiftTokenSpecTargetSlot delta rep)
+  | .extraDraw w n ex => .extraDraw (shiftPlayerFilterTargetSlot delta w) n ex
+  | .extraDrawOnConnive w sc n =>
+    .extraDrawOnConnive (shiftPlayerFilterTargetSlot delta w) (shiftObjFilterTargetSlot delta sc) n
+  | .modifyCountersPut sc k? bp? add mult =>
+    .modifyCountersPut (shiftObjFilterTargetSlot delta sc) k?
+      (bp?.map (shiftPlayerFilterTargetSlot delta)) add mult
+  | .preventDamage s amt? =>
+    .preventDamage (shiftStaticSubjectTargetSlot delta s) (amt?.map (shiftValTargetSlot delta))
+  | .preventDamageToPlayer w amt? =>
+    .preventDamageToPlayer (shiftPlayerFilterTargetSlot delta w) (amt?.map (shiftValTargetSlot delta))
+  | .modifyDamage sc nc rec mult add =>
+    .modifyDamage (shiftObjFilterTargetSlot delta sc) nc
+      (shiftRecipientFilterTargetSlot delta rec) mult (shiftValTargetSlot delta add)
+  | .healOtherDamageWhenDealt s => .healOtherDamageWhenDealt (shiftStaticSubjectTargetSlot delta s)
+  | .unspentManaBecomesColorless w =>
+    .unspentManaBecomesColorless (shiftPlayerFilterTargetSlot delta w)
+  | .modifyLifeGain w add mult => .modifyLifeGain (shiftPlayerFilterTargetSlot delta w) add mult
+  | .replaceDrawWithRevealUntil w opt =>
+    .replaceDrawWithRevealUntil (shiftPlayerFilterTargetSlot delta w) opt
+  | .all xs => .all (xs.map (shiftStaticReplTargetSlot delta))
+  | other => other
+
+private partial def shiftContinuousModTargetSlot (delta : Nat) : ContinuousModification → ContinuousModification
+  | .copyActivatedFrom f => .copyActivatedFrom (shiftObjFilterTargetSlot delta f)
+  | .setBasePT p? t? =>
+    .setBasePT (p?.map (shiftValTargetSlot delta)) (t?.map (shiftValTargetSlot delta))
+  | .modifyPT p t => .modifyPT (shiftValTargetSlot delta p) (shiftValTargetSlot delta t)
+  | .gainControl w => .gainControl (shiftPlayerTargetSlot delta w)
+  | .exchangeControl e => .exchangeControl (shiftObjTargetSlot delta e)
+  | .becomeCopyOf e mods => .becomeCopyOf (shiftObjTargetSlot delta e) mods
+  | .applyRule r => .applyRule (shiftRuleModTargetSlot delta r)
+  | .all ms => .all (ms.map (shiftContinuousModTargetSlot delta))
+  | other => other
+
 private partial def shiftInstrTargetSlots (delta : Nat) : Instruction → Instruction
   | i =>
     if delta == 0 then i
     else
       match i with
+      | .noop => .noop
       | .seq ss => .seq (ss.map (shiftInstrTargetSlots delta))
       | .bind v s b => .bind v (shiftInstrTargetSlots delta s) (shiftInstrTargetSlots delta b)
-      | .ifCond c t e => .ifCond c (shiftInstrTargetSlots delta t) (shiftInstrTargetSlots delta e)
-      | .optional w c y n m =>
-        .optional (shiftPlayerTargetSlot delta w) c
+      | .ifCond c t e =>
+        .ifCond (shiftCondTargetSlot delta c) (shiftInstrTargetSlots delta t) (shiftInstrTargetSlots delta e)
+      | .optional w c? y n m =>
+        .optional (shiftPlayerTargetSlot delta w) (c?.map (shiftCostSpecTargetSlot delta))
           (shiftInstrTargetSlots delta y) (shiftInstrTargetSlots delta n) m
       | .unlessPays p c u =>
-        .unlessPays (shiftPlayerTargetSlot delta p) c (shiftInstrTargetSlots delta u)
-      | .forEach it v b => .forEach it v (shiftInstrTargetSlots delta b)
-      | .moveZone o d v m => .moveZone (shiftObjTargetSlot delta o) d v m
-      | .permanent (.setTapped o t c) => .permanent (.setTapped (shiftObjTargetSlot delta o) t c)
-      | .permanent (.modifyCounters op o c) => .permanent (.modifyCounters op (shiftObjTargetSlot delta o) c)
+        .unlessPays (shiftPlayerTargetSlot delta p) (shiftCostSpecTargetSlot delta c)
+          (shiftInstrTargetSlots delta u)
+      | .forEach it v b =>
+        let it' :=
+          match it with
+          | .eachPlayer pf => .eachPlayer (shiftPlayerFilterTargetSlot delta pf)
+          | .eachObject o => .eachObject (shiftObjTargetSlot delta o)
+          | .eachTargetSlot => .eachTargetSlot
+          | .repeatTimes c => .repeatTimes (shiftValTargetSlot delta c)
+        .forEach it' v (shiftInstrTargetSlots delta b)
+      | .chooseModes spec =>
+        .chooseModes { spec with
+          minModes := shiftValTargetSlot delta spec.minModes
+          maxModes := shiftValTargetSlot delta spec.maxModes
+          altCountIf? := spec.altCountIf?.map fun (c, lo, hi) =>
+            (shiftCondTargetSlot delta c, shiftValTargetSlot delta lo, shiftValTargetSlot delta hi)
+          modes := spec.modes.map fun e => { e with body := shiftInstrTargetSlots delta e.body } }
+      | .queueReflexiveTrigger ab =>
+        .queueReflexiveTrigger { ab with
+          interveningIf? := ab.interveningIf?.map (shiftCondTargetSlot delta)
+          effect := { ab.effect with body := shiftInstrTargetSlots delta ab.effect.body } }
+      | .moveZone o d v m =>
+        .moveZone (shiftObjTargetSlot delta o) (shiftDestZoneTargetSlot delta d) v
+          (shiftMoveModsTargetSlot delta m)
+      | .create (.tokens w c spec mods) =>
+        .create (.tokens (shiftPlayerTargetSlot delta w) (shiftValTargetSlot delta c)
+          (shiftTokenSpecTargetSlot delta spec) (shiftEnterModsTargetSlot delta mods))
+      | .create (.emblem w emb) =>
+        .create (.emblem (shiftPlayerTargetSlot delta w) emb)
+      | .permanent (.setTapped o t c?) =>
+        .permanent (.setTapped (shiftObjTargetSlot delta o) t (c?.map (shiftMoveChoiceTargetSlot delta)))
+      | .permanent (.modifyCounters op o c?) =>
+        .permanent (.modifyCounters (shiftCounterModifyTargetSlot delta op)
+          (shiftObjTargetSlot delta o) (c?.map (shiftMoveChoiceTargetSlot delta)))
       | .permanent (.attach a b m) =>
         .permanent (.attach (shiftObjTargetSlot delta a) (shiftObjTargetSlot delta b) m)
       | .permanent (.transform o) => .permanent (.transform (shiftObjTargetSlot delta o))
       | .permanent (.turnFaceUp o) => .permanent (.turnFaceUp (shiftObjTargetSlot delta o))
-      | .permanent (.phaseOut o u) => .permanent (.phaseOut (shiftObjTargetSlot delta o) u)
+      | .permanent (.phaseOut o u?) =>
+        .permanent (.phaseOut (shiftObjTargetSlot delta o) (u?.map (shiftPlayerTargetSlot delta)))
       | .permanent (.setDesignation o t v) => .permanent (.setDesignation (shiftObjTargetSlot delta o) t v)
-      | .permanent (.assimilate o ch? link) => .permanent (.assimilate (shiftObjTargetSlot delta o) ch? link)
-      | .permanent (.reselectAttackTarget o opt) => .permanent (.reselectAttackTarget (shiftObjTargetSlot delta o) opt)
-      | .permanent (.shareKeywords sc toObjs kws dur) => .permanent (.shareKeywords sc (shiftObjTargetSlot delta toObjs) kws dur)
+      | .permanent (.assimilate o ch? link) =>
+        .permanent (.assimilate (shiftObjTargetSlot delta o) (ch?.map (shiftMoveChoiceTargetSlot delta)) link)
+      | .permanent (.reselectAttackTarget o opt) =>
+        .permanent (.reselectAttackTarget (shiftObjTargetSlot delta o) opt)
+      | .permanent (.shareKeywords sc toObjs kws dur) =>
+        .permanent (.shareKeywords (shiftObjFilterTargetSlot delta sc)
+          (shiftObjTargetSlot delta toObjs) kws (shiftDurationTargetSlot delta dur))
       | .damage (.deal s r a f) =>
-        .damage (.deal (shiftObjTargetSlot delta s) (shiftRecipientTargetSlot delta r) a f)
+        .damage (.deal (shiftObjTargetSlot delta s) (shiftRecipientTargetSlot delta r)
+          (shiftValTargetSlot delta a) f)
       | .damage (.fight a b o) =>
         .damage (.fight (shiftObjTargetSlot delta a) (shiftObjTargetSlot delta b) o)
-      | .life (.gain w a) => .life (.gain (shiftPlayerTargetSlot delta w) a)
-      | .life (.lose w a) => .life (.lose (shiftPlayerTargetSlot delta w) a)
-      | .life (.set w a) => .life (.set (shiftPlayerTargetSlot delta w) a)
-      | .player (.drawCards w a) => .player (.drawCards (shiftPlayerTargetSlot delta w) a)
-      | .player (.discover w a) => .player (.discover (shiftPlayerTargetSlot delta w) a)
-      | .player (.connive o) => .player (.connive (shiftObjTargetSlot delta o))
+      | .life (.gain w a) => .life (.gain (shiftPlayerTargetSlot delta w) (shiftValTargetSlot delta a))
+      | .life (.lose w a) => .life (.lose (shiftPlayerTargetSlot delta w) (shiftValTargetSlot delta a))
+      | .life (.set w a) => .life (.set (shiftPlayerTargetSlot delta w) (shiftValTargetSlot delta a))
+      | .player (.drawCards w a) =>
+        .player (.drawCards (shiftPlayerTargetSlot delta w) (shiftValTargetSlot delta a))
+      | .player (.scry w a) =>
+        .player (.scry (shiftPlayerTargetSlot delta w) (shiftValTargetSlot delta a))
+      | .player (.surveil w a) =>
+        .player (.surveil (shiftPlayerTargetSlot delta w) (shiftValTargetSlot delta a))
+      | .player (.inspectLibrary s) => .player (.inspectLibrary (shiftInspectLibraryTargetSlot delta s))
+      | .player (.searchLibrary s) => .player (.searchLibrary (shiftSearchLibraryTargetSlot delta s))
+      | .player (.reveal w o cnt?) =>
+        .player (.reveal (shiftPlayerTargetSlot delta w) (shiftObjTargetSlot delta o)
+          (cnt?.map (shiftExprCountRangeTargetSlot delta)))
+      | .player (.shuffle w) => .player (.shuffle (shiftPlayerTargetSlot delta w))
+      | .player (.addMana w s) => .player (.addMana (shiftPlayerTargetSlot delta w) s)
+      | .player (.proliferate w t tgt?) =>
+        .player (.proliferate (shiftPlayerTargetSlot delta w) (shiftValTargetSlot delta t)
+          (tgt?.map (shiftObjTargetSlot delta)))
+      | .player (.temptWithRing w) => .player (.temptWithRing (shiftPlayerTargetSlot delta w))
       | .player (.explore o) => .player (.explore (shiftObjTargetSlot delta o))
+      | .player (.amass w sub a) =>
+        .player (.amass (shiftPlayerTargetSlot delta w) sub (shiftValTargetSlot delta a))
+      | .player (.connive o) => .player (.connive (shiftObjTargetSlot delta o))
+      | .player (.empowerPlaneswalker sub a) =>
+        .player (.empowerPlaneswalker sub (shiftValTargetSlot delta a))
+      | .player (.discover w a) =>
+        .player (.discover (shiftPlayerTargetSlot delta w) (shiftValTargetSlot delta a))
+      | .player (.setStatus w k c?) =>
+        .player (.setStatus (shiftPlayerTargetSlot delta w) k (c?.map (shiftCondTargetSlot delta)))
+      | .player (.choose w k) => .player (.choose (shiftPlayerTargetSlot delta w) k)
+      | .turn (.extraTurn w r?) =>
+        .turn (.extraTurn (shiftPlayerTargetSlot delta w) (r?.map (shiftRuleModTargetSlot delta)))
+      | .turn other => .turn other
       | .stack (.counterStack o e f) => .stack (.counterStack (shiftObjTargetSlot delta o) e f)
-      | .stack (.copyStackObject o c m) => .stack (.copyStackObject (shiftObjTargetSlot delta o) c m)
+      | .stack (.copyStackObject o c m) =>
+        .stack (.copyStackObject (shiftObjTargetSlot delta o) (shiftValTargetSlot delta c) m)
       | .stack (.chooseNewTargets o m) => .stack (.chooseNewTargets (shiftObjTargetSlot delta o) m)
+      | .stack (.mayCastOrPlay o p) =>
+        .stack (.mayCastOrPlay (shiftObjTargetSlot delta o) (shiftGrantPlayPermTargetSlot delta p))
       | .installEffect (.applyContinuous d aff m) =>
-        .installEffect (.applyContinuous d (shiftObjTargetSlot delta aff) m)
-      | other => other
+        .installEffect (.applyContinuous (shiftDurationTargetSlot delta d)
+          (shiftObjTargetSlot delta aff) (shiftContinuousModTargetSlot delta m))
+      | .installEffect (.applyRule d r) =>
+        .installEffect (.applyRule (shiftDurationTargetSlot delta d) (shiftRuleModTargetSlot delta r))
+      | .installEffect (.applyReplacement d sp) =>
+        .installEffect (.applyReplacement (shiftDurationTargetSlot delta d) (shiftStaticReplTargetSlot delta sp))
+      | .installEffect (.createDelayedTrigger dt) =>
+        .installEffect (.createDelayedTrigger { dt with
+          duration := shiftDurationTargetSlot delta dt.duration
+          interveningIf? := dt.interveningIf?.map (shiftCondTargetSlot delta)
+          effect := { dt.effect with body := shiftInstrTargetSlots delta dt.effect.body } })
 
 private partial def hasNthResolutionCheck : Instruction → Bool
   | .ifCond cond t e => condHasNth cond || hasNthResolutionCheck t || hasNthResolutionCheck e
@@ -4166,22 +4678,42 @@ private def freezeReflexiveTargetEffect (g : Game) (env : EvalEnv) (eff : Effect
 partial def resumeInterpreter (g : Game) (st : InterpState) : Game :=
   g.withTaskScope fun g => Id.run do
   let mut g := g
-  let initialPending := g.pending
+  let mut prevPending := g.pending
+  let mut prevRandom := g.afterRandom
   let mut ctx := st.ctx
   let mut queue := st.queue
+  let mut pc := st.pc
   let mut stack := st.stack
   let mut fuel : Nat := 2000
+  let shouldPause (g : Game) (curSt : InterpState) (pBefore : Pending) (rBefore : AfterRandom) :
+      Game × Bool :=
+    if g.pending == .none && g.afterRandom == .none then (g, false)
+    else if curSt.isQueueEmpty && curSt.stack.isEmpty then
+      if g.pending != pBefore || g.afterRandom != rBefore then
+        match g.pending with
+        | .resolutionChoice _ (.visionMode ..) => (g.chainTask (.interp curSt), true)
+        | _ => (g, true)
+      else (g, false)
+    else if g.sbaPaused then
+      (g.chainTask (.interp curSt), true)
+    else if g.pending != pBefore && g.pending != .none then
+      match g.pending with
+      | .resolveRandom .. =>
+        let g := g.chainTask (.interp curSt)
+        let g := if g.afterRandom == .none then g.change (.afterRandom (.continueInterpreter curSt.ctx.controller)) else g
+        (g, true)
+      | _ =>
+        (g.chainTask (.interp curSt), true)
+    else if g.afterRandom != rBefore && g.afterRandom != .none then
+      (g.chainTask (.interp curSt), true)
+    else (g, false)
   while fuel > 0 do
     fuel := fuel - 1
-    -- If a replacement or interactive pause was newly opened, suspend immediately.
-    if g.pending != initialPending then
-      if g.sbaPaused then
-        if queue.isEmpty && stack.isEmpty then return g
-        else return g.chainTask (.interp { ctx, queue, stack })
-      if g.pending != .none then
-        if queue.isEmpty && stack.isEmpty then return g
-        else return g.chainTask (.interp { ctx, queue, stack })
-    match queue[0]? with
+    let (gPaused, didPause) := shouldPause g { ctx, queue, pc, stack } prevPending prevRandom
+    if didPause then return gPaused
+    prevPending := g.pending
+    prevRandom := g.afterRandom
+    match queue[pc]? with
     | none =>
       -- Pop the top continuation frame on `stack`.
       match stack.back? with
@@ -4189,19 +4721,42 @@ partial def resumeInterpreter (g : Game) (st : InterpState) : Game :=
       | some cont =>
         stack := stack.pop
         match cont with
-        | .seqRest rest =>
+        | .seqRest rest nextPc bumpEid =>
+          if bumpEid && g.currentResolvingContext?.isSome then
+            let id : EffectId := ⟨max 1 g.nextEffectId⟩
+            g := g.change (.nextEffectId (id.raw + 1))
+            ctx := { ctx with oneShotEffectId := id }
           queue := rest
+          pc := nextPc
+        | .afterDiscoverLoop p maxMv missed cause pendingFromId? =>
+          let (g1, ov?, conts) := execDiscoverLoop g p maxMv missed cause pendingFromId?
+          g := g1
+          if let some ov := ov? then
+            let (g2, st') := deliverStepOutcomeOverride g stack ov
+            g := g2; stack := st'
+          if !conts.isEmpty then
+            let pushAbove := conts.any fun | .afterDiscoverLoop .. => true | _ => false
+            match stack.back? with
+            | some (bc@(.bindClose ..)) =>
+              if pushAbove then stack := stack ++ conts
+              else stack := (stack.pop ++ conts).push bc
+            | _ => stack := stack ++ conts
+        | .afterDiscoverCast p hitId missed cause =>
+          let env := interpEnv g ctx
+          if (g.findObject? hitId).any (·.zone == .exile) then
+            let (g1, paused) := g.withBatchReturn (some cause) fun g =>
+              let g := execMoveLoopStep g env ctx #[hitId] (.hand .owner) .put {} cause
+              (g, g.sbaPaused)
+            g := g1
+            if !missed.isEmpty then
+              if paused then
+                stack := stack.push (.afterRevealUntil p missed false #[] cause)
+              else
+                g := g.restBottomCards p missed false (cause := some cause)
+          else if !missed.isEmpty then
+            g := g.restBottomCards p missed false (cause := some cause)
         | .bindClose v startEventIdx stepEffectId body override? =>
-          let pendingExcess :=
-            (g.currentStepEnv.find? (·.1 == interpExcessDamageVar)).map (·.2.excessDamage) |>.getD 0
-          let effOverride? :=
-            if pendingExcess > 0 then
-              let base := override?.getD {}
-              some { base with excessDamage := max base.excessDamage pendingExcess }
-            else override?
-          if pendingExcess > 0 then
-            g := g.change (.stepEnv (g.currentStepEnv.filter (·.1 != interpExcessDamageVar)))
-          let outcome := g.summarizeStepOutcome startEventIdx stepEffectId effOverride?
+          let outcome := g.summarizeStepOutcome startEventIdx stepEffectId override?
           g := g.change (.bindStepOutcome v outcome)
           let shareCause : Bool :=
             match body with
@@ -4218,7 +4773,7 @@ partial def resumeInterpreter (g : Game) (st : InterpState) : Game :=
             ctx := { ctx with oneShotEffectId := id }
           else
             ctx := { ctx with oneShotEffectId := ⟨0⟩ }
-          queue := #[body]
+          queue := #[body]; pc := 0
         | .forEachPlayerRest v players body =>
           let living := players.filter g.stillInGame
           match living[0]? with
@@ -4228,7 +4783,7 @@ partial def resumeInterpreter (g : Game) (st : InterpState) : Game :=
             if !rem.isEmpty then
               stack := stack.push (.forEachPlayerRest v rem body)
             g := g.change (.bindStepOutcome v { players := #[p], succeeded := true })
-            queue := #[body]
+            queue := #[body]; pc := 0
         | .forEachObjectRest v objects body =>
           match objects[0]? with
           | none => pure ()
@@ -4237,26 +4792,26 @@ partial def resumeInterpreter (g : Game) (st : InterpState) : Game :=
             if !rem.isEmpty then
               stack := stack.push (.forEachObjectRest v rem body)
             g := g.change (.bindStepOutcome v { objects := #[oid], succeeded := true })
-            queue := #[body]
+            queue := #[body]; pc := 0
         | .repeatRest remaining body =>
           if remaining > 0 then
             if remaining > 1 then
               stack := stack.push (.repeatRest (remaining - 1) body)
-            queue := #[body]
+            queue := #[body]; pc := 0
         | .branchOnChoice onYes onNo =>
           let ok := (g.currentStepEnv.find? (·.1 == interpChoiceVar)).any (·.2.succeeded)
           g := g.change (.bindStepOutcome interpChoiceVar {})
-          queue := #[if ok then onYes else onNo]
+          queue := #[if ok then onYes else onNo]; pc := 0
         | .chooseBranch branches _ =>
           let idx := (g.currentStepEnv.find? (·.1 == interpChoiceVar)).map (·.2.movedCount) |>.getD 0
           g := g.change (.bindStepOutcome interpChoiceVar {})
           if let some br := branches[idx]? then
-            queue := #[br]
+            queue := #[br]; pc := 0
         | .unlessPays _ ifUnpaid =>
           let paid := (g.currentStepEnv.find? (·.1 == interpChoiceVar)).any (·.2.succeeded)
           g := g.change (.bindStepOutcome interpChoiceVar {})
           if !paid then
-            queue := #[ifUnpaid]
+            queue := #[ifUnpaid]; pc := 0
         | .afterOptionalCost who cost onYes onNo startEventIdx maxExtra =>
           let paid := (g.currentStepEnv.find? (·.1 == interpChoiceVar)).any (·.2.succeeded)
           g := g.change (.bindStepOutcome interpChoiceVar {})
@@ -4266,12 +4821,12 @@ partial def resumeInterpreter (g : Game) (st : InterpState) : Game :=
               g := g.change (.bindStepOutcome bv outcome)
             if maxExtra > 0 then
               stack := stack.push (.repeatOptional who (some cost) onYes maxExtra)
-            queue := #[onYes]
+            queue := #[onYes]; pc := 0
           else if onNo != .noop then
-            queue := #[onNo]
+            queue := #[onNo]; pc := 0
         | .repeatOptional who cost? onYes remaining =>
           if remaining > 0 then
-            queue := #[.optional who cost? onYes .noop remaining]
+            queue := #[.optional who cost? onYes .noop remaining]; pc := 0
         | .afterPutToBattlefield fromId fromGyOrExile mods cause =>
           let env := interpEnv g ctx
           g := finishPutToBattlefield g env ctx fromId fromGyOrExile mods cause
@@ -4415,11 +4970,11 @@ partial def resumeInterpreter (g : Game) (st : InterpState) : Game :=
           if shortCount > 0 then
             match follow with
             | .player (.drawCards who (.const k)) =>
-              queue := #[.player (.drawCards who (.const (k * Int.ofNat shortCount)))]
+              queue := #[.player (.drawCards who (.const (k * Int.ofNat shortCount)))]; pc := 0
             | _ =>
               if shortCount > 1 then
                 stack := stack.push (.repeatRest (shortCount - 1) follow)
-              queue := #[follow]
+              queue := #[follow]; pc := 0
         | .afterMoveLoop remainingIds dest verb mods cause =>
           let env := interpEnv g ctx
           if g.currentBatch.isSome then
@@ -4429,9 +4984,12 @@ partial def resumeInterpreter (g : Game) (st : InterpState) : Game :=
               execMoveLoopStep g env ctx remainingIds dest verb mods cause
         | .afterDamageBatch remaining srcName srcSnap? startEventIdx cause
             oppOnlyCtrl? logIllegalSlot trackExcess accumExcess pendingExcess? =>
-          g := (dealDamageBatchStep g ctx remaining srcName srcSnap? startEventIdx cause
+          let (g1, ex, paused) := dealDamageBatchStep g ctx remaining srcName srcSnap? startEventIdx cause
             oppOnlyCtrl? logIllegalSlot trackExcess accumExcess pendingExcess?
-            (writeExcessVar := true)).1
+          g := g1
+          if !paused && trackExcess && ex > 0 then
+            let (g2, st') := deliverStepOutcomeOverride g stack { excessDamage := ex }
+            g := g2; stack := st'
         | .afterCounterOpLoop remainingIds mode cause distributeShares? =>
           if g.currentBatch.isSome then
             g := execCounterOpStep g ctx remainingIds mode cause distributeShares?
@@ -4472,8 +5030,6 @@ partial def resumeInterpreter (g : Game) (st : InterpState) : Game :=
           g := g1
           if !conts.isEmpty then
             stack := stack ++ conts
-            if g.sbaPaused then
-              return g.chainTask (.interp { ctx, queue, stack })
         | .afterImmediateFlickerReturnLoop rem allReturn mods exileAtEndStep briefLog cause preBf =>
           if g.currentBatch.isSome then
             g := execImmediateFlickerReturnLoop g ctx rem allReturn mods exileAtEndStep briefLog cause preBf
@@ -4487,12 +5043,10 @@ partial def resumeInterpreter (g : Game) (st : InterpState) : Game :=
             execRevealUntilExileLoop g ctx p matchPred limit hits cause pendingTop?
           g := g1
           if let some ov := ov? then
-            if let some (.bindClose v sIdx eid body _) := stack.back? then
-              stack := stack.pop.push (.bindClose v sIdx eid body (some ov))
+            let (g2, st') := deliverStepOutcomeOverride g stack ov
+            g := g2; stack := st'
           if let some cont := nextCont? then
             stack := stack.push cont
-            if g.sbaPaused then
-              return g.chainTask (.interp { ctx, queue, stack })
         | .afterRandomObject action chosenId? =>
           match action with
           | .discard p =>
@@ -4510,23 +5064,15 @@ partial def resumeInterpreter (g : Game) (st : InterpState) : Game :=
                   (revealed.filter (fun id => (g.findObject? id).isSome))
                   (cause := cause)
     | some instr =>
-      let restQueue := queue.extract 1 queue.size
-      queue := restQueue
+      pc := pc + 1
       -- Recruit canonical pattern preserves `Pending.recruitDiscard` expected by Recruit rulings/tests
       if instr == Instruction.recruit .you then
-        let pendingBefore := g.pending
-        let randomBefore := g.afterRandom
         g := g.beginRecruit ctx.controller
-        let (g', paused) := pauseIfNeeded g { ctx, queue, stack } pendingBefore randomBefore
-        if paused then return g'
-        g := g'
       else
         match instr with
         | .noop => pure ()
         | .seq steps =>
           let env := interpEnv g ctx
-          let pendingBefore := g.pending
-          let randomBefore := g.afterRandom
           match steps.toList with
           | [.player (.inspectLibrary {
                 source := .millCards .you nExpr
@@ -4552,9 +5098,6 @@ partial def resumeInterpreter (g : Game) (st : InterpState) : Game :=
               else
                 g := g.beginResolutionChoice ctx.controller (.mayPutMilledPermanent choices life)
                   s!"{(g.player ctx.controller).name} may put a permanent card milled this way into their hand"
-            let (g', paused) := pauseIfNeeded g { ctx, queue, stack } pendingBefore randomBefore
-            if paused then return g'
-            g := g'
           | [.moveZone (.target 0) (.library .owner (.fromTop (.const 2)) true) .put _,
              .player (.connive (.target 1))] =>
             let connive? : Option ObjectId :=
@@ -4569,9 +5112,6 @@ partial def resumeInterpreter (g : Game) (st : InterpState) : Game :=
             | none =>
               if let some cid := connive? then
                 g := g.applyConnive ctx.controller (some cid)
-            let (g', paused) := pauseIfNeeded g { ctx, queue, stack } pendingBefore randomBefore
-            if paused then return g'
-            g := g'
           | [.player (.inspectLibrary {
                 source := .topCards whoExpr nExpr false
                 action := .takeMatching (.hasType .land) .anyNumber (.battlefield .controller) { tapped := true, .. } _ _
@@ -4588,9 +5128,6 @@ partial def resumeInterpreter (g : Game) (st : InterpState) : Game :=
             else
               g := g.offerCardChoice p lands lands.size (.landsTappedGainLife life)
                 s!"{(g.player p).name} may put any number of land cards from among them onto the battlefield tapped"
-            let (g', paused) := pauseIfNeeded g { ctx, queue, stack } pendingBefore randomBefore
-            if paused then return g'
-            g := g'
           | [.player (.drawCards .you (.const 2)),
              .bind _ (.moveZone (.inZones (.handOf .you) .anyObject) .graveyard .discard _)
                (.ifCond (.exists (.filter (.stepObjects _) (.not (.hasType .land)))) (.queueReflexiveTrigger _) .noop)] =>
@@ -4603,9 +5140,6 @@ partial def resumeInterpreter (g : Game) (st : InterpState) : Game :=
               if cnt > 0 then
                 g := g.beginResolutionChoice ctx.controller (.discardThenStun cnt ctx.sourceId)
                   s!"{(g.player ctx.controller).name} discards {cnt} card(s)"
-            let (g', paused) := pauseIfNeeded g { ctx, queue, stack } pendingBefore randomBefore
-            if paused then return g'
-            g := g'
           | [.player (.reveal victimExpr (.inZones (.handOf _) .anyObject) none),
              .moveZone (.inZones (.handOf _) (.not (.hasType .land))) .exile .exile
                { exileUntilSourceLeaves := true, choice? := some { revealFirst := true, .. }, .. }] =>
@@ -4618,9 +5152,6 @@ partial def resumeInterpreter (g : Game) (st : InterpState) : Game :=
                 g := g.beginResolutionChoice ctx.controller (.exileFromRevealedHand victim ctx.sourceId)
                   s!"{(g.player ctx.controller).name} chooses a nonland card to exile"
             | none => pure ()
-            let (g', paused) := pauseIfNeeded g { ctx, queue, stack } pendingBefore randomBefore
-            if paused then return g'
-            g := g'
           | [.player (.reveal (.target 0) (.inZones (.handOf (.target 0)) .anyObject) none),
              .ifCond (.exists .this) (.moveZone (.target 1) .exile .exile { exileUntilSourceLeaves := true, .. }) .noop] =>
             match (EvalExpr.evalPlayer g env (.target 0))[0]? with
@@ -4646,19 +5177,14 @@ partial def resumeInterpreter (g : Game) (st : InterpState) : Game :=
               else
                 g := g.logMsg "Cloak and Dagger have left the battlefield. Nothing is exiled."
             | none => pure ()
-            let (g', paused) := pauseIfNeeded g { ctx, queue, stack } pendingBefore randomBefore
-            if paused then return g'
-            g := g'
           | [exileStep@(.moveZone _ .exile .exile _),
              inspStep@(.player (.inspectLibrary _))] =>
-            if !queue.isEmpty then stack := stack.push (.seqRest queue)
-            let (g1, eid) : Game × EffectId :=
-              let id : EffectId := ⟨max 1 g.nextEffectId⟩
-              (g.change (.nextEffectId (id.raw + 1)), id)
-            g := g1
-            stack := stack.push (.bindClose ⟨999⟩ g.events.size eid inspStep none)
-            ctx := { ctx with oneShotEffectId := eid }
-            queue := #[exileStep]
+            if pc < queue.size then stack := stack.push (.seqRest queue pc)
+            let id : EffectId := ⟨max 1 g.nextEffectId⟩
+            g := g.change (.nextEffectId (id.raw + 1))
+            stack := stack.push (.seqRest #[inspStep] 0 true)
+            ctx := { ctx with oneShotEffectId := id }
+            queue := #[exileStep]; pc := 0
           | [planStep@(.permanent (.modifyCounters (.put .plan (.const 1)) .this none)),
              loseStep@(.life (.lose ..)),
              gainStep@(.life (.gain ..))] =>
@@ -4667,8 +5193,8 @@ partial def resumeInterpreter (g : Game) (st : InterpState) : Game :=
               let id : EffectId := ⟨max 1 g.nextEffectId⟩
               g := g.change (.nextEffectId (id.raw + 1))
               ctx := { ctx with oneShotEffectId := id }
-            if !queue.isEmpty then stack := stack.push (.seqRest queue)
-            queue := #[loseStep, gainStep]
+            if pc < queue.size then stack := stack.push (.seqRest queue pc)
+            queue := #[loseStep, gainStep]; pc := 0
             let _ := planStep
           | [.moveZone (.inZones (.handOf .you) .anyObject) .graveyard .discard _,
              .player (.drawCards .you (.const 1)),
@@ -4691,9 +5217,6 @@ partial def resumeInterpreter (g : Game) (st : InterpState) : Game :=
               g := g.beginResolutionChoice ctx.controller
                 (.discardThen afterDiscard ctx.sourceId ctx.triggerSubjectId)
                 s!"{(g.player ctx.controller).name} discards a card"
-            let (g', paused) := pauseIfNeeded g { ctx, queue, stack } pendingBefore randomBefore
-            if paused then return g'
-            g := g'
           | [.stack (.mayCastOrPlay .this { duration := .whileInZone .this .exile, landsAllowed := false, .. }),
              .installEffect (.applyContinuous (.whileInZone .this .exile) (.target 0) (.grantActivated _))]
           | [.installEffect (.applyContinuous (.whileInZone .this .exile) (.target 0) (.grantActivated _)),
@@ -4711,9 +5234,6 @@ partial def resumeInterpreter (g : Game) (st : InterpState) : Game :=
                     let g := g.createEffect (.colorlessGrantUntilCast land.id card.id)
                     g.logMsg s!"{g.name land} gains \"\{T}: Add \{C}\{C}\" until {g.name card} is cast from exile"
                   else g) g
-            let (g', paused) := pauseIfNeeded g { ctx, queue, stack } pendingBefore randomBefore
-            if paused then return g'
-            g := g'
           | [.permanent (.modifyCounters (.put .influence (.const 1)) .this _),
              .player (.scry .you (.const 2)),
              step3@(.optional (.target 0) none (.player (.drawCards .you (.const 1))) _ _)] =>
@@ -4728,31 +5248,26 @@ partial def resumeInterpreter (g : Game) (st : InterpState) : Game :=
               | none => pure ()
               | some none =>
                 g := g.chainWork (.finishPostStep (.logInfluenceThenScryTwo sid before))
-                if !queue.isEmpty then stack := stack.push (.seqRest queue)
-                queue := #[step3]
+                if pc < queue.size then stack := stack.push (.seqRest queue pc)
+                queue := #[step3]; pc := 0
               | some (some _) =>
                 if let some src := g.findObject? sid then
                   g := g.beginScry (g.you src) 2
-                if !queue.isEmpty then stack := stack.push (.seqRest queue)
-                queue := #[step3]
+                if pc < queue.size then stack := stack.push (.seqRest queue pc)
+                queue := #[step3]; pc := 0
             | none => pure ()
-            let (g', paused) := pauseIfNeeded g { ctx, queue, stack } pendingBefore randomBefore
-            if paused then return g'
-            g := g'
           | _ =>
             if !steps.isEmpty then
-              if !queue.isEmpty then
-                stack := stack.push (.seqRest queue)
-              queue := steps
+              if pc < queue.size then
+                stack := stack.push (.seqRest queue pc)
+              queue := steps; pc := 0
         | .bind v step body =>
           let env := interpEnv g ctx
-          let pendingBefore := g.pending
-          let randomBefore := g.afterRandom
           let cause := interpCause g ctx
           if g.sbaPaused && (match step with
               | .player (.inspectLibrary { source := .revealUntil _ _ _ true, .. }) => true
               | _ => false) then
-            if !queue.isEmpty then stack := stack.push (.seqRest queue)
+            if pc < queue.size then stack := stack.push (.seqRest queue pc)
             g := g.chainTask (.interp { ctx, queue := #[.bind v step body], stack })
             return g
           let handledSpecial : Bool × Game × Option Instruction :=
@@ -4917,9 +5432,6 @@ partial def resumeInterpreter (g : Game) (st : InterpState) : Game :=
             | _, _ => (false, g, none)
           if handledSpecial.1 then
             g := handledSpecial.2.1
-            let (g', paused) := pauseIfNeeded g { ctx, queue, stack } pendingBefore randomBefore
-            if paused then return g'
-            g := g'
           else
             let effBody := handledSpecial.2.2.getD body
             let (g', eid) : Game × EffectId :=
@@ -4927,11 +5439,11 @@ partial def resumeInterpreter (g : Game) (st : InterpState) : Game :=
               (g.change (.nextEffectId (id.raw + 1)), id)
             g := g'
             let startIdx := g.events.size
-            if !queue.isEmpty then
-              stack := stack.push (.seqRest queue)
+            if pc < queue.size then
+              stack := stack.push (.seqRest queue pc)
             stack := stack.push (.bindClose v startIdx eid effBody none)
             ctx := { ctx with oneShotEffectId := eid }
-            queue := #[step]
+            queue := #[step]; pc := 0
         | .ifCond cond thenBranch elseBranch =>
           let env := interpEnv g ctx
           let holds := evalCondWithCtx g env ctx cond
@@ -4940,13 +5452,13 @@ partial def resumeInterpreter (g : Game) (st : InterpState) : Game :=
             if cond == .turnHistory .optionalOnceUnusedThisTurn then
               if let some sid := ctx.sourceId then
                 g := g.record (GameEvent.optionalOnceActed g.turnNumber ctx.controller sid (cause := some (interpCause g ctx)))
-            if !queue.isEmpty then
-              stack := stack.push (.seqRest queue)
-            queue := #[thenBranch]
+            if pc < queue.size then
+              stack := stack.push (.seqRest queue pc)
+            queue := #[thenBranch]; pc := 0
           else if elseBranch != .noop then
-            if !queue.isEmpty then
-              stack := stack.push (.seqRest queue)
-            queue := #[elseBranch]
+            if pc < queue.size then
+              stack := stack.push (.seqRest queue pc)
+            queue := #[elseBranch]; pc := 0
           else
             if cond == TriggeredAbility.condSourceHarnessed then
               g := g.logMsg "The Mind Stone is not harnessed"
@@ -4959,8 +5471,8 @@ partial def resumeInterpreter (g : Game) (st : InterpState) : Game :=
               | _ => pure ()
         | .forEach iter v body =>
           let env := interpEnv g ctx
-          if !queue.isEmpty then
-            stack := stack.push (.seqRest queue)
+          if pc < queue.size then
+            stack := stack.push (.seqRest queue pc)
           match iter with
           | .eachPlayer pf =>
             let ps := EvalExpr.evalPlayerFilter g env pf
@@ -5014,47 +5526,27 @@ partial def resumeInterpreter (g : Game) (st : InterpState) : Game :=
                 if apnap.isEmpty then #[ctx.controller] else apnap
               g := g.change (.bindStepOutcome interpChoiceVar {})
               stack := stack.push (.worldsCollectPlayers ⟨0⟩ order #[])
-              queue := #[]
+              queue := #[]; pc := 0
             else if isSacEachCreature then
-              let pendingBefore := g.pending
-              let randomBefore := g.afterRandom
               g := g.beginSacrificeCreatures (if pf == .any then g.apnapOrder else ps)
-              queue := #[]
-              let (g', paused) := pauseIfNeeded g { ctx, queue, stack } pendingBefore randomBefore
-              if paused then return g'
-              g := g'
+              queue := #[]; pc := 0
             else if isNontokenSacEach then
-              let pendingBefore := g.pending
-              let randomBefore := g.afterRandom
               g := g.continueNontokenSacrifices ps #[]
-              queue := #[]
-              let (g', paused) := pauseIfNeeded g { ctx, queue, stack } pendingBefore randomBefore
-              if paused then return g'
-              g := g'
+              queue := #[]; pc := 0
             else if isSacDamagersEach then
-              let pendingBefore := g.pending
-              let randomBefore := g.afterRandom
               g := g.beginSacDamagers ctx.controller ps #[]
-              queue := #[]
-              let (g', paused) := pauseIfNeeded g { ctx, queue, stack } pendingBefore randomBefore
-              if paused then return g'
-              g := g'
+              queue := #[]; pc := 0
             else
               match wheelDrawExpr? with
               | some amtExpr =>
                 let n := (EvalExpr.evalValue g env amtExpr).toNat
-                let pendingBefore := g.pending
-                let randomBefore := g.afterRandom
                 let psLiving := ps.filter g.stillInGame
                 match psLiving[0]? with
                 | some next =>
                   g := g.beginResolutionChoice next (.mayWheel n (psLiving.extract 1 psLiving.size) #[])
                     s!"{(g.player next).name} may discard their hand and draw {n} cards"
                 | none => pure ()
-                queue := #[]
-                let (g', paused) := pauseIfNeeded g { ctx, queue, stack } pendingBefore randomBefore
-                if paused then return g'
-                g := g'
+                queue := #[]; pc := 0
               | none =>
                 let collectDiscardSpec? : Option (Nat × Option (Nat × ObjectPred × Instruction)) :=
                   match body with
@@ -5071,16 +5563,16 @@ partial def resumeInterpreter (g : Game) (st : InterpState) : Game :=
                 | some (n, afterBatch?) =>
                   g := g.change (.bindStepOutcome interpChoiceVar {})
                   stack := stack.push (.collectDiscardPlayers n none ps #[] afterBatch?)
-                  queue := #[]
+                  queue := #[]; pc := 0
                 | none =>
                   match ps[0]? with
-                  | none => queue := #[]
+                  | none => queue := #[]; pc := 0
                   | some p0 =>
                     let rem := ps.extract 1 ps.size
                     if !rem.isEmpty then
                       stack := stack.push (.forEachPlayerRest v rem body)
                     g := g.change (.bindStepOutcome v { players := #[p0], succeeded := true })
-                    queue := #[body]
+                    queue := #[body]; pc := 0
           | .eachObject oe =>
             let oids := resolveObjectIds g env oe
             let batchCopy? : Option (PlayerExpr × Array CopyModification) :=
@@ -5091,8 +5583,6 @@ partial def resumeInterpreter (g : Game) (st : InterpState) : Game :=
             match batchCopy? with
             | some (whoExpr, copyMods) =>
               let cause := interpCause g ctx
-              let pendingBefore := g.pending
-              let randomBefore := g.afterRandom
               let pids := EvalExpr.evalPlayer g env whoExpr
               for p in pids do
                 if g.stillInGame p && !oids.isEmpty then
@@ -5108,33 +5598,28 @@ partial def resumeInterpreter (g : Game) (st : InterpState) : Game :=
                         ctx, queue := #[], stack := #[.afterTokensEnter startEventIdx p {} cause] })
                     else
                       g := applyAfterTokensEnter g env ctx startEventIdx p {} cause
-              queue := #[]
-              let (g', paused) := pauseIfNeeded g { ctx, queue, stack } pendingBefore randomBefore
-              if paused then return g'
-              g := g'
+              queue := #[]; pc := 0
             | none =>
               match oids[0]? with
-              | none => queue := #[]
+              | none => queue := #[]; pc := 0
               | some o0 =>
                 let rem := oids.extract 1 oids.size
                 if !rem.isEmpty then
                   stack := stack.push (.forEachObjectRest v rem body)
                 g := g.change (.bindStepOutcome v { objects := #[o0], succeeded := true })
-                queue := #[body]
+                queue := #[body]; pc := 0
           | .eachTargetSlot =>
-            queue := #[body]
+            queue := #[body]; pc := 0
           | .repeatTimes cntExpr =>
             let n := (EvalExpr.evalValue g env cntExpr).toNat
-            if n == 0 then queue := #[]
+            if n == 0 then queue := #[]; pc := 0
             else
               if n > 1 then
                 stack := stack.push (.repeatRest (n - 1) body)
-              queue := #[body]
+              queue := #[body]; pc := 0
         | .optional whoExpr cost? onYes onNo maxTimes =>
           let env := interpEnv g ctx
           let chooser := (EvalExpr.evalPlayer g env whoExpr)[0]?.getD ctx.controller
-          let pendingBefore := g.pending
-          let randomBefore := g.afterRandom
           match cost? with
           | some cost =>
             if cost == CostSpec.ofMana { symbols := #[.hybrid .white .black] } then
@@ -5236,8 +5721,8 @@ partial def resumeInterpreter (g : Game) (st : InterpState) : Game :=
                     g := g.beginResolutionChoice chooser (.mayPaySymbolsThen mc.symbols onYes sid)
                       s!"{(g.player chooser).name} may pay {mc}"
                   else
-                    if !queue.isEmpty then stack := stack.push (.seqRest queue)
-                    queue := #[]
+                    if pc < queue.size then stack := stack.push (.seqRest queue pc)
+                    queue := #[]; pc := 0
                     stack := stack.push (.afterOptionalCost whoExpr cost onYes onNo g.events.size (maxTimes - 1))
                     g := (g.changes #[
                       .bindStepOutcome interpChoiceVar {},
@@ -5284,8 +5769,8 @@ partial def resumeInterpreter (g : Game) (st : InterpState) : Game :=
                     match g.payLifeCost chooser n with
                     | .ok g' =>
                       g := g'
-                      if !queue.isEmpty then stack := stack.push (.seqRest queue)
-                      queue := #[onYes]
+                      if pc < queue.size then stack := stack.push (.seqRest queue pc)
+                      queue := #[onYes]; pc := 0
                     | .error _ => pure ()
                 | _ =>
                   let pl := g.player chooser
@@ -5299,9 +5784,9 @@ partial def resumeInterpreter (g : Game) (st : InterpState) : Game :=
                     | .ok g' =>
                       g := g'
                       if (g.player chooser).life < before then
-                        if !queue.isEmpty then
-                          stack := stack.push (.seqRest queue)
-                        queue := #[onYes]
+                        if pc < queue.size then
+                          stack := stack.push (.seqRest queue pc)
+                        queue := #[onYes]; pc := 0
                     | .error _ =>
                       g := g.logMsg s!"{pl.name} declines to pay {n} life"
                   else
@@ -5315,8 +5800,8 @@ partial def resumeInterpreter (g : Game) (st : InterpState) : Game :=
                       s!"{(g.player chooser).name} may exile Sphinx's Approach and four cards named Sphinx's Approach"
                 | none => pure ()
               | _ =>
-                if !queue.isEmpty then stack := stack.push (.seqRest queue)
-                queue := #[]
+                if pc < queue.size then stack := stack.push (.seqRest queue pc)
+                queue := #[]; pc := 0
                 stack := stack.push (.afterOptionalCost whoExpr cost onYes onNo g.events.size (maxTimes - 1))
                 g := (g.changes #[
                   .bindStepOutcome interpChoiceVar {},
@@ -5356,8 +5841,8 @@ partial def resumeInterpreter (g : Game) (st : InterpState) : Game :=
                   g := g.beginResolutionChoice chooser (.widowMayCounter ctx.sourceId nonland?)
                     "You may put a +1/+1 counter on Black Widow"
                 else
-                  if !queue.isEmpty then stack := stack.push (.seqRest queue)
-                  queue := #[]
+                  if pc < queue.size then stack := stack.push (.seqRest queue pc)
+                  queue := #[]; pc := 0
                   stack := stack.push (.branchOnChoice onYes onNo)
                   g := (g.changes #[
                     .bindStepOutcome interpChoiceVar {},
@@ -5412,10 +5897,10 @@ partial def resumeInterpreter (g : Game) (st : InterpState) : Game :=
                   let id : EffectId := ⟨max 1 g.nextEffectId⟩
                   g := g.change (.nextEffectId (id.raw + 1))
                   let startIdx := g.events.size
-                  if !queue.isEmpty then stack := stack.push (.seqRest queue)
+                  if pc < queue.size then stack := stack.push (.seqRest queue pc)
                   stack := stack.push (.bindClose v startIdx id body none)
                   ctx := { ctx with oneShotEffectId := id }
-                  queue := #[]
+                  queue := #[]; pc := 0
                   g := (g.change (.pending (.mayPutArtifactFromHand chooser ctx.sourceId))).logMsg
                     s!"{(g.player chooser).name} may put an artifact card from their hand onto the battlefield"
               | .moveZone (.inZones (.handOf .you) (.hasType .land)) (.battlefield .controller) .put { tapped := true, .. },
@@ -5460,8 +5945,8 @@ partial def resumeInterpreter (g : Game) (st : InterpState) : Game :=
                     else
                       g := g.logMsg "No discarded card is in the graveyard"
                 else
-                  if !queue.isEmpty then stack := stack.push (.seqRest queue)
-                  queue := #[]
+                  if pc < queue.size then stack := stack.push (.seqRest queue pc)
+                  queue := #[]; pc := 0
                   stack := stack.push (.branchOnChoice onYes onNo)
                   g := (g.changes #[
                     .bindStepOutcome interpChoiceVar {},
@@ -5484,8 +5969,8 @@ partial def resumeInterpreter (g : Game) (st : InterpState) : Game :=
                     else
                       g := g.logMsg "No discarded card is in the graveyard"
                 else
-                  if !queue.isEmpty then stack := stack.push (.seqRest queue)
-                  queue := #[]
+                  if pc < queue.size then stack := stack.push (.seqRest queue pc)
+                  queue := #[]; pc := 0
                   stack := stack.push (.branchOnChoice onYes onNo)
                   g := (g.changes #[
                     .bindStepOutcome interpChoiceVar {},
@@ -5501,8 +5986,8 @@ partial def resumeInterpreter (g : Game) (st : InterpState) : Game :=
                     g := g.beginResolutionChoice chooser (.mayCreateTokens spec n env.toStored)
                       s!"{(g.player chooser).name} may create {tokPhrase}"
                 else
-                  if !queue.isEmpty then stack := stack.push (.seqRest queue)
-                  queue := #[]
+                  if pc < queue.size then stack := stack.push (.seqRest queue pc)
+                  queue := #[]; pc := 0
                   stack := stack.push (.branchOnChoice onYes onNo)
                   g := (g.changes #[
                     .bindStepOutcome interpChoiceVar {},
@@ -5567,29 +6052,24 @@ partial def resumeInterpreter (g : Game) (st : InterpState) : Game :=
                       g.beginResolutionChoice ctx.controller (.mayPutHeroFromHandOrDraw eligible)
                         s!"{(g.player ctx.controller).name} may put a Hero creature card from their hand onto the battlefield"
                 | _, _ =>
-                  if !queue.isEmpty then stack := stack.push (.seqRest queue)
-                  queue := #[]
+                  if pc < queue.size then stack := stack.push (.seqRest queue pc)
+                  queue := #[]; pc := 0
                   stack := stack.push (.branchOnChoice onYes onNo)
                   g := (g.changes #[
                     .bindStepOutcome interpChoiceVar {},
                     .pending (.mayResolve chooser)]).logMsg
                     s!"{(g.player chooser).name} may choose whether to resolve the optional effect"
               | _, _ =>
-                if !queue.isEmpty then stack := stack.push (.seqRest queue)
-                queue := #[]
+                if pc < queue.size then stack := stack.push (.seqRest queue pc)
+                queue := #[]; pc := 0
                 stack := stack.push (.branchOnChoice onYes onNo)
                 g := (g.changes #[
                   .bindStepOutcome interpChoiceVar {},
                   .pending (.mayResolve chooser)]).logMsg
                   s!"{(g.player chooser).name} may choose whether to resolve the optional effect"
-          let (g', paused) := pauseIfNeeded g { ctx, queue, stack } pendingBefore randomBefore
-          if paused then return g'
-          g := g'
         | .unlessPays payerExpr cost ifUnpaid =>
           let env := interpEnv g ctx
           let gen := cost.mana.genericCount
-          let pendingBefore := g.pending
-          let randomBefore := g.afterRandom
           if ifUnpaid == Instruction.counter .triggerSubject then
             -- CR 702.21a: Ward trigger opens `Pending.payWard` against the targeting stack object.
             let abObj? := g.resolvingAbilityObject?
@@ -5630,8 +6110,8 @@ partial def resumeInterpreter (g : Game) (st : InterpState) : Game :=
           else if payerExpr == .activePlayer then
             if !g.isOnActiveTeam ctx.controller && g.stillInGame g.activePlayer then
               let ap := g.activePlayer
-              if !queue.isEmpty then stack := stack.push (.seqRest queue)
-              queue := #[]
+              if pc < queue.size then stack := stack.push (.seqRest queue pc)
+              queue := #[]; pc := 0
               stack := stack.push (.unlessPays ap ifUnpaid)
               ctx := { ctx with targets := #[.player ap], targetSlots := #[#[.player ap]] }
               g := (g.changes #[
@@ -5642,23 +6122,18 @@ partial def resumeInterpreter (g : Game) (st : InterpState) : Game :=
             match (EvalExpr.evalPlayer g env payerExpr)[0]? with
             | some payer =>
               if g.stillInGame payer then
-                if !queue.isEmpty then stack := stack.push (.seqRest queue)
-                queue := #[]
+                if pc < queue.size then stack := stack.push (.seqRest queue pc)
+                queue := #[]; pc := 0
                 stack := stack.push (.unlessPays payer ifUnpaid)
                 g := (g.changes #[
                   .bindStepOutcome interpChoiceVar {},
                   .pending (.payOrLetCounter payer gen none)]).logMsg
                   s!"{(g.player payer).name} may pay \{{gen}}"
             | none => pure ()
-          let (g', paused) := pauseIfNeeded g { ctx, queue, stack } pendingBefore randomBefore
-          if paused then return g'
-          g := g'
         | .chooseModes spec =>
-          let pendingBefore := g.pending
-          let randomBefore := g.afterRandom
           if spec.chooseAtResolution && spec.modes.size > 1 then
-            if !queue.isEmpty then stack := stack.push (.seqRest queue)
-            queue := #[]
+            if pc < queue.size then stack := stack.push (.seqRest queue pc)
+            queue := #[]; pc := 0
             stack := stack.push (.chooseBranch (spec.modes.map (·.body)) false)
             let phrases := String.intercalate " or " (spec.modes.toList.map (·.toNotation))
             g := (g.changes #[
@@ -5682,8 +6157,8 @@ partial def resumeInterpreter (g : Game) (st : InterpState) : Game :=
                   ctx := { ctx with targetSlots := modeSlots, targetSpec := { slots := combinedSlots } }
               if chosenModes.size == 1 then
                 if let some m := spec.modes[chosenModes[0]!]? then
-                  if !queue.isEmpty then stack := stack.push (.seqRest queue)
-                  queue := #[m.body]
+                  if pc < queue.size then stack := stack.push (.seqRest queue pc)
+                  queue := #[m.body]; pc := 0
               else
                 let modeInstrs : Array Instruction := Id.run do
                   let mut acc : Array Instruction := #[]
@@ -5694,8 +6169,8 @@ partial def resumeInterpreter (g : Game) (st : InterpState) : Game :=
                       slotOff := slotOff + m.targets.slots.size
                   return acc
                 if !modeInstrs.isEmpty then
-                  if !queue.isEmpty then stack := stack.push (.seqRest queue)
-                  queue := modeInstrs
+                  if pc < queue.size then stack := stack.push (.seqRest queue pc)
+                  queue := modeInstrs; pc := 0
           else if spec.unusedThisTurn && spec.modes.size == 3 then
             let isVision := Instruction.chooseModes spec == castingVisionModesBody
             if isVision then
@@ -5766,12 +6241,9 @@ partial def resumeInterpreter (g : Game) (st : InterpState) : Game :=
                   g := g.logMsg "The token was already destroyed and can't be sacrificed"
               | _ => pure ()
           else if let some m0 := spec.modes[0]? then
-            if !queue.isEmpty then
-              stack := stack.push (.seqRest queue)
-            queue := #[m0.body]
-          let (g', paused) := pauseIfNeeded g { ctx, queue, stack } pendingBefore randomBefore
-          if paused then return g'
-          g := g'
+            if pc < queue.size then
+              stack := stack.push (.seqRest queue pc)
+            queue := #[m0.body]; pc := 0
         | .queueReflexiveTrigger whenDone =>
           let eff := freezeReflexiveTargetEffect g (interpEnv g ctx) whenDone.effect
           let boundObj? :=
@@ -5781,32 +6253,20 @@ partial def resumeInterpreter (g : Game) (st : InterpState) : Game :=
             (causeIds := ctx.triggerSubjectIds) (causeId := causeId?)
             (lastKnownPower := ctx.lastKnownPower) (lastKnownToughness := ctx.lastKnownToughness)
         | .moveZone objs dest verb mods =>
-          let pendingBefore := g.pending
-          let randomBefore := g.afterRandom
           let (g1, conts) := execMoveZone g ctx objs dest verb mods
           g := g1
           if !conts.isEmpty then
-            if !queue.isEmpty then stack := stack.push (.seqRest queue)
-            queue := #[]
+            if pc < queue.size then stack := stack.push (.seqRest queue pc)
+            queue := #[]; pc := 0
             stack := stack ++ conts
-          let (g', paused) := pauseIfNeeded g { ctx, queue, stack } pendingBefore randomBefore
-          if paused then return g'
-          g := g'
         | .create op =>
-          let pendingBefore := g.pending
-          let randomBefore := g.afterRandom
           let (g1, conts) := execCreate g ctx op
           g := g1
           if !conts.isEmpty then
-            if !queue.isEmpty then stack := stack.push (.seqRest queue)
-            queue := #[]
+            if pc < queue.size then stack := stack.push (.seqRest queue pc)
+            queue := #[]; pc := 0
             stack := stack ++ conts
-          let (g', paused) := pauseIfNeeded g { ctx, queue, stack } pendingBefore randomBefore
-          if paused then return g'
-          g := g'
         | .permanent op =>
-          let pendingBefore := g.pending
-          let randomBefore := g.afterRandom
           match op with
           | .modifyCounters (.put kind countExpr) objs none =>
             let env := interpEnv g ctx
@@ -5821,111 +6281,61 @@ partial def resumeInterpreter (g : Game) (st : InterpState) : Game :=
               g := execPermanent g ctx op
           | _ =>
             g := execPermanent g ctx op
-          let (g', paused) := pauseIfNeeded g { ctx, queue, stack } pendingBefore randomBefore
-          if paused then return g'
-          g := g'
         | .damage op =>
           if g.sbaPaused then
-            if !queue.isEmpty then stack := stack.push (.seqRest queue)
+            if pc < queue.size then stack := stack.push (.seqRest queue pc)
             return g.chainTask (.interp { ctx, queue := #[.damage op], stack })
-          let pendingBefore := g.pending
-          let randomBefore := g.afterRandom
           let (g1, ov?) := execDamage g ctx op
           g := g1
           if let some ov := ov? then
-            if let some (.bindClose v sIdx eid body _) := stack.back? then
-              stack := stack.pop.push (.bindClose v sIdx eid body (some ov))
-            else if ov.excessDamage > 0 then
-              g := g.change (.bindStepOutcome interpExcessDamageVar { excessDamage := ov.excessDamage })
-          let (g', paused) := pauseIfNeeded g { ctx, queue, stack } pendingBefore randomBefore
-          if paused then return g'
-          g := g'
+            let (g2, st') := deliverStepOutcomeOverride g stack ov
+            g := g2; stack := st'
         | .life op =>
-          let pendingBefore := g.pending
-          let randomBefore := g.afterRandom
           g := execLife g ctx op
-          let (g', paused) := pauseIfNeeded g { ctx, queue, stack } pendingBefore randomBefore
-          if paused then return g'
-          g := g'
         | .player op =>
-          let pendingBefore := g.pending
-          let randomBefore := g.afterRandom
-          let next? : Option Instruction := queue[0]?
-          match op, next? with
-          | .scry whoExpr scryAmt, some (.player (.drawCards whoExpr' drawAmt)) =>
-            let env := interpEnv g ctx
-            let p? := (EvalExpr.evalPlayer g env whoExpr)[0]?
-            let drawN := (EvalExpr.evalValue g env drawAmt).toNat
-            if whoExpr == whoExpr' && p?.isSome && drawN > 0 then
-              queue := queue.extract 1 queue.size
-              let scryN := (EvalExpr.evalValue g env scryAmt).toNat
-              g := g.scryThenDraw p?.get! scryN drawN
-            else
-              let (g1, ov?, conts) := execPlayer g ctx op
-              g := g1
-              if let some ov := ov? then
-                if let some (.bindClose v sIdx eid body _) := stack.back? then
-                  stack := stack.pop.push (.bindClose v sIdx eid body (some ov))
-              if !conts.isEmpty then
-                let pushAboveBind := conts.any fun
-                  | .afterRevealUntilExileLoop .. | .afterRandomObject .. => true
-                  | _ => false
-                match stack.back? with
-                | some (bc@(.bindClose ..)) =>
-                  if pushAboveBind then
-                    if !queue.isEmpty then stack := stack.push (.seqRest queue)
-                    queue := #[]
-                    stack := stack ++ conts
-                  else stack := (stack.pop ++ conts).push bc
-                | _ =>
-                  if !queue.isEmpty then stack := stack.push (.seqRest queue)
-                  queue := #[]
-                  stack := stack ++ conts
-          | _, _ =>
+          let fusedScryDraw? : Option (PlayerId × Nat × Nat) :=
+            match op, queue[pc]? with
+            | .scry whoExpr scryAmt, some (.player (.drawCards whoExpr' drawAmt)) =>
+              let env := interpEnv g ctx
+              match (EvalExpr.evalPlayer g env whoExpr)[0]? with
+              | some p =>
+                let drawN := (EvalExpr.evalValue g env drawAmt).toNat
+                if whoExpr == whoExpr' && drawN > 0 then
+                  some (p, (EvalExpr.evalValue g env scryAmt).toNat, drawN)
+                else none
+              | none => none
+            | _, _ => none
+          match fusedScryDraw? with
+          | some (p, scryN, drawN) =>
+            pc := pc + 1
+            g := g.scryThenDraw p scryN drawN
+          | none =>
             let (g1, ov?, conts) := execPlayer g ctx op
             g := g1
             if let some ov := ov? then
-              if let some (.bindClose v sIdx eid body _) := stack.back? then
-                stack := stack.pop.push (.bindClose v sIdx eid body (some ov))
+              let (g2, st') := deliverStepOutcomeOverride g stack ov
+              g := g2; stack := st'
             if !conts.isEmpty then
               let pushAboveBind := conts.any fun
-                | .afterRevealUntilExileLoop .. | .afterRandomObject .. => true
+                | .afterRevealUntilExileLoop .. | .afterRandomObject .. | .afterDiscoverLoop .. => true
                 | _ => false
               match stack.back? with
               | some (bc@(.bindClose ..)) =>
                 if pushAboveBind then
-                  if !queue.isEmpty then stack := stack.push (.seqRest queue)
-                  queue := #[]
+                  if pc < queue.size then stack := stack.push (.seqRest queue pc)
+                  queue := #[]; pc := 0
                   stack := stack ++ conts
                 else stack := (stack.pop ++ conts).push bc
               | _ =>
-                if !queue.isEmpty then stack := stack.push (.seqRest queue)
-                queue := #[]
+                if pc < queue.size then stack := stack.push (.seqRest queue pc)
+                queue := #[]; pc := 0
                 stack := stack ++ conts
-          let (g', paused) := pauseIfNeeded g { ctx, queue, stack } pendingBefore randomBefore
-          if paused then return g'
-          g := g'
         | .turn op =>
-          let pendingBefore := g.pending
-          let randomBefore := g.afterRandom
           g := execTurn g ctx op
-          let (g', paused) := pauseIfNeeded g { ctx, queue, stack } pendingBefore randomBefore
-          if paused then return g'
-          g := g'
         | .stack op =>
-          let pendingBefore := g.pending
-          let randomBefore := g.afterRandom
           g := execStack g ctx op
-          let (g', paused) := pauseIfNeeded g { ctx, queue, stack } pendingBefore randomBefore
-          if paused then return g'
-          g := g'
         | .installEffect op =>
-          let pendingBefore := g.pending
-          let randomBefore := g.afterRandom
           g := execInstallEffect g ctx op
-          let (g', paused) := pauseIfNeeded g { ctx, queue, stack } pendingBefore randomBefore
-          if paused then return g'
-          g := g'
   return g
 
 /-- Run a single `Instruction` under `ctx` inside a fresh continuation frame (or
