@@ -1718,4 +1718,318 @@ section Phase6CollectPlayersLeaveRegression
 
 end Phase6CollectPlayersLeaveRegression
 
+/-!
+## Phase 6 — PR #742 review regressions
+
+1. `afterDiscoverCast` lifted above `bindClose` in both `.player` dispatch
+   (`pushAboveBind`) and `.afterDiscoverLoop` resume (`pushAbove`), so a `.bind`
+   body always sees the declined discovered card in hand and missed cards on the
+   library bottom (not still in exile).
+2. `Core.deliverStepOutcomeToInterp?` merges overrides via
+   `mergeStepOutcomeOverride` and walks past non-`bindClose` frames (e.g.
+   `.seqRest`) to the enclosing `.bindClose`, preserving tracked `excessDamage`
+   alongside a later color/subtype/parity/player choice in the same bound step.
+3. `shiftInstrTargetSlots` shifts all remaining target-bearing subfields on later
+   chosen modes (`TriggeredAbility.pattern`, `DelayedTriggerSpec.pattern`,
+   `MoveChoiceSpec.groupConstraint?`, `SearchLibrarySpec.groupConstraint?`,
+   `PlayerOp.addMana`, `MoveMods.enterKeywords`, `EnterMods.grantKeywordsUntilEot`,
+   `ContinuousModification.grant*`, `CustomTokenSpec`, `EmblemSpec`,
+   `ResolutionChoiceKind.keyword`) while keeping a granted/reflexive/delayed
+   ability's own target slots unshifted.
+-/
+section Phase6ReviewRegressions
+
+#guard
+  let p0 : PlayerId := ⟨0⟩
+  let p1 : PlayerId := ⟨1⟩
+  let gBase := emptyHand miniAfterDraw p0
+
+  -- 1. `.afterDiscoverCast` runs BEFORE `.bindClose` on both direct hit and `.afterDiscoverLoop` resume.
+  let highMvDef : CardDef := creature "P6Big" (ManaCost.ofGeneric 5) #["Beast"] 5 5
+  let lowHitDef : CardDef := creature "P6Small" (ManaCost.ofGeneric 2) #["Bear"] 2 2
+  let discoverBindBody : Instruction :=
+    .seq #[
+      .life (.gain .you (.playerMetric .handSize .you)),
+      .ifCond (.not (.exists (.inZones .exile .anyObject)))
+        (.life (.gain .you (.const 10)))
+        .noop
+    ]
+  -- 1a. Direct `.player (.discover ..)` hit path (`pushAboveBind`):
+  --     clear library, push hit then miss (so miss is on top, hit is second).
+  let clearLib (g : Game) (p : PlayerId) : Game :=
+    (g.player p).library.foldl (fun acc id => (acc.move id (.graveyard p) none (cause := some testCause)).1) g
+  let gDisc0 :=
+    insertObject (insertObject (clearLib gBase p0) lowHitDef p0 (.library p0)) highMvDef p0 (.library p0)
+  let lifeBeforeDirect := (gDisc0.player p0).life
+  let gDiscAsk :=
+    gDisc0.runInstruction { controller := p0 }
+      (.bind ⟨0⟩ (.player (.discover .you (.const 3))) discoverBindBody)
+  let exiledObjs (g : Game) : Array GameObject := g.objects.filter (·.zone == .exile)
+  let gDiscDone := mustApply gDiscAsk p0 .decline
+  let discoverDirectOk :=
+    (match gDiscAsk.pending with | .resolutionChoice q (.castDuringResolution ..) => q == p0 | _ => false) &&
+    gDiscDone.pending == .none &&
+    (gDiscDone.player p0).hand.size == 1 &&
+    (exiledObjs gDiscDone).isEmpty &&
+    (gDiscDone.player p0).library.size == 1 &&
+    (gDiscDone.player p0).life == lifeBeforeDirect + 11
+  -- 1b. Paused `.afterDiscoverLoop` resume path (`pushAbove`):
+  --     miss already in exile, hit on top of library, `.afterDiscoverLoop` sitting directly above `.bindClose`.
+  let gDiscLoop0 :=
+    insertObject (insertObject (clearLib gBase p0) highMvDef p0 .exile) lowHitDef p0 (.library p0)
+  let missExileId := (exiledObjs gDiscLoop0).back!.id
+  let lifeBeforeLoop := (gDiscLoop0.player p0).life
+  let gDiscLoopAsk :=
+    (gDiscLoop0.pushTask (.interp {
+      ctx := { controller := p0, oneShotEffectId := ⟨1⟩ }
+      queue := #[]
+      stack := #[
+        .bindClose ⟨0⟩ gDiscLoop0.events.size ⟨1⟩ discoverBindBody none,
+        .afterDiscoverLoop p0 3 #[missExileId] testCause none
+      ]
+    })).runUntilIdleOrPrompt 0
+  let gDiscLoopDone := mustApply gDiscLoopAsk p0 .decline
+  let discoverLoopResumeOk :=
+    (match gDiscLoopAsk.pending with | .resolutionChoice q (.castDuringResolution ..) => q == p0 | _ => false) &&
+    gDiscLoopDone.pending == .none &&
+    (gDiscLoopDone.player p0).hand.size == 1 &&
+    (exiledObjs gDiscLoopDone).isEmpty &&
+    (gDiscLoopDone.player p0).library.size == 1 &&
+    (gDiscLoopDone.player p0).life == lifeBeforeLoop + 11
+
+  -- 2. `Core.deliverStepOutcomeToInterp?` walks past `.seqRest` to enclosing `.bindClose` and merges overrides.
+  let blueWallDef : CardDef := creature "P6BlueWall" (ManaCost.ofColor .blue) #["Wall"] 0 4
+  let gOv0 := addPermanent (addPermanent gBase bear p1 p1) blueWallDef p0 p0
+  let targetBearId := (gOv0.permanentsOf p1).find? (·.name == bear.name) |>.get!.id
+  let srcWallId := (gOv0.permanentsOf p0).find? (·.name == blueWallDef.name) |>.get!.id
+  let lifeBeforeOv := (gOv0.player p0).life
+  let excessAndColorInstr : Instruction :=
+    .bind ⟨0⟩
+      (.seq #[
+        .seq #[
+          .damage (.deal .this (.objects (.target 0)) (.const 5) { trackExcess := true }),
+          .player (.choose .you .color)
+        ],
+        .life (.gain .you (.const 1))
+      ])
+      (.seq #[
+        .life (.gain .you (.stepMetric .excessDamage ⟨0⟩)),
+        .ifCond (.exists (.inZones .battlefield (.hasColor (.fromStep ⟨0⟩))))
+          (.life (.gain .you (.const 10)))
+          .noop
+      ])
+  let gOvAsk :=
+    gOv0.runInstruction
+      { controller := p0, sourceId := some srcWallId, targets := #[.permanent targetBearId],
+        targetSlots := #[#[.permanent targetBearId]] }
+      excessAndColorInstr
+  let topIsSeqRest :=
+    match gOvAsk.topInterp? with
+    | some st =>
+      (match st.stack.back? with | some (.seqRest ..) => true | _ => false) &&
+      st.stack.any fun | .bindClose _ _ _ _ (some ov) => ov.excessDamage == 3 | _ => false
+    | none => false
+  -- Choose blue (mode 1): must walk past `.seqRest`, merge `chosenColor? := some .blue` with `excessDamage := 3`,
+  -- run `+1` from `.seqRest`, then `+3` (excess) and `+10` (blue permanent matches chosen color) = `+14` life!
+  let gOvDone := mustApply gOvAsk p0 (.chooseMode 1)
+  -- Also verify `.parity`, `.subtype`, and `.player` merge with a pre-existing `excessDamage` override under `.seqRest`.
+  let gMergeDirect0 :=
+    gOv0.pushTask (.interp {
+      ctx := { controller := p0 }
+      queue := #[]
+      stack := #[
+        .bindClose ⟨0⟩ gOv0.events.size ⟨1⟩ .noop (some { excessDamage := 4 }),
+        .seqRest #[.noop] 0 false
+      ]
+    })
+  let mergedParityOk :=
+    match gMergeDirect0.deliverStepOutcomeToInterp? { chosenParity? := some true, succeeded := true } with
+    | some g1 =>
+      match g1.topInterp? with
+      | some st =>
+        st.stack.any fun
+          | .bindClose _ _ _ _ (some ov) => ov.excessDamage == 4 && ov.chosenParity? == some true && ov.succeeded
+          | _ => false
+      | none => false
+    | none => false
+  let deliverMergeOk :=
+    (match gOvAsk.pending with | .resolutionChoice q (.chooseOption (.color 0 none _)) => q == p0 | _ => false) &&
+    topIsSeqRest &&
+    gOvDone.pending == .none &&
+    (gOvDone.player p0).life == lifeBeforeOv + 14 &&
+    mergedParityOk
+
+  -- 3. `shiftInstrTargetSlots` completeness + own-target preservation (direct AST + end-to-end 2-mode spell).
+  let diePat0 : TriggerPattern := .zoneChange (.sameAs (.target 0)) .battlefield .graveyard none none
+  let diePat1 : TriggerPattern := .zoneChange (.sameAs (.target 1)) .battlefield .graveyard none none
+  let creTargetSlot : TargetSlot := { domain := .object .battlefield (.hasType .creature) }
+  let targetedPingAb : ActivatedAbility := {
+    cost := CostSpec.tapOnly
+    effect := {
+      targets := TargetSpec.single creTargetSlot
+      body := .damage (.deal .this (.targetSlot 0) (.const 1))
+    }
+    costReductions := #[{ amount := .const 1, condition? := some (.forAll (.target 0) (.hasType .creature)) }]
+  }
+  let untargetedGainAb : ActivatedAbility := {
+    cost := CostSpec.tapOnly
+    effect := { body := .life (.gain .you (.objectStat .power (.target 0))) }
+  }
+  let targetedTrigAb : TriggeredAbility := {
+    word := .when
+    pattern := diePat0
+    effect := {
+      targets := TargetSpec.single creTargetSlot
+      body := .damage (.deal .this (.targetSlot 0) (.const 2))
+    }
+  }
+  let untargetedTrigAb : TriggeredAbility := {
+    word := .when
+    pattern := diePat0
+    effect := { body := .life (.gain .you (.objectStat .power (.target 0))) }
+  }
+  let shiftAstOk :=
+    -- (a) `TriggeredAbility.pattern` + targeted vs untargeted body + reflexive `xBound?`:
+    (match shiftInstrTargetSlots 1 (.queueReflexiveTrigger {
+        word := .when, pattern := diePat0
+        effect := {
+          targets := { slots := #[{
+            domain := .object .battlefield (.hasType .creature)
+            count := .upToX
+            xBound? := some (.objectStat .power (.target 0))
+          }] }
+          body := .damage (.deal .this (.targetSlot 0) (.const 1))
+        }
+      }) with
+      | .queueReflexiveTrigger ab =>
+        ab.pattern == diePat1 &&
+        ab.effect.targets.slots[0]?.bind (·.xBound?) == some (.objectStat .power (.target 1)) &&
+        ab.effect.body == .damage (.deal .this (.targetSlot 0) (.const 1))
+      | _ => false) &&
+    -- (b) `DelayedTriggerSpec.pattern` + untargeted body shifted, targeted body preserved:
+    (match shiftInstrTargetSlots 1 (.installEffect (.createDelayedTrigger {
+        pattern := diePat0
+        effect := { body := .moveZone (.target 0) .exile .exile {} }
+      })) with
+      | .installEffect (.createDelayedTrigger dt) =>
+        dt.pattern == diePat1 && dt.effect.body == .moveZone (.target 1) .exile .exile {}
+      | _ => false) &&
+    -- (c) `MoveChoiceSpec.groupConstraint?` and `SearchLibrarySpec.groupConstraint?`:
+    (match shiftInstrTargetSlots 1 (.moveZone (.inZones .yourGraveyard .anyObject) (.battlefield (.player .you)) .put
+        { choice? := some { groupConstraint? := some (.totalManaValueAtMost (.objectStat .power (.target 0))) } }) with
+      | .moveZone _ _ _ mods =>
+        mods.choice?.bind (·.groupConstraint?) == some (.totalManaValueAtMost (.objectStat .power (.target 1)))
+      | _ => false) &&
+    (match shiftInstrTargetSlots 1 (.player (.searchLibrary {
+        groupConstraint? := some (.totalManaValueAtMost (.objectStat .power (.target 0)))
+      })) with
+      | .player (.searchLibrary sp) =>
+        sp.groupConstraint? == some (.totalManaValueAtMost (.objectStat .power (.target 1)))
+      | _ => false) &&
+    -- (d) `PlayerOp.addMana` `ManaProductionSpec`:
+    (match shiftInstrTargetSlots 1 (.player (.addMana .you {
+        spec := .sequence #[(.colored .green, .objectStat .power (.target 0))]
+      })) with
+      | .player (.addMana _ ms) =>
+        ms.spec == .sequence #[(.colored .green, .objectStat .power (.target 1))]
+      | _ => false) &&
+    -- (e) `MoveMods.enterKeywords` & `EnterMods.grantKeywordsUntilEot`:
+    (match shiftInstrTargetSlots 1 (.moveZone (.target 0) (.battlefield (.player .you)) .put
+        { enterKeywords := #[.ward (CostSpec.ofItems #[.payLife (.objectStat .power (.target 0))])] }) with
+      | .moveZone _ _ _ mods =>
+        mods.enterKeywords == #[.ward (CostSpec.ofItems #[.payLife (.objectStat .power (.target 1))])]
+      | _ => false) &&
+    (match shiftInstrTargetSlots 1 (.create (.tokens .you (.const 1) (.predefined .treasure)
+        { grantKeywordsUntilEot := #[.landwalk (.sameAs (.target 0))] })) with
+      | .create (.tokens _ _ _ em) =>
+        em.grantKeywordsUntilEot == #[.landwalk (.sameAs (.target 1))]
+      | _ => false) &&
+    -- (f) `ContinuousModification.grantActivated` / `grantTriggered` / `grantStatic` / `grantKeywords`,
+    --     preserving own `.target 0` on targeted granted abilities while shifting outer references:
+    (match shiftInstrTargetSlots 1 (.installEffect (.applyContinuous .untilEndOfTurn (.target 0)
+        (.all #[
+          .grantActivated #[targetedPingAb, untargetedGainAb],
+          .grantTriggered #[targetedTrigAb, untargetedTrigAb],
+          .grantStatic #[.continuous none { zones := .battlefield, pred := .sameAs (.target 0) }
+            (.modifyPT (.const 1) (.const 1))],
+          .grantKeywords #[.protection (.quality (.sameAs (.target 0)))]
+        ]))) with
+      | .installEffect (.applyContinuous _ (.target 1) (.all #[
+          .grantActivated #[a1, a2],
+          .grantTriggered #[t1, t2],
+          .grantStatic #[.continuous none sc _],
+          .grantKeywords #[.protection (.quality (.sameAs (.target 1)))]
+        ])) =>
+        a1 == targetedPingAb &&
+        a2.effect.body == .life (.gain .you (.objectStat .power (.target 1))) &&
+        t1.pattern == diePat1 && t1.effect.body == targetedTrigAb.effect.body &&
+        t2.pattern == diePat1 && t2.effect.body == .life (.gain .you (.objectStat .power (.target 1))) &&
+        sc.pred == .sameAs (.target 1)
+      | _ => false) &&
+    -- (g) `CustomTokenSpec` & `EmblemSpec`:
+    (match shiftInstrTargetSlots 1 (.create (.emblem .you {
+        triggeredAbilities := #[targetedTrigAb]
+        activatedAbilities := #[targetedPingAb, untargetedGainAb]
+      })) with
+      | .create (.emblem _ emb) =>
+        emb.triggeredAbilities[0]?.map (·.pattern) == some diePat1 &&
+        emb.triggeredAbilities[0]?.map (·.effect.body) == some targetedTrigAb.effect.body &&
+        emb.activatedAbilities[0]? == some targetedPingAb &&
+        emb.activatedAbilities[1]?.map (·.effect.body) ==
+          some (.life (.gain .you (.objectStat .power (.target 1))))
+      | _ => false)
+
+  -- End-to-end 2-mode spell resolution (`chosenModes := #[0, 1]`):
+  -- Mode 1 targets `creA` (1/1, slot 0); Mode 2 targets `creB` (4/4, shifted to slot 1).
+  let creADef : CardDef := creature "P6OneOne" ManaCost.empty #["Elf"] 1 1
+  let creBDef : CardDef := creature "P6FourFour" ManaCost.empty #["Beast"] 4 4
+  let gMod0 := addPermanent (addPermanent gBase creADef p0 p0) creBDef p0 p0
+  let creAId := (gMod0.permanentsOf p0).find? (·.name == creADef.name) |>.get!.id
+  let creBId := (gMod0.permanentsOf p0).find? (·.name == creBDef.name) |>.get!.id
+  let modalInstr : Instruction :=
+    .chooseModes {
+      minModes := .const 2, maxModes := .const 2
+      modes := #[
+        { targets := TargetSpec.single creTargetSlot
+          body := .permanent (.setTapped (.target 0) true) },
+        { targets := TargetSpec.single creTargetSlot
+          body := .seq #[
+            .player (.addMana .you { spec := .sequence #[(.colored .green, .objectStat .power (.target 0))] }),
+            .installEffect (.createDelayedTrigger {
+              pattern := diePat0
+              effect := Effect.gainLife 1
+            }),
+            .installEffect (.applyContinuous .untilEndOfTurn (.target 0) (.grantActivated #[targetedPingAb]))
+          ] }
+      ]
+    }
+  let gModRes :=
+    ((gMod0.change (.pushContinuationFrame { resolvingModes := some #[0, 1] })).runInstruction
+      { controller := p0, targets := #[.permanent creAId, .permanent creBId] }
+      modalInstr).change .popContinuationFrame
+  let greenPool := ((gModRes.player p0).manaPool.units.filter (·.mana == .colored .green)).size
+  let delayedPatShifted :=
+    gModRes.objects.any fun o =>
+      o.zone == .command && o.printed.triggeredAbilities.any (·.pattern == diePat1)
+  let creBGainedPing :=
+    (gModRes.activatedAbilitiesOf (gModRes.object! creBId)).any (·.effect.body == targetedPingAb.effect.body)
+  let creADidNotGainPing :=
+    !(gModRes.activatedAbilitiesOf (gModRes.object! creAId)).any (·.effect.body == targetedPingAb.effect.body)
+  let modalEndToEndOk :=
+    (gModRes.object! creAId).status.tapped &&
+    !(gModRes.object! creBId).status.tapped &&
+    greenPool == 4 &&
+    delayedPatShifted &&
+    creBGainedPing &&
+    creADidNotGainPing
+
+  mustHold "p6r_discoverDirect" discoverDirectOk &&
+  mustHold "p6r_discoverLoopResume" discoverLoopResumeOk &&
+  mustHold "p6r_deliverMerge" deliverMergeOk &&
+  mustHold "p6r_shiftAst" shiftAstOk &&
+  mustHold "p6r_modalEndToEnd" modalEndToEndOk &&
+  mustHold "p6r.replay" (replayOk #[gDiscAsk, gDiscDone, gDiscLoopAsk, gDiscLoopDone, gOvAsk, gOvDone, gModRes])
+
+end Phase6ReviewRegressions
+
 end Mtg.Engine.EventTests

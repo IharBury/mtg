@@ -14783,16 +14783,46 @@ def deliverModeChoice (g : Game) (idx : Nat) : Game :=
       some (.chooseBranch branches isLib (some idx) recUnused)
     | _ => none
 
-/-- Deliver an explicit `StepOutcome` override to the topmost `InterpCont.bindClose`
-of the topmost `TaskFrame.interp`, returning `some g'` when a `.bindClose` frame was updated. -/
-def deliverStepOutcomeToInterp? (g : Game) (ov : StepOutcome) : Option Game :=
-  match g.topInterp? with
-  | none => none
-  | some st =>
-    match st.stack.back? with
-    | some (.bindClose v sIdx eid body _) =>
-      some (g.updateTopInterp { st with stack := st.stack.pop.push (.bindClose v sIdx eid body (some ov)) })
-    | _ => none
+/-- Merge a new `StepOutcome` override into an existing `bindClose` override so
+distinct fields (e.g. tracked `excessDamage` and a later color/subtype/parity/player
+choice within the same bound step) preserve each other. -/
+def mergeStepOutcomeOverride (prev? : Option StepOutcome) (ov : StepOutcome) : StepOutcome :=
+  match prev? with
+  | none => ov
+  | some prev =>
+    { objects := if ov.objects.isEmpty then prev.objects else ov.objects
+      players := if ov.players.isEmpty then prev.players else ov.players
+      movedCount := if ov.movedCount == 0 then prev.movedCount else ov.movedCount
+      createdCount := if ov.createdCount == 0 then prev.createdCount else ov.createdCount
+      damageDealt := if ov.damageDealt == 0 then prev.damageDealt else ov.damageDealt
+      excessDamage := max prev.excessDamage ov.excessDamage
+      lifeChanged := if ov.lifeChanged == 0 then prev.lifeChanged else ov.lifeChanged
+      countersChanged := if ov.countersChanged == 0 then prev.countersChanged else ov.countersChanged
+      sumPower := if ov.sumPower == 0 then prev.sumPower else ov.sumPower
+      chosenNumber := if ov.chosenNumber == 0 then prev.chosenNumber else ov.chosenNumber
+      chosenSubtype? := ov.chosenSubtype? <|> prev.chosenSubtype?
+      chosenColor? := ov.chosenColor? <|> prev.chosenColor?
+      chosenParity? := ov.chosenParity? <|> prev.chosenParity?
+      chosenKeywords := if ov.chosenKeywords.isEmpty then prev.chosenKeywords else ov.chosenKeywords
+      succeeded := prev.succeeded || ov.succeeded }
+
+/-- Deliver an explicit `StepOutcome` override into the nearest enclosing
+`InterpCont.bindClose` frame across suspended `TaskFrame.interp` frames on
+`g.tasks`, merging with any existing override and returning `some g'` when a
+`.bindClose` frame was updated. -/
+def deliverStepOutcomeToInterp? (g : Game) (ov : StepOutcome) : Option Game := Id.run do
+  let mut ti := g.tasks.size
+  while ti > 0 do
+    ti := ti - 1
+    if let .interp st := g.tasks[ti]! then
+      let mut si := st.stack.size
+      while si > 0 do
+        si := si - 1
+        if let .bindClose v sIdx eid body prev? := st.stack[si]! then
+          let merged := mergeStepOutcomeOverride prev? ov
+          let st' := { st with stack := st.stack.set! si (.bindClose v sIdx eid body (some merged)) }
+          return some (g.change (.setTasks (g.tasks.set! ti (.interp st'))))
+  return none
 
 /-- Deliver a decline/empty answer to the topmost `TaskFrame.interp`, dropping the
 frame if `departingPlayer?` is its controller and no decline work, multi-player
