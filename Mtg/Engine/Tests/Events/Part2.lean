@@ -151,16 +151,26 @@ unified CR 614.12 / 616.1 ETB replacement pipeline. -/
     gZemoDec.nextObjectId == gZemo0.nextObjectId &&
     Game.replayEvents gZemoDec.events == gZemoDec
   -- Chandra `castExiledAsAbilityResolves`: targeted exiled spell reversed restores mana & `.mayCastExiledElseDamage`
+  let chandraChoice (boltExId : ObjectId) : ResolutionChoice :=
+    .castDuringResolution {
+      eligible := #[boltExId]
+      withoutPaying := false
+      acceptSingle := true
+      defaultTryCast := false
+      agentTryCast := true
+      filter := .fromExileNonland
+      prompt := "may cast a spell, or decline"
+    }
   let gChandra0 :=
     let g := insertObject miniAfterDraw lightningBolt me .exile
     let g := g.addMana me (.colored .red) 1
     let boltExId := (g.objects.filter (fun o => o.name == "Lightning Bolt" && o.zone == .exile))[0]!.id
-    g.change (.pending (.mayCastExiledElseDamage me boltExId 2 none))
+    g.change (.pending (.resolutionChoice me (chandraChoice boltExId)))
   let boltExId := (gChandra0.objects.filter (fun o => o.name == "Lightning Bolt" && o.zone == .exile))[0]!.id
   let gChandraProp := mustApply gChandra0 me (.cast boltExId)
   let gChandraRev := gChandraProp.reverseProposedSpell
   let chandraRevOk :=
-    gChandraRev.pending == .mayCastExiledElseDamage me boltExId 2 none &&
+    gChandraRev.pending == .resolutionChoice me (chandraChoice boltExId) &&
     (gChandraRev.player me).manaPool.red == 1 &&
     (gChandraRev.object! boltExId).zone == .exile &&
     gChandraRev.followMoved boltExId == boltExId &&
@@ -289,7 +299,13 @@ unified CR 614.12 / 616.1 ETB replacement pipeline. -/
     let g := insertObject g targetCreatureSorcery me (.hand me)
     let boltH := ((g.player me).hand.filter (fun id => (g.object! id).name == "Lightning Bolt"))[0]!
     let remH := ((g.player me).hand.filter (fun id => (g.object! id).name == "Phase12 Impossible Removal"))[0]!
-    let g := g.change (.pending (.resolutionChoice me (.mayCastInstantSorceryFromHand #[boltH])))
+    let g := g.change (.pending (.resolutionChoice me (.castDuringResolution {
+      eligible := #[boltH]
+      withoutPaying := true
+      defaultTryCast := false
+      agentTryCast := true
+      filter := .fromHandInstantOrSorcery me
+    })))
     let gBlocked :=
       match g.answerResolutionChoice me (.objects #[boltH]) with
       | .ok g' => g'
@@ -984,7 +1000,7 @@ departed-source `lastKnownBefore?` LKI + Step 4 audits. -/
   let lookBearId := (gLook0.battlefield.filter (·.name == bear.name))[0]!.id
   let remLibId := (gLook0.player me).library.back!
   let drawLibId := (gLook0.player me).library[(gLook0.player me).library.size - 2]!
-  let gLookAsk := gLook0.change (.pending (.mayCastFromLooked me #[remLibId, drawLibId] 10))
+  let gLookAsk := gLook0.change (.pending (.resolutionChoice me (.castDuringResolution (.looked me #[remLibId, drawLibId] 10))))
   -- Propose targeted `remLibId`: pauses at `Pending.chooseTargets` BEFORE bottoming `drawLibId`!
   let gLookPaused := mustApply gLookAsk me (.cast remLibId)
   let lookDeferredDuringTargets :=
@@ -1007,7 +1023,7 @@ departed-source `lastKnownBefore?` LKI + Step 4 audits. -/
     (gLookCast.player me).library[0]? == some (gLookCast.followMoved drawLibId) &&
     Game.replayEvents gLookCast.events == gLookCast
   -- Branch 2: reversing the paused proposal returns `remLibId` to `.library` and restores the
-  -- CR 734.1 checkpoint taken while `Pending.mayCastFromLooked` was still open (Phase 24 item
+  -- CR 734.1 checkpoint taken while `castDuringResolution (.looked ..)` was still open (Phase 24 item
   -- 2): nothing is bottomed and the choice is offered again.
   let gLookRev :=
     let g1 := gLookPaused.reverseProposedSpell
@@ -1017,7 +1033,7 @@ departed-source `lastKnownBefore?` LKI + Step 4 audits. -/
   let lookRevRestored :=
     gLookRev.stack.isEmpty &&
     gLookRev.postCastCleanup.isNone &&
-    gLookRev.pending == .mayCastFromLooked me #[remLibId, drawLibId] 10 &&
+    gLookRev.pending == .resolutionChoice me (.castDuringResolution (.looked me #[remLibId, drawLibId] 10)) &&
     (gLookRev.player me).library.back? == some remLibId &&
     lookPostCastBottomOk &&
     lookDeferredDuringTargets &&
@@ -1053,12 +1069,12 @@ departed-source `lastKnownBefore?` LKI + Step 4 audits. -/
     gSeqRev.topInterp?.isNone &&
     (gSeqRev.player me).life == 21 &&
     Game.replayEvents gSeqRev.events == gSeqRev
-  -- (c) Doom Reigns `.mayCastUpToFromExile`: reversing a paused first exiled cast restores the choice for the second!
+  -- (c) Doom Reigns `castDuringResolution (.exileCasts ..)`: reversing a paused first exiled cast restores the choice for the second!
   let gQueueRev :=
     let g := insertObject (insertObject miniAfterDraw modalKickerDef me .exile) freeDrawDef me .exile
     let exSac := (g.objects.filter (fun o => o.name == "Phase13 Modal Kicker" && o.zone == .exile))[0]!.id
     let exDraw := (g.objects.filter (fun o => o.name == "Phase13 Free Draw" && o.zone == .exile))[0]!.id
-    let g := g.beginResolutionChoice me (.mayCastUpToFromExile #[exSac, exDraw] 2) "cast exiled"
+    let g := g.beginResolutionChoice me (.castDuringResolution (.exileCasts #[exSac, exDraw] 2)) "cast exiled"
     let gPaused := mustApply g me (.choosePermanents #[exSac])
     let gMode := mustApply gPaused me (.chooseMode 0)
     let gKick := mustApply gMode me (.announceKicker true)
@@ -1480,7 +1496,7 @@ departed-source `lastKnownBefore?` LKI + Step 4 audits. -/
 
   let gSearch0 :=
     let g := insertObject (insertObject miniAfterDraw bear me (.hand me)) bear me (.library me)
-    g.beginLibrarySearch me (·.isCreature) "creature card" .battlefieldFromHandOrLibrary (alsoHand := true)
+    g.beginLibrarySearch me (·.isCreature) "creature card" (.battlefield false) (alsoHand := true)
   let preSearchDecIdx := gSearch0.events.size
   let gSearchDeclined :=
     let g1 := mustApply (mustApply gSearch0 me .accept) me .decline
@@ -1901,7 +1917,7 @@ departed-source `lastKnownBefore?` LKI + Step 4 audits. -/
     let g := insertObject (insertObject g sacSpellDef me .exile) freeDrawDef me .exile
     let exSac := (g.objects.filter (fun o => o.name == "Phase13 Altar Bolt" && o.zone == .exile))[0]!.id
     let exDraw := (g.objects.filter (fun o => o.name == "Phase13 Free Draw" && o.zone == .exile))[0]!.id
-    let g := (mkSeqFrame g 4).change (.pending (.resolutionChoice me (.mayCastUpToFromExile #[exSac, exDraw] 2)))
+    let g := (mkSeqFrame g 4).change (.pending (.resolutionChoice me (.castDuringResolution (.exileCasts #[exSac, exDraw] 2))))
     let g := mustApply g me (.choosePermanents #[exSac])
     let g := mustApply g me .pay
     let gPaused := mustApply g me (.sacrifice sacBearId)
@@ -2210,7 +2226,7 @@ follow-ups (Path of Ancestry scry, `pendingMayCastFromExile`, and
     let g := insertObject (insertObject g sacSpellDef me .exile) freeDrawDef me .exile
     let exSac := (g.objects.filter (fun o => o.name == "Phase13 Altar Bolt" && o.zone == .exile))[0]!.id
     let exDraw := (g.objects.filter (fun o => o.name == "Phase13 Free Draw" && o.zone == .exile))[0]!.id
-    let g := (g.change (.pushContinuationFrame {})).change (.pending (.resolutionChoice me (.mayCastUpToFromExile #[exSac, exDraw] 2)))
+    let g := (g.change (.pushContinuationFrame {})).change (.pending (.resolutionChoice me (.castDuringResolution (.exileCasts #[exSac, exDraw] 2))))
     let g := mustApply g me (.choosePermanents #[exSac])
     let g := mustApply g me .pay
     let g := mustApply g me (.sacrifice sacBearId)
@@ -2226,7 +2242,7 @@ follow-ups (Path of Ancestry scry, `pendingMayCastFromExile`, and
     let g := insertObject (insertObject g sacSpellDef me .exile) freeDrawDef me .exile
     let cpSac := (g.objects.filter (fun o => o.name == "Phase13 Altar Bolt" && o.zone == .exile))[0]!.id
     let cpDraw := (g.objects.filter (fun o => o.name == "Phase13 Free Draw" && o.zone == .exile))[0]!.id
-    let g := (g.change (.pushContinuationFrame {})).change (.pending (.resolutionChoice me (.castCopiesFree #[cpSac, cpDraw] 4 2)))
+    let g := (g.change (.pushContinuationFrame {})).change (.pending (.resolutionChoice me (.castDuringResolution (.freeCopies #[cpSac, cpDraw] 4 2))))
     let g := mustApply g me (.cast cpSac)
     let g := mustApply g me .pay
     let g := mustApply g me (.sacrifice sacBearId)
@@ -2234,14 +2250,14 @@ follow-ups (Path of Ancestry scry, `pendingMayCastFromExile`, and
     let gDone := mustApply gNext me (.cast cpDraw)
     (gNext, gDone)
   let exileAndCopyOffersAfterCostRepOk :=
-    (match gMayExNext.pending with | .resolutionChoice p (.mayCastUpToFromExile ids left) => p == me && ids.size == 1 && left == 1 | _ => false) &&
+    (match gMayExNext.pending with | .resolutionChoice p (.castDuringResolution { eligible := ids, cleanup := .multiExile left, .. }) => p == me && ids.size == 1 && left == 1 | _ => false) &&
     gMayExDone.pending == Pending.none &&
     gMayExDone.pendingMayCastFromExile.isNone &&
     gMayExDone.continuations.isEmpty &&
     gMayExDone.stack.size == 3 &&
     Game.replayEvents gMayExNext.events == gMayExNext &&
     Game.replayEvents gMayExDone.events == gMayExDone &&
-    (match gCopyNext.pending with | .resolutionChoice p (.castCopiesFree ids _ left) => p == me && ids.size == 1 && left == 1 | _ => false) &&
+    (match gCopyNext.pending with | .resolutionChoice p (.castDuringResolution { eligible := ids, cleanup := .multiFreeCopies _ left, .. }) => p == me && ids.size == 1 && left == 1 | _ => false) &&
     gCopyDone.pending == Pending.none &&
     gCopyDone.pendingFreeCopies.isNone &&
     gCopyDone.continuations.isEmpty &&
@@ -2467,7 +2483,15 @@ follow-ups (Path of Ancestry scry, `pendingMayCastFromExile`, and
     let exId := (g.objects.filter (fun o => o.name == "Phase14 X Burn" && o.zone == .exile))[0]!.id
     let g := g.addMana opp (.colored .red) 3
     let g := ((g.change (.priority opp)).change (.pushContinuationFrame {})).change
-      (.pending (.mayCastExiledElseDamage opp exId 2 none))
+      (.pending (.resolutionChoice opp (.castDuringResolution {
+        eligible := #[exId]
+        withoutPaying := false
+        acceptSingle := true
+        defaultTryCast := false
+        agentTryCast := true
+        filter := .fromExileNonland
+        prompt := "may cast a spell, or decline"
+      })))
     let g := mustApply g opp (.cast exId)
     let g := mustApply g opp (.chooseX 2)
     mustApply g opp .pay
@@ -2960,7 +2984,7 @@ follow-ups (Path of Ancestry scry, `pendingMayCastFromExile`, and
     let pickFinV : ReplacementId := { kind := .finalityCounterExile, object := some vicId }
     let gDone := mustApply gP2 me (.chooseReplacement pickFinV)
     let ok :=
-      (match gP1.pending with | .resolutionChoice p (.mayPayPickThen .sacrificeAnotherCreature ..) => p == me | _ => false) &&
+      (match gP1.pending with | .resolutionChoice p (.chooseObjects { action := .payPickThen pick .., .. }) => p == me && pick == .sacrificeAnotherCreature | _ => false) &&
       (gP1.player me).hand.size == handPre &&
       (match gP2.pending with | .chooseReplacement p cs => p == me && cs.contains pickFinV | _ => false) &&
       (gP2.player me).hand.size == handPre &&
@@ -3011,7 +3035,7 @@ follow-ups (Path of Ancestry scry, `pendingMayCastFromExile`, and
     [gStandaloneMana, gNonActivePrompt, gNonActiveRetained].all (fun g =>
       Game.replayEvents g.events == g && allRulesEventsClassified g)
 
-  -- 3. CR 601.2b/f/h teamwork tap ordering & paid `.mayCastCards` / `.mayCastFromGraveyard` CR 601.2g mana unlock.
+  -- 3. CR 601.2b/f/h teamwork tap ordering & paid `castDuringResolution` CR 601.2g mana unlock.
   let whiteDorkDef : CardDef := {
     name := "Phase15 White Dork"
     manaCost := ManaCost.empty
@@ -3055,21 +3079,28 @@ follow-ups (Path of Ancestry scry, `pendingMayCastFromExile`, and
       | .ok _ => false
     let gRev := mustApply g4 me .pay
     let gTwPaid := mustApply (g4.addMana me (.colored .white) 1) me .pay
-    -- Paid `.mayCastCards` (`withoutPaying := false`) unlocks `tapForMana` during CR 601.2g:
+    -- Paid `castDuringResolution` (`withoutPaying := false`) unlocks `tapForMana` during CR 601.2g:
     let gMc0 := addPermanent (insertObject miniAfterDraw wDrawDef me .exile) plains me me
     let pId1 := (gMc0.battlefield.filter (·.name == "Plains"))[0]!.id
     let exCardId := (gMc0.objects.filter (fun o => o.name == "Phase15 Paid Draw" && o.zone == .exile))[0]!.id
     let gMc1 := (gMc0.change (.pushContinuationFrame {})).change
-      (.pending (.resolutionChoice me (.mayCastCards #[exCardId] false false)))
+      (.pending (.resolutionChoice me (.castDuringResolution { eligible := #[exCardId], withoutPaying := false })))
     let gMc2 := mustApply gMc1 me (.cast exCardId)
     let gMc3 := mustApply gMc2 me (.tapForMana pId1 (.colored .white))
     let gMc4 := mustApply gMc3 me .pay
-    -- Paid `.mayCastFromGraveyard` unlocks `tapForMana` during CR 601.2g:
+    -- Paid graveyard `castDuringResolution` unlocks `tapForMana` during CR 601.2g:
     let gGy0 := addPermanent (insertObject miniAfterDraw wDrawDef me (.graveyard me)) plains me me
     let pId2 := (gGy0.battlefield.filter (·.name == "Plains"))[0]!.id
     let gyCardId := ((gGy0.player me).graveyard.filter (fun id => (gGy0.object! id).name == "Phase15 Paid Draw"))[0]!
     let gGy1 := (gGy0.change (.pushContinuationFrame {})).change
-      (.pending (.resolutionChoice me (.mayCastFromGraveyard #[gyCardId])))
+      (.pending (.resolutionChoice me (.castDuringResolution {
+        eligible := #[gyCardId]
+        withoutPaying := false
+        exileInstantSorceryInstead := true
+        defaultTryCast := false
+        agentTryCast := true
+        filter := .fromGraveyardArtifactInstantOrSorcery
+      })))
     let gGy2 := mustApply gGy1 me (.cast gyCardId)
     let gGy3 := mustApply gGy2 me (.tapForMana pId2 (.colored .white))
     let gGy4 := mustApply gGy3 me .pay

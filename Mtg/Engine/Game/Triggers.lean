@@ -111,7 +111,8 @@ def beginTriggerModeChoice (g : Game) (p : PlayerId) (obj : GameObject) (count :
     g.logMsg s!"{objName} {detail} and is removed from the stack (CR 603.3c / 700.2b)"
   else
     let what := if count == 2 then "two modes" else "a mode"
-    g.beginResolutionChoice p (.triggerModes obj.id count #[])
+    g.beginResolutionChoice p
+      (.chooseOption (.mode (.stackTrigger obj.id count #[] false false) #[] s!"choose {what}"))
       s!"{(g.player p).name} chooses {what} for {g.name obj} (CR 603.3c)"
 
 /-- Put a triggered ability of `source` onto the stack (CR 603.3). A modal
@@ -191,7 +192,9 @@ def putTriggeredAbilityOnStack (g : Game) (controller : PlayerId) (source : Game
             .stackEntry obj.id (.targetsAnnounced true)]
           g.logMsg s!"{(g.player controller).name} chooses 0 modes for {g.name obj} (CR 603.3c)"
         else
-          g.beginResolutionChoice controller (.hawkeyeModes maxModes #[] (some obj.id))
+          g.beginResolutionChoice controller
+            (.chooseOption (.mode (.stackTrigger obj.id maxModes #[] true true) #[]
+              s!"choose up to {maxModes} modes: 0 Net, 1 Explosive, 2 Boomerang (mode <n>), or decline to stop"))
             s!"{(g.player controller).name} chooses up to {maxModes} Trick Arrows modes (CR 603.3c)"
       else if ms.maxModes == .chosenX then
         let x := (source.chosenX.orElse (fun _ => g.chosenXOf? source.id)).getD 0
@@ -206,7 +209,9 @@ def putTriggeredAbilityOnStack (g : Game) (controller : PlayerId) (source : Game
             .stackEntry obj.id (.targetsAnnounced true)]
           g.logMsg s!"{(g.player controller).name} chooses 0 modes for {g.name obj} (CR 603.3c)"
         else
-          g.beginResolutionChoice controller (.upToTriggerModes obj.id maxModes #[])
+          g.beginResolutionChoice controller
+            (.chooseOption (.mode (.stackTrigger obj.id maxModes #[] true false) #[]
+              s!"choose up to {maxModes} mode(s), or decline to finish"))
             s!"{(g.player controller).name} chooses up to {maxModes} mode(s) for {g.name obj} (CR 603.3c)"
       else if ms.unusedThisTurn || ms.unusedEver then
         let lifetime := ms.unusedEver
@@ -241,10 +246,14 @@ def putTriggeredAbilityOnStack (g : Game) (controller : PlayerId) (source : Game
               "Choose one that hasn't been chosen this turn (CR 603.3c)"
             else
               s!"{(g.player controller).name} chooses an Alliance mode that hasn't been chosen this turn (CR 603.3c)"
-          g.beginResolutionChoice controller (.stackTriggerUnusedMode obj.id srcIdOpt available lifetime)
+          g.beginResolutionChoice controller
+            (.chooseOption (.mode (.stackTriggerUnused obj.id srcIdOpt lifetime) available
+              s!"choose an unused mode {available}"))
             prompt
       else if ab.effect.body == stepHydeChooseBody then
-        g.beginResolutionChoice controller (.stackHydeMode obj.id)
+        g.beginResolutionChoice controller
+          (.chooseOption (.mode (.stackHyde obj.id) #[0, 1]
+            "choose one: 0 +1/+1 counter, 1 remove a counter and draw"))
           s!"{(g.player controller).name} chooses a mode for {g.name obj} — 0 put a +1/+1 counter, 1 remove a counter and draw (CR 603.3c)"
       else
         let n := (ms.minModes.evalConst?.getD 1).toNat

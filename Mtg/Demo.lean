@@ -1295,14 +1295,24 @@ def applyChoose (g : Game) (p : PlayerId) (tokens : List String) : Except String
 /-- Have the entering Villain connive (Baron Strucker; MSH 422). -/
 def applyConniveChoice (g : Game) (p : PlayerId) (tokens : List String) : Except String Game := do
   match commandTokens tokens with
-  | [] => g.apply p .accept
+  | [] =>
+    match g.pending with
+    | .resolutionChoice _ (.chooseBool prompt ..) =>
+      if prompt.contains "connive" then g.apply p .accept
+      else throw "Not time to have a Villain connive"
+    | _ => throw "Not time to have a Villain connive"
   | _ => throw conniveUsage
 
 def attachUsage : String := "usage: attach <id>"
 
 /-- Attach the named Equipment you control to the creature waiting for one. -/
-def applyAttach (g : Game) (p : PlayerId) (tokens : List String) : Except String Game :=
-  applyObjectCommand g p tokens attachUsage (fun id => .choosePermanents #[id])
+def applyAttach (g : Game) (p : PlayerId) (tokens : List String) : Except String Game := do
+  if (commandTokens tokens).length != 1 then
+    throw attachUsage
+  match g.pending with
+  | .resolutionChoice _ (.chooseObjects { action := .attachEquipment .., .. }) =>
+    applyObjectCommand g p tokens attachUsage (fun id => .choosePermanents #[id])
+  | _ => throw "Not time to choose permanents"
 
 /-- Game-changing interactive commands. `help`/`state`/`visible`/`quit` are
 handled by the console loop. Actions are issued as `p`. -/
@@ -1773,8 +1783,8 @@ def applyInteractiveAction (g : Game) (p : PlayerId) (cmd : String) (args : List
   | "ignore" => applyIgnore g p args |>.map (·.game)
   | "pay" =>
     match g.pending with
-    | .payOrLetCounter _ _ _ =>
-      g.apply p .payGeneric
+    | .resolutionChoice _ (.chooseBool _ (some cost) ..) =>
+      if cost.mana.includesManaPayment then g.apply p .payGeneric else g.apply p .pay
     | .payWard _ _ cost _ =>
       let hasManaOption :=
         (cost.isManaOnly && cost.mana.includesManaPayment) ||
@@ -4363,7 +4373,7 @@ def hasUniqueManaPayment (g : Game) : Bool :=
 /-- `sacrifice <id>` when exactly one permanent can pay that cost. -/
 def uniqueSacrificeCommand (g : Game) : Option String :=
   match g.pending with
-  | .sacrificePermanent p sourceId =>
+  | .resolutionChoice p (.payProposalCost sourceId .sacrificeArtifactOrCreature) =>
     let choices := g.sacrificeCreatureOrArtifactChoices p sourceId
     match choices[0]? with
     | some o => if choices.size == 1 then some s!"sacrifice {o.id}" else none
@@ -4373,7 +4383,7 @@ def uniqueSacrificeCommand (g : Game) : Option String :=
 /-- `discard <id>` when exactly one card can pay a discard additional cost. -/
 def uniqueDiscardCommand (g : Game) : Option String :=
   match g.pending with
-  | .discardForAdditionalCost p =>
+  | .resolutionChoice p (.payProposalCost _ .discardCard) =>
     let hand := g.discardableHandIds p
     match hand[0]? with
     | some id => if hand.size == 1 then some s!"discard {id}" else none

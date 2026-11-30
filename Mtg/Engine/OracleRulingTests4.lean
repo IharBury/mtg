@@ -818,7 +818,7 @@ def bardTargetsRecruitSoldierOk : Bool :=
   let bolt := handCardNamed g ⟨0⟩ "Lightning Bolt"
   let g := g.beginRecruit ⟨0⟩
   let g :=
-    match g.discardForDraw ⟨0⟩ bolt.id with
+    match g.apply ⟨0⟩ (.discard bolt.id) with
     | .ok g => g
     | .error _ => g
   let soldier :=
@@ -970,7 +970,8 @@ def uneasyPartingsOwnerChoosesOk : Bool :=
   let g := g.applyEffect ⟨0⟩ (Effect.putOnTopOrBottom)
     #[Target.permanent bear.id]
   (match g.pending with
-   | .chooseLibraryPlacement p id => p == ⟨1⟩ && id == some bear.id
+   | .resolutionChoice p (.chooseOption (.mode (.interp true _ id _ _ _) _ _)) =>
+     p == ⟨1⟩ && id == some bear.id
    | _ => false) &&
     (ruling 284).comment.contains "creature's owner chooses"
 
@@ -1093,7 +1094,7 @@ def minasTirithTapDrawAtomicOk : Bool :=
   let g := g.applyTriggeredAbility ⟨0⟩ .onAttackTapHumansDraw
     (some (namedPermanent g "Minas Tirith Garrison").id)
   let g :=
-    match g.choosePermanents ⟨0⟩ #[human.id] with
+    match g.apply ⟨0⟩ (.choosePermanents #[human.id]) with
     | .ok g => g
     | .error _ => g
   (namedPermanent g "Lakeshore Apothecary").status.tapped &&

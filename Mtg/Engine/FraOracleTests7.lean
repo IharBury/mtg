@@ -73,7 +73,9 @@ def chandraCastsGiant : Game :=
   let g := mustApply g ⟨0⟩ (.cast giantId)
   let g := mustApply g ⟨0⟩ .pay
   g.stack.size == 1 && topOfStack g != "Hill Giant" && (g.object! giantId).zone == .exile &&
-    (match g.pending with | .mayCastExiledElseDamage ⟨0⟩ id 2 _ _ => id == giantId | _ => false)
+    (match g.pending with
+     | .resolutionChoice ⟨0⟩ (.castDuringResolution spec) => spec.eligible == #[giantId]
+     | _ => false)
 #guard (fraRuling 857).comment.contains "You pay the costs for the exiled card"
 #guard (fraRuling 859).comment.contains "Timing permissions based on the card's type are ignored"
 

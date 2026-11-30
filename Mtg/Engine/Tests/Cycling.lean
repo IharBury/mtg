@@ -88,7 +88,7 @@ def oliphauntCycleMissPending : Game :=
 def oliphauntCycleMiss : Game := applyIdle oliphauntCycleMissPending
 
 #guard match oliphauntCycleMissPending.pending with
-  | .resolutionChoice _ (.searchLibrary eligible ..) => eligible.isEmpty
+  | .resolutionChoice _ (.chooseObjects { candidates := eligible, action := .finishSearch .., .. }) => eligible.isEmpty
   | _ => false
 #guard oliphauntCycleMiss.log.any (fun s => mentions s "finds no Mountain card")
 #guard oliphauntCycleMiss.log.any (fun s => mentions s "shuffles their library")
@@ -480,7 +480,7 @@ def mentorMayPay : Game := passBoth mentorSmallEnters
 
 #guard
   match mentorMayPay.pending with
-  | .mayPayGeneric ⟨0⟩ 1 => true
+  | .resolutionChoice ⟨0⟩ (.chooseBool _ (some cs) ..) => cs.mana == ManaCost.ofGeneric 1
   | _ => false
 
 #guard

@@ -93,8 +93,7 @@ def spellPaidTeamwork (g : Game) : Bool :=
   | none =>
     let copyTargetId? : Option ObjectId :=
       match g.pending with
-      | .resolutionChoice _ (.newTargetsForCopies copies)
-      | .resolutionChoice _ (.newTargetsForCopySlot copies ..) => copies[0]?
+      | .resolutionChoice _ (.retargetStackObjects copies ..) => copies[0]?
       | _ => none
     match copyTargetId?.orElse (fun _ => g.resolvingSpell) with
     | some id => g.teamworkPaid id
@@ -114,8 +113,7 @@ def effectiveSlotDomain (g : Game) (caster : PlayerId) (slot : TargetSlot)
   | some (cond, altDomain) =>
     let copyTargetId? : Option ObjectId :=
       match g.pending with
-      | .resolutionChoice _ (.newTargetsForCopies copies)
-      | .resolutionChoice _ (.newTargetsForCopySlot copies ..) => copies[0]?
+      | .resolutionChoice _ (.retargetStackObjects copies ..) => copies[0]?
       | _ => none
     let effSource :=
       sourceId.orElse fun _ =>

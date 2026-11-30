@@ -125,7 +125,7 @@ def threeUnpaidCostCounters : Game :=
   let g := addToHand threeStarted lightningBolt ⟨1⟩
   let bolt := handCardNamed g ⟨1⟩ "Lightning Bolt"
   let (g, newId) := g.move bolt.id .stack (some ⟨1⟩)
-  let g := g.change (.pending (.payOrLetCounter ⟨0⟩ 3 (some newId)))
+  let g := g.change (.pending (.resolutionChoice ⟨0⟩ (.chooseBool "pay {3} or counter" (some (CostSpec.ofGeneric 3)) 1 .decline (.interp false true (some newId)))))
   g.playerLeavesGame ⟨0⟩
 
 #guard !threeUnpaidCostCounters.stack.any (fun e =>
@@ -167,12 +167,13 @@ def unlessPaysLeaveAsked : Game :=
 
 #guard
   match unlessPaysLeaveAsked.pending with
-  | .payOrLetCounter p 3 _ => p == ⟨0⟩ && unlessPaysLeaveAsked.topInterp?.isSome
+  | .resolutionChoice p (.chooseBool _ (some cs) _ _ (.interp _ true _) ..) =>
+    p == ⟨0⟩ && cs.mana == ManaCost.ofGeneric 3 && unlessPaysLeaveAsked.topInterp?.isSome
   | _ => false
 
 def unlessPaysLeftUnpaid : Game :=
   match unlessPaysLeaveAsked.pending with
-  | .payOrLetCounter p _ _ => mustApply unlessPaysLeaveAsked p .concede
+  | .resolutionChoice p (.chooseBool ..) => mustApply unlessPaysLeaveAsked p .concede
   | _ => unlessPaysLeaveAsked
 
 #guard (unlessPaysLeftUnpaid.player ⟨1⟩).life == 15
@@ -191,12 +192,12 @@ def mayLeaveAsked : Game :=
 
 #guard
   match mayLeaveAsked.pending with
-  | .mayResolve p => p == ⟨0⟩ && mayLeaveAsked.topInterp?.isSome
+  | .resolutionChoice p (.chooseBool ..) => p == ⟨0⟩ && mayLeaveAsked.topInterp?.isSome
   | _ => false
 
 def mayLeft : Game :=
   match mayLeaveAsked.pending with
-  | .mayResolve p => mustApply mayLeaveAsked p .concede
+  | .resolutionChoice p (.chooseBool ..) => mustApply mayLeaveAsked p .concede
   | _ => mayLeaveAsked
 
 #guard
@@ -214,7 +215,10 @@ def mayLeft : Game :=
   let gAsk :=
     ((g0.change (.pushContinuationFrame {})).changes #[
       .conniveSource (some ogreId),
-      .pending (.chooseDiscardCard ⟨1⟩ #[])])
+      .pending (.resolutionChoice ⟨1⟩ (.chooseObjects {
+        prompt := "discard a card", policy := .range 1 1 false,
+        action := .discardChain #[], acceptDiscardAlias := true
+      }))])
   let gLeft := mustApply gAsk ⟨1⟩ .concede
   gLeft.pending == .none &&
     gLeft.conniveSource.isNone &&

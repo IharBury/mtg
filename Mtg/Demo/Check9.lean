@@ -1672,7 +1672,7 @@ conservative `canExtraPlainSourcesChangeOutcome` DFS budget exhaustion for `anyC
   -- 2. `Demo.uniqueDiscardCommand` filters bounced creature tokens in hand (CR 108.2b / 111.8):
   let tokBearDef : CardDef := { grizzlyBears with name := "P54 Check9 TokBear", isToken := true }
   let gDiscOnlyTok :=
-    (insertObject gMain tokBearDef p0 (.hand p0)).change (.pending (.discardForAdditionalCost p0))
+    (insertObject gMain tokBearDef p0 (.hand p0)).change (.pending (.resolutionChoice p0 (.payProposalCost ⟨0⟩ .discardCard)))
   let gDiscTokPlusCard :=
     (insertObject gDiscOnlyTok grizzlyBears p0 (.hand p0))
   let realCardHandId := (gDiscTokPlusCard.player p0).hand.back!
@@ -3012,11 +3012,19 @@ empty-option default action safety, and `flashbackUntilEot` + `freeSelf` CR 118.
   -- 4. `ResolutionChoices` empty-option default/Agent actions decline & resolve cleanly:
   let staleId61 : ObjectId := ⟨99981⟩
   let emptyChoices61 : Array ResolutionChoice := #[
-    .palisadeCreatureType #[],
-    .blackGatePlayer staleId61 #[],
+    .chooseOption (.subtype #[] true "choose a creature type"),
+    .chooseOption (.player #[] (some staleId61) "choose a player"),
     .chooseEnteringAttackTarget #[] #[] none,
-    .extrapolatePick p0 #[staleId61],
-    .mayRevealToHand #[staleId61] #[staleId61] false
+    .chooseObjects {
+      candidates := #[staleId61], prompt := "choose a card",
+      policy := .range 0 1, defaultPick := .decline,
+      action := .extrapolatePick p0
+    },
+    .chooseObjects {
+      candidates := #[staleId61], prompt := "may reveal",
+      policy := .range 0 1, defaultPick := .decline,
+      action := .toHand
+    }
   ]
   let emptyAgentOk :=
     emptyChoices61.all fun ch =>
@@ -3127,7 +3135,10 @@ with replacement-choice pause via `Agent`. -/
           { mana := .colorless }, { mana := .colorless }])
   let xExId62 := (gXMax62.objects.filter (·.zone == .exile)).back!.id
   let gXProp62 :=
-    match (gXMax62.change (.pending (.mayCastExiledElseDamage p0 xExId62 2 none (some 3)))).castExiledAsAbilityResolves p0 xExId62 with
+    match (gXMax62.change (.pending (.resolutionChoice p0 (.castDuringResolution {
+      eligible := #[xExId62], withoutPaying := false, maxManaValue? := some 3,
+      filter := .fromExileNonland, acceptSingle := true
+    })))).apply p0 (.cast xExId62) with
     | .ok g => g
     | .error e => panic! s!"gXProp62 failed: {e}"
   let gXAgentStep :=
@@ -3140,7 +3151,10 @@ with replacement-choice pause via `Agent`. -/
         #[{ mana := .colorless }, { mana := .colorless }, { mana := .colorless }])
   let mExId62 := (gMorphMax62.objects.filter (·.zone == .exile)).back!.id
   let gMProp62 :=
-    match (gMorphMax62.change (.pending (.mayCastExiledElseDamage p0 mExId62 2 none (some 3)))).castExiledAsAbilityResolves p0 mExId62 with
+    match (gMorphMax62.change (.pending (.resolutionChoice p0 (.castDuringResolution {
+      eligible := #[mExId62], withoutPaying := false, maxManaValue? := some 3,
+      filter := .fromExileNonland, acceptSingle := true
+    })))).apply p0 (.cast mExId62) with
     | .ok g => g
     | .error e => panic! s!"gMProp62 failed: {e}"
   let gMAgentDone := Id.run do
@@ -3196,7 +3210,7 @@ with replacement-choice pause via `Agent`. -/
     for _ in [0:20] do
       if g.pending == .none then break
       match g.pending with
-      | .mayResolve q => g := mustApply g q .accept
+      | .resolutionChoice q (.chooseBool ..) => g := mustApply g q .accept
       | _ =>
         match Agent.choose g p0 with
         | some act => g := mustApply g p0 act

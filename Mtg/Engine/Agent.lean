@@ -469,18 +469,6 @@ def choose (g : Game) (actor : PlayerId) : Option Action :=
       | none => some (.chooseX 0)
     | .chooseTargets _ =>
       chooseSpellTarget g p
-    | .sacrificePermanent _ sourceId =>
-      match (g.sacrificeCreatureOrArtifactChoices p sourceId)[0]? with
-      | some sac => some (.sacrifice sac.id)
-      | none => some .decline
-    | .discardForAdditionalCost _ =>
-      match (g.discardableHandIds p).back? with
-      | some id => some (.discard id)
-      | none => some .decline
-    | .sacrificeCreature _ =>
-      match (g.sacrificeCreatureChoices p)[0]? with
-      | some sac => some (.sacrifice sac.id)
-      | none => some .pass
     | .declareMulligan _ =>
       some .keep
     | .putOnBottom _ n =>
@@ -489,19 +477,11 @@ def choose (g : Game) (actor : PlayerId) : Option Action :=
       some (.scry (g.scryLookedIds p n) #[])
     | .surveil _ n _ =>
       some (.surveil (g.scryLookedIds p n) #[])
-    | .mayDiscardDraw _ _ =>
-      discardBackOrDecline g p
     | .chooseAdditionalCost _ =>
       match g.proposedSpell with
       | some prop =>
         some (.chooseAdditionalCost (g.additionalCostChoosesGeneric p prop))
       | none => some .pass
-    | .chooseSacrificeCreature _ _ _ =>
-      match (g.creaturesControlledBy p)[0]? with
-      | some o => some (.sacrifice o.id)
-      | none => some .pass
-    | .chooseDiscardCard _ _ =>
-      discardBackOrDecline g p
     | .assignCombatDamage _ _ =>
       some (.assignCombatDamage #[])
     | .chooseLegend q name ids =>
@@ -509,31 +489,6 @@ def choose (g : Game) (actor : PlayerId) : Option Action :=
       some (.keepLegend (defaultLegendToKeep g (if liveIds.isEmpty then ids else liveIds)))
     | .chooseTriggerToStack q =>
       some (.stackTriggers (defaultTriggerSourceIds g q))
-    | .mayPayGeneric _ n =>
-      payGenericOrTapFirstSource g p n
-    | .chooseLibraryPlacement _ _ =>
-      some .chooseBottom
-    | .mayAttachEquipment _ hostId _ =>
-      match (g.permanentsOf p).find? (fun o =>
-        g.isEquipment o && o.attachedTo != some hostId &&
-          (g.findObject? hostId).any (g.canAttachEquipmentTo o)) with
-      | some eq => some (.choosePermanents #[eq.id])
-      | none => some .decline
-    | .mayResolve _ =>
-      match g.topInterp?.bind (fun st => st.stack.back?) with
-      | some (.branchOnChoice onYes _) =>
-        match onYes with
-        | .life (.lose ..) | .moveZone _ .graveyard .discard _ => some .decline
-        | _ => some .accept
-      | _ => some .accept
-    | .tapHumans _ =>
-      let humans :=
-        (g.permanentsOf p).filter (fun o =>
-          g.hasSubtype o .human && !o.status.tapped)
-      if humans.isEmpty then some .decline
-      else some (.choosePermanents (humans.map (·.id)))
-    | .payOrLetCounter _ n _ =>
-      payGenericOrTapFirstSource g p n
     | .payWard _ _ cost chosen =>
       let env : EvalEnv := { controller := p }
       let pickDiscard? (zone : DiscardCostTarget) : Option Action :=
@@ -577,8 +532,6 @@ def choose (g : Game) (actor : PlayerId) : Option Action :=
         (discardAct? <|> manaAct? <|> choices.findSome? pickSingle).orElse (fun _ => some .decline)
       | _ =>
         (pickSingle cost).orElse (fun _ => some .decline)
-    | .recruitDiscard _ =>
-      discardBackOrDecline g p
     | .chooseRepeatableCost _ _ =>
       some (.announceRepeatableCost 0)
     | .chooseKicker _ =>
@@ -661,116 +614,15 @@ def choose (g : Game) (actor : PlayerId) : Option Action :=
       some (.announceGift none)
     | .chooseTeamwork _ =>
       some (.announceTeamwork false)
-    | .chooseTeamworkCreatures _ need =>
-      let picked := g.pickTeamworkCreatures p need
-      let total := picked.foldl (fun acc id => acc + ((g.findObject? id).map g.power |>.getD 0)) 0
-      some (if total < (need : Int) then .decline else .choosePermanents picked)
-    | .maySacrificeAnotherBolg _ bolgId =>
-      match (g.permanentsOf p).find? (fun o => g.isCreature o && o.id != bolgId) with
-      | some o => some (.sacrifice o.id)
-      | none => some .decline
-    | .mayCastFromLooked _ ids maxMv =>
-      let origPerm : Option PlayPermission := some { player := p, withoutManaCost := true }
-      match ids.reverse.find? (fun id =>
-        (g.mayCastFromLookedError p ids maxMv id).isNone &&
-          (g.findObject? id).any (fun o =>
-            let rawFace := g.baseCard o
-            g.canPaySpellCostFromSources p o
-              (g.playManaCost { o with controller := some p } rawFace
-                (origPerm := origPerm) (flashback := some false) (useImplicitPermissions := false))
-              (fromHand := false) &&
-              g.canPayAnnouncedAdditionalFromSources p o
-                (origPerm := origPerm) (flashback := some false)
-                (useImplicitPermissions := false) (fromHand := false))) with
-      | some id => some (.cast id)
-      | none => some .decline
-    | .mayPutLandFromHand _ =>
-      match (g.player p).hand.findSome? (fun id =>
-        match g.findObject? id with
-        | some o => if isDiscardableCard o && g.isLand o then some id else none
-        | none => none) with
-      | some id => some (.cast id)
-      | none => some .decline
-    | .chooseTriggerOr _ =>
-      some (.chooseMode 0)
-    | .maySacArtifactOrDiscard _ _ =>
-      match (g.permanentsOf p).find? (fun o => g.isArtifact o) with
-      | some o => some (.sacrifice o.id)
-      | none => discardBackOrDecline g p
-    | .mayPutArtifactFromHand _ _ =>
-      match (g.handObjects p).find? (fun o => isDiscardableCard o && g.isArtifact o) with
-      | some o => some (.cast o.id)
-      | none => some .decline
-    | .mayHaveVillainConnive _ _ _ =>
-      some .accept
-    | .mayCastExiledElseDamage _ cardId .. =>
-      match g.apply actor (.cast cardId) with
-      | .error _ => some .decline
-      | .ok gCast =>
-        let affordable :=
-          (g.findObject? cardId).any (fun o =>
-            let rawFace := g.baseCard o
-            let kwFace := { rawFace with keywords := g.currentKeywords o }
-            let origPerm : Option PlayPermission :=
-              some ((g.paidResolutionOrigPerm? p o (face? := some rawFace)).getD
-                { player := p, ignoreTiming := true })
-            let frontLegal :=
-              match gCast.pending with
-              | .chooseKicker _ => (gCast.apply actor (.announceKicker false)).isOk
-              | _ => true
-            let frontOk :=
-              frontLegal &&
-                (!origPerm.any (·.payLifeEqualManaValue) || g.canPayLife p (g.objectManaValue o)) &&
-                g.canPaySpellCostFromSources p o
-                  (g.playManaCost { o with controller := some p } rawFace
-                    (origPerm := origPerm) (flashback := some false)
-                    (useImplicitPermissions := false)) &&
-                g.canPayAnnouncedAdditionalFromSources p o (origPerm := origPerm)
-                  (flashback := some false) (useImplicitPermissions := false)
-            let morphOk :=
-              kwFace.morph.isSome && kwFace.kicker.isNone &&
-                (match gCast.pending with
-                 | .chooseKicker _ => (gCast.apply actor (.announceKicker true)).isOk
-                 | _ => false) &&
-                (let morphObj :=
-                   { o with
-                     id := noSourceSentinelId
-                     controller := some p
-                     printed := morphSpellFace
-                     adventurerCard := none
-                     status := { o.status with faceDown := true } }
-                 let morphPerm :=
-                   origPerm.filter fun pm =>
-                     !pm.withoutManaCost && !pm.payLifeEqualManaValue && pm.prepareSource.isNone
-                 let morphCost :=
-                   g.playManaCost morphObj morphSpellFace
-                     (origPerm := morphPerm) (flashback := some false)
-                     (explicitAltCost := true) (useImplicitPermissions := false)
-                 g.canPaySpellCostFromSources p morphObj morphCost (fromHand := false))
-            let impendingOk :=
-              match kwFace.morph, kwFace.impending, kwFace.kicker with
-              | none, some (_, alt), none =>
-                let impFace := { rawFace with manaCost := alt }
-                match gCast.proposedSpell.bind (gCast.proposalAltCleanPerm? · impFace) with
-                | none => false
-                | some impPerm =>
-                  (match gCast.pending with
-                   | .chooseKicker _ => (gCast.apply actor (.announceKicker true)).isOk
-                   | _ => true) &&
-                  (let impCost :=
-                     g.playManaCost { o with controller := some p } impFace
-                       (origPerm := impPerm) (flashback := some false)
-                       (explicitAltCost := true) (useImplicitPermissions := false)
-                   g.canPaySpellCostFromSources p o impCost (fromHand := false) &&
-                     g.canPayAnnouncedAdditionalFromSources p o (origPerm := impPerm)
-                       (explicitAltCost := true) (flashback := some false)
-                       (useImplicitPermissions := false) (fromHand := false)
-                       (faceOverride? := some impFace))
-              | _, _, _ => false
-            frontOk || morphOk || impendingOk)
-        some (if affordable then .cast cardId else .decline)
     | .resolutionChoice _ choice =>
-      some (g.defaultChoiceAction p choice)
+      match choice with
+      | .chooseBool _ (some cost) _ .payManaForAgent .. =>
+        if cost.mana.includesManaPayment then
+          payManaOrTapFirstSource g p cost.mana
+        else
+          some (g.defaultChoiceAction p choice (forAgent := true))
+      | _ =>
+        some (g.defaultChoiceAction p choice (forAgent := true))
     | .chooseReplacement _ choices =>
       (g.defaultReplacementId p choices (payLifeIfSafe := true)).map Action.chooseReplacement
     | .chooseProliferate _ _ =>

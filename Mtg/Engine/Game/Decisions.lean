@@ -131,57 +131,52 @@ def announceTeamwork (g : Game) (p : PlayerId) (pay : Bool) : Except String Game
         (fun () => (g.baseCard prop.original).teamwork) with
     | none => throw "That spell has no teamwork"
     | some need =>
-      let g := g.change (.pending (.chooseTeamworkCreatures p need))
+      let g := g.change (.pending (.resolutionChoice p (.payProposalCost prop.spellId (.teamworkCreatures need))))
         |>.changeProposal (.teamworkAnnounced true)
       return g.logMsg
         s!"{(g.player p).name} chooses creatures to tap for teamwork {need}"
   | _ => throw "Not time to announce teamwork"
 
-def payTeamworkCreatures (g : Game) (p : PlayerId) (ids : Array ObjectId) :
+def payTeamworkCreatures (g : Game) (p : PlayerId) (need : Nat) (ids : Array ObjectId) :
     Except String Game := do
-  match g.pending with
-  | .chooseTeamworkCreatures caster need =>
-    if caster != p then
-      throw s!"Only {(g.player caster).name} may tap creatures for teamwork"
-    let some prop := g.proposedSpell | throw "No spell is waiting for teamwork"
-    if !g.proposalCostPromptStillPayable p g.pending then
-      return (← g.reverseProposedSpell? (resumeContinuation := true))
-    let mut total : Int := 0
-    let mut seen : Array ObjectId := #[]
-    for id in ids do
-      if seen.contains id then
-        throw "A creature cannot be tapped twice for the same teamwork cost"
-      seen := seen.push id
-      let some o := g.findObject? id | throw "no such object"
-      if !(o.isOnBattlefield && g.isCreature o && g.controlledBy o p) then
-        throw s!"{g.name o} is not a creature you control"
-      if o.status.tapped then
-        throw s!"{g.name o} is already tapped"
-      total := total + g.power o
-    if total < (need : Int) then
-      throw s!"Tapped creatures must have total power {need} or more"
-    let some spell := g.findObject? prop.spellId | throw "The spell left the stack"
-    let face := g.baseCard spell
-    let mut g := g.record (GameEvent.announced g.turnNumber spell.id (costs := #[.teamwork ids])
-      (cause := some (.costPayment .teamwork p (some spell.id))))
-    g := g.change (.pending .none)
-      |>.changeProposals #[.teamworkPaid true, .teamworkAnnounced true, .teamworkCreatures ids, .teamworkNeed (some need)]
-    g := g.logMsg s!"{(g.player p).name} announces teamwork"
-    -- “If this spell was cast using teamwork, choose both instead.”
-    let effModes := g.evalSpellModes p spell
-    let teamworkBoth := face.modalSpec?.any fun ms =>
-      match ms.altCountIf? with
-      | some (.castPred (.teamworkPaid .this), _, _) => true
-      | _ => false
-    if teamworkBoth &&
-        effModes.all (fun m => g.spellModeIsChoosable p m (some spell.id)) then
-      let chosen := g.chosenModesOf spell
-      for i in [0:effModes.size] do
-        if !chosen.contains i then
-          g := (if (g.chosenModesOf spell).isEmpty then g.setProposedMode i else g.addProposedExtraMode i)
-      g := g.logMsg s!"{(g.player p).name} chooses both modes (teamwork)"
-    return g.afterOptionalAdditionalCost p
-  | _ => throw "Not time to tap creatures for teamwork"
+  let some prop := g.proposedSpell | throw "No spell is waiting for teamwork"
+  if !g.proposalCostPromptStillPayable p g.pending then
+    return (← g.reverseProposedSpell? (resumeContinuation := true))
+  let mut total : Int := 0
+  let mut seen : Array ObjectId := #[]
+  for id in ids do
+    if seen.contains id then
+      throw "A creature cannot be tapped twice for the same teamwork cost"
+    seen := seen.push id
+    let some o := g.findObject? id | throw "no such object"
+    if !(o.isOnBattlefield && g.isCreature o && g.controlledBy o p) then
+      throw s!"{g.name o} is not a creature you control"
+    if o.status.tapped then
+      throw s!"{g.name o} is already tapped"
+    total := total + g.power o
+  if total < (need : Int) then
+    throw s!"Tapped creatures must have total power {need} or more"
+  let some spell := g.findObject? prop.spellId | throw "The spell left the stack"
+  let face := g.baseCard spell
+  let mut g := g.record (GameEvent.announced g.turnNumber spell.id (costs := #[.teamwork ids])
+    (cause := some (.costPayment .teamwork p (some spell.id))))
+  g := g.change (.pending .none)
+    |>.changeProposals #[.teamworkPaid true, .teamworkAnnounced true, .teamworkCreatures ids, .teamworkNeed (some need)]
+  g := g.logMsg s!"{(g.player p).name} announces teamwork"
+  -- “If this spell was cast using teamwork, choose both instead.”
+  let effModes := g.evalSpellModes p spell
+  let teamworkBoth := face.modalSpec?.any fun ms =>
+    match ms.altCountIf? with
+    | some (.castPred (.teamworkPaid .this), _, _) => true
+    | _ => false
+  if teamworkBoth &&
+      effModes.all (fun m => g.spellModeIsChoosable p m (some spell.id)) then
+    let chosen := g.chosenModesOf spell
+    for i in [0:effModes.size] do
+      if !chosen.contains i then
+        g := (if (g.chosenModesOf spell).isEmpty then g.setProposedMode i else g.addProposedExtraMode i)
+    g := g.logMsg s!"{(g.player p).name} chooses both modes (teamwork)"
+  return g.afterOptionalAdditionalCost p
 
 def uniqueObjectIds (ids : Array ObjectId) : Bool :=
   Id.run do
@@ -391,77 +386,9 @@ def discardPendingCard (g : Game) (p q : PlayerId) (id : ObjectId)
     else g
   return (g, card)
 
-/-- Discard `id` from hand (CR 701.9). -/
+/-- Discard `id` from hand for core `Pending.payWard` (CR 701.9 / 702.21). -/
 def discardForDraw (g : Game) (p : PlayerId) (id : ObjectId) : Except String Game := do
   match g.pending with
-  | .mayDiscardDraw q n =>
-    let (g, _) ← g.withFreshTaskScopeM fun g => do
-      let (g, _) ← g.discardPendingCard p q id
-      let g :=
-        if let .chooseReplacement .. := g.pending then
-          g.chainWork (.finishDiscardForDrawMay p n)
-        else
-          g.finishDiscardForDrawMay p n
-      return (g, ())
-    return g.finishAndGrantPriority
-  | .maySacArtifactOrDiscard q n =>
-    let (g, _) ← g.withFreshTaskScopeM fun g => do
-      let (g, _) ← g.discardPendingCard p q id
-      return (g.finishSacArtifactOrDiscardDraw p n, ())
-    return g.finishAndGrantPriority
-  | .chooseDiscardCard q remaining =>
-    let (g, _) ← g.withFreshTaskScopeM fun g => do
-      let (g, card) ← g.discardPendingCard p q id
-      let g :=
-        if let .chooseReplacement .. := g.pending then
-          g.chainWork (.finishChooseDiscardCard p card remaining)
-        else
-          g.finishChooseDiscardCard p card remaining
-      return (g, ())
-    return g.finishAndGrantPriority
-  | .recruitDiscard q =>
-    let (g, _) ← g.withFreshTaskScopeM fun g => do
-      let (g, card) ← g.discardPendingCard p q id
-      let isLand := g.isLand card
-      let g :=
-        if let .chooseReplacement .. := g.pending then
-          g.chainWork (.finishRecruitDiscard p isLand)
-        else
-          g.finishRecruitDiscard p isLand
-      return (g, ())
-    return g.finishAndGrantPriority
-  | .discardForAdditionalCost q =>
-    if q != p then
-      throw s!"Only {(g.player q).name} may discard"
-    let some prop := g.proposedSpell | throw "No spell is waiting for an additional cost"
-    if !g.proposalCostPromptStillPayable p g.pending then
-      return (← g.reverseProposedSpell? (resumeContinuation := true))
-    let isResCast := prop.resolutionCast
-    let (g, _) ← g.withFreshTaskScopeM fun g => do
-      let g ← g.withProposalActionM .costAction fun g => do
-        let (g, _) ← g.discardPendingCard p q id
-          (cause := some (.costPayment .discard p (some prop.spellId)))
-        return g.record (GameEvent.announced g.turnNumber prop.spellId (costs := #[.discard id])
-          (cause := some (.costPayment .discard p (some prop.spellId))))
-      return (g, ())
-    let paused := match g.pending with | .chooseReplacement .. => true | _ => false
-    if prop.kind == .turnFaceUp then
-      return g.completeTurnFaceUp prop.caster prop.spellId
-    let some spellObj := g.findObject? prop.spellId |
-      return (← g.reverseProposedSpell? (resumeContinuation := true))
-    if !paused && (!g.stillInGame prop.caster || spellObj.zone != .stack ||
-        prop.maxCastManaValue?.any (fun mx => g.objectManaValue spellObj > mx)) then
-      return (← g.reverseProposedSpell? (resumeContinuation := true))
-    let clearPending : Array EngineChange :=
-      if paused then #[] else #[.pending .none]
-    let g := g.changes (clearPending ++ #[EngineChange.consecutivePasses 0])
-    let g := g.becomeCast prop.caster spellObj (grantPriority := !isResCast)
-    if g.pending != .none || g.afterRandom != .none || g.over then
-      return g
-    else if isResCast then
-      return g.finishResolutionChoice
-    else
-      return g.resumeAfterBecomeCast
   | .payWard q spellId cost _ =>
     if p != q then
       throw s!"Only {(g.player q).name} may discard for ward"
@@ -484,36 +411,9 @@ def discardForDraw (g : Game) (p : PlayerId) (id : ObjectId) : Except String Gam
     return g.finishWardAndDrain
   | _ => throw "Not time to discard a card (CR 701.9)"
 
-/-- Pay a pending generic-mana “you may pay” or “unless pays” cost. -/
+/-- Pay a pending mana ward cost (CR 702.21). -/
 def payGeneric (g : Game) (p : PlayerId) : Except String Game := do
   match g.pending with
-  | .mayPayGeneric q n =>
-    if p != q then
-      throw s!"Only {(g.player q).name} may pay \{{n}}"
-    if !(g.player p).manaPool.canPay (ManaCost.ofGeneric n) then
-      throw s!"{(g.player p).name} cannot pay \{{n}}"
-    let (g, _) ← g.withFreshTaskScopeM fun g => do
-      let forObj :=
-        g.resolvingAbility <|> g.resolvingSpell <|> (g.currentResolvingContext?.bind Prod.fst)
-      let g ← g.payCost p (ManaCost.ofGeneric n) (forObject := forObj)
-      let g := g.logMsg s!"{(g.player p).name} pays \{{n}}"
-      return ((g.change (.pending .none)).draw p 1, ())
-    return g.finishAndGrantPriority
-  | .payOrLetCounter q n _ =>
-    if p != q then
-      throw s!"Only {(g.player q).name} may pay \{{n}}"
-    if !(g.player p).manaPool.canPay (ManaCost.ofGeneric n) then
-      throw s!"{(g.player p).name} cannot pay \{{n}}"
-    let (g, _) ← g.withFreshTaskScopeM fun g => do
-      let forObj :=
-        g.resolvingAbility <|> g.resolvingSpell <|> (g.currentResolvingContext?.bind Prod.fst)
-      let g ← g.payCost p (ManaCost.ofGeneric n) (forObject := forObj)
-      let g := g.logMsg s!"{(g.player p).name} pays \{{n}}"
-      let g := g.changes #[
-        .pending .none,
-        .bindStepOutcome interpChoiceVar { succeeded := true }]
-      return (g, ())
-    return g.finishAndGrantPriority
   | .payWard q _ cost _ =>
     if p != q then
       throw s!"Only {(g.player q).name} may pay ward"
@@ -536,310 +436,7 @@ def payGeneric (g : Game) (p : PlayerId) : Except String Game := do
     return g.finishWardAndDrain
   | _ => throw "Not time to pay generic mana"
 
-/-- Accept an optional interpreter choice (`Pending.mayResolve`) and resume. -/
-def acceptMay (g : Game) (p : PlayerId) : Except String Game := do
-  match g.pending with
-  | .mayResolve q =>
-    if p != q then
-      throw s!"Only {(g.player q).name} may accept"
-    let g := g.changes #[
-      .pending .none,
-      .bindStepOutcome interpChoiceVar { succeeded := true }]
-    return g.finishAndGrantPriority
-  | _ => throw "Nothing to accept now"
-
-/-- Apply alternative `idx` of a pending resolution-time `chooseModes` choice
-(`Pending.chooseTriggerOr`), resuming the suspended `InterpCont.chooseBranch`. -/
-def chooseTriggerOr (g : Game) (p : PlayerId) (idx : Nat) : Except String Game := do
-  match g.pending with
-  | .chooseTriggerOr q =>
-    if p != q then throw s!"Only {(g.player q).name} may choose"
-    let validIdx : Bool :=
-      match g.topInterp? with
-      | some st =>
-        match st.stack.back? with
-        | some (.chooseBranch branches _) => idx < branches.size
-        | _ => false
-      | none => false
-    if !validIdx then throw "No such choice"
-    let g := g.changes #[
-      .pending .none,
-      .bindStepOutcome interpChoiceVar { movedCount := idx, succeeded := true }]
-    let g := g.record (GameEvent.facedDilemma g.turnNumber p
-      (source? := g.resolvingAbility.orElse (fun _ => g.resolvingSpell)))
-    return g.finishAndGrantPriority
-  | _ => throw "Not time to choose"
-
-/-- Apply alternative `idx` of a pending `Pending.chooseLibraryPlacement` choice
-(either an interpreter `chooseBranch` or direct top=0 / bottom=1 placement). -/
-def chooseSpellOr (g : Game) (p : PlayerId) (idx : Nat) : Except String Game := do
-  match g.pending with
-  | .chooseTriggerOr _ => g.chooseTriggerOr p idx
-  | .chooseLibraryPlacement q id? =>
-    let branch? : Option (Array Instruction × Bool) :=
-      g.topInterp?.bind fun st =>
-        match st.stack.back? with
-        | some (.chooseBranch branches isLib) => some (branches, isLib)
-        | _ => none
-    match branch? with
-    | some (branches, isLib) =>
-      if p != q then
-        let what := if isLib then "top or bottom" else "an effect"
-        throw s!"Only {(g.player q).name} may choose {what}"
-      if idx >= branches.size then
-        throw "No such choice"
-      if isLib then
-        let some id := id? | throw "no such object"
-        let some o := g.findObject? id | throw "no such object"
-        if !o.isOnBattlefield then
-          throw s!"{g.name o} is no longer on the battlefield"
-      let g := g.changes #[
-        .pending .none,
-        .bindStepOutcome interpChoiceVar { movedCount := idx, succeeded := true }]
-      return g.finishAndGrantPriority
-    | none =>
-      if p != q then
-        throw s!"Only {(g.player q).name} may choose top or bottom"
-      if idx > 1 then throw "No such choice"
-      let some id := id? | throw "no such object"
-      let some o := g.findObject? id | throw "no such object"
-      if !o.isOnBattlefield then
-        throw s!"{g.name o} is no longer on the battlefield"
-      let (g, _) := g.withFreshTaskScope fun g =>
-        ((g.change (.pending .none)).putOnOwnerLibrary o (top := idx == 0), ())
-      return g.finishAndGrantPriority
-  | _ => throw "Not time to choose library placement"
-
-/-- Put the pending card on top or bottom of its owner's library. -/
-def chooseLibrarySide (g : Game) (p : PlayerId) (top : Bool) : Except String Game := do
-  let hasBranch : Bool :=
-    match g.topInterp? with
-    | some st =>
-      match st.stack.back? with
-      | some (.chooseBranch _ _) => true
-      | _ => false
-    | none => false
-  if hasBranch then
-    g.chooseSpellOr p (if top then 0 else 1)
-  else
-    match g.pending with
-    | .chooseLibraryPlacement q id? =>
-      if p != q then
-        throw s!"Only {(g.player q).name} may choose top or bottom"
-      let some id := id? | throw "no such object"
-      let some o := g.findObject? id | throw "no such object"
-      if !o.isOnBattlefield then
-        throw s!"{g.name o} is no longer on the battlefield"
-      let (g, _) := g.withFreshTaskScope fun g =>
-        ((g.change (.pending .none)).putOnOwnerLibrary o (top := top), ())
-      return g.finishAndGrantPriority
-    | _ => throw "Not time to choose library placement"
-
-/-- Attach Equipment, tap Humans, pay teamwork, or batch-discard, depending on pending. -/
-def choosePermanents (g : Game) (p : PlayerId) (ids : Array ObjectId) :
-    Except String Game := do
-  match g.pending with
-  | .mayAttachEquipment q hostId sourceId =>
-    if p != q then
-      throw s!"Only {(g.player q).name} may attach Equipment"
-    if ids.size != 1 then
-      throw "Choose one Equipment to attach"
-    let some eq := g.findObject? ids[0]! | throw "no such object"
-    if !(eq.isOnBattlefield && g.isEquipment eq && g.controlledBy eq p) then
-      throw s!"{g.name eq} is not an Equipment you control"
-    let some host := g.findObject? hostId | throw "The creature is no longer in play"
-    if !host.isOnBattlefield then
-      throw s!"{g.name host} is no longer on the battlefield"
-    if sourceId.isSome && !g.canBeTargetedBy p host sourceId then
-      throw "The target is no longer legal"
-    let (g, _) := g.withFreshTaskScope fun g =>
-      (if g.canAttachEquipmentTo eq host then
-        (g.change (.pending .none)).attachSourceTo eq host
-      else
-        g.change (.pending .none), ())
-    return g.finishAndGrantPriority
-  | .tapHumans q =>
-    if p != q then
-      throw s!"Only {(g.player q).name} may tap Humans"
-    if !uniqueObjectIds ids then
-      throw "Duplicate card"
-    let (g, _) ← g.withFreshTaskScopeM fun g => do
-      let (g, _) ← (g.change (.pending .none)).withBatchExcept none fun g => do
-        let mut g := g
-        let mut n : Nat := 0
-        for id in ids do
-          let some o := g.findObject? id | throw "no such object"
-          if !(o.isOnBattlefield && g.controlledBy o p && g.hasSubtype o .human &&
-              !o.status.tapped) then
-            throw s!"{g.name o} is not an untapped Human you control"
-          g := g.becomeTapped o
-          n := n + 1
-        return (g, n)
-      return (g, ())
-    return g.finishAndGrantPriority
-  | .chooseTeamworkCreatures _ _ =>
-    g.payTeamworkCreatures p ids
-  | .chooseDiscardCard q remaining =>
-    if p != q then
-      throw s!"Only {(g.player q).name} may discard"
-    if !uniqueObjectIds ids then
-      throw "Duplicate card"
-    let hand := g.discardableHandIds p
-    if !ids.all hand.contains then
-      throw "That card is not in your hand"
-    if g.thirstDiscardsLeft > 0 then
-      let nReq := Nat.min g.thirstDiscardsLeft hand.size
-      let isSingleEscape :=
-        ids.size == 1 && (g.findObject? ids[0]!).any (fun c => g.hasType c g.thirstDiscardType)
-      let isFullDiscard := ids.size == nReq && ids.size > 0
-      if !isSingleEscape && !isFullDiscard then
-        throw s!"Choose one {g.thirstDiscardType.oracleWord} card or {nReq} card(s) from your hand"
-    else
-      let want := if g.pendingDiscardsLeft > 0 then g.pendingDiscardsLeft else 1
-      let nReq := Nat.min want hand.size
-      if ids.size != nReq || ids.isEmpty then
-        throw s!"Choose {nReq} card(s) from your hand"
-    let (g, _) := g.withFreshTaskScope fun g =>
-      let g := g.changes #[.pending .none, .thirstDiscardsLeft 0, .pendingDiscardsLeft 0]
-      let pairs := ids.map (fun cid => (p, cid))
-      let g :=
-        if g.discardBatch.isSome then
-          let g := g.discardMultiHandIdsLoop pairs (logEach := true)
-          if let .chooseReplacement .. := g.pending then
-            let g := g.chainWork (.finishPostStep .closeDiscardBatchStep)
-            if !remaining.isEmpty then
-              g.chainWork
-                (.finishPostStep (.continueAfterDiscardStep remaining false (max 1 g.discardCountPerPlayer)))
-            else g
-          else
-            let g := g.closeCurrentDiscardBatch
-            if !remaining.isEmpty then
-              g.continueAfterDiscard remaining (samePlayer := false) (count := max 1 g.discardCountPerPlayer)
-            else g
-        else
-          let g := g.withBatch none fun g =>
-            g.discardMultiHandIdsLoop pairs (logEach := true)
-          if !remaining.isEmpty then
-            if let .chooseReplacement .. := g.pending then
-              g.chainWork
-                (.finishPostStep (.continueAfterDiscardStep remaining false (max 1 g.discardCountPerPlayer)))
-            else
-              g.continueAfterDiscard remaining (samePlayer := false) (count := max 1 g.discardCountPerPlayer)
-          else g
-      (g, ())
-    return g.finishAndGrantPriority
-  | _ => throw "Not time to choose permanents"
-
-/-- Cast an exiled card as an ability resolves (CR 601.2 / 608.2g). -/
-def castExiledAsAbilityResolves (g : Game) (p : PlayerId) (id : ObjectId) :
-    Except String Game := do
-  match g.pending with
-  | .mayCastExiledElseDamage q cardId _ _ maxMv? =>
-    if p != q then
-      throw s!"Only {(g.player q).name} may cast that card"
-    if id != cardId then
-      throw "That isn't the exiled card"
-    let some card := g.findObject? id | throw "no such object"
-    let origSnap := g.snapshot card
-    let face := g.baseCard card
-    let perms := g.playPermissionsFor p card
-    let hasPayLifePerm := perms.any (·.payLifeEqualManaValue)
-    let hasNonPayLifePerm :=
-      perms.any (fun pm => !pm.payLifeEqualManaValue) ||
-        (card.zone == .exile && g.mayCastExiledBySource p card)
-    let rawPerm := g.paidResolutionOrigPerm? p card (face? := some face)
-    let payLifeOnlyUnpayable :=
-      card.isCopy && rawPerm.isNone && hasPayLifePerm && !hasNonPayLifePerm &&
-        !g.canPayLife p (g.objectManaValue card)
-    let origPerm : Option PlayPermission :=
-      some (rawPerm.getD { player := p, ignoreTiming := true })
-    if g.cantCastSpellsThisTurn p then
-      throw "You can't cast spells this turn (CR 101.2)"
-    if g.splitSecondOnStack then
-      throw "A spell with split second is on the stack (CR 702.61a)"
-    if g.combatLocksNonManaAbilities then
-      throw "During combat, players can't cast spells (Yuriko, Blade of the Mighty)"
-    if g.opponentsCantCastOnActiveTurn p then
-      throw "Opponents can't cast spells during that player's turn"
-    if !isCastableObject card then
-      throw s!"{g.name card} can't be cast"
-    if payLifeOnlyUnpayable then
-      throw s!"{(g.player p).name} can't pay {g.objectManaValue card} life to cast {face.name} (CR 119.4)"
-    let forcedPerm :=
-      (card.isCopy && hasPayLifePerm && !hasNonPayLifePerm) ||
-        rawPerm.any (fun pm =>
-          pm.withoutManaCost || pm.payLifeEqualManaValue || pm.prepareSource.isSome)
-    let kwFace := { face with keywords := g.currentKeywords card }
-    let canMorph :=
-      !forcedPerm && kwFace.morph.isSome && kwFace.kicker.isNone &&
-        !g.spellNameForbidden ""
-    if g.isLand card && !canMorph then
-      throw "An effect that lets you cast a card doesn't let you play a land (ruling 855)"
-    if !canMorph then
-      if let some mx := maxMv? then
-        if g.actualCastManaValue card face > mx then
-          throw s!"{face.name}'s mana value exceeds {mx} (CR 701.57a)"
-      if g.spellNameForbidden face.name then
-        throw s!"Spells named {face.name} can't be cast"
-      if let some err := g.castRestrictionError? p card.id face then
-        throw err
-      let tcs := g.evalLayer3 card
-      if isModalSpellFace face &&
-          !(effectiveSpellModes face).any (fun e =>
-            let m := if tcs.isEmpty then e else TextChange.applyEffect tcs e
-            g.spellModeIsChoosable p m (some card.id)) &&
-          !isReturnUpToTwoGyModal face && !face.allowsZeroTargets then
-        throw s!"{face.name} has no mode with a legal target"
-      if !isModalSpellFace face && (face.requiresTarget || face.isAura) &&
-          !g.castFaceHasLegalTarget p face tcs (some card.id) && !face.allowsZeroTargets then
-        throw s!"{face.name} requires a target"
-      if let some err := g.mandatorySacrificeError? p card.id face then
-        throw err
-    let g := g.pushProposalScope p (.spell false)
-    let (g', newId) ← g.withFreshTaskScopeM fun g => do
-      let g := g.change (.pending .none)
-      let (g, newId) := g.move id .stack (some p) (verb := some .cast) (actor := some p)
-        (cause := some (.gameRule .spellCast))
-      let some spellObj := (g.findObject? newId).filter (·.zone == .stack)
-        | throw s!"{face.name} cannot be moved to the stack"
-      let stackFace := g.baseCard spellObj
-      let g := g.putStackEntry p newId
-      let g := g.record (GameEvent.proposed g.turnNumber newId p card.zone
-        (.alternative "permission"))
-      let g := g.logMsg s!"{(g.player p).name} casts {stackFace.name} as the ability resolves"
-      let preSpell := { spellObj with
-        id := card.id
-        zone := card.zone
-        exiledBy := card.exiledBy
-        controller := some p }
-      let altCostUsed := origPerm.any (fun pm => pm.withoutManaCost || pm.payLifeEqualManaValue)
-      let cost := g.playManaCost preSpell stackFace (origPerm := origPerm)
-        (flashback := some false) (explicitAltCost := false)
-        (useImplicitPermissions := false)
-      let lifeInstead :=
-        if origPerm.any (·.payLifeEqualManaValue) then g.objectManaValue spellObj else 0
-      let needsSacrifice := (g.mandatorySacrificeFilterFor? spellObj stackFace).isSome
-      let prop : ProposedSpell := {
-        caster := p
-        cost
-        spellId := newId
-        original := card
-        originalSnapshot := origSnap
-        origPerm
-        needsSacrificeOther := needsSacrifice
-        payLife := lifeInstead
-        alternativeCost := altCostUsed
-        resolutionCast := true
-        resolutionIgnoreTiming := true
-        maxCastManaValue? := maxMv?
-      }
-      return (g.beginResolutionCastTargets p prop, newId)
-    return if g'.pending == .none && (g'.findObject? newId).any (·.zone == .stack) then
-      g'.finishResolutionChoice
-    else g'
-  | _ => throw "No exiled card may be cast now"
-
-/-- Decline an optional choice or choose no target for an “up to” ability. -/
+/-- Decline a core modal, optional-target, or ward prompt (CR 601.2b–c / 702.21). -/
 def decline (g : Game) (p : PlayerId) : Except String Game := do
   match g.pending with
   | .chooseMode q =>
@@ -856,19 +453,6 @@ def decline (g : Game) (p : PlayerId) : Except String Game := do
         throw "Choose a mode (CR 700.2)"
       return (g.logMsg s!"{(g.player p).name} chooses no more modes").afterModesChosen p
     | none => throw "Choose a mode (CR 700.2)"
-  | .mayCastExiledElseDamage q _ n sid _ =>
-    if p != q then
-      throw s!"Only {(g.player q).name} may decline to cast"
-    let (g, _) := g.withFreshTaskScope fun g =>
-      let src? := sid.bind g.damageSourceById?
-      let g := (g.change (.pending .none)).logMsg s!"{(g.player p).name} doesn't cast the exiled card"
-      (g.dealDamageToEachOpponent p n (source := src?), ())
-    return g.finishAndGrantPriority
-  | .mayDiscardDraw q _ =>
-    if p != q then
-      throw s!"Only {(g.player q).name} may decline to discard"
-    let g := (g.change (.pending .none)).logMsg s!"{(g.player p).name} declines to discard a card"
-    return g.finishAndGrantPriority
   | .chooseTargets caster =>
     if caster != p then
       throw s!"Only {(g.player caster).name} may choose targets (CR 601.2c)"
@@ -934,26 +518,6 @@ def decline (g : Game) (p : PlayerId) : Except String Game := do
             return g.afterTargetsChosen
           return g.afterTriggerTargetsChosen
         throw "That spell requires a target (CR 601.2c)"
-  | .mayPayGeneric q _ =>
-    if p != q then
-      throw s!"Only {(g.player q).name} may decline to pay"
-    let g := (g.change (.pending .none)).logMsg s!"{(g.player p).name} declines to pay"
-    return g.finishAndGrantPriority
-  | .payOrLetCounter q _ spellId =>
-    if p != q then
-      throw s!"Only {(g.player q).name} may decline to pay"
-    let (g, _) := g.withFreshTaskScope fun g =>
-      let g := g.logMsg s!"{(g.player p).name} does not pay"
-      let caster := (g.currentResolvingContext?.bind Prod.snd).getD (g.opponent p)
-      let g := g.changes #[
-        .pending .none,
-        .bindStepOutcome interpChoiceVar { succeeded := false }]
-      let g :=
-        match spellId with
-        | some sid => g.counterStackSpell sid (controller := some caster)
-        | none => g
-      (g, ())
-    return g.finishAndGrantPriority
   | .payWard q spellId _ chosen =>
     if !chosen.isEmpty then
       throw s!"{(g.player p).name} already began sacrificing permanents for ward and must finish"
@@ -964,104 +528,6 @@ def decline (g : Game) (p : PlayerId) : Except String Game := do
       let wardCtrl := (g.resolvingAbilityObject?.bind (·.controller)).getD (g.opponent p)
       (g.counterStackSpell spellId (controller := some wardCtrl), ())
     return g.finishWardAndDrain
-  | .mayAttachEquipment q .. =>
-    if p != q then
-      throw s!"Only {(g.player q).name} may decline to attach Equipment"
-    let g := (g.change (.pending .none)).logMsg s!"{(g.player p).name} declines to attach Equipment"
-    return g.finishAndGrantPriority
-  | .mayResolve q =>
-    if p != q then
-      throw s!"Only {(g.player q).name} may decline"
-    let g := g.logMsg s!"{(g.player p).name} declines"
-    let g := g.changes #[
-      .pending .none,
-      .bindStepOutcome interpChoiceVar { succeeded := false }]
-    return g.finishAndGrantPriority
-  | .tapHumans q =>
-    if p != q then
-      throw s!"Only {(g.player q).name} may decline to tap Humans"
-    let g := (g.change (.pending .none)).logMsg s!"{(g.player p).name} taps no Humans"
-    return g.finishAndGrantPriority
-  | .maySacrificeAnotherBolg q _ =>
-    if p != q then
-      throw s!"Only {(g.player q).name} may decline to sacrifice"
-    let g := (g.change (.pending .none)).logMsg
-      s!"{(g.player p).name} declines to sacrifice a creature to Bolg"
-    return g.finishAndGrantPriority
-  | .mayCastFromLooked q _ _ =>
-    if p != q then
-      throw s!"Only {(g.player q).name} may decline to cast a spell"
-    g.chooseCastFromLooked p none
-  | .mayPutLandFromHand q =>
-    if p != q then
-      throw s!"Only {(g.player q).name} may decline to put a land onto the battlefield"
-    let g := (g.change (.pending .none)).logMsg
-      s!"{(g.player p).name} declines to put a land onto the battlefield"
-    return g.finishAndGrantPriority
-  | .maySacArtifactOrDiscard q _ =>
-    if p != q then
-      throw s!"Only {(g.player q).name} may decline"
-    let g := (g.change (.pending .none)).logMsg
-      s!"{(g.player p).name} declines to sacrifice an artifact or discard a card"
-    return g.finishAndGrantPriority
-  | .mayPutArtifactFromHand q _ =>
-    if p != q then
-      throw s!"Only {(g.player q).name} may decline to put an artifact onto the battlefield"
-    let g := (g.change (.pending .none)).logMsg
-      s!"{(g.player p).name} declines to put an artifact onto the battlefield"
-    return g.finishAndGrantPriority
-  | .mayHaveVillainConnive q _ _ =>
-    if p != q then
-      throw s!"Only {(g.player q).name} may decline to have the Villain connive"
-    let g := (g.change (.pending .none)).logMsg s!"{(g.player p).name} declines to have the Villain connive"
-    return g.finishAndGrantPriority
-  | .sacrificePermanent q excludeId =>
-    if p != q then
-      throw s!"Only {(g.player q).name} may act on that cost"
-    if (g.proposedSpell.isNone || g.proposalCostPromptStillPayable p g.pending) &&
-        !(g.sacrificeCreatureOrArtifactChoices q excludeId).isEmpty then
-      throw "You must sacrifice an artifact or creature"
-    g.reverseProposedSpell? (resumeContinuation := true)
-  | .discardForAdditionalCost q =>
-    if p != q then
-      throw s!"Only {(g.player q).name} may act on that cost"
-    if (g.proposedSpell.isNone || g.proposalCostPromptStillPayable p g.pending) &&
-        !(g.discardableHandIds q).isEmpty then
-      throw "You must discard a card"
-    g.reverseProposedSpell? (resumeContinuation := true)
-  | .chooseDiscardCard q remaining =>
-    if g.thirstDiscardsLeft == 0 then
-      throw "Not time to decline"
-    if p != q then
-      throw s!"Only {(g.player q).name} may decline"
-    let n := g.thirstDiscardsLeft
-    let perPlayer := if n > 1 then n else 0
-    let tyWord := g.thirstDiscardType.oracleWord
-    let art :=
-      match tyWord.toList[0]? with
-      | some 'a' | some 'e' | some 'i' | some 'o' | some 'u' => "an"
-      | _ => "a"
-    let g := g.changes #[
-      .thirstDiscardsLeft 0,
-      .discardCountPerPlayer perPlayer,
-      .pendingDiscardsLeft perPlayer]
-    let g := g.logMsg
-      s!"{(g.player p).name} declines to discard {art} {tyWord} card; {(g.player p).name} must discard {n} card(s)"
-    if (g.discardableHandIds p).isEmpty then
-      let (g, _) := g.withFreshTaskScope fun g =>
-        (g.continueAfterDiscard (#[p] ++ remaining) (samePlayer := true) (count := max 1 n), ())
-      return g.finishAndGrantPriority
-    else
-      return g
-  | .chooseTeamworkCreatures q need =>
-    if p != q then
-      throw s!"Only {(g.player q).name} may act on that cost"
-    if (g.proposedSpell.isNone || g.proposalCostPromptStillPayable p g.pending) &&
-        ((g.creaturesControlledBy q).filter (fun c =>
-          !c.status.tapped && g.power c > 0)).foldl
-          (fun acc c => acc + g.power c) 0 ≥ (need : Int) then
-      throw s!"You must tap creatures with total power {need} or more"
-    g.reverseProposedSpell? (resumeContinuation := true)
   | _ => throw "Not time to decline"
 
 def keepOpeningHand (g : Game) (p : PlayerId) : Except String Game := do

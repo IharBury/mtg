@@ -327,7 +327,7 @@ section Phase52Item1EventAlignment
 
   let item1bOk :=
     mustHold "1b_finishResolutionChoiceSplit"
-      (gFrcOpensExileRun.pending == .resolutionChoice p2 (.mayCastUpToFromExile #[exCardId] 1) &&
+      (gFrcOpensExileRun.pending == .resolutionChoice p2 (.castDuringResolution (.exileCasts #[exCardId] 1)) &&
        gFrcOpensExileRun.queuedPriorityRecipient? == some p0 &&
        gFrcOpensTargetsRun.pending == .chooseTargets p1 &&
        gFrcOpensTargetsRun.queuedPriorityRecipient? == some p0 &&
@@ -345,7 +345,7 @@ section Phase52Item1EventAlignment
        !gResPropCleanOuterRun.hasProposalScope &&
        gResPropCleanOuterRun.stack.size == 1 &&
        gResPropCleanOuterRun.priority == p2 &&
-       gResPropWithExileRun.pending == .resolutionChoice p2 (.mayCastUpToFromExile #[resExId] 1) &&
+       gResPropWithExileRun.pending == .resolutionChoice p2 (.castDuringResolution (.exileCasts #[resExId] 1)) &&
        gResPropWithExileRun.proposedSpell.isNone &&
        !gResPropWithExileRun.hasProposalScope &&
        gResPropWithExileRun.stack.size == 1 &&
@@ -374,7 +374,7 @@ section Phase52Item1EventAlignment
        gSneakSoleSacRun.stack.isEmpty &&
        gSneakSoleSacRun.priority == p0 &&
        !(gSneakSoleSacNoCkpt.finishProposedSpellCosts .sneak true).isOk &&
-       (match gSneakWithExtraSacRun.pending with | .sacrificePermanent q _ => q == p0 | _ => false) &&
+       (match gSneakWithExtraSacRun.pending with | .resolutionChoice q (.payProposalCost _ .sacrificeArtifactOrCreature) => q == p0 | _ => false) &&
        gSneakWithExtraSacRun.proposedSpell.isSome) &&
     mustHold "1b_sneakDiscardTokenVsCard"
       (gSneakTokDiscRun.pending == .none &&
@@ -388,7 +388,7 @@ section Phase52Item1EventAlignment
        gSneakOppDiscRun.stack.isEmpty &&
        gSneakOppDiscRun.priority == p0 &&
        !(gSneakOppDiscNoCkpt.finishProposedSpellCosts .sneak true).isOk &&
-       gSneakCardDiscRun.pending == .discardForAdditionalCost p0 &&
+       (match gSneakCardDiscRun.pending with | .resolutionChoice q (.payProposalCost _ .discardCard) => q == p0 | _ => false) &&
        gSneakCardDiscRun.proposedSpell.isSome)
 
   mustHold "1a.priorityAndTurnCleanupProbes" item1aOk &&

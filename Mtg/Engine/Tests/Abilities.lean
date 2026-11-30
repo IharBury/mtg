@@ -148,7 +148,7 @@ def stirPaidSac : Game := mustApply stirSacTargeted ⟨0⟩ .pay
 
 #guard
   match stirPaidSac.pending with
-  | .sacrificePermanent ⟨0⟩ _ => true
+  | .resolutionChoice ⟨0⟩ (.payProposalCost _ .sacrificeArtifactOrCreature) => true
   | _ => false
 
 def stirCastViaSac : Game :=
@@ -561,7 +561,7 @@ def executionerSacrificing : Game := passBoth executionerEntered
 
 #guard
   match executionerSacrificing.pending with
-  | .chooseSacrificeCreature ⟨0⟩ _ _ => true
+  | .resolutionChoice ⟨0⟩ (.chooseObjects { acceptSacrificeAlias := true, .. }) => true
   | _ => false
 
 def executionerBothSac : Game :=
@@ -695,7 +695,7 @@ def stonyDiscarding : Game := passBoth stonyEntered
 
 #guard
   match stonyDiscarding.pending with
-  | .chooseDiscardCard ⟨1⟩ _ => true
+  | .resolutionChoice ⟨1⟩ (.chooseObjects { action := .discardChain .., .. }) => true
   | _ => false
 #guard (stonyDiscarding.player ⟨1⟩).hand.size == 7
 #guard
@@ -716,7 +716,7 @@ def discardTwoPending : Game :=
 
 #guard
   match discardTwoPending.pending with
-  | .chooseDiscardCard ⟨0⟩ _ => true
+  | .resolutionChoice ⟨0⟩ (.chooseObjects { action := .discardChain .., .. }) => true
   | _ => false
 #guard discardTwoPending.pendingDiscardsLeft == 2
 #guard (discardTwoPending.player ⟨0⟩).hand.size == 7
@@ -729,7 +729,7 @@ def discardTwoAfterFirst : Game :=
 
 #guard
   match discardTwoAfterFirst.pending with
-  | .chooseDiscardCard ⟨0⟩ _ => true
+  | .resolutionChoice ⟨0⟩ (.chooseObjects { action := .discardChain .., .. }) => true
   | _ => false
 #guard discardTwoAfterFirst.pendingDiscardsLeft == 1
 #guard (discardTwoAfterFirst.player ⟨0⟩).hand.size == 6
@@ -750,7 +750,7 @@ def discardTwoArtifactStillNeedsSecond : Bool :=
   let g := g.drawThenBeginDiscard ⟨0⟩ 0 (discardRounds := 2)
   let g := mustApply g ⟨0⟩ (.discard (handCardNamed g ⟨0⟩ "The Mind Stone").id)
   (match g.pending with
-   | .chooseDiscardCard ⟨0⟩ _ => true
+   | .resolutionChoice ⟨0⟩ (.chooseObjects { action := .discardChain .., .. }) => true
    | _ => false) &&
     g.pendingDiscardsLeft == 1 &&
     (g.player ⟨0⟩).graveyard.any (fun id => (g.object! id).name == "The Mind Stone")
@@ -764,7 +764,7 @@ def hydraInfiltrationDiscarding : Game :=
 
 #guard
   match hydraInfiltrationDiscarding.pending with
-  | .chooseDiscardCard ⟨1⟩ _ => true
+  | .resolutionChoice ⟨1⟩ (.chooseObjects { action := .discardChain .., .. }) => true
   | _ => false
 #guard hydraInfiltrationDiscarding.pendingDiscardsLeft == 2
 #guard (hydraInfiltrationDiscarding.player ⟨1⟩).hand.size == 7
@@ -778,7 +778,7 @@ def hydraInfiltrationAfterFirst : Game :=
 
 #guard
   match hydraInfiltrationAfterFirst.pending with
-  | .chooseDiscardCard ⟨1⟩ _ => true
+  | .resolutionChoice ⟨1⟩ (.chooseObjects { action := .discardChain .., .. }) => true
   | _ => false
 #guard (hydraInfiltrationAfterFirst.player ⟨1⟩).hand.size == 6
 

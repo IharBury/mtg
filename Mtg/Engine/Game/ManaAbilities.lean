@@ -606,24 +606,15 @@ def canActivateManaAbility (g : Game) (p : PlayerId) : Bool :=
     match g.pending with
     | .activateManaAbilities caster =>
       caster == p && g.proposedSpell.all (·.cost.includesManaPayment)
-    | .mayPayGeneric q _ => q == p
-    | .resolutionChoice q (.mayPayThen ..) | .resolutionChoice q (.mayPayExtort _)
-    | .resolutionChoice q (.mayPayManaForReflexive ..)
-    | .resolutionChoice q (.mayPaySymbolsThen ..)
-    | .resolutionChoice q (.ultronMayPay ..) => q == p
-    | .resolutionChoice q (.mayCastCards _ withoutPaying _ _) => q == p && !withoutPaying
-    | .resolutionChoice q (.mayCastFromGraveyard _) => q == p
-    | .mayCastExiledElseDamage q .. => q == p
+    | .resolutionChoice q (.chooseBool _ cost? ..) =>
+      q == p && cost?.any (·.hasMana)
+    | .resolutionChoice q (.castDuringResolution spec) =>
+      q == p && !spec.withoutPaying
     | .declareAttackers =>
       g.activePlayer == p &&
         (g.livingOpponents p).any (fun opp => g.attackTaxPerCreature opp.id > 0)
-    | .payOrLetCounter q _ _ => q == p
     | .payWard q _ cost _ =>
-      q == p &&
-        (cost.mana.includesManaPayment ||
-          cost.items.any fun
-            | .or choices => choices.any (fun ch => ch.mana.includesManaPayment)
-            | _ => false)
+      q == p && cost.hasMana
     | _ => false
 
 /-- Molten Tide: a triggered mana ability that resolves immediately, attributing

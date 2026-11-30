@@ -13877,30 +13877,6 @@ reflexive sacrifice CR 603.12, and `post.delayedTriggers` CR 603.7). -/
               checked := true }
   for e in batch do
     match e.change with
-    | .rules (.zone (.moved before _ .battlefield toZ .sacrifice _ _ _)) =>
-      if toZ != .battlefield && !before.phasedOut then
-        match pre.pending with
-        | .maySacrificeAnotherBolg _ bolgId =>
-          let beforeObj := findTriggerEventObj pre before
-          let lkp : Option Int := some (pre.snapshotPower beforeObj)
-          match (post.findObject? bolgId).map (post, ·) |>.orElse (fun _ => (pre.findObject? bolgId).map (pre, ·)) with
-          | some (bolgBoard, bolg) =>
-            if let some c := bolgBoard.controllerOf bolg then
-              let ab : TriggeredAbility :=
-                TriggeredAbility.mkTrigger .youSacrificeOtherCreature
-                  { targets := .anotherCreature
-                    body := .bind ⟨0⟩
-                      (Instruction.dealDamage (.targetSlot 0) (.objectStat .power .triggerSubject)
-                        .this { trackExcess := true })
-                      (Instruction.ifThen (.cmp .gt (.stepMetric .excessDamage ⟨0⟩) (.const 0))
-                        (Instruction.amass (.stepMetric .excessDamage ⟨0⟩) .goblin)) }
-                  (word := .when)
-              let (w, fs) :=
-                queueTriggerAb post pre c bolg ab ab.pattern (lastKnownPower := lkp)
-                  (w := waiting) (fs := firedSources)
-              waiting := w; firedSources := fs
-          | none => pure ()
-        | _ => pure ()
     | .rules (.permanent (.counters (.object eo) .time (.removed n) _)) =>
       if n > 0 then
         match eo.id.bind post.findObject? with
@@ -14753,6 +14729,99 @@ def record (g : Game) (e : GameEvent) : Game :=
 /-- Add and process an `EngineChange` on the current turn. -/
 def change (g : Game) (c : EngineChange) : Game :=
   g.record (GameEvent.engine g.turnNumber c)
+
+/-- Replace the topmost `.interp` frame on `g.tasks` with `st'`. -/
+def updateTopInterp (g : Game) (st' : InterpState) : Game := Id.run do
+  let mut i := g.tasks.size
+  while i > 0 do
+    i := i - 1
+    if let .interp _ := g.tasks[i]! then
+      return g.change (.setTasks (g.tasks.set! i (.interp st')))
+  return g
+
+/-- Drop the topmost `.interp` frame from `g.tasks`. -/
+def dropTopInterp (g : Game) : Game := Id.run do
+  let mut i := g.tasks.size
+  while i > 0 do
+    i := i - 1
+    if let .interp _ := g.tasks[i]! then
+      return g.change (.setTasks (g.tasks.eraseIdxIfInBounds i))
+  return g
+
+/-- Transform the topmost `InterpCont` of the topmost `.interp` frame on `g.tasks`. -/
+def modifyTopInterpCont (g : Game) (f : InterpCont → Option InterpCont) : Game :=
+  match g.topInterp? with
+  | none => g
+  | some st =>
+    match st.stack.back?.bind f with
+    | none => g
+    | some c' => g.updateTopInterp { st with stack := st.stack.pop.push c' }
+
+/-- Deliver a boolean answer (and optional repetition count) to the topmost `TaskFrame.interp`. -/
+def deliverBoolChoice (g : Game) (ans : Bool) (times : Nat := 1) : Game :=
+  g.modifyTopInterpCont fun
+    | .onBoolChoice onYes onNo _ _ => some (.onBoolChoice onYes onNo (some ans) times)
+    | .afterOptionalCost who cost onYes onNo sIdx maxEx _ _ =>
+      some (.afterOptionalCost who cost onYes onNo sIdx maxEx (some ans) times)
+    | .unlessPays payer ifUnpaid _ => some (.unlessPays payer ifUnpaid (some ans))
+    | .collectPlayersChoice mode cur rest ch dObj _ =>
+      some (.collectPlayersChoice mode cur rest ch dObj (some ans))
+    | _ => none
+
+/-- Deliver chosen object IDs to the topmost `TaskFrame.interp`. -/
+def deliverObjectsChoice (g : Game) (ids : Array ObjectId) : Game :=
+  g.modifyTopInterpCont fun
+    | .onObjectsChoice act _ => some (.onObjectsChoice act (some ids))
+    | .collectPlayersChoice mode cur rest ch _ dBool =>
+      some (.collectPlayersChoice mode cur rest ch (some ids) dBool)
+    | _ => none
+
+/-- Deliver a chosen branch index to the topmost `TaskFrame.interp`. -/
+def deliverModeChoice (g : Game) (idx : Nat) : Game :=
+  g.modifyTopInterpCont fun
+    | .chooseBranch branches isLib _ recUnused =>
+      some (.chooseBranch branches isLib (some idx) recUnused)
+    | _ => none
+
+/-- Deliver an explicit `StepOutcome` override to the topmost `InterpCont.bindClose`
+of the topmost `TaskFrame.interp`, returning `some g'` when a `.bindClose` frame was updated. -/
+def deliverStepOutcomeToInterp? (g : Game) (ov : StepOutcome) : Option Game :=
+  match g.topInterp? with
+  | none => none
+  | some st =>
+    match st.stack.back? with
+    | some (.bindClose v sIdx eid body _) =>
+      some (g.updateTopInterp { st with stack := st.stack.pop.push (.bindClose v sIdx eid body (some ov)) })
+    | _ => none
+
+/-- Deliver a decline/empty answer to the topmost `TaskFrame.interp`, dropping the
+frame if `departingPlayer?` is its controller and no decline work or outer frames remain. -/
+def deliverInterpDecline (g : Game) (departingPlayer? : Option PlayerId := none) : Game :=
+  match g.topInterp? with
+  | none => g
+  | some st =>
+    let hasDeclineBranch : Bool :=
+      match st.stack.back? with
+      | some (.onBoolChoice _ onNo _ _) => onNo != .noop
+      | some (.afterOptionalCost _ _ _ onNo _ _ _ _) => onNo != .noop
+      | some (.unlessPays _ ifUnpaid _) => ifUnpaid != .noop
+      | _ => false
+    if departingPlayer? == some st.ctx.controller && !hasDeclineBranch &&
+        st.isQueueEmpty && st.stack.size <= 1 then
+      g.dropTopInterp
+    else
+      match st.stack.back? with
+      | some (.onBoolChoice onYes onNo _ _) =>
+        g.updateTopInterp { st with stack := st.stack.pop.push (.onBoolChoice onYes onNo (some false) 0) }
+      | some (.afterOptionalCost who cost onYes onNo sIdx maxEx _ _) =>
+        g.updateTopInterp { st with stack := st.stack.pop.push (.afterOptionalCost who cost onYes onNo sIdx maxEx (some false) 0) }
+      | some (.unlessPays payer ifUnpaid _) =>
+        g.updateTopInterp { st with stack := st.stack.pop.push (.unlessPays payer ifUnpaid (some false)) }
+      | some (.onObjectsChoice act _) =>
+        g.updateTopInterp { st with stack := st.stack.pop.push (.onObjectsChoice act (some #[])) }
+      | some (.collectPlayersChoice mode cur rest ch _ _) =>
+        g.updateTopInterp { st with stack := st.stack.pop.push (.collectPlayersChoice mode cur rest ch (some #[]) (some false)) }
+      | _ => g
 
 /-- Record `EngineChange.pauseBatch` for `batchId` while keeping `snap` in
 `Game.openBatch` without embedding board arrays in `Game.events` when

@@ -76,7 +76,7 @@ def withRelic : Game := addPermanent afterDraw relic caster caster
   let g := g0.applyTriggeredAbility caster .onEnterTargetOpponentSacrificesCreature
     none #[Target.player opp]
   match g.pending with
-  | .sacrificeCreature p => p == opp && onBoard g "Sacrifice Fodder"
+  | .resolutionChoice p (.chooseObjects { action := .sacrificeOne _, .. }) => p == opp && onBoard g "Sacrifice Fodder"
   | _ => false
 
 #guard
@@ -89,13 +89,13 @@ def withRelic : Game := addPermanent afterDraw relic caster caster
   let g0 := addPermanent afterDraw fodder opp opp
   let g := g0.applyTriggeredAbility caster .onEnterEachPlayerSacrificesCreature none
   match g.pending with
-  | .chooseSacrificeCreature p _ _ => p == opp && onBoard g "Sacrifice Fodder"
+  | .resolutionChoice p (.chooseObjects { acceptSacrificeAlias := true, .. }) => p == opp && onBoard g "Sacrifice Fodder"
   | _ => false
 
 #guard
   let g := afterDraw.applyTriggeredAbility caster .onEnterEachPlayerSacrificesCreature none
   match g.pending with
-  | .chooseSacrificeCreature .. => false
+  | .resolutionChoice _ (.chooseObjects { acceptSacrificeAlias := true, .. }) => false
   | _ => true
 
 /- Defending player sacrifices a least-power creature. Ties prompt a choice. -/
@@ -122,7 +122,7 @@ def withRelic : Game := addPermanent afterDraw relic caster caster
   let g := g0.applyTriggeredAbility caster .onAttackDefenderSacsLeastPower none
   onBoard g "Sacrifice Fodder" && onBoard g "Tied Fodder" &&
     match g.pending with
-    | .resolutionChoice p (.sacrificeLeastPower _) => p == opp
+    | .resolutionChoice p (.chooseObjects { action := .sacrificeOne _, .. }) => p == opp
     | _ => false
 
 /- Each opponent chooses a nontoken creature (`deathDeathtouchOppSac`). -/
@@ -131,7 +131,7 @@ def withRelic : Game := addPermanent afterDraw relic caster caster
     (.onDeath Effect.deathDeathtouchOppSac) none
   onBoard g "Sacrifice Fodder" &&
     match g.pending with
-    | .resolutionChoice p (.sacrificeNontokenEach _ _) => p == opp
+    | .resolutionChoice p (.chooseObjects { acceptSacrificeAlias := true, .. }) => p == opp
     | _ => false
 
 #guard

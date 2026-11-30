@@ -1064,7 +1064,6 @@ deriving Inhabited, BEq
 /-- Deferred post-step continuation (`Continuations.runPostStep`) resumed after a CR 616.1
 `Pending.chooseReplacement` pause finishes. -/
 inductive PostStep where
-  | putArtifactOntoBattlefield (p : PlayerId) (cardId : ObjectId) (hostId : Option ObjectId)
   | enteredBattlefieldPutRestBottomRandom (p : PlayerId) (cardId : ObjectId)
       (rest : Array ObjectId) (cause : Option EventCause)
   | hawkeyeArrows (controller : PlayerId) (modes : Array Nat) (targets : Array Target)
@@ -1079,22 +1078,6 @@ inductive PostStep where
       (cause : Option EventCause) (startEventIdx : Option Nat := none)
   | discardCleanupIds (p : PlayerId) (remainingIds : Array ObjectId)
       (justDiscarded : Option (ObjectId × PlayerId) := none)
-  | wheelDrawThenOfferNext (p : PlayerId) (cards : Nat) (rest : Array PlayerId := #[])
-  | wheelOfferNext (cards : Nat) (rest : Array PlayerId) (accepted : Array PlayerId := #[])
-  | wheelDrawsLoop (cards : Nat) (remainingPlayers : Array PlayerId)
-  | searchLibraryPlaneswalker (p : PlayerId)
-  | searchLibrarySphinx (p : PlayerId)
-  | drawOneThenPlusOnesForDiscards (p : PlayerId) (sourceId : Option ObjectId)
-  | addPlusOnesForLoggedDiscards (p : PlayerId) (sourceId : Option ObjectId)
-  | queueTapAndStunReflexive (p : PlayerId) (nonlandCount : Nat) (sourceId : Option ObjectId)
-  | nickFuryMayTransformOrBottom (p : PlayerId) (cardId : ObjectId) (rest : Array ObjectId)
-      (cause : Option EventCause)
-  | checkDrawThenOpponentsDraw (p : PlayerId) (beforeDraws : Nat)
-  | opponentsDrawOneLoop (drawer : PlayerId) (remainingOpponents : Array PlayerId)
-      (cause : Option EventCause)
-  | loseLifeForMilledManaValue (p : PlayerId) (tops : Array ObjectId)
-      (cause : Option EventCause)
-  | addPlusOnesToSource (sourceId : ObjectId) (count : Nat)
   | beginDiscardCardsStep (players : Array PlayerId)
   | continueAfterDiscardStep (remaining : Array PlayerId) (samePlayer : Bool := false)
       (count : Nat := 1)
@@ -1105,16 +1088,11 @@ inductive PostStep where
   | logInfluenceThenScryTwo (sourceId : ObjectId) (beforeInfluence : Nat)
   | logCreatedTokensSummary (controller : PlayerId) (startEventIdx : Nat)
   | putRestOnBottomRandom (p : PlayerId) (rest : Array ObjectId) (cause : Option EventCause)
-  | millSourceInfluenceCount (controller : PlayerId) (sourceId : ObjectId)
   | continueOpeningBegin (remainingIds : Array ObjectId)
   | resumeChooseModeAfterLeave (p : PlayerId)
   | resumeChooseTargetsAfterLeave (p : PlayerId)
   | resumeTriggerModesAfterLeave (p : PlayerId) (objectId : ObjectId) (remaining : Nat)
-      (chosen : Array Nat)
-  | resumeUpToTriggerModesAfterLeave (p : PlayerId) (objectId : ObjectId) (remaining : Nat)
-      (chosen : Array Nat)
-  | resumeHawkeyeModesAfterLeave (p : PlayerId) (objectId : ObjectId) (left : Nat)
-      (chosen : Array Nat)
+      (chosen : Array Nat) (upTo : Bool := false) (isHawkeye : Bool := false)
   | resumeProposalCostAfterLeave (p : PlayerId) (savedP : Pending)
   | runAfterRandom (after : AfterRandom)
   | finishEndCombatPhase (remainingStackIds : Array ObjectId) (actor : PlayerId)
@@ -1128,8 +1106,6 @@ inductive PostStep where
   | finishExileUntilNextEndStep (controller : PlayerId) (fromId : ObjectId) (cause : EventCause)
   | logDiscardedCount (p : PlayerId) (preDiscards : Nat)
   | logGiftTreasureGiven (recipient : PlayerId)
-  | beholdAndUntap (p : PlayerId) (landId : ObjectId) (subtype : CardSubtype)
-  | discardAtRandom (p : PlayerId)
   | resolveCascadeLoop (p : PlayerId) (maxMv : Nat) (cause : EventCause)
       (exiled : Array ObjectId := #[]) (pendingFromId : Option ObjectId := none)
   | exileUntilInstantOrSorceryLoop (victim controller : PlayerId) (castTheCard : Bool)
@@ -1138,8 +1114,6 @@ inductive PostStep where
       (promptChoice : Bool := false)
   | finishGrimaDirectCast (controller victim : PlayerId) (fromId : ObjectId)
       (others : Array ObjectId) (cause : Option EventCause)
-  | exileFromRevealedHandAfterMove (p victim : PlayerId) (fromId : ObjectId)
-      (cardName : String) (sourceId : Option ObjectId)
   | logExiledIfInExile (fromId : ObjectId) (msg : String)
   | recordCostSacrificedPower (abilityId : Option ObjectId) (fromId : ObjectId) (pw : Int)
   | logReturnedToHand (fromId : ObjectId) (to : PlayerId) (cardName : String)
@@ -1157,14 +1131,9 @@ inductive PostStep where
       (cause : Option EventCause) (placedCount : Nat := 0)
       (prevMoved : Option (ObjectId × Zone) := none)
   | millOpponentsOnly (opponents : Array PlayerId) (n : Nat) (cause : Option EventCause)
-  | conniveTricksterTarget (caster : PlayerId) (connive : Option ObjectId)
-      (sourceId : Option ObjectId)
-  | topOrBottomDamageFollowup (fromId : ObjectId) (owner : PlayerId) (cardName : String)
-      (top : Bool) (damage : Nat) (sourceId : Option ObjectId)
   | gainLifePlayer (p : PlayerId) (amount : Nat) (cause : Option EventCause := none)
   | drawCardsPlayer (p : PlayerId) (amount : Nat) (cause : Option EventCause := none)
-  | sheHulkAfterDamage (p : PlayerId) (startIdx : Nat) (sourceId : Option ObjectId := none)
-  | applyAggregatedLifelink (startEventIdx : Nat) (cause : Option EventCause)
+  | applyAggregatedLifelink (startEventIdx : Nat) (cause : EventCause)
   | exileOpponentLibrariesLoop (remainingOpps : Array PlayerId)
       (curOpp : Option PlayerId := none) (curIds : Array ObjectId := #[])
       (movedAnyForCur : Bool := false) (pendingId : Option ObjectId := none)
@@ -1313,6 +1282,50 @@ inductive RandomObjectAction where
   | putBattlefieldRestBottom (controller : PlayerId) (revealed : Array ObjectId)
 deriving Repr, Inhabited, BEq
 
+/-- Action run by `InterpCont.onObjectsChoice` once `ResolutionChoice.chooseObjects` delivers its selection. -/
+inductive InterpObjectsAction where
+  /-- Tap the chosen objects in one batch (e.g., tap any number of untapped Humans). -/
+  | tapObjects (p : PlayerId)
+  /-- Move chosen looked-at cards to `dest` (`mods`) and place unchosen `looked` according to `rest`. -/
+  | putLookedAndRest (p : PlayerId) (looked : Array ObjectId) (dest : DestZoneSpec)
+      (mods : MoveMods) (rest : RestPlacement) (cause : EventCause)
+  /-- Exile one chosen nonland card from `victim`'s hand linked to `sourceId` (until source leaves). -/
+  | exileRevealedHand (p victim : PlayerId) (sourceId : Option ObjectId) (cause : EventCause)
+  /-- Reveal two chosen differently-named cards from outside the game, then let an opponent pick one. -/
+  | extrapolateReveal (p : PlayerId)
+  /-- Remove a counter from one chosen creature (prompting for counter kind if multiple), then draw. -/
+  | removeAnyCounterAndDraw (p : PlayerId) (cause : EventCause)
+  /-- Deliver chosen objects as a `StepOutcome` override to an enclosing `.bindClose`. -/
+  | deliverToBind
+deriving Repr, Inhabited, BEq
+
+/-- APNAP simultaneous multi-player choice mode for `InterpCont.collectPlayersChoice` (CR 101.4). -/
+inductive MultiPlayerCollectMode where
+  /-- Each player may put any number of creature cards from hand onto the battlefield simultaneously. -/
+  | worldsPutCreatures (exiledVar : VarId)
+  /-- Each player chooses a creature matching `pred` to sacrifice simultaneously in one batch. -/
+  | sacrificeCreatures (pred : ObjectPred) (allowEmptyMsg : Bool := true)
+      (createBeastFor? : Option PlayerId := none) (temptFor? : Option PlayerId := none)
+      (passiveLog : Bool := false)
+  /-- Each player chooses `count` cards from hand to discard simultaneously in one batch. -/
+  | discardCards (count : Nat) (afterBatch? : Option (Nat × ObjectPred × Instruction) := none)
+  /-- Each player may choose to discard their hand and draw `drawCount` cards simultaneously. -/
+  | mayWheel (drawCount : Nat)
+deriving Repr, Inhabited, BEq
+
+/-- Post-batch continuation for `InterpCont.afterMultiPlayerBatch`. -/
+inductive MultiPlayerAfterBatch where
+  /-- Log simultaneous battlefield entries and refresh `exiledVar` to cards still in exile. -/
+  | worldsAfterPut (exiledVar : VarId) (validChosen : Array (ObjectId × PlayerId × String))
+  /-- Run `follow` for each opponent who discarded fewer than `minMatch` cards matching `matchPred`. -/
+  | afterCollectDiscard (opps : Array PlayerId) (startEventIdx : Nat)
+      (minMatch : Nat) (matchPred : ObjectPred) (follow : Instruction)
+  /-- Draw `drawCount` cards for each remaining wheel player. -/
+  | wheelDraws (drawCount : Nat) (remainingPlayers : Array PlayerId)
+  /-- Tempt `controller` with the Ring after simultaneous combat-damager sacrifices. -/
+  | temptRing (controller : PlayerId)
+deriving Repr, Inhabited, BEq
+
 /-- One suspended continuation frame inside the unified `Instruction` interpreter. -/
 inductive InterpCont where
   /-- Resume after a `RandomRequest.chooseObject` completes with `chosenId?`
@@ -1337,19 +1350,32 @@ inductive InterpCont where
   | forEachObjectRest (v : VarId) (objects : Array ObjectId) (body : Instruction)
   /-- Remaining iterations in `.forEach (.repeatTimes ..)`. -/
   | repeatRest (remaining : Nat) (body : Instruction)
-  /-- Run `onYes` or `onNo` after a `.optional` choice (reading `choiceVar` from `stepEnv`). -/
-  | branchOnChoice (onYes onNo : Instruction)
-  /-- Run the chosen branch after `Pending.chooseLibraryPlacement` or `Pending.chooseTriggerOr`. -/
+  /-- Run `onYes` or `onNo` after a `chooseBool` choice delivers `answer?` (`times` for repeatable payments). -/
+  | onBoolChoice (onYes onNo : Instruction) (answer? : Option Bool := none) (times : Nat := 1)
+  /-- Run `branches[chosenIdx]` after a `chooseOption (.mode (.interp ..))` delivers `chosenIdx?`,
+  optionally recording `GameEvent.triggerModeChosen` on `(srcId, lifetime)`. -/
   | chooseBranch (branches : Array Instruction) (isLibrary : Bool := false)
-  /-- Run `ifUnpaid` unless `payer` paid in `Pending.payOrLetCounter` (incl. CR 800.4f departure). -/
-  | unlessPays (payer : PlayerId) (ifUnpaid : Instruction)
-  /-- After an optional cost prompt resolves, bind `cost.bindVar?` (if any) from events since
-  `startEventIdx` and run `onYes` (optionally re-offering up to `maxExtra` more times) or `onNo`. -/
+      (chosenIdx? : Option Nat := none) (recordUnused? : Option (ObjectId × Bool) := none)
+  /-- Run `ifUnpaid` unless `payer` paid in `chooseBool` (incl. CR 800.4f departure). -/
+  | unlessPays (payer : PlayerId) (ifUnpaid : Instruction) (paid? : Option Bool := none)
+  /-- After an optional cost prompt resolves with `accepted?`, bind `cost.bindVar?` (if any) from
+  events since `startEventIdx` and run `onYes` (optionally re-offering up to `maxExtra` more times) or `onNo`. -/
   | afterOptionalCost (who : PlayerExpr) (cost : CostSpec) (onYes onNo : Instruction)
-      (startEventIdx : Nat) (maxExtra : Nat := 0)
+      (startEventIdx : Nat) (maxExtra : Nat := 0) (accepted? : Option Bool := none) (paidTimes : Nat := 1)
   /-- Re-offer an `.optional` instruction up to `remaining` additional times after `onYes` finishes. -/
   | repeatOptional (who : PlayerExpr) (cost? : Option CostSpec) (onYes : Instruction)
       (remaining : Nat)
+  /-- Handle object selection delivered by `ResolutionChoice.chooseObjects (.resumeInterp)`. -/
+  | onObjectsChoice (action : InterpObjectsAction) (chosen? : Option (Array ObjectId) := none)
+  /-- Unified APNAP simultaneous multi-player choice collector (CR 101.4 / 701.9b / 701.21). -/
+  | collectPlayersChoice (mode : MultiPlayerCollectMode) (currentPlayer? : Option PlayerId)
+      (rest : Array PlayerId) (chosen : Array (PlayerId × Array ObjectId))
+      (deliveredObjects? : Option (Array ObjectId) := none)
+      (deliveredBool? : Option Bool := none)
+  /-- Post-batch follow-up after `collectPlayersChoice` executes its simultaneous batch. -/
+  | afterMultiPlayerBatch (kind : MultiPlayerAfterBatch)
+  /-- Post-damage check recording `optionalOnceActed` if damage was actually dealt since `startIdx`. -/
+  | afterSheHulkDamage (p : PlayerId) (startIdx : Nat) (sourceId : Option ObjectId := none)
   /-- Post-entry follow-up for a single permanent moved onto the battlefield. -/
   | afterPutToBattlefield (fromId : ObjectId) (fromGyOrExile : Bool)
       (mods : MoveMods) (cause : EventCause)
@@ -1375,12 +1401,6 @@ inductive InterpCont where
       (dackTargets : Array ObjectId) (cause : EventCause)
   /-- Continue moving remaining cards from a distinct-name library search. -/
   | afterDistinctSearchMove (p : PlayerId) (remainingIds : Array ObjectId) (cause : EventCause)
-  /-- After milling, offer a milled permanent to hand or gain `life`. -/
-  | afterMillOfferPermanentOrGainLife (p : PlayerId) (preIds : Array ObjectId) (life : Nat)
-  /-- After drawing, begin `count` discards followed by stun/counter follow-up. -/
-  | afterDrawBeginDiscardThenStun (p : PlayerId) (count : Nat)
-  /-- After drawing, arm +1/+1 counters per discarded card on `targetId?`. -/
-  | afterDrawAddPlusOnesForDiscards (p : PlayerId) (targetId? : Option ObjectId)
   /-- Post-entry token modifiers (haste, sacrifice/exile at end step, counters, attach) for
   tokens created since `startEventIdx`. -/
   | afterTokensEnter (startEventIdx : Nat) (p : PlayerId) (mods : EnterMods) (cause : EventCause)
@@ -1389,22 +1409,6 @@ inductive InterpCont where
   | afterCreateTokensLoop (remainingPids : Array PlayerId) (n : Nat) (spec : TokenSpec)
       (mods : EnterMods) (extraCounters : CounterBag) (copyEnv : StoredEvalEnv)
       (cause : EventCause)
-  /-- Worlds Within Worlds: collect each player's chosen exiled creature in turn order. -/
-  | worldsCollectPlayers (exiledVar : VarId) (rest : Array PlayerId) (chosen : Array ObjectId)
-  /-- Worlds Within Worlds: after putting chosen creatures onto the battlefield, return unchosen. -/
-  | worldsAfterPut (exiledVar : VarId) (validChosen : Array (ObjectId × PlayerId × String))
-  /-- APNAP simultaneous multi-player discard collection (CR 101.4 / 701.9b):
-  collect each living player's `count` card choices before moving all chosen
-  cards in one shared batch, then run `afterBatch?` (`(minMatch, matchPred, follow)`). -/
-  | collectDiscardPlayers (count : Nat) (currentPlayer? : Option PlayerId)
-      (rest : Array PlayerId) (chosen : Array (PlayerId × Array ObjectId))
-      (afterBatch? : Option (Nat × ObjectPred × Instruction))
-  /-- Resume after a simultaneous multi-player discard batch (possibly paused on
-  CR 616.1 replacement choices), running `follow` once for each player in
-  `opps` still in the game who discarded fewer than `minMatch` cards matching
-  `matchPred` in `g.events[startEventIdx..]` (CR 614.6 / 800.4). -/
-  | afterCollectDiscardBatch (opps : Array PlayerId) (startEventIdx : Nat)
-      (minMatch : Nat) (matchPred : ObjectPred) (follow : Instruction)
   /-- Remaining objects in a multi-object zone move loop. -/
   | afterMoveLoop (remainingIds : Array ObjectId) (dest : DestZoneSpec)
       (verb : ZoneVerb) (mods : MoveMods) (cause : EventCause)
@@ -1878,12 +1882,9 @@ inductive WorkStep where
       (remainingTargets : Array Target) (permIds : Array ObjectId)
       (playerIds : Array PlayerId) (chosenEmpty : Bool)
       (remainingRounds : Nat) (cause : Option EventCause)
-  | finishDiscardForDrawMay (p : PlayerId) (n : Nat)
-  | finishSacArtifactOrDiscardDraw (p : PlayerId) (n : Nat)
   | finishChooseDiscardCard (p : PlayerId) (card : GameObject)
       (remaining : Array PlayerId)
   | finishRecruitDiscard (p : PlayerId) (isLand : Bool)
-  | finishPutLandFromHand (fromId : ObjectId)
   | finishBeginOnBattlefield (fromId : ObjectId) (remainingIds : Array ObjectId)
   | loseLifeAfterDraw (p : PlayerId) (life : Nat) (cause : Option EventCause)
   | continueSpellModes (controller : PlayerId) (modeEffects : Array Effect)

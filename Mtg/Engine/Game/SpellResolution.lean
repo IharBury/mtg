@@ -188,7 +188,8 @@ def resolveDelayedTrigger (g : Game) (controller : PlayerId) (kind : DelayedTrig
       match g.findObject? oid with
       | some o =>
         if o.zone == .exile && isCastableObject o && !g.isLand o then
-          g.beginResolutionChoice controller (.mayCastUpToFromExile #[oid] 1)
+          g.beginResolutionChoice controller
+            (.castDuringResolution (.exileCasts #[oid] 1))
             s!"{(g.player controller).name} may cast {g.name o} from exile without paying its mana cost"
         else g
       | none => g
@@ -198,7 +199,8 @@ def resolveDelayedTrigger (g : Game) (controller : PlayerId) (kind : DelayedTrig
       match g.findObject? oid with
       | some o =>
         if o.zone == .exile && isCastableObject o && !g.isLand o then
-          g.beginResolutionChoice controller (.mayCastSuspended oid)
+          g.beginResolutionChoice controller
+            (.castDuringResolution (.suspended oid))
             s!"{(g.player controller).name} may cast suspended {g.name o} from exile without paying its mana cost (CR 702.62a)"
         else g
       | none => g

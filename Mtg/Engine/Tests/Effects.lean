@@ -33,7 +33,9 @@ def hallsPlayed : Game :=
 def instructorEntered : Game :=
   (addToHand started lightningBolt ⟨0⟩).beginRecruit ⟨0⟩
 
-#guard instructorEntered.pending == .recruitDiscard ⟨0⟩
+#guard match instructorEntered.pending with
+  | .resolutionChoice ⟨0⟩ (.chooseObjects { action := .discardChain _ true .., .. }) => true
+  | _ => false
 #guard (instructorEntered.player ⟨0⟩).hand.size == (started.player ⟨0⟩).hand.size + 2
 
 def instructorRecruited : Game :=
@@ -218,7 +220,7 @@ def garrisonAsks : Game :=
     (some (namedPermanent g "Minas Tirith Garrison").id)
 
 #guard
-  garrisonAsks.pending == .tapHumans ⟨0⟩ &&
+  (match garrisonAsks.pending with | .resolutionChoice ⟨0⟩ (.chooseObjects ..) => true | _ => false) &&
     (garrisonAsks.player ⟨0⟩).hand.size == (started.player ⟨0⟩).hand.size &&
     !(namedPermanent garrisonAsks "Minas Tirith Garrison").status.tapped &&
     garrisonAsks.topInterp?.isSome
@@ -260,7 +262,7 @@ def garrisonTwoHumans : Game :=
 
 def garrisonRejectsBear : Bool :=
   let g := addPermanent garrisonAsks grizzlyBears ⟨0⟩ ⟨0⟩
-  match g.choosePermanents ⟨0⟩ #[(namedPermanent g "Grizzly Bears").id] with
+  match g.apply ⟨0⟩ (.choosePermanents #[(namedPermanent g "Grizzly Bears").id]) with
   | .error e => mentions e "not an untapped Human"
   | .ok _ => false
 
@@ -276,7 +278,7 @@ def spellDrawThenDiscardPending : Game :=
   (spellDrawThenDiscardPending.player ⟨0⟩).hand.size ==
       (afterDraw.player ⟨0⟩).hand.size + 2 &&
     (match spellDrawThenDiscardPending.pending with
-     | .chooseDiscardCard ⟨0⟩ _ => true
+     | .resolutionChoice ⟨0⟩ (.chooseObjects { action := .discardChain .., .. }) => true
      | _ => false)
 
 def abilityDrawThenDiscardPending : Game :=
@@ -286,7 +288,7 @@ def abilityDrawThenDiscardPending : Game :=
   (abilityDrawThenDiscardPending.player ⟨0⟩).hand.size ==
       (afterDraw.player ⟨0⟩).hand.size + 2 &&
     (match abilityDrawThenDiscardPending.pending with
-     | .chooseDiscardCard ⟨0⟩ _ => true
+     | .resolutionChoice ⟨0⟩ (.chooseObjects { action := .discardChain .., .. }) => true
      | _ => false)
 
 def abilityDrawThenDiscardDone : Game :=
@@ -537,7 +539,7 @@ def thrushOffers : Game :=
 #guard
   (thrushOffers.player ⟨0⟩).life == (started.player ⟨0⟩).life + 2 &&
     match thrushOffers.pending with
-    | .resolutionChoice _ (.maySearchLibrary _ 1 .topAfterShuffle _ _) => true
+    | .resolutionChoice _ (.chooseBool _ _ _ _ (.maySearch { action := .finishSearch .topAfterShuffle .., .. } ..) ..) => true
     | _ => false
 
 /-- Declining Old Thrush's search does not shuffle. -/
@@ -1267,12 +1269,13 @@ def counterUnlessPaysOnBolt : Game :=
 
 #guard
   match counterUnlessPaysOnBolt.pending with
-  | .payOrLetCounter p 4 (some _) => p == ⟨1⟩
+  | .resolutionChoice p (.chooseBool _ (some cs) _ _ (.interp _ true (some _)) ..) =>
+    p == ⟨1⟩ && cs.mana == ManaCost.ofGeneric 4
   | _ => false
 
 def counterUnlessPaysDeclined : Game :=
   match counterUnlessPaysOnBolt.pending with
-  | .payOrLetCounter p _ _ => mustApply counterUnlessPaysOnBolt p .decline
+  | .resolutionChoice p (.chooseBool ..) => mustApply counterUnlessPaysOnBolt p .decline
   | _ => counterUnlessPaysOnBolt
 
 #guard counterUnlessPaysDeclined.objects.any (fun o =>
@@ -1288,13 +1291,13 @@ def unlessPaysDestroyAsked : Game :=
 
 #guard
   match unlessPaysDestroyAsked.pending with
-  | .payOrLetCounter p 2 _ =>
-    p == ⟨1⟩ && unlessPaysDestroyAsked.topInterp?.isSome
+  | .resolutionChoice p (.chooseBool _ (some cs) _ _ (.interp _ true _) ..) =>
+    p == ⟨1⟩ && cs.mana == ManaCost.ofGeneric 2 && unlessPaysDestroyAsked.topInterp?.isSome
   | _ => false
 
 def unlessPaysDestroyDeclined : Game :=
   match unlessPaysDestroyAsked.pending with
-  | .payOrLetCounter p _ _ => mustApply unlessPaysDestroyAsked p .decline
+  | .resolutionChoice p (.chooseBool ..) => mustApply unlessPaysDestroyAsked p .decline
   | _ => unlessPaysDestroyAsked
 
 #guard unlessPaysDestroyDeclined.objects.any (fun o =>
@@ -1304,7 +1307,7 @@ def unlessPaysDestroyDeclined : Game :=
 def unlessPaysDestroyPaid : Game :=
   let g := withRedMana unlessPaysDestroyAsked ⟨1⟩ 2
   match g.pending with
-  | .payOrLetCounter p _ _ => mustApply g p .payGeneric
+  | .resolutionChoice p (.chooseBool ..) => mustApply g p .payGeneric
   | _ => g
 
 #guard unlessPaysDestroyPaid.battlefield.any (fun o => o.name == "Gray Ogre")
@@ -1319,7 +1322,7 @@ def ownerLibraryChoice : Game :=
 
 #guard
   match ownerLibraryChoice.pending with
-  | .chooseLibraryPlacement p id =>
+  | .resolutionChoice p (.chooseOption (.mode (.interp true _ id ..) ..)) =>
     p == ⟨1⟩ && id == some (namedPermanent ownerLibraryChoice "Grizzly Bears").id &&
       ownerLibraryChoice.topInterp?.isSome
   | _ => false
@@ -1381,7 +1384,7 @@ def mayGainLifeAsked : Game :=
 
 #guard
   match mayGainLifeAsked.pending with
-  | .mayResolve p =>
+  | .resolutionChoice p (.chooseBool ..) =>
     p == ⟨0⟩ && mayGainLifeAsked.topInterp?.isSome &&
       mayGainLifeAsked.actor == some ⟨0⟩
   | _ => false
@@ -1429,7 +1432,7 @@ def mayIfDwarfAsked : Game :=
 
 #guard
   match mayIfDwarfAsked.pending with
-  | .mayResolve p => p == ⟨0⟩
+  | .resolutionChoice p (.chooseBool ..) => p == ⟨0⟩
   | _ => false
 
 #guard
@@ -1516,7 +1519,7 @@ def spellOrAsked : Game :=
 
 #guard
   match spellOrAsked.pending with
-  | .chooseTriggerOr p =>
+  | .resolutionChoice p (.chooseOption (.mode ..)) =>
     p == ⟨0⟩ && spellOrAsked.topInterp?.isSome
   | _ => false
 
@@ -1763,7 +1766,7 @@ def millOneInstantOrSorcery : Game :=
 
 #guard
   match millOneInstantOrSorcery.pending with
-  | .resolutionChoice ⟨0⟩ (.chooseCards ids 1 (.toHand true)) => ids.size == 2
+  | .resolutionChoice ⟨0⟩ (.chooseObjects { candidates := ids, policy := .range 1 1 .., action := .toHand, .. }) => ids.size == 2
   | _ => false
 
 def millUpToTwoLands : Game :=
@@ -1772,7 +1775,7 @@ def millUpToTwoLands : Game :=
 
 #guard
   match millUpToTwoLands.pending with
-  | .resolutionChoice ⟨0⟩ (.chooseCards ids 2 (.toHand false)) => ids.size == 2
+  | .resolutionChoice ⟨0⟩ (.chooseObjects { candidates := ids, policy := .range 0 2 .., action := .toHand, .. }) => ids.size == 2
   | _ => false
 
 def millAllInstants : Game :=

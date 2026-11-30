@@ -152,7 +152,7 @@ section Phase60Item1EventAlignment
       (.work (.restorePending (.activateManaAbilities p1) none #[p1]))).runUntilIdleOrPrompt 0
   let gFcAliveRev :=
     ((gOuterPropFc.change (.pending .none)).pushTask
-      (.work (.restorePending (.sacrificePermanent p1 naHandId)))).runUntilIdleOrPrompt 0
+      (.work (.restorePending (.resolutionChoice p1 (.payProposalCost naHandId .sacrificeArtifactOrCreature))))).runUntilIdleOrPrompt 0
   let gFcSbaBase :=
     ((gOuterProp.change (.pending .none)).change (.pushContinuationFrame {})).changes #[
       .pending (.chooseReplacement p0 #[dRidA, dRidB])
@@ -171,7 +171,7 @@ section Phase60Item1EventAlignment
 
   -- 1e. `hasControlOwner` sees `.driver (.receivePriority p2)` beneath `.work (.restorePending .none)`
   --     without duplicating `.receivePriority` when `sbaPaused`; AND reversing a proposal over an
-  --     enclosing non-`sbaPaused` prompt (`.mayResolve p0`) leaves the prompt open while keeping
+  --     enclosing non-`sbaPaused` prompt (`chooseBool`) leaves the prompt open while keeping
   --     `.driver (.receivePriority p2)` queued at bottom!
   let gSemBase0 :=
     gRep.pushTasks #[.work (.restorePending .none), .driver (.receivePriority p2)]
@@ -184,9 +184,10 @@ section Phase60Item1EventAlignment
     gSemSbaEnsured.tasks == #[.driver (.receivePriority p2), .work (.restorePending .none)] &&
     gSemSbaDone.pending == .none &&
     gSemSbaDone.priority == p2
+  let mayBoolP0 : Pending := .resolutionChoice p0 (.chooseBool "may resolve")
   let gNonSbaRandBase :=
     (((insertObject (emptyHand g3 p0) nonActSpell p1 (.hand p1)).change (.priority p1)).change
-      (.pending (.mayResolve p0))).pushTask (.driver (.receivePriority p2))
+      (.pending mayBoolP0)).pushTask (.driver (.receivePriority p2))
   let naRandId := (gNonSbaRandBase.player p1).hand.back!
   let gNonSbaRandProp :=
     (gNonSbaRandBase.pushProposalScope p1 (.spell true)).changes #[
@@ -198,13 +199,13 @@ section Phase60Item1EventAlignment
     ]
   let gNonSbaRandRev :=
     (gNonSbaRandProp.pushTask
-      (.work (.restorePending (.sacrificePermanent p1 naRandId)))).runUntilIdleOrPrompt 0
+      (.work (.restorePending (.resolutionChoice p1 (.payProposalCost naRandId .sacrificeArtifactOrCreature))))).runUntilIdleOrPrompt 0
   let semanticAndStashOk :=
     semGrants &&
     gNonSbaRandRev.proposedSpell.isNone &&
     !gNonSbaRandRev.hasProposalScope &&
     !gNonSbaRandRev.sbaPaused &&
-    gNonSbaRandRev.pending == .mayResolve p0 &&
+    gNonSbaRandRev.pending == mayBoolP0 &&
     gNonSbaRandRev.queuedPriorityRecipient? == some p2
 
   -- 1f. `.work (.restorePending .none)` drains cleanly into outer `.work` and `.driver (.receivePriority p2)`
@@ -335,7 +336,11 @@ section Phase60Item2EventAlignment
   let sphReplA : ReplacementId := { kind := .addNoncombatDamage, object := some ⟨701⟩ }
   let sphReplB : ReplacementId := { kind := .multiplyDamage, object := some ⟨702⟩ }
   let gSphPausedBase :=
-    (gSph0.change (.pending (.resolutionChoice p0 (.sphinxsApproach ⟨99995⟩)))).pushTask
+    (gSph0.change (.pending (.resolutionChoice p0 (.chooseBool
+      "may exile Sphinx's Approach and four cards named Sphinx's Approach from your graveyard (accept), or decline"
+      (cost? := some (CostSpec.ofItems #[.exile (.exact 1) .stack .self]))
+      (defaultAns := .accept)
+      (sourceId := some ⟨99995⟩))))).pushTask
       (.work (.logMessage "after-sphinx"))
   let gSphDone := mustApply gSphPausedBase p0 .accept
   let sphExpectedLog := s!"{(g0.player p0).name} exiles five cards named Sphinx's Approach"
@@ -571,7 +576,6 @@ section Phase60Item3EventAlignment
   let gMyr3Res := gMyr3Atk.applyUnifiedAbility p0 myr3Trig.effect #[] (some myr3Id)
   let gMyr3Accept :=
     match gMyr3Res.pending with
-    | .mayResolve q => mustApply gMyr3Res q .accept
     | .resolutionChoice q _ => mustApply gMyr3Res q .accept
     | _ => gMyr3Res
   let gMyr3Tok :=
@@ -827,10 +831,18 @@ section Phase60Item4EventAlignment
     (insertObject (addPermanent g0 morphGrantExDef p0 p0) bigBearDef p0 .exile).record
       (GameEvent.manaAdded g0.turnNumber p0 #[{ mana := .colorless }, { mana := .colorless }, { mana := .colorless }])
   let bigExId := (gOrigMorph0.objects.find? (fun o => o.zone == .exile && o.name == bigBearDef.name)).get!.id
+  let origMorphChoice : ResolutionChoice :=
+    .castDuringResolution {
+      eligible := #[bigExId]
+      withoutPaying := false
+      exileInstantSorceryInstead := false
+      defaultTryCast := true
+      agentTryCast := true
+    }
   let gOrigMorphPrompt :=
-    gOrigMorph0.change (.pending (.resolutionChoice p0 (.mayCastCards #[bigExId] false false)))
+    gOrigMorph0.change (.pending (.resolutionChoice p0 origMorphChoice))
   let gOrigMorphCast :=
-    mustApply gOrigMorphPrompt p0 (defaultChoiceAction gOrigMorphPrompt p0 (.mayCastCards #[bigExId] false false))
+    mustApply gOrigMorphPrompt p0 (defaultChoiceAction gOrigMorphPrompt p0 origMorphChoice)
   let gOrigMorphFaceDown := mustApply gOrigMorphCast p0 (.announceKicker true)
   let kickerLordDef : CardDef := {
     name := "P60i4 KickerLord", types := #[.enchantment]
@@ -886,7 +898,7 @@ section Phase60Item4EventAlignment
     | .resolutionChoice q ch => mustApply gSelfCrewPrompt q (defaultChoiceAction gSelfCrewPrompt q ch)
     | _ => gSelfCrewPrompt
   let selfCrewOk :=
-    (match gSelfCrewPrompt.pending with | .resolutionChoice _ (.crew ..) => true | _ => false) &&
+    (match gSelfCrewPrompt.pending with | .resolutionChoice _ (.payProposalCost _ (.crew ..)) => true | _ => false) &&
     gSelfCrewDone.pending == .none &&
     (gSelfCrewDone.object! selfCrewId).status.tapped &&
     !gSelfCrewDone.stack.isEmpty
@@ -947,14 +959,28 @@ section Phase60Item4EventAlignment
     exTopCastPerm.any (!·.landsAllowed)
 
   -- 4g. Empty-option `defaultChoiceAction` vs `answerResolutionChoice` (all 6 arms),
-  --     `.mayPayManaForReflexive` with `maxTimes == 0`, and `.mayCastCards` `forcedPerm`!
+  --     `chooseBool` with `maxTimes == 0`, and `castDuringResolution` `forcedPerm`!
   let emptyChoices : Array ResolutionChoice := #[
-    .allianceMode ⟨99996⟩ #[],
-    .gollumMode ⟨99996⟩ #[],
-    .stackTriggerUnusedMode ⟨99996⟩ none #[] false,
-    .visionMode ⟨99996⟩ #[],
-    .chooseCards #[] 1 (.amassArmy .orc 1 none),
-    .chooseTokenCopyObject #[] #[] 1 false false none #[] none none
+    .chooseOption (.mode (.interp false "top" none true 0 none) #[] "choose an alliance mode"),
+    .chooseOption (.mode (.interp false "top" none false 0 none) #[] "choose a mode"),
+    .chooseOption (.mode (.stackTriggerUnused ⟨99996⟩ none false) #[] "choose an unused mode"),
+    .chooseOption (.mode (.stackTrigger ⟨99996⟩ 1 #[] true false) #[] "choose up to 1 mode"),
+    .chooseObjects {
+      candidates := #[]
+      prompt := "choose an Army to amass Orcs 1"
+      policy := .range 0 1 true
+      defaultPick := .newest
+      action := .amassArmy .orc 1 none
+      liveZone? := some .battlefield
+    },
+    .chooseObjects {
+      candidates := #[]
+      prompt := "choose an object to copy"
+      policy := .range 1 1 false
+      defaultPick := .first 1
+      action := .createTokenCopy #[] 1 false false none #[] none none #[]
+      autoResolveOnSingle := true
+    }
   ]
   let emptyDeclineAllOk :=
     emptyChoices.all fun ch =>
@@ -966,7 +992,10 @@ section Phase60Item4EventAlignment
   let gRefZero :=
     g0.record (GameEvent.manaAdded g0.turnNumber p0 #[{ mana := .colorless }])
   let refZeroCh : ResolutionChoice :=
-    .mayPayManaForReflexive #[.generic 1] 0 { body := .player (.drawCards .you (.const 1)) } none
+    .chooseBool "may pay {1} up to 0 times"
+      (cost? := some (CostSpec.ofMana (ManaCost.ofGeneric 1)))
+      (maxTimes := 0)
+      (defaultAns := .acceptIfPayable)
   let refZeroAct := defaultChoiceAction gRefZero p0 refZeroCh
   let morphLandDef : CardDef := {
     name := "P60i4 ForcedMorphLand", manaCost := ManaCost.empty, types := #[.land]
@@ -980,8 +1009,16 @@ section Phase60Item4EventAlignment
     gForced0.createEffect
       (.permission (some p0) (.playFromExile forcedExId { player := p0, withoutManaCost := true }) .untilEndOfTurn)
       (cause := some testCause)
-  let gForcedPrompt := gForced1.change (.pending (.resolutionChoice p0 (.mayCastCards #[forcedExId] false false)))
-  let forcedDefAct := defaultChoiceAction gForcedPrompt p0 (.mayCastCards #[forcedExId] false false)
+  let forcedChoice : ResolutionChoice :=
+    .castDuringResolution {
+      eligible := #[forcedExId]
+      withoutPaying := false
+      exileInstantSorceryInstead := false
+      defaultTryCast := true
+      agentTryCast := true
+    }
+  let gForcedPrompt := gForced1.change (.pending (.resolutionChoice p0 forcedChoice))
+  let forcedDefAct := defaultChoiceAction gForcedPrompt p0 forcedChoice
   let gForcedCast := mustApply gForcedPrompt p0 forcedDefAct
   let forcedManualErr :=
     match gForcedPrompt.apply p0 (.cast forcedExId) with
@@ -994,8 +1031,8 @@ section Phase60Item4EventAlignment
     forcedManualErr &&
     gForcedCast.pending == .none
 
-  -- 4h. `copyAndCast` `freeCast := false` (both `.mayCastCopy` single-copy & `.castCopiesFree`
-  --     multi-copy require paying mana!) and hand/graveyard `isDiscardableCard`!
+  -- 4h. `copyAndCast` `freeCast := false` (both single-copy & multi-copy `castDuringResolution`
+  --     require paying mana!) and hand/graveyard `isDiscardableCard`!
   let paidCopySpell : CardDef := {
     name := "P60i4 PaidCopySpell", manaCost := ManaCost.ofGenericAndColor 1 .blue, types := #[.instant]
     spellAbility := some { effect := Effect.gainLife 2 }
@@ -1007,7 +1044,7 @@ section Phase60Item4EventAlignment
           { duration := .untilEndOfTurn, copyAndCast := true, freeCast := false, maxCasts? := some 1 }) } #[]
   let gCopySingleAccept :=
     match gCopySinglePrompt.pending with
-    | .resolutionChoice q (.mayCastCopy _) => mustApply gCopySinglePrompt q .accept
+    | .resolutionChoice q (.castDuringResolution { cleanup := .ceaseCopy, .. }) => mustApply gCopySinglePrompt q .accept
     | _ => gCopySinglePrompt
   let gCopyMulti0 := insertObject (insertObject g0 paidCopySpell p0 .exile) paidCopySpell p0 .exile
   let gCopyMultiPrompt :=
@@ -1016,7 +1053,8 @@ section Phase60Item4EventAlignment
           { duration := .untilEndOfTurn, copyAndCast := true, freeCast := false }) } #[]
   let gCopyMultiCast :=
     match gCopyMultiPrompt.pending with
-    | .resolutionChoice q (.castCopiesFree ids _ _) => mustApply gCopyMultiPrompt q (.cast ids[0]!)
+    | .resolutionChoice q (.castDuringResolution { eligible := ids, cleanup := .multiFreeCopies .., .. }) =>
+      mustApply gCopyMultiPrompt q (.cast ids[0]!)
     | _ => gCopyMultiPrompt
   let nonCardTok : CardDef := {
     creature "P60i4 NonCardTok" ManaCost.empty #["Goblin"] 1 1 with
@@ -1033,13 +1071,13 @@ section Phase60Item4EventAlignment
           { grantPlayPerm? := some { duration := .untilEndOfTurn, landsAllowed := true } } } #[]
   -- `putToBattlefieldLoop` (`onlyFoodArtifact := true`) skips non-card tokens in graveyard (CR 111.8):
   let gTokFoodPut := gTokGy.putToBattlefieldLoop p0 #[tokGyId] (onlyFoodArtifact := true)
-  -- `mayCastExiledElseDamage` respects `perm.filter?` and `perm.maxTotalManaValue?`:
+  -- `mayCastOrPlay` (`castNow := true`) respects `perm.filter?` and `perm.maxTotalManaValue?`:
   let gElseDmg0 := insertObject g0 paidCopySpell p0 .exile
   let gElseDmgFiltered :=
     gElseDmg0.applyUnified p0
       { body := .bind ⟨3⟩
           (.stack (.mayCastOrPlay (.inZones { zones := #[.exile], owner := .any } .anyObject)
-            { duration := .untilEndOfTurn, filter? := some (.hasType .creature),
+            { duration := .untilEndOfTurn, castNow := true, filter? := some (.hasType .creature),
               maxTotalManaValue? := some (.const 1) }))
           (.ifCond (.not (.stepSucceeded ⟨3⟩))
             (.damage (.deal .this (.players (.matching .opponent .any)) (.const 2) {}))

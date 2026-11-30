@@ -51,7 +51,7 @@ def spearMayDiscard : Game := passBoth spearEntered
 
 #guard
   match spearMayDiscard.pending with
-  | .mayDiscardDraw ⟨0⟩ 2 => true
+  | .resolutionChoice ⟨0⟩ (.chooseObjects { action := .discardChain _ false 2 _, .. }) => true
   | _ => false
 #guard spearMayDiscard.actor == some ⟨0⟩
 #guard !spearMayDiscard.hasPriority ⟨0⟩
@@ -402,7 +402,7 @@ def bladeMustSac : Game := passBoth bladeTargeted
 
 #guard
   match bladeMustSac.pending with
-  | .sacrificeCreature ⟨1⟩ => true
+  | .resolutionChoice ⟨1⟩ (.chooseObjects { action := .sacrificeOne _, .. }) => true
   | _ => false
 #guard bladeMustSac.actor == some ⟨1⟩
 #guard !bladeMustSac.hasPriority ⟨0⟩
@@ -586,7 +586,7 @@ def vowMayAttach : Game :=
 
 #guard
   match vowMayAttach.pending with
-  | .mayAttachEquipment ⟨0⟩ id .. =>
+  | .resolutionChoice ⟨0⟩ (.chooseObjects { action := .attachEquipment id _ false, .. }) =>
     id == (namedPermanent vowMayAttach "Bofur, Reliable Guardian").id
   | _ => false
 #guard vowMayAttach.actor == some ⟨0⟩
@@ -650,7 +650,7 @@ def vowMayAttachNoGear : Game :=
 
 #guard
   match vowMayAttachNoGear.pending with
-  | .mayAttachEquipment ⟨0⟩ .. => true
+  | .resolutionChoice ⟨0⟩ (.chooseObjects { action := .attachEquipment _ _ false, .. }) => true
   | _ => false
 #guard
   match Agent.choose vowMayAttachNoGear ⟨0⟩ with

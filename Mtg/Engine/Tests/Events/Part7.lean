@@ -864,7 +864,7 @@ section Phase36Item4EventAlignment
     !gSnkStolen.sourceStillPayable snkProp &&
     !gSnkNonCreature.sourceStillPayable snkProp &&
     gSnkPaidEvt.sourceStillPayable snkProp &&
-    !gSnkStolen.proposalCostPromptStillPayable p0 (.discardForAdditionalCost p0) &&
+    !gSnkStolen.proposalCostPromptStillPayable p0 (.resolutionChoice p0 (.payProposalCost snkProp.spellId .discardCard)) &&
     gSnkFinishStolen.proposedSpell.isNone &&
     (gSnkFinishStolen.player p0).manaPool.colorless == 1 &&
     gSnkModeStolen.proposedSpell.isNone &&
@@ -902,7 +902,7 @@ section Phase36Item4EventAlignment
       (cause := some testCause)).changes #[
       .pushProposalScope p0 .turnFaceUp,
       .proposedSpell (some fdProp),
-      .pending (.sacrificePermanent p0 fdObj.id) ])
+      .pending (.resolutionChoice p0 (.payProposalCost fdObj.id .sacrificeArtifactOrCreature)) ])
   let gFdSacGranterAsCost := mustApply gFdGrantedByP0 p0 (.sacrifice p0LensId)
   let morphCopiableOk :=
     !gFdNoMorph.sourceStillPayable fdProp &&
@@ -1125,9 +1125,9 @@ section Phase36Item4EventAlignment
   let gBearLife4 := (gBearLife20.loseLife p0 16 (cause := some testCause))
   let gVehLife20 := gLife2.change (.proposedSpell (some vehLife5Prop))
   let gVehLife4 := (gVehLife20.loseLife p0 16 (cause := some testCause))
-  let cpPrompt4 : Pending := .resolutionChoice p0 (.costPicks lBear.id #[.discardACard] false)
-  let crewPrompt4 : Pending := .resolutionChoice p0 (.crew lVehAb.id lVeh.id 2)
-  let zemoPrompt4 : Pending := .resolutionChoice p0 (.zemoBoastExile lBearAb.id lBear.id)
+  let cpPrompt4 : Pending := .resolutionChoice p0 (.payProposalCost lBear.id (.costPicks #[.discardACard] false))
+  let crewPrompt4 : Pending := .resolutionChoice p0 (.payProposalCost lVeh.id (.crew lVehAb.id 2))
+  let zemoPrompt4 : Pending := .resolutionChoice p0 (.payProposalCost lBear.id (.zemoBoastExile lBearAb.id))
   let disjointAndCanPayLifeOk :=
     !gDisjOne.costPicksPayable p0 (some altarOne.id) picks2 &&
     (gDisjOne.validateActivation p0 altarOne disjointAb).toOption.isNone &&
@@ -1382,7 +1382,7 @@ private def lifeGainsSince37i1 (g : Game) (startIdx : Nat) (p : PlayerId) : Arra
   let (gClean0, cOther2) := gClean0b.move p0Bears[2]!.id .exile (cause := some testCause)
   let p3CleanBear := (gClean0.permanentsOf p3)[0]!
   let p1CleanAura := (gClean0.permanentsOf p1)[0]!
-  let outerPrompt : Pending := .resolutionChoice p0 (.mayCastCards #[cOuterCard.id] true false)
+  let outerPrompt : Pending := .resolutionChoice p0 (.castDuringResolution { eligible := #[cOuterCard.id], withoutPaying := true })
   let gClean1 :=
     (gClean0.createEffect (.layered (.objects #[p3CleanBear.id]) (.control p0) (.whileSourceOnBattlefield p1CleanAura.id))
       (cause := some testCause)).changes #[
@@ -1498,7 +1498,7 @@ private def lifeGainsSince37i2 (g : Game) (startIdx : Nat) (p : PlayerId) : Arra
   let gRr0 := setFaceDown gRr00 rrMorphInitId true
   let rrMorph := gRr0.object! rrMorphInitId
   let rrExCard := (gRr0.objects.filter (fun o => o.zone == .exile && o.owner == p0))[0]!
-  let rrOuterPrompt : Pending := .resolutionChoice p0 (.mayCastCards #[rrExCard.id] true false)
+  let rrOuterPrompt : Pending := .resolutionChoice p0 (.castDuringResolution { eligible := #[rrExCard.id], withoutPaying := true })
   let gRr1 :=
     gRr0.changes #[
       .pushContinuationFrame {},
@@ -1520,7 +1520,7 @@ private def lifeGainsSince37i2 (g : Game) (startIdx : Nat) (p : PlayerId) : Arra
   let gRrResumed :=
     (gRrStolen.changes #[
       .pushTask (.work (.gainLife p0 88 (some testCause))),
-      .pushTask (.work (.restorePending (.resolutionChoice p0 (.costPicks rrMorph.id #[.custom CostSpec.tapUntappedCreature.items[0]!] false)) none #[p1, p2])),
+      .pushTask (.work (.restorePending (.resolutionChoice p0 (.payProposalCost rrMorph.id (.costPicks #[.custom CostSpec.tapUntappedCreature.items[0]!] false))) none #[p1, p2])),
       .pushTask (.work (.gainLife p0 4 (some testCause))) ]).runUntilIdleOrPrompt 0
   -- Departure work (`+4`) ran BEFORE `rrOuterPrompt` reopened; pre-proposal `+3` waits behind `rrOuterPrompt`;
   -- and aborted proposal-tail `+88` never ran!
@@ -1549,7 +1549,7 @@ private def lifeGainsSince37i2 (g : Game) (startIdx : Nat) (p : PlayerId) : Arra
       (.control rrMorph.id p2) (cause := some testCause)
   let gRrUnconsResumed :=
     (gRrUnconsStolen.changes #[
-      .pushTask (.work (.restorePending (.resolutionChoice p0 (.costPicks rrMorph.id #[.custom CostSpec.tapUntappedCreature.items[0]!] false)) none #[p2])),
+      .pushTask (.work (.restorePending (.resolutionChoice p0 (.payProposalCost rrMorph.id (.costPicks #[.custom CostSpec.tapUntappedCreature.items[0]!] false))) none #[p2])),
       .pushTask (.work (.gainLife p0 4 (some testCause))) ]).runUntilIdleOrPrompt 0
   let gRrUnconsFinished := (mustApply gRrUnconsResumed p0 .decline).runUntilIdleOrPrompt 0
   let reverseOrResumeSomeOk :=
@@ -1580,7 +1580,7 @@ private def lifeGainsSince37i2 (g : Game) (startIdx : Nat) (p : PlayerId) : Arra
       (GameEvent.playerLeftGame gRn1.turnNumber p1 (cause := some (.gameRule .playerLeftGame)))).createEffect
       (.control rnMorph.id p2) (cause := some testCause)).changes #[
       .pushTask (.work (.gainLife p0 77 (some testCause))),
-      .pushTask (.work (.restorePending (.resolutionChoice p0 (.costPicks rnMorph.id #[.custom CostSpec.tapUntappedCreature.items[0]!] false)) none #[p1])) ]
+      .pushTask (.work (.restorePending (.resolutionChoice p0 (.payProposalCost rnMorph.id (.costPicks #[.custom CostSpec.tapUntappedCreature.items[0]!] false))) none #[p1])) ]
   let gRnDone := gRn3.runUntilIdleOrPrompt 0
   let reverseOrResumeNoneOk :=
     gRnDone.proposedSpell.isNone &&
@@ -2239,11 +2239,11 @@ section Phase37Item4EventAlignment
   let gUnpayBase :=
     (addPermanent gTf1 lmBaubleDef p0 p0).changes #[.pushProposalScope p0 .turnFaceUp, .proposedSpell (some tfProp)]
   let gUnpayStolen := gUnpayBase.createEffect (.control p2MorphId p2) (cause := some testCause)
-  let gDiscUnpay := gUnpayStolen.change (.pending (.discardForAdditionalCost p0))
+  let gDiscUnpay := gUnpayStolen.change (.pending (.resolutionChoice p0 (.payProposalCost tfProp.spellId .discardCard)))
   let h0Id := (gDiscUnpay.player p0).hand[0]!
   let gDiscRev := mustApply gDiscUnpay p0 (.discard h0Id)
   let gDiscDeclineRev := mustApply gDiscUnpay p0 .decline
-  let gSacUnpay := gUnpayStolen.change (.pending (.sacrificePermanent p0 p2MorphId))
+  let gSacUnpay := gUnpayStolen.change (.pending (.resolutionChoice p0 (.payProposalCost p2MorphId .sacrificeArtifactOrCreature)))
   let sacCandId := (gSacUnpay.permanentsOf p0).find? (fun (o : GameObject) => o.name == lmBaubleDef.name) |>.get!.id
   let gSacRev := mustApply gSacUnpay p0 (.sacrifice sacCandId)
   let gSacDeclineRev := mustApply gSacUnpay p0 .decline
@@ -2261,7 +2261,7 @@ section Phase37Item4EventAlignment
 
   -- (iv) `completeTurnFaceUp` reverses when sacrificing the morph-cost permanent loses control of `spellId`:
   let gTfPrompt :=
-    gTf1.changes #[.pushProposalScope p0 .turnFaceUp, .proposedSpell (some tfProp), .pending (.sacrificePermanent p0 p2MorphId)]
+    gTf1.changes #[.pushProposalScope p0 .turnFaceUp, .proposedSpell (some tfProp), .pending (.resolutionChoice p0 (.payProposalCost p2MorphId .sacrificeArtifactOrCreature))]
   -- Sacrificing `p0HelmId` returns `p2MorphId` to `p2`, so `completeTurnFaceUp` reverses (restoring `p0HelmId`
   -- to `.battlefield` and keeping `p2MorphId` face-down)!
   let gTfReversed := mustApply gTfPrompt p0 (.sacrifice p0HelmId)
@@ -2295,7 +2295,7 @@ section Phase37Item4EventAlignment
     sourceId := some pwId, activation := some pwSacAb, needsSacrificeOther := true
   }
   let gPwPrompt :=
-    gPw2.changes #[.proposedSpell (some pwProp), .pending (.sacrificePermanent p0 pwId)]
+    gPw2.changes #[.proposedSpell (some pwProp), .pending (.resolutionChoice p0 (.payProposalCost pwId .sacrificeArtifactOrCreature))]
   let gPwReversed := mustApply gPwPrompt p0 (.sacrifice pwHelmId)
   -- And when `p0` sacrifices an unrelated artifact (keeping control & 3 loyalty >= 2), loyalty IS paid and ability stays on stack!
   let extraArtDef : CardDef := { name := "P37i4 Bauble", types := #[.artifact] }
@@ -2309,7 +2309,7 @@ section Phase37Item4EventAlignment
     sourceId := some pwId, activation := some pwSacAb, needsSacrificeOther := true
   }
   let gPwOkPrompt :=
-    gPwOk2.changes #[.proposedSpell (some pwOkProp), .pending (.sacrificePermanent p0 pwId)]
+    gPwOk2.changes #[.proposedSpell (some pwOkProp), .pending (.resolutionChoice p0 (.payProposalCost pwId .sacrificeArtifactOrCreature))]
   let gPwSucceeded := mustApply gPwOkPrompt p0 (.sacrifice baubleId)
   let loyaltyPostSacOk :=
     gPwReversed.proposedSpell.isNone &&
@@ -2656,7 +2656,7 @@ private def lifeGainsSince38i2 (g : Game) (startIdx : Nat) (p : PlayerId) : Arra
   let gOrd0 := setFaceDown gOrd00 ordMorphId true
   let ordMorph := gOrd0.object! ordMorphId
   let ordExCard := (gOrd0.objects.filter (fun o => o.zone == .exile && o.owner == p0))[0]!
-  let ordOuterPrompt : Pending := .mayCastExiledElseDamage p0 ordExCard.id 0 none
+  let ordOuterPrompt : Pending := .resolutionChoice p0 (.castDuringResolution { eligible := #[ordExCard.id], withoutPaying := true, acceptSingle := true, filter := .fromExileNonland })
   let ordStartIdx := gOrd0.events.size
   -- `ckpt` has `pending = ordOuterPrompt` AND pre-proposal tasks `[+7, .restorePending (.scry p1 1)]` below `.proposalScope`:
   let gOrdCkpt :=
@@ -2699,7 +2699,7 @@ private def lifeGainsSince38i2 (g : Game) (startIdx : Nat) (p : PlayerId) : Arra
       (.control ordMorph.id p2) (cause := some testCause)
   let gPopRewound :=
     (gPopSteal.changes #[
-      .pushTask (.work (.restorePending (.resolutionChoice p0 (.costPicks ordMorph.id #[.custom CostSpec.tapUntappedCreature.items[0]!] false)) none #[p3])),
+      .pushTask (.work (.restorePending (.resolutionChoice p0 (.payProposalCost ordMorph.id (.costPicks #[.custom CostSpec.tapUntappedCreature.items[0]!] false))) none #[p3])),
       .pushTask (.work (.gainLife p0 4 (some testCause))) ]).runUntilIdleOrPrompt 0
   let popBeforeDeclineOk :=
     mustHold s!"2a.ii.prePend:{reprStr gPopRewound.pending}" (gPopRewound.pending == ordOuterPrompt) &&
@@ -3214,7 +3214,7 @@ section Phase38Item4EventAlignment
   let gPxSet := gPxAnnounced.change (.proposedSpell (some pxProp))
   let plusXPayableOk :=
     gPxSet.sourceStillPayable pxProp &&
-    gPxSet.proposalCostPromptStillPayable p0 (.sacrificePermanent p0 pwId)
+    gPxSet.proposalCostPromptStillPayable p0 (.resolutionChoice p0 (.payProposalCost pwId .sacrificeArtifactOrCreature))
   -- `!exileSource` graveyard/hand guards:
   let badGyExileAb : ActivatedAbility := {
     activeZones := #[.graveyard], cost := CostSpec.ofItems #[.exile (.exact 1) .battlefield .self], effect := Effect.gainLife 1
@@ -3382,7 +3382,7 @@ section Phase38Item4EventAlignment
       (.replacement {
         id := mSRidB, source := some abMaLeyB, controller := some p0, affectedPlayer := p0,
         kind := .exileInsteadOfGraveyard none false }) (cause := some testCause)).change
-      (.pending (.mayPayGeneric p0 1)))
+      (.pending (.resolutionChoice p0 (.chooseBool "may pay" (some (CostSpec.ofGeneric 1))))))
   let lotusId := (gAbMa0.permanentsOf p0).find? (·.name == sacManaDef.name) |>.get!.id
   let gAbMaPaused :=
     match gAbMa0.activateManaAbility p0 lotusId 0 #[.colored .red] with
@@ -3442,7 +3442,7 @@ section Phase38Item4EventAlignment
     originalSnapshot := gCrStack.snapshot crAb, kind := .activatedAbility, sourceId := some skiffId
   }
   let gCrStolen :=
-    (gCrStack.changes #[.proposedSpell (some crProp), .pending (.resolutionChoice p0 (.crew crAb.id skiffId 2))]).createEffect
+    (gCrStack.changes #[.proposedSpell (some crProp), .pending (.resolutionChoice p0 (.payProposalCost skiffId (.crew crAb.id 2)))]).createEffect
       (.control skiffId p2) (cause := some testCause)
   let gCrReversed := mustApply gCrStolen p0 (.choosePermanents #[crewBearId])
 
@@ -3455,7 +3455,7 @@ section Phase38Item4EventAlignment
     sourceId := some zemoId, activation := some ActivatedAbility.zemoBoastAbility
   }
   let gZmStolen :=
-    (gZmStack.changes #[.proposedSpell (some zmProp), .pending (.resolutionChoice p0 (.zemoBoastExile zmAb.id zemoId))]).createEffect
+    (gZmStack.changes #[.proposedSpell (some zmProp), .pending (.resolutionChoice p0 (.payProposalCost zemoId (.zemoBoastExile zmAb.id)))]).createEffect
       (.control zemoId p2) (cause := some testCause)
   let gZmReversed := mustApply gZmStolen p0 (.choosePermanents #[fuelGyId])
 

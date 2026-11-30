@@ -145,7 +145,7 @@ the other dies as a 0/0. -/
 def bardAmass : Game :=
   let g := withBard.amassGoblins ⟨0⟩ 3
   match g.pending with
-  | .resolutionChoice ⟨0⟩ (.chooseCards ids 1 purpose) =>
+  | .resolutionChoice ⟨0⟩ (.chooseObjects { candidates := ids, action := purpose, .. }) =>
     let cause := g.stashedCause
     let g := (g.change (.pending .none)).change (.stashedCause none)
     g.finishChooseCards ⟨0⟩ #[ids[1]!] purpose (cause := cause)
@@ -1232,7 +1232,7 @@ def garrisonTapsSelf : Except String Game :=
   let g := addPermanent afterDraw minasTirithGarrison ⟨0⟩ ⟨0⟩
   let g := g.applyTriggeredAbility ⟨0⟩ .onAttackTapHumansDraw
     (some (namedPermanent g "Minas Tirith Garrison").id)
-  g.choosePermanents ⟨0⟩ #[(namedPermanent g "Minas Tirith Garrison").id]
+  g.apply ⟨0⟩ (.choosePermanents #[(namedPermanent g "Minas Tirith Garrison").id])
 
 def garrisonTapsSelfOk : Bool :=
   match garrisonTapsSelf with
@@ -1306,8 +1306,9 @@ def garrisonTapAttackerOk : Bool :=
   let g := addPermanent g human ⟨0⟩ ⟨0⟩
   let h := namedPermanent g "Townsfolk"
   let g := g.markAttacking h.id
-  let g := g.change (.pending (.tapHumans ⟨0⟩))
-  match g.choosePermanents ⟨0⟩ #[(namedPermanent g "Townsfolk").id] with
+  let g := g.applyTriggeredAbility ⟨0⟩ .onAttackTapHumansDraw
+    (some (namedPermanent g "Minas Tirith Garrison").id)
+  match g.apply ⟨0⟩ (.choosePermanents #[(namedPermanent g "Townsfolk").id]) with
   | .error _ => false
   | .ok g =>
     (namedPermanent g "Townsfolk").status.tapped &&

@@ -139,26 +139,30 @@ def stepEffect (g : Game) (e : Effect) (sourceId : Option ObjectId := none) : Ga
 searching the library when a matching card is already in hand. -/
 def takeSearch (g : Game) : Game :=
   match g.pending, g.actor with
-  | .resolutionChoice _ (.maySearchLibrary eligible _ dest ..), some p =>
+  | .resolutionChoice _ (.chooseBool _ _ _ _ (.maySearch searchSpec _ _ zones) ..), some p =>
+    let eligible := searchSpec.candidates
     let handElig := eligible.filter (fun id => (g.findObject? id).any (·.zone == .hand p))
-    if dest == .battlefieldFromHandOrLibrary && !handElig.isEmpty then
+    if zones.contains .hand && !handElig.isEmpty then
       let g := mustApply g p .decline
       match g.pending, g.actor with
-      | .resolutionChoice _ (.searchLibrary ids n ..), some q =>
-        if ids.isEmpty then mustApply g q .decline
-        else mustApply g q (.choosePermanents (ids.extract 0 n))
+      | .resolutionChoice _ (.chooseObjects spec), some q =>
+        let n := match spec.policy with | .range _ hi _ _ => hi | _ => 1
+        if spec.candidates.isEmpty then mustApply g q .decline
+        else mustApply g q (.choosePermanents (spec.candidates.extract 0 n))
       | _, _ => g
     else if eligible.isEmpty then mustApply g p .decline
     else
       let g := mustApply g p .accept
       match g.pending, g.actor with
-      | .resolutionChoice _ (.searchLibrary ids n ..), some q =>
-        if ids.isEmpty then mustApply g q .decline
-        else mustApply g q (.choosePermanents (ids.extract 0 n))
+      | .resolutionChoice _ (.chooseObjects spec), some q =>
+        let n := match spec.policy with | .range _ hi _ _ => hi | _ => 1
+        if spec.candidates.isEmpty then mustApply g q .decline
+        else mustApply g q (.choosePermanents (spec.candidates.extract 0 n))
       | _, _ => g
-  | .resolutionChoice _ (.searchLibrary eligible count ..), some p =>
-    if eligible.isEmpty then mustApply g p .decline
-    else mustApply g p (.choosePermanents (eligible.extract 0 count))
+  | .resolutionChoice _ (.chooseObjects spec), some p =>
+    let count := match spec.policy with | .range _ hi _ _ => hi | _ => 1
+    if spec.candidates.isEmpty then mustApply g p .decline
+    else mustApply g p (.choosePermanents (spec.candidates.extract 0 count))
   | _, _ => g
 
 def declineSearch (g : Game) : Game :=
@@ -206,7 +210,7 @@ player can look at the entire library (CR 701.23a), then shuffles on decline. -/
   let before := g0.log.size
   let offered := stepEffect g0 Effect.triggerSearchForest
   let g := declineSearch offered
-  (match offered.pending with | .resolutionChoice _ (.searchLibrary eligible ..) => eligible.isEmpty | _ => false) &&
+  (match offered.pending with | .resolutionChoice _ (.chooseObjects spec) => spec.candidates.isEmpty | _ => false) &&
     g.pending == .none && !onBattlefield g "Search Mountain" &&
     inLibrary g caster "Search Mountain" && shuffledSince before g &&
     logContains g "finds no Forest card"
@@ -235,7 +239,7 @@ then declining finds nothing and shuffles. -/
   let before := g0.log.size
   let offered := stepEffect g0 Effect.triggerSearchBasicLandToHand
   let g := declineSearch offered
-  (match offered.pending with | .resolutionChoice _ (.searchLibrary eligible ..) => eligible.isEmpty | _ => false) &&
+  (match offered.pending with | .resolutionChoice _ (.chooseObjects spec) => spec.candidates.isEmpty | _ => false) &&
     g.pending == .none && inLibrary g caster "Search Canopy" &&
     !inHand g caster "Search Canopy" && shuffledSince before g &&
     logContains g "finds no basic land card"
@@ -269,7 +273,7 @@ finds nothing and does shuffle. -/
   let offered := stepEffect g0 searchBasicOnTop
   let looking := mustApply offered caster .accept
   let g := declineSearch looking
-  (match looking.pending with | .resolutionChoice _ (.searchLibrary eligible ..) => eligible.isEmpty | _ => false) &&
+  (match looking.pending with | .resolutionChoice _ (.chooseObjects spec) => spec.candidates.isEmpty | _ => false) &&
     g.pending == .none && shuffledSince before g &&
     logContains g "finds no basic land card"
 

@@ -783,7 +783,7 @@ private def testColossus : CardDef := {
   let gPaused := g2.createKindTokens p0 maxPowerCopySpec 1
   let pausedOk :=
     match gPaused.pending with
-    | .resolutionChoice who (.chooseTokenCopyObject ids _ 1 false false none ..) =>
+    | .resolutionChoice who (.chooseObjects { candidates := ids, action := .createTokenCopy _ 1 false false none .., .. }) =>
       who == p0 && ids == #[dragonId, colossusId]
     | _ => false
   -- Choose the SECOND tied creature (`colossusId`), proving the player's choice (not board order) wins.
@@ -804,7 +804,7 @@ private def testColossus : CardDef := {
     (tapped := true) (holds := true)
   let atkTieOk :=
     match gAtkTie.pending with
-    | .resolutionChoice who (.chooseTokenCopyObject ids _ 2 true true none ..) =>
+    | .resolutionChoice who (.chooseObjects { candidates := ids, action := .createTokenCopy _ 2 true true none .., .. }) =>
       who == p0 && ids == #[dragonId, colossusId] &&
       match gAtkTie.answerResolutionChoice p0 (.objects #[colossusId]) with
       | .ok gNeedAtk1 =>

@@ -390,7 +390,7 @@ def dilemmaCountered : Game :=
   let g2 := toNextUpkeep (toNextUpkeep g)
   let avail :=
     match g2.pending with
-    | .resolutionChoice _ (.stackTriggerUnusedMode _ _ av true) => av
+    | .resolutionChoice _ (.chooseOption (.mode (.stackTriggerUnused _ _ true) av _)) => av
     | _ => #[]
   fizzled && avail == #[1, 2, 3]
 
@@ -407,7 +407,7 @@ def dilemmaCountered : Game :=
   let gOppUpkeep := toNextUpkeep gSteal
   let oppAvail :=
     match gOppUpkeep.pending with
-    | .resolutionChoice p (.stackTriggerUnusedMode _ _ av true) => (p, av)
+    | .resolutionChoice p (.chooseOption (.mode (.stackTriggerUnused _ _ true) av _)) => (p, av)
     | _ => (⟨0⟩, #[])
   -- Ruling 1155: once mode 3 is also marked chosen, next upkeep trigger is removed from stack.
   let gAll4 := g.record (GameEvent.triggerModeChosen g.turnNumber km.id 3 (lifetime := true))
@@ -478,7 +478,7 @@ def dilemmaCountered : Game :=
   let gPrompt := mustApply g ⟨0⟩ (.choosePermanents #[data.id, data.id, data.id])
   let promptedKinds :=
     match gPrompt.pending with
-    | .resolutionChoice ⟨0⟩ (.chooseCostCounterKinds _ _ true tid kinds _ _ none) =>
+    | .resolutionChoice ⟨0⟩ (.payProposalCost _ (.counterKinds _ true tid kinds _ _)) =>
       tid == data.id && kinds == #[.plusOnePlusOne, .stun]
     | _ => false
   -- Mana was already paid, so cancelling during counter-kind choice is rejected.
@@ -515,7 +515,7 @@ def dilemmaCountered : Game :=
   let gPrompt := mustApply g ⟨0⟩ (.choosePermanents #[data.id, ogre.id, bear.id])
   let promptedOnce :=
     match gPrompt.pending with
-    | .resolutionChoice ⟨0⟩ (.chooseCostCounterKinds _ _ true tid kinds rem _ none) =>
+    | .resolutionChoice ⟨0⟩ (.payProposalCost _ (.counterKinds _ true tid kinds rem _)) =>
       tid == data.id && kinds == #[.plusOnePlusOne, .stun] && rem == #[ogre.id, bear.id]
     | _ => false
   -- Choose stun on Data; ogre (-1/-1) and bear (+1/+1) auto-remove with no extra prompts.

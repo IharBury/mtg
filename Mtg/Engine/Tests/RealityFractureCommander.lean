@@ -89,7 +89,7 @@ def pathed : Game :=
 #guard pathed.objects.any (fun o => o.name == "Gray Ogre" && o.zone == .exile)
 #guard
   match pathed.pending with
-  | .resolutionChoice _ (.maySearchLibrary ..) => true
+  | .resolutionChoice _ (.chooseBool _ _ _ _ (.maySearch ..) ..) => true
   | _ => false
 
 def swordsLife : Game :=

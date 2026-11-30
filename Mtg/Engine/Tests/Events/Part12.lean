@@ -24,6 +24,10 @@ section Phase46Item1EventAlignment
   --             pushes an idempotent `.sbaFixpoint` on `g.tasks` above lower queued `.work`
   --             frames, restores `savedIn` at fixpoint before lower work runs, and drains
   --             lower `.work` frames in LIFO order (`100 >> 10 >> 1`) once the prompt resolves:
+  let payGen (q : PlayerId) (n : Nat) : Pending :=
+    .resolutionChoice q (.chooseBool s!"may pay \{{n}}"
+      (cost? := some (CostSpec.ofGeneric n))
+      (defaultAns := .payManaForAgent) (kind := .interp false true none))
   let gLegBase := addPermanent (addPermanent g4 legBearDef p0 p0) legBearDef p0 p0
   let legIds := ((gLegBase.permanentsOf p0).filter (·.name == legBearDef.name)).map (·.id)
   let gOrdLeave0 :=
@@ -37,7 +41,7 @@ section Phase46Item1EventAlignment
   let preOrdLeaveIdx := gOrdLeave0.events.size
   let (gOrdLeaveMerged, _, _) :=
     (gOrdLeave0.record (GameEvent.playerLost gOrdLeave0.turnNumber p2 .lifeZeroOrLess)).checkSBACountedWithLeaves
-      (savedIn := some (.mayPayGeneric p0 3)) (departedIn := #[p3])
+      (savedIn := some (payGen p0 3)) (departedIn := #[p3])
   let gOrdLeaveAtPrompt := mustApply gOrdLeaveMerged p0 (.keepLegend legIds[0]!)
   let gOrdLeaveDone := mustApply gOrdLeaveAtPrompt p0 .decline
   let ordLeaveSlice := gOrdLeaveDone.events.extract preOrdLeaveIdx gOrdLeaveDone.events.size
@@ -61,7 +65,7 @@ section Phase46Item1EventAlignment
   let preOrdSbaIdx := gOrdSba0.events.size
   let (gOrdSbaMerged, _, _) :=
     (gOrdSba0.record (GameEvent.playerLost gOrdSba0.turnNumber p2 .lifeZeroOrLess)).checkSBACountedWithLeaves
-      (savedIn := some (.mayPayGeneric p0 4)) (departedIn := #[p2])
+      (savedIn := some (payGen p0 4)) (departedIn := #[p2])
   let gOrdSbaAtPrompt := mustApply gOrdSbaMerged p0 (.keepLegend legIds[0]!)
   let gOrdSbaDone := mustApply gOrdSbaAtPrompt p0 .decline
   let ordSbaSlice := gOrdSbaDone.events.extract preOrdSbaIdx gOrdSbaDone.events.size
@@ -95,11 +99,11 @@ section Phase46Item1EventAlignment
   let gFreeCpPrompt :=
     gFreeCp0.changes #[
       .pushContinuationFrame {},
-      .pending (.resolutionChoice p0 (.castCopiesFree #[cp1Obj.id, cp2Obj.id] 2 1)) ]
+      .pending (.resolutionChoice p0 (.castDuringResolution (.freeCopies #[cp1Obj.id, cp2Obj.id] 2 1))) ]
   -- `p0` proposes `cp1Obj`: `pendingFreeCopies` now holds `(p0, #[cp2Obj.id], 0, 0)` while `p0` is at `.chooseAdditionalCost p0`:
   let gFreeCpProposed := mustApply gFreeCpPrompt p0 (.cast cp1Obj.id)
   let gFreeCpAfterP2 := mustApply gFreeCpProposed p2 .concede
-  -- Choose to pay `{2}` with empty mana pool, then click `.pay` -> CR 734.1 reverses back to `.castCopiesFree` with `cp2Obj` intact!
+  -- Choose to pay `{2}` with empty mana pool, then click `.pay` -> CR 734.1 reverses back to `.freeCopies` with `cp2Obj` intact!
   let gFreeCpReversed := mustApply (mustApply gFreeCpAfterP2 p0 (.chooseAdditionalCost true)) p0 .pay
   -- Conversely, if `p0` has `{2}` mana and completes casting `cp1Obj`, `finishPostCast` ceases uncastable `cp2Obj`:
   let gFreeCpPayable := gFreeCpAfterP2.addMana p0 .colorless 2
@@ -107,14 +111,14 @@ section Phase46Item1EventAlignment
 
   let item1aOk :=
     mustHold "1a_leaveSeqOrder"
-      (gOrdLeaveAtPrompt.pending == .mayPayGeneric p0 3 &&
+      (gOrdLeaveAtPrompt.pending == payGen p0 3 &&
        (gOrdLeaveAtPrompt.player p2).leftTheGame &&
        (gOrdLeaveAtPrompt.player p0).life == 20 &&
        leaveOrderOk &&
        (gOrdLeaveDone.player p0).life == 131 &&
        gOrdLeaveDone.pending == .none) &&
     mustHold "1a_sbaSeqOrder"
-      (gOrdSbaAtPrompt.pending == .mayPayGeneric p0 4 &&
+      (gOrdSbaAtPrompt.pending == payGen p0 4 &&
        (gOrdSbaAtPrompt.player p2).leftTheGame &&
        (gOrdSbaAtPrompt.player p0).life == 20 &&
        sbaOrderOk &&
@@ -124,7 +128,7 @@ section Phase46Item1EventAlignment
       (gFreeCpProposed.pendingFreeCopies == some (p0, #[cp2Obj.id], 0, 0) &&
        gFreeCpAfterP2.pendingFreeCopies == some (p0, #[cp2Obj.id], 0, 0) &&
        (gFreeCpAfterP2.findObject? cp2Obj.id).any (·.zone == .exile) &&
-       gFreeCpReversed.pending == .resolutionChoice p0 (.castCopiesFree #[cp1Obj.id, cp2Obj.id] 2 1) &&
+       gFreeCpReversed.pending == .resolutionChoice p0 (.castDuringResolution (.freeCopies #[cp1Obj.id, cp2Obj.id] 2 1)) &&
        (gFreeCpReversed.findObject? cp1Obj.id).any (·.zone == .exile) &&
        (gFreeCpReversed.findObject? cp2Obj.id).any (·.zone == .exile) &&
        gFreeCpCastDone.stack.size == 1 &&
@@ -153,7 +157,7 @@ section Phase46Item1EventAlignment
     (gP1Gone.changes #[.pushContinuationFrame {}, .pushTask (.driver (.concedeTail fcOrdinary))]).finishAndGrantPriority p0
 
   -- `WorkStep.finishPostCast`: direct cast grants caster (`p1`), enclosing resolution driver preserves `p0`,
-  -- castable `pendingFreeCopies` opens `.castCopiesFree`, and exhausted copies cease to exist (CR 704.5e):
+  -- castable `pendingFreeCopies` opens `.freeCopies`, and exhausted copies cease to exist (CR 704.5e):
   let gPcWithCastable :=
     gFreeCp0.changes #[
       .pushContinuationFrame {},
@@ -211,7 +215,9 @@ section Phase46Item1EventAlignment
 
   let tricksterTasks : Array EngineChange := #[
     .pushTask (.work (.gainLife p0 0 none)),
-    .pushTask (.work (.restorePending (.resolutionChoice p1 (.tricksterLibrary p0 ⟨99999⟩ (some ⟨99998⟩) none)))) ]
+    .pushTask (.work (.restorePending (.resolutionChoice p1
+      (.chooseOption (.mode (.interp true "second from the top" (some ⟨99999⟩) false 0 (some p0)) #[0, 1]
+        "put second from the top or on the bottom"))))) ]
   let gFcQueuedViaRestore :=
     gP1Gone.changes (#[
       .pushContinuationFrame {},
@@ -269,7 +275,7 @@ section Phase46Item1EventAlignment
        gPcQueuedViaRestore.queuedPriorityRecipient? == some p3 &&
        gPcAfterQueued.priority == p3 &&
        noPcOverwriteToP0 &&
-       gPcCastableRun.pending == .resolutionChoice p1 (.castCopiesFree #[cp1Obj.id] 2 1) &&
+       gPcCastableRun.pending == .resolutionChoice p1 (.castDuringResolution (.freeCopies #[cp1Obj.id] 2 1)) &&
        gPcExhaustedRun.pending == .none &&
        gPcExhaustedRun.priority == p1 &&
        (gPcExhaustedRun.findObject? cp1Obj.id).isNone) &&
@@ -1221,7 +1227,9 @@ private def mustStepAgent46 (g : Game) (p : PlayerId) : Game :=
        (gPchanTapped.player p0).manaPool.restrictedEntries ==
          #[(.colored .red, .subtypeSpellOrSource .goblin), (.colored .red, .subtypeSpellOrSource .goblin)] &&
        (gL3ShrineTapped.player p0).manaPool.restrictedEntries == #[(.colored .blue, .subtypeSpellOrSource .wizard)] &&
-       gHoardResPrompt.pending == .resolutionChoice p0 (.addManaColors 4 (.subtypeSpell .goblin)))
+       (match gHoardResPrompt.pending with
+        | .resolutionChoice q (.chooseOption (.color 4 (some (.subtypeSpell .goblin)) _)) => q == p0
+        | _ => false))
 
   mustHold "4a.multiTapSubsetAndChooseX" item4aOk &&
   mustHold "4b.spellScopedSacAndTreasureProvenance" item4bOk &&

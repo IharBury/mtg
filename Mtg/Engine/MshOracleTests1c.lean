@@ -149,7 +149,7 @@ def sheHulkMayDeclineOk : Bool :=
     (some she.id) #[Target.permanent giant.id]
     #[] (some 1)
   match g.pending with
-  | .resolutionChoice _ (.sheHulkMayDamage ..) =>
+  | .resolutionChoice _ (.chooseBool _ none 1 .decline .interp ..) =>
     let declined := mustApply g ⟨0⟩ .decline
     let n := (declined.waitingTriggers.filter (fun t =>
       t.source.name == "The Sensational She-Hulk")).size
@@ -355,7 +355,7 @@ def blackWidowChoiceOk : Bool :=
         (.onWatch Effect.watchCombatDamageExileUntilNonland)
         (some widow.id) #[Target.player ⟨1⟩]
      match g.pending with
-     | .resolutionChoice _ (.widowMayCounter _ (some _)) =>
+     | .resolutionChoice _ (.chooseBool _ none 1 .decline .interp (some _) _) =>
        let accepted := mustApply g ⟨0⟩ .accept
        let declined := mustApply g ⟨0⟩ .decline
        (namedPermanent accepted "Black Widow, Super Spy").status.plusOnePlusOne == 1 &&
@@ -376,7 +376,7 @@ def blackWidowChoiceOk : Bool :=
      let g := g.applyTriggeredAbility ⟨0⟩
        (.onWatch Effect.watchCombatDamageExileUntilNonland) (some widow.id) #[]
      match g.pending with
-     | .resolutionChoice _ (.widowMayCounter ..) => (g.player ⟨1⟩).library.size == 1
+     | .resolutionChoice _ (.chooseBool ..) => (g.player ⟨1⟩).library.size == 1
      | _ => false)
 
 #guard blackWidowChoiceOk
@@ -446,7 +446,7 @@ def ultronMayPayCopyOk : Bool :=
   let tokens (g : Game) :=
     (g.battlefield.filter (fun o => o.printed.isToken && o.name == "The Mind Stone")).size
   match g.pending with
-  | .resolutionChoice _ (.ultronMayPay _) =>
+  | .resolutionChoice _ (.chooseBool _ (some _) 1 .decline .interp ..) =>
     let declined := mustApply g ⟨0⟩ .decline
     tokens declined == 0 &&
       (let paid := mustApply g ⟨0⟩ .accept
@@ -469,7 +469,7 @@ def blackPantherModeOk : Bool :=
   let soldiers (g : Game) :=
     (g.battlefield.filter (fun o => o.printed.isToken && g.hasSubtype o .soldier)).size
   match g.pending with
-  | .resolutionChoice _ (.triggerModes _ 1 _) =>
+  | .resolutionChoice _ (.chooseOption (.mode (.stackTrigger _ 1 _ false false) _ _)) =>
     let soldier := (mustApply g ⟨0⟩ (.chooseMode 0)).resolveTop
     let pumped := (mustApply g ⟨0⟩ (.chooseMode 1)).resolveTop
     soldiers soldier == 1 &&
@@ -530,7 +530,7 @@ def speedballMayRetargetOk : Bool :=
     | some e => e.targets[0]?
     | none => none
   match g.pending with
-  | .resolutionChoice _ (.mayChangeSpellTarget _ 0 _) =>
+  | .resolutionChoice _ (.retargetStackObjects _ 0 _ false) =>
     let kept := mustApply g ⟨0⟩ .decline
     target0 kept == some (Target.permanent speed.id) &&
       (let changed := mustApply g ⟨0⟩ (.choosePermanents #[bears.id])
@@ -551,7 +551,7 @@ def daredevilMayDeclineOk : Bool :=
   let g := g.applyTriggeredAbility ⟨0⟩ (.onYouAttacking Effect.youAttackingExileTopHeroPump)
     (some dd.id)
   match g.pending with
-  | .resolutionChoice _ (.daredevilMayExile _) =>
+  | .resolutionChoice _ (.chooseBool _ none 1 .accept .interp (some _) _) =>
     let g := mustApply g ⟨0⟩ .decline
     (g.player ⟨0⟩).library.size == top &&
       g.pumpOf (namedPermanent g "Daredevil, Man Without Fear") == (0, 0)
@@ -566,14 +566,14 @@ def visionModeChoiceOk : Bool :=
   let vis := namedPermanent g "The Vision"
   let g := g.applyTriggeredAbility ⟨0⟩ (.onCasting Effect.castingVisionModes) (some vis.id)
   match g.pending with
-  | .resolutionChoice _ (.visionMode _ available) =>
+  | .resolutionChoice _ (.chooseOption (.mode (.interp false ..) available _)) =>
     available == #[0, 1, 2] &&
       (let g := mustApply g ⟨0⟩ (.chooseMode 0)
        let vis := namedPermanent g "The Vision"
        g.hasDoubleStrike vis && g.modesChosenThisTurn vis.id == #[0] &&
          (let g := g.applyTriggeredAbility ⟨0⟩ (.onCasting Effect.castingVisionModes) (some vis.id)
           match g.pending with
-          | .resolutionChoice _ (.visionMode _ available) =>
+          | .resolutionChoice _ (.chooseOption (.mode (.interp false ..) available _)) =>
             available == #[1, 2] &&
               (let g := mustApply g ⟨0⟩ (.chooseMode 1)
                let vis := namedPermanent g "The Vision"
@@ -583,7 +583,7 @@ def visionModeChoiceOk : Bool :=
                     (let g := g.applyTriggeredAbility ⟨0⟩
                        (.onCasting Effect.castingVisionModes) (some vis.id)
                      match g.pending with
-                     | .resolutionChoice _ (.visionMode _ available) => available == #[0, 1, 2]
+                     | .resolutionChoice _ (.chooseOption (.mode (.interp false ..) available _)) => available == #[0, 1, 2]
                      | _ => false)))
           | _ => false))
   | _ => false
@@ -734,7 +734,7 @@ def moonstoneMayExileOk : Bool :=
   let g := g.applyTriggeredAbility ⟨0⟩ (.onResource Effect.resourceDiscardExilePlay)
     (some moon.id) #[]
   match g.pending with
-  | .resolutionChoice _ (.moonstoneMayExile _) =>
+  | .resolutionChoice _ (.chooseBool _ none 1 .decline .interp ..) =>
     let kept := mustApply g ⟨0⟩ .decline
     (kept.objects.any (fun o => o.name == "Lightning Bolt" && o.zone == .graveyard ⟨0⟩)) &&
       (let exiled := mustApply g ⟨0⟩ .accept
@@ -844,7 +844,7 @@ def rapidRescueMayReturnOk : Bool :=
   let g := addToLibraryTop (addToLibraryTop afterDraw lightningBolt ⟨0⟩) forest ⟨0⟩
   let g := g.applyEffect ⟨0⟩ rapidRescue.spellEffect.get! #[]
   match g.pending with
-  | .resolutionChoice _ (.mayPutMilledPermanent ids _) =>
+  | .resolutionChoice _ (.chooseObjects { candidates := ids, action := .toHand, .. }) =>
     ids.size == 1 &&
       (let declined := mustApply g ⟨0⟩ .decline
        (declined.player ⟨0⟩).life == 22 &&
@@ -867,7 +867,7 @@ def restorativeTechniqueOk : Bool :=
     #[Target.permanent bear.id, Target.player ⟨1⟩]
   (g.player ⟨1⟩).life == 22 &&
     match g.pending with
-    | .resolutionChoice _ (.searchLibrary _ _ _ _ _) =>
+    | .resolutionChoice _ (.chooseObjects { action := .finishSearch .., .. }) =>
       let g := mustApply g ⟨1⟩ .decline
       (namedPermanent g "Grizzly Bears").status.plusOnePlusOne == 1 &&
         logContains g "shuffles"
@@ -884,7 +884,7 @@ def armorWarsChaptersOk : Bool :=
   let theirs := (g.player ⟨1⟩).hand.size
   let g := g.applyEffect ⟨0⟩ Effect.mayDrawPerArtifactOppsDraw #[]
   match g.pending with
-  | .resolutionChoice _ (.mayDrawThenEachOpponentDraws 1) =>
+  | .resolutionChoice _ (.chooseBool _ none 1 .decline .interp ..) =>
     let declined := mustApply g ⟨0⟩ .decline
     (declined.player ⟨0⟩).hand.size == mine &&
       (declined.player ⟨1⟩).hand.size == theirs &&
@@ -920,7 +920,7 @@ def originHeroOrDrawOk : Bool :=
   let before := (g.player ⟨0⟩).hand.size
   let g := g.applyAbilityEffect ⟨0⟩ originOfTheAvengers.sagaChapters[1]!.effect #[]
   match g.pending with
-  | .resolutionChoice _ (.mayPutHeroFromHandOrDraw ids) =>
+  | .resolutionChoice _ (.chooseObjects { candidates := ids, action := .putFromHand .., .. }) =>
     ids.contains reptil.id &&
       (let declined := mustApply g ⟨0⟩ .decline
        (declined.player ⟨0⟩).hand.size == before + 1 &&
@@ -942,7 +942,7 @@ def visionOfLoveDrawTwoOk : Bool :=
   let before := (g.player ⟨0⟩).hand.size
   let g := g.applyEffect ⟨0⟩ (Effect.maySacArtifactOrDiscardDraw 2) #[]
   match g.pending with
-  | .maySacArtifactOrDiscard _ 2 =>
+  | .resolutionChoice ⟨0⟩ (.chooseObjects { action := .payPickThen .., .. }) =>
     let stone := namedPermanent g "The Mind Stone"
     let paid := mustApply g ⟨0⟩ (.sacrifice stone.id)
     (paid.player ⟨0⟩).hand.size == before + 2 &&
@@ -1030,7 +1030,8 @@ def visionQuestOk : Bool :=
   let gSmall := g.applyEffect ⟨0⟩ vqEff #[] (chosenX := some 2)
   let smallChoiceOk :=
     match gSmall.pending with
-    | .resolutionChoice _ (.maySearchLibrary eligible 1 (.battlefieldFromGraveyardOrLibrary #[(.plusOnePlusOne, 2)]) _ _) =>
+    | .resolutionChoice _ (.chooseBool _ _ _ _
+        (.maySearch { candidates := eligible, policy := .range 0 1 true _, action := .finishSearch (.battlefield false #[(.plusOnePlusOne, 2)]) .., .. } _ _ _) _ _) =>
       eligible.isEmpty &&
         (let beforeDecl := gSmall.log.size
          let gDecl := mustApply gSmall ⟨0⟩ .decline
@@ -1042,7 +1043,7 @@ def visionQuestOk : Bool :=
         (let beforeAcc := gSmall.log.size
          let gAcc := mustApply gSmall ⟨0⟩ .accept
          match gAcc.pending with
-         | .resolutionChoice _ (.searchLibrary ids 1 (.battlefieldFromGraveyardOrLibrary #[(.plusOnePlusOne, 2)]) _ _) =>
+         | .resolutionChoice _ (.chooseObjects { candidates := ids, policy := .range 0 1 true _, action := .finishSearch (.battlefield false #[(.plusOnePlusOne, 2)]) .., .. }) =>
            ids.isEmpty &&
              (let gDone := mustApply gAcc ⟨0⟩ .decline
               let accNew := gDone.log.extract beforeAcc gDone.log.size
@@ -1054,10 +1055,11 @@ def visionQuestOk : Bool :=
   smallChoiceOk &&
     (let g := g.applyEffect ⟨0⟩ vqEff #[] (chosenX := some 4)
      match g.pending with
-     | .resolutionChoice _ (.maySearchLibrary _ 1 (.battlefieldFromGraveyardOrLibrary #[(.plusOnePlusOne, 4)]) _ _) =>
+     | .resolutionChoice _ (.chooseBool _ _ _ _
+         (.maySearch { policy := .range 0 1 true _, action := .finishSearch (.battlefield false #[(.plusOnePlusOne, 4)]) .., .. } _ _ _) _ _) =>
        let g := mustApply g ⟨0⟩ .accept
        match g.pending with
-       | .resolutionChoice _ (.searchLibrary ids 1 (.battlefieldFromGraveyardOrLibrary #[(.plusOnePlusOne, 4)]) _ _) =>
+       | .resolutionChoice _ (.chooseObjects { candidates := ids, policy := .range 0 1 true _, action := .finishSearch (.battlefield false #[(.plusOnePlusOne, 4)]) .., .. }) =>
          ids.contains top &&
            (let g := mustApply g ⟨0⟩ (.choosePermanents #[top])
             let machine := namedPermanent g "War Machine, Legacy of Iron"
@@ -1101,7 +1103,7 @@ def thanosOddEvenOk : Bool :=
   let g := g.applyUnifiedAbility ⟨0⟩ Effect.plusTwoThenOddEvenDestroy #[] (some thanos.id)
   (namedPermanent g "Thanos, the Mad Titan").status.plusOnePlusOne == 2 &&
     match g.pending with
-    | .resolutionChoice _ (.oddOrEvenDestroy _) =>
+    | .resolutionChoice _ (.chooseOption (.parity _)) =>
       let g := mustApply g ⟨0⟩ (.chooseMode 0)
       !g.battlefield.any (fun o => o.name == "Grizzly Bears") &&
         g.battlefield.any (fun o => o.name == "Reptil, Dinomorpher") &&
@@ -1119,7 +1121,7 @@ def winterSoldierFinalityAttachOk : Bool :=
   let g := g.applyAbilityEffect ⟨0⟩ Effect.returnFromGyFinalityAttach #[] (some gy)
   (namedPermanent g "Winter Soldier, Icy Assassin").status.finality == 1 &&
     match g.pending with
-    | .mayAttachEquipment _ host .. =>
+    | .resolutionChoice _ (.chooseObjects { action := .attachEquipment host _ _, .. }) =>
       let bow := namedPermanent g "Hawkeye's Bow"
       let g := mustApply g ⟨0⟩ (.choosePermanents #[bow.id])
       (namedPermanent g "Hawkeye's Bow").attachedTo == some host
@@ -1181,7 +1183,7 @@ def rickJonesMillOk : Bool :=
     })
   } #[]
   match g.pending with
-  | .resolutionChoice _ (.chooseCards ids _ (.toHand _)) =>
+  | .resolutionChoice _ (.chooseObjects { candidates := ids, action := .toHand, .. }) =>
     ids.size == 1 &&
       (let g := mustApply g ⟨0⟩ (.choosePermanents ids)
        (g.player ⟨0⟩).hand.any (fun id => (g.object! id).name == "Reptil, Dinomorpher") &&

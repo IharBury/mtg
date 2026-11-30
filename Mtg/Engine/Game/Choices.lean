@@ -143,7 +143,7 @@ def mayDiscardHandDrawThatMany (g : Game) (p : PlayerId) (doDiscard : Bool) : Ga
     let g := g.discardEntireHand p
     if n == 0 then g
     else if g.sbaPaused then
-      g.chainWork (.finishPostStep (.wheelDrawThenOfferNext p n))
+      g.chainWork (.finishPostStep (.drawCardsPlayer p n none))
     else g.draw p n
 
 /-- Discard the hand, then draw `n` cards. An empty hand is a legal discard
@@ -154,7 +154,7 @@ def discardHandThenDraw (g : Game) (p : PlayerId) (n : Nat) : Game :=
     let g := g.discardEntireHand p
     if n == 0 then g
     else if g.sbaPaused then
-      g.chainWork (.finishPostStep (.wheelDrawThenOfferNext p n))
+      g.chainWork (.finishPostStep (.drawCardsPlayer p n none))
     else g.draw p n
 
 /-- Move or put each card in `remainingIds` onto the battlefield sequentially,
@@ -254,7 +254,13 @@ partial def exileUntilInstantOrSorceryLoop (g : Game) (victim controller : Playe
     if promptChoice then
       if !g.stillInGame controller then return g
       else
-        return g.beginResolutionChoice controller (.mayCastGrima instId others victim)
+        return g.beginResolutionChoice controller
+          (.castDuringResolution {
+            eligible := #[instId]
+            withoutPaying := true
+            acceptSingle := true
+            cleanup := .bottomExiledRandom victim others
+            prompt := "may cast the exiled instant or sorcery without paying its mana cost (accept), or decline" })
           s!"{(g.player controller).name} may cast {g.name (g.object! instId)} without paying its mana cost"
     else if castTheCard then
       let (g', _) := g.move instId .stack (some controller)
@@ -549,7 +555,9 @@ def offerExploreMayGraveyard (g : Game) (p : PlayerId) (cardId : ObjectId) : Gam
   else if (g.player p).library.back? != some cardId then g
   else
     let cName := (g.findObject? cardId).map g.name |>.getD "the revealed card"
-    g.beginResolutionChoice p (.exploreMayGraveyard cardId)
+    g.beginResolutionChoice p
+      (.chooseBool s!"may put {cName} into your graveyard (accept), or decline"
+        (defaultAns := .decline) (kind := .exploreGraveyard cardId))
       s!"{(g.player p).name} may put {cName} into their graveyard"
 
 end Game

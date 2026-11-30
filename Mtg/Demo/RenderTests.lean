@@ -1808,7 +1808,7 @@ def freeCloudAfterDeath : Game :=
   let p0 : PlayerId := ⟨0⟩
   let g0 := addToHand (addToLibraryTop (emptyHand (emptyLibrary afterDraw p0) p0) ragingGoblin p0) grizzlyBears p0
   let gOffer := g0.beginLibrarySearch p0 (·.isCreature) "a creature card"
-    .battlefieldFromHandOrLibrary (alsoHand := true)
+    (.battlefield false) (alsoHand := true)
   let offerBlock := (librarySearchBlock gOffer (some p0)).getD ""
   let gHandOnly := mustApply gOffer p0 .decline
   let handBlock := (librarySearchBlock gHandOnly (some p0)).getD ""
@@ -1841,7 +1841,7 @@ def freeCloudAfterDeath : Game :=
   let g0 := addToLibraryTop (emptyHand (emptyLibrary afterDraw p0) p0) ragingGoblin p0
   let gOffer := g0.beginLibrarySearch p0
     (fun c => c.isArtifact && c.isCreature && c.manaValue ≤ 2)
-    "an artifact creature card" (.battlefieldFromGraveyardOrLibrary #[(.plusOnePlusOne, 2)])
+    "an artifact creature card" (.battlefield false #[(.plusOnePlusOne, 2)])
     (alsoGraveyard := true)
   let offerBlock := (librarySearchBlock gOffer (some p0)).getD ""
   let gAccept := mustApply gOffer p0 .accept
@@ -1867,13 +1867,13 @@ def freeCloudAfterDeath : Game :=
   let warpSearch := (librarySearchBlock gWarpAcc (some p0)).getD ""
   let gTutor := g0.applyAbilityEffect p0 loyalTutor.spellEffect.get! #[]
   let tutorSearch := (librarySearchBlock gTutor (some p0)).getD ""
-  (match gWarp.pending with | .resolutionChoice _ (.maySearchLibrary _ 1 .hand _ _) => true | _ => false) &&
+  (match gWarp.pending with | .resolutionChoice _ (.chooseBool _ _ _ _ (.maySearch { action := .finishSearch .hand .., .. } ..) ..) => true | _ => false) &&
     mentions warpOffer "do not search (library is not shuffled)" &&
     !mentions warpOffer "Forest" &&
     !mentions warpOffer "Raging Goblin" &&
     mentions warpSearch "Forest" &&
     mentions warpSearch "Raging Goblin" &&
-    (match gTutor.pending with | .resolutionChoice _ (.searchLibrary _ 1 .topAfterShuffle _ _) => true | _ => false) &&
+    (match gTutor.pending with | .resolutionChoice _ (.chooseObjects { policy := .range _ 1 _ _, action := .finishSearch .topAfterShuffle .., .. }) => true | _ => false) &&
     mentions tutorSearch "Raging Goblin" &&
     mentions tutorSearch "Forest"
 
@@ -1888,7 +1888,7 @@ def freeCloudAfterDeath : Game :=
   let g0 := g0.record (GameEvent.announced g0.turnNumber srcId (x := some 2))
   let gSearch := g0.applyAbilityEffect p0 fblthpKnowsTheWay.triggeredAbilities[0]!.effect #[] (some srcId)
   let block := (librarySearchBlock gSearch (some p0)).getD ""
-  (match gSearch.pending with | .resolutionChoice _ (.searchLibrary _ 2 .handDistinctNames _ _) => true | _ => false) &&
+  (match gSearch.pending with | .resolutionChoice _ (.chooseObjects { policy := .range _ 2 _ true, action := .finishSearch .hand .., .. }) => true | _ => false) &&
     mentions block "with different names" &&
     mentions block "Forest" &&
     mentions block "Island" &&
@@ -2046,12 +2046,12 @@ def freeCloudAfterDeath : Game :=
     (Effect.mkSpell .anyTarget
       (.moveZone (.target 0) (.library .owner (.fromTop (.const 1)) true) .put {}))
     #[Target.permanent bear.id]
-  let gDirect := g0.change (.pending (.chooseLibraryPlacement p0 (some bear.id)))
+  let gDirect := g0.change (.pending (.resolutionChoice p0 (.chooseOption (.mode (.interp true "top" (some bear.id)) #[0, 1] "put on top or bottom of library"))))
   let gGeneric := g0.changes #[
     .pushTask (.interp {
       ctx := { controller := p0 }, queue := #[],
       stack := #[.chooseBranch #[Instruction.drawFixed 1, Instruction.noop] false] }),
-    .pending (.chooseLibraryPlacement p0 none)]
+    .pending (.resolutionChoice p0 (.chooseOption (.mode (.interp false "top" none) #[0, 1] "choose one")))]
   let secondBlock := (libraryPlacementBlock gSecond).getD ""
   libraryPlacementTopLabel? gSecond == some "second from the top" &&
     mentions (header gSecond) "[choose second from the top (mode 1) or bottom (mode 2) (Chandra)]" &&

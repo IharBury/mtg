@@ -190,7 +190,7 @@ def grimReaperOtherDestinationOk : Bool :=
 
 def cosmicCubeLookedNamed (g : Game) (name : String) : ObjectId :=
   match g.pending with
-  | .mayCastFromLooked _ ids _ =>
+  | .resolutionChoice _ (.castDuringResolution { eligible := ids, .. }) =>
     match ids.find? (fun id => (g.object! id).name == name) with
     | some id => id
     | none => panic! s!"expected {name} among looked-at cards"
@@ -204,10 +204,10 @@ def castAsResolvesOk : Bool :=
   let giant := cosmicCubeLookedNamed g "Hill Giant"
   let land := cosmicCubeLookedNamed g "Mountain"
   let (gEx, card) := afterDraw.allocObject nightsWhisper ⟨1⟩ .exile none
-  let gEx := gEx.beginResolutionChoice ⟨0⟩ (.mayCastUpToFromExile #[card.id] 1) "cast exiled"
+  let gEx := gEx.beginResolutionChoice ⟨0⟩ (.castDuringResolution (.exileCasts #[card.id] 1)) "cast exiled"
   let gEx := mustApply gEx ⟨0⟩ (.choosePermanents #[card.id])
   match g.pending with
-  | .mayCastFromLooked p ids maxMv =>
+  | .resolutionChoice p (.castDuringResolution { eligible := ids, maxManaValue? := some maxMv, .. }) =>
     p == ⟨0⟩ && maxMv == 2 && ids.size == 6 &&
       g.actor == some ⟨0⟩ &&
       !g.objects.any (fun o => o.name == "Lightning Bolt" && o.zone == .stack) &&

@@ -143,7 +143,7 @@ section Phase47Item1EventAlignment
        gPcOpenContRun.priority == p0 &&
        gPcDirectP2Run.pending == .none &&
        gPcDirectP2Run.priority == p2 &&
-       gPcPromptRun.pending == .resolutionChoice p2 (.mayCastUpToFromExile #[exCastPromptId] 1) &&
+       gPcPromptRun.pending == .resolutionChoice p2 (.castDuringResolution (.exileCasts #[exCastPromptId] 1)) &&
        gTrigTargetGranted.pending == .chooseTargets p0 &&
        gTrigTargetGranted.queuedPriorityRecipient? == some p2)
 
@@ -213,7 +213,7 @@ section Phase47Item1EventAlignment
   let gUnpayableBase := insertObject (emptyHand g4 p0) sorc3Def p0 (.hand p0)
   let unpayableHandId := (gUnpayableBase.player p0).hand.back!
   let revCostStep : TaskFrame :=
-    .work (.finishPostStep (.resumeProposalCostAfterLeave p0 (.discardForAdditionalCost p0)))
+    .work (.finishPostStep (.resumeProposalCostAfterLeave p0 (.resolutionChoice p0 (.payProposalCost unpayableHandId .discardCard))))
   let mkUnpayableProp (outerTasks : Array TaskFrame) : Game :=
     let g0 := outerTasks.foldl (fun acc f => acc.pushTask f) gUnpayableBase
     (mustApply g0 p0 (.cast unpayableHandId)).change (.pending .none)
@@ -272,18 +272,22 @@ section Phase47Item1EventAlignment
        gRestorePopRev.priority == p2)
 
   -- 1c(i). Stacked `.sbaFixpoint` frames preserve both saved prompts sequentially (LIFO) before running lower `.work` tail:
+  let payGen (q : PlayerId) (n : Nat) : Pending :=
+    .resolutionChoice q (.chooseBool s!"may pay \{{n}}"
+      (cost? := some (CostSpec.ofGeneric n))
+      (defaultAns := .payManaForAgent) (kind := .interp false true none))
   let gLegBase := addPermanent (addPermanent g4 legBearDef p0 p0) legBearDef p0 p0
   let legIds := ((gLegBase.permanentsOf p0).filter (·.name == legBearDef.name)).map (·.id)
   let gMergeBoth0 :=
     gLegBase.changes #[
       .pushContinuationFrame {},
       .pushTask (.work (.gainLife p0 7 (some testCause))),
-      .pushTask (.sbaFixpoint { savedPending := some (.mayPayGeneric p0 2), departed := #[p2] }),
+      .pushTask (.sbaFixpoint { savedPending := some (payGen p0 2), departed := #[p2] }),
       .pending (.chooseLegend p0 legBearDef.name legIds) ]
   let (gMergeBoth1, _, _) :=
     ((gMergeBoth0.record (GameEvent.playerLost gMergeBoth0.turnNumber p2 .lifeZeroOrLess)).record
       (GameEvent.playerLost gMergeBoth0.turnNumber p3 .lifeZeroOrLess)).checkSBACountedWithLeaves
-      (savedIn := some (.mayPayGeneric p0 5)) (departedIn := #[p3])
+      (savedIn := some (payGen p0 5)) (departedIn := #[p3])
   let gMergePrompt1 := mustApply gMergeBoth1 p0 (.keepLegend legIds[0]!)
   let gMergePrompt2 := mustApply gMergePrompt1 p0 .decline
   let gMergeDone := mustApply gMergePrompt2 p0 .decline
@@ -295,19 +299,19 @@ section Phase47Item1EventAlignment
     gStash0.changes #[
       .pushContinuationFrame {},
       .continuation (.pendingMayCastFromExile (some (p0, #[stashExId], 1))),
-      .pending (.mayPayGeneric p2 2) ]
+      .pending (payGen p2 2) ]
   let gStashReopened := mustApply gStashBlockedByP2 p2 .concede
 
   let item1cOk :=
     mustHold "1c_stackedSbaFixpointBothPromptsAndTail"
-      (gMergePrompt1.pending == .mayPayGeneric p0 5 &&
-       gMergePrompt2.pending == .mayPayGeneric p0 2 &&
+      (gMergePrompt1.pending == payGen p0 5 &&
+       gMergePrompt2.pending == payGen p0 2 &&
        gMergeDone.pending == .none &&
        (gMergeDone.player p0).life == 27 &&
        (gMergeDone.player p2).leftTheGame &&
        (gMergeDone.player p3).leftTheGame) &&
     mustHold "1c_reopenDeferredExileStash"
-      (gStashReopened.pending == .resolutionChoice p0 (.mayCastUpToFromExile #[stashExId] 1) &&
+      (gStashReopened.pending == .resolutionChoice p0 (.castDuringResolution (.exileCasts #[stashExId] 1)) &&
        gStashReopened.pendingMayCastFromExile.isNone)
 
   mustHold "1a.concedeTailAndControlOwnerSeparation" item1aOk &&
@@ -438,7 +442,7 @@ section Phase47Item2EventAlignment
     mustHold "2a_mayCastExiledBySourceSkipsStalePrep"
       (gNullCastOk.stack.size == 1)
 
-  -- 2b. One-shot paid resolution casts (`paidResolutionOrigPerm?`, `ResolutionChoices` `.mayCastCards`)
+  -- 2b. One-shot paid resolution casts (`paidResolutionOrigPerm?`, `ResolutionChoices` `.castDuringResolution`)
   --     vs unpayable `payLifeEqualManaValue`, plus `Impending` under clean `.playFromExile` & `Adventure` exile permissions:
   let gPaidRes0 := ((insertObject g4 sorc3Def p0 .exile).loseLife p0 18).addMana p0 .colorless 3
   let paidResExId := (gPaidRes0.objects.filter (fun (o : GameObject) => o.zone == Zone.exile)).back!.id
@@ -447,7 +451,14 @@ section Phase47Item2EventAlignment
       (.permission (some p0) (.playFromExile paidResExId { player := p0, payLifeEqualManaValue := true }) .untilEndOfTurn)
       (cause := some testCause)
   let gMayCastCardsPrompt :=
-    gPaidResUnpayableLife.change (.pending (.resolutionChoice p0 (.mayCastCards #[paidResExId] false false)))
+    gPaidResUnpayableLife.change (.pending (.resolutionChoice p0 (.castDuringResolution {
+      eligible := #[paidResExId]
+      withoutPaying := false
+      exileInstantSorceryInstead := false
+      defaultTryCast := true
+      agentTryCast := true
+      prompt := "may cast a spell, or decline"
+    })))
   let gMayCastCardsProposed := mustApply gMayCastCardsPrompt p0 (.cast paidResExId)
   let gMayCastCardsPaid := mustApply gMayCastCardsProposed p0 .pay
   -- Conversely, when `p0` has 20 life, `paidResolutionOrigPerm?` DOES select `payLifeEqualManaValue`:

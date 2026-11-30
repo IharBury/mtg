@@ -143,7 +143,8 @@ partial def drawOneWithReplacements (g : Game) (p : PlayerId)
         else g
       else
         g.beginResolutionChoice p
-          (.replaceDrawRevealLandOrNonland optional applied' firstOfYourDrawStep cause cause')
+          (.chooseOption (.mode (.replaceDraw optional applied' firstOfYourDrawStep cause cause') #[0, 1]
+            "choose land (0) or nonland (1) for draw replacement"))
           s!"{(g.player p).name} may choose land (mode 0) or nonland (mode 1) to replace the draw, or decline"
 
 /-- Execute `remaining` replacement-expanded sub-draws for `p` carrying `applied`
@@ -210,7 +211,15 @@ def finishBeginRecruit (g : Game) (p : PlayerId) : Game :=
   else if (g.discardableHandIds p).isEmpty then
     g.logMsg s!"{(g.player p).name} has no card to discard"
   else
-    g.change (.pending (.recruitDiscard p)) |>.logMsg
+    let hand := g.discardableHandIds p
+    g.beginResolutionChoice p
+      (.chooseObjects {
+        candidates := hand
+        prompt := "recruit: discard a card"
+        policy := .range 1 1 false
+        defaultPick := .last 1
+        action := .discardChain #[] (recruit := true)
+        acceptDiscardAlias := true })
       s!"{(g.player p).name} discards a card. If it is not a land, they create a Human Soldier token"
 
 /-- Draw, then discard; if the discarded card is not a land, create a

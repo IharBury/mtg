@@ -294,7 +294,7 @@ section Phase62Item1EventAlignment
       (GameEvent.playerLost gNestedCkpt.turnNumber p2)
   let gPostLeaveRev :=
     (gNestedDiscard.pushTasks #[
-      .sbaFixpoint { savedPending := some (.discardForAdditionalCost p1) },
+      .sbaFixpoint { savedPending := some (.resolutionChoice p1 (.payProposalCost ⟨0⟩ .discardCard)) },
       .work (.logMessage "p62-drop-post-leave")
     ]).runUntilIdleOrPrompt 0
   let nestedOrphAndLeaveOk :=
@@ -332,7 +332,7 @@ section Phase62Item1EventAlignment
     ((g3.record (GameEvent.playerLost g3.turnNumber p1)).pushTasks #[
       .driver (.receivePriority p2),
       .work (.logMessage "p62-after-p2")
-    ]).change (.pending (.mayResolve p1))
+    ]).change (.pending (.resolutionChoice p1 (.chooseBool "may resolve")))
   let gDefExRes := gDefExBase.leavePlayersWhoLost
   let gDefExDone := gDefExRes.runUntilIdleOrPrompt 0
   let retLogOnly : WorkStep := .returnStackSpell ⟨99930⟩ p0 "Bolt" true
@@ -521,7 +521,7 @@ section Phase62Item2EventAlignment
       let gPre := gOuter.pushTask (.work (.logMessage "pre"))
       let (gInner, _) :=
         gPre.withBatchCoreReturn (some testCause) fun gIn =>
-          ((gIn.change (.pending (.mayResolve p0))).chainWork (.logMessage "inner"), ())
+          ((gIn.change (.pending (.resolutionChoice p0 (.chooseBool "may resolve")))).chainWork (.logMessage "inner"), ())
       (gInner, gInner.currentBatch.bind (·.2))).2
   let nestedBatchPauseOk :=
     nestedBatchCauseAfterNoLeak.isNone &&
@@ -668,7 +668,9 @@ section Phase62Item2EventAlignment
           .life (.gain .you (.const 7))] } #[]
   let gPushQDone := mustApply gPushQPaused p0 (.chooseReplacement dRidA)
   let revealQueueOk :=
-    (match gGrimaResumed.pending with | .resolutionChoice q (.mayCastGrima ..) => q == p0 | _ => false) &&
+    (match gGrimaResumed.pending with
+     | .resolutionChoice q (.castDuringResolution { cleanup := .bottomExiledRandom .., .. }) => q == p0
+     | _ => false) &&
     (gPushQPaused.player p0).life == (gPushQ0.player p0).life &&
     (gPushQDone.player p0).life == (gPushQ0.player p0).life + 7 &&
     gPushQDone.objects.any (fun o => o.zone == .exile && o.name == bear.name)
@@ -804,7 +806,7 @@ section Phase62Item3EventAlignment
       if g.pending == .none then break
       match g.pending with
       | .chooseReplacement q cs => g := mustApply g q (.chooseReplacement cs[0]!)
-      | .mayResolve q => g := mustApply g q .accept
+      | .resolutionChoice q (.chooseBool ..) => g := mustApply g q .accept
       | .resolutionChoice q (.chooseEnteringAttackTarget ..) =>
         match Agent.choose g q with
         | some act => g := mustApply g q act
@@ -814,7 +816,7 @@ section Phase62Item3EventAlignment
   let myrToks := (gMyrStep.permanentsOf p0).filter (·.printed.isToken)
   let myrEocExileIds := gMyrStep.delayedTriggers.filterMap fun dt =>
     match dt.kind with | .endOfCombatExile oid => some oid | _ => none
-  -- Tied `.copyOf` in `execCreate`: two 2/2 creatures with greatest power -> prompts `.chooseTokenCopyObject`!
+  -- Tied `.copyOf` in `execCreate`: two 2/2 creatures with greatest power -> prompts `.chooseObjects` (`.createTokenCopy`)!
   let bear2Def : CardDef := creature "P62i3 BearTwo" ManaCost.empty #["Bear"] 2 2
   let gTiedCopy0 := addPermanent (addPermanent g0 bear p0 p0) bear2Def p0 p0
   let gTiedCopyPrompt :=
@@ -823,7 +825,7 @@ section Phase62Item3EventAlignment
           (.copyOf (.extremum .max .power (.inZones .battlefield (.hasType .creature))) #[]) {}) } #[]
   let tiedChoiceId? :=
     match gTiedCopyPrompt.pending with
-    | .resolutionChoice _ (.chooseTokenCopyObject ids ..) => ids[0]?
+    | .resolutionChoice _ (.chooseObjects { candidates := ids, action := .createTokenCopy .., .. }) => ids[0]?
     | _ => none
   let gTiedCopyDone :=
     match tiedChoiceId? with
@@ -1241,7 +1243,7 @@ section Phase62Item4EventAlignment
       (.permission (some p0) (.playFromExile exMId { player := p0, payLifeEqualManaValue := true, ignoreTiming := true }) .untilEndOfTurn)
       (cause := some testCause)
   let gPayLifeMProp :=
-    mustApply (gPayLifeM.change (.pending (.resolutionChoice p0 (.castCopiesFree #[exMId] 10 1)))) p0 (.cast exMId)
+    mustApply (gPayLifeM.change (.pending (.resolutionChoice p0 (.castDuringResolution (.freeCopies #[exMId] 10 1))))) p0 (.cast exMId)
   let gPayLifeResProp := gPayLifeM.castAsPartOfResolution p0 exMId (withoutManaCost := false)
   let stackKwAndPermOk :=
     mustHold "4b_stKick" (gStKickProp.pending == .chooseKicker p0) &&
@@ -1283,9 +1285,9 @@ section Phase62Item4EventAlignment
     !gBmuL6ExPerm.canCastFrontFace p0 (gBmuL6ExPerm.object! bmuL6Id) &&
     bmuL6ExPermCastErr
 
-  -- 4d. `castFreeCopy` / `castAsPartOfResolution` / `.mayCastCards` unpayable `payLifeEqualManaValue`
+  -- 4d. `castDuringResolution` / `castAsPartOfResolution` unpayable `payLifeEqualManaValue`
   --     rejection + `extraGenericCost`/`anyMana`/`budget`, plus tightened Widow / Moonstone /
-  --     `mayCastExiledElseDamage` / `grantPlayPermToMoved` / `execStack .mayCastOrPlay`!
+  --     `mayCastOrPlay` (`castNow := true`) / `grantPlayPermToMoved`!
   let mv5SorcDef : CardDef := {
     name := "P62i4 MvFive", manaCost := ManaCost.ofGeneric 5, types := #[.sorcery]
     spellAbility := some { effect := Effect.gainLife 1 }
@@ -1298,10 +1300,15 @@ section Phase62Item4EventAlignment
       (.permission (some p0) (.playFromExile lowExId { player := p0, payLifeEqualManaValue := true, ignoreTiming := true })
         .untilEndOfTurn) (cause := some testCause)
   let gLowResCast := gLowLifePerm.castAsPartOfResolution p0 lowExId (withoutManaCost := false)
-  let gLowCopyPrompt := gLowLifePerm.change (.pending (.resolutionChoice p0 (.castCopiesFree #[lowExId] 10 1)))
+  let gLowCopyPrompt := gLowLifePerm.change (.pending (.resolutionChoice p0 (.castDuringResolution (.freeCopies #[lowExId] 10 1))))
   let lowCopyErr :=
     match gLowCopyPrompt.apply p0 (.cast lowExId) with | .error _ => true | .ok _ => false
-  let gLowMayCards := gLowLifePerm.change (.pending (.resolutionChoice p0 (.mayCastCards #[lowExId] false false none)))
+  let gLowMayCards :=
+    gLowLifePerm.change (.pending (.resolutionChoice p0 (.castDuringResolution {
+      eligible := #[lowExId]
+      withoutPaying := false
+      exileInstantSorceryInstead := false
+    })))
   let lowMayCardsErr :=
     match gLowMayCards.apply p0 (.cast lowExId) with | .error _ => true | .ok _ => false
   -- Free copy with `anyMana := true, extraGenericCost := 2` and `budget := 3` on `{X}{G}` spell:
@@ -1317,7 +1324,7 @@ section Phase62Item4EventAlignment
         { player := p0, withoutManaCost := true, anyMana := true, extraGenericCost := 2, ignoreTiming := true })
         .untilEndOfTurn) (cause := some testCause)
   let gFreeTaxCast :=
-    mustApply (gFreeTaxPerm.change (.pending (.resolutionChoice p0 (.castCopiesFree #[ftExId] 3 1)))) p0 (.cast ftExId)
+    mustApply (gFreeTaxPerm.change (.pending (.resolutionChoice p0 (.castDuringResolution (.freeCopies #[ftExId] 3 1))))) p0 (.cast ftExId)
   -- `grantPlayPermToMoved` with `maxCasts? == some 0` skips grant; Morph-land gets cast perm!
   let morphLandDef : CardDef := {
     name := "P62i4 MorphLand", manaCost := ManaCost.empty, types := #[.land]
@@ -1331,12 +1338,13 @@ section Phase62Item4EventAlignment
     (insertObject g0 morphLandDef p0 (.hand p0)).applyUnified p0
       { body := .moveZone (.inZones { zones := #[.hand], owner := .ofPlayer .you } .anyObject) .exile .exile
           { grantPlayPerm? := some { duration := .untilEndOfTurn, landsAllowed := false } } } #[]
-  -- `mayCastExiledElseDamage` threads `maxMv?`:
+  -- `mayCastOrPlay` (`castNow := true`) threads `maxMv?`:
   let gElseMaxMv :=
     (insertObject g0 xGreenDef p0 .exile).applyUnified p0
       { body := .bind ⟨3⟩
           (.stack (.mayCastOrPlay (.inZones { zones := #[.exile], owner := .any } .anyObject)
             { duration := .untilEndOfTurn, landsAllowed := false, freeCast := false,
+              castNow := true,
               maxTotalManaValue? := some (.const 3) }))
           (.ifCond (.not (.stepSucceeded ⟨3⟩))
             (.damage (.deal .this (.players (.matching .opponent .any)) (.const 2) {}))
@@ -1350,18 +1358,23 @@ section Phase62Item4EventAlignment
       pr.maxCastManaValue? == some 3) &&
     !(gZeroGrant.activeEffects.any fun (_, s) => match s with | .permission _ (.playFromExile _ _) _ => true | _ => false) &&
     (gMorphLandGrant.activeEffects.any fun (_, s) => match s with | .permission _ (.playFromExile _ _) _ => true | _ => false) &&
-    (match gElseMaxMv.pending with | .mayCastExiledElseDamage _ _ _ _ (some 3) => true | _ => false)
+    (match gElseMaxMv.pending with | .resolutionChoice _ (.castDuringResolution { maxManaValue? := some 3, .. }) => true | _ => false)
 
   -- 4e. `maxCastManaValue?` across `applyKickerToProposed false`, `finishProposedSpellCosts`,
-  --     `discardForDraw` (`findObject?` safety), `.mayCastCards` `impendingOk`, and `Agent.choose` `.chooseX`!
+  --     `discardForDraw` (`findObject?` safety), `castDuringResolution` `impendingOk`, and `Agent.choose` `.chooseX`!
   let gMorphMax3 :=
     (insertObject g0 morphOnlyDef p0 .exile).record
       (GameEvent.manaAdded g0.turnNumber p0 #[{ mana := .colorless }, { mana := .colorless }, { mana := .colorless }])
   let mm3Id := (gMorphMax3.objects.filter (·.zone == .exile)).back!.id
   let gMorphMax3Prompt :=
-    gMorphMax3.change (.pending (.mayCastExiledElseDamage p0 mm3Id 2 none (some 3)))
+    gMorphMax3.change (.pending (.resolutionChoice p0 (.castDuringResolution {
+      eligible := #[mm3Id]
+      withoutPaying := false
+      maxManaValue? := some 3
+      acceptSingle := true
+    })))
   let gMorphMax3Prop :=
-    match gMorphMax3Prompt.castExiledAsAbilityResolves p0 mm3Id with
+    match gMorphMax3Prompt.apply p0 (.cast mm3Id) with
     | .ok g => g
     | .error e => panic! s!"gMorphMax3Prop failed: {e}"
   let declineFrontOverMaxErr :=
@@ -1382,7 +1395,7 @@ section Phase62Item4EventAlignment
   let discSpellSnap := gDiscPay.snapshot (gDiscPay.object! discSpellId)
   let gDiscMissingSpell := gDiscPay.record (GameEvent.ceasedToExist gDiscPay.turnNumber discSpellSnap (cause := testCause))
   let gDiscReversed := mustApply gDiscMissingSpell p0 (.discard discForestId)
-  -- `.mayCastCards` `defaultChoiceAction` rejects Impending whose front-face MV exceeds `maxMv?`:
+  -- `castDuringResolution` `defaultChoiceAction` rejects Impending whose front-face MV exceeds `maxMv?`:
   let impMv5Def : CardDef := {
     creature "P62i4 ImpMv5" (ManaCost.ofGeneric 5) #["Avatar"] 5 5 with
     types := #[.enchantment, .creature]
@@ -1393,7 +1406,14 @@ section Phase62Item4EventAlignment
       (GameEvent.manaAdded g0.turnNumber p0 #[{ mana := .colorless }, { mana := .colorless }])
   let impMax3Id := (gImpMax3.objects.filter (·.zone == .exile)).back!.id
   let impMax3Default :=
-    defaultChoiceAction gImpMax3 p0 (.mayCastCards #[impMax3Id] false false (some 3))
+    defaultChoiceAction gImpMax3 p0 (.castDuringResolution {
+      eligible := #[impMax3Id]
+      withoutPaying := false
+      exileInstantSorceryInstead := false
+      maxManaValue? := some 3
+      defaultTryCast := true
+      agentTryCast := true
+    })
   -- `Agent.choose` `.chooseX` clamps `X` to `maxCastManaValue?`!
   let gAgentX0 :=
     (insertObject g0 xGreenDef p0 .exile).record
@@ -1402,7 +1422,12 @@ section Phase62Item4EventAlignment
           { mana := .colorless }, { mana := .colorless }, { mana := .colorless }])
   let axId := (gAgentX0.objects.filter (·.zone == .exile)).back!.id
   let gAgentXProp :=
-    match (gAgentX0.change (.pending (.mayCastExiledElseDamage p0 axId 2 none (some 3)))).castExiledAsAbilityResolves p0 axId with
+    match (gAgentX0.change (.pending (.resolutionChoice p0 (.castDuringResolution {
+      eligible := #[axId]
+      withoutPaying := false
+      maxManaValue? := some 3
+      acceptSingle := true
+    })))).apply p0 (.cast axId) with
     | .ok g => g
     | .error e => panic! s!"gAgentXProp failed: {e}"
   let agentXPick? := Agent.choose gAgentXProp p0
@@ -1414,14 +1439,20 @@ section Phase62Item4EventAlignment
      | some (.chooseX x) => x ≤ 2 && (gAgentXProp.apply p0 (.chooseX x)).isOk
      | _ => false)
 
-  -- 4f. `.moonstoneMayExile`, `discardToMaxHandSize`/`discardCleanupIds`, and `.endStepGraveReturn`
+  -- 4f. Moonstone optional exile, `discardToMaxHandSize`/`discardCleanupIds`, and `.endStepGraveReturn`
   --     all enforce `isDiscardableCard`!
   let (gTokGy0, gyTokObj) := g0.createOneToken p0 bear (cause := some testCause)
   let (gTokGy, gyTokId) := gTokGy0.move gyTokObj.id (.graveyard p0) none (cause := some testCause)
+  let gMoonstoneTok :=
+    gTokGy.runInstruction { controller := p0, triggerSubjectId := some gyTokId }
+      (.optional .you none
+        (.moveZone .triggerSubject .exile .exile
+          { grantPlayPerm? := some { duration := .untilEndOfNextTurnOf .you, landsAllowed := true } })
+        .noop)
   let moonstoneTokErr :=
-    match (gTokGy.change (.pending (.resolutionChoice p0 (.moonstoneMayExile gyTokId)))).apply p0 .accept with
-    | .error _ => true
-    | .ok _ => false
+    gMoonstoneTok.pending == .none &&
+    !gMoonstoneTok.objects.any (·.zone == .exile) &&
+    gMoonstoneTok.log.any (·.contains "no longer in your graveyard")
   let gEndStepTokRet := gTokGy.resolveDelayedTrigger p0 (.endStepGraveReturn gyTokId p0) testCause
   -- 7 real cards + 1 token in hand (hand size limit 7): `discardToMaxHandSize` discards 0 cards!
   let gHand7Real := Id.run do

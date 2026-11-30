@@ -77,21 +77,21 @@ def offered : Game :=
   stepEffect village Effect.triggerTapHumansDraw
 
 def rejects (g : Game) (ids : Array ObjectId) (needle : String) : Bool :=
-  match g.choosePermanents caster ids with
+  match g.apply caster (.choosePermanents ids) with
   | .error e => mentions e needle
   | .ok _ => false
 
 /- Choosing Humans records the later draw. None, and declining, draw nothing.
 A choice that is not an untapped Human you control is refused. -/
 #guard
-  offered.pending == .tapHumans caster &&
+  (match offered.pending with | .resolutionChoice p (.chooseObjects ..) => p == caster | _ => false) &&
     offered.topInterp?.isSome &&
     handSize offered == handSize village &&
     logContains offered "may tap any number of untapped Humans"
 
 #guard
   let g := stepEffect village tapHumansOnly
-  g.pending == .tapHumans caster
+  match g.pending with | .resolutionChoice p (.chooseObjects ..) => p == caster | _ => false
 
 #guard
   let g := mustApply offered caster (.choosePermanents #[
@@ -128,7 +128,7 @@ A choice that is not an untapped Human you control is refused. -/
   rejects g #[pid g "Townsfolk"] "not an untapped Human"
 #guard rejects offered #[pid offered "Townsfolk", pid offered "Townsfolk"] "Duplicate card"
 #guard
-  match offered.choosePermanents opp #[pid offered "Townsfolk"] with
+  match offered.apply opp (.choosePermanents #[pid offered "Townsfolk"]) with
   | .error e => mentions e "Only"
   | .ok _ => false
 #guard

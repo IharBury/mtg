@@ -18,17 +18,10 @@ private def applyActionFor (g : Game) (p : PlayerId) : Action → Except String 
   | .activateManaAbility id idx mana costIds => g.activateManaAbility p id idx mana costIds
   | .cast id =>
     match g.pending with
-    | .mayCastFromLooked .. => g.chooseCastFromLooked p (some id)
-    | .mayPutLandFromHand _ => do
-      let g ← g.putLandFromHandTapped p id
-      return g.finishAndGrantPriority
-    | .mayPutArtifactFromHand .. => do
-      let g ← g.choosePutArtifactFromHand p id
-      return g.resumeSequenceThenPriority
-    | .mayCastExiledElseDamage .. => g.castExiledAsAbilityResolves p id
-    | .resolutionChoice _ (.castCopiesFree ..) => g.castFreeCopy p id
-    | .resolutionChoice _ (.mayCastFromGraveyard _) => g.answerResolutionChoice p (.objects #[id])
-    | .resolutionChoice _ (.mayCastCards _ _ _ _) => g.answerResolutionChoice p (.objects #[id])
+    | .resolutionChoice _ (.castDuringResolution ..) => g.answerResolutionChoice p (.objects #[id])
+    | .resolutionChoice _ (.chooseObjects spec) =>
+      if spec.acceptCastAlias then g.answerResolutionChoice p (.objects #[id])
+      else g.castSpell p id
     | _ => g.castSpell p id
   | .castAdventure id => g.castSpell p id true
   | .castWithSneak id attackerId => g.castSpell p id (sneakAttacker := some attackerId)
@@ -48,8 +41,6 @@ private def applyActionFor (g : Game) (p : PlayerId) : Action → Except String 
         match choices[idx]? with
         | some id => g.chooseReplacement p id
         | none => throw "No such choice"
-    | .chooseTriggerOr _ => g.chooseTriggerOr p idx
-    | .chooseLibraryPlacement _ _ => g.chooseSpellOr p idx
     | _ => g.announceMode p idx
   | .chooseX n => g.announceX p n
   | .target t => g.announceTarget p t
@@ -61,20 +52,16 @@ private def applyActionFor (g : Game) (p : PlayerId) : Action → Except String 
   | .activate id idx => g.activateAbility p id idx
   | .pay => g.pay p
   | .sacrifice id => do
-    let wasWard :=
-      match g.pending with
-      | .payWard .. => true
-      | _ => false
-    let wasProp :=
-      match g.pending with
-      | .sacrificePermanent .. => true
-      | _ => false
-    let isResCastSac := wasProp && g.proposedSpell.any (·.resolutionCast)
-    let isTurnFaceUpSac := wasProp && g.proposedSpell.any (fun prop => prop.kind == ProposalKind.turnFaceUp)
-    let g ← g.sacrificeForActivation p id
-    if isResCastSac then
-      return if g.over then g.completeActiveResolutions else g
-    else if wasWard then
+    match g.pending with
+    | .resolutionChoice _ (.chooseObjects spec) =>
+      if spec.acceptSacrificeAlias then
+        g.answerResolutionChoice p (.objects #[id])
+      else throw "Not time to sacrifice a permanent"
+    | .resolutionChoice _ (.payProposalCost _ .sacrificeArtifactOrCreature)
+    | .resolutionChoice _ (.payProposalCost _ (.costPicks ..)) =>
+      g.answerResolutionChoice p (.objects #[id])
+    | .payWard .. =>
+      let g ← g.sacrificeForActivation p id
       if (match g.pending with | .payWard .. => true | _ => false) then
         return g
       else
@@ -82,10 +69,7 @@ private def applyActionFor (g : Game) (p : PlayerId) : Action → Except String 
         return if g.over then g.completeActiveResolutions
           else if g.pending == .none && g.afterRandom == .none then g.popEmptyContinuationFrames
           else g
-    else if wasProp then
-      return if isTurnFaceUpSac then g else g.resumeAfterBecomeCast
-    else
-      return g.finishAndGrantPriority
+    | _ => throw "Not time to sacrifice a permanent"
   | .chooseAdditionalCost payGeneric => g.announceAdditionalCost p payGeneric
   | .declareAttackers ids defender each pws exert =>
     g.declareAttackers p ids defender each pws (exertAttackers := exert)
@@ -98,7 +82,16 @@ private def applyActionFor (g : Game) (p : PlayerId) : Action → Except String 
   | .putOnBottom ids => g.putCardsOnBottom p ids
   | .scry top bottom => g.finishScry p top bottom
   | .surveil top graveyard => g.finishSurveil p top graveyard
-  | .discard id => g.discardForDraw p id
+  | .discard id =>
+    match g.pending with
+    | .resolutionChoice _ (.chooseObjects spec) =>
+      if spec.acceptDiscardAlias then
+        g.answerResolutionChoice p (.discard id)
+      else throw "Not time to discard a card (CR 701.9)"
+    | .resolutionChoice _ (.payProposalCost _ .discardCard)
+    | .resolutionChoice _ (.payProposalCost _ (.costPicks ..)) =>
+      g.answerResolutionChoice p (.discard id)
+    | _ => g.discardForDraw p id
   | .decline =>
     match g.pending with
     | .resolutionChoice .. => g.answerResolutionChoice p .decline
@@ -123,23 +116,19 @@ private def applyActionFor (g : Game) (p : PlayerId) : Action → Except String 
           | _ => false) with
       | some id => g.chooseReplacement p id
       | none => throw "Nothing to accept now"
-    | .mayResolve _ => g.acceptMay p
-    | .mayHaveVillainConnive .. => do
-      let g ← g.haveVillainConnive p
-      return g.finishAndGrantPriority
     | _ => throw "Nothing to accept now"
   | .payGeneric =>
     match g.pending with
-    | .resolutionChoice _ (.mayPayThen ..) => g.answerResolutionChoice p .accept
+    | .resolutionChoice _ (.chooseBool ..) => g.answerResolutionChoice p .accept
     | _ => g.payGeneric p
   | .chooseTop =>
     match g.pending with
     | .resolutionChoice .. => g.answerResolutionChoice p .accept
-    | _ => g.chooseLibrarySide p true
+    | _ => throw "Not time to choose library placement"
   | .chooseBottom =>
     match g.pending with
     | .resolutionChoice .. => g.answerResolutionChoice p .decline
-    | _ => g.chooseLibrarySide p false
+    | _ => throw "Not time to choose library placement"
   | .choosePermanents ids =>
     match g.pending with
     | .resolutionChoice .. => g.answerResolutionChoice p (.objects ids)
@@ -154,10 +143,10 @@ private def applyActionFor (g : Game) (p : PlayerId) : Action → Except String 
             | .asEntersAttachAura hid => hid == tid
             | _ => false) with
         | some id => g.chooseReplacement p id
-        | none => g.choosePermanents p ids
-      | _ => g.choosePermanents p ids
+        | none => throw "Not time to choose permanents"
+      | _ => throw "Not time to choose permanents"
     | .activateManaAbilities _ => g.convoke p ids
-    | _ => g.choosePermanents p ids
+    | _ => throw "Not time to choose permanents"
   | .announceKicker kick =>
     match g.pending with
     | .chooseRepeatableCost _ .multikicker => g.announceRepeatableCost p (if kick then 1 else 0)
@@ -198,47 +187,25 @@ def rawActor (g : Game) : Option PlayerId :=
     | .declareAttackers => who g.activePlayer
     | .declareBlockers => who g.currentBlockersPlayer
     | .activateManaAbilities caster => who caster
-    | .chooseMode p => who p
-    | .chooseX p => who p
-    | .chooseTargets p => who p
-    | .sacrificePermanent p _ => who p
-    | .discardForAdditionalCost p => who p
-    | .sacrificeCreature p => who p
-    | .declareMulligan p => who p
-    | .putOnBottom p _ => who p
-    | .scry p .. => who p
-    | .surveil p .. => who p
-    | .mayDiscardDraw p _ => who p
-    | .chooseAdditionalCost p => who p
-    | .chooseSacrificeCreature p _ _ => who p
-    | .chooseDiscardCard p _ => who p
-    | .assignCombatDamage p _ => who p
-    | .chooseLegend p _ _ => who p
-    | .chooseTriggerToStack p => who p
-    | .mayPayGeneric p _ => who p
-    | .chooseLibraryPlacement p _ => who p
-    | .mayAttachEquipment p .. => who p
-    | .mayResolve p => who p
-    | .tapHumans p => who p
-    | .payOrLetCounter p _ _ => who p
-    | .payWard p _ _ _ => who p
-    | .recruitDiscard p => who p
-    | .chooseKicker p => who p
-    | .chooseRepeatableCost p _ => who p
-    | .chooseGift p => who p
-    | .chooseTeamwork p => who p
-    | .chooseTeamworkCreatures p _ => who p
-    | .maySacrificeAnotherBolg p _ => who p
-    | .mayCastFromLooked p _ _ => who p
-    | .mayPutLandFromHand p => who p
-    | .chooseTriggerOr p => who p
-    | .maySacArtifactOrDiscard p _ => who p
-    | .mayPutArtifactFromHand p _ => who p
-    | .mayHaveVillainConnive p _ _ => who p
-    | .chooseProliferate p _ => who p
-    | .resolutionChoice p _ => who p
+    | .chooseMode p
+    | .chooseX p
+    | .chooseTargets p
+    | .declareMulligan p
+    | .putOnBottom p _
+    | .scry p ..
+    | .surveil p ..
+    | .chooseAdditionalCost p
+    | .assignCombatDamage p _
+    | .chooseLegend p ..
+    | .chooseTriggerToStack p
+    | .payWard p ..
+    | .chooseKicker p
+    | .chooseRepeatableCost p _
+    | .chooseGift p
+    | .chooseTeamwork p
+    | .chooseProliferate p _
+    | .resolutionChoice p _
     | .chooseReplacement p _ => who p
-    | .mayCastExiledElseDamage p .. => who p
     | .resolveRandom req =>
       match req with
       | .shuffleLibrary p => who p

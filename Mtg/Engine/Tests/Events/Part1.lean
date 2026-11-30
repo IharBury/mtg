@@ -3063,7 +3063,8 @@ continuity, plus `post.snapshot` in `.creatureYouControlDealtDamage` and
     quiet (insertObject g roomDef me (.library me))
   let onlyRoomId := (gZeroAfterSearch0.player me).library[0]!
   let gZeroMid :=
-    gZeroAfterSearch0.finishLibrarySearch me #[onlyRoomId] (.battlefieldTappedBeholdUntap .dragon) none "land card"
+    gZeroAfterSearch0.finishLibrarySearch me #[onlyRoomId] (.battlefield true)
+      (some (.life (.gain .you (.const 1)))) "land card"
   let zeroMidDeferred :=
     (match gZeroMid.pending with
      | .chooseReplacement p cs =>
@@ -3072,7 +3073,7 @@ continuity, plus `post.snapshot` in `.creatureYouControlDealtDamage` and
     !gZeroMid.events.any (fun e =>
       match e.change with
       | .rules (.player (.shuffled ..)) => true
-      | .rules (.player (.beheld ..)) => true
+      | .rules (.life (.gained ..)) => true
       | _ => false)
   let gZeroDone :=
     match gZeroMid.apply me (.chooseMode 1) with
@@ -3100,7 +3101,7 @@ continuity, plus `post.snapshot` in `.creatureYouControlDealtDamage` and
     noOneShotCauses gReqManyDone &&
     zeroMidDeferred &&
     gZeroDone.events.any (fun e => match e.change with | .rules (.player (.shuffled ..)) => true | _ => false) &&
-    gZeroDone.events.any (fun e => match e.change with | .rules (.player (.beheld _ .dragon)) => true | _ => false) &&
+    gZeroDone.events.any (fun e => match e.change with | .rules (.life (.gained _ 1)) => true | _ => false) &&
     gZeroDone.nextEffectId == gZeroMid.nextEffectId &&
     noOneShotCauses gZeroDone &&
     (gRestDone.object! restBear.id).status.plusOnePlusOne == 1 &&

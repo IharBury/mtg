@@ -150,7 +150,8 @@ section Phase59Item1EventAlignment
 
   -- 1e. `Actions.Game.apply` drains suspended `.interp` frames on the trampoline when idle.
   let gActWait :=
-    (g3.change (.pending (.resolutionChoice p0 .kingpinMayPay2Life))).pushTask (.interp interpWaitLife)
+    (g3.change (.pending (.resolutionChoice p0 (.chooseBool "may pay 2 life (accept or decline)"
+      (cost? := some (CostSpec.ofItems #[.payLife (.const 2)])) (defaultAns := .decline))))).pushTask (.interp interpWaitLife)
   let gActWaitDone := mustApply gActWait p0 .decline
   let actionsInterpWaitOk :=
     gActWaitDone.pending == .none &&
@@ -262,14 +263,17 @@ section Phase59Item1EventAlignment
       .work (.logMessage "should-not-leak-after-pop")
     ]).runUntilIdleOrPrompt 0
   let leyASnap := gRep.snapshot (gRep.object! qLeyA)
+  let kingpinChoice : ResolutionChoice :=
+    .chooseBool "may pay 2 life (accept or decline)"
+      (cost? := some (CostSpec.ofItems #[.payLife (.const 2)])) (defaultAns := .decline)
   let gPostSacPrompt :=
     (g3.changes #[
-      .pending (.resolutionChoice p0 .kingpinMayPay2Life),
+      .pending (.resolutionChoice p0 kingpinChoice),
       .pushTask (.driver (.receivePriority p2))
     ]).finishActivateManaAbilityPostSac p0 qLeyA leyADef.name leyASnap #[] false (some 0) none 0 false .none
   let gPostSacImplicit :=
     (g3.changes #[
-      .pending (.resolutionChoice p1 .kingpinMayPay2Life),
+      .pending (.resolutionChoice p1 kingpinChoice),
       .pushTask (.driver .finishResolution)
     ]).finishActivateManaAbilityPostSac p1 qLeyA leyADef.name leyASnap #[] false (some 0) none 0 false .none
   let revAndPostSacOk :=
@@ -872,12 +876,23 @@ section Phase59Item4EventAlignment
   --     (iii) `.mayCastCards` aligns Morph with Layer-6 `currentKeywords` and excludes lands!
   let gCh0 := insertObject (insertObject g0 bear p0 (.hand p0)) hero p0 (.hand p0)
   let chIds := (gCh0.player p0).hand
-  let gChPaused := gCh0.change (.pending (.resolutionChoice p0 (.chooseCards chIds 1 .creaturesToBattlefield)))
+  let chChoice : ResolutionChoice :=
+    .chooseObjects {
+      candidates := chIds
+      prompt := "put any number of creature cards onto the battlefield"
+      policy := .range 0 1 true
+      defaultPick := .first 1
+      action := .creaturesToBattlefield
+      liveZone? := some .hand
+    }
+  let gChPaused := gCh0.change (.pending (.resolutionChoice p0 chChoice))
   let gChooseCardsClamped :=
-    mustApply gChPaused p0 (defaultChoiceAction gChPaused p0 (.chooseCards chIds 1 .creaturesToBattlefield))
-  let gTmPaused := g0.change (.pending (.resolutionChoice p0 (.triggerModes ⟨99993⟩ 1 #[])))
+    mustApply gChPaused p0 (defaultChoiceAction gChPaused p0 chChoice)
+  let tmChoice : ResolutionChoice :=
+    .chooseOption (.mode (.stackTrigger ⟨99993⟩ 1 #[] false false) #[] "choose one")
+  let gTmPaused := g0.change (.pending (.resolutionChoice p0 tmChoice))
   let gTrigModesMissing :=
-    mustApply gTmPaused p0 (defaultChoiceAction gTmPaused p0 (.triggerModes ⟨99993⟩ 1 #[]))
+    mustApply gTmPaused p0 (defaultChoiceAction gTmPaused p0 tmChoice)
   let morphGrantDef : CardDef := {
     name := "P59i4 MorphGrant", types := #[.enchantment]
     staticAbilities := #[
@@ -890,10 +905,18 @@ section Phase59Item4EventAlignment
     (insertObject (addPermanent g0 morphGrantDef p0 p0) bigBearDef p0 .exile).record
       (GameEvent.manaAdded g0.turnNumber p0 #[{ mana := .colorless }, { mana := .colorless }, { mana := .colorless }])
   let bigExId := (gMayCast0.objects.find? (fun o => o.zone == .exile && o.name == bigBearDef.name)).get!.id
+  let mayCastChoice : ResolutionChoice :=
+    .castDuringResolution {
+      eligible := #[bigExId]
+      withoutPaying := false
+      exileInstantSorceryInstead := false
+      defaultTryCast := true
+      agentTryCast := true
+    }
   let gMayCastPaused :=
-    gMayCast0.change (.pending (.resolutionChoice p0 (.mayCastCards #[bigExId] false false)))
+    gMayCast0.change (.pending (.resolutionChoice p0 mayCastChoice))
   let gMayCastDone :=
-    mustApply gMayCastPaused p0 (defaultChoiceAction gMayCastPaused p0 (.mayCastCards #[bigExId] false false))
+    mustApply gMayCastPaused p0 (defaultChoiceAction gMayCastPaused p0 mayCastChoice)
   let defaultChoiceFixesOk :=
     gChooseCardsClamped.pending == .none &&
     (gChooseCardsClamped.permanentsOf p0).size == 1 &&

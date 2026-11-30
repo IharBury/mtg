@@ -1088,7 +1088,7 @@ section Phase58Item4EventAlignment
     gExNc1.applyUnified p0
       { body := .bind ⟨1⟩
           (.stack (.mayCastOrPlay (.inZones .exile (.named (.literal nonlandTokDef.name)))
-            { duration := .untilEndOfTurn, landsAllowed := false }))
+            { duration := .untilEndOfTurn, landsAllowed := false, castNow := true }))
           (.ifCond (.not (.stepSucceeded ⟨1⟩))
             (.damage (.deal .this (.players (.matching .opponent .any)) (.const 2)))
             .noop) } #[]
@@ -1105,21 +1105,37 @@ section Phase58Item4EventAlignment
     (gMayCastElseDmg.player p1).life == (gExNc1.player p1).life - 2 &&
     gCopyCastTok.pending == .none
 
-  -- 4b(iii). `defaultChoiceAction` guards for `.extrapolateReveal` (`picks.size < 2`),
-  --          `.mayPutMilledPermanent` (departed card), and `.mayTapSourceThen` (already tapped):
+  -- 4b(iii). `defaultChoiceAction` guards for extrapolate reveal (`picks.size < 2`),
+  --          milled permanent pick (departed card), and optional tap-source (already tapped):
   let gDef0 := addPermanent g0 bear p0 p0
   let defBearId := (gDef0.permanentsOf p0).find? (·.name == bear.name) |>.get!.id
   let gDefTapped :=
     gDef0.record (GameEvent.tapped gDef0.turnNumber (gDef0.snapshot (gDef0.object! defBearId)) true (cause := testCause))
   let gExtrapIdle :=
     Mtg.Engine.applyIdle
-      (g0.change (.pending (.resolutionChoice p0 .extrapolateReveal)))
+      (g0.change (.pending (.resolutionChoice p0 (.chooseObjects {
+        candidates := #[]
+        prompt := "may reveal two cards with different names from outside the game, or decline"
+        policy := .range 2 2 true (distinctNames := true)
+        defaultPick := .distinctNames 2
+        action := .resumeInterp
+      }))))
   let gMillPutIdle :=
     Mtg.Engine.applyIdle
-      (g0.change (.pending (.resolutionChoice p0 (.mayPutMilledPermanent #[⟨99992⟩] 1))))
+      (g0.change (.pending (.resolutionChoice p0 (.chooseObjects {
+        candidates := #[⟨99992⟩]
+        prompt := "choose up to 1 milled permanent card for your hand"
+        policy := .range 0 1 true
+        defaultPick := .first 1
+        action := .toHand
+      }))))
   let gTapThenIdle :=
     Mtg.Engine.applyIdle
-      (gDefTapped.change (.pending (.resolutionChoice p0 (.mayTapSourceThen (Effect.gainLife 1).body defBearId))))
+      (gDefTapped.change (.pending (.resolutionChoice p0 (.chooseBool "may tap source"
+        (cost? := some (CostSpec.ofItems #[.tapSelf]))
+        (defaultAns := .acceptIfPayable)
+        (sourceId := some defBearId)
+        (guard := { untappedSource? := some defBearId })))))
   let defaultChoiceOk :=
     gExtrapIdle.pending == .none &&
     gMillPutIdle.pending == .none &&

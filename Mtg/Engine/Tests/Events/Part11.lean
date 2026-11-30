@@ -126,7 +126,11 @@ section Phase45Item1EventAlignment
   let (gNonSbaPaused, _, _) := gNonSbaOpen.checkSBACountedWithLeaves
   let nonSbaHeroKeep := match gNonSbaPaused.pending with | .chooseLegend _ _ ids => ids[0]! | _ => ⟨999996⟩
   let gNonSbaDone := (mustApply gNonSbaPaused p0 (.keepLegend nonSbaHeroKeep)).drainPendingContinuations
-  let (gDirectSba, _, _) := g4.checkSBACountedWithLeaves (savedIn := some (.mayPayGeneric p0 2))
+  let payGen2 (q : PlayerId) : Pending :=
+    .resolutionChoice q (.chooseBool "may pay {2}"
+      (cost? := some (CostSpec.ofGeneric 2))
+      (defaultAns := .payManaForAgent) (kind := .interp false true none))
+  let (gDirectSba, _, _) := g4.checkSBACountedWithLeaves (savedIn := some (payGen2 p0))
   let gDirectDrained := gDirectSba.drainPendingContinuations
 
   -- 1a(iv). `openBatchAwaitedPausePrompt` protects an open resolving batch `preCkptBid` across
@@ -225,7 +229,7 @@ section Phase45Item1EventAlignment
   let p2ExId := (gMayEx0.objects.filter (fun o => o.zone == .exile && o.owner == p2))[0]!.id
   let p0ExId := (gMayEx0.objects.filter (fun o => o.zone == .exile && o.owner == p0))[0]!.id
   let gMayExPrompt :=
-    gMayEx0.change (.pending (.resolutionChoice p0 (.mayCastUpToFromExile #[p2ExId, p0ExId] 2)))
+    gMayEx0.change (.pending (.resolutionChoice p0 (.castDuringResolution (.exileCasts #[p2ExId, p0ExId] 2))))
   let gMayExProposed := mustApply gMayExPrompt p0 (.choosePermanents #[p2ExId])
   let gMayExAfterP2 := mustApply gMayExProposed p2 .concede
 
@@ -247,7 +251,7 @@ section Phase45Item1EventAlignment
   let gCp2 :=
     gCp0.changes #[
       .pushContinuationFrame {},
-      .pending (.resolutionChoice p0 (.castCopiesFree #[cpP2Id, cpP0Id] 5 1)) ]
+      .pending (.resolutionChoice p0 (.castDuringResolution (.freeCopies #[cpP2Id, cpP0Id] 5 1))) ]
   let gCpProposed := mustApply gCp2 p0 (.cast cpP2Id)
   let gCpAfterP2 := mustApply gCpProposed p2 .concede
 
@@ -257,7 +261,7 @@ section Phase45Item1EventAlignment
       ((gInnerAfter2.player p0).life == 47 &&
        (match ret2MovedIdx?, o0Life40Idx? with | some rIdx, some oIdx => rIdx < oIdx | _, _ => false)) &&
     mustHold "1a_iii"
-      ((gNonSbaDone.player p0).life == 35 && gDirectDrained.pending == .mayPayGeneric p0 2) &&
+      ((gNonSbaDone.player p0).life == 35 && gDirectDrained.pending == payGen2 p0) &&
     mustHold "1a_iv"
       ((g2hgAfterTeamB.player ⟨2⟩).leftTheGame &&
        (g2hgAfterTeamB.player ⟨3⟩).leftTheGame &&
@@ -265,11 +269,11 @@ section Phase45Item1EventAlignment
        freshResSkipOk) &&
     mustHold "1a_v_mayEx"
       (gMayExProposed.pendingMayCastFromExile == some (p0, #[p0ExId], 1) &&
-       gMayExAfterP2.pending == .resolutionChoice p0 (.mayCastUpToFromExile #[p0ExId] 2) &&
+       gMayExAfterP2.pending == .resolutionChoice p0 (.castDuringResolution (.exileCasts #[p0ExId] 2)) &&
        gNoStashMayAfterP2.pending == .none) &&
     mustHold "1a_v_freeCp"
       ((gCpAfterP2.findObject? cpP0Id).any (·.zone == .exile) &&
-       gCpAfterP2.pending == .resolutionChoice p0 (.castCopiesFree #[cpP2Id, cpP0Id] 5 1) &&
+       gCpAfterP2.pending == .resolutionChoice p0 (.castDuringResolution (.freeCopies #[cpP2Id, cpP0Id] 5 1)) &&
        gNoStashCpAfterP2.pending == .none)
 
   -- 1b. `Leaving.preBatchLegendSnapshotValid`:
@@ -389,7 +393,7 @@ section Phase45Item1EventAlignment
     (gRevExpOnStack.changes #[
       .proposedSpell (some revProp),
       .pushTask (.work (.gainLife p0 9 (some testCause))),
-      .pushTask (.work (.restorePending (.sacrificePermanent p0 revStackId))) ]).runUntilIdleOrPrompt 0
+      .pushTask (.work (.restorePending (.resolutionChoice p0 (.payProposalCost revStackId .sacrificeArtifactOrCreature)))) ]).runUntilIdleOrPrompt 0
 
   -- `finishResolutionChoice` & resolution-cast sacrifice respecting enclosing `.driver (.receivePriority p3)`:
   let gOuterFra :=
@@ -893,7 +897,7 @@ section Phase45Item4EventAlignment
   let sickDork := spDorks[1]!
   let gSickCrewProp := mustApply gSickPart0 p0 (.activate spVehId 1)
   let defaultPicksSickDork :=
-    match gSickCrewProp.defaultChoiceAction p0 (.crew gSickCrewProp.proposedSpell.get!.spellId spVehId 2) with
+    match gSickCrewProp.defaultChoiceAction p0 (.payProposalCost spVehId (.crew gSickCrewProp.proposedSpell.get!.spellId 2)) with
     | .choosePermanents ids => ids == #[sickDork.id]
     | _ => false
   let gSickCrewDone := mustApply gSickCrewProp p0 (.choosePermanents #[sickDork.id])
@@ -1108,7 +1112,7 @@ section Phase45Item4EventAlignment
   let spareId := (gArmedSpare.permanentsOf p0).find? (·.name == loneArtDef.name) |>.get!.id
   let gArmedAb1Step1 := mustApply gArmedSpare p0 (.activate armedObj0.id 1)
   let defaultPicksSpare :=
-    match gArmedAb1Step1.defaultChoiceAction p0 (.costPicks armedObj0.id #[.custom CostSpec.sacrificeArtifact.items[0]!, .sacrificeEquipmentAttachedToSource] false) with
+    match gArmedAb1Step1.defaultChoiceAction p0 (.payProposalCost armedObj0.id (.costPicks #[.custom CostSpec.sacrificeArtifact.items[0]!, .sacrificeEquipmentAttachedToSource] false)) with
     | .choosePermanents ids => ids == #[spareId]
     | _ => false
   let gArmedAb1Done :=

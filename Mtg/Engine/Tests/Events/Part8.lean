@@ -181,7 +181,13 @@ section Phase39Item1EventAlignment
   let supExCard := (gSup0.objects.filter (fun o => o.zone == .exile && o.owner == p0))[0]!
   let supRidA : ReplacementId := { kind := .entersWithExtraCounters, object := some supLeyA, counterKind := some .plusOnePlusOne }
   let supRidB : ReplacementId := { kind := .entersWithExtraCounters, object := some supLeyB, counterKind := some .plusOnePlusOne }
-  let supOuterPrompt : Pending := .mayCastExiledElseDamage p0 supExCard.id 0 none
+  let supOuterPrompt : Pending := .resolutionChoice p0 (.castDuringResolution {
+    eligible := #[supExCard.id]
+    withoutPaying := true
+    acceptSingle := true
+    filter := .fromExileNonland
+    prompt := "may cast exiled card without paying its mana cost"
+  })
   let supOrigCont : WorkStep := .gainLife p0 5 (some testCause)
   let supLifeBefore := (gSup0.player p0).life
   let gSupCkpt :=
@@ -873,7 +879,7 @@ section Phase39Item4EventAlignment
     gMaNest1.changes #[
       .pushContinuationFrame {},
       .pushTask (.work (.gainLife p1 4 (some testCause))),
-      .pending (.mayPayGeneric p0 1) ]
+      .pending (.resolutionChoice p0 (.chooseBool "may pay" (some (CostSpec.ofGeneric 1)))) ]
   let gContMaPaused :=
     match gContMa0.activateManaAbility p0 maAltarId 0 #[.colored .green] #[maBaubleId, maBearId] with
     | .ok g => g
@@ -1062,7 +1068,7 @@ section Phase40Item1EventAlignment
   let noFalseDepartedCtrlLog :=
     !newSimLogs.any (fun s => (s.splitOn s!"{p1Name} regains control").length > 1 || (s.splitOn s!"returns to {p1Name}").length > 1)
   let gDepPendCkpt :=
-    (g4.changes #[.pending (.mayPayGeneric p1 1), .pushProposalScope p0 (.spell true)]).concede p1
+    (g4.changes #[.pending (.resolutionChoice p1 (.chooseBool "may pay" (some (CostSpec.ofGeneric 1)))), .pushProposalScope p0 (.spell true)]).concede p1
   let gDepPendRev :=
     match gDepPendCkpt.reverseToProposalCheckpoint? with
     | .ok g => g
@@ -1099,12 +1105,13 @@ section Phase40Item1EventAlignment
     gCostStash1.tasks[0]? == some (.work origGain6) &&
     gCostStash1.tasks.back?.any TaskFrame.isProposalScope
   -- Proposal-internal `origGain6` above `.proposalScope` consumed after `p1` concedes is NOT re-run when `p2` aborts:
+  let pay1Prompt : Pending := .resolutionChoice p0 (.chooseBool "may pay" (some (CostSpec.ofGeneric 1)))
   let gMultiStart :=
     (gMorphFd.createEffect (.control mAltar.id p0) (cause := some testCause)).changes #[
       .pushContinuationFrame {},
       .pushProposalScope p0 .activatedAbility,
       .pushTask (.work origGain6),
-      .pending (.mayPayGeneric p0 1) ]
+      .pending pay1Prompt ]
   let gMultiAfterP1 := mustApply gMultiStart p1 .concede
   let gMultiConsumed :=
     (gMultiAfterP1.changes #[.pending .none, .popTask, .popContinuationFrame]).gainLife p0 6 (cause := some testCause)
@@ -1120,7 +1127,7 @@ section Phase40Item1EventAlignment
     ((gMorphFd.record (GameEvent.playerLeftGame gMorphFd.turnNumber p1 (cause := some (.gameRule .playerLeftGame)))).createEffect
       (.control mAltar.id p0) (cause := some testCause)).changes #[
       .pushContinuationFrame {},
-      .pending (.mayPayGeneric p0 1),
+      .pending pay1Prompt,
       .pushTask (.work origGain6),
       .pushProposalScope p0 .turnFaceUp ]
   let depPlus2 : WorkStep := .gainLife p0 2 (some testCause)
@@ -1128,7 +1135,7 @@ section Phase40Item1EventAlignment
     ((gMorphFd.record (GameEvent.playerLeftGame gMorphFd.turnNumber p1 (cause := some (.gameRule .playerLeftGame)))).createEffect
       (.control mAltar.id p0) (cause := some testCause)).changes #[
       .pushContinuationFrame {},
-      .pending (.mayPayGeneric p0 1),
+      .pending pay1Prompt,
       .pushTask (.work origGain6),
       .pushTask (.work depPlus2),
       .pushProposalScope p0 .turnFaceUp ]
@@ -1142,7 +1149,7 @@ section Phase40Item1EventAlignment
       .proposedSpell (some orderProp) ])).stepWorkStep
       (.restorePending (.activateManaAbilities p0) none #[p1])
   let orderBeforePromptOk :=
-    gOrderPopped.pending == .mayPayGeneric p0 1 &&
+    gOrderPopped.pending == pay1Prompt &&
     (gOrderPopped.player p0).life == mBaseLife
   let gOrderAfterDecline := (mustApply gOrderPopped p0 .decline).drainPendingContinuations
   let (gOrdL0, abOrd) := gOrderCkpt.putStackAbility mAltar p0 (abilityEffect := some (Effect.gainLife 1))
@@ -1152,7 +1159,7 @@ section Phase40Item1EventAlignment
   }
   let gOrdLeavePaused := mustApply (gOrdL0.changes #[.proposedSpell (some ordLeaveProp), .pending (.chooseX p0)]) p2 .concede
   let ordLeaveBeforeOk :=
-    gOrdLeavePaused.pending == .mayPayGeneric p0 1 &&
+    gOrdLeavePaused.pending == pay1Prompt &&
     (gOrdLeavePaused.player p0).life == mBaseLife
   let gOrdLeaveDrained := (mustApply gOrdLeavePaused p0 .decline).drainPendingContinuations
   let stateMachineAndOrderOk :=
@@ -1924,7 +1931,7 @@ section Phase40Item4EventAlignment
     needsDiscardCard := true
   }
   let gSacDiscPrompt :=
-    gSacDiscDown.changes #[.pushProposalScope p0 .turnFaceUp, .proposedSpell (some propSacDisc), .pending (.sacrificePermanent p0 sdMorphId)]
+    gSacDiscDown.changes #[.pushProposalScope p0 .turnFaceUp, .proposedSpell (some propSacDisc), .pending (.resolutionChoice p0 (.payProposalCost sdMorphId .sacrificeArtifactOrCreature))]
   let gAfterSac := mustApply gSacDiscPrompt p0 (.sacrifice sdFodderId)
   let gAfterDisc := mustApply gAfterSac p0 (.discard sdHandCardId)
   let propTurnCp : ProposedSpell := {
@@ -1951,7 +1958,7 @@ section Phase40Item4EventAlignment
     !(gTurnFinDone.object! sdMorphId).status.faceDown &&
     gTurnFinDone.proposalCheckpoints.isEmpty
   let sacThenDiscardMorphOk :=
-    gAfterSac.pending == .discardForAdditionalCost p0 &&
+    gAfterSac.pending == .resolutionChoice p0 (.payProposalCost sdMorphId .discardCard) &&
     (gAfterSac.object! sdMorphId).status.faceDown &&
     gAfterDisc.pending == .none &&
     !(gAfterDisc.object! sdMorphId).status.faceDown &&

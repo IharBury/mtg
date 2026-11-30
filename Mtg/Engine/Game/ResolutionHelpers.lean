@@ -611,7 +611,7 @@ def chooseCardsToHandLoop (g : Game) (p : PlayerId) (remainingIds : Array Object
 
 @[export mtg_game_finish_choose_cards]
 def finishChooseCards (g : Game) (p : PlayerId) (chosen : Array ObjectId)
-    (purpose : CardChoice) (cause : Option EventCause := none) : Game :=
+    (action : ObjectChoiceAction) (cause : Option EventCause := none) : Game :=
   let stashed := cause.orElse (fun _ => g.stashedCause.orElse (fun _ => chosen[0]?.bind g.lastMoveCauseOf?))
   let g := if g.stashedCause.isSome then g.change (.stashedCause none) else g
   let allocIfResolving (g : Game) : Game × Option EventCause :=
@@ -620,8 +620,8 @@ def finishChooseCards (g : Game) (p : PlayerId) (chosen : Array ObjectId)
       let (g, c) := g.allocDelayedCause (ctrl.orElse (fun _ => some p)) src
       (g, some c)
     | none => (g, none)
-  match purpose with
-  | .toHand _ =>
+  match action with
+  | .toHand =>
     let (g, cause?) : Game × Option EventCause :=
       if chosen.isEmpty then (g, none)
       else
@@ -674,7 +674,7 @@ def finishChooseCards (g : Game) (p : PlayerId) (chosen : Array ObjectId)
     match chosen[0]? with
     | some id => g.finishAmassOn p id subtype n attach (cause := stashed)
     | none => g.logMsg s!"{(g.player p).name} doesn't choose an Army"
-  | .putCounters kind n _ =>
+  | .putCounters kind n =>
     let liveChosen := chosen.filterMap fun id =>
       (g.findObject? id).filter (·.isOnBattlefield)
     if liveChosen.isEmpty || n == 0 then g
@@ -686,14 +686,45 @@ def finishChooseCards (g : Game) (p : PlayerId) (chosen : Array ObjectId)
       g.withBatch cause? fun g =>
         liveChosen.foldl (fun g o =>
           g.addCounters o kind n (byPlayer := some p) (cause := cause?)) g
-  | .collectDiscard =>
-    g.change (.bindStepOutcome ⟨999⟩ { objects := chosen, succeeded := true })
+  | _ => g
 
 def offerCardChoice (g : Game) (p : PlayerId) (ids : Array ObjectId) (max : Nat)
-    (purpose : CardChoice) (msg : String) (cause : Option EventCause := none) : Game :=
-  if ids.isEmpty || max == 0 then g.finishChooseCards p #[] purpose (cause := cause)
+    (action : ObjectChoiceAction) (msg : String) (cause : Option EventCause := none)
+    (minCount : Nat := 0) : Game :=
+  if ids.isEmpty || max == 0 then g.finishChooseCards p #[] action (cause := cause)
   else
-    let g := g.beginResolutionChoice p (.chooseCards ids max purpose) msg
+    let (prompt, defaultPick, liveZone?, autoSingle) :
+        String × ObjectChoiceDefault × Option ZoneKind × Bool :=
+      match action with
+      | .toHand =>
+        let pStr :=
+          if minCount > 0 then "choose one card for your hand"
+          else s!"choose up to {max} card(s) for your hand"
+        (pStr, .first max, none, false)
+      | .creaturesToBattlefield =>
+        ("put any number of creature cards onto the battlefield", .all, some .hand, false)
+      | .landsTappedGainLife _ =>
+        ("put any number of land cards onto the battlefield tapped", .all, some .library, false)
+      | .keepDestroyRest =>
+        (s!"choose up to {max} creature(s) to keep", .ownFirst max, some .battlefield, false)
+      | .amassArmy subtype n _ =>
+        (s!"choose an Army to amass {subtype}s {n}", .newest, some .battlefield, true)
+      | .putCounters kind n =>
+        let reqMin := Nat.min minCount ids.size
+        let defPick : ObjectChoiceDefault := if reqMin > 0 then .first reqMin else .all
+        (s!"choose up to {max} permanent(s) to put {kind.countersPhrase n} on", defPick, some .battlefield, false)
+      | _ => (msg, .first max, none, false)
+    let reqMin := Nat.min minCount ids.size
+    let g := g.beginResolutionChoice p
+      (.chooseObjects {
+        candidates := ids
+        prompt
+        policy := .range reqMin max (canDecline := reqMin == 0)
+        defaultPick
+        action
+        liveZone?
+        autoResolveOnSingle := autoSingle })
+      msg
     match cause with
     | some c => g.change (.stashedCause (some c))
     | none => g
@@ -707,11 +738,11 @@ def finishMillChooseForHand (g : Game) (p : PlayerId) (preIds : Array ObjectId)
     | none => none)
   if eligible.isEmpty then g
   else if mustOne && eligible.size == 1 then
-    g.finishChooseCards p eligible (.toHand true) (cause := cause)
+    g.finishChooseCards p eligible .toHand (cause := cause)
   else
-    g.offerCardChoice p eligible max (.toHand mustOne)
+    g.offerCardChoice p eligible max .toHand
       s!"{(g.player p).name} chooses cards to put into their hand"
-      (cause := cause)
+      (cause := cause) (minCount := if mustOne then 1 else 0)
 
 def millThenChooseForHand (g : Game) (p : PlayerId) (n : Nat)
     (pred : GameObject → Bool) (max : Nat) (mustOne : Bool)
@@ -773,7 +804,10 @@ def offerBottomAnyOrder (g : Game) (p : PlayerId) (ids : Array ObjectId)
         (log := s!"{(g.player p).name} puts the rest on the bottom of their library")
     else
       let g :=
-        g.beginResolutionChoice p (.orderLibraryBottom ids)
+        g.beginResolutionChoice p
+          (.orderObjects ids (.library p)
+            s!"put {ids.size} card(s) on the bottom in any order: choose <id> ... with the first card on the bottom"
+            (onTop := false))
           s!"{(g.player p).name} puts the rest on the bottom of their library in any order"
       match cause with
       | some c => g.change (.stashedCause (some c))

@@ -180,7 +180,7 @@ and lets you play it; the idle answer declines. -/
   let g := g.receivePriority me
   let g := applyIdle (applyIdle g)
   match g.pending with
-  | .resolutionChoice _ (.moonstoneMayExile _) =>
+  | .resolutionChoice _ (.chooseBool _ none 1 .decline (.interp ..) _ _) =>
     let declined := settle g
     let accepted := mustApply g me .accept
     inGraveyard declined me "Shock" && !inExile declined "Shock" &&
@@ -269,14 +269,14 @@ def pickRejected (g : Game) (ids : Array ObjectId) : Bool :=
 
 def choosingCost (g : Game) : Bool :=
   match g.pending with
-  | .resolutionChoice q (.costPicks ..) => q == me
+  | .resolutionChoice q (.payProposalCost _ (.costPicks ..)) => q == me
   | _ => false
 
 def idOf (g : Game) (name : String) : ObjectId := (namedPermanent g name).id
 
 def choosingPick (g : Game) : Bool :=
   match g.pending with
-  | .resolutionChoice q (.mayPayPickThen ..) => q == me
+  | .resolutionChoice q (.chooseObjects { action := .payPickThen .., .. }) => q == me
   | _ => false
 
 /- Kingpin's Enforcers: the player chooses the artifact or creature to
@@ -635,7 +635,8 @@ opponent for 1. -/
   let g := castFra g shock [.target (.player opp)]
   let g := passBoth (stackTriggers g)
   let offered := match g.pending with
-    | .resolutionChoice _ (.mayPayExtort _) => true
+    | .resolutionChoice _ (.chooseBool _ (some cost) 1 _ (.interp ..) _ _) =>
+      cost == CostSpec.ofMana { symbols := #[.hybrid .white .black] }
     | _ => false
   let g := settle (mustApply g me .accept)
   offered && life g opp == 17 && life g me == 21
@@ -874,9 +875,11 @@ spell, then discard two. -/
   let g := castFra g shock [.target (.player opp)]
   let g := passBoth (stackTriggers g)
   let offered := match g.pending with
-    | .resolutionChoice _ (.mayDrawThenDiscard 1 2) => true
+    | .resolutionChoice q (.chooseBool _ none 1 .accept (.interp ..) _ _) => q == me
     | _ => false
-  offered
+  let before := handSize g me
+  let accepted := mustApply g me .accept
+  offered && handSize accepted me == before + 1 && accepted.pendingDiscardsLeft == 2
 
 /-- Resolve the top of the stack until a choice is pending. -/
 def untilFraChoice (g : Game) : Nat → Game
@@ -895,7 +898,7 @@ opponent sacrifice a nontoken creature of their choice. -/
   let g := g.destroyPermanent (namedPermanent g "The Master of Lake-town")
   let g := untilFraChoice (stackTriggers g) 6
   let asked := match g.pending with
-    | .resolutionChoice q (.sacrificeNontokenEach ..) => q == opp
+    | .resolutionChoice q (.chooseObjects { policy := .range 1 1 false _, action := .resumeInterp, acceptSacrificeAlias := true, .. }) => q == opp
     | _ => false
   let g := settle (mustApply g opp (.choosePermanents #[(theirs g "Hill Giant").id]))
   asked && !g.objects.any (fun o => o.name == "Hill Giant" && o.isOnBattlefield) &&
@@ -935,7 +938,7 @@ the copy may get a new target. -/
   let g := castFra g fireOfOrthanc [.target (.permanent (theirs g "Murmuring Volume").id)]
   let g := passBoth (stackTriggers g)
   let offered := match g.pending with
-    | .resolutionChoice _ (.newTargetsForCopies _) => true
+    | .resolutionChoice _ (.retargetStackObjects ..) => true
     | _ => false
   let g := settle (mustApply g me (.choosePermanents #[(theirs g "Forest").id]))
   offered && counters g "Fin Fang Foom" == 2 &&
@@ -1007,7 +1010,7 @@ really scries, and the counters are put by the counter action. -/
   let g := g.applyTriggeredAbility me .onAnotherCreatureYouControlEntersAlliance (some sid)
   let offered :=
     match g.pending with
-    | .resolutionChoice _ (.allianceMode _ available) => available == #[0, 1, 2]
+    | .resolutionChoice _ (.chooseOption (.mode (.interp ..) available _)) => available == #[0, 1, 2]
     | _ => false
   let g := mustApply g me (.chooseMode 0)
   offered && (g.player me).manaPool.green == 3
@@ -1039,7 +1042,7 @@ really scries, and the counters are put by the counter action. -/
     (some (idOf g "Orcrist, Goblin-cleaver"))
   let elf :=
     match g.pending with
-    | .resolutionChoice _ (.chooseCreatureType types) => types.findIdx? (· == CardSubtype.elf)
+    | .resolutionChoice _ (.chooseOption (.subtype types ..)) => types.findIdx? (· == CardSubtype.elf)
     | _ => none
   let g := mustApply g me (.chooseMode elf.get!)
   elf.isSome && treasures g me == 1
@@ -1203,7 +1206,7 @@ accepting casts the instant and bottoms only the cards that weren't cast. -/
     (some (idOf g "Gríma, Saruman's Footman"))
   let offered :=
     match g.pending with
-    | .resolutionChoice p (.mayCastGrima _ _ v) => p == me && v == opp
+    | .resolutionChoice p (.castDuringResolution { cleanup := .bottomExiledRandom v _, .. }) => p == me && v == opp
     | _ => false
   let g := mustApply g me .decline
   offered &&
@@ -1241,7 +1244,7 @@ mills and loses life equal to the milled cards' mana values. -/
   let g := applyIdle g
   let choosing :=
     match g.pending with
-    | .resolutionChoice p (.palantirMayDraw c _) => p == opp && c == me
+    | .resolutionChoice p (.chooseBool _ none 1 .decline (.interp ..) _ { subjectPlayer? := some c, .. }) => p == opp && c == me
     | _ => false
   let g := mustApply g opp .decline
   scried && choosing &&
@@ -1261,7 +1264,7 @@ mills and loses life equal to the milled cards' mana values. -/
   let g := g.applyTriggeredAbility me .onYourEndStepPalantir
     (some (idOf g "Palantír of Orthanc")) #[.player opp]
   match g.pending with
-  | .resolutionChoice p (.palantirMayDraw c _) =>
+  | .resolutionChoice p (.chooseBool _ none 1 .decline (.interp ..) _ { subjectPlayer? := some c, .. }) =>
     p == opp && c == me &&
       (namedPermanent g "Palantír of Orthanc").status.influence == 1
   | _ => false
@@ -1310,7 +1313,7 @@ is optional. -/
     let g := passBoth g
     let offered :=
       match g.pending with
-      | .resolutionChoice _ (.mayCastCopy _) => true
+      | .resolutionChoice _ (.castDuringResolution { cleanup := .ceaseCopy, .. }) => true
       | _ => false
     let g := mustApply g me .decline
     offered && inExile g "Lightning Bolt" &&
@@ -1395,8 +1398,9 @@ to you, then the Ring tempts you. -/
     (some (idOf g "Witch-king of Angmar"))
   let choosing :=
     match g.pending with
-    | .resolutionChoice p (.sacrificeDamager ids _ c _) =>
-      p == opp && c == me && ids.contains (idOf g "Grizzly Bears") &&
+    | .resolutionChoice p (.chooseObjects { candidates := ids, acceptSacrificeAlias := true, autoResolveOnSingle := true, .. }) =>
+      p == opp && g.topInterp?.any (·.ctx.controller == me) &&
+        ids.contains (idOf g "Grizzly Bears") &&
         ids.contains (idOf g "Gray Ogre")
     | _ => false
   let waiting := (g.player me).theRingAbilities == 0
@@ -1414,7 +1418,7 @@ value is at most twice the legendary Wizards you control. -/
     (some (idOf g "Gandalf, Party Guest"))
   let offered :=
     match g.pending with
-    | .resolutionChoice _ (.mayCastInstantSorceryFromHand eligible) =>
+    | .resolutionChoice _ (.castDuringResolution { eligible, filter := .fromHandInstantOrSorcery _, .. }) =>
       eligible.contains (handObj g me "Shock").id &&
         !eligible.any (fun id => (g.object! id).name == "Confusticate and Bebother")
     | _ => false
@@ -1438,7 +1442,7 @@ combat damage. -/
   let g := g.applyTriggeredAbility me .onEquippedCombatDamageCastInstantSorcery
     (some (idOf g "Glamdring")) (lastKnownPower := some 1)
   match g.pending with
-  | .resolutionChoice _ (.mayCastInstantSorceryFromHand eligible) =>
+  | .resolutionChoice _ (.castDuringResolution { eligible, filter := .fromHandInstantOrSorcery _, .. }) =>
     eligible.contains (handObj g me "Shock").id &&
       !eligible.any (fun id => (g.object! id).name == "Hithlain Knots")
   | _ => false
@@ -1548,7 +1552,7 @@ ability may cast up to two of the exiled cards. -/
   let shock := g.objects.find? (fun o => o.zone == .exile && o.name == "Shock")
   let offered :=
     match shock, g.pending with
-    | some s, .resolutionChoice _ (.mayCastUpToFromExile eligible left) =>
+    | some s, .resolutionChoice _ (.castDuringResolution { eligible, cleanup := .multiExile left, .. }) =>
       left == 2 && eligible.contains s.id &&
         !eligible.any (fun id => (g.object! id).name == "Mountain")
     | _, _ => false
@@ -1603,7 +1607,7 @@ line is Human Mercenary Villain. -/
     (some (idOf g "Mister Hyde, Monster Within"))
   let choosing :=
     match g.pending with
-    | .resolutionChoice _ (.hydeMode _) => true
+    | .resolutionChoice _ (.chooseOption (.mode (.interp ..) #[0, 1] _)) => true
     | _ => false
   let g := mustApply g me (.chooseMode 0)
   choosing && (namedPermanent g "Mister Hyde, Monster Within").status.plusOnePlusOne == 1
@@ -1695,7 +1699,7 @@ of going to the graveyard. Creatures are not offered. -/
   let shockId := (graveyardObj g me "Shock").id
   let offered :=
     match g.pending with
-    | .resolutionChoice _ (.mayCastFromGraveyard ids) =>
+    | .resolutionChoice _ (.castDuringResolution { eligible := ids, filter := .fromGraveyardArtifactInstantOrSorcery, .. }) =>
       ids.contains shockId && !ids.any (fun id => (g.object! id).name == "Grizzly Bears")
     | _ => false
   let g := mustApply g me (.cast shockId)
@@ -1834,7 +1838,7 @@ new target. -/
   let g := castFra g photonBlastBarrage [.chooseX 2, tgt g "Grizzly Bears"]
   let g := passBoth g
   let offered := match g.pending with
-    | .resolutionChoice _ (.newTargetsForCopies cs) => cs.size == 2
+    | .resolutionChoice _ (.retargetStackObjects cs ..) => cs.size == 2
     | _ => false
   let g := mustApply g me (.choosePermanents #[(theirs g "Hill Giant").id])
   let g := settle (mustApply g me .decline)
@@ -1930,7 +1934,7 @@ shuffles; Old Thrush's optional search does not shuffle when declined. -/
   let g0 := addToHand afterDraw smaugWickedWorm me
   let n := g0.log.size
   let g := g0.beginLibrarySearch me (fun c => c.hasSubtype .dragon) "a Dragon card"
-    .battlefieldFromHandOrLibrary (alsoHand := true)
+    (.battlefield false) (alsoHand := true)
   let g := mustApply g me .decline
   let g := mustApply g me (.choosePermanents #[(handObj g me "Smaug, Wicked Worm").id])
   onBattlefield g "Smaug, Wicked Worm" && !shuffledSince n g
@@ -1938,7 +1942,7 @@ shuffles; Old Thrush's optional search does not shuffle when declined. -/
   let g0 := onlyLib afterDraw #[smaugWickedWorm]
   let n := g0.log.size
   let g := applyIdle (applyIdle (g0.beginLibrarySearch me (fun c => c.hasSubtype .dragon) "a Dragon card"
-    .battlefieldFromHandOrLibrary (alsoHand := true)))
+    (.battlefield false) (alsoHand := true)))
   onBattlefield g "Smaug, Wicked Worm" && shuffledSince n g
 
 /- Outside the declare blockers step, sneak can't be used. -/

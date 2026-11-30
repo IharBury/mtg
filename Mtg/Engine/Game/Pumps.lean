@@ -49,7 +49,7 @@ def beginChooseKeyword (g : Game) (p : PlayerId) (id : ObjectId) (options : Arra
     if !o.isOnBattlefield then g
     else
       let names := String.intercalate ", " (options.toList.map fun k => ToOracle.toOracle {} k)
-      g.beginResolutionChoice p (.chooseKeyword id options)
+      g.beginResolutionChoice p (.chooseOption (.keyword id options))
         s!"{(g.player p).name} chooses {names} for {g.name o}"
   | none => g
 
@@ -402,7 +402,15 @@ def finishFreshAmass (g : Game) (controller : PlayerId) (subtype : CardSubtype)
     let g := g.logMsg s!"the amassed Army entered as a 0/0 creature"
     let ids := freshArmies.map (fun (o : GameObject) => o.id)
     let g :=
-      g.beginResolutionChoice controller (.chooseCards ids 1 (.amassArmy subtype n attach))
+      g.beginResolutionChoice controller
+        (.chooseObjects {
+          candidates := ids
+          prompt := s!"choose an Army to amass {subtype}s {n}"
+          policy := .range 1 1 false
+          defaultPick := .newest
+          action := .amassArmy subtype n attach
+          liveZone? := some .battlefield
+          autoResolveOnSingle := true })
         s!"{(g.player controller).name} chooses an Army to amass"
     match cause with
     | some c => g.change (.stashedCause (some c))
@@ -434,7 +442,15 @@ def amass (g : Game) (controller : PlayerId) (subtype : CardSubtype) (n : Nat)
   if armies.size > 1 then
     let ids := armies.map (fun (o : GameObject) => o.id)
     let g :=
-      g.beginResolutionChoice controller (.chooseCards ids 1 (.amassArmy subtype n attach))
+      g.beginResolutionChoice controller
+        (.chooseObjects {
+          candidates := ids
+          prompt := s!"choose an Army to amass {subtype}s {n}"
+          policy := .range 1 1 false
+          defaultPick := .newest
+          action := .amassArmy subtype n attach
+          liveZone? := some .battlefield
+          autoResolveOnSingle := true })
         s!"{(g.player controller).name} chooses an Army to amass"
     match cause with
     | some c => g.change (.stashedCause (some c))

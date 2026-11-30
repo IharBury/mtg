@@ -69,8 +69,8 @@ removes the ability. A missing source does the same. -/
   let src := allyOf g0
   let g := modeStep g0 (allianceModes) (some src.id)
   match g.pending with
-  | .resolutionChoice p (.allianceMode sid available) =>
-    p == caster && sid == src.id && available == #[0, 1, 2]
+  | .resolutionChoice p (.chooseOption (.mode (.interp ..) available _)) =>
+    p == caster && available == #[0, 1, 2]
   | _ => false
 
 #guard
@@ -125,8 +125,8 @@ lifetime, and spending every mode leaves the source on the battlefield. -/
   let src := allyOf g0
   let g := modeStep g0 (gollumModes) (some src.id)
   match g.pending with
-  | .resolutionChoice p (.gollumMode sid available) =>
-    p == caster && sid == src.id && available == #[0, 1, 2]
+  | .resolutionChoice p (.chooseOption (.mode (.interp ..) available _)) =>
+    p == caster && available == #[0, 1, 2]
   | _ => false
 
 #guard
@@ -166,7 +166,7 @@ means the sacrifice mode finds it already gone. -/
   let g := modeStep g0 (upToXModes) (some (allyOf g0).id)
   handSize g caster == before + 1 &&
     match g.pending with
-    | .chooseDiscardCard p _ => p == caster
+    | .resolutionChoice p (.chooseObjects { action := .discardChain .., .. }) => p == caster
     | _ => false
 
 #guard
@@ -198,7 +198,7 @@ means the sacrifice mode finds it already gone. -/
   let g := g0.applyTriggeredAbility caster
     .onAnotherCreatureYouControlEntersAlliance (some (allyOf g0).id)
   match g.pending with
-  | .resolutionChoice _ (.allianceMode _ available) => available == #[0, 1, 2]
+  | .resolutionChoice _ (.chooseOption (.mode (.interp ..) available _)) => available == #[0, 1, 2]
   | _ => false
 
 #guard
@@ -206,7 +206,7 @@ means the sacrifice mode finds it already gone. -/
   let g := g0.applyTriggeredAbility caster .onOpponentCastsChosenParityModes
     (some (allyOf g0).id)
   match g.pending with
-  | .resolutionChoice _ (.gollumMode _ available) => available == #[0, 1, 2]
+  | .resolutionChoice _ (.chooseOption (.mode (.interp ..) available _)) => available == #[0, 1, 2]
   | _ => false
 
 #guard

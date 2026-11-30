@@ -250,7 +250,7 @@ private def basicIsland : CardDef :=
   let gNonlandAccept := mustApply gNonlandAsk p0 .accept
   let gNonlandDecline := mustApply gNonlandAsk p0 .decline
   let nonlandOk :=
-    (match gNonlandAsk.pending with | .resolutionChoice q (.exploreMayGraveyard _) => q == p0 | _ => false) &&
+    (match gNonlandAsk.pending with | .resolutionChoice q (.chooseBool _ _ _ _ (.exploreGraveyard _) ..) => q == p0 | _ => false) &&
     (gNonlandAsk.object! bid).status.plusOnePlusOne == 1 &&
     (gNonlandAccept.player p0).graveyard.any (fun id => (gNonlandAccept.object! id).name == bearDef.name) &&
     (gNonlandDecline.player p0).library.any (fun id => (gNonlandDecline.object! id).name == bearDef.name)
@@ -437,9 +437,9 @@ private def basicIsland : CardDef :=
       bearDef p0 (.hand p0)) elfDef p0 (.hand p0))
       bearDef p1 (.hand p1)) elfDef p1 (.hand p1)
   let gAsk0 := g0.applyEffect p0 eachDiscardThenGain #[]
-  let ask0Ok := match gAsk0.pending with | .chooseDiscardCard q _ => q == p0 | _ => false
+  let ask0Ok := match gAsk0.pending with | .resolutionChoice q (.chooseObjects { action := .discardChain .., .. }) => q == p0 | _ => false
   let gAsk1 := mustApply gAsk0 p0 (.discard (gAsk0.player p0).hand[0]!)
-  let ask1Ok := match gAsk1.pending with | .chooseDiscardCard q _ => q == p1 | _ => false
+  let ask1Ok := match gAsk1.pending with | .resolutionChoice q (.chooseObjects { action := .discardChain .., .. }) => q == p1 | _ => false
   let gDone := mustApply gAsk1 p1 (.discard (gAsk1.player p1).hand[0]!)
   let forEachPlayerOk :=
     ask0Ok && ask1Ok &&
@@ -460,7 +460,7 @@ private def basicIsland : CardDef :=
     (gObj1.permanentsOf p1).all (fun o => !gObj1.isCreature o || o.status.plusOnePlusOne == 1)
 
   -- 9c. `Effect.worldsWithinWorlds` resolved directly via `applyEffect` opens APNAP
-  --     `ResolutionChoice.worldsPutCreatures` prompts, enters chosen creatures simultaneously,
+  --     `chooseObjects` prompts, enters chosen creatures simultaneously,
   --     and returns the initially exiled battlefield creature to its owner's hand.
   let gW0 :=
     insertObject (insertObject
@@ -469,12 +469,12 @@ private def basicIsland : CardDef :=
       elfDef p1 (.hand p1)
   let gWAsk0 := gW0.applyEffect p0 Effect.worldsWithinWorlds #[]
   let wAsk0Ok := match gWAsk0.pending with
-    | .resolutionChoice q (.worldsPutCreatures ..) => q == p0
+    | .resolutionChoice q (.chooseObjects ..) => q == p0
     | _ => false
   let p0Elf := (gWAsk0.player p0).hand[0]!
   let gWAsk1 := mustApply gWAsk0 p0 (.choosePermanents #[p0Elf])
   let wAsk1Ok := match gWAsk1.pending with
-    | .resolutionChoice q (.worldsPutCreatures ..) => q == p1
+    | .resolutionChoice q (.chooseObjects ..) => q == p1
     | _ => false
   let p1Elf := (gWAsk1.player p1).hand[0]!
   let gWDone := mustApply gWAsk1 p1 (.choosePermanents #[p1Elf])
@@ -495,10 +495,12 @@ private def basicIsland : CardDef :=
   let g0 := addPermanent (addPermanent (emptyHand afterDraw p0) bearDef p0 p0) elfDef p1 p1
   let bearId := (g0.permanentsOf p0)[0]!.id
   let elfId := (g0.permanentsOf p1)[0]!.id
-  -- Watch trigger: `watchTokensEnterMayDraw` pauses on `.mayResolve`, accept draws 1.
+  -- Watch trigger: `watchTokensEnterMayDraw` pauses on `.chooseBool`, accept draws 1.
   let gWatchAsk := g0.applyTriggeredAbility p0 (.onWatch Effect.watchTokensEnterMayDraw) (some bearId)
   let gWatchYes := mustApply gWatchAsk p0 .accept
-  let watchOk := gWatchAsk.pending == .mayResolve p0 && (gWatchYes.player p0).hand.size == 1
+  let watchOk :=
+    (match gWatchAsk.pending with | .resolutionChoice q (.chooseBool ..) => q == p0 | _ => false) &&
+    (gWatchYes.player p0).hand.size == 1
   -- Step trigger: `stepDrawToTen` draws up to 10 cards via `ValueExpr.binary .max`.
   let gStep := g0.applyTriggeredAbility p0 (.onStep Effect.stepDrawToTen) (some bearId)
   let stepOk := (gStep.player p0).hand.size == 10
@@ -522,7 +524,7 @@ private def basicIsland : CardDef :=
   let attackOk := (gAtkSmall.player p0).hand.isEmpty && (gAtkBig.player p0).hand.size == 1
   -- Death trigger: `deathDeathtouchOppSac` opens nontoken sacrifice choice for opponent.
   let gDeath := g0.applyTriggeredAbility p0 (.onDeath Effect.deathDeathtouchOppSac) (some bearId)
-  let deathOk := match gDeath.pending with | .resolutionChoice q (.sacrificeNontokenEach _ _) => q == p1 | _ => false
+  let deathOk := match gDeath.pending with | .resolutionChoice q (.chooseObjects { acceptSacrificeAlias := true, .. }) => q == p1 | _ => false
   -- Modal trigger: `triggerWolfPlusOneOrTreasure` resolves mode 1 (create Treasure token).
   let gMod0 := g0.change (.pushContinuationFrame { resolvingModes := some #[1] })
   let gMod1 := gMod0.applyTriggeredAbility p0 .onCombatDamageWolfPlusOneOrTreasure (some bearId)
@@ -561,9 +563,9 @@ private def basicIsland : CardDef :=
     (gRes.player p0).life == 25 &&
     replayOk #[gAct, gPaid, gRes]
 
-  -- 10c. `EvalEnv` copy-token tie prompting (`ResolutionChoice.chooseTokenCopyObject`):
+  -- 10c. `EvalEnv` copy-token tie prompting (`chooseObjects` `.createTokenCopy`):
   --      Copying the creature you control with the greatest power when two 2/2 creatures tie
-  --      pauses on `chooseTokenCopyObject` and creates a copy of the player's chosen creature.
+  --      pauses on `chooseObjects` and creates a copy of the player's chosen creature.
   let bearA : CardDef := { bearDef with name := "Tied Bear Alpha" }
   let bearB : CardDef := { bearDef with name := "Tied Bear Beta" }
   let copyGreatest : Effect := {
@@ -576,7 +578,7 @@ private def basicIsland : CardDef :=
   let idB := (gTie0.permanentsOf p0).find? (·.name == "Tied Bear Beta") |>.get!.id
   let gTieAsk := gTie0.applyEffect p0 copyGreatest #[]
   let tieAskOk := match gTieAsk.pending with
-    | .resolutionChoice q (.chooseTokenCopyObject ids ..) => q == p0 && ids.size == 2
+    | .resolutionChoice q (.chooseObjects { candidates := ids, action := .createTokenCopy .., .. }) => q == p0 && ids.size == 2
     | _ => false
   let gTieDone := mustApply gTieAsk p0 (.choosePermanents #[idB])
   let betaCount := ((gTieDone.permanentsOf p0).filter (·.name == "Tied Bear Beta")).size

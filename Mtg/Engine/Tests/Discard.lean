@@ -54,7 +54,7 @@ An empty hand skips the choice. -/
 #guard
   let g0 := step afterDraw (Instruction.discardFixed 1)
   match g0.pending with
-  | .chooseDiscardCard p _ =>
+  | .resolutionChoice p (.chooseObjects { action := .discardChain .., .. }) =>
     p == caster && handSize g0 caster == handSize afterDraw caster
   | _ => false
 
@@ -70,7 +70,7 @@ An empty hand skips the choice. -/
   let g := step afterDraw (Instruction.discardFixed 2)
   g.pendingDiscardsLeft == 2 &&
     match g.pending with
-    | .chooseDiscardCard p _ => p == caster
+    | .resolutionChoice p (.chooseObjects { action := .discardChain .., .. }) => p == caster
     | _ => false
 
 #guard
@@ -81,7 +81,7 @@ An empty hand skips the choice. -/
 #guard
   let g := step afterDraw (Effect.triggerMayDiscardDraw 2).body
   match g.pending with
-  | .mayDiscardDraw p n => p == caster && n == 2
+  | .resolutionChoice p (.chooseObjects { action := .discardChain _ false n _, .. }) => p == caster && n == 2
   | .resolutionChoice p _ => p == caster
   | _ => false
 
@@ -93,7 +93,8 @@ An empty hand skips the choice. -/
 #guard
   let g := step afterDraw Effect.triggerEachOpponentDiscards.body
   match g.pending with
-  | .chooseDiscardCard p _ => p == opp && handSize g opp == handSize afterDraw opp
+  | .resolutionChoice p (.chooseObjects { action := .discardChain .., .. }) =>
+    p == opp && handSize g opp == handSize afterDraw opp
   | _ => false
 
 #guard
@@ -105,7 +106,7 @@ An empty hand skips the choice. -/
   let g := step afterDraw (Effect.triggerTargetOpponentDiscards 2).body none #[Target.player opp] .opponent
   g.pendingDiscardsLeft == 2 &&
     match g.pending with
-    | .chooseDiscardCard p _ => p == opp
+    | .resolutionChoice p (.chooseObjects { action := .discardChain .., .. }) => p == opp
     | _ => false
 
 #guard
@@ -116,7 +117,7 @@ An empty hand skips the choice. -/
   let g := step afterDraw (Effect.triggerTargetOpponentDiscards 1).body none #[Target.player caster] .opponent
   handSize g caster == handSize afterDraw caster &&
     match g.pending with
-    | .chooseDiscardCard _ _ => false
+    | .resolutionChoice _ (.chooseObjects { action := .discardChain .., .. }) => false
     | _ => true
 
 /- Optional discard hand to draw a fixed number offers a choice; accepting discards hand and draws 4. -/
@@ -143,7 +144,7 @@ def discardIfManaSpent : Instruction :=
   let g := step g0 discardIfManaSpent
   g.pendingDiscardsLeft == 2 &&
     match g.pending with
-    | .chooseDiscardCard p _ => p == caster
+    | .resolutionChoice p (.chooseObjects { action := .discardChain .., .. }) => p == caster
     | _ => false
 
 #guard
@@ -164,7 +165,7 @@ def drawXThenDiscardTwo : Instruction :=
   let g := step g0 drawXThenDiscardTwo
   handSize g caster == before + 4 && g.pendingDiscardsLeft == 2 &&
     match g.pending with
-    | .chooseDiscardCard p _ => p == caster
+    | .resolutionChoice p (.chooseObjects { action := .discardChain .., .. }) => p == caster
     | _ => false
 
 #guard

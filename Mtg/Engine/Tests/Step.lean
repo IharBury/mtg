@@ -168,7 +168,7 @@ def hydeAsks : Game :=
 
 #guard
   match hydeAsks.pending with
-  | .resolutionChoice _ (.hydeMode _) => true
+  | .resolutionChoice _ (.chooseOption (.mode ..)) => true
   | _ => false
 
 def hydePlusOne : Game :=

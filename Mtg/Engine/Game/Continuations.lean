@@ -14,12 +14,6 @@ namespace Game
 `Pending.chooseReplacement` pause finishes. -/
 partial def stepPostStep (g : Game) (step : PostStep) : Game :=
   match step with
-  | .putArtifactOntoBattlefield p cardId _ =>
-    match g.followMovedToZone? cardId (· == .battlefield) with
-    | some entered =>
-      let g := g.logMsg s!"{(g.player p).name} puts {g.name entered} onto the battlefield"
-      g.afterPermanentEnters entered
-    | none => g
   | .enteredBattlefieldPutRestBottomRandom p cardId rest cause =>
     let g :=
       match g.followMovedToZone? cardId (· == .battlefield) with
@@ -32,13 +26,6 @@ partial def stepPostStep (g : Game) (step : PostStep) : Game :=
         (cause := cause)
   | .hawkeyeArrows controller modes targets targetIdx sourceId =>
     g.runHawkeyeArrows controller modes targets targetIdx sourceId
-  | .addPlusOnesForLoggedDiscards p sourceId =>
-    if !g.stillInGame p then g
-    else
-      let cnt := g.loggedDiscards p
-      match sourceId.bind (fun id => (g.findObject? id).filter (·.isOnBattlefield)) with
-      | some o => if cnt > 0 then g.addPlusOnePlusOneTo o cnt else g
-      | none => g
   | .enteredBattlefieldSilent cardId isLand
   | .returnedBattlefieldEndStep cardId isLand
   | .returnedToBattlefield cardId isLand =>
@@ -83,111 +70,6 @@ partial def stepPostStep (g : Game) (step : PostStep) : Game :=
         | none => g
       | none => g
     g.discardCleanupIds p remainingIds
-  | .wheelDrawThenOfferNext p cards rest =>
-    let g := g.draw p cards
-    if let .chooseReplacement .. := g.pending then
-      g.chainWork (.finishPostStep (.wheelOfferNext cards rest #[]))
-    else
-      g.stepPostStep (.wheelOfferNext cards rest #[])
-  | .wheelOfferNext cards rest accepted =>
-    let restLiving := rest.filter g.stillInGame
-    match restLiving[0]? with
-    | some next =>
-      g.beginResolutionChoice next (.mayWheel cards (restLiving.extract 1 restLiving.size) accepted)
-        s!"{(g.player next).name} may discard their hand and draw {cards} cards"
-    | none =>
-      let acceptedLiving := accepted.filter g.stillInGame
-      if acceptedLiving.isEmpty then g
-      else
-        let pairs := acceptedLiving.foldl (fun acc q =>
-          acc ++ ((g.discardableHandIds q).map (fun id => (q, id)))) #[]
-        let g :=
-          if pairs.isEmpty then g
-          else
-            g.withBatch none fun g =>
-              g.discardMultiHandIdsLoop pairs (logEach := true)
-        if let .chooseReplacement .. := g.pending then
-          g.chainWork (.finishPostStep (.wheelDrawsLoop cards acceptedLiving))
-        else
-          g.stepPostStep (.wheelDrawsLoop cards acceptedLiving)
-  | .wheelDrawsLoop cards remainingPlayers =>
-    let living := remainingPlayers.filter g.stillInGame
-    match living[0]? with
-    | none => g
-    | some q =>
-      let more := living.extract 1 living.size
-      let g := if cards > 0 then g.draw q cards else g
-      if more.isEmpty then g
-      else if let .chooseReplacement .. := g.pending then
-        g.chainWork (.finishPostStep (.wheelDrawsLoop cards more))
-      else
-        g.stepPostStep (.wheelDrawsLoop cards more)
-  | .searchLibraryPlaneswalker p =>
-    g.resolveSearchLibrary p (·.isPlaneswalker) false "planeswalker card"
-  | .searchLibrarySphinx p =>
-    g.resolveSearchLibrary p (fun c => c.isCreature && c.hasSubtype .sphinx) false
-      "Sphinx creature card"
-  | .drawOneThenPlusOnesForDiscards p sourceId =>
-    if !g.stillInGame p then g
-    else
-      let g := g.draw p 1
-      if let .chooseReplacement .. := g.pending then
-        g.chainWork (.finishPostStep (.addPlusOnesForLoggedDiscards p sourceId))
-      else
-        g.stepPostStep (.addPlusOnesForLoggedDiscards p sourceId)
-  | .queueTapAndStunReflexive p nonlandCount sourceId =>
-    if nonlandCount == 0 then g
-    else
-      g.putReflexiveTrigger p sourceId
-        { targets := TargetSpec.creature.asUpTo nonlandCount
-          body := .seq #[
-            .permanent (.setTapped .allTargets true),
-            .permanent (.modifyCounters (.put .stun (.const 1)) .allTargets)] }
-        (deferToPriority := true)
-  | .nickFuryMayTransformOrBottom p cardId rest cause =>
-    if !g.stillInGame p then g
-    else
-      match g.followMovedToZone? cardId (· == .battlefield) with
-      | some o =>
-        if (g.baseCard o).otherFace.isSome && !g.cantTransform o then
-          g.beginResolutionChoice p (.nickFuryMayTransform o.id rest)
-            s!"{(g.player p).name} may transform {g.name o}"
-        else g.putRestOnBottomRandom p rest (cause := cause)
-      | none => g.putRestOnBottomRandom p rest (cause := cause)
-  | .checkDrawThenOpponentsDraw p beforeDraws =>
-    if g.loggedDraws p == beforeDraws then g
-    else
-      let (src, ctrl) :=
-        match g.currentResolvingContext? with
-        | some (s, c) => (s, c.orElse (fun _ => some p))
-        | none => (none, some p)
-      let (g, c) := g.allocDelayedCause ctrl src
-      let opps := g.apnapOrder.filter (g.isLivingOpponentOf p ·)
-      g.stepPostStep (.opponentsDrawOneLoop p opps (some c))
-  | .opponentsDrawOneLoop drawer remainingOpponents cause =>
-    let living := remainingOpponents.filter g.stillInGame
-    match living[0]? with
-    | none =>
-      if g.stillInGame drawer then
-        g.logMsg s!"{(g.player drawer).name} draws, so each opponent draws a card"
-      else g
-    | some opp =>
-      let rest := living.extract 1 living.size
-      let g := g.draw opp 1 (cause := cause)
-      if let .chooseReplacement .. := g.pending then
-        g.chainWork (.finishPostStep (.opponentsDrawOneLoop drawer rest cause))
-      else
-        g.stepPostStep (.opponentsDrawOneLoop drawer rest cause)
-  | .loseLifeForMilledManaValue p tops cause =>
-    if !g.stillInGame p then g
-    else
-      let milled := tops.filterMap (fun id => g.followMilledPublic? id)
-      let mv := milled.foldl (fun acc o => acc + g.objectManaValue o) 0
-      g.loseLife p mv (cause := cause)
-  | .addPlusOnesToSource sourceId count =>
-    match g.findObject? sourceId with
-    | some src => if src.isOnBattlefield then g.addPlusOnePlusOneTo src count else g
-    | none => g
   | .beginDiscardCardsStep players =>
     g.beginDiscardCards players (resuming := g.thirstDiscardsLeft > 0 || g.discardBatch.isSome)
   | .continueAfterDiscardStep remaining samePlayer count =>
@@ -213,11 +95,6 @@ partial def stepPostStep (g : Game) (step : PostStep) : Game :=
     g.logCreatedTokensSummary controller startEventIdx
   | .putRestOnBottomRandom p rest cause =>
     g.putRestOnBottomRandom p rest (cause := cause)
-  | .millSourceInfluenceCount controller sourceId =>
-    if g.stillInGame controller then
-      let n := ((g.damageSourceById? sourceId).map (·.status.influence)).getD 0
-      g.mill controller n
-    else g
   | .continueOpeningBegin remainingIds =>
     g.continueOpeningBegin remainingIds
   | .resumeChooseModeAfterLeave p =>
@@ -362,54 +239,43 @@ partial def stepPostStep (g : Game) (step : PostStep) : Game :=
             let g := g.ceaseToExist obj.id (cause := some (.gameRule .triggeredAbility))
               |>.logMsg s!"{objName}'s triggered ability has no legal target and is removed from the stack (CR 603.3d)"
             g.afterTriggerTargetsChosen
-  | .resumeTriggerModesAfterLeave p objectId remaining chosen =>
+  | .resumeTriggerModesAfterLeave p objectId remaining chosen upTo isHawkeye =>
     let finishMode (g1 : Game) : Game := g1.ensureControlOwner g1.activePlayer
     if g.over || !g.stillInGame p then finishMode g
     else
       match g.findObject? objectId with
-      | some obj =>
-        if obj.zone != .stack then finishMode g
-        else
-          let tModes := g.triggerModesOf obj
-          let validChosen := chosen.filter (fun i =>
-            tModes[i]?.any (g.triggerModeChoosable p obj))
-          let needed := remaining + (chosen.size - validChosen.size)
-          let choosableLeft :=
-            ((List.range tModes.size).filter (fun i =>
-              !validChosen.contains i && (tModes[i]?.any (g.triggerModeChoosable p obj)))).length
-          if needed == 0 then
-            let sorted := validChosen.qsort (· < ·)
-            let g := g.record (GameEvent.announced g.turnNumber obj.id (modes := sorted))
-            match combineTriggerModes (tModes.map (fun m => g.expandEachOpponentEffect p m (some obj.id))) sorted with
-            | none => finishMode g
-            | some eff =>
-              let g := g.changeObject obj.id (.abilityEffect (some eff))
-              let g := if !eff.requiresTarget then g.change (.stackEntry obj.id (.targetsAnnounced true)) else g
-              finishMode g
-          else if choosableLeft < needed then
-            let objName := g.name obj
-            finishMode (g.ceaseToExist obj.id (cause := some (.gameRule .noLegalMode))
-              |>.logMsg s!"{objName}'s triggered ability has too few legal modes and is removed from the stack (CR 603.3c)")
-          else
-            g.change (.pending (.resolutionChoice p (.triggerModes obj.id needed validChosen)))
       | none => finishMode g
-  | .resumeUpToTriggerModesAfterLeave p objectId remaining chosen =>
-    let finishMode (g1 : Game) : Game := g1.ensureControlOwner g1.activePlayer
-    if g.over || !g.stillInGame p then finishMode g
-    else
-      match g.findObject? objectId with
       | some obj =>
         if obj.zone != .stack then finishMode g
-        else
+        else if isHawkeye then
+          let validChosen := chosen.filter (fun i =>
+            hawkeyeModeEffects[i]?.any (g.triggerModeChoosable p obj))
+          let avail : Array Nat := ((List.range hawkeyeModeEffects.size).filter fun i =>
+            !validChosen.contains i && (hawkeyeModeEffects[i]?.any (g.triggerModeChoosable p obj))).toArray
+          if validChosen.size < remaining && !avail.isEmpty then
+            g.change (.pending (.resolutionChoice p (.chooseOption (.mode
+              (.stackTrigger obj.id remaining validChosen true true) avail
+              s!"choose up to {remaining} mode(s), or decline"))))
+          else
+            let sorted := validChosen.qsort (· < ·)
+            let eff : Effect :=
+              if sorted.isEmpty then { body := .noop }
+              else hawkeyeArrowsEffect sorted
+            let g := g.record (GameEvent.announced g.turnNumber obj.id (modes := sorted))
+            let g := g.changeObject obj.id (.abilityEffect (some eff))
+            let g := if !eff.requiresTarget then g.change (.stackEntry obj.id (.targetsAnnounced true)) else g
+            finishMode g
+        else if upTo then
           let modes := g.triggerModesOf obj
           let validChosen := chosen.filter (fun i =>
             modes[i]?.any (g.triggerModeChoosable p obj))
-          let remaining := remaining + (chosen.size - validChosen.size)
-          let anyChoosableLeft :=
-            (List.range modes.size).any (fun i =>
-              !validChosen.contains i && (modes[i]?.any (g.triggerModeChoosable p obj)))
-          if remaining > 0 && anyChoosableLeft then
-            g.change (.pending (.resolutionChoice p (.upToTriggerModes obj.id remaining validChosen)))
+          let rem := remaining + (chosen.size - validChosen.size)
+          let avail : Array Nat := ((List.range modes.size).filter fun i =>
+            !validChosen.contains i && (modes[i]?.any (g.triggerModeChoosable p obj))).toArray
+          if rem > 0 && !avail.isEmpty then
+            g.change (.pending (.resolutionChoice p (.chooseOption (.mode
+              (.stackTrigger obj.id rem validChosen true false) avail
+              s!"choose up to {rem} mode(s), or decline"))))
           else if validChosen.isEmpty then
             let noop : Effect := { body := .noop }
             let g := g.record (GameEvent.announced g.turnNumber obj.id (modes := #[]))
@@ -426,32 +292,30 @@ partial def stepPostStep (g : Game) (step : PostStep) : Game :=
               let g := g.changeObject obj.id (.abilityEffect (some eff))
               let g := if !eff.requiresTarget then g.change (.stackEntry obj.id (.targetsAnnounced true)) else g
               finishMode g
-      | none => finishMode g
-  | .resumeHawkeyeModesAfterLeave p objectId left chosen =>
-    let finishMode (g1 : Game) : Game := g1.ensureControlOwner g1.activePlayer
-    if g.over || !g.stillInGame p then finishMode g
-    else
-      match g.findObject? objectId with
-      | some obj =>
-        if obj.zone != .stack then finishMode g
         else
+          let tModes := g.triggerModesOf obj
           let validChosen := chosen.filter (fun i =>
-            hawkeyeModeEffects[i]?.any (g.triggerModeChoosable p obj))
-          let anyMoreChoosable :=
-            (List.range hawkeyeModeEffects.size).any (fun i =>
-              !validChosen.contains i && (hawkeyeModeEffects[i]?.any (g.triggerModeChoosable p obj)))
-          if validChosen.size < left && anyMoreChoosable then
-            g.change (.pending (.resolutionChoice p (.hawkeyeModes left validChosen (some obj.id))))
-          else
+            tModes[i]?.any (g.triggerModeChoosable p obj))
+          let needed := remaining + (chosen.size - validChosen.size)
+          let avail : Array Nat := ((List.range tModes.size).filter fun i =>
+            !validChosen.contains i && (tModes[i]?.any (g.triggerModeChoosable p obj))).toArray
+          if needed == 0 then
             let sorted := validChosen.qsort (· < ·)
-            let eff : Effect :=
-              if sorted.isEmpty then { body := .noop }
-              else hawkeyeArrowsEffect sorted
             let g := g.record (GameEvent.announced g.turnNumber obj.id (modes := sorted))
-            let g := g.changeObject obj.id (.abilityEffect (some eff))
-            let g := if !eff.requiresTarget then g.change (.stackEntry obj.id (.targetsAnnounced true)) else g
-            finishMode g
-      | none => finishMode g
+            match combineTriggerModes (tModes.map (fun m => g.expandEachOpponentEffect p m (some obj.id))) sorted with
+            | none => finishMode g
+            | some eff =>
+              let g := g.changeObject obj.id (.abilityEffect (some eff))
+              let g := if !eff.requiresTarget then g.change (.stackEntry obj.id (.targetsAnnounced true)) else g
+              finishMode g
+          else if avail.size < needed then
+            let objName := g.name obj
+            finishMode (g.ceaseToExist obj.id (cause := some (.gameRule .noLegalMode))
+              |>.logMsg s!"{objName}'s triggered ability has too few legal modes and is removed from the stack (CR 603.3c)")
+          else
+            g.change (.pending (.resolutionChoice p (.chooseOption (.mode
+              (.stackTrigger obj.id needed validChosen false false) avail
+              s!"choose {needed} mode(s)"))))
   | .resumeProposalCostAfterLeave p savedP =>
     if g.proposalCostPromptStillPayable p savedP then
       g.change (.pending savedP)
@@ -497,10 +361,6 @@ partial def stepPostStep (g : Game) (step : PostStep) : Game :=
     g.logMsg s!"{(g.player p).name} discards {discarded} card(s)"
   | .logGiftTreasureGiven recipient =>
     if g.stillInGame recipient then g.logMsg s!"{(g.player recipient).name} is given a Treasure (gift)" else g
-  | .beholdAndUntap p landId subtype =>
-    if g.stillInGame p then g.beholdAndMaybeUntap p landId subtype else g
-  | .discardAtRandom p =>
-    g.discardCardAtRandom p
   | .resolveCascadeLoop p maxMv cause exiled pendingFromId =>
     g.resolveCascadeLoop p maxMv cause exiled pendingFromId
   | .exileUntilInstantOrSorceryLoop victim controller castTheCard cause others pendingFromId promptChoice =>
@@ -508,12 +368,6 @@ partial def stepPostStep (g : Game) (step : PostStep) : Game :=
       (promptChoice := promptChoice)
   | .finishGrimaDirectCast controller victim fromId others cause =>
     g.finishGrimaDirectCast controller victim fromId others cause
-  | .exileFromRevealedHandAfterMove p victim fromId cardName sourceId =>
-    match g.followMovedToZone? fromId (· == .exile) with
-    | some ex =>
-      let g := g.changeObject ex.id (.exiledBy sourceId)
-      g.logMsg s!"{(g.player p).name} exiles {cardName} from {(g.player victim).name}'s hand"
-    | none => g
   | .logExiledIfInExile fromId msg =>
     if (g.followMovedToZone? fromId (· == .exile)).isSome then g.logMsg msg else g
   | .recordCostSacrificedPower abilityId fromId pw =>
@@ -568,31 +422,10 @@ partial def stepPostStep (g : Game) (step : PostStep) : Game :=
     g.moveIdsInOrderLoop ids dest log cause placedCount prevMoved
   | .millOpponentsOnly opponents n cause =>
     g.millOpponentsOnly opponents n cause
-  | .conniveTricksterTarget caster connive sourceId =>
-    g.conniveTricksterTarget caster connive (sourceId := sourceId)
-  | .topOrBottomDamageFollowup fromId owner cardName top damage sourceId =>
-    let arrived := (g.followMovedToZone? fromId (· == .library owner)).isSome
-    let g :=
-      if arrived then
-        let side := if top then "top" else "the bottom"
-        g.logMsg s!"{(g.player owner).name} puts {cardName} on {side} of their library"
-      else g
-    if arrived && top && damage > 0 then
-      g.dealDamageToPlayer owner damage (source := sourceId.bind g.damageSourceById?)
-    else g
   | .gainLifePlayer p amount cause =>
     g.gainLife p amount (cause := cause)
   | .drawCardsPlayer p amount cause =>
     g.draw p amount (cause := cause)
-  | .sheHulkAfterDamage p startIdx sourceId =>
-    if g.damageDealtSince startIdx > 0 then
-      let g := g.record (GameEvent.sheHulkDealtDamage g.turnNumber p)
-      let g :=
-        match sourceId with
-        | some sid => g.record (GameEvent.optionalOnceActed g.turnNumber p sid)
-        | none => g
-      g.logMsg "The Sensational She-Hulk deals damage (only once each turn)"
-    else g
   | .applyAggregatedLifelink startEventIdx cause =>
     g.applyAggregatedLifelinkSince startEventIdx (cause := cause)
   | .exileOpponentLibrariesLoop remainingOpps curOpp curIds movedAnyForCur pendingId =>
@@ -671,13 +504,7 @@ private def stepRestorePending (g : Game) (p : Pending)
     else g
   match p with
   | .none => g
-  | .resolutionChoice caster (.costPicks ..)
-  | .resolutionChoice caster (.chooseCostCounterKinds _ _ _ _ _ _ _ none)
-  | .resolutionChoice caster (.crew ..)
-  | .resolutionChoice caster (.zemoBoastExile ..)
-  | .chooseTeamworkCreatures caster _
-  | .sacrificePermanent caster _
-  | .discardForAdditionalCost caster =>
+  | .resolutionChoice caster (.payProposalCost ..) =>
     if g.proposalCostPromptStillPayable caster p then openPrompt g
     else reverseIfProposed g
   | .activateManaAbilities caster | .chooseX caster
@@ -742,23 +569,6 @@ private def stepRestorePending (g : Game) (p : Pending)
           (.assignCombatDamage nextP false)
       | none =>
         if g.pending == .none then g else g.change (.pending .none)
-  | .resolutionChoice q (.tricksterLibrary caster id connive sourceId) =>
-    if g.stillInGame q && g.stillInGame caster &&
-        (g.findObject? id).any (fun o => o.isOnBattlefield && g.isCreature o) then
-      openPrompt g
-    else
-      let g := g.change (.pending .none)
-      let g :=
-        if g.stillInGame q && g.stillInGame caster &&
-            !(g.findObject? id).any (fun o => o.isOnBattlefield && g.isCreature o) then
-          g.logMsg "The target is no longer legal"
-        else g
-      if g.stillInGame caster && connive.isSome then
-        if let .chooseReplacement .. := g.pending then
-          g.chainWork (.finishPostStep (.conniveTricksterTarget caster connive sourceId))
-        else
-          g.conniveTricksterTarget caster connive (sourceId := sourceId)
-      else g
   | _ =>
     let promptSeat? : Option PlayerId :=
       match p with
@@ -1056,16 +866,10 @@ def stepWorkStep (g : Game) (step : WorkStep) : Game :=
     g.finishProliferateEachKind controller targetId remainingKinds hasPlusOne effCause
   | .finishProliferateTarget p targetId remainingKinds hasPlusOne remainingTargets permIds playerIds chosenEmpty remainingRounds cause =>
     g.finishProliferateTarget p targetId remainingKinds hasPlusOne remainingTargets permIds playerIds chosenEmpty remainingRounds cause
-  | .finishDiscardForDrawMay p n =>
-    g.finishDiscardForDrawMay p n
-  | .finishSacArtifactOrDiscardDraw p n =>
-    g.finishSacArtifactOrDiscardDraw p n
   | .finishChooseDiscardCard p card remaining =>
     g.finishChooseDiscardCard p card remaining
   | .finishRecruitDiscard p isLand =>
     g.finishRecruitDiscard p isLand
-  | .finishPutLandFromHand fromId =>
-    g.finishPutLandFromHand fromId
   | .finishBeginOnBattlefield fromId remainingIds =>
     g.finishBeginOnBattlefield fromId remainingIds
   | .loseLifeAfterDraw p life cause =>

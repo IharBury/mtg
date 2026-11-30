@@ -903,7 +903,7 @@ def woodElvesNoForestPending : Game := passBoth woodElvesEntered
 def woodElvesNoForest : Game := applyIdle woodElvesNoForestPending
 
 #guard match woodElvesNoForestPending.pending with
-  | .resolutionChoice _ (.searchLibrary eligible ..) => eligible.isEmpty
+  | .resolutionChoice _ (.chooseObjects { candidates := eligible, action := .finishSearch .., .. }) => eligible.isEmpty
   | _ => false
 #guard woodElvesNoForest.stack.isEmpty
 #guard !(woodElvesNoForest.battlefield.any (fun o => o.name == "Forest"))

@@ -72,10 +72,14 @@ section Phase49Item1EventAlignment
   let gLink1 := addPermanent gLink0 ({ name := "P49i1 Cage", types := #[.artifact] }) p2 p2
   let cageId := (gLink1.permanentsOf p2).back!.id
   let gLink2 := gLink1.exileUntilSourceLeaves (some cageId) oddPerm (cause := some testCause)
+  let payGen (q : PlayerId) (n : Nat) : Pending :=
+    .resolutionChoice q (.chooseBool s!"may pay \{{n}}"
+      (cost? := some (CostSpec.ofGeneric n))
+      (defaultAns := .payManaForAgent) (kind := .interp false true none))
   let gLink3 :=
     gLink2.changes #[
       .pushContinuationFrame { pendingMayCastFromExile := some (p0, #[exInstId], 1) },
-      .pending (.mayPayGeneric p2 1) ]
+      .pending (payGen p2 1) ]
   let gLinkPaused := mustApply gLink3 p2 .concede
   let gLinkReopened := mustApply gLinkPaused p1 (.chooseMode 0)
 
@@ -135,17 +139,17 @@ section Phase49Item1EventAlignment
        gRepEmptyDone.pending == .none) &&
     mustHold "1a_leavingPostBodyReplacementDeferredReopen"
       ((match gLinkPaused.pending with | .chooseReplacement q _ => q == p1 | _ => false) &&
-       gLinkReopened.pending == .resolutionChoice p0 (.mayCastUpToFromExile #[exInstId] 1)) &&
+       gLinkReopened.pending == .resolutionChoice p0 (.castDuringResolution (.exileCasts #[exInstId] 1))) &&
     mustHold "1a_crossSeatFinishPostCastAndFreeCopiesClear"
-      (gCrossFinishRun.pending == .resolutionChoice p0 (.mayCastUpToFromExile #[crossExId] 1) &&
+      (gCrossFinishRun.pending == .resolutionChoice p0 (.castDuringResolution (.exileCasts #[crossExId] 1)) &&
        gCrossFinishRun.pendingMayCastFromExile.isNone &&
        gCrossFinishRun.queuedPriorityRecipient? == some p1 &&
-       gCrossAfterP1Cast.pending == .resolutionChoice p0 (.mayCastUpToFromExile #[crossExId] 1) &&
+       gCrossAfterP1Cast.pending == .resolutionChoice p0 (.castDuringResolution (.exileCasts #[crossExId] 1)) &&
        gCrossAfterP1Cast.pendingMayCastFromExile.isNone &&
        gEmptyStashRun.pending == .none &&
        gEmptyStashRun.priority == p1 &&
        gEmptyStashRun.pendingMayCastFromExile.isNone &&
-       gAfterP0CastFreeCopy.pending == .resolutionChoice p0 (.castCopiesFree #[freeCopyId] 5 1) &&
+       gAfterP0CastFreeCopy.pending == .resolutionChoice p0 (.castDuringResolution (.freeCopies #[freeCopyId] 5 1)) &&
        gAfterP0CastFreeCopy.pendingFreeCopies.isNone &&
        gDepDirectRun.pending == .none &&
        gDepDirectRun.priority == p3 &&
@@ -160,14 +164,14 @@ section Phase49Item1EventAlignment
        (gDepPostCastDone.findObject? depFreeCopyId).isNone &&
        gDepPostCastDone.continuations.isEmpty)
 
-  -- 1b(i). `StateBasedActions.checkSBACountedWithLeaves` restores `savedIn` (`Pending.mayPayGeneric p1 1`)
+  -- 1b(i). `StateBasedActions.checkSBACountedWithLeaves` restores `savedIn` (`payGen p1 1`)
   --        at fixpoint BEFORE lower queued `.work` (`.gainLife p0 3`) runs:
   let gSbaOuter0 :=
     (g4.loseLife p2 20 (cause := some testCause)).changes #[
       .pushContinuationFrame {},
       .pushTask (.work (.gainLife p0 3 (some testCause))) ]
   let (gSbaOuterPaused, _, _) :=
-    gSbaOuter0.checkSBACountedWithLeaves (savedIn := some (.mayPayGeneric p1 1))
+    gSbaOuter0.checkSBACountedWithLeaves (savedIn := some (payGen p1 1))
   let gSbaOuterAfterDecline := mustApply gSbaOuterPaused p1 .decline
 
   -- 1b(ii). `WorkStep.restorePending` on `.resolveRandom (.chooseObject #[onePermId, missingId])`
@@ -201,7 +205,7 @@ section Phase49Item1EventAlignment
 
   let item1bOk :=
     mustHold "1b_sbaOuterAfterFolding"
-      (gSbaOuterPaused.pending == Pending.mayPayGeneric p1 1 &&
+      (gSbaOuterPaused.pending == payGen p1 1 &&
        (gSbaOuterPaused.player p2).leftTheGame &&
        (gSbaOuterPaused.player p0).life == 20 &&
        (gSbaOuterAfterDecline.player p0).life == 23) &&
@@ -795,8 +799,12 @@ section Phase49Item4EventAlignment
       (.layered (.objects #[mtnOrbId]) (.types .add #[] #[.mountain] #[]) .untilEndOfTurn)
       (cause := some testCause)).createEffect
       (.playerRule p0 (.mountainExtraRed 1) .untilEndOfTurn) (cause := some testCause)
-  let gMayPay1 := gMtnOrb1.change (.pending (.mayPayGeneric p0 1))
-  let gMayPay2 := gMtnOrb1.change (.pending (.mayPayGeneric p0 2))
+  let payGen (q : PlayerId) (n : Nat) : Pending :=
+    .resolutionChoice q (.chooseBool s!"may pay \{{n}}"
+      (cost? := some (CostSpec.ofGeneric n))
+      (defaultAns := .payManaForAgent) (kind := .interp false true none))
+  let gMayPay1 := gMtnOrb1.change (.pending (payGen p0 1))
+  let gMayPay2 := gMtnOrb1.change (.pending (payGen p0 2))
   let agPicksTruePeak :=
     (match Agent.choose gMayPay1 p0 with
      | some (.tapForMana id _) => id == mtnOrbId
@@ -881,7 +889,7 @@ section Phase49Item4EventAlignment
   let gWarriorsX := g3.applyEffect p0 warriorsXEffect #[] (chosenX := some 2)
 
   -- 4b(ii). Unified `Interpreter` (`.chooseModes` singleton/or, `.ifCond`), `beginMay`/`acceptMay`,
-  --         `beginSpellOr`/`chooseSpellOr`, and `applyTriggeredAbility` Vision LKI forwarding:
+  --         `beginSpellOr`/`chooseMode`, and `applyTriggeredAbility` Vision LKI forwarding:
   let rPow : Instruction := Instruction.loseLife (.objectStat .power .this) .opponents
   let rTgh : Instruction := Instruction.loseLife (.objectStat .toughness .this) .opponents
   let rChX : Instruction := Instruction.loseLife .chosenX .opponents
@@ -906,9 +914,9 @@ section Phase49Item4EventAlignment
     g3.applyUnified p0 (mkSpellEff (.chooseModes { modes := #[{ body := rPow }, { body := rTgh }], chooseAtResolution := true })) #[]
       (chosenX := some 3) (lastKnownPower := some 4) (lastKnownToughness := some 6)
   let gSpellOrChosen :=
-    match gSpellOrPrompt.chooseSpellOr p0 1 with
+    match gSpellOrPrompt.apply p0 (.chooseMode 1) with
     | .ok g' => g'
-    | .error msg => panic! s!"chooseSpellOr failed: {msg}"
+    | .error msg => panic! s!"chooseMode failed: {msg}"
 
   let gVis0 := addPermanent g3 bear p0 p0
   let visId := (gVis0.permanentsOf p0)[0]!.id
@@ -1002,7 +1010,7 @@ section Phase1AbilityAlignmentReview
   let myBear := (gMap0.permanentsOf p0).find? (·.name == bear.name) |>.get!
   let oppBear := (gMap0.permanentsOf p1).find? (·.name == bear.name) |>.get!
   let mapTok := (gMap0.permanentsOf p0).find? (·.name == "Map") |>.get!
-  -- Nonland on top -> +1/+1 counter on targeted creature BEFORE ResolutionChoice.exploreMayGraveyard
+  -- Nonland on top -> +1/+1 counter on targeted creature BEFORE `chooseBool ... (.exploreGraveyard ...)`
   let gMapNonland0 :=
     let g := addPermanent gMap0 bear p0 p0
     let topId := g.battlefield.back!.id
@@ -1024,12 +1032,16 @@ section Phase1AbilityAlignmentReview
   -- Illegal target (opponent's creature) -> no counter added, no prompt
   let gMapIllegal :=
     gMapNonland0.applyEffect p0 mapAb.effect #[.permanent oppBear.id] (sourceId := some mapTok.id)
+  let isExploreGraveyardPrompt (g : Game) (q : PlayerId) (cid : ObjectId) : Bool :=
+    match g.pending with
+    | .resolutionChoice p (.chooseBool _ _ _ _ (.exploreGraveyard id) ..) => p == q && id == cid
+    | _ => false
   let mapOk :=
     mapAb.timing == .sorcery &&
     mapAb.cost == CostSpec.ofItems #[.mana (ManaCost.ofGeneric 1), .tapSelf, .sacrifice (.exact 1) .self] &&
     mapAb.effect.targetSpec == .creatureYouControl &&
     (gMapNonland.object! myBear.id).status.plusOnePlusOne == 1 &&
-    gMapNonland.pending == .resolutionChoice p0 (.exploreMayGraveyard topNonlandId) &&
+    isExploreGraveyardPrompt gMapNonland p0 topNonlandId &&
     gMapNonlandAccept.pending == .none &&
     (gMapNonlandAccept.player p0).graveyard.size == gyBeforeMap + 1 &&
     (gMapNonlandAccept.player p0).library.back? != some topNonlandId &&
@@ -1098,12 +1110,12 @@ section Phase1AbilityAlignmentReview
   let exploreCr70144Ok :=
     !gRelic0.isCreature relicObj &&
     (gRelicExp.object! relicObj.id).status.plusOnePlusOne == 1 &&
-    gRelicExp.pending == .resolutionChoice p0 (.exploreMayGraveyard relicTopId) &&
+    isExploreGraveyardPrompt gRelicExp p0 relicTopId &&
     (gRelicExpAccept.player p0).graveyard.size == (gRelic0.player p0).graveyard.size + 1 &&
     (gEmptyLib0.player p0).library.isEmpty &&
     (gEmptyExp.object! emptyBear.id).status.plusOnePlusOne == 1 &&
     gEmptyExp.pending == .none &&
-    gDepNonland.pending == .resolutionChoice p1 (.exploreMayGraveyard p1TopNonland) &&
+    isExploreGraveyardPrompt gDepNonland p1 p1TopNonland &&
     (gDepNonlandAccept.player p1).graveyard.size == p1GyBefore + 1 &&
     (gDepNonlandAccept.player p0).library.size == p0LibSizeBefore &&
     (gDepLand.player p1).hand.size == p1HandBefore + 1 &&
@@ -1136,7 +1148,7 @@ section Phase1AbilityAlignmentReview
   let landerAb := landerDef.activatedAbilities[0]!
   let gLander := (g0.createKindTokens p0 .lander 1).applyEffect p0 landerAb.effect #[]
   let landerSearches := match gLander.pending with
-    | .resolutionChoice q (.searchLibrary _ 1 (.battlefield true) _ _) => q == p0
+    | .resolutionChoice q (.chooseObjects { policy := .range _ 1 .., action := .finishSearch (.battlefield true) .., .. }) => q == p0
     | _ => false
 
   let mutagenDef := Game.predefinedTokenPrinted .mutagen
@@ -1175,7 +1187,7 @@ section Phase1AbilityAlignmentReview
   let moloidOk :=
     molObj.printed.triggeredAbilities.size == 1 &&
     molAb.firesOn .thisAttacks &&
-    gMolPrompt.pending == .mayResolve p0 &&
+    (match gMolPrompt.pending with | .resolutionChoice q (.chooseBool ..) => q == p0 | _ => false) &&
     (gMolAccept.player p0).graveyard.size == gyBeforeMol + 1 &&
     (gMolDecline.player p0).graveyard.size == gyBeforeMol &&
     (gMol2Accept.player p0).graveyard.size == gyBeforeMol + 2
@@ -1311,7 +1323,7 @@ section Phase1AbilityAlignmentReview
 
   -- 7. StoredEvalEnv propagation across createAndMarkTokensAttacking (both holds arms &
   --    across WorkStep pause), unified life-gained token creation, and
-  --    ResolutionChoice.mayCreateTokens
+  --    `chooseBool` + `InterpCont.onBoolChoice` optional token creation
   let gCopyAtk0 := gCopy0.beginStep .declareAttackers
   let atkCopyNoHolds :=
     gCopyAtk0.createAndMarkTokensAttacking p0 copySpec 1 false false
@@ -1364,9 +1376,13 @@ section Phase1AbilityAlignmentReview
       body := .create (.tokens .you (.playerMetric .lifeGainedThisTurn .you) copySpec {})
     } #[.permanent origObj.id]
   let lifeGainCopies := (gLifeGainTok.permanentsOf p0).filter (·.name == "Shadow Copy")
-  -- ResolutionChoice.mayCreateTokens forwards copyEnv:
+  -- Optional token creation (`chooseBool` + `InterpCont.onBoolChoice`) forwards targetSlots:
   let gMayTok0 :=
-    gCopy0.beginResolutionChoice p0 (.mayCreateTokens copySpec 1 { targetSlots := #[#[.permanent origObj.id]] })
+    (gCopy0.chainTask (.interp {
+      ctx := { controller := p0, targetSlots := #[#[.permanent origObj.id]] }
+      queue := #[]
+      stack := #[.onBoolChoice (.create (.tokens .you (.const 1) copySpec {})) .noop] })).beginResolutionChoice p0
+        (.chooseBool "may create 1 token(s) (accept or decline)" (defaultAns := .accept))
   let gMayTokAccept := mustApply gMayTok0 p0 .accept
   let copyEnvSitesOk :=
     ((atkCopyNoHolds.permanentsOf p0).find? (·.name == "Shadow Copy")).any (fun o => !o.status.attacking) &&

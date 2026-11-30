@@ -216,7 +216,10 @@ private def mkThreePlayer24i4 (_seed : UInt64 := 0) : Game := miniThreePlayer
     tapDuringOf oppHost.id == some false &&
     gJaceMate.pending == .none &&
     !gJaceMate.cantAttackJace ⟨0⟩ jace2Obj &&
-    (match gJacePrompt.pending with | .payOrLetCounter ⟨0⟩ 2 none => true | _ => false) &&
+    (match gJacePrompt.pending with
+     | .resolutionChoice ⟨0⟩ (.chooseBool _ (some cost) _ _ (.interp false true none) ..) =>
+       cost.soleGenericMana? == some 2
+     | _ => false) &&
     gJaceOpp.cantAttackJace ⟨0⟩ (gJaceOpp.object! jace2Obj.id) &&
     !gJaceOpp.cantAttackJace ⟨0⟩ (gJaceOpp.object! jace3Obj.id)
 
@@ -587,11 +590,23 @@ private def mkThreePlayer25i1 (_seed : UInt64 := 0) : Game := miniThreePlayer
     b0MoveBatch? == origBid? &&
     b2MoveBatch? == origBid?
 
-  -- 1b. Brand-new `Pending.chooseReplacement` opened inside `redirectPendingAfterLeave`
-  --     (`.chooseSacrificeCreature p1 #[b2] #[]` when `p1` concedes): `leaveBid` stays paused on
-  --     `Pending.chooseReplacement p2` instead of stashing `.chooseReplacement` into `savedPreLeavePending?`,
-  --     and once `p2` resolves it `leaveBid` closes and priority is granted to a living player:
-  let gRedirAsk := gTwoExiles.change (.pending (.chooseSacrificeCreature p1 #[b2] #[]))
+  -- 1b. Brand-new `Pending.chooseReplacement` opened on departure
+  --     (APNAP `.sacrificeCreatures` on `p1` with `(p2, #[b2])` already chosen when `p1` concedes):
+  --     batch stays paused on `Pending.chooseReplacement p2`, and once `p2` resolves it the batch
+  --     closes and priority is granted to a living player:
+  let gRedirAsk :=
+    (gTwoExiles.chainTask (.interp {
+      ctx := { controller := p0 }
+      queue := #[]
+      stack := #[.collectPlayersChoice (.sacrificeCreatures (.hasType .creature)) (some p1) #[] #[(p2, #[b2])]] })).beginResolutionChoice p1
+      (.chooseObjects {
+        candidates := #[]
+        prompt := "sacrifice a creature"
+        policy := .range 1 1 false
+        defaultPick := .first 1
+        action := .resumeInterp
+        acceptSacrificeAlias := true
+        liveZone? := some .battlefield })
   let gRedirConcede := mustApply gRedirAsk p1 .concede
   let gRedirDone :=
     match gRedirConcede.pending with
@@ -611,26 +626,32 @@ private def mkThreePlayer25i1 (_seed : UInt64 := 0) : Game := miniThreePlayer
 
 -- 2. CR 400.3 / 608.2c / 614.6 / 616.1 / 701.50 / 800.4a,f–h:
 --    Outer `g.pendingReplacement` preservation across `redirectPendingAfterLeave` & `commitEnteringAttackItems`,
---    `.chooseDiscardCard` departure cleanup (`conniveSource`), and arrival-gated `.extrapolatePick`.
+--    `.discardChain` departure cleanup (`conniveSource`), and arrival-gated `.extrapolatePick`.
 #guard
   let p0 : PlayerId := ⟨0⟩
   let p1 : PlayerId := ⟨1⟩
   let gBase := mkThreePlayer25i1
 
-  -- 2a. `.chooseDiscardCard` final-discarder departure clears `conniveSource`:
+  -- 2a. `.discardChain` final-discarder departure clears `conniveSource`:
   let gConn0 := addPermanent gBase bear p0 p0
   let connBearId := (gConn0.battlefield.filter (·.name == bear.name))[0]!.id
   let gConnAsk :=
     ((gConn0.change (.pushContinuationFrame {})).changes #[
       .conniveSource (some connBearId),
-      .pending (.chooseDiscardCard p1 #[])])
+      .pending (.resolutionChoice p1 (.chooseObjects {
+        candidates := gConn0.discardableHandIds p1
+        prompt := "discard a card"
+        policy := .range 1 1 false
+        defaultPick := .last 1
+        action := .discardChain #[]
+        acceptDiscardAlias := true }))])
   let gConnLeft := mustApply gConnAsk p1 .concede
   let discardCleanupOk :=
     gConnLeft.pending == .none &&
     gConnLeft.conniveSource.isNone &&
     gConnLeft.log.any (·.contains "No card is discarded; the conniving creature does not receive a +1/+1 counter")
 
-  -- 2b. Outer `g.pendingReplacement` preserved across `redirectPendingAfterLeave` (`.palantirMayDraw`)
+  -- 2b. Outer task preserved across `redirectPendingAfterLeave` (`offerPalantirChoice`)
   --     and `ResolutionEffects.commitEnteringAttackItems` `.card` branch:
   let palDef : CardDef := { name := "P25i1 Palantir", types := #[.artifact] }
   let gPal0 := insertObject gBase palDef p0 .battlefield (some p0) { counters := #[(.influence, 2)] }
@@ -638,8 +659,7 @@ private def mkThreePlayer25i1 (_seed : UInt64 := 0) : Game := miniThreePlayer
   let p0LifeBefore := (gPal0.player p0).life
   let p0LibBefore := (gPal0.player p0).library.size
   let gPalAsk :=
-    (gPal0.chainWork (.finishPostStep (.gainLifePlayer p0 5))).change
-      (.pending (.resolutionChoice p1 (.palantirMayDraw p0 palId)))
+    (gPal0.chainWork (.finishPostStep (.gainLifePlayer p0 5))).offerPalantirChoice p0 p1 palId
   let gPalLeft := mustApply gPalAsk p1 .concede
 
   let colorCardDef : CardDef := {
@@ -1060,35 +1080,59 @@ section Phase25Item2EventAlignment
   let (gEx1, otherEx) := gEx0.allocObject drawSpell p0 .exile none
   let (gEx2, sacEx) := gEx1.allocObject sacCostSpell p0 .exile none
 
-  -- 3a. `.mayCastCascade` on targetless `hitCard`: `defaultChoiceAction` declines, and accepting reverses cleanly to `.mayCastCascade`!
-  let cascChoice : ResolutionChoice := .mayCastCascade hitCard.id #[otherEx.id]
+  -- 3a. Cascade on targetless `hitCard`: `defaultChoiceAction` declines and accepting rejects upfront;
+  --     accepting an unpayable kicker Cascade hit and failing `.pay` reverses cleanly back to the Cascade prompt!
+  let cascChoice : ResolutionChoice := .castDuringResolution {
+    eligible := #[hitCard.id]
+    withoutPaying := true
+    acceptSingle := true
+    cleanup := .bottomExiledRandom p0 #[otherEx.id]
+    prompt := "cascade: cast the exiled card without paying its mana cost (accept), or decline"
+  }
   let gCascPrompt := gEx2.change (.pending (.resolutionChoice p0 cascChoice))
   let defaultDeclines :=
     match gCascPrompt.defaultChoiceAction p0 cascChoice with
     | .decline => true
     | _ => false
-  let gCascAccepted := mustApply gCascPrompt p0 .accept
+  let targetlessRejectedUpfront := !(gCascPrompt.apply p0 .accept).isOk
+  let kickerSpell : CardDef := {
+    drawSpell with
+    name := "P25i2 Kicker Draw"
+    keywords := #[.kicker (CostSpec.ofGeneric 5)]
+  }
+  let (gExKick, kickCard) := gEx2.allocObject kickerSpell p0 .exile none
+  let cascKickChoice : ResolutionChoice := .castDuringResolution {
+    eligible := #[kickCard.id]
+    withoutPaying := true
+    acceptSingle := true
+    cleanup := .bottomExiledRandom p0 #[otherEx.id]
+    prompt := "cascade: cast the exiled card without paying its mana cost (accept), or decline"
+  }
+  let gCascKickPrompt := gExKick.change (.pending (.resolutionChoice p0 cascKickChoice))
+  let gCascAccepted :=
+    mustApply (mustApply (mustApply gCascKickPrompt p0 .accept) p0 (.announceKicker true)) p0 .pay
   let cascReversedCleanly :=
-    gCascAccepted.pending == Pending.resolutionChoice p0 cascChoice &&
+    targetlessRejectedUpfront &&
+    gCascAccepted.pending == Pending.resolutionChoice p0 cascKickChoice &&
     gCascAccepted.postCastCleanup.isNone &&
     gCascAccepted.continuations.isEmpty &&
-    (gCascAccepted.object! hitCard.id).zone == Zone.exile
+    (gCascAccepted.object! kickCard.id).zone == Zone.exile
 
-  -- 3b. `.mayCastUpToFromExile` with `left := 2`: picking `sacEx` (no creature to sacrifice) throws upfront
-  --     and preserves `left == 2`, allowing `otherEx` to still be cast without paying mana!
+  -- 3b. `castDuringResolution (.exileCasts ..)` with `left := 2`: picking `sacEx` (no creature to sacrifice) throws upfront
+  --     and preserves `left == 2`, allowing `freeEx` to still be cast without paying mana!
   let exFreeSpell : CardDef := {
     name := "P25i2 Zero Mana Draw"
     types := #[.sorcery]
     spellAbility := some { effect := { body := Instruction.drawFixed 1 } }
   }
   let (gEx3, freeEx) := gEx2.allocObject exFreeSpell p0 .exile none
-  let exChoice : ResolutionChoice := .mayCastUpToFromExile #[sacEx.id, freeEx.id] 2
+  let exChoice : ResolutionChoice := .castDuringResolution (.exileCasts #[sacEx.id, freeEx.id] 2)
   let gUpToPrompt := (gEx3.change (.pushContinuationFrame {})).change (.pending (.resolutionChoice p0 exChoice))
   let sacPickRejected := (gUpToPrompt.apply p0 (.choosePermanents #[sacEx.id])).toOption.isNone
   let gUpToValid := mustApply gUpToPrompt p0 (.choosePermanents #[freeEx.id])
   let upToPreservedOk :=
     sacPickRejected &&
-    gUpToValid.pending == Pending.resolutionChoice p0 (.mayCastUpToFromExile #[sacEx.id] 1)
+    gUpToValid.pending == Pending.resolutionChoice p0 (.castDuringResolution (.exileCasts #[sacEx.id] 1))
 
   -- 3c. `mayCastFromLookedError` rejects when a spell with split second is on the stack (CR 702.61a):
   let gSamut := addPermanent g0 samutGrant p0 p0
@@ -1104,7 +1148,7 @@ section Phase25Item2EventAlignment
   mustHold "3.replay" (replayOk #[gCascPrompt, gCascAccepted, gUpToPrompt, gUpToValid, gLibSs])
 
 -- 4. CR 106.6 agent/default mana restrictions across `defaultChoiceAction` and `Agent`:
---    `.cantNonartifact` mana cannot pay for a nonartifact sorcery in `.mayCastFromGraveyard` / `Agent.choose`,
+--    `.cantNonartifact` mana cannot pay for a nonartifact sorcery in graveyard `castDuringResolution` / `Agent.choose`,
 --    while paying cleanly for an artifact card!
 #guard
   let p0 : PlayerId := ⟨0⟩
@@ -1125,14 +1169,23 @@ section Phase25Item2EventAlignment
   let (gGy0, sorcGy) := g0.allocObject sorcOne p0 (.graveyard p0) none
   let (gGy1, artGy) := gGy0.allocObject artOne p0 (.graveyard p0) none
   let gRestrictedPool := gGy1.addMana p0 .colorless 1 (restriction := some .cantNonartifact) (cause := some testCause)
-  let gySorcOnly : ResolutionChoice := .mayCastFromGraveyard #[sorcGy.id]
-  let gyBoth : ResolutionChoice := .mayCastFromGraveyard #[sorcGy.id, artGy.id]
+  let mkGyChoice (ids : Array ObjectId) : ResolutionChoice :=
+    .castDuringResolution {
+      eligible := ids
+      withoutPaying := false
+      exileInstantSorceryInstead := true
+      defaultTryCast := false
+      agentTryCast := true
+      filter := .fromGraveyardArtifactInstantOrSorcery
+    }
+  let gySorcOnly : ResolutionChoice := mkGyChoice #[sorcGy.id]
+  let gyBoth : ResolutionChoice := mkGyChoice #[sorcGy.id, artGy.id]
   let defaultSorcDeclines :=
-    match gRestrictedPool.defaultChoiceAction p0 gySorcOnly with
+    match gRestrictedPool.defaultChoiceAction p0 gySorcOnly (forAgent := true) with
     | .decline => true
     | _ => false
   let defaultPicksArt :=
-    match gRestrictedPool.defaultChoiceAction p0 gyBoth with
+    match gRestrictedPool.defaultChoiceAction p0 gyBoth (forAgent := true) with
     | .cast cid => cid == artGy.id
     | _ => false
 
@@ -1337,14 +1390,16 @@ section Phase25Item3EventAlignment
     catchCauses.size == 3 &&
     catchCauses.all (· == catchCauses[0]!)
 
-  -- `.checkDrawThenOpponentsDraw` in `Decisions.runPostStep` also draws in APNAP order `[p2, p3, p1]`:
-  let (gBefore0, drawCause) := g4.allocDelayedCause (some p0)
-  let gBeforeDraw := gBefore0.draw p0 1 (cause := some drawCause)
+  -- Optional "you may draw a card, then each opponent draws a card" also draws in APNAP order `[p2, p3, p1]`:
+  let armorEff : Effect := {
+    body := .optional .you none (.seq #[Instruction.drawFixed 1, Instruction.drawFixed 1 .opponents]) .noop
+  }
+  let gBeforeDraw := g4.applyAbilityEffect p0 armorEff #[]
   let idxOppLoop := gBeforeDraw.events.size
-  let gOppLoop := gBeforeDraw.stepPostStep (.checkDrawThenOpponentsDraw p0 0)
+  let gOppLoop := mustApply gBeforeDraw p0 .accept
   let loopDraws := (gOppLoop.events.extract idxOppLoop gOppLoop.events.size).filter fun e =>
     match e.change with
-    | .rules (.zone (.moved _ _ _ _ (.draw _ _) _ _ _)) => true
+    | .rules (.zone (.moved _ _ _ _ (.draw _ _) q _ _)) => q != some p0
     | _ => false
   let loopDrawers := loopDraws.filterMap fun e =>
     match e.change with
@@ -1770,7 +1825,9 @@ def mkSixSeatThreeTeams25i4 (seed : UInt64 := 2540) : Game :=
   let g3JConcede := g3JPrompt.concede ⟨0⟩
   let concedeFlushOk :=
     (g3JConcede.player ⟨0⟩).leftTheGame &&
-    g3JConcede.pending != .payOrLetCounter ⟨0⟩ 2 none &&
+    !(match g3JConcede.pending with
+      | .resolutionChoice ⟨0⟩ (.chooseBool _ _ _ _ (.interp false true none) ..) => true
+      | _ => false) &&
     g3JConcede.topInterp?.isNone
 
   -- `.merfolkAttackPlayer`, `.creatureAttacksYouOrYourPlaneswalker`, and *Garruk, Curse Breaker* locked attackers:
@@ -2064,13 +2121,14 @@ def openProposalActionDepth26i1 (g : Game) : Nat :=
   let gExPerm :=
     (gEx0.createEffect (.permission p0 (.playFromExile p1ExId { player := p0 }) .untilEndOfTurn) (cause := some testCause)).createEffect
       (.permission p0 (.playFromExile p2ExId { player := p0 }) .untilEndOfTurn) (cause := some testCause)
-  let gPrunePrompt := gExPerm.change (.pending (.resolutionChoice p0 (.mayCastUpToFromExile #[p1ExId, p2ExId] 2)))
+  let gPrunePrompt := gExPerm.change (.pending (.resolutionChoice p0 (.castDuringResolution (.exileCasts #[p1ExId, p2ExId] 2))))
   let gPruned := mustApply gPrunePrompt p1 .concede
   let prunePromptOk :=
     (gPruned.player p1).leftTheGame &&
     (gPruned.findObject? p1ExId).isNone &&
     (match gPruned.pending with
-     | .resolutionChoice q (.mayCastUpToFromExile ids left) => q == p0 && ids == #[p2ExId] && left == 2
+     | .resolutionChoice q (.castDuringResolution { eligible := ids, cleanup := .multiExile left, .. }) =>
+       q == p0 && ids == #[p2ExId] && left == 2
      | _ => false)
 
   -- `p0` proposes `p1ExId` (paused at `.activateManaAbilities p0`) with `pendingMayCastFromExile` waiting;
@@ -2087,7 +2145,8 @@ def openProposalActionDepth26i1 (g : Game) : Nat :=
     gNonOwnerAborted.proposalCheckpoints.isEmpty &&
     (gNonOwnerAborted.findObject? p1ExId).isNone &&
     (match gNonOwnerAborted.pending with
-     | .resolutionChoice q (.mayCastUpToFromExile ids left) => q == p0 && ids == #[p2ExId] && left == 1
+     | .resolutionChoice q (.castDuringResolution { eligible := ids, cleanup := .multiExile left, .. }) =>
+       q == p0 && ids == #[p2ExId] && left == 1
      | _ => false)
 
   -- 2b. 6-seat (3-team) 2HG `concedePlayersLoop` proposal abort when teammate `⟨0⟩` concedes
@@ -2113,7 +2172,7 @@ def openProposalActionDepth26i1 (g : Game) : Nat :=
     g6Conceded.stillInGame g6Conceded.priority
 
   -- 2c. CR 800.4a opponent-owned card spell on `.stack` controlled by departing `p1` is EXILED
-  --     (and `.payWard` / `.payOrLetCounter` skip countering it into `p0`'s graveyard):
+  --     (and `.payWard` / unless-pays `.chooseBool` skip countering it into `p0`'s graveyard):
   let gSt0 := insertObject gBase freeInstDef p0 .exile
   let p0FreeExId := (gSt0.objects.filter (fun o => o.zone == .exile && o.owner == p0))[0]!.id
   let gStPerm :=
@@ -2124,7 +2183,10 @@ def openProposalActionDepth26i1 (g : Game) : Nat :=
   let stackCardId := gOnStack.stack.back!.objectId
   let gDirectLeave := mustApply gOnStack p1 .concede
   let gWardLeave := mustApply (gOnStack.change (.pending (.payWard p1 stackCardId (CostSpec.ofGeneric 2)))) p1 .concede
-  let gCounterLeave := mustApply (gOnStack.change (.pending (.payOrLetCounter p1 2 (some stackCardId)))) p1 .concede
+  let gCounterLeave := mustApply
+    (gOnStack.change (.pending (.resolutionChoice p1 (.chooseBool "may pay {2}"
+      (cost? := some (CostSpec.ofGeneric 2)) (defaultAns := .payManaForAgent)
+      (kind := .interp false true (some stackCardId)))))) p1 .concede
   let exiledNotGrave (g : Game) : Bool :=
     let finalObj := g.object! (g.followMoved stackCardId)
     g.stack.isEmpty && finalObj.zone == .exile && !(g.player p0).graveyard.contains finalObj.id
@@ -2144,7 +2206,7 @@ def openProposalActionDepth26i1 (g : Game) : Nat :=
 
 -- 3. CR 608.2b / 701.22 / 701.25 / 800.4a,c,f:
 --    `popOuter` single-pop preservation across paused post-leave SBA continuations,
---    stale-ID `.mayMoveAllCounters` & `surveilMoveLoop`, `.tricksterLibrary` connive tail,
+--    stale-ID `.moveAll` counters & `surveilMoveLoop`, Trickster library connive tail,
 --    `.scry`/`.surveil` departure `declineMayThenCore` + `finishLibraryLookCore`,
 --    `afterCollectDiscardBatch` departed-opponent filter, and `Library.draw` departed-player no-op.
 #guard
@@ -2167,16 +2229,17 @@ def openProposalActionDepth26i1 (g : Game) : Nat :=
   let ridA : ReplacementId := { kind := .exileOppDeath, object := some leyAId }
   let ridB : ReplacementId := { kind := .exileOppDeath, object := some leyBId }
   let gPopSetup :=
-    (((gPop0.createEffect (.layered (.objects #[fragId]) (.ptModify 1 1) (.whileInZone anthId .battlefield))
+    let g := ((gPop0.createEffect (.layered (.objects #[fragId]) (.ptModify 1 1) (.whileInZone anthId .battlefield))
         (cause := some testCause)).createEffect
       (.replacement { id := ridA, source := some leyAId, controller := some p0, affectedPlayer := p2,
                       kind := .exileInsteadOfGraveyard (some fragId) false })
       (cause := some testCause)).createEffect
       (.replacement { id := ridB, source := some leyBId, controller := some p0, affectedPlayer := p2,
                       kind := .exileInsteadOfGraveyard (some fragId) false })
-      (cause := some testCause)).change
-        (.pending (.mayCastExiledElseDamage p1 leyAId 4 none))
-  let p0LifeBefore := (gPopSetup.player p0).life
+      (cause := some testCause)
+    let p1Item : EnteringAttackItem := .token p1 TokenSpec.humanSoldier true #[.player p2]
+    let p0Item : EnteringAttackItem := .token p0 TokenSpec.humanSoldier true #[.player p2]
+    g.change (.pending (.resolutionChoice p1 (.chooseEnteringAttackTarget #[p1Item] #[(p0Item, some (.player p2))] (some testCause))))
   let gPausedSba := mustApply gPopSetup p1 .concede
   let gAfterSba :=
     match gPausedSba.pending with
@@ -2185,12 +2248,12 @@ def openProposalActionDepth26i1 (g : Game) : Nat :=
   let popOuterOnceOk :=
     (match gPausedSba.pending with | .chooseReplacement q _ => q == p2 | _ => false) &&
     !gPausedSba.tasks.isEmpty &&
-    (gPausedSba.player p0).life == p0LifeBefore &&
+    (gPausedSba.battlefield.filter (·.name == "Human Soldier")).size == 0 &&
     gAfterSba.pending == .none &&
     gAfterSba.tasks.isEmpty &&
-    (gAfterSba.player p0).life == p0LifeBefore - 4
+    (gAfterSba.battlefield.filter (·.name == "Human Soldier")).size == 1
 
-  -- 3b. `.mayMoveAllCounters` stale `toId` after `removeAllCountersFrom` triggers CR 800.4c exile of `toId`,
+  -- 3b. Optional `.moveAll` counters stale `toId` after `recordRemoveCountersMulti` triggers CR 800.4c exile of `toId`,
   --     and `surveilMoveLoop` stale-ID safety:
   let gMv0 := addPermanent (insertObject gBase bear p0 (.hand p0)) bear p0 p0
   let srcBearId := (gMv0.battlefield.filter (·.name == bear.name))[0]!.id
@@ -2202,7 +2265,11 @@ def openProposalActionDepth26i1 (g : Game) : Nat :=
       (.layered (.objects #[dstBearId]) (.control p0) (.whileSourceHasCounter srcBearId .plusOnePlusOne))
       (cause := some testCause)
   let gMvP1Left := mustApply gMvCtrl p1 .concede
-  let gMvAsk := gMvP1Left.change (.pending (.resolutionChoice p0 (.mayMoveAllCounters srcBearId dstBearId)))
+  let moveAllEff : Effect := {
+    targets := .creature
+    body := .optional .you none (.permanent (.modifyCounters (.moveAll .this none) (.target 0))) .noop
+  }
+  let gMvAsk := gMvP1Left.applyAbilityEffect p0 moveAllEff #[.permanent dstBearId] (some srcBearId)
   let gMvAccepted := mustApply gMvAsk p0 .accept
   let gSurveilStale := gBase.surveilMoveLoop p0 #[⟨999999⟩] none
   let staleIdSafetyOk :=
@@ -2213,20 +2280,27 @@ def openProposalActionDepth26i1 (g : Game) : Nat :=
     (gMvAccepted.object! (gMvAccepted.followMoved dstBearId)).zone == .exile &&
     gSurveilStale.events.size == gBase.events.size
 
-  -- 3c. `.tricksterLibrary` target departure runs `.conniveTricksterTarget`,
+  -- 3c. Trickster library-placement target departure runs the connive tail,
   --     `.surveil` departure runs `declineMayThenCore` + `finishLibraryLookCore`,
   --     `afterCollectDiscardBatch` ignores departed opponents, and `Library.draw` no-ops on departed player:
   let gTr0 := addPermanent (addPermanent gBase bear p0 p0) bear p1 p1
   let conniveBearId := (gTr0.battlefield.filter (·.controller == some p0))[0]!.id
   let targetBearId := (gTr0.battlefield.filter (·.controller == some p1))[0]!.id
   let p0HandBeforeTr := (gTr0.player p0).hand.size
-  let gTrAsk := gTr0.change (.pending (.resolutionChoice p1 (.tricksterLibrary p0 targetBearId (some conniveBearId) none)))
+  let tricksterEff : Effect := {
+    targets := TargetSpec.creature.append (TargetSpec.creatureYouControl.asUpTo 1)
+    body := .seq #[
+      .moveZone (.target 0) (.library .owner (.fromTop (.const 1)) true) .put {},
+      .player (.connive (.target 1))
+    ]
+  }
+  let gTrAsk := gTr0.applyEffect p0 tricksterEff #[.permanent targetBearId, .permanent conniveBearId]
   let gTrLeft := mustApply gTrAsk p1 .concede
   -- `p0` drew a card into hand and is now prompted to discard for connive!
   let tricksterConniveTailOk :=
     (gTrLeft.player p1).leftTheGame &&
     (gTrLeft.player p0).hand.size == p0HandBeforeTr + 1 &&
-    (match gTrLeft.pending with | .chooseDiscardCard q _ => q == p0 | _ => false)
+    (match gTrLeft.pending with | .resolutionChoice q (.chooseObjects { action := .discardChain .., .. }) => q == p0 | _ => false)
 
   let p0HandBeforeSurv := (gBase.player p0).hand.size
   let gSurvAsk :=
@@ -2420,7 +2494,8 @@ section Phase26Item2EventAlignment
   -- Trigger is STILL on the stack while `p0` is prompted to cast from `p0`'s milled bucket:
   let bucket0Id :=
     match gUrTrigRes.pending with
-    | .resolutionChoice q (.mayCastCards ids true false _) => if q == p0 && ids.size == 1 then ids[0]! else ⟨0⟩
+    | .resolutionChoice q (.castDuringResolution { eligible := ids, withoutPaying := true, exileInstantSorceryInstead := false, .. }) =>
+      if q == p0 && ids.size == 1 then ids[0]! else ⟨0⟩
     | _ => ⟨0⟩
   let triggerOnStackDuringBucket0 :=
     bucket0Id != ⟨0⟩ && !gUrTrigRes.stack.isEmpty && gUrTrigRes.resolvingAbility.isSome
@@ -2428,7 +2503,8 @@ section Phase26Item2EventAlignment
   let gAfterBucket0 := mustApply gUrTrigRes p0 (.cast bucket0Id)
   let bucket1Id :=
     match gAfterBucket0.pending with
-    | .resolutionChoice q (.mayCastCards ids true false _) => if q == p0 && ids.size == 1 then ids[0]! else ⟨0⟩
+    | .resolutionChoice q (.castDuringResolution { eligible := ids, withoutPaying := true, exileInstantSorceryInstead := false, .. }) =>
+      if q == p0 && ids.size == 1 then ids[0]! else ⟨0⟩
     | _ => ⟨0⟩
   let triggerStillOnStackDuringBucket1 :=
     bucket1Id != ⟨0⟩ && gAfterBucket0.stack.size == 2 && gAfterBucket0.resolvingAbility.isSome
@@ -3744,7 +3820,7 @@ section Phase27Item1EventAlignment
       .pendingMayCastFromExile (some (p0, #[exBoltId], 1))
     ]
   let gAfterMayExLeave := gMayEx1.playerLeavesGame p1
-  let expectedFra := Pending.resolutionChoice p0 (.mayCastUpToFromExile #[exBoltId] 1)
+  let expectedFra := Pending.resolutionChoice p0 (.castDuringResolution (.exileCasts #[exBoltId] 1))
   let exileIdx? := gAfterMayExLeave.events.findIdx? (fun ev =>
     match ev with
     | .rules _ (.zone (.moved _ _ .battlefield .exile ..)) _ _ => true
@@ -3760,14 +3836,22 @@ section Phase27Item1EventAlignment
     | _, _ => false
 
   -- 2e. When `redirectPendingAfterLeave` hands off a prompt to the next player
-  --     (e.g. `.chooseDiscardCard p1 #[p2]` -> `.chooseDiscardCard p2 #[]`), it returns the
+  --     (e.g. `.discardChain #[p2]` on `p1` -> `.discardChain #[]` on `p2`), it returns the
   --     next `Pending` without journaling `.pending` inside `playerLeavesGameCore`'s batch, so
   --     control-loss exiles still precede `restoreSavedPostLeave`'s `.pending` event:
+  let gDiscHandoffBase := insertObject gMayEx0 bear p2 (.hand p2)
+  let mkDiscSpec (who : PlayerId) (rest : Array PlayerId) : ObjectChoiceSpec := {
+    candidates := gDiscHandoffBase.discardableHandIds who
+    prompt := "discard a card"
+    policy := .range 1 1 false
+    defaultPick := .last 1
+    action := .discardChain rest
+    acceptDiscardAlias := true
+  }
   let gDiscHandoff0 :=
-    (insertObject gMayEx0 bear p2 (.hand p2)).change
-      (.pending (.chooseDiscardCard p1 #[p2]))
+    gDiscHandoffBase.change (.pending (.resolutionChoice p1 (.chooseObjects (mkDiscSpec p1 #[p2]))))
   let gAfterDiscHandoffLeave := gDiscHandoff0.playerLeavesGame p1
-  let expectedDisc := Pending.chooseDiscardCard p2 #[]
+  let expectedDisc := Pending.resolutionChoice p2 (.chooseObjects (mkDiscSpec p2 #[]))
   let discExileIdx? := gAfterDiscHandoffLeave.events.findIdx? (fun ev =>
     match ev with
     | .rules _ (.zone (.moved _ _ .battlefield .exile ..)) _ _ => true
@@ -3836,9 +3920,8 @@ section Phase27Item1EventAlignment
     (gEndGyRet.object! exBearId).zone == .exile &&
     (gEndGyRet.object! gyBearId).zone == .graveyard p1
 
-  -- `ResolutionChoices.answerResolutionChoice` stashes `g.pendingReplacement` onto `outerPendingReplacements`
-  -- when accepting `.mayCastCascade`, `.mayCastGrima`, `.mayCastCopy`, `.mayCastInstantSorceryFromHand`,
-  -- `.mayCastUpToFromExile`, and `.mayCastFromGraveyard`:
+  -- `ResolutionChoices.answerResolutionChoice` preserves outer tasks under the proposal scope
+  -- across all `castDuringResolution` cleanup/filter modes:
   let rSpellDef : CardDef := {
     name := "P27i1 Red Inst"
     manaCost := ⟨#[.colored .red]⟩
@@ -3860,12 +3943,22 @@ section Phase27Item1EventAlignment
       gAcc.tasks.back?.any TaskFrame.isProposalScope &&
       Game.replayEvents gAcc.events == gAcc
   let stashOk :=
-    checkStashed (.mayCastCascade exId #[exId]) .accept &&
-    checkStashed (.mayCastGrima exId #[] p1) .accept &&
-    checkStashed (.mayCastCopy exId) .accept &&
-    checkStashed (.mayCastInstantSorceryFromHand #[handId]) (.choosePermanents #[handId]) &&
-    checkStashed (.mayCastUpToFromExile #[exId] 1) (.choosePermanents #[exId]) &&
-    checkStashed (.mayCastFromGraveyard #[gyId]) (.choosePermanents #[gyId])
+    checkStashed (.castDuringResolution {
+      eligible := #[exId], withoutPaying := true, acceptSingle := true,
+      cleanup := .bottomExiledRandom p0 #[exId] }) .accept &&
+    checkStashed (.castDuringResolution {
+      eligible := #[exId], withoutPaying := true, acceptSingle := true,
+      cleanup := .bottomExiledRandom p1 #[] }) .accept &&
+    checkStashed (.castDuringResolution {
+      eligible := #[exId], withoutPaying := true, acceptSingle := true,
+      cleanup := .ceaseCopy }) .accept &&
+    checkStashed (.castDuringResolution {
+      eligible := #[handId], withoutPaying := true,
+      filter := .fromHandInstantOrSorcery p0 }) (.choosePermanents #[handId]) &&
+    checkStashed (.castDuringResolution (.exileCasts #[exId] 1)) (.choosePermanents #[exId]) &&
+    checkStashed (.castDuringResolution {
+      eligible := #[gyId], withoutPaying := false, exileInstantSorceryInstead := true,
+      filter := .fromGraveyardArtifactInstantOrSorcery }) (.choosePermanents #[gyId])
 
   mustHold "3a.guardsOk" guardsOk &&
   mustHold "3b.stashOk" stashOk &&
@@ -3979,7 +4072,9 @@ section Phase27Item2EventAlignment
   -- and has 0 legal targets:
   let gExTwo := (insertObject gWithHelper { twoModeSpellDef with keywords := #[], spellAbility := some { effect := { body := .chooseModes { modes := #[optArtMode, reqCreatureMode] } } }} p0 .exile).change (.pushContinuationFrame {})
   let exTwoId := gExTwo.objects.back!.id
-  let gAskCasc := gExTwo.change (.pending (.resolutionChoice p0 (.mayCastCascade exTwoId #[])))
+  let gAskCasc := gExTwo.change (.pending (.resolutionChoice p0 (.castDuringResolution {
+    eligible := #[exTwoId], withoutPaying := true, acceptSingle := true,
+    cleanup := .bottomExiledRandom p0 #[] })))
   let gResCast := mustApply (mustApply gAskCasc p0 .accept) p0 (.chooseMode 0)
   let gResDecl := mustApply gResCast p0 .decline
   let resCastZeroOk :=
@@ -4115,7 +4210,9 @@ section Phase27Item2EventAlignment
   -- sees `{5} + {2}` and returns `false`, so `defaultChoiceAction` declines!
   let canPayFlashbackFalseOk :=
     !gBf0.canPayAnnouncedAdditional p0 (gBf0.object! bfGyId) (gBf0.availableMana p0) (flashback := some false) &&
-    (match gBf0.defaultChoiceAction p0 (.mayCastCards #[bfGyId] false false) with | .decline => true | _ => false)
+    (match gBf0.defaultChoiceAction p0 (.castDuringResolution {
+        eligible := #[bfGyId], withoutPaying := false, defaultTryCast := true, agentTryCast := true
+      }) with | .decline => true | _ => false)
 
   -- `enterProposalWindow` for a non-mana activated ability (`tap := true, mana := empty`) after
   -- choosing a mode skips `.activateManaAbilities` and activates directly onto `.stack`:
@@ -4364,7 +4461,7 @@ section Phase27Item3EventAlignment
     gCascDeparted.applyTriggeredAbility p0 TriggeredAbility.onCastCascade (some cascSpellId)
   let cascadeLkiOk :=
     match gCascResolved.pending with
-    | .resolutionChoice q (.mayCastCascade hitId _) =>
+    | .resolutionChoice q (.castDuringResolution { eligible := #[hitId], cleanup := .bottomExiledRandom .., .. }) =>
       q == p0 && (gCascResolved.object! hitId).name == cheapInstDef.name
     | _ => false
 
@@ -4539,7 +4636,13 @@ section Phase28Item1EventAlignment
       bear p2 (.hand p2)).record
       (GameEvent.playerLost g3.turnNumber p1 .lifeZeroOrLess (cause := some (.stateBased .lifeZeroOrLess)))).record
       (GameEvent.playerLost g3.turnNumber p2 .lifeZeroOrLess (cause := some (.stateBased .lifeZeroOrLess)))
-  let gLostBoth1 := gLostBoth0.change (.pending (.chooseDiscardCard p1 #[p2]))
+  let gLostBoth1 := gLostBoth0.change (.pending (.resolutionChoice p1 (.chooseObjects {
+    candidates := gLostBoth0.discardableHandIds p1
+    prompt := "discard a card"
+    policy := .range 1 1 false
+    defaultPick := .last 1
+    action := .discardChain #[p2]
+    acceptDiscardAlias := true })))
   let gAfterBothLostLeave := gLostBoth1.leavePlayersWhoLost
   let multiLostPendingInOk :=
     (gAfterBothLostLeave.player p1).leftTheGame &&
@@ -4547,23 +4650,31 @@ section Phase28Item1EventAlignment
     gAfterBothLostLeave.pending == .none
 
   -- 1b. Multi-departure `pendingIn` forwarding in 6-seat (3-team) 2HG `concedePlayersLoop`:
-  --     Teammates `⟨0⟩` and `⟨1⟩` have `.chooseDiscardCard ⟨0⟩ #[⟨1⟩, ⟨2⟩]` active when `⟨0⟩`
-  --     concedes (`mustApply _ ⟨0⟩ .concede`). `⟨0⟩`'s departure hands `.chooseDiscardCard` off
+  --     Teammates `⟨0⟩` and `⟨1⟩` have `.discardChain #[⟨1⟩, ⟨2⟩]` on `⟨0⟩` active when `⟨0⟩`
+  --     concedes (`mustApply _ ⟨0⟩ .concede`). `⟨0⟩`'s departure hands the discard chain off
   --     to `⟨1⟩` in `saved?`, and `concedePlayersLoop` forwards `pendingIn := saved?` to `⟨1⟩`'s
-  --     departure, which hands `.chooseDiscardCard` off to surviving opponent `⟨2⟩`!
+  --     departure, which hands it off to surviving opponent `⟨2⟩`!
   let p3 : PlayerId := ⟨3⟩
   let g2hg := mkSixSeatThreeTeams26i1 2812
-  let g2hgDisc0 :=
-    (insertObject (insertObject (insertObject (g2hg.change (.pushContinuationFrame { discardCountPerPlayer := 1 }))
-      bear p0 (.hand p0)) bear p1 (.hand p1)) bear p2 (.hand p2)).change
-      (.pending (.chooseDiscardCard p0 #[p1, p2]))
+  let g2hgDiscBase :=
+    insertObject (insertObject (insertObject (g2hg.change (.pushContinuationFrame { discardCountPerPlayer := 1 }))
+      bear p0 (.hand p0)) bear p1 (.hand p1)) bear p2 (.hand p2)
+  let g2hgDisc0 := g2hgDiscBase.change (.pending (.resolutionChoice p0 (.chooseObjects {
+    candidates := g2hgDiscBase.discardableHandIds p0
+    prompt := "discard a card"
+    policy := .range 1 1 false
+    defaultPick := .last 1
+    action := .discardChain #[p1, p2]
+    acceptDiscardAlias := true })))
   let g2hgAfterConcede := mustApply g2hgDisc0 p0 .concede
   let twoHgConcedePendingInOk :=
     (g2hgAfterConcede.player p0).leftTheGame &&
     (g2hgAfterConcede.player p1).leftTheGame &&
     (g2hgAfterConcede.stillInGame p2) &&
     (g2hgAfterConcede.stillInGame p3) &&
-    g2hgAfterConcede.pending == .chooseDiscardCard p2 #[]
+    (match g2hgAfterConcede.pending with
+     | .resolutionChoice q (.chooseObjects { action := .discardChain #[] _ _ _, .. }) => q == p2
+     | _ => false)
 
   -- 1c. `replacementChoiceValid`, `.restorePending` (`resumePoppedIfNoPrompt`), and
   --     `checkSBACountedWithLeaves` deferred `restoreSavedPostLeave`:
@@ -4591,7 +4702,7 @@ section Phase28Item1EventAlignment
     !gWithDrawSpec.replacementChoiceValid p0 #[rCopyStale]
 
   -- When `.restorePending (.chooseReplacement p0 #[rColorStale]) true` runs and all choices are
-  -- filtered out (`valid.isEmpty`), or when `.restorePending (.sacrificePermanent p1 none) true`
+  -- filtered out (`valid.isEmpty`), or when `.restorePending (.resolutionChoice p1 (.payProposalCost p0BearId .sacrificeArtifactOrCreature))`
   -- runs with `g.proposedSpell.isNone` and no legal sacrifice candidates, `resumePoppedIfNoPrompt`
   -- pops `outerPendingReplacements` and immediately executes the popped continuation
   -- (`.continueInterpreter { ctx := { controller := p0 }, queue := #[Instruction.scryFixed 1], stack := #[] }`):
@@ -4605,7 +4716,7 @@ section Phase28Item1EventAlignment
     (gWithDrawSpec.changes #[
       .pushContinuationFrame {},
       .pushTask (.interp { ctx := { controller := p0 }, queue := #[Instruction.scryFixed 1], stack := #[] }),
-      .pushTask (.work (.restorePending (.sacrificePermanent p1 p0BearId)))
+      .pushTask (.work (.restorePending (.resolutionChoice p1 (.payProposalCost p0BearId .sacrificeArtifactOrCreature))))
     ]).runUntilIdleOrPrompt 0
   let restorePoppedImmediateOk :=
     gRestorePopped0.tasks.isEmpty &&
@@ -4629,7 +4740,7 @@ section Phase28Item1EventAlignment
   mustHold "1c.sbaDeferredRestoreOk" sbaDeferredRestoreOk &&
   mustHold "1.replay" (replayOk #[gAfterBothLostLeave, g2hgAfterConcede, gRestorePopped0, gRestoreCostNoProp, gSbaDefer1])
 
--- 2. `Leaving.redirectPendingAfterLeave` (`.chooseDiscardCard`, `.mayCastGrima`),
+-- 2. `Leaving.redirectPendingAfterLeave` (`.discardChain`, `.bottomExiledRandom`),
 --    `orderBottomInCleanup`, `Decisions` `.orderInto` (`moveIdsInOrder`), `Movement.finishChosenSacrifices`,
 --    and `Core.applyBlackGateUnblockable` batch-cause & `.pending` hygiene.
 #guard
@@ -4637,21 +4748,28 @@ section Phase28Item1EventAlignment
   let p1 : PlayerId := ⟨1⟩
   let g3 := mkThreePlayer27i1 2815
 
-  -- 2a. `redirectPendingAfterLeave` `.chooseDiscardCard p1 #[]` clears `g.pending` to `.none`
-  --     before calling `continueAfterDiscard`, so a follow-up `.interp` task opens `.scry p0 1` without being clobbered:
+  -- 2a. `redirectPendingAfterLeave` `.discardChain #[]` on `p1` clears `g.pending` to `.none`
+  --     so a follow-up `.interp` task opens `.scry p0 1` without being clobbered:
   let gDiscLast0 :=
-    (insertObject g3 bear p1 (.hand p1)).changes #[
+    let g := insertObject g3 bear p1 (.hand p1)
+    g.changes #[
       .pushContinuationFrame { discardCountPerPlayer := 1 },
       .pushTask (.interp { ctx := { controller := p0 }, queue := #[Instruction.scryFixed 1], stack := #[] }),
-      .pending (.chooseDiscardCard p1 #[])]
+      .pending (.resolutionChoice p1 (.chooseObjects {
+        candidates := g.discardableHandIds p1
+        prompt := "discard a card"
+        policy := .range 1 1 false
+        defaultPick := .last 1
+        action := .discardChain #[]
+        acceptDiscardAlias := true }))]
   let gDiscLastAfterLeave := gDiscLast0.playerLeavesGame p1
   let discLastContOk :=
     (gDiscLastAfterLeave.player p1).leftTheGame &&
     gDiscLastAfterLeave.pending == .scry p0 1
 
-  -- 2b. `redirectPendingAfterLeave` `.mayCastGrima`: when `p1` leaves while prompted with
-  --     `.resolutionChoice p1 (.mayCastGrima cardId #[ex1, ex2] p0)`, the exiled cards open
-  --     `.resolveRandom (.orderInto #[ex1, ex2, grimaCardId] (.library p0) (some testCause))`:
+  -- 2b. `redirectPendingAfterLeave` Gríma `.bottomExiledRandom`: when `p1` leaves while prompted with
+  --     `.castDuringResolution { eligible := #[grimaCardId], cleanup := .bottomExiledRandom p0 #[ex1, ex2], .. }`,
+  --     the exiled cards open `.resolveRandom (.orderInto #[ex1, ex2, grimaCardId] (.library p0) (some testCause))`:
   let gGrimaHand :=
     insertObject (insertObject (insertObject g3 bear p0 (.hand p0)) bear p0 (.hand p0)) bear p0 (.hand p0)
   let hIds := (gGrimaHand.player p0).hand
@@ -4660,7 +4778,11 @@ section Phase28Item1EventAlignment
   let (gGrima0, ex2) := gGrimaM2.move hIds[2]! .exile none (cause := some testCause)
   let gGrima1 :=
     (gGrima0.change (.pushContinuationFrame {})).change
-      (.pending (.resolutionChoice p1 (.mayCastGrima grimaCardId #[ex1, ex2] p0)))
+      (.pending (.resolutionChoice p1 (.castDuringResolution {
+        eligible := #[grimaCardId]
+        withoutPaying := true
+        acceptSingle := true
+        cleanup := .bottomExiledRandom p0 #[ex1, ex2] })))
   let gGrimaAfterLeave := gGrima1.playerLeavesGame p1
   let grimaOrderRandomOk :=
     gGrimaAfterLeave.pending ==

@@ -95,7 +95,7 @@ section Phase55Item1EventAlignment
     spellAbility := some { effect := Effect.gainLife 2 }
   }
   let revCostWork : WorkStep :=
-    .finishPostStep (.resumeProposalCostAfterLeave p0 (.discardForAdditionalCost p0))
+    .finishPostStep (.resumeProposalCostAfterLeave p0 (.resolutionChoice p0 (.payProposalCost ⟨0⟩ .discardCard)))
   let gRevBaseP3 :=
     (insertObject (addPermanent (emptyHand g4 p0) forest p0 p0) sorc1Def p0 (.hand p0)).pushTask
       (.driver (.receivePriority p3 .full))
@@ -185,7 +185,7 @@ section Phase55Item1EventAlignment
     gRecvOuterRun.pending == .none &&
     gRecvOuterRun.priority == p2 &&
     gRecvOuterRun.tasks.isEmpty &&
-    gRecvImplicitRun.pending == .resolutionChoice p0 (.mayCastUpToFromExile #[exCardId] 1) &&
+    gRecvImplicitRun.pending == .resolutionChoice p0 (.castDuringResolution (.exileCasts #[exCardId] 1)) &&
     gRecvImplicitRun.queuedPriorityRecipient? == some p1
 
   -- 1b(iii). Mana-ability `.runModalManaEffect` (opens prompt), `.dealDamageToPlayer`, and `.endProposalAction`:
@@ -204,7 +204,7 @@ section Phase55Item1EventAlignment
   let gEndPropActRun :=
     ((g4.change (.priority p3)).pushTask (.work (.endProposalAction false))).runUntilIdleOrPrompt 0
   let manaProbesOk :=
-    gModalManaRun.pending == .mayResolve p0 &&
+    (match gModalManaRun.pending with | .resolutionChoice q (.chooseBool ..) => q == p0 | _ => false) &&
     gModalManaRun.queuedPriorityRecipient? == some p2 &&
     gPainDmgRun.pending == .none &&
     gPainDmgRun.tasks.isEmpty &&
@@ -214,14 +214,21 @@ section Phase55Item1EventAlignment
     gEndPropActRun.tasks.isEmpty &&
     gEndPropActRun.priority == p3
 
-  -- 1b(iv). `WorkStep.restorePending` `.tricksterLibrary` runs `conniveTricksterTarget` (opens discard prompt):
+  -- 1b(iv). `WorkStep.restorePending` library-placement choice runs connive on the interp frame (opens discard prompt):
   let gTrick0 := mustApply (addPermanent (insertObject g4 bear p0 (.library p0)) bear p0 p0) p2 .concede
   let trickBearId := (gTrick0.permanentsOf p0)[0]!.id
   let trickRestoreWork : WorkStep :=
-    .restorePending (.resolutionChoice p2 (.tricksterLibrary p0 trickBearId (some trickBearId)))
+    .restorePending (.resolutionChoice p2
+      (.chooseOption (.mode (.interp true "second from the top" (some trickBearId) false 0 (some p0))
+        #[0, 1] "choose second from the top (mode 1) or bottom (mode 2)")))
   let gTrickRun :=
     (gTrick0.changes #[
       .pushTask (.driver (.receivePriority p1 .full)),
+      .pushTask (.interp {
+        ctx := { controller := p0, targets := #[Target.permanent trickBearId] }
+        queue := #[]
+        stack := #[.seqRest #[.player (.connive (.target 0))] 0, .chooseBranch #[.noop, .noop] true]
+      }),
       .pushTask (.work trickRestoreWork)
     ]).runUntilIdleOrPrompt 0
   let trickProbeOk :=

@@ -94,111 +94,101 @@ def proposalCostPromptStillPayable (g : Game) (caster : PlayerId) (p : Pending) 
           if prop.kind == .turnFaceUp then o.isOnBattlefield else o.zone == .stack) &&
         (prop.kind == .activatedAbility || g.sourceStillPayable prop) &&
         match p with
-        | .resolutionChoice q (.costPicks sid picks _) =>
+        | .resolutionChoice q (.payProposalCost sid kind) =>
           let sacSrc :=
             prop.sacrificeSource ||
               prop.activation.any (fun a => a.cost.sacrificeSource || a.cost.exileSourceFromBattlefield)
           let discSrc :=
             prop.discardSource ||
               prop.activation.any (fun a => a.cost.discardSource || a.cost.exileSourceFromHand)
-          let allPicks := costPicksWithSacrificeOther picks prop.needsSacrificeOther
-          q == caster && g.sourceStillPayable prop && g.canPayLife caster prop.payLife &&
-            (allPicks.isEmpty ||
-              g.costPicksPayable caster (some sid) allPicks
+          match kind with
+          | .costPicks picks _ =>
+            let allPicks := costPicksWithSacrificeOther picks prop.needsSacrificeOther
+            q == caster && g.sourceStillPayable prop && g.canPayLife caster prop.payLife &&
+              (allPicks.isEmpty ||
+                g.costPicksPayable caster (some sid) allPicks
+                  (tapSource := prop.tapSource)
+                  (sacrificeOrExileSource := sacSrc)
+                  (discardOrExileHandSource := discSrc))
+          | .counterKinds picks _ tid kinds remIds chosen =>
+            let allPicks := costPicksWithSacrificeOther picks prop.needsSacrificeOther
+            let allIds := (chosen.map Prod.fst).push tid ++ remIds
+            let pickOk : Bool :=
+              match picks[0]? with
+              | some pick =>
+                match pick with
+                | .custom (.removeCounters _ none _) =>
+                  !kinds.isEmpty &&
+                    allIds.size == pick.count &&
+                    allIds.all (fun id =>
+                      (g.findObject? id).any (fun o =>
+                        g.costPickAllows caster (some sid) pick o
+                          (tapSource := prop.tapSource)
+                          (sacrificeOrExileSource := sacSrc)
+                          (discardOrExileHandSource := discSrc))) &&
+                    allIds.toList.eraseDups.all (fun id =>
+                      let needed := (allIds.filter (· == id)).size
+                      (g.findObject? id).any (fun o =>
+                        o.status.toCounterBag.foldl (fun acc (_, n) => acc + n) 0 >= needed)) &&
+                    chosen.all (fun (id, k) =>
+                      let usedK := (chosen.filter (fun (id', k') => id' == id && k' == k)).size
+                      (g.findObject? id).any (fun o => o.status.counterCount k >= usedK)) &&
+                    kinds.any (fun k =>
+                      let usedK := (chosen.filter (fun (id', k') => id' == tid && k' == k)).size
+                      (g.findObject? tid).any (fun o => o.status.counterCount k > usedK))
+                | _ => false
+              | none => false
+            q == caster && g.sourceStillPayable prop && g.canPayLife caster prop.payLife &&
+              pickOk &&
+              (allPicks.isEmpty ||
+                g.costPicksPayable caster (some sid) allPicks
+                  (tapSource := prop.tapSource)
+                  (sacrificeOrExileSource := sacSrc)
+                  (discardOrExileHandSource := discSrc))
+          | .crew _ n =>
+            let allPicks :=
+              costPicksWithSacrificeOther ((prop.activation.map costPicksOf).getD #[])
+                prop.needsSacrificeOther
+            let exclSelf :=
+              (prop.activation.map (fun a => crewExcludesSelf a.cost)).getD true
+            q == caster && g.sourceStillPayable prop && g.canPayLife caster prop.payLife &&
+              (g.firstPayableCrewSelection? caster sid n allPicks
                 (tapSource := prop.tapSource)
                 (sacrificeOrExileSource := sacSrc)
-                (discardOrExileHandSource := discSrc))
-        | .resolutionChoice q (.chooseCostCounterKinds sid? picks _ tid kinds remIds chosen none) =>
-          let sacSrc :=
-            prop.sacrificeSource ||
-              prop.activation.any (fun a => a.cost.sacrificeSource || a.cost.exileSourceFromBattlefield)
-          let discSrc :=
-            prop.discardSource ||
-              prop.activation.any (fun a => a.cost.discardSource || a.cost.exileSourceFromHand)
-          let allPicks := costPicksWithSacrificeOther picks prop.needsSacrificeOther
-          let allIds := (chosen.map Prod.fst).push tid ++ remIds
-          let pickOk : Bool :=
-            match picks[0]? with
-            | some pick =>
-              match pick with
-              | .custom (.removeCounters _ none _) =>
-                !kinds.isEmpty &&
-                  allIds.size == pick.count &&
-                  allIds.all (fun id =>
-                    (g.findObject? id).any (fun o =>
-                      g.costPickAllows caster sid? pick o
-                        (tapSource := prop.tapSource)
-                        (sacrificeOrExileSource := sacSrc)
-                        (discardOrExileHandSource := discSrc))) &&
-                  allIds.toList.eraseDups.all (fun id =>
-                    let needed := (allIds.filter (· == id)).size
-                    (g.findObject? id).any (fun o =>
-                      o.status.toCounterBag.foldl (fun acc (_, n) => acc + n) 0 >= needed)) &&
-                  chosen.all (fun (id, k) =>
-                    let usedK := (chosen.filter (fun (id', k') => id' == id && k' == k)).size
-                    (g.findObject? id).any (fun o => o.status.counterCount k >= usedK)) &&
-                  kinds.any (fun k =>
-                    let usedK := (chosen.filter (fun (id', k') => id' == tid && k' == k)).size
-                    (g.findObject? tid).any (fun o => o.status.counterCount k > usedK))
-              | _ => false
-            | none => false
-          q == caster && g.sourceStillPayable prop && g.canPayLife caster prop.payLife &&
-            pickOk &&
-            (allPicks.isEmpty ||
-              g.costPicksPayable caster sid? allPicks
-                (tapSource := prop.tapSource)
-                (sacrificeOrExileSource := sacSrc)
-                (discardOrExileHandSource := discSrc))
-        | .resolutionChoice q (.crew _ vehicleId n) =>
-          let sacSrc :=
-            prop.sacrificeSource ||
-              prop.activation.any (fun a => a.cost.sacrificeSource || a.cost.exileSourceFromBattlefield)
-          let discSrc :=
-            prop.discardSource ||
-              prop.activation.any (fun a => a.cost.discardSource || a.cost.exileSourceFromHand)
-          let allPicks :=
-            costPicksWithSacrificeOther ((prop.activation.map costPicksOf).getD #[])
-              prop.needsSacrificeOther
-          let exclSelf :=
-            (prop.activation.map (fun a => crewExcludesSelf a.cost)).getD true
-          q == caster && g.sourceStillPayable prop && g.canPayLife caster prop.payLife &&
-            (g.firstPayableCrewSelection? caster vehicleId n allPicks
-              (tapSource := prop.tapSource)
-              (sacrificeOrExileSource := sacSrc)
-              (discardOrExileHandSource := discSrc)
-              (excludeSelf := exclSelf)).isSome
-        | .resolutionChoice q (.zemoBoastExile _ sourceId) =>
-          q == caster && g.sourceStillPayable prop && g.canPayLife caster prop.payLife &&
-            let col :=
-              match g.findObject? sourceId <|> some prop.original with
-              | some src => TextChange.applyColor (g.evalLayer3 src) .black
-              | none => .black
-            let allCands := (g.player caster).graveyard.filter (fun id =>
-              (g.findObject? id).any (fun card => isDiscardableCard card && (g.colors card).contains col))
-            g.canPayZemoBoast caster allCands col
-        | .chooseTeamworkCreatures q need =>
-          q == caster && g.canPayLife caster prop.payLife &&
-            ((g.creaturesControlledBy caster).filter (fun c =>
-              !c.status.tapped && g.power c > 0)).foldl
-              (fun acc c => acc + g.power c) 0 ≥ (need : Int)
-        | .sacrificePermanent q excludeId =>
-          let loyaltyOk :=
-            if prop.kind != .activatedAbility then true
-            else
-              let x := ((g.findObject? prop.spellId).bind (·.chosenX)).getD 0
-              match prop.activation.bind (·.cost.netLoyaltyDelta x) with
-              | none => true
-              | some k =>
-                prop.loyaltyPaid ||
-                  g.sourceCounterCostPaidFor excludeId (some prop.spellId) .loyalty
-                    (some .loyalty) ((g.targetProposalCheckpoint?.map (·.eventsSize)).getD 0) ||
-                  (g.findObject? excludeId).any (fun src =>
-                    src.isOnBattlefield && g.controlledBy src caster &&
-                      !g.loyaltyActivatedThisTurn src.id &&
-                      (k ≥ 0 || (src.status.loyaltyCounters : Int) ≥ -k))
-          q == caster && loyaltyOk && !(g.sacrificeCreatureOrArtifactChoices caster excludeId).isEmpty
-        | .discardForAdditionalCost q =>
-          q == caster && !(g.discardableHandIds caster).isEmpty
+                (discardOrExileHandSource := discSrc)
+                (excludeSelf := exclSelf)).isSome
+          | .zemoBoastExile _ =>
+            q == caster && g.sourceStillPayable prop && g.canPayLife caster prop.payLife &&
+              let col :=
+                match g.findObject? sid <|> some prop.original with
+                | some src => TextChange.applyColor (g.evalLayer3 src) .black
+                | none => .black
+              let allCands := (g.player caster).graveyard.filter (fun id =>
+                (g.findObject? id).any (fun card => isDiscardableCard card && (g.colors card).contains col))
+              g.canPayZemoBoast caster allCands col
+          | .teamworkCreatures need =>
+            q == caster && g.canPayLife caster prop.payLife &&
+              ((g.creaturesControlledBy caster).filter (fun c =>
+                !c.status.tapped && g.power c > 0)).foldl
+                (fun acc c => acc + g.power c) 0 ≥ (need : Int)
+          | .sacrificeArtifactOrCreature =>
+            let loyaltyOk :=
+              if prop.kind != .activatedAbility then true
+              else
+                let x := ((g.findObject? prop.spellId).bind (·.chosenX)).getD 0
+                match prop.activation.bind (·.cost.netLoyaltyDelta x) with
+                | none => true
+                | some k =>
+                  prop.loyaltyPaid ||
+                    g.sourceCounterCostPaidFor sid (some prop.spellId) .loyalty
+                      (some .loyalty) ((g.targetProposalCheckpoint?.map (·.eventsSize)).getD 0) ||
+                    (g.findObject? sid).any (fun src =>
+                      src.isOnBattlefield && g.controlledBy src caster &&
+                        !g.loyaltyActivatedThisTurn src.id &&
+                        (k ≥ 0 || (src.status.loyaltyCounters : Int) ≥ -k))
+            q == caster && loyaltyOk && !(g.sacrificeCreatureOrArtifactChoices caster sid).isEmpty
+          | .discardCard =>
+            q == caster && !(g.discardableHandIds caster).isEmpty
         | _ => false
 
 /-- Resolve a `ReplacementId` for heuristic/idle agents, filling in open-ended
@@ -289,7 +279,7 @@ def continueCostPicks (g : Game) (prop : ProposedSpell) (picks : Array CostPick)
   match picks[0]?, prop.sourceId with
   | some pick, some sid =>
     if let .chooseReplacement .. := g.pending then
-      let nextPending := Pending.resolutionChoice prop.caster (.costPicks sid picks paid)
+      let nextPending := Pending.resolutionChoice prop.caster (.payProposalCost sid (.costPicks picks paid))
       return (g.change (.consecutivePasses 0)).chainWork
         (.restorePending nextPending
           (promptLog := some s!"{(g.player prop.caster).name} chooses how to {pick.phrase}"))
@@ -305,7 +295,7 @@ def continueCostPicks (g : Game) (prop : ProposedSpell) (picks : Array CostPick)
               prop.activation.any (fun a => a.cost.discardSource || a.cost.exileSourceFromHand)) then
       g.reverseProposedSpell? (resumeContinuation := true)
     else
-      let g := g.changes #[.pending (.resolutionChoice prop.caster (.costPicks sid picks paid)), .consecutivePasses 0]
+      let g := g.changes #[.pending (.resolutionChoice prop.caster (.payProposalCost sid (.costPicks picks paid))), .consecutivePasses 0]
       return g.logMsg s!"{(g.player prop.caster).name} chooses how to {pick.phrase}"
   | _, _ =>
     if prop.kind == .turnFaceUp then
@@ -499,10 +489,6 @@ partial def finishProliferateLoop (g : Game) (p : PlayerId)
 
 end
 
-/-- Finish the post-discard steps of `.mayDiscardDraw`. -/
-def finishDiscardForDrawMay (g : Game) (p : PlayerId) (n : Nat) : Game :=
-  g.draw p n
-
 /-- Finish the post-discard steps of `.chooseDiscardCard`. -/
 def finishChooseDiscardCard (g : Game) (p : PlayerId) (card : GameObject)
     (remaining : Array PlayerId) : Game :=
@@ -661,12 +647,12 @@ partial def finishProposedSpellCosts (g : Game) (stage : ProposedSpellCostStage)
         let excludeId := prop.sourceId.getD prop.spellId
         if (g.sacrificeCreatureOrArtifactChoices prop.caster excludeId).isEmpty then
           return (← g.reverseProposedSpell? (resumeContinuation := true))
-        let g := g.changes #[.pending (.sacrificePermanent prop.caster excludeId), .consecutivePasses 0]
+        let g := g.changes #[.pending (.resolutionChoice prop.caster (.payProposalCost excludeId .sacrificeArtifactOrCreature)), .consecutivePasses 0]
         return g.logMsg s!"{(g.player prop.caster).name} must sacrifice an artifact or creature"
       else if prop.needsDiscardCard then
         if (g.discardableHandIds prop.caster).isEmpty then
           return (← g.reverseProposedSpell? (resumeContinuation := true))
-        let g := g.changes #[.pending (.discardForAdditionalCost prop.caster), .consecutivePasses 0]
+        let g := g.changes #[.pending (.resolutionChoice prop.caster (.payProposalCost prop.spellId .discardCard)), .consecutivePasses 0]
         return g.logMsg s!"{(g.player prop.caster).name} must discard a card"
       else if prop.kind == .turnFaceUp then
         if !(g.stillInGame prop.caster &&
@@ -930,51 +916,6 @@ def castAsPartOfResolution (g : Game) (p : PlayerId) (id : ObjectId)
             maxCastManaValue? := maxManaValue?
           }, ())).1
 
-/-- Cast one looked-at card as Cosmic Cube resolves, or decline (`none`). -/
-def chooseCastFromLooked (g : Game) (p : PlayerId) (castId : Option ObjectId) :
-    Except String Game := do
-  match g.pending with
-  | .mayCastFromLooked q ids maxMv =>
-    if p != q then
-      throw s!"Only {(g.player q).name} may choose whether to cast a spell"
-    match castId with
-    | none =>
-      let (g, _) := g.withFreshTaskScope fun g =>
-        let g := (g.change (.pending .none)).logMsg s!"{(g.player p).name} declines to cast a spell"
-        let rest :=
-          ids.filter (fun id =>
-            match g.findObject? id with
-            | some o => o.zone == .library p
-            | none => false)
-        let msg :=
-          s!"{(g.player p).name} puts the rest on the bottom of their library in a random order"
-        (if rest.isEmpty then g else g.requestOrderInto rest (.library p) msg, ())
-      return (g.ensureControlOwner g.activePlayer).runUntilIdleOrPromptFwd 0
-    | some id =>
-      match g.mayCastFromLookedError p ids maxMv id with
-      | some err => throw err
-      | none =>
-        -- CR 734.1 / 601.2: checkpoint while the Cosmic Cube choice is still pending, so
-        -- reversing an illegal proposal restores `mayCastFromLooked`.
-        let g := g.pushProposalScope p (.spell false)
-        let g :=
-          if g.continuations.isEmpty then g.change (.pushContinuationFrame {}) else g
-        let g := g.changes #[
-          .postCastCleanup (some (.lookedBottom p id ids)),
-          .pending .none
-        ]
-        let g := g.castAsPartOfResolution p id (callerCheckpoint := true)
-        if g.pending != .none then
-          return g
-        else if g.proposedSpell.isNone && g.postCastCleanup.isSome then
-          let g := g.runPostCastCleanup
-          return (g.ensureControlOwner g.activePlayer).runUntilIdleOrPromptFwd 0
-        else if (g.followMovedToZone? id (· == .stack)).isSome then
-          return (g.ensureControlOwner g.activePlayer).runUntilIdleOrPromptFwd 0
-        else
-          return g
-  | _ => throw "Not time to choose a spell from among looked-at cards"
-
 /-- After a trigger's targets (and any damage division) are fully announced,
 prompt the next trigger that needs targets or continue the CR 603.3b
 process (remaining waiting triggers, then SBAs). -/
@@ -1063,13 +1004,11 @@ def beginActivationPayment (g : Game) (prop : ProposedSpell) : Except String Gam
         if !payable || !g.canPayZemoBoast prop.caster allCands col then
           return (← g.reverseProposedSpell? (resumeContinuation := true))
         let prompt := s!"{(g.player prop.caster).name} chooses black cards to exile from their graveyard"
+        let nextP := Pending.resolutionChoice prop.caster (.payProposalCost sid (.zemoBoastExile prop.spellId))
         if let .chooseReplacement .. := g.pending then
           return (g.change (.consecutivePasses 0)).chainWork
-            (.restorePending (.resolutionChoice prop.caster (.zemoBoastExile prop.spellId sid))
-              (promptLog := some prompt))
-        let g := g.changes #[
-          .pending (.resolutionChoice prop.caster (.zemoBoastExile prop.spellId sid)),
-          .consecutivePasses 0]
+            (.restorePending nextP (promptLog := some prompt))
+        let g := g.changes #[.pending nextP, .consecutivePasses 0]
         return g.logMsg prompt
       else if let some n := prop.activation.bind (·.cost.crewPower?) then
         let exclSelf :=
@@ -1088,13 +1027,11 @@ def beginActivationPayment (g : Game) (prop : ProposedSpell) : Except String Gam
         let vName := ((g.findObject? sid).map g.name).getD fallbackName
         let prompt :=
           s!"{(g.player prop.caster).name} chooses untapped creatures with total power {n} or more to crew {vName}"
+        let nextP := Pending.resolutionChoice prop.caster (.payProposalCost sid (.crew prop.spellId n))
         if let .chooseReplacement .. := g.pending then
           return (g.change (.consecutivePasses 0)).chainWork
-            (.restorePending (.resolutionChoice prop.caster (.crew prop.spellId sid n))
-              (promptLog := some prompt))
-        let g := g.changes #[
-          .pending (.resolutionChoice prop.caster (.crew prop.spellId sid n)),
-          .consecutivePasses 0]
+            (.restorePending nextP (promptLog := some prompt))
+        let g := g.changes #[.pending nextP, .consecutivePasses 0]
         return g.logMsg prompt
     | none => pure ()
   if !payable then return (← g.reverseProposedSpell? (resumeContinuation := true))

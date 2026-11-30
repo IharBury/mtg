@@ -364,7 +364,7 @@ section Phase53Item1EventAlignment
     needsSacrificeOther := true
   }
   let gMorphSacPrompt :=
-    gMorphSac1.changes #[.pushProposalScope p1 .turnFaceUp, .proposedSpell (some morphSacProp), .pending (.sacrificePermanent p1 morphSacId)]
+    gMorphSac1.changes #[.pushProposalScope p1 .turnFaceUp, .proposedSpell (some morphSacProp), .pending (.resolutionChoice p1 (.payProposalCost morphSacId .sacrificeArtifactOrCreature))]
   let gMorphSacPaused := mustApply gMorphSacPrompt p1 (.sacrifice morphFodId)
   let gMorphSacDone := mustApply gMorphSacPaused p1 (.chooseReplacement idExMorphFod)
   let gMorphOpenSolo :=
@@ -518,12 +518,12 @@ section Phase53Item1EventAlignment
     mustHold "1a_receivePriorityPreservesPriorityOnPromptSettle"
       (gAfterRecvPrompt.queuedPriorityRecipient? == some p2 &&
        gAfterRecvPrompt.tasks == #[.driver (.receivePriority p2 .full), .driver .finishResolution] &&
-       gAfterRecvPromptRun.pending == .resolutionChoice p0 (.mayCastUpToFromExile #[exCardId] 1) &&
+       gAfterRecvPromptRun.pending == .resolutionChoice p0 (.castDuringResolution (.exileCasts #[exCardId] 1)) &&
        gAfterRecvPromptRun.queuedPriorityRecipient? == some p2) &&
     mustHold "1a_finishAndGrantPriorityPreservesPriorityOnPromptSettle"
       (gAfterFinishGrantPrompt.queuedPriorityRecipient? == some p2 &&
        gAfterFinishGrantPrompt.tasks == #[.driver (.receivePriority p2 .full), .driver .finishResolution] &&
-       gAfterFinishGrantPromptRun.pending == .resolutionChoice p0 (.mayCastUpToFromExile #[exCardId] 1) &&
+       gAfterFinishGrantPromptRun.pending == .resolutionChoice p0 (.castDuringResolution (.exileCasts #[exCardId] 1)) &&
        gAfterFinishGrantPromptRun.queuedPriorityRecipient? == some p2) &&
     mustHold "1a_finishPostCastOuterDoesNotPrependFrc"
       (gPostCastOuter1.tasks == gPostCastOuter0.tasks &&
@@ -531,13 +531,13 @@ section Phase53Item1EventAlignment
     mustHold "1a_finishPostCastSettlingPreservesQueuedPriority"
       (gPostCastSettling1.queuedPriorityRecipient? == some p2 &&
        gPostCastSettling1.tasks == #[.driver (.receivePriority p2 .full), .driver .finishResolution] &&
-       gPostCastSettlingRun.pending == .resolutionChoice p0 (.mayCastUpToFromExile #[exCardId] 1) &&
+       gPostCastSettlingRun.pending == .resolutionChoice p0 (.castDuringResolution (.exileCasts #[exCardId] 1)) &&
        gPostCastSettlingRun.queuedPriorityRecipient? == some p2) &&
     mustHold "1a_postCastAndFinalizeSacPromptRuntime"
       (gStalePropSeqRun.pending == .none &&
        gStalePropSeqRun.priority == p0 &&
        gStalePropSeqRun.tasks.isEmpty &&
-       gFinalizeSacPromptRun.pending == .sacrificePermanent p0 stackSpellId0 &&
+       gFinalizeSacPromptRun.pending == .resolutionChoice p0 (.payProposalCost stackSpellId0 .sacrificeArtifactOrCreature) &&
        gFinalizeSacPromptRun.proposedSpell.isSome &&
        gFinalizeSacPromptRun.hasProposalScope) &&
     mustHold "1a_finishResolutionChoiceRuntimeAlignment"
@@ -591,7 +591,7 @@ section Phase53Item1EventAlignment
        gSnkOppScopeRun.pending == .none &&
        gSnkOppScopeRun.proposedSpell.isNone &&
        gSnkOppScopeRun.priority == p0 &&
-       gSnkOwnScopeRun.pending == .discardForAdditionalCost p0 &&
+       gSnkOwnScopeRun.pending == .resolutionChoice p0 (.payProposalCost snkOwnDiscId .discardCard) &&
        gSnkOwnScopeRun.proposedSpell.isSome) &&
     mustHold "1b_turnFaceUpOuterDriverAndOpenReplacementRuntime"
       (gMorphCleanRun.pending == .none &&
@@ -1226,7 +1226,7 @@ section Phase53Item4EventAlignment
     mustHold "4b_sneakToHandDiscardParity"
       (!gSnkChoicePrompt.additionalCostChoosesGeneric p0 snkChoiceProp &&
        snkTapPreserves &&
-       gSnkChoiceDisc.pending == .discardForAdditionalCost p0) &&
+       gSnkChoiceDisc.pending == .resolutionChoice p0 (.payProposalCost snkChoiceProp.spellId .discardCard)) &&
     mustHold "4b_timingAllowsCastLayer3SelfFlash"
       (!canFlashBefore && canFlashAfter) &&
     mustHold "4b_beholdSelfExclusion"

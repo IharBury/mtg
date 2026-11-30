@@ -97,8 +97,8 @@ def onceEachTurnConniveWordingOk : Bool :=
     (let gAsk := g.applyTriggeredAbility ⟨0⟩ (.onWatch Effect.watchVillainConniveOnce)
        (some struckerId)
      match gAsk.pending with
-     | .mayHaveVillainConnive ⟨0⟩ src vid =>
-       src == struckerId && vid == rg.id &&
+     | .resolutionChoice ⟨0⟩ (.chooseBool _ none 1 _ .interp (some src) _) =>
+       src == struckerId && gAsk.topInterp?.bind (·.ctx.triggerSubjectId) == some rg.id &&
          (let gDec := mustApply gAsk ⟨0⟩ .decline
           let strucker := namedPermanent gDec "Baron Strucker, HYDRA Overlord"
           !gDec.optionalOnceUsedThisTurn strucker.id &&
@@ -110,7 +110,7 @@ def onceEachTurnConniveWordingOk : Bool :=
      let gAsk := g.applyTriggeredAbility ⟨0⟩ (.onWatch Effect.watchVillainConniveOnce)
        (some struckerId) #[Target.permanent rg.id]
      match gAsk.pending with
-     | .mayHaveVillainConnive ⟨0⟩ _ _ =>
+     | .resolutionChoice ⟨0⟩ (.chooseBool _ none 1 _ .interp (some _) _) =>
        let gYes := mustApply gAsk ⟨0⟩ .accept
        let strucker := namedPermanent gYes "Baron Strucker, HYDRA Overlord"
        gYes.optionalOnceUsedThisTurn strucker.id &&
@@ -878,7 +878,7 @@ def sheHulkDamageOnceOk : Bool :=
        (some she.id) #[Target.permanent giant.id]
        #[] (some 3)
      match g.pending with
-     | .resolutionChoice _ (.sheHulkMayDamage ..) =>
+     | .resolutionChoice _ (.chooseBool _ none 1 .decline .interp ..) =>
        let g := mustApply g ⟨0⟩ .accept
        let giant := namedPermanent g "Hill Giant"
        giant.status.damage == 3 &&
@@ -933,11 +933,11 @@ def worldsWithinWorldsOk : Bool :=
   let (g, spell) := g.allocObject worldsWithinWorlds ⟨0⟩ .stack (some ⟨0⟩)
   let g := g.applyEffect ⟨0⟩ worldsWithinWorlds.spellEffect.get! #[] (sourceId := some spell.id)
   match g.pending with
-  | .resolutionChoice ⟨0⟩ (.worldsPutCreatures eligible) =>
+  | .resolutionChoice ⟨0⟩ (.chooseObjects { candidates := eligible, action := .resumeInterp, liveZone? := some .hand, .. }) =>
     eligible.contains doom.id &&
       (let g1 := mustApply g ⟨0⟩ (.choosePermanents #[doom.id])
        match g1.pending with
-       | .resolutionChoice ⟨1⟩ (.worldsPutCreatures ogres) =>
+       | .resolutionChoice ⟨1⟩ (.chooseObjects { candidates := ogres, action := .resumeInterp, liveZone? := some .hand, .. }) =>
          ogres.any (fun id => (g1.object! id).name == "Gray Ogre") &&
            (let g2 := mustApply g1 ⟨1⟩ .decline
             g2.pending == .none &&
@@ -1056,12 +1056,11 @@ def ironManCombatPutEquipmentOk : Bool :=
   let g := g.applyTriggeredAbility ⟨0⟩ .onCombatMayPutArtifactAttachEquipment
     (some iron.id)
   match g.pending with
-  | .mayPutArtifactFromHand ⟨0⟩ hostId =>
+  | .resolutionChoice ⟨0⟩ (.chooseObjects { action := .putFromHand false true _, .. }) =>
     let bow := handCardNamed g ⟨0⟩ "Hawkeye's Bow"
     let g := mustApply g ⟨0⟩ (.cast bow.id)
     let bow := namedPermanent g "Hawkeye's Bow"
-    hostId == some iron.id &&
-      bow.isOnBattlefield &&
+    bow.isOnBattlefield &&
       bow.attachedTo == some iron.id &&
       g.pending == .none &&
       g.topInterp?.isNone
@@ -1078,9 +1077,9 @@ def ironManCombatDeclinePutOk : Bool :=
     (some iron.id)
   let g := mustApply g ⟨0⟩ .decline
   (handCardNamed g ⟨0⟩ "Hawkeye's Bow").zone == .hand ⟨0⟩ &&
+    !g.battlefield.any (fun o => o.name == "Hawkeye's Bow") &&
     g.pending == .none &&
-    g.topInterp?.isNone &&
-    g.log.any (fun s => mentions s "declines to put an artifact")
+    g.topInterp?.isNone
 
 #guard ironManCombatDeclinePutOk
 

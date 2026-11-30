@@ -478,7 +478,7 @@ def paidClub : Game :=
 
 #guard
   match paidClub.pending with
-  | .sacrificePermanent p sid =>
+  | .resolutionChoice p (.payProposalCost sid .sacrificeArtifactOrCreature) =>
     p == ⟨0⟩ && sid == paidClub.stack[0]!.objectId
   | _ => false
 #guard paidClub.proposedSpell.isSome

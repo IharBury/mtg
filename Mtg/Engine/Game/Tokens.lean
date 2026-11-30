@@ -1157,7 +1157,13 @@ def createKindTokens (g : Game) (controller : PlayerId) (kind : TokenSpec)
           let ids := cands.filterMap Prod.fst
           if ids.size > 1 then
             g.beginResolutionChoice controller
-              (.chooseTokenCopyObject ids mods n tapped attacking attackingTarget extraCounters cause envWithX.sourceId)
+              (.chooseObjects {
+                candidates := ids
+                prompt := s!"choose an object to copy ({n} token(s))"
+                policy := .range 1 1 false
+                defaultPick := .first 1
+                action := .createTokenCopy mods n tapped attacking attackingTarget extraCounters cause envWithX.sourceId
+                autoResolveOnSingle := true })
               s!"{(g.player controller).name} chooses an object to copy"
           else
             let resolvedTarget := g.resolveEnteringAttackTarget? controller attacking attackingTarget

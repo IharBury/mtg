@@ -233,8 +233,15 @@ private def mkTwoHeadedGiant21 (_seed : UInt64 := 0) : Game := miniTwoHeadedGian
     g.createEffect (.playerRule me .cantCastSpells .untilEndOfTurn) (cause := some testCause)
   let hShock := (gSilence0.player me).hand.back!
   let exShock := (gSilence0.objects.filter (fun o => o.name == "Phase21 Free Shock" && o.zone == .exile))[0]!.id
-  let gSilenceEx : Game := gSilence0.change (.pending (.mayCastExiledElseDamage me exShock 2 none))
-  let gSilenceCopy : Game := gSilence0.change (.pending (.resolutionChoice me (.castCopiesFree #[exShock] 1 1)))
+  let gSilenceEx : Game := gSilence0.change (.pending (.resolutionChoice me (.castDuringResolution {
+    eligible := #[exShock]
+    withoutPaying := false
+    acceptSingle := true
+    defaultTryCast := false
+    agentTryCast := true
+    filter := .fromExileNonland
+  })))
+  let gSilenceCopy : Game := gSilence0.change (.pending (.resolutionChoice me (.castDuringResolution (.freeCopies #[exShock] 1 1))))
   let silenceBlocksAllOk : Bool :=
     !gSilence0.canCast me (gSilence0.object! hShock) &&
     !(gSilence0.castSpell me hShock).isOk &&
@@ -638,7 +645,7 @@ def opp22 : PlayerId := ⟨1⟩
   let gKw0 : Game :=
     let g := addPermanent miniAfterDraw bear me me
     let bId := (g.battlefield.filter (·.name == bear.name))[0]!.id
-    g.change (.pending (.resolutionChoice me (.chooseKeyword bId #[Keyword.trample, Keyword.hexproof])))
+    g.change (.pending (.resolutionChoice me (.chooseOption (.keyword bId #[Keyword.trample, Keyword.hexproof]))))
   let gKw1 : Game := mustApply gKw0 me (.chooseMode 0)
   let kwBear := (gKw1.battlefield.filter (·.name == bear.name))[0]!
   let typedKindKwOk : Bool :=
@@ -701,25 +708,44 @@ def opp22 : PlayerId := ⟨1⟩
   -- 1c. Sentinel-free `Option ObjectId := none` prompts:
   let gPlace0 : Game :=
     miniAfterDrawFrame.changes #[
-      .pushTask (.interp { ctx := { controller := me }, queue := #[], stack := #[.chooseBranch #[Instruction.drawFixed 1, Instruction.noop] false] }),
-      .pending (.chooseLibraryPlacement me none)]
+      .pushTask (.interp { ctx := { controller := me }, queue := #[], stack := #[.chooseBranch #[Instruction.drawFixed 1, Instruction.noop] true] }),
+      .pending (.resolutionChoice me (.chooseOption (.mode (.interp true "top" none false 1) #[0, 1] "choose top or bottom")))]
   let gPlace1 : Game := mustApply gPlace0 me .chooseTop
   let gWardNone0 : Game :=
     let g := miniAfterDrawFrame.changes #[
       .pushTask (.interp { ctx := { controller := me }, queue := #[], stack := #[.unlessPays me (Instruction.drawFixed 1)] }),
-      .pending (.payOrLetCounter me 2 none)]
+      .pending (.resolutionChoice me (.chooseBool "may pay {2}" (cost? := some (CostSpec.ofGeneric 2))
+        (defaultAns := .payManaForAgent) (kind := .interp false true none)))]
     mustApply g me .decline
   let art22 : CardDef := { name := "Phase22 Art", types := #[.artifact] }
   let gPutArt0 : Game :=
     let g := insertObject miniAfterDraw art22 me (.hand me)
-    g.change (.pending (.mayPutArtifactFromHand me none))
+    let artId := (g.player me).hand.back!
+    g.change (.pending (.resolutionChoice me (.chooseObjects {
+      candidates := #[artId]
+      prompt := "may put an artifact card from your hand onto the battlefield, or decline"
+      policy := .range 0 1 true
+      defaultPick := .agentFirst 1
+      action := .putFromHand (tapped := false) (isArtifact := true) (hostId := none)
+      acceptCastAlias := true
+      liveZone? := some .hand
+    })))
   let gPutArt1 : Game := mustApply gPutArt0 me .decline
   let gHydeNone0 : Game :=
-    miniAfterDraw.change (.pending (.resolutionChoice me (.hydeMode none)))
+    miniAfterDraw.offerHydeChoice me none
   let gHydeNone1 : Game := mustApply gHydeNone0 me (.chooseMode 0)
   let gPickNone0 : Game :=
     let g := addPermanent miniAfterDraw art22 me me
-    g.change (.pending (.resolutionChoice me (.mayPayPickThen (.custom (.sacrifice (.exact 1) (.filter (.all #[.otherThan .this, .hasType .artifact])))) (Instruction.drawFixed 1) none)))
+    let artId := (g.battlefield.filter (·.name == "Phase22 Art"))[0]!.id
+    let pick : CostPick := .custom (.sacrifice (.exact 1) (.filter (.all #[.otherThan .this, .hasType .artifact])))
+    g.change (.pending (.resolutionChoice me (.chooseObjects {
+      candidates := #[artId]
+      prompt := s!"may {pick.phrase}, or decline"
+      policy := .costPick pick none true
+      action := .payPickThen pick (Instruction.drawFixed 1) none
+      acceptSacrificeAlias := true
+      liveZone? := some .battlefield
+    })))
   let artPermId := (gPickNone0.battlefield.filter (·.name == "Phase22 Art"))[0]!.id
   let gPickNone1 : Game := mustApply gPickNone0 me (.choosePermanents #[artPermId])
   let sentinelFreeOk : Bool :=
@@ -787,7 +813,7 @@ def opp22 : PlayerId := ⟨1⟩
   let gCas2 : Game := mustApply gCas1 me .decline
   let cascadeDoneOk : Bool :=
     casPaused &&
-    (match gCas1.pending with | .resolutionChoice _ (.mayCastCascade ..) => true | _ => false) &&
+    (match gCas1.pending with | .resolutionChoice _ (.castDuringResolution { cleanup := .bottomExiledRandom .., .. }) => true | _ => false) &&
     gCas2.pending == .none &&
     (gCas2.player me).library.size == 2
 
@@ -867,20 +893,32 @@ def opp22 : PlayerId := ⟨1⟩
       (.pushTask (.work (.restorePending (.scry me 1))))
     let g := g.applyAbilityEffect me fblthpKnowsTheWay.triggeredAbilities[0]!.effect #[] (some srcId)
     let g := match g.pending with
-      | .resolutionChoice p (.searchLibrary ids ..) => mustApply g p (.choosePermanents ids)
+      | .resolutionChoice p (.chooseObjects { candidates := ids, action := .finishSearch .., .. }) =>
+        mustApply g p (.choosePermanents ids)
       | _ => g
     g.finishAndGrantPriority
   let fblOuterOk : Bool :=
     gFbl0.pending == .scry me 1 &&
     (gFbl0.player me).hand.any (fun id => (gFbl0.object! id).name == "Forest")
 
-  -- 3c. `castExiledAsAbilityResolves` preserves `outerCont?` on cast AND on cost-reversal + decline:
+  -- 3c. `castDuringResolution` preserves `outerCont?` on cast AND on cost-reversal + decline:
   let gCastExBase : Game :=
     let g := insertObject miniAfterDraw boltDraw22 me .exile
     let exId := (g.objects.filter (fun o => o.name == "Phase22 Copy Bolt" && o.zone == .exile))[0]!.id
-    (g.change (.pushContinuationFrame {})).changes #[
+    let startIdx := g.events.size
+    let elseDmg : Instruction :=
+      .ifCond (.not (.stepSucceeded ⟨0⟩)) (Instruction.dealDamageFixed (.players .opponents) 2) .noop
+    (g.change (.pushContinuationFrame { resolvingContext := some (none, me) })).changes #[
       .pushTask (.work (.restorePending (.scry me 1))),
-      .pending (.mayCastExiledElseDamage me exId 2 none)]
+      .pushTask (.interp { ctx := { controller := me }, queue := #[], stack := #[.bindClose ⟨0⟩ startIdx ⟨0⟩ elseDmg none] }),
+      .pending (.resolutionChoice me (.castDuringResolution {
+        eligible := #[exId]
+        withoutPaying := false
+        acceptSingle := true
+        defaultTryCast := false
+        agentTryCast := true
+        filter := .fromExileNonland
+      }))]
   let exBoltId := (gCastExBase.objects.filter (fun o => o.name == "Phase22 Copy Bolt" && o.zone == .exile))[0]!.id
   let gCastExOk : Game :=
     let g := gCastExBase.addMana me (.colored .red) 1
@@ -893,11 +931,11 @@ def opp22 : PlayerId := ⟨1⟩
   let castExOuterOk : Bool :=
     gCastExOk.pending == .scry me 1 &&
     gCastExOk.stack.size == 1 &&
-    (match gCastExCancel1.pending with | .mayCastExiledElseDamage .. => true | _ => false) &&
+    (match gCastExCancel1.pending with | .resolutionChoice _ (.castDuringResolution ..) => true | _ => false) &&
     gCastExCancel2.pending == .scry me 1 &&
     (gCastExCancel2.player opp22).life == (miniAfterDraw.player opp22).life - 2
 
-  -- 3d. Post-move `followMovedToZone?` in `returnIfThenExileAtEndStep`, `.exileFlicker`, & `.exileFromRevealedHand`:
+  -- 3d. Post-move `followMovedToZone?` in `returnIfThenExileAtEndStep`, `.exileFlicker`, & `.exileRevealedHand`:
   let gBrief : Game :=
     let g := addPermanent miniAfterDraw bear me me
     let bId := (g.battlefield.filter (·.name == bear.name))[0]!.id
@@ -918,7 +956,18 @@ def opp22 : PlayerId := ⟨1⟩
     let g := addPermanent (insertObject miniAfterDraw boltDraw22 opp22 (.hand opp22)) bear me me
     let srcId := (g.battlefield.filter (·.name == bear.name))[0]!.id
     let hId := (g.player opp22).hand.back!
-    let g := g.change (.pending (.resolutionChoice me (.exileFromRevealedHand opp22 (some srcId))))
+    let g := (g.chainTask (.interp {
+      ctx := { controller := me, sourceId := some srcId }
+      queue := #[]
+      stack := #[.onObjectsChoice (.exileRevealedHand me opp22 (some srcId) testCause)] })).beginResolutionChoice me
+      (.chooseObjects {
+        candidates := #[hId]
+        prompt := s!"choose a nonland card from {(g.player opp22).name}'s hand to exile"
+        policy := .range 1 1 false
+        defaultPick := .first 1
+        action := .resumeInterp
+        subjectPlayer? := some opp22
+      })
     mustApply g me (.choosePermanents #[hId])
   let revSrcId := (gRevHand0.battlefield.filter (·.name == bear.name))[0]!.id
   let exiledHandBolt? := gRevHand0.objects.find? (fun o => o.name == "Phase22 Copy Bolt" && o.zone == .exile)
@@ -982,8 +1031,12 @@ def opp22 : PlayerId := ⟨1⟩
     let g := addPermanent (addPermanent gExOnly0 big44 me me) bear me me
     let bigId := (g.battlefield.filter (·.name == "Phase22 Big 4/4"))[0]!.id
     let srcId := (g.battlefield.filter (·.name == bear.name))[0]!.id
-    let g := (g.change (.pushContinuationFrame {})).change
-      (.pending (.resolutionChoice me (.maySacrificeAnotherCreatureForPower srcId)))
+    let sacPowEff : Effect := {
+      body := .optional .you (some { CostSpec.sacrificeAnotherCreature with bindVar? := some ⟨0⟩ })
+        (.permanent (.modifyCounters (.put .plusOnePlusOne (.stepMetric .sumPower ⟨0⟩)) .this))
+        .noop
+    }
+    let g := g.applyAbilityEffect me sacPowEff #[] (some srcId)
     mustApply g me (.choosePermanents #[bigId])
   let deferredAndArrivalOk : Bool :=
     !gMoveGyReplaced.log.any (fun s => s.contains "owner's graveyard") &&
@@ -1070,10 +1123,10 @@ def opp22 : PlayerId := ⟨1⟩
     let g := mustApply g me (.castWithSneak sneakCardId atkBearId)
     mustApply g me .pay
   let sneakExtraPromptsSacOk : Bool :=
-    (match gSneakWithExtra.pending with | .sacrificePermanent q _ => q == me | _ => false) &&
+    (match gSneakWithExtra.pending with | .resolutionChoice q (.payProposalCost _ .sacrificeArtifactOrCreature) => q == me | _ => false) &&
     !(gSneakWithExtra.apply me .decline).isOk
 
-  -- 5c. `.sacrificePermanent` / `.discardForAdditionalCost` allow `Action.decline` reversal when 0 choices remain:
+  -- 5c. `.payProposalCost` (`.sacrificeArtifactOrCreature` / `.discardCard`) allow `Action.decline` reversal when 0 choices remain:
   let gZeroSac0 : Game :=
     let g := insertObject miniAfterDraw sneakSacCreature22 me (.hand me)
     let spId := (g.player me).hand.back!
@@ -1082,7 +1135,7 @@ def opp22 : PlayerId := ⟨1⟩
     let (g, newSpId) := g.move spId .stack (some me) (verb := some .cast) (actor := some me)
     g.changes #[
       .proposedSpell (some { caster := me, spellId := newSpId, original := orig, cost := ManaCost.empty, needsSacrificeOther := true }),
-      .pending (.sacrificePermanent me newSpId)]
+      .pending (.resolutionChoice me (.payProposalCost newSpId .sacrificeArtifactOrCreature))]
   let gZeroSacRev : Game := mustApply gZeroSac0 me .decline
   let gZeroDisc0 : Game :=
     let g := emptyHand miniAfterDraw me
@@ -1093,7 +1146,7 @@ def opp22 : PlayerId := ⟨1⟩
     let (g, newSpId) := g.move spId .stack (some me) (verb := some .cast) (actor := some me)
     g.changes #[
       .proposedSpell (some { caster := me, spellId := newSpId, original := orig, cost := ManaCost.empty, needsDiscardCard := true }),
-      .pending (.discardForAdditionalCost me)]
+      .pending (.resolutionChoice me (.payProposalCost newSpId .discardCard))]
   let gZeroDiscRev : Game := mustApply gZeroDisc0 me .decline
   let zeroChoiceDeclineRevOk : Bool :=
     sneakReversedOrRejected &&
@@ -1195,7 +1248,7 @@ def opp22 : PlayerId := ⟨1⟩
   let gAmass0 : Game := (addPermanent miniAfterDraw doubler22 me me).amassGoblins me 3
   let amassPromptIds : Array ObjectId :=
     match gAmass0.pending with
-    | .resolutionChoice q (.chooseCards ids 1 (.amassArmy .goblin 3 none)) =>
+    | .resolutionChoice q (.chooseObjects { candidates := ids, action := .amassArmy .goblin 3 none, .. }) =>
       if q == me && ids.size == 2 then ids else #[]
     | _ => #[]
   let chosenArmyId := amassPromptIds[1]!
@@ -1298,7 +1351,14 @@ def opp23 : PlayerId := ⟨1⟩
     g.changes #[
       .pushContinuationFrame { resolvingContext := some (none, me) },
       .pushTask (.work (.restorePending (.scry me 1))),
-      .pending (.mayCastExiledElseDamage me exId 2 none)
+      .pending (.resolutionChoice me (.castDuringResolution {
+        eligible := #[exId]
+        withoutPaying := false
+        acceptSingle := true
+        defaultTryCast := false
+        agentTryCast := true
+        filter := .fromExileNonland
+      }))
     ]
   let exCastId := (gResCast0.objects.filter (fun o => o.name == bear.name && o.zone == .exile))[0]!.id
   let gResCast1 : Game := mustApply gResCast0 me (.cast exCastId)
@@ -1417,13 +1477,13 @@ def opp23 : PlayerId := ⟨1⟩
     !(smiteLogs.any (·.contains "is dealt")) &&
     !(oppDmgLogs.any (·.contains "deals"))
 
-  -- 2c. CR 614.6 arrival gating on Clash of Elements (`.topOrBottomDamage` / `.topOrBottomDamageFollowup`)
+  -- 2c. CR 614.6 arrival gating on Clash of Elements (`logPutOnOwnerLibrary` / `clashOfElements`)
   --     and `Interpreter` `handDiscard` / `.logHandDiscard` when replaced to `.exile`:
   let gTopExiled : Game :=
     let g := addPermanent miniAfterDraw bear opp23 opp23
     let bid := (g.battlefield.filter (·.name == bear.name))[0]!.id
     let (g, _) := g.move bid .exile none (cause := some testCause)
-    g.stepPostStep (.topOrBottomDamageFollowup bid opp23 bear.name true 2 none)
+    g.stepPostStep (.logPutOnOwnerLibrary bid opp23 bear.name true none)
   let clashShockDef23 : CardDef := {
     forest with
     name := "Phase23 Clash Linked Shock"
@@ -1433,8 +1493,8 @@ def opp23 : PlayerId := ⟨1⟩
     let g := addPermanent (insertObject miniAfterDraw clashShockDef23 me .exile) bear opp23 opp23
     let bid := (g.battlefield.filter (·.name == bear.name))[0]!.id
     let exId := (g.objects.filter (fun o => o.name == "Phase23 Clash Linked Shock" && o.zone == .exile))[0]!.id
-    let g := (g.change (.object bid (.pushLinkedExile exId))).change (.pushContinuationFrame {})
-    let g := g.change (.pending (.resolutionChoice opp23 (.topOrBottomDamage bid 2 none)))
+    let g := g.change (.object bid (.pushLinkedExile exId))
+    let g := g.applyEffect me clashOfElements.spellAbility.get!.effect #[.permanent bid]
     mustApply g opp23 .chooseTop
   let gTopPausedDone : Game :=
     match gTopPaused0.pending with
@@ -1463,7 +1523,7 @@ def opp23 : PlayerId := ⟨1⟩
   let preDfhSyncLog := gHdSync0.log.size
   let gDfhSync : Game := gHdSync0.discardFromHand me dfhSyncCard
   let dpcPauseCard := (gHdPause0.player me).hand.back!
-  let gDpcPause0 : Game := gHdPause0.change (.pending (.chooseDiscardCard me #[]))
+  let gDpcPause0 : Game := gHdPause0.beginDiscardCards #[me]
   let preDpcPauseLog := gDpcPause0.log.size
   let gDpcPause1 : Game := mustApply gDpcPause0 me (.discard dpcPauseCard)
   let gDpcPause2 : Game := mustApply gDpcPause1 me (.chooseReplacement idHdExA)
@@ -1486,10 +1546,10 @@ def opp23 : PlayerId := ⟨1⟩
     gSacChNorm0.applyAbilityEffect me sacSelfEff #[] (some sacChNormId)
   let clashAndHandDiscardArrivalOk : Bool :=
     (gTopExiled.player opp23).life == 20 &&
-    !gTopExiled.log.any (·.contains "on top of their library") &&
+    !gTopExiled.log.any (·.contains "on the top of their library") &&
     (gTopPaused0.player opp23).life == 20 &&
     (gTopPausedDone.player opp23).life == 18 &&
-    gTopPausedDone.log.any (·.contains "on top of their library") &&
+    gTopPausedDone.log.any (·.contains s!"puts {bear.name} on the top of their library") &&
     (gHdSync1.followMovedToZone? hdSyncCard (· == .exile)).isSome &&
     !(gHdSync1.log.extract preHdSyncLog gHdSync1.log.size).any (·.contains "discards ") &&
     (match gHdPause1.pending with | .chooseReplacement p cs => p == me && cs.size == 2 | _ => false) &&
@@ -2022,7 +2082,7 @@ def resolveChoice24i1 (g : Game) : Game :=
     insertObject (insertObject miniAfterDraw bear opp24i1 (.graveyard opp24i1)) hero me (.graveyard me)
   let thOppId := (gTH0.objects.filter (fun o => o.name == bear.name && o.zone == .graveyard opp24i1))[0]!.id
   let thMyId := (gTH0.objects.filter (fun o => o.name == hero.name && o.zone == .graveyard me))[0]!.id
-  let gTH1 : Game := gTH0.finishChooseCards me #[thOppId, thMyId] (.toHand false)
+  let gTH1 : Game := gTH0.finishChooseCards me #[thOppId, thMyId] .toHand
   let thLogs := newLogs24i1 gTH0 gTH1
   let ownerHandOk : Bool :=
     (gTH1.followMovedToZone? thOppId (· == .hand opp24i1)).isSome &&
@@ -2044,7 +2104,7 @@ def resolveChoice24i1 (g : Game) : Game :=
       id := stB, affectedPlayer := me, kind := .exileInsteadOfStackLeave none }) (cause := some testCause)
   let thSpId := (gTHP0.objects.filter (fun o => o.name == bear.name && o.zone == .stack))[0]!.id
   let thGyId := (gTHP0.objects.filter (fun o => o.name == hero.name && o.zone == .graveyard me))[0]!.id
-  let gTHP1 : Game := gTHP0.finishChooseCards me #[thSpId, thGyId] (.toHand false)
+  let gTHP1 : Game := gTHP0.finishChooseCards me #[thSpId, thGyId] .toHand
   let gTHP2 : Game := resolveChoice24i1 gTHP1
   let thpLogs := newLogs24i1 gTHP0 gTHP2
   let toHandPauseOk : Bool :=
@@ -2107,15 +2167,19 @@ def resolveChoice24i1 (g : Game) : Game :=
     (gPCNorm1.object! pcSrcId).status.plusOnePlusOne == 2 &&
     (newLogs24i1 gPCNorm0 gPCNorm1).any (·.contains "Counters are put on")
 
-  -- 1e. `.mayMoveAllCounters` accept: the same gating / deferral for "All counters move":
+  -- 1e. Optional `.moveAll` counters accept: the same gating / deferral for moved counter logs:
   let gMv0 : Game :=
     let g := insertObject miniAfterDraw bear me .battlefield (some me)
       (status := { counters := #[(.plusOnePlusOne, 2)] })
     addPermanent g hero me me
   let mvSrcId := (gMv0.battlefield.filter (·.name == bear.name))[0]!.id
   let mvDstId := (gMv0.battlefield.filter (·.name == hero.name))[0]!.id
+  let moveAllEff : Effect := {
+    targets := .creature
+    body := .optional .you none (.permanent (.modifyCounters (.moveAll .this none) (.target 0))) .noop
+  }
   let askMove (g : Game) : Game :=
-    g.changes #[.pushContinuationFrame {}, .pending (.resolutionChoice me (.mayMoveAllCounters mvSrcId mvDstId))]
+    g.applyAbilityEffect me moveAllEff #[.permanent mvDstId] (some mvSrcId)
   let gMvZero0 : Game := askMove (withCounterReps24i1 gMv0 mvDstId .plusOnePlusOne false)
   let gMvZero1 : Game := mustApply gMvZero0 me .accept
   let gMvPause0 : Game := askMove (withCounterReps24i1 gMv0 mvDstId .plusOnePlusOne true)
@@ -2123,15 +2187,16 @@ def resolveChoice24i1 (g : Game) : Game :=
   let gMvPause2 : Game := resolveChoice24i1 gMvPause1
   let gMvNorm0 : Game := askMove gMv0
   let gMvNorm1 : Game := mustApply gMvNorm0 me .accept
+  let mvLogNeedle := s!"{hero.name} gets"
   let moveCountersLogOk : Bool :=
     (gMvZero1.object! mvDstId).status.plusOnePlusOne == 0 &&
-    !(newLogs24i1 gMvZero0 gMvZero1).any (·.contains "All counters move") &&
+    !(newLogs24i1 gMvZero0 gMvZero1).any (·.contains mvLogNeedle) &&
     paused24i1 gMvPause1 &&
-    !(newLogs24i1 gMvPause0 gMvPause1).any (·.contains "All counters move") &&
+    !(newLogs24i1 gMvPause0 gMvPause1).any (·.contains mvLogNeedle) &&
     (gMvPause2.object! mvDstId).status.plusOnePlusOne > 0 &&
-    (newLogs24i1 gMvPause0 gMvPause2).any (·.contains "All counters move") &&
+    (newLogs24i1 gMvPause0 gMvPause2).any (·.contains mvLogNeedle) &&
     (gMvNorm1.object! mvDstId).status.plusOnePlusOne == 2 &&
-    (newLogs24i1 gMvNorm0 gMvNorm1).any (·.contains "All counters move")
+    (newLogs24i1 gMvNorm0 gMvNorm1).any (·.contains mvLogNeedle)
 
   mustHold "1a.ownerHandOk" ownerHandOk &&
   mustHold "1b.toHandPauseOk" toHandPauseOk &&
@@ -2152,18 +2217,46 @@ def resolveChoice24i1 (g : Game) : Game :=
     g.changes #[.pushContinuationFrame {}, .pushTask (.work (.restorePending (.scry me 1)))]
   let bearId := (base.battlefield.filter (·.name == bear.name))[0]!.id
   let spId := (base.objects.filter (fun o => o.name == hero.name && o.zone == .stack))[0]!.id
-  let run (pending : Pending) (movedId : ObjectId) : Game × Game × Bool :=
-    let (g1, _) := (base.change (.pending pending)).redirectPendingAfterLeave opp24i1
+  let run (g0 : Game) (movedId : ObjectId) : Game × Game × Bool :=
+    let (g1, _) := g0.redirectPendingAfterLeave opp24i1
+    let g1 := if g1.pending == .none then g1.drainPendingContinuations else g1
     let g2 := resolveChoice24i1 g1
     (g1, g2,
       paused24i1 g1 && g2.pending == .scry me 1 &&
         (g2.followMovedToZone? movedId (· == .exile)).isSome)
-  let (gC1, gC2, counterOk) := run (.payOrLetCounter opp24i1 2 (some spId)) spId
-  let (gW1, gW2, wardOk) := run (.payWard opp24i1 spId CostSpec.discardCard) spId
-  let (gS1, gS2, chooseSacOk) := run (.chooseSacrificeCreature opp24i1 #[bearId] #[]) bearId
-  let (gE1, gE2, eachOk) := run (.resolutionChoice opp24i1 (.sacrificeCreatureEach me #[] #[bearId])) bearId
-  let (gN1, gN2, nontokenOk) := run (.resolutionChoice opp24i1 (.sacrificeNontokenEach #[] #[bearId])) bearId
-  let (gD1, gD2, damagerOk) := run (.resolutionChoice opp24i1 (.sacrificeDamager #[] #[] me #[(me, bearId)])) bearId
+  let runSac (mode : MultiPlayerCollectMode) (prompt : String) (autoSingle : Bool := false) :
+      Game × Game × Bool :=
+    let g0 := base.changes #[
+      .pushTask (.interp {
+        ctx := { controller := me }
+        queue := #[]
+        stack := #[.collectPlayersChoice mode (some opp24i1) #[] #[(me, #[bearId])]] }),
+      .pending (.resolutionChoice opp24i1 (.chooseObjects {
+        candidates := #[]
+        prompt
+        policy := .range 1 1 false
+        defaultPick := .first 1
+        action := .resumeInterp
+        acceptSacrificeAlias := true
+        liveZone? := some .battlefield
+        autoResolveOnSingle := autoSingle }))]
+    run g0 bearId
+  let (gC1, gC2, counterOk) := run
+    (base.change (.pending (.resolutionChoice opp24i1 (.chooseBool "may pay {2}"
+      (cost? := some (CostSpec.ofGeneric 2)) (defaultAns := .payManaForAgent)
+      (kind := .interp false true (some spId)))))) spId
+  let (gW1, gW2, wardOk) := run (base.change (.pending (.payWard opp24i1 spId CostSpec.discardCard))) spId
+  let (gS1, gS2, chooseSacOk) := runSac (.sacrificeCreatures (.hasType .creature)) "sacrifice a creature"
+  let (gE1, gE2, eachOk) := runSac
+    (.sacrificeCreatures (.hasType .creature) (allowEmptyMsg := false) (createBeastFor? := some me))
+    "sacrifice a creature"
+  let (gN1, gN2, nontokenOk) := runSac
+    (.sacrificeCreatures (.all #[.hasType .creature, .isToken false]))
+    "sacrifice a nontoken creature: choose <id>"
+  let (gD1, gD2, damagerOk) := runSac
+    (.sacrificeCreatures (.all #[.hasType .creature, .dealtDamageThisTurn true (some (.player .you)) true])
+      (temptFor? := some me))
+    "choose a creature that dealt combat damage to sacrifice" true
   mustHold "2.payOrLetCounter" counterOk &&
   mustHold "2.payWard" wardOk &&
   mustHold "2.chooseSacrificeCreature" chooseSacOk &&
@@ -2416,7 +2509,14 @@ def noFlashbackExile24i2 (g : Game) : Bool :=
   let gBb0 : Game := (insertObject miniAfterDraw fbDraw24i2 me (.graveyard me)).addMana me .colorless 1
   let bbGyId := gyId24i2 gBb0 fbDraw24i2.name
   let gBb1 : Game := (gBb0.change (.pushContinuationFrame {})).change
-    (.pending (.resolutionChoice me (.mayCastFromGraveyard #[bbGyId])))
+    (.pending (.resolutionChoice me (.castDuringResolution {
+      eligible := #[bbGyId]
+      withoutPaying := false
+      exileInstantSorceryInstead := true
+      defaultTryCast := false
+      agentTryCast := true
+      filter := .fromGraveyardArtifactInstantOrSorcery
+    })))
   let gBbProp : Game := mustApply gBb1 me (.cast bbGyId)
   let gBbCast : Game := mustApply gBbProp me .pay
   let bbSpId := stackId24i2 gBbCast fbDraw24i2.name
@@ -2541,27 +2641,27 @@ def noFlashbackExile24i2 (g : Game) : Bool :=
   let ccRemId := ccLib.back!
   let ccSacId := ccLib[ccLib.size - 2]!
   let ccDrawId := ccLib[ccLib.size - 3]!
-  let gCcAsk : Game := gCc0.change (.pending (.mayCastFromLooked me #[ccRemId, ccSacId, ccDrawId] 10))
+  let gCcAsk : Game := gCc0.change (.pending (.resolutionChoice me (.castDuringResolution (.looked me #[ccRemId, ccSacId, ccDrawId] 10))))
   let cubeLegalityOk :=
     isErr24i2 (gCcAsk.apply me (.cast ccRemId)) &&
     isErr24i2 (gCcAsk.apply me (.cast ccSacId)) &&
     !isErr24i2 (gCcAsk.apply me (.cast ccDrawId))
 
   -- 3d. A proposal from the looked-at cards that is reversed (declining *Galadriel's
-  --     Dismissal*'s kicker with no creature) restores `Pending.mayCastFromLooked` with the cards
+  --     Dismissal*'s kicker with no creature) restores `castDuringResolution (.looked ..)` with the cards
   --     still on top; declining afterwards bottoms them:
   let gCg0 : Game := insertObject (insertObject miniAfterDraw freeDraw24i2 me (.library me)) dismissal24i2 me (.library me)
   let cgLib := (gCg0.player me).library
   let cgGdId := cgLib.back!
   let cgDrawId := cgLib[cgLib.size - 2]!
   let cgIds := #[cgGdId, cgDrawId]
-  let gCgAsk : Game := gCg0.change (.pending (.mayCastFromLooked me cgIds 10))
+  let gCgAsk : Game := gCg0.change (.pending (.resolutionChoice me (.castDuringResolution (.looked me cgIds 10))))
   let gCgProp : Game := mustApply gCgAsk me (.cast cgGdId)
   let gCgRev : Game := mustApply gCgProp me (.announceKicker false)
   let gCgDec : Game := mustApply gCgRev me .decline
   let cubeCheckpointOk :=
     gCgProp.pending == .chooseKicker me &&
-    gCgRev.pending == .mayCastFromLooked me cgIds 10 &&
+    gCgRev.pending == .resolutionChoice me (.castDuringResolution (.looked me cgIds 10)) &&
     gCgRev.proposedSpell.isNone &&
     gCgRev.stack.isEmpty &&
     gCgRev.postCastCleanup.isNone &&
@@ -3428,17 +3528,23 @@ def startThreePlayer24i3 : Game :=
     | _ => false)
   let disBatch := discardMoves[0]!.batch
 
+  let isDiscardPrompt (g : Game) (who : PlayerId) (rest : Array PlayerId) : Bool :=
+    match g.pending with
+    | .resolutionChoice p (.chooseObjects { action := .discardChain rem _ _ _, .. }) =>
+      p == who && rem == rest
+    | _ => false
+
   let multiDiscardBatchOk :=
     -- `me` gets 2 discards (`2 -> 1`), then `opp` ALSO gets 2 discards (`2 -> 1`), moving each card immediately:
-    gDisStart.pending == .chooseDiscardCard me #[opp24i3] &&
+    isDiscardPrompt gDisStart me #[opp24i3] &&
     gDisStart.pendingDiscardsLeft == 2 &&
-    gDis1.pending == .chooseDiscardCard me #[opp24i3] &&
+    isDiscardPrompt gDis1 me #[opp24i3] &&
     gDis1.pendingDiscardsLeft == 1 &&
     ((gDis1.player me).graveyard.any (fun id => (gDis1.object! id).name == bear.name)) &&
-    gDis2.pending == .chooseDiscardCard opp24i3 #[] &&
+    isDiscardPrompt gDis2 opp24i3 #[] &&
     gDis2.pendingDiscardsLeft == 2 &&
     ((gDis2.player me).graveyard.any (fun id => (gDis2.object! id).name == hero.name)) &&
-    gDis3.pending == .chooseDiscardCard opp24i3 #[] &&
+    isDiscardPrompt gDis3 opp24i3 #[] &&
     gDis3.pendingDiscardsLeft == 1 &&
     ((gDis3.player opp24i3).graveyard.any (fun id => (gDis3.object! id).name == bear.name)) &&
     gDis4.pending == .none &&
@@ -3508,7 +3614,7 @@ def startThreePlayer24i3 : Game :=
     lvDbBid.isSome &&
     (match gLvConceded.pending with | .chooseReplacement q cs => q == p2 && !cs.isEmpty | _ => false) &&
     (match gLvConceded.currentBatch with | none => false | some (bid, _) => gLvConceded.discardBatch.map Prod.fst != some bid) &&
-    gLvResumed.pending == .chooseDiscardCard me #[p2] &&
+    isDiscardPrompt gLvResumed me #[p2] &&
     gLvResumed.pendingDiscardsLeft == 1 &&
     gLvResumed.currentBatch.map Prod.fst == lvDbBid &&
     (gLvResumed.permanentsOf p2).any (·.name == colorPrisonerDef.name) &&
@@ -3523,7 +3629,7 @@ def startThreePlayer24i3 : Game :=
     -- 2 `.playerDiscards` (`me` and `p2`) + 1 `.creatureCardsPutIntoYourGy` (`me`'s 2 creatures) = 3:
     (gLvDone.waitingTriggers.size + gLvDone.stack.size) == 3
 
-  -- 8c. Mid-`beginDiscardCards` departure that ENDS the `.chooseDiscardCard` prompt while pausing
+  -- 8c. Mid-`beginDiscardCards` departure that ENDS the discard prompt while pausing
   --     on `Pending.chooseReplacement` closes `dbBid` once the replacement finishes and stacks
   --     batch triggers onto `stack`:
   let gEndBase :=
@@ -3542,7 +3648,7 @@ def startThreePlayer24i3 : Game :=
   let endRepChoices := match gEndConceded.pending with | .chooseReplacement _ cs => cs | _ => #[]
   let gEndDone := mustApply gEndConceded p2 (.chooseReplacement endRepChoices[0]!)
   let pausedLeaveEndsDiscardBatchOk :=
-    gEnd1.pending == .chooseDiscardCard p1 #[] &&
+    isDiscardPrompt gEnd1 p1 #[] &&
     (match gEndConceded.pending with | .chooseReplacement q cs => q == p2 && !cs.isEmpty | _ => false) &&
     gEndConceded.discardBatch.isNone &&
     gEndDone.pending == .none &&

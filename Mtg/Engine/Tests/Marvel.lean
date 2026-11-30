@@ -58,7 +58,7 @@ def skipToMayHaveVillainConnive (g : Game) : Nat → Game
   | 0 => panic! "skipToMayHaveVillainConnive fuel exhausted"
   | n + 1 =>
     match g.pending with
-    | .mayHaveVillainConnive .. => g
+    | .resolutionChoice _ (.chooseBool _ _ _ _ _ _ { optionalOnceSource? := some _, .. }) => g
     | _ =>
       if g.over then panic! "game over while waiting for Baron Strucker"
       else skipToMayHaveVillainConnive (applyIdle g) n
@@ -72,9 +72,10 @@ def struckerMayConnive : Game :=
 
 #guard
   match struckerMayConnive.pending with
-  | .mayHaveVillainConnive ⟨0⟩ src vid =>
+  | .resolutionChoice ⟨0⟩ (.chooseBool _ _ _ _ _ (some src) { optionalOnceSource? := some _, .. }) =>
     src == (namedPermanent struckerMayConnive "Baron Strucker, HYDRA Overlord").id &&
-      vid == (namedPermanent struckerMayConnive "Red Guardian, Super-Soldier").id
+      struckerMayConnive.topInterp?.any (fun st =>
+        st.ctx.triggerSubjectId == some (namedPermanent struckerMayConnive "Red Guardian, Super-Soldier").id)
   | _ => false
 #guard struckerMayConnive.actor == some ⟨0⟩
 #guard !struckerMayConnive.hasPriority ⟨0⟩
@@ -708,7 +709,7 @@ def titaniaPaidDiscard : Game := mustApply titaniaDiscardChosen ⟨0⟩ .pay
 
 #guard
   match titaniaPaidDiscard.pending with
-  | .discardForAdditionalCost ⟨0⟩ => true
+  | .resolutionChoice ⟨0⟩ (.payProposalCost _ .discardCard) => true
   | _ => false
 #guard titaniaPaidDiscard.proposedSpell.isSome
 #guard !(titaniaPaidDiscard.log.any (fun s => mentions s "casts Titania"))

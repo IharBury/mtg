@@ -115,7 +115,7 @@ creature spell; it returns untapped with no counters. -/
   let g := addPermanent afterDraw grizzlyBears me me
   let g := stackTriggers (enterPermanent g fateshaperAspirant me)
   match pendingFra g with
-  | some (.triggerModes _ 1 _) =>
+  | some (.chooseOption (.mode (.stackTrigger _ 1 ..) ..)) =>
     let g := mustApply g me (.chooseMode 1)
     let g := match g.pending with
       | .chooseTargets _ => mustApply g me (tgt g "Grizzly Bears")
@@ -388,7 +388,7 @@ X is 0. -/
     | _ => g
   let g := resolveTop g
   match pendingFra g with
-  | some (.castCopiesFree ids 6 _) =>
+  | some (.castDuringResolution { eligible := ids, cleanup := .multiFreeCopies 6 _, .. }) =>
     let shockCopy := (ids.find? (fun id => (g.object! id).name == "Shock")).get!
     let g := mustApply g me (.cast shockCopy)
     let g := mustApply g me (.target (.player opp))
@@ -435,7 +435,8 @@ X is 0. -/
   let g := resolveTop (stackTriggers (enterPermanent g winterTormentedLoner me))
   let g := mustApply g me (.choosePermanents #[(mine g "Grizzly Bears").id])
   let g := match g.pending with
-    | .chooseSacrificeCreature q _ _ => mustApply g q (.sacrifice (theirs g "Grizzly Bears").id)
+    | .resolutionChoice q (.chooseObjects { acceptSacrificeAlias := true, .. }) =>
+      mustApply g q (.sacrifice (theirs g "Grizzly Bears").id)
     | _ => g
   !(g.permanentsOf opp).any (·.name == "Grizzly Bears")
 
