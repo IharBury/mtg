@@ -145,7 +145,7 @@ partial def stepPostStep (g : Game) (step : PostStep) : Game :=
                 let effModes := g.evalSpellModes p spell
                 let chosen := g.chosenModesOf spell
                 let validChosen := chosen.filter (fun i =>
-                  effModes[i]?.any (fun m => g.spellModeIsChoosable p m (some spell.id)))
+                  effModes[i]?.any (fun m => g.modeIsChoosable p m (some spell.id)))
                 let g :=
                   if validChosen == chosen then g
                   else if validChosen.isEmpty then
@@ -153,7 +153,7 @@ partial def stepPostStep (g : Game) (step : PostStep) : Game :=
                   else
                     g.record (GameEvent.announced g.turnNumber spell.id (modes := validChosen))
                 let more := (List.range effModes.size).any (fun i =>
-                  !validChosen.contains i && g.spellModeIsChoosable p effModes[i]! (some spell.id))
+                  !validChosen.contains i && g.modeIsChoosable p effModes[i]! (some spell.id))
                 if validChosen.size < g.maxModesFor p face && more then
                   g.change (.pending (.chooseMode p))
                 else if !validChosen.isEmpty then

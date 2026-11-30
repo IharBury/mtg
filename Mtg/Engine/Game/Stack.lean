@@ -19,7 +19,7 @@ inductive Target where
   | permanent (id : ObjectId)
   /-- A card in a graveyard or a spell on the stack (CR 404 / 115.1). -/
   | card (id : ObjectId)
-deriving DecidableEq, Repr, Inhabited, BEq
+deriving DecidableEq, Repr, Hashable, Inhabited, BEq
 
 /-- A spell or ability on the stack (CR 405). Last array element is the top. -/
 structure StackEntry where

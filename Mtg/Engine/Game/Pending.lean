@@ -233,8 +233,8 @@ deriving DecidableEq, Repr, Inhabited, BEq
 /-- A card or token waiting for its controller to choose what it enters
 attacking (CR 508.4 / ruling 181). -/
 inductive EnteringAttackItem where
-  | token (controller : PlayerId) (kind : TokenSpec) (tapped : Bool)
-      (options : Array AttackTarget) (tokenName : Option String := none)
+  | token (controller : PlayerId) (printed : CardDef) (tapped : Bool)
+      (options : Array AttackTarget)
   | card (cardId : ObjectId) (enteringController : PlayerId)
       (effectController : PlayerId) (tapped : Bool) (returnedAsArtifact : Bool)
       (extraEntersWith : CounterBag)
@@ -251,7 +251,7 @@ def controller : EnteringAttackItem → PlayerId
 
 /-- The legal attack targets to choose from (`options.size > 1` requires a player choice). -/
 def options : EnteringAttackItem → Array AttackTarget
-  | .token _ _ _ opts _ => opts
+  | .token _ _ _ opts => opts
   | .card _ _ _ _ _ _ _ _ opts => opts
 
 end EnteringAttackItem

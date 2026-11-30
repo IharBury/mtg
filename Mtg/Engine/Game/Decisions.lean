@@ -81,7 +81,7 @@ def announceKicker (g : Game) (p : PlayerId) (kick : Bool) : Except String Game 
             |>.logMsg s!"{(g.player p).name} must choose a value for X (CR 107.3a / 601.2b)"
         else if isModalSpellFace face then
           if prop.resolutionCast &&
-              !(g.evalSpellModes p spell).any (g.spellModeIsChoosable p · (some prop.spellId)) &&
+              !(g.evalSpellModes p spell).any (g.modeIsChoosable p · (some prop.spellId)) &&
               !isReturnUpToTwoGyModal face && !face.allowsZeroTargets then
             return g.reverseProposedSpell (resumeContinuation := true)
           else
@@ -170,7 +170,7 @@ def payTeamworkCreatures (g : Game) (p : PlayerId) (need : Nat) (ids : Array Obj
     | some (.castPred (.teamworkPaid .this), _, _) => true
     | _ => false
   if teamworkBoth &&
-      effModes.all (fun m => g.spellModeIsChoosable p m (some spell.id)) then
+      effModes.all (fun m => g.modeIsChoosable p m (some spell.id)) then
     let chosen := g.chosenModesOf spell
     for i in [0:effModes.size] do
       if !chosen.contains i then

@@ -2706,9 +2706,9 @@ def noFlashbackExile24i2 (g : Game) : Bool :=
   let gTc2 : Game := addPermanent gTc1 hero opp24i2 opp24i2
   let tcSrc := (gTc1.battlefield.filter (·.name == bear.name))[0]!.id
   let targetCountOk :=
-    !gTc1.spellModeIsChoosable me twoEff &&
-    gTc2.spellModeIsChoosable me twoEff &&
-    gTc1.spellModeIsChoosable me { twoEff with targets := twoEff.targets.asUpTo 2 } &&
+    !gTc1.modeIsChoosable me twoEff &&
+    gTc2.modeIsChoosable me twoEff &&
+    gTc1.modeIsChoosable me { twoEff with targets := twoEff.targets.asUpTo 2 } &&
     gTc1.triggerHasNoLegalTarget me twoTrig tcSrc &&
     !gTc2.triggerHasNoLegalTarget me twoTrig tcSrc
 
@@ -3215,7 +3215,7 @@ def startThreePlayer24i3 : Game :=
   let gPrismDone := mustApply gPrismPaused me (.chooseReplacement idPrismRed)
   let gUnstagedFallback :=
     (afterDrawCombat.createEffect (.replacement specAsDragon) (cause := some cTok)).promptEnteringAttackItems
-      #[.token me .food false #[.player opp24i3]] (cause := some cTok)
+      #[.token me Game.foodToken false #[.player opp24i3]] (cause := some cTok)
   let summaryLogsOk :=
     gSpiritStd.log.any (·.contains "creates two tapped and attacking Spirit tokens") &&
     (match gPrismPaused.pending with | .chooseReplacement q cs => q == me && cs.contains idPrismRed | _ => false) &&

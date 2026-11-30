@@ -2201,8 +2201,8 @@ private def maxSpellTargetGenericReduction (g : Game) (p : PlayerId) (o : GameOb
       if isModalSpellFace face then
         (effectiveSpellModes face).foldl (fun acc e =>
           let m := g.expandEachOpponentEffect p (if tcs.isEmpty then e else TextChange.applyEffect tcs e)
-          if g.spellModeIsChoosable p m (some o.id) then
-            acc ++ g.legalEffectTargets p m (some o.id)
+          if g.modeIsChoosable p m (some o.id) then
+            acc ++ g.legalTargets p m (some o.id)
           else acc) #[]
       else
         g.legalTargetsForFace p face none tcs (some o.id)
@@ -2247,12 +2247,12 @@ private def maxAbilityTargetGenericReduction (g : Game) (p : PlayerId) (o : Game
           else
             ab.allModes.foldl (fun acc m =>
               if g.modeIsChoosable p m (some o.id) then
-                acc ++ g.legalEffectTargets p (g.expandEachOpponentEffect p m) (some o.id)
+                acc ++ g.legalTargets p (g.expandEachOpponentEffect p m) (some o.id)
               else acc) #[]
         | none =>
           ab.allModes.foldl (fun acc m =>
             if g.modeIsChoosable p m (some o.id) then
-              acc ++ g.legalEffectTargets p (g.expandEachOpponentEffect p m) (some o.id)
+              acc ++ g.legalTargets p (g.expandEachOpponentEffect p m) (some o.id)
             else acc) #[]
     legalTgts.foldl (fun best tgt =>
       match tgt with

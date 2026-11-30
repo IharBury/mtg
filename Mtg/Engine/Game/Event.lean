@@ -141,8 +141,10 @@ inductive ReplacementKind where
   | multiplyDamage (source : Option ObjectId) (factor : Nat := 2)
   /-- CR 616.1e / 119: Modifies life gained by `player` (`amount * mult + add`). -/
   | modifyLifeGain (player : PlayerId) (add : Nat := 0) (mult : Nat := 1)
-  /-- CR 616.1e / 111: Creates an extra `extraToken` alongside each Food token created by `player`. -/
+  /-- CR 616.1e / 111: Creates `extraCount` extra `extraToken`s alongside each token
+  matching `triggerPred` created by `player`. -/
   | createExtraTokenWithFood (player : PlayerId) (extraToken : CardDef)
+      (extraCount : Nat := 1) (triggerPred : ObjectPred := .hasSubtype (.literal .food))
   /-- CR 616.1e / 111: Replaces tokens matching `fromPred` created under `player`'s control with `newToken`. -/
   | artifactTokensBecome (player : PlayerId) (newToken : CardDef) (fromPred : ObjectPred := .hasType .artifact)
   /-- CR 616.1e / 111: Multiplies the number of tokens created under `player`'s control by `factor`. -/

@@ -15,11 +15,6 @@ def legalTargets (g : Game) (caster : PlayerId) (effect : Effect)
     (sourceId : Option ObjectId := none) : Array Target :=
   g.legalTargetsForSpec caster effect.effectiveTargetSpec sourceId
 
-/-- Legal targets for a unified `Effect` (stored spell modes and faces). -/
-def legalEffectTargets (g : Game) (caster : PlayerId) (effect : Effect)
-    (sourceId : Option ObjectId := none) : Array Target :=
-  g.legalTargetsForSpec caster effect.effectiveTargetSpec sourceId
-
 /-- What an Aura spell targets (CR 303.4a): reads any `StaticAbility.enchantRestriction`
 slot, defaulting to `"Enchant creature"`. -/
 def auraTargetSpec (aura : CardDef) (tcs : Array TextChange := #[]) : TargetSpec :=
@@ -223,13 +218,13 @@ def legalTargetsForFace (g : Game) (p : PlayerId) (c : CardDef)
     g.expandEachOpponentEffect p (if tcs.isEmpty then e else TextChange.applyEffect tcs e)
   let modes := effectiveSpellModes c
   if isModalSpellFace c && chosenMode.isNone then
-    modes.foldl (fun acc e => acc ++ g.legalEffectTargets p (evalEff e) sourceId) #[]
+    modes.foldl (fun acc e => acc ++ g.legalTargets p (evalEff e) sourceId) #[]
   else
     let effect :=
       if isModalSpellFace c then chosenMode.bind (fun i => modes[i]?)
       else c.spellEffect
     match effect with
-    | some e => g.legalEffectTargets p (evalEff e) sourceId
+    | some e => g.legalTargets p (evalEff e) sourceId
     | none =>
       if c.isAura then
         match sourceId.bind g.findObject? with
@@ -261,13 +256,14 @@ def kickedFaceHasLegalTarget (g : Game) (p : PlayerId) (c : CardDef)
         g.effectHasEnoughTargets p k' sourceId
   | _, _ => false
 
-/-- True when this mode can be announced: it needs no target, or enough legal
-ones exist (CR 700.2a / 601.2c / 115.3). -/
-def spellModeIsChoosable (g : Game) (p : PlayerId) (e : Effect)
-    (sourceId : Option ObjectId := none) : Bool :=
-  let e := g.expandEachOpponentEffect p e
+/-- Whether `e` currently has enough legal targets, or does not require one
+(CR 601.2c / 602.2b / 115.3 / 115.5). -/
+def modeIsChoosable (g : Game) (p : PlayerId) (e : Effect)
+    (sourceId : Option ObjectId := none)
+    (stackSelfId : Option ObjectId := none) : Bool :=
+  let e := g.expandEachOpponentEffect p e stackSelfId
   !e.requiresTarget || e.targets.allowsZero ||
-    g.effectHasEnoughTargets p e sourceId
+    g.effectHasEnoughTargets p e sourceId stackSelfId
 
 /-- Legal mode indices for a modal spell (CR 700.2a). Untargeted modes stay
 choosable even when another mode has no legal target. -/
@@ -279,7 +275,7 @@ def legalModes (g : Game) (p : PlayerId) (o : GameObject) : Array Nat :=
     Id.run do
       let mut acc : Array Nat := #[]
       for i in [0:modes.size] do
-        if g.spellModeIsChoosable p modes[i]! (some o.id) then
+        if g.modeIsChoosable p modes[i]! (some o.id) then
           acc := acc.push i
       return acc
 
@@ -464,13 +460,28 @@ def legalProposedTargets (g : Game) (p : PlayerId) (o : GameObject) : Array Targ
   else if curPos >= spec.totalPositions then legal
   else
     let totalPos := spec.totalPositions
-    let remainingPos : List (Nat × Array Target) :=
-      ((List.range totalPos).drop (curPos + 1)).map fun s =>
-        (s, g.legalTargetsForSlot p (spec.slotAtPos s) selfSource selfStackId)
-    if remainingPos.isEmpty then legal
+    let remPositions : List Nat := (List.range totalPos).drop (curPos + 1)
+    if remPositions.isEmpty then legal
     else
-      legal.filter fun t =>
-        g.slotAssignmentExists p selfSource spec remainingPos (priorChosen.push (curPos, t))
+      -- Cache per-slot candidate arrays so multi-position slots evaluate `legalTargetsForSlot` once.
+      let slotCands : Array (Option (Array Target)) := Id.run do
+        let mut cache : Array (Option (Array Target)) := Array.replicate spec.slots.size none
+        for s in remPositions do
+          let si := spec.slotIndexOfPos s
+          if cache[si]?.join.isNone then
+            cache := cache.set! si (some (g.legalTargetsForSlot p (spec.slotAtPos s) selfSource selfStackId))
+        return cache
+      let remainingPos : List (Nat × Array Target) :=
+        remPositions.map fun s => (s, (slotCands[spec.slotIndexOfPos s]?.join).getD #[])
+      let curCoupled :=
+        constraintGrps.any (fun (_, grp) => grp.contains curPos) ||
+          spec.distinctPosGroups.any (fun grp =>
+            grp.contains curPos && remPositions.any (fun s => !spec.isOptionalPos s && grp.contains s))
+      if !curCoupled then
+        if g.slotAssignmentExists p selfSource spec remainingPos priorChosen then legal else #[]
+      else
+        legal.filter fun t =>
+          g.slotAssignmentExists p selfSource spec remainingPos (priorChosen.push (curPos, t))
 
 /-- Required and maximum announced targets for `obj` (CR 601.2c). Spells
 such as Gaze in Wonder require one target and allow a second; every target
@@ -524,15 +535,6 @@ def announcingSameWordMultiTargets (g : Game) : Bool :=
       let (s, e) := spec.instanceGroupBounds (g.currentTargetSlot o)
       e - s > 1 && !g.announcingDividedDamage
   | none => false
-
-/-- Whether `e` currently has enough legal targets, or does not require one
-(CR 601.2c / 602.2b / 115.3 / 115.5). -/
-def modeIsChoosable (g : Game) (p : PlayerId) (e : Effect)
-    (sourceId : Option ObjectId := none)
-    (stackSelfId : Option ObjectId := none) : Bool :=
-  let e := g.expandEachOpponentEffect p e stackSelfId
-  !e.requiresTarget || e.targets.allowsZero ||
-    g.effectHasEnoughTargets p e sourceId stackSelfId
 
 /-- Whether this activated ability currently has a legal target, or does not
 require one (CR 702.6 / 601.2c / 702.16b). Subtype- and worthy-restricted Equip

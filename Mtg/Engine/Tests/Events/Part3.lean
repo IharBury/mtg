@@ -2804,7 +2804,7 @@ private def mkThreePlayer18 (_seed : UInt64 := 0) : Game := miniThreePlayer
   let (g2hgPutAtk, putId2hg) := g2hgHand1.move h1CardId .battlefield (some ⟨1⟩) (attacking := true) (cause := some testCause)
   let g2hgMarked : Game := g2hgPutAtk.markAttacking putId2hg (cause := some testCause)
   let g2hgPrompted : Game :=
-    g2hgMarked.promptEnteringAttackItems #[.token ⟨0⟩ .spirit false (g2hgMarked.legalEnteringAttackTargets ⟨0⟩)] (cause := some testCause)
+    g2hgMarked.promptEnteringAttackItems #[.token ⟨0⟩ ((Game.tokenPrinted? .spirit).getD Game.bearToken) false (g2hgMarked.legalEnteringAttackTargets ⟨0⟩)] (cause := some testCause)
   let g2hgSacStacked : Game :=
     g2hgPrompted.putTriggeredAbilityOnStack ⟨0⟩ (g2hgPrompted.object! createdTok2hg.id)
       (TriggeredAbility.mkTrigger .thisAttacks Effect.triggerDefenderSacsLeastPower) "attack" (eventCause := some testCause)

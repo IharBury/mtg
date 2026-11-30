@@ -170,12 +170,7 @@ def createAndMarkTokensAttacking (g : Game) (controller : PlayerId)
                 effectiveCopyEnv extraCounters attackTargetOptions), ())).1
         | none =>
           let g := g.consumeReplacementOrder applied
-          let expanded : Array ProposedTokenBatch := batches.foldl (fun acc b =>
-            Id.run do
-              let mut acc := acc
-              for _ in [0:b.count] do
-                acc := acc.push { b with count := 1 }
-              return acc) #[]
+          let expanded := expandTokenBatches batches
           if expanded.isEmpty then
             g.change (.recentTokenIds #[])
           else
@@ -189,8 +184,7 @@ def createAndMarkTokensAttacking (g : Game) (controller : PlayerId)
                   if attackTargetOptions.isEmpty then allLegal
                   else attackTargetOptions.filter allLegal.contains
                 else #[]
-              let itemKind := (tokenSpecOfCardDef? b.printed).getD kind
-              EnteringAttackItem.token b.controller itemKind b.tapped opts (some b.printed.name)
+              EnteringAttackItem.token b.controller b.printed b.tapped opts
             g.promptEnteringAttackItems items (cause := cause)
 
 /-- Resolve a triggered ability through the unified `Instruction` interpreter

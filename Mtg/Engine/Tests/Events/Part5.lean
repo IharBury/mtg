@@ -2237,8 +2237,8 @@ def openProposalActionDepth26i1 (g : Game) : Nat :=
       (.replacement { id := ridB, source := some leyBId, controller := some p0, affectedPlayer := p2,
                       kind := .exileInsteadOfGraveyard (some fragId) false })
       (cause := some testCause)
-    let p1Item : EnteringAttackItem := .token p1 TokenSpec.humanSoldier true #[.player p2]
-    let p0Item : EnteringAttackItem := .token p0 TokenSpec.humanSoldier true #[.player p2]
+    let p1Item : EnteringAttackItem := .token p1 Game.humanSoldierToken true #[.player p2]
+    let p0Item : EnteringAttackItem := .token p0 Game.humanSoldierToken true #[.player p2]
     g.change (.pending (.resolutionChoice p1 (.chooseEnteringAttackTarget #[p1Item] #[(p0Item, some (.player p2))] (some testCause))))
   let gPausedSba := mustApply gPopSetup p1 .concede
   let gAfterSba :=

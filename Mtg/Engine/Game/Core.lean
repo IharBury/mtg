@@ -13,12 +13,270 @@ effects, and who controls, sees, or decides for whom
 
 namespace Mtg.Engine
 
+/-- Maximum `ObjectId`/`EffectId` raw value stored in flat direct-indexed arrays
+before spilling into overflow `HashMap`s (keeps arrays compact even if tests
+use large synthetic IDs such as `noSourceSentinelId`). -/
+private def stateIndexSlotCap : Nat := 16384
+
+/-- Derived $O(1)$ lookup indices over `CoreGameState.objects`, zone memberships,
+continuous-effect creation timestamps, and per-turn event offsets.
+Maintained incrementally by `Game` mutation helpers. `BEq` always returns `true`
+so structural `Game` equality (`Game.replayEvents g.events == g`) compares only
+authoritative rules state. -/
+structure StateIndex where
+  /-- Direct lookup table for `id.raw < stateIndexSlotCap`: `0` = absent, `idx + 1` = index in `objects`. -/
+  objSlots : Array Nat := #[]
+  /-- Overflow map for `id.raw >= stateIndexSlotCap`. -/
+  objOverflow : Std.HashMap ObjectId Nat := {}
+  /-- Expected `objects.size` when object/zone indices were last synced. -/
+  objCount : Nat := 0
+  /-- Object IDs currently in `.battlefield` (preserving `objects` order). -/
+  battlefieldIds : Array ObjectId := #[]
+  /-- Object IDs currently in `.exile` (preserving `objects` order). -/
+  exileIds : Array ObjectId := #[]
+  /-- Object IDs currently in `.command` (preserving `objects` order). -/
+  commandIds : Array ObjectId := #[]
+  /-- Object IDs currently in `.ante` (preserving `objects` order). -/
+  anteIds : Array ObjectId := #[]
+  /-- Object IDs currently in `.outside _` (preserving `objects` order). -/
+  outsideIds : Array ObjectId := #[]
+  /-- Direct lookup table for `eid.raw < stateIndexSlotCap`: `0` = absent, `evIdx + 1` = created event index. -/
+  effectCreatedSlots : Array Nat := #[]
+  /-- Overflow map for `eid.raw >= stateIndexSlotCap`. -/
+  effectCreatedOverflow : Std.HashMap EffectId Nat := {}
+  /-- Half-open `(startIdx, endIdx)` slices in `Game.events` indexed by `turn`. -/
+  turnRanges : Array (Nat × Nat) := #[]
+  /-- True while every recorded event had `e.turn >= maxRecordedTurn`. -/
+  turnsMonotonic : Bool := true
+  /-- Highest `e.turn` observed in `Game.events` while monotonic. -/
+  maxRecordedTurn : Nat := 0
+  /-- Expected `events.size` when event indices were last synced. -/
+  indexedEventsSize : Nat := 0
+deriving Inhabited
+
+instance : BEq StateIndex where
+  beq _ _ := true
+
+namespace StateIndex
+
+private def setSlot (slots : Array Nat) (raw val : Nat) : Array Nat :=
+  if raw < slots.size then
+    slots.set! raw val
+  else if val == 0 then
+    slots
+  else
+    let grown := slots ++ Array.replicate (raw + 1 - slots.size) 0
+    grown.set! raw val
+
+@[inline] def findObjIdx? (ix : StateIndex) (id : ObjectId) : Option Nat :=
+  let raw := id.raw
+  if raw < stateIndexSlotCap then
+    if h : raw < ix.objSlots.size then
+      let v := ix.objSlots[raw]
+      if v == 0 then none else some (v - 1)
+    else none
+  else
+    ix.objOverflow.get? id
+
+@[inline] def effectCreatedIdx? (ix : StateIndex) (eid : EffectId) : Option Nat :=
+  let raw := eid.raw
+  if raw < stateIndexSlotCap then
+    if h : raw < ix.effectCreatedSlots.size then
+      let v := ix.effectCreatedSlots[raw]
+      if v == 0 then none else some (v - 1)
+    else none
+  else
+    ix.effectCreatedOverflow.get? eid
+
+private def setObjIdx (ix : StateIndex) (id : ObjectId) (idx? : Option Nat) : StateIndex :=
+  let raw := id.raw
+  if raw < stateIndexSlotCap then
+    let v := match idx? with | some i => i + 1 | none => 0
+    { ix with objSlots := setSlot ix.objSlots raw v }
+  else
+    match idx? with
+    | some i => { ix with objOverflow := ix.objOverflow.insert id i }
+    | none => { ix with objOverflow := ix.objOverflow.erase id }
+
+private def addZoneId (ix : StateIndex) (id : ObjectId) : Zone → StateIndex
+  | .battlefield => { ix with battlefieldIds := ix.battlefieldIds.push id }
+  | .exile => { ix with exileIds := ix.exileIds.push id }
+  | .command => { ix with commandIds := ix.commandIds.push id }
+  | .ante => { ix with anteIds := ix.anteIds.push id }
+  | .outside _ => { ix with outsideIds := ix.outsideIds.push id }
+  | .library _ | .hand _ | .graveyard _ | .stack => ix
+
+private def eraseZoneId (arr : Array ObjectId) (id : ObjectId) : Array ObjectId :=
+  match arr.findIdx? (· == id) with
+  | some i => arr.eraseIdx! i
+  | none => arr
+
+private def removeZoneId (ix : StateIndex) (id : ObjectId) : Zone → StateIndex
+  | .battlefield => { ix with battlefieldIds := eraseZoneId ix.battlefieldIds id }
+  | .exile => { ix with exileIds := eraseZoneId ix.exileIds id }
+  | .command => { ix with commandIds := eraseZoneId ix.commandIds id }
+  | .ante => { ix with anteIds := eraseZoneId ix.anteIds id }
+  | .outside _ => { ix with outsideIds := eraseZoneId ix.outsideIds id }
+  | .library _ | .hand _ | .graveyard _ | .stack => ix
+
+/-- Update `ix` after pushing a new object `o` at `idx = prevObjsSize`. -/
+def recordInsert (ix : StateIndex) (o : GameObject) (idx : Nat) : StateIndex :=
+  let ix := ix.setObjIdx o.id (some idx)
+  let ix := ix.addZoneId o.id o.zone
+  { ix with objCount := idx + 1 }
+
+/-- Update `ix` after replacing `oldObj` at `idx` with `newObj` (preserving `objects.size`). -/
+def recordReplace (ix : StateIndex) (oldObj newObj : GameObject) (idx : Nat) : StateIndex :=
+  let ix :=
+    if oldObj.id == newObj.id then ix
+    else (ix.setObjIdx oldObj.id none).setObjIdx newObj.id (some idx)
+  if oldObj.id == newObj.id && oldObj.zone == newObj.zone then ix
+  else (ix.removeZoneId oldObj.id oldObj.zone).addZoneId newObj.id newObj.zone
+
+/-- Update `ix` after erasing `oldObj` at `k` from `objects`, given the post-erase `objs'`. -/
+def recordRemove (ix : StateIndex) (oldObj : GameObject) (k : Nat) (objs' : Array GameObject) :
+    StateIndex := Id.run do
+  let mut cur := (ix.setObjIdx oldObj.id none).removeZoneId oldObj.id oldObj.zone
+  for j in [k:objs'.size] do
+    cur := cur.setObjIdx objs'[j]!.id (some j)
+  return { cur with objCount := objs'.size }
+
+/-- Rebuild only the object and zone lookup tables from `objs`, preserving event caches. -/
+def rebuildObjects (ix : StateIndex) (objs : Array GameObject) : StateIndex := Id.run do
+  let mut maxRaw := 0
+  for o in objs do
+    if o.id.raw < stateIndexSlotCap && o.id.raw + 1 > maxRaw then
+      maxRaw := o.id.raw + 1
+  let mut slots := Array.replicate maxRaw 0
+  let mut overflow : Std.HashMap ObjectId Nat := {}
+  let mut bf : Array ObjectId := #[]
+  let mut ex : Array ObjectId := #[]
+  let mut cmd : Array ObjectId := #[]
+  let mut ant : Array ObjectId := #[]
+  let mut out : Array ObjectId := #[]
+  for i in [0:objs.size] do
+    let o := objs[i]!
+    if o.id.raw < stateIndexSlotCap then
+      slots := slots.set! o.id.raw (i + 1)
+    else
+      overflow := overflow.insert o.id i
+    match o.zone with
+    | .battlefield => bf := bf.push o.id
+    | .exile => ex := ex.push o.id
+    | .command => cmd := cmd.push o.id
+    | .ante => ant := ant.push o.id
+    | .outside _ => out := out.push o.id
+    | _ => pure ()
+  return { ix with
+    objSlots := slots
+    objOverflow := overflow
+    objCount := objs.size
+    battlefieldIds := bf
+    exileIds := ex
+    commandIds := cmd
+    anteIds := ant
+    outsideIds := out }
+
+/-- Record one newly appended `GameEvent` at index `evIdx`. -/
+def recordEvent (ix : StateIndex) (e : GameEvent) (evIdx : Nat) : StateIndex :=
+  let ix :=
+    match e.change with
+    | .rules (.continuousEffect (.created eid _)) =>
+      let raw := eid.raw
+      if raw < stateIndexSlotCap then
+        { ix with effectCreatedSlots := setSlot ix.effectCreatedSlots raw (evIdx + 1) }
+      else
+        { ix with effectCreatedOverflow := ix.effectCreatedOverflow.insert eid evIdx }
+    | _ => ix
+  let t := e.turn
+  if evIdx == 0 then
+    let tr := (Array.replicate (t + 1) (0, 0)).set! t (0, 1)
+    { ix with
+      turnRanges := tr
+      turnsMonotonic := true
+      maxRecordedTurn := t
+      indexedEventsSize := 1 }
+  else if ix.turnsMonotonic && t >= ix.maxRecordedTurn then
+    if t == ix.maxRecordedTurn then
+      let tr :=
+        if h : t < ix.turnRanges.size then
+          let (lo, _) := ix.turnRanges[t]
+          ix.turnRanges.set! t (lo, evIdx + 1)
+        else
+          (ix.turnRanges ++ Array.replicate (t + 1 - ix.turnRanges.size) (evIdx, evIdx)).set! t (evIdx, evIdx + 1)
+      { ix with turnRanges := tr, indexedEventsSize := evIdx + 1 }
+    else
+      let tr :=
+        if t < ix.turnRanges.size then
+          ix.turnRanges.set! t (evIdx, evIdx + 1)
+        else
+          (ix.turnRanges ++ Array.replicate (t + 1 - ix.turnRanges.size) (evIdx, evIdx)).set! t (evIdx, evIdx + 1)
+      { ix with
+        turnRanges := tr
+        maxRecordedTurn := t
+        indexedEventsSize := evIdx + 1 }
+  else
+    { ix with
+      turnsMonotonic := false
+      indexedEventsSize := evIdx + 1 }
+
+/-- Reset event-derived caches (used when `events` is cleared, e.g. `quiet`). -/
+def clearEventCaches (ix : StateIndex) : StateIndex :=
+  { ix with
+    effectCreatedSlots := #[]
+    effectCreatedOverflow := {}
+    turnRanges := #[]
+    turnsMonotonic := true
+    maxRecordedTurn := 0
+    indexedEventsSize := 0 }
+
+/-- Adjust event-derived caches in $O(1)$ amortized time when `events` is truncated
+to `newSize ≤ ix.indexedEventsSize`. Stale `effectCreated*` entries with `idx ≥ newSize`
+are harmless because readers check `idx < g.events.size`. -/
+def truncateEvents (ix : StateIndex) (newSize : Nat) : StateIndex :=
+  if newSize == ix.indexedEventsSize then ix
+  else if newSize == 0 then ix.clearEventCaches
+  else if !ix.turnsMonotonic || newSize > ix.indexedEventsSize then
+    { ix with indexedEventsSize := 0 }
+  else Id.run do
+    let mut tr := ix.turnRanges
+    let mut i := tr.size
+    let mut newMax := 0
+    while i > 0 do
+      i := i - 1
+      let (lo, hi) := tr[i]!
+      if hi > newSize then
+        if lo >= newSize then
+          tr := tr.set! i (0, 0)
+        else
+          tr := tr.set! i (lo, newSize)
+          newMax := i
+          break
+      else if hi > lo then
+        newMax := i
+        break
+    return { ix with
+      turnRanges := tr
+      maxRecordedTurn := newMax
+      indexedEventsSize := newSize }
+
+/-- Rebuild event-derived caches from `evs`, preserving object/zone indices. -/
+def rebuildEvents (ix : StateIndex) (evs : Array GameEvent) : StateIndex := Id.run do
+  let mut cur := ix.clearEventCaches
+  for i in [0:evs.size] do
+    cur := cur.recordEvent evs[i]! i
+  return cur
+
+end StateIndex
+
 /-- Core game state shared between `Game` and `ProposalCheckpoint` so
 CR 734.1 checkpoints capture and restore authoritative state without field
 duplication or manual marshaling. -/
 structure CoreGameState where
   players : Array Player := #[]
   objects : Array GameObject := #[]
+  /-- Derived $O(1)$ object, zone, effect-timestamp, and per-turn event indices. -/
+  stateIndex : StateIndex := {}
   stack : Array StackEntry := #[]
   activePlayer : PlayerId := ⟨0⟩
   priority : PlayerId := ⟨0⟩
@@ -256,8 +514,17 @@ def topInterp? (g : Game) : Option InterpState :=
 /-- Project `snap` onto `g` to form a pre-batch `GameSnapshot`. -/
 @[inline] def withOpenBatchSnapshot (g : Game) (snap : OpenBatchSnapshot := g.openBatch)
     (eventsEnd? : Option Nat := none) : Game :=
+  let evs :=
+    match eventsEnd? with
+    | some n => g.events.extract 0 (min n g.events.size)
+    | none => g.events
+  let ix0 := g.stateIndex.rebuildObjects snap.objects
+  let ix :=
+    if evs.size == g.events.size then ix0
+    else ix0.truncateEvents evs.size
   { g with
     objects := snap.objects
+    stateIndex := ix
     players := snap.players
     activeEffects := snap.effects
     pending := snap.pending
@@ -265,9 +532,7 @@ def topInterp? (g : Game) : Option InterpState :=
     openBatchSuppressInteractive := false
     taskInsertBase := none
     taskStopDepths := #[]
-    events := match eventsEnd? with
-      | some n => g.events.extract 0 (min n g.events.size)
-      | none => g.events }
+    events := evs }
 
 /-- Top continuation frame, or `{}` when no frame has been pushed yet. -/
 @[inline] def topFrame (g : Game) : ContinuationFrame :=
@@ -395,8 +660,138 @@ def modifyPlayer (g : Game) (p : PlayerId) (f : Player → Player) : Game :=
     { g with players := g.players.set! p.idx (f pl) }
   else g
 
-def findObject? (g : Game) (id : ObjectId) : Option GameObject :=
-  g.objects.find? (fun o => o.id == id)
+/-- Index of object `id` in `g.objects` in $O(1)$ via `g.stateIndex` (falling back
+to a linear scan only if `g.objects` was replaced externally without updating `stateIndex`). -/
+@[inline] def findObjectIdx? (g : Game) (id : ObjectId) : Option Nat :=
+  let ix := g.stateIndex
+  if ix.objCount == g.objects.size then
+    match ix.findObjIdx? id with
+    | some idx =>
+      if h : idx < g.objects.size then
+        if g.objects[idx].id == id then some idx
+        else g.objects.findIdx? (·.id == id)
+      else g.objects.findIdx? (·.id == id)
+    | none => none
+  else
+    g.objects.findIdx? (·.id == id)
+
+/-- Look up object `id` in $O(1)$ via `g.stateIndex`. -/
+@[inline] def findObject? (g : Game) (id : ObjectId) : Option GameObject :=
+  match g.findObjectIdx? id with
+  | some idx => g.objects[idx]?
+  | none => none
+
+/-- Update the object at array slot `i` when its `id` and `zone` are unchanged ($O(1)$,
+leaving `g.stateIndex` untouched). -/
+@[inline] def setObjectAt (g : Game) (i : Nat) (o : GameObject) : Game :=
+  { g with objects := g.objects.set! i o }
+
+/-- Replace `g.objects` with `objs` and rebuild the object/zone portion of `g.stateIndex`. -/
+def withObjects (g : Game) (objs : Array GameObject) : Game :=
+  { g with
+    objects := objs
+    stateIndex := g.stateIndex.rebuildObjects objs }
+
+/-- Insert `o` (or replace an existing object with the same `id`), keeping `g.stateIndex` synced. -/
+def putObject (g : Game) (o : GameObject) : Game :=
+  let g :=
+    if g.stateIndex.objCount == g.objects.size then g
+    else { g with stateIndex := g.stateIndex.rebuildObjects g.objects }
+  match g.findObjectIdx? o.id with
+  | some i =>
+    let oldObj := g.objects[i]!
+    { g with
+      objects := g.objects.set! i o
+      stateIndex := g.stateIndex.recordReplace oldObj o i }
+  | none =>
+    let idx := g.objects.size
+    { g with
+      objects := g.objects.push o
+      stateIndex := g.stateIndex.recordInsert o idx }
+
+/-- Remove object `id` from `g.objects` if present, preserving order and syncing `g.stateIndex`. -/
+def removeObjectById (g : Game) (id : ObjectId) : Game :=
+  let g :=
+    if g.stateIndex.objCount == g.objects.size then g
+    else { g with stateIndex := g.stateIndex.rebuildObjects g.objects }
+  match g.findObjectIdx? id with
+  | some k =>
+    let oldObj := g.objects[k]!
+    let objs' := g.objects.eraseIdx! k
+    { g with
+      objects := objs'
+      stateIndex := g.stateIndex.recordRemove oldObj k objs' }
+  | none => g
+
+/-- Remove `oldId` (if present) and append `fresh` at the end of `g.objects` (matching
+`(g.objects.filter (·.id != oldId)).push fresh` element-for-element while syncing `g.stateIndex`). -/
+def replaceObjectMoved (g : Game) (oldId : ObjectId) (fresh : GameObject) : Game :=
+  (g.removeObjectById oldId).putObject fresh
+
+/-- Replace existing object `oldId` in place with `fresh`, syncing `g.stateIndex` in place
+without scanning or copying `g.objects` (used for transient projections such as `afterSnap`). -/
+def swapObjectById (g : Game) (oldId : ObjectId) (fresh : GameObject) : Game :=
+  let g :=
+    if g.stateIndex.objCount == g.objects.size then g
+    else { g with stateIndex := g.stateIndex.rebuildObjects g.objects }
+  match g.findObjectIdx? oldId with
+  | some i =>
+    let oldObj := g.objects[i]!
+    { g with
+      objects := g.objects.set! i fresh
+      stateIndex := g.stateIndex.recordReplace oldObj fresh i }
+  | none => g.putObject fresh
+
+/-- Append `e` to `g.events` while keeping `g.stateIndex` effect-timestamp and
+per-turn event caches synchronized in $O(1)$. -/
+@[inline] def pushEvent (g : Game) (e : GameEvent) : Game :=
+  let idx := g.events.size
+  let evs := g.events.push e
+  let ix :=
+    if g.stateIndex.indexedEventsSize == idx then
+      g.stateIndex.recordEvent e idx
+    else
+      g.stateIndex.rebuildEvents evs
+  { g with events := evs, stateIndex := ix }
+
+/-- Half-open `[lo, hi)` event-index slice covering all events on `targetTurn` in $O(1)$
+when turns are monotonic, falling back to `(0, g.events.size)` otherwise. -/
+@[inline] def turnEventRange (g : Game) (targetTurn : Nat) : Nat × Nat :=
+  let ix := g.stateIndex
+  if ix.indexedEventsSize == g.events.size && ix.turnsMonotonic then
+    if h : targetTurn < ix.turnRanges.size then ix.turnRanges[targetTurn]
+    else (0, 0)
+  else
+    (0, g.events.size)
+
+/-- Objects currently in a non-player-owned zone (`battlefield`, `exile`, `command`,
+`ante`, `outside`), iterated via `g.stateIndex` instead of scanning all `g.objects`.
+For `.battlefield`, includes phased-out permanents (callers check `isOnBattlefield`
+or `!o.status.phasedOut`). -/
+def zoneObjects (g : Game) (zk : ZoneKind) : Array GameObject :=
+  let ix := g.stateIndex
+  if ix.objCount == g.objects.size then
+    let ids? : Option (Array ObjectId) :=
+      match zk with
+      | .battlefield => some ix.battlefieldIds
+      | .exile => some ix.exileIds
+      | .command => some ix.commandIds
+      | .ante => some ix.anteIds
+      | .outside => some ix.outsideIds
+      | _ => none
+    match ids? with
+    | some ids =>
+      ids.filterMap fun id =>
+        match g.findObject? id with
+        | some o => if o.zone.kind == zk then some o else none
+        | none => none
+    | none =>
+      match zk with
+      | .stack => g.stack.filterMap fun se =>
+        (g.findObject? se.objectId).filter (·.zone == .stack)
+      | _ => g.objects.filter (·.zone.kind == zk)
+  else
+    g.objects.filter (·.zone.kind == zk)
 
 /-- Non-control-dependent core of `durationActive` (CR 611.2). -/
 private def durationActiveCore (g : Game) (d : EffectDuration) : Bool :=
@@ -483,40 +878,40 @@ def teamPoison (g : Game) (p : PlayerId) : Nat :=
     if h : q.idx < g.players.size then acc + g.players[q.idx].poison else acc) 0
 
 /-- Apply one `PermanentEvent` in isolation (CR 110.5, 122, 701.3, 701.26). -/
-def applyPermanentEvent (g : Game) (e : PermanentEvent) : Game :=
+def applyPermanentEvent (g : Game) (e : PermanentEvent) (evIdx? : Option Nat := none) : Game :=
   let findEventIdx? (object : EventObject) : Option Nat :=
-    object.id.bind (fun id => g.objects.findIdx? (·.id == id))
+    object.id.bind g.findObjectIdx?
   match e with
   | .tapped object _ =>
     match findEventIdx? object with
     | some i =>
       let o := g.objects[i]!
       let s := { o.status with tapped := true }
-      { g with objects := g.objects.set! i { o with status := s } }
+      g.setObjectAt i { o with status := s }
     | none => g
   | .untapped object =>
     match findEventIdx? object with
     | some i =>
       let o := g.objects[i]!
       let s := { o.status with tapped := false }
-      { g with objects := g.objects.set! i { o with status := s } }
+      g.setObjectAt i { o with status := s }
     | none => g
   | .phasedOut object indirectly =>
     match findEventIdx? object with
     | some i =>
       let o := g.objects[i]!
       let pw := if indirectly then o.attachedTo else none
-      { g with objects := g.objects.set! i { o with status := { o.status with phasedOut := true, phasedWith := pw } } }
+      g.setObjectAt i { o with status := { o.status with phasedOut := true, phasedWith := pw } }
     | none => g
   | .phasedIn object _ =>
     match findEventIdx? object with
     | some i =>
       let o := g.objects[i]!
-      { g with objects := g.objects.set! i { o with status := { o.status with
+      g.setObjectAt i { o with status := { o.status with
           phasedOut := false
           phasedWith := none
           phasedOutController := none
-          phasedOutEventIdx := none } } }
+          phasedOutEventIdx := none } }
     | none => g
   | .transformed object nowBackFace =>
     match findEventIdx? object with
@@ -532,19 +927,19 @@ def applyPermanentEvent (g : Game) (e : PermanentEvent) : Game :=
               otherFace := some { o.printed with isToken := keepToken, otherFace := none } }
           | none => o.printed
         else o.printed
-      { g with objects := g.objects.set! i { o with printed, status := { o.status with transformed := nowBackFace } } }
+      g.setObjectAt i { o with printed, status := { o.status with transformed := nowBackFace } }
     | none => g
   | .turnedFaceUp object =>
     match findEventIdx? object with
     | some i =>
       let o := g.objects[i]!
-      { g with objects := g.objects.set! i { o with status := { o.status with faceDown := false, manifested := false } } }
+      g.setObjectAt i { o with status := { o.status with faceDown := false, manifested := false } }
     | none => g
   | .turnedFaceDown object =>
     match findEventIdx? object with
     | some i =>
       let o := g.objects[i]!
-      { g with objects := g.objects.set! i { o with status := { o.status with faceDown := true } } }
+      g.setObjectAt i { o with status := { o.status with faceDown := true } }
     | none => g
   | .counters (.player p) .poison (.removed n) _ =>
     if h : p.idx < g.players.size then
@@ -579,20 +974,33 @@ def applyPermanentEvent (g : Game) (e : PermanentEvent) : Game :=
     match findEventIdx? object with
     | some i =>
       let o := g.objects[i]!
-      { g with objects := g.objects.set! i { o with status := o.status.applyCounterDelta kind delta } }
+      let st' := o.status.applyCounterDelta kind delta
+      let o' := { o with status := st' }
+      let o'' :=
+        match delta, evIdx? with
+        | .put n, some idx =>
+          if n > 0 then o'.setCounterEventIdx kind idx else o'
+        | .removed _, _ =>
+          if st'.counterCount kind == 0 then o'.eraseCounterEventIdx kind else o'
+        | _, _ => o'
+      g.setObjectAt i o''
     | none => g
   | .attached attachment host _ =>
     match findEventIdx? attachment with
     | some i =>
       let o := g.objects[i]!
       let ts := g.timestamp + 1
-      { g with timestamp := ts, objects := g.objects.set! i { o with attachedTo := some host, timestamp := ts } }
+      { g.setObjectAt i { o with
+          attachedTo := some host
+          timestamp := ts
+          attachedEventIdx := evIdx?.map (host, ·) } with
+        timestamp := ts }
     | none => g
   | .unattached attachment _ =>
     match findEventIdx? attachment with
     | some i =>
       let o := g.objects[i]!
-      { g with objects := g.objects.set! i { o with attachedTo := none } }
+      g.setObjectAt i { o with attachedTo := none, attachedEventIdx := none }
     | none => g
   | .designation object d gained =>
     match findEventIdx? object with
@@ -642,7 +1050,7 @@ def applyPermanentEvent (g : Game) (e : PermanentEvent) : Game :=
           (g, { o with status := { o.status with goadedBy, goadedUntilNextTurnOf } })
         | .prepared => (g, { o with status := { o.status with prepared := gained } })
         | .harnessed => (g, { o with status := { o.status with harnessed := gained } })
-      { g with objects := g.objects.set! i o' }
+      g.setObjectAt i o'
     | none =>
       match d, gained, object.id with
       | .ringBearer, false, some oid =>
@@ -656,14 +1064,14 @@ def applyPermanentEvent (g : Game) (e : PermanentEvent) : Game :=
       let ex :=
         if o.status.exertedUntilNextUntapOf.contains actor then o.status.exertedUntilNextUntapOf
         else o.status.exertedUntilNextUntapOf.push actor
-      { g with objects := g.objects.set! i { o with status := { o.status with exertedUntilNextUntapOf := ex } } }
+      g.setObjectAt i { o with status := { o.status with exertedUntilNextUntapOf := ex } }
     | none => g
   | .exertCleared object player =>
     match findEventIdx? object with
     | some i =>
       let o := g.objects[i]!
       let ex := o.status.exertedUntilNextUntapOf.filter (· != player)
-      { g with objects := g.objects.set! i { o with status := { o.status with exertedUntilNextUntapOf := ex } } }
+      g.setObjectAt i { o with status := { o.status with exertedUntilNextUntapOf := ex } }
     | none => g
 
 /-- Apply one `DamageEvent` in isolation (CR 120.3 / 120.4b). -/
@@ -671,24 +1079,18 @@ def applyDamageEvent (g : Game) (e : DamageEvent) : Game :=
   match e with
   | .dealt _ | .prevented _ _ _ => g
   | .marked objectId amount =>
-    match g.objects.findIdx? (·.id == objectId) with
+    match g.findObjectIdx? objectId with
     | some i =>
       let o := g.objects[i]!
       let s := { o.status with damage := o.status.damage + (amount : Int) }
-      { g with objects := g.objects.set! i { o with status := s } }
+      g.setObjectAt i { o with status := s }
     | none => g
   | .markedCleared objectIds =>
     objectIds.foldl (fun acc id =>
-      match acc.objects.findIdx? (·.id == id) with
+      match acc.findObjectIdx? id with
       | some i =>
         let o := acc.objects[i]!
-        { acc with
-          objects :=
-            acc.objects.set! i
-              { o with
-                status :=
-                  { o.status with
-                    damage := 0 } } }
+        acc.setObjectAt i { o with status := { o.status with damage := 0 } }
       | none => acc) g
 
 /-- Apply one `LifeEvent` in isolation (CR 119.2 / 119.3 / 810.9). -/
@@ -761,7 +1163,7 @@ private def adjustTokenCardDef (isTok : Bool) (p : CardDef) : CardDef :=
   else p
 
 /-- Apply one `ZoneEvent` in isolation (CR 400.6, 400.7, 111.10, 704.5d–e). -/
-def applyZoneEvent (g : Game) (e : ZoneEvent) : Game :=
+def applyZoneEvent (g : Game) (e : ZoneEvent) (evIdx? : Option Nat := none) : Game :=
   match e with
   | .moved before after fromZone toZone _ _ entersWith libPos =>
     let newId : ObjectId := after.id.getD ⟨g.nextObjectId⟩
@@ -773,7 +1175,7 @@ def applyZoneEvent (g : Game) (e : ZoneEvent) : Game :=
       else
         after.counters.merge entersWith
     let existing? : Option GameObject :=
-      before.id.bind (fun bid => g.objects.find? (fun o => o.id == bid && o.zone == fromZone))
+      before.id.bind (fun bid => (g.findObject? bid).filter (·.zone == fromZone))
     let materialize (printed : CardDef) (existing? : Option GameObject) : GameObject :=
       let faceDown := (toZone == .battlefield || toZone == .stack || toZone == .exile) && after.faceDown
       let prepared :=
@@ -809,6 +1211,7 @@ def applyZoneEvent (g : Game) (e : ZoneEvent) : Game :=
       let chosenX : Option Nat :=
         if toZone == .stack then after.chosenX.orElse (fun _ => existing?.bind (·.chosenX))
         else none
+      let attachedTo := if toZone == .battlefield then after.attachedTo else none
       { id := newId
         printed := printed
         owner := after.owner
@@ -822,7 +1225,16 @@ def applyZoneEvent (g : Game) (e : ZoneEvent) : Game :=
         zone := toZone
         status := status
         timestamp := ts
-        attachedTo := if toZone == .battlefield then after.attachedTo else none
+        entryEventIdx := evIdx?
+        attachedEventIdx :=
+          if toZone == .battlefield then
+            evIdx?.bind (fun idx => attachedTo.map (·, idx))
+          else none
+        counterEventIdx :=
+          match evIdx? with
+          | some idx => GameObject.initCounterEventIdx status.counters idx
+          | none => #[]
+        attachedTo := attachedTo
         adventurerCard := if toZone == .stack then after.adventurerCard else none
         chosenX := chosenX
         isCopy := after.isCopy
@@ -856,10 +1268,9 @@ def applyZoneEvent (g : Game) (e : ZoneEvent) : Game :=
           else existing.printed
       let printed : CardDef := adjustTokenCardDef after.token printed0
       let fresh := materialize printed (some existing)
-      let objs := (g.objects.filter (fun (o : GameObject) => o.id != existing.id)).push fresh
+      let g := g.replaceObjectMoved existing.id fresh
       let g :=
         { g with
-          objects := objs
           nextObjectId := max g.nextObjectId (newId.raw + 1)
           timestamp := max g.timestamp ts }
       g.insertIntoZoneList newId toZone libPos
@@ -877,13 +1288,9 @@ def applyZoneEvent (g : Game) (e : ZoneEvent) : Game :=
             else before.toCardDef
         let printed := adjustTokenCardDef after.token printed0
         let fresh := materialize printed none
-        let objs :=
-          match g.objects.findIdx? (fun o => o.id == newId) with
-          | some i => g.objects.set! i fresh
-          | none => g.objects.push fresh
+        let g := g.putObject fresh
         let g :=
           { g with
-            objects := objs
             nextObjectId := max g.nextObjectId (newId.raw + 1)
             timestamp := max g.timestamp ts }
         g.insertIntoZoneList newId toZone libPos
@@ -923,6 +1330,7 @@ def applyZoneEvent (g : Game) (e : ZoneEvent) : Game :=
       if object.zone == Zone.battlefield || object.zone == Zone.stack then
         object.controller.orElse (fun _ => some controller)
       else object.controller
+    let attachedTo := if object.zone == Zone.battlefield then object.attachedTo else none
     let fresh : GameObject :=
       { id := newId
         printed := printed
@@ -935,18 +1343,23 @@ def applyZoneEvent (g : Game) (e : ZoneEvent) : Game :=
         zone := object.zone
         status := status
         timestamp := ts
-        attachedTo := if object.zone == Zone.battlefield then object.attachedTo else none
+        entryEventIdx := evIdx?
+        attachedEventIdx :=
+          if object.zone == Zone.battlefield then
+            evIdx?.bind (fun idx => attachedTo.map (·, idx))
+          else none
+        counterEventIdx :=
+          match evIdx? with
+          | some idx => GameObject.initCounterEventIdx status.counters idx
+          | none => #[]
+        attachedTo := attachedTo
         adventurerCard := object.adventurerCard
         isCopy := object.isCopy
         isCommander := object.isCommander
         chosenX := if object.zone == Zone.stack then object.chosenX else none }
-    let objs :=
-      match g.objects.findIdx? (fun o => o.id == newId) with
-      | some i => g.objects.set! i fresh
-      | none => g.objects.push fresh
+    let g := g.putObject fresh
     let g :=
       { g with
-        objects := objs
         nextObjectId := max g.nextObjectId (newId.raw + 1)
         timestamp := max g.timestamp ts }
     g.insertIntoZoneList newId fresh.zone
@@ -955,11 +1368,11 @@ def applyZoneEvent (g : Game) (e : ZoneEvent) : Game :=
     | none => g
     | some id =>
       let g :=
-        match g.objects.find? (fun o => o.id == id) with
+        match g.findObject? id with
         | some cur => g.stripFromZoneList id cur.zone
         | none => g
       let g := g.stripFromZoneList id object.zone
-      { g with objects := g.objects.filter (fun o => o.id != id) }
+      g.removeObjectById id
 
 /-- Apply a `PlayerEvent` to `g` (CR 104, 106.4, 500.5, 701.4, 701.20–25, 701.34, 701.54, 702.131, 726, 800.4a). -/
 def applyPlayerEvent (g : Game) (e : PlayerEvent) : Game :=
@@ -1048,10 +1461,10 @@ def applyPlayerEvent (g : Game) (e : PlayerEvent) : Game :=
   | .lookedAt .. | .revealed .. | .searched .. => g
 
 /-- Apply a `TriggerQueueEvent` to `g` (CR 603.2 / 603.3). -/
-def applyTriggerQueueEvent (g : Game) (e : TriggerQueueEvent) : Game :=
+def applyTriggerQueueEvent (g : Game) (e : TriggerQueueEvent) (evIdx? : Option Nat := none) : Game :=
   match e with
   | .putOnStack stackObj source controller spec =>
-    if g.objects.any (·.id == stackObj) then g
+    if (g.findObjectIdx? stackObj).isSome then g
     else
       let ts : Nat := g.timestamp + 1
       let abilityName := spec.abilityName.getD s!"{source.name}'s ability"
@@ -1062,6 +1475,7 @@ def applyTriggerQueueEvent (g : Game) (e : TriggerQueueEvent) : Game :=
           controller := some controller
           zone := .stack
           timestamp := ts
+          entryEventIdx := evIdx?
           abilityEffect := spec.abilityEffect
           triggeredAbility := spec.triggeredAbility
           isReflexive := spec.isReflexive
@@ -1078,8 +1492,8 @@ def applyTriggerQueueEvent (g : Game) (e : TriggerQueueEvent) : Game :=
           delayedTrigger := spec.delayedTrigger
           lastKnownPower := spec.lastKnownPower
           lastKnownToughness := spec.lastKnownToughness }
+      let g := g.putObject fresh
       { g with
-        objects := g.objects.push fresh
         stack := g.stack.push se
         nextObjectId := max g.nextObjectId (stackObj.raw + 1)
         timestamp := max g.timestamp ts
@@ -1108,7 +1522,7 @@ placed it into `toZone` (`expectedZone toZone`) as `afterId` and `afterId` is
 still live in `toZone` (has not flickered or moved again). -/
 def followMovedToZone? (g : Game) (id : ObjectId) (expectedZone : Zone → Bool) :
     Option GameObject :=
-  match g.objects.find? (·.id == id) with
+  match g.findObject? id with
   | some o => if expectedZone o.zone then some o else none
   | none =>
     match g.events.reverse.findSome? (fun e =>
@@ -1120,14 +1534,14 @@ def followMovedToZone? (g : Game) (id : ObjectId) (expectedZone : Zone → Bool)
       | _ => none) with
     | some (afterId, toZone) =>
       if !expectedZone toZone then none
-      else (g.objects.find? (·.id == afterId)).filter (·.zone == toZone)
+      else (g.findObject? afterId).filter (·.zone == toZone)
     | none => none
 
 /-- Like `followMovedToZone?`, also returning the `fromZone` recorded on `id`'s
 immediate `ZoneEvent.moved` (or `o.zone` when `id` itself is in `expectedZone`). -/
 def followMovedWithOrigin? (g : Game) (id : ObjectId) (expectedZone : Zone → Bool) :
     Option (GameObject × Zone) :=
-  match g.objects.find? (·.id == id) with
+  match g.findObject? id with
   | some o => if expectedZone o.zone then some (o, o.zone) else none
   | none =>
     match g.events.reverse.findSome? (fun e =>
@@ -1139,7 +1553,7 @@ def followMovedWithOrigin? (g : Game) (id : ObjectId) (expectedZone : Zone → B
       | _ => none) with
     | some (afterId, fromZone, toZone) =>
       if !expectedZone toZone then none
-      else ((g.objects.find? (·.id == afterId)).filter (·.zone == toZone)).map (·, fromZone)
+      else ((g.findObject? afterId).filter (·.zone == toZone)).map (·, fromZone)
     | none => none
 
 /-- Whether `z` is a public zone (CR 400.2). -/
@@ -1157,16 +1571,16 @@ def followMilledPublic? (g : Game) (preId : ObjectId) : Option GameObject :=
       else none
     | _ => none) with
   | some (afterId, toZone) =>
-    (g.objects.find? (·.id == afterId)).filter (·.zone == toZone)
+    (g.findObject? afterId).filter (·.zone == toZone)
   | none => none
 
 /-- Apply a `StackObjectEvent` to `g` (CR 608 / 707.10). -/
-def applyStackObjectEvent (g : Game) (e : StackObjectEvent) : Game :=
+def applyStackObjectEvent (g : Game) (e : StackObjectEvent) (evIdx? : Option Nat := none) : Game :=
   match e with
   | .copied original copy controller =>
     let newId : ObjectId := copy.id.getD ⟨g.nextObjectId⟩
     let ts : Nat := g.timestamp + 1
-    let origObj? := (g.objects.find? (·.id == original)).filter (·.zone == .stack)
+    let origObj? := (g.findObject? original).filter (·.zone == .stack)
     let origEntry? := g.stack.find? (·.objectId == original)
     let isFaceDown := copy.faceDown || origObj?.any (·.status.faceDown)
     let faceDownCard : CardDef :=
@@ -1188,6 +1602,10 @@ def applyStackObjectEvent (g : Game) (e : StackObjectEvent) : Game :=
     let copyStatus : Status :=
       if timeCounters > 0 then { baseStatus with counters := baseStatus.counters.set .time timeCounters }
       else baseStatus
+    let counterEvIdx :=
+      match evIdx? with
+      | some idx => GameObject.initCounterEventIdx copy.counters idx
+      | none => #[]
     let fresh : GameObject :=
       match origObj? with
       | some orig =>
@@ -1201,6 +1619,8 @@ def applyStackObjectEvent (g : Game) (e : StackObjectEvent) : Game :=
           zone := .stack
           status := copyStatus
           timestamp := ts
+          entryEventIdx := evIdx?
+          counterEventIdx := counterEvIdx
           isCopy := true
           chosenX := copy.chosenX.orElse (fun _ => orig.chosenX)
           adventurerCard := if isFaceDown then none else orig.adventurerCard
@@ -1221,6 +1641,8 @@ def applyStackObjectEvent (g : Game) (e : StackObjectEvent) : Game :=
           zone := .stack
           status := copyStatus
           timestamp := ts
+          entryEventIdx := evIdx?
+          counterEventIdx := counterEvIdx
           isCopy := true
           chosenX := copy.chosenX
           adventurerCard := if isFaceDown then none else copy.adventurerCard }
@@ -1254,16 +1676,12 @@ def applyStackObjectEvent (g : Game) (e : StackObjectEvent) : Game :=
           chosenMode := modes[0]?
           extraModes := if modes.size > 1 then modes.extract 1 modes.size else #[]
           targetsAnnounced := true }
-    let objs :=
-      match g.objects.findIdx? (·.id == newId) with
-      | some i => g.objects.set! i fresh
-      | none => g.objects.push fresh
+    let g := g.putObject fresh
     let stk :=
       match g.stack.findIdx? (·.objectId == newId) with
       | some i => g.stack.set! i entry
       | none => g.stack.push entry
     { g with
-      objects := objs
       stack := stk
       nextObjectId := max g.nextObjectId (newId.raw + 1)
       timestamp := max g.timestamp ts }
@@ -1274,22 +1692,22 @@ def applyCombatEvent (g : Game) (e : CombatEvent) : Game :=
   match e with
   | .attackersDeclared _ decls =>
     decls.foldl (fun acc (attacker, target) =>
-      match attacker.id.bind (fun id => acc.objects.findIdx? (·.id == id)) with
+      match attacker.id.bind acc.findObjectIdx? with
       | some i =>
         let o := acc.objects[i]!
-        { acc with objects := acc.objects.set! i { o with status :=
-            { o.status with attackingTarget := some target } } }
+        acc.setObjectAt i { o with status :=
+          { o.status with attackingTarget := some target } }
       | none => acc) g
   | .becameAttacking creature target =>
-    match creature.id.bind (fun id => g.objects.findIdx? (·.id == id)) with
+    match creature.id.bind g.findObjectIdx? with
     | some i =>
       let o := g.objects[i]!
-      { g with objects := g.objects.set! i { o with status :=
-          { o.status with attackingTarget := some target } } }
+      g.setObjectAt i { o with status :=
+        { o.status with attackingTarget := some target } }
     | none => g
   | .blockersDeclared _ decls =>
     decls.foldl (fun acc (blocker, attackerId) =>
-      match blocker.id.bind (fun id => acc.objects.findIdx? (·.id == id)) with
+      match blocker.id.bind acc.findObjectIdx? with
       | some i =>
         let o := acc.objects[i]!
         let st :=
@@ -1297,14 +1715,14 @@ def applyCombatEvent (g : Game) (e : CombatEvent) : Game :=
             blocking :=
               if o.status.blocking.contains attackerId then o.status.blocking
               else o.status.blocking.push attackerId }
-        { acc with objects := acc.objects.set! i { o with status := st } }
+        acc.setObjectAt i { o with status := st }
       | none => acc) g
   | .becameBlocked attacker _ =>
-    match attacker.id.bind (fun id => g.objects.findIdx? (·.id == id)) with
+    match attacker.id.bind g.findObjectIdx? with
     | some i =>
       let o := g.objects[i]!
-      { g with objects := g.objects.set! i { o with status :=
-          { o.status with blocked := true } } }
+      g.setObjectAt i { o with status :=
+        { o.status with blocked := true } }
     | none => g
   | .remainedUnblocked _ => g
   | .damageAssigned _ forAttackers batch =>
@@ -1313,7 +1731,7 @@ def applyCombatEvent (g : Game) (e : CombatEvent) : Game :=
     else
       { g with assignedCombatDamage := g.assignedCombatDamage ++ batch }
   | .removedFromCombat object =>
-    match object.id.bind (fun id => g.objects.findIdx? (·.id == id)) with
+    match object.id.bind g.findObjectIdx? with
     | some i =>
       let o := g.objects[i]!
       let st0 :=
@@ -1321,7 +1739,7 @@ def applyCombatEvent (g : Game) (e : CombatEvent) : Game :=
           attackingTarget := none
           blocking := #[]
           blocked := false }
-      { g with objects := g.objects.set! i { o with status := st0 } }
+      g.setObjectAt i { o with status := st0 }
     | none => g
 
 /-- Active resolving source object id and controller, if a spell or ability is
@@ -1329,11 +1747,11 @@ currently resolving (CR 608 / 610.1 / 113.8). -/
 def currentResolvingContext? (g : Game) : Option (Option ObjectId × Option PlayerId) :=
   match g.resolvingSpell with
   | some sid =>
-    match g.objects.find? (·.id == sid) with
+    match g.findObject? sid with
     | some o => some (o.sourceId.orElse (fun _ => some o.id), o.controller)
     | none => some (some sid, g.resolvingContext.map Prod.snd)
   | none =>
-    match g.resolvingAbility.bind (fun id => g.objects.find? (·.id == id)) with
+    match g.resolvingAbility.bind g.findObject? with
     | some o => some (o.sourceId, o.controller)
     | none =>
       match g.resolvingContext with
@@ -1437,7 +1855,7 @@ def livingOpponents (g : Game) (p : PlayerId) : Array Player :=
   g.livingPlayers.filter (fun pl => pl.id != p && !g.areTeammates p pl.id)
 
 def battlefield (g : Game) : Array GameObject :=
-  g.objects.filter GameObject.isOnBattlefield
+  (g.zoneObjects .battlefield).filter (!·.status.phasedOut)
 
 /-- True when a `.gameRule .powerUpsForbidden _` continuous effect was already
 active at index `0` before `g.events` (created solely on extra turns, CR 500.7). -/
@@ -1773,172 +2191,78 @@ def hasTurnAfterBegunSince (g : Game) (eid : EffectId) (p : PlayerId) : Bool :=
 /-- Timestamp `(tier, sub)` of `k` counters on `oid` (CR 613.7c): putting a new
 counter of kind `k` on `oid` gives all `k` counters on `oid` that new timestamp. -/
 def counterTimestamp (g : Game) (oid : ObjectId) (k : CounterKind) : Nat × Nat :=
-  Id.run do
-    let mut alive := false
-    let mut ts? : Option Nat := none
-    let mut prevCount? : Option Nat := none
-    for i in [0:g.events.size] do
-      let ev := g.events[i]!
-      match ev.change with
-      | .rules (.permanent (.counters (.object eo) k' (.put n) _)) =>
-        if eo.id == some oid && k' == k then
-          let base := prevCount?.getD (eo.counters.count k)
-          if n > 0 then
-            ts? := some i
-            prevCount? := some (base + n)
-          else
-            prevCount? := some base
-      | .rules (.permanent (.counters (.object eo) k' (.removed n) _)) =>
-        if eo.id == some oid && k' == k then
-          let base := prevCount?.getD (eo.counters.count k)
-          let next := base - n
-          if next == 0 then ts? := none
-          prevCount? := some next
-      | .rules (.zone (.moved before after _ _ _ _ entersWith _)) =>
-        if before.id == some oid && after.id != some oid then
-          alive := false
-        if after.id == some oid then
-          alive := true
-          let c := max (after.counters.count k) (entersWith.count k)
-          ts? := if c > 0 then some i else none
-          prevCount? := some c
-      | .rules (.zone (.created eo _)) =>
-        if eo.id == some oid then
-          alive := true
-          let c := eo.counters.count k
-          ts? := if c > 0 then some i else none
-          prevCount? := some c
-      | .rules (.zone (.ceasedToExist eo)) =>
-        if eo.id == some oid then
-          alive := false
-      | .rules (.stackObject (.copied _ copy _)) =>
-        if copy.id == some oid then
-          alive := true
-          let c := copy.counters.count k
-          ts? := if c > 0 then some i else none
-          prevCount? := some c
-      | .rules (.triggerQueue (.putOnStack stackObj _ _ _)) =>
-        if stackObj == oid && !alive then
-          alive := true
-          ts? := none
-          prevCount? := some 0
-      | .rules (.cast (.abilityActivated ability source _ (.nonMana ..))) =>
-        if ability == oid && !alive && source.id != some oid then
-          alive := true
-          ts? := none
-          prevCount? := some 0
-      | .engine (.materializeObject o _ _) =>
-        if o.id == oid then
-          alive := true
-          let c := o.status.counters.count k
-          ts? := if c > 0 then some i else none
-          prevCount? := some c
-      | _ => pure ()
-    return match ts? with
-      | some idx => (1, idx)
-      | none => (0, 1)
+  match g.findObject? oid with
+  | some o =>
+    match o.counterEventIdx.find? (·.1 == k) with
+    | some (_, idx) => if idx < g.events.size then (1, idx) else (0, 1)
+    | none => (0, 1)
+  | none => (0, 1)
 
 /-- Timestamp `(tier, sub)` when `aura` most recently became attached to `hostId` (CR 613.7e). -/
 def attachmentTimestamp (g : Game) (aura : GameObject) (hostId : ObjectId) : Nat × Nat :=
-  Id.run do
-    let aid := aura.id
-    let mut alive := false
-    let mut ts? : Option Nat := none
-    for i in [0:g.events.size] do
-      let ev := g.events[i]!
-      match ev.change with
-      | .rules (.permanent (.attached aEo hid _)) =>
-        if aEo.id == some aid then
-          ts? := if hid == hostId then some i else none
-      | .rules (.permanent (.unattached aEo _)) =>
-        if aEo.id == some aid then
-          ts? := none
-      | .rules (.zone (.moved before after _ toZone ..)) =>
-        if before.id == some aid && after.id != some aid then
-          alive := false
-        if after.id == some aid then
-          alive := true
-          ts? := if toZone == .battlefield && after.attachedTo == some hostId then some i else none
-      | .rules (.zone (.created eo _)) =>
-        if eo.id == some aid then
-          alive := true
-          ts? := if eo.zone == .battlefield && eo.attachedTo == some hostId then some i else none
-      | .rules (.zone (.ceasedToExist eo)) =>
-        if eo.id == some aid then
-          alive := false
-      | .rules (.stackObject (.copied _ copy _)) =>
-        if copy.id == some aid then
-          alive := true
-          ts? := none
-      | .rules (.triggerQueue (.putOnStack stackObj _ _ _)) =>
-        if stackObj == aid && !alive then
-          alive := true
-          ts? := none
-      | .rules (.cast (.abilityActivated ability source _ (.nonMana ..))) =>
-        if ability == aid && !alive && source.id != some aid then
-          alive := true
-          ts? := none
-      | .engine (.materializeObject o _ _) =>
-        if o.id == aid then
-          alive := true
-          ts? := if o.zone == .battlefield && o.attachedTo == some hostId then some i else none
-      | _ => pure ()
-    return match ts? with
-      | some idx => (1, idx)
-      | none => (0, 2 + aura.timestamp)
+  let cur := if aura.isLkiSnapshot then aura else (g.findObject? aura.id).getD aura
+  match cur.attachedEventIdx with
+  | some (hid, idx) =>
+    if hid == hostId && idx < g.events.size then (1, idx)
+    else (0, 2 + aura.timestamp)
+  | none => (0, 2 + aura.timestamp)
 
 /-- Timestamp `(tier, sub)` when `obj` entered its current zone (CR 613.7d). -/
 def objectEntryTimestamp (g : Game) (obj : GameObject) : Nat × Nat :=
-  Id.run do
-    let oid := obj.id
-    let mut alive := false
-    let mut ts? : Option Nat := none
-    for i in [0:g.events.size] do
-      match g.events[i]!.change with
-      | .rules (.zone (.moved before after ..)) =>
-        if before.id == some oid && after.id != some oid then
-          alive := false
-        if after.id == some oid then
-          alive := true
-          ts? := some i
-      | .rules (.zone (.created eo _)) =>
-        if eo.id == some oid then
-          alive := true
-          ts? := some i
-      | .rules (.zone (.ceasedToExist eo)) =>
-        if eo.id == some oid then
-          alive := false
-      | .rules (.stackObject (.copied _ copy _)) =>
-        if copy.id == some oid then
-          alive := true
-          ts? := some i
-      | .rules (.triggerQueue (.putOnStack stackObj _ _ _)) =>
-        if stackObj == oid && !alive then
-          alive := true
-          ts? := some i
-      | .rules (.cast (.abilityActivated ability source _ (.nonMana ..))) =>
-        if ability == oid && !alive && source.id != some oid then
-          alive := true
-          ts? := some i
-      | .engine (.materializeObject o _ _) =>
-        if o.id == oid then
-          alive := true
-          ts? := some i
-      | _ => pure ()
-    return match ts? with
-      | some idx => (1, idx)
-      | none => (0, 2 + obj.timestamp)
+  if obj.isLkiSnapshot then
+    Id.run do
+      let oid := obj.id
+      let mut alive := false
+      let mut ts? : Option Nat := none
+      for i in [0:g.events.size] do
+        match g.events[i]!.change with
+        | .rules (.zone (.moved before after ..)) =>
+          if before.id == some oid && after.id != some oid then alive := false
+          if after.id == some oid then alive := true; ts? := some i
+        | .rules (.zone (.created eo _)) =>
+          if eo.id == some oid then alive := true; ts? := some i
+        | .rules (.zone (.ceasedToExist eo)) =>
+          if eo.id == some oid then alive := false
+        | .rules (.stackObject (.copied _ copy _)) =>
+          if copy.id == some oid then alive := true; ts? := some i
+        | .rules (.triggerQueue (.putOnStack stackObj _ _ _)) =>
+          if stackObj == oid && !alive then alive := true; ts? := some i
+        | .rules (.cast (.abilityActivated ability source _ (.nonMana ..))) =>
+          if ability == oid && !alive && source.id != some oid then alive := true; ts? := some i
+        | .engine (.materializeObject o _ _) =>
+          if o.id == oid then alive := true; ts? := some i
+        | _ => pure ()
+      return match ts? with
+        | some idx => (1, idx)
+        | none => (0, 2 + obj.timestamp)
+  else
+    let cur := (g.findObject? obj.id).getD obj
+    match cur.entryEventIdx with
+    | some idx => if idx < g.events.size then (1, idx) else (0, 2 + obj.timestamp)
+    | none => (0, 2 + obj.timestamp)
 
 /-- Timestamp `(tier, sub)` when continuous effect `eid` was created (CR 613.7b). -/
 def effectTimestamp (g : Game) (eid : EffectId) (pos : Nat) : Nat × Nat :=
-  Id.run do
-    for rev in [0:g.events.size] do
-      let i := g.events.size - 1 - rev
-      match g.events[i]!.change with
+  let ix := g.stateIndex
+  match ix.effectCreatedIdx? eid with
+  | some i =>
+    if h : i < g.events.size then
+      match g.events[i].change with
       | .rules (.continuousEffect (.created id _)) =>
-        if id == eid then return (1, i)
-      | _ => pure ()
-    return (0, 1000000 + pos)
+        if id == eid then (1, i) else (0, 1000000 + pos)
+      | _ => (0, 1000000 + pos)
+    else (0, 1000000 + pos)
+  | none =>
+    if ix.indexedEventsSize == g.events.size then
+      (0, 1000000 + pos)
+    else Id.run do
+      for rev in [0:g.events.size] do
+        let i := g.events.size - 1 - rev
+        match g.events[i]!.change with
+        | .rules (.continuousEffect (.created id _)) =>
+          if id == eid then return (1, i)
+        | _ => pure ()
+      return (0, 1000000 + pos)
 
 /-- Later of two CR 613.7 `(tier, sub)` timestamps (CR 613.7a). -/
 def maxTs (a b : Nat × Nat) : Nat × Nat :=
@@ -1964,14 +2288,25 @@ private def isOneShotEffectCause : EventCause → Bool
 
 /-- `(createdIdx, cause)` recorded on `ContinuousEffectEvent.created` for `eid` (CR 611.2b–c). -/
 private def effectCreatedInfo? (g : Game) (eid : EffectId) : Option (Nat × EventCause) :=
-  Id.run do
-    for rev in [0:g.events.size] do
-      let i := g.events.size - 1 - rev
-      match g.events[i]! with
+  let ix := g.stateIndex
+  match ix.effectCreatedIdx? eid with
+  | some i =>
+    if h : i < g.events.size then
+      match g.events[i] with
       | .rules _ (.continuousEffect (.created id _)) cause _ =>
-        if id == eid then return some (i, cause)
-      | _ => pure ()
-    return none
+        if id == eid then some (i, cause) else none
+      | _ => none
+    else none
+  | none =>
+    if ix.indexedEventsSize == g.events.size then none
+    else Id.run do
+      for rev in [0:g.events.size] do
+        let i := g.events.size - 1 - rev
+        match g.events[i]! with
+        | .rules _ (.continuousEffect (.created id _)) cause _ =>
+          if id == eid then return some (i, cause)
+        | _ => pure ()
+      return none
 
 /-- Pre-event `EventObject` snapshot recorded for `oid` on `ch`, if any (CR 113.7a). -/
 private def eventObjectPreSnapshotOf? (ch : GameChange) (oid : ObjectId) : Option EventObject :=
@@ -2558,8 +2893,12 @@ face-down status (CR 613.2a–c / 708.2). -/
 
 /-- All phased-in battlefield permanents plus command-zone emblems (CR 114.4). -/
 def battlefieldAndEmblems (g : Game) : Array GameObject :=
-  g.objects.filter fun o =>
-    o.isOnBattlefield || (o.zone == .command && (g.baseCard o).types.isEmpty)
+  let bf := g.battlefield
+  let cmds := g.zoneObjects .command
+  if cmds.isEmpty then bf
+  else
+    cmds.foldl (fun acc o =>
+      if (g.baseCard o).types.isEmpty then acc.push o else acc) bf
 
 /-- Evaluated name of `o` after Layer 1 copy and face-down effects (CR 201 / 613.1a / 708.2a). -/
 def name (g : Game) (o : GameObject) : String :=
@@ -2947,7 +3286,7 @@ def playersDepartedSinceCheckpoint (g : Game) (ckpt : ProposalCheckpoint)
     { f with stepEnv := (f.stepEnv.filter (·.1 != v)).push (v, o) }
 
 /-- Process one `EngineChange` in isolation. -/
-def applyEngineChange (g : Game) (c : EngineChange) : Game :=
+def applyEngineChange (g : Game) (c : EngineChange) (evIdx? : Option Nat := none) : Game :=
   match c with
   | .player p pc =>
     if h : p.idx < g.players.size then
@@ -2969,22 +3308,28 @@ def applyEngineChange (g : Game) (c : EngineChange) : Game :=
         timestamp := ts
         defaultController := defaultCtrl
         attachedTo := attached
-        chosenX := chosenX }
-    let objs :=
-      match g.objects.findIdx? (·.id == fresh.id) with
-      | some i => g.objects.set! i fresh
-      | none => g.objects.push fresh
+        chosenX := chosenX
+        entryEventIdx := evIdx?.orElse (fun _ => obj.entryEventIdx)
+        attachedEventIdx :=
+          match evIdx? with
+          | some idx =>
+            if obj.zone == .battlefield then attached.map (·, idx) else none
+          | none => if obj.zone == .battlefield then obj.attachedEventIdx else none
+        counterEventIdx :=
+          match evIdx? with
+          | some idx => GameObject.initCounterEventIdx obj.status.counters idx
+          | none => obj.counterEventIdx }
+    let g := g.putObject fresh
     let g :=
       { g with
-        objects := objs
         nextObjectId := max g.nextObjectId (fresh.id.raw + 1)
         timestamp := max g.timestamp ts }
     g.insertIntoZoneList fresh.id fresh.zone libPos
   | .object id oc =>
-    match g.objects.findIdx? (·.id == id) with
+    match g.findObjectIdx? id with
     | some i =>
       let o := g.objects[i]!
-      { g with objects := g.objects.set! i (o.applyChange oc) }
+      g.setObjectAt i (o.applyChange oc)
     | none => g
   | .removeStackEntry oid => { g with stack := g.stack.filter (·.objectId != oid) }
   | .pushStack e => { g with stack := g.stack.push e }
@@ -8673,12 +9018,12 @@ def activatedAbilitiesOf (g : Game) (o : GameObject) : Array ActivatedAbility :=
   else raw
 
 /-- Apply a `CastEvent` to `g` (CR 601.2 / 602.2 / 605.3b). -/
-def applyCastEvent (g : Game) (e : CastEvent) : Game :=
+def applyCastEvent (g : Game) (e : CastEvent) (evIdx? : Option Nat := none) : Game :=
   match e with
   | .proposed .. => g
   | .announced obj modes x costs =>
     let g :=
-      match g.objects.findIdx? (·.id == obj) with
+      match g.findObjectIdx? obj with
       | some i =>
         let o := g.objects[i]!
         let chosenX := x.orElse (fun _ => o.chosenX)
@@ -8689,9 +9034,7 @@ def applyCastEvent (g : Game) (e : CastEvent) : Game :=
         let status :=
           if costs.contains .morph then { status with faceDown := true }
           else status
-        { g with objects := g.objects.set! i { o with
-            status := status
-            chosenX := chosenX } }
+        g.setObjectAt i { o with status := status, chosenX := chosenX }
       | none => g
     if modes.isEmpty then g
     else
@@ -8717,13 +9060,13 @@ def applyCastEvent (g : Game) (e : CastEvent) : Game :=
   | .abilityActivated ability source player kind =>
     match kind with
     | .nonMana _ _ _ _ abilityIdx _ =>
-      if g.objects.any (·.id == ability) then g
+      if (g.findObject? ability).isSome then g
       else
         let ts : Nat := g.timestamp + 1
         let ab? : Option ActivatedAbility :=
           match abilityIdx with
           | some idx =>
-            match source.id.bind (fun sid => g.objects.find? (·.id == sid)) with
+            match source.id.bind g.findObject? with
             | some liveSrc => (g.activatedAbilitiesOf liveSrc)[idx]?
             | none =>
               (source.copiable.orElse (fun _ => source.printed)).bind (fun c => c.allActivatedAbilities[idx]?)
@@ -8740,13 +9083,14 @@ def applyCastEvent (g : Game) (e : CastEvent) : Game :=
             zone := .stack
             timestamp := ts
             abilityEffect := abilityEffect
-            sourceId := source.id }
+            sourceId := source.id
+            entryEventIdx := if source.id != some ability then evIdx? else none }
         let se : StackEntry :=
           { objectId := ability
             controller := player
             targets := #[] }
+        let g := g.putObject fresh
         { g with
-          objects := g.objects.push fresh
           stack := g.stack.push se
           nextObjectId := max g.nextObjectId (ability.raw + 1)
           timestamp := max g.timestamp ts
@@ -9218,10 +9562,12 @@ def replacementPairCommutes (a b : ReplacementOrPrevention) : Bool :=
         (multA == 1 && multB == 1) || (addA == 0 && addB == 0)
       | .replaceDraw _ fA exA, .replaceDraw _ fB exB => fA == fB && exA == exB
       | .extraDrawOnConnive _ _, .extraDrawOnConnive _ _ => true
-      | .createExtraTokenWithFood _ _, .createExtraTokenWithFood _ _ => true
+      | .createExtraTokenWithFood _ extraA _ predA, .createExtraTokenWithFood _ extraB _ predB =>
+        predA == .hasSubtype (.literal .food) && predB == .hasSubtype (.literal .food) &&
+          !extraA.subtypes.contains "Food" && !extraB.subtypes.contains "Food"
       | .multiplyTokenCreation _ _, .multiplyTokenCreation _ _ => true
-      | .createExtraTokenWithFood _ _, .multiplyTokenCreation _ _
-      | .multiplyTokenCreation _ _, .createExtraTokenWithFood _ _ => true
+      | .createExtraTokenWithFood _ _ _ _, .multiplyTokenCreation _ _
+      | .multiplyTokenCreation _ _, .createExtraTokenWithFood _ _ _ _ => true
       | .artifactTokensBecome _ _ _, .multiplyTokenCreation _ _
       | .multiplyTokenCreation _ _, .artifactTokensBecome _ _ _ => true
       | _, _ => false
@@ -10623,34 +10969,33 @@ def bestActivePlayPermission? (g : Game) (o : GameObject)
       | none => some perm
       | some b => if score perm >= score b then some perm else some b) none
 
-/-- Process one `RulesEvent` in isolation. -/
-def applyRulesEvent (g : Game) (r : RulesEvent) : Game :=
+/-- Process one `RulesEvent` in isolation, optionally stamping CR 613.7 event-index
+timestamps from `evIdx?`. -/
+def applyRulesEvent (g : Game) (r : RulesEvent) (evIdx? : Option Nat := none) : Game :=
   match r with
-  | .zone e => g.applyZoneEvent e
-  | .permanent e => g.applyPermanentEvent e
+  | .zone e => g.applyZoneEvent e evIdx?
+  | .permanent e => g.applyPermanentEvent e evIdx?
   | .damage e => g.applyDamageEvent e
   | .life e => g.applyLifeEvent e
   | .player e => g.applyPlayerEvent e
   | .turn e => g.applyTurnEvent e
-  | .cast e => g.applyCastEvent e
-  | .triggerQueue e => g.applyTriggerQueueEvent e
-  | .stackObject e => g.applyStackObjectEvent e
+  | .cast e => g.applyCastEvent e evIdx?
+  | .triggerQueue e => g.applyTriggerQueueEvent e evIdx?
+  | .stackObject e => g.applyStackObjectEvent e evIdx?
   | .combat e => g.applyCombatEvent e
   | .continuousEffect e => g.applyContinuousEffectEvent e
   | .delayedTrigger e => g.applyDelayedTriggerEvent e
 
 /-- Process one `GameChange` in isolation, maintaining authoritative
-`exilePlayPermissions`, `phasedOutController`/`phasedOutEventIdx`, and
-incremental CR 302.6 `summoningSick`/`controlChanged` status deterministically
-across live execution and `replayEvent`. -/
-def applyChange (g : Game) (c : GameChange) : Game :=
-  let evIdx? : Option Nat :=
-    if g.events.size > 0 then some (g.events.size - 1) else none
+`exilePlayPermissions`, `phasedOutController`/`phasedOutEventIdx`, $O(1)$
+CR 613.7 timestamp indices, and incremental CR 302.6 `summoningSick`/`controlChanged`
+status deterministically across live execution and `replayEvent`. -/
+def applyChange (g : Game) (c : GameChange) (evIdx? : Option Nat := none) : Game :=
   let capturedExilePerms? : Option (ObjectId × Array PlayPermission) :=
     match c with
     | .rules (.zone (.moved before after .exile _ ..)) =>
       let newId : ObjectId := after.id.getD ⟨g.nextObjectId⟩
-      match before.id.bind (fun bid => g.objects.find? (fun o => o.id == bid && o.zone == .exile)) with
+      match before.id.bind (fun bid => (g.findObject? bid).filter (·.zone == .exile)) with
       | some oldEx =>
         if g.activeEffects.any (fun (_, s) =>
             match s with
@@ -10697,29 +11042,27 @@ def applyChange (g : Game) (c : GameChange) : Game :=
   let preBf : Array (ObjectId × Option PlayerId) :=
     if !mayAffectLayer2 then #[]
     else
-      g.objects.filterMap fun o =>
-        if o.zone == .battlefield then some (o.id, g.controllerOf o) else none
+      (g.zoneObjects .battlefield).map fun o => (o.id, g.controllerOf o)
   let g1 :=
     match c with
-    | .rules r => g.applyRulesEvent r
-    | .engine e => g.applyEngineChange e
+    | .rules r => g.applyRulesEvent r evIdx?
+    | .engine e => g.applyEngineChange e evIdx?
   let g1 :=
     match capturedExilePerms? with
     | some (newId, perms) =>
-      match g1.objects.findIdx? (·.id == newId) with
+      match g1.findObjectIdx? newId with
       | some i =>
         let o := g1.objects[i]!
-        { g1 with objects := g1.objects.set! i { o with exilePlayPermissions := some perms } }
+        g1.setObjectAt i { o with exilePlayPermissions := some perms }
       | none => g1
     | none => g1
   let setPhasedFields (st : Game) (oid : ObjectId) (pIdx? : Option Nat)
       (pCtrl? : Option PlayerId) : Game :=
-    match st.objects.findIdx? (·.id == oid) with
+    match st.findObjectIdx? oid with
     | some i =>
       let o := st.objects[i]!
-      { st with
-        objects := st.objects.set! i
-          { o with status := { o.status with phasedOutEventIdx := pIdx?, phasedOutController := pCtrl? } } }
+      st.setObjectAt i
+        { o with status := { o.status with phasedOutEventIdx := pIdx?, phasedOutController := pCtrl? } }
     | none => st
   let g2 :=
     match c with
@@ -10815,24 +11158,25 @@ def applyChange (g : Game) (c : GameChange) : Game :=
       match c with
       | .engine (.materializeObject obj _ false) => some obj.id
       | _ => none
-    let objs' :=
-      g2.objects.map fun o' =>
-        if o'.zone != .battlefield then o'
-        else
-          let (postCtrl, applied) := g2.effectiveControllerWithApplied o'
-          let (sick', cc') :=
-            match preBf.find? (·.1 == o'.id) with
-            | some (_, preCtrl) =>
-              let ctrlChangedNow := preCtrl != postCtrl
-              (o'.status.summoningSick || ctrlChangedNow,
-               o'.status.controlChanged || ctrlChangedNow || !applied.isEmpty)
-            | none =>
-              let matArrival := nonInitMatId? == some o'.id
-              (o'.status.summoningSick || matArrival,
-               o'.status.controlChanged || !applied.isEmpty)
-          if sick' == o'.status.summoningSick && cc' == o'.status.controlChanged then o'
-          else { o' with status := { o'.status with summoningSick := sick', controlChanged := cc' } }
-    { g2 with objects := objs' }
+    Id.run do
+      let mut gOut := g2
+      for o' in g2.zoneObjects .battlefield do
+        let (postCtrl, applied) := g2.effectiveControllerWithApplied o'
+        let (sick', cc') :=
+          match preBf.find? (·.1 == o'.id) with
+          | some (_, preCtrl) =>
+            let ctrlChangedNow := preCtrl != postCtrl
+            (o'.status.summoningSick || ctrlChangedNow,
+             o'.status.controlChanged || ctrlChangedNow || !applied.isEmpty)
+          | none =>
+            let matArrival := nonInitMatId? == some o'.id
+            (o'.status.summoningSick || matArrival,
+             o'.status.controlChanged || !applied.isEmpty)
+        if sick' != o'.status.summoningSick || cc' != o'.status.controlChanged then
+          if let some idx := gOut.findObjectIdx? o'.id then
+            gOut := gOut.setObjectAt idx
+              { o' with status := { o'.status with summoningSick := sick', controlChanged := cc' } }
+      return gOut
 
 /-- Intrinsic enters-tapped replacement check for whether `o` enters the battlefield
 tapped under `p`'s control (CR 614.1c / 614.12 / 616.1e; rulings 808 / 809). -/
@@ -10960,7 +11304,7 @@ def preBatchAuraBoard (g : Game) (preBf? : Option (Array GameObject) := none)
   match preBf? with
   | some preBf =>
     let nonBf := g.objects.filter (fun o => o.zone != .battlefield && !preBf.any (·.id == o.id))
-    { g with objects := preBf ++ nonBf, activeEffects := isolatedEffects }
+    { g.withObjects (preBf ++ nonBf) with activeEffects := isolatedEffects }
   | none =>
     if g.currentBatch.isSome then
       let objs :=
@@ -10968,12 +11312,11 @@ def preBatchAuraBoard (g : Game) (preBf? : Option (Array GameObject) := none)
         | some eid =>
           if g.openBatch.objects.any (·.id == eid) then g.openBatch.objects
           else
-            match g.objects.find? (·.id == eid) with
+            match g.findObject? eid with
             | some eo => g.openBatch.objects.push eo
             | none => g.openBatch.objects
         | none => g.openBatch.objects
-      { g with
-        objects := objs
+      { g.withObjects objs with
         players := g.openBatch.players
         activeEffects := isolatedEffects
         stack := g.openBatch.stack }
@@ -12674,7 +13017,7 @@ def enqueueWaitingTriggers (g : Game) (wts : Array WaitingTrigger) : Game :=
   if wts.isEmpty then g
   else
     let e := GameEvent.engine g.turnNumber (.enqueueWaitingTriggers wts)
-    ({ g with events := g.events.push e }).applyEngineChange (.enqueueWaitingTriggers wts)
+    (g.pushEvent e).applyEngineChange (.enqueueWaitingTriggers wts)
 
 /-- Karn, Argent Defender: an artifact or creature entering doesn't cause
 abilities to trigger (CR 603.2 / 101.2; rulings 891–893). -/
@@ -14443,11 +14786,10 @@ advancing `nextBatchId` past `origin` so `BatchId`s are never reused (CR 603.2).
 def recordTriggeredWithOrigin (g : Game) (source : EventObject) (controller : PlayerId)
     (ability : TriggeredAbility) (origin : BatchId) : Game :=
   let ev := (GameEvent.triggered g.turnNumber source controller ability origin).withBatch origin
-  let g :=
-    { g with
-      events := g.events.push ev
-      nextBatchId := max g.nextBatchId (origin.raw + 1) }
-  g.applyChange ev.change
+  let evIdx := g.events.size
+  let g := g.pushEvent ev
+  let g := { g with nextBatchId := max g.nextBatchId (origin.raw + 1) }
+  g.applyChange ev.change (some evIdx)
 
 /-- Close an outermost rules-event batch: evaluate `matchTriggers pre g batchEvents`,
 record `TriggerQueueEvent.triggered` for each triggered ability, and enqueue the
@@ -14461,7 +14803,9 @@ def closeBatch (g : Game) (pre : GameSnapshot) (batchId : BatchId)
         match ev with
         | .rules .. => (ev.withBatch batchId, max g.nextBatchId (batchId.raw + 1))
         | .engine .. => (ev, g.nextBatchId)
-      ({ g with events := g.events.push ev, nextBatchId := nextBatch }).applyChange ev.change
+      let evIdx := g.events.size
+      let g := g.pushEvent ev
+      ({ g with nextBatchId := nextBatch }).applyChange ev.change (some evIdx)
     let g :=
       g.players.foldl (fun g pl =>
         let p := pl.id
@@ -14610,8 +14954,9 @@ def applySingleRulesEventInBatch (g : Game) (batchId : BatchId) (e : GameEvent) 
   let batchCause? := (g.currentBatch.map Prod.snd).join
   match e with
   | .engine .. =>
-    let g := { g with events := g.events.push e }
-    (g.applyChange e.change, e)
+    let evIdx := g.events.size
+    let g := g.pushEvent e
+    (g.applyChange e.change (some evIdx), e)
   | .rules t r rawCause _ =>
     let (cause', bumpId?, nextBatchCause?) := g.resolveCauseInBatch batchCause? rawCause
     let r' : RulesEvent :=
@@ -14633,12 +14978,13 @@ def applySingleRulesEventInBatch (g : Game) (batchId : BatchId) (e : GameEvent) 
         else r
       | _ => r
     let e' : GameEvent := .rules t r' cause' (some batchId)
+    let evIdx := g.events.size
+    let g := g.pushEvent e'
     let g : Game :=
       { g with
-        events := g.events.push e'
         nextBatchId := max g.nextBatchId (batchId.raw + 1)
         currentBatch := g.currentBatch.map (fun (bid, _) => (bid, nextBatchCause?)) }
-    let g := g.applyChange e'.change
+    let g := g.applyChange e'.change (some evIdx)
     let g :=
       match bumpId? with
       | some actualId => { g with nextEffectId := max g.nextEffectId (actualId.raw + 1) }
@@ -14674,7 +15020,8 @@ def flushPendingPfeCheck (g : Game) (keepStillPlayable : Bool := false) : Game :
   else
     let recordEng (acc : Game) (c : EngineChange) : Game :=
       let ev := GameEvent.engine acc.turnNumber c
-      ({ acc with events := acc.events.push ev }).applyChange ev.change
+      let evIdx := acc.events.size
+      (acc.pushEvent ev).applyChange ev.change (some evIdx)
     let ids := g.pendingPfeCheck
     let (g1, toClear) :=
       ids.foldl (fun (acc, clearAcc) oid =>
@@ -14700,13 +15047,15 @@ own one-event batch and evaluates triggers immediately (CR 603.2c / 610). -/
 def applyEvent (g : Game) (e : GameEvent) : Game :=
   match e with
   | .engine t (.materializeObject obj libPos isInitial) b =>
-    let isInit := isInitial && !g.objects.any (·.id == obj.id)
+    let isInit := isInitial && (g.findObject? obj.id).isNone
     let e' : GameEvent := .engine t (.materializeObject obj libPos isInit) b
-    let g := { g with events := g.events.push e' }
-    g.applyChange e'.change
+    let evIdx := g.events.size
+    let g := g.pushEvent e'
+    g.applyChange e'.change (some evIdx)
   | .engine .. =>
-    let g := { g with events := g.events.push e }
-    g.applyChange e.change
+    let evIdx := g.events.size
+    let g := g.pushEvent e
+    g.applyChange e.change (some evIdx)
   | .rules .. =>
     match g.currentBatch with
     | some (batchId, _) =>
@@ -15016,8 +15365,9 @@ def popNestedManaProposalScope (g : Game) : Game :=
   if g.isNestedManaProposalScope then g.clearProposalScope else g
 
 private def replayEventCore (g : Game) (e : GameEvent) : Game :=
-  let g := { g with events := g.events.push e }
-  let g := g.applyChange e.change
+  let evIdx := g.events.size
+  let g := g.pushEvent e
+  let g := g.applyChange e.change (some evIdx)
   match e with
   | .engine .. => g
   | .rules _ r cause batch =>
@@ -15099,7 +15449,6 @@ started at `startIdx`, reconstructing its pre-batch `GameSnapshot` from
 `g.openBatch` without emitting extra engine events. -/
 private def finishOpenBatchSync (g : Game) (batchId : BatchId) (startIdx : Nat)
     (suppressInteractive : Bool := false) : Game :=
-  let pre : GameSnapshot := g.withOpenBatchSnapshot g.openBatch (eventsEnd? := some startIdx)
   let g2 :=
     { g with
       currentBatch := none
@@ -15112,7 +15461,9 @@ private def finishOpenBatchSync (g : Game) (batchId : BatchId) (startIdx : Nat)
     | .engine _ => false)
   let g3 :=
     if suppressInteractive || g2.over || g2.suppressInteractiveReplay || batchEvents.isEmpty then g2
-    else g2.closeBatch pre batchId batchEvents
+    else
+      let pre : GameSnapshot := g.withOpenBatchSnapshot g.openBatch (eventsEnd? := some startIdx)
+      g2.closeBatch pre batchId batchEvents
   if suppressInteractive || g3.suppressInteractiveReplay then g3
   else g3.flushPendingPfeCheck (keepStillPlayable := g3.hasPendingPfeWork)
 
@@ -15120,7 +15471,7 @@ private def finishOpenBatchSync (g : Game) (batchId : BatchId) (startIdx : Nat)
 clearing the journaled `pauseBatch` state via `EngineChange.clearPausedBatch` and
 evaluating batch-level triggers once (CR 603.2c). -/
 def finishOpenBatch (g : Game) (batchId : BatchId) (startIdx : Nat) : Game :=
-  let pre : GameSnapshot := g.withOpenBatchSnapshot g.openBatch (eventsEnd? := some startIdx)
+  let openSnap := g.openBatch
   let g2 := g.change .clearPausedBatch
   let slice := g2.events.extract (min startIdx g2.events.size) g2.events.size
   let batchEvents := slice.filter (fun ev =>
@@ -15129,7 +15480,9 @@ def finishOpenBatch (g : Game) (batchId : BatchId) (startIdx : Nat) : Game :=
     | .engine _ => false)
   let g3 :=
     if g2.over || g2.suppressInteractiveReplay || batchEvents.isEmpty then g2
-    else g2.closeBatch pre batchId batchEvents
+    else
+      let pre : GameSnapshot := g.withOpenBatchSnapshot openSnap (eventsEnd? := some startIdx)
+      g2.closeBatch pre batchId batchEvents
   if g3.suppressInteractiveReplay then g3
   else g3.flushPendingPfeCheck (keepStillPlayable := g3.hasPendingPfeWork)
 
@@ -15336,6 +15689,7 @@ private def remapProposalGameObjNoId (ro : ObjectId → ObjectId) (o : GameObjec
     status := remapProposalStatus ro o.status
     sourceId := o.sourceId.map ro
     attachedTo := o.attachedTo.map ro
+    attachedEventIdx := o.attachedEventIdx.map (fun (hid, idx) => (ro hid, idx))
     linkedExile := o.linkedExile.map ro
     leaveTriggerExile := o.leaveTriggerExile.map ro
     triggerCauseId := o.triggerCauseId.map ro
@@ -15623,7 +15977,7 @@ def deliverRandomObject (g : Game) (chosenId? : Option ObjectId) : Game := Id.ru
     else r2
   let mintObjId (gCur : Game) (lm : Array (ObjectId × ObjectId)) (oid : ObjectId) :
       ObjectId × Array (ObjectId × ObjectId) :=
-    if oid.raw < gCur.nextObjectId || gCur.objects.any (·.id == oid) then
+    if oid.raw < gCur.nextObjectId || (gCur.findObjectIdx? oid).isSome then
       let freshId : ObjectId := ⟨gCur.nextObjectId⟩
       let r1 := resolveProposalRevId revMap oid
       (freshId, if freshId == oid then lm else lm.push (r1, freshId))

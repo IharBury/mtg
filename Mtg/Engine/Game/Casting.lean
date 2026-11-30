@@ -207,7 +207,7 @@ def castFaceHasLegalTarget (g : Game) (p : PlayerId) (c : CardDef)
     if isModalSpellFace c then
       (effectiveSpellModes c).any (fun e =>
         let m := if tcs.isEmpty then e else TextChange.applyEffect tcs e
-        g.spellModeIsChoosable p m sourceId) ||
+        g.modeIsChoosable p m sourceId) ||
         isReturnUpToTwoGyModal c || c.allowsZeroTargets
     else
       match c.spellEffect with
@@ -284,7 +284,7 @@ def canCastFrontFace (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
     let tcs := g.evalLayer3 o
     (effectiveSpellModes rawFace).any (fun e =>
       let m := if tcs.isEmpty then e else TextChange.applyEffect tcs e
-      g.spellModeIsChoosable p m (some o.id)) ||
+      g.modeIsChoosable p m (some o.id)) ||
       isReturnUpToTwoGyModal rawFace || rawFace.allowsZeroTargets
   else if rawFace.requiresTarget then
     -- CR 601.2b–c / 702.33d,g: a target-replacing kicker may be chosen, so legal kicked
@@ -742,7 +742,7 @@ def validateFrontFaceCast (g : Game) (p : PlayerId) (card : GameObject) (face : 
     let tcs := g.evalLayer3 card
     if !(effectiveSpellModes face).any (fun e =>
         let m := if tcs.isEmpty then e else TextChange.applyEffect tcs e
-        g.spellModeIsChoosable p m (some checkId)) &&
+        g.modeIsChoosable p m (some checkId)) &&
         !isReturnUpToTwoGyModal face && !face.allowsZeroTargets then
       throw s!"{face.name} requires a target"
   else
@@ -799,7 +799,7 @@ def canCastAdventure (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
     if isModalSpellFace face then
       (effectiveSpellModes face).any (fun e =>
         let m := if tcs.isEmpty then e else TextChange.applyEffect tcs e
-        g.spellModeIsChoosable p m (some o.id)) ||
+        g.modeIsChoosable p m (some o.id)) ||
         isReturnUpToTwoGyModal face || face.allowsZeroTargets
     else
       let eff? := face.spellEffect.map (fun e =>

@@ -15,18 +15,18 @@ namespace Game
 /-- True when a permanent or command-zone object's static ability states `p`
 can't win the game (CR 104.2b / 114.4). -/
 def playerCantWin (g : Game) (p : PlayerId) : Bool :=
-  g.objects.any fun o =>
-    (o.isOnBattlefield || o.zone == .command) &&
-      let srcCtrl := (g.controllerOf o).getD o.owner
-      g.stillInGame srcCtrl &&
-        let env : EvalEnv := { controller := srcCtrl, sourceId := some o.id }
-        (g.staticAbilities o).any fun ab =>
-          ab.anyRule fun cond? r =>
-            match r with
-            | .player (.cantWinGame who) =>
-              cond?.all (EvalExpr.evalCondition g env) &&
-                EvalExpr.matchesPlayerFilter g env who p
-            | _ => false
+  let check (o : GameObject) : Bool :=
+    let srcCtrl := (g.controllerOf o).getD o.owner
+    g.stillInGame srcCtrl &&
+      let env : EvalEnv := { controller := srcCtrl, sourceId := some o.id }
+      (g.staticAbilities o).any fun ab =>
+        ab.anyRule fun cond? r =>
+          match r with
+          | .player (.cantWinGame who) =>
+            cond?.all (EvalExpr.evalCondition g env) &&
+              EvalExpr.matchesPlayerFilter g env who p
+          | _ => false
+  g.battlefield.any check || (g.zoneObjects .command).any check
 
 /-- If 0 living players remain or a single surviving player/team has no living
 opponents left, set the game result (CR 104.2a / 810.8a,b). -/
@@ -660,9 +660,9 @@ private def filterLivingAttackTargets (g : Game) (controller : PlayerId)
         o.isOnBattlefield && (g.livingOpponents controller).any (fun pl => g.controlledBy o pl.id))
 
 private def sanitizeEnteringAttackItem (g : Game) : EnteringAttackItem → Option EnteringAttackItem
-  | .token c kind tapped opts tokenName =>
+  | .token c printed tapped opts =>
     if !g.stillInGame c then none
-    else some (.token c kind tapped (filterLivingAttackTargets g c opts) tokenName)
+    else some (.token c printed tapped (filterLivingAttackTargets g c opts))
   | .card cid c effCtrl tapped retArt extra mods logKind opts =>
     if !g.stillInGame c || (g.findObject? cid).isNone then none
     else some (.card cid c effCtrl tapped retArt extra mods logKind (filterLivingAttackTargets g c opts))
@@ -694,9 +694,8 @@ def isProposalAbortedByLeave (g : Game) (p : PlayerId) : Bool :=
     let mut cur : Game := {
       g with
       players := plsAfterP
-      objects := objsAfterOwned
       activeEffects := effsNoCtrlP
-    }
+    }.withObjects objsAfterOwned
     for _ in [0:cur.objects.size] do
       let nextObjs := cur.objects.filter fun o =>
         let fallback := (o.defaultController.orElse (fun _ => o.controller)).getD o.owner
@@ -706,7 +705,7 @@ def isProposalAbortedByLeave (g : Game) (p : PlayerId) : Bool :=
               (cur.player fallback).leftTheGame))
       if nextObjs.size == cur.objects.size then
         break
-      cur := { cur with objects := nextObjs }
+      cur := cur.withObjects nextObjs
     return cur
   g.proposedSpell.any fun prop =>
     prop.caster == p ||
@@ -983,12 +982,7 @@ def preBatchLegendSnapshotValid (g : Game)
         return false
       let survivingPromptIds : Array ObjectId :=
         promptIds.filter (fun pid => (g.findObject? pid).any (·.isOnBattlefield))
-      let preG : Game :=
-        { g with
-          objects := g.openBatch.objects
-          players := g.openBatch.players
-          activeEffects := g.openBatch.effects
-          stack := g.openBatch.stack }
+      let preG : Game := g.withOpenBatchSnapshot
       let isPromptAttachment (tid : ObjectId) : Bool :=
         (preG.findObject? tid).any (fun att =>
           att.isOnBattlefield && !att.status.faceDown &&
@@ -1018,12 +1012,12 @@ def preBatchLegendSnapshotValid (g : Game)
             | .zone (.ceasedToExist before) =>
               if let some tid := before.id then
                 if !survivingPromptIds.contains tid then
-                  curPreG := { curPreG with objects := curPreG.objects.filter (·.id != tid) }
+                  curPreG := curPreG.removeObjectById tid
             | .zone (.moved before _ _ to_ ..) =>
               if to_ != .battlefield then
                 if let some tid := before.id then
                   if !survivingPromptIds.contains tid then
-                    curPreG := { curPreG with objects := curPreG.objects.filter (·.id != tid) }
+                    curPreG := curPreG.removeObjectById tid
             | .permanent (.unattached att fromHost) =>
               curPreG := curPreG.applyPermanentEvent (.unattached att fromHost)
             | .continuousEffect (.expired eid spec?) =>
@@ -1067,13 +1061,13 @@ def preBatchLegendSnapshotValid (g : Game)
                         match scope with
                         | .objects tgtIds => tgtIds.any isPromptAttachment
                         | .creaturesControlledBy q =>
-                          preG.objects.any (fun att =>
+                          preG.battlefield.any (fun att =>
                             isPromptAttachment att.id && preG.controlledBy att q && preG.isCreature att)
                         | .permanentsOfSubtype q s =>
-                          preG.objects.any (fun att =>
+                          preG.battlefield.any (fun att =>
                             isPromptAttachment att.id && preG.controlledBy att q && preG.hasSubtype att s)
                         | .creaturesWithout _ =>
-                          preG.objects.any (fun att =>
+                          preG.battlefield.any (fun att =>
                             isPromptAttachment att.id && preG.isCreature att)
                       let safeLayer1To4Scope : Bool :=
                         match scope with
@@ -1083,7 +1077,7 @@ def preBatchLegendSnapshotValid (g : Game)
                           !effCtrls.contains q &&
                             !survivingPromptIds.any (fun pid =>
                               (preG.findObject? pid).any (fun o => preG.controlledBy o q)) &&
-                            !preG.objects.any (fun att =>
+                            !preG.battlefield.any (fun att =>
                               isPromptAttachment att.id && preG.controlledBy att q)
                         | .creaturesWithout _ => false
                       match eff with
@@ -1122,12 +1116,7 @@ def preBatchLegendChoiceIds (g : Game) (p : PlayerId) (name : String)
     (ids : Array ObjectId) (startIdxOverride? : Option Nat := none) : Array ObjectId :=
   if g.preBatchLegendSnapshotValid (startIdxOverride? := startIdxOverride?)
       (candidateIds := ids) (promptCtrl? := some p) then
-    let preG : Game :=
-      { g with
-        objects := g.openBatch.objects
-        players := g.openBatch.players
-        activeEffects := g.openBatch.effects
-        stack := g.openBatch.stack }
+    let preG : Game := g.withOpenBatchSnapshot
     ids.filter fun oid =>
       (preG.findObject? oid).any fun preO =>
         preO.isOnBattlefield && preG.controlledBy preO p &&

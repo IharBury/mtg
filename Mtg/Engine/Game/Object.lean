@@ -154,6 +154,15 @@ structure GameObject where
   /-- Frozen Layer-6 ability-retention and evaluated ability/count snapshot on
   `isLkiSnapshot` objects (CR 113.7a / 613.1f). -/
   lkiLayer6 : Option LkiLayer6 := none
+  /-- Index in `Game.events` when this object entered its current zone or was
+  created/materialized (CR 613.7d), enabling $O(1)$ `objectEntryTimestamp`. -/
+  entryEventIdx : Option Nat := none
+  /-- `(hostId, eventIdx)` when this permanent most recently became attached to
+  `hostId` (CR 613.7e), enabling $O(1)$ `attachmentTimestamp`. -/
+  attachedEventIdx : Option (ObjectId × Nat) := none
+  /-- Latest `Game.events` index per `CounterKind` currently present on this
+  object (count > 0, CR 613.7c), enabling $O(1)$ `counterTimestamp`. -/
+  counterEventIdx : Array (CounterKind × Nat) := #[]
 deriving Repr, Inhabited, BEq
 
 /-- How one attacking or blocking creature assigns its combat damage (CR 510.1). -/
@@ -167,6 +176,27 @@ structure CreatureCombatAssignment where
 deriving Repr, Inhabited, BEq
 
 namespace GameObject
+
+/-- Build initial `counterEventIdx` entries for every nonzero counter kind in `bag`. -/
+def initCounterEventIdx (bag : CounterBag) (evIdx : Nat) : Array (CounterKind × Nat) :=
+  bag.foldl (fun acc (k, n) =>
+    if n > 0 then
+      match acc.findIdx? (·.1 == k) with
+      | some i => acc.set! i (k, evIdx)
+      | none => acc.push (k, evIdx)
+    else acc) #[]
+
+/-- Upsert `(k, evIdx)` into `o.counterEventIdx` (CR 613.7c). -/
+def setCounterEventIdx (o : GameObject) (k : CounterKind) (evIdx : Nat) : GameObject :=
+  match o.counterEventIdx.findIdx? (·.1 == k) with
+  | some i => { o with counterEventIdx := o.counterEventIdx.set! i (k, evIdx) }
+  | none => { o with counterEventIdx := o.counterEventIdx.push (k, evIdx) }
+
+/-- Remove `k` from `o.counterEventIdx` when its count reaches 0 (CR 613.7c). -/
+def eraseCounterEventIdx (o : GameObject) (k : CounterKind) : GameObject :=
+  if o.counterEventIdx.any (·.1 == k) then
+    { o with counterEventIdx := o.counterEventIdx.filter (·.1 != k) }
+  else o
 
 def name (o : GameObject) : String := o.printed.name
 

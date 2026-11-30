@@ -86,12 +86,7 @@ simultaneous batch (`openBatch*`) already held `old` in `old.zone` before any
 co-departing permanent or SBA mutation changed `g` (CR 603.10a / 608.2h / 704.8). -/
 private def preBatchBoardFor (g : Game) (old : GameObject) : Game × GameObject :=
   if g.currentBatch.isSome && !g.openBatch.objects.isEmpty then
-    let preG : Game :=
-      { g with
-        objects := g.openBatch.objects
-        players := g.openBatch.players
-        activeEffects := g.openBatch.effects
-        stack := g.openBatch.stack }
+    let preG := g.withOpenBatchSnapshot
     match preG.findObject? old.id with
     | some preOld =>
       if preOld.zone == old.zone && preOld.status.phasedOut == old.status.phasedOut then
@@ -99,6 +94,58 @@ private def preBatchBoardFor (g : Game) (old : GameObject) : Game × GameObject 
       else (g, old)
     | none => (g, old)
   else (g, old)
+
+/-- Install the battlefield-arrival continuous effects shared across speculative ETB
+probing (`gForArrival`), post-move snapshot projection (`gWithFresh`), and real
+event-recorded arrival (`record := true`). -/
+private def installArrivalEffects (g : Game) (newId : ObjectId)
+    (tempCopyUntilEot : Option (CardDef × CardDef))
+    (impendingNotCreature returnedAsArtifact onlyFoodArtifact : Bool)
+    (enterMods : Array EnterMod)
+    (record : Bool)
+    (baseCause : Option EventCause := none)
+    (dedupSubtypeObj? : Option GameObject := none)
+    (betweenBaseAndMods : Game → Game := id) : Game := Id.run do
+  let addEff (st : Game) (eff : ContinuousEffectSpec) (c : Option EventCause) : Game :=
+    if record then
+      st.createEffect eff (cause := c)
+    else
+      { st with
+        activeEffects := st.activeEffects.push (⟨st.nextEffectId⟩, eff)
+        nextEffectId := st.nextEffectId + 1 }
+  let mut g' := g
+  if let some (_, copyCard) := tempCopyUntilEot then
+    g' := addEff g' (.copy newId copyCard (untilEot := true)) baseCause
+  -- A permanent whose spell was cast for its impending cost enters with its time
+  -- counters and isn't a creature while it has one (CR 702.176, rulings 967 / 970).
+  if impendingNotCreature then
+    g' := addEff g' (.notACreature newId) (some (.gameRule .impending))
+  if returnedAsArtifact then
+    g' := addEff g' (.returnedAsArtifact newId) baseCause
+  if onlyFoodArtifact then
+    g' := addEff g' (.onlyFoodArtifact newId) baseCause
+  g' := betweenBaseAndMods g'
+  for m in enterMods do
+    match m with
+    | .loseAllAbilities =>
+      g' := addEff g' (.layered (.objects #[newId]) (.abilities {} .all) .indefinite) baseCause
+    | .keywords k =>
+      g' := addEff g' (.layered (.objects #[newId]) (.abilities { keywords := k } .none) .indefinite) baseCause
+    | .additionalSubtype subtype =>
+      let alreadyHas :=
+        if record then
+          match g'.findObject? newId with
+          | some cur => g'.hasSubtype cur subtype
+          | none => true
+        else
+          dedupSubtypeObj?.any (fun obj => g'.hasSubtype obj subtype)
+      if !alreadyHas then
+        g' := addEff g' (.additionalSubtype newId subtype (dedup := true)) baseCause
+    | .assimilate =>
+      let borgLayer : LayerEffect := .types .setAndKeepNoncreatureSubtypes #[.artifact, .creature] #[.borg] #[]
+      g' := addEff g' (.layered (.objects #[newId]) borgLayer .indefinite) baseCause
+    | _ => pure ()
+  return g'
 
 /-- Run the CR 616.1 replacement loop for `old` moving from `old.zone` to
 `initialDest` (CR 614.1a / 614.5 / 614.6 / 616.1). -/
@@ -402,27 +449,9 @@ partial def move (g : Game) (id : ObjectId) (dest : Zone)
           chosenX := if targetZone == .stack then old.chosenX else none
         }
         if targetZone == .battlefield then
-          let gForArrival : Game := Id.run do
-            let mut g' := g
-            if preImpendingNotCreature then
-              g' := { g' with activeEffects := g'.activeEffects.push (⟨g'.nextEffectId⟩, .notACreature newId), nextEffectId := g'.nextEffectId + 1 }
-            if returnedAsArtifact then
-              g' := { g' with activeEffects := g'.activeEffects.push (⟨g'.nextEffectId⟩, .returnedAsArtifact newId), nextEffectId := g'.nextEffectId + 1 }
-            if onlyFoodArtifact then
-              g' := { g' with activeEffects := g'.activeEffects.push (⟨g'.nextEffectId⟩, .onlyFoodArtifact newId), nextEffectId := g'.nextEffectId + 1 }
-            for m in enterMods do
-              match m with
-              | .loseAllAbilities =>
-                g' := { g' with activeEffects := g'.activeEffects.push (⟨g'.nextEffectId⟩, .layered (.objects #[newId]) (.abilities {} .all) .indefinite), nextEffectId := g'.nextEffectId + 1 }
-              | .keywords k =>
-                g' := { g' with activeEffects := g'.activeEffects.push (⟨g'.nextEffectId⟩, .layered (.objects #[newId]) (.abilities { keywords := k } .none) .indefinite), nextEffectId := g'.nextEffectId + 1 }
-              | .additionalSubtype subtype =>
-                g' := { g' with activeEffects := g'.activeEffects.push (⟨g'.nextEffectId⟩, .additionalSubtype newId subtype (dedup := true)), nextEffectId := g'.nextEffectId + 1 }
-              | .assimilate =>
-                let borgLayer : LayerEffect := .types .setAndKeepNoncreatureSubtypes #[.artifact, .creature] #[.borg] #[]
-                g' := { g' with activeEffects := g'.activeEffects.push (⟨g'.nextEffectId⟩, .layered (.objects #[newId]) borgLayer .indefinite), nextEffectId := g'.nextEffectId + 1 }
-              | _ => pure ()
-            return g'
+          let gForArrival :=
+            installArrivalEffects g newId none preImpendingNotCreature
+              returnedAsArtifact onlyFoodArtifact enterMods (record := false)
           let manaRiderPlusOnes : Nat :=
             if old.zone == .stack && g.isCreature old then
               GameEvent.plusOneCounterManaRidersSpentOn g.events old.id
@@ -461,11 +490,15 @@ partial def move (g : Game) (id : ObjectId) (dest : Zone)
           (libraryPosition := libraryPosition) (preBattlefield := preBattlefield)
           (cause := cause) (lkiController? := lkiController?)
       let dest := moveRep.dest
-      let (preCheckArrivalChoice?, preCheckStayNoAuraHost, preCheckStayInstantSorceryDfc, preCheckAllApplied) :=
+      let preCheckArrival? :=
         if (quietMove || moveRep.choice?.isNone) && dest == .battlefield then
-          let (_, _, _, _, _, app, _, ch?, _, (stayNoHost, stayInstSorcDfc)) := buildArrival g dest g.timestamp moveRep.applied moveRep.cause
+          some (buildArrival g dest g.timestamp moveRep.applied moveRep.cause)
+        else none
+      let (preCheckArrivalChoice?, preCheckStayNoAuraHost, preCheckStayInstantSorceryDfc, preCheckAllApplied) :=
+        match preCheckArrival? with
+        | some (_, _, _, _, _, app, _, ch?, _, (stayNoHost, stayInstSorcDfc)) =>
           (ch?, stayNoHost, stayInstSorcDfc, app)
-        else (none, false, false, moveRep.applied)
+        | none => (none, false, false, moveRep.applied)
       match (if quietMove then none else moveRep.choice?.orElse (fun _ => preCheckArrivalChoice?)) with
       | some (chooser, choices) =>
         let fromStackTime := fromStackTime?.getD (if origDest == .battlefield && old.zone == .stack then old.status.time else 0)
@@ -556,8 +589,12 @@ partial def move (g : Game) (id : ObjectId) (dest : Zone)
       let g :=
         if old.zone == .battlefield then g.removePreparedCopy id else g
       let asOf := g.timestamp
+      -- Reuse `preCheckArrival?` whenever `old.zone != .battlefield` (no unattach/unprepare
+      -- mutated `g` or `g.timestamp` between the pre-check and arrival).
       let (fresh, entersWith, weaverBonus, impendingNotCreature, _faceDown, allApplied, finalCause, _, tempCopyUntilEot, _) :=
-        buildArrival g dest asOf moveRep.applied moveRep.cause
+        match (if old.zone != .battlefield && !finalityExile then preCheckArrival? else none) with
+        | some cached => cached
+        | none => buildArrival g dest asOf moveRep.applied moveRep.cause
       let g := g.consumeReplacementOrder allApplied
       let newId := fresh.id
       let g :=
@@ -579,32 +616,18 @@ partial def move (g : Game) (id : ObjectId) (dest : Zone)
           let copyCard' := if fresh.printed.isToken then { copyCard with isToken := true } else copyCard
           { fresh with printed := copyCard' }
         | none => fresh
-      let gWithFresh : Game := Id.run do
-        let mut g' : Game :=
-          { g with objects := g.objects.map (fun (x : GameObject) => if x.id == id then freshForSnap else x) }
+      let needsSnapSwap : Bool :=
+        dest == .battlefield || old.zone == .battlefield ||
+          !freshForSnap.printed.staticAbilities.isEmpty ||
+          !freshForSnap.printed.power.all (fun | .fixed _ => true | _ => false) ||
+          !freshForSnap.printed.toughness.all (fun | .fixed _ => true | _ => false)
+      let gWithFresh : Game :=
+        let gBase := if needsSnapSwap then g.swapObjectById id freshForSnap else g
         if dest == .battlefield then
-          if let some (_, copyCard) := tempCopyUntilEot then
-            g' := { g' with activeEffects := g'.activeEffects.push (⟨g'.nextEffectId⟩, .copy newId copyCard (untilEot := true)), nextEffectId := g'.nextEffectId + 1 }
-          if impendingNotCreature then
-            g' := { g' with activeEffects := g'.activeEffects.push (⟨g'.nextEffectId⟩, .notACreature newId), nextEffectId := g'.nextEffectId + 1 }
-          if returnedAsArtifact then
-            g' := { g' with activeEffects := g'.activeEffects.push (⟨g'.nextEffectId⟩, .returnedAsArtifact newId), nextEffectId := g'.nextEffectId + 1 }
-          if onlyFoodArtifact then
-            g' := { g' with activeEffects := g'.activeEffects.push (⟨g'.nextEffectId⟩, .onlyFoodArtifact newId), nextEffectId := g'.nextEffectId + 1 }
-          for m in enterMods do
-            match m with
-            | .loseAllAbilities =>
-              g' := { g' with activeEffects := g'.activeEffects.push (⟨g'.nextEffectId⟩, .layered (.objects #[newId]) (.abilities {} .all) .indefinite), nextEffectId := g'.nextEffectId + 1 }
-            | .keywords k =>
-              g' := { g' with activeEffects := g'.activeEffects.push (⟨g'.nextEffectId⟩, .layered (.objects #[newId]) (.abilities { keywords := k } .none) .indefinite), nextEffectId := g'.nextEffectId + 1 }
-            | .additionalSubtype subtype =>
-              if !g'.hasSubtype freshForSnap subtype then
-                g' := { g' with activeEffects := g'.activeEffects.push (⟨g'.nextEffectId⟩, .additionalSubtype newId subtype (dedup := true)), nextEffectId := g'.nextEffectId + 1 }
-            | .assimilate =>
-              let borgLayer : LayerEffect := .types .setAndKeepNoncreatureSubtypes #[.artifact, .creature] #[.borg] #[]
-              g' := { g' with activeEffects := g'.activeEffects.push (⟨g'.nextEffectId⟩, .layered (.objects #[newId]) borgLayer .indefinite), nextEffectId := g'.nextEffectId + 1 }
-            | _ => pure ()
-        return g'
+          installArrivalEffects gBase newId tempCopyUntilEot impendingNotCreature
+            returnedAsArtifact onlyFoodArtifact enterMods
+            (record := false) (dedupSubtypeObj? := some freshForSnap)
+        else gBase
       let afterSnap : EventObject :=
         match tempCopyUntilEot with
         | some (origPrinted, _) =>
@@ -659,81 +682,40 @@ partial def move (g : Game) (id : ObjectId) (dest : Zone)
       let g :=
         match g.findObject? newId with
         | some _ =>
-          let g : Game :=
-            match tempCopyUntilEot with
-            | some (_, copyCard) =>
-              if dest == Zone.battlefield then
-                g.createEffect (.copy newId copyCard (untilEot := true)) (cause := some baseHappenedCause)
-              else g
-            | none => g
-          -- A permanent whose spell was cast for its impending cost enters with
-          -- its time counters and isn't a creature while it has one (CR 702.176,
-          -- rulings 967 / 970). The spell itself stays a creature spell, so the
-          -- effect is created only now, on the permanent.
-          let g : Game :=
-            if impendingNotCreature then
-              g.createEffect (.notACreature newId) (cause := some (.gameRule .impending))
-            else g
-          let g : Game :=
-            if dest == Zone.battlefield && returnedAsArtifact then
-              g.createEffect (.returnedAsArtifact newId) (cause := some baseHappenedCause)
-            else g
-          let g : Game :=
-            if dest == Zone.battlefield && onlyFoodArtifact then
-              g.createEffect (.onlyFoodArtifact newId) (cause := some baseHappenedCause)
-            else g
-          let g : Game :=
-            if dest == Zone.battlefield && old.zone == .stack && preMove.isCreature old &&
-                GameEvent.riderManaSpentOn g.events old.id .gainsHaste then
-              g.createEffect
-                (.layered (.objects #[newId]) (.abilities { keywords := #[Keyword.haste] } .none) .indefinite)
-                (cause := some baseHappenedCause)
-            else g
-          -- CR 702.62a: A creature spell cast via suspend gains haste until its
-          -- controller loses control of the spell or the permanent it becomes.
-          let g : Game :=
-            if dest == Zone.battlefield && old.zone == .stack then
-              match preMove.activeEffects.findSome? (fun (eid, eff) =>
-                match eff with
-                | .layered (.objects ids) (.abilities ab _) (.whileControlledBy sid ctrl) =>
-                  if sid == old.id && ids.contains old.id && ab.keywords.contains Keyword.haste &&
-                      preMove.controllerOf old == some ctrl &&
-                      preMove.durationActive (.whileControlledBy sid ctrl) then
-                    some (eid, ctrl)
-                  else none
-                | _ => none) with
-              | some (oldEid, ctrl) =>
-                let g := g.expireEffectById oldEid (cause := some baseHappenedCause)
-                if (g.findObject? newId).any (fun o => o.isOnBattlefield && g.controllerOf o == some ctrl) then
-                  g.createEffect
-                    (.layered (.objects #[newId]) (.abilities { keywords := #[Keyword.haste] } .none)
-                      (.whileControlledBy newId ctrl))
-                    (cause := some baseHappenedCause)
-                else g
-              | none => g
-            else g
           if dest == Zone.battlefield then
-            enterMods.foldl (fun acc m =>
-              match m with
-              | .loseAllAbilities =>
-                acc.createEffect (.layered (.objects #[newId]) (.abilities {} .all) .indefinite)
-                  (cause := some baseHappenedCause)
-              | .keywords k =>
-                acc.createEffect (.layered (.objects #[newId]) (.abilities { keywords := k } .none) .indefinite)
-                  (cause := some baseHappenedCause)
-              | .additionalSubtype subtype =>
-                match acc.findObject? newId with
-                | some cur =>
-                  if acc.hasSubtype cur subtype then acc
-                  else
-                    acc.createEffect (.additionalSubtype newId subtype (dedup := true))
+            installArrivalEffects g newId tempCopyUntilEot impendingNotCreature
+              returnedAsArtifact onlyFoodArtifact enterMods
+              (record := true) (baseCause := some baseHappenedCause)
+              (betweenBaseAndMods := fun g =>
+                let g : Game :=
+                  if old.zone == .stack && preMove.isCreature old &&
+                      GameEvent.riderManaSpentOn g.events old.id .gainsHaste then
+                    g.createEffect
+                      (.layered (.objects #[newId]) (.abilities { keywords := #[Keyword.haste] } .none) .indefinite)
                       (cause := some baseHappenedCause)
-                | none => acc
-              | .assimilate =>
-                let borgLayer : LayerEffect := .types .setAndKeepNoncreatureSubtypes #[.artifact, .creature] #[.borg] #[]
-                acc.createEffect (.layered (.objects #[newId]) borgLayer .indefinite)
-                  (cause := some baseHappenedCause)
-              | _ => acc) g
+                  else g
+                -- CR 702.62a: A creature spell cast via suspend gains haste until its
+                -- controller loses control of the spell or the permanent it becomes.
+                if old.zone == .stack then
+                  match preMove.activeEffects.findSome? (fun (eid, eff) =>
+                    match eff with
+                    | .layered (.objects ids) (.abilities ab _) (.whileControlledBy sid ctrl) =>
+                      if sid == old.id && ids.contains old.id && ab.keywords.contains Keyword.haste &&
+                          preMove.controllerOf old == some ctrl &&
+                          preMove.durationActive (.whileControlledBy sid ctrl) then
+                        some (eid, ctrl)
+                      else none
+                    | _ => none) with
+                  | some (oldEid, ctrl) =>
+                    let g := g.expireEffectById oldEid (cause := some baseHappenedCause)
+                    if (g.findObject? newId).any (fun o => o.isOnBattlefield && g.controllerOf o == some ctrl) then
+                      g.createEffect
+                        (.layered (.objects #[newId]) (.abilities { keywords := #[Keyword.haste] } .none)
+                          (.whileControlledBy newId ctrl))
+                        (cause := some baseHappenedCause)
+                    else g
+                  | none => g
+                else g)
           else g
         | none => g
       let g :=
@@ -1210,8 +1192,7 @@ def logForPlayers (g : Game) (ps : Array PlayerId) (msg : PlayerId → String) :
 
 /-- Display name for an `EnteringAttackItem` in choice logs. -/
 def enteringAttackItemName (g : Game) : EnteringAttackItem → String
-  | .token ctrl kind _ _ tokenName =>
-    tokenName.getD ((g.resolveTokenPrinted? kind (controller := ctrl)).map (·.name) |>.getD "Token")
+  | .token _ printed _ _ => printed.name
   | .card cardId .. =>
     match g.findObject? cardId with
     | some o => g.name o
@@ -1449,10 +1430,9 @@ def probeAfterSneakReturn (g : Game) (caster : PlayerId) (spellId : ObjectId)
     else
       let gPre :=
         if o.linkedExile.contains spellId then
-          { g with objects := g.objects.map fun obj =>
-              if obj.id == attackerId then
-                { obj with linkedExile := obj.linkedExile.filter (· != spellId) }
-              else obj }
+          match g.findObjectIdx? attackerId with
+          | some i => g.setObjectAt i { o with linkedExile := o.linkedExile.filter (· != spellId) }
+          | none => g
         else g
       let gProbe : Game :=
         { gPre with

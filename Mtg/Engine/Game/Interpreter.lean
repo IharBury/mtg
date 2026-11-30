@@ -1480,12 +1480,7 @@ private def execCreateTokensLoop (g : Game) (env : EvalEnv) (ctx : InterpCtx)
                   requeued := true
               | none =>
                 g := g.consumeReplacementOrder applied
-                let expanded : Array ProposedTokenBatch := batches.foldl (fun acc b =>
-                  Id.run do
-                    let mut acc := acc
-                    for _ in [0:b.count] do
-                      acc := acc.push { b with count := 1 }
-                    return acc) #[]
+                let expanded := expandTokenBatches batches
                 if expanded.isEmpty then
                   g := g.change (.recentTokenIds #[])
                 else
@@ -1494,8 +1489,7 @@ private def execCreateTokensLoop (g : Game) (env : EvalEnv) (ctx : InterpCtx)
                   let items := expanded.map fun b =>
                     let isCreature := g.isCreature (g.tokenBatchProbe b.controller b.printed)
                     let opts := if isCreature then oppTargets else #[]
-                    let itemKind := (tokenSpecOfCardDef? b.printed).getD spec
-                    EnteringAttackItem.token b.controller itemKind b.tapped opts (some b.printed.name)
+                    EnteringAttackItem.token b.controller b.printed b.tapped opts
                   g := g.promptEnteringAttackItems items (cause := some cause)
       | _, _ =>
         if mods.tapped || mods.attacking then
