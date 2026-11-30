@@ -301,15 +301,19 @@ section Phase54Item1EventAlignment
        gPcIdleRecv.queuedPriorityRecipient? == some p2 &&
        gPcIdleRecv.tasks == #[.driver (.receivePriority p2 .full), .work (.finishPostCast p1 false)] &&
        gPcPromptRecv.queuedPriorityRecipient? == some p2 &&
-       gPcPromptRecvRun.pending == .resolutionChoice p0 (.mayCastUpToFromExile #[exCardId] 1) &&
+       gPcPromptRecvRun.pending == .resolutionChoice p0 (.castDuringResolution (.exileCasts #[exCardId] 1)) &&
        gPcPromptRecvRun.queuedPriorityRecipient? == some p2 &&
        gPcPromptFinish.queuedPriorityRecipient? == some p2 &&
-       gPcPromptFinishRun.pending == .resolutionChoice p0 (.mayCastUpToFromExile #[exCardId] 1) &&
+       gPcPromptFinishRun.pending == .resolutionChoice p0 (.castDuringResolution (.exileCasts #[exCardId] 1)) &&
        gPcPromptFinishRun.queuedPriorityRecipient? == some p2) &&
     mustHold "1a_finishAndGrantPostDrainPromptAndQueuedPriority"
-      (gDiscPromptRun.pending == .chooseDiscardCard p0 #[] &&
+      ((match gDiscPromptRun.pending with
+        | .resolutionChoice q (.chooseObjects { action := .discardChain #[] false 0 "", .. }) => q == p0
+        | _ => false) &&
        gDiscPromptRun.queuedPriorityRecipient? == some p2 &&
-       gRecruitPromptRun.pending == .recruitDiscard p0 &&
+       (match gRecruitPromptRun.pending with
+        | .resolutionChoice q (.chooseObjects { action := .discardChain #[] true 0 "", .. }) => q == p0
+        | _ => false) &&
        gRecruitPromptRun.queuedPriorityRecipient? == some p2 &&
        gInflPromptRun.pending == .scry p0 2 &&
        gInflPromptRun.queuedPriorityRecipient? == some p2 &&
@@ -904,7 +908,7 @@ section Phase54Item4EventAlignment
   }
   let gTokInHand0 := insertObject (addPermanent gBase discManaArtDef p0 p0) tokBearDef p0 (.hand p0)
   let tokInHandId := (gTokInHand0.player p0).hand[0]!
-  let gTokDiscPrompt := gTokInHand0.change (.pending (.discardForAdditionalCost p0))
+  let gTokDiscPrompt := gTokInHand0.change (.pending (.resolutionChoice p0 (.payProposalCost ⟨0⟩ .discardCard)))
   let tokDiscRejected :=
     match gTokDiscPrompt.apply p0 (.discard tokInHandId) with
     | .error _ => true
@@ -989,7 +993,7 @@ section Phase54Item4EventAlignment
     mustHold "4a_tokNonPlainManaOk" tokNonPlainManaOk &&
     mustHold "4a_snkTokNoFreeCast" snkTokNoFreeCast &&
     mustHold "4a_validateFrontFaceCastSneakLinkedExileAndControlParity"
-      (gSnkLinkApplied.any (fun g => g.pending == .sacrificePermanent p0 (g.proposedSpell.get!.spellId)) &&
+      (gSnkLinkApplied.any (fun g => g.pending == .resolutionChoice p0 (.payProposalCost (g.proposedSpell.get!.spellId) .sacrificeArtifactOrCreature)) &&
        snkCtrlRejected)
 
   mustHold "4.all" item4Ok &&

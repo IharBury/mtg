@@ -665,7 +665,7 @@ def nextFreeRGCreature : Effect :=
 def ownerPutsLibraryThenConnive : Effect :=
   mkSpell .oppCreatureThenUpToOneCreatureYouControl
     (.seq #[
-      .moveZone (.target 0) (.library .owner (.fromTop (.const 2)) true) .put {},
+      .moveZone (.target 0) (.library .owner (.fromTop (.const 1)) true) .put {},
       .player (.connive (.target 1))
     ])
 

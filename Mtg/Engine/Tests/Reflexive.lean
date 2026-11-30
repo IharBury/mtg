@@ -121,7 +121,9 @@ mill-and-copy reflexive; with no legal card in graveyard, the reflexive is remov
   let ab := TriggeredAbility.sagaChapter 1 Effect.chapterGrantAttackPumpPerPlainsThisTurn
   let g := afterDraw.applyTriggeredAbility caster ab none
   let again := g.applyTriggeredAbility caster ab none
-  (g.delayedTriggers.filter (fun dt => dt.controller == caster && dt.kind == .attackPumpPerPlains)).size == 1 &&
-    (again.delayedTriggers.filter (fun dt => dt.controller == caster && dt.kind == .attackPumpPerPlains)).size == 2
+  (g.delayedTriggers.filter (fun dt => dt.controller == caster &&
+      (match dt.kind with | .onAttackThisTurn _ => true | _ => false))).size == 1 &&
+    (again.delayedTriggers.filter (fun dt => dt.controller == caster &&
+      (match dt.kind with | .onAttackThisTurn _ => true | _ => false))).size == 2
 
 end Mtg.Engine.ReflexiveTests

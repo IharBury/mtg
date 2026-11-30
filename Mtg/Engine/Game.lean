@@ -212,39 +212,13 @@ def mustApply (g : Game) (p : PlayerId) (a : Action) : Game :=
     mustApply g actor (.scry (g.scryLookedIds p n) #[])
   | .surveil _ n _, some actor =>
     mustApply g actor (.surveil (g.scryLookedIds p n) #[])
-  | .mayDiscardDraw _ _, some actor =>
-    mustApply g actor .decline
   | .chooseTeamwork _, some actor =>
     mustApply g actor (.announceTeamwork false)
-  | .chooseTeamworkCreatures _ need, some actor =>
-    let picked := g.pickTeamworkCreatures p need
-    let total := picked.foldl (fun acc id => acc + ((g.findObject? id).map g.power |>.getD 0)) 0
-    mustApply g actor (if total < (need : Int) then .decline else .choosePermanents picked)
   | .chooseAdditionalCost _, some actor =>
     match g.proposedSpell with
     | none => panic! "expected a proposed spell while choosing an additional cost"
     | some prop =>
       mustApply g actor (.chooseAdditionalCost (g.additionalCostChoosesGeneric p prop))
-  | .sacrificePermanent seat sourceId, some actor =>
-    match (g.sacrificeCreatureOrArtifactChoices seat sourceId)[0]? with
-    | none => mustApply g actor .decline
-    | some sac => mustApply g actor (.sacrifice sac.id)
-  | .discardForAdditionalCost seat, some actor =>
-    match (g.discardableHandIds seat).back? with
-    | none => mustApply g actor .decline
-    | some id => mustApply g actor (.discard id)
-  | .chooseSacrificeCreature seat _ _, some actor =>
-    match (g.creaturesControlledBy seat)[0]? with
-    | none => panic! "no creature to sacrifice"
-    | some o => mustApply g actor (.sacrifice o.id)
-  | .chooseDiscardCard seat _, some actor =>
-    match (g.discardableHandIds seat).back? with
-    | none => panic! "no card to discard"
-    | some id => mustApply g actor (.discard id)
-  | .sacrificeCreature _, some actor =>
-    match (g.sacrificeCreatureChoices p)[0]? with
-    | some sac => mustApply g actor (.sacrifice sac.id)
-    | none => panic! "expected a creature to sacrifice"
   | .chooseMode _, some actor =>
     match g.proposedSpell with
     | none => panic! "expected a proposed spell or ability while choosing a mode"
@@ -274,18 +248,6 @@ def mustApply (g : Game) (p : PlayerId) (a : Action) : Game :=
     mustApply g actor (.keepLegend (g.defaultLegendToKeep (if liveIds.isEmpty then ids else liveIds)))
   | .chooseTriggerToStack seat, some actor =>
     mustApply g actor (.stackTriggers (g.defaultTriggerSourceIds seat))
-  | .mayPayGeneric _ _, some actor =>
-    mustApply g actor .decline
-  | .chooseLibraryPlacement _ _, some actor =>
-    mustApply g actor .chooseBottom
-  | .mayAttachEquipment .., some actor =>
-    mustApply g actor .decline
-  | .mayResolve _, some actor =>
-    mustApply g actor .decline
-  | .tapHumans _, some actor =>
-    mustApply g actor .decline
-  | .payOrLetCounter _ _ _, some actor =>
-    mustApply g actor .decline
   | .payWard _ _ cost chosen, some actor =>
     if !chosen.isEmpty then
       match cost.items.toList with
@@ -297,26 +259,6 @@ def mustApply (g : Game) (p : PlayerId) (a : Action) : Game :=
         | none => mustApply g actor .decline
       | _ => mustApply g actor .decline
     else mustApply g actor .decline
-  | .recruitDiscard _, some actor =>
-    match (g.discardableHandIds p).back? with
-    | none => panic! "no card to discard for recruit"
-    | some id => mustApply g actor (.discard id)
-  | .maySacrificeAnotherBolg _ _, some actor =>
-    mustApply g actor .decline
-  | .mayCastFromLooked _ _ _, some actor =>
-    mustApply g actor .decline
-  | .mayPutLandFromHand _, some actor =>
-    mustApply g actor .decline
-  | .chooseTriggerOr _, some actor =>
-    mustApply g actor (.chooseMode 0)
-  | .maySacArtifactOrDiscard _ _, some actor =>
-    mustApply g actor .decline
-  | .mayPutArtifactFromHand _ _, some actor =>
-    mustApply g actor .decline
-  | .mayHaveVillainConnive _ _ _, some actor =>
-    mustApply g actor .decline
-  | .mayCastExiledElseDamage .., some actor =>
-    mustApply g actor .decline
   | .chooseProliferate _ _, some actor =>
     mustApply g actor (.targets #[])
   | .resolutionChoice _ choice, some actor =>

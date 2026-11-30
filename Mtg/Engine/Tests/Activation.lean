@@ -187,7 +187,7 @@ def paidHunter : Game :=
 
 #guard
   match paidHunter.pending with
-  | .sacrificePermanent p sid =>
+  | .resolutionChoice p (.payProposalCost sid .sacrificeArtifactOrCreature) =>
     p == ⟨0⟩ && sid == (hunterSource paidHunter).id
   | _ => false
 #guard paidHunter.proposedSpell.isSome

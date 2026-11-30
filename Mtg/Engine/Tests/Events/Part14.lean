@@ -53,12 +53,16 @@ section Phase48Item1EventAlignment
 
   -- 1a(ii). `Leaving.playerLeavesGameCore` / `Concede.stepConcedeTail` reopen deferred exile casts
   --         when `!wasAbortedProposal` and an enclosing `.driver (.receivePriority p0)` sits on `g.tasks`:
+  let payGen (q : PlayerId) (n : Nat) : Pending :=
+    .resolutionChoice q (.chooseBool s!"may pay \{{n}}"
+      (cost? := some (CostSpec.ofGeneric n))
+      (defaultAns := .payManaForAgent) (kind := .interp false true none))
   let gLeaveNonFra0 :=
     gEx0.changes #[
       .pushContinuationFrame {},
       .continuation (.pendingMayCastFromExile (some (p0, #[exCardId], 1))),
       .pushTask (.driver (.receivePriority p0)),
-      .pending (.mayPayGeneric p2 1) ]
+      .pending (payGen p2 1) ]
   let gLeaveNonFraReopened := mustApply gLeaveNonFra0 p2 .concede
 
   -- 1a(iii). `finishAndGrantPriority`, `finishResolutionChoice`, `afterWardResolved`, `chooseReplacement`,
@@ -155,7 +159,7 @@ section Phase48Item1EventAlignment
   let gTrigKeepNonTargetPending :=
     (gEx0.changes #[
       .pushContinuationFrame { pendingMayCastFromExile := some (p0, #[exCardId], 1) },
-      .pending (.mayPayGeneric p0 1) ]).afterTriggerTargetsChosen
+      .pending (payGen p0 1) ]).afterTriggerTargetsChosen
   let gTrigKeepAfterRandom :=
     (gEx0.changes #[
       .pushContinuationFrame { pendingMayCastFromExile := some (p0, #[exCardId], 1) },
@@ -168,20 +172,20 @@ section Phase48Item1EventAlignment
        gDefExHold.continuations.size == 1 &&
        gDefCopyHold.continuations.size == 1) &&
     mustHold "1a_leaveNonFraReopen"
-      (gLeaveNonFraReopened.pending == .resolutionChoice p0 (.mayCastUpToFromExile #[exCardId] 1) &&
+      (gLeaveNonFraReopened.pending == .resolutionChoice p0 (.castDuringResolution (.exileCasts #[exCardId] 1)) &&
        gLeaveNonFraReopened.pendingMayCastFromExile.isNone) &&
     mustHold "1a_reopenAheadOfTriggerTargetsAndCeaseCopies"
-      (gFgpBeforeTrig.pending == .resolutionChoice p0 (.mayCastUpToFromExile #[exCardId] 1) &&
+      (gFgpBeforeTrig.pending == .resolutionChoice p0 (.castDuringResolution (.exileCasts #[exCardId] 1)) &&
        gFgpBeforeTrig.queuedPriorityRecipient? == some p2 &&
-       gFfcBeforeTrig.pending == .resolutionChoice p0 (.mayCastUpToFromExile #[exCardId] 1) &&
+       gFfcBeforeTrig.pending == .resolutionChoice p0 (.castDuringResolution (.exileCasts #[exCardId] 1)) &&
        (gRecvCeaseThenTrig.findObject? copyExId).isNone &&
        gRecvCeaseThenTrig.pending == .chooseTargets p0 &&
        gRecvCeaseThenTrig.queuedPriorityRecipient? == some p2 &&
-       gAfterTrigTgtReopen.pending == .resolutionChoice p0 (.mayCastUpToFromExile #[exCardId] 1) &&
-       gWardAfterDecline.pending == .resolutionChoice p0 (.mayCastUpToFromExile #[exCardId] 1) &&
-       gRepReopened.pending == .resolutionChoice p0 (.mayCastUpToFromExile #[exCardId] 1)) &&
+       gAfterTrigTgtReopen.pending == .resolutionChoice p0 (.castDuringResolution (.exileCasts #[exCardId] 1)) &&
+       gWardAfterDecline.pending == .resolutionChoice p0 (.castDuringResolution (.exileCasts #[exCardId] 1)) &&
+       gRepReopened.pending == .resolutionChoice p0 (.castDuringResolution (.exileCasts #[exCardId] 1))) &&
     mustHold "1a_wardTrigSeqReopenAndAfterTrigIdleGuard"
-      (gWardTrigSeqReopen.pending == .resolutionChoice p0 (.mayCastUpToFromExile #[exCardId] 1) &&
+      (gWardTrigSeqReopen.pending == .resolutionChoice p0 (.castDuringResolution (.exileCasts #[exCardId] 1)) &&
        gWardTrigSeqReopen.pendingMayCastFromExile.isNone &&
        gWardTrigSeqReopen.topInterp?.isNone &&
        gWardTrigSeqReopen.tasks.contains (.driver .afterWard) &&
@@ -189,7 +193,7 @@ section Phase48Item1EventAlignment
        gWardTrigSeqFinished.pending == .none &&
        (gWardTrigSeqFinished.player p0).life == 24 &&
        gWardTrigSeqFinished.tasks.isEmpty &&
-       gTrigKeepNonTargetPending.pending == .mayPayGeneric p0 1 &&
+       gTrigKeepNonTargetPending.pending == payGen p0 1 &&
        gTrigKeepNonTargetPending.pendingMayCastFromExile.isSome &&
        gTrigKeepAfterRandom.pending == .none &&
        gTrigKeepAfterRandom.afterRandom == .gainLife p0 2 &&
@@ -204,9 +208,9 @@ section Phase48Item1EventAlignment
       (GameEvent.playerLost gLegBase.turnNumber p3 .lifeZeroOrLess)).changes #[
       .pushContinuationFrame {},
       .pushTask (.work (.gainLife p0 9 (some testCause))),
-      .pushTask (.sbaFixpoint { savedPending := some (.mayPayGeneric p0 2), departed := #[p2] }) ]
+      .pushTask (.sbaFixpoint { savedPending := some (payGen p0 2), departed := #[p2] }) ]
   let (gSbaFold1, _, _) :=
-    gSbaFold0.checkSBACountedWithLeaves (savedIn := some (.mayPayGeneric p0 4)) (departedIn := #[p3])
+    gSbaFold0.checkSBACountedWithLeaves (savedIn := some (payGen p0 4)) (departedIn := #[p3])
   let gSbaFoldStep1 := mustApply gSbaFold1 p0 (.keepLegend legIds[0]!)
   let gSbaFoldStep2 := mustApply gSbaFoldStep1 p0 .decline
   let gSbaFoldDone := mustApply gSbaFoldStep2 p0 .decline
@@ -291,26 +295,26 @@ section Phase48Item1EventAlignment
         (gMultiBlk48_0.snapshot (gMultiBlk48_0.object! atk48Id)) blk48Ids
         (cause := some (.turnBased .declareBlockers)))
   let gFcCombatSaved :=
-    gMultiBlk48.runConcedeTail { wasAssigningCombatDamage := some true, savedPending := some (.mayPayGeneric p0 1) }
+    gMultiBlk48.runConcedeTail { wasAssigningCombatDamage := some true, savedPending := some (payGen p0 1) }
   let gFcCombatPrompt :=
     gMultiBlk48.runConcedeTail { wasAssigningCombatDamage := some true }
   let gCplCombatPrompt :=
     gMultiBlk48.runConcedeTail { remaining := #[p2], wasAssigningCombatDamage := some true }
-  let gFcIdleSaved := g4.runConcedeTail { savedPending := some (.mayPayGeneric p0 1) }
+  let gFcIdleSaved := g4.runConcedeTail { savedPending := some (payGen p0 1) }
   let gFcIdleDone := mustApply gFcIdleSaved p0 .decline
   let eventCombatGuardsOk :=
-    gFcCombatSaved.pending == .mayPayGeneric p0 1 &&
+    gFcCombatSaved.pending == payGen p0 1 &&
     gFcCombatPrompt.pending == .assignCombatDamage p0 true &&
     (gCplCombatPrompt.player p2).leftTheGame &&
     gCplCombatPrompt.pending == .assignCombatDamage p0 true &&
-    gFcIdleSaved.pending == .mayPayGeneric p0 1 &&
+    gFcIdleSaved.pending == payGen p0 1 &&
     gFcIdleDone.pending == .none &&
     gFcIdleDone.priority == p0
 
   let item1bOk :=
     mustHold "1b_checkSBACountedFoldTail"
-      (gSbaFoldStep1.pending == .mayPayGeneric p0 4 &&
-       gSbaFoldStep2.pending == .mayPayGeneric p0 2 &&
+      (gSbaFoldStep1.pending == payGen p0 4 &&
+       gSbaFoldStep2.pending == payGen p0 2 &&
        gSbaFoldDone.pending == .none &&
        (gSbaFoldDone.player p0).life == 29 &&
        (gSbaFoldDone.player p2).leftTheGame &&
@@ -355,7 +359,7 @@ section Phase48Item1EventAlignment
     let (gNoForest, _) := gCastPaused.move tmpForestId .exile none (cause := some testCause)
     gNoForest.change (.pending .none)
   let revCostStep : TaskFrame :=
-    .work (.finishPostStep (.resumeProposalCostAfterLeave p0 (.discardForAdditionalCost p0)))
+    .work (.finishPostStep (.resumeProposalCostAfterLeave p0 (.resolutionChoice p0 (.payProposalCost sorc1HandId .discardCard))))
   -- Two nested `.restorePending .none` above `.gainLife p0 1` and `.driver (.receivePriority p1)` run in LIFO order:
   let gPopsGrantRun :=
     (g4.changes #[
@@ -397,7 +401,7 @@ section Phase48Item1EventAlignment
     (gGermEx0.changes #[
       .pushContinuationFrame {},
       .pushTask (.driver (.turnStep .cleanupAfterClearEot)),
-      .pushTask (.work (.returnLinkedExileLoop #[germExId] (some testCause))) ]).runUntilIdleOrPrompt 0
+      .pushTask (.work (.finishLinkedExileMove #[germExId] none none #[] (some testCause))) ]).runUntilIdleOrPrompt 0
   let gProbeEmptyLinkedRun :=
     (gGermEx0.changes #[
       .pushContinuationFrame {},
@@ -594,7 +598,7 @@ section Phase48Item2EventAlignment
       (gMorphSpliceProp.pending == .chooseKicker p0 &&
        gMorphSpliceChosen.proposedSpell.any (fun prop => prop.kicked && prop.cost == ManaCost.ofGeneric 3))
 
-  -- 2b(i). `ResolutionChoices` `.mayCastFromGraveyard`, `defaultChoiceAction`, and `Agent` `.mayCastExiledElseDamage`
+  -- 2b(i). `ResolutionChoices` `.castDuringResolution` (graveyard & exiled-else-damage), `defaultChoiceAction`, and `Agent`
   --        with an unrelated unpayable `payLifeEqualManaValue` permission:
   let gySorcDef : CardDef := {
     name := "P48i2 GyChant"
@@ -608,11 +612,21 @@ section Phase48Item2EventAlignment
     gGy0.createEffect
       (.permission (some p0) (.playFromExile gyCardId { player := p0, payLifeEqualManaValue := true }) .untilEndOfTurn)
       (cause := some testCause)
+  let gyCastChoice : ResolutionChoice :=
+    .castDuringResolution {
+      eligible := #[gyCardId]
+      withoutPaying := false
+      exileInstantSorceryInstead := true
+      defaultTryCast := false
+      agentTryCast := true
+      filter := .fromGraveyardArtifactInstantOrSorcery
+      prompt := "may cast an artifact, instant, or sorcery card from your graveyard, or decline"
+    }
   let gGyDefaultOk :=
-    match gGyUnpayablePerm.defaultChoiceAction p0 (.mayCastFromGraveyard #[gyCardId]) with
+    match gGyUnpayablePerm.defaultChoiceAction p0 gyCastChoice (forAgent := true) with
     | .cast id => id == gyCardId
     | _ => false
-  let gGyPrompt := gGyUnpayablePerm.change (.pending (.resolutionChoice p0 (.mayCastFromGraveyard #[gyCardId])))
+  let gGyPrompt := gGyUnpayablePerm.change (.pending (.resolutionChoice p0 gyCastChoice))
   let gGyCastPaid := mustApply (mustApply gGyPrompt p0 (.cast gyCardId)) p0 .pay
 
   let gChandra0 := ((insertObject g4 gySorcDef p0 .exile).loseLife p0 19).addMana p0 .colorless 2
@@ -621,7 +635,15 @@ section Phase48Item2EventAlignment
     (gChandra0.createEffect
       (.permission (some p0) (.playFromExile chandraExId { player := p0, payLifeEqualManaValue := true }) .untilEndOfTurn)
       (cause := some testCause)).change
-      (.pending (.mayCastExiledElseDamage p0 chandraExId 2 none))
+      (.pending (.resolutionChoice p0 (.castDuringResolution {
+        eligible := #[chandraExId]
+        withoutPaying := false
+        acceptSingle := true
+        defaultTryCast := false
+        agentTryCast := true
+        filter := .fromExileNonland
+        prompt := "may cast a spell, or decline"
+      })))
   let chandraAgentCasts :=
     match Agent.choose gChandraPrompt p0 with | some (.cast id) => id == chandraExId | _ => false
 
@@ -630,7 +652,7 @@ section Phase48Item2EventAlignment
   let gFreeCopy0 := insertObject g4 morphCreatureDef p0 (.hand p0)
   let (gFreeCopyEx, freeCopyId) :=
     gFreeCopy0.move (gFreeCopy0.player p0).hand.back! .exile none (isCopy := some true) (cause := some testCause)
-  let gFreeCopyPrompt := gFreeCopyEx.change (.pending (.resolutionChoice p0 (.castCopiesFree #[freeCopyId] 5 1)))
+  let gFreeCopyPrompt := gFreeCopyEx.change (.pending (.resolutionChoice p0 (.castDuringResolution (.freeCopies #[freeCopyId] 5 1))))
   let gFreeCopyCast := mustApply gFreeCopyPrompt p0 (.cast freeCopyId)
 
   let modalImpDef : CardDef := {

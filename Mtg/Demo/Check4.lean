@@ -473,7 +473,9 @@ def graveyardHas (g : Game) (name : String) : Bool :=
     let gX0 := g0.record (GameEvent.announced g0.turnNumber srcId (x := some 0))
     let off0 := gX0.applyAbilityEffect p0 fblthpKnowsTheWay.triggeredAbilities[0]!.effect #[] (some srcId)
     let before0 := off0.log.size
-    (match off0.pending with | .resolutionChoice _ (.searchLibrary elig 0 .handDistinctNames _ _) => elig.isEmpty | _ => false) &&
+    (match off0.pending with
+     | .resolutionChoice _ (.chooseObjects { candidates := elig, policy := .range _ 0 _ true, action := .finishSearch .hand .., .. }) => elig.isEmpty
+     | _ => false) &&
       (match applyInteractiveAsActor off0 "choose" [toString isl] with | .error _ => true | .ok _ => false) &&
       (match applyInteractiveAsActor off0 "decline" [] with
        | .error _ => false
@@ -489,7 +491,7 @@ def graveyardHas (g : Game) (name : String) : Bool :=
   let g0 := Tests.addToLibraryTop (Tests.emptyHand (Tests.emptyLibrary Tests.afterDraw p0) p0) ragingGoblin p0
   let offered := g0.beginLibrarySearch p0
     (fun c => c.isArtifact && c.isCreature && c.manaValue ≤ 2)
-    "an artifact creature card" (.battlefieldFromGraveyardOrLibrary #[(.plusOnePlusOne, 2)])
+    "an artifact creature card" (.battlefield false #[(.plusOnePlusOne, 2)])
     (alsoGraveyard := true)
   let before := offered.log.size
   match applyInteractiveAsActor offered "decline" [] with

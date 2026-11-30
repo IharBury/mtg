@@ -148,9 +148,11 @@ gives a creature minus five power. -/
   let g := castFra g icyReception [.chooseMode 0, .target (stackSpell g "Grizzly Bears")]
   let g := passBoth g
   match g.pending with
-  | .payOrLetCounter p 3 _ =>
-    let g := mustApply g p .decline
-    inGraveyard (resolved g) me "Grizzly Bears"
+  | .resolutionChoice p (.chooseBool _ (some cost) _ _ (.interp false true (some _)) _ _) =>
+    if cost.soleGenericMana? == some 3 then
+      let g := mustApply g p .decline
+      inGraveyard (resolved g) me "Grizzly Bears"
+    else false
   | _ => false
 #guard
   let g := resolved (castFra withGiant icyReception [.chooseMode 1, tgt withGiant "Hill Giant"])
@@ -176,7 +178,10 @@ def approachGraveyard : Game :=
   let before := handSize approachGraveyard me
   let g := passBoth (castFra approachGraveyard sphinxsApproach)
   handSize g me == before + 2 &&
-    (match g.pending with | .resolutionChoice _ (.sphinxsApproach _) => true | _ => false)
+    (match g.pending with
+     | .resolutionChoice _ (.chooseBool _ (some cost) _ _ (.interp ..) _ _) =>
+       cost.items.any (fun | .exile _ .stack .self => true | _ => false)
+     | _ => false)
 #guard
   let g := passBoth (castFra approachGraveyard sphinxsApproach)
   let g := mustApply g me .accept
@@ -230,7 +235,7 @@ def withSideboard : Game :=
   let outside := (g.objects.filter (·.zone == .outside me)).map (·.id)
   let g := mustApply g me (.choosePermanents outside)
   match g.pending with
-  | .resolutionChoice q (.extrapolatePick _ ids) =>
+  | .resolutionChoice q (.chooseObjects { candidates := ids, action := .extrapolatePick _, .. }) =>
     q == opp &&
       let g := mustApply g opp (.choosePermanents (ids.extract 0 1))
       inHand g me "Hill Giant" && (g.objects.any (fun o => o.zone == .outside me && o.name == "Craw Wurm"))
@@ -405,7 +410,7 @@ to it. -/
   let g := addToLibraryTop afterDraw grizzlyBears me
   let g := passBoth (castFra g somethingWorthSaving)
   match g.pending with
-  | .resolutionChoice _ (.mayPutMilledPermanent ids 1) =>
+  | .resolutionChoice _ (.chooseObjects { candidates := ids, policy := .range 0 1 true _, action := .toHand, .. }) =>
     let bears := ids.find? (fun id => (g.object! id).name == "Grizzly Bears")
     let g := mustApply g me (.choosePermanents #[bears.get!])
     inHand g me "Grizzly Bears" && life g me == 21
@@ -521,7 +526,8 @@ counter for every three cards in your graveyard. -/
   let g := castFra g theorixCharm [.chooseMode 0, .target (stackSpell g "Hexhaven Battalion")]
   let g := passBoth g
   match g.pending with
-  | .payOrLetCounter p 2 _ => inGraveyard (resolved (mustApply g p .decline)) me "Hexhaven Battalion"
+  | .resolutionChoice p (.chooseBool _ (some cost) _ _ (.interp false true (some _)) _ _) =>
+    cost.soleGenericMana? == some 2 && inGraveyard (resolved (mustApply g p .decline)) me "Hexhaven Battalion"
   | _ => false
 #guard
   let g := resolved (castFra withBears theorixCharm [.chooseMode 1, tgt withBears "Grizzly Bears"])
@@ -542,7 +548,7 @@ requires discarding a card). -/
   let g := mustApply g me (.cast (graveyardCard g me "Twinned Vision").id)
   let g := mustApply g me .pay
   match g.pending with
-  | .discardForAdditionalCost _ =>
+  | .resolutionChoice _ (.payProposalCost _ .discardCard) =>
     let g := mustApply g me (.discard (firstHandCard g me).id)
     let g := resolved g
     handSize g me == before - 1 + 2 && inExile g "Twinned Vision"

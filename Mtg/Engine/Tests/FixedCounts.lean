@@ -61,23 +61,23 @@ the token and puts no loyalty. -/
 
 /- Artifact and legendary spells cost less by a fixed or dynamic `ValueExpr`. -/
 #guard
-  let g := step afterDraw (.installEffect (.applyRuleMod .untilEndOfTurn
+  let g := step afterDraw (.installEffect (.applyRule .untilEndOfTurn
     (.costMod (.spells .you (.hasType .artifact)) (.reduceGeneric (.const 1)))))
   g.typeSpellCostLessThisTurn caster == #[(.artifact, 1)]
 
 #guard
-  let g := step afterDraw (.installEffect (.applyRuleMod .untilEndOfTurn
+  let g := step afterDraw (.installEffect (.applyRule .untilEndOfTurn
     (.costMod (.spells .you (.hasSupertype .legendary)) (.reduceGeneric (.const 2)))))
   g.supertypeSpellCostLessThisTurn caster == #[(.legendary, 2)]
 
 #guard
-  let g := step afterDraw (.installEffect (.applyRuleMod .untilEndOfTurn
+  let g := step afterDraw (.installEffect (.applyRule .untilEndOfTurn
     (.costMod (.spells .you (.hasType .artifact)) (.reduceGeneric otherCreaturesExpr))))
   g.typeSpellCostLessThisTurn caster == #[(.artifact, 0)]
 
 #guard
   let g0 := addPermanent afterDraw bear caster caster
-  let g := step g0 (.installEffect (.applyRuleMod .untilEndOfTurn
+  let g := step g0 (.installEffect (.applyRule .untilEndOfTurn
     (.costMod (.spells .you (.hasType .artifact)) (.reduceGeneric otherCreaturesExpr))))
   g.typeSpellCostLessThisTurn caster == #[(.artifact, 1)]
 

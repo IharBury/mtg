@@ -494,7 +494,7 @@ unfired Loki delayed triggers (MSH 109 / CR 603.7). -/
   let dt : DelayedTrigger :=
     { controller := me
       source := some b
-      kind := .lokiCopyNextInstantSorceryThisTurn (some b.id) 0
+      kind := .copyNextInstantSorceryThisTurn (some (some b.id, 0))
       cause := .oneShotEffect (some ⟨901⟩) (some b.id) (some me) }
   let g1 := g0.registerDelayedTrigger dt
   let (g2, _) := g1.move b.id (.graveyard me) none
@@ -519,12 +519,12 @@ trigger (MSH 109 / CR 603.7). -/
   let dtMe : DelayedTrigger :=
     { controller := me
       source := some b
-      kind := .lokiCopyNextInstantSorceryThisTurn (some b.id) 2
+      kind := .copyNextInstantSorceryThisTurn (some (some b.id, 2))
       cause := .oneShotEffect (some ⟨902⟩) (some b.id) (some me) }
   let dtOpp : DelayedTrigger :=
     { controller := opp
       source := none
-      kind := .lokiCopyNextInstantSorceryThisTurn none 2
+      kind := .copyNextInstantSorceryThisTurn (some (none, 2))
       cause := .oneShotEffect (some ⟨903⟩) none (some opp) }
   let g1 := (g0.registerDelayedTrigger dtMe).registerDelayedTrigger dtOpp
   let (g2, spell) := (quiet g1).allocObject lightningBolt me .stack (some me)
@@ -541,13 +541,13 @@ stays pending (MSH 109 / CR 603.7). -/
 #guard
   let g0 := quiet miniAfterDraw
   let dt2 : DelayedTrigger :=
-    { controller := me, source := none, kind := .lokiCopyNextInstantSorceryThisTurn none 2
+    { controller := me, source := none, kind := .copyNextInstantSorceryThisTurn (some (none, 2))
       cause := .oneShotEffect (some ⟨904⟩) none (some me) }
   let dt3 : DelayedTrigger :=
-    { controller := me, source := none, kind := .lokiCopyNextInstantSorceryThisTurn none 3
+    { controller := me, source := none, kind := .copyNextInstantSorceryThisTurn (some (none, 3))
       cause := .oneShotEffect (some ⟨905⟩) none (some me) }
   let dt0 : DelayedTrigger :=
-    { controller := me, source := none, kind := .lokiCopyNextInstantSorceryThisTurn none 0
+    { controller := me, source := none, kind := .copyNextInstantSorceryThisTurn (some (none, 0))
       cause := .oneShotEffect (some ⟨906⟩) none (some me) }
   let g1 := ((g0.registerDelayedTrigger dt2).registerDelayedTrigger dt3).registerDelayedTrigger dt0
   let (g2, spell) := (quiet g1).allocObject lightningBolt me .stack (some me)
@@ -1160,7 +1160,7 @@ accepted boast exiles use `.costPayment .exile` (CR 602.2b / 734.1). -/
       | _ => none)
   let lokiInitCause := EventCause.oneShotEffect (some ⟨g0.nextEffectId⟩) (some h.id) (some me)
   let gLoki0 := g0.registerDelayedTrigger
-    { controller := me, source := some h, kind := .lokiCopyNextInstantSorceryThisTurn (some h.id) 0, cause := lokiInitCause }
+    { controller := me, source := some h, kind := .copyNextInstantSorceryThisTurn (some (some h.id, 0)), cause := lokiInitCause }
   let destroyCause := EventCause.oneShotEffect (some ⟨gLoki0.nextEffectId⟩) (some b.id) (some opp)
   let (gLokiLeft, _) := (quiet gLoki0).move h.id (.graveyard me) none (cause := some destroyCause)
   let gPermStack :=
@@ -2050,7 +2050,7 @@ across all constituent moves, transforms, and continuous-effect creations
       g.millThenChooseForHand me 4 (fun o => o.printed.isLand) 2 false)
   let offeredIds :=
     match gMillChoose0.pending with
-    | .resolutionChoice _ (.chooseCards ids _ _) => ids
+    | .resolutionChoice _ (.chooseObjects { candidates := ids, .. }) => ids
     | _ => #[]
   let gMillChooseDone :=
     match gMillChoose0.answerResolutionChoice me (.objects offeredIds) with
@@ -2063,7 +2063,7 @@ across all constituent moves, transforms, and continuous-effect creations
       | _ => none)
   -- 9. `draw` and `mill` outside a resolving context record classified non-one-shot causes without
   --    bumping `nextEffectId`, while `drawThenLoseLife`, `drawEqualToughnessThenPutCreatures`,
-  --    `.twoPlayersDraw`, `millCollected` / `.milledSubtype`, and `.palantirMayDraw` `.decline`
+  --    `.twoPlayersDraw`, `millCollected` / `.milledSubtype`, and Palantir `.decline`
   --    share one `.oneShotEffect` cause across each instruction
   let gRawDraw := gLibSetup.draw me 2
   let rawDrawCauses :=
@@ -2096,7 +2096,7 @@ across all constituent moves, transforms, and continuous-effect creations
       g.applyEffect me Effect.drawEqualToughnessThenPutCreatures #[] (sourceId := some h.id))
   let lastMarchOffered :=
     match gLastMarch0.pending with
-    | .resolutionChoice _ (.chooseCards ids _ .creaturesToBattlefield) => ids
+    | .resolutionChoice _ (.chooseObjects { candidates := ids, action := .creaturesToBattlefield, .. }) => ids
     | _ => #[]
   let gLastMarchDone :=
     match gLastMarch0.answerResolutionChoice me (.objects lastMarchOffered) with
@@ -2123,9 +2123,12 @@ across all constituent moves, transforms, and continuous-effect creations
       match e.change with
       | .rules (.zone (.moved ..)) => e.cause?
       | _ => none)
-  let gPalantir0 :=
-    (gGrimaSetup.recordPutCounters h.id .influence 3).change (.pending (.resolutionChoice opp (.palantirMayDraw me h.id)))
-      |>.change (.pushContinuationFrame { resolvingContext := some (some h.id, me) })
+  let gPalantirPre :=
+    (gGrimaSetup.recordPutCounters h.id .influence 2).withResolvingContext (some h.id) me (fun g =>
+      g.applyTriggeredAbility me .onYourEndStepPalantir (some h.id) #[.player opp])
+  let palLib := (gPalantirPre.player me).library
+  let palTop2 := #[palLib[palLib.size - 1]!, palLib[palLib.size - 2]!]
+  let gPalantir0 := quiet (mustApply gPalantirPre me (.scry palTop2 #[]))
   let gPalantirDone :=
     match gPalantir0.answerResolutionChoice opp .decline with
     | .ok g' => g'
@@ -2136,31 +2139,8 @@ across all constituent moves, transforms, and continuous-effect creations
       | .rules (.zone (.moved ..)) => e.cause?
       | .rules (.life (.lost ..)) => e.cause?
       | _ => none)
-  let gPalantirRaw0 :=
-    (gGrimaSetup.recordPutCounters h.id .influence 3).change (.pending (.resolutionChoice opp (.palantirMayDraw me h.id)))
-  let gPalantirRawDone :=
-    match gPalantirRaw0.answerResolutionChoice opp .decline with
-    | .ok g' => g'
-    | .error _ => gPalantirRaw0
-  let palantirRawCauses :=
-    gPalantirRawDone.events.filterMap (fun e =>
-      match e.change with
-      | .rules (.zone (.moved ..)) => e.cause?
-      | .rules (.life (.lost ..)) => e.cause?
-      | _ => none)
   let balinAb : TriggeredAbility :=
     TriggeredAbility.ofPattern .thisEnters Effect.triggerDiscardHandDrawDamageIfStory.body
-  let gBalinRaw0 :=
-    gLibSetup.change (.pending (.resolutionChoice me (.mayDiscardHandBalin (some h.id))))
-  let gBalinRaw :=
-    match gBalinRaw0.answerResolutionChoice me .accept with
-    | .ok g' => g'
-    | .error _ => gBalinRaw0
-  let balinRawCauses :=
-    gBalinRaw.events.filterMap (fun e =>
-      match e.change with
-      | .rules (.zone (.moved ..)) => e.cause?
-      | _ => none)
   let gBalinRes0 :=
     gLibSetup.withResolvingContext (some h.id) me (fun g =>
       g.applyTriggeredAbility me balinAb (some h.id))
@@ -2173,9 +2153,11 @@ across all constituent moves, transforms, and continuous-effect creations
       match e.change with
       | .rules (.zone (.moved ..)) => e.cause?
       | _ => none)
+  let armorInstr : Instruction :=
+    .optional .you none (.seq #[Instruction.drawFixed 1, Instruction.drawFixed 1 .opponents]) .noop
   let gArmorEmpty0 :=
-    (emptyLibrary gLibSetup me).change (.pending (.resolutionChoice me (.mayDrawThenEachOpponentDraws 1)))
-      |>.change (.pushContinuationFrame { resolvingContext := some (some h.id, me) })
+    (emptyLibrary gLibSetup me).withResolvingContext (some h.id) me (fun g =>
+      g.applyAbilityEffect me { body := armorInstr } #[] (some h.id))
   let gArmorEmptyDone :=
     match gArmorEmpty0.answerResolutionChoice me .accept with
     | .ok g' => g'
@@ -2341,12 +2323,6 @@ across all constituent moves, transforms, and continuous-effect creations
     millSubtypeCauses.all (· == millSubtypeCauses[0]!) &&
     palantirCauses.size == 4 &&
     palantirCauses.all (· == palantirCauses[0]!) &&
-    palantirRawCauses.size == 4 &&
-    palantirRawCauses.all isClassifiedNonOneShot &&
-    gPalantirRawDone.nextEffectId == gPalantirRaw0.nextEffectId &&
-    balinRawCauses.size == handSize * 2 &&
-    balinRawCauses.all isClassifiedNonOneShot &&
-    gBalinRaw.nextEffectId == gBalinRaw0.nextEffectId &&
     balinResCauses.size == handSize * 2 &&
     (balinResCauses.extract 0 handSize).all (· == balinResCauses[0]!) &&
     (balinResCauses.extract handSize (handSize * 2)).all (· == balinResCauses[handSize]!) &&

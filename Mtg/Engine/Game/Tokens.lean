@@ -43,10 +43,6 @@ def dragon55flyingToken : CardDef :=
 def humanSoldierToken : CardDef :=
   creatureToken "Human Soldier" #[.human, .soldier] 1 1 (some .white)
 
-private def unreplacedCause : EventCause → EventCause
-  | .replaced _ orig => unreplacedCause orig
-  | other => other
-
 /-- Off-battlefield placeholder returned when token creation produces 0 tokens,
 pauses on `Pending.chooseReplacement`, or is skipped under CR 800.4b. Uses
 `noSourceSentinelId` so it can never collide with a real `ObjectId` (including `⟨0⟩`). -/
@@ -169,7 +165,7 @@ def createOneToken (g : Game) (controller : PlayerId) (printed : CardDef)
         | some curObj => g.nameWithToken curObj
         | none => g.nameWithToken obj
       let happenedCause := (g.events.findSomeRev? (·.cause?)).getD resolvedEtbCause
-      let baseHappenedCause := unreplacedCause happenedCause
+      let baseHappenedCause := happenedCause.unreplaced
       let g : Game :=
         match etb.tempCopyUntilEot with
         | some (_, copyCard) =>
@@ -287,164 +283,149 @@ def replaceTokenBatchesChoice (g : Game) (initialBatches : Array ProposedTokenBa
     return (#[], applied, none)
   if !applyFoodBonus then
     return (nonEmpty, applied, none)
-  let mut batches : Array ProposedTokenBatch := nonEmpty
-  let mut curApplied := applied
-  let mut curOrder := g.replacementOrder
-  let mut choice? : Option (PlayerId × Array ReplacementId) := none
-  let mut fuel := 32
-  while fuel > 0 do
-    fuel := fuel - 1
-    let ctrl := nonEmpty[0]!.controller
-    let anyWatch := batches.any (fun b => g.tokenBatchWatchesCreation b.controller b.printed)
-    if !anyWatch then
-      fuel := 0
-    else
-      let hasFood := batches.any (fun b => g.tokenBatchIsFood b.controller b.printed)
-      let hasArtifact := batches.any (fun b => g.tokenBatchIsArtifact b.controller b.printed)
-      let preBatchPermOk (o : GameObject) : Bool :=
-        g.currentBatch.isNone ||
-          g.openBatch.objects.any (fun pre => pre.id == o.id && pre.isOnBattlefield)
-      let ctrlPerms := (g.permanentsOf ctrl).filter preBatchPermOk
-      let mut specs : Array ReplacementSpec := #[]
-      for o in ctrlPerms do
-        let env : EvalEnv := { controller := ctrl, sourceId := some o.id }
-        for ab in g.staticAbilities o do
-          match ab with
-          | .replacement cond? spec =>
-            if cond?.all (EvalExpr.evalCondition g env) then
-              for sp in spec.flatten do
-                match sp with
-                | .extraTokenWith who triggerPred _ _ =>
-                  if includeKindReplacements && EvalExpr.matchesPlayerFilter g env who ctrl then
-                    let matchesBatch :=
-                      if triggerPred == .hasSubtype (.literal .food) then hasFood
-                      else batches.any fun b =>
-                        EvalExpr.evalObjectPred g env (.live (g.tokenBatchProbe b.controller b.printed)) triggerPred
-                    if matchesBatch then
-                      specs := specs.push {
-                        id := { kind := .foodAlsoCreatesTreasure, object := some o.id }
-                        source := some o.id
-                        controller := some ctrl
-                        affectedPlayer := ctrl
-                        kind := .createExtraTokenWithFood ctrl treasureToken
-                      }
-                | .replaceTokens who fromPred toTok =>
-                  if includeKindReplacements && EvalExpr.matchesPlayerFilter g env who ctrl then
-                    let matchesBatch :=
-                      if fromPred == .hasType .artifact then hasArtifact
-                      else batches.any fun b =>
-                        EvalExpr.evalObjectPred g env (.live (g.tokenBatchProbe b.controller b.printed)) fromPred
-                    if matchesBatch then
-                      let newCard : CardDef :=
-                        match toTok with
-                        | .custom s =>
-                          let defaultName :=
-                            if s.subtypes == #[.sculpture, .treasure] then "Sculpture"
-                            else String.intercalate " " (s.subtypes.toList.map CardSubtype.englishName)
-                          { name := s.name?.getD defaultName
-                            supertypes := s.supertypes
-                            types := s.types
-                            subtypes := s.subtypes.map CardSubtype.englishName
-                            power := (s.power?.map (EvalExpr.evalValue g env)).map .fixed
-                            toughness := (s.toughness?.map (EvalExpr.evalValue g env)).map .fixed
-                            loyalty := s.loyalty?
-                            colorIndicator := if s.colors.isColorless then none else some s.colors
-                            keywords := s.keywords
-                            isToken := true }
-                        | _ => dragon55flyingToken
-                      let kindId : ReplacementEffectKind :=
-                        if fromPred == .hasType .artifact then .artifactTokensBecomeDragons
-                        else .artifactTokensBecome
-                      specs := specs.push {
-                        id := { kind := kindId, object := some o.id }
-                        source := some o.id
-                        controller := some ctrl
-                        affectedPlayer := ctrl
-                        kind := .artifactTokensBecome ctrl newCard fromPred
-                      }
-                | .multiplyTokens who factor =>
-                  if includeMultiplier && factor > 1 && EvalExpr.matchesPlayerFilter g env who ctrl then
-                    specs := specs.push {
-                      id := { kind := .tokenDoubling, object := some o.id }
-                      source := some o.id
-                      controller := some ctrl
-                      affectedPlayer := ctrl
-                      kind := .multiplyTokenCreation ctrl factor
-                    }
+  let ctrl := nonEmpty[0]!.controller
+  let res :=
+    g.runReplacementLoopPure nonEmpty
+      (fun batches =>
+        let anyWatch := batches.any (fun b => g.tokenBatchWatchesCreation b.controller b.printed)
+        if !anyWatch then #[]
+        else Id.run do
+          let hasFood := batches.any (fun b => g.tokenBatchIsFood b.controller b.printed)
+          let hasArtifact := batches.any (fun b => g.tokenBatchIsArtifact b.controller b.printed)
+          let preBatchPermOk (o : GameObject) : Bool :=
+            g.currentBatch.isNone ||
+              g.openBatch.objects.any (fun pre => pre.id == o.id && pre.isOnBattlefield)
+          let ctrlPerms := (g.permanentsOf ctrl).filter preBatchPermOk
+          let mut specs : Array ReplacementSpec := #[]
+          for o in ctrlPerms do
+            let env : EvalEnv := { controller := ctrl, sourceId := some o.id }
+            for ab in g.staticAbilities o do
+              match ab with
+              | .replacement cond? spec =>
+                if cond?.all (EvalExpr.evalCondition g env) then
+                  for sp in spec.flatten do
+                    match sp with
+                    | .extraTokenWith who triggerPred _ _ =>
+                      if includeKindReplacements && EvalExpr.matchesPlayerFilter g env who ctrl then
+                        let matchesBatch :=
+                          if triggerPred == .hasSubtype (.literal .food) then hasFood
+                          else batches.any fun b =>
+                            EvalExpr.evalObjectPred g env (.live (g.tokenBatchProbe b.controller b.printed)) triggerPred
+                        if matchesBatch then
+                          specs := specs.push {
+                            id := { kind := .foodAlsoCreatesTreasure, object := some o.id }
+                            source := some o.id
+                            controller := some ctrl
+                            affectedPlayer := ctrl
+                            kind := .createExtraTokenWithFood ctrl treasureToken
+                          }
+                    | .replaceTokens who fromPred toTok =>
+                      if includeKindReplacements && EvalExpr.matchesPlayerFilter g env who ctrl then
+                        let matchesBatch :=
+                          if fromPred == .hasType .artifact then hasArtifact
+                          else batches.any fun b =>
+                            EvalExpr.evalObjectPred g env (.live (g.tokenBatchProbe b.controller b.printed)) fromPred
+                        if matchesBatch then
+                          let newCard : CardDef :=
+                            match toTok with
+                            | .custom s =>
+                              let defaultName :=
+                                if s.subtypes == #[.sculpture, .treasure] then "Sculpture"
+                                else String.intercalate " " (s.subtypes.toList.map CardSubtype.englishName)
+                              { name := s.name?.getD defaultName
+                                supertypes := s.supertypes
+                                types := s.types
+                                subtypes := s.subtypes.map CardSubtype.englishName
+                                power := (s.power?.map (EvalExpr.evalValue g env)).map .fixed
+                                toughness := (s.toughness?.map (EvalExpr.evalValue g env)).map .fixed
+                                loyalty := s.loyalty?
+                                colorIndicator := if s.colors.isColorless then none else some s.colors
+                                keywords := s.keywords
+                                isToken := true }
+                            | _ => dragon55flyingToken
+                          let kindId : ReplacementEffectKind :=
+                            if fromPred == .hasType .artifact then .artifactTokensBecomeDragons
+                            else .artifactTokensBecome
+                          specs := specs.push {
+                            id := { kind := kindId, object := some o.id }
+                            source := some o.id
+                            controller := some ctrl
+                            affectedPlayer := ctrl
+                            kind := .artifactTokensBecome ctrl newCard fromPred
+                          }
+                    | .multiplyTokens who factor =>
+                      if includeMultiplier && factor > 1 && EvalExpr.matchesPlayerFilter g env who ctrl then
+                        specs := specs.push {
+                          id := { kind := .tokenDoubling, object := some o.id }
+                          source := some o.id
+                          controller := some ctrl
+                          affectedPlayer := ctrl
+                          kind := .multiplyTokenCreation ctrl factor
+                        }
+                    | _ => pure ()
+              | _ => pure ()
+          for (_, eff) in g.activeEffects do
+            match eff with
+            | .replacement spec d =>
+              if g.durationActive d then
+                match spec.kind with
+                | .createExtraTokenWithFood p _ =>
+                  if includeKindReplacements && p == ctrl && hasFood then
+                    specs := specs.push { spec with affectedPlayer := ctrl }
+                | .artifactTokensBecome p _ fromPred =>
+                  let matchesBatch :=
+                    if fromPred == .hasType .artifact then hasArtifact
+                    else batches.any fun b =>
+                      EvalExpr.evalObjectPred g { controller := ctrl } (.live (g.tokenBatchProbe b.controller b.printed)) fromPred
+                  if includeKindReplacements && p == ctrl && matchesBatch then
+                    specs := specs.push { spec with affectedPlayer := ctrl }
+                | .multiplyTokenCreation p _ =>
+                  if includeMultiplier && p == ctrl then
+                    specs := specs.push { spec with affectedPlayer := ctrl }
                 | _ => pure ()
-          | _ => pure ()
-      for (_, eff) in g.activeEffects do
-        match eff with
-        | .replacement spec d =>
-          if g.durationActive d then
-            match spec.kind with
-            | .createExtraTokenWithFood p _ =>
-              if includeKindReplacements && p == ctrl && hasFood then
-                specs := specs.push { spec with affectedPlayer := ctrl }
-            | .artifactTokensBecome p _ fromPred =>
-              let matchesBatch :=
-                if fromPred == .hasType .artifact then hasArtifact
-                else batches.any fun b =>
-                  EvalExpr.evalObjectPred g { controller := ctrl } (.live (g.tokenBatchProbe b.controller b.printed)) fromPred
-              if includeKindReplacements && p == ctrl && matchesBatch then
-                specs := specs.push { spec with affectedPlayer := ctrl }
-            | .multiplyTokenCreation p _ =>
-              if includeMultiplier && p == ctrl then
-                specs := specs.push { spec with affectedPlayer := ctrl }
             | _ => pure ()
-        | _ => pure ()
-      let candidates := specs.map (fun s => (ReplacementOrPrevention.replacement s).toCandidate)
-      match g.selectNextReplacementStep candidates curApplied curOrder with
-      | .none => fuel := 0
-      | .needChoice chooser choices ord' =>
-        curOrder := ord'
-        choice? := some (chooser, choices)
-        fuel := 0
-      | .chosen chosen ord' =>
-        curOrder := ord'
-        match specs.find? (fun s => s.id == chosen.id) with
-        | none => fuel := 0
-        | some spec =>
-          curApplied := curApplied.push chosen.id
-          match spec.kind with
-          | .createExtraTokenWithFood _ extraCard =>
-            let mut updated : Array ProposedTokenBatch := #[]
-            let mut bonuses : Array ProposedTokenBatch := #[]
-            for b in batches do
-              if g.tokenBatchIsFood b.controller b.printed then
-                let c' := g.wrapReplacedCause chosen.id b.cause (some b.controller)
-                updated := updated.push { b with cause := c' }
-                bonuses := bonuses.push {
-                  controller := b.controller
-                  printed := extraCard
-                  count := b.count
-                  tapped := b.tapped
-                  attacking := b.attacking
-                  attackingTarget := b.attackingTarget
-                  extraCounters := b.extraCounters
-                  cause := c'
-                  isBonus := true
-                }
-              else
-                updated := updated.push b
-            batches := updated ++ bonuses
-          | .artifactTokensBecome _ newCard fromPred =>
-            batches := batches.map (fun b =>
-              let matchesB :=
-                if fromPred == .hasType .artifact then g.tokenBatchIsArtifact b.controller b.printed
-                else EvalExpr.evalObjectPred g { controller := b.controller } (.live (g.tokenBatchProbe b.controller b.printed)) fromPred
-              if matchesB then
-                { b with
-                  printed := newCard
-                  cause := g.wrapReplacedCause chosen.id b.cause (some b.controller) }
-              else b)
-          | .multiplyTokenCreation _ factor =>
-            batches := batches.map (fun b =>
+          return specs.map fun s => ((ReplacementOrPrevention.replacement s).toCandidate, s))
+      (fun batches chosen spec =>
+        match spec.kind with
+        | .createExtraTokenWithFood _ extraCard => Id.run do
+          let mut updated : Array ProposedTokenBatch := #[]
+          let mut bonuses : Array ProposedTokenBatch := #[]
+          for b in batches do
+            if g.tokenBatchIsFood b.controller b.printed then
+              let c' := g.wrapReplacedCause chosen.id b.cause (some b.controller)
+              updated := updated.push { b with cause := c' }
+              bonuses := bonuses.push {
+                controller := b.controller
+                printed := extraCard
+                count := b.count
+                tapped := b.tapped
+                attacking := b.attacking
+                attackingTarget := b.attackingTarget
+                extraCounters := b.extraCounters
+                cause := c'
+                isBonus := true
+              }
+            else
+              updated := updated.push b
+          return updated ++ bonuses
+        | .artifactTokensBecome _ newCard fromPred =>
+          batches.map (fun b =>
+            let matchesB :=
+              if fromPred == .hasType .artifact then g.tokenBatchIsArtifact b.controller b.printed
+              else EvalExpr.evalObjectPred g { controller := b.controller } (.live (g.tokenBatchProbe b.controller b.printed)) fromPred
+            if matchesB then
               { b with
-                count := b.count * factor
-                cause := g.wrapReplacedCause chosen.id b.cause (some b.controller) })
-          | _ => pure ()
-  return (batches, curApplied, choice?)
+                printed := newCard
+                cause := g.wrapReplacedCause chosen.id b.cause (some b.controller) }
+            else b)
+        | .multiplyTokenCreation _ factor =>
+          batches.map (fun b =>
+            { b with
+              count := b.count * factor
+              cause := g.wrapReplacedCause chosen.id b.cause (some b.controller) })
+        | _ => batches)
+      (applied := applied) (maxSteps := 32)
+  return (res.state, res.applied, res.choice?)
 
 /-- Run the CR 616.1 replacement loop on a proposed token-creation batch
 (CR 614.1a / 614.5 / 614.6 / 616.1), returning `(batches, applied, choice?)`. -/
@@ -1176,7 +1157,13 @@ def createKindTokens (g : Game) (controller : PlayerId) (kind : TokenSpec)
           let ids := cands.filterMap Prod.fst
           if ids.size > 1 then
             g.beginResolutionChoice controller
-              (.chooseTokenCopyObject ids mods n tapped attacking attackingTarget extraCounters cause envWithX.sourceId)
+              (.chooseObjects {
+                candidates := ids
+                prompt := s!"choose an object to copy ({n} token(s))"
+                policy := .range 1 1 false
+                defaultPick := .first 1
+                action := .createTokenCopy mods n tapped attacking attackingTarget extraCounters cause envWithX.sourceId
+                autoResolveOnSingle := true })
               s!"{(g.player controller).name} chooses an object to copy"
           else
             let resolvedTarget := g.resolveEnteringAttackTarget? controller attacking attackingTarget

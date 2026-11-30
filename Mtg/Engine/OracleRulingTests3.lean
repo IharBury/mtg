@@ -31,7 +31,8 @@ def eaglesReturnToken : Game :=
   g.returnOwnedCreaturesScheduleBirds ⟨0⟩ #[tok.id]
 
 def eaglesTokenCountedOk : Bool :=
-  eaglesReturnToken.delayedTriggers.any (fun dt => dt.controller == ⟨0⟩ && dt.kind == .eaglesBirds 1) &&
+  eaglesReturnToken.delayedTriggers.any (fun dt => dt.controller == ⟨0⟩ &&
+      dt.kind == .atNextStep .upkeep { body := Instruction.createTokensFixed .birdSoldier 1 }) &&
     eaglesReturnToken.objects.any (fun o =>
       o.name == "Human Soldier" && o.zone == .hand ⟨0⟩) &&
     (ruling 78).comment.contains "creature tokens that were returned"
@@ -69,7 +70,7 @@ def bolgMaySacPending : Game :=
 
 def bolgReflexivePendingOk : Bool :=
   (match bolgMaySacPending.pending with
-   | .maySacrificeAnotherBolg p _ => p == ⟨0⟩
+   | .resolutionChoice p (.chooseObjects { action := .payPickThen .., .. }) => p == ⟨0⟩
    | _ => false) &&
     (ruling 98).comment.contains "reflexive triggered ability" &&
     (ruling 98).comment.contains "without a target"
@@ -1095,7 +1096,9 @@ def mentorPayOnceOk : Bool :=
   let g := g.applyTriggeredAbility ⟨0⟩
     (.onAnotherCreatureYouControlPowerAtMostEntersMayPayDraw 2 1)
     (some (namedPermanent g "Mentor of the Meek").id)
-  g.pending == .mayPayGeneric ⟨0⟩ 1 &&
+  (match g.pending with
+   | .resolutionChoice ⟨0⟩ (.chooseBool _ (some c) 1 ..) => c.mana.genericCount == 1
+   | _ => false) &&
     (ruling 326).comment.contains "can't pay {1} multiple times"
 
 #guard mentorPayOnceOk

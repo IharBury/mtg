@@ -31,7 +31,7 @@ def named (g : Game) (name : String) : GameObject :=
 
 def lookedId (g : Game) (name : String) : Option ObjectId :=
   match g.pending with
-  | .mayCastFromLooked _ ids _ =>
+  | .resolutionChoice _ (.castDuringResolution { eligible := ids, isLookedLibrary := true, .. }) =>
     ids.find? (fun id => (g.findObject? id).any (·.name == name))
   | _ => none
 
@@ -59,7 +59,7 @@ def kingpinOffer : Game :=
 
 #guard
   match kingpinOffer.pending with
-  | .resolutionChoice q .kingpinMayPay2Life => q == me
+  | .resolutionChoice q (.chooseBool ..) => q == me
   | _ => false
 
 def kingpinDeclines : Game :=
@@ -106,7 +106,7 @@ def daredevilOffer (top : CardDef) : Game :=
 
 #guard
   match (daredevilOffer lightningBolt).pending with
-  | .resolutionChoice q (.daredevilMayExile _) => q == me
+  | .resolutionChoice q (.chooseBool ..) => q == me
   | _ => false
 
 def daredevilDeclines : Game :=
@@ -192,13 +192,13 @@ def cubeAttacking : Game := cubeLook true
 
 #guard
   match cubeQuiet.pending with
-  | .mayCastFromLooked p ids maxMv =>
+  | .resolutionChoice p (.castDuringResolution { eligible := ids, maxManaValue? := some maxMv, isLookedLibrary := true, .. }) =>
     p == me && maxMv == 0 && ids.size == 6
   | _ => false
 
 #guard
   match cubeAttacking.pending with
-  | .mayCastFromLooked p ids maxMv =>
+  | .resolutionChoice p (.castDuringResolution { eligible := ids, maxManaValue? := some maxMv, isLookedLibrary := true, .. }) =>
     p == me && maxMv == 2 && ids.size == 6 &&
       (lookedId cubeAttacking "Lightning Bolt").isSome &&
       (lookedId cubeAttacking "Hill Giant").isSome

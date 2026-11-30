@@ -470,7 +470,7 @@ def graveyardCardNamed (g : Game) (p : PlayerId) (name : String) : GameObject :=
 
 def discardNamed (g : Game) (p : PlayerId) (name : String) : Game :=
   match g.pending with
-  | .chooseDiscardCard q _ =>
+  | .resolutionChoice q (.chooseObjects { acceptDiscardAlias := true, .. }) =>
     if q == p then mustApply g p (.discard (handCardNamed g p name).id) else g
   | _ => g
 

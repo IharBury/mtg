@@ -25,16 +25,6 @@ Key properties:
 namespace Mtg.Engine
 namespace Game
 
-/-- Reserved `stepEnv` slot used by interactive prompts (`Pending.mayResolve`,
-`Pending.chooseLibraryPlacement`, `Pending.chooseTriggerOr`, `Pending.payOrLetCounter`,
-`Pending.tapHumans`, `ResolutionChoice.worldsPutCreatures`, optional-cost prompts) to hand
-their outcome back to suspended `InterpCont` frames. -/
-def interpChoiceVar : VarId := ⟨999⟩
-
-/-- Reserved `stepEnv` slot used by paused `trackExcess` damage loops to hand
-their accumulated excess damage back to the enclosing `.bindClose` frame. -/
-def interpExcessDamageVar : VarId := ⟨998⟩
-
 /-! ### CR 614.6 Event-Slice `StepOutcome` Summarization -/
 
 private def pushUniq {α : Type} [BEq α] (xs : Array α) (x : α) : Array α :=
@@ -722,34 +712,6 @@ private def applyAfterTokensEnter (g : Game) (env : EvalEnv) (ctx : InterpCtx)
     g.promptTriggerTargetsIfNeeded
   else g
 
-/-- Ask each opponent in `opponents` to sacrifice a creature that dealt combat
-damage to `controller` this turn, then sacrifice all chosen creatures together
-(Witch-king of Angmar). -/
-partial def beginSacDamagers (g : Game) (controller : PlayerId)
-    (opponents : Array PlayerId)
-    (chosen : Array (PlayerId × ObjectId) := #[]) : Game :=
-  match opponents[0]? with
-  | none =>
-    if chosen.isEmpty then g
-    else
-      let preBf := g.battlefield
-      g.withBatch none fun g =>
-        g.sacrificePermanentsLoop chosen (preBattlefield := some preBf)
-  | some p =>
-    let rest := opponents.extract 1 opponents.size
-    let ids :=
-      ((g.creaturesControlledBy p).filter (fun o =>
-        (g.combatDamageToPlayers o.id).contains controller)).map (·.id)
-    if ids.isEmpty then
-      let g :=
-        g.logMsg s!"{(g.player p).name} controls no creature that dealt combat damage this turn"
-      g.beginSacDamagers controller rest chosen
-    else if ids.size == 1 then
-      g.beginSacDamagers controller rest (chosen.push (p, ids[0]!))
-    else
-      g.beginResolutionChoice p (.sacrificeDamager ids rest controller chosen)
-        s!"{(g.player p).name} chooses a creature that dealt combat damage to sacrifice"
-
 private def moveOneObject (g : Game) (env : EvalEnv) (ctx : InterpCtx) (o : GameObject)
     (dest : DestZoneSpec) (verb : ZoneVerb) (mods : MoveMods) (cause : EventCause) :
     Game × Option InterpCont :=
@@ -891,9 +853,16 @@ private def moveOneObject (g : Game) (env : EvalEnv) (ctx : InterpCtx) (o : Game
     if ownerChoosesTopBottom && o.isOnBattlefield then
       let topInstr : Instruction := .moveZone (.target 0) (.library whose pos false) verb { mods with choice? := none }
       let botInstr : Instruction := .moveZone (.target 0) (.library whose .bottom false) verb { mods with choice? := none }
-      let g :=
-        (g.change (.pending (.chooseLibraryPlacement o.owner (some o.id)))).logMsg
-          s!"{(g.player o.owner).name} chooses top or bottom of their library for {oName}"
+      let topLabel : String :=
+        match pos with
+        | .fromTop (.const 1) => "second from the top"
+        | .fromTop (.const 2) => "third from the top"
+        | _ => "top"
+      let defaultIdx : Nat := if topLabel == "top" then 1 else 0
+      let g := g.beginResolutionChoice o.owner
+        (.chooseOption (.mode (.interp true topLabel (some o.id) false defaultIdx (some ctx.controller))
+          #[0, 1] s!"choose {topLabel} (mode 1) or bottom (mode 2)"))
+        s!"{(g.player o.owner).name} puts {oName} {topLabel} or on the bottom of their library"
       (g, some (.chooseBranch #[topInstr, botInstr] true))
     else if pos == .bottomRandom then
       (g.requestOrderInto #[o.id] (.library dstP)
@@ -988,7 +957,18 @@ private def finishCopyAndCastCopies (g : Game) (env : EvalEnv) (ctx : InterpCtx)
   else if gp.maxCasts? == some 1 && gp.maxTotalManaValue?.isNone && copies.size == 1 then
     let copyId := copies[0]!
     let copyName := (g.findObject? copyId).map g.name |>.getD "the card"
-    g.beginResolutionChoice beneficiary (.mayCastCopy copyId)
+    g.beginResolutionChoice beneficiary
+      (.castDuringResolution {
+        eligible := #[copyId]
+        withoutPaying := gp.freeCast
+        acceptSingle := true
+        defaultTryCast := false
+        agentTryCast := true
+        cleanup := .ceaseCopy
+        prompt :=
+          if gp.freeCast then "may cast the copy without paying its mana cost (accept/cast or decline)"
+          else "may cast the copy (accept/cast or decline)"
+      })
       (if gp.freeCast then
         s!"{(g.player beneficiary).name} may cast the copy of {copyName} without paying its mana cost"
        else
@@ -996,7 +976,8 @@ private def finishCopyAndCastCopies (g : Game) (env : EvalEnv) (ctx : InterpCtx)
   else
     let maxMv := gp.maxTotalManaValue?.map (fun v => (EvalExpr.evalValue g env v).toNat) |>.getD 1000
     let maxCasts := gp.maxCasts?.getD copies.size
-    g.beginResolutionChoice beneficiary (.castCopiesFree copies maxMv maxCasts)
+    g.beginResolutionChoice beneficiary
+      (.castDuringResolution (.freeCopies copies maxMv maxCasts))
       (if gp.freeCast then
         s!"{(g.player beneficiary).name} may cast copies without paying their mana costs"
        else
@@ -1102,11 +1083,21 @@ private def execMoveZone (g : Game) (ctx : InterpCtx) (objs : ObjectExpr) (dest 
           match (EvalExpr.evalPlayer g env victimExpr)[0]? with
           | some victim =>
             let g := g.revealHand victim
-            if (g.revealedHandChoices victim false).isEmpty then
+            let cands := g.revealedHandChoices victim false
+            if cands.isEmpty then
               (g.logMsg s!"{(g.player victim).name} has no nonland card", #[])
             else
-              (g.beginResolutionChoice chooser (.exileFromRevealedHand victim ctx.sourceId)
-                s!"{(g.player chooser).name} chooses a nonland card to exile", #[])
+              (g.beginResolutionChoice chooser
+                (.chooseObjects {
+                  candidates := cands
+                  prompt := s!"choose a nonland card from {(g.player victim).name}'s hand to exile"
+                  policy := .range 1 1 false
+                  defaultPick := .first 1
+                  action := .resumeInterp
+                  subjectPlayer? := some victim
+                })
+                s!"{(g.player chooser).name} chooses a nonland card to exile",
+               #[.onObjectsChoice (.exileRevealedHand chooser victim ctx.sourceId cause)])
           | none => (g, #[])
         | _, _ =>
           let cands := cands.filter fun o =>
@@ -1136,7 +1127,8 @@ private def execMoveZone (g : Game) (ctx : InterpCtx) (objs : ObjectExpr) (dest 
           else
             (g.changes #[
               .pending (.resolveRandom (.chooseObject (cands.map (·.id)))),
-              .afterRandom (.discardRandom chooser)], #[])
+              .afterRandom (.continueInterpreter chooser)],
+             #[.afterRandomObject (.discard chooser)])
         else if hi == 0 then
           (g, #[])
         else if let some (.hasType ty) := ch.unlessMatching? then
@@ -1171,7 +1163,17 @@ private def execMoveZone (g : Game) (ctx : InterpCtx) (objs : ObjectExpr) (dest 
           (g.withBatch (some cause) fun g =>
             g.sacrificePermanentsLoop pairs (preBattlefield := some preBf) (cause := some cause), #[])
         else if ch.extremeMetric? == some (false, .stat .power) && lo == 1 && hi == 1 then
-          (g.beginResolutionChoice chooser (.sacrificeLeastPower (cands.map (·.id)))
+          (g.beginResolutionChoice chooser
+            (.chooseObjects {
+              candidates := cands.map (·.id)
+              prompt := "choose a least-power creature to sacrifice"
+              policy := .range 1 1 false
+              defaultPick := .first 1
+              action := .sacrificeOne " (least power)"
+              acceptSacrificeAlias := true
+              liveZone? := some .battlefield
+              autoResolveOnSingle := true
+            })
             s!"{(g.player chooser).name} has creatures tied for least power and chooses one to sacrifice", #[])
         else
           let preBf := g.battlefield
@@ -1296,6 +1298,15 @@ private def execMoveZone (g : Game) (ctx : InterpCtx) (objs : ObjectExpr) (dest 
             if mods.grantPlayPerm?.isSome then
               (EvalExpr.evalPlayer g env whoExpr).foldl (fun g p =>
                 g.logMsg s!"{(g.player p).name} has no cards in their library to exile") g
+            else g
+          | .target slotIdx, _ =>
+            if ctx.targets[slotIdx]?.isSome then
+              g.logMsg "The target is an illegal target"
+            else g
+          | .inZones (.handOf whoExpr) _, .graveyard =>
+            if verb == .discard then
+              (EvalExpr.evalPlayer g env whoExpr).foldl (fun g p =>
+                g.logMsg s!"{(g.player p).name} discards 0 card(s)") g
             else g
           | _, _ => g
         (g, #[])
@@ -1438,7 +1449,14 @@ private def execCreateTokensLoop (g : Game) (env : EvalEnv) (ctx : InterpCtx)
           | some (ids, cmods) =>
             g := g.change (.recentTokenIds #[])
             g := g.beginResolutionChoice p
-              (.chooseTokenCopyObject ids cmods n mods.tapped true none extraCounters (some cause) ctx.sourceId oppTargets)
+              (.chooseObjects {
+                candidates := ids
+                prompt := "choose an object to copy"
+                policy := .range 1 1 false
+                defaultPick := .first 1
+                action := .createTokenCopy cmods n mods.tapped true none extraCounters (some cause) ctx.sourceId oppTargets
+                autoResolveOnSingle := true
+              })
               s!"{(g.player p).name} chooses an object to copy"
           | none =>
             match g.resolveTokenPrinted? spec ctx.chosenX envWithX (controller := p) with
@@ -1740,7 +1758,7 @@ private def execCounterOpStep (g : Game) (ctx : InterpCtx)
           return g
   return g
 
-private def execPermanent (g : Game) (ctx : InterpCtx) (op : PermanentOp) : Game :=
+private def execPermanent (g : Game) (ctx : InterpCtx) (op : PermanentOp) : Game × Array InterpCont :=
   let env := interpEnv g ctx
   let cause := interpCause g ctx
   match op with
@@ -1764,14 +1782,24 @@ private def execPermanent (g : Game) (ctx : InterpCtx) (op : PermanentOp) : Game
         | some fp => live.filter (fun o => EvalExpr.evalObjectPred g env (.live o) fp)
         | none => live
       if tapped && ch.count == .anyNumber && cands.all (fun o => g.hasSubtype o .human && !o.status.tapped) then
-        (g.change (.pending (.tapHumans chooser))).logMsg
-          s!"{(g.player chooser).name} may tap any number of untapped Humans they control"
+        let candIds := cands.map (·.id)
+        (g.beginResolutionChoice chooser
+          (.chooseObjects {
+            candidates := candIds
+            prompt := "may tap any number of untapped Humans you control"
+            policy := .range 0 candIds.size true
+            defaultPick := .agentAll
+            action := .resumeInterp
+            liveZone? := some .battlefield
+          })
+          s!"{(g.player chooser).name} may tap any number of untapped Humans they control",
+         #[.onObjectsChoice (.tapObjects chooser)])
       else
         let (_, hi) := evalInterpCountRange g env ch.count
         let pick := cands.extract 0 (min hi cands.size)
-        if pick.isEmpty then g
+        if pick.isEmpty then (g, #[])
         else
-          g.withBatch (some cause) fun g =>
+          (g.withBatch (some cause) fun g =>
             if tapped then
               pick.foldl (fun g o =>
                 match g.findObject? o.id with
@@ -1779,11 +1807,11 @@ private def execPermanent (g : Game) (ctx : InterpCtx) (op : PermanentOp) : Game
                 | none => g) g
             else
               g.untapPermanentsLoop (pick.map (·.id)) (cause := some cause) (logged := true)
-                (sourceId := ctx.sourceId)
+                (sourceId := ctx.sourceId), #[])
     | none =>
-      if live.isEmpty then g
+      if live.isEmpty then (g, #[])
       else
-        g.withBatch (some cause) fun g =>
+        (g.withBatch (some cause) fun g =>
           if tapped then
             live.foldl (fun g o =>
               match g.findObject? o.id with
@@ -1791,7 +1819,7 @@ private def execPermanent (g : Game) (ctx : InterpCtx) (op : PermanentOp) : Game
               | none => g) g
           else
             g.untapPermanentsLoop (live.map (·.id)) (cause := some cause) (logged := true)
-              (sourceId := ctx.sourceId)
+              (sourceId := ctx.sourceId), #[])
   | .modifyCounters mode objs choice? =>
     let allowExileTime : Bool :=
       match mode with | .remove (some .time) _ | .put .time _ => true | _ => false
@@ -1804,30 +1832,45 @@ private def execPermanent (g : Game) (ctx : InterpCtx) (op : PermanentOp) : Game
         | .controller | .owner => ctx.controller
         | .player pe => (EvalExpr.evalPlayer g env pe)[0]?.getD ctx.controller
       let withCounters := live.filter (·.status.hasCounters)
+      let removeOneFrom (g : Game) (cur : GameObject) : Game :=
+        let kind? : Option CounterKind :=
+          if cur.status.plusOnePlusOne > 0 then some .plusOnePlusOne
+          else if cur.status.indestructibleCounters > 0 then some .indestructible
+          else cur.status.toCounterBag[0]?.map (·.1)
+        match kind? with
+        | some k =>
+          let nm := g.name cur
+          (g.recordRemoveCounters cur.id k 1 (byPlayer := some chooser) (cause := some cause))
+            |>.logMsg s!"A counter is removed from {nm}"
+        | none => g
       match ctx.targets[0]? with
       | some (Target.permanent id) =>
         match g.findObject? id with
         | some cur =>
-          if withCounters.any (·.id == cur.id) then
-            let kind? : Option CounterKind :=
-              if cur.status.plusOnePlusOne > 0 then some .plusOnePlusOne
-              else if cur.status.indestructibleCounters > 0 then some .indestructible
-              else cur.status.toCounterBag[0]?.map (·.1)
-            match kind? with
-            | some k =>
-              let nm := g.name cur
-              (g.recordRemoveCounters cur.id k 1 (byPlayer := some chooser) (cause := some cause))
-                |>.logMsg s!"A counter is removed from {nm}"
-            | none => g
-          else
-            g.logMsg "You must remove a counter from a creature you control if you can"
+          if withCounters.any (·.id == cur.id) then (removeOneFrom g cur, #[])
+          else (g.logMsg "You must remove a counter from a creature you control if you can", #[])
         | none =>
-          g.logMsg "You must remove a counter from a creature you control if you can"
+          (g.logMsg "You must remove a counter from a creature you control if you can", #[])
       | _ =>
         if withCounters.isEmpty then
-          g.logMsg s!"{(g.player chooser).name} controls no creature with counters"
+          (g.logMsg s!"{(g.player chooser).name} controls no creature with counters", #[])
+        else if g.resolvingModes.isSome then
+          (g.logMsg "You must remove a counter from a creature you control if you can", #[])
+        else if withCounters.size == 1 then
+          (removeOneFrom g withCounters[0]!, #[])
         else
-          g.logMsg "You must remove a counter from a creature you control if you can"
+          (g.beginResolutionChoice chooser
+            (.chooseObjects {
+              candidates := withCounters.map (·.id)
+              prompt := "choose a creature to remove a counter from"
+              policy := .range 1 1 false
+              defaultPick := .first 1
+              action := .resumeInterp
+              liveZone? := some .battlefield
+              autoResolveOnSingle := true
+            })
+            s!"{(g.player chooser).name} chooses a creature to remove a counter from",
+           #[.onObjectsChoice (.removeAnyCounterAndDraw chooser cause)])
     | some ch, .put kind countExpr =>
       let chooser : PlayerId :=
         match ch.chooser with
@@ -1839,64 +1882,74 @@ private def execPermanent (g : Game) (ctx : InterpCtx) (op : PermanentOp) : Game
         | none => live
       let (lo, hi) := evalInterpCountRange g env ch.count
       let n := (EvalExpr.evalValue g env countExpr).toNat
-      if cands.isEmpty || hi == 0 || n == 0 then g
+      if cands.isEmpty || hi == 0 || n == 0 then (g, #[])
       else if cands.size ≤ hi && lo == hi then
-        g.withBatch (some cause) fun g =>
-          execCounterOpStep g ctx (cands.map (·.id)) (.put kind (.const (Int.ofNat n))) cause
+        (g.withBatch (some cause) fun g =>
+          execCounterOpStep g ctx (cands.map (·.id)) (.put kind (.const (Int.ofNat n))) cause, #[])
       else
-        g.offerCardChoice chooser (cands.map (·.id)) hi (.putCounters kind n lo)
+        (g.offerCardChoice chooser (cands.map (·.id)) hi (.putCounters kind n)
           s!"{(g.player chooser).name} chooses {hi} permanent(s) to put {kind.countersPhrase n} on"
-          (cause := some cause)
+          (cause := some cause) (minCount := lo), #[])
     | _, _ =>
       if live.isEmpty then
-        if objs == .this then g.logMsg "The triggered ability's source is no longer in play. No counter is put." else g
+        (if objs == .this then g.logMsg "The triggered ability's source is no longer in play. No counter is put." else g, #[])
       else
-        g.withBatch (some cause) fun g =>
-          execCounterOpStep g ctx (live.map (·.id)) mode cause
+        (g.withBatch (some cause) fun g =>
+          execCounterOpStep g ctx (live.map (·.id)) mode cause, #[])
   | .attach attExpr toExpr chooseFromPool =>
     let hosts := (resolveLiveObjects g env toExpr).filter (·.isOnBattlefield)
     match hosts[0]? with
     | none =>
       if toExpr == .attachedHost then
-        g.logMsg "The enchanted creature has left. Equipment stays where it is."
+        (g.logMsg "The enchanted creature has left. Equipment stays where it is.", #[])
       else if attExpr == .target 0 && toExpr == .target 1 then
-        g.logMsg "The Equipment won't move"
-      else g
+        (g.logMsg "The Equipment won't move", #[])
+      else (g, #[])
     | some host =>
       if chooseFromPool then
         let atts := (resolveLiveObjects g env attExpr).filter (·.isOnBattlefield)
-        if atts.isEmpty then g
-        else if attExpr == .inZones .battlefield (.all #[.hasSubtype (.literal .equipment), .controlledBy .you]) &&
-            toExpr == .target 0 then
-          g.beginResolutionChoice ctx.controller (.attachAnyEquipment host.id (atts.map (·.id)))
-            s!"{(g.player ctx.controller).name} may attach any number of Equipment to {g.name host}"
+        if atts.isEmpty then (g, #[])
         else
-          g.change (.pending (.mayAttachEquipment ctx.controller host.id ctx.sourceId))
-            |>.logMsg s!"{(g.player ctx.controller).name} may attach an Equipment to {g.name host}"
+          let anyNum :=
+            attExpr == .inZones .battlefield (.all #[.hasSubtype (.literal .equipment), .controlledBy .you]) &&
+              toExpr == .target 0
+          let attIds := atts.map (·.id)
+          (g.beginResolutionChoice ctx.controller
+            (.chooseObjects {
+              candidates := attIds
+              prompt :=
+                if anyNum then s!"may attach any number of Equipment to {g.name host}"
+                else s!"may attach an Equipment to {g.name host}"
+              policy := .range 0 (if anyNum then attIds.size else 1) true
+              defaultPick := if anyNum then .canAttachTo host.id else .agentCanAttachTo host.id
+              action := .attachEquipment host.id ctx.sourceId anyNum
+              liveZone? := some .battlefield
+            })
+            (if anyNum then s!"{(g.player ctx.controller).name} may attach any number of Equipment to {g.name host}"
+             else s!"{(g.player ctx.controller).name} may attach an Equipment to {g.name host}"), #[])
       else
         let atts := (resolveLiveObjects g env attExpr).filter (·.isOnBattlefield)
         if atts.isEmpty && attExpr == .target 0 && toExpr == .target 1 then
-          if ctx.targets.size ≤ 1 then g.logMsg "No Equipment was chosen"
-          else g.logMsg "The Equipment won't move"
+          (if ctx.targets.size ≤ 1 then g.logMsg "No Equipment was chosen"
+           else g.logMsg "The Equipment won't move", #[])
         else
-          atts.foldl (fun g att =>
+          (atts.foldl (fun g att =>
             match g.findObject? att.id, g.findObject? host.id with
             | some liveAtt, some liveHost =>
               if liveAtt.isOnBattlefield && liveHost.isOnBattlefield then g.attachSourceTo liveAtt liveHost else g
-            | _, _ => g) g
+            | _, _ => g) g, #[])
   | .transform objs =>
     let live := (resolveLiveObjects g env objs).filter (·.isOnBattlefield)
-    live.foldl (fun g o => g.transformPermanent ctx.controller (some o.id) (cause := some cause)) g
+    (live.foldl (fun g o => g.transformPermanent ctx.controller (some o.id) (cause := some cause)) g, #[])
   | .turnFaceUp objs =>
     let live := (resolveLiveObjects g env objs).filter (fun o => o.isOnBattlefield && o.status.faceDown)
-    live.foldl (fun g o => g.completeTurnFaceUp ctx.controller o.id) g
+    (live.foldl (fun g o => g.completeTurnFaceUp ctx.controller o.id) g, #[])
   | .phaseOut objs _ =>
     let live := (resolveLiveObjects g env objs).filter (fun o => o.isOnBattlefield && !o.status.phasedOut)
-    if live.isEmpty then g
-    else g.phaseOutPermanents live (cause := some cause)
+    (if live.isEmpty then g else g.phaseOutPermanents live (cause := some cause), #[])
   | .setDesignation objs tag value =>
     let live := (resolveLiveObjects g env objs).filter (·.isOnBattlefield)
-    live.foldl (fun g o =>
+    (live.foldl (fun g o =>
       match tag with
       | .prepared =>
         if value then g.becomePrepared o (cause := some cause)
@@ -1907,7 +1960,7 @@ private def execPermanent (g : Game) (ctx : InterpCtx) (op : PermanentOp) : Game
       | .goaded =>
         g.record (GameEvent.designation g.turnNumber (g.snapshot o) (.goaded ctx.controller true) value (cause := cause))
       | .ringBearer =>
-        if value then g.setRingBearer ctx.controller (some o.id) (cause := some cause) else g) g
+        if value then g.setRingBearer ctx.controller (some o.id) (cause := some cause) else g) g, #[])
   | .assimilate objs choice? linkToSource =>
     -- CR 701.72a–b: Assimilate a permanent on the battlefield (gain control + +1/+1 counter + Borg artifact creature)
     -- or a permanent card in another zone (put onto battlefield under your control with a +1/+1 counter; Borg artifact creature).
@@ -1922,9 +1975,9 @@ private def execPermanent (g : Game) (ctx : InterpCtx) (op : PermanentOp) : Game
         let (_, hi) := evalInterpCountRange g env ch.count
         cands.extract 0 (min hi cands.size)
       | none => raw
-    if picked.isEmpty then g
+    if picked.isEmpty then (g, #[])
     else
-      g.withBatch (some cause) fun g =>
+      (g.withBatch (some cause) fun g =>
         picked.foldl (fun g o =>
           match g.findObject? o.id with
           | none => g
@@ -1966,7 +2019,7 @@ private def execPermanent (g : Game) (ctx : InterpCtx) (op : PermanentOp) : Game
                     else g
                   g.logMsg s!"{(g.player ctx.controller).name} assimilates {g.name entered}"
                 else g
-              | none => g) g
+              | none => g) g, #[])
   | .reselectAttackTarget objs optional =>
     let live := (resolveLiveObjects g env objs).filter fun o =>
       if !o.isOnBattlefield || !o.status.attacking then false
@@ -1974,10 +2027,11 @@ private def execPermanent (g : Game) (ctx : InterpCtx) (op : PermanentOp) : Game
         let attCtrl := (g.controllerOf o).getD o.owner
         !(g.livingOpponents attCtrl).isEmpty
     match live[0]? with
-    | none => g
+    | none => (g, #[])
     | some first =>
-      g.beginResolutionChoice ctx.controller (.reselectAttackTarget (live.map (·.id)) optional (some cause))
-        s!"{(g.player ctx.controller).name} may reselect what {g.name first} is attacking"
+      (g.beginResolutionChoice ctx.controller
+        (.chooseOption (.attackTarget (live.map (·.id)) optional (some cause)))
+        s!"{(g.player ctx.controller).name} may reselect what {g.name first} is attacking", #[])
   | .shareKeywords fromScope toObjs kws durExpr =>
     let dur := (EvalExpr.evalDuration g env durExpr).getD .untilEndOfTurn
     let sources := (resolveLiveObjects g env fromScope.toExpr).filter (·.isOnBattlefield)
@@ -1989,128 +2043,94 @@ private def execPermanent (g : Game) (ctx : InterpCtx) (op : PermanentOp) : Game
           if kws.any (fun tag => kw.matchesTag tag) && !acc.contains kw then
             acc := acc.push kw
       return acc
-    if toGrant.isEmpty || targets.isEmpty then g
+    if toGrant.isEmpty || targets.isEmpty then (g, #[])
     else
-      g.createEffect
+      (g.createEffect
         (.layered (.objects (targets.map (·.id))) (.abilities { keywords := toGrant } .none) dur)
         (cause := some cause)
-        |>.logMsg s!"Creatures gain {KeywordAbility.joinedAnd toGrant}"
+        |>.logMsg s!"Creatures gain {KeywordAbility.joinedAnd toGrant}", #[])
 
 /-! ### Action Family 4: `damage` -/
 
-private def dealDamagePermanentsStep (g : Game) (ctx : InterpCtx)
-    (remainingIds : Array ObjectId) (amt : Nat) (srcName : String)
-    (srcSnap? : Option EventObject) (oppOnlyCtrl? : Option PlayerId)
-    (startEventIdx : Nat) (cause : EventCause) : Game := Id.run do
-  let mut g := g
-  let srcObj? := srcSnap?.map g.damageSourceFromSnapshot
-  for i in [0:remainingIds.size] do
-    let oid := remainingIds[i]!
-    match g.findObject? oid with
-    | none => pure ()
-    | some o =>
-      let ok :=
-        o.isOnBattlefield &&
-          match oppOnlyCtrl? with
-          | none => true
-          | some c =>
-            (g.isCreature o || g.isPlaneswalker o) &&
-              (g.controllerOf o).any (g.isLivingOpponentOf c)
-      if ok then
-        g := g.dealDamageFrom srcName o (Int.ofNat amt)
-          (source := srcObj?) (sourceSnap := srcSnap?)
-          (cause := some cause) (suppressLifelink := true)
-        if g.sbaPaused || (match g.pending with | .chooseReplacement .. => true | _ => false) then
-          let rem := remainingIds.extract (i + 1) remainingIds.size
-          g := g.chainTask (.interp {
-            ctx, queue := #[],
-            stack := #[.afterDamagePermanentsLoop rem amt srcName srcSnap? oppOnlyCtrl? startEventIdx cause] })
-          return g
-  return g.applyAggregatedLifelinkSince startEventIdx (cause := some cause)
-
-private def dealDividedDamageStep (g : Game) (ctx : InterpCtx)
-    (remaining : Array (Nat × Target × Nat)) (srcName : String)
-    (srcSnap? : Option EventObject) (startEventIdx : Nat) (cause : EventCause) : Game := Id.run do
-  let mut g := g
-  let srcObj? := srcSnap?.map g.damageSourceFromSnapshot
-  let stackSelf := g.resolvingAbility.orElse (fun _ => g.resolvingSpell)
-  for i in [0:remaining.size] do
-    let (slotIdx, r, n) := remaining[i]!
-    let legal : Bool :=
-      match ctx.targetSpec.slots[slotIdx]? with
-      | some slot => (g.legalTargetsForSlot ctx.controller slot ctx.sourceId stackSelf).contains r
-      | none => true
-    if legal && n > 0 then
-      match r with
-      | .permanent oid =>
-        if let some o := g.findObject? oid then
-          if o.isOnBattlefield then
-            g := g.dealDamageFrom srcName o (Int.ofNat n)
-              (source := srcObj?) (sourceSnap := srcSnap?)
-              (cause := some cause) (suppressLifelink := true)
-      | .player pid =>
-        if g.stillInGame pid then
-          g := g.dealDamageToPlayer pid n (source := srcObj?) (sourceSnap := srcSnap?)
-            (cause := some cause) (suppressLifelink := true)
-      | .card _ => pure ()
-      if g.sbaPaused || (match g.pending with | .chooseReplacement .. => true | _ => false) then
-        let rem := remaining.extract (i + 1) remaining.size
-        g := g.chainTask (.interp {
-          ctx, queue := #[],
-          stack := #[.afterDividedDamageLoop rem srcName srcSnap? startEventIdx cause] })
-        return g
-  return g.applyAggregatedLifelinkSince startEventIdx (cause := some cause)
-
-private def dealMixedDamageStep (g : Game) (ctx : InterpCtx)
-    (remaining : Array (Target × Nat)) (srcName : String)
+/-- Unified pause-safe damage batch runner backing `InterpCont.afterDamageBatch`
+(replaces separate permanent, divided, mixed, and targeted-damage loops). -/
+private def dealDamageBatchStep (g : Game) (ctx : InterpCtx)
+    (remaining : Array (Option Nat × Target × Nat)) (srcName : String)
     (srcSnap? : Option EventObject) (startEventIdx : Nat) (cause : EventCause)
+    (oppOnlyCtrl? : Option PlayerId := none)
+    (logIllegalSlot : Bool := false)
     (trackExcess : Bool := false) (accumExcess : Nat := 0)
-    (pendingExcess? : Option (ObjectId × Nat × Nat) := none)
-    (writeExcessVar : Bool := false) : Game × Nat × Bool := Id.run do
+    (pendingExcess? : Option (ObjectId × Nat × Nat) := none) : Game × Nat × Bool := Id.run do
+  if g.sbaPaused then
+    let g := g.chainTask (.interp {
+      ctx, queue := #[],
+      stack := #[.afterDamageBatch remaining srcName srcSnap? startEventIdx cause
+        oppOnlyCtrl? logIllegalSlot trackExcess accumExcess pendingExcess?] })
+    return (g, accumExcess, true)
   let mut g := g
   let mut ex := accumExcess
   if trackExcess then
     if let some (oid, lethal, pIdx) := pendingExcess? then
       let dealt := g.damageDealtToPermanentSince oid pIdx
       ex := ex + (dealt - lethal)
-  let srcObj? := srcSnap?.map g.damageSourceFromSnapshot
+  let srcObj? :=
+    (srcSnap?.map g.damageSourceFromSnapshot).orElse fun _ =>
+      (g.resolvingSpell.bind g.damageSourceById?).orElse (fun _ => ctx.sourceId.bind g.damageSourceById?)
+  let stackSelf := g.resolvingAbility.orElse (fun _ => g.resolvingSpell)
   let srcHasDeathtouch : Bool :=
     match srcSnap?.bind (fun eo => eo.id.bind g.findLiveSourceObject?) with
     | some liveSrc => g.hasDeathtouch liveSrc
     | none => srcSnap?.any (·.hasDeathtouch)
   for i in [0:remaining.size] do
-    let (r, n) := remaining[i]!
+    let (slotIdx?, r, n) := remaining[i]!
     if n > 0 then
-      let mut curPendingExcess? : Option (ObjectId × Nat × Nat) := none
-      match r with
-      | .permanent oid =>
-        if let some o := g.findObject? oid then
-          if o.isOnBattlefield then
-            let lethal := if trackExcess then g.lethalDamageThreshold o (deathtouch := srcHasDeathtouch) else 0
-            let pIdx := g.events.size
-            g := g.dealDamageFrom srcName o (Int.ofNat n)
-              (source := srcObj?) (sourceSnap := srcSnap?) (cause := some cause)
-              (suppressLifelink := true)
-            if g.sbaPaused then
-              curPendingExcess? := if trackExcess then some (oid, lethal, pIdx) else none
-            else if trackExcess then
-              let dealt := g.damageDealtToPermanentSince oid pIdx
-              ex := ex + (dealt - lethal)
-      | .player pid =>
-        if g.stillInGame pid then
-          g := g.dealDamageToPlayer pid n (source := srcObj?) (sourceSnap := srcSnap?)
-            (cause := some cause) (suppressLifelink := true)
-      | .card _ => pure ()
-      if g.sbaPaused then
-        let rem := remaining.extract (i + 1) remaining.size
-        g := g.chainTask (.interp {
-          ctx, queue := #[],
-          stack := #[.afterMixedDamageLoop rem srcName srcSnap? startEventIdx cause
-            trackExcess ex curPendingExcess?] })
-        return (g, ex, true)
+      let legal : Bool :=
+        match slotIdx? with
+        | none => true
+        | some si =>
+          if logIllegalSlot then g.targetLegalAt ctx.controller ctx.targetSpec si r ctx.sourceId
+          else
+            match ctx.targetSpec.slots[si]? with
+            | some slot => (g.legalTargetsForSlot ctx.controller slot ctx.sourceId stackSelf).contains r
+            | none => true
+      if !legal then
+        if logIllegalSlot then g := g.illegalAbilityTarget r
+      else
+        let mut curPendingExcess? : Option (ObjectId × Nat × Nat) := none
+        match r with
+        | .permanent oid =>
+          if let some o := g.findObject? oid then
+            let ok :=
+              o.isOnBattlefield &&
+                match oppOnlyCtrl? with
+                | none => true
+                | some c =>
+                  (g.isCreature o || g.isPlaneswalker o) &&
+                    (g.controllerOf o).any (g.isLivingOpponentOf c)
+            if ok then
+              let lethal := if trackExcess then g.lethalDamageThreshold o (deathtouch := srcHasDeathtouch) else 0
+              let pIdx := g.events.size
+              g := g.dealDamageFrom srcName o (Int.ofNat n)
+                (source := srcObj?) (sourceSnap := srcSnap?) (cause := some cause)
+                (suppressLifelink := true)
+              if g.sbaPaused then
+                curPendingExcess? := if trackExcess then some (oid, lethal, pIdx) else none
+              else if trackExcess then
+                let dealt := g.damageDealtToPermanentSince oid pIdx
+                ex := ex + (dealt - lethal)
+        | .player pid =>
+          if g.stillInGame pid then
+            g := g.dealDamageToPlayer pid n (source := srcObj?) (sourceSnap := srcSnap?)
+              (cause := some cause) (suppressLifelink := true)
+        | .card _ => pure ()
+        if g.sbaPaused then
+          let rem := remaining.extract (i + 1) remaining.size
+          g := g.chainTask (.interp {
+            ctx, queue := #[],
+            stack := #[.afterDamageBatch rem srcName srcSnap? startEventIdx cause
+              oppOnlyCtrl? logIllegalSlot trackExcess ex curPendingExcess?] })
+          return (g, ex, true)
   g := g.applyAggregatedLifelinkSince startEventIdx (cause := some cause)
-  if trackExcess && writeExcessVar && ex > 0 then
-    g := g.change (.bindStepOutcome interpExcessDamageVar { excessDamage := ex })
   return (g, ex, false)
 
 private def execDamage (g : Game) (ctx : InterpCtx) (op : DamageOp) : Game × Option StepOutcome :=
@@ -2171,7 +2191,7 @@ private def execDamage (g : Game) (ctx : InterpCtx) (op : DamageOp) : Game × Op
           (g.dealDamageToPlayers pids (Int.ofNat amt)
             (source := srcObj?) (sourceSnap := srcSnap?) (cause := some cause), none)
         else if allPerms then
-          let oids := recipients.filterMap fun | .permanent oid => some oid | _ => none
+          let items := recipients.map (none, ·, amt)
           let oppOnlyCtrl? : Option PlayerId :=
             match recExpr with
             | .objects (.inZones .battlefield (.all #[.hasType .creature, .controlledBy .opponent]))
@@ -2180,7 +2200,8 @@ private def execDamage (g : Game) (ctx : InterpCtx) (op : DamageOp) : Game × Op
             | _ => none
           let startIdx := g.events.size
           let g := g.withBatch (some cause) fun g =>
-            dealDamagePermanentsStep g ctx oids amt srcName srcSnap? oppOnlyCtrl? startIdx cause
+            (dealDamageBatchStep g ctx items srcName srcSnap? startIdx cause
+              (oppOnlyCtrl? := oppOnlyCtrl?)).1
           (g, none)
         else
           let indexed : Array (Nat × Target) :=
@@ -2194,64 +2215,49 @@ private def execDamage (g : Game) (ctx : InterpCtx) (op : DamageOp) : Game × Op
                 return pairs
             | _ => #[]
           if !indexed.isEmpty && !ctx.targetSpec.slots.isEmpty then
+            let startIdx := g.events.size
+            let items := indexed.map fun (si, t) => (some si, t, amt)
             let g := g.withBatch (some cause) fun g =>
-              g.damageUpToOneAndPlayerLoop ctx.controller ctx.targetSpec indexed amt
-                srcName ctx.sourceId (some cause)
+              (dealDamageBatchStep g ctx items srcName srcSnap? startIdx cause
+                (logIllegalSlot := true)).1
             (g, none)
           else
             let (g, batchCause) :=
               if ctx.oneShotEffectId.raw != 0 then (g, cause)
               else g.allocDelayedCause (some ctx.controller) ctx.sourceId
             let startIdx := g.events.size
-            let items := recipients.map (·, amt)
+            let items := recipients.map (none, ·, amt)
             let g := g.withBatch (some batchCause) fun g =>
-              (dealMixedDamageStep g ctx items srcName srcSnap? startIdx batchCause).1
+              (dealDamageBatchStep g ctx items srcName srcSnap? startIdx batchCause).1
             (g, none)
       else if g.sbaPaused then
         (g.chainTask (.interp {
           ctx, queue := #[.damage op], stack := #[] }), none)
-      else if flags.divided && !flags.trackExcess then
-        let startIdx := g.events.size
-        let div := g.resolvingDivision
-        let items : Array (Nat × Target × Nat) := Id.run do
-          let mut out : Array (Nat × Target × Nat) := #[]
-          if !ctx.targets.isEmpty then
-            for i in [0:ctx.targets.size] do
-              let r := ctx.targets[i]!
-              if recipients.contains r then
-                let n := if i < div.size then div[i]! else amt
-                let slotIdx := if ctx.targetSpec.slots.size <= 1 then 0 else min i (ctx.targetSpec.slots.size - 1)
-                out := out.push (slotIdx, r, n)
-          else
-            for i in [0:recipients.size] do
-              let r := recipients[i]!
-              let n := if i < div.size then div[i]! else amt
-              let slotIdx := if ctx.targetSpec.slots.size <= 1 then 0 else min i (ctx.targetSpec.slots.size - 1)
-              out := out.push (slotIdx, r, n)
-          return out
-        let g := g.withBatch (some cause) fun g =>
-          dealDividedDamageStep g ctx items srcName srcSnap? startIdx cause
-        (g, none)
       else
         let startIdx := g.events.size
         let div := g.resolvingDivision
-        let items : Array (Target × Nat) := Id.run do
-          let mut out : Array (Target × Nat) := #[]
+        let withSlots := flags.divided && !flags.trackExcess
+        let items : Array (Option Nat × Target × Nat) := Id.run do
+          let mut out : Array (Option Nat × Target × Nat) := #[]
+          let slotFor (i : Nat) : Option Nat :=
+            if withSlots then
+              some (if ctx.targetSpec.slots.size <= 1 then 0 else min i (ctx.targetSpec.slots.size - 1))
+            else none
           if flags.divided && !ctx.targets.isEmpty then
             for i in [0:ctx.targets.size] do
               let r := ctx.targets[i]!
               if recipients.contains r then
                 let n := if i < div.size then div[i]! else amt
-                out := out.push (r, n)
+                out := out.push (slotFor i, r, n)
           else
             for i in [0:recipients.size] do
               let r := recipients[i]!
               let n := if flags.divided && i < div.size then div[i]! else amt
-              out := out.push (r, n)
+              out := out.push (slotFor i, r, n)
           return out
         let (g, (totalExcess, pausedInLoop)) := g.withBatchReturn (some cause) fun g =>
           let (g', ex, paused) :=
-            dealMixedDamageStep g ctx items srcName srcSnap? startIdx cause
+            dealDamageBatchStep g ctx items srcName srcSnap? startIdx cause
               (trackExcess := flags.trackExcess)
           (g', (ex, paused))
         if flags.trackExcess && !pausedInLoop then
@@ -2418,7 +2424,8 @@ def finishInspectLibraryRest (g : Game) (p : PlayerId) (restSpec : RestPlacement
   | .bottomAnyOrder => g.offerBottomAnyOrder p rest (cause := some cause)
   | .topAnyOrder =>
     if rest.size ≤ 1 then g
-    else g.beginResolutionChoice p (.orderLibraryTop rest)
+    else g.beginResolutionChoice p
+      (.orderObjects rest (.library p) "order the cards on top of your library (last listed on top)" (onTop := true))
       s!"{(g.player p).name} puts the cards back on top of their library in any order"
   | .shuffleIntoLibrary => g.shuffleThen p .none
   | .graveyard =>
@@ -2463,6 +2470,70 @@ private def execRevealUntilExileLoop (g : Game) (ctx : InterpCtx)
         break
   return (g, some { objects := hits, movedCount := hits.size, succeeded := !hits.isEmpty }, none)
 
+/-- Pause-safe CR 701.57a discover loop: exiles cards from top of `p`'s library until a
+nonland card with mana value ≤ `maxMv` is exiled (pausing cleanly on `g.sbaPaused` via
+`InterpCont.afterDiscoverLoop`), then offers a free cast with `InterpCont.afterDiscoverCast`
+fallback to hand and random-bottom placement of missed cards. -/
+private def execDiscoverLoop (g : Game) (p : PlayerId) (maxMv : Nat)
+    (missed : Array ObjectId) (cause : EventCause)
+    (pendingFromId? : Option ObjectId := none) :
+    Game × Option StepOutcome × Array InterpCont := Id.run do
+  if g.sbaPaused then
+    return (g, none, #[.afterDiscoverLoop p maxMv missed cause pendingFromId?])
+  if !g.stillInGame p then
+    return (g, none, #[])
+  let mut g := g
+  let mut missed := missed
+  let mut hit? : Option ObjectId := none
+  let mut stuck := false
+  if let some prevTop := pendingFromId? then
+    match g.followMovedToZone? prevTop (· == .exile) with
+    | some o =>
+      if !g.isLand o && g.objectManaValue o ≤ maxMv then
+        hit? := some o.id
+      else
+        missed := missed.push o.id
+    | none =>
+      if (g.player p).library.back? == some prevTop then
+        stuck := true
+  let mut fuel := (g.player p).library.size
+  while fuel > 0 && hit?.isNone && !stuck && g.stillInGame p do
+    fuel := fuel - 1
+    match (g.player p).library.back? with
+    | none => break
+    | some topId =>
+      let (gNext, _) := g.move topId .exile none (cause := some cause)
+      g := gNext
+      if g.sbaPaused then
+        return (g, none, #[.afterDiscoverLoop p maxMv missed cause (some topId)])
+      match g.followMovedToZone? topId (· == .exile) with
+      | some o =>
+        if !g.isLand o && g.objectManaValue o ≤ maxMv then
+          hit? := some o.id
+        else
+          missed := missed.push o.id
+      | none =>
+        if (g.player p).library.back? == some topId then
+          stuck := true
+  match hit? with
+  | none =>
+    g := g.putRestOnBottomRandom p missed (cause := some cause)
+    return (g.logMsg s!"{(g.player p).name} discovers {maxMv} (no matching card found)", none, #[])
+  | some hitId =>
+    let hitName := ((g.findObject? hitId).map g.name).getD "a card"
+    g := g.beginResolutionChoice p
+      (.castDuringResolution {
+        eligible := #[hitId]
+        withoutPaying := true
+        maxManaValue? := some (Int.ofNat maxMv)
+        defaultTryCast := true
+        agentTryCast := true
+        prompt := s!"may cast {hitName} without paying its mana cost, or decline to put it into your hand"
+      })
+      s!"{(g.player p).name} discovers {maxMv} ({hitName}): may cast without paying its mana cost or put into hand"
+    return (g, some { objects := #[hitId], movedCount := 1, succeeded := true },
+      #[.afterDiscoverCast p hitId missed cause])
+
 private def execInspectLibrary (g : Game) (env : EvalEnv) (ctx : InterpCtx)
     (spec : InspectLibrarySpec) (cause : EventCause) :
     Game × Option StepOutcome × Array InterpCont :=
@@ -2487,7 +2558,8 @@ private def execInspectLibrary (g : Game) (env : EvalEnv) (ctx : InterpCtx)
         match spec.action with
         | .none =>
           if spec.rest == .topAnyOrder && looked.size > 1 then
-            (g.beginResolutionChoice chooser (.orderLibraryTop looked)
+            (g.beginResolutionChoice chooser
+              (.orderObjects looked (.library chooser) "order the cards on top of your library (last listed on top)" (onTop := true))
               s!"{(g.player chooser).name} puts the cards back on top of their library in any order",
              some { objects := looked, succeeded := true }, #[])
           else
@@ -2501,6 +2573,19 @@ private def execInspectLibrary (g : Game) (env : EvalEnv) (ctx : InterpCtx)
           let eligible := looked.filter fun id =>
             (g.findObject? id).any fun o => EvalExpr.evalObjectPred g env (.live o) filter
           let anyOrder := spec.rest == .bottomAnyOrder
+          let takeAndPlaceRest (g : Game) : Game × Option StepOutcome × Array InterpCont :=
+            let chosen := eligible.extract 0 (min hi eligible.size)
+            let rest := looked.filter (!chosen.contains ·)
+            let (g, paused) := g.withBatchReturn (some cause) fun g =>
+              let g := execMoveLoopStep g env ctx chosen dest .put mods cause
+              (g, g.sbaPaused || (match g.pending with | .chooseReplacement .. => true | _ => false))
+            let g :=
+              if spec.rest == .leaveInPlace then g
+              else if paused then
+                g.chainWork (.finishPostStep (.finishInspectLibraryRest p spec.rest rest cause))
+              else
+                g.finishInspectLibraryRest p spec.rest rest cause
+            (g, none, #[])
           if chooseRandom && dest == .battlefield .controller && spec.rest == .bottomRandom then
             if eligible.isEmpty then
               let g := g.logMsg "No creature card was revealed"
@@ -2511,8 +2596,8 @@ private def execInspectLibrary (g : Game) (env : EvalEnv) (ctx : InterpCtx)
               let g := g.changes #[
                 .stashedCause (some cause),
                 .pending (.resolveRandom (.chooseObject eligible)),
-                .afterRandom (.revealRandomCreatureThenBottom p looked)]
-              (g, none, #[])
+                .afterRandom (.continueInterpreter p)]
+              (g, none, #[.afterRandomObject (.putBattlefieldRestBottom p looked)])
           else
             match dest with
             | .hand _ =>
@@ -2521,22 +2606,19 @@ private def execInspectLibrary (g : Game) (env : EvalEnv) (ctx : InterpCtx)
                   if anyOrder then (g.offerBottomAnyOrder p looked (cause := some cause), none, #[])
                   else (g.putRestOnBottomRandom p looked (cause := some cause), none, #[])
                 else
-                  (g.beginResolutionChoice chooser (.mayRevealToHand looked eligible anyOrder)
+                  (g.beginResolutionChoice chooser
+                    (.chooseObjects {
+                      candidates := eligible
+                      prompt := "may reveal a matching card and put it into your hand, or decline"
+                      policy := .range 0 1 true
+                      defaultPick := .first 1
+                      action := .resumeInterp
+                    })
                     s!"{(g.player chooser).name} may reveal a card from among them and put it into their hand",
-                   none, #[])
+                   none,
+                   #[.onObjectsChoice (.putLookedAndRest p looked dest mods spec.rest cause)])
               else
-                let chosen := eligible.extract 0 (min hi eligible.size)
-                let rest := looked.filter (!chosen.contains ·)
-                let (g, paused) := g.withBatchReturn (some cause) fun g =>
-                  let g := execMoveLoopStep g env ctx chosen dest .put mods cause
-                  (g, g.sbaPaused || (match g.pending with | .chooseReplacement .. => true | _ => false))
-                let g :=
-                  if spec.rest == .leaveInPlace then g
-                  else if paused then
-                    g.chainWork (.finishPostStep (.finishInspectLibraryRest p spec.rest rest cause))
-                  else
-                    g.finishInspectLibraryRest p spec.rest rest cause
-                (g, none, #[])
+                takeAndPlaceRest g
             | .battlefield _ =>
               if mods.tapped && spec.rest == .shuffleIntoLibrary && hi ≥ 100 then
                 (g.offerCardChoice chooser eligible hi (.landsTappedGainLife 0)
@@ -2546,45 +2628,48 @@ private def execInspectLibrary (g : Game) (env : EvalEnv) (ctx : InterpCtx)
                 let anyNum := hi ≥ 100
                 if eligible.isEmpty then (g.finishRevealPutCreatures p looked #[], none, #[])
                 else
-                  (g.beginResolutionChoice chooser (.revealPutCreatures looked eligible anyNum)
+                  (g.beginResolutionChoice chooser
+                    (.chooseObjects {
+                      candidates := eligible
+                      prompt :=
+                        if anyNum then "may put any number of matching cards onto the battlefield, or decline"
+                        else "may put a matching creature card onto the battlefield, or decline"
+                      policy := .range 0 (if anyNum then eligible.size else 1) true
+                      defaultPick := if anyNum then .all else .first 1
+                      action := .resumeInterp
+                    })
                     (if anyNum then s!"{(g.player chooser).name} may put any number of matching cards onto the battlefield"
                      else s!"{(g.player chooser).name} may put a creature card from among them onto the battlefield"),
-                   none, #[])
+                   none,
+                   #[.onObjectsChoice (.putLookedAndRest p looked dest mods spec.rest cause)])
               else if spec.rest == .bottomRandom && hi == 1 && mods.mayTransformOnEnter then
                 if eligible.isEmpty then (g.putRestOnBottomRandom p looked (cause := some cause), none, #[])
                 else
-                  (g.beginResolutionChoice chooser (.nickFuryPut looked eligible)
+                  (g.beginResolutionChoice chooser
+                    (.chooseObjects {
+                      candidates := eligible
+                      prompt := "may put a matching card onto the battlefield, or decline"
+                      policy := .range 0 1 true
+                      defaultPick := .decline
+                      action := .resumeInterp
+                    })
                     s!"{(g.player chooser).name} may put a card from among them onto the battlefield",
-                   none, #[])
+                   none,
+                   #[.onObjectsChoice (.putLookedAndRest p looked dest mods spec.rest cause)])
               else
-                let chosen := eligible.extract 0 (min hi eligible.size)
-                let rest := looked.filter (!chosen.contains ·)
-                let (g, paused) := g.withBatchReturn (some cause) fun g =>
-                  let g := execMoveLoopStep g env ctx chosen dest .put mods cause
-                  (g, g.sbaPaused || (match g.pending with | .chooseReplacement .. => true | _ => false))
-                let g :=
-                  if spec.rest == .leaveInPlace then g
-                  else if paused then
-                    g.chainWork (.finishPostStep (.finishInspectLibraryRest p spec.rest rest cause))
-                  else
-                    g.finishInspectLibraryRest p spec.rest rest cause
-                (g, none, #[])
+                takeAndPlaceRest g
             | _ =>
-              let chosen := eligible.extract 0 (min hi eligible.size)
-              let rest := looked.filter (!chosen.contains ·)
-              let (g, paused) := g.withBatchReturn (some cause) fun g =>
-                let g := execMoveLoopStep g env ctx chosen dest .put mods cause
-                (g, g.sbaPaused || (match g.pending with | .chooseReplacement .. => true | _ => false))
-              let g :=
-                if spec.rest == .leaveInPlace then g
-                else if paused then
-                  g.chainWork (.finishPostStep (.finishInspectLibraryRest p spec.rest rest cause))
-                else
-                  g.finishInspectLibraryRest p spec.rest rest cause
-              (g, none, #[])
+              takeAndPlaceRest g
         | .splitIntoPiles splitterExpr _ _ _ _ _ =>
           if splitterExpr == .you then
-            (g.beginResolutionChoice p (.riddlesSplit looked)
+            (g.beginResolutionChoice p
+              (.chooseObjects {
+                candidates := looked
+                prompt := "choose cards for the face-up pile"
+                policy := .range 0 looked.size true
+                defaultPick := .first ((looked.size + 1) / 2)
+                action := .riddlesSplit looked
+              })
               s!"{(g.player p).name} separates {looked.size} cards into a face-up pile and a face-down pile",
              none, #[])
           else
@@ -2620,7 +2705,13 @@ private def execInspectLibrary (g : Game) (env : EvalEnv) (ctx : InterpCtx)
       (g, some { objects := #[], succeeded := false }, #[])
     | some p =>
     let limit := (EvalExpr.evalValue g env countExpr).toNat
-    if !g.stillInGame p || limit == 0 then (g, some { objects := #[], succeeded := false }, #[])
+    if !g.stillInGame p then (g, some { objects := #[], succeeded := false }, #[])
+    else if limit == 0 then
+      let g :=
+        if !exileWhileRevealing && spec.rest == .shuffleIntoLibrary then
+          g.restBottomCards p #[] true (cause := some cause)
+        else g
+      (g, some { objects := #[], succeeded := false }, #[])
     else if exileWhileRevealing then
       let (g, ov?, nextCont?) :=
         execRevealUntilExileLoop g ctx p matchPred limit #[] cause
@@ -2697,7 +2788,26 @@ private def execInspectLibrary (g : Game) (env : EvalEnv) (ctx : InterpCtx)
     let g := g.withBatch (some cause) fun g =>
       g.exileOpponentLibrariesLoop pids
     (g, none, #[])
-  | .outsideTheGame _ _ => (g, none, #[])
+  | .outsideTheGame _ _ =>
+    let g1 := g.materializeSideboard chooser
+    let outCards := g1.outsideCards chooser
+    let names := outCards.foldl (fun acc o =>
+      let nm := g1.name o
+      if acc.contains nm then acc else acc.push nm) (#[] : Array String)
+    if names.size < 2 then
+      (g1.logMsg s!"{(g1.player chooser).name} has no two cards with different names outside the game", none, #[])
+    else
+      (g1.beginResolutionChoice chooser
+        (.chooseObjects {
+          candidates := outCards.map (·.id)
+          prompt := "may reveal two cards with different names from outside the game, or decline"
+          policy := .range 2 2 true (distinctNames := true)
+          defaultPick := .distinctNames 2
+          action := .resumeInterp
+        })
+        s!"{(g1.player chooser).name} may reveal two cards with different names from outside the game",
+       none,
+       #[.onObjectsChoice (.extrapolateReveal chooser)])
 
 private def execSearchLibrary (g : Game) (env : EvalEnv) (ctx : InterpCtx)
     (spec : SearchLibrarySpec) (optional : Bool := false)
@@ -2710,10 +2820,12 @@ private def execSearchLibrary (g : Game) (env : EvalEnv) (ctx : InterpCtx)
   else
     let alsoHand := spec.zones.zones.contains .hand
     let alsoGraveyard := spec.zones.zones.contains .graveyard
+    let includeLibrary := spec.zones.zones.contains .library
+    let distinctNames := spec.groupConstraint? == some .distinctNames
     let count :=
       match spec.count with
       | .anyNumber =>
-        (g.player searcher).library.size +
+        (if includeLibrary then (g.player searcher).library.size else 0) +
           (if alsoHand then (g.player searcher).hand.size else 0) +
           (if alsoGraveyard then (g.player searcher).graveyard.size else 0)
       | _ => (evalInterpCountRange g env spec.count).2
@@ -2728,28 +2840,19 @@ private def execSearchLibrary (g : Game) (env : EvalEnv) (ctx : InterpCtx)
       let n := (EvalExpr.evalValue g env ve).toNat
       if n > 0 then some (k, n) else none
     let sdest : SearchDest :=
-      if alsoHand && spec.zones.zones.contains .library then
-        .battlefieldFromHandOrLibrary
-      else if alsoGraveyard && spec.zones.zones.contains .library then
-        .battlefieldFromGraveyardOrLibrary extraCounters
-      else if alsoGraveyard && !spec.zones.zones.contains .library then
-        .battlefieldFromGraveyardOnly extraCounters
-      else if spec.groupConstraint? == some .distinctNames &&
-          (match spec.dest with | .hand _ => true | _ => false) then
-        .handDistinctNames
-      else
-        match spec.dest, spec.secondDest? with
-        | .battlefield _, some (.hand _, _) => .battlefieldTappedThenHand
-        | .battlefield _, _ => .battlefield spec.mods.tapped
-        | .hand _, _ => .hand
-        | .graveyard, _ => .graveyard
-        | .exile, _ => .exileLinked (if spec.mods.linkToSource then ctx.sourceId else none)
-        | .library _ .top _, _ => .topAfterShuffle
-        | .library _ _ _, _ => .topAfterShuffle
+      match spec.dest, spec.secondDest? with
+      | .battlefield _, some (.hand _, _) => .battlefieldTappedThenHand
+      | .battlefield _, _ => .battlefield spec.mods.tapped extraCounters
+      | .hand _, _ => .hand
+      | .graveyard, _ => .graveyard
+      | .exile, _ => .exileLinked (if spec.mods.linkToSource then ctx.sourceId else none)
+      | .library _ _ _, _ => .topAfterShuffle
     g.beginLibrarySearchObj searcher pred label sdest (count := count)
       (alsoHand := alsoHand)
       (optional := optional)
       (alsoGraveyard := alsoGraveyard)
+      (includeLibrary := includeLibrary)
+      (distinctNames := distinctNames)
 
 private def execPlayer (g : Game) (ctx : InterpCtx) (op : PlayerOp) :
     Game × Option StepOutcome × Array InterpCont :=
@@ -2857,7 +2960,8 @@ private def execPlayer (g : Game) (ctx : InterpCtx) (op : PlayerOp) :
         | some p =>
           if !g.stillInGame p then (g, none, #[])
           else
-            (g.beginResolutionChoice p (.addManaColors n rest)
+            (g.beginResolutionChoice p
+              (.chooseOption (.color n (some rest) s!"choose a color ({rest.label}): 0 white, 1 blue, 2 black, 3 red, 4 green"))
               s!"{(g.player p).name} chooses the colors of {englishNumber n} mana ({rest.label})",
              none, #[])
         | none => (g, none, #[])
@@ -2927,7 +3031,13 @@ private def execPlayer (g : Game) (ctx : InterpCtx) (op : PlayerOp) :
     ((EvalExpr.evalPlayer g env whoExpr).foldl (fun g p => g.amass p subtype n (cause := some cause)) g, none, #[])
   | .connive objsExpr =>
     let live := (resolveLiveObjects g env objsExpr).filter (·.isOnBattlefield)
-    (live.foldl (fun g o => g.applyConnive ((g.controllerOf o).getD ctx.controller) (some o.id)) g, none, #[])
+    if live.isEmpty && objsExpr == .triggerSubject then
+      -- CR 701.50a: if the conniving creature left the battlefield, its last-known controller still draws and discards.
+      match ctx.triggerSubjectId with
+      | some sid => (g.applyConnive ctx.controller (some sid), none, #[])
+      | none => (g, none, #[])
+    else
+      (live.foldl (fun g o => g.applyConnive ((g.controllerOf o).getD ctx.controller) (some o.id)) g, none, #[])
   | .empowerPlaneswalker _ amtExpr =>
     let n := (EvalExpr.evalValue g env amtExpr).toNat
     (g.empowerJace ctx.controller n (cause := some cause), none, #[])
@@ -2991,55 +3101,21 @@ private def execPlayer (g : Game) (ctx : InterpCtx) (op : PlayerOp) :
     let n := (EvalExpr.evalValue g env amtExpr).toNat
     match (EvalExpr.evalPlayer g env whoExpr)[0]? with
     | none => (g, none, #[])
-    | some p =>
-      if !g.stillInGame p then (g, none, #[])
-      else
-        let (g1, hit?, missed) := Id.run do
-          let mut g := g
-          let mut missed : Array ObjectId := #[]
-          let mut hit? : Option ObjectId := none
-          let mut fuel := (g.player p).library.size
-          while fuel > 0 && hit?.isNone do
-            fuel := fuel - 1
-            match (g.player p).library.back? with
-            | none => break
-            | some topId =>
-              let (gNext, movedId) := g.move topId .exile none (cause := some cause)
-              g := gNext
-              match g.findObject? movedId with
-              | some o =>
-                if !g.isLand o && g.objectManaValue o ≤ n then
-                  hit? := some movedId
-                else
-                  missed := missed.push movedId
-              | none => pure ()
-          return (g, hit?, missed)
-        match hit? with
-        | none =>
-          let g := g1.putRestOnBottomRandom p missed (cause := some cause)
-          (g.logMsg s!"{(g.player p).name} discovers {n} (no matching card found)", none, #[])
-        | some hitId =>
-          let hitName := ((g1.findObject? hitId).map g1.name).getD "a card"
-          let discoverVar : VarId := ⟨996⟩
-          let g := g1.change (.bindStepOutcome discoverVar { objects := #[hitId], movedCount := 1, succeeded := true })
-          let g := g.beginResolutionChoice p (.mayCastCards #[hitId] true false (some n))
-            s!"{(g.player p).name} discovers {n} ({hitName}): may cast without paying its mana cost or put into hand"
-          let fallbackToHand : Instruction :=
-            .moveZone (.stepObjects discoverVar) (.hand .owner) .put {}
-          let postConts : Array InterpCont :=
-            (if missed.isEmpty then #[] else #[.afterRevealUntil p missed false #[] cause]) ++
-            #[.seqRest #[fallbackToHand]]
-          (g, some { objects := #[hitId], movedCount := 1, succeeded := true }, postConts)
+    | some p => execDiscoverLoop g p n #[] cause
   | .choose whoExpr kind =>
     let chooser := (EvalExpr.evalPlayer g env whoExpr)[0]?.getD ctx.controller
     match kind with
     | .creatureType =>
-      let pref := g.chooseCreatureTypeFor chooser
-      let types := #[pref] ++ g.battlefieldCreatureTypes.filter (· != pref)
-      (g.beginResolutionChoice chooser (.chooseCreatureType types)
-        s!"{(g.player chooser).name} chooses a creature type", none, #[])
+      let bfTypes := g.battlefieldCreatureTypes
+      if bfTypes.isEmpty then
+        (g.logMsg s!"{(g.player chooser).name} has no creature type to choose", none, #[])
+      else
+        let pref := g.chooseCreatureTypeFor chooser
+        let types := if bfTypes.contains pref then #[pref] ++ bfTypes.filter (· != pref) else bfTypes
+        (g.beginResolutionChoice chooser (.chooseOption (.subtype types true "choose a creature type"))
+          s!"{(g.player chooser).name} chooses a creature type", none, #[])
     | .oddOrEven =>
-      (g.beginResolutionChoice chooser (.oddOrEvenDestroy ctx.sourceId)
+      (g.beginResolutionChoice chooser (.chooseOption (.parity "choose even (0) or odd (1)"))
         s!"{(g.player chooser).name} chooses odd or even", none, #[])
     | .keyword options =>
       match ctx.sourceId.bind g.findObject? with
@@ -3049,14 +3125,18 @@ private def execPlayer (g : Game) (ctx : InterpCtx) (op : PlayerOp) :
         else (g, none, #[])
       | none => (g, none, #[])
     | .playerWithMostLife =>
-      let living := g.players.filter (fun pl => g.stillInGame pl.id)
-      match living[0]? with
-      | none => (g, none, #[])
-      | some p0 =>
-        let best := living.foldl (fun b pl => if pl.life > b.life then pl else b) p0
-        (g, some { players := #[best.id], succeeded := true }, #[])
+      let tied := g.playersWithMostLife
+      match tied.toList with
+      | [] => (g, none, #[])
+      | [pid] => (g, some { players := #[pid], succeeded := true }, #[])
+      | _ =>
+        let reqObj? := (resolveLiveObjects g env (.target 0))[0]?.map (·.id)
+        (g.beginResolutionChoice chooser
+          (.chooseOption (.player tied reqObj? "choose a player with the most life"))
+          s!"{(g.player chooser).name} chooses a player with the most life", none, #[])
     | .color =>
-      (g.beginResolutionChoice chooser .chooseColorForStep
+      (g.beginResolutionChoice chooser
+        (.chooseOption (.color 0 none "choose a color: 0 white, 1 blue, 2 black, 3 red, 4 green"))
         s!"{(g.player chooser).name} chooses a color", none, #[])
 
 /-! ### Action Family 7: `turn` -/
@@ -3198,7 +3278,7 @@ private def execStack (g : Game) (ctx : InterpCtx) (op : StackOp) : Game :=
             ((g.stackEntry? cid).map (!·.targets.isEmpty)).getD false
           if !mayNewTargets || copies.isEmpty || !targeted then g
           else
-            g.beginResolutionChoice ctx.controller (.newTargetsForCopies copies)
+            g.beginResolutionChoice ctx.controller (.retargetStackObjects copies 0 #[] true)
               s!"{(g.player ctx.controller).name} may choose new targets for the copies") g
   | .chooseNewTargets objsExpr _ =>
     let objs := resolveLiveObjects g env objsExpr
@@ -3242,66 +3322,7 @@ private def execStack (g : Game) (ctx : InterpCtx) (op : StackOp) : Game :=
               s!"{g.name o} gains flashback until end of turn"
         | none => g) g
     else if permSpec.copyAndCast then
-      if permSpec.maxCasts? == some 0 || !g.stillInGame beneficiary then g
-      else
-      let reqSub? := (resolvePlayPerm g env permSpec).1.requireSubtype
-      let copyEligible := ids.filter fun id =>
-        (g.findObject? id).any fun o =>
-          isCastableObject o &&
-            (!g.isLand o || canMorphObj o) &&
-            permSpec.filter?.all (EvalExpr.evalObjectPred g env (.live o)) &&
-            maxMv?.all (fun m => g.objectManaValue o ≤ m)
-      let (g, copies) := g.withBatchReturn (some cause) fun g =>
-        copyEligible.foldl (fun (acc : Game × Array ObjectId) id =>
-          let (g, cs) := acc
-          match g.findObject? id with
-          | some card =>
-            if card.zone != .exile || card.printed.isToken ||
-                (g.isLand card && !canMorphObj card) then (g, cs)
-            else
-              let base := g.copiableValues card
-              let copyId : ObjectId := ⟨g.nextObjectId⟩
-              let copyObj : GameObject := {
-                id := copyId
-                printed := { base with
-                  isToken := false
-                  otherFace := base.otherFace.map (fun f => { f with isToken := false }) }
-                owner := beneficiary
-                controller := some beneficiary
-                zone := .exile
-                timestamp := g.timestamp + 1
-                isCopy := true
-              }
-              let g := g.record (GameEvent.created g.turnNumber beneficiary (g.snapshot copyObj) (cause := cause))
-              let g := g.createEffect (.playPermission copyId {
-                player := beneficiary
-                whileExiled := true
-                withoutManaCost := permSpec.freeCast
-                payLifeEqualManaValue := permSpec.payLifeInsteadOfMana
-                anyMana := permSpec.anyManaColor || permSpec.anyManaType
-                requireSubtype := reqSub?
-                ignoreTiming := true
-                landsAllowed := false
-                extraGenericCost := permSpec.extraGenericCost }) (cause := some cause)
-              (g, cs.push copyId)
-          | none => (g, cs)) (g, #[])
-      if copies.isEmpty then g
-      else if permSpec.maxCasts? == some 1 && permSpec.maxTotalManaValue?.isNone && copies.size == 1 then
-        let copyId := copies[0]!
-        let copyName := (g.findObject? copyId).map g.name |>.getD "the card"
-        g.beginResolutionChoice beneficiary (.mayCastCopy copyId)
-          (if permSpec.freeCast then
-            s!"{(g.player beneficiary).name} may cast the copy of {copyName} without paying its mana cost"
-           else
-            s!"{(g.player beneficiary).name} may cast the copy of {copyName}")
-      else
-        let maxMv := maxMv?.getD 1000
-        let maxCasts := permSpec.maxCasts?.getD copies.size
-        g.beginResolutionChoice beneficiary (.castCopiesFree copies maxMv maxCasts)
-          (if permSpec.freeCast then
-            s!"{(g.player beneficiary).name} may cast copies without paying their mana costs"
-           else
-            s!"{(g.player beneficiary).name} may cast copies")
+      finishCopyAndCastCopies g env ctx ids permSpec cause
     else if permSpec.castNow then
       if permSpec.maxCasts? == some 0 || !g.stillInGame beneficiary then g
       else
@@ -3319,7 +3340,16 @@ private def execStack (g : Game) (ctx : InterpCtx) (op : StackOp) : Game :=
           if eligible.isEmpty then
             g.logMsg s!"{(g.player beneficiary).name} has no artifact, instant, or sorcery card in their graveyard to cast"
           else
-            g.beginResolutionChoice beneficiary (.mayCastFromGraveyard eligible)
+            g.beginResolutionChoice beneficiary
+              (.castDuringResolution {
+                eligible
+                withoutPaying := false
+                exileInstantSorceryInstead := true
+                defaultTryCast := false
+                agentTryCast := true
+                filter := .fromGraveyardArtifactInstantOrSorcery
+                prompt := "may cast an artifact, instant, or sorcery card from your graveyard, or decline"
+              })
               s!"{(g.player beneficiary).name} may cast an artifact, instant, or sorcery card from their graveyard"
         else if permSpec.freeCast then
           match permSpec.maxCasts? with
@@ -3334,7 +3364,16 @@ private def execStack (g : Game) (ctx : InterpCtx) (op : StackOp) : Game :=
               if eligible.isEmpty then g else g.offerExileCasts beneficiary eligible k
             else if eligible.isEmpty then g
             else
-              g.beginResolutionChoice beneficiary (.mayCastCards eligible true permSpec.exileOnResolveInstead maxMv?)
+              g.beginResolutionChoice beneficiary
+                (.castDuringResolution {
+                  eligible
+                  withoutPaying := true
+                  exileInstantSorceryInstead := permSpec.exileOnResolveInstead
+                  maxManaValue? := maxMv?.map Int.ofNat
+                  defaultTryCast := true
+                  agentTryCast := true
+                  prompt := "may cast a spell without paying its mana cost, or decline"
+                })
                 s!"{(g.player beneficiary).name} may cast a spell without paying its mana cost"
           | none =>
             let isHandInstSorc :=
@@ -3350,16 +3389,46 @@ private def execStack (g : Game) (ctx : InterpCtx) (op : StackOp) : Game :=
               if eligible.isEmpty then
                 g.logMsg s!"{(g.player beneficiary).name} has no instant or sorcery with mana value {maxMv} or less"
               else
-                g.beginResolutionChoice beneficiary (.mayCastInstantSorceryFromHand eligible)
+                g.beginResolutionChoice beneficiary
+                  (.castDuringResolution {
+                    eligible
+                    withoutPaying := true
+                    maxManaValue? := maxMv?.map Int.ofNat
+                    defaultTryCast := false
+                    agentTryCast := true
+                    filter := .fromHandInstantOrSorcery beneficiary
+                    prompt := s!"may cast an instant or sorcery spell with mana value {maxMv} or less from your hand without paying its mana cost, or decline"
+                  })
                   s!"{(g.player beneficiary).name} may cast an instant or sorcery spell with mana value {maxMv} or less without paying its mana cost"
             else if eligible.isEmpty then g
             else
-              g.beginResolutionChoice beneficiary (.mayCastCards eligible true permSpec.exileOnResolveInstead maxMv?)
+              g.beginResolutionChoice beneficiary
+                (.castDuringResolution {
+                  eligible
+                  withoutPaying := true
+                  exileInstantSorceryInstead := permSpec.exileOnResolveInstead
+                  maxManaValue? := maxMv?.map Int.ofNat
+                  defaultTryCast := true
+                  agentTryCast := true
+                  prompt := "may cast a spell without paying its mana cost, or decline"
+                })
                 s!"{(g.player beneficiary).name} may cast a spell without paying its mana cost"
         else
           if eligible.isEmpty then g
           else
-            g.beginResolutionChoice beneficiary (.mayCastCards eligible false permSpec.exileOnResolveInstead maxMv?)
+            let allExile := eligible.all fun id => (g.findObject? id).any (·.zone == .exile)
+            g.beginResolutionChoice beneficiary
+              (.castDuringResolution {
+                eligible
+                withoutPaying := false
+                exileInstantSorceryInstead := permSpec.exileOnResolveInstead
+                maxManaValue? := maxMv?.map Int.ofNat
+                acceptSingle := eligible.size == 1
+                defaultTryCast := !allExile
+                agentTryCast := true
+                filter := if allExile then .fromExileNonland else .any
+                prompt := "may cast a spell, or decline"
+              })
               s!"{(g.player beneficiary).name} may cast a spell"
     else if !permSpec.freeCast && !permSpec.payLifeInsteadOfMana && permSpec.condition?.isNone &&
         permSpec.extraGenericCost == 0 && (permSpec.anyManaColor || permSpec.anyManaType) &&
@@ -3385,7 +3454,16 @@ private def execStack (g : Game) (ctx : InterpCtx) (op : StackOp) : Game :=
             | _ => 1
           g.createEffect (.playPermission id perm (turnEnds := turnEnds) (d := dur)) (cause := some cause)) g
         if permSpec.freeCast && !eligible.isEmpty then
-          g.beginResolutionChoice beneficiary (.mayCastCards eligible true permSpec.exileOnResolveInstead maxMv?)
+          g.beginResolutionChoice beneficiary
+            (.castDuringResolution {
+              eligible
+              withoutPaying := true
+              exileInstantSorceryInstead := permSpec.exileOnResolveInstead
+              maxManaValue? := maxMv?.map Int.ofNat
+              defaultTryCast := true
+              agentTryCast := true
+              prompt := "may cast a spell without paying its mana cost, or decline"
+            })
             s!"{(g.player beneficiary).name} may cast a spell without paying its mana cost"
         else g
 
@@ -3428,6 +3506,20 @@ private def resolveFromStepQualityFilter (env : EvalEnv) : QualityFilter → Qua
     | none => .color (.fromStep sv)
   | .objectPred pred => .objectPred (resolveFromStepPred env pred)
   | q => q
+
+private def applyExchangeControl (g : Game) (a b : GameObject)
+    (dur : EffectDuration) (cause : EventCause) : Game :=
+  if !a.isOnBattlefield || !b.isOnBattlefield then g
+  else
+    match g.controllerOf a, g.controllerOf b with
+    | some c1, some c2 =>
+      if c1 == c2 || !g.stillInGame c1 || !g.stillInGame c2 then g
+      else
+        g.withBatch (some cause) fun g =>
+          let g := g.createEffect (.layered (.objects #[a.id]) (.control c2) dur) (cause := some cause)
+          let g := g.createEffect (.layered (.objects #[b.id]) (.control c1) dur) (cause := some cause)
+          g.logMsg s!"{(g.player c1).name} and {(g.player c2).name} exchange control of {g.name a} and {g.name b}"
+    | _, _ => g
 
 private partial def applyContinuousModToObj (g : Game) (env : EvalEnv) (ctx : InterpCtx)
     (o : GameObject) (dur : EffectDuration) (mod : ContinuousModification)
@@ -3519,7 +3611,8 @@ private partial def applyContinuousModToObj (g : Game) (env : EvalEnv) (ctx : In
         tm.removeTypes tm.removeSubtypes tm.removeSupertypes) dur) (cause := some cause)
     if tm.types.contains .creature && !tm.subtypes.isEmpty then
       let subStr := String.intercalate " " (tm.subtypes.toList.map CardSubtype.englishName)
-      g.logMsg s!"{g.name o} becomes a {subStr} creature"
+      let suffix := if o.printed.isToken && dur == .indefinite then " after it enters" else ""
+      g.logMsg s!"{g.name o} becomes a {subStr} creature{suffix}"
     else g
   | .addAllCreatureTypes =>
     g.createEffect (.layered (.objects #[o.id])
@@ -3559,18 +3652,7 @@ private partial def applyContinuousModToObj (g : Game) (env : EvalEnv) (ctx : In
   | .exchangeControl otherExpr =>
     match (resolveLiveObjects g env otherExpr)[0]? with
     | none => g
-    | some other =>
-      if !other.isOnBattlefield then g
-      else
-        match g.controllerOf o, g.controllerOf other with
-        | some c1, some c2 =>
-          if c1 == c2 || !g.stillInGame c1 || !g.stillInGame c2 then g
-          else
-            g.withBatch (some cause) fun g =>
-              let g := g.createEffect (.layered (.objects #[o.id]) (.control c2) dur) (cause := some cause)
-              let g := g.createEffect (.layered (.objects #[other.id]) (.control c1) dur) (cause := some cause)
-              g.logMsg s!"{(g.player c1).name} and {(g.player c2).name} exchange control of {g.name o} and {g.name other}"
-        | _, _ => g
+    | some other => applyExchangeControl g o other dur cause
   | .becomeCopyOf srcExpr mods =>
     match (resolveLiveObjects g env srcExpr)[0]? with
     | none =>
@@ -3803,7 +3885,11 @@ private def execInstallEffect (g : Game) (ctx : InterpCtx) (op : InstallEffectOp
             | none => #[]
           else #[]
         if live.isEmpty then
-          if affectedExpr == .this then g.logMsg "The source is no longer in play"
+          if affectedExpr == .this then
+            if mod == .modifyPT (.const 2) (.const 1) &&
+                g.effectSourceName ctx.sourceId == "Daredevil, Man Without Fear" then
+              g.logMsg "Daredevil is no longer on the battlefield"
+            else g.logMsg "The source is no longer in play"
           else if affectedExpr == .target 0 && ctx.targets.isEmpty &&
               (match mod with | .setBasePT (some (.objectStat ..)) _ => true | _ => false) then
             g.logMsg "No target was chosen"
@@ -3811,28 +3897,10 @@ private def execInstallEffect (g : Game) (ctx : InterpCtx) (op : InstallEffectOp
         else
           match mod with
           | .exchangeControl otherExpr =>
-            let pair? : Option (GameObject × GameObject) :=
-              match (resolveLiveObjects g env otherExpr).filter (·.isOnBattlefield) with
-              | others =>
-                match live[0]?, others[0]? with
-                | some a, some b => some (a, b)
-                | some a, none =>
-                  match live[1]? with
-                  | some b => some (a, b)
-                  | none => none
-                | _, _ => none
-            match pair? with
-            | none => g
-            | some (a, b) =>
-              match g.controllerOf a, g.controllerOf b with
-              | some c1, some c2 =>
-                if c1 == c2 || !g.stillInGame c1 || !g.stillInGame c2 then g
-                else
-                  g.withBatch (some cause) fun g =>
-                    let g := g.createEffect (.layered (.objects #[a.id]) (.control c2) dur) (cause := some cause)
-                    let g := g.createEffect (.layered (.objects #[b.id]) (.control c1) dur) (cause := some cause)
-                    g.logMsg s!"{(g.player c1).name} and {(g.player c2).name} exchange control of {g.name a} and {g.name b}"
-              | _, _ => g
+            let others := (resolveLiveObjects g env otherExpr).filter (·.isOnBattlefield)
+            match live[0]?, others[0]?.orElse (fun _ => live[1]?) with
+            | some a, some b => applyExchangeControl g a b dur cause
+            | _, _ => g
           | _ =>
             g.withBatch (some cause) fun g =>
               live.foldl (fun g o =>
@@ -3926,34 +3994,49 @@ private def execInstallEffect (g : Game) (ctx : InterpCtx) (op : InstallEffectOp
         match spec.effect.body with
         | .create (.tokens _ cntExpr _ _) => (EvalExpr.evalValue g env cntExpr).toNat
         | _ => 1
+      let eff : Effect :=
+        match spec.effect.body with
+        | .create (.tokens who _ tok mods) =>
+          { spec.effect with body := .create (.tokens who (.const (Int.ofNat count)) tok mods) }
+        | _ => spec.effect
       if count == 0 then g
       else
         g.registerDelayedTrigger {
-          controller := ctx.controller, source := src, kind := .eaglesBirds count,
-          cause, stepEnv, instruction? := some spec.effect.body }
+          controller := ctx.controller, source := src, kind := .atNextStep .upkeep eff,
+          cause, stepEnv, instruction? := some eff.body }
           |>.logMsg s!"At the beginning of the next upkeep, {count} Bird Soldier token(s) will be created"
     | .stepEachEndStep =>
-      let count : Nat :=
+      let eff : Effect :=
         match spec.effect.body with
-        | .player (.inspectLibrary { source := .revealUntil _ _ cntExpr _, .. }) =>
-          (EvalExpr.evalValue g env cntExpr).toNat
-        | _ => 0
+        | .player (.inspectLibrary ispec) =>
+          match ispec.source with
+          | .revealUntil who pred cntExpr exileWhile =>
+            let count := (EvalExpr.evalValue g env cntExpr).toNat
+            { spec.effect with
+              body := .player (.inspectLibrary {
+                ispec with source := .revealUntil who pred (.const (Int.ofNat count)) exileWhile }) }
+          | _ => spec.effect
+        | _ => spec.effect
       g.registerDelayedTrigger {
-        controller := ctx.controller, source := src, kind := .endStepSynthetic count,
-        cause, stepEnv, instruction? := some spec.effect.body }
+        controller := ctx.controller, source := src, kind := .atNextStep .end eff,
+        cause, stepEnv, instruction? := some eff.body }
         |>.logMsg "Those creatures return as revealed cards at the next end step"
     | .youAttack =>
-      g.attackPumpPerPlains ctx.controller
+      g.registerDelayedTrigger {
+        controller := ctx.controller, source := src, kind := .onAttackThisTurn spec.effect,
+        cause, stepEnv, instruction? := some spec.effect.body }
+        |>.logMsg
+          s!"Whenever {(g.player ctx.controller).name} attacks this turn, a creature they control gets +1/+1 for each Plains they control"
     | .youCastInstantOrSorcery =>
       g.registerDelayedTrigger {
-        controller := ctx.controller, source := src, kind := .copyNextInstantSorceryThisTurn,
+        controller := ctx.controller, source := src, kind := .copyNextInstantSorceryThisTurn none,
         cause, stepEnv, instruction? := some spec.effect.body }
         |>.logMsg s!"When {(g.player ctx.controller).name} next casts an instant or sorcery spell this turn, it is copied"
     | .castSpell .you (.all #[.any #[.hasType .instant, .hasType .sorcery], .stat .manaValue .le (.objectStat .power .this)]) =>
       let pw := g.sourcePowerAtResolution ctx.sourceId ctx.lastKnownPower
       g.registerDelayedTrigger {
         controller := ctx.controller, source := src,
-        kind := .lokiCopyNextInstantSorceryThisTurn ctx.sourceId pw,
+        kind := .copyNextInstantSorceryThisTurn (some (ctx.sourceId, pw)),
         cause, stepEnv, instruction? := some spec.effect.body }
         |>.logMsg s!"The next instant or sorcery with mana value {pw} or less will be copied"
     | .activateAbility _ _ .manaAbility =>
@@ -4029,28 +4112,18 @@ private def execInstallEffect (g : Game) (ctx : InterpCtx) (op : InstallEffectOp
 
 /-! ### Resumable Continuation-Stack Interpreter Core -/
 
-private def pauseIfNeeded (g : Game) (st : InterpState) (pendingBefore : Pending)
-    (randomBefore : AfterRandom) : Game × Bool :=
-  if g.pending == .none && g.afterRandom == .none then (g, false)
-  else if st.queue.isEmpty && st.stack.isEmpty then
-    if g.pending != pendingBefore || g.afterRandom != randomBefore then
-      match g.pending with
-      | .resolutionChoice _ (.visionMode ..) => (g.chainTask (.interp st), true)
-      | _ => (g, true)
-    else (g, false)
-  else if g.sbaPaused then
-    (g.chainTask (.interp st), true)
-  else if g.pending != pendingBefore && g.pending != .none then
-    match g.pending with
-    | .resolveRandom .. =>
-      let g := g.chainTask (.interp st)
-      let g := if g.afterRandom == .none then g.change (.afterRandom (.continueInterpreter st.ctx.controller)) else g
-      (g, true)
-    | _ =>
-      (g.chainTask (.interp st), true)
-  else if g.afterRandom != randomBefore && g.afterRandom != .none then
-    (g.chainTask (.interp st), true)
-  else (g, false)
+/-- Deliver a `StepOutcome` override (e.g. tracked excess damage) directly into the
+nearest enclosing `InterpCont.bindClose` frame on `stack` or on an outer suspended
+`TaskFrame.interp` in `g.tasks`, replacing global magic `VarId` registers. -/
+private def deliverStepOutcomeOverride (g : Game) (stack : Array InterpCont)
+    (ov : StepOutcome) : Game × Array InterpCont := Id.run do
+  let mut i := stack.size
+  while i > 0 do
+    i := i - 1
+    if let .bindClose v sIdx eid body prev? := stack[i]! then
+      let merged := mergeStepOutcomeOverride prev? ov
+      return (g, stack.set! i (.bindClose v sIdx eid body (some merged)))
+  return (g.deliverStepOutcomeToInterp? ov |>.getD g, stack)
 
 private partial def evalCondWithCtx (g : Game) (env : EvalEnv) (ctx : InterpCtx)
     (cond : Condition) : Bool :=
@@ -4071,18 +4144,402 @@ private partial def evalCondWithCtx (g : Game) (env : EvalEnv) (ctx : InterpCtx)
   | .any cs => cs.any (evalCondWithCtx g env ctx)
   | _ => EvalExpr.evalCondition g env cond
 
-private def shiftObjTargetSlot (delta : Nat) : ObjectExpr → ObjectExpr
+private def shiftObjRefTargetSlot (delta : Nat) : ObjectRef → ObjectRef
   | .target s => .target (s + delta)
-  | .filter e p => .filter (shiftObjTargetSlot delta e) p
+  | other => other
+
+private def shiftCastContextPredTargetSlot (delta : Nat) : CastContextPred → CastContextPred
+  | .wasKicked r => .wasKicked (shiftObjRefTargetSlot delta r)
+  | .giftPromised r => .giftPromised (shiftObjRefTargetSlot delta r)
+  | .impendingPaid r => .impendingPaid (shiftObjRefTargetSlot delta r)
+  | .teamworkPaid r => .teamworkPaid (shiftObjRefTargetSlot delta r)
+  | .sneakPaid r => .sneakPaid (shiftObjRefTargetSlot delta r)
+  | .beamMeUpPaid r => .beamMeUpPaid (shiftObjRefTargetSlot delta r)
+  | .castFrom z r => .castFrom z (shiftObjRefTargetSlot delta r)
+  | .castDuringYourMainPhase r => .castDuringYourMainPhase (shiftObjRefTargetSlot delta r)
+  | .manaSpentMatches p r => .manaSpentMatches p (shiftObjRefTargetSlot delta r)
+
+mutual
+private partial def shiftPlayerFilterTargetSlot (delta : Nat) (pf : PlayerFilter) : PlayerFilter :=
+  { pf with pred := shiftPlayerPredTargetSlot delta pf.pred }
+
+private partial def shiftPlayerPredTargetSlot (delta : Nat) : PlayerPred → PlayerPred
+  | .all ps => .all (ps.map (shiftPlayerPredTargetSlot delta))
+  | .anyOf ps => .anyOf (ps.map (shiftPlayerPredTargetSlot delta))
+  | .not p => .not (shiftPlayerPredTargetSlot delta p)
+  | .metric m op rhs => .metric m op (shiftValTargetSlot delta rhs)
+  | .controls f minC => .controls (shiftObjFilterTargetSlot delta f) (shiftValTargetSlot delta minC)
+  | .matchesExpr w => .matchesExpr (shiftPlayerTargetSlot delta w)
+  | other => other
+
+private partial def shiftPlayerTargetSlot (delta : Nat) : PlayerExpr → PlayerExpr
+  | .target s => .target (s + delta)
+  | .controllerOf e => .controllerOf (shiftObjTargetSlot delta e)
+  | .ownerOf e => .ownerOf (shiftObjTargetSlot delta e)
+  | .matching rel p => .matching rel (shiftPlayerPredTargetSlot delta p)
+  | .chosenBy ch cnt pf => .chosenBy (shiftPlayerTargetSlot delta ch) cnt (shiftPlayerFilterTargetSlot delta pf)
+  | .randomPlayer pf => .randomPlayer (shiftPlayerFilterTargetSlot delta pf)
+  | other => other
+
+private partial def shiftCombatRoleTargetSlot (delta : Nat) : CombatRolePred → CombatRolePred
+  | .attackingPlayer w => .attackingPlayer (shiftPlayerTargetSlot delta w)
+  | .blockingObject e => .blockingObject (shiftObjTargetSlot delta e)
+  | other => other
+
+private partial def shiftObjOrPlayerTargetSlot (delta : Nat) : ObjectOrPlayerExpr → ObjectOrPlayerExpr
+  | .object e => .object (shiftObjTargetSlot delta e)
+  | .player w => .player (shiftPlayerTargetSlot delta w)
+  | .either e w => .either (shiftObjTargetSlot delta e) (shiftPlayerTargetSlot delta w)
+
+private partial def shiftRecipientFilterTargetSlot (delta : Nat) : RecipientFilter → RecipientFilter
+  | .player pf => .player (shiftPlayerFilterTargetSlot delta pf)
+  | .object f => .object (shiftObjFilterTargetSlot delta f)
+  | .playerOrObject pf f =>
+    .playerOrObject (shiftPlayerFilterTargetSlot delta pf) (shiftObjFilterTargetSlot delta f)
+  | .any => .any
+
+private partial def shiftZoneOwnerTargetSlot (delta : Nat) : ZoneOwnerSpec → ZoneOwnerSpec
+  | .matching pf => .matching (shiftPlayerFilterTargetSlot delta pf)
+  | .ofPlayer w => .ofPlayer (shiftPlayerTargetSlot delta w)
+  | .any => .any
+
+private partial def shiftZoneSetTargetSlot (delta : Nat) (zs : ZoneSetSpec) : ZoneSetSpec :=
+  { zs with owner := shiftZoneOwnerTargetSlot delta zs.owner }
+
+private partial def shiftObjPredTargetSlot (delta : Nat) : ObjectPred → ObjectPred
+  | .all ps => .all (ps.map (shiftObjPredTargetSlot delta))
+  | .any ps => .any (ps.map (shiftObjPredTargetSlot delta))
+  | .not p => .not (shiftObjPredTargetSlot delta p)
+  | .stat k op rhs => .stat k op (shiftValTargetSlot delta rhs)
+  | .combatRole r => .combatRole (shiftCombatRoleTargetSlot delta r)
+  | .counterCount k? op rhs => .counterCount k? op (shiftValTargetSlot delta rhs)
+  | .sameAs r => .sameAs (shiftObjRefTargetSlot delta r)
+  | .otherThan r => .otherThan (shiftObjRefTargetSlot delta r)
+  | .controlledBy pf => .controlledBy (shiftPlayerFilterTargetSlot delta pf)
+  | .ownedBy pf => .ownedBy (shiftPlayerFilterTargetSlot delta pf)
+  | .attachedTo e => .attachedTo (shiftObjTargetSlot delta e)
+  | .hasAttachment f => .hasAttachment (shiftObjFilterTargetSlot delta f)
+  | .targets t => .targets (shiftObjOrPlayerTargetSlot delta t)
+  | .shares ch e => .shares ch (shiftObjTargetSlot delta e)
+  | .dealtDamageThisTurn c r? t => .dealtDamageThisTurn c (r?.map (shiftRecipientFilterTargetSlot delta)) t
+  | .receivedCounterThisTurn k? pf? =>
+    .receivedCounterThisTurn k? (pf?.map (shiftPlayerFilterTargetSlot delta))
+  | other => other
+
+private partial def shiftObjFilterTargetSlot (delta : Nat) (f : ObjectFilter) : ObjectFilter :=
+  { zones := shiftZoneSetTargetSlot delta f.zones
+    pred := shiftObjPredTargetSlot delta f.pred }
+
+private partial def shiftObjTargetSlot (delta : Nat) : ObjectExpr → ObjectExpr
+  | .target s => .target (s + delta)
+  | .targetsOf e => .targetsOf (shiftObjTargetSlot delta e)
+  | .linkedExile e => .linkedExile (shiftObjTargetSlot delta e)
+  | .linkedObjects e => .linkedObjects (shiftObjTargetSlot delta e)
+  | .inZones zs p => .inZones (shiftZoneSetTargetSlot delta zs) (shiftObjPredTargetSlot delta p)
+  | .topOfLibrary w c => .topOfLibrary (shiftPlayerTargetSlot delta w) (shiftValTargetSlot delta c)
+  | .extremum dir m e => .extremum dir m (shiftObjTargetSlot delta e)
+  | .filter e p => .filter (shiftObjTargetSlot delta e) (shiftObjPredTargetSlot delta p)
   | .union xs => .union (xs.map (shiftObjTargetSlot delta))
   | .diff a b => .diff (shiftObjTargetSlot delta a) (shiftObjTargetSlot delta b)
   | other => other
 
-private def shiftPlayerTargetSlot (delta : Nat) : PlayerExpr → PlayerExpr
-  | .target s => .target (s + delta)
-  | .controllerOf e => .controllerOf (shiftObjTargetSlot delta e)
-  | .ownerOf e => .ownerOf (shiftObjTargetSlot delta e)
+private partial def shiftValTargetSlot (delta : Nat) : ValueExpr → ValueExpr
+  | .objectStat k e => .objectStat k (shiftObjTargetSlot delta e)
+  | .counterCount k? e => .counterCount k? (shiftObjTargetSlot delta e)
+  | .aggregate op m e => .aggregate op m (shiftObjTargetSlot delta e)
+  | .basicLandTypeCount e => .basicLandTypeCount (shiftObjTargetSlot delta e)
+  | .cardTypeCount e => .cardTypeCount (shiftObjTargetSlot delta e)
+  | .subtypeCount cat e => .subtypeCount cat (shiftObjTargetSlot delta e)
+  | .colorCountAmong e => .colorCountAmong (shiftObjTargetSlot delta e)
+  | .playerMetric m w => .playerMetric m (shiftPlayerTargetSlot delta w)
+  | .maxControlled pf p => .maxControlled (shiftPlayerFilterTargetSlot delta pf) (shiftObjPredTargetSlot delta p)
+  | .manaSymbols c? e => .manaSymbols c? (shiftObjTargetSlot delta e)
+  | .manaSpent e d => .manaSpent (shiftObjTargetSlot delta e) d
+  | .castCount k e => .castCount k (shiftObjTargetSlot delta e)
+  | .binary op a b => .binary op (shiftValTargetSlot delta a) (shiftValTargetSlot delta b)
   | other => other
+end
+
+private def shiftLibraryPosTargetSlot (delta : Nat) : LibraryPosSpec → LibraryPosSpec
+  | .fromTop v => .fromTop (shiftValTargetSlot delta v)
+  | other => other
+
+private def shiftEventPatternTargetSlot (delta : Nat) : EventPattern → EventPattern
+  | .permanentEntered p => .permanentEntered (shiftObjPredTargetSlot delta p)
+  | .permanentDied p n => .permanentDied (shiftObjPredTargetSlot delta p) n
+  | .permanentLeftBattlefield p => .permanentLeftBattlefield (shiftObjPredTargetSlot delta p)
+  | .permanentReturnedToHand p => .permanentReturnedToHand (shiftObjPredTargetSlot delta p)
+  | .attackedWith p n => .attackedWith (shiftObjPredTargetSlot delta p) n
+  | .castSpell p => .castSpell (shiftObjPredTargetSlot delta p)
+  | .discardedCard p => .discardedCard (shiftObjPredTargetSlot delta p)
+  | .exerted p => .exerted (shiftObjPredTargetSlot delta p)
+  | other => other
+
+private def shiftEventHistoryPredTargetSlot (delta : Nat) : EventHistoryPred → EventHistoryPred
+  | .scriedThisTurn pf => .scriedThisTurn (shiftPlayerFilterTargetSlot delta pf)
+  | .surveilledThisTurn pf => .surveilledThisTurn (shiftPlayerFilterTargetSlot delta pf)
+  | .eventOccurredThisTurn pf pat =>
+    .eventOccurredThisTurn (shiftPlayerFilterTargetSlot delta pf) (shiftEventPatternTargetSlot delta pat)
+  | .eventOccurredLastTurn pf pat =>
+    .eventOccurredLastTurn (shiftPlayerFilterTargetSlot delta pf) (shiftEventPatternTargetSlot delta pat)
+  | other => other
+
+private partial def shiftCondTargetSlot (delta : Nat) : Condition → Condition
+  | .cmp op a b => .cmp op (shiftValTargetSlot delta a) (shiftValTargetSlot delta b)
+  | .exists e => .exists (shiftObjTargetSlot delta e)
+  | .forAll e p => .forAll (shiftObjTargetSlot delta e) (shiftObjPredTargetSlot delta p)
+  | .allShare e ch => .allShare (shiftObjTargetSlot delta e) ch
+  | .playerPred w p => .playerPred (shiftPlayerTargetSlot delta w) (shiftPlayerPredTargetSlot delta p)
+  | .castPred cp => .castPred (shiftCastContextPredTargetSlot delta cp)
+  | .turnHistory hp => .turnHistory (shiftEventHistoryPredTargetSlot delta hp)
+  | .all cs => .all (cs.map (shiftCondTargetSlot delta))
+  | .any cs => .any (cs.map (shiftCondTargetSlot delta))
+  | .not c => .not (shiftCondTargetSlot delta c)
+  | other => other
+
+private def shiftDurationTargetSlot (delta : Nat) : DurationExpr → DurationExpr
+  | .untilNextTurnOf w => .untilNextTurnOf (shiftPlayerTargetSlot delta w)
+  | .untilEndOfNextTurnOf w => .untilEndOfNextTurnOf (shiftPlayerTargetSlot delta w)
+  | .whileOnBattlefield e => .whileOnBattlefield (shiftObjTargetSlot delta e)
+  | .whileControlledBy e w => .whileControlledBy (shiftObjTargetSlot delta e) (shiftPlayerTargetSlot delta w)
+  | .untilLeavesBattlefield e => .untilLeavesBattlefield (shiftObjTargetSlot delta e)
+  | .whileHasCounter e k => .whileHasCounter (shiftObjTargetSlot delta e) k
+  | .whileInZone e z => .whileInZone (shiftObjTargetSlot delta e) z
+  | .whileTapped e => .whileTapped (shiftObjTargetSlot delta e)
+  | other => other
+
+private def shiftCostCountTargetSlot (delta : Nat) : CostCountSpec → CostCountSpec
+  | .count v => .count (shiftValTargetSlot delta v)
+  | .totalPowerAtLeast v => .totalPowerAtLeast (shiftValTargetSlot delta v)
+  | .totalManaValueAtLeast v => .totalManaValueAtLeast (shiftValTargetSlot delta v)
+  | .totalManaSymbolsAtLeast c? v => .totalManaSymbolsAtLeast c? (shiftValTargetSlot delta v)
+  | other => other
+
+private def shiftSelfOrFilterTargetSlot (delta : Nat) : SelfOrFilter → SelfOrFilter
+  | .filter p => .filter (shiftObjPredTargetSlot delta p)
+  | .self => .self
+
+private def shiftDiscardTargetSlot (delta : Nat) : DiscardCostTarget → DiscardCostTarget
+  | .matching p => .matching (shiftObjPredTargetSlot delta p)
+  | other => other
+
+private def shiftCounterCostTargetSlot (delta : Nat) : CounterCostTarget → CounterCostTarget
+  | .filter p => .filter (shiftObjPredTargetSlot delta p)
+  | .self => .self
+  | .payer => .payer
+
+mutual
+private partial def shiftCostItemTargetSlot (delta : Nat) : CostItem → CostItem
+  | .sacrifice c t => .sacrifice (shiftCostCountTargetSlot delta c) (shiftSelfOrFilterTargetSlot delta t)
+  | .discard c t => .discard (shiftCostCountTargetSlot delta c) (shiftDiscardTargetSlot delta t)
+  | .exile c zs t fd =>
+    .exile (shiftCostCountTargetSlot delta c) (shiftZoneSetTargetSlot delta zs)
+      (shiftSelfOrFilterTargetSlot delta t) fd
+  | .returnToHand c t => .returnToHand (shiftCostCountTargetSlot delta c) (shiftSelfOrFilterTargetSlot delta t)
+  | .putOnLibrary c zs t pos =>
+    .putOnLibrary (shiftCostCountTargetSlot delta c) (shiftZoneSetTargetSlot delta zs)
+      (shiftSelfOrFilterTargetSlot delta t) pos
+  | .tapObjects c p => .tapObjects (shiftCostCountTargetSlot delta c) (shiftObjPredTargetSlot delta p)
+  | .payLife v => .payLife (shiftValTargetSlot delta v)
+  | .removeCounters c k? t =>
+    .removeCounters (shiftCostCountTargetSlot delta c) k? (shiftSelfOrFilterTargetSlot delta t)
+  | .putCounters v k t =>
+    .putCounters (shiftValTargetSlot delta v) k (shiftCounterCostTargetSlot delta t)
+  | .reveal c p => .reveal (shiftCostCountTargetSlot delta c) (shiftObjPredTargetSlot delta p)
+  | .waterbend v => .waterbend (shiftValTargetSlot delta v)
+  | .or cs => .or (cs.map (shiftCostSpecTargetSlot delta))
+  | other => other
+
+private partial def shiftCostSpecTargetSlot (delta : Nat) (cs : CostSpec) : CostSpec :=
+  { cs with items := cs.items.map (shiftCostItemTargetSlot delta) }
+end
+
+private def shiftDestOwnerTargetSlot (delta : Nat) : DestOwnerSpec → DestOwnerSpec
+  | .player w => .player (shiftPlayerTargetSlot delta w)
+  | other => other
+
+private def shiftDestZoneTargetSlot (delta : Nat) : DestZoneSpec → DestZoneSpec
+  | .battlefield u => .battlefield (shiftDestOwnerTargetSlot delta u)
+  | .hand u => .hand (shiftDestOwnerTargetSlot delta u)
+  | .library u pos opt =>
+    .library (shiftDestOwnerTargetSlot delta u) (shiftLibraryPosTargetSlot delta pos) opt
+  | other => other
+
+private def shiftGrantPlayPermTargetSlot (delta : Nat) (gp : GrantPlayPermSpec) : GrantPlayPermSpec :=
+  { gp with
+    duration := shiftDurationTargetSlot delta gp.duration
+    maxTotalManaValue? := gp.maxTotalManaValue?.map (shiftValTargetSlot delta)
+    condition? := gp.condition?.map (shiftCondTargetSlot delta)
+    filter? := gp.filter?.map (shiftObjPredTargetSlot delta)
+    beneficiary? := gp.beneficiary?.map (shiftPlayerTargetSlot delta) }
+
+private def shiftGroupConstraintTargetSlot (delta : Nat) : GroupTargetConstraint → GroupTargetConstraint
+  | .totalManaValueAtMost cap => .totalManaValueAtMost (shiftValTargetSlot delta cap)
+  | other => other
+
+private def shiftQualityFilterTargetSlot (delta : Nat) : QualityFilter → QualityFilter
+  | .objectPred p => .objectPred (shiftObjPredTargetSlot delta p)
+  | other => other
+
+private def shiftProtectionQualityTargetSlot (delta : Nat) : ProtectionQuality → ProtectionQuality
+  | .quality p => .quality (shiftObjPredTargetSlot delta p)
+  | other => other
+
+private def shiftAbilityTagTargetSlot (delta : Nat) : ActivationMechanicTag → ActivationMechanicTag
+  | .equip (some p) => .equip (some (shiftObjPredTargetSlot delta p))
+  | other => other
+
+private def shiftKeywordTargetSlot (delta : Nat) : KeywordAbility → KeywordAbility
+  | .hexproof f? => .hexproof (f?.map (shiftQualityFilterTargetSlot delta))
+  | .ward c => .ward (shiftCostSpecTargetSlot delta c)
+  | .protection q => .protection (shiftProtectionQualityTargetSlot delta q)
+  | .landwalk p => .landwalk (shiftObjPredTargetSlot delta p)
+  | .affinity f => .affinity (shiftObjFilterTargetSlot delta f)
+  | .equip p c => .equip (shiftObjPredTargetSlot delta p) (shiftCostSpecTargetSlot delta c)
+  | .cycling p? c => .cycling (p?.map (shiftObjPredTargetSlot delta)) (shiftCostSpecTargetSlot delta c)
+  | .kicker c => .kicker (shiftCostSpecTargetSlot delta c)
+  | .flashback c => .flashback (shiftCostSpecTargetSlot delta c)
+  | .morph c => .morph (shiftCostSpecTargetSlot delta c)
+  | .impending n c => .impending n (shiftCostSpecTargetSlot delta c)
+  | .sneak c => .sneak (shiftCostSpecTargetSlot delta c)
+  | .beamMeUp c => .beamMeUp (shiftCostSpecTargetSlot delta c)
+  | .squad c => .squad (shiftCostSpecTargetSlot delta c)
+  | .multikicker c => .multikicker (shiftCostSpecTargetSlot delta c)
+  | .suspend n c => .suspend n (shiftCostSpecTargetSlot delta c)
+  | .replicate c => .replicate (shiftCostSpecTargetSlot delta c)
+  | other => other
+
+private def shiftResolutionChoiceKindTargetSlot (delta : Nat) : ResolutionChoiceKind → ResolutionChoiceKind
+  | .keyword kws => .keyword (kws.map (shiftKeywordTargetSlot delta))
+  | other => other
+
+private def shiftManaPoolPaletteTargetSlot (delta : Nat) : ManaPoolPalette → ManaPoolPalette
+  | .commanderColorIdentity w => .commanderColorIdentity (shiftPlayerTargetSlot delta w)
+  | .colorsAmong o => .colorsAmong (shiftObjTargetSlot delta o)
+  | .typesLandsCouldProduce o => .typesLandsCouldProduce (shiftObjTargetSlot delta o)
+  | other => other
+
+private def shiftManaSpecTargetSlot (delta : Nat) : ManaSpec → ManaSpec
+  | .sequence items => .sequence (items.map fun (t, v) => (t, shiftValTargetSlot delta v))
+  | .oneOf pal amt => .oneOf (shiftManaPoolPaletteTargetSlot delta pal) (shiftValTargetSlot delta amt)
+  | .combination pal amt => .combination (shiftManaPoolPaletteTargetSlot delta pal) (shiftValTargetSlot delta amt)
+  | .colorAmong pal incC => .colorAmong (shiftManaPoolPaletteTargetSlot delta pal) incC
+
+private def shiftManaProductionTargetSlot (delta : Nat) (m : ManaProductionSpec) : ManaProductionSpec :=
+  { m with spec := shiftManaSpecTargetSlot delta m.spec }
+
+private def shiftZoneEndpointTargetSlot (delta : Nat) : ZoneEndpointSpec → ZoneEndpointSpec
+  | .inZones zs => .inZones (shiftZoneSetTargetSlot delta zs)
+  | other => other
+
+private def shiftAttackTargetFilterTargetSlot (delta : Nat) : AttackTargetFilter → AttackTargetFilter
+  | .player pf => .player (shiftPlayerFilterTargetSlot delta pf)
+  | .playerOrPlaneswalker pf => .playerOrPlaneswalker (shiftPlayerFilterTargetSlot delta pf)
+  | .any => .any
+
+private def shiftTargetSubjectTargetSlot (delta : Nat) : TargetSubjectFilter → TargetSubjectFilter
+  | .object p => .object (shiftObjPredTargetSlot delta p)
+  | .playerOrPermanent => .playerOrPermanent
+
+private def shiftTurnOwnerTargetSlot (delta : Nat) : TurnOwnerSpec → TurnOwnerSpec
+  | .player pf => .player (shiftPlayerFilterTargetSlot delta pf)
+  | .controllerOf o => .controllerOf (shiftObjTargetSlot delta o)
+
+private partial def shiftTriggerPatternTargetSlot (delta : Nat) : TriggerPattern → TriggerPattern
+  | .zoneChange subj fromZ toZ v? a? =>
+    .zoneChange (shiftObjPredTargetSlot delta subj)
+      (shiftZoneEndpointTargetSlot delta fromZ) (shiftZoneEndpointTargetSlot delta toZ)
+      v? (a?.map (shiftPlayerFilterTargetSlot delta))
+  | .createTokens w tp =>
+    .createTokens (shiftPlayerFilterTargetSlot delta w) (shiftObjPredTargetSlot delta tp)
+  | .sacrifice w s =>
+    .sacrifice (shiftPlayerFilterTargetSlot delta w) (shiftObjPredTargetSlot delta s)
+  | .drawCard w ex => .drawCard (shiftPlayerFilterTargetSlot delta w) ex
+  | .discard w cp mc =>
+    .discard (shiftPlayerFilterTargetSlot delta w) (shiftObjPredTargetSlot delta cp) mc
+  | .becomesTapped s yt ft ck? =>
+    .becomesTapped (shiftObjPredTargetSlot delta s) yt ft ck?
+  | .becomesUntapped s => .becomesUntapped (shiftObjPredTargetSlot delta s)
+  | .phasesOut s => .phasesOut (shiftObjPredTargetSlot delta s)
+  | .becomesUnattached a h =>
+    .becomesUnattached (shiftObjPredTargetSlot delta a) (shiftObjPredTargetSlot delta h)
+  | .controlLost s fc =>
+    .controlLost (shiftObjPredTargetSlot delta s) (shiftPlayerFilterTargetSlot delta fc)
+  | .putCounters p? k? s =>
+    .putCounters (p?.map (shiftPlayerFilterTargetSlot delta)) k? (shiftObjPredTargetSlot delta s)
+  | .attacks a t al ma mp? ck =>
+    .attacks (shiftObjPredTargetSlot delta a) (shiftAttackTargetFilterTargetSlot delta t) al ma mp? ck
+  | .blocks b => .blocks (shiftObjPredTargetSlot delta b)
+  | .becomesBlocked a => .becomesBlocked (shiftObjPredTargetSlot delta a)
+  | .exerts s => .exerts (shiftObjPredTargetSlot delta s)
+  | .damageDealt s r co nco yt =>
+    .damageDealt (shiftObjPredTargetSlot delta s) (shiftRecipientFilterTargetSlot delta r) co nco yt
+  | .gainLife w => .gainLife (shiftPlayerFilterTargetSlot delta w)
+  | .loseLife w => .loseLife (shiftPlayerFilterTargetSlot delta w)
+  | .castSpell c sp fz? ms? mp nth? tgts? =>
+    .castSpell (shiftPlayerFilterTargetSlot delta c) (shiftObjPredTargetSlot delta sp)
+      fz? ms? mp nth? (tgts?.map (shiftRecipientFilterTargetSlot delta))
+  | .activateAbility act src k =>
+    .activateAbility (shiftPlayerFilterTargetSlot delta act) (shiftObjPredTargetSlot delta src) k
+  | .becomesTarget subj bc sk =>
+    .becomesTarget (shiftTargetSubjectTargetSlot delta subj) (shiftPlayerFilterTargetSlot delta bc) sk
+  | .spellCountered sp => .spellCountered (shiftObjPredTargetSlot delta sp)
+  | .playerAction w act => .playerAction (shiftPlayerFilterTargetSlot delta w) act
+  | .stepBegins st wt => .stepBegins st (shiftTurnOwnerTargetSlot delta wt)
+  | .stackObjectResolves p fsc => .stackObjectResolves (shiftObjPredTargetSlot delta p) fsc
+  | .abilityTriggers src => .abilityTriggers (shiftObjPredTargetSlot delta src)
+  | .whenCond inner cond =>
+    .whenCond (shiftTriggerPatternTargetSlot delta inner) (shiftCondTargetSlot delta cond)
+  | .or l r =>
+    .or (shiftTriggerPatternTargetSlot delta l) (shiftTriggerPatternTargetSlot delta r)
+
+private def shiftDelayedReturnTargetSlot (delta : Nat) : DelayedReturnSpec → DelayedReturnSpec
+  | .immediately t u => .immediately t (shiftDestOwnerTargetSlot delta u)
+  | .atNextEndStep t u => .atNextEndStep t (shiftDestOwnerTargetSlot delta u)
+  | .returnThenExileAtEndStep t u => .returnThenExileAtEndStep t (shiftDestOwnerTargetSlot delta u)
+  | .returnIfThenExileAtEndStep p t u =>
+    .returnIfThenExileAtEndStep (shiftObjPredTargetSlot delta p) t (shiftDestOwnerTargetSlot delta u)
+
+private def shiftMoveChooserTargetSlot (delta : Nat) : MoveChooser → MoveChooser
+  | .player w => .player (shiftPlayerTargetSlot delta w)
+  | other => other
+
+private def shiftExprCountRangeTargetSlot (delta : Nat) : ExprCountRange → ExprCountRange
+  | .exact v => .exact (shiftValTargetSlot delta v)
+  | .upTo v => .upTo (shiftValTargetSlot delta v)
+  | .between lo hi => .between (shiftValTargetSlot delta lo) (shiftValTargetSlot delta hi)
+  | .anyNumber => .anyNumber
+
+private def shiftMoveChoiceTargetSlot (delta : Nat) (mc : MoveChoiceSpec) : MoveChoiceSpec :=
+  { mc with
+    chooser := shiftMoveChooserTargetSlot delta mc.chooser
+    count := shiftExprCountRangeTargetSlot delta mc.count
+    filter? := mc.filter?.map (shiftObjPredTargetSlot delta)
+    unlessMatching? := mc.unlessMatching?.map (shiftObjPredTargetSlot delta)
+    groupConstraint? := mc.groupConstraint?.map (shiftGroupConstraintTargetSlot delta) }
+
+private def shiftMoveModsTargetSlot (delta : Nat) (m : MoveMods) : MoveMods :=
+  { m with
+    attachTo? := m.attachTo?.map (shiftObjTargetSlot delta)
+    enterCounters := m.enterCounters.map fun (k, v) => (k, shiftValTargetSlot delta v)
+    enterCountersIf := m.enterCountersIf.map fun (p, k, v) =>
+      (shiftObjPredTargetSlot delta p, k, shiftValTargetSlot delta v)
+    enterKeywords := m.enterKeywords.map (shiftKeywordTargetSlot delta)
+    delayedReturn? := m.delayedReturn?.map (shiftDelayedReturnTargetSlot delta)
+    grantPlayPerm? := m.grantPlayPerm?.map (shiftGrantPlayPermTargetSlot delta)
+    choice? := m.choice?.map (shiftMoveChoiceTargetSlot delta) }
+
+private def shiftDelayedTokenActionTargetSlot (delta : Nat) : DelayedTokenAction → DelayedTokenAction
+  | .sacrificeAtEndStepUnless c => .sacrificeAtEndStepUnless (shiftCondTargetSlot delta c)
+  | other => other
+
+private def shiftEnterModsTargetSlot (delta : Nat) (m : EnterMods) : EnterMods :=
+  { m with
+    attackingPlayer? := m.attackingPlayer?.map (shiftPlayerTargetSlot delta)
+    attachTo? := m.attachTo?.map (shiftObjTargetSlot delta)
+    counters := m.counters.map fun (k, v) => (k, shiftValTargetSlot delta v)
+    grantKeywordsUntilEot := m.grantKeywordsUntilEot.map (shiftKeywordTargetSlot delta)
+    delayedAction? := m.delayedAction?.map (shiftDelayedTokenActionTargetSlot delta) }
 
 private def shiftRecipientTargetSlot (delta : Nat) : RecipientExpr → RecipientExpr
   | .targetSlot s => .targetSlot (s + delta)
@@ -4091,49 +4548,469 @@ private def shiftRecipientTargetSlot (delta : Nat) : RecipientExpr → Recipient
   | .both e p => .both (shiftObjTargetSlot delta e) (shiftPlayerTargetSlot delta p)
   | .allTargets => .allTargets
 
-private partial def shiftInstrTargetSlots (delta : Nat) : Instruction → Instruction
+private def shiftCounterModifyTargetSlot (delta : Nat) : CounterModifyMode → CounterModifyMode
+  | .put k v => .put k (shiftValTargetSlot delta v)
+  | .distribute k v => .distribute k (shiftValTargetSlot delta v)
+  | .remove k? c => .remove k? (shiftExprCountRangeTargetSlot delta c)
+  | .moveAll e k? => .moveAll (shiftObjTargetSlot delta e) k?
+  | .moveOne e k => .moveOne (shiftObjTargetSlot delta e) k
+  | .copyFromLki e => .copyFromLki (shiftObjTargetSlot delta e)
+  | .copyMissingKeywords e => .copyMissingKeywords (shiftObjTargetSlot delta e)
+  | other => other
+
+private def shiftInspectSourceTargetSlot (delta : Nat) : InspectSource → InspectSource
+  | .topCards w c r => .topCards (shiftPlayerTargetSlot delta w) (shiftValTargetSlot delta c) r
+  | .revealUntil w p c ex =>
+    .revealUntil (shiftPlayerTargetSlot delta w) (shiftObjPredTargetSlot delta p)
+      (shiftValTargetSlot delta c) ex
+  | .millCards w c => .millCards (shiftPlayerTargetSlot delta w) (shiftValTargetSlot delta c)
+  | .allButBottom w => .allButBottom (shiftPlayerTargetSlot delta w)
+  | .outsideTheGame w n => .outsideTheGame (shiftPlayerTargetSlot delta w) n
+
+private def shiftInspectActionTargetSlot (delta : Nat) : InspectAction → InspectAction
+  | .takeMatching p c d m rev rand =>
+    .takeMatching (shiftObjPredTargetSlot delta p) (shiftExprCountRangeTargetSlot delta c)
+      (shiftDestZoneTargetSlot delta d) (shiftMoveModsTargetSlot delta m) rev rand
+  | .splitIntoPiles sp ch n d1 d2 opt =>
+    .splitIntoPiles (shiftPlayerTargetSlot delta sp) (shiftPlayerTargetSlot delta ch) n
+      (shiftDestZoneTargetSlot delta d1) (shiftDestZoneTargetSlot delta d2) opt
+  | .distributeEachOpponent d m =>
+    .distributeEachOpponent (shiftDestZoneTargetSlot delta d) (shiftMoveModsTargetSlot delta m)
+  | .moveAll d m => .moveAll (shiftDestZoneTargetSlot delta d) (shiftMoveModsTargetSlot delta m)
+  | .none => .none
+
+private def shiftInspectLibraryTargetSlot (delta : Nat) (s : InspectLibrarySpec) : InspectLibrarySpec :=
+  { s with
+    source := shiftInspectSourceTargetSlot delta s.source
+    action := shiftInspectActionTargetSlot delta s.action
+    chooser := shiftPlayerTargetSlot delta s.chooser }
+
+private def shiftSearchLibraryTargetSlot (delta : Nat) (s : SearchLibrarySpec) : SearchLibrarySpec :=
+  { s with
+    searcher := shiftPlayerTargetSlot delta s.searcher
+    zones := shiftZoneSetTargetSlot delta s.zones
+    filter := shiftObjPredTargetSlot delta s.filter
+    count := shiftExprCountRangeTargetSlot delta s.count
+    dest := shiftDestZoneTargetSlot delta s.dest
+    mods := shiftMoveModsTargetSlot delta s.mods
+    secondDest? := s.secondDest?.map fun (d, m) =>
+      (shiftDestZoneTargetSlot delta d, shiftMoveModsTargetSlot delta m)
+    untapIf? := s.untapIf?.map (shiftCondTargetSlot delta)
+    groupConstraint? := s.groupConstraint?.map (shiftGroupConstraintTargetSlot delta) }
+
+private def shiftStaticSubjectTargetSlot (delta : Nat) : StaticSubject → StaticSubject
+  | .self => .self
+  | .matching f => .matching (shiftObjFilterTargetSlot delta f)
+
+private def shiftStaticPlayerRuleTargetSlot (delta : Nat) : StaticPlayerRule → StaticPlayerRule
+  | .maxHandSize w lim => .maxHandSize (shiftPlayerFilterTargetSlot delta w) lim
+  | .additionalLands w n => .additionalLands (shiftPlayerFilterTargetSlot delta w) n
+  | .cantGainLife w => .cantGainLife (shiftPlayerFilterTargetSlot delta w)
+  | .cantLoseGame w => .cantLoseGame (shiftPlayerFilterTargetSlot delta w)
+  | .dontLoseForZeroLife w => .dontLoseForZeroLife (shiftPlayerFilterTargetSlot delta w)
+  | .cantWinGame w => .cantWinGame (shiftPlayerFilterTargetSlot delta w)
+  | .hexproof w fq =>
+    .hexproof (shiftPlayerFilterTargetSlot delta w) (fq.map (shiftQualityFilterTargetSlot delta))
+  | .protectionFrom w q =>
+    .protectionFrom (shiftPlayerFilterTargetSlot delta w) (shiftProtectionQualityTargetSlot delta q)
+  | .cantCastSpells w p =>
+    .cantCastSpells (shiftPlayerFilterTargetSlot delta w) (shiftObjPredTargetSlot delta p)
+  | .cantSacrifice w p =>
+    .cantSacrifice (shiftPlayerFilterTargetSlot delta w) (shiftObjPredTargetSlot delta p)
+  | .cantAttack w => .cantAttack (shiftPlayerFilterTargetSlot delta w)
+  | .activateAsThoughHaste w sc =>
+    .activateAsThoughHaste (shiftPlayerFilterTargetSlot delta w) (shiftObjFilterTargetSlot delta sc)
+  | .extraAbilityActivation tag sc n =>
+    .extraAbilityActivation (shiftAbilityTagTargetSlot delta tag) (shiftObjFilterTargetSlot delta sc) n
+  | .lifeTotalCantChange w => .lifeTotalCantChange (shiftPlayerFilterTargetSlot delta w)
+  | .forbidAbilityActivation w tag =>
+    .forbidAbilityActivation (shiftPlayerFilterTargetSlot delta w) (shiftAbilityTagTargetSlot delta tag)
+  | .gainDesignation w d => .gainDesignation (shiftPlayerFilterTargetSlot delta w) d
+  | .controlPlayer w => .controlPlayer (shiftPlayerFilterTargetSlot delta w)
+
+private def shiftStaticPlayRuleTargetSlot (delta : Nat) : StaticPlayRule → StaticPlayRule
+  | .lookAtTopOfLibrary w rev => .lookAtTopOfLibrary (shiftPlayerFilterTargetSlot delta w) rev
+  | .mayPlayFrom w z p la le anyC free once z2? ec? bmu crs =>
+    .mayPlayFrom (shiftPlayerFilterTargetSlot delta w) z
+      (shiftObjPredTargetSlot delta p) la le anyC free once z2? ec? bmu crs
+  | .castAsThoughFlash w p ts nth =>
+    .castAsThoughFlash (shiftPlayerFilterTargetSlot delta w) (shiftObjPredTargetSlot delta p) ts nth
+  | .spellCantBeCountered p? => .spellCantBeCountered (p?.map (shiftObjPredTargetSlot delta))
+  | .nextSpellCantBeCountered w p =>
+    .nextSpellCantBeCountered (shiftPlayerFilterTargetSlot delta w) (shiftObjPredTargetSlot delta p)
+  | .grantKeywordToSpells w p kw nextOnly =>
+    .grantKeywordToSpells (shiftPlayerFilterTargetSlot delta w) (shiftObjPredTargetSlot delta p)
+      (shiftKeywordTargetSlot delta kw) nextOnly
+  | .castRestriction c => .castRestriction (shiftCondTargetSlot delta c)
+  | .activateLoyaltyAsInstant w p =>
+    .activateLoyaltyAsInstant (shiftPlayerFilterTargetSlot delta w) (shiftObjPredTargetSlot delta p)
+  | other => other
+
+private def shiftStaticCombatRuleTargetSlot (delta : Nat) : StaticCombatRule → StaticCombatRule
+  | .cantAttack s => .cantAttack (shiftStaticSubjectTargetSlot delta s)
+  | .cantAttackAlone s => .cantAttackAlone (shiftStaticSubjectTargetSlot delta s)
+  | .cantAttackUnless s c =>
+    .cantAttackUnless (shiftStaticSubjectTargetSlot delta s) (shiftCondTargetSlot delta c)
+  | .attackTax ap df cs =>
+    .attackTax (shiftObjPredTargetSlot delta ap) (shiftPlayerFilterTargetSlot delta df)
+      (shiftCostSpecTargetSlot delta cs)
+  | .attackPlaneswalkerTax ap pp cs =>
+    .attackPlaneswalkerTax (shiftObjPredTargetSlot delta ap) (shiftObjPredTargetSlot delta pp)
+      (shiftCostSpecTargetSlot delta cs)
+  | .cantAttackPlayer ap df pw? =>
+    .cantAttackPlayer (shiftObjPredTargetSlot delta ap) (shiftPlayerFilterTargetSlot delta df)
+      (pw?.map (shiftObjPredTargetSlot delta))
+  | .attacksEachCombatIfAble s => .attacksEachCombatIfAble (shiftStaticSubjectTargetSlot delta s)
+  | .goaded s => .goaded (shiftStaticSubjectTargetSlot delta s)
+  | .mayExertAsItAttacks s once => .mayExertAsItAttacks (shiftStaticSubjectTargetSlot delta s) once
+  | .attackDespiteDefender s => .attackDespiteDefender (shiftStaticSubjectTargetSlot delta s)
+  | .maxAttackersPerPermanent s n => .maxAttackersPerPermanent (shiftStaticSubjectTargetSlot delta s) n
+  | .cantBlock s c? =>
+    .cantBlock (shiftStaticSubjectTargetSlot delta s) (c?.map (shiftCondTargetSlot delta))
+  | .cantBlockMatching bp ap =>
+    .cantBlockMatching (shiftObjPredTargetSlot delta bp) (shiftObjPredTargetSlot delta ap)
+  | .cantBeBlocked s => .cantBeBlocked (shiftStaticSubjectTargetSlot delta s)
+  | .cantBeBlockedBy s bp =>
+    .cantBeBlockedBy (shiftStaticSubjectTargetSlot delta s) (shiftObjPredTargetSlot delta bp)
+  | .minBlockers s n => .minBlockers (shiftStaticSubjectTargetSlot delta s) n
+  | .maxBlockers s n => .maxBlockers (shiftStaticSubjectTargetSlot delta s) n
+  | .assignCombatDamageByToughness sc onlyGt =>
+    .assignCombatDamageByToughness (shiftObjFilterTargetSlot delta sc) onlyGt
+  | .assignNegativePowerAsPositive s =>
+    .assignNegativePowerAsPositive (shiftStaticSubjectTargetSlot delta s)
+
+private def shiftStaticTriggerRuleTargetSlot (delta : Nat) : StaticTriggerRule → StaticTriggerRule
+  | .extraTrigger sc n ev? =>
+    .extraTrigger (shiftObjFilterTargetSlot delta sc) n (ev?.map (shiftEventPatternTargetSlot delta))
+  | .suppressEnteringTriggers sc =>
+    .suppressEnteringTriggers (shiftObjFilterTargetSlot delta sc)
+
+private def shiftStaticGameRuleTargetSlot (delta : Nat) : StaticGameRule → StaticGameRule
+  | .doesntUntapDuringUntapStep s c? =>
+    .doesntUntapDuringUntapStep (shiftStaticSubjectTargetSlot delta s) (c?.map (shiftCondTargetSlot delta))
+  | .untapDuringOthersUntapStep sc => .untapDuringOthersUntapStep (shiftObjFilterTargetSlot delta sc)
+  | .mayChooseNotToUntap s => .mayChooseNotToUntap (shiftStaticSubjectTargetSlot delta s)
+  | .cantBecomeUntapped s => .cantBecomeUntapped (shiftStaticSubjectTargetSlot delta s)
+  | .crewStationPowerMultiplier s f => .crewStationPowerMultiplier (shiftStaticSubjectTargetSlot delta s) f
+  | .cantBeBeamedUp s => .cantBeBeamedUp (shiftStaticSubjectTargetSlot delta s)
+  | .cantPhaseIn sc => .cantPhaseIn (shiftObjFilterTargetSlot delta sc)
+  | .cantBeTargetedBy s sp ctrl abOnly =>
+    .cantBeTargetedBy (shiftStaticSubjectTargetSlot delta s) (shiftObjPredTargetSlot delta sp)
+      (shiftPlayerFilterTargetSlot delta ctrl) abOnly
+  | .lockNonManaDuringPhase ph w => .lockNonManaDuringPhase ph (shiftPlayerFilterTargetSlot delta w)
+  | .planeswalkersSurviveZeroLoyalty sc =>
+    .planeswalkersSurviveZeroLoyalty (shiftObjFilterTargetSlot delta sc)
+  | .cantHaveCountersPutOn sc k? => .cantHaveCountersPutOn (shiftObjFilterTargetSlot delta sc) k?
+  | .legendRuleDisabled w => .legendRuleDisabled (shiftPlayerFilterTargetSlot delta w)
+
+private def shiftCostTargetSpecTargetSlot (delta : Nat) : CostTargetSpec → CostTargetSpec
+  | .thisSpell => .thisSpell
+  | .spells c p nth notFrom az =>
+    .spells (shiftPlayerFilterTargetSlot delta c) (shiftObjPredTargetSlot delta p) nth notFrom az
+  | .abilities act tag? sc tgt? nth =>
+    .abilities (shiftPlayerFilterTargetSlot delta act) (tag?.map (shiftAbilityTagTargetSlot delta))
+      (shiftObjFilterTargetSlot delta sc) (tgt?.map (shiftObjPredTargetSlot delta)) nth
+
+private def shiftCostModTargetSlot (delta : Nat) : CostModification → CostModification
+  | .reduceGeneric v => .reduceGeneric (shiftValTargetSlot delta v)
+  | .increaseGeneric v => .increaseGeneric (shiftValTargetSlot delta v)
+  | .alternativeFree => .alternativeFree
+
+private partial def shiftRuleModTargetSlot (delta : Nat) : RuleModification → RuleModification
+  | .player r => .player (shiftStaticPlayerRuleTargetSlot delta r)
+  | .play r => .play (shiftStaticPlayRuleTargetSlot delta r)
+  | .combat r => .combat (shiftStaticCombatRuleTargetSlot delta r)
+  | .trigger r => .trigger (shiftStaticTriggerRuleTargetSlot delta r)
+  | .game r => .game (shiftStaticGameRuleTargetSlot delta r)
+  | .costMod tgt mod next =>
+    .costMod (shiftCostTargetSpecTargetSlot delta tgt) (shiftCostModTargetSlot delta mod) next
+  | .all rs => .all (rs.map (shiftRuleModTargetSlot delta))
+
+private def shiftCdaSpecTargetSlot (delta : Nat) : CdaSpec → CdaSpec
+  | .setPT p? t? => .setPT (p?.map (shiftValTargetSlot delta)) (t?.map (shiftValTargetSlot delta))
+  | other => other
+
+private def shiftActivationCostRedTargetSlot (delta : Nat) (r : ActivationCostReduction) : ActivationCostReduction :=
+  { amount := shiftValTargetSlot delta r.amount
+    condition? := r.condition?.map (shiftCondTargetSlot delta) }
+
+private partial def shiftTargetDomainTargetSlot (delta : Nat) : TargetDomain → TargetDomain
+  | .object zs pred => .object (shiftZoneSetTargetSlot delta zs) (shiftObjPredTargetSlot delta pred)
+  | .player pf => .player (shiftPlayerFilterTargetSlot delta pf)
+  | .anyTarget rp => .anyTarget rp
+  | .stackAbility ctrl src =>
+    .stackAbility (shiftPlayerFilterTargetSlot delta ctrl) (shiftObjPredTargetSlot delta src)
+  | .anyOf ds => .anyOf (ds.map (shiftTargetDomainTargetSlot delta))
+
+private def shiftTargetSlotTargetSlot (delta : Nat) (sl : TargetSlot) : TargetSlot :=
+  { sl with
+    domain := shiftTargetDomainTargetSlot delta sl.domain
+    division? := sl.division?.map fun (k, v) => (k, shiftValTargetSlot delta v)
+    groupConstraint? := sl.groupConstraint?.map (shiftGroupConstraintTargetSlot delta)
+    forEach? := sl.forEach?.map (shiftPlayerFilterTargetSlot delta)
+    altDomainIf? := sl.altDomainIf?.map fun (c, d) =>
+      (shiftCondTargetSlot delta c, shiftTargetDomainTargetSlot delta d)
+    onlyIf? := sl.onlyIf?.map (shiftCondTargetSlot delta)
+    xBound? := sl.xBound?.map (shiftValTargetSlot delta) }
+
+private partial def effectHasOwnTargets (eff : Effect) : Bool :=
+  !eff.targets.slots.isEmpty ||
+  match eff.body with
+  | .chooseModes spec => spec.modes.any effectHasOwnTargets
+  | _ => false
+
+mutual
+/-- Shift an `Effect`'s body only when it declares no target slots of its own
+(including modal sub-modes with their own target slots), so a granted, reflexive,
+or delayed ability's own `.target 0` is preserved while untargeted outer-mode
+references are shifted. -/
+private partial def shiftEffectIfUntargeted (delta : Nat) (eff : Effect) : Effect :=
+  if effectHasOwnTargets eff then eff
+  else { eff with body := shiftInstrTargetSlots delta eff.body }
+
+private partial def shiftActivatedAbilityTargetSlot (delta : Nat) (ab : ActivatedAbility) : ActivatedAbility :=
+  let ownTargets := effectHasOwnTargets ab.effect
+  { ab with
+    cost := shiftCostSpecTargetSlot delta ab.cost
+    effect := shiftEffectIfUntargeted delta ab.effect
+    condition? := ab.condition?.map (shiftCondTargetSlot delta)
+    costReductions :=
+      if ownTargets then ab.costReductions
+      else ab.costReductions.map (shiftActivationCostRedTargetSlot delta)
+    tag? := ab.tag?.map (shiftAbilityTagTargetSlot delta) }
+
+private partial def shiftTriggeredAbilityTargetSlot (delta : Nat) (ab : TriggeredAbility) : TriggeredAbility :=
+  { ab with
+    pattern := shiftTriggerPatternTargetSlot delta ab.pattern
+    interveningIf? := ab.interveningIf?.map (shiftCondTargetSlot delta)
+    effect := shiftEffectIfUntargeted delta ab.effect }
+
+private partial def shiftStaticAbilityTargetSlot (delta : Nat) : StaticAbility → StaticAbility
+  | .characteristicDefining cda => .characteristicDefining (shiftCdaSpecTargetSlot delta cda)
+  | .continuous cond? scope mod =>
+    .continuous (cond?.map (shiftCondTargetSlot delta))
+      (shiftObjFilterTargetSlot delta scope) (shiftContinuousModTargetSlot delta mod)
+  | .ruleModifying cond? r =>
+    .ruleModifying (cond?.map (shiftCondTargetSlot delta)) (shiftRuleModTargetSlot delta r)
+  | .costModifier cond? tgt mod =>
+    .costModifier (cond?.map (shiftCondTargetSlot delta))
+      (shiftCostTargetSpecTargetSlot delta tgt) (shiftCostModTargetSlot delta mod)
+  | .replacement cond? sp =>
+    .replacement (cond?.map (shiftCondTargetSlot delta)) (shiftStaticReplTargetSlot delta sp)
+  | .enchantRestriction sl => .enchantRestriction (shiftTargetSlotTargetSlot delta sl)
+
+private partial def shiftGrantedAbilityTargetSlot (delta : Nat) : GrantedAbility → GrantedAbility
+  | .keyword kw => .keyword (shiftKeywordTargetSlot delta kw)
+  | .activated ab => .activated (shiftActivatedAbilityTargetSlot delta ab)
+  | .triggered ab => .triggered (shiftTriggeredAbilityTargetSlot delta ab)
+  | .static ab => .static (shiftStaticAbilityTargetSlot delta ab)
+
+private partial def shiftCopyModTargetSlot (delta : Nat) : CopyModification → CopyModification
+  | .addKeywords kws => .addKeywords (kws.map (shiftKeywordTargetSlot delta))
+  | .addAbilities abs => .addAbilities (abs.map (shiftGrantedAbilityTargetSlot delta))
+  | other => other
+
+private partial def shiftTokenSpecTargetSlot (delta : Nat) : TokenSpec → TokenSpec
+  | .predefined k => .predefined k
+  | .custom spec =>
+    .custom { spec with
+      power? := spec.power?.map (shiftValTargetSlot delta)
+      toughness? := spec.toughness?.map (shiftValTargetSlot delta)
+      keywords := spec.keywords.map (shiftKeywordTargetSlot delta)
+      abilities := spec.abilities.map (shiftGrantedAbilityTargetSlot delta) }
+  | .copyOf ref mods => .copyOf (shiftObjTargetSlot delta ref) (mods.map (shiftCopyModTargetSlot delta))
+
+private partial def shiftEmblemSpecTargetSlot (delta : Nat) (emb : EmblemSpec) : EmblemSpec :=
+  { staticAbilities := emb.staticAbilities.map (shiftStaticAbilityTargetSlot delta)
+    triggeredAbilities := emb.triggeredAbilities.map (shiftTriggeredAbilityTargetSlot delta)
+    activatedAbilities := emb.activatedAbilities.map (shiftActivatedAbilityTargetSlot delta) }
+
+private partial def shiftStaticReplTargetSlot (delta : Nat) : StaticReplacementSpec → StaticReplacementSpec
+  | .entersTapped s c? =>
+    .entersTapped (shiftStaticSubjectTargetSlot delta s) (c?.map (shiftCondTargetSlot delta))
+  | .entersTappedUnlessPay c => .entersTappedUnlessPay (shiftCostSpecTargetSlot delta c)
+  | .entersUntapped sc => .entersUntapped (shiftObjFilterTargetSlot delta sc)
+  | .entersTappedAndAttacking sc => .entersTappedAndAttacking (shiftObjFilterTargetSlot delta sc)
+  | .entersWithCounters s k v add =>
+    .entersWithCounters (shiftStaticSubjectTargetSlot delta s) k (shiftValTargetSlot delta v) add
+  | .asEntersMayCopy f d mods cc =>
+    .asEntersMayCopy (shiftObjFilterTargetSlot delta f) (shiftDurationTargetSlot delta d)
+      (mods.map (shiftCopyModTargetSlot delta)) cc
+  | .exileInsteadOfDying sc bt? =>
+    .exileInsteadOfDying (shiftObjFilterTargetSlot delta sc) (bt?.map (shiftTokenSpecTargetSlot delta))
+  | .saveFromDestroyRemoveCounters sc k =>
+    .saveFromDestroyRemoveCounters (shiftObjFilterTargetSlot delta sc) k
+  | .multiplyTokens w f => .multiplyTokens (shiftPlayerFilterTargetSlot delta w) f
+  | .extraTokenWith w tp et cnt =>
+    .extraTokenWith (shiftPlayerFilterTargetSlot delta w) (shiftObjPredTargetSlot delta tp)
+      (shiftTokenSpecTargetSlot delta et) cnt
+  | .replaceTokens w fp rep =>
+    .replaceTokens (shiftPlayerFilterTargetSlot delta w) (shiftObjPredTargetSlot delta fp)
+      (shiftTokenSpecTargetSlot delta rep)
+  | .extraDraw w n ex => .extraDraw (shiftPlayerFilterTargetSlot delta w) n ex
+  | .extraDrawOnConnive w sc n =>
+    .extraDrawOnConnive (shiftPlayerFilterTargetSlot delta w) (shiftObjFilterTargetSlot delta sc) n
+  | .modifyCountersPut sc k? bp? add mult =>
+    .modifyCountersPut (shiftObjFilterTargetSlot delta sc) k?
+      (bp?.map (shiftPlayerFilterTargetSlot delta)) add mult
+  | .preventDamage s amt? =>
+    .preventDamage (shiftStaticSubjectTargetSlot delta s) (amt?.map (shiftValTargetSlot delta))
+  | .preventDamageToPlayer w amt? =>
+    .preventDamageToPlayer (shiftPlayerFilterTargetSlot delta w) (amt?.map (shiftValTargetSlot delta))
+  | .modifyDamage sc nc rec mult add =>
+    .modifyDamage (shiftObjFilterTargetSlot delta sc) nc
+      (shiftRecipientFilterTargetSlot delta rec) mult (shiftValTargetSlot delta add)
+  | .healOtherDamageWhenDealt s => .healOtherDamageWhenDealt (shiftStaticSubjectTargetSlot delta s)
+  | .unspentManaBecomesColorless w =>
+    .unspentManaBecomesColorless (shiftPlayerFilterTargetSlot delta w)
+  | .modifyLifeGain w add mult => .modifyLifeGain (shiftPlayerFilterTargetSlot delta w) add mult
+  | .replaceDrawWithRevealUntil w opt =>
+    .replaceDrawWithRevealUntil (shiftPlayerFilterTargetSlot delta w) opt
+  | .all xs => .all (xs.map (shiftStaticReplTargetSlot delta))
+  | other => other
+
+private partial def shiftContinuousModTargetSlot (delta : Nat) : ContinuousModification → ContinuousModification
+  | .grantKeywords kws => .grantKeywords (kws.map (shiftKeywordTargetSlot delta))
+  | .loseKeywords kws => .loseKeywords (kws.map (shiftKeywordTargetSlot delta))
+  | .grantActivated abs => .grantActivated (abs.map (shiftActivatedAbilityTargetSlot delta))
+  | .grantTriggered abs => .grantTriggered (abs.map (shiftTriggeredAbilityTargetSlot delta))
+  | .grantStatic abs => .grantStatic (abs.map (shiftStaticAbilityTargetSlot delta))
+  | .copyActivatedFrom f => .copyActivatedFrom (shiftObjFilterTargetSlot delta f)
+  | .setBasePT p? t? =>
+    .setBasePT (p?.map (shiftValTargetSlot delta)) (t?.map (shiftValTargetSlot delta))
+  | .modifyPT p t => .modifyPT (shiftValTargetSlot delta p) (shiftValTargetSlot delta t)
+  | .gainControl w => .gainControl (shiftPlayerTargetSlot delta w)
+  | .exchangeControl e => .exchangeControl (shiftObjTargetSlot delta e)
+  | .becomeCopyOf e mods => .becomeCopyOf (shiftObjTargetSlot delta e) (mods.map (shiftCopyModTargetSlot delta))
+  | .applyRule r => .applyRule (shiftRuleModTargetSlot delta r)
+  | .all ms => .all (ms.map (shiftContinuousModTargetSlot delta))
+  | other => other
+
+partial def shiftInstrTargetSlots (delta : Nat) : Instruction → Instruction
   | i =>
     if delta == 0 then i
     else
       match i with
+      | .noop => .noop
       | .seq ss => .seq (ss.map (shiftInstrTargetSlots delta))
       | .bind v s b => .bind v (shiftInstrTargetSlots delta s) (shiftInstrTargetSlots delta b)
-      | .ifCond c t e => .ifCond c (shiftInstrTargetSlots delta t) (shiftInstrTargetSlots delta e)
-      | .optional w c y n m =>
-        .optional (shiftPlayerTargetSlot delta w) c
+      | .ifCond c t e =>
+        .ifCond (shiftCondTargetSlot delta c) (shiftInstrTargetSlots delta t) (shiftInstrTargetSlots delta e)
+      | .optional w c? y n m =>
+        .optional (shiftPlayerTargetSlot delta w) (c?.map (shiftCostSpecTargetSlot delta))
           (shiftInstrTargetSlots delta y) (shiftInstrTargetSlots delta n) m
       | .unlessPays p c u =>
-        .unlessPays (shiftPlayerTargetSlot delta p) c (shiftInstrTargetSlots delta u)
-      | .forEach it v b => .forEach it v (shiftInstrTargetSlots delta b)
-      | .moveZone o d v m => .moveZone (shiftObjTargetSlot delta o) d v m
-      | .permanent (.setTapped o t c) => .permanent (.setTapped (shiftObjTargetSlot delta o) t c)
-      | .permanent (.modifyCounters op o c) => .permanent (.modifyCounters op (shiftObjTargetSlot delta o) c)
+        .unlessPays (shiftPlayerTargetSlot delta p) (shiftCostSpecTargetSlot delta c)
+          (shiftInstrTargetSlots delta u)
+      | .forEach it v b =>
+        let it' :=
+          match it with
+          | .eachPlayer pf => .eachPlayer (shiftPlayerFilterTargetSlot delta pf)
+          | .eachObject o => .eachObject (shiftObjTargetSlot delta o)
+          | .eachTargetSlot => .eachTargetSlot
+          | .repeatTimes c => .repeatTimes (shiftValTargetSlot delta c)
+        .forEach it' v (shiftInstrTargetSlots delta b)
+      | .chooseModes spec =>
+        .chooseModes { spec with
+          minModes := shiftValTargetSlot delta spec.minModes
+          maxModes := shiftValTargetSlot delta spec.maxModes
+          altCountIf? := spec.altCountIf?.map fun (c, lo, hi) =>
+            (shiftCondTargetSlot delta c, shiftValTargetSlot delta lo, shiftValTargetSlot delta hi)
+          modes := spec.modes.map (shiftEffectIfUntargeted delta) }
+      | .queueReflexiveTrigger ab =>
+        let ab' := shiftTriggeredAbilityTargetSlot delta ab
+        let slots' := ab'.effect.targets.slots.map fun sl =>
+          { sl with xBound? := sl.xBound?.map (shiftValTargetSlot delta) }
+        .queueReflexiveTrigger { ab' with
+          effect := { ab'.effect with targets := { ab'.effect.targets with slots := slots' } } }
+      | .moveZone o d v m =>
+        .moveZone (shiftObjTargetSlot delta o) (shiftDestZoneTargetSlot delta d) v
+          (shiftMoveModsTargetSlot delta m)
+      | .create (.tokens w c spec mods) =>
+        .create (.tokens (shiftPlayerTargetSlot delta w) (shiftValTargetSlot delta c)
+          (shiftTokenSpecTargetSlot delta spec) (shiftEnterModsTargetSlot delta mods))
+      | .create (.emblem w emb) =>
+        .create (.emblem (shiftPlayerTargetSlot delta w) (shiftEmblemSpecTargetSlot delta emb))
+      | .permanent (.setTapped o t c?) =>
+        .permanent (.setTapped (shiftObjTargetSlot delta o) t (c?.map (shiftMoveChoiceTargetSlot delta)))
+      | .permanent (.modifyCounters op o c?) =>
+        .permanent (.modifyCounters (shiftCounterModifyTargetSlot delta op)
+          (shiftObjTargetSlot delta o) (c?.map (shiftMoveChoiceTargetSlot delta)))
       | .permanent (.attach a b m) =>
         .permanent (.attach (shiftObjTargetSlot delta a) (shiftObjTargetSlot delta b) m)
       | .permanent (.transform o) => .permanent (.transform (shiftObjTargetSlot delta o))
       | .permanent (.turnFaceUp o) => .permanent (.turnFaceUp (shiftObjTargetSlot delta o))
-      | .permanent (.phaseOut o u) => .permanent (.phaseOut (shiftObjTargetSlot delta o) u)
+      | .permanent (.phaseOut o u?) =>
+        .permanent (.phaseOut (shiftObjTargetSlot delta o) (u?.map (shiftPlayerTargetSlot delta)))
       | .permanent (.setDesignation o t v) => .permanent (.setDesignation (shiftObjTargetSlot delta o) t v)
-      | .permanent (.assimilate o ch? link) => .permanent (.assimilate (shiftObjTargetSlot delta o) ch? link)
-      | .permanent (.reselectAttackTarget o opt) => .permanent (.reselectAttackTarget (shiftObjTargetSlot delta o) opt)
-      | .permanent (.shareKeywords sc toObjs kws dur) => .permanent (.shareKeywords sc (shiftObjTargetSlot delta toObjs) kws dur)
+      | .permanent (.assimilate o ch? link) =>
+        .permanent (.assimilate (shiftObjTargetSlot delta o) (ch?.map (shiftMoveChoiceTargetSlot delta)) link)
+      | .permanent (.reselectAttackTarget o opt) =>
+        .permanent (.reselectAttackTarget (shiftObjTargetSlot delta o) opt)
+      | .permanent (.shareKeywords sc toObjs kws dur) =>
+        .permanent (.shareKeywords (shiftObjFilterTargetSlot delta sc)
+          (shiftObjTargetSlot delta toObjs) kws (shiftDurationTargetSlot delta dur))
       | .damage (.deal s r a f) =>
-        .damage (.deal (shiftObjTargetSlot delta s) (shiftRecipientTargetSlot delta r) a f)
+        .damage (.deal (shiftObjTargetSlot delta s) (shiftRecipientTargetSlot delta r)
+          (shiftValTargetSlot delta a) f)
       | .damage (.fight a b o) =>
         .damage (.fight (shiftObjTargetSlot delta a) (shiftObjTargetSlot delta b) o)
-      | .life (.gain w a) => .life (.gain (shiftPlayerTargetSlot delta w) a)
-      | .life (.lose w a) => .life (.lose (shiftPlayerTargetSlot delta w) a)
-      | .life (.set w a) => .life (.set (shiftPlayerTargetSlot delta w) a)
-      | .player (.drawCards w a) => .player (.drawCards (shiftPlayerTargetSlot delta w) a)
-      | .player (.discover w a) => .player (.discover (shiftPlayerTargetSlot delta w) a)
-      | .player (.connive o) => .player (.connive (shiftObjTargetSlot delta o))
+      | .life (.gain w a) => .life (.gain (shiftPlayerTargetSlot delta w) (shiftValTargetSlot delta a))
+      | .life (.lose w a) => .life (.lose (shiftPlayerTargetSlot delta w) (shiftValTargetSlot delta a))
+      | .life (.set w a) => .life (.set (shiftPlayerTargetSlot delta w) (shiftValTargetSlot delta a))
+      | .player (.drawCards w a) =>
+        .player (.drawCards (shiftPlayerTargetSlot delta w) (shiftValTargetSlot delta a))
+      | .player (.scry w a) =>
+        .player (.scry (shiftPlayerTargetSlot delta w) (shiftValTargetSlot delta a))
+      | .player (.surveil w a) =>
+        .player (.surveil (shiftPlayerTargetSlot delta w) (shiftValTargetSlot delta a))
+      | .player (.inspectLibrary s) => .player (.inspectLibrary (shiftInspectLibraryTargetSlot delta s))
+      | .player (.searchLibrary s) => .player (.searchLibrary (shiftSearchLibraryTargetSlot delta s))
+      | .player (.reveal w o cnt?) =>
+        .player (.reveal (shiftPlayerTargetSlot delta w) (shiftObjTargetSlot delta o)
+          (cnt?.map (shiftExprCountRangeTargetSlot delta)))
+      | .player (.shuffle w) => .player (.shuffle (shiftPlayerTargetSlot delta w))
+      | .player (.addMana w s) =>
+        .player (.addMana (shiftPlayerTargetSlot delta w) (shiftManaProductionTargetSlot delta s))
+      | .player (.proliferate w t tgt?) =>
+        .player (.proliferate (shiftPlayerTargetSlot delta w) (shiftValTargetSlot delta t)
+          (tgt?.map (shiftObjTargetSlot delta)))
+      | .player (.temptWithRing w) => .player (.temptWithRing (shiftPlayerTargetSlot delta w))
       | .player (.explore o) => .player (.explore (shiftObjTargetSlot delta o))
+      | .player (.amass w sub a) =>
+        .player (.amass (shiftPlayerTargetSlot delta w) sub (shiftValTargetSlot delta a))
+      | .player (.connive o) => .player (.connive (shiftObjTargetSlot delta o))
+      | .player (.empowerPlaneswalker sub a) =>
+        .player (.empowerPlaneswalker sub (shiftValTargetSlot delta a))
+      | .player (.discover w a) =>
+        .player (.discover (shiftPlayerTargetSlot delta w) (shiftValTargetSlot delta a))
+      | .player (.setStatus w k c?) =>
+        .player (.setStatus (shiftPlayerTargetSlot delta w) k (c?.map (shiftCondTargetSlot delta)))
+      | .player (.choose w k) =>
+        .player (.choose (shiftPlayerTargetSlot delta w) (shiftResolutionChoiceKindTargetSlot delta k))
+      | .turn (.extraTurn w r?) =>
+        .turn (.extraTurn (shiftPlayerTargetSlot delta w) (r?.map (shiftRuleModTargetSlot delta)))
+      | .turn other => .turn other
       | .stack (.counterStack o e f) => .stack (.counterStack (shiftObjTargetSlot delta o) e f)
-      | .stack (.copyStackObject o c m) => .stack (.copyStackObject (shiftObjTargetSlot delta o) c m)
+      | .stack (.copyStackObject o c m) =>
+        .stack (.copyStackObject (shiftObjTargetSlot delta o) (shiftValTargetSlot delta c) m)
       | .stack (.chooseNewTargets o m) => .stack (.chooseNewTargets (shiftObjTargetSlot delta o) m)
+      | .stack (.mayCastOrPlay o p) =>
+        .stack (.mayCastOrPlay (shiftObjTargetSlot delta o) (shiftGrantPlayPermTargetSlot delta p))
       | .installEffect (.applyContinuous d aff m) =>
-        .installEffect (.applyContinuous d (shiftObjTargetSlot delta aff) m)
-      | other => other
+        .installEffect (.applyContinuous (shiftDurationTargetSlot delta d)
+          (shiftObjTargetSlot delta aff) (shiftContinuousModTargetSlot delta m))
+      | .installEffect (.applyRule d r) =>
+        .installEffect (.applyRule (shiftDurationTargetSlot delta d) (shiftRuleModTargetSlot delta r))
+      | .installEffect (.applyReplacement d sp) =>
+        .installEffect (.applyReplacement (shiftDurationTargetSlot delta d) (shiftStaticReplTargetSlot delta sp))
+      | .installEffect (.createDelayedTrigger dt) =>
+        .installEffect (.createDelayedTrigger { dt with
+          pattern := shiftTriggerPatternTargetSlot delta dt.pattern
+          duration := shiftDurationTargetSlot delta dt.duration
+          interveningIf? := dt.interveningIf?.map (shiftCondTargetSlot delta)
+          effect := shiftEffectIfUntargeted delta dt.effect })
+end
 
 private partial def hasNthResolutionCheck : Instruction → Bool
   | .ifCond cond t e => condHasNth cond || hasNthResolutionCheck t || hasNthResolutionCheck e
@@ -4175,13 +5052,24 @@ private partial def freezeReflexivePred (g : Game) (env : EvalEnv) : ObjectPred 
 
 private def freezeReflexiveTargetEffect (g : Game) (env : EvalEnv) (eff : Effect) : Effect :=
   let freezeSlot (sl : TargetSlot) : TargetSlot :=
-    match sl.domain with
-    | .object z p => { sl with domain := .object z (freezeReflexivePred g env p) }
-    | .anyOf ds =>
-      { sl with domain := .anyOf (ds.map fun
-          | .object z p => .object z (freezeReflexivePred g env p)
-          | d => d) }
-    | _ => sl
+    let sl : TargetSlot :=
+      match sl.domain with
+      | .object z p => { sl with domain := .object z (freezeReflexivePred g env p) }
+      | .anyOf ds =>
+        { sl with domain := .anyOf (ds.map fun
+            | .object z p => .object z (freezeReflexivePred g env p)
+            | d => d) }
+      | _ => sl
+    match sl.xBound? with
+    | none => sl
+    | some expr =>
+      let xVal := (EvalExpr.evalValue g env expr).toNat
+      let count' : CountRange :=
+        match sl.count with
+        | .upToX => .upTo xVal
+        | .exactX => .exact xVal
+        | other => other
+      { sl with count := count', xBound? := none }
   let spec := eff.targets
   { eff with targets := { spec with slots := spec.slots.map freezeSlot } }
 
@@ -4189,22 +5077,42 @@ private def freezeReflexiveTargetEffect (g : Game) (env : EvalEnv) (eff : Effect
 partial def resumeInterpreter (g : Game) (st : InterpState) : Game :=
   g.withTaskScope fun g => Id.run do
   let mut g := g
-  let initialPending := g.pending
+  let mut prevPending := g.pending
+  let mut prevRandom := g.afterRandom
   let mut ctx := st.ctx
   let mut queue := st.queue
+  let mut pc := st.pc
   let mut stack := st.stack
   let mut fuel : Nat := 2000
+  let mut stepped : Bool := false
+  let shouldPause (g : Game) (curSt : InterpState) (pBefore : Pending) (rBefore : AfterRandom) :
+      Game × Bool :=
+    if g.pending == .none && g.afterRandom == .none then (g, false)
+    else if curSt.isQueueEmpty && curSt.stack.isEmpty then
+      if g.pending != pBefore || g.afterRandom != rBefore then (g, true)
+      else (g, false)
+    else if g.sbaPaused then
+      (g.chainTask (.interp curSt), true)
+    else if g.pending != pBefore && g.pending != .none then
+      match g.pending with
+      | .resolveRandom .. =>
+        let g := g.chainTask (.interp curSt)
+        let g := if g.afterRandom == .none then g.change (.afterRandom (.continueInterpreter curSt.ctx.controller)) else g
+        (g, true)
+      | _ =>
+        (g.chainTask (.interp curSt), true)
+    else if g.afterRandom != rBefore && g.afterRandom != .none then
+      (g.chainTask (.interp curSt), true)
+    else (g, false)
   while fuel > 0 do
     fuel := fuel - 1
-    -- If a replacement or interactive pause was newly opened, suspend immediately.
-    if g.pending != initialPending then
-      if g.sbaPaused then
-        if queue.isEmpty && stack.isEmpty then return g
-        else return g.chainTask (.interp { ctx, queue, stack })
-      if g.pending != .none then
-        if queue.isEmpty && stack.isEmpty then return g
-        else return g.chainTask (.interp { ctx, queue, stack })
-    match queue[0]? with
+    if stepped then
+      let (gPaused, didPause) := shouldPause g { ctx, queue, pc, stack } prevPending prevRandom
+      if didPause then return gPaused
+    stepped := true
+    prevPending := g.pending
+    prevRandom := g.afterRandom
+    match queue[pc]? with
     | none =>
       -- Pop the top continuation frame on `stack`.
       match stack.back? with
@@ -4212,19 +5120,44 @@ partial def resumeInterpreter (g : Game) (st : InterpState) : Game :=
       | some cont =>
         stack := stack.pop
         match cont with
-        | .seqRest rest =>
+        | .seqRest rest nextPc bumpEid =>
+          if bumpEid && g.currentResolvingContext?.isSome then
+            let id : EffectId := ⟨max 1 g.nextEffectId⟩
+            g := g.change (.nextEffectId (id.raw + 1))
+            ctx := { ctx with oneShotEffectId := id }
           queue := rest
+          pc := nextPc
+        | .afterDiscoverLoop p maxMv missed cause pendingFromId? =>
+          let (g1, ov?, conts) := execDiscoverLoop g p maxMv missed cause pendingFromId?
+          g := g1
+          if let some ov := ov? then
+            let (g2, st') := deliverStepOutcomeOverride g stack ov
+            g := g2; stack := st'
+          if !conts.isEmpty then
+            let pushAbove := conts.any fun
+              | .afterDiscoverLoop .. | .afterDiscoverCast .. => true
+              | _ => false
+            match stack.back? with
+            | some (bc@(.bindClose ..)) =>
+              if pushAbove then stack := stack ++ conts
+              else stack := (stack.pop ++ conts).push bc
+            | _ => stack := stack ++ conts
+        | .afterDiscoverCast p hitId missed cause =>
+          let env := interpEnv g ctx
+          if (g.findObject? hitId).any (·.zone == .exile) then
+            let (g1, paused) := g.withBatchReturn (some cause) fun g =>
+              let g := execMoveLoopStep g env ctx #[hitId] (.hand .owner) .put {} cause
+              (g, g.sbaPaused)
+            g := g1
+            if !missed.isEmpty then
+              if paused then
+                stack := stack.push (.afterRevealUntil p missed false #[] cause)
+              else
+                g := g.restBottomCards p missed false (cause := some cause)
+          else if !missed.isEmpty then
+            g := g.restBottomCards p missed false (cause := some cause)
         | .bindClose v startEventIdx stepEffectId body override? =>
-          let pendingExcess :=
-            (g.currentStepEnv.find? (·.1 == interpExcessDamageVar)).map (·.2.excessDamage) |>.getD 0
-          let effOverride? :=
-            if pendingExcess > 0 then
-              let base := override?.getD {}
-              some { base with excessDamage := max base.excessDamage pendingExcess }
-            else override?
-          if pendingExcess > 0 then
-            g := g.change (.stepEnv (g.currentStepEnv.filter (·.1 != interpExcessDamageVar)))
-          let outcome := g.summarizeStepOutcome startEventIdx stepEffectId effOverride?
+          let outcome := g.summarizeStepOutcome startEventIdx stepEffectId override?
           g := g.change (.bindStepOutcome v outcome)
           let shareCause : Bool :=
             match body with
@@ -4241,7 +5174,7 @@ partial def resumeInterpreter (g : Game) (st : InterpState) : Game :=
             ctx := { ctx with oneShotEffectId := id }
           else
             ctx := { ctx with oneShotEffectId := ⟨0⟩ }
-          queue := #[body]
+          queue := #[body]; pc := 0
         | .forEachPlayerRest v players body =>
           let living := players.filter g.stillInGame
           match living[0]? with
@@ -4251,7 +5184,7 @@ partial def resumeInterpreter (g : Game) (st : InterpState) : Game :=
             if !rem.isEmpty then
               stack := stack.push (.forEachPlayerRest v rem body)
             g := g.change (.bindStepOutcome v { players := #[p], succeeded := true })
-            queue := #[body]
+            queue := #[body]; pc := 0
         | .forEachObjectRest v objects body =>
           match objects[0]? with
           | none => pure ()
@@ -4260,44 +5193,427 @@ partial def resumeInterpreter (g : Game) (st : InterpState) : Game :=
             if !rem.isEmpty then
               stack := stack.push (.forEachObjectRest v rem body)
             g := g.change (.bindStepOutcome v { objects := #[oid], succeeded := true })
-            queue := #[body]
+            queue := #[body]; pc := 0
         | .repeatRest remaining body =>
           if remaining > 0 then
             if remaining > 1 then
               stack := stack.push (.repeatRest (remaining - 1) body)
-            queue := #[body]
-        | .branchOnChoice onYes onNo =>
-          let ok := (g.currentStepEnv.find? (·.1 == interpChoiceVar)).any (·.2.succeeded)
-          g := g.change (.bindStepOutcome interpChoiceVar {})
-          queue := #[if ok then onYes else onNo]
-        | .chooseBranch branches _ =>
-          let idx := (g.currentStepEnv.find? (·.1 == interpChoiceVar)).map (·.2.movedCount) |>.getD 0
-          g := g.change (.bindStepOutcome interpChoiceVar {})
-          if let some br := branches[idx]? then
-            queue := #[br]
-        | .unlessPays _ ifUnpaid =>
-          let paid := (g.currentStepEnv.find? (·.1 == interpChoiceVar)).any (·.2.succeeded)
-          g := g.change (.bindStepOutcome interpChoiceVar {})
-          if !paid then
-            queue := #[ifUnpaid]
-        | .afterOptionalCost who cost onYes onNo startEventIdx maxExtra =>
-          let paid := (g.currentStepEnv.find? (·.1 == interpChoiceVar)).any (·.2.succeeded)
-          g := g.change (.bindStepOutcome interpChoiceVar {})
-          if paid then
-            if let some bv := cost.bindVar? then
-              let outcome := g.summarizeStepOutcome startEventIdx ⟨0⟩ none
-              g := g.change (.bindStepOutcome bv outcome)
-            if maxExtra > 0 then
-              stack := stack.push (.repeatOptional who (some cost) onYes maxExtra)
-            queue := #[onYes]
+            queue := #[body]; pc := 0
+        | .onBoolChoice onYes onNo answer? times =>
+          if answer?.getD false then
+            match onYes with
+            | .queueReflexiveTrigger _ =>
+              ctx := { ctx with lastKnownPower := some (Int.ofNat times) }
+            | _ =>
+              if times > 1 then
+                stack := stack.push (.repeatRest (times - 1) onYes)
+            queue := #[onYes]; pc := 0
           else if onNo != .noop then
-            queue := #[onNo]
+            queue := #[onNo]; pc := 0
+        | .chooseBranch branches _ chosenIdx? recordUnused? =>
+          let idx := chosenIdx?.getD 0
+          let mut canRun := true
+          if let some (srcId, lifetime) := recordUnused? then
+            let chosen := if lifetime then g.modesChosenEver srcId else g.modesChosenThisTurn srcId
+            if chosen.contains idx || chosen.size >= branches.size then
+              g := g.logMsg "all three modes have been chosen. The ability is removed from the stack with no effect"
+              canRun := false
+            else if (g.findObject? srcId).any (·.isOnBattlefield) then
+              g := g.record (GameEvent.triggerModeChosen g.turnNumber srcId idx (lifetime := lifetime))
+          if canRun then
+            if let some br := branches[idx]? then
+              queue := #[br]; pc := 0
+        | .unlessPays _ ifUnpaid paid? =>
+          if !(paid?.getD false) then
+            queue := #[ifUnpaid]; pc := 0
+        | .afterOptionalCost who cost onYes onNo startEventIdx maxExtra accepted? paidTimes =>
+          if accepted?.getD false then
+            let outcome := g.summarizeStepOutcome startEventIdx ⟨0⟩ none
+            if let some bv := cost.bindVar? then
+              g := g.change (.bindStepOutcome bv outcome)
+            let isSacCost := cost.items.any fun | .sacrifice .. => true | _ => false
+            if isSacCost && !outcome.objects.isEmpty then
+              ctx := { ctx with lastKnownPower := some outcome.sumPower }
+            match onYes with
+            | .queueReflexiveTrigger _ =>
+              if !isSacCost then
+                ctx := { ctx with lastKnownPower := some (Int.ofNat paidTimes) }
+            | _ =>
+              if paidTimes > 1 then
+                stack := stack.push (.repeatRest (paidTimes - 1) onYes)
+              else if maxExtra > 0 then
+                stack := stack.push (.repeatOptional who (some cost) onYes maxExtra)
+            queue := #[onYes]; pc := 0
+          else if onNo != .noop then
+            queue := #[onNo]; pc := 0
         | .repeatOptional who cost? onYes remaining =>
           if remaining > 0 then
-            queue := #[.optional who cost? onYes .noop remaining]
+            queue := #[.optional who cost? onYes .noop remaining]; pc := 0
+        | .onObjectsChoice action chosen? =>
+          let ids := chosen?.getD #[]
+          match action with
+          | .tapObjects _ =>
+            if !ids.isEmpty then
+              let cause := interpCause g ctx
+              g := g.withBatch (some cause) fun g =>
+                ids.foldl (fun g id =>
+                  match g.findObject? id with
+                  | some o => if o.isOnBattlefield && !o.status.tapped then g.becomeTapped o (cause := some cause) else g
+                  | none => g) g
+          | .putLookedAndRest p looked dest mods rest cause =>
+            match dest with
+            | .hand _ =>
+              match ids[0]? with
+              | some id =>
+                if let some o := g.findObject? id then
+                  let name := g.name o
+                  g := g.record (GameEvent.revealed g.turnNumber p #[id] (cause := some cause))
+                  let (g1, _) := g.move id (.hand p) none (cause := some cause)
+                  g := g1.logMsg s!"{(g.player p).name} reveals {name} and puts it into their hand"
+                  let restIds := looked.filter (· != id)
+                  if g.sbaPaused then
+                    g := g.chainWork (.finishPostStep (.finishInspectLibraryRest p rest restIds cause))
+                  else
+                    g := g.finishInspectLibraryRest p rest restIds cause
+                else
+                  g := g.finishInspectLibraryRest p rest looked cause
+              | none =>
+                g := g.finishInspectLibraryRest p rest looked cause
+            | .battlefield _ =>
+              if rest == .graveyard then
+                g := g.finishRevealPutCreatures p looked ids
+              else if mods.mayTransformOnEnter then
+                match ids[0]? with
+                | some id =>
+                  let restIds := looked.filter (· != id)
+                  stack := stack.push (.afterRevealUntil p restIds false #[] cause)
+                  g := g.enterFromNickFury p id (cause := some cause)
+                  if g.sbaPaused then
+                    stack := stack.push (.afterPutToBattlefield id false { mayTransformOnEnter := true } cause)
+                  else if g.stillInGame p then
+                    if let some o := g.followMovedToZone? id (· == .battlefield) then
+                      if (g.baseCard o).otherFace.isSome && !g.cantTransform o then
+                        ctx := { ctx with triggerSubjectId := some o.id }
+                        stack := stack.push (.onBoolChoice (.permanent (.transform .triggerSubject)) .noop)
+                        g := g.beginResolutionChoice p
+                          (.chooseBool "transform it (accept), or decline" (defaultAns := .decline) (sourceId := some o.id))
+                          s!"{(g.player p).name} may transform {g.name o}"
+                | none =>
+                  g := g.putRestOnBottomRandom p looked (cause := some cause)
+              else
+                let env := interpEnv g ctx
+                let restIds := looked.filter (!ids.contains ·)
+                if !ids.isEmpty then
+                  let (g1, paused) := g.withBatchReturn (some cause) fun g =>
+                    let g := execMoveLoopStep g env ctx ids dest .put mods cause
+                    (g, g.sbaPaused)
+                  g := g1
+                  if rest != .leaveInPlace then
+                    if paused then
+                      g := g.chainWork (.finishPostStep (.finishInspectLibraryRest p rest restIds cause))
+                    else
+                      g := g.finishInspectLibraryRest p rest restIds cause
+                else if rest != .leaveInPlace then
+                  g := g.finishInspectLibraryRest p rest looked cause
+            | _ =>
+              let restIds := looked.filter (!ids.contains ·)
+              if rest != .leaveInPlace then
+                g := g.finishInspectLibraryRest p rest restIds cause
+          | .exileRevealedHand p victim sourceId cause =>
+            if let some id := ids[0]? then
+              if (g.findObject? id).any (·.zone == .hand victim) then
+                let (g1, _) := g.move id .exile none (cause := some cause)
+                g := g1
+                if g.sbaPaused then
+                  stack := stack.push (.onObjectsChoice (.exileRevealedHand p victim sourceId cause) (some #[id]))
+                else if let some ex := g.followMovedToZone? id (· == .exile) then
+                  g := (g.changeObject ex.id (.exiledBy sourceId)).logMsg
+                    s!"{(g.player p).name} exiles {g.name ex} from {(g.player victim).name}'s hand"
+              else if let some ex := g.followMovedToZone? id (· == .exile) then
+                g := (g.changeObject ex.id (.exiledBy sourceId)).logMsg
+                  s!"{(g.player p).name} exiles {g.name ex} from {(g.player victim).name}'s hand"
+          | .extrapolateReveal p =>
+            match ids with
+            | #[a, b] =>
+              g := g.record (GameEvent.revealed g.turnNumber p #[a, b]
+                (cause := some (g.resolvingOrRuleCause p)))
+              g := g.logMsg s!"{(g.player p).name} reveals {g.name (g.object! a)} and {g.name (g.object! b)}"
+              if let some opp := (g.livingOpponents p)[0]? then
+                g := g.beginResolutionChoice opp.id
+                  (.chooseObjects {
+                    candidates := #[a, b]
+                    prompt := "choose one of the revealed cards"
+                    policy := .range 1 1 false
+                    defaultPick := .first 1
+                    action := .extrapolatePick p
+                    subjectPlayer? := some p
+                  })
+                  s!"{opp.name} chooses one of them"
+            | _ => pure ()
+          | .removeAnyCounterAndDraw p cause =>
+            if let some id := ids[0]? then
+              if let some cur := g.findObject? id then
+                if cur.isOnBattlefield then
+                  let kind? : Option CounterKind :=
+                    if cur.status.plusOnePlusOne > 0 then some .plusOnePlusOne
+                    else if cur.status.indestructibleCounters > 0 then some .indestructible
+                    else cur.status.toCounterBag[0]?.map (·.1)
+                  if let some k := kind? then
+                    let nm := g.name cur
+                    g := (g.recordRemoveCounters cur.id k 1 (byPlayer := some p) (cause := some cause))
+                      |>.logMsg s!"A counter is removed from {nm}"
+          | .deliverToBind =>
+            let (g2, st') := deliverStepOutcomeOverride g stack
+              { objects := ids, movedCount := ids.size, succeeded := !ids.isEmpty }
+            g := g2; stack := st'
+        | .collectPlayersChoice mode currentPlayer? rest chosen deliveredObjects? deliveredBool? =>
+          let mut allChosen := chosen
+          match mode with
+          | .worldsPutCreatures exiledVar =>
+            if let some prevP := currentPlayer? then
+              let picked := deliveredObjects?.getD #[]
+              if g.stillInGame prevP && !picked.isEmpty then
+                allChosen := allChosen.push (prevP, picked)
+            let mut rem := rest
+            let mut prompted := false
+            while !rem.isEmpty && !prompted do
+              let pid := rem[0]!
+              rem := rem.extract 1 rem.size
+              if g.stillInGame pid then
+                let eligible := (g.player pid).hand.filter fun id =>
+                  (g.findObject? id).any (fun o => isDiscardableCard o && g.isCreature o)
+                if !eligible.isEmpty then
+                  stack := stack.push (.collectPlayersChoice mode (some pid) rem allChosen)
+                  g := g.beginResolutionChoice pid
+                    (.chooseObjects {
+                      candidates := eligible
+                      prompt := "may put any number of creature cards from your hand onto the battlefield, or decline"
+                      policy := .range 0 eligible.size true
+                      defaultPick := .decline
+                      action := .resumeInterp
+                      liveZone? := some .hand
+                    })
+                    s!"{(g.player pid).name} may put any number of creature cards from their hand onto the battlefield"
+                  prompted := true
+            if !prompted then
+              let allIds := allChosen.foldl (fun acc (_, ids) => acc ++ ids) #[]
+              let validChosen : Array (ObjectId × PlayerId × String) := allIds.filterMap fun id =>
+                match g.findObject? id with
+                | some o =>
+                  if o.zone == .hand o.owner && isDiscardableCard o && g.isCreature o then some (id, o.owner, g.name o) else none
+                | none => none
+              let validIds := validChosen.map (·.1)
+              let cause := interpCause g ctx
+              g := g.withBatch (some cause) fun g =>
+                g.putToBattlefieldLoop g.activePlayer validIds (useCardOwner := true)
+              stack := stack.push (.afterMultiPlayerBatch (.worldsAfterPut exiledVar validChosen))
+          | .sacrificeCreatures pred allowEmptyMsg createBeastFor? temptFor? passiveLog =>
+            let env := interpEnv g ctx
+            let isDamager : Bool :=
+              pred == .all #[.hasType .creature, .dealtDamageThisTurn true (some (.player .you)) true]
+            let isNontoken : Bool := pred == .all #[.hasType .creature, .isToken false]
+            if let some prevP := currentPlayer? then
+              let picked := deliveredObjects?.getD #[]
+              if g.stillInGame prevP && !picked.isEmpty then
+                if isDamager then
+                  if let some o := picked[0]?.bind g.findObject? then
+                    g := g.logMsg s!"{(g.player prevP).name} chooses {g.name o}"
+                allChosen := allChosen.push (prevP, picked)
+            let mut rem := rest
+            let mut prompted := false
+            while !rem.isEmpty && !prompted do
+              let pid := rem[0]!
+              rem := rem.extract 1 rem.size
+              if g.stillInGame pid then
+                let cands : Array ObjectId :=
+                  if isDamager then
+                    ((g.creaturesControlledBy pid).filter fun o =>
+                      (g.combatDamageToPlayers o.id).contains ctx.controller).map (·.id)
+                  else if isNontoken then
+                    ((g.permanentsOf pid).filter fun o => g.isCreature o && !o.printed.isToken).map (·.id)
+                  else if pred == .hasType .creature then
+                    (g.creaturesControlledBy pid).map (·.id)
+                  else
+                    ((g.permanentsOf pid).filter fun o => EvalExpr.evalObjectPred g env (.live o) pred).map (·.id)
+                if cands.isEmpty then
+                  if allowEmptyMsg then
+                    g := g.logMsg (if isDamager then s!"{(g.player pid).name} controls no creature that dealt combat damage this turn"
+                      else s!"{(g.player pid).name} has no creature to sacrifice")
+                else if isDamager && cands.size == 1 then
+                  allChosen := allChosen.push (pid, #[cands[0]!])
+                else
+                  stack := stack.push (.collectPlayersChoice mode (some pid) rem allChosen)
+                  let prompt :=
+                    if isDamager then "choose a creature that dealt combat damage to sacrifice"
+                    else if isNontoken then "sacrifice a nontoken creature: choose <id>"
+                    else "sacrifice a creature"
+                  let logMsg :=
+                    if isDamager then s!"{(g.player pid).name} chooses a creature that dealt combat damage to sacrifice"
+                    else if isNontoken then s!"{(g.player pid).name} sacrifices a nontoken creature"
+                    else if createBeastFor?.isSome then s!"{(g.player pid).name} sacrifices a creature"
+                    else s!"{(g.player pid).name} must sacrifice a creature"
+                  g := g.beginResolutionChoice pid
+                    (.chooseObjects {
+                      candidates := cands
+                      prompt
+                      policy := .range 1 1 false
+                      defaultPick := .first 1
+                      action := .resumeInterp
+                      acceptSacrificeAlias := true
+                      liveZone? := some .battlefield
+                      autoResolveOnSingle := isDamager
+                    })
+                    logMsg
+                  prompted := true
+            if !prompted then
+              let allIds := allChosen.foldl (fun acc (_, ids) => acc ++ ids) #[]
+              let beastFor? := createBeastFor?.bind fun ctrl =>
+                if g.stillInGame ctrl &&
+                    allIds.any (fun id => (g.findObject? id).any (fun o => o.isOnBattlefield && g.controlledBy o ctrl)) then
+                  some ctrl
+                else none
+              let pairs := allIds.filterMap fun id =>
+                match g.findObject? id with
+                | some o => if o.isOnBattlefield then some ((g.controllerOf o).getD o.owner, id) else none
+                | none => none
+              if !pairs.isEmpty then
+                let preBf := g.battlefield
+                let cause? := if ctx.oneShotEffectId.raw > 0 then some (interpCause g ctx) else none
+                g := g.withBatch cause? fun g =>
+                  g.sacrificePermanentsLoop pairs (preBattlefield := some preBf)
+                    (cause := cause?) (createBeastFor := beastFor?) (passiveLog := passiveLog)
+              if let some ctrl := temptFor? then
+                stack := stack.push (.afterMultiPlayerBatch (.temptRing ctrl))
+          | .discardCards count afterBatch? =>
+            if let some prevP := currentPlayer? then
+              let picked := deliveredObjects?.getD #[]
+              if g.stillInGame prevP then
+                allChosen := allChosen.push (prevP, picked)
+            let mut rem := rest
+            let mut prompted := false
+            while !rem.isEmpty && !prompted do
+              let pid := rem[0]!
+              rem := rem.extract 1 rem.size
+              if g.stillInGame pid then
+                let hand := g.discardableHandIds pid
+                if hand.size ≤ count then
+                  if hand.isEmpty then
+                    g := g.logMsg s!"{(g.player pid).name} has no cards to discard"
+                  allChosen := allChosen.push (pid, hand)
+                else
+                  stack := stack.push (.collectPlayersChoice mode (some pid) rem allChosen)
+                  g := g.beginResolutionChoice pid
+                    (.chooseObjects {
+                      candidates := hand
+                      prompt := s!"discard {count} cards"
+                      policy := .range count count false
+                      defaultPick := .last count
+                      action := .resumeInterp
+                      acceptDiscardAlias := true
+                      liveZone? := some .hand
+                    })
+                    s!"{(g.player pid).name} discards {count} cards"
+                  prompted := true
+            if !prompted then
+              let livingChosen := allChosen.filter (fun (pid, _) => g.stillInGame pid)
+              let oppIds := livingChosen.map Prod.fst
+              let pairs := livingChosen.foldl (fun acc (pid, ids) =>
+                acc ++ ids.map (fun id => (pid, id))) #[]
+              let startIdx := g.events.size
+              let cause := interpCause g ctx
+              if !pairs.isEmpty then
+                g := g.withBatch (some cause) fun g =>
+                  g.discardMultiHandIdsLoop pairs (logEach := true) (cause := some cause)
+              if let some (minMatch, matchPred, follow) := afterBatch? then
+                stack := stack.push (.afterMultiPlayerBatch (.afterCollectDiscard oppIds startIdx minMatch matchPred follow))
+          | .mayWheel drawCount =>
+            if let some prevP := currentPlayer? then
+              if deliveredBool? == some true then
+                allChosen := allChosen.push (prevP, #[])
+              else if g.stillInGame prevP then
+                g := g.logMsg s!"{(g.player prevP).name} keeps their hand"
+            let mut rem := rest
+            let mut prompted := false
+            while !rem.isEmpty && !prompted do
+              let pid := rem[0]!
+              rem := rem.extract 1 rem.size
+              if g.stillInGame pid then
+                stack := stack.push (.collectPlayersChoice mode (some pid) rem allChosen)
+                g := g.beginResolutionChoice pid
+                  (.chooseBool s!"may discard your hand and draw {drawCount} cards (accept), or decline"
+                    (defaultAns := .decline))
+                  s!"{(g.player pid).name} may discard their hand and draw {drawCount} cards"
+                prompted := true
+            if !prompted then
+              let acceptedLiving := (allChosen.map Prod.fst).filter g.stillInGame
+              if !acceptedLiving.isEmpty then
+                let pairs := acceptedLiving.foldl (fun acc q =>
+                  acc ++ ((g.discardableHandIds q).map (fun id => (q, id)))) #[]
+                if !pairs.isEmpty then
+                  let cause := interpCause g ctx
+                  g := g.withBatch (some cause) fun g =>
+                    g.discardMultiHandIdsLoop pairs (logEach := true) (cause := some cause)
+                stack := stack.push (.afterMultiPlayerBatch (.wheelDraws drawCount acceptedLiving))
+        | .afterMultiPlayerBatch kind =>
+          match kind with
+          | .worldsAfterPut exiledVar validChosen =>
+            for (cid, owner, name) in validChosen do
+              if (g.followMovedToZone? cid (· == .battlefield)).isSome then
+                g := g.logMsg s!"{(g.player owner).name} puts {name} onto the battlefield"
+            let exiled := (g.currentStepEnv.find? (·.1 == exiledVar)).map (·.2.objects) |>.getD #[]
+            let stillExiled := exiled.filter fun id => (g.findObject? id).any (·.zone == .exile)
+            g := g.change (.bindStepOutcome exiledVar {
+              objects := stillExiled, movedCount := stillExiled.size, succeeded := !stillExiled.isEmpty })
+          | .afterCollectDiscard opps startIdx minMatch matchPred follow =>
+            let env := interpEnv g ctx
+            let matchedBy (opp : PlayerId) : Nat :=
+              (g.events.extract startIdx g.events.size).foldl (fun acc e =>
+                match e.change with
+                | .rules (.zone (.moved _ after (.hand q) toZone .discard _ _ _)) =>
+                  if q == opp && toZone != .hand q && isPublicZone toZone &&
+                      !after.faceDown && EvalExpr.evalObjectPred g env (.lki after) matchPred then
+                    acc + 1
+                  else acc
+                | _ => acc) 0
+            let shortCount := (opps.filter (fun opp => g.stillInGame opp && matchedBy opp < minMatch)).size
+            if shortCount > 0 then
+              match follow with
+              | .player (.drawCards who (.const k)) =>
+                queue := #[.player (.drawCards who (.const (k * Int.ofNat shortCount)))]; pc := 0
+              | _ =>
+                if shortCount > 1 then
+                  stack := stack.push (.repeatRest (shortCount - 1) follow)
+                queue := #[follow]; pc := 0
+          | .wheelDraws drawCount remainingPlayers =>
+            let living := remainingPlayers.filter g.stillInGame
+            if let some q := living[0]? then
+              let more := living.extract 1 living.size
+              if !more.isEmpty then
+                stack := stack.push (.afterMultiPlayerBatch (.wheelDraws drawCount more))
+              if drawCount > 0 then
+                g := g.draw q drawCount
+          | .temptRing ctrl =>
+            if g.stillInGame ctrl then
+              g := g.temptWithTheRing ctrl
+        | .afterSheHulkDamage p startIdx sourceId =>
+          if g.damageDealtSince startIdx > 0 then
+            g := g.record (GameEvent.sheHulkDealtDamage g.turnNumber p)
+            if let some sid := sourceId then
+              g := g.record (GameEvent.optionalOnceActed g.turnNumber p sid)
+            g := g.logMsg "The Sensational She-Hulk deals damage (only once each turn)"
         | .afterPutToBattlefield fromId fromGyOrExile mods cause =>
-          let env := interpEnv g ctx
-          g := finishPutToBattlefield g env ctx fromId fromGyOrExile mods cause
+          if mods.mayTransformOnEnter then
+            if g.stillInGame ctx.controller then
+              if let some o := g.followMovedToZone? fromId (· == .battlefield) then
+                if (g.baseCard o).otherFace.isSome && !g.cantTransform o then
+                  ctx := { ctx with triggerSubjectId := some o.id }
+                  stack := stack.push (.onBoolChoice (.permanent (.transform .triggerSubject)) .noop)
+                  g := g.beginResolutionChoice ctx.controller
+                    (.chooseBool "transform it (accept), or decline" (defaultAns := .decline) (sourceId := some o.id))
+                    s!"{(g.player ctx.controller).name} may transform {g.name o}"
+          else
+            let env := interpEnv g ctx
+            g := finishPutToBattlefield g env ctx fromId fromGyOrExile mods cause
         | .afterExileReturnBriefly dstP fromId cardName returnable cause tapped mods =>
           g := finishExileReturnBriefly g ctx dstP fromId cardName returnable cause tapped mods
         | .afterReturnTappedEndStepExile dstP fromId cardName cause tapped mods =>
@@ -4322,27 +5638,6 @@ partial def resumeInterpreter (g : Game) (st : InterpState) : Game :=
           g := g.restBottomCards p rest shuffle (cause := some cause)
         | .afterDistinctSearchMove p remainingIds cause =>
           g := distinctSearchMoveStep g ctx p remainingIds cause
-        | .afterMillOfferPermanentOrGainLife p preIds life =>
-          if g.stillInGame p then
-            let choices := preIds.filterMap fun id =>
-              match g.followMilledPublic? id with
-              | some o => if g.isPermanentCard o then some o.id else none
-              | none => none
-            if choices.isEmpty then
-              g := g.gainLife p life
-            else
-              g := g.beginResolutionChoice p (.mayPutMilledPermanent choices life)
-                s!"{(g.player p).name} may put a permanent card milled this way into their hand"
-        | .afterDrawBeginDiscardThenStun p count =>
-          let cnt := Nat.min count (g.discardableHandIds p).size
-          if cnt > 0 then
-            g := g.beginResolutionChoice p (.discardThenStun cnt ctx.sourceId)
-              s!"{(g.player p).name} discards {cnt} card(s)"
-        | .afterDrawAddPlusOnesForDiscards p targetId? =>
-          let n := g.loggedDiscards p
-          match targetId?.bind g.findObject? with
-          | some o => if o.isOnBattlefield && n > 0 then g := g.addPlusOnePlusOneTo o n
-          | none => pure ()
         | .afterTokensEnter startEventIdx p mods cause =>
           let env := interpEnv g ctx
           g := applyAfterTokensEnter g env ctx startEventIdx p mods cause
@@ -4352,97 +5647,6 @@ partial def resumeInterpreter (g : Game) (st : InterpState) : Game :=
           g := g1
           if !conts.isEmpty then
             stack := stack ++ conts
-        | .worldsCollectPlayers exiledVar rest chosen =>
-          let picked := (g.currentStepEnv.find? (·.1 == interpChoiceVar)).map (·.2.objects) |>.getD #[]
-          g := g.change (.bindStepOutcome interpChoiceVar {})
-          let allChosen := chosen ++ picked
-          let mut rem := rest
-          let mut prompted := false
-          while !rem.isEmpty && !prompted do
-            let pid := rem[0]!
-            rem := rem.extract 1 rem.size
-            if g.stillInGame pid then
-              let eligible := (g.player pid).hand.filter fun id =>
-                (g.findObject? id).any (fun o => isDiscardableCard o && g.isCreature o)
-              if !eligible.isEmpty then
-                stack := stack.push (.worldsCollectPlayers exiledVar rem allChosen)
-                g := g.beginResolutionChoice pid (.worldsPutCreatures eligible)
-                  s!"{(g.player pid).name} may put any number of creature cards from their hand onto the battlefield"
-                prompted := true
-          if !prompted then
-            let validChosen : Array (ObjectId × PlayerId × String) := allChosen.filterMap fun id =>
-              match g.findObject? id with
-              | some o =>
-                if o.zone == .hand o.owner && isDiscardableCard o && g.isCreature o then some (id, o.owner, g.name o) else none
-              | none => none
-            let validIds := validChosen.map (·.1)
-            let cause := interpCause g ctx
-            g := g.withBatch (some cause) fun g =>
-              g.putToBattlefieldLoop g.activePlayer validIds (useCardOwner := true)
-            stack := stack.push (.worldsAfterPut exiledVar validChosen)
-        | .worldsAfterPut exiledVar validChosen =>
-          for (cid, owner, name) in validChosen do
-            if (g.followMovedToZone? cid (· == .battlefield)).isSome then
-              g := g.logMsg s!"{(g.player owner).name} puts {name} onto the battlefield"
-          let exiled := (g.currentStepEnv.find? (·.1 == exiledVar)).map (·.2.objects) |>.getD #[]
-          let stillExiled := exiled.filter fun id => (g.findObject? id).any (·.zone == .exile)
-          g := g.change (.bindStepOutcome exiledVar {
-            objects := stillExiled, movedCount := stillExiled.size, succeeded := !stillExiled.isEmpty })
-        | .collectDiscardPlayers count currentPlayer? rest chosen afterBatch? =>
-          let mut allChosen := chosen
-          if let some prevP := currentPlayer? then
-            let picked := (g.currentStepEnv.find? (·.1 == interpChoiceVar)).map (·.2.objects) |>.getD #[]
-            g := g.change (.bindStepOutcome interpChoiceVar {})
-            if g.stillInGame prevP then
-              allChosen := allChosen.push (prevP, picked)
-          let mut rem := rest
-          let mut prompted := false
-          while !rem.isEmpty && !prompted do
-            let pid := rem[0]!
-            rem := rem.extract 1 rem.size
-            if g.stillInGame pid then
-              let hand := g.discardableHandIds pid
-              if hand.size ≤ count then
-                if hand.isEmpty then
-                  g := g.logMsg s!"{(g.player pid).name} has no cards to discard"
-                allChosen := allChosen.push (pid, hand)
-              else
-                stack := stack.push (.collectDiscardPlayers count (some pid) rem allChosen afterBatch?)
-                g := g.beginResolutionChoice pid (.chooseCards hand count .collectDiscard)
-                  s!"{(g.player pid).name} discards {count} cards"
-                prompted := true
-          if !prompted then
-            let livingChosen := allChosen.filter (fun (pid, _) => g.stillInGame pid)
-            let oppIds := livingChosen.map Prod.fst
-            let pairs := livingChosen.foldl (fun acc (pid, ids) =>
-              acc ++ ids.map (fun id => (pid, id))) #[]
-            let startIdx := g.events.size
-            let cause := interpCause g ctx
-            if !pairs.isEmpty then
-              g := g.withBatch (some cause) fun g =>
-                g.discardMultiHandIdsLoop pairs (logEach := true) (cause := some cause)
-            if let some (minMatch, matchPred, follow) := afterBatch? then
-              stack := stack.push (.afterCollectDiscardBatch oppIds startIdx minMatch matchPred follow)
-        | .afterCollectDiscardBatch opps startIdx minMatch matchPred follow =>
-          let env := interpEnv g ctx
-          let matchedBy (opp : PlayerId) : Nat :=
-            (g.events.extract startIdx g.events.size).foldl (fun acc e =>
-              match e.change with
-              | .rules (.zone (.moved _ after (.hand q) toZone .discard _ _ _)) =>
-                if q == opp && toZone != .hand q && isPublicZone toZone &&
-                    !after.faceDown && EvalExpr.evalObjectPred g env (.lki after) matchPred then
-                  acc + 1
-                else acc
-              | _ => acc) 0
-          let shortCount := (opps.filter (fun opp => g.stillInGame opp && matchedBy opp < minMatch)).size
-          if shortCount > 0 then
-            match follow with
-            | .player (.drawCards who (.const k)) =>
-              queue := #[.player (.drawCards who (.const (k * Int.ofNat shortCount)))]
-            | _ =>
-              if shortCount > 1 then
-                stack := stack.push (.repeatRest (shortCount - 1) follow)
-              queue := #[follow]
         | .afterMoveLoop remainingIds dest verb mods cause =>
           let env := interpEnv g ctx
           if g.currentBatch.isSome then
@@ -4450,13 +5654,14 @@ partial def resumeInterpreter (g : Game) (st : InterpState) : Game :=
           else
             g := g.withBatch (some cause) fun g =>
               execMoveLoopStep g env ctx remainingIds dest verb mods cause
-        | .afterDamagePermanentsLoop remainingIds amt srcName srcSnap? oppOnlyCtrl? startEventIdx cause =>
-          g := dealDamagePermanentsStep g ctx remainingIds amt srcName srcSnap? oppOnlyCtrl? startEventIdx cause
-        | .afterDividedDamageLoop remaining srcName srcSnap? startEventIdx cause =>
-          g := dealDividedDamageStep g ctx remaining srcName srcSnap? startEventIdx cause
-        | .afterMixedDamageLoop remaining srcName srcSnap? startEventIdx cause trackExcess accumExcess pendingExcess? =>
-          g := (dealMixedDamageStep g ctx remaining srcName srcSnap? startEventIdx cause
-            trackExcess accumExcess pendingExcess? (writeExcessVar := true)).1
+        | .afterDamageBatch remaining srcName srcSnap? startEventIdx cause
+            oppOnlyCtrl? logIllegalSlot trackExcess accumExcess pendingExcess? =>
+          let (g1, ex, paused) := dealDamageBatchStep g ctx remaining srcName srcSnap? startEventIdx cause
+            oppOnlyCtrl? logIllegalSlot trackExcess accumExcess pendingExcess?
+          g := g1
+          if !paused && trackExcess && ex > 0 then
+            let (g2, st') := deliverStepOutcomeOverride g stack { excessDamage := ex }
+            g := g2; stack := st'
         | .afterCounterOpLoop remainingIds mode cause distributeShares? =>
           if g.currentBatch.isSome then
             g := execCounterOpStep g ctx remainingIds mode cause distributeShares?
@@ -4497,8 +5702,6 @@ partial def resumeInterpreter (g : Game) (st : InterpState) : Game :=
           g := g1
           if !conts.isEmpty then
             stack := stack ++ conts
-            if g.sbaPaused then
-              return g.chainTask (.interp { ctx, queue, stack })
         | .afterImmediateFlickerReturnLoop rem allReturn mods exileAtEndStep briefLog cause preBf =>
           if g.currentBatch.isSome then
             g := execImmediateFlickerReturnLoop g ctx rem allReturn mods exileAtEndStep briefLog cause preBf
@@ -4512,124 +5715,33 @@ partial def resumeInterpreter (g : Game) (st : InterpState) : Game :=
             execRevealUntilExileLoop g ctx p matchPred limit hits cause pendingTop?
           g := g1
           if let some ov := ov? then
-            if let some (.bindClose v sIdx eid body _) := stack.back? then
-              stack := stack.pop.push (.bindClose v sIdx eid body (some ov))
+            let (g2, st') := deliverStepOutcomeOverride g stack ov
+            g := g2; stack := st'
           if let some cont := nextCont? then
             stack := stack.push cont
-            if g.sbaPaused then
-              return g.chainTask (.interp { ctx, queue, stack })
+        | .afterRandomObject action chosenId? =>
+          match action with
+          | .discard p =>
+            if let some id := chosenId? then
+              g := g.discardFromHandRandomly p id
+          | .putBattlefieldRestBottom ctrl revealed =>
+            let cause := g.stashedCause
+            g := g.change (.stashedCause none)
+            match chosenId? with
+            | some id =>
+              g := g.resolveRandomCreatureReveal ctrl revealed id (cause := cause)
+            | none =>
+              if g.stillInGame ctrl then
+                g := g.putRestOnBottomRandom ctrl
+                  (revealed.filter (fun id => (g.findObject? id).isSome))
+                  (cause := cause)
     | some instr =>
-      let restQueue := queue.extract 1 queue.size
-      queue := restQueue
-      -- Recruit canonical pattern preserves `Pending.recruitDiscard` expected by Recruit rulings/tests
-      if instr == Instruction.recruit .you then
-        let pendingBefore := g.pending
-        let randomBefore := g.afterRandom
-        g := g.beginRecruit ctx.controller
-        let (g', paused) := pauseIfNeeded g { ctx, queue, stack } pendingBefore randomBefore
-        if paused then return g'
-        g := g'
-      else
-        match instr with
+      pc := pc + 1
+      match instr with
         | .noop => pure ()
         | .seq steps =>
           let env := interpEnv g ctx
-          let pendingBefore := g.pending
-          let randomBefore := g.afterRandom
           match steps.toList with
-          | [.player (.inspectLibrary {
-                source := .millCards .you nExpr
-                action := .takeMatching (.isKind .permanentCard) (.upTo (.const 1)) (.hand .controller) _ _ _
-                rest := .leaveInPlace, .. }),
-             .life (.gain .you lifeExpr)] =>
-            let n := (EvalExpr.evalValue g env nExpr).toNat
-            let life := (EvalExpr.evalValue g env lifeExpr).toNat
-            let lib := (g.player ctx.controller).library
-            let take := Nat.min n lib.size
-            let preIds := lib.extract (lib.size - take) lib.size
-            g := g.mill ctx.controller n
-            if g.sbaPaused then
-              g := g.chainTask (.interp {
-                ctx, queue := #[], stack := #[.afterMillOfferPermanentOrGainLife ctx.controller preIds life] })
-            else
-              let choices := preIds.filterMap fun id =>
-                match g.followMilledPublic? id with
-                | some o => if g.isPermanentCard o then some o.id else none
-                | none => none
-              if choices.isEmpty then
-                g := g.gainLife ctx.controller life
-              else
-                g := g.beginResolutionChoice ctx.controller (.mayPutMilledPermanent choices life)
-                  s!"{(g.player ctx.controller).name} may put a permanent card milled this way into their hand"
-            let (g', paused) := pauseIfNeeded g { ctx, queue, stack } pendingBefore randomBefore
-            if paused then return g'
-            g := g'
-          | [.moveZone (.target 0) (.library .owner (.fromTop (.const 2)) true) .put _,
-             .player (.connive (.target 1))] =>
-            let connive? : Option ObjectId :=
-              (resolveLiveObjects g env (.target 1))[0]?.map GameObject.id
-            match (resolveLiveObjects g env (.target 0))[0]? with
-            | some o =>
-              if o.isOnBattlefield then
-                g := g.beginResolutionChoice o.owner (.tricksterLibrary ctx.controller o.id connive? ctx.sourceId)
-                  s!"{(g.player o.owner).name} puts {g.name o} second from the top or on the bottom of their library"
-              else if let some cid := connive? then
-                g := g.applyConnive ctx.controller (some cid)
-            | none =>
-              if let some cid := connive? then
-                g := g.applyConnive ctx.controller (some cid)
-            let (g', paused) := pauseIfNeeded g { ctx, queue, stack } pendingBefore randomBefore
-            if paused then return g'
-            g := g'
-          | [.player (.inspectLibrary {
-                source := .topCards whoExpr nExpr false
-                action := .takeMatching (.hasType .land) .anyNumber (.battlefield .controller) { tapped := true, .. } _ _
-                rest := .shuffleIntoLibrary, .. }),
-             .life (.gain .you lifeExpr)] =>
-            let p := (EvalExpr.evalPlayer g env whoExpr)[0]?.getD ctx.controller
-            let n := (EvalExpr.evalValue g env nExpr).toNat
-            let life := (EvalExpr.evalValue g env lifeExpr).toNat
-            let ids := g.scryLookedIds p n
-            g := g.logLookAtTop p ids.size ids ctx.sourceId
-            let lands := ids.filter fun id => (g.findObject? id).any (g.isLand ·)
-            if lands.isEmpty then
-              g := (g.requestShuffle p (.gainLife p life)).continueIfShuffled
-            else
-              g := g.offerCardChoice p lands lands.size (.landsTappedGainLife life)
-                s!"{(g.player p).name} may put any number of land cards from among them onto the battlefield tapped"
-            let (g', paused) := pauseIfNeeded g { ctx, queue, stack } pendingBefore randomBefore
-            if paused then return g'
-            g := g'
-          | [.player (.drawCards .you (.const 2)),
-             .bind _ (.moveZone (.inZones (.handOf .you) .anyObject) .graveyard .discard _)
-               (.ifCond (.exists (.filter (.stepObjects _) (.not (.hasType .land)))) (.queueReflexiveTrigger _) .noop)] =>
-            g := g.draw ctx.controller 2
-            if g.sbaPaused then
-              g := g.chainTask (.interp {
-                ctx, queue := #[], stack := #[.afterDrawBeginDiscardThenStun ctx.controller 2] })
-            else
-              let cnt := Nat.min 2 (g.discardableHandIds ctx.controller).size
-              if cnt > 0 then
-                g := g.beginResolutionChoice ctx.controller (.discardThenStun cnt ctx.sourceId)
-                  s!"{(g.player ctx.controller).name} discards {cnt} card(s)"
-            let (g', paused) := pauseIfNeeded g { ctx, queue, stack } pendingBefore randomBefore
-            if paused then return g'
-            g := g'
-          | [.player (.reveal victimExpr (.inZones (.handOf _) .anyObject) none),
-             .moveZone (.inZones (.handOf _) (.not (.hasType .land))) .exile .exile
-               { exileUntilSourceLeaves := true, choice? := some { revealFirst := true, .. }, .. }] =>
-            match (EvalExpr.evalPlayer g env victimExpr)[0]? with
-            | some victim =>
-              g := g.revealHand victim
-              if (g.revealedHandChoices victim false).isEmpty then
-                g := g.logMsg s!"{(g.player victim).name} has no nonland card"
-              else
-                g := g.beginResolutionChoice ctx.controller (.exileFromRevealedHand victim ctx.sourceId)
-                  s!"{(g.player ctx.controller).name} chooses a nonland card to exile"
-            | none => pure ()
-            let (g', paused) := pauseIfNeeded g { ctx, queue, stack } pendingBefore randomBefore
-            if paused then return g'
-            g := g'
           | [.player (.reveal (.target 0) (.inZones (.handOf (.target 0)) .anyObject) none),
              .ifCond (.exists .this) (.moveZone (.target 1) .exile .exile { exileUntilSourceLeaves := true, .. }) .noop] =>
             match (EvalExpr.evalPlayer g env (.target 0))[0]? with
@@ -4655,54 +5767,26 @@ partial def resumeInterpreter (g : Game) (st : InterpState) : Game :=
               else
                 g := g.logMsg "Cloak and Dagger have left the battlefield. Nothing is exiled."
             | none => pure ()
-            let (g', paused) := pauseIfNeeded g { ctx, queue, stack } pendingBefore randomBefore
-            if paused then return g'
-            g := g'
           | [exileStep@(.moveZone _ .exile .exile _),
              inspStep@(.player (.inspectLibrary _))] =>
-            if !queue.isEmpty then stack := stack.push (.seqRest queue)
-            let (g1, eid) : Game × EffectId :=
-              let id : EffectId := ⟨max 1 g.nextEffectId⟩
-              (g.change (.nextEffectId (id.raw + 1)), id)
-            g := g1
-            stack := stack.push (.bindClose ⟨999⟩ g.events.size eid inspStep none)
-            ctx := { ctx with oneShotEffectId := eid }
-            queue := #[exileStep]
+            if pc < queue.size then stack := stack.push (.seqRest queue pc)
+            let id : EffectId := ⟨max 1 g.nextEffectId⟩
+            g := g.change (.nextEffectId (id.raw + 1))
+            stack := stack.push (.seqRest #[inspStep] 0 true)
+            ctx := { ctx with oneShotEffectId := id }
+            queue := #[exileStep]; pc := 0
           | [planStep@(.permanent (.modifyCounters (.put .plan (.const 1)) .this none)),
              loseStep@(.life (.lose ..)),
              gainStep@(.life (.gain ..))] =>
-            g := execPermanent g ctx (.modifyCounters (.put .plan (.const 1)) .this none)
+            let (g1, _) := execPermanent g ctx (.modifyCounters (.put .plan (.const 1)) .this none)
+            g := g1
             if g.currentResolvingContext?.isSome then
               let id : EffectId := ⟨max 1 g.nextEffectId⟩
               g := g.change (.nextEffectId (id.raw + 1))
               ctx := { ctx with oneShotEffectId := id }
-            if !queue.isEmpty then stack := stack.push (.seqRest queue)
-            queue := #[loseStep, gainStep]
+            if pc < queue.size then stack := stack.push (.seqRest queue pc)
+            queue := #[loseStep, gainStep]; pc := 0
             let _ := planStep
-          | [.moveZone (.inZones (.handOf .you) .anyObject) .graveyard .discard _,
-             .player (.drawCards .you (.const 1)),
-             .permanent (.modifyCounters (.put .plusOnePlusOne (.playerMetric .cardsDiscardedThisTurn .you)) .triggerSubject _)] =>
-            let afterDiscard : Instruction := .seq #[
-              Instruction.drawFixed 1,
-              .permanent (.modifyCounters (.put .plusOnePlusOne (.playerMetric .cardsDiscardedThisTurn .you)) .triggerSubject)
-            ]
-            if (g.discardableHandIds ctx.controller).isEmpty then
-              g := g.draw ctx.controller 1
-              if g.sbaPaused then
-                g := g.chainTask (.interp {
-                  ctx, queue := #[], stack := #[.afterDrawAddPlusOnesForDiscards ctx.controller ctx.triggerSubjectId] })
-              else
-                let n := g.loggedDiscards ctx.controller
-                match ctx.triggerSubjectId.bind g.findObject? with
-                | some o => if o.isOnBattlefield && n > 0 then g := g.addPlusOnePlusOneTo o n
-                | none => pure ()
-            else
-              g := g.beginResolutionChoice ctx.controller
-                (.discardThen afterDiscard ctx.sourceId ctx.triggerSubjectId)
-                s!"{(g.player ctx.controller).name} discards a card"
-            let (g', paused) := pauseIfNeeded g { ctx, queue, stack } pendingBefore randomBefore
-            if paused then return g'
-            g := g'
           | [.stack (.mayCastOrPlay .this { duration := .whileInZone .this .exile, landsAllowed := false, .. }),
              .installEffect (.applyContinuous (.whileInZone .this .exile) (.target 0) (.grantActivated _))]
           | [.installEffect (.applyContinuous (.whileInZone .this .exile) (.target 0) (.grantActivated _)),
@@ -4720,9 +5804,6 @@ partial def resumeInterpreter (g : Game) (st : InterpState) : Game :=
                     let g := g.createEffect (.colorlessGrantUntilCast land.id card.id)
                     g.logMsg s!"{g.name land} gains \"\{T}: Add \{C}\{C}\" until {g.name card} is cast from exile"
                   else g) g
-            let (g', paused) := pauseIfNeeded g { ctx, queue, stack } pendingBefore randomBefore
-            if paused then return g'
-            g := g'
           | [.permanent (.modifyCounters (.put .influence (.const 1)) .this _),
              .player (.scry .you (.const 2)),
              step3@(.optional (.target 0) none (.player (.drawCards .you (.const 1))) _ _)] =>
@@ -4737,116 +5818,36 @@ partial def resumeInterpreter (g : Game) (st : InterpState) : Game :=
               | none => pure ()
               | some none =>
                 g := g.chainWork (.finishPostStep (.logInfluenceThenScryTwo sid before))
-                if !queue.isEmpty then stack := stack.push (.seqRest queue)
-                queue := #[step3]
+                if pc < queue.size then stack := stack.push (.seqRest queue pc)
+                queue := #[step3]; pc := 0
               | some (some _) =>
                 if let some src := g.findObject? sid then
                   g := g.beginScry (g.you src) 2
-                if !queue.isEmpty then stack := stack.push (.seqRest queue)
-                queue := #[step3]
+                if pc < queue.size then stack := stack.push (.seqRest queue pc)
+                queue := #[step3]; pc := 0
             | none => pure ()
-            let (g', paused) := pauseIfNeeded g { ctx, queue, stack } pendingBefore randomBefore
-            if paused then return g'
-            g := g'
           | _ =>
             if !steps.isEmpty then
-              if !queue.isEmpty then
-                stack := stack.push (.seqRest queue)
-              queue := steps
+              if pc < queue.size then
+                stack := stack.push (.seqRest queue pc)
+              queue := steps; pc := 0
         | .bind v step body =>
           let env := interpEnv g ctx
-          let pendingBefore := g.pending
-          let randomBefore := g.afterRandom
           let cause := interpCause g ctx
           if g.sbaPaused && (match step with
               | .player (.inspectLibrary { source := .revealUntil _ _ _ true, .. }) => true
               | _ => false) then
-            if !queue.isEmpty then stack := stack.push (.seqRest queue)
+            if pc < queue.size then stack := stack.push (.seqRest queue pc)
             g := g.chainTask (.interp { ctx, queue := #[.bind v step body], stack })
             return g
-          let handledSpecial : Bool × Game × Option Instruction :=
+          let handledSpecial : Bool × Game :=
             match step, body with
-            | .stack (.mayCastOrPlay objsExpr perm),
-              .ifCond (.not (.stepSucceeded v'))
-                (.damage (.deal .this (.players (.matching .opponent .any)) amtExpr _))
-                .noop =>
-              if v == v' && !perm.landsAllowed && !perm.freeCast && !perm.payLifeInsteadOfMana &&
-                  !perm.copyAndCast && !perm.asFlashback && !perm.anyManaColor && !perm.anyManaType &&
-                  !perm.exileOnResolveInstead && perm.extraGenericCost == 0 &&
-                  perm.condition?.isNone && perm.beneficiary?.isNone &&
-                  (perm.maxCasts?.isNone || perm.maxCasts? == some 1) then
-                let dmg := (EvalExpr.evalValue g env amtExpr).toNat
-                let maxMv? := perm.maxTotalManaValue?.map (fun e => (EvalExpr.evalValue g env e).toNat)
-                let exiledNonland? := (resolveObjectIds g env objsExpr).findSome? fun cid =>
-                  match g.findObject? cid with
-                  | some o =>
-                    let canMorph :=
-                      ({ g.baseCard o with keywords := g.currentKeywords o }).morph.isSome &&
-                        !g.spellNameForbidden ""
-                    if o.zone == .exile && isCastableObject o && (!g.isLand o || canMorph) &&
-                        perm.filter?.all (EvalExpr.evalObjectPred g env (.live o)) &&
-                        maxMv?.all (fun mx => g.objectManaValue o ≤ mx) then some o
-                    else none
-                  | none => none
-                let g1 :=
-                  match exiledNonland? with
-                  | some card =>
-                    (g.change (.pending (.mayCastExiledElseDamage ctx.controller card.id dmg ctx.sourceId maxMv?))).logMsg
-                      s!"{(g.player ctx.controller).name} may cast {g.name card} (or deal {dmg} damage to each opponent)"
-                  | none =>
-                    g.dealDamageToEachOpponent ctx.controller dmg
-                      (source := ctx.sourceId.bind g.damageSourceById?) (cause := some cause)
-                (true, g1, none)
-              else (false, g, none)
-            | .player (.choose whoExpr .creatureType),
-              .moveZone (.inZones .battlefield (.all #[.hasType .creature, .not (.hasSubtype (.fromStep v'))]))
-                (.hand .owner) .returnToHand _ =>
-              if v == v' then
-                let chooser := (EvalExpr.evalPlayer g env whoExpr)[0]?.getD ctx.controller
-                let types := g.battlefieldCreatureTypes
-                let g1 :=
-                  if types.isEmpty then
-                    g.logMsg s!"{(g.player chooser).name} has no creature type to choose"
-                  else
-                    g.beginResolutionChoice chooser (.palisadeCreatureType types)
-                      s!"{(g.player chooser).name} chooses a creature type"
-                (true, g1, none)
-              else (false, g, none)
-            | .player (.choose whoExpr .playerWithMostLife),
-              .installEffect (.applyContinuous .untilEndOfTurn (.target 0)
-                (.applyRule (.combat (.cantBeBlockedBy .self (.controlledBy (.ofExpr (.stepPlayers v'))))))) =>
-              if v == v' then
-                let chooser := (EvalExpr.evalPlayer g env whoExpr)[0]?.getD ctx.controller
-                let g1 :=
-                  match (resolveLiveObjects g env (.target 0))[0]? with
-                  | some o =>
-                    if o.isOnBattlefield && g.isCreature o then
-                      let tied := g.playersWithMostLife
-                      match tied.toList with
-                      | [] => g
-                      | [pid] => g.applyBlackGateUnblockable o.id pid
-                      | _ =>
-                        g.beginResolutionChoice chooser (.blackGatePlayer o.id tied)
-                          s!"{(g.player chooser).name} chooses a player with the most life"
-                    else g.logMsg "The target is no longer legal"
-                  | none => g.logMsg "The target is no longer legal"
-                (true, g1, none)
-              else (false, g, none)
             | .forEach (.eachPlayer .any) _ (.moveZone _ .graveyard .sacrifice _),
               .ifCond (.exists (.filter (.stepObjects v') (.controlledBy .you)))
                 (.create (.tokens .you (.const 1) .beast44trample _)) .noop =>
               if v == v' then
-                (true, g.continueSacrificeEach ctx.controller g.apnapOrder #[], none)
-              else (false, g, none)
-            | .player (.searchLibrary sp),
-              .optional .you (some cost) (.permanent (.setTapped (.stepObjects v') false _)) .noop _ =>
-              if v == v' && sp.filter == (.all #[.hasSupertype .basic, .hasType .land]) && sp.mods.tapped then
-                match (cost.items[0]? : Option CostItem) with
-                | some (.behold sub) =>
-                  (true, g.beginLibrarySearch ctx.controller isBasicLandCard "a basic land card"
-                    (.battlefieldTappedBeholdUntap sub), none)
-                | _ => (false, g, none)
-              else (false, g, none)
+                (true, g.continueSacrificeEach ctx.controller g.apnapOrder #[])
+              else (false, g)
             | .player (.inspectLibrary {
                 source := .revealUntil .you (.all #[.not (.hasType .land), .stat .manaValue .lt (.objectStat .manaValue .this)]) (.const 1) true
                 action := .none, rest := .leaveInPlace, .. }),
@@ -4856,8 +5857,8 @@ partial def resumeInterpreter (g : Game) (st : InterpState) : Game :=
                 let maxMv :=
                   let mv := (EvalExpr.evalValue g env (.objectStat .manaValue .this)).toNat
                   if mv > 0 then mv else (ctx.lastKnownPower.getD 0).toNat
-                (true, g.resolveCascade ctx.controller maxMv, none)
-              else (false, g, none)
+                (true, g.resolveCascade ctx.controller maxMv)
+              else (false, g)
             | .player (.inspectLibrary {
                 source := .revealUntil (.triggerPlayer .damagedPlayer) (.any #[.hasType .instant, .hasType .sorcery]) (.const 1) true
                 action := .none, rest := .leaveInPlace, .. }),
@@ -4877,8 +5878,8 @@ partial def resumeInterpreter (g : Game) (st : InterpState) : Game :=
                       let (g0, exCause) := g.allocDelayedCause (some ctx.controller) ctx.sourceId
                       g0.exileUntilInstantOrSorceryLoop victim ctx.controller false
                         (cause := some exCause) (promptChoice := true)
-                (true, g1, none)
-              else (false, g, none)
+                (true, g1)
+              else (false, g)
             | .player (.inspectLibrary {
                 source := .topCards .you nExpr false, action := .none, rest := .leaveInPlace, .. }),
               .seq #[.stack (.mayCastOrPlay (.stepObjects v1) { freeCast := true, castNow := true, maxTotalManaValue? := some maxExpr, .. }),
@@ -4886,8 +5887,8 @@ partial def resumeInterpreter (g : Game) (st : InterpState) : Game :=
               if v == v1 && v == v2 then
                 let n := (EvalExpr.evalValue g env nExpr).toNat
                 let maxMv := EvalExpr.evalValue g env maxExpr
-                (true, g.beginMayCastFromLooked ctx.controller n maxMv, none)
-              else (false, g, none)
+                (true, g.beginMayCastFromLooked ctx.controller n maxMv)
+              else (false, g)
             | .player (.surveil .you nExpr),
               .moveZone (.filter (.stepObjects v') (.stat .manaValue .le mvExpr)) (.hand .owner) .put _ =>
               if v == v' then
@@ -4898,64 +5899,45 @@ partial def resumeInterpreter (g : Game) (st : InterpState) : Game :=
                   match g1.pending with
                   | .surveil .. => g1.change (.surveilReturnMvAtMost (some mv))
                   | _ => g1
-                (true, g1, none)
-              else (false, g, none)
-            | .optional .you none
-                (.moveZone (.inZones (.handOf .you) (.all #[
-                    .hasSubtype (.literal .hero), .hasType .creature, .stat .manaValue .le mvExpr]))
-                  (.battlefield .controller) .put _) .noop _,
-              .ifCond (.not (.stepSucceeded v')) (.player (.drawCards .you (.const 1))) .noop =>
-              if v == v' then
-                let maxMv := (EvalExpr.evalValue g env mvExpr).toNat
-                let eligible := (g.player ctx.controller).hand.filter fun id =>
-                  (g.findObject? id).any fun o =>
-                    isDiscardableCard o && g.hasSubtype o .hero && g.isCreature o && g.objectManaValue o ≤ maxMv
-                let g1 :=
-                  if eligible.isEmpty then g.draw ctx.controller 1
-                  else
-                    g.beginResolutionChoice ctx.controller (.mayPutHeroFromHandOrDraw eligible)
-                      s!"{(g.player ctx.controller).name} may put a Hero creature card from their hand onto the battlefield"
-                (true, g1, none)
-              else (false, g, none)
+                (true, g1)
+              else (false, g)
             | .player (.amass .you subtype amtExpr),
               .permanent (.attach .this (.stepObjects v') false) =>
               if v == v' then
                 let n := (EvalExpr.evalValue g env amtExpr).toNat
-                (true, g.amass ctx.controller subtype n (attach := ctx.sourceId) (cause := some cause), none)
-              else (false, g, none)
-            | _, _ => (false, g, none)
+                (true, g.amass ctx.controller subtype n (attach := ctx.sourceId) (cause := some cause))
+              else (false, g)
+            | _, _ => (false, g)
           if handledSpecial.1 then
-            g := handledSpecial.2.1
-            let (g', paused) := pauseIfNeeded g { ctx, queue, stack } pendingBefore randomBefore
-            if paused then return g'
-            g := g'
+            g := handledSpecial.2
           else
-            let effBody := handledSpecial.2.2.getD body
             let (g', eid) : Game × EffectId :=
               let id : EffectId := ⟨max 1 g.nextEffectId⟩
               (g.change (.nextEffectId (id.raw + 1)), id)
             g := g'
             let startIdx := g.events.size
-            if !queue.isEmpty then
-              stack := stack.push (.seqRest queue)
-            stack := stack.push (.bindClose v startIdx eid effBody none)
+            if pc < queue.size then
+              stack := stack.push (.seqRest queue pc)
+            stack := stack.push (.bindClose v startIdx eid body none)
             ctx := { ctx with oneShotEffectId := eid }
-            queue := #[step]
+            queue := #[step]; pc := 0
         | .ifCond cond thenBranch elseBranch =>
           let env := interpEnv g ctx
           let holds := evalCondWithCtx g env ctx cond
           if holds then
-            -- Mark optionalOnceActed when an `optionalOnceUnusedThisTurn` guard passes
-            if cond == .turnHistory .optionalOnceUnusedThisTurn then
+            -- Mark optionalOnceActed eagerly only for non-optional bodies;
+            -- optional bodies record it upon acceptance via `BoolChoiceGuard.optionalOnceSource?`.
+            if cond == .turnHistory .optionalOnceUnusedThisTurn &&
+                (match thenBranch with | .optional .. => false | _ => true) then
               if let some sid := ctx.sourceId then
                 g := g.record (GameEvent.optionalOnceActed g.turnNumber ctx.controller sid (cause := some (interpCause g ctx)))
-            if !queue.isEmpty then
-              stack := stack.push (.seqRest queue)
-            queue := #[thenBranch]
+            if pc < queue.size then
+              stack := stack.push (.seqRest queue pc)
+            queue := #[thenBranch]; pc := 0
           else if elseBranch != .noop then
-            if !queue.isEmpty then
-              stack := stack.push (.seqRest queue)
-            queue := #[elseBranch]
+            if pc < queue.size then
+              stack := stack.push (.seqRest queue pc)
+            queue := #[elseBranch]; pc := 0
           else
             if cond == TriggeredAbility.condSourceHarnessed then
               g := g.logMsg "The Mind Stone is not harnessed"
@@ -4968,8 +5950,8 @@ partial def resumeInterpreter (g : Game) (st : InterpState) : Game :=
               | _ => pure ()
         | .forEach iter v body =>
           let env := interpEnv g ctx
-          if !queue.isEmpty then
-            stack := stack.push (.seqRest queue)
+          if pc < queue.size then
+            stack := stack.push (.seqRest queue pc)
           match iter with
           | .eachPlayer pf =>
             let ps := EvalExpr.evalPlayerFilter g env pf
@@ -5021,49 +6003,27 @@ partial def resumeInterpreter (g : Game) (st : InterpState) : Game :=
               let order :=
                 let apnap := g.apnapOrder
                 if apnap.isEmpty then #[ctx.controller] else apnap
-              g := g.change (.bindStepOutcome interpChoiceVar {})
-              stack := stack.push (.worldsCollectPlayers ⟨0⟩ order #[])
-              queue := #[]
+              stack := stack.push (.collectPlayersChoice (.worldsPutCreatures ⟨0⟩) none order #[])
+              queue := #[]; pc := 0
             else if isSacEachCreature then
-              let pendingBefore := g.pending
-              let randomBefore := g.afterRandom
               g := g.beginSacrificeCreatures (if pf == .any then g.apnapOrder else ps)
-              queue := #[]
-              let (g', paused) := pauseIfNeeded g { ctx, queue, stack } pendingBefore randomBefore
-              if paused then return g'
-              g := g'
+              queue := #[]; pc := 0
             else if isNontokenSacEach then
-              let pendingBefore := g.pending
-              let randomBefore := g.afterRandom
               g := g.continueNontokenSacrifices ps #[]
-              queue := #[]
-              let (g', paused) := pauseIfNeeded g { ctx, queue, stack } pendingBefore randomBefore
-              if paused then return g'
-              g := g'
+              queue := #[]; pc := 0
             else if isSacDamagersEach then
-              let pendingBefore := g.pending
-              let randomBefore := g.afterRandom
-              g := g.beginSacDamagers ctx.controller ps #[]
-              queue := #[]
-              let (g', paused) := pauseIfNeeded g { ctx, queue, stack } pendingBefore randomBefore
-              if paused then return g'
-              g := g'
+              let pred : ObjectPred :=
+                .all #[.hasType .creature, .dealtDamageThisTurn true (some (.player .you)) true]
+              stack := stack.push (.collectPlayersChoice (.sacrificeCreatures pred (allowEmptyMsg := true)) none ps #[])
+              queue := #[]; pc := 0
             else
               match wheelDrawExpr? with
               | some amtExpr =>
                 let n := (EvalExpr.evalValue g env amtExpr).toNat
-                let pendingBefore := g.pending
-                let randomBefore := g.afterRandom
                 let psLiving := ps.filter g.stillInGame
-                match psLiving[0]? with
-                | some next =>
-                  g := g.beginResolutionChoice next (.mayWheel n (psLiving.extract 1 psLiving.size) #[])
-                    s!"{(g.player next).name} may discard their hand and draw {n} cards"
-                | none => pure ()
-                queue := #[]
-                let (g', paused) := pauseIfNeeded g { ctx, queue, stack } pendingBefore randomBefore
-                if paused then return g'
-                g := g'
+                if !psLiving.isEmpty then
+                  stack := stack.push (.collectPlayersChoice (.mayWheel n) none psLiving #[])
+                queue := #[]; pc := 0
               | none =>
                 let collectDiscardSpec? : Option (Nat × Option (Nat × ObjectPred × Instruction)) :=
                   match body with
@@ -5078,18 +6038,17 @@ partial def resumeInterpreter (g : Game) (st : InterpState) : Game :=
                   | _ => none
                 match collectDiscardSpec? with
                 | some (n, afterBatch?) =>
-                  g := g.change (.bindStepOutcome interpChoiceVar {})
-                  stack := stack.push (.collectDiscardPlayers n none ps #[] afterBatch?)
-                  queue := #[]
+                  stack := stack.push (.collectPlayersChoice (.discardCards n afterBatch?) none ps #[])
+                  queue := #[]; pc := 0
                 | none =>
                   match ps[0]? with
-                  | none => queue := #[]
+                  | none => queue := #[]; pc := 0
                   | some p0 =>
                     let rem := ps.extract 1 ps.size
                     if !rem.isEmpty then
                       stack := stack.push (.forEachPlayerRest v rem body)
                     g := g.change (.bindStepOutcome v { players := #[p0], succeeded := true })
-                    queue := #[body]
+                    queue := #[body]; pc := 0
           | .eachObject oe =>
             let oids := resolveObjectIds g env oe
             let batchCopy? : Option (PlayerExpr × Array CopyModification) :=
@@ -5100,8 +6059,6 @@ partial def resumeInterpreter (g : Game) (st : InterpState) : Game :=
             match batchCopy? with
             | some (whoExpr, copyMods) =>
               let cause := interpCause g ctx
-              let pendingBefore := g.pending
-              let randomBefore := g.afterRandom
               let pids := EvalExpr.evalPlayer g env whoExpr
               for p in pids do
                 if g.stillInGame p && !oids.isEmpty then
@@ -5117,425 +6074,329 @@ partial def resumeInterpreter (g : Game) (st : InterpState) : Game :=
                         ctx, queue := #[], stack := #[.afterTokensEnter startEventIdx p {} cause] })
                     else
                       g := applyAfterTokensEnter g env ctx startEventIdx p {} cause
-              queue := #[]
-              let (g', paused) := pauseIfNeeded g { ctx, queue, stack } pendingBefore randomBefore
-              if paused then return g'
-              g := g'
+              queue := #[]; pc := 0
             | none =>
               match oids[0]? with
-              | none => queue := #[]
+              | none => queue := #[]; pc := 0
               | some o0 =>
                 let rem := oids.extract 1 oids.size
                 if !rem.isEmpty then
                   stack := stack.push (.forEachObjectRest v rem body)
                 g := g.change (.bindStepOutcome v { objects := #[o0], succeeded := true })
-                queue := #[body]
+                queue := #[body]; pc := 0
           | .eachTargetSlot =>
-            queue := #[body]
+            queue := #[body]; pc := 0
           | .repeatTimes cntExpr =>
             let n := (EvalExpr.evalValue g env cntExpr).toNat
-            if n == 0 then queue := #[]
+            if n == 0 then queue := #[]; pc := 0
             else
               if n > 1 then
                 stack := stack.push (.repeatRest (n - 1) body)
-              queue := #[body]
+              queue := #[body]; pc := 0
         | .optional whoExpr cost? onYes onNo maxTimes =>
           let env := interpEnv g ctx
           let chooser := (EvalExpr.evalPlayer g env whoExpr)[0]?.getD ctx.controller
-          let pendingBefore := g.pending
-          let randomBefore := g.afterRandom
+          let openBoolPrompt (prompt logMsg : String) (costOpt : Option CostSpec := none)
+              (maxT : Nat := 1) (defAns : BoolDefault := .decline)
+              (guard : BoolChoiceGuard := {}) (yesInstr : Instruction := onYes)
+              (noInstr : Instruction := onNo) (useAfterCost : Bool := false) :
+              Game × Array Instruction × Nat × Array InterpCont :=
+            let st1 := if pc < queue.size then stack.push (.seqRest queue pc) else stack
+            let st2 :=
+              match costOpt with
+              | some c =>
+                if useAfterCost then
+                  st1.push (.afterOptionalCost whoExpr c yesInstr noInstr g.events.size (maxT - 1))
+                else
+                  st1.push (.onBoolChoice yesInstr noInstr)
+              | none => st1.push (.onBoolChoice yesInstr noInstr)
+            let g1 := g.beginResolutionChoice chooser
+              (.chooseBool prompt (cost? := costOpt) (maxTimes := maxT)
+                (defaultAns := defAns) (sourceId := ctx.sourceId) (guard := guard))
+              logMsg
+            (g1, #[], 0, st2)
           match cost? with
           | some cost =>
-            if cost == CostSpec.ofMana { symbols := #[.hybrid .white .black] } then
-              -- CR 702.101a Extort
-              g := g.beginResolutionChoice chooser (.mayPayExtort ctx.sourceId)
-                s!"{(g.player chooser).name} may pay \{W/B} (extort)"
-            else if cost == CostSpec.sacrificeArtifactOrDiscardCard then
-              let n := match onYes with | .player (.drawCards _ (.const k)) => k.toNat | _ => 1
-              g := (g.change (.pending (.maySacArtifactOrDiscard chooser n))).logMsg
-                s!"{(g.player chooser).name} may sacrifice an artifact or discard a card to draw {n}"
-            else if cost == CostSpec.sacrificeArtifactOrDiscardNonland then
-              let hasArt := (g.permanentsOf chooser).any g.isArtifact
-              let hasNonland := (g.player chooser).hand.any fun id =>
-                (g.findObject? id).any (fun o => isDiscardableCard o && !g.isLand o)
-              if hasArt || hasNonland then
-                g := g.beginResolutionChoice chooser (.mayPayPickThen .sacrificeArtifactOrDiscardNonland onYes ctx.sourceId)
-                  s!"{(g.player chooser).name} may sacrifice an artifact or discard a nonland card"
-            else if cost == CostSpec.sacrificeAnotherCreatureOrArtifactSpec then
-              if let some sid := ctx.sourceId then
-                let hasOther := (g.permanentsOf chooser).any fun o =>
-                  o.id != sid && (g.isCreature o || g.isArtifact o)
-                if hasOther then
-                  g := g.beginResolutionChoice chooser (.maySacrificeAnotherForDrawTreasure sid)
-                    s!"{(g.player chooser).name} may sacrifice another creature or artifact"
-            else if cost == CostSpec.tapOnly then
-              if let some sid := ctx.sourceId then
-                if (g.findObject? sid).any (fun o => o.isOnBattlefield && !o.status.tapped) then
-                  g := g.beginResolutionChoice chooser (.mayTapSourceThen onYes sid)
-                    s!"{(g.player chooser).name} may tap {g.effectSourceName (some sid)}"
-            else if cost.items == #[.sacrifice (.count (.const 1)) (.filter (.all #[.otherThan .this, .hasType .creature]))] then
-              let hasOther := (g.creaturesControlledBy chooser).any fun o => some o.id != ctx.sourceId
-              if hasOther then
-                match onYes with
-                | .queueReflexiveTrigger ab =>
-                  if ab.pattern == .youSacrificeOtherCreature then
-                    if let some sid := ctx.sourceId then
-                      g := (g.change (.pending (.maySacrificeAnotherBolg chooser sid))).logMsg
-                        s!"{(g.player chooser).name} may sacrifice another creature"
-                  else
-                    g := g.beginResolutionChoice chooser (.mayPayPickThen .sacrificeAnotherCreature onYes ctx.sourceId)
-                      s!"{(g.player chooser).name} may sacrifice another creature"
-                | .permanent (.modifyCounters (.put .plusOnePlusOne (.stepMetric .sumPower _)) .this _) =>
-                  if let some sid := ctx.sourceId then
-                    g := g.beginResolutionChoice chooser (.maySacrificeAnotherCreatureForPower sid)
-                      s!"{(g.player chooser).name} may sacrifice another creature"
-                | _ =>
-                  g := g.beginResolutionChoice chooser (.mayPayPickThen .sacrificeAnotherCreature onYes ctx.sourceId)
-                    s!"{(g.player chooser).name} may sacrifice another creature"
-            else
-              match (cost.items[0]? : Option CostItem) with
-              | some (item@(.discard _ _)) =>
-                let need := CostPick.count (.custom item)
-                if need > 1 then
-                  if (g.discardableHandIds chooser).size ≥ need then
-                    g := g.beginResolutionChoice chooser (.mayPayPickThen (.custom item) onYes ctx.sourceId)
-                      s!"{(g.player chooser).name} may discard {need} cards"
-                else
-                  match onYes with
-                  | .player (.drawCards _ (.const n)) =>
-                    g := g.beginMayDiscardDraw chooser n.toNat
-                  | _ =>
-                    if !(g.discardableHandIds chooser).isEmpty then
-                      g := g.beginResolutionChoice chooser (.mayDiscardThen onYes ctx.sourceId)
-                        s!"{(g.player chooser).name} may discard a card"
-              | some (.mana mc) =>
-                let gen := mc.genericCount
-                let pureGeneric := mc.symbols.all fun | .generic _ => true | _ => false
-                match onYes with
-                | .queueReflexiveTrigger ab =>
-                  g := g.offerPayForReflexive chooser ctx.sourceId mc.symbols ab.effect (maxTimes := maxTimes)
-                | .bind _ (.create (.tokens _ (.const 1) (.copyOf .triggerSubject _) _)) _ =>
-                  if pureGeneric && gen == 2 then
-                    let artId? :=
-                      ctx.triggerSubjectId.orElse fun _ =>
-                        match ctx.targets[0]? with
-                        | some (Target.permanent id) => some id
-                        | _ => none
-                    if let some artId := artId? then
-                      g := g.beginResolutionChoice chooser (.ultronMayPay artId)
-                        s!"{(g.player chooser).name} may pay \{2} to create a token copy"
-                  else if pureGeneric then
-                    g := g.beginResolutionChoice chooser (.mayPayThen gen onYes ctx.sourceId)
-                      s!"{(g.player chooser).name} may pay \{{gen}}"
-                  else if let some sid := ctx.sourceId then
-                    g := g.beginResolutionChoice chooser (.mayPaySymbolsThen mc.symbols onYes sid)
-                      s!"{(g.player chooser).name} may pay {mc}"
-                | .player (.drawCards .you (.const 1)) =>
-                  if pureGeneric then
-                    g := (g.change (.pending (.mayPayGeneric chooser gen))).logMsg
-                      s!"{(g.player chooser).name} may pay \{{gen}} to draw a card"
-                  else if let some sid := ctx.sourceId then
-                    g := g.beginResolutionChoice chooser (.mayPaySymbolsThen mc.symbols onYes sid)
-                      s!"{(g.player chooser).name} may pay {mc}"
-                | _ =>
-                  if pureGeneric then
-                    g := g.beginResolutionChoice chooser (.mayPayThen gen onYes ctx.sourceId)
-                      s!"{(g.player chooser).name} may pay \{{gen}}"
-                  else if let some sid := ctx.sourceId then
-                    g := g.beginResolutionChoice chooser (.mayPaySymbolsThen mc.symbols onYes sid)
-                      s!"{(g.player chooser).name} may pay {mc}"
-                  else
-                    if !queue.isEmpty then stack := stack.push (.seqRest queue)
-                    queue := #[]
-                    stack := stack.push (.afterOptionalCost whoExpr cost onYes onNo g.events.size (maxTimes - 1))
-                    g := (g.changes #[
-                      .bindStepOutcome interpChoiceVar {},
-                      .pending (.mayResolve chooser)]).logMsg
-                      s!"{(g.player chooser).name} may pay {mc}"
-              | some (item@(.sacrifice _ (.filter pred))) =>
-                let need := CostPick.count (.custom item)
-                let types : Array CardType :=
-                  match pred with
-                  | .hasType t => #[t]
-                  | .any ps => ps.filterMap fun | .hasType t => some t | _ => none
-                  | _ => #[.creature]
-                let eligible := (g.permanentsOf chooser).filter fun o => EvalExpr.evalObjectPred g env (.live o) pred
-                if need > 1 then
-                  if eligible.size ≥ need then
-                    g := g.beginResolutionChoice chooser (.mayPayPickThen (.custom item) onYes ctx.sourceId)
-                      s!"{(g.player chooser).name} may sacrifice {need} permanents"
-                else if !eligible.isEmpty then
-                  match onYes with
-                  | .player (.searchLibrary sp) =>
-                    if pred == .hasType .planeswalker && sp.filter == .hasType .planeswalker then
-                      g := g.beginResolutionChoice chooser .maySacrificePlaneswalker
-                        s!"{(g.player chooser).name} may sacrifice a planeswalker"
-                    else
-                      g := g.beginResolutionChoice chooser (.maySacrificeThen types onYes ctx.sourceId)
-                        s!"{(g.player chooser).name} may sacrifice a permanent"
-                  | _ =>
-                    g := g.beginResolutionChoice chooser (.maySacrificeThen types onYes ctx.sourceId)
-                      s!"{(g.player chooser).name} may sacrifice a permanent"
-              | some (.removeCounters _ (some .plusOnePlusOne) .self) =>
-                match ctx.sourceId.bind g.findObject? with
-                | some src =>
-                  if src.isOnBattlefield && src.status.plusOnePlusOne > 0 then
-                    g := g.beginResolutionChoice chooser (.mayMovePlusOne src.id)
-                      s!"{(g.player chooser).name} may remove a +1/+1 counter from {g.name src}"
-                | none => pure ()
-              | some (.payLife amtExpr) =>
-                let n := (EvalExpr.evalValue g env amtExpr).toNat
-                match onYes with
-                | .installEffect (.applyRule .untilEndOfTurn (.combat (.assignCombatDamageByToughness ..))) =>
-                  if n == 2 then
-                    g := g.offerPay2LifeToughness chooser
-                  else if g.canPayLife chooser n then
-                    match g.payLifeCost chooser n with
-                    | .ok g' =>
-                      g := g'
-                      if !queue.isEmpty then stack := stack.push (.seqRest queue)
-                      queue := #[onYes]
-                    | .error _ => pure ()
-                | _ =>
-                  let pl := g.player chooser
-                  if pl.life > Int.ofNat n && n > 0 then
-                    let before := pl.life
-                    let payCause : Option EventCause :=
-                      g.currentResolvingContext?.map fun (src, _) =>
-                        .costPayment .life chooser
-                          (g.resolvingAbility <|> g.resolvingSpell <|> ctx.sourceId <|> src)
-                    match g.payLifeCost chooser n (cause := payCause) with
-                    | .ok g' =>
-                      g := g'
-                      if (g.player chooser).life < before then
-                        if !queue.isEmpty then
-                          stack := stack.push (.seqRest queue)
-                        queue := #[onYes]
-                    | .error _ =>
-                      g := g.logMsg s!"{pl.name} declines to pay {n} life"
-                  else
-                    g := g.logMsg s!"{pl.name} declines to pay {n} life"
-              | some (.exile _ .stack .self) =>
-                match g.resolvingSpell.bind g.findObject? with
-                | some spell =>
-                  if spell.zone == .stack && !spell.isCopy &&
-                      (g.graveyardCardsNamed chooser "Sphinx's Approach").size ≥ 4 then
-                    g := g.beginResolutionChoice chooser (.sphinxsApproach spell.id)
-                      s!"{(g.player chooser).name} may exile Sphinx's Approach and four cards named Sphinx's Approach"
-                | none => pure ()
-              | _ =>
-                if !queue.isEmpty then stack := stack.push (.seqRest queue)
-                queue := #[]
-                stack := stack.push (.afterOptionalCost whoExpr cost onYes onNo g.events.size (maxTimes - 1))
-                g := (g.changes #[
-                  .bindStepOutcome interpChoiceVar {},
-                  .pending (.mayResolve chooser)]).logMsg
-                  s!"{(g.player chooser).name} may pay {cost.toNotation}"
-          | none =>
-            let topOrBotDmg? : Option ValueExpr :=
-              match onYes, onNo with
-              | .seq #[.moveZone (.target 0) (.library .owner .top false) .put _,
-                       .damage (.deal _ _ dmgExpr _)],
-                .moveZone (.target 0) (.library .owner .bottom false) .put _ =>
-                some dmgExpr
-              | .moveZone (.target 0) (.library .owner .top false) .put _,
-                .moveZone (.target 0) (.library .owner .bottom false) .put _ =>
-                some (.const 0)
-              | _, _ => none
-            match topOrBotDmg? with
-            | some dmgExpr =>
-              match (resolveLiveObjects g env (.target 0))[0]? with
-              | some o =>
-                if o.isOnBattlefield then
-                  let dmg := (EvalExpr.evalValue g env dmgExpr).toNat
-                  let sid := ctx.sourceId.orElse (fun _ => g.resolvingSpell)
-                  g := g.beginResolutionChoice o.owner (.topOrBottomDamage o.id dmg sid)
-                    s!"{(g.player o.owner).name} may put {g.name o} on top of their library"
-              | none => pure ()
-            | none =>
-              match onYes, onNo with
-              | .permanent (.modifyCounters (.put .plusOnePlusOne (.const 1)) .this _),
-                .stack (.mayCastOrPlay objsExpr gp) =>
-                let isWidowPerm :=
-                  gp == { duration := .untilEndOfTurn, landsAllowed := false, anyManaColor := true } ||
-                  gp == { duration := .untilEndOfTurn, landsAllowed := false, anyManaType := true } ||
-                  gp == { duration := .untilEndOfTurn, landsAllowed := false, anyManaColor := true, anyManaType := true }
-                if chooser == ctx.controller && isWidowPerm then
-                  let nonland? := (resolveObjectIds g env objsExpr)[0]?
-                  g := g.beginResolutionChoice chooser (.widowMayCounter ctx.sourceId nonland?)
-                    "You may put a +1/+1 counter on Black Widow"
-                else
-                  if !queue.isEmpty then stack := stack.push (.seqRest queue)
-                  queue := #[]
-                  stack := stack.push (.branchOnChoice onYes onNo)
-                  g := (g.changes #[
-                    .bindStepOutcome interpChoiceVar {},
-                    .pending (.mayResolve chooser)]).logMsg
-                    s!"{(g.player chooser).name} may choose whether to resolve the optional effect"
-              | .player (.drawCards .you (.const 1)),
-                .bind _ (.moveZone (.topOfLibrary _ (.counterCount (some .influence) .this)) .graveyard .mill _) _ =>
-                if let some sid := ctx.sourceId then
-                  if !g.stillInGame ctx.controller then pure ()
-                  else if !g.stillInGame chooser then
-                    let n := ((g.damageSourceById? sid).map (·.status.influence)).getD 0
-                    g := g.mill ctx.controller n
-                  else
-                    g := g.beginResolutionChoice chooser (.palantirMayDraw ctx.controller sid)
-                      s!"{(g.player chooser).name} may have {(g.player ctx.controller).name} draw a card"
-              | .bind _ (.moveZone (.inZones (.handOf .you) .anyObject) .graveyard .discard _)
-                  (.seq #[.player (.drawCards .you (.stepMetric .movedCount _)), .ifCond _ (.damage ..) .noop]),
-                .noop =>
-                g := g.beginResolutionChoice chooser (.mayDiscardHandBalin ctx.sourceId)
-                  s!"{(g.player chooser).name} may discard their hand"
-              | .bind _ (.moveZone (.inZones (.handOf .you) .anyObject) .graveyard .discard _)
-                  (.player (.drawCards .you (.const n))),
-                .noop =>
-                g := g.beginResolutionChoice chooser (.mayDiscardHandDrawFixed n.toNat)
-                  s!"{(g.player chooser).name} may discard their hand and draw {n.toNat} cards"
-              | .seq #[.player (.drawCards .you amtExpr), .player (.drawCards .opponents (.const 1))],
-                .noop =>
-                let n := (EvalExpr.evalValue g env amtExpr).toNat
-                if n == 0 then
-                  g := g.logMsg s!"{(g.player chooser).name} controls no artifacts"
-                else
-                  g := g.beginResolutionChoice chooser (.mayDrawThenEachOpponentDraws n)
-                    s!"{(g.player chooser).name} may draw {n} cards; if they do, each opponent draws a card"
-              | .seq #[.player (.drawCards .you (.manaSpent .triggerSubject)),
-                       .ifCond _ (.moveZone _ .graveyard .discard { choice? := some { count := .exact (.const n), .. }, .. }) .noop],
-                .noop
-              | .seq #[.player (.drawCards .you (.manaSpent .triggerSubject)),
-                       .moveZone _ .graveyard .discard { choice? := some { count := .exact (.const n), .. }, .. }],
-                .noop =>
-                let spent := (EvalExpr.evalValue g env (.manaSpent .triggerSubject)).toNat
-                if spent == 0 then
-                  g := g.logMsg "No mana was spent to cast that spell"
-                else
-                  let disc := if n == 2 then "two" else toString n
-                  g := g.beginResolutionChoice chooser (.mayDrawThenDiscard spent n.toNat)
-                    s!"{(g.player chooser).name} may draw {spent} cards, then discard {disc}"
-              | .bind v (.moveZone (.inZones (.handOf .you) (.hasType .artifact)) (.battlefield .controller) .put _) body,
-                .noop =>
-                let hasArt := (g.player chooser).hand.any fun id =>
-                  (g.findObject? id).any (fun o => isDiscardableCard o && g.isArtifact o)
-                if hasArt then
+            match cost.items.toList with
+            | [.behold sub] =>
+              let beholdCause := interpCause g ctx
+              let before := g.events.size
+              g := g.beholdQuality chooser sub (cause := some beholdCause)
+              let beheldNow := (g.events.extract before g.events.size).any fun e =>
+                match e.change with
+                | .rules (.player (.beheld q s)) => q == chooser && s == sub
+                | _ => false
+              if beheldNow then
+                if g.currentResolvingContext?.isSome then
                   let id : EffectId := ⟨max 1 g.nextEffectId⟩
                   g := g.change (.nextEffectId (id.raw + 1))
-                  let startIdx := g.events.size
-                  if !queue.isEmpty then stack := stack.push (.seqRest queue)
-                  stack := stack.push (.bindClose v startIdx id body none)
                   ctx := { ctx with oneShotEffectId := id }
-                  queue := #[]
-                  g := (g.change (.pending (.mayPutArtifactFromHand chooser ctx.sourceId))).logMsg
-                    s!"{(g.player chooser).name} may put an artifact card from their hand onto the battlefield"
-              | .moveZone (.inZones (.handOf .you) (.hasType .land)) (.battlefield .controller) .put { tapped := true, .. },
-                .noop =>
-                let hasLand := (g.player chooser).hand.any fun id =>
-                  (g.findObject? id).any (fun o => isDiscardableCard o && g.isLand o)
-                if hasLand then
-                  g := (g.change (.pending (.mayPutLandFromHand chooser))).logMsg
-                    s!"{(g.player chooser).name} may put a land card from their hand onto the battlefield tapped"
+                if pc < queue.size then stack := stack.push (.seqRest queue pc)
+                queue := #[onYes]; pc := 0
+              else if onNo != .noop then
+                if pc < queue.size then stack := stack.push (.seqRest queue pc)
+                queue := #[onNo]; pc := 0
+            | [.mana mc] =>
+              let isUltron := match onYes with
+                | .bind _ (.create (.tokens _ (.const 1) (.copyOf .triggerSubject _) _)) _ => true
+                | _ => false
+              if isUltron && ctx.triggerSubjectId.isNone then
+                if let some (Target.permanent artId) := ctx.targets[0]? then
+                  ctx := { ctx with triggerSubjectId := some artId }
+              let pureGen := mc.symbols.all fun | .generic _ => true | _ => false
+              let isDraw1Gen := pureGen && onYes == .player (.drawCards .you (.const 1))
+              let isExtort := mc == { symbols := #[.hybrid .white .black] }
+              let isRefl := match onYes with | .queueReflexiveTrigger _ => true | _ => false
+              let timesStr := if maxTimes > 1 then s!" up to {maxTimes} times" else ""
+              let shown := toString mc
+              let defAns : BoolDefault :=
+                if isUltron then .decline
+                else if isDraw1Gen then .payManaForAgent
+                else .acceptIfPayable
+              let declLog? : Option String :=
+                if isRefl then some "The cost isn't paid. The reflexive ability doesn't trigger."
+                else if isExtort then some "Extort is not paid"
+                else if isUltron then some s!"{(g.player chooser).name} doesn't pay {mc}"
+                else none
+              let prompt :=
+                if isExtort then "may pay {W/B} (extort)"
+                else if isDraw1Gen then s!"may pay {shown} to draw a card"
+                else s!"may pay {shown}{timesStr}"
+              let logMsg :=
+                if isExtort then s!"{(g.player chooser).name} may pay \{W/B} (extort)"
+                else if isDraw1Gen then s!"{(g.player chooser).name} may pay {shown} to draw a card"
+                else s!"{(g.player chooser).name} may pay {shown}{timesStr}"
+              let (g1, q1, pc1, st1) := openBoolPrompt prompt logMsg (some cost) maxTimes defAns
+                { declineLog? := declLog? } (useAfterCost := true)
+              g := g1; queue := q1; pc := pc1; stack := st1
+            | [.tapSelf] =>
+              if let some sid := ctx.sourceId then
+                if (g.findObject? sid).any (fun o => o.isOnBattlefield && !o.status.tapped) then
+                  let srcName := g.effectSourceName (some sid)
+                  let (g1, q1, pc1, st1) := openBoolPrompt s!"may tap {srcName} (accept), or decline"
+                    s!"{(g.player chooser).name} may tap {srcName}" (some cost) 1 .decline
+                    { liveOnBattlefield := #[sid], untappedSource? := some sid } (useAfterCost := true)
+                  g := g1; queue := q1; pc := pc1; stack := st1
+            | [.removeCounters _ (some .plusOnePlusOne) .self] =>
+              if let some src := ctx.sourceId.bind g.findObject? then
+                if src.isOnBattlefield && src.status.plusOnePlusOne > 0 then
+                  let (g1, q1, pc1, st1) := openBoolPrompt
+                    s!"may remove a +1/+1 counter from {g.name src} (accept), or decline"
+                    s!"{(g.player chooser).name} may remove a +1/+1 counter from {g.name src}"
+                    (some cost) 1 .decline
+                    { liveOnBattlefield := #[src.id], counterOnSource? := some (src.id, .plusOnePlusOne) }
+                    (useAfterCost := true)
+                  g := g1; queue := q1; pc := pc1; stack := st1
+            | [.payLife amtExpr] =>
+              let n := (EvalExpr.evalValue g env amtExpr).toNat
+              match onYes with
+              | .installEffect (.applyRule .untilEndOfTurn (.combat (.assignCombatDamageByToughness ..))) =>
+                if n == 2 then
+                  g := g.offerPay2LifeToughness chooser
+                else if g.canPayLife chooser n then
+                  match g.payLifeCost chooser n with
+                  | .ok g' =>
+                    g := g'
+                    if pc < queue.size then stack := stack.push (.seqRest queue pc)
+                    queue := #[onYes]; pc := 0
+                  | .error _ => pure ()
+              | _ =>
+                let pl := g.player chooser
+                if pl.life > Int.ofNat n && n > 0 then
+                  let before := pl.life
+                  let payCause : Option EventCause :=
+                    g.currentResolvingContext?.map fun (src, _) =>
+                      .costPayment .life chooser
+                        (g.resolvingAbility <|> g.resolvingSpell <|> ctx.sourceId <|> src)
+                  match g.payLifeCost chooser n (cause := payCause) with
+                  | .ok g' =>
+                    g := g'
+                    if (g.player chooser).life < before then
+                      if pc < queue.size then stack := stack.push (.seqRest queue pc)
+                      queue := #[onYes]; pc := 0
+                  | .error _ =>
+                    g := g.logMsg s!"{pl.name} declines to pay {n} life"
+                else
+                  g := g.logMsg s!"{pl.name} declines to pay {n} life"
+            | .exile _ .stack .self :: _ =>
+              if let some spell := g.resolvingSpell.bind g.findObject? then
+                if spell.zone == .stack && !spell.isCopy &&
+                    (g.graveyardCardsNamed chooser "Sphinx's Approach").size ≥ 4 then
+                  let (g1, q1, pc1, st1) := openBoolPrompt
+                    "may exile Sphinx's Approach and four cards named Sphinx's Approach from your graveyard (accept), or decline"
+                    s!"{(g.player chooser).name} may exile Sphinx's Approach and four cards named Sphinx's Approach"
+                    (some cost) 1 .accept {} (useAfterCost := true)
+                  g := g1; queue := q1; pc := pc1; stack := st1
+            | _ =>
+              let singlePick? : Option CostPick :=
+                if cost.items.size == 1 then
+                  match cost.items[0]! with
+                  | item@(.sacrifice (.count (.const 1)) (.filter (.all #[.otherThan .this, .any #[.hasType .creature, .hasType .artifact]])))
+                  | item@(.sacrifice (.count (.const 1)) (.filter (.all #[.otherThan .this, .any #[.hasType .artifact, .hasType .creature]]))) =>
+                    some (.custom item)
+                  | item => costPickOfItem? item
+                else none
+              match singlePick? with
+              | some pick =>
+                let need := pick.count
+                let isSingleDiscardDraw :=
+                  need == 1 && (match pick with | .custom (.discard _ .hand) => true | _ => false) &&
+                    (match onYes with | .player (.drawCards _ (.const _)) => true | _ => false)
+                if isSingleDiscardDraw then
+                  let n := match onYes with | .player (.drawCards _ (.const k)) => k.toNat | _ => 1
+                  g := g.beginMayDiscardDraw chooser n
+                else
+                  let cands := g.costPickCandidates chooser ctx.sourceId pick
+                  if cands.size ≥ need then
+                    let isSacArtOrDisc := cost == CostSpec.sacrificeArtifactOrDiscardCard
+                    let isOrPick := match pick with | .custom (.or _) => true | _ => false
+                    let isDiscPick := match pick with | .custom (.discard ..) => true | _ => false
+                    if pc < queue.size then stack := stack.push (.seqRest queue pc)
+                    queue := #[]; pc := 0
+                    stack := stack.push (.afterOptionalCost whoExpr cost onYes onNo g.events.size (maxTimes - 1))
+                    g := g.beginResolutionChoice chooser
+                      (.chooseObjects {
+                        candidates := cands
+                        prompt := s!"may {pick.phrase}, or decline"
+                        policy := .costPick pick ctx.sourceId (canDecline := true)
+                        defaultPick := if isSacArtOrDisc then .agentArtifactOrLastHand else .decline
+                        action := .payPickThen pick .noop ctx.sourceId
+                        acceptSacrificeAlias := pick.isBfSacRemoval || isOrPick
+                        acceptDiscardAlias := isDiscPick || isOrPick
+                        liveZone? := if pick.isBfSacRemoval && !isOrPick then some .battlefield else none
+                      })
+                      s!"{(g.player chooser).name} may {pick.phrase}"
+                  else if onNo != .noop then
+                    if pc < queue.size then stack := stack.push (.seqRest queue pc)
+                    queue := #[onNo]; pc := 0
+              | none =>
+                let (g1, q1, pc1, st1) := openBoolPrompt s!"may pay {cost.toNotation} (accept), or decline"
+                  s!"{(g.player chooser).name} may pay {cost.toNotation}"
+                  (some cost) maxTimes .decline {} (useAfterCost := true)
+                g := g1; queue := q1; pc := pc1; stack := st1
+          | none =>
+            let topOrBot? : Bool :=
+              match onYes, onNo with
+              | .seq #[.moveZone (.target 0) (.library .owner .top false) .put _, .damage ..],
+                .moveZone (.target 0) (.library .owner .bottom false) .put _ => true
+              | .moveZone (.target 0) (.library .owner .top false) .put _,
+                .moveZone (.target 0) (.library .owner .bottom false) .put _ => true
+              | _, _ => false
+            let handPutSpec? : Option (Option (VarId × Instruction) × ObjectPred × MoveMods) :=
+              if chooser != ctx.controller then none
+              else
+                match onYes with
+                | .moveZone (.inZones zs pred) (.battlefield .controller) .put mods =>
+                  if zs == .yourHand || zs == .handOf .you then some (none, pred, mods) else none
+                | .bind v (.moveZone (.inZones zs pred) (.battlefield .controller) .put mods) body =>
+                  if zs == .yourHand || zs == .handOf .you then some (some (v, body), pred, mods) else none
+                | _ => none
+            if topOrBot? then
+              if let some o := (resolveLiveObjects g env (.target 0))[0]? then
+                if o.isOnBattlefield then
+                  if pc < queue.size then stack := stack.push (.seqRest queue pc)
+                  queue := #[]; pc := 0
+                  stack := stack.push (.chooseBranch #[onYes, onNo] true)
+                  g := g.beginResolutionChoice o.owner
+                    (.chooseOption (.mode (.interp true "top" (some o.id) false 1 (some o.owner)) #[0, 1]
+                      s!"put {g.name o} on top or bottom of your library"))
+                    s!"{(g.player o.owner).name} may put {g.name o} on top of their library"
+            else if let some (bindBody?, pred, mods) := handPutSpec? then
+              let eligible := (g.player chooser).hand.filter fun id =>
+                (g.findObject? id).any fun o => isDiscardableCard o && EvalExpr.evalObjectPred g env (.live o) pred
+              if eligible.isEmpty then
+                if onNo != .noop then
+                  if pc < queue.size then stack := stack.push (.seqRest queue pc)
+                  queue := #[onNo]; pc := 0
+              else
+                let isArt := pred == .hasType .artifact
+                let isLand := pred == .hasType .land
+                if pc < queue.size then stack := stack.push (.seqRest queue pc)
+                queue := #[]; pc := 0
+                if let some (v, body) := bindBody? then
+                  let id : EffectId := ⟨max 1 g.nextEffectId⟩
+                  g := g.change (.nextEffectId (id.raw + 1))
+                  stack := stack.push (.bindClose v g.events.size id body none)
+                  ctx := { ctx with oneShotEffectId := id }
+                if onNo != .noop then
+                  let id : EffectId := ⟨max 1 g.nextEffectId⟩
+                  g := g.change (.nextEffectId (id.raw + 1))
+                  stack := stack.push (.bindClose ⟨998⟩ g.events.size id (.ifCond (.not (.stepSucceeded ⟨998⟩)) onNo .noop) none)
+                  ctx := { ctx with oneShotEffectId := id }
+                let prompt :=
+                  if isLand && mods.tapped then "may put a land card from your hand onto the battlefield tapped, or decline"
+                  else if isArt then "may put an artifact card from your hand onto the battlefield, or decline"
+                  else "may put a matching card from your hand onto the battlefield, or decline"
+                let logMsg :=
+                  if isLand && mods.tapped then s!"{(g.player chooser).name} may put a land card from their hand onto the battlefield tapped"
+                  else if isArt then s!"{(g.player chooser).name} may put an artifact card from their hand onto the battlefield"
+                  else s!"{(g.player chooser).name} may put a card from their hand onto the battlefield"
+                g := g.beginResolutionChoice chooser
+                  (.chooseObjects {
+                    candidates := eligible
+                    prompt
+                    policy := .range 0 1 true
+                    defaultPick := if isArt || (isLand && mods.tapped) then .agentFirst 1 else .decline
+                    action := .putFromHand (tapped := mods.tapped) (isArtifact := isArt) (hostId := none)
+                    acceptCastAlias := isArt || isLand
+                    liveZone? := some .hand
+                  })
+                  logMsg
+            else
+              match onYes, onNo with
+              | .player (.drawCards .you (.const 1)),
+                .bind _ (.moveZone (.topOfLibrary _ (.counterCount (some .influence) .this)) .graveyard .mill _) _ =>
+                if !g.stillInGame ctx.controller then pure ()
+                else if !g.stillInGame chooser then
+                  if pc < queue.size then stack := stack.push (.seqRest queue pc)
+                  queue := #[onNo]; pc := 0
+                else
+                  let (g1, q1, pc1, st1) := openBoolPrompt
+                    s!"may have {(g.player ctx.controller).name} draw a card (accept), or decline"
+                    s!"{(g.player chooser).name} may have {(g.player ctx.controller).name} draw a card"
+                    none 1 .decline { subjectPlayer? := some ctx.controller }
+                  g := g1; queue := q1; pc := pc1; stack := st1
               | .damage (.deal .this (.targetSlot 0) .eventAmount _), .noop =>
                 if g.loggedSheHulkDealtDamage then
                   g := g.logMsg "The Sensational She-Hulk already dealt damage this turn. The ability has no effect."
                 else if let some tgt := ctx.targets[0]? then
                   let amt := env.eventAmount
                   if amt > 0 then
-                    g := g.beginResolutionChoice chooser (.sheHulkMayDamage amt tgt ctx.sourceId)
+                    if pc < queue.size then stack := stack.push (.seqRest queue pc)
+                    queue := #[]; pc := 0
+                    stack := stack.push (.afterSheHulkDamage chooser g.events.size ctx.sourceId)
+                    stack := stack.push (.onBoolChoice onYes .noop)
+                    g := g.beginResolutionChoice chooser
+                      (.chooseBool s!"may have {g.effectSourceName ctx.sourceId} deal {amt} damage (accept), or decline"
+                        (defaultAns := .decline) (sourceId := ctx.sourceId)
+                        (guard := {
+                          liveTarget? := some tgt
+                          declineLog? := some s!"{(g.player chooser).name} declines to have The Sensational She-Hulk deal damage" }))
                       s!"{(g.player chooser).name} may have {g.effectSourceName ctx.sourceId} deal {amt} damage"
               | .player (.connive .triggerSubject), .noop =>
-                match ctx.sourceId with
-                | some sid =>
-                  match g.villainConniveTarget? chooser sid ctx.targets with
-                  | some vid => g := g.beginMayHaveVillainConnive chooser sid vid
-                  | none => pure ()
-                | none => pure ()
+                if let some sid := ctx.sourceId then
+                  if let some vid := g.villainConniveTarget? chooser sid ctx.targets then
+                    g := g.beginMayHaveVillainConnive chooser sid vid
               | .bind _ (.moveZone (.topOfLibrary .you (.const 1)) .exile .exile { grantPlayPerm? := some _, .. })
                   (.ifCond (.exists (.filter (.stepObjects _) (.hasSubtype (.literal .hero)))) _ .noop),
                 .noop =>
                 g := g.offerExileTopHeroPump chooser ctx.sourceId
-              | .moveZone .triggerSubject .exile .exile m,
-                .noop =>
-                if chooser == ctx.controller &&
-                    m == { grantPlayPerm? := some { duration := .untilEndOfNextTurnOf .you, landsAllowed := true } } then
-                  let card? := ctx.triggerSubjectId.bind fun id =>
-                    (g.followMovedToZone? id (fun | .graveyard q => q == chooser | _ => false)).filter isDiscardableCard
-                  match card? with
-                  | some card =>
-                    g := g.beginResolutionChoice chooser (.moonstoneMayExile card.id)
-                      s!"You may exile {g.name card} from your graveyard"
-                  | none =>
-                    if ctx.triggerSubjectId.isSome then
-                      g := g.logMsg "The discarded card is no longer in your graveyard"
-                    else
-                      g := g.logMsg "No discarded card is in the graveyard"
-                else
-                  if !queue.isEmpty then stack := stack.push (.seqRest queue)
-                  queue := #[]
-                  stack := stack.push (.branchOnChoice onYes onNo)
-                  g := (g.changes #[
-                    .bindStepOutcome interpChoiceVar {},
-                    .pending (.mayResolve chooser)]).logMsg
-                    s!"{(g.player chooser).name} may choose whether to resolve the optional effect"
-              | .bind v1 (.moveZone .triggerSubject .exile .exile m)
-                  (.stack (.mayCastOrPlay (.stepObjects v2) gp)),
-                .noop =>
-                if chooser == ctx.controller && v1 == v2 && m == {} &&
-                    gp == { duration := .untilEndOfNextTurnOf .you, landsAllowed := true } then
-                  let card? := ctx.triggerSubjectId.bind fun id =>
-                    (g.followMovedToZone? id (fun | .graveyard q => q == chooser | _ => false)).filter isDiscardableCard
-                  match card? with
-                  | some card =>
-                    g := g.beginResolutionChoice chooser (.moonstoneMayExile card.id)
-                      s!"You may exile {g.name card} from your graveyard"
-                  | none =>
-                    if ctx.triggerSubjectId.isSome then
-                      g := g.logMsg "The discarded card is no longer in your graveyard"
-                    else
-                      g := g.logMsg "No discarded card is in the graveyard"
-                else
-                  if !queue.isEmpty then stack := stack.push (.seqRest queue)
-                  queue := #[]
-                  stack := stack.push (.branchOnChoice onYes onNo)
-                  g := (g.changes #[
-                    .bindStepOutcome interpChoiceVar {},
-                    .pending (.mayResolve chooser)]).logMsg
-                    s!"{(g.player chooser).name} may choose whether to resolve the optional effect"
-              | .create (.tokens .you cntExpr spec tokMods), .noop =>
-                let n := (EvalExpr.evalValue g env cntExpr).toNat
-                if tokMods == {} then
-                  if n > 0 then
-                    let tokPhrase :=
-                      if spec == .wall04defender && n == 1 then "a 0/4 Wall creature token with defender"
-                      else spec.createdTokensPhrase n false
-                    g := g.beginResolutionChoice chooser (.mayCreateTokens spec n env.toStored)
-                      s!"{(g.player chooser).name} may create {tokPhrase}"
-                else
-                  if !queue.isEmpty then stack := stack.push (.seqRest queue)
-                  queue := #[]
-                  stack := stack.push (.branchOnChoice onYes onNo)
-                  g := (g.changes #[
-                    .bindStepOutcome interpChoiceVar {},
-                    .pending (.mayResolve chooser)]).logMsg
-                    s!"{(g.player chooser).name} may choose whether to resolve the optional effect"
-              | .installEffect (.applyContinuous .untilEndOfTurn aff (.setBasePT (some pExpr) (some tExpr))), .noop =>
-                if let some o := (resolveLiveObjects g env aff)[0]? then
-                  if o.isOnBattlefield then
-                    let pVal := EvalExpr.evalValue g env pExpr
-                    let tVal := EvalExpr.evalValue g env tExpr
-                    g := g.beginResolutionChoice chooser (.mayBecomeBasePT o.id pVal tVal)
-                      s!"{(g.player chooser).name} may have {g.name o}'s base power and toughness become {pVal}/{tVal} until end of turn"
               | .permanent (.attach _ hostExpr true), .noop =>
                 if let some host := (resolveLiveObjects g env hostExpr)[0]? then
                   if host.isOnBattlefield then
-                    g := (g.change (.pending (.mayAttachEquipment chooser host.id ctx.sourceId))).logMsg
+                    let eligible := ((g.permanentsOf chooser).filter fun o =>
+                      g.isEquipment o && o.attachedTo != some host.id).map (·.id)
+                    g := g.beginResolutionChoice chooser
+                      (.chooseObjects {
+                        candidates := eligible
+                        prompt := s!"may attach an Equipment to {g.name host}, or decline"
+                        policy := .range 0 1 true
+                        defaultPick := .agentCanAttachTo host.id
+                        action := .attachEquipment host.id ctx.sourceId false
+                        requiredLiveObject? := some host.id
+                        liveZone? := some .battlefield
+                      })
                       s!"{(g.player chooser).name} may attach an Equipment to {g.name host}"
-              | .permanent (.modifyCounters (.moveAll .this none) (.target 0) _), .noop =>
-                match ctx.sourceId.bind g.findObject?, (resolveLiveObjects g env (.target 0))[0]? with
-                | some src, some tgt =>
-                  if src.isOnBattlefield && src.status.hasCounters && tgt.isOnBattlefield then
-                    g := g.beginResolutionChoice chooser (.mayMoveAllCounters src.id tgt.id)
-                      s!"{(g.player chooser).name} may move all counters from {g.name src} onto {g.name tgt}"
-                | _, _ => pure ()
               | .player (.searchLibrary sp), .noop =>
                 if sp.filter == (.all #[.hasSupertype .basic, .hasType .land]) && sp.mods.tapped &&
                     (match sp.dest with | .battlefield _ => true | _ => false) then
@@ -5546,59 +6407,110 @@ partial def resumeInterpreter (g : Game) (st : InterpState) : Game :=
                   if hi > 0 || sp.count == .anyNumber then
                     g := execSearchLibrary g env ctx sp (optional := true) (searcherOverride? := some chooser)
               | .player (.inspectLibrary { source := .outsideTheGame _ _, .. }), .noop =>
-                let g1 := g.materializeSideboard chooser
-                let names := (g1.outsideCards chooser).foldl (fun acc o =>
-                  let nm := g1.name o
-                  if acc.contains nm then acc else acc.push nm) (#[] : Array String)
-                if names.size < 2 then
-                  g := g1.logMsg s!"{(g1.player chooser).name} has no two cards with different names outside the game"
-                else
-                  g := g1.beginResolutionChoice chooser .extrapolateReveal
-                    s!"{(g1.player chooser).name} may reveal two cards with different names from outside the game"
-              | .moveZone (.inZones zs (.all ps)) (.battlefield .controller) .put _,
-                .player (.drawCards .you (.const 1)) =>
-                let isHeroHand :=
-                  (zs == .yourHand || zs == .handOf .you) &&
-                  ps.contains (.hasSubtype (.literal .hero)) &&
-                  ps.contains (.hasType .creature)
-                let mvExpr? := ps.findSome? fun
-                  | .stat .manaValue .le e => some e
-                  | _ => none
-                match isHeroHand, mvExpr? with
-                | true, some mvExpr =>
-                  let maxMv := (EvalExpr.evalValue g env mvExpr).toNat
-                  let eligible := (g.player ctx.controller).hand.filter fun id =>
-                    (g.findObject? id).any fun o =>
-                      isDiscardableCard o && g.hasSubtype o .hero && g.isCreature o && g.objectManaValue o ≤ maxMv
-                  g :=
-                    if eligible.isEmpty then g.draw ctx.controller 1
-                    else
-                      g.beginResolutionChoice ctx.controller (.mayPutHeroFromHandOrDraw eligible)
-                        s!"{(g.player ctx.controller).name} may put a Hero creature card from their hand onto the battlefield"
-                | _, _ =>
-                  if !queue.isEmpty then stack := stack.push (.seqRest queue)
-                  queue := #[]
-                  stack := stack.push (.branchOnChoice onYes onNo)
-                  g := (g.changes #[
-                    .bindStepOutcome interpChoiceVar {},
-                    .pending (.mayResolve chooser)]).logMsg
-                    s!"{(g.player chooser).name} may choose whether to resolve the optional effect"
+                if pc < queue.size then stack := stack.push (.seqRest queue pc)
+                queue := #[onYes]; pc := 0
               | _, _ =>
-                if !queue.isEmpty then stack := stack.push (.seqRest queue)
-                queue := #[]
-                stack := stack.push (.branchOnChoice onYes onNo)
-                g := (g.changes #[
-                  .bindStepOutcome interpChoiceVar {},
-                  .pending (.mayResolve chooser)]).logMsg
-                  s!"{(g.player chooser).name} may choose whether to resolve the optional effect"
-          let (g', paused) := pauseIfNeeded g { ctx, queue, stack } pendingBefore randomBefore
-          if paused then return g'
-          g := g'
+                let skipMsg? : Option String :=
+                  match onYes, onNo with
+                  | .seq #[.player (.drawCards .you amtExpr), .player (.drawCards .opponents (.const 1))], .noop =>
+                    if (EvalExpr.evalValue g env amtExpr).toNat == 0 then
+                      some s!"{(g.player chooser).name} controls no artifacts"
+                    else none
+                  | .seq #[.player (.drawCards .you (.manaSpent .triggerSubject)), _], .noop =>
+                    if (EvalExpr.evalValue g env (.manaSpent .triggerSubject)).toNat == 0 then
+                      some "No mana was spent to cast that spell"
+                    else none
+                  | .moveZone .triggerSubject .exile .exile m, .noop =>
+                    if chooser == ctx.controller &&
+                        m == { grantPlayPerm? := some { duration := .untilEndOfNextTurnOf .you, landsAllowed := true } } then
+                      let card? := ctx.triggerSubjectId.bind fun id =>
+                        (g.followMovedToZone? id (fun | .graveyard q => q == chooser | _ => false)).filter isDiscardableCard
+                      if card?.isNone then
+                        some (if ctx.triggerSubjectId.isSome then "The discarded card is no longer in your graveyard"
+                              else "No discarded card is in the graveyard")
+                      else none
+                    else none
+                  | .bind v1 (.moveZone .triggerSubject .exile .exile m) (.stack (.mayCastOrPlay (.stepObjects v2) gp)), .noop =>
+                    if chooser == ctx.controller && v1 == v2 && m == {} &&
+                        gp == { duration := .untilEndOfNextTurnOf .you, landsAllowed := true } then
+                      let card? := ctx.triggerSubjectId.bind fun id =>
+                        (g.followMovedToZone? id (fun | .graveyard q => q == chooser | _ => false)).filter isDiscardableCard
+                      if card?.isNone then
+                        some (if ctx.triggerSubjectId.isSome then "The discarded card is no longer in your graveyard"
+                              else "No discarded card is in the graveyard")
+                      else none
+                    else none
+                  | _, _ => none
+                let skipSilent : Bool :=
+                  match onYes, onNo with
+                  | .create (.tokens .you cntExpr _ _), .noop =>
+                    (EvalExpr.evalValue g env cntExpr).toNat == 0
+                  | .installEffect (.applyContinuous .untilEndOfTurn aff (.setBasePT (some _) (some _))), .noop =>
+                    !((resolveLiveObjects g env aff)[0]?.any (·.isOnBattlefield))
+                  | .permanent (.modifyCounters (.moveAll .this none) (.target 0) _), .noop =>
+                    match ctx.sourceId.bind g.findObject?, (resolveLiveObjects g env (.target 0))[0]? with
+                    | some src, some tgt => !(src.isOnBattlefield && src.status.hasCounters && tgt.isOnBattlefield)
+                    | _, _ => true
+                  | _, _ => false
+                if let some msg := skipMsg? then
+                  g := g.logMsg msg
+                else if skipSilent then
+                  pure ()
+                else
+                  let defAns : BoolDefault :=
+                    match onYes, onNo with
+                    | .seq #[.player (.drawCards .you (.manaSpent .triggerSubject)), _], .noop
+                    | .create (.tokens .you _ _ _), .noop
+                    | .installEffect (.applyContinuous .untilEndOfTurn _ (.setBasePT (some _) (some _))), .noop
+                    | .permanent (.modifyCounters (.moveAll .this none) (.target 0) _), .noop => .accept
+                    | .bind _ (.moveZone (.inZones (.handOf .you) .anyObject) .graveyard .discard _) _, .noop
+                    | .seq #[.moveZone (.inZones (.handOf .you) .anyObject) .graveyard .discard _, _], .noop
+                    | .seq #[.player (.drawCards .you _), .player (.drawCards .opponents _)], .noop
+                    | .moveZone .triggerSubject .exile .exile _, .noop
+                    | .bind _ (.moveZone .triggerSubject .exile .exile _) (.stack (.mayCastOrPlay ..)), .noop => .decline
+                    | .permanent (.modifyCounters (.put ..) .this _), noBr =>
+                      if noBr != .noop then .decline else .acceptForAgentUnlessBad
+                    | _, _ => .acceptForAgentUnlessBad
+                  let guard : BoolChoiceGuard :=
+                    match onYes, onNo with
+                    | .bind _ (.moveZone (.inZones (.handOf .you) .anyObject) .graveyard .discard _) _, .noop
+                    | .seq #[.moveZone (.inZones (.handOf .you) .anyObject) .graveyard .discard _, _], .noop =>
+                      { declineLog? := some s!"{(g.player chooser).name} does not discard their hand" }
+                    | .installEffect (.applyContinuous .untilEndOfTurn aff (.setBasePT (some _) (some _))), .noop =>
+                      match (resolveLiveObjects g env aff)[0]? with
+                      | some o => { liveOnBattlefield := #[o.id] }
+                      | none => {}
+                    | .permanent (.modifyCounters (.moveAll .this none) (.target 0) _), .noop =>
+                      match ctx.sourceId, (resolveLiveObjects g env (.target 0))[0]? with
+                      | some sid, some tgt => { liveOnBattlefield := #[sid, tgt.id] }
+                      | _, _ => {}
+                    | _, _ => {}
+                  let effYes : Instruction :=
+                    match onYes, onNo with
+                    | .seq #[.player (.drawCards .you amtExpr), .player (.drawCards .opponents oppAmt)], .noop =>
+                      .bind ⟨950⟩ (.player (.drawCards .you amtExpr))
+                        (.ifCond (.stepSucceeded ⟨950⟩) (.player (.drawCards .opponents oppAmt)) .noop)
+                    | .permanent (.modifyCounters (.put ..) .this _), noBr =>
+                      if noBr != .noop then .ifCond (.exists .this) onYes noBr else onYes
+                    | _, _ => onYes
+                  let optLog : String :=
+                    match onYes, onNo with
+                    | .moveZone .triggerSubject .exile .exile _, .noop =>
+                      let cName :=
+                        (ctx.triggerSubjectId.bind g.findObject?).map g.name |>.getD "that card"
+                      s!"You may exile {cName}"
+                    | .create (.tokens .you (.const 1) .wall04defender _), .noop =>
+                      s!"{(g.player chooser).name} may create a 0/4 Wall creature token with defender"
+                    | _, _ =>
+                      s!"{(g.player chooser).name} may choose whether to resolve the optional effect"
+                  let (g1, q1, pc1, st1) := openBoolPrompt
+                    "may choose whether to resolve the optional effect (accept), or decline"
+                    optLog
+                    none 1 defAns guard effYes onNo false
+                  g := g1; queue := q1; pc := pc1; stack := st1
         | .unlessPays payerExpr cost ifUnpaid =>
           let env := interpEnv g ctx
           let gen := cost.mana.genericCount
-          let pendingBefore := g.pending
-          let randomBefore := g.afterRandom
           if ifUnpaid == Instruction.counter .triggerSubject then
             -- CR 702.21a: Ward trigger opens `Pending.payWard` against the targeting stack object.
             let abObj? := g.resolvingAbilityObject?
@@ -5633,46 +6545,49 @@ partial def resumeInterpreter (g : Game) (st : InterpState) : Game :=
             | some spell =>
               if spell.zone == .stack then
                 let payer := (g.stackEntry? spell.id).map (·.controller) |>.getD spell.owner
-                g := (g.change (.pending (.payOrLetCounter payer gen (some spell.id)))).logMsg
+                if pc < queue.size then stack := stack.push (.seqRest queue pc)
+                queue := #[]; pc := 0
+                stack := stack.push (.unlessPays payer ifUnpaid)
+                g := g.beginResolutionChoice payer
+                  (.chooseBool s!"may pay \{{gen}} or {g.name spell} is countered"
+                    (cost? := some cost) (defaultAns := .payManaForAgent)
+                    (kind := .interp false true (some spell.id)))
                   s!"{(g.player payer).name} may pay \{{gen}} or {g.name spell} is countered"
             | none => pure ()
           else if payerExpr == .activePlayer then
             if !g.isOnActiveTeam ctx.controller && g.stillInGame g.activePlayer then
               let ap := g.activePlayer
-              if !queue.isEmpty then stack := stack.push (.seqRest queue)
-              queue := #[]
+              if pc < queue.size then stack := stack.push (.seqRest queue pc)
+              queue := #[]; pc := 0
               stack := stack.push (.unlessPays ap ifUnpaid)
               ctx := { ctx with targets := #[.player ap], targetSlots := #[#[.player ap]] }
-              g := (g.changes #[
-                .bindStepOutcome interpChoiceVar {},
-                .pending (.payOrLetCounter ap gen none)]).logMsg
+              g := g.beginResolutionChoice ap
+                (.chooseBool s!"may pay \{{gen}} or your creatures can't attack Jaces {(g.player ctx.controller).name} controls this turn"
+                  (cost? := some cost) (defaultAns := .payManaForAgent)
+                  (kind := .interp false true none))
                 s!"{(g.player ap).name} may pay \{{gen}} or their creatures can't attack Jaces {(g.player ctx.controller).name} controls this turn"
           else
             match (EvalExpr.evalPlayer g env payerExpr)[0]? with
             | some payer =>
               if g.stillInGame payer then
-                if !queue.isEmpty then stack := stack.push (.seqRest queue)
-                queue := #[]
+                if pc < queue.size then stack := stack.push (.seqRest queue pc)
+                queue := #[]; pc := 0
                 stack := stack.push (.unlessPays payer ifUnpaid)
-                g := (g.changes #[
-                  .bindStepOutcome interpChoiceVar {},
-                  .pending (.payOrLetCounter payer gen none)]).logMsg
+                g := g.beginResolutionChoice payer
+                  (.chooseBool s!"may pay \{{gen}}"
+                    (cost? := some cost) (defaultAns := .payManaForAgent)
+                    (kind := .interp false true none))
                   s!"{(g.player payer).name} may pay \{{gen}}"
             | none => pure ()
-          let (g', paused) := pauseIfNeeded g { ctx, queue, stack } pendingBefore randomBefore
-          if paused then return g'
-          g := g'
         | .chooseModes spec =>
-          let pendingBefore := g.pending
-          let randomBefore := g.afterRandom
           if spec.chooseAtResolution && spec.modes.size > 1 then
-            if !queue.isEmpty then stack := stack.push (.seqRest queue)
-            queue := #[]
+            if pc < queue.size then stack := stack.push (.seqRest queue pc)
+            queue := #[]; pc := 0
             stack := stack.push (.chooseBranch (spec.modes.map (·.body)) false)
             let phrases := String.intercalate " or " (spec.modes.toList.map (·.toNotation))
-            g := (g.changes #[
-              .bindStepOutcome interpChoiceVar {},
-              .pending (.chooseTriggerOr ctx.controller)]).logMsg
+            let avail := (List.range spec.modes.size).toArray
+            g := g.beginResolutionChoice ctx.controller
+              (.chooseOption (.mode (.interp false "top" none false 0) avail s!"choose one: {phrases}"))
               s!"{(g.player ctx.controller).name} chooses one: {phrases}"
           else if let some chosenModes := g.resolvingModes then
             if chosenModes.isEmpty then
@@ -5691,8 +6606,8 @@ partial def resumeInterpreter (g : Game) (st : InterpState) : Game :=
                   ctx := { ctx with targetSlots := modeSlots, targetSpec := { slots := combinedSlots } }
               if chosenModes.size == 1 then
                 if let some m := spec.modes[chosenModes[0]!]? then
-                  if !queue.isEmpty then stack := stack.push (.seqRest queue)
-                  queue := #[m.body]
+                  if pc < queue.size then stack := stack.push (.seqRest queue pc)
+                  queue := #[m.body]; pc := 0
               else
                 let modeInstrs : Array Instruction := Id.run do
                   let mut acc : Array Instruction := #[]
@@ -5703,30 +6618,29 @@ partial def resumeInterpreter (g : Game) (st : InterpState) : Game :=
                       slotOff := slotOff + m.targets.slots.size
                   return acc
                 if !modeInstrs.isEmpty then
-                  if !queue.isEmpty then stack := stack.push (.seqRest queue)
-                  queue := modeInstrs
+                  if pc < queue.size then stack := stack.push (.seqRest queue pc)
+                  queue := modeInstrs; pc := 0
           else if spec.unusedThisTurn && spec.modes.size == 3 then
             let isVision := Instruction.chooseModes spec == castingVisionModesBody
-            if isVision then
-              match ctx.sourceId with
-              | none => g := g.logMsg "The ability is removed from the stack with no effect"
-              | some sid =>
+            match ctx.sourceId with
+            | none => g := g.logMsg "The ability is removed from the stack with no effect"
+            | some sid =>
+              if !isVision && (g.findObject? sid).isNone then
+                g := g.logMsg "The ability is removed from the stack with no effect"
+              else
                 let available := unusedModes (g.modesChosenThisTurn sid) #[0, 1, 2]
                 if available.isEmpty then
-                  g := g.logMsg "The Vision's ability is removed from the stack with no effect"
+                  g := g.logMsg (if isVision then "The Vision's ability is removed from the stack with no effect"
+                    else "all three modes have been chosen this turn. The ability is removed from the stack with no effect")
                 else
-                  g := g.beginResolutionChoice ctx.controller (.visionMode sid available)
-                    "Choose one that hasn't been chosen this turn"
-            else
-              match ctx.sourceId.bind g.findObject? with
-              | none => g := g.logMsg "The ability is removed from the stack with no effect"
-              | some src =>
-                let available := unusedModes (g.modesChosenThisTurn src.id) #[0, 1, 2]
-                if available.isEmpty then
-                  g := g.logMsg "all three modes have been chosen this turn. The ability is removed from the stack with no effect"
-                else
-                  g := g.beginResolutionChoice ctx.controller (.allianceMode src.id available)
-                    s!"{(g.player ctx.controller).name} chooses an Alliance mode that hasn't been chosen this turn"
+                  if pc < queue.size then stack := stack.push (.seqRest queue pc)
+                  queue := #[]; pc := 0
+                  stack := stack.push (.chooseBranch (spec.modes.map (·.body)) false none (some (sid, false)))
+                  g := g.beginResolutionChoice ctx.controller
+                    (.chooseOption (.mode (.interp false "top" none false (available[0]?.getD 0)) available
+                      "choose one that hasn't been chosen this turn"))
+                    (if isVision then "Choose one that hasn't been chosen this turn"
+                     else s!"{(g.player ctx.controller).name} chooses an Alliance mode that hasn't been chosen this turn")
           else if spec.unusedEver && spec.modes.size == 3 then
             match ctx.sourceId.bind g.findObject? with
             | none => g := g.logMsg "The ability is removed from the stack with no effect"
@@ -5735,7 +6649,12 @@ partial def resumeInterpreter (g : Game) (st : InterpState) : Game :=
               if available.isEmpty then
                 g := g.logMsg "all three modes have been chosen. The ability is removed from the stack with no effect"
               else
-                g := g.beginResolutionChoice ctx.controller (.gollumMode src.id available)
+                if pc < queue.size then stack := stack.push (.seqRest queue pc)
+                queue := #[]; pc := 0
+                stack := stack.push (.chooseBranch (spec.modes.map (·.body)) false none (some (src.id, true)))
+                g := g.beginResolutionChoice ctx.controller
+                  (.chooseOption (.mode (.interp false "top" none false (available[0]?.getD 0)) available
+                    "choose a mode that hasn't been chosen"))
                   s!"{(g.player ctx.controller).name} chooses a mode that hasn't been chosen"
           else if Instruction.chooseModes spec == stepHydeChooseBody then
             g := g.offerHydeChoice ctx.controller ctx.sourceId
@@ -5775,12 +6694,9 @@ partial def resumeInterpreter (g : Game) (st : InterpState) : Game :=
                   g := g.logMsg "The token was already destroyed and can't be sacrificed"
               | _ => pure ()
           else if let some m0 := spec.modes[0]? then
-            if !queue.isEmpty then
-              stack := stack.push (.seqRest queue)
-            queue := #[m0.body]
-          let (g', paused) := pauseIfNeeded g { ctx, queue, stack } pendingBefore randomBefore
-          if paused then return g'
-          g := g'
+            if pc < queue.size then
+              stack := stack.push (.seqRest queue pc)
+            queue := #[m0.body]; pc := 0
         | .queueReflexiveTrigger whenDone =>
           let eff := freezeReflexiveTargetEffect g (interpEnv g ctx) whenDone.effect
           let boundObj? :=
@@ -5789,182 +6705,123 @@ partial def resumeInterpreter (g : Game) (st : InterpState) : Game :=
           g := g.putReflexiveTrigger ctx.controller ctx.sourceId eff
             (causeIds := ctx.triggerSubjectIds) (causeId := causeId?)
             (lastKnownPower := ctx.lastKnownPower) (lastKnownToughness := ctx.lastKnownToughness)
+            (pattern := whenDone.pattern) (word := whenDone.word)
         | .moveZone objs dest verb mods =>
-          let pendingBefore := g.pending
-          let randomBefore := g.afterRandom
           let (g1, conts) := execMoveZone g ctx objs dest verb mods
           g := g1
           if !conts.isEmpty then
-            if !queue.isEmpty then stack := stack.push (.seqRest queue)
-            queue := #[]
+            if pc < queue.size then stack := stack.push (.seqRest queue pc)
+            queue := #[]; pc := 0
             stack := stack ++ conts
-          let (g', paused) := pauseIfNeeded g { ctx, queue, stack } pendingBefore randomBefore
-          if paused then return g'
-          g := g'
         | .create op =>
-          let pendingBefore := g.pending
-          let randomBefore := g.afterRandom
           let (g1, conts) := execCreate g ctx op
           g := g1
           if !conts.isEmpty then
-            if !queue.isEmpty then stack := stack.push (.seqRest queue)
-            queue := #[]
+            if pc < queue.size then stack := stack.push (.seqRest queue pc)
+            queue := #[]; pc := 0
             stack := stack ++ conts
-          let (g', paused) := pauseIfNeeded g { ctx, queue, stack } pendingBefore randomBefore
-          if paused then return g'
-          g := g'
         | .permanent op =>
-          let pendingBefore := g.pending
-          let randomBefore := g.afterRandom
-          match op with
-          | .modifyCounters (.put kind countExpr) objs none =>
-            let env := interpEnv g ctx
-            let live := (resolveLiveObjects g env objs).filter (·.isOnBattlefield)
-            if live.size > 1 then
-              let n := (EvalExpr.evalValue g env countExpr).toNat
-              if n > 0 then
-                let cause := interpCause g ctx
-                g := g.withBatch (some cause) fun g =>
-                  execCounterOpStep g ctx (live.map (·.id)) (.put kind (.const (Int.ofNat n))) cause
-            else
-              g := execPermanent g ctx op
-          | _ =>
-            g := execPermanent g ctx op
-          let (g', paused) := pauseIfNeeded g { ctx, queue, stack } pendingBefore randomBefore
-          if paused then return g'
-          g := g'
+          let (g1, conts) :=
+            match op with
+            | .modifyCounters (.put kind countExpr) objs none =>
+              let env := interpEnv g ctx
+              let live : Array GameObject := (resolveLiveObjects g env objs).filter (·.isOnBattlefield)
+              if live.size > 1 then
+                let n := (EvalExpr.evalValue g env countExpr).toNat
+                if n > 0 then
+                  let cause := interpCause g ctx
+                  (g.withBatch (some cause) fun g =>
+                    execCounterOpStep g ctx (live.map GameObject.id) (.put kind (.const (Int.ofNat n))) cause, #[])
+                else (g, #[])
+              else
+                execPermanent g ctx op
+            | _ =>
+              execPermanent g ctx op
+          g := g1
+          if !conts.isEmpty then
+            if pc < queue.size then stack := stack.push (.seqRest queue pc)
+            queue := #[]; pc := 0
+            stack := stack ++ conts
         | .damage op =>
           if g.sbaPaused then
-            if !queue.isEmpty then stack := stack.push (.seqRest queue)
+            if pc < queue.size then stack := stack.push (.seqRest queue pc)
             return g.chainTask (.interp { ctx, queue := #[.damage op], stack })
-          let pendingBefore := g.pending
-          let randomBefore := g.afterRandom
           let (g1, ov?) := execDamage g ctx op
           g := g1
           if let some ov := ov? then
-            if let some (.bindClose v sIdx eid body _) := stack.back? then
-              stack := stack.pop.push (.bindClose v sIdx eid body (some ov))
-            else if ov.excessDamage > 0 then
-              g := g.change (.bindStepOutcome interpExcessDamageVar { excessDamage := ov.excessDamage })
-          let (g', paused) := pauseIfNeeded g { ctx, queue, stack } pendingBefore randomBefore
-          if paused then return g'
-          g := g'
+            let (g2, st') := deliverStepOutcomeOverride g stack ov
+            g := g2; stack := st'
         | .life op =>
-          let pendingBefore := g.pending
-          let randomBefore := g.afterRandom
           g := execLife g ctx op
-          let (g', paused) := pauseIfNeeded g { ctx, queue, stack } pendingBefore randomBefore
-          if paused then return g'
-          g := g'
         | .player op =>
-          let pendingBefore := g.pending
-          let randomBefore := g.afterRandom
-          let next? : Option Instruction := queue[0]?
-          match op, next? with
-          | .scry whoExpr scryAmt, some (.player (.drawCards whoExpr' drawAmt)) =>
-            let env := interpEnv g ctx
-            let p? := (EvalExpr.evalPlayer g env whoExpr)[0]?
-            let drawN := (EvalExpr.evalValue g env drawAmt).toNat
-            if whoExpr == whoExpr' && p?.isSome && drawN > 0 then
-              queue := queue.extract 1 queue.size
-              let scryN := (EvalExpr.evalValue g env scryAmt).toNat
-              g := g.scryThenDraw p?.get! scryN drawN
-            else
-              let (g1, ov?, conts) := execPlayer g ctx op
-              g := g1
-              if let some ov := ov? then
-                if let some (.bindClose v sIdx eid body _) := stack.back? then
-                  stack := stack.pop.push (.bindClose v sIdx eid body (some ov))
-              if !conts.isEmpty then
-                let pushAboveBind := conts.any fun
-                  | .afterRevealUntilExileLoop .. => true
-                  | _ => false
-                match stack.back? with
-                | some (bc@(.bindClose ..)) =>
-                  if pushAboveBind then
-                    if !queue.isEmpty then stack := stack.push (.seqRest queue)
-                    queue := #[]
-                    stack := stack ++ conts
-                  else stack := (stack.pop ++ conts).push bc
-                | _ =>
-                  if !queue.isEmpty then stack := stack.push (.seqRest queue)
-                  queue := #[]
-                  stack := stack ++ conts
-          | _, _ =>
+          let fusedScryDraw? : Option (PlayerId × Nat × Nat) :=
+            match op, queue[pc]? with
+            | .scry whoExpr scryAmt, some (.player (.drawCards whoExpr' drawAmt)) =>
+              let env := interpEnv g ctx
+              match (EvalExpr.evalPlayer g env whoExpr)[0]? with
+              | some p =>
+                let drawN := (EvalExpr.evalValue g env drawAmt).toNat
+                if whoExpr == whoExpr' && drawN > 0 then
+                  some (p, (EvalExpr.evalValue g env scryAmt).toNat, drawN)
+                else none
+              | none => none
+            | _, _ => none
+          match fusedScryDraw? with
+          | some (p, scryN, drawN) =>
+            pc := pc + 1
+            g := g.scryThenDraw p scryN drawN
+          | none =>
             let (g1, ov?, conts) := execPlayer g ctx op
             g := g1
             if let some ov := ov? then
-              if let some (.bindClose v sIdx eid body _) := stack.back? then
-                stack := stack.pop.push (.bindClose v sIdx eid body (some ov))
+              let (g2, st') := deliverStepOutcomeOverride g stack ov
+              g := g2; stack := st'
             if !conts.isEmpty then
               let pushAboveBind := conts.any fun
-                | .afterRevealUntilExileLoop .. => true
+                | .afterRevealUntilExileLoop .. | .afterRandomObject .. | .afterDiscoverLoop ..
+                | .afterDiscoverCast .. | .onObjectsChoice .. => true
                 | _ => false
               match stack.back? with
               | some (bc@(.bindClose ..)) =>
                 if pushAboveBind then
-                  if !queue.isEmpty then stack := stack.push (.seqRest queue)
-                  queue := #[]
+                  if pc < queue.size then stack := stack.push (.seqRest queue pc)
+                  queue := #[]; pc := 0
                   stack := stack ++ conts
                 else stack := (stack.pop ++ conts).push bc
               | _ =>
-                if !queue.isEmpty then stack := stack.push (.seqRest queue)
-                queue := #[]
+                if pc < queue.size then stack := stack.push (.seqRest queue pc)
+                queue := #[]; pc := 0
                 stack := stack ++ conts
-          let (g', paused) := pauseIfNeeded g { ctx, queue, stack } pendingBefore randomBefore
-          if paused then return g'
-          g := g'
         | .turn op =>
-          let pendingBefore := g.pending
-          let randomBefore := g.afterRandom
           g := execTurn g ctx op
-          let (g', paused) := pauseIfNeeded g { ctx, queue, stack } pendingBefore randomBefore
-          if paused then return g'
-          g := g'
         | .stack op =>
-          let pendingBefore := g.pending
-          let randomBefore := g.afterRandom
           g := execStack g ctx op
-          let (g', paused) := pauseIfNeeded g { ctx, queue, stack } pendingBefore randomBefore
-          if paused then return g'
-          g := g'
         | .installEffect op =>
-          let pendingBefore := g.pending
-          let randomBefore := g.afterRandom
           g := execInstallEffect g ctx op
-          let (g', paused) := pauseIfNeeded g { ctx, queue, stack } pendingBefore randomBefore
-          if paused then return g'
-          g := g'
   return g
 
 /-- Run a single `Instruction` under `ctx` inside a fresh continuation frame (or
 reusing the active frame when already inside one). -/
 def runInstruction (g : Game) (ctx : InterpCtx) (instr : Instruction) : Game :=
-  match instr with
-  | .create (.emblem .you _) =>
-    if !g.stillInGame ctx.controller then g
-    else
-      g.withContinuationFrame fun g =>
-        let (g, ctx) :=
-          if ctx.oneShotEffectId.raw == 0 then
+  let run (g : Game) : Game :=
+    g.withContinuationFrame fun g =>
+      let (g, ctx) :=
+        if ctx.oneShotEffectId.raw == 0 then
+          match g.currentBatch.bind Prod.snd with
+          | some (.oneShotEffect (some eid) _ _) =>
+            (g, { ctx with oneShotEffectId := eid })
+          | _ =>
             match g.currentResolvingContext? with
             | some _ =>
               let id : EffectId := ⟨max 1 g.nextEffectId⟩
               (g.change (.nextEffectId (id.raw + 1)), { ctx with oneShotEffectId := id })
             | none => (g, ctx)
-          else (g, ctx)
-        g.resumeInterpreter { ctx, queue := #[instr], stack := #[] }
-  | _ =>
-    g.withContinuationFrame fun g =>
-      let (g, ctx) :=
-        if ctx.oneShotEffectId.raw == 0 then
-          match g.currentResolvingContext? with
-          | some _ =>
-            let id : EffectId := ⟨max 1 g.nextEffectId⟩
-            (g.change (.nextEffectId (id.raw + 1)), { ctx with oneShotEffectId := id })
-          | none => (g, ctx)
         else (g, ctx)
       g.resumeInterpreter { ctx, queue := #[instr], stack := #[] }
+  match instr with
+  | .create (.emblem .you _) =>
+    if !g.stillInGame ctx.controller then g else run g
+  | _ => run g
 
 /-- Execute one popped `TaskFrame.interp st` frame on the trampoline, dropping a
 temporary `stepEnv`-only `ContinuationFrame` once no further `.interp` frames

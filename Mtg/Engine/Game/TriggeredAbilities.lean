@@ -21,7 +21,19 @@ def offerPalantirChoice (g : Game) (controller opp : PlayerId) (sid : ObjectId) 
     let n := ((g.damageSourceById? sid).map (·.status.influence)).getD 0
     g.mill controller n
   else
-    g.beginResolutionChoice opp (.palantirMayDraw controller sid)
+    let onYes : Instruction := .player (.drawCards .you (.const 1))
+    let onNo : Instruction :=
+      .bind ⟨0⟩
+        (.moveZone (.topOfLibrary .you (.counterCount (some .influence) .this)) .graveyard .mill {})
+        (.life (.lose (.target 0) (.aggregate .sum (.stat .manaValue) (.stepObjects ⟨0⟩))))
+    let g := g.chainTask (.interp {
+      ctx := { controller, sourceId := some sid, targets := #[.player opp], targetSlots := #[#[.player opp]] }
+      queue := #[]
+      stack := #[.onBoolChoice onYes onNo] })
+    g.beginResolutionChoice opp
+      (.chooseBool "may have that player draw a card (accept), or decline"
+        (defaultAns := .decline) (sourceId := some sid)
+        (guard := { subjectPlayer? := some controller }))
       s!"{(g.player opp).name} may have {(g.player controller).name} draw a card"
 
 /-- Apply one Alliance mode of `sourceId` if it has not been chosen this turn.
@@ -127,7 +139,13 @@ def createAndMarkTokensAttacking (g : Game) (controller : PlayerId)
       if n == 0 then g
       else
         g.beginResolutionChoice controller
-          (.chooseTokenCopyObject ids mods n tapped true none extraCounters cause sourceId attackTargetOptions)
+          (.chooseObjects {
+            candidates := ids
+            prompt := s!"choose an object to copy ({n} token(s))"
+            policy := .range 1 1 false
+            defaultPick := .first 1
+            action := .createTokenCopy mods n tapped true none extraCounters cause sourceId attackTargetOptions
+            autoResolveOnSingle := true })
           s!"{(g.player controller).name} chooses an object to copy"
     | none =>
       match g.resolveTokenPrinted? kind 0 effectiveCopyEnv (controller := controller) with

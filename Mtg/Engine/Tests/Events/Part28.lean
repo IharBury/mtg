@@ -294,7 +294,7 @@ section Phase62Item1EventAlignment
       (GameEvent.playerLost gNestedCkpt.turnNumber p2)
   let gPostLeaveRev :=
     (gNestedDiscard.pushTasks #[
-      .sbaFixpoint { savedPending := some (.discardForAdditionalCost p1) },
+      .sbaFixpoint { savedPending := some (.resolutionChoice p1 (.payProposalCost ⟨0⟩ .discardCard)) },
       .work (.logMessage "p62-drop-post-leave")
     ]).runUntilIdleOrPrompt 0
   let nestedOrphAndLeaveOk :=
@@ -332,7 +332,7 @@ section Phase62Item1EventAlignment
     ((g3.record (GameEvent.playerLost g3.turnNumber p1)).pushTasks #[
       .driver (.receivePriority p2),
       .work (.logMessage "p62-after-p2")
-    ]).change (.pending (.mayResolve p1))
+    ]).change (.pending (.resolutionChoice p1 (.chooseBool "may resolve")))
   let gDefExRes := gDefExBase.leavePlayersWhoLost
   let gDefExDone := gDefExRes.runUntilIdleOrPrompt 0
   let retLogOnly : WorkStep := .returnStackSpell ⟨99930⟩ p0 "Bolt" true
@@ -521,7 +521,7 @@ section Phase62Item2EventAlignment
       let gPre := gOuter.pushTask (.work (.logMessage "pre"))
       let (gInner, _) :=
         gPre.withBatchCoreReturn (some testCause) fun gIn =>
-          ((gIn.change (.pending (.mayResolve p0))).chainWork (.logMessage "inner"), ())
+          ((gIn.change (.pending (.resolutionChoice p0 (.chooseBool "may resolve")))).chainWork (.logMessage "inner"), ())
       (gInner, gInner.currentBatch.bind (·.2))).2
   let nestedBatchPauseOk :=
     nestedBatchCauseAfterNoLeak.isNone &&
@@ -668,7 +668,9 @@ section Phase62Item2EventAlignment
           .life (.gain .you (.const 7))] } #[]
   let gPushQDone := mustApply gPushQPaused p0 (.chooseReplacement dRidA)
   let revealQueueOk :=
-    (match gGrimaResumed.pending with | .resolutionChoice q (.mayCastGrima ..) => q == p0 | _ => false) &&
+    (match gGrimaResumed.pending with
+     | .resolutionChoice q (.castDuringResolution { cleanup := .bottomExiledRandom .., .. }) => q == p0
+     | _ => false) &&
     (gPushQPaused.player p0).life == (gPushQ0.player p0).life &&
     (gPushQDone.player p0).life == (gPushQ0.player p0).life + 7 &&
     gPushQDone.objects.any (fun o => o.zone == .exile && o.name == bear.name)
@@ -804,7 +806,7 @@ section Phase62Item3EventAlignment
       if g.pending == .none then break
       match g.pending with
       | .chooseReplacement q cs => g := mustApply g q (.chooseReplacement cs[0]!)
-      | .mayResolve q => g := mustApply g q .accept
+      | .resolutionChoice q (.chooseBool ..) => g := mustApply g q .accept
       | .resolutionChoice q (.chooseEnteringAttackTarget ..) =>
         match Agent.choose g q with
         | some act => g := mustApply g q act
@@ -814,7 +816,7 @@ section Phase62Item3EventAlignment
   let myrToks := (gMyrStep.permanentsOf p0).filter (·.printed.isToken)
   let myrEocExileIds := gMyrStep.delayedTriggers.filterMap fun dt =>
     match dt.kind with | .endOfCombatExile oid => some oid | _ => none
-  -- Tied `.copyOf` in `execCreate`: two 2/2 creatures with greatest power -> prompts `.chooseTokenCopyObject`!
+  -- Tied `.copyOf` in `execCreate`: two 2/2 creatures with greatest power -> prompts `.chooseObjects` (`.createTokenCopy`)!
   let bear2Def : CardDef := creature "P62i3 BearTwo" ManaCost.empty #["Bear"] 2 2
   let gTiedCopy0 := addPermanent (addPermanent g0 bear p0 p0) bear2Def p0 p0
   let gTiedCopyPrompt :=
@@ -823,7 +825,7 @@ section Phase62Item3EventAlignment
           (.copyOf (.extremum .max .power (.inZones .battlefield (.hasType .creature))) #[]) {}) } #[]
   let tiedChoiceId? :=
     match gTiedCopyPrompt.pending with
-    | .resolutionChoice _ (.chooseTokenCopyObject ids ..) => ids[0]?
+    | .resolutionChoice _ (.chooseObjects { candidates := ids, action := .createTokenCopy .., .. }) => ids[0]?
     | _ => none
   let gTiedCopyDone :=
     match tiedChoiceId? with
@@ -1241,7 +1243,7 @@ section Phase62Item4EventAlignment
       (.permission (some p0) (.playFromExile exMId { player := p0, payLifeEqualManaValue := true, ignoreTiming := true }) .untilEndOfTurn)
       (cause := some testCause)
   let gPayLifeMProp :=
-    mustApply (gPayLifeM.change (.pending (.resolutionChoice p0 (.castCopiesFree #[exMId] 10 1)))) p0 (.cast exMId)
+    mustApply (gPayLifeM.change (.pending (.resolutionChoice p0 (.castDuringResolution (.freeCopies #[exMId] 10 1))))) p0 (.cast exMId)
   let gPayLifeResProp := gPayLifeM.castAsPartOfResolution p0 exMId (withoutManaCost := false)
   let stackKwAndPermOk :=
     mustHold "4b_stKick" (gStKickProp.pending == .chooseKicker p0) &&
@@ -1283,9 +1285,9 @@ section Phase62Item4EventAlignment
     !gBmuL6ExPerm.canCastFrontFace p0 (gBmuL6ExPerm.object! bmuL6Id) &&
     bmuL6ExPermCastErr
 
-  -- 4d. `castFreeCopy` / `castAsPartOfResolution` / `.mayCastCards` unpayable `payLifeEqualManaValue`
+  -- 4d. `castDuringResolution` / `castAsPartOfResolution` unpayable `payLifeEqualManaValue`
   --     rejection + `extraGenericCost`/`anyMana`/`budget`, plus tightened Widow / Moonstone /
-  --     `mayCastExiledElseDamage` / `grantPlayPermToMoved` / `execStack .mayCastOrPlay`!
+  --     `mayCastOrPlay` (`castNow := true`) / `grantPlayPermToMoved`!
   let mv5SorcDef : CardDef := {
     name := "P62i4 MvFive", manaCost := ManaCost.ofGeneric 5, types := #[.sorcery]
     spellAbility := some { effect := Effect.gainLife 1 }
@@ -1298,10 +1300,15 @@ section Phase62Item4EventAlignment
       (.permission (some p0) (.playFromExile lowExId { player := p0, payLifeEqualManaValue := true, ignoreTiming := true })
         .untilEndOfTurn) (cause := some testCause)
   let gLowResCast := gLowLifePerm.castAsPartOfResolution p0 lowExId (withoutManaCost := false)
-  let gLowCopyPrompt := gLowLifePerm.change (.pending (.resolutionChoice p0 (.castCopiesFree #[lowExId] 10 1)))
+  let gLowCopyPrompt := gLowLifePerm.change (.pending (.resolutionChoice p0 (.castDuringResolution (.freeCopies #[lowExId] 10 1))))
   let lowCopyErr :=
     match gLowCopyPrompt.apply p0 (.cast lowExId) with | .error _ => true | .ok _ => false
-  let gLowMayCards := gLowLifePerm.change (.pending (.resolutionChoice p0 (.mayCastCards #[lowExId] false false none)))
+  let gLowMayCards :=
+    gLowLifePerm.change (.pending (.resolutionChoice p0 (.castDuringResolution {
+      eligible := #[lowExId]
+      withoutPaying := false
+      exileInstantSorceryInstead := false
+    })))
   let lowMayCardsErr :=
     match gLowMayCards.apply p0 (.cast lowExId) with | .error _ => true | .ok _ => false
   -- Free copy with `anyMana := true, extraGenericCost := 2` and `budget := 3` on `{X}{G}` spell:
@@ -1317,7 +1324,7 @@ section Phase62Item4EventAlignment
         { player := p0, withoutManaCost := true, anyMana := true, extraGenericCost := 2, ignoreTiming := true })
         .untilEndOfTurn) (cause := some testCause)
   let gFreeTaxCast :=
-    mustApply (gFreeTaxPerm.change (.pending (.resolutionChoice p0 (.castCopiesFree #[ftExId] 3 1)))) p0 (.cast ftExId)
+    mustApply (gFreeTaxPerm.change (.pending (.resolutionChoice p0 (.castDuringResolution (.freeCopies #[ftExId] 3 1))))) p0 (.cast ftExId)
   -- `grantPlayPermToMoved` with `maxCasts? == some 0` skips grant; Morph-land gets cast perm!
   let morphLandDef : CardDef := {
     name := "P62i4 MorphLand", manaCost := ManaCost.empty, types := #[.land]
@@ -1331,12 +1338,13 @@ section Phase62Item4EventAlignment
     (insertObject g0 morphLandDef p0 (.hand p0)).applyUnified p0
       { body := .moveZone (.inZones { zones := #[.hand], owner := .ofPlayer .you } .anyObject) .exile .exile
           { grantPlayPerm? := some { duration := .untilEndOfTurn, landsAllowed := false } } } #[]
-  -- `mayCastExiledElseDamage` threads `maxMv?`:
+  -- `mayCastOrPlay` (`castNow := true`) threads `maxMv?`:
   let gElseMaxMv :=
     (insertObject g0 xGreenDef p0 .exile).applyUnified p0
       { body := .bind ⟨3⟩
           (.stack (.mayCastOrPlay (.inZones { zones := #[.exile], owner := .any } .anyObject)
             { duration := .untilEndOfTurn, landsAllowed := false, freeCast := false,
+              castNow := true,
               maxTotalManaValue? := some (.const 3) }))
           (.ifCond (.not (.stepSucceeded ⟨3⟩))
             (.damage (.deal .this (.players (.matching .opponent .any)) (.const 2) {}))
@@ -1350,18 +1358,23 @@ section Phase62Item4EventAlignment
       pr.maxCastManaValue? == some 3) &&
     !(gZeroGrant.activeEffects.any fun (_, s) => match s with | .permission _ (.playFromExile _ _) _ => true | _ => false) &&
     (gMorphLandGrant.activeEffects.any fun (_, s) => match s with | .permission _ (.playFromExile _ _) _ => true | _ => false) &&
-    (match gElseMaxMv.pending with | .mayCastExiledElseDamage _ _ _ _ (some 3) => true | _ => false)
+    (match gElseMaxMv.pending with | .resolutionChoice _ (.castDuringResolution { maxManaValue? := some 3, .. }) => true | _ => false)
 
   -- 4e. `maxCastManaValue?` across `applyKickerToProposed false`, `finishProposedSpellCosts`,
-  --     `discardForDraw` (`findObject?` safety), `.mayCastCards` `impendingOk`, and `Agent.choose` `.chooseX`!
+  --     `discardForDraw` (`findObject?` safety), `castDuringResolution` `impendingOk`, and `Agent.choose` `.chooseX`!
   let gMorphMax3 :=
     (insertObject g0 morphOnlyDef p0 .exile).record
       (GameEvent.manaAdded g0.turnNumber p0 #[{ mana := .colorless }, { mana := .colorless }, { mana := .colorless }])
   let mm3Id := (gMorphMax3.objects.filter (·.zone == .exile)).back!.id
   let gMorphMax3Prompt :=
-    gMorphMax3.change (.pending (.mayCastExiledElseDamage p0 mm3Id 2 none (some 3)))
+    gMorphMax3.change (.pending (.resolutionChoice p0 (.castDuringResolution {
+      eligible := #[mm3Id]
+      withoutPaying := false
+      maxManaValue? := some 3
+      acceptSingle := true
+    })))
   let gMorphMax3Prop :=
-    match gMorphMax3Prompt.castExiledAsAbilityResolves p0 mm3Id with
+    match gMorphMax3Prompt.apply p0 (.cast mm3Id) with
     | .ok g => g
     | .error e => panic! s!"gMorphMax3Prop failed: {e}"
   let declineFrontOverMaxErr :=
@@ -1382,7 +1395,7 @@ section Phase62Item4EventAlignment
   let discSpellSnap := gDiscPay.snapshot (gDiscPay.object! discSpellId)
   let gDiscMissingSpell := gDiscPay.record (GameEvent.ceasedToExist gDiscPay.turnNumber discSpellSnap (cause := testCause))
   let gDiscReversed := mustApply gDiscMissingSpell p0 (.discard discForestId)
-  -- `.mayCastCards` `defaultChoiceAction` rejects Impending whose front-face MV exceeds `maxMv?`:
+  -- `castDuringResolution` `defaultChoiceAction` rejects Impending whose front-face MV exceeds `maxMv?`:
   let impMv5Def : CardDef := {
     creature "P62i4 ImpMv5" (ManaCost.ofGeneric 5) #["Avatar"] 5 5 with
     types := #[.enchantment, .creature]
@@ -1393,7 +1406,14 @@ section Phase62Item4EventAlignment
       (GameEvent.manaAdded g0.turnNumber p0 #[{ mana := .colorless }, { mana := .colorless }])
   let impMax3Id := (gImpMax3.objects.filter (·.zone == .exile)).back!.id
   let impMax3Default :=
-    defaultChoiceAction gImpMax3 p0 (.mayCastCards #[impMax3Id] false false (some 3))
+    defaultChoiceAction gImpMax3 p0 (.castDuringResolution {
+      eligible := #[impMax3Id]
+      withoutPaying := false
+      exileInstantSorceryInstead := false
+      maxManaValue? := some 3
+      defaultTryCast := true
+      agentTryCast := true
+    })
   -- `Agent.choose` `.chooseX` clamps `X` to `maxCastManaValue?`!
   let gAgentX0 :=
     (insertObject g0 xGreenDef p0 .exile).record
@@ -1402,7 +1422,12 @@ section Phase62Item4EventAlignment
           { mana := .colorless }, { mana := .colorless }, { mana := .colorless }])
   let axId := (gAgentX0.objects.filter (·.zone == .exile)).back!.id
   let gAgentXProp :=
-    match (gAgentX0.change (.pending (.mayCastExiledElseDamage p0 axId 2 none (some 3)))).castExiledAsAbilityResolves p0 axId with
+    match (gAgentX0.change (.pending (.resolutionChoice p0 (.castDuringResolution {
+      eligible := #[axId]
+      withoutPaying := false
+      maxManaValue? := some 3
+      acceptSingle := true
+    })))).apply p0 (.cast axId) with
     | .ok g => g
     | .error e => panic! s!"gAgentXProp failed: {e}"
   let agentXPick? := Agent.choose gAgentXProp p0
@@ -1414,14 +1439,20 @@ section Phase62Item4EventAlignment
      | some (.chooseX x) => x ≤ 2 && (gAgentXProp.apply p0 (.chooseX x)).isOk
      | _ => false)
 
-  -- 4f. `.moonstoneMayExile`, `discardToMaxHandSize`/`discardCleanupIds`, and `.endStepGraveReturn`
+  -- 4f. Moonstone optional exile, `discardToMaxHandSize`/`discardCleanupIds`, and `.endStepGraveReturn`
   --     all enforce `isDiscardableCard`!
   let (gTokGy0, gyTokObj) := g0.createOneToken p0 bear (cause := some testCause)
   let (gTokGy, gyTokId) := gTokGy0.move gyTokObj.id (.graveyard p0) none (cause := some testCause)
+  let gMoonstoneTok :=
+    gTokGy.runInstruction { controller := p0, triggerSubjectId := some gyTokId }
+      (.optional .you none
+        (.moveZone .triggerSubject .exile .exile
+          { grantPlayPerm? := some { duration := .untilEndOfNextTurnOf .you, landsAllowed := true } })
+        .noop)
   let moonstoneTokErr :=
-    match (gTokGy.change (.pending (.resolutionChoice p0 (.moonstoneMayExile gyTokId)))).apply p0 .accept with
-    | .error _ => true
-    | .ok _ => false
+    gMoonstoneTok.pending == .none &&
+    !gMoonstoneTok.objects.any (·.zone == .exile) &&
+    gMoonstoneTok.log.any (·.contains "no longer in your graveyard")
   let gEndStepTokRet := gTokGy.resolveDelayedTrigger p0 (.endStepGraveReturn gyTokId p0) testCause
   -- 7 real cards + 1 token in hand (hand size limit 7): `discardToMaxHandSize` discards 0 cards!
   let gHand7Real := Id.run do
@@ -1583,5 +1614,422 @@ section Phase5StopDepthRegression
       gRevDrain, gRevOpenResumed, gRevOpenViaLoop])
 
 end Phase5StopDepthRegression
+
+/-!
+## Phase 6 — CR 800.4 `collectPlayersChoice` leave-the-game regressions
+
+Verify that `Core.deliverInterpDecline` preserves a lone `collectPlayersChoice`
+frame when `ctx.controller` (who is currently being prompted) leaves the game:
+later living players are still prompted and previously chosen creatures / wheel
+accepts are still carried out (CR 800.4 only skips the player who left).
+-/
+section Phase6CollectPlayersLeaveRegression
+
+#guard
+  let p0 : PlayerId := ⟨0⟩
+  let p1 : PlayerId := ⟨1⟩
+  let p2 : PlayerId := ⟨2⟩
+  let g3 := miniThreePlayer
+
+  -- 1. `beginSacrificeCreatures #[p0, p1, p2]` where `p0` (`ctx.controller` & `cur`) concedes:
+  --    `p0` is skipped, `p1` is prompted next, then `p2`, and both `p1`'s and `p2`'s creatures are sacrificed.
+  let gSac0 :=
+    addPermanent (addPermanent (addPermanent g3 bear p0 p0) bear p1 p1) bear p2 p2
+  let b1 := (gSac0.permanentsOf p1).find? (·.name == bear.name) |>.get!.id
+  let b2 := (gSac0.permanentsOf p2).find? (·.name == bear.name) |>.get!.id
+  let gSacAsk := gSac0.beginSacrificeCreatures #[p0, p1, p2]
+  let gSacP0Left := mustApply gSacAsk p0 .concede
+  let gSacP1Chose := mustApply gSacP0Left p1 (.sacrifice b1)
+  let gSacDone := mustApply gSacP1Chose p2 (.sacrifice b2)
+  let beginSacAdvanceOk :=
+    (match gSacP0Left.pending with | .resolutionChoice q (.chooseObjects ..) => q == p1 | _ => false) &&
+    (match gSacP1Chose.pending with | .resolutionChoice q (.chooseObjects ..) => q == p2 | _ => false) &&
+    gSacDone.pending == .none &&
+    (gSacDone.findObject? b1).isNone &&
+    (gSacDone.findObject? b2).isNone
+
+  -- 2. Lone `collectPlayersChoice (.sacrificeCreatures ..)` where `p2` already chose `b2`
+  --    and `p0` (`ctx.controller` & `cur`, `rest = #[]`) concedes: `b2` must still be sacrificed!
+  let gSacPaid0 :=
+    addPermanent (addPermanent g3 bear p0 p0) bear p2 p2
+  let spB0 := (gSacPaid0.permanentsOf p0).find? (·.name == bear.name) |>.get!.id
+  let spB2 := (gSacPaid0.permanentsOf p2).find? (·.name == bear.name) |>.get!.id
+  let gSacPaidAsk :=
+    (gSacPaid0.pushTask (.interp {
+      ctx := { controller := p0 }
+      queue := #[]
+      stack := #[.collectPlayersChoice (.sacrificeCreatures (.hasType .creature)) (some p0) #[] #[(p2, #[spB2])]]
+    })).beginResolutionChoice p0
+      (.chooseObjects {
+        candidates := #[spB0]
+        prompt := "sacrifice a creature"
+        policy := .range 1 1 false
+        defaultPick := .first 1
+        action := .resumeInterp
+        acceptSacrificeAlias := true
+        liveZone? := some .battlefield
+      })
+      "must sacrifice a creature"
+  let gSacPaidDone := mustApply gSacPaidAsk p0 .concede
+  let storedSacPaidOk :=
+    gSacPaidDone.pending == .none &&
+    (gSacPaidDone.findObject? spB2).isNone &&
+    (gSacPaidDone.player p2).graveyard.any (fun id => (gSacPaidDone.object! id).name == bear.name)
+
+  -- 3. Lone `collectPlayersChoice (.mayWheel 2)` where `p2` already accepted, `p0` (`ctx.controller` & `cur`)
+  --    concedes, and `p1` is in `rest`: `p1` is prompted next, and after `p1` declines `p2` still wheels!
+  let gWh0 := insertObject g3 bear p2 (.hand p2)
+  let p2HandBefore := (gWh0.player p2).hand.size
+  let p1HandBefore := (gWh0.player p1).hand.size
+  let gWhAsk :=
+    (gWh0.pushTask (.interp {
+      ctx := { controller := p0 }
+      queue := #[]
+      stack := #[.collectPlayersChoice (.mayWheel 2) (some p0) #[p1] #[(p2, #[])]]
+    })).beginResolutionChoice p0
+      (.chooseBool "may discard your hand and draw 2 cards (accept), or decline" (defaultAns := .decline))
+      "may wheel"
+  let gWhP0Left := mustApply gWhAsk p0 .concede
+  let gWhDone := mustApply gWhP0Left p1 .decline
+  let wheelResumeOk :=
+    (match gWhP0Left.pending with | .resolutionChoice q (.chooseBool ..) => q == p1 | _ => false) &&
+    gWhDone.pending == .none &&
+    (gWhDone.player p1).hand.size == p1HandBefore &&
+    (gWhDone.player p2).hand.size == 2 &&
+    (gWhDone.player p2).graveyard.size == p2HandBefore
+
+  -- 4. `continueNontokenSacrifices #[p0, p1]` where `p0` (`ctx.controller` & `cur`) concedes:
+  --    `p1` is prompted for their nontoken creature and sacrifices it.
+  let gNt0 := addPermanent (addPermanent g3 bear p0 p0) bear p1 p1
+  let ntB1 := (gNt0.permanentsOf p1).find? (·.name == bear.name) |>.get!.id
+  let gNtAsk := gNt0.continueNontokenSacrifices #[p0, p1] #[]
+  let gNtP0Left := mustApply gNtAsk p0 .concede
+  let gNtDone := mustApply gNtP0Left p1 (.sacrifice ntB1)
+  let nontokenAdvanceOk :=
+    (match gNtP0Left.pending with | .resolutionChoice q (.chooseObjects ..) => q == p1 | _ => false) &&
+    gNtDone.pending == .none &&
+    (gNtDone.findObject? ntB1).isNone
+
+  mustHold "p6_beginSacAdvance" beginSacAdvanceOk &&
+  mustHold "p6_storedSacPaid" storedSacPaidOk &&
+  mustHold "p6_wheelResume" wheelResumeOk &&
+  mustHold "p6_nontokenAdvance" nontokenAdvanceOk &&
+  mustHold "p6.replay" (replayOk #[gSacP0Left, gSacDone, gSacPaidDone, gWhP0Left, gWhDone, gNtP0Left, gNtDone])
+
+end Phase6CollectPlayersLeaveRegression
+
+/-!
+## Phase 6 — PR #742 review regressions
+
+1. `afterDiscoverCast` lifted above `bindClose` in both `.player` dispatch
+   (`pushAboveBind`) and `.afterDiscoverLoop` resume (`pushAbove`), so a `.bind`
+   body always sees the declined discovered card in hand and missed cards on the
+   library bottom (not still in exile).
+2. `Core.deliverStepOutcomeToInterp?` merges overrides via
+   `mergeStepOutcomeOverride` and walks past non-`bindClose` frames (e.g.
+   `.seqRest`) to the enclosing `.bindClose`, preserving tracked `excessDamage`
+   alongside a later color/subtype/parity/player choice in the same bound step.
+3. `shiftInstrTargetSlots` shifts all remaining target-bearing subfields on later
+   chosen modes (`TriggeredAbility.pattern`, `DelayedTriggerSpec.pattern`,
+   `MoveChoiceSpec.groupConstraint?`, `SearchLibrarySpec.groupConstraint?`,
+   `PlayerOp.addMana`, `MoveMods.enterKeywords`, `EnterMods.grantKeywordsUntilEot`,
+   `ContinuousModification.grant*`, `CustomTokenSpec`, `EmblemSpec`,
+   `ResolutionChoiceKind.keyword`) while keeping a granted/reflexive/delayed
+   ability's own target slots unshifted.
+-/
+section Phase6ReviewRegressions
+
+#guard
+  let p0 : PlayerId := ⟨0⟩
+  let p1 : PlayerId := ⟨1⟩
+  let gBase := emptyHand miniAfterDraw p0
+
+  -- 1. `.afterDiscoverCast` runs BEFORE `.bindClose` on both direct hit and `.afterDiscoverLoop` resume.
+  let highMvDef : CardDef := creature "P6Big" (ManaCost.ofGeneric 5) #["Beast"] 5 5
+  let lowHitDef : CardDef := creature "P6Small" (ManaCost.ofGeneric 2) #["Bear"] 2 2
+  let discoverBindBody : Instruction :=
+    .seq #[
+      .life (.gain .you (.playerMetric .handSize .you)),
+      .ifCond (.not (.exists (.inZones .exile .anyObject)))
+        (.life (.gain .you (.const 10)))
+        .noop
+    ]
+  -- 1a. Direct `.player (.discover ..)` hit path (`pushAboveBind`):
+  --     clear library, push hit then miss (so miss is on top, hit is second).
+  let clearLib (g : Game) (p : PlayerId) : Game :=
+    (g.player p).library.foldl (fun acc id => (acc.move id (.graveyard p) none (cause := some testCause)).1) g
+  let gDisc0 :=
+    insertObject (insertObject (clearLib gBase p0) lowHitDef p0 (.library p0)) highMvDef p0 (.library p0)
+  let lifeBeforeDirect := (gDisc0.player p0).life
+  let gDiscAsk :=
+    gDisc0.runInstruction { controller := p0 }
+      (.bind ⟨0⟩ (.player (.discover .you (.const 3))) discoverBindBody)
+  let exiledObjs (g : Game) : Array GameObject := g.objects.filter (·.zone == .exile)
+  let gDiscDone := mustApply gDiscAsk p0 .decline
+  let discoverDirectOk :=
+    (match gDiscAsk.pending with | .resolutionChoice q (.castDuringResolution ..) => q == p0 | _ => false) &&
+    gDiscDone.pending == .none &&
+    (gDiscDone.player p0).hand.size == 1 &&
+    (exiledObjs gDiscDone).isEmpty &&
+    (gDiscDone.player p0).library.size == 1 &&
+    (gDiscDone.player p0).life == lifeBeforeDirect + 11
+  -- 1b. Paused `.afterDiscoverLoop` resume path (`pushAbove`):
+  --     miss already in exile, hit on top of library, `.afterDiscoverLoop` sitting directly above `.bindClose`.
+  let gDiscLoop0 :=
+    insertObject (insertObject (clearLib gBase p0) highMvDef p0 .exile) lowHitDef p0 (.library p0)
+  let missExileId := (exiledObjs gDiscLoop0).back!.id
+  let lifeBeforeLoop := (gDiscLoop0.player p0).life
+  let gDiscLoopAsk :=
+    (gDiscLoop0.pushTask (.interp {
+      ctx := { controller := p0, oneShotEffectId := ⟨1⟩ }
+      queue := #[]
+      stack := #[
+        .bindClose ⟨0⟩ gDiscLoop0.events.size ⟨1⟩ discoverBindBody none,
+        .afterDiscoverLoop p0 3 #[missExileId] testCause none
+      ]
+    })).runUntilIdleOrPrompt 0
+  let gDiscLoopDone := mustApply gDiscLoopAsk p0 .decline
+  let discoverLoopResumeOk :=
+    (match gDiscLoopAsk.pending with | .resolutionChoice q (.castDuringResolution ..) => q == p0 | _ => false) &&
+    gDiscLoopDone.pending == .none &&
+    (gDiscLoopDone.player p0).hand.size == 1 &&
+    (exiledObjs gDiscLoopDone).isEmpty &&
+    (gDiscLoopDone.player p0).library.size == 1 &&
+    (gDiscLoopDone.player p0).life == lifeBeforeLoop + 11
+
+  -- 2. `Core.deliverStepOutcomeToInterp?` walks past `.seqRest` to enclosing `.bindClose` and merges overrides.
+  let blueWallDef : CardDef := creature "P6BlueWall" (ManaCost.ofColor .blue) #["Wall"] 0 4
+  let gOv0 := addPermanent (addPermanent gBase bear p1 p1) blueWallDef p0 p0
+  let targetBearId := (gOv0.permanentsOf p1).find? (·.name == bear.name) |>.get!.id
+  let srcWallId := (gOv0.permanentsOf p0).find? (·.name == blueWallDef.name) |>.get!.id
+  let lifeBeforeOv := (gOv0.player p0).life
+  let excessAndColorInstr : Instruction :=
+    .bind ⟨0⟩
+      (.seq #[
+        .seq #[
+          .damage (.deal .this (.objects (.target 0)) (.const 5) { trackExcess := true }),
+          .player (.choose .you .color)
+        ],
+        .life (.gain .you (.const 1))
+      ])
+      (.seq #[
+        .life (.gain .you (.stepMetric .excessDamage ⟨0⟩)),
+        .ifCond (.exists (.inZones .battlefield (.hasColor (.fromStep ⟨0⟩))))
+          (.life (.gain .you (.const 10)))
+          .noop
+      ])
+  let gOvAsk :=
+    gOv0.runInstruction
+      { controller := p0, sourceId := some srcWallId, targets := #[.permanent targetBearId],
+        targetSlots := #[#[.permanent targetBearId]] }
+      excessAndColorInstr
+  let topIsSeqRest :=
+    match gOvAsk.topInterp? with
+    | some st =>
+      (match st.stack.back? with | some (.seqRest ..) => true | _ => false) &&
+      st.stack.any fun | .bindClose _ _ _ _ (some ov) => ov.excessDamage == 3 | _ => false
+    | none => false
+  -- Choose blue (mode 1): must walk past `.seqRest`, merge `chosenColor? := some .blue` with `excessDamage := 3`,
+  -- run `+1` from `.seqRest`, then `+3` (excess) and `+10` (blue permanent matches chosen color) = `+14` life!
+  let gOvDone := mustApply gOvAsk p0 (.chooseMode 1)
+  -- Also verify `.parity`, `.subtype`, and `.player` merge with a pre-existing `excessDamage` override under `.seqRest`.
+  let gMergeDirect0 :=
+    gOv0.pushTask (.interp {
+      ctx := { controller := p0 }
+      queue := #[]
+      stack := #[
+        .bindClose ⟨0⟩ gOv0.events.size ⟨1⟩ .noop (some { excessDamage := 4 }),
+        .seqRest #[.noop] 0 false
+      ]
+    })
+  let mergedParityOk :=
+    match gMergeDirect0.deliverStepOutcomeToInterp? { chosenParity? := some true, succeeded := true } with
+    | some g1 =>
+      match g1.topInterp? with
+      | some st =>
+        st.stack.any fun
+          | .bindClose _ _ _ _ (some ov) => ov.excessDamage == 4 && ov.chosenParity? == some true && ov.succeeded
+          | _ => false
+      | none => false
+    | none => false
+  let deliverMergeOk :=
+    (match gOvAsk.pending with | .resolutionChoice q (.chooseOption (.color 0 none _)) => q == p0 | _ => false) &&
+    topIsSeqRest &&
+    gOvDone.pending == .none &&
+    (gOvDone.player p0).life == lifeBeforeOv + 14 &&
+    mergedParityOk
+
+  -- 3. `shiftInstrTargetSlots` completeness + own-target preservation (direct AST + end-to-end 2-mode spell).
+  let diePat0 : TriggerPattern := .zoneChange (.sameAs (.target 0)) .battlefield .graveyard none none
+  let diePat1 : TriggerPattern := .zoneChange (.sameAs (.target 1)) .battlefield .graveyard none none
+  let creTargetSlot : TargetSlot := { domain := .object .battlefield (.hasType .creature) }
+  let targetedPingAb : ActivatedAbility := {
+    cost := CostSpec.tapOnly
+    effect := {
+      targets := TargetSpec.single creTargetSlot
+      body := .damage (.deal .this (.targetSlot 0) (.const 1))
+    }
+    costReductions := #[{ amount := .const 1, condition? := some (.forAll (.target 0) (.hasType .creature)) }]
+  }
+  let untargetedGainAb : ActivatedAbility := {
+    cost := CostSpec.tapOnly
+    effect := { body := .life (.gain .you (.objectStat .power (.target 0))) }
+  }
+  let targetedTrigAb : TriggeredAbility := {
+    word := .when
+    pattern := diePat0
+    effect := {
+      targets := TargetSpec.single creTargetSlot
+      body := .damage (.deal .this (.targetSlot 0) (.const 2))
+    }
+  }
+  let untargetedTrigAb : TriggeredAbility := {
+    word := .when
+    pattern := diePat0
+    effect := { body := .life (.gain .you (.objectStat .power (.target 0))) }
+  }
+  let shiftAstOk :=
+    -- (a) `TriggeredAbility.pattern` + targeted vs untargeted body + reflexive `xBound?`:
+    (match shiftInstrTargetSlots 1 (.queueReflexiveTrigger {
+        word := .when, pattern := diePat0
+        effect := {
+          targets := { slots := #[{
+            domain := .object .battlefield (.hasType .creature)
+            count := .upToX
+            xBound? := some (.objectStat .power (.target 0))
+          }] }
+          body := .damage (.deal .this (.targetSlot 0) (.const 1))
+        }
+      }) with
+      | .queueReflexiveTrigger ab =>
+        ab.pattern == diePat1 &&
+        ab.effect.targets.slots[0]?.bind (·.xBound?) == some (.objectStat .power (.target 1)) &&
+        ab.effect.body == .damage (.deal .this (.targetSlot 0) (.const 1))
+      | _ => false) &&
+    -- (b) `DelayedTriggerSpec.pattern` + untargeted body shifted, targeted body preserved:
+    (match shiftInstrTargetSlots 1 (.installEffect (.createDelayedTrigger {
+        pattern := diePat0
+        effect := { body := .moveZone (.target 0) .exile .exile {} }
+      })) with
+      | .installEffect (.createDelayedTrigger dt) =>
+        dt.pattern == diePat1 && dt.effect.body == .moveZone (.target 1) .exile .exile {}
+      | _ => false) &&
+    -- (c) `MoveChoiceSpec.groupConstraint?` and `SearchLibrarySpec.groupConstraint?`:
+    (match shiftInstrTargetSlots 1 (.moveZone (.inZones .yourGraveyard .anyObject) (.battlefield (.player .you)) .put
+        { choice? := some { groupConstraint? := some (.totalManaValueAtMost (.objectStat .power (.target 0))) } }) with
+      | .moveZone _ _ _ mods =>
+        mods.choice?.bind (·.groupConstraint?) == some (.totalManaValueAtMost (.objectStat .power (.target 1)))
+      | _ => false) &&
+    (match shiftInstrTargetSlots 1 (.player (.searchLibrary {
+        groupConstraint? := some (.totalManaValueAtMost (.objectStat .power (.target 0)))
+      })) with
+      | .player (.searchLibrary sp) =>
+        sp.groupConstraint? == some (.totalManaValueAtMost (.objectStat .power (.target 1)))
+      | _ => false) &&
+    -- (d) `PlayerOp.addMana` `ManaProductionSpec`:
+    (match shiftInstrTargetSlots 1 (.player (.addMana .you {
+        spec := .sequence #[(.colored .green, .objectStat .power (.target 0))]
+      })) with
+      | .player (.addMana _ ms) =>
+        ms.spec == .sequence #[(.colored .green, .objectStat .power (.target 1))]
+      | _ => false) &&
+    -- (e) `MoveMods.enterKeywords` & `EnterMods.grantKeywordsUntilEot`:
+    (match shiftInstrTargetSlots 1 (.moveZone (.target 0) (.battlefield (.player .you)) .put
+        { enterKeywords := #[.ward (CostSpec.ofItems #[.payLife (.objectStat .power (.target 0))])] }) with
+      | .moveZone _ _ _ mods =>
+        mods.enterKeywords == #[.ward (CostSpec.ofItems #[.payLife (.objectStat .power (.target 1))])]
+      | _ => false) &&
+    (match shiftInstrTargetSlots 1 (.create (.tokens .you (.const 1) (.predefined .treasure)
+        { grantKeywordsUntilEot := #[.landwalk (.sameAs (.target 0))] })) with
+      | .create (.tokens _ _ _ em) =>
+        em.grantKeywordsUntilEot == #[.landwalk (.sameAs (.target 1))]
+      | _ => false) &&
+    -- (f) `ContinuousModification.grantActivated` / `grantTriggered` / `grantStatic` / `grantKeywords`,
+    --     preserving own `.target 0` on targeted granted abilities while shifting outer references:
+    (match shiftInstrTargetSlots 1 (.installEffect (.applyContinuous .untilEndOfTurn (.target 0)
+        (.all #[
+          .grantActivated #[targetedPingAb, untargetedGainAb],
+          .grantTriggered #[targetedTrigAb, untargetedTrigAb],
+          .grantStatic #[.continuous none { zones := .battlefield, pred := .sameAs (.target 0) }
+            (.modifyPT (.const 1) (.const 1))],
+          .grantKeywords #[.protection (.quality (.sameAs (.target 0)))]
+        ]))) with
+      | .installEffect (.applyContinuous _ (.target 1) (.all #[
+          .grantActivated #[a1, a2],
+          .grantTriggered #[t1, t2],
+          .grantStatic #[.continuous none sc _],
+          .grantKeywords #[.protection (.quality (.sameAs (.target 1)))]
+        ])) =>
+        a1 == targetedPingAb &&
+        a2.effect.body == .life (.gain .you (.objectStat .power (.target 1))) &&
+        t1.pattern == diePat1 && t1.effect.body == targetedTrigAb.effect.body &&
+        t2.pattern == diePat1 && t2.effect.body == .life (.gain .you (.objectStat .power (.target 1))) &&
+        sc.pred == .sameAs (.target 1)
+      | _ => false) &&
+    -- (g) `CustomTokenSpec` & `EmblemSpec`:
+    (match shiftInstrTargetSlots 1 (.create (.emblem .you {
+        triggeredAbilities := #[targetedTrigAb]
+        activatedAbilities := #[targetedPingAb, untargetedGainAb]
+      })) with
+      | .create (.emblem _ emb) =>
+        emb.triggeredAbilities[0]?.map (·.pattern) == some diePat1 &&
+        emb.triggeredAbilities[0]?.map (·.effect.body) == some targetedTrigAb.effect.body &&
+        emb.activatedAbilities[0]? == some targetedPingAb &&
+        emb.activatedAbilities[1]?.map (·.effect.body) ==
+          some (.life (.gain .you (.objectStat .power (.target 1))))
+      | _ => false)
+
+  -- End-to-end 2-mode spell resolution (`chosenModes := #[0, 1]`):
+  -- Mode 1 targets `creA` (1/1, slot 0); Mode 2 targets `creB` (4/4, shifted to slot 1).
+  let creADef : CardDef := creature "P6OneOne" ManaCost.empty #["Elf"] 1 1
+  let creBDef : CardDef := creature "P6FourFour" ManaCost.empty #["Beast"] 4 4
+  let gMod0 := addPermanent (addPermanent gBase creADef p0 p0) creBDef p0 p0
+  let creAId := (gMod0.permanentsOf p0).find? (·.name == creADef.name) |>.get!.id
+  let creBId := (gMod0.permanentsOf p0).find? (·.name == creBDef.name) |>.get!.id
+  let modalInstr : Instruction :=
+    .chooseModes {
+      minModes := .const 2, maxModes := .const 2
+      modes := #[
+        { targets := TargetSpec.single creTargetSlot
+          body := .permanent (.setTapped (.target 0) true) },
+        { targets := TargetSpec.single creTargetSlot
+          body := .seq #[
+            .player (.addMana .you { spec := .sequence #[(.colored .green, .objectStat .power (.target 0))] }),
+            .installEffect (.createDelayedTrigger {
+              pattern := diePat0
+              effect := Effect.gainLife 1
+            }),
+            .installEffect (.applyContinuous .untilEndOfTurn (.target 0) (.grantActivated #[targetedPingAb]))
+          ] }
+      ]
+    }
+  let gModRes :=
+    ((gMod0.change (.pushContinuationFrame { resolvingModes := some #[0, 1] })).runInstruction
+      { controller := p0, targets := #[.permanent creAId, .permanent creBId] }
+      modalInstr).change .popContinuationFrame
+  let greenPool := ((gModRes.player p0).manaPool.units.filter (·.mana == .colored .green)).size
+  let delayedPatShifted :=
+    gModRes.objects.any fun o =>
+      o.zone == .command && o.printed.triggeredAbilities.any (·.pattern == diePat1)
+  let creBGainedPing :=
+    (gModRes.activatedAbilitiesOf (gModRes.object! creBId)).any (·.effect.body == targetedPingAb.effect.body)
+  let creADidNotGainPing :=
+    !(gModRes.activatedAbilitiesOf (gModRes.object! creAId)).any (·.effect.body == targetedPingAb.effect.body)
+  let modalEndToEndOk :=
+    (gModRes.object! creAId).status.tapped &&
+    !(gModRes.object! creBId).status.tapped &&
+    greenPool == 4 &&
+    delayedPatShifted &&
+    creBGainedPing &&
+    creADidNotGainPing
+
+  mustHold "p6r_discoverDirect" discoverDirectOk &&
+  mustHold "p6r_discoverLoopResume" discoverLoopResumeOk &&
+  mustHold "p6r_deliverMerge" deliverMergeOk &&
+  mustHold "p6r_shiftAst" shiftAstOk &&
+  mustHold "p6r_modalEndToEnd" modalEndToEndOk &&
+  mustHold "p6r.replay" (replayOk #[gDiscAsk, gDiscDone, gDiscLoopAsk, gDiscLoopDone, gOvAsk, gOvDone, gModRes])
+
+end Phase6ReviewRegressions
 
 end Mtg.Engine.EventTests

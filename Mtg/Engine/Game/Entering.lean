@@ -362,7 +362,7 @@ partial def reopenDeferredExileCasts (g : Game) : Game :=
         let g := g.change (.pendingMayCastFromExile none)
         if !g.stillInGame q || alive.isEmpty || left == 0 then g
         else
-          g.beginResolutionChoice q (.mayCastUpToFromExile alive left)
+          g.beginResolutionChoice q (.castDuringResolution (.exileCasts alive left))
             s!"{(g.player q).name} may cast up to {left} more spells from among the exiled cards without paying their mana costs"
     | none => g
   match g.pendingFreeCopies with
@@ -381,7 +381,8 @@ partial def reopenDeferredExileCasts (g : Game) : Game :=
                 g.ceaseToExist id (cause := some (.stateBased .copyOutsideStackOrBf))) g
         g.change (.pendingFreeCopies none)
       else
-        (g.change (.pendingFreeCopies none)).beginResolutionChoice q (.castCopiesFree alive budget castsLeft)
+        (g.change (.pendingFreeCopies none)).beginResolutionChoice q
+          (.castDuringResolution (.freeCopies alive budget castsLeft))
   | none => g
 
 /-- True when `g.tasks` still has non-driver work, an active interpreter frame,
@@ -570,54 +571,11 @@ def receivePriority (g : Game) (p : PlayerId) (recheckSba := true) : Game :=
     let g := (g.pushTask (.driver (.receivePriority p stage))).runUntilIdleOrPromptFwd base
     if g.over && !g.suppressInteractiveReplay then g.completeActiveResolutions else g
 
-/-- Emit the post-`recordPutCounters` log for `oid` from its `kind` counter
-delta since `before`. -/
-def logPutCounterDelta (g : Game) (oid : ObjectId) (kind : CounterKind)
-    (before : Nat) (logKind : PutCounterLog) : Game :=
-  match g.findObject? oid with
-  | none => g
-  | some o =>
-    let after := o.status.counterCount kind
-    let k := after - before
-    if k == 0 then g
-    else
-      let cName := kind.oracleName
-      match logKind with
-      | .isPutOn =>
-        let art := if indefinite cName == "an" then "An" else "A"
-        let phrase :=
-          if k == 1 then s!"{art} {cName} counter is put"
-          else s!"{k} {cName} counters are put"
-        g.logMsg s!"{phrase} on {g.name o}"
-      | .gets =>
-        g.logMsg s!"{g.name o} gets {kind.countersPhrase k}"
-      | .getsWithTotal =>
-        g.logMsg s!"{g.name o} gets {kind.countersPhrase k} ({after})"
-      | .getsCount =>
-        g.logMsg s!"{g.name o} gets {k} {cName} counter(s)"
-      | .countArePutOn =>
-        g.logMsg s!"{k} {cName} counter(s) are put on {g.name o}"
-      | .playerPutsOn player =>
-        let pName := (g.player player).name
-        g.logMsg s!"{pName} puts {kind.countersPhrase k} on {g.name o}"
-      | .received =>
-        g.logMsg s!"{g.name o} received {kind.countersPhrase k}"
-
-/-- Run `recordPutCounters` on `oid` and emit `logPutCounterDelta` synchronously
-or defer via `WorkStep.logPutCounterDelta` when
-`Pending.chooseReplacement` opened. -/
+/-- Run `putCountersCore` on `oid` with post-replacement log `logKind`. -/
 def putCountersDeferredLog (g : Game) (oid : ObjectId) (kind : CounterKind)
     (n : Nat) (byPlayer : Option PlayerId) (logKind : PutCounterLog)
     (cause : Option EventCause := none) : Game :=
-  if g.sbaPaused then
-    g.chainWork (.putCountersDeferredLog oid kind n byPlayer logKind cause)
-  else
-    let before := ((g.findObject? oid).map (·.status.counterCount kind)).getD 0
-    let g := g.recordPutCounters oid kind n (byPlayer := byPlayer) (cause := cause)
-    if g.sbaPaused then
-      g.chainWork (.logPutCounterDelta oid kind before logKind)
-    else
-      g.logPutCounterDelta oid kind before logKind
+  g.putCountersCore oid kind n (byPlayer := byPlayer) (cause := cause) (log? := some logKind)
 
 /-- Whether some counter kind on `oid` now exceeds its count in `before`, i.e.
 counters were actually placed after replacements (CR 122.1 / 614.6). -/
@@ -632,6 +590,88 @@ def countersIncreasedSince (g : Game) (oid : ObjectId) (before : CounterBag) : B
 def logIfCountersIncreased (g : Game) (oid : ObjectId) (before : CounterBag)
     (msg : String) : Game :=
   if g.countersIncreasedSince oid before then g.logMsg msg else g
+
+/-- Unified two-pass simultaneous battlefield entry runner (`WorkStep.enterBattlefieldBatch`),
+shared by `LibrarySearch.placeSearchedBatch` and `Choices.putToBattlefieldLoop`.
+Moves all `remainingIds` onto `.battlefield` against shared `preBattlefield` (CR 303.4f /
+608.2c), then runs entry logs, optional haste, and `afterPermanentEnters` on each entered
+object, pausing cleanly across CR 616.1 / 704.5j choices. -/
+def enterBattlefieldBatch (g : Game) (controller : PlayerId)
+    (remainingIds : Array ObjectId)
+    (entered : Array (ObjectId × String) := #[])
+    (useCardOwner : Bool := false) (haste : Bool := false)
+    (tapped : Bool := false) (onlyFoodArtifact : Bool := false)
+    (entryLog : PutBattlefieldEntryLog := .none)
+    (extraEntersWith : CounterBag := #[])
+    (cause : Option EventCause := none)
+    (preBattlefield : Option (Array GameObject) := none)
+    (pauseOnAnyPending : Bool := false) : Game := Id.run do
+  let isPaused (gCur : Game) : Bool :=
+    if pauseOnAnyPending then gCur.sbaPaused || gCur.pending != .none else gCur.sbaPaused
+  if isPaused g then
+    return g.chainWork
+      (.enterBattlefieldBatch controller remainingIds entered
+        useCardOwner haste tapped onlyFoodArtifact entryLog extraEntersWith
+        cause preBattlefield pauseOnAnyPending)
+  let preBf := preBattlefield.getD g.battlefield
+  let mut g := g
+  let mut enteredAcc := entered
+  for i in [0:remainingIds.size] do
+    let id := remainingIds[i]!
+    match g.findObject? id with
+    | none => pure ()
+    | some o =>
+      if onlyFoodArtifact && (o.zone != .graveyard o.owner || !isDiscardableCard o) then
+        pure ()
+      else
+        let name := g.name o
+        let ctrl := if useCardOwner then o.owner else controller
+        let (g', _) :=
+          if onlyFoodArtifact then
+            g.move id .battlefield (some ctrl)
+              (summoningSick := true) (applyHope := false)
+              (onlyFoodArtifact := true) (preBattlefield := some preBf) (cause := cause)
+          else
+            g.putOntoBattlefield id ctrl (tapped := tapped)
+              (extraEntersWith := extraEntersWith)
+              (preBattlefield := some preBf) (cause := cause)
+        g := g'
+        enteredAcc := enteredAcc.push (id, name)
+        if isPaused g then
+          let rem := remainingIds.extract (i + 1) remainingIds.size
+          return g.chainWork
+            (.enterBattlefieldBatch controller rem enteredAcc
+              useCardOwner haste tapped onlyFoodArtifact entryLog extraEntersWith
+              cause (some preBf) pauseOnAnyPending)
+  for j in [0:enteredAcc.size] do
+    let (fromId, origName) := enteredAcc[j]!
+    match g.followMovedToZone? fromId (· == .battlefield) with
+    | none => pure ()
+    | some enteredObj =>
+      match entryLog with
+      | .none => pure ()
+      | .enters => g := g.logMsg s!"{g.name enteredObj} enters the battlefield"
+      | .entersTapped => g := g.logMsg s!"{g.name enteredObj} enters tapped"
+      | .playerPuts p =>
+        let phrase := if tapped then " onto the battlefield tapped" else " onto the battlefield"
+        g := g.logMsg s!"{(g.player p).name} puts {origName}{phrase}"
+      if haste then
+        g := g.createEffect (.keywordsUntilEot enteredObj.id #[Keyword.haste]) (cause := cause)
+      if onlyFoodArtifact then
+        if let some cur := g.findObject? enteredObj.id then
+          g := g.logMsg s!"{g.name cur} returns as a Food artifact"
+      if let some cur := g.findObject? enteredObj.id then
+        if cur.isOnBattlefield then
+          g := g.afterPermanentEnters cur
+      if isPaused g then
+        let remEntered := enteredAcc.extract (j + 1) enteredAcc.size
+        if !remEntered.isEmpty then
+          g := g.chainWork
+            (.enterBattlefieldBatch controller #[] remEntered
+              useCardOwner haste tapped onlyFoodArtifact entryLog extraEntersWith
+              cause (some preBf) pauseOnAnyPending)
+        return g
+  return g
 
 end Game
 end Mtg.Engine

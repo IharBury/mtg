@@ -111,7 +111,8 @@ def beginTriggerModeChoice (g : Game) (p : PlayerId) (obj : GameObject) (count :
     g.logMsg s!"{objName} {detail} and is removed from the stack (CR 603.3c / 700.2b)"
   else
     let what := if count == 2 then "two modes" else "a mode"
-    g.beginResolutionChoice p (.triggerModes obj.id count #[])
+    g.beginResolutionChoice p
+      (.chooseOption (.mode (.stackTrigger obj.id count #[] false false) #[] s!"choose {what}"))
       s!"{(g.player p).name} chooses {what} for {g.name obj} (CR 603.3c)"
 
 /-- Put a triggered ability of `source` onto the stack (CR 603.3). A modal
@@ -191,7 +192,9 @@ def putTriggeredAbilityOnStack (g : Game) (controller : PlayerId) (source : Game
             .stackEntry obj.id (.targetsAnnounced true)]
           g.logMsg s!"{(g.player controller).name} chooses 0 modes for {g.name obj} (CR 603.3c)"
         else
-          g.beginResolutionChoice controller (.hawkeyeModes maxModes #[] (some obj.id))
+          g.beginResolutionChoice controller
+            (.chooseOption (.mode (.stackTrigger obj.id maxModes #[] true true) #[]
+              s!"choose up to {maxModes} modes: 0 Net, 1 Explosive, 2 Boomerang (mode <n>), or decline to stop"))
             s!"{(g.player controller).name} chooses up to {maxModes} Trick Arrows modes (CR 603.3c)"
       else if ms.maxModes == .chosenX then
         let x := (source.chosenX.orElse (fun _ => g.chosenXOf? source.id)).getD 0
@@ -206,7 +209,9 @@ def putTriggeredAbilityOnStack (g : Game) (controller : PlayerId) (source : Game
             .stackEntry obj.id (.targetsAnnounced true)]
           g.logMsg s!"{(g.player controller).name} chooses 0 modes for {g.name obj} (CR 603.3c)"
         else
-          g.beginResolutionChoice controller (.upToTriggerModes obj.id maxModes #[])
+          g.beginResolutionChoice controller
+            (.chooseOption (.mode (.stackTrigger obj.id maxModes #[] true false) #[]
+              s!"choose up to {maxModes} mode(s), or decline to finish"))
             s!"{(g.player controller).name} chooses up to {maxModes} mode(s) for {g.name obj} (CR 603.3c)"
       else if ms.unusedThisTurn || ms.unusedEver then
         let lifetime := ms.unusedEver
@@ -241,10 +246,14 @@ def putTriggeredAbilityOnStack (g : Game) (controller : PlayerId) (source : Game
               "Choose one that hasn't been chosen this turn (CR 603.3c)"
             else
               s!"{(g.player controller).name} chooses an Alliance mode that hasn't been chosen this turn (CR 603.3c)"
-          g.beginResolutionChoice controller (.stackTriggerUnusedMode obj.id srcIdOpt available lifetime)
+          g.beginResolutionChoice controller
+            (.chooseOption (.mode (.stackTriggerUnused obj.id srcIdOpt lifetime) available
+              s!"choose an unused mode {available}"))
             prompt
       else if ab.effect.body == stepHydeChooseBody then
-        g.beginResolutionChoice controller (.stackHydeMode obj.id)
+        g.beginResolutionChoice controller
+          (.chooseOption (.mode (.stackHyde obj.id) #[0, 1]
+            "choose one: 0 +1/+1 counter, 1 remove a counter and draw"))
           s!"{(g.player controller).name} chooses a mode for {g.name obj} — 0 put a +1/+1 counter, 1 remove a counter and draw (CR 603.3c)"
       else
         let n := (ms.minModes.evalConst?.getD 1).toNat
@@ -325,69 +334,14 @@ def putQueuedTrigger (g : Game) (controller : PlayerId) (source : GameObject)
         (abilityEffectOverride := abilityEffectOverride)
         (isReflexive := isReflexive)
 
-/-- Add `n` lore counters via `replaceCountersPutChoice`, including Doc Samson's
+/-- Add `n` lore counters via `putCountersCore`, including Doc Samson's
 +1 replacement (CR 614.1a / MSH 517), emitting a single `n'`-counter `.lore`
 `PermanentEvent.counters` (CR 715.2b), pausing for CR 616.1 choice when
 competing counter replacements tie, and preserving `EventCause.replaced`. -/
 def addLoreCounters (g : Game) (saga : GameObject) (n : Nat)
     (cause : Option EventCause := some (.turnBased .sagaLoreOnMain)) : Game :=
-  if let .chooseReplacement .. := g.pending then
-    let baseCause := cause.getD (.turnBased .sagaLoreOnMain)
-    g.chainWork (.addLoreCounters saga.id n (some baseCause))
-  else
-  match g.controllerOf saga with
-  | some p =>
-    if !g.hasSubtype saga .saga then g
-    else
-    match g.findObject? saga.id with
-    | none => g
-    | some saga =>
-      if !saga.isOnBattlefield || n == 0 then g
-      else
-        let baseCause := cause.getD (.turnBased .sagaLoreOnMain)
-        let propCause := g.resolveOptionalCause (some baseCause) (fallbackCtrl := some p)
-        let proposed := GameEvent.counters g.turnNumber (some p) (g.snapshot saga) .lore n (cause := propCause)
-        let (n', applied, cause', choice?, _) :=
-          if proposed.watches .wouldPutCounter then
-            g.replaceCountersPutChoice saga .lore n (putter := some p) (cause := some baseCause)
-          else (0, #[], some baseCause, none, #[])
-        match choice? with
-        | some (chooser, choices) =>
-          g.promptChooseReplacement chooser choices (.addLoreCounters saga.id n (some baseCause))
-        | none =>
-          let g := g.consumeReplacementOrder applied
-          let finalCause := g.resolveOptionalCause cause' (fallbackCtrl := some p)
-          if n' == 0 then g
-          else
-            match g.findObject? saga.id with
-            | none => g
-            | some o =>
-              if !o.isOnBattlefield then g
-              else
-                let pre := g
-                let wasZeroOnBf := o.isOnBattlefield && o.status.counterCount .lore == 0
-                let hasWhileCounterCtrlOrCopy :=
-                  wasZeroOnBf &&
-                    g.activeEffects.any (fun (_, e) =>
-                      match e with
-                      | .layered _ (.control _) (.whileSourceHasCounter s k)
-                      | .layered _ (.copy _) (.whileSourceHasCounter s k) =>
-                        s == o.id && k == .lore
-                      | _ => false)
-                let g := g.record (GameEvent.counters g.turnNumber (some p) (g.snapshot o) .lore n'
-                  (cause := finalCause))
-                let g :=
-                  if hasWhileCounterCtrlOrCopy then
-                    reconcileControlAfterTransition pre g (cause := some finalCause)
-                  else g
-                let postObj? := g.findObject? o.id
-                let sagaName := postObj?.map g.name |>.getD (g.name o)
-                let lore := postObj?.map (·.status.lore) |>.getD (o.status.lore + n')
-                if n' == 1 then
-                  g.logMsg s!"{sagaName} gets a lore counter ({lore})"
-                else
-                  g.logMsg s!"{sagaName} gets {n'} lore counters ({lore})"
-  | none => g
+  g.putCountersCore saga.id .lore n (cause := cause)
+    (log? := some .getsWithTotal) (requireSaga := true)
 
 /-- Put one lore counter on `saga` and queue the matching chapter abilities
 (CR 715.2). -/

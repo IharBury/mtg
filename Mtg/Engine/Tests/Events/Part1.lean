@@ -321,9 +321,9 @@ copies `StackEntry` decisions (`targets`, `targetsAnnounced`, `chosenMode`,
   let lokiCause : EventCause := .oneShotEffect (some ⟨88⟩) (some ⟨70⟩) (some me)
   let gCryoLoki0 :=
     let g := gCast4.registerDelayedTrigger
-      { controller := me, source := none, kind := .copyNextInstantSorceryThisTurn, cause := cryoCause }
+      { controller := me, source := none, kind := .copyNextInstantSorceryThisTurn none, cause := cryoCause }
     g.registerDelayedTrigger
-      { controller := me, source := none, kind := .lokiCopyNextInstantSorceryThisTurn (some ⟨70⟩) 10, cause := lokiCause }
+      { controller := me, source := none, kind := .copyNextInstantSorceryThisTurn (some (some ⟨70⟩, 10)), cause := lokiCause }
   let gCryoLokiCast := gCryoLoki0.becomeCast me (gCryoLoki0.object! spId)
   let gCryoLokiStacked :=
     if gCryoLokiCast.pending != .none then applyIdle gCryoLokiCast
@@ -2768,7 +2768,7 @@ continuity, plus `post.snapshot` in `.creatureYouControlDealtDamage` and
   let dtOneShot : DelayedTrigger :=
     { controller := me, source := some dtHero, kind := .endStepSacrifice dtBear.id, cause := p10Cause }
   let dtUntilEot : DelayedTrigger :=
-    { controller := me, source := some dtHero, kind := .attackPumpPerPlains, cause := p10Cause }
+    { controller := me, source := some dtHero, kind := .onAttackThisTurn Game.attackPumpPerPlainsEffect, cause := p10Cause }
   let gDtReg := ((gDt0.registerDelayedTrigger dtOneShot).registerDelayedTrigger dtUntilEot).record
     (GameEvent.stepBegan gDt0.turnNumber .postcombatMain gDt0.activePlayer)
   let gDtConsumed := gDtReg.beginStep .end
@@ -2783,7 +2783,7 @@ continuity, plus `post.snapshot` in `.creatureYouControlDealtDamage` and
       | .rules (.delayedTrigger (.consumed dt)) => dt == dtOneShot
       | _ => false) &&
     !gDtConsumed.delayedTriggers.any (·.kind == .endStepSacrifice dtBear.id) &&
-    gDtConsumed.delayedTriggers.any (·.kind == .attackPumpPerPlains) &&
+    gDtConsumed.delayedTriggers.any (·.kind == .onAttackThisTurn Game.attackPumpPerPlainsEffect) &&
     gDtExpired.events.any (fun e =>
       match e.change with
       | .rules (.delayedTrigger (.expired dt)) => dt == dtUntilEot
@@ -3063,7 +3063,8 @@ continuity, plus `post.snapshot` in `.creatureYouControlDealtDamage` and
     quiet (insertObject g roomDef me (.library me))
   let onlyRoomId := (gZeroAfterSearch0.player me).library[0]!
   let gZeroMid :=
-    gZeroAfterSearch0.finishLibrarySearch me #[onlyRoomId] (.battlefieldTappedBeholdUntap .dragon) none "land card"
+    gZeroAfterSearch0.finishLibrarySearch me #[onlyRoomId] (.battlefield true)
+      (some (.life (.gain .you (.const 1)))) "land card"
   let zeroMidDeferred :=
     (match gZeroMid.pending with
      | .chooseReplacement p cs =>
@@ -3072,7 +3073,7 @@ continuity, plus `post.snapshot` in `.creatureYouControlDealtDamage` and
     !gZeroMid.events.any (fun e =>
       match e.change with
       | .rules (.player (.shuffled ..)) => true
-      | .rules (.player (.beheld ..)) => true
+      | .rules (.life (.gained ..)) => true
       | _ => false)
   let gZeroDone :=
     match gZeroMid.apply me (.chooseMode 1) with
@@ -3100,7 +3101,7 @@ continuity, plus `post.snapshot` in `.creatureYouControlDealtDamage` and
     noOneShotCauses gReqManyDone &&
     zeroMidDeferred &&
     gZeroDone.events.any (fun e => match e.change with | .rules (.player (.shuffled ..)) => true | _ => false) &&
-    gZeroDone.events.any (fun e => match e.change with | .rules (.player (.beheld _ .dragon)) => true | _ => false) &&
+    gZeroDone.events.any (fun e => match e.change with | .rules (.life (.gained _ 1)) => true | _ => false) &&
     gZeroDone.nextEffectId == gZeroMid.nextEffectId &&
     noOneShotCauses gZeroDone &&
     (gRestDone.object! restBear.id).status.plusOnePlusOne == 1 &&

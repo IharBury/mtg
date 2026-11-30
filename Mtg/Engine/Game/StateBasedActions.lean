@@ -137,18 +137,23 @@ def destroyPermanent (g : Game) (o : GameObject)
           | _ => pure ()
       | _ => pure ()
     return s
-  let candidates := mutSpecs.map (fun s => (ReplacementOrPrevention.replacement s).toCandidate)
-  match g.selectNextReplacementStep candidates #[] with
-  | .needChoice chooser choices _ =>
+  let pairs := mutSpecs.map fun s => ((ReplacementOrPrevention.replacement s).toCandidate, ())
+  let res :=
+    g.runReplacementLoopPure (none : Option ReplacementId)
+      (fun _ => pairs)
+      (fun _ chosen _ => some chosen.id)
+      (maxSteps := 1)
+  match res.choice?, res.state with
+  | some (chooser, choices), _ =>
     g.promptChooseReplacement chooser choices
       (.destroyPermanent o.id cause preBattlefield reason)
-  | .chosen chosen _ =>
-    let g := g.consumeReplacementOrder #[chosen.id]
-    let cause' := g.wrapReplacedCause chosen.id cause ctrl
+  | none, some chosenId =>
+    let g := g.consumeReplacementOrder #[chosenId]
+    let cause' := g.wrapReplacedCause chosenId cause ctrl
     let finalCause := g.resolveOptionalCause cause' (fallbackCtrl := ctrl)
     let oName := g.name o
     let (remKind, remAll, healDmg, remMsg) : CounterKind × Bool × Bool × String :=
-      match chosen.id.kind with
+      match chosenId.kind with
       | .saveFromDestroyRemoveCounters k =>
         (k, true, true, s!"All {k.oracleName} counters are removed from {oName} and all damage is healed instead of destroying it")
       | _ =>
@@ -161,7 +166,7 @@ def destroyPermanent (g : Game) (o : GameObject)
         g.record (GameEvent.damageMarkedCleared g.turnNumber #[o.id] (cause := finalCause))
       else g
     g.logMsg remMsg
-  | .none =>
+  | none, none =>
     g.moveToOwnerGraveyard o (reason.getD s!"{g.name o} is destroyed") (verb := some .destroy)
       (preBattlefield := preBattlefield) (cause := cause)
 

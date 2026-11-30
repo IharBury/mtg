@@ -180,7 +180,7 @@ private def equipDef16 : CardDef := {
     let gPromptSync := gStSync.resolveTop
     let gSyncDone := mustApply gPromptSync me (.sacrifice relId)
     let syncMayOk :=
-      (match gPromptSync.pending with | .maySacArtifactOrDiscard p 1 => p == me | _ => false) &&
+      (match gPromptSync.pending with | .resolutionChoice p (.chooseObjects { action := .payPickThen (.custom (.or _)) .., .. }) => p == me | _ => false) &&
       (gPromptSync.player me).life == 20 &&
       gSyncDone.pending == .none &&
       gSyncDone.stack.isEmpty &&
@@ -222,7 +222,7 @@ private def equipDef16 : CardDef := {
     let gOrPrompt := gOrSt.resolveTop
     let gOrResolved := mustApply gOrPrompt me (.chooseMode 0)
     let trigOrOk :=
-      (match gOrPrompt.pending with | .chooseTriggerOr p => p == me | _ => false) &&
+      (match gOrPrompt.pending with | .resolutionChoice p (.chooseOption (.mode (.interp false ..) ..)) => p == me | _ => false) &&
       (gOrPrompt.player me).life == 20 &&
       gOrResolved.pending == .none &&
       gOrResolved.stack.isEmpty &&
@@ -251,7 +251,8 @@ private def equipDef16 : CardDef := {
       kind := .turnFaceUp
       needsSacrificeOther := true
     }
-    let gMfPrompt := gMf0.changes #[.pushProposalScope me .turnFaceUp, .proposedSpell (some propMorph), .pending (.sacrificePermanent me mId)]
+    let gMfPrompt := gMf0.changes #[.pushProposalScope me .turnFaceUp, .proposedSpell (some propMorph),
+      .pending (.resolutionChoice me (.payProposalCost mId .sacrificeArtifactOrCreature))]
     let gMfPaused := mustApply gMfPrompt me (.sacrifice fodderId)
     let gMfDone := mustApply gMfPaused me (.chooseReplacement idExFod)
     let morphSacOk :=
@@ -729,19 +730,24 @@ private def equipDef16 : CardDef := {
     let p0 : PlayerId := ⟨0⟩
     let p1 : PlayerId := ⟨1⟩
     let p2 : PlayerId := ⟨2⟩
-    -- 9a. `.chooseSacrificeCreature`: `p0` already chose `b0`, then last remaining chooser `p1` concedes ->
-    --     `finishChosenSacrifices` runs and sacrifices `b0`!
+    -- 9a. APNAP `.sacrificeCreatures`: `p0` already chose `b0`, then last remaining chooser `p1` concedes ->
+    --     `sacrificePermanentsLoop` runs and sacrifices `b0`!
     let gS0 := addPermanent (addPermanent g3 bear p0 p0) hero p1 p1
     let b0 := (gS0.battlefield.filter (fun o => o.name == bear.name && o.controller == some p0))[0]!.id
-    let gS1 := gS0.change (.pending (.chooseSacrificeCreature p1 #[b0] #[]))
+    let gS1 := mustApply (gS0.beginSacrificeCreatures #[p0, p1]) p0 (.sacrifice b0)
     let gS2 := gS1.concede p1
     let sacFinishOk :=
       gS2.pending == .none &&
       !(gS2.findObject? b0).any (·.isOnBattlefield)
-    -- 9b. Multi-player `ResolutionChoice` (`.mayWheel 2 #[p2]` on `p1`): `p1` conceding advances prompt to `p2`!
-    let gW1 := g3.change (.pending (.resolutionChoice p1 (.mayWheel 2 #[p2])))
+    -- 9b. Multi-player `ResolutionChoice` (`mayWheel 2` on `p1` with `#[p2]` remaining): `p1` conceding advances prompt to `p2`!
+    let wheelChoice : ResolutionChoice :=
+      .chooseBool "may discard your hand and draw 2 cards (accept), or decline" (defaultAns := .decline)
+    let gW1 := (g3.chainTask (.interp {
+      ctx := { controller := p0 }
+      queue := #[]
+      stack := #[.collectPlayersChoice (.mayWheel 2) (some p1) #[p2] #[]] })).beginResolutionChoice p1 wheelChoice
     let gW2 := gW1.concede p1
-    let wheelAdvOk := gW2.pending == .resolutionChoice p2 (.mayWheel 2 #[])
+    let wheelAdvOk := gW2.pending == .resolutionChoice p2 wheelChoice
     -- 9c. `.chooseReplacement`: `p1` conceding while `Pending.chooseReplacement p1 ...` is open during `p0`'s effect
     --     resumes `pendingReplacement` (putting counters on `p0`'s Bear) instead of wiping `pendingReplacement := none`!
     let gR0 := addPermanent (addPermanent g3 bear p0 p0) samsonDef16 p1 p1
@@ -756,7 +762,7 @@ private def equipDef16 : CardDef := {
                       kind := .modifyCountersPut (some bR0) none 1 1 }) (cause := some testCause)
     -- Prompt `p1` on `pendingReplacement` for `addPlusOnePlusOneTo` on `bR0`:
     let gRP := gR0.promptChooseReplacement p1 #[idD1, idD2]
-      (.addPlusOnePlusOneTo bR0 2 false (some p0) (some testCause))
+      (.putCounters bR0 .plusOnePlusOne 2 (some p0) (some testCause) (some .gets))
     let gRLeft := gRP.concede p1
     let repResumeOk :=
       gRLeft.pending == .none &&
@@ -792,7 +798,9 @@ private def equipDef16 : CardDef := {
     let gDLast0 := (emptyHand g3 p1).applyEffect p0 garrukDiscardTwoEffect #[]
     let gDLast1 := gDLast0.concede p2
     let discardTwoLeaveOk :=
-      (match gD1.pending with | .resolutionChoice q (.chooseCards _ 2 .collectDiscard) => q == p2 | _ => false) &&
+      (match gD1.pending with
+       | .resolutionChoice q (.chooseObjects { policy := .range 2 2 false _, action := .resumeInterp, acceptDiscardAlias := true, .. }) => q == p2
+       | _ => false) &&
       (gD2.player p0).hand.size == p0HandBefore &&
       (gDLast1.player p0).hand.size == (g3.player p0).hand.size + 1 &&
       [gD1, gD2, gDLast1].all (fun g => Game.replayEvents g.events == g && allRulesEventsClassified g)
@@ -1150,7 +1158,8 @@ private def worldsDef17 : CardDef :=
   let gGolStack0 : Game := gGol0.putTriggeredAbilityOnStack me (gGol0.object! golId) gollumTrigAb "triggers" (eventCause := some testCause)
   let golPromptedOnStack : Bool :=
     match gGolStack0.pending with
-    | .resolutionChoice p (.stackTriggerUnusedMode _ (some sid) avail true) => p == me && sid == golId && avail == #[0, 1, 2]
+    | .resolutionChoice p (.chooseOption (.mode (.stackTriggerUnused _ (some sid) true) avail _)) =>
+      p == me && sid == golId && avail == #[0, 1, 2]
     | _ => false
   let gGolChosen0 : Game := mustApply gGolStack0 me (.chooseMode 2)
   let stackAbId := gGolChosen0.stack.back!.objectId
@@ -1179,12 +1188,16 @@ private def worldsDef17 : CardDef :=
     fourthSlice.any (fun e => e.cause? == some (.gameRule .noLegalMode)) &&
     !fourthSlice.any (fun e => match e.change with | .rules (.stackObject (.resolved ..)) => true | _ => false)
 
-  -- 4c. *Mister Hyde* (`.stackHydeMode`) and *The Ruinous Wrecking Crew* (`.upToTriggerModes`):
+  -- 4c. *Mister Hyde* (`.stackHyde`) and *The Ruinous Wrecking Crew* (`.stackTrigger` with `upTo := true`):
   let gHyde0 : Game := addPermanent miniAfterDraw misterHydeDef17 me me
   let hydeId := (gHyde0.battlefield.filter (·.name == misterHydeDef17.name))[0]!.id
   let hydeAb := misterHydeDef17.triggeredAbilities[0]!
   let gHydeStack : Game := gHyde0.putTriggeredAbilityOnStack me (gHyde0.object! hydeId) hydeAb "combat" (eventCause := some testCause)
-  let hydePromptOk : Bool := gHydeStack.pending == .resolutionChoice me (.stackHydeMode gHydeStack.stack.back!.objectId)
+  let hydePromptOk : Bool :=
+    match gHydeStack.pending with
+    | .resolutionChoice p (.chooseOption (.mode (.stackHyde objId) ..)) =>
+      p == me && objId == gHydeStack.stack.back!.objectId
+    | _ => false
   let gHydeMode0 : Game := (mustApply gHydeStack me (.chooseMode 0)).resolveTop
   let hydeResolvedOk : Bool := (gHydeMode0.object! hydeId).status.plusOnePlusOne == 1
 
@@ -1196,7 +1209,7 @@ private def worldsDef17 : CardDef :=
   let gCrewEntered : Game := gCrewCast.resolveTop.receivePriority me
   let crewPromptOnStackOk : Bool :=
     match gCrewEntered.pending with
-    | .resolutionChoice p (.upToTriggerModes _ 2 #[]) => p == me
+    | .resolutionChoice p (.chooseOption (.mode (.stackTrigger _ 2 #[] true false) ..)) => p == me
     | _ => false
   let oppLifeBefore := (gCrewEntered.player opp).life
   -- Mode 1 is `"Target opponent loses 2 life"`, then decline 2nd mode (`choose up to X`) and target `opp`:
@@ -1520,11 +1533,13 @@ private def worldsDef17 : CardDef :=
   let gWWWPrmpt : Game := gWWWCast.resolveTop
   let gWWWAfterMe : Game :=
     match gWWWPrmpt.pending with
-    | .resolutionChoice p (.worldsPutCreatures _) => mustApply gWWWPrmpt p (.choosePermanents #[heroInHand])
+    | .resolutionChoice p (.chooseObjects { action := .resumeInterp, liveZone? := some .hand, .. }) =>
+      mustApply gWWWPrmpt p (.choosePermanents #[heroInHand])
     | _ => gWWWPrmpt
   let gWWWDone : Game :=
     match gWWWAfterMe.pending with
-    | .resolutionChoice p (.worldsPutCreatures _) => mustApply gWWWAfterMe p .decline
+    | .resolutionChoice p (.chooseObjects { action := .resumeInterp, liveZone? := some .hand, .. }) =>
+      mustApply gWWWAfterMe p .decline
     | _ => gWWWAfterMe
   let wwwSlice := gWWWDone.events.extract preWWWRes gWWWDone.events.size
   let bPutHandToBf := wwwSlice.findSome? fun e =>
@@ -1573,7 +1588,7 @@ private def worldsDef17 : CardDef :=
   let p0 : PlayerId := ⟨0⟩
   let p1 : PlayerId := ⟨1⟩
   let p2 : PlayerId := ⟨2⟩
-  -- 8a1. `p0` concedes during `declareMulligan` -> `p1` and `p2` keep, `p1` gets `.mayBeginOnBattlefield`, and Turn 1 starts with `activePlayer == p1`!
+  -- 8a1. `p0` concedes during `declareMulligan` -> `p1` and `p2` keep, `p1` gets `.beginOnBattlefield`, and Turn 1 starts with `activePlayer == p1`!
   let gPre1 : Game := gPre0.concede p0
   let gPre2 : Game := keepOpeningHands gPre1 20
   let gPre3 : Game :=
@@ -1583,7 +1598,7 @@ private def worldsDef17 : CardDef :=
       while fuel > 0 do
         fuel := fuel - 1
         match g.pending with
-        | .resolutionChoice q (.mayBeginOnBattlefield _) => g := mustApply g q .accept
+        | .resolutionChoice q (.chooseBool _ _ _ _ (.beginOnBattlefield _) ..) => g := mustApply g q .accept
         | _ => fuel := 0
       return g
   let pregameConcedeMulliganOk : Bool :=
@@ -1592,11 +1607,11 @@ private def worldsDef17 : CardDef :=
     gPre3.turnNumber == 1 &&
     (gPre3.permanentsOf p1).any (·.name == "Phase17 Leyline")
 
-  -- 8a2. `p0` keeps through mulligans so `.mayBeginOnBattlefield` opens for `p0`, THEN `p0` concedes during `.mayBeginOnBattlefield`!
+  -- 8a2. `p0` keeps through mulligans so `.beginOnBattlefield` opens for `p0`, THEN `p0` concedes during `.beginOnBattlefield`!
   let gPreB0 : Game := keepOpeningHands gPre0 20
   let p0PromptedBeginOk : Bool :=
     match gPreB0.pending with
-    | .resolutionChoice q (.mayBeginOnBattlefield _) => q == p0
+    | .resolutionChoice q (.chooseBool _ _ _ _ (.beginOnBattlefield _) ..) => q == p0
     | _ => false
   let gPreB1 : Game := gPreB0.concede p0
   let gPreB2 : Game :=
@@ -1606,7 +1621,7 @@ private def worldsDef17 : CardDef :=
       while fuel > 0 do
         fuel := fuel - 1
         match g.pending with
-        | .resolutionChoice q (.mayBeginOnBattlefield _) => g := mustApply g q .decline
+        | .resolutionChoice q (.chooseBool _ _ _ _ (.beginOnBattlefield _) ..) => g := mustApply g q .decline
         | _ => fuel := 0
       return g
   let pregameConcedeBeginOk : Bool :=
@@ -1793,7 +1808,9 @@ private def worldsDef17 : CardDef :=
   let trOwner : PlayerId := ⟨1⟩
   let gTr1 : Game := addPermanent gTr0 bear trOwner trOwner
   let trBear := (gTr1.battlefield.filter (fun o => o.name == bear.name && o.owner == trOwner))[0]!.id
-  let gTrPrompt : Game := gTr1.change (.pending (.resolutionChoice trOwner (.tricksterLibrary trCaster trBear none)))
+  let gTrPrompt : Game := gTr1.change (.pending (.resolutionChoice trOwner
+    (.chooseOption (.mode (.interp true "second from the top" (some trBear) false 0 (some trCaster))
+      #[0, 1] "choose second from the top (mode 1) or bottom (mode 2)"))))
   let gTrConceded : Game := gTrPrompt.concede trCaster
   let gTrNoopHelper : Game := gTrConceded.applyOwnerPutsLibraryThenConnive trCaster #[Target.permanent trBear]
   let tricksterCasterLeaveOk : Bool :=
@@ -2214,13 +2231,13 @@ private def mkThreePlayer18 (_seed : UInt64 := 0) : Game := miniThreePlayer
   let (gMod1, _) := gMod0.putOntoBattlefield modH me (cause := some testCause)
   let gModP1 : Game := gMod1.receivePriority me
   let copy0PausedOk : Bool :=
-    (match gModP1.pending with | .resolutionChoice p (.triggerModes _ 1 #[]) => p == me | _ => false) &&
+    (match gModP1.pending with | .resolutionChoice p (.chooseOption (.mode (.stackTrigger _ 1 #[] false false) ..)) => p == me | _ => false) &&
     gModP1.stack.size == 1 &&
     gModP1.waitingTriggers.size == 1 &&
     gModP1.waitingTriggers[0]!.ordered
   let gModP2 : Game := mustApply gModP1 me (.chooseMode 0)
   let copy1PausedOk : Bool :=
-    (match gModP2.pending with | .resolutionChoice p (.triggerModes _ 1 #[]) => p == me | _ => false) &&
+    (match gModP2.pending with | .resolutionChoice p (.chooseOption (.mode (.stackTrigger _ 1 #[] false false) ..)) => p == me | _ => false) &&
     gModP2.stack.size == 2 &&
     gModP2.waitingTriggers.isEmpty
   let lifePreMod := (gMod0.player me).life
@@ -2262,7 +2279,7 @@ private def mkThreePlayer18 (_seed : UInt64 := 0) : Game := miniThreePlayer
   let gTwStack : Game := gTw0.putTriggeredAbilityOnStack me twSrc tapUntapAb "enter" (eventCause := some testCause)
   let twModePromptOnStack : Bool :=
     match gTwStack.pending with
-    | .resolutionChoice p (.triggerModes _ 1 #[]) => p == me
+    | .resolutionChoice p (.chooseOption (.mode (.stackTrigger _ 1 #[] false false) ..)) => p == me
     | _ => false
   let gTwMode0 : Game := mustApply gTwStack me (.chooseMode 0)
   let twTargetPromptOnStack : Bool := gTwMode0.pending == .chooseTargets me
@@ -2270,7 +2287,7 @@ private def mkThreePlayer18 (_seed : UInt64 := 0) : Game := miniThreePlayer
   let gTwRes : Game := gTwTargeted.resolveTop
   let twOk : Bool := twModePromptOnStack && twTargetPromptOnStack && (gTwRes.object! oppHeroId).status.tapped
 
-  -- 4d. Hawkeye Trick Arrows (`Effect.hawkeyeModeEffects` with `maxModes := .eventAmount`, `lastKnownPower := some 2`): prompts `.hawkeyeModes` on stack placement; declining keeps 0-mode ability on stack!
+  -- 4d. Hawkeye Trick Arrows (`Effect.hawkeyeModeEffects` with `maxModes := .eventAmount`, `lastKnownPower := some 2`): prompts `.stackTrigger` (`isHawkeye := true`) on stack placement; declining keeps 0-mode ability on stack!
   let gHk0 : Game := addPermanent (addPermanent miniAfterDraw bear me me) hero opp18 opp18
   let hkSrc := (gHk0.battlefield.filter (·.name == bear.name))[0]!
   let gHkStack : Game :=
@@ -2279,7 +2296,7 @@ private def mkThreePlayer18 (_seed : UInt64 := 0) : Game := miniThreePlayer
       (lastKnownPower := some 2)
   let hkPromptOnStack : Bool :=
     match gHkStack.pending with
-    | .resolutionChoice p (.hawkeyeModes 2 #[] (some _)) => p == me
+    | .resolutionChoice p (.chooseOption (.mode (.stackTrigger _ 2 #[] true true) ..)) => p == me
     | _ => false
   let gHkZero : Game := mustApply gHkStack me .decline
   let hkZeroStaysOnStack : Bool :=
@@ -2404,13 +2421,13 @@ private def mkThreePlayer18 (_seed : UInt64 := 0) : Game := miniThreePlayer
   let gVenPrompt : Game := gRtCast.applyAbilityEffect me venserEff #[Target.card boltStackId]
   let venCopiesPromptOk : Bool :=
     match gVenPrompt.pending with
-    | .resolutionChoice p (.newTargetsForCopies cs) => p == me && cs.size == 2
+    | .resolutionChoice p (.retargetStackObjects cs ..) => p == me && cs.size == 2
     | _ => false
   let gVenRetargeted : Game :=
     let g1 := mustApply gVenPrompt me (.choosePermanents #[tHero])
     mustApply g1 me .decline
 
-  -- Copy-cause-spell also prompts `.newTargetsForCopies #[copyId]`!
+  -- Copy-cause-spell also prompts `.retargetStackObjects #[copyId]`!
   let copyCauseEff : Effect := { body := .stack (.copyStackObject .triggerSubject (.const 1) true) }
   let abId : ObjectId := ⟨gRtCast.nextObjectId⟩
   let gCauseStacked : Game :=
@@ -2420,7 +2437,7 @@ private def mkThreePlayer18 (_seed : UInt64 := 0) : Game := miniThreePlayer
   let gCausePrompt : Game := gCauseStacked.resolveTop
   let copyCausePromptOk : Bool :=
     match gCausePrompt.pending with
-    | .resolutionChoice p (.newTargetsForCopies cs) => p == me && cs.size == 1
+    | .resolutionChoice p (.retargetStackObjects cs ..) => p == me && cs.size == 1
     | _ => false
   let gCauseDone : Game := mustApply gCausePrompt me .decline
 
@@ -2447,21 +2464,21 @@ private def mkThreePlayer18 (_seed : UInt64 := 0) : Game := miniThreePlayer
   let gSwCast : Game :=
     mustApply (mustApply gSw0 me (.cast swCard)) me (.targets #[.permanent swBear, .permanent swHero])
   let swSpellId := gSwCast.stack.back!.objectId
-  -- Swap `[swBear, swHero]` -> `[swHero, swBear]` via `.newTargetsForCopies`:
-  let gSwPrompt : Game := gSwCast.beginResolutionChoice me (.newTargetsForCopies #[swSpellId]) "retarget"
+  -- Swap `[swBear, swHero]` -> `[swHero, swBear]` via `.retargetStackObjects`:
+  let gSwPrompt : Game := gSwCast.beginResolutionChoice me (.retargetStackObjects #[swSpellId]) "retarget"
   let gSwSwapped : Game :=
     mustApply (mustApply gSwPrompt me (.choosePermanents #[swHero])) me (.choosePermanents #[swBear])
   let swapTargetsOk : Bool :=
     (gSwSwapped.stackEntry? swSpellId).map (·.targets) == some #[Target.permanent swHero, Target.permanent swBear]
   -- Incomplete edit: pick `swRel1` (artifact only) for slot 0, then `.decline` slot 1 (`swBear` is creature only) => reverts to `[swHero, swBear]`!
-  let gSwInc0 : Game := gSwSwapped.beginResolutionChoice me (.newTargetsForCopies #[swSpellId]) "retarget incomplete"
+  let gSwInc0 : Game := gSwSwapped.beginResolutionChoice me (.retargetStackObjects #[swSpellId]) "retarget incomplete"
   let gSwReverted : Game :=
     mustApply (mustApply gSwInc0 me (.choosePermanents #[swRel1])) me .decline
   let revertIncompleteOk : Bool :=
     (gSwReverted.stackEntry? swSpellId).map (·.targets) == some #[Target.permanent swHero, Target.permanent swBear]
   -- Valid switch to `[swRel1, swRel2]` works:
   let gSwValidArt : Game :=
-    let g1 := gSwReverted.beginResolutionChoice me (.newTargetsForCopies #[swSpellId]) "retarget artifacts"
+    let g1 := gSwReverted.beginResolutionChoice me (.retargetStackObjects #[swSpellId]) "retarget artifacts"
     mustApply (mustApply g1 me (.choosePermanents #[swRel1])) me (.choosePermanents #[swRel2])
   let validArtRetargetOk : Bool :=
     (gSwValidArt.stackEntry? swSpellId).map (·.targets) == some #[Target.permanent swRel1, Target.permanent swRel2]
@@ -3153,7 +3170,13 @@ private def mkTwoHeadedGiant19 (_seed : UInt64 := 0) : Game := miniTwoHeadedGian
     | _, _ => false
   let discId := (miniAfterDraw.player me).hand.back!
   let gSourceless0 : Game :=
-    miniAfterDrawFrame.beginResolutionChoice me (.mayPayPickThen .discardACard .noop none) "Discard a card?"
+    miniAfterDrawFrame.beginResolutionChoice me (.chooseObjects {
+      candidates := (miniAfterDraw.player me).hand
+      prompt := "may discard a card, or decline"
+      policy := .costPick .discardACard none true
+      action := .payPickThen .discardACard .noop none
+      acceptDiscardAlias := true
+    }) "Discard a card?"
   let preSlIdx := gSourceless0.events.size
   let gSourcelessPaid : Game := mustApply gSourceless0 me (.choosePermanents #[discId])
   let sourcelessForObjOk := (gSourcelessPaid.events.extract preSlIdx gSourcelessPaid.events.size).any fun e =>
@@ -3318,7 +3341,7 @@ private def mkTwoHeadedGiant19 (_seed : UInt64 := 0) : Game := miniTwoHeadedGian
   let copyGuardsOk : Bool :=
     gCpUntargeted.pending == Pending.none &&
     gCpUntargeted.stack.size == 3 &&
-    (match gCpTPrompt.pending with | .resolutionChoice p (.newTargetsForCopies _) => p == me | _ => false) &&
+    (match gCpTPrompt.pending with | .resolutionChoice p (.retargetStackObjects ..) => p == me | _ => false) &&
     gCpTDeclined.pending == Pending.none &&
     gCpLost.pending == Pending.none
 
@@ -3881,14 +3904,20 @@ private def mkTwoHeadedGiant20 (_seed : UInt64 := 0) : Game := miniTwoHeadedGian
     !gFlash2hgMateCast.cosmicAwarenessFlash ⟨0⟩ &&
     gFlash3pOppCast.cosmicAwarenessFlash ⟨0⟩
 
-  -- 4c. Optional mana payment in `ResolutionChoices` (`mayPaySymbolsThen`) threads `forObject := some srcId`!
+  -- 4c. Optional mana payment in `ResolutionChoices` (`chooseBool` with mana cost) threads `forObject := some srcId`!
   let gMayPay0 : Game :=
     (addPermanent miniAfterDraw hero me me).addMana me (.colored .red) 1 (cause := some testCause)
   let mpHeroId := (gMayPay0.battlefield.filter (·.name == hero.name))[0]!.id
   let preMpEvs := gMayPay0.events.size
   let gMayPayDone : Game :=
     gMayPay0.withResolvingContext (some mpHeroId) me fun g =>
-      let gPrompt := g.change (.pending (.resolutionChoice me (.mayPaySymbolsThen #[.colored .red] (Instruction.gainLifeFixed 1) mpHeroId)))
+      let gPrompt := (g.chainTask (.interp {
+        ctx := { controller := me, sourceId := some mpHeroId }
+        queue := #[]
+        stack := #[.onBoolChoice (Instruction.gainLifeFixed 1) .noop] })).change
+        (.pending (.resolutionChoice me (.chooseBool "may pay {R}"
+          (cost? := some (CostSpec.ofMana ⟨#[.colored .red]⟩))
+          (sourceId := some mpHeroId))))
       match gPrompt.answerResolutionChoice me .accept with
       | .ok g' => g'
       | .error e => panic! e
@@ -4009,7 +4038,7 @@ private def mkTwoHeadedGiant20 (_seed : UInt64 := 0) : Game := miniTwoHeadedGian
     mustApply (mustApply gPbbTrigRes me (.choosePermanents #[oppHeroId])) me .decline
   let copyXTimesOk : Bool :=
     (match gPbbTrigRes.pending with
-     | .resolutionChoice p (.newTargetsForCopies cs) => p == me && cs.size == 2
+     | .resolutionChoice p (.retargetStackObjects cs ..) => p == me && cs.size == 2
      | _ => false) &&
     gPbbRetargeted.pending == .none &&
     gPbbRetargeted.stack.size == 3
@@ -4037,7 +4066,7 @@ private def mkTwoHeadedGiant20 (_seed : UInt64 := 0) : Game := miniTwoHeadedGian
   let gTw1 : Game :=
     (gTw0.putStackEntry me twSpId).record
       (GameEvent.announced gTw0.turnNumber twSpId (costs := #[.teamwork #[⟨10⟩, ⟨11⟩]]))
-  let gTwCopyPrompt : Game := gTw1.change (.pending (.resolutionChoice me (.newTargetsForCopies #[twSpId])))
+  let gTwCopyPrompt : Game := gTw1.change (.pending (.resolutionChoice me (.retargetStackObjects #[twSpId])))
   let teamworkIsolationOk : Bool :=
     !gTw1.spellPaidTeamwork &&
     gTwCopyPrompt.spellPaidTeamwork

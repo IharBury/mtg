@@ -97,64 +97,14 @@ def drawPerSevenCardGraveyard (g : Game) (p : PlayerId) : Game :=
 
 /-- Pause-safe loop discarding `ids` from `p`'s hand inside an open batch. -/
 def discardHandIdsLoop (g : Game) (p : PlayerId) (ids : Array ObjectId)
-    (logEach : Bool := false) (cause : Option EventCause := none) : Game := Id.run do
-  if g.sbaPaused then
-    return g.chainWork
-      (.finishPostStep (.discardHandIdsLoop p ids logEach cause))
-  let mut g := g
-  for i in [0:ids.size] do
-    let id := ids[i]!
-    match g.findObject? id with
-    | none => pure ()
-    | some o =>
-      if o.zone == .hand p && isDiscardableCard o then
-        let msg := s!"{(g.player p).name} discards {g.name o}"
-        let owner := o.owner
-        let (g', _) := g.move id (.graveyard owner) none (verb := some .discard)
-          (actor := some p) (cause := cause)
-        g := g'
-        if g.sbaPaused then
-          if logEach then
-            g := g.chainWork (.finishPostStep (.logDiscardIfInGraveyard id owner msg))
-          let rem := ids.extract (i + 1) ids.size
-          if !rem.isEmpty then
-            g := g.chainWork
-              (.finishPostStep (.discardHandIdsLoop p rem logEach cause))
-          return g
-        if logEach && (g.followMovedToZone? id (· == .graveyard owner)).isSome then
-          g := g.logMsg msg
-  return g
+    (logEach : Bool := false) (cause : Option EventCause := none) : Game :=
+  g.runMoveBatch #[] (.discard (ids.map (p, ·)) logEach) cause
 
 /-- Pause-safe loop discarding `(p, id)` pairs across multiple players inside a
 single shared open batch (CR 101.4 / 603.2c / 701.9b). -/
 def discardMultiHandIdsLoop (g : Game) (remaining : Array (PlayerId × ObjectId))
-    (logEach : Bool := false) (cause : Option EventCause := none) : Game := Id.run do
-  if g.sbaPaused then
-    return g.chainWork
-      (.finishPostStep (.discardMultiHandIdsLoop remaining logEach cause))
-  let mut g := g
-  for i in [0:remaining.size] do
-    let (p, id) := remaining[i]!
-    match g.findObject? id with
-    | none => pure ()
-    | some o =>
-      if g.stillInGame p && o.zone == .hand p && isDiscardableCard o then
-        let msg := s!"{(g.player p).name} discards {g.name o}"
-        let owner := o.owner
-        let (g', _) := g.move id (.graveyard owner) none (verb := some .discard)
-          (actor := some p) (cause := cause)
-        g := g'
-        if g.sbaPaused then
-          if logEach then
-            g := g.chainWork (.finishPostStep (.logDiscardIfInGraveyard id owner msg))
-          let rem := remaining.extract (i + 1) remaining.size
-          if !rem.isEmpty then
-            g := g.chainWork
-              (.finishPostStep (.discardMultiHandIdsLoop rem logEach cause))
-          return g
-        if logEach && (g.followMovedToZone? id (· == .graveyard owner)).isSome then
-          g := g.logMsg msg
-  return g
+    (logEach : Bool := false) (cause : Option EventCause := none) : Game :=
+  g.runMoveBatch #[] (.discard remaining logEach) cause
 
 /-- Discard every card in `p`'s hand. Zero cards is a legal discard and is
 logged (Sauron, the Dark Lord). -/
@@ -193,7 +143,7 @@ def mayDiscardHandDrawThatMany (g : Game) (p : PlayerId) (doDiscard : Bool) : Ga
     let g := g.discardEntireHand p
     if n == 0 then g
     else if g.sbaPaused then
-      g.chainWork (.finishPostStep (.wheelDrawThenOfferNext p n))
+      g.chainWork (.finishPostStep (.drawCardsPlayer p n none))
     else g.draw p n
 
 /-- Discard the hand, then draw `n` cards. An empty hand is a legal discard
@@ -204,13 +154,13 @@ def discardHandThenDraw (g : Game) (p : PlayerId) (n : Nat) : Game :=
     let g := g.discardEntireHand p
     if n == 0 then g
     else if g.sbaPaused then
-      g.chainWork (.finishPostStep (.wheelDrawThenOfferNext p n))
+      g.chainWork (.finishPostStep (.drawCardsPlayer p n none))
     else g.draw p n
 
 /-- Move or put each card in `remainingIds` onto the battlefield sequentially,
-pausing on `Pending.chooseReplacement` (`WorkStep.putToBattlefieldLoop`)
-and running `afterPermanentEnters` / `afterLandEnters` (plus optional haste,
-entry log, or Food-artifact log) only after all cards have finished entering. -/
+pausing on `Pending.chooseReplacement` (`WorkStep.enterBattlefieldBatch`)
+and running `afterPermanentEnters` (plus optional haste, entry log, or
+Food-artifact log) only after all cards have finished entering. -/
 def putToBattlefieldLoop (g : Game) (controller : PlayerId)
     (remainingIds : Array ObjectId)
     (enteredFromIds : Array ObjectId := #[])
@@ -221,63 +171,12 @@ def putToBattlefieldLoop (g : Game) (controller : PlayerId)
     (onlyFoodArtifact : Bool := false)
     (entryLog : PutBattlefieldEntryLog := .none)
     (cause : Option EventCause := none)
-    (preBattlefield : Option (Array GameObject) := none) : Game := Id.run do
-  if g.sbaPaused then
-    return g.chainWork
-      (.putToBattlefieldLoop controller remainingIds enteredFromIds
-        useCardOwner haste tapped isLandEnters onlyFoodArtifact entryLog cause preBattlefield)
-  let preBf := preBattlefield.getD g.battlefield
-  let mut g := g
-  let mut entered := enteredFromIds
-  for i in [0:remainingIds.size] do
-    let id := remainingIds[i]!
-    match g.findObject? id with
-    | none => pure ()
-    | some o =>
-      if onlyFoodArtifact && (o.zone != .graveyard o.owner || !isDiscardableCard o) then
-        pure ()
-      else
-        let ctrl := if useCardOwner then o.owner else controller
-        let (g', _) :=
-          if onlyFoodArtifact then
-            g.move id .battlefield (some ctrl)
-              (summoningSick := true) (applyHope := false)
-              (onlyFoodArtifact := true) (preBattlefield := some preBf) (cause := cause)
-          else
-            g.putOntoBattlefield id ctrl (tapped := tapped)
-              (preBattlefield := some preBf) (cause := cause)
-        g := g'
-        entered := entered.push id
-        if g.sbaPaused then
-          let rem := remainingIds.extract (i + 1) remainingIds.size
-          return g.chainWork
-            (.putToBattlefieldLoop controller rem entered
-              useCardOwner haste tapped isLandEnters onlyFoodArtifact entryLog cause (some preBf))
-  for j in [0:entered.size] do
-    let fromId := entered[j]!
-    match g.followMovedToZone? fromId (· == .battlefield) with
-    | none => pure ()
-    | some enteredObj =>
-      match entryLog with
-      | .none => pure ()
-      | .enters => g := g.logMsg s!"{g.name enteredObj} enters the battlefield"
-      | .entersTapped => g := g.logMsg s!"{g.name enteredObj} enters tapped"
-      if haste then
-        g := g.createEffect (.keywordsUntilEot enteredObj.id #[Keyword.haste]) (cause := cause)
-      if onlyFoodArtifact then
-        if let some cur := g.findObject? enteredObj.id then
-          g := g.logMsg s!"{g.name cur} returns as a Food artifact"
-      g :=
-        if isLandEnters then g.afterLandEnters (g.object! enteredObj.id)
-        else g.afterPermanentEnters (g.object! enteredObj.id)
-      if g.sbaPaused then
-        let remEntered := entered.extract (j + 1) entered.size
-        if !remEntered.isEmpty then
-          g := g.chainWork
-            (.putToBattlefieldLoop controller #[] remEntered
-              useCardOwner haste tapped isLandEnters onlyFoodArtifact entryLog cause (some preBf))
-        return g
-  return g
+    (preBattlefield : Option (Array GameObject) := none) : Game :=
+  let _ := isLandEnters
+  g.enterBattlefieldBatch controller remainingIds (enteredFromIds.map (·, ""))
+    (useCardOwner := useCardOwner) (haste := haste) (tapped := tapped)
+    (onlyFoodArtifact := onlyFoodArtifact) (entryLog := entryLog)
+    (cause := cause) (preBattlefield := preBattlefield)
 
 /-- Put the returned cards onto the battlefield as Food artifacts only.
 They keep name, mana cost, mana value, abilities, and legendary. -/
@@ -355,7 +254,13 @@ partial def exileUntilInstantOrSorceryLoop (g : Game) (victim controller : Playe
     if promptChoice then
       if !g.stillInGame controller then return g
       else
-        return g.beginResolutionChoice controller (.mayCastGrima instId others victim)
+        return g.beginResolutionChoice controller
+          (.castDuringResolution {
+            eligible := #[instId]
+            withoutPaying := true
+            acceptSingle := true
+            cleanup := .bottomExiledRandom victim others
+            prompt := "may cast the exiled instant or sorcery without paying its mana cost (accept), or decline" })
           s!"{(g.player controller).name} may cast {g.name (g.object! instId)} without paying its mana cost"
     else if castTheCard then
       let (g', _) := g.move instId .stack (some controller)
@@ -415,31 +320,15 @@ def applyRiddlesToHandLoop (g : Game) (p : PlayerId)
         g.moveCardsToGraveyardLoop toGy
 
 /-- Move each card in `ids` sequentially into `.exile`, pausing via
-`PostStep.exileCardsLoop` on `Pending.chooseReplacement` / `sbaPaused`
+`WorkStep.moveBatch` on `Pending.chooseReplacement` / `sbaPaused`
 (CR 616.1 / 704.3). -/
 def exileCardsLoop (g : Game) (ids : Array ObjectId)
     (cause : Option EventCause := none) : Game :=
   if ids.isEmpty then g
-  else if g.sbaPaused || (match g.pending with | .chooseReplacement .. => true | _ => false) then
-    g.chainWork (.finishPostStep (.exileCardsLoop ids cause))
+  else if ids.size > 1 && g.currentBatch.isNone && !g.sbaPaused then
+    g.withBatch cause fun g => g.runMoveBatch ids .exile cause
   else
-    let runLoop (g : Game) : Game := Id.run do
-      let mut g := g
-      for i in [0:ids.size] do
-        let id := ids[i]!
-        if g.findObject? id |>.isSome then
-          g := (g.move id .exile none (cause := cause)).1
-          if g.sbaPaused || (match g.pending with | .chooseReplacement .. => true | _ => false) then
-            let rem := ids.extract (i + 1) ids.size
-            if !rem.isEmpty then
-              g := g.chainWork
-                (.finishPostStep (.exileCardsLoop rem cause))
-            return g
-      return g
-    if ids.size > 1 && g.currentBatch.isNone then
-      g.withBatch cause runLoop
-    else
-      runLoop g
+    g.runMoveBatch ids .exile cause
 
 /-- Put one Riddles pile into `p`'s hand and the other into the graveyard.
 The face-down pile is not revealed when it is the one that goes to hand. -/
@@ -666,7 +555,9 @@ def offerExploreMayGraveyard (g : Game) (p : PlayerId) (cardId : ObjectId) : Gam
   else if (g.player p).library.back? != some cardId then g
   else
     let cName := (g.findObject? cardId).map g.name |>.getD "the revealed card"
-    g.beginResolutionChoice p (.exploreMayGraveyard cardId)
+    g.beginResolutionChoice p
+      (.chooseBool s!"may put {cName} into your graveyard (accept), or decline"
+        (defaultAns := .decline) (kind := .exploreGraveyard cardId))
       s!"{(g.player p).name} may put {cName} into their graveyard"
 
 end Game

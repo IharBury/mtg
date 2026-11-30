@@ -21,7 +21,21 @@ def beginSacrificeCreatures (g : Game) (players : Array PlayerId)
       s!"{(g.player p).name} has no creature to sacrifice")
     g.finishChosenSacrifices chosen
   | some (p, rest) =>
-    (g.change (.pending (.chooseSacrificeCreature p chosen rest))).logMsg
+    let cands := (g.creaturesControlledBy p).map (·.id)
+    let preChosen := if chosen.isEmpty then #[] else #[(p, chosen)]
+    let g := g.chainTask (.interp {
+      ctx := { controller := p }
+      queue := #[]
+      stack := #[.collectPlayersChoice (.sacrificeCreatures (.hasType .creature)) (some p) rest preChosen] })
+    g.beginResolutionChoice p
+      (.chooseObjects {
+        candidates := cands
+        prompt := "sacrifice a creature"
+        policy := .range 1 1 false
+        defaultPick := .first 1
+        action := .resumeInterp
+        acceptSacrificeAlias := true
+        liveZone? := some .battlefield })
       s!"{(g.player p).name} must sacrifice a creature"
 
 /-- Close `g.discardBatch` when it owns `g.currentBatch`, evaluating batch-level
@@ -95,7 +109,22 @@ def beginDiscardCards (g : Game) (players : Array PlayerId) (count : Nat := 1)
           let g := g.change (.pauseBatch batchId batchCause (some startIdx) none)
           g.change (.discardBatch (some (batchId, startIdx)))
         else g
-      (g.change (.pending (.chooseDiscardCard p rest))).logMsg
+      let hand := g.discardableHandIds p
+      let policy : ObjectChoicePolicy :=
+        if g.thirstDiscardsLeft > 0 then
+          .discardOrType g.thirstDiscardsLeft g.thirstDiscardType
+        else
+          let want := if g.pendingDiscardsLeft > 0 then g.pendingDiscardsLeft else 1
+          let nReq := Nat.min want hand.size
+          .range nReq nReq false
+      g.beginResolutionChoice p
+        (.chooseObjects {
+          candidates := hand
+          prompt := "discard a card"
+          policy
+          defaultPick := .last 1
+          action := .discardChain rest
+          acceptDiscardAlias := true })
         s!"{(g.player p).name} must discard a card"
 
 /-- Draw `cards`, then start `discardRounds` discard choices for `p`. -/
@@ -150,71 +179,58 @@ def applyConnive (g : Game) (controller : PlayerId) (sourceId : Option ObjectId)
     -- CR 616.1 replacement loop for Leader's `.extraDrawOnConnive` ("If a
     -- creature you control would connive, draw a card, then that creature
     -- connives instead", CR 614.5).
-    let (extraDraws, curApplied, choice?) :
-        Array (Nat × ReplacementId) × Array ReplacementId × Option (PlayerId × Array ReplacementId) := Id.run do
-      let mut draws : Array (Nat × ReplacementId) := #[]
-      let mut curApplied : Array ReplacementId := #[]
-      let mut choice? : Option (PlayerId × Array ReplacementId) := none
-      let mut fuel := 32
-      while fuel > 0 do
-        fuel := fuel - 1
-        let mut specs : Array (ReplacementSpec × Nat) := #[]
-        for o in g.battlefield do
-          let srcCtrl := (g.controllerOf o).getD o.owner
-          let env : EvalEnv := { controller := srcCtrl, sourceId := some o.id }
-          for ab in g.staticAbilities o do
-            match ab with
-            | .replacement cond? spec =>
-              if cond?.all (EvalExpr.evalCondition g env) then
-                for sp in spec.flatten do
-                  match sp with
-                  | .extraDrawOnConnive who sc n =>
-                    let conniverOk :=
-                      match sourceId.bind (EvalExpr.resolveObjectView? g env) with
-                      | some v => EvalExpr.evalObjectPred g env v sc.pred
-                      | none => true
-                    if n > 0 && EvalExpr.matchesPlayerFilter g env who controller && conniverOk then
-                      specs := specs.push (
-                        { id := { kind := .extraDrawOnConnive, object := some o.id }
-                          source := some o.id
-                          controller := some srcCtrl
-                          affectedPlayer := controller
-                          kind := .extraDrawOnConnive controller n }, n)
-                  | _ => pure ()
-            | _ => pure ()
-        for (_, eff) in g.activeEffects do
-          match eff with
-          | .replacement spec d =>
-            if g.durationActive d then
-              match spec.kind with
-              | .extraDrawOnConnive who n =>
-                if who == controller then specs := specs.push ({ spec with affectedPlayer := controller }, n)
+    let res :=
+      g.runReplacementLoopPure (#[] : Array (Nat × ReplacementId))
+        (fun _ => Id.run do
+          let mut pairs : Array (ReplacementCandidate × Nat) := #[]
+          for o in g.battlefield do
+            let srcCtrl := (g.controllerOf o).getD o.owner
+            let env : EvalEnv := { controller := srcCtrl, sourceId := some o.id }
+            for ab in g.staticAbilities o do
+              match ab with
+              | .replacement cond? spec =>
+                if cond?.all (EvalExpr.evalCondition g env) then
+                  for sp in spec.flatten do
+                    match sp with
+                    | .extraDrawOnConnive who sc n =>
+                      let conniverOk :=
+                        match sourceId.bind (EvalExpr.resolveObjectView? g env) with
+                        | some v => EvalExpr.evalObjectPred g env v sc.pred
+                        | none => true
+                      if n > 0 && EvalExpr.matchesPlayerFilter g env who controller && conniverOk then
+                        let spec : ReplacementSpec :=
+                          { id := { kind := .extraDrawOnConnive, object := some o.id }
+                            source := some o.id
+                            controller := some srcCtrl
+                            affectedPlayer := controller
+                            kind := .extraDrawOnConnive controller n }
+                        pairs := pairs.push ((ReplacementOrPrevention.replacement spec).toCandidate, n)
+                    | _ => pure ()
               | _ => pure ()
-          | _ => pure ()
-        let candidates := specs.map (fun (s, _) => (ReplacementOrPrevention.replacement s).toCandidate)
-        match g.selectNextReplacementStep candidates curApplied with
-        | .none => fuel := 0
-        | .needChoice chooser choices _ =>
-          choice? := some (chooser, choices)
-          fuel := 0
-        | .chosen chosen _ =>
-          match specs.find? (fun (s, _) => s.id == chosen.id) with
-          | none => fuel := 0
-          | some (_, n) =>
-            curApplied := curApplied.push chosen.id
-            draws := draws.push (n, chosen.id)
-      return (draws, curApplied, choice?)
-    match choice? with
+          for (_, eff) in g.activeEffects do
+            match eff with
+            | .replacement spec d =>
+              if g.durationActive d then
+                match spec.kind with
+                | .extraDrawOnConnive who n =>
+                  if who == controller then
+                    pairs := pairs.push ((ReplacementOrPrevention.replacement { spec with affectedPlayer := controller }).toCandidate, n)
+                | _ => pure ()
+            | _ => pure ()
+          return pairs)
+        (fun draws chosen n => draws.push (n, chosen.id))
+        (maxSteps := 32)
+    match res.choice? with
     | some (chooser, choices) =>
       g.promptChooseReplacement chooser choices (.connive controller sourceId)
     | none =>
-      let g := g.consumeReplacementOrder curApplied
+      let g := g.consumeReplacementOrder res.applied
       let g := g.change (.conniveSource sourceId)
       let g := g.logMsg s!"{(g.player controller).name}'s creature connives"
       let conniveDrawCause :=
-        extraDraws.foldl (fun acc (_, rid) =>
+        res.state.foldl (fun acc (_, rid) =>
           g.wrapReplacedCause rid acc (some controller)) none
-      g.finishConniveDraws controller extraDraws conniveDrawCause .draws
+      g.finishConniveDraws controller res.state conniveDrawCause .draws
   g.withContinuationFrame run
 
 /-- Finish a pending connive after a card is discarded. -/
@@ -263,146 +279,23 @@ def beginMayHaveVillainConnive (g : Game) (controller : PlayerId)
       match g.findObject? villainId with
       | some o => g.name o
       | none => "the Villain"
-    (g.change (.pending (.mayHaveVillainConnive controller sourceId villainId))).logMsg
+    let g := g.chainTask (.interp {
+      ctx := { controller, sourceId := some sourceId, triggerSubjectId := some villainId }
+      queue := #[]
+      stack := #[.onBoolChoice (.player (.connive .triggerSubject)) .noop] })
+    g.beginResolutionChoice controller
+      (.chooseBool s!"may have {who} connive"
+        (defaultAns := .acceptForAgent)
+        (kind := .interp)
+        (sourceId := some sourceId)
+        (guard := {
+          optionalOnceSource? := some sourceId
+          declineLog? := some s!"{(g.player controller).name} declines to have the Villain connive" }))
       s!"{(g.player controller).name} may have {who} connive (do this only once each turn)"
 
-/-- Accept Baron Strucker's optional connive (MSH 422). -/
-def haveVillainConnive (g : Game) (p : PlayerId) : Except String Game := do
-  match g.pending with
-  | .mayHaveVillainConnive q sourceId villainId =>
-    if p != q then
-      throw s!"Only {(g.player q).name} may have the Villain connive"
-    return (g.withFreshTaskScope fun g =>
-      let g := g.change (.pending .none)
-      let g :=
-        if (g.findObject? sourceId).isSome then
-          g.record (GameEvent.optionalOnceActed g.turnNumber p sourceId
-            (cause := some (.oneShotEffect none (some sourceId) (some p))))
-        else g
-      (g.applyConnive p (some villainId), ())).1
-  | _ => throw "Not time to have a Villain connive"
-
-/-- After paying an optional sacrifice-artifact-or-discard cost, draw `n` cards
-(when `n > 0`; `n == 0` leaves follow-up work to the unified interpreter). -/
-def finishSacArtifactOrDiscardDraw (g : Game) (p : PlayerId) (n : Nat) : Game :=
-  if let .chooseReplacement .. := g.pending then
-    g.chainWork (.finishSacArtifactOrDiscardDraw p n)
-  else
-    let g := g.change (.pending .none)
-    if n == 0 then g else g.draw p n
-
-/-- After mana is paid, sacrifice an artifact or creature (CR 601.2h / 602.2b), or sacrifice a creature a resolved trigger requires (CR 608.2d / 701.21). -/
+/-- Sacrifice a permanent to pay a pending `.payWard` sacrifice cost (CR 702.21). -/
 def sacrificeForActivation (g : Game) (p : PlayerId) (id : ObjectId) : Except String Game := do
   match g.pending with
-  | .sacrificePermanent caster sourceId =>
-    if caster != p then
-      throw s!"Only {(g.player caster).name} may sacrifice"
-    if g.proposedSpell.isSome && !g.proposalCostPromptStillPayableFwd p g.pending then
-      return (← g.reverseProposedSpellExceptFwd (resumeContinuation := true))
-    let some sac := g.findObject? id | throw "no such object"
-    if !g.canSacrificeAsCreatureOrArtifact p sourceId sac then
-      throw s!"Can't sacrifice {g.name sac}"
-    let forObject := g.proposedSpell.map (·.spellId) <|> some sourceId
-    let prevBase := g.taskInsertBase
-    let runBody (g : Game) : Except String Game := do
-      let spellPropId? :=
-        g.proposedSpell.bind (fun pr => if pr.kind == .spell then some pr.spellId else none)
-      let g := g.withProposalAction .costAction fun g =>
-        let g := g.sacrificeToGraveyard sac
-          s!"{(g.player p).name} sacrifices {g.name sac}"
-          (cause := some (.costPayment .sacrifice p forObject))
-        match spellPropId? with
-        | some sid =>
-          g.record (GameEvent.announced g.turnNumber sid (costs := #[.sacrifice sac.id])
-            (cause := some (.costPayment .sacrifice p (some sid))))
-        | none => g
-      let paused := match g.pending with | .chooseReplacement .. => true | _ => false
-      let clearPending : Array EngineChange :=
-        if paused then #[] else #[.pending .none]
-      if let some prop := g.proposedSpell then
-        if prop.needsDiscardCard then
-          if !paused && (g.discardableHandIds prop.caster).isEmpty then
-            return (← g.reverseProposedSpellExceptFwd (resumeContinuation := true))
-          let prompt := s!"{(g.player prop.caster).name} must discard a card"
-          if paused then
-            return (g.change (.consecutivePasses 0)).chainWork
-              (.restorePending (.discardForAdditionalCost prop.caster) (promptLog := some prompt))
-          else
-            let g := g.changes #[.pending (.discardForAdditionalCost prop.caster), .consecutivePasses 0]
-            return g.logMsg prompt
-      match g.proposedSpell with
-      | some prop =>
-        if prop.kind == ProposalKind.turnFaceUp then
-          return g.completeTurnFaceUp prop.caster prop.spellId
-        else
-          let isResCast := prop.resolutionCast
-          match prop.kind with
-          | .spell =>
-            match g.findObject? prop.spellId with
-            | some spellObj =>
-              if !g.stillInGame prop.caster || spellObj.zone != .stack ||
-                  prop.maxCastManaValue?.any (fun maxMv => g.objectManaValue spellObj > maxMv) then
-                return (← g.reverseProposedSpellExceptFwd (resumeContinuation := true))
-              let g := g.changes (clearPending ++ #[EngineChange.consecutivePasses 0])
-              return g.becomeCast prop.caster spellObj (grantPriority := !isResCast)
-            | none =>
-              return (← g.reverseProposedSpellExceptFwd (resumeContinuation := true))
-          | .activatedAbility =>
-            let g := g.changes (clearPending ++ #[EngineChange.consecutivePasses 0])
-            return g.becomeActivated p prop.originalSnapshot.name prop.sourceId prop.activation
-              (abilityId := some prop.spellId)
-              (sourceSnapshot := some prop.originalSnapshot)
-              (sourceOriginal := some prop.original)
-          | .turnFaceUp => return g
-      | none =>
-        let g := g.changes (clearPending ++ #[EngineChange.proposedSpell none, EngineChange.consecutivePasses 0])
-        match g.findObject? sourceId with
-        | some srcObj =>
-          return g.becomeActivated p (g.name srcObj) (some sourceId)
-        | none =>
-          if !paused && !g.over && g.pending == .none && g.afterRandom == .none then
-            return g.ensureControlOwner p
-          else
-            return g
-    let g1 ← runBody { g with taskInsertBase := some g.tasks.size }
-    let g := { g1 with taskInsertBase := prevBase.map (min · g1.tasks.size) }
-    if !g.over && g.pending == .none && g.afterRandom == .none && !g.sbaPaused then
-      return g.runUntilIdleOrPromptFwd 0
-    else
-      return g
-  | .chooseSacrificeCreature q chosen remaining =>
-    if q != p then
-      throw s!"Only {(g.player q).name} may sacrifice"
-    let some sac := g.findObject? id | throw "no such object"
-    if !sac.isOnBattlefield || !g.isCreature sac || !g.controlledBy sac p then
-      throw s!"Can't sacrifice {g.name sac}"
-    return (g.withFreshTaskScope fun g =>
-      (g.beginSacrificeCreatures remaining (chosen.push id), ())).1
-  | .sacrificeCreature q =>
-    if p != q then
-      throw s!"Only {(g.player q).name} may sacrifice"
-    let some sac := g.findObject? id | throw "no such object"
-    if !g.canSacrificeCreature p sac then
-      throw s!"Can't sacrifice {g.name sac}"
-    return (g.withFreshTaskScope fun g =>
-      ((g.change (.pending .none)).sacrificeToGraveyard sac
-        s!"{(g.player p).name} sacrifices {g.name sac}", ())).1
-  | .maySacrificeAnotherBolg q bolgId =>
-    if p != q then
-      throw s!"Only {(g.player q).name} may sacrifice"
-    let some sac := g.findObject? id | throw "no such object"
-    if !sac.isOnBattlefield || !g.isCreature sac || !g.controlledBy sac p ||
-        sac.id == bolgId then
-      throw s!"Can't sacrifice {g.name sac} to Bolg"
-    return (g.withFreshTaskScope fun g =>
-      let bolgCause := some (EventCause.oneShotEffect none (some bolgId) (some p))
-      let g := g.withBatch bolgCause fun g =>
-        let g := g.sacrificeToGraveyard sac
-          s!"{(g.player p).name} sacrifices {g.name sac} (Bolg)"
-          (cause := bolgCause)
-        if let .chooseReplacement .. := g.pending then g
-        else g.change (.pending .none)
-      (g, ())).1
   | .payWard q spellId cost chosen =>
     if p != q then
       throw s!"Only {(g.player q).name} may sacrifice for ward"
@@ -440,16 +333,6 @@ def sacrificeForActivation (g : Game) (p : PlayerId) (id : ObjectId) : Except St
         return g.afterWardResolved
     | _ =>
       throw "Not time to sacrifice a permanent"
-  | .maySacArtifactOrDiscard q n =>
-    if p != q then
-      throw s!"Only {(g.player q).name} may sacrifice"
-    let some sac := g.findObject? id | throw "no such object"
-    if !sac.isOnBattlefield || !g.isArtifact sac || !g.controlledBy sac p then
-      throw s!"Can't sacrifice {g.name sac}"
-    return (g.withFreshTaskScope fun g =>
-      let g := (g.change (.pending .none)).sacrificeToGraveyard sac
-        s!"{(g.player p).name} sacrifices {g.name sac}"
-      (g.finishSacArtifactOrDiscardDraw p n, ())).1
   | _ => throw "Not time to sacrifice a permanent"
 
 /-- `p` discards `id` from their hand (CR 701.9 / 614.6). With `atRandom`, a
@@ -490,9 +373,26 @@ def discardFromHandRandomly (g : Game) (p : PlayerId) (id : ObjectId) : Game :=
 chosen creatures simultaneously in one batch and finish. -/
 def continueSacrificeEach (g : Game) (controller : PlayerId) (players : Array PlayerId)
     (chosen : Array ObjectId) : Game :=
-  match (players.filter (fun p => !(g.creaturesControlledBy p).isEmpty)).toList with
+  let living := players.filter g.stillInGame
+  match (living.filter (fun p => !(g.creaturesControlledBy p).isEmpty)).toList with
   | p :: rest =>
-    g.beginResolutionChoice p (.sacrificeCreatureEach controller rest.toArray chosen)
+    let cands := (g.creaturesControlledBy p).map (·.id)
+    let preChosen := if chosen.isEmpty then #[] else #[(controller, chosen)]
+    let g := g.chainTask (.interp {
+      ctx := { controller }
+      queue := #[]
+      stack := #[.collectPlayersChoice
+        (.sacrificeCreatures (.hasType .creature) (allowEmptyMsg := false) (createBeastFor? := some controller))
+        (some p) rest.toArray preChosen] })
+    g.beginResolutionChoice p
+      (.chooseObjects {
+        candidates := cands
+        prompt := "sacrifice a creature"
+        policy := .range 1 1 false
+        defaultPick := .first 1
+        action := .resumeInterp
+        acceptSacrificeAlias := true
+        liveZone? := some .battlefield })
       s!"{(g.player p).name} sacrifices a creature"
   | [] =>
     let youSacrificed := chosen.any (fun id =>

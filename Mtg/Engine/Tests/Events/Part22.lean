@@ -48,7 +48,9 @@ section Phase56Item1EventAlignment
   let gSacResCast := mustApply gSacResMana p0 .pay
   let gSacResDone := mustApply gSacResCast p0 (.sacrifice sacFodderId)
   let sacResOuterOk :=
-    (match gSacResCast.pending with | .sacrificePermanent q _ => q == p0 | _ => false) &&
+    (match gSacResCast.pending with
+     | .resolutionChoice q (.payProposalCost _ .sacrificeArtifactOrCreature) => q == p0
+     | _ => false) &&
     gSacResDone.pending == .none &&
     gSacResDone.tasks.isEmpty &&
     gSacResDone.priority == p2 &&
@@ -141,9 +143,13 @@ section Phase56Item1EventAlignment
     gWardPrioDone.priority == p2 &&
     gWardPrioDone.tasks.isEmpty &&
     prioEvs.size == 1 &&
-    gWardDiscDone.pending == .chooseDiscardCard p0 #[] &&
+    (match gWardDiscDone.pending with
+     | .resolutionChoice q (.chooseObjects { action := .discardChain #[] false 0 "", .. }) => q == p0
+     | _ => false) &&
     gWardDiscDone.tasks == #[.driver .afterWard] &&
-    gWardRecruitDone.pending == .recruitDiscard p0 &&
+    (match gWardRecruitDone.pending with
+     | .resolutionChoice q (.chooseObjects { action := .discardChain #[] true 0 "", .. }) => q == p0
+     | _ => false) &&
     gWardRecruitDone.tasks == #[.driver .afterWard]
 
   -- 1a(v). Atomic `.logMessage` and `.finishPostStep .markNonManaCostPaid` drain cleanly without stalling
@@ -299,8 +305,12 @@ section Phase56Item1EventAlignment
     gSeqNoopSettlingRun.pending == .declareAttackers &&
     gSeqNoopSettlingRun.queuedPriorityRecipient? == some p2 &&
     gSeqNoopSettlingRun.priority != p2 &&
-    gDiscardStepRun.pending == .chooseDiscardCard p0 #[] &&
-    gRecruitStepRun.pending == .recruitDiscard p0 &&
+    (match gDiscardStepRun.pending with
+     | .resolutionChoice q (.chooseObjects { action := .discardChain #[] false 0 "", .. }) => q == p0
+     | _ => false) &&
+    (match gRecruitStepRun.pending with
+     | .resolutionChoice q (.chooseObjects { action := .discardChain #[] true 0 "", .. }) => q == p0
+     | _ => false) &&
     gShuffleStepRun.pending == .resolveRandom (.shuffleLibrary p0) &&
     gShuffleStepRun.queuedPriorityRecipient? == some p2 &&
     gLeftNestedPostCastRun.pending == .none &&
@@ -318,7 +328,7 @@ section Phase56Item1EventAlignment
       },
       .pushTask (.work (.restorePending (.scry p0 1))),
       .pushTask (.interp { ctx := { controller := p0 }, queue := #[Instruction.gainLifeFixed 4], stack := #[] }),
-      .pending (.mayResolve p0)
+      .pending (.resolutionChoice p0 (.chooseBool "may resolve"))
     ]
   let gInterpOuter1 := mustApply gInterpOuter0 p0 .decline
   let gInGameBot0 :=
@@ -528,7 +538,7 @@ section Phase56Item2EventAlignment
     (gOutPlace1.changes #[
       .pushContinuationFrame {},
       .pushTask (.work (.sacrificePermanentsLoop #[(p0, outMayCastId)] none (some testCause))),
-      .pending (.mayPayGeneric p0 1)
+      .pending (.resolutionChoice p0 (.chooseBool "may pay {1}" (cost? := some (CostSpec.ofMana (ManaCost.ofGeneric 1)))))
     ]).expireEffectById outEid (cause := some testCause)
   let gPromptPfeFgp := gPromptPfe0.finishAndGrantPriority p0
   let gPromptPfeFrc := gPromptPfe0.finishResolutionChoice
@@ -992,7 +1002,7 @@ section Phase56Item4EventAlignment
     gZemoShort2.record (GameEvent.attackersDeclared gZemoShort2.turnNumber p0 #[(gZemoShort2.snapshot zemoS, .player ⟨1⟩)])
   let zemoTokenFilteredOk :=
     (match gZemoPrompt.pending with
-     | .resolutionChoice p (.zemoBoastExile _ sid) => p == p0 && sid == zemo.id
+     | .resolutionChoice p (.payProposalCost sid (.zemoBoastExile _)) => p == p0 && sid == zemo.id
      | _ => false) &&
     !(gZemoPrompt.apply p0 .decline).isOk &&
     !(gZemoPrompt.apply p0 (.choosePermanents #[realGyIds[0]!, btokGyId])).isOk &&
@@ -1010,7 +1020,12 @@ section Phase56Item4EventAlignment
   let libBefore := (gBalin2.player p0).library.size
   let gyBefore := (gBalin2.player p0).graveyard.size
   let gBalinPrompt :=
-    gBalin2.change (.pending (.resolutionChoice p0 (.mayDiscardHandBalin none)))
+    gBalin2.applyUnifiedAbility p0
+      { body := .optional .you none
+          (.bind ⟨0⟩ (.moveZone (.inZones (.handOf .you) .anyObject) .graveyard .discard)
+            (.player (.drawCards .you (.stepMetric .movedCount ⟨0⟩))))
+          .noop }
+      #[] none
   let gBalinDone := mustApply gBalinPrompt p0 .accept
   -- Only 1 real card (`bear`) was discarded (not the bounced token), so only 1 card is drawn!
   let balinCountOk :=

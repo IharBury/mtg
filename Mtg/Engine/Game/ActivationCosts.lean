@@ -60,10 +60,6 @@ def cheapestFirst (g : Game) (cands : Array GameObject) : Array GameObject :=
   let key (x : GameObject) : Nat := (if x.printed.isToken then 0 else 1000) + g.objectManaValue x
   cands.qsort (fun a b => key a < key b)
 
-private def unreplacedCostCause : EventCause → EventCause
-  | .replaced _ orig => unreplacedCostCause orig
-  | other => other
-
 /-- Whether `sid` was already sacrificed from the battlefield as a cost for
 `forObject` (CR 601.2h). -/
 def sourceSacrificedForCost (g : Game) (sid : ObjectId) (forObject : Option ObjectId)
@@ -75,7 +71,7 @@ def sourceSacrificedForCost (g : Game) (sid : ObjectId) (forObject : Option Obje
     slice.any fun
       | .rules _ (.zone (.moved before _ .battlefield _ ..)) cause _ =>
         before.id == some sid &&
-          match unreplacedCostCause cause with
+          match cause.unreplaced with
           | .costPayment .sacrifice _ (some f) => f == fid
           | _ => false
       | _ => false
@@ -91,7 +87,7 @@ def sourceDiscardedFromHandForCost (g : Game) (sid : ObjectId) (forObject : Opti
     slice.any fun
       | .rules _ (.zone (.moved before _ (.hand _) _ ..)) cause _ =>
         before.id == some sid &&
-          match unreplacedCostCause cause with
+          match cause.unreplaced with
           | .costPayment .discard _ (some f) => f == fid
           | _ => false
       | _ => false
@@ -106,7 +102,7 @@ def sourceTappedForCost (g : Game) (sid : ObjectId) (forObject : Option ObjectId
     slice.any fun
       | .rules _ (.permanent (.tapped snap _)) cause _ =>
         snap.id == some sid &&
-          match unreplacedCostCause cause with
+          match cause.unreplaced with
           | .costPayment .tap _ (some f) => f == fid
           | _ => false
       | _ => false
@@ -123,7 +119,7 @@ def sourceCounterCostPaidFor (g : Game) (sid : ObjectId) (forObject : Option Obj
     slice.any fun
       | .rules _ (.permanent (.counters (.object snap) ck ..)) cause _ =>
         snap.id == some sid && counterKind?.all (· == ck) &&
-          match unreplacedCostCause cause with
+          match cause.unreplaced with
           | .costPayment k _ (some f) => k == costKind && f == fid
           | _ => false
       | _ => false
@@ -136,7 +132,7 @@ def sourceRemovedByCostSince (g : Game) (p : PlayerId) (sid : ObjectId)
   slice.any fun
     | .rules _ (.zone (.moved before _ .battlefield _ ..)) cause _ =>
       before.id == some sid &&
-        match unreplacedCostCause cause with
+        match cause.unreplaced with
         | .costPayment .sacrifice q _ | .costPayment .exile q _ => q == p
         | _ => false
     | _ => false
@@ -233,43 +229,7 @@ def costPickAllows (g : Game) (p : PlayerId) (sourceId : Option ObjectId) (pick 
     (tapSource : Bool := false)
     (sacrificeOrExileSource : Bool := false)
     (discardOrExileHandSource : Bool := false) : Bool :=
-  let perm := o.isOnBattlefield && g.controlledBy o p
-  let canSac := perm && !g.cantSacrificeObject p o
-  let inHand := o.owner == p && o.zone == .hand p && isDiscardableCard o
-  let other := sourceId.all (o.id != ·)
-  let artifact := g.isArtifact o
   match pick with
-  | .sacrificeAnotherCreature => canSac && other && g.isCreature o
-  | .sacrificeAnotherSubtype t => canSac && other && g.hasSubtype o t
-
-  | .sacrificeArtifact => canSac && (!sacrificeOrExileSource || other) && artifact
-  | .sacrificeLegendaryArtifact =>
-    canSac && (!sacrificeOrExileSource || other) && artifact && g.isLegendary o
-  | .sacrificeArtifactOrCreature =>
-    canSac && (!sacrificeOrExileSource || other) && (artifact || g.isCreature o)
-  | .sacrificeAnotherArtifact => canSac && other && artifact
-  | .sacrificeAnotherCreatureOrArtifact =>
-    canSac && other && (g.isCreature o || artifact)
-  | .sacrificeAnotherCreatureOrPlaneswalker =>
-    canSac && other && (g.isCreature o || g.isPlaneswalker o)
-  | .sacrificeArtifactOrLand =>
-    canSac && (!sacrificeOrExileSource || other) && (artifact || g.isLand o)
-  | .sacrificeEquipmentAttachedToSource =>
-    canSac && (!sacrificeOrExileSource || other) && g.isEquipment o &&
-      sourceId.isSome && o.attachedTo == sourceId
-  | .sacrificeArtifactOrDiscardNonland =>
-    (canSac && (!sacrificeOrExileSource || other) && artifact) ||
-      (inHand && (!discardOrExileHandSource || other) && !g.isLand o)
-  | .discardACard => inHand && (!discardOrExileHandSource || other)
-  | .discardNonland => inHand && (!discardOrExileHandSource || other) && !g.isLand o
-  | .discardLegendaryCard => inHand && (!discardOrExileHandSource || other) && g.isLegendary o
-  | .discardLegendarySameName =>
-    inHand && (!discardOrExileHandSource || other) && g.isLegendary o &&
-      (g.permanentsOf p).any (fun x => g.isLegendary x && g.name x == g.name o)
-  | .exileAnotherCreatureCardFromGraveyard =>
-    other && o.owner == p && o.zone == .graveyard p && isDiscardableCard o && g.isCreature o
-  | .tapUntappedCreature => perm && (!tapSource || other) && g.isCreature o && !o.status.tapped
-  | .tapTwoUntappedArtifacts => perm && (!tapSource || other) && artifact && !o.status.tapped
   | .custom item =>
     costItemAllowsObject g p sourceId item o tapSource sacrificeOrExileSource discardOrExileHandSource
 
@@ -287,12 +247,8 @@ def costPickCandidates (g : Game) (p : PlayerId) (sourceId : Option ObjectId) (p
     (tapSource := tapSource)
     (sacrificeOrExileSource := sacrificeOrExileSource)
     (discardOrExileHandSource := discardOrExileHandSource))
-  let isTapPick : Bool :=
-    match pick with
-    | .tapUntappedCreature | .tapTwoUntappedArtifacts | .custom (.tapObjects ..) => true
-    | _ => false
   let ordered :=
-    if isTapPick then
+    if pick.isTapPick then
       let (nonMana, manaSrcs) := allowed.partition (fun o => !canTapForPlainManaFwd g p o)
       nonMana ++ manaSrcs
     else allowed
@@ -306,20 +262,10 @@ private partial def assignDisjointPicks (g : Game) (p : PlayerId) (sourceId : Op
   if idx ≥ picks.size then some #[]
   else
     let pick := picks[idx]!
-    let isTapPick : Bool :=
-      match pick with
-      | .tapUntappedCreature | .tapTwoUntappedArtifacts | .custom (.tapObjects ..) => true
-      | _ => false
-    let isBfSacPick : Bool :=
-      match pick with
-      | .tapUntappedCreature | .tapTwoUntappedArtifacts
-      | .discardACard | .discardNonland | .discardLegendaryCard | .discardLegendarySameName
-      | .exileAnotherCreatureCardFromGraveyard
-      | .custom (.tapObjects ..) | .custom (.discard ..) | .custom (.removeCounters ..) => false
-      | .custom (.exile _ zones _ _) => zones.zones.contains .battlefield
-      | _ => true
+    let isTapPick := pick.isTapPick
+    let isBfSacPick := pick.isBfSacRemoval
     let laterSacAttachedEquip :=
-      isBfSacPick && (picks.extract (idx + 1) picks.size).contains .sacrificeEquipmentAttachedToSource
+      isBfSacPick && (picks.extract (idx + 1) picks.size).any CostPick.isSacrificeEquipmentAttachedToSource
     let baseCands :=
       (g.costPickCandidates p sourceId pick
         (tapSource := tapSource)
@@ -504,7 +450,7 @@ def payCostPickItemsChecked (g : Game) (p : PlayerId) (abilityId sourceId : Opti
             if !g.costPickAllows p sourceId pick o then
               return (if g.currentBatch.isNone then abortOrNoop g else g, false)
             match pick with
-            | .tapUntappedCreature | .tapTwoUntappedArtifacts | .custom (.tapObjects ..) =>
+            | .custom (.tapObjects ..) =>
               let records :=
                 g.isCreature o && (
                   (abilityId.bind g.findObject?).any (fun ab =>
@@ -523,7 +469,7 @@ def payCostPickItemsChecked (g : Game) (p : PlayerId) (abilityId sourceId : Opti
               g := (g.move id (.library o.owner) none (cause := some (.costPayment .putOnLibrary p forObj))
                 (libraryPosition := pos)).1
               g := g.logMsg s!"{name} puts {oName} on the library to pay a cost"
-            | .exileAnotherCreatureCardFromGraveyard | .custom (.exile ..) =>
+            | .custom (.exile ..) =>
               let msg :=
                 if o.zone == .graveyard o.owner then s!"{name} exiles {g.name o} from their graveyard"
                 else s!"{name} exiles {g.name o}"
@@ -591,14 +537,13 @@ def payCostPickItemsChecked (g : Game) (p : PlayerId) (abilityId sourceId : Opti
                   (.payCostPickItems p abilityId sourceId pick rem remKinds)
               return (g, true)
         return (g, true)
-      match pick with
-      | .tapTwoUntappedArtifacts | .custom (.tapObjects ..) =>
+      if pick.isTapPick then
         if g.currentBatch.isSome || ids.size ≤ 1 then run g
         else
           let (gAfter, ok) := g.withBatchReturn (some (.costPayment .tap p forObj)) run
           if !ok && gAfter.currentBatch.isNone then (abortOrNoop gAfter, false)
           else (gAfter, ok)
-      | _ => run g
+      else run g
 
 /-- Pay one or more already-validated `ids` for `pick` on `abilityId` / `sourceId`,
 chaining `.payCostPickItems` if an earlier move or sacrifice pauses on
@@ -692,12 +637,7 @@ def payCostPick (g : Game) (p : PlayerId) (abilityId sourceId : Option ObjectId)
     | some cur => if cur.isOnBattlefield && g0.controlledBy cur p then some cur else none
     | none => none
   let mut g := g
-  let isBfSacPick : Bool :=
-    match pick with
-    | .tapUntappedCreature | .tapTwoUntappedArtifacts
-    | .custom (.tapObjects ..) | .custom (.removeCounters ..)
-    | .exileAnotherCreatureCardFromGraveyard => false
-    | _ => true
+  let isBfSacPick := pick.isBfSacRemoval
   if !sacrificeOrExileSource && isBfSacPick then
     if let some sid := sourceId then
       if ids.contains sid then

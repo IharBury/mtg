@@ -196,7 +196,7 @@ section Phase51Item1EventAlignment
        gRecvOrderAfterSba.pending == .chooseTriggerToStack p1 &&
        gRecvOrderAfterSba.queuedPriorityRecipient? == some p1) &&
     mustHold "1a_concedeTailDeferredExile"
-      (gPendingExOpenRun.pending == .resolutionChoice p2 (.mayCastUpToFromExile #[exCardId] 1) &&
+      (gPendingExOpenRun.pending == .resolutionChoice p2 (.castDuringResolution (.exileCasts #[exCardId] 1)) &&
        gPendingExOpenRun.pendingMayCastFromExile.isNone &&
        gPendingExOpenRun.queuedPriorityRecipient? == some p0 &&
        gPendingExEmptyRun.pending == .none &&
@@ -282,7 +282,7 @@ section Phase51Item1EventAlignment
   let gEmptyAllGoneRun :=
     (gEmptySettleAllGone.pushTask (.work (.restorePending .none))).runUntilIdleOrPrompt 0
   let gEmptyAllGoneDiscRun :=
-    (gEmptySettleAllGone.pushTask (.work (.restorePending (.discardForAdditionalCost p0)))).runUntilIdleOrPrompt 0
+    (gEmptySettleAllGone.pushTask (.work (.restorePending (.resolutionChoice p0 (.payProposalCost ⟨0⟩ .discardCard))))).runUntilIdleOrPrompt 0
   let emptySettlesOk :=
     !gEmptySettleAllGone.over &&
     gEmptySettleAllGone.livingPlayers.isEmpty &&
@@ -947,13 +947,13 @@ private def isOptAnnounceKickerTrue51 (a? : Option Action) : Bool :=
   }
   let gLooked0 := addPermanent (insertObject gBase lookedSorcDef p0 (.library p0)) taxPermDef p1 p1
   let lookedCardId := (gLooked0.player p0).library.back!
-  let gLookedUnpaid := gLooked0.change (.pending (.mayCastFromLooked p0 #[lookedCardId] 3))
-  let gLookedPaid := (gLooked0.addMana p0 .colorless 1).change (.pending (.mayCastFromLooked p0 #[lookedCardId] 3))
+  let gLookedUnpaid := gLooked0.change (.pending (.resolutionChoice p0 (.castDuringResolution (.looked p0 #[lookedCardId] 3))))
+  let gLookedPaid := (gLooked0.addMana p0 .colorless 1).change (.pending (.resolutionChoice p0 (.castDuringResolution (.looked p0 #[lookedCardId] 3))))
 
   let gLookedSac0 := insertObject gBase sacLookedSorcDef p0 (.library p0)
   let lookedSacId := (gLookedSac0.player p0).library.back!
-  let gLookedNoCreature := gLookedSac0.change (.pending (.mayCastFromLooked p0 #[lookedSacId] 3))
-  let gLookedWithCreature := (addPermanent gLookedSac0 bear p0 p0).change (.pending (.mayCastFromLooked p0 #[lookedSacId] 3))
+  let gLookedNoCreature := gLookedSac0.change (.pending (.resolutionChoice p0 (.castDuringResolution (.looked p0 #[lookedSacId] 3))))
+  let gLookedWithCreature := (addPermanent gLookedSac0 bear p0 p0).change (.pending (.resolutionChoice p0 (.castDuringResolution (.looked p0 #[lookedSacId] 3))))
 
   -- 4b. `Casting.tapPreservesPostManaCosts`: `teamworkCreatures`, `needsBehold`,
   --     `sneakAttacker`-excluded `sacrificeCreatureOrArtifactChoices`, tap-less `costPicksPayable`, and `zemoBoast`:
@@ -1006,16 +1006,26 @@ private def isOptAnnounceKickerTrue51 (a? : Option Action) : Bool :=
   }
   let gAltarWithBear := addPermanent gAltar0 bear p0 p0
 
+  let gyCastChoice51 (id : ObjectId) : ResolutionChoice :=
+    .castDuringResolution {
+      eligible := #[id]
+      withoutPaying := false
+      exileInstantSorceryInstead := true
+      defaultTryCast := false
+      agentTryCast := true
+      filter := .fromGraveyardArtifactInstantOrSorcery
+      prompt := "may cast an artifact, instant, or sorcery card from your graveyard, or decline"
+    }
   let item4aOk :=
     mustHold "4a_castAsPartOfResolutionLayer6Flash"
       (resNoFlash.stack.isEmpty &&
        resWithFlash.stack.size == 1) &&
     mustHold "4a_mayCastFromGraveyardZoneTypeAndImpending"
-      (isCastDirect51 (gGy0.defaultChoiceAction p0 (.mayCastFromGraveyard #[gyArtId])) gyArtId &&
-       isDeclineDirect51 (gGyMovedToExile.defaultChoiceAction p0 (.mayCastFromGraveyard #[movedExId])) &&
-       isDeclineDirect51 (gGyNonArt.defaultChoiceAction p0 (.mayCastFromGraveyard #[gyNonArtId])) &&
-       isDeclineDirect51 (gGyImp1.defaultChoiceAction p0 (.mayCastFromGraveyard #[gyImpId])) &&
-       isCastDirect51 (gGyImp2.defaultChoiceAction p0 (.mayCastFromGraveyard #[gyImpId])) gyImpId) &&
+      (isCastDirect51 (gGy0.defaultChoiceAction p0 (gyCastChoice51 gyArtId) (forAgent := true)) gyArtId &&
+       isDeclineDirect51 (gGyMovedToExile.defaultChoiceAction p0 (gyCastChoice51 movedExId) (forAgent := true)) &&
+       isDeclineDirect51 (gGyNonArt.defaultChoiceAction p0 (gyCastChoice51 gyNonArtId) (forAgent := true)) &&
+       isDeclineDirect51 (gGyImp1.defaultChoiceAction p0 (gyCastChoice51 gyImpId) (forAgent := true)) &&
+       isCastDirect51 (gGyImp2.defaultChoiceAction p0 (gyCastChoice51 gyImpId) (forAgent := true)) gyImpId) &&
     mustHold "4a_agentChooseKickerAltCostAndMayCastFromLooked"
       (gAltMorphProposed.proposedSpell.any (·.alternativeCost) &&
        isOptAnnounceKickerTrue51 agAltMorphChoice &&

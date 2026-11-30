@@ -249,12 +249,13 @@ section Phase41Item1EventAlignment
     gDrainAfterConcede.currentBatch.isNone &&
     gDrainAfterConcede.pending == .none
 
-  -- Direct `checkSBACounted` AND `checkSBACountedWithLeaves` with `savedIn := some (.mayPayGeneric p0 1)` + `p1` at 0 life:
+  -- Direct `checkSBACounted` AND `checkSBACountedWithLeaves` with `savedIn := some savedPending` + `p1` at 0 life:
+  let savedPending : Pending := .resolutionChoice p0 (.chooseBool "may pay" (some (CostSpec.ofGeneric 1)))
   let (gDirInv0, _) := gDrainPaused.move drB2.id .exile none (cause := some testCause) (suppressInteractive := true)
   let (gDirCounted, dirDid) := gDirInv0.checkSBACounted
   let gSavedInv0 := gDirInv0.setLifeTotal p1 0
   let (gSavedLeaves, savedDid, depOut) :=
-    gSavedInv0.checkSBACountedWithLeaves (savedIn := some (.mayPayGeneric p0 1))
+    gSavedInv0.checkSBACountedWithLeaves (savedIn := some savedPending)
   let savedAndLeavesOk :=
     dirDid &&
     (gDirCounted.findObject? drTokId).isNone &&
@@ -263,7 +264,7 @@ section Phase41Item1EventAlignment
     depOut == #[p1] &&
     (gSavedLeaves.player p1).leftTheGame &&
     (gSavedLeaves.findObject? drTokId).isNone &&
-    gSavedLeaves.pending == .mayPayGeneric p0 1 &&
+    gSavedLeaves.pending == savedPending &&
     gSavedLeaves.tasks.isEmpty
 
   -- `g.over` during flush in a 2-player game returns `(g, true)` without opening a post-game Pass 2 batch:
@@ -918,11 +919,12 @@ section Phase41Item4EventAlignment
     | .ok g => g
     | .error e => panic! e
   -- (ii) Standalone `payCostPick` (`abilityId == none`) with `.tapUntappedCreature` taps `dorkObj`:
+  let tapCrPick : CostPick := .custom CostSpec.tapUntappedCreature.items[0]!
   let gStandalonePick : Game :=
-    match gUntappedLater.payCostPick p0 none (some dorkObj.id) .tapUntappedCreature #[dorkObj.id] with
+    match gUntappedLater.payCostPick p0 none (some dorkObj.id) tapCrPick #[dorkObj.id] with
     | .ok g => g
     | .error e => panic! e
-  -- (iii) `ResolutionChoices.mayPayPickThen` with `resolvingAbility := some trigAb.id` AND an outer `.proposalScope` from before the tap (`eventsSize == prePriorTapIdx`):
+  -- (iii) `ResolutionChoice.chooseObjects` (`.payPickThen`) with `resolvingAbility := some trigAb.id` AND an outer `.proposalScope` from before the tap (`eventsSize == prePriorTapIdx`):
   let gWithOldCkpt :=
     setTapped
       (readyControlledForTurn
@@ -933,7 +935,11 @@ section Phase41Item4EventAlignment
   let gFraPrompt :=
     gFraTrig0.changes #[
       .pushContinuationFrame { resolvingAbility := some trigAb.id },
-      .pending (.resolutionChoice p0 (.mayPayPickThen .tapUntappedCreature (Instruction.gainLifeFixed 2) (some dorkObj.id))) ]
+      .pending (.resolutionChoice p0 (.chooseObjects {
+        prompt := s!"may {tapCrPick.phrase}, or decline"
+        policy := .costPick tapCrPick (some dorkObj.id)
+        action := .payPickThen tapCrPick (Instruction.gainLifeFixed 2) (some dorkObj.id)
+      })) ]
   let gFraPaid := mustApply gFraPrompt p0 (.choosePermanents #[dorkObj.id])
   let priorTapAndFraOk :=
     sinceIdxHelperOk &&

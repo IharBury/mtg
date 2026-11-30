@@ -113,9 +113,8 @@ def speedOffer : Game :=
 
 #guard
   match speedOffer.pending with
-  | .resolutionChoice q (.mayPayManaForReflexive cost _ eff _) =>
-    q == me && cost == #[.generic 1] &&
-      eff.toNotation.contains "can't be blocked"
+  | .resolutionChoice q (.chooseBool _ (some cs) ..) =>
+    q == me && cs.mana.symbols == #[.generic 1]
   | _ => false
 
 def speedDeclines : Game :=
@@ -185,7 +184,7 @@ def visionStrike : Game :=
 
 #guard
   match visionOffer.pending with
-  | .resolutionChoice _ (.visionMode _ available) => available == #[0, 1, 2]
+  | .resolutionChoice _ (.chooseOption (.mode _ available _)) => available == #[0, 1, 2]
   | _ => false
 
 #guard
@@ -349,7 +348,7 @@ def foomCopy : Game :=
 
 #guard
   match foomCopy.pending with
-  | .resolutionChoice q (.newTargetsForCopies _) =>
+  | .resolutionChoice q (.retargetStackObjects ..) =>
     q == me && (named foomCopy "Fin Fang Foom").status.plusOnePlusOne == 2
   | _ => false
 
@@ -361,7 +360,7 @@ def foomLeft : Game :=
 
 #guard
   match foomLeft.pending with
-  | .resolutionChoice _ (.newTargetsForCopies _) =>
+  | .resolutionChoice _ (.retargetStackObjects ..) =>
     logContains foomLeft "The triggered ability's source is no longer in play"
   | _ => false
 

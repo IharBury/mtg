@@ -60,14 +60,16 @@ def drawStep (g : Game) (i : Instruction) : Game :=
   let before := handSize g0 caster
   let g1 := g0.applyTriggeredAbility caster .onAttackTapHumansDraw none
   let g2 := mustApply g1 caster (.choosePermanents humans)
-  g1.pending == .tapHumans caster && handSize g2 caster == before + 2
+  (match g1.pending with | .resolutionChoice p (.chooseObjects ..) => p == caster | _ => false) &&
+    handSize g2 caster == before + 2
 
 #guard
   let g0 := addPermanent afterDraw humanDef caster caster
   let before := handSize g0 caster
   let g1 := g0.applyTriggeredAbility caster .onAttackTapHumansDraw none
   let g2 := mustApply g1 caster .decline
-  g1.pending == .tapHumans caster && handSize g2 caster == before
+  (match g1.pending with | .resolutionChoice p (.chooseObjects ..) => p == caster | _ => false) &&
+    handSize g2 caster == before
 
 /- One card for each graveyard with seven or more cards. -/
 #guard
@@ -115,7 +117,7 @@ def drawStep (g : Game) (i : Instruction) : Game :=
   let top2 := #[lib[lib.size - 1]!, lib[lib.size - 2]!]
   let g2 := mustApply g1 caster (.scry top2 #[])
   match g2.pending with
-  | .resolutionChoice p (.palantirMayDraw c id) => p == opponent && c == caster && id == sid
+  | .resolutionChoice p (.chooseBool ..) => p == opponent
   | _ => false
 
 /- You may draw X and discard two when mana was spent. -/
@@ -123,7 +125,7 @@ def drawStep (g : Game) (i : Instruction) : Game :=
   let g := (withSpent 4).applyTriggeredAbility caster
     .onCastNoncreatureMayDrawXDiscard2 none
   match g.pending with
-  | .resolutionChoice p (.mayDrawThenDiscard 4 2) => p == caster
+  | .resolutionChoice p (.chooseBool ..) => p == caster
   | _ => false
 
 #guard

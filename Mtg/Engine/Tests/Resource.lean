@@ -91,7 +91,7 @@ def moonstoneLeft : Game :=
 
 #guard
   match moonstoneOffer.pending with
-  | .resolutionChoice _ (.moonstoneMayExile _) =>
+  | .resolutionChoice _ (.chooseBool ..) =>
     logContains moonstoneOffer "You may exile Lightning Bolt"
   | _ => false
 #guard moonstoneKept.objects.any (fun o =>
@@ -279,7 +279,7 @@ def sueWall : Game :=
 
 #guard
   match sueOffer.pending with
-  | .resolutionChoice _ (.mayCreateTokens .wall04defender 1 _) =>
+  | .resolutionChoice _ (.chooseBool ..) =>
     logContains sueOffer "may create a 0/4 Wall"
   | _ => false
 #guard tokensNamed sueDeclined "Wall" == 0

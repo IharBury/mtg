@@ -368,10 +368,12 @@ def libraryLook? (g : Game) : Option LibraryLook :=
   | .surveil p n _ =>
     some { player := p, ids := g.scryLookedIds p n, boardTitle := "Surveil",
            label := s!"surveil {n}", hiddenActivity := s!"is surveilling {n}" }
-  | .mayCastFromLooked p ids maxMv =>
-    some { player := p, ids, boardTitle := "May cast", label := "may cast",
-           detail := some s!"mana value ≤ {maxMv}",
-           hiddenActivity := "is looking at cards" }
+  | .resolutionChoice p (.castDuringResolution spec) =>
+    if spec.isLookedLibrary then
+      some { player := p, ids := spec.eligible, boardTitle := "May cast", label := "may cast",
+             detail := spec.maxManaValue?.map (fun mv => s!"mana value ≤ {mv}"),
+             hiddenActivity := "is looking at cards" }
+    else none
   | _ => none
 
 /-- Cards `p` is looking at while scrying or choosing a Cosmic Cube cast
@@ -648,40 +650,22 @@ def triggerOrderBlock (g : Game) : Option String :=
           String.intercalate "\n" lines
   | _ => none
 
-/-- Top-choice label for a pending `Pending.chooseLibraryPlacement` when it is
-a library top-or-bottom choice, or `none` when it is a generic branch choice. -/
+/-- Top-choice label for a pending library top-or-bottom placement choice, or
+`none` when the pending prompt is not a library placement choice. -/
 def libraryPlacementTopLabel? (g : Game) : Option String :=
   match g.pending with
-  | .chooseLibraryPlacement _ id? =>
-    let branch? :=
-      g.topInterp?.bind fun st =>
-        match st.stack.back? with
-        | some (.chooseBranch branches isLib) => some (branches, isLib)
-        | _ => none
-    match branch? with
-    | some (branches, isLib) =>
-      if !isLib && id?.isNone then none
-      else
-        let label :=
-          match branches[0]? with
-          | some (.moveZone _ (.library _ (.fromTop (.const 1)) false) _ _) =>
-            "second from the top"
-          | some (.moveZone _ (.library _ (.fromTop (.const 2)) false) _ _) =>
-            "third from the top"
-          | _ => "top"
-        some label
-    | none => some "top"
+  | .resolutionChoice _ (.chooseOption (.mode (.interp true topLabel ..) ..)) =>
+    some topLabel
   | _ => none
 
 /-- Snapshot and prompt section for a pending library top-or-bottom placement
-choice (`Pending.chooseLibraryPlacement`), showing the `mode 1` / `mode 2`
-commands. -/
+choice, showing the `mode 1` / `mode 2` commands. -/
 def libraryPlacementBlock (g : Game) : Option String :=
-  match g.pending, libraryPlacementTopLabel? g with
-  | .chooseLibraryPlacement p id?, some topLabel =>
+  match g.pending with
+  | .resolutionChoice p (.chooseOption (.mode (.interp true topLabel cardId? ..) ..)) =>
     let who := (g.player p).name
     let card :=
-      match id? with
+      match cardId? with
       | some id => objectRef g id
       | none => "the card"
     let title :=
@@ -696,16 +680,7 @@ def libraryPlacementBlock (g : Game) : Option String :=
       s!"{title}\n" ++
       s!"  mode 1  {topDesc}\n" ++
       "  mode 2  put on the bottom of your library"
-  | _, _ => none
-
-/-- True when a pending `Pending.mayResolve` offers an optional library search. -/
-def isOptionalLibrarySearchMayResolve (g : Game) : Bool :=
-  match g.topInterp? with
-  | some st =>
-    match st.stack.back? with
-    | some (.branchOnChoice (.player (.searchLibrary _)) .noop) => true
-    | _ => false
-  | none => false
+  | _ => none
 
 /-- One card shown while searching a zone (CR 701.23a). Cards matching the
 search criteria are prefixed with `*`; non-matching cards align with them. -/
@@ -720,103 +695,108 @@ sees the entire library with eligible cards marked `*` (CR 701.23a), while
 other players see only that a search is in progress (CR 400.2). -/
 def librarySearchBlock (g : Game) (viewer : Option PlayerId := none) : Option String :=
   match g.pending with
-  | .resolutionChoice p (.maySearchLibrary _ _ dest _ kind) =>
+  | .resolutionChoice p (.chooseBool _ _ _ _ (.maySearch _ _ kind searchZones) ..) =>
     let who := (g.player p).name
-    match dest with
-    | .battlefieldFromHandOrLibrary =>
+    if searchZones.contains .hand then
       some <|
         s!"{who} may search their hand and/or library for {kind} (CR 701.23):\n" ++
         "  accept   look at your entire library and hand (shuffles afterward)\n" ++
         "  decline  search only your hand (library is not shuffled)"
-    | .battlefieldFromGraveyardOrLibrary _ =>
+    else if searchZones.contains .graveyard then
       some <|
         s!"{who} may search their library and/or graveyard for {kind} (CR 701.23):\n" ++
         "  accept   look at your entire library and graveyard (shuffles afterward)\n" ++
         "  decline  search only your graveyard (library is not shuffled)"
-    | _ =>
+    else
       some <|
         s!"{who} may search their library for {kind} (CR 701.23):\n" ++
         "  accept   look at your entire library (shuffles afterward)\n" ++
         "  decline  do not search (library is not shuffled)"
-  | .mayResolve p =>
-    if isOptionalLibrarySearchMayResolve g then
-      let who := (g.player p).name
-      some <|
-        s!"{who} may search their library (CR 701.23):\n" ++
-        "  accept   look at your entire library (shuffles afterward)\n" ++
-        "  decline  do not search (library is not shuffled)"
-    else none
-  | .resolutionChoice p (.searchLibrary eligible count dest _ kind) =>
+  | .resolutionChoice p (.chooseBool _ _ _ _ (.interp true ..) ..) =>
     let who := (g.player p).name
-    let isGyOnly := match dest with | .battlefieldFromGraveyardOnly _ => true | _ => false
-    let isGyOrLib := match dest with | .battlefieldFromGraveyardOrLibrary _ => true | _ => false
-    if dest == .battlefieldFromHandOnly then
-      if canSeeSearch g viewer p then
+    some <|
+      s!"{who} may search their library (CR 701.23):\n" ++
+      "  accept   look at your entire library (shuffles afterward)\n" ++
+      "  decline  do not search (library is not shuffled)"
+  | .resolutionChoice p (.chooseObjects spec) =>
+    match spec.searchDisplay? with
+    | none => none
+    | some sdi =>
+      let who := (g.player p).name
+      let eligible := spec.candidates
+      let count := match spec.policy with | .range _ hi _ _ => hi | _ => 1
+      let kind := sdi.kind
+      let isHandOnly := !sdi.shufflesLibrary && sdi.zones == #[.hand]
+      let isGyOnly := !sdi.shufflesLibrary && sdi.zones == #[.graveyard]
+      let isHandOrLib := sdi.zones.contains .hand && sdi.zones.contains .library
+      let isGyOrLib := sdi.zones.contains .graveyard && sdi.zones.contains .library
+      if isHandOnly then
+        if canSeeSearch g viewer p then
+          let lines := eligible.toList.map (searchLibraryCardLine g eligible)
+          let hint :=
+            if eligible.isEmpty then "  decline  finish searching (find nothing)"
+            else if count == 1 then "  choose <id> (marked *)  or  decline (find nothing)"
+            else s!"  choose <id>... (up to {count} marked *)  or  decline (find nothing)"
+          some <| String.intercalate "\n"
+            ([s!"{who} searches their hand for {kind} (library is not shuffled):",
+              hint] ++ lines)
+        else
+          some s!"{who} is searching their hand for {kind} (hidden)"
+      else if isGyOnly then
         let lines := eligible.toList.map (searchLibraryCardLine g eligible)
         let hint :=
           if eligible.isEmpty then "  decline  finish searching (find nothing)"
           else if count == 1 then "  choose <id> (marked *)  or  decline (find nothing)"
           else s!"  choose <id>... (up to {count} marked *)  or  decline (find nothing)"
         some <| String.intercalate "\n"
-          ([s!"{who} searches their hand for {kind} (library is not shuffled):",
+          ([s!"{who} searches their graveyard for {kind} (library is not shuffled):",
             hint] ++ lines)
+      else if canSeeSearch g viewer p then
+        let lib := (g.player p).library
+        let handEligible :=
+          if isHandOrLib then
+            eligible.filter (fun id => (g.findObject? id).any (·.zone == .hand p))
+          else #[]
+        let gyEligible :=
+          if isGyOrLib then
+            eligible.filter (fun id => (g.findObject? id).any (·.zone == .graveyard p))
+          else #[]
+        let hint :=
+          if eligible.isEmpty then
+            "  decline  finish searching (find nothing)"
+          else if sdi.tappedThenHand && count > 1 then
+            s!"  choose <id>... (up to {count} marked *; first to battlefield tapped, rest to hand)  or  decline (find nothing)"
+          else if sdi.distinctNames && count > 1 then
+            s!"  choose <id>... (up to {count} with different names marked *)  or  decline (find nothing)"
+          else if count == 1 then
+            "  choose <id> (marked *)  or  decline (find nothing)"
+          else
+            s!"  choose <id>... (up to {count} marked *)  or  decline (find nothing)"
+        let handLines : List String :=
+          if handEligible.isEmpty then []
+          else
+            "  Eligible in hand:" :: handEligible.toList.map (searchLibraryCardLine g eligible)
+        let gyLines : List String :=
+          if gyEligible.isEmpty then []
+          else
+            "  Eligible in graveyard:" :: gyEligible.toList.map (searchLibraryCardLine g eligible)
+        let libHeader :=
+          let suffix := if eligible.isEmpty then "" else "; * = eligible"
+          let countStr := if lib.size == 1 then "1 card" else s!"{lib.size} cards"
+          s!"  Library ({countStr}, top last{suffix}):"
+        let libLines : List String :=
+          if lib.isEmpty then [libHeader, "    (empty)"]
+          else libHeader :: lib.toList.map (searchLibraryCardLine g eligible)
+        let zoneLabel := if isGyOrLib then "library and graveyard" else "library"
+        let title :=
+          if eligible.isEmpty then
+            s!"{who} searches their {zoneLabel} for {kind} (CR 701.23a; no matching cards; library will be shuffled):"
+          else
+            s!"{who} searches their {zoneLabel} for {kind} (CR 701.23a; library will be shuffled):"
+        some <| String.intercalate "\n" ([title, hint] ++ handLines ++ gyLines ++ libLines)
       else
-        some s!"{who} is searching their hand for {kind} (hidden)"
-    else if isGyOnly then
-      let lines := eligible.toList.map (searchLibraryCardLine g eligible)
-      let hint :=
-        if eligible.isEmpty then "  decline  finish searching (find nothing)"
-        else if count == 1 then "  choose <id> (marked *)  or  decline (find nothing)"
-        else s!"  choose <id>... (up to {count} marked *)  or  decline (find nothing)"
-      some <| String.intercalate "\n"
-        ([s!"{who} searches their graveyard for {kind} (library is not shuffled):",
-          hint] ++ lines)
-    else if canSeeSearch g viewer p then
-      let lib := (g.player p).library
-      let handEligible :=
-        if dest == .battlefieldFromHandOrLibrary then
-          eligible.filter (fun id => (g.findObject? id).any (·.zone == .hand p))
-        else #[]
-      let gyEligible :=
-        if isGyOrLib then
-          eligible.filter (fun id => (g.findObject? id).any (·.zone == .graveyard p))
-        else #[]
-      let hint :=
-        if eligible.isEmpty then
-          "  decline  finish searching (find nothing)"
-        else if dest == .battlefieldTappedThenHand && count > 1 then
-          s!"  choose <id>... (up to {count} marked *; first to battlefield tapped, rest to hand)  or  decline (find nothing)"
-        else if dest == .handDistinctNames && count > 1 then
-          s!"  choose <id>... (up to {count} with different names marked *)  or  decline (find nothing)"
-        else if count == 1 then
-          "  choose <id> (marked *)  or  decline (find nothing)"
-        else
-          s!"  choose <id>... (up to {count} marked *)  or  decline (find nothing)"
-      let handLines : List String :=
-        if handEligible.isEmpty then []
-        else
-          "  Eligible in hand:" :: handEligible.toList.map (searchLibraryCardLine g eligible)
-      let gyLines : List String :=
-        if gyEligible.isEmpty then []
-        else
-          "  Eligible in graveyard:" :: gyEligible.toList.map (searchLibraryCardLine g eligible)
-      let libHeader :=
-        let suffix := if eligible.isEmpty then "" else "; * = eligible"
-        let countStr := if lib.size == 1 then "1 card" else s!"{lib.size} cards"
-        s!"  Library ({countStr}, top last{suffix}):"
-      let libLines : List String :=
-        if lib.isEmpty then [libHeader, "    (empty)"]
-        else libHeader :: lib.toList.map (searchLibraryCardLine g eligible)
-      let zoneLabel := if isGyOrLib then "library and graveyard" else "library"
-      let title :=
-        if eligible.isEmpty then
-          s!"{who} searches their {zoneLabel} for {kind} (CR 701.23a; no matching cards; library will be shuffled):"
-        else
-          s!"{who} searches their {zoneLabel} for {kind} (CR 701.23a; library will be shuffled):"
-      some <| String.intercalate "\n" ([title, hint] ++ handLines ++ gyLines ++ libLines)
-    else
-      let zoneLabel := if isGyOrLib then "library and graveyard" else "library"
-      some s!"{who} is searching their {zoneLabel} for {kind} (hidden)" 
+        let zoneLabel := if isGyOrLib then "library and graveyard" else "library"
+        some s!"{who} is searching their {zoneLabel} for {kind} (hidden)"
   | _ => none
 
 /-- Pending prompt while announcing targets (CR 601.2c). Several targets of
@@ -862,12 +842,6 @@ def header (g : Game) (viewer : Option PlayerId := none) : String :=
       s!" [choose a value for X (CR 107.3a / 601.2b, {g.player p |>.name})]"
     | .chooseTargets p =>
       chooseTargetsPending g p
-    | .sacrificePermanent p _ =>
-      s!" [sacrifice a creature or artifact ({g.player p |>.name})]"
-    | .discardForAdditionalCost p =>
-      s!" [discard a card as an additional cost ({g.player p |>.name})]"
-    | .sacrificeCreature p =>
-      s!" [sacrifice a creature ({g.player p |>.name})]"
     | .declareMulligan p =>
       s!" [mulligan: {g.player p |>.name} may keep or mulligan (CR 103.5)]"
     | .putOnBottom p n =>
@@ -877,14 +851,8 @@ def header (g : Game) (viewer : Option PlayerId := none) : String :=
       s!" [scry {n} ({g.player p |>.name})]"
     | .surveil p n _ =>
       s!" [surveil {n} ({g.player p |>.name})]"
-    | .mayDiscardDraw p n =>
-      s!" [may discard a card, then draw {n} ({g.player p |>.name})]"
     | .chooseAdditionalCost p =>
       s!" [choose an additional cost (CR 601.2b, {g.player p |>.name})]"
-    | .chooseSacrificeCreature p _ _ =>
-      s!" [sacrifice a creature ({g.player p |>.name})]"
-    | .chooseDiscardCard p _ =>
-      s!" [discard a card ({g.player p |>.name})]"
     | .assignCombatDamage p true =>
       s!" [assign combat damage (CR 510.1c, {g.player p |>.name})]"
     | .assignCombatDamage p false =>
@@ -893,28 +861,6 @@ def header (g : Game) (viewer : Option PlayerId := none) : String :=
       s!" [legend rule: {g.player p |>.name} keeps one {name} (CR 704.5j)]"
     | .chooseTriggerToStack p =>
       s!" [choose trigger order (CR 603.3b, {g.player p |>.name})]"
-    | .mayPayGeneric p n =>
-      s!" [may pay \{{n}} ({g.player p |>.name})]"
-    | .chooseLibraryPlacement p _ =>
-      match libraryPlacementTopLabel? g with
-      | some topLabel =>
-        s!" [choose {topLabel} (mode 1) or bottom (mode 2) ({g.player p |>.name})]"
-      | none =>
-        s!" [choose one ({g.player p |>.name})]"
-    | .mayAttachEquipment p .. =>
-      s!" [may attach Equipment ({g.player p |>.name})]"
-    | .mayResolve p =>
-      if isOptionalLibrarySearchMayResolve g then
-        s!" [may search library ({g.player p |>.name}): accept or decline]"
-      else
-        s!" [may ({g.player p |>.name}): accept or decline]"
-    | .tapHumans p =>
-      s!" [tap Humans ({g.player p |>.name})]"
-    | .payOrLetCounter p n spellId? =>
-      if spellId?.isNone then
-        s!" [pay \{{n}} or let the effect happen ({g.player p |>.name})]"
-      else
-        s!" [pay \{{n}} or let the spell be countered ({g.player p |>.name})]"
     | .payWard p _ cost chosen =>
       let who := g.player p |>.name
       match cost.soleGenericMana? with
@@ -937,8 +883,6 @@ def header (g : Game) (viewer : Option PlayerId := none) : String :=
             s!" [pay {m} or let the spell be countered (ward, {who})]"
           | _ =>
             s!" [{cost.toInlinePhrase} or let the spell be countered (ward, {who})]"
-    | .recruitDiscard p =>
-      s!" [recruit: discard a card ({g.player p |>.name})]"
     | .chooseKicker p =>
       s!" [announce kicker (CR 702.33, {g.player p |>.name})]"
     | .chooseRepeatableCost p tag =>
@@ -953,228 +897,131 @@ def header (g : Game) (viewer : Option PlayerId := none) : String :=
       s!" [announce gift (CR 702.174, {g.player p |>.name})]"
     | .chooseTeamwork p =>
       s!" [announce teamwork (CR 702.194, {g.player p |>.name})]"
-    | .chooseTeamworkCreatures p need =>
-      s!" [tap creatures for teamwork {need} (CR 702.194, {g.player p |>.name})]"
-    | .maySacrificeAnotherBolg p _ =>
-      s!" [may sacrifice another creature ({g.player p |>.name})]"
-    | .mayCastFromLooked p _ maxMv =>
-      s!" [may cast a looked-at spell (mana value ≤ {maxMv}, {g.player p |>.name})]"
-    | .mayPutLandFromHand p =>
-      s!" [may put a land from hand onto the battlefield tapped ({g.player p |>.name})]"
-    | .chooseTriggerOr p =>
-      s!" [choose one ({g.player p |>.name})]"
-    | .maySacArtifactOrDiscard p _ =>
-      s!" [may sacrifice an artifact or discard a card ({g.player p |>.name})]"
-    | .mayPutArtifactFromHand p _ =>
-      s!" [may put an artifact from hand onto the battlefield ({g.player p |>.name})]"
-    | .mayCastExiledElseDamage p cardId n .. =>
-      let name :=
-        match g.findObject? cardId with
-        | some o => g.nameWithToken o
-        | none => "the exiled card"
-      s!" [may cast {name}, or {n} damage to each opponent ({g.player p |>.name})]"
     | .chooseProliferate p n =>
       s!" [proliferate ({n} more, CR 701.34, {g.player p |>.name})]"
     | .resolutionChoice p choice =>
+      let who := g.player p |>.name
       let what :=
         match choice with
-        | .discardFromRevealedHand v _ => s!"choose a card from {(g.player v).name}'s hand to discard"
-        | .mayWheel n .. => s!"may discard your hand and draw {n}"
-        | .maySacrificePlaneswalker => "may sacrifice a planeswalker"
-        | .topOrBottomDamage id .. =>
-          let name := ((g.findObject? id).map (fun (o : GameObject) => g.nameWithToken o)).getD "the card"
-          s!"put {name} on top (and be dealt damage) or on the bottom"
-        | .sphinxsApproach _ => "may exile five cards named Sphinx's Approach"
-        | .extrapolateReveal => "may reveal two cards from outside the game"
-        | .extrapolatePick _ _ => "choose one of the revealed cards"
-        | .mayPutMilledPermanent _ _ => "may put a milled permanent card into your hand"
-        | .mayPayThen n .. => s!"may pay \{{n}} (accept or decline)"
-        | .mayDiscardThen .. => "may discard a card (choose or decline)"
-        | .discardThen .. => "discard a card"
-        | .discardThenStun n _ => s!"discard {n} card(s)"
-        | .maySacrificeThen .. => "may sacrifice a permanent (choose or decline)"
-        | .mayMovePlusOne _ => "may remove a +1/+1 counter (accept or decline)"
-        | .exileFromRevealedHand _ _ => "choose a nonland card to exile"
-        | .castCopiesFree _ n left => s!"may cast up to {left} copies with total mana value {n} or less (cast or decline)"
-        | .triggerModes _ n _ => if n == 2 then "choose two modes" else "choose a mode"
-        | .upToTriggerModes _ n _ => s!"choose up to {n} mode(s), or decline to finish"
-        | .stackTriggerUnusedMode _ _ available _ =>
-          s!"choose an unused mode {available}"
-        | .stackHydeMode _ =>
-          "choose one: 0 +1/+1 counter, 1 remove a counter and draw"
-        | .allianceMode _ available =>
-          s!"choose an Alliance mode not yet chosen {available}: 0 \{G}\{G}\{G}, 1 +1/+1 on each creature, 2 scry 2 then draw"
-        | .gollumMode _ available =>
-          s!"choose a mode not yet chosen {available}: 0 +1/+1, 1 each opponent loses 2 and you gain 2, 2 draw"
-        | .chooseKeyword _ options =>
-          let names : List String :=
-            (List.range options.size).map (fun i => s!"{i} {ToOracle.toOracle {} options[i]!}")
-          "choose a keyword: " ++ String.intercalate ", " names
-        | .sacrificeCreatureEach .. => "sacrifice a creature"
-        | .mayMoveAllCounters .. => "may move all counters (accept or decline)"
-        | .crew _ _ n => s!"choose creatures with total power {n} to crew: choose <id> ..., or decline"
-        | .costPicks _ picks paid =>
-          let what := (picks[0]?.map CostPick.phrase).getD "pay the cost"
-          let cancel := if paid then "" else ", or decline to cancel"
-          s!"choose what to {what}: choose <id> ...{cancel}"
-        | .chooseCostCounterKinds _ _ paid tid kinds _ _ nextInstr? =>
-          let objName := ((g.findObject? tid).map (fun (o : GameObject) => g.nameWithToken o)).getD s!"object {tid.raw}"
-          let opts := String.intercalate ", "
-            ((List.range kinds.size).map (fun i => s!"{i} {CounterKind.oracleName kinds[i]!}"))
-          let cancel :=
-            if nextInstr?.isSome then ", or decline"
-            else if paid then ""
-            else ", or decline to cancel"
-          s!"choose a counter kind to remove from {objName}: {opts}{cancel}"
-        | .mayPayPickThen pick .. => s!"may {pick.phrase}: choose <id>, or decline"
-        | .chooseCreatureType types =>
-          s!"choose a creature type: {String.intercalate ", " ((List.range types.size).map (fun i => s!"{i} {types[i]!}"))}"
-        | .maySacrificeAnotherCreatureForPower _ =>
-          "may sacrifice another creature: choose <id>, or decline"
-        | .maySacrificeAnotherForDrawTreasure _ =>
-          "may sacrifice another creature or artifact: choose <id>, or decline"
-        | .mayPaySymbolsThen .. => "may pay the cost (accept), or decline"
-        | .attachAnyEquipment _ eligible =>
-          s!"attach any number of Equipment ({eligible.size}): choose <id> ..., or decline"
-        | .sacrificeLeastPower _ => "choose a creature tied for the least power: choose <id>"
-        | .addManaColors left use =>
-          s!"choose a color for {left} more mana ({use.label}): 0 white, 1 blue, 2 black, 3 red, 4 green"
-        | .mayPayExtort _ => "extort: pay {W/B} (accept), or decline"
-        | .mayDrawThenDiscard n k => s!"may draw {n} cards, then discard {k} (accept or decline)"
-        | .sacrificeNontokenEach .. => "sacrifice a nontoken creature: choose <id>"
-        | .mayCreateTokens _ n _ => s!"may create {n} token(s) (accept or decline)"
-        | .mayBecomeBasePT _ pw tw => s!"may have base power and toughness become {pw}/{tw} (accept or decline)"
-        | .mayRevealToHand _ eligible anyOrder =>
-          let order := if anyOrder then " The rest go on the bottom in any order." else ""
-          s!"may reveal one of {eligible.size} card(s): choose <id>, or decline.{order}"
-        | .nickFuryPut _ eligible =>
-          s!"may put one of {eligible.size} card(s) onto the battlefield: choose <id>, or decline"
-        | .nickFuryMayTransform _ _ => "may transform it (accept), or decline"
-        | .orderLibraryBottom ids =>
-          s!"put {ids.size} card(s) on the bottom in any order: choose <id> ... with the first card on the bottom"
-        | .chooseCards ids max purpose =>
-          match purpose with
-          | .collectDiscard =>
-            let req := min max ids.size
-            s!"choose {req} card(s) to discard ({ids.size} card(s) in hand): choose <id> ..."
-          | _ =>
-            let what :=
-              match purpose with
-              | .toHand true => "choose one card for your hand"
-              | .toHand false => s!"choose up to {max} card(s) for your hand"
-              | .creaturesToBattlefield => "put any number of creature cards onto the battlefield"
-              | .landsTappedGainLife _ => "put any number of land cards onto the battlefield tapped"
-              | .keepDestroyRest => s!"choose up to {max} creature(s) to keep"
-              | .amassArmy subtype n _ => s!"choose an Army to amass {subtype}s {n}"
-              | .putCounters kind n _ => s!"choose up to {max} permanent(s) to put {kind.countersPhrase n} on"
-              | .collectDiscard => ""
-            s!"{what} ({ids.size} card(s)): choose <id> ..., or decline"
-        | .blackGatePlayer _ players =>
-          let names := (List.range players.size).map (fun i =>
-            s!"{i} {(g.player players[i]!).name}")
-          s!"choose a player with the most life: {String.intercalate ", " names}"
-        | .mayPayManaForReflexive cost maxTimes _ _ =>
-          let shown := String.join (cost.toList.map toString)
-          if maxTimes > 1 then s!"may pay {shown} up to {maxTimes} times: mode <times>, or decline"
-          else s!"may pay {shown}: accept or decline"
-        | .mayTapSourceThen .. => "may tap it: accept or decline"
-        | .hawkeyeModes left _ _ =>
-          s!"choose up to {left} modes: 0 Net, 1 Explosive, 2 Boomerang (mode <n>), or decline to stop"
-        | .discardThenDraw => "discard a card, then draw: choose <id>"
-        | .newTargetsForCopies copies =>
-          s!"choose a new target for the copy ({copies.size} left): choose <id>, or decline to keep it"
-        | .newTargetsForCopySlot copies slotIdx _ =>
-          s!"choose a new target for slot {slotIdx + 1} of the copy ({copies.size} left): choose <id>, or decline to keep it"
-        | .mayCastCascade .. => "cascade: cast the exiled card without paying its mana cost (accept), or decline"
-        | .mayCastGrima .. => "may cast the exiled instant or sorcery without paying its mana cost (accept), or decline"
-        | .palantirMayDraw .. => "may have that player draw a card (accept), or decline"
-        | .mayCastCopy _ => "may cast the copy without paying its mana cost (accept), or decline"
-        | .mayDiscardHandBalin _ => "may discard your hand, then draw that many (accept), or decline"
-        | .mayDiscardHandDrawFixed n => s!"may discard your hand and draw {n} (accept), or decline"
-        | .sacrificeDamager .. => "choose a creature that dealt combat damage: choose <id>"
-        | .mayCastInstantSorceryFromHand eligible =>
-          s!"may cast an instant or sorcery from your hand ({eligible.size}): choose <id>, or decline"
-        | .mayCastUpToFromExile eligible left =>
-          s!"may cast up to {left} of {eligible.size} exiled cards without paying their mana costs: choose <id>, or decline"
-        | .mayCastSuspended cardId =>
-          let nm := ((g.findObject? cardId).map g.name).getD s!"#{cardId.raw}"
-          s!"may cast suspended {nm} without paying its mana cost (accept / choose #{cardId.raw}), or decline"
-        | .hydeMode _ => "choose one: 0 +1/+1 counter, 1 remove a counter and draw"
-        | .hydeRemoveCounter _ => "remove a counter from a creature you control: choose <id>"
-        | .sheHulkMayDamage amount _ _ =>
-          s!"may have The Sensational She-Hulk deal {amount} damage (accept), or decline"
-        | .widowMayCounter .. =>
-          "may put a +1/+1 counter on Black Widow (accept); otherwise you may cast the exiled card"
-        | .ultronMayPay _ => "may pay {2} to copy the artifact (accept), or decline"
-        | .visionMode _ available =>
-          let names := available.toList.map (fun m =>
-            if m == 0 then "0 double strike"
-            else if m == 1 then "1 indestructible"
-            else "2 draw a card")
-          s!"choose one that hasn't been chosen this turn: {String.intercalate ", " names}"
-        | .moonstoneMayExile _ =>
-          "may exile the discarded card and play it until the end of your next turn (accept), or decline"
-        | .tricksterLibrary .. =>
-          "put that creature second from the top of your library (top), or on the bottom (bottom)"
-        | .mayDrawThenEachOpponentDraws n =>
-          s!"may draw {n} (accept); if you do, each opponent draws a card"
-        | .mayPutHeroFromHandOrDraw ids =>
-          s!"may put a Hero creature card from your hand onto the battlefield ({ids.size}), or decline to draw"
-        | .oddOrEvenDestroy _ => "choose even (0) or odd (1)"
-        | .kingpinMayPay2Life => "may pay 2 life (accept), or decline"
-        | .daredevilMayExile _ => "may exile the top card of your library (accept), or decline"
-        | .exploreMayGraveyard _ =>
-          "may put the revealed card into your graveyard (accept), or decline"
-        | .mayChangeSpellTarget .. =>
-          "may choose a new target for the spell: choose <id>, or decline to keep it"
-        | .mayCastCards eligible withoutPaying exileInstead _ =>
-          let pay := if withoutPaying then "without paying" else "paying its cost"
-          let exile := if exileInstead then ", exiling an instant or sorcery instead" else ""
-          s!"may cast one of {eligible.size} card(s) {pay}{exile}: cast <id>, or decline"
-        | .mayCastFromGraveyard eligible =>
-          s!"may cast an artifact, instant, or sorcery from your graveyard ({eligible.size} card(s)): cast <id>, or decline"
-        | .maySearchLibrary _ _ dest _ kind =>
-          match dest with
-          | .battlefieldFromHandOrLibrary =>
-            s!"may search library as well as hand for {kind}: accept, or decline for hand only"
-          | .battlefieldFromGraveyardOrLibrary _ =>
-            s!"may search library as well as graveyard for {kind}: accept, or decline for graveyard only"
-          | _ =>
-            s!"may search for {kind}: accept, or decline"
-        | .searchLibrary eligible count dest _ kind =>
-          match dest with
-          | .battlefieldFromHandOnly =>
-            if canSeeSearch g viewer p then
-              s!"search hand for {kind}: choose up to {count} of {eligible.size} card(s), or decline to find nothing"
+        -- 1. chooseBool
+        | .chooseBool prompt _ _ _ kind .. =>
+          match kind with
+          | .maySearch _ _ kind searchZones =>
+            if searchZones.contains .hand then
+              s!"may search library as well as hand for {kind}: accept, or decline for hand only"
+            else if searchZones.contains .graveyard then
+              s!"may search library as well as graveyard for {kind}: accept, or decline for graveyard only"
             else
-              s!"searching hand for {kind}"
-          | .battlefieldFromGraveyardOnly _ =>
-            s!"search graveyard for {kind}: choose up to {count} of {eligible.size} card(s), or decline to find nothing"
-          | _ =>
-          if canSeeSearch g viewer p then
-            if eligible.isEmpty then
-              s!"search for {kind}: no matching cards (decline to finish and shuffle)"
-            else if dest == SearchDest.handDistinctNames && count > 1 then
-              s!"search for {kind}: choose up to {count} of {eligible.size} card(s) with different names, or decline to find nothing"
+              s!"may search for {kind}: accept, or decline"
+          | .interp true .. =>
+            "may search library: accept or decline"
+          | .beginOnBattlefield ids =>
+            s!"may begin the game with it on the battlefield ({ids.size} left): accept, or decline"
+          | _ => prompt
+        -- 2. chooseObjects
+        | .chooseObjects spec =>
+          match spec.searchDisplay? with
+          | some sdi =>
+            let eligible := spec.candidates
+            let count := match spec.policy with | .range _ hi _ _ => hi | _ => 1
+            let kind := sdi.kind
+            if !sdi.shufflesLibrary && sdi.zones == #[ZoneKind.hand] then
+              if canSeeSearch g viewer p then
+                s!"search hand for {kind}: choose up to {count} of {eligible.size} card(s), or decline to find nothing"
+              else
+                s!"searching hand for {kind}"
+            else if !sdi.shufflesLibrary && sdi.zones == #[ZoneKind.graveyard] then
+              s!"search graveyard for {kind}: choose up to {count} of {eligible.size} card(s), or decline to find nothing"
+            else if canSeeSearch g viewer p then
+              if eligible.isEmpty then
+                s!"search for {kind}: no matching cards (decline to finish and shuffle)"
+              else if sdi.distinctNames && count > 1 then
+                s!"search for {kind}: choose up to {count} of {eligible.size} card(s) with different names, or decline to find nothing"
+              else
+                s!"search for {kind}: choose up to {count} of {eligible.size} card(s), or decline to find nothing"
             else
-              s!"search for {kind}: choose up to {count} of {eligible.size} card(s), or decline to find nothing"
+              s!"searching library for {kind}"
+          | none => spec.prompt
+        -- 3. orderObjects
+        | .orderObjects ids _ _ onTop =>
+          if onTop then
+            s!"put {ids.size} card(s) on top in any order: choose <id> ... with the last card on top"
           else
-            s!"searching library for {kind}"
-        | .zemoBoastExile .. =>
-          "exile black cards with 15+ black mana symbols from your graveyard: choose <id> ..., or decline"
-        | .riddlesSplit looked =>
-          s!"separate {looked.size} cards into a face-up pile (choose <id> ...) and a face-down pile, or decline for all face-down"
-        | .riddlesChoosePile .. =>
-          "choose the face-up pile for that player's hand (accept), or the face-down pile (decline)"
-        | .palisadeCreatureType types =>
-          s!"choose a creature type: {String.intercalate ", " ((List.range types.size).map (fun i => s!"{i} {types[i]!}"))}"
-        | .worldsPutCreatures eligible =>
-          s!"may put any number of creature cards from your hand ({eligible.size}): choose <id> ..., or decline"
-        | .revealPutCreatures _ creatures anyNumber =>
-          if anyNumber then
-            s!"put any number of creature cards ({creatures.size}): choose <id> ..., or decline"
+            s!"put {ids.size} card(s) on the bottom in any order: choose <id> ... with the first card on the bottom"
+        -- 4. chooseOption
+        | .chooseOption kind =>
+          match kind with
+          | .mode target available prompt =>
+            match target with
+            | .interp true topLabel .. => s!"choose {topLabel} (mode 1) or bottom (mode 2)"
+            | .interp false .. => prompt
+            | .stackTrigger _ n _ upTo isHawkeye =>
+              if isHawkeye then prompt
+              else if upTo then s!"choose up to {n} mode(s), or decline to finish"
+              else if n == 2 then "choose two modes"
+              else "choose a mode"
+            | .stackTriggerUnused .. => s!"choose an unused mode {available}"
+            | .stackHyde _ => "choose one: 0 +1/+1 counter, 1 remove a counter and draw"
+            | .replaceDraw .. => "choose land (0) or nonland (1) for draw replacement"
+          | .subtype types .. =>
+            s!"choose a creature type: {String.intercalate ", " ((List.range types.size).map (fun i => s!"{i} {types[i]!}"))}"
+          | .parity prompt => prompt
+          | .keyword _ options _ =>
+            let names : List String :=
+              (List.range options.size).map (fun i => s!"{i} {ToOracle.toOracle {} options[i]!}")
+            "choose a keyword: " ++ String.intercalate ", " names
+          | .player players _ prompt =>
+            let names := (List.range players.size).map (fun i =>
+              s!"{i} {(g.player players[i]!).name}")
+            s!"{prompt}: {String.intercalate ", " names}"
+          | .color manaLeft restriction? prompt =>
+            if manaLeft > 0 then
+              let suffix := match restriction? with | some u => s!" ({u.label})" | none => ""
+              s!"choose a color for {manaLeft} more mana{suffix}: 0 white, 1 blue, 2 black, 3 red, 4 green"
+            else prompt
+          | .counterKind tid kinds .. =>
+            let objName := ((g.findObject? tid).map (fun (o : GameObject) => g.nameWithToken o)).getD s!"object {tid.raw}"
+            let opts := String.intercalate ", "
+              ((List.range kinds.size).map (fun i => s!"{i} {CounterKind.oracleName kinds[i]!}"))
+            s!"choose a counter kind to remove from {objName}: {opts}, or decline"
+          | .attackTarget remaining .. =>
+            let atkName := match remaining[0]? with
+              | some atkId => ((g.findObject? atkId).map g.name).getD s!"#{atkId.raw}"
+              | none => "the attacking creature"
+            s!"choose what {atkName} is attacking ({remaining.size} left): choose <id> or mode"
+        -- 5. castDuringResolution
+        | .castDuringResolution spec =>
+          if spec.isLookedLibrary then
+            s!"may cast a looked-at spell (mana value ≤ {spec.maxManaValue?.getD 0})"
+          else spec.prompt
+        -- 6. retargetStackObjects
+        | .retargetStackObjects targets slotIdx _ strictErrors =>
+          if !strictErrors then
+            "may choose a new target for the spell: choose <id>, or decline to keep it"
+          else if slotIdx == 0 then
+            s!"choose a new target for the copy ({targets.size} left): choose <id>, or decline to keep it"
           else
-            s!"may put a creature card ({creatures.size}): choose <id>, or decline"
+            s!"choose a new target for slot {slotIdx + 1} of the copy ({targets.size} left): choose <id>, or decline to keep it"
+        -- 7. payProposalCost
+        | .payProposalCost _ kind =>
+          match kind with
+          | .costPicks picks paid =>
+            let w := (picks[0]?.map CostPick.phrase).getD "pay the cost"
+            let cancel := if paid then "" else ", or decline to cancel"
+            s!"choose what to {w}: choose <id> ...{cancel}"
+          | .counterKinds _ paid tid kinds .. =>
+            let objName := ((g.findObject? tid).map (fun (o : GameObject) => g.nameWithToken o)).getD s!"object {tid.raw}"
+            let opts := String.intercalate ", "
+              ((List.range kinds.size).map (fun i => s!"{i} {CounterKind.oracleName kinds[i]!}"))
+            let cancel := if paid then "" else ", or decline to cancel"
+            s!"choose a counter kind to remove from {objName}: {opts}{cancel}"
+          | .crew _ n => s!"choose creatures with total power {n} to crew: choose <id> ..., or decline"
+          | .zemoBoastExile _ =>
+            "exile black cards with 15+ black mana symbols from your graveyard: choose <id> ..., or decline"
+          | .teamworkCreatures need => s!"tap creatures for teamwork {need} (CR 702.194)"
+          | .sacrificeArtifactOrCreature => "sacrifice a creature or artifact"
+          | .discardCard => "discard a card as an additional cost"
+        -- 8. chooseEnteringAttackTarget
         | .chooseEnteringAttackTarget remaining _ _ =>
           let options := match remaining[0]? with | some item => item.options | none => #[]
           let names := (List.range options.size).map (fun i =>
@@ -1184,31 +1031,7 @@ def header (g : Game) (viewer : Option PlayerId := none) : String :=
               let nm := ((g.findObject? oid).map g.name).getD s!"#{oid.raw}"
               s!"{i} {nm} (#{oid.raw})")
           s!"choose what it enters attacking ({remaining.size} left): {String.intercalate ", " names}"
-        | .chooseTokenCopyObject ids _ count .. =>
-          let names := ids.toList.map fun oid =>
-            let nm := ((g.findObject? oid).map g.name).getD s!"#{oid.raw}"
-            s!"{nm} (#{oid.raw})"
-          s!"choose an object to copy ({count} token(s)): choose <id> from {String.intercalate ", " names}"
-        | .mayBeginOnBattlefield ids =>
-          s!"may begin the game with it on the battlefield ({ids.size} left): accept, or decline"
-        | .replaceDrawRevealLandOrNonland .. =>
-          "choose land (0) or nonland (1) for draw replacement"
-        | .orderLibraryTop ids =>
-          s!"put {ids.size} card(s) on top in any order: choose <id> ... with the last card on top"
-        | .chooseColorForStep =>
-          "choose a color: 0 white, 1 blue, 2 black, 3 red, 4 green"
-        | .reselectAttackTarget remaining _ _ =>
-          let atkName := match remaining[0]? with
-            | some atkId => ((g.findObject? atkId).map g.name).getD s!"#{atkId.raw}"
-            | none => "the attacking creature"
-          s!"choose what {atkName} is attacking ({remaining.size} left): choose <id> or mode"
-      s!" [{what} ({g.player p |>.name})]"
-    | .mayHaveVillainConnive p _ villainId =>
-      let who :=
-        match g.findObject? villainId with
-        | some o => g.nameWithToken o
-        | none => "the Villain"
-      s!" [may have {who} connive ({g.player p |>.name})]"
+      s!" [{what} ({who})]"
     | .resolveRandom req =>
       match req with
       | .shuffleLibrary p =>

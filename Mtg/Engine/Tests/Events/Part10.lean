@@ -129,30 +129,34 @@ section Phase42Item1EventAlignment
   -- `.sbaFixpoint` runs ahead of `.gainLife p1 5`, eliminating `p1` and restoring `Pending.mayPayGeneric p0 1`);
   -- `runSbaFixpointCore` with `deferRestore := true` does NOT push `.sbaFixpoint` above `.gainLife p1 5`, so after Group 2 `keepLegend`,
   -- `.gainLife p1 5` runs right after `.closeBatch` and saves `p1` at 5 life!
+  let payGen1 (q : PlayerId) : Pending :=
+    .resolutionChoice q (.chooseBool "may pay {1}"
+      (cost? := some (CostSpec.ofGeneric 1))
+      (defaultAns := .payManaForAgent) (kind := .interp false true none))
   let gRepausePend0 :=
     ((gTwoGrpPaused0.chainWork (.gainLife p1 5 (some testCause))).setLifeTotal p1 0)
   let (gRepausePendInv, _) := gRepausePend0.move firstGrpIds[0]! .exile none (cause := some testCause) (suppressInteractive := true)
   -- (i-a) `checkSBACountedWithLeaves` (chains `.sbaFixpoint` on pause):
   let (gRepPendMid, repPendDid, repPendDep) :=
     gRepausePendInv.checkSBACountedWithLeaves
-      (savedIn := some (.mayPayGeneric p0 1)) (departedIn := #[p2])
+      (savedIn := some (payGen1 p0)) (departedIn := #[p2])
   let secondKeepId := match gRepPendMid.pending with | .chooseLegend _ _ ids => ids[0]! | _ => ⟨999999⟩
   let gRepPendDone := mustApply gRepPendMid p0 (.keepLegend secondKeepId)
   -- (i-b) `runSbaFixpointCore` (`deferRestore := true`, does not push `.sbaFixpoint`):
   let (gRepPendDeferMid, stPendDefer, donePendDefer) :=
     gRepausePendInv.runSbaFixpointCore
-      { savedPending := some (.mayPayGeneric p0 1), departed := #[p2], deferRestore := true }
+      { savedPending := some (payGen1 p0), departed := #[p2], deferRestore := true }
   let gRepPendDeferDone := mustApply gRepPendDeferMid p0 (.keepLegend secondKeepId)
   -- (i-c) Same with an additional outer task at index 0 below `.sbaFixpoint`:
   let gRepauseOuterInv :=
     gRepausePendInv.change (.insertTask 0 (.work (.gainLife p0 2 (some testCause))))
   let (gRepOuterMid, repOuterDid, _) :=
     gRepauseOuterInv.checkSBACountedWithLeaves
-      (savedIn := some (.mayPayGeneric p0 1)) (departedIn := #[p2])
+      (savedIn := some (payGen1 p0)) (departedIn := #[p2])
   let gRepOuterDone := mustApply gRepOuterMid p0 (.keepLegend secondKeepId)
   let (gRepOuterDeferMid, stOuterDefer, doneOuterDefer) :=
     gRepauseOuterInv.runSbaFixpointCore
-      { savedPending := some (.mayPayGeneric p0 1), departed := #[p2], deferRestore := true }
+      { savedPending := some (payGen1 p0), departed := #[p2], deferRestore := true }
   let gRepOuterDeferDone := mustApply gRepOuterDeferMid p0 (.keepLegend secondKeepId)
 
   let repauseRewriteOk :=
@@ -160,16 +164,16 @@ section Phase42Item1EventAlignment
     gRepPendMid.currentBatch.map Prod.fst == some origTwoBid &&
     (match gRepPendMid.pending with | .chooseLegend q nm ids => q == p0 && nm == secondGrpName && ids.size == 2 | _ => false) &&
     (gRepPendDone.player p1).leftTheGame &&
-    gRepPendDone.pending == .mayPayGeneric p0 1 &&
+    gRepPendDone.pending == payGen1 p0 &&
     -- With `runSbaFixpointCore` (`deferRestore := true`), `.gainLife p1 5` ran right after `.closeBatch` and saved `p1` at 5 life:
-    !donePendDefer && stPendDefer.savedPending == some (.mayPayGeneric p0 1) &&
+    !donePendDefer && stPendDefer.savedPending == some (payGen1 p0) &&
     !(gRepPendDeferDone.player p1).leftTheGame &&
     (gRepPendDeferDone.player p1).life == 5 &&
     repOuterDid &&
     gRepOuterMid.currentBatch.map Prod.fst == some origTwoBid &&
     (gRepOuterDone.player p1).leftTheGame &&
-    gRepOuterDone.pending == .mayPayGeneric p0 1 &&
-    !doneOuterDefer && stOuterDefer.savedPending == some (.mayPayGeneric p0 1) &&
+    gRepOuterDone.pending == payGen1 p0 &&
+    !doneOuterDefer && stOuterDefer.savedPending == some (payGen1 p0) &&
     !(gRepOuterDeferDone.player p1).leftTheGame &&
     (gRepOuterDeferDone.player p1).life == 5 &&
     (gRepOuterDeferDone.player p0).life == (gTwoGrpBase.player p0).life + 2
@@ -184,14 +188,14 @@ section Phase42Item1EventAlignment
   let (gMerged1, stMerged1, doneMerged1) :=
     gMerge0.runSbaFixpointCore
       { savedPending := none, departed := #[p3], rewindProposal := false, deferRestore := true }
-  -- Prompt collision where BOTH `savedIn` (`some (.mayPayGeneric p0 1)`) and open `g.pending` (`some (.scry p0 1)`) are non-`.none`:
+  -- Prompt collision where BOTH `savedIn` (`some (payGen1 p0)`) and open `g.pending` (`some (.scry p0 1)`) are non-`.none`:
   let gCollide0 :=
     (g4.record (GameEvent.playerLost g4.turnNumber p1 .conceded (cause := some testCause))).changes #[
       .pushContinuationFrame {},
       .pending (.scry p0 1) ]
   let (gMergedBoth, mSavedBoth, mDepBoth, _) :=
     gCollide0.leavePlayersWhoLostCore
-      (savedIn := some (.mayPayGeneric p0 1)) (departedIn := #[p3])
+      (savedIn := some (payGen1 p0)) (departedIn := #[p3])
   -- Mid-flush re-pause preserving `SbaFixpointState` fields (`savedPending`, `departed`, `rewindProposal := false`):
   let (gRepMergeInv, _) := gTwoGrpPaused0.move firstGrpIds[0]! .exile none (cause := some testCause) (suppressInteractive := true)
   let (_, stRepMerge, doneRepMerge) :=
@@ -224,7 +228,7 @@ section Phase42Item1EventAlignment
     gMerged1.tasks == #[.work (.gainLife p0 3 (some testCause)), .sbaFixpoint { savedPending := some (.scry p0 1), departed := #[p2] }] &&
     gMergedBoth.currentBatch.isNone &&
     mSavedBoth == some (.scry p0 1) && mDepBoth == #[p3, p1] &&
-    gMergedBoth.tasks == #[.work (.restorePending (.mayPayGeneric p0 1) none #[p3, p1])] &&
+    gMergedBoth.tasks == #[.work (.restorePending (payGen1 p0) none #[p3, p1])] &&
     !doneRepMerge && stRepMerge.savedPending == some (.scry p0 1) && stRepMerge.departed == #[p2, p3] && !stRepMerge.rewindProposal &&
     countedLeaveDid && (gCountedLeave1.player p1).lost &&
     (gCountedLeaveDone.player p1).leftTheGame &&
@@ -267,7 +271,7 @@ section Phase42Item1EventAlignment
   let gManaMayRes0 :=
     gMana0.changes #[
       .pushContinuationFrame { stepEnv := #[(⟨999⟩, { succeeded := true })] },
-      .pushTask (.interp { interpWaitP1 with stack := #[.branchOnChoice (Instruction.gainLifeFixed 5) .noop], queue := #[] }) ]
+      .pushTask (.interp { interpWaitP1 with stack := #[.onBoolChoice (Instruction.gainLifeFixed 5) .noop (answer? := some true)], queue := #[] }) ]
   let gManaMayResDone :=
     (gManaMayRes0.finishActivateManaAbilityPostSac p2 p2Forest.id p2Forest.printed.name
       (gManaMayRes0.snapshot p2Forest) #[.colorless] true (some 0) .none 0 false .none (wasPaused := false)).runUntilIdleOrPrompt 0
@@ -276,10 +280,10 @@ section Phase42Item1EventAlignment
   let gManaResFrame1 :=
     gManaResFrame0.changes #[
       .pushContinuationFrame { resolvingAbility := some activeAb.id },
-      .pending (.mayPayGeneric p2 1) ]
+      .pending (payGen1 p2) ]
   let gManaResFrameDone :=
     gManaResFrame1.finishActivateManaAbilityPostSac p2 p2Forest.id p2Forest.printed.name
-      (gManaResFrame1.snapshot p2Forest) #[.colorless] true (some 0) .none 0 false (.mayPayGeneric p2 1) (wasPaused := false)
+      (gManaResFrame1.snapshot p2Forest) #[.colorless] true (some 0) .none 0 false (payGen1 p2) (wasPaused := false)
   -- (v) Pain-land `Pending.chooseReplacement` pause with outer `.work (.gainLife p1 5)` on non-active `p2`:
   let gPain0 := addPermanent (addPermanent gMana0 leyADef p2 p2) leyBDef p2 p2
   let pLeyA := (gPain0.permanentsOf p2).find? (·.name == leyADef.name) |>.get!.id
@@ -300,7 +304,7 @@ section Phase42Item1EventAlignment
     | .ok g => g
     | .error e => panic! e
   let gPainResumed := mustApply gPainPaused p2 (.chooseReplacement pRidA)
-  -- Pain-land inside an active `resolvingAbility` frame during `.mayPayGeneric p2 1` restores `.mayPayGeneric p2 1` without running SBAs:
+  -- Pain-land inside an active `resolvingAbility` frame during `payGen1 p2` restores `payGen1 p2` without running SBAs:
   let gPainInRes0 :=
     (((gPain0.createEffect
       (.replacement { id := pRidA, source := some pLeyA, controller := some p2, affectedPlayer := p2, kind := .addNoncombatDamage none 1 })
@@ -308,10 +312,10 @@ section Phase42Item1EventAlignment
       (.replacement { id := pRidB, source := some pLeyB, controller := some p2, affectedPlayer := p2, kind := .multiplyDamage none 2 })
       (cause := some testCause)).changes #[
         .pushContinuationFrame { resolvingAbility := some activeAb.id },
-        .pending (.mayPayGeneric p2 1) ])
+        .pending (payGen1 p2) ])
   let gPainInResPaused :=
     gPainInRes0.finishActivateManaAbilityPostSac p2 p2Pain.id p2Pain.printed.name
-      (gPainInRes0.snapshot p2Pain) #[.colored .red] true (some painIdx) .none 1 false (.mayPayGeneric p2 1) (wasPaused := false)
+      (gPainInRes0.snapshot p2Pain) #[.colored .red] true (some painIdx) .none 1 false (payGen1 p2) (wasPaused := false)
   let gPainInResResumed := mustApply gPainInResPaused p2 (.chooseReplacement pRidA)
   -- (vi) `abortDepartedManaAbilityCont` when `p2` already departed while `g.tasks` holds `.work (.gainLife p1 5)`:
   let gAbortDep0 :=
@@ -328,10 +332,10 @@ section Phase42Item1EventAlignment
     gManaOuterPrioDone.priority == p3 &&
     !(gManaTrigSeqDone.player p1).lost && (gManaTrigSeqDone.player p1).life == 5 && gManaTrigSeqDone.priority == p2 &&
     !(gManaMayResDone.player p1).lost && (gManaMayResDone.player p1).life == 5 && gManaMayResDone.priority == p2 &&
-    !(gManaResFrameDone.player p1).lost && gManaResFrameDone.pending == .mayPayGeneric p2 1 && gManaResFrameDone.continuations.size == 1 &&
+    !(gManaResFrameDone.player p1).lost && gManaResFrameDone.pending == payGen1 p2 && gManaResFrameDone.continuations.size == 1 &&
     gPainPaused.queuedPriorityRecipient? == some p2 &&
     !(gPainResumed.player p1).lost && (gPainResumed.player p1).life == 5 && gPainResumed.priority == p2 &&
-    !(gPainInResResumed.player p1).lost && gPainInResResumed.pending == .mayPayGeneric p2 1 &&
+    !(gPainInResResumed.player p1).lost && gPainInResResumed.pending == payGen1 p2 &&
     !(gAbortDepDone.player p1).lost && (gAbortDepDone.player p1).life == 5 && gAbortDepDone.priority == p0
 
   mustHold "1a.cumulativeLegendAtt" item1aOk &&
@@ -857,10 +861,18 @@ section Phase42Item4EventAlignment
       dorkObj.id false
   let (gWithTrigAb, trigAb) := gSameCkptTap.allocStackAbility (gSameCkptTap.object! dorkObj.id) p0
   let preAbTapEvIdx := gWithTrigAb.events.size
+  let tapCrPick : CostPick := .custom CostSpec.tapUntappedCreature.items[0]!
+  let tapPickChoice : ResolutionChoice :=
+    .chooseObjects {
+      prompt := s!"may {tapCrPick.phrase}, or decline"
+      policy := .costPick tapCrPick (some dorkObj.id) (canDecline := true)
+      defaultPick := .decline
+      action := .payPickThen tapCrPick (Instruction.gainLifeFixed 2) (some dorkObj.id)
+    }
   let gFraAbPrompt :=
     gWithTrigAb.changes #[
       .pushContinuationFrame { resolvingAbility := some trigAb.id },
-      .pending (.resolutionChoice p0 (.mayPayPickThen .tapUntappedCreature (Instruction.gainLifeFixed 2) (some dorkObj.id))) ]
+      .pending (.resolutionChoice p0 tapPickChoice) ]
   let gFraAbPaid := mustApply gFraAbPrompt p0 (.choosePermanents #[dorkObj.id])
   let abTappedForTrigId :=
     (gFraAbPaid.events.extract preAbTapEvIdx gFraAbPaid.events.size).any fun ev =>
@@ -876,7 +888,7 @@ section Phase42Item4EventAlignment
   let gFraSpPrompt :=
     gSpellIns.changes #[
       .pushContinuationFrame { resolvingSpell := some spellObj.id },
-      .pending (.resolutionChoice p0 (.mayPayPickThen .tapUntappedCreature (Instruction.gainLifeFixed 2) (some dorkObj.id))) ]
+      .pending (.resolutionChoice p0 tapPickChoice) ]
   let gFraSpPaid := mustApply gFraSpPrompt p0 (.choosePermanents #[dorkObj.id])
   let spTappedForSpellId :=
     (gFraSpPaid.events.extract preSpTapEvIdx gFraSpPaid.events.size).any fun ev =>
@@ -1069,16 +1081,20 @@ section Phase43Item1EventAlignment
   let gQQueued :=
     ((gQPaused0.change (.queueLinkedExile #[exBearId])).chainWork
       (.gainLife p1 5 (some testCause))).setLifeTotal p1 0
+  let payGen1 (q : PlayerId) : Pending :=
+    .resolutionChoice q (.chooseBool "may pay {1}"
+      (cost? := some (CostSpec.ofGeneric 1))
+      (defaultAns := .payManaForAgent) (kind := .interp false true none))
   let (gQInv, _) := gQQueued.move qLegId0 .exile none (cause := some testCause) (suppressInteractive := true)
   let (gQRepFalse, qDidFalse, qDepFalse) :=
     gQInv.checkSBACountedWithLeaves
-      (savedIn := some (.mayPayGeneric p0 1)) (departedIn := #[p2])
+      (savedIn := some (payGen1 p0)) (departedIn := #[p2])
   let newQBid := gQRepFalse.currentBatch.get!.1
   let qRidFalse := match gQRepFalse.pending with | .chooseReplacement _ rids => rids[0]! | _ => { kind := .entersTappedDeclinePayLife }
   let gQRepFalseDone := mustApply gQRepFalse p0 (.chooseReplacement qRidFalse)
   let (gQRepTrue, stQTrue, doneQTrue) :=
     gQInv.runSbaFixpointCore
-      { savedPending := some (.mayPayGeneric p0 1), departed := #[p2], deferRestore := true }
+      { savedPending := some (payGen1 p0), departed := #[p2], deferRestore := true }
   let qRidTrue := match gQRepTrue.pending with | .chooseReplacement _ rids => rids[0]! | _ => { kind := .entersTappedDeclinePayLife }
   let gQRepTrueDone := mustApply gQRepTrue p0 (.chooseReplacement qRidTrue)
   let gQRepTrueDrained := gQRepTrueDone.drainPendingContinuations
@@ -1086,11 +1102,11 @@ section Phase43Item1EventAlignment
     qDidFalse && qDepFalse == #[p2] &&
     newQBid != origQBid &&
     (match gQRepFalse.pending with | .chooseReplacement q _ => q == p0 | _ => false) &&
-    -- `checkSBACountedWithLeaves`: `.sbaFixpoint` ran right after `newQBid` closed (ahead of `.gainLife p1 5`), so `p1` left and `.mayPayGeneric` restored:
+    -- `checkSBACountedWithLeaves`: `.sbaFixpoint` ran right after `newQBid` closed (ahead of `.gainLife p1 5`), so `p1` left and `payGen1` restored:
     (gQRepFalseDone.player p1).leftTheGame &&
-    gQRepFalseDone.pending == .mayPayGeneric p0 1 &&
+    gQRepFalseDone.pending == payGen1 p0 &&
     -- `runSbaFixpointCore` (`deferRestore := true`): `.sbaFixpoint` was NOT pushed above `.gainLife p1 5`, so `.gainLife p1 5` saved `p1` at 5 life:
-    !doneQTrue && stQTrue.savedPending == some (.mayPayGeneric p0 1) &&
+    !doneQTrue && stQTrue.savedPending == some (payGen1 p0) &&
     !(gQRepTrueDone.player p1).leftTheGame &&
     !(gQRepTrueDrained.player p1).leftTheGame &&
     (gQRepTrueDrained.player p1).life == 5
@@ -1704,13 +1720,15 @@ section Phase43Item4EventAlignment
     (gCastRecorded.record (GameEvent.manaAdded gCastRecorded.turnNumber p0 postUnits)).record
       (GameEvent.manaSpent gCastRecorded.turnNumber p0 postUnits (forObject := some castSpellObj.id))
 
-  -- Also check `Decisions.payGeneric` (`.mayPayGeneric p0 1`) under `resolvingAbility := some abObj.id` (`abObj.sourceId == some ancId`):
+  -- Also check `Action.payGeneric` (`chooseBool` with generic mana cost) under `resolvingAbility := some abObj.id` (`abObj.sourceId == some ancId`):
   let (gPayGen0, abObj) := (gBound0.addMana p0 .colorless 1).allocStackAbility (gBound0.object! ancId) p0
   let prePayGenIdx := gPayGen0.events.size
   let gPayGenPrompt :=
     gPayGen0.changes #[
       .pushContinuationFrame { resolvingAbility := some abObj.id },
-      .pending (.mayPayGeneric p0 1) ]
+      .pending (.resolutionChoice p0 (.chooseBool "may pay {1}"
+        (cost? := some (CostSpec.ofGeneric 1))
+        (defaultAns := .payManaForAgent) (kind := .interp false true none))) ]
   let gPayGenDone := mustApply gPayGenPrompt p0 .payGeneric
   let payGenAttributedToAb :=
     (gPayGenDone.events.extract prePayGenIdx gPayGenDone.events.size).any fun ev =>
@@ -2075,9 +2093,13 @@ section Phase44Item1EventAlignment
   let grp1CopyId := match gTwoPaused0.pending with | .chooseLegend _ _ ids => ids[0]! | _ => ⟨999999⟩
   let (gGrp1Inv0, _) :=
     (gTwoPaused0.setLifeTotal p1 0).move grp1CopyId .exile none (cause := some testCause) (suppressInteractive := true)
+  let payGen1 (q : PlayerId) : Pending :=
+    .resolutionChoice q (.chooseBool "may pay {1}"
+      (cost? := some (CostSpec.ofGeneric 1))
+      (defaultAns := .payManaForAgent) (kind := .interp false true none))
   let (gRepMid1, repDid1, _) :=
     gGrp1Inv0.checkSBACountedWithLeaves
-      (savedIn := some (.mayPayGeneric p0 1)) (departedIn := #[p2])
+      (savedIn := some (payGen1 p0)) (departedIn := #[p2])
   let grp2CopyId := match gRepMid1.pending with | .chooseLegend _ _ ids => ids[0]! | _ => ⟨999998⟩
   let (gGrp2Inv, _) := gRepMid1.move grp2CopyId .exile none (cause := some testCause) (suppressInteractive := true)
   let (gRepAfterSecondFlush, _, _) := gGrp2Inv.checkSBACountedWithLeaves
@@ -2138,7 +2160,7 @@ section Phase44Item1EventAlignment
     repDid1 &&
     !gRepMid1.tasks.isEmpty &&
     (gRepDrained.player p1).leftTheGame &&
-    gRepDrained.pending == .mayPayGeneric p0 1 &&
+    gRepDrained.pending == payGen1 p0 &&
     depBatchId.isSome && depBatchId != some preCkptBid &&
     (gPreBResolved.player p2).leftTheGame &&
     gPreBResolved.proposedSpell.isNone &&
@@ -2677,7 +2699,7 @@ section Phase44Item4EventAlignment
   let gTcStep2 := mustApply gTcStep1 p0 (.target (.permanent skiffPilotId))
   let crewSecond :=
     match gTcStep2.pending with
-    | .resolutionChoice q (.crew _ vid 2) => q == p0 && vid == skiffId
+    | .resolutionChoice q (.payProposalCost vid (.crew _ 2)) => q == p0 && vid == skiffId
     | _ => false
   let gTcStep3 := mustApply gTcStep2 p0 (.choosePermanents #[skiffPilotId])
 
@@ -2762,7 +2784,7 @@ section Phase44Item4EventAlignment
   let gNc2 := mustApply gNc1 p0 (.tapForMana ncDorkId (.colored .green))
   let gNc3 := mustApply gNc2 p0 .pay
   let defaultPicksNonManaBear :=
-    match gNc3.defaultChoiceAction p0 (.crew gNc3.proposedSpell.get!.spellId ncVehId 2) with
+    match gNc3.defaultChoiceAction p0 (.payProposalCost ncVehId (.crew gNc3.proposedSpell.get!.spellId 2)) with
     | .choosePermanents ids => ids == #[ncBearId]
     | _ => false
   let gNc4 := mustApply gNc3 p0 (.choosePermanents #[ncBearId])

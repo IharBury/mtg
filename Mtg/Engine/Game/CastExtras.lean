@@ -16,20 +16,38 @@ def beginMayDiscardDraw (g : Game) (p : PlayerId) (n : Nat) : Game :=
   if !g.stillInGame p then g
   else
     let pl := g.player p
-    if (g.discardableHandIds p).isEmpty then
+    let hand := g.discardableHandIds p
+    if hand.isEmpty then
       g.logMsg s!"{pl.name} has no card to discard"
     else
-      g.change (.pending (.mayDiscardDraw p n))
-        |>.logMsg s!"{pl.name} may discard a card. If they do, they draw {n}"
+      g.beginResolutionChoice p
+        (.chooseObjects {
+          candidates := hand
+          prompt := s!"may discard a card, then draw {n}"
+          policy := .range 0 1 true
+          defaultPick := .agentLast 1
+          action := .discardChain #[] (drawAfter := n)
+          acceptDiscardAlias := true })
+        s!"{pl.name} may discard a card. If they do, they draw {n}"
 
 /-- Start “sacrifices a creature of their choice” for `p` (CR 701.21 / 608.2d). -/
 def beginSacrificeCreature (g : Game) (p : PlayerId) : Game :=
   if !g.stillInGame p then g
-  else if (g.sacrificeCreatureChoices p).isEmpty then
-    g.logMsg s!"{(g.player p).name} has no creature to sacrifice"
   else
-    g.change (.pending (.sacrificeCreature p))
-      |>.logMsg s!"{(g.player p).name} must sacrifice a creature of their choice"
+    let choices := g.sacrificeCreatureChoices p
+    if choices.isEmpty then
+      g.logMsg s!"{(g.player p).name} has no creature to sacrifice"
+    else
+      g.beginResolutionChoice p
+        (.chooseObjects {
+          candidates := choices.map (·.id)
+          prompt := "sacrifice a creature"
+          policy := .range 1 1 false
+          defaultPick := .first 1
+          action := .sacrificeOne ""
+          acceptSacrificeAlias := true
+          liveZone? := some .battlefield })
+        s!"{(g.player p).name} must sacrifice a creature of their choice"
 
 /-- As the Ring tempts `p`: get The Ring emblem if needed, gain its next
 ability, then choose a Ring-bearer if `p` controls a creature. Re-choosing
@@ -100,7 +118,13 @@ partial def resolveCascadeLoop (g : Game) (p : PlayerId) (maxMv : Nat)
         if !g.isLand card && g.objectManaValue card < maxMv then
           let g := g.logMsg s!"{(g.player p).name} exiles cards for cascade (less than {maxMv})"
           let others := exiled.filter (· != card.id)
-          g.beginResolutionChoice p (.mayCastCascade card.id others)
+          g.beginResolutionChoice p
+            (.castDuringResolution {
+              eligible := #[card.id]
+              withoutPaying := true
+              acceptSingle := true
+              cleanup := .bottomExiledRandom p others
+              prompt := "cascade: cast the exiled card without paying its mana cost (accept), or decline" })
             s!"{(g.player p).name} may cast {g.name card} without paying its mana cost (cascade)"
         else
           g.resolveCascadeLoop p maxMv cause exiled none
@@ -410,36 +434,6 @@ def exileUntilNextEndStep (g : Game) (o : GameObject)
       (.finishPostStep (.finishExileUntilNextEndStep ctrl o.id cause))
   else
     g.finishExileUntilNextEndStep ctrl o.id cause
-
-/-- Post-entry continuation for `putLandFromHandTapped`. -/
-def finishPutLandFromHand (g : Game) (fromId : ObjectId) : Game :=
-  match g.followMovedToZone? fromId (· == Zone.battlefield) with
-  | some land => g.afterLandEnters land
-  | none => g
-
-/-- Put a land from `p`'s hand onto the battlefield tapped (H.E.R.B.I.E.). -/
-def putLandFromHandTapped (g : Game) (p : PlayerId) (id : ObjectId) :
-    Except String Game := do
-  match g.pending with
-  | .mayPutLandFromHand q =>
-    if p != q then
-      throw s!"Only {(g.player q).name} may put a land onto the battlefield"
-    let pl := g.player p
-    if !pl.hand.contains id then
-      throw "That card is not in your hand"
-    let some land := g.findObject? id | throw "no such object"
-    if !isDiscardableCard land || !g.isLand land then
-      throw s!"{g.name land} is not a land card"
-    return (g.withFreshTaskScope fun g =>
-      let g := g.change (.pending .none)
-      let (g, _) := g.putOntoBattlefield id p (tapped := true)
-      let g :=
-        if g.pending != .none then
-          g.chainWork (.finishPutLandFromHand id)
-        else
-          g.finishPutLandFromHand id
-      (g, ())).1
-  | _ => throw "Not time to put a land from hand onto the battlefield"
 
 end Game
 end Mtg.Engine

@@ -49,7 +49,7 @@ def beginChooseKeyword (g : Game) (p : PlayerId) (id : ObjectId) (options : Arra
     if !o.isOnBattlefield then g
     else
       let names := String.intercalate ", " (options.toList.map fun k => ToOracle.toOracle {} k)
-      g.beginResolutionChoice p (.chooseKeyword id options)
+      g.beginResolutionChoice p (.chooseOption (.keyword id options))
         s!"{(g.player p).name} chooses {names} for {g.name o}"
   | none => g
 
@@ -70,25 +70,6 @@ def setUntilEotForm (g : Game) (o : GameObject) (pt : Int × Int)
     let g := if additionalArtifact then g.createEffect (.additionalArtifactUntilEot o.id) else g
     let g := if pumpPerArtifact then g.createEffect (.pumpPerArtifactUntilEot o.id) else g
     g.logMsg msg
-
-private def recordCounterPutAndReconcile (g : Game) (o : GameObject) (kind : CounterKind)
-    (n' : Nat) (putter : Option PlayerId) (finalCause : EventCause) : Game :=
-  let pre := g
-  let wasZeroOnBf := o.isOnBattlefield && o.status.counterCount kind == 0
-  let hasWhileCounterCtrlOrCopy :=
-    wasZeroOnBf &&
-      g.activeEffects.any (fun (_, e) =>
-        match e with
-        | .layered _ (.control _) (.whileSourceHasCounter s k)
-        | .layered _ (.copy _) (.whileSourceHasCounter s k) => s == o.id && k == kind
-        | _ => false)
-  let g := g.record (GameEvent.counters g.turnNumber putter (g.snapshot o) kind n'
-    (cause := finalCause))
-  let g :=
-    if kind == .time then g.syncImpendingNotACreature o.id (cause := some finalCause) else g
-  if hasWhileCounterCtrlOrCopy then
-    reconcileControlAfterTransition pre g (cause := some finalCause)
-  else g
 
 /-- Frozen in Ice, or a granted “can't become untapped”, blocks every untap.
 Enchanted River's Grasp only skips the untap step. -/
@@ -175,16 +156,14 @@ def replaceUntap (g : Game) (o : GameObject)
             | _ => pure ()
         | _ => pure ()
       return s
-    let candidates := specs.map (fun s => (ReplacementOrPrevention.replacement s).toCandidate)
-    match g.selectNextReplacementStep candidates #[] g.replacementOrder with
-    | .none =>
-      (false, #[], cause, none)
-    | .needChoice chooser choices _ =>
-      (false, #[], cause, some (chooser, choices))
-    | .chosen chosen _ =>
-      (true, #[chosen.id],
-        g.wrapReplacedCause chosen.id cause ctrl (defaultCause := .turnBased .untapAll),
-        none)
+    let pairs := specs.map fun s => ((ReplacementOrPrevention.replacement s).toCandidate, ())
+    let res :=
+      g.runReplacementLoopPure (false, cause)
+        (fun _ => pairs)
+        (fun _ chosen _ =>
+          (true, g.wrapReplacedCause chosen.id cause ctrl (defaultCause := .turnBased .untapAll)))
+        (maxSteps := 1)
+    (res.state.1, res.applied, res.state.2, res.choice?)
 
 /-- Untap `o` on the battlefield, running `replaceUntap` and pausing on
 `Pending.chooseReplacement` (`WorkStep.untapPermanent`) if multiple
@@ -342,46 +321,16 @@ def tapArtifactsForImprovise (g : Game) (p : PlayerId) (ids : Array ObjectId) :
     return g
   return g.logMsg s!"{(g.player p).name} taps {ids.size} artifact(s) for improvise"
 
-/-- Put `n` counters of `kind` on `o`. +1/+1 counters go through
-`addPlusOnePlusOneTo` so their enters-with bonus and “you put a +1/+1
-counter” triggers still apply. Burden counters keep the total in the log. -/
+/-- Put `n` counters of `kind` on `o`. Burden counters keep the total in the log. -/
 def addCounters (g : Game) (o : GameObject) (kind : CounterKind) (n : Nat := 1)
     (entersWith := false) (byPlayer : Option PlayerId := none)
     (cause : Option EventCause := none) : Game :=
-  if n == 0 then g
-  else
-  match kind with
-  | .plusOnePlusOne =>
-    g.addPlusOnePlusOneTo o n (entersWith := entersWith) (byPlayer := byPlayer) (cause := cause)
-  | kind =>
-    let putter :=
-      if entersWith then byPlayer.orElse (fun _ => g.controllerOf o)
-      else byPlayer.orElse (fun _ => g.counterPutter (g.controllerOf o))
-    if g.sbaPaused then
-      g.chainWork (.addCounters o.id kind n entersWith putter cause)
-    else
-      let (n', applied, cause', choice?, _) :=
-        g.replaceCountersPutChoice o kind n (putter := putter)
-          (entersWith := entersWith) (cause := cause)
-      match choice? with
-      | some (chooser, choices) =>
-        g.promptChooseReplacement chooser choices
-          (.addCounters o.id kind n entersWith putter cause)
-      | none =>
-        let g := g.consumeReplacementOrder applied
-        if n' == 0 then g
-        else
-          let finalCause := g.resolveOptionalCause cause' (fallbackCtrl := putter)
-          let g :=
-            if entersWith then g
-            else g.recordCounterPutAndReconcile o kind n' putter finalCause
-          let oCur? := g.findObject? o.id
-          let oName := (oCur?.map g.name).getD (g.name o)
-          if kind == .burden then
-            let total := (oCur?.map (·.status.burden)).getD (o.status.burden + n')
-            g.logMsg s!"{oName} gets {kind.countersPhrase n'} ({total})"
-          else
-            g.logMsg s!"{oName} gets {kind.countersPhrase n'}"
+  let logKind : PutCounterLog :=
+    if entersWith then .entersWith
+    else if kind == .burden then .getsWithTotal
+    else .gets
+  g.putCountersCore o.id kind n (byPlayer := byPlayer) (cause := cause)
+    (log? := some logKind) (entersWith := entersWith)
 
 /-- Log and optionally attach `attach` once `finishAmassOn`'s counter placement finishes. -/
 private def finishAmassOnPost (g : Game) (controller : PlayerId) (armyId : ObjectId)
@@ -453,7 +402,15 @@ def finishFreshAmass (g : Game) (controller : PlayerId) (subtype : CardSubtype)
     let g := g.logMsg s!"the amassed Army entered as a 0/0 creature"
     let ids := freshArmies.map (fun (o : GameObject) => o.id)
     let g :=
-      g.beginResolutionChoice controller (.chooseCards ids 1 (.amassArmy subtype n attach))
+      g.beginResolutionChoice controller
+        (.chooseObjects {
+          candidates := ids
+          prompt := s!"choose an Army to amass {subtype}s {n}"
+          policy := .range 1 1 false
+          defaultPick := .newest
+          action := .amassArmy subtype n attach
+          liveZone? := some .battlefield
+          autoResolveOnSingle := true })
         s!"{(g.player controller).name} chooses an Army to amass"
     match cause with
     | some c => g.change (.stashedCause (some c))
@@ -485,7 +442,15 @@ def amass (g : Game) (controller : PlayerId) (subtype : CardSubtype) (n : Nat)
   if armies.size > 1 then
     let ids := armies.map (fun (o : GameObject) => o.id)
     let g :=
-      g.beginResolutionChoice controller (.chooseCards ids 1 (.amassArmy subtype n attach))
+      g.beginResolutionChoice controller
+        (.chooseObjects {
+          candidates := ids
+          prompt := s!"choose an Army to amass {subtype}s {n}"
+          policy := .range 1 1 false
+          defaultPick := .newest
+          action := .amassArmy subtype n attach
+          liveZone? := some .battlefield
+          autoResolveOnSingle := true })
         s!"{(g.player controller).name} chooses an Army to amass"
     match cause with
     | some c => g.change (.stashedCause (some c))

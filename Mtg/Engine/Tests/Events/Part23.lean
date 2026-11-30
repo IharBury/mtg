@@ -88,7 +88,6 @@ section Phase57Item1EventAlignment
   --         and a mana ability (`prevPending == .none`) followed by a pure-log work step
   --         grants priority to the activating player (`p1`) on the trampoline:
   let pureLog12 : Array WorkStep := #[
-    .logPutCounterDelta ⟨1⟩ .plusOnePlusOne 0 .isPutOn,
     .finishPostStep (.logDiscardIfInGraveyard ⟨1⟩ p0 "disc"),
     .finishPostStep (.logExiledIfInExile ⟨1⟩ "ex"),
     .finishPostStep (.logReturnedToHand ⟨1⟩ p0 "Bear"),
@@ -98,8 +97,7 @@ section Phase57Item1EventAlignment
     .finishPostStep (.finishMoveToOwnerGraveyardLog ⟨1⟩ .battlefield p0 "Bear" "dies" none),
     .finishPostStep (.logDiscardedCount p0 0),
     .finishPostStep (.logGiftTreasureGiven p1),
-    .finishPostStep (.logCreatedTokensSummary p0 0),
-    .finishPostStep (.logDelayedBirdSoldiersCreated p0 0)
+    .finishPostStep (.logCreatedTokensSummary p0 0)
   ]
   let gPureLog12Queued := g4.pushTasks (pureLog12.map TaskFrame.work)
   let gPureLog12Run := gPureLog12Queued.runUntilIdleOrPrompt 0
@@ -227,7 +225,7 @@ section Phase57Item1EventAlignment
   let gSacInterpPrompt :=
     gSacInterp0.changes #[
       .pushTask (.interp dummyInterp),
-      .pending (.sacrificePermanent p0 ⟨9999⟩)
+      .pending (.resolutionChoice p0 (.payProposalCost ⟨9999⟩ .sacrificeArtifactOrCreature))
     ]
   let lifeBeforeSi := (gSacInterpPrompt.player p0).life
   let gSacInterpDone := mustApply gSacInterpPrompt p0 (.sacrifice siFodderId)
@@ -860,21 +858,42 @@ section Phase57Item4EventAlignment
   let (gExTok1, exTokId) := gExTok0.move exTok.id .exile none (cause := some testCause)
   let gCascTokIdle :=
     Mtg.Engine.applyIdle
-      (gExTok1.change (.pending (.resolutionChoice p0 (.mayCastCascade exTokId #[]))))
+      (gExTok1.change (.pending (.resolutionChoice p0 (.castDuringResolution {
+        eligible := #[exTokId]
+        withoutPaying := true
+        acceptSingle := true
+        defaultTryCast := true
+        agentTryCast := true
+        cleanup := .bottomExiledRandom p0 #[]
+        prompt := "cascade: cast the exiled card without paying its mana cost (accept), or decline"
+      }))))
   let gMayCardsTokIdle :=
     Mtg.Engine.applyIdle
-      (gExTok1.change (.pending (.resolutionChoice p0 (.mayCastCards #[exTokId] false false))))
+      (gExTok1.change (.pending (.resolutionChoice p0 (.castDuringResolution {
+        eligible := #[exTokId]
+        withoutPaying := false
+        exileInstantSorceryInstead := false
+        defaultTryCast := true
+        agentTryCast := true
+      }))))
   let (gGyTok0, gyTok) := g0.createOneToken p0 gobTokDef (cause := some testCause)
   let (gGyTok1, gyTokId) := gGyTok0.move gyTok.id (.graveyard p0) none (cause := some testCause)
   let gGyCastTokIdle :=
     Mtg.Engine.applyIdle
-      (gGyTok1.change (.pending (.resolutionChoice p0 (.mayCastFromGraveyard #[gyTokId]))))
+      (gGyTok1.change (.pending (.resolutionChoice p0 (.castDuringResolution {
+        eligible := #[gyTokId]
+        withoutPaying := false
+        exileInstantSorceryInstead := true
+        defaultTryCast := true
+        agentTryCast := true
+        filter := .fromGraveyardArtifactInstantOrSorcery
+      }))))
   let gMayUpToPrompt :=
-    gExTok1.change (.pending (.resolutionChoice p0 (.mayCastUpToFromExile #[exTokId] 1)))
+    gExTok1.change (.pending (.resolutionChoice p0 (.castDuringResolution (.exileCasts #[exTokId] 1))))
   let mayUpToRejectsTok := !(gMayUpToPrompt.apply p0 (.cast exTokId)).isOk
   let lookedRejectsTok := (gExTok1.mayCastFromLookedError p0 #[exTokId] 5 exTokId).isSome
   let gCastCopyPrompt :=
-    gTokHand1.change (.pending (.resolutionChoice p0 (.castCopiesFree #[t1Id] 5 1)))
+    gTokHand1.change (.pending (.resolutionChoice p0 (.castDuringResolution (.freeCopies #[t1Id] 5 1))))
   let castFreeCopyRejectsNonExile := !(gCastCopyPrompt.apply p0 (.cast t1Id)).isOk
   let castGuardsOk :=
     gCascTokIdle.pending == .none && gCascTokIdle.stack.isEmpty &&
@@ -894,13 +913,13 @@ section Phase57Item4EventAlignment
   let (gArtTokGy, artTokGyId) := gArtTok0.move artTok.id (.graveyard p0) none (cause := some testCause)
   let gVqOffered :=
     gArtTokGy.beginLibrarySearch p0 (fun c => c.isArtifact && c.isCreature && c.manaValue ≤ 1)
-      "an artifact creature card" (.battlefieldFromGraveyardOrLibrary #[(.plusOnePlusOne, 1)])
+      "an artifact creature card" (.battlefield false #[(.plusOnePlusOne, 1)])
       (alsoGraveyard := true)
   let gVqDone := applyIdle gVqOffered
   let gVqAccepted := mustApply gVqOffered p0 .accept
   let vqRejectsTok :=
     match gVqAccepted.apply p0 (.choosePermanents #[artTokGyId]) with
-    | .error msg => msg.contains "That card can't be found"
+    | .error msg => msg.contains "That object can't be chosen"
     | .ok _ => false
   let gRevTokDone :=
     gTokHand1.applyUnified p0
@@ -912,8 +931,11 @@ section Phase57Item4EventAlignment
   let newRevLogs := gRevTokDone.log.extract gTokHand1.log.size gRevTokDone.log.size
   let remainingNonCardOk :=
     (match gVqOffered.pending with
-     | .resolutionChoice _ (.maySearchLibrary eligible 1 (.battlefieldFromGraveyardOrLibrary #[(.plusOnePlusOne, 1)]) _ _) =>
-       eligible.isEmpty
+     | .resolutionChoice _ (.chooseBool _ _ _ _ (.maySearch searchSpec _ _ _) _ _) =>
+       searchSpec.candidates.isEmpty &&
+       (match searchSpec.action with
+        | .finishSearch (.battlefield false #[(.plusOnePlusOne, 1)]) .. => true
+        | _ => false)
      | _ => false) &&
     gVqDone.pending == .none &&
     gVqDone.log.any (·.contains "finds no artifact creature card") &&

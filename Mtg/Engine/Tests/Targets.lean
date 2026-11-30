@@ -486,7 +486,7 @@ def meagerMealNoCreatureAfterSkip : Game :=
     !gCopied.validTargetArrayForEntry copyEntry copyObj copySpec #[.card copyId] (allowUnchangedIllegal := true) &&
     gCopied.validTargetArrayForEntry copyEntry copyObj copySpec #[.card ab0.id] (allowUnchangedIllegal := true) &&
     gCopied.validTargetArrayForEntry copyEntry copyObj copySpec #[.card ab1Id] (allowUnchangedIllegal := true)
-  let gPrompt := gCopied.beginResolutionChoice p0 (.newTargetsForCopies #[copyId]) "Choose new target"
+  let gPrompt := gCopied.beginResolutionChoice p0 (.retargetStackObjects #[copyId]) "Choose new target"
   let copyRetargetChoiceOk :=
     !(gPrompt.answerResolutionChoice p0 (.objects #[copyId])).isOk &&
     (gPrompt.answerResolutionChoice p0 (.objects #[ab1Id])).isOk

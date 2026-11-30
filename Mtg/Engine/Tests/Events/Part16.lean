@@ -143,7 +143,10 @@ section Phase50Item1EventAlignment
   -- 1b. `StateBasedActions.checkSBACountedWithLeaves` post-close repause restoration across BOTH
   --     `curBid? == none` (`g.currentBatch.isNone && g.sbaPaused`) and `curBid? == some newBid`
   --     (`newBid != origBid`), preserving lower queued prompts, work tails, and pending losers without double-chaining:
-  let liveP1Prompt : Pending := .mayPayGeneric p1 2
+  let liveP1Prompt : Pending :=
+    .resolutionChoice p1 (.chooseBool "may pay {2}"
+      (cost? := some (CostSpec.ofGeneric 2))
+      (defaultAns := .payManaForAgent) (kind := .interp false true none))
   let mkNoBatchRepauseBase (lowerTasks : Array TaskFrame) : Game × Array ObjectId := Id.run do
     let gA := insertObject (mustApply g4 p3 .concede) oddEvenDef p0 (.hand p0)
     let batchStartIdx := gA.events.size
@@ -373,8 +376,8 @@ private def isAnnounceKicker (a : Option Action) (want : Bool) : Bool :=
        beginLogs.any (· == s!"{exiledSpellDef.name} can no longer be played from exile"))
 
   -- 2b. Impending (`CR 702.176a`) castability & affordability across `Casting.canCastAndPayImpending`,
-  --     `Agent` (`chooseCast`, `shouldActivate`, `.mayCastExiledElseDamage`, `.chooseKicker`), and
-  --     paid `ResolutionChoices.defaultChoiceAction` `.mayCastCards` (both Morph and Impending):
+  --     `Agent` (`chooseCast`, `shouldActivate`, `.castDuringResolution`, `.chooseKicker`), and
+  --     paid `ResolutionChoices.defaultChoiceAction` `.castDuringResolution` (both Morph and Impending):
   let impendingOverlordDef : CardDef := {
     creature "P50i2 MistOverlord" (ManaCost.ofGeneric 6) #["Avatar"] 5 5 with
     types := #[.enchantment, .creature]
@@ -420,28 +423,47 @@ private def isAnnounceKicker (a : Option Action) (want : Bool) : Bool :=
   let cycId := (gCyc2.player p0).hand.back!
   let agChooseCyc2 := Agent.choose gCyc2 p0
 
-  -- `Agent` `.mayCastExiledElseDamage`: casts exiled `impendingOverlordDef` with 2 mana, declines with 1 mana:
+  -- `Agent` `.castDuringResolution` (exiled-else-damage): casts exiled `impendingOverlordDef` with 2 mana, declines with 1 mana:
   let gExImp0 := insertObject gImpBase impendingOverlordDef p0 .exile
   let exImpId := (gExImp0.objects.filter (fun o => o.zone == .exile)).back!.id
+  let exElseChoice : ResolutionChoice :=
+    .castDuringResolution {
+      eligible := #[exImpId]
+      withoutPaying := false
+      acceptSingle := true
+      defaultTryCast := false
+      agentTryCast := true
+      filter := .fromExileNonland
+      prompt := "may cast a spell, or decline"
+    }
   let gExElse1 :=
-    (gExImp0.addMana p0 .colorless 1).change (.pending (.mayCastExiledElseDamage p0 exImpId 3 none))
+    (gExImp0.addMana p0 .colorless 1).change (.pending (.resolutionChoice p0 exElseChoice))
   let gExElse2 :=
-    (gExImp0.addMana p0 .colorless 2).change (.pending (.mayCastExiledElseDamage p0 exImpId 3 none))
+    (gExImp0.addMana p0 .colorless 2).change (.pending (.resolutionChoice p0 exElseChoice))
   let agExElse1 := Agent.choose gExElse1 p0
   let agExElse2 := Agent.choose gExElse2 p0
 
-  -- `ResolutionChoices.defaultChoiceAction` `.mayCastCards` (`withoutPaying := false`) handles both Impending & Morph:
+  -- `ResolutionChoices.defaultChoiceAction` `.castDuringResolution` (`withoutPaying := false`) handles both Impending & Morph:
+  let paidCastChoice (id : ObjectId) : ResolutionChoice :=
+    .castDuringResolution {
+      eligible := #[id]
+      withoutPaying := false
+      exileInstantSorceryInstead := false
+      defaultTryCast := true
+      agentTryCast := true
+      prompt := "may cast a spell, or decline"
+    }
   let gFraImp1 := gExImp0.addMana p0 .colorless 1
   let gFraImp2 := gExImp0.addMana p0 .colorless 2
-  let fraImp1Act := gFraImp1.defaultChoiceAction p0 (.mayCastCards #[exImpId] false false)
-  let fraImp2Act := gFraImp2.defaultChoiceAction p0 (.mayCastCards #[exImpId] false false)
+  let fraImp1Act := gFraImp1.defaultChoiceAction p0 (paidCastChoice exImpId)
+  let fraImp2Act := gFraImp2.defaultChoiceAction p0 (paidCastChoice exImpId)
 
   let gExMorph0 := insertObject gImpBase morphBehemothDef p0 .exile
   let exMorphId := (gExMorph0.objects.filter (fun o => o.zone == .exile)).back!.id
   let gFraMorph2 := gExMorph0.addMana p0 .colorless 2
   let gFraMorph3 := gExMorph0.addMana p0 .colorless 3
-  let fraMorph2Act := gFraMorph2.defaultChoiceAction p0 (.mayCastCards #[exMorphId] false false)
-  let fraMorph3Act := gFraMorph3.defaultChoiceAction p0 (.mayCastCards #[exMorphId] false false)
+  let fraMorph2Act := gFraMorph2.defaultChoiceAction p0 (paidCastChoice exMorphId)
+  let fraMorph3Act := gFraMorph3.defaultChoiceAction p0 (paidCastChoice exMorphId)
 
   let item2bOk :=
     mustHold "2b_canCastAndPayImpending"
@@ -809,10 +831,39 @@ private def isAcceptDirect4 (a : Action) : Bool :=
     gFlash0.createEffect
       (.layered (.objects #[flashExId]) (.abilities { keywords := #[Keyword.flash] } .none) .untilEndOfTurn)
       (cause := some testCause)
-  let flashNoKwAct := gFlash0.defaultChoiceAction p1 (.mayCastCards #[flashExId] false false)
-  let flashGrantedAct := gFlashGranted.defaultChoiceAction p1 (.mayCastCards #[flashExId] false false)
+  let paidCastChoice4 (id : ObjectId) : ResolutionChoice :=
+    .castDuringResolution {
+      eligible := #[id]
+      withoutPaying := false
+      exileInstantSorceryInstead := false
+      defaultTryCast := true
+      agentTryCast := true
+      prompt := "may cast a spell, or decline"
+    }
+  let gyCastChoice4 (id : ObjectId) : ResolutionChoice :=
+    .castDuringResolution {
+      eligible := #[id]
+      withoutPaying := false
+      exileInstantSorceryInstead := true
+      defaultTryCast := false
+      agentTryCast := true
+      filter := .fromGraveyardArtifactInstantOrSorcery
+      prompt := "may cast an artifact, instant, or sorcery card from your graveyard, or decline"
+    }
+  let cascadeChoice4 (id : ObjectId) : ResolutionChoice :=
+    .castDuringResolution {
+      eligible := #[id]
+      withoutPaying := true
+      acceptSingle := true
+      defaultTryCast := true
+      agentTryCast := true
+      cleanup := .bottomExiledRandom p0 #[]
+      prompt := "cascade: cast the exiled card without paying its mana cost (accept), or decline"
+    }
+  let flashNoKwAct := gFlash0.defaultChoiceAction p1 (paidCastChoice4 flashExId)
+  let flashGrantedAct := gFlashGranted.defaultChoiceAction p1 (paidCastChoice4 flashExId)
 
-  -- `canPayAnnouncedAdditionalFromSources` on `.mayCastCascade`: a spell with
+  -- `canPayAnnouncedAdditionalFromSources` on cascade `.castDuringResolution`: a spell with
   -- `additionalCostDiscardOrPayGeneric := some 2` when `p0` has an empty hand and `1`
   -- `ManaOutput.combination` (`tapAddTwoAmong`) land (`availableMana` scores it as `0`, so
   -- old `canPayAnnouncedAdditional` returned `false`, whereas `canPayAnnouncedAdditionalFromSources`
@@ -844,16 +895,16 @@ private def isAcceptDirect4 (a : Action) : Bool :=
        effLoneElfCrewBlocked &&
        effWithForestAllowed) &&
     mustHold "4a_1_availMana" (!(gComboEx.availableMana p0).canPay urSpellDef.manaCost) &&
-    mustHold "4a_2_comboEx" (isCastDirect4 (gComboEx.defaultChoiceAction p0 (.mayCastCards #[comboExId] false false)) comboExId) &&
-    mustHold "4a_3_comboGy" (isCastDirect4 (gComboGy.defaultChoiceAction p0 (.mayCastFromGraveyard #[comboGyId])) comboGyId) &&
+    mustHold "4a_2_comboEx" (isCastDirect4 (gComboEx.defaultChoiceAction p0 (paidCastChoice4 comboExId)) comboExId) &&
+    mustHold "4a_3_comboGy" (isCastDirect4 (gComboGy.defaultChoiceAction p0 (gyCastChoice4 comboGyId) (forAgent := true)) comboGyId) &&
     mustHold "4a_4_flashLayer6"
       (isDeclineDirect4 flashNoKwAct &&
        isCastDirect4 flashGrantedAct flashExId) &&
     mustHold "4a_5_cascComboPayExtra"
-      (isDeclineDirect4 (gCascPay0.defaultChoiceAction p0 (.mayCastCascade cascPayId #[])) &&
-       isAcceptDirect4 (gCascPayCombo.defaultChoiceAction p0 (.mayCastCascade cascPayId #[]))) &&
-    mustHold "4a_6_cascNoSac" (isDeclineDirect4 (gCascNoSac.defaultChoiceAction p0 (.mayCastCascade cascNoSacId #[]))) &&
-    mustHold "4a_7_cascWithSac" (isAcceptDirect4 (gCascWithSac.defaultChoiceAction p0 (.mayCastCascade cascNoSacId #[])))
+      (isDeclineDirect4 (gCascPay0.defaultChoiceAction p0 (cascadeChoice4 cascPayId)) &&
+       isAcceptDirect4 (gCascPayCombo.defaultChoiceAction p0 (cascadeChoice4 cascPayId))) &&
+    mustHold "4a_6_cascNoSac" (isDeclineDirect4 (gCascNoSac.defaultChoiceAction p0 (cascadeChoice4 cascNoSacId))) &&
+    mustHold "4a_7_cascWithSac" (isAcceptDirect4 (gCascWithSac.defaultChoiceAction p0 (cascadeChoice4 cascNoSacId)))
 
   -- 4b(i). `InterpCtx` preservation across `.unlessPays` -> `Decisions.decline`
   --        `.payOrLetCounter` AND payer `p2` conceding (CR 800.4a):
@@ -901,7 +952,7 @@ private def isAcceptDirect4 (a : Action) : Bool :=
 
   -- 4b(ii). Explicit `chosenX = some 0` precedence over permanent `sourceId` `chosenXOf? == some 5`
   --         across unified `Interpreter` (`warriorsX`, `applyUnifiedAbility`),
-  --         `TaskFrame.interp`, `WorkStep.continueSpellModes`, `acceptMay`, `chooseSpellOr`, and `Instruction.addMana`:
+  --         `TaskFrame.interp`, `WorkStep.continueSpellModes`, `acceptMay`, `chooseMode`, and `Instruction.addMana`:
   let xHydraPermDef : CardDef :=
     creature "P50i4 XSourceHydra" { symbols := #[.x] } #["Hydra"] 3 3
   let gXSrc0 := (insertObject gBase xHydraPermDef p0 (.hand p0)).addMana p0 .colorless 5
@@ -958,7 +1009,7 @@ private def isAcceptDirect4 (a : Action) : Bool :=
     (gXSrcBf.pushTask
       (.work (.continueSpellModes p0 #[loseXEff] #[] false false false (some 0) (some xSrcId)))).runUntilIdleOrPrompt 0
 
-  -- 5. `acceptMay` & `chooseSpellOr` (`chosenX := some 0`, `sourceId := some xSrcId`):
+  -- 5. `acceptMay` & `chooseMode` (`chosenX := some 0`, `sourceId := some xSrcId`):
   let mayXEff : Effect := {
     body := Instruction.may .you none (Instruction.loseLife .chosenX .opponents)
   }
@@ -973,9 +1024,9 @@ private def isAcceptDirect4 (a : Action) : Bool :=
   let gOrPromptZero :=
     gXSrcBf.applyEffect p0 orXEff #[] (chosenX := some 0) (sourceId := some xSrcId)
   let gOrZero :=
-    match gOrPromptZero.chooseSpellOr p0 0 with
+    match gOrPromptZero.apply p0 (.chooseMode 0) with
     | .ok g' => g'
-    | .error msg => panic! s!"chooseSpellOr failed: {msg}"
+    | .error msg => panic! s!"chooseMode failed: {msg}"
 
   -- 6. Unified `Instruction.addMana` (`chosenX := some 0` vs `chosenX := none` fallback):
   let addManaXEff : Effect := {

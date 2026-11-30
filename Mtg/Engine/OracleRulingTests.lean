@@ -433,7 +433,9 @@ def bomburUntapsWithStory : Game :=
 /-- Ruling 23: once recruit begins, the draw/discard/token sequence is a
 pending action; other players cannot take actions in the middle. -/
 def recruitPendingOk : Bool :=
-  instructorEntered.pending == .recruitDiscard ⟨0⟩ &&
+  (match instructorEntered.pending with
+   | .resolutionChoice ⟨0⟩ (.chooseObjects { action := .discardChain _ true .., .. }) => true
+   | _ => false) &&
     instructorEntered.actor == some ⟨0⟩ &&
     !(instructorEntered.hasPriority ⟨0⟩) &&
     !(instructorEntered.hasPriority ⟨1⟩)
@@ -1088,7 +1090,8 @@ def cascadeResultTooExpensive : Bool :=
   let g := g.resolveCascade ⟨0⟩ 8
   -- The 9-mana card is exiled and passed over; nothing may be cast.
   (match g.pending with
-   | .resolutionChoice _ (.mayCastCascade id _) => (g.object! id).name != "Costly Beast"
+   | .resolutionChoice _ (.castDuringResolution spec) =>
+     spec.eligible.all fun id => (g.object! id).name != "Costly Beast"
    | _ => true) &&
     !g.objects.any (fun o => o.name == "Costly Beast" && o.zone == .stack)
 

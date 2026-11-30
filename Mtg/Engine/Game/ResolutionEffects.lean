@@ -159,38 +159,9 @@ def beginMayCastFromLooked (g : Game) (p : PlayerId) (n : Nat) (maxMv : Int) :
     else
       let g := g.record (GameEvent.lookedAt g.turnNumber p ids
         (cause := some (g.resolvingOrRuleCause p)))
-      (g.change (.pending (.mayCastFromLooked p ids maxMv))).logMsg
+      g.beginResolutionChoice p
+        (.castDuringResolution (.looked p ids maxMv))
         s!"{(g.player p).name} looks at the top {ids.size} cards. You may cast a spell from among them with mana value {maxMv} or less as this ability resolves"
-
-/-- Put an artifact from hand onto the battlefield. A surrounding `.bind`
-step observes the entered permanent from `g.events`. -/
-def choosePutArtifactFromHand (g : Game) (p : PlayerId) (cardId : ObjectId) :
-    Except String Game := do
-  match g.pending with
-  | .mayPutArtifactFromHand q hostId =>
-    if p != q then
-      throw s!"Only {(g.player q).name} may put an artifact onto the battlefield"
-    let some o := g.findObject? cardId | throw "no such object"
-    if o.zone != .hand p then
-      throw s!"{g.name o} is not in your hand"
-    if !isDiscardableCard o || !g.isArtifact o then
-      throw s!"{g.name o} is not an artifact card"
-    let name := g.name o
-    return (g.withFreshTaskScope fun g =>
-      let g := g.change (.pending .none)
-      let (g, newId) := g.putOntoBattlefield cardId p
-      let g :=
-        if g.sbaPaused then
-          g.chainWork
-            (.finishPostStep (.putArtifactOntoBattlefield p cardId hostId))
-        else
-          let entered := g.object! newId
-          if entered.isOnBattlefield then
-            let g := g.logMsg s!"{(g.player p).name} puts {name} onto the battlefield"
-            g.afterPermanentEnters entered
-          else g
-      (g, ())).1
-  | _ => throw "Not time to put an artifact from your hand"
 
 /-- Mill opponents without returning a reflexive-trigger flag, deferring across
 any open `Pending.chooseReplacement` pause. -/
@@ -242,80 +213,15 @@ def exileUntilSourceLeaves (g : Game) (sourceId : Option ObjectId) (o : GameObje
   else
     g.finishExileUntilSourceLeaves sourceId o.id
 
-/-- Return each exiled id in `remainingIds` simultaneously in two passes
-(moving all cards to their destination zones before running `afterPermanentEnters`,
-checking Aura attachment against pre-batch `preBattlefield` per CR 303.4f),
-pausing on `Pending.chooseReplacement` or `sbaPaused`. -/
+/-- Return each exiled id in `remainingIds` simultaneously via
+`Movement.runLinkedExileBatch` (CR 303.4f / 610.3 / 616.1). -/
 def returnLinkedExileLoop (g : Game) (remainingIds : Array ObjectId)
     (cause : Option EventCause := none)
     (enteredFromIds : Array ObjectId := #[])
     (preBattlefield : Option (Array GameObject) := none)
-    (pendingLog : Option (ObjectId × Zone) := none) : Game := Id.run do
-  if g.sbaPaused then
-    return g.chainWork
-      (.returnLinkedExileLoop remainingIds cause enteredFromIds preBattlefield pendingLog)
-  let preBf := preBattlefield.getD g.battlefield
-  let mut g := g
-  if let some (fromId, dest) := pendingLog then
-    if let some moved := g.followMovedToZone? fromId (· == dest) then
-      match dest with
-      | .hand p =>
-        g := g.logMsg s!"{g.name moved} returns to {(g.player p).name}'s hand"
-      | .graveyard p =>
-        g := g.logMsg s!"{g.name moved} returns to {(g.player p).name}'s graveyard"
-      | _ => pure ()
-  let mut entered := enteredFromIds
-  for i in [0:remainingIds.size] do
-    let id := remainingIds[i]!
-    if let some o := g.findObject? id then
-      if o.zone == .exile then
-        let owner := o.owner
-        match o.returnToZone with
-        | some (.hand p) =>
-          let (g', _) := g.move id (.hand p) none (cause := cause)
-          if g'.sbaPaused then
-            let rem := remainingIds.extract (i + 1) remainingIds.size
-            return g'.chainWork
-              (.returnLinkedExileLoop rem cause entered (some preBf) (some (id, .hand p)))
-          if let some moved := g'.followMovedToZone? id (· == .hand p) then
-            g := g'.logMsg s!"{g'.name moved} returns to {(g'.player p).name}'s hand"
-          else
-            g := g'
-        | some (.graveyard p) =>
-          let (g', _) := g.move id (.graveyard p) none (cause := cause)
-          if g'.sbaPaused then
-            let rem := remainingIds.extract (i + 1) remainingIds.size
-            return g'.chainWork
-              (.returnLinkedExileLoop rem cause entered (some preBf) (some (id, .graveyard p)))
-          if let some moved := g'.followMovedToZone? id (· == .graveyard p) then
-            g := g'.logMsg s!"{g'.name moved} returns to {(g'.player p).name}'s graveyard"
-          else
-            g := g'
-        | _ =>
-          let (g', _) := g.move id .battlefield (some owner)
-            (preBattlefield := some preBf) (cause := cause)
-          g := g'
-          entered := entered.push id
-          if g.sbaPaused then
-            let rem := remainingIds.extract (i + 1) remainingIds.size
-            return g.chainWork
-              (.returnLinkedExileLoop rem cause entered (some preBf) none)
-  for j in [0:entered.size] do
-    let fromId := entered[j]!
-    if let some enteredObj := g.followMovedToZone? fromId (· == .battlefield) then
-      if let some hid := enteredObj.attachedTo then
-        let hostName := (g.findObject? hid).map g.name |>.getD (toString hid)
-        g := g.logMsg s!"{g.name enteredObj} returns attached to {hostName} (does not target)"
-      else
-        g := g.logMsg s!"{g.name enteredObj} returns to the battlefield"
-      g := g.afterPermanentEnters (g.object! enteredObj.id)
-      if g.sbaPaused then
-        let remEntered := entered.extract (j + 1) entered.size
-        if !remEntered.isEmpty then
-          g := g.chainWork
-            (.returnLinkedExileLoop #[] cause remEntered (some preBf) none)
-        return g
-  return g
+    (pendingLog : Option (ObjectId × Zone) := none) : Game :=
+  let g := g.runLinkedExileBatch remainingIds preBattlefield pendingLog enteredFromIds (cause := cause)
+  if g.currentBatch.isNone && !g.sbaPaused then g.promptTriggerTargetsIfNeeded else g
 
 /-- Return one exiled id to the battlefield under its owner. Auras attach
 without targeting; if they cannot attach, they remain in exile. -/
@@ -510,17 +416,19 @@ def putReflexiveTrigger (g : Game) (controller : PlayerId) (sourceId : Option Ob
     (causeIds : Array ObjectId := #[])
     (causeId : Option ObjectId := none)
     (lastKnownPower : Option Int := none)
-    (lastKnownToughness : Option Int := none) : Game :=
+    (lastKnownToughness : Option Int := none)
+    (pattern : TriggerPattern := .thisEnters)
+    (word : TriggerWord := .when) : Game :=
   if !g.stillInGame controller then g
   else
     let src := g.abilitySourceFor controller sourceId
-    let marker : TriggeredAbility := { word := .when, pattern := .thisEnters, effect }
+    let marker : TriggeredAbility := { word, pattern, effect }
     let eventCause := g.resolveOptionalCause none (fallbackSrc := sourceId) (fallbackCtrl := some controller)
     let wt : WaitingTrigger := {
       controller
       source := src
       ability := marker
-      pattern := .thisEnters
+      pattern := pattern
       causeId := causeId
       causeIds := causeIds
       lastKnownPower := lastKnownPower
@@ -541,7 +449,21 @@ def offerPayForReflexive (g : Game) (controller : PlayerId) (sourceId : Option O
     (maxTimes : Nat := 1) : Game :=
   let shown := String.join (cost.toList.map toString)
   let times := if maxTimes > 1 then s!" up to {maxTimes} times" else ""
-  g.beginResolutionChoice controller (.mayPayManaForReflexive cost maxTimes reflexive sourceId)
+  let reflInstr : Instruction :=
+    .queueReflexiveTrigger { word := .when, pattern := .thisEnters, effect := reflexive }
+  let g :=
+    g.pushTask (.interp {
+      ctx := { controller, sourceId }
+      stack := #[.onBoolChoice reflInstr .noop]
+    })
+  g.beginResolutionChoice controller
+    (.chooseBool s!"may pay {shown}{times}"
+      (cost? := some { items := #[.mana { symbols := cost }] })
+      (maxTimes := maxTimes)
+      (defaultAns := .acceptIfPayable)
+      (kind := .interp)
+      (sourceId := sourceId)
+      (guard := { declineLog? := some "The cost isn't paid. The reflexive ability doesn't trigger." }))
     s!"{(g.player controller).name} may pay {shown}{times}"
 
 /-- Sacrifice the Plan if it is still on the battlefield. `gone` is logged
@@ -561,7 +483,8 @@ def offerExileCasts (g : Game) (caster : PlayerId) (spells : Array ObjectId)
     (casts : Nat) : Game :=
   if !g.stillInGame caster then g
   else
-    g.beginResolutionChoice caster (.mayCastUpToFromExile spells casts)
+    g.beginResolutionChoice caster
+      (.castDuringResolution (.exileCasts spells casts))
       s!"{(g.player caster).name} may cast up to {casts} spells from among the exiled cards without paying their mana costs"
 
 /-- Apply one post-entry counter change to the permanent `id` (enters-with
@@ -860,12 +783,31 @@ def revealedHandChoices (g : Game) (p : PlayerId) (permanentOnly : Bool) : Array
 /-- `victim` reveals their hand and `chooser` picks a card for them to discard. -/
 def beginRevealDiscard (g : Game) (chooser victim : PlayerId) (permanentOnly : Bool) : Game :=
   let g := g.revealHand victim
-  if (g.revealedHandChoices victim permanentOnly).isEmpty then
+  let cands := g.revealedHandChoices victim permanentOnly
+  if cands.isEmpty then
     let what := if permanentOnly then "nonland permanent card" else "nonland card"
     g.logMsg s!"{(g.player victim).name} has no {what} to discard"
   else
-    g.beginResolutionChoice chooser (.discardFromRevealedHand victim permanentOnly)
+    let what := if permanentOnly then "a nonland permanent card" else "a nonland card"
+    g.beginResolutionChoice chooser
+      (.chooseObjects {
+        candidates := cands
+        prompt := s!"choose {what} from {(g.player victim).name}'s hand to discard"
+        policy := .range 1 1 false
+        defaultPick := .first 1
+        action := .discardFromRevealedHand victim permanentOnly
+        subjectPlayer? := some victim
+        acceptDiscardAlias := true
+      })
       s!"{(g.player chooser).name} chooses a card from {(g.player victim).name}'s hand"
+
+/-- Canonical `Effect` for "Whenever you attack this turn, target creature you
+control gets +1/+1 until end of turn for each Plains you control." -/
+def attackPumpPerPlainsEffect : Effect :=
+  let plainsVal : ValueExpr :=
+    .aggregate .count .one (.inZones .battlefield (.all #[.hasSubtype (.literal .plains), .controlledBy .you]))
+  { targets := .creatureYouControl
+    body := .installEffect (.applyContinuous .untilEndOfTurn (.target 0) (.modifyPT plainsVal plainsVal)) }
 
 /-- Whenever the controller attacks this turn, a creature they control
 gets +1/+1 for each Plains they control. -/
@@ -875,7 +817,8 @@ def attackPumpPerPlains (g : Game) (controller : PlayerId) : Game :=
     match g.currentResolvingContext? with
     | some (some sid, _) => g.damageSourceById? sid
     | _ => none
-  g.registerDelayedTrigger { controller, source := src, kind := .attackPumpPerPlains, cause }
+  g.registerDelayedTrigger {
+    controller, source := src, kind := .onAttackThisTurn attackPumpPerPlainsEffect, cause }
     |>.logMsg
       s!"Whenever {(g.player controller).name} attacks this turn, a creature they control gets +1/+1 for each Plains they control"
 
@@ -908,15 +851,6 @@ def triggerInterveningHolds (g : Game) (controller : PlayerId)
         | none => none
     g.evalTriggerCond controller src cause cond
 
-/-- Reveal creature cards exiled by Synthetic Destiny at the end step. -/
-def applyOneDelayedSynthetic (g : Game) (who : PlayerId) (n : Nat) (cause : EventCause) : Game :=
-  let (g, hits, rest) := g.revealUntilCards who (fun c => (g.baseCard c).isCreature) n (cause := some cause)
-  let g := g.putHitsToBattlefield who hits (cause := some cause)
-  if let .chooseReplacement .. := g.pending then
-    g.chainWork (.shuffleThen who .none)
-  else
-    g.restBottomCards who rest true (cause := some cause)
-
 /-- Run Hawkeye's Trick Arrows modes starting at `targetIdx`, pausing on
 `Pending.chooseReplacement` so mode 2's choice or later modes do not clobber it. -/
 def runHawkeyeArrows (g : Game) (controller : PlayerId) (modes : Array Nat)
@@ -939,10 +873,19 @@ def runHawkeyeArrows (g : Game) (controller : PlayerId) (modes : Array Nat)
         (fun g pid => g.dealDamageToPlayer pid 2 (source := src)) sourceId illegal
       idx := idx + 1
     | _ =>
-      if (g.discardableHandIds controller).isEmpty then
+      let hand := g.discardableHandIds controller
+      if hand.isEmpty then
         g := g.draw controller 1
       else
-        g := g.beginResolutionChoice controller .discardThenDraw
+        g := g.beginResolutionChoice controller
+          (.chooseObjects {
+            candidates := hand
+            prompt := "discard a card, then draw a card"
+            policy := .range 1 1 false
+            defaultPick := .first 1
+            action := .discardChain #[] (drawAfter := 1)
+            acceptDiscardAlias := true
+          })
           s!"{(g.player controller).name} discards a card, then draws a card"
     if let .chooseReplacement .. := g.pending then
       let rem := modes.extract (k + 1) modes.size
@@ -951,21 +894,6 @@ def runHawkeyeArrows (g : Game) (controller : PlayerId) (modes : Array Nat)
           (.finishPostStep (.hawkeyeArrows controller rem targets idx sourceId))
       return g
   return g
-
-def conniveTricksterTarget (g : Game) (controller : PlayerId) (id? : Option ObjectId)
-    (sourceId : Option ObjectId := none) : Game :=
-  if !g.stillInGame controller then g
-  else
-    match id? with
-    | none => g
-    | some id =>
-      match g.findObject? id with
-      | some o =>
-        if o.isOnBattlefield && g.isCreature o && g.controlledBy o controller &&
-            g.canBeTargetedBy controller o sourceId then
-          g.applyConnive controller (some id)
-        else g.logMsg "The target is no longer legal"
-      | none => g.logMsg "The target is no longer legal"
 
 end Game
 end Mtg.Engine

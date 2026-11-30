@@ -128,7 +128,7 @@ def oppSacrifices : Game :=
 
 #guard
   match oppSacrifices.pending with
-  | .resolutionChoice q (.sacrificeNontokenEach ..) => q == opp
+  | .resolutionChoice q (.chooseObjects { acceptSacrificeAlias := true, .. }) => q == opp
   | _ => false
 
 end Mtg.Engine.DeathTests

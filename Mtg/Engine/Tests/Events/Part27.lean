@@ -45,16 +45,17 @@ section Phase61Item1EventAlignment
   -- 1a. `.restorePending .none` chaining into `.restorePending (.mayResolve p0)` pauses
   --     ahead of `.driver (.receivePriority p2)` / `.driver .finishResolution`, and stacked
   --     `.restorePending .none` frames without a driver drain cleanly to idle without spinning!
+  let mayBoolP : Pending := .resolutionChoice p0 (.chooseBool "may resolve")
   let gSeqOrderRun :=
     (g3.pushTasks #[
       .work (.restorePending .none),
-      .work (.restorePending (.mayResolve p0)),
+      .work (.restorePending mayBoolP),
       .driver (.receivePriority p2)
     ]).runUntilIdleOrPrompt 0
   let gMultiOuterRun :=
     (g3.pushTasks #[
       .work (.restorePending .none),
-      .work (.restorePending (.mayResolve p0)),
+      .work (.restorePending mayBoolP),
       .driver .finishResolution
     ]).runUntilIdleOrPrompt 0
   let gCycleSelfRun :=
@@ -63,10 +64,10 @@ section Phase61Item1EventAlignment
       .work (.restorePending .none)
     ]).runUntilIdleOrPrompt 0
   let afterFlushedFixOk :=
-    gSeqOrderRun.pending == .mayResolve p0 &&
+    gSeqOrderRun.pending == mayBoolP &&
     gSeqOrderRun.priority == p0 &&
     gSeqOrderRun.queuedPriorityRecipient? == some p2 &&
-    gMultiOuterRun.pending == .mayResolve p0 &&
+    gMultiOuterRun.pending == mayBoolP &&
     gMultiOuterRun.hasDriver &&
     !gMultiOuterRun.hasControlOwner &&
     gCycleSelfRun.pending == .none &&
@@ -146,9 +147,9 @@ section Phase61Item1EventAlignment
     .finishTurnFaceUp p1 outerSpellId
   ]
   let revTrigLeaves3 : Array WorkStep := #[
-    .finishPostStep (.resumeTriggerModesAfterLeave p1 ⟨99920⟩ 1 #[]),
-    .finishPostStep (.resumeUpToTriggerModesAfterLeave p1 ⟨99920⟩ 1 #[]),
-    .finishPostStep (.resumeHawkeyeModesAfterLeave p1 ⟨99920⟩ 1 #[])
+    .finishPostStep (.resumeTriggerModesAfterLeave p1 ⟨99920⟩ 1 #[] false false),
+    .finishPostStep (.resumeTriggerModesAfterLeave p1 ⟨99920⟩ 1 #[] true false),
+    .finishPostStep (.resumeTriggerModesAfterLeave p1 ⟨99920⟩ 1 #[] true true)
   ]
   -- Each of the 10 direct reversing leaves unwinds the outer proposal under a nested mana
   -- `.proposalScope` and drops a trailing `.logMessage` queued above `.proposalScope`!
@@ -467,7 +468,9 @@ section Phase61Item2EventAlignment
     !copyExileBatches.isEmpty &&
     !copyCreateBatches.isEmpty &&
     copyExileBatches.back! != copyCreateBatches.back! &&
-    (match gCopyExResumed.pending with | .resolutionChoice _ (.mayCastCopy _) => true | _ => false)
+    (match gCopyExResumed.pending with
+     | .resolutionChoice _ (.castDuringResolution { cleanup := .ceaseCopy, .. }) => true
+     | _ => false)
 
   -- 2c. Immediate flicker (single-target & multi-target `.owner`): separate exile and return
   --     `BatchId`s and non-duplicated permanent name in log; plus paused `dstP != o.owner` and
@@ -619,7 +622,11 @@ section Phase61Item2EventAlignment
   --     after replacement pause!
   let shSourceId : ObjectId := qLeyA
   let gShPrompt :=
-    gRep.change (.pending (.resolutionChoice p0 (.sheHulkMayDamage 3 (.player p0) (some shSourceId))))
+    gRep.runInstruction
+      { controller := p0, sourceId := some shSourceId,
+        targets := #[.player p0], targetSlots := #[#[.player p0]],
+        lastKnownPower := some 3 }
+      (.optional .you none (.damage (.deal .this (.targetSlot 0) .eventAmount {})) .noop)
   let gShPaused := mustApply gShPrompt p0 .accept
   let gShDone := mustApply gShPaused p0 (.chooseReplacement dRidA)
   let shActedRecorded :=
@@ -1098,26 +1105,34 @@ section Phase61Item4EventAlignment
     (insertObject g0 morphLandDef p0 .exile).record
       (GameEvent.manaAdded g0.turnNumber p0 #[{ mana := .colorless }, { mana := .colorless }, { mana := .colorless }])
   let exMLId := (gExML0.objects.filter (·.zone == .exile)).back!.id
-  let gExMLPrompt := gExML0.change (.pending (.mayCastExiledElseDamage p0 exMLId 2 none))
+  let exMLChoice : ResolutionChoice :=
+    .castDuringResolution {
+      eligible := #[exMLId]
+      withoutPaying := false
+      acceptSingle := true
+      defaultTryCast := false
+      agentTryCast := true
+    }
+  let gExMLPrompt := gExML0.change (.pending (.resolutionChoice p0 exMLChoice))
   let gExMLCast :=
-    match gExMLPrompt.castExiledAsAbilityResolves p0 exMLId with
+    match gExMLPrompt.apply p0 (.cast exMLId) with
     | .ok g => g
     | .error e => panic! s!"gExMLCast failed: {e}"
   let gExMLForcedPrompt :=
     (gExML0.createEffect
       (.permission (some p0) (.playFromExile exMLId { player := p0, withoutManaCost := true }) .untilEndOfTurn)
-      (cause := some testCause)).change (.pending (.mayCastExiledElseDamage p0 exMLId 2 none))
+      (cause := some testCause)).change (.pending (.resolutionChoice p0 exMLChoice))
   let exMLForcedErr :=
-    match gExMLForcedPrompt.castExiledAsAbilityResolves p0 exMLId with
+    match gExMLForcedPrompt.apply p0 (.cast exMLId) with
     | .error _ => true
     | .ok _ => false
-  -- `mayCastExiledElseDamage` offers Morph-land when `!payLifeInsteadOfMana`, and does NOT enter
-  -- the `mayCastExiledElseDamage` shortcut when `payLifeInsteadOfMana := true`!
+  -- `mayCastOrPlay` (`castNow := true`) offers Morph-land when `!payLifeInsteadOfMana`, and does NOT offer
+  -- casting when `payLifeInsteadOfMana := true`!
   let gElseMLOffer :=
     gExML0.applyUnified p0
       { body := .bind ⟨3⟩
           (.stack (.mayCastOrPlay (.inZones { zones := #[.exile], owner := .any } .anyObject)
-            { duration := .untilEndOfTurn, landsAllowed := false, freeCast := false }))
+            { duration := .untilEndOfTurn, landsAllowed := false, freeCast := false, castNow := true }))
           (.ifCond (.not (.stepSucceeded ⟨3⟩))
             (.damage (.deal .this (.players (.matching .opponent .any)) (.const 2) {}))
             .noop) } #[]
@@ -1125,7 +1140,7 @@ section Phase61Item4EventAlignment
     gExML0.applyUnified p0
       { body := .bind ⟨3⟩
           (.stack (.mayCastOrPlay (.inZones { zones := #[.exile], owner := .any } .anyObject)
-            { duration := .untilEndOfTurn, landsAllowed := false, payLifeInsteadOfMana := true }))
+            { duration := .untilEndOfTurn, landsAllowed := false, payLifeInsteadOfMana := true, castNow := true }))
           (.ifCond (.not (.stepSucceeded ⟨3⟩))
             (.damage (.deal .this (.players (.matching .opponent .any)) (.const 2) {}))
             .noop) } #[]
@@ -1140,12 +1155,12 @@ section Phase61Item4EventAlignment
   let morphAndLandCastOk :=
     gExMLCast.pending == .chooseKicker p0 &&
     exMLForcedErr &&
-    (match gElseMLOffer.pending with | .mayCastExiledElseDamage .. => true | _ => false) &&
-    !(match gElseMLPayLife.pending with | .mayCastExiledElseDamage .. => true | _ => false) &&
+    (match gElseMLOffer.pending with | .resolutionChoice _ (.castDuringResolution ..) => true | _ => false) &&
+    !(match gElseMLPayLife.pending with | .resolutionChoice _ (.castDuringResolution ..) => true | _ => false) &&
     gResLand.pending == .none && gResLand.stack.isEmpty &&
     gCopyLand.pending == .none
 
-  -- 4d. `copyAndCast` & `castFreeCopy`: `anyMana`, `payLifeEqualManaValue` -> `prop.payLife`,
+  -- 4d. `copyAndCast` & `castDuringResolution`: `anyMana`, `payLifeEqualManaValue` -> `prop.payLife`,
   --     `maxCasts? == some 0`, and `castsLeft == 0` error!
   let copyLifeSpell : CardDef := {
     name := "P61i4 CopyLifeSpell", manaCost := ManaCost.ofGenericAndColor 2 .blue, types := #[.instant]
@@ -1159,7 +1174,7 @@ section Phase61Item4EventAlignment
             payLifeInsteadOfMana := true }) } #[]
   let copyLifeIds :=
     match gCopyLifePrompt.pending with
-    | .resolutionChoice _ (.castCopiesFree ids _ _) => ids
+    | .resolutionChoice _ (.castDuringResolution { eligible := ids, cleanup := .multiFreeCopies .., .. }) => ids
     | _ => #[]
   let gCopyLifeCast := mustApply gCopyLifePrompt p0 (.cast copyLifeIds[0]!)
   let copyLifePerm :=
@@ -1170,9 +1185,9 @@ section Phase61Item4EventAlignment
     gCopyLife0.applyUnified p0
       { body := .stack (.mayCastOrPlay (.inZones { zones := #[.exile], owner := .any } .anyObject)
           { duration := .untilEndOfTurn, copyAndCast := true, freeCast := true, maxCasts? := some 0 }) } #[]
-  -- `castFreeCopy` rejects `castsLeft == 0`:
+  -- `castDuringResolution` rejects `castsLeft == 0`:
   let gZeroLeftPrompt :=
-    gCopyLifePrompt.change (.pending (.resolutionChoice p0 (.castCopiesFree copyLifeIds 10 0)))
+    gCopyLifePrompt.change (.pending (.resolutionChoice p0 (.castDuringResolution (.freeCopies copyLifeIds 10 0))))
   let zeroLeftErr :=
     match gZeroLeftPrompt.apply p0 (.cast copyLifeIds[0]!) with
     | .error _ => true
@@ -1256,35 +1271,144 @@ section Phase61Item4EventAlignment
     gGyTok.instantSorceryInGraveyard p0 == 0
 
   -- 4g. `ResolutionChoices` `defaultChoiceAction` vs `answerResolutionChoice` panic/stale/empty/
-  --     `max == 0` safety across all 19 variants!
+  --     `max == 0` safety across declarative choice variants!
   let staleId : ObjectId := ⟨99988⟩
   let gEmptyBoth := emptyHand g0 p1
   let safeChoices : Array ResolutionChoice := #[
-    .extrapolatePick p0 #[staleId],
-    .mayRevealToHand #[staleId] #[staleId] false,
-    .sacrificeDamager #[staleId] #[] p0 #[],
-    .chooseCards #[staleId] 1 (.amassArmy .orc 1 none),
-    .chooseCards #[staleId] 0 (.amassArmy .orc 1 none),
-    .chooseCards #[staleId] 0 (.toHand true),
-    .chooseCards #[staleId] 2 .collectDiscard,
-    .discardFromRevealedHand p1 false,
-    .discardThen .noop none none,
-    .exileFromRevealedHand p1 none,
-    .chooseKeyword staleId #[],
-    .sacrificeCreatureEach p0 #[] #[],
-    .chooseCreatureType #[],
-    .sacrificeLeastPower #[staleId],
-    .sacrificeNontokenEach #[] #[],
-    .discardThenDraw,
-    .hydeRemoveCounter #[staleId],
-    .palisadeCreatureType #[],
-    .blackGatePlayer staleId #[],
+    .chooseObjects {
+      candidates := #[staleId]
+      prompt := "choose a card to put into your opponent's hand"
+      policy := .range 1 1 false
+      defaultPick := .first 1
+      action := .extrapolatePick p0
+    },
+    .chooseObjects {
+      candidates := #[staleId]
+      prompt := "may reveal a card and put it into your hand, or decline"
+      policy := .range 0 1 true
+      defaultPick := .first 1
+      action := .resumeInterp
+    },
+    .chooseObjects {
+      candidates := #[staleId]
+      prompt := "choose a creature to sacrifice"
+      policy := .range 1 1 false
+      defaultPick := .first 1
+      action := .resumeInterp
+      acceptSacrificeAlias := true
+      liveZone? := some .battlefield
+    },
+    .chooseObjects {
+      candidates := #[staleId]
+      prompt := "choose an Army to amass Orcs 1"
+      policy := .range 0 1 true
+      defaultPick := .newest
+      action := .amassArmy .orc 1 none
+      liveZone? := some .battlefield
+    },
+    .chooseObjects {
+      candidates := #[staleId]
+      prompt := "choose an Army to amass Orcs 1"
+      policy := .range 0 0 true
+      defaultPick := .newest
+      action := .amassArmy .orc 1 none
+      liveZone? := some .battlefield
+    },
+    .chooseObjects {
+      candidates := #[staleId]
+      prompt := "choose one card for your hand"
+      policy := .range 1 0 false
+      defaultPick := .first 0
+      action := .toHand
+    },
+    .chooseObjects {
+      candidates := #[staleId]
+      prompt := "choose 2 card(s) to discard"
+      policy := .range 2 2 false
+      defaultPick := .last 2
+      action := .resumeInterp
+      acceptDiscardAlias := true
+      liveZone? := some .hand
+    },
+    .chooseObjects {
+      candidates := #[]
+      prompt := "choose a card from the revealed hand to discard"
+      policy := .range 1 1 false
+      defaultPick := .first 1
+      action := .discardFromRevealedHand p1 false
+      subjectPlayer? := some p1
+    },
+    .chooseObjects {
+      candidates := #[]
+      prompt := "may discard a card, or decline"
+      policy := .range 1 1 true
+      defaultPick := .decline
+      action := .payPickThen CostPick.discardACard .noop none
+      acceptDiscardAlias := true
+    },
+    .chooseObjects {
+      candidates := #[]
+      prompt := "choose a nonland card from the revealed hand to exile"
+      policy := .range 1 1 false
+      defaultPick := .first 1
+      action := .resumeInterp
+      subjectPlayer? := some p1
+    },
+    .chooseOption (.keyword staleId #[] "choose a keyword"),
+    .chooseObjects {
+      candidates := #[]
+      prompt := "choose a creature to sacrifice"
+      policy := .range 1 1 false
+      defaultPick := .first 1
+      action := .resumeInterp
+      acceptSacrificeAlias := true
+      liveZone? := some .battlefield
+    },
+    .chooseOption (.subtype #[] false "choose a creature type"),
+    .chooseObjects {
+      candidates := #[staleId]
+      prompt := "choose a least-power creature to sacrifice"
+      policy := .range 1 1 false
+      defaultPick := .first 1
+      action := .sacrificeOne " (least power)"
+      acceptSacrificeAlias := true
+      liveZone? := some .battlefield
+      autoResolveOnSingle := true
+    },
+    .chooseObjects {
+      candidates := #[]
+      prompt := "choose a nontoken creature to sacrifice"
+      policy := .range 1 1 false
+      defaultPick := .first 1
+      action := .resumeInterp
+      acceptSacrificeAlias := true
+      liveZone? := some .battlefield
+    },
+    .chooseObjects {
+      candidates := #[]
+      prompt := "discard a card, then draw a card"
+      policy := .range 1 1 false
+      defaultPick := .last 1
+      action := .discardChain #[] (drawAfter := 1)
+      acceptDiscardAlias := true
+    },
+    .chooseObjects {
+      candidates := #[staleId]
+      prompt := "choose a creature you control to remove a counter from"
+      policy := .range 1 1 false
+      defaultPick := .first 1
+      action := .resumeInterp
+      liveZone? := some .battlefield
+    },
+    .chooseOption (.subtype #[] true "choose a creature type"),
+    .chooseOption (.player #[] (some staleId) "choose a player"),
     .chooseEnteringAttackTarget #[] #[] none
   ]
-  -- Test `.costPicks _ #[] true` with an active `proposedSpell`:
-  let gCostPicksP := gFbCast.change (.pending (.resolutionChoice p0 (.costPicks staleId #[] true)))
+  -- Test `.payProposalCost _ (.costPicks #[] true)` with an active `proposedSpell`:
+  let emptyCostPicks : ResolutionChoice := .payProposalCost staleId (.costPicks #[] true)
+  let gCostPicksP := gFbCast.change (.pending (.resolutionChoice p0 emptyCostPicks))
   let costPicksDone? :=
-    gCostPicksP.apply p0 (defaultChoiceAction gCostPicksP p0 (.costPicks staleId #[] true))
+    gCostPicksP.apply p0 (defaultChoiceAction gCostPicksP p0 emptyCostPicks)
   let resChoicesSafeOk :=
     safeChoices.all (fun ch =>
       let gP := gEmptyBoth.change (.pending (.resolutionChoice p0 ch))

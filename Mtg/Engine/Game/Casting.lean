@@ -1470,7 +1470,7 @@ def finishPostCast (g : Game) (p : PlayerId)
         let g := g.change (.pendingMayCastFromExile none)
         if !g.stillInGame q || alive.isEmpty || left == 0 then g
         else
-          g.beginResolutionChoice q (.mayCastUpToFromExile alive left)
+          g.beginResolutionChoice q (.castDuringResolution (.exileCasts alive left))
             s!"{(g.player q).name} may cast up to {left} more spells from among the exiled cards without paying their mana costs"
     | none => g
   -- Uldaros Theorix: offer the remaining copies until none can be cast.
@@ -1491,7 +1491,8 @@ def finishPostCast (g : Game) (p : PlayerId)
                   g.ceaseToExist id (cause := some (.stateBased .copyOutsideStackOrBf))) g
           g.change (.pendingFreeCopies none)
         else
-          (g.change (.pendingFreeCopies none)).beginResolutionChoice q (.castCopiesFree alive budget castsLeft)
+          (g.change (.pendingFreeCopies none)).beginResolutionChoice q
+            (.castDuringResolution (.freeCopies alive budget castsLeft))
     | none => g
   if !grantPriority || g.over then g
   else g.ensureControlOwnerAndDrainIfIdle p
@@ -1819,13 +1820,14 @@ def completeActivation (g : Game) (prop : ProposedSpell) : Except String Game :=
       return g
     if prop.needsSacrificeOther then
       let prompt := s!"{(g.player prop.caster).name} must sacrifice another creature or artifact"
+      let sacPending := Pending.resolutionChoice prop.caster (.payProposalCost sid .sacrificeArtifactOrCreature)
       if let .chooseReplacement .. := g.pending then
         return (g.change (.consecutivePasses 0)).chainWork
-          (.restorePending (.sacrificePermanent prop.caster sid) (promptLog := some prompt))
+          (.restorePending sacPending (promptLog := some prompt))
       else
         if (g.sacrificeCreatureOrArtifactChoices prop.caster sid).isEmpty then
           throw "No creature or artifact to sacrifice"
-        let g := g.changes #[.pending (.sacrificePermanent prop.caster sid), .consecutivePasses 0]
+        let g := g.changes #[.pending sacPending, .consecutivePasses 0]
         return g.logMsg prompt
     let paused := match g.pending with | .chooseReplacement .. => true | _ => false
     let clearPending : Array EngineChange :=

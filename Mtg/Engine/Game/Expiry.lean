@@ -1289,43 +1289,112 @@ def setPlayerControl (g : Game) (you them : PlayerId) (onNextTurn : Bool := fals
           s!"{(g.player you).name} also controls {mate.name} (Two-Headed Giant team)"
     | none => g
 
-/-- Record putting `n` counters of `kind` on `id` via `PermanentEvent.counters`
-(CR 122.1). Does nothing when `n == 0`. -/
-def recordPutCounters (g : Game) (id : ObjectId) (kind : CounterKind) (n : Nat)
-    (byPlayer : Option PlayerId := none) (cause : Option EventCause := none) : Game :=
+/-- Format and append the post-replacement log message for putting `k` counters
+of `kind` onto `o` (now at `after` total counters of `kind`). -/
+def logPutCounters (g : Game) (o : GameObject) (kind : CounterKind)
+    (k : Nat) (after : Nat) (logKind : PutCounterLog) : Game :=
+  if k == 0 then g
+  else
+    let cName := kind.oracleName
+    let oName := g.name o
+    match logKind with
+    | .isPutOn =>
+      let art := if indefinite cName == "an" then "An" else "A"
+      let phrase :=
+        if k == 1 then s!"{art} {cName} counter is put"
+        else s!"{k} {cName} counters are put"
+      g.logMsg s!"{phrase} on {oName}"
+    | .gets =>
+      g.logMsg s!"{oName} gets {kind.countersPhrase k}"
+    | .getsWithTotal =>
+      g.logMsg s!"{oName} gets {kind.countersPhrase k} ({after})"
+    | .getsCount =>
+      g.logMsg s!"{oName} gets {k} {cName} counter(s)"
+    | .countArePutOn =>
+      g.logMsg s!"{k} {cName} counter(s) are put on {oName}"
+    | .playerPutsOn player =>
+      let pName := (g.player player).name
+      g.logMsg s!"{pName} puts {kind.countersPhrase k} on {oName}"
+    | .received =>
+      g.logMsg s!"{oName} received {kind.countersPhrase k}"
+    | .entersWith =>
+      g.logMsg s!"{oName} enters with {kind.countersPhrase k}"
+
+/-- Record putting `n'` counters of `kind` onto `o`, syncing impending
+non-creature effects and reconciling while-source-has-counter control/copy
+effects when transitioning from 0 counters. -/
+def recordCounterPutAndReconcile (g : Game) (o : GameObject) (kind : CounterKind)
+    (n' : Nat) (putter : Option PlayerId) (finalCause : EventCause) : Game :=
+  let pre := g
+  let wasZeroOnBf := o.isOnBattlefield && o.status.counterCount kind == 0
+  let hasWhileCounterCtrlOrCopy :=
+    wasZeroOnBf &&
+      g.activeEffects.any (fun (_, e) =>
+        match e with
+        | .layered _ (.control _) (.whileSourceHasCounter s k)
+        | .layered _ (.copy _) (.whileSourceHasCounter s k) => s == o.id && k == kind
+        | _ => false)
+  let g := g.record (GameEvent.counters g.turnNumber putter (g.snapshot o) kind n'
+    (cause := finalCause))
+  let g :=
+    if kind == .time then g.syncImpendingNotACreature o.id (cause := some finalCause) else g
+  if hasWhileCounterCtrlOrCopy then
+    reconcileControlAfterTransition pre g (cause := some finalCause)
+  else g
+
+/-- Unified CR 122.1 / 616.1 counter-putting pipeline shared by `recordPutCounters`,
+`putCountersDeferredLog`, `addPlusOnePlusOneTo`, `addCounters`, and `addLoreCounters`. -/
+def putCountersCore (g : Game) (id : ObjectId) (kind : CounterKind) (n : Nat)
+    (byPlayer : Option PlayerId := none) (cause : Option EventCause := none)
+    (log? : Option PutCounterLog := none) (entersWith : Bool := false)
+    (requireSaga : Bool := false) : Game :=
   if n == 0 then g
-  else if match g.pending with | .chooseReplacement .. | .chooseLegend .. => true | _ => false then
-    g.chainWork (.recordPutCounters id kind n byPlayer cause)
+  else if g.sbaPaused then
+    g.chainWork (.putCounters id kind n byPlayer cause log? entersWith requireSaga)
   else
     match g.findObject? id with
     | none => g
     | some o =>
-      let putter := byPlayer.orElse (fun _ => g.counterPutter (g.controllerOf o))
-      let (n', applied, cause', choice?, _) :=
-        g.replaceCountersPutChoice o kind n (putter := putter) (cause := cause)
-      match choice? with
-      | some (chooser, choices) =>
-        g.promptChooseReplacement chooser choices
-          (.recordPutCounters id kind n byPlayer cause)
-      | none =>
-        let g := g.consumeReplacementOrder applied
-        if n' == 0 then g
-        else
-          let pre := g
-          let wasZeroOnBf := o.isOnBattlefield && o.status.counterCount kind == 0
-          let hasWhileCounterCtrlOrCopy :=
-            wasZeroOnBf &&
-              g.activeEffects.any (fun (_, e) =>
-                match e with
-                | .layered _ (.control _) (.whileSourceHasCounter s k)
-                | .layered _ (.copy _) (.whileSourceHasCounter s k) => s == id && k == kind
-                | _ => false)
-          let finalCause := g.resolveOptionalCause cause' (fallbackCtrl := putter)
-          let g := g.record (GameEvent.counters g.turnNumber putter (g.snapshot o) kind n' (cause := finalCause))
-          let g := if kind == .time then g.syncImpendingNotACreature id (cause := some finalCause) else g
-          if hasWhileCounterCtrlOrCopy then
-            reconcileControlAfterTransition pre g (cause := some finalCause)
-          else g
+      if requireSaga && (!o.isOnBattlefield || !g.hasSubtype o .saga || (g.controllerOf o).isNone) then g
+      else
+        let putter :=
+          if requireSaga then g.controllerOf o
+          else if entersWith then byPlayer.orElse (fun _ => g.controllerOf o)
+          else byPlayer.orElse (fun _ => g.counterPutter (g.controllerOf o))
+        let effCause :=
+          if requireSaga then some (cause.getD (.turnBased .sagaLoreOnMain)) else cause
+        let (n', applied, cause', choice?, _) :=
+          if requireSaga && o.status.phasedOut then (0, #[], effCause, none, #[])
+          else
+            g.replaceCountersPutChoice o kind n (putter := putter)
+              (entersWith := entersWith) (cause := effCause)
+        match choice? with
+        | some (chooser, choices) =>
+          g.promptChooseReplacement chooser choices
+            (.putCounters id kind n byPlayer cause log? entersWith requireSaga)
+        | none =>
+          let g := g.consumeReplacementOrder applied
+          if n' == 0 then g
+          else
+            let finalCause := g.resolveOptionalCause cause' (fallbackCtrl := putter)
+            let g :=
+              if entersWith then g
+              else g.recordCounterPutAndReconcile o kind n' putter finalCause
+            match log? with
+            | none => g
+            | some logKind =>
+              let postObj := (g.findObject? id).getD o
+              let after :=
+                match g.findObject? id with
+                | some cur => cur.status.counterCount kind
+                | none => o.status.counterCount kind + n'
+              g.logPutCounters postObj kind n' after logKind
+
+/-- Record putting `n` counters of `kind` on `id` via `PermanentEvent.counters`
+(CR 122.1). Does nothing when `n == 0`. -/
+def recordPutCounters (g : Game) (id : ObjectId) (kind : CounterKind) (n : Nat)
+    (byPlayer : Option PlayerId := none) (cause : Option EventCause := none) : Game :=
+  g.putCountersCore id kind n (byPlayer := byPlayer) (cause := cause)
 
 /-- Put all non-+1/+1 counters from `«from»` (with `extra` added to each
 non-zero counter kind) onto `id`, emitting one `PermanentEvent.counters` put
@@ -1336,14 +1405,10 @@ def putCountersExceptPlusOne (g : Game) (id : ObjectId) («from» : Status)
   let bag := «from».toCounterBag.filter (fun (k, n) => k != .plusOnePlusOne && n > 0)
   if bag.isEmpty then g
   else
-    (g.withBatchCore cause fun g => Id.run do
-      let mut g := g
-      for (kind, cnt) in bag do
-        if match g.pending with | .chooseReplacement .. | .chooseLegend .. => true | _ => false then
-          g := g.chainWork (.recordPutCounters id kind (cnt + extra) byPlayer cause)
-        else
-          g := g.recordPutCounters id kind (cnt + extra) (byPlayer := byPlayer) (cause := cause)
-      return g).flushQueuedLinkedExileFwd
+    (g.withBatchCore cause fun g =>
+      bag.foldl (fun g (kind, cnt) =>
+        g.recordPutCounters id kind (cnt + extra) (byPlayer := byPlayer) (cause := cause)) g
+    ).flushQueuedLinkedExileFwd
 
 end Game
 end Mtg.Engine

@@ -259,10 +259,14 @@ making the resulting spell's mana value exceed 2 (`{X}{R}` allows `X = 1`, rejec
 #guard
   let g := insertObject trkMain grayOgre ⟨0⟩ .exile none
   let ogre := (g.objects.find? (fun o => o.name == "Gray Ogre" && o.zone == .exile)).get!
-  let gPrompt := g.beginResolutionChoice ⟨0⟩ (.mayCastCards #[ogre.id] true false (some 2)) "discover 2"
+  let discoverChoice : ResolutionChoice := .castDuringResolution {
+    eligible := #[ogre.id], withoutPaying := true, maxManaValue? := some 2,
+    cleanup := .notifyInterp, prompt := "discover 2"
+  }
+  let gPrompt := g.beginResolutionChoice ⟨0⟩ discoverChoice "discover 2"
   let castRejected := !(gPrompt.apply ⟨0⟩ (.cast ogre.id)).isOk
   let defaultDeclines :=
-    match Game.defaultChoiceAction gPrompt ⟨0⟩ (.mayCastCards #[ogre.id] true false (some 2)) with
+    match Game.defaultChoiceAction gPrompt ⟨0⟩ discoverChoice with
     | .decline => true
     | _ => false
   -- Also verify `announceX` enforces `ProposedSpell.maxCastManaValue? = some 2` on `{X}{R}`:

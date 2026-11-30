@@ -187,7 +187,7 @@ def settleToDiscard (g : Game) : Nat → Game
   | 0 => g
   | n + 1 =>
     match g.pending with
-    | .chooseDiscardCard _ _ => g
+    | .resolutionChoice _ (.chooseObjects { action := .discardChain .., .. }) => g
     | _ =>
       if g.stack.isEmpty && g.pending == .none && !g.hasWaitingTriggers then g
       else settleToDiscard (applyIdle g) n
@@ -473,7 +473,7 @@ def thirstDiscardUnlessArtifactOk : Bool :=
   let gArt := g0.applyEffect ⟨0⟩ (Effect.drawThreeDiscardUnlessArtifact) #[]
   gArt.thirstDiscardsLeft == 2 &&
     (match gArt.pending with
-     | .chooseDiscardCard ⟨0⟩ _ => true
+     | .resolutionChoice ⟨0⟩ (.chooseObjects { action := .discardChain .., .. }) => true
      | _ => false) &&
     (let gArt := mustApply gArt ⟨0⟩
         (.discard (handCardNamed gArt ⟨0⟩ "The Mind Stone").id)

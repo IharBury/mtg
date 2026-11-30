@@ -43,8 +43,8 @@ def antManOffer : Game :=
 
 #guard
   match antManOffer.pending with
-  | .resolutionChoice q (.mayPayManaForReflexive cost _ eff _) =>
-    q == me && cost == #[.generic 1] && eff.body == Instruction.putPlusOne (.target 0) 1
+  | .resolutionChoice q (.chooseBool _ (some cs) ..) =>
+    q == me && cs.mana.symbols == #[.generic 1]
   | _ => false
 
 def antManDeclines : Game :=
@@ -69,9 +69,8 @@ def reaperOffer : Game :=
 
 #guard
   match reaperOffer.pending with
-  | .resolutionChoice q (.mayPayManaForReflexive cost _ eff _) =>
-    q == me && cost == #[.generic 3, .colored .black] &&
-      eff.targets == .creatureCardInYourGraveyard
+  | .resolutionChoice q (.chooseBool _ (some cs) ..) =>
+    q == me && cs.mana.symbols == #[.generic 3, .colored .black]
   | _ => false
 
 /- Iron Man's draw is an intervening if: it does not trigger without an
