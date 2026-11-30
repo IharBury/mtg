@@ -636,6 +636,9 @@ def applyChange (p : ProposedSpell) (c : ProposalChange) : ProposedSpell :=
   | .pushTapped id => { p with tapped := p.tapped.push id }
   | .needsSacrificeOther v => { p with needsSacrificeOther := v }
   | .needsDiscardCard v => { p with needsDiscardCard := v }
+  | .chosenAltCast v => { p with chosenAltCast := v }
+  | .morphAnnounced v => { p with morphAnnounced := v }
+  | .impendingAnnounced v => { p with impendingAnnounced := v }
   | .kicked v => { p with kicked := v }
   | .kickerAnnounced v => { p with kickerAnnounced := v }
   | .timesKicked n => { p with timesKicked := n, kicked := n > 0 }

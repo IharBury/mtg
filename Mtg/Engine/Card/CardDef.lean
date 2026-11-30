@@ -975,4 +975,883 @@ def isLandTypeCard (c : CardDef) (landType : CardSubtype) : Bool :=
 def isForestCard (c : CardDef) : Bool :=
   isLandTypeCard c .forest
 
+/-! ### Static Mana-Spent Interest Summary (CR 106.6 / 614.1c) -/
+
+/-- Owner-independent summary of which attributes of mana spent to cast a spell
+(`ManaSpentPred` / `ValueExpr.manaSpent` / `.sunburst`) an AST or card face
+observes (CR 106.6). Precompiled in `Mtg.Engine.CardModel` so runtime auto-pay
+uniqueness checks do not walk the Card AST in `Demo.lean`. -/
+structure StaticManaSpentInterest where
+  fromTreasure : Bool := false
+  fromSource : Bool := false
+  colors : Array Color := #[]
+  anyAmount : Bool := false
+  anyColorCount : Bool := false
+  riders : Array SpellRiderSpec := #[]
+deriving BEq, Repr, Inhabited
+
+namespace StaticManaSpentInterest
+
+private def pushUnique {α : Type} [BEq α] (xs : Array α) (x : α) : Array α :=
+  if xs.contains x then xs else xs.push x
+
+def isEmpty (i : StaticManaSpentInterest) : Bool :=
+  !i.fromTreasure && !i.fromSource && i.colors.isEmpty &&
+    !i.anyAmount && !i.anyColorCount && i.riders.isEmpty
+
+def merge (a b : StaticManaSpentInterest) : StaticManaSpentInterest :=
+  if a.isEmpty then b
+  else if b.isEmpty then a
+  else
+    { fromTreasure := a.fromTreasure || b.fromTreasure
+      fromSource := a.fromSource || b.fromSource
+      colors := b.colors.foldl pushUnique a.colors
+      anyAmount := a.anyAmount || b.anyAmount
+      anyColorCount := a.anyColorCount || b.anyColorCount
+      riders := b.riders.foldl pushUnique a.riders }
+
+/-- Apply Layer-3 color-word `TextChange`s to observed mana colors (CR 612.1 / 613.1c). -/
+def applyTextChanges (tcs : Array TextChange) (i : StaticManaSpentInterest) :
+    StaticManaSpentInterest :=
+  if tcs.isEmpty || i.colors.isEmpty then i
+  else
+    { i with
+      colors := i.colors.foldl (fun acc c =>
+        pushUnique acc (HasTextChange.applyTextChanges tcs c)) #[] }
+
+end StaticManaSpentInterest
+
+/-- Per-face mana-spent interest breakdown distinguishing battlefield/command
+permanents, full spell faces, and abilities active in non-battlefield zones. -/
+structure CardManaSpentInterest where
+  /-- Interest from `keywords`, `allActivatedAbilities`, `triggeredAbilities`,
+  and `staticAbilities` (everything active on the battlefield or command zone). -/
+  permanent : StaticManaSpentInterest := {}
+  /-- Interest from `spellAbility` (`effect` + `additionalCosts`) plus `permanent`. -/
+  spell : StaticManaSpentInterest := {}
+  /-- Interest from `allActivatedAbilities` and `triggeredAbilities` active in
+  each non-battlefield zone (`hand`, `graveyard`, `exile`, `library`, `stack`, etc.). -/
+  byNonBfZone : Array (ZoneKind × StaticManaSpentInterest) := #[]
+deriving BEq, Repr, Inhabited
+
+def CardManaSpentInterest.forNonBfZone (ci : CardManaSpentInterest) (zk : ZoneKind) :
+    StaticManaSpentInterest :=
+  match ci.byNonBfZone.find? (·.1 == zk) with
+  | some (_, i) => i
+  | none => {}
+
+private def manaSpentPredStaticInterest : ManaSpentPred → StaticManaSpentInterest
+  | .fromTreasure => { fromTreasure := true }
+  | .fromSource => { fromSource := true }
+  | .ofColor c => { colors := #[c] }
+  | .amount _ _ => { anyAmount := true }
+  | .colorCount _ _ => { anyColorCount := true }
+  | .withRider r => { riders := #[r] }
+
+mutual
+private partial def valExprManaInterest : ValueExpr → StaticManaSpentInterest
+  | .manaSpent oe distinctColors =>
+    let base : StaticManaSpentInterest :=
+      if distinctColors then { anyColorCount := true } else { anyAmount := true }
+    base.merge (objExprManaInterest oe)
+  | .binary _ lhs rhs => (valExprManaInterest lhs).merge (valExprManaInterest rhs)
+  | .objectStat _ oe
+  | .counterCount _ oe
+  | .castCount _ oe
+  | .aggregate _ _ oe
+  | .basicLandTypeCount oe
+  | .cardTypeCount oe
+  | .subtypeCount _ oe
+  | .colorCountAmong oe
+  | .manaSymbols _ oe => objExprManaInterest oe
+  | .playerMetric _ who => playerExprManaInterest who
+  | .maxControlled who pred =>
+    (playerFilterManaInterest who).merge (objPredManaInterest pred)
+  | .const _ | .chosenX | .eventAmount | .stepMetric _ _ | .chosenNumberOnSource => {}
+
+private partial def playerFilterManaInterest (pf : PlayerFilter) : StaticManaSpentInterest :=
+  playerPredManaInterest pf.pred
+
+private partial def playerPredManaInterest : PlayerPred → StaticManaSpentInterest
+  | .all ps | .anyOf ps => ps.foldl (fun acc p => acc.merge (playerPredManaInterest p)) {}
+  | .not p => playerPredManaInterest p
+  | .metric _ _ rhs => valExprManaInterest rhs
+  | .controls f minCnt => (objFilterManaInterest f).merge (valExprManaInterest minCnt)
+  | .matchesExpr who => playerExprManaInterest who
+  | .any | .hasDesignation _ | .isMonarch | .isActivePlayer | .isDefendingPlayer
+  | .isSeat _ | .thatPlayer => {}
+
+private partial def playerExprManaInterest : PlayerExpr → StaticManaSpentInterest
+  | .controllerOf oe | .ownerOf oe => objExprManaInterest oe
+  | .matching _ pred => playerPredManaInterest pred
+  | .randomPlayer pf => playerFilterManaInterest pf
+  | .chosenBy chooser _ filter =>
+    (playerExprManaInterest chooser).merge (playerFilterManaInterest filter)
+  | .you | .activePlayer | .defendingPlayer | .monarch | .target _
+  | .triggerPlayer _ | .stepPlayers _ => {}
+
+private partial def zoneOwnerManaInterest : ZoneOwnerSpec → StaticManaSpentInterest
+  | .any => {}
+  | .matching pf => playerFilterManaInterest pf
+  | .ofPlayer who => playerExprManaInterest who
+
+private partial def zoneSetManaInterest (zs : ZoneSetSpec) : StaticManaSpentInterest :=
+  zoneOwnerManaInterest zs.owner
+
+private partial def objFilterManaInterest (f : ObjectFilter) : StaticManaSpentInterest :=
+  (zoneSetManaInterest f.zones).merge (objPredManaInterest f.pred)
+
+private partial def combatRoleManaInterest : CombatRolePred → StaticManaSpentInterest
+  | .attackingPlayer who => playerExprManaInterest who
+  | .blockingObject att => objExprManaInterest att
+  | .attacking | .attackingAlone | .blocking | .blocked | .unblocked => {}
+
+private partial def objOrPlayerManaInterest : ObjectOrPlayerExpr → StaticManaSpentInterest
+  | .object oe => objExprManaInterest oe
+  | .player who => playerExprManaInterest who
+  | .either oe who => (objExprManaInterest oe).merge (playerExprManaInterest who)
+
+private partial def recipFilterManaInterest : RecipientFilter → StaticManaSpentInterest
+  | .player pf => playerFilterManaInterest pf
+  | .object f => objFilterManaInterest f
+  | .playerOrObject pf f => (playerFilterManaInterest pf).merge (objFilterManaInterest f)
+  | .any => {}
+
+private partial def objExprManaInterest : ObjectExpr → StaticManaSpentInterest
+  | .topOfLibrary who cnt => (playerExprManaInterest who).merge (valExprManaInterest cnt)
+  | .inZones zs pred => (zoneSetManaInterest zs).merge (objPredManaInterest pred)
+  | .filter oe pred => (objExprManaInterest oe).merge (objPredManaInterest pred)
+  | .extremum _ _ oe | .targetsOf oe | .linkedExile oe | .linkedObjects oe => objExprManaInterest oe
+  | .union oes => oes.foldl (fun acc oe => acc.merge (objExprManaInterest oe)) {}
+  | .diff a b => (objExprManaInterest a).merge (objExprManaInterest b)
+  | .this | .target _ | .allTargets | .attachedHost | .triggerSubject
+  | .stepObjects _ | .costPaidObjects => {}
+
+private partial def objPredManaInterest : ObjectPred → StaticManaSpentInterest
+  | .all ps | .any ps => ps.foldl (fun acc p => acc.merge (objPredManaInterest p)) {}
+  | .not p => objPredManaInterest p
+  | .stat _ _ rhs | .counterCount _ _ rhs => valExprManaInterest rhs
+  | .combatRole role => combatRoleManaInterest role
+  | .controlledBy pf | .ownedBy pf => playerFilterManaInterest pf
+  | .attachedTo oe | .shares _ oe => objExprManaInterest oe
+  | .hasAttachment f => objFilterManaInterest f
+  | .targets tgt => objOrPlayerManaInterest tgt
+  | .dealtDamageThisTurn _ recip? _ => recip?.map recipFilterManaInterest |>.getD {}
+  | .receivedCounterThisTurn _ byP? => byP?.map playerFilterManaInterest |>.getD {}
+  | .hasType _ | .hasSupertype _ | .hasSubtype _ | .hasColor _ | .colorCount _ _
+  | .named _ | .hasKeyword _ | .statParity _ _ | .isToken _ | .isFaceDown _ | .isCopy _
+  | .isCommander | .isKind _ | .tapped _ | .phasedOut _ | .hasDesignation _
+  | .sameAs _ | .otherThan _ | .wasCast | .castFrom _ | .enteredThisTurn
+  | .attackedThisTurn | .wasDealtDamageThisTurn | .putIntoGraveyardFromBattlefieldThisTurn
+  | .chosenAnchorIs _ => {}
+end
+
+private def countRangeManaInterest : ExprCountRange → StaticManaSpentInterest
+  | .exact n | .upTo n => valExprManaInterest n
+  | .between lo hi => (valExprManaInterest lo).merge (valExprManaInterest hi)
+  | .anyNumber => {}
+
+private def eventPatManaInterest : EventPattern → StaticManaSpentInterest
+  | .permanentEntered p | .permanentDied p _ | .permanentLeftBattlefield p
+  | .attackedWith p _ | .castSpell p | .discardedCard p | .permanentReturnedToHand p
+  | .exerted p => objPredManaInterest p
+  | .drewCard _ | .milledCard _ | .gainedLife _ | .lostLife _
+  | .dealtDamage _ _ | .activatedLoyalty | .beheld _ | .proliferated | .facedDilemma _ => {}
+
+private def eventHistoryManaInterest : EventHistoryPred → StaticManaSpentInterest
+  | .scriedThisTurn who | .surveilledThisTurn who => playerFilterManaInterest who
+  | .eventOccurredThisTurn who pat | .eventOccurredLastTurn who pat =>
+    (playerFilterManaInterest who).merge (eventPatManaInterest pat)
+  | .firstResolutionThisTurn | .nthResolutionThisTurn _ | .optionalOnceUnusedThisTurn => {}
+
+private def durManaInterest : DurationExpr → StaticManaSpentInterest
+  | .untilNextTurnOf who | .untilEndOfNextTurnOf who => playerExprManaInterest who
+  | .whileControlledBy oe who => (objExprManaInterest oe).merge (playerExprManaInterest who)
+  | .whileOnBattlefield oe | .untilLeavesBattlefield oe
+  | .whileHasCounter oe _ | .whileInZone oe _ | .whileTapped oe => objExprManaInterest oe
+  | .untilEndOfTurn | .untilEndOfCombat | .untilEndOfStepOrPhase _
+  | .untilStepOrPhase _ | .indefinite => {}
+
+private partial def condManaInterest : Condition → StaticManaSpentInterest
+  | .castPred (.manaSpentMatches mp _) => manaSpentPredStaticInterest mp
+  | .castPred _ => {}
+  | .cmp _ lhs rhs => (valExprManaInterest lhs).merge (valExprManaInterest rhs)
+  | .exists oe | .allShare oe _ => objExprManaInterest oe
+  | .forAll oe pred => (objExprManaInterest oe).merge (objPredManaInterest pred)
+  | .playerPred who pred => (playerExprManaInterest who).merge (playerPredManaInterest pred)
+  | .turnHistory hp => eventHistoryManaInterest hp
+  | .all cs | .any cs => cs.foldl (fun acc c => acc.merge (condManaInterest c)) {}
+  | .not c => condManaInterest c
+  | .stepSucceeded _ | .duringStep _ | .duringPhase _ | .isYourTurn | .isNight => {}
+
+private def costCountManaInterest : CostCountSpec → StaticManaSpentInterest
+  | .count n | .totalPowerAtLeast n | .totalManaValueAtLeast n
+  | .totalManaSymbolsAtLeast _ n => valExprManaInterest n
+  | .anyNumber => {}
+
+private def selfOrFilterManaInterest : SelfOrFilter → StaticManaSpentInterest
+  | .self => {}
+  | .filter pred => objPredManaInterest pred
+
+private def discardTargetManaInterest : DiscardCostTarget → StaticManaSpentInterest
+  | .matching pred => objPredManaInterest pred
+  | .self | .hand | .random => {}
+
+private def counterTargetManaInterest : CounterCostTarget → StaticManaSpentInterest
+  | .filter pred => objPredManaInterest pred
+  | .self | .payer => {}
+
+mutual
+private partial def costItemManaInterest : CostItem → StaticManaSpentInterest
+  | .tapObjects cnt f | .reveal cnt f =>
+    (costCountManaInterest cnt).merge (objPredManaInterest f)
+  | .payLife amt | .waterbend amt => valExprManaInterest amt
+  | .sacrifice cnt what | .removeCounters cnt _ what | .returnToHand cnt what =>
+    (costCountManaInterest cnt).merge (selfOrFilterManaInterest what)
+  | .discard cnt what =>
+    (costCountManaInterest cnt).merge (discardTargetManaInterest what)
+  | .exile cnt zs what _ | .putOnLibrary cnt zs what _ =>
+    (costCountManaInterest cnt)
+      |>.merge (zoneSetManaInterest zs)
+      |>.merge (selfOrFilterManaInterest what)
+  | .putCounters cnt _ tgt =>
+    (valExprManaInterest cnt).merge (counterTargetManaInterest tgt)
+  | .or choices => choices.foldl (fun acc c => acc.merge (costSpecManaInterest c)) {}
+  | .mana _ | .loyalty _ | .tapSelf | .untapSelf | .behold _ => {}
+
+private partial def costSpecManaInterest (cs : CostSpec) : StaticManaSpentInterest :=
+  cs.items.foldl (fun acc item => acc.merge (costItemManaInterest item)) {}
+end
+
+private def groupConstraintManaInterest : GroupTargetConstraint → StaticManaSpentInterest
+  | .totalManaValueAtMost cap => valExprManaInterest cap
+  | .shareCharacteristic _ | .distinctControllers | .distinctNames | .distinctCardTypes => {}
+
+private def recipPredManaInterest : RecipientPred → StaticManaSpentInterest
+  | .filtered op pf => (objPredManaInterest op).merge (playerFilterManaInterest pf)
+  | .any | .otherThan _ => {}
+
+private partial def targetDomainManaInterest : TargetDomain → StaticManaSpentInterest
+  | .object zs pred => (zoneSetManaInterest zs).merge (objPredManaInterest pred)
+  | .player pf => playerFilterManaInterest pf
+  | .anyTarget rp => recipPredManaInterest rp
+  | .stackAbility ctrl sp => (playerFilterManaInterest ctrl).merge (objPredManaInterest sp)
+  | .anyOf ds => ds.foldl (fun acc d => acc.merge (targetDomainManaInterest d)) {}
+
+private def targetSlotManaInterest (s : TargetSlot) : StaticManaSpentInterest :=
+  (targetDomainManaInterest s.domain)
+    |>.merge (s.division?.map (fun (_, v) => valExprManaInterest v) |>.getD {})
+    |>.merge (s.groupConstraint?.map groupConstraintManaInterest |>.getD {})
+    |>.merge (s.forEach?.map playerFilterManaInterest |>.getD {})
+    |>.merge (s.altDomainIf?.map (fun (c, d) =>
+      (condManaInterest c).merge (targetDomainManaInterest d)) |>.getD {})
+
+private def targetSpecManaInterest (ts : TargetSpec) : StaticManaSpentInterest :=
+  let sI := ts.slots.foldl (fun acc s => acc.merge (targetSlotManaInterest s)) {}
+  ts.crossSlotConstraints.foldl (fun acc c =>
+    match c.relation with
+    | .distinct => acc
+    | .group gc => acc.merge (groupConstraintManaInterest gc)) sI
+
+private def qualityFilterManaInterest : QualityFilter → StaticManaSpentInterest
+  | .objectPred p => objPredManaInterest p
+  | .color _ | .cardType _ | .subtype _ | .multicolored => {}
+
+private def protQualityManaInterest : ProtectionQuality → StaticManaSpentInterest
+  | .quality p => objPredManaInterest p
+  | .color _ | .cardType _ | .chosenCardType | .subtype _
+  | .everything | .allColors | .colorless => {}
+
+def KeywordAbility.manaSpentInterest : KeywordAbility → StaticManaSpentInterest
+  | .hexproof fq? => fq?.map qualityFilterManaInterest |>.getD {}
+  | .ward c | .kicker c | .multikicker c | .squad c | .replicate c
+  | .flashback c | .morph c | .impending _ c | .suspend _ c | .sneak c | .beamMeUp c =>
+    costSpecManaInterest c
+  | .protection pq => protQualityManaInterest pq
+  | .landwalk p => objPredManaInterest p
+  | .affinity f => objFilterManaInterest f
+  | .equip f c => (objPredManaInterest f).merge (costSpecManaInterest c)
+  | .cycling f? c =>
+    (f?.map objPredManaInterest |>.getD {}).merge (costSpecManaInterest c)
+  | .simple .sunburst => { anyColorCount := true }
+  | .simple _ | .toxic _ | .gift _ | .crew _ | .teamwork _ | .hideaway _ => {}
+
+def CostSpec.manaSpentInterest (cs : CostSpec) : StaticManaSpentInterest :=
+  costSpecManaInterest cs
+
+private def turnOwnerManaInterest : TurnOwnerSpec → StaticManaSpentInterest
+  | .player who => playerFilterManaInterest who
+  | .controllerOf oe => objExprManaInterest oe
+
+private def attackTargetManaInterest : AttackTargetFilter → StaticManaSpentInterest
+  | .any => {}
+  | .player who | .playerOrPlaneswalker who => playerFilterManaInterest who
+
+private def targetSubjManaInterest : TargetSubjectFilter → StaticManaSpentInterest
+  | .object p => objPredManaInterest p
+  | .playerOrPermanent => {}
+
+private def zoneEndpointManaInterest : ZoneEndpointSpec → StaticManaSpentInterest
+  | .inZones zs => zoneSetManaInterest zs
+  | .any | .notIn _ => {}
+
+private partial def trigPatManaInterest : TriggerPattern → StaticManaSpentInterest
+  | .zoneChange subj fz tz _ act? =>
+    (objPredManaInterest subj)
+      |>.merge (zoneEndpointManaInterest fz)
+      |>.merge (zoneEndpointManaInterest tz)
+      |>.merge (act?.map playerFilterManaInterest |>.getD {})
+  | .createTokens who tp => (playerFilterManaInterest who).merge (objPredManaInterest tp)
+  | .sacrifice who subj => (playerFilterManaInterest who).merge (objPredManaInterest subj)
+  | .drawCard who _ | .gainLife who | .loseLife who | .playerAction who _ =>
+    playerFilterManaInterest who
+  | .discard who cp _ => (playerFilterManaInterest who).merge (objPredManaInterest cp)
+  | .becomesTapped subj _ _ _ | .becomesUntapped subj | .phasesOut subj
+  | .blocks subj | .becomesBlocked subj | .exerts subj | .spellCountered subj
+  | .stackObjectResolves subj _ | .abilityTriggers subj => objPredManaInterest subj
+  | .becomesUnattached att host => (objPredManaInterest att).merge (objPredManaInterest host)
+  | .controlLost subj fc => (objPredManaInterest subj).merge (playerFilterManaInterest fc)
+  | .putCounters putter? _ subj =>
+    (putter?.map playerFilterManaInterest |>.getD {}).merge (objPredManaInterest subj)
+  | .attacks att tgt _ _ _ _ => (objPredManaInterest att).merge (attackTargetManaInterest tgt)
+  | .damageDealt src recip _ _ _ => (objPredManaInterest src).merge (recipFilterManaInterest recip)
+  | .castSpell caster sp _ manaSpent? _ _ tgt? =>
+    (playerFilterManaInterest caster)
+      |>.merge (objPredManaInterest sp)
+      |>.merge (manaSpent?.map manaSpentPredStaticInterest |>.getD {})
+      |>.merge (tgt?.map recipFilterManaInterest |>.getD {})
+  | .activateAbility act src _ => (playerFilterManaInterest act).merge (objPredManaInterest src)
+  | .becomesTarget subj byC _ => (targetSubjManaInterest subj).merge (playerFilterManaInterest byC)
+  | .stepBegins _ whoseTurn => turnOwnerManaInterest whoseTurn
+  | .whenCond inner cond => (trigPatManaInterest inner).merge (condManaInterest cond)
+  | .or a b => (trigPatManaInterest a).merge (trigPatManaInterest b)
+
+private def staticSubjManaInterest : StaticSubject → StaticManaSpentInterest
+  | .self => {}
+  | .matching f => objFilterManaInterest f
+
+private def tagManaInterest : ActivationMechanicTag → StaticManaSpentInterest
+  | .equip (some p) => objPredManaInterest p
+  | .equip none | .cycling _ | .boast | .powerUp | .exhaust | .crew _ | .station | .loyalty => {}
+
+private def staticPlayerRuleManaInterest : StaticPlayerRule → StaticManaSpentInterest
+  | .maxHandSize w _ | .additionalLands w _ | .cantGainLife w
+  | .cantLoseGame w | .cantWinGame w | .lifeTotalCantChange w
+  | .gainDesignation w _ | .controlPlayer w
+  | .dontLoseForZeroLife w | .cantAttack w => playerFilterManaInterest w
+  | .cantSacrifice w p => (playerFilterManaInterest w).merge (objPredManaInterest p)
+  | .hexproof w fq? =>
+    (playerFilterManaInterest w).merge (fq?.map qualityFilterManaInterest |>.getD {})
+  | .protectionFrom w q => (playerFilterManaInterest w).merge (protQualityManaInterest q)
+  | .cantCastSpells w sp => (playerFilterManaInterest w).merge (objPredManaInterest sp)
+  | .activateAsThoughHaste w sc => (playerFilterManaInterest w).merge (objFilterManaInterest sc)
+  | .extraAbilityActivation tag sc _ => (tagManaInterest tag).merge (objFilterManaInterest sc)
+  | .forbidAbilityActivation w tag => (playerFilterManaInterest w).merge (tagManaInterest tag)
+
+private def staticPlayRuleManaInterest : StaticPlayRule → StaticManaSpentInterest
+  | .lookAtTopOfLibrary w _ => playerFilterManaInterest w
+  | .mayPlayFrom w _ p _ _ _ _ _ _ _ _ _ | .castAsThoughFlash w p _ _
+  | .nextSpellCantBeCountered w p | .activateLoyaltyAsInstant w p =>
+    (playerFilterManaInterest w).merge (objPredManaInterest p)
+  | .grantKeywordToSpells w p kw _ =>
+    (playerFilterManaInterest w)
+      |>.merge (objPredManaInterest p)
+      |>.merge (kw.manaSpentInterest)
+  | .spellCantBeCountered p? => p?.map objPredManaInterest |>.getD {}
+  | .castRestriction c => condManaInterest c
+  | .mayBeginOnBattlefield | .canBeCommander => {}
+
+private def staticCombatRuleManaInterest : StaticCombatRule → StaticManaSpentInterest
+  | .cantAttack s | .cantAttackAlone s | .attacksEachCombatIfAble s | .goaded s
+  | .mayExertAsItAttacks s _ | .attackDespiteDefender s
+  | .maxAttackersPerPermanent s _ | .cantBeBlocked s
+  | .minBlockers s _ | .maxBlockers s _ | .assignNegativePowerAsPositive s =>
+    staticSubjManaInterest s
+  | .cantAttackUnless s c => (staticSubjManaInterest s).merge (condManaInterest c)
+  | .attackTax ap df cs =>
+    (objPredManaInterest ap)
+      |>.merge (playerFilterManaInterest df)
+      |>.merge (costSpecManaInterest cs)
+  | .attackPlaneswalkerTax ap pp cs =>
+    (objPredManaInterest ap)
+      |>.merge (objPredManaInterest pp)
+      |>.merge (costSpecManaInterest cs)
+  | .cantAttackPlayer ap df pw? =>
+    (objPredManaInterest ap)
+      |>.merge (playerFilterManaInterest df)
+      |>.merge (pw?.map objPredManaInterest |>.getD {})
+  | .cantBlock s c? => (staticSubjManaInterest s).merge (c?.map condManaInterest |>.getD {})
+  | .cantBlockMatching bp ap => (objPredManaInterest bp).merge (objPredManaInterest ap)
+  | .cantBeBlockedBy s bp => (staticSubjManaInterest s).merge (objPredManaInterest bp)
+  | .assignCombatDamageByToughness sc _ => objFilterManaInterest sc
+
+private def staticTriggerRuleManaInterest : StaticTriggerRule → StaticManaSpentInterest
+  | .extraTrigger sc _ ev? =>
+    (objFilterManaInterest sc).merge (ev?.map eventPatManaInterest |>.getD {})
+  | .suppressEnteringTriggers sc => objFilterManaInterest sc
+
+private def staticGameRuleManaInterest : StaticGameRule → StaticManaSpentInterest
+  | .doesntUntapDuringUntapStep s c? =>
+    (staticSubjManaInterest s).merge (c?.map condManaInterest |>.getD {})
+  | .cantBecomeUntapped s | .mayChooseNotToUntap s | .cantBeBeamedUp s
+  | .crewStationPowerMultiplier s _ => staticSubjManaInterest s
+  | .cantBeTargetedBy s sp _ _ => (staticSubjManaInterest s).merge (objPredManaInterest sp)
+  | .lockNonManaDuringPhase _ w | .legendRuleDisabled w => playerFilterManaInterest w
+  | .planeswalkersSurviveZeroLoyalty sc | .cantHaveCountersPutOn sc _ | .cantPhaseIn sc
+  | .untapDuringOthersUntapStep sc => objFilterManaInterest sc
+
+private def costTargetManaInterest : CostTargetSpec → StaticManaSpentInterest
+  | .thisSpell => {}
+  | .spells caster pred _ _ _ => (playerFilterManaInterest caster).merge (objPredManaInterest pred)
+  | .abilities act tag? sc tgt? _ =>
+    (playerFilterManaInterest act)
+      |>.merge (tag?.map tagManaInterest |>.getD {})
+      |>.merge (objFilterManaInterest sc)
+      |>.merge (tgt?.map objPredManaInterest |>.getD {})
+
+private def costModManaInterest : CostModification → StaticManaSpentInterest
+  | .reduceGeneric v | .increaseGeneric v => valExprManaInterest v
+  | .alternativeFree => {}
+
+private partial def ruleModManaInterest : RuleModification → StaticManaSpentInterest
+  | .player r => staticPlayerRuleManaInterest r
+  | .play r => staticPlayRuleManaInterest r
+  | .combat r => staticCombatRuleManaInterest r
+  | .trigger r => staticTriggerRuleManaInterest r
+  | .game r => staticGameRuleManaInterest r
+  | .costMod tgt mod _ => (costTargetManaInterest tgt).merge (costModManaInterest mod)
+  | .all rules => rules.foldl (fun acc r => acc.merge (ruleModManaInterest r)) {}
+
+private def destOwnerManaInterest : DestOwnerSpec → StaticManaSpentInterest
+  | .player who => playerExprManaInterest who
+  | .controller | .owner => {}
+
+private def destZoneManaInterest : DestZoneSpec → StaticManaSpentInterest
+  | .battlefield u | .hand u => destOwnerManaInterest u
+  | .library u pos _ =>
+    let posI := match pos with | .fromTop off => valExprManaInterest off | _ => {}
+    (destOwnerManaInterest u).merge posI
+  | .graveyard | .exile => {}
+
+private def grantPlayPermManaInterest (gp : GrantPlayPermSpec) : StaticManaSpentInterest :=
+  (durManaInterest gp.duration)
+    |>.merge (gp.maxTotalManaValue?.map valExprManaInterest |>.getD {})
+    |>.merge (gp.condition?.map condManaInterest |>.getD {})
+    |>.merge (gp.filter?.map objPredManaInterest |>.getD {})
+
+private def delayedReturnManaInterest : DelayedReturnSpec → StaticManaSpentInterest
+  | .immediately _ u | .atNextEndStep _ u | .returnThenExileAtEndStep _ u =>
+    destOwnerManaInterest u
+  | .returnIfThenExileAtEndStep p _ u =>
+    (objPredManaInterest p).merge (destOwnerManaInterest u)
+
+private def moveChoiceManaInterest (ch : MoveChoiceSpec) : StaticManaSpentInterest :=
+  let chooserI := match ch.chooser with | .player w => playerExprManaInterest w | _ => {}
+  chooserI
+    |>.merge (countRangeManaInterest ch.count)
+    |>.merge (ch.filter?.map objPredManaInterest |>.getD {})
+    |>.merge (ch.groupConstraint?.map groupConstraintManaInterest |>.getD {})
+    |>.merge (ch.unlessMatching?.map objPredManaInterest |>.getD {})
+
+private def moveModsManaInterest (mods : MoveMods) : StaticManaSpentInterest :=
+  let base :=
+    (mods.attachTo?.map objExprManaInterest |>.getD {})
+      |>.merge (mods.delayedReturn?.map delayedReturnManaInterest |>.getD {})
+      |>.merge (mods.grantPlayPerm?.map grantPlayPermManaInterest |>.getD {})
+      |>.merge (mods.choice?.map moveChoiceManaInterest |>.getD {})
+  let withCnt := mods.enterCounters.foldl (fun acc (_, v) => acc.merge (valExprManaInterest v)) base
+  let withCntIf := mods.enterCountersIf.foldl (fun acc (p, _, v) =>
+    acc.merge (objPredManaInterest p) |>.merge (valExprManaInterest v)) withCnt
+  mods.enterKeywords.foldl (fun acc kw => acc.merge kw.manaSpentInterest) withCntIf
+
+private def enterModsManaInterest (mods : EnterMods) : StaticManaSpentInterest :=
+  let delayedI :=
+    match mods.delayedAction? with
+    | some (.sacrificeAtEndStepUnless cond) => condManaInterest cond
+    | _ => {}
+  let base := (mods.attachTo?.map objExprManaInterest |>.getD {}).merge delayedI
+  let withCnt := mods.counters.foldl (fun acc (_, v) => acc.merge (valExprManaInterest v)) base
+  mods.grantKeywordsUntilEot.foldl (fun acc kw => acc.merge kw.manaSpentInterest) withCnt
+
+private def recipExprManaInterest : RecipientExpr → StaticManaSpentInterest
+  | .objects oe => objExprManaInterest oe
+  | .players who => playerExprManaInterest who
+  | .both oe who => (objExprManaInterest oe).merge (playerExprManaInterest who)
+  | .targetSlot _ | .allTargets => {}
+
+private def damageOpManaInterest : DamageOp → StaticManaSpentInterest
+  | .deal src to amt _ =>
+    (objExprManaInterest src)
+      |>.merge (recipExprManaInterest to)
+      |>.merge (valExprManaInterest amt)
+  | .fight a b _ => (objExprManaInterest a).merge (objExprManaInterest b)
+
+private def lifeOpManaInterest : LifeOp → StaticManaSpentInterest
+  | .gain w a | .lose w a | .set w a =>
+    (playerExprManaInterest w).merge (valExprManaInterest a)
+
+private def counterModeManaInterest : CounterModifyMode → StaticManaSpentInterest
+  | .put _ cnt | .distribute _ cnt => valExprManaInterest cnt
+  | .remove _ cnt => countRangeManaInterest cnt
+  | .moveAll fromObj _ | .moveOne fromObj _
+  | .copyFromLki fromObj | .copyMissingKeywords fromObj => objExprManaInterest fromObj
+  | .double _ | .putAnotherOfChosen => {}
+
+private def permOpManaInterest : PermanentOp → StaticManaSpentInterest
+  | .modifyCounters mode oe ch? =>
+    (counterModeManaInterest mode)
+      |>.merge (objExprManaInterest oe)
+      |>.merge (ch?.map moveChoiceManaInterest |>.getD {})
+  | .setTapped oe _ ch? | .assimilate oe ch? _ =>
+    (objExprManaInterest oe).merge (ch?.map moveChoiceManaInterest |>.getD {})
+  | .attach a b _ => (objExprManaInterest a).merge (objExprManaInterest b)
+  | .phaseOut oe p? => (objExprManaInterest oe).merge (p?.map playerExprManaInterest |>.getD {})
+  | .transform oe | .turnFaceUp oe | .setDesignation oe _ _ | .reselectAttackTarget oe _ =>
+    objExprManaInterest oe
+  | .shareKeywords fromSc toObjs _ dur =>
+    (objFilterManaInterest fromSc)
+      |>.merge (objExprManaInterest toObjs)
+      |>.merge (durManaInterest dur)
+
+private def manaPaletteManaInterest : ManaPoolPalette → StaticManaSpentInterest
+  | .commanderColorIdentity who => playerExprManaInterest who
+  | .colorsAmong oe | .typesLandsCouldProduce oe => objExprManaInterest oe
+  | .explicit _ | .anyColor | .chosenColorOnSource => {}
+
+private def manaProdManaInterest (prod : ManaProductionSpec) : StaticManaSpentInterest :=
+  match prod.spec with
+  | .sequence items => items.foldl (fun acc (_, v) => acc.merge (valExprManaInterest v)) {}
+  | .oneOf pal amt | .combination pal amt =>
+    (manaPaletteManaInterest pal).merge (valExprManaInterest amt)
+  | .colorAmong pal _ => manaPaletteManaInterest pal
+
+private def playerOpManaInterest : PlayerOp → StaticManaSpentInterest
+  | .drawCards w amt | .scry w amt | .surveil w amt | .amass w _ amt | .discover w amt =>
+    (playerExprManaInterest w).merge (valExprManaInterest amt)
+  | .empowerPlaneswalker _ amt => valExprManaInterest amt
+  | .proliferate w amt tgt? =>
+    (playerExprManaInterest w)
+      |>.merge (valExprManaInterest amt)
+      |>.merge (tgt?.map objExprManaInterest |>.getD {})
+  | .addMana w prod => (playerExprManaInterest w).merge (manaProdManaInterest prod)
+  | .explore oe | .connive oe => objExprManaInterest oe
+  | .shuffle w | .temptWithRing w => playerExprManaInterest w
+  | .setStatus w _ cond? =>
+    (playerExprManaInterest w).merge (cond?.map condManaInterest |>.getD {})
+  | .choose w kind =>
+    let kI := match kind with
+      | .keyword ks => ks.foldl (fun acc kw => acc.merge kw.manaSpentInterest) {}
+      | .creatureType | .color | .oddOrEven | .playerWithMostLife => {}
+    (playerExprManaInterest w).merge kI
+  | .inspectLibrary spec =>
+    let srcI := match spec.source with
+      | .topCards w cnt _ | .millCards w cnt =>
+        (playerExprManaInterest w).merge (valExprManaInterest cnt)
+      | .revealUntil w pred cnt _ =>
+        (playerExprManaInterest w)
+          |>.merge (objPredManaInterest pred)
+          |>.merge (valExprManaInterest cnt)
+      | .allButBottom w | .outsideTheGame w _ => playerExprManaInterest w
+    let actI := match spec.action with
+      | .takeMatching pred cnt dest mods _ _ =>
+        (objPredManaInterest pred)
+          |>.merge (countRangeManaInterest cnt)
+          |>.merge (destZoneManaInterest dest)
+          |>.merge (moveModsManaInterest mods)
+      | .splitIntoPiles sp ch _ d1 d2 _ =>
+        (playerExprManaInterest sp)
+          |>.merge (playerExprManaInterest ch)
+          |>.merge (destZoneManaInterest d1)
+          |>.merge (destZoneManaInterest d2)
+      | .distributeEachOpponent dest mods | .moveAll dest mods =>
+        (destZoneManaInterest dest).merge (moveModsManaInterest mods)
+      | .none => {}
+    (playerExprManaInterest spec.chooser).merge srcI |>.merge actI
+  | .searchLibrary spec =>
+    let secI :=
+      match spec.secondDest? with
+      | none => {}
+      | some (d2, m2) => (destZoneManaInterest d2).merge (moveModsManaInterest m2)
+    (playerExprManaInterest spec.searcher)
+      |>.merge (zoneSetManaInterest spec.zones)
+      |>.merge (objPredManaInterest spec.filter)
+      |>.merge (countRangeManaInterest spec.count)
+      |>.merge (spec.groupConstraint?.map groupConstraintManaInterest |>.getD {})
+      |>.merge (destZoneManaInterest spec.dest)
+      |>.merge (moveModsManaInterest spec.mods)
+      |>.merge secI
+      |>.merge (spec.untapIf?.map condManaInterest |>.getD {})
+  | .reveal w oe cnt? =>
+    (playerExprManaInterest w)
+      |>.merge (objExprManaInterest oe)
+      |>.merge (cnt?.map countRangeManaInterest |>.getD {})
+
+private def turnOpManaInterest : TurnOp → StaticManaSpentInterest
+  | .extraTurn w rule? =>
+    (playerExprManaInterest w).merge (rule?.map ruleModManaInterest |>.getD {})
+  | .extraPhase _ _ _ _ _ | .extraStep _ _ | .endPhase _ => {}
+
+private def stackOpManaInterest : StackOp → StaticManaSpentInterest
+  | .counterStack oe _ _ | .chooseNewTargets oe _ => objExprManaInterest oe
+  | .copyStackObject oe copies _ =>
+    (objExprManaInterest oe).merge (valExprManaInterest copies)
+  | .mayCastOrPlay oe perm =>
+    (objExprManaInterest oe).merge (grantPlayPermManaInterest perm)
+
+private def forEachManaInterest : ForEachSpec → StaticManaSpentInterest
+  | .eachPlayer pf => playerFilterManaInterest pf
+  | .eachObject oe => objExprManaInterest oe
+  | .repeatTimes cnt => valExprManaInterest cnt
+  | .eachTargetSlot => {}
+
+mutual
+private partial def copyModManaInterest : CopyModification → StaticManaSpentInterest
+  | .addKeywords ks => ks.foldl (fun acc kw => acc.merge kw.manaSpentInterest) {}
+  | .addAbilities gas => gas.foldl (fun acc ga => acc.merge (grantedAbilityManaInterest ga)) {}
+  | .setName _ | .setBasePT _ _ | .addSupertypes _ | .addTypes _
+  | .addSubtypes _ | .replaceCreatureSubtypes _ | .addColors _ | .removeSupertype _ => {}
+
+private partial def tokenSpecManaInterest : TokenSpec → StaticManaSpentInterest
+  | .predefined _ => {}
+  | .custom cs =>
+    let base :=
+      (cs.power?.map valExprManaInterest |>.getD {})
+        |>.merge (cs.toughness?.map valExprManaInterest |>.getD {})
+    let withKw := cs.keywords.foldl (fun acc kw => acc.merge kw.manaSpentInterest) base
+    cs.abilities.foldl (fun acc ga => acc.merge (grantedAbilityManaInterest ga)) withKw
+  | .copyOf oe cmods =>
+    cmods.foldl (fun acc cm => acc.merge (copyModManaInterest cm)) (objExprManaInterest oe)
+
+private partial def staticRepManaInterest : StaticReplacementSpec → StaticManaSpentInterest
+  | .entersTapped subj unlessCond? =>
+    (staticSubjManaInterest subj).merge (unlessCond?.map condManaInterest |>.getD {})
+  | .entersTappedUnlessPay cost => costSpecManaInterest cost
+  | .entersWithCounters subj _ cnt _ =>
+    (staticSubjManaInterest subj).merge (valExprManaInterest cnt)
+  | .asEntersMayCopy f dur mods _ =>
+    let base := (objFilterManaInterest f).merge (durManaInterest dur)
+    mods.foldl (fun acc cm => acc.merge (copyModManaInterest cm)) base
+  | .exileInsteadOfDying sc bt? =>
+    (objFilterManaInterest sc).merge (bt?.map tokenSpecManaInterest |>.getD {})
+  | .multiplyTokens who _ | .extraDraw who _ _ | .unspentManaBecomesColorless who
+  | .modifyLifeGain who _ _ | .replaceDrawWithRevealUntil who _ =>
+    playerFilterManaInterest who
+  | .extraTokenWith who tp tok _ | .replaceTokens who tp tok =>
+    (playerFilterManaInterest who)
+      |>.merge (objPredManaInterest tp)
+      |>.merge (tokenSpecManaInterest tok)
+  | .extraDrawOnConnive who sc _ =>
+    (playerFilterManaInterest who).merge (objFilterManaInterest sc)
+  | .modifyCountersPut sc _ byP? _ _ =>
+    (objFilterManaInterest sc).merge (byP?.map playerFilterManaInterest |>.getD {})
+  | .preventDamage subj amt? =>
+    (staticSubjManaInterest subj).merge (amt?.map valExprManaInterest |>.getD {})
+  | .preventDamageToPlayer who amt? =>
+    (playerFilterManaInterest who).merge (amt?.map valExprManaInterest |>.getD {})
+  | .modifyDamage sc _ recip _ addAmt =>
+    (objFilterManaInterest sc)
+      |>.merge (recipFilterManaInterest recip)
+      |>.merge (valExprManaInterest addAmt)
+  | .healOtherDamageWhenDealt subj => staticSubjManaInterest subj
+  | .entersUntapped sc | .entersTappedAndAttacking sc | .saveFromDestroyRemoveCounters sc _ =>
+    objFilterManaInterest sc
+  | .all specs => specs.foldl (fun acc s => acc.merge (staticRepManaInterest s)) {}
+  | .entersWithDesignation _ | .asEntersChoose _
+  | .exileOnLeaveStack | .entersTappedAndAttackingSameDefender => {}
+
+private partial def contModManaInterest : ContinuousModification → StaticManaSpentInterest
+  | .grantKeywords ks | .loseKeywords ks =>
+    ks.foldl (fun acc kw => acc.merge kw.manaSpentInterest) {}
+  | .grantActivated abs => abs.foldl (fun acc ab => acc.merge (actManaInterest ab)) {}
+  | .grantTriggered abs => abs.foldl (fun acc ab => acc.merge (trigManaInterest ab)) {}
+  | .grantStatic sas => sas.foldl (fun acc sa => acc.merge (staticManaInterest sa)) {}
+  | .copyActivatedFrom sc => objFilterManaInterest sc
+  | .setBasePT p? t? =>
+    (p?.map valExprManaInterest |>.getD {}).merge (t?.map valExprManaInterest |>.getD {})
+  | .modifyPT p t => (valExprManaInterest p).merge (valExprManaInterest t)
+  | .gainControl who => playerExprManaInterest who
+  | .exchangeControl oe => objExprManaInterest oe
+  | .becomeCopyOf oe mods =>
+    mods.foldl (fun acc cm => acc.merge (copyModManaInterest cm)) (objExprManaInterest oe)
+  | .applyRule rule => ruleModManaInterest rule
+  | .all mods => mods.foldl (fun acc m => acc.merge (contModManaInterest m)) {}
+  | .modifyTypes _ | .addAllCreatureTypes | .modifyColors _ | .loseAllAbilities => {}
+
+private partial def staticManaInterest : StaticAbility → StaticManaSpentInterest
+  | .characteristicDefining (.setPT p? t?) =>
+    (p?.map valExprManaInterest |>.getD {}).merge (t?.map valExprManaInterest |>.getD {})
+  | .characteristicDefining _ => {}
+  | .continuous cond? sc mod =>
+    (cond?.map condManaInterest |>.getD {})
+      |>.merge (objFilterManaInterest sc)
+      |>.merge (contModManaInterest mod)
+  | .ruleModifying cond? rule =>
+    (cond?.map condManaInterest |>.getD {}).merge (ruleModManaInterest rule)
+  | .costModifier cond? appliesTo mod =>
+    (cond?.map condManaInterest |>.getD {})
+      |>.merge (costTargetManaInterest appliesTo)
+      |>.merge (costModManaInterest mod)
+  | .replacement cond? spec =>
+    (cond?.map condManaInterest |>.getD {}).merge (staticRepManaInterest spec)
+  | .enchantRestriction slot => targetSlotManaInterest slot
+
+private partial def effectManaInterest (eff : Effect) : StaticManaSpentInterest :=
+  (targetSpecManaInterest eff.targets).merge (instrManaInterest eff.body)
+
+private partial def actManaInterest (ab : ActivatedAbility) : StaticManaSpentInterest :=
+  let base :=
+    (costSpecManaInterest ab.cost)
+      |>.merge (effectManaInterest ab.effect)
+      |>.merge (ab.condition?.map condManaInterest |>.getD {})
+      |>.merge (ab.tag?.map tagManaInterest |>.getD {})
+  ab.costReductions.foldl (fun acc r =>
+    acc
+      |>.merge (valExprManaInterest r.amount)
+      |>.merge (r.condition?.map condManaInterest |>.getD {})) base
+
+private partial def trigManaInterest (ab : TriggeredAbility) : StaticManaSpentInterest :=
+  if ab.isManaSpentCastScry then {}
+  else
+    (trigPatManaInterest ab.pattern)
+      |>.merge (ab.interveningIf?.map condManaInterest |>.getD {})
+      |>.merge (effectManaInterest ab.effect)
+
+private partial def grantedAbilityManaInterest : GrantedAbility → StaticManaSpentInterest
+  | .keyword kw => kw.manaSpentInterest
+  | .activated ab => actManaInterest ab
+  | .triggered ab => trigManaInterest ab
+  | .static sa => staticManaInterest sa
+
+private partial def instrManaInterest : Instruction → StaticManaSpentInterest
+  | .noop => {}
+  | .seq steps => steps.foldl (fun acc s => acc.merge (instrManaInterest s)) {}
+  | .bind _ step cont => (instrManaInterest step).merge (instrManaInterest cont)
+  | .ifCond cond t e =>
+    (condManaInterest cond)
+      |>.merge (instrManaInterest t)
+      |>.merge (instrManaInterest e)
+  | .optional who cost? y n _ =>
+    (playerExprManaInterest who)
+      |>.merge (cost?.map costSpecManaInterest |>.getD {})
+      |>.merge (instrManaInterest y)
+      |>.merge (instrManaInterest n)
+  | .unlessPays payer cost u =>
+    (playerExprManaInterest payer)
+      |>.merge (costSpecManaInterest cost)
+      |>.merge (instrManaInterest u)
+  | .chooseModes spec =>
+    let base :=
+      (valExprManaInterest spec.minModes)
+        |>.merge (valExprManaInterest spec.maxModes)
+        |>.merge (spec.altCountIf?.map (fun (c, lo, hi) =>
+          (condManaInterest c)
+            |>.merge (valExprManaInterest lo)
+            |>.merge (valExprManaInterest hi)) |>.getD {})
+    spec.modes.foldl (fun acc m => acc.merge (effectManaInterest m)) base
+  | .forEach iter _ body =>
+    (forEachManaInterest iter).merge (instrManaInterest body)
+  | .queueReflexiveTrigger ab => trigManaInterest ab
+  | .installEffect op =>
+    match op with
+    | .applyContinuous dur oe mod =>
+      (durManaInterest dur)
+        |>.merge (objExprManaInterest oe)
+        |>.merge (contModManaInterest mod)
+    | .applyRule dur rule => (durManaInterest dur).merge (ruleModManaInterest rule)
+    | .applyReplacement dur spec => (durManaInterest dur).merge (staticRepManaInterest spec)
+    | .createDelayedTrigger spec =>
+      (trigPatManaInterest spec.pattern)
+        |>.merge (durManaInterest spec.duration)
+        |>.merge (spec.interveningIf?.map condManaInterest |>.getD {})
+        |>.merge (effectManaInterest spec.effect)
+  | .moveZone oe dest _ mods =>
+    (objExprManaInterest oe)
+      |>.merge (destZoneManaInterest dest)
+      |>.merge (moveModsManaInterest mods)
+  | .create op =>
+    match op with
+    | .tokens who cnt spec mods =>
+      (playerExprManaInterest who)
+        |>.merge (valExprManaInterest cnt)
+        |>.merge (tokenSpecManaInterest spec)
+        |>.merge (enterModsManaInterest mods)
+    | .emblem who emb =>
+      let sI := emb.staticAbilities.foldl (fun acc sa => acc.merge (staticManaInterest sa))
+        (playerExprManaInterest who)
+      let tI := emb.triggeredAbilities.foldl (fun acc ab => acc.merge (trigManaInterest ab)) sI
+      emb.activatedAbilities.foldl (fun acc ab => acc.merge (actManaInterest ab)) tI
+  | .permanent op => permOpManaInterest op
+  | .damage op => damageOpManaInterest op
+  | .life op => lifeOpManaInterest op
+  | .player op => playerOpManaInterest op
+  | .turn op => turnOpManaInterest op
+  | .stack op => stackOpManaInterest op
+end
+
+def Effect.manaSpentInterest (eff : Effect) : StaticManaSpentInterest :=
+  effectManaInterest eff
+
+def Instruction.manaSpentInterest (instr : Instruction) : StaticManaSpentInterest :=
+  instrManaInterest instr
+
+def ActivatedAbility.manaSpentInterest (ab : ActivatedAbility) : StaticManaSpentInterest :=
+  actManaInterest ab
+
+def TriggeredAbility.manaSpentInterest (ab : TriggeredAbility) : StaticManaSpentInterest :=
+  trigManaInterest ab
+
+def StaticAbility.manaSpentInterest (sa : StaticAbility) : StaticManaSpentInterest :=
+  staticManaInterest sa
+
+/-- Mana-spent interest of `c`'s abilities active in non-battlefield zone `zk`
+(short-circuits immediately when no ability on `c` lists `zk` in `activeZones`). -/
+def CardDef.manaSpentInterestForZone (c : CardDef) (zk : ZoneKind) : StaticManaSpentInterest :=
+  Id.run do
+    let mut res : StaticManaSpentInterest := {}
+    for ab in c.allActivatedAbilities do
+      if ab.activeZones.contains zk then
+        res := res.merge ab.manaSpentInterest
+    for ab in c.triggeredAbilities do
+      if ab.activeZones.contains zk then
+        res := res.merge ab.manaSpentInterest
+    return res
+
+/-- Full static mana-spent interest summary of `c` (permanent abilities, spell
+abilities, and non-battlefield zone-indexed abilities). -/
+def CardDef.manaSpentInterest (c : CardDef) : CardManaSpentInterest :=
+  Id.run do
+    let mut perm : StaticManaSpentInterest := {}
+    let mut byZone : Array (ZoneKind × StaticManaSpentInterest) := #[]
+    let addZone (arr : Array (ZoneKind × StaticManaSpentInterest)) (zk : ZoneKind)
+        (mi : StaticManaSpentInterest) : Array (ZoneKind × StaticManaSpentInterest) :=
+      if zk == .battlefield || mi.isEmpty then arr
+      else
+        match arr.findIdx? (·.1 == zk) with
+        | some i =>
+          let (_, prev) := arr[i]!
+          arr.set! i (zk, prev.merge mi)
+        | none => arr.push (zk, mi)
+    for kw in c.keywords do
+      perm := perm.merge kw.manaSpentInterest
+    for ab in c.allActivatedAbilities do
+      let mi := ab.manaSpentInterest
+      perm := perm.merge mi
+      if !mi.isEmpty then
+        for zk in ab.activeZones do
+          byZone := addZone byZone zk mi
+    for ab in c.triggeredAbilities do
+      let mi := ab.manaSpentInterest
+      perm := perm.merge mi
+      if !mi.isEmpty then
+        for zk in ab.activeZones do
+          byZone := addZone byZone zk mi
+    for sa in c.staticAbilities do
+      perm := perm.merge sa.manaSpentInterest
+    let mut sp := perm
+    if let some sa := c.spellAbility then
+      sp := sp.merge sa.effect.manaSpentInterest
+      for ac in sa.additionalCosts do
+        sp := sp.merge ac.cost.manaSpentInterest
+    return { permanent := perm, spell := sp, byNonBfZone := byZone }
+
 end Mtg.Engine

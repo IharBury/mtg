@@ -174,6 +174,19 @@ def isBfSacRemoval : CostPick → Bool
   | .custom (.exile _ zones _ _) => zones.zones.contains .battlefield
   | _ => true
 
+/-- Whether `pick` removes chosen cards from a non-battlefield zone (hand or graveyard). -/
+def isNonBfRemoval : CostPick → Bool
+  | .custom (.discard ..) => true
+  | .custom (.exile _ zones _ _) => zones.zones.contains .hand || zones.zones.contains .graveyard
+  | .custom (.putOnLibrary _ zones _ _) => zones.zones.contains .hand || zones.zones.contains .graveyard
+  | .custom (.or choices) => choices.any fun cs =>
+    cs.items.any fun
+      | .discard .. => true
+      | .exile _ zones _ _ => zones.zones.contains .hand || zones.zones.contains .graveyard
+      | .putOnLibrary _ zones _ _ => zones.zones.contains .hand || zones.zones.contains .graveyard
+      | _ => false
+  | _ => false
+
 /-- Whether `pick` sacrifices an Equipment attached to the ability's source. -/
 def isSacrificeEquipmentAttachedToSource : CostPick → Bool
   | .custom (.sacrifice _ (.filter (.all #[.hasSubtype (.literal .equipment), .attachedTo .this]))) => true
@@ -579,6 +592,9 @@ inductive Pending where
   costs (e.g., Ward—Sacrifice three permanents). -/
   | payWard (player : PlayerId) (spellId : ObjectId) (cost : CostSpec)
       (chosen : Array ObjectId := #[])
+  /-- Announce whether to cast the proposed spell using an alternative cost
+  (Morph face-down CR 702.37a or Impending CR 702.176a; CR 601.2b / 118.9a). -/
+  | chooseAlternativeCast (player : PlayerId) (choice : AlternativeCastChoice)
   /-- Announce whether to pay the optional kicker cost (CR 702.33 / 601.2b). -/
   | chooseKicker (player : PlayerId)
   /-- Announce how many times to pay a repeatable optional additional cost
@@ -618,6 +634,7 @@ def Pending.promptPlayer? : Pending → Option PlayerId
   | .chooseLegend q ..
   | .chooseTriggerToStack q
   | .payWard q ..
+  | .chooseAlternativeCast q _
   | .chooseKicker q
   | .chooseRepeatableCost q _
   | .chooseGift q

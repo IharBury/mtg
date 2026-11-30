@@ -147,6 +147,7 @@ roots = [
   "Mtg.Engine.Game.Library",
   "Mtg.Engine.Game.LibrarySearch",
   "Mtg.Engine.Game.ManaAbilities",
+  "Mtg.Engine.Game.ManaSolver",
   "Mtg.Engine.Game.ModeledTriggers",
   "Mtg.Engine.Game.Movement",
   "Mtg.Engine.Game.Mulligans",

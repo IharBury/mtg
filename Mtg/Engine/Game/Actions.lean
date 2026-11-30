@@ -147,6 +147,7 @@ private def applyActionFor (g : Game) (p : PlayerId) : Action → Except String 
       | _ => throw "Not time to choose permanents"
     | .activateManaAbilities _ => g.convoke p ids
     | _ => throw "Not time to choose permanents"
+  | .announceAlternativeCast pay => g.announceAlternativeCast p pay
   | .announceKicker kick =>
     match g.pending with
     | .chooseRepeatableCost _ .multikicker => g.announceRepeatableCost p (if kick then 1 else 0)
@@ -199,6 +200,7 @@ def rawActor (g : Game) : Option PlayerId :=
     | .chooseLegend p ..
     | .chooseTriggerToStack p
     | .payWard p ..
+    | .chooseAlternativeCast p _
     | .chooseKicker p
     | .chooseRepeatableCost p _
     | .chooseGift p

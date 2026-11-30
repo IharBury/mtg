@@ -308,7 +308,7 @@ private def isAcceptDirect (a : Action) : Bool :=
 
 private def isAnnounceKicker (a : Option Action) (want : Bool) : Bool :=
   match a with
-  | some (.announceKicker v) => v == want
+  | some (.announceAlternativeCast v) => v == want
   | _ => false
 
 #guard
@@ -411,7 +411,7 @@ private def isAnnounceKicker (a : Option Action) (want : Bool) : Bool :=
   let agChooseCast2 := Agent.choose gImpHand2 p0
   let gImpProposed2 := mustApply gImpHand2 p0 (.cast impHand2Id)
   let agChooseKicker2 := Agent.choose gImpProposed2 p0
-  let gImpCastPaid := mustApply (mustApply gImpProposed2 p0 (.announceKicker true)) p0 .pay
+  let gImpCastPaid := mustApply (mustApply gImpProposed2 p0 (.announceAlternativeCast true)) p0 .pay
   let gImpEntered := mustApply (mustApply (mustApply gImpCastPaid p0 .pass) p1 .pass) p2 .pass
 
   let gImpHand6 := gImpHand2.addMana p0 .colorless 4

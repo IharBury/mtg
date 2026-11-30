@@ -339,7 +339,7 @@ private def equipDef16 : CardDef := {
   let impBearDef16 : CardDef := { bear with name := "Phase16 Impending Bear", keywords := #[.impending 1 CostSpec.empty] }
   let gPP0 : Game := insertObject gE0 impBearDef16 me (.hand me)
   let impH := (gPP0.player me).hand.back!
-  let gPP1 : Game := mustApply (mustApply gPP0 me (.cast impH)) me (.announceKicker true)
+  let gPP1 : Game := mustApply (mustApply gPP0 me (.cast impH)) me (.announceAlternativeCast true)
   let gPP1Res : Game := gPP1.resolveTop
   let gPP2 : Game := gPP1Res.removeAllCountersFrom
     (gPP1Res.battlefield.filter (·.name == "Phase16 Impending Bear"))[0]!.id
@@ -422,7 +422,7 @@ private def equipDef16 : CardDef := {
   let impDef4 : CardDef := { bear with name := "Phase16 Impending Elemental", keywords := #[.impending 2 CostSpec.empty] }
   let gI0 : Game := insertObject miniAfterDraw impDef4 me (.hand me)
   let impCard := (gI0.player me).hand.back!
-  let gI1 : Game := (mustApply (mustApply gI0 me (.cast impCard)) me (.announceKicker true)).resolveTop
+  let gI1 : Game := (mustApply (mustApply gI0 me (.cast impCard)) me (.announceAlternativeCast true)).resolveTop
   let impPerm := (gI1.battlefield.filter (·.name == "Phase16 Impending Elemental"))[0]!.id
   let gI2 : Game := gI1.beginStep .end
   let impTrigStackId := gI2.stack.back!.objectId

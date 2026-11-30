@@ -608,7 +608,7 @@ step (CR 702.176, ruling 970). -/
   | .ok g0 =>
     let g0 := quiet g0
     let spellId := g0.stack.back!.objectId
-    match g0.applyKickerToProposed true with
+    match g0.applyAlternativeCastToProposed .impending true with
     | .error _ => false
     | .ok g1 =>
       let (g2, permId) := (quiet g1).move spellId .battlefield (some me)

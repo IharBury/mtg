@@ -581,7 +581,7 @@ section Phase48Item2EventAlignment
       (.permission (some p0) (.playFromExile morphSpliceExId { player := p0, anyMana := false, ignoreTiming := true }) .untilEndOfTurn)
       (cause := some testCause))
   let gMorphSpliceProp := mustApply gMorphSplice1 p0 (.cast morphSpliceExId)
-  let gMorphSpliceChosen := mustApply gMorphSpliceProp p0 (.announceKicker true)
+  let gMorphSpliceChosen := mustApply gMorphSpliceProp p0 (.announceAlternativeCast true)
 
   let item2aOk :=
     mustHold "2a_noImplicitHijackColoredTaxAnyManaAndAgent"
@@ -595,8 +595,8 @@ section Phase48Item2EventAlignment
        (gRankOffTurn.playPermissionFor? p0 (gRankOffTurn.object! rankExId)).any (fun pm => pm.ignoreTiming && !pm.withoutManaCost) &&
        nullOffTurnPaidPerm.isNone) &&
     mustHold "2a_cr6011aSingleMorphPermission"
-      (gMorphSpliceProp.pending == .chooseKicker p0 &&
-       gMorphSpliceChosen.proposedSpell.any (fun prop => prop.kicked && prop.cost == ManaCost.ofGeneric 3))
+      (gMorphSpliceProp.pending == .chooseAlternativeCast p0 .morph &&
+       gMorphSpliceChosen.proposedSpell.any (fun prop => prop.chosenAltCast == some .morph && !prop.kicked && prop.cost == ManaCost.ofGeneric 3))
 
   -- 2b(i). `ResolutionChoices` `.castDuringResolution` (graveyard & exiled-else-damage), `defaultChoiceAction`, and `Agent`
   --        with an unrelated unpayable `payLifeEqualManaValue` permission:
@@ -705,9 +705,9 @@ section Phase48Item2EventAlignment
        chandraAgentCasts) &&
     mustHold "2b_freeCopyModalXMorphAndFlashMorph"
       (gFreeCopyCast.stack.size == 1 &&
-       gFreeCopyCast.pending != .chooseKicker p0 &&
-       gModImpAfterMode.pending == .chooseKicker p0 &&
-       gXImpAfterX.pending == .chooseKicker p0 &&
+       gFreeCopyCast.pending != .chooseAlternativeCast p0 .morph &&
+       gModImpAfterMode.pending == .chooseAlternativeCast p0 .impending &&
+       gXImpAfterX.pending == .chooseAlternativeCast p0 .impending &&
        !gFlashMorphOff0.canCastMorphFaceDown p0 (gFlashMorphOff0.object! flashMorphHandId) &&
        gFlashMorphCast.stack.size == 1 &&
        gFlashMorphCast.pending == .none)

@@ -485,7 +485,7 @@ section Phase47Item2EventAlignment
       (.permission (some p0) (.playFromExile impExId { player := p0 }) .untilEndOfTurn)
       (cause := some testCause))
   let gImpProposed := mustApply gImpEx1 p0 (.cast impExId)
-  let gImpChosen := mustApply gImpProposed p0 (.announceKicker true)
+  let gImpChosen := mustApply gImpProposed p0 (.announceAlternativeCast true)
   let gImpPaid := mustApply gImpChosen p0 .pay
 
   -- `adventureExileForbidsRecast` with `mayCastExiledBySource` & `Agent` `!·.fromAdventure`:
@@ -521,7 +521,7 @@ section Phase47Item2EventAlignment
        (gMayCastCardsPaid.player p0).life == 2 &&
        (gPaidResHealthy.paidResolutionOrigPerm? p0 (gPaidResHealthy.object! paidResHealthyId)).any (·.payLifeEqualManaValue)) &&
     mustHold "2b_impendingCleanExileGrant"
-      (gImpProposed.pending == .chooseKicker p0 &&
+      (gImpProposed.pending == .chooseAlternativeCast p0 .impending &&
        gImpChosen.proposedSpell.any (fun prop => prop.payLife == 0 && prop.cost == ManaCost.ofGeneric 1) &&
        gImpPaid.stack.size == 1 &&
        (gImpPaid.player p0).life == 20) &&

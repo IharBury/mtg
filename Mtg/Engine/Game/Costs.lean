@@ -1,4 +1,5 @@
 import Mtg.Engine.Game.Movement
+import Mtg.Engine.Game.Timing
 
 /-!
 # Total costs (CR 601.2f–h)
@@ -26,6 +27,19 @@ def returnToHand (g : Game) (id : ObjectId) (to : PlayerId)
       g.logMsg s!"{name} is returned to {(g.player to).name}'s hand"
     else g
 
+/-- Shared bounce-cost payment helper for Sneak and Beam Me Up (CR 702.196a / MSH sneak),
+deferring the announcement and payment log across `Pending.chooseReplacement`. -/
+private def payReturnToHandCost (g : Game) (p : PlayerId) (spellId returnedId : ObjectId)
+    (owner : PlayerId) (choice : AdditionalCostChoice) (label : String) :
+    Except String Game := do
+  let some _spell := g.findObject? spellId | throw "The spell left the stack"
+  let cause := some (EventCause.costPayment .returnToHand p (some spellId))
+  let g := g.returnToHand returnedId owner (cause := cause)
+  if g.sbaPaused then
+    return g.chainWork (.finishPostStep (.finishBounceCost p spellId choice label cause))
+  let g := g.record (GameEvent.announced g.turnNumber spellId (costs := #[choice]) (cause := cause))
+  return g.logMsg s!"{(g.player p).name} pays a {label} cost"
+
 /-- Pay sneak: return an unblocked attacker you control to hand and mark
 the spell. The creature enters tapped and attacking the same player. -/
 def paySneak (g : Game) (p : PlayerId) (spellId : ObjectId) (attackerId : ObjectId) :
@@ -41,15 +55,7 @@ def paySneak (g : Game) (p : PlayerId) (spellId : ObjectId) (attackerId : Object
     throw s!"{g.name attacker} is blocked"
   let defPlayer := g.defendingPlayerOf attacker
   let atkTarget := attacker.status.attackingTarget.getD (.player defPlayer)
-  let some _spell := g.findObject? spellId | throw "The spell left the stack"
-  let cause := some (EventCause.costPayment .returnToHand p (some spellId))
-  let g := g.returnToHand attackerId attacker.owner (cause := cause)
-  if g.sbaPaused then
-    return g.chainWork
-      (.finishPostStep (.finishPaySneak p spellId attackerId atkTarget cause))
-  let g := g.record (GameEvent.announced g.turnNumber spellId
-    (costs := #[.sneak attackerId atkTarget]) (cause := cause))
-  return g.logMsg s!"{(g.player p).name} pays a sneak cost"
+  g.payReturnToHandCost p spellId attackerId attacker.owner (.sneak attackerId atkTarget) "sneak"
 
 /-- Pay beam me up: return a creature you control that can be beamed up to its
 owner's hand as part of casting an instant or sorcery from your graveyard
@@ -61,15 +67,7 @@ def payBeamMeUp (g : Game) (p : PlayerId) (spellId : ObjectId) (creatureId : Obj
     throw s!"{g.name creature} is not a creature you control"
   if g.cantBeBeamedUp creature then
     throw s!"{g.name creature} can't be beamed up (CR 702.196b)"
-  let some _spell := g.findObject? spellId | throw "The spell left the stack"
-  let cause := some (EventCause.costPayment .returnToHand p (some spellId))
-  let g := g.returnToHand creatureId creature.owner (cause := cause)
-  if g.sbaPaused then
-    return g.chainWork
-      (.finishPostStep (.finishPayBeamMeUp p spellId creatureId cause))
-  let g := g.record (GameEvent.announced g.turnNumber spellId
-    (costs := #[.beamMeUp creatureId]) (cause := cause))
-  return g.logMsg s!"{(g.player p).name} pays a beam me up cost"
+  g.payReturnToHandCost p spellId creatureId creature.owner (.beamMeUp creatureId) "beam me up"
 
 /-- Starting mana cost of `face` before increases and reductions (CR 118.7).
 The flashback cost replaces the mana cost only for a cast actually made via Flashback
@@ -87,30 +85,19 @@ def playCostStart (g : Game) (card : GameObject) (face : CardDef)
     kwFace.flashback.getD face.manaCost
   else face.manaCost
 
-/-- Actual spell mana value of `card` cast as `face` (CR 118.9c / 202.3e / 702.37c). -/
-def actualCastManaValue (g : Game) (card : GameObject) (face : CardDef) : Nat :=
-  match g.actualPrintedManaCost? card face with
-  | none => 0
-  | some mc => (mc.substituteX (card.chosenX.getD 0)).manaValue
+/-- Result of a single-pass evaluation of spell cost modifiers and free-cast rules
+across the spell itself, the battlefield, and the command zone (CR 601.2f / 118.7 / 118.9a). -/
+private structure SpellCostMods where
+  increase : Nat := 0
+  reduction : Nat := 0
+  freeSelf : Bool := false
+  omnipresent : Bool := false
 
-/-- Count spells matching `spellPred` already cast by `caster` this turn (CR 601.2i). -/
-def countMatchingSpellsCastThisTurn (g : Game) (caster : PlayerId) (env : EvalEnv)
-    (spellPred : ObjectPred) : Nat :=
-  if spellPred == .hasType .creature then g.loggedCreatureSpells caster
-  else
-    g.events.foldl (fun acc e =>
-      if e.turn != g.turnNumber then acc
-      else
-        match e.change with
-        | .rules (.cast (.spellCast snap p _)) =>
-          if p == caster && EvalExpr.evalObjectPred g env (.lki snap) spellPred then acc + 1
-          else acc
-        | _ => acc) 0
-
-/-- Evaluate a `StaticAbility.costModifier`'s generic reduction or increase for `(card, face)`
-(CR 601.2f / 118.7). -/
+/-- Evaluate pre-target generic cost increases, reductions, self-free alternative cost,
+and hand Omnipresence in a single pass over the spell, `g.battlefield`, and
+`g.zoneObjects .command` (CR 601.2f / 118.7 / 118.9a). -/
 private def evalSpellCostMods (g : Game) (card : GameObject) (face : CardDef) (caster : PlayerId)
-    (wantIncrease : Bool) : Nat :=
+    (checkFreeAlt : Bool := false) (checkOmnipresent : Bool := false) : SpellCostMods :=
   let mv := g.actualCastManaValue card face
   let spellView := EvalExpr.spellFaceView g card face caster mv
   let selfEnv : EvalEnv :=
@@ -124,40 +111,76 @@ private def evalSpellCostMods (g : Game) (card : GameObject) (face : CardDef) (c
       status := { card.status with faceDown := isFaceDown } }
   let grantedKws := g.staticSpellKeywordGrants caster spellObj ++ g.matchingNextSpellKeywords caster spellObj
   let faceKws := KeywordAbility.merge (g.currentKeywords spellObj) grantedKws
-  let faceStatics := g.staticAbilities spellObj ++ (KeywordAbility.expandAll faceKws).staticAbilities
-  let extractAmt (env : EvalEnv) : CostModification → Option Nat
-    | .reduceGeneric amt => if !wantIncrease && !amt.mentionsTarget then some (EvalExpr.evalValue g env amt).toNat else none
-    | .increaseGeneric amt => if wantIncrease && !amt.mentionsTarget then some (EvalExpr.evalValue g env amt).toNat else none
-    | .alternativeFree => none
-  let selfTotal :=
-    faceStatics.foldl (fun acc ab =>
+  let baseFaceStatics := g.staticAbilities spellObj
+  let freeSelf :=
+    checkFreeAlt &&
+      baseFaceStatics.any fun ab =>
+        match ab with
+        | .costModifier cond? .thisSpell .alternativeFree =>
+          !cond?.any Condition.mentionsTarget && cond?.all (EvalExpr.evalCondition g selfEnv)
+        | _ => false
+  let faceStatics := baseFaceStatics ++ (KeywordAbility.expandAll faceKws).staticAbilities
+  let (selfInc, selfRed) :=
+    faceStatics.foldl (fun (inc, red) ab =>
       match ab with
       | .costModifier cond? .thisSpell mod =>
         if !cond?.any Condition.mentionsTarget && cond?.all (EvalExpr.evalCondition g selfEnv) then
-          acc + (extractAmt selfEnv mod).getD 0
-        else acc
-      | _ => acc) 0
-  let peerTotal :=
-    g.objects.foldl (fun acc o =>
-      if !o.isOnBattlefield && o.zone != .command then acc
-      else
-        let srcCtrl := (g.controllerOf o).getD o.owner
-        if !g.stillInGame srcCtrl then acc
-        else
-          let env : EvalEnv := { controller := srcCtrl, sourceId := some o.id }
-          (g.staticAbilities o).foldl (fun acc ab =>
-            match ab with
-            | .costModifier cond? (.spells casterFilter spellPred nth? notFrom? activeZones) mod =>
-              if activeZones.contains o.zone.kind &&
-                  EvalExpr.matchesPlayerFilter g env casterFilter caster &&
-                  notFrom?.all (fun zk => card.zone.kind != zk) &&
-                  nth?.all (fun n => g.countMatchingSpellsCastThisTurn caster env spellPred + 1 == n) &&
+          match mod with
+          | .increaseGeneric amt =>
+            if !amt.mentionsTarget then (inc + (EvalExpr.evalValue g selfEnv amt).toNat, red) else (inc, red)
+          | .reduceGeneric amt =>
+            if !amt.mentionsTarget then (inc, red + (EvalExpr.evalValue g selfEnv amt).toNat) else (inc, red)
+          | .alternativeFree => (inc, red)
+        else (inc, red)
+      | _ => (inc, red)) (0, 0)
+  let peerObjs := g.battlefield ++ g.zoneObjects .command
+  let (peerInc, peerRed, omnipresent) :=
+    peerObjs.foldl (fun (inc, red, omni) o =>
+      let srcCtrl := (g.controllerOf o).getD o.owner
+      let inGame := g.stillInGame srcCtrl
+      let isBfOrEmblem := o.isOnBattlefield || (g.baseCard o).types.isEmpty
+      let env : EvalEnv := { controller := srcCtrl, sourceId := some o.id }
+      (g.staticAbilities o).foldl (fun (inc, red, omni) ab =>
+        match ab with
+        | .costModifier cond? (.spells casterFilter spellPred nth? notFrom? activeZones) mod =>
+          if inGame && activeZones.contains o.zone.kind &&
+              EvalExpr.matchesPlayerFilter g env casterFilter caster &&
+              notFrom?.all (fun zk => card.zone.kind != zk) &&
+              nth?.all (fun n => g.countMatchingSpellsCastThisTurn caster env spellPred + 1 == n) &&
+              cond?.all (EvalExpr.evalCondition g env) &&
+              EvalExpr.evalObjectPred g env spellView spellPred then
+            match mod with
+            | .increaseGeneric amt =>
+              if !amt.mentionsTarget then (inc + (EvalExpr.evalValue g env amt).toNat, red, omni)
+              else (inc, red, omni)
+            | .reduceGeneric amt =>
+              if !amt.mentionsTarget then (inc, red + (EvalExpr.evalValue g env amt).toNat, omni)
+              else (inc, red, omni)
+            | .alternativeFree => (inc, red, omni)
+          else (inc, red, omni)
+        | _ =>
+          if checkOmnipresent && !omni && isBfOrEmblem then
+            let matched := ab.anyRule fun cond? r =>
+              match r with
+              | .play (.mayPlayFrom who .hand pred _ _ _ true _ _ _ _ _) =>
+                EvalExpr.matchesPlayerFilter g env who caster &&
                   cond?.all (EvalExpr.evalCondition g env) &&
-                  EvalExpr.evalObjectPred g env spellView spellPred then
-                acc + (extractAmt env mod).getD 0
-              else acc
-            | _ => acc) acc) 0
-  selfTotal + peerTotal
+                  EvalExpr.evalObjectPred g env spellView pred
+              | _ => false
+            (inc, red, matched)
+          else (inc, red, omni)) (inc, red, omni)) (0, 0, false)
+  { increase := selfInc + peerInc
+    reduction := selfRed + peerRed
+    freeSelf
+    omnipresent }
+
+/-- Generic cost reduction from temporary this-turn type/supertype spell discounts. -/
+private def thisTurnSpellCostReduction (g : Game) (caster : PlayerId)
+    (faceTypes : Array CardType) (faceSups : Array Supertype) : Nat :=
+  ((g.typeSpellCostLessThisTurn caster).foldl (fun acc (ty, n) =>
+    if faceTypes.contains ty then acc + n else acc) 0) +
+  ((g.supertypeSpellCostLessThisTurn caster).foldl (fun acc (s, n) =>
+    if faceSups.contains s then acc + n else acc) 0)
 
 /-- Apply cost reductions to `start` (CR 118.7 / 601.2f). Increases such as
 kicker must already be included in `start`. -/
@@ -170,14 +193,9 @@ def applyCastCostReductions (g : Game) (card : GameObject) (face : CardDef)
     match card.chosenX with
     | none => start
     | some x => start.substituteX x
-  let statRed := evalSpellCostMods g cardForCaster face caster false
+  let mods := evalSpellCostMods g cardForCaster face caster
   let (faceTypes, faceSups, _) := g.faceCdaCharacteristics cardForCaster face
-  let thisTurnLess :=
-    ((g.typeSpellCostLessThisTurn caster).foldl (fun acc (ty, n) =>
-      if faceTypes.contains ty then acc + n else acc) 0) +
-    ((g.supertypeSpellCostLessThisTurn caster).foldl (fun acc (s, n) =>
-      if faceSups.contains s then acc + n else acc) 0)
-  start.reduceGeneric (statRed + thisTurnLess)
+  start.reduceGeneric (mods.reduction + thisTurnSpellCostReduction g caster faceTypes faceSups)
 
 /-- Mana to pay for `face` after alternative costs and pre-target reductions
 (CR 118.7 / 118.9a,c / 601.2f). `withoutManaCost` and a reduction that removes
@@ -204,10 +222,6 @@ def playManaCost (g : Game) (card : GameObject) (face : CardDef)
     match effPerm with
     | some perm => perm.anyMana
     | none => useImplicitPermissions && card.zone == .exile && g.mayCastExiledBySource caster card
-  -- Cost-increasing static abilities (Thalia, Zero, Incorporeal Sensate, etc., CR 601.2f).
-  let permExtra := (effPerm.map (·.extraGenericCost)).getD 0
-  let tax := evalSpellCostMods g cardForCaster face caster true + permExtra
-  let increase := if tax == 0 then increase else increase.addCost (ManaCost.ofGeneric tax)
   let inGy := match card.zone with | .graveyard _ => true | _ => false
   let kwFlashback? := ({ face with keywords := g.currentKeywords card }).flashback
   let attemptingFlashback :=
@@ -227,10 +241,7 @@ def playManaCost (g : Game) (card : GameObject) (face : CardDef)
   -- CR 118.9a: only one alternative cost can be applied to any one spell.
   let usedAltCost :=
     explicitAltCost || usedFlashback || usedPermAlt || usedMorph || usedSubstitutedAlt
-  let start := g.playCostStart card face flashback
-  let afterIncrease := start.addCost increase
-  let afterEquip := g.applyCastCostReductions card face afterIncrease (caster? := some caster)
-  let (faceTypes, _, faceCols) := g.faceCdaCharacteristics cardForCaster face
+  let (faceTypes, faceSups, faceCols) := g.faceCdaCharacteristics cardForCaster face
   let freeRG :=
     !usedAltCost &&
       match g.pendingFreeRGCreature with
@@ -238,73 +249,29 @@ def playManaCost (g : Game) (card : GameObject) (face : CardDef)
         caster == p && faceTypes.contains .creature &&
           (faceCols.contains .red || faceCols.contains .green)
       | none => false
-  let cost :=
-    if freeRG then
-      let c := g.applyCastCostReductions card face (ManaCost.empty.addCost increase)
-        (caster? := some caster)
-      if hasAnyMana then c.asAnyMana else c
-    else
-      match effPerm with
-      | some perm =>
-        if (perm.withoutManaCost || perm.payLifeEqualManaValue) &&
-            !(explicitAltCost || usedFlashback || usedMorph || usedSubstitutedAlt) then
-          let c := g.applyCastCostReductions card face (ManaCost.empty.addCost increase)
-            (caster? := some caster)
-          if perm.anyMana then c.asAnyMana else c
-        else if perm.anyMana then afterEquip.asAnyMana
-        else afterEquip
-      | none =>
-        -- Null Summoner: mana of any type can be spent when implicit exile permissions apply.
-        if hasAnyMana then
-          afterEquip.asAnyMana
-        else afterEquip
-  let mv := g.actualCastManaValue card face
-  let spellView := EvalExpr.spellFaceView g cardForCaster face caster mv
-  -- Omnipresence / free-cast-from-hand rule-modifying static abilities (CR 118.9a,c).
-  let omnipresent :=
-    !usedAltCost && !freeRG &&
-      card.zone == .hand caster &&
-      printedMc?.any (fun mc => !mc.containsX) &&
-      g.battlefieldAndEmblems.any (fun o =>
-        let env : EvalEnv := { controller := (g.controllerOf o).getD o.owner, sourceId := some o.id }
-        (g.staticAbilities o).any fun ab =>
-          ab.anyRule fun cond? r =>
-            match r with
-            | .play (.mayPlayFrom who .hand pred _ _ _ true _ _ _ _ _) =>
-              EvalExpr.matchesPlayerFilter g env who caster &&
-                cond?.all (EvalExpr.evalCondition g env) &&
-                EvalExpr.evalObjectPred g env spellView pred
-            | _ => false)
-  let cost :=
-    if omnipresent then
-      let c := g.applyCastCostReductions card face (ManaCost.empty.addCost increase)
-        (caster? := some caster)
-      if hasAnyMana then c.asAnyMana else c
-    else cost
-  -- Self free alternative cost (e.g. Flawless Maneuver: if you control a commander, CR 118.9a).
-  let selfEnv : EvalEnv :=
-    { controller := caster, sourceId := some card.id, chosenX := card.chosenX.getD 0 }
-  let isFaceDown := face.name == "" || (card.zone != .exile && card.status.faceDown)
-  let spellObj : GameObject :=
-    { card with
-      printed := face
-      zone := .stack
-      controller := some caster
-      status := { card.status with faceDown := isFaceDown } }
-  let faceStatics := g.staticAbilities spellObj
-  let freeSelf :=
-    !usedAltCost && !freeRG && !omnipresent &&
-      faceStatics.any fun ab =>
-        match ab with
-        | .costModifier cond? .thisSpell .alternativeFree =>
-          !cond?.any Condition.mentionsTarget && cond?.all (EvalExpr.evalCondition g selfEnv)
-        | _ => false
-  let cost :=
-    if freeSelf then
-      let c := g.applyCastCostReductions card face (ManaCost.empty.addCost increase)
-        (caster? := some caster)
-      if hasAnyMana then c.asAnyMana else c
-    else cost
+  let checkFreeAlt := !usedAltCost && !freeRG
+  let checkOmni :=
+    checkFreeAlt && card.zone == .hand caster && printedMc?.any (fun mc => !mc.containsX)
+  let mods := evalSpellCostMods g cardForCaster face caster checkFreeAlt checkOmni
+  -- Cost-increasing static abilities (Thalia, Zero, Incorporeal Sensate, etc., CR 601.2f).
+  let permExtra := (effPerm.map (·.extraGenericCost)).getD 0
+  let tax := mods.increase + permExtra
+  let increase := if tax == 0 then increase else increase.addCost (ManaCost.ofGeneric tax)
+  let totalRed := mods.reduction + thisTurnSpellCostReduction g caster faceTypes faceSups
+  let usePermFree :=
+    usedPermAlt && !(explicitAltCost || usedFlashback || usedMorph || usedSubstitutedAlt)
+  let omnipresent := checkOmni && mods.omnipresent
+  let freeSelf := checkFreeAlt && !omnipresent && mods.freeSelf
+  let useFreeAlt := freeRG || usePermFree || omnipresent || freeSelf
+  let baseStart :=
+    if useFreeAlt then ManaCost.empty else g.playCostStart card face flashback
+  let withIncrease := baseStart.addCost increase
+  let withX :=
+    match card.chosenX with
+    | none => withIncrease
+    | some x => withIncrease.substituteX x
+  let reduced := withX.reduceGeneric totalRed
+  let cost := if hasAnyMana then reduced.asAnyMana else reduced
   let hasPlayableAlt := usedAltCost || freeRG || omnipresent || freeSelf
   if face.manaCost.symbols.isEmpty && !hasPlayableAlt then
     ManaCost.empty

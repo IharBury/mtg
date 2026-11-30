@@ -378,7 +378,6 @@ private def executeResolutionCast (gPre g : Game) (p : PlayerId)
   let card ← validateResolutionCast g p spec id
   match spec.cleanup with
   | .multiFreeCopies budget castsLeft =>
-    let origSnap := g.snapshot card
     let face := g.baseCard card
     let mv := g.objectManaValue card
     let perms := g.playPermissionsFor p card
@@ -395,41 +394,36 @@ private def executeResolutionCast (gPre g : Game) (p : PlayerId)
         some (rawPerm.getD { player := p, ignoreTiming := true })
     let lifeInstead := !isFree && origPerm.any (·.payLifeEqualManaValue)
     let rest := spec.eligible.filter (· != id)
-    let g := gPre.pushProposalScope p (.spell false)
-    withFreshTaskScopeM g fun g => do
-      let (g, newId) := g.move id .stack (some p) (verb := some .cast) (actor := some p)
-        (isCopy := some true) (cause := some (.gameRule .spellCast))
-      if !(g.findObject? newId).any (·.zone == .stack) then
-        throw s!"{face.name} cannot be moved to the stack"
-      let g := g.putStackEntry p newId
-      let way : CastWay :=
-        if isFree then .alternative "free copy"
-        else if lifeInstead then .alternative "pay life"
-        else .normal
-      let g := g.record (GameEvent.proposed g.turnNumber newId p card.zone way)
-      let g := g.changes #[.pending .none, .pendingFreeCopies (some (p, rest, budget - mv, castsLeft - 1))]
-      let g := g.logMsg
-        (if isFree then
-          s!"{(g.player p).name} casts a copy of {face.name} without paying its mana cost"
-         else
-          s!"{(g.player p).name} casts a copy of {face.name}")
-      let cost := g.playManaCost { card with controller := some p } face
-        (origPerm := origPerm) (flashback := some false)
-        (explicitAltCost := false) (useImplicitPermissions := false)
-      let needsSacrifice := (g.mandatorySacrificeFilterFor? card face).isSome
-      let altCostUsed :=
-        isFree || origPerm.any (fun pm => pm.withoutManaCost || pm.payLifeEqualManaValue)
-      let payLife := if lifeInstead then mv else 0
-      let prop : ProposedSpell := {
-        caster := p, cost, payLife, spellId := newId, original := card
-        originalSnapshot := origSnap, origPerm
-        needsSacrificeOther := needsSacrifice
-        alternativeCost := altCostUsed, resolutionCast := true
-        maxCastManaValue? := some budget }
-      let g' := g.beginResolutionCastTargets p prop
-      return if g'.pending == .none && (g'.findObject? newId).any (·.zone == .stack) then
-        g'.finishResolutionChoice
-      else g'
+    let way : CastWay :=
+      if isFree then .alternative "free copy"
+      else if lifeInstead then .alternative "pay life"
+      else .normal
+    let altCostUsed :=
+      isFree || origPerm.any (fun pm => pm.withoutManaCost || pm.payLifeEqualManaValue)
+    let (g', newId) ← gPre.beginSpellProposal {
+      caster := p
+      card
+      origPerm
+      way
+      isCopy := some true
+      moveCause := some (.gameRule .spellCast)
+      grantPriorityOnComplete := false
+      resolutionCast := true
+      resolutionIgnoreTiming := true
+      maxCastManaValue? := some budget
+      isFlashbackCast := false
+      alternativeCost := altCostUsed
+      payLifeWhenPerm := !isFree
+      extraChanges := #[.pending .none, .pendingFreeCopies (some (p, rest, budget - mv, castsLeft - 1))]
+      castLog? := some (if isFree then
+        s!"{(g.player p).name} casts a copy of {face.name} without paying its mana cost"
+       else
+        s!"{(g.player p).name} casts a copy of {face.name}")
+      drainResCast := false
+    }
+    return if g'.pending == .none && (g'.findObject? newId).any (·.zone == .stack) then
+      g'.finishResolutionChoice
+    else g'
   | .bottomExiledRandom owner others =>
     let g := gPre.pushProposalScope p (.spell false)
     let g := if g.continuations.isEmpty then g.change (.pushContinuationFrame {}) else g
@@ -583,7 +577,7 @@ private def canDefaultCastCard (g : Game) (p : PlayerId) (spec : ResolutionCastS
             g.canPayAnnouncedAdditionalFromSources p o (origPerm := origPerm)
               (flashback := some false) (useImplicitPermissions := false) (fromHand := fromHand)
         let morphOk :=
-          !forcedPerm && kwFace.morph.isSome && kwFace.kicker.isNone &&
+          !forcedPerm && kwFace.morph.isSome &&
             o.zone != .graveyard o.owner && !g.spellNameForbidden "" &&
             (let morphObj :=
                { o with
@@ -594,8 +588,7 @@ private def canDefaultCastCard (g : Game) (p : PlayerId) (spec : ResolutionCastS
                  status := { o.status with faceDown := true } }
              let morphPerm : Option PlayPermission :=
                some ((g.paidResolutionOrigPerm? p o (face? := some morphSpellFace))
-                 |>.filter (fun pm =>
-                   !pm.withoutManaCost && !pm.payLifeEqualManaValue && pm.prepareSource.isNone)
+                 |>.filter PlayPermission.isCleanAlt
                  |>.getD { player := p, ignoreTiming := true })
              let morphCost :=
                g.playManaCost morphObj morphSpellFace
@@ -604,14 +597,13 @@ private def canDefaultCastCard (g : Game) (p : PlayerId) (spec : ResolutionCastS
              g.canPaySpellCostFromSources p morphObj morphCost (fromHand := fromHand))
         let impendingOk :=
           !forcedPerm &&
-            match kwFace.morph, kwFace.impending, kwFace.kicker with
-            | none, some (_, alt), none =>
+            match kwFace.impending with
+            | some (_, alt) =>
               mvOk && hasTargets rawFace &&
                 (let impFace := { rawFace with manaCost := alt }
                  let impPerm : Option PlayPermission :=
                    some ((g.paidResolutionOrigPerm? p o (face? := some impFace))
-                     |>.filter (fun pm =>
-                       !pm.withoutManaCost && !pm.payLifeEqualManaValue && pm.prepareSource.isNone)
+                     |>.filter PlayPermission.isCleanAlt
                      |>.getD { player := p, ignoreTiming := true })
                  let impCost :=
                    g.playManaCost { o with controller := some p } impFace
@@ -622,7 +614,7 @@ private def canDefaultCastCard (g : Game) (p : PlayerId) (spec : ResolutionCastS
                      (explicitAltCost := true) (flashback := some false)
                      (useImplicitPermissions := false) (fromHand := fromHand)
                      (faceOverride? := some impFace))
-            | _, _, _ => false
+            | none => false
         frontOk || morphOk || impendingOk
 
 /-- Handle `ResolutionChoice.payProposalCost` for all seven `ProposalCostKind` forms

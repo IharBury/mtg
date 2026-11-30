@@ -424,8 +424,8 @@ def isProposalAbortedByLeave (g : Game) (p : PlayerId) : Bool :=
 
 def isProposalPromptFor (caster : PlayerId) : Pending → Bool
   | .chooseMode q | .chooseTargets q | .activateManaAbilities q | .chooseX q
-  | .chooseAdditionalCost q | .chooseKicker q | .chooseRepeatableCost q _ | .chooseGift q
-  | .chooseTeamwork q
+  | .chooseAdditionalCost q | .chooseAlternativeCast q _ | .chooseKicker q
+  | .chooseRepeatableCost q _ | .chooseGift q | .chooseTeamwork q
   | .resolutionChoice q (.payProposalCost ..) => q == caster
   | _ => false
 
@@ -856,7 +856,8 @@ private def classifyPendingLeave : Pending → PendingLeavePolicy
   | .chooseMode q => .proposalStage q (some (.resumeChooseModeAfterLeave q))
   | .chooseTargets q => .proposalStage q (some (.resumeChooseTargetsAfterLeave q))
   | .activateManaAbilities q | .chooseX q | .chooseAdditionalCost q
-  | .chooseKicker q | .chooseRepeatableCost q _ | .chooseGift q | .chooseTeamwork q =>
+  | .chooseAlternativeCast q _ | .chooseKicker q | .chooseRepeatableCost q _
+  | .chooseGift q | .chooseTeamwork q =>
     .proposalStage q none
   | .chooseTriggerToStack q | .declareMulligan q | .putOnBottom q _ | .chooseProliferate q _ =>
     .simpleOwner q none

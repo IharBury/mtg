@@ -119,6 +119,299 @@ def landPlaysAllowed (g : Game) (p : PlayerId) : Nat :=
 def canPlayLand (g : Game) (p : PlayerId) : Bool :=
   g.asSorcery? p && g.loggedLandsPlayed p < g.landPlaysAllowed p
 
+/-- Actual spell mana value of `card` cast as `face` (CR 118.9c / 202.3e / 702.37c). -/
+def actualCastManaValue (g : Game) (card : GameObject) (face : CardDef) : Nat :=
+  match g.actualPrintedManaCost? card face with
+  | none => 0
+  | some mc => (mc.substituteX (card.chosenX.getD 0)).manaValue
+
+/-- Count spells matching `spellPred` already cast by `caster` this turn (CR 601.2i). -/
+def countMatchingSpellsCastThisTurn (g : Game) (caster : PlayerId) (env : EvalEnv)
+    (spellPred : ObjectPred) : Nat :=
+  match spellPred with
+  | .anyObject => g.loggedSpellsCast caster
+  | .hasType .creature => g.loggedCreatureSpells caster
+  | _ =>
+    let (lo, hi) := g.turnEventRange g.turnNumber
+    GameEvent.foldTurnRange g.events g.turnNumber 0 (fun acc e =>
+      match e.change with
+      | .rules (.cast (.spellCast snap p _)) =>
+        if p == caster && EvalExpr.evalObjectPred g env (.lki snap) spellPred then acc + 1
+        else acc
+      | _ => acc) lo hi
+
+/-- Timing check shared by beginning to cast a spell or an Adventure (CR 601.3),
+play-permission ranking (`requirePriority := false`), and CR 601.2b Morph/Impending
+vs. printed-face selection (`excludeStackId := some prop.spellId`). -/
+def timingAllowsCast (g : Game) (p : PlayerId) (face : CardDef)
+    (excludeStackId : Option ObjectId := none)
+    (ignorePending : Bool := false)
+    (card? : Option GameObject := none)
+    (requirePriority : Bool := true) : Bool :=
+  let dummy : GameObject :=
+    card?.getD
+      { id := noSourceSentinelId, owner := p, controller := some p, zone := .hand p,
+        printed := face, status := if face.name == "" then { faceDown := true } else {} }
+  let actualFace : CardDef :=
+    match card?.bind (fun o => g.actualPrintedManaCost? o face) with
+    | some mc => if mc == face.manaCost then face else { face with manaCost := mc }
+    | none =>
+      if face.name == "" then { face with manaCost := { symbols := #[] } }
+      else face
+  let spellObj : GameObject :=
+    { dummy with
+      zone := .stack
+      controller := some p
+      printed := actualFace
+      status := { dummy.status with faceDown := (face.name == "") } }
+  let faceStatics := g.staticAbilities spellObj
+  let selfEnv : EvalEnv := { controller := p, sourceId := card?.map (·.id) }
+  let hasSelfFlash :=
+    faceStatics.any fun ab =>
+      ab.anyRule fun cond? r =>
+        match r with
+        | .play (.castAsThoughFlash who spellPred true nth?) =>
+          EvalExpr.matchesPlayerFilter g selfEnv who p &&
+            cond?.all (EvalExpr.evalCondition g selfEnv) &&
+            nth?.all (fun n => g.countMatchingSpellsCastThisTurn p selfEnv spellPred + 1 == n)
+        | _ => false
+  let spellView := EvalExpr.spellFaceView g dummy actualFace p (g.actualCastManaValue dummy face)
+  let hasPeerFlash :=
+    g.battlefieldAndEmblems.any fun o =>
+      let env : EvalEnv := { controller := (g.controllerOf o).getD o.owner, sourceId := some o.id }
+      (g.staticAbilities o).any fun ab =>
+        ab.anyRule fun cond? r =>
+          match r with
+          | .play (.castAsThoughFlash who spellPred false nth?) =>
+            EvalExpr.matchesPlayerFilter g env who p &&
+              cond?.all (EvalExpr.evalCondition g env) &&
+              (match spellPred with
+               | .anyObject => true
+               | _ => EvalExpr.evalObjectPred g env spellView spellPred) &&
+              nth?.all (fun n => g.countMatchingSpellsCastThisTurn p env spellPred + 1 == n)
+          | _ => false
+  let prioOk :=
+    if !requirePriority then true
+    else if excludeStackId.isSome || ignorePending then
+      !g.over && g.priority == p && g.playersReceivePriority
+    else g.hasPriority p
+  let sorceryOk :=
+    match excludeStackId with
+    | some sid =>
+      !g.over && !(g.stack.any (·.objectId != sid)) &&
+        g.step.isMainPhase && g.activePlayer == p && g.priority == p
+    | none =>
+      if !requirePriority then
+        !g.over && !(g.stack.any (fun e => card?.all (fun o => e.objectId != o.id))) &&
+          g.step.isMainPhase && g.activePlayer == p && g.priority == p
+      else if ignorePending then
+        !g.over && g.stack.isEmpty &&
+          g.step.isMainPhase && g.activePlayer == p && g.priority == p
+      else g.asSorcery? p
+  let (faceTypes, _, _) := g.faceCdaCharacteristics spellObj actualFace
+  let originHasFlash :=
+    match card? with
+    | some card =>
+      let originFaceObj :=
+        { card with printed := actualFace, status := { card.status with faceDown := (face.name == "") } }
+      KeywordAbility.hasFlash (g.currentKeywords originFaceObj)
+    | none => false
+  let faceHasSorcerySpeed :=
+    !faceTypes.contains .instant && !faceTypes.contains .land &&
+      !KeywordAbility.hasFlash (g.currentKeywords spellObj) && !originHasFlash
+  prioOk &&
+  (if faceHasSorcerySpeed && !hasSelfFlash && !hasPeerFlash then
+    sorceryOk else true)
+
+/-- True when `perm` is a clean (non-alternative, non-prepare) play permission
+usable alongside Morph, Impending, Sneak, or Beam Me Up (CR 118.9a / 601.1a). -/
+def _root_.Mtg.Engine.PlayPermission.isCleanAlt (pm : PlayPermission) : Bool :=
+  !pm.withoutManaCost && !pm.payLifeEqualManaValue && pm.prepareSource.isNone
+
+/-- Whether `o` with optional `face?` is being evaluated as an Adventure face (CR 716.3). -/
+def isAdventureFace (g : Game) (o : GameObject) (face? : Option CardDef) : Bool :=
+  let bc :=
+    if o.zone == .exile && o.status.faceDown then g.unmaskedCopiableValues o
+    else g.baseCard o
+  o.isAdventureSpell ||
+    face?.any (fun fc =>
+      bc.adventure.any (fun adv =>
+        adv.toCardDef == fc || (adv.name == fc.name && fc.name != bc.name)))
+
+/-- Mana value of `o` when evaluated as `face?` (CR 118.9c / 202.3 / 702.37c). -/
+def faceManaValue (g : Game) (o : GameObject) (face? : Option CardDef) : Nat :=
+  let isExiledFaceDown := o.zone == .exile && o.status.faceDown
+  let bc := if isExiledFaceDown then g.unmaskedCopiableValues o else g.baseCard o
+  match face? with
+  | some fc =>
+    if !isExiledFaceDown && !g.isAdventureFace o face? && fc == bc then
+      g.objectManaValue o
+    else
+      match g.actualPrintedManaCost? o fc with
+      | none => 0
+      | some mc =>
+        if o.zone != .stack then mc.manaValue
+        else if o.isLkiSnapshot then
+          match o.chosenX with
+          | some x => (mc.substituteX x).manaValue
+          | none => mc.manaValue
+        else
+          let x := (o.chosenX.orElse (fun _ => g.chosenXOf? o.id)).getD 0
+          (mc.substituteX x).manaValue
+  | none =>
+    if isExiledFaceDown then bc.manaCost.manaValue
+    else g.objectManaValue o
+
+/-- All `.playFromExile` permissions granting `p` permission to play `o`, optionally
+including a synthetic `anyMana` permission for `mayCastExiledBySource` (Null Summoner). -/
+def allPlayPermissionsFor (g : Game) (p : PlayerId) (o : GameObject)
+    (includeNullSummoner : Bool := true) : Array PlayPermission :=
+  let base := g.playPermissionsFor p o
+  if includeNullSummoner && g.stillInGame p && o.zone == .exile && g.mayCastExiledBySource p o then
+    base.push { player := p, anyMana := true }
+  else base
+
+/-- Priority score for ranking competing `PlayPermission`s (`lifeOk` > `withoutManaCost` >
+payable `payLifeEqualManaValue` > `anyMana` > `ignoreTiming` > `!fromAdventure`). -/
+def playPermissionRank (g : Game) (p : PlayerId) (mv : Nat) (perm : PlayPermission) : Nat :=
+  let lifeOk := !perm.payLifeEqualManaValue || g.canPayLife p mv
+  (if lifeOk then 32 else 0) +
+    (if perm.withoutManaCost then 16 else 0) +
+    (if perm.payLifeEqualManaValue && lifeOk then 8 else 0) +
+    (if perm.anyMana then 4 else 0) +
+    (if perm.ignoreTiming then 2 else 0) +
+    (if !perm.fromAdventure then 1 else 0)
+
+/-- Choose the highest-ranked permission from `perms` (latest wins on ties). -/
+def bestRankedPlayPermission? (g : Game) (p : PlayerId) (mv : Nat)
+    (perms : Array PlayPermission) : Option PlayPermission :=
+  perms.foldl (fun best? perm =>
+    match best? with
+    | none => some perm
+    | some b =>
+      if g.playPermissionRank p mv perm >= g.playPermissionRank p mv b then some perm
+      else some b) none
+
+/-- Timing-filtering mode for `Game.selectPlayPermission?`. -/
+inductive PermTimingMode where
+  /-- Prefer `ignoreTiming` permissions when `baseTimingOk` is false, falling back to all. -/
+  | preferLegal
+  /-- Require every candidate to satisfy `pm.ignoreTiming || baseTimingOk`. -/
+  | requireLegal
+  /-- Do not filter candidates by timing. -/
+  | none
+deriving DecidableEq, Inhabited, BEq
+
+/-- Options controlling unified `PlayPermission` filtering and ranking
+(`Game.selectPlayPermission?`). -/
+structure PlayPermSelectOpts where
+  face? : Option CardDef := none
+  asAdventure : Bool := false
+  preferNonAlt : Bool := false
+  cleanOnly : Bool := false
+  strictPaidImprovement : Bool := false
+  resolutionIgnoreTiming : Bool := false
+  timingMode : PermTimingMode := .preferLegal
+  baseTimingOk? : Option Bool := none
+  requirePriority : Bool := true
+  ignorePending : Bool := false
+  excludeStackId : Option ObjectId := none
+  extraCleanPerms : Array PlayPermission := #[]
+  includeNullSummoner : Bool := true
+deriving Inhabited
+
+/-- Unified `PlayPermission` filtering and ranking across `playPermissionFor?`,
+`CastSpell.castSpell`, `Casting.paidResolutionOrigPerm?`, `Casting.proposalAltCleanPerm?`,
+and `Agent.chooseCast` (CR 601.1a / 611.2a). -/
+def selectPlayPermission? (g : Game) (p : PlayerId) (o : GameObject)
+    (opts : PlayPermSelectOpts := {}) : Option PlayPermission :=
+  let isAdv := opts.asAdventure || g.isAdventureFace o opts.face?
+  let perms0 :=
+    g.allPlayPermissionsFor p o (includeNullSummoner := opts.includeNullSummoner) ++
+      opts.extraCleanPerms
+  let p1 := if isAdv then perms0.filter (!·.fromAdventure) else perms0
+  let p2 :=
+    if opts.cleanOnly then p1.filter PlayPermission.isCleanAlt
+    else if opts.preferNonAlt then
+      let nonAlt := p1.filter (fun pm => !pm.withoutManaCost && !pm.payLifeEqualManaValue)
+      if nonAlt.isEmpty then p1 else nonAlt
+    else p1
+  if p2.isEmpty then none
+  else
+    let isExiledFaceDown := o.zone == .exile && o.status.faceDown
+    let bc := if isExiledFaceDown then g.unmaskedCopiableValues o else g.baseCard o
+    let oKws :=
+      if isExiledFaceDown then
+        g.currentKeywords { o with printed := bc, status := { o.status with faceDown := false } }
+      else g.currentKeywords o
+    let defaultFace := { bc with keywords := oKws }
+    let timingFace :=
+      match opts.face? with
+      | some fc =>
+        if !isAdv && fc == bc then defaultFace
+        else if !isAdv && !fc.name.isEmpty && fc.name == bc.name then
+          { fc with keywords := KeywordAbility.merge fc.keywords oKws }
+        else fc
+      | none => defaultFace
+    let mv := g.faceManaValue o opts.face?
+    let baseTimingOk :=
+      opts.baseTimingOk?.getD
+        (g.timingAllowsCast p timingFace
+          (excludeStackId := opts.excludeStackId)
+          (ignorePending := opts.ignorePending)
+          (card? := some o)
+          (requirePriority := opts.requirePriority))
+    let p3 :=
+      match opts.timingMode with
+      | .none => p2
+      | .preferLegal =>
+        if baseTimingOk then p2
+        else
+          let ign := p2.filter (·.ignoreTiming)
+          if ign.isEmpty then p2 else ign
+      | .requireLegal =>
+        p2.filter (fun pm => pm.ignoreTiming || baseTimingOk)
+    let p4 :=
+      if opts.strictPaidImprovement then
+        p3.filter fun pm =>
+          pm.prepareSource.isNone &&
+            (pm.withoutManaCost ||
+              (pm.payLifeEqualManaValue && g.canPayLife p mv) ||
+              (!pm.payLifeEqualManaValue &&
+                (pm.anyMana || pm.extraGenericCost > 0 ||
+                  (!opts.resolutionIgnoreTiming && pm.ignoreTiming))))
+      else p3
+    g.bestRankedPlayPermission? p mv p4
+
+/-- Best active or pre-departure `.playFromExile` permission granting `p` permission
+to play `o` from exile (CR 601.1a / 611.2a). -/
+def playPermissionFor? (g : Game) (p : PlayerId) (o : GameObject)
+    (face? : Option CardDef := none) : Option PlayPermission :=
+  g.selectPlayPermission? p o { face?, timingMode := .preferLegal, requirePriority := false }
+
+/-- Best active `.playFromExile` permission across living grantees for unattributed
+mana-cost queries (`Costs.playManaCost` when `origPerm == none && card.controller == none`). -/
+def bestActivePlayPermission? (g : Game) (o : GameObject)
+    (face? : Option CardDef := none) : Option PlayPermission :=
+  let perms0 :=
+    g.activePlayPermissions o ++
+      (if o.zone == .exile then
+        g.livingPlayers.filterMap (fun pl =>
+          if g.mayCastExiledBySource pl.id o then some { player := pl.id, anyMana := true } else none)
+       else #[])
+  let perms :=
+    if g.isAdventureFace o face? then perms0.filter (!·.fromAdventure) else perms0
+  if perms.isEmpty then none
+  else
+    let mv := g.faceManaValue o face?
+    perms.foldl (fun best? perm =>
+      match best? with
+      | none => some perm
+      | some b =>
+        if g.playPermissionRank perm.player mv perm >= g.playPermissionRank b.player mv b then
+          some perm
+        else some b) none
+
 /-- Whether `p` may play `o` from exile under a granted permission (CR 701.18 / 716.3d). -/
 def mayPlayFromExile (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
   o.zone == .exile &&
@@ -143,36 +436,40 @@ def mayPlayFromExile (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
 def exiledPlayable (g : Game) (p : PlayerId) : Array GameObject :=
   g.objects.filter (fun o => g.mayPlayFromExile p o || g.mayCastExiledBySource p o)
 
-/-- Mole Man lets you play land cards from your graveyard (MSH 253 / 254).
-Cycling and other activated abilities of those cards are still illegal. -/
-def controlsPlayLandsFromGraveyard (g : Game) (p : PlayerId) : Bool :=
-  (g.permanentsOf p).any fun x =>
-    let env : EvalEnv := { controller := p, sourceId := some x.id }
-    (g.staticAbilities x).any fun ab =>
-      ab.anyRule fun cond? r =>
-        cond?.all (EvalExpr.evalCondition g env) &&
-          match r with
-          | .play (.mayPlayFrom who z pred true false _ _ _ z2? _ false _) =>
-            (z == .graveyard || z2? == some .graveyard) &&
-              (pred == .hasType .land || pred == .anyObject) &&
-              EvalExpr.matchesPlayerFilter g env who p
-          | _ => false
-
-/-- True when `p` controls a permanent with a static `.mayPlayFrom` allowing `p` to
-play or cast `o` from zone `zk` (CR 601.3 / 305.1). -/
-def controlsStaticPlayFromZone (g : Game) (p : PlayerId) (o : GameObject) (zk : ZoneKind) : Bool :=
+/-- True when `p` controls a permanent with an active static `.play` rule matching `pred`. -/
+private def anyControlledPlayRule (g : Game) (p : PlayerId)
+    (pred : GameObject → EvalEnv → StaticPlayRule → Bool) : Bool :=
   (g.permanentsOf p).any fun src =>
     let env : EvalEnv := { controller := p, sourceId := some src.id }
     (g.staticAbilities src).any fun ab =>
       ab.anyRule fun cond? r =>
         cond?.all (EvalExpr.evalCondition g env) &&
           match r with
-          | .play (.mayPlayFrom who z pred landsAllowed false _ _ _ z2? _ false _) =>
-            (z == zk || z2? == some zk) &&
-              EvalExpr.matchesPlayerFilter g env who p &&
-              (!g.isLand o || landsAllowed) &&
-              EvalExpr.evalObjectPred g env (.live o) pred
+          | .play pr => pred src env pr
           | _ => false
+
+/-- Mole Man lets you play land cards from your graveyard (MSH 253 / 254).
+Cycling and other activated abilities of those cards are still illegal. -/
+def controlsPlayLandsFromGraveyard (g : Game) (p : PlayerId) : Bool :=
+  g.anyControlledPlayRule p fun _ env pr =>
+    match pr with
+    | .mayPlayFrom who z pred true false _ _ _ z2? _ false _ =>
+      (z == .graveyard || z2? == some .graveyard) &&
+        (pred == .hasType .land || pred == .anyObject) &&
+        EvalExpr.matchesPlayerFilter g env who p
+    | _ => false
+
+/-- True when `p` controls a permanent with a static `.mayPlayFrom` allowing `p` to
+play or cast `o` from zone `zk` (CR 601.3 / 305.1). -/
+def controlsStaticPlayFromZone (g : Game) (p : PlayerId) (o : GameObject) (zk : ZoneKind) : Bool :=
+  g.anyControlledPlayRule p fun _ env pr =>
+    match pr with
+    | .mayPlayFrom who z pred landsAllowed false _ _ _ z2? _ false _ =>
+      (z == zk || z2? == some zk) &&
+        EvalExpr.matchesPlayerFilter g env who p &&
+        (!g.isLand o || landsAllowed) &&
+        EvalExpr.evalObjectPred g env (.live o) pred
+    | _ => false
 
 /-- Beam me up cost granted to `o` in `p`'s graveyard when optionally returning
 `returnedId?`, either printed on `o` or granted by a static
@@ -186,18 +483,14 @@ def effectiveBeamMeUpCostFor? (g : Game) (p : PlayerId) (o : GameObject)
   | none =>
     if o.zone != .graveyard p || !g.isInstantOrSorcery o then none
     else
-      let granted := (g.permanentsOf p).any fun src =>
-        let env : EvalEnv := { controller := p, sourceId := some src.id }
-        (g.staticAbilities src).any fun ab =>
-          ab.anyRule fun cond? r =>
-            cond?.all (EvalExpr.evalCondition g env) &&
-              match r with
-              | .play (.mayPlayFrom who z pred _ false _ _ _ z2? _ true cantRetSrc) =>
-                (z == .graveyard || z2? == some .graveyard) &&
-                  (!cantRetSrc || returnedId?.all (· != src.id)) &&
-                  EvalExpr.matchesPlayerFilter g env who p &&
-                  EvalExpr.evalObjectPred g env (.live o) pred
-              | _ => false
+      let granted := g.anyControlledPlayRule p fun src env pr =>
+        match pr with
+        | .mayPlayFrom who z pred _ false _ _ _ z2? _ true cantRetSrc =>
+          (z == .graveyard || z2? == some .graveyard) &&
+            (!cantRetSrc || returnedId?.all (· != src.id)) &&
+            EvalExpr.matchesPlayerFilter g env who p &&
+            EvalExpr.evalObjectPred g env (.live o) pred
+        | _ => false
       if granted then some (CostSpec.ofMana (g.baseCard o).manaCost) else none
 
 /-- Beam me up cost granted to `o` in `p`'s graveyard, either printed on `o` or
@@ -221,14 +514,10 @@ def mayPlayFromGraveyard (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
 
 /-- True when `p` controls a permanent that lets them look at the library top. -/
 def controlsLookAtTop (g : Game) (p : PlayerId) : Bool :=
-  (g.permanentsOf p).any fun o =>
-    let env : EvalEnv := { controller := p, sourceId := some o.id }
-    (g.staticAbilities o).any fun ab =>
-      ab.anyRule fun cond? r =>
-        cond?.all (EvalExpr.evalCondition g env) &&
-          match r with
-          | .play (.lookAtTopOfLibrary who) => EvalExpr.matchesPlayerFilter g env who p
-          | _ => false
+  g.anyControlledPlayRule p fun _ env pr =>
+    match pr with
+    | .lookAtTopOfLibrary who => EvalExpr.matchesPlayerFilter g env who p
+    | _ => false
 
 /-- True when `p` may look at the top card of their library right now.
 Elven Chorus does not reveal a new top while a spell from that top is
@@ -239,28 +528,20 @@ def canLookAtLibraryTop (g : Game) (p : PlayerId) : Bool :=
 /-- True when `p` controls a permanent that lets them cast creatures from
 the top of their library. Does not grant flash or change timing. -/
 def controlsCastCreaturesFromTop (g : Game) (p : PlayerId) : Bool :=
-  (g.permanentsOf p).any fun o =>
-    let env : EvalEnv := { controller := p, sourceId := some o.id }
-    (g.staticAbilities o).any fun ab =>
-      ab.anyRule fun cond? r =>
-        cond?.all (EvalExpr.evalCondition g env) &&
-          match r with
-          | .play (.mayPlayFrom who .library (.hasType .creature) false false _ _ _ _ _ _ _) =>
-            EvalExpr.matchesPlayerFilter g env who p
-          | _ => false
+  g.anyControlledPlayRule p fun _ env pr =>
+    match pr with
+    | .mayPlayFrom who .library (.hasType .creature) false false _ _ _ _ _ _ _ =>
+      EvalExpr.matchesPlayerFilter g env who p
+    | _ => false
 
 /-- True when `o` is the top card of `p`'s library and they may cast it as
 a creature spell from there. Timing is still checked by `canCast`. -/
 def controlsPlayLandsFromTop (g : Game) (p : PlayerId) : Bool :=
-  (g.permanentsOf p).any fun o =>
-    let env : EvalEnv := { controller := p, sourceId := some o.id }
-    (g.staticAbilities o).any fun ab =>
-      ab.anyRule fun cond? r =>
-        cond?.all (EvalExpr.evalCondition g env) &&
-          match r with
-          | .play (.mayPlayFrom who .library (.hasType .land) true false _ _ _ _ _ _ _) =>
-            EvalExpr.matchesPlayerFilter g env who p
-          | _ => false
+  g.anyControlledPlayRule p fun _ env pr =>
+    match pr with
+    | .mayPlayFrom who .library (.hasType .land) true false _ _ _ _ _ _ _ =>
+      EvalExpr.matchesPlayerFilter g env who p
+    | _ => false
 
 def mayPlayFromLibraryTop (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
   o.zone == .library p &&

@@ -19,23 +19,9 @@ private def withFreshTaskScopeM {α : Type} (g : Game) (f : Game → Except Stri
   let (g1, res) ← f { g with taskInsertBase := some g.tasks.size }
   return ({ g1 with taskInsertBase := prev.map (min · g1.tasks.size) }, res)
 
-/-- Continue the proposal window after kicker / gift announcements. -/
-def afterOptionalAdditionalCost (g : Game) (p : PlayerId) : Game :=
-  match g.proposedSpell, g.proposedSpell.bind (fun prop => g.findObject? prop.spellId) with
-  | some prop, some spell =>
-    let kwFace := { g.baseCard spell with keywords := g.proposedSpellKeywords prop spell }
-    if let some tag := nextRepeatableCostTag? kwFace prop then
-      let g := g.change (.pending (.chooseRepeatableCost p tag))
-      g.logMsg s!"{(g.player p).name} may announce how many times to pay the additional cost (CR 601.2b)"
-    else if kwFace.hasGift && !prop.giftAnnounced then
-      let g := g.change (.pending (.chooseGift p))
-      g.logMsg s!"{(g.player p).name} may promise a gift (CR 702.174)"
-    else if kwFace.teamwork.isSome && !prop.teamworkAnnounced then
-      let g := g.change (.pending (.chooseTeamwork p))
-      g.logMsg s!"{(g.player p).name} may pay a teamwork cost (CR 702.194)"
-    else
-      g.afterAdditionalCostAnnounced
-  | _, _ => g
+/-- Continue the proposal window after optional additional/alternative cost announcements. -/
+def afterOptionalAdditionalCost (g : Game) (_p : PlayerId) : Game :=
+  g.advanceProposalWindow .afterAdditionalCost
 
 def announceRepeatableCost (g : Game) (p : PlayerId) (times : Nat) : Except String Game := do
   match g.pending with
@@ -54,47 +40,36 @@ def announceRepeatableCost (g : Game) (p : PlayerId) (times : Nat) : Except Stri
         g.logMsg s!"{(g.player p).name} chooses not to pay {label}"
       else
         g.logMsg s!"{(g.player p).name} pays {label} {times} time(s)"
-    return g.afterOptionalAdditionalCost p
+    return g.advanceProposalWindow .afterAdditionalCost
   | _ => throw "Not time to announce a repeatable additional cost"
+
+def announceAlternativeCast (g : Game) (p : PlayerId) (pay : Bool) : Except String Game := do
+  match g.pending with
+  | .chooseAlternativeCast caster choice =>
+    if caster != p then
+      throw s!"Only {(g.player caster).name} may announce this alternative cost"
+    let g ← g.applyAlternativeCastToProposed choice pay
+    let g := g.logMsg
+      (match choice, pay with
+       | .morph, true => s!"{(g.player p).name} casts the spell face down"
+       | .impending, true => s!"{(g.player p).name} casts the spell for its impending cost"
+       | _, false => s!"{(g.player p).name} pays the printed cost")
+    if choice == .morph && !pay then
+      return g.advanceProposalWindow .afterMorph
+    else
+      return g.advanceProposalWindow .afterAdditionalCost
+  | _ => throw "Not time to announce an alternative cast cost"
 
 def announceKicker (g : Game) (p : PlayerId) (kick : Bool) : Except String Game := do
   match g.pending with
   | .chooseKicker caster =>
     if caster != p then
       throw s!"Only {(g.player caster).name} may announce kicker"
-    let origFace? :=
-      g.proposedSpell.bind fun prop =>
-        (g.findObject? prop.spellId).map fun sp =>
-          { g.baseCard sp with keywords := g.proposedSpellKeywords prop sp }
     let g ← g.applyKickerToProposed kick
     let g := g.logMsg
-      (if kick && (origFace?.bind (·.kicker)).isNone && (origFace?.bind (·.morph)).isSome then s!"{(g.player p).name} casts the spell face down"
-       else if kick && (origFace?.bind (·.kicker)).isNone && (origFace?.bind (·.impending)).isSome then s!"{(g.player p).name} casts the spell for its impending cost"
-       else if kick then s!"{(g.player p).name} kicks the spell"
+      (if kick then s!"{(g.player p).name} kicks the spell"
        else s!"{(g.player p).name} pays the printed cost")
-    if !kick && origFace?.any (fun f => f.morph.isSome && f.kicker.isNone) then
-      match g.proposedSpell, g.proposedSpell.bind (fun prop => g.findObject? prop.spellId) with
-      | some prop, some spell =>
-        let face := g.baseCard spell
-        if prop.cost.containsX then
-          return g.change (.pending (.chooseX p))
-            |>.logMsg s!"{(g.player p).name} must choose a value for X (CR 107.3a / 601.2b)"
-        else if isModalSpellFace face then
-          if prop.resolutionCast &&
-              !(g.evalSpellModes p spell).any (g.modeIsChoosable p · (some prop.spellId)) &&
-              !isReturnUpToTwoGyModal face && !face.allowsZeroTargets then
-            return g.reverseProposedSpell (resumeContinuation := true)
-          else
-            return g.change (.pending (.chooseMode p))
-              |>.logMsg s!"{(g.player p).name} must choose a mode (CR 601.2b)"
-        else if face.announcesAdditionalCost then
-          return g.change (.pending (.chooseAdditionalCost p))
-            |>.logMsg s!"{(g.player p).name} must choose an additional cost (CR 601.2b)"
-        else
-          return g.afterOptionalAdditionalCost p
-      | _, _ => return g.afterOptionalAdditionalCost p
-    else
-      return g.afterOptionalAdditionalCost p
+    return g.advanceProposalWindow .afterAdditionalCost
   | _ => throw "Not time to announce kicker"
 
 def announceGift (g : Game) (p : PlayerId) (to : Option PlayerId) : Except String Game := do
@@ -257,25 +232,7 @@ def finishSurveil (g : Game) (p : PlayerId) (top graveyard : Array ObjectId) :
 /-- Remove one symbol a convoking creature of `colors` can pay: a colored
 (or hybrid) symbol of one of its colors, else one generic mana (ruling 865). -/
 def convokePayOne (cost : ManaCost) (colors : ColorSet) : Option ManaCost :=
-  let syms := cost.symbols
-  let without (i : Nat) : Array ManaSymbol := syms.extract 0 i ++ syms.extract (i + 1) syms.size
-  let colored := syms.findIdx? (fun s =>
-    match s with
-    | .colored c => colors.contains c
-    | .hybrid a b => colors.contains a || colors.contains b
-    | .twobrid c => colors.contains c
-    | _ => false)
-  match colored with
-  | some i => some { symbols := without i }
-  | none =>
-    match syms.findIdx? (fun s => match s with | .generic n => n > 0 | _ => false) with
-    | some i =>
-      match syms[i]! with
-      | .generic n =>
-        if n == 1 then some { symbols := without i }
-        else some { symbols := syms.set! i (.generic (n - 1)) }
-      | _ => none
-    | none => none
+  cost.convokePayOne colors
 
 /-- Convoke (CR 702.51a) and improvise (CR 702.126a). -/
 def convoke (g : Game) (p : PlayerId) (ids : Array ObjectId) : Except String Game := do

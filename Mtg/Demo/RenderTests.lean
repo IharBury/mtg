@@ -2066,4 +2066,14 @@ def freeCloudAfterDeath : Game :=
     mentions (header gGeneric) "[choose one (Chandra)]" &&
     !mentions (header gGeneric) "mode 1"
 
+-- Phase 8: `changedZones` short-circuits cleanly across inert priority passes
+-- (no battlefield/stack diff) while still detecting permanent tap changes.
+#guard
+  let g0 := addPermanent afterDraw mountain ⟨0⟩ ⟨0⟩
+  let land := namedPermanent g0 "Mountain"
+  let gPass := mustApply g0 ⟨0⟩ .pass
+  let gTap := mustApply g0 ⟨0⟩ (.tapForMana land.id (.colored .red))
+  changedZones g0 gPass == #[] &&
+    changedZones g0 gTap == #[.battlefield]
+
 end Mtg.Demo.RenderTests

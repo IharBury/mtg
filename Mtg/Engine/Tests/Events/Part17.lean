@@ -864,7 +864,7 @@ private def isOptDecline51 (a? : Option Action) : Bool :=
 
 private def isOptAnnounceKickerTrue51 (a? : Option Action) : Bool :=
   match a? with
-  | some (.announceKicker true) => true
+  | some (.announceAlternativeCast true) => true
   | _ => false
 
 #guard

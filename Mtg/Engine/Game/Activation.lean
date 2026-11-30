@@ -61,71 +61,8 @@ def validateActivation (g : Game) (p : PlayerId) (o : GameObject) (ab : Activate
     throw s!"{g.name o}'s ability is a mana ability (CR 605)"
   if g.splitSecondOnStack && !isManaActivation ab then
     throw "A spell with split second is on the stack (CR 702.61a)"
-  let fromGy := ab.isFromGraveyard
-  let fromHand := ab.isFromHand
-  if fromGy && fromHand then
-    throw s!"{g.name o}'s ability has conflicting hand and graveyard activation zones"
-  if (fromGy || fromHand) && ab.needsBattlefieldSource then
-    throw s!"{g.name o}'s ability has a battlefield cost that can't be paid from that zone"
-  if fromGy then
-    if !(o.zone == .graveyard o.owner && o.owner == p && isDiscardableCard o) then
-      throw s!"{g.name o}'s ability can be activated only from the graveyard"
-  else if fromHand then
-    if !(o.zone == .hand o.owner && o.owner == p && isDiscardableCard o) then
-      throw s!"{g.name o}'s ability can be activated only from your hand"
-  else
-    if !o.isOnBattlefield then
-      throw s!"{g.name o} is not on the battlefield"
-    if !g.controlledBy o p then
-      throw "You don't control that permanent"
-  match ab.timing with
-  | .sorcery =>
-    if !g.asSorcery? p then
-      throw s!"{g.name o}'s ability can be activated only as a sorcery"
-  | .loyalty | .instant => pure ()
-  if ab.isBoast || ab.cost.exileManaSymbols?.isSome then
-    let boastUsed :=
-      match resolvedIdx? with
-      | some i => g.abilityActivationsThisTurn o.id i (isBoast := true) > 0
-      | none => g.boastUsedThisTurn o.id
-    if !g.declaredAsAttackerThisTurn o.id || boastUsed then
-      throw s!"{g.name o}'s boast ability can be activated only if it attacked this turn and only once each turn"
-  if let some cond := ab.condition? then
-    if !EvalExpr.evalActivationCondition g p o.id (some cond) then
-      if cond == .isYourTurn then
-        throw s!"{g.name o}'s ability can be activated only during your turn"
-      else
-        throw s!"{g.name o}'s ability can be activated only if {ToOracle.toOracle { capitalize := false } cond}"
-  if let some lim := ab.turnLimit? then
-    let used :=
-      match resolvedIdx? with
-      | some i => g.abilityActivationsThisTurn o.id i (isBoast := ab.isBoast)
-      | none => g.activationsThisTurn o.id
-    if used ≥ lim then
-      if ab.isBoast then
-        throw s!"{g.name o}'s boast ability can be activated only if it attacked this turn and only once each turn"
-      else if lim == 1 then
-        throw s!"{g.name o}'s ability can be activated only once each turn"
-      else
-        throw s!"{g.name o}'s ability can be activated no more than {lim} times each turn"
-  if ab.isPowerUp && g.powerUpsForbidden then
-    throw "Power-up abilities can't be activated during this extra turn"
-  if let some lim := ab.lifetimeLimit? then
-    let effLim := if ab.isPowerUp then g.powerUpActivationLimit p else lim
-    let used :=
-      match resolvedIdx? with
-      | some i => g.abilityActivationsSinceEntered o.id i (isPowerUp := ab.isPowerUp) (isExhaust := ab.isExhaust)
-      | none =>
-        if ab.isPowerUp then Nat.max (g.powerUpActivations o.id) (if g.powerUpUsed o.id then 1 else 0)
-        else if ab.isExhaust && g.exhaustUsed o.id then 1
-        else 0
-    if used ≥ effLim then
-      if ab.isExhaust then
-        throw s!"{g.name o}'s exhaust ability can be activated only once (CR 702.177)"
-      else if ab.isPowerUp then
-        throw s!"{g.name o}'s power-up ability can be activated only once"
-      else
-        throw s!"{g.name o}'s ability can be activated only once"
+  g.validateActivationZone p o ab (isMana := false)
+  g.validateActivationRules p o ab resolvedIdx? (isMana := false)
   if !g.canPayActivationNonManaCost p o ab then
     throw s!"{g.name o}'s ability has a cost that can't be paid"
   if g.combatLocksNonManaAbilities && !isManaActivation ab then
@@ -273,16 +210,7 @@ def activateAbility (g : Game) (p : PlayerId) (id : ObjectId) (abilityIdx : Nat)
     loyaltyX
     removePlusOneX := ab.cost.removeAnyNumberPlusOne
   }
-  if !ab.isModal && !effect.requiresTarget && !loyaltyX &&
-      !ab.cost.removeAnyNumberPlusOne &&
-      !manaCost.includesManaPayment && !manaCost.containsX &&
-      !ab.cost.sacrificeAnotherCreatureOrArtifact then
-    let g := g.change (.proposedSpell (some prop))
-    return (← g.beginActivationPayment prop)
-  if loyaltyX || ab.cost.removeAnyNumberPlusOne then
-    let g := g.changes #[.pending (.chooseX p), .proposedSpell (some prop)]
-    return g.logMsg s!"{pl.name} must choose a value for X (CR 107.3a / 601.2b)"
-  return g.enterProposalWindow p pl prop ab.isModal effect.requiresTarget "CR 601.2b"
+  return g.advanceProposalWindow .entry (prop? := some prop)
 
 /-- Exile a card with Suspend from `p`'s hand as a special action (CR 702.62a / 116.2f).
 Does not use the stack; `p` must have priority and be legally able to begin casting the card. -/
