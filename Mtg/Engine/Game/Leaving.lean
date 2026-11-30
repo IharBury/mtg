@@ -419,56 +419,8 @@ triggers are evaluated from the recorded event batch in `matchTriggers`. -/
 def addPlusOnePlusOneTo (g : Game) (o : GameObject) (n : Nat := 1)
     (entersWith := false) (byPlayer : Option PlayerId := none)
     (cause : Option EventCause := none) : Game :=
-  if g.sbaPaused then
-    g.chainWork (.addPlusOnePlusOneTo o.id n entersWith byPlayer cause)
-  else if n == 0 then g
-  else
-  let putter0 := byPlayer.orElse (fun _ => g.counterPutter (g.controllerOf o))
-  let propCause := g.resolveOptionalCause cause (fallbackCtrl := putter0)
-  let proposed :=
-    GameEvent.counters g.turnNumber putter0 (g.snapshot o) .plusOnePlusOne n (cause := propCause)
-  let (n', applied, cause', choice?, _) :=
-    if proposed.watches .wouldPutCounter then
-      g.replaceCountersPutChoice o .plusOnePlusOne n (putter := byPlayer)
-        (entersWith := entersWith) (cause := cause)
-    else
-      (g.countersYouPut o n (putter := byPlayer) (entersWith := entersWith), #[], cause, none, #[])
-  match choice? with
-  | some (chooser, choices) =>
-    g.promptChooseReplacement chooser choices
-      (.addPlusOnePlusOneTo o.id n entersWith byPlayer cause)
-  | none =>
-    let g := g.consumeReplacementOrder applied
-    if n' == 0 then g
-    else
-      let pre := g
-      let wasZeroOnBf :=
-        !entersWith &&
-          (g.findObject? o.id).any (fun cur => cur.isOnBattlefield && cur.status.plusOnePlusOne == 0)
-      let hasWhileCounterCtrlOrCopy :=
-        wasZeroOnBf &&
-          g.activeEffects.any (fun (_, e) =>
-            match e with
-            | .layered _ (.control _) (.whileSourceHasCounter s .plusOnePlusOne)
-            | .layered _ (.copy _) (.whileSourceHasCounter s .plusOnePlusOne) => s == o.id
-            | _ => false)
-      let finalCause := g.resolveOptionalCause cause' (fallbackCtrl := putter0)
-      let g :=
-        if !entersWith then
-          match g.findObject? o.id with
-          | some curObj =>
-            g.record (GameEvent.counters g.turnNumber putter0 (g.snapshot curObj) .plusOnePlusOne n'
-              (cause := finalCause))
-          | none => g
-        else g
-      let phrase :=
-        if entersWith then s!"{g.name o} enters with {plusOnePlusOneCountersPhrase n'}"
-        else s!"{g.name o} gets {plusOnePlusOneCountersPhrase n'}"
-      let g :=
-        if entersWith || (g.findObject? o.id).isSome then g.logMsg phrase else g
-      if hasWhileCounterCtrlOrCopy then
-        reconcileControlAfterTransition pre g (cause := some finalCause)
-      else g
+  g.putCountersCore o.id .plusOnePlusOne n (byPlayer := byPlayer) (cause := cause)
+    (log? := some (if entersWith then .entersWith else .gets)) (entersWith := entersWith)
 
 def withSourceOnBattlefield (g : Game) (sourceId : Option ObjectId)
     (f : Game → GameObject → Game)

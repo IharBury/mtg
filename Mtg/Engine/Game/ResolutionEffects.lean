@@ -242,80 +242,15 @@ def exileUntilSourceLeaves (g : Game) (sourceId : Option ObjectId) (o : GameObje
   else
     g.finishExileUntilSourceLeaves sourceId o.id
 
-/-- Return each exiled id in `remainingIds` simultaneously in two passes
-(moving all cards to their destination zones before running `afterPermanentEnters`,
-checking Aura attachment against pre-batch `preBattlefield` per CR 303.4f),
-pausing on `Pending.chooseReplacement` or `sbaPaused`. -/
+/-- Return each exiled id in `remainingIds` simultaneously via
+`Movement.runLinkedExileBatch` (CR 303.4f / 610.3 / 616.1). -/
 def returnLinkedExileLoop (g : Game) (remainingIds : Array ObjectId)
     (cause : Option EventCause := none)
     (enteredFromIds : Array ObjectId := #[])
     (preBattlefield : Option (Array GameObject) := none)
-    (pendingLog : Option (ObjectId × Zone) := none) : Game := Id.run do
-  if g.sbaPaused then
-    return g.chainWork
-      (.returnLinkedExileLoop remainingIds cause enteredFromIds preBattlefield pendingLog)
-  let preBf := preBattlefield.getD g.battlefield
-  let mut g := g
-  if let some (fromId, dest) := pendingLog then
-    if let some moved := g.followMovedToZone? fromId (· == dest) then
-      match dest with
-      | .hand p =>
-        g := g.logMsg s!"{g.name moved} returns to {(g.player p).name}'s hand"
-      | .graveyard p =>
-        g := g.logMsg s!"{g.name moved} returns to {(g.player p).name}'s graveyard"
-      | _ => pure ()
-  let mut entered := enteredFromIds
-  for i in [0:remainingIds.size] do
-    let id := remainingIds[i]!
-    if let some o := g.findObject? id then
-      if o.zone == .exile then
-        let owner := o.owner
-        match o.returnToZone with
-        | some (.hand p) =>
-          let (g', _) := g.move id (.hand p) none (cause := cause)
-          if g'.sbaPaused then
-            let rem := remainingIds.extract (i + 1) remainingIds.size
-            return g'.chainWork
-              (.returnLinkedExileLoop rem cause entered (some preBf) (some (id, .hand p)))
-          if let some moved := g'.followMovedToZone? id (· == .hand p) then
-            g := g'.logMsg s!"{g'.name moved} returns to {(g'.player p).name}'s hand"
-          else
-            g := g'
-        | some (.graveyard p) =>
-          let (g', _) := g.move id (.graveyard p) none (cause := cause)
-          if g'.sbaPaused then
-            let rem := remainingIds.extract (i + 1) remainingIds.size
-            return g'.chainWork
-              (.returnLinkedExileLoop rem cause entered (some preBf) (some (id, .graveyard p)))
-          if let some moved := g'.followMovedToZone? id (· == .graveyard p) then
-            g := g'.logMsg s!"{g'.name moved} returns to {(g'.player p).name}'s graveyard"
-          else
-            g := g'
-        | _ =>
-          let (g', _) := g.move id .battlefield (some owner)
-            (preBattlefield := some preBf) (cause := cause)
-          g := g'
-          entered := entered.push id
-          if g.sbaPaused then
-            let rem := remainingIds.extract (i + 1) remainingIds.size
-            return g.chainWork
-              (.returnLinkedExileLoop rem cause entered (some preBf) none)
-  for j in [0:entered.size] do
-    let fromId := entered[j]!
-    if let some enteredObj := g.followMovedToZone? fromId (· == .battlefield) then
-      if let some hid := enteredObj.attachedTo then
-        let hostName := (g.findObject? hid).map g.name |>.getD (toString hid)
-        g := g.logMsg s!"{g.name enteredObj} returns attached to {hostName} (does not target)"
-      else
-        g := g.logMsg s!"{g.name enteredObj} returns to the battlefield"
-      g := g.afterPermanentEnters (g.object! enteredObj.id)
-      if g.sbaPaused then
-        let remEntered := entered.extract (j + 1) entered.size
-        if !remEntered.isEmpty then
-          g := g.chainWork
-            (.returnLinkedExileLoop #[] cause remEntered (some preBf) none)
-        return g
-  return g
+    (pendingLog : Option (ObjectId × Zone) := none) : Game :=
+  let g := g.runLinkedExileBatch remainingIds preBattlefield pendingLog enteredFromIds (cause := cause)
+  if g.currentBatch.isNone && !g.sbaPaused then g.promptTriggerTargetsIfNeeded else g
 
 /-- Return one exiled id to the battlefield under its owner. Auras attach
 without targeting; if they cannot attach, they remain in exile. -/

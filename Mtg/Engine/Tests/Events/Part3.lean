@@ -756,7 +756,7 @@ private def equipDef16 : CardDef := {
                       kind := .modifyCountersPut (some bR0) none 1 1 }) (cause := some testCause)
     -- Prompt `p1` on `pendingReplacement` for `addPlusOnePlusOneTo` on `bR0`:
     let gRP := gR0.promptChooseReplacement p1 #[idD1, idD2]
-      (.addPlusOnePlusOneTo bR0 2 false (some p0) (some testCause))
+      (.putCounters bR0 .plusOnePlusOne 2 (some p0) (some testCause) (some .gets))
     let gRLeft := gRP.concede p1
     let repResumeOk :=
       gRLeft.pending == .none &&

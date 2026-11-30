@@ -17,69 +17,21 @@ namespace Mtg.Engine
 namespace Game
 
 /-- Exile each remaining graveyard card in `remainingIds` to pay Baron Helmut
-Zemo's boast cost inside the caller's batch, pausing and chaining
-`.finishPostStep .exileZemoBoastCards` if a CR 616.1 replacement choice opens. -/
+Zemo's boast cost inside the caller's batch via `WorkStep.moveBatch`. -/
 def exileZemoBoastCards (g : Game) (p : PlayerId) (abilityId : ObjectId)
-    (remainingIds : Array ObjectId) : Game := Id.run do
-  let cause := some (EventCause.costPayment .exile p (some abilityId))
-  let mut g := g
-  if g.sbaPaused then
-    return g.chainWork
-      (.finishPostStep (.exileZemoBoastCards p abilityId remainingIds))
-  for i in [0:remainingIds.size] do
-    let id := remainingIds[i]!
-    if (g.player p).graveyard.contains id then
-      let (g', _) := g.move id .exile none (actor := some p) (cause := cause)
-      g := g'
-      if g.sbaPaused then
-        let rem := remainingIds.extract (i + 1) remainingIds.size
-        if !rem.isEmpty then
-          g := g.chainWork
-            (.finishPostStep (.exileZemoBoastCards p abilityId rem))
-        return g
-  return g
+    (remainingIds : Array ObjectId) : Game :=
+  g.runMoveBatch remainingIds (.exileFromGraveyard p)
+    (some (EventCause.costPayment .exile p (some abilityId)))
 
 /-- Return each remaining owned creature in `remainingIds` to its owner's hand
-inside the caller's batch, pausing via `.finishPostStep (.returnOwnedCreaturesLoop ..)`
-on a CR 616.1 replacement choice, and scheduling `returnedCount` Bird Soldier
-tokens for the next upkeep when finished (The Eagles Are Coming!). -/
+inside the caller's batch via `WorkStep.moveBatch`, and schedule `returnedCount`
+Bird Soldier tokens for the next upkeep when finished (The Eagles Are Coming!). -/
 def returnOwnedCreaturesLoop (g : Game) (p : PlayerId)
     (remainingIds : Array ObjectId) (cause : EventCause) (srcId : Option ObjectId)
     (returnedCount : Nat := 0)
-    (pendingCard : Option (ObjectId × PlayerId × String) := none) : Game := Id.run do
-  let mut g := g
-  let mut count := returnedCount
-  if g.sbaPaused then
-    return g.chainWork
-      (.finishPostStep (.returnOwnedCreaturesLoop p remainingIds cause srcId count pendingCard))
-  if let some (pid, owner, name) := pendingCard then
-    if (g.followMovedToZone? pid (· == .hand owner)).isSome then
-      g := g.logMsg s!"{name} is returned to {(g.player owner).name}'s hand"
-      count := count + 1
-  for i in [0:remainingIds.size] do
-    let id := remainingIds[i]!
-    match g.findObject? id with
-    | some o =>
-      if o.isOnBattlefield && g.isCreature o && o.owner == p then
-        let name := g.name o
-        let owner := o.owner
-        let (g', _) := g.move o.id (.hand owner) none (cause := some cause)
-        g := g'
-        if g.sbaPaused then
-          let rem := remainingIds.extract (i + 1) remainingIds.size
-          return g.chainWork
-            (.finishPostStep (.returnOwnedCreaturesLoop p rem cause srcId count
-              (some (o.id, owner, name))))
-        if (g.followMovedToZone? o.id (· == .hand owner)).isSome then
-          g := g.logMsg s!"{name} is returned to {(g.player owner).name}'s hand"
-          count := count + 1
-    | none => pure ()
-  if count > 0 then
-    let src := srcId.bind g.damageSourceById?
-    g := (g.registerDelayedTrigger
-      { controller := p, source := src, kind := .eaglesBirds count, cause }).logMsg
-      s!"At the beginning of the next upkeep, {count} Bird Soldier token(s) will be created"
-  return g
+    (pendingCard : Option (ObjectId × PlayerId × String) := none) : Game :=
+  g.runMoveBatch remainingIds (.returnOwnedCreaturesForBirds p srcId returnedCount)
+    (some cause) pendingCard
 
 /-- CR 103.3: shuffle remaining libraries, then draw opening hands. -/
 partial def continueOpeningShuffles (g : Game) (next : Nat) : Game :=

@@ -1998,116 +1998,85 @@ private def execPermanent (g : Game) (ctx : InterpCtx) (op : PermanentOp) : Game
 
 /-! ### Action Family 4: `damage` -/
 
-private def dealDamagePermanentsStep (g : Game) (ctx : InterpCtx)
-    (remainingIds : Array ObjectId) (amt : Nat) (srcName : String)
-    (srcSnap? : Option EventObject) (oppOnlyCtrl? : Option PlayerId)
-    (startEventIdx : Nat) (cause : EventCause) : Game := Id.run do
-  let mut g := g
-  let srcObj? := srcSnap?.map g.damageSourceFromSnapshot
-  for i in [0:remainingIds.size] do
-    let oid := remainingIds[i]!
-    match g.findObject? oid with
-    | none => pure ()
-    | some o =>
-      let ok :=
-        o.isOnBattlefield &&
-          match oppOnlyCtrl? with
-          | none => true
-          | some c =>
-            (g.isCreature o || g.isPlaneswalker o) &&
-              (g.controllerOf o).any (g.isLivingOpponentOf c)
-      if ok then
-        g := g.dealDamageFrom srcName o (Int.ofNat amt)
-          (source := srcObj?) (sourceSnap := srcSnap?)
-          (cause := some cause) (suppressLifelink := true)
-        if g.sbaPaused || (match g.pending with | .chooseReplacement .. => true | _ => false) then
-          let rem := remainingIds.extract (i + 1) remainingIds.size
-          g := g.chainTask (.interp {
-            ctx, queue := #[],
-            stack := #[.afterDamagePermanentsLoop rem amt srcName srcSnap? oppOnlyCtrl? startEventIdx cause] })
-          return g
-  return g.applyAggregatedLifelinkSince startEventIdx (cause := some cause)
-
-private def dealDividedDamageStep (g : Game) (ctx : InterpCtx)
-    (remaining : Array (Nat × Target × Nat)) (srcName : String)
-    (srcSnap? : Option EventObject) (startEventIdx : Nat) (cause : EventCause) : Game := Id.run do
-  let mut g := g
-  let srcObj? := srcSnap?.map g.damageSourceFromSnapshot
-  let stackSelf := g.resolvingAbility.orElse (fun _ => g.resolvingSpell)
-  for i in [0:remaining.size] do
-    let (slotIdx, r, n) := remaining[i]!
-    let legal : Bool :=
-      match ctx.targetSpec.slots[slotIdx]? with
-      | some slot => (g.legalTargetsForSlot ctx.controller slot ctx.sourceId stackSelf).contains r
-      | none => true
-    if legal && n > 0 then
-      match r with
-      | .permanent oid =>
-        if let some o := g.findObject? oid then
-          if o.isOnBattlefield then
-            g := g.dealDamageFrom srcName o (Int.ofNat n)
-              (source := srcObj?) (sourceSnap := srcSnap?)
-              (cause := some cause) (suppressLifelink := true)
-      | .player pid =>
-        if g.stillInGame pid then
-          g := g.dealDamageToPlayer pid n (source := srcObj?) (sourceSnap := srcSnap?)
-            (cause := some cause) (suppressLifelink := true)
-      | .card _ => pure ()
-      if g.sbaPaused || (match g.pending with | .chooseReplacement .. => true | _ => false) then
-        let rem := remaining.extract (i + 1) remaining.size
-        g := g.chainTask (.interp {
-          ctx, queue := #[],
-          stack := #[.afterDividedDamageLoop rem srcName srcSnap? startEventIdx cause] })
-        return g
-  return g.applyAggregatedLifelinkSince startEventIdx (cause := some cause)
-
-private def dealMixedDamageStep (g : Game) (ctx : InterpCtx)
-    (remaining : Array (Target × Nat)) (srcName : String)
+/-- Unified pause-safe damage batch runner backing `InterpCont.afterDamageBatch`
+(replaces separate permanent, divided, mixed, and targeted-damage loops). -/
+private def dealDamageBatchStep (g : Game) (ctx : InterpCtx)
+    (remaining : Array (Option Nat × Target × Nat)) (srcName : String)
     (srcSnap? : Option EventObject) (startEventIdx : Nat) (cause : EventCause)
+    (oppOnlyCtrl? : Option PlayerId := none)
+    (logIllegalSlot : Bool := false)
     (trackExcess : Bool := false) (accumExcess : Nat := 0)
     (pendingExcess? : Option (ObjectId × Nat × Nat) := none)
     (writeExcessVar : Bool := false) : Game × Nat × Bool := Id.run do
+  if g.sbaPaused then
+    let g := g.chainTask (.interp {
+      ctx, queue := #[],
+      stack := #[.afterDamageBatch remaining srcName srcSnap? startEventIdx cause
+        oppOnlyCtrl? logIllegalSlot trackExcess accumExcess pendingExcess?] })
+    return (g, accumExcess, true)
   let mut g := g
   let mut ex := accumExcess
   if trackExcess then
     if let some (oid, lethal, pIdx) := pendingExcess? then
       let dealt := g.damageDealtToPermanentSince oid pIdx
       ex := ex + (dealt - lethal)
-  let srcObj? := srcSnap?.map g.damageSourceFromSnapshot
+  let srcObj? :=
+    (srcSnap?.map g.damageSourceFromSnapshot).orElse fun _ =>
+      (g.resolvingSpell.bind g.damageSourceById?).orElse (fun _ => ctx.sourceId.bind g.damageSourceById?)
+  let stackSelf := g.resolvingAbility.orElse (fun _ => g.resolvingSpell)
   let srcHasDeathtouch : Bool :=
     match srcSnap?.bind (fun eo => eo.id.bind g.findLiveSourceObject?) with
     | some liveSrc => g.hasDeathtouch liveSrc
     | none => srcSnap?.any (·.hasDeathtouch)
   for i in [0:remaining.size] do
-    let (r, n) := remaining[i]!
+    let (slotIdx?, r, n) := remaining[i]!
     if n > 0 then
-      let mut curPendingExcess? : Option (ObjectId × Nat × Nat) := none
-      match r with
-      | .permanent oid =>
-        if let some o := g.findObject? oid then
-          if o.isOnBattlefield then
-            let lethal := if trackExcess then g.lethalDamageThreshold o (deathtouch := srcHasDeathtouch) else 0
-            let pIdx := g.events.size
-            g := g.dealDamageFrom srcName o (Int.ofNat n)
-              (source := srcObj?) (sourceSnap := srcSnap?) (cause := some cause)
-              (suppressLifelink := true)
-            if g.sbaPaused then
-              curPendingExcess? := if trackExcess then some (oid, lethal, pIdx) else none
-            else if trackExcess then
-              let dealt := g.damageDealtToPermanentSince oid pIdx
-              ex := ex + (dealt - lethal)
-      | .player pid =>
-        if g.stillInGame pid then
-          g := g.dealDamageToPlayer pid n (source := srcObj?) (sourceSnap := srcSnap?)
-            (cause := some cause) (suppressLifelink := true)
-      | .card _ => pure ()
-      if g.sbaPaused then
-        let rem := remaining.extract (i + 1) remaining.size
-        g := g.chainTask (.interp {
-          ctx, queue := #[],
-          stack := #[.afterMixedDamageLoop rem srcName srcSnap? startEventIdx cause
-            trackExcess ex curPendingExcess?] })
-        return (g, ex, true)
+      let legal : Bool :=
+        match slotIdx? with
+        | none => true
+        | some si =>
+          if logIllegalSlot then g.targetLegalAt ctx.controller ctx.targetSpec si r ctx.sourceId
+          else
+            match ctx.targetSpec.slots[si]? with
+            | some slot => (g.legalTargetsForSlot ctx.controller slot ctx.sourceId stackSelf).contains r
+            | none => true
+      if !legal then
+        if logIllegalSlot then g := g.illegalAbilityTarget r
+      else
+        let mut curPendingExcess? : Option (ObjectId × Nat × Nat) := none
+        match r with
+        | .permanent oid =>
+          if let some o := g.findObject? oid then
+            let ok :=
+              o.isOnBattlefield &&
+                match oppOnlyCtrl? with
+                | none => true
+                | some c =>
+                  (g.isCreature o || g.isPlaneswalker o) &&
+                    (g.controllerOf o).any (g.isLivingOpponentOf c)
+            if ok then
+              let lethal := if trackExcess then g.lethalDamageThreshold o (deathtouch := srcHasDeathtouch) else 0
+              let pIdx := g.events.size
+              g := g.dealDamageFrom srcName o (Int.ofNat n)
+                (source := srcObj?) (sourceSnap := srcSnap?) (cause := some cause)
+                (suppressLifelink := true)
+              if g.sbaPaused then
+                curPendingExcess? := if trackExcess then some (oid, lethal, pIdx) else none
+              else if trackExcess then
+                let dealt := g.damageDealtToPermanentSince oid pIdx
+                ex := ex + (dealt - lethal)
+        | .player pid =>
+          if g.stillInGame pid then
+            g := g.dealDamageToPlayer pid n (source := srcObj?) (sourceSnap := srcSnap?)
+              (cause := some cause) (suppressLifelink := true)
+        | .card _ => pure ()
+        if g.sbaPaused then
+          let rem := remaining.extract (i + 1) remaining.size
+          g := g.chainTask (.interp {
+            ctx, queue := #[],
+            stack := #[.afterDamageBatch rem srcName srcSnap? startEventIdx cause
+              oppOnlyCtrl? logIllegalSlot trackExcess ex curPendingExcess?] })
+          return (g, ex, true)
   g := g.applyAggregatedLifelinkSince startEventIdx (cause := some cause)
   if trackExcess && writeExcessVar && ex > 0 then
     g := g.change (.bindStepOutcome interpExcessDamageVar { excessDamage := ex })
@@ -2171,7 +2140,7 @@ private def execDamage (g : Game) (ctx : InterpCtx) (op : DamageOp) : Game × Op
           (g.dealDamageToPlayers pids (Int.ofNat amt)
             (source := srcObj?) (sourceSnap := srcSnap?) (cause := some cause), none)
         else if allPerms then
-          let oids := recipients.filterMap fun | .permanent oid => some oid | _ => none
+          let items := recipients.map (none, ·, amt)
           let oppOnlyCtrl? : Option PlayerId :=
             match recExpr with
             | .objects (.inZones .battlefield (.all #[.hasType .creature, .controlledBy .opponent]))
@@ -2180,7 +2149,8 @@ private def execDamage (g : Game) (ctx : InterpCtx) (op : DamageOp) : Game × Op
             | _ => none
           let startIdx := g.events.size
           let g := g.withBatch (some cause) fun g =>
-            dealDamagePermanentsStep g ctx oids amt srcName srcSnap? oppOnlyCtrl? startIdx cause
+            (dealDamageBatchStep g ctx items srcName srcSnap? startIdx cause
+              (oppOnlyCtrl? := oppOnlyCtrl?)).1
           (g, none)
         else
           let indexed : Array (Nat × Target) :=
@@ -2194,64 +2164,49 @@ private def execDamage (g : Game) (ctx : InterpCtx) (op : DamageOp) : Game × Op
                 return pairs
             | _ => #[]
           if !indexed.isEmpty && !ctx.targetSpec.slots.isEmpty then
+            let startIdx := g.events.size
+            let items := indexed.map fun (si, t) => (some si, t, amt)
             let g := g.withBatch (some cause) fun g =>
-              g.damageUpToOneAndPlayerLoop ctx.controller ctx.targetSpec indexed amt
-                srcName ctx.sourceId (some cause)
+              (dealDamageBatchStep g ctx items srcName srcSnap? startIdx cause
+                (logIllegalSlot := true)).1
             (g, none)
           else
             let (g, batchCause) :=
               if ctx.oneShotEffectId.raw != 0 then (g, cause)
               else g.allocDelayedCause (some ctx.controller) ctx.sourceId
             let startIdx := g.events.size
-            let items := recipients.map (·, amt)
+            let items := recipients.map (none, ·, amt)
             let g := g.withBatch (some batchCause) fun g =>
-              (dealMixedDamageStep g ctx items srcName srcSnap? startIdx batchCause).1
+              (dealDamageBatchStep g ctx items srcName srcSnap? startIdx batchCause).1
             (g, none)
       else if g.sbaPaused then
         (g.chainTask (.interp {
           ctx, queue := #[.damage op], stack := #[] }), none)
-      else if flags.divided && !flags.trackExcess then
-        let startIdx := g.events.size
-        let div := g.resolvingDivision
-        let items : Array (Nat × Target × Nat) := Id.run do
-          let mut out : Array (Nat × Target × Nat) := #[]
-          if !ctx.targets.isEmpty then
-            for i in [0:ctx.targets.size] do
-              let r := ctx.targets[i]!
-              if recipients.contains r then
-                let n := if i < div.size then div[i]! else amt
-                let slotIdx := if ctx.targetSpec.slots.size <= 1 then 0 else min i (ctx.targetSpec.slots.size - 1)
-                out := out.push (slotIdx, r, n)
-          else
-            for i in [0:recipients.size] do
-              let r := recipients[i]!
-              let n := if i < div.size then div[i]! else amt
-              let slotIdx := if ctx.targetSpec.slots.size <= 1 then 0 else min i (ctx.targetSpec.slots.size - 1)
-              out := out.push (slotIdx, r, n)
-          return out
-        let g := g.withBatch (some cause) fun g =>
-          dealDividedDamageStep g ctx items srcName srcSnap? startIdx cause
-        (g, none)
       else
         let startIdx := g.events.size
         let div := g.resolvingDivision
-        let items : Array (Target × Nat) := Id.run do
-          let mut out : Array (Target × Nat) := #[]
+        let withSlots := flags.divided && !flags.trackExcess
+        let items : Array (Option Nat × Target × Nat) := Id.run do
+          let mut out : Array (Option Nat × Target × Nat) := #[]
+          let slotFor (i : Nat) : Option Nat :=
+            if withSlots then
+              some (if ctx.targetSpec.slots.size <= 1 then 0 else min i (ctx.targetSpec.slots.size - 1))
+            else none
           if flags.divided && !ctx.targets.isEmpty then
             for i in [0:ctx.targets.size] do
               let r := ctx.targets[i]!
               if recipients.contains r then
                 let n := if i < div.size then div[i]! else amt
-                out := out.push (r, n)
+                out := out.push (slotFor i, r, n)
           else
             for i in [0:recipients.size] do
               let r := recipients[i]!
               let n := if flags.divided && i < div.size then div[i]! else amt
-              out := out.push (r, n)
+              out := out.push (slotFor i, r, n)
           return out
         let (g, (totalExcess, pausedInLoop)) := g.withBatchReturn (some cause) fun g =>
           let (g', ex, paused) :=
-            dealMixedDamageStep g ctx items srcName srcSnap? startIdx cause
+            dealDamageBatchStep g ctx items srcName srcSnap? startIdx cause
               (trackExcess := flags.trackExcess)
           (g', (ex, paused))
         if flags.trackExcess && !pausedInLoop then
@@ -4450,13 +4405,11 @@ partial def resumeInterpreter (g : Game) (st : InterpState) : Game :=
           else
             g := g.withBatch (some cause) fun g =>
               execMoveLoopStep g env ctx remainingIds dest verb mods cause
-        | .afterDamagePermanentsLoop remainingIds amt srcName srcSnap? oppOnlyCtrl? startEventIdx cause =>
-          g := dealDamagePermanentsStep g ctx remainingIds amt srcName srcSnap? oppOnlyCtrl? startEventIdx cause
-        | .afterDividedDamageLoop remaining srcName srcSnap? startEventIdx cause =>
-          g := dealDividedDamageStep g ctx remaining srcName srcSnap? startEventIdx cause
-        | .afterMixedDamageLoop remaining srcName srcSnap? startEventIdx cause trackExcess accumExcess pendingExcess? =>
-          g := (dealMixedDamageStep g ctx remaining srcName srcSnap? startEventIdx cause
-            trackExcess accumExcess pendingExcess? (writeExcessVar := true)).1
+        | .afterDamageBatch remaining srcName srcSnap? startEventIdx cause
+            oppOnlyCtrl? logIllegalSlot trackExcess accumExcess pendingExcess? =>
+          g := (dealDamageBatchStep g ctx remaining srcName srcSnap? startEventIdx cause
+            oppOnlyCtrl? logIllegalSlot trackExcess accumExcess pendingExcess?
+            (writeExcessVar := true)).1
         | .afterCounterOpLoop remainingIds mode cause distributeShares? =>
           if g.currentBatch.isSome then
             g := execCounterOpStep g ctx remainingIds mode cause distributeShares?

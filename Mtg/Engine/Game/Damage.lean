@@ -176,274 +176,262 @@ def replaceDamage (g : Game) (n : Int)
   -- combat damage to that permanent without removing a second shield counter.
   let alreadyRemovedShield : Bool :=
     combat && recipientPerm?.any (fun o => g.shieldRemovedInCurrentCombatBatch o.id)
-  let mut shieldRemoved := false
-  let mut shieldRemoveCause : Option EventCause := none
-  let mut curAmount := n
-  let mut curApplied := applied
-  let mut curCause := cause
-  let mut curOrder := g.replacementOrder
-  let mut choice? : Option (PlayerId × Array ReplacementId) := none
-  let mut prevented := false
-  let mut preventedAmt : Nat := 0
+  let mut initShieldRemoved := false
+  let mut initShieldRemoveCause : Option EventCause := none
+  let mut initApplied := applied
+  let mut initCause := cause
   if unpreventable then
     if let some o := recipientPerm? then
       if o.status.shield > 0 && !alreadyRemovedShield then
         let sid : ReplacementId := { kind := .shieldCounterPreventDamage, object := some o.id }
-        curApplied := curApplied.push sid
-        shieldRemoved := true
-        shieldRemoveCause := g.wrapReplacedCause sid curCause (g.controllerOf o)
-        curCause := shieldRemoveCause
+        initApplied := initApplied.push sid
+        initShieldRemoved := true
+        initShieldRemoveCause := g.wrapReplacedCause sid initCause (g.controllerOf o)
+        initCause := initShieldRemoveCause
   let effSrc? : Option GameObject :=
     src?.orElse (fun _ => g.damageSourceObjFromSnapshot? srcEvent?)
-  let mut fuel := 32
-  while fuel > 0 do
-    fuel := fuel - 1
-    if curAmount <= 0 then
-      fuel := 0
-    else
-      let mut items : Array ReplacementOrPrevention := #[]
-      -- 1. Preventions (when damage is preventable)
-      if !unpreventable then
-        if let some o := recipientPerm? then
-          match effSrc? with
-          | some src =>
-            if g.protectedFrom o src then
-              items := items.push (.prevention {
-                id := { kind := .protectionPreventDamage, object := some o.id }
-                source := some o.id
-                controller := g.controllerOf o
-                affectedPlayer := affected
-                kind := .protectionPreventDamage o.id src.id
-              })
-          | none =>
-            if (g.effectiveKeywords o).contains (.protection .everything) then
-              items := items.push (.prevention {
-                id := { kind := .protectionPreventDamage, object := some o.id }
-                source := some o.id
-                controller := g.controllerOf o
-                affectedPlayer := affected
-                kind := .protectionPreventDamage o.id noSourceSentinelId
-              })
-          let oSelfPrevent :=
-            let oEnv : EvalEnv := { controller := (g.controllerOf o).getD o.owner, sourceId := some o.id }
-            (g.staticAbilities o).any fun ab =>
-              ab.anyReplacement fun cond? sp =>
-                match sp with
-                | .preventDamage .self none => cond?.all (EvalExpr.evalCondition g oEnv)
-                | _ => false
-          if oSelfPrevent then
-            items := items.push (.prevention {
-              id := { kind := .preventAllDamageToThis, object := some o.id }
-              source := some o.id
-              controller := g.controllerOf o
-              affectedPlayer := affected
-              kind := .preventAllDamageToPermanent o.id
-            })
-          for psrc in g.battlefield do
-            let pEnv : EvalEnv := { controller := (g.controllerOf psrc).getD psrc.owner, sourceId := some psrc.id }
-            let preventsPeer :=
-              (g.staticAbilities psrc).any fun ab =>
-                ab.anyReplacement fun cond? sp =>
-                  match sp with
-                  | .preventDamage (.matching sc) none =>
-                    cond?.all (EvalExpr.evalCondition g pEnv) &&
-                      EvalExpr.evalObjectPred g pEnv (.live o) sc.pred
-                  | _ => false
-            if preventsPeer then
-              items := items.push (.prevention {
-                id := { kind := .preventAllDamageToPermanent, object := some psrc.id }
-                source := some psrc.id
-                controller := g.controllerOf psrc
-                affectedPlayer := affected
-                kind := .preventAllDamageToPermanent o.id
-              })
-          let shieldId : ReplacementId := { kind := .shieldCounterPreventDamage, object := some o.id }
-          if (o.status.shield > 0 || alreadyRemovedShield) && !shieldRemoved &&
-              !curApplied.contains shieldId then
-            items := items.push (.prevention {
-              id := shieldId
-              source := some o.id
-              controller := g.controllerOf o
-              affectedPlayer := affected
-              kind := .shieldCounterPreventDamage o.id
-            })
-        if let some pid := recipientPlayer? then
-          if g.protectionFromEverything pid then
-            items := items.push (.prevention {
-              id := { kind := .protectionFromEverythingPlayer, player := some pid }
-              source := none
-              controller := some pid
-              affectedPlayer := pid
-              kind := .protectionFromEverythingPlayer pid
-            })
-          for em in g.objects do
-            if (em.isOnBattlefield || (em.zone == .command && (g.baseCard em).types.isEmpty)) &&
-                g.permanentGrantsPlayerProtectionFrom em pid effSrc? then
-              items := items.push (.prevention {
-                id := { kind := .protectionPreventDamage, grantor := some em.id, player := some pid }
-                source := some em.id
-                controller := g.controllerOf em
-                affectedPlayer := pid
-                kind := .protectionFromEverythingPlayer pid
-              })
-          for (_, eff) in g.activeEffects do
-            match eff with
-            | .playerRule p (.protectionFrom q srcId? ctrl?) d =>
-              if p == pid && q != .everything && g.durationActive d &&
-                  g.playerProtectionRuleMatches pid q srcId? ctrl? effSrc? then
-                let rid : ReplacementId :=
-                  { kind := .protectionPreventDamage, grantor := srcId?, player := some pid }
-                if !items.any (fun it => it.replacementId == rid) then
+  let init : DamageReplacementResult := {
+    amount := n
+    shieldRemoved := initShieldRemoved
+    shieldRemoveCause := initShieldRemoveCause
+    cause := initCause
+  }
+  let res :=
+    g.runReplacementLoop init
+      (fun st curApplied _ =>
+        if st.amount <= 0 then (st, #[])
+        else Id.run do
+          let mut items : Array ReplacementOrPrevention := #[]
+          -- 1. Preventions (when damage is preventable)
+          if !unpreventable then
+            if let some o := recipientPerm? then
+              match effSrc? with
+              | some src =>
+                if g.protectedFrom o src then
                   items := items.push (.prevention {
-                    id := rid
-                    source := srcId?
-                    controller := ctrl?.orElse (fun _ => some pid)
+                    id := { kind := .protectionPreventDamage, object := some o.id }
+                    source := some o.id
+                    controller := g.controllerOf o
+                    affectedPlayer := affected
+                    kind := .protectionPreventDamage o.id src.id
+                  })
+              | none =>
+                if (g.effectiveKeywords o).contains (.protection .everything) then
+                  items := items.push (.prevention {
+                    id := { kind := .protectionPreventDamage, object := some o.id }
+                    source := some o.id
+                    controller := g.controllerOf o
+                    affectedPlayer := affected
+                    kind := .protectionPreventDamage o.id noSourceSentinelId
+                  })
+              let oSelfPrevent :=
+                let oEnv : EvalEnv := { controller := (g.controllerOf o).getD o.owner, sourceId := some o.id }
+                (g.staticAbilities o).any fun ab =>
+                  ab.anyReplacement fun cond? sp =>
+                    match sp with
+                    | .preventDamage .self none => cond?.all (EvalExpr.evalCondition g oEnv)
+                    | _ => false
+              if oSelfPrevent then
+                items := items.push (.prevention {
+                  id := { kind := .preventAllDamageToThis, object := some o.id }
+                  source := some o.id
+                  controller := g.controllerOf o
+                  affectedPlayer := affected
+                  kind := .preventAllDamageToPermanent o.id
+                })
+              for psrc in g.battlefield do
+                let pEnv : EvalEnv := { controller := (g.controllerOf psrc).getD psrc.owner, sourceId := some psrc.id }
+                let preventsPeer :=
+                  (g.staticAbilities psrc).any fun ab =>
+                    ab.anyReplacement fun cond? sp =>
+                      match sp with
+                      | .preventDamage (.matching sc) none =>
+                        cond?.all (EvalExpr.evalCondition g pEnv) &&
+                          EvalExpr.evalObjectPred g pEnv (.live o) sc.pred
+                      | _ => false
+                if preventsPeer then
+                  items := items.push (.prevention {
+                    id := { kind := .preventAllDamageToPermanent, object := some psrc.id }
+                    source := some psrc.id
+                    controller := g.controllerOf psrc
+                    affectedPlayer := affected
+                    kind := .preventAllDamageToPermanent o.id
+                  })
+              let shieldId : ReplacementId := { kind := .shieldCounterPreventDamage, object := some o.id }
+              if (o.status.shield > 0 || alreadyRemovedShield) && !st.shieldRemoved &&
+                  !curApplied.contains shieldId then
+                items := items.push (.prevention {
+                  id := shieldId
+                  source := some o.id
+                  controller := g.controllerOf o
+                  affectedPlayer := affected
+                  kind := .shieldCounterPreventDamage o.id
+                })
+            if let some pid := recipientPlayer? then
+              if g.protectionFromEverything pid then
+                items := items.push (.prevention {
+                  id := { kind := .protectionFromEverythingPlayer, player := some pid }
+                  source := none
+                  controller := some pid
+                  affectedPlayer := pid
+                  kind := .protectionFromEverythingPlayer pid
+                })
+              for em in g.objects do
+                if (em.isOnBattlefield || (em.zone == .command && (g.baseCard em).types.isEmpty)) &&
+                    g.permanentGrantsPlayerProtectionFrom em pid effSrc? then
+                  items := items.push (.prevention {
+                    id := { kind := .protectionPreventDamage, grantor := some em.id, player := some pid }
+                    source := some em.id
+                    controller := g.controllerOf em
                     affectedPlayer := pid
                     kind := .protectionFromEverythingPlayer pid
                   })
-            | _ => pure ()
-        for (_, eff) in g.activeEffects do
-          match eff with
-          | .prevention spec d =>
-            if g.durationActive d then
-              let matchesTarget : Bool :=
+              for (_, eff) in g.activeEffects do
+                match eff with
+                | .playerRule p (.protectionFrom q srcId? ctrl?) d =>
+                  if p == pid && q != .everything && g.durationActive d &&
+                      g.playerProtectionRuleMatches pid q srcId? ctrl? effSrc? then
+                    let rid : ReplacementId :=
+                      { kind := .protectionPreventDamage, grantor := srcId?, player := some pid }
+                    if !items.any (fun it => it.replacementId == rid) then
+                      items := items.push (.prevention {
+                        id := rid
+                        source := srcId?
+                        controller := ctrl?.orElse (fun _ => some pid)
+                        affectedPlayer := pid
+                        kind := .protectionFromEverythingPlayer pid
+                      })
+                | _ => pure ()
+            for (_, eff) in g.activeEffects do
+              match eff with
+              | .prevention spec d =>
+                if g.durationActive d then
+                  let matchesTarget : Bool :=
+                    match spec.kind with
+                    | .preventAllDamageToPermanent tid =>
+                      recipientPerm?.any (·.id == tid)
+                    | .preventAllDamageFromSource sid =>
+                      effSrc?.any (fun s => s.id != noSourceSentinelId && s.id == sid)
+                    | .protectionPreventDamage tid sid =>
+                      recipientPerm?.any (·.id == tid) &&
+                        effSrc?.any (fun s => s.id != noSourceSentinelId && s.id == sid)
+                    | .protectionFromEverythingPlayer pid
+                    | .preventAllDamageToPlayer pid =>
+                      recipientPlayer? == some pid
+                    | .shieldCounterPreventDamage tid =>
+                      recipientPerm?.any (fun o => o.id == tid && (o.status.shield > 0 || alreadyRemovedShield)) &&
+                        !st.shieldRemoved && !curApplied.contains spec.id
+                  if matchesTarget then
+                    let ctrl := spec.controller.orElse (fun _ => spec.source.bind g.findObject? |>.bind g.controllerOf)
+                    items := items.push (.prevention { spec with controller := ctrl, affectedPlayer := affected })
+              | _ => pure ()
+          -- 2. Damage-increasing and damage-multiplying replacements (CR 614.1a / 616.1)
+          if let some src := effSrc? then
+            for o in g.battlefield do
+              let srcCtrl := (g.controllerOf o).getD o.owner
+              let env : EvalEnv := { controller := srcCtrl, sourceId := some o.id }
+              for ab in g.staticAbilities o do
+                match ab with
+                | .replacement cond? spec =>
+                  if cond?.all (EvalExpr.evalCondition g env) then
+                    for sp in spec.flatten do
+                      match sp with
+                      | .modifyDamage sourceScope noncombatOnly recipient mult addExpr =>
+                        if !noncombatOnly || !combat then
+                          let srcMatches : Bool :=
+                            if StaticAbility.isScopeEquippedCreature sourceScope then
+                              o.attachedTo == some src.id
+                            else if StaticAbility.isScopeSelf sourceScope then
+                              src.id == o.id
+                            else
+                              let srcView : ObjectView :=
+                                if src.isLkiSnapshot then .lki (g.snapshot src) else .live src
+                              EvalExpr.evalObjectPred g env srcView sourceScope.pred
+                          let recMatches : Bool :=
+                            match recipient with
+                            | .any => true
+                            | .player pf =>
+                              recipientPlayer?.any (EvalExpr.matchesPlayerFilter g env pf)
+                            | .object of =>
+                              recipientPerm?.any (fun perm => EvalExpr.evalObjectPred g env (.live perm) of.pred)
+                            | .playerOrObject pf of =>
+                              recipientPlayer?.any (EvalExpr.matchesPlayerFilter g env pf) ||
+                                recipientPerm?.any (fun perm => EvalExpr.evalObjectPred g env (.live perm) of.pred)
+                          if srcMatches && recMatches then
+                            if mult > 1 then
+                              let rk : ReplacementEffectKind :=
+                                if StaticAbility.isScopeEquippedCreature sourceScope && mult == 2 then
+                                  .equippedDealsDoubleDamage
+                                else .multiplyDamage
+                              items := items.push (.replacement {
+                                id := { kind := rk, object := some o.id }
+                                source := some o.id
+                                controller := some srcCtrl
+                                affectedPlayer := affected
+                                kind := .multiplyDamage (some src.id) mult
+                              })
+                            else
+                              let bonus := (EvalExpr.evalValue g env addExpr).toNat
+                              if bonus > 0 then
+                                let rk : ReplacementEffectKind :=
+                                  if addExpr == .objectStat .power .this then
+                                    .noncombatDamagePlusSourcePower
+                                  else if addExpr == .const 1 && noncombatOnly then
+                                    .noncombatDamagePlusOne
+                                  else .addNoncombatDamage
+                                items := items.push (.replacement {
+                                  id := { kind := rk, object := some o.id }
+                                  source := some o.id
+                                  controller := some srcCtrl
+                                  affectedPlayer := affected
+                                  kind := .addNoncombatDamage (some src.id) bonus
+                                })
+                      | _ => pure ()
+                | _ => pure ()
+          for (_, eff) in g.activeEffects do
+            match eff with
+            | .replacement spec d =>
+              if g.durationActive d then
                 match spec.kind with
-                | .preventAllDamageToPermanent tid =>
-                  recipientPerm?.any (·.id == tid)
-                | .preventAllDamageFromSource sid =>
-                  effSrc?.any (fun s => s.id != noSourceSentinelId && s.id == sid)
-                | .protectionPreventDamage tid sid =>
-                  recipientPerm?.any (·.id == tid) &&
-                    effSrc?.any (fun s => s.id != noSourceSentinelId && s.id == sid)
-                | .protectionFromEverythingPlayer pid
-                | .preventAllDamageToPlayer pid =>
-                  recipientPlayer? == some pid
-                | .shieldCounterPreventDamage tid =>
-                  recipientPerm?.any (fun o => o.id == tid && (o.status.shield > 0 || alreadyRemovedShield)) &&
-                    !shieldRemoved && !curApplied.contains spec.id
-              if matchesTarget then
-                let ctrl := spec.controller.orElse (fun _ => spec.source.bind g.findObject? |>.bind g.controllerOf)
-                items := items.push (.prevention { spec with controller := ctrl, affectedPlayer := affected })
-          | _ => pure ()
-      -- 2. Damage-increasing and damage-multiplying replacements (CR 614.1a / 616.1)
-      if let some src := effSrc? then
-        for o in g.battlefield do
-          let srcCtrl := (g.controllerOf o).getD o.owner
-          let env : EvalEnv := { controller := srcCtrl, sourceId := some o.id }
-          for ab in g.staticAbilities o do
-            match ab with
-            | .replacement cond? spec =>
-              if cond?.all (EvalExpr.evalCondition g env) then
-                for sp in spec.flatten do
-                  match sp with
-                  | .modifyDamage sourceScope noncombatOnly recipient mult addExpr =>
-                    if !noncombatOnly || !combat then
-                      let srcMatches : Bool :=
-                        if StaticAbility.isScopeEquippedCreature sourceScope then
-                          o.attachedTo == some src.id
-                        else if StaticAbility.isScopeSelf sourceScope then
-                          src.id == o.id
-                        else
-                          let srcView : ObjectView :=
-                            if src.isLkiSnapshot then .lki (g.snapshot src) else .live src
-                          EvalExpr.evalObjectPred g env srcView sourceScope.pred
-                      let recMatches : Bool :=
-                        match recipient with
-                        | .any => true
-                        | .player pf =>
-                          recipientPlayer?.any (EvalExpr.matchesPlayerFilter g env pf)
-                        | .object of =>
-                          recipientPerm?.any (fun perm => EvalExpr.evalObjectPred g env (.live perm) of.pred)
-                        | .playerOrObject pf of =>
-                          recipientPlayer?.any (EvalExpr.matchesPlayerFilter g env pf) ||
-                            recipientPerm?.any (fun perm => EvalExpr.evalObjectPred g env (.live perm) of.pred)
-                      if srcMatches && recMatches then
-                        if mult > 1 then
-                          let rk : ReplacementEffectKind :=
-                            if StaticAbility.isScopeEquippedCreature sourceScope && mult == 2 then
-                              .equippedDealsDoubleDamage
-                            else .multiplyDamage
-                          items := items.push (.replacement {
-                            id := { kind := rk, object := some o.id }
-                            source := some o.id
-                            controller := some srcCtrl
-                            affectedPlayer := affected
-                            kind := .multiplyDamage (some src.id) mult
-                          })
-                        else
-                          let bonus := (EvalExpr.evalValue g env addExpr).toNat
-                          if bonus > 0 then
-                            let rk : ReplacementEffectKind :=
-                              if addExpr == .objectStat .power .this then
-                                .noncombatDamagePlusSourcePower
-                              else if addExpr == .const 1 && noncombatOnly then
-                                .noncombatDamagePlusOne
-                              else .addNoncombatDamage
-                            items := items.push (.replacement {
-                              id := { kind := rk, object := some o.id }
-                              source := some o.id
-                              controller := some srcCtrl
-                              affectedPlayer := affected
-                              kind := .addNoncombatDamage (some src.id) bonus
-                            })
-                  | _ => pure ()
+                | .addNoncombatDamage sid bonus =>
+                  if !combat && (sid.isNone || effSrc?.any (fun s => some s.id == sid)) && bonus > 0 then
+                    items := items.push (.replacement { spec with affectedPlayer := affected })
+                | .multiplyDamage sid _ =>
+                  if sid.isNone || effSrc?.any (fun s => some s.id == sid) then
+                    items := items.push (.replacement { spec with affectedPlayer := affected })
+                | _ => pure ()
             | _ => pure ()
-      for (_, eff) in g.activeEffects do
-        match eff with
-        | .replacement spec d =>
-          if g.durationActive d then
-            match spec.kind with
-            | .addNoncombatDamage sid bonus =>
-              if !combat && (sid.isNone || effSrc?.any (fun s => some s.id == sid)) && bonus > 0 then
-                items := items.push (.replacement { spec with affectedPlayer := affected })
-            | .multiplyDamage sid _ =>
-              if sid.isNone || effSrc?.any (fun s => some s.id == sid) then
-                items := items.push (.replacement { spec with affectedPlayer := affected })
-            | _ => pure ()
-        | _ => pure ()
-      let candidates := items.map ReplacementOrPrevention.toCandidate
-      match g.selectNextReplacementStep candidates curApplied curOrder with
-      | .none => fuel := 0
-      | .needChoice chooser choices ord' =>
-        curOrder := ord'
-        choice? := some (chooser, choices)
-        fuel := 0
-      | .chosen chosen ord' =>
-        curOrder := ord'
-        match items.find? (fun it => it.replacementId == chosen.id) with
-        | none => fuel := 0
-        | some (.prevention pspec) =>
-          curApplied := curApplied.push chosen.id
-          curCause := g.wrapReplacedCause chosen.id curCause (some affected)
-          if curAmount > 0 then
-            preventedAmt := preventedAmt + curAmount.toNat
-          curAmount := 0
-          prevented := true
-          match pspec.kind with
-          | .shieldCounterPreventDamage _ =>
-            if !alreadyRemovedShield then
-              shieldRemoved := true
-              shieldRemoveCause := curCause
-          | _ => pure ()
-        | some (.replacement rspec) =>
-          curApplied := curApplied.push chosen.id
-          curCause := g.wrapReplacedCause chosen.id curCause (some affected)
-          match rspec.kind with
-          | .addNoncombatDamage _ bonus =>
-            curAmount := curAmount + Int.ofNat bonus
-          | .multiplyDamage _ factor =>
-            curAmount := curAmount * Int.ofNat factor
-          | _ => pure ()
-  return {
-    amount := curAmount
-    prevented := prevented
-    preventedAmount := preventedAmt
-    shieldRemoved := shieldRemoved
-    shieldRemoveCause := shieldRemoveCause
-    applied := curApplied
-    cause := curCause
-    choice? := choice?
-  }
+          return (st, items.map fun it => (it.toCandidate, it)))
+      (fun st chosen item =>
+        let curCause := g.wrapReplacedCause chosen.id st.cause (some affected)
+        let st' :=
+          match item with
+          | .prevention pspec =>
+            let preventedAmt :=
+              if st.amount > 0 then st.preventedAmount + st.amount.toNat else st.preventedAmount
+            let (shieldRemoved, shieldRemoveCause) :=
+              match pspec.kind with
+              | .shieldCounterPreventDamage _ =>
+                if !alreadyRemovedShield then (true, curCause)
+                else (st.shieldRemoved, st.shieldRemoveCause)
+              | _ => (st.shieldRemoved, st.shieldRemoveCause)
+            { st with
+              amount := 0
+              prevented := true
+              preventedAmount := preventedAmt
+              shieldRemoved := shieldRemoved
+              shieldRemoveCause := shieldRemoveCause
+              cause := curCause }
+          | .replacement rspec =>
+            let nextAmt :=
+              match rspec.kind with
+              | .addNoncombatDamage _ bonus => st.amount + Int.ofNat bonus
+              | .multiplyDamage _ factor => st.amount * Int.ofNat factor
+              | _ => st.amount
+            { st with amount := nextAmt, cause := curCause }
+        (st', #[], false))
+      (applied := initApplied) (maxSteps := 32)
+  return { res.state with applied := res.applied, choice? := res.choice? }
 
 def markDamageOn (g : Game) (o : GameObject) (n : Int) (msg : String)
     (deathtouch := false) (combat := false) (unpreventable := false)
@@ -624,73 +612,60 @@ def gainLife (g : Game) (p : PlayerId) (n : Nat)
     if g.lifeLocked p || g.lifeCantChange p then
       g.logMsg s!"{pl.name}'s life total can't change"
     else
-      let (finalN, applied, cause', choice?) :
-          Nat × Array ReplacementId × Option EventCause × Option (PlayerId × Array ReplacementId) := Id.run do
-        let mut curN := n
-        let mut curApplied : Array ReplacementId := #[]
-        let mut curCause := cause
-        let mut curOrder := g.replacementOrder
-        let mut choice? : Option (PlayerId × Array ReplacementId) := none
-        let mut fuel := 32
-        while fuel > 0 do
-          fuel := fuel - 1
-          if curN == 0 then
-            fuel := 0
-          else
-            let mut specs : Array (ReplacementSpec × Nat × Nat) := #[]
-            for o in g.battlefield do
-              let srcCtrl := (g.controllerOf o).getD o.owner
-              if g.stillInGame srcCtrl then
-                let env : EvalEnv := { controller := srcCtrl, sourceId := some o.id }
-                for ab in g.staticAbilities o do
-                  match ab with
-                  | .replacement cond? rspec =>
-                    if cond?.all (EvalExpr.evalCondition g env) then
-                      for sp in rspec.flatten do
-                        match sp with
-                        | .modifyLifeGain who add mult =>
-                          if EvalExpr.matchesPlayerFilter g env who p then
-                            let rid : ReplacementId :=
-                              { kind := if mult > 1 then .multiplyLifeGain else .addLifeGain
-                                object := some o.id }
-                            specs := specs.push (
-                              { id := rid
-                                source := some o.id
-                                controller := some srcCtrl
-                                affectedPlayer := p
-                                kind := .modifyLifeGain p add mult }, add, mult)
-                        | _ => pure ()
-                  | _ => pure ()
-            for (_, eff) in g.activeEffects do
-              match eff with
-              | .replacement spec d =>
-                if g.durationActive d then
-                  match spec.kind with
-                  | .modifyLifeGain who add mult =>
-                    if who == p then specs := specs.push ({ spec with affectedPlayer := p }, add, mult)
-                  | _ => pure ()
-              | _ => pure ()
-            let candidates := specs.map (fun (s, _, _) => (ReplacementOrPrevention.replacement s).toCandidate)
-            match g.selectNextReplacementStep candidates curApplied curOrder with
-            | .none => fuel := 0
-            | .needChoice chooser choices ord' =>
-              curOrder := ord'
-              choice? := some (chooser, choices)
-              fuel := 0
-            | .chosen chosen ord' =>
-              curOrder := ord'
-              match specs.find? (fun (s, _, _) => s.id == chosen.id) with
-              | none => fuel := 0
-              | some (_, add, mult) =>
-                curN := curN * mult + add
-                curApplied := curApplied.push chosen.id
-                curCause := g.wrapReplacedCause chosen.id curCause (some p)
-        return (curN, curApplied, curCause, choice?)
-      match choice? with
+      let loop :=
+        g.runReplacementLoopPure (α := Nat × Option EventCause) (β := Nat × Nat)
+          (init := (n, cause))
+          (maxSteps := 32)
+          (collectCandidates := fun (curN, _) =>
+            if curN == 0 then #[]
+            else Id.run do
+              let mut specs : Array (ReplacementCandidate × (Nat × Nat)) := #[]
+              for o in g.battlefield do
+                let srcCtrl := (g.controllerOf o).getD o.owner
+                if g.stillInGame srcCtrl then
+                  let env : EvalEnv := { controller := srcCtrl, sourceId := some o.id }
+                  for ab in g.staticAbilities o do
+                    match ab with
+                    | .replacement cond? rspec =>
+                      if cond?.all (EvalExpr.evalCondition g env) then
+                        for sp in rspec.flatten do
+                          match sp with
+                          | .modifyLifeGain who add mult =>
+                            if EvalExpr.matchesPlayerFilter g env who p then
+                              let rid : ReplacementId :=
+                                { kind := if mult > 1 then .multiplyLifeGain else .addLifeGain
+                                  object := some o.id }
+                              let spec : ReplacementSpec :=
+                                { id := rid
+                                  source := some o.id
+                                  controller := some srcCtrl
+                                  affectedPlayer := p
+                                  kind := .modifyLifeGain p add mult }
+                              specs := specs.push
+                                ((ReplacementOrPrevention.replacement spec).toCandidate, (add, mult))
+                          | _ => pure ()
+                    | _ => pure ()
+              for (_, eff) in g.activeEffects do
+                match eff with
+                | .replacement spec d =>
+                  if g.durationActive d then
+                    match spec.kind with
+                    | .modifyLifeGain who add mult =>
+                      if who == p then
+                        specs := specs.push
+                          ((ReplacementOrPrevention.replacement { spec with affectedPlayer := p }).toCandidate,
+                           (add, mult))
+                    | _ => pure ()
+                | _ => pure ()
+              return specs)
+          (applyChosen := fun (curN, curCause) chosen (add, mult) =>
+            (curN * mult + add, g.wrapReplacedCause chosen.id curCause (some p)))
+      let (finalN, cause') := loop.state
+      match loop.choice? with
       | some (chooser, choices) =>
         g.promptChooseReplacement chooser choices (.gainLife p n cause)
       | none =>
-        let g := g.consumeReplacementOrder applied
+        let g := g.consumeReplacementOrder loop.applied
         if finalN == 0 then g
         else
           let before := pl.life

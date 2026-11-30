@@ -384,6 +384,12 @@ def EventCause.oneShotSourceId? : EventCause → Option ObjectId
   | .replaced _ orig => orig.oneShotSourceId?
   | _ => none
 
+/-- Strip outer `.replaced` wrappers from `EventCause` to recover the underlying
+original cause (CR 614.6). -/
+def EventCause.unreplaced : EventCause → EventCause
+  | .replaced _ orig => orig.unreplaced
+  | other => other
+
 /-- Delayed triggered ability kinds created by resolving effects (CR 603.7). -/
 inductive DelayedTriggerKind where
   /-- Create `count` 1/1 white Bird Soldier creature tokens with flying at the beginning of the next upkeep (The Eagles Are Coming!). -/

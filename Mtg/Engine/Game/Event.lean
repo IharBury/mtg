@@ -1021,15 +1021,45 @@ inductive PutCounterLog where
   | playerPutsOn (player : PlayerId)
   /-- `"<name> received a(n) <kind> counter"` / `"<name> received <k> <kind> counters"`. -/
   | received
+  /-- `"<name> enters with a(n) <kind> counter"` / `"<name> enters with <k> <kind> counters"`. -/
+  | entersWith
 deriving DecidableEq, Repr, Inhabited, BEq
 
-/-- Post-entry log mode for `Choices.putToBattlefieldLoop` once arrival on
+/-- Post-entry log mode for `Entering.enterBattlefieldBatch` once arrival on
 `.battlefield` completes. -/
 inductive PutBattlefieldEntryLog where
   | none
   | enters
   | entersTapped
+  /-- `"<player> puts <name> onto the battlefield[ tapped]"` (`placeSearchedBatch`). -/
+  | playerPuts (p : PlayerId)
 deriving DecidableEq, Repr, Inhabited, BEq
+
+/-- Mode of a generic pause-safe multi-object zone-move batch (`WorkStep.moveBatch`). -/
+inductive MoveBatchKind where
+  /-- Move each card into its owner's graveyard silently (`moveCardsToGraveyardLoop`). -/
+  | toOwnerGraveyard
+  /-- Move each card into its owner's graveyard and log arrival (`placeSearchedGraveyardLoop`). -/
+  | searchedToOwnerGraveyard
+  /-- Exile each card silently (`exileCardsLoop`). -/
+  | exile
+  /-- Exile each card from `p`'s graveyard as a cost with `actor := some p` (`exileZemoBoastCards`). -/
+  | exileFromGraveyard (p : PlayerId)
+  /-- Exile each card, link to `source`'s CR 607.2a `leaveTriggerExile`, and log (`exileSearchedLinkedLoop`). -/
+  | exileLinked (p : PlayerId) (source : Option ObjectId)
+  /-- Return each battlefield permanent to its owner's hand and log arrival (`returnPermanentsToHandLoop`). -/
+  | returnPermanentToOwnerHand
+  /-- Reveal each card, move to `p`'s hand, and log arrival (`placeSearchedHandLoop`). -/
+  | searchedToHand (p : PlayerId)
+  /-- Move each public/hand card to its owner's hand and log (`chooseCardsToHandLoop`). -/
+  | chosenToOwnerHand (p : PlayerId)
+  /-- Move up to `maxLeft` (optionally public-only) cards into `p`'s hand and log (`movePublicCardsToHandLoop`). -/
+  | publicToHand (p : PlayerId) (maxLeft : Nat) (playerPutsStyle : Bool) (requirePublicZone : Bool := true)
+  /-- Discard `(player, cardId)` pairs inside an open batch (`discardHandIdsLoop` / `discardMultiHandIdsLoop`). -/
+  | discard (pairs : Array (PlayerId × ObjectId)) (logEach : Bool)
+  /-- Return each creature on the battlefield owned by `p` to hand, log, and schedule Bird Soldiers (`returnOwnedCreaturesLoop`). -/
+  | returnOwnedCreaturesForBirds (p : PlayerId) (srcId : Option ObjectId) (returnedCount : Nat := 0)
+deriving Inhabited, BEq
 
 /-- Deferred post-step continuation (`Continuations.runPostStep`) resumed after a CR 616.1
 `Pending.chooseReplacement` pause finishes. -/
@@ -1068,10 +1098,6 @@ inductive PostStep where
   | beginDiscardCardsStep (players : Array PlayerId)
   | continueAfterDiscardStep (remaining : Array PlayerId) (samePlayer : Bool := false)
       (count : Nat := 1)
-  | discardHandIdsLoop (p : PlayerId) (ids : Array ObjectId) (logEach : Bool)
-      (cause : Option EventCause)
-  | discardMultiHandIdsLoop (remaining : Array (PlayerId × ObjectId)) (logEach : Bool)
-      (cause : Option EventCause)
   | closeDiscardBatchStep
   | finishSurveilHandMove (p : PlayerId) (fromId : ObjectId) (cardName : String)
       (remainingGy : Array ObjectId) (cause : Option EventCause)
@@ -1093,12 +1119,8 @@ inductive PostStep where
   | runAfterRandom (after : AfterRandom)
   | finishEndCombatPhase (remainingStackIds : Array ObjectId) (actor : PlayerId)
       (cause : EventCause) (sbaDone : Bool)
-  | exileZemoBoastCards (p : PlayerId) (abilityId : ObjectId) (remainingIds : Array ObjectId)
   | grantAdventureExilePermission (controller : PlayerId) (cardId : ObjectId)
       (cause : Option EventCause)
-  | exileSearchedLinkedLoop (p : PlayerId) (remainingIds : Array ObjectId)
-      (sourceId : Option ObjectId) (cause : Option EventCause)
-      (pendingFromId : Option ObjectId := none)
   | grantPlayUntilEndOfNextTurn (p : PlayerId) (cardId : ObjectId) (cause : Option EventCause)
   | finishExileUntilSourceLeaves (sourceId : Option ObjectId) (fromId : ObjectId)
   | exileTopForPlayLoop (fromPlayer caster : PlayerId) (remaining : Nat) (mayCastStyle : Bool)
@@ -1141,26 +1163,13 @@ inductive PostStep where
   | gainLifePlayer (p : PlayerId) (amount : Nat) (cause : Option EventCause := none)
   | drawCardsPlayer (p : PlayerId) (amount : Nat) (cause : Option EventCause := none)
   | sheHulkAfterDamage (p : PlayerId) (startIdx : Nat) (sourceId : Option ObjectId := none)
-  | damageUpToOneAndPlayerLoop (controller : PlayerId) (kind : TargetSpec)
-      (remaining : Array (Nat × Target)) (n : Nat) (srcName : String)
-      (sourceId : Option ObjectId) (cause : Option EventCause)
-      (startEventIdx : Option Nat := none)
   | applyAggregatedLifelink (startEventIdx : Nat) (cause : Option EventCause)
-  | movePublicCardsToHandLoop (p : PlayerId) (remainingIds : Array ObjectId)
-      (maxLeft : Nat) (playerPutsStyle : Bool) (cause : Option EventCause)
-      (pendingCard : Option (ObjectId × String) := none)
-      (requirePublicZone : Bool := true)
   | exileOpponentLibrariesLoop (remainingOpps : Array PlayerId)
       (curOpp : Option PlayerId := none) (curIds : Array ObjectId := #[])
       (movedAnyForCur : Bool := false) (pendingId : Option ObjectId := none)
   /-- Log `msg` only if `cardId` arrived in `owner`'s graveyard (CR 614.6); also
   used for the CR 303.4g stack-Aura graveyard log. -/
   | logDiscardIfInGraveyard (cardId : ObjectId) (owner : PlayerId) (msg : String)
-  /-- Resume `chooseCardsToHandLoop`; `pendingCard` is the card whose
-  owner's-hand arrival (CR 400.3 / 614.6) is still to be logged. -/
-  | chooseCardsToHandLoop (p : PlayerId) (remainingIds : Array ObjectId)
-      (cause : Option EventCause)
-      (pendingCard : Option (ObjectId × PlayerId × String) := none)
   /-- Log `msg` only if some counter kind on `targetId` increased over `before`
   (CR 122.1 / 614.6). -/
   | logIfCountersIncreased (targetId : ObjectId) (before : CounterBag) (msg : String)
@@ -1168,16 +1177,8 @@ inductive PostStep where
   | finishAbilityResolution (snap : EventObject) (controller : PlayerId)
       (sourceId : Option ObjectId) (sagaChapter : Option Nat)
       (ab? : Option TriggeredAbility) (alreadyResolved : Bool)
-  | returnToHandLoop (remainingIds : Array ObjectId) (cause : Option EventCause := none)
-  | returnOwnedCreaturesLoop (p : PlayerId) (remainingIds : Array ObjectId)
-      (cause : EventCause) (srcId : Option ObjectId) (returnedCount : Nat := 0)
-      (pendingCard : Option (ObjectId × PlayerId × String) := none)
-  | placeSearchedHandLoop (p : PlayerId) (remainingIds : Array ObjectId)
-      (cause : Option EventCause := none)
-      (pendingCard : Option (ObjectId × String) := none)
   | applyRiddlesToHandLoop (p : PlayerId) (remainingHand : Array ObjectId)
       (toGy : Array ObjectId)
-  | exileCardsLoop (remainingIds : Array ObjectId) (cause : Option EventCause := none)
   | finishInspectLibraryRest (p : PlayerId) (restSpec : RestPlacement)
       (rest : Array ObjectId) (cause : EventCause)
   | fightCreatures (srcId destId : ObjectId) (cause : Option EventCause := none)
@@ -1390,13 +1391,15 @@ inductive InterpCont where
   /-- Remaining objects in a multi-object zone move loop. -/
   | afterMoveLoop (remainingIds : Array ObjectId) (dest : DestZoneSpec)
       (verb : ZoneVerb) (mods : MoveMods) (cause : EventCause)
-  /-- Remaining permanents in a multi-permanent damage loop with aggregated lifelink. -/
-  | afterDamagePermanentsLoop (remainingIds : Array ObjectId) (amt : Nat) (srcName : String)
-      (srcSnap? : Option EventObject) (oppOnlyCtrl? : Option PlayerId)
-      (startEventIdx : Nat) (cause : EventCause)
-  /-- Remaining targets in a divided-damage loop with mid-pause CR 608.2b legality recheck and aggregated lifelink. -/
-  | afterDividedDamageLoop (remaining : Array (Nat × Target × Nat)) (srcName : String)
+  /-- Remaining targets in a unified damage batch loop with optional slot
+  re-legality checks, opponent-permanent filter, excess-damage tracking, and
+  aggregated lifelink. -/
+  | afterDamageBatch (remaining : Array (Option Nat × Target × Nat)) (srcName : String)
       (srcSnap? : Option EventObject) (startEventIdx : Nat) (cause : EventCause)
+      (oppOnlyCtrl? : Option PlayerId := none)
+      (logIllegalSlot : Bool := false)
+      (trackExcess : Bool := false) (accumExcess : Nat := 0)
+      (pendingExcess? : Option (ObjectId × Nat × Nat) := none)
   /-- Remaining targets in a multi-object `execCounterOp` loop with CR 800.4c pause handling. -/
   | afterCounterOpLoop (remainingIds : Array ObjectId) (mode : CounterModifyMode)
       (cause : EventCause) (distributeShares? : Option (Array Nat) := none)
@@ -1408,12 +1411,6 @@ inductive InterpCont where
   removal or placement paused on CR 800.4c / 616.1 (CR 122.5). -/
   | afterMoveCountersPut (targetId : ObjectId) (remainingCounters : Array (CounterKind × Nat))
       (cause : EventCause)
-  /-- Remaining targets in a mixed-recipient or `trackExcess` damage loop with
-  pause-safe batch deferral, excess-damage accumulation, and aggregated lifelink. -/
-  | afterMixedDamageLoop (remaining : Array (Target × Nat)) (srcName : String)
-      (srcSnap? : Option EventObject) (startEventIdx : Nat) (cause : EventCause)
-      (trackExcess : Bool := false) (accumExcess : Nat := 0)
-      (pendingExcess? : Option (ObjectId × Nat × Nat) := none)
   /-- Create and offer copies from `origIds` that arrived in exile after the
   exile batch has closed (CR 608.2c / 616.1 / 707.12). -/
   | afterCopyAndCastCopies (origIds : Array ObjectId) (gp : GrantPlayPermSpec) (cause : EventCause)
@@ -1692,16 +1689,10 @@ inductive WorkStep where
       (skipReplace : Bool := false)
   | dealAssignedCombatDamage (startIdx : Nat := 0)
   | gainLife (p : PlayerId) (n : Nat) (cause : Option EventCause)
-  | addPlusOnePlusOneTo (targetId : ObjectId) (n : Nat) (entersWith : Bool)
-      (byPlayer : Option PlayerId) (cause : Option EventCause)
-  | addCounters (targetId : ObjectId) (kind : CounterKind) (n : Nat)
-      (entersWith : Bool) (byPlayer : Option PlayerId) (cause : Option EventCause)
-  | recordPutCounters (targetId : ObjectId) (kind : CounterKind) (n : Nat)
-      (byPlayer : Option PlayerId) (cause : Option EventCause)
-  | putCountersDeferredLog (targetId : ObjectId) (kind : CounterKind) (n : Nat)
-      (byPlayer : Option PlayerId) (logKind : PutCounterLog) (cause : Option EventCause)
-  | logPutCounterDelta (targetId : ObjectId) (kind : CounterKind) (before : Nat)
-      (logKind : PutCounterLog)
+  | putCounters (targetId : ObjectId) (kind : CounterKind) (n : Nat)
+      (byPlayer : Option PlayerId := none) (cause : Option EventCause := none)
+      (log? : Option PutCounterLog := none) (entersWith : Bool := false)
+      (requireSaga : Bool := false)
   | move (id : ObjectId) (dest : Zone) (controller : Option PlayerId)
       (verb : Option ZoneVerb)
       (actor : Option PlayerId) (faceDown? : Option Bool) (tapped : Bool)
@@ -1778,7 +1769,6 @@ inductive WorkStep where
   | untapPermanent (targetId : ObjectId) (duringUntapStep : Bool := false)
       (logUntap : Bool := true) (cause : Option EventCause := none)
   | untapStepPermanents (ids : Array ObjectId)
-  | addLoreCounters (sagaId : ObjectId) (n : Nat) (cause : Option EventCause)
   | addLoreAfterDrawStep (sagaIds : Array ObjectId)
   | copyNontokenCreatures (controller : PlayerId) (snapshots : Array CardDef)
       (cause : Option EventCause)
@@ -1849,11 +1839,6 @@ inductive WorkStep where
       (attach : Option ObjectId) (cause : Option EventCause) (startEventIdx : Nat := 0)
   | finishPlaceSearched (p : PlayerId) (fromId : ObjectId) (name : String)
       (tapped : Bool) (cause : Option EventCause)
-  | placeSearchedBatch (p : PlayerId) (remainingIds : Array ObjectId) (tapped : Bool)
-      (cause : Option EventCause)
-      (entered : Array (ObjectId × String) := #[])
-      (preBattlefield : Option (Array GameObject) := none)
-      (extraEntersWith : CounterBag := #[])
   | finishSearchAfterPlace (p : PlayerId) (fromId : Option ObjectId)
       (dest : SearchDest) (after : Option Instruction) (fromLibrary : Bool)
       (handRest : Array ObjectId := #[]) (cause : Option EventCause := none)
@@ -1899,24 +1884,25 @@ inductive WorkStep where
       (cause : Option EventCause := none)
       (createBeastFor : Option PlayerId := none)
       (passiveLog : Bool := false)
-  | putToBattlefieldLoop (controller : PlayerId) (remainingIds : Array ObjectId)
-      (enteredFromIds : Array ObjectId := #[]) (useCardOwner : Bool := false)
-      (haste : Bool := false) (tapped : Bool := false)
-      (isLandEnters : Bool := false) (onlyFoodArtifact : Bool := false)
+  | enterBattlefieldBatch (controller : PlayerId) (remainingIds : Array ObjectId)
+      (entered : Array (ObjectId × String) := #[])
+      (useCardOwner : Bool := false) (haste : Bool := false)
+      (tapped : Bool := false) (onlyFoodArtifact : Bool := false)
       (entryLog : PutBattlefieldEntryLog := .none)
+      (extraEntersWith : CounterBag := #[])
       (cause : Option EventCause := none)
       (preBattlefield : Option (Array GameObject) := none)
-  | returnLinkedExileLoop (remainingIds : Array ObjectId)
+      (pauseOnAnyPending : Bool := false)
+  | moveBatch (ids : Array ObjectId) (kind : MoveBatchKind)
       (cause : Option EventCause := none)
-      (enteredFromIds : Array ObjectId := #[])
-      (preBattlefield : Option (Array GameObject) := none)
-      (pendingLog : Option (ObjectId × Zone) := none)
+      (pendingLog : Option (ObjectId × PlayerId × String) := none)
   | putShadowCounter (targetId : ObjectId)
   | finishShadowCounter (targetId : ObjectId) (before : Nat)
   | finishLinkedExileMove (remainingIds : Array ObjectId)
       (preBattlefield : Option (Array GameObject) := none)
       (pendingLog : Option (ObjectId × Zone) := none)
       (enteredFromIds : Array ObjectId := #[])
+      (cause : Option EventCause := none)
   | untapPermanentsLoop (remainingIds : Array ObjectId)
       (cause : Option EventCause := none)
       (logged : Bool := false) (sourceId : Option ObjectId := none)
@@ -1946,9 +1932,6 @@ inductive WorkStep where
       (cause : Option EventCause := none)
       (pendingLog : Option (ObjectId × String) := none)
       (extraSkipIds : Array ObjectId := #[])
-  | moveCardsToGraveyardLoop (ids : Array ObjectId) (cause : Option EventCause := none)
-  | placeSearchedGraveyardLoop (ids : Array ObjectId) (cause : Option EventCause := none)
-      (pendingLog : Option (ObjectId × PlayerId × String) := none)
   | runPostCastCleanup (cleanup : PostCastCleanup)
   | continueCheckpointReplay (state : CheckpointReplayState)
   | phaseOutPermanentsLoop (remainingIds : Array ObjectId)

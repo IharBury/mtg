@@ -264,40 +264,9 @@ an open or standalone batch, pausing on `Pending.chooseReplacement` or
 def movePublicCardsToHandLoop (g : Game) (p : PlayerId) (remainingIds : Array ObjectId)
     (maxLeft : Nat) (playerPutsStyle : Bool) (cause : Option EventCause)
     (pendingCard : Option (ObjectId × String) := none)
-    (requirePublicZone : Bool := true) : Game := Id.run do
-  if g.sbaPaused then
-    return g.chainWork
-      (.finishPostStep (.movePublicCardsToHandLoop p remainingIds maxLeft playerPutsStyle cause
-        pendingCard requirePublicZone))
-  let mut g := g
-  let mut left := maxLeft
-  if let some (cid, cname) := pendingCard then
-    if (g.followMovedToZone? cid (· == .hand p)).isSome then
-      g := g.logMsg
-        (if playerPutsStyle then s!"{(g.player p).name} puts {cname} into their hand"
-         else s!"{cname} is put into {(g.player p).name}'s hand")
-  if !g.stillInGame p then
-    return g
-  for i in [0:remainingIds.size] do
-    let id := remainingIds[i]!
-    match g.findObject? id with
-    | some o =>
-      if left > 0 && (!requirePublicZone || isPublicZone o.zone) then
-        let name := g.name o
-        left := left - 1
-        let (g', _) := g.move id (.hand p) none (cause := cause)
-        g := g'
-        if g.sbaPaused then
-          let rem := remainingIds.extract (i + 1) remainingIds.size
-          return g.chainWork
-            (.finishPostStep (.movePublicCardsToHandLoop p rem left playerPutsStyle cause
-              (some (id, name)) requirePublicZone))
-        if (g.followMovedToZone? id (· == .hand p)).isSome then
-          g := g.logMsg
-            (if playerPutsStyle then s!"{(g.player p).name} puts {name} into their hand"
-             else s!"{name} is put into {(g.player p).name}'s hand")
-    | none => pure ()
-  return g
+    (requirePublicZone : Bool := true) : Game :=
+  g.runMoveBatch remainingIds (.publicToHand p maxLeft playerPutsStyle requirePublicZone)
+    cause (pendingCard.map fun (cid, nm) => (cid, p, nm))
 
 /-- Move milled cards matching `pred` from the public zone they entered into
 `p`'s hand (CR 701.17c). -/
@@ -635,38 +604,10 @@ def proliferateTarget (g : Game) (controller : PlayerId) (targets : Array Target
       | Target.card _ => g.logMsg "The target is no longer legal") sourceId
     (some "The target is no longer legal")
 
-private def logChosenCardToHand (g : Game) (p : PlayerId) (id : ObjectId)
-    (owner : PlayerId) (name : String) : Game :=
-  if (g.followMovedToZone? id (· == .hand owner)).isSome then
-    if owner == p then g.logMsg s!"{(g.player p).name} puts {name} into their hand"
-    else g.logMsg s!"{(g.player p).name} puts {name} into {(g.player owner).name}'s hand"
-  else g
-
 def chooseCardsToHandLoop (g : Game) (p : PlayerId) (remainingIds : Array ObjectId)
     (cause : Option EventCause) (pendingCard : Option (ObjectId × PlayerId × String) := none) :
-    Game := Id.run do
-  if g.sbaPaused then
-    return g.chainWork
-      (.finishPostStep (.chooseCardsToHandLoop p remainingIds cause pendingCard))
-  let mut g := g
-  if let some (cid, owner, name) := pendingCard then
-    g := g.logChosenCardToHand p cid owner name
-  for i in [0:remainingIds.size] do
-    let id := remainingIds[i]!
-    match g.findObject? id with
-    | some o =>
-      if isPublicZone o.zone || o.zone == .hand o.owner then
-        let owner := o.owner
-        let name := g.name o
-        let (g', _) := g.move id (.hand owner) none (cause := cause)
-        g := g'
-        if g.sbaPaused then
-          let rem := remainingIds.extract (i + 1) remainingIds.size
-          return g.chainWork
-            (.finishPostStep (.chooseCardsToHandLoop p rem cause (some (id, owner, name))))
-        g := g.logChosenCardToHand p id owner name
-    | none => pure ()
-  return g
+    Game :=
+  g.runMoveBatch remainingIds (.chosenToOwnerHand p) cause pendingCard
 
 @[export mtg_game_finish_choose_cards]
 def finishChooseCards (g : Game) (p : PlayerId) (chosen : Array ObjectId)
@@ -895,49 +836,6 @@ def createCommandObject (g : Game) (p : PlayerId) (card : CardDef)
       g.createEffect (.commandEmblemUntilTurnOf obj.id q) (cause := some effCause)
     | none => g
 
-/-- Deal `n` damage to each `remaining` target permanent or player one at a
-time, pausing across `Pending.chooseReplacement` before checking subsequent
-targets. -/
-partial def damageUpToOneAndPlayerLoop (g : Game) (controller : PlayerId)
-    (spec : TargetSpec) (remaining : Array (Nat × Target)) (n : Nat)
-    (srcName : String) (sourceId : Option ObjectId)
-    (cause? : Option EventCause)
-    (startEventIdx : Option Nat := none) : Game :=
-  let sIdx := startEventIdx.getD g.events.size
-  if g.sbaPaused then
-    g.chainWork
-      (.finishPostStep (.damageUpToOneAndPlayerLoop controller spec remaining n srcName sourceId cause? (some sIdx)))
-  else
-    let c := cause?.orElse (fun _ => g.currentBatch.bind (·.2))
-    match remaining[0]? with
-    | none =>
-      g.applyAggregatedLifelinkSince sIdx (cause := c)
-    | some (i, t) =>
-      let rest := remaining.extract 1 remaining.size
-      let src? :=
-        (g.resolvingSpell.bind g.damageSourceById?).orElse (fun _ => sourceId.bind g.damageSourceById?)
-      let g :=
-        match t with
-        | Target.permanent id =>
-          if g.targetLegalAt controller spec i t sourceId then
-            match g.findObject? id with
-            | some o =>
-              g.dealDamageFrom srcName o n (source := src?) (cause := c)
-                (suppressLifelink := true)
-            | none => g
-          else g.illegalAbilityTarget t
-        | Target.player pid =>
-          if g.targetLegalAt controller spec i t sourceId then
-            g.dealDamageToPlayer pid n (source := src?) (cause := c)
-              (suppressLifelink := true)
-          else g.illegalAbilityTarget t
-        | _ => g
-      if g.sbaPaused then
-        g.chainWork
-          (.finishPostStep (.damageUpToOneAndPlayerLoop controller spec rest n srcName sourceId c (some sIdx)))
-      else
-        g.damageUpToOneAndPlayerLoop controller spec rest n srcName sourceId c (some sIdx)
-
 /-- Exile all but the bottom card of each opponent's library, pausing across
 `Pending.chooseReplacement` and logging per opponent only when at least one
 card arrived in `.exile` (or the library already had at most one card). -/
@@ -1006,30 +904,10 @@ sequentially inside an open or standalone batch, pausing on
 def returnPermanentsToHandLoop (g : Game) (remainingIds : Array ObjectId)
     (cause : Option EventCause := none) : Game :=
   if remainingIds.isEmpty then g
-  else if g.sbaPaused then
-    g.chainWork
-      (.finishPostStep (.returnToHandLoop remainingIds cause))
+  else if remainingIds.size > 1 && g.currentBatch.isNone && !g.sbaPaused then
+    g.withBatch cause fun g => g.runMoveBatch remainingIds .returnPermanentToOwnerHand cause
   else
-    let runLoop (g : Game) : Game := Id.run do
-      let mut g := g
-      for i in [0:remainingIds.size] do
-        let id := remainingIds[i]!
-        match g.findObject? id with
-        | some o =>
-          if o.isOnBattlefield then
-            g := g.returnToHand o.id o.owner (cause := cause)
-            if g.sbaPaused then
-              let rem := remainingIds.extract (i + 1) remainingIds.size
-              if !rem.isEmpty then
-                g := g.chainWork
-                  (.finishPostStep (.returnToHandLoop rem cause))
-              return g
-        | none => pure ()
-      return g
-    if remainingIds.size > 1 && g.currentBatch.isNone then
-      g.withBatch cause runLoop
-    else
-      runLoop g
+    g.runMoveBatch remainingIds .returnPermanentToOwnerHand cause
 
 def returnCreaturesNotOfType (g : Game) (chosen : CardSubtype) : Game :=
   let ids := (g.battlefield.filter (fun o => g.isCreature o && !g.hasSubtype o chosen)).map (·.id)

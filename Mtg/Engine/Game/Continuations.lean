@@ -192,10 +192,6 @@ partial def stepPostStep (g : Game) (step : PostStep) : Game :=
     g.beginDiscardCards players (resuming := g.thirstDiscardsLeft > 0 || g.discardBatch.isSome)
   | .continueAfterDiscardStep remaining samePlayer count =>
     g.continueAfterDiscard remaining (samePlayer := samePlayer) (count := count)
-  | .discardHandIdsLoop p ids logEach cause =>
-    g.discardHandIdsLoop p ids (logEach := logEach) (cause := cause)
-  | .discardMultiHandIdsLoop remaining logEach cause =>
-    g.discardMultiHandIdsLoop remaining (logEach := logEach) (cause := cause)
   | .closeDiscardBatchStep =>
     g.closeCurrentDiscardBatch
   | .logPutsIntoHand revealer fromId cardName =>
@@ -217,8 +213,6 @@ partial def stepPostStep (g : Game) (step : PostStep) : Game :=
     g.logCreatedTokensSummary controller startEventIdx
   | .putRestOnBottomRandom p rest cause =>
     g.putRestOnBottomRandom p rest (cause := cause)
-  | .returnToHandLoop remainingIds cause =>
-    g.returnPermanentsToHandLoop remainingIds (cause := cause)
   | .millSourceInfluenceCount controller sourceId =>
     if g.stillInGame controller then
       let n := ((g.damageSourceById? sourceId).map (·.status.influence)).getD 0
@@ -474,8 +468,6 @@ partial def stepPostStep (g : Game) (step : PostStep) : Game :=
     g.runInGameAfterRandom after (guardDeparted := true)
   | .finishEndCombatPhase rem actor cause sbaDone =>
     g.endCombatPhaseContinue rem actor cause sbaDone
-  | .exileZemoBoastCards p abilityId remainingIds =>
-    g.exileZemoBoastCards p abilityId remainingIds
   | .grantAdventureExilePermission controller cardId cause =>
     match g.followMovedToZone? cardId (· == .exile) with
     | some o =>
@@ -485,8 +477,6 @@ partial def stepPostStep (g : Game) (step : PostStep) : Game :=
         (g.createEffect (.playPermission o.id { player := controller, fromAdventure := true }) (cause := cause))
           |>.logMsg s!"{g.name o} is exiled. {(g.player controller).name} may cast it for as long as it remains exiled (CR 716.3d)"
     | none => g
-  | .exileSearchedLinkedLoop p remainingIds sourceId cause pendingFromId =>
-    g.exileSearchedLinkedLoop p remainingIds sourceId cause pendingFromId
   | .grantPlayUntilEndOfNextTurn p cardId cause =>
     match g.followMovedToZone? cardId (· == .exile) with
     | some moved =>
@@ -604,26 +594,14 @@ partial def stepPostStep (g : Game) (step : PostStep) : Game :=
         | none => g
       g.logMsg "The Sensational She-Hulk deals damage (only once each turn)"
     else g
-  | .damageUpToOneAndPlayerLoop controller kind remaining n srcName sourceId cause startEventIdx =>
-    g.damageUpToOneAndPlayerLoop controller kind remaining n srcName sourceId cause startEventIdx
   | .applyAggregatedLifelink startEventIdx cause =>
     g.applyAggregatedLifelinkSince startEventIdx (cause := cause)
-  | .movePublicCardsToHandLoop p remainingIds maxLeft playerPutsStyle cause pendingCard requirePublicZone =>
-    g.movePublicCardsToHandLoop p remainingIds maxLeft playerPutsStyle cause pendingCard requirePublicZone
   | .exileOpponentLibrariesLoop remainingOpps curOpp curIds movedAnyForCur pendingId =>
     g.exileOpponentLibrariesLoop remainingOpps curOpp curIds movedAnyForCur pendingId
   | .logDiscardIfInGraveyard cardId owner msg =>
     if (g.followMovedToZone? cardId (· == .graveyard owner)).isSome then g.logMsg msg else g
-  | .chooseCardsToHandLoop p remainingIds cause pendingCard =>
-    g.chooseCardsToHandLoop p remainingIds cause pendingCard
-  | .returnOwnedCreaturesLoop p remainingIds cause srcId returnedCount pendingCard =>
-    g.returnOwnedCreaturesLoop p remainingIds cause srcId returnedCount pendingCard
-  | .placeSearchedHandLoop p remainingIds cause pendingCard =>
-    g.placeSearchedHandLoop p remainingIds (cause := cause) (pendingCard := pendingCard)
   | .applyRiddlesToHandLoop p remainingHand toGy =>
     g.applyRiddlesToHandLoop p remainingHand toGy
-  | .exileCardsLoop remainingIds cause =>
-    g.exileCardsLoop remainingIds (cause := cause)
   | .logIfCountersIncreased targetId before msg =>
     g.logIfCountersIncreased targetId before msg
   | .afterTriggerTargetsChosen =>
@@ -880,24 +858,9 @@ def stepWorkStep (g : Game) (step : WorkStep) : Game :=
     g.dealAssignedCombatDamage startIdx (isResume := true)
   | .gainLife p n cause =>
     g.gainLife p n (cause := cause)
-  | .addPlusOnePlusOneTo targetId n entersWith byPlayer cause =>
-    match g.findObject? targetId with
-    | some tgt =>
-      g.addPlusOnePlusOneTo tgt n (entersWith := entersWith) (byPlayer := byPlayer)
-        (cause := cause)
-    | none => g
-  | .addCounters targetId kind n entersWith byPlayer cause =>
-    match g.findObject? targetId with
-    | some tgt =>
-      g.addCounters tgt kind n (entersWith := entersWith) (byPlayer := byPlayer)
-        (cause := cause)
-    | none => g
-  | .recordPutCounters targetId kind n byPlayer cause =>
-    g.recordPutCounters targetId kind n byPlayer (cause := cause)
-  | .putCountersDeferredLog targetId kind n byPlayer logKind cause =>
-    g.putCountersDeferredLog targetId kind n byPlayer logKind (cause := cause)
-  | .logPutCounterDelta targetId kind before logKind =>
-    g.logPutCounterDelta targetId kind before logKind
+  | .putCounters targetId kind n byPlayer cause log? entersWith requireSaga =>
+    g.putCountersCore targetId kind n (byPlayer := byPlayer) (cause := cause)
+      (log? := log?) (entersWith := entersWith) (requireSaga := requireSaga)
   | .move id dest controller verb actor faceDown? tapped
       attacking attackingTarget transformed returnedAsArtifact onlyFoodArtifact
       extraEntersWith libraryPosition fromStackTime applyHope preBattlefield
@@ -994,14 +957,6 @@ def stepWorkStep (g : Game) (step : WorkStep) : Game :=
     | none => g
   | .untapStepPermanents ids =>
     g.untapStepPermanents ids
-  | .moveCardsToGraveyardLoop ids cause =>
-    g.moveCardsToGraveyardLoop ids cause
-  | .placeSearchedGraveyardLoop ids cause pendingLog =>
-    g.placeSearchedGraveyardLoop ids cause pendingLog
-  | .addLoreCounters sagaId n cause =>
-    match g.findObject? sagaId with
-    | some saga => g.addLoreCounters saga n (cause := cause)
-    | none => g
   | .addLoreAfterDrawStep sagaIds =>
     g.addLoreAfterDrawStepIds sagaIds
   | .copyNontokenCreatures controller snapshots cause =>
@@ -1093,10 +1048,6 @@ def stepWorkStep (g : Game) (step : WorkStep) : Game :=
     g.finishFreshAmass controller subtype n attach (cause := cause) (startEventIdx := startEventIdx)
   | .finishPlaceSearched p fromId name tapped _ =>
     g.finishPlaceSearched p fromId name tapped
-  | .placeSearchedBatch p remainingIds tapped cause entered preBattlefield extraEntersWith =>
-    g.placeSearchedBatch p remainingIds tapped (cause := cause)
-      (entered := entered) (preBattlefield := preBattlefield)
-      (extraEntersWith := extraEntersWith)
   | .finishSearchAfterPlace p fromId dest after fromLibrary handRest cause =>
     g.finishSearchAfterPlace p fromId dest after fromLibrary handRest cause
   | .surveilMoveLoop p remainingGy cause =>
@@ -1138,25 +1089,28 @@ def stepWorkStep (g : Game) (step : WorkStep) : Game :=
     g.sacrificePermanentsLoop remaining
       (preBattlefield := preBattlefield) (cause := cause)
       (createBeastFor := createBeastFor) (passiveLog := passiveLog)
-  | .putToBattlefieldLoop controller remainingIds enteredFromIds useCardOwner haste tapped isLandEnters onlyFoodArtifact entryLog cause preBattlefield =>
-    g.putToBattlefieldLoop controller remainingIds
-      (enteredFromIds := enteredFromIds) (useCardOwner := useCardOwner)
-      (haste := haste) (tapped := tapped) (isLandEnters := isLandEnters)
-      (onlyFoodArtifact := onlyFoodArtifact) (entryLog := entryLog) (cause := cause)
-      (preBattlefield := preBattlefield)
-  | .returnLinkedExileLoop remainingIds cause enteredFromIds preBattlefield pendingLog =>
-    g.returnLinkedExileLoop remainingIds (cause := cause)
-      (enteredFromIds := enteredFromIds) (preBattlefield := preBattlefield)
-      (pendingLog := pendingLog)
+  | .enterBattlefieldBatch controller remainingIds entered useCardOwner haste tapped
+      onlyFoodArtifact entryLog extraEntersWith cause preBattlefield pauseOnAnyPending =>
+    g.enterBattlefieldBatch controller remainingIds entered
+      (useCardOwner := useCardOwner) (haste := haste) (tapped := tapped)
+      (onlyFoodArtifact := onlyFoodArtifact) (entryLog := entryLog)
+      (extraEntersWith := extraEntersWith) (cause := cause)
+      (preBattlefield := preBattlefield) (pauseOnAnyPending := pauseOnAnyPending)
+  | .moveBatch ids kind cause pendingLog =>
+    g.runMoveBatch ids kind cause pendingLog
   | .putShadowCounter targetId =>
     match g.findObject? targetId with
     | some o => g.putShadowCounter o
     | none => g
   | .finishShadowCounter targetId before =>
     g.finishShadowCounter targetId before
-  | .finishLinkedExileMove remainingIds preBattlefield pendingLog enteredFromIds =>
-    if preBattlefield.isSome || pendingLog.isSome || !enteredFromIds.isEmpty then
-      g.runLinkedExileBatch remainingIds preBattlefield pendingLog enteredFromIds
+  | .finishLinkedExileMove remainingIds preBattlefield pendingLog enteredFromIds cause =>
+    if preBattlefield.isSome || pendingLog.isSome || !enteredFromIds.isEmpty || cause.isSome then
+      let g := g.runLinkedExileBatch remainingIds preBattlefield pendingLog enteredFromIds
+        (cause := cause)
+      if cause.isSome && g.currentBatch.isNone && !g.sbaPaused then
+        g.promptTriggerTargetsIfNeeded
+      else g
     else
       g.returnLinkedExileMoves remainingIds
   | .untapPermanentsLoop remainingIds cause logged sourceId =>

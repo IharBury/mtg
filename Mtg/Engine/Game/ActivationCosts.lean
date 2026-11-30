@@ -60,10 +60,6 @@ def cheapestFirst (g : Game) (cands : Array GameObject) : Array GameObject :=
   let key (x : GameObject) : Nat := (if x.printed.isToken then 0 else 1000) + g.objectManaValue x
   cands.qsort (fun a b => key a < key b)
 
-private def unreplacedCostCause : EventCause → EventCause
-  | .replaced _ orig => unreplacedCostCause orig
-  | other => other
-
 /-- Whether `sid` was already sacrificed from the battlefield as a cost for
 `forObject` (CR 601.2h). -/
 def sourceSacrificedForCost (g : Game) (sid : ObjectId) (forObject : Option ObjectId)
@@ -75,7 +71,7 @@ def sourceSacrificedForCost (g : Game) (sid : ObjectId) (forObject : Option Obje
     slice.any fun
       | .rules _ (.zone (.moved before _ .battlefield _ ..)) cause _ =>
         before.id == some sid &&
-          match unreplacedCostCause cause with
+          match cause.unreplaced with
           | .costPayment .sacrifice _ (some f) => f == fid
           | _ => false
       | _ => false
@@ -91,7 +87,7 @@ def sourceDiscardedFromHandForCost (g : Game) (sid : ObjectId) (forObject : Opti
     slice.any fun
       | .rules _ (.zone (.moved before _ (.hand _) _ ..)) cause _ =>
         before.id == some sid &&
-          match unreplacedCostCause cause with
+          match cause.unreplaced with
           | .costPayment .discard _ (some f) => f == fid
           | _ => false
       | _ => false
@@ -106,7 +102,7 @@ def sourceTappedForCost (g : Game) (sid : ObjectId) (forObject : Option ObjectId
     slice.any fun
       | .rules _ (.permanent (.tapped snap _)) cause _ =>
         snap.id == some sid &&
-          match unreplacedCostCause cause with
+          match cause.unreplaced with
           | .costPayment .tap _ (some f) => f == fid
           | _ => false
       | _ => false
@@ -123,7 +119,7 @@ def sourceCounterCostPaidFor (g : Game) (sid : ObjectId) (forObject : Option Obj
     slice.any fun
       | .rules _ (.permanent (.counters (.object snap) ck ..)) cause _ =>
         snap.id == some sid && counterKind?.all (· == ck) &&
-          match unreplacedCostCause cause with
+          match cause.unreplaced with
           | .costPayment k _ (some f) => k == costKind && f == fid
           | _ => false
       | _ => false
@@ -136,7 +132,7 @@ def sourceRemovedByCostSince (g : Game) (p : PlayerId) (sid : ObjectId)
   slice.any fun
     | .rules _ (.zone (.moved before _ .battlefield _ ..)) cause _ =>
       before.id == some sid &&
-        match unreplacedCostCause cause with
+        match cause.unreplaced with
         | .costPayment .sacrifice q _ | .costPayment .exile q _ => q == p
         | _ => false
     | _ => false

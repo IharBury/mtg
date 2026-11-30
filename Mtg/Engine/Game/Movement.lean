@@ -69,12 +69,6 @@ def createsWolfOnOppExileDeath? (g : Game) (o : GameObject) : Bool :=
       | .exileInsteadOfDying _ (some _) => true
       | _ => false
 
-/-- Strip outer `.replaced` wrappers from `EventCause` to recover the underlying
-one-shot or game-rule cause for non-replaced side effects of the same instruction. -/
-private def unreplacedCause : EventCause → EventCause
-  | .replaced _ orig => unreplacedCause orig
-  | c => c
-
 /-- Result of running the CR 616.1 replacement loop on a proposed zone move. -/
 structure ZoneMoveReplacementResult where
   dest : Zone
@@ -117,168 +111,147 @@ def replaceZoneMove (g : Game) (old : GameObject) (beforeSnap : EventObject)
     (cause : Option EventCause := none)
     (lkiController? : Option PlayerId := none) : ZoneMoveReplacementResult := Id.run do
   let (board, boardOld) := preBatchBoardFor g old
-  let mut curDest := initialDest
-  let mut exileInstead := false
-  let mut finalityExile := false
-  let mut reboundController? : Option PlayerId := none
-  let mut headSource : Option GameObject := none
-  let mut curApplied := applied
-  let mut curCause := cause
-  let mut curOrder := g.replacementOrder
-  let mut choice? : Option (PlayerId × Array ReplacementId) := none
   let oldCtrl := (board.controllerOf boardOld).orElse (fun _ => lkiController?)
   let affected := oldCtrl.getD old.owner
   let bf := preBattlefield.getD board.battlefield
-  let mut fuel := 32
-  while fuel > 0 do
-    fuel := fuel - 1
-    let discarded :=
-      verb == some .discard ||
-        match old.zone, curDest with
-        | .hand p, .graveyard q => p == q
-        | _, _ => false
-    let proposedCause := g.resolveOptionalCause curCause (fallbackCtrl := some affected)
-    let proposed :=
-      GameEvent.moved g.turnNumber beforeSnap old.zone curDest (discarded := discarded)
-        (verb := verb) (actor := actor) (libraryPosition := libraryPosition) (cause := proposedCause)
-    let mut specs : Array (ReplacementSpec × Option GameObject × Bool) := #[]
-    -- CR 702.34a: flashback exiles the spell whenever it would leave the stack for anywhere
-    -- else — but only a spell actually cast via Flashback (`castViaFlashback`), not any
-    -- non-free graveyard cast (Bilbo's `mayCastFromGraveyard` is `CastWay.normal`).
-    let hasFlashback := g.castViaFlashback old
-    if proposed.watches .wouldLeaveStack && hasFlashback && !old.isCopy && curDest != .exile then
-      specs := specs.push (
-        { id := { kind := .flashbackExile, object := some old.id }
-          source := some old.id
-          controller := oldCtrl
-          affectedPlayer := affected
-          kind := .exileInsteadOfStackLeave (some old.id) }, none, false)
-    -- CR 702.196a: beam me up exiles the spell instead of putting it anywhere else when leaving the stack.
-    let hasBeamMeUp := GameEvent.beamMeUpPaid g.events old.id
-    if proposed.watches .wouldLeaveStack && hasBeamMeUp && !old.isCopy && curDest != .exile then
-      specs := specs.push (
-        { id := { kind := .beamMeUpExile, object := some old.id }
-          source := some old.id
-          controller := oldCtrl
-          affectedPlayer := affected
-          kind := .exileInsteadOfStackLeave (some old.id) }, none, false)
-    -- CR 702.88a: rebound exiles a resolving spell cast from its controller's own hand
-    -- instead of putting it into their graveyard as it resolves (participates in CR 616.1).
-    if verb == some .resolve && proposed.watches .wouldEnterGraveyardFromStack &&
-        g.hasRebound old && !old.isCopy &&
-        GameEvent.castFromControllersHand g.events old.id old.isCopy then
-      let rbCtrl := oldCtrl.getD old.owner
-      specs := specs.push (
-        { id := { kind := .reboundExile, object := some old.id }
-          source := some old.id
-          controller := some rbCtrl
-          affectedPlayer := affected
-          kind := .reboundExile old.id rbCtrl }, none, false)
-    -- Bilbo, Thief in the Night: instant/sorcery cast this way is exiled instead of going to graveyard.
-    if proposed.watches .wouldEnterGraveyardFromStack && g.exileInstantSorceryInstead old &&
-        g.isInstantOrSorcery old && !old.isCopy then
-      specs := specs.push (
-        { id := { kind := .exileInstantSorceryInstead, object := some old.id }
-          source := some old.id
-          controller := oldCtrl
-          affectedPlayer := affected
-          kind := .exileInsteadOfGraveyard (some old.id) false }, none, false)
-    -- Until-EOT exile-if-dies replacement (Smite, etc.).
-    if proposed.watches .wouldEnterGraveyardFromBattlefield && g.untilEotExileIfDies old then
-      specs := specs.push (
-        { id := { kind := .untilEotExileIfDies, object := some old.id }
-          source := some old.id
-          controller := oldCtrl
-          affectedPlayer := affected
-          kind := .exileInsteadOfGraveyard (some old.id) false }, none, false)
-    -- Finality counter replacement (CR 122.1h).
-    if proposed.watches .wouldEnterGraveyardFromBattlefield && old.status.finality > 0 then
-      specs := specs.push (
-        { id := { kind := .finalityCounterExile, object := some old.id }
-          source := some old.id
-          controller := oldCtrl
-          affectedPlayer := affected
-          kind := .exileInsteadOfGraveyard (some old.id) false }, none, true)
-    -- Creature/permanent death-to-exile replacements (Head of the Hunt, Kalitas, etc., CR 614.6).
-    if proposed.watches .wouldDie then
-      for src in bf do
-        if src.id != old.id then
-          let srcCtrl := (board.controllerOf src).getD src.owner
-          let env : EvalEnv := { controller := srcCtrl, sourceId := some src.id }
-          let matchingTok? : Option (Option TokenSpec) :=
-            (board.staticAbilities src).findSome? fun ab =>
-              match ab with
-              | .replacement cond? spec =>
-                if cond?.all (EvalExpr.evalCondition board env) then
-                  spec.flatten.findSome? fun
-                    | .exileInsteadOfDying sc bonusTok? =>
-                      if EvalExpr.evalObjectPred board env (.live boardOld) sc.pred then
-                        some bonusTok?
-                      else none
-                    | _ => none
-                else none
-              | _ => none
-          if let some bonusTok? := matchingTok? then
-            specs := specs.push (
-              { id := { kind := .exileOppDeath, object := some src.id }
-                source := some src.id
-                controller := some srcCtrl
-                affectedPlayer := affected
-                kind := .exileInsteadOfGraveyard (some old.id) bonusTok?.isSome },
-              some src, false)
-    -- Active `ContinuousEffect.replacement` effects for zone moves.
-    for (_, eff) in g.activeEffects do
-      match eff with
-      | .replacement spec d =>
-        if g.durationActive d then
-          match spec.kind with
-          | .exileInsteadOfStackLeave tid =>
-            if (tid.isNone || tid == some old.id) && proposed.watches .wouldLeaveStack && curDest != .exile then
-              specs := specs.push ({ spec with affectedPlayer := affected }, none, false)
-          | .exileInsteadOfGraveyard tid wolf =>
-            if spec.id.kind != .exileInstantSorceryInstead &&
-                spec.id.kind != .untilEotExileIfDies &&
-                (tid.isNone || tid == some old.id) &&
-                (match curDest with | .graveyard _ => true | _ => false) && curDest != .exile then
-              let srcObj := if wolf then spec.source.bind board.findObject? else none
-              specs := specs.push ({ spec with affectedPlayer := affected }, srcObj, false)
+  let init : ZoneMoveReplacementResult := { dest := initialDest, cause := cause }
+  let res :=
+    g.runReplacementLoopPure init
+      (fun st => Id.run do
+        let curDest := st.dest
+        let discarded :=
+          verb == some .discard ||
+            match old.zone, curDest with
+            | .hand p, .graveyard q => p == q
+            | _, _ => false
+        let proposedCause := g.resolveOptionalCause st.cause (fallbackCtrl := some affected)
+        let proposed :=
+          GameEvent.moved g.turnNumber beforeSnap old.zone curDest (discarded := discarded)
+            (verb := verb) (actor := actor) (libraryPosition := libraryPosition) (cause := proposedCause)
+        let mut specs : Array (ReplacementSpec × Option GameObject × Bool) := #[]
+        -- CR 702.34a: flashback exiles the spell whenever it would leave the stack for anywhere
+        -- else — but only a spell actually cast via Flashback (`castViaFlashback`), not any
+        -- non-free graveyard cast (Bilbo's `mayCastFromGraveyard` is `CastWay.normal`).
+        let hasFlashback := g.castViaFlashback old
+        if proposed.watches .wouldLeaveStack && hasFlashback && !old.isCopy && curDest != .exile then
+          specs := specs.push (
+            { id := { kind := .flashbackExile, object := some old.id }
+              source := some old.id
+              controller := oldCtrl
+              affectedPlayer := affected
+              kind := .exileInsteadOfStackLeave (some old.id) }, none, false)
+        -- CR 702.196a: beam me up exiles the spell instead of putting it anywhere else when leaving the stack.
+        let hasBeamMeUp := GameEvent.beamMeUpPaid g.events old.id
+        if proposed.watches .wouldLeaveStack && hasBeamMeUp && !old.isCopy && curDest != .exile then
+          specs := specs.push (
+            { id := { kind := .beamMeUpExile, object := some old.id }
+              source := some old.id
+              controller := oldCtrl
+              affectedPlayer := affected
+              kind := .exileInsteadOfStackLeave (some old.id) }, none, false)
+        -- CR 702.88a: rebound exiles a resolving spell cast from its controller's own hand
+        -- instead of putting it into their graveyard as it resolves (participates in CR 616.1).
+        if verb == some .resolve && proposed.watches .wouldEnterGraveyardFromStack &&
+            g.hasRebound old && !old.isCopy &&
+            GameEvent.castFromControllersHand g.events old.id old.isCopy then
+          let rbCtrl := oldCtrl.getD old.owner
+          specs := specs.push (
+            { id := { kind := .reboundExile, object := some old.id }
+              source := some old.id
+              controller := some rbCtrl
+              affectedPlayer := affected
+              kind := .reboundExile old.id rbCtrl }, none, false)
+        -- Bilbo, Thief in the Night: instant/sorcery cast this way is exiled instead of going to graveyard.
+        if proposed.watches .wouldEnterGraveyardFromStack && g.exileInstantSorceryInstead old &&
+            g.isInstantOrSorcery old && !old.isCopy then
+          specs := specs.push (
+            { id := { kind := .exileInstantSorceryInstead, object := some old.id }
+              source := some old.id
+              controller := oldCtrl
+              affectedPlayer := affected
+              kind := .exileInsteadOfGraveyard (some old.id) false }, none, false)
+        -- Until-EOT exile-if-dies replacement (Smite, etc.).
+        if proposed.watches .wouldEnterGraveyardFromBattlefield && g.untilEotExileIfDies old then
+          specs := specs.push (
+            { id := { kind := .untilEotExileIfDies, object := some old.id }
+              source := some old.id
+              controller := oldCtrl
+              affectedPlayer := affected
+              kind := .exileInsteadOfGraveyard (some old.id) false }, none, false)
+        -- Finality counter replacement (CR 122.1h).
+        if proposed.watches .wouldEnterGraveyardFromBattlefield && old.status.finality > 0 then
+          specs := specs.push (
+            { id := { kind := .finalityCounterExile, object := some old.id }
+              source := some old.id
+              controller := oldCtrl
+              affectedPlayer := affected
+              kind := .exileInsteadOfGraveyard (some old.id) false }, none, true)
+        -- Creature/permanent death-to-exile replacements (Head of the Hunt, Kalitas, etc., CR 614.6).
+        if proposed.watches .wouldDie then
+          for src in bf do
+            if src.id != old.id then
+              let srcCtrl := (board.controllerOf src).getD src.owner
+              let env : EvalEnv := { controller := srcCtrl, sourceId := some src.id }
+              let matchingTok? : Option (Option TokenSpec) :=
+                (board.staticAbilities src).findSome? fun ab =>
+                  match ab with
+                  | .replacement cond? spec =>
+                    if cond?.all (EvalExpr.evalCondition board env) then
+                      spec.flatten.findSome? fun
+                        | .exileInsteadOfDying sc bonusTok? =>
+                          if EvalExpr.evalObjectPred board env (.live boardOld) sc.pred then
+                            some bonusTok?
+                          else none
+                        | _ => none
+                    else none
+                  | _ => none
+              if let some bonusTok? := matchingTok? then
+                specs := specs.push (
+                  { id := { kind := .exileOppDeath, object := some src.id }
+                    source := some src.id
+                    controller := some srcCtrl
+                    affectedPlayer := affected
+                    kind := .exileInsteadOfGraveyard (some old.id) bonusTok?.isSome },
+                  some src, false)
+        -- Active `ContinuousEffect.replacement` effects for zone moves.
+        for (_, eff) in g.activeEffects do
+          match eff with
+          | .replacement spec d =>
+            if g.durationActive d then
+              match spec.kind with
+              | .exileInsteadOfStackLeave tid =>
+                if (tid.isNone || tid == some old.id) && proposed.watches .wouldLeaveStack && curDest != .exile then
+                  specs := specs.push ({ spec with affectedPlayer := affected }, none, false)
+              | .exileInsteadOfGraveyard tid wolf =>
+                if spec.id.kind != .exileInstantSorceryInstead &&
+                    spec.id.kind != .untilEotExileIfDies &&
+                    (tid.isNone || tid == some old.id) &&
+                    (match curDest with | .graveyard _ => true | _ => false) && curDest != .exile then
+                  let srcObj := if wolf then spec.source.bind board.findObject? else none
+                  specs := specs.push ({ spec with affectedPlayer := affected }, srcObj, false)
+              | _ => pure ()
           | _ => pure ()
-      | _ => pure ()
-    let candidates := specs.map (fun (s, _, _) => (ReplacementOrPrevention.replacement s).toCandidate)
-    match g.selectNextReplacementStep candidates curApplied curOrder with
-    | .none => fuel := 0
-    | .needChoice chooser choices ord' =>
-      curOrder := ord'
-      choice? := some (chooser, choices)
-      fuel := 0
-    | .chosen chosen ord' =>
-      curOrder := ord'
-      match specs.find? (fun (s, _, _) => s.id == chosen.id) with
-      | none => fuel := 0
-      | some (spec, hSrc, isFinality) =>
-        curApplied := curApplied.push chosen.id
-        curCause := g.wrapReplacedCause chosen.id curCause (some affected)
+        return specs.map fun (s, hSrc, isFin) =>
+          ((ReplacementOrPrevention.replacement s).toCandidate, (s, hSrc, isFin)))
+      (fun st chosen (spec, hSrc, isFinality) =>
+        let curCause := g.wrapReplacedCause chosen.id st.cause (some affected)
         match spec.kind with
         | .exileInsteadOfStackLeave _ | .exileInsteadOfGraveyard .. =>
-          curDest := .exile
-          exileInstead := true
-          if isFinality then finalityExile := true
-          if hSrc.isSome then headSource := hSrc
+          { st with
+            dest := .exile
+            exileInstead := true
+            finalityExile := st.finalityExile || isFinality
+            headSource := if hSrc.isSome then hSrc else st.headSource
+            cause := curCause }
         | .reboundExile _ rbCtrl =>
-          curDest := .exile
-          exileInstead := true
-          reboundController? := some rbCtrl
-        | _ => pure ()
-  return {
-    dest := curDest
-    exileInstead := exileInstead
-    finalityExile := finalityExile
-    reboundController? := reboundController?
-    headSource := headSource
-    applied := curApplied
-    cause := curCause
-    choice? := choice?
-  }
+          { st with
+            dest := .exile
+            exileInstead := true
+            reboundController? := some rbCtrl
+            cause := curCause }
+        | _ => { st with cause := curCause })
+      (applied := applied) (maxSteps := 32)
+  return { res.state with applied := res.applied, choice? := res.choice? }
 
 mutual
 
@@ -665,7 +638,7 @@ partial def move (g : Game) (id : ObjectId) (dest : Zone)
       let g := g.record happened
       let happenedCause :=
         (g.events.findSomeRev? (·.cause?)).getD resolvedFinalCause
-      let baseHappenedCause := unreplacedCause happenedCause
+      let baseHappenedCause := happenedCause.unreplaced
       let g : Game :=
         match (if dest == .battlefield then resolvedAttackTarget else none) with
         | some tgt =>
@@ -836,11 +809,12 @@ partial def runLinkedExileBatch (g : Game) (ids : Array ObjectId)
     (preBattlefield : Option (Array GameObject) := none)
     (pendingLog : Option (ObjectId × Zone) := none)
     (enteredFromIds : Array ObjectId := #[])
-    (suppressInteractive : Bool := false) : Game :=
+    (suppressInteractive : Bool := false)
+    (cause : Option EventCause := none) : Game :=
   let quiet := suppressInteractive || g.openBatchSuppressInteractive || g.over || g.suppressInteractiveReplay
   if ids.isEmpty && pendingLog.isNone && enteredFromIds.isEmpty then g
   else if !quiet && (match g.pending with | .chooseReplacement .. | .chooseLegend .. => true | _ => false) then
-    g.chainWork (.finishLinkedExileMove ids preBattlefield pendingLog enteredFromIds)
+    g.chainWork (.finishLinkedExileMove ids preBattlefield pendingLog enteredFromIds cause)
   else Id.run do
     let preBf := preBattlefield.getD g.battlefield
     let mut g := g
@@ -853,7 +827,7 @@ partial def runLinkedExileBatch (g : Game) (ids : Array ObjectId)
       | some o =>
         if o.zone == .exile then
           let name := g.name o
-          let linkCause := g.lastMoveCauseOf? o.id
+          let linkCause := cause.orElse fun _ => g.lastMoveCauseOf? o.id
           let (g', movedDest?) : Game × Option Zone :=
             match o.returnToZone with
             | some (.hand p) =>
@@ -897,7 +871,7 @@ partial def runLinkedExileBatch (g : Game) (ids : Array ObjectId)
           if !quiet && (match g.pending with | .chooseReplacement .. | .chooseLegend .. => true | _ => false) then
             let rem := ids.extract (i + 1) ids.size
             let logItem := movedDest?.map (fun d => (o.id, d))
-            g := g.chainWork (.finishLinkedExileMove rem (some preBf) logItem entered)
+            g := g.chainWork (.finishLinkedExileMove rem (some preBf) logItem entered cause)
             return g
           if let some dest := movedDest? then
             g := logLinkedExileReturn g o.id dest
@@ -909,7 +883,7 @@ partial def runLinkedExileBatch (g : Game) (ids : Array ObjectId)
         if !quiet && (match g.pending with | .chooseReplacement .. | .chooseLegend .. => true | _ => false) then
           let remEntered := entered.extract (k + 1) entered.size
           if !remEntered.isEmpty then
-            g := g.chainWork (.finishLinkedExileMove #[] (some preBf) none remEntered)
+            g := g.chainWork (.finishLinkedExileMove #[] (some preBf) none remEntered cause)
           return g
     return g
 
@@ -1257,26 +1231,209 @@ def advanceFixedEnteringAttackItems
     idx := idx + 1
   return (remaining.extract idx remaining.size, acc)
 
+/-- Emit the deferred post-arrival log (and optional linked-exile/count update)
+for one item in `runMoveBatch`. Returns `(updatedGame, didArrive)`. -/
+private def finishMoveBatchItem (g : Game) (kind : MoveBatchKind)
+    (fromId : ObjectId) (p : PlayerId) (name : String) : Game × Bool :=
+  match kind with
+  | .toOwnerGraveyard | .exile | .exileFromGraveyard _ => (g, false)
+  | .searchedToOwnerGraveyard =>
+    if (g.followMovedToZone? fromId (· == .graveyard p)).isSome then
+      (g.logMsg s!"{name} is put into {(g.player p).name}'s graveyard", true)
+    else (g, false)
+  | .exileLinked actor source =>
+    match g.followMovedToZone? fromId (· == .exile) with
+    | some moved =>
+      let g :=
+        match source.bind g.findObject? with
+        | some src => g.changeObject src.id (.pushLeaveTriggerExile moved.id)
+        | none => g
+      (g.logMsg s!"{(g.player actor).name} exiles {if name.isEmpty then g.name moved else name}", true)
+    | none => (g, false)
+  | .returnPermanentToOwnerHand =>
+    if (g.followMovedToZone? fromId (· == .hand p)).isSome then
+      (g.logMsg s!"{name} is returned to {(g.player p).name}'s hand", true)
+    else (g, false)
+  | .searchedToHand actor =>
+    if (g.followMovedToZone? fromId (· == .hand actor)).isSome then
+      (g.logMsg s!"{(g.player actor).name} reveals {name} and puts it into their hand", true)
+    else (g, false)
+  | .chosenToOwnerHand actor =>
+    if (g.followMovedToZone? fromId (· == .hand p)).isSome then
+      let msg :=
+        if p == actor then s!"{(g.player actor).name} puts {name} into their hand"
+        else s!"{(g.player actor).name} puts {name} into {(g.player p).name}'s hand"
+      (g.logMsg msg, true)
+    else (g, false)
+  | .publicToHand actor _ playerPutsStyle _ =>
+    if (g.followMovedToZone? fromId (· == .hand actor)).isSome then
+      let msg :=
+        if playerPutsStyle then s!"{(g.player actor).name} puts {name} into their hand"
+        else s!"{name} is put into {(g.player actor).name}'s hand"
+      (g.logMsg msg, true)
+    else (g, false)
+  | .discard _ logEach =>
+    if logEach && (g.followMovedToZone? fromId (· == .graveyard p)).isSome then
+      (g.logMsg name, true)
+    else (g, false)
+  | .returnOwnedCreaturesForBirds .. =>
+    if (g.followMovedToZone? fromId (· == .hand p)).isSome then
+      (g.logMsg s!"{name} is returned to {(g.player p).name}'s hand", true)
+    else (g, false)
+
+/-- Generic pause-safe multi-object zone-move batch runner backing `WorkStep.moveBatch`.
+Handles pre-move guards, CR 616.1 / 704.5j pause deferral, post-arrival logging
+(CR 614.6), linked-exile tracking, and count-based follow-ups in one loop. -/
+def runMoveBatch (g : Game) (ids : Array ObjectId) (kind : MoveBatchKind)
+    (cause : Option EventCause := none)
+    (pendingLog : Option (ObjectId × PlayerId × String) := none) : Game := Id.run do
+  if g.sbaPaused then
+    return g.chainWork (.moveBatch ids kind cause pendingLog)
+  let mut g := g
+  let mut curKind := kind
+  if let some (fromId, p, name) := pendingLog then
+    let (g', arrived) := finishMoveBatchItem g curKind fromId p name
+    g := g'
+    if arrived then
+      if let .returnOwnedCreaturesForBirds actor srcId cnt := curKind then
+        curKind := .returnOwnedCreaturesForBirds actor srcId (cnt + 1)
+  match curKind with
+  | .discard pairs logEach =>
+    for i in [0:pairs.size] do
+      let (p, id) := pairs[i]!
+      match g.findObject? id with
+      | none => pure ()
+      | some o =>
+        if g.stillInGame p && o.zone == .hand p && isDiscardableCard o then
+          let msg := s!"{(g.player p).name} discards {g.name o}"
+          let owner := o.owner
+          g := (g.move id (.graveyard owner) none (verb := some .discard)
+            (actor := some p) (cause := cause)).1
+          if g.sbaPaused then
+            let rem := pairs.extract (i + 1) pairs.size
+            let pend := if logEach then some (id, owner, msg) else none
+            if pend.isSome || !rem.isEmpty then
+              g := g.chainWork (.moveBatch #[] (.discard rem logEach) cause pend)
+            return g
+          if logEach && (g.followMovedToZone? id (· == .graveyard owner)).isSome then
+            g := g.logMsg msg
+    return g
+  | _ =>
+    if let .publicToHand actor _ _ _ := curKind then
+      if !g.stillInGame actor then return g
+    let mut left : Nat :=
+      match curKind with
+      | .publicToHand _ m _ _ => m
+      | _ => 0
+    for i in [0:ids.size] do
+      let id := ids[i]!
+      let rem := ids.extract (i + 1) ids.size
+      match curKind with
+      | .exileFromGraveyard p =>
+        if (g.player p).graveyard.contains id then
+          g := (g.move id .exile none (actor := some p) (cause := cause)).1
+          if g.sbaPaused then
+            if !rem.isEmpty then
+              g := g.chainWork (.moveBatch rem curKind cause none)
+            return g
+      | _ =>
+        match g.findObject? id with
+        | none => pure ()
+        | some o =>
+          match curKind with
+          | .toOwnerGraveyard =>
+            g := (g.move id (.graveyard o.owner) none (cause := cause)).1
+            if g.sbaPaused then
+              if !rem.isEmpty then
+                g := g.chainWork (.moveBatch rem curKind cause none)
+              return g
+          | .searchedToOwnerGraveyard =>
+            let name := g.name o
+            let owner := o.owner
+            g := (g.move id (.graveyard owner) none (cause := cause)).1
+            if g.sbaPaused then
+              return g.chainWork (.moveBatch rem curKind cause (some (id, owner, name)))
+            g := (finishMoveBatchItem g curKind id owner name).1
+          | .exile =>
+            g := (g.move id .exile none (cause := cause)).1
+            if g.sbaPaused then
+              if !rem.isEmpty then
+                g := g.chainWork (.moveBatch rem curKind cause none)
+              return g
+          | .exileLinked p source =>
+            let name := g.name o
+            let (g1, linkCause) : Game × EventCause :=
+              match cause with
+              | some c => (g, c)
+              | none =>
+                match g.currentResolvingContext? with
+                | some _ => g.allocDelayedCause (some p) source
+                | none => (g, .gameRule .spellCast)
+            g := (g1.move id .exile none (cause := some linkCause)).1
+            if g.sbaPaused then
+              return g.chainWork (.moveBatch rem curKind (some linkCause) (some (id, p, "")))
+            g := (finishMoveBatchItem g curKind id p name).1
+          | .returnPermanentToOwnerHand =>
+            if o.isOnBattlefield then
+              let name := g.name o
+              let owner := o.owner
+              g := (g.move id (.hand owner) none (verb := some .returnToHand) (cause := cause)).1
+              if g.sbaPaused then
+                return g.chainWork (.moveBatch rem curKind cause (some (id, owner, name)))
+              g := (finishMoveBatchItem g curKind id owner name).1
+          | .searchedToHand p =>
+            let name := g.name o
+            let revCause := some (cause.getD (g.resolvingOrRuleCause p))
+            g := g.record (GameEvent.revealed g.turnNumber p #[id] (cause := revCause))
+            g := (g.move id (.hand p) none (cause := cause)).1
+            if g.sbaPaused then
+              return g.chainWork (.moveBatch rem curKind cause (some (id, p, name)))
+            g := (finishMoveBatchItem g curKind id p name).1
+          | .chosenToOwnerHand _ =>
+            if isPublicZone o.zone || o.zone == .hand o.owner then
+              let owner := o.owner
+              let name := g.name o
+              g := (g.move id (.hand owner) none (cause := cause)).1
+              if g.sbaPaused then
+                return g.chainWork (.moveBatch rem curKind cause (some (id, owner, name)))
+              g := (finishMoveBatchItem g curKind id owner name).1
+          | .publicToHand p _ playerPutsStyle requirePublicZone =>
+            if left > 0 && (!requirePublicZone || isPublicZone o.zone) then
+              let name := g.name o
+              left := left - 1
+              curKind := .publicToHand p left playerPutsStyle requirePublicZone
+              g := (g.move id (.hand p) none (cause := cause)).1
+              if g.sbaPaused then
+                return g.chainWork (.moveBatch rem curKind cause (some (id, p, name)))
+              g := (finishMoveBatchItem g curKind id p name).1
+          | .returnOwnedCreaturesForBirds p srcId cnt =>
+            if o.isOnBattlefield && g.isCreature o && o.owner == p then
+              let name := g.name o
+              let owner := o.owner
+              g := (g.move o.id (.hand owner) none (cause := cause)).1
+              if g.sbaPaused then
+                return g.chainWork (.moveBatch rem curKind cause (some (o.id, owner, name)))
+              let (g', arrived) := finishMoveBatchItem g curKind o.id owner name
+              g := g'
+              if arrived then
+                curKind := .returnOwnedCreaturesForBirds p srcId (cnt + 1)
+          | .exileFromGraveyard _ | .discard .. => pure ()
+    if let .returnOwnedCreaturesForBirds p srcId cnt := curKind then
+      if cnt > 0 then
+        let src := srcId.bind g.damageSourceById?
+        let effCause := cause.getD (.gameRule .spellCast)
+        g := (g.registerDelayedTrigger
+          { controller := p, source := src, kind := .eaglesBirds cnt, cause := effCause }).logMsg
+          s!"At the beginning of the next upkeep, {cnt} Bird Soldier token(s) will be created"
+    return g
+
 /-- Move each card in `ids` sequentially into its owner's graveyard, pausing
-via `WorkStep.moveCardsToGraveyardLoop` if any card opens a CR 616.1
+via `WorkStep.moveBatch` if any card opens a CR 616.1
 `Pending.chooseReplacement` or `Pending.chooseLegend` choice. -/
 def moveCardsToGraveyardLoop (g : Game) (ids : Array ObjectId)
     (cause : Option EventCause := none) : Game :=
   if ids.isEmpty then g
-  else if g.sbaPaused then
-    g.chainWork (.moveCardsToGraveyardLoop ids cause)
-  else
-    Id.run do
-      let mut g := g
-      for i in [0:ids.size] do
-        let id := ids[i]!
-        if let some o := g.findObject? id then
-          g := (g.move id (.graveyard o.owner) none (cause := cause)).1
-          if g.sbaPaused then
-            let rem := ids.extract (i + 1) ids.size
-            g := g.chainWork (.moveCardsToGraveyardLoop rem cause)
-            return g
-      return g
+  else g.runMoveBatch ids .toOwnerGraveyard cause
 
 /-- Read-only board projection after returning a Sneak attacker (`attackerId`,
 CR 702.190 / 734.1) to its owner's hand without opening interactive choices,

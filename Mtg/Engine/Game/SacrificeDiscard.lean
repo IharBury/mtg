@@ -150,71 +150,58 @@ def applyConnive (g : Game) (controller : PlayerId) (sourceId : Option ObjectId)
     -- CR 616.1 replacement loop for Leader's `.extraDrawOnConnive` ("If a
     -- creature you control would connive, draw a card, then that creature
     -- connives instead", CR 614.5).
-    let (extraDraws, curApplied, choice?) :
-        Array (Nat × ReplacementId) × Array ReplacementId × Option (PlayerId × Array ReplacementId) := Id.run do
-      let mut draws : Array (Nat × ReplacementId) := #[]
-      let mut curApplied : Array ReplacementId := #[]
-      let mut choice? : Option (PlayerId × Array ReplacementId) := none
-      let mut fuel := 32
-      while fuel > 0 do
-        fuel := fuel - 1
-        let mut specs : Array (ReplacementSpec × Nat) := #[]
-        for o in g.battlefield do
-          let srcCtrl := (g.controllerOf o).getD o.owner
-          let env : EvalEnv := { controller := srcCtrl, sourceId := some o.id }
-          for ab in g.staticAbilities o do
-            match ab with
-            | .replacement cond? spec =>
-              if cond?.all (EvalExpr.evalCondition g env) then
-                for sp in spec.flatten do
-                  match sp with
-                  | .extraDrawOnConnive who sc n =>
-                    let conniverOk :=
-                      match sourceId.bind (EvalExpr.resolveObjectView? g env) with
-                      | some v => EvalExpr.evalObjectPred g env v sc.pred
-                      | none => true
-                    if n > 0 && EvalExpr.matchesPlayerFilter g env who controller && conniverOk then
-                      specs := specs.push (
-                        { id := { kind := .extraDrawOnConnive, object := some o.id }
-                          source := some o.id
-                          controller := some srcCtrl
-                          affectedPlayer := controller
-                          kind := .extraDrawOnConnive controller n }, n)
-                  | _ => pure ()
-            | _ => pure ()
-        for (_, eff) in g.activeEffects do
-          match eff with
-          | .replacement spec d =>
-            if g.durationActive d then
-              match spec.kind with
-              | .extraDrawOnConnive who n =>
-                if who == controller then specs := specs.push ({ spec with affectedPlayer := controller }, n)
+    let res :=
+      g.runReplacementLoopPure (#[] : Array (Nat × ReplacementId))
+        (fun _ => Id.run do
+          let mut pairs : Array (ReplacementCandidate × Nat) := #[]
+          for o in g.battlefield do
+            let srcCtrl := (g.controllerOf o).getD o.owner
+            let env : EvalEnv := { controller := srcCtrl, sourceId := some o.id }
+            for ab in g.staticAbilities o do
+              match ab with
+              | .replacement cond? spec =>
+                if cond?.all (EvalExpr.evalCondition g env) then
+                  for sp in spec.flatten do
+                    match sp with
+                    | .extraDrawOnConnive who sc n =>
+                      let conniverOk :=
+                        match sourceId.bind (EvalExpr.resolveObjectView? g env) with
+                        | some v => EvalExpr.evalObjectPred g env v sc.pred
+                        | none => true
+                      if n > 0 && EvalExpr.matchesPlayerFilter g env who controller && conniverOk then
+                        let spec : ReplacementSpec :=
+                          { id := { kind := .extraDrawOnConnive, object := some o.id }
+                            source := some o.id
+                            controller := some srcCtrl
+                            affectedPlayer := controller
+                            kind := .extraDrawOnConnive controller n }
+                        pairs := pairs.push ((ReplacementOrPrevention.replacement spec).toCandidate, n)
+                    | _ => pure ()
               | _ => pure ()
-          | _ => pure ()
-        let candidates := specs.map (fun (s, _) => (ReplacementOrPrevention.replacement s).toCandidate)
-        match g.selectNextReplacementStep candidates curApplied with
-        | .none => fuel := 0
-        | .needChoice chooser choices _ =>
-          choice? := some (chooser, choices)
-          fuel := 0
-        | .chosen chosen _ =>
-          match specs.find? (fun (s, _) => s.id == chosen.id) with
-          | none => fuel := 0
-          | some (_, n) =>
-            curApplied := curApplied.push chosen.id
-            draws := draws.push (n, chosen.id)
-      return (draws, curApplied, choice?)
-    match choice? with
+          for (_, eff) in g.activeEffects do
+            match eff with
+            | .replacement spec d =>
+              if g.durationActive d then
+                match spec.kind with
+                | .extraDrawOnConnive who n =>
+                  if who == controller then
+                    pairs := pairs.push ((ReplacementOrPrevention.replacement { spec with affectedPlayer := controller }).toCandidate, n)
+                | _ => pure ()
+            | _ => pure ()
+          return pairs)
+        (fun draws chosen n => draws.push (n, chosen.id))
+        (maxSteps := 32)
+    match res.choice? with
     | some (chooser, choices) =>
       g.promptChooseReplacement chooser choices (.connive controller sourceId)
     | none =>
-      let g := g.consumeReplacementOrder curApplied
+      let g := g.consumeReplacementOrder res.applied
       let g := g.change (.conniveSource sourceId)
       let g := g.logMsg s!"{(g.player controller).name}'s creature connives"
       let conniveDrawCause :=
-        extraDraws.foldl (fun acc (_, rid) =>
+        res.state.foldl (fun acc (_, rid) =>
           g.wrapReplacedCause rid acc (some controller)) none
-      g.finishConniveDraws controller extraDraws conniveDrawCause .draws
+      g.finishConniveDraws controller res.state conniveDrawCause .draws
   g.withContinuationFrame run
 
 /-- Finish a pending connive after a card is discarded. -/

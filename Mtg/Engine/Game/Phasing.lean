@@ -15,6 +15,34 @@ private def sbaPausedOnPhasing (g : Game) : Bool :=
   | .chooseReplacement .. | .chooseLegend .. => true
   | _ => false
 
+/-- Run a phasing batch body inside `withBatchCore`, reconciling control changes
+and flushing queued CR 610.3 linked-exile returns once the outermost batch
+closes, or deferring reconciliation via `onPaused` if a CR 616.1 / 800.4c
+replacement or legend choice paused the batch (CR 702.26g–h). -/
+private def withPhasingBatch (g : Game) (batchCause : Option EventCause)
+    (reconcile : Bool) (preCtrls : Array PreControlEntry)
+    (shouldReconcile : Game → Bool)
+    (flushWhenNoReconcile : Bool)
+    (onPaused : Game → Game)
+    (reconcileCause : Game → Option EventCause)
+    (runBody : Bool → Game → Game) : Game :=
+  let hadOpenBatch := g.currentBatch.isSome
+  if !reconcile then
+    g.withBatchCore batchCause (runBody false)
+  else if hadOpenBatch then
+    (g.withBatchCore batchCause (runBody true)).flushQueuedLinkedExileFwd
+  else
+    let gPost := g.withBatchCore batchCause (runBody false)
+    if sbaPausedOnPhasing gPost then
+      onPaused gPost
+    else if shouldReconcile gPost then
+      (reconcileControlWithSnapshot preCtrls gPost
+        (cause := reconcileCause gPost)).flushQueuedLinkedExileFwd
+    else if flushWhenNoReconcile then
+      gPost.flushQueuedLinkedExileFwd
+    else
+      gPost
+
 /-- Collect phased-in permanents attached to `rootId` (and transitively attached
 to those attachments) in breadth-first host-before-attachment order so indirect
 phasing preserves each attachment's host (CR 702.26g). -/
@@ -108,58 +136,50 @@ def phaseOut (g : Game) (o : GameObject) (cause : Option EventCause := none)
       let batchCause :=
         g.resolveOptionalCause cause (fallbackCtrl := fallbackCtrl)
           (defaultCause := .turnBased .phaseInOut)
-      let hadOpenBatch := g.currentBatch.isSome
       let preCtrls := if reconcile then g.capturePreControlSnapshot else #[]
-      let runBody (g : Game) : Game :=
-        let pre := g
-        let stepCause (g : Game) : EventCause :=
-          g.resolveOptionalCause cause (fallbackCtrl := fallbackCtrl)
-            (defaultCause := .turnBased .phaseInOut)
-        let pairs := g.indirectPhaseOutPairs live.id
-        let oSnap := snapWithStatus g live
-        let oName := (preSnapOf? live.id).map (·.name) |>.getD (g.name live)
-        -- CR 702.26g: Capture indirect attachments' pre-phase-out snapshots and host
-        -- names before phasing out the host so host static abilities and
-        -- `.whileSourceOnBattlefield host.id` effects remain reflected in `attSnap`.
-        let preIndirect : Array (ObjectId × EventObject × String × String) :=
-          pairs.filterMap fun (attId, hostId) =>
-            match g.findObject? attId with
-            | some att =>
-              if !att.isOnBattlefield then none
-              else
-                let hostName :=
-                  (preSnapOf? hostId).map (·.name) |>.getD
-                    ((g.findObject? hostId).map g.name |>.getD oName)
-                let attSnap := snapWithStatus g att
-                let attName := (preSnapOf? att.id).map (·.name) |>.getD (g.name att)
-                some (attId, attSnap, attName, hostName)
-            | none => none
-        let g := g.removeFromCombat live (cause := some (stepCause g))
-        let g := g.record (GameEvent.phasedOut g.turnNumber oSnap false (cause := stepCause g))
-        let g := g.logMsg s!"{oName} phases out"
-        let g :=
-          preIndirect.foldl (fun acc (attId, attSnap, attName, hostName) =>
-            match acc.findObject? attId with
-            | none => acc
-            | some att =>
-              if !att.isOnBattlefield then acc
-              else
-                let acc := acc.removeFromCombat att (cause := some (stepCause acc))
-                acc.record (GameEvent.phasedOut acc.turnNumber attSnap true (cause := stepCause acc))
-                  |>.logMsg s!"{attName} phases out attached to {hostName}") g
-        if reconcile && hadOpenBatch then
-          reconcileControlAfterTransition pre g (cause := some (stepCause g))
-        else g
-      if !reconcile then
-        g.withBatchCore (some batchCause) runBody
-      else if hadOpenBatch then
-        (g.withBatchCore (some batchCause) runBody).flushQueuedLinkedExileFwd
-      else
-        let gPost := g.withBatchCore (some batchCause) runBody
-        if sbaPausedOnPhasing gPost then
-          gPost.chainWork (.phaseOutPermanentsLoop #[] cause preSnaps (some preCtrls) true)
-        else
-          (reconcileControlWithSnapshot preCtrls gPost (cause := some batchCause)).flushQueuedLinkedExileFwd
+      g.withPhasingBatch (some batchCause) reconcile preCtrls (fun _ => true) false
+        (fun gPost => gPost.chainWork (.phaseOutPermanentsLoop #[] cause preSnaps (some preCtrls) true))
+        (fun _ => some batchCause)
+        fun inOpenBatch g =>
+          let pre := g
+          let stepCause (g : Game) : EventCause :=
+            g.resolveOptionalCause cause (fallbackCtrl := fallbackCtrl)
+              (defaultCause := .turnBased .phaseInOut)
+          let pairs := g.indirectPhaseOutPairs live.id
+          let oSnap := snapWithStatus g live
+          let oName := (preSnapOf? live.id).map (·.name) |>.getD (g.name live)
+          -- CR 702.26g: Capture indirect attachments' pre-phase-out snapshots and host
+          -- names before phasing out the host so host static abilities and
+          -- `.whileSourceOnBattlefield host.id` effects remain reflected in `attSnap`.
+          let preIndirect : Array (ObjectId × EventObject × String × String) :=
+            pairs.filterMap fun (attId, hostId) =>
+              match g.findObject? attId with
+              | some att =>
+                if !att.isOnBattlefield then none
+                else
+                  let hostName :=
+                    (preSnapOf? hostId).map (·.name) |>.getD
+                      ((g.findObject? hostId).map g.name |>.getD oName)
+                  let attSnap := snapWithStatus g att
+                  let attName := (preSnapOf? att.id).map (·.name) |>.getD (g.name att)
+                  some (attId, attSnap, attName, hostName)
+              | none => none
+          let g := g.removeFromCombat live (cause := some (stepCause g))
+          let g := g.record (GameEvent.phasedOut g.turnNumber oSnap false (cause := stepCause g))
+          let g := g.logMsg s!"{oName} phases out"
+          let g :=
+            preIndirect.foldl (fun acc (attId, attSnap, attName, hostName) =>
+              match acc.findObject? attId with
+              | none => acc
+              | some att =>
+                if !att.isOnBattlefield then acc
+                else
+                  let acc := acc.removeFromCombat att (cause := some (stepCause acc))
+                  acc.record (GameEvent.phasedOut acc.turnNumber attSnap true (cause := stepCause acc))
+                    |>.logMsg s!"{attName} phases out attached to {hostName}") g
+          if inOpenBatch then
+            reconcileControlAfterTransition pre g (cause := some (stepCause g))
+          else g
 
 /-- Whether a phased-out permanent `o` may phase in directly rather than waiting
 for a host permanent (CR 702.26g–h): either `o` phased out directly (`phasedWith == none`),
@@ -204,21 +224,13 @@ partial def phaseOutPermanentsLoop (g : Game) (remainingIds : Array ObjectId)
       let batchCause :=
         g.resolveOptionalCause cause (fallbackCtrl := g.controllerOf ordered[0]!)
           (defaultCause := .turnBased .phaseInOut)
-      if !reconcile then
-        return g.withBatchCore (some batchCause) fun g =>
+      return g.withPhasingBatch (some batchCause) reconcile snapCtrls
+        (fun gPost => preCtrls.isSome || entryEvLen < gPost.events.size) false
+        (fun gPost => gPost.chainWork (.phaseOutPermanentsLoop #[] cause preSnaps (some snapCtrls) true))
+        (fun _ => some batchCause)
+        fun _ g =>
           g.phaseOutPermanentsLoop orderedIds (cause := cause) (preSnaps := preSnaps)
             (preCtrls := some snapCtrls) (reconcile := false)
-      else
-        let gPost :=
-          g.withBatchCore (some batchCause) fun g =>
-            g.phaseOutPermanentsLoop orderedIds (cause := cause) (preSnaps := preSnaps)
-              (preCtrls := some snapCtrls) (reconcile := false)
-        if sbaPausedOnPhasing gPost then
-          return gPost.chainWork (.phaseOutPermanentsLoop #[] cause preSnaps (some snapCtrls) true)
-        else if preCtrls.isSome || entryEvLen < gPost.events.size then
-          return (reconcileControlWithSnapshot snapCtrls gPost (cause := some batchCause)).flushQueuedLinkedExileFwd
-        else
-          return gPost
   let (remainingIds, preSnaps) :=
     if preCtrls.isNone && !liveObjs.isEmpty then
       let ps :=
@@ -267,24 +279,15 @@ def phaseOutPermanents (g : Game) (targets : Array GameObject)
     let batchCause :=
       g.resolveOptionalCause cause (fallbackCtrl := g.controllerOf sorted[0]!)
         (defaultCause := .turnBased .phaseInOut)
-    let hadOpenBatch := g.currentBatch.isSome
     let startIdx := g.events.size
     let preCtrls := g.capturePreControlSnapshot
-    if hadOpenBatch then
-      (g.withBatchCore (some batchCause) fun g =>
+    g.withPhasingBatch (some batchCause) true preCtrls
+      (fun gPost => startIdx < gPost.events.size) false
+      (fun gPost => gPost.chainWork (.phaseOutPermanentsLoop #[] cause preSnaps (some preCtrls) true))
+      (fun _ => some batchCause)
+      fun inOpenBatch g =>
         g.phaseOutPermanentsLoop sortedIds (cause := cause) (preSnaps := preSnaps)
-          (preCtrls := some preCtrls) (reconcile := true)).flushQueuedLinkedExileFwd
-    else
-      let gPost :=
-        g.withBatchCore (some batchCause) fun g =>
-          g.phaseOutPermanentsLoop sortedIds (cause := cause) (preSnaps := preSnaps)
-            (preCtrls := some preCtrls) (reconcile := false)
-      if sbaPausedOnPhasing gPost then
-        gPost.chainWork (.phaseOutPermanentsLoop #[] cause preSnaps (some preCtrls) true)
-      else if startIdx < gPost.events.size then
-        (reconcileControlWithSnapshot preCtrls gPost (cause := some batchCause)).flushQueuedLinkedExileFwd
-      else
-        gPost
+          (preCtrls := some preCtrls) (reconcile := inOpenBatch)
 
 /-- Phase `o` in, along with anything that phased out attached to it.
 Counters and “as this enters” choices are kept. Does not trigger enters (CR 702.26c / 702.26d / 702.26g). -/
@@ -301,41 +304,33 @@ def phaseIn (g : Game) (o : GameObject) (cause : Option EventCause := none)
       let resolvedCause :=
         g.resolveOptionalCause cause (fallbackCtrl := g.controllerOf live)
           (defaultCause := .turnBased .phaseInOut)
-      let hadOpenBatch := g.currentBatch.isSome
       let preCtrls := if reconcile then g.capturePreControlSnapshot else #[]
-      let runBody (g : Game) : Game :=
-        let pre := g
-        let g := g.record (GameEvent.phasedIn g.turnNumber (g.snapshot live) false (cause := resolvedCause))
-        let oName := g.name (g.object! live.id)
-        let g := g.logMsg s!"{oName} phases in"
-        let g := Id.run do
-          let mut acc := g
-          let mut queue : Array ObjectId := #[live.id]
-          let mut qIdx := 0
-          while qIdx < queue.size do
-            let hostId := queue[qIdx]!
-            qIdx := qIdx + 1
-            let hostName := (acc.findObject? hostId).map acc.name |>.getD oName
-            for att in acc.objects do
-              if att.zone == .battlefield && att.status.phasedOut &&
-                  att.status.phasedWith == some hostId && att.attachedTo == some hostId then
-                acc := acc.record (GameEvent.phasedIn acc.turnNumber (acc.snapshot att) true (cause := resolvedCause))
-                acc := acc.logMsg s!"{acc.name (acc.object! att.id)} phases in still attached to {hostName}"
-                queue := queue.push att.id
-          return acc
-        if reconcile && hadOpenBatch then
-          reconcileControlAfterTransition pre g (cause := some resolvedCause)
-        else g
-      if !reconcile then
-        g.withBatchCore (some resolvedCause) runBody
-      else if hadOpenBatch then
-        (g.withBatchCore (some resolvedCause) runBody).flushQueuedLinkedExileFwd
-      else
-        let gPost := g.withBatchCore (some resolvedCause) runBody
-        if sbaPausedOnPhasing gPost then
-          gPost.chainWork (.phaseInControlledLoop #[] cause (some preCtrls) true)
-        else
-          (reconcileControlWithSnapshot preCtrls gPost (cause := some resolvedCause)).flushQueuedLinkedExileFwd
+      g.withPhasingBatch (some resolvedCause) reconcile preCtrls (fun _ => true) false
+        (fun gPost => gPost.chainWork (.phaseInControlledLoop #[] cause (some preCtrls) true))
+        (fun _ => some resolvedCause)
+        fun inOpenBatch g =>
+          let pre := g
+          let g := g.record (GameEvent.phasedIn g.turnNumber (g.snapshot live) false (cause := resolvedCause))
+          let oName := g.name (g.object! live.id)
+          let g := g.logMsg s!"{oName} phases in"
+          let g := Id.run do
+            let mut acc := g
+            let mut queue : Array ObjectId := #[live.id]
+            let mut qIdx := 0
+            while qIdx < queue.size do
+              let hostId := queue[qIdx]!
+              qIdx := qIdx + 1
+              let hostName := (acc.findObject? hostId).map acc.name |>.getD oName
+              for att in acc.objects do
+                if att.zone == .battlefield && att.status.phasedOut &&
+                    att.status.phasedWith == some hostId && att.attachedTo == some hostId then
+                  acc := acc.record (GameEvent.phasedIn acc.turnNumber (acc.snapshot att) true (cause := resolvedCause))
+                  acc := acc.logMsg s!"{acc.name (acc.object! att.id)} phases in still attached to {hostName}"
+                  queue := queue.push att.id
+            return acc
+          if inOpenBatch then
+            reconcileControlAfterTransition pre g (cause := some resolvedCause)
+          else g
 
 /-- Continue phasing in `remainingIds` sequentially inside the enclosing
 simultaneous phase-in batch, pausing and chaining `.phaseInControlledLoop` if
@@ -365,24 +360,14 @@ partial def phaseInControlledLoop (g : Game) (remainingIds : Array ObjectId)
       let batchCause :=
         g.resolveOptionalCause cause (fallbackCtrl := g.controllerOf liveObjs[0]!)
           (defaultCause := .turnBased .phaseInOut)
-      if !reconcile then
-        return g.withBatchCore (some batchCause) fun g =>
+      return g.withPhasingBatch (some batchCause) reconcile snapCtrls
+        (fun gPost => preCtrls.isSome || entryEvLen < gPost.events.size) true
+        (fun gPost => gPost.chainWork (.phaseInControlledLoop #[] cause (some snapCtrls) true))
+        (fun gPost => some (gPost.resolveOptionalCause cause (defaultCause := .turnBased .phaseInOut)))
+        fun _ g =>
           g.phaseInControlledLoop remainingIds (cause := cause)
             (preCtrls := some snapCtrls) (reconcile := false)
             (allowDirectSingle := singleDirectPhaseIn)
-      else
-        let gPost :=
-          g.withBatchCore (some batchCause) fun g =>
-            g.phaseInControlledLoop remainingIds (cause := cause)
-              (preCtrls := some snapCtrls) (reconcile := false)
-              (allowDirectSingle := singleDirectPhaseIn)
-        if sbaPausedOnPhasing gPost then
-          return gPost.chainWork (.phaseInControlledLoop #[] cause (some snapCtrls) true)
-        else if preCtrls.isSome || entryEvLen < gPost.events.size then
-          let stepCause := gPost.resolveOptionalCause cause (defaultCause := .turnBased .phaseInOut)
-          return (reconcileControlWithSnapshot snapCtrls gPost (cause := some stepCause)).flushQueuedLinkedExileFwd
-        else
-          return gPost.flushQueuedLinkedExileFwd
   let snapCtrls := preCtrls.getD g.capturePreControlSnapshot
   let mut g := g
   for i in [0:remainingIds.size] do
@@ -466,25 +451,15 @@ def phaseInControlled (g : Game) (p : PlayerId) (includeTeammates : Bool := fals
               | none => false
           if shouldPhaseIn then some o.id else none
         else none
-    let hadOpenBatch := g.currentBatch.isSome
     let startIdx := g.events.size
     let preCtrls := g.capturePreControlSnapshot
-    if hadOpenBatch then
-      (g.withBatchCore cause fun g =>
+    g.withPhasingBatch cause true preCtrls
+      (fun gPost => startIdx < gPost.events.size) true
+      (fun gPost => gPost.chainWork (.phaseInControlledLoop #[] cause (some preCtrls) true))
+      (fun gPost => some (gPost.resolveOptionalCause cause (defaultCause := .turnBased .phaseInOut)))
+      fun inOpenBatch g =>
         g.phaseInControlledLoop targetIds (cause := cause)
-          (preCtrls := some preCtrls) (reconcile := true)).flushQueuedLinkedExileFwd
-    else
-      let gPost :=
-        g.withBatchCore cause fun g =>
-          g.phaseInControlledLoop targetIds (cause := cause)
-            (preCtrls := some preCtrls) (reconcile := false)
-      if sbaPausedOnPhasing gPost then
-        gPost.chainWork (.phaseInControlledLoop #[] cause (some preCtrls) true)
-      else if startIdx < gPost.events.size then
-        let stepCause := gPost.resolveOptionalCause cause (defaultCause := .turnBased .phaseInOut)
-        (reconcileControlWithSnapshot preCtrls gPost (cause := some stepCause)).flushQueuedLinkedExileFwd
-      else
-        gPost.flushQueuedLinkedExileFwd
+          (preCtrls := some preCtrls) (reconcile := inOpenBatch)
 
 end Game
 end Mtg.Engine

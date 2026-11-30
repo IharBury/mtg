@@ -397,7 +397,7 @@ section Phase48Item1EventAlignment
     (gGermEx0.changes #[
       .pushContinuationFrame {},
       .pushTask (.driver (.turnStep .cleanupAfterClearEot)),
-      .pushTask (.work (.returnLinkedExileLoop #[germExId] (some testCause))) ]).runUntilIdleOrPrompt 0
+      .pushTask (.work (.finishLinkedExileMove #[germExId] none none #[] (some testCause))) ]).runUntilIdleOrPrompt 0
   let gProbeEmptyLinkedRun :=
     (gGermEx0.changes #[
       .pushContinuationFrame {},

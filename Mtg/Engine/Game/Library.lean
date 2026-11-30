@@ -114,34 +114,37 @@ partial def drawOneWithReplacements (g : Game) (p : PlayerId)
               | _ => pure ()
           | _ => pure ()
         return acc
-    let candidates := specs.map (fun (s, _, _) => (ReplacementOrPrevention.replacement s).toCandidate)
-    match g.selectNextReplacementStep candidates applied with
-    | .none =>
-      g.drawOneCard p (firstOfTheirDrawStep? := some firstOfYourDrawStep) (cause := cause)
-    | .needChoice chooser choices _ =>
+    let pairs := specs.map fun (s, factor?, opt) =>
+      ((ReplacementOrPrevention.replacement s).toCandidate, (factor?, opt))
+    let res :=
+      g.runReplacementLoopPure (none : Option (ReplacementId × Option Nat × Bool))
+        (fun _ => pairs)
+        (fun _ chosen (factor?, opt) => some (chosen.id, factor?, opt))
+        (applied := applied) (maxSteps := 1)
+    match res.choice?, res.state with
+    | some (chooser, choices), _ =>
       g.promptChooseReplacement chooser choices
         (.drawOne p applied firstOfYourDrawStep cause)
-    | .chosen chosen _ =>
-      let g := g.consumeReplacementOrder #[chosen.id]
-      match specs.find? (fun (s, _, _) => s.id == chosen.id) with
-      | none =>
-        g.drawOneCard p (firstOfTheirDrawStep? := some firstOfYourDrawStep) (cause := cause)
-      | some (_, some factor, _) =>
-        let applied' := applied.push chosen.id
-        let cause' := g.wrapReplacedCause chosen.id cause (some p)
-        g.drawSubDraws p factor applied' cause'
-      | some (_, none, optional) =>
-        let applied' := applied.push chosen.id
-        let cause' := g.wrapReplacedCause chosen.id cause (some p)
-        if g.suppressInteractiveReplay || g.over then
-          if optional then
-            g.drawOneWithReplacements p (applied := applied')
-              (firstOfYourDrawStep? := some firstOfYourDrawStep) (cause := cause)
-          else g
-        else
-          g.beginResolutionChoice p
-            (.replaceDrawRevealLandOrNonland optional applied' firstOfYourDrawStep cause cause')
-            s!"{(g.player p).name} may choose land (mode 0) or nonland (mode 1) to replace the draw, or decline"
+    | none, none =>
+      g.drawOneCard p (firstOfTheirDrawStep? := some firstOfYourDrawStep) (cause := cause)
+    | none, some (chosenId, some factor, _) =>
+      let g := g.consumeReplacementOrder #[chosenId]
+      let applied' := applied.push chosenId
+      let cause' := g.wrapReplacedCause chosenId cause (some p)
+      g.drawSubDraws p factor applied' cause'
+    | none, some (chosenId, none, optional) =>
+      let g := g.consumeReplacementOrder #[chosenId]
+      let applied' := applied.push chosenId
+      let cause' := g.wrapReplacedCause chosenId cause (some p)
+      if g.suppressInteractiveReplay || g.over then
+        if optional then
+          g.drawOneWithReplacements p (applied := applied')
+            (firstOfYourDrawStep? := some firstOfYourDrawStep) (cause := cause)
+        else g
+      else
+        g.beginResolutionChoice p
+          (.replaceDrawRevealLandOrNonland optional applied' firstOfYourDrawStep cause cause')
+          s!"{(g.player p).name} may choose land (mode 0) or nonland (mode 1) to replace the draw, or decline"
 
 /-- Execute `remaining` replacement-expanded sub-draws for `p` carrying `applied`
 and `cause`, chaining `.drawSubDraws` if any sub-draw pauses on

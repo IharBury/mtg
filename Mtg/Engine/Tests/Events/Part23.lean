@@ -88,7 +88,6 @@ section Phase57Item1EventAlignment
   --         and a mana ability (`prevPending == .none`) followed by a pure-log work step
   --         grants priority to the activating player (`p1`) on the trampoline:
   let pureLog12 : Array WorkStep := #[
-    .logPutCounterDelta ⟨1⟩ .plusOnePlusOne 0 .isPutOn,
     .finishPostStep (.logDiscardIfInGraveyard ⟨1⟩ p0 "disc"),
     .finishPostStep (.logExiledIfInExile ⟨1⟩ "ex"),
     .finishPostStep (.logReturnedToHand ⟨1⟩ p0 "Bear"),
