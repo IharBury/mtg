@@ -3028,37 +3028,56 @@ def countersPutInEvent (e : GameEvent) : Array (EventObject × CounterKind × Na
 def countersPut (events : Array GameEvent) : Array (EventObject × CounterKind × Nat × Option PlayerId) :=
   events.foldl (fun acc e => acc ++ e.countersPutInEvent) #[]
 
+/-- Fold over events in `[lo, min hi events.size)` belonging to `turn`. -/
+@[inline] def foldTurnRange {α : Type} (events : Array GameEvent) (turn : Nat) (init : α)
+    (f : α → GameEvent → α) (lo : Nat := 0) (hi : Nat := events.size) : α := Id.run do
+  let hi' := min hi events.size
+  let mut acc := init
+  for i in [lo:hi'] do
+    let e := events[i]!
+    if e.turn == turn then
+      acc := f acc e
+  return acc
+
+/-- True when any event in `[lo, min hi events.size)` belonging to `turn` satisfies `p`. -/
+@[inline] def anyTurnRange (events : Array GameEvent) (turn : Nat)
+    (p : GameEvent → Bool) (lo : Nat := 0) (hi : Nat := events.size) : Bool := Id.run do
+  let hi' := min hi events.size
+  for i in [lo:hi'] do
+    let e := events[i]!
+    if e.turn == turn && p e then
+      return true
+  return false
+
 /-- Cards `p` drew on `turn` in `events`. -/
-def draws (events : Array GameEvent) (turn : Nat) (p : PlayerId) : Nat :=
-  events.foldl (fun n e =>
-    if e.turn != turn then n
-    else
-      match e.change with
-      | .rules (.zone (.moved _ _ _ _ (.draw _ _) (some q) _ _)) => if q == p then n + 1 else n
-      | _ => n) 0
+def draws (events : Array GameEvent) (turn : Nat) (p : PlayerId)
+    (lo : Nat := 0) (hi : Nat := events.size) : Nat :=
+  foldTurnRange events turn 0 (fun n e =>
+    match e.change with
+    | .rules (.zone (.moved _ _ _ _ (.draw _ _) (some q) _ _)) => if q == p then n + 1 else n
+    | _ => n) lo hi
 
 /-- Life `p` gained on `turn`. -/
-def lifeGained (events : Array GameEvent) (turn : Nat) (p : PlayerId) : Nat :=
-  events.foldl (fun n e =>
-    if e.turn != turn then n
-    else
-      match e.change with
-      | .rules (.life (.gained q amount)) => if q == p then n + amount else n
-      | _ => n) 0
+def lifeGained (events : Array GameEvent) (turn : Nat) (p : PlayerId)
+    (lo : Nat := 0) (hi : Nat := events.size) : Nat :=
+  foldTurnRange events turn 0 (fun n e =>
+    match e.change with
+    | .rules (.life (.gained q amount)) => if q == p then n + amount else n
+    | _ => n) lo hi
 
 /-- Creatures that died on `turn`. -/
-def creatureDeaths (events : Array GameEvent) (turn : Nat) : Nat :=
-  events.foldl (fun n e =>
-    if e.turn == turn && e.isCreatureToGraveyard then n + 1 else n) 0
+def creatureDeaths (events : Array GameEvent) (turn : Nat)
+    (lo : Nat := 0) (hi : Nat := events.size) : Nat :=
+  foldTurnRange events turn 0 (fun n e =>
+    if e.isCreatureToGraveyard then n + 1 else n) lo hi
 
 /-- Spells `p` cast on `turn`. -/
-def spellsCast (events : Array GameEvent) (turn : Nat) (p : PlayerId) : Nat :=
-  events.foldl (fun n e =>
-    if e.turn != turn then n
-    else
-      match e.change with
-      | .rules (.cast (.spellCast _ q _)) => if q == p then n + 1 else n
-      | _ => n) 0
+def spellsCast (events : Array GameEvent) (turn : Nat) (p : PlayerId)
+    (lo : Nat := 0) (hi : Nat := events.size) : Nat :=
+  foldTurnRange events turn 0 (fun n e =>
+    match e.change with
+    | .rules (.cast (.spellCast _ q _)) => if q == p then n + 1 else n
+    | _ => n) lo hi
 
 /-- Spells `p` cast across the entire game. -/
 def spellsCastThisGame (events : Array GameEvent) (p : PlayerId) : Nat :=
@@ -3068,13 +3087,12 @@ def spellsCastThisGame (events : Array GameEvent) (p : PlayerId) : Nat :=
     | _ => n) 0
 
 /-- Number of times `p` faced a dilemma on `turn` (CR 700.17). -/
-def dilemmasFaced (events : Array GameEvent) (turn : Nat) (p : PlayerId) : Nat :=
-  events.foldl (fun n e =>
-    if e.turn != turn then n
-    else
-      match e.change with
-      | .rules (.player (.facedDilemma q)) => if q == p then n + 1 else n
-      | _ => n) 0
+def dilemmasFaced (events : Array GameEvent) (turn : Nat) (p : PlayerId)
+    (lo : Nat := 0) (hi : Nat := events.size) : Nat :=
+  foldTurnRange events turn 0 (fun n e =>
+    match e.change with
+    | .rules (.player (.facedDilemma q)) => if q == p then n + 1 else n
+    | _ => n) lo hi
 
 /-- Number of extra turns `p` has begun this game (CR 500.7). -/
 def extraTurnsBegunThisGame (events : Array GameEvent) (p : PlayerId) : Nat :=
@@ -3084,61 +3102,60 @@ def extraTurnsBegunThisGame (events : Array GameEvent) (p : PlayerId) : Nat :=
     | _ => n) 0
 
 /-- `p` scried at least one card on `turn`. -/
-def scried (events : Array GameEvent) (turn : Nat) (p : PlayerId) : Bool :=
-  events.any fun e =>
-    e.turn == turn &&
-      match e.change with
-      | .rules (.player (.scried q _ _ _ asked)) => q == p && asked > 0
-      | _ => false
+def scried (events : Array GameEvent) (turn : Nat) (p : PlayerId)
+    (lo : Nat := 0) (hi : Nat := events.size) : Bool :=
+  anyTurnRange events turn (fun e =>
+    match e.change with
+    | .rules (.player (.scried q _ _ _ asked)) => q == p && asked > 0
+    | _ => false) lo hi
 
 /-- `p` surveilled on `turn`. Surveil 0 does not count. -/
-def surveilled (events : Array GameEvent) (turn : Nat) (p : PlayerId) : Bool :=
-  events.any fun e =>
-    e.turn == turn &&
-      match e.change with
-      | .rules (.player (.surveilled q _ _ _ asked)) => q == p && asked > 0
-      | _ => false
+def surveilled (events : Array GameEvent) (turn : Nat) (p : PlayerId)
+    (lo : Nat := 0) (hi : Nat := events.size) : Bool :=
+  anyTurnRange events turn (fun e =>
+    match e.change with
+    | .rules (.player (.surveilled q _ _ _ asked)) => q == p && asked > 0
+    | _ => false) lo hi
 
 /-- An artifact entered under `p`'s control on `turn`. -/
-def artifactEntered (events : Array GameEvent) (turn : Nat) (p : PlayerId) : Bool :=
-  events.any fun e =>
-    e.turn == turn &&
-      match e.change with
-      | .rules (.zone (.moved _ after fromZone .battlefield _ _ _ _)) =>
-        fromZone != .battlefield && !after.phasedOut && after.controller == some p && after.artifact
-      | .rules (.zone (.created object q)) =>
-        object.zone == .battlefield && !object.phasedOut && (object.controller.getD q) == p && object.artifact
-      | _ => false
+def artifactEntered (events : Array GameEvent) (turn : Nat) (p : PlayerId)
+    (lo : Nat := 0) (hi : Nat := events.size) : Bool :=
+  anyTurnRange events turn (fun e =>
+    match e.change with
+    | .rules (.zone (.moved _ after fromZone .battlefield _ _ _ _)) =>
+      fromZone != .battlefield && !after.phasedOut && after.controller == some p && after.artifact
+    | .rules (.zone (.created object q)) =>
+      object.zone == .battlefield && !object.phasedOut && (object.controller.getD q) == p && object.artifact
+    | _ => false) lo hi
 
 /-- A permanent of `subtype` entered under `p`'s control on `turn`. -/
 def subtypeEntered (events : Array GameEvent) (turn : Nat) (p : PlayerId)
-    (subtype : CardSubtype) : Bool :=
-  events.any fun e =>
-    e.turn == turn &&
-      match e.change with
-      | .rules (.zone (.moved _ after fromZone .battlefield _ _ _ _)) =>
-        fromZone != .battlefield && !after.phasedOut && after.controller == some p && after.hasSubtype subtype
-      | .rules (.zone (.created object q)) =>
-        object.zone == .battlefield && !object.phasedOut && (object.controller.getD q) == p && object.hasSubtype subtype
-      | _ => false
+    (subtype : CardSubtype) (lo : Nat := 0) (hi : Nat := events.size) : Bool :=
+  anyTurnRange events turn (fun e =>
+    match e.change with
+    | .rules (.zone (.moved _ after fromZone .battlefield _ _ _ _)) =>
+      fromZone != .battlefield && !after.phasedOut && after.controller == some p && after.hasSubtype subtype
+    | .rules (.zone (.created object q)) =>
+      object.zone == .battlefield && !object.phasedOut && (object.controller.getD q) == p && object.hasSubtype subtype
+    | _ => false) lo hi
 
 /-- `p` activated a loyalty ability on `turn`. -/
-def activatedLoyalty (events : Array GameEvent) (turn : Nat) (p : PlayerId) : Bool :=
-  events.any fun e =>
-    e.turn == turn &&
-      match e.change with
-      | .rules (.cast (.abilityActivated _ _ q (.nonMana (some _) ..))) => q == p
-      | _ => false
+def activatedLoyalty (events : Array GameEvent) (turn : Nat) (p : PlayerId)
+    (lo : Nat := 0) (hi : Nat := events.size) : Bool :=
+  anyTurnRange events turn (fun e =>
+    match e.change with
+    | .rules (.cast (.abilityActivated _ _ q (.nonMana (some _) ..))) => q == p
+    | _ => false) lo hi
 
 /-- `p` was dealt noncombat damage on `turn`. -/
-def dealtNoncombat (events : Array GameEvent) (turn : Nat) (p : PlayerId) : Bool :=
-  events.any fun e =>
-    e.turn == turn &&
-      match e.change with
-      | .rules (.damage (.dealt pkts)) =>
-        pkts.any (fun pkt => !pkt.combat && pkt.amount > 0 && pkt.recipient == .player p)
-      | .rules (.life (.lost q amt true false)) => q == p && amt > 0
-      | _ => false
+def dealtNoncombat (events : Array GameEvent) (turn : Nat) (p : PlayerId)
+    (lo : Nat := 0) (hi : Nat := events.size) : Bool :=
+  anyTurnRange events turn (fun e =>
+    match e.change with
+    | .rules (.damage (.dealt pkts)) =>
+      pkts.any (fun pkt => !pkt.combat && pkt.amount > 0 && pkt.recipient == .player p)
+    | .rules (.life (.lost q amt true false)) => q == p && amt > 0
+    | _ => false) lo hi
 
 /-- Index of the `CastEvent.spellCast` event for `spell`, `0` when `events`
 identifies `spell` as a non-spell stack ability, uncast stack copy, or
@@ -3300,189 +3317,178 @@ def legendaryManaSpentOn (events : Array GameEvent) (spell : ObjectId) : Bool :=
   riderManaSpentOn events spell .cantBeCountered
 
 /-- Creature spells `p` cast on `turn`. -/
-def creatureSpells (events : Array GameEvent) (turn : Nat) (p : PlayerId) : Nat :=
-  events.foldl (fun n e =>
-    if e.turn != turn then n
-    else
-      match e.change with
-      | .rules (.cast (.spellCast spell q _)) => if q == p && spell.creature then n + 1 else n
-      | _ => n) 0
+def creatureSpells (events : Array GameEvent) (turn : Nat) (p : PlayerId)
+    (lo : Nat := 0) (hi : Nat := events.size) : Nat :=
+  foldTurnRange events turn 0 (fun n e =>
+    match e.change with
+    | .rules (.cast (.spellCast spell q _)) => if q == p && spell.creature then n + 1 else n
+    | _ => n) lo hi
 
 /-- Noncreature spells `p` cast on `turn`. -/
-def noncreatureSpells (events : Array GameEvent) (turn : Nat) (p : PlayerId) : Nat :=
-  events.foldl (fun n e =>
-    if e.turn != turn then n
-    else
-      match e.change with
-      | .rules (.cast (.spellCast spell q _)) => if q == p && !spell.creature then n + 1 else n
-      | _ => n) 0
+def noncreatureSpells (events : Array GameEvent) (turn : Nat) (p : PlayerId)
+    (lo : Nat := 0) (hi : Nat := events.size) : Nat :=
+  foldTurnRange events turn 0 (fun n e =>
+    match e.change with
+    | .rules (.cast (.spellCast spell q _)) => if q == p && !spell.creature then n + 1 else n
+    | _ => n) lo hi
 
 /-- Cards `p` milled on `turn` (CR 701.17a / 701.17c, including replacement redirects). -/
-def milled (events : Array GameEvent) (turn : Nat) (p : PlayerId) : Nat :=
-  events.foldl (fun n e =>
-    if e.turn != turn then n
-    else
-      match e.change with
-      | .rules (.zone (.moved _ _ (.library owner) toZone .mill _ _ _)) =>
-        if owner == p && toZone != .library p then n + 1 else n
-      | _ => n) 0
+def milled (events : Array GameEvent) (turn : Nat) (p : PlayerId)
+    (lo : Nat := 0) (hi : Nat := events.size) : Nat :=
+  foldTurnRange events turn 0 (fun n e =>
+    match e.change with
+    | .rules (.zone (.moved _ _ (.library owner) toZone .mill _ _ _)) =>
+      if owner == p && toZone != .library p then n + 1 else n
+    | _ => n) lo hi
 
 /-- `p` has already drawn the first card of their draw step on `turn`. -/
-def drewFirstOfDrawStep (events : Array GameEvent) (turn : Nat) (p : PlayerId) : Bool :=
-  events.any fun e =>
-    e.turn == turn &&
-      match e.change with
-      | .rules (.zone (.moved _ _ _ _ (.draw _ true) (some q) _ _)) => q == p
-      | _ => false
+def drewFirstOfDrawStep (events : Array GameEvent) (turn : Nat) (p : PlayerId)
+    (lo : Nat := 0) (hi : Nat := events.size) : Bool :=
+  anyTurnRange events turn (fun e =>
+    match e.change with
+    | .rules (.zone (.moved _ _ _ _ (.draw _ true) (some q) _ _)) => q == p
+    | _ => false) lo hi
 
 /-- Equip abilities `p` completed on `turn`. -/
-def equipActivations (events : Array GameEvent) (turn : Nat) (p : PlayerId) : Nat :=
-  events.foldl (fun n e =>
-    if e.turn != turn then n
-    else
-      match e.change with
-      | .rules (.cast (.abilityActivated _ _ q (.nonMana _ true ..))) => if q == p then n + 1 else n
-      | _ => n) 0
+def equipActivations (events : Array GameEvent) (turn : Nat) (p : PlayerId)
+    (lo : Nat := 0) (hi : Nat := events.size) : Nat :=
+  foldTurnRange events turn 0 (fun n e =>
+    match e.change with
+    | .rules (.cast (.abilityActivated _ _ q (.nonMana _ true ..))) => if q == p then n + 1 else n
+    | _ => n) lo hi
 
 /-- Mana values of spells `p` cast on `turn`, oldest first. Copies are absent. -/
-def castManaValues (events : Array GameEvent) (turn : Nat) (p : PlayerId) : Array Nat :=
-  events.foldl (fun acc e =>
-    if e.turn != turn then acc
-    else
-      match e.change with
-      | .rules (.cast (.spellCast spell q _)) => if q == p then acc.push spell.manaValue else acc
-      | _ => acc) #[]
+def castManaValues (events : Array GameEvent) (turn : Nat) (p : PlayerId)
+    (lo : Nat := 0) (hi : Nat := events.size) : Array Nat :=
+  foldTurnRange events turn #[] (fun acc e =>
+    match e.change with
+    | .rules (.cast (.spellCast spell q _)) => if q == p then acc.push spell.manaValue else acc
+    | _ => acc) lo hi
 
 /-- Cards `p` discarded on `turn` (CR 701.9c, including replacement redirects). -/
-def discards (events : Array GameEvent) (turn : Nat) (p : PlayerId) : Nat :=
-  events.foldl (fun n e =>
-    if e.turn != turn then n
-    else
-      match e.change with
-      | .rules (.zone (.moved _ _ (.hand q) toZone .discard _ _ _)) =>
-        if q == p && toZone != .hand q then n + 1 else n
-      | _ => n) 0
+def discards (events : Array GameEvent) (turn : Nat) (p : PlayerId)
+    (lo : Nat := 0) (hi : Nat := events.size) : Nat :=
+  foldTurnRange events turn 0 (fun n e =>
+    match e.change with
+    | .rules (.zone (.moved _ _ (.hand q) toZone .discard _ _ _)) =>
+      if q == p && toZone != .hand q then n + 1 else n
+    | _ => n) lo hi
 
 /-- Life `p` lost on `turn`, including life lost to damage. -/
-def lifeLost (events : Array GameEvent) (turn : Nat) (p : PlayerId) : Nat :=
-  events.foldl (fun n e =>
-    if e.turn != turn then n
-    else
-      match e.change with
-      | .rules (.life (.lost q amount _ _)) => if q == p then n + amount else n
-      | _ => n) 0
+def lifeLost (events : Array GameEvent) (turn : Nat) (p : PlayerId)
+    (lo : Nat := 0) (hi : Nat := events.size) : Nat :=
+  foldTurnRange events turn 0 (fun n e =>
+    match e.change with
+    | .rules (.life (.lost q amount _ _)) => if q == p then n + amount else n
+    | _ => n) lo hi
 
 /-- Counted resolutions for `p` on `turn` (optionally filtered to a specific
 `sourceId` and/or `ability` for per-ability resolution counting). -/
 def resolutions (events : Array GameEvent) (turn : Nat) (p : PlayerId)
     (sourceId : Option ObjectId := none)
-    (ability : Option TriggeredAbility := none) : Nat :=
-  events.foldl (fun n e =>
-    if e.turn != turn then n
-    else
-      match e.change with
-      | .rules (.stackObject (.resolved obj nth sId ab?)) =>
-        let ctrlMatch := sourceId.isSome || (obj.controller.getD obj.owner) == p
-        let srcMatch :=
-          match sourceId with
-          | some sid => sId == some sid
-          | none => true
-        let abMatch :=
-          match ability with
-          | some ab => ab? == some ab
-          | none => true
-        if nth > 0 && ctrlMatch && srcMatch && abMatch then n + 1 else n
-      | _ => n) 0
+    (ability : Option TriggeredAbility := none)
+    (lo : Nat := 0) (hi : Nat := events.size) : Nat :=
+  foldTurnRange events turn 0 (fun n e =>
+    match e.change with
+    | .rules (.stackObject (.resolved obj nth sId ab?)) =>
+      let ctrlMatch := sourceId.isSome || (obj.controller.getD obj.owner) == p
+      let srcMatch :=
+        match sourceId with
+        | some sid => sId == some sid
+        | none => true
+      let abMatch :=
+        match ability with
+        | some ab => ab? == some ab
+        | none => true
+      if nth > 0 && ctrlMatch && srcMatch && abMatch then n + 1 else n
+    | _ => n) lo hi
 
 /-- `ab` on `sourceId` has already triggered on `turn` in `events` (CR 603.2h). -/
 def abilityTriggeredThisTurn (events : Array GameEvent) (turn : Nat)
-    (sourceId : ObjectId) (ab : TriggeredAbility) : Bool :=
-  events.any fun e =>
-    e.turn == turn &&
-      match e.change with
-      | .rules (.triggerQueue (.triggered source _ ability _)) =>
-        source.id == some sourceId && ability == ab
-      | _ => false
+    (sourceId : ObjectId) (ab : TriggeredAbility)
+    (lo : Nat := 0) (hi : Nat := events.size) : Bool :=
+  anyTurnRange events turn (fun e =>
+    match e.change with
+    | .rules (.triggerQueue (.triggered source _ ability _)) =>
+      source.id == some sourceId && ability == ab
+    | _ => false) lo hi
 
 /-- An ability on `sourceId` has triggered on `turn` in `events` (CR 603.2h). -/
 def sourceTriggeredThisTurn (events : Array GameEvent) (turn : Nat)
-    (sourceId : ObjectId) : Bool :=
-  events.any fun e =>
-    e.turn == turn &&
-      match e.change with
-      | .rules (.triggerQueue (.triggered source _ _ _)) =>
-        source.id == some sourceId
-      | _ => false
+    (sourceId : ObjectId) (lo : Nat := 0) (hi : Nat := events.size) : Bool :=
+  anyTurnRange events turn (fun e =>
+    match e.change with
+    | .rules (.triggerQueue (.triggered source _ _ _)) =>
+      source.id == some sourceId
+    | _ => false) lo hi
 
 /-- Lands `p` played on `turn` (CR 305.1). -/
-def landsPlayed (events : Array GameEvent) (turn : Nat) (p : PlayerId) : Nat :=
-  events.foldl (fun n e =>
-    if e.turn != turn then n
-    else
-      match e.change with
-      | .rules (.zone (.moved _ _ _ _ .playLand (some q) _ _)) => if q == p then n + 1 else n
-      | _ => n) 0
+def landsPlayed (events : Array GameEvent) (turn : Nat) (p : PlayerId)
+    (lo : Nat := 0) (hi : Nat := events.size) : Nat :=
+  foldTurnRange events turn 0 (fun n e =>
+    match e.change with
+    | .rules (.zone (.moved _ _ _ _ .playLand (some q) _ _)) => if q == p then n + 1 else n
+    | _ => n) lo hi
 
 /-- Graveyard ids of creatures that moved from the battlefield to a graveyard
 on `turn`. The id is the one the card has after it arrives (CR 400.7). -/
-def creaturesToGraveyard (events : Array GameEvent) (turn : Nat) : Array ObjectId :=
-  events.foldl (fun acc e =>
-    if e.turn != turn then acc
-    else
-      match e.change with
-      | .rules (.zone (.moved before after .battlefield (.graveyard _) _ _ _ _)) =>
-        if !before.phasedOut && before.creature then
-          match after.id with
-          | some id => acc.push id
-          | none => acc
-        else acc
-      | _ => acc) #[]
+def creaturesToGraveyard (events : Array GameEvent) (turn : Nat)
+    (lo : Nat := 0) (hi : Nat := events.size) : Array ObjectId :=
+  foldTurnRange events turn #[] (fun acc e =>
+    match e.change with
+    | .rules (.zone (.moved before after .battlefield (.graveyard _) _ _ _ _)) =>
+      if !before.phasedOut && before.creature then
+        match after.id with
+        | some id => acc.push id
+        | none => acc
+      else acc
+    | _ => acc) lo hi
 
 /-- Graveyard id of the most recent attacking creature that died. -/
 def lastDiedAttacker (events : Array GameEvent) : Option ObjectId :=
-  events.foldl (fun acc e =>
+  events.findSomeRev? fun e =>
     match e.change with
     | .rules (.zone (.moved before after .battlefield (.graveyard _) _ _ _ _)) =>
-      if !before.phasedOut && before.creature && before.attacking then after.id <|> acc else acc
-    | _ => acc) none
+      if !before.phasedOut && before.creature && before.attacking then after.id else none
+    | _ => none
 
 /-- Id of the permanent that most recently became tapped. -/
 def lastBecameTapped (events : Array GameEvent) : Option ObjectId :=
-  events.foldl (fun acc e =>
+  events.findSomeRev? fun e =>
     match e.change with
     | .rules (.permanent (.tapped object _)) =>
-      if !object.phasedOut then object.id <|> acc else acc
-    | _ => acc) none
+      if !object.phasedOut then object.id else none
+    | _ => none
 
 /-- Player most recently dealt combat damage. -/
 def lastCombatDamagePlayer (events : Array GameEvent) : Option PlayerId :=
-  events.foldl (fun acc e =>
+  events.findSomeRev? fun e =>
     match e.change with
     | .rules (.damage (.dealt pkts)) =>
-      pkts.foldl (fun acc pkt =>
+      pkts.findSomeRev? fun pkt =>
         match pkt.combat, pkt.recipient with
         | true, .player p => some p
-        | _, _ => acc) acc
-    | _ => acc) none
+        | _, _ => none
+    | _ => none
 
 /-- Someone chose to have The Sensational She-Hulk deal damage on `turn`. -/
-def sheHulkDealtDamageThisTurn (events : Array GameEvent) (turn : Nat) : Bool :=
-  events.any fun e =>
-    e.turn == turn &&
-      match e.change with
-      | .rules (.player (.sheHulkDealtDamage _)) => true
-      | _ => false
+def sheHulkDealtDamageThisTurn (events : Array GameEvent) (turn : Nat)
+    (lo : Nat := 0) (hi : Nat := events.size) : Bool :=
+  anyTurnRange events turn (fun e =>
+    match e.change with
+    | .rules (.player (.sheHulkDealtDamage _)) => true
+    | _ => false) lo hi
 
 /-- `id` entered the battlefield on `turn`. -/
-def objectEntered (events : Array GameEvent) (turn : Nat) (id : ObjectId) : Bool :=
-  events.any fun e =>
-    e.turn == turn &&
-      match e.change with
-      | .rules (.zone (.moved _ after fromZone .battlefield _ _ _ _)) =>
-        fromZone != .battlefield && !after.phasedOut && after.id == some id
-      | .rules (.zone (.created object _)) =>
-        object.zone == .battlefield && !object.phasedOut && object.id == some id
-      | _ => false
+def objectEntered (events : Array GameEvent) (turn : Nat) (id : ObjectId)
+    (lo : Nat := 0) (hi : Nat := events.size) : Bool :=
+  anyTurnRange events turn (fun e =>
+    match e.change with
+    | .rules (.zone (.moved _ after fromZone .battlefield _ _ _ _)) =>
+      fromZone != .battlefield && !after.phasedOut && after.id == some id
+    | .rules (.zone (.created object _)) =>
+      object.zone == .battlefield && !object.phasedOut && object.id == some id
+    | _ => false) lo hi
 
 /-- If `id` is a permanent that entered the battlefield from the stack (or later
 left the battlefield), return the stack `ObjectId` it resolved from (CR 400.7d);
@@ -3695,12 +3701,12 @@ def wasKicked (events : Array GameEvent) (spell : ObjectId) : Bool :=
   timesKicked events spell > 0
 
 /-- Whether `obj` has been exerted on `turn` (CR 701.43). -/
-def exertedThisTurn (events : Array GameEvent) (turn : Nat) (obj : ObjectId) : Bool :=
-  events.any fun e =>
-    e.turn == turn &&
-      match e.change with
-      | .rules (.permanent (.exerted eo _)) => eo.id == some obj
-      | _ => false
+def exertedThisTurn (events : Array GameEvent) (turn : Nat) (obj : ObjectId)
+    (lo : Nat := 0) (hi : Nat := events.size) : Bool :=
+  anyTurnRange events turn (fun e =>
+    match e.change with
+    | .rules (.permanent (.exerted eo _)) => eo.id == some obj
+    | _ => false) lo hi
 
 /-- Recipient promised a gift as `spell` was cast (or copied, CR 707.10 / 400.7d). -/
 def giftPromisedTo? (events : Array GameEvent) (spell : ObjectId) : Option PlayerId :=

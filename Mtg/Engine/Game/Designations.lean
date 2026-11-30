@@ -37,18 +37,6 @@ def hasTheRing (g : Game) (p : PlayerId) : Bool :=
 def theRingAbilityCount (g : Game) (p : PlayerId) : Nat :=
   (g.player p).theRingAbilities
 
-/-- Whether `o` is `p`'s Ring-bearer (CR 701.54a / 701.54e). -/
-def isRingBearer (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
-  if o.isLkiSnapshot then
-    (o.lkiLayer6.map (·.ringBearer)).getD false && o.controller == some p
-  else
-    o.isOnBattlefield && (g.player p).ringBearerId == some o.id && g.controlledBy o p
-
-/-- Whether `o` is any player's Ring-bearer (CR 701.54a). -/
-def isAnyRingBearer (g : Game) (o : GameObject) : Bool :=
-  if o.isLkiSnapshot then (o.lkiLayer6.map (·.ringBearer)).getD false
-  else o.isOnBattlefield && g.players.any (fun pl => g.isRingBearer pl.id o)
-
 /-- Creatures `p` controls that can be chosen as Ring-bearer. -/
 def ringBearerChoices (g : Game) (p : PlayerId) : Array GameObject :=
   (g.permanentsOf p).filter (fun o => g.isCreature o)

@@ -76,8 +76,7 @@ battlefield at the start of an enclosing simultaneous batch (CR 608.2c / 701.8b)
 private def preBatchDestroyCheck (g : Game) (o : GameObject) : Game × GameObject :=
   if g.currentBatch.isSome && !g.openBatch.objects.isEmpty then
     let preG : Game :=
-      { g with
-        objects := g.openBatch.objects
+      { g.withObjects g.openBatch.objects with
         players := g.openBatch.players
         activeEffects := g.openBatch.effects
         stack := g.openBatch.stack }

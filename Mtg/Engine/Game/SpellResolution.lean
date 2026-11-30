@@ -306,9 +306,7 @@ def resolveTop (g : Game) : Game :=
             resolutionFinish := some (.ability obj.id snap entry.controller obj.sourceId) } fun g =>
               g.withBatch (some dtCause) (fun g =>
                 g.resolveDelayedTrigger entry.controller dtKind dtCause obj.triggerCauseId obj.sourceId entry.targets)
-      else if let some rawE := obj.abilityEffect then
-        let tcs := g.evalLayer3 obj
-        let e0 := if tcs.isEmpty then rawE else TextChange.applyEffect tcs rawE
+      else if let some e0 := obj.abilityEffect then
         let e := g.expandEachOpponentEffect entry.controller e0 (some obj.id)
         let runAbilityBody (g : Game) : Game :=
           let chosenX :=
@@ -317,8 +315,7 @@ def resolveTop (g : Game) : Game :=
           if !entry.extraModes.isEmpty && !trigModes.isEmpty then
             let modeEffects :=
               ((entry.chosenMode.toArray ++ entry.extraModes).qsort (· < ·)).filterMap fun i =>
-                trigModes[i]?.map fun mEff =>
-                  if tcs.isEmpty then mEff else TextChange.applyEffect tcs mEff
+                trigModes[i]?
             g.runSpellModesAndEmpower entry.controller modeEffects entry.targets
               false false false chosenX obj.sourceId entry.skippedOptionalSlots
               entry.lastKnownPower entry.lastKnownToughness
@@ -326,8 +323,7 @@ def resolveTop (g : Game) : Game :=
             g.applyUnifiedAbility entry.controller e entry.targets obj.sourceId
               entry.lastKnownPower chosenX (lastKnownToughness := entry.lastKnownToughness)
         match obj.triggeredAbility with
-        | some rawT =>
-          let t := if tcs.isEmpty then rawT else TextChange.applyTriggeredAbility tcs rawT
+        | some t =>
           if g.abilityTargetsAllIllegal entry.controller obj (some e) (some t) entry.targets
               entry.skippedOptionalSlots then
             let g := g.withResolvingContext ctxSrc entry.controller fun g =>
@@ -368,9 +364,7 @@ def resolveTop (g : Game) : Game :=
               resolvingSkippedSlots := entry.skippedOptionalSlots
               resolvingModes := resolvingModes?
               resolutionFinish := some (.ability obj.id snap entry.controller obj.sourceId) } runAbilityBody
-      else if let some rawT := obj.triggeredAbility then
-        let tcs := g.evalLayer3 obj
-        let t := if tcs.isEmpty then rawT else TextChange.applyTriggeredAbility tcs rawT
+      else if let some t := obj.triggeredAbility then
         if g.abilityTargetsAllIllegal entry.controller obj none (some t) entry.targets
             entry.skippedOptionalSlots then
           let g := g.withResolvingContext ctxSrc entry.controller fun g =>

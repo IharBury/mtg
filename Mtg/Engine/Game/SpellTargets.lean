@@ -320,17 +320,12 @@ def announcingDividedDamage (g : Game) : Bool :=
 
 /-- Targeting specification of the object currently being announced (CR 601.2c). -/
 def targetSpecOf (g : Game) (obj : GameObject) : TargetSpec :=
-  let tcs := g.evalLayer3 obj
   let fromObj : TargetSpec :=
     match obj.abilityEffect with
-    | some e =>
-      let e' := if tcs.isEmpty then e else TextChange.applyEffect tcs e
-      e'.targets
+    | some e => e.targets
     | none =>
       match obj.triggeredAbility with
-      | some ab =>
-        let ab' := if tcs.isEmpty then ab else TextChange.applyTriggeredAbility tcs ab
-        ab'.targetSpec
+      | some ab => ab.targetSpec
       | none =>
         match g.currentSpellEffect obj with
         | some e => e.targets
@@ -347,17 +342,12 @@ def targetSpecOf (g : Game) (obj : GameObject) : TargetSpec :=
 /-- Targeting preference of the object currently being announced for the
 demonstration agent (computed purely from `(TargetSpec, Instruction)`). -/
 def targetPreferenceOf (g : Game) (obj : GameObject) : TargetPreference :=
-  let tcs := g.evalLayer3 obj
   let fromObj : TargetPreference :=
     match obj.abilityEffect with
-    | some e =>
-      let e' := if tcs.isEmpty then e else TextChange.applyEffect tcs e
-      e'.targetPreference
+    | some e => e.targetPreference
     | none =>
       match obj.triggeredAbility with
-      | some ab =>
-        let ab' := if tcs.isEmpty then ab else TextChange.applyTriggeredAbility tcs ab
-        ab'.effect.targetPreference
+      | some ab => ab.effect.targetPreference
       | none =>
         match g.currentSpellEffect obj with
         | some e => e.targetPreference

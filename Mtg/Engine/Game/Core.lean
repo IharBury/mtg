@@ -1,4 +1,5 @@
 import Std.Data.HashMap
+import Std.Data.HashSet
 import Mtg.Engine.Game.Event
 import Mtg.Engine.Game.Player
 
@@ -32,6 +33,8 @@ structure StateIndex where
   objCount : Nat := 0
   /-- Object IDs currently in `.battlefield` (preserving `objects` order). -/
   battlefieldIds : Array ObjectId := #[]
+  /-- Object IDs currently in `.stack` (preserving `objects` order). -/
+  stackIds : Array ObjectId := #[]
   /-- Object IDs currently in `.exile` (preserving `objects` order). -/
   exileIds : Array ObjectId := #[]
   /-- Object IDs currently in `.command` (preserving `objects` order). -/
@@ -100,11 +103,12 @@ private def setObjIdx (ix : StateIndex) (id : ObjectId) (idx? : Option Nat) : St
 
 private def addZoneId (ix : StateIndex) (id : ObjectId) : Zone → StateIndex
   | .battlefield => { ix with battlefieldIds := ix.battlefieldIds.push id }
+  | .stack => { ix with stackIds := ix.stackIds.push id }
   | .exile => { ix with exileIds := ix.exileIds.push id }
   | .command => { ix with commandIds := ix.commandIds.push id }
   | .ante => { ix with anteIds := ix.anteIds.push id }
   | .outside _ => { ix with outsideIds := ix.outsideIds.push id }
-  | .library _ | .hand _ | .graveyard _ | .stack => ix
+  | .library _ | .hand _ | .graveyard _ => ix
 
 private def eraseZoneId (arr : Array ObjectId) (id : ObjectId) : Array ObjectId :=
   match arr.findIdx? (· == id) with
@@ -113,11 +117,12 @@ private def eraseZoneId (arr : Array ObjectId) (id : ObjectId) : Array ObjectId 
 
 private def removeZoneId (ix : StateIndex) (id : ObjectId) : Zone → StateIndex
   | .battlefield => { ix with battlefieldIds := eraseZoneId ix.battlefieldIds id }
+  | .stack => { ix with stackIds := eraseZoneId ix.stackIds id }
   | .exile => { ix with exileIds := eraseZoneId ix.exileIds id }
   | .command => { ix with commandIds := eraseZoneId ix.commandIds id }
   | .ante => { ix with anteIds := eraseZoneId ix.anteIds id }
   | .outside _ => { ix with outsideIds := eraseZoneId ix.outsideIds id }
-  | .library _ | .hand _ | .graveyard _ | .stack => ix
+  | .library _ | .hand _ | .graveyard _ => ix
 
 /-- Update `ix` after pushing a new object `o` at `idx = prevObjsSize`. -/
 def recordInsert (ix : StateIndex) (o : GameObject) (idx : Nat) : StateIndex :=
@@ -150,6 +155,7 @@ def rebuildObjects (ix : StateIndex) (objs : Array GameObject) : StateIndex := I
   let mut slots := Array.replicate maxRaw 0
   let mut overflow : Std.HashMap ObjectId Nat := {}
   let mut bf : Array ObjectId := #[]
+  let mut stk : Array ObjectId := #[]
   let mut ex : Array ObjectId := #[]
   let mut cmd : Array ObjectId := #[]
   let mut ant : Array ObjectId := #[]
@@ -162,6 +168,7 @@ def rebuildObjects (ix : StateIndex) (objs : Array GameObject) : StateIndex := I
       overflow := overflow.insert o.id i
     match o.zone with
     | .battlefield => bf := bf.push o.id
+    | .stack => stk := stk.push o.id
     | .exile => ex := ex.push o.id
     | .command => cmd := cmd.push o.id
     | .ante => ant := ant.push o.id
@@ -172,6 +179,7 @@ def rebuildObjects (ix : StateIndex) (objs : Array GameObject) : StateIndex := I
     objOverflow := overflow
     objCount := objs.size
     battlefieldIds := bf
+    stackIds := stk
     exileIds := ex
     commandIds := cmd
     anteIds := ant
@@ -764,16 +772,17 @@ when turns are monotonic, falling back to `(0, g.events.size)` otherwise. -/
   else
     (0, g.events.size)
 
-/-- Objects currently in a non-player-owned zone (`battlefield`, `exile`, `command`,
-`ante`, `outside`), iterated via `g.stateIndex` instead of scanning all `g.objects`.
-For `.battlefield`, includes phased-out permanents (callers check `isOnBattlefield`
-or `!o.status.phasedOut`). -/
+/-- Objects currently in a non-player-owned zone (`battlefield`, `stack`, `exile`,
+`command`, `ante`, `outside`), iterated via `g.stateIndex` instead of scanning all
+`g.objects`. For `.battlefield`, includes phased-out permanents (callers check
+`isOnBattlefield` or `!o.status.phasedOut`). -/
 def zoneObjects (g : Game) (zk : ZoneKind) : Array GameObject :=
   let ix := g.stateIndex
   if ix.objCount == g.objects.size then
     let ids? : Option (Array ObjectId) :=
       match zk with
       | .battlefield => some ix.battlefieldIds
+      | .stack => some ix.stackIds
       | .exile => some ix.exileIds
       | .command => some ix.commandIds
       | .ante => some ix.anteIds
@@ -786,10 +795,7 @@ def zoneObjects (g : Game) (zk : ZoneKind) : Array GameObject :=
         | some o => if o.zone.kind == zk then some o else none
         | none => none
     | none =>
-      match zk with
-      | .stack => g.stack.filterMap fun se =>
-        (g.findObject? se.objectId).filter (·.zone == .stack)
-      | _ => g.objects.filter (·.zone.kind == zk)
+      g.objects.filter (·.zone.kind == zk)
   else
     g.objects.filter (·.zone.kind == zk)
 
@@ -2704,6 +2710,91 @@ private def effectPhasingAllows (g : Game) (o : GameObject) (eid : EffectId)
         | some pIdx => createdIdx < pIdx && contActive pIdx
       lockOk && curPhaseOutOk
 
+/-- Pure AST helper: true when `tm` sets land subtypes exclusively to basic land types (CR 305.7). -/
+private def typeModIsBasicLandSet (tm : TypeSetMod) : Bool :=
+  tm.mode == .set &&
+    let landSubs := tm.subtypes.filter (fun sub => sub.kind == .land && !tm.removeSubtypes.contains sub)
+    !landSubs.isEmpty && landSubs.all CardSubtype.isBasicLandType
+
+/-- Pure AST helper: true when any leaf of `ContinuousModification` satisfies `pred`. -/
+private partial def modAnyLeaf (pred : ContinuousModification → Bool) :
+    ContinuousModification → Bool
+  | .all ms => ms.any (modAnyLeaf pred)
+  | m => pred m
+
+/-- Pure AST helper: true when `ab` directly or transitively sets a basic land type (CR 305.7). -/
+private def staticIsBasicLandSet : Nat → StaticAbility → Bool
+  | 0, _ => false
+  | fuel + 1, .continuous _ _ mod =>
+    modAnyLeaf (fun
+      | .modifyTypes tm => typeModIsBasicLandSet tm
+      | .grantStatic sas => sas.any (staticIsBasicLandSet fuel)
+      | _ => false) mod
+  | _, _ => false
+
+/-- Cheap single-pass summary over `g.activeEffects` covering CR 613 Layers 1–7 so
+layer evaluators and `Game.snapshot` skip inactive effect layers without rescanning
+`g.activeEffects`. -/
+structure LayerSummary where
+  hasCopy : Bool := false
+  hasControl : Bool := false
+  hasText : Bool := false
+  hasType : Bool := false
+  hasColor : Bool := false
+  hasAbilities : Bool := false
+  hasStaticAbilities : Bool := false
+  hasGrantedStaticAbilities : Bool := false
+  hasCwAbilities : Bool := false
+  hasIronFist : Bool := false
+  hasColorlessGrant : Bool := false
+  hasBasicLandSet : Bool := false
+  hasPtSet : Bool := false
+  hasPtModify : Bool := false
+  hasPtSwitch : Bool := false
+deriving Inhabited, BEq
+
+/-- Compute `LayerSummary` over `g.activeEffects` in one pass ($O(1)$ when empty). -/
+def layerSummary (g : Game) : LayerSummary :=
+  if g.activeEffects.isEmpty then {}
+  else Id.run do
+    let mut ls : LayerSummary := {}
+    for (_, s) in g.activeEffects do
+      match s with
+      | .layered sc eff _ =>
+        match eff with
+        | .copy _ => ls := { ls with hasCopy := true }
+        | .control _ => ls := { ls with hasControl := true }
+        | .text _ => ls := { ls with hasText := true }
+        | .types mode _ subs _ _ remSubs _ =>
+          let isBasicSet :=
+            mode == .set &&
+              let landSubs := subs.filter (fun sub => sub.kind == .land && !remSubs.contains sub)
+              !landSubs.isEmpty && landSubs.all CardSubtype.isBasicLandType
+          ls := { ls with hasType := true, hasBasicLandSet := ls.hasBasicLandSet || isBasicSet }
+        | .colors .. => ls := { ls with hasColor := true }
+        | .abilities add rem =>
+          let hasGrantStat := !add.staticAbilities.isEmpty
+          let hasStat := rem == .all || hasGrantStat
+          let hasBasic := add.staticAbilities.any (staticIsBasicLandSet 3)
+          let isCw := match sc with | .creaturesWithout _ => true | _ => false
+          ls := { ls with
+            hasAbilities := true
+            hasStaticAbilities := ls.hasStaticAbilities || hasStat
+            hasGrantedStaticAbilities := ls.hasGrantedStaticAbilities || hasGrantStat
+            hasCwAbilities := ls.hasCwAbilities || isCw
+            hasIronFist := ls.hasIronFist || add.ironFistTapGrants > 0
+            hasBasicLandSet := ls.hasBasicLandSet || hasBasic }
+        | .ptSet .. | .ptCda .cardsInHandPower =>
+          ls := { ls with hasPtSet := true }
+        | .ptModify .. | .ptCda .pumpPerArtifact =>
+          ls := { ls with hasPtModify := true }
+        | .ptSwitch =>
+          ls := { ls with hasPtSwitch := true }
+      | .permission _ (.colorlessGrant ..) _ =>
+        ls := { ls with hasColorlessGrant := true }
+      | _ => pure ()
+    return ls
+
 /-- Initial Layer 2 controller of `o` before active `LayerEffect.control` effects,
 used internally by Layer 1 and Layer 2 (CR 110.2 / 613.1a–b / 800.4a). -/
 private def initialControllerOf (g : Game) (o : GameObject) : Option PlayerId :=
@@ -2715,84 +2806,12 @@ private def initialControllerOf (g : Game) (o : GameObject) : Option PlayerId :=
     let defP := (o.defaultController.orElse (fun _ => o.controller)).getD o.owner
     if playerAlive defP then some defP else none
 
-/-- Ordered `(EffectId, CardDef)` chain of active Layer 1a copy effects applied
-to `o` in CR 613.7 timestamp and CR 613.8 dependency order (CR 613.2a / 707.2). -/
-def activeLayer1CopyChain (g : Game) (o : GameObject)
-    (ignoreDurationFor : Array EffectId := #[]) : Array (EffectId × CardDef) :=
-  if o.isLkiSnapshot then #[]
-  else
-    let hasCopy := g.activeEffects.any fun (_, s) =>
-      match s with
-      | .layered _ (.copy _) _ => true
-      | _ => false
-    if !hasCopy then #[]
-    else
-      let initCtrl := g.initialControllerOf o
-      let phaseOutIdx? :=
-        if o.status.phasedOut then some ((g.latestPhaseOutIdxOf? o).getD 0) else none
-      let scopeMatchesL1 (cur : CardDef) (sc : ObjectScope) : Bool :=
-        match sc with
-        | .objects ids => ids.contains o.id
-        | .creaturesControlledBy p =>
-          o.isBattlefieldObject && initCtrl == some p && cur.types.contains .creature
-        | .creaturesWithout kw =>
-          o.isBattlefieldObject && cur.types.contains .creature &&
-            kw.any (fun k => !cur.keywords.contains k)
-        | .permanentsOfSubtype p s =>
-          o.isBattlefieldObject && initCtrl == some p &&
-            ((CardSubtype.ofSubtypes cur.subtypes).contains s ||
-              (cur.hasSimpleKeyword .changeling &&
-                (cur.types.contains .creature || cur.types.contains .kindred) && !s.isNoncreature))
-      Id.run do
-        let mut raw : Array Layer1Entry := #[]
-        for pos in [0:g.activeEffects.size] do
-          let (eid, s) := g.activeEffects[pos]!
-          match s with
-          | .layered sc (.copy card) d =>
-            let ig := ignoreDurationFor.contains eid
-            if (ig || g.durationActive d) &&
-                g.effectPhasingAllows o eid sc d (phaseOutIdx? := phaseOutIdx?) (ignoreDuration := ig) then
-              raw := raw.push {
-                idx := raw.size
-                eid := eid
-                ts := g.effectTimestamp eid pos
-                scope := sc
-                card := card
-              }
-          | _ => pure ()
-        let sorted := raw.qsort fun a b =>
-          if a.ts.1 != b.ts.1 then a.ts.1 < b.ts.1
-          else if a.ts.2 != b.ts.2 then a.ts.2 < b.ts.2
-          else a.idx < b.idx
-        let mut rem := sorted
-        let mut cur := o.printed
-        let mut applied : Array (EffectId × CardDef) := #[]
-        for _ in [0:sorted.size] do
-          let applicable := rem.filter (fun e => scopeMatchesL1 cur e.scope)
-          if applicable.isEmpty then break
-          let dependsOn (a b : Layer1Entry) : Bool :=
-            a.idx != b.idx &&
-              scopeMatchesL1 cur a.scope != scopeMatchesL1 b.card a.scope
-          let chosen :=
-            (applicable.find? (fun a => !applicable.any (fun b => dependsOn a b))).getD applicable[0]!
-          cur := chosen.card
-          applied := applied.push (chosen.eid, chosen.card)
-          rem := rem.filter (fun e => e.idx != chosen.idx)
-        return applied
-
-/-- Layer 1a copiable values of `o` before Layer 1b face-down masking, paired with
-the CR 613.7a base ability timestamp (`max(objectEntryTimestamp,
-lastCopyEffectTimestamp)`) (CR 613.2a / 702.37e). Used only where rules look past
-face-down status (such as reading a face-down permanent's morph cost). -/
-def unmaskedCopiableValuesWithTs (g : Game) (o : GameObject) : CardDef × (Nat × Nat) :=
-  let objTs := g.objectEntryTimestamp o
-  if o.isLkiSnapshot then (o.printed, objTs)
-  else
-  let hasCopy := g.activeEffects.any fun (_, s) =>
-    match s with
-    | .layered _ (.copy _) _ => true
-    | _ => false
-  if !hasCopy then (o.printed, objTs)
+/-- Unified Layer 1a copy-effect evaluator returning the ordered
+`(EffectId, CardDef, timestamp)` chain applied to `o` in CR 613.7 timestamp and
+CR 613.8 dependency order (CR 613.2a / 707.2). -/
+private def evalLayer1CopyChain (g : Game) (o : GameObject)
+    (ignoreDurationFor : Array EffectId := #[]) : Array (EffectId × CardDef × (Nat × Nat)) :=
+  if o.isLkiSnapshot || !g.layerSummary.hasCopy then #[]
   else
     let initCtrl := g.initialControllerOf o
     let phaseOutIdx? :=
@@ -2816,7 +2835,9 @@ def unmaskedCopiableValuesWithTs (g : Game) (o : GameObject) : CardDef × (Nat �
         let (eid, s) := g.activeEffects[pos]!
         match s with
         | .layered sc (.copy card) d =>
-          if g.durationActive d && g.effectPhasingAllows o eid sc d (phaseOutIdx? := phaseOutIdx?) then
+          let ig := !ignoreDurationFor.isEmpty && ignoreDurationFor.contains eid
+          if (ig || g.durationActive d) &&
+              g.effectPhasingAllows o eid sc d (phaseOutIdx? := phaseOutIdx?) (ignoreDuration := ig) then
             raw := raw.push {
               idx := raw.size
               eid := eid
@@ -2825,13 +2846,16 @@ def unmaskedCopiableValuesWithTs (g : Game) (o : GameObject) : CardDef × (Nat �
               card := card
             }
         | _ => pure ()
-      let sorted := raw.qsort fun a b =>
-        if a.ts.1 != b.ts.1 then a.ts.1 < b.ts.1
-        else if a.ts.2 != b.ts.2 then a.ts.2 < b.ts.2
-        else a.idx < b.idx
+      if raw.isEmpty then return #[]
+      let sorted :=
+        if raw.size < 2 then raw
+        else raw.qsort fun a b =>
+          if a.ts.1 != b.ts.1 then a.ts.1 < b.ts.1
+          else if a.ts.2 != b.ts.2 then a.ts.2 < b.ts.2
+          else a.idx < b.idx
       let mut rem := sorted
       let mut cur := o.printed
-      let mut curTs := objTs
+      let mut applied : Array (EffectId × CardDef × (Nat × Nat)) := #[]
       for _ in [0:sorted.size] do
         let applicable := rem.filter (fun e => scopeMatchesL1 cur e.scope)
         if applicable.isEmpty then break
@@ -2841,20 +2865,34 @@ def unmaskedCopiableValuesWithTs (g : Game) (o : GameObject) : CardDef × (Nat �
         let chosen :=
           (applicable.find? (fun a => !applicable.any (fun b => dependsOn a b))).getD applicable[0]!
         cur := chosen.card
-        curTs := maxTs curTs chosen.ts
+        applied := applied.push (chosen.eid, chosen.card, chosen.ts)
         rem := rem.filter (fun e => e.idx != chosen.idx)
-      return (cur, curTs)
+      return applied
+
+/-- Ordered `(EffectId, CardDef)` chain of active Layer 1a copy effects applied
+to `o` in CR 613.7 timestamp and CR 613.8 dependency order (CR 613.2a / 707.2). -/
+def activeLayer1CopyChain (g : Game) (o : GameObject)
+    (ignoreDurationFor : Array EffectId := #[]) : Array (EffectId × CardDef) :=
+  (g.evalLayer1CopyChain o ignoreDurationFor).map fun (eid, card, _) => (eid, card)
+
+/-- Layer 1a copiable values of `o` before Layer 1b face-down masking, paired with
+the CR 613.7a base ability timestamp (`max(objectEntryTimestamp,
+lastCopyEffectTimestamp)`) (CR 613.2a / 702.37e). Used only where rules look past
+face-down status (such as reading a face-down permanent's morph cost). -/
+def unmaskedCopiableValuesWithTs (g : Game) (o : GameObject) : CardDef × (Nat × Nat) :=
+  let objTs := g.objectEntryTimestamp o
+  if o.isLkiSnapshot || !g.layerSummary.hasCopy then (o.printed, objTs)
+  else
+    (g.evalLayer1CopyChain o).foldl (fun (_, curTs) (_, card, ts) => (card, maxTs curTs ts))
+      (o.printed, objTs)
 
 /-- Layer 1a copiable values of `o` before Layer 1b face-down masking (CR 613.2a / 702.37e). -/
 def unmaskedCopiableValues (g : Game) (o : GameObject) : CardDef :=
-  if o.isLkiSnapshot then o.printed
+  if o.isLkiSnapshot || !g.layerSummary.hasCopy then o.printed
   else
-  let hasCopy := g.activeEffects.any fun (_, s) =>
-    match s with
-    | .layered _ (.copy _) _ => true
-    | _ => false
-  if !hasCopy then o.printed
-  else (g.unmaskedCopiableValuesWithTs o).1
+    match (g.evalLayer1CopyChain o).back? with
+    | some (_, card, _) => card
+    | none => o.printed
 
 /-- Whether `o` is face down in a zone where CR 708.2 masks its characteristics
 as a 2/2 colorless nameless creature (battlefield or stack only). -/
@@ -2926,14 +2964,8 @@ def effectiveControllerWithApplied (g : Game) (o : GameObject) :
   if o.isLkiSnapshot then (o.controller, #[])
   else
   let initCtrl := g.initialControllerOf o
-  if o.zone != .battlefield then (initCtrl, #[])
+  if o.zone != .battlefield || !g.layerSummary.hasControl then (initCtrl, #[])
   else
-    let hasCtrl := g.activeEffects.any fun (_, s) =>
-      match s with
-      | .layered _ (.control _) _ => true
-      | _ => false
-    if !hasCtrl then (initCtrl, #[])
-    else
       let bc := g.baseCard o
       let phaseOutIdx? :=
         if o.status.phasedOut then some ((g.latestPhaseOutIdxOf? o).getD 0) else none
@@ -3016,6 +3048,22 @@ def you (g : Game) (o : GameObject) : PlayerId :=
 /-- Permanents `p` currently controls on the battlefield after Layer 2 (CR 613.1b). -/
 def permanentsOf (g : Game) (p : PlayerId) : Array GameObject :=
   g.battlefield.filter (fun o => g.controlledBy o p)
+
+/-- Whether `o` is `p`'s Ring-bearer (CR 701.54a / 701.54e). -/
+def isRingBearer (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
+  if o.isLkiSnapshot then
+    (o.lkiLayer6.map (·.ringBearer)).getD false && o.controller == some p
+  else
+    o.isOnBattlefield && (g.player p).ringBearerId == some o.id && g.controlledBy o p
+
+/-- Whether `o` is any player's Ring-bearer (CR 701.54a). -/
+def isAnyRingBearer (g : Game) (o : GameObject) : Bool :=
+  if o.isLkiSnapshot then (o.lkiLayer6.map (·.ringBearer)).getD false
+  else if !o.isOnBattlefield then false
+  else
+    match g.controllerOf o with
+    | some p => (g.player p).ringBearerId == some o.id
+    | none => false
 
 /-- Whether `o` is a non-token, non-copy card that can legally be discarded
 from hand (CR 108.2b / 111.8 / 707.10a). -/
@@ -3239,12 +3287,14 @@ unwinding `g.tasks` back to `ckpt.state.tasks`, preserving and remapping active
 by `.proposalScope` frames in `ckpt.state.tasks` (CR 734.1). -/
 def restoreProposalCheckpoint (g : Game) (ckpt : ProposalCheckpoint) : Game :=
   let activeEvSizes := ckpt.state.tasks.filterMap TaskFrame.proposalScopeEventsSize?
+  let evs := g.events.extract 0 (min ckpt.eventsSize g.events.size)
   { ckpt.state with
     openBatchSuppressInteractive := false
     taskInsertBase := none
     taskStopDepths := g.taskStopDepths.map (remapTaskDepth g.tasks ckpt.state.tasks)
     proposalCheckpoints := g.proposalCheckpoints.filter (fun c => activeEvSizes.contains c.eventsSize)
-    events := g.events.extract 0 (min ckpt.eventsSize g.events.size) }
+    events := evs
+    stateIndex := (g.stateIndex.truncateEvents evs.size).rebuildObjects ckpt.state.objects }
 
 /-- Players who have left the game since `ckpt` was captured (`pl.leftTheGame` now,
 not at `ckpt`), deduplicated and merged with `extra` (CR 734.1 / 800.4a). -/
@@ -3767,9 +3817,8 @@ def playPermissionDuration (g : Game) (o : GameObject) : Option EffectDuration :
 
 /-- The copy of `srcId`'s prepare spell in exile, if any. -/
 def preparedCopyOf? (g : Game) (srcId : ObjectId) : Option GameObject :=
-  g.objects.find? (fun o =>
-    o.zone == .exile &&
-      (g.playPermissionEntriesOf o.id).any (fun (_, _, perm, _) => perm.prepareSource == some srcId))
+  (g.zoneObjects .exile).find? (fun o =>
+    (g.playPermissionEntriesOf o.id).any (fun (_, _, perm, _) => perm.prepareSource == some srcId))
 
 def flashbackUntilEot (g : Game) (o : GameObject) : Bool :=
   let originId := GameEvent.castOriginIdOf g.events o.id
@@ -4096,14 +4145,8 @@ deriving Inhabited
 /-- Evaluate Layer 3 text-changing effects on `o` across every `ObjectScope` in
 CR 613.7 timestamp and CR 613.8 dependency order (CR 612 / 613.1c). -/
 def evalLayer3 (g : Game) (o : GameObject) : Array TextChange :=
-  if o.isLkiSnapshot || isFaceDownMasked o then #[]
+  if o.isLkiSnapshot || isFaceDownMasked o || !g.layerSummary.hasText then #[]
   else
-    let hasText := g.activeEffects.any fun (_, s) =>
-      match s with
-      | .layered _ (.text _) _ => true
-      | _ => false
-    if !hasText then #[]
-    else
       let bc := g.baseCard o
       let baseSubs := CardSubtype.ofSubtypes bc.subtypes
       let isCreaOrKind := bc.types.contains .creature || bc.types.contains .kindred
@@ -4215,9 +4258,6 @@ def spellSacrificeCostPredFor? (g : Game) (o : GameObject) (face : CardDef) :
           | .sacrifice _ (.filter pred) => some pred
           | _ => none
 
-@[extern "mtg_game_gy_creature_cards"]
-private opaque gyCreatureCardsFwd (g : Game) (p : PlayerId) : Nat
-
 -- Layer 4: Type-changing effects (CR 613.1d / 205.3d / 613.3 / 613.7 / 613.8 / 702.73a)
 
 private inductive L4TsSource where
@@ -4250,46 +4290,69 @@ structure Layer4Result where
   strippedRulesTextByBasicLandSet : Bool := false
 deriving Inhabited
 
-private def typeModIsBasicLandSet (tm : TypeSetMod) : Bool :=
-  tm.mode == .set &&
-    let landSubs := tm.subtypes.filter (fun sub => sub.kind == .land && !tm.removeSubtypes.contains sub)
-    !landSubs.isEmpty && landSubs.all CardSubtype.isBasicLandType
+/-- Non-battlefield Layer 4 evaluation (Layers 1, 3, and CR 604.3 / 702.73a type/subtype CDAs),
+used directly by both `evalLayer4Full` and graveyard creature-card queries without circularity. -/
+private def evalLayer4NonBattlefield (g : Game) (o : GameObject) : Layer4Result :=
+  let pushDedup {α : Type} [BEq α] (acc elems : Array α) : Array α :=
+    elems.foldl (fun a x => if a.contains x then a else a.push x) acc
+  let bc := g.baseCard o
+  let tcs := g.evalLayer3 o
+  let rawSubs := CardSubtype.ofSubtypes bc.subtypes
+  let baseSubs := if tcs.isEmpty then rawSubs else rawSubs.map (TextChange.applySubtype tcs)
+  let mappedOwnL4 :=
+    if isFaceDownMasked o || bc.staticAbilities.isEmpty then #[]
+    else if tcs.isEmpty then bc.staticAbilities
+    else bc.staticAbilities.map (TextChange.applyStaticAbility tcs)
+  let (initTypes, initSubs0, initSups) :=
+    mappedOwnL4.foldl (fun (ts, subs, sups) ab =>
+      match ab with
+      | .characteristicDefining (.setTypes tm) => tm.apply ts subs sups
+      | _ => (ts, subs, sups)) (bc.types, baseSubs, bc.supertypes)
+  let hasAllCreatureTypesCda :=
+    !isFaceDownMasked o &&
+      (bc.hasSimpleKeyword .changeling ||
+        mappedOwnL4.any (fun | .characteristicDefining .allCreatureTypes => true | _ => false))
+  let subs0 :=
+    if hasAllCreatureTypesCda && (initTypes.contains .creature || initTypes.contains .kindred) then
+      pushDedup initSubs0 CardSubtype.allCreatureSubtypes
+    else initSubs0
+  let subs :=
+    if initTypes.contains .creature || initTypes.contains .kindred then subs0
+    else subs0.filter CardSubtype.isNoncreature
+  { types := initTypes, subtypes := subs, supertypes := initSups }
 
-private partial def modAnyLeaf (pred : ContinuousModification → Bool) :
-    ContinuousModification → Bool
-  | .all ms => ms.any (modAnyLeaf pred)
-  | m => pred m
-
-private def staticIsBasicLandSet : Nat → StaticAbility → Bool
-  | 0, _ => false
-  | fuel + 1, .continuous _ _ mod =>
-    modAnyLeaf (fun
-      | .modifyTypes tm => typeModIsBasicLandSet tm
-      | .grantStatic sas => sas.any (staticIsBasicLandSet fuel)
-      | _ => false) mod
-  | _, _ => false
+/-- Creature cards in `p`'s graveyard (evaluated via non-battlefield Layer 1–4 CDAs, CR 113.6). -/
+def gyCreatureCards (g : Game) (p : PlayerId) : Nat :=
+  (g.player p).graveyard.foldl (fun acc id =>
+    match g.findObject? id with
+    | some c =>
+      if isDiscardableCard c && (g.evalLayer4NonBattlefield c).types.contains .creature then acc + 1
+      else acc
+    | none => acc) 0
 
 /-- Whether any active Layer 4 continuous effect or battlefield/emblem static
 ability sets a land's subtype exclusively to one or more basic land types
 (CR 305.7, e.g. Blood Moon / Harbinger of the Seas / Spreading Seas / Song of the Dryads). -/
-def hasActiveBasicLandSetEffect (g : Game) : Bool :=
-  let hasCopy := g.activeEffects.any fun (_, s) =>
-    match s with
-    | .layered _ (.copy _) _ => true
-    | _ => false
-  g.activeEffects.any (fun (_, s) =>
-    match s with
-    | .layered _ (.types .set _ subs _ _ remSubs _) d =>
-      let landSubs := subs.filter (fun sub => sub.kind == .land && !remSubs.contains sub)
-      g.durationActive d && !landSubs.isEmpty && landSubs.all CardSubtype.isBasicLandType
-    | .layered _ (.abilities add _) d =>
-      g.durationActive d && add.staticAbilities.any (staticIsBasicLandSet 3)
-    | _ => false) ||
-  g.objects.any fun src =>
-    (src.isOnBattlefield && !src.status.faceDown &&
+def hasActiveBasicLandSetEffect (g : Game) (ls? : Option LayerSummary := none) : Bool :=
+  let ls := ls?.getD g.layerSummary
+  let hasCopy := ls.hasCopy
+  let effHas :=
+    ls.hasBasicLandSet &&
+      g.activeEffects.any fun (_, s) =>
+        match s with
+        | .layered _ (.types .set _ subs _ _ remSubs _) d =>
+          let landSubs := subs.filter (fun sub => sub.kind == .land && !remSubs.contains sub)
+          g.durationActive d && !landSubs.isEmpty && landSubs.all CardSubtype.isBasicLandType
+        | .layered _ (.abilities add _) d =>
+          g.durationActive d && add.staticAbilities.any (staticIsBasicLandSet 3)
+        | _ => false
+  effHas ||
+  g.battlefield.any (fun src =>
+    !src.status.faceDown &&
       let bc := if hasCopy then g.baseCard src else src.printed
       !bc.staticAbilities.isEmpty && bc.staticAbilities.any (staticIsBasicLandSet 3)) ||
-    (src.zone == .command && !src.printed.staticAbilities.isEmpty &&
+  (g.zoneObjects .command).any (fun src =>
+    !src.printed.staticAbilities.isEmpty &&
       (if hasCopy then g.baseCard src else src.printed).types.isEmpty &&
       src.printed.staticAbilities.any (staticIsBasicLandSet 3))
 
@@ -4378,8 +4441,8 @@ private partial def evalObjPredL4 (g : Game) (src : GameObject) (srcCtrl : Playe
   | .ownedBy pf => matchPlayerFilterL4 g srcCtrl pf cand.owner
   | .attachedTo .this => cand.attachedTo == some src.id
   | .hasAttachment f =>
-    g.objects.any fun att =>
-      att.isOnBattlefield && att.attachedTo == some cand.id &&
+    g.battlefield.any fun att =>
+      att.attachedTo == some cand.id &&
         (let ownerOk :=
            match f.zones.owner with
            | .any => true
@@ -4405,7 +4468,7 @@ private partial def evalCondL4 (g : Game) (src : GameObject) (srcCtrl : PlayerId
   | .duringPhase ph => g.step.phase == ph
   | .cmp .ge (.aggregate .count .one (.inZones .yourGraveyard (.all #[.isCard, .hasType .creature]))) (.const min)
   | .cmp .ge (.aggregate .count .one (.inZones .yourGraveyard (.all #[.hasType .creature, .isCard]))) (.const min) =>
-    decide (gyCreatureCardsFwd g srcCtrl >= min.toNat)
+    decide (g.gyCreatureCards srcCtrl >= min.toNat)
   | .cmp op (.counterCount k? .this) (.const n) =>
     let cnt :=
       match k? with
@@ -4419,68 +4482,40 @@ private partial def evalCondL4 (g : Game) (src : GameObject) (srcCtrl : PlayerId
   | .exists (.inZones zs pred) =>
     if !zs.zones.isEmpty && !zs.zones.contains .battlefield then false
     else
-      g.objects.any fun x =>
-        if !x.isOnBattlefield then false
+      g.battlefield.any fun x =>
+        let ownerOk :=
+          match zs.owner with
+          | .any => true
+          | .matching pf => matchPlayerFilterL4 g srcCtrl pf x.owner
+          | .ofPlayer .you => x.owner == srcCtrl
+          | _ => true
+        if !ownerOk then false
         else
-          let ownerOk :=
-            match zs.owner with
-            | .any => true
-            | .matching pf => matchPlayerFilterL4 g srcCtrl pf x.owner
-            | .ofPlayer .you => x.owner == srcCtrl
-            | _ => true
-          if !ownerOk then false
-          else
-            let xL4 :=
-              if x.id == o.id then cur
-              else
-                let xBc := g.baseCard x
-                (xBc.types, CardSubtype.ofSubtypes xBc.subtypes, xBc.supertypes)
-            evalObjPredL4 g src srcCtrl x xL4 pred
+          let xL4 :=
+            if x.id == o.id then cur
+            else
+              let xBc := g.baseCard x
+              (xBc.types, CardSubtype.ofSubtypes xBc.subtypes, xBc.supertypes)
+          evalObjPredL4 g src srcCtrl x xL4 pred
   | _ => false
 
 /-- Unified Layer 4 evaluation of `(types, subtypes, supertypes)` plus CR 305.7
 basic-land-type stripping on `o` in CR 613.7 timestamp order with CR 613.8
 dependency ordering, applying changeling first per CR 613.3 / 702.73a and
 enforcing CR 205.3d subtype correlation. -/
-def evalLayer4Full (g : Game) (o : GameObject) : Layer4Result :=
+def evalLayer4Full (g : Game) (o : GameObject) (ls? : Option LayerSummary := none) : Layer4Result :=
   let pushDedup {α : Type} [BEq α] (acc elems : Array α) : Array α :=
     elems.foldl (fun a x => if a.contains x then a else a.push x) acc
   if o.isLkiSnapshot then
     let bc := o.printed
     { types := bc.types, subtypes := CardSubtype.ofSubtypes bc.subtypes, supertypes := bc.supertypes }
   else if !o.isOnBattlefield then
-    let bc := g.baseCard o
-    let tcs := g.evalLayer3 o
-    let rawSubs := CardSubtype.ofSubtypes bc.subtypes
-    let baseSubs := if tcs.isEmpty then rawSubs else rawSubs.map (TextChange.applySubtype tcs)
-    let mappedOwnL4 :=
-      if isFaceDownMasked o || bc.staticAbilities.isEmpty then #[]
-      else if tcs.isEmpty then bc.staticAbilities
-      else bc.staticAbilities.map (TextChange.applyStaticAbility tcs)
-    let (initTypes, initSubs0, initSups) :=
-      mappedOwnL4.foldl (fun (ts, subs, sups) ab =>
-        match ab with
-        | .characteristicDefining (.setTypes tm) => tm.apply ts subs sups
-        | _ => (ts, subs, sups)) (bc.types, baseSubs, bc.supertypes)
-    let hasAllCreatureTypesCda :=
-      !isFaceDownMasked o &&
-        (bc.hasSimpleKeyword .changeling ||
-          mappedOwnL4.any (fun | .characteristicDefining .allCreatureTypes => true | _ => false))
-    let subs0 :=
-      if hasAllCreatureTypesCda && (initTypes.contains .creature || initTypes.contains .kindred) then
-        pushDedup initSubs0 CardSubtype.allCreatureSubtypes
-      else initSubs0
-    let subs :=
-      if initTypes.contains .creature || initTypes.contains .kindred then subs0
-      else subs0.filter CardSubtype.isNoncreature
-    { types := initTypes, subtypes := subs, supertypes := initSups }
+    g.evalLayer4NonBattlefield o
   else
-    let hasCopy := g.activeEffects.any fun (_, s) =>
-      match s with
-      | .layered _ (.copy _) _ => true
-      | _ => false
-    let bc := g.baseCard o
-    let oTcs := g.evalLayer3 o
+    let ls := ls?.getD g.layerSummary
+    let hasCopy := ls.hasCopy
+    let bc := if hasCopy || o.status.faceDown then g.baseCard o else o.printed
+    let oTcs := if ls.hasText then g.evalLayer3 o else #[]
     let effectiveSubs (ts : Array CardType) (subs : Array CardSubtype) : Array CardSubtype :=
       if ts.contains .creature || ts.contains .kindred then subs
       else subs.filter CardSubtype.isNoncreature
@@ -4511,73 +4546,79 @@ def evalLayer4Full (g : Game) (o : GameObject) : Layer4Result :=
       else initSubs0
     Id.run do
       let mut pending : Array (L4TsSource × Layer4Entry) := #[]
+      let collectSource (accIn : Array (L4TsSource × Layer4Entry)) (src : GameObject)
+          (isBf isEmb : Bool) : Array (L4TsSource × Layer4Entry) := Id.run do
+        let mut acc := accIn
+        let srcBc := if isEmb then src.printed else (if hasCopy then g.baseCard src else src.printed)
+        if !srcBc.staticAbilities.isEmpty then
+          let hasL4Mod := srcBc.staticAbilities.any fun
+            | .continuous _ _ mod =>
+              modAnyLeaf (fun | .modifyTypes _ | .addAllCreatureTypes => true | _ => false) mod
+            | _ => false
+          if hasL4Mod then
+            let srcTcs :=
+              if isEmb || !ls.hasText then #[]
+              else if src.id == o.id then oTcs
+              else g.evalLayer3 src
+            let srcCtrl := (g.controllerOf src).getD src.owner
+            for ab0 in srcBc.staticAbilities do
+              let ab := if srcTcs.isEmpty then ab0 else TextChange.applyStaticAbility srcTcs ab0
+              match ab with
+              | .continuous cond? sc mod =>
+                let mayApply :=
+                  if StaticAbility.isScopeSelf sc then src.id == o.id
+                  else if StaticAbility.isAttachedHostScope sc then
+                    isBf && src.attachedTo == some o.id
+                  else
+                    sc.zones.zones.isEmpty || sc.zones.zones.contains .battlefield
+                if mayApply then
+                  let tsSrc : L4TsSource :=
+                    if src.id == o.id && StaticAbility.isScopeSelf sc then .base
+                    else if isBf && src.attachedTo == some o.id && StaticAbility.isAttachedHostScope sc then
+                      .attach src
+                    else if isEmb then .emblem src
+                    else .peer src
+                  for m in mod.flatten do
+                    match m with
+                    | .modifyTypes tm =>
+                      acc := acc.push (tsSrc, {
+                        idx := acc.size, ts := (0, 0)
+                        scope := .staticScope src srcCtrl cond? sc
+                        mod := tm
+                      })
+                    | .addAllCreatureTypes =>
+                      acc := acc.push (tsSrc, {
+                        idx := acc.size, ts := (0, 0)
+                        scope := .staticScope src srcCtrl cond? sc
+                        mod := { mode := .addDedup, subtypes := CardSubtype.allCreatureSubtypes }
+                      })
+                    | _ => pure ()
+              | _ => pure ()
+        return acc
       -- 1. Self, attached Aura (including conditional), peer-permanent, and command-zone emblem
       -- Layer 4 static abilities (CR 114.4 / 613.1d / 613.7 / 613.8).
-      for src in g.objects do
-        let isBf := src.isOnBattlefield && !src.status.faceDown
-        let isEmb :=
-          src.zone == .command && !src.printed.staticAbilities.isEmpty &&
-            (if hasCopy then g.baseCard src else src.printed).types.isEmpty
-        if isBf || isEmb then
-          let srcBc := if isEmb then src.printed else (if hasCopy then g.baseCard src else src.printed)
-          if !srcBc.staticAbilities.isEmpty then
-            let hasL4Mod := srcBc.staticAbilities.any fun
-              | .continuous _ _ mod =>
-                modAnyLeaf (fun | .modifyTypes _ | .addAllCreatureTypes => true | _ => false) mod
-              | _ => false
-            if hasL4Mod then
-              let srcTcs :=
-                if isEmb then #[]
-                else if src.id == o.id then oTcs
-                else g.evalLayer3 src
-              let srcCtrl := (g.controllerOf src).getD src.owner
-              for ab0 in srcBc.staticAbilities do
-                let ab := if srcTcs.isEmpty then ab0 else TextChange.applyStaticAbility srcTcs ab0
-                match ab with
-                | .continuous cond? sc mod =>
-                  let mayApply :=
-                    if StaticAbility.isScopeSelf sc then src.id == o.id
-                    else if StaticAbility.isAttachedHostScope sc then
-                      isBf && src.attachedTo == some o.id
-                    else
-                      sc.zones.zones.isEmpty || sc.zones.zones.contains .battlefield
-                  if mayApply then
-                    let tsSrc : L4TsSource :=
-                      if src.id == o.id && StaticAbility.isScopeSelf sc then .base
-                      else if isBf && src.attachedTo == some o.id && StaticAbility.isAttachedHostScope sc then
-                        .attach src
-                      else if isEmb then .emblem src
-                      else .peer src
-                    for m in mod.flatten do
-                      match m with
-                      | .modifyTypes tm =>
-                        pending := pending.push (tsSrc, {
-                          idx := pending.size, ts := (0, 0)
-                          scope := .staticScope src srcCtrl cond? sc
-                          mod := tm
-                        })
-                      | .addAllCreatureTypes =>
-                        pending := pending.push (tsSrc, {
-                          idx := pending.size, ts := (0, 0)
-                          scope := .staticScope src srcCtrl cond? sc
-                          mod := { mode := .addDedup, subtypes := CardSubtype.allCreatureSubtypes }
-                        })
-                      | _ => pure ()
-                | _ => pure ()
+      for src in g.battlefield do
+        if !src.status.faceDown then
+          pending := collectSource pending src true false
+      for src in g.zoneObjects .command do
+        if !src.printed.staticAbilities.isEmpty &&
+            (if hasCopy then g.baseCard src else src.printed).types.isEmpty then
+          pending := collectSource pending src false true
       -- 2. Active `.layered sc (.types ...)` continuous effects.
-      for pos in [0:g.activeEffects.size] do
-        let (eid, s) := g.activeEffects[pos]!
-        match s with
-        | .layered sc (.types mode ts subs sups remTs remSubs remSups) d =>
-          if g.durationActive d && g.effectPhasingAllows o eid sc d then
-            pending := pending.push (.eff eid pos, {
-              idx := pending.size, ts := (0, 0), scope := .effScope sc
-              mod := {
-                mode := mode, types := ts, subtypes := subs, supertypes := sups
-                removeTypes := remTs, removeSubtypes := remSubs, removeSupertypes := remSups
-              }
-            })
-        | _ => pure ()
+      if ls.hasType then
+        for pos in [0:g.activeEffects.size] do
+          let (eid, s) := g.activeEffects[pos]!
+          match s with
+          | .layered sc (.types mode ts subs sups remTs remSubs remSups) d =>
+            if g.durationActive d && g.effectPhasingAllows o eid sc d then
+              pending := pending.push (.eff eid pos, {
+                idx := pending.size, ts := (0, 0), scope := .effScope sc
+                mod := {
+                  mode := mode, types := ts, subtypes := subs, supertypes := sups
+                  removeTypes := remTs, removeSubtypes := remSubs, removeSupertypes := remSups
+                }
+              })
+          | _ => pure ()
       if pending.isEmpty then
         return { types := initTypes, subtypes := effectiveSubs initTypes initSubs, supertypes := initSups }
       let scopeMatchesL4 (cur : Array CardType × Array CardSubtype × Array Supertype)
@@ -4668,13 +4709,9 @@ def evalLayer4 (g : Game) (o : GameObject) : Array CardType × Array CardSubtype
 attached Aura (including conditional), peer battlefield permanent, or command-zone
 emblem carries a Layer 4 static ability matching `modPred`. -/
 private def hasAnyL4StaticMatching (g : Game) (o : GameObject)
-    (modPred : ContinuousModification → Bool) : Bool :=
-  let hasCopy := g.activeEffects.any fun (_, s) =>
-    match s with
-    | .layered _ (.copy _) _ => true
-    | _ => false
-  g.objects.any fun src =>
-    (src.isOnBattlefield && !src.status.faceDown &&
+    (modPred : ContinuousModification → Bool) (hasCopy : Bool := g.layerSummary.hasCopy) : Bool :=
+  g.battlefield.any (fun src =>
+    !src.status.faceDown &&
       let bc := if hasCopy then g.baseCard src else src.printed
       !bc.staticAbilities.isEmpty &&
         bc.staticAbilities.any fun
@@ -4688,7 +4725,8 @@ private def hasAnyL4StaticMatching (g : Game) (o : GameObject)
                else if StaticAbility.isAttachedHostScope sc then src.attachedTo == some o.id
                else sc.zones.zones.isEmpty || sc.zones.zones.contains .battlefield)
           | _ => false) ||
-    (src.zone == .command && !src.printed.staticAbilities.isEmpty &&
+  (g.zoneObjects .command).any (fun src =>
+    !src.printed.staticAbilities.isEmpty &&
       (if hasCopy then g.baseCard src else src.printed).types.isEmpty &&
       src.printed.staticAbilities.any fun
         | .continuous _ sc mod =>
@@ -4707,37 +4745,32 @@ def types (g : Game) (o : GameObject) : Array CardType :=
           | _ => false
     if hasTypeCda then (g.evalLayer4 o).1 else bc.types
   else
-    let hasTypesEff := g.activeEffects.any fun (_, s) =>
+    let ls := g.layerSummary
+    let hasTypesEff := ls.hasType && g.activeEffects.any fun (_, s) =>
       match s with
       | .layered _ (.types ..) d => g.durationActive d
       | _ => false
-    if hasTypesEff then (g.evalLayer4 o).1
+    if hasTypesEff then (g.evalLayer4Full o (some ls)).types
     else
       let modChangesTypes (mod : ContinuousModification) : Bool :=
         mod.flatten.any fun
           | .modifyTypes tm => !tm.types.isEmpty || !tm.removeTypes.isEmpty
           | _ => false
-      if !g.hasAnyL4StaticMatching o modChangesTypes then
-        let bc := g.baseCard o
+      if !g.hasAnyL4StaticMatching o modChangesTypes ls.hasCopy then
+        let bc := if ls.hasCopy || o.status.faceDown then g.baseCard o else o.printed
         if o.status.faceDown || bc.hasProtectionFromChosenCardType then bc.types
         else
           match o.status.chosenCardType with
           | some t => if bc.types.contains t then bc.types else bc.types.push t
           | none => bc.types
       else
-        (g.evalLayer4 o).1
+        (g.evalLayer4Full o (some ls)).types
 
 def hasType (g : Game) (o : GameObject) (t : CardType) : Bool :=
   (g.types o).contains t
 
 def isCreature (g : Game) (o : GameObject) : Bool :=
   g.hasType o .creature
-
-/-- Creature cards in `p`'s graveyard (evaluated via Layer 1–4 `g.isCreature`, CR 113.6). -/
-@[export mtg_game_gy_creature_cards]
-def gyCreatureCards (g : Game) (p : PlayerId) : Nat :=
-  (g.player p).graveyard.filter (fun id =>
-    (g.findObject? id).any (fun c => isDiscardableCard c && g.isCreature c)) |>.size
 
 def isArtifact (g : Game) (o : GameObject) : Bool :=
   g.hasType o .artifact
@@ -4778,18 +4811,20 @@ def supertypes (g : Game) (o : GameObject) : Array Supertype :=
           | _ => false
     if hasSupCda then (g.evalLayer4 o).2.2 else bc.supertypes
   else
-    let hasTypesEff := g.activeEffects.any fun (_, s) =>
+    let ls := g.layerSummary
+    let hasTypesEff := ls.hasType && g.activeEffects.any fun (_, s) =>
       match s with
       | .layered _ (.types ..) d => g.durationActive d
       | _ => false
-    if hasTypesEff then (g.evalLayer4 o).2.2
+    if hasTypesEff then (g.evalLayer4Full o (some ls)).supertypes
     else
       let modChangesSups (mod : ContinuousModification) : Bool :=
         mod.flatten.any fun
           | .modifyTypes tm => !tm.supertypes.isEmpty || !tm.removeSupertypes.isEmpty
           | _ => false
-      if !g.hasAnyL4StaticMatching o modChangesSups then (g.baseCard o).supertypes
-      else (g.evalLayer4 o).2.2
+      if !g.hasAnyL4StaticMatching o modChangesSups ls.hasCopy then
+        (if ls.hasCopy || o.status.faceDown then g.baseCard o else o.printed).supertypes
+      else (g.evalLayer4Full o (some ls)).supertypes
 
 def hasSupertype (g : Game) (o : GameObject) (st : Supertype) : Bool :=
   (g.supertypes o).contains st
@@ -4811,7 +4846,8 @@ def subtypes (g : Game) (o : GameObject) : Array CardSubtype :=
 def hasSubtype (g : Game) (o : GameObject) (s : CardSubtype) : Bool :=
   if o.isLkiSnapshot then (g.subtypes o).contains s
   else
-    let bc := g.baseCard o
+    let ls := g.layerSummary
+    let bc := if ls.hasCopy || isFaceDownMasked o then g.baseCard o else o.printed
     if !o.isOnBattlefield then
       let hasSubCda :=
         !isFaceDownMasked o &&
@@ -4828,12 +4864,12 @@ def hasSubtype (g : Game) (o : GameObject) (s : CardSubtype) : Bool :=
           | .modifyTypes tm => !tm.subtypes.isEmpty || !tm.removeSubtypes.isEmpty
           | _ => false
       if bc.subtypes.isEmpty && !bc.hasSimpleKeyword .changeling &&
-          !g.activeEffects.any (fun (_, sp) =>
-            match sp with | .layered _ (.types ..) d => g.durationActive d | _ => false) &&
-          !g.hasAnyL4StaticMatching o modChangesSubs then
+          !(ls.hasType && g.activeEffects.any (fun (_, sp) =>
+            match sp with | .layered _ (.types ..) d => g.durationActive d | _ => false)) &&
+          !g.hasAnyL4StaticMatching o modChangesSubs ls.hasCopy then
         false
       else
-        (g.subtypes o).contains s
+        (g.evalLayer4Full o (some ls)).subtypes.contains s
 
 def cantAttackJace (g : Game) (attacker : PlayerId) (pw : GameObject) : Bool :=
   g.activeEffects.any fun (_, s) =>
@@ -4857,7 +4893,8 @@ def controlsBasicLand (g : Game) (p : PlayerId) : Bool :=
 
 /-- Evaluated type line of `o` after Layer 4 type-changing effects (CR 205.1a / 613.1d). -/
 def typeLine (g : Game) (o : GameObject) : String :=
-  formatTypeLine (g.supertypes o) (g.types o) ((g.subtypes o).map CardSubtype.englishName)
+  let l4 := g.evalLayer4Full o
+  formatTypeLine l4.supertypes l4.types (l4.subtypes.map CardSubtype.englishName)
 
 /-- Creatures `p` currently controls (evaluated after Layer 4, CR 613.1d). -/
 def creaturesControlledBy (g : Game) (p : PlayerId) : Array GameObject :=
@@ -4932,7 +4969,7 @@ def permanentCount (g : Game) (p : PlayerId) : Nat :=
 /-- All battlefield permanents attached to `id` (Equipment, Auras, etc.),
 including phased-out attachments. -/
 def attachmentsOfId (g : Game) (id : ObjectId) : Array GameObject :=
-  g.objects.filter (fun o => o.zone == .battlefield && o.attachedTo == some id)
+  (g.zoneObjects .battlefield).filter (fun o => o.attachedTo == some id)
 
 /-- All battlefield permanents attached to `o` (Equipment, Auras, etc.),
 including phased-out attachments. -/
@@ -4952,80 +4989,99 @@ def lastMoveCauseOf? (g : Game) (id : ObjectId) : Option EventCause :=
 
 /-- Cards `p` has drawn this turn. Opening hands are not recorded. -/
 def loggedDraws (g : Game) (p : PlayerId) : Nat :=
-  GameEvent.draws g.events g.turnNumber p
+  let (lo, hi) := g.turnEventRange g.turnNumber
+  GameEvent.draws g.events g.turnNumber p lo hi
 
 /-- Life `p` has gained this turn. -/
 def loggedLifeGained (g : Game) (p : PlayerId) : Nat :=
-  GameEvent.lifeGained g.events g.turnNumber p
+  let (lo, hi) := g.turnEventRange g.turnNumber
+  GameEvent.lifeGained g.events g.turnNumber p lo hi
 
 /-- Creatures that have died this turn. -/
 def loggedCreatureDeaths (g : Game) : Nat :=
-  GameEvent.creatureDeaths g.events g.turnNumber
+  let (lo, hi) := g.turnEventRange g.turnNumber
+  GameEvent.creatureDeaths g.events g.turnNumber lo hi
 
 /-- Spells `p` has cast this turn. -/
 def loggedSpellsCast (g : Game) (p : PlayerId) : Nat :=
-  GameEvent.spellsCast g.events g.turnNumber p
+  let (lo, hi) := g.turnEventRange g.turnNumber
+  GameEvent.spellsCast g.events g.turnNumber p lo hi
 
 /-- Creature spells `p` has cast this turn. -/
 def loggedCreatureSpells (g : Game) (p : PlayerId) : Nat :=
-  GameEvent.creatureSpells g.events g.turnNumber p
+  let (lo, hi) := g.turnEventRange g.turnNumber
+  GameEvent.creatureSpells g.events g.turnNumber p lo hi
 
 /-- Noncreature spells `p` has cast this turn. -/
 def loggedNoncreatureSpells (g : Game) (p : PlayerId) : Nat :=
-  GameEvent.noncreatureSpells g.events g.turnNumber p
+  let (lo, hi) := g.turnEventRange g.turnNumber
+  GameEvent.noncreatureSpells g.events g.turnNumber p lo hi
 
 /-- `p` has scried at least one card this turn. Scry 0 does not count. -/
 def loggedScried (g : Game) (p : PlayerId) : Bool :=
-  GameEvent.scried g.events g.turnNumber p
+  let (lo, hi) := g.turnEventRange g.turnNumber
+  GameEvent.scried g.events g.turnNumber p lo hi
 
 /-- `p` has surveilled this turn. Surveil 0 does not count. -/
 def loggedSurveilled (g : Game) (p : PlayerId) : Bool :=
-  GameEvent.surveilled g.events g.turnNumber p
+  let (lo, hi) := g.turnEventRange g.turnNumber
+  GameEvent.surveilled g.events g.turnNumber p lo hi
 
 /-- An artifact has entered under `p`'s control this turn. -/
 def loggedArtifactEntered (g : Game) (p : PlayerId) : Bool :=
-  GameEvent.artifactEntered g.events g.turnNumber p
+  let (lo, hi) := g.turnEventRange g.turnNumber
+  GameEvent.artifactEntered g.events g.turnNumber p lo hi
 
 /-- `p` has activated a loyalty ability this turn. -/
 def loggedActivatedLoyalty (g : Game) (p : PlayerId) : Bool :=
-  GameEvent.activatedLoyalty g.events g.turnNumber p
+  let (lo, hi) := g.turnEventRange g.turnNumber
+  GameEvent.activatedLoyalty g.events g.turnNumber p lo hi
 
 /-- `p` was dealt noncombat damage this turn. -/
 def loggedNoncombatDamage (g : Game) (p : PlayerId) : Bool :=
-  GameEvent.dealtNoncombat g.events g.turnNumber p
+  let (lo, hi) := g.turnEventRange g.turnNumber
+  GameEvent.dealtNoncombat g.events g.turnNumber p lo hi
 
 /-- `id` entered the battlefield this turn. -/
 def loggedEntered (g : Game) (id : ObjectId) : Bool :=
-  GameEvent.objectEntered g.events g.turnNumber id
+  let (lo, hi) := g.turnEventRange g.turnNumber
+  GameEvent.objectEntered g.events g.turnNumber id lo hi
 
 /-- Equip abilities `p` has completed this turn. -/
 def loggedEquipActivations (g : Game) (p : PlayerId) : Nat :=
-  GameEvent.equipActivations g.events g.turnNumber p
+  let (lo, hi) := g.turnEventRange g.turnNumber
+  GameEvent.equipActivations g.events g.turnNumber p lo hi
 
 /-- Mana values of spells `p` has cast this turn, oldest first. -/
 def loggedCastManaValues (g : Game) (p : PlayerId) : Array Nat :=
-  GameEvent.castManaValues g.events g.turnNumber p
+  let (lo, hi) := g.turnEventRange g.turnNumber
+  GameEvent.castManaValues g.events g.turnNumber p lo hi
 
 /-- Cards `p` has discarded this turn. -/
 def loggedDiscards (g : Game) (p : PlayerId) : Nat :=
-  GameEvent.discards g.events g.turnNumber p
+  let (lo, hi) := g.turnEventRange g.turnNumber
+  GameEvent.discards g.events g.turnNumber p lo hi
 
 /-- Resolutions `p`'s counting ability has recorded this turn (optionally scoped to `sourceId` / `ability`). -/
 def loggedResolutions (g : Game) (p : PlayerId)
     (sourceId : Option ObjectId := none) (ability : Option TriggeredAbility := none) : Nat :=
-  GameEvent.resolutions g.events g.turnNumber p sourceId ability
+  let (lo, hi) := g.turnEventRange g.turnNumber
+  GameEvent.resolutions g.events g.turnNumber p sourceId ability lo hi
 
 /-- `ab` on `sourceId` has triggered this turn (CR 603.2h). -/
 def loggedTriggeredThisTurn (g : Game) (sourceId : ObjectId) (ab : TriggeredAbility) : Bool :=
-  GameEvent.abilityTriggeredThisTurn g.events g.turnNumber sourceId ab
+  let (lo, hi) := g.turnEventRange g.turnNumber
+  GameEvent.abilityTriggeredThisTurn g.events g.turnNumber sourceId ab lo hi
 
 /-- An ability on `sourceId` has triggered this turn (CR 603.2h). -/
 def loggedSourceTriggeredThisTurn (g : Game) (sourceId : ObjectId) : Bool :=
-  GameEvent.sourceTriggeredThisTurn g.events g.turnNumber sourceId
+  let (lo, hi) := g.turnEventRange g.turnNumber
+  GameEvent.sourceTriggeredThisTurn g.events g.turnNumber sourceId lo hi
 
 /-- Lands `p` has played this turn. -/
 def loggedLandsPlayed (g : Game) (p : PlayerId) : Nat :=
-  GameEvent.landsPlayed g.events g.turnNumber p
+  let (lo, hi) := g.turnEventRange g.turnNumber
+  GameEvent.landsPlayed g.events g.turnNumber p lo hi
 
 /-- Graveyard id of the most recent attacking creature that died. -/
 def loggedLastDiedAttacker (g : Game) : Option ObjectId :=
@@ -5041,31 +5097,35 @@ def loggedLastCombatDamagePlayer (g : Game) : Option PlayerId :=
 
 /-- The Sensational She-Hulk has dealt damage this turn. -/
 def loggedSheHulkDealtDamage (g : Game) : Bool :=
-  GameEvent.sheHulkDealtDamageThisTurn g.events g.turnNumber
+  let (lo, hi) := g.turnEventRange g.turnNumber
+  GameEvent.sheHulkDealtDamageThisTurn g.events g.turnNumber lo hi
 
 /-- True when `id` has been dealt a positive amount of damage by a source with
 deathtouch since the last time state-based actions were checked (CR 704.5h). -/
-def deathtouchDealtSinceLastSba (g : Game) (id : ObjectId) : Bool :=
-  g.events.foldl (fun dealt e =>
-    match e.change with
-    | .engine .sbaChecked => false
+def deathtouchDealtSinceLastSba (g : Game) (id : ObjectId) : Bool := Id.run do
+  let mut i := g.events.size
+  while i > 0 do
+    i := i - 1
+    match g.events[i]!.change with
+    | .engine .sbaChecked => return false
     | .rules (.damage (.dealt pkts)) =>
-      dealt || pkts.any (fun pkt =>
-        pkt.amount > 0 && pkt.source.hasDeathtouch &&
-          match pkt.recipient with
-          | .permanent c => c.id == some id
-          | _ => false)
-    | _ => dealt) false
+      if pkts.any (fun pkt =>
+          pkt.amount > 0 && pkt.source.hasDeathtouch &&
+            match pkt.recipient with
+            | .permanent c => c.id == some id
+            | _ => false) then
+        return true
+    | _ => pure ()
+  return false
 
 /-- How many times an activated ability of `id` has been activated this turn (CR 602.5b). -/
 def activationsThisTurn (g : Game) (id : ObjectId) : Nat :=
-  g.events.foldl (fun n e =>
-    if e.turn != g.turnNumber then n
-    else
-      match e.change with
-      | .rules (.cast (.abilityActivated _ src _ _)) =>
-        if src.id == some id then n + 1 else n
-      | _ => n) 0
+  let (lo, hi) := g.turnEventRange g.turnNumber
+  GameEvent.foldTurnRange g.events g.turnNumber 0 (fun n e =>
+    match e.change with
+    | .rules (.cast (.abilityActivated _ src _ _)) =>
+      if src.id == some id then n + 1 else n
+    | _ => n) lo hi
 
 /-- Count how many leading `(PlayerId, α)` or `PlayerId` entries in `queued`
 belong to the remaining seats of the currently in-progress shared extra turn
@@ -5093,35 +5153,33 @@ def countInProgressSharedExtraSeats (g : Game) (seats : Array PlayerId) (seatsEx
 
 /-- Indices of activated abilities of `id` activated this turn (CR 602.5b). -/
 def abilitiesActivatedThisTurn (g : Game) (id : ObjectId) : Array Nat :=
-  g.events.foldl (fun acc e =>
-    if e.turn != g.turnNumber then acc
-    else
-      match e.change with
-      | .rules (.cast (.abilityActivated _ src _ (.nonMana _ _ _ _ (some idx) _)))
-      | .rules (.cast (.abilityActivated _ src _ (.mana (some idx) ..))) =>
-        if src.id == some id then acc.push idx else acc
-      | _ => acc) #[]
+  let (lo, hi) := g.turnEventRange g.turnNumber
+  GameEvent.foldTurnRange g.events g.turnNumber #[] (fun acc e =>
+    match e.change with
+    | .rules (.cast (.abilityActivated _ src _ (.nonMana _ _ _ _ (some idx) _)))
+    | .rules (.cast (.abilityActivated _ src _ (.mana (some idx) ..))) =>
+      if src.id == some id then acc.push idx else acc
+    | _ => acc) lo hi
 
 /-- How many times ability `idx` of `id` was activated this turn (CR 602.5b / 702.142a).
 When `isBoast` is true, also counts legacy boast events that did not record `abilityIdx`. -/
 def abilityActivationsThisTurn (g : Game) (id : ObjectId) (idx : Nat)
     (isBoast : Bool := false) : Nat :=
-  g.events.foldl (fun n e =>
-    if e.turn != g.turnNumber then n
-    else
-      match e.change with
-      | .rules (.cast (.abilityActivated _ src _ kind)) =>
-        if src.id != some id then n
-        else
-          match kind.abilityIdx? with
-          | some k => if k == idx then n + 1 else n
-          | none =>
-            if isBoast then
-              match kind with
-              | .nonMana _ _ _ true _ _ => n + 1
-              | _ => n
-            else n
-      | _ => n) 0
+  let (lo, hi) := g.turnEventRange g.turnNumber
+  GameEvent.foldTurnRange g.events g.turnNumber 0 (fun n e =>
+    match e.change with
+    | .rules (.cast (.abilityActivated _ src _ kind)) =>
+      if src.id != some id then n
+      else
+        match kind.abilityIdx? with
+        | some k => if k == idx then n + 1 else n
+        | none =>
+          if isBoast then
+            match kind with
+            | .nonMana _ _ _ true _ _ => n + 1
+            | _ => n
+          else n
+    | _ => n) lo hi
 
 /-- How many times ability `idx` of `id` has been activated since `id` entered
 the battlefield (CR 702.177a Exhaust / CR 702.193a Power-up).
@@ -5149,21 +5207,21 @@ def abilityActivationsSinceEntered (g : Game) (id : ObjectId) (idx : Nat)
 
 /-- True when a loyalty ability of `id` was activated this turn (CR 606.3). -/
 def loyaltyActivatedThisTurn (g : Game) (id : ObjectId) : Bool :=
-  g.events.any fun e =>
-    e.turn == g.turnNumber &&
-      match e.change with
-      | .rules (.cast (.abilityActivated _ src _ (.nonMana (some _) ..))) =>
-        src.id == some id
-      | _ => false
+  let (lo, hi) := g.turnEventRange g.turnNumber
+  GameEvent.anyTurnRange g.events g.turnNumber (fun e =>
+    match e.change with
+    | .rules (.cast (.abilityActivated _ src _ (.nonMana (some _) ..))) =>
+      src.id == some id
+    | _ => false) lo hi
 
 /-- True when a boast ability of `id` was activated this turn (CR 702.142a). -/
 def boastUsedThisTurn (g : Game) (id : ObjectId) : Bool :=
-  g.events.any fun e =>
-    e.turn == g.turnNumber &&
-      match e.change with
-      | .rules (.cast (.abilityActivated _ src _ (.nonMana _ _ _ true ..))) =>
-        src.id == some id
-      | _ => false
+  let (lo, hi) := g.turnEventRange g.turnNumber
+  GameEvent.anyTurnRange g.events g.turnNumber (fun e =>
+    match e.change with
+    | .rules (.cast (.abilityActivated _ src _ (.nonMana _ _ _ true ..))) =>
+      src.id == some id
+    | _ => false) lo hi
 
 /-- How many times a power-up ability of `id` has been activated since `id` entered (CR 702.193). -/
 def powerUpActivations (g : Game) (id : ObjectId) : Nat :=
@@ -5197,69 +5255,67 @@ def exhaustUsed (g : Game) (id : ObjectId) : Bool :=
 
 /-- True when `id` was declared as an attacker this turn (CR 508.1k / 702.142a). -/
 def declaredAsAttackerThisTurn (g : Game) (id : ObjectId) : Bool :=
-  g.events.any fun e =>
-    e.turn == g.turnNumber &&
-      match e.change with
-      | .rules (.combat (.attackersDeclared _ decls)) =>
-        decls.any (fun (attacker, _) => attacker.id == some id)
-      | _ => false
+  let (lo, hi) := g.turnEventRange g.turnNumber
+  GameEvent.anyTurnRange g.events g.turnNumber (fun e =>
+    match e.change with
+    | .rules (.combat (.attackersDeclared _ decls)) =>
+      decls.any (fun (attacker, _) => attacker.id == some id)
+    | _ => false) lo hi
 
 /-- True when `id` became tapped this turn (CR 701.26a). -/
 def becameTappedThisTurn (g : Game) (id : ObjectId) : Bool :=
-  g.events.any fun e =>
-    e.turn == g.turnNumber &&
-      match e.change with
-      | .rules (.permanent (.tapped obj _)) => obj.id == some id
-      | _ => false
+  let (lo, hi) := g.turnEventRange g.turnNumber
+  GameEvent.anyTurnRange g.events g.turnNumber (fun e =>
+    match e.change with
+    | .rules (.permanent (.tapped obj _)) => obj.id == some id
+    | _ => false) lo hi
 
 /-- True when a +1/+1 counter was put on `id` this turn (CR 122.1 / 122.6). -/
 def gotPlusOneThisTurn (g : Game) (id : ObjectId) : Bool :=
-  g.events.any fun e =>
-    e.turn == g.turnNumber &&
-      e.countersPutInEvent.any (fun (eo, kind, n, _) =>
-        eo.id == some id && kind == .plusOnePlusOne && n > 0)
+  let (lo, hi) := g.turnEventRange g.turnNumber
+  GameEvent.anyTurnRange g.events g.turnNumber (fun e =>
+    e.countersPutInEvent.any (fun (eo, kind, n, _) =>
+      eo.id == some id && kind == .plusOnePlusOne && n > 0)) lo hi
 
 /-- True when `id` dealt a positive amount of damage this turn (CR 120.2). -/
 def dealtDamageThisTurn (g : Game) (id : ObjectId) : Bool :=
-  g.events.any fun e =>
-    e.turn == g.turnNumber &&
-      match e.change with
-      | .rules (.damage (.dealt pkts)) =>
-        pkts.any (fun pkt => pkt.amount > 0 && pkt.source.id == some id)
-      | _ => false
+  let (lo, hi) := g.turnEventRange g.turnNumber
+  GameEvent.anyTurnRange g.events g.turnNumber (fun e =>
+    match e.change with
+    | .rules (.damage (.dealt pkts)) =>
+      pkts.any (fun pkt => pkt.amount > 0 && pkt.source.id == some id)
+    | _ => false) lo hi
 
 /-- Distinct players `id` dealt combat damage to this turn. -/
 def combatDamageToPlayers (g : Game) (id : ObjectId) : Array PlayerId :=
-  g.events.foldl (fun acc e =>
-    if e.turn != g.turnNumber then acc
-    else
-      match e.change with
-      | .rules (.damage (.dealt pkts)) =>
-        pkts.foldl (fun acc pkt =>
-          if pkt.combat && pkt.amount > 0 && pkt.source.id == some id then
-            match pkt.recipient with
-            | .player p => if acc.contains p then acc else acc.push p
-            | _ => acc
-          else acc) acc
-      | _ => acc) #[]
+  let (lo, hi) := g.turnEventRange g.turnNumber
+  GameEvent.foldTurnRange g.events g.turnNumber #[] (fun acc e =>
+    match e.change with
+    | .rules (.damage (.dealt pkts)) =>
+      pkts.foldl (fun acc pkt =>
+        if pkt.combat && pkt.amount > 0 && pkt.source.id == some id then
+          match pkt.recipient with
+          | .player p => if acc.contains p then acc else acc.push p
+          | _ => acc
+        else acc) acc
+    | _ => acc) lo hi
 
 /-- True when the optional once-each-turn action of `sourceId` was chosen this turn. -/
 def optionalOnceUsedThisTurn (g : Game) (sourceId : ObjectId) : Bool :=
-  g.events.any fun e =>
-    e.turn == g.turnNumber &&
-      match e.change with
-      | .rules (.player (.optionalOnceActed _ sid)) => sid == sourceId
-      | _ => false
+  let (lo, hi) := g.turnEventRange g.turnNumber
+  GameEvent.anyTurnRange g.events g.turnNumber (fun e =>
+    match e.change with
+    | .rules (.player (.optionalOnceActed _ sid)) => sid == sourceId
+    | _ => false) lo hi
 
 /-- Modes chosen this turn for `sourceId`'s modal triggered ability (CR 700.2). -/
 def modesChosenThisTurn (g : Game) (sourceId : ObjectId) : Array Nat :=
-  g.events.foldl (fun acc e =>
-    if e.turn != g.turnNumber then acc
-    else
-      match e.change with
-      | .rules (.triggerQueue (.modeChosen sid m false)) =>
-        if sid == sourceId then acc.push m else acc
-      | _ => acc) #[]
+  let (lo, hi) := g.turnEventRange g.turnNumber
+  GameEvent.foldTurnRange g.events g.turnNumber #[] (fun acc e =>
+    match e.change with
+    | .rules (.triggerQueue (.modeChosen sid m false)) =>
+      if sid == sourceId then acc.push m else acc
+    | _ => acc) lo hi
 
 /-- Modes chosen for `sourceId`'s lifetime modal triggered ability since it entered (CR 700.2). -/
 def modesChosenEver (g : Game) (sourceId : ObjectId) : Array Nat :=
@@ -5361,8 +5417,8 @@ def defendingPlayer (g : Game) : PlayerId :=
   match g.blockersQueue[0]? with
   | some p => p
   | none =>
-    match g.objects.findSome? (fun o =>
-      if o.isOnBattlefield && o.status.attacking then
+    match g.battlefield.findSome? (fun o =>
+      if o.status.attacking then
         let ctrl := (g.controllerOf o).getD g.activePlayer
         (g.defendingPlayerOfStatus o.status).filter (g.isLivingOpponentOf ctrl ·)
       else none) with
@@ -5377,8 +5433,8 @@ def defendingPlayerOf (g : Game) (o : GameObject) : PlayerId :=
 /-- Distinct players being attacked, in APNAP order (CR 508.1 / 101.4 / 810.7). -/
 def defendingPlayers (g : Game) : Array PlayerId :=
   let attacked :=
-    g.objects.filterMap (fun o =>
-      if o.isOnBattlefield && o.status.attacking then
+    g.battlefield.filterMap (fun o =>
+      if o.status.attacking then
         let ctrl := (g.controllerOf o).getD g.activePlayer
         (g.defendingPlayerOfStatus o.status).filter (g.isLivingOpponentOf ctrl ·)
       else none)
@@ -5437,7 +5493,7 @@ private def keywordCounterAbilities (o : GameObject) : Array KeywordAbility :=
 
 /-- Printed keywords (after Layer 3 text changes) plus CR 122.1b keyword counters on `o`.
 Used only as a recursion-safe fallback when Layer 6 peer fuel reaches 0. -/
-private def baseKeywordsWithCounters (g : Game) (o : GameObject) : Array KeywordAbility :=
+def baseKeywordsWithCounters (g : Game) (o : GameObject) : Array KeywordAbility :=
   if o.isLkiSnapshot then resolveProtectionKeywords o o.printed.keywords (dropUnchosen := false)
   else if isFaceDownMasked o then keywordCounterAbilities o
   else
@@ -5448,12 +5504,6 @@ private def baseKeywordsWithCounters (g : Game) (o : GameObject) : Array Keyword
       else HasTextChange.applyTextChanges oTcs bc.keywords
     let printedKw := resolveProtectionKeywords o rawKw (dropUnchosen := false)
     KeywordAbility.merge printedKw (keywordCounterAbilities o)
-
-private partial def staticPredMentionsPhasedOut : ObjectPred → Bool
-  | .phasedOut _ => true
-  | .all ps | .any ps => ps.any staticPredMentionsPhasedOut
-  | .not inner => staticPredMentionsPhasedOut inner
-  | _ => false
 
 mutual
 
@@ -5663,20 +5713,19 @@ def allLinkedObjectsOf (g : Game) (sid : ObjectId) : Array ObjectId :=
 at least one attacker directly against this turn (Battlefront / CR 508.1 / 800.4i).
 Does not count opponents whose planeswalkers or battles were attacked instead of the player. -/
 def opponentsAttackedThisTurn (g : Game) (p : PlayerId) : Nat :=
+  let (lo, hi) := g.turnEventRange g.turnNumber
   let seen : Array PlayerId :=
-    g.events.foldl (fun acc e =>
-      if e.turn != g.turnNumber then acc
-      else
-        match e.change with
-        | .rules (.combat (.attackersDeclared attackerP decls)) =>
-          if attackerP != p then acc
-          else
-            decls.foldl (fun a (_, tgt) =>
-              match tgt with
-              | .player d =>
-                if d != p && !g.areTeammates p d && !a.contains d then a.push d else a
-              | _ => a) acc
-        | _ => acc) #[]
+    GameEvent.foldTurnRange g.events g.turnNumber #[] (fun acc e =>
+      match e.change with
+      | .rules (.combat (.attackersDeclared attackerP decls)) =>
+        if attackerP != p then acc
+        else
+          decls.foldl (fun a (_, tgt) =>
+            match tgt with
+            | .player d =>
+              if d != p && !g.areTeammates p d && !a.contains d then a.push d else a
+            | _ => a) acc
+      | _ => acc) lo hi
   seen.size
 
 /-- Distinct opponents (including ones who later left the game) that `p` declared
@@ -5705,96 +5754,17 @@ def opponentsAttackedThisCombat (g : Game) (p : PlayerId) : Nat := Id.run do
     | _ => pure ()
   return seen.size
 
-private def matchStaticPlayerRel (g : Game) (srcCtrl : PlayerId) (rel : PlayerRelation)
-    (p : PlayerId) : Bool :=
-  g.stillInGame p &&
-    match rel with
-    | .you => p == srcCtrl
-    | .opponent => (g.livingOpponents srcCtrl).any (·.id == p)
-    | .teammate => g.areTeammates srcCtrl p
-    | .anyPlayer => true
-
-private def staticPlayersMatchingRel (g : Game) (srcCtrl : PlayerId) (rel : PlayerRelation) :
+/-- Living players in turn order from `start` who satisfy `eligible`. -/
+def playersInOrderFrom (g : Game) (start : PlayerId) (eligible : Player → Bool) :
     Array PlayerId :=
-  g.players.filterMap fun pl =>
-    if g.matchStaticPlayerRel srcCtrl rel pl.id then some pl.id else none
-
-private def evalStaticPlayerMetricSingle (g : Game) (m : PlayerMetric) (p : PlayerId)
-    (excludeObjId? : Option ObjectId := none) : Int :=
-  let pl := g.player p
-  match m with
-  | .life => pl.life
-  | .handSize =>
-    Int.ofNat (pl.hand.filter (fun id => (g.findObject? id).any isDiscardableCard)).size
-  | .librarySize => Int.ofNat pl.library.size
-  | .graveyardSize =>
-    Int.ofNat (pl.graveyard.filter (fun id => (g.findObject? id).any isDiscardableCard)).size
-  | .landsPlayedThisTurn => Int.ofNat (GameEvent.landsPlayed g.events g.turnNumber p)
-  | .spellsCastThisTurn => Int.ofNat (GameEvent.spellsCast g.events g.turnNumber p)
-  | .dilemmasFacedThisTurn => Int.ofNat (GameEvent.dilemmasFaced g.events g.turnNumber p)
-  | .spellsCastThisGame => Int.ofNat (GameEvent.spellsCastThisGame g.events p)
-  | .extraTurnsBegunThisGame => Int.ofNat (GameEvent.extraTurnsBegunThisGame g.events p)
-  | .cardsDrawnThisTurn => Int.ofNat (GameEvent.draws g.events g.turnNumber p)
-  | .cardsDiscardedThisTurn =>
-    Int.ofNat (g.events.foldl (fun n e =>
-      if e.turn == g.turnNumber then
-        match e.change with
-        | .rules (.zone (.moved _ _ (.hand q) _ .discard _ _ _)) => if q == p then n + 1 else n
-        | _ => n
-      else n) 0)
-  | .cardsMilledThisTurn =>
-    Int.ofNat (g.events.foldl (fun n e =>
-      if e.turn == g.turnNumber then
-        match e.change with
-        | .rules (.zone (.moved _ _ (.library q) _ .mill _ _ _)) => if q == p then n + 1 else n
-        | _ => n
-      else n) 0)
-  | .otherSpellsManaValueThisTurn =>
-    let (sumOther, matchedSelf, hasUnidentified) :=
-      g.events.foldl (fun (acc, matched, unid) e =>
-        if e.turn == g.turnNumber then
-          match e.change with
-          | .rules (.cast (.spellCast spellSnap q _)) =>
-            if q == p then
-              if excludeObjId?.isSome && spellSnap.id == excludeObjId? then
-                (acc, true, unid)
-              else
-                (acc + spellSnap.manaValue, matched, unid || spellSnap.id.isNone)
-            else (acc, matched, unid)
-          | _ => (acc, matched, unid)
-        else (acc, matched, unid)) (0, false, false)
-    let ownFallback :=
-      if !matchedSelf && hasUnidentified then
-        match excludeObjId?.bind g.findObject? with
-        | some spell =>
-          if spell.zone == .stack && !spell.isCopy && g.controllerOf spell == some p &&
-              !g.proposedSpell.any (·.spellId == spell.id) then
-            if spell.status.faceDown then 0
-            else
-              let mc := (g.copiableValues spell).manaCost
-              let x := (spell.chosenX.orElse (fun _ => GameEvent.chosenXOf? g.events spell.id)).getD 0
-              (mc.substituteX x).manaValue
-          else 0
-        | none => 0
-      else 0
-    Int.ofNat (sumOther - ownFallback)
-  | .lifeGainedThisTurn => Int.ofNat (GameEvent.lifeGained g.events g.turnNumber p)
-  | .lifeLostThisTurn => Int.ofNat (GameEvent.lifeLost g.events g.turnNumber p)
-  | .unspentMana => Int.ofNat pl.manaPool.total
-  | .poisonCounters => Int.ofNat pl.poison
-  | .opponentsCount => Int.ofNat (g.livingOpponents p).size
-  | .opponentsAttackedThisTurn => Int.ofNat (g.opponentsAttackedThisTurn p)
-  | .opponentsAttackedThisCombat => Int.ofNat (g.opponentsAttackedThisCombat p)
-  | .one => 1
-
-private def swapCardFace (c : CardDef) : CardDef :=
-  match c.otherFace with
-  | some face =>
-    let keepToken := c.isToken
-    { face with
-      isToken := keepToken
-      otherFace := some { c with isToken := keepToken, otherFace := none } }
-  | none => c
+  let n := g.players.size
+  Id.run do
+    let mut acc : Array PlayerId := #[]
+    for k in [0:n] do
+      let q : PlayerId := ⟨(start.idx + k) % n⟩
+      if eligible (g.player q) then
+        acc := acc.push q
+    return acc
 
 /-- Value of X for `id`: its stack `chosenX` if on the stack, or else the announced X from `g.events` (CR 107.3a / 400.7d / 707.10). -/
 def chosenXOf? (g : Game) (id : ObjectId) : Option Nat :=
@@ -5870,11 +5840,14 @@ def departedOrPhasedOutAttachments? (g : Game) (hostId : ObjectId) : Option (Arr
     | _ => pure ()
   return phasedOutFallback?
 
-private def staticManaValue (g : Game) (o : GameObject) : Nat :=
+/-- Mana value of `o` (CR 202.3 / 613.1a / 708.2a). `{X}` is the chosen value
+while the object is on the stack (or when `includeLkiX` requests LKI spell MV)
+and 0 otherwise (rulings 178 / 185 / 186). -/
+def objectManaValue (g : Game) (o : GameObject) (includeLkiX : Bool := false) : Nat :=
   if o.status.faceDown && (o.zone == .battlefield || o.zone == .stack) then 0
   else
     let mc := (g.copiableValues o).manaCost
-    if o.zone != .stack then mc.manaValue
+    if o.zone != .stack && !includeLkiX then mc.manaValue
     else if o.isLkiSnapshot then
       match o.chosenX with
       | some x => (mc.substituteX x).manaValue
@@ -5882,34 +5855,6 @@ private def staticManaValue (g : Game) (o : GameObject) : Nat :=
     else
       let x := (o.chosenX.orElse (fun _ => g.chosenXOf? o.id)).getD 0
       (mc.substituteX x).manaValue
-
-private def evalStaticStat? (g : Game) (ptOf? : Option (GameObject → Int × Int))
-    (o : GameObject) (sk : StatKind) : Option Int :=
-  match sk with
-  | .power =>
-    let hasStat := g.isCreature o || (o.zone != .battlefield && (g.baseCard o).power.isSome)
-    if !hasStat then none
-    else if o.isLkiSnapshot then o.printed.powerValue
-    else match ptOf? with
-      | some f => some (f o).1
-      | none =>
-        let bc := g.baseCard o
-        some (if o.status.faceDown && o.isOnBattlefield then 2 else bc.powerValue.getD 0)
-  | .toughness =>
-    let hasStat := g.isCreature o || (o.zone != .battlefield && (g.baseCard o).toughness.isSome)
-    if !hasStat then none
-    else if o.isLkiSnapshot then o.printed.toughnessValue
-    else match ptOf? with
-      | some f => some (f o).2
-      | none =>
-        let bc := g.baseCard o
-        some (if o.status.faceDown && o.isOnBattlefield then 2 else bc.toughnessValue.getD 0)
-  | .manaValue => some (Int.ofNat (g.staticManaValue o))
-  | .loyalty =>
-    if o.zone == .battlefield && g.isPlaneswalker o then
-      some (Int.ofNat o.status.loyaltyCounters)
-    else (g.baseCard o).loyalty
-  | .defense => ((g.baseCard o).defense).map Int.ofNat
 
 /-- Convert an `EventObject` snapshot from `g.events` into a lightweight LKI `GameObject`
 with masked face-down copiable values (CR 708.2a), preserved stack `{X}` mana cost
@@ -6050,117 +5995,9 @@ def damageSourceById? (g : Game) (sid : ObjectId) : Option GameObject :=
       damageSourceObjectFromLki eo
         (prepared := if eo.copiable.isSome then none else g.wasPreparedAtDeparture? sid)))
 
-private def staticManaUnitsSpentOn (events : Array GameEvent) (oid : ObjectId) : Array ManaUnit :=
-  let spellId := GameEvent.stackSpellIdOf events oid
-  if GameEvent.isUncastStackCopy events spellId || GameEvent.isUncastStackCopy events oid then #[]
-  else
-    let bound := GameEvent.castEventBound events spellId
-    (events.extract 0 bound).foldl (fun acc e =>
-      match e.change, e.cause? with
-      | .rules (.player (.manaSpent _ units forObj)), some (.costPayment .mana _ oid?) =>
-        if forObj == some spellId || oid? == some spellId then acc ++ units else acc
-      | .rules (.player (.manaSpent _ units forObj)), _ =>
-        if forObj == some spellId then acc ++ units else acc
-      | _, _ => acc) #[]
-
-private def staticObjectCastFrom (events : Array GameEvent) (oid : ObjectId) (zk : ZoneKind)
-    (isCopy : Bool) : Bool :=
-  if isCopy then false
-  else
-    let sid := GameEvent.stackSpellIdOf events oid
-    if GameEvent.isUncastStackCopy events sid || GameEvent.isUncastStackCopy events oid then false
-    else
-      events.any fun e =>
-        match e.change with
-        | .rules (.cast (.spellCast eo _ fromZ)) =>
-          (eo.id == some sid || eo.id == some oid) && fromZ.kind == zk
-        | .rules (.cast (.proposed obj _ fromZ way)) =>
-          (obj == sid || obj == oid) &&
-            (fromZ.kind == zk || (zk == .graveyard && way == .alternative "flashback"))
-        | .rules (.zone (.moved _ after fromZ .stack .cast ..)) =>
-          (after.id == some sid || after.id == some oid) && fromZ.kind == zk
-        | _ => false
-
-/-- Evaluate a `CastContextPred` against `g.events` without re-entering Layers 6–7 (CR 400.7d / 707.10). -/
-private def evalStaticCastPred (g : Game) (src : GameObject) (pred : CastContextPred)
-    (triggerSubject? : Option GameObject := none) : Bool :=
-  let resolveObjs : ObjectRef → Array GameObject
-    | .this => #[src]
-    | .attachedHost =>
-      match (src.attachedTo.bind g.findLiveSourceObject?).orElse
-          (fun _ => src.attachedTo.bind (fun hid => (g.lastKnownBefore? hid).map lkiEventObjectAsGameObject)) with
-      | some h => #[h]
-      | none => #[]
-    | .triggerSubject =>
-      match triggerSubject? with
-      | some s => #[s]
-      | none => #[]
-    | _ => #[]
-  let evalObj (ref : ObjectRef) (f : ObjectId → Bool) : Bool :=
-    (resolveObjs ref).any (fun o => f o.id)
-  match pred with
-  | .wasKicked ref =>
-    evalObj ref fun oid =>
-      GameEvent.wasKicked g.events oid ||
-        (match g.proposedSpell with
-         | some prop => prop.spellId == oid && prop.kicked
-         | none => false)
-  | .giftPromised ref =>
-    evalObj ref fun oid =>
-      GameEvent.giftPromised g.events oid ||
-        (match g.proposedSpell with
-         | some prop => prop.spellId == oid && prop.giftTo.isSome
-         | none => false)
-  | .impendingPaid ref => evalObj ref (GameEvent.castForImpending g.events)
-  | .teamworkPaid ref =>
-    evalObj ref fun oid =>
-      GameEvent.teamwork g.events oid ||
-        (match g.proposedSpell with
-         | some prop => prop.spellId == oid && prop.teamworkPaid
-         | none => false)
-  | .sneakPaid ref => evalObj ref fun oid => (GameEvent.sneakAttackTarget? g.events oid).isSome
-  | .beamMeUpPaid ref =>
-    evalObj ref fun oid =>
-      GameEvent.beamMeUpPaid g.events oid ||
-        (match g.proposedSpell with
-         | some prop => prop.spellId == oid && prop.beamMeUpCreature.isSome
-         | none => false)
-  | .castFrom zk ref =>
-    (resolveObjs ref).any fun o =>
-      staticObjectCastFrom g.events o.id zk (o.isCopy || g.hasActiveCopy o)
-  | .castDuringYourMainPhase ref =>
-    (resolveObjs ref).any fun o =>
-      let isCopy := o.isCopy || g.hasActiveCopy o
-      if isCopy then false
-      else
-        GameEvent.castDuringControllersMainPhase g.events o.id false ||
-          (match g.proposedSpell with
-           | some prop =>
-             prop.spellId == o.id && (g.step == .precombatMain || g.step == .postcombatMain) &&
-               g.isOnActiveTeam prop.caster
-           | none => false)
-  | .manaSpentMatches mp ref =>
-    evalObj ref fun oid =>
-      let units := staticManaUnitsSpentOn g.events oid
-      match mp with
-      | .fromTreasure =>
-        let sid := GameEvent.stackSpellIdOf g.events oid
-        !GameEvent.isUncastStackCopy g.events sid && GameEvent.treasureManaSpentOn g.events sid
-      | .fromSource =>
-        units.any (·.source == some src.id)
-      | .ofColor c => units.any (·.mana == .colored c)
-      | .amount op n => op.eval (Int.ofNat units.size) (Int.ofNat n)
-      | .colorCount op n =>
-        let cols := units.foldl (fun acc u =>
-          match u.mana with
-          | .colored c => if acc.contains c then acc else acc.push c
-          | .colorless => acc) (#[] : Array Color)
-        op.eval (Int.ofNat cols.size) (Int.ofNat n)
-      | .withRider r => units.any (·.hasRider r)
-
 /-- Keyword check for an `isLkiSnapshot` `GameObject` covering frozen keywords,
 ward costs, and Equip abilities (CR 608.2h / 702.6a / 702.21). -/
-private def staticLkiHasKeyword (target : GameObject) (kw : KeywordTag) : Bool :=
+def staticLkiHasKeyword (target : GameObject) (kw : KeywordTag) : Bool :=
   if KeywordAbility.hasTag target.printed.keywords kw then true
   else
     match kw with
@@ -6173,186 +6010,898 @@ private def staticLkiHasKeyword (target : GameObject) (kw : KeywordTag) : Bool :
         acts.any (·.isEquip)
     | _ => false
 
-mutual
+/-- Shared Layer-3 text-changed and Layer-4 CDA characteristics of a card face
+(`face`, which may be an Adventure, MDFC back face, or prepare face) used by
+both `Game.faceCdaCharacteristics` and `EvalExpr.spellFaceView`
+(CR 601.2a,f / 604.3 / 613.1c–d / 613.3 / 708.2a). -/
+structure FaceCdaBase where
+  spellObj : GameObject
+  isFaceDown : Bool
+  textChangedStatics : Array StaticAbility
+  types : Array CardType
+  subtypes : Array CardSubtype
+  supertypes : Array Supertype
+  isChangeling : Bool
 
-/-- Evaluate `PlayerPred` using Layer 1–5 state plus color, P/T, and keyword callbacks. -/
-private partial def evalStaticPlayerPredCore (g : Game) (src : GameObject) (srcCtrl : PlayerId)
-    (p : PlayerId) (pred : PlayerPred) (colorOf : GameObject → ColorSet) (ok : GameObject → Bool)
-    (ptOf? : Option (GameObject → Int × Int) := none)
-    (kwOf? : Option (GameObject → Array KeywordAbility) := none)
-    (triggerSubject? : Option GameObject := none)
-    (hasKwExtra? : Option (GameObject → KeywordTag → Bool) := none)
-    (eventIdx? : Option Nat := none) : Bool :=
-  if !g.stillInGame p then false
+def faceCdaBase (g : Game) (card : GameObject) (face : CardDef)
+    (caster? : Option PlayerId := none) : FaceCdaBase :=
+  let isFaceDown := face.name == "" || (card.zone != .exile && card.status.faceDown)
+  let spellObj : GameObject :=
+    { card with
+      printed := face
+      zone := .stack
+      controller := caster?.orElse (fun _ => card.controller)
+      status := { card.status with faceDown := isFaceDown } }
+  if isFaceDown then
+    { spellObj, isFaceDown := true, textChangedStatics := #[],
+      types := #[.creature], subtypes := #[], supertypes := #[], isChangeling := false }
   else
-    let pl := g.player p
-    match pred with
-    | .any => true
-    | .all ps => ps.all (fun q => g.evalStaticPlayerPredCore src srcCtrl p q colorOf ok ptOf? kwOf? triggerSubject? hasKwExtra? eventIdx?)
-    | .anyOf ps => ps.any (fun q => g.evalStaticPlayerPredCore src srcCtrl p q colorOf ok ptOf? kwOf? triggerSubject? hasKwExtra? eventIdx?)
-    | .not inner => !(g.evalStaticPlayerPredCore src srcCtrl p inner colorOf ok ptOf? kwOf? triggerSubject? hasKwExtra? eventIdx?)
-    | .hasDesignation .citysBlessing => pl.citysBlessing
-    | .hasDesignation .enduringStory => pl.enduringStory
-    | .isMonarch => pl.isMonarch
-    | .isActivePlayer => g.activePlayer == p
-    | .isDefendingPlayer =>
-      let attackerDef? : Option PlayerId :=
-        let fromHost :=
-          src.attachedTo.bind fun hid =>
-            match (g.findLiveSourceObject? hid).orElse
-                (fun _ => (g.lastKnownBefore? hid).map lkiEventObjectAsGameObject) with
-            | some host => if host.status.attacking then some (g.defendingPlayerOf host) else none
-            | none => none
-        let fromSelf := if src.status.attacking then some (g.defendingPlayerOf src) else none
-        fromHost.orElse fun _ => fromSelf
-      match attackerDef? with
-      | some dp => dp == p
-      | none =>
-        let defs := g.defendingPlayers
-        if defs.isEmpty then g.defendingPlayer == p else defs.contains p
-    | .metric m op rhs =>
-      op.eval (g.evalStaticPlayerMetricSingle m p (some (GameEvent.stackSpellIdOf g.events src.id)))
-        (g.evalStaticValCore src srcCtrl rhs colorOf ok ptOf? kwOf? triggerSubject? hasKwExtra? eventIdx?)
-    | .controls filter minCount =>
-      let need := g.evalStaticValCore src srcCtrl minCount colorOf ok ptOf? kwOf? triggerSubject? hasKwExtra? eventIdx?
-      let objs := g.evalStaticObjsCore src p filter.toExpr colorOf ok ptOf? kwOf? triggerSubject? hasKwExtra? eventIdx?
-      let controlled := objs.filter (fun x => g.controllerOf x == some p)
-      Int.ofNat controlled.size ≥ need
-    | .isSeat idx => p.idx == idx
-    | .thatPlayer => true
-    | .matchesExpr pe =>
-      (g.evalStaticPlayerExprCore src srcCtrl pe colorOf ok ptOf? kwOf? triggerSubject? hasKwExtra? eventIdx?).contains p
+    let tcs := g.evalLayer3 spellObj
+    let rawSubs :=
+      (CardSubtype.ofSubtypes face.subtypes).map fun s =>
+        if tcs.isEmpty then s else HasTextChange.applyTextChanges tcs s
+    let sas :=
+      if tcs.isEmpty then face.staticAbilities
+      else HasTextChange.applyTextChanges tcs face.staticAbilities
+    let (cdaTypes, cdaSubs0, cdaSups) :=
+      sas.foldl (fun (ts, subs, sups) ab =>
+        match ab with
+        | .characteristicDefining (.setTypes tm) => tm.apply ts subs sups
+        | _ => (ts, subs, sups)) (face.types, rawSubs, face.supertypes)
+    let isChangeling := face.hasSimpleKeyword .changeling ||
+      sas.any fun | .characteristicDefining .allCreatureTypes => true | _ => false
+    let subs0 :=
+      if isChangeling && (cdaTypes.contains .creature || cdaTypes.contains .kindred) then
+        CardSubtype.allCreatureSubtypes.foldl
+          (fun acc s => if acc.contains s then acc else acc.push s) cdaSubs0
+      else cdaSubs0
+    let subs :=
+      if cdaTypes.contains .creature || cdaTypes.contains .kindred then subs0
+      else subs0.filter CardSubtype.isNoncreature
+    { spellObj, isFaceDown := false, textChangedStatics := sas,
+      types := cdaTypes, subtypes := subs, supertypes := cdaSups, isChangeling }
 
-/-- Evaluate `PlayerFilter` on a candidate player `p`. -/
-private partial def matchStaticPlayerFilterCore (g : Game) (src : GameObject) (srcCtrl : PlayerId)
-    (pf : PlayerFilter) (p : PlayerId) (colorOf : GameObject → ColorSet) (ok : GameObject → Bool)
-    (ptOf? : Option (GameObject → Int × Int) := none)
-    (kwOf? : Option (GameObject → Array KeywordAbility) := none)
-    (triggerSubject? : Option GameObject := none)
-    (hasKwExtra? : Option (GameObject → KeywordTag → Bool) := none)
-    (eventIdx? : Option Nat := none) : Bool :=
-  g.matchStaticPlayerRel srcCtrl pf.relation p &&
-    g.evalStaticPlayerPredCore src srcCtrl p pf.pred colorOf ok ptOf? kwOf? triggerSubject? hasKwExtra? eventIdx?
+end Game
 
-/-- Evaluate `PlayerExpr` to matching players. -/
-private partial def evalStaticPlayerExprCore (g : Game) (src : GameObject) (srcCtrl : PlayerId)
-    (pe : PlayerExpr) (colorOf : GameObject → ColorSet) (ok : GameObject → Bool)
-    (ptOf? : Option (GameObject → Int × Int) := none)
-    (kwOf? : Option (GameObject → Array KeywordAbility) := none)
-    (triggerSubject? : Option GameObject := none)
-    (hasKwExtra? : Option (GameObject → KeywordTag → Bool) := none)
-    (eventIdx? : Option Nat := none) : Array PlayerId :=
-  let pushUniqPl (acc : Array PlayerId) (p : PlayerId) : Array PlayerId :=
-    if acc.contains p then acc else acc.push p
-  match pe with
-  | .you => if g.stillInGame srcCtrl then #[srcCtrl] else #[]
-  | .activePlayer => if g.stillInGame g.activePlayer then #[g.activePlayer] else #[]
-  | .defendingPlayer =>
-    let attackerDef? : Option PlayerId :=
-      let fromHost :=
-        src.attachedTo.bind fun hid =>
-          match (g.findLiveSourceObject? hid).orElse
-              (fun _ => (g.lastKnownBefore? hid).map lkiEventObjectAsGameObject) with
-          | some host => if host.status.attacking then some (g.defendingPlayerOf host) else none
-          | none => none
-      let fromSelf := if src.status.attacking then some (g.defendingPlayerOf src) else none
-      fromHost.orElse fun _ => fromSelf
-    match attackerDef? with
-    | some dp => if g.stillInGame dp then #[dp] else #[]
+/-! ### Unified Pure Expression Evaluator (Layers 1–7d & LKI — CR 109.3, 400.7, 603.10, 608.2h, 613) -/
+
+/-- Read-only evaluation environment for pure expression queries over
+`(Game, EvalEnv)` (CR 109.3 / 109.5 / 400.7 / 603.10 / 608.2h).
+Parameterized as `EvalEnvOf GameSnapshot` so serializable continuations store
+`StoredEvalEnv := EvalEnvOf Unit` without duplicating the struct (CR 707.2). -/
+abbrev EvalEnv := EvalEnvOf GameSnapshot
+
+namespace EvalEnv
+
+/-- Construct an `EvalEnv` from a live `Game` and unified interpreter context `InterpCtx`,
+populating `stepEnv` from `g.currentStepEnv`. -/
+def ofInterpCtx (g : Game) (ctx : InterpCtx) : EvalEnv :=
+  let slots : Array (Array Target) :=
+    if !ctx.targetSlots.isEmpty then ctx.targetSlots
+    else ctx.targets.map fun t => #[t]
+  { controller := ctx.controller
+    sourceId := ctx.sourceId
+    sourceSnapshot := ctx.sourceSnapshot
+    targetSlots := slots
+    triggerSubjectId := ctx.triggerSubjectId
+    triggerSubjectIds := ctx.triggerSubjectIds
+    triggerSubjectSnapshot := ctx.triggerSubjectSnapshot
+    triggerPlayers := ctx.triggerPlayers
+    chosenX := ctx.chosenX
+    eventAmount := ctx.lastKnownPower.getD (Int.ofNat ctx.chosenX)
+    stepEnv := g.currentStepEnv }
+
+/-- Look up a bound `StepOutcome` by `VarId`. -/
+def stepOutcome? (env : EvalEnv) (v : VarId) : Option StepOutcome :=
+  (env.stepEnv.find? (·.1 == v)).map Prod.snd
+
+/-- Look up an explicit LKI snapshot by `ObjectId`. -/
+def lkiOf? (env : EvalEnv) (oid : ObjectId) : Option EventObject :=
+  if env.sourceId == some oid && env.sourceSnapshot.isSome then env.sourceSnapshot
+  else if env.triggerSubjectId == some oid && env.triggerSubjectSnapshot.isSome then
+    env.triggerSubjectSnapshot
+  else (env.lkiObjects.find? (·.1 == oid)).map Prod.snd
+
+end EvalEnv
+
+/-- Unified read-only view of an object: either a live `GameObject` evaluated
+through CR 613 Layers 1–7d or a frozen `EventObject` LKI snapshot (CR 113.7a /
+608.2h). -/
+inductive ObjectView where
+  | live (obj : GameObject)
+  | lki (snap : EventObject)
+deriving Repr, Inhabited, BEq
+
+namespace ObjectView
+
+def id? : ObjectView → Option ObjectId
+  | .live o => some o.id
+  | .lki eo => eo.id
+
+def owner : ObjectView → PlayerId
+  | .live o => o.owner
+  | .lki eo => eo.owner
+
+def zone : ObjectView → Zone
+  | .live o => o.zone
+  | .lki eo => eo.zone
+
+def isLive : ObjectView → Bool
+  | .live _ => true
+  | .lki _ => false
+
+def live? : ObjectView → Option GameObject
+  | .live o => some o
+  | .lki _ => none
+
+end ObjectView
+
+namespace EvalExpr
+
+/-- Layer-stratified characteristic callbacks parameterizing the unified pure
+expression evaluator across Layer-5 color evaluation, Layer-6 keyword/dependency
+evaluation, Layer-7 P/T recursion, and full post-Layer-7 runtime queries
+(CR 109.3 / 400.7 / 604 / 613). -/
+structure CharacteristicOps where
+  colorOf : Game → GameObject → ColorSet
+  ptOf? : Option (Game → GameObject → Int × Int) := none
+  kwOf? : Option (Game → GameObject → Array KeywordAbility) := none
+  hasKwExtra? : Option (Game → GameObject → KeywordTag → Bool) := none
+  ok : GameObject → Bool := fun _ => true
+  sourceObj? : Option GameObject := none
+  triggerSubjectObj? : Option GameObject := none
+  lazyChosenX : Bool := false
+  allRandomPlayers : Bool := false
+
+private def pushUnique {α : Type} [BEq α] (acc : Array α) (x : α) : Array α :=
+  if acc.contains x then acc else acc.push x
+
+private def dedupViews (views : Array ObjectView) : Array ObjectView :=
+  if views.size ≤ 1 then views
+  else if views.size ≤ 8 then
+    views.foldl (fun acc v =>
+      match v.id? with
+      | some oid => if acc.any (fun u => u.id? == some oid) then acc else acc.push v
+      | none => acc.push v) #[]
+  else Id.run do
+    let mut seen : Std.HashSet ObjectId := Std.HashSet.emptyWithCapacity views.size
+    let mut acc : Array ObjectView := Array.mkEmpty views.size
+    for v in views do
+      match v.id? with
+      | some oid =>
+        if !seen.contains oid then
+          seen := seen.insert oid
+          acc := acc.push v
+      | none => acc := acc.push v
+    return acc
+
+/-- Active board state to read live object characteristics from (`lookBackState?` when set). -/
+@[inline] def boardState (g : Game) (env : EvalEnv) : Game :=
+  env.lookBackState?.getD g
+
+/-- Resolve an `ObjectId` to a live `GameObject` in `boardState`, falling back
+to explicit LKI snapshots in `env` (`sourceSnapshot`, `triggerSubjectSnapshot`,
+`lkiObjects`) or `lastKnownBefore?` only when the object is no longer in
+`boardState` (CR 113.7a / 400.7 / 608.2h). `lookBackState?` selects the
+CR 603.10 pre-event board. -/
+def resolveObjectView? (g : Game) (env : EvalEnv) (oid : ObjectId) : Option ObjectView :=
+  let st := boardState g env
+  match st.findLiveSourceObject? oid with
+  | some o => some (.live o)
+  | none =>
+    match env.lkiOf? oid with
+    | some eo => some (.lki eo)
+    | none => (st.lastKnownBefore? oid).map ObjectView.lki
+
+/-- Resolve an `ObjectRef` to its `ObjectView`s under `ops`. -/
+def resolveRefViewsWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv) (ref : ObjectRef) :
+    Array ObjectView :=
+  match ref with
+  | .this =>
+    match ops.sourceObj? with
+    | some src => #[.live src]
     | none =>
-      let defs := g.defendingPlayers
-      if !defs.isEmpty then defs
-      else if g.stillInGame g.defendingPlayer then #[g.defendingPlayer] else #[]
-  | .monarch => g.players.filterMap fun pl =>
-      if g.stillInGame pl.id && pl.isMonarch then some pl.id else none
-  | .matching rel pred =>
-    (g.staticPlayersMatchingRel srcCtrl rel).filter fun p =>
-      g.evalStaticPlayerPredCore src srcCtrl p pred colorOf ok ptOf? kwOf? triggerSubject? hasKwExtra? eventIdx?
-  | .controllerOf obj =>
-    (g.evalStaticObjsCore src srcCtrl obj colorOf ok ptOf? kwOf? triggerSubject? hasKwExtra? eventIdx?).foldl (fun acc o =>
-      match g.controllerOf o with
-      | some p => pushUniqPl acc p
-      | none => acc) #[]
-  | .ownerOf obj =>
-    (g.evalStaticObjsCore src srcCtrl obj colorOf ok ptOf? kwOf? triggerSubject? hasKwExtra? eventIdx?).foldl (fun acc o => pushUniqPl acc o.owner) #[]
-  | .randomPlayer pf =>
-    (g.staticPlayersMatchingRel srcCtrl pf.relation).filter fun p =>
-      g.evalStaticPlayerPredCore src srcCtrl p pf.pred colorOf ok ptOf? kwOf? triggerSubject? hasKwExtra? eventIdx?
-  | .target _ | .triggerPlayer _ | .stepPlayers _ | .chosenBy _ _ _ => #[]
+      match env.sourceId with
+      | some sid =>
+        match resolveObjectView? g env sid with
+        | some v => #[v]
+        | none => match env.sourceSnapshot with | some eo => #[.lki eo] | none => #[]
+      | none => match env.sourceSnapshot with | some eo => #[.lki eo] | none => #[]
+  | .target slot =>
+    let ts := env.targetSlots[slot]?.getD #[]
+    ts.filterMap fun
+      | .permanent oid | .card oid => resolveObjectView? g env oid
+      | .player _ => none
+  | .attachedHost =>
+    match ops.sourceObj? with
+    | some src =>
+      match src.attachedTo.bind (resolveObjectView? g env) with
+      | some host => #[host]
+      | none => #[]
+    | none =>
+      match env.sourceId.bind (resolveObjectView? g env) with
+      | some (.live src) =>
+        match src.attachedTo.bind (resolveObjectView? g env) with
+        | some host => #[host]
+        | none => #[]
+      | some (.lki eo) =>
+        match eo.attachedTo.bind (resolveObjectView? g env) with
+        | some host => #[host]
+        | none => #[]
+      | none => #[]
+  | .triggerSubject =>
+    match ops.triggerSubjectObj? with
+    | some s => #[.live s]
+    | none =>
+      if !env.triggerSubjectIds.isEmpty then
+        env.triggerSubjectIds.filterMap (resolveObjectView? g env)
+      else
+        match env.triggerSubjectId with
+        | some sid =>
+          match resolveObjectView? g env sid with
+          | some v => #[v]
+          | none => match env.triggerSubjectSnapshot with | some eo => #[.lki eo] | none => #[]
+        | none => match env.triggerSubjectSnapshot with | some eo => #[.lki eo] | none => #[]
+  | .stepVar v =>
+    match env.stepOutcome? v with
+    | some out => out.objects.filterMap (resolveObjectView? g env)
+    | none => #[]
 
-/-- Evaluate `ObjectPred` on `target` using Layer 1–5 characteristics (CR 613.1a–e),
-plus color callback `colorOf`, optional P/T callback `ptOf?` for `.stat`/`.statParity`
-queries, and optional Layer 6 keyword callbacks `kwOf?`/`hasKwExtra?` for `.hasKeyword`
-queries (falling back to `baseKeywordsWithCounters` on live objects and frozen
-`isLkiSnapshot` state on LKI). -/
-private partial def evalStaticPredCore (g : Game) (src : GameObject) (srcCtrl : PlayerId)
-    (target : GameObject) (pred : ObjectPred) (colorOf : GameObject → ColorSet)
-    (ok : GameObject → Bool)
-    (ptOf? : Option (GameObject → Int × Int) := none)
-    (kwOf? : Option (GameObject → Array KeywordAbility) := none)
-    (triggerSubject? : Option GameObject := none)
-    (hasKwExtra? : Option (GameObject → KeywordTag → Bool) := none)
-    (eventIdx? : Option Nat := none) : Bool :=
-  let resolveRefIds : ObjectRef → Array ObjectId
-    | .this => #[src.id]
-    | .attachedHost =>
+/-- Resolve the `ObjectId`s associated with an `ObjectRef` under `ops`. -/
+def resolveRefIdsWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv) (ref : ObjectRef) :
+    Array ObjectId :=
+  match ref with
+  | .this =>
+    match ops.sourceObj? with
+    | some src => #[src.id]
+    | none =>
+      match env.sourceId with
+      | some id => #[id]
+      | none => match env.sourceSnapshot.bind (·.id) with | some id => #[id] | none => #[]
+  | .target slot =>
+    (env.targetSlots[slot]?.getD #[]).filterMap fun
+      | .permanent oid | .card oid => some oid
+      | .player _ => none
+  | .attachedHost =>
+    match ops.sourceObj? with
+    | some src =>
       match src.attachedTo with
       | some hid => #[hid]
       | none => #[]
-    | .triggerSubject =>
-      match triggerSubject? with
-      | some s => #[s.id]
-      | none => #[]
-    | .target _ | .stepVar _ => #[]
-  match pred with
-  | .all ps => ps.all (fun q => g.evalStaticPredCore src srcCtrl target q colorOf ok ptOf? kwOf? triggerSubject? hasKwExtra? eventIdx?)
-  | .any ps => ps.any (fun q => g.evalStaticPredCore src srcCtrl target q colorOf ok ptOf? kwOf? triggerSubject? hasKwExtra? eventIdx?)
-  | .not inner => !(g.evalStaticPredCore src srcCtrl target inner colorOf ok ptOf? kwOf? triggerSubject? hasKwExtra? eventIdx?)
-  | .hasType t => g.hasType target t
-  | .hasSupertype s => g.hasSupertype target s
-  | .hasSubtype (.literal s) => g.hasSubtype target s
-  | .hasSubtype .chosenOnSource =>
-    match src.status.chosenCreatureType with
-    | some ty => g.hasSubtype target ty
-    | none => false
-  | .hasSubtype (.fromStep _) => false
-  | .hasColor (.literal c) => (colorOf target).contains c
-  | .hasColor .chosenOnSource =>
-    match src.status.chosenColor with
-    | some c => (colorOf target).contains c
-    | none => false
-  | .hasColor (.fromStep _) => false
-  | .hasColor .commanderIdentity =>
-    let pl := g.player srcCtrl
-    if !pl.hasCommander then false
-    else
-      let cols := colorOf target
-      Color.all.any fun c => pl.commanderColorIdentity.contains c && cols.contains c
-  | .colorCount op n => op.eval (Int.ofNat (colorOf target).count) (Int.ofNat n)
-  | .named (.literal nm) => g.name target == nm
-  | .named .chosenOnSource => src.status.chosenName == some (g.name target)
-  | .hasKeyword kw =>
-    if target.isLkiSnapshot then staticLkiHasKeyword target kw
+    | none => (resolveRefViewsWith ops g env .attachedHost).filterMap ObjectView.id?
+  | .triggerSubject =>
+    match ops.triggerSubjectObj? with
+    | some s => #[s.id]
+    | none =>
+      if !env.triggerSubjectIds.isEmpty then env.triggerSubjectIds
+      else
+        match env.triggerSubjectId with
+        | some id => #[id]
+        | none => match env.triggerSubjectSnapshot.bind (·.id) with | some id => #[id] | none => #[]
+  | .stepVar v =>
+    (env.stepOutcome? v).map (·.objects) |>.getD #[]
+
+/-- Source permanent/object view for `.chosenOnSource` references (CR 614.12). -/
+private def sourceViewWith? (ops : CharacteristicOps) (g : Game) (env : EvalEnv) : Option ObjectView :=
+  match ops.sourceObj? with
+  | some src => some (.live src)
+  | none =>
+    match env.sourceId with
+    | some sid => resolveObjectView? g env sid
+    | none => env.sourceSnapshot.map ObjectView.lki
+
+/-! ### `ObjectView` Characteristic Accessors (Live Layers 1–7d & LKI `EventObject`) -/
+
+def viewController? (st : Game) : ObjectView → Option PlayerId
+  | .live o => st.controllerOf o
+  | .lki eo => eo.controller
+
+def viewName (st : Game) : ObjectView → String
+  | .live o => st.name o
+  | .lki eo => eo.name
+
+def viewTypes (st : Game) : ObjectView → Array CardType
+  | .live o => st.types o
+  | .lki eo => eo.types
+
+def viewSupertypes (st : Game) : ObjectView → Array Supertype
+  | .live o => st.supertypes o
+  | .lki eo => eo.supertypes
+
+def viewSubtypes (st : Game) : ObjectView → Array CardSubtype
+  | .live o => st.subtypes o
+  | .lki eo => eo.subtypes
+
+def viewHasSubtype (st : Game) (v : ObjectView) (sub : CardSubtype) : Bool :=
+  match v with
+  | .live o => st.hasSubtype o sub
+  | .lki eo => eo.subtypes.contains sub
+
+def viewColorsWith (ops : CharacteristicOps) (st : Game) : ObjectView → ColorSet
+  | .live o => if o.isLkiSnapshot then o.printed.colors else ops.colorOf st o
+  | .lki eo => eo.colors
+
+def viewIsToken : ObjectView → Bool
+  | .live o => o.printed.isToken
+  | .lki eo => eo.token
+
+def viewIsFaceDown : ObjectView → Bool
+  | .live o => o.status.faceDown
+  | .lki eo => eo.faceDown
+
+def viewIsCopy (st : Game) : ObjectView → Bool
+  | .live o => o.isCopy || st.hasActiveCopy o
+  | .lki eo => eo.isCopy
+
+def viewIsCommander : ObjectView → Bool
+  | .live o => o.isCommander
+  | .lki eo => eo.isCommander
+
+/-- Whether `v` is an activated, triggered, or delayed-triggered ability on the stack
+(not a spell or card; CR 112.1 / 113.1). -/
+def viewIsStackAbility (st : Game) : ObjectView → Bool
+  | .live o =>
+    o.abilityEffect.isSome || o.triggeredAbility.isSome || o.isReflexive ||
+      (o.zone == .stack && st.stack.any (fun e => e.objectId == o.id && e.delayedTrigger.isSome))
+  | .lki eo => eo.zone == .stack && eo.types.isEmpty
+
+/-- Whether `v` is represented by a card (not a token, stack ability, emblem, or
+non-card copy; CR 108.2 / 111.6 / 114.4 / 707.10 / 707.12). -/
+def viewIsCard (st : Game) : ObjectView → Bool
+  | .live o =>
+    !o.printed.isToken && !o.isCopy && !viewIsStackAbility st (.live o) &&
+      (o.zone != .command || !(st.types o).isEmpty) && !(st.types o).isEmpty
+  | .lki eo =>
+    !eo.token && !(eo.zone != .battlefield && eo.isCopy) && !eo.types.isEmpty
+
+/-- Whether `v` is a permanent card (a card with at least one permanent card type;
+CR 110.4a / 108.2 / 111.6). Tokens are never permanent cards. -/
+def viewIsPermanentCard (st : Game) (v : ObjectView) : Bool :=
+  viewIsCard st v && (viewTypes st v).any CardType.isPermanentType
+
+/-- Whether `v` is a spell on the stack (a card or copy of a card on the stack,
+never an ability; CR 112.1). -/
+def viewIsSpell (st : Game) : ObjectView → Bool
+  | .live o =>
+    o.zone == .stack && !viewIsStackAbility st (.live o) && !(st.types o).isEmpty
+  | .lki eo =>
+    eo.zone == .stack && !eo.types.isEmpty
+
+def viewTapped : ObjectView → Bool
+  | .live o => o.status.tapped
+  | .lki eo => eo.tapped
+
+def viewPhasedOut : ObjectView → Bool
+  | .live o => o.status.phasedOut
+  | .lki eo => eo.phasedOut
+
+def viewAttachedTo? : ObjectView → Option ObjectId
+  | .live o => o.attachedTo
+  | .lki eo => eo.attachedTo
+
+def viewChosenSubtype? : ObjectView → Option CardSubtype
+  | .live o => o.status.chosenCreatureType
+  | .lki eo => eo.chosenCreatureType
+
+def viewChosenColor? : ObjectView → Option Color
+  | .live o => o.status.chosenColor
+  | .lki eo => eo.chosenColor
+
+def viewChosenName? : ObjectView → Option String
+  | .live o => o.status.chosenName
+  | .lki eo => eo.chosenName
+
+def viewChosenOdd? : ObjectView → Option Bool
+  | .live o => o.status.chosenOdd
+  | .lki eo => eo.chosenOdd
+
+def viewChosenAnchor? : ObjectView → Option String
+  | .live o => o.status.chosenAnchor
+  | .lki eo => eo.chosenAnchor
+
+def viewChosenNumber? : ObjectView → Option Int
+  | .live o => o.status.chosenNumber
+  | .lki eo => eo.chosenNumber
+
+def viewCounterCount (v : ObjectView) (kind? : Option CounterKind) : Nat :=
+  let bag : CounterBag :=
+    match v with
+    | .live o => o.status.counters
+    | .lki eo => eo.counters
+  match kind? with
+  | some k => bag.count k
+  | none => bag.foldl (fun acc (_, n) => acc + n) 0
+
+/-- Numeric stat of `v` under `ops`, returning `none` when `v` does not have that
+characteristic (CR 208.3 / 209.1 / 210.1 / 707.2). -/
+def viewStatWith? (ops : CharacteristicOps) (st : Game) (v : ObjectView) (kind : StatKind) :
+    Option Int :=
+  match v, kind with
+  | .live o, .power =>
+    let hasStat := st.isCreature o || (o.zone != .battlefield && (st.baseCard o).power.isSome)
+    if !hasStat then none
+    else if o.isLkiSnapshot then o.printed.powerValue
+    else match ops.ptOf? with
+      | some f => some (f st o).1
+      | none =>
+        let bc := st.baseCard o
+        some (if o.status.faceDown && o.isOnBattlefield then 2 else bc.powerValue.getD 0)
+  | .lki eo, .power =>
+    if eo.hasType .creature then eo.power
+    else if eo.zone != .battlefield &&
+        !(eo.faceDown && eo.zone == .stack) &&
+        ((eo.copiable.orElse (fun _ => eo.printed)).bind (·.power)).isSome then
+      eo.power.orElse (fun _ => (eo.copiable.orElse (fun _ => eo.printed)).bind (·.powerValue))
+    else none
+  | .live o, .toughness =>
+    let hasStat := st.isCreature o || (o.zone != .battlefield && (st.baseCard o).toughness.isSome)
+    if !hasStat then none
+    else if o.isLkiSnapshot then o.printed.toughnessValue
+    else match ops.ptOf? with
+      | some f => some (f st o).2
+      | none =>
+        let bc := st.baseCard o
+        some (if o.status.faceDown && o.isOnBattlefield then 2 else bc.toughnessValue.getD 0)
+  | .lki eo, .toughness =>
+    if eo.hasType .creature then eo.toughness
+    else if eo.zone != .battlefield &&
+        !(eo.faceDown && eo.zone == .stack) &&
+        ((eo.copiable.orElse (fun _ => eo.printed)).bind (·.toughness)).isSome then
+      eo.toughness.orElse (fun _ => (eo.copiable.orElse (fun _ => eo.printed)).bind (·.toughnessValue))
+    else none
+  | .live o, .manaValue => some (Int.ofNat (st.objectManaValue o))
+  | .lki eo, .manaValue => some (Int.ofNat eo.manaValue)
+  | .live o, .loyalty =>
+    if o.zone == .battlefield && st.isPlaneswalker o then
+      some (Int.ofNat o.status.loyaltyCounters)
+    else (st.baseCard o).loyalty
+  | .lki eo, .loyalty =>
+    if eo.zone == .battlefield && eo.hasType .planeswalker then
+      some (Int.ofNat (eo.counters.count .loyalty))
+    else eo.loyalty.map Int.ofNat
+  | .live o, .defense => ((st.baseCard o).defense).map Int.ofNat
+  | .lki eo, .defense =>
+    if eo.faceDown && (eo.zone == .battlefield || eo.zone == .stack) then none
+    else ((eo.copiable.orElse (fun _ => eo.printed)).bind (·.defense)).map Int.ofNat
+
+/-- Mana cost of `v` for devotion / mana-symbol counting (CR 202.1 / 700.5 / 708.2a). -/
+def viewManaCost (st : Game) : ObjectView → ManaCost
+  | .live o =>
+    if o.isOnBattlefield && o.status.faceDown then ManaCost.empty
+    else (st.copiableValues o).manaCost
+  | .lki eo =>
+    if eo.faceDown && (eo.zone == .battlefield || eo.zone == .stack) then ManaCost.empty
+    else ((eo.copiable.orElse (fun _ => eo.printed)).map (·.manaCost)).getD ManaCost.empty
+
+/-- Whether `v` currently has keyword `kw` under `ops` (CR 613.1f / 702). -/
+def viewHasKeywordWith (ops : CharacteristicOps) (st : Game) (v : ObjectView) (kw : KeywordTag) :
+    Bool :=
+  match v with
+  | .live o =>
+    if o.isLkiSnapshot then Game.staticLkiHasKeyword o kw
     else
       let kws :=
-        match kwOf? with
-        | some f => f target
-        | none => g.baseKeywordsWithCounters target
+        match ops.kwOf? with
+        | some f => f st o
+        | none => st.baseKeywordsWithCounters o
       if KeywordAbility.hasTag kws kw then true
       else
-        match hasKwExtra? with
-        | some f => f target kw
+        match ops.hasKwExtra? with
+        | some f => f st o kw
         | none =>
           match kw with
           | .ward => !(KeywordAbility.wardCosts kws).isEmpty
-          | .param .equip => !isFaceDownMasked target && (g.baseCard target).allActivatedAbilities.any (·.isEquip)
+          | .param .equip =>
+            !Game.isFaceDownMasked o && (st.baseCard o).allActivatedAbilities.any (·.isEquip)
           | _ => false
+  | .lki eo =>
+    if KeywordAbility.hasTag eo.keywords kw then true
+    else
+      let masked := eo.faceDown && (eo.zone == .battlefield || eo.zone == .stack)
+      let retains := eo.retainsPrintedAbilities.getD (!masked)
+      let bc? := if masked then none else eo.copiable.orElse (fun _ => eo.printed)
+      match kw with
+      | .changeling => eo.changeling
+      | .toxic => eo.toxic > 0
+      | .ward => !eo.wardCosts.isEmpty
+      | .param .equip =>
+        (retains && bc?.any (fun c => c.allActivatedAbilities.any (·.isEquip))) ||
+          (eo.activatedAbilities.getD #[]).any (·.isEquip)
+      | _ => false
+
+def viewHasDesignation (st : Game) (v : ObjectView) (tag : PermanentDesignationTag) : Bool :=
+  match v, tag with
+  | .live o, .ringBearer =>
+    if o.isLkiSnapshot then (o.lkiLayer6.map (·.ringBearer)).getD false
+    else st.isAnyRingBearer o
+  | .lki eo, .ringBearer => eo.ringBearer
+  | .live o, .goaded => o.status.goaded || o.lkiLayer6.any (·.goaded)
+  | .lki eo, .goaded => eo.goaded || !eo.goadedBy.isEmpty
+  | .live o, .prepared => o.status.prepared
+  | .lki eo, .prepared =>
+    match if eo.copiable.isSome then none else eo.id.bind st.wasPreparedAtDeparture? with
+    | some p => p
+    | none => eo.prepared
+  | .live o, .harnessed => o.status.harnessed
+  | .lki eo, .harnessed => eo.harnessed
+
+/-- Whether `pred` explicitly requests phased-out permanents (CR 702.26b). -/
+partial def predMentionsPhasedOut : ObjectPred → Bool
+  | .phasedOut true => true
+  | .all ps | .any ps => ps.any predMentionsPhasedOut
+  | _ => false
+
+/-- Whether `oid` (or the stack spell it resolved from, CR 400.7d) was cast from a zone
+of kind `zk` (and is not an uncast stack copy, CR 707.10). -/
+def objectCastFrom (events : Array GameEvent) (oid : ObjectId) (zk : ZoneKind)
+    (isCopy : Bool := false) : Bool :=
+  if isCopy || GameEvent.isUncastStackCopy events oid then false
+  else
+    let sid := GameEvent.stackSpellIdOf events oid
+    if GameEvent.isUncastStackCopy events sid then false
+    else
+      events.any fun e =>
+        match e.change with
+        | .rules (.cast (.spellCast s _ fromZ)) =>
+          (s.id == some sid || s.id == some oid) && fromZ.kind == zk
+        | .rules (.cast (.proposed obj _ fromZ way)) =>
+          (obj == sid || obj == oid) &&
+            (fromZ.kind == zk || (zk == .graveyard && way == .alternative "flashback"))
+        | .rules (.zone (.moved _ after fromZ .stack .cast ..)) =>
+          (after.id == some sid || after.id == some oid) && fromZ.kind == zk
+        | _ => false
+
+/-- Mana units recorded as spent to cast `oid` (or the spell it resolved from, CR 400.7d). -/
+def manaUnitsSpentOn (events : Array GameEvent) (oid : ObjectId) : Array ManaUnit :=
+  let spellId := GameEvent.stackSpellIdOf events oid
+  if GameEvent.isUncastStackCopy events spellId || GameEvent.isUncastStackCopy events oid then #[]
+  else
+    let bound := GameEvent.castEventBound events spellId
+    (events.extract 0 bound).foldl (fun acc e =>
+      match e.change, e.cause? with
+      | .rules (.player (.manaSpent _ units forObj)), some (.costPayment .mana _ oid?) =>
+        if forObj == some spellId || oid? == some spellId then acc ++ units else acc
+      | .rules (.player (.manaSpent _ units forObj)), _ =>
+        if forObj == some spellId then acc ++ units else acc
+      | _, _ => acc) #[]
+
+/-- Evaluate a `PlayerMetric` for a single player `p` using per-turn event bounds. -/
+def evalPlayerMetricSingleWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
+    (m : PlayerMetric) (p : PlayerId) : Int :=
+  let st := boardState g env
+  let pl := st.player p
+  let (lo, hi) := st.turnEventRange st.turnNumber
+  match m with
+  | .life => pl.life
+  | .handSize =>
+    Int.ofNat (pl.hand.filter (fun id => (st.findObject? id).any Game.isDiscardableCard)).size
+  | .librarySize => Int.ofNat pl.library.size
+  | .graveyardSize =>
+    Int.ofNat (pl.graveyard.filter (fun id => (st.findObject? id).any Game.isDiscardableCard)).size
+  | .landsPlayedThisTurn => Int.ofNat (GameEvent.landsPlayed st.events st.turnNumber p lo hi)
+  | .spellsCastThisTurn => Int.ofNat (GameEvent.spellsCast st.events st.turnNumber p lo hi)
+  | .dilemmasFacedThisTurn => Int.ofNat (GameEvent.dilemmasFaced st.events st.turnNumber p lo hi)
+  | .spellsCastThisGame => Int.ofNat (GameEvent.spellsCastThisGame st.events p)
+  | .extraTurnsBegunThisGame => Int.ofNat (GameEvent.extraTurnsBegunThisGame st.events p)
+  | .cardsDrawnThisTurn => Int.ofNat (GameEvent.draws st.events st.turnNumber p lo hi)
+  | .cardsDiscardedThisTurn =>
+    Int.ofNat (GameEvent.foldTurnRange st.events st.turnNumber 0 (fun n e =>
+      match e.change with
+      | .rules (.zone (.moved _ _ (.hand q) _ .discard _ _ _)) => if q == p then n + 1 else n
+      | _ => n) lo hi)
+  | .cardsMilledThisTurn =>
+    Int.ofNat (GameEvent.foldTurnRange st.events st.turnNumber 0 (fun n e =>
+      match e.change with
+      | .rules (.zone (.moved _ _ (.library q) _ .mill _ _ _)) => if q == p then n + 1 else n
+      | _ => n) lo hi)
+  | .otherSpellsManaValueThisTurn =>
+    let selfSpellId? : Option ObjectId :=
+      match ops.sourceObj? with
+      | some src => some (GameEvent.stackSpellIdOf st.events src.id)
+      | none =>
+        ((env.sourceId.orElse (fun _ => env.sourceSnapshot.bind (·.id))).map
+          (GameEvent.stackSpellIdOf st.events)).orElse (fun _ => st.resolvingSpell)
+    let (sumOther, matchedSelf, hasUnidentified) :=
+      GameEvent.foldTurnRange st.events st.turnNumber (0, false, false) (fun (acc, matched, unid) e =>
+        match e.change with
+        | .rules (.cast (.spellCast spellSnap q _)) =>
+          if q == p then
+            if selfSpellId?.isSome && spellSnap.id == selfSpellId? then
+              (acc, true, unid)
+            else
+              (acc + spellSnap.manaValue, matched, unid || spellSnap.id.isNone)
+          else (acc, matched, unid)
+        | _ => (acc, matched, unid)) lo hi
+    let ownFallback :=
+      if !matchedSelf && hasUnidentified then
+        match selfSpellId?.bind st.findObject? with
+        | some spell =>
+          if spell.zone == .stack && !spell.isCopy && st.controllerOf spell == some p &&
+              !st.proposedSpell.any (·.spellId == spell.id) then
+            st.objectManaValue spell
+          else 0
+        | none => 0
+      else 0
+    Int.ofNat (sumOther - ownFallback)
+  | .lifeGainedThisTurn => Int.ofNat (GameEvent.lifeGained st.events st.turnNumber p lo hi)
+  | .lifeLostThisTurn => Int.ofNat (GameEvent.lifeLost st.events st.turnNumber p lo hi)
+  | .unspentMana => Int.ofNat pl.manaPool.total
+  | .poisonCounters => Int.ofNat pl.poison
+  | .opponentsCount => Int.ofNat (st.livingOpponents p).size
+  | .opponentsAttackedThisTurn => Int.ofNat (st.opponentsAttackedThisTurn p)
+  | .opponentsAttackedThisCombat => Int.ofNat (st.opponentsAttackedThisCombat p)
+  | .one => 1
+
+/-- Pre-resolved `.sameAs`/`.otherThan`/`.attachedTo` lookup tables hoisted once
+before filtering a candidate collection in `.inZones`, `.filter`, and `.maxControlled`. -/
+private structure HoistedPredCtx where
+  sameAsRefs : Array (ObjectRef × Array ObjectId) := #[]
+  attachedHostIds : Array (ObjectExpr × Array ObjectId) := #[]
+deriving Inhabited
+
+private partial def predHasHoistableRefs : ObjectPred → Bool
+  | .sameAs _ | .otherThan _ | .attachedTo _ => true
+  | .all ps | .any ps => ps.any predHasHoistableRefs
+  | .not p => predHasHoistableRefs p
+  | _ => false
+
+private partial def collectHoistableRefs (pred : ObjectPred)
+    (refs : Array ObjectRef) (hosts : Array ObjectExpr) :
+    Array ObjectRef × Array ObjectExpr :=
+  match pred with
+  | .sameAs r | .otherThan r => (pushUnique refs r, hosts)
+  | .attachedTo h => (refs, pushUnique hosts h)
+  | .all ps | .any ps =>
+    ps.foldl (fun (rs, hs) p => collectHoistableRefs p rs hs) (refs, hosts)
+  | .not p => collectHoistableRefs p refs hosts
+  | _ => (refs, hosts)
+
+/-! ### Core Unified Mutual Evaluators -/
+
+mutual
+
+/-- Check whether player `p` satisfies `PlayerRelation` relative to `env.controller` (CR 102 / 810). -/
+private partial def matchesPlayerRelation (st : Game) (env : EvalEnv)
+    (rel : PlayerRelation) (p : PlayerId) : Bool :=
+  if !st.stillInGame p then false
+  else
+    match rel with
+    | .you => p == env.controller
+    | .opponent => st.isLivingOpponentOf env.controller p
+    | .teammate => st.areTeammates env.controller p
+    | .anyPlayer => true
+
+/-- Evaluate `PlayerPred` on a specific player `p` under `ops`. -/
+partial def evalPlayerPredWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
+    (p : PlayerId) (pred : PlayerPred) : Bool :=
+  let st := boardState g env
+  if !st.stillInGame p then false
+  else
+    let pl := st.player p
+    match pred with
+    | .any => true
+    | .all ps => ps.all (evalPlayerPredWith ops g env p)
+    | .anyOf ps => ps.any (evalPlayerPredWith ops g env p)
+    | .not inner => !evalPlayerPredWith ops g env p inner
+    | .hasDesignation .citysBlessing => pl.citysBlessing
+    | .hasDesignation .enduringStory => pl.enduringStory
+    | .isMonarch => pl.isMonarch
+    | .isActivePlayer => st.activePlayer == p
+    | .isDefendingPlayer => (evalPlayerWith ops g env .defendingPlayer).contains p
+    | .metric m op rhs =>
+      op.eval (evalPlayerMetricSingleWith ops g env m p) (evalValueWith ops g env rhs)
+    | .controls filter minCount =>
+      let need := evalValueWith ops g env minCount
+      let subEnv := { env with controller := p }
+      let controlled := (evalObjectsWith ops g subEnv filter.toExpr).filter fun v =>
+        viewController? st v == some p
+      Int.ofNat controlled.size ≥ need
+    | .isSeat idx => p.idx == idx
+    | .thatPlayer =>
+      match env.triggerPlayers.find? (·.1 == .actor) with
+      | some (_, tp) => p == tp
+      | none => true
+    | .matchesExpr who => (evalPlayerWith ops g env who).contains p
+
+/-- Whether living player `p` satisfies `pf` under `(ops, env)`. -/
+partial def matchesPlayerFilterWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
+    (pf : PlayerFilter) (p : PlayerId) : Bool :=
+  let st := boardState g env
+  st.stillInGame p &&
+    matchesPlayerRelation st env pf.relation p &&
+    evalPlayerPredWith ops g env p pf.pred
+
+/-- Evaluate a `PlayerFilter` to living players in APNAP turn order (CR 101.4 / 800.4). -/
+partial def evalPlayerFilterWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
+    (pf : PlayerFilter) : Array PlayerId :=
+  let st := boardState g env
+  let ordered := st.playersInOrderFrom st.activePlayer (fun pl => st.stillInGame pl.id)
+  ordered.filter fun p =>
+    matchesPlayerRelation st env pf.relation p && evalPlayerPredWith ops g env p pf.pred
+
+/-- Evaluate a `PlayerExpr` to zero, one, or more `PlayerId`s under `ops`. -/
+partial def evalPlayerWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
+    (expr : PlayerExpr) : Array PlayerId :=
+  let st := boardState g env
+  match expr with
+  | .you => if st.stillInGame env.controller then #[env.controller] else #[]
+  | .activePlayer => if st.stillInGame st.activePlayer then #[st.activePlayer] else #[]
+  | .defendingPlayer =>
+    let defOfView (v : ObjectView) : Option PlayerId :=
+      match v with
+      | .live o =>
+        let isAtk := o.status.attacking || o.lkiLayer6.any (·.attacking)
+        if (o.isOnBattlefield || o.isLkiSnapshot) && isAtk then some (st.defendingPlayerOf o)
+        else none
+      | .lki eo =>
+        if !eo.attacking then none
+        else
+          match eo.attackingTarget with
+          | some (.player dp) => some dp
+          | some (.planeswalker pwId) | some (.battle pwId) =>
+            ((st.findLiveSourceObject? pwId).bind st.controllerOf).orElse
+              (fun _ => (st.lastKnownBefore? pwId).bind (·.controller))
+          | none => some (st.defendingPlayerOf (Game.damageSourceObjectFromLki eo))
+    let attackerDef? : Option PlayerId :=
+      (sourceViewWith? ops g env).bind fun srcView =>
+        let fromHost :=
+          (viewAttachedTo? srcView).bind (resolveObjectView? g env) |>.bind defOfView
+        fromHost.orElse fun _ => defOfView srcView
+    match attackerDef? with
+    | some dp => if st.stillInGame dp then #[dp] else #[]
+    | none =>
+      let defs := st.defendingPlayers
+      if !defs.isEmpty then defs
+      else if st.isLivingOpponentOf st.activePlayer st.defendingPlayer then #[st.defendingPlayer] else #[]
+  | .monarch =>
+    let ordered := st.playersInOrderFrom st.activePlayer (fun pl => st.stillInGame pl.id)
+    ordered.filter fun p => (st.player p).isMonarch
+  | .target slot =>
+    (env.targetSlots[slot]?.getD #[]).filterMap fun
+      | .player p => if st.stillInGame p then some p else none
+      | .permanent _ | .card _ => none
+  | .controllerOf obj =>
+    (evalObjectsWith ops g env obj).foldl (fun acc v =>
+      match viewController? st v with
+      | some p => pushUnique acc p
+      | none => acc) #[]
+  | .ownerOf obj =>
+    (evalObjectsWith ops g env obj).foldl (fun acc v => pushUnique acc v.owner) #[]
+  | .triggerPlayer role =>
+    match env.triggerPlayers.find? (·.1 == role) with
+    | some (_, p) => #[p]
+    | none =>
+      match role with
+      | .controllerOfSubject =>
+        (resolveRefViewsWith ops g env .triggerSubject).foldl (fun acc v =>
+          match viewController? st v with
+          | some p => pushUnique acc p
+          | none => acc) #[]
+      | .ownerOfSubject =>
+        (resolveRefViewsWith ops g env .triggerSubject).foldl (fun acc v => pushUnique acc v.owner) #[]
+      | .giftOpponent =>
+        match env.sourceId.bind (GameEvent.giftPromisedTo? st.events) with
+        | some p => if st.stillInGame p then #[p] else #[]
+        | none =>
+          match st.proposedSpell.bind (·.giftTo) with
+          | some p => if st.stillInGame p then #[p] else #[]
+          | none => #[]
+      | _ => #[]
+  | .stepPlayers v =>
+    (env.stepOutcome? v).map (·.players) |>.getD #[]
+  | .matching rel pred =>
+    evalPlayerFilterWith ops g env { relation := rel, pred }
+  | .chosenBy _ _ filter =>
+    let legal := evalPlayerFilterWith ops g env filter
+    env.chosenPlayers.filter legal.contains
+  | .randomPlayer filter =>
+    let legal := evalPlayerFilterWith ops g env filter
+    if ops.allRandomPlayers then legal
+    else if legal.isEmpty then #[]
+    else
+      let chosen := env.chosenPlayers.filter legal.contains
+      if !chosen.isEmpty then chosen
+      else #[legal[st.events.size % legal.size]!]
+
+/-- Evaluate a `CombatRolePred` against `v` (CR 506 / 508 / 509). -/
+private partial def evalCombatRoleWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
+    (v : ObjectView) (role : CombatRolePred) : Bool :=
+  let st := boardState g env
+  match v with
+  | .live o =>
+    let isAtk := o.status.attacking || o.lkiLayer6.any (·.attacking)
+    match role with
+    | .attacking => isAtk
+    | .attackingPlayer who =>
+      if !isAtk then false
+      else
+        let ps := evalPlayerWith ops g env who
+        match o.status.attackingTarget with
+        | some (.player p) => ps.contains p
+        | _ => false
+    | .attackingAlone =>
+      if o.isLkiSnapshot then (o.lkiLayer6.map (·.attackingAlone)).getD false
+      else
+        isAtk &&
+          (st.battlefield.filter (fun x =>
+            x.status.attacking && st.controllerOf x == st.controllerOf o)).size == 1
+    | .blocking => !o.status.blocking.isEmpty
+    | .blockingObject atkExpr =>
+      let atkIds := (evalObjectsWith ops g env atkExpr).filterMap ObjectView.id?
+      o.status.blocking.any atkIds.contains
+    | .blocked => isAtk && o.status.blocked
+    | .unblocked => isAtk && !o.status.blocked
+  | .lki eo =>
+    match role with
+    | .attacking => eo.attacking
+    | .attackingPlayer who =>
+      if !eo.attacking then false
+      else
+        let ps := evalPlayerWith ops g env who
+        match eo.attackingTarget with
+        | some (.player p) => ps.contains p
+        | _ => false
+    | .attackingAlone => eo.attackingAlone
+    | .blocking => eo.blocking
+    | .blockingObject atkExpr =>
+      let atkIds := (evalObjectsWith ops g env atkExpr).filterMap ObjectView.id?
+      eo.blockingIds.any atkIds.contains
+    | .blocked => eo.attacking && eo.blocked
+    | .unblocked => eo.attacking && !eo.blocked
+
+private partial def buildHoistedPredCtx (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
+    (pred : ObjectPred) : HoistedPredCtx :=
+  let (refs, hosts) := collectHoistableRefs pred #[] #[]
+  { sameAsRefs := refs.map (fun r => (r, resolveRefIdsWith ops g env r))
+    attachedHostIds := hosts.map (fun h => (h, (evalObjectsWith ops g env h).filterMap ObjectView.id?)) }
+
+/-- Evaluate `ObjectPred` on an `ObjectView` (live or LKI) under `ops`. -/
+partial def evalObjectPredWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
+    (v : ObjectView) (pred : ObjectPred) (hoist : HoistedPredCtx := {}) : Bool :=
+  let st := boardState g env
+  match pred with
+  | .all ps => ps.all (fun q => evalObjectPredWith ops g env v q hoist)
+  | .any ps => ps.any (fun q => evalObjectPredWith ops g env v q hoist)
+  | .not inner => !evalObjectPredWith ops g env v inner hoist
+  | .hasType t => (viewTypes st v).contains t
+  | .hasSupertype s => (viewSupertypes st v).contains s
+  | .hasSubtype (.literal sub) => viewHasSubtype st v sub
+  | .hasSubtype .chosenOnSource =>
+    match (sourceViewWith? ops g env).bind viewChosenSubtype? with
+    | some sub => viewHasSubtype st v sub
+    | none => false
+  | .hasSubtype (.fromStep sv) =>
+    match (env.stepOutcome? sv).bind (·.chosenSubtype?) with
+    | some sub => viewHasSubtype st v sub
+    | none => false
+  | .hasColor (.literal c) => (viewColorsWith ops st v).contains c
+  | .hasColor .chosenOnSource =>
+    match (sourceViewWith? ops g env).bind viewChosenColor? with
+    | some c => (viewColorsWith ops st v).contains c
+    | none => false
+  | .hasColor (.fromStep sv) =>
+    match (env.stepOutcome? sv).bind (·.chosenColor?) with
+    | some c => (viewColorsWith ops st v).contains c
+    | none => false
+  | .hasColor .commanderIdentity =>
+    let pl := st.player env.controller
+    if !pl.hasCommander then false
+    else
+      let cols := viewColorsWith ops st v
+      Color.all.any fun c => pl.commanderColorIdentity.contains c && cols.contains c
+  | .colorCount op n => op.eval (Int.ofNat (viewColorsWith ops st v).count) (Int.ofNat n)
+  | .named (.literal nm) => viewName st v == nm
+  | .named .chosenOnSource =>
+    match (sourceViewWith? ops g env).bind viewChosenName? with
+    | some nm => viewName st v == nm
+    | none => false
+  | .hasKeyword kw => viewHasKeywordWith ops st v kw
   | .stat kind op rhs =>
-    match g.evalStaticStat? ptOf? target kind with
-    | some n => op.eval n (g.evalStaticValCore src srcCtrl rhs colorOf ok ptOf? kwOf? triggerSubject? hasKwExtra? eventIdx?)
+    match viewStatWith? ops st v kind with
+    | some lhs => op.eval lhs (evalValueWith ops g env rhs)
     | none => false
   | .statParity kind parity =>
-    match g.evalStaticStat? ptOf? target kind with
+    match viewStatWith? ops st v kind with
     | none => false
     | some val =>
       let isOdd := val.natAbs % 2 == 1
@@ -6360,373 +6909,388 @@ private partial def evalStaticPredCore (g : Game) (src : GameObject) (srcCtrl : 
       | .odd => isOdd
       | .even => !isOdd
       | .chosenOnSource =>
-        match src.status.chosenOdd with
+        match (sourceViewWith? ops g env).bind viewChosenOdd? with
         | some wantOdd => isOdd == wantOdd
         | none => false
-      | .fromStep _ => false
-  | .isToken want => target.printed.isToken == want
-  | .isFaceDown want => target.status.faceDown == want
-  | .isCopy want => (target.isCopy || g.hasActiveCopy target) == want
-  | .isCommander => target.isCommander
-  | .isKind .card =>
-    !target.printed.isToken && !target.isCopy &&
-      target.abilityEffect.isNone && target.triggeredAbility.isNone && !(g.types target).isEmpty
-  | .isKind .permanentCard =>
-    !target.printed.isToken && !target.isCopy &&
-      target.abilityEffect.isNone && target.triggeredAbility.isNone && g.isPermanentCard target
-  | .isKind .spell =>
-    target.zone == .stack && target.abilityEffect.isNone && target.triggeredAbility.isNone &&
-      !(g.types target).isEmpty
-  | .tapped want => target.status.tapped == want
-  | .phasedOut want => target.status.phasedOut == want
-  | .combatRole role =>
-    let isAtk := target.status.attacking || target.lkiLayer6.any (·.attacking)
-    match role with
-    | .attacking => isAtk
-    | .attackingPlayer who =>
-      if !isAtk then false
-      else
-        let ps := g.evalStaticPlayerExprCore src srcCtrl who colorOf ok ptOf? kwOf? triggerSubject? hasKwExtra? eventIdx?
-        match target.status.attackingTarget with
-        | some (.player p) => ps.contains p
-        | _ => false
-    | .attackingAlone =>
-      if target.isLkiSnapshot then
-        (target.lkiLayer6.map (·.attackingAlone)).getD false
-      else
-        target.status.attacking &&
-          (g.battlefield.filter (fun x =>
-            x.status.attacking && g.controllerOf x == g.controllerOf target)).size == 1
-    | .blocking => !target.status.blocking.isEmpty
-    | .blockingObject atkExpr =>
-      let atkIds := (g.evalStaticObjsCore src srcCtrl atkExpr colorOf ok ptOf? kwOf? triggerSubject? hasKwExtra? eventIdx?).map (·.id)
-      target.status.blocking.any atkIds.contains
-    | .blocked => isAtk && target.status.blocked
-    | .unblocked => isAtk && !target.status.blocked
-  | .hasDesignation .prepared => target.status.prepared
-  | .hasDesignation .harnessed => target.status.harnessed
-  | .hasDesignation .goaded => target.status.goaded || target.lkiLayer6.any (·.goaded)
-  | .hasDesignation .ringBearer =>
-    if target.isLkiSnapshot then
-      (target.lkiLayer6.map (·.ringBearer)).getD false
-    else
-      target.isOnBattlefield && !target.status.phasedOut &&
-        g.players.any (fun pl => pl.ringBearerId == some target.id && g.controllerOf target == some pl.id)
+      | .fromStep sv =>
+        match (env.stepOutcome? sv).bind (·.chosenParity?) with
+        | some wantOdd => isOdd == wantOdd
+        | none => false
+  | .isToken want => viewIsToken v == want
+  | .isFaceDown want => viewIsFaceDown v == want
+  | .isCopy want => viewIsCopy st v == want
+  | .isCommander => viewIsCommander v
+  | .isKind .card => viewIsCard st v
+  | .isKind .permanentCard => viewIsPermanentCard st v
+  | .isKind .spell => viewIsSpell st v
+  | .tapped want => viewTapped v == want
+  | .phasedOut want => viewPhasedOut v == want
+  | .combatRole role => evalCombatRoleWith ops g env v role
+  | .hasDesignation tag => viewHasDesignation st v tag
   | .counterCount k? op rhs =>
-    let cnt : Nat :=
-      match k? with
-      | some k => target.status.counterCount k
-      | none => target.status.toCounterBag.foldl (fun a (_, n) => a + n) 0
-    op.eval (Int.ofNat cnt) (g.evalStaticValCore src srcCtrl rhs colorOf ok ptOf? kwOf? triggerSubject? hasKwExtra? eventIdx?)
-  | .sameAs ref => (resolveRefIds ref).contains target.id
-  | .otherThan ref => !(resolveRefIds ref).contains target.id
-  | .controlledBy pf =>
-    match g.controllerOf target with
-    | some c => g.matchStaticPlayerFilterCore src srcCtrl pf c colorOf ok ptOf? kwOf? triggerSubject? hasKwExtra? eventIdx?
+    op.eval (Int.ofNat (viewCounterCount v k?)) (evalValueWith ops g env rhs)
+  | .sameAs ref =>
+    match v.id? with
+    | some oid =>
+      let ids :=
+        match hoist.sameAsRefs.find? (·.1 == ref) with
+        | some (_, cached) => cached
+        | none => resolveRefIdsWith ops g env ref
+      ids.contains oid
     | none => false
-  | .ownedBy pf => g.matchStaticPlayerFilterCore src srcCtrl pf target.owner colorOf ok ptOf? kwOf? triggerSubject? hasKwExtra? eventIdx?
+  | .otherThan ref =>
+    match v.id? with
+    | some oid =>
+      let ids :=
+        match hoist.sameAsRefs.find? (·.1 == ref) with
+        | some (_, cached) => cached
+        | none => resolveRefIdsWith ops g env ref
+      !ids.contains oid
+    | none => true
+  | .controlledBy pf =>
+    match viewController? st v with
+    | some ctrl => matchesPlayerFilterWith ops g env pf ctrl
+    | none => false
+  | .ownedBy pf => matchesPlayerFilterWith ops g env pf v.owner
   | .attachedTo hostExpr =>
-    let hostIds : Array ObjectId :=
-      match hostExpr with
-      | .this => #[src.id]
-      | _ => (g.evalStaticObjsCore src srcCtrl hostExpr colorOf ok ptOf? kwOf? triggerSubject? hasKwExtra? eventIdx?).map (·.id)
-    match target.attachedTo with
+    let hostIds :=
+      match hoist.attachedHostIds.find? (·.1 == hostExpr) with
+      | some (_, cached) => cached
+      | none => (evalObjectsWith ops g env hostExpr).filterMap ObjectView.id?
+    match viewAttachedTo? v with
     | some hid => hostIds.contains hid
     | none =>
-      if !target.isLkiSnapshot || target.id == noSourceSentinelId then false
-      else
-        hostIds.any fun hid =>
-          !(g.findObject? hid).any (·.isOnBattlefield) &&
-            (g.departedOrPhasedOutAttachments? hid).any (fun atts =>
-              atts.any (·.id == some target.id))
+      match v with
+      | .live o =>
+        if !o.isLkiSnapshot || o.id == noSourceSentinelId then false
+        else
+          hostIds.any fun hid =>
+            !(st.findObject? hid).any (·.isOnBattlefield) &&
+              (st.departedOrPhasedOutAttachments? hid).any (fun atts =>
+                atts.any (·.id == some o.id))
+      | .lki eo =>
+        match eo.id with
+        | none => false
+        | some attId =>
+          hostIds.any fun hid =>
+            !(st.findObject? hid).any (·.isOnBattlefield) &&
+              (st.departedOrPhasedOutAttachments? hid).any (fun atts =>
+                atts.any (·.id == some attId))
   | .hasAttachment attFilter =>
-    let liveHas :=
-      (g.evalStaticObjsCore src srcCtrl attFilter.toExpr colorOf ok ptOf? kwOf? triggerSubject? hasKwExtra? eventIdx?).any
-        (fun att => att.attachedTo == some target.id)
-    if liveHas then true
-    else if (g.findObject? target.id).any (·.isOnBattlefield) then false
-    else if !attFilter.zones.zones.contains .battlefield then false
-    else
-      -- CR 608.2h / 702.26b,g LKI: departed host unattached in its departure batch
-      -- or phased-out host co-phased with attachments in its phase-out batch.
-      match g.departedOrPhasedOutAttachments? target.id with
-      | none => false
-      | some atts =>
-        let restrictOwner := attFilter.zones.owner != .any
-        let owners : Array PlayerId :=
-          match attFilter.zones.owner with
-          | .any => #[]
-          | .matching pf =>
-            (g.staticPlayersMatchingRel srcCtrl pf.relation).filter fun p =>
-              g.evalStaticPlayerPredCore src srcCtrl p pf.pred colorOf ok ptOf? kwOf? triggerSubject? hasKwExtra? eventIdx?
-          | .ofPlayer pe => g.evalStaticPlayerExprCore src srcCtrl pe colorOf ok ptOf? kwOf? triggerSubject? hasKwExtra? eventIdx?
-        atts.any fun att =>
-          let attObj := lkiEventObjectAsGameObject att
-          ok attObj && (!restrictOwner || owners.contains att.owner) &&
-            g.evalStaticPredCore src srcCtrl attObj
-              attFilter.pred colorOf ok ptOf? kwOf? triggerSubject? hasKwExtra? eventIdx?
-  | .targets tgtExpr =>
-    let tgts? : Option (Array Target) :=
-      match g.stack.find? (·.objectId == target.id) with
-      | some entry => some entry.targets
-      | none =>
-        if target.id == noSourceSentinelId then none
-        else GameEvent.lastKnownTargetsOf? g.events target.id
-    match tgts? with
+    match v.id? with
     | none => false
-    | some tgts =>
-      let matchObj (oe : ObjectExpr) : Bool :=
-        let ids := (g.evalStaticObjsCore src srcCtrl oe colorOf ok ptOf? kwOf? triggerSubject? hasKwExtra? eventIdx?).map (·.id)
-        tgts.any fun
-          | .permanent id | .card id => ids.contains id
-          | .player _ => false
-      let matchPl (pe : PlayerExpr) : Bool :=
-        let pids := g.evalStaticPlayerExprCore src srcCtrl pe colorOf ok ptOf? kwOf? triggerSubject? hasKwExtra? eventIdx?
-        tgts.any fun
-          | .player p => pids.contains p
-          | .permanent _ | .card _ => false
-      match tgtExpr with
-      | .object oe => matchObj oe
-      | .player pe => matchPl pe
-      | .either oe pe => matchObj oe || matchPl pe
+    | some oid =>
+      if (evalObjectsWith ops g env attFilter.toExpr).any (fun att => viewAttachedTo? att == some oid) then
+        true
+      else if (st.findObject? oid).any (·.isOnBattlefield) then
+        false
+      else if !attFilter.zones.zones.contains .battlefield then
+        false
+      else
+        match st.departedOrPhasedOutAttachments? oid with
+        | none => false
+        | some atts =>
+          let restrictOwner := attFilter.zones.owner != .any
+          let owners : Array PlayerId :=
+            match attFilter.zones.owner with
+            | .any => #[]
+            | .matching pf => evalPlayerFilterWith ops g env pf
+            | .ofPlayer pe => evalPlayerWith ops g env pe
+          atts.any fun att =>
+            ops.ok (Game.lkiEventObjectAsGameObject att) &&
+              (!restrictOwner || owners.contains att.owner) &&
+              evalObjectPredWith ops g env (.lki att) attFilter.pred
+  | .targets tgtExpr =>
+    match v.id? with
+    | none => false
+    | some oid =>
+      let tgts? : Option (Array Target) :=
+        match st.stack.find? (·.objectId == oid) with
+        | some entry => some entry.targets
+        | none =>
+          if oid == noSourceSentinelId then none
+          else GameEvent.lastKnownTargetsOf? st.events oid
+      match tgts? with
+      | none => false
+      | some tgts =>
+        let matchObj (oe : ObjectExpr) : Bool :=
+          let ids := (evalObjectsWith ops g env oe).filterMap ObjectView.id?
+          tgts.any fun
+            | .permanent id | .card id => ids.contains id
+            | .player _ => false
+        let matchPl (pe : PlayerExpr) : Bool :=
+          let pids := evalPlayerWith ops g env pe
+          tgts.any fun
+            | .player p => pids.contains p
+            | .permanent _ | .card _ => false
+        match tgtExpr with
+        | .object oe => matchObj oe
+        | .player pe => matchPl pe
+        | .either oe pe => matchObj oe || matchPl pe
   | .shares ch withExpr =>
-    let others := g.evalStaticObjsCore src srcCtrl withExpr colorOf ok ptOf? kwOf? triggerSubject? hasKwExtra? eventIdx?
-    let myCols := colorOf target
-    let myTypes := g.types target
-    let mySubs := g.subtypes target
-    others.any fun other =>
+    let others := evalObjectsWith ops g env withExpr
+    if others.isEmpty then false
+    else
       match ch with
       | .color =>
-        let oCols := colorOf other
-        Color.all.any fun c => myCols.contains c && oCols.contains c
+        let myCols := viewColorsWith ops st v
+        others.any fun other =>
+          let oCols := viewColorsWith ops st other
+          Color.all.any fun c => myCols.contains c && oCols.contains c
       | .cardType =>
-        let oTypes := g.types other
-        myTypes.any oTypes.contains
+        let myTypes := viewTypes st v
+        others.any fun other =>
+          let oTypes := viewTypes st other
+          myTypes.any oTypes.contains
       | .creatureType =>
-        let oSubs := g.subtypes other
-        mySubs.any fun s => s.isCreatureType && oSubs.contains s
+        let mySubs := viewSubtypes st v
+        others.any fun other =>
+          let oSubs := viewSubtypes st other
+          mySubs.any fun s => s.isCreatureType && oSubs.contains s
       | .subtype =>
-        let oSubs := g.subtypes other
-        mySubs.any oSubs.contains
+        let mySubs := viewSubtypes st v
+        others.any fun other =>
+          let oSubs := viewSubtypes st other
+          mySubs.any oSubs.contains
       | .name =>
-        let myName := g.name target
-        let oName := g.name other
-        !myName.isEmpty && myName == oName
+        -- CR 201.2a: nameless face-down permanents have no name and never share a name.
+        let myName := viewName st v
+        !myName.isEmpty && others.any fun other => viewName st other == myName
   | .wasCast =>
-    GameEvent.wasCast g.events target.id (target.isCopy || g.hasActiveCopy target)
+    match v.id? with
+    | some oid => GameEvent.wasCast st.events oid (viewIsCopy st v)
+    | none => false
   | .castFrom zk =>
-    staticObjectCastFrom g.events target.id zk (target.isCopy || g.hasActiveCopy target)
-  | .enteredThisTurn => g.loggedEntered target.id
-  | .attackedThisTurn => g.declaredAsAttackerThisTurn target.id
+    match v.id? with
+    | some oid => objectCastFrom st.events oid zk (viewIsCopy st v)
+    | none => false
+  | .enteredThisTurn =>
+    match v.id? with
+    | some oid =>
+      let (lo, hi) := st.turnEventRange st.turnNumber
+      GameEvent.objectEntered st.events st.turnNumber oid lo hi
+    | none => false
+  | .attackedThisTurn =>
+    match v.id? with
+    | some oid => st.declaredAsAttackerThisTurn oid
+    | none => false
   | .dealtDamageThisTurn combatOnly rec? thisTurnOnly =>
-    let recMatches (r : DamageRecipient) : Bool :=
-      match rec? with
-      | none | some .any => true
-      | some (.player pf) =>
-        match r with
-        | .player p => g.matchStaticPlayerFilterCore src srcCtrl pf p colorOf ok ptOf? kwOf? triggerSubject? hasKwExtra? eventIdx?
-        | _ => false
-      | some (.object f) =>
-        match r with
-        | .permanent eo | .battle eo =>
-          g.evalStaticPredCore src srcCtrl (lkiEventObjectAsGameObject eo) f.pred colorOf ok ptOf? kwOf? triggerSubject? hasKwExtra? eventIdx?
-        | .player _ => false
-      | some (.playerOrObject pf f) =>
-        match r with
-        | .player p => g.matchStaticPlayerFilterCore src srcCtrl pf p colorOf ok ptOf? kwOf? triggerSubject? hasKwExtra? eventIdx?
-        | .permanent eo | .battle eo =>
-          g.evalStaticPredCore src srcCtrl (lkiEventObjectAsGameObject eo) f.pred colorOf ok ptOf? kwOf? triggerSubject? hasKwExtra? eventIdx?
-    if thisTurnOnly then
-      g.events.any fun e =>
-        e.turn == g.turnNumber &&
+    match v.id? with
+    | none => false
+    | some oid =>
+      let recMatches (r : DamageRecipient) : Bool :=
+        match rec? with
+        | none | some .any => true
+        | some (.player pf) =>
+          match r with
+          | .player p => matchesPlayerFilterWith ops g env pf p
+          | _ => false
+        | some (.object f) =>
+          match r with
+          | .permanent eo | .battle eo => evalObjectPredWith ops g env (.lki eo) f.pred
+          | .player _ => false
+        | some (.playerOrObject pf f) =>
+          match r with
+          | .player p => matchesPlayerFilterWith ops g env pf p
+          | .permanent eo | .battle eo => evalObjectPredWith ops g env (.lki eo) f.pred
+      if thisTurnOnly then
+        let (lo, hi) := st.turnEventRange st.turnNumber
+        GameEvent.anyTurnRange st.events st.turnNumber (fun e =>
           match e.change with
           | .rules (.damage (.dealt pkts)) =>
             pkts.any fun pkt =>
-              pkt.amount > 0 && pkt.source.id == some target.id &&
+              pkt.amount > 0 && pkt.source.id == some oid &&
                 (!combatOnly || pkt.combat) && recMatches pkt.recipient
-          | _ => false
-    else
-      g.events.foldl (fun dealt e =>
-        match e.change with
-        | .rules (.zone (.moved _ after _ .battlefield ..)) =>
-          if after.id == some target.id then false else dealt
-        | .rules (.zone (.created obj _)) =>
-          if obj.zone == .battlefield && obj.id == some target.id then false else dealt
-        | .rules (.damage (.dealt pkts)) =>
-          dealt || pkts.any fun pkt =>
-            pkt.amount > 0 && pkt.source.id == some target.id &&
-              (!combatOnly || pkt.combat) && recMatches pkt.recipient
-        | _ => dealt) false
+          | _ => false) lo hi
+      else
+        st.events.foldl (fun dealt e =>
+          match e.change with
+          | .rules (.zone (.moved _ after _ .battlefield ..)) =>
+            if after.id == some oid then false else dealt
+          | .rules (.zone (.created obj _)) =>
+            if obj.zone == .battlefield && obj.id == some oid then false else dealt
+          | .rules (.damage (.dealt pkts)) =>
+            dealt || pkts.any fun pkt =>
+              pkt.amount > 0 && pkt.source.id == some oid &&
+                (!combatOnly || pkt.combat) && recMatches pkt.recipient
+          | _ => dealt) false
   | .wasDealtDamageThisTurn =>
-    (!target.isLkiSnapshot && target.status.damage > 0) ||
-      g.events.any fun e =>
-        e.turn == g.turnNumber &&
+    let liveDamaged :=
+      match v with
+      | .live o => !o.isLkiSnapshot && o.status.damage > 0
+      | .lki _ => false
+    liveDamaged ||
+      match v.id? with
+      | none => false
+      | some oid =>
+        let (lo, hi) := st.turnEventRange st.turnNumber
+        GameEvent.anyTurnRange st.events st.turnNumber (fun e =>
           match e.change with
           | .rules (.damage (.dealt pkts)) =>
             pkts.any fun pkt =>
               pkt.amount > 0 &&
                 match pkt.recipient with
-                | .permanent eo | .battle eo => eo.id == some target.id
+                | .permanent eo | .battle eo => eo.id == some oid
                 | .player _ => false
-          | _ => false
+          | _ => false) lo hi
   | .receivedCounterThisTurn kind? byPlayer? =>
-    g.events.any fun e =>
-      e.turn == g.turnNumber &&
+    match v.id? with
+    | none => false
+    | some oid =>
+      let (lo, hi) := st.turnEventRange st.turnNumber
+      GameEvent.anyTurnRange st.events st.turnNumber (fun e =>
         e.countersPutInEvent.any fun (eo, kind, n, actor?) =>
-          eo.id == some target.id && n > 0 &&
+          eo.id == some oid && n > 0 &&
             (match kind? with | none => true | some k => kind == k) &&
             (match byPlayer? with
              | none => true
              | some pf =>
                match actor? with
-               | some p => g.matchStaticPlayerFilterCore src srcCtrl pf p colorOf ok ptOf? kwOf? triggerSubject? hasKwExtra? eventIdx?
+               | some p => matchesPlayerFilterWith ops g env pf p
                | none =>
                  match eo.controller with
-                 | some c => g.matchStaticPlayerFilterCore src srcCtrl pf c colorOf ok ptOf? kwOf? triggerSubject? hasKwExtra? eventIdx?
-                 | none => true)
+                 | some c => matchesPlayerFilterWith ops g env pf c
+                 | none => true)) lo hi
   | .putIntoGraveyardFromBattlefieldThisTurn =>
-    g.events.any fun e =>
-      e.turn == g.turnNumber &&
+    match v.id? with
+    | none => false
+    | some oid =>
+      let (lo, hi) := st.turnEventRange st.turnNumber
+      GameEvent.anyTurnRange st.events st.turnNumber (fun e =>
         match e.change with
-        | .rules (.zone (.moved _ after .battlefield (.graveyard _) ..)) =>
-          after.id == some target.id
-        | _ => false
-  | .chosenAnchorIs name =>
-    target.status.chosenAnchor == some name
+        | .rules (.zone (.moved _ after .battlefield (.graveyard _) _ _ _ _)) =>
+          after.id == some oid
+        | _ => false) lo hi
+  | .chosenAnchorIs anchor =>
+    viewChosenAnchor? v == some anchor
 
-/-- Evaluate `ObjectExpr` to matching live `GameObject`s (and LKI attachments for departed/phased-out hosts). -/
-private partial def evalStaticObjsCore (g : Game) (src : GameObject) (srcCtrl : PlayerId)
-    (expr : ObjectExpr) (colorOf : GameObject → ColorSet) (ok : GameObject → Bool)
-    (ptOf? : Option (GameObject → Int × Int) := none)
-    (kwOf? : Option (GameObject → Array KeywordAbility) := none)
-    (triggerSubject? : Option GameObject := none)
-    (hasKwExtra? : Option (GameObject → KeywordTag → Bool) := none)
-    (eventIdx? : Option Nat := none) : Array GameObject :=
-  let dedupObjs (xs : Array GameObject) : Array GameObject :=
-    xs.foldl (fun acc o => if acc.any (·.id == o.id) then acc else acc.push o) #[]
+/-- Evaluate an `ObjectExpr` to an ordered array of `ObjectView`s (live or LKI) under `ops`. -/
+partial def evalObjectsWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
+    (expr : ObjectExpr) : Array ObjectView :=
+  let st := boardState g env
   match expr with
-  | .this => #[src]
-  | .attachedHost =>
-    match (src.attachedTo.bind g.findLiveSourceObject?).orElse
-        (fun _ => src.attachedTo.bind (fun hid => (g.lastKnownBefore? hid).map lkiEventObjectAsGameObject)) with
-    | some h => #[h]
-    | none => #[]
-  | .triggerSubject =>
-    match triggerSubject? with
-    | some s => #[s]
-    | none => #[]
+  | .this => resolveRefViewsWith ops g env .this
+  | .target slot => resolveRefViewsWith ops g env (.target slot)
+  | .attachedHost => resolveRefViewsWith ops g env .attachedHost
+  | .triggerSubject => resolveRefViewsWith ops g env .triggerSubject
+  | .stepObjects v => resolveRefViewsWith ops g env (.stepVar v)
   | .inZones zs pred =>
-    let allowPhased := staticPredMentionsPhasedOut pred
+    let allowPhased := predMentionsPhasedOut pred
+    let restrictOwner := zs.owner != .any
     let owners : Array PlayerId :=
       match zs.owner with
-      | .any => g.players.map (·.id)
-      | .matching pf =>
-        (g.staticPlayersMatchingRel srcCtrl pf.relation).filter fun p =>
-          g.evalStaticPlayerPredCore src srcCtrl p pf.pred colorOf ok ptOf? kwOf? triggerSubject? hasKwExtra? eventIdx?
-      | .ofPlayer pe => g.evalStaticPlayerExprCore src srcCtrl pe colorOf ok ptOf? kwOf? triggerSubject? hasKwExtra? eventIdx?
-    let restrictOwner := zs.owner != .any
+      | .any => st.players.map (·.id)
+      | .matching pf => evalPlayerFilterWith ops g env pf
+      | .ofPlayer pe => evalPlayerWith ops g env pe
     let ownerOk (o : GameObject) : Bool := !restrictOwner || owners.contains o.owner
-    let rec staticAttachedToHostExprs : ObjectPred → Array ObjectExpr
+    let rec attachedToHostExprs : ObjectPred → Array ObjectExpr
       | .attachedTo h => #[h]
-      | .all ps => ps.foldl (fun a p => a ++ staticAttachedToHostExprs p) #[]
+      | .all ps => ps.foldl (fun a p => a ++ attachedToHostExprs p) #[]
       | _ => #[]
-    let raw : Array GameObject := Id.run do
-      let mut out : Array GameObject := #[]
+    let attHostExprs :=
+      if !allowPhased && zs.zones.contains .battlefield then attachedToHostExprs pred else #[]
+    let preHoist? : Option HoistedPredCtx :=
+      if !attHostExprs.isEmpty then some (buildHoistedPredCtx ops g env pred) else none
+    let mutHasLki := false
+    let (candidates, hasLki) : Array ObjectView × Bool := Id.run do
+      let mut acc : Array ObjectView := #[]
+      let mut lkiAdded := mutHasLki
       for zk in zs.zones do
         match zk with
         | .battlefield =>
-          let (lkiAtts, lkiAttIds) : Array (EventObject × GameObject) × Array ObjectId :=
-            if allowPhased then (#[], #[])
+          let (lkiAtts, lkiAttIds) : Array EventObject × Array ObjectId :=
+            if attHostExprs.isEmpty then (#[], #[])
             else Id.run do
-              let mut attsOut : Array (EventObject × GameObject) := #[]
+              let mut attsOut : Array EventObject := #[]
               let mut idsOut : Array ObjectId := #[]
-              for hostExpr in staticAttachedToHostExprs pred do
+              for hostExpr in attHostExprs do
                 let hostIds :=
-                  (g.evalStaticObjsCore src srcCtrl hostExpr colorOf ok ptOf? kwOf? triggerSubject? hasKwExtra? eventIdx?).map (·.id)
+                  match preHoist?.bind (fun h => h.attachedHostIds.find? (·.1 == hostExpr)) with
+                  | some (_, cached) => cached
+                  | none => (evalObjectsWith ops g env hostExpr).filterMap ObjectView.id?
                 for hid in hostIds do
-                  if !(g.findObject? hid).any (·.isOnBattlefield) then
-                    if let some atts := g.departedOrPhasedOutAttachments? hid then
+                  if !(st.findObject? hid).any (·.isOnBattlefield) then
+                    if let some atts := st.departedOrPhasedOutAttachments? hid then
                       for att in atts do
-                        let attObj := lkiEventObjectAsGameObject att
-                        attsOut := attsOut.push (att, attObj)
-                        if let some aid := att.id then
-                          if !idsOut.contains aid then
-                            idsOut := idsOut.push aid
+                        if (!restrictOwner || owners.contains att.owner) &&
+                            ops.ok (Game.lkiEventObjectAsGameObject att) then
+                          if !attsOut.any (fun prev => prev.id == att.id && att.id.isSome) then
+                            attsOut := attsOut.push att
+                          if let some aid := att.id then
+                            if !idsOut.contains aid then
+                              idsOut := idsOut.push aid
               return (attsOut, idsOut)
-          for o in g.objects do
-            if o.zone == .battlefield && (allowPhased || !o.status.phasedOut) &&
-                !(o.attachedTo.isNone && lkiAttIds.contains o.id) && ok o && ownerOk o &&
-                g.evalStaticPredCore src srcCtrl o pred colorOf ok ptOf? kwOf? triggerSubject? hasKwExtra? eventIdx? then
-              out := out.push o
-          for (att, attObj) in lkiAtts do
-            if ok attObj && ownerOk attObj &&
-                !(att.id.isSome && out.any (·.id == attObj.id)) &&
-                g.evalStaticPredCore src srcCtrl attObj pred colorOf ok ptOf? kwOf? triggerSubject? hasKwExtra? eventIdx? then
-              out := out.push attObj
-        | .graveyard =>
-          for p in owners do
-            for oid in (g.player p).graveyard do
-              if let some o := g.findObject? oid then
-                if isDiscardableCard o && g.evalStaticPredCore src srcCtrl o pred colorOf ok ptOf? kwOf? triggerSubject? hasKwExtra? eventIdx? then
-                  out := out.push o
-        | .hand =>
-          for p in owners do
-            for oid in (g.player p).hand do
-              if let some o := g.findObject? oid then
-                if isDiscardableCard o && g.evalStaticPredCore src srcCtrl o pred colorOf ok ptOf? kwOf? triggerSubject? hasKwExtra? eventIdx? then
-                  out := out.push o
+          let bf := if allowPhased then st.zoneObjects .battlefield else st.battlefield
+          for o in bf do
+            if ops.ok o && ownerOk o && !(o.attachedTo.isNone && lkiAttIds.contains o.id) then
+              acc := acc.push (.live o)
+          if !lkiAtts.isEmpty then
+            lkiAdded := true
+            for att in lkiAtts do
+              acc := acc.push (.lki att)
+        | .stack =>
+          for o in st.zoneObjects .stack do
+            if ownerOk o then acc := acc.push (.live o)
+        | .exile =>
+          for o in st.zoneObjects .exile do
+            if ownerOk o then acc := acc.push (.live o)
+        | .command =>
+          for o in st.zoneObjects .command do
+            if ownerOk o then acc := acc.push (.live o)
+        | .ante =>
+          for o in st.zoneObjects .ante do
+            if ownerOk o then acc := acc.push (.live o)
         | .library =>
           for p in owners do
-            for oid in (g.player p).library do
-              if let some o := g.findObject? oid then
-                if g.evalStaticPredCore src srcCtrl o pred colorOf ok ptOf? kwOf? triggerSubject? hasKwExtra? eventIdx? then
-                  out := out.push o
-        | .stack =>
-          for o in g.objects do
-            if o.zone == .stack && ownerOk o &&
-                g.evalStaticPredCore src srcCtrl o pred colorOf ok ptOf? kwOf? triggerSubject? hasKwExtra? eventIdx? then
-              out := out.push o
-        | .exile =>
-          for o in g.objects do
-            if o.zone == .exile && ownerOk o &&
-                g.evalStaticPredCore src srcCtrl o pred colorOf ok ptOf? kwOf? triggerSubject? hasKwExtra? eventIdx? then
-              out := out.push o
-        | .command =>
-          for o in g.objects do
-            if o.zone == .command && ownerOk o &&
-                g.evalStaticPredCore src srcCtrl o pred colorOf ok ptOf? kwOf? triggerSubject? hasKwExtra? eventIdx? then
-              out := out.push o
-        | .ante =>
-          for o in g.objects do
-            if o.zone == .ante && ownerOk o &&
-                g.evalStaticPredCore src srcCtrl o pred colorOf ok ptOf? kwOf? triggerSubject? hasKwExtra? eventIdx? then
-              out := out.push o
-        | .outside =>
+            for oid in (st.player p).library do
+              if let some o := st.findObject? oid then acc := acc.push (.live o)
+        | .hand =>
           for p in owners do
-            for o in g.objects do
-              if o.zone == .outside p &&
-                  g.evalStaticPredCore src srcCtrl o pred colorOf ok ptOf? kwOf? triggerSubject? hasKwExtra? eventIdx? then
-                out := out.push o
-      return out
-    dedupObjs raw
+            for oid in (st.player p).hand do
+              if let some o := st.findObject? oid then
+                if Game.isDiscardableCard o then acc := acc.push (.live o)
+        | .graveyard =>
+          for p in owners do
+            for oid in (st.player p).graveyard do
+              if let some o := st.findObject? oid then
+                if Game.isDiscardableCard o then acc := acc.push (.live o)
+        | .outside =>
+          let outs := st.zoneObjects .outside
+          if !outs.isEmpty then
+            for p in owners do
+              for o in outs do
+                if o.zone == .outside p then acc := acc.push (.live o)
+      return (acc, lkiAdded)
+    if candidates.isEmpty then #[]
+    else
+      let hoist : HoistedPredCtx :=
+        match preHoist? with
+        | some h => h
+        | none =>
+          if candidates.size >= 2 && predHasHoistableRefs pred then
+            buildHoistedPredCtx ops g env pred
+          else {}
+      let filtered := candidates.filter (fun v => evalObjectPredWith ops g env v pred hoist)
+      if !hasLki && zs.zones.size == 1 && (!restrictOwner || owners.size ≤ 1) then filtered
+      else dedupViews filtered
   | .topOfLibrary ownerExpr countExpr =>
-    let n := (g.evalStaticValCore src srcCtrl countExpr colorOf ok ptOf? kwOf? triggerSubject? hasKwExtra? eventIdx?).toNat
+    let n := (evalValueWith ops g env countExpr).toNat
     if n == 0 then #[]
     else
-      let owners := g.evalStaticPlayerExprCore src srcCtrl ownerExpr colorOf ok ptOf? kwOf? triggerSubject? hasKwExtra? eventIdx?
+      let owners := evalPlayerWith ops g env ownerExpr
       Id.run do
-        let mut out : Array GameObject := #[]
+        let mut out : Array ObjectView := #[]
         for p in owners do
-          let lib := (g.player p).library
+          let lib := (st.player p).library
           let takeN := min n lib.size
           for k in [0:takeN] do
             let idx := lib.size - 1 - k
-            if let some o := g.findObject? lib[idx]! then
-              out := out.push o
+            if let some o := st.findObject? lib[idx]! then
+              out := out.push (.live o)
         return out
   | .extremum dir metric amongExpr =>
-    let pairs := (g.evalStaticObjsCore src srcCtrl amongExpr colorOf ok ptOf? kwOf? triggerSubject? hasKwExtra? eventIdx?).filterMap fun o =>
-      (g.evalStaticStat? ptOf? o metric).map (o, ·)
+    let pairs := (evalObjectsWith ops g env amongExpr).filterMap fun v =>
+      (viewStatWith? ops st v metric).map (v, ·)
     match pairs[0]? with
     | none => #[]
     | some (_, firstVal) =>
@@ -6736,89 +7300,143 @@ private partial def evalStaticObjsCore (g : Game) (src : GameObject) (srcCtrl : 
         | .min => Min.min acc x) firstVal
       (pairs.filter (·.2 == best)).map Prod.fst
   | .union es =>
-    dedupObjs (es.foldl (fun acc e => acc ++ g.evalStaticObjsCore src srcCtrl e colorOf ok ptOf? kwOf? triggerSubject? hasKwExtra? eventIdx?) #[])
+    dedupViews (es.foldl (fun acc e => acc ++ evalObjectsWith ops g env e) #[])
   | .diff lhs rhs =>
-    let rIds := (g.evalStaticObjsCore src srcCtrl rhs colorOf ok ptOf? kwOf? triggerSubject? hasKwExtra? eventIdx?).map (·.id)
-    (g.evalStaticObjsCore src srcCtrl lhs colorOf ok ptOf? kwOf? triggerSubject? hasKwExtra? eventIdx?).filter (fun o => !rIds.contains o.id)
-  | .linkedExile srcExpr =>
-    let srcs := g.evalStaticObjsCore src srcCtrl srcExpr colorOf ok ptOf? kwOf? triggerSubject? hasKwExtra? eventIdx?
-    dedupObjs (srcs.foldl (fun acc s =>
-      (g.allLinkedExilesOf s.id).foldl (fun a eid =>
-        match g.findObject? eid with
-        | some eo => if eo.zone == .exile then a.push eo else a
-        | none => a) acc) #[])
-  | .linkedObjects srcExpr =>
-    let srcs := g.evalStaticObjsCore src srcCtrl srcExpr colorOf ok ptOf? kwOf? triggerSubject? hasKwExtra? eventIdx?
-    dedupObjs (srcs.foldl (fun acc s =>
-      (g.allLinkedObjectsOf s.id).foldl (fun a lid =>
-        match g.findObject? lid with
-        | some lo => if lo.isOnBattlefield then a.push lo else a
-        | none => a) acc) #[])
-  | .filter inner pred =>
-    (g.evalStaticObjsCore src srcCtrl inner colorOf ok ptOf? kwOf? triggerSubject? hasKwExtra? eventIdx?).filter fun o =>
-      g.evalStaticPredCore src srcCtrl o pred colorOf ok ptOf? kwOf? triggerSubject? hasKwExtra? eventIdx?
-  | .targetsOf stackObj =>
-    let objs := g.evalStaticObjsCore src srcCtrl stackObj colorOf ok ptOf? kwOf? triggerSubject? hasKwExtra? eventIdx?
-    dedupObjs (objs.foldl (fun acc s =>
-      let tgts : Array Target :=
-        match g.stack.find? (·.objectId == s.id) with
-        | some entry => entry.targets
-        | none =>
-          if s.id == noSourceSentinelId then #[]
-          else (GameEvent.lastKnownTargetsOf? g.events s.id).getD #[]
-      tgts.foldl (fun a t =>
+    let rIds := (evalObjectsWith ops g env rhs).filterMap ObjectView.id?
+    (evalObjectsWith ops g env lhs).filter fun v =>
+      match v.id? with
+      | some oid => !rIds.contains oid
+      | none => true
+  | .allTargets =>
+    dedupViews (env.targetSlots.foldl (fun acc slot =>
+      slot.foldl (fun a t =>
         match t with
-        | .permanent tid | .card tid =>
-          match g.damageSourceById? tid with
-          | some o => a.push o
+        | .permanent oid | .card oid =>
+          match resolveObjectView? g env oid with
+          | some v => a.push v
           | none => a
         | .player _ => a) acc) #[])
-  | .target _ | .allTargets | .stepObjects _ | .costPaidObjects => #[]
+  | .linkedExile srcExpr =>
+    let srcs := evalObjectsWith ops g env srcExpr
+    dedupViews (srcs.foldl (fun acc sv =>
+      match sv.id? with
+      | none => acc
+      | some sid =>
+        (st.allLinkedExilesOf sid).foldl (fun a eid =>
+          match st.findObject? eid with
+          | some eo => if eo.zone == .exile then a.push (.live eo) else a
+          | none => a) acc) #[])
+  | .linkedObjects srcExpr =>
+    let srcs := evalObjectsWith ops g env srcExpr
+    dedupViews (srcs.foldl (fun acc sv =>
+      match sv.id? with
+      | none => acc
+      | some sid =>
+        (st.allLinkedObjectsOf sid).foldl (fun a lid =>
+          match st.findObject? lid with
+          | some lo => if lo.isOnBattlefield then a.push (.live lo) else a
+          | none => a) acc) #[])
+  | .costPaidObjects =>
+    if !env.costPaidObjects.isEmpty then
+      dedupViews (env.costPaidObjects.filterMap (resolveObjectView? g env))
+    else if ops.sourceObj?.isSome then #[]
+    else
+      let matchIds : Array ObjectId := Id.run do
+        let mut ms : Array ObjectId := #[]
+        if let some sid := env.sourceId then
+          ms := pushUnique ms sid
+          ms := pushUnique ms (GameEvent.stackSpellIdOf st.events sid)
+        if let some aid := st.resolvingAbility then
+          ms := pushUnique ms aid
+        return ms
+      if matchIds.isEmpty then #[]
+      else
+        let ids : Array ObjectId := st.events.foldl (fun acc e =>
+          match e.cause?, e.change with
+          | some (.costPayment _ _ (some forObj)), .rules (.zone (.moved before after ..)) =>
+            if matchIds.contains forObj then
+              match after.id.orElse (fun _ => before.id) with
+              | some oid => pushUnique acc oid
+              | none => acc
+            else acc
+          | some (.costPayment .tap _ (some forObj)), .rules (.permanent (.tapped eo _)) =>
+            if matchIds.contains forObj then
+              match eo.id with
+              | some oid => pushUnique acc oid
+              | none => acc
+            else acc
+          | _, _ => acc) #[]
+        dedupViews (ids.filterMap (resolveObjectView? g env))
+  | .targetsOf stackObj =>
+    let objs := evalObjectsWith ops g env stackObj
+    dedupViews (objs.foldl (fun acc sv =>
+      match sv.id? with
+      | none => acc
+      | some oid =>
+        let tgts : Array Target :=
+          match st.stack.find? (·.objectId == oid) with
+          | some entry => entry.targets
+          | none =>
+            if oid == noSourceSentinelId then #[]
+            else (GameEvent.lastKnownTargetsOf? st.events oid).getD #[]
+        tgts.foldl (fun a t =>
+          match t with
+          | .permanent tid | .card tid =>
+            match resolveObjectView? g env tid with
+            | some v => a.push v
+            | none => a
+          | .player _ => a) acc) #[])
+  | .filter inner pred =>
+    let xs := evalObjectsWith ops g env inner
+    if xs.isEmpty then #[]
+    else
+      let hoist :=
+        if xs.size >= 2 && predHasHoistableRefs pred then buildHoistedPredCtx ops g env pred
+        else {}
+      xs.filter (fun v => evalObjectPredWith ops g env v pred hoist)
 
-/-- Evaluate `ValueExpr` (CR 107.1–2 / 604 / 613), mirroring `EvalExpr.evalValue`
-with color callback `colorOf`, optional P/T callback `ptOf?`, and Layer 6 keyword callback `kwOf?`. -/
-private partial def evalStaticValCore (g : Game) (src : GameObject) (srcCtrl : PlayerId)
-    (v : ValueExpr) (colorOf : GameObject → ColorSet) (ok : GameObject → Bool)
-    (ptOf? : Option (GameObject → Int × Int) := none)
-    (kwOf? : Option (GameObject → Array KeywordAbility) := none)
-    (triggerSubject? : Option GameObject := none)
-    (hasKwExtra? : Option (GameObject → KeywordTag → Bool) := none)
-    (eventIdx? : Option Nat := none) : Int :=
-  match v with
+/-- Evaluate a `ValueExpr` to an `Int` under `ops` (CR 107.1–2 / 608.2h). -/
+partial def evalValueWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
+    (expr : ValueExpr) : Int :=
+  let st := boardState g env
+  match expr with
   | .const n => n
   | .chosenX =>
-    if src.isLkiSnapshot then Int.ofNat (src.chosenX.getD 0)
-    else Int.ofNat ((src.chosenX.orElse (fun _ => GameEvent.chosenXOf? g.events src.id)).getD 0)
-  | .chosenNumberOnSource => src.status.chosenNumber.getD 0
-  | .objectStat kind oe =>
-    match (g.evalStaticObjsCore src srcCtrl oe colorOf ok ptOf? kwOf? triggerSubject? hasKwExtra? eventIdx?)[0]? with
-    | some o => (g.evalStaticStat? ptOf? o kind).getD 0
+    if ops.lazyChosenX then
+      match ops.sourceObj? with
+      | some src =>
+        if src.isLkiSnapshot then Int.ofNat (src.chosenX.getD 0)
+        else Int.ofNat ((src.chosenX.orElse (fun _ => GameEvent.chosenXOf? st.events src.id)).getD 0)
+      | none => Int.ofNat env.chosenX
+    else Int.ofNat env.chosenX
+  | .chosenNumberOnSource =>
+    ((resolveRefViewsWith ops g env .this)[0]?.bind viewChosenNumber?).getD 0
+  | .eventAmount => env.eventAmount
+  | .objectStat kind objExpr =>
+    match (evalObjectsWith ops g env objExpr)[0]? with
+    | some v => (viewStatWith? ops st v kind).getD 0
     | none => 0
-  | .counterCount k? oe =>
-    match (g.evalStaticObjsCore src srcCtrl oe colorOf ok ptOf? kwOf? triggerSubject? hasKwExtra? eventIdx?)[0]? with
-    | some o =>
-      match k? with
-      | some k => Int.ofNat (o.status.counterCount k)
-      | none => Int.ofNat (o.status.toCounterBag.foldl (fun a (_, n) => a + n) 0)
+  | .counterCount kind? objExpr =>
+    match (evalObjectsWith ops g env objExpr)[0]? with
+    | some v => Int.ofNat (viewCounterCount v kind?)
     | none => 0
-  | .aggregate op metric oe =>
-    let objs := g.evalStaticObjsCore src srcCtrl oe colorOf ok ptOf? kwOf? triggerSubject? hasKwExtra? eventIdx?
+  | .aggregate op metric objsExpr =>
+    let views := evalObjectsWith ops g env objsExpr
     match op, metric with
-    | .count, _ => Int.ofNat objs.size
+    | .count, _ => Int.ofNat views.size
     | .countDistinct, .name =>
-      let uniq := objs.foldl (fun acc o =>
-        let nm := g.name o
+      let uniq := views.foldl (fun acc v =>
+        let nm := viewName st v
         if nm.isEmpty || acc.contains nm then acc else acc.push nm) (#[] : Array String)
       Int.ofNat uniq.size
     | _, _ =>
-      let vals : Array Int := objs.filterMap fun o =>
+      let vals : Array Int := views.filterMap fun v =>
         match metric with
         | .one => some 1
-        | .name => if (g.name o).isEmpty then none else some 1
-        | .stat sk => g.evalStaticStat? ptOf? o sk
-        | .counterCount (some k) => some (Int.ofNat (o.status.counterCount k))
-        | .counterCount none => some (Int.ofNat (o.status.toCounterBag.foldl (fun a (_, n) => a + n) 0))
-        | .colorCount => some (Int.ofNat (colorOf o).count)
+        | .name => if (viewName st v).isEmpty then none else some 1
+        | .stat sk => viewStatWith? ops st v sk
+        | .counterCount k? => some (Int.ofNat (viewCounterCount v k?))
+        | .colorCount => some (Int.ofNat (viewColorsWith ops st v).count)
       match op with
       | .sum => vals.foldl (· + ·) 0
       | .max =>
@@ -6830,46 +7448,54 @@ private partial def evalStaticValCore (g : Game) (src : GameObject) (srcCtrl : P
         | none => 0
         | some v0 => vals.foldl Min.min v0
       | .countDistinct =>
-        let uniq := vals.foldl (fun acc x => if acc.contains x then acc else acc.push x) (#[] : Array Int)
+        let uniq := vals.foldl pushUnique #[]
         Int.ofNat uniq.size
-      | .count => Int.ofNat objs.size
-  | .basicLandTypeCount oe =>
-    let objs := g.evalStaticObjsCore src srcCtrl oe colorOf ok ptOf? kwOf? triggerSubject? hasKwExtra? eventIdx?
+      | .count => Int.ofNat views.size
+  | .basicLandTypeCount objsExpr =>
+    let views := evalObjectsWith ops g env objsExpr
     let basics : Array CardSubtype := #[.plains, .island, .swamp, .mountain, .forest]
-    Int.ofNat (basics.filter (fun b => objs.any (fun o => g.hasSubtype o b))).size
-  | .cardTypeCount oe =>
-    let objs := g.evalStaticObjsCore src srcCtrl oe colorOf ok ptOf? kwOf? triggerSubject? hasKwExtra? eventIdx?
-    let seen := objs.foldl (fun acc o =>
-      (g.types o).foldl (fun a t => if a.contains t then a else a.push t) acc) (#[] : Array CardType)
+    Int.ofNat (basics.filter (fun b => views.any fun v => viewHasSubtype st v b)).size
+  | .cardTypeCount objsExpr =>
+    let views := evalObjectsWith ops g env objsExpr
+    let seen := views.foldl (fun acc v =>
+      (viewTypes st v).foldl pushUnique acc) #[]
     Int.ofNat seen.size
-  | .subtypeCount cat oe =>
-    let objs := g.evalStaticObjsCore src srcCtrl oe colorOf ok ptOf? kwOf? triggerSubject? hasKwExtra? eventIdx?
-    let seen := objs.foldl (fun acc o =>
-      (g.subtypes o).foldl (fun a sub =>
-        if cat.matchesSubtype sub && !a.contains sub then a.push sub else a) acc) (#[] : Array CardSubtype)
+  | .subtypeCount cat objsExpr =>
+    let views := evalObjectsWith ops g env objsExpr
+    let seen := views.foldl (fun acc v =>
+      (viewSubtypes st v).foldl (fun a sub =>
+        if cat.matchesSubtype sub then pushUnique a sub else a) acc) #[]
     Int.ofNat seen.size
-  | .colorCountAmong oe =>
-    let objs := g.evalStaticObjsCore src srcCtrl oe colorOf ok ptOf? kwOf? triggerSubject? hasKwExtra? eventIdx?
-    let mask := objs.foldl (fun acc o => ColorSet.union acc (colorOf o)) ColorSet.empty
+  | .colorCountAmong objsExpr =>
+    let views := evalObjectsWith ops g env objsExpr
+    let mask := views.foldl (fun acc v => ColorSet.union acc (viewColorsWith ops st v)) ColorSet.empty
     Int.ofNat mask.count
-  | .playerMetric m pe =>
-    (g.evalStaticPlayerExprCore src srcCtrl pe colorOf ok ptOf? kwOf? triggerSubject? hasKwExtra? eventIdx?).foldl
-      (fun acc p => acc + g.evalStaticPlayerMetricSingle m p (some (GameEvent.stackSpellIdOf g.events src.id))) 0
+  | .playerMetric m whoExpr =>
+    (evalPlayerWith ops g env whoExpr).foldl (fun acc p => acc + evalPlayerMetricSingleWith ops g env m p) 0
   | .maxControlled who pred =>
-    let ps := (g.staticPlayersMatchingRel srcCtrl who.relation).filter fun p =>
-      g.evalStaticPlayerPredCore src srcCtrl p who.pred colorOf ok ptOf? kwOf? triggerSubject? hasKwExtra? eventIdx?
-    ps.foldl (fun acc p =>
-      let cnt := (g.permanentsOf p).foldl (fun n o =>
-        if ok o && g.evalStaticPredCore src srcCtrl o pred colorOf ok ptOf? kwOf? triggerSubject? hasKwExtra? eventIdx? then
-          n + 1
-        else n) 0
-      Max.max acc (Int.ofNat cnt)) 0
-  | .manaSymbols col? oe =>
-    let objs := g.evalStaticObjsCore src srcCtrl oe colorOf ok ptOf? kwOf? triggerSubject? hasKwExtra? eventIdx?
-    let total : Nat := objs.foldl (fun acc o =>
-      let mc :=
-        if o.isOnBattlefield && o.status.faceDown then ManaCost.empty
-        else (g.copiableValues o).manaCost
+    let ps := evalPlayerFilterWith ops g env who
+    if ps.isEmpty then 0
+    else
+      let allowPhased := predMentionsPhasedOut pred
+      let bf := if allowPhased then st.zoneObjects .battlefield else st.battlefield
+      if bf.isEmpty then 0
+      else
+        let hoist :=
+          if bf.size >= 2 && predHasHoistableRefs pred then buildHoistedPredCtx ops g env pred
+          else {}
+        Id.run do
+          let mut counts : Array Nat := Array.replicate ps.size 0
+          for o in bf do
+            if ops.ok o then
+              if let some ctrl := st.controllerOf o then
+                if let some pi := ps.findIdx? (· == ctrl) then
+                  if evalObjectPredWith ops g env (.live o) pred hoist then
+                    counts := counts.set! pi (counts[pi]! + 1)
+          return Int.ofNat (counts.foldl max 0)
+  | .manaSymbols col? objsExpr =>
+    let views := evalObjectsWith ops g env objsExpr
+    let total : Nat := views.foldl (fun acc v =>
+      let mc := viewManaCost st v
       let contrib : Nat :=
         match col? with
         | some c => mc.symbolsIncludingColor c
@@ -6880,53 +7506,593 @@ private partial def evalStaticValCore (g : Game) (src : GameObject) (srcCtrl : P
             | .generic _ | .x => n) 0
       acc + contrib) 0
     Int.ofNat total
-  | .manaSpent oe distinctColors =>
-    match (g.evalStaticObjsCore src srcCtrl oe colorOf ok ptOf? kwOf? triggerSubject? hasKwExtra? eventIdx?)[0]? with
-    | none => 0
-    | some o =>
-      let units := staticManaUnitsSpentOn g.events o.id
+  | .manaSpent objsExpr distinctColors =>
+    let oid? :=
+      ((evalObjectsWith ops g env objsExpr)[0]?.bind ObjectView.id?).orElse fun _ =>
+        match objsExpr with
+        | .triggerSubject => env.triggerSubjectId
+        | .this => env.sourceId
+        | _ => none
+    match oid? with
+    | some oid =>
+      let units := manaUnitsSpentOn st.events oid
       if distinctColors then
         let cols := units.foldl (fun acc u =>
           match u.mana with
-          | .colored c => if acc.contains c then acc else acc.push c
-          | .colorless => acc) (#[] : Array Color)
+          | .colored c => pushUnique acc c
+          | .colorless => acc) #[]
         Int.ofNat cols.size
       else
         Int.ofNat units.size
-  | .castCount kind oe =>
-    match (g.evalStaticObjsCore src srcCtrl oe colorOf ok ptOf? kwOf? triggerSubject? hasKwExtra? eventIdx?)[0]? with
     | none => 0
-    | some o =>
+  | .castCount kind objsExpr =>
+    let oid? :=
+      ((evalObjectsWith ops g env objsExpr)[0]?.bind ObjectView.id?).orElse fun _ =>
+        match objsExpr with
+        | .triggerSubject => env.triggerSubjectId
+        | .this => env.sourceId
+        | _ => none
+    match oid? with
+    | none => 0
+    | some oid =>
       let n : Nat :=
         match kind with
         | .kicked =>
-          let fromEv := GameEvent.timesKicked g.events o.id
+          let fromEv := GameEvent.timesKicked st.events oid
           if fromEv > 0 then fromEv
-          else match g.proposedSpell with
-            | some prop => if prop.spellId == o.id then max prop.timesKicked (if prop.kicked then 1 else 0) else 0
+          else match st.proposedSpell with
+            | some prop => if prop.spellId == oid then max prop.timesKicked (if prop.kicked then 1 else 0) else 0
             | none => 0
         | .squad =>
-          let fromEv := GameEvent.timesSquad g.events o.id
+          let fromEv := GameEvent.timesSquad st.events oid
           if fromEv > 0 then fromEv
-          else match g.proposedSpell with
-            | some prop => if prop.spellId == o.id then prop.timesSquad else 0
+          else match st.proposedSpell with
+            | some prop => if prop.spellId == oid then prop.timesSquad else 0
             | none => 0
         | .replicate =>
-          let fromEv := GameEvent.timesReplicate g.events o.id
+          let fromEv := GameEvent.timesReplicate st.events oid
           if fromEv > 0 then fromEv
-          else match g.proposedSpell with
-            | some prop => if prop.spellId == o.id then prop.timesReplicate else 0
+          else match st.proposedSpell with
+            | some prop => if prop.spellId == oid then prop.timesReplicate else 0
             | none => 0
       Int.ofNat n
-  | .stepMetric _ _ | .eventAmount => 0
-  | .binary op a b =>
-    op.eval (g.evalStaticValCore src srcCtrl a colorOf ok ptOf? kwOf? triggerSubject? hasKwExtra? eventIdx?)
-      (g.evalStaticValCore src srcCtrl b colorOf ok ptOf? kwOf? triggerSubject? hasKwExtra? eventIdx?)
+  | .stepMetric m v =>
+    match env.stepOutcome? v with
+    | none => 0
+    | some out =>
+      match m with
+      | .movedCount => Int.ofNat out.movedCount
+      | .createdCount => Int.ofNat out.createdCount
+      | .damageDealt => Int.ofNat out.damageDealt
+      | .excessDamage => Int.ofNat out.excessDamage
+      | .lifeChanged => out.lifeChanged
+      | .countersChanged => out.countersChanged
+      | .sumPower => out.sumPower
+      | .chosenNumber => out.chosenNumber
+  | .binary op a b => op.eval (evalValueWith ops g env a) (evalValueWith ops g env b)
 
-/-- Evaluate `Condition` using Layer 1–5 state, color callback `colorOf`, optional P/T
-callback `ptOf?`, optional Layer 6 keyword callback `kwOf?`, and full `EventHistoryPred` /
-`EventPattern` / `CastContextPred` event-log inspection (CR 604 / 613 / 800.4i). -/
-private partial def evalStaticCondCore (g : Game) (src : GameObject) (srcCtrl : PlayerId)
+end
+
+/-! ### Top-Level Parameterized Convenience, Condition, History, Duration & ManaSpec Evaluators -/
+
+/-- First `ObjectView` matching `expr` under `ops`, if any. -/
+def evalObjectViewWith? (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
+    (expr : ObjectExpr) : Option ObjectView :=
+  (evalObjectsWith ops g env expr)[0]?
+
+/-- First `ObjectId` matching `expr` under `ops`, if any. -/
+def evalObjectIdWith? (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
+    (expr : ObjectExpr) : Option ObjectId :=
+  (evalObjectViewWith? ops g env expr).bind ObjectView.id?
+
+/-- Evaluate a `CastContextPred` against `boardState g env` under `ops` (CR 400.7d / 707.10). -/
+def evalCastPredWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
+    (pred : CastContextPred) : Bool :=
+  let st := boardState g env
+  let evalObj (ref : ObjectRef) (f : ObjectId → Bool) : Bool :=
+    (resolveRefIdsWith ops g env ref).any f
+  match pred with
+  | .wasKicked ref =>
+    evalObj ref fun oid =>
+      GameEvent.wasKicked st.events oid ||
+        (match st.proposedSpell with
+         | some prop => prop.spellId == oid && prop.kicked
+         | none => false)
+  | .giftPromised ref =>
+    evalObj ref fun oid =>
+      GameEvent.giftPromised st.events oid ||
+        (match st.proposedSpell with
+         | some prop => prop.spellId == oid && prop.giftTo.isSome
+         | none => false)
+  | .impendingPaid ref => evalObj ref (GameEvent.castForImpending st.events)
+  | .teamworkPaid ref =>
+    evalObj ref fun oid =>
+      GameEvent.teamwork st.events oid ||
+        (match st.proposedSpell with
+         | some prop => prop.spellId == oid && prop.teamworkPaid
+         | none => false)
+  | .sneakPaid ref => evalObj ref fun oid => (GameEvent.sneakAttackTarget? st.events oid).isSome
+  | .beamMeUpPaid ref =>
+    evalObj ref fun oid =>
+      GameEvent.beamMeUpPaid st.events oid ||
+        (match st.proposedSpell with
+         | some prop => prop.spellId == oid && prop.beamMeUpCreature.isSome
+         | none => false)
+  | .castFrom zk ref =>
+    (resolveRefViewsWith ops g env ref).any fun v =>
+      match v.id? with
+      | some oid => objectCastFrom st.events oid zk (viewIsCopy st v)
+      | none => false
+  | .castDuringYourMainPhase ref =>
+    (resolveRefViewsWith ops g env ref).any fun v =>
+      match v.id? with
+      | some oid =>
+        if viewIsCopy st v then false
+        else
+          GameEvent.castDuringControllersMainPhase st.events oid false ||
+            (match st.proposedSpell with
+             | some prop =>
+               prop.spellId == oid && (st.step == .precombatMain || st.step == .postcombatMain) &&
+                 st.isOnActiveTeam prop.caster
+             | none => false)
+      | none => false
+  | .manaSpentMatches mp ref =>
+    evalObj ref fun oid =>
+      let units := manaUnitsSpentOn st.events oid
+      match mp with
+      | .fromTreasure =>
+        let sid := GameEvent.stackSpellIdOf st.events oid
+        !GameEvent.isUncastStackCopy st.events sid && GameEvent.wasCast st.events oid &&
+          GameEvent.treasureManaSpentOn st.events sid
+      | .fromSource =>
+        let sid? := (ops.sourceObj?.map (·.id)).orElse (fun _ => env.sourceId)
+        match sid? with
+        | some sid => units.any (·.source == some sid)
+        | none => false
+      | .ofColor c => units.any (·.mana == .colored c)
+      | .amount op n => op.eval (Int.ofNat units.size) (Int.ofNat n)
+      | .colorCount op n =>
+        let cols := units.foldl (fun acc u =>
+          match u.mana with
+          | .colored c => pushUnique acc c
+          | .colorless => acc) #[]
+        op.eval (Int.ofNat cols.size) (Int.ofNat n)
+      | .withRider r => units.any (·.hasRider r)
+
+/-- Players matching `who` for historical turn-event checks, recognizing players
+who later left the game when `who.pred == .any` (CR 800.4i / Ruling 226). -/
+private def evalHistPlayersWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
+    (who : PlayerFilter) : Array PlayerId :=
+  let st := boardState g env
+  if who.pred == .any then
+    st.players.filterMap fun pl =>
+      let relOk :=
+        match who.relation with
+        | .you => pl.id == env.controller
+        | .opponent => pl.id != env.controller && !st.areTeammates env.controller pl.id
+        | .teammate => st.areTeammates env.controller pl.id
+        | .anyPlayer => true
+      if relOk then some pl.id else none
+  else evalPlayerFilterWith ops g env who
+
+/-- Evaluate an `EventPattern` for players `who` on a specific `targetTurn` using
+per-turn event bounds. -/
+def evalEventPatternOnTurnWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
+    (targetTurn : Nat) (who : PlayerFilter) (pat : EventPattern) : Bool :=
+  let st := boardState g env
+  let pids := evalHistPlayersWith ops g env who
+  if pids.isEmpty then false
+  else
+    let (lo, hi) := st.turnEventRange targetTurn
+    let hi' := min hi st.events.size
+    let anyPlayer := who == .any
+    let matchesOwnerOrCtrl (p? : Option PlayerId) : Bool :=
+      match p? with
+      | some p => pids.contains p
+      | none => anyPlayer
+    let anyEventOnTurn (f : Nat → GameEvent → Bool) : Bool := Id.run do
+      for i in [lo:hi'] do
+        let e := st.events[i]!
+        if e.turn == targetTurn && f i e then
+          return true
+      return false
+    match pat with
+    | .exerted pred =>
+      anyEventOnTurn fun i e =>
+        match e.change with
+        | .rules (.permanent (.exerted eo actor)) =>
+          (anyPlayer || pids.contains actor) &&
+            evalObjectPredWith ops g { env with eventIdx? := some i } (.lki eo) pred
+        | _ => false
+    | .permanentEntered pred =>
+      anyEventOnTurn fun i e =>
+        let eEnv : EvalEnv := { env with eventIdx? := some i }
+        match e.change with
+        | .rules (.zone (.moved _ after fromZ .battlefield _ _ _ _)) =>
+          fromZ != .battlefield && !after.phasedOut &&
+            matchesOwnerOrCtrl after.controller &&
+            evalObjectPredWith ops g eEnv (.lki after) pred
+        | .rules (.zone (.created obj ctrl)) =>
+          obj.zone == .battlefield && !obj.phasedOut &&
+            pids.contains (obj.controller.getD ctrl) &&
+            evalObjectPredWith ops g eEnv (.lki obj) pred
+        | _ => false
+    | .permanentDied pred minCount =>
+      let count : Nat := Id.run do
+        let mut n := 0
+        for i in [lo:hi'] do
+          let e := st.events[i]!
+          if e.turn == targetTurn then
+            match e.change with
+            | .rules (.zone (.moved before _ .battlefield (.graveyard _) _ _ _ _)) =>
+              if !before.phasedOut && matchesOwnerOrCtrl before.controller &&
+                  evalObjectPredWith ops g { env with eventIdx? := some i } (.lki before) pred then
+                n := n + 1
+            | _ => pure ()
+        return n
+      count >= minCount
+    | .permanentLeftBattlefield pred =>
+      anyEventOnTurn fun i e =>
+        match e.change with
+        | .rules (.zone (.moved before _ .battlefield toZ _ _ _ _)) =>
+          toZ != .battlefield && !before.phasedOut &&
+            matchesOwnerOrCtrl before.controller &&
+            evalObjectPredWith ops g { env with eventIdx? := some i } (.lki before) pred
+        | .rules (.zone (.ceasedToExist before)) =>
+          before.zone == .battlefield && !before.phasedOut &&
+            matchesOwnerOrCtrl before.controller &&
+            evalObjectPredWith ops g { env with eventIdx? := some i } (.lki before) pred
+        | _ => false
+    | .permanentReturnedToHand pred =>
+      anyEventOnTurn fun i e =>
+        match e.change with
+        | .rules (.zone (.moved before _ .battlefield (.hand _) _ _ _ _)) =>
+          !before.phasedOut && matchesOwnerOrCtrl before.controller &&
+            evalObjectPredWith ops g { env with eventIdx? := some i } (.lki before) pred
+        | _ => false
+    | .facedDilemma minCount =>
+      let count : Nat :=
+        GameEvent.foldTurnRange st.events targetTurn 0 (fun n e =>
+          match e.change with
+          | .rules (.player (.facedDilemma q)) => if pids.contains q then n + 1 else n
+          | _ => n) lo hi
+      count ≥ minCount
+    | .attackedWith pred minCount =>
+      pids.any fun p => Id.run do
+        let mut count : Nat := 0
+        for i in [lo:hi'] do
+          let e := st.events[i]!
+          if e.turn == targetTurn then
+            match e.change with
+            | .rules (.combat (.attackersDeclared q decls)) =>
+              if q == p then
+                for (eo, _) in decls do
+                  if evalObjectPredWith ops g { env with eventIdx? := some i } (.lki eo) pred then
+                    count := count + 1
+            | _ => pure ()
+        return count ≥ minCount
+    | .castSpell pred =>
+      anyEventOnTurn fun i e =>
+        match e.change with
+        | .rules (.cast (.spellCast eo q _)) =>
+          pids.contains q && evalObjectPredWith ops g { env with eventIdx? := some i } (.lki eo) pred
+        | _ => false
+    | .drewCard minCount =>
+      pids.any fun p => GameEvent.draws st.events targetTurn p lo hi ≥ minCount
+    | .discardedCard pred =>
+      anyEventOnTurn fun i e =>
+        match e.change with
+        | .rules (.zone (.moved before _ (.hand q) toZ .discard _ _ _)) =>
+          pids.contains q && toZ != .hand q &&
+            evalObjectPredWith ops g { env with eventIdx? := some i } (.lki before) pred
+        | _ => false
+    | .milledCard minCount =>
+      pids.any fun p => GameEvent.milled st.events targetTurn p lo hi ≥ minCount
+    | .gainedLife minAmount =>
+      pids.any fun p => GameEvent.lifeGained st.events targetTurn p lo hi ≥ minAmount
+    | .lostLife minAmount =>
+      pids.any fun p => GameEvent.lifeLost st.events targetTurn p lo hi ≥ minAmount
+    | .dealtDamage combatOnly noncombatOnly =>
+      GameEvent.anyTurnRange st.events targetTurn (fun e =>
+        match e.change with
+        | .rules (.damage (.dealt pkts)) =>
+          pkts.any fun pkt =>
+            pkt.amount > 0 &&
+              (!combatOnly || pkt.combat) && (!noncombatOnly || !pkt.combat) &&
+              match pkt.recipient with
+              | .player p => pids.contains p
+              | _ => false
+        | .rules (.life (.lost q amt true isCombat)) =>
+          amt > 0 && pids.contains q &&
+            (!combatOnly || isCombat) && (!noncombatOnly || !isCombat)
+        | _ => false) lo hi
+    | .activatedLoyalty =>
+      pids.any fun p => GameEvent.activatedLoyalty st.events targetTurn p lo hi
+    | .beheld sub =>
+      GameEvent.anyTurnRange st.events targetTurn (fun e =>
+        match e.change with
+        | .rules (.player (.beheld q s)) => pids.contains q && s == sub
+        | _ => false) lo hi
+    | .proliferated =>
+      GameEvent.anyTurnRange st.events targetTurn (fun e =>
+        match e.change with
+        | .rules (.player (.proliferated q _ _)) => pids.contains q
+        | _ => false) lo hi
+
+/-- Evaluate an `EventHistoryPred` against `st.events` (`boardState g env`) under `ops`. -/
+def evalEventHistoryWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
+    (hp : EventHistoryPred) : Bool :=
+  let st := boardState g env
+  let turn := st.turnNumber
+  let (lo, hi) := st.turnEventRange turn
+  match hp with
+  | .scriedThisTurn who =>
+    (evalHistPlayersWith ops g env who).any fun p => GameEvent.scried st.events turn p lo hi
+  | .surveilledThisTurn who =>
+    (evalHistPlayersWith ops g env who).any fun p => GameEvent.surveilled st.events turn p lo hi
+  | .eventOccurredThisTurn who pat =>
+    evalEventPatternOnTurnWith ops g env turn who pat
+  | .eventOccurredLastTurn who pat =>
+    if turn > 1 then evalEventPatternOnTurnWith ops g env (turn - 1) who pat
+    else false
+  | .firstResolutionThisTurn =>
+    match env.sourceId with
+    | none => true
+    | some sid =>
+      !GameEvent.anyTurnRange st.events turn (fun e =>
+        match e.change with
+        | .rules (.stackObject (.resolved _ nth srcId? _)) => nth > 0 && srcId? == some sid
+        | .rules (.player (.optionalOnceActed _ s)) => s == sid
+        | _ => false) lo hi
+  | .nthResolutionThisTurn n =>
+    let ab? := st.resolvingAbility.bind fun id =>
+      (st.findObject? id).bind fun abObj =>
+        if abObj.sourceId == env.sourceId then abObj.triggeredAbility else none
+    GameEvent.resolutions st.events turn env.controller env.sourceId ab? lo hi == n
+  | .optionalOnceUnusedThisTurn =>
+    match env.sourceId with
+    | none => true
+    | some sid => !st.optionalOnceUsedThisTurn sid
+
+/-- Evaluate a pure `Condition` over `(g, env)` under `ops` (CR 603.4 / 608.2 / 611). -/
+partial def evalConditionWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
+    (cond : Condition) : Bool :=
+  let st := boardState g env
+  match cond with
+  | .cmp op a b => op.eval (evalValueWith ops g env a) (evalValueWith ops g env b)
+  | .exists objs => !(evalObjectsWith ops g env objs).isEmpty
+  | .forAll objs pred =>
+    let views := evalObjectsWith ops g env objs
+    if views.isEmpty then true
+    else
+      let hoist :=
+        if views.size >= 2 && predHasHoistableRefs pred then buildHoistedPredCtx ops g env pred
+        else {}
+      views.all (fun v => evalObjectPredWith ops g env v pred hoist)
+  | .allShare objs char =>
+    let views := evalObjectsWith ops g env objs
+    match views[0]? with
+    | none => true
+    | some v0 =>
+      match char with
+      | .color =>
+        let c0 := viewColorsWith ops st v0
+        (#[Color.white, .blue, .black, .red, .green]).any (fun c =>
+          c0.contains c && views.all (fun v => (viewColorsWith ops st v).contains c))
+      | .cardType => (viewTypes st v0).any (fun t => views.all (fun v => (viewTypes st v).contains t))
+      | .creatureType =>
+        (viewSubtypes st v0).any (fun s => !s.isNoncreature && views.all (fun v => (viewSubtypes st v).contains s))
+      | .subtype => (viewSubtypes st v0).any (fun s => views.all (fun v => (viewSubtypes st v).contains s))
+      | .name =>
+        let nm := viewName st v0
+        !nm.isEmpty && views.all (fun v => viewName st v == nm)
+  | .playerPred who pred =>
+    let ps := evalPlayerWith ops g env who
+    !ps.isEmpty && ps.all (fun p => evalPlayerPredWith ops g env p pred)
+  | .castPred cp => evalCastPredWith ops g env cp
+  | .turnHistory hp => evalEventHistoryWith ops g env hp
+  | .stepSucceeded v => (env.stepOutcome? v).map (·.succeeded) |>.getD false
+  | .duringStep s => st.step == s
+  | .duringPhase ph => st.step.phase == ph
+  | .isYourTurn => st.isOnActiveTeam env.controller
+  | .isNight => st.isNight
+  | .all cs => cs.all (evalConditionWith ops g env)
+  | .any cs => cs.any (evalConditionWith ops g env)
+  | .not c => !evalConditionWith ops g env c
+
+/-- Evaluate a symbolic `DurationExpr` into a concrete `EffectDuration` (CR 611.2a–b). -/
+def evalDurationWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
+    (dur : DurationExpr) : Option EffectDuration :=
+  match dur with
+  | .untilEndOfTurn => some .untilEndOfTurn
+  | .untilEndOfCombat => some .untilEndOfCombat
+  | .untilEndOfStepOrPhase sp => some (.untilEndOfStepOrPhase sp)
+  | .untilStepOrPhase sp => some (.untilStepOrPhase sp)
+  | .untilNextTurnOf who => ((evalPlayerWith ops g env who)[0]?).map EffectDuration.untilNextTurnOf
+  | .untilEndOfNextTurnOf who =>
+    ((evalPlayerWith ops g env who)[0]?).map EffectDuration.untilEndOfNextTurnOf
+  | .whileOnBattlefield obj =>
+    (evalObjectIdWith? ops g env obj).map EffectDuration.whileSourceOnBattlefield
+  | .whileTapped obj =>
+    (evalObjectIdWith? ops g env obj).map EffectDuration.whileTapped
+  | .untilLeavesBattlefield obj =>
+    (evalObjectIdWith? ops g env obj).map EffectDuration.untilSourceLeaves
+  | .whileHasCounter obj k =>
+    (evalObjectIdWith? ops g env obj).map (fun oid => EffectDuration.whileSourceHasCounter oid k)
+  | .whileControlledBy obj who =>
+    match evalObjectIdWith? ops g env obj, (evalPlayerWith ops g env who)[0]? with
+    | some oid, some p => some (.whileControlledBy oid p)
+    | _, _ => none
+  | .whileInZone obj z =>
+    match evalObjectViewWith? ops g env obj with
+    | some view =>
+      match view.id? with
+      | some oid => some (.whileInZone oid (z.toZone view.owner))
+      | none => none
+    | none => none
+  | .indefinite => some .indefinite
+
+/-- Evaluate a symbolic `LibraryPosSpec` into a concrete `LibraryPosition` (CR 401). -/
+def evalLibraryPosWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
+    (pos : LibraryPosSpec) : LibraryPosition :=
+  match pos with
+  | .top => .top
+  | .bottom | .bottomRandom => .bottom
+  | .fromTop v => .fromTop (evalValueWith ops g env v).toNat
+  | .shuffledIn => .shuffledIn
+
+/-- Evaluate a symbolic `ManaPoolPalette` to its concrete array of `ManaType`s under `ops`. -/
+def evalManaPaletteWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
+    (landsCouldProduce : Game → Array GameObject → Array ManaType := fun _ _ => #[])
+    (palette : ManaPoolPalette) : Array ManaType :=
+  let st := boardState g env
+  match palette with
+  | .explicit ts => ts
+  | .anyColor => anyColorMana
+  | .chosenColorOnSource =>
+    match (sourceViewWith? ops g env).bind viewChosenColor? with
+    | some c => #[.colored c]
+    | none => #[]
+  | .commanderColorIdentity who =>
+    let combined := (evalPlayerWith ops g env who).foldl (fun acc p =>
+      let pl := st.player p
+      if pl.hasCommander then ColorSet.union acc pl.commanderColorIdentity else acc) ColorSet.empty
+    (combined.toList.map ManaType.colored).toArray
+  | .colorsAmong objs =>
+    let combined := (evalObjectsWith ops g env objs).foldl (fun acc v =>
+      ColorSet.union acc (viewColorsWith ops st v)) ColorSet.empty
+    (combined.toList.map ManaType.colored).toArray
+  | .typesLandsCouldProduce lands =>
+    let liveLands := (evalObjectsWith ops g env lands).filterMap ObjectView.live?
+    landsCouldProduce st liveLands
+
+/-- Evaluate a symbolic `ManaSpec` into a concrete `ManaOutput` under `ops` (CR 106.1 / 605). -/
+def evalManaSpecWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
+    (landsCouldProduce : Game → Array GameObject → Array ManaType := fun _ _ => #[])
+    (spec : ManaSpec) : ManaOutput :=
+  match spec with
+  | .sequence items =>
+    let mana := items.foldl (fun acc (t, amtExpr) =>
+      let n := (evalValueWith ops g env amtExpr).toNat
+      acc ++ Array.replicate n t) #[]
+    .fixed mana
+  | .oneOf pal amtExpr =>
+    .oneOf (evalManaPaletteWith ops g env landsCouldProduce pal) (evalValueWith ops g env amtExpr).toNat
+  | .combination pal amtExpr =>
+    .combination (evalManaPaletteWith ops g env landsCouldProduce pal) (evalValueWith ops g env amtExpr).toNat
+  | .colorAmong pal incC =>
+    .colorAmong (evalManaPaletteWith ops g env landsCouldProduce pal) incC
+
+end EvalExpr
+
+namespace Game
+
+private def staticEvalEnv (src : GameObject) (srcCtrl : PlayerId)
+    (triggerSubject? : Option GameObject := none) (eventIdx? : Option Nat := none) : EvalEnv :=
+  { controller := srcCtrl
+    sourceId := if src.id == noSourceSentinelId then none else some src.id
+    triggerSubjectId := triggerSubject?.map (·.id)
+    eventIdx? := eventIdx? }
+
+private def staticOps (src : GameObject) (colorOf : GameObject → ColorSet)
+    (ok : GameObject → Bool := fun _ => true)
+    (ptOf? : Option (GameObject → Int × Int) := none)
+    (kwOf? : Option (GameObject → Array KeywordAbility) := none)
+    (triggerSubject? : Option GameObject := none)
+    (hasKwExtra? : Option (GameObject → KeywordTag → Bool) := none) :
+    EvalExpr.CharacteristicOps :=
+  { colorOf := fun _ o => colorOf o
+    ptOf? := ptOf?.map (fun f _ o => f o)
+    kwOf? := kwOf?.map (fun f _ o => f o)
+    hasKwExtra? := hasKwExtra?.map (fun f _ o kw => f o kw)
+    ok := ok
+    sourceObj? := some src
+    triggerSubjectObj? := triggerSubject?
+    lazyChosenX := true
+    allRandomPlayers := true }
+
+/-- Evaluate a `CastContextPred` against `g.events` without re-entering Layers 6–7 (CR 400.7d / 707.10). -/
+private def evalStaticCastPred (g : Game) (src : GameObject) (pred : CastContextPred)
+    (triggerSubject? : Option GameObject := none) : Bool :=
+  let ops : EvalExpr.CharacteristicOps :=
+    { colorOf := fun st o => st.baseColorsL5 o
+      sourceObj? := some src
+      triggerSubjectObj? := triggerSubject?
+      lazyChosenX := true
+      allRandomPlayers := true }
+  EvalExpr.evalCastPredWith ops g
+    (staticEvalEnv src ((g.controllerOf src).getD src.owner) triggerSubject?) pred
+
+private def evalStaticPlayerPredCore (g : Game) (src : GameObject) (srcCtrl : PlayerId)
+    (p : PlayerId) (pred : PlayerPred) (colorOf : GameObject → ColorSet) (ok : GameObject → Bool)
+    (ptOf? : Option (GameObject → Int × Int) := none)
+    (kwOf? : Option (GameObject → Array KeywordAbility) := none)
+    (triggerSubject? : Option GameObject := none)
+    (hasKwExtra? : Option (GameObject → KeywordTag → Bool) := none)
+    (eventIdx? : Option Nat := none) : Bool :=
+  EvalExpr.evalPlayerPredWith
+    (staticOps src colorOf ok ptOf? kwOf? triggerSubject? hasKwExtra?)
+    g (staticEvalEnv src srcCtrl triggerSubject? eventIdx?) p pred
+
+private def matchStaticPlayerFilterCore (g : Game) (src : GameObject) (srcCtrl : PlayerId)
+    (pf : PlayerFilter) (p : PlayerId) (colorOf : GameObject → ColorSet) (ok : GameObject → Bool)
+    (ptOf? : Option (GameObject → Int × Int) := none)
+    (kwOf? : Option (GameObject → Array KeywordAbility) := none)
+    (triggerSubject? : Option GameObject := none)
+    (hasKwExtra? : Option (GameObject → KeywordTag → Bool) := none)
+    (eventIdx? : Option Nat := none) : Bool :=
+  EvalExpr.matchesPlayerFilterWith
+    (staticOps src colorOf ok ptOf? kwOf? triggerSubject? hasKwExtra?)
+    g (staticEvalEnv src srcCtrl triggerSubject? eventIdx?) pf p
+
+private def evalStaticPlayerExprCore (g : Game) (src : GameObject) (srcCtrl : PlayerId)
+    (pe : PlayerExpr) (colorOf : GameObject → ColorSet) (ok : GameObject → Bool)
+    (ptOf? : Option (GameObject → Int × Int) := none)
+    (kwOf? : Option (GameObject → Array KeywordAbility) := none)
+    (triggerSubject? : Option GameObject := none)
+    (hasKwExtra? : Option (GameObject → KeywordTag → Bool) := none)
+    (eventIdx? : Option Nat := none) : Array PlayerId :=
+  EvalExpr.evalPlayerWith
+    (staticOps src colorOf ok ptOf? kwOf? triggerSubject? hasKwExtra?)
+    g (staticEvalEnv src srcCtrl triggerSubject? eventIdx?) pe
+
+private def evalStaticPredCore (g : Game) (src : GameObject) (srcCtrl : PlayerId)
+    (target : GameObject) (pred : ObjectPred) (colorOf : GameObject → ColorSet)
+    (ok : GameObject → Bool)
+    (ptOf? : Option (GameObject → Int × Int) := none)
+    (kwOf? : Option (GameObject → Array KeywordAbility) := none)
+    (triggerSubject? : Option GameObject := none)
+    (hasKwExtra? : Option (GameObject → KeywordTag → Bool) := none)
+    (eventIdx? : Option Nat := none) : Bool :=
+  EvalExpr.evalObjectPredWith
+    (staticOps src colorOf ok ptOf? kwOf? triggerSubject? hasKwExtra?)
+    g (staticEvalEnv src srcCtrl triggerSubject? eventIdx?) (.live target) pred
+
+private def evalStaticObjsCore (g : Game) (src : GameObject) (srcCtrl : PlayerId)
+    (expr : ObjectExpr) (colorOf : GameObject → ColorSet) (ok : GameObject → Bool)
+    (ptOf? : Option (GameObject → Int × Int) := none)
+    (kwOf? : Option (GameObject → Array KeywordAbility) := none)
+    (triggerSubject? : Option GameObject := none)
+    (hasKwExtra? : Option (GameObject → KeywordTag → Bool) := none)
+    (eventIdx? : Option Nat := none) : Array GameObject :=
+  (EvalExpr.evalObjectsWith
+    (staticOps src colorOf ok ptOf? kwOf? triggerSubject? hasKwExtra?)
+    g (staticEvalEnv src srcCtrl triggerSubject? eventIdx?) expr).map fun
+      | .live o => o
+      | .lki eo => lkiEventObjectAsGameObject eo
+
+private def evalStaticValCore (g : Game) (src : GameObject) (srcCtrl : PlayerId)
+    (v : ValueExpr) (colorOf : GameObject → ColorSet) (ok : GameObject → Bool)
+    (ptOf? : Option (GameObject → Int × Int) := none)
+    (kwOf? : Option (GameObject → Array KeywordAbility) := none)
+    (triggerSubject? : Option GameObject := none)
+    (hasKwExtra? : Option (GameObject → KeywordTag → Bool) := none)
+    (eventIdx? : Option Nat := none) : Int :=
+  EvalExpr.evalValueWith
+    (staticOps src colorOf ok ptOf? kwOf? triggerSubject? hasKwExtra?)
+    g (staticEvalEnv src srcCtrl triggerSubject? eventIdx?) v
+
+private def evalStaticCondCore (g : Game) (src : GameObject) (srcCtrl : PlayerId)
     (c : Condition) (colorOf : GameObject → ColorSet)
     (ok : GameObject → Bool := fun _ => true)
     (ptOf? : Option (GameObject → Int × Int) := none)
@@ -6934,218 +8100,9 @@ private partial def evalStaticCondCore (g : Game) (src : GameObject) (srcCtrl : 
     (triggerSubject? : Option GameObject := none)
     (hasKwExtra? : Option (GameObject → KeywordTag → Bool) := none)
     (eventIdx? : Option Nat := none) : Bool :=
-  match c with
-  | .cmp op a b =>
-    op.eval (g.evalStaticValCore src srcCtrl a colorOf ok ptOf? kwOf? triggerSubject? hasKwExtra? eventIdx?)
-      (g.evalStaticValCore src srcCtrl b colorOf ok ptOf? kwOf? triggerSubject? hasKwExtra? eventIdx?)
-  | .exists oe =>
-    !(g.evalStaticObjsCore src srcCtrl oe colorOf ok ptOf? kwOf? triggerSubject? hasKwExtra? eventIdx?).isEmpty
-  | .forAll oe pred =>
-    (g.evalStaticObjsCore src srcCtrl oe colorOf ok ptOf? kwOf? triggerSubject? hasKwExtra? eventIdx?).all
-      (fun o => g.evalStaticPredCore src srcCtrl o pred colorOf ok ptOf? kwOf? triggerSubject? hasKwExtra? eventIdx?)
-  | .allShare oe char =>
-    let objs := g.evalStaticObjsCore src srcCtrl oe colorOf ok ptOf? kwOf? triggerSubject? hasKwExtra? eventIdx?
-    match objs[0]? with
-    | none => true
-    | some o0 =>
-      match char with
-      | .color =>
-        let c0 := colorOf o0
-        (#[Color.white, .blue, .black, .red, .green]).any (fun c => c0.contains c && objs.all (fun o => (colorOf o).contains c))
-      | .cardType => (g.types o0).any (fun t => objs.all (fun o => (g.types o).contains t))
-      | .creatureType =>
-        (g.subtypes o0).any (fun s => !s.isNoncreature && objs.all (fun o => (g.subtypes o).contains s))
-      | .subtype => (g.subtypes o0).any (fun s => objs.all (fun o => (g.subtypes o).contains s))
-      | .name =>
-        let nm := g.name o0
-        !nm.isEmpty && objs.all (fun o => g.name o == nm)
-  | .playerPred pe pred =>
-    let ps := g.evalStaticPlayerExprCore src srcCtrl pe colorOf ok ptOf? kwOf? triggerSubject? hasKwExtra? eventIdx?
-    !ps.isEmpty && ps.all (fun p => g.evalStaticPlayerPredCore src srcCtrl p pred colorOf ok ptOf? kwOf? triggerSubject? hasKwExtra? eventIdx?)
-  | .castPred cp => g.evalStaticCastPred src cp triggerSubject?
-  | .turnHistory hp =>
-    let histPlayers (who : PlayerFilter) : Array PlayerId :=
-      if who.pred == .any then
-        -- CR 800.4i: historical turn events still count players who later left the game.
-        g.players.filterMap fun pl =>
-          let relOk :=
-            match who.relation with
-            | .you => pl.id == srcCtrl
-            | .opponent => pl.id != srcCtrl && !g.areTeammates srcCtrl pl.id
-            | .teammate => g.areTeammates srcCtrl pl.id
-            | .anyPlayer => true
-          if relOk then some pl.id else none
-      else
-        (g.staticPlayersMatchingRel srcCtrl who.relation).filter fun p =>
-          g.evalStaticPlayerPredCore src srcCtrl p who.pred colorOf ok ptOf? kwOf? triggerSubject? hasKwExtra? eventIdx?
-    let evalEvPatOnTurn (targetTurn : Nat) (who : PlayerFilter) (pat : EventPattern) : Bool :=
-      let ps := histPlayers who
-      if ps.isEmpty then false
-      else
-        let anyPlayer := who == .any
-        let matchesCtrl (p? : Option PlayerId) : Bool :=
-          match p? with
-          | some p => ps.contains p
-          | none => anyPlayer
-        let lkiMatches (eo : EventObject) (pred : ObjectPred) (eIdx? : Option Nat) : Bool :=
-          g.evalStaticPredCore src srcCtrl (lkiEventObjectAsGameObject eo) pred colorOf ok ptOf? kwOf?
-            triggerSubject? hasKwExtra? eIdx?
-        let anyEvIdx (f : Nat → GameEvent → Bool) : Bool := Id.run do
-          for i in [0:g.events.size] do
-            let e := g.events[i]!
-            if e.turn == targetTurn && f i e then
-              return true
-          return false
-        let anyEv (f : GameEvent → Bool) : Bool :=
-          g.events.any fun e => e.turn == targetTurn && f e
-        match pat with
-        | .exerted pred =>
-          anyEvIdx fun i e =>
-            match e.change with
-            | .rules (.permanent (.exerted eo actor)) =>
-              (anyPlayer || ps.contains actor) && lkiMatches eo pred (some i)
-            | _ => false
-        | .permanentEntered pred =>
-          anyEvIdx fun i e =>
-            match e.change with
-            | .rules (.zone (.moved _ after fromZ .battlefield _ _ _ _)) =>
-              fromZ != .battlefield && !after.phasedOut &&
-                matchesCtrl after.controller && lkiMatches after pred (some i)
-            | .rules (.zone (.created obj ctrl)) =>
-              obj.zone == .battlefield && !obj.phasedOut &&
-                ps.contains (obj.controller.getD ctrl) && lkiMatches obj pred (some i)
-            | _ => false
-        | .permanentDied pred minCount =>
-          let count : Nat := Id.run do
-            let mut n : Nat := 0
-            for i in [0:g.events.size] do
-              let e := g.events[i]!
-              if e.turn == targetTurn then
-                match e.change with
-                | .rules (.zone (.moved before _ .battlefield (.graveyard _) _ _ _ _)) =>
-                  if !before.phasedOut && matchesCtrl before.controller && lkiMatches before pred (some i) then
-                    n := n + 1
-                | _ => pure ()
-            return n
-          count ≥ minCount
-        | .permanentLeftBattlefield pred =>
-          anyEvIdx fun i e =>
-            match e.change with
-            | .rules (.zone (.moved before _ .battlefield toZ _ _ _ _)) =>
-              toZ != .battlefield && !before.phasedOut &&
-                matchesCtrl before.controller && lkiMatches before pred (some i)
-            | .rules (.zone (.ceasedToExist before)) =>
-              before.zone == .battlefield && !before.phasedOut &&
-                matchesCtrl before.controller && lkiMatches before pred (some i)
-            | _ => false
-        | .permanentReturnedToHand pred =>
-          anyEvIdx fun i e =>
-            match e.change with
-            | .rules (.zone (.moved before _ .battlefield (.hand _) _ _ _ _)) =>
-              !before.phasedOut && matchesCtrl before.controller && lkiMatches before pred (some i)
-            | _ => false
-        | .facedDilemma minCount =>
-          let count : Nat :=
-            g.events.foldl (fun n e =>
-              if e.turn == targetTurn then
-                match e.change with
-                | .rules (.player (.facedDilemma q)) => if ps.contains q then n + 1 else n
-                | _ => n
-              else n) 0
-          count ≥ minCount
-        | .attackedWith pred minCount =>
-          ps.any fun p => Id.run do
-            let mut count : Nat := 0
-            for i in [0:g.events.size] do
-              let e := g.events[i]!
-              if e.turn == targetTurn then
-                match e.change with
-                | .rules (.combat (.attackersDeclared q decls)) =>
-                  if q == p then
-                    for (eo, _) in decls do
-                      if lkiMatches eo pred (some i) then count := count + 1
-                | _ => pure ()
-            return count ≥ minCount
-        | .castSpell pred =>
-          anyEvIdx fun i e =>
-            match e.change with
-            | .rules (.cast (.spellCast eo q _)) =>
-              ps.contains q && lkiMatches eo pred (some i)
-            | _ => false
-        | .drewCard minCount =>
-          ps.any fun p => GameEvent.draws g.events targetTurn p ≥ minCount
-        | .discardedCard pred =>
-          anyEvIdx fun i e =>
-            match e.change with
-            | .rules (.zone (.moved before _ (.hand q) toZ .discard _ _ _)) =>
-              ps.contains q && toZ != .hand q && lkiMatches before pred (some i)
-            | _ => false
-        | .milledCard minCount =>
-          ps.any fun p => GameEvent.milled g.events targetTurn p ≥ minCount
-        | .gainedLife minAmount =>
-          ps.any fun p => GameEvent.lifeGained g.events targetTurn p ≥ minAmount
-        | .lostLife minAmount =>
-          ps.any fun p => GameEvent.lifeLost g.events targetTurn p ≥ minAmount
-        | .dealtDamage combatOnly noncombatOnly =>
-          anyEv fun e =>
-            match e.change with
-            | .rules (.damage (.dealt pkts)) =>
-              pkts.any fun pkt =>
-                pkt.amount > 0 &&
-                  (!combatOnly || pkt.combat) && (!noncombatOnly || !pkt.combat) &&
-                  match pkt.recipient with
-                  | .player p => ps.contains p
-                  | _ => false
-            | .rules (.life (.lost q amt true isCombat)) =>
-              amt > 0 && ps.contains q &&
-                (!combatOnly || isCombat) && (!noncombatOnly || !isCombat)
-            | _ => false
-        | .activatedLoyalty =>
-          ps.any fun p => GameEvent.activatedLoyalty g.events targetTurn p
-        | .beheld sub =>
-          anyEv fun e =>
-            match e.change with
-            | .rules (.player (.beheld q s)) => ps.contains q && s == sub
-            | _ => false
-        | .proliferated =>
-          anyEv fun e =>
-            match e.change with
-            | .rules (.player (.proliferated q _ _)) => ps.contains q
-            | _ => false
-    match hp with
-    | .scriedThisTurn who => (histPlayers who).any (fun p => g.loggedScried p)
-    | .surveilledThisTurn who => (histPlayers who).any (fun p => g.loggedSurveilled p)
-    | .eventOccurredThisTurn who pat => evalEvPatOnTurn g.turnNumber who pat
-    | .eventOccurredLastTurn who pat =>
-      if g.turnNumber > 1 then evalEvPatOnTurn (g.turnNumber - 1) who pat else false
-    | .firstResolutionThisTurn =>
-      if src.id == noSourceSentinelId then true
-      else
-        !g.events.any fun e =>
-          e.turn == g.turnNumber &&
-            match e.change with
-            | .rules (.stackObject (.resolved _ nth srcId? _)) => nth > 0 && srcId? == some src.id
-            | .rules (.player (.optionalOnceActed _ s)) => s == src.id
-            | _ => false
-    | .nthResolutionThisTurn n =>
-      let srcId? := if src.id == noSourceSentinelId then none else some src.id
-      let ab? := g.resolvingAbility.bind fun id =>
-        (g.findObject? id).bind fun abObj =>
-          if abObj.sourceId == srcId? then abObj.triggeredAbility else none
-      g.loggedResolutions srcCtrl srcId? ab? == n
-    | .optionalOnceUnusedThisTurn =>
-      if src.id == noSourceSentinelId then true
-      else !g.optionalOnceUsedThisTurn src.id
-  | .stepSucceeded _ => false
-  | .duringStep s => g.step == s
-  | .duringPhase ph => g.step.phase == ph
-  | .isYourTurn => g.isOnActiveTeam srcCtrl
-  | .isNight => g.isNight
-  | .all cs => cs.all (fun sub => g.evalStaticCondCore src srcCtrl sub colorOf ok ptOf? kwOf? triggerSubject? hasKwExtra? eventIdx?)
-  | .any cs => cs.any (fun sub => g.evalStaticCondCore src srcCtrl sub colorOf ok ptOf? kwOf? triggerSubject? hasKwExtra? eventIdx?)
-  | .not inner => !(g.evalStaticCondCore src srcCtrl inner colorOf ok ptOf? kwOf? triggerSubject? hasKwExtra? eventIdx?)
-
-end
+  EvalExpr.evalConditionWith
+    (staticOps src colorOf ok ptOf? kwOf? triggerSubject? hasKwExtra?)
+    g (staticEvalEnv src srcCtrl triggerSubject? eventIdx?) c
 
 /-- Check whether `target` matches a static ability's `ObjectFilter` scope (CR 604 / 613),
 using color callback `colorOf`. Fast-paths self and attached-host scopes in $O(1)$. -/
@@ -7163,7 +8120,7 @@ private def matchesStaticScopeCore (g : Game) (src : GameObject) (srcCtrl : Play
     target.isOnBattlefield && src.attachedTo == some target.id
   else
     let phaseOk :=
-      target.zone != .battlefield || !target.status.phasedOut || staticPredMentionsPhasedOut sc.pred
+      target.zone != .battlefield || !target.status.phasedOut || EvalExpr.predMentionsPhasedOut sc.pred
     let ownerOk :=
       match sc.zones.owner with
       | .any => true
@@ -7196,25 +8153,22 @@ private def evalLayer5Aux (g : Game) : Nat → GameObject → ColorSet
     if o.isLkiSnapshot then o.printed.colors
     else
       let initCols := g.baseColorsL5 o
-      let hasActiveCol :=
-        g.activeEffects.any fun (_, s) =>
-          match s with
-          | .layered _ (.colors ..) d => g.durationActive d
-          | _ => false
-      let hasCopy := g.activeEffects.any fun (_, s) =>
-        match s with
-        | .layered _ (.copy _) _ => true
-        | _ => false
+      let ls := g.layerSummary
+      let hasCopy := ls.hasCopy
+      let hasActiveCol := ls.hasColor
+      let bf := g.battlefield
+      let cmds := g.zoneObjects .command
       let hasStaticCol :=
-        g.objects.any fun src =>
-          (src.isOnBattlefield && !src.status.faceDown &&
+        bf.any (fun src =>
+          !src.status.faceDown &&
             let bc := if hasCopy then g.baseCard src else src.printed
             !bc.staticAbilities.isEmpty && bc.staticAbilities.any fun ab =>
               let hostOnly := match ab with
                 | .continuous _ sc _ => StaticAbility.isAttachedHostScope sc
                 | _ => false
               (!hostOnly || src.attachedTo == some o.id) && staticHasColorMod ab) ||
-          (src.zone == .command && !src.printed.staticAbilities.isEmpty &&
+        cmds.any (fun src =>
+          !src.printed.staticAbilities.isEmpty &&
             (if hasCopy then g.baseCard src else src.printed).types.isEmpty &&
             src.printed.staticAbilities.any staticHasColorMod)
       if !hasActiveCol && !hasStaticCol then initCols
@@ -7272,10 +8226,10 @@ private def evalLayer5Aux (g : Game) : Nat → GameObject → ColorSet
                   else oBc.staticAbilities.map (TextChange.applyStaticAbility oTcs)
                 let oCtrl := (g.controllerOf o).getD o.owner
                 raw := pushStaticEntries raw o oCtrl oTs sas
-            for src in g.objects do
-              if src.isOnBattlefield && src.id != o.id && !src.status.faceDown then
-                let srcBc := g.baseCard src
-                if srcBc.staticAbilities.any staticHasColorMod && !isStrippedL4 src then
+            for src in bf do
+              if src.id != o.id && !src.status.faceDown then
+                let srcBc := if hasCopy then g.baseCard src else src.printed
+                if !srcBc.staticAbilities.isEmpty && srcBc.staticAbilities.any staticHasColorMod && !isStrippedL4 src then
                   let srcTcs := g.evalLayer3 src
                   let sas :=
                     if srcTcs.isEmpty then srcBc.staticAbilities
@@ -7287,7 +8241,9 @@ private def evalLayer5Aux (g : Game) : Nat → GameObject → ColorSet
                       maxTs (g.attachmentTimestamp src o.id) baseTs
                     else baseTs
                   raw := pushStaticEntries raw src srcCtrl srcTs sas
-              else if src.zone == .command && (g.baseCard src).types.isEmpty &&
+            for src in cmds do
+              if !src.printed.staticAbilities.isEmpty &&
+                  (if hasCopy then g.baseCard src else src.printed).types.isEmpty &&
                   src.printed.staticAbilities.any staticHasColorMod then
                 let srcCtrl := (g.controllerOf src).getD src.owner
                 raw := pushStaticEntries raw src srcCtrl (g.objectEntryTimestamp src)
@@ -7509,11 +8465,18 @@ private def Layer6Delta.isEmpty (d : Layer6Delta) : Bool :=
     d.addActivated.isEmpty && d.addWards.isEmpty && d.addProwess == 0 &&
     d.addMana.isEmpty && !d.addLantern
 
+private inductive Layer6Mode where
+  | full
+  | keywords
+  | statics
+deriving BEq
+
 /-- Extract Layer 6 deltas (keywords, wards, prowess, granted static/triggered/activated/mana
 abilities, graveyard-copied abilities, and ability removal) from a single stratified
 `StaticAbility` `ab` on `src` (controlled by `srcCtrl`) as it applies to `target`. -/
 private def extractContinuousL6 (g : Game) (src : GameObject) (srcCtrl : PlayerId)
-    (target : GameObject) (ab : StaticAbility) (kwOnly : Bool := false)
+    (target : GameObject) (ab : StaticAbility) (mode : Layer6Mode := .full)
+    (trackKw : Bool := mode != .statics)
     (peerKwOf? : Option (GameObject → Array KeywordAbility) := none)
     (peerHasKwExtra? : Option (GameObject → KeywordTag → Bool) := none) : Option Layer6Delta :=
   match ab with
@@ -7525,7 +8488,7 @@ private def extractContinuousL6 (g : Game) (src : GameObject) (srcCtrl : PlayerI
       if isFastScope then
         some (g.matchesStaticScopeL5 src srcCtrl target sc none peerKwOf? peerHasKwExtra?)
       else if !(sc.zones.zones.contains target.zone.kind &&
-          (target.zone != .battlefield || !target.status.phasedOut || staticPredMentionsPhasedOut sc.pred)) then
+          (target.zone != .battlefield || !target.status.phasedOut || EvalExpr.predMentionsPhasedOut sc.pred)) then
         some false
       else
         let ownerMayMatch : Option Bool :=
@@ -7576,36 +8539,37 @@ private def extractContinuousL6 (g : Game) (src : GameObject) (srcCtrl : PlayerI
               (!scopeNeedsDep || g.matchesStaticScopeL5 src srcCtrl target sc none (some kwFn) (some extraFn)) &&
                 (!condNeedsDep ||
                   cond?.all (fun c => g.evalStaticCondL5 src srcCtrl c (fun _ => true) none (some kwFn) none (some extraFn)))
-        let anyColorMana : Array ManaType :=
-          #[.colored .white, .colored .blue, .colored .black, .colored .red, .colored .green]
-        let isLanternScope := sc == StaticAbility.scopeLandsYouControl
+        let isFull := mode == .full
+        let isLanternScope := isFull && sc == StaticAbility.scopeLandsYouControl
         let d := mod.flatten.foldl (fun (acc : Layer6Delta) m =>
           match m with
           | .loseAllAbilities => { acc with rem := .all }
           | .grantKeywords ks =>
-            let effKs := resolveProtectionKeywords src ks (dropUnchosen := true)
-            if effKs.isEmpty then acc
+            if !trackKw then acc
             else
-              let expAct := (KeywordAbility.expandAll effKs).activatedAbilities
-              { acc with
-                addKw := KeywordAbility.merge acc.addKw effKs
-                addTriggers :=
-                  if kwOnly then acc.addTriggers
-                  else acc.addTriggers ++ expandedKeywordTriggers effKs
-                addActivated :=
-                  if kwOnly then acc.addActivated ++ expAct.filter (·.isEquip)
-                  else acc.addActivated ++ expAct
-                addWards := acc.addWards ++ KeywordAbility.wardCosts effKs
-                addProwess := if kwOnly then acc.addProwess else acc.addProwess + KeywordAbility.prowessCount effKs }
+              let effKs := resolveProtectionKeywords src ks (dropUnchosen := true)
+              if effKs.isEmpty then acc
+              else
+                let expAct := (KeywordAbility.expandAll effKs).activatedAbilities
+                { acc with
+                  addKw := KeywordAbility.merge acc.addKw effKs
+                  addTriggers :=
+                    if isFull then acc.addTriggers ++ expandedKeywordTriggers effKs
+                    else acc.addTriggers
+                  addActivated :=
+                    if isFull then acc.addActivated ++ expAct
+                    else acc.addActivated ++ expAct.filter (·.isEquip)
+                  addWards := acc.addWards ++ KeywordAbility.wardCosts effKs
+                  addProwess := if isFull then acc.addProwess + KeywordAbility.prowessCount effKs else acc.addProwess }
           | .grantStatic sas =>
             if sas.isEmpty then acc
             else { acc with addStatics := acc.addStatics ++ sas }
           | .grantTriggered trs =>
-            if kwOnly || trs.isEmpty then acc
+            if !isFull || trs.isEmpty then acc
             else { acc with addTriggers := acc.addTriggers ++ trs }
           | .grantActivated abs =>
-            if abs.isEmpty then acc
-            else if kwOnly then
+            if abs.isEmpty || (!isFull && !trackKw) then acc
+            else if !isFull then
               let eqAbs := abs.filter (·.isEquip)
               if eqAbs.isEmpty then acc
               else { acc with addActivated := acc.addActivated ++ eqAbs }
@@ -7629,41 +8593,26 @@ private def extractContinuousL6 (g : Game) (src : GameObject) (srcCtrl : PlayerI
                 addMana := acc.addMana ++ mAdd
                 addLantern := acc.addLantern || lAdd }
           | .copyActivatedFrom filter =>
-            if !target.isOnBattlefield then acc
+            if !target.isOnBattlefield || (!isFull && !trackKw) then acc
             else
               let copied := (g.evalStaticObjsL5 src srcCtrl filter.toExpr (fun _ => true) none peerKwOf? none peerHasKwExtra?).foldl
                 (fun a card =>
                   let acts := (g.baseCard card).allActivatedAbilities
-                  a ++ (if kwOnly then acts.filter (·.isEquip) else acts)) #[]
+                  a ++ (if isFull then acts else acts.filter (·.isEquip))) #[]
               if copied.isEmpty then acc
               else { acc with addActivated := acc.addActivated ++ copied }
           | _ => acc) ({ kwDepCheck? := kwDep } : Layer6Delta)
         if d.isEmpty then none else some d
   | _ => none
 
-private structure FastStaticEntry where
-  idx : Nat
-  ts : Nat × Nat
-  rem : AbilityRemoval
-  add : Array (StaticAbility × (Nat × Nat))
-  requiresRetainsBase : Bool := false
-  requiresGrantedIdx? : Option Nat := none
-  setsGrantedIdx : Bool := false
-deriving Inhabited
-
-private def hasAnyStaticLayer6Effect (g : Game) : Bool :=
-  g.activeEffects.any fun (_, s) =>
-    match s with
-    | .layered _ (.abilities add rem) d =>
-      g.durationActive d && (rem == .all || !add.staticAbilities.isEmpty)
-    | _ => false
-
-private def hasCwStaticLayer6Effect (g : Game) : Bool :=
-  g.activeEffects.any fun (_, s) =>
-    match s with
-    | .layered (.creaturesWithout _) (.abilities add rem) d =>
-      g.durationActive d && (rem == .all || !add.staticAbilities.isEmpty)
-    | _ => false
+/-- True when `ab` grants a static ability via `.grantStatic` (CR 613.1f). -/
+private def staticGrantsStatic (ab : StaticAbility) : Bool :=
+  match ab with
+  | .continuous _ _ mod =>
+    modAnyLeaf (fun
+      | .grantStatic sas => !sas.isEmpty
+      | _ => false) mod
+  | _ => false
 
 /-- True when `ab` either strips abilities or grants a static ability (CR 613.1f). -/
 private def staticGrantsOrStripsStatic (ab : StaticAbility) : Bool :=
@@ -7675,23 +8624,30 @@ private def staticGrantsOrStripsStatic (ab : StaticAbility) : Bool :=
       | _ => false) mod
   | _ => false
 
-/-- True when `ab` strips abilities via `.loseAllAbilities` (CR 613.1f). -/
-private def staticStripsAbilities (ab : StaticAbility) : Bool :=
-  match ab with
-  | .continuous _ _ mod =>
-    modAnyLeaf (fun
-      | .loseAllAbilities => true
-      | _ => false) mod
-  | _ => false
-
-/-- True when `ab` grants or removes keywords or grants/strips abilities in Layer 6 (CR 613.1f). -/
-private def staticAffectsKeywords (ab : StaticAbility) : Bool :=
+/-- True when `ab` grants or removes keywords, wards, Equip abilities, or grants/strips statics in Layer 6. -/
+private def staticAffectsKeywordsL6 (ab : StaticAbility) : Bool :=
   match ab with
   | .continuous _ _ mod =>
     modAnyLeaf (fun
       | .loseAllAbilities => true
       | .grantKeywords ks => !ks.isEmpty
       | .grantStatic sas => !sas.isEmpty
+      | .grantActivated abs => abs.any (·.isEquip)
+      | .copyActivatedFrom _ => true
+      | _ => false) mod
+  | _ => false
+
+/-- True when `ab` can affect any Layer 6 characteristic (CR 613.1f). -/
+private def staticAffectsAnyL6 (ab : StaticAbility) : Bool :=
+  match ab with
+  | .continuous _ _ mod =>
+    modAnyLeaf (fun
+      | .loseAllAbilities => true
+      | .grantKeywords ks => !ks.isEmpty
+      | .grantStatic sas => !sas.isEmpty
+      | .grantTriggered trs => !trs.isEmpty
+      | .grantActivated abs => !abs.isEmpty
+      | .copyActivatedFrom _ => true
       | _ => false) mod
   | _ => false
 
@@ -7775,292 +8731,22 @@ private def hasPeerOrEmblemStaticLayer6 (g : Game) (target : GameObject)
     (pred : StaticAbility → Bool) (hasCopy? : Option Bool := none) : Bool :=
   if isStackAbilityObj target then false
   else
-  let zk := target.zone.kind
-  let hasCopy := hasCopy?.getD (g.activeEffects.any fun (_, s) =>
-    match s with
-    | .layered _ (.copy _) _ => true
-    | _ => false)
-  g.objects.any fun src =>
-    (src.isOnBattlefield && !src.status.faceDown &&
-      let bc := if hasCopy then g.baseCard src else src.printed
-      !bc.staticAbilities.isEmpty &&
-        bc.staticAbilities.any (staticMayAffectTargetLayer6 src target pred)) ||
-    (src.zone == .command && !src.printed.staticAbilities.isEmpty &&
-      (if hasCopy then g.baseCard src else src.printed).types.isEmpty &&
-      src.printed.staticAbilities.any fun ab =>
-        if target.isOnBattlefield then
-          pred ab || staticTransitivelyGrants pred 3 ab
-        else
-          (staticMayAffectZone zk ab && pred ab) ||
-            staticTransitivelyGrants (fun s => staticMayAffectZone zk s && pred s) 3 ab)
-
-private def hasKwDepAttStatic (g : Game) (o : GameObject) (hasCopy? : Option Bool := none) : Bool :=
-  if isStackAbilityObj o then false
-  else
-  let hasCopy := hasCopy?.getD (g.activeEffects.any fun (_, s) =>
-    match s with
-    | .layered _ (.copy _) _ => true
-    | _ => false)
-  let hasEffKwDep :=
-    g.activeEffects.any fun (_, s) =>
-      match s with
-      | .layered _ (.abilities add _) d =>
-        g.durationActive d && add.staticAbilities.any (isKwDepL6Static 3)
-      | _ => false
-  hasEffKwDep ||
-    g.objects.any fun src =>
-      (src.isOnBattlefield && !src.status.faceDown &&
+    let zk := target.zone.kind
+    let hasCopy := hasCopy?.getD g.layerSummary.hasCopy
+    g.battlefield.any (fun src =>
+      !src.status.faceDown &&
         let bc := if hasCopy then g.baseCard src else src.printed
         !bc.staticAbilities.isEmpty &&
-          bc.staticAbilities.any (isKwDepL6Static 3)) ||
-      (src.zone == .command && !src.printed.staticAbilities.isEmpty &&
+          bc.staticAbilities.any (staticMayAffectTargetLayer6 src target pred)) ||
+    (g.zoneObjects .command).any (fun src =>
+      !src.printed.staticAbilities.isEmpty &&
         (if hasCopy then g.baseCard src else src.printed).types.isEmpty &&
-        src.printed.staticAbilities.any (isKwDepL6Static 3))
-
-/-- Fast $O(1)$-peer Layer 6 static-ability evaluator for `x` when no active
-`.creaturesWithout` effect or keyword-dependent static strips abilities or adds
-static abilities, tracking CR 613.7a / 613.7e ability timestamps
-(`max(objectEntryTimestamp, effTs)`) when `needTs` is `true`. -/
-private def evalStaticsFast (g : Game) (needTs : Bool)
-    (hasEff? : Option Bool := none) (hasBasicLandSet? : Option Bool := none)
-    (hasCopy? : Option Bool := none) :
-    Nat → GameObject → Array (StaticAbility × (Nat × Nat)) × Bool
-  | 0, _ => (#[], false)
-  | attFuel + 1, x =>
-    let hasCopy := hasCopy?.getD (g.activeEffects.any fun (_, s) =>
-      match s with
-      | .layered _ (.copy _) _ => true
-      | _ => false)
-    let hasEff := hasEff?.getD g.hasAnyStaticLayer6Effect
-    let hasBasicLandSet := hasBasicLandSet?.getD g.hasActiveBasicLandSetEffect
-    let strippedByL4 :=
-      x.isOnBattlefield && hasBasicLandSet &&
-        (g.evalLayer4Full x).strippedRulesTextByBasicLandSet
-    let hasRelevantAtt :=
-      x.isOnBattlefield &&
-        g.objects.any fun att =>
-          att.isOnBattlefield && att.attachedTo == some x.id && att.id != x.id &&
-            (hasEff || (!att.status.faceDown &&
-              let attBc := if hasCopy then g.baseCard att else att.printed
-              !attBc.staticAbilities.isEmpty && attBc.staticAbilities.any staticGrantsOrStripsStatic))
-    let hasPeerOrEmb :=
-      !isStackAbilityObj x &&
-        g.hasPeerOrEmblemStaticLayer6 x staticGrantsOrStripsStatic (some hasCopy)
-    let hasOwnGrantOrStrip :=
-      x.isOnBattlefield && !isFaceDownMasked x && !strippedByL4 &&
-        (let xBc0 := if hasCopy then g.baseCard x else x.printed
-         !xBc0.staticAbilities.isEmpty && xBc0.staticAbilities.any staticGrantsOrStripsStatic)
-    if !hasEff && !hasRelevantAtt && !hasPeerOrEmb && !hasOwnGrantOrStrip then
-      if isFaceDownMasked x || strippedByL4 then (#[], false)
-      else
-        let (xBc, xBaseTs) := if needTs then g.baseCardWithTs x else (g.baseCard x, (0, 0))
-        if xBc.staticAbilities.isEmpty then (#[], true)
-        else
-          let xTcs := g.evalLayer3 x
-          (xBc.staticAbilities.map (fun ab => (TextChange.applyStaticAbility xTcs ab, xBaseTs)), true)
-    else
-      let xIsStripped := isFaceDownMasked x || strippedByL4
-      let (xBc, xBaseTs) := if xIsStripped then (g.baseCard x, (0, 0)) else g.baseCardWithTs x
-      let xObjTs := g.objectEntryTimestamp x
-      let xCtrl := g.controllerOf x |>.getD x.owner
-      let initStatics : Array (StaticAbility × (Nat × Nat)) :=
-        if xIsStripped || xBc.staticAbilities.isEmpty then #[]
-        else
-          let xTcs := g.evalLayer3 x
-          xBc.staticAbilities.map (fun ab => (TextChange.applyStaticAbility xTcs ab, xBaseTs))
-      let initL6St : Layer6State :=
-        if xIsStripped then
-          let ckws := keywordCounterAbilities x
-          { kw := ckws, wards := KeywordAbility.wardCosts ckws }
-        else
-          let kws := g.baseKeywordsWithCounters x
-          { retainsBase := true, kw := kws, wards := KeywordAbility.wardCosts kws,
-            activated := xBc.allActivatedAbilities }
-      let peerL6Fallback (y : GameObject) : Layer6State :=
-        let yStripped := y.isOnBattlefield && hasBasicLandSet &&
-          (g.evalLayer4Full y).strippedRulesTextByBasicLandSet
-        if isFaceDownMasked y || yStripped then
-          let ckws := keywordCounterAbilities y
-          { kw := ckws, wards := KeywordAbility.wardCosts ckws }
-        else
-          let kws := g.baseKeywordsWithCounters y
-          { retainsBase := true
-            kw := kws
-            wards := KeywordAbility.wardCosts kws
-            activated := (g.baseCard y).allActivatedAbilities.filter (·.isEquip) }
-      let peerKwOf (y : GameObject) : Array KeywordAbility :=
-        if y.isLkiSnapshot then resolveProtectionKeywords y y.printed.keywords (dropUnchosen := false)
-        else (peerL6Fallback y).kw
-      let peerHasKwExtra (y : GameObject) (kw : KeywordTag) : Bool :=
-        match kw with
-        | .ward | .param .equip =>
-          if y.isLkiSnapshot then staticLkiHasKeyword y kw
-          else g.layer6StateHasExtraKeyword y (peerL6Fallback y) kw
-        | _ => false
-      let scopeOk (sc : ObjectScope) : Bool :=
-        match sc with
-        | .objects ids => ids.contains x.id
-        | .creaturesControlledBy p => x.isOnBattlefield && g.controlledBy x p && g.isCreature x
-        | .creaturesWithout kw =>
-          x.isOnBattlefield && g.isCreature x && kw.any (fun k => !initL6St.kw.contains k)
-        | .permanentsOfSubtype p s => x.isOnBattlefield && g.controlledBy x p && g.hasSubtype x s
-      let hasTransitiveGrantStatic : Bool :=
-        g.objects.any fun src =>
-          (src.isOnBattlefield && !src.status.faceDown &&
-            let srcBc := if hasCopy then g.baseCard src else src.printed
-            !srcBc.staticAbilities.isEmpty &&
-              srcBc.staticAbilities.any (staticTransitivelyGrants staticGrantsOrStripsStatic 3)) ||
-          (src.zone == .command && !src.printed.staticAbilities.isEmpty &&
-            (if hasCopy then g.baseCard src else src.printed).types.isEmpty &&
-            src.printed.staticAbilities.any (staticTransitivelyGrants staticGrantsOrStripsStatic 3))
-      let hasGrantedPeerL6Static :=
-        hasTransitiveGrantStatic ||
-          (hasEff && g.activeEffects.any fun (_, s) =>
-            match s with
-            | .layered _ (.abilities add _) d =>
-              g.durationActive d &&
-                add.staticAbilities.any (staticDirectlyOrTransitivelyMatches staticGrantsOrStripsStatic 3)
-            | _ => false)
-      let rec pushFast : Nat → Array FastStaticEntry → (Nat × Nat) →
-          AbilityRemoval → Array StaticAbility → Bool → Option Nat →
-          Array FastStaticEntry
-        | depth, raw, ts, rem, addStatics, requiresRetainsBase, requiresGrantedIdx? =>
-          let selfDeltas : Array Layer6Delta :=
-            match depth with
-            | 0 => #[]
-            | _ + 1 =>
-              if !x.isOnBattlefield || addStatics.isEmpty then #[]
-              else
-                addStatics.filterMap fun ab =>
-                  if staticGrantsOrStripsStatic ab then
-                    match g.extractContinuousL6 x xCtrl x ab false (some peerKwOf) (some peerHasKwExtra) with
-                    | some dl =>
-                      if dl.kwDepCheck?.all (fun f => f initL6St) &&
-                          (dl.rem == .all || !dl.addStatics.isEmpty) then
-                        some dl
-                      else none
-                    | none => none
-                  else none
-          let grantIdx := raw.size
-          let grantTs := maxTs xObjTs ts
-          let hasSelf := !selfDeltas.isEmpty
-          let raw := raw.push {
-            idx := grantIdx
-            ts := ts
-            rem := rem
-            add := addStatics.map (·, grantTs)
-            requiresRetainsBase := requiresRetainsBase
-            requiresGrantedIdx? := requiresGrantedIdx?
-            setsGrantedIdx := hasSelf
-          }
-          match depth with
-          | 0 => raw
-          | depth' + 1 =>
-            if hasSelf then
-              selfDeltas.foldl (fun acc dl =>
-                pushFast depth' acc grantTs dl.rem dl.addStatics false (some grantIdx)) raw
-            else raw
-      Id.run do
-        let mut raw : Array FastStaticEntry := #[]
-        if x.isOnBattlefield && !initStatics.isEmpty then
-          for (ab, abTs) in initStatics do
-            if staticGrantsOrStripsStatic ab then
-              if let some d := g.extractContinuousL6 x xCtrl x ab false (some peerKwOf) (some peerHasKwExtra) then
-                if d.kwDepCheck?.all (fun f => f initL6St) &&
-                    (d.rem == .all || !d.addStatics.isEmpty) then
-                  raw := pushFast 3 raw abTs d.rem d.addStatics true none
-        if x.isOnBattlefield && (hasRelevantAtt || hasPeerOrEmb || hasGrantedPeerL6Static) then
-          for src in g.objects do
-            if src.isOnBattlefield && src.id != x.id then
-              let srcBc := if hasCopy then g.baseCard src else src.printed
-              if src.attachedTo == some x.id then
-                if hasGrantedPeerL6Static ||
-                    (!src.status.faceDown && !srcBc.staticAbilities.isEmpty &&
-                      srcBc.staticAbilities.any staticGrantsOrStripsStatic) then
-                  let (attAbs, _) := evalStaticsFast g true (some hasEff) (some hasBasicLandSet) (some hasCopy) attFuel src
-                  let attTs := g.attachmentTimestamp src x.id
-                  let attCtrl := g.controllerOf src |>.getD src.owner
-                  for (ab, abTs) in attAbs do
-                    if let some d := g.extractContinuousL6 src attCtrl x ab false (some peerKwOf) (some peerHasKwExtra) then
-                      if d.kwDepCheck?.all (fun f => f initL6St) &&
-                          (d.rem == .all || !d.addStatics.isEmpty) then
-                        raw := pushFast 3 raw (maxTs attTs abTs) d.rem d.addStatics false none
-              else if hasGrantedPeerL6Static ||
-                  (!src.status.faceDown && !srcBc.staticAbilities.isEmpty &&
-                    srcBc.staticAbilities.any (fun ab => !isAttachedHostStatic ab && staticGrantsOrStripsStatic ab)) then
-                let (srcAbs, _) := evalStaticsFast g true (some hasEff) (some hasBasicLandSet) (some hasCopy) attFuel src
-                let srcCtrl := g.controllerOf src |>.getD src.owner
-                for (ab, abTs) in srcAbs do
-                  if let some d := g.extractContinuousL6 src srcCtrl x ab false (some peerKwOf) (some peerHasKwExtra) then
-                    if d.kwDepCheck?.all (fun f => f initL6St) &&
-                        (d.rem == .all || !d.addStatics.isEmpty) then
-                      raw := pushFast 3 raw abTs d.rem d.addStatics false none
-            else if src.zone == .command && !src.printed.staticAbilities.isEmpty &&
-                (if hasCopy then g.baseCard src else src.printed).types.isEmpty &&
-                src.printed.staticAbilities.any staticGrantsOrStripsStatic then
-              let embCtrl := g.controllerOf src |>.getD src.owner
-              let embTs := g.objectEntryTimestamp src
-              for ab in src.printed.staticAbilities do
-                if let some d := g.extractContinuousL6 src embCtrl x ab false (some peerKwOf) (some peerHasKwExtra) then
-                  if d.kwDepCheck?.all (fun f => f initL6St) &&
-                      (d.rem == .all || !d.addStatics.isEmpty) then
-                    raw := pushFast 3 raw embTs d.rem d.addStatics false none
-        else if !x.isOnBattlefield && !isStackAbilityObj x && (hasPeerOrEmb || hasGrantedPeerL6Static) then
-          let zk := x.zone.kind
-          for src in g.objects do
-            if src.isOnBattlefield then
-              let srcBc := if hasCopy then g.baseCard src else src.printed
-              if hasGrantedPeerL6Static ||
-                  (!src.status.faceDown && !srcBc.staticAbilities.isEmpty &&
-                    srcBc.staticAbilities.any (fun ab => staticMayAffectZone zk ab && staticGrantsOrStripsStatic ab)) then
-                let (srcAbs, _) := evalStaticsFast g true (some hasEff) (some hasBasicLandSet) (some hasCopy) attFuel src
-                let srcCtrl := g.controllerOf src |>.getD src.owner
-                for (ab, abTs) in srcAbs do
-                  if staticMayAffectZone zk ab then
-                    if let some d := g.extractContinuousL6 src srcCtrl x ab false (some peerKwOf) (some peerHasKwExtra) then
-                      if d.kwDepCheck?.all (fun f => f initL6St) &&
-                          (d.rem == .all || !d.addStatics.isEmpty) then
-                        raw := pushFast 3 raw abTs d.rem d.addStatics false none
-            else if src.zone == .command && !src.printed.staticAbilities.isEmpty &&
-                (if hasCopy then g.baseCard src else src.printed).types.isEmpty &&
-                src.printed.staticAbilities.any (fun ab => staticMayAffectZone zk ab && staticGrantsOrStripsStatic ab) then
-              let embCtrl := g.controllerOf src |>.getD src.owner
-              let embTs := g.objectEntryTimestamp src
-              for ab in src.printed.staticAbilities do
-                if staticMayAffectZone zk ab then
-                  if let some d := g.extractContinuousL6 src embCtrl x ab false (some peerKwOf) (some peerHasKwExtra) then
-                    if d.kwDepCheck?.all (fun f => f initL6St) &&
-                        (d.rem == .all || !d.addStatics.isEmpty) then
-                      raw := pushFast 3 raw embTs d.rem d.addStatics false none
-        for pos in [0:g.activeEffects.size] do
-          let (eid, s) := g.activeEffects[pos]!
-          match s with
-          | .layered sc (.abilities add rem) d =>
-            if scopeOk sc && g.durationActive d && g.effectPhasingAllows x eid sc d &&
-                (rem == .all || !add.staticAbilities.isEmpty) then
-              let effTs := g.effectTimestamp eid pos
-              raw := pushFast 3 raw effTs rem add.staticAbilities false none
-          | _ => pure ()
-        let sorted := raw.qsort fun a b =>
-          if a.ts.1 != b.ts.1 then a.ts.1 < b.ts.1
-          else if a.ts.2 != b.ts.2 then a.ts.2 < b.ts.2
-          else a.idx < b.idx
-        let mut acc := initStatics
-        let mut retains := !xIsStripped
-        let mut activeGrantedIdx : Array Nat := #[]
-        for e in sorted do
-          if (!e.requiresRetainsBase || retains) &&
-              (match e.requiresGrantedIdx? with
-               | some gi => activeGrantedIdx.contains gi
-               | none => true) then
-            if e.rem == .all then
-              acc := #[]
-              retains := false
-              activeGrantedIdx := #[]
-            if e.setsGrantedIdx then
-              activeGrantedIdx := activeGrantedIdx.push e.idx
-            acc := acc ++ e.add
-        return (acc, retains)
+        src.printed.staticAbilities.any fun ab =>
+          if target.isOnBattlefield then
+            pred ab || staticTransitivelyGrants pred 3 ab
+          else
+            (staticMayAffectZone zk ab && pred ab) ||
+              staticTransitivelyGrants (fun s => staticMayAffectZone zk s && pred s) 3 ab)
 
 private inductive L6TsSource where
   | fixed (ts : Nat × Nat)
@@ -8095,11 +8781,13 @@ private structure Layer6UnifiedEntry where
   addColorlessGrant : Bool := false
 deriving Inhabited
 
-/-- Shared single-pass Layer 6 evaluator across keywords, static abilities,
-triggered abilities, prowess, combat-Treasure grants, Iron Fist tap grants,
-ward costs, graveyard-copied / loyalty activated abilities, and mana grants,
-ordered by CR 613.7 / 613.7a / 613.7e timestamps and CR 613.8 dependencies. -/
-private def evalLayer6Aux (g : Game) (needStaticsTs kwOnly : Bool) : Nat → GameObject → Layer6State
+/-- Authoritative single Layer 6 evaluator across keywords, static abilities,
+triggered abilities, prowess, Iron Fist tap grants, ward costs, graveyard-copied /
+loyalty activated abilities, and mana grants, ordered by CR 613.7 / 613.7a / 613.7e
+timestamps and CR 613.8 dependencies. Guarded by `g.layerSummary` and a single pass
+over `g.battlefield` + `g.zoneObjects .command`. -/
+private def evalLayer6Aux (g : Game) (needStaticsTs : Bool) (mode : Layer6Mode) :
+    Nat → GameObject → Layer6State
   | peerFuel, o =>
     if o.isLkiSnapshot then
       let ts := if needStaticsTs then g.objectEntryTimestamp o else (0, 0)
@@ -8109,24 +8797,99 @@ private def evalLayer6Aux (g : Game) (needStaticsTs kwOnly : Bool) : Nat → Gam
         | some l6 => l6.activatedAbilities
         | none => if isFaceDownMasked o then #[] else o.printed.allActivatedAbilities
       { retainsBase := retains
-        kw := resolveProtectionKeywords o o.printed.keywords (dropUnchosen := false)
-        staticsWithTs := if kwOnly then #[] else o.printed.staticAbilities.map (·, ts)
-        triggers := if kwOnly then #[] else o.printed.triggeredAbilities
-        activated := if kwOnly then acts.filter (·.isEquip) else acts
-        wards := (o.lkiLayer6.map (·.wardCosts)).getD #[]
-        prowessCount := if kwOnly then 0 else (o.lkiLayer6.map (·.prowessCount)).getD 0
-        ironFistCount := if kwOnly then 0 else (o.lkiLayer6.map (·.ironFistTapGrants)).getD 0
+        kw := if mode == .statics then #[] else resolveProtectionKeywords o o.printed.keywords (dropUnchosen := false)
+        staticsWithTs := if mode == .keywords then #[] else o.printed.staticAbilities.map (·, ts)
+        triggers := if mode != .full then #[] else o.printed.triggeredAbilities
+        activated :=
+          if mode == .full then acts
+          else if mode == .keywords then acts.filter (·.isEquip)
+          else #[]
+        wards := if mode == .statics then #[] else (o.lkiLayer6.map (·.wardCosts)).getD #[]
+        prowessCount := if mode != .full then 0 else (o.lkiLayer6.map (·.prowessCount)).getD 0
+        ironFistCount := if mode != .full then 0 else (o.lkiLayer6.map (·.ironFistTapGrants)).getD 0
         manaGrants := #[]
         lanternGrant := false
         colorlessGrant := false }
     else
+    let ls := g.layerSummary
+    let hasCopy := ls.hasCopy
+    let hasStaticEff := ls.hasStaticAbilities
+    let bf := g.battlefield
+    let cmds := g.zoneObjects .command
+    let isStackAb := isStackAbilityObj o
+    -- Single pass over battlefield + command zone to collect attachments, emblems,
+    -- basic-land-set presence, static grant/strip presence, and kw-dependent L6 statics.
+    let (attachedHostIds, hasBoardBasicLandSet, hasBoardStaticGrant, hasPeerStaticOrStrip,
+         hasBoardKwDepL6, oAttachments, emblems) := Id.run do
+      if isStackAb then
+        return (#[], false, false, false, false, #[], #[])
+      let mut hostIds : Array ObjectId := #[]
+      let mut boardBasic := ls.hasBasicLandSet
+      let mut boardGrant := false
+      let mut peerGrantOrStrip := false
+      let mut boardKwDep := ls.hasCwAbilities
+      let mut oAtts : Array GameObject := #[]
+      let mut embs : Array GameObject := #[]
+      let checkBasic := !boardBasic
+      let checkKwDep := mode == .statics && !boardKwDep
+      if checkKwDep && ls.hasGrantedStaticAbilities then
+        for (_, s) in g.activeEffects do
+          match s with
+          | .layered _ (.abilities add _) d =>
+            if !boardKwDep && g.durationActive d && add.staticAbilities.any (isKwDepL6Static 3) then
+              boardKwDep := true
+          | _ => pure ()
+      for src in bf do
+        if let some hid := src.attachedTo then
+          if !hostIds.contains hid then hostIds := hostIds.push hid
+          if o.isOnBattlefield && hid == o.id && src.id != o.id then
+            oAtts := oAtts.push src
+        if !src.status.faceDown then
+          let srcBc := if hasCopy then g.baseCard src else src.printed
+          if !srcBc.staticAbilities.isEmpty then
+            for ab in srcBc.staticAbilities do
+              if checkBasic && !boardBasic && staticIsBasicLandSet 3 ab then
+                boardBasic := true
+              if !boardGrant && staticGrantsStatic ab then
+                boardGrant := true
+              if !peerGrantOrStrip &&
+                  ((!isAttachedHostStatic ab && staticGrantsOrStripsStatic ab) ||
+                    staticTransitivelyGrants staticGrantsOrStripsStatic 3 ab) then
+                peerGrantOrStrip := true
+              if checkKwDep && !boardKwDep && isKwDepL6Static 3 ab then
+                boardKwDep := true
+      for emb in cmds do
+        if !emb.printed.staticAbilities.isEmpty &&
+            (if hasCopy then g.baseCard emb else emb.printed).types.isEmpty then
+          embs := embs.push emb
+          for ab in emb.printed.staticAbilities do
+            if checkBasic && !boardBasic && staticIsBasicLandSet 3 ab then
+              boardBasic := true
+            if !boardGrant && staticGrantsStatic ab then
+              boardGrant := true
+            if !peerGrantOrStrip &&
+                (staticGrantsOrStripsStatic ab ||
+                  staticTransitivelyGrants staticGrantsOrStripsStatic 3 ab) then
+              peerGrantOrStrip := true
+            if checkKwDep && !boardKwDep && isKwDepL6Static 3 ab then
+              boardKwDep := true
+      return (hostIds, boardBasic, boardGrant, peerGrantOrStrip, boardKwDep, oAtts, embs)
+    let hasBasicLandSet := o.isOnBattlefield && hasBoardBasicLandSet
+    let hasAnyStaticGrant := ls.hasGrantedStaticAbilities || hasBoardStaticGrant
+    let trackKw : Bool := mode != .statics || hasBoardKwDepL6
+    let isFull : Bool := mode == .full
+    let isKwMode : Bool := mode == .keywords
+    let srcRelPred : StaticAbility → Bool :=
+      if isFull then staticAffectsAnyL6
+      else if trackKw then staticAffectsKeywordsL6
+      else staticGrantsOrStripsStatic
     let pushUniqMana (acc xs : Array ManaType) : Array ManaType :=
       xs.foldl (fun a t => if a.contains t then a else a.push t) acc
     let peerL6Of (x : GameObject) : Layer6State :=
       match peerFuel with
-      | fuel' + 1 => evalLayer6Aux g false true fuel' x
+      | fuel' + 1 => evalLayer6Aux g false .keywords fuel' x
       | 0 =>
-        let stripped := x.isOnBattlefield && g.hasActiveBasicLandSetEffect &&
+        let stripped := x.isOnBattlefield && hasBoardBasicLandSet &&
           (g.evalLayer4Full x).strippedRulesTextByBasicLandSet
         if isFaceDownMasked x || stripped then
           let ckws := keywordCounterAbilities x
@@ -8140,7 +8903,7 @@ private def evalLayer6Aux (g : Game) (needStaticsTs kwOnly : Bool) : Nat → Gam
     let peerKwOf (x : GameObject) : Array KeywordAbility :=
       if x.isLkiSnapshot then resolveProtectionKeywords x x.printed.keywords (dropUnchosen := false)
       else match peerFuel with
-        | fuel' + 1 => (evalLayer6Aux g false true fuel' x).kw
+        | fuel' + 1 => (evalLayer6Aux g false .keywords fuel' x).kw
         | 0 => (peerL6Of x).kw
     let peerHasKwExtra (x : GameObject) (kw : KeywordTag) : Bool :=
       match kw with
@@ -8148,6 +8911,21 @@ private def evalLayer6Aux (g : Game) (needStaticsTs kwOnly : Bool) : Nat → Gam
         if x.isLkiSnapshot then staticLkiHasKeyword x kw
         else g.layer6StateHasExtraKeyword x (peerL6Of x) kw
       | _ => false
+    let peerStaticsWithTs (x : GameObject) : Array (StaticAbility × (Nat × Nat)) :=
+      match peerFuel with
+      | fuel' + 1 => (evalLayer6Aux g true .statics fuel' x).staticsWithTs
+      | 0 =>
+        let xStripped := x.isOnBattlefield && hasBoardBasicLandSet &&
+          (g.evalLayer4Full x).strippedRulesTextByBasicLandSet
+        if isFaceDownMasked x || xStripped then #[]
+        else
+          let (xBc, xTs) := g.baseCardWithTs x
+          if xBc.staticAbilities.isEmpty then #[]
+          else
+            let xTcs := g.evalLayer3 x
+            let sas := if xTcs.isEmpty then xBc.staticAbilities
+              else xBc.staticAbilities.map (TextChange.applyStaticAbility xTcs)
+            sas.map (·, xTs)
     let grantedColorlessTwoAct : ActivatedAbility :=
       ActivatedAbility.manaAbility (.fixed #[.colorless, .colorless])
     let (bc, initBaseTs) :=
@@ -8155,12 +8933,16 @@ private def evalLayer6Aux (g : Game) (needStaticsTs kwOnly : Bool) : Nat → Gam
     let oTcs := g.evalLayer3 o
     let ctrl? := g.controllerOf o
     let oCtrl := ctrl?.getD o.owner
-    let l4 := if o.isOnBattlefield then g.evalLayer4Full o else
-      let (ts, subs, sups) := g.evalLayer4 o
-      { types := ts, subtypes := subs, supertypes := sups }
+    let needL4 := hasBasicLandSet || (isFull && o.isOnBattlefield) || ls.hasAbilities
+    let l4 : Layer4Result :=
+      if !needL4 then { types := #[], subtypes := #[], supertypes := #[] }
+      else if o.isOnBattlefield then g.evalLayer4Full o
+      else
+        let (ts, subs, sups) := g.evalLayer4 o
+        { types := ts, subtypes := subs, supertypes := sups }
     let oIsCreature := o.isOnBattlefield && l4.types.contains .creature
-    let oIsLand := !kwOnly && o.isOnBattlefield && l4.types.contains .land
-    let strippedByL4 := o.isOnBattlefield && l4.strippedRulesTextByBasicLandSet
+    let oIsLand := isFull && o.isOnBattlefield && l4.types.contains .land
+    let strippedByL4 := hasBasicLandSet && l4.strippedRulesTextByBasicLandSet
     -- CR 305.6: A land on the battlefield with a basic land type has the intrinsic
     -- mana ability `{T}: Add {color}` for each of its basic land types.
     let intrinsicLandMana : Array ActivatedAbility :=
@@ -8176,20 +8958,29 @@ private def evalLayer6Aux (g : Game) (needStaticsTs kwOnly : Bool) : Nat → Gam
       if !o.isOnBattlefield || mappedOwnStatics.isEmpty then #[]
       else
         mappedOwnStatics.filterMap fun ab =>
-          g.extractContinuousL6 o oCtrl o ab kwOnly (some peerKwOf) (some peerHasKwExtra)
+          if srcRelPred ab then
+            g.extractContinuousL6 o oCtrl o ab mode trackKw (some peerKwOf) (some peerHasKwExtra)
+          else none
     let initState : Layer6State :=
       if isFaceDownMasked o || strippedByL4 then
-        if kwOnly then {}
-        else { activated := intrinsicLandMana }
+        if isFull then { activated := intrinsicLandMana }
+        else {}
+      else if mode == .statics && !trackKw then
+        { retainsBase := true
+          staticsWithTs :=
+            if mappedOwnStatics.isEmpty then #[] else mappedOwnStatics.map (·, initBaseTs) }
       else
         let printedKw : Array KeywordAbility :=
           let rawKw :=
             if oTcs.isEmpty then bc.keywords
             else HasTextChange.applyTextChanges oTcs bc.keywords
           resolveProtectionKeywords o rawKw (dropUnchosen := false)
-        if kwOnly then
+        if !isFull then
           { retainsBase := true
             kw := printedKw
+            staticsWithTs :=
+              if isKwMode || mappedOwnStatics.isEmpty then #[]
+              else mappedOwnStatics.map (·, initBaseTs)
             wards := KeywordAbility.wardCosts printedKw }
         else
           let ownAct : Array ActivatedAbility :=
@@ -8224,39 +9015,13 @@ private def evalLayer6Aux (g : Game) (needStaticsTs kwOnly : Bool) : Nat → Gam
                 dedupIntrinsicLandMana
             wards := KeywordAbility.wardCosts printedKw
             prowessCount := KeywordAbility.prowessCount printedKw }
-    let hasCopy := g.activeEffects.any fun (_, s) =>
-      match s with
-      | .layered _ (.copy _) _ => true
-      | _ => false
-    let hasBasicLandSet := g.hasActiveBasicLandSetEffect
-    let hasCwStaticEff := g.hasCwStaticLayer6Effect
-    let hasStaticEff := g.hasAnyStaticLayer6Effect
-    let hasKwDep :=
-      if hasCwStaticEff then false
-      else g.hasKwDepAttStatic o (some hasCopy)
-    let peerStaticsWithTs (x : GameObject) : Array (StaticAbility × (Nat × Nat)) × Bool :=
-      match peerFuel with
-      | fuel' + 1 =>
-        if hasCwStaticEff || (!isStackAbilityObj x && hasKwDep) then
-          let st := evalLayer6Aux g true false fuel' x
-          (st.staticsWithTs, st.retainsBase)
-        else evalStaticsFast g true (some hasStaticEff) (some hasBasicLandSet) (some hasCopy) 4 x
-      | 0 => evalStaticsFast g true (some hasStaticEff) (some hasBasicLandSet) (some hasCopy) 4 x
-    let peerStaticsNoTs (x : GameObject) : Array (StaticAbility × (Nat × Nat)) × Bool :=
-      match peerFuel with
-      | fuel' + 1 =>
-        if hasCwStaticEff || (!isStackAbilityObj x && hasKwDep) then
-          let st := evalLayer6Aux g false false fuel' x
-          (st.staticsWithTs, st.retainsBase)
-        else evalStaticsFast g false (some hasStaticEff) (some hasBasicLandSet) (some hasCopy) 4 x
-      | 0 => evalStaticsFast g false (some hasStaticEff) (some hasBasicLandSet) (some hasCopy) 4 x
     let scopeMatchesL6 (cur : Layer6State) (sc : ObjectScope) : Bool :=
       match sc with
       | .objects ids => ids.contains o.id
       | .creaturesControlledBy p => oIsCreature && g.controlledBy o p
       | .creaturesWithout kw =>
         oIsCreature && kw.any (fun k => !cur.kw.contains k)
-      | .permanentsOfSubtype p s => o.isOnBattlefield && g.controlledBy o p && g.hasSubtype o s
+      | .permanentsOfSubtype p s => o.isOnBattlefield && g.controlledBy o p && l4.subtypes.contains s
     let entryApplies (cur : Layer6State) (e : Layer6UnifiedEntry) : Bool :=
       (!e.requiresRetainsBase || cur.retainsBase) &&
       (match e.requiresGrantedIdx? with
@@ -8269,18 +9034,25 @@ private def evalLayer6Aux (g : Game) (needStaticsTs kwOnly : Bool) : Nat → Gam
         match e.rem with
         | .none => cur
         | .loseIndestructible =>
-          if o.isOnBattlefield then
+          if o.isOnBattlefield && trackKw then
             { cur with kw := cur.kw.filter (· != Keyword.indestructible) }
           else cur
         | .all => {}
       let nextGranted :=
         if e.setsGrantedIdx then base.activeGrantedIdx.push e.idx else base.activeGrantedIdx
-      if kwOnly then
+      if isKwMode then
         { retainsBase := base.retainsBase
           activeGrantedIdx := nextGranted
           kw := KeywordAbility.merge base.kw e.addKw
           activated := base.activated ++ e.addActivated
           wards := base.wards ++ e.addWards }
+      else if mode == .statics then
+        { retainsBase := base.retainsBase
+          activeGrantedIdx := nextGranted
+          kw := if trackKw then KeywordAbility.merge base.kw e.addKw else base.kw
+          staticsWithTs := base.staticsWithTs ++ e.addStatics
+          activated := if trackKw then base.activated ++ e.addActivated else base.activated
+          wards := if trackKw then base.wards ++ e.addWards else base.wards }
       else
         { retainsBase := base.retainsBase
           activeGrantedIdx := nextGranted
@@ -8305,10 +9077,12 @@ private def evalLayer6Aux (g : Game) (needStaticsTs kwOnly : Bool) : Nat → Gam
             if !o.isOnBattlefield || d.addStatics.isEmpty then #[]
             else
               d.addStatics.filterMap fun ab =>
-                g.extractContinuousL6 o oCtrl o ab kwOnly (some peerKwOf) (some peerHasKwExtra)
+                if srcRelPred ab then
+                  g.extractContinuousL6 o oCtrl o ab mode trackKw (some peerKwOf) (some peerHasKwExtra)
+                else none
         let hasSelf := !grantedDeltas.isEmpty
         let hasDirect :=
-          d.rem != .none || !d.addKw.isEmpty || (!kwOnly && !d.addStatics.isEmpty) ||
+          d.rem != .none || !d.addKw.isEmpty || (!isKwMode && !d.addStatics.isEmpty) ||
             !d.addTriggers.isEmpty || !d.addActivated.isEmpty || !d.addWards.isEmpty ||
             d.addProwess > 0 || !d.addMana.isEmpty || d.addLantern
         if !hasDirect && !hasSelf then pending
@@ -8323,9 +9097,9 @@ private def evalLayer6Aux (g : Game) (needStaticsTs kwOnly : Bool) : Nat → Gam
             setsGrantedIdx := hasSelf
             rem := d.rem
             addKw := d.addKw
-            addStaticsRaw := if !kwOnly && needStaticsTs then d.addStatics else #[]
+            addStaticsRaw := if !isKwMode && needStaticsTs then d.addStatics else #[]
             addStatics :=
-              if kwOnly || needStaticsTs || d.addStatics.isEmpty then #[]
+              if isKwMode || needStaticsTs || d.addStatics.isEmpty then #[]
               else d.addStatics.map (·, (0, 0))
             addTriggers := d.addTriggers
             addActivated := d.addActivated
@@ -8352,7 +9126,7 @@ private def evalLayer6Aux (g : Game) (needStaticsTs kwOnly : Bool) : Nat → Gam
       for d in ownSelfDeltas do
         pending := pushDelta pending .base d (requiresRetainsBase := true)
       -- 1. All 15 CR 122.1b keyword counters (CR 613.7c), replicating cumulative counters.
-      if !o.status.counters.isEmpty then
+      if trackKw && !o.status.counters.isEmpty then
         for (k, kw) in CounterKind.keywordCounters do
           let cnt := o.status.counterCount k
           if cnt > 0 then
@@ -8361,206 +9135,204 @@ private def evalLayer6Aux (g : Game) (needStaticsTs kwOnly : Bool) : Nat → Gam
               idx := pending.size
               scope := .objects #[o.id]
               addKw := kwArr
-              addTriggers := if kwOnly then #[] else expandedKeywordTriggers kwArr
-              addProwess := KeywordAbility.prowessCount kwArr
+              addTriggers := if isFull then expandedKeywordTriggers kwArr else #[]
+              addProwess := if isFull then KeywordAbility.prowessCount kwArr else 0
             })
-      if !isStackAbilityObj o then
-        let anyAttached := g.objects.any fun a => a.isOnBattlefield && a.attachedTo.isSome
-        let hasPeerStaticOrStrip :=
-          g.objects.any fun p =>
-            (p.isOnBattlefield && !p.status.faceDown &&
-              let pBc := if hasCopy then g.baseCard p else p.printed
-              !pBc.staticAbilities.isEmpty &&
-                pBc.staticAbilities.any fun ab =>
-                  (!isAttachedHostStatic ab && staticGrantsOrStripsStatic ab) ||
-                    staticTransitivelyGrants staticGrantsOrStripsStatic 3 ab) ||
-            (p.zone == .command && !p.printed.staticAbilities.isEmpty &&
-              (if hasCopy then g.baseCard p else p.printed).types.isEmpty &&
-              p.printed.staticAbilities.any fun ab =>
-                staticGrantsOrStripsStatic ab ||
-                  staticTransitivelyGrants staticGrantsOrStripsStatic 3 ab)
+      if !isStackAb then
+        let globalSimple := !hasStaticEff && !hasBoardBasicLandSet && !hasPeerStaticOrStrip
         if o.isOnBattlefield then
           -- 2. Attached Auras and Equipment at CR 613.7a / 613.7e timestamp (`max(attachmentTs, abTs)`).
-          if anyAttached then
-            for att in g.objects do
-              if att.isOnBattlefield && att.attachedTo == some o.id && att.id != o.id then
-                let attCtrl := g.controllerOf att |>.getD att.owner
-                let attSimple :=
-                  !hasStaticEff && !hasBasicLandSet && !hasPeerStaticOrStrip && !att.status.faceDown &&
-                    !(g.objects.any fun a2 =>
-                      a2.isOnBattlefield && a2.attachedTo == some att.id && a2.id != att.id)
-                if attSimple then
-                  let attBc := if hasCopy then g.baseCard att else att.printed
-                  if !attBc.staticAbilities.isEmpty then
-                    let attTcs := g.evalLayer3 att
-                    for ab0 in attBc.staticAbilities do
-                      let ab := TextChange.applyStaticAbility attTcs ab0
-                      if let some d := g.extractContinuousL6 att attCtrl o ab kwOnly (some peerKwOf) (some peerHasKwExtra) then
-                        pending := pushDelta pending (.attachBase att) d
-                else
-                  let (attStatics, _) := peerStaticsWithTs att
+          for att in oAttachments do
+            let attBc := if hasCopy then g.baseCard att else att.printed
+            let attSkip :=
+              !hasAnyStaticGrant &&
+                (att.status.faceDown || attBc.staticAbilities.isEmpty ||
+                  !attBc.staticAbilities.any srcRelPred)
+            if !attSkip then
+              let attCtrl := g.controllerOf att |>.getD att.owner
+              let attSimple := globalSimple && !att.status.faceDown && !attachedHostIds.contains att.id
+              if attSimple then
+                let attTcs := g.evalLayer3 att
+                for ab0 in attBc.staticAbilities do
+                  if srcRelPred ab0 then
+                    let ab := if attTcs.isEmpty then ab0 else TextChange.applyStaticAbility attTcs ab0
+                    if let some d := g.extractContinuousL6 att attCtrl o ab mode trackKw (some peerKwOf) (some peerHasKwExtra) then
+                      pending := pushDelta pending (.attachBase att) d
+              else
+                let attStatics := peerStaticsWithTs att
+                if !attStatics.isEmpty then
                   let attAttachTs := g.attachmentTimestamp att o.id
                   for (ab, abTs) in attStatics do
-                    if let some d := g.extractContinuousL6 att attCtrl o ab kwOnly (some peerKwOf) (some peerHasKwExtra) then
-                      pending := pushDelta pending (.fixed (maxTs attAttachTs abTs)) d
+                    if srcRelPred ab then
+                      if let some d := g.extractContinuousL6 att attCtrl o ab mode trackKw (some peerKwOf) (some peerHasKwExtra) then
+                        pending := pushDelta pending (.fixed (maxTs attAttachTs abTs)) d
           -- 3. Peer battlefield permanents and command-zone emblems (CR 114.4 / 613.7a / 613.7d).
-          for src in g.objects do
-            if src.isOnBattlefield && src.id != o.id && src.attachedTo != some o.id then
-              let srcCtrl := g.controllerOf src |>.getD src.owner
-              let srcSimple :=
-                !hasStaticEff && !hasBasicLandSet && !hasPeerStaticOrStrip && !src.status.faceDown &&
-                  !(anyAttached && g.objects.any fun a2 =>
-                    a2.isOnBattlefield && a2.attachedTo == some src.id && a2.id != src.id)
-              if srcSimple then
-                let srcBc := if hasCopy then g.baseCard src else src.printed
-                if !srcBc.staticAbilities.isEmpty then
+          for src in bf do
+            if src.id != o.id && src.attachedTo != some o.id then
+              let srcBc := if hasCopy then g.baseCard src else src.printed
+              let srcSkip :=
+                !hasAnyStaticGrant &&
+                  (src.status.faceDown || srcBc.staticAbilities.isEmpty ||
+                    !srcBc.staticAbilities.any (fun ab => !isAttachedHostStatic ab && srcRelPred ab))
+              if !srcSkip then
+                let srcCtrl := g.controllerOf src |>.getD src.owner
+                let srcSimple := globalSimple && !src.status.faceDown && !attachedHostIds.contains src.id
+                if srcSimple then
                   let srcTcs := g.evalLayer3 src
                   for ab0 in srcBc.staticAbilities do
-                    let ab := TextChange.applyStaticAbility srcTcs ab0
-                    if let some d := g.extractContinuousL6 src srcCtrl o ab kwOnly (some peerKwOf) (some peerHasKwExtra) then
+                    if !isAttachedHostStatic ab0 && srcRelPred ab0 then
+                      let ab := if srcTcs.isEmpty then ab0 else TextChange.applyStaticAbility srcTcs ab0
+                      if let some d := g.extractContinuousL6 src srcCtrl o ab mode trackKw (some peerKwOf) (some peerHasKwExtra) then
+                        pending := pushDelta pending (.peerBase src) d
+                else
+                  let srcStatics := peerStaticsWithTs src
+                  for (ab, abTs) in srcStatics do
+                    if srcRelPred ab then
+                      if let some d := g.extractContinuousL6 src srcCtrl o ab mode trackKw (some peerKwOf) (some peerHasKwExtra) then
+                        pending := pushDelta pending (.fixed abTs) d
+          for emb in emblems do
+            if emb.printed.staticAbilities.any srcRelPred then
+              let srcCtrl := g.controllerOf emb |>.getD emb.owner
+              for ab in emb.printed.staticAbilities do
+                if srcRelPred ab then
+                  if let some d := g.extractContinuousL6 emb srcCtrl o ab mode trackKw (some peerKwOf) (some peerHasKwExtra) then
+                    pending := pushDelta pending (.objEntry emb) d
+        else
+          -- 3b. Non-battlefield non-stack-ability objects receiving abilities from battlefield
+          -- statics and command-zone emblems, preserving granted timestamps (CR 114.4 / 613.7a).
+          let zk := o.zone.kind
+          for src in bf do
+            let srcBc := if hasCopy then g.baseCard src else src.printed
+            let srcSkip :=
+              !hasAnyStaticGrant &&
+                (src.status.faceDown || srcBc.staticAbilities.isEmpty ||
+                  !srcBc.staticAbilities.any (fun ab => staticMayAffectZone zk ab && srcRelPred ab))
+            if !srcSkip then
+              let srcCtrl := g.controllerOf src |>.getD src.owner
+              let srcSimple := globalSimple && !src.status.faceDown && !attachedHostIds.contains src.id
+              if srcSimple then
+                let srcTcs := g.evalLayer3 src
+                for ab0 in srcBc.staticAbilities do
+                  if staticMayAffectZone zk ab0 && srcRelPred ab0 then
+                    let ab := if srcTcs.isEmpty then ab0 else TextChange.applyStaticAbility srcTcs ab0
+                    if let some d := g.extractContinuousL6 src srcCtrl o ab mode trackKw (some peerKwOf) (some peerHasKwExtra) then
                       pending := pushDelta pending (.peerBase src) d
               else
-                let (srcStaticsNoTs, _) := peerStaticsNoTs src
-                if !srcStaticsNoTs.isEmpty then
-                  let (srcStatics, _) := peerStaticsWithTs src
-                  for (ab, abTs) in srcStatics do
-                    if let some d := g.extractContinuousL6 src srcCtrl o ab kwOnly (some peerKwOf) (some peerHasKwExtra) then
+                let srcStatics := peerStaticsWithTs src
+                for (ab, abTs) in srcStatics do
+                  if staticMayAffectZone zk ab && srcRelPred ab then
+                    if let some d := g.extractContinuousL6 src srcCtrl o ab mode trackKw (some peerKwOf) (some peerHasKwExtra) then
                       pending := pushDelta pending (.fixed abTs) d
-            else if src.zone == .command && !src.printed.staticAbilities.isEmpty &&
-                (if hasCopy then g.baseCard src else src.printed).types.isEmpty then
-              let embStatics := src.printed.staticAbilities
-              let srcCtrl := g.controllerOf src |>.getD src.owner
-              for ab in embStatics do
-                if let some d := g.extractContinuousL6 src srcCtrl o ab kwOnly (some peerKwOf) (some peerHasKwExtra) then
-                  pending := pushDelta pending (.objEntry src) d
-        else
-          -- 3b. Non-battlefield non-stack-ability objects (stack spells, hand, graveyard,
-          -- exile, library, command) receiving abilities from battlefield statics and
-          -- command-zone emblems, preserving granted timestamps (CR 114.4 / 613.7a).
-          let zk := o.zone.kind
-          for src in g.objects do
-            if src.isOnBattlefield then
-              let srcCtrl := g.controllerOf src |>.getD src.owner
-              let srcSimple :=
-                !hasStaticEff && !hasBasicLandSet && !hasPeerStaticOrStrip && !src.status.faceDown &&
-                  !(anyAttached && g.objects.any fun a2 =>
-                    a2.isOnBattlefield && a2.attachedTo == some src.id && a2.id != src.id)
-              if srcSimple then
-                let srcBc := if hasCopy then g.baseCard src else src.printed
-                if !srcBc.staticAbilities.isEmpty then
-                  let srcTcs := g.evalLayer3 src
-                  for ab0 in srcBc.staticAbilities do
-                    if staticMayAffectZone zk ab0 then
-                      let ab := TextChange.applyStaticAbility srcTcs ab0
-                      if let some d := g.extractContinuousL6 src srcCtrl o ab kwOnly (some peerKwOf) (some peerHasKwExtra) then
-                        pending := pushDelta pending (.peerBase src) d
-              else
-                let (srcStaticsNoTs, _) := peerStaticsNoTs src
-                if srcStaticsNoTs.any (fun (ab, _) => staticMayAffectZone zk ab) then
-                  let (srcStatics, _) := peerStaticsWithTs src
-                  for (ab, abTs) in srcStatics do
-                    if staticMayAffectZone zk ab then
-                      if let some d := g.extractContinuousL6 src srcCtrl o ab kwOnly (some peerKwOf) (some peerHasKwExtra) then
-                        pending := pushDelta pending (.fixed abTs) d
-            else if src.zone == .command && (g.baseCard src).types.isEmpty then
-              let embStatics := src.printed.staticAbilities
-              if !embStatics.isEmpty then
-                let srcCtrl := g.controllerOf src |>.getD src.owner
-                for ab in embStatics do
-                  if staticMayAffectZone zk ab then
-                    if let some d := g.extractContinuousL6 src srcCtrl o ab kwOnly (some peerKwOf) (some peerHasKwExtra) then
-                      pending := pushDelta pending (.objEntry src) d
+          for emb in emblems do
+            if emb.printed.staticAbilities.any (fun ab => staticMayAffectZone zk ab && srcRelPred ab) then
+              let srcCtrl := g.controllerOf emb |>.getD emb.owner
+              for ab in emb.printed.staticAbilities do
+                if staticMayAffectZone zk ab && srcRelPred ab then
+                  if let some d := g.extractContinuousL6 emb srcCtrl o ab mode trackKw (some peerKwOf) (some peerHasKwExtra) then
+                    pending := pushDelta pending (.objEntry emb) d
       -- 4. Active Layer 6 continuous effects and Emrakul colorless mana grants (CR 613.7b).
-      for pos in [0:g.activeEffects.size] do
-        let (eid, s) := g.activeEffects[pos]!
-        match s with
-        | .layered sc (.abilities add rem) d =>
-          if g.durationActive d && g.effectPhasingAllows o eid sc d then
-            let grantedStatics := add.staticAbilities
-            let fsKw : Array KeywordAbility :=
-              if add.firstStrikeOnYourTurn && ctrl?.any g.isOnActiveTeam then
-                #[Keyword.firstStrike]
-              else #[]
-            let grantedDeltas : Array Layer6Delta :=
-              if !o.isOnBattlefield || grantedStatics.isEmpty then #[]
+      if ls.hasAbilities || (isFull && ls.hasColorlessGrant) then
+        for pos in [0:g.activeEffects.size] do
+          let (eid, s) := g.activeEffects[pos]!
+          match s with
+          | .layered sc (.abilities add rem) d =>
+            if (isFull || trackKw || rem == .all || !add.staticAbilities.isEmpty) &&
+                g.durationActive d && g.effectPhasingAllows o eid sc d then
+              let grantedStatics := add.staticAbilities
+              let fsKw : Array KeywordAbility :=
+                if trackKw && add.firstStrikeOnYourTurn && ctrl?.any g.isOnActiveTeam then
+                  #[Keyword.firstStrike]
+                else #[]
+              let grantedDeltas : Array Layer6Delta :=
+                if !o.isOnBattlefield || grantedStatics.isEmpty then #[]
+                else
+                  grantedStatics.filterMap fun ab =>
+                    if srcRelPred ab then
+                      g.extractContinuousL6 o oCtrl o ab mode trackKw (some peerKwOf) (some peerHasKwExtra)
+                    else none
+              let splitGrantedDeltas := !grantedDeltas.isEmpty
+              let resolvedAddKw : Array KeywordAbility :=
+                if !trackKw || add.keywords.isEmpty then #[]
+                else if add.keywords.any isSourceBoundProtection then
+                  let durSrcId? : Option ObjectId :=
+                    match d with
+                    | .whileSourceOnBattlefield sid
+                    | .whileTapped sid
+                    | .untilSourceLeaves sid
+                    | .whileSourceHasCounter sid _
+                    | .whileInZone sid _ => some sid
+                    | _ => none
+                  let grantorId? : Option ObjectId :=
+                    ((g.effectCreatedInfo? eid).bind (fun (_, c) => oneShotCauseSourceId? c)).orElse
+                      (fun _ => durSrcId?)
+                  match grantorId?.bind g.damageSourceById? with
+                  | some grantor => resolveProtectionKeywords grantor add.keywords (dropUnchosen := true)
+                  | none => add.keywords.filter (!isSourceBoundProtection ·)
+                else add.keywords
+              let addKw := KeywordAbility.merge resolvedAddKw fsKw
+              let mut grantIdx? : Option Nat := none
+              if !isFull then
+                let addAct :=
+                  if trackKw then
+                    (KeywordAbility.expandAll resolvedAddKw).activatedAbilities.filter (·.isEquip)
+                  else #[]
+                let addWards := if trackKw then KeywordAbility.wardCosts resolvedAddKw else #[]
+                let keepStatics := !isKwMode && !grantedStatics.isEmpty
+                if rem != .none || !addKw.isEmpty || keepStatics || !addAct.isEmpty ||
+                    !addWards.isEmpty || splitGrantedDeltas then
+                  let gi := pending.size
+                  if splitGrantedDeltas then grantIdx? := some gi
+                  pending := pending.push (.eff eid pos, {
+                    idx := gi
+                    scope := sc
+                    setsGrantedIdx := splitGrantedDeltas
+                    rem := rem
+                    addKw := addKw
+                    addStaticsRaw := if keepStatics && needStaticsTs then grantedStatics else #[]
+                    addStatics :=
+                      if !keepStatics || needStaticsTs then #[]
+                      else grantedStatics.map (·, (0, 0))
+                    addActivated := addAct
+                    addWards := addWards
+                  })
               else
-                grantedStatics.filterMap fun ab =>
-                  g.extractContinuousL6 o oCtrl o ab kwOnly (some peerKwOf) (some peerHasKwExtra)
-            let splitGrantedDeltas := !grantedDeltas.isEmpty
-            let resolvedAddKw : Array KeywordAbility :=
-              if add.keywords.any isSourceBoundProtection then
-                let durSrcId? : Option ObjectId :=
-                  match d with
-                  | .whileSourceOnBattlefield sid
-                  | .whileTapped sid
-                  | .untilSourceLeaves sid
-                  | .whileSourceHasCounter sid _
-                  | .whileInZone sid _ => some sid
-                  | _ => none
-                let grantorId? : Option ObjectId :=
-                  ((g.effectCreatedInfo? eid).bind (fun (_, c) => oneShotCauseSourceId? c)).orElse
-                    (fun _ => durSrcId?)
-                match grantorId?.bind g.damageSourceById? with
-                | some grantor => resolveProtectionKeywords grantor add.keywords (dropUnchosen := true)
-                | none => add.keywords.filter (!isSourceBoundProtection ·)
-              else add.keywords
-            let addKw := KeywordAbility.merge resolvedAddKw fsKw
-            let mut grantIdx? : Option Nat := none
-            if kwOnly then
-              let addAct :=
-                (KeywordAbility.expandAll resolvedAddKw).activatedAbilities.filter (·.isEquip)
-              let addWards := KeywordAbility.wardCosts resolvedAddKw
-              if rem != .none || !addKw.isEmpty || !addAct.isEmpty || !addWards.isEmpty ||
-                  splitGrantedDeltas then
-                let gi := pending.size
-                if splitGrantedDeltas then grantIdx? := some gi
-                pending := pending.push (.eff eid pos, {
-                  idx := gi
-                  scope := sc
-                  setsGrantedIdx := splitGrantedDeltas
-                  rem := rem
-                  addKw := addKw
-                  addActivated := addAct
-                  addWards := addWards
-                })
-            else
-              let grantedTrigs := add.triggeredAbilities ++ expandedKeywordTriggers resolvedAddKw
-              let addAct := (KeywordAbility.expandAll resolvedAddKw).activatedAbilities
-              let addWards := KeywordAbility.wardCosts resolvedAddKw
-              let addProw := KeywordAbility.prowessCount resolvedAddKw
-              if rem != .none || !addKw.isEmpty || !grantedStatics.isEmpty ||
-                  !grantedTrigs.isEmpty || !addAct.isEmpty || !addWards.isEmpty ||
-                  addProw > 0 || add.ironFistTapGrants > 0 || splitGrantedDeltas then
-                let gi := pending.size
-                if splitGrantedDeltas then grantIdx? := some gi
-                pending := pending.push (.eff eid pos, {
-                  idx := gi
-                  scope := sc
-                  setsGrantedIdx := splitGrantedDeltas
-                  rem := rem
-                  addKw := addKw
-                  addStaticsRaw := if needStaticsTs then grantedStatics else #[]
-                  addStatics :=
-                    if needStaticsTs || grantedStatics.isEmpty then #[]
-                    else grantedStatics.map (·, (0, 0))
-                  addTriggers := grantedTrigs
-                  addActivated := addAct
-                  addWards := addWards
-                  addProwess := addProw
-                  addIronFist := add.ironFistTapGrants
-                })
-            if let some gi := grantIdx? then
-              for dl in grantedDeltas do
-                pending := pushDelta pending (.grantedOnTarget (.eff eid pos)) dl (requiresGrantedIdx? := some gi)
-        | .permission _ (.colorlessGrant landId _) d =>
-          if !kwOnly && o.isOnBattlefield && landId == o.id && g.durationActive d then
-            pending := pending.push (.eff eid pos, {
-              idx := pending.size
-              scope := .objects #[o.id]
-              addActivated := #[grantedColorlessTwoAct]
-              addColorlessGrant := true
-            })
-        | _ => pure ()
+                let grantedTrigs := add.triggeredAbilities ++ expandedKeywordTriggers resolvedAddKw
+                let addAct := (KeywordAbility.expandAll resolvedAddKw).activatedAbilities
+                let addWards := KeywordAbility.wardCosts resolvedAddKw
+                let addProw := KeywordAbility.prowessCount resolvedAddKw
+                if rem != .none || !addKw.isEmpty || !grantedStatics.isEmpty ||
+                    !grantedTrigs.isEmpty || !addAct.isEmpty || !addWards.isEmpty ||
+                    addProw > 0 || add.ironFistTapGrants > 0 || splitGrantedDeltas then
+                  let gi := pending.size
+                  if splitGrantedDeltas then grantIdx? := some gi
+                  pending := pending.push (.eff eid pos, {
+                    idx := gi
+                    scope := sc
+                    setsGrantedIdx := splitGrantedDeltas
+                    rem := rem
+                    addKw := addKw
+                    addStaticsRaw := if needStaticsTs then grantedStatics else #[]
+                    addStatics :=
+                      if needStaticsTs || grantedStatics.isEmpty then #[]
+                      else grantedStatics.map (·, (0, 0))
+                    addTriggers := grantedTrigs
+                    addActivated := addAct
+                    addWards := addWards
+                    addProwess := addProw
+                    addIronFist := add.ironFistTapGrants
+                  })
+              if let some gi := grantIdx? then
+                for dl in grantedDeltas do
+                  pending := pushDelta pending (.grantedOnTarget (.eff eid pos)) dl (requiresGrantedIdx? := some gi)
+          | .permission _ (.colorlessGrant landId _) d =>
+            if isFull && o.isOnBattlefield && landId == o.id && g.durationActive d then
+              pending := pending.push (.eff eid pos, {
+                idx := pending.size
+                scope := .objects #[o.id]
+                addActivated := #[grantedColorlessTwoAct]
+                addColorlessGrant := true
+              })
+          | _ => pure ()
       if pending.isEmpty then return initState
       if pending.size == 1 && !needStaticsTs then
         let e := pending[0]!.2
@@ -8606,39 +9378,16 @@ private def evalLayer6Aux (g : Game) (needStaticsTs kwOnly : Bool) : Nat → Gam
 /-- Evaluate `o`'s Layer 6 state without computing static-ability timestamps when
 only triggers, activated abilities, wards, or flags are needed. -/
 private def evalLayer6Fast (g : Game) (o : GameObject) : Layer6State :=
-  evalLayer6Aux g false false 1 o
+  evalLayer6Aux g false .full 2 o
 
 /-- Evaluate `o`'s complete Layer 6 state including CR 613.7a static-ability
 timestamps (CR 613.1f / 613.7 / 613.8). -/
 def evalLayer6 (g : Game) (o : GameObject) : Layer6State :=
-  evalLayer6Aux g true false 1 o
+  evalLayer6Aux g true .full 2 o
 
 /-- Evaluated static abilities of `o` in Layer 6 (CR 613.1f / 613.7 / 613.8). -/
 def staticAbilities (g : Game) (o : GameObject) : Array StaticAbility :=
-  if o.isLkiSnapshot then o.printed.staticAbilities
-  else
-  let hasCopy := g.activeEffects.any fun (_, s) =>
-    match s with
-    | .layered _ (.copy _) _ => true
-    | _ => false
-  let hasEff := g.hasAnyStaticLayer6Effect
-  let hasPeerOrEmb :=
-    !isStackAbilityObj o &&
-      g.hasPeerOrEmblemStaticLayer6 o staticGrantsOrStripsStatic (some hasCopy)
-  let hasBasicLandSet? := if o.isOnBattlefield then some g.hasActiveBasicLandSetEffect else none
-  if !hasEff && !hasPeerOrEmb && !(hasBasicLandSet?.getD false) then
-    if isFaceDownMasked o then #[]
-    else
-      let bc := if hasCopy then g.baseCard o else o.printed
-      if bc.staticAbilities.isEmpty then #[]
-      else
-        let tcs := g.evalLayer3 o
-        if tcs.isEmpty then bc.staticAbilities
-        else bc.staticAbilities.map (TextChange.applyStaticAbility tcs)
-  else if g.hasCwStaticLayer6Effect || g.hasKwDepAttStatic o (some hasCopy) then
-    (g.evalLayer6Fast o).staticsWithTs.map Prod.fst
-  else
-    (evalStaticsFast g false (some hasEff) (some (hasBasicLandSet?.getD g.hasActiveBasicLandSetEffect)) (some hasCopy) 4 o).1.map Prod.fst
+  (evalLayer6Aux g false .statics 2 o).staticsWithTs.map Prod.fst
 
 /-- Whether `o` currently has hexproof and indestructible from a Saga lore-threshold
 static ability (Tom Bombadil, CR 604.2 / 613.1f). -/
@@ -8655,43 +9404,11 @@ def loreThresholdProtection (g : Game) (o : GameObject) : Bool :=
 /-- Whether `o`'s base/printed abilities still apply after Layer 6 ability
 removals in CR 613.7 / 613.8 order (CR 613.1f). -/
 def retainsPrintedAbilities (g : Game) (o : GameObject) : Bool :=
-  if o.isLkiSnapshot then
-    (o.lkiLayer6.map (·.retainsPrintedAbilities)).getD (!isFaceDownMasked o)
-  else
-  let hasCopy := g.activeEffects.any fun (_, s) =>
-    match s with
-    | .layered _ (.copy _) _ => true
-    | _ => false
-  let hasEff := g.hasAnyStaticLayer6Effect
-  let hasPeerOrEmbStrip :=
-    !isStackAbilityObj o &&
-      g.hasPeerOrEmblemStaticLayer6 o staticStripsAbilities (some hasCopy)
-  let hasBasicLandSet? := if o.isOnBattlefield then some g.hasActiveBasicLandSetEffect else none
-  if !hasEff && !hasPeerOrEmbStrip && !(hasBasicLandSet?.getD false) then
-    !isFaceDownMasked o
-  else if g.hasCwStaticLayer6Effect || g.hasKwDepAttStatic o (some hasCopy) then
-    (g.evalLayer6Fast o).retainsBase
-  else
-    (evalStaticsFast g false (some hasEff) (some (hasBasicLandSet?.getD g.hasActiveBasicLandSetEffect)) (some hasCopy) 4 o).2
+  (evalLayer6Aux g false .statics 2 o).retainsBase
 
 /-- Evaluated keywords of `o` in Layer 6 (CR 613.1f / 613.7 / 613.8). -/
 def currentKeywords (g : Game) (o : GameObject) : Array KeywordAbility :=
-  if o.isLkiSnapshot then
-    resolveProtectionKeywords o o.printed.keywords (dropUnchosen := false)
-  else if !o.isOnBattlefield && o.zone != .stack && o.status.counters.isEmpty &&
-      !g.activeEffects.any (fun (_, s) =>
-        match s with | .layered _ (.abilities ..) d => g.durationActive d | _ => false) &&
-      !(!isStackAbilityObj o && g.hasPeerOrEmblemStaticLayer6 o staticAffectsKeywords) then
-    if isFaceDownMasked o then #[]
-    else
-      let bc := g.baseCard o
-      let oTcs := g.evalLayer3 o
-      let kws :=
-        if oTcs.isEmpty then bc.keywords
-        else HasTextChange.applyTextChanges oTcs bc.keywords
-      resolveProtectionKeywords o kws (dropUnchosen := false)
-  else
-    (evalLayer6Aux g false true 1 o).kw
+  (evalLayer6Aux g false .keywords 2 o).kw
 
 @[inline] def effectiveKeywords (g : Game) (o : GameObject) : Array KeywordAbility :=
   g.currentKeywords o
@@ -8810,61 +9527,7 @@ def hasSummoningSickness (g : Game) (o : GameObject) : Bool :=
 
 /-- Evaluated triggered abilities of `o` in Layer 6 (CR 613.1f / 613.7 / 613.8). -/
 def triggeredAbilities (g : Game) (o : GameObject) : Array TriggeredAbility :=
-  if o.isLkiSnapshot then
-    o.printed.triggeredAbilities
-  else
-  let hasTrigEff := g.activeEffects.any fun (_, s) =>
-    match s with
-    | .layered _ (.abilities add rem) d =>
-      g.durationActive d &&
-        (rem == .all || !add.triggeredAbilities.isEmpty || !add.staticAbilities.isEmpty ||
-          !(expandedKeywordTriggers add.keywords).isEmpty)
-    | _ => false
-  let hasAtt :=
-    o.isOnBattlefield &&
-      g.objects.any fun att => att.isOnBattlefield && att.attachedTo == some o.id && att.id != o.id
-  let trigOrStripStatic : StaticAbility → Bool
-    | .continuous _ _ mod =>
-      modAnyLeaf (fun
-        | .loseAllAbilities => true
-        | .grantTriggered trs => !trs.isEmpty
-        | .grantKeywords ks => !(KeywordAbility.expandAll ks).triggeredAbilities.isEmpty
-        | .grantStatic sas => !sas.isEmpty
-        | _ => false) mod
-    | _ => false
-  let hasSelfTrigOrStrip :=
-    o.isOnBattlefield && !isFaceDownMasked o &&
-      (g.baseCard o).staticAbilities.any trigOrStripStatic
-  let hasPeerOrEmbTrigOrStrip :=
-    !isStackAbilityObj o && g.hasPeerOrEmblemStaticLayer6 o trigOrStripStatic
-  let hasTrigCounter :=
-    !o.status.counters.isEmpty &&
-      (o.status.counterCount .exalted > 0 || o.status.counterCount .decayed > 0)
-  if !hasTrigEff && !hasAtt && !hasSelfTrigOrStrip && !hasPeerOrEmbTrigOrStrip && !hasTrigCounter &&
-      !(o.isOnBattlefield && g.hasActiveBasicLandSetEffect) then
-    if isFaceDownMasked o then #[]
-    else
-      let bc := g.baseCard o
-      let impTrig : Array TriggeredAbility :=
-        if bc.impending.isSome then #[TriggeredAbility.impendingEndStep]
-        else #[]
-      let kwTrigs := expandedKeywordTriggers bc.keywords
-      let rawPrintedTrigs :=
-        if bc.isMarduOrJeskaiChoice && o.status.chosenAnchor != some "Jeskai" then
-          bc.triggeredAbilities.filter fun ab =>
-            match ab.effect.body with
-            | .ifCond (.exists (.filter .this (.chosenAnchorIs "Jeskai"))) _ _ => false
-            | _ => true
-        else bc.triggeredAbilities
-      if rawPrintedTrigs.isEmpty then impTrig ++ kwTrigs
-      else
-        let tcs := g.evalLayer3 o
-        let base :=
-          if tcs.isEmpty then rawPrintedTrigs
-          else rawPrintedTrigs.map (TextChange.applyTriggeredAbility tcs)
-        base ++ impTrig ++ kwTrigs
-  else
-    (g.evalLayer6Fast o).triggers
+  (g.evalLayer6Fast o).triggers
 
 /-- Greatest chapter number among the Layer-6 chapter abilities currently on `o`
 (CR 715.2d / 613.1f). Returns `0` when `o` has no chapter abilities (including
@@ -8875,13 +9538,7 @@ def finalChapterNumber (g : Game) (o : GameObject) : Nat :=
 /-- Prowess triggers of `o`, one for each instance evaluated in Layer 6
 timestamp order (CR 613.1f / 613.7 / 702.108). -/
 def prowessTriggers (g : Game) (o : GameObject) : Array TriggeredAbility :=
-  if o.isLkiSnapshot then
-    let cnt := (o.lkiLayer6.map (·.prowessCount)).getD 0
-    if cnt == 0 then #[]
-    else
-      Array.replicate cnt (TriggeredAbility.ofPattern .youCastNoncreature
-        (Instruction.pumpFixed .this 1 1))
-  else if !o.isOnBattlefield then #[]
+  if !o.isOnBattlefield && !o.isLkiSnapshot then #[]
   else
     let cnt := (g.evalLayer6Fast o).prowessCount
     if cnt == 0 then #[]
@@ -8893,106 +9550,24 @@ def prowessTriggers (g : Game) (o : GameObject) : Array TriggeredAbility :=
 def ironFistTapGrants (g : Game) (o : GameObject) : Nat :=
   if o.isLkiSnapshot then
     (o.lkiLayer6.map (·.ironFistTapGrants)).getD 0
-  else
-    let hasEff := g.activeEffects.any fun (_, s) =>
-      match s with
-      | .layered _ (.abilities add _) d => g.durationActive d && add.ironFistTapGrants > 0
-      | _ => false
-    if !hasEff then 0
-    else (g.evalLayer6Fast o).ironFistCount
+  else if !g.layerSummary.hasIronFist then 0
+  else (g.evalLayer6Fast o).ironFistCount
 
 /-- Printed and granted ward costs currently on `o` in Layer 6 (CR 613.1f / 702.21). -/
 def wardCostsOn (g : Game) (o : GameObject) : Array CostSpec :=
-  if o.isLkiSnapshot then
-    (o.lkiLayer6.map (·.wardCosts)).getD #[]
-  else
-    let hasWardEff := g.activeEffects.any fun (_, s) =>
-      match s with
-      | .layered _ (.abilities add rem) d =>
-        g.durationActive d &&
-          (rem == .all || !add.staticAbilities.isEmpty ||
-            !(KeywordAbility.wardCosts add.keywords).isEmpty)
-      | _ => false
-    if !o.isOnBattlefield && !hasWardEff &&
-        !(!isStackAbilityObj o && g.hasPeerOrEmblemStaticLayer6 o staticAffectsKeywords) &&
-        (g.baseCard o).staticAbilities.isEmpty then
-      if isFaceDownMasked o then #[]
-      else KeywordAbility.wardCosts (g.currentKeywords o)
-    else
-      (g.evalLayer6Fast o).wards
+  (evalLayer6Aux g false .keywords 2 o).wards
 
-
-private def hasAnyManaGrantSource (g : Game) : Bool :=
-  g.objects.any (fun src =>
-    src.isOnBattlefield &&
-      (g.baseCard src).staticAbilities.any fun
-        | .continuous _ _ mod =>
-          modAnyLeaf (fun
-            | .grantActivated abs => !abs.isEmpty
-            | _ => false) mod
-        | _ => false) ||
-  g.activeEffects.any fun (_, s) =>
-    match s with
-    | .permission _ (.colorlessGrant _ _) d => g.durationActive d
-    | _ => false
-
-/-- Activated abilities of `o` evaluated in Layer 6 (plus special-action morph
-turn-face-up when `o.status.faceDown`, CR 613.1f / 702.37e). Includes CR 305.6
-intrinsic basic-land mana abilities and Layer-6 granted mana abilities. -/
-def activatedAbilitiesOf (g : Game) (o : GameObject) : Array ActivatedAbility :=
+/-- Append face-down turn-face-up special actions (morph / manifest, CR 702.37e / 701.40b)
+and normalize Equip target effects on Layer-6 activated abilities `l6Activated`. -/
+def finishActivatedAbilities (g : Game) (o : GameObject)
+    (l6Activated : Array ActivatedAbility) : Array ActivatedAbility :=
   let normalizeEquip (ab : ActivatedAbility) : ActivatedAbility :=
     if ab.effect == Effect.attachToTargetCreatureYouControl &&
         (ab.equipSubtype?.isSome || ab.isEquipWorthy) then
       { ab with effect := Effect.equipEffect ab.equipSubtype? ab.isEquipWorthy }
     else ab
   let raw :=
-    if o.isLkiSnapshot then
-      match o.lkiLayer6 with
-      | some l6 => l6.activatedAbilities
-      | none => if isFaceDownMasked o then #[] else o.printed.allActivatedAbilities
-    else if !isFaceDownMasked o then
-      let bc := g.baseCard o
-      let hasActEff := g.activeEffects.any fun (_, s) =>
-        match s with
-        | .layered _ (.abilities add rem) d =>
-          g.durationActive d &&
-            (rem == .all || !add.staticAbilities.isEmpty ||
-              !(KeywordAbility.expandAll add.keywords).activatedAbilities.isEmpty ||
-              add.ironFistTapGrants > 0)
-        | _ => false
-      let hasPeerOrEmbActOrStrip :=
-        !isStackAbilityObj o &&
-          g.hasPeerOrEmblemStaticLayer6 o fun
-            | .continuous _ _ mod =>
-              modAnyLeaf (fun
-                | .loseAllAbilities => true
-                | .grantActivated abs => !abs.isEmpty
-                | .grantKeywords ks => !(KeywordAbility.expandAll ks).activatedAbilities.isEmpty
-                | .grantStatic sas => !sas.isEmpty
-                | .copyActivatedFrom _ => true
-                | _ => false) mod
-            | _ => false
-      let canUseFastPath :=
-        bc.staticAbilities.isEmpty && bc.crew.isNone &&
-          !g.isPlaneswalker o && !hasActEff && !hasPeerOrEmbActOrStrip &&
-          (!o.isOnBattlefield ||
-            (!g.isLand o && !g.hasActiveBasicLandSetEffect && !g.hasAnyManaGrantSource &&
-              !g.objects.any fun att =>
-                att.isOnBattlefield && att.attachedTo == some o.id && att.id != o.id))
-      if canUseFastPath then
-        let baseAct := bc.allActivatedAbilities
-        if baseAct.isEmpty then #[]
-        else
-          let tcs := g.evalLayer3 o
-          if tcs.isEmpty then baseAct
-          else
-            let ownAct := bc.activatedAbilities.map (TextChange.applyActivatedAbility tcs)
-            let kwAct :=
-              (KeywordAbility.expandAll (HasTextChange.applyTextChanges tcs bc.keywords)).activatedAbilities.filter
-                fun ab => !ownAct.contains ab
-            ownAct ++ kwAct
-      else
-        (g.evalLayer6Fast o).activated
+    if o.isLkiSnapshot || !isFaceDownMasked o then l6Activated
     else
       let faceUpAbs : Array ActivatedAbility :=
         if o.isOnBattlefield then
@@ -9011,11 +9586,17 @@ def activatedAbilitiesOf (g : Game) (o : GameObject) : Array ActivatedAbility :=
             else #[]
           morphAb ++ manifestAb
         else #[]
-      faceUpAbs ++ (g.evalLayer6Fast o).activated
+      faceUpAbs ++ l6Activated
   if raw.any (fun ab => ab.effect == Effect.attachToTargetCreatureYouControl &&
       (ab.equipSubtype?.isSome || ab.isEquipWorthy)) then
     raw.map normalizeEquip
   else raw
+
+/-- Activated abilities of `o` evaluated in Layer 6 (plus special-action morph
+turn-face-up when `o.status.faceDown`, CR 613.1f / 702.37e). Includes CR 305.6
+intrinsic basic-land mana abilities and Layer-6 granted mana abilities. -/
+def activatedAbilitiesOf (g : Game) (o : GameObject) : Array ActivatedAbility :=
+  g.finishActivatedAbilities o (g.evalLayer6Fast o).activated
 
 /-- Apply a `CastEvent` to `g` (CR 601.2 / 602.2 / 605.3b). -/
 def applyCastEvent (g : Game) (e : CastEvent) (evIdx? : Option Nat := none) : Game :=
@@ -9127,7 +9708,7 @@ def landHasLanternGrant (g : Game) (o : GameObject) : Bool :=
         sc == StaticAbility.scopeLandsYouControl &&
           mod.flatten.any (fun | .grantActivated abs => abs.any (·.isManaAbility) | _ => false)
       | _ => false
-    if !g.hasAnyStaticLayer6Effect && !g.hasPeerOrEmblemStaticLayer6 o isLanternStatic then
+    if !g.layerSummary.hasStaticAbilities && !g.hasPeerOrEmblemStaticLayer6 o isLanternStatic then
       false
     else (g.evalLayer6Fast o).lanternGrant
 
@@ -9149,18 +9730,6 @@ from everything. -/
 def playerTargets (g : Game) (ps : Array Player) : Array Target :=
   ps.filter (fun pl => !(g.protectionFromEverything pl.id)) |>.map (fun pl =>
     Target.player pl.id)
-
-/-- Living players in turn order from `start` who satisfy `eligible`. -/
-def playersInOrderFrom (g : Game) (start : PlayerId) (eligible : Player → Bool) :
-    Array PlayerId :=
-  let n := g.players.size
-  Id.run do
-    let mut acc : Array PlayerId := #[]
-    for k in [0:n] do
-      let q : PlayerId := ⟨(start.idx + k) % n⟩
-      if eligible (g.player q) then
-        acc := acc.push q
-    return acc
 
 /-- Whether `id` (or the spell it resolved from, CR 400.7d) was cast and is not an uncast stack copy (CR 707.10 / 707.12). -/
 def wasCast (g : Game) (id : ObjectId) : Bool :=
@@ -9799,14 +10368,15 @@ def landsYouControl (g : Game) (p : PlayerId) : Nat :=
 types, not cards, are counted, and supertypes are not card types (rulings
 797 / 800). -/
 def graveyardCardTypeCount (g : Game) : Nat :=
-  let types := g.objects.foldl (fun acc o =>
-    match o.zone with
-    | .graveyard _ =>
-      if isDiscardableCard o then
-        (g.types o).foldl (fun acc t =>
-          if acc.contains t then acc else acc.push t) acc
-      else acc
-    | _ => acc) (#[] : Array CardType)
+  let types := g.players.foldl (fun acc pl =>
+    pl.graveyard.foldl (fun acc id =>
+      match g.findObject? id with
+      | some o =>
+        if isDiscardableCard o then
+          (g.types o).foldl (fun acc t =>
+            if acc.contains t then acc else acc.push t) acc
+        else acc
+      | none => acc) acc) (#[] : Array CardType)
   types.size
 
 /-- Componentwise sum of two power/toughness bonuses. -/
@@ -9814,7 +10384,7 @@ def addStats (a b : Int × Int) : Int × Int :=
   (a.1 + b.1, a.2 + b.2)
 
 def pumpOf (g : Game) (o : GameObject) : Int × Int :=
-  if o.isLkiSnapshot then (0, 0)
+  if o.isLkiSnapshot || !g.layerSummary.hasPtModify then (0, 0)
   else
     g.activeEffects.foldl (fun (ap, atg) (eid, s) =>
       match s with
@@ -9827,7 +10397,7 @@ def pumpOf (g : Game) (o : GameObject) : Int × Int :=
       | _ => (ap, atg)) (0, 0)
 
 def untilTurnOfPump (g : Game) (o : GameObject) : Array (PlayerId × Int × Int) :=
-  if o.isLkiSnapshot then #[]
+  if o.isLkiSnapshot || !g.layerSummary.hasPtModify then #[]
   else
     g.activeEffects.filterMap fun (eid, s) =>
       match s with
@@ -9847,7 +10417,7 @@ def instantSorceryInGraveyard (g : Game) (p : PlayerId) : Nat :=
 /-- Layer 7c `+1/+1` for each artifact you control from active
 `.ptCda .pumpPerArtifact` effects (Iron Man Armor, CR 613.4c). -/
 def artifactCountPump (g : Game) (o : GameObject) : Int × Int :=
-  if !o.isOnBattlefield || o.isLkiSnapshot then (0, 0)
+  if !o.isOnBattlefield || o.isLkiSnapshot || !g.layerSummary.hasPtModify then (0, 0)
   else
     let mult : Nat :=
       g.activeEffects.foldl (fun cnt (eid, s) =>
@@ -9883,7 +10453,7 @@ deriving Inhabited
 
 /-- Layer-6 keyword checks beyond `currentKeywords` for live objects (ward costs
 and Equip activated abilities; CR 702.6a / 702.21). -/
-private def liveObjectHasExtraKeyword (g : Game) (target : GameObject) (kw : KeywordTag) : Bool :=
+def liveObjectHasExtraKeyword (g : Game) (target : GameObject) (kw : KeywordTag) : Bool :=
   match kw with
   | .ward => !(g.wardCostsOn target).isEmpty
   | .param .equip =>
@@ -9900,7 +10470,8 @@ private partial def cdaBasePTAux (g : Game) (visited : Array (ObjectId × (Int �
   else
     let bc := g.baseCard o
     let baseBox := (bc.powerValue.getD 0, bc.toughnessValue.getD 0)
-    if bc.staticAbilities.isEmpty || !g.retainsPrintedAbilities o || visited.any (·.1 == o.id) then
+    if !bc.staticAbilities.any StaticAbility.isPTDefiningCDA || visited.any (·.1 == o.id) ||
+        !g.retainsPrintedAbilities o then
       baseBox
     else
       let youP := g.you o
@@ -9925,25 +10496,22 @@ private partial def evalLayer7bAux (g : Game) (visited : Array (ObjectId × (Int
     (o : GameObject) (base7a : Int × Int) : Option Int × Option Int :=
   if !o.isOnBattlefield || visited.any (·.1 == o.id) then (none, none)
   else
-    let has7bEff := g.activeEffects.any fun (_, s) =>
-      match s with
-      | .layered _ (.ptSet ..) d
-      | .layered _ (.ptCda .cardsInHandPower) d => g.durationActive d
-      | _ => false
+    let ls := g.layerSummary
+    let has7bEff := ls.hasPtSet
     let modSetsBasePT (mod : ContinuousModification) : Bool :=
       mod.flatten.any fun | .setBasePT p? t? => p?.isSome || t?.isSome | _ => false
     let isBasePtStatic : StaticAbility → Bool
       | .continuous _ _ mod => modSetsBasePT mod
       | _ => false
     let hasStaticBasePt :=
-      g.hasAnyStaticLayer6Effect || g.hasPeerOrEmblemStaticLayer6 o isBasePtStatic
+      ls.hasStaticAbilities || g.hasPeerOrEmblemStaticLayer6 o isBasePtStatic (some ls.hasCopy)
     let hasCdaGrantEff :=
-      (g.activeEffects.any fun (_, s) =>
+      (ls.hasGrantedStaticAbilities && g.activeEffects.any fun (_, s) =>
         match s with
         | .layered _ (.abilities add _) d =>
           g.durationActive d && add.staticAbilities.any StaticAbility.isPTDefiningCDA
         | _ => false) ||
-      g.hasPeerOrEmblemStaticLayer6 o StaticAbility.isPTDefiningCDA
+      g.hasPeerOrEmblemStaticLayer6 o StaticAbility.isPTDefiningCDA (some ls.hasCopy)
     if !has7bEff && !hasStaticBasePt && !hasCdaGrantEff then (none, none)
     else
       let (bc, baseTs) := g.baseCardWithTs o
@@ -9964,47 +10532,46 @@ private partial def evalLayer7bAux (g : Game) (visited : Array (ObjectId × (Int
         -- 1. Attached Auras/Equipment, peer battlefield permanents, and command-zone emblems
         -- setting base P/T at CR 613.7a / 613.7e timestamp (CR 114.4 / 613.4b).
         if hasStaticBasePt then
-          for src in g.objects do
+          for src in g.battlefieldAndEmblems do
             if src.id != o.id then
-              let isEmblem := src.zone == .command && (g.baseCard src).types.isEmpty
-              if src.isOnBattlefield || isEmblem then
-                let srcHasBasePt :=
-                  if isEmblem then src.printed.staticAbilities.any isBasePtStatic
-                  else (g.staticAbilities src).any isBasePtStatic
-                if srcHasBasePt then
-                  let srcStaticsWithTs : Array (StaticAbility × (Nat × Nat)) :=
-                    if isEmblem then
-                      let embTs := g.objectEntryTimestamp src
-                      src.printed.staticAbilities.map (·, embTs)
-                    else (g.evalLayer6 src).staticsWithTs
-                  let srcCtrl := g.controllerOf src |>.getD src.owner
-                  let attAttachTs? :=
-                    if src.isOnBattlefield && src.attachedTo == some o.id then
-                      some (g.attachmentTimestamp src o.id)
-                    else none
-                  for (ab, abTs) in srcStaticsWithTs do
-                    match ab with
-                    | .continuous cond? sc mod =>
-                      if modSetsBasePT mod &&
-                          g.matchesStaticScopeL5 src srcCtrl o sc ptOf kwOf (hasKwExtra? := kwExtra) &&
-                          cond?.all (fun c => g.evalStaticCondL5 src srcCtrl c (fun _ => true) ptOf kwOf (hasKwExtra? := kwExtra)) then
-                        let entryTs :=
-                          match attAttachTs? with
-                          | some ats => if StaticAbility.isAttachedHostScope sc then maxTs ats abTs else abTs
-                          | none => abTs
-                        for m in mod.flatten do
-                          match m with
-                          | .setBasePT p? t? =>
-                            if p?.isSome || t?.isSome then
-                              raw := raw.push {
-                                idx := raw.size
-                                ts := entryTs
-                                scope := .objects #[o.id]
-                                setP := p?.map (fun v => g.evalStaticValL5 src srcCtrl v (fun _ => true) ptOf kwOf (hasKwExtra? := kwExtra))
-                                setT := t?.map (fun v => g.evalStaticValL5 src srcCtrl v (fun _ => true) ptOf kwOf (hasKwExtra? := kwExtra))
-                              }
-                          | _ => pure ()
-                    | _ => pure ()
+              let isEmblem := src.zone == .command
+              let srcHasBasePt :=
+                if isEmblem then src.printed.staticAbilities.any isBasePtStatic
+                else (g.staticAbilities src).any isBasePtStatic
+              if srcHasBasePt then
+                let srcStaticsWithTs : Array (StaticAbility × (Nat × Nat)) :=
+                  if isEmblem then
+                    let embTs := g.objectEntryTimestamp src
+                    src.printed.staticAbilities.map (·, embTs)
+                  else (g.evalLayer6 src).staticsWithTs
+                let srcCtrl := g.controllerOf src |>.getD src.owner
+                let attAttachTs? :=
+                  if src.isOnBattlefield && src.attachedTo == some o.id then
+                    some (g.attachmentTimestamp src o.id)
+                  else none
+                for (ab, abTs) in srcStaticsWithTs do
+                  match ab with
+                  | .continuous cond? sc mod =>
+                    if modSetsBasePT mod &&
+                        g.matchesStaticScopeL5 src srcCtrl o sc ptOf kwOf (hasKwExtra? := kwExtra) &&
+                        cond?.all (fun c => g.evalStaticCondL5 src srcCtrl c (fun _ => true) ptOf kwOf (hasKwExtra? := kwExtra)) then
+                      let entryTs :=
+                        match attAttachTs? with
+                        | some ats => if StaticAbility.isAttachedHostScope sc then maxTs ats abTs else abTs
+                        | none => abTs
+                      for m in mod.flatten do
+                        match m with
+                        | .setBasePT p? t? =>
+                          if p?.isSome || t?.isSome then
+                            raw := raw.push {
+                              idx := raw.size
+                              ts := entryTs
+                              scope := .objects #[o.id]
+                              setP := p?.map (fun v => g.evalStaticValL5 src srcCtrl v (fun _ => true) ptOf kwOf (hasKwExtra? := kwExtra))
+                              setT := t?.map (fun v => g.evalStaticValL5 src srcCtrl v (fun _ => true) ptOf kwOf (hasKwExtra? := kwExtra))
+                            }
+                        | _ => pure ()
+                  | _ => pure ()
         -- 2. Non-base Layer 6 granted P/T CDAs and self/global base-P/T continuous abilities on `o` (e.g. CR 722.2 Station).
         let mut skippedPrintedCda : Nat := 0
         let printedCdaCount := if hasPrintedPtCda then (bc.staticAbilities.filter StaticAbility.isPTDefiningCDA).size else 0
@@ -10100,76 +10667,78 @@ private partial def staticContinuousPTBonusAux (g : Game)
   else
     let kwOf := some g.currentKeywords
     let kwExtra := some g.liveObjectHasExtraKeyword
-    let untilTurn := g.activeEffects.foldl (fun acc (eid, s) =>
-      match s with
-      | .layered scope (.ptModify pw tg) (.untilNextTurnOf p) =>
-        if g.scopeMatches scope o (eid? := some eid) (dur? := some (.untilNextTurnOf p)) then
-          addStats acc (pw, tg)
-        else acc
-      | _ => acc) (0, 0)
+    let untilTurn :=
+      if !g.layerSummary.hasPtModify then (0, 0)
+      else
+        g.activeEffects.foldl (fun acc (eid, s) =>
+          match s with
+          | .layered scope (.ptModify pw tg) (.untilNextTurnOf p) =>
+            if g.scopeMatches scope o (eid? := some eid) (dur? := some (.untilNextTurnOf p)) then
+              addStats acc (pw, tg)
+            else acc
+          | _ => acc) (0, 0)
     Id.run do
       let mut indepBonus := untilTurn
       let mut depEntries : Array Layer7cDepEntry := #[]
-      for src in g.objects do
-        let isEmblem := src.zone == .command && (g.baseCard src).types.isEmpty
-        if src.isOnBattlefield || isEmblem then
-          if src.isOnBattlefield && src.attachedTo == some o.id && src.status.hone > 0 then
-            indepBonus := addStats indepBonus ((src.status.hone : Int), 0)
-          let sas :=
-            if isEmblem then src.printed.staticAbilities
-            else g.staticAbilities src
-          if !sas.isEmpty then
-            let srcCtrl := g.controllerOf src |>.getD src.owner
-            let hasReadsPT :=
-              !isEmblem && sas.any fun
-                | .continuous cond? sc mod =>
-                  let ptExprs := mod.flatten.filterMap fun
-                    | .modifyPT pExpr tExpr => some (pExpr, tExpr)
-                    | _ => none
-                  !ptExprs.isEmpty &&
-                    (predReadsPT sc.pred || cond?.any condReadsPT ||
-                      ptExprs.any (fun (p, t) => valExprReadsPT p || valExprReadsPT t))
-                | _ => false
-            let sasWithTs : Array (StaticAbility × (Nat × Nat)) :=
-              if isEmblem then
-                let embTs := g.objectEntryTimestamp src
-                sas.map (·, embTs)
-              else if hasReadsPT then
-                (g.evalLayer6 src).staticsWithTs
-              else
-                sas.map (·, (0, 0))
-            for (ab, abTs) in sasWithTs do
-              match ab with
+      for src in g.battlefieldAndEmblems do
+        let isEmblem := src.zone == .command
+        if !isEmblem && src.attachedTo == some o.id && src.status.hone > 0 then
+          indepBonus := addStats indepBonus ((src.status.hone : Int), 0)
+        let sas :=
+          if isEmblem then src.printed.staticAbilities
+          else g.staticAbilities src
+        if !sas.isEmpty then
+          let srcCtrl := g.controllerOf src |>.getD src.owner
+          let hasReadsPT :=
+            !isEmblem && sas.any fun
               | .continuous cond? sc mod =>
-                let ptExprs : Array (ValueExpr × ValueExpr) := mod.flatten.filterMap fun
+                let ptExprs := mod.flatten.filterMap fun
                   | .modifyPT pExpr tExpr => some (pExpr, tExpr)
                   | _ => none
-                if !ptExprs.isEmpty then
-                  let readsPT :=
-                    predReadsPT sc.pred || cond?.any condReadsPT ||
-                      ptExprs.any (fun (p, t) => valExprReadsPT p || valExprReadsPT t)
-                  if !readsPT then
-                    if g.matchesStaticScopeL5 src srcCtrl o sc none kwOf (hasKwExtra? := kwExtra) &&
-                        cond?.all (fun c => g.evalStaticCondL5 src srcCtrl c (fun _ => true) none kwOf (hasKwExtra? := kwExtra)) then
-                      for (pExpr, tExpr) in ptExprs do
-                        indepBonus := addStats indepBonus
-                          (g.evalStaticValL5 src srcCtrl pExpr (fun _ => true) none kwOf (hasKwExtra? := kwExtra),
-                           g.evalStaticValL5 src srcCtrl tExpr (fun _ => true) none kwOf (hasKwExtra? := kwExtra))
-                  else
-                    let ts : Nat × Nat :=
-                      if !isEmblem && src.isOnBattlefield && src.attachedTo == some o.id then
-                        maxTs (g.attachmentTimestamp src o.id) abTs
-                      else abTs
-                    depEntries := depEntries.push {
-                      idx := depEntries.size
-                      ts := ts
-                      src := src
-                      srcCtrl := srcCtrl
-                      cond? := cond?
-                      sc := sc
-                      ptExprs := ptExprs
-                    }
-              | _ => pure ()
+                !ptExprs.isEmpty &&
+                  (predReadsPT sc.pred || cond?.any condReadsPT ||
+                    ptExprs.any (fun (p, t) => valExprReadsPT p || valExprReadsPT t))
+              | _ => false
+          let sasWithTs : Array (StaticAbility × (Nat × Nat)) :=
+            if isEmblem then
+              let embTs := g.objectEntryTimestamp src
+              sas.map (·, embTs)
+            else if hasReadsPT then
+              (g.evalLayer6 src).staticsWithTs
+            else
+              sas.map (·, (0, 0))
+          for (ab, abTs) in sasWithTs do
+            match ab with
+            | .continuous cond? sc mod =>
+              let ptExprs : Array (ValueExpr × ValueExpr) := mod.flatten.filterMap fun
+                | .modifyPT pExpr tExpr => some (pExpr, tExpr)
+                | _ => none
+              if !ptExprs.isEmpty then
+                let readsPT :=
+                  predReadsPT sc.pred || cond?.any condReadsPT ||
+                    ptExprs.any (fun (p, t) => valExprReadsPT p || valExprReadsPT t)
+                if !readsPT then
+                  if g.matchesStaticScopeL5 src srcCtrl o sc none kwOf (hasKwExtra? := kwExtra) &&
+                      cond?.all (fun c => g.evalStaticCondL5 src srcCtrl c (fun _ => true) none kwOf (hasKwExtra? := kwExtra)) then
+                    for (pExpr, tExpr) in ptExprs do
+                      indepBonus := addStats indepBonus
+                        (g.evalStaticValL5 src srcCtrl pExpr (fun _ => true) none kwOf (hasKwExtra? := kwExtra),
+                         g.evalStaticValL5 src srcCtrl tExpr (fun _ => true) none kwOf (hasKwExtra? := kwExtra))
+                else
+                  let ts : Nat × Nat :=
+                    if !isEmblem && src.attachedTo == some o.id then
+                      maxTs (g.attachmentTimestamp src o.id) abTs
+                    else abTs
+                  depEntries := depEntries.push {
+                    idx := depEntries.size
+                    ts := ts
+                    src := src
+                    srcCtrl := srcCtrl
+                    cond? := cond?
+                    sc := sc
+                    ptExprs := ptExprs
+                  }
+            | _ => pure ()
       if depEntries.isEmpty then
         return indepBonus
       let evalEntry (pt : Int × Int) (e : Layer7cDepEntry) : Int × Int :=
@@ -10220,13 +10789,15 @@ private partial def snapshotPTAux (g : Game) (visited : Array (ObjectId × (Int 
       let s1 := addStats (addStats s0 (n, n)) (g.artifactCountPump o)
       let (pw, tg) := addStats s1 (g.staticContinuousPTBonusAux visited o s1)
       let switchCnt : Nat :=
-        g.activeEffects.foldl (fun cnt (eid, s) =>
-          match s with
-          | .layered scope .ptSwitch d =>
-            if g.scopeMatches scope o (eid? := some eid) (dur? := some d) && g.durationActive d then
-              cnt + 1
-            else cnt
-          | _ => cnt) 0
+        if !g.layerSummary.hasPtSwitch then 0
+        else
+          g.activeEffects.foldl (fun cnt (eid, s) =>
+            match s with
+            | .layered scope .ptSwitch d =>
+              if g.scopeMatches scope o (eid? := some eid) (dur? := some d) && g.durationActive d then
+                cnt + 1
+              else cnt
+            | _ => cnt) 0
       if switchCnt % 2 == 1 then (tg, pw) else (pw, tg)
 
 end
@@ -10536,8 +11107,8 @@ def countersYouPut (g : Game) (o : GameObject) (n : Nat)
 /-- True when an Aura attached to `o` prevents it from attacking or blocking via an
 attached `.applyRule` combat restriction (e.g. Fog on the Barrow-Downs). -/
 def enchantedCantAttackOrBlock (g : Game) (o : GameObject) : Bool :=
-  g.objects.any (fun a =>
-    a.isOnBattlefield && a.attachedTo == some o.id &&
+  g.battlefield.any (fun a =>
+    a.attachedTo == some o.id &&
       let aCtrl := g.controllerOf a |>.getD a.owner
       (g.staticAbilities a).any fun
         | .continuous cond? sc mod =>
@@ -10563,16 +11134,15 @@ def mayAttackDespiteDefender (g : Game) (o : GameObject) : Bool :=
         | .combat (.attackDespiteDefender .self) => true
         | _ => false
   selfOk ||
-    g.objects.any fun src =>
-      src.isOnBattlefield &&
-        let srcCtrl := g.controllerOf src |>.getD src.owner
-        (g.staticAbilities src).any fun ab =>
-          ab.anyRule fun cond? r =>
-            cond?.all (fun c => g.evalStaticCondFull src srcCtrl c) &&
-              match r with
-              | .combat (.attackDespiteDefender (.matching sc)) =>
-                g.matchesStaticScopeFull src srcCtrl o sc
-              | _ => false
+    g.battlefield.any fun src =>
+      let srcCtrl := g.controllerOf src |>.getD src.owner
+      (g.staticAbilities src).any fun ab =>
+        ab.anyRule fun cond? r =>
+          cond?.all (fun c => g.evalStaticCondFull src srcCtrl c) &&
+            match r with
+            | .combat (.attackDespiteDefender (.matching sc)) =>
+              g.matchesStaticScopeFull src srcCtrl o sc
+            | _ => false
 
 /-- Whether `p` currently controls a permanent with any of these subtypes. -/
 def controlsAnySubtype (g : Game) (p : PlayerId) (subtypes : Array CardSubtype)
@@ -10583,22 +11153,6 @@ def controlsAnySubtype (g : Game) (p : PlayerId) (subtypes : Array CardSubtype)
 def canPayLife (g : Game) (p : PlayerId) (n : Nat) : Bool :=
   g.stillInGame p &&
     (n == 0 || ((g.player p).life ≥ (n : Int) && !g.lifeLocked p && !g.lifeCantChange p))
-
-/-- Mana value of `o` (CR 202.3 / 613.1a / 708.2a). `{X}` is the chosen value
-while the object is on the stack (or when `includeLkiX` requests LKI spell MV)
-and 0 otherwise (rulings 178 / 185 / 186). -/
-def objectManaValue (g : Game) (o : GameObject) (includeLkiX : Bool := false) : Nat :=
-  if o.status.faceDown && (o.zone == .battlefield || o.zone == .stack) then 0
-  else
-    let mc := (g.copiableValues o).manaCost
-    if o.zone != .stack && !includeLkiX then mc.manaValue
-    else if o.isLkiSnapshot then
-      match o.chosenX with
-      | some x => (mc.substituteX x).manaValue
-      | none => mc.manaValue
-    else
-      let x := (o.chosenX.orElse (fun _ => g.chosenXOf? o.id)).getD 0
-      (mc.substituteX x).manaValue
 
 private def latestExileToStackAfter? (g : Game) (id : ObjectId) :
     Option (Option ObjectId × Option PlayerId) := Id.run do
@@ -10717,29 +11271,8 @@ def actualPrintedManaCost? (g : Game) (card : GameObject) (face : CardDef) : Opt
 `(types, supertypes, colors)` of `card` when cast as `face` (CR 601.2a,f / 613.1c–e / 708.2a). -/
 def faceCdaCharacteristics (g : Game) (card : GameObject) (face : CardDef) :
     Array CardType × Array Supertype × ColorSet :=
-  let isFaceDown := face.name == "" || (card.zone != .exile && card.status.faceDown)
-  let spellObj : GameObject :=
-    { card with
-      printed := face
-      zone := .stack
-      status := { card.status with faceDown := isFaceDown } }
-  let cols := g.colors spellObj
-  if isFaceDown then
-    (#[.creature], #[], cols)
-  else
-    let tcs := g.evalLayer3 spellObj
-    let rawSubs :=
-      (CardSubtype.ofSubtypes face.subtypes).map fun s =>
-        if tcs.isEmpty then s else HasTextChange.applyTextChanges tcs s
-    let sas :=
-      if tcs.isEmpty then face.staticAbilities
-      else face.staticAbilities.map (TextChange.applyStaticAbility tcs)
-    let (cdaTypes, _, cdaSups) :=
-      sas.foldl (fun (ts, subs, sups) ab =>
-        match ab with
-        | .characteristicDefining (.setTypes tm) => tm.apply ts subs sups
-        | _ => (ts, subs, sups)) (face.types, rawSubs, face.supertypes)
-    (cdaTypes, cdaSups, cols)
+  let base := g.faceCdaBase card face
+  (base.types, base.supertypes, g.colors base.spellObj)
 
 private def coreSorceryTimingOk (g : Game) (p : PlayerId) (o : GameObject) (face : CardDef) : Bool :=
   let actualFace : CardDef :=
@@ -10758,16 +11291,15 @@ private def coreSorceryTimingOk (g : Game) (p : PlayerId) (o : GameObject) (face
     | .anyObject => g.loggedSpellsCast p
     | .hasType .creature => g.loggedCreatureSpells p
     | _ =>
-      g.events.foldl (fun acc e =>
-        if e.turn != g.turnNumber then acc
-        else
-          match e.change with
-          | .rules (.cast (.spellCast snap q _)) =>
-            if q == p &&
-                g.evalStaticPredFull srcObj srcCtrl (lkiEventObjectAsGameObject snap) spellPred then
-              acc + 1
-            else acc
-          | _ => acc) 0
+      let (lo, hi) := g.turnEventRange g.turnNumber
+      GameEvent.foldTurnRange g.events g.turnNumber 0 (fun acc e =>
+        match e.change with
+        | .rules (.cast (.spellCast snap q _)) =>
+          if q == p &&
+              g.evalStaticPredFull srcObj srcCtrl (lkiEventObjectAsGameObject snap) spellPred then
+            acc + 1
+          else acc
+        | _ => acc) lo hi
   let selfFlash :=
     faceStatics.any fun ab =>
       ab.anyRule fun cond? r =>
@@ -11708,7 +12240,7 @@ def applyEtbReplacements (g : Game) (candidate : GameObject)
                       | .replicate => GameEvent.timesReplicate g.events sid
                     | .manaSpent .this distinctColors =>
                       let sid := originStackId?.getD cur.id
-                      let units := staticManaUnitsSpentOn g.events sid
+                      let units := EvalExpr.manaUnitsSpentOn g.events sid
                       if distinctColors then
                         (units.foldl (fun acc u =>
                           match u.mana with
@@ -11750,7 +12282,7 @@ def applyEtbReplacements (g : Game) (candidate : GameObject)
           if sunburstCount > 0 then
             let units :=
               match originStackId? with
-              | some stackId => staticManaUnitsSpentOn g.events stackId
+              | some stackId => EvalExpr.manaUnitsSpentOn g.events stackId
               | none => #[]
             let cols := units.foldl (fun acc u =>
               match u.mana with
@@ -12499,17 +13031,16 @@ def hasCantBeBlocked (g : Game) (o : GameObject) : Bool :=
         | _ => false
   selfUnblockable ||
     (!o.isLkiSnapshot && o.isOnBattlefield &&
-      g.objects.any fun src =>
-        src.isOnBattlefield &&
-          let srcCtrl := g.controllerOf src |>.getD src.owner
-          (g.staticAbilities src).any fun ab =>
-            ab.anyRule fun cond? r =>
-              cond?.all (fun c => g.evalStaticCondFull src srcCtrl c) &&
-                match r with
-                | .combat (.cantBeBlocked (.matching sc)) =>
-                  sc.zones.zones.contains o.zone.kind &&
-                    g.evalCombatStatPred src srcCtrl o sc.pred
-                | _ => false)
+      g.battlefield.any fun src =>
+        let srcCtrl := g.controllerOf src |>.getD src.owner
+        (g.staticAbilities src).any fun ab =>
+          ab.anyRule fun cond? r =>
+            cond?.all (fun c => g.evalStaticCondFull src srcCtrl c) &&
+              match r with
+              | .combat (.cantBeBlocked (.matching sc)) =>
+                sc.zones.zones.contains o.zone.kind &&
+                  g.evalCombatStatPred src srcCtrl o sc.pred
+              | _ => false)
 
 /-- Minimum number of creatures required to block `o`, or `0` if unrestricted.
 Menace is 2; Troll of Khazad-dûm is 3. -/
@@ -12646,21 +13177,20 @@ def sagaChapterPending (g : Game) (id : ObjectId) : Bool :=
 battlefield permanent, command-zone emblem static ability, or active `PlayerRule.hexproof`
 continuous effect (CR 114.4 / 611.2c / 702.11c–d). -/
 def playerHasHexproof (g : Game) (p : PlayerId) (src? : Option GameObject := none) : Bool :=
-  (g.objects.any fun src =>
-    (src.isOnBattlefield || (src.zone == .command && (g.baseCard src).types.isEmpty)) &&
-      let srcCtrl := g.you src
-      (g.staticAbilities src).any fun ab =>
-        ab.anyRule fun cond? r =>
-          cond?.all (fun c => g.evalStaticCondFull src srcCtrl c) &&
-            match r with
-            | .player (.hexproof who none) =>
-              g.matchStaticPlayerFilterFull src srcCtrl who p
-            | .player (.hexproof who (some q)) =>
-              g.matchStaticPlayerFilterFull src srcCtrl who p &&
-                match src? with
-                | some s => g.matchesQualityFilter src s q
-                | none => false
-            | _ => false) ||
+  (g.battlefieldAndEmblems.any fun src =>
+    let srcCtrl := g.you src
+    (g.staticAbilities src).any fun ab =>
+      ab.anyRule fun cond? r =>
+        cond?.all (fun c => g.evalStaticCondFull src srcCtrl c) &&
+          match r with
+          | .player (.hexproof who none) =>
+            g.matchStaticPlayerFilterFull src srcCtrl who p
+          | .player (.hexproof who (some q)) =>
+            g.matchStaticPlayerFilterFull src srcCtrl who p &&
+              match src? with
+              | some s => g.matchesQualityFilter src s q
+              | none => false
+          | _ => false) ||
   (g.activeEffects.any fun (_, e) =>
     match e with
     | .playerRule q (.hexproof from? srcId? _) d =>
@@ -12775,9 +13305,8 @@ def permanentGrantsPlayerProtectionFrom (g : Game) (em : GameObject) (target : P
 /-- Whether `target` has protection from `src?` granted by any battlefield permanent
 or command-zone emblem's `.player (.protectionFrom ..)` static ability (CR 114.4 / 702.16b,e,j). -/
 def playerProtectedFromStatic (g : Game) (target : PlayerId) (src? : Option GameObject) : Bool :=
-  g.objects.any fun em =>
-    (em.isOnBattlefield || (em.zone == .command && (g.baseCard em).types.isEmpty)) &&
-      g.permanentGrantsPlayerProtectionFrom em target src?
+  g.battlefieldAndEmblems.any fun em =>
+    g.permanentGrantsPlayerProtectionFrom em target src?
 
 /-- Whether a `PlayerRule.protectionFrom q srcId? ctrl?` active effect on `target`
 protects `target` from `src?` (CR 702.16b,e,j). When `src?` is `none`, only
@@ -12859,48 +13388,69 @@ def creaturesBlockedBy (g : Game) (blocker : GameObject) : Array GameObject :=
 /-- Snapshot `o` as an `EventObject` with Layer 1–7 characteristics (CR 113.7a / 613.1). -/
 def snapshot (g : Game) (o : GameObject) : EventObject :=
   let bc := g.baseCard o
-  let pw : Option Int :=
-    if o.isLkiSnapshot then o.printed.powerValue
+  let ctrl? := g.controllerOf o
+  let l4 := g.evalLayer4Full o
+  let isCrea := l4.types.contains .creature
+  let l6 := g.evalLayer6Fast o
+  let curKw := l6.kw
+  let (pw, tg) : Option Int × Option Int :=
+    if o.isLkiSnapshot then
+      (o.printed.powerValue, o.printed.toughnessValue)
     else if o.zone == .battlefield then
-      if g.isCreature o || bc.power.isSome then some (g.snapshotPower o) else none
+      let wantP := isCrea || bc.power.isSome
+      let wantT := isCrea || bc.toughness.isSome
+      if wantP || wantT then
+        let (p, t) := g.snapshotPT o
+        (if wantP then some p else none, if wantT then some t else none)
+      else (none, none)
     else
-      (g.lastKnownPowerOf? o.id).orElse (fun _ =>
-        if g.isCreature o || bc.power.isSome then some (g.snapshotPower o) else none)
-  let tg : Option Int :=
-    if o.isLkiSnapshot then o.printed.toughnessValue
-    else if o.zone == .battlefield then
-      if g.isCreature o || bc.toughness.isSome then some (g.snapshotToughness o) else none
+      let lkp := g.lastKnownPowerOf? o.id
+      let lkt := g.lastKnownToughnessOf? o.id
+      let needP := lkp.isNone && (isCrea || bc.power.isSome)
+      let needT := lkt.isNone && (isCrea || bc.toughness.isSome)
+      if needP || needT then
+        let (p, t) := g.snapshotPT o
+        (lkp.orElse (fun _ => if needP then some p else none),
+         lkt.orElse (fun _ => if needT then some t else none))
+      else (lkp, lkt)
+  let mv : Nat :=
+    if o.status.faceDown && (o.zone == .battlefield || o.zone == .stack) then 0
+    else if o.zone != .stack then bc.manaCost.manaValue
+    else if o.isLkiSnapshot then
+      match o.chosenX with
+      | some x => (bc.manaCost.substituteX x).manaValue
+      | none => bc.manaCost.manaValue
     else
-      (g.lastKnownToughnessOf? o.id).orElse (fun _ =>
-        if g.isCreature o || bc.toughness.isSome then some (g.snapshotToughness o) else none)
-  let curKw := g.currentKeywords o
+      let x := (o.chosenX.orElse (fun _ => g.chosenXOf? o.id)).getD 0
+      (bc.manaCost.substituteX x).manaValue
+  let isAtk := o.status.attacking || o.lkiLayer6.any (·.attacking)
   { id := some o.id
-    controller := g.controllerOf o
+    controller := ctrl?
     defaultController := o.defaultController
     owner := o.owner
-    name := g.name o
+    name := bc.name
     colors := g.colors o
-    manaValue := g.objectManaValue o
-    supertypes := g.supertypes o
-    types := g.types o
-    subtypes := g.subtypes o
+    manaValue := mv
+    supertypes := l4.supertypes
+    types := l4.types
+    subtypes := l4.subtypes
     power := pw
     toughness := tg
     loyalty := bc.loyalty.map Int.toNat
     keywords := curKw
     toxic := KeywordAbility.toxicTotal curKw
-    staticAbilities := g.staticAbilities o
-    triggeredAbilities := g.triggeredAbilities o
+    staticAbilities := l6.staticsWithTs.map Prod.fst
+    triggeredAbilities := l6.triggers
     zone := o.zone
     tapped := o.status.tapped
-    attacking := o.status.attacking || o.lkiLayer6.any (·.attacking)
-    blocked := (o.status.attacking || o.lkiLayer6.any (·.attacking)) && o.status.blocked
+    attacking := isAtk
+    blocked := isAtk && o.status.blocked
     attackingAlone :=
       if o.isLkiSnapshot then (o.lkiLayer6.map (·.attackingAlone)).getD false
       else
         o.status.attacking &&
           (g.battlefield.filter (fun x =>
-            x.status.attacking && g.controllerOf x == g.controllerOf o)).size == 1
+            x.status.attacking && g.controllerOf x == ctrl?)).size == 1
     blocking := !o.status.blocking.isEmpty
     blockingIds := o.status.blocking
     phasedOut := o.status.phasedOut
@@ -12915,11 +13465,11 @@ def snapshot (g : Game) (o : GameObject) : EventObject :=
     ringBearer :=
       if o.isLkiSnapshot then (o.lkiLayer6.map (·.ringBearer)).getD false
       else o.isOnBattlefield &&
-        g.players.any (fun pl => pl.ringBearerId == some o.id && g.controllerOf o == some pl.id)
+        g.players.any (fun pl => pl.ringBearerId == some o.id && ctrl? == some pl.id)
     attachedTo := o.attachedTo
     counters := o.status.toCounterBag
     token := o.printed.isToken
-    isCopy := o.isCopy || g.hasActiveCopy o
+    isCopy := o.isCopy || (g.layerSummary.hasCopy && g.hasActiveCopy o)
     isCommander := o.isCommander
     changeling := KeywordAbility.hasSimple curKw .changeling
     chosenOdd := o.status.chosenOdd
@@ -12932,14 +13482,14 @@ def snapshot (g : Game) (o : GameObject) : EventObject :=
     summoningSick := o.status.summoningSick
     attackingTarget := o.status.attackingTarget
     printed := some o.printed
-    copiable := some (g.copiableValues o)
+    copiable := some bc
     adventurerCard := o.adventurerCard
     chosenX := o.chosenX
-    retainsPrintedAbilities := some (g.retainsPrintedAbilities o)
-    prowessCount := (g.prowessTriggers o).size
-    ironFistTapGrants := g.ironFistTapGrants o
-    wardCosts := g.wardCostsOn o
-    activatedAbilities := some (g.activatedAbilitiesOf o) }
+    retainsPrintedAbilities := some l6.retainsBase
+    prowessCount := if o.isOnBattlefield || o.isLkiSnapshot then l6.prowessCount else 0
+    ironFistTapGrants := l6.ironFistCount
+    wardCosts := l6.wards
+    activatedAbilities := some (g.finishActivatedAbilities o l6.activated) }
 
 /-- Extra times a trigger of `source` fires from Bifur / Chief / Wizard's Staff /
 Dr. Beverly Crusher statics (CR 603.2d). Each such ability adds its extra count; they stack. -/
@@ -13890,7 +14440,12 @@ private def extractTargetingInfo (pre : GameSnapshot) (post : Game) (e : GameEve
                 evFrom.kind == zk || (zk == .hand && post.castFromHand castObj.id)
             let manaOk :=
               manaSpent?.all fun mp =>
-                post.evalStaticCastPred src (.manaSpentMatches mp .triggerSubject) (some castObj)
+                match mp with
+                | .fromTreasure =>
+                  let sid := GameEvent.stackSpellIdOf post.events castObj.id
+                  !GameEvent.isUncastStackCopy post.events sid && GameEvent.treasureManaSpentOn post.events sid
+                | _ =>
+                  post.evalStaticCastPred src (.manaSpentMatches mp .triggerSubject) (some castObj)
             let prepOk := !mustBePrepared || post.isPreparedSpell castObj.id
             let effNth? :=
               nthFilter?.orElse fun _ =>
@@ -17424,8 +17979,8 @@ def activeEffect? (g : Game) (eid : EffectId) : Option ContinuousEffect :=
 
 /-- Whether `id` is currently being attacked as a planeswalker or battle. -/
 def isBeingAttacked (g : Game) (id : ObjectId) : Bool :=
-  g.objects.any (fun x =>
-    x.isOnBattlefield && x.status.attacking &&
+  g.battlefield.any (fun x =>
+    x.status.attacking &&
       (x.status.attackingTarget == some (.planeswalker id) ||
        x.status.attackingTarget == some (.battle id)))
 
@@ -17458,15 +18013,12 @@ def removeFromCombat (g : Game) (o : GameObject) (cause : Option EventCause := n
 control-changing transition so CR 800.4c / 506.4 reconciliation runs without
 historical event replay. -/
 def capturePreControlSnapshot (g : Game) : Array PreControlEntry :=
-  g.objects.filterMap fun o =>
-    if o.zone != .battlefield then none
-    else
-      some
-        { id := o.id
-          onBattlefield := o.isOnBattlefield
-          controller? := g.controllerOf o
-          phasedOutController? := o.status.phasedOutController
-          hadControlEffect := !(g.appliedControlEffectIds o).isEmpty }
+  (g.zoneObjects .battlefield).map fun o =>
+    { id := o.id
+      onBattlefield := o.isOnBattlefield
+      controller? := g.controllerOf o
+      phasedOutController? := o.status.phasedOutController
+      hadControlEffect := !(g.appliedControlEffectIds o).isEmpty }
 
 /-- Remove any battlefield permanent from combat whose controller changed
 relative to `preCtrls` (CR 506.4). -/
