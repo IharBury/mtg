@@ -2032,4 +2032,201 @@ section Phase6ReviewRegressions
 
 end Phase6ReviewRegressions
 
+/-! ### Phase 7 Regressions: single Layer-3 application invariant across non-idempotent
+chained text changes, authoritative `evalLayer6Aux` CR 613.8 dependency + CR 613.7c
+keyword-counter timestamp ordering, `replaceTokenBatchesChoice` `.replaceTokens`
+`CustomTokenSpec.abilities` preservation and `.extraTokenWith` non-Treasure /
+`extraCount > 1` / non-Food `triggerPred`, and error-returning `declareAttackers` /
+`declareBlockers` without panics -/
+section Phase7Regressions
+
+#guard
+  let p0 : PlayerId := ⟨0⟩
+  let p1 : PlayerId := ⟨1⟩
+  let mustHold (label : String) (ok : Bool) : Bool :=
+    if ok then true else panic! s!"Phase 7 regression guard failed: {label}"
+  let replayOk (gs : Array Game) : Bool :=
+    gs.all fun g => Game.replayEvents g.events == g
+
+  -- 1. Non-idempotent chained Layer-3 text changes (`#[Goblin→Bear, Elf→Goblin]`):
+  --    Under a single Layer-3 application, `Elf` becomes `Goblin` (NOT `Bear`!).
+  --    Double-applying Layer 3 in `triggerModesOf`, `targetSpecOf`, or `resolveTop`
+  --    would turn `Elf` → `Goblin` → `Bear`.
+  let mode0ElfPump : Effect := {
+    targets := .ofDomain (.object .battlefield (ObjectPred.andAll #[.hasSubtype (.literal .elf), .hasType .creature])) (.exact 1)
+    body := .installEffect (.applyContinuous .untilEndOfTurn (.target 0) (.modifyPT (.const 2) (.const 2)))
+  }
+  let mode1ElfToken : Effect := {
+    body := .create (.tokens .you (.const 1) (.custom {
+      types := #[.creature], subtypes := #[.elf], colors := ColorSet.singleton .green,
+      power? := some (.const 1), toughness? := some (.const 1), abilities := #[]
+    }))
+  }
+  let l3ModalDef : CardDef := {
+    bear with
+    name := "P7 L3 Modal Source"
+    subtypes := #["Wizard"]
+    triggeredAbilities := #[
+      TriggeredAbility.mkModal .thisEnters #[mode0ElfPump, mode1ElfToken]
+    ]
+  }
+  let goblinDef : CardDef := creature "P7 Goblin" ManaCost.empty #["Goblin"] 1 1
+  let gL3Base :=
+    addPermanent (addPermanent (insertObject miniAfterDraw l3ModalDef p0 (.hand p0)) goblinDef p0 p0) bear p0 p0
+  let srcHandId := (gL3Base.player p0).hand.back!
+  let gobId := (gL3Base.permanentsOf p0).find? (·.name == goblinDef.name) |>.get!.id
+  let bearId := (gL3Base.permanentsOf p0).find? (·.name == bear.name) |>.get!.id
+  -- Install Goblin→Bear FIRST (earlier timestamp), then Elf→Goblin SECOND (later timestamp):
+  let gL3Setup :=
+    (gL3Base.createEffect
+      (.layered (.permanentsOfSubtype p0 .wizard) (.text (.replaceCreatureType .goblin .bear)) .indefinite)
+      (cause := some testCause)).createEffect
+      (.layered (.permanentsOfSubtype p0 .wizard) (.text (.replaceCreatureType .elf .goblin)) .indefinite)
+      (cause := some testCause)
+  let (gL3Put, srcPermId) := gL3Setup.putOntoBattlefield srcHandId p0 (cause := some testCause)
+  let srcPerm := gL3Put.object! srcPermId
+  -- (a) `triggeredAbilities` applies the chain ONCE: Elf → Goblin (not Bear).
+  let trigAbL3 := (gL3Put.triggeredAbilities srcPerm)[0]!
+  let abModesOk :=
+    match trigAbL3.effect.body with
+    | .chooseModes ms =>
+      ms.modes[0]!.targets ==
+        .ofDomain (.object .battlefield (ObjectPred.andAll #[.hasSubtype (.literal .goblin), .hasType .creature])) (.exact 1) &&
+      ms.modes[1]!.body == .create (.tokens .you (.const 1) (.custom {
+        types := #[.creature], subtypes := #[.goblin], colors := ColorSet.singleton .green,
+        power? := some (.const 1), toughness? := some (.const 1), abilities := #[]
+      }))
+    | _ => false
+  -- (b) Put trigger on stack and verify `triggerModesOf` + `targetSpecOf` + legal targets:
+  let gL3Trig := gL3Put.receivePriority p0
+  let trigStackId := gL3Trig.stack[0]!.objectId
+  let trigStackObj := gL3Trig.object! trigStackId
+  let stackedModes := gL3Trig.triggerModesOf trigStackObj
+  let triggerModesOnceOk :=
+    stackedModes.size == 2 &&
+    stackedModes[0]!.targetSpec ==
+      .ofDomain (.object .battlefield (ObjectPred.andAll #[.hasSubtype (.literal .goblin), .hasType .creature])) (.exact 1)
+  let gL3Mode0 := mustApply gL3Trig p0 (.chooseMode 0)
+  let mode0Obj := gL3Mode0.object! trigStackId
+  let mode0Spec := gL3Mode0.targetSpecOf mode0Obj
+  let mode0Legal := gL3Mode0.legalTargetsForSpec p0 mode0Spec (some srcPermId) (stackSelfId := some trigStackId)
+  let targetSpecOnceOk :=
+    mode0Spec ==
+      .ofDomain (.object .battlefield (ObjectPred.andAll #[.hasSubtype (.literal .goblin), .hasType .creature])) (.exact 1) &&
+    mode0Legal.contains (.permanent gobId) &&
+    !mode0Legal.contains (.permanent bearId)
+  -- (c) Choose mode 1 and resolve via `resolveTop`: creates a Goblin token (NOT Bear)!
+  let gL3Mode1 := mustApply gL3Trig p0 (.chooseMode 1)
+  let gL3Res := gL3Mode1.resolveTop
+  let createdGobTok := gL3Res.battlefield.any fun o =>
+    o.printed.isToken && gL3Res.hasSubtype o .goblin && !gL3Res.hasSubtype o .bear
+  let createdBearTok := gL3Res.battlefield.any fun o =>
+    o.printed.isToken && gL3Res.hasSubtype o .bear
+  let layer3OnceOk := abModesOk && triggerModesOnceOk && targetSpecOnceOk && createdGobTok && !createdBearTok
+
+  -- 2. Authoritative `evalLayer6Aux`: CR 613.7c keyword-counter timestamp ordering + CR 613.8 dependency.
+  let gL6a0 := addPermanent miniAfterDraw bear p0 p0
+  let cId := (gL6a0.permanentsOf p0).find? (·.name == bear.name) |>.get!.id
+  -- Flying counter (T1) -> lose all abilities (T2 > T1) -> trample counter (T3 > T2):
+  let gL6a1 := gL6a0.recordPutCounters cId .flying 1 (some p0) (cause := some testCause)
+  let gL6a2 := gL6a1.createEffect (.layered (.objects #[cId]) (.abilities {} .all) .indefinite) (cause := some testCause)
+  let gL6a3 := gL6a2.recordPutCounters cId .trample 1 (some p0) (cause := some testCause)
+  let cObjA := gL6a3.object! cId
+  let snapA := gL6a3.snapshot cObjA
+  let l6CounterTsOk :=
+    !gL6a3.hasFlying cObjA &&
+    gL6a3.hasTrample cObjA &&
+    !snapA.keywords.contains Keyword.flying &&
+    snapA.keywords.contains Keyword.trample
+  -- CR 613.8 dependency: (T1) creatures without flying gain lifelink; (T2 > T1) gains flying.
+  -- T1 depends on T2, so T2 applies first and T1 does NOT grant lifelink:
+  let gL6b1 := gL6a0.createEffect
+    (.layered (.creaturesWithout #[Keyword.flying]) (.abilities { keywords := #[Keyword.lifelink] } .none) .indefinite)
+    (cause := some testCause)
+  let gL6b2 := gL6b1.createEffect
+    (.layered (.objects #[cId]) (.abilities { keywords := #[Keyword.flying] } .none) .indefinite)
+    (cause := some testCause)
+  let cObjB := gL6b2.object! cId
+  let snapB := gL6b2.snapshot cObjB
+  let l6DepOk :=
+    gL6b2.hasFlying cObjB &&
+    !gL6b2.hasLifelink cObjB &&
+    snapB.keywords.contains Keyword.flying &&
+    !snapB.keywords.contains Keyword.lifelink
+
+  -- 3. `replaceTokenBatchesChoice` fixes:
+  --    (a) `.replaceTokens` preserves `CustomTokenSpec.abilities`
+  --    (b) `.extraTokenWith` honors non-Treasure token spec, `extraCount > 1`, and non-Food `triggerPred`
+  let tapGainLifeAb : ActivatedAbility := {
+    cost := CostSpec.ofItems #[.tapSelf]
+    effect := Effect.gainLife 1
+  }
+  let repTokPermDef : CardDef := {
+    name := "P7 Token Replacer"
+    types := #[.enchantment]
+    staticAbilities := #[
+      .replacement none (.replaceTokens .you (.hasSubtype (.literal .goblin)) (.custom {
+        types := #[.creature], subtypes := #[.dragon], colors := ColorSet.singleton .red,
+        power? := some (.const 2), toughness? := some (.const 2),
+        abilities := #[.activated tapGainLifeAb]
+      })),
+      .replacement none (.extraTokenWith .you (.hasSubtype (.literal .elf)) (.predefined .clue) 2)
+    ]
+  }
+  let gTok0 := addPermanent miniAfterDraw repTokPermDef p0 p0
+  let (gTok1, _) := gTok0.createToken p0
+    { name := "Goblin", types := #[.creature], subtypes := #["Goblin"], isToken := true,
+      power := some (.fixed 1), toughness := some (.fixed 1) } (cause := some testCause)
+  let dragonTok? := (gTok1.permanentsOf p0).find? fun o => o.printed.isToken && gTok1.hasSubtype o .dragon
+  let replacePreservesAbOk :=
+    match dragonTok? with
+    | some dt => (gTok1.activatedAbilitiesOf dt).any (·.effect.body == tapGainLifeAb.effect.body)
+    | none => false
+  let (gTok2, _) := gTok0.createToken p0
+    { name := "Elf", types := #[.creature], subtypes := #["Elf"], isToken := true,
+      power := some (.fixed 1), toughness := some (.fixed 1) } (cause := some testCause)
+  let elfCnt := ((gTok2.permanentsOf p0).filter fun o => o.printed.isToken && gTok2.hasSubtype o .elf).size
+  let clueCnt := ((gTok2.permanentsOf p0).filter fun o => o.printed.isToken && gTok2.hasSubtype o .clue).size
+  let treasCnt := ((gTok2.permanentsOf p0).filter fun o => o.printed.isToken && gTok2.hasSubtype o .treasure).size
+  let (gTok3, _) := gTok0.createToken p0
+    { name := "Bear", types := #[.creature], subtypes := #["Bear"], isToken := true,
+      power := some (.fixed 2), toughness := some (.fixed 2) } (cause := some testCause)
+  let nonMatchClueCnt := ((gTok3.permanentsOf p0).filter fun o => o.printed.isToken && gTok3.hasSubtype o .clue).size
+  let extraTokOk := elfCnt == 1 && clueCnt == 2 && treasCnt == 0 && nonMatchClueCnt == 0
+
+  -- 4. `declareAttackers` / `declareBlockers` return `.error` (no panic) on nonexistent or duplicate IDs.
+  let hasteBearDef : CardDef := { bear with name := "P7 Haste Bear", keywords := #[Keyword.haste] }
+  let gComb0 := addPermanent (addPermanent miniAfterDraw hasteBearDef p0 p0) hero p1 p1
+  let atkId := ((gComb0.permanentsOf p0).find? (fun (o : GameObject) => o.name == hasteBearDef.name)).get!.id
+  let blkId := ((gComb0.permanentsOf p1).find? (fun (o : GameObject) => o.name == hero.name)).get!.id
+  let gCombReady := skipToPending gComb0 .declareAttackers 40
+  let missingAtkErr :=
+    match gCombReady.apply p0 (.declareAttackers #[⟨999999⟩]) with
+    | .error _ => true
+    | .ok _ => false
+  let dupAtkErr :=
+    match gCombReady.apply p0 (.declareAttackers #[atkId, atkId]) with
+    | .error _ => true
+    | .ok _ => false
+  let gBlkPrompt := skipToPending (mustApply gCombReady p0 (.declareAttackers #[atkId])) .declareBlockers 20
+  let missingBlkErr :=
+    match gBlkPrompt.apply p1 (.declareBlockers #[(⟨999999⟩, atkId)]) with
+    | .error _ => true
+    | .ok _ => false
+  let missingBlkTargetErr :=
+    match gBlkPrompt.apply p1 (.declareBlockers #[(blkId, ⟨999999⟩)]) with
+    | .error _ => true
+    | .ok _ => false
+  let combatValidationOk := missingAtkErr && dupAtkErr && missingBlkErr && missingBlkTargetErr
+
+  mustHold "p7_layer3Once" layer3OnceOk &&
+  mustHold "p7_l6CounterTs" l6CounterTsOk &&
+  mustHold "p7_l6Dep" l6DepOk &&
+  mustHold "p7_replacePreservesAb" replacePreservesAbOk &&
+  mustHold "p7_extraTok" extraTokOk &&
+  mustHold "p7_combatValidation" combatValidationOk &&
+  mustHold "p7.replay" (replayOk #[gL3Mode0, gL3Res, gL6a3, gL6b2, gTok1, gTok2, gTok3, gBlkPrompt])
+
+end Phase7Regressions
+
 end Mtg.Engine.EventTests
