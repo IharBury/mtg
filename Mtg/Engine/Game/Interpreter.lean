@@ -5267,7 +5267,8 @@ partial def resumeInterpreter (g : Game) (st : InterpState) : Game :=
             if !prompted then
               let allIds := allChosen.foldl (fun acc (_, ids) => acc ++ ids) #[]
               let beastFor? := createBeastFor?.bind fun ctrl =>
-                if allIds.any (fun id => (g.findObject? id).any (fun o => o.isOnBattlefield && g.controlledBy o ctrl)) then
+                if g.stillInGame ctrl &&
+                    allIds.any (fun id => (g.findObject? id).any (fun o => o.isOnBattlefield && g.controlledBy o ctrl)) then
                   some ctrl
                 else none
               let pairs := allIds.filterMap fun id =>

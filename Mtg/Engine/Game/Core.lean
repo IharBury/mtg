@@ -14795,18 +14795,20 @@ def deliverStepOutcomeToInterp? (g : Game) (ov : StepOutcome) : Option Game :=
     | _ => none
 
 /-- Deliver a decline/empty answer to the topmost `TaskFrame.interp`, dropping the
-frame if `departingPlayer?` is its controller and no decline work or outer frames remain. -/
+frame if `departingPlayer?` is its controller and no decline work, multi-player
+choice continuation, or outer frames remain. -/
 def deliverInterpDecline (g : Game) (departingPlayer? : Option PlayerId := none) : Game :=
   match g.topInterp? with
   | none => g
   | some st =>
-    let hasDeclineBranch : Bool :=
+    let hasRemainingWork : Bool :=
       match st.stack.back? with
       | some (.onBoolChoice _ onNo _ _) => onNo != .noop
       | some (.afterOptionalCost _ _ _ onNo _ _ _ _) => onNo != .noop
       | some (.unlessPays _ ifUnpaid _) => ifUnpaid != .noop
+      | some (.collectPlayersChoice ..) => true
       | _ => false
-    if departingPlayer? == some st.ctx.controller && !hasDeclineBranch &&
+    if departingPlayer? == some st.ctx.controller && !hasRemainingWork &&
         st.isQueueEmpty && st.stack.size <= 1 then
       g.dropTopInterp
     else
@@ -14820,7 +14822,11 @@ def deliverInterpDecline (g : Game) (departingPlayer? : Option PlayerId := none)
       | some (.onObjectsChoice act _) =>
         g.updateTopInterp { st with stack := st.stack.pop.push (.onObjectsChoice act (some #[])) }
       | some (.collectPlayersChoice mode cur rest ch _ _) =>
-        g.updateTopInterp { st with stack := st.stack.pop.push (.collectPlayersChoice mode cur rest ch (some #[]) (some false)) }
+        let cur' := if departingPlayer?.isSome && cur == departingPlayer? then none else cur
+        let livingRest := rest.filter fun pid => departingPlayer? != some pid && g.stillInGame pid
+        let livingCh := ch.filter fun (pid, _) => departingPlayer? != some pid && g.stillInGame pid
+        g.updateTopInterp { st with
+          stack := st.stack.pop.push (.collectPlayersChoice mode cur' livingRest livingCh (some #[]) (some false)) }
       | _ => g
 
 /-- Record `EngineChange.pauseBatch` for `batchId` while keeping `snap` in

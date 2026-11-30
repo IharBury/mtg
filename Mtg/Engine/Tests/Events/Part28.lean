@@ -1615,4 +1615,107 @@ section Phase5StopDepthRegression
 
 end Phase5StopDepthRegression
 
+/-!
+## Phase 6 — CR 800.4 `collectPlayersChoice` leave-the-game regressions
+
+Verify that `Core.deliverInterpDecline` preserves a lone `collectPlayersChoice`
+frame when `ctx.controller` (who is currently being prompted) leaves the game:
+later living players are still prompted and previously chosen creatures / wheel
+accepts are still carried out (CR 800.4 only skips the player who left).
+-/
+section Phase6CollectPlayersLeaveRegression
+
+#guard
+  let p0 : PlayerId := ⟨0⟩
+  let p1 : PlayerId := ⟨1⟩
+  let p2 : PlayerId := ⟨2⟩
+  let g3 := miniThreePlayer
+
+  -- 1. `beginSacrificeCreatures #[p0, p1, p2]` where `p0` (`ctx.controller` & `cur`) concedes:
+  --    `p0` is skipped, `p1` is prompted next, then `p2`, and both `p1`'s and `p2`'s creatures are sacrificed.
+  let gSac0 :=
+    addPermanent (addPermanent (addPermanent g3 bear p0 p0) bear p1 p1) bear p2 p2
+  let b1 := (gSac0.permanentsOf p1).find? (·.name == bear.name) |>.get!.id
+  let b2 := (gSac0.permanentsOf p2).find? (·.name == bear.name) |>.get!.id
+  let gSacAsk := gSac0.beginSacrificeCreatures #[p0, p1, p2]
+  let gSacP0Left := mustApply gSacAsk p0 .concede
+  let gSacP1Chose := mustApply gSacP0Left p1 (.sacrifice b1)
+  let gSacDone := mustApply gSacP1Chose p2 (.sacrifice b2)
+  let beginSacAdvanceOk :=
+    (match gSacP0Left.pending with | .resolutionChoice q (.chooseObjects ..) => q == p1 | _ => false) &&
+    (match gSacP1Chose.pending with | .resolutionChoice q (.chooseObjects ..) => q == p2 | _ => false) &&
+    gSacDone.pending == .none &&
+    (gSacDone.findObject? b1).isNone &&
+    (gSacDone.findObject? b2).isNone
+
+  -- 2. Lone `collectPlayersChoice (.sacrificeCreatures ..)` where `p2` already chose `b2`
+  --    and `p0` (`ctx.controller` & `cur`, `rest = #[]`) concedes: `b2` must still be sacrificed!
+  let gSacPaid0 :=
+    addPermanent (addPermanent g3 bear p0 p0) bear p2 p2
+  let spB0 := (gSacPaid0.permanentsOf p0).find? (·.name == bear.name) |>.get!.id
+  let spB2 := (gSacPaid0.permanentsOf p2).find? (·.name == bear.name) |>.get!.id
+  let gSacPaidAsk :=
+    (gSacPaid0.pushTask (.interp {
+      ctx := { controller := p0 }
+      queue := #[]
+      stack := #[.collectPlayersChoice (.sacrificeCreatures (.hasType .creature)) (some p0) #[] #[(p2, #[spB2])]]
+    })).beginResolutionChoice p0
+      (.chooseObjects {
+        candidates := #[spB0]
+        prompt := "sacrifice a creature"
+        policy := .range 1 1 false
+        defaultPick := .first 1
+        action := .resumeInterp
+        acceptSacrificeAlias := true
+        liveZone? := some .battlefield
+      })
+      "must sacrifice a creature"
+  let gSacPaidDone := mustApply gSacPaidAsk p0 .concede
+  let storedSacPaidOk :=
+    gSacPaidDone.pending == .none &&
+    (gSacPaidDone.findObject? spB2).isNone &&
+    (gSacPaidDone.player p2).graveyard.any (fun id => (gSacPaidDone.object! id).name == bear.name)
+
+  -- 3. Lone `collectPlayersChoice (.mayWheel 2)` where `p2` already accepted, `p0` (`ctx.controller` & `cur`)
+  --    concedes, and `p1` is in `rest`: `p1` is prompted next, and after `p1` declines `p2` still wheels!
+  let gWh0 := insertObject g3 bear p2 (.hand p2)
+  let p2HandBefore := (gWh0.player p2).hand.size
+  let p1HandBefore := (gWh0.player p1).hand.size
+  let gWhAsk :=
+    (gWh0.pushTask (.interp {
+      ctx := { controller := p0 }
+      queue := #[]
+      stack := #[.collectPlayersChoice (.mayWheel 2) (some p0) #[p1] #[(p2, #[])]]
+    })).beginResolutionChoice p0
+      (.chooseBool "may discard your hand and draw 2 cards (accept), or decline" (defaultAns := .decline))
+      "may wheel"
+  let gWhP0Left := mustApply gWhAsk p0 .concede
+  let gWhDone := mustApply gWhP0Left p1 .decline
+  let wheelResumeOk :=
+    (match gWhP0Left.pending with | .resolutionChoice q (.chooseBool ..) => q == p1 | _ => false) &&
+    gWhDone.pending == .none &&
+    (gWhDone.player p1).hand.size == p1HandBefore &&
+    (gWhDone.player p2).hand.size == 2 &&
+    (gWhDone.player p2).graveyard.size == p2HandBefore
+
+  -- 4. `continueNontokenSacrifices #[p0, p1]` where `p0` (`ctx.controller` & `cur`) concedes:
+  --    `p1` is prompted for their nontoken creature and sacrifices it.
+  let gNt0 := addPermanent (addPermanent g3 bear p0 p0) bear p1 p1
+  let ntB1 := (gNt0.permanentsOf p1).find? (·.name == bear.name) |>.get!.id
+  let gNtAsk := gNt0.continueNontokenSacrifices #[p0, p1] #[]
+  let gNtP0Left := mustApply gNtAsk p0 .concede
+  let gNtDone := mustApply gNtP0Left p1 (.sacrifice ntB1)
+  let nontokenAdvanceOk :=
+    (match gNtP0Left.pending with | .resolutionChoice q (.chooseObjects ..) => q == p1 | _ => false) &&
+    gNtDone.pending == .none &&
+    (gNtDone.findObject? ntB1).isNone
+
+  mustHold "p6_beginSacAdvance" beginSacAdvanceOk &&
+  mustHold "p6_storedSacPaid" storedSacPaidOk &&
+  mustHold "p6_wheelResume" wheelResumeOk &&
+  mustHold "p6_nontokenAdvance" nontokenAdvanceOk &&
+  mustHold "p6.replay" (replayOk #[gSacP0Left, gSacDone, gSacPaidDone, gWhP0Left, gWhDone, gNtP0Left, gNtDone])
+
+end Phase6CollectPlayersLeaveRegression
+
 end Mtg.Engine.EventTests
