@@ -162,7 +162,8 @@ Choosing no creature for prevention changes nothing. -/
 
 #guard
   let g := step withSaga Effect.chapterGrantAttackPumpPerPlainsThisTurn
-  (g.delayedTriggers.filter (fun dt => dt.controller == caster && dt.kind == .attackPumpPerPlains)).size == 1
+  (g.delayedTriggers.filter (fun dt => dt.controller == caster &&
+    (match dt.kind with | .onAttackThisTurn _ => true | _ => false))).size == 1
 
 /- Non-Villain creatures and each opponent are dealt damage. -/
 #guard

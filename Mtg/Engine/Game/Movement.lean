@@ -1422,8 +1422,9 @@ def runMoveBatch (g : Game) (ids : Array ObjectId) (kind : MoveBatchKind)
       if cnt > 0 then
         let src := srcId.bind g.damageSourceById?
         let effCause := cause.getD (.gameRule .spellCast)
+        let eff : Effect := { body := Instruction.createTokensFixed .birdSoldier cnt }
         g := (g.registerDelayedTrigger
-          { controller := p, source := src, kind := .eaglesBirds cnt, cause := effCause }).logMsg
+          { controller := p, source := src, kind := .atNextStep .upkeep eff, cause := effCause }).logMsg
           s!"At the beginning of the next upkeep, {cnt} Bird Soldier token(s) will be created"
     return g
 

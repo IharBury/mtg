@@ -196,8 +196,9 @@ private def mkTwoHeadedGiant21 (_seed : UInt64 := 0) : Game := miniTwoHeadedGian
     (gAmassFizzle.permanentsOf me).isEmpty
   -- 3b. `.eaglesBirds` in 3-player where `⟨2⟩` has left the game does NOT create tokens for departed `⟨2⟩`!
   let gEagles0 : Game := mustApply mkThreePlayer21 ⟨2⟩ .concede
-  let gEaglesLive : Game := gEagles0.resolveDelayedTrigger ⟨0⟩ (.eaglesBirds 2) testCause
-  let gEaglesDeparted : Game := gEaglesLive.resolveDelayedTrigger ⟨2⟩ (.eaglesBirds 2) testCause
+  let eagles2Kind : DelayedTriggerKind := .atNextStep .upkeep { body := Instruction.createTokensFixed .birdSoldier 2 }
+  let gEaglesLive : Game := gEagles0.resolveDelayedTrigger ⟨0⟩ eagles2Kind testCause
+  let gEaglesDeparted : Game := gEaglesLive.resolveDelayedTrigger ⟨2⟩ eagles2Kind testCause
   let eaglesDepartedGuardOk : Bool :=
     (gEaglesDeparted.permanentsOf ⟨0⟩).size == 2 &&
     (gEaglesDeparted.permanentsOf ⟨2⟩).isEmpty
@@ -718,7 +719,7 @@ def opp22 : PlayerId := ⟨1⟩
   let gHydeNone1 : Game := mustApply gHydeNone0 me (.chooseMode 0)
   let gPickNone0 : Game :=
     let g := addPermanent miniAfterDraw art22 me me
-    g.change (.pending (.resolutionChoice me (.mayPayPickThen .sacrificeAnotherArtifact (Instruction.drawFixed 1) none)))
+    g.change (.pending (.resolutionChoice me (.mayPayPickThen (.custom (.sacrifice (.exact 1) (.filter (.all #[.otherThan .this, .hasType .artifact])))) (Instruction.drawFixed 1) none)))
   let artPermId := (gPickNone0.battlefield.filter (·.name == "Phase22 Art"))[0]!.id
   let gPickNone1 : Game := mustApply gPickNone0 me (.choosePermanents #[artPermId])
   let sentinelFreeOk : Bool :=

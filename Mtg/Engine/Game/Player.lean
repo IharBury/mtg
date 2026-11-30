@@ -195,8 +195,6 @@ inductive Action where
   | decline
   /-- Agree to an optional action offered while an effect resolves. -/
   | accept
-  /-- Have the entering Villain connive (Baron Strucker; MSH 422). -/
-  | haveVillainConnive
   /-- Pay a pending generic-mana “you may pay” or “unless pays” cost. -/
   | payGeneric
   /-- Put the pending card on top of its owner's library. -/

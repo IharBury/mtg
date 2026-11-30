@@ -497,11 +497,10 @@ partial def stepPostStep (g : Game) (step : PostStep) : Game :=
     g.logMsg s!"{(g.player p).name} discards {discarded} card(s)"
   | .logGiftTreasureGiven recipient =>
     if g.stillInGame recipient then g.logMsg s!"{(g.player recipient).name} is given a Treasure (gift)" else g
-  | .logDelayedBirdSoldiersCreated controller startEventIdx =>
-    if g.stillInGame controller then
-      let cnt := (g.tokensCreatedSince startEventIdx).size
-      g.logMsg s!"{(g.player controller).name}'s delayed triggered ability creates {cnt} Bird Soldier token(s)"
-    else g
+  | .beholdAndUntap p landId subtype =>
+    if g.stillInGame p then g.beholdAndMaybeUntap p landId subtype else g
+  | .discardAtRandom p =>
+    g.discardCardAtRandom p
   | .resolveCascadeLoop p maxMv cause exiled pendingFromId =>
     g.resolveCascadeLoop p maxMv cause exiled pendingFromId
   | .exileUntilInstantOrSorceryLoop victim controller castTheCard cause others pendingFromId promptChoice =>
@@ -784,18 +783,13 @@ private def stepRestorePending (g : Game) (p : Pending)
           if g.afterRandom.player?.any (fun r => !g.stillInGame r) then
             g.changes #[.afterRandom .none, .stashedCause none]
           else if liveIds.isEmpty then
-            match g.afterRandom with
-            | .revealRandomCreatureThenBottom ctrl revealed =>
-              if g.stillInGame ctrl then
-                let cause := g.stashedCause
-                let g := g.changes #[.afterRandom .none, .stashedCause none]
-                g.putRestOnBottomRandom ctrl
-                  (revealed.filter (fun id => (g.findObject? id).isSome))
-                  (cause := cause)
-              else
-                g.changes #[.afterRandom .none, .stashedCause none]
-            | _ =>
-              g.changes #[.afterRandom .none, .stashedCause none]
+            let g := g.change (.afterRandom .none)
+            match g.tasks.back? with
+            | some (.interp st) =>
+              if st.stack.back?.any (fun | .afterRandomObject .. => true | _ => false) then
+                g.runUntilIdleOrPromptFwd (g.tasks.size - 1)
+              else g.change (.stashedCause none)
+            | _ => g.change (.stashedCause none)
           else if liveIds.size == 1 then
             g.autoResolveSingleChooseObjectCore liveIds[0]!
           else

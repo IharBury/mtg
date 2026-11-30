@@ -918,8 +918,9 @@ section Phase41Item4EventAlignment
     | .ok g => g
     | .error e => panic! e
   -- (ii) Standalone `payCostPick` (`abilityId == none`) with `.tapUntappedCreature` taps `dorkObj`:
+  let tapCrPick : CostPick := .custom CostSpec.tapUntappedCreature.items[0]!
   let gStandalonePick : Game :=
-    match gUntappedLater.payCostPick p0 none (some dorkObj.id) .tapUntappedCreature #[dorkObj.id] with
+    match gUntappedLater.payCostPick p0 none (some dorkObj.id) tapCrPick #[dorkObj.id] with
     | .ok g => g
     | .error e => panic! e
   -- (iii) `ResolutionChoices.mayPayPickThen` with `resolvingAbility := some trigAb.id` AND an outer `.proposalScope` from before the tap (`eventsSize == prePriorTapIdx`):
@@ -933,7 +934,7 @@ section Phase41Item4EventAlignment
   let gFraPrompt :=
     gFraTrig0.changes #[
       .pushContinuationFrame { resolvingAbility := some trigAb.id },
-      .pending (.resolutionChoice p0 (.mayPayPickThen .tapUntappedCreature (Instruction.gainLifeFixed 2) (some dorkObj.id))) ]
+      .pending (.resolutionChoice p0 (.mayPayPickThen tapCrPick (Instruction.gainLifeFixed 2) (some dorkObj.id))) ]
   let gFraPaid := mustApply gFraPrompt p0 (.choosePermanents #[dorkObj.id])
   let priorTapAndFraOk :=
     sinceIdxHelperOk &&

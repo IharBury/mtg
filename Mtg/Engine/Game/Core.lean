@@ -13928,14 +13928,12 @@ reflexive sacrifice CR 603.12, and `post.delayedTriggers` CR 603.7). -/
           for dt in post.delayedTriggers do
             if post.stillInGame dt.controller then
               match dt.kind with
-              | .eaglesBirds n =>
+              | .atNextStep .upkeep eff =>
                 let src := dt.source.getD
-                  { printed := { name := "The Eagles Are Coming!", types := #[.sorcery] }
+                  { printed := { name := "Delayed Trigger", types := #[] }
                     id := noSourceSentinelId, owner := dt.controller,
-                    controller := some dt.controller, zone := .exile }
-                let ab : TriggeredAbility :=
-                  TriggeredAbility.mkTrigger .stepEachUpkeep
-                    { body := Instruction.createTokensFixed .birdSoldier n }
+                    controller := some dt.controller, zone := .command }
+                let ab : TriggeredAbility := TriggeredAbility.mkTrigger .stepEachUpkeep eff
                 waiting := waiting.push
                   { controller := dt.controller, source := src, ability := ab,
                     pattern := .stepEachUpkeep, eventCause := some dt.cause,
@@ -13973,7 +13971,7 @@ reflexive sacrifice CR 603.12, and `post.delayedTriggers` CR 603.7). -/
               match dt.kind with
               | .endStepReturn _ | .endStepExile _ | .endStepSacrifice _
               | .endStepSacrificeUnless _ _
-              | .endStepGraveReturn _ _ | .endStepSynthetic _ =>
+              | .endStepGraveReturn _ _ | .atNextStep .end _ =>
                 let obj? : Option GameObject :=
                   match dt.kind with
                   | .endStepReturn oid | .endStepExile oid | .endStepSacrifice oid
@@ -13984,8 +13982,12 @@ reflexive sacrifice CR 603.12, and `post.delayedTriggers` CR 603.7). -/
                   { printed := { name := "Delayed Trigger", types := #[] }
                     id := noSourceSentinelId, owner := dt.controller,
                     controller := some dt.controller, zone := .exile }
+                let eff : Effect :=
+                  match dt.kind with
+                  | .atNextStep .end e => e
+                  | _ => { body := .noop }
                 let ab : TriggeredAbility :=
-                  TriggeredAbility.mkTrigger .stepEachEndStep { body := .noop }
+                  TriggeredAbility.mkTrigger .stepEachEndStep eff
                 waiting := waiting.push
                   { controller := dt.controller, source := src, ability := ab,
                     pattern := .stepEachEndStep, eventCause := some dt.cause,
@@ -14007,30 +14009,51 @@ reflexive sacrifice CR 603.12, and `post.delayedTriggers` CR 603.7). -/
                 { controller := dt.controller, source := src, ability := ab,
                   pattern := pat, eventCause := some dt.cause,
                   delayedTrigger := some (dt.kind, dt.cause), checked := true }
+            | .atNextStep .endOfCombat eff =>
+              let src := dt.source.getD
+                { printed := { name := "Delayed Trigger", types := #[] }
+                  id := noSourceSentinelId, owner := dt.controller,
+                  controller := some dt.controller, zone := .command }
+              let pat : TriggerPattern := .stepBegins .endOfCombat (.player .any)
+              let ab : TriggeredAbility := TriggeredAbility.mkTrigger pat eff
+              waiting := waiting.push
+                { controller := dt.controller, source := src, ability := ab,
+                  pattern := pat, eventCause := some dt.cause,
+                  delayedTrigger := some (dt.kind, dt.cause), checked := true }
             | _ => pure ()
-      | _ => pure ()
+      | otherStep =>
+        for dt in post.delayedTriggers do
+          if post.stillInGame dt.controller then
+            if let .atNextStep targetStep eff := dt.kind then
+              if targetStep == otherStep then
+                let src := dt.source.getD
+                  { printed := { name := "Delayed Trigger", types := #[] }
+                    id := noSourceSentinelId, owner := dt.controller,
+                    controller := some dt.controller, zone := .command }
+                let pat : TriggerPattern := .stepBegins otherStep (.player .any)
+                let ab : TriggeredAbility := TriggeredAbility.mkTrigger pat eff
+                waiting := waiting.push
+                  { controller := dt.controller, source := src, ability := ab,
+                    pattern := pat, eventCause := some dt.cause,
+                    delayedTrigger := some (dt.kind, dt.cause), checked := true }
     | .rules (.combat (.attackersDeclared activePlayer decls)) =>
       let attackers := (decls.filterMap (·.1.id)).filterMap post.findObject?
       if !attackers.isEmpty then
         for m in post.teamMembers activePlayer do
           if post.stillInGame m && attackers.any (post.controlledBy · m) then
             for dt in post.delayedTriggers do
-              if dt.kind == .attackPumpPerPlains && dt.controller == m && post.stillInGame dt.controller then
-                let src := dt.source.getD
-                  { printed := { name := "Roads Go Ever, Ever On", types := #[.enchantment], subtypes := #["Saga"] }
-                    id := noSourceSentinelId, owner := m, controller := some m, zone := .graveyard m }
-                let plainsCount :=
-                  ValueExpr.count (.inZones .battlefield (.all #[.hasSubtype (.literal .plains), .controlledBy .you]))
-                let ab : TriggeredAbility :=
-                  TriggeredAbility.mkTrigger .youAttack
-                    { targets := .creatureYouControl
-                      body := Instruction.pump (.target 0) plainsCount plainsCount }
-                    (grouping := .oncePerBatch)
-                waiting := waiting.push
-                  { controller := m, source := src,
-                    ability := ab, pattern := .youAttack,
-                    eventCause := some dt.cause,
-                    delayedTrigger := some (dt.kind, dt.cause), checked := true }
+              if let .onAttackThisTurn eff := dt.kind then
+                if dt.controller == m && post.stillInGame dt.controller then
+                  let src := dt.source.getD
+                    { printed := { name := "Delayed Trigger", types := #[] }
+                      id := noSourceSentinelId, owner := m, controller := some m, zone := .command }
+                  let ab : TriggeredAbility :=
+                    TriggeredAbility.mkTrigger .youAttack eff (grouping := .oncePerBatch)
+                  waiting := waiting.push
+                    { controller := m, source := src,
+                      ability := ab, pattern := .youAttack,
+                      eventCause := some dt.cause,
+                      delayedTrigger := some (dt.kind, dt.cause), checked := true }
     | .rules (.cast (.spellCast spellSnap caster _)) =>
       if !(spellSnap.name.isEmpty && !spellSnap.faceDown) then
         let castObj := findTriggerEventObj post spellSnap
@@ -14055,40 +14078,32 @@ reflexive sacrifice CR 603.12, and `post.delayedTriggers` CR 603.7). -/
         -- Ward (CR 702.21a)
         let (w, fs) := queueWardsFor caster castObj uniquePerm waiting firedSources
         waiting := w; firedSources := fs
-        -- Delayed spell-copy triggers (Way of the Cryomancer & Loki Laufeyson)
+        -- Delayed spell-copy triggers (CR 603.7)
         let isUncastCopy := GameEvent.isUncastStackCopy post.events castObj.id
         let mvCast := spellSnap.manaValue
         if !isUncastCopy && post.isInstantOrSorcery castObj then
           for dt in post.delayedTriggers do
             if dt.controller == caster && post.stillInGame dt.controller then
               match dt.kind with
-              | .copyNextInstantSorceryThisTurn =>
-                let src := dt.source.getD
-                  { printed := { name := "Way of the Cryomancer", types := #[.sorcery] }
-                    id := noSourceSentinelId, owner := dt.controller,
-                    controller := some dt.controller, zone := .exile }
-                let ab : TriggeredAbility :=
-                  TriggeredAbility.mkTrigger .youCastInstantOrSorcery
-                    { body := .stack (.copyStackObject .triggerSubject (.const 1) true) }
-                waiting := waiting.push
-                  { controller := dt.controller, source := src, ability := ab,
-                    pattern := .youCastInstantOrSorcery,
-                    cause := some castObj, causeId := some castObj.id,
-                    eventCause := some dt.cause,
-                    delayedTrigger := some (dt.kind, dt.cause), checked := true }
-              | .lokiCopyNextInstantSorceryThisTurn srcId? fallbackPw =>
-                let lokiPw : Int :=
-                  match srcId? with
-                  | some lid =>
-                    match post.findObject? lid with
-                    | some o =>
-                      if o.isOnBattlefield then post.power o
-                      else ((post.lastKnownBefore? lid).bind (·.power)).getD fallbackPw
-                    | none => ((post.lastKnownBefore? lid).bind (·.power)).getD fallbackPw
-                  | none => fallbackPw
-                if (mvCast : Int) ≤ lokiPw then
+              | .copyNextInstantSorceryThisTurn maxMvSource? =>
+                let mvOk : Bool :=
+                  match maxMvSource? with
+                  | none => true
+                  | some (srcId?, fallbackPw) =>
+                    let maxPw : Int :=
+                      match srcId? with
+                      | some lid =>
+                        match post.findObject? lid with
+                        | some o =>
+                          if o.isOnBattlefield then post.power o
+                          else ((post.lastKnownBefore? lid).bind (·.power)).getD fallbackPw
+                        | none => ((post.lastKnownBefore? lid).bind (·.power)).getD fallbackPw
+                      | none => fallbackPw
+                    (mvCast : Int) ≤ maxPw
+                if mvOk then
+                  let srcId? := maxMvSource?.bind Prod.fst
                   let src := (srcId?.bind post.findObject?).orElse (fun _ => dt.source) |>.getD
-                    { printed := { name := "Loki Laufeyson", types := #[.creature] }
+                    { printed := { name := "Delayed Trigger", types := #[] }
                       id := srcId?.getD noSourceSentinelId, owner := dt.controller,
                       controller := some dt.controller, zone := .exile }
                   let ab : TriggeredAbility :=
@@ -15365,8 +15380,8 @@ private def remapProposalDelayedKind (ro : ObjectId → ObjectId) :
   | .endOfCombatExile oid => .endOfCombatExile (ro oid)
   | .endOfCombatSacrifice oid => .endOfCombatSacrifice (ro oid)
   | .endStepGraveReturn oid c => .endStepGraveReturn (ro oid) c
-  | .lokiCopyNextInstantSorceryThisTurn sid fp =>
-    .lokiCopyNextInstantSorceryThisTurn (sid.map ro) fp
+  | .copyNextInstantSorceryThisTurn (some (sid, fp)) =>
+    .copyNextInstantSorceryThisTurn (some (sid.map ro, fp))
   | k => k
 
 private def remapProposalStackEntry (ro : ObjectId → ObjectId) (re : EffectId → EffectId)
@@ -15407,9 +15422,7 @@ private def remapProposalContinuationChange (ro : ObjectId → ObjectId) (re : E
   | .resolvingSpell v => .resolvingSpell (v.map ro)
   | .resolvingAbility v => .resolvingAbility (v.map ro)
   | .afterRandom v => .afterRandom (match v with
-      | .revealRandomCreatureThenBottom c rev => .revealRandomCreatureThenBottom c (rev.map ro)
       | .putOnTop p ids => .putOnTop p (ids.map ro)
-      | .beholdUntap p lid sub => .beholdUntap p (ro lid) sub
       | ar => ar)
   | .resolutionFinish v => .resolutionFinish (v.map fun
       | .ability oid snap ctrl sid sc =>
@@ -15421,6 +15434,18 @@ private def remapProposalContinuationChange (ro : ObjectId → ObjectId) (re : E
   | .stepEnv v => .stepEnv (v.map (fun (vid, o) => (vid, remapProposalStepOutcome ro o)))
   | .bindStepOutcome vid o => .bindStepOutcome vid (remapProposalStepOutcome ro o)
   | cc => cc
+
+/-- Deliver a randomly chosen object `chosenId?` (`some id` when selected, `none` when all
+candidates vanished) into the topmost `TaskFrame.interp` waiting on `InterpCont.afterRandomObject`. -/
+def deliverRandomObject (g : Game) (chosenId? : Option ObjectId) : Game := Id.run do
+  let mut i := g.tasks.size
+  while i > 0 do
+    i := i - 1
+    if let .interp st := g.tasks[i]! then
+      if let some (.afterRandomObject act _) := st.stack.back? then
+        let st' := { st with stack := st.stack.pop.push (.afterRandomObject act chosenId?) }
+        return g.change (.setTasks (g.tasks.set! i (.interp st')))
+  return g
 
 /-- Step one `CheckpointReplayEvent` inside `replayKeptStreamCore` (CR 734.1–734.2 /
 800.4a). -/

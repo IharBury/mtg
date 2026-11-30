@@ -81,11 +81,11 @@ def struckerMayConnive : Game :=
 #guard struckerMayConnive.log.any (fun s => mentions s "may have Red Guardian")
 #guard
   match Agent.choose struckerMayConnive ⟨0⟩ with
-  | some .haveVillainConnive => true
+  | some .accept => true
   | _ => false
 
 def struckerConnived : Game :=
-  mustApply struckerMayConnive ⟨0⟩ .haveVillainConnive
+  mustApply struckerMayConnive ⟨0⟩ .accept
 
 #guard struckerConnived.optionalOnceUsedThisTurn (namedPermanent struckerConnived "Baron Strucker, HYDRA Overlord").id
 #guard (struckerConnived.player ⟨0⟩).hand.size ==

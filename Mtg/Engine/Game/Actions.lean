@@ -124,10 +124,10 @@ private def applyActionFor (g : Game) (p : PlayerId) : Action → Except String 
       | some id => g.chooseReplacement p id
       | none => throw "Nothing to accept now"
     | .mayResolve _ => g.acceptMay p
+    | .mayHaveVillainConnive .. => do
+      let g ← g.haveVillainConnive p
+      return g.finishAndGrantPriority
     | _ => throw "Nothing to accept now"
-  | .haveVillainConnive => do
-    let g ← g.haveVillainConnive p
-    return g.finishAndGrantPriority
   | .payGeneric =>
     match g.pending with
     | .resolutionChoice _ (.mayPayThen ..) => g.answerResolutionChoice p .accept

@@ -97,8 +97,7 @@ section Phase57Item1EventAlignment
     .finishPostStep (.finishMoveToOwnerGraveyardLog ⟨1⟩ .battlefield p0 "Bear" "dies" none),
     .finishPostStep (.logDiscardedCount p0 0),
     .finishPostStep (.logGiftTreasureGiven p1),
-    .finishPostStep (.logCreatedTokensSummary p0 0),
-    .finishPostStep (.logDelayedBirdSoldiersCreated p0 0)
+    .finishPostStep (.logCreatedTokensSummary p0 0)
   ]
   let gPureLog12Queued := g4.pushTasks (pureLog12.map TaskFrame.work)
   let gPureLog12Run := gPureLog12Queued.runUntilIdleOrPrompt 0

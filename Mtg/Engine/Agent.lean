@@ -12,18 +12,6 @@ namespace Mtg.Engine.Agent
 open Mtg.Engine
 open Mtg.Engine.Game
 
-private def isTapCostPick : CostPick → Bool
-  | .tapUntappedCreature | .tapTwoUntappedArtifacts | .custom (.tapObjects ..) => true
-  | _ => false
-
-private def isBfSacCostPick : CostPick → Bool
-  | .tapUntappedCreature | .tapTwoUntappedArtifacts
-  | .discardACard | .discardNonland | .discardLegendaryCard | .discardLegendarySameName
-  | .exileAnotherCreatureCardFromGraveyard
-  | .custom (.tapObjects ..) | .custom (.discard ..) => false
-  | .custom (.exile _ zones _ _) => zones.zones.contains .battlefield
-  | _ => true
-
 /-- During CR 601.2g, tap sources until the locked-in cost is payable, then pay.
 Only mana that can be spent on the pending payment is considered (CR 106.6).
 Noncreatures are tapped before creatures when both help. Colorless is
@@ -326,7 +314,7 @@ def choose (g : Game) (actor : PlayerId) : Option Action :=
                     if chosen.size != pick.count then
                       return none
                     usedPicks := usedPicks ++ chosen
-                    if isTapCostPick pick then
+                    if pick.isTapPick then
                       tExcl := tExcl ++ chosen
                   | none =>
                     return none
@@ -359,7 +347,7 @@ def choose (g : Game) (actor : PlayerId) : Option Action :=
                   if !canBeatBest best? (crewExcl ++ tapExcl) then best?
                   else
                     let rem := (pick :: restPicks).toArray
-                    let remHasTap := rem.any isTapCostPick
+                    let remHasTap := rem.any CostPick.isTapPick
                     if !remHasTap then
                       if gPicks.costPicksPayable p sid? rem
                           (tapSource := prop.tapSource)
@@ -371,10 +359,10 @@ def choose (g : Game) (actor : PlayerId) : Option Action :=
                         updateBest best? (xForExtraExcl (crewExcl ++ tapExcl))
                       else best?
                     else
-                      let isTapPick := isTapCostPick pick
-                      let isBfSacPick := isBfSacCostPick pick
+                      let isTapPick := pick.isTapPick
+                      let isBfSacPick := pick.isBfSacRemoval
                       let laterSacAttachedEquip :=
-                        isBfSacPick && restPicks.contains .sacrificeEquipmentAttachedToSource
+                        isBfSacPick && restPicks.any CostPick.isSacrificeEquipmentAttachedToSource
                       let cands :=
                         (gPicks.costPickCandidates p sid? pick
                           (tapSource := prop.tapSource)
@@ -714,7 +702,7 @@ def choose (g : Game) (actor : PlayerId) : Option Action :=
       | some o => some (.cast o.id)
       | none => some .decline
     | .mayHaveVillainConnive _ _ _ =>
-      some .haveVillainConnive
+      some .accept
     | .mayCastExiledElseDamage _ cardId .. =>
       match g.apply actor (.cast cardId) with
       | .error _ => some .decline
@@ -947,7 +935,7 @@ where
             if chosen.size != pick.count then
               return none
             usedPicks := usedPicks ++ chosen
-            if isTapCostPick pick then
+            if pick.isTapPick then
               tapExcl := tapExcl ++ chosen
           | none =>
             return none
@@ -964,7 +952,7 @@ where
           manaOkForExcl (selfExcl ++ crewExcl ++ tapExcl)
         | pick :: restPicks, usedPicks, tapExcl, crewExcl =>
           let rem := (pick :: restPicks).toArray
-          let remHasTap := rem.any isTapCostPick
+          let remHasTap := rem.any CostPick.isTapPick
           if !remHasTap then
             g.costPicksPayable p (some o.id) rem
               (tapSource := ab.cost.tap)
@@ -974,10 +962,10 @@ where
               (preTappedIds := crewExcl ++ tapExcl) &&
             manaOkForExcl (selfExcl ++ crewExcl ++ tapExcl)
           else
-            let isTapPick := isTapCostPick pick
-            let isBfSacPick := isBfSacCostPick pick
+            let isTapPick := pick.isTapPick
+            let isBfSacPick := pick.isBfSacRemoval
             let laterSacAttachedEquip :=
-              isBfSacPick && restPicks.contains .sacrificeEquipmentAttachedToSource
+              isBfSacPick && restPicks.any CostPick.isSacrificeEquipmentAttachedToSource
             let cands :=
               (g.costPickCandidates p (some o.id) pick
                 (tapSource := ab.cost.tap)

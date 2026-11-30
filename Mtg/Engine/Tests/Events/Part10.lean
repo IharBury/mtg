@@ -857,10 +857,11 @@ section Phase42Item4EventAlignment
       dorkObj.id false
   let (gWithTrigAb, trigAb) := gSameCkptTap.allocStackAbility (gSameCkptTap.object! dorkObj.id) p0
   let preAbTapEvIdx := gWithTrigAb.events.size
+  let tapCrPick : CostPick := .custom CostSpec.tapUntappedCreature.items[0]!
   let gFraAbPrompt :=
     gWithTrigAb.changes #[
       .pushContinuationFrame { resolvingAbility := some trigAb.id },
-      .pending (.resolutionChoice p0 (.mayPayPickThen .tapUntappedCreature (Instruction.gainLifeFixed 2) (some dorkObj.id))) ]
+      .pending (.resolutionChoice p0 (.mayPayPickThen tapCrPick (Instruction.gainLifeFixed 2) (some dorkObj.id))) ]
   let gFraAbPaid := mustApply gFraAbPrompt p0 (.choosePermanents #[dorkObj.id])
   let abTappedForTrigId :=
     (gFraAbPaid.events.extract preAbTapEvIdx gFraAbPaid.events.size).any fun ev =>
@@ -876,7 +877,7 @@ section Phase42Item4EventAlignment
   let gFraSpPrompt :=
     gSpellIns.changes #[
       .pushContinuationFrame { resolvingSpell := some spellObj.id },
-      .pending (.resolutionChoice p0 (.mayPayPickThen .tapUntappedCreature (Instruction.gainLifeFixed 2) (some dorkObj.id))) ]
+      .pending (.resolutionChoice p0 (.mayPayPickThen tapCrPick (Instruction.gainLifeFixed 2) (some dorkObj.id))) ]
   let gFraSpPaid := mustApply gFraSpPrompt p0 (.choosePermanents #[dorkObj.id])
   let spTappedForSpellId :=
     (gFraSpPaid.events.extract preSpTapEvIdx gFraSpPaid.events.size).any fun ev =>

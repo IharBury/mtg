@@ -1860,7 +1860,8 @@ controls; kicked, it targets any number of them. -/
   let g := addPermanent (addPermanent afterDraw grizzlyBears me opp) hillGiant opp me
   let g := resolved (castFra g theEaglesAreComing [.announceKicker false, tgt g "Grizzly Bears"])
   inHand g me "Grizzly Bears" &&
-    g.delayedTriggers.any (fun dt => dt.controller == me && dt.kind == .eaglesBirds 1)
+    g.delayedTriggers.any (fun dt => dt.controller == me &&
+      dt.kind == .atNextStep .upkeep { body := Instruction.createTokensFixed .birdSoldier 1 })
 #guard
   let g := addPermanent (addPermanent afterDraw grizzlyBears me opp) hillGiant opp me
   castRejected g theEaglesAreComing [.announceKicker false, tgt g "Hill Giant"]
@@ -1869,7 +1870,8 @@ controls; kicked, it targets any number of them. -/
   let g := resolved (castFra g theEaglesAreComing
     [.announceKicker true, .targets #[perm g "Grizzly Bears", perm g "Hill Giant"]])
   inHand g me "Grizzly Bears" && inHand g me "Hill Giant" &&
-    g.delayedTriggers.any (fun dt => dt.controller == me && dt.kind == .eaglesBirds 2)
+    g.delayedTriggers.any (fun dt => dt.controller == me &&
+      dt.kind == .atNextStep .upkeep { body := Instruction.createTokensFixed .birdSoldier 2 })
 
 /- Galadriel's Dismissal kicked targets a player, and each creature that
 player controls phases out. -/

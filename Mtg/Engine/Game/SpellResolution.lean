@@ -68,21 +68,13 @@ def resolveDelayedTrigger (g : Game) (controller : PlayerId) (kind : DelayedTrig
     (cause : EventCause) (causeId : Option ObjectId := none)
     (sourceId : Option ObjectId := none) (targets : Array Target := #[]) : Game :=
   match kind with
-  | .eaglesBirds n =>
-    if n > 0 && g.stillInGame controller then
-      let startEventIdx := g.events.size
-      let g := g.createKindTokens controller .birdSoldier n (cause := some cause)
-      if g.sbaPaused then
-        g.chainWork (.finishPostStep (.logDelayedBirdSoldiersCreated controller startEventIdx))
-      else
-        let created := (g.tokensCreatedSince startEventIdx).size
-        g.logMsg s!"{(g.player controller).name}'s delayed triggered ability creates {created} Bird Soldier token(s)"
-    else g
-  | .attackPumpPerPlains =>
-    let n : Int := g.countSubtype controller .plains
-    g.withLegalSpecPermanent controller .creatureYouControl targets
-      (fun g o => g.pumpPermanent o n n)
-      sourceId (some "No target was chosen")
+  | .atNextStep _ eff | .onAttackThisTurn eff =>
+    if !g.stillInGame controller then g
+    else if g.currentBatch.isSome then
+      g.applyUnifiedAbility controller eff targets sourceId
+    else
+      g.withBatch (some cause) fun g =>
+        g.applyUnifiedAbility controller eff targets sourceId
   | .endStepReturn id =>
     match g.findObject? id with
     | none => g
@@ -180,10 +172,7 @@ def resolveDelayedTrigger (g : Game) (controller : PlayerId) (kind : DelayedTrig
           | none => g'
       else g
     | none => g
-  | .endStepSynthetic n =>
-    g.applyOneDelayedSynthetic controller n cause
-  | .copyNextInstantSorceryThisTurn
-  | .lokiCopyNextInstantSorceryThisTurn _ _ =>
+  | .copyNextInstantSorceryThisTurn _ =>
     match causeId.bind g.findObject? with
     | some spell =>
       if spell.zone == .stack then
@@ -293,8 +282,13 @@ def resolveTop (g : Game) : Game :=
         let ms := entry.chosenMode.toArray ++ entry.extraModes
         if ms.isEmpty then none else some ms
       if let some (dtKind, dtCause) := entry.delayedTrigger then
-        if dtKind == .attackPumpPerPlains && !entry.targets.isEmpty &&
-            !(g.legalTargetsForSpec entry.controller .creatureYouControl obj.sourceId).contains entry.targets[0]! then
+        let dtFizzles : Bool :=
+          match dtKind with
+          | .onAttackThisTurn eff | .atNextStep _ eff =>
+            g.abilityTargetsAllIllegal entry.controller obj (some eff) none entry.targets
+              entry.skippedOptionalSlots
+          | _ => false
+        if dtFizzles then
           let g := g.withResolvingContext ctxSrc entry.controller fun g =>
             let g := g.record (GameEvent.removedOnResolution g.turnNumber (g.snapshot obj))
             let g := entry.targets.foldl (fun (g : Game) (tg : Target) => g.illegalAbilityTarget tg) g

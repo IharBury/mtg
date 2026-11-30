@@ -1410,9 +1410,9 @@ departed-source `lastKnownBefore?` LKI + Step 4 audits. -/
   let gDt0 :=
     let g := insertObject miniAfterDraw freeDrawDef me (.hand me)
     let (g, dtCause1) := g.allocDelayedCause (some me)
-    let g := g.registerDelayedTrigger { controller := me, kind := .copyNextInstantSorceryThisTurn, cause := dtCause1 }
+    let g := g.registerDelayedTrigger { controller := me, kind := .copyNextInstantSorceryThisTurn none, cause := dtCause1 }
     let (g, dtCause2) := g.allocDelayedCause (some me)
-    g.registerDelayedTrigger { controller := me, kind := .lokiCopyNextInstantSorceryThisTurn none 2, cause := dtCause2 }
+    g.registerDelayedTrigger { controller := me, kind := .copyNextInstantSorceryThisTurn (some (none, 2)), cause := dtCause2 }
   let dtSpellH := ((gDt0.player me).hand.filter (fun id => (gDt0.object! id).name == "Phase13 Free Draw"))[0]!
   let handPreDt := (gDt0.player me).hand.size
   let gDtCast := mustApply gDt0 me (.cast dtSpellH)
@@ -2366,7 +2366,7 @@ follow-ups (Path of Ancestry scry, `pendingMayCastFromExile`, and
     let idHead : ReplacementId := { kind := .exileOppDeath, object := some headId }
     let g := g.recordPutCounters b1 .finality 1 (some me) (cause := some testCause)
     let g := g.recordPutCounters b2 .finality 1 (some me) (cause := some testCause)
-    let gP1 := g.payCostPickItems me (some b1) (some b1) .sacrificeArtifactOrCreature #[b1, b2]
+    let gP1 := g.payCostPickItems me (some b1) (some b1) (.custom CostSpec.sacrificeArtifactOrCreature.items[0]!) #[b1, b2]
     let gP2 := mustApply gP1 me (.chooseReplacement idHead)
     let gD := mustApply gP2 me (.chooseReplacement idHead)
     (gP1, gP2, gD, b1, b2)
@@ -2679,19 +2679,19 @@ follow-ups (Path of Ancestry scry, `pendingMayCastFromExile`, and
     let bId := (g0.battlefield.filter (fun (o : GameObject) => o.name == "Event Bear"))[0]!.id
     let g1 := g0.attackPumpPerPlains me
     let regOk := g1.delayedTriggers.any (fun (dt : DelayedTrigger) =>
-      dt.kind == DelayedTriggerKind.attackPumpPerPlains && dt.source.isNone)
+      dt.kind == DelayedTriggerKind.onAttackThisTurn Game.attackPumpPerPlainsEffect && dt.source.isNone)
     let g2 := g1.record (GameEvent.attackersDeclared g1.turnNumber me #[(g1.snapshot (g1.object! bId), .player opp)])
     let g2 := g2.receivePriority me
     let sourcelessOk :=
       card0Present &&
       (match g2.stack.back?.bind (fun se => g2.findObject? se.objectId) with
-       | some stObj => stObj.sourceId.isNone && stObj.name == "Roads Go Ever, Ever On's ability"
+       | some stObj => stObj.sourceId.isNone && stObj.name == "Delayed Trigger's ability"
        | none => false) &&
       g2.events.any (fun e =>
         match e.change with
         | .rules (.triggerQueue (.triggered src _ ab _)) =>
           ab == TriggeredAbility.onYouAttackPumpTargetPerPlains &&
-          src.id.isNone && src.name == "Roads Go Ever, Ever On"
+          src.id.isNone && src.name == "Delayed Trigger"
         | _ => false)
     let g3 := mustApply g2 me (.target (Target.permanent bId))
     let (g4, _) := g3.move bId (.graveyard me) none (cause := some testCause)
@@ -2717,7 +2717,7 @@ follow-ups (Path of Ancestry scry, `pendingMayCastFromExile`, and
     let gS1 := gS1.registerDelayedTrigger {
       controller := me
       source := gS1.damageSourceById? sagaId
-      kind := .attackPumpPerPlains
+      kind := .onAttackThisTurn Game.attackPumpPerPlainsEffect
       cause := dtCauseS
     }
     let gS2 := (gS1.record (GameEvent.attackersDeclared gS1.turnNumber me
@@ -2781,7 +2781,7 @@ follow-ups (Path of Ancestry scry, `pendingMayCastFromExile`, and
     let p0HeroId := (g.battlefield.filter (fun (o : GameObject) => o.name == "Event Hero" && o.owner == p0))[0]!.id
     let p2BribedId := (g.battlefield.filter (fun (o : GameObject) => o.name == "Phase14 Bribed Bear"))[0]!.id
     let g := g.createEffect (.control p0HeroId p1 (untilSourceLeaves := some p1OwnId)) (cause := some testCause)
-    let g := g.registerDelayedTrigger { controller := p1, source := none, kind := .attackPumpPerPlains, cause := testCause }
+    let g := g.registerDelayedTrigger { controller := p1, source := none, kind := .onAttackThisTurn Game.attackPumpPerPlainsEffect, cause := testCause }
     let gAfter := mustApply g p1 .concede
     let ok :=
       (gAfter.player p1).lost &&

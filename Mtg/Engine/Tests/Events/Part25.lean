@@ -451,7 +451,8 @@ section Phase59Item2EventAlignment
     (insertObject g0 bear p1 (.library p1)).millOpponentsOnly #[p1] 1 (some testCause)
   let gExLoop := gUnt0.exileCardsLoop #[u1, u2] (cause := some testCause)
   let multiLoopsOk :=
-    gEagles.delayedTriggers.any (fun dt => match dt.kind with | .eaglesBirds 2 => true | _ => false) &&
+    gEagles.delayedTriggers.any (fun dt =>
+      dt.kind == .atNextStep .upkeep { body := Instruction.createTokensFixed .birdSoldier 2 }) &&
     (gEagles.player p0).hand.size == 2 &&
     (gMillOpps.player p1).graveyard.size == 1 &&
     (gExLoop.objects.filter (fun o => o.zone == .exile)).size == 2

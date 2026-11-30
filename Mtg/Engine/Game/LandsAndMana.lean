@@ -407,12 +407,9 @@ def hasUsableNonPlainManaAbility (g : Game) (p : PlayerId)
       let totRemoved := (if d.removesSource then #[o.id] else #[]) ++ dRem
       propPostManaPayableAfter totTapped totRemoved
     | pick :: restPicks, usedD, dTap, dRem, extraEffTapped =>
-      let isTapPick : Bool :=
-        match pick with
-        | .tapUntappedCreature | .tapTwoUntappedArtifacts | .custom (.tapObjects ..) => true
-        | _ => false
+      let isTapPick := pick.isTapPick
       let laterSacAttachedEquip :=
-        !isTapPick && restPicks.contains .sacrificeEquipmentAttachedToSource
+        !isTapPick && restPicks.any CostPick.isSacrificeEquipmentAttachedToSource
       let cands :=
         (g.costPickCandidates p (some o.id) pick
           (tapSource := d.tap)

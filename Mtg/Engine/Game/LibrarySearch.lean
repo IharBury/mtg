@@ -104,18 +104,27 @@ def beholdAndMaybeUntap (g : Game) (p : PlayerId) (landId : ObjectId) (subtype :
       else g
     | none => g
 
+/-- Have `p` discard a card at random from their hand, pausing via `InterpCont.afterRandomObject`
+when multiple discardable cards exist. -/
+def discardCardAtRandom (g : Game) (p : PlayerId) : Game :=
+  if !g.stillInGame p then g
+  else
+    let hand := g.discardableHandIds p
+    if hand.isEmpty then g
+    else if hand.size == 1 then g.discardFromHandRandomly p hand[0]!
+    else
+      let g := g.chainTask (.interp {
+        ctx := { controller := p }, queue := #[], stack := #[.afterRandomObject (.discard p)] })
+      g.changes #[
+        .pending (.resolveRandom (.chooseObject hand)),
+        .afterRandom (.continueInterpreter p)]
+
 /-- Run a search's post-shuffle action when the shuffle did not pause. -/
 def applySearchAfter (g : Game) : Game :=
   let after := g.afterRandom
   let g := g.change (.afterRandom .none)
   match after with
   | .putOnTop p ids => g.putIdsOnTop p ids
-  | .beholdUntap p landId subtype => g.beholdAndMaybeUntap p landId subtype
-  | .discardRandom p =>
-    let hand := g.discardableHandIds p
-    if hand.isEmpty then g
-    else if hand.size == 1 then g.discardFromHandRandomly p hand[0]!
-    else g.changes #[.pending (.resolveRandom (.chooseObject hand)), .afterRandom (.discardRandom p)]
   | other => g.change (.afterRandom other)
 
 /-- Shuffle, then run `onDone`. A random pause keeps `onDone` until the
@@ -160,6 +169,15 @@ def placeSearchedBatch (g : Game) (p : PlayerId) (ids : Array ObjectId) (tapped 
   if preBattlefield.isSome then run g preBattlefield
   else g.withBatch cause fun g => run g (some g.battlefield)
 
+/-- Shuffle `p`'s library, then have `p` discard a card at random (chaining
+`PostStep.discardAtRandom` if the shuffle pauses). -/
+def shuffleThenDiscardRandom (g : Game) (p : PlayerId) : Game :=
+  let g := g.shuffleThen p .none
+  if g.pending != .none || g.pendingRandom?.isSome then
+    g.chainWork (.finishPostStep (.discardAtRandom p))
+  else
+    g.discardCardAtRandom p
+
 /-- Finish the post-`placeSearched` steps (moving remaining cards to hand,
 shuffling, behold-untap, or waiting `+1/+1` counter) of `finishLibrarySearch`. -/
 def finishSearchAfterPlace (g : Game) (p : PlayerId) (fromId : Option ObjectId)
@@ -176,7 +194,12 @@ def finishSearchAfterPlace (g : Game) (p : PlayerId) (fromId : Option ObjectId)
     g.shuffleSearch p after
   | .battlefieldTappedBeholdUntap subtype =>
     match fromId.bind (fun fid => g.followMovedToZone? fid (· == .battlefield)) with
-    | some o => g.shuffleThen p (.beholdUntap p o.id subtype)
+    | some o =>
+      let g := g.shuffleThen p .none
+      if g.pending != .none || g.pendingRandom?.isSome then
+        g.chainWork (.finishPostStep (.beholdAndUntap p o.id subtype))
+      else
+        g.beholdAndMaybeUntap p o.id subtype
     | none => g.shuffleSearch p after
   | .battlefieldFromHandOrLibrary | .battlefieldFromGraveyardOrLibrary _ =>
     if fromLibrary then g.shuffleSearch p after else g
@@ -204,7 +227,7 @@ def finishLibrarySearch (g : Game) (p : PlayerId) (ids : Array ObjectId)
       let g := g.record (GameEvent.searched g.turnNumber p p #[] (cause := some (g.resolvingOrRuleCause p)))
       let g := g.logMsg msg
       match dest with
-      | .handThenDiscardRandom => g.shuffleThen p (.discardRandom p)
+      | .handThenDiscardRandom => g.shuffleThenDiscardRandom p
       | _ => g.shuffleSearch p after
   else
     match dest with
@@ -227,7 +250,7 @@ def finishLibrarySearch (g : Game) (p : PlayerId) (ids : Array ObjectId)
       let g := g.record (GameEvent.searched g.turnNumber p p ids (cause := some cause))
       let g := g.withBatch (some cause) fun g =>
         g.placeSearchedHandLoop p ids (cause := some cause)
-      g.shuffleThen p (.discardRandom p)
+      g.shuffleThenDiscardRandom p
     | .graveyard =>
       let (g, cause) := allocSearchStepCause g
       let g := g.record (GameEvent.searched g.turnNumber p p ids (cause := some cause))
@@ -359,7 +382,7 @@ def beginLibrarySearchObj (g : Game) (p : PlayerId) (pred : GameObject → Bool)
       let g := g.record (GameEvent.searched g.turnNumber p p #[] (cause := some (g.resolvingOrRuleCause p)))
       let g := g.logMsg s!"{pl.name} finds no {searchNoun kind}"
       match dest with
-      | .handThenDiscardRandom => g.shuffleThen p (.discardRandom p)
+      | .handThenDiscardRandom => g.shuffleThenDiscardRandom p
       | _ => g.shuffleSearch p after
     else
       g.beginResolutionChoice p (.searchLibrary eligible count dest after kind)

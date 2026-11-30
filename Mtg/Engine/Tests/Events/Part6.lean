@@ -971,8 +971,8 @@ section Phase30Item4EventAlignment
       (cause := some testCause)
   let handObj := gCopiedLeg.object! handBearId
   let costPickLayerOk :=
-    gCopiedLeg.costPickAllows p0 none .discardLegendaryCard handObj &&
-    gCopiedLeg.costPickAllows p0 none .discardLegendarySameName handObj
+    gCopiedLeg.costPickAllows p0 none (.custom (.discard (.exact 1) (.matching (.hasSupertype .legendary)))) handObj &&
+    gCopiedLeg.costPickAllows p0 none (.custom CostSpec.discardLegendarySameName.items[0]!) handObj
 
   -- 1b. `Costs.returnToHand`, `ResolutionEffects.revealHand`, and `ResolutionHelpers.exilePermanentsLoop`
   --     log `g.name` (Layer 1 copy name):
@@ -2443,10 +2443,8 @@ private def mustApply33i3 (g : Game) (p : PlayerId) (a : Action) : Game :=
     AfterRandom.none.player? == Option.none &&
     (AfterRandom.draw p0 1).player? == some p0 &&
     (AfterRandom.gainLife p1 2).player? == some p1 &&
-    (AfterRandom.revealRandomCreatureThenBottom p0 #[]).player? == some p0 &&
     (AfterRandom.putOnTop p1 #[]).player? == some p1 &&
-    (AfterRandom.beholdUntap p0 p0Bear.id .elf).player? == some p0 &&
-    (AfterRandom.discardRandom p1).player? == some p1
+    (AfterRandom.continueInterpreter p1).player? == some p1
   -- `.shuffleLibrary p1` with `afterRandom == .gainLife p0 3`: when `p1` concedes (`q == p`),
   -- `PostStep.runAfterRandom` runs `.gainLife p0 3` so surviving `p0` gains 3 life and `afterRandom == .none`!
   let p0LifeBeforeShuf := (gBase.player p0).life
@@ -2460,14 +2458,16 @@ private def mustApply33i3 (g : Game) (p : PlayerId) (a : Action) : Game :=
     ((gBase.change (.pushContinuationFrame {})).changes #[
       .pending (.resolveRandom (.shuffleLibrary p0)),
       .afterRandom (.draw p1 1) ]).concede p1
-  -- `.chooseObject #[p0HandId, p1HandId]` with `afterRandom == .discardRandom p0`: when `p1` concedes,
-  -- `liveIds` shrinks to `#[p0HandId]` (`size == 1`) and `autoResolveSingleChooseObject` discards `p0HandId`!
+  -- `.chooseObject #[p0HandId, p1HandId]` with `afterRandom == .continueInterpreter p0` and top
+  -- `InterpCont.afterRandomObject (.discard p0)`: when `p1` concedes, `liveIds` shrinks to
+  -- `#[p0HandId]` (`size == 1`) and `autoResolveSingleChooseObject` discards `p0HandId`!
   let p0HandId := (gBase.player p0).hand[0]!
   let p1HandId := (gBase.player p1).hand[0]!
   let gChooseObjAuto :=
     ((gBase.change (.pushContinuationFrame {})).changes #[
+      .pushTask (.interp { ctx := { controller := p0 }, queue := #[], stack := #[.afterRandomObject (.discard p0)] }),
       .pending (.resolveRandom (.chooseObject #[p0HandId, p1HandId])),
-      .afterRandom (.discardRandom p0) ]).concede p1
+      .afterRandom (.continueInterpreter p0) ]).concede p1
   -- `resolveRandomCreatureReveal` filters vanished cards owned by departed `p1` out of `revealed`:
   let p0LibTop := (gBase.player p0).library.back!
   let p1LibTop := (gBase.player p1).library.back!

@@ -1178,7 +1178,8 @@ def roadsChapterIV : Game :=
 
 #guard
   !roadsChapterIV.battlefield.any (fun o => o.name == "Roads Go Ever, Ever On") &&
-    (roadsChapterIV.delayedTriggers.filter (fun dt => dt.controller == ⟨0⟩ && dt.kind == .attackPumpPerPlains)).size == 1 &&
+    (roadsChapterIV.delayedTriggers.filter (fun dt => dt.controller == ⟨0⟩ &&
+      (match dt.kind with | .onAttackThisTurn _ => true | _ => false))).size == 1 &&
     roadsChapterIV.log.any (fun s => mentions s "CR 715.4")
 
 def roadsAttackPump : Game :=

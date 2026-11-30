@@ -1128,7 +1128,8 @@ inductive PostStep where
   | finishExileUntilNextEndStep (controller : PlayerId) (fromId : ObjectId) (cause : EventCause)
   | logDiscardedCount (p : PlayerId) (preDiscards : Nat)
   | logGiftTreasureGiven (recipient : PlayerId)
-  | logDelayedBirdSoldiersCreated (controller : PlayerId) (startEventIdx : Nat)
+  | beholdAndUntap (p : PlayerId) (landId : ObjectId) (subtype : CardSubtype)
+  | discardAtRandom (p : PlayerId)
   | resolveCascadeLoop (p : PlayerId) (maxMv : Nat) (cause : EventCause)
       (exiled : Array ObjectId := #[]) (pendingFromId : Option ObjectId := none)
   | exileUntilInstantOrSorceryLoop (victim controller : PlayerId) (castTheCard : Bool)
@@ -1306,8 +1307,17 @@ structure ImmediateFlickerItem where
   returnable : Bool
 deriving Repr, Inhabited, BEq
 
+/-- Continuation action for a random object selected by `RandomRequest.chooseObject`. -/
+inductive RandomObjectAction where
+  | discard (p : PlayerId)
+  | putBattlefieldRestBottom (controller : PlayerId) (revealed : Array ObjectId)
+deriving Repr, Inhabited, BEq
+
 /-- One suspended continuation frame inside the unified `Instruction` interpreter. -/
 inductive InterpCont where
+  /-- Resume after a `RandomRequest.chooseObject` completes with `chosenId?`
+  (`none` when all candidate objects vanished before resolving). -/
+  | afterRandomObject (action : RandomObjectAction) (chosenId? : Option ObjectId := none)
   /-- Remaining instructions in a `.seq` block. -/
   | seqRest (rest : Array Instruction)
   /-- Close a `.bind v step body` scope once `step` completes: summarize events

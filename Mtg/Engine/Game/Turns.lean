@@ -142,9 +142,8 @@ def clearTurnActivations (g : Game) : Game :=
       let expiredDt := g.delayedTriggers.filter (fun dt =>
         g.stillInGame dt.controller &&
         (match dt.kind with
-         | .attackPumpPerPlains
-         | .copyNextInstantSorceryThisTurn
-         | .lokiCopyNextInstantSorceryThisTurn _ _ => true
+         | .onAttackThisTurn _
+         | .copyNextInstantSorceryThisTurn _ => true
          | _ => false))
       for dt in expiredDt do
         g := g.record (GameEvent.delayedTriggerExpired g.turnNumber dt (.turnBased .cleanupClear))
@@ -415,9 +414,8 @@ def expireUntilNextTurnEffects (g : Game) (p : PlayerId) : Game :=
       | _ => false) (cause := cause)
     let expiredDt := g.delayedTriggers.filter (fun dt =>
       (match dt.kind with
-       | .attackPumpPerPlains
-       | .copyNextInstantSorceryThisTurn
-       | .lokiCopyNextInstantSorceryThisTurn _ _ => true
+       | .onAttackThisTurn _
+       | .copyNextInstantSorceryThisTurn _ => true
        | _ => false) && matchesDeparted dt.controller)
     expiredDt.foldl (fun g dt =>
       g.record (GameEvent.delayedTriggerExpired g.turnNumber dt (.turnBased .expireAtStepBegin))) g

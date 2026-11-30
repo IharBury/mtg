@@ -1052,11 +1052,7 @@ private def finishActivateManaAbilityPicksCore (g : Game) (p : PlayerId) (id : O
           | none => false
         if !ok then
           return abortNow g
-    let isBfSacPick : Bool :=
-      match pick with
-      | .tapUntappedCreature | .tapTwoUntappedArtifacts | .custom (.tapObjects ..)
-      | .exileAnotherCreatureCardFromGraveyard => false
-      | _ => true
+    let isBfSacPick := pick.isBfSacRemoval
     if tap && !sacOrExileSelf && isBfSacPick && slice.contains id then
       if let some cur := g.findObject? id then
         if cur.isOnBattlefield && !cur.status.tapped then
@@ -1426,10 +1422,7 @@ def activateManaAbility (g : Game) (p : PlayerId) (id : ObjectId) (idx : Nat)
   let mut checkRest := pickIds
   for pick in d.picks do
     let slice := checkRest.extract 0 pick.count
-    let isTapPick :=
-      match pick with
-      | .tapUntappedCreature | .tapTwoUntappedArtifacts | .custom (.tapObjects ..) => true
-      | _ => false
+    let isTapPick := pick.isTapPick
     for cid in slice do
       let some co := g.findObject? cid | throw "no such object"
       if !g.costPickAllows p (some id) pick co

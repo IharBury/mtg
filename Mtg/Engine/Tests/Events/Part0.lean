@@ -494,7 +494,7 @@ unfired Loki delayed triggers (MSH 109 / CR 603.7). -/
   let dt : DelayedTrigger :=
     { controller := me
       source := some b
-      kind := .lokiCopyNextInstantSorceryThisTurn (some b.id) 0
+      kind := .copyNextInstantSorceryThisTurn (some (some b.id, 0))
       cause := .oneShotEffect (some ⟨901⟩) (some b.id) (some me) }
   let g1 := g0.registerDelayedTrigger dt
   let (g2, _) := g1.move b.id (.graveyard me) none
@@ -519,12 +519,12 @@ trigger (MSH 109 / CR 603.7). -/
   let dtMe : DelayedTrigger :=
     { controller := me
       source := some b
-      kind := .lokiCopyNextInstantSorceryThisTurn (some b.id) 2
+      kind := .copyNextInstantSorceryThisTurn (some (some b.id, 2))
       cause := .oneShotEffect (some ⟨902⟩) (some b.id) (some me) }
   let dtOpp : DelayedTrigger :=
     { controller := opp
       source := none
-      kind := .lokiCopyNextInstantSorceryThisTurn none 2
+      kind := .copyNextInstantSorceryThisTurn (some (none, 2))
       cause := .oneShotEffect (some ⟨903⟩) none (some opp) }
   let g1 := (g0.registerDelayedTrigger dtMe).registerDelayedTrigger dtOpp
   let (g2, spell) := (quiet g1).allocObject lightningBolt me .stack (some me)
@@ -541,13 +541,13 @@ stays pending (MSH 109 / CR 603.7). -/
 #guard
   let g0 := quiet miniAfterDraw
   let dt2 : DelayedTrigger :=
-    { controller := me, source := none, kind := .lokiCopyNextInstantSorceryThisTurn none 2
+    { controller := me, source := none, kind := .copyNextInstantSorceryThisTurn (some (none, 2))
       cause := .oneShotEffect (some ⟨904⟩) none (some me) }
   let dt3 : DelayedTrigger :=
-    { controller := me, source := none, kind := .lokiCopyNextInstantSorceryThisTurn none 3
+    { controller := me, source := none, kind := .copyNextInstantSorceryThisTurn (some (none, 3))
       cause := .oneShotEffect (some ⟨905⟩) none (some me) }
   let dt0 : DelayedTrigger :=
-    { controller := me, source := none, kind := .lokiCopyNextInstantSorceryThisTurn none 0
+    { controller := me, source := none, kind := .copyNextInstantSorceryThisTurn (some (none, 0))
       cause := .oneShotEffect (some ⟨906⟩) none (some me) }
   let g1 := ((g0.registerDelayedTrigger dt2).registerDelayedTrigger dt3).registerDelayedTrigger dt0
   let (g2, spell) := (quiet g1).allocObject lightningBolt me .stack (some me)
@@ -1160,7 +1160,7 @@ accepted boast exiles use `.costPayment .exile` (CR 602.2b / 734.1). -/
       | _ => none)
   let lokiInitCause := EventCause.oneShotEffect (some ⟨g0.nextEffectId⟩) (some h.id) (some me)
   let gLoki0 := g0.registerDelayedTrigger
-    { controller := me, source := some h, kind := .lokiCopyNextInstantSorceryThisTurn (some h.id) 0, cause := lokiInitCause }
+    { controller := me, source := some h, kind := .copyNextInstantSorceryThisTurn (some (some h.id, 0)), cause := lokiInitCause }
   let destroyCause := EventCause.oneShotEffect (some ⟨gLoki0.nextEffectId⟩) (some b.id) (some opp)
   let (gLokiLeft, _) := (quiet gLoki0).move h.id (.graveyard me) none (cause := some destroyCause)
   let gPermStack :=

@@ -392,10 +392,10 @@ def EventCause.unreplaced : EventCause → EventCause
 
 /-- Delayed triggered ability kinds created by resolving effects (CR 603.7). -/
 inductive DelayedTriggerKind where
-  /-- Create `count` 1/1 white Bird Soldier creature tokens with flying at the beginning of the next upkeep (The Eagles Are Coming!). -/
-  | eaglesBirds (count : Nat)
-  /-- Whenever you attack this turn, target creature you control gets +1/+1 until end of turn for each Plains you control (Roads Go Ever, Ever On). -/
-  | attackPumpPerPlains
+  /-- Execute `effect` at the beginning of the next `step` (e.g. upkeep, end step, end of combat). -/
+  | atNextStep (step : Step) (effect : Effect)
+  /-- Whenever `controller` attacks this turn, trigger with `effect` (non-one-shot, expires at cleanup). -/
+  | onAttackThisTurn (effect : Effect)
   /-- Return `objectId` from exile to the battlefield under its owner's control at the beginning of the next end step. -/
   | endStepReturn (objectId : ObjectId)
   /-- Exile `objectId` from the battlefield at the beginning of the next end step. -/
@@ -410,12 +410,10 @@ inductive DelayedTriggerKind where
   | endOfCombatSacrifice (objectId : ObjectId)
   /-- Return `objectId` from its owner's graveyard to the battlefield under `underController`'s control at the beginning of the next end step. -/
   | endStepGraveReturn (objectId : ObjectId) (underController : PlayerId)
-  /-- Reveal creature cards from `controller`'s library for `count` exiled creatures at the beginning of the next end step (Synthetic Destiny). -/
-  | endStepSynthetic (count : Nat)
-  /-- When `controller` casts their next instant or sorcery spell this turn, copy that spell; `controller` may choose new targets for the copy (Way of the Cryomancer, CR 603.7 / Ruling 844). -/
-  | copyNextInstantSorceryThisTurn
-  /-- When `controller` casts their next instant or sorcery spell with mana value X or less this turn, where X is Loki's power, copy that spell; `controller` may choose new targets for the copy (Loki Laufeyson, CR 603.7 / Ruling 560). -/
-  | lokiCopyNextInstantSorceryThisTurn (sourceId : Option ObjectId) (fallbackPower : Int)
+  /-- When `controller` casts their next instant or sorcery spell this turn (optionally with
+  mana value at most the power of `sourceId` / `fallbackPower`), copy that spell; `controller`
+  may choose new targets for the copy (CR 603.7). -/
+  | copyNextInstantSorceryThisTurn (maxMvSource? : Option (Option ObjectId × Int) := none)
   /-- At the beginning of `controller`'s next upkeep, `controller` may cast `objectId` from exile without paying its mana cost (CR 702.88a Rebound). -/
   | reboundCast (objectId : ObjectId)
   /-- When the last time counter is removed from `objectId` in exile, `controller` may cast it without paying its mana cost; if it's a creature spell, it gains haste until `controller` loses control of the spell or the permanent it becomes (CR 702.62a Suspend). -/
@@ -424,7 +422,7 @@ deriving Repr, Inhabited, BEq
 
 /-- Whether this delayed trigger fires at most once and is removed from `Game.delayedTriggers` when it triggers (CR 603.7b). -/
 def DelayedTriggerKind.isOneShot : DelayedTriggerKind → Bool
-  | .attackPumpPerPlains => false
+  | .onAttackThisTurn _ => false
   | _ => true
 
 /-- A delayed triggered ability waiting for its trigger condition (CR 603.7). -/

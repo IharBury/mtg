@@ -1108,7 +1108,7 @@ section Phase45Item4EventAlignment
   let spareId := (gArmedSpare.permanentsOf p0).find? (·.name == loneArtDef.name) |>.get!.id
   let gArmedAb1Step1 := mustApply gArmedSpare p0 (.activate armedObj0.id 1)
   let defaultPicksSpare :=
-    match gArmedAb1Step1.defaultChoiceAction p0 (.costPicks armedObj0.id #[.sacrificeArtifact, .sacrificeEquipmentAttachedToSource] false) with
+    match gArmedAb1Step1.defaultChoiceAction p0 (.costPicks armedObj0.id #[.custom CostSpec.sacrificeArtifact.items[0]!, .sacrificeEquipmentAttachedToSource] false) with
     | .choosePermanents ids => ids == #[spareId]
     | _ => false
   let gArmedAb1Done :=

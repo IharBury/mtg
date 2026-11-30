@@ -1295,7 +1295,7 @@ def applyChoose (g : Game) (p : PlayerId) (tokens : List String) : Except String
 /-- Have the entering Villain connive (Baron Strucker; MSH 422). -/
 def applyConniveChoice (g : Game) (p : PlayerId) (tokens : List String) : Except String Game := do
   match commandTokens tokens with
-  | [] => g.apply p .haveVillainConnive
+  | [] => g.apply p .accept
   | _ => throw conniveUsage
 
 def attachUsage : String := "usage: attach <id>"

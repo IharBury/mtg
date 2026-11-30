@@ -321,9 +321,9 @@ copies `StackEntry` decisions (`targets`, `targetsAnnounced`, `chosenMode`,
   let lokiCause : EventCause := .oneShotEffect (some ⟨88⟩) (some ⟨70⟩) (some me)
   let gCryoLoki0 :=
     let g := gCast4.registerDelayedTrigger
-      { controller := me, source := none, kind := .copyNextInstantSorceryThisTurn, cause := cryoCause }
+      { controller := me, source := none, kind := .copyNextInstantSorceryThisTurn none, cause := cryoCause }
     g.registerDelayedTrigger
-      { controller := me, source := none, kind := .lokiCopyNextInstantSorceryThisTurn (some ⟨70⟩) 10, cause := lokiCause }
+      { controller := me, source := none, kind := .copyNextInstantSorceryThisTurn (some (some ⟨70⟩, 10)), cause := lokiCause }
   let gCryoLokiCast := gCryoLoki0.becomeCast me (gCryoLoki0.object! spId)
   let gCryoLokiStacked :=
     if gCryoLokiCast.pending != .none then applyIdle gCryoLokiCast
@@ -2768,7 +2768,7 @@ continuity, plus `post.snapshot` in `.creatureYouControlDealtDamage` and
   let dtOneShot : DelayedTrigger :=
     { controller := me, source := some dtHero, kind := .endStepSacrifice dtBear.id, cause := p10Cause }
   let dtUntilEot : DelayedTrigger :=
-    { controller := me, source := some dtHero, kind := .attackPumpPerPlains, cause := p10Cause }
+    { controller := me, source := some dtHero, kind := .onAttackThisTurn Game.attackPumpPerPlainsEffect, cause := p10Cause }
   let gDtReg := ((gDt0.registerDelayedTrigger dtOneShot).registerDelayedTrigger dtUntilEot).record
     (GameEvent.stepBegan gDt0.turnNumber .postcombatMain gDt0.activePlayer)
   let gDtConsumed := gDtReg.beginStep .end
@@ -2783,7 +2783,7 @@ continuity, plus `post.snapshot` in `.creatureYouControlDealtDamage` and
       | .rules (.delayedTrigger (.consumed dt)) => dt == dtOneShot
       | _ => false) &&
     !gDtConsumed.delayedTriggers.any (·.kind == .endStepSacrifice dtBear.id) &&
-    gDtConsumed.delayedTriggers.any (·.kind == .attackPumpPerPlains) &&
+    gDtConsumed.delayedTriggers.any (·.kind == .onAttackThisTurn Game.attackPumpPerPlainsEffect) &&
     gDtExpired.events.any (fun e =>
       match e.change with
       | .rules (.delayedTrigger (.expired dt)) => dt == dtUntilEot

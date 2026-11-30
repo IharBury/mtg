@@ -966,24 +966,32 @@ section Phase36Item4EventAlignment
     activeZones := #[.hand]
     cost := CostSpec.ofItems #[.discard (.exact 1) .self, .discard (.exact 1) (.matching (.hasSupertype .legendary))], effect := Effect.gainLife 1
   }
+  let tapUntappedCrPick : CostPick := .custom CostSpec.tapUntappedCreature.items[0]!
+  let sacArtPick : CostPick := .custom CostSpec.sacrificeArtifact.items[0]!
+  let sacLegArtPick : CostPick := .custom (.sacrifice (.exact 1) (.filter (.all #[.hasSupertype .legendary, .hasType .artifact])))
+  let sacArtOrCrPick : CostPick := .custom CostSpec.sacrificeArtifactOrCreature.items[0]!
+  let sacArtOrLandPick : CostPick := .custom (.sacrifice (.exact 1) (.filter (.any #[.hasType .artifact, .hasType .land])))
+  let discNonlandPick : CostPick := .custom CostSpec.discardNonland.items[0]!
+  let discLegPick : CostPick := .custom (.discard (.exact 1) (.matching (.hasSupertype .legendary)))
+  let discLegSamePick : CostPick := .custom CostSpec.discardLegendarySameName.items[0]!
   let selfExclusionOk :=
-    gSelf0.costPickAllows p0 (some selfPerm.id) .tapUntappedCreature selfPerm (tapSource := false) &&
-    !gSelf0.costPickAllows p0 (some selfPerm.id) .tapUntappedCreature selfPerm (tapSource := true) &&
+    gSelf0.costPickAllows p0 (some selfPerm.id) tapUntappedCrPick selfPerm (tapSource := false) &&
+    !gSelf0.costPickAllows p0 (some selfPerm.id) tapUntappedCrPick selfPerm (tapSource := true) &&
     !gSelf0.costPickAllows p0 (some selfPerm.id) .tapTwoUntappedArtifacts selfPerm (tapSource := true) &&
     !gSelf0.canPayActivationNonManaCost p0 selfPerm tapTwoArtFraAb &&
     (gSelf0.validateActivation p0 selfPerm tapOtherCrAb).toOption.isNone &&
-    gSelf0.costPickAllows p0 (some selfPerm.id) .sacrificeArtifact selfPerm (sacrificeOrExileSource := false) &&
-    !gSelf0.costPickAllows p0 (some selfPerm.id) .sacrificeArtifact selfPerm (sacrificeOrExileSource := true) &&
-    !gSelf0.costPickAllows p0 (some selfPerm.id) .sacrificeLegendaryArtifact selfPerm (sacrificeOrExileSource := true) &&
-    !gSelf0.costPickAllows p0 (some selfPerm.id) .sacrificeArtifactOrCreature selfPerm (sacrificeOrExileSource := true) &&
-    !gSelf0.costPickAllows p0 (some selfPerm.id) .sacrificeArtifactOrLand selfPerm (sacrificeOrExileSource := true) &&
+    gSelf0.costPickAllows p0 (some selfPerm.id) sacArtPick selfPerm (sacrificeOrExileSource := false) &&
+    !gSelf0.costPickAllows p0 (some selfPerm.id) sacArtPick selfPerm (sacrificeOrExileSource := true) &&
+    !gSelf0.costPickAllows p0 (some selfPerm.id) sacLegArtPick selfPerm (sacrificeOrExileSource := true) &&
+    !gSelf0.costPickAllows p0 (some selfPerm.id) sacArtOrCrPick selfPerm (sacrificeOrExileSource := true) &&
+    !gSelf0.costPickAllows p0 (some selfPerm.id) sacArtOrLandPick selfPerm (sacrificeOrExileSource := true) &&
     !gSelf0.canPayActivationNonManaCost p0 selfPerm sacSelfAndArtOrLandFraAb &&
     (gSelf0.validateActivation p0 selfPerm sacSelfAndLegArtAb).toOption.isNone &&
     gSelf0.costPickAllows p0 (some selfHand.id) .discardACard selfHand (discardOrExileHandSource := false) &&
     !gSelf0.costPickAllows p0 (some selfHand.id) .discardACard selfHand (discardOrExileHandSource := true) &&
-    !gSelf0.costPickAllows p0 (some selfHand.id) .discardNonland selfHand (discardOrExileHandSource := true) &&
-    !gSelf0.costPickAllows p0 (some selfHand.id) .discardLegendaryCard selfHand (discardOrExileHandSource := true) &&
-    !gSelf0.costPickAllows p0 (some selfHand.id) .discardLegendarySameName selfHand (discardOrExileHandSource := true) &&
+    !gSelf0.costPickAllows p0 (some selfHand.id) discNonlandPick selfHand (discardOrExileHandSource := true) &&
+    !gSelf0.costPickAllows p0 (some selfHand.id) discLegPick selfHand (discardOrExileHandSource := true) &&
+    !gSelf0.costPickAllows p0 (some selfHand.id) discLegSamePick selfHand (discardOrExileHandSource := true) &&
     !gSelf0.costPickAllows p0 (some selfHand.id) .sacrificeArtifactOrDiscardNonland selfHand (discardOrExileHandSource := true) &&
     !gSelf0.canPayActivationNonManaCost p0 selfHand discSelfAndLegHandFraAb
 
@@ -1072,7 +1080,7 @@ section Phase36Item4EventAlignment
   let altarTwo := (gDisjTwo.permanentsOf p0).find? (·.name == activatorDef.name) |>.get!
   let gDisjFraTwo := addPermanent gDisjTwo plainArt2Def p0 p0
   let gDisjFraThree := addPermanent gDisjFraTwo plainArt2Def p0 p0
-  let picks2 : Array CostPick := #[.sacrificeArtifactOrCreature, .tapUntappedCreature]
+  let picks2 : Array CostPick := #[sacArtOrCrPick, tapUntappedCrPick]
   let gDisjStarted := mustApply gDisjTwo p0 (.activate altarTwo.id 0)
   let gDisjGreedy :=
     match gDisjStarted.answerResolutionChoice p0 (.objects #[crTokObj.id]) with
@@ -1126,7 +1134,7 @@ section Phase36Item4EventAlignment
     !gDisjFraTwo.canPayActivationNonManaCost p0 altarTwo disjointFraAb &&
     gDisjFraThree.canPayActivationNonManaCost p0 altarTwo disjointFraAb &&
     gDisjTwo.costPicksPayable p0 (some altarTwo.id) picks2 &&
-    (gDisjTwo.costPickCandidates p0 (some altarTwo.id) .sacrificeArtifactOrCreature)[0]? == some crTokObj.id &&
+    (gDisjTwo.costPickCandidates p0 (some altarTwo.id) sacArtOrCrPick)[0]? == some crTokObj.id &&
     gDisjTwo.firstPayableCostPickSlice? p0 (some altarTwo.id) picks2 == some #[plainArtObj.id] &&
     greedyStarves &&
     gDisjDone.proposedSpell.isNone && gDisjDone.stack.size == 1 &&
@@ -1512,7 +1520,7 @@ private def lifeGainsSince37i2 (g : Game) (startIdx : Nat) (p : PlayerId) : Arra
   let gRrResumed :=
     (gRrStolen.changes #[
       .pushTask (.work (.gainLife p0 88 (some testCause))),
-      .pushTask (.work (.restorePending (.resolutionChoice p0 (.costPicks rrMorph.id #[.tapUntappedCreature] false)) none #[p1, p2])),
+      .pushTask (.work (.restorePending (.resolutionChoice p0 (.costPicks rrMorph.id #[.custom CostSpec.tapUntappedCreature.items[0]!] false)) none #[p1, p2])),
       .pushTask (.work (.gainLife p0 4 (some testCause))) ]).runUntilIdleOrPrompt 0
   -- Departure work (`+4`) ran BEFORE `rrOuterPrompt` reopened; pre-proposal `+3` waits behind `rrOuterPrompt`;
   -- and aborted proposal-tail `+88` never ran!
@@ -1541,7 +1549,7 @@ private def lifeGainsSince37i2 (g : Game) (startIdx : Nat) (p : PlayerId) : Arra
       (.control rrMorph.id p2) (cause := some testCause)
   let gRrUnconsResumed :=
     (gRrUnconsStolen.changes #[
-      .pushTask (.work (.restorePending (.resolutionChoice p0 (.costPicks rrMorph.id #[.tapUntappedCreature] false)) none #[p2])),
+      .pushTask (.work (.restorePending (.resolutionChoice p0 (.costPicks rrMorph.id #[.custom CostSpec.tapUntappedCreature.items[0]!] false)) none #[p2])),
       .pushTask (.work (.gainLife p0 4 (some testCause))) ]).runUntilIdleOrPrompt 0
   let gRrUnconsFinished := (mustApply gRrUnconsResumed p0 .decline).runUntilIdleOrPrompt 0
   let reverseOrResumeSomeOk :=
@@ -1572,7 +1580,7 @@ private def lifeGainsSince37i2 (g : Game) (startIdx : Nat) (p : PlayerId) : Arra
       (GameEvent.playerLeftGame gRn1.turnNumber p1 (cause := some (.gameRule .playerLeftGame)))).createEffect
       (.control rnMorph.id p2) (cause := some testCause)).changes #[
       .pushTask (.work (.gainLife p0 77 (some testCause))),
-      .pushTask (.work (.restorePending (.resolutionChoice p0 (.costPicks rnMorph.id #[.tapUntappedCreature] false)) none #[p1])) ]
+      .pushTask (.work (.restorePending (.resolutionChoice p0 (.costPicks rnMorph.id #[.custom CostSpec.tapUntappedCreature.items[0]!] false)) none #[p1])) ]
   let gRnDone := gRn3.runUntilIdleOrPrompt 0
   let reverseOrResumeNoneOk :=
     gRnDone.proposedSpell.isNone &&
@@ -2691,7 +2699,7 @@ private def lifeGainsSince38i2 (g : Game) (startIdx : Nat) (p : PlayerId) : Arra
       (.control ordMorph.id p2) (cause := some testCause)
   let gPopRewound :=
     (gPopSteal.changes #[
-      .pushTask (.work (.restorePending (.resolutionChoice p0 (.costPicks ordMorph.id #[.tapUntappedCreature] false)) none #[p3])),
+      .pushTask (.work (.restorePending (.resolutionChoice p0 (.costPicks ordMorph.id #[.custom CostSpec.tapUntappedCreature.items[0]!] false)) none #[p3])),
       .pushTask (.work (.gainLife p0 4 (some testCause))) ]).runUntilIdleOrPrompt 0
   let popBeforeDeclineOk :=
     mustHold s!"2a.ii.prePend:{reprStr gPopRewound.pending}" (gPopRewound.pending == ordOuterPrompt) &&

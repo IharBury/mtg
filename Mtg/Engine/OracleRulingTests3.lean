@@ -31,7 +31,8 @@ def eaglesReturnToken : Game :=
   g.returnOwnedCreaturesScheduleBirds ⟨0⟩ #[tok.id]
 
 def eaglesTokenCountedOk : Bool :=
-  eaglesReturnToken.delayedTriggers.any (fun dt => dt.controller == ⟨0⟩ && dt.kind == .eaglesBirds 1) &&
+  eaglesReturnToken.delayedTriggers.any (fun dt => dt.controller == ⟨0⟩ &&
+      dt.kind == .atNextStep .upkeep { body := Instruction.createTokensFixed .birdSoldier 1 }) &&
     eaglesReturnToken.objects.any (fun o =>
       o.name == "Human Soldier" && o.zone == .hand ⟨0⟩) &&
     (ruling 78).comment.contains "creature tokens that were returned"

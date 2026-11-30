@@ -2517,21 +2517,15 @@ def redirectPendingAfterLeave (g : Game) (p : PlayerId)
       if g.afterRandom.player?.any (fun r => r == p || !g.stillInGame r) then
         (clearPendingAnd g #[.afterRandom .none, .stashedCause none], .none)
       else if liveIds.isEmpty then
-        match g.afterRandom with
-        | .revealRandomCreatureThenBottom ctrl revealed =>
-          if ctrl != p && g.stillInGame ctrl then
-            let g :=
-              g.withFreshScope fun g =>
-                let cause := g.stashedCause
-                let g := clearPendingAnd g #[.afterRandom .none, .stashedCause none]
-                g.putRestOnBottomRandom ctrl
-                  (revealed.filter (fun id => (g.findObject? id).isSome))
-                  (cause := cause)
-            (g, g.pending)
-          else
-            (clearPendingAnd g #[.afterRandom .none, .stashedCause none], .none)
-        | _ =>
-          (clearPendingAnd g #[.afterRandom .none, .stashedCause none], .none)
+        let g := clearPendingAnd g #[.afterRandom .none]
+        let g :=
+          match g.tasks.back? with
+          | some (.interp st) =>
+            if st.stack.back?.any (fun | .afterRandomObject .. => true | _ => false) then
+              g.withFreshScope fun g => g.runUntilIdleOrPromptFwd (g.tasks.size - 1)
+            else g.change (.stashedCause none)
+          | _ => g.change (.stashedCause none)
+        (g, g.pending)
       else if liveIds.size == 1 then
         let g :=
           g.withFreshScope fun g =>

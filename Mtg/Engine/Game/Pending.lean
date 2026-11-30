@@ -101,17 +101,9 @@ inductive AfterRandom where
   | draw (p : PlayerId) (n : Nat)
   /-- `p` gains `n` life. -/
   | gainLife (p : PlayerId) (n : Nat)
-  /-- Put the chosen creature from `revealed` onto the battlefield, then the
-  other revealed cards on the bottom of `controller`'s library in a random
-  order (Getaway Barrel). -/
-  | revealRandomCreatureThenBottom (controller : PlayerId) (revealed : Array ObjectId)
   /-- Put these cards on top of `p`'s library after shuffling. -/
   | putOnTop (p : PlayerId) (ids : Array ObjectId)
-  /-- Behold `subtype`; if you do, untap `landId` (Elven Passage). -/
-  | beholdUntap (p : PlayerId) (landId : ObjectId) (subtype : CardSubtype)
-/-- Discard a card at random after the shuffle (Curse-Marred Demon). -/
-  | discardRandom (p : PlayerId)
-  /-- Resume the unified `Instruction` interpreter stashed as `TaskFrame.interp` on `Game.tasks`. -/
+  /-- Resume the suspended `TaskFrame.interp` stashed on `Game.tasks`. -/
   | continueInterpreter (p : PlayerId)
 deriving DecidableEq, Repr, Inhabited, BEq
 
@@ -119,8 +111,7 @@ deriving DecidableEq, Repr, Inhabited, BEq
 `AfterRandom` follow-up acts on, or `none` for `.none` (CR 800.4a). -/
 def AfterRandom.player? : AfterRandom → Option PlayerId
   | .none => Option.none
-  | .draw q _ | .gainLife q _ | .revealRandomCreatureThenBottom q _
-  | .putOnTop q _ | .beholdUntap q _ _ | .discardRandom q | .continueInterpreter q => some q
+  | .draw q _ | .gainLife q _ | .putOnTop q _ | .continueInterpreter q => some q
 
 /-- Where cards found by a library search go (CR 701.23). -/
 inductive SearchDest where
@@ -157,39 +148,52 @@ inductive SearchDest where
 deriving DecidableEq, Repr, Inhabited, BEq
 
 /-- Part of an activation cost that needs the player to choose what to pay
-with (CR 601.2h / 602.2b). -/
+with (CR 601.2h / 602.2b), represented uniformly by its `CostItem`. -/
 inductive CostPick where
-  /-- Sacrifice another permanent of this subtype, or another creature when
-  the subtype is `Creature`. -/
-  | sacrificeAnotherSubtype (subtype : CardSubtype)
-  | sacrificeAnotherCreature
-  | sacrificeArtifact
-  | sacrificeLegendaryArtifact
-  | sacrificeArtifactOrCreature
-  | sacrificeAnotherArtifact
-  | sacrificeAnotherCreatureOrPlaneswalker
-  | sacrificeAnotherCreatureOrArtifact
-  | sacrificeArtifactOrLand
-  | sacrificeEquipmentAttachedToSource
-  /-- Sacrifice an artifact, or discard a nonland card. -/
-  | sacrificeArtifactOrDiscardNonland
-  | discardACard
-  /-- Discard a nonland card. -/
-  | discardNonland
-  | discardLegendaryCard
-  /-- Discard a legendary card with the same name as a legendary permanent
-  you control. -/
-  | discardLegendarySameName
-  | exileAnotherCreatureCardFromGraveyard
-  | tapUntappedCreature
-  | tapTwoUntappedArtifacts
-  /-- General object-choosing cost item evaluated via `EvalExpr` (CR 118 / 601.2h). -/
   | custom (item : CostItem)
 deriving Repr, Inhabited, BEq
 
+namespace CostPick
+
+def discardACard : CostPick :=
+  .custom (.discard (.exact 1) .hand)
+
+def sacrificeAnotherCreature : CostPick :=
+  .custom (.sacrifice (.exact 1) (.filter (.all #[.otherThan .this, .hasType .creature])))
+
+def sacrificeAnotherCreatureOrArtifact : CostPick :=
+  .custom (.sacrifice (.exact 1) (.filter (.all #[.otherThan .this, .any #[.hasType .creature, .hasType .artifact]])))
+
+def sacrificeAnotherCreatureOrPlaneswalker : CostPick :=
+  .custom (.sacrifice (.exact 1) (.filter (.all #[.otherThan .this, .any #[.hasType .creature, .hasType .planeswalker]])))
+
+def sacrificeEquipmentAttachedToSource : CostPick :=
+  .custom (.sacrifice (.exact 1) (.filter (.all #[.hasSubtype (.literal .equipment), .attachedTo .this])))
+
+def sacrificeArtifactOrDiscardNonland : CostPick :=
+  .custom (.or #[CostSpec.sacrificeArtifact, CostSpec.discardNonland])
+
+def tapTwoUntappedArtifacts : CostPick :=
+  .custom (.tapObjects (.exact 2) (.all #[.hasType .artifact, .tapped false, .controlledBy .you]))
+
+/-- Whether `pick` taps battlefield objects (rather than removing/discarding/exiling). -/
+def isTapPick : CostPick → Bool
+  | .custom (.tapObjects ..) => true
+  | _ => false
+
+/-- Whether `pick` removes chosen battlefield permanents (sacrifice, return, or battlefield exile). -/
+def isBfSacRemoval : CostPick → Bool
+  | .custom (.tapObjects ..) | .custom (.discard ..) | .custom (.removeCounters ..) => false
+  | .custom (.exile _ zones _ _) => zones.zones.contains .battlefield
+  | _ => true
+
+/-- Whether `pick` sacrifices an Equipment attached to the ability's source. -/
+def isSacrificeEquipmentAttachedToSource : CostPick → Bool
+  | .custom (.sacrifice _ (.filter (.all #[.hasSubtype (.literal .equipment), .attachedTo .this]))) => true
+  | _ => false
+
 /-- How many objects `pick` takes. -/
-def CostPick.count : CostPick → Nat
-  | .tapTwoUntappedArtifacts => 2
+def count : CostPick → Nat
   | .custom item =>
     match item with
     | .sacrifice (.count (.const n)) _
@@ -200,72 +204,22 @@ def CostPick.count : CostPick → Nat
     | .tapObjects (.count (.const n)) _
     | .returnToHand (.count (.const n)) _ => if n > 0 then n.toNat else 1
     | _ => 1
-  | _ => 1
 
 /-- The cost phrase of `pick`, for prompts and logs. -/
-def CostPick.phrase : CostPick → String
-  | .sacrificeAnotherSubtype t => s!"sacrifice another {t.englishName.toLower}"
-  | .sacrificeAnotherCreature => "sacrifice another creature"
-  | .sacrificeArtifact => "sacrifice an artifact"
-  | .sacrificeLegendaryArtifact => "sacrifice a legendary artifact"
-  | .sacrificeArtifactOrCreature => "sacrifice an artifact or creature"
-  | .sacrificeAnotherArtifact => "sacrifice another artifact"
-  | .sacrificeAnotherCreatureOrPlaneswalker => "sacrifice another creature or planeswalker"
-  | .sacrificeAnotherCreatureOrArtifact => "sacrifice another creature or artifact"
-  | .sacrificeArtifactOrLand => "sacrifice an artifact or land"
-  | .sacrificeEquipmentAttachedToSource => "sacrifice an Equipment attached to the source"
-  | .sacrificeArtifactOrDiscardNonland => "sacrifice an artifact or discard a nonland card"
-  | .discardACard => "discard a card"
-  | .discardNonland => "discard a nonland card"
-  | .discardLegendaryCard => "discard a legendary card"
-  | .discardLegendarySameName =>
-    "discard a legendary card with the same name as a legendary permanent you control"
-  | .exileAnotherCreatureCardFromGraveyard => "exile another creature card from your graveyard"
-  | .tapUntappedCreature => "tap an untapped creature you control"
-  | .tapTwoUntappedArtifacts => "tap two untapped artifacts you control"
+def phrase : CostPick → String
   | .custom item => ToOracle.toOracle { capitalize := false } item
+
+end CostPick
 
 /-- Map one `CostItem` to a `CostPick` when paying it requires choosing objects
 (CR 601.2h / 602.2b). `sacrificeAnotherCreatureOrArtifact` is appended separately
 by `costPicksWithSacrificeOther`. -/
 def costPickOfItem? : CostItem → Option CostPick
-  | .discard (.count (.const 1)) .hand => some .discardACard
-  | .discard (.count (.const 1)) (.matching (.not (.hasType .land))) => some .discardNonland
-  | .discard (.count (.const 1)) (.matching (.hasSupertype .legendary)) => some .discardLegendaryCard
-  | .discard (.count (.const 1)) (.matching (.all #[.hasSupertype .legendary, .shares .name _])) =>
-    some .discardLegendarySameName
-  | .sacrifice (.count (.const 1)) (.filter (.all #[.hasSupertype .legendary, .hasType .artifact])) =>
-    some .sacrificeLegendaryArtifact
-  | .sacrifice (.count (.const 1)) (.filter (.hasType .artifact)) => some .sacrificeArtifact
-  | .sacrifice (.count (.const 1)) (.filter (.any #[.hasType .artifact, .hasType .creature]))
-  | .sacrifice (.count (.const 1)) (.filter (.any #[.hasType .creature, .hasType .artifact])) =>
-    some .sacrificeArtifactOrCreature
-  | .sacrifice (.count (.const 1)) (.filter (.all #[.hasSubtype (.literal .equipment), .attachedTo .this])) =>
-    some .sacrificeEquipmentAttachedToSource
-  | .tapObjects (.count (.const 1)) (.all #[.hasType .creature, .tapped false, .controlledBy .you]) =>
-    some .tapUntappedCreature
-  | .tapObjects (.count (.const 2)) (.all #[.hasType .artifact, .tapped false, .controlledBy .you]) =>
-    some .tapTwoUntappedArtifacts
-  | .sacrifice (.count (.const 1)) (.filter (.all #[.otherThan .this, .hasType .creature])) =>
-    some .sacrificeAnotherCreature
-  | .sacrifice (.count (.const 1)) (.filter (.all #[.otherThan .this, .hasSubtype (.literal sub)])) =>
-    some (.sacrificeAnotherSubtype sub)
-  | .sacrifice (.count (.const 1)) (.filter (.all #[.otherThan .this, .hasType .artifact])) =>
-    some .sacrificeAnotherArtifact
-  | .sacrifice (.count (.const 1)) (.filter (.all #[.otherThan .this, .any #[.hasType .creature, .hasType .planeswalker]])) =>
-    some .sacrificeAnotherCreatureOrPlaneswalker
   | .sacrifice (.count (.const 1)) (.filter (.all #[.otherThan .this, .any #[.hasType .creature, .hasType .artifact]]))
   | .sacrifice (.count (.const 1)) (.filter (.all #[.otherThan .this, .any #[.hasType .artifact, .hasType .creature]])) =>
     none -- handled by `costPicksWithSacrificeOther`
-  | .sacrifice (.count (.const 1)) (.filter (.any #[.hasType .artifact, .hasType .land])) =>
-    some .sacrificeArtifactOrLand
-  | .exile (.count (.const 1)) _ (.filter (.all #[.otherThan .this, .hasType .creature, .isKind .card])) false =>
-    some .exileAnotherCreatureCardFromGraveyard
-  | .or #[c1, c2] =>
-    if c1 == CostSpec.sacrificeArtifact && c2 == CostSpec.discardNonland then
-      some .sacrificeArtifactOrDiscardNonland
-    else
-      some (.custom (.or #[c1, c2]))
+  | .exile (.totalManaSymbolsAtLeast _ _) _ _ _ =>
+    none -- Zemo boast handled separately
   | item@(.sacrifice _ (.filter _))
   | item@(.discard _ .hand)
   | item@(.discard _ (.matching _))
@@ -275,10 +229,7 @@ def costPickOfItem? : CostItem → Option CostPick
   | item@(.tapObjects (.count _) _)
   | item@(.returnToHand _ (.filter _))
   | item@(.or _) =>
-    -- Skip `totalManaSymbolsAtLeast` (Zemo boast handled separately) and self-items.
-    match item with
-    | .exile (.totalManaSymbolsAtLeast _ _) _ _ _ => none
-    | _ => some (.custom item)
+    some (.custom item)
   | _ => none
 
 /-- Parts of `ab`'s cost the player chooses what to pay with (CR 601.2h). -/

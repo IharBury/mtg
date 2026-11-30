@@ -111,7 +111,7 @@ def onceEachTurnConniveWordingOk : Bool :=
        (some struckerId) #[Target.permanent rg.id]
      match gAsk.pending with
      | .mayHaveVillainConnive ⟨0⟩ _ _ =>
-       let gYes := mustApply gAsk ⟨0⟩ .haveVillainConnive
+       let gYes := mustApply gAsk ⟨0⟩ .accept
        let strucker := namedPermanent gYes "Baron Strucker, HYDRA Overlord"
        gYes.optionalOnceUsedThisTurn strucker.id &&
          (gYes.player ⟨0⟩).hand.size == hand0 + 1 &&

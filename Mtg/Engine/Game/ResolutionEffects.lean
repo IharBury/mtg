@@ -802,6 +802,14 @@ def beginRevealDiscard (g : Game) (chooser victim : PlayerId) (permanentOnly : B
     g.beginResolutionChoice chooser (.discardFromRevealedHand victim permanentOnly)
       s!"{(g.player chooser).name} chooses a card from {(g.player victim).name}'s hand"
 
+/-- Canonical `Effect` for "Whenever you attack this turn, target creature you
+control gets +1/+1 until end of turn for each Plains you control." -/
+def attackPumpPerPlainsEffect : Effect :=
+  let plainsVal : ValueExpr :=
+    .aggregate .count .one (.inZones .battlefield (.all #[.hasSubtype (.literal .plains), .controlledBy .you]))
+  { targets := .creatureYouControl
+    body := .installEffect (.applyContinuous .untilEndOfTurn (.target 0) (.modifyPT plainsVal plainsVal)) }
+
 /-- Whenever the controller attacks this turn, a creature they control
 gets +1/+1 for each Plains they control. -/
 def attackPumpPerPlains (g : Game) (controller : PlayerId) : Game :=
@@ -810,7 +818,8 @@ def attackPumpPerPlains (g : Game) (controller : PlayerId) : Game :=
     match g.currentResolvingContext? with
     | some (some sid, _) => g.damageSourceById? sid
     | _ => none
-  g.registerDelayedTrigger { controller, source := src, kind := .attackPumpPerPlains, cause }
+  g.registerDelayedTrigger {
+    controller, source := src, kind := .onAttackThisTurn attackPumpPerPlainsEffect, cause }
     |>.logMsg
       s!"Whenever {(g.player controller).name} attacks this turn, a creature they control gets +1/+1 for each Plains they control"
 
@@ -842,15 +851,6 @@ def triggerInterveningHolds (g : Game) (controller : PlayerId)
           | none => some o
         | none => none
     g.evalTriggerCond controller src cause cond
-
-/-- Reveal creature cards exiled by Synthetic Destiny at the end step. -/
-def applyOneDelayedSynthetic (g : Game) (who : PlayerId) (n : Nat) (cause : EventCause) : Game :=
-  let (g, hits, rest) := g.revealUntilCards who (fun c => (g.baseCard c).isCreature) n (cause := some cause)
-  let g := g.putHitsToBattlefield who hits (cause := some cause)
-  if let .chooseReplacement .. := g.pending then
-    g.chainWork (.shuffleThen who .none)
-  else
-    g.restBottomCards who rest true (cause := some cause)
 
 /-- Run Hawkeye's Trick Arrows modes starting at `targetIdx`, pausing on
 `Pending.chooseReplacement` so mode 2's choice or later modes do not clobber it. -/

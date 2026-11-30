@@ -1136,7 +1136,8 @@ private def execMoveZone (g : Game) (ctx : InterpCtx) (objs : ObjectExpr) (dest 
           else
             (g.changes #[
               .pending (.resolveRandom (.chooseObject (cands.map (·.id)))),
-              .afterRandom (.discardRandom chooser)], #[])
+              .afterRandom (.continueInterpreter chooser)],
+             #[.afterRandomObject (.discard chooser)])
         else if hi == 0 then
           (g, #[])
         else if let some (.hasType ty) := ch.unlessMatching? then
@@ -2466,8 +2467,8 @@ private def execInspectLibrary (g : Game) (env : EvalEnv) (ctx : InterpCtx)
               let g := g.changes #[
                 .stashedCause (some cause),
                 .pending (.resolveRandom (.chooseObject eligible)),
-                .afterRandom (.revealRandomCreatureThenBottom p looked)]
-              (g, none, #[])
+                .afterRandom (.continueInterpreter p)]
+              (g, none, #[.afterRandomObject (.putBattlefieldRestBottom p looked)])
           else
             match dest with
             | .hand _ =>
@@ -2575,7 +2576,13 @@ private def execInspectLibrary (g : Game) (env : EvalEnv) (ctx : InterpCtx)
       (g, some { objects := #[], succeeded := false }, #[])
     | some p =>
     let limit := (EvalExpr.evalValue g env countExpr).toNat
-    if !g.stillInGame p || limit == 0 then (g, some { objects := #[], succeeded := false }, #[])
+    if !g.stillInGame p then (g, some { objects := #[], succeeded := false }, #[])
+    else if limit == 0 then
+      let g :=
+        if !exileWhileRevealing && spec.rest == .shuffleIntoLibrary then
+          g.restBottomCards p #[] true (cause := some cause)
+        else g
+      (g, some { objects := #[], succeeded := false }, #[])
     else if exileWhileRevealing then
       let (g, ov?, nextCont?) :=
         execRevealUntilExileLoop g ctx p matchPred limit #[] cause
@@ -3881,34 +3888,49 @@ private def execInstallEffect (g : Game) (ctx : InterpCtx) (op : InstallEffectOp
         match spec.effect.body with
         | .create (.tokens _ cntExpr _ _) => (EvalExpr.evalValue g env cntExpr).toNat
         | _ => 1
+      let eff : Effect :=
+        match spec.effect.body with
+        | .create (.tokens who _ tok mods) =>
+          { spec.effect with body := .create (.tokens who (.const (Int.ofNat count)) tok mods) }
+        | _ => spec.effect
       if count == 0 then g
       else
         g.registerDelayedTrigger {
-          controller := ctx.controller, source := src, kind := .eaglesBirds count,
-          cause, stepEnv, instruction? := some spec.effect.body }
+          controller := ctx.controller, source := src, kind := .atNextStep .upkeep eff,
+          cause, stepEnv, instruction? := some eff.body }
           |>.logMsg s!"At the beginning of the next upkeep, {count} Bird Soldier token(s) will be created"
     | .stepEachEndStep =>
-      let count : Nat :=
+      let eff : Effect :=
         match spec.effect.body with
-        | .player (.inspectLibrary { source := .revealUntil _ _ cntExpr _, .. }) =>
-          (EvalExpr.evalValue g env cntExpr).toNat
-        | _ => 0
+        | .player (.inspectLibrary ispec) =>
+          match ispec.source with
+          | .revealUntil who pred cntExpr exileWhile =>
+            let count := (EvalExpr.evalValue g env cntExpr).toNat
+            { spec.effect with
+              body := .player (.inspectLibrary {
+                ispec with source := .revealUntil who pred (.const (Int.ofNat count)) exileWhile }) }
+          | _ => spec.effect
+        | _ => spec.effect
       g.registerDelayedTrigger {
-        controller := ctx.controller, source := src, kind := .endStepSynthetic count,
-        cause, stepEnv, instruction? := some spec.effect.body }
+        controller := ctx.controller, source := src, kind := .atNextStep .end eff,
+        cause, stepEnv, instruction? := some eff.body }
         |>.logMsg "Those creatures return as revealed cards at the next end step"
     | .youAttack =>
-      g.attackPumpPerPlains ctx.controller
+      g.registerDelayedTrigger {
+        controller := ctx.controller, source := src, kind := .onAttackThisTurn spec.effect,
+        cause, stepEnv, instruction? := some spec.effect.body }
+        |>.logMsg
+          s!"Whenever {(g.player ctx.controller).name} attacks this turn, a creature they control gets +1/+1 for each Plains they control"
     | .youCastInstantOrSorcery =>
       g.registerDelayedTrigger {
-        controller := ctx.controller, source := src, kind := .copyNextInstantSorceryThisTurn,
+        controller := ctx.controller, source := src, kind := .copyNextInstantSorceryThisTurn none,
         cause, stepEnv, instruction? := some spec.effect.body }
         |>.logMsg s!"When {(g.player ctx.controller).name} next casts an instant or sorcery spell this turn, it is copied"
     | .castSpell .you (.all #[.any #[.hasType .instant, .hasType .sorcery], .stat .manaValue .le (.objectStat .power .this)]) =>
       let pw := g.sourcePowerAtResolution ctx.sourceId ctx.lastKnownPower
       g.registerDelayedTrigger {
         controller := ctx.controller, source := src,
-        kind := .lokiCopyNextInstantSorceryThisTurn ctx.sourceId pw,
+        kind := .copyNextInstantSorceryThisTurn (some (ctx.sourceId, pw)),
         cause, stepEnv, instruction? := some spec.effect.body }
         |>.logMsg s!"The next instant or sorcery with mana value {pw} or less will be copied"
     | .activateAbility _ _ .manaAbility =>
@@ -4471,6 +4493,22 @@ partial def resumeInterpreter (g : Game) (st : InterpState) : Game :=
             stack := stack.push cont
             if g.sbaPaused then
               return g.chainTask (.interp { ctx, queue, stack })
+        | .afterRandomObject action chosenId? =>
+          match action with
+          | .discard p =>
+            if let some id := chosenId? then
+              g := g.discardFromHandRandomly p id
+          | .putBattlefieldRestBottom ctrl revealed =>
+            let cause := g.stashedCause
+            g := g.change (.stashedCause none)
+            match chosenId? with
+            | some id =>
+              g := g.resolveRandomCreatureReveal ctrl revealed id (cause := cause)
+            | none =>
+              if g.stillInGame ctrl then
+                g := g.putRestOnBottomRandom ctrl
+                  (revealed.filter (fun id => (g.findObject? id).isSome))
+                  (cause := cause)
     | some instr =>
       let restQueue := queue.extract 1 queue.size
       queue := restQueue
@@ -5830,7 +5868,7 @@ partial def resumeInterpreter (g : Game) (st : InterpState) : Game :=
                   stack := stack.pop.push (.bindClose v sIdx eid body (some ov))
               if !conts.isEmpty then
                 let pushAboveBind := conts.any fun
-                  | .afterRevealUntilExileLoop .. => true
+                  | .afterRevealUntilExileLoop .. | .afterRandomObject .. => true
                   | _ => false
                 match stack.back? with
                 | some (bc@(.bindClose ..)) =>
@@ -5851,7 +5889,7 @@ partial def resumeInterpreter (g : Game) (st : InterpState) : Game :=
                 stack := stack.pop.push (.bindClose v sIdx eid body (some ov))
             if !conts.isEmpty then
               let pushAboveBind := conts.any fun
-                | .afterRevealUntilExileLoop .. => true
+                | .afterRevealUntilExileLoop .. | .afterRandomObject .. => true
                 | _ => false
               match stack.back? with
               | some (bc@(.bindClose ..)) =>
@@ -5893,31 +5931,25 @@ partial def resumeInterpreter (g : Game) (st : InterpState) : Game :=
 /-- Run a single `Instruction` under `ctx` inside a fresh continuation frame (or
 reusing the active frame when already inside one). -/
 def runInstruction (g : Game) (ctx : InterpCtx) (instr : Instruction) : Game :=
-  match instr with
-  | .create (.emblem .you _) =>
-    if !g.stillInGame ctx.controller then g
-    else
-      g.withContinuationFrame fun g =>
-        let (g, ctx) :=
-          if ctx.oneShotEffectId.raw == 0 then
+  let run (g : Game) : Game :=
+    g.withContinuationFrame fun g =>
+      let (g, ctx) :=
+        if ctx.oneShotEffectId.raw == 0 then
+          match g.currentBatch.bind Prod.snd with
+          | some (.oneShotEffect (some eid) _ _) =>
+            (g, { ctx with oneShotEffectId := eid })
+          | _ =>
             match g.currentResolvingContext? with
             | some _ =>
               let id : EffectId := ⟨max 1 g.nextEffectId⟩
               (g.change (.nextEffectId (id.raw + 1)), { ctx with oneShotEffectId := id })
             | none => (g, ctx)
-          else (g, ctx)
-        g.resumeInterpreter { ctx, queue := #[instr], stack := #[] }
-  | _ =>
-    g.withContinuationFrame fun g =>
-      let (g, ctx) :=
-        if ctx.oneShotEffectId.raw == 0 then
-          match g.currentResolvingContext? with
-          | some _ =>
-            let id : EffectId := ⟨max 1 g.nextEffectId⟩
-            (g.change (.nextEffectId (id.raw + 1)), { ctx with oneShotEffectId := id })
-          | none => (g, ctx)
         else (g, ctx)
       g.resumeInterpreter { ctx, queue := #[instr], stack := #[] }
+  match instr with
+  | .create (.emblem .you _) =>
+    if !g.stillInGame ctx.controller then g else run g
+  | _ => run g
 
 /-- Execute one popped `TaskFrame.interp st` frame on the trampoline, dropping a
 temporary `stepEnv`-only `ContinuationFrame` once no further `.interp` frames

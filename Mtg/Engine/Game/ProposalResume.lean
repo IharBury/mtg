@@ -1225,20 +1225,17 @@ def runInGameAfterRandom (g : Game) (after : AfterRandom)
   | .none => g
   | .draw p n => if guardDeparted && !g.stillInGame p then g else g.draw p n
   | .gainLife p n => if guardDeparted && !g.stillInGame p then g else g.gainLife p n
-  | .revealRandomCreatureThenBottom _ _ => g
   | .putOnTop p ids => g.putIdsOnTop p ids
-  | .beholdUntap p landId subtype => g.beholdAndMaybeUntap p landId subtype
-  | .discardRandom p =>
-    if guardDeparted && !g.stillInGame p then g
-    else
-      let hand := g.discardableHandIds p
-      if hand.isEmpty then g
-      else if hand.size == 1 then g.discardFromHandRandomly p hand[0]!
-      else g.changes #[.pending (.resolveRandom (.chooseObject hand)), .afterRandom (.discardRandom p)]
   | .continueInterpreter _ =>
-    -- The suspended `TaskFrame.interp` frame is already on `g.tasks` and will be
-    -- stepped by the enclosing trampoline once `afterRandom` is `.none`.
-    g
+    -- If the topmost task is an interpreter frame waiting on `afterRandomObject`,
+    -- step it immediately so synchronous callers (`autoResolveSingleChooseObject`)
+    -- observe the effect; otherwise the enclosing trampoline will step it once idle.
+    match g.tasks.back? with
+    | some (.interp st) =>
+      if st.stack.back?.any (fun | .afterRandomObject .. => true | _ => false) then
+        g.runUntilIdleOrPromptFwd (g.tasks.size - 1)
+      else g
+    | _ => g
 
 mutual
 
@@ -1246,15 +1243,7 @@ mutual
 priority wrapping (shared by `supplyOrder`, `.restorePending`, and
 `Leaving.redirectPendingAfterLeave`). -/
 partial def autoResolveSingleChooseObjectCore (g : Game) (id : ObjectId) : Game :=
-  match g.afterRandom with
-  | .revealRandomCreatureThenBottom controller revealed =>
-    let g := g.changes #[.pending .none, .afterRandom .none]
-    g.resolveRandomCreatureReveal controller revealed id
-  | .discardRandom controller =>
-    let g := g.changes #[.pending .none, .afterRandom .none]
-    (g.discardFromHandRandomly controller id).finishAfterRandom false
-  | _ =>
-    (g.change (.pending .none)).finishAfterRandom false
+  ((g.change (.pending .none)).deliverRandomObject (some id)).finishAfterRandom false
 
 /-- Run the stored after-action. `grantPriority` is true when the host just
 supplied a `--norandom` result (the original caller is no longer on the
