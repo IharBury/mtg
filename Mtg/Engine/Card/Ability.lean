@@ -63,29 +63,14 @@ inductive ActivationMechanicTag where
   | station
   /-- Planeswalker loyalty ability (CR 606). -/
   | loyalty
-deriving Repr, Inhabited, BEq
-
-instance : HasTextChange ActivationMechanicTag where
-  applyTextChanges tcs tag :=
-    if tcs.isEmpty then tag
-    else
-      match tag with
-      | .equip (some pred) => .equip (some (HasTextChange.applyTextChanges tcs pred))
-      | other => other
+deriving Repr, Inhabited, BEq, HasTextChange
 
 /-- Declarative generic-mana cost reduction on an activated ability
 (CR 602.2b / 601.2f). -/
 structure ActivationCostReduction where
   amount : ValueExpr
   condition? : Option Condition := none
-deriving Repr, Inhabited, BEq
-
-instance : HasTextChange ActivationCostReduction where
-  applyTextChanges tcs r :=
-    if tcs.isEmpty then r
-    else
-      { amount := HasTextChange.applyTextChanges tcs r.amount
-        condition? := r.condition?.map (HasTextChange.applyTextChanges tcs) }
+deriving Repr, Inhabited, BEq, HasTextChange
 
 /-! ### 2. Static Ability Supporting Types (CR 601.2f / 604 / 613 / 614–616) -/
 
@@ -100,32 +85,13 @@ inductive CdaSpec where
   | allCreatureTypes
   /-- Layer 5 (CR 613.1e): defines colors in all zones. -/
   | setColors (colors : ColorSet)
-deriving Repr, Inhabited, BEq
-
-instance : HasTextChange CdaSpec where
-  applyTextChanges tcs cda :=
-    if tcs.isEmpty then cda
-    else
-      match cda with
-      | .setPT p? t? =>
-        .setPT (HasTextChange.applyTextChanges tcs p?) (HasTextChange.applyTextChanges tcs t?)
-      | .setTypes m => .setTypes (HasTextChange.applyTextChanges tcs m)
-      | .allCreatureTypes => .allCreatureTypes
-      | .setColors cs => .setColors (HasTextChange.applyTextChanges tcs cs)
+deriving Repr, Inhabited, BEq, HasTextChange
 
 /-- Subject of a combat, untap, or replacement static rule (2 constructors). -/
 inductive StaticSubject where
   | self
   | matching (filter : ObjectFilter)
-deriving Repr, Inhabited, BEq
-
-instance : HasTextChange StaticSubject where
-  applyTextChanges tcs s :=
-    if tcs.isEmpty then s
-    else
-      match s with
-      | .self => .self
-      | .matching f => .matching (HasTextChange.applyTextChanges tcs f)
+deriving Repr, Inhabited, BEq, HasTextChange
 
 /-- Rule-modifying static abilities affecting players (CR 104 / 119.7–8 / 305.2 /
 402.3 / 601.2 / 602.5 / 702.11c / 702.16j / 702.131b / 724; 17 constructors). -/
@@ -164,40 +130,7 @@ inductive StaticPlayerRule where
   | gainDesignation (who : PlayerFilter := .you) (designation : PlayerDesignation)
   /-- CR 724: you control matching player(s) during their next turn. -/
   | controlPlayer (who : PlayerFilter)
-deriving Repr, Inhabited, BEq
-
-instance : HasTextChange StaticPlayerRule where
-  applyTextChanges tcs r :=
-    if tcs.isEmpty then r
-    else
-      match r with
-      | .maxHandSize w lim => .maxHandSize (HasTextChange.applyTextChanges tcs w) lim
-      | .additionalLands w n => .additionalLands (HasTextChange.applyTextChanges tcs w) n
-      | .cantGainLife w => .cantGainLife (HasTextChange.applyTextChanges tcs w)
-      | .cantLoseGame w => .cantLoseGame (HasTextChange.applyTextChanges tcs w)
-      | .dontLoseForZeroLife w => .dontLoseForZeroLife (HasTextChange.applyTextChanges tcs w)
-      | .cantWinGame w => .cantWinGame (HasTextChange.applyTextChanges tcs w)
-      | .hexproof w fq =>
-        .hexproof (HasTextChange.applyTextChanges tcs w) (HasTextChange.applyTextChanges tcs fq)
-      | .protectionFrom w q =>
-        .protectionFrom (HasTextChange.applyTextChanges tcs w) (HasTextChange.applyTextChanges tcs q)
-      | .cantCastSpells w p =>
-        .cantCastSpells (HasTextChange.applyTextChanges tcs w) (HasTextChange.applyTextChanges tcs p)
-      | .cantSacrifice w p =>
-        .cantSacrifice (HasTextChange.applyTextChanges tcs w) (HasTextChange.applyTextChanges tcs p)
-      | .cantAttack w => .cantAttack (HasTextChange.applyTextChanges tcs w)
-      | .activateAsThoughHaste w sc =>
-        .activateAsThoughHaste (HasTextChange.applyTextChanges tcs w)
-          (HasTextChange.applyTextChanges tcs sc)
-      | .extraAbilityActivation tag sc n =>
-        .extraAbilityActivation (HasTextChange.applyTextChanges tcs tag)
-          (HasTextChange.applyTextChanges tcs sc) n
-      | .lifeTotalCantChange w => .lifeTotalCantChange (HasTextChange.applyTextChanges tcs w)
-      | .forbidAbilityActivation w tag =>
-        .forbidAbilityActivation (HasTextChange.applyTextChanges tcs w)
-          (HasTextChange.applyTextChanges tcs tag)
-      | .gainDesignation w d => .gainDesignation (HasTextChange.applyTextChanges tcs w) d
-      | .controlPlayer w => .controlPlayer (HasTextChange.applyTextChanges tcs w)
+deriving Repr, Inhabited, BEq, HasTextChange
 
 /-- Rule-modifying static abilities affecting play permissions, timing,
 counterability, opening-hand placement, and commander eligibility
@@ -239,35 +172,7 @@ inductive StaticPlayRule where
   time they could cast an instant (CR 606.3). -/
   | activateLoyaltyAsInstant (who : PlayerFilter := .you)
       (planeswalkerPred : ObjectPred := .hasType .planeswalker)
-deriving Repr, Inhabited, BEq
-
-instance : HasTextChange StaticPlayRule where
-  applyTextChanges tcs r :=
-    if tcs.isEmpty then r
-    else
-      match r with
-      | .lookAtTopOfLibrary w rev =>
-        .lookAtTopOfLibrary (HasTextChange.applyTextChanges tcs w) rev
-      | .mayPlayFrom w z p la le anyC free once z2? ec? bmu crs =>
-        .mayPlayFrom (HasTextChange.applyTextChanges tcs w) z
-          (HasTextChange.applyTextChanges tcs p) la le anyC free once z2? ec? bmu crs
-      | .castAsThoughFlash w p ts nth =>
-        .castAsThoughFlash (HasTextChange.applyTextChanges tcs w)
-          (HasTextChange.applyTextChanges tcs p) ts nth
-      | .spellCantBeCountered p? => .spellCantBeCountered (HasTextChange.applyTextChanges tcs p?)
-      | .nextSpellCantBeCountered w p =>
-        .nextSpellCantBeCountered (HasTextChange.applyTextChanges tcs w)
-          (HasTextChange.applyTextChanges tcs p)
-      | .grantKeywordToSpells w p kw nextOnly =>
-        .grantKeywordToSpells (HasTextChange.applyTextChanges tcs w)
-          (HasTextChange.applyTextChanges tcs p)
-          (HasTextChange.applyTextChanges tcs kw) nextOnly
-      | .castRestriction c => .castRestriction (HasTextChange.applyTextChanges tcs c)
-      | .mayBeginOnBattlefield => .mayBeginOnBattlefield
-      | .canBeCommander => .canBeCommander
-      | .activateLoyaltyAsInstant w p =>
-        .activateLoyaltyAsInstant (HasTextChange.applyTextChanges tcs w)
-          (HasTextChange.applyTextChanges tcs p)
+deriving Repr, Inhabited, BEq, HasTextChange
 
 /-- Rule-modifying static abilities affecting combat declarations and combat damage
 assignment (CR 508 / 509 / 510 / 701.15 / 701.43; 19 constructors). -/
@@ -318,49 +223,7 @@ inductive StaticCombatRule where
   /-- If a matching creature's power is negative, it assigns combat damage as though
   its power were positive (CR 510.1a). -/
   | assignNegativePowerAsPositive (subject : StaticSubject := .self)
-deriving Repr, Inhabited, BEq
-
-instance : HasTextChange StaticCombatRule where
-  applyTextChanges tcs r :=
-    if tcs.isEmpty then r
-    else
-      match r with
-      | .cantAttack s => .cantAttack (HasTextChange.applyTextChanges tcs s)
-      | .cantAttackAlone s => .cantAttackAlone (HasTextChange.applyTextChanges tcs s)
-      | .cantAttackUnless s c =>
-        .cantAttackUnless (HasTextChange.applyTextChanges tcs s)
-          (HasTextChange.applyTextChanges tcs c)
-      | .attackTax ap df cs =>
-        .attackTax (HasTextChange.applyTextChanges tcs ap)
-          (HasTextChange.applyTextChanges tcs df) (HasTextChange.applyTextChanges tcs cs)
-      | .attackPlaneswalkerTax ap pp cs =>
-        .attackPlaneswalkerTax (HasTextChange.applyTextChanges tcs ap)
-          (HasTextChange.applyTextChanges tcs pp) (HasTextChange.applyTextChanges tcs cs)
-      | .cantAttackPlayer ap df pw? =>
-        .cantAttackPlayer (HasTextChange.applyTextChanges tcs ap)
-          (HasTextChange.applyTextChanges tcs df) (HasTextChange.applyTextChanges tcs pw?)
-      | .attacksEachCombatIfAble s => .attacksEachCombatIfAble (HasTextChange.applyTextChanges tcs s)
-      | .goaded s => .goaded (HasTextChange.applyTextChanges tcs s)
-      | .mayExertAsItAttacks s once =>
-        .mayExertAsItAttacks (HasTextChange.applyTextChanges tcs s) once
-      | .attackDespiteDefender s => .attackDespiteDefender (HasTextChange.applyTextChanges tcs s)
-      | .maxAttackersPerPermanent s n =>
-        .maxAttackersPerPermanent (HasTextChange.applyTextChanges tcs s) n
-      | .cantBlock s c? =>
-        .cantBlock (HasTextChange.applyTextChanges tcs s) (HasTextChange.applyTextChanges tcs c?)
-      | .cantBlockMatching bp ap =>
-        .cantBlockMatching (HasTextChange.applyTextChanges tcs bp)
-          (HasTextChange.applyTextChanges tcs ap)
-      | .cantBeBlocked s => .cantBeBlocked (HasTextChange.applyTextChanges tcs s)
-      | .cantBeBlockedBy s bp =>
-        .cantBeBlockedBy (HasTextChange.applyTextChanges tcs s)
-          (HasTextChange.applyTextChanges tcs bp)
-      | .minBlockers s n => .minBlockers (HasTextChange.applyTextChanges tcs s) n
-      | .maxBlockers s n => .maxBlockers (HasTextChange.applyTextChanges tcs s) n
-      | .assignCombatDamageByToughness sc onlyGt =>
-        .assignCombatDamageByToughness (HasTextChange.applyTextChanges tcs sc) onlyGt
-      | .assignNegativePowerAsPositive s =>
-        .assignNegativePowerAsPositive (HasTextChange.applyTextChanges tcs s)
+deriving Repr, Inhabited, BEq, HasTextChange
 
 /-- Rule-modifying static abilities affecting triggered abilities (CR 603.2 / 603.2d;
 2 constructors). -/
@@ -372,18 +235,7 @@ inductive StaticTriggerRule where
   /-- Permanents matching `enteringScope` entering the battlefield don't cause abilities
   to trigger (CR 603.2 / 101.2). -/
   | suppressEnteringTriggers (enteringScope : ObjectFilter)
-deriving Repr, Inhabited, BEq
-
-instance : HasTextChange StaticTriggerRule where
-  applyTextChanges tcs r :=
-    if tcs.isEmpty then r
-    else
-      match r with
-      | .extraTrigger sc n ev? =>
-        .extraTrigger (HasTextChange.applyTextChanges tcs sc) n
-          (HasTextChange.applyTextChanges tcs ev?)
-      | .suppressEnteringTriggers sc =>
-        .suppressEnteringTriggers (HasTextChange.applyTextChanges tcs sc)
+deriving Repr, Inhabited, BEq, HasTextChange
 
 /-- Rule-modifying static abilities affecting untap rules, phase locks, state-based
 actions, beam me up, phasing, targeting, crew/station power scaling, and counter
@@ -419,35 +271,7 @@ inductive StaticGameRule where
   | cantHaveCountersPutOn (scope : ObjectFilter) (counterKind? : Option CounterKind)
   /-- The legend rule doesn't apply to permanents controlled by `who` (CR 704.5j). -/
   | legendRuleDisabled (who : PlayerFilter := .you)
-deriving Repr, Inhabited, BEq
-
-instance : HasTextChange StaticGameRule where
-  applyTextChanges tcs r :=
-    if tcs.isEmpty then r
-    else
-      match r with
-      | .doesntUntapDuringUntapStep s c? =>
-        .doesntUntapDuringUntapStep (HasTextChange.applyTextChanges tcs s)
-          (HasTextChange.applyTextChanges tcs c?)
-      | .untapDuringOthersUntapStep sc =>
-        .untapDuringOthersUntapStep (HasTextChange.applyTextChanges tcs sc)
-      | .mayChooseNotToUntap s => .mayChooseNotToUntap (HasTextChange.applyTextChanges tcs s)
-      | .cantBecomeUntapped s => .cantBecomeUntapped (HasTextChange.applyTextChanges tcs s)
-      | .crewStationPowerMultiplier s f =>
-        .crewStationPowerMultiplier (HasTextChange.applyTextChanges tcs s) f
-      | .cantBeBeamedUp s => .cantBeBeamedUp (HasTextChange.applyTextChanges tcs s)
-      | .cantPhaseIn sc => .cantPhaseIn (HasTextChange.applyTextChanges tcs sc)
-      | .cantBeTargetedBy s sp ctrl abOnly =>
-        .cantBeTargetedBy (HasTextChange.applyTextChanges tcs s)
-          (HasTextChange.applyTextChanges tcs sp)
-          (HasTextChange.applyTextChanges tcs ctrl) abOnly
-      | .lockNonManaDuringPhase ph w =>
-        .lockNonManaDuringPhase ph (HasTextChange.applyTextChanges tcs w)
-      | .planeswalkersSurviveZeroLoyalty sc =>
-        .planeswalkersSurviveZeroLoyalty (HasTextChange.applyTextChanges tcs sc)
-      | .cantHaveCountersPutOn sc k? =>
-        .cantHaveCountersPutOn (HasTextChange.applyTextChanges tcs sc) k?
-      | .legendRuleDisabled w => .legendRuleDisabled (HasTextChange.applyTextChanges tcs w)
+deriving Repr, Inhabited, BEq, HasTextChange
 
 /-- Target spells or activated abilities of a cost modifier
 (CR 601.2f / 602.2b / 113.6m; 3 constructors). -/
@@ -464,22 +288,7 @@ inductive CostTargetSpec where
       (sourceScope : ObjectFilter := { zones := .battlefield, pred := .anyObject })
       (targetPred? : Option ObjectPred := none)
       (nthEachTurn? : Option Nat := none)
-deriving Repr, Inhabited, BEq
-
-instance : HasTextChange CostTargetSpec where
-  applyTextChanges tcs s :=
-    if tcs.isEmpty then s
-    else
-      match s with
-      | .thisSpell => .thisSpell
-      | .spells caster pred nth notFrom az =>
-        .spells (HasTextChange.applyTextChanges tcs caster)
-          (HasTextChange.applyTextChanges tcs pred) nth notFrom az
-      | .abilities act tag? sc tgt? nth =>
-        .abilities (HasTextChange.applyTextChanges tcs act)
-          (HasTextChange.applyTextChanges tcs tag?)
-          (HasTextChange.applyTextChanges tcs sc)
-          (HasTextChange.applyTextChanges tcs tgt?) nth
+deriving Repr, Inhabited, BEq, HasTextChange
 
 /-- Cost modification applied by `StaticAbility.costModifier` or `RuleModification.costMod`
 (CR 601.2f / 602.2b / 118.9; 3 constructors). -/
@@ -490,16 +299,7 @@ inductive CostModification where
   | increaseGeneric (amount : ValueExpr)
   /-- Alternative cost `{0}` — cast or activate without paying mana / equip cost (CR 118.9). -/
   | alternativeFree
-deriving Repr, Inhabited, BEq
-
-instance : HasTextChange CostModification where
-  applyTextChanges tcs m :=
-    if tcs.isEmpty then m
-    else
-      match m with
-      | .reduceGeneric v => .reduceGeneric (HasTextChange.applyTextChanges tcs v)
-      | .increaseGeneric v => .increaseGeneric (HasTextChange.applyTextChanges tcs v)
-      | .alternativeFree => .alternativeFree
+deriving Repr, Inhabited, BEq, HasTextChange
 
 /-- Stratified rule-modifying static ability payload (CR 604 / 101.2; 7 constructors). -/
 inductive RuleModification where
@@ -511,20 +311,7 @@ inductive RuleModification where
   /-- Duration-scoped spell/ability cost modification (CR 601.2f / 118.9). -/
   | costMod (appliesTo : CostTargetSpec) (mod : CostModification) (nextOnly : Bool := false)
   | all (rules : Array RuleModification)
-deriving Repr, Inhabited, BEq
-
-private def applyTcRuleMod (tcs : Array TextChange) : RuleModification → RuleModification
-  | .player r => .player (HasTextChange.applyTextChanges tcs r)
-  | .play r => .play (HasTextChange.applyTextChanges tcs r)
-  | .combat r => .combat (HasTextChange.applyTextChanges tcs r)
-  | .trigger r => .trigger (HasTextChange.applyTextChanges tcs r)
-  | .game r => .game (HasTextChange.applyTextChanges tcs r)
-  | .costMod tgt mod next =>
-    .costMod (HasTextChange.applyTextChanges tcs tgt) (HasTextChange.applyTextChanges tcs mod) next
-  | .all rs => .all (rs.attach.map fun ⟨r, _⟩ => applyTcRuleMod tcs r)
-
-instance : HasTextChange RuleModification where
-  applyTextChanges tcs r := if tcs.isEmpty then r else applyTcRuleMod tcs r
+deriving Repr, Inhabited, BEq, HasTextChange
 
 namespace RuleModification
 
@@ -572,23 +359,15 @@ inductive PredefinedToken where
   | heartwood
 deriving DecidableEq, Repr, Inhabited, BEq
 
-/-- Whose zone or control a moved object enters (3 constructors). -/
+/-- Whose zone, control, or choice a moved object uses (3 constructors). -/
 inductive DestOwnerSpec where
-  /-- Under the resolving ability/spell controller's control or into their zone. -/
+  /-- The resolving ability/spell's controller (control, zone, or chooser). -/
   | controller
-  /-- Under each moved object's owner's control or into its owner's zone (CR 400.3). -/
+  /-- Each moved object's owner (control, zone, or chooser; CR 400.3). -/
   | owner
-  /-- Under the evaluated player's control or into that player's zone. -/
+  /-- The evaluated player (control, zone, or chooser). -/
   | player (who : PlayerExpr)
-deriving Repr, Inhabited, BEq
-
-instance : HasTextChange DestOwnerSpec where
-  applyTextChanges tcs d :=
-    if tcs.isEmpty then d
-    else
-      match d with
-      | .player w => .player (HasTextChange.applyTextChanges tcs w)
-      | other => other
+deriving Repr, Inhabited, BEq, HasTextChange
 
 /-- Destination zone for `Instruction.moveZone` and library searches (5 constructors). -/
 inductive DestZoneSpec where
@@ -598,20 +377,7 @@ inductive DestZoneSpec where
   | exile
   | library (whose : DestOwnerSpec := .owner) (pos : LibraryPosSpec := .bottom)
       (ownerChoosesTopOrBottom : Bool := false)
-deriving Repr, Inhabited, BEq
-
-instance : HasTextChange DestZoneSpec where
-  applyTextChanges tcs d :=
-    if tcs.isEmpty then d
-    else
-      match d with
-      | .battlefield u => .battlefield (HasTextChange.applyTextChanges tcs u)
-      | .graveyard => .graveyard
-      | .hand u => .hand (HasTextChange.applyTextChanges tcs u)
-      | .exile => .exile
-      | .library u pos opt =>
-        .library (HasTextChange.applyTextChanges tcs u)
-          (HasTextChange.applyTextChanges tcs pos) opt
+deriving Repr, Inhabited, BEq, HasTextChange
 
 /-- Play / cast permission granted to moved or referenced cards (CR 601.2 / 611.2b). -/
 structure GrantPlayPermSpec where
@@ -638,18 +404,7 @@ structure GrantPlayPermSpec where
   beneficiary? : Option PlayerExpr := none
   /-- True when mana of any type (including colorless) may be spent (CR 106.1a). -/
   anyManaType : Bool := false
-deriving Repr, Inhabited, BEq
-
-instance : HasTextChange GrantPlayPermSpec where
-  applyTextChanges tcs g :=
-    if tcs.isEmpty then g
-    else
-      { g with
-        duration := HasTextChange.applyTextChanges tcs g.duration
-        maxTotalManaValue? := HasTextChange.applyTextChanges tcs g.maxTotalManaValue?
-        condition? := HasTextChange.applyTextChanges tcs g.condition?
-        filter? := HasTextChange.applyTextChanges tcs g.filter?
-        beneficiary? := HasTextChange.applyTextChanges tcs g.beneficiary? }
+deriving Repr, Inhabited, BEq, HasTextChange
 
 /-- Blink / temporary exile return specification on `MoveMods` (4 constructors). -/
 inductive DelayedReturnSpec where
@@ -662,35 +417,7 @@ inductive DelayedReturnSpec where
   /-- If moved object satisfies `cond`, return it immediately and exile it at the next end step. -/
   | returnIfThenExileAtEndStep (cond : ObjectPred) (tapped : Bool := false)
       (under : DestOwnerSpec := .controller)
-deriving Repr, Inhabited, BEq
-
-instance : HasTextChange DelayedReturnSpec where
-  applyTextChanges tcs r :=
-    if tcs.isEmpty then r
-    else
-      match r with
-      | .immediately tap u => .immediately tap (HasTextChange.applyTextChanges tcs u)
-      | .atNextEndStep tap u => .atNextEndStep tap (HasTextChange.applyTextChanges tcs u)
-      | .returnThenExileAtEndStep tap u =>
-        .returnThenExileAtEndStep tap (HasTextChange.applyTextChanges tcs u)
-      | .returnIfThenExileAtEndStep p tap u =>
-        .returnIfThenExileAtEndStep (HasTextChange.applyTextChanges tcs p) tap
-          (HasTextChange.applyTextChanges tcs u)
-
-/-- Who selects objects during an interactive `moveZone` step (3 constructors). -/
-inductive MoveChooser where
-  | controller
-  | owner
-  | player (who : PlayerExpr)
-deriving Repr, Inhabited, BEq
-
-instance : HasTextChange MoveChooser where
-  applyTextChanges tcs c :=
-    if tcs.isEmpty then c
-    else
-      match c with
-      | .player w => .player (HasTextChange.applyTextChanges tcs w)
-      | other => other
+deriving Repr, Inhabited, BEq, HasTextChange
 
 /-- Dynamic count range for resolution choices, counter removal, and searches (4 constructors). -/
 inductive ExprCountRange where
@@ -698,22 +425,11 @@ inductive ExprCountRange where
   | upTo (n : ValueExpr)
   | between (lo hi : ValueExpr)
   | anyNumber
-deriving Repr, Inhabited, BEq
-
-instance : HasTextChange ExprCountRange where
-  applyTextChanges tcs r :=
-    if tcs.isEmpty then r
-    else
-      match r with
-      | .exact n => .exact (HasTextChange.applyTextChanges tcs n)
-      | .upTo n => .upTo (HasTextChange.applyTextChanges tcs n)
-      | .between lo hi =>
-        .between (HasTextChange.applyTextChanges tcs lo) (HasTextChange.applyTextChanges tcs hi)
-      | .anyNumber => .anyNumber
+deriving Repr, Inhabited, BEq, HasTextChange
 
 /-- Interactive selection parameters for `MoveMods.choice?`. -/
 structure MoveChoiceSpec where
-  chooser : MoveChooser := .controller
+  chooser : DestOwnerSpec := .controller
   count : ExprCountRange := .exact (.const 1)
   filter? : Option ObjectPred := none
   groupConstraint? : Option GroupTargetConstraint := none
@@ -725,18 +441,7 @@ structure MoveChoiceSpec where
   unlessMatching? : Option ObjectPred := none
   /-- Restrict choices to objects achieving the extremum (`true` = max, `false` = min) of `metric`. -/
   extremeMetric? : Option (Bool × ObjectMetric) := none
-deriving Repr, Inhabited, BEq
-
-instance : HasTextChange MoveChoiceSpec where
-  applyTextChanges tcs c :=
-    if tcs.isEmpty then c
-    else
-      { c with
-        chooser := HasTextChange.applyTextChanges tcs c.chooser
-        count := HasTextChange.applyTextChanges tcs c.count
-        filter? := HasTextChange.applyTextChanges tcs c.filter?
-        groupConstraint? := HasTextChange.applyTextChanges tcs c.groupConstraint?
-        unlessMatching? := HasTextChange.applyTextChanges tcs c.unlessMatching? }
+deriving Repr, Inhabited, BEq, HasTextChange
 
 /-- Modifiers applied to objects moved by `Instruction.moveZone` (CR 608.2c / 610.3). -/
 structure MoveMods where
@@ -770,22 +475,7 @@ structure MoveMods where
   enterAsPredefined? : Option PredefinedToken := none
   enterKeywords : Array KeywordAbility := #[]
   enterLoseAllAbilities : Bool := false
-deriving Repr, Inhabited, BEq
-
-instance : HasTextChange MoveMods where
-  applyTextChanges tcs m :=
-    if tcs.isEmpty then m
-    else
-      { m with
-        attachTo? := HasTextChange.applyTextChanges tcs m.attachTo?
-        enterCounters := m.enterCounters.map fun (k, v) => (k, HasTextChange.applyTextChanges tcs v)
-        enterCountersIf := m.enterCountersIf.map fun (p, k, v) =>
-          (HasTextChange.applyTextChanges tcs p, k, HasTextChange.applyTextChanges tcs v)
-        delayedReturn? := HasTextChange.applyTextChanges tcs m.delayedReturn?
-        grantPlayPerm? := HasTextChange.applyTextChanges tcs m.grantPlayPerm?
-        choice? := HasTextChange.applyTextChanges tcs m.choice?
-        enterTypeMod? := HasTextChange.applyTextChanges tcs m.enterTypeMod?
-        enterKeywords := HasTextChange.applyTextChanges tcs m.enterKeywords }
+deriving Repr, Inhabited, BEq, HasTextChange
 
 /-- Delayed cleanup scheduled on tokens created by `CreateOp.tokens` (4 constructors). -/
 inductive DelayedTokenAction where
@@ -793,16 +483,7 @@ inductive DelayedTokenAction where
   | exileAtEndStep
   | exileAtEndOfCombat
   | sacrificeAtEndStepUnless (cond : Condition)
-deriving Repr, Inhabited, BEq
-
-instance : HasTextChange DelayedTokenAction where
-  applyTextChanges tcs a :=
-    if tcs.isEmpty then a
-    else
-      match a with
-      | .sacrificeAtEndStepUnless c =>
-        .sacrificeAtEndStepUnless (HasTextChange.applyTextChanges tcs c)
-      | other => other
+deriving Repr, Inhabited, BEq, HasTextChange
 
 /-- Entry modifiers applied to tokens created by `CreateOp.tokens` (CR 111.3 / 508.4). -/
 structure EnterMods where
@@ -814,18 +495,7 @@ structure EnterMods where
   counters : Array (CounterKind × ValueExpr) := #[]
   grantKeywordsUntilEot : Array KeywordAbility := #[]
   delayedAction? : Option DelayedTokenAction := none
-deriving Repr, Inhabited, BEq
-
-instance : HasTextChange EnterMods where
-  applyTextChanges tcs m :=
-    if tcs.isEmpty then m
-    else
-      { m with
-        attackingPlayer? := HasTextChange.applyTextChanges tcs m.attackingPlayer?
-        attachTo? := HasTextChange.applyTextChanges tcs m.attachTo?
-        counters := m.counters.map fun (k, v) => (k, HasTextChange.applyTextChanges tcs v)
-        grantKeywordsUntilEot := HasTextChange.applyTextChanges tcs m.grantKeywordsUntilEot
-        delayedAction? := HasTextChange.applyTextChanges tcs m.delayedAction? }
+deriving Repr, Inhabited, BEq, HasTextChange
 
 /-- Damage recipient expression for `DamageOp.deal` (CR 120; 5 constructors). -/
 inductive RecipientExpr where
@@ -837,19 +507,7 @@ inductive RecipientExpr where
   | both (objs : ObjectExpr) (players : PlayerExpr)
   /-- All announced targets across slots. -/
   | allTargets
-deriving Repr, Inhabited, BEq
-
-instance : HasTextChange RecipientExpr where
-  applyTextChanges tcs r :=
-    if tcs.isEmpty then r
-    else
-      match r with
-      | .objects o => .objects (HasTextChange.applyTextChanges tcs o)
-      | .players p => .players (HasTextChange.applyTextChanges tcs p)
-      | .targetSlot i => .targetSlot i
-      | .both o p =>
-        .both (HasTextChange.applyTextChanges tcs o) (HasTextChange.applyTextChanges tcs p)
-      | .allTargets => .allTargets
+deriving Repr, Inhabited, BEq, HasTextChange
 
 /-- Modifier flags for `DamageOp.deal` (CR 120 / 601.2d). -/
 structure DamageFlags where
@@ -863,34 +521,14 @@ inductive DamageOp where
   | deal (source : ObjectExpr) (to : RecipientExpr) (amount : ValueExpr)
       (flags : DamageFlags := {})
   | fight (a b : ObjectExpr) (oneWay : Bool := false)
-deriving Repr, Inhabited, BEq
-
-instance : HasTextChange DamageOp where
-  applyTextChanges tcs op :=
-    if tcs.isEmpty then op
-    else
-      match op with
-      | .deal src to amt fl =>
-        .deal (HasTextChange.applyTextChanges tcs src) (HasTextChange.applyTextChanges tcs to)
-          (HasTextChange.applyTextChanges tcs amt) fl
-      | .fight a b ow =>
-        .fight (HasTextChange.applyTextChanges tcs a) (HasTextChange.applyTextChanges tcs b) ow
+deriving Repr, Inhabited, BEq, HasTextChange
 
 /-- Life actions aligned with `RulesEvent.life` (CR 119; 3 constructors). -/
 inductive LifeOp where
   | gain (who : PlayerExpr) (amount : ValueExpr)
   | lose (who : PlayerExpr) (amount : ValueExpr)
   | set (who : PlayerExpr) (amount : ValueExpr)
-deriving Repr, Inhabited, BEq
-
-instance : HasTextChange LifeOp where
-  applyTextChanges tcs op :=
-    if tcs.isEmpty then op
-    else
-      match op with
-      | .gain w a => .gain (HasTextChange.applyTextChanges tcs w) (HasTextChange.applyTextChanges tcs a)
-      | .lose w a => .lose (HasTextChange.applyTextChanges tcs w) (HasTextChange.applyTextChanges tcs a)
-      | .set w a => .set (HasTextChange.applyTextChanges tcs w) (HasTextChange.applyTextChanges tcs a)
+deriving Repr, Inhabited, BEq, HasTextChange
 
 /-- Counter modification mode for `PermanentOp.modifyCounters` (CR 122; 9 constructors). -/
 inductive CounterModifyMode where
@@ -903,22 +541,7 @@ inductive CounterModifyMode where
   | copyMissingKeywords (fromObj : ObjectExpr)
   | double (kind? : Option CounterKind := none)
   | putAnotherOfChosen
-deriving Repr, Inhabited, BEq
-
-instance : HasTextChange CounterModifyMode where
-  applyTextChanges tcs m :=
-    if tcs.isEmpty then m
-    else
-      match m with
-      | .put k c => .put k (HasTextChange.applyTextChanges tcs c)
-      | .distribute k c => .distribute k (HasTextChange.applyTextChanges tcs c)
-      | .remove k? c => .remove k? (HasTextChange.applyTextChanges tcs c)
-      | .moveAll src k? => .moveAll (HasTextChange.applyTextChanges tcs src) k?
-      | .moveOne src k => .moveOne (HasTextChange.applyTextChanges tcs src) k
-      | .copyFromLki src => .copyFromLki (HasTextChange.applyTextChanges tcs src)
-      | .copyMissingKeywords src => .copyMissingKeywords (HasTextChange.applyTextChanges tcs src)
-      | .double k? => .double k?
-      | .putAnotherOfChosen => .putAnotherOfChosen
+deriving Repr, Inhabited, BEq, HasTextChange
 
 /-- Permanent-state actions aligned with `RulesEvent.permanent` (CR 701; 10 constructors). -/
 inductive PermanentOp where
@@ -942,35 +565,7 @@ inductive PermanentOp where
   keyword, grant all concrete matching keywords to `toObjs` for `duration`. -/
   | shareKeywords (fromScope : ObjectFilter) (toObjs : ObjectExpr)
       (keywords : Array KeywordTag) (duration : DurationExpr := .untilEndOfTurn)
-deriving Repr, Inhabited, BEq
-
-instance : HasTextChange PermanentOp where
-  applyTextChanges tcs op :=
-    if tcs.isEmpty then op
-    else
-      match op with
-      | .setTapped o t ch? =>
-        .setTapped (HasTextChange.applyTextChanges tcs o) t (HasTextChange.applyTextChanges tcs ch?)
-      | .modifyCounters m o ch? =>
-        .modifyCounters (HasTextChange.applyTextChanges tcs m) (HasTextChange.applyTextChanges tcs o)
-          (HasTextChange.applyTextChanges tcs ch?)
-      | .attach a b ch =>
-        .attach (HasTextChange.applyTextChanges tcs a) (HasTextChange.applyTextChanges tcs b) ch
-      | .transform o => .transform (HasTextChange.applyTextChanges tcs o)
-      | .turnFaceUp o => .turnFaceUp (HasTextChange.applyTextChanges tcs o)
-      | .phaseOut o p? =>
-        .phaseOut (HasTextChange.applyTextChanges tcs o) (HasTextChange.applyTextChanges tcs p?)
-      | .setDesignation o tag v =>
-        .setDesignation (HasTextChange.applyTextChanges tcs o) tag v
-      | .assimilate o ch? link =>
-        .assimilate (HasTextChange.applyTextChanges tcs o) (HasTextChange.applyTextChanges tcs ch?) link
-      | .reselectAttackTarget o opt =>
-        .reselectAttackTarget (HasTextChange.applyTextChanges tcs o) opt
-      | .shareKeywords fromSc toObjs kws dur =>
-        .shareKeywords (HasTextChange.applyTextChanges tcs fromSc)
-          (HasTextChange.applyTextChanges tcs toObjs)
-          (HasTextChange.applyTextChanges tcs kws)
-          (HasTextChange.applyTextChanges tcs dur)
+deriving Repr, Inhabited, BEq, HasTextChange
 
 /-- Card source inspected by `PlayerOp.inspectLibrary` (5 constructors). -/
 inductive InspectSource where
@@ -980,22 +575,7 @@ inductive InspectSource where
   | millCards (who : PlayerExpr) (count : ValueExpr)
   | allButBottom (who : PlayerExpr)
   | outsideTheGame (who : PlayerExpr) (count : Nat)
-deriving Repr, Inhabited, BEq
-
-instance : HasTextChange InspectSource where
-  applyTextChanges tcs s :=
-    if tcs.isEmpty then s
-    else
-      match s with
-      | .topCards w c rev =>
-        .topCards (HasTextChange.applyTextChanges tcs w) (HasTextChange.applyTextChanges tcs c) rev
-      | .revealUntil w p c ex =>
-        .revealUntil (HasTextChange.applyTextChanges tcs w) (HasTextChange.applyTextChanges tcs p)
-          (HasTextChange.applyTextChanges tcs c) ex
-      | .millCards w c =>
-        .millCards (HasTextChange.applyTextChanges tcs w) (HasTextChange.applyTextChanges tcs c)
-      | .allButBottom w => .allButBottom (HasTextChange.applyTextChanges tcs w)
-      | .outsideTheGame w n => .outsideTheGame (HasTextChange.applyTextChanges tcs w) n
+deriving Repr, Inhabited, BEq, HasTextChange
 
 /-- Where unchosen cards from `PlayerOp.inspectLibrary` go (7 constructors). -/
 inductive RestPlacement where
@@ -1016,32 +596,13 @@ inductive InspectAction where
   /-- Split inspected cards into piles (`Fact or Fiction`, `Riddles in the Dark`). -/
   | splitIntoPiles (splitter : PlayerExpr) (chooser : PlayerExpr) (pileCount : Nat := 2)
       (chosenDest : DestZoneSpec) (otherDest : DestZoneSpec)
-      (canDrawInsteadOfPile? : Option Nat := none)
   /-- Put matched cards onto the battlefield and distribute one under each opponent's control. -/
   | distributeEachOpponent (dest : DestZoneSpec) (mods : MoveMods := {})
   /-- Move all inspected cards to `dest` with `mods`. -/
   | moveAll (dest : DestZoneSpec) (mods : MoveMods := {})
   /-- Just look/reveal (subsequent `.bind` inspects `stepObjects`). -/
   | none
-deriving Repr, Inhabited, BEq
-
-instance : HasTextChange InspectAction where
-  applyTextChanges tcs a :=
-    if tcs.isEmpty then a
-    else
-      match a with
-      | .takeMatching f cnt dest mods rev rand =>
-        .takeMatching (HasTextChange.applyTextChanges tcs f) (HasTextChange.applyTextChanges tcs cnt)
-          (HasTextChange.applyTextChanges tcs dest) (HasTextChange.applyTextChanges tcs mods) rev rand
-      | .splitIntoPiles sp ch n d1 d2 opt =>
-        .splitIntoPiles (HasTextChange.applyTextChanges tcs sp) (HasTextChange.applyTextChanges tcs ch)
-          n (HasTextChange.applyTextChanges tcs d1) (HasTextChange.applyTextChanges tcs d2) opt
-      | .distributeEachOpponent dest mods =>
-        .distributeEachOpponent (HasTextChange.applyTextChanges tcs dest)
-          (HasTextChange.applyTextChanges tcs mods)
-      | .moveAll dest mods =>
-        .moveAll (HasTextChange.applyTextChanges tcs dest) (HasTextChange.applyTextChanges tcs mods)
-      | .none => .none
+deriving Repr, Inhabited, BEq, HasTextChange
 
 /-- Declarative library/mill/wish inspection specification unifying look-at-top,
 reveal-until, mill-then-put, pile-splitting, and sideboard wishes. -/
@@ -1050,16 +611,7 @@ structure InspectLibrarySpec where
   action : InspectAction
   rest : RestPlacement := .bottomRandom
   chooser : PlayerExpr := .you
-deriving Repr, Inhabited, BEq
-
-instance : HasTextChange InspectLibrarySpec where
-  applyTextChanges tcs s :=
-    if tcs.isEmpty then s
-    else
-      { source := HasTextChange.applyTextChanges tcs s.source
-        action := HasTextChange.applyTextChanges tcs s.action
-        rest := s.rest
-        chooser := HasTextChange.applyTextChanges tcs s.chooser }
+deriving Repr, Inhabited, BEq, HasTextChange
 
 /-- Declarative library (or library + graveyard/hand) search specification (CR 701.23). -/
 structure SearchLibrarySpec where
@@ -1076,23 +628,7 @@ structure SearchLibrarySpec where
   shuffle : Bool := true
   /-- Optional condition checked after entering tapped to untap the found card. -/
   untapIf? : Option Condition := none
-deriving Repr, Inhabited, BEq
-
-instance : HasTextChange SearchLibrarySpec where
-  applyTextChanges tcs s :=
-    if tcs.isEmpty then s
-    else
-      { s with
-        searcher := HasTextChange.applyTextChanges tcs s.searcher
-        zones := HasTextChange.applyTextChanges tcs s.zones
-        filter := HasTextChange.applyTextChanges tcs s.filter
-        count := HasTextChange.applyTextChanges tcs s.count
-        groupConstraint? := HasTextChange.applyTextChanges tcs s.groupConstraint?
-        dest := HasTextChange.applyTextChanges tcs s.dest
-        mods := HasTextChange.applyTextChanges tcs s.mods
-        secondDest? := s.secondDest?.map fun (d, m) =>
-          (HasTextChange.applyTextChanges tcs d, HasTextChange.applyTextChanges tcs m)
-        untapIf? := HasTextChange.applyTextChanges tcs s.untapIf? }
+deriving Repr, Inhabited, BEq, HasTextChange
 
 /-- Player status/designation granted by `PlayerOp.setStatus` (4 constructors). -/
 inductive PlayerStatusKind where
@@ -1109,15 +645,7 @@ inductive ResolutionChoiceKind where
   | oddOrEven
   | keyword (options : Array KeywordAbility)
   | playerWithMostLife
-deriving Repr, Inhabited, BEq
-
-instance : HasTextChange ResolutionChoiceKind where
-  applyTextChanges tcs c :=
-    if tcs.isEmpty then c
-    else
-      match c with
-      | .keyword ks => .keyword (HasTextChange.applyTextChanges tcs ks)
-      | other => other
+deriving Repr, Inhabited, BEq, HasTextChange
 
 /-- Player actions aligned with `RulesEvent.player` (CR 106 / 121 / 701 / 726;
 17 constructors). -/
@@ -1141,7 +669,7 @@ inductive PlayerOp where
   | setStatus (who : PlayerExpr) (kind : PlayerStatusKind)
       (condition? : Option Condition := none)
   | choose (who : PlayerExpr) (kind : ResolutionChoiceKind)
-deriving Repr, Inhabited, BEq
+deriving Repr, Inhabited, BEq, HasTextChange
 
 namespace PlayerOp
 
@@ -1156,44 +684,6 @@ def becomeMonarch (who : PlayerExpr := .you) : PlayerOp :=
 
 end PlayerOp
 
-instance : HasTextChange PlayerOp where
-  applyTextChanges tcs op :=
-    if tcs.isEmpty then op
-    else
-      match op with
-      | .drawCards w a =>
-        .drawCards (HasTextChange.applyTextChanges tcs w) (HasTextChange.applyTextChanges tcs a)
-      | .scry w a =>
-        .scry (HasTextChange.applyTextChanges tcs w) (HasTextChange.applyTextChanges tcs a)
-      | .surveil w a =>
-        .surveil (HasTextChange.applyTextChanges tcs w) (HasTextChange.applyTextChanges tcs a)
-      | .inspectLibrary s => .inspectLibrary (HasTextChange.applyTextChanges tcs s)
-      | .searchLibrary s => .searchLibrary (HasTextChange.applyTextChanges tcs s)
-      | .reveal w o cnt? =>
-        .reveal (HasTextChange.applyTextChanges tcs w) (HasTextChange.applyTextChanges tcs o)
-          (HasTextChange.applyTextChanges tcs cnt?)
-      | .shuffle w => .shuffle (HasTextChange.applyTextChanges tcs w)
-      | .addMana w s =>
-        .addMana (HasTextChange.applyTextChanges tcs w) (HasTextChange.applyTextChanges tcs s)
-      | .proliferate w t tgt? =>
-        .proliferate (HasTextChange.applyTextChanges tcs w) (HasTextChange.applyTextChanges tcs t)
-          (HasTextChange.applyTextChanges tcs tgt?)
-      | .temptWithRing w => .temptWithRing (HasTextChange.applyTextChanges tcs w)
-      | .explore o => .explore (HasTextChange.applyTextChanges tcs o)
-      | .amass w sub a =>
-        .amass (HasTextChange.applyTextChanges tcs w) (HasTextChange.applyTextChanges tcs sub)
-          (HasTextChange.applyTextChanges tcs a)
-      | .connive o => .connive (HasTextChange.applyTextChanges tcs o)
-      | .empowerPlaneswalker sub a =>
-        .empowerPlaneswalker (HasTextChange.applyTextChanges tcs sub)
-          (HasTextChange.applyTextChanges tcs a)
-      | .discover w a =>
-        .discover (HasTextChange.applyTextChanges tcs w) (HasTextChange.applyTextChanges tcs a)
-      | .setStatus w k c? =>
-        .setStatus (HasTextChange.applyTextChanges tcs w) k (HasTextChange.applyTextChanges tcs c?)
-      | .choose w k =>
-        .choose (HasTextChange.applyTextChanges tcs w) (HasTextChange.applyTextChanges tcs k)
-
 /-- Turn-structure actions aligned with `RulesEvent.turn` (CR 500.7–8 / 725; 4 constructors). -/
 inductive TurnOp where
   | extraTurn (who : PlayerExpr) (rule? : Option RuleModification := none)
@@ -1204,18 +694,7 @@ inductive TurnOp where
   /-- CR 725: End the current `phase` immediately (exile stack, perform SBAs,
   skip straight to the next phase/step; does nothing if not currently in `phase`). -/
   | endPhase (phase : Phase)
-deriving Repr, Inhabited, BEq
-
-instance : HasTextChange TurnOp where
-  applyTextChanges tcs op :=
-    if tcs.isEmpty then op
-    else
-      match op with
-      | .extraTurn w r? =>
-        .extraTurn (HasTextChange.applyTextChanges tcs w) (HasTextChange.applyTextChanges tcs r?)
-      | .extraPhase ph ac ap fm ua => .extraPhase ph ac ap fm ua
-      | .extraStep st ac => .extraStep st ac
-      | .endPhase ph => .endPhase ph
+deriving Repr, Inhabited, BEq, HasTextChange
 
 /-- Stack & mid-resolution cast actions aligned with `RulesEvent.stackObject` /
 `RulesEvent.cast` (CR 115.7d / 601 / 701.5 / 707.10; 4 constructors). -/
@@ -1226,22 +705,7 @@ inductive StackOp where
       (mayChooseNewTargets : Bool := true)
   | chooseNewTargets (objs : ObjectExpr) (optional : Bool := true)
   | mayCastOrPlay (objs : ObjectExpr) (perm : GrantPlayPermSpec)
-deriving Repr, Inhabited, BEq
-
-instance : HasTextChange StackOp where
-  applyTextChanges tcs op :=
-    if tcs.isEmpty then op
-    else
-      match op with
-      | .counterStack o ex fc => .counterStack (HasTextChange.applyTextChanges tcs o) ex fc
-      | .copyStackObject o n nt =>
-        .copyStackObject (HasTextChange.applyTextChanges tcs o)
-          (HasTextChange.applyTextChanges tcs n) nt
-      | .chooseNewTargets o opt =>
-        .chooseNewTargets (HasTextChange.applyTextChanges tcs o) opt
-      | .mayCastOrPlay o p =>
-        .mayCastOrPlay (HasTextChange.applyTextChanges tcs o)
-          (HasTextChange.applyTextChanges tcs p)
+deriving Repr, Inhabited, BEq, HasTextChange
 
 /-- Iteration domain for `Instruction.forEach` (4 constructors). -/
 inductive ForEachSpec where
@@ -1249,17 +713,7 @@ inductive ForEachSpec where
   | eachObject (objs : ObjectExpr)
   | eachTargetSlot
   | repeatTimes (count : ValueExpr)
-deriving Repr, Inhabited, BEq
-
-instance : HasTextChange ForEachSpec where
-  applyTextChanges tcs f :=
-    if tcs.isEmpty then f
-    else
-      match f with
-      | .eachPlayer pf => .eachPlayer (HasTextChange.applyTextChanges tcs pf)
-      | .eachObject o => .eachObject (HasTextChange.applyTextChanges tcs o)
-      | .eachTargetSlot => .eachTargetSlot
-      | .repeatTimes c => .repeatTimes (HasTextChange.applyTextChanges tcs c)
+deriving Repr, Inhabited, BEq, HasTextChange
 
 /-! ### 4. Unified 16-Type Stratified `mutual` Block (CR 111 / 113.3 / 114 / 608 / 613 / 614) -/
 
@@ -1285,7 +739,6 @@ structure CustomTokenSpec where
   loyalty? : Option Int := none
   keywords : Array KeywordAbility := #[]
   abilities : Array GrantedAbility
-  useCardNameShorthand : Bool := false
 
 /-- Modification applied while creating a token copy or copy effect (CR 707.9; 10 constructors). -/
 inductive CopyModification where
@@ -1511,8 +964,8 @@ instance : Inhabited TriggeredAbility := ⟨{}⟩
 instance : Inhabited ContinuousModification := ⟨.all #[]⟩
 instance : Inhabited StaticAbility := ⟨.ruleModifying none (.all #[])⟩
 
--- Derive the 16-way mutual `BEq` and `Repr` tuples ONCE and project per-type instances.
-deriving instance BEq, Repr for GrantedAbility
+-- Derive the 16-way mutual `BEq`, `Repr`, and `HasTextChange` instances ONCE.
+deriving instance BEq, Repr, HasTextChange for GrantedAbility
 
 instance : BEq CustomTokenSpec := ⟨instBEqGrantedAbility.beq_2⟩
 instance : BEq CopyModification := ⟨instBEqGrantedAbility.beq_3⟩
@@ -1546,260 +999,6 @@ instance : Repr TriggeredAbility := ⟨instReprGrantedAbility.repr_14⟩
 instance : Repr ContinuousModification := ⟨instReprGrantedAbility.repr_15⟩
 instance : Repr StaticAbility := ⟨instReprGrantedAbility.repr_16⟩
 
-/-! ### 6. Mutual Functorial Layer-3 `HasTextChange` (CR 612 / 613.1c) -/
-
-mutual
-
-private partial def applyTcGranted (tcs : Array TextChange) : GrantedAbility → GrantedAbility
-  | .keyword kw => .keyword (HasTextChange.applyTextChanges tcs kw)
-  | .activated ab => .activated (applyTcActivated tcs ab)
-  | .triggered ab => .triggered (applyTcTriggered tcs ab)
-  | .static ab => .static (applyTcStatic tcs ab)
-
-private partial def applyTcCustomToken (tcs : Array TextChange)
-    (s : CustomTokenSpec) : CustomTokenSpec :=
-  { s with
-    subtypes := HasTextChange.applyTextChanges tcs s.subtypes
-    colors := HasTextChange.applyTextChanges tcs s.colors
-    power? := HasTextChange.applyTextChanges tcs s.power?
-    toughness? := HasTextChange.applyTextChanges tcs s.toughness?
-    keywords := HasTextChange.applyTextChanges tcs s.keywords
-    abilities := s.abilities.map (applyTcGranted tcs) }
-
-private partial def applyTcCopyMod (tcs : Array TextChange) :
-    CopyModification → CopyModification
-  | .addSubtypes subs => .addSubtypes (HasTextChange.applyTextChanges tcs subs)
-  | .replaceCreatureSubtypes subs =>
-    .replaceCreatureSubtypes (HasTextChange.applyTextChanges tcs subs)
-  | .addColors cols => .addColors (HasTextChange.applyTextChanges tcs cols)
-  | .addKeywords kws => .addKeywords (HasTextChange.applyTextChanges tcs kws)
-  | .addAbilities abs => .addAbilities (abs.map (applyTcGranted tcs))
-  | other => other
-
-private partial def applyTcTokenSpec (tcs : Array TextChange) : TokenSpec → TokenSpec
-  | .predefined k => .predefined k
-  | .custom s => .custom (applyTcCustomToken tcs s)
-  | .copyOf tgt mods =>
-    .copyOf (HasTextChange.applyTextChanges tcs tgt) (mods.map (applyTcCopyMod tcs))
-
-private partial def applyTcReplacementSpec (tcs : Array TextChange) :
-    StaticReplacementSpec → StaticReplacementSpec
-  | .entersTapped s c? =>
-    .entersTapped (HasTextChange.applyTextChanges tcs s) (HasTextChange.applyTextChanges tcs c?)
-  | .entersTappedUnlessPay cs => .entersTappedUnlessPay (HasTextChange.applyTextChanges tcs cs)
-  | .entersUntapped sc => .entersUntapped (HasTextChange.applyTextChanges tcs sc)
-  | .entersTappedAndAttacking sc => .entersTappedAndAttacking (HasTextChange.applyTextChanges tcs sc)
-  | .entersWithCounters s k v add =>
-    .entersWithCounters (HasTextChange.applyTextChanges tcs s) k
-      (HasTextChange.applyTextChanges tcs v) add
-  | .entersWithDesignation tag => .entersWithDesignation tag
-  | .asEntersChoose kind => .asEntersChoose kind
-  | .asEntersMayCopy f dur mods cc =>
-    .asEntersMayCopy (HasTextChange.applyTextChanges tcs f)
-      (HasTextChange.applyTextChanges tcs dur) (mods.map (applyTcCopyMod tcs)) cc
-  | .exileInsteadOfDying sc tok? =>
-    .exileInsteadOfDying (HasTextChange.applyTextChanges tcs sc)
-      (tok?.map (applyTcTokenSpec tcs))
-  | .saveFromDestroyRemoveCounters sc k =>
-    .saveFromDestroyRemoveCounters (HasTextChange.applyTextChanges tcs sc) k
-  | .multiplyTokens w n => .multiplyTokens (HasTextChange.applyTextChanges tcs w) n
-  | .extraTokenWith w tp tok n =>
-    .extraTokenWith (HasTextChange.applyTextChanges tcs w)
-      (HasTextChange.applyTextChanges tcs tp) (applyTcTokenSpec tcs tok) n
-  | .replaceTokens w fp tok =>
-    .replaceTokens (HasTextChange.applyTextChanges tcs w)
-      (HasTextChange.applyTextChanges tcs fp) (applyTcTokenSpec tcs tok)
-  | .extraDraw w n ex => .extraDraw (HasTextChange.applyTextChanges tcs w) n ex
-  | .extraDrawOnConnive w sc n =>
-    .extraDrawOnConnive (HasTextChange.applyTextChanges tcs w)
-      (HasTextChange.applyTextChanges tcs sc) n
-  | .modifyCountersPut sc k? bp? n mult =>
-    .modifyCountersPut (HasTextChange.applyTextChanges tcs sc) k?
-      (HasTextChange.applyTextChanges tcs bp?) n mult
-  | .preventDamage s amt? =>
-    .preventDamage (HasTextChange.applyTextChanges tcs s) (HasTextChange.applyTextChanges tcs amt?)
-  | .preventDamageToPlayer w amt? =>
-    .preventDamageToPlayer (HasTextChange.applyTextChanges tcs w)
-      (HasTextChange.applyTextChanges tcs amt?)
-  | .modifyDamage sc nc rec mult add =>
-    .modifyDamage (HasTextChange.applyTextChanges tcs sc) nc
-      (HasTextChange.applyTextChanges tcs rec) mult (HasTextChange.applyTextChanges tcs add)
-  | .healOtherDamageWhenDealt s =>
-    .healOtherDamageWhenDealt (HasTextChange.applyTextChanges tcs s)
-  | .unspentManaBecomesColorless w =>
-    .unspentManaBecomesColorless (HasTextChange.applyTextChanges tcs w)
-  | .exileOnLeaveStack => .exileOnLeaveStack
-  | .entersTappedAndAttackingSameDefender => .entersTappedAndAttackingSameDefender
-  | .modifyLifeGain w add mult =>
-    .modifyLifeGain (HasTextChange.applyTextChanges tcs w) add mult
-  | .replaceDrawWithRevealUntil w opt =>
-    .replaceDrawWithRevealUntil (HasTextChange.applyTextChanges tcs w) opt
-  | .all xs => .all (xs.map (applyTcReplacementSpec tcs))
-
-private partial def applyTcEmblem (tcs : Array TextChange) (e : EmblemSpec) : EmblemSpec :=
-  { staticAbilities := e.staticAbilities.map (applyTcStatic tcs)
-    triggeredAbilities := e.triggeredAbilities.map (applyTcTriggered tcs)
-    activatedAbilities := e.activatedAbilities.map (applyTcActivated tcs) }
-
-private partial def applyTcCreateOp (tcs : Array TextChange) : CreateOp → CreateOp
-  | .tokens w cnt spec mods =>
-    .tokens (HasTextChange.applyTextChanges tcs w) (HasTextChange.applyTextChanges tcs cnt)
-      (applyTcTokenSpec tcs spec) (HasTextChange.applyTextChanges tcs mods)
-  | .emblem w emb =>
-    .emblem (HasTextChange.applyTextChanges tcs w) (applyTcEmblem tcs emb)
-
-private partial def applyTcDelayedTrigger (tcs : Array TextChange)
-    (d : DelayedTriggerSpec) : DelayedTriggerSpec :=
-  { d with
-    pattern := HasTextChange.applyTextChanges tcs d.pattern
-    duration := HasTextChange.applyTextChanges tcs d.duration
-    interveningIf? := HasTextChange.applyTextChanges tcs d.interveningIf?
-    effect := applyTcEffect tcs d.effect }
-
-private partial def applyTcModalSpec (tcs : Array TextChange) (m : ModalSpec) : ModalSpec :=
-  { m with
-    minModes := HasTextChange.applyTextChanges tcs m.minModes
-    maxModes := HasTextChange.applyTextChanges tcs m.maxModes
-    altCountIf? := m.altCountIf?.map fun (c, lo, hi) =>
-      (HasTextChange.applyTextChanges tcs c,
-       HasTextChange.applyTextChanges tcs lo,
-       HasTextChange.applyTextChanges tcs hi)
-    modes := m.modes.map (applyTcEffect tcs) }
-
-private partial def applyTcInstallOp (tcs : Array TextChange) : InstallEffectOp → InstallEffectOp
-  | .applyContinuous dur aff mod =>
-    .applyContinuous (HasTextChange.applyTextChanges tcs dur)
-      (HasTextChange.applyTextChanges tcs aff) (applyTcContMod tcs mod)
-  | .applyRule dur r =>
-    .applyRule (HasTextChange.applyTextChanges tcs dur) (HasTextChange.applyTextChanges tcs r)
-  | .applyReplacement dur spec =>
-    .applyReplacement (HasTextChange.applyTextChanges tcs dur) (applyTcReplacementSpec tcs spec)
-  | .createDelayedTrigger spec =>
-    .createDelayedTrigger (applyTcDelayedTrigger tcs spec)
-
-private partial def applyTcInstr (tcs : Array TextChange) : Instruction → Instruction
-  | .moveZone objs dest verb mods =>
-    .moveZone (HasTextChange.applyTextChanges tcs objs) (HasTextChange.applyTextChanges tcs dest)
-      verb (HasTextChange.applyTextChanges tcs mods)
-  | .create op => .create (applyTcCreateOp tcs op)
-  | .permanent op => .permanent (HasTextChange.applyTextChanges tcs op)
-  | .damage op => .damage (HasTextChange.applyTextChanges tcs op)
-  | .life op => .life (HasTextChange.applyTextChanges tcs op)
-  | .player op => .player (HasTextChange.applyTextChanges tcs op)
-  | .turn op => .turn (HasTextChange.applyTextChanges tcs op)
-  | .stack op => .stack (HasTextChange.applyTextChanges tcs op)
-  | .installEffect op => .installEffect (applyTcInstallOp tcs op)
-  | .queueReflexiveTrigger ab => .queueReflexiveTrigger (applyTcTriggered tcs ab)
-  | .noop => .noop
-  | .seq steps => .seq (steps.map (applyTcInstr tcs))
-  | .bind v step cont => .bind v (applyTcInstr tcs step) (applyTcInstr tcs cont)
-  | .ifCond c t e =>
-    .ifCond (HasTextChange.applyTextChanges tcs c) (applyTcInstr tcs t) (applyTcInstr tcs e)
-  | .optional w cost? y n mt =>
-    .optional (HasTextChange.applyTextChanges tcs w) (HasTextChange.applyTextChanges tcs cost?)
-      (applyTcInstr tcs y) (applyTcInstr tcs n) mt
-  | .unlessPays p cost ifUnp =>
-    .unlessPays (HasTextChange.applyTextChanges tcs p) (HasTextChange.applyTextChanges tcs cost)
-      (applyTcInstr tcs ifUnp)
-  | .chooseModes spec => .chooseModes (applyTcModalSpec tcs spec)
-  | .forEach iter v body =>
-    .forEach (HasTextChange.applyTextChanges tcs iter) v (applyTcInstr tcs body)
-
-private partial def applyTcEffect (tcs : Array TextChange) (e : Effect) : Effect :=
-  { targets := HasTextChange.applyTextChanges tcs e.targets
-    body := applyTcInstr tcs e.body }
-
-private partial def applyTcActivated (tcs : Array TextChange)
-    (ab : ActivatedAbility) : ActivatedAbility :=
-  { ab with
-    cost := HasTextChange.applyTextChanges tcs ab.cost
-    effect := applyTcEffect tcs ab.effect
-    condition? := ab.condition?.map (HasTextChange.applyTextChanges tcs)
-    costReductions := ab.costReductions.map (HasTextChange.applyTextChanges tcs)
-    tag? := ab.tag?.map (HasTextChange.applyTextChanges tcs) }
-
-private partial def applyTcTriggered (tcs : Array TextChange)
-    (ab : TriggeredAbility) : TriggeredAbility :=
-  { ab with
-    pattern := HasTextChange.applyTextChanges tcs ab.pattern
-    interveningIf? := ab.interveningIf?.map (HasTextChange.applyTextChanges tcs)
-    effect := applyTcEffect tcs ab.effect }
-
-private partial def applyTcContMod (tcs : Array TextChange) :
-    ContinuousModification → ContinuousModification
-  | .modifyTypes m => .modifyTypes (HasTextChange.applyTextChanges tcs m)
-  | .addAllCreatureTypes => .addAllCreatureTypes
-  | .modifyColors m => .modifyColors (HasTextChange.applyTextChanges tcs m)
-  | .grantKeywords ks => .grantKeywords (HasTextChange.applyTextChanges tcs ks)
-  | .loseKeywords ks => .loseKeywords (HasTextChange.applyTextChanges tcs ks)
-  | .grantActivated abs => .grantActivated (abs.map (applyTcActivated tcs))
-  | .grantTriggered trs => .grantTriggered (trs.map (applyTcTriggered tcs))
-  | .grantStatic sas => .grantStatic (sas.map (applyTcStatic tcs))
-  | .copyActivatedFrom src => .copyActivatedFrom (HasTextChange.applyTextChanges tcs src)
-  | .loseAllAbilities => .loseAllAbilities
-  | .setBasePT p? t? =>
-    .setBasePT (HasTextChange.applyTextChanges tcs p?) (HasTextChange.applyTextChanges tcs t?)
-  | .modifyPT p t =>
-    .modifyPT (HasTextChange.applyTextChanges tcs p) (HasTextChange.applyTextChanges tcs t)
-  | .gainControl w => .gainControl (HasTextChange.applyTextChanges tcs w)
-  | .exchangeControl o => .exchangeControl (HasTextChange.applyTextChanges tcs o)
-  | .becomeCopyOf src mods =>
-    .becomeCopyOf (HasTextChange.applyTextChanges tcs src) (mods.map (applyTcCopyMod tcs))
-  | .applyRule r => .applyRule (HasTextChange.applyTextChanges tcs r)
-  | .all ms => .all (ms.map (applyTcContMod tcs))
-
-private partial def applyTcStatic (tcs : Array TextChange) : StaticAbility → StaticAbility
-  | .characteristicDefining cda =>
-    .characteristicDefining (HasTextChange.applyTextChanges tcs cda)
-  | .continuous cond? sc mod =>
-    .continuous (HasTextChange.applyTextChanges tcs cond?)
-      (HasTextChange.applyTextChanges tcs sc) (applyTcContMod tcs mod)
-  | .ruleModifying cond? rule =>
-    .ruleModifying (HasTextChange.applyTextChanges tcs cond?)
-      (HasTextChange.applyTextChanges tcs rule)
-  | .costModifier cond? tgt mod =>
-    .costModifier (HasTextChange.applyTextChanges tcs cond?)
-      (HasTextChange.applyTextChanges tcs tgt) (HasTextChange.applyTextChanges tcs mod)
-  | .replacement cond? spec =>
-    .replacement (HasTextChange.applyTextChanges tcs cond?) (applyTcReplacementSpec tcs spec)
-  | .enchantRestriction slot =>
-    .enchantRestriction (HasTextChange.applyTextChanges tcs slot)
-
-end
-
-instance : HasTextChange GrantedAbility where
-  applyTextChanges tcs a := if tcs.isEmpty then a else applyTcGranted tcs a
-instance : HasTextChange CustomTokenSpec where
-  applyTextChanges tcs s := if tcs.isEmpty then s else applyTcCustomToken tcs s
-instance : HasTextChange CopyModification where
-  applyTextChanges tcs m := if tcs.isEmpty then m else applyTcCopyMod tcs m
-instance : HasTextChange TokenSpec where
-  applyTextChanges tcs t := if tcs.isEmpty then t else applyTcTokenSpec tcs t
-instance : HasTextChange StaticReplacementSpec where
-  applyTextChanges tcs s := if tcs.isEmpty then s else applyTcReplacementSpec tcs s
-instance : HasTextChange EmblemSpec where
-  applyTextChanges tcs e := if tcs.isEmpty then e else applyTcEmblem tcs e
-instance : HasTextChange CreateOp where
-  applyTextChanges tcs op := if tcs.isEmpty then op else applyTcCreateOp tcs op
-instance : HasTextChange DelayedTriggerSpec where
-  applyTextChanges tcs d := if tcs.isEmpty then d else applyTcDelayedTrigger tcs d
-instance : HasTextChange ModalSpec where
-  applyTextChanges tcs m := if tcs.isEmpty then m else applyTcModalSpec tcs m
-instance : HasTextChange InstallEffectOp where
-  applyTextChanges tcs op := if tcs.isEmpty then op else applyTcInstallOp tcs op
-instance : HasTextChange Instruction where
-  applyTextChanges tcs i := if tcs.isEmpty then i else applyTcInstr tcs i
-instance : HasTextChange Effect where
-  applyTextChanges tcs e := if tcs.isEmpty then e else applyTcEffect tcs e
-instance : HasTextChange ActivatedAbility where
-  applyTextChanges tcs ab := if tcs.isEmpty then ab else applyTcActivated tcs ab
-instance : HasTextChange TriggeredAbility where
-  applyTextChanges tcs ab := if tcs.isEmpty then ab else applyTcTriggered tcs ab
-instance : HasTextChange ContinuousModification where
-  applyTextChanges tcs m := if tcs.isEmpty then m else applyTcContMod tcs m
-instance : HasTextChange StaticAbility where
-  applyTextChanges tcs s := if tcs.isEmpty then s else applyTcStatic tcs s
-
 /-- Spell ability on a card or sub-face, uniting the resolving `Effect` with
 spell-level additional casting costs (CR 113.3a / 118.8). Spell-casting
 restrictions and free-cast cost modifiers live on `StaticAbility`
@@ -1808,14 +1007,7 @@ alternative costs expand via `KeywordAbility.expand` (`ExpandedKeyword.alternati
 structure SpellAbility where
   effect : Effect := {}
   additionalCosts : Array AdditionalCostSpec := #[]
-deriving Repr, Inhabited, BEq
-
-instance : HasTextChange SpellAbility where
-  applyTextChanges tcs sa :=
-    if tcs.isEmpty then sa
-    else
-      { effect := HasTextChange.applyTextChanges tcs sa.effect
-        additionalCosts := HasTextChange.applyTextChanges tcs sa.additionalCosts }
+deriving Repr, Inhabited, BEq, HasTextChange
 
 namespace StaticReplacementSpec
 

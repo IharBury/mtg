@@ -21,232 +21,6 @@ on `StaticAbility.cantBeBlocked` / Layer 6 continuous effects.
 
 namespace Mtg.Engine
 
-/-- Parameter-free CR 702 keyword abilities (37 unit constructors). -/
-inductive SimpleKeyword where
-  /-- CR 702.9 -/
-  | flying
-  /-- CR 702.7 -/
-  | firstStrike
-  /-- CR 702.4 -/
-  | doubleStrike
-  /-- CR 702.2 -/
-  | deathtouch
-  /-- CR 702.147: can't block; when it attacks, sacrifice it at end of combat. -/
-  | decayed
-  /-- CR 702.3 -/
-  | defender
-  /-- CR 702.83: whenever a creature you control attacks alone, it gets +1/+1 until EOT. -/
-  | exalted
-  /-- CR 702.8 -/
-  | flash
-  /-- CR 702.10 -/
-  | haste
-  /-- CR 702.12 -/
-  | indestructible
-  /-- CR 702.15 -/
-  | lifelink
-  /-- CR 702.111 -/
-  | menace
-  /-- CR 702.17 -/
-  | reach
-  /-- CR 702.19 -/
-  | trample
-  /-- CR 702.20 -/
-  | vigilance
-  /-- CR 702.28 -/
-  | shadow
-  /-- CR 702.73 -/
-  | changeling
-  /-- CR 702.61 -/
-  | splitSecond
-  /-- CR 702.51 -/
-  | convoke
-  /-- CR 702.126 -/
-  | improvise
-  /-- CR 702.131 -/
-  | ascend
-  /-- HOB keyword ability granting `PlayerDesignation.enduringStory`. -/
-  | storied
-  /-- CR 702.145 -/
-  | daybound
-  /-- CR 702.145 -/
-  | nightbound
-  /-- CR 702.108 -/
-  | prowess
-  /-- CR 702.85 -/
-  | cascade
-  /-- CR 702.116 -/
-  | myriad
-  /-- CR 702.93 -/
-  | undying
-  /-- CR 702.101 -/
-  | extort
-  /-- CR 702.184 -/
-  | station
-  /-- CR 702.44 -/
-  | sunburst
-  /-- CR 702.18 -/
-  | shroud
-  /-- CR 702.36 -/
-  | fear
-  /-- CR 702.91 -/
-  | battleCry
-  /-- CR 702.121 -/
-  | melee
-  /-- CR 702.88 -/
-  | rebound
-  /-- CR 702.125 -/
-  | undaunted
-deriving DecidableEq, Repr, Inhabited, BEq
-
-namespace SimpleKeyword
-
-/-- Lowercase Oracle name of `kw`. -/
-def oracleName : SimpleKeyword → String
-  | .flying => "flying"
-  | .firstStrike => "first strike"
-  | .doubleStrike => "double strike"
-  | .deathtouch => "deathtouch"
-  | .decayed => "decayed"
-  | .defender => "defender"
-  | .exalted => "exalted"
-  | .flash => "flash"
-  | .haste => "haste"
-  | .indestructible => "indestructible"
-  | .lifelink => "lifelink"
-  | .menace => "menace"
-  | .reach => "reach"
-  | .trample => "trample"
-  | .vigilance => "vigilance"
-  | .shadow => "shadow"
-  | .changeling => "changeling"
-  | .splitSecond => "split second"
-  | .convoke => "convoke"
-  | .improvise => "improvise"
-  | .ascend => "ascend"
-  | .storied => "storied"
-  | .daybound => "daybound"
-  | .nightbound => "nightbound"
-  | .prowess => "prowess"
-  | .cascade => "cascade"
-  | .myriad => "myriad"
-  | .undying => "undying"
-  | .extort => "extort"
-  | .station => "station"
-  | .sunburst => "sunburst"
-  | .shroud => "shroud"
-  | .fear => "fear"
-  | .battleCry => "battle cry"
-  | .melee => "melee"
-  | .rebound => "rebound"
-  | .undaunted => "undaunted"
-
-/-- Every `SimpleKeyword` in canonical display order. -/
-def all : List SimpleKeyword := [
-  .flash, .haste, .vigilance, .flying, .menace, .shroud, .indestructible, .reach,
-  .trample, .deathtouch, .decayed, .defender, .exalted, .lifelink,
-  .firstStrike, .doubleStrike, .fear, .storied, .prowess, .ascend, .shadow,
-  .changeling, .splitSecond, .convoke, .improvise, .daybound, .nightbound,
-  .cascade, .myriad, .undying, .extort, .station, .sunburst,
-  .battleCry, .melee, .rebound, .undaunted
-]
-
-/-- Parse a case-insensitive Oracle name into a `SimpleKeyword`. -/
-def ofName? (s : String) : Option SimpleKeyword :=
-  match s.trimAscii.copy.map Char.toLower with
-  | "flying" => some .flying
-  | "first strike" => some .firstStrike
-  | "double strike" => some .doubleStrike
-  | "deathtouch" => some .deathtouch
-  | "decayed" => some .decayed
-  | "defender" => some .defender
-  | "exalted" => some .exalted
-  | "flash" => some .flash
-  | "haste" => some .haste
-  | "indestructible" => some .indestructible
-  | "lifelink" => some .lifelink
-  | "menace" => some .menace
-  | "reach" => some .reach
-  | "trample" => some .trample
-  | "vigilance" => some .vigilance
-  | "shadow" => some .shadow
-  | "changeling" => some .changeling
-  | "split second" => some .splitSecond
-  | "convoke" => some .convoke
-  | "improvise" => some .improvise
-  | "ascend" => some .ascend
-  | "storied" => some .storied
-  | "daybound" => some .daybound
-  | "nightbound" => some .nightbound
-  | "prowess" => some .prowess
-  | "cascade" => some .cascade
-  | "myriad" => some .myriad
-  | "undying" => some .undying
-  | "extort" => some .extort
-  | "station" => some .station
-  | "sunburst" => some .sunburst
-  | "shroud" => some .shroud
-  | "fear" => some .fear
-  | "battle cry" => some .battleCry
-  | "melee" => some .melee
-  | "rebound" => some .rebound
-  | "undaunted" => some .undaunted
-  | _ => none
-
-/-- True when multiple instances of `kw` trigger or apply separately
-(CR 702.44d / 702.83b / 702.85 / 702.91b / 702.101b / 702.108b / 702.116b /
-702.121b / 702.125b). -/
-def isCumulative : SimpleKeyword → Bool
-  | .sunburst | .prowess | .cascade | .exalted | .myriad | .extort
-  | .battleCry | .melee | .undaunted => true
-  | _ => false
-
-/-- Matching Layer-1 `KeywordTag` for `ObjectPred.hasKeyword`. -/
-def toTag : SimpleKeyword → KeywordTag
-  | .flying => .flying
-  | .firstStrike => .firstStrike
-  | .doubleStrike => .doubleStrike
-  | .deathtouch => .deathtouch
-  | .decayed => .decayed
-  | .defender => .defender
-  | .exalted => .exalted
-  | .flash => .flash
-  | .haste => .haste
-  | .indestructible => .indestructible
-  | .lifelink => .lifelink
-  | .menace => .menace
-  | .reach => .reach
-  | .trample => .trample
-  | .vigilance => .vigilance
-  | .shadow => .shadow
-  | .changeling => .changeling
-  | .splitSecond => .splitSecond
-  | .convoke => .convoke
-  | .improvise => .improvise
-  | .ascend => .ascend
-  | .storied => .storied
-  | .daybound => .daybound
-  | .nightbound => .nightbound
-  | .prowess => .prowess
-  | .cascade => .cascade
-  | .myriad => .myriad
-  | .undying => .undying
-  | .extort => .extort
-  | .station => .station
-  | .sunburst => .sunburst
-  | .shroud => .extra .shroud
-  | .fear => .extra .fear
-  | .battleCry => .extra .battleCry
-  | .melee => .extra .melee
-  | .rebound => .extra .rebound
-  | .undaunted => .extra .undaunted
-
-instance : ToString SimpleKeyword := ⟨oracleName⟩
-instance : ToOracle SimpleKeyword := ⟨fun ctx kw =>
-  if ctx.capitalize then capitalizeAscii kw.oracleName else kw.oracleName⟩
-
-end SimpleKeyword
-
 /-- Gift variants defined by CR 702.174d–i. -/
 inductive GiftKind where
   /-- CR 702.174d: Gift a Food. -/
@@ -292,18 +66,7 @@ inductive QualityFilter where
   | subtype (s : SubtypeRef)
   | objectPred (pred : ObjectPred)
   | multicolored
-deriving Repr, Inhabited, BEq
-
-instance : HasTextChange QualityFilter where
-  applyTextChanges tcs q :=
-    if tcs.isEmpty then q
-    else
-      match q with
-      | .color c => .color (HasTextChange.applyTextChanges tcs c)
-      | .cardType t => .cardType t
-      | .subtype s => .subtype (HasTextChange.applyTextChanges tcs s)
-      | .objectPred p => .objectPred (HasTextChange.applyTextChanges tcs p)
-      | .multicolored => .multicolored
+deriving Repr, Inhabited, BEq, HasTextChange
 
 namespace QualityFilter
 
@@ -332,21 +95,7 @@ inductive ProtectionQuality where
   | everything
   | allColors
   | colorless
-deriving Repr, Inhabited, BEq
-
-instance : HasTextChange ProtectionQuality where
-  applyTextChanges tcs q :=
-    if tcs.isEmpty then q
-    else
-      match q with
-      | .color c => .color (HasTextChange.applyTextChanges tcs c)
-      | .cardType t => .cardType t
-      | .chosenCardType => .chosenCardType
-      | .subtype s => .subtype (HasTextChange.applyTextChanges tcs s)
-      | .quality p => .quality (HasTextChange.applyTextChanges tcs p)
-      | .everything => .everything
-      | .allColors => .allColors
-      | .colorless => .colorless
+deriving Repr, Inhabited, BEq, HasTextChange
 
 namespace ProtectionQuality
 
@@ -418,39 +167,7 @@ inductive KeywordAbility where
   | replicate (cost : CostSpec)
   /-- Hideaway `count` (CR 702.75). -/
   | hideaway (count : Nat)
-deriving Repr, Inhabited, BEq
-
-instance : HasTextChange KeywordAbility where
-  applyTextChanges tcs kw :=
-    if tcs.isEmpty then kw
-    else
-      match kw with
-      | .simple s => .simple s
-      | .hexproof f? => .hexproof (f?.map (HasTextChange.applyTextChanges tcs))
-      | .ward cost => .ward (HasTextChange.applyTextChanges tcs cost)
-      | .protection q => .protection (HasTextChange.applyTextChanges tcs q)
-      | .landwalk pred => .landwalk (HasTextChange.applyTextChanges tcs pred)
-      | .toxic n => .toxic n
-      | .affinity f => .affinity (HasTextChange.applyTextChanges tcs f)
-      | .equip f cost =>
-        .equip (HasTextChange.applyTextChanges tcs f) (HasTextChange.applyTextChanges tcs cost)
-      | .cycling f? cost =>
-        .cycling (f?.map (HasTextChange.applyTextChanges tcs))
-          (HasTextChange.applyTextChanges tcs cost)
-      | .kicker cost => .kicker (HasTextChange.applyTextChanges tcs cost)
-      | .gift kind => .gift kind
-      | .flashback cost => .flashback (HasTextChange.applyTextChanges tcs cost)
-      | .morph cost => .morph (HasTextChange.applyTextChanges tcs cost)
-      | .impending n cost => .impending n (HasTextChange.applyTextChanges tcs cost)
-      | .sneak cost => .sneak (HasTextChange.applyTextChanges tcs cost)
-      | .crew n => .crew n
-      | .teamwork n => .teamwork n
-      | .beamMeUp cost => .beamMeUp (HasTextChange.applyTextChanges tcs cost)
-      | .squad cost => .squad (HasTextChange.applyTextChanges tcs cost)
-      | .multikicker cost => .multikicker (HasTextChange.applyTextChanges tcs cost)
-      | .suspend n cost => .suspend n (HasTextChange.applyTextChanges tcs cost)
-      | .replicate cost => .replicate (HasTextChange.applyTextChanges tcs cost)
-      | .hideaway n => .hideaway n
+deriving Repr, Inhabited, BEq, HasTextChange
 
 /-- All 15 CR 122.1b keyword counters mapped to the `KeywordAbility` they grant
 in Layer 6 (CR 613.1f / 613.7c). -/
@@ -624,17 +341,17 @@ def ofSimpleName? (s : String) : Option KeywordAbility :=
 /-- Whether `kw` satisfies a Layer-1 `KeywordTag` test (`ObjectPred.hasKeyword`). -/
 def matchesTag (kw : KeywordAbility) (tag : KeywordTag) : Bool :=
   match kw, tag with
-  | .simple s, t => s.toTag == t
-  | .hexproof _, .hexproof => true
-  | .ward _, .ward => true
-  | .protection _, .protection => true
-  | .landwalk _, .landwalk none => true
-  | .landwalk pred, .landwalk (some sub) =>
+  | .simple s, .simple t => s == t
+  | .hexproof _, .param .hexproof => true
+  | .ward _, .param .ward => true
+  | .protection _, .param .protection => true
+  | .landwalk _, .param (.landwalk none) => true
+  | .landwalk pred, .param (.landwalk (some sub)) =>
     match pred with
     | .hasSubtype (.literal s) => s == sub
     | .all ps => ps.contains (.hasSubtype (.literal sub))
     | _ => false
-  | .toxic n, .toxic => n > 0
+  | .toxic n, .param .toxic => n > 0
   | .affinity _, .param .affinity => true
   | .equip _ _, .param .equip => true
   | .cycling _ _, .param .cycling => true
@@ -776,7 +493,7 @@ def hasHexproof (ks : Array KeywordAbility) : Bool :=
 
 /-- True when `ks` contains Islandwalk (`.landwalk (.hasSubtype (.literal .island))`). -/
 def hasIslandwalk (ks : Array KeywordAbility) : Bool :=
-  ks.any fun | .landwalk (.hasSubtype (.literal .island)) => true | _ => false
+  ks.any fun | .landwalk (.hasSubtype (.literal s)) => s == .island | _ => false
 
 /-- All ward `CostSpec`s in `ks`, preserving multiplicity (CR 702.21b). -/
 def wardCosts (ks : Array KeywordAbility) : Array CostSpec :=

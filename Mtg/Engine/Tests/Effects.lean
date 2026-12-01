@@ -248,7 +248,7 @@ def garrisonDeclines : Game :=
 
 /-- Each tapped Human draws one card. A non-Human cannot be chosen. -/
 def garrisonTwoHumans : Game :=
-  let folk := creature "Townsfolk" (ManaCost.ofGeneric 1) #["Human"] 1 1
+  let folk := creature "Townsfolk" (ManaCost.ofGeneric 1) #[.human] 1 1
   let g := addPermanent garrisonAsks folk ⟨0⟩ ⟨0⟩
   mustApply g ⟨0⟩ (.choosePermanents #[
     (namedPermanent g "Minas Tirith Garrison").id,
@@ -665,7 +665,7 @@ damage marked a Dragon. A shield stops the damage, so the Dragon stays.
 Another creature and a player are damaged and left in play. -/
 def arrowWyrm : Game :=
   let g := addPermanent started theBlackArrow ⟨0⟩ ⟨0⟩
-  let g := addPermanent g (creature "Wyrm" ManaCost.empty #["Dragon"] 4 4) ⟨1⟩ ⟨1⟩
+  let g := addPermanent g (creature "Wyrm" ManaCost.empty #[.dragon] 4 4) ⟨1⟩ ⟨1⟩
   let arrow := namedPermanent g "The Black Arrow"
   let wyrm := namedPermanent g "Wyrm"
   g.applyTriggeredAbility ⟨0⟩ (.onEnterDealDamageDestroyIfSubtype 1 "Dragon")
@@ -681,7 +681,7 @@ def arrowGiant : Game :=
 
 def arrowShielded : Game :=
   let g := addPermanent started theBlackArrow ⟨0⟩ ⟨0⟩
-  let g := addPermanent g (creature "Wyrm" ManaCost.empty #["Dragon"] 4 4) ⟨1⟩ ⟨1⟩
+  let g := addPermanent g (creature "Wyrm" ManaCost.empty #[.dragon] 4 4) ⟨1⟩ ⟨1⟩
   let wyrm := namedPermanent g "Wyrm"
   let g := g.recordPutCounters wyrm.id .shield 1
   let arrow := namedPermanent g "The Black Arrow"
@@ -692,7 +692,7 @@ def arrowShielded : Game :=
 def arrowAdamant : Game :=
   let g := addPermanent started theBlackArrow ⟨0⟩ ⟨0⟩
   let g := addPermanent g
-    (creature "Adamant Wyrm" ManaCost.empty #["Dragon"] 4 4
+    (creature "Adamant Wyrm" ManaCost.empty #[.dragon] 4 4
       (keywords := #[Keyword.indestructible])) ⟨1⟩ ⟨1⟩
   let arrow := namedPermanent g "The Black Arrow"
   let wyrm := namedPermanent g "Adamant Wyrm"
@@ -707,7 +707,7 @@ def arrowPlayer : Game :=
 
 def arrowNoTarget : Game :=
   let g := addPermanent started theBlackArrow ⟨0⟩ ⟨0⟩
-  let g := addPermanent g (creature "Wyrm" ManaCost.empty #["Dragon"] 4 4) ⟨1⟩ ⟨1⟩
+  let g := addPermanent g (creature "Wyrm" ManaCost.empty #[.dragon] 4 4) ⟨1⟩ ⟨1⟩
   let arrow := namedPermanent g "The Black Arrow"
   g.applyTriggeredAbility ⟨0⟩ (.onEnterDealDamageDestroyIfSubtype 1 "Dragon")
     (some arrow.id)

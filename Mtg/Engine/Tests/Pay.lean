@@ -35,7 +35,7 @@ def relicTwo : CardDef := artifact "Relic Two" ManaCost.empty ""
 def oppRelic : CardDef := artifact "Opp Relic" ManaCost.empty ""
 def wolf : CardDef := creature "Wolf" ManaCost.empty #[] 1 1
 def field : CardDef := land "Field" ""
-def plains : CardDef := land "Plains" "" (subtypes := #["Plains"])
+def plains : CardDef := land "Plains" "" (subtypes := #[.plains])
 
 def pid (g : Game) (name : String) : ObjectId :=
   match g.battlefield.find? (·.name == name) with

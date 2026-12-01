@@ -215,10 +215,10 @@ section Phase28Item4EventAlignment
   let auraDef : CardDef := {
     name := "P28i4 Test Aura"
     types := #[.enchantment]
-    subtypes := #["Aura"]
+    subtypes := #[.aura]
     triggeredAbilities := #[TriggeredAbility.mkTrigger .thisEnters { body := Instruction.gainLifeFixed 1 }]
   }
-  let equipDef : CardDef := { name := "P28i4 Test Equip", types := #[.artifact], subtypes := #["Equipment"] }
+  let equipDef : CardDef := { name := "P28i4 Test Equip", types := #[.artifact], subtypes := #[.equipment] }
   let gAura0 :=
     addPermanent (addPermanent gBase auraDef p0 p0) equipDef p0 p0
   let auraId := (gAura0.permanentsOf p0).find? (·.name == auraDef.name) |>.get!.id
@@ -373,7 +373,7 @@ section Phase29Item1EventAlignment
   --     proposal-scope unwind, `decline`, `pickTeamworkCreatures`, `Game.applyIdle`, and `Agent.choose`:
   let wall04 : CardDef := { bear with name := "P29i1 Wall 0/4", power := some (.fixed 0), toughness := some (.fixed 4) }
   let vehicleDef : CardDef := {
-    name := "P29i1 Skiff", types := #[.artifact], subtypes := #["Vehicle"]
+    name := "P29i1 Skiff", types := #[.artifact], subtypes := #[.vehicle]
     power := some (.fixed 4), toughness := some (.fixed 4)
   }
   let blackMv15 : CardDef := {
@@ -1091,7 +1091,7 @@ section Phase31Item1EventAlignment
   let p0BearId := (gBase.permanentsOf p0).find? (·.name == bear.name) |>.get!.id
   let p1BearId := (gBase.permanentsOf p1).find? (·.name == bear.name) |>.get!.id
   let gNoP0Bear := addPermanent g3 bear p1 p1
-  let eqDef : CardDef := { name := "P31 Spear", manaCost := ManaCost.empty, types := #[.artifact], subtypes := #["Equipment"] }
+  let eqDef : CardDef := { name := "P31 Spear", manaCost := ManaCost.empty, types := #[.artifact], subtypes := #[.equipment] }
   let gWithEq := addPermanent gBase eqDef p0 p0
   let eqId := (gWithEq.permanentsOf p0).find? (·.name == "P31 Spear") |>.get!.id
 
@@ -1156,7 +1156,7 @@ section Phase31Item1EventAlignment
   -- 1b. `redirectPendingAfterLeave` (`q != p`) on `.resolutionChoice p0`:
   --     `.amassArmy`, `.attachEquipment`, `requiredLiveObject?`, `liveOnBattlefield`,
   --     `liveTarget?`, and least-power `.sacrificeOne`:
-  let armyDef : CardDef := { bear with name := "P31 Army", subtypes := #["Orc", "Army"] }
+  let armyDef : CardDef := { bear with name := "P31 Army", subtypes := #[.orc, .army] }
   let gTwoArmies :=
     let g := addPermanent (addPermanent g3 armyDef p0 p0) armyDef p1 p1
     let p1Army := (g.permanentsOf p1).find? (·.name == "P31 Army") |>.get!
@@ -2554,7 +2554,7 @@ private def mustApply33i3 (g : Game) (p : PlayerId) (a : Action) : Game :=
     name := "P33 Skiff"
     manaCost := ManaCost.empty
     types := #[.artifact]
-    subtypes := #["Vehicle"]
+    subtypes := #[.vehicle]
     power := some (.fixed 3)
     toughness := some (.fixed 3)
     keywords := #[.crew 2]
@@ -2600,7 +2600,7 @@ private def mustApply33i3 (g : Game) (p : PlayerId) (a : Action) : Game :=
     name := "P33 Blade"
     manaCost := ManaCost.empty
     types := #[.artifact]
-    subtypes := #["Equipment"]
+    subtypes := #[.equipment]
   }
   -- (i) `.attachEquipment`: when `p0` only controls a stolen Equipment owned by `p1`, `p1` leaving cancels;
   --     when `p0` controls their own Equipment and `hostId` is `p2`'s creature (`!g.controlledBy o p0`), it stays open!
@@ -4271,7 +4271,7 @@ section Phase35Item4EventAlignment
   let g3 := miniAfterDraw.change (.addPlayer { id := p2, name := "Liliana" })
   let auraDef : CardDef := { name := "P35i4 Mind Lease", types := #[.enchantment] }
   let vehicleDef : CardDef := {
-    name := "P35i4 Skiff", types := #[.artifact], subtypes := #["Vehicle"]
+    name := "P35i4 Skiff", types := #[.artifact], subtypes := #[.vehicle]
     power := some (.fixed 4), toughness := some (.fixed 4)
   }
   let pwDef : CardDef := {
@@ -4426,7 +4426,7 @@ section Phase35Item4EventAlignment
   let gZemoOk := gAb0.change (.proposedSpell (some { storyProp with activation := none }))
   let gZemoStolen := gZemoOk.createEffect (.control p0Bear.id p2) (cause := some testCause)
 
-  let morphDef : CardDef := { creature "P35i4 Morph" ManaCost.empty #["Human"] 3 3 with keywords := #[.morph CostSpec.empty] }
+  let morphDef : CardDef := { creature "P35i4 Morph" ManaCost.empty #[.human] 3 3 with keywords := #[.morph CostSpec.empty] }
   let gMorphAdded := addPermanent gBase morphDef p0 p0
   let gMorph0 := setFaceDown gMorphAdded
     (gMorphAdded.permanentsOf p0 |>.find? (·.name == morphDef.name) |>.get!.id) true

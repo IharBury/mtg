@@ -1,4 +1,5 @@
 import Mtg.Engine.Card.Primitives
+import Mtg.Engine.Card.TextChangeDerive
 import Mtg.Engine.Card.Text
 
 /-!
@@ -196,7 +197,7 @@ inductive ManaObjectPred where
   | not (pred : ManaObjectPred)
   | and (lhs rhs : ManaObjectPred)
   | or (lhs rhs : ManaObjectPred)
-deriving DecidableEq, Repr, Inhabited, BEq
+deriving DecidableEq, Repr, Inhabited, BEq, HasTextChange
 
 namespace ManaObjectPred
 
@@ -245,18 +246,6 @@ def label : ManaObjectPred → String
   | .or a b => s!"{a.label} or {b.label}"
 
 end ManaObjectPred
-
-instance : HasTextChange ManaObjectPred where
-  applyTextChanges tcs p :=
-    if tcs.isEmpty then p
-    else
-      let rec go : ManaObjectPred → ManaObjectPred
-        | .hasSubtype s => .hasSubtype (HasTextChange.applyTextChanges tcs s)
-        | .not inner => .not (go inner)
-        | .and a b => .and (go a) (go b)
-        | .or a b => .or (go a) (go b)
-        | other => other
-      go p
 
 /-- What a payment is for, as far as `ManaSpendRestriction` checks care (CR 106.6).
 The default is a non-spell payment (such as an activated ability or tax). -/
@@ -328,7 +317,7 @@ end ManaSpend
 inductive ManaAbilityPred where
   | equip
   | sourceMatches (pred : ManaObjectPred)
-deriving DecidableEq, Repr, Inhabited, BEq
+deriving DecidableEq, Repr, Inhabited, BEq, HasTextChange
 
 namespace ManaAbilityPred
 
@@ -344,14 +333,6 @@ def label : ManaAbilityPred → String
 
 end ManaAbilityPred
 
-instance : HasTextChange ManaAbilityPred where
-  applyTextChanges tcs p :=
-    if tcs.isEmpty then p
-    else
-      match p with
-      | .equip => .equip
-      | .sourceMatches pred => .sourceMatches (HasTextChange.applyTextChanges tcs pred)
-
 /-- Compositional mana spending restriction and optional spell rider (CR 106.6).
 Unrestricted mana is represented as `Option.none : Option ManaSpendRestriction`. -/
 inductive ManaSpendRestriction where
@@ -366,7 +347,7 @@ inductive ManaSpendRestriction where
   | cantSpendOnSpells (pred : ManaObjectPred)
   /-- Cannot be spent to cast spells from `zone` (CR 106.6, e.g. from hand). -/
   | notFromZone (zone : ZoneKind)
-deriving DecidableEq, Repr, Inhabited, BEq
+deriving DecidableEq, Repr, Inhabited, BEq, HasTextChange
 
 namespace ManaSpendRestriction
 
@@ -440,8 +421,9 @@ def label : ManaSpendRestriction → String
   | .onlyForSpellsOrAbilities (.hasSubtype s1) (.sourceMatches (.hasSubtype s2)) _ =>
     if s1 == s2 then s!"{s1} spells and abilities"
     else s!"{s1} spells and abilities of {s2} sources"
-  | .onlyForSpellsOrAbilities (.hasSubtype .equipment) .equip _ =>
-    "Equipment spells and equip abilities"
+  | .onlyForSpellsOrAbilities (.hasSubtype s) .equip _ =>
+    if s == .equipment then "Equipment spells and equip abilities"
+    else s!"{s} spells and equip abilities"
   | .onlyForSpellsOrAbilities sp ab _ => s!"{sp.label} spells and {ab.label}"
   | .cantSpendOnSpells (.not (.hasType .artifact)) => "not a nonartifact spell"
   | .cantSpendOnSpells pred => s!"not {pred.label} spells"
@@ -487,21 +469,5 @@ def toOracleSentence (r : ManaSpendRestriction) : String :=
   | .notFromZone z =>
     s!"This mana can't be spent to cast spells from your {z}."
 end ManaSpendRestriction
-
-instance : HasTextChange ManaSpendRestriction where
-  applyTextChanges tcs r :=
-    if tcs.isEmpty then r
-    else
-      match r with
-      | .onlyForSpells pred riders =>
-        .onlyForSpells (HasTextChange.applyTextChanges tcs pred) riders
-      | .onlyForAbilities pred =>
-        .onlyForAbilities (HasTextChange.applyTextChanges tcs pred)
-      | .onlyForSpellsOrAbilities sp ab riders =>
-        .onlyForSpellsOrAbilities (HasTextChange.applyTextChanges tcs sp)
-          (HasTextChange.applyTextChanges tcs ab) riders
-      | .cantSpendOnSpells pred =>
-        .cantSpendOnSpells (HasTextChange.applyTextChanges tcs pred)
-      | .notFromZone z => .notFromZone z
 
 end Mtg.Engine

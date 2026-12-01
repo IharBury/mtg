@@ -76,7 +76,7 @@ def destroyArtifactOrLandNonflyersCantBlock : Effect :=
       .installEffect (.applyRule .untilEndOfTurn
         (.combat (.cantBlock (.matching {
           zones := .battlefield
-          pred := .all #[.hasType .creature, .not (.hasKeyword .flying)]
+          pred := .all #[.hasType .creature, .not (.hasKeyword (.simple .flying))]
         }) none)))
     ])
 

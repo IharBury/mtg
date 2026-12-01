@@ -20,7 +20,7 @@ def caster : PlayerId := ⟨0⟩
 def opponent : PlayerId := ⟨1⟩
 
 def ally : CardDef :=
-  creature "Test Ally" (ManaCost.ofGeneric 1) #["Elf"] 1 1
+  creature "Test Ally" (ManaCost.ofGeneric 1) #[.elf] 1 1
 
 def allyOf (g : Game) : GameObject :=
   match g.battlefield.find? (·.name == "Test Ally") with

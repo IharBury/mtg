@@ -35,7 +35,7 @@ section Phase49Item1EventAlignment
     types := #[.artifact]
     staticAbilities := #[.asEntersChooseOddEven]
   }
-  let zeroToughDef : CardDef := creature "P49i1 Germ" ManaCost.empty #["Germ"] 0 0
+  let zeroToughDef : CardDef := creature "P49i1 Germ" ManaCost.empty #[.germ] 0 0
 
   -- 1a(i). `Decisions.chooseReplacement` invokes `finishResolutionChoice` when `reopenDeferredExileCasts`
   --        ceases an exhausted/uncastable `pendingFreeCopies` stash (`pending == .none`),
@@ -493,7 +493,7 @@ private def mustStepAgent49i2 (g : Game) (p : PlayerId) : Game :=
       | _ => none
 
   -- 2b(iv). Post-restore `acc.name cur` single-target return-control log when `.copy` + `.control` expire together:
-  let dragonCopyDef : CardDef := creature "P49i2 MirrorDragon" (ManaCost.ofGeneric 4) #["Dragon"] 4 4
+  let dragonCopyDef : CardDef := creature "P49i2 MirrorDragon" (ManaCost.ofGeneric 4) #[.dragon] 4 4
   let gCopyCtrl0 :=
     addPermanent (addPermanent g3 bear p0 p0)
       ({ name := "P49i2 Puppeteer", types := #[.creature], power := some (.fixed 1), toughness := some (.fixed 1) }) p1 p1
@@ -578,7 +578,7 @@ section Phase49Item3EventAlignment
   --         `.control p1` `.untilEndOfTurn` effects: when `clearEOT` expires `.copy` + `.control p1` simultaneously
   --         on the phased-out permanent (`applied` empty), `!applied.isEmpty` prevents `appliedChangedInPreExpire`
   --         from falsely claiming survival, exiling under CR 800.4a!
-  let cloneSrcDef : CardDef := creature "P49i3 CloneTemplate" (ManaCost.ofGeneric 3) #["Shapeshifter"] 3 3
+  let cloneSrcDef : CardDef := creature "P49i3 CloneTemplate" (ManaCost.ofGeneric 3) #[.shapeshifter] 3 3
   let gSim0 := addPermanent g4 bear p3 p2
   let simBearId := (gSim0.permanentsOf p2)[0]!.id
   let gSim1 :=
@@ -646,12 +646,12 @@ section Phase49Item3EventAlignment
   let outerEqDef : CardDef := {
     name := "P49i3 Blade"
     types := #[.artifact]
-    subtypes := #["Equipment"]
+    subtypes := #[.equipment]
   }
   let subAuraDef : CardDef := {
     name := "P49i3 Polish"
     types := #[.enchantment]
-    subtypes := #["Aura"]
+    subtypes := #[.aura]
     staticAbilities := #[.enchantArtifactOrNonAuraEnchantment]
   }
   let gAtt0 :=
@@ -756,7 +756,7 @@ section Phase49Item4EventAlignment
 
   -- 4a(ii). `Casting.hasCostPreservingPaymentSubset` Vehicle `prop.sourceId` `equivKey` soundness (>20 sources):
   let animVehicleManaDef : CardDef := {
-    creature "P49i4 ManaSkiff" ManaCost.empty #["Vehicle"] 3 3 with
+    creature "P49i4 ManaSkiff" ManaCost.empty #[.vehicle] 3 3 with
     types := #[.artifact, .creature]
     keywords := #[Keyword.haste]
     activatedAbilities := #[
@@ -857,7 +857,7 @@ section Phase49Item4EventAlignment
   -- 4b(i). `TriggeredAbilities` `TriggerRead.chosenX`, unified `Instruction.tapAndStun` (`chosenX`),
   --        and `applyEffect` with `ValueExpr.chosenX` (`createTokens` Warriors):
   let xEtbLifeDef : CardDef := {
-    creature "P49i4 XHydraLifegiver" { symbols := #[.x] } #["Hydra"] 2 2 with
+    creature "P49i4 XHydraLifegiver" { symbols := #[.x] } #[.hydra] 2 2 with
     triggeredAbilities := #[
       TriggeredAbility.mkTrigger .thisEnters { body := Instruction.gainLife .chosenX }
     ]
@@ -927,7 +927,7 @@ section Phase49Item4EventAlignment
 
   -- 4b(iii). `Event.isTreasureSourceInLog` phased-out (`PermanentEvent.phasedOut`) & `.battlefield` `created`,
   --          while rejecting non-`.battlefield` `abilityActivated`:
-  let trArtDef : CardDef := { name := "P49i4 Chest", types := #[.artifact], subtypes := #["Treasure"] }
+  let trArtDef : CardDef := { name := "P49i4 Chest", types := #[.artifact], subtypes := #[.treasure] }
   let gPoTr0 := addPermanent g3 trArtDef p0 p0
   let poTrObj := (gPoTr0.permanentsOf p0)[0]!
   let gPoTr1 := (quiet gPoTr0).phaseOut poTrObj (cause := some testCause)
@@ -1200,7 +1200,7 @@ section Phase1AbilityAlignmentReview
     manaCost := ManaCost.ofGenericAndColors 2 [.green]
     supertypes := #[.legendary]
     types := #[.creature]
-    subtypes := #["Elf"]
+    subtypes := #[.elf]
     power := some (.fixed 0)
     toughness := some (.fixed 0)
     staticAbilities := #[.powerToughnessEqualLandsYouControl]

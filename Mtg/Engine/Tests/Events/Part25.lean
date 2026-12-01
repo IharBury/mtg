@@ -495,7 +495,7 @@ section Phase59Item3EventAlignment
   --     earlier `.loseIndestructible` vs later printed self-static `.indestructible` respects timestamp;
   --     and `splitGrantedDeltas` does NOT keep a granted keyword-dependent static alive after `rem == .all`!
   let selfIndestDef : CardDef := {
-    creature "P59i3 SelfIndest" ManaCost.zero #["Bear"] 2 2 with
+    creature "P59i3 SelfIndest" ManaCost.zero #[.bear] 2 2 with
     staticAbilities := #[
       .continuous none { zones := .battlefield, pred := .sameAs .this } (.grantKeywords #[Keyword.indestructible])
     ]
@@ -512,7 +512,7 @@ section Phase59Item3EventAlignment
   let gSplit0 := addPermanent g0 bear p0 p0
   let spId := (gSplit0.permanentsOf p0).find? (·.name == bear.name) |>.get!.id
   let grantedKwDepStatic : StaticAbility :=
-    .continuous (some (.exists (.filter .this (.hasKeyword .flying))))
+    .continuous (some (.exists (.filter .this (.hasKeyword (.simple .flying)))))
       { zones := .battlefield, pred := .sameAs .this } (.grantKeywords #[Keyword.vigilance])
   let gSplit1 :=
     ((gSplit0.createEffect
@@ -539,7 +539,7 @@ section Phase59Item3EventAlignment
   let spreadSeasDef : CardDef := {
     name := "P59i3 SpreadingSeas"
     types := #[.enchantment]
-    subtypes := #["Aura"]
+    subtypes := #[.aura]
     staticAbilities := #[
       .continuous none StaticAbility.scopeEnchantedPermanent
         (.modifyTypes { mode := .set, subtypes := #[.island] })
@@ -553,9 +553,9 @@ section Phase59Item3EventAlignment
   let peerAuraDef : CardDef := {
     name := "P59i3 PeerKwAura"
     types := #[.enchantment]
-    subtypes := #["Aura"]
+    subtypes := #[.aura]
     staticAbilities := #[
-      .continuous (some (.exists (.filter .attachedHost (.hasKeyword .flying))))
+      .continuous (some (.exists (.filter .attachedHost (.hasKeyword (.simple .flying)))))
         { zones := .battlefield, pred := .all #[.controlledBy .you, .hasType .creature] }
         (.grantKeywords #[Keyword.trample])
     ]
@@ -608,7 +608,7 @@ section Phase59Item3EventAlignment
   let gNonBf := insertObject (addPermanent g0 handFlashLord p0 p0) bear p0 (.hand p0)
   let handBear := gNonBf.object! (gNonBf.player p0).hand.back!
   let exaBearDef : CardDef := {
-    creature "P59i3 ExaltedBear" ManaCost.zero #["Bear"] 2 2 with
+    creature "P59i3 ExaltedBear" ManaCost.zero #[.bear] 2 2 with
     keywords := #[Keyword.exalted, Keyword.undying]
   }
   let gExa0 := addPermanent g0 exaBearDef p0 p0
@@ -638,7 +638,7 @@ section Phase59Item3EventAlignment
   let gImp0 := insertObject (addPermanent g0 impGrantDef p0 p0) plainInstant p0 .stack
   let impStackObj := (gImp0.objects.filter (fun o => o.zone == .stack)).back!
   let legRedBearDef : CardDef := {
-    creature "P59i3 LegRedBear" { symbols := #[.colored .red] } #["Bear"] 2 2 with
+    creature "P59i3 LegRedBear" { symbols := #[.colored .red] } #[.bear] 2 2 with
     supertypes := #[.legendary]
   }
   let gAllTypes0 := addPermanent g0 legRedBearDef p0 p0
@@ -670,7 +670,7 @@ section Phase59Item3EventAlignment
   let gHex0 :=
     g0.applyUnified p0
       { body := .installEffect (.applyRule .untilEndOfTurn (.player (.hexproof .you none))) } #[]
-  let redSrcDef : CardDef := creature "P59i3 RedSrc" { symbols := #[.colored .red] } #["Goblin"] 2 2
+  let redSrcDef : CardDef := creature "P59i3 RedSrc" { symbols := #[.colored .red] } #[.goblin] 2 2
   let gProtDup0 := addPermanent g0 redSrcDef p1 p1
   let redSrcId := (gProtDup0.permanentsOf p1).find? (·.name == redSrcDef.name) |>.get!.id
   let gProtDup :=
@@ -718,7 +718,7 @@ section Phase59Item3EventAlignment
     keywords := #[.affinity { zones := .battlefield, pred := .all #[.controlledBy .you, .hasSubtype (.literal .goblin)] }]
     spellAbility := some { effect := Effect.gainLife 1 }
   }
-  let elfPermDef : CardDef := creature "P59i3 ElfPerm" ManaCost.zero #["Elf"] 1 1
+  let elfPermDef : CardDef := creature "P59i3 ElfPerm" ManaCost.zero #[.elf] 1 1
   let gTc0 := insertObject (addPermanent g0 elfPermDef p0 p0) gobAffSpell p0 (.hand p0)
   let tcHandId := (gTc0.player p0).hand.back!
   let gTc1 :=
@@ -900,7 +900,7 @@ section Phase59Item4EventAlignment
         (.grantKeywords #[.morph (CostSpec.ofItems #[.mana (ManaCost.ofGeneric 2)])])
     ]
   }
-  let bigBearDef : CardDef := creature "P59i4 BigBear" (ManaCost.ofGeneric 7) #["Bear"] 5 5
+  let bigBearDef : CardDef := creature "P59i4 BigBear" (ManaCost.ofGeneric 7) #[.bear] 5 5
   let gMayCast0 :=
     (insertObject (addPermanent g0 morphGrantDef p0 p0) bigBearDef p0 .exile).record
       (GameEvent.manaAdded g0.turnNumber p0 #[{ mana := .colorless }, { mana := .colorless }, { mana := .colorless }])
@@ -928,7 +928,7 @@ section Phase59Item4EventAlignment
   --     `isDiscardableCard` excludes non-card tokens in `drawPerSevenCardGraveyard` /
   --     `returnFromGyTappedAttackingFinality`.
   let nonlandTokDef : CardDef := {
-    creature "P59i4 GyTok" ManaCost.empty #["Goblin"] 1 1 with
+    creature "P59i4 GyTok" ManaCost.empty #[.goblin] 1 1 with
     isToken := true
   }
   let gGyTok0 :=
@@ -971,7 +971,7 @@ section Phase59Item4EventAlignment
     }]
   }
   let sacSelfCreDef : CardDef := {
-    creature "P59i4 SacSelfCre" ManaCost.zero #["Bear"] 2 2 with
+    creature "P59i4 SacSelfCre" ManaCost.zero #[.bear] 2 2 with
     activatedAbilities := #[{
       cost := CostSpec.ofItems #[.mana (ManaCost.ofColor .green), .sacrifice (.exact 1) .self]
       effect := Effect.gainLife 2

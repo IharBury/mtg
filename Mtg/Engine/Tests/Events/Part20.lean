@@ -652,7 +652,7 @@ section Phase54Item3EventAlignment
     name := "P54i3 ProtWatch", types := #[.enchantment]
     triggeredAbilities := #[
       TriggeredAbility.mkTrigger
-        (.zoneChange (.hasKeyword .protection)
+        (.zoneChange (.hasKeyword (.param .protection))
           (.inZones { zones := #[.battlefield], owner := .any })
           (.inZones { zones := #[.graveyard], owner := .any }))
         (Effect.gainLife 1)
@@ -667,9 +667,9 @@ section Phase54Item3EventAlignment
   let shockSrc0 := (gProtUnchosen.permanentsOf p1)[0]!
   let protUnchosenBear := gProtUnchosen.protectedFrom protBear0 shockSrc0
   let protUnchosenBearKw :=
-    EvalExpr.evalObjectPred gProtUnchosen { controller := p0 } (.live protBear0) (.hasKeyword .protection)
+    EvalExpr.evalObjectPred gProtUnchosen { controller := p0 } (.live protBear0) (.hasKeyword (.param .protection))
   let protCogKw :=
-    EvalExpr.evalObjectPred gProtUnchosen { controller := p0 } (.live protCog0) (.hasKeyword .protection)
+    EvalExpr.evalObjectPred gProtUnchosen { controller := p0 } (.live protCog0) (.hasKeyword (.param .protection))
   -- Chosen `chosenCardType := some .instant`: now `protBear` HAS protection, `protCog` (noncreature!) STILL does NOT!
   let (gProtChosen0, _) := g3.allocObject protGrantDef p0 .battlefield (some p0) { chosenCardType := some .instant }
   let gProtChosen :=
@@ -685,19 +685,19 @@ section Phase54Item3EventAlignment
   let shockSrc := (gProtChosen.permanentsOf p1)[0]!
   let protBearHas := gProtChosen.protectedFrom (gProtChosen.object! protBearId) shockSrc
   let protBearKw :=
-    EvalExpr.evalObjectPred gProtChosen { controller := p0 } (.live (gProtChosen.object! protBearId)) (.hasKeyword .protection)
+    EvalExpr.evalObjectPred gProtChosen { controller := p0 } (.live (gProtChosen.object! protBearId)) (.hasKeyword (.param .protection))
   let protCogHas := gProtChosen.protectedFrom (gProtChosen.object! protCogId) shockSrc
   let protCogChosenKw :=
-    EvalExpr.evalObjectPred gProtChosen { controller := p0 } (.live (gProtChosen.object! protCogId)) (.hasKeyword .protection)
-  -- Strip abilities from `protBear` at Layer 6 (Humility): `protectedFrom` & `.hasKeyword .protection` BOTH become FALSE!
+    EvalExpr.evalObjectPred gProtChosen { controller := p0 } (.live (gProtChosen.object! protCogId)) (.hasKeyword (.param .protection))
+  -- Strip abilities from `protBear` at Layer 6 (Humility): `protectedFrom` & `.hasKeyword (.param .protection)` BOTH become FALSE!
   let gProtStripped :=
     gProtChosen.createEffect (.layered (.objects #[protBearId]) (.abilities {} .all) .indefinite)
       (cause := some testCause)
   let protBearStripped := gProtStripped.protectedFrom (gProtStripped.object! protBearId) shockSrc
   let protBearStrippedKw :=
-    EvalExpr.evalObjectPred gProtStripped { controller := p0 } (.live (gProtStripped.object! protBearId)) (.hasKeyword .protection)
+    EvalExpr.evalObjectPred gProtStripped { controller := p0 } (.live (gProtStripped.object! protBearId)) (.hasKeyword (.param .protection))
   -- `zoneEndpointMatches` `liveObjectHasExtraKeyword` on Layer-6 granted `.protection .chosenCardType`:
-  -- destroying `protBear` inside a batch triggers `protWatchDef` (`zoneChange (.hasKeyword .protection)`)!
+  -- destroying `protBear` inside a batch triggers `protWatchDef` (`zoneChange (.hasKeyword (.param .protection))`)!
   let gProtDied :=
     gProtChosen.withBatch (some testCause) fun g =>
       (g.move protBearId (.graveyard p0) none (verb := some .destroy) (cause := some testCause)).1
@@ -720,7 +720,7 @@ section Phase54Item3EventAlignment
     bearCeasedLki.any fun eo => !eo.attackingAlone
 
   -- 3a(iv). Departed-host `.attachedTo` LKI vs live unattached Equipment & `attFilter.zones.owner`:
-  let eqDef : CardDef := { name := "P54i3 Sword", types := #[.artifact], subtypes := #["Equipment"] }
+  let eqDef : CardDef := { name := "P54i3 Sword", types := #[.artifact], subtypes := #[.equipment] }
   let gEq0 := addPermanent (addPermanent g3 bear p0 p0) eqDef p1 p1
   let eqHostId := (gEq0.permanentsOf p0)[0]!.id
   let eqBladeId := (gEq0.permanentsOf p1)[0]!.id
@@ -736,7 +736,7 @@ section Phase54Item3EventAlignment
   -- Also Sword is controlled by `p1` (NOT `p0`), so `attFilter.zones.owner := .ofPlayer .you` (for `p0`) must NOT match!
   let evalEqPreUnattachInd :=
     EvalExpr.evalCondition gEqDied { controller := p0, sourceId := some eqHostId, sourceSnapshot := some deadHostSnap }
-      (.exists (.inZones .battlefield (.all #[.hasSubtype (.literal .equipment), .hasKeyword .indestructible, .attachedTo .this])))
+      (.exists (.inZones .battlefield (.all #[.hasSubtype (.literal .equipment), .hasKeyword (.simple .indestructible), .attachedTo .this])))
   let evalEqOwnerMismatch :=
     EvalExpr.evalCondition gEqDied { controller := p0, sourceId := some eqHostId, sourceSnapshot := some deadHostSnap }
       (.exists (.filter .this (.hasAttachment { zones := { zones := #[.battlefield], owner := .ofPlayer .you }, pred := .hasSubtype (.literal .equipment) })))
@@ -746,7 +746,7 @@ section Phase54Item3EventAlignment
 
   -- 3b(i). Off-battlefield Layer-4 CDAs (`.allCreatureTypes` & `.setTypes`) in `evalLayer4Full`, `types`, `supertypes`, `hasSubtype`:
   let cdaAllTypesDef : CardDef := {
-    creature "P54i3 ChangelingCda" ManaCost.zero #["Shapeshifter"] 2 2 with
+    creature "P54i3 ChangelingCda" ManaCost.zero #[.shapeshifter] 2 2 with
     staticAbilities := #[.characteristicDefining .allCreatureTypes]
   }
   let cdaSetTypesDef : CardDef := {
@@ -764,7 +764,7 @@ section Phase54Item3EventAlignment
     gCda0.hasSubtype cdaSetObj .elf
 
   -- 3b(ii). `.otherSpellsManaValueThisTurn` self-exclusion when stack ObjectId != battlefield ObjectId:
-  let mv3BearDef : CardDef := creature "P54i3 ThreeDrop" (ManaCost.ofGeneric 3) #["Bear"] 3 3
+  let mv3BearDef : CardDef := creature "P54i3 ThreeDrop" (ManaCost.ofGeneric 3) #[.bear] 3 3
   let mv2InstDef : CardDef := {
     name := "P54i3 TwoInst", manaCost := ManaCost.ofGeneric 2, types := #[.instant],
     spellAbility := some { effect := Effect.gainLife 1 }
@@ -794,7 +794,7 @@ section Phase54Item3EventAlignment
     ]
   }
   let impMv6Def : CardDef := {
-    creature "P54i3 ImpOverlord" (ManaCost.ofGeneric 6) #["Avatar"] 5 5 with
+    creature "P54i3 ImpOverlord" (ManaCost.ofGeneric 6) #[.avatar] 5 5 with
     types := #[.enchantment, .creature]
     keywords := #[.impending 4 (CostSpec.ofGeneric 2)]
   }

@@ -115,47 +115,24 @@ private def appendAdditionalCost (c : CardDef) (ac : AdditionalCostSpec) : CardD
     | some cur => { cur with additionalCosts := cur.additionalCosts.push ac }
   { c with spellAbility := some sa }
 
-private partial def objMentionsLinkedObjects : ObjectExpr → Bool
-  | .linkedObjects .this => true
-  | .targetsOf o | .linkedExile o | .linkedObjects o | .extremum _ _ o | .filter o _ =>
-    objMentionsLinkedObjects o
-  | .union xs => xs.any objMentionsLinkedObjects
-  | .diff a b => objMentionsLinkedObjects a || objMentionsLinkedObjects b
-  | _ => false
+private def linkedObjectsFold : AstFold Bool := {
+  expr := {
+    shortCircuit := id
+    onObjectExpr := fun o acc => acc || match o with | .linkedObjects .this => true | _ => false
+  }
+}
 
-private partial def instrMentionsLinkedObjects : Instruction → Bool
-  | .moveZone o _ _ _ => objMentionsLinkedObjects o
-  | .permanent (.setTapped o _ _) | .permanent (.transform o) | .permanent (.turnFaceUp o)
-  | .permanent (.phaseOut o _) | .permanent (.setDesignation o _ _) | .permanent (.assimilate o _ _)
-  | .permanent (.reselectAttackTarget o _) => objMentionsLinkedObjects o
-  | .permanent (.modifyCounters _ o _) => objMentionsLinkedObjects o
-  | .permanent (.attach a b _) => objMentionsLinkedObjects a || objMentionsLinkedObjects b
-  | .seq xs => xs.any instrMentionsLinkedObjects
-  | .bind _ s cont => instrMentionsLinkedObjects s || instrMentionsLinkedObjects cont
-  | .ifCond _ t e => instrMentionsLinkedObjects t || instrMentionsLinkedObjects e
-  | .optional _ _ y n _ => instrMentionsLinkedObjects y || instrMentionsLinkedObjects n
-  | .unlessPays _ _ u => instrMentionsLinkedObjects u
-  | .forEach _ _ b => instrMentionsLinkedObjects b
-  | .chooseModes sp => sp.modes.any fun m => instrMentionsLinkedObjects m.body
-  | .installEffect (.createDelayedTrigger sp) => instrMentionsLinkedObjects sp.effect.body
-  | .installEffect (.applyContinuous _ o _) => objMentionsLinkedObjects o
-  | .queueReflexiveTrigger ab => instrMentionsLinkedObjects ab.effect.body
-  | _ => false
+private def instrMentionsLinkedObjects (i : Instruction) : Bool :=
+  linkedObjectsFold.foldInstruction false i
 
-private partial def markAssimilateLinked : Instruction → Instruction
-  | .permanent (.assimilate o ch _) => .permanent (.assimilate o ch true)
-  | .seq xs => .seq (xs.map markAssimilateLinked)
-  | .bind v s cont => .bind v (markAssimilateLinked s) (markAssimilateLinked cont)
-  | .ifCond cond t e => .ifCond cond (markAssimilateLinked t) (markAssimilateLinked e)
-  | .optional w cost? y n m => .optional w cost? (markAssimilateLinked y) (markAssimilateLinked n) m
-  | .unlessPays p cost u => .unlessPays p cost (markAssimilateLinked u)
-  | .forEach it v b => .forEach it v (markAssimilateLinked b)
-  | .chooseModes sp => .chooseModes { sp with modes := sp.modes.map fun m => { m with body := markAssimilateLinked m.body } }
-  | .installEffect (.createDelayedTrigger sp) =>
-    .installEffect (.createDelayedTrigger { sp with effect := { sp.effect with body := markAssimilateLinked sp.effect.body } })
-  | .queueReflexiveTrigger ab =>
-    .queueReflexiveTrigger { ab with effect := { ab.effect with body := markAssimilateLinked ab.effect.body } }
-  | other => other
+private def markAssimilateLinkedTransform : AstTransform := {
+  onInstrPost := fun
+    | .permanent (.assimilate o ch _) => .permanent (.assimilate o ch true)
+    | other => other
+}
+
+private def markAssimilateLinked (i : Instruction) : Instruction :=
+  markAssimilateLinkedTransform.mapInstruction i
 
 /-! ### Stage-3 Rules Paragraph Classifier -/
 

@@ -21,7 +21,7 @@ def opponent : PlayerId := ⟨1⟩
 
 def pebble : CardDef := { name := "Pebble", types := #[.artifact] }
 def humanDef : CardDef :=
-  { name := "Town Human", types := #[.creature], subtypes := #["Human"], power := some (.fixed 1), toughness := some (.fixed 1) }
+  { name := "Town Human", types := #[.creature], subtypes := #[.human], power := some (.fixed 1), toughness := some (.fixed 1) }
 
 def handSize (g : Game) (p : PlayerId) : Nat :=
   (g.player p).hand.size

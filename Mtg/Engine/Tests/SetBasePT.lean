@@ -268,7 +268,7 @@ Aura's characteristics on `GameEvent.attached`. -/
   let cdaAvatar : CardDef := {
     name := "Lands Source"
     types := #[.creature]
-    subtypes := #["Avatar"]
+    subtypes := #[.avatar]
     staticAbilities := #[.powerToughnessEqualLandsYouControl]
   }
   let g0 := addPermanent (addPermanent (addPermanent (addPermanent afterDraw land caster caster) land caster caster) cdaAvatar caster caster) ogre caster caster

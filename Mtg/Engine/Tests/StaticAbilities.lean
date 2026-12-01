@@ -54,7 +54,7 @@ private def namedPerm (g : Game) (name : String) : GameObject :=
   | some o => o
   | none => panic! s!"missing permanent {name}"
 
-private def mkCreature (name : String) (subs : Array String)
+private def mkCreature (name : String) (subs : Array CardSubtype)
     (mana : ManaCost := ManaCost.ofGeneric 2) (p t : Int := 2)
     (statics : Array StaticAbility := #[]) (kws : Array KeywordAbility := #[]) : CardDef :=
   { name := name
@@ -82,11 +82,11 @@ private def addToZone (g : Game) (card : CardDef) (owner : PlayerId) (z : Zone)
 -- condition so controlling an Elf reduces the spell's cost by `{2}` while controlling
 -- a Dragon does not.
 #guard
-  let spellCard := mkCreature "P6 Dragon-Scaled Spell" #["Spellshaper"]
+  let spellCard := mkCreature "P6 Dragon-Scaled Spell" #[CardSubtype.ofName! "Spellshaper"]
     (ManaCost.ofGenericAndColor 3 .red) 3 3
     (statics := #[.costReductionIfYouControl 2 .dragon])
-  let dragonCard := mkCreature "P6 Test Dragon" #["Dragon"]
-  let elfCard := mkCreature "P6 Test Elf" #["Elf"]
+  let dragonCard := mkCreature "P6 Test Dragon" #[.dragon]
+  let elfCard := mkCreature "P6 Test Elf" #[.elf]
   let (g0, spellObj) := addToZone afterDraw spellCard p0 (.hand p0) (some p0)
   -- Base: Dragon reduces {3}{R} → {1}{R}; Elf does not.
   let gWithDragon := addPermanent g0 dragonCard p0 p0
@@ -108,11 +108,11 @@ private def addToZone (g : Game) (card : CardDef) (owner : PlayerId) (z : Zone)
 -- `flashIfYouControlSubtype`: Layer 3 `.dragon` → `.elf` allows casting a sorcery-speed
 -- creature spell during the opponent's step (or upkeep) when controlling an Elf.
 #guard
-  let flashCard := mkCreature "P6 Dragon Ambush" #["Warrior"]
+  let flashCard := mkCreature "P6 Dragon Ambush" #[.warrior]
     (ManaCost.ofGenericAndColor 2 .red) 3 2
     (statics := #[.flashIfYouControlSubtype .dragon])
-  let dragonCard := mkCreature "P6 Flash Dragon" #["Dragon"]
-  let elfCard := mkCreature "P6 Flash Elf" #["Elf"]
+  let dragonCard := mkCreature "P6 Flash Dragon" #[.dragon]
+  let elfCard := mkCreature "P6 Flash Elf" #[.elf]
   -- `started` is in `.upkeep` where sorcery-speed casting is disallowed for p0.
   let (g0, cardObj) := addToZone started flashCard p0 (.hand p0) (some p0)
   let gDragon := addPermanent g0 dragonCard p0 p0
@@ -144,10 +144,10 @@ private def addToZone (g : Game) (card : CardDef) (owner : PlayerId) (z : Zone)
 
 -- `extraLandIfOtherSubtype`: Layer 3 `.elf` → `.goblin` updates `landPlaysAllowed`.
 #guard
-  let scout := mkCreature "P6 Extra Land Scout" #["Scout"]
+  let scout := mkCreature "P6 Extra Land Scout" #[.scout]
     (statics := #[.extraLandIfOtherSubtype .elf])
-  let elfCard := mkCreature "P6 Peer Elf" #["Elf"]
-  let goblinCard := mkCreature "P6 Peer Goblin" #["Goblin"]
+  let elfCard := mkCreature "P6 Peer Elf" #[.elf]
+  let goblinCard := mkCreature "P6 Peer Goblin" #[.goblin]
   let gBase := addPermanent afterDraw scout p0 p0
   let sid := (namedPerm gBase scout.name).id
   let gElf := addPermanent gBase elfCard p0 p0
@@ -164,11 +164,11 @@ private def addToZone (g : Game) (card : CardDef) (owner : PlayerId) (z : Zone)
 -- `eminenceSubtypeSpellsCostLess` in `.command` zone: Layer 3 `.sphinx` → `.goblin`
 -- switches which tribal spells receive the `{1}` cost reduction from the command zone!
 #guard
-  let cmdr := mkCreature "P6 Eminence Commander" #["Sphinx"]
+  let cmdr := mkCreature "P6 Eminence Commander" #[.sphinx]
     (ManaCost.ofGenericAndColor 4 .blue) 5 5
     (statics := #[.eminenceSubtypeSpellsCostLess .sphinx 1])
-  let sphinxSpell := mkCreature "P6 Other Sphinx" #["Sphinx"] (ManaCost.ofGenericAndColor 3 .blue)
-  let goblinSpell := mkCreature "P6 Other Goblin" #["Goblin"] (ManaCost.ofGenericAndColor 3 .red)
+  let sphinxSpell := mkCreature "P6 Other Sphinx" #[.sphinx] (ManaCost.ofGenericAndColor 3 .blue)
+  let goblinSpell := mkCreature "P6 Other Goblin" #[.goblin] (ManaCost.ofGenericAndColor 3 .red)
   let (g0, cmdrObj) := addToZone afterDraw cmdr p0 .command (some p0)
   let (g1, sphinxObj) := addToZone g0 sphinxSpell p0 (.hand p0) (some p0)
   let (g2, goblinObj) := addToZone g1 goblinSpell p0 (.hand p0) (some p0)
@@ -183,9 +183,9 @@ private def addToZone (g : Game) (card : CardDef) (owner : PlayerId) (z : Zone)
 -- `armiesYouControlHaveTrample`: Layer 3 `.army` → `.elf` moves the trample grant
 -- from Armies to Elves.
 #guard
-  let lord := mkCreature "P6 Army Banner" #["Orc"] (statics := #[.armiesYouControlHaveTrample])
-  let armyC := mkCreature "P6 Test Army" #["Orc", "Army"]
-  let elfC := mkCreature "P6 Test Elf" #["Elf"]
+  let lord := mkCreature "P6 Army Banner" #[.orc] (statics := #[.armiesYouControlHaveTrample])
+  let armyC := mkCreature "P6 Test Army" #[.orc, .army]
+  let elfC := mkCreature "P6 Test Elf" #[.elf]
   let g0 := addPermanent (addPermanent (addPermanent afterDraw lord p0 p0) armyC p0 p0) elfC p0 p0
   let lid := (namedPerm g0 lord.name).id
   let aid := (namedPerm g0 armyC.name).id
@@ -203,9 +203,9 @@ private def addToZone (g : Game) (card : CardDef) (owner : PlayerId) (z : Zone)
 -- `firstCreatureHasFlash` + `firstCreatureCostsLess`: active before Humility,
 -- both stripped when the source loses all abilities in Layer 6.
 #guard
-  let guide := mkCreature "P6 First-Creature Guide" #["Elf"]
+  let guide := mkCreature "P6 First-Creature Guide" #[.elf]
     (statics := #[.firstCreatureCostsLess 1, .firstCreatureHasFlash])
-  let bear := mkCreature "P6 Grizzly" #["Bear"] (ManaCost.ofGenericAndColor 2 .green)
+  let bear := mkCreature "P6 Grizzly" #[.bear] (ManaCost.ofGenericAndColor 2 .green)
   let g0 := addPermanent started guide p0 p0
   let gid := (namedPerm g0 guide.name).id
   let (g1, bearObj) := addToZone g0 bear p0 (.hand p0) (some p0)
@@ -218,7 +218,7 @@ private def addToZone (g : Game) (card : CardDef) (owner : PlayerId) (z : Zone)
 -- `noncreatureSpellsHaveImprovise`: grants Improvise to noncreature spells before
 -- Humility, stripped after `losesAbilitiesUntilEot`.
 #guard
-  let artificer := mkCreature "P6 Gearsmith" #["Artificer"]
+  let artificer := mkCreature "P6 Gearsmith" #[.artificer]
     (statics := #[.noncreatureSpellsHaveImprovise])
   let g0 := addPermanent afterDraw artificer p0 p0
   let aid := (namedPerm g0 artificer.name).id
@@ -228,7 +228,7 @@ private def addToZone (g : Game) (card : CardDef) (owner : PlayerId) (z : Zone)
 -- `tokenDoubling`: doubles created tokens before Humility, creates 1 token after
 -- `losesAbilitiesUntilEot`.
 #guard
-  let doubler := mkCreature "P6 Token Doubler" #["Spirit"] (statics := #[.tokenDoubling])
+  let doubler := mkCreature "P6 Token Doubler" #[.spirit] (statics := #[.tokenDoubling])
   let g0 := addPermanent afterDraw doubler p0 p0
   let did := (namedPerm g0 doubler.name).id
   let (gDoubled, _) := g0.createToken p0 bearToken
@@ -240,7 +240,7 @@ private def addToZone (g : Game) (card : CardDef) (owner : PlayerId) (z : Zone)
 -- `opponentsCantGainLife`: blocks opponent life gain before Humility, allows life
 -- gain after `losesAbilitiesUntilEot`.
 #guard
-  let blocker := mkCreature "P6 Life Blocker" #["Knight"] (statics := #[.opponentsCantGainLife])
+  let blocker := mkCreature "P6 Life Blocker" #[.knight] (statics := #[.opponentsCantGainLife])
   let g0 := addPermanent afterDraw blocker p0 p0
   let bid := (namedPerm g0 blocker.name).id
   let gBlocked := g0.gainLife p1 3
@@ -254,9 +254,9 @@ private def addToZone (g : Game) (card : CardDef) (owner : PlayerId) (z : Zone)
 --    `toxic 1` LATER via `.keywordsUntilEot`, CR 613.8 dependency still grants `lifelink`!
 -- 3. `losesAbilitiesUntilEot` on the Corrupted source strips the lifelink grant.
 #guard
-  let priest := mkCreature "P6 Corrupted Priest" #["Cleric"]
+  let priest := mkCreature "P6 Corrupted Priest" #[.cleric]
     (statics := #[.corruptedToxicLifelink])
-  let plainBear := mkCreature "P6 Plain Bear" #["Bear"]
+  let plainBear := mkCreature "P6 Plain Bear" #[.bear]
   let g0 := (addPermanent (addPermanent afterDraw priest p0 p0) plainBear p0 p0).addPlayerCounters p1 .poison 3
   let pid := (namedPerm g0 priest.name).id
   let bid := (namedPerm g0 plainBear.name).id
@@ -275,9 +275,9 @@ private def addToZone (g : Game) (card : CardDef) (owner : PlayerId) (z : Zone)
 -- noncreature artifacts) from the chosen card type, and `losesAbilitiesUntilEot`
 -- strips both player and creature protection cleanly.
 #guard
-  let emissary := mkCreature "P6 Chosen Prot Angel" #["Angel"]
+  let emissary := mkCreature "P6 Chosen Prot Angel" #[.angel]
     (statics := #[.asEntersChooseCardType, .protectionFromChosenCardType])
-  let bear := mkCreature "P6 Protected Bear" #["Bear"]
+  let bear := mkCreature "P6 Protected Bear" #[.bear]
   let relic : CardDef := { name := "P6 Unprotected Relic", types := #[.artifact] }
   let (g0, emObj) := addToZone afterDraw emissary p0 .battlefield (some p0)
     (status := { chosenCardType := some .instant })
@@ -304,7 +304,7 @@ private def addToZone (g : Game) (card : CardDef) (owner : PlayerId) (z : Zone)
   let cdaCreature : CardDef := {
     name := "P6 Land-Bound Stalker"
     types := #[.creature]
-    subtypes := #["Elemental"]
+    subtypes := #[.elemental]
     power := some (.star 0)
     toughness := some (.star 0)
     staticAbilities := #[.powerToughnessEqualLandsYouControl, .cantBeBlocked]
@@ -333,7 +333,7 @@ private def addToZone (g : Game) (card : CardDef) (owner : PlayerId) (z : Zone)
   let landElem : CardDef := {
     name := "P6 Layer7 Elemental"
     types := #[.creature]
-    subtypes := #["Elemental"]
+    subtypes := #[.elemental]
     power := some (.star 0)
     toughness := some (.star 0)
     staticAbilities := #[.powerToughnessEqualLandsYouControl]
@@ -354,11 +354,11 @@ private def addToZone (g : Game) (card : CardDef) (owner : PlayerId) (z : Zone)
 -- Eminence in `.command` reduces OTHER Sphinx spells by `{1}`, does NOT reduce its own
 -- cost when cast from the command zone, and does NOT reduce non-Sphinx spells.
 #guard
-  let cmdr := mkCreature "P6 Sphinx Sovereign" #["Sphinx"]
+  let cmdr := mkCreature "P6 Sphinx Sovereign" #[.sphinx]
     (ManaCost.ofGenericAndColor 4 .blue) 5 5
     (statics := #[.eminenceSubtypeSpellsCostLess .sphinx 1])
-  let otherSphinx := mkCreature "P6 Peer Sphinx" #["Sphinx"] (ManaCost.ofGenericAndColor 3 .blue)
-  let bear := mkCreature "P6 Plain Bear" #["Bear"] (ManaCost.ofGenericAndColor 3 .green)
+  let otherSphinx := mkCreature "P6 Peer Sphinx" #[.sphinx] (ManaCost.ofGenericAndColor 3 .blue)
+  let bear := mkCreature "P6 Plain Bear" #[.bear] (ManaCost.ofGenericAndColor 3 .green)
   let (g0, cmdrObj) := addToZone afterDraw cmdr p0 .command (some p0)
   let (g1, otherObj) := addToZone g0 otherSphinx p0 (.hand p0) (some p0)
   let (g2, bearObj) := addToZone g1 bear p0 (.hand p0) (some p0)
@@ -370,7 +370,7 @@ private def addToZone (g : Game) (card : CardDef) (owner : PlayerId) (z : Zone)
 #guard
   let elspethEmblem := mkEmblem "Elspeth Emblem"
     #[.creaturesYouControlGetAndHave 2 2 #[Keyword.flying]]
-  let bear := mkCreature "P6 Emblem Bear" #["Bear"] (p := 2) (t := 2)
+  let bear := mkCreature "P6 Emblem Bear" #[.bear] (p := 2) (t := 2)
   let g0 := addPermanent afterDraw bear p0 p0
   let (g1, _) := addToZone g0 elspethEmblem p0 .command (some p0)
   let (g2, _) := addToZone g1 elspethEmblem p0 .command (some p0)
@@ -394,20 +394,20 @@ private def addToZone (g : Game) (card : CardDef) (owner : PlayerId) (z : Zone)
   let relicAura : CardDef := {
     name := "P6 Relic Aura"
     types := #[.enchantment]
-    subtypes := #["Aura"]
+    subtypes := #[.aura]
     staticAbilities := #[.enchantArtifactOrNonAuraEnchantment]
   }
   let loyalAura : CardDef := {
     name := "P6 Loyal Aura"
     types := #[.enchantment]
-    subtypes := #["Aura"]
+    subtypes := #[.aura]
     staticAbilities := #[.enchantCreatureYouControl]
   }
   let plainArtifact : CardDef := { name := "P6 Artifact", types := #[.artifact] }
   let plainEnch : CardDef := { name := "P6 Enchantment", types := #[.enchantment] }
-  let otherAura : CardDef := { name := "P6 Other Aura", types := #[.enchantment], subtypes := #["Aura"] }
-  let myBear := mkCreature "P6 My Bear" #["Bear"]
-  let oppBear := mkCreature "P6 Opp Bear" #["Bear"]
+  let otherAura : CardDef := { name := "P6 Other Aura", types := #[.enchantment], subtypes := #[.aura] }
+  let myBear := mkCreature "P6 My Bear" #[.bear]
+  let oppBear := mkCreature "P6 Opp Bear" #[.bear]
   let g0 := addPermanent (addPermanent (addPermanent (addPermanent (addPermanent
     (addPermanent (addPermanent afterDraw relicAura p0 p0) loyalAura p0 p0)
     plainArtifact p0 p0) plainEnch p0 p0) otherAura p0 p0) myBear p0 p0) oppBear p1 p1
@@ -426,7 +426,7 @@ private def addToZone (g : Game) (card : CardDef) (owner : PlayerId) (z : Zone)
 #guard
   let wardAura := mustParse
     "Ward of Permanence\n{1}{W}\nEnchantment — Aura\nEnchant nonland permanent\nEnchanted permanent has hexproof."
-  let myBear := mkCreature "P6 Hex Bear" #["Bear"]
+  let myBear := mkCreature "P6 Hex Bear" #[.bear]
   let g0 := addPermanent (addPermanent afterDraw myBear p0 p0) mountain p0 p0
   let bearId := (namedPerm g0 myBear.name).id
   let mtnId := (namedPerm g0 "Mountain").id
@@ -473,7 +473,7 @@ private def addToZone (g : Game) (card : CardDef) (owner : PlayerId) (z : Zone)
 -- `instantSorcerySplitSecond` grants `Keyword.splitSecond` to instant/sorcery spells
 -- you control on the stack (`g.splitSecondOnStack`), and `losesAbilitiesUntilEot` removes it.
 #guard
-  let weaver := mkCreature "P6 Split-Second Weaver" #["Wizard"]
+  let weaver := mkCreature "P6 Split-Second Weaver" #[.wizard]
     (statics := #[.instantSorcerySplitSecond])
   let g0 := addPermanent afterDraw weaver p0 p0
   let wid := (namedPerm g0 weaver.name).id
@@ -491,8 +491,8 @@ private def addToZone (g : Game) (card : CardDef) (owner : PlayerId) (z : Zone)
 #guard
   let lord := mustParse
     "Archmage Tutor\n{2}{U}\nCreature — Human Wizard\n2/2\nOther Wizard creatures you control get +2/+1 and have vigilance and lifelink."
-  let peerWiz := mkCreature "P6 Peer Wizard" #["Wizard"] (p := 1) (t := 1)
-  let peerBear := mkCreature "P6 Peer Bear" #["Bear"] (p := 2) (t := 2)
+  let peerWiz := mkCreature "P6 Peer Wizard" #[.wizard] (p := 1) (t := 1)
+  let peerBear := mkCreature "P6 Peer Bear" #[.bear] (p := 2) (t := 2)
   let g0 := addPermanent (addPermanent (addPermanent afterDraw lord p0 p0) peerWiz p0 p0) peerBear p0 p0
   let lObj := namedPerm g0 lord.name
   let wObj := namedPerm g0 peerWiz.name
@@ -509,8 +509,8 @@ private def addToZone (g : Game) (card : CardDef) (owner : PlayerId) (z : Zone)
     "Goblin Costcutter\n{1}{R}\nCreature — Goblin Shaman\n1/1\nGoblin spells you cast cost {2} less to cast."
   let taxer := mustParse
     "Dampening Arbiter\n{2}{W}\nCreature — Human Advisor\n2/3\nNoncreature spells your opponents cast cost {2} more to cast."
-  let goblinSpell := mkCreature "P6 Big Goblin" #["Goblin"] (ManaCost.ofGenericAndColor 3 .red)
-  let bearSpell := mkCreature "P6 Plain Bear" #["Bear"] (ManaCost.ofGenericAndColor 3 .green)
+  let goblinSpell := mkCreature "P6 Big Goblin" #[.goblin] (ManaCost.ofGenericAndColor 3 .red)
+  let bearSpell := mkCreature "P6 Plain Bear" #[.bear] (ManaCost.ofGenericAndColor 3 .green)
   let g0 := addPermanent (addPermanent afterDraw reducer p0 p0) taxer p0 p0
   let (g1, gObj) := addToZone g0 goblinSpell p0 (.hand p0) (some p0)
   let (g2, bObj) := addToZone g1 bearSpell p0 (.hand p0) (some p0)
@@ -528,7 +528,7 @@ private def addToZone (g : Game) (card : CardDef) (owner : PlayerId) (z : Zone)
 #guard
   let warden := mustParse
     "Dragonkin Warden\n{2}{R}\nCreature — Human Warrior\n2/2\nAs long as you control a Dragon, this creature gets +3/+3 and has flying and trample."
-  let dragon := mkCreature "P6 Ally Dragon" #["Dragon"]
+  let dragon := mkCreature "P6 Ally Dragon" #[.dragon]
   let gNo := addPermanent afterDraw warden p0 p0
   let gYes := addPermanent gNo dragon p0 p0
   let wNo := namedPerm gNo warden.name
@@ -574,8 +574,8 @@ private def addToZone (g : Game) (card : CardDef) (owner : PlayerId) (z : Zone)
     "Total Power Avatar\n{3}{G}\nCreature — Avatar\n*/2\nTotal Power Avatar's power is equal to the total power of creatures you control."
   let maxAvatar := mustParse
     "Greatest Power Avatar\n{3}{G}\nCreature — Avatar\n*/2\nGreatest Power Avatar's power is equal to the greatest power among creatures you control."
-  let bear := mkCreature "P6 Stat Bear" #["Bear"] (p := 2) (t := 2)
-  let giant := mkCreature "P6 Stat Giant" #["Giant"] (p := 3) (t := 3)
+  let bear := mkCreature "P6 Stat Bear" #[.bear] (p := 2) (t := 2)
+  let giant := mkCreature "P6 Stat Giant" #[.giant] (p := 3) (t := 3)
   let g0 := addPermanent (addPermanent afterDraw bear p0 p0) giant p0 p0
   let giantId := (namedPerm g0 giant.name).id
   -- Put a +1/+1 counter on Giant so its power is 4 (Bear = 2, Giant = 4).
@@ -603,17 +603,17 @@ private def addToZone (g : Game) (card : CardDef) (owner : PlayerId) (z : Zone)
   let equipHostPower : StaticAbility :=
     .continuous none StaticAbility.scopeEquippedCreature
       (.modifyPT (.objectStat .power .attachedHost) (.const 0))
-  let minCreature := mkCreature "P6 Min Pump" #["Elf"] (p := 1) (t := 1) (statics := #[minPump])
-  let distCreature := mkCreature "P6 Distinct Pump" #["Elf"] (p := 1) (t := 1) (statics := #[distinctPump])
+  let minCreature := mkCreature "P6 Min Pump" #[.elf] (p := 1) (t := 1) (statics := #[minPump])
+  let distCreature := mkCreature "P6 Distinct Pump" #[.elf] (p := 1) (t := 1) (statics := #[distinctPump])
   let powerSword : CardDef := {
     name := "P6 Power Doubler Sword"
     types := #[.artifact]
-    subtypes := #["Equipment"]
+    subtypes := #[.equipment]
     staticAbilities := #[equipHostPower]
   }
-  let bear1 := mkCreature "P6 Bear A" #["Bear"] (p := 2) (t := 2)
-  let bear2 := mkCreature "P6 Bear B" #["Bear"] (p := 2) (t := 2)
-  let giant := mkCreature "P6 Giant C" #["Giant"] (p := 5) (t := 5)
+  let bear1 := mkCreature "P6 Bear A" #[.bear] (p := 2) (t := 2)
+  let bear2 := mkCreature "P6 Bear B" #[.bear] (p := 2) (t := 2)
+  let giant := mkCreature "P6 Giant C" #[.giant] (p := 5) (t := 5)
   let g0 := addPermanent (addPermanent (addPermanent afterDraw bear1 p0 p0) bear2 p0 p0) giant p0 p0
   let gMin := addPermanent g0 minCreature p0 p0
   let gDist := addPermanent g0 distCreature p0 p0
@@ -632,13 +632,13 @@ private def addToZone (g : Game) (card : CardDef) (owner : PlayerId) (z : Zone)
     "Mourning Banner\n{2}{B}\nEnchantment\nAs long as a creature died last turn, creatures you control get +1/+1."
   let chorus := mustParse
     "Soul Chorus\n{2}{W}\nEnchantment\nAs long as you gained life this turn, creatures you control get +1/+1."
-  let kickedLord := mkCreature "P6 Kicked Champion" #["Knight"] (p := 2) (t := 2)
+  let kickedLord := mkCreature "P6 Kicked Champion" #[.knight] (p := 2) (t := 2)
     (statics := #[
       .continuous (some (.castPred (.wasKicked .this))) StaticAbility.scopeSelf
         (.all #[.modifyPT (.const 2) (.const 2), .grantKeywords #[Keyword.vigilance]])
     ])
-  let bear := mkCreature "P6 Cond Bear" #["Bear"] (p := 2) (t := 2)
-  let fodder := mkCreature "P6 Dying Fodder" #["Goblin"] (p := 1) (t := 1)
+  let bear := mkCreature "P6 Cond Bear" #[.bear] (p := 2) (t := 2)
+  let fodder := mkCreature "P6 Dying Fodder" #[.goblin] (p := 1) (t := 1)
   -- 1. Last-turn creature death: off on turn 1 when fodder dies, ON on turn 2, OFF on turn 3.
   let g0 := addPermanent (addPermanent (addPermanent afterDraw mourning p0 p0) bear p0 p0) fodder p0 p0
   let fodderId := (namedPerm g0 fodder.name).id
@@ -676,11 +676,11 @@ private def addToZone (g : Game) (card : CardDef) (owner : PlayerId) (z : Zone)
   let flyBoots : CardDef := {
     name := "P6 Winged Boots"
     types := #[.artifact]
-    subtypes := #["Equipment"]
+    subtypes := #[.equipment]
     staticAbilities := #[.continuous none StaticAbility.scopeEquippedCreature (.grantKeywords #[Keyword.flying])]
   }
-  let bear := mkCreature "P6 Ground Bear" #["Bear"] (p := 2) (t := 2)
-  let hawk := mkCreature "P6 Sky Hawk" #["Bird"] (p := 3) (t := 2) (kws := #[Keyword.flying])
+  let bear := mkCreature "P6 Ground Bear" #[.bear] (p := 2) (t := 2)
+  let hawk := mkCreature "P6 Sky Hawk" #[.bird] (p := 3) (t := 2) (kws := #[Keyword.flying])
   -- 1. CDA "total power of creatures you control with flying": Bear (2, no flying) excluded, Hawk (3, flying) included -> 3.
   let gAv0 := addPermanent (addPermanent (addPermanent afterDraw bear p0 p0) hawk p0 p0) skyAvatar p0 p0
   let bearAvId := (namedPerm gAv0 bear.name).id
@@ -718,12 +718,12 @@ private def addToZone (g : Game) (card : CardDef) (owner : PlayerId) (z : Zone)
   let powerSword : CardDef := {
     name := "P6 Counter-Aware Power Sword"
     types := #[.artifact]
-    subtypes := #["Equipment"]
+    subtypes := #[.equipment]
     staticAbilities := #[equipHostPower]
   }
   let anthem := mustParse
     "P6 Honor Banner\n{1}{W}\nEnchantment\nCreatures you control get +1/+1."
-  let bear := mkCreature "P6 Counter Bear" #["Bear"] (p := 2) (t := 2)
+  let bear := mkCreature "P6 Counter Bear" #[.bear] (p := 2) (t := 2)
   let g0 := addPermanent afterDraw bear p0 p0
   let bearId := (namedPerm g0 bear.name).id
   -- Put a +1/+1 counter on Bear (power 3 before Equipment).
@@ -737,10 +737,10 @@ private def addToZone (g : Game) (card : CardDef) (owner : PlayerId) (z : Zone)
   -- Also test `min` self-pump with a +1/+1 counter on `minCreature` (1/1 + counter = 2/2).
   let creaturesYouCtrl : ObjectExpr :=
     .inZones .battlefield (.all #[.hasType .creature, .controlledBy .you])
-  let minCreature := mkCreature "P6 Counter Min Pump" #["Elf"] (p := 1) (t := 1)
+  let minCreature := mkCreature "P6 Counter Min Pump" #[.elf] (p := 1) (t := 1)
     (statics := #[.continuous none StaticAbility.scopeSelf
       (.modifyPT (.aggregate .min (.stat .power) creaturesYouCtrl) (.const 0))])
-  let giant := mkCreature "P6 Giant D" #["Giant"] (p := 5) (t := 5)
+  let giant := mkCreature "P6 Giant D" #[.giant] (p := 5) (t := 5)
   let gMin0 := addPermanent (addPermanent (addPermanent afterDraw bear p0 p0) giant p0 p0) minCreature p0 p0
   let minId := (namedPerm gMin0 minCreature.name).id
   let gMin1 := gMin0.record (GameEvent.rules gMin0.turnNumber
@@ -756,15 +756,15 @@ private def addToZone (g : Game) (card : CardDef) (owner : PlayerId) (z : Zone)
 #guard
   let creaturesYouCtrl : ObjectExpr :=
     .inZones .battlefield (.all #[.hasType .creature, .controlledBy .you])
-  let powerHydra := mkCreature "P6 Power Hydra" #["Hydra"] (p := 0) (t := 0)
+  let powerHydra := mkCreature "P6 Power Hydra" #[.hydra] (p := 0) (t := 0)
     (statics := #[
       StaticAbility.entersWithCounters .plusOnePlusOne
         (.aggregate .sum (.stat .power) creaturesYouCtrl)
     ])
-  let landCda := mkCreature "P6 Land Avatar" #["Elemental"] (p := 0) (t := 2)
+  let landCda := mkCreature "P6 Land Avatar" #[.elemental] (p := 0) (t := 2)
     (statics := #[StaticAbility.powerToughnessEqualLandsYouControl])
-  let bear := mkCreature "P6 Buffed Bear" #["Bear"] (p := 2) (t := 2)
-  let forest : CardDef := { name := "P6 Forest", types := #[.land], subtypes := #["Forest"] }
+  let bear := mkCreature "P6 Buffed Bear" #[.bear] (p := 2) (t := 2)
+  let forest : CardDef := { name := "P6 Forest", types := #[.land], subtypes := #[.forest] }
   let g0 := addPermanent (addPermanent (addPermanent (addPermanent (addPermanent afterDraw bear p0 p0)
     landCda p0 p0) forest p0 p0) forest p0 p0) forest p0 p0
   let bearId := (namedPerm g0 bear.name).id
@@ -775,7 +775,7 @@ private def addToZone (g : Game) (card : CardDef) (owner : PlayerId) (z : Zone)
   let (g2, hydraObj) := g1.allocObject powerHydra p0 (.hand p0)
   let etb := g2.applyEtbReplacements { hydraObj with controller := some p0 }
   -- Combat-rule condition checking evaluated power >= 4 on another creature:
-  let stalker := mkCreature "P6 Ferocious Stalker" #["Rogue"] (p := 1) (t := 1)
+  let stalker := mkCreature "P6 Ferocious Stalker" #[.rogue] (p := 1) (t := 1)
     (statics := #[
       .ruleModifying
         (some (.exists (.inZones .battlefield (.all #[.hasType .creature, .controlledBy .you, .stat .power .ge (.const 4)]))))
@@ -796,8 +796,8 @@ private def addToZone (g : Game) (card : CardDef) (owner : PlayerId) (z : Zone)
     "Defender's Anthem\n{2}{W}\nEnchantment\nCreatures the defending player controls get +1/+1."
   let defAvatar := mustParse
     "Defending Life Avatar\n{4}{B}\nCreature — Avatar\n*/2\nDefending Life Avatar's power is equal to the defending player's life total."
-  let myBear := mkCreature "P6 Active Bear" #["Bear"] (p := 2) (t := 2)
-  let oppBear := mkCreature "P6 Defending Bear" #["Bear"] (p := 2) (t := 2)
+  let myBear := mkCreature "P6 Active Bear" #[.bear] (p := 2) (t := 2)
+  let oppBear := mkCreature "P6 Defending Bear" #[.bear] (p := 2) (t := 2)
   let g0 := addPermanent (addPermanent (addPermanent (addPermanent afterDraw defAnthem p0 p0)
     defAvatar p0 p0) myBear p0 p0) oppBear p1 p1
   -- Set defending player (p1) life to 17 while active player (p0) has 20.
@@ -819,7 +819,7 @@ private def addToZone (g : Game) (card : CardDef) (owner : PlayerId) (z : Zone)
         (.modifyPT (.const 2) (.const 0))
     ]
   }
-  let bear := mkCreature "P6 Parity Bear" #["Bear"] (p := 2) (t := 2)
+  let bear := mkCreature "P6 Parity Bear" #[.bear] (p := 2) (t := 2)
   let gPar0 := addPermanent (addPermanent afterDraw evenPump p0 p0) bear p0 p0
   let parBearId := (namedPerm gPar0 bear.name).id
   -- 2/2 Bear has even power (2) -> gets +2/+0 -> 4/2.
@@ -832,7 +832,7 @@ private def addToZone (g : Game) (card : CardDef) (owner : PlayerId) (z : Zone)
     name := "P6 Attack Tracker"
     types := #[.enchantment]
     staticAbilities := #[
-      .continuous none (.onBattlefield (.all #[.hasType .creature, .controlledBy .you, .attackedThisTurn]))
+      .continuous none (.onBattlefield (.all #[.hasType .creature, .controlledBy .you, .history .attackedThisTurn]))
         (.modifyPT (.const 1) (.const 0)),
       .continuous none (.onBattlefield (.all #[.hasType .creature, .controlledBy .you, .combatRole .attackingAlone]))
         (.modifyPT (.const 2) (.const 0)),
@@ -840,7 +840,7 @@ private def addToZone (g : Game) (card : CardDef) (owner : PlayerId) (z : Zone)
         (.modifyPT (.const 1) (.const 0))
     ]
   }
-  let bear2 := mkCreature "P6 Second Attacker" #["Bear"] (p := 2) (t := 2)
+  let bear2 := mkCreature "P6 Second Attacker" #[.bear] (p := 2) (t := 2)
   let gAtk0 := addPermanent (addPermanent (addPermanent afterDraw atkBuff p0 p0) bear p0 p0) bear2 p0 p0
   let a1Id := (namedPerm gAtk0 bear.name).id
   let a2Id := (namedPerm gAtk0 bear2.name).id
@@ -865,7 +865,7 @@ private def addToZone (g : Game) (card : CardDef) (owner : PlayerId) (z : Zone)
         (.modifyPT (.const 3) (.const 0))
     ]
   }
-  let oppBlk := mkCreature "P6 Opp Blocker" #["Soldier"] (p := 1) (t := 3)
+  let oppBlk := mkCreature "P6 Opp Blocker" #[.soldier] (p := 1) (t := 3)
   let gBlk0 := addPermanent (addPermanent gAtk1 blkBuff p0 p0) oppBlk p1 p1
   let blkId := (namedPerm gBlk0 oppBlk.name).id
   let gBlk1 : Game := { gBlk0 with
@@ -873,12 +873,12 @@ private def addToZone (g : Game) (card : CardDef) (owner : PlayerId) (z : Zone)
       if o.id == blkId then { o with status := { o.status with blocking := #[a1Id] } }
       else o }
   -- `.shares .creatureType .this`, general `.attachedTo`, `.castFrom .exile` / `.wasCast`, and `.hasColor .commanderIdentity`:
-  let tribalElf := mkCreature "P6 Tribal Elf" #["Elf"] (p := 1) (t := 1)
+  let tribalElf := mkCreature "P6 Tribal Elf" #[.elf] (p := 1) (t := 1)
     (statics := #[
       .continuous none (.onBattlefield (.all #[.hasType .creature, .controlledBy .you, .otherThan .this, .shares .creatureType .this]))
         (.modifyPT (.const 1) (.const 1))
     ])
-  let peerElf := mkCreature "P6 Peer Elf" #["Elf"] (p := 2) (t := 2)
+  let peerElf := mkCreature "P6 Peer Elf" #[.elf] (p := 2) (t := 2)
   let gTri := addPermanent (addPermanent (addPermanent afterDraw tribalElf p0 p0) peerElf p0 p0) bear p0 p0
   let castExileAnthem : CardDef := {
     name := "P6 Exile Cast Anthem"
@@ -903,7 +903,7 @@ private def addToZone (g : Game) (card : CardDef) (owner : PlayerId) (z : Zone)
         (.modifyPT (.const 1) (.const 1))
     ]
   }
-  let dummyAura : CardDef := { name := "P6 Dummy Aura", types := #[.enchantment], subtypes := #["Aura"] }
+  let dummyAura : CardDef := { name := "P6 Dummy Aura", types := #[.enchantment], subtypes := #[.aura] }
   let gAtt0 := addPermanent (addPermanent afterDraw attCheck p0 p0) bear p0 p0
   let attBearId := (namedPerm gAtt0 bear.name).id
   let (gAtt1, _) := gAtt0.allocObject dummyAura p0 .battlefield (some p0) (attachedTo := some attBearId)
@@ -915,8 +915,8 @@ private def addToZone (g : Game) (card : CardDef) (owner : PlayerId) (z : Zone)
         (.modifyPT (.const 2) (.const 0))
     ]
   }
-  let redGob : CardDef := { name := "P6 Red Gob", manaCost := ManaCost.ofColor .red, types := #[.creature], subtypes := #["Goblin"], power := some (.fixed 1), toughness := some (.fixed 1) }
-  let blueFish : CardDef := { name := "P6 Blue Fish", manaCost := ManaCost.ofColor .blue, types := #[.creature], subtypes := #["Fish"], power := some (.fixed 1), toughness := some (.fixed 1) }
+  let redGob : CardDef := { name := "P6 Red Gob", manaCost := ManaCost.ofColor .red, types := #[.creature], subtypes := #[.goblin], power := some (.fixed 1), toughness := some (.fixed 1) }
+  let blueFish : CardDef := { name := "P6 Blue Fish", manaCost := ManaCost.ofColor .blue, types := #[.creature], subtypes := #[.fish], power := some (.fixed 1), toughness := some (.fixed 1) }
   let gCmd0 := addPermanent (addPermanent (addPermanent afterDraw cmdAnthem p0 p0) redGob p0 p0) blueFish p0 p0
   let gCmd1 : Game := { gCmd0 with
     players := gCmd0.players.map fun (pl : Player) =>
@@ -945,7 +945,7 @@ private def addToZone (g : Game) (card : CardDef) (owner : PlayerId) (z : Zone)
     types := #[.enchantment]
     staticAbilities := #[
       .continuous none (.onBattlefield (.all #[.hasType .creature, .controlledBy .you,
-          .dealtDamageThisTurn true (some (.player .opponent)) true]))
+          .history (.dealtDamageThisTurn true (some (.player .opponent)) true)]))
         (.modifyPT (.const 2) (.const 2))
     ]
   }
@@ -954,12 +954,12 @@ private def addToZone (g : Game) (card : CardDef) (owner : PlayerId) (z : Zone)
     types := #[.enchantment]
     staticAbilities := #[
       .continuous none (.onBattlefield (.all #[.hasType .creature, .controlledBy .you,
-          .dealtDamageThisTurn false none false]))
+          .history (.dealtDamageThisTurn false none false)]))
         (.modifyPT (.const 1) (.const 1))
     ]
   }
-  let bear := mkCreature "P6 Damage Bear" #["Bear"] (p := 2) (t := 2)
-  let targetCreature := mkCreature "P6 Dummy Target" #["Wall"] (p := 0) (t := 5)
+  let bear := mkCreature "P6 Damage Bear" #[.bear] (p := 2) (t := 2)
+  let targetCreature := mkCreature "P6 Dummy Target" #[.wall] (p := 0) (t := 5)
   let g0 := addPermanent (addPermanent (addPermanent afterDraw oppDmgBuff p0 p0) bear p0 p0) targetCreature p1 p1
   let bearObj := namedPerm g0 bear.name
   let bearSnap := g0.snapshot bearObj

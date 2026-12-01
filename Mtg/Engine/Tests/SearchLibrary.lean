@@ -23,26 +23,26 @@ def forest : CardDef := {
   name := "Search Forest"
   types := #[.land]
   supertypes := #[.basic]
-  subtypes := #["Forest"]
+  subtypes := #[.forest]
 }
 
 def mountain : CardDef := {
   name := "Search Mountain"
   types := #[.land]
   supertypes := #[.basic]
-  subtypes := #["Mountain"]
+  subtypes := #[.mountain]
 }
 
 def canopy : CardDef := {
   name := "Search Canopy"
   types := #[.land]
-  subtypes := #["Forest", "Island"]
+  subtypes := #[.forest, .island]
 }
 
 def dragon : CardDef := {
   name := "Search Dragon"
   types := #[.creature]
-  subtypes := #["Dragon"]
+  subtypes := #[.dragon]
   power := some (.fixed 4)
   toughness := some (.fixed 4)
 }
@@ -50,7 +50,7 @@ def dragon : CardDef := {
 def handDragon : CardDef := {
   name := "Hand Dragon"
   types := #[.creature]
-  subtypes := #["Dragon"]
+  subtypes := #[.dragon]
   power := some (.fixed 3)
   toughness := some (.fixed 3)
 }
@@ -58,7 +58,7 @@ def handDragon : CardDef := {
 def drake : CardDef := {
   name := "Search Drake"
   types := #[.creature]
-  subtypes := #["Drake"]
+  subtypes := #[.drake]
   power := some (.fixed 2)
   toughness := some (.fixed 2)
 }
@@ -178,7 +178,7 @@ def withQuest (n : Nat) : Game :=
 #guard isForestCard forest && isBasicLandCard forest
 #guard isBasicLandCard mountain && !isForestCard mountain
 #guard isForestCard canopy && !isBasicLandCard canopy
-#guard dragon.subtypes.contains "Dragon" && !drake.subtypes.contains "Dragon"
+#guard dragon.subtypes.contains .dragon && !drake.subtypes.contains .dragon
 
 /- A Forest enters untapped, without summoning sickness, and without
 spending a land play. A Mountain stays in the library. The library is
@@ -404,7 +404,7 @@ in library and hand (such as Dragon), and do not have noncreature land subtypes
 def changelingCard : CardDef := {
   name := "Search Changeling"
   types := #[.creature]
-  subtypes := #["Shapeshifter"]
+  subtypes := #[.shapeshifter]
   keywords := #[Keyword.changeling]
   power := some (.fixed 2)
   toughness := some (.fixed 2)

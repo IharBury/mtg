@@ -117,7 +117,7 @@ private partial def parseAtomicTriggerEvent? (clause : String) (cardName : Strin
   if l == "you choose a creature as your ring-bearer" then
     return some (.playerAction .you .chooseRingBearer, .perOccurrence, .unlimited, #[.battlefield])
   if l == "the final chapter ability of a saga you control resolves" then
-    return some (.stackObjectResolves (.all #[.hasSubtype (.literal .saga), .controlledBy .you]) true,
+    return some (.stackObjectResolves (.all #[.hasSubtype (.literal .saga), .controlledBy .you]),
       .perOccurrence, .unlimited, #[.battlefield])
 
   if let some castRest := sl.dropPrefixLow? "that mana is spent to cast " then
@@ -485,7 +485,7 @@ private partial def parseAtomicTriggerEvent? (clause : String) (cardName : Strin
         let grp :=
           if isBatch || forceBatch then
             match pat with
-            | .attacks _ (.player _) _ _ _ _ => BatchGrouping.perPlayerInBatch
+            | .attacks _ (.player _) _ _ _ => BatchGrouping.perPlayerInBatch
             | _ => .oncePerBatch
           else .perOccurrence
         return some (pat, grp, .unlimited, #[.battlefield])
@@ -658,7 +658,6 @@ def parseTriggerClauses (raw : String) (cardName : String := "") : Array ParsedT
           | some (condStr, restEff) =>
             match parseStaticCondition? condStr cardName with
             | some (.turnHistory (.nthResolutionThisTurn _))
-            | some (.turnHistory .firstResolutionThisTurn)
             | some (.turnHistory .optionalOnceUnusedThisTurn)
             | some (.not (.turnHistory (.nthResolutionThisTurn _))) =>
               (none, afterComma1.trimAscii.copy)
@@ -677,18 +676,12 @@ def parseTriggerClauses (raw : String) (cardName : String := "") : Array ParsedT
           | .becomesTapped subj d _ ck => .becomesTapped subj d true ck
           | other => other
         else p
-      let p2 :=
-        match loyaltyMin? with
-        | some n =>
-          match p1 with
-          | .activateAbility act src (.loyalty _) => .activateAbility act src (.loyalty n)
-          | other => other
-        | none => p1
-      if effLow.contains "that many" || effLow.contains "that amount" || effLow.contains "that much" then
-        match p2 with
-        | .attacks subj tgt alone minAtk minPow _ => .attacks subj tgt alone minAtk minPow true
+      match loyaltyMin? with
+      | some n =>
+        match p1 with
+        | .activateAbility act src (.loyalty _) => .activateAbility act src (.loyalty n)
         | other => other
-      else p2
+      | none => p1
     let inferZones (baseZones : Array ZoneKind) : Array ZoneKind :=
       if baseZones == #[.battlefield] && effLow.contains "from your graveyard" &&
           (effLow.contains "return this card" || effLow.contains s!"return {lower cardName}") then

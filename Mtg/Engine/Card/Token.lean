@@ -89,7 +89,7 @@ def payGenericCantBeBlockedExceptHaste (generic : Nat) : GrantedAbility :=
     cost := CostSpec.ofGeneric generic
     effect := {
       body := .installEffect (.applyContinuous .untilEndOfTurn .this
-        (.applyRule (.combat (.cantBeBlockedBy .self (.not (.hasKeyword .haste))))))
+        (.applyRule (.combat (.cantBeBlockedBy .self (.not (.hasKeyword (.simple .haste)))))))
     }
   }
 
@@ -266,7 +266,6 @@ def lotus : TokenSpec :=
     name? := some "Lotus"
     types := #[.artifact]
     abilities := #[.tapSacrificeAddAnyOneColor 3]
-    useCardNameShorthand := true
   }
 
 def jace : TokenSpec :=
@@ -395,7 +394,6 @@ def gingerbrute : TokenSpec :=
     toughness? := some (.const 1)
     keywords := #[Keyword.haste]
     abilities := #[.payGenericCantBeBlockedExceptHaste 1, .tapSacrificeGainLife 2 3]
-    useCardNameShorthand := true
   }
 
 def angel44white : TokenSpec :=

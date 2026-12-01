@@ -28,7 +28,7 @@ unified CR 614.12 / 616.1 ETB replacement pipeline. -/
   let manaDorkDef : CardDef := {
     name := "Phase12 Mana Dork"
     types := #[.creature]
-    subtypes := #["Elf"]
+    subtypes := #[.elf]
     power := some (.fixed 1)
     toughness := some (.fixed 1)
     activatedAbilities := #[ActivatedAbility.manaAbility (.sequence #[(.colored .green, .const 1)])]
@@ -81,7 +81,7 @@ unified CR 614.12 / 616.1 ETB replacement pipeline. -/
     name := "Phase12 Costly Elf"
     manaCost := ManaCost.ofGeneric 3
     types := #[.creature]
-    subtypes := #["Elf"]
+    subtypes := #[.elf]
     power := some (.fixed 2)
     toughness := some (.fixed 2)
   }
@@ -101,7 +101,7 @@ unified CR 614.12 / 616.1 ETB replacement pipeline. -/
   let boatDef : CardDef := {
     name := "Phase12 Boat"
     types := #[.artifact]
-    subtypes := #["Vehicle"]
+    subtypes := #[.vehicle]
     power := some (.fixed 4)
     toughness := some (.fixed 4)
     keywords := #[.crew 2]
@@ -403,7 +403,7 @@ unified CR 614.12 / 616.1 ETB replacement pipeline. -/
 
   -- 4. Second combat-damage step `TurnEvent`s (CR 510.4 / 702.7b / 500.9) and derived helpers
   let fsAttackerDef : CardDef :=
-    { (creature "Phase12 First Striker" ManaCost.empty #["Knight"] 2 2) with
+    { (creature "Phase12 First Striker" ManaCost.empty #[.knight] 2 2) with
       keywords := #[Keyword.firstStrike] }
   let gCbt0 :=
     let g := addPermanent (addPermanent miniAfterDraw fsAttackerDef me me) bear me me
@@ -482,7 +482,7 @@ unified CR 614.12 / 616.1 ETB replacement pipeline. -/
     manaCost := ⟨#[.colored .green]⟩
     types := #[.creature]
     supertypes := #[.legendary]
-    subtypes := #["Elf"]
+    subtypes := #[.elf]
     power := some (.fixed 2)
     toughness := some (.fixed 2)
   }
@@ -490,7 +490,7 @@ unified CR 614.12 / 616.1 ETB replacement pipeline. -/
     name := "Phase12 Llanowar Scout"
     manaCost := ⟨#[.colored .green]⟩
     types := #[.creature]
-    subtypes := #["Elf"]
+    subtypes := #[.elf]
     power := some (.fixed 1)
     toughness := some (.fixed 1)
   }
@@ -498,7 +498,7 @@ unified CR 614.12 / 616.1 ETB replacement pipeline. -/
     name := "Phase12 Goblin Scout"
     manaCost := ⟨#[.colored .green]⟩
     types := #[.creature]
-    subtypes := #["Goblin"]
+    subtypes := #[.goblin]
     power := some (.fixed 1)
     toughness := some (.fixed 1)
   }
@@ -790,7 +790,7 @@ unified CR 614.12 / 616.1 ETB replacement pipeline. -/
     name := "Phase12 Black Gate"
     supertypes := #[.legendary]
     types := #[.land]
-    subtypes := #["Gate"]
+    subtypes := #[.gate]
     staticAbilities := #[.entersTappedUnlessPayLife 3]
     activatedAbilities := #[ActivatedAbility.manaAbility (.sequence #[(.colored .black, .const 1)])]
   }
@@ -865,7 +865,7 @@ departed-source `lastKnownBefore?` LKI + Step 4 audits. -/
   let dorkDef : CardDef := {
     name := "Phase13 Mana Dork"
     types := #[.creature]
-    subtypes := #["Elf"]
+    subtypes := #[.elf]
     power := some (.fixed 1)
     toughness := some (.fixed 1)
     activatedAbilities := #[ActivatedAbility.manaAbility (.sequence #[(.colored .green, .const 1)])]
@@ -1105,7 +1105,7 @@ departed-source `lastKnownBefore?` LKI + Step 4 audits. -/
   let gollumDef : CardDef := {
     name := "Phase13 Gollum"
     types := #[.creature]
-    subtypes := #["Halfling"]
+    subtypes := #[.halfling]
     power := some (.fixed 2)
     toughness := some (.fixed 2)
     staticAbilities := #[.asEntersChooseOddEven]
@@ -1113,7 +1113,7 @@ departed-source `lastKnownBefore?` LKI + Step 4 audits. -/
   let mageDef : CardDef := {
     name := "Phase13 Meddling Mage"
     types := #[.creature]
-    subtypes := #["Human", "Wizard"]
+    subtypes := #[.human, .wizard]
     power := some (.fixed 2)
     toughness := some (.fixed 2)
     staticAbilities := #[.asEntersChooseNonlandCardName]
@@ -1121,7 +1121,7 @@ departed-source `lastKnownBefore?` LKI + Step 4 audits. -/
   let emissaryDef : CardDef := {
     name := "Phase13 Emissary"
     types := #[.creature]
-    subtypes := #["Angel"]
+    subtypes := #[.angel]
     power := some (.fixed 7)
     toughness := some (.fixed 7)
     staticAbilities := #[.asEntersChooseCardType]
@@ -1142,7 +1142,7 @@ departed-source `lastKnownBefore?` LKI + Step 4 audits. -/
     staticAbilities := #[.entersTappedUnlessBehold .villain]
   }
   let villainCard : CardDef :=
-    creature "Phase13 Hand Villain" ManaCost.empty #["Villain"] 2 2
+    creature "Phase13 Hand Villain" ManaCost.empty #[.villain] 2 2
   let putAndResolve (base : Game) (cd : CardDef) (act : Game → Game) : Game :=
     let g := insertObject base cd me (.hand me)
     let hid := ((g.player me).hand.filter (fun id => (g.object! id).name == cd.name))[0]!
@@ -1270,7 +1270,7 @@ departed-source `lastKnownBefore?` LKI + Step 4 audits. -/
   let sagaDef : CardDef := {
     name := "Phase13 Saga"
     types := #[.enchantment]
-    subtypes := #["Saga"]
+    subtypes := #[.saga]
     triggeredAbilities := #[
       TriggeredAbility.sagaChapter 1 (Effect.gainLife 1),
       TriggeredAbility.sagaChapter 2 (Effect.gainLife 1),
@@ -1342,7 +1342,7 @@ departed-source `lastKnownBefore?` LKI + Step 4 audits. -/
 
   -- 6. CR 903.3 Commander zone-change persistence & `Start.materializeSeat`.
   let cmdDef : CardDef := {
-    (creature "Phase13 Commander" (ManaCost.ofGeneric 2) #["Hero"] 3 3) with
+    (creature "Phase13 Commander" (ManaCost.ofGeneric 2) #[.hero] 3 3) with
     supertypes := #[.legendary]
   }
   let cmdCfg : StartConfig := {
@@ -1453,11 +1453,11 @@ departed-source `lastKnownBefore?` LKI + Step 4 audits. -/
 
   -- Combat-damage Treasure separation: `combatDamageCreatesTreasureUntilEot` (1 Treasure on player only)
   -- vs Reaver Cleaver `equippedGetsTrampleAndCombatTreasures` (`that many` Treasures on player/planeswalker).
-  let bigBear : CardDef := creature "Phase13 Big Bear" ManaCost.empty #["Bear"] 3 3
+  let bigBear : CardDef := creature "Phase13 Big Bear" ManaCost.empty #[.bear] 3 3
   let cleaverDef : CardDef := {
     name := "Phase13 Cleaver"
     types := #[.artifact]
-    subtypes := #["Equipment"]
+    subtypes := #[.equipment]
     staticAbilities := #[.equippedGetsTrampleAndCombatTreasures 1 1]
   }
   let gTrOne :=
@@ -1513,10 +1513,10 @@ departed-source `lastKnownBefore?` LKI + Step 4 audits. -/
   -- 10. Departed-source `lastKnownBefore?` LKI & Step 4 audits (`effectiveMaxHandSize` timestamps,
   --     filter-scoped Layer 2 control expiration).
   let lethalLifelinker : CardDef := {
-    (creature "Phase13 Lifelinker" ManaCost.empty #["Vampire"] 1 1) with
+    (creature "Phase13 Lifelinker" ManaCost.empty #[.vampire] 1 1) with
     keywords := #[Keyword.lifelink, Keyword.deathtouch]
   }
-  let toughBlocker : CardDef := creature "Phase13 Wall" ManaCost.empty #["Wall"] 0 5
+  let toughBlocker : CardDef := creature "Phase13 Wall" ManaCost.empty #[.wall] 0 5
   let gLki0 := addPermanent (addPermanent miniAfterDraw lethalLifelinker me me) toughBlocker opp opp
   let vamp := (gLki0.battlefield.filter (·.name == "Phase13 Lifelinker"))[0]!
   let wall := (gLki0.battlefield.filter (·.name == "Phase13 Wall"))[0]!
@@ -1677,7 +1677,7 @@ departed-source `lastKnownBefore?` LKI + Step 4 audits. -/
   let tapTwoTargetedDef : CardDef := {
     name := "Phase13 Tap Two Targeted Engine"
     types := #[.creature]
-    subtypes := #["Artificer"]
+    subtypes := #[.artificer]
     power := some (.fixed 2)
     toughness := some (.fixed 2)
     activatedAbilities := #[{
@@ -1777,7 +1777,7 @@ departed-source `lastKnownBefore?` LKI + Step 4 audits. -/
   let crewVehDef : CardDef := {
     name := "Phase13 Crew Skiff"
     types := #[.artifact]
-    subtypes := #["Vehicle"]
+    subtypes := #[.vehicle]
     power := some (.fixed 3)
     toughness := some (.fixed 3)
     keywords := #[.crew 2]
@@ -2129,7 +2129,7 @@ follow-ups (Path of Ancestry scry, `pendingMayCastFromExile`, and
     manaCost := ⟨#[.colored .green]⟩
     types := #[.creature]
     supertypes := #[.legendary]
-    subtypes := #["Elf"]
+    subtypes := #[.elf]
     power := some (.fixed 2)
     toughness := some (.fixed 2)
   }
@@ -2137,7 +2137,7 @@ follow-ups (Path of Ancestry scry, `pendingMayCastFromExile`, and
     name := "Phase13 Altar Elf"
     manaCost := ⟨#[.colored .green]⟩
     types := #[.creature]
-    subtypes := #["Elf"]
+    subtypes := #[.elf]
     keywords := #[Keyword.flash]
     power := some (.fixed 1)
     toughness := some (.fixed 1)
@@ -2305,7 +2305,7 @@ follow-ups (Path of Ancestry scry, `pendingMayCastFromExile`, and
     name := "Phase14 Plus PW"
     supertypes := #[.legendary]
     types := #[.planeswalker]
-    subtypes := #["Chandra"]
+    subtypes := #[.chandra]
     loyalty := some 4
     activatedAbilities := #[{
       cost := CostSpec.ofItems #[.loyalty (.plus 1)]
@@ -2442,18 +2442,18 @@ follow-ups (Path of Ancestry scry, `pendingMayCastFromExile`, and
 
   -- 4. Face-down morph `turnFaceUp` & mid-resolution `{X}` `castExiledAsAbilityResolves`.
   let morphZeroDef : CardDef := {
-    creature "Phase14 Fragile Morph" { symbols := #[.colored .blue] } #["Illusion"] 0 0 with
+    creature "Phase14 Fragile Morph" { symbols := #[.colored .blue] } #[.illusion] 0 0 with
     keywords := #[.morph (CostSpec.ofMana ⟨#[.colored .blue]⟩)]
   }
   let islandDef : CardDef := {
     name := "Phase14 Island"
     types := #[.land]
-    subtypes := #["Island"]
+    subtypes := #[.island]
   }
   let redLandDef : CardDef := {
     name := "Phase14 Mountain"
     types := #[.land]
-    subtypes := #["Mountain"]
+    subtypes := #[.mountain]
   }
   let (morphGatesOk, gMorphRev, gMorphTurned, morphId0, morphLandId) :=
     let g := addPermanent (addPermanent miniAfterDraw morphZeroDef me me) redLandDef me me
@@ -2558,7 +2558,7 @@ follow-ups (Path of Ancestry scry, `pendingMayCastFromExile`, and
   let auraOddEvenDef : CardDef := {
     name := "Phase14 Parity Aura"
     types := #[.enchantment]
-    subtypes := #["Aura"]
+    subtypes := #[.aura]
     staticAbilities := #[.asEntersChooseOddEven]
   }
   let (gAuraPaused, gAuraAttached, auraHostId, auraPermId) :=
@@ -2731,7 +2731,7 @@ follow-ups (Path of Ancestry scry, `pendingMayCastFromExile`, and
     let sagaPlaceholderDef : CardDef := {
       name := "Roads Go Ever, Ever On"
       types := #[.enchantment]
-      subtypes := #["Saga"]
+      subtypes := #[.saga]
     }
     let gS0 := addPermanent (addPermanent miniAfterDraw bear me me) sagaPlaceholderDef me me
     let sbId := (gS0.battlefield.filter (fun (o : GameObject) => o.name == "Event Bear"))[0]!.id
@@ -3040,7 +3040,7 @@ follow-ups (Path of Ancestry scry, `pendingMayCastFromExile`, and
     name := "Phase15 White Dork"
     manaCost := ManaCost.empty
     types := #[.creature]
-    subtypes := #["Human", "Druid"]
+    subtypes := #[.human, .druid]
     power := some (.fixed 2)
     toughness := some (.fixed 2)
     activatedAbilities := #[ActivatedAbility.manaAbility (.sequence #[(.colored .white, .const 1)])]
@@ -3233,7 +3233,7 @@ follow-ups (Path of Ancestry scry, `pendingMayCastFromExile`, and
     name := "Phase15 Artifact Creature"
     manaCost := ManaCost.empty
     types := #[.artifact, .creature]
-    subtypes := #["Construct"]
+    subtypes := #[.construct]
     power := some (.fixed 2)
     toughness := some (.fixed 2)
   }
@@ -3296,7 +3296,7 @@ follow-ups (Path of Ancestry scry, `pendingMayCastFromExile`, and
     name := "Phase15 Target PW"
     supertypes := #[.legendary]
     types := #[.planeswalker]
-    subtypes := #["Jace"]
+    subtypes := #[.jace]
     loyalty := some 3
   }
   let dmgOnceWatcherDef : CardDef := {
@@ -3591,8 +3591,8 @@ follow-ups (Path of Ancestry scry, `pendingMayCastFromExile`, and
     types := #[.artifact]
     staticAbilities := #[.asEntersChooseCreatureType, .chosenTypeCreaturesGet 1 1]
   }
-  let elfDef15 : CardDef := creature "Phase15 Elf" ManaCost.empty #["Elf"] 1 1
-  let gobDef15 : CardDef := creature "Phase15 Goblin" ManaCost.empty #["Goblin"] 2 2
+  let elfDef15 : CardDef := creature "Phase15 Elf" ManaCost.empty #[.elf] 1 1
+  let gobDef15 : CardDef := creature "Phase15 Goblin" ManaCost.empty #[.goblin] 2 2
   let (gBanners, gSingleLifeLki, bannerAndLkiOk) :=
     let g0 := addPermanent (addPermanent miniAfterDraw elfDef15 me me) gobDef15 me me
     let elfId := (g0.battlefield.filter (·.name == "Phase15 Elf"))[0]!.id

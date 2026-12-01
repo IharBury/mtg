@@ -86,20 +86,20 @@ private def passBoth (g : Game) : Game :=
 
 private def bearDef : CardDef :=
   { name := "Phase8 Bear", manaCost := ManaCost.ofGeneric 2
-    types := #[.creature], subtypes := #["Bear"], power := some (.fixed 2), toughness := some (.fixed 2) }
+    types := #[.creature], subtypes := #[.bear], power := some (.fixed 2), toughness := some (.fixed 2) }
 
 private def elfDef : CardDef :=
   { name := "Phase8 Elf", manaCost := ManaCost.ofGeneric 1
-    types := #[.creature], subtypes := #["Elf"], power := some (.fixed 1), toughness := some (.fixed 1) }
+    types := #[.creature], subtypes := #[.elf], power := some (.fixed 1), toughness := some (.fixed 1) }
 
 private def relicDef : CardDef :=
   { name := "Phase8 Relic", manaCost := ManaCost.ofGeneric 1, types := #[.artifact] }
 
 private def basicForest : CardDef :=
-  { name := "Forest", types := #[.land], supertypes := #[.basic], subtypes := #["Forest"] }
+  { name := "Forest", types := #[.land], supertypes := #[.basic], subtypes := #[.forest] }
 
 private def basicIsland : CardDef :=
-  { name := "Island", types := #[.land], supertypes := #[.basic], subtypes := #["Island"] }
+  { name := "Island", types := #[.land], supertypes := #[.basic], subtypes := #[.island] }
 
 /-! ## 1. `stepEnv` across `.bind`, CR 614.6 post-replacement outcomes, & CR 616.1 pause/resume -/
 
@@ -363,7 +363,7 @@ private def basicIsland : CardDef :=
   -- 7b. Saga chapter via unified `Interpreter` (`Effect.chapterAddMana` + lifelink damage forwarding):
   let gMana := afterDraw.applyAbilityEffect p0 (Effect.chapterAddMana (.colored .green)) #[] none
   let llSaga : CardDef := {
-    name := "Phase8 Lifelink Saga", types := #[.enchantment], subtypes := #["Saga"]
+    name := "Phase8 Lifelink Saga", types := #[.enchantment], subtypes := #[.saga]
     keywords := #[Keyword.lifelink]
   }
   let gSaga0 := addPermanent afterDraw llSaga p0 p0

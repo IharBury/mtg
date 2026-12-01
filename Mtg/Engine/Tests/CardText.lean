@@ -275,7 +275,7 @@ open Mtg.Engine.Catalog
     mentions c.abilitiesText "onto the battlefield"
 
 #guard
-  let c := creature "Silent Archdruid" ManaCost.empty #["Elf", "Druid"] 2 2
+  let c := creature "Silent Archdruid" ManaCost.empty #[.elf, .druid] 2 2
     (staticAbilities := #[.otherCreaturesGet #[.elf] 1 1])
     (activatedAbilities := #[ActivatedAbility.manaAbility
       (.sequence #[(.colored .green, .count (.inZones .battlefield (.all #[.hasSubtype (.literal .elf), .controlledBy .you])))])])
@@ -285,7 +285,7 @@ open Mtg.Engine.Catalog
     c.manaAbilities == #[.colored .green]
 
 #guard
-  let c := creature "Silent Weavemaster" ManaCost.empty #["Elf", "Druid"] 1 2
+  let c := creature "Silent Weavemaster" ManaCost.empty #[.elf, .druid] 1 2
     (keywords := #[Keyword.vigilance])
     (triggeredAbilities := #[.onAnotherElfYouControlEntersGets1])
     (activatedAbilities := #[ActivatedAbility.manaAbility
@@ -299,7 +299,7 @@ open Mtg.Engine.Catalog
 
 #guard
   let c := artifact "Silent Spear" ManaCost.empty ""
-    (subtypes := #["Equipment"])
+    (subtypes := #[.equipment])
     (staticAbilities := #[.equippedCreatureGets 2 0])
     (triggeredAbilities := #[.onEnterMayDiscardDraw 2])
     (activatedAbilities := #[equipAbility (ManaCost.ofGeneric 3)])
@@ -309,7 +309,7 @@ open Mtg.Engine.Catalog
 
 #guard
   let c := artifact "Silent Blade" ManaCost.empty ""
-    (subtypes := #["Equipment"])
+    (subtypes := #[.equipment])
     (staticAbilities := #[.equippedCreatureGets 2 1])
     (triggeredAbilities := #[.onEnterTargetOpponentSacrificesCreature])
     (activatedAbilities := #[equipAbility (ManaCost.ofGeneric 2)])
@@ -328,7 +328,7 @@ open Mtg.Engine.Catalog
     mentions c.abilitiesText "{5}{G}{G}"
 
 #guard
-  let c := creature "Silent Attercop" ManaCost.empty #["Spider"] 2 1
+  let c := creature "Silent Attercop" ManaCost.empty #[.spider] 2 1
     (keywords := #[Keyword.reach, Keyword.deathtouch])
     (triggeredAbilities := #[(.onLandYouControlEntersGets 1 1)])
   mentions c.summary "reach" &&
@@ -430,7 +430,7 @@ open Mtg.Engine.Catalog
     mentions c.abilitiesText "scry 1"
 
 #guard
-  let c := creature "Silent Warg" ManaCost.empty #["Wolf"] 2 2
+  let c := creature "Silent Warg" ManaCost.empty #[.wolf] 2 2
     (keywords := #[Keyword.deathtouch])
     (triggeredAbilities := #[.onAttackFerociousGainLife 2])
   mentions c.summary "deathtouch" &&

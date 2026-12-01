@@ -23,10 +23,10 @@ def opp : PlayerId := ⟨1⟩
 def testCause : EventCause := .oneShotEffect (some ⟨1⟩) none (some me)
 
 def bear : CardDef :=
-  creature "Event Bear" ManaCost.empty #["Bear"] 2 2
+  creature "Event Bear" ManaCost.empty #[.bear] 2 2
 
 def hero : CardDef :=
-  creature "Event Hero" ManaCost.empty #["Hero"] 2 2
+  creature "Event Hero" ManaCost.empty #[.hero] 2 2
 
 def holds (g : Game) (cond : Condition) : Game × Bool :=
   (g, EvalExpr.evalCondition g { controller := me } cond)

@@ -67,12 +67,12 @@ open Mtg.Engine.Catalog
   (Effect.dealDamageToCreature 5)).subtypes.any (· == "Adventure")
 #guard (land "Silent Passage" "{T}: Add {C}.").isLand
 #guard (artifact "Silent Spear" (ManaCost.ofGeneric 1) ""
-  (subtypes := #["Equipment"])).isEquipment
+  (subtypes := #[.equipment])).isEquipment
 #guard
   let c := equipment "Silent Blade" (ManaCost.ofGeneric 1) "" (ManaCost.ofGeneric 2)
   c.isEquipment && c.activatedAbilities == #[equipAbility (ManaCost.ofGeneric 2)]
 #guard
-  let c := artifactCreature "Silent Construct" ManaCost.empty #["Construct"] 1 1
+  let c := artifactCreature "Silent Construct" ManaCost.empty #[.construct] 1 1
     (supertypes := #[.legendary])
   c.hasSupertype .legendary && c.hasType .artifact && c.hasType .creature
 #guard (KeywordAbility.mergeAll #[#[Keyword.flying], #[Keyword.trample], #[Keyword.haste]]) ==

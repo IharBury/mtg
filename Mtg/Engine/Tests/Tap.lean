@@ -48,10 +48,10 @@ def attach (g : Game) (aura host : String) : Game :=
   let a := obj g aura
   g.record (GameEvent.attached g.turnNumber (g.snapshot a) (pid g host) (cause := .gameRule .staticAbility))
 
-def folk : CardDef := creature "Townsfolk" ManaCost.empty #["Human"] 1 1
-def scout : CardDef := creature "Scout" ManaCost.empty #["Human"] 1 1
+def folk : CardDef := creature "Townsfolk" ManaCost.empty #[.human] 1 1
+def scout : CardDef := creature "Scout" ManaCost.empty #[.human] 1 1
 def bear : CardDef := creature "Bear" ManaCost.empty #[] 2 2
-def foe : CardDef := creature "Foe" ManaCost.empty #["Human"] 2 2
+def foe : CardDef := creature "Foe" ManaCost.empty #[.human] 2 2
 def grasp : CardDef := enchantment "Grasp" ManaCost.empty ""
 def hawk : CardDef :=
   creature "Hawk" ManaCost.empty #[] 1 1 (keywords := #[Keyword.flying])

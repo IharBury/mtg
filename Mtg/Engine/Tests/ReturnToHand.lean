@@ -22,7 +22,7 @@ def owner : PlayerId := ⟨1⟩
 def bear : CardDef := {
   name := "Grave Bear"
   types := #[.creature]
-  subtypes := #["Elf"]
+  subtypes := #[.elf]
   power := some (.fixed 2)
   toughness := some (.fixed 2)
 }

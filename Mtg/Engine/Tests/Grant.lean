@@ -53,8 +53,8 @@ def strikes (g : Game) (name : String) : Bool :=
 def bear : CardDef := creature "Bear" ManaCost.empty #[] 2 2
 def cub : CardDef := creature "Cub" ManaCost.empty #[] 1 1
 def foe : CardDef := creature "Foe" ManaCost.empty #[] 3 3
-def axe : CardDef := artifact "Axe" ManaCost.empty "" (subtypes := #["Equipment"])
-def bow : CardDef := artifact "Bow" ManaCost.empty "" (subtypes := #["Equipment"])
+def axe : CardDef := artifact "Axe" ManaCost.empty "" (subtypes := #[.equipment])
+def bow : CardDef := artifact "Bow" ManaCost.empty "" (subtypes := #[.equipment])
 def cloak : CardDef := enchantment "Cloak" ManaCost.empty ""
 def ring : CardDef := artifact "Ring" ManaCost.empty ""
 

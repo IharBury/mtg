@@ -22,7 +22,7 @@ def opp : PlayerId := ⟨1⟩
 def elf : CardDef := {
   name := "Mill Elf"
   types := #[.creature]
-  subtypes := #["Elf"]
+  subtypes := #[.elf]
   power := some (.fixed 1)
   toughness := some (.fixed 1)
 }

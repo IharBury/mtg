@@ -119,7 +119,7 @@ private def passBothPlayers (g : Game) : Game :=
   let notALand : CardDef := {
     name := "P5 Mountain Bear"
     types := #[.creature]
-    subtypes := #["Mountain"]
+    subtypes := #[.mountain]
     power := some (.fixed 2)
     toughness := some (.fixed 2)
   }
@@ -139,7 +139,7 @@ private def passBothPlayers (g : Game) : Game :=
     name := "P5 Ancient Spire"
     supertypes := #[.legendary, .snow]
     types := #[.artifact, .land]
-    subtypes := #["Locus"]
+    subtypes := #[.locus]
     activatedAbilities := #[
       ActivatedAbility.manaSimple .colorless,
       { cost := CostSpec.ofGeneric 1, effect := Effect.gainLife 1 }
@@ -536,7 +536,7 @@ private def passBothPlayers (g : Game) : Game :=
   let equipCard : CardDef := {
     name := "P5 Test Sword"
     types := #[.artifact]
-    subtypes := #["Equipment"]
+    subtypes := #[.equipment]
   }
   let legCard : CardDef := {
     name := "P5 Legend"
@@ -859,7 +859,7 @@ private def passBothPlayers (g : Game) : Game :=
   let crewManaVehicle : CardDef := {
     name := "P5 Solar Barge"
     types := #[.artifact]
-    subtypes := #["Vehicle"]
+    subtypes := #[.vehicle]
     activatedAbilities := #[{
       cost := CostSpec.crewCost 2
       effect := { body := Instruction.addMana { spec := .fixed #[.colored .red, .colored .red] } }

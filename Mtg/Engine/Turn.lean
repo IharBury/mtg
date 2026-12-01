@@ -159,7 +159,6 @@ deriving DecidableEq, Repr, Inhabited, BEq
 /-- Anchor where an extra step is inserted (CR 500.9). -/
 inductive StepAnchor where
   | afterCurrent
-  | beginningOfNextUpkeep
 deriving DecidableEq, Repr, Inhabited, BEq
 
 end Mtg.Engine

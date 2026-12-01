@@ -806,7 +806,7 @@ def triggerSacDamagersRingTempts : Effect :=
       .forEach (.eachPlayer .opponent) ⟨0⟩
         (.moveZone (.inZones .battlefield (.all #[
             .hasType .creature, .controlledBy (.ofExpr (.stepPlayers ⟨0⟩)),
-            .dealtDamageThisTurn true (some (.player .you)) true]))
+            .history (.dealtDamageThisTurn true (some (.player .you)) true)]))
           .graveyard .sacrifice
           { choice? := some { chooser := .player (.stepPlayers ⟨0⟩), count := .exact (.const 1) } }),
       .player (.temptWithRing .you)
@@ -1061,7 +1061,7 @@ def enterTapOppCantUntapWhileControl : Effect :=
   { targets := .oppCreature
     body := .seq #[
       Instruction.tap (.target 0),
-      .installEffect (.applyContinuous (.whileOnBattlefield .this) (.target 0)
+      .installEffect (.applyContinuous (.whileInZone .this .battlefield) (.target 0)
         (.applyRule (.game (.cantBecomeUntapped .self))))
     ] }
 
@@ -1138,7 +1138,7 @@ def enterTapLoseAbilitiesWhileSource : Effect :=
     body := .seq #[
       Instruction.tap (.target 0),
       Instruction.ifThen (.exists .this)
-        (Instruction.loseAllAbilities (.target 0) (.whileOnBattlefield .this))
+        (Instruction.loseAllAbilities (.target 0) (.whileInZone .this .battlefield))
     ] }
 
 def enterRevealDiscardFromHand : Effect :=
@@ -1189,7 +1189,7 @@ def stepCopyTaskmaster : Effect :=
         .setName "Taskmaster, Mercenary Mimic",
         .addSupertypes #[.legendary],
         .addTypes #[.creature],
-        .replaceCreatureSubtypes #[.human, .mercenary, .villain]
+        .replaceCreatureSubtypes #[.human, CardSubtype.ofName! "Mercenary", .villain]
       ])) }
 
 def stepHarnessedFlicker : Effect :=
@@ -1473,9 +1473,9 @@ def castingMayPayHasteUnblockable : Effect :=
         word := .when
         pattern := .youCastNoncreature
         effect := {
-          targets := (.ofDomain (.object .battlefield (.all #[.hasType .creature, .hasKeyword .haste])))
+          targets := (.ofDomain (.object .battlefield (.all #[.hasType .creature, .hasKeyword (.simple .haste)])))
           body := .installEffect (.applyContinuous .untilEndOfTurn (.target 0)
-            (.applyRule (.combat (.cantBeBlockedBy .self (.not (.hasKeyword .haste))))))
+            (.applyRule (.combat (.cantBeBlockedBy .self (.not (.hasKeyword (.simple .haste)))))))
         }
       }) }
 

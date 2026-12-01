@@ -105,7 +105,7 @@ open OracleNorm
 #guard parseManaCost "{W}" == some (ManaCost.ofColor .white)
 #guard parseManaCost "{G/U}" == some (ManaCost.ofHybrid .green .blue)
 #guard (parseTypeLine "Legendary Creature — Dwarf Scout").toOption ==
-  some (#[.legendary], #[.creature], #["Dwarf", "Scout"])
+  some (#[.legendary], #[.creature], #[.dwarf, .scout])
 #guard parsePT "2/2" == some (.fixed 2, .fixed 2)
 #guard parsePT "2/3" == some (.fixed 2, .fixed 3)
 #guard parsePT "-1/-1" == some (.fixed (-1), .fixed (-1))
@@ -215,28 +215,28 @@ open OracleNorm
 #guard CardType.all.all fun t =>
   (parseTypeLine t.englishName).toOption == some (#[], #[t], #[])
 #guard (parseTypeLine "Artifact Creature — Golem").toOption ==
-  some (#[], #[.artifact, .creature], #["Golem"])
+  some (#[], #[.artifact, .creature], #[.golem])
 #guard (parseTypeLine "Kindred Enchantment — Faerie").toOption ==
-  some (#[], #[.kindred, .enchantment], #["Faerie"])
+  some (#[], #[.kindred, .enchantment], #[.faerie])
 #guard (parseTypeLine "kindred instant — goblin").toOption ==
-  some (#[], #[.kindred, .instant], #["goblin"])
+  some (#[], #[.kindred, .instant], #[.goblin])
 #guard (parseTypeLine "Legendary Planeswalker — Jace").toOption ==
-  some (#[.legendary], #[.planeswalker], #["Jace"])
+  some (#[.legendary], #[.planeswalker], #[.jace])
 #guard (parseTypeLine "Battle — Siege").toOption ==
-  some (#[], #[.battle], #["Siege"])
+  some (#[], #[.battle], #[.siege])
 #guard (parseTypeLine "Dungeon — Undercity").toOption ==
-  some (#[], #[.dungeon], #["Undercity"])
+  some (#[], #[.dungeon], #[.undercity])
 #guard Supertype.all.all fun s =>
   (parseTypeLine s!"{s} Creature").toOption == some (#[s], #[.creature], #[])
 #guard Supertype.all.all fun s =>
   (parseTypeLine (s.englishName.map Char.toUpper ++ " Land")).toOption ==
     some (#[s], #[.land], #[])
 #guard (parseTypeLine "Basic Snow Land — Island").toOption ==
-  some (#[.basic, .snow], #[.land], #["Island"])
+  some (#[.basic, .snow], #[.land], #[.island])
 #guard (parseTypeLine "LEGENDARY snow Creature — Elemental").toOption ==
-  some (#[.legendary, .snow], #[.creature], #["Elemental"])
+  some (#[.legendary, .snow], #[.creature], #[.elemental])
 #guard (parseTypeLine "World Enchantment — Aura").toOption ==
-  some (#[.world], #[.enchantment], #["Aura"])
+  some (#[.world], #[.enchantment], #[.aura])
 #guard (parseTypeLine "Legendary Sorcery").toOption ==
   some (#[.legendary], #[.sorcery], #[])
 #guard (parseTypeLine "Legendary Instant").toOption ==
@@ -244,7 +244,7 @@ open OracleNorm
 #guard (parseTypeLine "Ongoing Scheme").toOption ==
   some (#[.ongoing], #[.scheme], #[])
 #guard (parseTypeLine "Plane — Bolas's Meditation Realm").toOption ==
-  some (#[], #[.plane], #["Bolas's Meditation Realm"])
+  some (#[], #[.plane], #[.bolassMeditationRealm])
 #guard (parseTypeLine "Phenomenon").toOption == some (#[], #[.phenomenon], #[])
 #guard (parseTypeLine "Conspiracy").toOption == some (#[], #[.conspiracy], #[])
 #guard (parseTypeLine "Vanguard").toOption == some (#[], #[.vanguard], #[])
@@ -490,7 +490,7 @@ open OracleNorm
 #guard (parseOracleCard "Undercity\nDungeon — Undercity").toOption.map
     (fun c => c.hasType .dungeon && c.hasSubtype .undercity) == some true
 #guard (parseOracleCard "Tazeem\nPlane — Zendikar").toOption.map
-    (fun c => c.hasType .plane && c.subtypes == #["Zendikar"]) == some true
+    (fun c => c.hasType .plane && c.subtypes == #[.zendikar]) == some true
 #guard (parseOracleCard "Interplanar Tunnel\nPhenomenon").toOption.map
     (fun c => c.hasType .phenomenon && c.subtypes.isEmpty) == some true
 #guard (parseOracleCard "All in Good Time\nOngoing Scheme").toOption.map
@@ -543,43 +543,43 @@ open OracleNorm
       (.costMod (.spells .you (.hasType .planeswalker)) (.reduceGeneric (.const 2)))))
 
 #guard artifactTypes.all fun s =>
-  (parseTypeLine s!"Artifact — {s}").toOption == some (#[], #[.artifact], #[s])
+  (parseTypeLine s!"Artifact — {s}").toOption == some (#[], #[.artifact], #[CardSubtype.ofName! s])
 #guard enchantmentTypes.all fun s =>
-  (parseTypeLine s!"Enchantment — {s}").toOption == some (#[], #[.enchantment], #[s])
+  (parseTypeLine s!"Enchantment — {s}").toOption == some (#[], #[.enchantment], #[CardSubtype.ofName! s])
 #guard landTypes.all fun s =>
-  (parseTypeLine s!"Land — {s}").toOption == some (#[], #[.land], #[s])
+  (parseTypeLine s!"Land — {s}").toOption == some (#[], #[.land], #[CardSubtype.ofName! s])
 #guard planeswalkerTypes.all fun s =>
-  (parseTypeLine s!"Planeswalker — {s}").toOption == some (#[], #[.planeswalker], #[s])
+  (parseTypeLine s!"Planeswalker — {s}").toOption == some (#[], #[.planeswalker], #[CardSubtype.ofName! s])
 #guard spellTypes.all fun s =>
-  (parseTypeLine s!"Instant — {s}").toOption == some (#[], #[.instant], #[s])
+  (parseTypeLine s!"Instant — {s}").toOption == some (#[], #[.instant], #[CardSubtype.ofName! s])
 #guard creatureTypes.all fun s =>
-  (parseTypeLine s!"Creature — {s}").toOption == some (#[], #[.creature], #[s])
+  (parseTypeLine s!"Creature — {s}").toOption == some (#[], #[.creature], #[CardSubtype.ofName! s])
 #guard planarTypes.all fun s =>
-  (parseTypeLine s!"Plane — {s}").toOption == some (#[], #[.plane], #[s])
+  (parseTypeLine s!"Plane — {s}").toOption == some (#[], #[.plane], #[CardSubtype.ofName! s])
 #guard (parseTypeLine "Dungeon — Undercity").toOption ==
-  some (#[], #[.dungeon], #["Undercity"])
+  some (#[], #[.dungeon], #[.undercity])
 #guard (parseTypeLine "Battle — Siege").toOption ==
-  some (#[], #[.battle], #["Siege"])
+  some (#[], #[.battle], #[.siege])
 #guard (parseTypeLine "Creature — Human Time Lord").toOption ==
-  some (#[], #[.creature], #["Human", "Time Lord"])
+  some (#[], #[.creature], #[.human, .timeLord])
 #guard (parseTypeLine "Kindred Instant — Time Lord").toOption ==
-  some (#[], #[.kindred, .instant], #["Time Lord"])
+  some (#[], #[.kindred, .instant], #[.timeLord])
 #guard (parseTypeLine "Land — Urza’s Mine").toOption ==
-  some (#[], #[.land], #["Urza's", "Mine"])
+  some (#[], #[.land], #[.urzas, .mine])
 
 #guard (parseOracleCard "Romana\n{2}{U}\nCreature — Time Lord\n1/1\nOther Time Lord creatures you control get +1/+1.").toOption.bind
-    (fun c => c.subtypes == #["Time Lord"] &&
+    (fun c => c.subtypes == #[.timeLord] &&
       c.staticAbilities[0]? == some (.otherCreaturesGet #[.timeLord] 1 1)) == some true
 #guard (parseOracleCard "Pack\n{1}{G}\nCreature — Mouse\n1/1\nOther Mice and Time Lords you control have trample.").toOption.bind
     (fun c => c.staticAbilities[0]?) ==
     some (.otherCreaturesHaveTrample #[.mouse, .timeLord])
 #guard (parseOracleCard "Worker\n{3}\nArtifact Creature — Assembly-Worker\n2/2\nAssembly-Workercycling {4}").toOption.map
-    (fun c => c.subtypes == #["Assembly-Worker"] &&
+    (fun c => c.subtypes == #[.assemblyWorker] &&
       c.keywords == #[.cycling (some (.hasSubtype (.literal .assemblyWorker))) (CostSpec.ofMana (ManaCost.ofGeneric 4))] &&
       c.allActivatedAbilities[0]? ==
         some (Catalog.typecyclingAbility "Assembly-Worker" (ManaCost.ofGeneric 4))) == some true
 #guard (parseOracleCard "Doctor\n{U}\nCreature — Time Lord Doctor\n1/1\nTime Lordcycling {2}").toOption.map
-    (fun c => c.subtypes == #["Time Lord", "Doctor"] &&
+    (fun c => c.subtypes == #[.timeLord, .doctor] &&
       c.keywords == #[.cycling (some (.hasSubtype (.literal .timeLord))) (CostSpec.ofMana (ManaCost.ofGeneric 2))] &&
       c.allActivatedAbilities[0]? ==
         some (Catalog.typecyclingAbility "Time Lord" (ManaCost.ofGeneric 2))) == some true
@@ -632,7 +632,7 @@ private def towashiChaosAbility : String :=
   | .error a, .error b => a == b
   | _, _ => false
 #guard (parseOracleCard "Towashi\nPlane — Kamigawa\n{CHAOS} Menace").toOption.map
-    (fun c => c.hasType .plane && c.subtypes == #["Kamigawa"] && KeywordAbility.hasMenace c.keywords) ==
+    (fun c => c.hasType .plane && c.subtypes == #[.kamigawa] && KeywordAbility.hasMenace c.keywords) ==
     some true
 #guard (parseOracleCard "Towashi\nPlane — Kamigawa\n{chaos}\nMenace").toOption.map
     (fun c => KeywordAbility.hasMenace c.keywords) == some true
@@ -1433,7 +1433,7 @@ private def roundTripsOracleCard (raw : String) : Bool :=
   Parser.parseCondition "you control a Plains"
 #guard (Parser.parseConditionWith { mode := .static } "its power is 3 or less").isSome
 #guard Parser.parseStaticCondition? "it targets a creature that was dealt damage this turn" ==
-  some (StaticAbility.condTargetsCreature .wasDealtDamageThisTurn)
+  some (StaticAbility.condTargetsCreature (.history .wasDealtDamageThisTurn))
 #guard Parser.parseConditionWith { mode := .instr } "this is the first time this ability has resolved this turn" ==
   some (.turnHistory (.nthResolutionThisTurn 1))
 #guard (ManaSpendRestriction.parseOracle? "Spend this mana only to cast creature spells.").isSome
@@ -1451,4 +1451,67 @@ private def roundTripsOracleCard (raw : String) : Bool :=
   | .ok c2 => c == c2
   | .error _ => false
 
+/-! ### Phase 10: `parseTypeLine`, `DiscourseBind` Total Traversals, & Canonical Round-Trips -/
+
+-- `parseTypeLine` rejects unknown subtypes and canonicalizes known subtypes into `Array CardSubtype`.
+#guard (parseTypeLine "Creature — Flibbertigibbet").toOption.isNone
+#guard (parseTypeLine "Creature — ELF warrior").toOption == some (#[], #[.creature], #[.elf, .warrior])
+
+-- Total `AstFold`/`AstTransform` in `DiscourseBind`: `instrMentionsVar`, `substInstrX`, and
+-- `normalizeBoundVars` reach nested `CreateOp`, `MoveMods`, `PermanentOp`, `InstallEffectOp`, and `ForEach`.
+#guard Parser.instrMentionsVar ⟨7⟩
+  (.create (.tokens .you (.const 1) .elf { attackingPlayer? := some (.stepPlayers ⟨7⟩) }))
+#guard Parser.instrMentionsVar ⟨7⟩
+  (.permanent (.attach (.stepObjects ⟨7⟩) .this))
+#guard Parser.instrMentionsVar ⟨7⟩
+  (.moveZone .this (.battlefield .controller) .put { enterCounters := #[(.plusOnePlusOne, .stepMetric .movedCount ⟨7⟩)] })
+#guard Parser.substInstrX (.const 4)
+  (.create (.tokens .you .chosenX .elf {})) ==
+  .create (.tokens .you (.const 4) .elf {})
+#guard Parser.substInstrX (.const 3)
+  (.moveZone .this (.battlefield .controller) .put { enterCounters := #[(.plusOnePlusOne, .chosenX)] }) ==
+  .moveZone .this (.battlefield .controller) .put { enterCounters := #[(.plusOnePlusOne, .const 3)] }
+
+-- `normalizeBoundVars` preserves independent lexical `VarId` scopes inside granted `ActivatedAbility`
+-- (`Q, Stacking the Deck` pattern) while normalizing outer `bind` variables sequentially from `0`.
+#guard
+  let innerGranted : ActivatedAbility := {
+    cost := CostSpec.tapOnly
+    effect := {
+      body := .bind ⟨9⟩ (Instruction.drawFixed 1)
+        (Instruction.ifThen (.stepSucceeded ⟨9⟩) (Instruction.gainLifeFixed 1))
+    }
+  }
+  let outer : Instruction :=
+    .bind ⟨5⟩ (Instruction.drawFixed 1)
+      (.installEffect (.applyContinuous .untilEndOfTurn (.stepObjects ⟨5⟩)
+        (.grantActivated #[innerGranted])))
+  let expectedInner : ActivatedAbility := {
+    cost := CostSpec.tapOnly
+    effect := {
+      body := .bind ⟨0⟩ (Instruction.drawFixed 1)
+        (Instruction.ifThen (.stepSucceeded ⟨0⟩) (Instruction.gainLifeFixed 1))
+    }
+  }
+  Parser.normalizeBoundVars outer ==
+    .bind ⟨0⟩ (Instruction.drawFixed 1)
+      (.installEffect (.applyContinuous .untilEndOfTurn (.stepObjects ⟨0⟩)
+        (.grantActivated #[expectedInner])))
+
+-- Canonicalized `ManaProductionSpec` (without `chooseColorPrefix`/`filterPairFormat`) and
+-- `CustomTokenSpec` (without `useCardNameShorthand`) round-trip structurally.
+#guard [
+  "Filter Test\nLand\n{W/B}, {T}: Add {W}{W}, {W}{B}, or {B}{B}.",
+  "Color Count Land\nLand\n{T}: Choose a color. Add one mana of that color for each Elf you control.",
+  "Lotus Maker\n{2}\nSorcery\nCreate a Lotus token.",
+  "Cookie Maker\n{2}\nSorcery\nCreate a Gingerbrute token."
+].all fun raw =>
+  match parseOracleCard raw with
+  | .ok c =>
+    match parseOracleCard (renderFullOracle c) with
+    | .ok c2 => c == c2
+    | .error _ => false
+  | .error _ => false
+
 end Mtg.Engine.Tests
+

@@ -1,4 +1,5 @@
 import Mtg.Engine.Card.Primitives
+import Mtg.Engine.Card.TextChangeDerive
 import Mtg.Engine.Card.ManaTypes
 import Mtg.Engine.Mana
 import Mtg.Engine.Card.Text
@@ -12,12 +13,12 @@ Pure, side-effect-free expression ASTs evaluated over `(Game, EvalEnv)` (and
 anchored to the 6 November 2026 Comprehensive Rules:
 
 - `VarId`, `CmpOp`, `ArithOp`, `AggOp`, `LibraryPosSpec`
-- `PlayerFilter` / `PlayerPred` / `PlayerExpr` (12 constructors)
-- `ObjectPred` (39 constructors) / `ObjectFilter` / `ObjectExpr` (16 constructors)
-- `ValueExpr` (18 constructors)
-- `Condition` (15 constructors)
-- `DurationExpr` (13 constructors, 1-to-1 with `EffectDuration`)
-- `HasTextChange` functorial Layer 3 instances (CR 612.2 / 613.1c)
+- `SimpleKeyword`, `ParamKeywordTag`, `KeywordTag`
+- `PlayerFilter` / `PlayerPred` / `PlayerExpr`
+- `ObjectHistoryPred` / `ObjectPred` / `ObjectFilter` / `ObjectExpr`
+- `ValueExpr`, `Condition`, `DurationExpr`
+- Derived functorial Layer 3 `HasTextChange` instances (CR 612.2 / 613.1c)
+- Total `ExprFold` / `ExprTransform` traversals over all Layer-1 AST nodes
 - `PrintCtx` and `ToOracle` canonical Oracle printers
 
 Every `inductive` in this module stays at < 40 constructors (`< 17%` of the
@@ -109,54 +110,6 @@ inductive ObjectMetric where
   | name
 deriving DecidableEq, Repr, Inhabited, BEq
 
-/-- Subtype category counted by `ValueExpr.subtypeCount` (CR 205.3). -/
-inductive SubtypeCategory where
-  | any
-  | artifact
-  | enchantment
-  | land
-  | basicLand
-  | planeswalker
-  | spell
-  | creature
-  | planar
-  | dungeon
-  | battle
-deriving DecidableEq, Repr, Inhabited, BEq
-
-namespace SubtypeCategory
-
-/-- Whether `sub` belongs to `cat` (CR 205.3 / 305.6). -/
-def matchesSubtype (cat : SubtypeCategory) (sub : CardSubtype) : Bool :=
-  match cat with
-  | .any => true
-  | .artifact => sub.kind == .artifact
-  | .enchantment => sub.kind == .enchantment
-  | .land => sub.kind == .land
-  | .basicLand =>
-    sub == .plains || sub == .island || sub == .swamp || sub == .mountain || sub == .forest
-  | .planeswalker => sub.kind == .planeswalker
-  | .spell => sub.kind == .spell
-  | .creature => sub.kind == .creature
-  | .planar => sub.kind == .planar
-  | .dungeon => sub.kind == .dungeon
-  | .battle => sub.kind == .battle
-
-def oraclePhrase : SubtypeCategory → String
-  | .any => "subtypes"
-  | .artifact => "artifact types"
-  | .enchantment => "enchantment types"
-  | .land => "land types"
-  | .basicLand => "basic land types"
-  | .planeswalker => "planeswalker types"
-  | .spell => "spell types"
-  | .creature => "creature types"
-  | .planar => "planar types"
-  | .dungeon => "dungeon types"
-  | .battle => "battle types"
-
-end SubtypeCategory
-
 /-- Numeric metric queried on a player (`ValueExpr.playerMetric` / `PlayerPred.metric`). -/
 inductive PlayerMetric where
   | one
@@ -206,8 +159,6 @@ inductive TriggerPlayerRole where
   | actor
   | caster
   | damagedPlayer
-  | attackedPlayer
-  | targetPlayer
   | controllerOfSubject
   | ownerOfSubject
   | giftOpponent
@@ -237,16 +188,7 @@ inductive SubtypeRef where
   | literal (subtype : CardSubtype)
   | chosenOnSource
   | fromStep (v : VarId)
-deriving DecidableEq, Repr, Inhabited, BEq
-
-instance : HasTextChange SubtypeRef where
-  applyTextChanges tcs r :=
-    if tcs.isEmpty then r
-    else
-      match r with
-      | .literal s => .literal (HasTextChange.applyTextChanges tcs s)
-      | .chosenOnSource => .chosenOnSource
-      | .fromStep v => .fromStep v
+deriving DecidableEq, Repr, Inhabited, BEq, HasTextChange
 
 /-- Color reference: printed literal, color chosen on the source, commander color identity,
 or color chosen by an earlier step (`VarId`) (CR 105 / 614.12 / 903.4). -/
@@ -255,17 +197,7 @@ inductive ColorRef where
   | chosenOnSource
   | commanderIdentity
   | fromStep (v : VarId)
-deriving DecidableEq, Repr, Inhabited, BEq
-
-instance : HasTextChange ColorRef where
-  applyTextChanges tcs r :=
-    if tcs.isEmpty then r
-    else
-      match r with
-      | .literal c => .literal (HasTextChange.applyTextChanges tcs c)
-      | .chosenOnSource => .chosenOnSource
-      | .commanderIdentity => .commanderIdentity
-      | .fromStep v => .fromStep v
+deriving DecidableEq, Repr, Inhabited, BEq, HasTextChange
 
 /-- Card name reference: printed literal or card name chosen on the source (CR 201.4 / 614.12). -/
 inductive NameRef where
@@ -282,8 +214,197 @@ inductive ParityRef where
   | fromStep (v : VarId)
 deriving DecidableEq, Repr, Inhabited, BEq
 
+/-- Parameter-free CR 702 keyword abilities (37 unit constructors). -/
+inductive SimpleKeyword where
+  /-- CR 702.9 -/
+  | flying
+  /-- CR 702.7 -/
+  | firstStrike
+  /-- CR 702.4 -/
+  | doubleStrike
+  /-- CR 702.2 -/
+  | deathtouch
+  /-- CR 702.147: can't block; when it attacks, sacrifice it at end of combat. -/
+  | decayed
+  /-- CR 702.3 -/
+  | defender
+  /-- CR 702.83: whenever a creature you control attacks alone, it gets +1/+1 until EOT. -/
+  | exalted
+  /-- CR 702.8 -/
+  | flash
+  /-- CR 702.10 -/
+  | haste
+  /-- CR 702.12 -/
+  | indestructible
+  /-- CR 702.15 -/
+  | lifelink
+  /-- CR 702.111 -/
+  | menace
+  /-- CR 702.17 -/
+  | reach
+  /-- CR 702.19 -/
+  | trample
+  /-- CR 702.20 -/
+  | vigilance
+  /-- CR 702.28 -/
+  | shadow
+  /-- CR 702.73 -/
+  | changeling
+  /-- CR 702.61 -/
+  | splitSecond
+  /-- CR 702.51 -/
+  | convoke
+  /-- CR 702.126 -/
+  | improvise
+  /-- CR 702.131 -/
+  | ascend
+  /-- HOB keyword ability granting `PlayerDesignation.enduringStory`. -/
+  | storied
+  /-- CR 702.145 -/
+  | daybound
+  /-- CR 702.145 -/
+  | nightbound
+  /-- CR 702.108 -/
+  | prowess
+  /-- CR 702.85 -/
+  | cascade
+  /-- CR 702.116 -/
+  | myriad
+  /-- CR 702.93 -/
+  | undying
+  /-- CR 702.101 -/
+  | extort
+  /-- CR 702.184 -/
+  | station
+  /-- CR 702.44 -/
+  | sunburst
+  /-- CR 702.18 -/
+  | shroud
+  /-- CR 702.36 -/
+  | fear
+  /-- CR 702.91 -/
+  | battleCry
+  /-- CR 702.121 -/
+  | melee
+  /-- CR 702.88 -/
+  | rebound
+  /-- CR 702.125 -/
+  | undaunted
+deriving DecidableEq, Repr, Inhabited, BEq
+
+namespace SimpleKeyword
+
+/-- Lowercase Oracle name of `kw`. -/
+def oracleName : SimpleKeyword → String
+  | .flying => "flying"
+  | .firstStrike => "first strike"
+  | .doubleStrike => "double strike"
+  | .deathtouch => "deathtouch"
+  | .decayed => "decayed"
+  | .defender => "defender"
+  | .exalted => "exalted"
+  | .flash => "flash"
+  | .haste => "haste"
+  | .indestructible => "indestructible"
+  | .lifelink => "lifelink"
+  | .menace => "menace"
+  | .reach => "reach"
+  | .trample => "trample"
+  | .vigilance => "vigilance"
+  | .shadow => "shadow"
+  | .changeling => "changeling"
+  | .splitSecond => "split second"
+  | .convoke => "convoke"
+  | .improvise => "improvise"
+  | .ascend => "ascend"
+  | .storied => "storied"
+  | .daybound => "daybound"
+  | .nightbound => "nightbound"
+  | .prowess => "prowess"
+  | .cascade => "cascade"
+  | .myriad => "myriad"
+  | .undying => "undying"
+  | .extort => "extort"
+  | .station => "station"
+  | .sunburst => "sunburst"
+  | .shroud => "shroud"
+  | .fear => "fear"
+  | .battleCry => "battle cry"
+  | .melee => "melee"
+  | .rebound => "rebound"
+  | .undaunted => "undaunted"
+
+/-- Every `SimpleKeyword` in canonical display order. -/
+def all : List SimpleKeyword := [
+  .flash, .haste, .vigilance, .flying, .menace, .shroud, .indestructible, .reach,
+  .trample, .deathtouch, .decayed, .defender, .exalted, .lifelink,
+  .firstStrike, .doubleStrike, .fear, .storied, .prowess, .ascend, .shadow,
+  .changeling, .splitSecond, .convoke, .improvise, .daybound, .nightbound,
+  .cascade, .myriad, .undying, .extort, .station, .sunburst,
+  .battleCry, .melee, .rebound, .undaunted
+]
+
+/-- Parse a case-insensitive Oracle name into a `SimpleKeyword`. -/
+def ofName? (s : String) : Option SimpleKeyword :=
+  match s.trimAscii.copy.map Char.toLower with
+  | "flying" => some .flying
+  | "first strike" => some .firstStrike
+  | "double strike" => some .doubleStrike
+  | "deathtouch" => some .deathtouch
+  | "decayed" => some .decayed
+  | "defender" => some .defender
+  | "exalted" => some .exalted
+  | "flash" => some .flash
+  | "haste" => some .haste
+  | "indestructible" => some .indestructible
+  | "lifelink" => some .lifelink
+  | "menace" => some .menace
+  | "reach" => some .reach
+  | "trample" => some .trample
+  | "vigilance" => some .vigilance
+  | "shadow" => some .shadow
+  | "changeling" => some .changeling
+  | "split second" => some .splitSecond
+  | "convoke" => some .convoke
+  | "improvise" => some .improvise
+  | "ascend" => some .ascend
+  | "storied" => some .storied
+  | "daybound" => some .daybound
+  | "nightbound" => some .nightbound
+  | "prowess" => some .prowess
+  | "cascade" => some .cascade
+  | "myriad" => some .myriad
+  | "undying" => some .undying
+  | "extort" => some .extort
+  | "station" => some .station
+  | "sunburst" => some .sunburst
+  | "shroud" => some .shroud
+  | "fear" => some .fear
+  | "battle cry" => some .battleCry
+  | "melee" => some .melee
+  | "rebound" => some .rebound
+  | "undaunted" => some .undaunted
+  | _ => none
+
+/-- True when multiple instances of `kw` trigger or apply separately
+(CR 702.44d / 702.83b / 702.85 / 702.91b / 702.101b / 702.108b / 702.116b /
+702.121b / 702.125b). -/
+def isCumulative : SimpleKeyword → Bool
+  | .sunburst | .prowess | .cascade | .exalted | .myriad | .extort
+  | .battleCry | .melee | .undaunted => true
+  | _ => false
+
+instance : ToString SimpleKeyword := ⟨oracleName⟩
+
+end SimpleKeyword
+
 /-- Parameterized CR 702 keyword tag matched by `KeywordTag.param`. -/
 inductive ParamKeywordTag where
+  | hexproof
+  | ward
+  | toxic
+  | protection
+  | landwalk (subtype? : Option CardSubtype := none)
   | affinity
   | equip
   | cycling
@@ -301,11 +422,17 @@ inductive ParamKeywordTag where
   | suspend
   | replicate
   | hideaway
-deriving DecidableEq, Repr, Inhabited, BEq
+deriving DecidableEq, Repr, Inhabited, BEq, HasTextChange
 
 namespace ParamKeywordTag
 
 def oracleName : ParamKeywordTag → String
+  | .hexproof => "hexproof"
+  | .ward => "ward"
+  | .toxic => "toxic"
+  | .protection => "protection"
+  | .landwalk (some sub) => s!"{sub.englishName.map Char.toLower}walk"
+  | .landwalk none => "landwalk"
   | .affinity => "affinity"
   | .equip => "equip"
   | .cycling => "cycling"
@@ -324,194 +451,65 @@ def oracleName : ParamKeywordTag → String
   | .replicate => "replicate"
   | .hideaway => "hideaway"
 
-end ParamKeywordTag
-
-/-- Additional parameter-free CR 702 keyword tags grouped under `KeywordTag.extra`
-to preserve the `< 40` constructor budget on `KeywordTag`. -/
-inductive ExtraKeywordTag where
-  | shroud
-  | fear
-  | battleCry
-  | melee
-  | rebound
-  | undaunted
-deriving DecidableEq, Repr, Inhabited, BEq
-
-namespace ExtraKeywordTag
-
-def oracleName : ExtraKeywordTag → String
-  | .shroud => "shroud"
-  | .fear => "fear"
-  | .battleCry => "battle cry"
-  | .melee => "melee"
-  | .rebound => "rebound"
-  | .undaunted => "undaunted"
-
-end ExtraKeywordTag
-
-/-- Keyword identity tested by `ObjectPred.hasKeyword` (CR 702; 38 constructors). -/
-inductive KeywordTag where
-  | flying
-  | firstStrike
-  | doubleStrike
-  | deathtouch
-  | decayed
-  | defender
-  | exalted
-  | flash
-  | haste
-  | hexproof
-  | indestructible
-  | lifelink
-  | menace
-  | reach
-  | shadow
-  | trample
-  | vigilance
-  | changeling
-  | splitSecond
-  | convoke
-  | improvise
-  | ascend
-  | storied
-  | daybound
-  | nightbound
-  | prowess
-  | cascade
-  | myriad
-  | undying
-  | extort
-  | station
-  | sunburst
-  | ward
-  | toxic
-  | protection
-  | landwalk (subtype? : Option CardSubtype := none)
-  | param (kind : ParamKeywordTag)
-  | extra (kind : ExtraKeywordTag)
-deriving DecidableEq, Repr, Inhabited, BEq
-
-namespace KeywordTag
-
-def oracleName : KeywordTag → String
-  | .flying => "flying"
-  | .firstStrike => "first strike"
-  | .doubleStrike => "double strike"
-  | .deathtouch => "deathtouch"
-  | .decayed => "decayed"
-  | .defender => "defender"
-  | .exalted => "exalted"
-  | .flash => "flash"
-  | .haste => "haste"
-  | .hexproof => "hexproof"
-  | .indestructible => "indestructible"
-  | .lifelink => "lifelink"
-  | .menace => "menace"
-  | .reach => "reach"
-  | .shadow => "shadow"
-  | .trample => "trample"
-  | .vigilance => "vigilance"
-  | .changeling => "changeling"
-  | .splitSecond => "split second"
-  | .convoke => "convoke"
-  | .improvise => "improvise"
-  | .ascend => "ascend"
-  | .storied => "storied"
-  | .daybound => "daybound"
-  | .nightbound => "nightbound"
-  | .prowess => "prowess"
-  | .cascade => "cascade"
-  | .myriad => "myriad"
-  | .undying => "undying"
-  | .extort => "extort"
-  | .station => "station"
-  | .sunburst => "sunburst"
-  | .ward => "ward"
-  | .toxic => "toxic"
-  | .protection => "protection"
-  | .landwalk (some sub) => s!"{sub.englishName.map Char.toLower}walk"
-  | .landwalk none => "landwalk"
-  | .param k => k.oracleName
-  | .extra k => k.oracleName
-
-/-- Parse an Oracle keyword name into its `KeywordTag` (case-insensitive). -/
-def ofOracle? (raw : String) : Option KeywordTag :=
-  match raw.trimAscii.copy.map Char.toLower with
-  | "flying" => some .flying
-  | "first strike" => some .firstStrike
-  | "double strike" => some .doubleStrike
-  | "deathtouch" => some .deathtouch
-  | "decayed" => some .decayed
-  | "defender" => some .defender
-  | "exalted" => some .exalted
-  | "flash" => some .flash
-  | "haste" => some .haste
+/-- Parse a case-insensitive Oracle keyword name into its `ParamKeywordTag`. -/
+def ofOracle? (raw : String) : Option ParamKeywordTag :=
+  let low := raw.trimAscii.copy.map Char.toLower
+  match low with
   | "hexproof" => some .hexproof
-  | "indestructible" => some .indestructible
-  | "lifelink" => some .lifelink
-  | "menace" => some .menace
-  | "reach" => some .reach
-  | "shadow" => some .shadow
-  | "trample" => some .trample
-  | "vigilance" => some .vigilance
-  | "changeling" => some .changeling
-  | "split second" => some .splitSecond
-  | "convoke" => some .convoke
-  | "improvise" => some .improvise
-  | "ascend" => some .ascend
-  | "storied" => some .storied
-  | "daybound" => some .daybound
-  | "nightbound" => some .nightbound
-  | "prowess" => some .prowess
-  | "cascade" => some .cascade
-  | "myriad" => some .myriad
-  | "undying" => some .undying
-  | "extort" => some .extort
-  | "station" => some .station
-  | "sunburst" => some .sunburst
   | "ward" => some .ward
   | "toxic" => some .toxic
   | "protection" => some .protection
   | "landwalk" => some (.landwalk none)
-  | "plainswalk" => some (.landwalk (some .plains))
-  | "islandwalk" => some (.landwalk (some .island))
-  | "swampwalk" => some (.landwalk (some .swamp))
-  | "mountainwalk" => some (.landwalk (some .mountain))
-  | "forestwalk" => some (.landwalk (some .forest))
-  | "affinity" => some (.param .affinity)
-  | "equip" => some (.param .equip)
-  | "cycling" => some (.param .cycling)
-  | "kicker" => some (.param .kicker)
-  | "gift" => some (.param .gift)
-  | "flashback" => some (.param .flashback)
-  | "morph" => some (.param .morph)
-  | "impending" => some (.param .impending)
-  | "sneak" => some (.param .sneak)
-  | "crew" => some (.param .crew)
-  | "teamwork" => some (.param .teamwork)
-  | "beam me up" => some (.param .beamMeUp)
-  | "squad" => some (.param .squad)
-  | "multikicker" => some (.param .multikicker)
-  | "suspend" => some (.param .suspend)
-  | "replicate" => some (.param .replicate)
-  | "hideaway" => some (.param .hideaway)
-  | "shroud" => some (.extra .shroud)
-  | "fear" => some (.extra .fear)
-  | "battle cry" => some (.extra .battleCry)
-  | "melee" => some (.extra .melee)
-  | "rebound" => some (.extra .rebound)
-  | "undaunted" => some (.extra .undaunted)
-  | _ => none
+  | "affinity" => some .affinity
+  | "equip" => some .equip
+  | "cycling" => some .cycling
+  | "kicker" => some .kicker
+  | "gift" => some .gift
+  | "flashback" => some .flashback
+  | "morph" => some .morph
+  | "impending" => some .impending
+  | "sneak" => some .sneak
+  | "crew" => some .crew
+  | "teamwork" => some .teamwork
+  | "beam me up" => some .beamMeUp
+  | "squad" => some .squad
+  | "multikicker" => some .multikicker
+  | "suspend" => some .suspend
+  | "replicate" => some .replicate
+  | "hideaway" => some .hideaway
+  | _ =>
+    if low.endsWith "walk" && low.length > 4 then
+      let stem := (low.dropEnd 4).copy
+      match CardSubtype.ofOracle? stem with
+      | some sub => if sub.kind == .land then some (.landwalk (some sub)) else none
+      | none => none
+    else none
+
+end ParamKeywordTag
+
+/-- Keyword identity tested by `ObjectPred.hasKeyword` (CR 702), wrapping
+`SimpleKeyword` and `ParamKeywordTag` without duplicating keyword constructors. -/
+inductive KeywordTag where
+  | simple (k : SimpleKeyword)
+  | param (k : ParamKeywordTag)
+deriving DecidableEq, Repr, Inhabited, BEq, HasTextChange
+
+/-- Matching Layer-1 `KeywordTag` for `ObjectPred.hasKeyword`. -/
+@[inline] def SimpleKeyword.toTag (k : SimpleKeyword) : KeywordTag := .simple k
+
+namespace KeywordTag
+
+def oracleName : KeywordTag → String
+  | .simple k => k.oracleName
+  | .param k => k.oracleName
+
+/-- Parse an Oracle keyword name into its `KeywordTag` (case-insensitive). -/
+def ofOracle? (raw : String) : Option KeywordTag :=
+  match SimpleKeyword.ofName? raw with
+  | some k => some (.simple k)
+  | none => (ParamKeywordTag.ofOracle? raw).map .param
 
 end KeywordTag
-
-instance : HasTextChange KeywordTag where
-  applyTextChanges tcs kw :=
-    if tcs.isEmpty then kw
-    else
-      match kw with
-      | .landwalk (some sub) => .landwalk (some (HasTextChange.applyTextChanges tcs sub))
-      | other => other
 
 /-- Bound single-object reference for `ObjectPred.sameAs` / `ObjectPred.otherThan`. -/
 inductive ObjectRef where
@@ -545,15 +543,7 @@ inductive ManaSpentPred where
   | amount (op : CmpOp) (n : Nat)
   | colorCount (op : CmpOp) (n : Nat)
   | withRider (rider : SpellRiderSpec)
-deriving DecidableEq, Repr, Inhabited, BEq
-
-instance : HasTextChange ManaSpentPred where
-  applyTextChanges tcs p :=
-    if tcs.isEmpty then p
-    else
-      match p with
-      | .ofColor c => .ofColor (HasTextChange.applyTextChanges tcs c)
-      | other => other
+deriving DecidableEq, Repr, Inhabited, BEq, HasTextChange
 
 /-- Predicate over a spell's CR 400.7d cast history (`Condition.castPred`). -/
 inductive CastContextPred where
@@ -566,15 +556,35 @@ inductive CastContextPred where
   | castFrom (zone : ZoneKind) (obj : ObjectRef := .this)
   | castDuringYourMainPhase (obj : ObjectRef := .this)
   | manaSpentMatches (pred : ManaSpentPred) (obj : ObjectRef := .this)
-deriving DecidableEq, Repr, Inhabited, BEq
+deriving DecidableEq, Repr, Inhabited, BEq, HasTextChange
 
-instance : HasTextChange CastContextPred where
-  applyTextChanges tcs p :=
-    if tcs.isEmpty then p
-    else
-      match p with
-      | .manaSpentMatches mp obj => .manaSpentMatches (HasTextChange.applyTextChanges tcs mp) obj
-      | other => other
+namespace CastContextPred
+
+/-- Object reference inspected by `pred` (exhaustive across all variants). -/
+def objRef : CastContextPred → ObjectRef
+  | .wasKicked obj => obj
+  | .giftPromised obj => obj
+  | .impendingPaid obj => obj
+  | .teamworkPaid obj => obj
+  | .sneakPaid obj => obj
+  | .beamMeUpPaid obj => obj
+  | .castFrom _ obj => obj
+  | .castDuringYourMainPhase obj => obj
+  | .manaSpentMatches _ obj => obj
+
+/-- Replace the `ObjectRef` carried by `pred` (exhaustive across all variants). -/
+def mapObjRef (f : ObjectRef → ObjectRef) : CastContextPred → CastContextPred
+  | .wasKicked obj => .wasKicked (f obj)
+  | .giftPromised obj => .giftPromised (f obj)
+  | .impendingPaid obj => .impendingPaid (f obj)
+  | .teamworkPaid obj => .teamworkPaid (f obj)
+  | .sneakPaid obj => .sneakPaid (f obj)
+  | .beamMeUpPaid obj => .beamMeUpPaid (f obj)
+  | .castFrom z obj => .castFrom z (f obj)
+  | .castDuringYourMainPhase obj => .castDuringYourMainPhase (f obj)
+  | .manaSpentMatches mp obj => .manaSpentMatches mp (f obj)
+
+end CastContextPred
 
 /-- Object category tested by `ObjectPred.isKind` (CR 108.2 / 110.4a / 111.6 / 112.1). -/
 inductive ObjectCategory where
@@ -659,8 +669,18 @@ structure ZoneSetSpec where
   zones : Array ZoneKind
   owner : ZoneOwnerSpec
 
+/-- Turn-history predicate grouped under `ObjectPred.history` (CR 400.7d). -/
+inductive ObjectHistoryPred where
+  | enteredThisTurn
+  | attackedThisTurn
+  | dealtDamageThisTurn (combatOnly : Bool := false) (recipient? : Option RecipientFilter)
+      (thisTurnOnly : Bool := true)
+  | wasDealtDamageThisTurn
+  | receivedCounterThisTurn (kind? : Option CounterKind) (byPlayer? : Option PlayerFilter)
+  | putIntoGraveyardFromBattlefieldThisTurn
+
 /-- Pure predicate over an object's Layer 1–7d characteristics, status, relations,
-and turn/cast history (39 constructors, < 40 tag budget). -/
+and turn/cast history (34 constructors, < 40 tag budget). -/
 inductive ObjectPred where
   -- Boolean combinators (3)
   | all (preds : Array ObjectPred)
@@ -696,16 +716,10 @@ inductive ObjectPred where
   | hasAttachment (filter : ObjectFilter)
   | targets (target : ObjectOrPlayerExpr)
   | shares (char : SharedCharacteristic) (withObj : ObjectExpr)
-  -- Event & cast history (CR 400.7d) (9)
+  -- Event & cast history (CR 400.7d) (4)
   | wasCast
   | castFrom (zone : ZoneKind)
-  | enteredThisTurn
-  | attackedThisTurn
-  | dealtDamageThisTurn (combatOnly : Bool := false) (recipient? : Option RecipientFilter)
-      (thisTurnOnly : Bool := true)
-  | wasDealtDamageThisTurn
-  | receivedCounterThisTurn (kind? : Option CounterKind) (byPlayer? : Option PlayerFilter)
-  | putIntoGraveyardFromBattlefieldThisTurn
+  | history (pred : ObjectHistoryPred)
   | chosenAnchorIs (anchor : String)
 
 /-- Zone-scoped object predicate (used by continuous effects, filters, and noun phrases). -/
@@ -764,14 +778,15 @@ instance : Inhabited ObjectOrPlayerExpr := ⟨.object .this⟩
 instance : Inhabited RecipientFilter := ⟨.any⟩
 instance : Inhabited ZoneOwnerSpec := ⟨.any⟩
 instance : Inhabited ZoneSetSpec := ⟨{ zones := #[.battlefield], owner := .any }⟩
+instance : Inhabited ObjectHistoryPred := ⟨.enteredThisTurn⟩
 instance : Inhabited ObjectPred := ⟨.all #[]⟩
 instance : Inhabited ObjectFilter :=
   ⟨{ zones := { zones := #[.battlefield], owner := .any }, pred := .all #[] }⟩
 instance : Inhabited ObjectExpr := ⟨.this⟩
 instance : Inhabited ValueExpr := ⟨.const 0⟩
 
--- Derive the 12-way mutual `BEq` and `Repr` tuples ONCE and project per-type instances.
-deriving instance BEq, Repr for PlayerFilter
+-- Derive the 13-way mutual `BEq`, `Repr`, and `HasTextChange` instances ONCE.
+deriving instance BEq, Repr, HasTextChange for PlayerFilter
 
 instance : BEq PlayerPred := ⟨instBEqPlayerFilter.beq_2⟩
 instance : BEq PlayerExpr := ⟨instBEqPlayerFilter.beq_3⟩
@@ -780,10 +795,11 @@ instance : BEq ObjectOrPlayerExpr := ⟨instBEqPlayerFilter.beq_5⟩
 instance : BEq RecipientFilter := ⟨instBEqPlayerFilter.beq_6⟩
 instance : BEq ZoneOwnerSpec := ⟨instBEqPlayerFilter.beq_7⟩
 instance : BEq ZoneSetSpec := ⟨instBEqPlayerFilter.beq_8⟩
-instance : BEq ObjectPred := ⟨instBEqPlayerFilter.beq_9⟩
-instance : BEq ObjectFilter := ⟨instBEqPlayerFilter.beq_10⟩
-instance : BEq ObjectExpr := ⟨instBEqPlayerFilter.beq_11⟩
-instance : BEq ValueExpr := ⟨instBEqPlayerFilter.beq_12⟩
+instance : BEq ObjectHistoryPred := ⟨instBEqPlayerFilter.beq_9⟩
+instance : BEq ObjectPred := ⟨instBEqPlayerFilter.beq_10⟩
+instance : BEq ObjectFilter := ⟨instBEqPlayerFilter.beq_11⟩
+instance : BEq ObjectExpr := ⟨instBEqPlayerFilter.beq_12⟩
+instance : BEq ValueExpr := ⟨instBEqPlayerFilter.beq_13⟩
 
 instance : Repr PlayerPred := ⟨instReprPlayerFilter.repr_2⟩
 instance : Repr PlayerExpr := ⟨instReprPlayerFilter.repr_3⟩
@@ -792,10 +808,11 @@ instance : Repr ObjectOrPlayerExpr := ⟨instReprPlayerFilter.repr_5⟩
 instance : Repr RecipientFilter := ⟨instReprPlayerFilter.repr_6⟩
 instance : Repr ZoneOwnerSpec := ⟨instReprPlayerFilter.repr_7⟩
 instance : Repr ZoneSetSpec := ⟨instReprPlayerFilter.repr_8⟩
-instance : Repr ObjectPred := ⟨instReprPlayerFilter.repr_9⟩
-instance : Repr ObjectFilter := ⟨instReprPlayerFilter.repr_10⟩
-instance : Repr ObjectExpr := ⟨instReprPlayerFilter.repr_11⟩
-instance : Repr ValueExpr := ⟨instReprPlayerFilter.repr_12⟩
+instance : Repr ObjectHistoryPred := ⟨instReprPlayerFilter.repr_9⟩
+instance : Repr ObjectPred := ⟨instReprPlayerFilter.repr_10⟩
+instance : Repr ObjectFilter := ⟨instReprPlayerFilter.repr_11⟩
+instance : Repr ObjectExpr := ⟨instReprPlayerFilter.repr_12⟩
+instance : Repr ValueExpr := ⟨instReprPlayerFilter.repr_13⟩
 
 /-- Symbolic library placement position (CR 401; symbolic counterpart of Layer-0
 `LibraryPosition` where `.fromTop` takes a `ValueExpr`). -/
@@ -805,7 +822,7 @@ inductive LibraryPosSpec where
   | bottomRandom
   | fromTop (offset : ValueExpr)
   | shuffledIn
-deriving Repr, Inhabited, BEq
+deriving Repr, Inhabited, BEq, HasTextChange
 
 /-- Turn-history event pattern matched by `EventHistoryPred` against `Game.events`
 (17 constructors). -/
@@ -827,7 +844,7 @@ inductive EventPattern where
   | proliferated
   | facedDilemma (minCount : Nat := 1)
   | exerted (pred : ObjectPred)
-deriving Repr, Inhabited, BEq
+deriving Repr, Inhabited, BEq, HasTextChange
 
 /-- Turn-history predicate evaluated over `Game.events` (`Condition.turnHistory`). -/
 inductive EventHistoryPred where
@@ -835,10 +852,9 @@ inductive EventHistoryPred where
   | surveilledThisTurn (who : PlayerFilter := { relation := .you, pred := .any })
   | eventOccurredThisTurn (who : PlayerFilter) (pattern : EventPattern)
   | eventOccurredLastTurn (who : PlayerFilter) (pattern : EventPattern)
-  | firstResolutionThisTurn
   | nthResolutionThisTurn (n : Nat)
   | optionalOnceUnusedThisTurn
-deriving Repr, Inhabited, BEq
+deriving Repr, Inhabited, BEq, HasTextChange
 
 /-- Pure boolean condition (CR 603.4 / 608.2 / 611; 15 constructors). -/
 inductive Condition where
@@ -857,10 +873,10 @@ inductive Condition where
   | all (conds : Array Condition)
   | any (conds : Array Condition)
   | not (cond : Condition)
-deriving Repr, Inhabited, BEq
+deriving Repr, Inhabited, BEq, HasTextChange
 
-/-- Symbolic continuous-effect duration (1-to-1 with `EffectDuration`, CR 611.2a–b;
-13 constructors). -/
+/-- Symbolic continuous-effect duration (CR 611.2a–b; `.whileInZone obj .battlefield`
+corresponds to `EffectDuration.whileSourceOnBattlefield`). -/
 inductive DurationExpr where
   | untilEndOfTurn
   | untilEndOfCombat
@@ -868,14 +884,13 @@ inductive DurationExpr where
   | untilStepOrPhase (s : StepOrPhase)
   | untilNextTurnOf (who : PlayerExpr)
   | untilEndOfNextTurnOf (who : PlayerExpr)
-  | whileOnBattlefield (obj : ObjectExpr)
   | whileControlledBy (obj : ObjectExpr) (who : PlayerExpr)
   | untilLeavesBattlefield (obj : ObjectExpr)
   | whileHasCounter (obj : ObjectExpr) (kind : CounterKind)
   | whileInZone (obj : ObjectExpr) (zone : ZoneKind)
   | whileTapped (obj : ObjectExpr)
   | indefinite
-deriving Repr, Inhabited, BEq
+deriving Repr, Inhabited, BEq, HasTextChange
 
 /-! ### Smart Constructors and Helpers -/
 
@@ -1087,369 +1102,545 @@ def triggerSubjectMatches (pred : ObjectPred) : Condition :=
 
 end Condition
 
+/-! ### Total Layer-1 Expression Fold & Transform -/
+
+/-- Exhaustive accumulator fold over all Layer-1 expression AST nodes (`Expr.lean`).
+Every caller supplies only the leaf/node hooks it needs; recursion through every
+sub-expression is total (no wildcard fallthroughs on AST types). -/
+structure ExprFold (α : Type) where
+  shortCircuit : α → Bool := fun _ => false
+  onVar : VarId → α → α := fun _ acc => acc
+  onObjectRef : ObjectRef → α → α := fun _ acc => acc
+  onPlayerExpr : PlayerExpr → α → α := fun _ acc => acc
+  onObjectExpr : ObjectExpr → α → α := fun _ acc => acc
+  onValueExpr : ValueExpr → α → α := fun _ acc => acc
+  onManaSpentPred : ManaSpentPred → α → α := fun _ acc => acc
+
+namespace ExprFold
+
+@[inline] def foldArray {α β : Type} (f : ExprFold α) (step : α → β → α) (acc : α)
+    (xs : Array β) : α :=
+  Id.run do
+    let mut a := acc
+    for x in xs do
+      if f.shortCircuit a then return a
+      a := step a x
+    return a
+
+@[inline] def foldOption {α β : Type} (f : ExprFold α) (step : α → β → α) (acc : α)
+    (x? : Option β) : α :=
+  match x? with
+  | none => acc
+  | some x => if f.shortCircuit acc then acc else step acc x
+
+def foldSubtypeRef {α : Type} (f : ExprFold α) (acc : α) : SubtypeRef → α
+  | .literal _ | .chosenOnSource => acc
+  | .fromStep v => f.onVar v acc
+
+def foldColorRef {α : Type} (f : ExprFold α) (acc : α) : ColorRef → α
+  | .literal _ | .chosenOnSource | .commanderIdentity => acc
+  | .fromStep v => f.onVar v acc
+
+def foldParityRef {α : Type} (f : ExprFold α) (acc : α) : ParityRef → α
+  | .odd | .even | .chosenOnSource => acc
+  | .fromStep v => f.onVar v acc
+
+def foldObjectRef {α : Type} (f : ExprFold α) (acc : α) (r : ObjectRef) : α :=
+  let acc := f.onObjectRef r acc
+  if f.shortCircuit acc then acc
+  else
+    match r with
+    | .stepVar v => f.onVar v acc
+    | .this | .target _ | .attachedHost | .triggerSubject => acc
+
+def foldCastContextPred {α : Type} (f : ExprFold α) (acc : α) (cp : CastContextPred) : α :=
+  let acc := f.foldObjectRef acc cp.objRef
+  if f.shortCircuit acc then acc
+  else
+    match cp with
+    | .manaSpentMatches mp _ => f.onManaSpentPred mp acc
+    | .wasKicked _ | .giftPromised _ | .impendingPaid _ | .teamworkPaid _
+    | .sneakPaid _ | .beamMeUpPaid _ | .castFrom _ _ | .castDuringYourMainPhase _ => acc
+
 mutual
 
-private partial def playerFilterMentionsTarget (pf : PlayerFilter) : Bool :=
-  playerPredMentionsTarget pf.pred
+partial def foldPlayerFilter {α : Type} (f : ExprFold α) (acc : α) (pf : PlayerFilter) : α :=
+  foldPlayerPred f acc pf.pred
 
-private partial def playerPredMentionsTarget : PlayerPred → Bool
-  | .all ps | .anyOf ps => ps.any playerPredMentionsTarget
-  | .not p => playerPredMentionsTarget p
-  | .metric _ _ rhs => valueExprMentionsTarget rhs
-  | .controls f minC => objectFilterMentionsTarget f || valueExprMentionsTarget minC
-  | .matchesExpr who => playerExprMentionsTarget who
-  | _ => false
+partial def foldPlayerPred {α : Type} (f : ExprFold α) (acc : α) : PlayerPred → α
+  | .any | .hasDesignation _ | .isMonarch | .isActivePlayer
+  | .isDefendingPlayer | .isSeat _ | .thatPlayer => acc
+  | .all ps | .anyOf ps => f.foldArray (foldPlayerPred f) acc ps
+  | .not p => foldPlayerPred f acc p
+  | .metric _ _ rhs => foldValueExpr f acc rhs
+  | .controls flt minC =>
+    let acc := foldObjectFilter f acc flt
+    if f.shortCircuit acc then acc else foldValueExpr f acc minC
+  | .matchesExpr who => foldPlayerExpr f acc who
 
-private partial def playerExprMentionsTarget : PlayerExpr → Bool
-  | .target _ => true
-  | .controllerOf o | .ownerOf o => objectExprMentionsTarget o
-  | .matching _ p => playerPredMentionsTarget p
-  | .chosenBy ch _ f => playerExprMentionsTarget ch || playerFilterMentionsTarget f
-  | .randomPlayer f => playerFilterMentionsTarget f
-  | _ => false
+partial def foldPlayerExpr {α : Type} (f : ExprFold α) (acc : α) (pe : PlayerExpr) : α :=
+  let acc := f.onPlayerExpr pe acc
+  if f.shortCircuit acc then acc
+  else
+    match pe with
+    | .you | .activePlayer | .defendingPlayer | .monarch | .target _ | .triggerPlayer _ => acc
+    | .stepPlayers v => f.onVar v acc
+    | .controllerOf obj | .ownerOf obj => foldObjectExpr f acc obj
+    | .matching _ pred => foldPlayerPred f acc pred
+    | .chosenBy ch _ flt =>
+      let acc := foldPlayerExpr f acc ch
+      if f.shortCircuit acc then acc else foldPlayerFilter f acc flt
+    | .randomPlayer flt => foldPlayerFilter f acc flt
 
-private partial def objectPredMentionsTarget : ObjectPred → Bool
-  | .all ps | .any ps => ps.any objectPredMentionsTarget
-  | .not p => objectPredMentionsTarget p
-  | .stat _ _ rhs | .counterCount _ _ rhs => valueExprMentionsTarget rhs
-  | .combatRole (.attackingPlayer w) => playerExprMentionsTarget w
-  | .combatRole (.blockingObject o) => objectExprMentionsTarget o
-  | .sameAs (.target _) | .otherThan (.target _) => true
-  | .controlledBy pf | .ownedBy pf => playerFilterMentionsTarget pf
-  | .attachedTo o | .shares _ o => objectExprMentionsTarget o
-  | .hasAttachment f => objectFilterMentionsTarget f
-  | .targets (.object o) => objectExprMentionsTarget o
-  | .targets (.player p) => playerExprMentionsTarget p
-  | .targets (.either o p) => objectExprMentionsTarget o || playerExprMentionsTarget p
-  | .dealtDamageThisTurn _ (some (.player pf)) _ => playerFilterMentionsTarget pf
-  | .dealtDamageThisTurn _ (some (.object f)) _ => objectFilterMentionsTarget f
-  | .dealtDamageThisTurn _ (some (.playerOrObject pf f)) _ =>
-    playerFilterMentionsTarget pf || objectFilterMentionsTarget f
-  | .receivedCounterThisTurn _ (some pf) => playerFilterMentionsTarget pf
-  | _ => false
+partial def foldCombatRolePred {α : Type} (f : ExprFold α) (acc : α) : CombatRolePred → α
+  | .attacking | .attackingAlone | .blocking | .blocked | .unblocked => acc
+  | .attackingPlayer who => foldPlayerExpr f acc who
+  | .blockingObject atk => foldObjectExpr f acc atk
 
-private partial def objectFilterMentionsTarget (f : ObjectFilter) : Bool :=
-  (match f.zones.owner with
-   | .matching pf => playerFilterMentionsTarget pf
-   | .ofPlayer p => playerExprMentionsTarget p
-   | .any => false) || objectPredMentionsTarget f.pred
+partial def foldObjectOrPlayerExpr {α : Type} (f : ExprFold α) (acc : α) : ObjectOrPlayerExpr → α
+  | .object o => foldObjectExpr f acc o
+  | .player p => foldPlayerExpr f acc p
+  | .either o p =>
+    let acc := foldObjectExpr f acc o
+    if f.shortCircuit acc then acc else foldPlayerExpr f acc p
 
-private partial def objectExprMentionsTarget : ObjectExpr → Bool
-  | .target _ | .allTargets => true
-  | .targetsOf stackObj => objectExprMentionsTarget stackObj
-  | .linkedExile src | .linkedObjects src => objectExprMentionsTarget src
-  | .inZones zs pred =>
-    (match zs.owner with
-     | .matching pf => playerFilterMentionsTarget pf
-     | .ofPlayer p => playerExprMentionsTarget p
-     | .any => false) || objectPredMentionsTarget pred
-  | .topOfLibrary owner cnt => playerExprMentionsTarget owner || valueExprMentionsTarget cnt
-  | .extremum _ _ among => objectExprMentionsTarget among
-  | .filter objs pred => objectExprMentionsTarget objs || objectPredMentionsTarget pred
-  | .union es => es.any objectExprMentionsTarget
-  | .diff a b => objectExprMentionsTarget a || objectExprMentionsTarget b
-  | _ => false
+partial def foldRecipientFilter {α : Type} (f : ExprFold α) (acc : α) : RecipientFilter → α
+  | .any => acc
+  | .player pf => foldPlayerFilter f acc pf
+  | .object of => foldObjectFilter f acc of
+  | .playerOrObject pf of =>
+    let acc := foldPlayerFilter f acc pf
+    if f.shortCircuit acc then acc else foldObjectFilter f acc of
 
-private partial def valueExprMentionsTarget : ValueExpr → Bool
-  | .objectStat _ o | .counterCount _ o | .aggregate _ _ o | .basicLandTypeCount o
-  | .cardTypeCount o | .subtypeCount _ o | .colorCountAmong o | .manaSymbols _ o
-  | .manaSpent o _ | .castCount _ o =>
-    objectExprMentionsTarget o
-  | .playerMetric _ w => playerExprMentionsTarget w
-  | .maxControlled pf pred => playerFilterMentionsTarget pf || objectPredMentionsTarget pred
-  | .binary _ a b => valueExprMentionsTarget a || valueExprMentionsTarget b
-  | _ => false
+partial def foldZoneOwnerSpec {α : Type} (f : ExprFold α) (acc : α) : ZoneOwnerSpec → α
+  | .any => acc
+  | .matching pf => foldPlayerFilter f acc pf
+  | .ofPlayer pe => foldPlayerExpr f acc pe
+
+partial def foldZoneSetSpec {α : Type} (f : ExprFold α) (acc : α) (zs : ZoneSetSpec) : α :=
+  foldZoneOwnerSpec f acc zs.owner
+
+partial def foldObjectHistoryPred {α : Type} (f : ExprFold α) (acc : α) : ObjectHistoryPred → α
+  | .enteredThisTurn | .attackedThisTurn | .wasDealtDamageThisTurn
+  | .putIntoGraveyardFromBattlefieldThisTurn => acc
+  | .dealtDamageThisTurn _ rec? _ => f.foldOption (foldRecipientFilter f) acc rec?
+  | .receivedCounterThisTurn _ byPlayer? => f.foldOption (foldPlayerFilter f) acc byPlayer?
+
+partial def foldObjectPred {α : Type} (f : ExprFold α) (acc : α) : ObjectPred → α
+  | .all ps | .any ps => f.foldArray (foldObjectPred f) acc ps
+  | .not p => foldObjectPred f acc p
+  | .hasType _ | .hasSupertype _ | .colorCount _ _ | .named _ | .hasKeyword _
+  | .isToken _ | .isFaceDown _ | .isCopy _ | .isCommander | .isKind _
+  | .tapped _ | .phasedOut _ | .hasDesignation _ | .wasCast | .castFrom _
+  | .chosenAnchorIs _ => acc
+  | .hasSubtype sr => f.foldSubtypeRef acc sr
+  | .hasColor cr => f.foldColorRef acc cr
+  | .stat _ _ rhs | .counterCount _ _ rhs => foldValueExpr f acc rhs
+  | .statParity _ pr => f.foldParityRef acc pr
+  | .combatRole r => foldCombatRolePred f acc r
+  | .sameAs r | .otherThan r => f.foldObjectRef acc r
+  | .controlledBy pf | .ownedBy pf => foldPlayerFilter f acc pf
+  | .attachedTo host | .shares _ host => foldObjectExpr f acc host
+  | .hasAttachment flt => foldObjectFilter f acc flt
+  | .targets tgt => foldObjectOrPlayerExpr f acc tgt
+  | .history h => foldObjectHistoryPred f acc h
+
+partial def foldObjectFilter {α : Type} (f : ExprFold α) (acc : α) (flt : ObjectFilter) : α :=
+  let acc := foldZoneSetSpec f acc flt.zones
+  if f.shortCircuit acc then acc else foldObjectPred f acc flt.pred
+
+partial def foldObjectExpr {α : Type} (f : ExprFold α) (acc : α) (oe : ObjectExpr) : α :=
+  let acc := f.onObjectExpr oe acc
+  if f.shortCircuit acc then acc
+  else
+    match oe with
+    | .this | .target _ | .allTargets | .attachedHost | .triggerSubject | .costPaidObjects => acc
+    | .stepObjects v => f.onVar v acc
+    | .targetsOf o | .linkedExile o | .linkedObjects o | .extremum _ _ o =>
+      foldObjectExpr f acc o
+    | .inZones zs pred =>
+      let acc := foldZoneSetSpec f acc zs
+      if f.shortCircuit acc then acc else foldObjectPred f acc pred
+    | .topOfLibrary owner cnt =>
+      let acc := foldPlayerExpr f acc owner
+      if f.shortCircuit acc then acc else foldValueExpr f acc cnt
+    | .filter objs pred =>
+      let acc := foldObjectExpr f acc objs
+      if f.shortCircuit acc then acc else foldObjectPred f acc pred
+    | .union es => f.foldArray (foldObjectExpr f) acc es
+    | .diff a b =>
+      let acc := foldObjectExpr f acc a
+      if f.shortCircuit acc then acc else foldObjectExpr f acc b
+
+partial def foldValueExpr {α : Type} (f : ExprFold α) (acc : α) (ve : ValueExpr) : α :=
+  let acc := f.onValueExpr ve acc
+  if f.shortCircuit acc then acc
+  else
+    match ve with
+    | .const _ | .chosenX | .eventAmount | .chosenNumberOnSource => acc
+    | .stepMetric _ v => f.onVar v acc
+    | .objectStat _ o | .counterCount _ o | .aggregate _ _ o | .basicLandTypeCount o
+    | .cardTypeCount o | .subtypeCount _ o | .colorCountAmong o | .manaSymbols _ o
+    | .manaSpent o _ | .castCount _ o =>
+      foldObjectExpr f acc o
+    | .playerMetric _ who => foldPlayerExpr f acc who
+    | .maxControlled pf pred =>
+      let acc := foldPlayerFilter f acc pf
+      if f.shortCircuit acc then acc else foldObjectPred f acc pred
+    | .binary _ a b =>
+      let acc := foldValueExpr f acc a
+      if f.shortCircuit acc then acc else foldValueExpr f acc b
 
 end
+
+def foldLibraryPosSpec {α : Type} (f : ExprFold α) (acc : α) : LibraryPosSpec → α
+  | .top | .bottom | .bottomRandom | .shuffledIn => acc
+  | .fromTop v => f.foldValueExpr acc v
+
+def foldEventPattern {α : Type} (f : ExprFold α) (acc : α) : EventPattern → α
+  | .permanentEntered p | .permanentDied p _ | .permanentLeftBattlefield p
+  | .permanentReturnedToHand p | .attackedWith p _ | .castSpell p
+  | .discardedCard p | .exerted p => f.foldObjectPred acc p
+  | .drewCard _ | .milledCard _ | .gainedLife _ | .lostLife _ | .dealtDamage _ _
+  | .activatedLoyalty | .beheld _ | .proliferated | .facedDilemma _ => acc
+
+def foldEventHistoryPred {α : Type} (f : ExprFold α) (acc : α) : EventHistoryPred → α
+  | .scriedThisTurn who | .surveilledThisTurn who => f.foldPlayerFilter acc who
+  | .eventOccurredThisTurn who pat | .eventOccurredLastTurn who pat =>
+    let acc := f.foldPlayerFilter acc who
+    if f.shortCircuit acc then acc else f.foldEventPattern acc pat
+  | .nthResolutionThisTurn _ | .optionalOnceUnusedThisTurn => acc
+
+partial def foldCondition {α : Type} (f : ExprFold α) (acc : α) : Condition → α
+  | .cmp _ a b =>
+    let acc := f.foldValueExpr acc a
+    if f.shortCircuit acc then acc else f.foldValueExpr acc b
+  | .exists o | .allShare o _ => f.foldObjectExpr acc o
+  | .forAll o p =>
+    let acc := f.foldObjectExpr acc o
+    if f.shortCircuit acc then acc else f.foldObjectPred acc p
+  | .playerPred w p =>
+    let acc := f.foldPlayerExpr acc w
+    if f.shortCircuit acc then acc else f.foldPlayerPred acc p
+  | .castPred cp => f.foldCastContextPred acc cp
+  | .turnHistory hp => f.foldEventHistoryPred acc hp
+  | .stepSucceeded v => f.onVar v acc
+  | .duringStep _ | .duringPhase _ | .isYourTurn | .isNight => acc
+  | .all cs | .any cs => f.foldArray (foldCondition f) acc cs
+  | .not c => foldCondition f acc c
+
+def foldDurationExpr {α : Type} (f : ExprFold α) (acc : α) : DurationExpr → α
+  | .untilEndOfTurn | .untilEndOfCombat | .untilEndOfStepOrPhase _
+  | .untilStepOrPhase _ | .indefinite => acc
+  | .untilNextTurnOf w | .untilEndOfNextTurnOf w => f.foldPlayerExpr acc w
+  | .whileControlledBy o w =>
+    let acc := f.foldObjectExpr acc o
+    if f.shortCircuit acc then acc else f.foldPlayerExpr acc w
+  | .untilLeavesBattlefield o | .whileHasCounter o _ | .whileInZone o _ | .whileTapped o =>
+    f.foldObjectExpr acc o
+
+end ExprFold
+
+/-- Exhaustive bottom-up (post-order) structural rewriter over all Layer-1
+expression AST nodes (`Expr.lean`). Every sub-expression is traversed totally
+before applying the node hook (so substituted trees are never re-traversed). -/
+structure ExprTransform where
+  onVar : VarId → VarId := id
+  onObjectRef : ObjectRef → ObjectRef := id
+  onPlayerFilter : PlayerFilter → PlayerFilter := id
+  onPlayerPred : PlayerPred → PlayerPred := id
+  onPlayerExpr : PlayerExpr → PlayerExpr := id
+  onObjectPred : ObjectPred → ObjectPred := id
+  onObjectExpr : ObjectExpr → ObjectExpr := id
+  onValueExpr : ValueExpr → ValueExpr := id
+  onCondition : Condition → Condition := id
+
+namespace ExprTransform
+
+def mapSubtypeRef (tr : ExprTransform) : SubtypeRef → SubtypeRef
+  | .literal s => .literal s
+  | .chosenOnSource => .chosenOnSource
+  | .fromStep v => .fromStep (tr.onVar v)
+
+def mapColorRef (tr : ExprTransform) : ColorRef → ColorRef
+  | .literal c => .literal c
+  | .chosenOnSource => .chosenOnSource
+  | .commanderIdentity => .commanderIdentity
+  | .fromStep v => .fromStep (tr.onVar v)
+
+def mapParityRef (tr : ExprTransform) : ParityRef → ParityRef
+  | .odd => .odd
+  | .even => .even
+  | .chosenOnSource => .chosenOnSource
+  | .fromStep v => .fromStep (tr.onVar v)
+
+def mapObjectRef (tr : ExprTransform) (r : ObjectRef) : ObjectRef :=
+  let r' :=
+    match r with
+    | .this => .this
+    | .target slot => .target slot
+    | .attachedHost => .attachedHost
+    | .triggerSubject => .triggerSubject
+    | .stepVar v => .stepVar (tr.onVar v)
+  tr.onObjectRef r'
+
+def mapCastContextPred (tr : ExprTransform) (cp : CastContextPred) : CastContextPred :=
+  cp.mapObjRef tr.mapObjectRef
+
+mutual
+
+partial def mapPlayerFilter (tr : ExprTransform) (pf : PlayerFilter) : PlayerFilter :=
+  tr.onPlayerFilter { pf with pred := mapPlayerPred tr pf.pred }
+
+partial def mapPlayerPred (tr : ExprTransform) (p : PlayerPred) : PlayerPred :=
+  let p' :=
+    match p with
+    | .any => .any
+    | .all ps => .all (ps.map (mapPlayerPred tr))
+    | .anyOf ps => .anyOf (ps.map (mapPlayerPred tr))
+    | .not inner => .not (mapPlayerPred tr inner)
+    | .hasDesignation d => .hasDesignation d
+    | .isMonarch => .isMonarch
+    | .isActivePlayer => .isActivePlayer
+    | .isDefendingPlayer => .isDefendingPlayer
+    | .metric m op rhs => .metric m op (mapValueExpr tr rhs)
+    | .controls flt minC => .controls (mapObjectFilter tr flt) (mapValueExpr tr minC)
+    | .isSeat idx => .isSeat idx
+    | .thatPlayer => .thatPlayer
+    | .matchesExpr who => .matchesExpr (mapPlayerExpr tr who)
+  tr.onPlayerPred p'
+
+partial def mapPlayerExpr (tr : ExprTransform) (pe : PlayerExpr) : PlayerExpr :=
+  let pe' :=
+    match pe with
+    | .you => .you
+    | .activePlayer => .activePlayer
+    | .defendingPlayer => .defendingPlayer
+    | .monarch => .monarch
+    | .target slot => .target slot
+    | .controllerOf obj => .controllerOf (mapObjectExpr tr obj)
+    | .ownerOf obj => .ownerOf (mapObjectExpr tr obj)
+    | .triggerPlayer role => .triggerPlayer role
+    | .stepPlayers v => .stepPlayers (tr.onVar v)
+    | .matching rel pred => .matching rel (mapPlayerPred tr pred)
+    | .chosenBy ch cnt flt => .chosenBy (mapPlayerExpr tr ch) cnt (mapPlayerFilter tr flt)
+    | .randomPlayer flt => .randomPlayer (mapPlayerFilter tr flt)
+  tr.onPlayerExpr pe'
+
+partial def mapCombatRolePred (tr : ExprTransform) : CombatRolePred → CombatRolePred
+  | .attacking => .attacking
+  | .attackingPlayer who => .attackingPlayer (mapPlayerExpr tr who)
+  | .attackingAlone => .attackingAlone
+  | .blocking => .blocking
+  | .blockingObject atk => .blockingObject (mapObjectExpr tr atk)
+  | .blocked => .blocked
+  | .unblocked => .unblocked
+
+partial def mapObjectOrPlayerExpr (tr : ExprTransform) : ObjectOrPlayerExpr → ObjectOrPlayerExpr
+  | .object o => .object (mapObjectExpr tr o)
+  | .player p => .player (mapPlayerExpr tr p)
+  | .either o p => .either (mapObjectExpr tr o) (mapPlayerExpr tr p)
+
+partial def mapRecipientFilter (tr : ExprTransform) : RecipientFilter → RecipientFilter
+  | .player pf => .player (mapPlayerFilter tr pf)
+  | .object of => .object (mapObjectFilter tr of)
+  | .playerOrObject pf of => .playerOrObject (mapPlayerFilter tr pf) (mapObjectFilter tr of)
+  | .any => .any
+
+partial def mapZoneOwnerSpec (tr : ExprTransform) : ZoneOwnerSpec → ZoneOwnerSpec
+  | .any => .any
+  | .matching pf => .matching (mapPlayerFilter tr pf)
+  | .ofPlayer pe => .ofPlayer (mapPlayerExpr tr pe)
+
+partial def mapZoneSetSpec (tr : ExprTransform) (zs : ZoneSetSpec) : ZoneSetSpec :=
+  { zs with owner := mapZoneOwnerSpec tr zs.owner }
+
+partial def mapObjectHistoryPred (tr : ExprTransform) : ObjectHistoryPred → ObjectHistoryPred
+  | .enteredThisTurn => .enteredThisTurn
+  | .attackedThisTurn => .attackedThisTurn
+  | .dealtDamageThisTurn co rec? tto =>
+    .dealtDamageThisTurn co (rec?.map (mapRecipientFilter tr)) tto
+  | .wasDealtDamageThisTurn => .wasDealtDamageThisTurn
+  | .receivedCounterThisTurn k? bp? =>
+    .receivedCounterThisTurn k? (bp?.map (mapPlayerFilter tr))
+  | .putIntoGraveyardFromBattlefieldThisTurn => .putIntoGraveyardFromBattlefieldThisTurn
+
+partial def mapObjectPred (tr : ExprTransform) (op : ObjectPred) : ObjectPred :=
+  let op' :=
+    match op with
+    | .all ps => .all (ps.map (mapObjectPred tr))
+    | .any ps => .any (ps.map (mapObjectPred tr))
+    | .not p => .not (mapObjectPred tr p)
+    | .hasType t => .hasType t
+    | .hasSupertype s => .hasSupertype s
+    | .hasSubtype sr => .hasSubtype (tr.mapSubtypeRef sr)
+    | .hasColor cr => .hasColor (tr.mapColorRef cr)
+    | .colorCount cmp n => .colorCount cmp n
+    | .named nr => .named nr
+    | .hasKeyword kw => .hasKeyword kw
+    | .stat k cmp rhs => .stat k cmp (mapValueExpr tr rhs)
+    | .statParity k pr => .statParity k (tr.mapParityRef pr)
+    | .isToken v => .isToken v
+    | .isFaceDown v => .isFaceDown v
+    | .isCopy v => .isCopy v
+    | .isCommander => .isCommander
+    | .isKind k => .isKind k
+    | .tapped v => .tapped v
+    | .phasedOut v => .phasedOut v
+    | .combatRole r => .combatRole (mapCombatRolePred tr r)
+    | .hasDesignation tag => .hasDesignation tag
+    | .counterCount k? cmp rhs => .counterCount k? cmp (mapValueExpr tr rhs)
+    | .sameAs r => .sameAs (tr.mapObjectRef r)
+    | .otherThan r => .otherThan (tr.mapObjectRef r)
+    | .controlledBy pf => .controlledBy (mapPlayerFilter tr pf)
+    | .ownedBy pf => .ownedBy (mapPlayerFilter tr pf)
+    | .attachedTo host => .attachedTo (mapObjectExpr tr host)
+    | .hasAttachment flt => .hasAttachment (mapObjectFilter tr flt)
+    | .targets tgt => .targets (mapObjectOrPlayerExpr tr tgt)
+    | .shares ch o => .shares ch (mapObjectExpr tr o)
+    | .wasCast => .wasCast
+    | .castFrom z => .castFrom z
+    | .history h => .history (mapObjectHistoryPred tr h)
+    | .chosenAnchorIs anchor => .chosenAnchorIs anchor
+  tr.onObjectPred op'
+
+partial def mapObjectFilter (tr : ExprTransform) (flt : ObjectFilter) : ObjectFilter :=
+  { zones := mapZoneSetSpec tr flt.zones, pred := mapObjectPred tr flt.pred }
+
+partial def mapObjectExpr (tr : ExprTransform) (oe : ObjectExpr) : ObjectExpr :=
+  let oe' :=
+    match oe with
+    | .this => .this
+    | .target slot => .target slot
+    | .allTargets => .allTargets
+    | .attachedHost => .attachedHost
+    | .triggerSubject => .triggerSubject
+    | .targetsOf stackObj => .targetsOf (mapObjectExpr tr stackObj)
+    | .stepObjects v => .stepObjects (tr.onVar v)
+    | .linkedExile src => .linkedExile (mapObjectExpr tr src)
+    | .linkedObjects src => .linkedObjects (mapObjectExpr tr src)
+    | .costPaidObjects => .costPaidObjects
+    | .inZones zs pred => .inZones (mapZoneSetSpec tr zs) (mapObjectPred tr pred)
+    | .topOfLibrary owner cnt => .topOfLibrary (mapPlayerExpr tr owner) (mapValueExpr tr cnt)
+    | .extremum dir m among => .extremum dir m (mapObjectExpr tr among)
+    | .filter objs pred => .filter (mapObjectExpr tr objs) (mapObjectPred tr pred)
+    | .union es => .union (es.map (mapObjectExpr tr))
+    | .diff a b => .diff (mapObjectExpr tr a) (mapObjectExpr tr b)
+  tr.onObjectExpr oe'
+
+partial def mapValueExpr (tr : ExprTransform) (ve : ValueExpr) : ValueExpr :=
+  let ve' :=
+    match ve with
+    | .const n => .const n
+    | .chosenX => .chosenX
+    | .eventAmount => .eventAmount
+    | .objectStat k obj => .objectStat k (mapObjectExpr tr obj)
+    | .counterCount k? obj => .counterCount k? (mapObjectExpr tr obj)
+    | .aggregate op m objs => .aggregate op m (mapObjectExpr tr objs)
+    | .basicLandTypeCount objs => .basicLandTypeCount (mapObjectExpr tr objs)
+    | .cardTypeCount objs => .cardTypeCount (mapObjectExpr tr objs)
+    | .subtypeCount cat objs => .subtypeCount cat (mapObjectExpr tr objs)
+    | .colorCountAmong objs => .colorCountAmong (mapObjectExpr tr objs)
+    | .playerMetric m who => .playerMetric m (mapPlayerExpr tr who)
+    | .maxControlled pf pred => .maxControlled (mapPlayerFilter tr pf) (mapObjectPred tr pred)
+    | .manaSymbols col? objs => .manaSymbols col? (mapObjectExpr tr objs)
+    | .manaSpent obj dc => .manaSpent (mapObjectExpr tr obj) dc
+    | .castCount k obj => .castCount k (mapObjectExpr tr obj)
+    | .stepMetric m v => .stepMetric m (tr.onVar v)
+    | .chosenNumberOnSource => .chosenNumberOnSource
+    | .binary op a b => .binary op (mapValueExpr tr a) (mapValueExpr tr b)
+  tr.onValueExpr ve'
+
+end
+
+def mapLibraryPosSpec (tr : ExprTransform) : LibraryPosSpec → LibraryPosSpec
+  | .top => .top
+  | .bottom => .bottom
+  | .bottomRandom => .bottomRandom
+  | .fromTop v => .fromTop (tr.mapValueExpr v)
+  | .shuffledIn => .shuffledIn
+
+def mapEventPattern (tr : ExprTransform) : EventPattern → EventPattern
+  | .permanentEntered p => .permanentEntered (tr.mapObjectPred p)
+  | .permanentDied p n => .permanentDied (tr.mapObjectPred p) n
+  | .permanentLeftBattlefield p => .permanentLeftBattlefield (tr.mapObjectPred p)
+  | .permanentReturnedToHand p => .permanentReturnedToHand (tr.mapObjectPred p)
+  | .attackedWith p n => .attackedWith (tr.mapObjectPred p) n
+  | .castSpell p => .castSpell (tr.mapObjectPred p)
+  | .drewCard n => .drewCard n
+  | .discardedCard p => .discardedCard (tr.mapObjectPred p)
+  | .milledCard n => .milledCard n
+  | .gainedLife n => .gainedLife n
+  | .lostLife n => .lostLife n
+  | .dealtDamage co nco => .dealtDamage co nco
+  | .activatedLoyalty => .activatedLoyalty
+  | .beheld sub => .beheld sub
+  | .proliferated => .proliferated
+  | .facedDilemma n => .facedDilemma n
+  | .exerted p => .exerted (tr.mapObjectPred p)
+
+def mapEventHistoryPred (tr : ExprTransform) : EventHistoryPred → EventHistoryPred
+  | .scriedThisTurn who => .scriedThisTurn (tr.mapPlayerFilter who)
+  | .surveilledThisTurn who => .surveilledThisTurn (tr.mapPlayerFilter who)
+  | .eventOccurredThisTurn who pat =>
+    .eventOccurredThisTurn (tr.mapPlayerFilter who) (tr.mapEventPattern pat)
+  | .eventOccurredLastTurn who pat =>
+    .eventOccurredLastTurn (tr.mapPlayerFilter who) (tr.mapEventPattern pat)
+  | .nthResolutionThisTurn n => .nthResolutionThisTurn n
+  | .optionalOnceUnusedThisTurn => .optionalOnceUnusedThisTurn
+
+partial def mapCondition (tr : ExprTransform) (c : Condition) : Condition :=
+  let c' :=
+    match c with
+    | .cmp op a b => .cmp op (tr.mapValueExpr a) (tr.mapValueExpr b)
+    | .exists o => .exists (tr.mapObjectExpr o)
+    | .forAll o p => .forAll (tr.mapObjectExpr o) (tr.mapObjectPred p)
+    | .allShare o ch => .allShare (tr.mapObjectExpr o) ch
+    | .playerPred w p => .playerPred (tr.mapPlayerExpr w) (tr.mapPlayerPred p)
+    | .castPred cp => .castPred (tr.mapCastContextPred cp)
+    | .turnHistory hp => .turnHistory (tr.mapEventHistoryPred hp)
+    | .stepSucceeded v => .stepSucceeded (tr.onVar v)
+    | .duringStep s => .duringStep s
+    | .duringPhase p => .duringPhase p
+    | .isYourTurn => .isYourTurn
+    | .isNight => .isNight
+    | .all cs => .all (cs.map (mapCondition tr))
+    | .any cs => .any (cs.map (mapCondition tr))
+    | .not inner => .not (mapCondition tr inner)
+  tr.onCondition c'
+
+def mapDurationExpr (tr : ExprTransform) : DurationExpr → DurationExpr
+  | .untilEndOfTurn => .untilEndOfTurn
+  | .untilEndOfCombat => .untilEndOfCombat
+  | .untilEndOfStepOrPhase sp => .untilEndOfStepOrPhase sp
+  | .untilStepOrPhase sp => .untilStepOrPhase sp
+  | .untilNextTurnOf w => .untilNextTurnOf (tr.mapPlayerExpr w)
+  | .untilEndOfNextTurnOf w => .untilEndOfNextTurnOf (tr.mapPlayerExpr w)
+  | .whileControlledBy o w => .whileControlledBy (tr.mapObjectExpr o) (tr.mapPlayerExpr w)
+  | .untilLeavesBattlefield o => .untilLeavesBattlefield (tr.mapObjectExpr o)
+  | .whileHasCounter o k => .whileHasCounter (tr.mapObjectExpr o) k
+  | .whileInZone o z => .whileInZone (tr.mapObjectExpr o) z
+  | .whileTapped o => .whileTapped (tr.mapObjectExpr o)
+  | .indefinite => .indefinite
+
+end ExprTransform
+
+private def mentionsTargetFold : ExprFold Bool := {
+  shortCircuit := id
+  onObjectRef := fun r acc => acc || match r with | .target _ => true | _ => false
+  onPlayerExpr := fun p acc => acc || match p with | .target _ => true | _ => false
+  onObjectExpr := fun o acc => acc || match o with | .target _ | .allTargets => true | _ => false
+}
 
 /-- Whether `v` references a chosen target (`ObjectExpr.target` / `PlayerExpr.target`),
 so cost computation must evaluate it after CR 601.2c target selection. -/
 def ValueExpr.mentionsTarget (v : ValueExpr) : Bool :=
-  valueExprMentionsTarget v
+  mentionsTargetFold.foldValueExpr false v
 
 /-- Whether `c` references a chosen target (`ObjectExpr.target` / `PlayerExpr.target`),
 so cost computation must evaluate it after CR 601.2c target selection. -/
-def Condition.mentionsTarget : Condition → Bool
-  | .cmp _ a b => valueExprMentionsTarget a || valueExprMentionsTarget b
-  | .exists o => objectExprMentionsTarget o
-  | .forAll o p => objectExprMentionsTarget o || objectPredMentionsTarget p
-  | .playerPred w p => playerExprMentionsTarget w || playerPredMentionsTarget p
-  | .castPred cp =>
-    match cp with
-    | .wasKicked (.target _) | .giftPromised (.target _) | .impendingPaid (.target _)
-    | .teamworkPaid (.target _) | .sneakPaid (.target _) | .castFrom _ (.target _)
-    | .castDuringYourMainPhase (.target _) | .manaSpentMatches _ (.target _) => true
-    | _ => false
-  | .all cs | .any cs => cs.attach.any fun ⟨c, _⟩ => Condition.mentionsTarget c
-  | .not c => Condition.mentionsTarget c
-  | _ => false
-
-/-! ### Functorial Layer 3 `HasTextChange` Instances (CR 612.2 / 613.1c) -/
-
-mutual
-
-private partial def applyTcPlayerFilter (tcs : Array TextChange) (pf : PlayerFilter) : PlayerFilter :=
-  { pf with pred := applyTcPlayerPred tcs pf.pred }
-
-private partial def applyTcPlayerPred (tcs : Array TextChange) : PlayerPred → PlayerPred
-  | .any => .any
-  | .all ps => .all (ps.map (applyTcPlayerPred tcs))
-  | .anyOf ps => .anyOf (ps.map (applyTcPlayerPred tcs))
-  | .not p => .not (applyTcPlayerPred tcs p)
-  | .hasDesignation d => .hasDesignation d
-  | .isMonarch => .isMonarch
-  | .isActivePlayer => .isActivePlayer
-  | .isDefendingPlayer => .isDefendingPlayer
-  | .metric m op rhs => .metric m op (applyTcValueExpr tcs rhs)
-  | .controls f minC => .controls (applyTcObjectFilter tcs f) (applyTcValueExpr tcs minC)
-  | .isSeat idx => .isSeat idx
-  | .thatPlayer => .thatPlayer
-  | .matchesExpr who => .matchesExpr (applyTcPlayerExpr tcs who)
-
-private partial def applyTcPlayerExpr (tcs : Array TextChange) : PlayerExpr → PlayerExpr
-  | .you => .you
-  | .activePlayer => .activePlayer
-  | .defendingPlayer => .defendingPlayer
-  | .monarch => .monarch
-  | .target slot => .target slot
-  | .controllerOf obj => .controllerOf (applyTcObjectExpr tcs obj)
-  | .ownerOf obj => .ownerOf (applyTcObjectExpr tcs obj)
-  | .triggerPlayer role => .triggerPlayer role
-  | .stepPlayers v => .stepPlayers v
-  | .matching rel pred => .matching rel (applyTcPlayerPred tcs pred)
-  | .chosenBy ch cnt f =>
-    .chosenBy (applyTcPlayerExpr tcs ch) cnt (applyTcPlayerFilter tcs f)
-  | .randomPlayer f => .randomPlayer (applyTcPlayerFilter tcs f)
-
-private partial def applyTcCombatRolePred (tcs : Array TextChange) : CombatRolePred → CombatRolePred
-  | .attacking => .attacking
-  | .attackingPlayer who => .attackingPlayer (applyTcPlayerExpr tcs who)
-  | .attackingAlone => .attackingAlone
-  | .blocking => .blocking
-  | .blockingObject atk => .blockingObject (applyTcObjectExpr tcs atk)
-  | .blocked => .blocked
-  | .unblocked => .unblocked
-
-private partial def applyTcObjectOrPlayerExpr (tcs : Array TextChange) : ObjectOrPlayerExpr → ObjectOrPlayerExpr
-  | .object o => .object (applyTcObjectExpr tcs o)
-  | .player p => .player (applyTcPlayerExpr tcs p)
-  | .either o p => .either (applyTcObjectExpr tcs o) (applyTcPlayerExpr tcs p)
-
-private partial def applyTcRecipientFilter (tcs : Array TextChange) : RecipientFilter → RecipientFilter
-  | .player pf => .player (applyTcPlayerFilter tcs pf)
-  | .object of => .object (applyTcObjectFilter tcs of)
-  | .playerOrObject pf of => .playerOrObject (applyTcPlayerFilter tcs pf) (applyTcObjectFilter tcs of)
-  | .any => .any
-
-private partial def applyTcZoneOwnerSpec (tcs : Array TextChange) : ZoneOwnerSpec → ZoneOwnerSpec
-  | .any => .any
-  | .matching pf => .matching (applyTcPlayerFilter tcs pf)
-  | .ofPlayer pe => .ofPlayer (applyTcPlayerExpr tcs pe)
-
-private partial def applyTcZoneSetSpec (tcs : Array TextChange) (zs : ZoneSetSpec) : ZoneSetSpec :=
-  { zs with owner := applyTcZoneOwnerSpec tcs zs.owner }
-
-private partial def applyTcObjectPred (tcs : Array TextChange) : ObjectPred → ObjectPred
-  | .all ps => .all (ps.map (applyTcObjectPred tcs))
-  | .any ps => .any (ps.map (applyTcObjectPred tcs))
-  | .not p => .not (applyTcObjectPred tcs p)
-  | .hasType t => .hasType t
-  | .hasSupertype s => .hasSupertype s
-  | .hasSubtype sr => .hasSubtype (HasTextChange.applyTextChanges tcs sr)
-  | .hasColor cr => .hasColor (HasTextChange.applyTextChanges tcs cr)
-  | .colorCount op n => .colorCount op n
-  | .named nr => .named nr
-  | .hasKeyword kw => .hasKeyword (HasTextChange.applyTextChanges tcs kw)
-  | .stat k op rhs => .stat k op (applyTcValueExpr tcs rhs)
-  | .statParity k pr => .statParity k pr
-  | .isToken v => .isToken v
-  | .isFaceDown v => .isFaceDown v
-  | .isCopy v => .isCopy v
-  | .isCommander => .isCommander
-  | .isKind k => .isKind k
-  | .tapped v => .tapped v
-  | .phasedOut v => .phasedOut v
-  | .combatRole r => .combatRole (applyTcCombatRolePred tcs r)
-  | .hasDesignation tag => .hasDesignation tag
-  | .counterCount k? op rhs => .counterCount k? op (applyTcValueExpr tcs rhs)
-  | .sameAs r => .sameAs r
-  | .otherThan r => .otherThan r
-  | .controlledBy pf => .controlledBy (applyTcPlayerFilter tcs pf)
-  | .ownedBy pf => .ownedBy (applyTcPlayerFilter tcs pf)
-  | .attachedTo host => .attachedTo (applyTcObjectExpr tcs host)
-  | .hasAttachment f => .hasAttachment (applyTcObjectFilter tcs f)
-  | .targets tgt => .targets (applyTcObjectOrPlayerExpr tcs tgt)
-  | .shares ch o => .shares ch (applyTcObjectExpr tcs o)
-  | .wasCast => .wasCast
-  | .castFrom z => .castFrom z
-  | .enteredThisTurn => .enteredThisTurn
-  | .attackedThisTurn => .attackedThisTurn
-  | .dealtDamageThisTurn combatOnly rec? thisTurnOnly =>
-    .dealtDamageThisTurn combatOnly (rec?.map (applyTcRecipientFilter tcs)) thisTurnOnly
-  | .wasDealtDamageThisTurn => .wasDealtDamageThisTurn
-  | .receivedCounterThisTurn kind? byPlayer? =>
-    .receivedCounterThisTurn kind? (byPlayer?.map (applyTcPlayerFilter tcs))
-  | .putIntoGraveyardFromBattlefieldThisTurn => .putIntoGraveyardFromBattlefieldThisTurn
-  | .chosenAnchorIs anchor => .chosenAnchorIs anchor
-
-private partial def applyTcObjectFilter (tcs : Array TextChange) (f : ObjectFilter) : ObjectFilter :=
-  { zones := applyTcZoneSetSpec tcs f.zones, pred := applyTcObjectPred tcs f.pred }
-
-private partial def applyTcObjectExpr (tcs : Array TextChange) : ObjectExpr → ObjectExpr
-  | .this => .this
-  | .target slot => .target slot
-  | .allTargets => .allTargets
-  | .attachedHost => .attachedHost
-  | .triggerSubject => .triggerSubject
-  | .targetsOf stackObj => .targetsOf (applyTcObjectExpr tcs stackObj)
-  | .stepObjects v => .stepObjects v
-  | .linkedExile src => .linkedExile (applyTcObjectExpr tcs src)
-  | .linkedObjects src => .linkedObjects (applyTcObjectExpr tcs src)
-  | .costPaidObjects => .costPaidObjects
-  | .inZones zs pred => .inZones (applyTcZoneSetSpec tcs zs) (applyTcObjectPred tcs pred)
-  | .topOfLibrary owner cnt =>
-    .topOfLibrary (applyTcPlayerExpr tcs owner) (applyTcValueExpr tcs cnt)
-  | .extremum dir m among => .extremum dir m (applyTcObjectExpr tcs among)
-  | .filter objs pred => .filter (applyTcObjectExpr tcs objs) (applyTcObjectPred tcs pred)
-  | .union es => .union (es.map (applyTcObjectExpr tcs))
-  | .diff a b => .diff (applyTcObjectExpr tcs a) (applyTcObjectExpr tcs b)
-
-private partial def applyTcValueExpr (tcs : Array TextChange) : ValueExpr → ValueExpr
-  | .const n => .const n
-  | .chosenX => .chosenX
-  | .eventAmount => .eventAmount
-  | .objectStat k obj => .objectStat k (applyTcObjectExpr tcs obj)
-  | .counterCount k? obj => .counterCount k? (applyTcObjectExpr tcs obj)
-  | .aggregate op m objs => .aggregate op m (applyTcObjectExpr tcs objs)
-  | .basicLandTypeCount objs => .basicLandTypeCount (applyTcObjectExpr tcs objs)
-  | .cardTypeCount objs => .cardTypeCount (applyTcObjectExpr tcs objs)
-  | .subtypeCount cat objs => .subtypeCount cat (applyTcObjectExpr tcs objs)
-  | .colorCountAmong objs => .colorCountAmong (applyTcObjectExpr tcs objs)
-  | .playerMetric m who => .playerMetric m (applyTcPlayerExpr tcs who)
-  | .maxControlled pf pred => .maxControlled (applyTcPlayerFilter tcs pf) (applyTcObjectPred tcs pred)
-  | .manaSymbols col? objs =>
-    .manaSymbols (HasTextChange.applyTextChanges tcs col?) (applyTcObjectExpr tcs objs)
-  | .manaSpent obj dc => .manaSpent (applyTcObjectExpr tcs obj) dc
-  | .castCount k obj => .castCount k (applyTcObjectExpr tcs obj)
-  | .stepMetric m v => .stepMetric m v
-  | .chosenNumberOnSource => .chosenNumberOnSource
-  | .binary op a b => .binary op (applyTcValueExpr tcs a) (applyTcValueExpr tcs b)
-
-end
-
-instance : HasTextChange PlayerFilter where
-  applyTextChanges tcs x := if tcs.isEmpty then x else applyTcPlayerFilter tcs x
-
-instance : HasTextChange PlayerPred where
-  applyTextChanges tcs x := if tcs.isEmpty then x else applyTcPlayerPred tcs x
-
-instance : HasTextChange PlayerExpr where
-  applyTextChanges tcs x := if tcs.isEmpty then x else applyTcPlayerExpr tcs x
-
-instance : HasTextChange CombatRolePred where
-  applyTextChanges tcs x := if tcs.isEmpty then x else applyTcCombatRolePred tcs x
-
-instance : HasTextChange ObjectOrPlayerExpr where
-  applyTextChanges tcs x := if tcs.isEmpty then x else applyTcObjectOrPlayerExpr tcs x
-
-instance : HasTextChange RecipientFilter where
-  applyTextChanges tcs x := if tcs.isEmpty then x else applyTcRecipientFilter tcs x
-
-instance : HasTextChange ZoneOwnerSpec where
-  applyTextChanges tcs x := if tcs.isEmpty then x else applyTcZoneOwnerSpec tcs x
-
-instance : HasTextChange ZoneSetSpec where
-  applyTextChanges tcs x := if tcs.isEmpty then x else applyTcZoneSetSpec tcs x
-
-instance : HasTextChange ObjectPred where
-  applyTextChanges tcs x := if tcs.isEmpty then x else applyTcObjectPred tcs x
-
-instance : HasTextChange ObjectFilter where
-  applyTextChanges tcs x := if tcs.isEmpty then x else applyTcObjectFilter tcs x
-
-instance : HasTextChange ObjectExpr where
-  applyTextChanges tcs x := if tcs.isEmpty then x else applyTcObjectExpr tcs x
-
-instance : HasTextChange ValueExpr where
-  applyTextChanges tcs x := if tcs.isEmpty then x else applyTcValueExpr tcs x
-
-instance : HasTextChange LibraryPosSpec where
-  applyTextChanges tcs
-    | .fromTop v => .fromTop (HasTextChange.applyTextChanges tcs v)
-    | other => other
-
-instance : HasTextChange EventPattern where
-  applyTextChanges tcs p :=
-    if tcs.isEmpty then p
-    else
-      match p with
-      | .permanentEntered op => .permanentEntered (HasTextChange.applyTextChanges tcs op)
-      | .permanentDied op n => .permanentDied (HasTextChange.applyTextChanges tcs op) n
-      | .permanentLeftBattlefield op =>
-        .permanentLeftBattlefield (HasTextChange.applyTextChanges tcs op)
-      | .permanentReturnedToHand op =>
-        .permanentReturnedToHand (HasTextChange.applyTextChanges tcs op)
-      | .attackedWith op n => .attackedWith (HasTextChange.applyTextChanges tcs op) n
-      | .castSpell op => .castSpell (HasTextChange.applyTextChanges tcs op)
-      | .discardedCard op => .discardedCard (HasTextChange.applyTextChanges tcs op)
-      | .beheld sub => .beheld (HasTextChange.applyTextChanges tcs sub)
-      | .exerted op => .exerted (HasTextChange.applyTextChanges tcs op)
-      | other => other
-
-instance : HasTextChange EventHistoryPred where
-  applyTextChanges tcs p :=
-    if tcs.isEmpty then p
-    else
-      match p with
-      | .scriedThisTurn who => .scriedThisTurn (HasTextChange.applyTextChanges tcs who)
-      | .surveilledThisTurn who => .surveilledThisTurn (HasTextChange.applyTextChanges tcs who)
-      | .eventOccurredThisTurn who pat =>
-        .eventOccurredThisTurn (HasTextChange.applyTextChanges tcs who)
-          (HasTextChange.applyTextChanges tcs pat)
-      | .eventOccurredLastTurn who pat =>
-        .eventOccurredLastTurn (HasTextChange.applyTextChanges tcs who)
-          (HasTextChange.applyTextChanges tcs pat)
-      | .firstResolutionThisTurn => .firstResolutionThisTurn
-      | .nthResolutionThisTurn n => .nthResolutionThisTurn n
-      | .optionalOnceUnusedThisTurn => .optionalOnceUnusedThisTurn
-
-private def applyTcCondition (tcs : Array TextChange) : Condition → Condition
-  | .cmp op a b => .cmp op (HasTextChange.applyTextChanges tcs a) (HasTextChange.applyTextChanges tcs b)
-  | .exists o => .exists (HasTextChange.applyTextChanges tcs o)
-  | .forAll o p =>
-    .forAll (HasTextChange.applyTextChanges tcs o) (HasTextChange.applyTextChanges tcs p)
-  | .allShare o ch => .allShare (HasTextChange.applyTextChanges tcs o) ch
-  | .playerPred w p =>
-    .playerPred (HasTextChange.applyTextChanges tcs w) (HasTextChange.applyTextChanges tcs p)
-  | .castPred cp => .castPred (HasTextChange.applyTextChanges tcs cp)
-  | .turnHistory hp => .turnHistory (HasTextChange.applyTextChanges tcs hp)
-  | .stepSucceeded v => .stepSucceeded v
-  | .duringStep s => .duringStep s
-  | .duringPhase p => .duringPhase p
-  | .isYourTurn => .isYourTurn
-  | .isNight => .isNight
-  | .all cs => .all (cs.attach.map fun ⟨c, _⟩ => applyTcCondition tcs c)
-  | .any cs => .any (cs.attach.map fun ⟨c, _⟩ => applyTcCondition tcs c)
-  | .not c => .not (applyTcCondition tcs c)
-
-instance : HasTextChange Condition where
-  applyTextChanges tcs c := if tcs.isEmpty then c else applyTcCondition tcs c
-
-instance : HasTextChange DurationExpr where
-  applyTextChanges tcs d :=
-    if tcs.isEmpty then d
-    else
-      match d with
-      | .untilNextTurnOf w => .untilNextTurnOf (HasTextChange.applyTextChanges tcs w)
-      | .untilEndOfNextTurnOf w => .untilEndOfNextTurnOf (HasTextChange.applyTextChanges tcs w)
-      | .whileOnBattlefield o => .whileOnBattlefield (HasTextChange.applyTextChanges tcs o)
-      | .whileControlledBy o w =>
-        .whileControlledBy (HasTextChange.applyTextChanges tcs o) (HasTextChange.applyTextChanges tcs w)
-      | .untilLeavesBattlefield o => .untilLeavesBattlefield (HasTextChange.applyTextChanges tcs o)
-      | .whileHasCounter o k => .whileHasCounter (HasTextChange.applyTextChanges tcs o) k
-      | .whileInZone o z => .whileInZone (HasTextChange.applyTextChanges tcs o) z
-      | .whileTapped o => .whileTapped (HasTextChange.applyTextChanges tcs o)
-      | other => other
+def Condition.mentionsTarget (c : Condition) : Bool :=
+  mentionsTargetFold.foldCondition false c
 
 /-! ### Canonical `ToOracle` Printers -/
 
@@ -1474,6 +1665,9 @@ def toOracleStr {α : Type} [ToOracle α] (x : α) (ctx : PrintCtx := {}) : Stri
 
 private def applyCap (ctx : PrintCtx) (s : String) : String :=
   if ctx.capitalize then capitalizeAscii s else s
+
+instance : ToOracle SimpleKeyword where
+  toOracle ctx kw := applyCap ctx kw.oracleName
 
 private def renderCmpBound (op : CmpOp) (rhs : String) : String :=
   match op with
@@ -1586,8 +1780,6 @@ private partial def printPlayerExpr (ctx : PrintCtx) : PlayerExpr → String
   | .triggerPlayer .actor => "that player"
   | .triggerPlayer .caster => "that spell's controller"
   | .triggerPlayer .damagedPlayer => "that player"
-  | .triggerPlayer .attackedPlayer => "the defending player"
-  | .triggerPlayer .targetPlayer => "that player"
   | .triggerPlayer .controllerOfSubject => "its controller"
   | .triggerPlayer .ownerOfSubject => "its owner"
   | .triggerPlayer .giftOpponent => "the chosen opponent"
@@ -1848,9 +2040,9 @@ private partial def printObjectPredParts (ctx : PrintCtx) (pred : ObjectPred)
         thatClauses := thatClauses ++ [s!"that shares {chS} with {printObjectExpr { ctx with capitalize := false } o}"]
     | .wasCast => thatClauses := thatClauses ++ ["that was cast"]
     | .castFrom z => thatClauses := thatClauses ++ [s!"that was cast from {renderZonePhrase z}"]
-    | .enteredThisTurn => thatClauses := thatClauses ++ ["that entered this turn"]
-    | .attackedThisTurn => thatClauses := thatClauses ++ ["that attacked this turn"]
-    | .dealtDamageThisTurn combatOnly rec? thisTurnOnly =>
+    | .history .enteredThisTurn => thatClauses := thatClauses ++ ["that entered this turn"]
+    | .history .attackedThisTurn => thatClauses := thatClauses ++ ["that attacked this turn"]
+    | .history (.dealtDamageThisTurn combatOnly rec? thisTurnOnly) =>
       let dmg := if combatOnly then "combat damage" else "damage"
       let recS :=
         match rec? with
@@ -1861,9 +2053,9 @@ private partial def printObjectPredParts (ctx : PrintCtx) (pred : ObjectPred)
           s!" to {printPlayerFilter { ctx with capitalize := false } pf} or {printObjectFilter { ctx with capitalize := false } f}"
       let whenS := if thisTurnOnly then " this turn" else ""
       thatClauses := thatClauses ++ [s!"that dealt {dmg}{recS}{whenS}"]
-    | .wasDealtDamageThisTurn =>
+    | .history .wasDealtDamageThisTurn =>
       thatClauses := thatClauses ++ ["that was dealt damage this turn"]
-    | .receivedCounterThisTurn kind? byPlayer? =>
+    | .history (.receivedCounterThisTurn kind? byPlayer?) =>
       let kS := match kind? with
         | some k => s!"one or more {k.oracleName} counters"
         | none => "one or more counters"
@@ -1875,7 +2067,7 @@ private partial def printObjectPredParts (ctx : PrintCtx) (pred : ObjectPred)
         thatClauses := thatClauses ++ [s!"that {whoS} {kS} on this turn"]
       else
         thatClauses := thatClauses ++ [s!"that had {kS} put on it this turn"]
-    | .putIntoGraveyardFromBattlefieldThisTurn =>
+    | .history .putIntoGraveyardFromBattlefieldThisTurn =>
       thatClauses := thatClauses ++ ["that were put there from the battlefield this turn"]
     | .chosenAnchorIs anchor =>
       thatClauses := thatClauses ++ [s!"whose chosen option is {anchor}"]
@@ -2118,7 +2310,6 @@ private def printEventHistory (ctx : PrintCtx) : EventHistoryPred → String
     s!"{printPlayerFilter { ctx with capitalize := false } pf} surveilled this turn"
   | .eventOccurredThisTurn who pat => printEventAtTurn ctx who pat "this turn"
   | .eventOccurredLastTurn who pat => printEventAtTurn ctx who pat "last turn"
-  | .firstResolutionThisTurn => "this is the first time this ability has resolved this turn"
   | .nthResolutionThisTurn 1 => "this is the first time this ability has resolved this turn"
   | .nthResolutionThisTurn 2 => "this is the second time this ability has resolved this turn"
   | .nthResolutionThisTurn 3 => "this is the third time this ability has resolved this turn"
@@ -2270,8 +2461,6 @@ instance : ToOracle DurationExpr where
       | .untilEndOfNextTurnOf .you => "until the end of your next turn"
       | .untilEndOfNextTurnOf who =>
         s!"until the end of {printPlayerExpr { ctx with capitalize := false } who}'s next turn"
-      | .whileOnBattlefield obj =>
-        s!"for as long as {printObjectExpr { ctx with capitalize := false } obj} remains on the battlefield"
       | .whileControlledBy obj .you =>
         s!"for as long as you control {printObjectExpr { ctx with capitalize := false } obj}"
       | .whileControlledBy obj who =>
@@ -2280,6 +2469,8 @@ instance : ToOracle DurationExpr where
         s!"until {printObjectExpr { ctx with capitalize := false } obj} leaves the battlefield"
       | .whileHasCounter obj k =>
         s!"for as long as {printObjectExpr { ctx with capitalize := false } obj} has {k.countersPhrase 1} on it"
+      | .whileInZone obj .battlefield =>
+        s!"for as long as {printObjectExpr { ctx with capitalize := false } obj} remains on the battlefield"
       | .whileInZone obj .exile =>
         s!"for as long as {printObjectExpr { ctx with capitalize := false } obj} remains exiled"
       | .whileInZone obj z =>

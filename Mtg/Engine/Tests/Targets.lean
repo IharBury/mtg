@@ -229,10 +229,10 @@ def meagerMealNoCreatureAfterSkip : Game :=
   let cdaCreatureSpell : CardDef := {
     name := "Lands Avatar"
     types := #[.creature]
-    subtypes := #["Avatar"]
+    subtypes := #[.avatar]
     staticAbilities := #[.powerToughnessEqualLandsYouControl]
   }
-  let landCard : CardDef := { name := "Forest", types := #[.land], subtypes := #["Forest"] }
+  let landCard : CardDef := { name := "Forest", types := #[.land], subtypes := #[.forest] }
   let gTwoLands := addPermanent (addPermanent afterDraw landCard ⟨1⟩ ⟨1⟩) landCard ⟨1⟩ ⟨1⟩
   let (gTwoStack, spellTwo) := gTwoLands.allocObject cdaCreatureSpell ⟨1⟩ .stack (some ⟨1⟩)
   let gTwoStack := gTwoStack.change (.pushStack { objectId := spellTwo.id, controller := ⟨1⟩, targets := #[] })
@@ -340,15 +340,15 @@ def meagerMealNoCreatureAfterSkip : Game :=
   let p0 : PlayerId := ⟨0⟩
   let p1 : PlayerId := ⟨1⟩
   let redGoblin : CardDef :=
-    creature "Red Goblin" { symbols := #[.colored .red] } #["Goblin"] 1 1
+    creature "Red Goblin" { symbols := #[.colored .red] } #[.goblin] 1 1
   let redElf : CardDef :=
-    creature "Red Elf" { symbols := #[.colored .red] } #["Elf"] 1 1
+    creature "Red Elf" { symbols := #[.colored .red] } #[.elf] 1 1
   let colorlessRockA : CardDef := { name := "Colorless Rock A", types := #[.artifact] }
   let colorlessRockB : CardDef := { name := "Colorless Rock B", types := #[.artifact] }
   let artCreature : CardDef := {
     name := "Artifact Construct"
     types := #[.artifact, .creature]
-    subtypes := #["Construct"]
+    subtypes := #[.construct]
     power := some (.fixed 2)
     toughness := some (.fixed 2)
   }
@@ -369,7 +369,7 @@ def meagerMealNoCreatureAfterSkip : Game :=
     !g1.satisfiesGroupConstraint p0 none (.shareCharacteristic .color) #[.permanent gobId, .permanent rAId]
   -- 1b. `shareCharacteristic .creatureType` & `.subtype`
   let redGoblin2 : CardDef :=
-    creature "Red Goblin 2" { symbols := #[.colored .red] } #["Goblin"] 1 1
+    creature "Red Goblin 2" { symbols := #[.colored .red] } #[.goblin] 1 1
   let gSub := addPermanent g1 redGoblin2 p0 p0
   let gob2Id := (namedPermanent gSub "Red Goblin 2").id
   let shareSubtypeOk :=
@@ -444,14 +444,14 @@ def meagerMealNoCreatureAfterSkip : Game :=
 #guard
   let p0 : PlayerId := ⟨0⟩
   let echoDef : CardDef := {
-    creature "Echo Test" { symbols := #[.generic 2] } #["Human"] 2 2 with
+    creature "Echo Test" { symbols := #[.generic 2] } #[.human] 2 2 with
     activatedAbilities := #[
       { cost := CostSpec.empty, effect := Effect.copyControlledAbility .creature },
       { cost := CostSpec.empty, effect := Effect.mkAbility .anotherCreature (Instruction.tap (.target 0)) }
     ]
   }
   let otherCreature : CardDef :=
-    creature "Bear Source" { symbols := #[.generic 2] } #["Bear"] 2 2
+    creature "Bear Source" { symbols := #[.generic 2] } #[.bear] 2 2
   let g0 := readyMain (emptyHand afterDraw p0)
   let g1 := addPermanent (addPermanent g0 echoDef p0 p0) otherCreature p0 p0
   let echoId := (namedPermanent g1 "Echo Test").id

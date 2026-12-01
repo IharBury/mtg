@@ -459,7 +459,7 @@ def zeroAndTwoBofursSBA : Game :=
 
 /-- Legendary creature with a dies trigger, for the CR 704.3 wait. -/
 def legendaryFireleaper : CardDef :=
-  legendaryCreature "Legendary Fireleaper" ManaCost.empty #["Goblin"] 2 1
+  legendaryCreature "Legendary Fireleaper" ManaCost.empty #[.goblin] 2 1
     (triggeredAbilities := #[.onDiesDealDamageEqualToPowerToOppCreature])
 
 def twoFireleapersSBA : Game :=
@@ -798,7 +798,7 @@ def agentVisionaryOnly : Game :=
 
 /-- Nonbasic land with the Forest type; Wood Elves can find it (CR 305.7). -/
 def tropicalIsland : CardDef :=
-  land "Tropical Island" "" (subtypes := #["Forest", "Island"])
+  land "Tropical Island" "" (subtypes := #[.forest, .island])
 
 #guard isForestCard tropicalIsland
 #guard !isBasicLandCard tropicalIsland

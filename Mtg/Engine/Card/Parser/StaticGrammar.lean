@@ -51,7 +51,7 @@ private def exactStaticScopeMap : Std.HashMap String ObjectFilter :=
     ("creatures you control that are equipped",
       { zones := .battlefield, pred := .all #[.hasType .creature, .controlledBy .you, .hasAttachment { zones := .battlefield, pred := .hasSubtype (.literal .equipment) }] }),
     ("each creature you control that you've put one or more +1/+1 counters on this turn",
-      { zones := .battlefield, pred := .all #[.hasType .creature, .controlledBy .you, .receivedCounterThisTurn (some .plusOnePlusOne) (some .you)] }),
+      { zones := .battlefield, pred := .all #[.hasType .creature, .controlledBy .you, .history (.receivedCounterThisTurn (some .plusOnePlusOne) (some .you))] }),
     ("other heroes you control",
       { zones := .battlefield, pred := .all #[.otherThan .this, .hasSubtype (.literal .hero), .controlledBy .you] })
   ]
@@ -233,8 +233,8 @@ private def exactCondStaticMap : Std.HashMap String (Option Condition → Array 
       fun _ => #[StaticAbility.instantSorcerySplitSecond]),
     ("creatures with flying can't attack you or block creatures you control",
       fun c => #[.ruleModifying c (.all #[
-        .combat (.cantAttackPlayer (.all #[.hasType .creature, .hasKeyword .flying]) .you none),
-        .combat (.cantBlockMatching (.all #[.hasType .creature, .hasKeyword .flying]) (.all #[.hasType .creature, .controlledBy .you]))
+        .combat (.cantAttackPlayer (.all #[.hasType .creature, .hasKeyword (.simple .flying)]) .you none),
+        .combat (.cantBlockMatching (.all #[.hasType .creature, .hasKeyword (.simple .flying)]) (.all #[.hasType .creature, .controlledBy .you]))
       ])]),
     ("you may pay {0} rather than pay the equip cost of the first equip ability you activate each turn",
       fun _ => #[StaticAbility.firstEquipFreeIfEnduringStory]),

@@ -52,13 +52,13 @@ def condJaceLoyaltyAtLeast (n : Nat) : Condition :=
 /-- "Activate only if this land entered this turn or if you control a basic land." -/
 def condEnteredThisTurnOrControlBasicLand : Condition :=
   .any #[
-    .all #[.exists .this, .forAll .this .enteredThisTurn],
+    .all #[.exists .this, .forAll .this (.history .enteredThisTurn)],
     .exists (.inZones .battlefield (.all #[
       .hasSupertype .basic, .hasType .land, .controlledBy .you]))]
 
 /-- Boast prerequisite: this creature attacked this turn (CR 702.142a). -/
 def condSourceAttackedThisTurn : Condition :=
-  .all #[.exists .this, .forAll .this .attackedThisTurn]
+  .all #[.exists .this, .forAll .this (.history .attackedThisTurn)]
 
 /-! ### Body Projections (Folded Mana & Modes) -/
 
@@ -202,10 +202,9 @@ def manaAbility (spec : ManaSpec) (cost : CostSpec := CostSpec.tapOnly)
     (restriction : Option ManaSpendRestriction := none)
     (riders : Array SpellRiderSpec := #[]) (damageYou : Nat := 0)
     (condition? : Option Condition := none) (turnLimit? : Option Nat := none)
-    (lifetimeLimit? : Option Nat := none) (timing : ActivationTiming := .instant)
-    (chooseColorPrefix : Bool := false) (filterPairFormat : Bool := false) : ActivatedAbility :=
+    (lifetimeLimit? : Option Nat := none) (timing : ActivationTiming := .instant) : ActivatedAbility :=
   let mp : ManaProductionSpec :=
-    { spec, restriction, riders, damageYou, chooseColorPrefix, filterPairFormat }
+    { spec, restriction, riders, damageYou }
   { cost
     effect := { body := .player (.addMana .you mp) }
     timing
@@ -247,7 +246,7 @@ def stationAbility : ActivatedAbility :=
 /-- Baron Helmut Zemo's boast ability (CR 702.142a: activate only if this
 creature attacked this turn and only once each turn). -/
 def zemoBoastAbility : ActivatedAbility :=
-  { cost := CostSpec.exileBlackManaSymbols 15
+  { cost := { CostSpec.exileBlackManaSymbols 15 with bindVar? := some ⟨0⟩ }
     effect := {
       body := .stack (.mayCastOrPlay .costPaidObjects
         { duration := .untilEndOfTurn, landsAllowed := false, freeCast := true,

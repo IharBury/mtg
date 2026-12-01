@@ -149,7 +149,7 @@ private def peelActivatedRestrictions (sents : Array String) (cardName : String)
 
 private def isSelfTriggerPattern : TriggerPattern → Bool
   | .zoneChange (.sameAs .this) _ _ _ _ => true
-  | .attacks (.sameAs .this) _ _ _ _ _ => true
+  | .attacks (.sameAs .this) _ _ _ _ => true
   | .blocks (.sameAs .this) => true
   | .becomesBlocked (.sameAs .this) => true
   | .becomesTapped (.sameAs .this) _ _ _ => true
@@ -168,7 +168,7 @@ private def isSelfTriggerPattern : TriggerPattern → Bool
 
 private def isAttachedHostTriggerPattern : TriggerPattern → Bool
   | .zoneChange (.sameAs .attachedHost) _ _ _ _ => true
-  | .attacks (.sameAs .attachedHost) _ _ _ _ _ => true
+  | .attacks (.sameAs .attachedHost) _ _ _ _ => true
   | .blocks (.sameAs .attachedHost) => true
   | .becomesBlocked (.sameAs .attachedHost) => true
   | .becomesTapped (.sameAs .attachedHost) _ _ _ => true
@@ -188,7 +188,7 @@ private def triggerPlayerRoleOf : TriggerPattern → Option PlayerExpr
     else some .activePlayer
   | .zoneChange pred _ _ _ _ =>
     if pred == .sameAs .this then none else some (.controllerOf .triggerSubject)
-  | .attacks pred _ _ _ _ _ | .blocks pred | .becomesBlocked pred
+  | .attacks pred _ _ _ _ | .blocks pred | .becomesBlocked pred
   | .becomesTapped pred _ _ _ | .becomesUntapped pred | .phasesOut pred =>
     if pred == .sameAs .this then none else some (.controllerOf .triggerSubject)
   | .castSpell .. | .activateAbility .. | .playerAction ..

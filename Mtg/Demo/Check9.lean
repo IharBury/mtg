@@ -329,7 +329,7 @@ private def mustHoldCheck9 (label : String) (ok : Bool) : Bool :=
   let crewVeh : CardDef := {
     name := "P46 Skiff"
     types := #[.artifact]
-    subtypes := #["Vehicle"]
+    subtypes := #[.vehicle]
     power := some (.fixed 4)
     toughness := some (.fixed 4)
     activatedAbilities := #[{ cost := CostSpec.ofItems #[.mana (ManaCost.ofGeneric 1), .tapObjects (.totalPowerAtLeast (.const 2)) (.all #[.otherThan .this, .hasType .creature, .tapped false, .controlledBy .you])], effect := Effect.gainLife 1 }]
@@ -950,7 +950,7 @@ and `Demo.hasUniqueManaPayment` respects post-mana sacrifice & `.crew` reservati
 
   let gBeholdMissing :=
     gTwProp0.change (.proposedSpell (some { gTwProp0.proposedSpell.get! with needsBehold := some .dragon }))
-  let dragonDef : CardDef := creature "P51 Whelp" ManaCost.empty #["Dragon"] 2 2
+  let dragonDef : CardDef := creature "P51 Whelp" ManaCost.empty #[.dragon] 2 2
   let gBeholdPresent := addPermanent gBeholdMissing dragonDef p0 p0
 
   let sacCreatureSpellDef : CardDef := {
@@ -1114,7 +1114,7 @@ the creature spell's material rider outcome, whereas for a noncreature spell it 
     types := #[.artifact]
   }
   let smaugTrigDef : CardDef := {
-    creature "P52 Check9 SmaugWatch" ManaCost.empty #["Dragon"] 4 4 with
+    creature "P52 Check9 SmaugWatch" ManaCost.empty #[.dragon] 4 4 with
     triggeredAbilities := #[
       TriggeredAbility.mkTrigger
         (.castSpell .you .anyObject (manaSpent? := some .fromTreasure))
@@ -1137,7 +1137,7 @@ the creature spell's material rider outcome, whereas for a noncreature spell it 
   let trPlainLandDef : CardDef := {
     name := "P52 Check9 PlainTreasureLand"
     types := #[.artifact, .land]
-    subtypes := #["Treasure"]
+    subtypes := #[.treasure]
     activatedAbilities := #[ActivatedAbility.manaAbility (.fixedOne .colorless)]
   }
   let gTrPlainSmaug0 :=
@@ -1157,11 +1157,11 @@ the creature spell's material rider outcome, whereas for a noncreature spell it 
     triggeredAbilities := #[TriggeredAbility.onManaSpentCastCommanderTypeScry]
   }
   let elfCmdrDef : CardDef := {
-    creature "P52 Check9 ElfCmdr" ⟨#[.colored .white, .colored .green]⟩ #["Elf"] 2 2 with
+    creature "P52 Check9 ElfCmdr" ⟨#[.colored .white, .colored .green]⟩ #[.elf] 2 2 with
     supertypes := #[.legendary]
   }
-  let elfSpellDef : CardDef := creature "P52 Check9 ElfSpell" (ManaCost.ofGeneric 1) #["Elf"] 2 2
-  let bearSpellDef : CardDef := creature "P52 Check9 BearSpell" (ManaCost.ofGeneric 1) #["Bear"] 2 2
+  let elfSpellDef : CardDef := creature "P52 Check9 ElfSpell" (ManaCost.ofGeneric 1) #[.elf] 2 2
+  let bearSpellDef : CardDef := creature "P52 Check9 BearSpell" (ManaCost.ofGeneric 1) #[.bear] 2 2
   let cmdCfg : StartConfig := {
     seats := #[
       { name := "P0", deck := testGreenDeck, commanders := #[elfCmdrDef] },
@@ -1270,13 +1270,13 @@ all 5 `manaAbilityDefCanChangeOutcome` / `nonPlainFlips` cases, and full
   let mountainDef : CardDef := {
     name := "P53 Check9 Mountain"
     types := #[.land]
-    subtypes := #["Mountain"]
+    subtypes := #[.mountain]
     activatedAbilities := #[ActivatedAbility.manaAbility (.fixedOne (.colored .red))]
   }
   let islandDef : CardDef := {
     name := "P53 Check9 Island"
     types := #[.land]
-    subtypes := #["Island"]
+    subtypes := #[.island]
     activatedAbilities := #[ActivatedAbility.manaAbility (.fixedOne (.colored .blue))]
   }
   let borosDualDef : CardDef := {
@@ -1408,10 +1408,10 @@ all 5 `manaAbilityDefCanChangeOutcome` / `nonPlainFlips` cases, and full
     triggeredAbilities := #[TriggeredAbility.onManaSpentCastCommanderTypeScry]
   }
   let elfCmdrDef : CardDef := {
-    creature "P53 Check9 ElfCmdr" ⟨#[.colored .red, .colored .green]⟩ #["Elf"] 2 2 with
+    creature "P53 Check9 ElfCmdr" ⟨#[.colored .red, .colored .green]⟩ #[.elf] 2 2 with
     supertypes := #[.legendary]
   }
-  let twoElfSpellDef : CardDef := creature "P53 Check9 TwoElf" (ManaCost.ofGeneric 2) #["Elf"] 2 2
+  let twoElfSpellDef : CardDef := creature "P53 Check9 TwoElf" (ManaCost.ofGeneric 2) #[.elf] 2 2
   let cmdCfg53 : StartConfig := {
     seats := #[
       { name := "P0", deck := testGreenDeck, commanders := #[elfCmdrDef] },
@@ -1481,7 +1481,7 @@ all 5 `manaAbilityDefCanChangeOutcome` / `nonPlainFlips` cases, and full
 
   -- (d) Hand non-plain mana ability (`exileSelfFromHand`) flipping outcome:
   let spiritGuideRedDef : CardDef := {
-    creature "P53 Check9 SpiritGuide" (ManaCost.ofGeneric 3) #["Spirit"] 2 2 with
+    creature "P53 Check9 SpiritGuide" (ManaCost.ofGeneric 3) #[.spirit] 2 2 with
     activatedAbilities := #[{
       cost := { items := #[.exile (.exact 1) { zones := #[.hand], owner := .ofPlayer .you } .self] }
       activeZones := #[.hand]
@@ -1497,7 +1497,7 @@ all 5 `manaAbilityDefCanChangeOutcome` / `nonPlainFlips` cases, and full
   let restrMtnDef : CardDef := {
     name := "P53 Check9 RestrMtn"
     types := #[.land]
-    subtypes := #["Mountain"]
+    subtypes := #[.mountain]
     activatedAbilities := #[
       ActivatedAbility.manaAbility (.fixedOne (.colored .green))
         (cost := { items := #[.tapSelf, .payLife (.const 1)] })
@@ -1530,7 +1530,7 @@ all 5 `manaAbilityDefCanChangeOutcome` / `nonPlainFlips` cases, and full
   let gTrWhenProp := mkTrCheckGame (fun g => addPermanent g trigWhenDef p0 p0)
   -- (c) `StaticReplacementSpec.entersTapped` & `.all`
   let staticEntTapDef : CardDef := {
-    creature "P53 Check9 EntTap" (ManaCost.ofGeneric 1) #["Elf"] 2 2 with
+    creature "P53 Check9 EntTap" (ManaCost.ofGeneric 1) #[.elf] 2 2 with
     staticAbilities := #[.replacement none (.all #[.entersTapped .self (some (.castPred (.manaSpentMatches .fromTreasure .this)))])]
   }
   let gTrEntTapProp := mkTrCheckGame id staticEntTapDef
@@ -1624,14 +1624,14 @@ conservative `canExtraPlainSourcesChangeOutcome` DFS budget exhaustion for `anyC
   --    Exiled creature (with `.playFromExile` permission) has "You may cast this spell as though it had flash if you
   --    control a Swamp"; Layer-3 text change swaps Swamp -> Forest while `p0` controls a Forest on `p1`'s turn!
   let exileSelfFlashDef : CardDef := {
-    creature "P54 Check9 ExSwampFlash" ManaCost.zero #["Beast"] 2 2 with
+    creature "P54 Check9 ExSwampFlash" ManaCost.zero #[.beast] 2 2 with
     staticAbilities := #[
       .ruleModifying (some (.exists (.inZones { zones := #[.battlefield], owner := .ofPlayer .you } (.hasSubtype (.literal .swamp)))))
         (.play (.castAsThoughFlash .you .anyObject true none))
     ]
   }
   let exileAdvFlashDef : CardDef := {
-    creature "P54 Check9 ExAdvHost" (ManaCost.ofGeneric 5) #["Beast"] 4 4 with
+    creature "P54 Check9 ExAdvHost" (ManaCost.ofGeneric 5) #[.beast] 4 4 with
     subFaces := #[{
       kind := .adventure
       name := "P54 Check9 ExAdvSorc"
@@ -1920,7 +1920,7 @@ traversals (`MoveMods.choice?`, `ManaSpec`, `DelayedTokenAction`). -/
   let goblinDef : CardDef := {
     grizzlyBears with
     name := "P55 Check9 Goblin"
-    subtypes := #["Goblin"]
+    subtypes := #[.goblin]
   }
   let tgtRedSpellDef : CardDef := {
     name := "P55 Check9 GoblinBolt"
@@ -1943,7 +1943,7 @@ traversals (`MoveMods.choice?`, `ManaSpec`, `DelayedTokenAction`). -/
   let equip4Def : CardDef := {
     name := "P55 Check9 HeavySword"
     types := #[.artifact]
-    subtypes := #["Equipment"]
+    subtypes := #[.equipment]
     keywords := #[.equip (.hasType .creature) (CostSpec.ofGeneric 4)]
   }
   let cheapEquipBearerDef : CardDef := {
@@ -1967,13 +1967,13 @@ traversals (`MoveMods.choice?`, `ManaSpec`, `DelayedTokenAction`). -/
     name := "P55 Check9 CmdGoblin"
     manaCost := { symbols := #[.colored .red] }
     supertypes := #[.legendary]
-    subtypes := #["Goblin"]
+    subtypes := #[.goblin]
   }
   let redGobSpellDef : CardDef := {
     grizzlyBears with
     name := "P55 Check9 GobSpell"
     manaCost := { symbols := #[.colored .red] }
-    subtypes := #["Goblin"]
+    subtypes := #[.goblin]
   }
   let ancDeck := Array.replicate 60 mountain
   let gAncStart : Game :=
@@ -2159,7 +2159,7 @@ remaining `spellManaSpentInterest` AST nodes. -/
         (.grantKeywords #[Keyword.convoke])
     ]
   }
-  let bear3Def : CardDef := creature "P56 Check9 Bear3" (ManaCost.ofGeneric 3) #["Bear"] 3 3
+  let bear3Def : CardDef := creature "P56 Check9 Bear3" (ManaCost.ofGeneric 3) #[.bear] 3 3
   let gStackConv0 :=
     insertObject (addPermanent (addPermanent (addPermanent gMain grizzlyBears p0 p0) grizzlyBears p0 p0) grizzlyBears p0 p0)
       bear3Def p0 (.hand p0)
@@ -2168,7 +2168,7 @@ remaining `spellManaSpentInterest` AST nodes. -/
   -- 2. `hasGameStatePriorityAction`: Morph with stack-granted Convoke, Impending with Improvise,
   --    and zero-output tap mana ability (`{T}: Add {R} for each charge counter on ~` at 0 counters):
   let morphDef : CardDef := {
-    creature "P56 Check9 MorphCr" (ManaCost.ofGeneric 6) #["Human"] 5 5 with
+    creature "P56 Check9 MorphCr" (ManaCost.ofGeneric 6) #[.human] 5 5 with
     keywords := #[.morph (CostSpec.ofGeneric 4)]
   }
   let gMorphConv0 :=
@@ -2176,7 +2176,7 @@ remaining `spellManaSpentInterest` AST nodes. -/
       morphDef p0 (.hand p0)
   let gMorphConv1 := addPermanent gMorphConv0 convokeLordDef p0 p0
   let impImpDef : CardDef := {
-    creature "P56 Check9 ImpImp" (ManaCost.ofGeneric 6) #["Avatar"] 5 5 with
+    creature "P56 Check9 ImpImp" (ManaCost.ofGeneric 6) #[.avatar] 5 5 with
     keywords := #[Keyword.improvise, .impending 3 (CostSpec.ofGeneric 2)]
   }
   let art0Def : CardDef := { name := "P56 Check9 Relic", types := #[.artifact] }
@@ -2218,7 +2218,7 @@ remaining `spellManaSpentInterest` AST nodes. -/
     ]
   }
   let wu2CreatureDef : CardDef :=
-    creature "P56 Check9 WU2" { symbols := #[.generic 2, .colored .white, .colored .blue] } #["Beast"] 2 2
+    creature "P56 Check9 WU2" { symbols := #[.generic 2, .colored .white, .colored .blue] } #[.beast] 2 2
   let gInterleave0 :=
     insertObject (addPermanent (addPermanent (addPermanent gMain s0Def p0 p0) s1Def p0 p0) eDef p0 p0)
       wu2CreatureDef p0 (.hand p0)
@@ -2348,7 +2348,7 @@ remaining `spellManaSpentInterest` AST nodes. -/
   let bigRiderSpellDef : CardDef :=
     creature "P56 Check9 BigRider"
       { symbols := #[.colored .white, .colored .blue, .colored .black, .colored .red, .colored .green, .generic 1] }
-      #["Human"] 5 5
+      #[.human] 5 5
   let mkDistinctRiderLand (nm : String) (m : ManaType) (n : Nat) : CardDef := {
     name := nm
     types := #[.land]
@@ -2593,7 +2593,7 @@ mana soundness. -/
   let dryad58Def : CardDef := {
     name := "P58 Check9 DryadArbor"
     types := #[.land, .creature]
-    subtypes := #["Forest", "Dryad"]
+    subtypes := #[.forest, .dryad]
     power := some (.fixed 1)
     toughness := some (.fixed 1)
   }
@@ -2620,14 +2620,14 @@ mana soundness. -/
 
   -- 2. `Demo.spellManaSpentInterest` merges `bc.otherFace` AND active `.layered _ (.copy card) d`:
   let backWatchesTreasureDef : CardDef := {
-    creature "P58 Check9 NightWolf" ManaCost.empty #["Wolf"] 3 3 with
+    creature "P58 Check9 NightWolf" ManaCost.empty #[.wolf] 3 3 with
     triggeredAbilities := #[
       TriggeredAbility.mkTrigger
         (.castSpell .you .anyObject none (some .fromTreasure)) (Effect.gainLife 1)
     ]
   }
   let dfcFront58Def : CardDef := {
-    creature "P58 Check9 DayWolf" { symbols := #[.colored .green] } #["Wolf"] 2 2 with
+    creature "P58 Check9 DayWolf" { symbols := #[.colored .green] } #[.wolf] 2 2 with
     otherFace := some backWatchesTreasureDef
   }
   let gDfc0 :=
@@ -2664,11 +2664,11 @@ mana soundness. -/
     name := "P58 Check9 QuickSpark"
     manaCost := { symbols := #[.colored .red] }
     types := #[.instant]
-    subtypes := #["Adventure"]
+    subtypes := #[.adventure]
     spellAbility := some { effect := Effect.gainLife 1 }
   }
   let advCard58Def : CardDef := {
-    creature "P58 Check9 SparkKnight" { symbols := #[.generic 4, .colored .red] } #["Knight"] 3 3 with
+    creature "P58 Check9 SparkKnight" { symbols := #[.generic 4, .colored .red] } #[.knight] 3 3 with
     subFaces := #[advSub]
   }
   let gAdv0 :=
@@ -2716,7 +2716,7 @@ mana soundness. -/
     ]
   }
   let ggCreat58Def : CardDef :=
-    creature "P58 Check9 GGCreat" { symbols := #[.colored .green, .colored .green] } #["Beast"] 2 2
+    creature "P58 Check9 GGCreat" { symbols := #[.colored .green, .colored .green] } #[.beast] 2 2
   let gMultiTap58 := insertObject (addPermanent gMain multiTap58Def p0 p0) ggCreat58Def p0 (.hand p0)
   let manaDemo58Ok :=
     hasGameStatePriorityAction gHybrid58 p0 &&
@@ -2816,7 +2816,7 @@ color immunity in `Demo`/`Agent`. -/
     ]
   }
   let morphDef59 : CardDef := {
-    creature "P59 Check9 MorphCreature" { symbols := #[.generic 5, .colored .green] } #["Beast"] 4 4 with
+    creature "P59 Check9 MorphCreature" { symbols := #[.generic 5, .colored .green] } #[.beast] 4 4 with
     keywords := #[.morph (CostSpec.ofItems #[.mana (ManaCost.ofGeneric 2)])]
   }
   let gMorph0 :=
@@ -2864,7 +2864,7 @@ origin-zone Layer-6 Morph + Layer-6 Sneak in `Agent`. -/
         }])
     ]
   }
-  let plainVanilla60 : CardDef := creature "P60 Check9 Vanilla" (ManaCost.ofGeneric 9) #["Bear"] 2 2
+  let plainVanilla60 : CardDef := creature "P60 Check9 Vanilla" (ManaCost.ofGeneric 9) #[.bear] 2 2
   let gHandMana60 := insertObject (addPermanent gMain handManaGrant60 p0 p0) plainVanilla60 p0 (.hand p0)
   let gGyMana60 := insertObject (addPermanent gMain gyManaGrant60 p0 p0) plainVanilla60 p0 (.graveyard p0)
   let handGyManaDemoOk :=
@@ -2874,7 +2874,7 @@ origin-zone Layer-6 Morph + Layer-6 Sneak in `Agent`. -/
   -- 2. Non-mana `crewExcludesSelf`: a creature whose `.tapObjects (.totalPowerAtLeast 2)` cost
   --    does NOT specify `.otherThan .this` is activatable by `Agent` using itself!
   let selfCrew60 : CardDef := {
-    creature "P60 Check9 SelfCrew" ManaCost.zero #["Bear"] 2 2 with
+    creature "P60 Check9 SelfCrew" ManaCost.zero #[.bear] 2 2 with
     activatedAbilities := #[{
       cost := CostSpec.ofItems #[.tapObjects (.totalPowerAtLeast (.const 2)) (.all #[.hasType .creature, .tapped false, .controlledBy .you])]
       effect := Effect.gainLife 2
@@ -2948,7 +2948,7 @@ empty-option default action safety, and `flashbackUntilEot` + `freeSelf` CR 118.
         (.grantKeywords #[Keyword.flash])
     ]
   }
-  let zeroBear61 : CardDef := creature "P61 Check9 ZeroBear" ManaCost.zero #["Bear"] 2 2
+  let zeroBear61 : CardDef := creature "P61 Check9 ZeroBear" ManaCost.zero #[.bear] 2 2
   let gFlashUpkeep61 :=
     (insertObject (addPermanent gMain handFlashLord61 p0 p0) zeroBear61 p0 (.hand p0)).record
       (GameEvent.stepBegan gMain.turnNumber .upkeep)
@@ -2962,7 +2962,7 @@ empty-option default action safety, and `flashbackUntilEot` + `freeSelf` CR 118.
   -- 2. Aura Layer-3 `TextChange` ("Goblin" -> "Bear") recognized by Demo & Agent:
   let gobAura61 : CardDef := {
     name := "P61 Check9 GobAura", manaCost := ManaCost.zero
-    types := #[.enchantment], subtypes := #["Aura"]
+    types := #[.enchantment], subtypes := #[.aura]
     staticAbilities := #[.enchantRestriction { domain := .object .battlefield (.hasSubtype (.literal .goblin)) }]
   }
   let gAura61Base := addPermanent (insertObject gMain gobAura61 p0 (.hand p0)) grizzlyBears p0 p0
@@ -2980,7 +2980,7 @@ empty-option default action safety, and `flashbackUntilEot` + `freeSelf` CR 118.
 
   -- 3. Myriad 3-player non-defending opponent planeswalker choice via Agent:
   let myriad61 : CardDef := {
-    creature "P61 Check9 Myriad" ManaCost.zero #["Scout"] 2 2 with
+    creature "P61 Check9 Myriad" ManaCost.zero #[.scout] 2 2 with
     keywords := #[Keyword.myriad]
   }
   let pw61 : CardDef := { name := "P61 Check9 Walker", types := #[.planeswalker], loyalty := some 4 }
@@ -3111,7 +3111,7 @@ with replacement-choice pause via `Agent`. -/
     ]
   }
   let morphUpkeep62 : CardDef := {
-    creature "P62 Check9 UpkeepMorph" (ManaCost.ofGeneric 6) #["Beast"] 5 5 with
+    creature "P62 Check9 UpkeepMorph" (ManaCost.ofGeneric 6) #[.beast] 5 5 with
     keywords := #[.morph (CostSpec.ofGeneric 2)]
   }
   let gMorphUpkeep :=
@@ -3174,7 +3174,7 @@ with replacement-choice pause via `Agent`. -/
 
   -- 4. 4-player Myriad with two token replacement effects resolved end-to-end via `Agent`:
   let myriad62 : CardDef := {
-    creature "P62 Check9 Myriad" ManaCost.zero #["Scout"] 2 2 with
+    creature "P62 Check9 Myriad" ManaCost.zero #[.scout] 2 2 with
     keywords := #[Keyword.myriad]
   }
   let pw62 : CardDef := { name := "P62 Check9 Walker", types := #[.planeswalker], loyalty := some 4 }
@@ -3231,14 +3231,14 @@ with replacement-choice pause via `Agent`. -/
     staticAbilities := #[.ruleModifying none (.play (.mayPlayFrom .you .graveyard .anyObject false))]
   }
   let impEmptyFb62 : CardDef := {
-    creature "P62 Check9 ImpEmptyFb" (ManaCost.ofGeneric 5) #["Avatar"] 4 4 with
+    creature "P62 Check9 ImpEmptyFb" (ManaCost.ofGeneric 5) #[.avatar] 4 4 with
     keywords := #[.impending 2 (CostSpec.ofGeneric 1), .flashback {}]
   }
   let gImpEfb0 := addPermanent (insertObject gMain impEmptyFb62 p0 (.graveyard p0)) gyPlayAny62 p0 p0
   let impEfbId := (gImpEfb0.player p0).graveyard.back!
   let gImpEfb1 := gImpEfb0.record (GameEvent.manaAdded gImpEfb0.turnNumber p0 #[{ mana := .colorless }])
   let advNoMc62 : CardDef := {
-    creature "P62 Check9 AdvHost" (ManaCost.ofGeneric 5) #["Elf"] 2 2 with
+    creature "P62 Check9 AdvHost" (ManaCost.ofGeneric 5) #[.elf] 2 2 with
     subFaces := #[{
       kind := .adventure
       name := "P62 Check9 FreeAdv"

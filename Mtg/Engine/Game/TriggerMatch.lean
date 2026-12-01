@@ -696,7 +696,7 @@ control-lost, and counter placement including Saga chapters and plan thresholds
   for eIdx in [0:batch.size] do
     let e := batch[eIdx]!
     match pat, e.change with
-    | .attacks attPred tgtFilter alone minAtk minTotalPow? countIntoLk,
+    | .attacks attPred tgtFilter alone minAtk minTotalPow?,
         .rules (.combat (.attackersDeclared _ decls)) =>
       let allAttacking := post.battlefield.filter (fun o => post.isCreature o && o.status.attacking)
       let matched : Array (GameObject × AttackTarget) :=
@@ -734,14 +734,14 @@ control-lost, and counter placement including Saga chapters and plan thresholds
                 hits := hits.push {
                   eventIdx := eIdx, cause := grp[0]?.map Prod.fst,
                   causeIds := grpIds, causeController := some d,
-                  lastKnownPower := if countIntoLk then some (Int.ofNat grp.size) else none,
+                  lastKnownPower := some (Int.ofNat grp.size),
                   groupPlayer? := some d }
           else if matched.size ≥ minAtk then
             if grouping == .oncePerBatch then
               let grpIds := matched.map (·.1.id)
               hits := hits.push {
                 eventIdx := eIdx, cause := matched[0]?.map Prod.fst, causeIds := grpIds,
-                lastKnownPower := if countIntoLk then some (Int.ofNat matched.size) else none }
+                lastKnownPower := some (Int.ofNat matched.size) }
             else
               for (aObj, tgt) in matched do
                 let lkp := if aObj.id == src.id then some (post.snapshotPower aObj) else none
@@ -1127,8 +1127,8 @@ and ability-triggers-ability (CR 500 / 603.1 / 603.3b / 603.10f). -/
                 (post.teamMembers ap).any fun m => post.stillInGame m && post.controlledBy host m
           if ownerOk then
             hits := hits.push { eventIdx := eIdx, causeController := some ap, groupPlayer? := some ap }
-    | .stackObjectResolves pred finalSagaOnly, .rules (.stackObject (.resolved obj nth _ _)) =>
-      if (!finalSagaOnly || (nth == 0 && obj.types.isEmpty && obj.hasSubtype .saga)) &&
+    | .stackObjectResolves pred, .rules (.stackObject (.resolved obj nth _ _)) =>
+      if nth == 0 && obj.types.isEmpty && obj.hasSubtype .saga &&
           post.evalTriggerPred src srcCtrl (lkiEventObjectAsGameObject obj) pred then
         hits := hits.push {
           eventIdx := eIdx, cause := some (lkiEventObjectAsGameObject obj),

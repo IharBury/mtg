@@ -132,7 +132,7 @@ def winterConvoked : Game := mustApply winterProposed ⟨0⟩ (.choosePermanents
 
 /-- Ruling 865: a multicolored creature pays {1} or one mana of its colors. -/
 def testRedGreenBear : CardDef :=
-  creature "Test Gruul Bear" (ManaCost.ofColors [.red, .green]) #["Bear"] 2 2
+  creature "Test Gruul Bear" (ManaCost.ofColors [.red, .green]) #[.bear] 2 2
 
 #guard
   let g := addPermanent winterInHand testRedGreenBear ⟨0⟩ ⟨0⟩

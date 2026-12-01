@@ -263,7 +263,7 @@ def otherCreaturesGet (subtypes : Array CardSubtype) (power toughness : Int) : S
 /-- `As long as you've put one or more +1/+1 counters on this creature this turn, it has flying.` -/
 def flyingIfPlusOneThisTurn : StaticAbility :=
   .continuous
-    (some (.forAll .this (.receivedCounterThisTurn (some .plusOnePlusOne) (some .you))))
+    (some (.forAll .this (.history (.receivedCounterThisTurn (some .plusOnePlusOne) (some .you)))))
     scopeSelf (.grantKeywords #[Keyword.flying])
 
 /-- `As long as there are N or more lore counters among Sagas you control, this has hexproof and indestructible.` -/
@@ -275,7 +275,7 @@ def hexproofIndestructibleIfLore (n : Nat) : StaticAbility :=
 def corruptedToxicLifelink : StaticAbility :=
   .continuous (some (condOpponentPoisonAtLeast 3))
     { zones := .battlefield
-      pred := .all #[.hasType .creature, .controlledBy .you, .hasKeyword .toxic] }
+      pred := .all #[.hasType .creature, .controlledBy .you, .hasKeyword (.param .toxic)] }
     (.grantKeywords #[Keyword.lifelink])
 
 /-- `You and creatures you control have protection from the chosen card type.` -/
@@ -421,7 +421,7 @@ def costReductionIfCreatureDied (n : Nat) : StaticAbility :=
   .costModifier (some condCreatureDiedThisTurn) .thisSpell (.reduceGeneric (.const n))
 
 def costReductionIfTargetDamaged (n : Nat) : StaticAbility :=
-  .costModifier (some (condTargetsCreature .wasDealtDamageThisTurn)) .thisSpell (.reduceGeneric (.const n))
+  .costModifier (some (condTargetsCreature (.history .wasDealtDamageThisTurn))) .thisSpell (.reduceGeneric (.const n))
 
 def costReductionIfTargetTapped (n : Nat) : StaticAbility :=
   .costModifier (some (condTargetsCreature (.tapped true))) .thisSpell (.reduceGeneric (.const n))
@@ -436,7 +436,7 @@ def costReductionIfTargetAttacking (n : Nat) : StaticAbility :=
 def costReductionEqualFlyingPower : StaticAbility :=
   let v : ValueExpr :=
     .aggregate .sum (.stat .power)
-      (.inZones .battlefield (.all #[.hasType .creature, .controlledBy .you, .hasKeyword .flying]))
+      (.inZones .battlefield (.all #[.hasType .creature, .controlledBy .you, .hasKeyword (.simple .flying)]))
   .costModifier none .thisSpell (.reduceGeneric v)
 
 def costReductionGreatestPower : StaticAbility :=

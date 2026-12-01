@@ -46,21 +46,21 @@ private def enterPerm (g : Game) (card : CardDef) (p : PlayerId) : Game :=
 /-! ### 1. All 15 CR 122.1b Keyword Counters in Gameplay -/
 
 private def all15KeywordCounters : Array (CounterKind × KeywordAbility × KeywordTag) := #[
-  (.flying, Keyword.flying, .flying),
-  (.firstStrike, Keyword.firstStrike, .firstStrike),
-  (.doubleStrike, Keyword.doubleStrike, .doubleStrike),
-  (.deathtouch, Keyword.deathtouch, .deathtouch),
-  (.decayed, Keyword.decayed, .decayed),
-  (.exalted, Keyword.exalted, .exalted),
-  (.haste, Keyword.haste, .haste),
-  (.hexproof, Keyword.hexproof, .hexproof),
-  (.indestructible, Keyword.indestructible, .indestructible),
-  (.lifelink, Keyword.lifelink, .lifelink),
-  (.menace, Keyword.menace, .menace),
-  (.reach, Keyword.reach, .reach),
-  (.shadow, Keyword.shadow, .shadow),
-  (.trample, Keyword.trample, .trample),
-  (.vigilance, Keyword.vigilance, .vigilance)
+  (.flying, Keyword.flying, .simple .flying),
+  (.firstStrike, Keyword.firstStrike, .simple .firstStrike),
+  (.doubleStrike, Keyword.doubleStrike, .simple .doubleStrike),
+  (.deathtouch, Keyword.deathtouch, .simple .deathtouch),
+  (.decayed, Keyword.decayed, .simple .decayed),
+  (.exalted, Keyword.exalted, .simple .exalted),
+  (.haste, Keyword.haste, .simple .haste),
+  (.hexproof, Keyword.hexproof, .param .hexproof),
+  (.indestructible, Keyword.indestructible, .simple .indestructible),
+  (.lifelink, Keyword.lifelink, .simple .lifelink),
+  (.menace, Keyword.menace, .simple .menace),
+  (.reach, Keyword.reach, .simple .reach),
+  (.shadow, Keyword.shadow, .simple .shadow),
+  (.trample, Keyword.trample, .simple .trample),
+  (.vigilance, Keyword.vigilance, .simple .vigilance)
 ]
 
 -- Every one of the 15 CR 122.1b keyword counters grants its KeywordAbility in Layer 6
@@ -77,15 +77,15 @@ private def all15KeywordCounters : Array (CounterKind × KeywordAbility × Keywo
     EvalExpr.evalObjectPred g1 env (.live o) (.hasKeyword tag)
 
 -- CR 702.4b / 702.7b: A double-strike counter grants double strike, NOT first strike,
--- in `EvalExpr.evalObjectPred (.hasKeyword .firstStrike)`.
+-- in `EvalExpr.evalObjectPred (.hasKeyword (.simple .firstStrike))`.
 #guard
   let g0 := addPermanent afterDraw grizzlyBears p0 p0
   let bearId := (namedPerm g0 "Grizzly Bears").id
   let g1 := g0.recordPutCounters bearId .doubleStrike 1 (some p0) (cause := some testCause)
   let o := g1.object! bearId
   let env : EvalEnv := { controller := p0 }
-  EvalExpr.evalObjectPred g1 env (.live o) (.hasKeyword .doubleStrike) &&
-    !EvalExpr.evalObjectPred g1 env (.live o) (.hasKeyword .firstStrike)
+  EvalExpr.evalObjectPred g1 env (.live o) (.hasKeyword (.simple .doubleStrike)) &&
+    !EvalExpr.evalObjectPred g1 env (.live o) (.hasKeyword (.simple .firstStrike))
 
 -- CR 702.147a: A `.decayed` counter prevents blocking in `Game.canBlock`.
 #guard
@@ -125,7 +125,7 @@ private def all15KeywordCounters : Array (CounterKind × KeywordAbility × Keywo
 -- unblockable against a defending player with a Swamp and blockable against an Island!
 #guard
   let walkerDef : CardDef := {
-    creature "River Strider" ManaCost.empty #["Merfolk"] 2 2 with
+    creature "River Strider" ManaCost.empty #[.merfolk] 2 2 with
     keywords := #[Keyword.islandwalk]
   }
   let gBase := addPermanent (addPermanent afterDraw walkerDef p0 p0) grayOgre p1 p1
@@ -150,7 +150,7 @@ private def all15KeywordCounters : Array (CounterKind × KeywordAbility × Keywo
 -- blocks red targeting and allows blue targeting!
 #guard
   let proBlueDef : CardDef := {
-    creature "Azure Knight" ManaCost.empty #["Human", "Knight"] 2 2 with
+    creature "Azure Knight" ManaCost.empty #[.human, .knight] 2 2 with
     keywords := #[.protection (.color (.literal .blue))]
   }
   let bluePing : CardDef := {
@@ -186,7 +186,7 @@ private def multiLoyaltyWalker : CardDef := {
   name := "Multi-Loyalty Walker"
   manaCost := ManaCost.ofGeneric 3
   types := #[.planeswalker]
-  subtypes := #["Jace"]
+  subtypes := #[.jace]
   loyalty := some 2
   activatedAbilities := #[
     -- Ability 0: [+1], [-4] => net -3 (CR 606.5 / 606.6)
@@ -245,7 +245,7 @@ private def multiLoyaltyWalker : CardDef := {
 -- is stripped by newer `losesAbilitiesUntilEot`, and restored by even newer `cantBeBlockedUntilEot`.
 #guard
   let phantomDef : CardDef := {
-    creature "Unseen Phantom" ManaCost.empty #["Spirit"] 2 2 with
+    creature "Unseen Phantom" ManaCost.empty #[.spirit] 2 2 with
     staticAbilities := #[.cantBeBlocked]
   }
   let g0 := addPermanent (addPermanent afterDraw phantomDef p0 p0) grayOgre p1 p1
@@ -266,7 +266,7 @@ private def multiLoyaltyWalker : CardDef := {
 -- hexproof and `hasCantBeBlocked`, and losing abilities after attachment strips both.
 #guard
   let cloakDef : CardDef := {
-    name := "Shadow Cloak", types := #[.artifact], subtypes := #["Equipment"]
+    name := "Shadow Cloak", types := #[.artifact], subtypes := #[.equipment]
     staticAbilities := #[.equippedCreatureHasKeywordsAndCantBeBlocked #[Keyword.hexproof]]
   }
   let g0 := addPermanent (addPermanent afterDraw grizzlyBears p0 p0) cloakDef p0 p0
@@ -283,7 +283,7 @@ private def multiLoyaltyWalker : CardDef := {
 
 private def triggerWardPrompt (wardKws : Array KeywordAbility) : Game × ObjectId × ObjectId :=
   let hostDef : CardDef := {
-    creature "Warded Host" ManaCost.empty #["Knight"] 3 3 with
+    creature "Warded Host" ManaCost.empty #[.knight] 3 3 with
     keywords := wardKws
   }
   let g0 := addPermanent afterDraw hostDef p1 p1
@@ -351,7 +351,7 @@ private def triggerWardPrompt (wardKws : Array KeywordAbility) : Game × ObjectI
 -- 5e. CR 702.21b cumulative ward multiplicity: two wards queue 2 triggers and stack into 3 stack objects!
 #guard
   let hostDef : CardDef := {
-    creature "Double Warder" ManaCost.empty #["Knight"] 3 3 with
+    creature "Double Warder" ManaCost.empty #[.knight] 3 3 with
     keywords := #[.ward (CostSpec.ofGeneric 1), .ward (CostSpec.ofItem (.payLife (.const 2)))]
   }
   let g0 := addPermanent afterDraw hostDef p1 p1
@@ -420,7 +420,7 @@ private def triggerWardPrompt (wardKws : Array KeywordAbility) : Game × ObjectI
       effect := Effect.draw 2
     }
   }
-  let goblinDef : CardDef := creature "Test Goblin" ManaCost.empty #["Goblin"] 1 1
+  let goblinDef : CardDef := creature "Test Goblin" ManaCost.empty #[.goblin] 1 1
   let g0 := addPermanent afterDraw goblinDef p0 p0
   let gobId := (namedPerm g0 "Test Goblin").id
   let g1 := insertObject g0 sacDragonSpell p0 (.hand p0)
@@ -461,7 +461,7 @@ private def triggerWardPrompt (wardKws : Array KeywordAbility) : Game × ObjectI
       effect := Effect.draw 1
     }
   }
-  let goblinDef : CardDef := creature "Behold Goblin" ManaCost.empty #["Goblin"] 1 1
+  let goblinDef : CardDef := creature "Behold Goblin" ManaCost.empty #[.goblin] 1 1
   let g0 := (addPermanent afterDraw goblinDef p0 p0).addMana p0 (.colored .red) 1
   let g1 := insertObject g0 beholdOrPaySpell p0 (.hand p0)
   let handId := (g1.player p0).hand.back!

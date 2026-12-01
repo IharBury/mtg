@@ -1188,7 +1188,7 @@ end CardDef
     kind := .adventure
     name := "Spew Flame"
     manaCost := ManaCost.ofGenericAndColor 4 .red
-    subtypes := #["Adventure"]
+    subtypes := #[.adventure]
     spellAbility := some { effect := Effect.dealDamageToCreature 5 }
   }
   let c := adv.toCardDef
@@ -1200,7 +1200,7 @@ end CardDef
     kind := .adventure
     name := "Till and Tend"
     manaCost := ManaCost.ofGenericAndColor 1 .green
-    subtypes := #["Adventure"]
+    subtypes := #[.adventure]
     spellAbility := some { effect := Effect.playAdditionalLandThisTurn }
   }
   let c := adv.toCardDef
@@ -1234,7 +1234,7 @@ end CardDef
       kind := .adventure
       name := "Spew Flame"
       manaCost := ManaCost.ofGenericAndColor 4 .red
-      subtypes := #["Adventure"]
+      subtypes := #[.adventure]
       spellAbility := some { effect := Effect.dealDamageToCreature 5 }
     }]
   }
@@ -1617,8 +1617,8 @@ end CardDef
   some (.combination .anyColor (.const 4))
 #guard Parser.parseManaSpec "two mana in any combination of {U}, {B}, and/or {R}" ==
   some (.combination (.explicit #[.colored .blue, .colored .black, .colored .red]) (.const 2))
-#guard Parser.parseManaSpecWithFormat "{W}{W}, {W}{B}, or {B}{B}" ==
-  some (.combination (.explicit #[.colored .white, .colored .black]) (.const 2), true)
+#guard Parser.parseManaSpec "{W}{W}, {W}{B}, or {B}{B}" ==
+  some (.combination (.explicit #[.colored .white, .colored .black]) (.const 2))
 #guard Parser.parseManaSpec "one mana of any color in your commander's color identity" ==
   some (.colorAmong (.commanderColorIdentity .you) false)
 #guard Parser.parseManaSpec "one mana of any color among legendary creatures and planeswalkers you control" ==
@@ -1652,7 +1652,7 @@ end CardDef
     "Choose a color",
     "Add one mana of that color for each different power among creatures you control"
   ] with
-  | some mp => mp.chooseColorPrefix &&
+  | some mp =>
       mp.spec == .oneOf .anyColor (.aggregate .countDistinct (.stat .power) .creaturesYouControl)
   | none => false
 #guard Parser.parseManaProductionSpec #["Add {G}", "Draw a card"] == none
@@ -1755,7 +1755,7 @@ end CardDef
   red' == { amount := ValueExpr.count (.inZones .battlefield (.all #[.hasSubtype (.literal .aura), .controlledBy .you])) }
 
 -- Canonical `ToOracle` round-trips through `Parser.parseManaAbilityLine`
--- (including `chooseColorPrefix` across both distinct-power and general `ValueExpr` counts).
+-- (including dynamic-amount `.oneOf .anyColor` and `.combination` pairs).
 #guard [
   ActivatedAbility.manaSimple (.colored .green),
   ActivatedAbility.manaTapSacrificeAnyColor,
@@ -1765,16 +1765,16 @@ end CardDef
   ActivatedAbility.manaAbility (.fixedOne .colorless) (riders := #[.entersWithPlusOneCounters 2]),
   ActivatedAbility.manaAbility (.oneOf (.explicit #[.colored .red, .colored .white]) (.const 1)) (damageYou := 1),
   ActivatedAbility.manaAbility (.oneOf .anyColor (.const 1)) (restriction := some .legendarySpell) (riders := #[.cantBeCountered]),
-  ActivatedAbility.manaAbility (.oneOf .anyColor (.aggregate .countDistinct (.stat .power) .creaturesYouControl)) (chooseColorPrefix := true),
-  ActivatedAbility.manaAbility (.oneOf .anyColor (ValueExpr.count (.controlledOfSubtype .elf))) (chooseColorPrefix := true),
-  ActivatedAbility.manaAbility (.oneOf .anyColor (.basicLandTypeCount .landsYouControl)) (chooseColorPrefix := true),
-  ActivatedAbility.manaAbility (.oneOf .anyColor (.counterCount (some .charge) .this)) (chooseColorPrefix := true),
+  ActivatedAbility.manaAbility (.oneOf .anyColor (.aggregate .countDistinct (.stat .power) .creaturesYouControl)),
+  ActivatedAbility.manaAbility (.oneOf .anyColor (ValueExpr.count (.controlledOfSubtype .elf))),
+  ActivatedAbility.manaAbility (.oneOf .anyColor (.basicLandTypeCount .landsYouControl)),
+  ActivatedAbility.manaAbility (.oneOf .anyColor (.counterCount (some .charge) .this)),
   ActivatedAbility.manaAbility (.colorAmong (.commanderColorIdentity .you) false),
   ActivatedAbility.manaAbility (.colorAmong (.colorsAmong .legendaryCreaturesAndPlaneswalkersYouControl) false),
   ActivatedAbility.manaAbility (.colorAmong (.typesLandsCouldProduce .otherLandsYouControl) true),
   ActivatedAbility.manaAbility (.colorAmong (.typesLandsCouldProduce .landsOpponentsControl) false),
   ActivatedAbility.manaAbility (.combination (.explicit #[.colored .white, .colored .black]) (.const 2))
-    (cost := CostSpec.ofItems #[.mana (ManaCost.ofHybrid .white .black), .tapSelf]) (filterPairFormat := true),
+    (cost := CostSpec.ofItems #[.mana (ManaCost.ofHybrid .white .black), .tapSelf]),
   ActivatedAbility.manaAbility (.fixedOne (.colored .blue)) (turnLimit? := some 2),
   ActivatedAbility.manaAbility (.fixedOne (.colored .black)) (timing := .sorcery)
 ].all fun ab =>
@@ -1950,7 +1950,7 @@ end CardDef
   let sagaCard : CardDef := {
     name := "Test Saga"
     types := #[.enchantment]
-    subtypes := #["Saga"]
+    subtypes := #[.saga]
     triggeredAbilities := #[
       TriggeredAbility.sagaChapter 1 (Effect.chapterDraw 1),
       TriggeredAbility.sagaChapters #[2, 3] (Effect.chapterAmassGoblins 2)

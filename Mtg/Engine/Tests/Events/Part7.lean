@@ -428,7 +428,7 @@ private def lifeGainsSince36i2 (g : Game) (startIdx : Nat) (p : PlayerId) : Arra
   -- (ii) open `.chooseLegend` restored from checkpoint:
   -- neither resumes pre-proposal tasks early while paused, and answering drains `#[3, 7, 2]` in LIFO order
   -- and clears the empty continuation frame:
-  let revSrcDef := creature "P36i2 RevSrc" ManaCost.empty #["Bear"] 2 2
+  let revSrcDef := creature "P36i2 RevSrc" ManaCost.empty #[.bear] 2 2
   let gRr0 :=
     addPermanent
       (addPermanent (addPermanent (addPermanent (addPermanent g4 bear p1 p1) bear p0 p0) revSrcDef p0 p0) leyA2 p0 p0)
@@ -479,7 +479,7 @@ private def lifeGainsSince36i2 (g : Game) (startIdx : Nat) (p : PlayerId) : Arra
     gRrDone.continuations.isEmpty &&
     lifeGainsSince36i2 gRrDone rrCkptIdx p0 == #[3, 7, 2]
 
-  let legDef : CardDef := { (creature "P36i2 Legend" ManaCost.empty #["Bear"] 3 3) with supertypes := #[.legendary] }
+  let legDef : CardDef := { (creature "P36i2 Legend" ManaCost.empty #[.bear] 3 3) with supertypes := #[.legendary] }
   let gLegBase := addPermanent (addPermanent (addPermanent g4 legDef p0 p0) legDef p0 p0) revSrcDef p0 p0
   let legs := (gLegBase.permanentsOf p0).filter (fun o => o.name == legDef.name)
   let leg1 := legs[0]!
@@ -875,9 +875,9 @@ section Phase36Item4EventAlignment
   --         granted morph makes `turnFaceUp` payable while active, losing morph before payment reverses,
   --         `isProposalAbortedByLeave` detects losing morph on `p1`'s departure, AND sacrificing the
   --         morph-granting artifact *as* the morph cost still completes `completeTurnFaceUp`!
-  let plainDef : CardDef := creature "P36i4 Plain" ManaCost.empty #["Bear"] 2 2
+  let plainDef : CardDef := creature "P36i4 Plain" ManaCost.empty #[.bear] 2 2
   let morphGrantFace : CardDef := {
-    creature "P36i4 Morph Copy" ManaCost.empty #["Shapeshifter"] 3 3 with
+    creature "P36i4 Morph Copy" ManaCost.empty #[.shapeshifter] 3 3 with
     keywords := #[.morph CostSpec.empty]
   }
   let granterArtDef : CardDef := { name := "P36i4 Morph Lens", types := #[.artifact] }
@@ -1101,10 +1101,10 @@ section Phase36Item4EventAlignment
 
   -- Pre-`completeActivation` `canPayLife` across `.costPicks`, `.crew`, and `.zemoBoastExile`:
   let vehDef4 : CardDef := {
-    name := "P36i4 Skiff", types := #[.artifact], subtypes := #["Vehicle"], power := some (.fixed 4), toughness := some (.fixed 4)
+    name := "P36i4 Skiff", types := #[.artifact], subtypes := #[.vehicle], power := some (.fixed 4), toughness := some (.fixed 4)
   }
   let black15Def : CardDef :=
-    creature "P36i4 Black15" { symbols := Array.replicate 15 (.colored .black) } #["Horror"] 2 2
+    creature "P36i4 Black15" { symbols := Array.replicate 15 (.colored .black) } #[.horror] 2 2
   let gLife0 :=
     insertObject (addPermanent (addPermanent g3 bear p0 p0) vehDef4 p0 p0) black15Def p0 (.graveyard p0)
   let lBear := (gLife0.permanentsOf p0).find? (·.name == bear.name) |>.get!
@@ -1487,7 +1487,7 @@ private def lifeGainsSince37i2 (g : Game) (startIdx : Nat) (p : PlayerId) : Arra
   let leyADef : CardDef := { name := "P37i2 LeyA", types := #[.enchantment] }
   let leyBDef : CardDef := { name := "P37i2 LeyB", types := #[.enchantment] }
   let morphDef2 : CardDef := {
-    creature "P37i2 Morph" ManaCost.empty #["Human"] 2 2 with keywords := #[.morph CostSpec.empty]
+    creature "P37i2 Morph" ManaCost.empty #[.human] 2 2 with keywords := #[.morph CostSpec.empty]
   }
 
   -- 2a(i). Proposal-scope reversal preserves pre-proposal tasks (`+3`), discards proposal-internal
@@ -1674,7 +1674,7 @@ private def lifeGainsSince37i2 (g : Game) (startIdx : Nat) (p : PlayerId) : Arra
   --     and `afterWardResolved` `.chooseLegend` chaining:
   -- 2d(i) `checkSBA` flushes dismissed paused batch that opens `.chooseReplacement`, chaining `.sbaFixpoint`
   --       so 0-toughness creature dies once `.chooseReplacement` is answered:
-  let zeroDef : CardDef := creature "P37i2 Zero" ManaCost.empty #["Spirit"] 0 0
+  let zeroDef : CardDef := creature "P37i2 Zero" ManaCost.empty #[.spirit] 0 0
   let gFl0 :=
     addPermanent
       (addPermanent (addPermanent (addPermanent g4 bear p1 p1) bear p0 p0) leyADef p0 p0)
@@ -1942,11 +1942,11 @@ section Phase37Item3EventAlignment
   -- 3b(ii). Scoped Layer 2 `.control` (`creaturesWithout Keyword.flying`) across Layer 1 `.copy`,
   --         `completeTurnFaceUp`, and `transformPermanent`:
   let flyerDef : CardDef := {
-    creature "P37i3 Flyer" ManaCost.empty #["Bird"] 2 2 with
+    creature "P37i3 Flyer" ManaCost.empty #[.bird] 2 2 with
     keywords := #[Keyword.flying, .morph CostSpec.empty]
   }
   let dfcDef : CardDef := {
-    creature "P37i3 WalkerFront" ManaCost.empty #["Human"] 2 2 with
+    creature "P37i3 WalkerFront" ManaCost.empty #[.human] 2 2 with
     otherFace := some flyerDef
   }
   let gL10 := addPermanent (addPermanent g4 flyerDef p3 p1) auraDef p0 p0
@@ -2128,7 +2128,7 @@ section Phase37Item4EventAlignment
   --         and chooses `maRidA`, `maPet` leaves `.battlefield`, `maMorph` returns to `p2`, and `finishActivateManaAbilityPostSac`
   --         routes `prevPending` through `.restorePending`, which sees `!sourceStillPayable` and reverses cleanly!
   let maMorphDef : CardDef := {
-    creature "P37i4 ManaMorph" ManaCost.empty #["Human"] 3 3 with keywords := #[.morph (CostSpec.ofGeneric 1)]
+    creature "P37i4 ManaMorph" ManaCost.empty #[.human] 3 3 with keywords := #[.morph (CostSpec.ofGeneric 1)]
   }
   let gMaVal0 := addPermanent gMa1 maMorphDef p2 p2
   let maMorphId := (gMaVal0.permanentsOf p2)[0]!.id
@@ -2217,7 +2217,7 @@ section Phase37Item4EventAlignment
   -- Shared `.turnFaceUp` setup for (iii) and (iv): `p0` controls `p2`'s face-down morph creature `p2MorphId`
   -- via `.whileSourceOnBattlefield p0HelmId`:
   let morphCrDef : CardDef := {
-    creature "P37i4 MorphSpy" ManaCost.empty #["Human"] 3 3 with keywords := #[.morph CostSpec.empty]
+    creature "P37i4 MorphSpy" ManaCost.empty #[.human] 3 3 with keywords := #[.morph CostSpec.empty]
   }
   let ctrlRelicDef : CardDef := { name := "P37i4 Helm", types := #[.artifact] }
   let gTf0 := addPermanent (addPermanent g3 morphCrDef p2 p2) ctrlRelicDef p0 p0
@@ -2639,7 +2639,7 @@ private def lifeGainsSince38i2 (g : Game) (startIdx : Nat) (p : PlayerId) : Arra
       (.addPlayer { id := p3, name := "Jace" })
   let auraDef : CardDef := { name := "P38i2 Aura", types := #[.enchantment] }
   let morphDef : CardDef := {
-    creature "P38i2 Morph" ManaCost.empty #["Human"] 2 2 with keywords := #[.morph CostSpec.empty]
+    creature "P38i2 Morph" ManaCost.empty #[.human] 2 2 with keywords := #[.morph CostSpec.empty]
   }
 
   -- 2a. `playersDepartedSinceCheckpoint` + outer `ckptPending` BEFORE pre-proposal tasks ordering across:
@@ -2869,7 +2869,7 @@ section Phase38Item3EventAlignment
   let leyADef : CardDef := { name := "P38i3 LeyA", types := #[.enchantment] }
   let leyBDef : CardDef := { name := "P38i3 LeyB", types := #[.enchantment] }
   let flyerDef : CardDef := {
-    creature "P38i3 Flyer" ManaCost.empty #["Bird"] 2 2 with keywords := #[Keyword.flying]
+    creature "P38i3 Flyer" ManaCost.empty #[.bird] 2 2 with keywords := #[Keyword.flying]
   }
 
   -- 3a. Pre-mutation `pre` snapshots on:
@@ -3339,7 +3339,7 @@ section Phase38Item4EventAlignment
 
   -- 4c. Departed-player `finishManaAbilityMountainTrigger` & `abortDepartedManaAbilityCont` priority handoff:
   let painMtnDef : CardDef := {
-    name := "P38i4 PainPeak", types := #[.land], subtypes := #["Mountain"]
+    name := "P38i4 PainPeak", types := #[.land], subtypes := #[.mountain]
     activatedAbilities := #[ActivatedAbility.manaAbility
       (.oneOf (.explicit #[.colored .red, .colored .green]) (.const 1)) (damageYou := 1)]
   }
@@ -3401,14 +3401,14 @@ section Phase38Item4EventAlignment
   -- 4d. Mid-proposal payability reversals on `.crew`, `.zemoBoastExile`, `payTeamworkCreatures` (`canPayLife`),
   --     and `.chooseMode` `decline`:
   let vehDef : CardDef := {
-    name := "P38i4 Skiff", types := #[.artifact], subtypes := #["Vehicle"]
+    name := "P38i4 Skiff", types := #[.artifact], subtypes := #[.vehicle]
     power := some (.fixed 4), toughness := some (.fixed 4), keywords := #[.crew 2]
   }
   let blackFuelDef : CardDef := {
     bear with name := "P38i4 BlackFuel", manaCost := { symbols := Array.replicate 15 (.colored .black) }
   }
   let zemoDef : CardDef := {
-    creature "P38i4 Zemo" ManaCost.empty #["Human", "Villain"] 3 3 with
+    creature "P38i4 Zemo" ManaCost.empty #[.human, .villain] 3 3 with
     activatedAbilities := #[ActivatedAbility.zemoBoastAbility]
   }
   let twLifeSpellDef : CardDef := {

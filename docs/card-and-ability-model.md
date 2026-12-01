@@ -10,10 +10,10 @@ Imports inside `Mtg.Engine.Card` are strictly layered so runtime mana pools (`Mt
 
 ```mermaid
 flowchart TD
-    L0["Layer 0: Turn, Zone, Color, TypeLine, Card/Primitives, Card/ManaTypes, Mana, Card/Text, Card/Counter"]
-    L1["Layer 1: Card/Expr (PlayerExpr, ObjectExpr, ValueExpr, Condition, DurationExpr, ToOracle)"]
+    L0["Layer 0: Turn, Zone, Color, TypeLine (interned CardSubtype), Card/Primitives, Card/TextChangeDerive, Card/ManaTypes, Mana, Card/Text, Card/Counter"]
+    L1["Layer 1: Card/Expr (SimpleKeyword, KeywordTag, PlayerExpr, ObjectExpr, ValueExpr, Condition, DurationExpr, ExprFold/ExprTransform, ToOracle)"]
     L2["Layer 2: Card/ManaSpec, Card/Cost, Card/Keywords, Card/Targeting, Card/TriggerPattern"]
-    L3["Layer 3 & 4: Card/Ability (mutual ability/instruction block + SpellAbility) & helpers"]
+    L3["Layer 3 & 4: Card/Ability (mutual ability/instruction block + SpellAbility), Card/AstTraverse (AstFold/AstTransform) & helpers"]
     PO["Card/PrintOracle (unified Ability-layer ToOracle mutual printer)"]
     L4["CardDef & KeywordExpand (CardDef, PrintedStat, DeckLimit, SubFace, CR 702.1 expand)"]
     P["Parser/* (Stage 4-5 parallel grammars off PrintOracle import path; FrameSplit/ParagraphClass -> CardDef) & ParseOracle"]
@@ -23,19 +23,19 @@ flowchart TD
 ```
 
 - **Layer-0 mana split**: Evaluated runtime mana types ([`ManaTypes.lean`](../Mtg/Engine/Card/ManaTypes.lean)) sit strictly **below** [`Mtg/Engine/Mana.lean`](../Mtg/Engine/Mana.lean), keeping `ManaPool.canPay` / `ManaPool.pay?` pure and acyclic. Symbolic mana production specs ([`ManaSpec.lean`](../Mtg/Engine/Card/ManaSpec.lean)) sit **above** [`Expr.lean`](../Mtg/Engine/Card/Expr.lean), while Oracle parsing of `ManaSpendRestriction` lives in [`Parser/ManaGrammar.lean`](../Mtg/Engine/Card/Parser/ManaGrammar.lean).
-- **Unified `PrintOracle` off the Stage 4–5 parser import path**: [`PrintOracle.lean`](../Mtg/Engine/Card/PrintOracle.lean) consolidates all `Ability`-layer `ToOracle` rendering (`TokenSpec`, `Effect`/`Instruction`, `ActivatedAbility`, `TriggeredAbility`, `StaticAbility`) into one mutual printer imported by [`CardDef.lean`](../Mtg/Engine/Card/CardDef.lean) and [`ParseOracle.lean`](../Mtg/Engine/Card/ParseOracle.lean) (and kept off the module import path of `TextScan` through `AbilityGrammar`, which only need the AST/model modules up through `Ability` and `StaticAbility`).
-- **Constructor budget**: Every `inductive` type under `Mtg/Engine/Card/` stays under a `< 40`-constructor budget (well below Lean 4's `LeanMaxCtorTag = 243`), keeping large domains stratified into focused sub-enums in [`Ability.lean`](../Mtg/Engine/Card/Ability.lean) and [`TriggerPattern.lean`](../Mtg/Engine/Card/TriggerPattern.lean).
+- **Unified `PrintOracle` off the Stage 4–5 parser import path**: [`PrintOracle.lean`](../Mtg/Engine/Card/PrintOracle.lean) consolidates all `Ability`-layer `ToOracle` rendering (`TokenSpec`, `Effect`/`Instruction`, `ActivatedAbility`, `TriggeredAbility`, `StaticAbility`) into one mutual printer imported by [`CardDef.lean`](../Mtg/Engine/Card/CardDef.lean) and [`ParseOracle.lean`](../Mtg/Engine/Card/ParseOracle.lean) (and kept off the module import path of `TextScan` through `AbilityGrammar`, which only need the AST/model modules up through `Ability`, `AstTraverse`, and `StaticAbility`).
+- **Constructor budget**: Every `inductive` type under `Mtg/Engine/Card/` stays under a `< 40`-constructor budget (well below Lean 4's `LeanMaxCtorTag = 243`), keeping large domains stratified into focused sub-enums in [`Expr.lean`](../Mtg/Engine/Card/Expr.lean), [`Ability.lean`](../Mtg/Engine/Card/Ability.lean), and [`TriggerPattern.lean`](../Mtg/Engine/Card/TriggerPattern.lean).
 
 ---
 
 ## Layer 0: Shared CR Primitives
 
-- **Turn & Zone primitives**: [`Turn.lean`](../Mtg/Engine/Turn.lean) defines `Step`, `Phase`, `StepOrPhase`, `TurnRef`, `PhaseRef`, and `StepAnchor`; [`Zone.lean`](../Mtg/Engine/Zone.lean) defines player-instantiated `Zone`.
+- **Turn, Zone, and Interned `TypeLine` primitives**: [`Turn.lean`](../Mtg/Engine/Turn.lean) defines `Step`, `Phase`, `StepOrPhase`, `TurnRef`, `PhaseRef`, and `StepAnchor`; [`Zone.lean`](../Mtg/Engine/Zone.lean) defines player-instantiated `Zone`; [`TypeLine.lean`](../Mtg/Engine/TypeLine.lean) defines `CardType`, `Supertype`, unified [`SubtypeCategory`](../Mtg/Engine/TypeLine.lean), and interned [`CardSubtype`](../Mtg/Engine/TypeLine.lean) (`structure CardSubtype where id : UInt16` indexing the single-source-of-truth [`subtypeEntries`](../Mtg/Engine/TypeLine.lean) table with named constants, `CardSubtype.ofName!`, `CardSubtype.ofOracle?`, concise custom `Repr`, and CR 305.6–7 basic-land helpers [`CardSubtype.basicLandManaColor?`](../Mtg/Engine/TypeLine.lean) / [`CardSubtype.isBasicLandType`](../Mtg/Engine/TypeLine.lean)).
 - **Shared CR value enums ([`Primitives.lean`](../Mtg/Engine/Card/Primitives.lean))**:
   - [`ZoneKind`](../Mtg/Engine/Card/Primitives.lean) (owner-parametric counterpart of `Zone`: `.library`, `.hand`, `.battlefield`, `.graveyard`, `.stack`, `.exile`, `.command`, `.ante`, `.outside`) and [`ZoneVerb`](../Mtg/Engine/Card/Primitives.lean) (`.cast`, `.draw`, `.discard`, `.mill`, `.sacrifice`, `.destroy`, `.exile`, `.counter`, `.resolve`, `.put`, `.returnToHand`, `.shuffleIntoLibrary`, `.playLand`).
   - [`LibraryPosition`](../Mtg/Engine/Card/Primitives.lean) (concrete `.top`, `.bottom`, `.fromTop`, `.shuffledIn`), [`PermanentDesignationTag`](../Mtg/Engine/Card/Primitives.lean) / [`PermanentDesignation`](../Mtg/Engine/Card/Primitives.lean) (`.ringBearer`, `.goaded`, `.prepared`, `.harnessed`), and [`PlayerDesignation`](../Mtg/Engine/Card/Primitives.lean) (`.citysBlessing`, `.enduringStory`).
-  - [`CostKind`](../Mtg/Engine/Card/Primitives.lean) (cost-payment cause tags), [`ReplacementTier`](../Mtg/Engine/Card/Primitives.lean), [`SetOrAdd`](../Mtg/Engine/Card/Primitives.lean), basic-land helpers [`CardSubtype.basicLandManaColor?`](../Mtg/Engine/Card/Primitives.lean) / [`CardSubtype.isBasicLandType`](../Mtg/Engine/Card/Primitives.lean) (CR 305.6–7), and compositional Layer 4/5 modifiers [`TypeSetMod`](../Mtg/Engine/Card/Primitives.lean) (implementing CR 305.7 / 205.3m land-only subtype replacement in `TypeSetMod.apply`) and [`ColorSetMod`](../Mtg/Engine/Card/Primitives.lean).
-- **Functorial Layer 3 text changes**: [`TextChange`](../Mtg/Engine/Card/Primitives.lean) and the [`HasTextChange`](../Mtg/Engine/Card/Primitives.lean) typeclass (`applyTextChanges : Array TextChange → α → α`) thread uniformly through Layer 0 primitives, `ManaTypes`, `ManaSpec`, `Expr`, `Targeting`, `Cost`, `Keywords`, `KeywordExpand`, `TriggerPattern`, every type in the `GrantedAbility`–`StaticAbility` mutual block in [`Ability.lean`](../Mtg/Engine/Card/Ability.lean), and [`SpellAbility`](../Mtg/Engine/Card/Ability.lean).
+  - [`CostKind`](../Mtg/Engine/Card/Primitives.lean) (cost-payment cause tags), [`ReplacementTier`](../Mtg/Engine/Card/Primitives.lean), [`SetOrAdd`](../Mtg/Engine/Card/Primitives.lean), and compositional Layer 4/5 modifiers [`TypeSetMod`](../Mtg/Engine/Card/Primitives.lean) (implementing CR 305.7 / 205.3m land-only subtype replacement in `TypeSetMod.apply`) and [`ColorSetMod`](../Mtg/Engine/Card/Primitives.lean).
+- **Derived functorial Layer 3 text changes ([`Primitives.lean`](../Mtg/Engine/Card/Primitives.lean) & [`TextChangeDerive.lean`](../Mtg/Engine/Card/TextChangeDerive.lean))**: [`TextChange`](../Mtg/Engine/Card/Primitives.lean) and the [`HasTextChange`](../Mtg/Engine/Card/Primitives.lean) typeclass (`applyTextChanges : Array TextChange → α → α`) are derived structurally via `deriving HasTextChange` ([`TextChangeDerive.lean`](../Mtg/Engine/Card/TextChangeDerive.lean)) across Layer 0 primitives, `ManaTypes`, `ManaSpec`, `Expr`, `Targeting`, `Cost`, `Keywords`, `KeywordExpand`, `TriggerPattern`, the `GrantedAbility`–`StaticAbility` mutual block in [`Ability.lean`](../Mtg/Engine/Card/Ability.lean), and [`SpellAbility`](../Mtg/Engine/Card/Ability.lean), automatically covering every field and nested container.
 - **Counters ([`Counter.lean`](../Mtg/Engine/Card/Counter.lean))**: [`CounterKind`](../Mtg/Engine/Card/Counter.lean) (covering all CR 122.1b keyword counters alongside `+1/+1`, `-1/-1`, loyalty, lore, stun, shield, time, defense, peace, promotion, etc.) and [`CounterBag`](../Mtg/Engine/Card/Counter.lean) (`Array (CounterKind × Nat)`).
 - **Evaluated mana types ([`ManaTypes.lean`](../Mtg/Engine/Card/ManaTypes.lean))**: [`ManaType`](../Mtg/Engine/Card/ManaTypes.lean), [`ManaOutput`](../Mtg/Engine/Card/ManaTypes.lean), [`SpellRiderSpec`](../Mtg/Engine/Card/ManaTypes.lean) (`.cantBeCountered`, `.gainsHaste`, `.entersWithPlusOneCounters`), [`ManaObjectPred`](../Mtg/Engine/Card/ManaTypes.lean), [`ManaAbilityPred`](../Mtg/Engine/Card/ManaTypes.lean), [`ManaSpend`](../Mtg/Engine/Card/ManaTypes.lean), and [`ManaSpendRestriction`](../Mtg/Engine/Card/ManaTypes.lean) (`onlyForSpells`, `onlyForAbilities`, `onlyForSpellsOrAbilities`, `cantSpendOnSpells`, `notFromZone`), stored directly on [`ManaUnit`](../Mtg/Engine/Mana.lean) (`restriction` and `riders`).
 
@@ -45,19 +45,20 @@ flowchart TD
 
 [`Expr.lean`](../Mtg/Engine/Card/Expr.lean) defines a pure, side-effect-free query language shared across targeting, costs, static abilities, trigger patterns, conditions, and one-shot instructions.
 
-- **Lexical slots & scalar operators**: [`VarId`](../Mtg/Engine/Card/Expr.lean) identifies an earlier bound step's post-replacement outcome (CR 608.2c / 614.6); `CmpOp` (`eq`, `ne`, `lt`, `le`, `gt`, `ge`), `ArithOp` (`add`, `sub`, `mul`, `divFloor`, `max`, `min`), and `AggOp` (`count`, `sum`, `max`, `min`, `countDistinct`) compose numeric queries.
+- **Lexical slots, keyword tags & scalar operators**: [`VarId`](../Mtg/Engine/Card/Expr.lean) identifies an earlier bound step's post-replacement outcome (CR 608.2c / 614.6); [`SimpleKeyword`](../Mtg/Engine/Card/Expr.lean) defines unit CR 702 keywords shared between [`KeywordAbility`](../Mtg/Engine/Card/Keywords.lean) and [`KeywordTag`](../Mtg/Engine/Card/Expr.lean) (`.simple (k : SimpleKeyword) | .param (k : ParamKeywordTag)`); `CmpOp` (`eq`, `ne`, `lt`, `le`, `gt`, `ge`), `ArithOp` (`add`, `sub`, `mul`, `divFloor`, `max`, `min`), and `AggOp` (`count`, `sum`, `max`, `min`, `countDistinct`) compose numeric queries.
 - **Mutual expression core (`PlayerFilter`–`ValueExpr` in [`Expr.lean`](../Mtg/Engine/Card/Expr.lean))** with single-tuple `BEq`/`Repr` projections derived from `PlayerFilter`:
   - **[`PlayerFilter`](../Mtg/Engine/Card/Expr.lean), [`PlayerPred`](../Mtg/Engine/Card/Expr.lean), & [`PlayerExpr`](../Mtg/Engine/Card/Expr.lean)**: `.you`, `.activePlayer`, `.defendingPlayer`, `.monarch` (CR 726), `.target`, `.controllerOf`, `.ownerOf`, `.triggerPlayer` (roles including `giftOpponent`), `.stepPlayers`, `.matching` (relation × `PlayerPred`, including `.isSeat` for expanded `forEach?` slots, `.thatPlayer` for anaphoric references, and `.matchesExpr`), and `.chosenBy`.
   - **[`ObjectPred`](../Mtg/Engine/Card/Expr.lean), [`ObjectFilter`](../Mtg/Engine/Card/Expr.lean), & [`ObjectExpr`](../Mtg/Engine/Card/Expr.lean)**:
-    - *Characteristics (CR 109.3 / 613)*: `.all`, `.any`, `.not`, `.hasType`, `.hasSupertype`, `.hasSubtype` (literal, `.chosenOnSource`, `.fromStep`), `.hasColor` (literal, `.chosenOnSource`, `.commanderIdentity`), `.colorCount`, `.named`, `.hasKeyword` ([`KeywordTag`](../Mtg/Engine/Card/Expr.lean) with parameterized keywords grouped under [`ParamKeywordTag`](../Mtg/Engine/Card/Expr.lean)), `.stat`, `.statParity`.
+    - *Characteristics (CR 109.3 / 613)*: `.all`, `.any`, `.not`, `.hasType`, `.hasSupertype`, `.hasSubtype` (literal, `.chosenOnSource`, `.fromStep`), `.hasColor` (literal, `.chosenOnSource`, `.commanderIdentity`), `.colorCount`, `.named`, `.hasKeyword` ([`KeywordTag`](../Mtg/Engine/Card/Expr.lean)), `.stat`, `.statParity`.
     - *Status & identity*: `.isToken`, `.isFaceDown`, `.isCopy`, `.isCommander`, `.isKind` ([`ObjectCategory`](../Mtg/Engine/Card/Expr.lean): `.card` CR 108.2/111.6, `.permanentCard` CR 110.4a/111.6, `.spell` CR 112.1), `.tapped`, `.phasedOut`, `.combatRole`, `.hasDesignation`, `.counterCount`, `.chosenAnchorIs`.
-    - *Relations & event/cast history*: `.sameAs`, `.otherThan`, `.controlledBy`, `.ownedBy`, `.attachedTo`, `.hasAttachment`, `.targets`, `.shares`, `.wasCast`, `.castFrom`, `.enteredThisTurn`, `.attackedThisTurn`, `.dealtDamageThisTurn` (with `thisTurnOnly` and [`RecipientFilter`](../Mtg/Engine/Card/Expr.lean)), `.wasDealtDamageThisTurn`, `.receivedCounterThisTurn`, `.putIntoGraveyardFromBattlefieldThisTurn`.
+    - *Relations & event/cast history*: `.sameAs`, `.otherThan`, `.controlledBy`, `.ownedBy`, `.attachedTo`, `.hasAttachment`, `.targets`, `.shares`, `.wasCast`, `.castFrom`, and `.history` ([`ObjectHistoryPred`](../Mtg/Engine/Card/Expr.lean): `.enteredThisTurn`, `.attackedThisTurn`, `.dealtDamageThisTurn` with `thisTurnOnly` and [`RecipientFilter`](../Mtg/Engine/Card/Expr.lean), `.wasDealtDamageThisTurn`, `.receivedCounterThisTurn`, `.putIntoGraveyardFromBattlefieldThisTurn`).
     - *`ObjectExpr` sets*: `.this`, `.target`, `.allTargets`, `.attachedHost`, `.triggerSubject`, `.targetsOf`, `.stepObjects`, `.linkedExile`, `.costPaidObjects`, `.inZones`, `.topOfLibrary`, `.extremum`, `.filter`, `.union`, `.diff`.
   - **[`ValueExpr`](../Mtg/Engine/Card/Expr.lean)**: `.const`, `.chosenX`, `.eventAmount`, `.objectStat`, `.counterCount`, `.aggregate` (incl. `countDistinct`), `.basicLandTypeCount` (Domain), `.cardTypeCount` (Delirium), `.subtypeCount`, `.colorCountAmong`, `.playerMetric` ([`PlayerMetric`](../Mtg/Engine/Card/Expr.lean)), `.maxControlled`, `.manaSymbols`, `.manaSpent`, `.stepMetric` (`movedCount`, `createdCount`, `damageDealt`, `excessDamage`, `lifeChanged`, `countersChanged`, `sumPower`, `chosenNumber`), `.chosenNumberOnSource`, `.binary`.
-- **Symbolic library positions, conditions, and durations**:
+- **Symbolic library positions, conditions, durations & total traversals**:
   - [`LibraryPosSpec`](../Mtg/Engine/Card/Expr.lean) (`.top`, `.bottom`, `.bottomRandom`, `.fromTop ValueExpr`, `.shuffledIn`).
   - [`Condition`](../Mtg/Engine/Card/Expr.lean) (`.cmp`, `.exists`, `.forAll`, `.allShare`, `.playerPred`, `.castPred` over [`CastContextPred`](../Mtg/Engine/Card/Expr.lean), `.turnHistory` over [`EventHistoryPred`](../Mtg/Engine/Card/Expr.lean) + [`EventPattern`](../Mtg/Engine/Card/Expr.lean), `.stepSucceeded`, `.duringStep`, `.duringPhase`, `.isYourTurn`, `.isNight`, `.all`, `.any`, `.not`).
-  - [`DurationExpr`](../Mtg/Engine/Card/Expr.lean) (1-to-1 with runtime [`EffectDuration`](../Mtg/Engine/Game/Event.lean): `.untilEndOfTurn`, `.untilEndOfCombat`, `.untilEndOfStepOrPhase`, `.untilStepOrPhase`, `.untilNextTurnOf`, `.untilEndOfNextTurnOf`, `.whileOnBattlefield`, `.untilLeavesBattlefield`, `.whileHasCounter`, `.whileInZone`, `.whileTapped`, `.indefinite`).
+  - [`DurationExpr`](../Mtg/Engine/Card/Expr.lean) (1-to-1 with runtime [`EffectDuration`](../Mtg/Engine/Game/Event.lean): `.untilEndOfTurn`, `.untilEndOfCombat`, `.untilEndOfStepOrPhase`, `.untilStepOrPhase`, `.untilNextTurnOf`, `.untilEndOfNextTurnOf`, `.untilLeavesBattlefield`, `.whileHasCounter`, `.whileInZone`—including `.whileInZone _ .battlefield`—`.whileTapped`, `.indefinite`).
+  - [`ExprFold`](../Mtg/Engine/Card/Expr.lean) and [`ExprTransform`](../Mtg/Engine/Card/Expr.lean): total structural fold and rewrite traversals across the Layer-1 expression AST, reused by `Condition.mentionsTarget`, `TargetDomain.substituteForEach`, parser helpers, and `AstTraverse.lean`.
 - **Canonical printing**: [`PrintCtx`](../Mtg/Engine/Card/Expr.lean) and [`ToOracle`](../Mtg/Engine/Card/Expr.lean) provide context-aware Oracle rendering across every AST layer.
 
 ---
@@ -129,14 +130,14 @@ Keyword-specific `CostKind` tags (`convoke`, `ward`, `teamwork`, `cycle`) are em
 
 - [`ManaPoolPalette`](../Mtg/Engine/Card/ManaSpec.lean): `.explicit`, `.anyColor`, `.chosenColorOnSource`, `.commanderColorIdentity`, `.colorsAmong`, `.typesLandsCouldProduce` (CR 106.7).
 - [`ManaSpec`](../Mtg/Engine/Card/ManaSpec.lean): `.sequence`, `.oneOf`, `.combination`, `.colorAmong (palette) (includeColorless : Bool := false)` (distinguishing *"any color"* from *"any type"*).
-- [`ManaProductionSpec`](../Mtg/Engine/Card/ManaSpec.lean) bundles `spec`, `restriction : Option ManaSpendRestriction`, `riders : Array SpellRiderSpec`, `damageYou`, `chooseColorPrefix`, and `filterPairFormat`, with canonical Oracle printing in [`toOracleSentence`](../Mtg/Engine/Card/ManaSpec.lean).
+- [`ManaProductionSpec`](../Mtg/Engine/Card/ManaSpec.lean) bundles `spec`, `restriction : Option ManaSpendRestriction`, `riders : Array SpellRiderSpec`, and `damageYou`, with canonical Oracle printing in [`toOracleSentence`](../Mtg/Engine/Card/ManaSpec.lean).
 
 ### Tokens (`Card/Ability.lean` & `Card/Token.lean`)
 
 [`TokenSpec`](../Mtg/Engine/Card/Ability.lean) unifies all token creation across spells, activated abilities, triggered abilities, and Saga chapters (with helper constructors in [`Token.lean`](../Mtg/Engine/Card/Token.lean) and canonical `ToOracle` in [`PrintOracle.lean`](../Mtg/Engine/Card/PrintOracle.lean)):
 
 - `.predefined` [`PredefinedToken`](../Mtg/Engine/Card/Ability.lean): CR 111.10a–x predefined tokens (`.treasure`, `.food`, `.clue`, `.incubator` with back face *"Phyrexian Token"*, `.map`, `.junk`, `.lander`, `.mutagen`, `.vibranium`, `.heartwood`).
-- `.custom` [`CustomTokenSpec`](../Mtg/Engine/Card/Ability.lean): dynamic `ValueExpr` power/toughness, `Array KeywordAbility`, `Array GrantedAbility`, and `useCardNameShorthand` for CR 111.11 card-named tokens.
+- `.custom` [`CustomTokenSpec`](../Mtg/Engine/Card/Ability.lean): dynamic `ValueExpr` power/toughness, `Array CardSubtype`, `Array KeywordAbility`, and `Array GrantedAbility` for CR 111.11 custom tokens.
 - `.copyOf (ref : ObjectExpr) (mods : Array CopyModification)`: [`CopyModification`](../Mtg/Engine/Card/Ability.lean) covers CR 707.9 overrides (including P/T override stripping P/T-setting CDAs per CR 707.9d, added supertypes/types/subtypes/colors/keywords/abilities, creature-subtype replacement, and removed supertypes).
 
 ---
@@ -147,7 +148,7 @@ Keyword-specific `CostKind` tags (`convoke`, `ward`, `teamwork`, `cycle`) are em
 
 | `RulesEvent` Family | `Instruction` Constructor & Sub-Family | Coverage |
 | :--- | :--- | :--- |
-| `ZoneEvent.moved` | `.moveZone objs dest verb mods` | Destroy, exile (incl. CR 610.3 `.exileUntilLeaves`), sacrifice, bounce, reanimate, put onto battlefield (tapped/attacking/attached/with counters), library placement, discard, mill. |
+| `ZoneEvent.moved` | `.moveZone objs dest verb mods` | Destroy, exile (incl. CR 610.3 `.exileUntilLeaves`), sacrifice, bounce, reanimate, put onto battlefield (tapped/attacking/attached/with counters), library placement, discard, mill; zone destination owners and selection choosers share [`DestOwnerSpec`](../Mtg/Engine/Card/Ability.lean). |
 | `ZoneEvent.created` | `.create op` (`CreateOp`: `.tokens`, `.emblem`) | Token batches and command-zone emblems (`ZoneEvent.ceasedToExist` is SBA-only, CR 704.5d–e). |
 | `PermanentEvent` | `.permanent op` (`PermanentOp`: `.setTapped`, `.modifyCounters`, `.attach`, `.transform`, `.turnFaceUp`, `.phaseOut`, `.setDesignation`, `.assimilate`) | Tap/untap, counter modification (incl. `copyMissingKeywords`, `distribute`, `putAnotherOfChosen`), attachment, transform, face-up, phase out, designations, and Assimilate (CR 701.72). |
 | `DamageEvent` | `.damage op` (`DamageOp`: `.deal`, `.fight`) | Targeted, mass, divided, excess-tracked, and scaled damage; two-way fight and one-way bite. |
@@ -164,13 +165,13 @@ Keyword-specific `CostKind` tags (`convoke`, `ward`, `teamwork`, `cycle`) are em
 [`Effect`](../Mtg/Engine/Card/Ability.lean) pairs `targets : TargetSpec` with `body : Instruction`. All derived queries in [`Effect.lean`](../Mtg/Engine/Card/Effect.lean) are computed purely from those fields:
 - [`Effect.targetPreference`](../Mtg/Engine/Card/Effect.lean) & [`Effect.isPreferredDefaultMode`](../Mtg/Engine/Card/Effect.lean)
 - [`Effect.classifyForAgent`](../Mtg/Engine/Card/Effect.lean) (`SpellCastKind` in [`SpellResolution.lean`](../Mtg/Engine/Card/SpellResolution.lean)) & [`Effect.classifyAbilityForAgent`](../Mtg/Engine/Card/Effect.lean)
-- [`Effect.doesNothingAsTrigger`](../Mtg/Engine/Card/Effect.lean), [`Effect.usesCostPaidObjects`](../Mtg/Engine/Card/Effect.lean), and canonical [`Effect.toOracle`](../Mtg/Engine/Card/PrintOracle.lean)
+- [`Effect.doesNothingAsTrigger`](../Mtg/Engine/Card/Effect.lean), [`Effect.usesCostPaidObjects`](../Mtg/Engine/Card/Effect.lean) (built on `AstFold`), and canonical [`Effect.toOracle`](../Mtg/Engine/Card/PrintOracle.lean)
 
 ---
 
 ## Layer 4: CR 113.3 Four-Category Abilities, Keywords, and `CardDef`
 
-To support granted abilities (`"Creatures you control have '{T}: ...'"`), token abilities, emblems, and reflexive triggers without well-founded recursion blowup, [`Ability.lean`](../Mtg/Engine/Card/Ability.lean) groups its mutually recursive ability and instruction types (`GrantedAbility`, `CustomTokenSpec`, `CopyModification`, `TokenSpec`, `StaticReplacementSpec`, `EmblemSpec`, `CreateOp`, `DelayedTriggerSpec`, `ModalSpec`, `InstallEffectOp`, `Instruction`, `Effect`, `ActivatedAbility`, `TriggeredAbility`, `ContinuousModification`, `StaticAbility`) into one `mutual` block with single-tuple `BEq`/`Repr` projections derived from `GrantedAbility` and mutual `HasTextChange` instances (`applyTcGranted`–`applyTcStatic`).
+To support granted abilities (`"Creatures you control have '{T}: ...'"`), token abilities, emblems, and reflexive triggers without well-founded recursion blowup, [`Ability.lean`](../Mtg/Engine/Card/Ability.lean) groups its mutually recursive ability and instruction types (`GrantedAbility`, `CustomTokenSpec`, `CopyModification`, `TokenSpec`, `StaticReplacementSpec`, `EmblemSpec`, `CreateOp`, `DelayedTriggerSpec`, `ModalSpec`, `InstallEffectOp`, `Instruction`, `Effect`, `ActivatedAbility`, `TriggeredAbility`, `ContinuousModification`, `StaticAbility`) into one `mutual` block with single-tuple `BEq`/`Repr` projections and derived `HasTextChange` instances from [`TextChangeDerive.lean`](../Mtg/Engine/Card/TextChangeDerive.lean). [`AstTraverse.lean`](../Mtg/Engine/Card/AstTraverse.lean) sits immediately above `Ability.lean`, providing total [`AstFold`](../Mtg/Engine/Card/AstTraverse.lean) and [`AstTransform`](../Mtg/Engine/Card/AstTraverse.lean) traversals (with optional scope hooks `onEffect?`, `onActivatedAbility?`, and `onTriggeredAbility?`) reused across `Effect.usesCostPaidObjects`, `CardDef.manaSpentInterest`, parser passes, and runtime target-slot shifting.
 
 ### 1. `SpellAbility` (CR 113.3a)
 
@@ -180,7 +181,7 @@ To support granted abilities (`"Creatures you control have '{T}: ...'"`), token 
 structure SpellAbility where
   effect : Effect := {}
   additionalCosts : Array AdditionalCostSpec := #[]
-deriving Repr, Inhabited, BEq
+deriving Repr, Inhabited, BEq, HasTextChange
 ```
 
 Spell-casting restrictions and cost modifiers live canonically on `StaticAbility` (`.ruleModifying` / `.costModifier`, CR 113.3d / 604.2), while keyword alternative costs expand through `KeywordAbility.expand`.
@@ -225,7 +226,7 @@ Supporting types in [`Ability.lean`](../Mtg/Engine/Card/Ability.lean) include `C
 ### 5. Parameterized `KeywordAbility` & Pure Expansion (CR 702)
 
 [`Keywords.lean`](../Mtg/Engine/Card/Keywords.lean) models CR 702 keywords as `Array KeywordAbility` (preserving multiplicity for cumulative keywords like Sunburst, Prowess, Cascade, Exalted, Ward, Toxic, and Affinity):
-- [`SimpleKeyword`](../Mtg/Engine/Card/Keywords.lean) (unit keyword constructors, including `station` CR 702.184 and `sunburst` CR 702.44) and [`KeywordAbility`](../Mtg/Engine/Card/Keywords.lean) (`.simple` plus parameterized constructors: `hexproof`, `ward`, `protection`, `landwalk`, `toxic`, `affinity`, `equip`, `cycling`, `kicker`, `gift`, `flashback`, `morph`, `impending`, `sneak`, `crew`, `teamwork`, `beamMeUp` CR 702.196).
+- Reuses [`SimpleKeyword`](../Mtg/Engine/Card/Expr.lean) (unit keyword constructors, including `station` CR 702.184 and `sunburst` CR 702.44) inside [`KeywordAbility`](../Mtg/Engine/Card/Keywords.lean) (`.simple` plus parameterized constructors: `hexproof`, `ward`, `protection`, `landwalk`, `toxic`, `affinity`, `equip`, `cycling`, `kicker`, `gift`, `flashback`, `morph`, `impending`, `sneak`, `crew`, `teamwork`, `beamMeUp` CR 702.196).
 - [`CounterKind.grantedKeyword?`](../Mtg/Engine/Card/Keywords.lean) maps all CR 122.1b keyword counters to their corresponding `KeywordAbility`.
 - Pure [`KeywordAbility.expand`](../Mtg/Engine/Card/KeywordExpand.lean) (CR 702.1) lowers any keyword directly into [`ExpandedKeyword`](../Mtg/Engine/Card/KeywordExpand.lean): `activatedAbilities`, `triggeredAbilities`, `staticAbilities`, `specialActions` ([`SpecialActionSpec`](../Mtg/Engine/Card/KeywordExpand.lean) for CR 116.2b Morph), `additionalCosts`, `alternativeCosts`, and `spellInstructions`.
 
@@ -253,7 +254,7 @@ structure SubFace where
   colorIndicator : Option ColorSet := none
   supertypes : Array Supertype := #[]
   types : Array CardType := #[.sorcery]
-  subtypes : Array Subtype := #[]
+  subtypes : Array CardSubtype := #[]
   keywords : Array KeywordAbility := #[]
   spellAbility : Option SpellAbility := none
   staticAbilities : Array StaticAbility := #[]
@@ -264,7 +265,7 @@ structure CardDef where
   colorIndicator : Option ColorSet := none
   supertypes : Array Supertype := #[]
   types : Array CardType := #[]
-  subtypes : Array Subtype := #[]
+  subtypes : Array CardSubtype := #[]
   isToken : Bool := false
   power : Option PrintedStat := none
   toughness : Option PrintedStat := none
@@ -282,4 +283,4 @@ structure CardDef where
   deckLimitOverride : Option DeckLimit := none
 ```
 
-[`CardDef.faceModellingError?`](../Mtg/Engine/Card/CardDef.lean) validates parsed card faces (including triggered-ability active zones, modal arity, and non-trivial trigger effects via `Effect.doesNothingAsTrigger`), [`CardDef.allActivatedAbilities`](../Mtg/Engine/Card/CardDef.lean) combines printed and keyword-expanded activated abilities (such as `Equip` and `Cycling`), and [`beqCardDef`](../Mtg/Engine/Card/CardDef.lean) provides structural `BEq CardDef`.
+[`CardDef.faceModellingError?`](../Mtg/Engine/Card/CardDef.lean) validates parsed card faces (including triggered-ability active zones, modal arity, and non-trivial trigger effects via `Effect.doesNothingAsTrigger`), [`CardDef.allActivatedAbilities`](../Mtg/Engine/Card/CardDef.lean) combines printed and keyword-expanded activated abilities (such as `Equip` and `Cycling`), [`CardDef.manaSpentInterest`](../Mtg/Engine/Card/CardDef.lean) computes precompiled mana-spent interest via [`AstFold`](../Mtg/Engine/Card/AstTraverse.lean), and [`beqCardDef`](../Mtg/Engine/Card/CardDef.lean) provides structural `BEq CardDef`.

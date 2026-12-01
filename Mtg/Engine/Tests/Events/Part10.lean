@@ -32,19 +32,19 @@ section Phase42Item1EventAlignment
   let legAuraDef : CardDef := {
     name := "P42i1 LegendAura"
     types := #[.enchantment]
-    subtypes := #["Aura"]
+    subtypes := #[.aura]
     staticAbilities := #[.enchantedCreatureGetsHasAndTypes 1 1 {} #[.hero]]
   }
   let nonLegSubAuraDef : CardDef := {
     name := "P42i1 SpiritAura"
     types := #[.enchantment]
-    subtypes := #["Aura"]
+    subtypes := #[.aura]
     staticAbilities := #[.enchantedIsOnlySubtypeCantAttackOrBlock .spirit]
   }
   let constructAuraDef : CardDef := {
     name := "P42i1 ConstructAura"
     types := #[.enchantment]
-    subtypes := #["Aura"]
+    subtypes := #[.aura]
     staticAbilities := #[.enchantedIsConstruct55]
   }
 
@@ -362,10 +362,10 @@ section Phase42Item2EventAlignment
       (.addPlayer { id := p3, name := "Jace" })
   let stealerDef : CardDef := { name := "P42i2 Stealer", types := #[.artifact] }
   let relicDef : CardDef := { name := "P42i2 Relic", types := #[.artifact] }
-  let auraDef : CardDef := { name := "P42i2 Aura", types := #[.enchantment], subtypes := #["Aura"] }
+  let auraDef : CardDef := { name := "P42i2 Aura", types := #[.enchantment], subtypes := #[.aura] }
   let embDef : CardDef := { name := "P42i2 FraEmblem", types := #[] }
   let ltbWatcherDef : CardDef := {
-    creature "P42i2 LTBWatcher" ManaCost.empty #["Cleric"] 2 2 with
+    creature "P42i2 LTBWatcher" ManaCost.empty #[.cleric] 2 2 with
     triggeredAbilities := #[
       TriggeredAbility.mkTrigger (.permanentLeaves (.all #[.hasType .creature, .controlledBy .you]))
         { body := Instruction.gainLifeFixed 3 }
@@ -586,8 +586,8 @@ section Phase42Item3EventAlignment
   let g4 :=
     (miniAfterDraw.change (.addPlayer { id := p2, name := "Liliana" })).change
       (.addPlayer { id := p3, name := "Jace" })
-  let srcDefA : CardDef := creature "P42i3 SrcA" ManaCost.empty #["Construct"] 3 3
-  let srcDefB : CardDef := creature "P42i3 SrcB" ManaCost.empty #["Construct"] 3 3
+  let srcDefA : CardDef := creature "P42i3 SrcA" ManaCost.empty #[.construct] 3 3
+  let srcDefB : CardDef := creature "P42i3 SrcB" ManaCost.empty #[.construct] 3 3
   let noTrampleScope : ObjectScope := .creaturesWithout #[Keyword.trample]
 
   -- 3a. `durationActiveContinuouslySince`, `ZoneEvent.created` `eo.zone`, in-place `.materializeObject` guard,
@@ -911,7 +911,7 @@ section Phase42Item4EventAlignment
     }]
   }
   let indCardDef : CardDef := {
-    creature "P42i4 ArwenLike" ManaCost.empty #["Elf", "Noble"] 2 2 with
+    creature "P42i4 ArwenLike" ManaCost.empty #[.elf, .noble] 2 2 with
     activatedAbilities := #[{
       cost := CostSpec.ofItems #[.mana (ManaCost.ofGeneric 1), .removeCounters (.exact 1) (some .indestructible) .self]
       effect := Effect.gainLife 1
@@ -926,14 +926,14 @@ section Phase42Item4EventAlignment
     }]
   }
   let handDiscCardDef : CardDef := {
-    creature "P42i4 Channeler" ManaCost.empty #["Spirit"] 2 2 with
+    creature "P42i4 Channeler" ManaCost.empty #[.spirit] 2 2 with
     activatedAbilities := #[{
       cost := CostSpec.ofItems #[.mana (ManaCost.ofGeneric 1), .discard (.exact 1) .self]
       effect := Effect.gainLife 2
     }]
   }
   let handExileCardDef : CardDef := {
-    creature "P42i4 HandExiler" ManaCost.empty #["Elemental"] 2 2 with
+    creature "P42i4 HandExiler" ManaCost.empty #[.elemental] 2 2 with
     activatedAbilities := #[{
       cost := CostSpec.ofItems #[.mana (ManaCost.ofGeneric 1), .exile (.exact 1) .yourHand .self]
       effect := Effect.gainLife 2
@@ -1036,9 +1036,9 @@ section Phase43Item1EventAlignment
     (miniAfterDraw.change (.addPlayer { id := p2, name := "Liliana" })).change
       (.addPlayer { id := p3, name := "Jace" })
   let legBearDef : CardDef := { bear with supertypes := #[.legendary] }
-  let fragileLordDef : CardDef := creature "P43i1 FragileLord" ManaCost.empty #["Wizard"] 1 0
+  let fragileLordDef : CardDef := creature "P43i1 FragileLord" ManaCost.empty #[.wizard] 1 0
   let nonAttGrantorDef : CardDef := { name := "P43i1 RelicGrantor", types := #[.artifact] }
-  let attGrantorDef : CardDef := { name := "P43i1 EqGrantor", types := #[.artifact], subtypes := #["Equipment"] }
+  let attGrantorDef : CardDef := { name := "P43i1 EqGrantor", types := #[.artifact], subtypes := #[.equipment] }
   let shockBearDef : CardDef := { bear with staticAbilities := #[.entersTappedUnlessPayLife 2] }
   let p2LandDef : CardDef := { name := "P43i1 Forest", types := #[.land], activatedAbilities := #[ActivatedAbility.manaAbility (.fixed #[.colored .green])] }
   let painLandDef : CardDef := {
@@ -1302,11 +1302,11 @@ section Phase43Item2EventAlignment
   let g4 :=
     (miniAfterDraw.change (.addPlayer { id := p2, name := "Liliana" })).change
       (.addPlayer { id := p3, name := "Jace" })
-  let auraDef : CardDef := { name := "P43i2 Aura", types := #[.enchantment], subtypes := #["Aura"] }
-  let eqDef : CardDef := { name := "P43i2 Sword", types := #[.artifact], subtypes := #["Equipment"] }
+  let auraDef : CardDef := { name := "P43i2 Aura", types := #[.enchantment], subtypes := #[.aura] }
+  let eqDef : CardDef := { name := "P43i2 Sword", types := #[.artifact], subtypes := #[.equipment] }
   let embDef : CardDef := { name := "P43i2 TempEmblem", types := #[] }
   let ltbWatcherDef : CardDef := {
-    creature "P43i2 LTBWatcher" ManaCost.empty #["Cleric"] 2 2 with
+    creature "P43i2 LTBWatcher" ManaCost.empty #[.cleric] 2 2 with
     triggeredAbilities := #[
       TriggeredAbility.mkTrigger (.permanentLeaves (.all #[.hasType .creature, .controlledBy .you]))
         { body := Instruction.gainLifeFixed 3 }
@@ -1535,7 +1535,7 @@ section Phase43Item3EventAlignment
       (.addPlayer { id := p3, name := "Jace" })
   let noTrampleScope : ObjectScope := .creaturesWithout #[Keyword.trample]
   let constructScope : ObjectScope := .permanentsOfSubtype p0 .construct
-  let constructDef : CardDef := creature "P43i3 Construct" ManaCost.empty #["Construct"] 2 2
+  let constructDef : CardDef := creature "P43i3 Construct" ManaCost.empty #[.construct] 2 2
 
   -- 3a. Historical-slice `Core.controlChanged`:
   --     (i) Pre-`events[0]` (`quiet`) filter `.control p1` (`noTrampleScope`) on `p0`'s `bear` that expires at `events[0]` (`clearEOT`):
@@ -1689,7 +1689,7 @@ section Phase43Item4EventAlignment
   let treasureDef : CardDef := {
     name := "P43i4 Treasure"
     types := #[.artifact]
-    subtypes := #["Treasure"]
+    subtypes := #[.treasure]
     activatedAbilities := #[{
       cost := CostSpec.ofItems #[.tapSelf, .sacrifice (.exact 1) .self]
       effect := { Effect.addMana #[.colorless] with }
@@ -1749,7 +1749,7 @@ section Phase43Item4EventAlignment
   let crewCardDef : CardDef := {
     name := "P43i4 Skiff"
     types := #[.artifact]
-    subtypes := #["Vehicle"]
+    subtypes := #[.vehicle]
     power := some (.fixed 3)
     toughness := some (.fixed 3)
     activatedAbilities := #[{
@@ -1759,7 +1759,7 @@ section Phase43Item4EventAlignment
     }]
   }
   let mixedGyHandDef : CardDef := {
-    creature "P43i4 MixedGyHand" ManaCost.empty #["Spirit"] 2 2 with
+    creature "P43i4 MixedGyHand" ManaCost.empty #[.spirit] 2 2 with
     activatedAbilities := #[{
       cost := CostSpec.ofItems #[.exile (.exact 1) .yourGraveyard .self, .discard (.exact 1) .self]
       activeZones := #[.graveyard, .hand]
@@ -1767,7 +1767,7 @@ section Phase43Item4EventAlignment
     }]
   }
   let mixedGyTapDef : CardDef := {
-    creature "P43i4 MixedGyTap" ManaCost.empty #["Zombie"] 2 2 with
+    creature "P43i4 MixedGyTap" ManaCost.empty #[.zombie] 2 2 with
     activatedAbilities := #[{
       cost := CostSpec.ofItems #[.tapSelf, .mana (ManaCost.ofGeneric 1)]
       activeZones := #[.graveyard]
@@ -1775,7 +1775,7 @@ section Phase43Item4EventAlignment
     }]
   }
   let gySacOtherDef : CardDef := {
-    creature "P43i4 GyAltars" ManaCost.empty #["Cleric"] 2 2 with
+    creature "P43i4 GyAltars" ManaCost.empty #[.cleric] 2 2 with
     activatedAbilities := #[{
       cost := CostSpec.ofItems #[.mana (ManaCost.ofGeneric 1), .sacrifice (.exact 1) (.filter (.all #[.otherThan .this, .any #[.hasType .creature, .hasType .artifact]]))]
       activeZones := #[.graveyard]
@@ -1827,7 +1827,7 @@ section Phase43Item4EventAlignment
     effect := { Effect.addMana #[.colorless] with }
   }
   let storyPowerExhaustDef : CardDef := {
-    creature "P43i4 Dynamo" ManaCost.empty #["Construct"] 2 2 with
+    creature "P43i4 Dynamo" ManaCost.empty #[.construct] 2 2 with
     activatedAbilities := #[
       -- idx 0: `removeStoryCounter` + `exhaust` mana ability
       { cost := CostSpec.ofItems #[.removeCounters (.exact 1) (some .story) .self]
@@ -1957,7 +1957,7 @@ section Phase43Item4EventAlignment
   let crewManaChariotDef : CardDef := {
     name := "P43i4 ManaChariot"
     types := #[.artifact]
-    subtypes := #["Vehicle"]
+    subtypes := #[.vehicle]
     power := some (.fixed 4)
     toughness := some (.fixed 4)
     activatedAbilities := #[
@@ -2010,9 +2010,9 @@ section Phase43Item4EventAlignment
   let gCrSac4 := mustApply gCrSac3 p0 (.choosePermanents #[pilotId])
 
   let black15Def : CardDef :=
-    creature "P43i4 Black15" { symbols := Array.replicate 15 (.colored .black) } #["Horror"] 2 2
+    creature "P43i4 Black15" { symbols := Array.replicate 15 (.colored .black) } #[.horror] 2 2
   let boastManaZemoDef : CardDef := {
-    creature "P43i4 ManaZemo" ManaCost.empty #["Human", "Villain"] 3 3 with
+    creature "P43i4 ManaZemo" ManaCost.empty #[.human, .villain] 3 3 with
     activatedAbilities := #[
       { cost := CostSpec.ofItems #[.mana (ManaCost.ofGeneric 2), .exile (.totalManaSymbolsAtLeast (some .black) (.const 15)) .yourGraveyard (.filter (.all #[.hasColor (.literal .black), .isKind .card]))], effect := Effect.gainLife 4, tag? := some .boast },
       ActivatedAbility.manaAbility (.oneOf .anyColor (.const 3))
@@ -2292,8 +2292,8 @@ section Phase44Item2EventAlignment
   let g4 :=
     (miniAfterDraw.change (.addPlayer { id := p2, name := "Liliana" })).change
       (.addPlayer { id := p3, name := "Jace" })
-  let eqDef : CardDef := { name := "P44i2 Eq", types := #[.artifact], subtypes := #["Equipment"] }
-  let survEqDef : CardDef := { name := "P44i2 SurvEq", types := #[.artifact], subtypes := #["Equipment"] }
+  let eqDef : CardDef := { name := "P44i2 Eq", types := #[.artifact], subtypes := #[.equipment] }
+  let survEqDef : CardDef := { name := "P44i2 SurvEq", types := #[.artifact], subtypes := #[.equipment] }
   let cmdCardDef : CardDef := { name := "P44i2 CmdRelic", types := #[.artifact] }
   let embDef : CardDef := { name := "P44i2 Emblem", types := #[] }
 
@@ -2683,7 +2683,7 @@ section Phase44Item4EventAlignment
   let targetedCrewDef : CardDef := {
     name := "P44i4 TargetedSkiff"
     types := #[.artifact]
-    subtypes := #["Vehicle"]
+    subtypes := #[.vehicle]
     power := some (.fixed 3)
     toughness := some (.fixed 3)
     activatedAbilities := #[
@@ -2754,13 +2754,13 @@ section Phase44Item4EventAlignment
   let gBaublePaid := mustApply (mustApply gBaubleProp p0 (.tapForMana baubleId .colorless)) p0 .pay
 
   let dork22Def : CardDef := {
-    creature "P44i4 ElfDork" ManaCost.empty #["Elf", "Druid"] 2 2 with
+    creature "P44i4 ElfDork" ManaCost.empty #[.elf, .druid] 2 2 with
     activatedAbilities := #[ActivatedAbility.manaAbility (.sequence #[(.colored .green, .const 1)])]
   }
   let crew1ManaVehDef : CardDef := {
     name := "P44i4 ManaSkiff"
     types := #[.artifact]
-    subtypes := #["Vehicle"]
+    subtypes := #[.vehicle]
     power := some (.fixed 4)
     toughness := some (.fixed 4)
     activatedAbilities := #[
@@ -2798,7 +2798,7 @@ section Phase44Item4EventAlignment
   let treasureTokDef : CardDef := {
     name := "Treasure"
     types := #[.artifact]
-    subtypes := #["Treasure"]
+    subtypes := #[.treasure]
     isToken := true
     activatedAbilities := #[{
       cost := CostSpec.ofItems #[.tapSelf, .sacrifice (.exact 1) .self]
@@ -2906,7 +2906,7 @@ section Phase44Item4EventAlignment
   let crewDiscSkiffDef : CardDef := {
     name := "P44i4 CrewDiscSkiff"
     types := #[.artifact]
-    subtypes := #["Vehicle"]
+    subtypes := #[.vehicle]
     power := some (.fixed 3)
     toughness := some (.fixed 3)
     activatedAbilities := #[

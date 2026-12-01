@@ -367,7 +367,7 @@ section Phase62Item1EventAlignment
         (.grantKeywords #[.teamwork 4])
     ]
   }
-  let bigHelperDef : CardDef := creature "P62i1 BigHelper" ManaCost.empty #["Giant"] 4 4
+  let bigHelperDef : CardDef := creature "P62i1 BigHelper" ManaCost.empty #[.giant] 4 4
   let gTw0 :=
     (insertObject (addPermanent (addPermanent g3 twGrantorDef p0 p0) bigHelperDef p0 p0)
       plainSorcDef p0 (.hand p0)).record
@@ -391,12 +391,12 @@ section Phase62Item1EventAlignment
     | .error _ => gTwLostGrant
   --     (ii) Negative-power Crew signed-`Int` rejection (`3/3 + -2/2 = 1 < 3`, while `3/3` alone = `3 >= 3`)!
   let crewVehDef : CardDef := {
-    name := "P62i1 Skiff", types := #[.artifact], subtypes := #["Vehicle"]
+    name := "P62i1 Skiff", types := #[.artifact], subtypes := #[.vehicle]
     power := some (.fixed 4), toughness := some (.fixed 4)
     keywords := #[.crew 3]
   }
   let crewManaVehDef : CardDef := {
-    name := "P62i1 ManaSkiff", types := #[.artifact], subtypes := #["Vehicle"]
+    name := "P62i1 ManaSkiff", types := #[.artifact], subtypes := #[.vehicle]
     power := some (.fixed 4), toughness := some (.fixed 4)
     activatedAbilities := #[{
       cost := CostSpec.ofItems #[.tapObjects (.totalPowerAtLeast (.const 3))
@@ -404,8 +404,8 @@ section Phase62Item1EventAlignment
       effect := Effect.addMana #[.colored .green]
     }]
   }
-  let cre33Def : CardDef := creature "P62i1 ThreeThree" ManaCost.empty #["Bear"] 3 3
-  let creNegDef : CardDef := creature "P62i1 ShrunkTwo" ManaCost.empty #["Bear"] 2 2
+  let cre33Def : CardDef := creature "P62i1 ThreeThree" ManaCost.empty #[.bear] 3 3
+  let creNegDef : CardDef := creature "P62i1 ShrunkTwo" ManaCost.empty #[.bear] 2 2
   let gCrew0 :=
     addPermanent (addPermanent (addPermanent (addPermanent g3 crewVehDef p0 p0) crewManaVehDef p0 p0)
       cre33Def p0 p0) creNegDef p0 p0
@@ -531,7 +531,7 @@ section Phase62Item2EventAlignment
   -- 2b. `.chooseLegend` (`g.sbaPaused`) across `Movement.move`, `withProposalAction`,
   --     `finishLibraryLookCore`, `Tokens`, `Pumps`, and `Interpreter` (`pauseIfNeeded`/`resumeInterpreter`)!
   let legDef : CardDef := {
-    creature "P62i2 Legend" ManaCost.empty #["Legend"] 2 2 with supertypes := #[.legendary]
+    creature "P62i2 Legend" ManaCost.empty #[] 2 2 with supertypes := #[.legendary]
   }
   let gLeg0 :=
     insertObject (addPermanent (addPermanent (addPermanent g0 legDef p0 p0) legDef p0 p0) bear p0 p0)
@@ -563,7 +563,7 @@ section Phase62Item2EventAlignment
     gLegInterp.pending == legPending && !gLegInterp.tasks.isEmpty
 
   -- 2c. `execDamage` `trackExcess` under `g.sbaPaused` preserves `excessDamage` (> 0, not 0) into `.bindClose`!
-  let tough4Def : CardDef := creature "P62i2 ToughFour" ManaCost.empty #["Beast"] 4 4
+  let tough4Def : CardDef := creature "P62i2 ToughFour" ManaCost.empty #[.beast] 4 4
   let gEx0 := addPermanent (addPermanent gRep bear p0 p0) tough4Def p1 p1
   let exSrcId := (gEx0.permanentsOf p0).find? (·.name == bear.name) |>.get!.id
   let gExPaused :=
@@ -605,7 +605,7 @@ section Phase62Item2EventAlignment
   --     replacement choice pause on creature 0 -> creature 0 gets share 3, creature 1 gets share 2!
   let cRidA : ReplacementId := { kind := .extraCounterOnPermanents, object := some qLeyA }
   let cRidB : ReplacementId := { kind := .extraCounterOnPermanents, object := some qLeyB }
-  let bearBDef : CardDef := creature "P62i2 BearB" ManaCost.empty #["Bear"] 2 2
+  let bearBDef : CardDef := creature "P62i2 BearB" ManaCost.empty #[.bear] 2 2
   let gDist0 :=
     ((addPermanent (addPermanent gRep0 bear p0 p0) bearBDef p0 p0).createEffect
       (.replacement {
@@ -770,7 +770,7 @@ section Phase62Item3EventAlignment
   -- 3a. 4-player Myriad `execCreate` replacement-choice pause preserving `.afterTokensEnter` /
   --     `.endOfCombatExile` + tied `.copyOf` prompting `.chooseTokenCopyObject` + multi-player `pids`!
   let myriadDef : CardDef := {
-    creature "P62i3 MyriadScout" ManaCost.empty #["Scout"] 2 2 with
+    creature "P62i3 MyriadScout" ManaCost.empty #[.scout] 2 2 with
     keywords := #[Keyword.myriad]
   }
   let pwDef : CardDef := { name := "P62i3 P2Walker", types := #[.planeswalker], loyalty := some 4 }
@@ -817,7 +817,7 @@ section Phase62Item3EventAlignment
   let myrEocExileIds := gMyrStep.delayedTriggers.filterMap fun dt =>
     match dt.kind with | .endOfCombatExile oid => some oid | _ => none
   -- Tied `.copyOf` in `execCreate`: two 2/2 creatures with greatest power -> prompts `.chooseObjects` (`.createTokenCopy`)!
-  let bear2Def : CardDef := creature "P62i3 BearTwo" ManaCost.empty #["Bear"] 2 2
+  let bear2Def : CardDef := creature "P62i3 BearTwo" ManaCost.empty #[.bear] 2 2
   let gTiedCopy0 := addPermanent (addPermanent g0 bear p0 p0) bear2Def p0 p0
   let gTiedCopyPrompt :=
     gTiedCopy0.applyUnified p0
@@ -863,7 +863,7 @@ section Phase62Item3EventAlignment
   let ridTap : ReplacementId := { kind := .addNoncombatDamage, object := some rA }
   let ridEx : ReplacementId := { kind := .multiplyDamage, object := some rB }
   let morphDef : CardDef := {
-    creature "P62i3 MorphSpell" (ManaCost.ofGeneric 5) #["Beast"] 4 4 with
+    creature "P62i3 MorphSpell" (ManaCost.ofGeneric 5) #[.beast] 4 4 with
     keywords := #[.morph (CostSpec.ofGeneric 2)]
   }
   let gMorphEx0 :=
@@ -948,12 +948,12 @@ section Phase62Item3EventAlignment
     ]
   }
   let impDef : CardDef := {
-    creature "P62i3 ImpFlash" (ManaCost.ofGeneric 5) #["Avatar"] 5 5 with
+    creature "P62i3 ImpFlash" (ManaCost.ofGeneric 5) #[.avatar] 5 5 with
     types := #[.enchantment, .creature]
     keywords := #[.impending 4 (CostSpec.ofGeneric 2)]
   }
   let advDef : CardDef := {
-    creature "P62i3 AdvFront" (ManaCost.ofGeneric 4) #["Knight"] 3 3 with
+    creature "P62i3 AdvFront" (ManaCost.ofGeneric 4) #[.knight] 3 3 with
     subFaces := #[{
       kind := .adventure, name := "P62i3 AdvSorc", manaCost := ManaCost.zero
       types := #[.sorcery], spellAbility := some { effect := Effect.gainLife 1 }
@@ -964,7 +964,7 @@ section Phase62Item3EventAlignment
     spellAbility := some { effect := Effect.gainLife 1 }
   }
   let mdfcFrontDef : CardDef := {
-    creature "P62i3 MdfcFront" (ManaCost.ofGeneric 4) #["Wizard"] 2 2 with
+    creature "P62i3 MdfcFront" (ManaCost.ofGeneric 4) #[.wizard] 2 2 with
     otherFace := some mdfcBackDef
   }
   let gFlashUpkeep := (addPermanent g0 allHandFlashDef p0 p0).record (GameEvent.stepBegan g0.turnNumber .upkeep)
@@ -1037,7 +1037,7 @@ section Phase62Item3EventAlignment
   let l47Bear := (gL47.permanentsOf p0).find? (·.name == bear.name) |>.get!
   -- Aura with Layer-6 granted `enchantRestriction` (enchant artifact instead of default creature):
   let plainAuraDef : CardDef := {
-    name := "P62i3 Layer6Aura", manaCost := ManaCost.zero, types := #[.enchantment], subtypes := #["Aura"]
+    name := "P62i3 Layer6Aura", manaCost := ManaCost.zero, types := #[.enchantment], subtypes := #[.aura]
   }
   let auraRestrGrantDef : CardDef := {
     name := "P62i3 AuraRestrLord", types := #[.enchantment]
@@ -1210,7 +1210,7 @@ section Phase62Item4EventAlignment
   let gStKickProp := mustApply gStKick0 p0 (.cast (gStKick0.player p0).hand.back!)
   -- Face-down Morph spell whose front face has `.teamwork 2`: `proposedSpellKeywords` masks it!
   let morphTwDef : CardDef := {
-    creature "P62i4 MorphTw" (ManaCost.ofGeneric 5) #["Bear"] 4 4 with
+    creature "P62i4 MorphTw" (ManaCost.ofGeneric 5) #[.bear] 4 4 with
     keywords := #[.morph (CostSpec.ofGeneric 2), .teamwork 2]
   }
   let gMTw0 := addPermanent (insertObject g0 morphTwDef p0 (.hand p0)) bear p0 p0
@@ -1219,7 +1219,7 @@ section Phase62Item4EventAlignment
   -- Spell with BOTH `.kicker` and `.morph`: Morph prompts first via `.chooseAlternativeCast`,
   -- declining Morph advances to `.chooseKicker`, and `announceKicker true` logs `"kicks the spell"`!
   let kickMorphDef : CardDef := {
-    creature "P62i4 KickMorph" (ManaCost.ofGeneric 2) #["Bear"] 2 2 with
+    creature "P62i4 KickMorph" (ManaCost.ofGeneric 2) #[.bear] 2 2 with
     keywords := #[.kicker (CostSpec.ofGeneric 1), .morph (CostSpec.ofGeneric 2)]
   }
   let gKM0 := insertObject g0 kickMorphDef p0 (.hand p0)
@@ -1228,7 +1228,7 @@ section Phase62Item4EventAlignment
   let gKMAccept := mustApply gKMDeclMorph p0 (.announceKicker true)
   -- Choosing Morph from exile updates `prop.origPerm` to `morphPerm` (preserving `anyMana`)!
   let morphOnlyDef : CardDef := {
-    creature "P62i4 MorphOnly" (ManaCost.ofGeneric 5) #["Bear"] 4 4 with
+    creature "P62i4 MorphOnly" (ManaCost.ofGeneric 5) #[.bear] 4 4 with
     keywords := #[.morph (CostSpec.ofGeneric 2)]
   }
   let gExM0 := insertObject g0 morphOnlyDef p0 .exile
@@ -1401,7 +1401,7 @@ section Phase62Item4EventAlignment
   let gDiscReversed := mustApply gDiscMissingSpell p0 (.discard discForestId)
   -- `castDuringResolution` `defaultChoiceAction` rejects Impending whose front-face MV exceeds `maxMv?`:
   let impMv5Def : CardDef := {
-    creature "P62i4 ImpMv5" (ManaCost.ofGeneric 5) #["Avatar"] 5 5 with
+    creature "P62i4 ImpMv5" (ManaCost.ofGeneric 5) #[.avatar] 5 5 with
     types := #[.enchantment, .creature]
     keywords := #[.impending 4 (CostSpec.ofGeneric 1)]
   }
@@ -1749,8 +1749,8 @@ section Phase6ReviewRegressions
   let gBase := emptyHand miniAfterDraw p0
 
   -- 1. `.afterDiscoverCast` runs BEFORE `.bindClose` on both direct hit and `.afterDiscoverLoop` resume.
-  let highMvDef : CardDef := creature "P6Big" (ManaCost.ofGeneric 5) #["Beast"] 5 5
-  let lowHitDef : CardDef := creature "P6Small" (ManaCost.ofGeneric 2) #["Bear"] 2 2
+  let highMvDef : CardDef := creature "P6Big" (ManaCost.ofGeneric 5) #[.beast] 5 5
+  let lowHitDef : CardDef := creature "P6Small" (ManaCost.ofGeneric 2) #[.bear] 2 2
   let discoverBindBody : Instruction :=
     .seq #[
       .life (.gain .you (.playerMetric .handSize .you)),
@@ -1802,7 +1802,7 @@ section Phase6ReviewRegressions
     (gDiscLoopDone.player p0).life == lifeBeforeLoop + 11
 
   -- 2. `Core.deliverStepOutcomeToInterp?` walks past `.seqRest` to enclosing `.bindClose` and merges overrides.
-  let blueWallDef : CardDef := creature "P6BlueWall" (ManaCost.ofColor .blue) #["Wall"] 0 4
+  let blueWallDef : CardDef := creature "P6BlueWall" (ManaCost.ofColor .blue) #[.wall] 0 4
   let gOv0 := addPermanent (addPermanent gBase bear p1 p1) blueWallDef p0 p0
   let targetBearId := (gOv0.permanentsOf p1).find? (·.name == bear.name) |>.get!.id
   let srcWallId := (gOv0.permanentsOf p0).find? (·.name == blueWallDef.name) |>.get!.id
@@ -1985,8 +1985,8 @@ section Phase6ReviewRegressions
 
   -- End-to-end 2-mode spell resolution (`chosenModes := #[0, 1]`):
   -- Mode 1 targets `creA` (1/1, slot 0); Mode 2 targets `creB` (4/4, shifted to slot 1).
-  let creADef : CardDef := creature "P6OneOne" ManaCost.empty #["Elf"] 1 1
-  let creBDef : CardDef := creature "P6FourFour" ManaCost.empty #["Beast"] 4 4
+  let creADef : CardDef := creature "P6OneOne" ManaCost.empty #[.elf] 1 1
+  let creBDef : CardDef := creature "P6FourFour" ManaCost.empty #[.beast] 4 4
   let gMod0 := addPermanent (addPermanent gBase creADef p0 p0) creBDef p0 p0
   let creAId := (gMod0.permanentsOf p0).find? (·.name == creADef.name) |>.get!.id
   let creBId := (gMod0.permanentsOf p0).find? (·.name == creBDef.name) |>.get!.id
@@ -2069,12 +2069,12 @@ section Phase7Regressions
   let l3ModalDef : CardDef := {
     bear with
     name := "P7 L3 Modal Source"
-    subtypes := #["Wizard"]
+    subtypes := #[.wizard]
     triggeredAbilities := #[
       TriggeredAbility.mkModal .thisEnters #[mode0ElfPump, mode1ElfToken]
     ]
   }
-  let goblinDef : CardDef := creature "P7 Goblin" ManaCost.empty #["Goblin"] 1 1
+  let goblinDef : CardDef := creature "P7 Goblin" ManaCost.empty #[.goblin] 1 1
   let gL3Base :=
     addPermanent (addPermanent (insertObject miniAfterDraw l3ModalDef p0 (.hand p0)) goblinDef p0 p0) bear p0 p0
   let srcHandId := (gL3Base.player p0).hand.back!
@@ -2179,7 +2179,7 @@ section Phase7Regressions
   }
   let gTok0 := addPermanent miniAfterDraw repTokPermDef p0 p0
   let (gTok1, _) := gTok0.createToken p0
-    { name := "Goblin", types := #[.creature], subtypes := #["Goblin"], isToken := true,
+    { name := "Goblin", types := #[.creature], subtypes := #[.goblin], isToken := true,
       power := some (.fixed 1), toughness := some (.fixed 1) } (cause := some testCause)
   let dragonTok? := (gTok1.permanentsOf p0).find? fun o => o.printed.isToken && gTok1.hasSubtype o .dragon
   let replacePreservesAbOk :=
@@ -2187,13 +2187,13 @@ section Phase7Regressions
     | some dt => (gTok1.activatedAbilitiesOf dt).any (·.effect.body == tapGainLifeAb.effect.body)
     | none => false
   let (gTok2, _) := gTok0.createToken p0
-    { name := "Elf", types := #[.creature], subtypes := #["Elf"], isToken := true,
+    { name := "Elf", types := #[.creature], subtypes := #[.elf], isToken := true,
       power := some (.fixed 1), toughness := some (.fixed 1) } (cause := some testCause)
   let elfCnt := ((gTok2.permanentsOf p0).filter fun o => o.printed.isToken && gTok2.hasSubtype o .elf).size
   let clueCnt := ((gTok2.permanentsOf p0).filter fun o => o.printed.isToken && gTok2.hasSubtype o .clue).size
   let treasCnt := ((gTok2.permanentsOf p0).filter fun o => o.printed.isToken && gTok2.hasSubtype o .treasure).size
   let (gTok3, _) := gTok0.createToken p0
-    { name := "Bear", types := #[.creature], subtypes := #["Bear"], isToken := true,
+    { name := "Bear", types := #[.creature], subtypes := #[.bear], isToken := true,
       power := some (.fixed 2), toughness := some (.fixed 2) } (cause := some testCause)
   let nonMatchClueCnt := ((gTok3.permanentsOf p0).filter fun o => o.printed.isToken && gTok3.hasSubtype o .clue).size
   let extraTokOk := elfCnt == 1 && clueCnt == 2 && treasCnt == 0 && nonMatchClueCnt == 0
@@ -2247,7 +2247,7 @@ section Phase8Regressions
 
   -- 1. `applyRepeatableCostToProposed` preserves Sneak & Beam Me Up alt costs (`effectiveFaceAndCost`):
   let sneakSquadDef : CardDef := {
-    creature "P8 SneakSquad" (ManaCost.ofGeneric 5) #["Ninja"] 3 3 with
+    creature "P8 SneakSquad" (ManaCost.ofGeneric 5) #[.ninja] 3 3 with
     keywords := #[.sneak (CostSpec.ofGeneric 1), .squad (CostSpec.ofGeneric 2)]
   }
   let hasteBearDef : CardDef := { bear with name := "P8 UnblockedAtk", keywords := #[Keyword.haste] }
@@ -2277,7 +2277,7 @@ section Phase8Regressions
 
   -- 2. `AlternativeCastChoice` separation (Impending + Kicker on the same card; `prop.kicked` stays false):
   let impKickDef : CardDef := {
-    creature "P8 ImpKick" (ManaCost.ofGeneric 5) #["Avatar"] 4 4 with
+    creature "P8 ImpKick" (ManaCost.ofGeneric 5) #[.avatar] 4 4 with
     types := #[.enchantment, .creature]
     keywords := #[.impending 3 (CostSpec.ofGeneric 1), .kicker (CostSpec.ofGeneric 2)]
   }
@@ -2301,7 +2301,7 @@ section Phase8Regressions
   -- 3. `beamMeUpCreature` battlefield-removal reservation & `CostPick.isBfSacRemoval`
   --    (`.removeCounters` allowed, self-sacrifice & altar-sacrifice blocked, plain `{T}` allowed):
   let elfDorkDef : CardDef := {
-    creature "P8 ElfDork" (ManaCost.ofColor .green) #["Elf"] 1 1 with
+    creature "P8 ElfDork" (ManaCost.ofColor .green) #[.elf] 1 1 with
     keywords := #[Keyword.haste]
     activatedAbilities := #[
       ActivatedAbility.manaAbility (.sequence #[(.colored .green, .const 1)]),
@@ -2361,12 +2361,12 @@ section Phase8Regressions
 
   -- 4. Crew power multiplier (`effectiveCrewPower`) & negative-power clamping in `Agent` & `ManaSolver`:
   let vehDef : CardDef := {
-    name := "P8 Crew4Veh", types := #[.artifact], subtypes := #["Vehicle"]
+    name := "P8 Crew4Veh", types := #[.artifact], subtypes := #[.vehicle]
     power := some (.fixed 5), toughness := some (.fixed 5)
     keywords := #[.crew 4]
   }
   let pilotDef : CardDef := {
-    creature "P8 DoublePilot" (ManaCost.ofGeneric 2) #["Pilot"] 2 2 with
+    creature "P8 DoublePilot" (ManaCost.ofGeneric 2) #[.pilot] 2 2 with
     staticAbilities := #[.ruleModifying none (.game (.crewStationPowerMultiplier .self 2))]
   }
   let negBearDef : CardDef := { bear with name := "P8 NegBear" }
@@ -2385,7 +2385,7 @@ section Phase8Regressions
   -- with 1 Elf mana dork + 2/2 double-power Pilot (effective crew power 4), tapping the Elf for `{G}`
   -- still preserves the Crew 4 post-mana cost via `effectiveCrewPowerInt`!
   let paidVehDef : CardDef := {
-    name := "P8 PaidCrew4Veh", types := #[.artifact], subtypes := #["Vehicle"]
+    name := "P8 PaidCrew4Veh", types := #[.artifact], subtypes := #[.vehicle]
     activatedAbilities := #[{
       cost := CostSpec.ofItems #[
         .mana (ManaCost.ofColor .green),

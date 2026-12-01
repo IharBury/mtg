@@ -29,7 +29,7 @@ def bear : CardDef := {
 def other : CardDef := {
   name := "Counter Other"
   types := #[.creature]
-  subtypes := #["Goblin"]
+  subtypes := #[.goblin]
   power := some (.fixed 1)
   toughness := some (.fixed 1)
 }
@@ -37,7 +37,7 @@ def other : CardDef := {
 def elf : CardDef := {
   name := "Counter Elf"
   types := #[.creature]
-  subtypes := #["Elf"]
+  subtypes := #[.elf]
   power := some (.fixed 1)
   toughness := some (.fixed 1)
 }

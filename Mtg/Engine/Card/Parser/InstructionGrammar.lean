@@ -104,49 +104,26 @@ partial def parseAtomicInstr (qp : QuotedAbilityParsers) (ctx : DiscourseCtx) (r
 
 /-! ### Intra-Sentence Combinator Parser -/
 
-private def substTriggerPatSubj (subj : ObjectRef) : TriggerPattern → TriggerPattern
-  | .zoneChange (.sameAs .this) f t v c => .zoneChange (.sameAs subj) f t v c
-  | .damageDealt (.sameAs .this) rec co nc dy => .damageDealt (.sameAs subj) rec co nc dy
-  | .attacks (.sameAs .this) tgt al ma mp ck => .attacks (.sameAs subj) tgt al ma mp ck
-  | .becomesTapped (.sameAs .this) yt ft ck => .becomesTapped (.sameAs subj) yt ft ck
-  | .whenCond inner c => .whenCond (substTriggerPatSubj subj inner) c
-  | .or a b => .or (substTriggerPatSubj subj a) (substTriggerPatSubj subj b)
-  | other => other
+private def substTriggerPatSubj (subj : ObjectRef) (pat : TriggerPattern) : TriggerPattern :=
+  ({ expr := { onObjectPred := fun | .sameAs .this => .sameAs subj | p => p } } : AstTransform).mapTriggerPattern pat
 
-private def rebindPatVar (v : VarId) : ObjectPred → ObjectPred
-  | .sameAs (.stepVar _) => .sameAs (.stepVar v)
-  | .all ps => .all (ps.attach.map fun ⟨p, _⟩ => rebindPatVar v p)
-  | .any ps => .any (ps.attach.map fun ⟨p, _⟩ => rebindPatVar v p)
-  | .not p => .not (rebindPatVar v p)
-  | p => p
+private def rebindPatVar (v : VarId) (p : ObjectPred) : ObjectPred :=
+  ({ onObjectRef := fun | .stepVar _ => .stepVar v | r => r } : ExprTransform).mapObjectPred p
 
-private def replaceTargetSlotWithAll (slotIdx : Nat) : Instruction → Instruction
-  | .moveZone o d v m =>
-    .moveZone (if o == .target slotIdx then .allTargets else o) d v m
-  | .installEffect (.applyContinuous dur aff cm) =>
-    .installEffect (.applyContinuous dur (if aff == .target slotIdx then .allTargets else aff) cm)
-  | .permanent (.setTapped o t ch) =>
-    .permanent (.setTapped (if o == .target slotIdx then .allTargets else o) t ch)
-  | .permanent (.modifyCounters cm o ch) =>
-    .permanent (.modifyCounters cm (if o == .target slotIdx then .allTargets else o) ch)
-  | .permanent (.phaseOut o dur) =>
-    .permanent (.phaseOut (if o == .target slotIdx then .allTargets else o) dur)
-  | .damage (.deal src (.targetSlot idx) amt fl) =>
-    .damage (.deal src (if idx == slotIdx then .allTargets else .targetSlot idx) amt fl)
-  | .seq xs => .seq (xs.attach.map fun ⟨x, _⟩ => replaceTargetSlotWithAll slotIdx x)
-  | .bind bv st cont => .bind bv (replaceTargetSlotWithAll slotIdx st) (replaceTargetSlotWithAll slotIdx cont)
-  | .ifCond c t e => .ifCond c (replaceTargetSlotWithAll slotIdx t) (replaceTargetSlotWithAll slotIdx e)
-  | .optional w cs y n m => .optional w cs (replaceTargetSlotWithAll slotIdx y) (replaceTargetSlotWithAll slotIdx n) m
-  | other => other
+private def replaceTargetSlotWithAll (slotIdx : Nat) (instr : Instruction) : Instruction :=
+  ({ expr := { onObjectExpr := fun | .target i => if i == slotIdx then .allTargets else .target i | o => o }
+     onRecipientExpr := fun | .targetSlot i => if i == slotIdx then .allTargets else .targetSlot i | r => r
+  } : AstTransform).mapInstruction instr
 
-private def bindLoopPlayerInstr (v : VarId) (mayRestLow : String) : Instruction → Instruction
-  | .moveZone pool (.battlefield .controller) verb mods =>
-    if !mayRestLow.contains "under your control" then
-      .moveZone pool (.battlefield (.player (.stepPlayers v))) verb mods
-    else .moveZone pool (.battlefield .controller) verb mods
-  | .player (.drawCards .you n) => .player (.drawCards (.stepPlayers v) n)
-  | .seq xs => .seq (xs.attach.map fun ⟨x, _⟩ => bindLoopPlayerInstr v mayRestLow x)
-  | other => other
+private def bindLoopPlayerInstr (v : VarId) (mayRestLow : String) (instr : Instruction) : Instruction :=
+  ({ onInstrPost := fun
+      | .moveZone pool (.battlefield .controller) verb mods =>
+        if !mayRestLow.contains "under your control" then
+          .moveZone pool (.battlefield (.player (.stepPlayers v))) verb mods
+        else .moveZone pool (.battlefield .controller) verb mods
+      | .player (.drawCards .you n) => .player (.drawCards (.stepPlayers v) n)
+      | other => other
+  } : AstTransform).mapInstruction instr
 
 /-- Parse one single-sentence clause (handling `", where X is ..."`, leading `"Then "`,
 `", then "`, `"unless <player> pays <cost>"`, `"For each ..., ..."`, `"You may ..."`,

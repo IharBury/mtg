@@ -397,7 +397,7 @@ def announcedCostLocksInOk : Bool :=
 def flameModesStayOk : Bool :=
   flameOfAnor.modalSpec?.any (fun ms =>
       match ms.altCountIf? with
-      | some (.playerPred .you (.controls { zones := .battlefield, pred := .hasSubtype (.literal .wizard) } (.const 1)), .const 1, .const 2) => true
+      | some (.playerPred .you (.controls { zones := .battlefield, pred := .hasSubtype (.literal sub) } (.const 1)), .const 1, .const 2) => sub == .wizard
       | _ => false) &&
     (ruling 250).comment.contains "will still have two modes chosen"
 

@@ -328,7 +328,7 @@ section Phase58Item1EventAlignment
     | _, _ => false
 
   let legDef : CardDef := {
-    creature "P58i1 Legend" ManaCost.empty #["Hero"] 2 2 with
+    creature "P58i1 Legend" ManaCost.empty #[.hero] 2 2 with
     supertypes := #[.legendary]
   }
   let gLeg0 := addPermanent (addPermanent g3 legDef p0 p0) legDef p0 p0
@@ -362,7 +362,7 @@ section Phase58Item1EventAlignment
   -- `.turnFaceUp` outer work: queued `.work (.logMessage "TFU_OUTER")` runs cleanly
   -- after turning a face-down creature with Morph `{0}` face up!
   let morphZeroDef : CardDef := {
-    creature "P58i1 FreeMorph" ManaCost.empty #["Shapeshifter"] 2 2 with
+    creature "P58i1 FreeMorph" ManaCost.empty #[.shapeshifter] 2 2 with
     keywords := #[.morph {}]
   }
   let gTfu0 := addPermanent g3 morphZeroDef p0 p0
@@ -499,7 +499,7 @@ section Phase58Item2EventAlignment
   -- 2b(i). CR 704.5d/e/q SBA: token outside battlefield ceases to exist, +1/+1 & -1/-1 annihilate
   --        without ghost events on leaving creatures.
   let tokSbaDef : CardDef := {
-    creature "P58i2 SbaTok" ManaCost.empty #["Goblin"] 1 1 with
+    creature "P58i2 SbaTok" ManaCost.empty #[.goblin] 1 1 with
     isToken := true
   }
   let gSba0 := addPermanent (addPermanent g3 bear p0 p0) { bear with name := "P58i2 Bear2" } p0 p0
@@ -598,7 +598,7 @@ section Phase58Item3EventAlignment
   --   - transitive `.grantStatic` from a peer granting a Layer-6 static honored!
   --   - battlefield peer / command emblem Layer-6 static applying to a stack spell honored!
   let selfRemDef : CardDef := {
-    creature "P58i3 SelfRem" ManaCost.empty #["Human"] 2 2 with
+    creature "P58i3 SelfRem" ManaCost.empty #[.human] 2 2 with
     keywords := #[Keyword.flying]
     staticAbilities := #[
       .continuous none { zones := .battlefield, pred := .sameAs .this }
@@ -606,7 +606,7 @@ section Phase58Item3EventAlignment
     ]
   }
   let selfGrantDef : CardDef := {
-    creature "P58i3 SelfGrant" ManaCost.empty #["Human"] 2 2 with
+    creature "P58i3 SelfGrant" ManaCost.empty #[.human] 2 2 with
     staticAbilities := #[
       .continuous none { zones := .battlefield, pred := .sameAs .this }
         (.grantKeywords #[Keyword.vigilance])
@@ -615,13 +615,13 @@ section Phase58Item3EventAlignment
   let auraGlobalDef : CardDef := {
     name := "P58i3 GlobalAura"
     types := #[.enchantment]
-    subtypes := #["Aura"]
+    subtypes := #[.aura]
     staticAbilities := #[
       .continuous none
         { zones := .battlefield, pred := .all #[.hasType .creature, .controlledBy .you] }
         (.grantKeywords #[Keyword.trample]),
       .continuous
-        (some (.forAll .attachedHost (.hasKeyword .vigilance)))
+        (some (.forAll .attachedHost (.hasKeyword (.simple .vigilance))))
         { zones := .battlefield, pred := .sameAs .attachedHost }
         (.grantKeywords #[Keyword.reach])
     ]
@@ -691,7 +691,7 @@ section Phase58Item3EventAlignment
 
   -- 3a(iii). Layer-6 Cascade (via emblem above!) & cumulative Extort (two Extort instances -> 2 triggers):
   let extortDef : CardDef := {
-    creature "P58i3 DoubleExtort" ManaCost.empty #["Cleric"] 2 2 with
+    creature "P58i3 DoubleExtort" ManaCost.empty #[.cleric] 2 2 with
     keywords := #[Keyword.extort, Keyword.extort]
   }
   let gExt0 := insertObject (addPermanent gL6_3 extortDef p0 p0)
@@ -753,15 +753,15 @@ section Phase58Item3EventAlignment
       { body := .installEffect (.applyRule .untilEndOfTurn
           (.player (.protectionFrom .you (.subtype (.fromStep ⟨1⟩))))) } #[]
   let redGoblinDef : CardDef := {
-    creature "P58i3 RedGoblin" { symbols := #[.colored .red] } #["Goblin"] 1 1 with
+    creature "P58i3 RedGoblin" { symbols := #[.colored .red] } #[.goblin] 1 1 with
     colorIndicator := some (ColorSet.singleton .red)
   }
   let blueBearDef : CardDef := {
-    creature "P58i3 BlueBear" { symbols := #[.colored .blue] } #["Bear"] 2 2 with
+    creature "P58i3 BlueBear" { symbols := #[.colored .blue] } #[.bear] 2 2 with
     colorIndicator := some (ColorSet.singleton .blue)
   }
   let hexRedDef : CardDef := {
-    creature "P58i3 HexRed" ManaCost.empty #["Knight"] 2 2 with
+    creature "P58i3 HexRed" ManaCost.empty #[.knight] 2 2 with
     keywords := #[.hexproof (some (.color (.literal .red)))]
   }
   let playerHexRedEmblem : CardDef := {
@@ -1034,7 +1034,7 @@ section Phase58Item4EventAlignment
   let dryadArborDef : CardDef := {
     name := "P58i4 DryadArbor"
     types := #[.land, .creature]
-    subtypes := #["Forest", "Dryad"]
+    subtypes := #[.forest, .dryad]
     power := some (.fixed 1)
     toughness := some (.fixed 1)
   }
@@ -1071,7 +1071,7 @@ section Phase58Item4EventAlignment
   -- 4b(ii). Remaining non-card guards: `discardNonlandFrom`, `graveyardCardsNamed`,
   --         `Interpreter` `.mayCastExiledElseDamage`, `.reveal` general arm, and `copyAndCast` of a token!
   let nonlandTokDef : CardDef := {
-    creature "P58i4 NonlandTok" ManaCost.empty #["Goblin"] 1 1 with
+    creature "P58i4 NonlandTok" ManaCost.empty #[.goblin] 1 1 with
     isToken := true
   }
   let (gNc0, tok1) := g0.createOneToken p1 nonlandTokDef (cause := some testCause)

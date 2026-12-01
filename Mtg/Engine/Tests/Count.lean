@@ -22,10 +22,10 @@ abbrev afterDraw : Game := afterDrawFrame
 def caster : PlayerId := ⟨0⟩
 
 def bear : CardDef :=
-  creature "Count Bear" ManaCost.empty #["Bear"] 2 2
+  creature "Count Bear" ManaCost.empty #[.bear] 2 2
 
 def hero : CardDef :=
-  creature "Count Hero" ManaCost.empty #["Hero"] 2 2 (supertypes := #[.legendary])
+  creature "Count Hero" ManaCost.empty #[.hero] 2 2 (supertypes := #[.legendary])
 
 def walker : CardDef := {
   name := "Count Walker"

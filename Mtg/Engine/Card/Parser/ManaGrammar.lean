@@ -287,8 +287,8 @@ private def parseFilterPairList? (raw : String) : Option (Array ManaType) := Id.
   if uniq.size == 2 then return some uniq else return none
 
 /-- Parse the object phrase following `"Add "` into a declarative `ManaSpec`
-(CR 106.1 / 106.7 / 605). Returns `(spec, filterPairFormat)`. -/
-def parseManaSpecWithFormat (raw : String) (cardName : String := "") : Option (ManaSpec × Bool) := Id.run do
+(CR 106.1 / 106.7 / 605). -/
+def parseManaSpec (raw : String) (cardName : String := "") : Option ManaSpec := Id.run do
   let raw := replaceCardNameOutsideQuotes raw cardName "this creature"
   let s := stripTrailingPeriod (cleanClause raw)
   if s.isEmpty then return none
@@ -296,7 +296,7 @@ def parseManaSpecWithFormat (raw : String) (cardName : String := "") : Option (M
   let lowS := sl.low
 
   if let some pair := parseFilterPairList? s then
-    return some (.combination (.explicit pair) (.const 2), true)
+    return some (.combination (.explicit pair) (.const 2))
 
   if let some (symStr, objsStr) := sl.splitFirstLow? " for each " false then
     if let some ts := parseManaTypeSeq? symStr then
@@ -306,7 +306,7 @@ def parseManaSpecWithFormat (raw : String) (cardName : String := "") : Option (M
         match CounterKind.ofPrefix ws, parseObjectExpr? hostStr with
         | some (k, n), some host =>
           if n == ws.length then
-            return some (.sequence (ts.map fun t => (t, .counterCount (some k) host)), false)
+            return some (.sequence (ts.map fun t => (t, .counterCount (some k) host)))
         | _, _ => pure ()
       let objs? : Option ObjectExpr :=
         if let some subStr := dropSuffixCI? objsStr " you control" then
@@ -315,64 +315,64 @@ def parseManaSpecWithFormat (raw : String) (cardName : String := "") : Option (M
           | none => parseObjectExpr? objsStr
         else parseObjectExpr? objsStr
       if let some objs := objs? then
-        return some (.sequence (ts.map fun t => (t, ValueExpr.count objs)), false)
+        return some (.sequence (ts.map fun t => (t, ValueExpr.count objs)))
 
   if let some restAmt := sl.dropPrefixLow? "an amount of " then
     if let some (symStr, valStr) := splitFirstCI? restAmt " equal to " then
       if let some ts := parseManaTypeSeq? symStr then
         if let some v := parseValueExpr valStr then
-          return some (.sequence (ts.map fun t => (t, v)), false)
+          return some (.sequence (ts.map fun t => (t, v)))
 
   if s.endsWith "}" then
     if let some (valStr, symTail) := sl.splitLastLow? " {" false then
       let symStr := "{" ++ symTail
       if let some ts := parseManaTypeSeq? symStr then
         if let some v := parseValueExpr valStr then
-          return some (.sequence (ts.map fun t => (t, v)), false)
+          return some (.sequence (ts.map fun t => (t, v)))
 
   if let some tail := sl.dropPrefixLow? "one mana of any color that " then
     if let some landsStr := dropSuffixCI? tail " could produce" then
       let landsLow := lower landsStr
       if landsLow == "a land an opponent controls" || landsLow == "lands an opponent controls" ||
           landsLow == "lands opponents control" then
-        return some (.colorAmong (.typesLandsCouldProduce .landsOpponentsControl) false, false)
+        return some (.colorAmong (.typesLandsCouldProduce .landsOpponentsControl) false)
       if landsLow == "a land you control" || landsLow == "other lands you control" ||
           landsLow == "lands you control" then
-        return some (.colorAmong (.typesLandsCouldProduce .otherLandsYouControl) false, false)
+        return some (.colorAmong (.typesLandsCouldProduce .otherLandsYouControl) false)
       if let some objs := parseObjectExpr? landsStr then
-        return some (.colorAmong (.typesLandsCouldProduce objs) false, false)
+        return some (.colorAmong (.typesLandsCouldProduce objs) false)
   if let some tail := sl.dropPrefixLow? "one mana of any type that " then
     if let some landsStr := dropSuffixCI? tail " could produce" then
       let landsLow := lower landsStr
       if landsLow == "a land you control" || landsLow == "other lands you control" ||
           landsLow == "lands you control" then
-        return some (.colorAmong (.typesLandsCouldProduce .otherLandsYouControl) true, false)
+        return some (.colorAmong (.typesLandsCouldProduce .otherLandsYouControl) true)
       if landsLow == "a land an opponent controls" || landsLow == "lands an opponent controls" ||
           landsLow == "lands opponents control" then
-        return some (.colorAmong (.typesLandsCouldProduce .landsOpponentsControl) true, false)
+        return some (.colorAmong (.typesLandsCouldProduce .landsOpponentsControl) true)
       if let some objs := parseObjectExpr? landsStr then
-        return some (.colorAmong (.typesLandsCouldProduce objs) true, false)
+        return some (.colorAmong (.typesLandsCouldProduce objs) true)
 
   if lowS == "one mana of any color in your commander's color identity" ||
       lowS == "one mana of any one color in your commander's color identity" then
-    return some (.colorAmong (.commanderColorIdentity .you) false, false)
+    return some (.colorAmong (.commanderColorIdentity .you) false)
   if let some tail := (sl.dropPrefixLow? "one mana of any color in ").orElse
       (fun _ => sl.dropPrefixLow? "one mana of any one color in ") then
     if let some whoStr := dropSuffixCI? tail "'s commander's color identity" then
       if let some who := parsePlayerExpr? whoStr then
-        return some (.colorAmong (.commanderColorIdentity who) false, false)
+        return some (.colorAmong (.commanderColorIdentity who) false)
 
   if let some objsStr := sl.dropPrefixLow? "one mana of any color among " then
     if lower objsStr == "legendary creatures and planeswalkers you control" then
-      return some (.colorAmong (.colorsAmong .legendaryCreaturesAndPlaneswalkersYouControl) false, false)
+      return some (.colorAmong (.colorsAmong .legendaryCreaturesAndPlaneswalkersYouControl) false)
     if let some objs := parseObjectExpr? objsStr then
-      return some (.colorAmong (.colorsAmong objs) false, false)
+      return some (.colorAmong (.colorsAmong objs) false)
 
   if lowS == "one mana of the chosen color" then
-    return some (.oneOf .chosenColorOnSource (.const 1), false)
+    return some (.oneOf .chosenColorOnSource (.const 1))
   if let some cntStr := sl.dropSuffixLow? " mana of the chosen color" then
     if let some n := parseNatWord? cntStr then
-      return some (.oneOf .chosenColorOnSource (.const (Int.ofNat n)), false)
+      return some (.oneOf .chosenColorOnSource (.const (Int.ofNat n)))
 
   if let some (cntStr, palStr) := sl.splitFirstLow? " mana in any combination of " false then
     let (palPart, whereVal?) : String × Option ValueExpr :=
@@ -385,36 +385,32 @@ def parseManaSpecWithFormat (raw : String) (cardName : String := "") : Option (M
     if let some amt := amt? then
       let palLow := lower (cleanClause palPart)
       if palLow == "colors" || palLow == "any color" then
-        return some (.combination .anyColor amt, false)
+        return some (.combination .anyColor amt)
       if let some ts := parseManaTypeList? palPart then
         if ts.size ≥ 2 then
-          return some (.combination (.explicit ts) amt, false)
+          return some (.combination (.explicit ts) amt)
 
   if lowS == "one mana of any color" || lowS == "one mana of any one color" then
-    return some (.oneOf .anyColor (.const 1), false)
+    return some (.oneOf .anyColor (.const 1))
   if let some (head, valStr) := sl.splitFirstLow? ", where x is " false then
     let hl := lower head
     if hl == "x mana of any one color" || hl == "x mana of any color" then
       if let some v := parseValueExpr valStr then
-        return some (.oneOf .anyColor v, false)
+        return some (.oneOf .anyColor v)
   if let some cntStr := (sl.dropSuffixLow? " mana of any one color").orElse
       (fun _ => sl.dropSuffixLow? " mana of any color") then
     if let some n := parseNatWord? cntStr then
-      return some (.oneOf .anyColor (.const (Int.ofNat n)), false)
+      return some (.oneOf .anyColor (.const (Int.ofNat n)))
 
   if lowS.contains " or " then
     if let some ts := parseManaTypeList? s then
       if ts.size ≥ 2 then
-        return some (.oneOf (.explicit ts) (.const 1), false)
+        return some (.oneOf (.explicit ts) (.const 1))
 
   if let some ts := parseManaTypeSeq? s then
-    return some (.fixed ts, false)
+    return some (.fixed ts)
 
   return none
-
-/-- Parse the object phrase following `"Add "` into a declarative `ManaSpec` (CR 106.1 / 605). -/
-def parseManaSpec (raw : String) (cardName : String := "") : Option ManaSpec :=
-  (parseManaSpecWithFormat raw cardName).map Prod.fst
 
 private def splitManaSentences (raw : String) : Array String :=
   ((stripReminderText raw).splitOn ".").map (fun p => p.trimAscii.copy)
@@ -470,8 +466,6 @@ def parseManaProductionSpec (sentences : Array String) (cardName : String := "")
   if sentences.isEmpty then return none
   let mut idx : Nat := 0
   let mut spec? : Option ManaSpec := none
-  let mut chooseColorPrefix : Bool := false
-  let mut filterPairFormat : Bool := false
   let mut dontLoseUntilEot : Bool := false
 
   if lower sentences[0]! == "choose a color" && sentences.size ≥ 2 then
@@ -480,7 +474,7 @@ def parseManaProductionSpec (sentences : Array String) (cardName : String := "")
       let rLow := lower rest
       if rLow == "different power among creatures you control" then
         spec? := some (.oneOf .anyColor (.aggregate .countDistinct (.stat .power) .creaturesYouControl))
-        chooseColorPrefix := true; idx := 2
+        idx := 2
       else if let some (ctrStr, hostStr) := (splitFirstCI? rest " counter on ").orElse
           (fun _ => splitFirstCI? rest " counters on ") then
         let ws := (splitWords ctrStr).toList.map lower
@@ -488,31 +482,30 @@ def parseManaProductionSpec (sentences : Array String) (cardName : String := "")
         | some (k, n), some host =>
           if n == ws.length then
             spec? := some (.oneOf .anyColor (.counterCount (some k) host))
-            chooseColorPrefix := true; idx := 2
+            idx := 2
           else return none
         | _, _ => return none
       else if let some subStr := dropSuffixCI? rest " you control" then
         match CardSubtype.ofOracle? subStr with
         | some sub =>
           spec? := some (.oneOf .anyColor (ValueExpr.count (.controlledOfSubtype sub)))
-          chooseColorPrefix := true; idx := 2
+          idx := 2
         | none =>
           match parseValueExpr s!"the number of {rest}" with
-          | some v => spec? := some (.oneOf .anyColor v); chooseColorPrefix := true; idx := 2
+          | some v => spec? := some (.oneOf .anyColor v); idx := 2
           | none => return none
       else if let some v := parseValueExpr s!"the number of {rest}" then
-        spec? := some (.oneOf .anyColor v); chooseColorPrefix := true; idx := 2
+        spec? := some (.oneOf .anyColor v); idx := 2
       else return none
     else if let some rest := dropPrefixCI? s1 "add an amount of mana of that color equal to " then
       match parseValueExpr rest with
-      | some v => spec? := some (.oneOf .anyColor v); chooseColorPrefix := true; idx := 2
+      | some v => spec? := some (.oneOf .anyColor v); idx := 2
       | none => return none
     else return none
   else
     let some rest := dropPrefixCI? sentences[0]! "add " | return none
-    let some (sp, isFilterPair) := parseManaSpecWithFormat rest cardName | return none
+    let some sp := parseManaSpec rest cardName | return none
     spec? := some sp
-    filterPairFormat := isFilterPair
     idx := 1
 
   let some spec := spec? | return none
@@ -544,7 +537,7 @@ def parseManaProductionSpec (sentences : Array String) (cardName : String := "")
       return none
     idx := idx + 1
 
-  return some { spec, restriction, riders, damageYou, chooseColorPrefix, filterPairFormat, dontLoseUntilEot }
+  return some { spec, restriction, riders, damageYou, dontLoseUntilEot }
 
 /-- Parse a complete Oracle mana-producing activated ability line
 (`"<cost>: Add ... [self-damage.] [Spend this mana ...] [Activate only ...]"`)

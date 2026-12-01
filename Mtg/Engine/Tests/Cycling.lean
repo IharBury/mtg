@@ -28,7 +28,7 @@ def trollCycleAbility : ActivatedAbility :=
 
 /-- Nonbasic land with the Mountain type; Mountaincycling can find it (CR 305.7). -/
 def stompingGround : CardDef :=
-  land "Stomping Ground" "" (subtypes := #["Mountain", "Forest"])
+  land "Stomping Ground" "" (subtypes := #[.mountain, .forest])
 
 #guard isLandTypeCard stompingGround .mountain
 #guard !isBasicLandCard stompingGround

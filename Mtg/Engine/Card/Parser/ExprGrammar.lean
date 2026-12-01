@@ -776,7 +776,7 @@ private def condScriedOrSurveilled : Condition :=
   .any #[.turnHistory (.scriedThisTurn .you), .turnHistory (.surveilledThisTurn .you)]
 
 private def condSelfAttackedThisTurn : Condition :=
-  .all #[.exists .this, .forAll .this .attackedThisTurn]
+  .all #[.exists .this, .forAll .this (.history .attackedThisTurn)]
 
 private def condTargetsCreaturePred (pred : ObjectPred) : Condition :=
   .all #[.exists (.target 0), .forAll (.target 0) (.all #[.hasType .creature, pred])]
@@ -794,15 +794,15 @@ private def staticExactCondMap : Std.HashMap String Condition :=
     ("an opponent has cast a spell this turn", .turnHistory (.eventOccurredThisTurn .opponent (.castSpell .anyObject))),
     ("an opponent was dealt noncombat damage this turn", .turnHistory (.eventOccurredThisTurn .opponent (.dealtDamage false true))),
     ("you have an enduring story", .playerPred .you (.hasDesignation .enduringStory)),
-    ("it targets a creature that was dealt damage this turn", condTargetsCreaturePred .wasDealtDamageThisTurn),
+    ("it targets a creature that was dealt damage this turn", condTargetsCreaturePred (.history .wasDealtDamageThisTurn)),
     ("it targets a tapped creature", condTargetsCreaturePred (.tapped true)),
     ("it targets an attacking nontoken creature", condTargetsCreaturePred (.all #[.combatRole .attacking, .isToken false])),
     ("it targets an attacking creature", condTargetsCreaturePred (.combatRole .attacking)),
     ("there is a creature card in your graveyard", .cmp .ge (.aggregate .count .one (.inZones .yourGraveyard (.all #[.isKind .card, .hasType .creature]))) (.const 1)),
     ("you've scried or surveilled this turn", condScriedOrSurveilled),
     ("you've scried this turn or you've surveilled this turn", condScriedOrSurveilled),
-    ("they haven't dealt combat damage yet", .not (.exists (.filter .this (.dealtDamageThisTurn true none false)))),
-    ("it hasn't dealt combat damage yet", .not (.exists (.filter .this (.dealtDamageThisTurn true none false)))),
+    ("they haven't dealt combat damage yet", .not (.exists (.filter .this (.history (.dealtDamageThisTurn true none false))))),
+    ("it hasn't dealt combat damage yet", .not (.exists (.filter .this (.history (.dealtDamageThisTurn true none false))))),
     ("this has a shield counter on it", .exists (.filter .this (.counterCount (some .shield) .ge (.const 1)))),
     ("this permanent has a shield counter on it", .exists (.filter .this (.counterCount (some .shield) .ge (.const 1)))),
     ("its power is 1 or less", .forAll .this (.stat .power .le (.const 1))),
@@ -811,11 +811,11 @@ private def staticExactCondMap : Std.HashMap String Condition :=
 
 private def generalExactCondMap : Std.HashMap String Condition :=
   Std.HashMap.ofList [
-    ("this land entered this turn", .all #[.exists .this, .forAll .this .enteredThisTurn]),
-    ("this permanent entered this turn", .all #[.exists .this, .forAll .this .enteredThisTurn]),
-    ("this creature entered this turn", .all #[.exists .this, .forAll .this .enteredThisTurn]),
-    ("this entered this turn", .all #[.exists .this, .forAll .this .enteredThisTurn]),
-    ("~ entered this turn", .all #[.exists .this, .forAll .this .enteredThisTurn]),
+    ("this land entered this turn", .all #[.exists .this, .forAll .this (.history .enteredThisTurn)]),
+    ("this permanent entered this turn", .all #[.exists .this, .forAll .this (.history .enteredThisTurn)]),
+    ("this creature entered this turn", .all #[.exists .this, .forAll .this (.history .enteredThisTurn)]),
+    ("this entered this turn", .all #[.exists .this, .forAll .this (.history .enteredThisTurn)]),
+    ("~ entered this turn", .all #[.exists .this, .forAll .this (.history .enteredThisTurn)]),
     ("this creature attacked this turn", condSelfAttackedThisTurn),
     ("it attacked this turn", condSelfAttackedThisTurn),
     ("~ attacked this turn", condSelfAttackedThisTurn),
@@ -1060,45 +1060,45 @@ private partial def parseThatClause? (raw : String) : Option ObjectPred :=
       low == "you've put one or more counters on this turn" ||
       low == "you put a counter on this turn" ||
       low == "you put one or more counters on this turn" then
-    some (.receivedCounterThisTurn none (some .you))
+    some (.history (.receivedCounterThisTurn none (some .you)))
   else if low == "you've put one or more +1/+1 counters on this turn" ||
       low == "you've put a +1/+1 counter on this turn" then
-    some (.receivedCounterThisTurn (some .plusOnePlusOne) (some .you))
+    some (.history (.receivedCounterThisTurn (some .plusOnePlusOne) (some .you)))
   else if low == "was put there from the battlefield this turn" ||
       low == "were put there from the battlefield this turn" then
-    some .putIntoGraveyardFromBattlefieldThisTurn
+    some (.history .putIntoGraveyardFromBattlefieldThisTurn)
   else if low == "was put there from anywhere this turn" ||
       low == "were put there from anywhere this turn" then
     some .anyObject
   else if let some zStr := (sl.dropPrefixLow? "was cast from ").orElse (fun _ => sl.dropPrefixLow? "were cast from ") then
     (parseZoneKind? zStr).map ObjectPred.castFrom
   else if low == "entered this turn" || low == "entered the battlefield this turn" then
-    some .enteredThisTurn
+    some (.history .enteredThisTurn)
   else if low == "attacked this turn" then
-    some .attackedThisTurn
+    some (.history .attackedThisTurn)
   else if low == "'s attacking alone" || low == "is attacking alone" then
     some (.combatRole .attackingAlone)
   else if low == "dealt damage this turn" then
-    some (.dealtDamageThisTurn false none true)
+    some (.history (.dealtDamageThisTurn false none true))
   else if low == "dealt damage" then
-    some (.dealtDamageThisTurn false none false)
+    some (.history (.dealtDamageThisTurn false none false))
   else if low == "dealt combat damage this turn" then
-    some (.dealtDamageThisTurn true none true)
+    some (.history (.dealtDamageThisTurn true none true))
   else if low == "dealt combat damage" then
-    some (.dealtDamageThisTurn true none false)
+    some (.history (.dealtDamageThisTurn true none false))
   else if let some recStr := sl.dropPrefixLow? "dealt combat damage to " then
     if let some recCore := dropSuffixCI? recStr " this turn" then
       match parsePlayerFilter? recCore with
-      | some pf => some (.dealtDamageThisTurn true (some (.player pf)))
+      | some pf => some (.history (.dealtDamageThisTurn true (some (.player pf))))
       | none =>
-        (parseNounPhrase recCore).map fun np => .dealtDamageThisTurn true (some (.object np.filter))
+        (parseNounPhrase recCore).map fun np => .history (.dealtDamageThisTurn true (some (.object np.filter)))
     else none
   else if let some recStr := sl.dropPrefixLow? "dealt damage to " then
     if let some recCore := dropSuffixCI? recStr " this turn" then
       match parsePlayerFilter? recCore with
-      | some pf => some (.dealtDamageThisTurn false (some (.player pf)))
+      | some pf => some (.history (.dealtDamageThisTurn false (some (.player pf))))
       | none =>
-        (parseNounPhrase recCore).map fun np => .dealtDamageThisTurn false (some (.object np.filter))
+        (parseNounPhrase recCore).map fun np => .history (.dealtDamageThisTurn false (some (.object np.filter)))
     else none
   else if low == "'s a copy" || low == "is a copy" || low == "are copies" then some (.isCopy true)
   else if low == "isn't a copy" || low == "is not a copy" || low == "aren't copies" || low == "isnt a copy" then some (.isCopy false)
@@ -2237,7 +2237,7 @@ partial def parseDuration (raw : String) : Option DurationExpr := Id.run do
   if let some rest := asLong? then
     let rSl := LowerSlice.of rest
     if let some objStr := rSl.dropSuffixLow? " remains on the battlefield" then
-      return (parseObjectExpr? objStr).map DurationExpr.whileOnBattlefield
+      return (parseObjectExpr? objStr).map (DurationExpr.whileInZone · .battlefield)
     if let some objStr := rSl.dropSuffixLow? " remains tapped" then
       return (parseObjectExpr? objStr).map DurationExpr.whileTapped
     if let some objStr := rSl.dropSuffixLow? " remains exiled" then

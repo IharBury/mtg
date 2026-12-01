@@ -48,7 +48,7 @@ private def namedPerm (g : Game) (name : String) : GameObject :=
   | some o => o
   | none => panic! s!"missing permanent {name}"
 
-private def mkCreature (name : String) (subs : Array String := #[])
+private def mkCreature (name : String) (subs : Array CardSubtype := #[])
     (mana : ManaCost := ManaCost.ofGeneric 2) (p t : Int := 2)
     (triggers : Array TriggeredAbility := #[])
     (statics : Array StaticAbility := #[])
@@ -90,7 +90,7 @@ private def addToZone (g : Game) (card : CardDef) (owner : PlayerId) (z : Zone)
     "Tap Scribe\n{1}{U}\nEnchantment\nWhenever a Wizard creature you control becomes tapped, you gain 2 life."
   let counterWatcher := mustParse
     "Arcane Rebuke\n{2}{U}\nEnchantment\nWhenever a spell you control is countered, draw a card."
-  let wizard := mkCreature "Test Wizard" #["Wizard"]
+  let wizard := mkCreature "Test Wizard" #[.wizard]
   let g0 := quietGame (addPermanent (addPermanent (addPermanent afterDraw tapWatcher p0 p0) counterWatcher p0 p0) wizard p0 p0)
   let wizObj := namedPerm g0 "Test Wizard"
   let gTapped := g0.becomeTapped wizObj (cause := some testCause)
@@ -132,8 +132,8 @@ private def addToZone (g : Game) (card : CardDef) (owner : PlayerId) (z : Zone)
     TriggeredAbility.mkTrigger (.blocks (.all #[.hasType .creature, .controlledBy .opponent])) (Effect.gainLife 1),
     TriggeredAbility.mkTrigger (.becomesBlocked (.all #[.hasType .creature, .controlledBy .you])) (Effect.gainLife 2)
   ]
-  let atkDef := mkCreature "Attacker" #["Warrior"]
-  let blkDef := mkCreature "Blocker" #["Soldier"]
+  let atkDef := mkCreature "Attacker" #[.warrior]
+  let blkDef := mkCreature "Blocker" #[.soldier]
   let g0 := quietGame (addPermanent (addPermanent (addPermanent afterDraw combatWatcher p0 p0) atkDef p0 p0) blkDef p1 p1)
   let atkObj := namedPerm g0 "Attacker"
   let blkObj := namedPerm g0 "Blocker"
@@ -158,7 +158,7 @@ private def addToZone (g : Game) (card : CardDef) (owner : PlayerId) (z : Zone)
 #guard
   let enterOrDiesAb : TriggeredAbility :=
     TriggeredAbility.mkTrigger (.or .thisEnters .thisDies) (Effect.gainLife 1)
-  let phoenix := mkCreature "Enter-Or-Dies Phoenix" #["Phoenix"] (triggers := #[enterOrDiesAb])
+  let phoenix := mkCreature "Enter-Or-Dies Phoenix" #[.phoenix] (triggers := #[enterOrDiesAb])
   let (g0, hObj) := addToZone (quietGame afterDraw) phoenix p0 (.hand p0) (some p0)
   -- (a) Enter alone:
   let (gEnt, bfId) := g0.putOntoBattlefield hObj.id p0
@@ -178,12 +178,12 @@ private def addToZone (g : Game) (card : CardDef) (owner : PlayerId) (z : Zone)
   let orWatcher := mkEnchantment "Equipment Or Target Watcher" #[
     TriggeredAbility.mkTrigger .youCastEquipmentOrTargetingCreatureYouControl (Effect.gainLife 1)
   ]
-  let bear := mkCreature "Friendly Bear" #["Bear"]
+  let bear := mkCreature "Friendly Bear" #[.bear]
   let gOr0 := quietGame (addPermanent (addPermanent afterDraw orWatcher p0 p0) bear p0 p0)
   let bearObj := namedPerm gOr0 "Friendly Bear"
   let eqSpell : CardDef := {
     name := "Targeted Blade", manaCost := ManaCost.ofGeneric 1
-    types := #[.artifact], subtypes := #["Equipment"]
+    types := #[.artifact], subtypes := #[.equipment]
   }
   let (gOr1, spObj) := addToZone gOr0 eqSpell p0 .stack (some p0)
   let gOr2 := gOr1.putStackEntry p0 spObj.id
@@ -199,8 +199,8 @@ private def addToZone (g : Game) (card : CardDef) (owner : PlayerId) (z : Zone)
   let unattachAb := TriggeredAbility.mkTrigger (.becomesUnattached (.hasSubtype (.literal .equipment))) (Effect.gainLife 1)
   let ctrlLostAb := TriggeredAbility.mkTrigger (.controlLost (.hasType .creature) .you) (Effect.gainLife 2)
   let watcher := mkEnchantment "Lookback Watcher" #[unattachAb, ctrlLostAb]
-  let host := mkCreature "Host Bear" #["Bear"]
-  let blade : CardDef := { name := "Test Blade", manaCost := ManaCost.ofGeneric 1, types := #[.artifact], subtypes := #["Equipment"] }
+  let host := mkCreature "Host Bear" #[.bear]
+  let blade : CardDef := { name := "Test Blade", manaCost := ManaCost.ofGeneric 1, types := #[.artifact], subtypes := #[.equipment] }
   let g0 := quietGame (addPermanent (addPermanent (addPermanent afterDraw watcher p0 p0) host p0 p0) blade p0 p0)
   let wObj := namedPerm g0 "Lookback Watcher"
   let hObj := namedPerm g0 "Host Bear"
@@ -219,7 +219,7 @@ private def addToZone (g : Game) (card : CardDef) (owner : PlayerId) (z : Zone)
 -- its `thisBecomesTapped` trigger is absent on `post` and does NOT trigger.
 #guard
   let tapAb := TriggeredAbility.mkTrigger .thisBecomesTapped (Effect.gainLife 1)
-  let tapper := mkCreature "Ephemeral Tapper" #["Elf"] (triggers := #[tapAb])
+  let tapper := mkCreature "Ephemeral Tapper" #[.elf] (triggers := #[tapAb])
   let g0 := quietGame (addPermanent afterDraw tapper p0 p0)
   let tObj := namedPerm g0 "Ephemeral Tapper"
   -- Control check: tapping alone DOES trigger on `post`.
@@ -328,8 +328,8 @@ private def addToZone (g : Game) (card : CardDef) (owner : PlayerId) (z : Zone)
     (.damageDealt (.hasType .creature) (.player .any))
     (Effect.gainLife 4) (grouping := .perSourceInBatch)
   let watcher := mkEnchantment "Grouping Watcher" #[perOccAb, onceBatchAb, perPlayerAb, perSourceAb]
-  let cA := mkCreature "Creature A" #["Bear"]
-  let cB := mkCreature "Creature B" #["Wolf"]
+  let cA := mkCreature "Creature A" #[.bear]
+  let cB := mkCreature "Creature B" #[.wolf]
   let g0 := quietGame (addPermanent (addPermanent (addPermanent afterDraw watcher p0 p0) cA p0 p0) cB p0 p0)
   let idA := (namedPerm g0 "Creature A").id
   let idB := (namedPerm g0 "Creature B").id
@@ -382,7 +382,7 @@ private def addToZone (g : Game) (card : CardDef) (owner : PlayerId) (z : Zone)
     name := "Dynamic Tale"
     manaCost := ManaCost.ofGeneric 2
     types := #[.enchantment]
-    subtypes := #["Saga"]
+    subtypes := #[.saga]
     triggeredAbilities := #[
       TriggeredAbility.sagaChapter 1 (Effect.gainLife 1),
       TriggeredAbility.sagaChapter 2 (Effect.gainLife 2)
@@ -435,7 +435,7 @@ private def addToZone (g : Game) (card : CardDef) (owner : PlayerId) (z : Zone)
       { body := Instruction.gainLifeFixed 5 },
       { body := Instruction.scryFixed 2 }
     ]
-  let dualModalCard := mkCreature "Dual Modal Oracle" #["Sphinx"] (triggers := #[etbModal, diesModal])
+  let dualModalCard := mkCreature "Dual Modal Oracle" #[.sphinx] (triggers := #[etbModal, diesModal])
   let (g0, hObj) := addToZone (quietGame afterDraw) dualModalCard p0 (.hand p0) (some p0)
   let (gEnt, bfId) := g0.putOntoBattlefield hObj.id p0
   let gEntPrompt := gEnt.receivePriority p0
@@ -467,10 +467,10 @@ private def addToZone (g : Game) (card : CardDef) (owner : PlayerId) (z : Zone)
 #guard
   let cmdrDef : CardDef := {
     name := "Elf Commander", manaCost := ManaCost.ofColor .green
-    supertypes := #[.legendary], types := #[.creature], subtypes := #["Elf", "Noble"]
+    supertypes := #[.legendary], types := #[.creature], subtypes := #[.elf, .noble]
     power := some (.fixed 2), toughness := some (.fixed 2)
   }
-  let elfSpell := mkCreature "Llanowar Test" #["Elf"] (mana := ManaCost.ofGeneric 1)
+  let elfSpell := mkCreature "Llanowar Test" #[.elf] (mana := ManaCost.ofGeneric 1)
   let ancestryLand : CardDef := {
     name := "Test Path of Ancestry"
     types := #[.land]
@@ -558,7 +558,7 @@ private def addToZone (g : Game) (card : CardDef) (owner : PlayerId) (z : Zone)
     TriggeredAbility.onManaSpentCastCommanderTypeScry
   ]
   let validSaga : CardDef := {
-    name := "Valid Saga", types := #[.enchantment], subtypes := #["Saga"]
+    name := "Valid Saga", types := #[.enchantment], subtypes := #[.saga]
     triggeredAbilities := #[
       TriggeredAbility.sagaChapter 1 (Effect.gainLife 1),
       TriggeredAbility.sagaChapters #[2, 3] (Effect.scry 2)
@@ -580,7 +580,7 @@ private def addToZone (g : Game) (card : CardDef) (owner : PlayerId) (z : Zone)
 #guard
   let raider := mustParse
     "Arcane Raider\n{2}{U}\nCreature — Human\n2/2\nWhenever this creature enters or attacks while you control a Wizard, draw a card."
-  let wizard := mkCreature "Partner Wizard" #["Wizard"]
+  let wizard := mkCreature "Partner Wizard" #[.wizard]
   -- Enters WITHOUT a Wizard: 0 triggers.
   let (g0, hNoWiz) := addToZone (quietGame afterDraw) raider p0 (.hand p0) (some p0)
   let (gNoWiz, _) := g0.putOntoBattlefield hNoWiz.id p0
@@ -598,7 +598,7 @@ private def addToZone (g : Game) (card : CardDef) (owner : PlayerId) (z : Zone)
   -- Mixed-lookback `.whenCond (.or .thisEnters .thisDies) (youControlWizard)`:
   -- Both the creature and the Wizard die in the same batch -> dies branch consults `pre`!
   let wizCond : Condition := .exists (.inZones .battlefield (.all #[.hasSubtype (.literal .wizard), .controlledBy .you]))
-  let mixedCard := mkCreature "Mixed Raider" #["Human"] (triggers := #[
+  let mixedCard := mkCreature "Mixed Raider" #[.human] (triggers := #[
     TriggeredAbility.mkTrigger (.whenCond (.or .thisEnters .thisDies) wizCond) (Effect.gainLife 1)
   ])
   let gMix0 := quietGame (addPermanent (addPermanent afterDraw wizard p0 p0) mixedCard p0 p0)
@@ -617,8 +617,8 @@ private def addToZone (g : Game) (card : CardDef) (owner : PlayerId) (z : Zone)
 #guard
   let onceWatcher := mustParse
     "Cycle Watcher\n{2}{G}\nEnchantment\nWhenever one or more creatures enter or die, you gain 1 life."
-  let bearA := mkCreature "Dying Bear" #["Bear"]
-  let bearB := mkCreature "Entering Bear" #["Bear"]
+  let bearA := mkCreature "Dying Bear" #[.bear]
+  let bearB := mkCreature "Entering Bear" #[.bear]
   let g0 := quietGame (addPermanent (addPermanent afterDraw onceWatcher p0 p0) bearA p0 p0)
   let (g1, handB) := addToZone g0 bearB p0 (.hand p0) (some p0)
   let bearAObj := namedPerm g1 "Dying Bear"
@@ -634,7 +634,7 @@ private def addToZone (g : Game) (card : CardDef) (owner : PlayerId) (z : Zone)
       (Effect.gainLife 1)
       (grouping := .perPlayerInBatch)
   ]
-  let bearC := mkCreature "P1 Entering Bear" #["Bear"]
+  let bearC := mkCreature "P1 Entering Bear" #[.bear]
   let gp0 := quietGame (addPermanent (addPermanent afterDraw perPlayerWatcher p0 p0) bearA p0 p0)
   let (gp1, handB2) := addToZone gp0 bearB p0 (.hand p0) (some p0)
   let (gp2, handC) := addToZone gp1 bearC p1 (.hand p1) (some p1)
@@ -681,8 +681,8 @@ private def addToZone (g : Game) (card : CardDef) (owner : PlayerId) (z : Zone)
       (.or (.permanentDies (.hasType .creature)) (.controlLost (.hasType .creature) .you))
       (Effect.gainLife 1)
   ]
-  let victimA := mkCreature "Victim A" #["Bear"]
-  let stolenB := mkCreature "Stolen B" #["Bear"]
+  let victimA := mkCreature "Victim A" #[.bear]
+  let stolenB := mkCreature "Stolen B" #[.bear]
   let g0 := quietGame (addPermanent (addPermanent (addPermanent afterDraw dieOrStealWatcher p0 p0) victimA p0 p0) stolenB p0 p0)
   let objA := namedPerm g0 "Victim A"
   let objB := namedPerm g0 "Stolen B"
@@ -769,8 +769,8 @@ private def addToZone (g : Game) (card : CardDef) (owner : PlayerId) (z : Zone)
 #guard
   let combatMirror := mustParse
     "Combat Mirror\n{2}{R}\nEnchantment\nWhenever one or more creatures you control deal combat damage to a player and whenever one or more creatures an opponent controls deal combat damage to a player, you gain 1 life."
-  let myAtt := mkCreature "My Attacker" #["Human"]
-  let oppAtt := mkCreature "Opp Attacker" #["Goblin"]
+  let myAtt := mkCreature "My Attacker" #[.human]
+  let oppAtt := mkCreature "Opp Attacker" #[.goblin]
   let g0 := quietGame (addPermanent (addPermanent (addPermanent afterDraw combatMirror p0 p0) myAtt p0 p0) oppAtt p1 p1)
   let myObj := namedPerm g0 "My Attacker"
   let oppObj := namedPerm g0 "Opp Attacker"
@@ -793,9 +793,9 @@ private def addToZone (g : Game) (card : CardDef) (owner : PlayerId) (z : Zone)
       (Effect.gainLife 1)
       (grouping := .perSourceInBatch)
   ]
-  let gob := mkCreature "Test Gob" #["Goblin"]
-  let elf := mkCreature "Test Elf" #["Elf"]
-  let gobElf := mkCreature "Hybrid GobElf" #["Goblin", "Elf"]
+  let gob := mkCreature "Test Gob" #[.goblin]
+  let elf := mkCreature "Test Elf" #[.elf]
+  let gobElf := mkCreature "Hybrid GobElf" #[.goblin, .elf]
   let gs0 := quietGame (addPermanent (addPermanent (addPermanent (addPermanent afterDraw srcOrWatcher p0 p0) gob p0 p0) elf p0 p0) gobElf p0 p0)
   let gobObj := namedPerm gs0 "Test Gob"
   let elfObj := namedPerm gs0 "Test Elf"
@@ -816,8 +816,8 @@ private def addToZone (g : Game) (card : CardDef) (owner : PlayerId) (z : Zone)
 #guard
   let hetGroup := mustParse
     "Split Group\n{2}{G}\nEnchantment\nWhenever a creature enters and whenever one or more creatures die, you gain 1 life."
-  let bear1 := mkCreature "Bear One" #["Bear"]
-  let bear2 := mkCreature "Bear Two" #["Bear"]
+  let bear1 := mkCreature "Bear One" #[.bear]
+  let bear2 := mkCreature "Bear Two" #[.bear]
   let g0 := quietGame (addPermanent afterDraw hetGroup p0 p0)
   let (g1, h1) := addToZone g0 bear1 p0 (.hand p0) (some p0)
   let (g2, h2) := addToZone g1 bear2 p0 (.hand p0) (some p0)

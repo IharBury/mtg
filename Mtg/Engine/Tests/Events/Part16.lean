@@ -19,9 +19,9 @@ section Phase50Item1EventAlignment
   let g4 :=
     (miniAfterDraw.change (.addPlayer { id := p2, name := "Liliana" })).change
       (.addPlayer { id := p3, name := "Jace" })
-  let zeroToughDef : CardDef := creature "P50i1 Germ" ManaCost.empty #["Germ"] 0 0
+  let zeroToughDef : CardDef := creature "P50i1 Germ" ManaCost.empty #[.germ] 0 0
   let legBearDef : CardDef := {
-    creature "P50i1 LegendBear" ManaCost.empty #["Bear"] 2 2 with
+    creature "P50i1 LegendBear" ManaCost.empty #[.bear] 2 2 with
     supertypes := #[.legendary]
   }
   let oddEvenDef : CardDef := {
@@ -320,7 +320,7 @@ private def isAnnounceKicker (a : Option Action) (want : Bool) : Bool :=
   -- 2a. `Turns.expireUntilTurnCommandEffects` pre-copy-restore `preState?` snapshot across
   --     `expireUntilNextTurnEffects` (`!teamHasLiving`) and `beginTurn` (`isSharedTurnFirstSeat`):
   let nullSummonerCloneDef : CardDef := {
-    creature "P50i2 NullSummoner" ManaCost.empty #["Wizard"] 2 3 with
+    creature "P50i2 NullSummoner" ManaCost.empty #[.wizard] 2 3 with
     staticAbilities := #[.castExiledWithSevenInGraveyard]
   }
   let exiledSpellDef : CardDef := {
@@ -379,7 +379,7 @@ private def isAnnounceKicker (a : Option Action) (want : Bool) : Bool :=
   --     `Agent` (`chooseCast`, `shouldActivate`, `.castDuringResolution`, `.chooseKicker`), and
   --     paid `ResolutionChoices.defaultChoiceAction` `.castDuringResolution` (both Morph and Impending):
   let impendingOverlordDef : CardDef := {
-    creature "P50i2 MistOverlord" (ManaCost.ofGeneric 6) #["Avatar"] 5 5 with
+    creature "P50i2 MistOverlord" (ManaCost.ofGeneric 6) #[.avatar] 5 5 with
     types := #[.enchantment, .creature]
     keywords := #[.impending 4 (CostSpec.ofGeneric 2)]
   }
@@ -393,7 +393,7 @@ private def isAnnounceKicker (a : Option Action) (want : Bool) : Bool :=
     }]
   }
   let morphBehemothDef : CardDef := {
-    creature "P50i2 MorphBehemoth" (ManaCost.ofGeneric 7) #["Beast"] 6 6 with
+    creature "P50i2 MorphBehemoth" (ManaCost.ofGeneric 7) #[.beast] 6 6 with
     keywords := #[.morph (CostSpec.ofGeneric 3)]
   }
 
@@ -504,7 +504,7 @@ section Phase50Item3EventAlignment
   let equipDef : CardDef := {
     name := "P50i3 PhaseBlade"
     types := #[.artifact]
-    subtypes := #["Equipment"]
+    subtypes := #[.equipment]
   }
   let oddEvenDef : CardDef := {
     name := "P50i3 OddStatue"
@@ -579,7 +579,7 @@ section Phase50Item3EventAlignment
   -- 3b(i). CR 702.26b `!phasedOut` counter/tap trigger suppression across `Event.countersPutInEvent`,
   --        `Event.matchesTrigger`, and `Core.matchTriggers`:
   let plusOneWatcherDef : CardDef := {
-    creature "P50i3 PlusOneWatcher" ManaCost.empty #["Hero"] 1 4 with
+    creature "P50i3 PlusOneWatcher" ManaCost.empty #[.hero] 1 4 with
     triggeredAbilities := #[TriggeredAbility.resourcePlusOneOnHeroesCreateWall]
   }
   let goblinWatcherDef : CardDef := {
@@ -594,7 +594,7 @@ section Phase50Item3EventAlignment
     triggeredAbilities := #[TriggeredAbility.watchFirstTapUntap]
   }
   let goblinHeroDef : CardDef :=
-    creature "P50i3 GoblinHero" ManaCost.empty #["Goblin", "Hero"] 2 2
+    creature "P50i3 GoblinHero" ManaCost.empty #[.goblin, .hero] 2 2
   let gPo0 :=
     addPermanent
       (addPermanent
@@ -748,7 +748,7 @@ private def isAcceptDirect4 (a : Action) : Bool :=
   let crewSkiffDef : CardDef := {
     name := "P50i4 Skiff"
     types := #[.artifact]
-    subtypes := #["Vehicle"]
+    subtypes := #[.vehicle]
     activatedAbilities := #[{
       cost := CostSpec.ofItems #[.mana (ManaCost.ofGeneric 1), .tapObjects (.totalPowerAtLeast (.const 1)) (.all #[.otherThan .this, .hasType .creature, .tapped false, .controlledBy .you])]
       effect := Effect.gainLife 2
@@ -807,7 +807,7 @@ private def isAcceptDirect4 (a : Action) : Bool :=
     spellAbility := some { effect := Effect.gainLife 2 }
   }
   let greenCreature2Def : CardDef :=
-    creature "P50i4 SaprolingHost" { symbols := #[.generic 1, .colored .green] } #["Plant"] 2 2
+    creature "P50i4 SaprolingHost" { symbols := #[.generic 1, .colored .green] } #[.plant] 2 2
 
   let gComboEx := insertObject (addPermanent gBase urComboLandDef p0 p0) urSpellDef p0 .exile
   let comboExId := (gComboEx.objects.filter (fun o => o.zone == .exile)).back!.id
@@ -954,7 +954,7 @@ private def isAcceptDirect4 (a : Action) : Bool :=
   --         across unified `Interpreter` (`warriorsX`, `applyUnifiedAbility`),
   --         `TaskFrame.interp`, `WorkStep.continueSpellModes`, `acceptMay`, `chooseMode`, and `Instruction.addMana`:
   let xHydraPermDef : CardDef :=
-    creature "P50i4 XSourceHydra" { symbols := #[.x] } #["Hydra"] 3 3
+    creature "P50i4 XSourceHydra" { symbols := #[.x] } #[.hydra] 3 3
   let gXSrc0 := (insertObject gBase xHydraPermDef p0 (.hand p0)).addMana p0 .colorless 5
   let gXSrcCast :=
     mustApply (mustApply (mustApply gXSrc0 p0 (.cast (gXSrc0.player p0).hand.back!)) p0 (.chooseX 5)) p0 .pay

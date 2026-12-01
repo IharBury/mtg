@@ -59,7 +59,7 @@ its counter arrives. -/
 -/
 
 /-- A 1/4 creature, so toughness exceeds power. -/
-def testTallCreature : CardDef := creature "Test Tower" ManaCost.empty #["Wall"] 1 4
+def testTallCreature : CardDef := creature "Test Tower" ManaCost.empty #[.wall] 1 4
 
 /- Ruling 825: with Ghalta, the 1/4 assigns 4 combat damage, but its power
 is still 1. -/
@@ -157,7 +157,7 @@ def rattlerActivated : Game :=
 
 /-- A permanent that is both a creature and a planeswalker. -/
 def testCreatureWalker : CardDef :=
-  { creature "Test Walker" ManaCost.empty #["Jace"] 2 2 with
+  { creature "Test Walker" ManaCost.empty #[.jace] 2 2 with
     types := #[.creature, .planeswalker], loyalty := some 3 }
 
 /- A target that is both a creature and a planeswalker gets both counters. -/

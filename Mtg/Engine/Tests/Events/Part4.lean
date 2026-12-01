@@ -122,7 +122,7 @@ private def mkTwoHeadedGiant21 (_seed : UInt64 := 0) : Game := miniTwoHeadedGian
   let eqDef21 : CardDef := {
     name := "Phase21 Blade"
     types := #[.artifact]
-    subtypes := #["Equipment"]
+    subtypes := #[.equipment]
     manaCost := ManaCost.ofColor .white
   }
   let proWhiteBear21 : CardDef := {
@@ -286,7 +286,7 @@ private def mkTwoHeadedGiant21 (_seed : UInt64 := 0) : Game := miniTwoHeadedGian
   let jaceCard21 : CardDef := {
     name := "Phase21 Hand Jace"
     types := #[.planeswalker]
-    subtypes := #["Jace"]
+    subtypes := #[.jace]
     loyalty := some 3
   }
   -- Non-owner caster Thalia: `opp21`'s exiled 0-cost noncreature spell cast by `me` under Thalia costs `{1}`!
@@ -666,7 +666,7 @@ def opp22 : PlayerId := ⟨1⟩
     let preLib := (g.player opp22).library.size
     let g := g.resolveTop
     if (g.player opp22).library.size == preLib - 2 then g else panic! "mill count mismatch"
-  let forest22 : CardDef := { name := "Phase22 Forest", types := #[.land], supertypes := #[.basic], subtypes := #["Forest"] }
+  let forest22 : CardDef := { name := "Phase22 Forest", types := #[.land], supertypes := #[.basic], subtypes := #[.forest] }
   let gFor0 : Game := addPermanent (addPermanent (addPermanent miniAfterDraw forest22 me me) forest22 me me) forest22 me me
   let fIds := (gFor0.battlefield.filter (·.name == "Phase22 Forest")).map (·.id)
   let abForId : ObjectId := ⟨gFor0.nextObjectId⟩
@@ -681,7 +681,7 @@ def opp22 : PlayerId := ⟨1⟩
     EvalExpr.evalCondition gFor1 forEnv (.cmp .ge (.count otherForestsExpr) (.const 2))
   let threeOtherForestsOk :=
     EvalExpr.evalCondition gFor1 forEnv (.cmp .ge (.count otherForestsExpr) (.const 3))
-  let villain22 : CardDef := { bear with name := "Phase22 Villain", subtypes := #["Villain"] }
+  let villain22 : CardDef := { bear with name := "Phase22 Villain", subtypes := #[.villain] }
   let gVil0 : Game := addPermanent (addPermanent miniAfterDraw villain22 me me) bear me me
   let vilId := (gVil0.battlefield.filter (·.name == "Phase22 Villain"))[0]!.id
   let srcBearId := (gVil0.battlefield.filter (·.name == bear.name))[0]!.id
@@ -884,7 +884,7 @@ def opp22 : PlayerId := ⟨1⟩
     gSarAccepted.stack.size == 1
 
   -- 3b. Fblthp search preserves `outerCont?`:
-  let forestBasic22 : CardDef := { name := "Forest", types := #[.land], supertypes := #[.basic], subtypes := #["Forest"] }
+  let forestBasic22 : CardDef := { name := "Forest", types := #[.land], supertypes := #[.basic], subtypes := #[.forest] }
   let gFbl0 : Game :=
     let g := addPermanent (insertObject (emptyLibrary miniAfterDraw me) forestBasic22 me (.library me)) bear me me
     let srcId := (g.battlefield.filter (·.name == bear.name))[0]!.id
@@ -1248,8 +1248,8 @@ def opp22 : PlayerId := ⟨1⟩
   let gAmass0 : Game := (addPermanent miniAfterDraw doubler22 me me).amassGoblins me 3
   let amassPromptIds : Array ObjectId :=
     match gAmass0.pending with
-    | .resolutionChoice q (.chooseObjects { candidates := ids, action := .amassArmy .goblin 3 none, .. }) =>
-      if q == me && ids.size == 2 then ids else #[]
+    | .resolutionChoice q (.chooseObjects { candidates := ids, action := .amassArmy sub 3 none, .. }) =>
+      if q == me && sub == .goblin && ids.size == 2 then ids else #[]
     | _ => #[]
   let chosenArmyId := amassPromptIds[1]!
   let gAmass1 : Game := mustApply gAmass0 me (.choosePermanents #[chosenArmyId])
@@ -1608,7 +1608,7 @@ def opp23 : PlayerId := ⟨1⟩
   let oneManaArt23 : CardDef := {
     name := "Phase23 Zeroed Activator"
     types := #[.artifact]
-    subtypes := #["Equipment"]
+    subtypes := #[.equipment]
     activatedAbilities := #[{
       cost := CostSpec.ofItems #[.mana (ManaCost.ofGeneric 1)]
       costReductions := #[ActivationCostReduction.perEquipment 1]
@@ -1692,7 +1692,7 @@ def opp23 : PlayerId := ⟨1⟩
   let dualEquipDef : CardDef := {
     name := "Phase23 Hammer"
     types := #[.artifact]
-    subtypes := #["Equipment"]
+    subtypes := #[.equipment]
     activatedAbilities := #[
       equipWorthyAbility ManaCost.empty,
       equipAbility ManaCost.empty
@@ -1731,7 +1731,7 @@ def opp23 : PlayerId := ⟨1⟩
   let elfLooterDef : CardDef := {
     bear with
     name := "Phase23 Gy Elf"
-    subtypes := #["Elf"]
+    subtypes := #[.elf]
     activatedAbilities := #[{ cost := CostSpec.empty, effect := Effect.draw 1 }]
   }
   let splitEnablerDef : CardDef := {
@@ -1900,7 +1900,7 @@ def opp23 : PlayerId := ⟨1⟩
 --    simultaneous CR 704.3 SBA before `pl.lost`, and `EventObject.blockingIds` LKI reconstruction.
 #guard
   -- 6a. CR 702.26g–h: direct+indirect collapse (`#[host, eq]` -> `eq.status.phasedWith == some host`) & nested chain!
-  let eqA23 : CardDef := { name := "Phase23 EqA", types := #[.artifact], subtypes := #["Equipment"] }
+  let eqA23 : CardDef := { name := "Phase23 EqA", types := #[.artifact], subtypes := #[.equipment] }
   let auraOnArt23 : CardDef := aura "Phase23 ArtAura" ManaCost.empty "Enchant artifact or non-Aura enchantment"
   let gPh0 : Game := addPermanent (addPermanent (addPermanent miniAfterDraw bear me me) eqA23 me me) auraOnArt23 me me
   let phHost := (gPh0.battlefield.filter (·.name == bear.name))[0]!.id
@@ -1983,7 +1983,7 @@ def opp23 : PlayerId := ⟨1⟩
     g2hProlif1.teamPoison ⟨0⟩ == 2
 
   -- 6d. Simultaneous CR 704.3 SBA before `pl.lost` (in 3-player game so game continues) & `EventObject.blockingIds` LKI!
-  let zeroSpirit23 : CardDef := { creature "Phase23 0/0 Spirit" ManaCost.empty #["Spirit"] 0 0 with }
+  let zeroSpirit23 : CardDef := { creature "Phase23 0/0 Spirit" ManaCost.empty #[.spirit] 0 0 with }
   let watcherAnyDies23 : CardDef := {
     bear with
     name := "Phase23 Watcher"
@@ -2254,7 +2254,7 @@ def resolveChoice24i1 (g : Game) : Game :=
     (.sacrificeCreatures (.all #[.hasType .creature, .isToken false]))
     "sacrifice a nontoken creature: choose <id>"
   let (gD1, gD2, damagerOk) := runSac
-    (.sacrificeCreatures (.all #[.hasType .creature, .dealtDamageThisTurn true (some (.player .you)) true])
+    (.sacrificeCreatures (.all #[.hasType .creature, .history (.dealtDamageThisTurn true (some (.player .you)) true)])
       (temptFor? := some me))
     "choose a creature that dealt combat damage to sacrifice" true
   mustHold "2.payOrLetCounter" counterOk &&
@@ -2545,12 +2545,12 @@ def noFlashbackExile24i2 (g : Game) : Bool :=
     !gPmExpSt.hasFlashbackPermission (gPmExpSt.object! expStId)
 
   -- 1d. `canPayAnnouncedAdditional` honours every CR 106.6 restriction flag for the spell:
-  let addl (nm : String) (tys : Array CardType) (subs : Array Subtype) : CardDef :=
+  let addl (nm : String) (tys : Array CardType) (subs : Array CardSubtype) : CardDef :=
     { name := nm, manaCost := ManaCost.ofGeneric 1, types := tys, subtypes := subs
       spellAbility := some { additionalCosts := #[AdditionalCostSpec.mandatory (CostSpec.sacrificeArtifactOrCreatureOrPayGeneric 2)] }}
   let instDef := addl "P24i2 Addl Instant" #[.instant] #[]
-  let heroDef := addl "P24i2 Addl Hero" #[.creature] #["Hero"]
-  let villDef := addl "P24i2 Addl Villain" #[.creature] #["Villain"]
+  let heroDef := addl "P24i2 Addl Hero" #[.creature] #[.hero]
+  let villDef := addl "P24i2 Addl Villain" #[.creature] #[.villain]
   let artDef := addl "P24i2 Addl Artifact" #[.artifact] #[]
   let plainDef := addl "P24i2 Addl Plain" #[.creature] #[]
   let payWith (d : CardDef) (pool : ManaPool) : Bool :=
@@ -2715,7 +2715,7 @@ def noFlashbackExile24i2 (g : Game) : Bool :=
   -- 4d. *Iron Hills Stalwart*: the Equipment slot is required, only the creature slot is
   --     "up to one", so the trigger has no legal target without an Equipment:
   let stalwartAb := stalwart24i2.triggeredAbilities[0]!
-  let blade : CardDef := { name := "P24i2 Blade", types := #[.artifact], subtypes := #["Equipment"] }
+  let blade : CardDef := { name := "P24i2 Blade", types := #[.artifact], subtypes := #[.equipment] }
   let gSt0 : Game := addPermanent miniAfterDraw stalwart24i2 me me
   let stId := (gSt0.battlefield.filter (·.name == stalwart24i2.name))[0]!.id
   let gSt1 : Game := addPermanent gSt0 blade me me
@@ -3016,7 +3016,7 @@ def startThreePlayer24i3 : Game :=
   let villainDef : CardDef := {
     bear with
     name := "P24i3 Villain"
-    subtypes := #["Villain"]
+    subtypes := #[.villain]
   }
   let gTap0 :=
     insertObject
@@ -3409,7 +3409,7 @@ def startThreePlayer24i3 : Game :=
   let lifelinkSagaDef : CardDef := {
     name := "P24i3 Lifelink Saga"
     types := #[.enchantment]
-    subtypes := #["Saga"]
+    subtypes := #[.saga]
     keywords := #[Keyword.lifelink]
   }
   let toughBearDef : CardDef := { bear with name := "P24i3 Non-Dragon", toughness := some (.fixed 5) }

@@ -26,13 +26,13 @@ def isle : CardDef :=
     (activatedAbilities := #[ActivatedAbility.manaAbility (.sequence #[(.colorless, .const 1)])])
 
 def bear : CardDef :=
-  creature "Test Bear" (ManaCost.ofGeneric 2) #["Bear"] 2 2
+  creature "Test Bear" (ManaCost.ofGeneric 2) #[.bear] 2 2
 
 def beast : CardDef :=
-  creature "Costly Beast" (ManaCost.ofGeneric 4) #["Beast"] 4 4
+  creature "Costly Beast" (ManaCost.ofGeneric 4) #[.beast] 4 4
 
 def hunter : CardDef :=
-  creature "Test Hunter" (ManaCost.ofGeneric 1) #["Human"] 1 1
+  creature "Test Hunter" (ManaCost.ofGeneric 1) #[.human] 1 1
 
 def bauble : CardDef := artifact "Test Bauble" (ManaCost.ofGeneric 1) ""
 

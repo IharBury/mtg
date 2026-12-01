@@ -180,7 +180,7 @@ def speedReflexiveHasteOnlyOk : Bool :=
   let g := g.applyTriggeredAbility ⟨0⟩ (.onCasting Effect.castingMayPayHasteUnblockable)
     (some speed.id)
   let g := mustApply g ⟨0⟩ .accept
-  let spec := TargetSpec.ofDomain (.object .battlefield (.all #[.hasType .creature, .hasKeyword .haste]))
+  let spec := TargetSpec.ofDomain (.object .battlefield (.all #[.hasType .creature, .hasKeyword (.simple .haste)]))
   let legal := g.legalTargetsForSpec ⟨0⟩ spec (some speed.id)
   let bears := namedPermanent g "Grizzly Bears"
   legal.contains (Target.permanent speed.id) &&

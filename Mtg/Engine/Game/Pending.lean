@@ -189,7 +189,7 @@ def isNonBfRemoval : CostPick → Bool
 
 /-- Whether `pick` sacrifices an Equipment attached to the ability's source. -/
 def isSacrificeEquipmentAttachedToSource : CostPick → Bool
-  | .custom (.sacrifice _ (.filter (.all #[.hasSubtype (.literal .equipment), .attachedTo .this]))) => true
+  | .custom (.sacrifice _ (.filter (.all #[.hasSubtype (.literal s), .attachedTo .this]))) => s == .equipment
   | _ => false
 
 /-- How many objects `pick` takes. -/

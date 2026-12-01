@@ -38,8 +38,8 @@ def onBoard (g : Game) (name : String) : Bool :=
 def saga : CardDef := enchantment "Saga" ManaCost.empty ""
 def relic : CardDef := artifact "Relic" (ManaCost.ofGeneric 4) ""
 def bear : CardDef := creature "Bear" ManaCost.empty #[] 2 2
-def elf : CardDef := creature "Elf" ManaCost.empty #["Elf"] 1 1
-def villain : CardDef := creature "Villain" ManaCost.empty #["Villain"] 2 2
+def elf : CardDef := creature "Elf" ManaCost.empty #[.elf] 1 1
+def villain : CardDef := creature "Villain" ManaCost.empty #[.villain] 2 2
 def lost : CardDef := creature "Lost" ManaCost.empty #[] 1 1
 def bolt : CardDef := { name := "Bolt", types := #[.instant] }
 

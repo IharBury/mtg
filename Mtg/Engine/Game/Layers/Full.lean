@@ -894,7 +894,7 @@ deriving Inhabited
 private def layer6StateHasExtraKeyword (g : Game) (x : GameObject) (st : Layer6State)
     (kw : KeywordTag) : Bool :=
   match kw with
-  | .ward => !st.wards.isEmpty || !(KeywordAbility.wardCosts st.kw).isEmpty
+  | .param .ward => !st.wards.isEmpty || !(KeywordAbility.wardCosts st.kw).isEmpty
   | .param .equip =>
     (st.retainsBase && !isFaceDownMasked x && (g.baseCard x).allActivatedAbilities.any (·.isEquip)) ||
       st.activated.any (·.isEquip)
@@ -1005,7 +1005,7 @@ private def extractContinuousL6 (g : Game) (src : GameObject) (srcCtrl : PlayerI
             let peerExtraFn : GameObject → KeywordTag → Bool :=
               peerHasKwExtra?.getD fun x kw =>
                 match kw with
-                | .ward => !(KeywordAbility.wardCosts (peerFn x)).isEmpty
+                | .param .ward => !(KeywordAbility.wardCosts (peerFn x)).isEmpty
                 | .param .equip => !isFaceDownMasked x && (g.baseCard x).allActivatedAbilities.any (·.isEquip)
                 | _ => false
             some fun curSt =>
@@ -1405,7 +1405,7 @@ private def evalLayer6Aux (g : Game) (needStaticsTs : Bool) (mode : Layer6Mode) 
         | 0 => (peerL6Of x).kw
     let peerHasKwExtra (x : GameObject) (kw : KeywordTag) : Bool :=
       match kw with
-      | .ward | .param .equip =>
+      | .param .ward | .param .equip =>
         if x.isLkiSnapshot then staticLkiHasKeyword x kw
         else g.layer6StateHasExtraKeyword x (peerL6Of x) kw
       | _ => false
@@ -1895,8 +1895,8 @@ def loreThresholdProtection (g : Game) (o : GameObject) : Bool :=
   | some p =>
     (g.staticAbilities o).any fun
       | .continuous (some (.cmp .ge (.aggregate .sum (.counterCount (some .lore))
-            (.inZones .battlefield (.all #[.hasSubtype (.literal .saga), .controlledBy .you]))) (.const n))) sc _ =>
-        StaticAbility.isScopeSelf sc && g.loreAmongSagas p ≥ n.toNat
+            (.inZones .battlefield (.all #[.hasSubtype (.literal s), .controlledBy .you]))) (.const n))) sc _ =>
+        s == .saga && StaticAbility.isScopeSelf sc && g.loreAmongSagas p ≥ n.toNat
       | _ => false
 
 /-- Whether `o`'s base/printed abilities still apply after Layer 6 ability
@@ -2638,7 +2638,7 @@ def replacementPairCommutes (a b : ReplacementOrPrevention) : Bool :=
       | .extraDrawOnConnive _ _, .extraDrawOnConnive _ _ => true
       | .createExtraTokenWithFood _ extraA _ predA, .createExtraTokenWithFood _ extraB _ predB =>
         predA == .hasSubtype (.literal .food) && predB == .hasSubtype (.literal .food) &&
-          !extraA.subtypes.contains "Food" && !extraB.subtypes.contains "Food"
+          !extraA.subtypes.contains .food && !extraB.subtypes.contains .food
       | .multiplyTokenCreation _ _, .multiplyTokenCreation _ _ => true
       | .createExtraTokenWithFood _ _ _ _, .multiplyTokenCreation _ _
       | .multiplyTokenCreation _ _, .createExtraTokenWithFood _ _ _ _ => true
@@ -2960,7 +2960,7 @@ deriving Inhabited
 and Equip activated abilities; CR 702.6a / 702.21). -/
 def liveObjectHasExtraKeyword (g : Game) (target : GameObject) (kw : KeywordTag) : Bool :=
   match kw with
-  | .ward => !(g.wardCostsOn target).isEmpty
+  | .param .ward => !(g.wardCostsOn target).isEmpty
   | .param .equip =>
     (g.retainsPrintedAbilities target && (g.baseCard target).allActivatedAbilities.any (·.isEquip)) ||
       (g.activatedAbilitiesOf target).any (·.isEquip)
@@ -4641,7 +4641,7 @@ def leftoverFlyingRestriction (g : Game) (p : PlayerId) : Bool :=
       ab.anyRule fun cond? r =>
         cond?.all (fun c => g.evalStaticCondFull o p c) &&
           match r with
-          | .combat (.cantAttackPlayer (.all #[.hasType .creature, .hasKeyword .flying]) .you) => true
+          | .combat (.cantAttackPlayer (.all #[.hasType .creature, .hasKeyword (.simple .flying)]) .you) => true
           | _ => false)
 
 /-- Evaluate a CR 702.14 `[land-predicate]walk` predicate against one land `o`

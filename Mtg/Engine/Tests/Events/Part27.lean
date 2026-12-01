@@ -346,7 +346,7 @@ section Phase61Item1EventAlignment
     keywords := #[.teamwork 4]
     spellAbility := some { effect := Effect.gainLife 3 }
   }
-  let bigCreDef : CardDef := creature "P61i1 BigHelper" ManaCost.empty #["Giant"] 4 4
+  let bigCreDef : CardDef := creature "P61i1 BigHelper" ManaCost.empty #[.giant] 4 4
   let gTw0 :=
     (insertObject (addPermanent (emptyHand g3 p0) bigCreDef p0 p0) teamworkSpellDef p0 (.hand p0)).record
       (GameEvent.manaAdded g3.turnNumber p0 #[{ mana := .colorless }, { mana := .colorless }])
@@ -475,7 +475,7 @@ section Phase61Item2EventAlignment
   -- 2c. Immediate flicker (single-target & multi-target `.owner`): separate exile and return
   --     `BatchId`s and non-duplicated permanent name in log; plus paused `dstP != o.owner` and
   --     `.returnThenExileAtEndStep` still return after replacement choice!
-  let bear2Def : CardDef := creature "P61i2 FlickerCub" ManaCost.empty #["Bear"] 2 2
+  let bear2Def : CardDef := creature "P61i2 FlickerCub" ManaCost.empty #[.bear] 2 2
   let gFlk1 := addPermanent g0 bear2Def p0 p0
   let gFlk1Done :=
     gFlk1.applyUnified p0
@@ -566,14 +566,14 @@ section Phase61Item2EventAlignment
   --     (ii) top-level multi-pause `.bind` cleans up synthetic `stepEnv` frame (`continuations.isEmpty`);
   --     (iii) deathtouch `lethalDamageThreshold` (`1` for deathtouch source, `0` when `deathtouchDealtSinceLastSba`)!
   let llSrcDef : CardDef := {
-    creature "P61i2 LifelinkBoltSrc" ManaCost.empty #["Wizard"] 2 2 with
+    creature "P61i2 LifelinkBoltSrc" ManaCost.empty #[.wizard] 2 2 with
     keywords := #[Keyword.lifelink]
   }
   let dtSrcDef : CardDef := {
-    creature "P61i2 DeathtouchSrc" ManaCost.empty #["Snake"] 1 1 with
+    creature "P61i2 DeathtouchSrc" ManaCost.empty #[.snake] 1 1 with
     keywords := #[Keyword.deathtouch]
   }
-  let tough4Def : CardDef := creature "P61i2 ToughFour" ManaCost.empty #["Beast"] 4 4
+  let tough4Def : CardDef := creature "P61i2 ToughFour" ManaCost.empty #[.beast] 4 4
   let llRidA : ReplacementId := { kind := .multiplyLifeGain, object := some qLeyA }
   let llRidB : ReplacementId := { kind := .addLifeGain, object := some qLeyB }
   let gExDmg0 :=
@@ -747,7 +747,7 @@ section Phase61Item3EventAlignment
     gTs1.createEffect
       (.layered (.creaturesControlledBy p0) (.abilities {} .loseIndestructible) .indefinite)
       (cause := some testCause)
-  let lateBearDef : CardDef := creature "P61i3 LateBear" ManaCost.empty #["Bear"] 2 2
+  let lateBearDef : CardDef := creature "P61i3 LateBear" ManaCost.empty #[.bear] 2 2
   let gTs3 := addPermanent gTs2 lateBearDef p0 p0
   let lateBearId := (gTs3.permanentsOf p0).find? (·.name == lateBearDef.name) |>.get!.id
   -- Also test `evalStaticsFast` path (no activeEffects Layer-6 effect, nested `.grantStatic` self-execution):
@@ -795,7 +795,7 @@ section Phase61Item3EventAlignment
   -- 3c. Myriad CR 702.116a attacking non-defending opponent `p2` (not `p1`) in 3-player game,
   --     AND prompting/choosing `p2`'s planeswalker!
   let myriadDef : CardDef := {
-    creature "P61i3 MyriadScout" ManaCost.empty #["Scout"] 2 2 with
+    creature "P61i3 MyriadScout" ManaCost.empty #[.scout] 2 2 with
     keywords := #[Keyword.myriad]
   }
   let pwDef : CardDef := {
@@ -840,11 +840,11 @@ section Phase61Item3EventAlignment
 
   -- 3e. Authoritative state & `objectCounterCountAt` on real `.cast .announced` Morph & Impending!
   let morphDef : CardDef := {
-    creature "P61i3 RealMorph" (ManaCost.ofGeneric 5) #["Beast"] 4 4 with
+    creature "P61i3 RealMorph" (ManaCost.ofGeneric 5) #[.beast] 4 4 with
     keywords := #[.morph (CostSpec.ofItems #[.mana (ManaCost.ofGeneric 2)])]
   }
   let impDef : CardDef := {
-    creature "P61i3 RealImp" (ManaCost.ofGeneric 5) #["Avatar"] 5 5 with
+    creature "P61i3 RealImp" (ManaCost.ofGeneric 5) #[.avatar] 5 5 with
     types := #[.enchantment, .creature]
     keywords := #[.impending 4 (CostSpec.ofItems #[.mana (ManaCost.ofGeneric 2)])]
   }
@@ -915,7 +915,7 @@ section Phase61Item3EventAlignment
   let goblinAuraDef : CardDef := {
     name := "P61i3 GoblinAura"
     manaCost := ManaCost.zero
-    types := #[.enchantment], subtypes := #["Aura"]
+    types := #[.enchantment], subtypes := #[.aura]
     staticAbilities := #[.enchantRestriction { domain := .object .battlefield (.hasSubtype (.literal .goblin)) }]
   }
   let gAura0 := addPermanent (insertObject g0 goblinAuraDef p0 (.hand p0)) bear p0 p0
@@ -1006,7 +1006,7 @@ section Phase61Item4EventAlignment
   --     (i) Layer-6 Morph on a `{X}` spell: accepting logs `"face down"` (not `"kicks"`),
   --         declining opens `.chooseX p0`!
   let xCreatureDef : CardDef := {
-    creature "P61i4 XBear" { symbols := #[.x, .colored .green] } #["Bear"] 2 2 with
+    creature "P61i4 XBear" { symbols := #[.x, .colored .green] } #[.bear] 2 2 with
     types := #[.creature]
   }
   let morphHandLord : CardDef := {
@@ -1261,7 +1261,7 @@ section Phase61Item4EventAlignment
   -- 4f. Tarmogoyf (`graveyardCardTypeCount`), `graveyardCardsOfSubtype`, and
   --     `instantSorceryInGraveyard` ignore dead tokens (`isDiscardableCard`, CR 108.2b / 111.6)!
   let tokInstDef : CardDef := {
-    name := "P61i4 InstTok", types := #[.instant, .creature], subtypes := #["Goblin"], isToken := true
+    name := "P61i4 InstTok", types := #[.instant, .creature], subtypes := #[.goblin], isToken := true
   }
   let (gGyTok0, tokGyObj) := g0.createOneToken p0 tokInstDef (cause := some testCause)
   let (gGyTok, _) := gGyTok0.move tokGyObj.id (.graveyard p0) none (cause := some testCause)

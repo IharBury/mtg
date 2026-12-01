@@ -27,14 +27,14 @@ section Phase52Item1EventAlignment
     spellAbility := some { effect := Effect.gainLife 1 }
   }
   let tgtDiesDef : CardDef := {
-    creature "P52i1 TgtGerm" ManaCost.empty #["Germ"] 0 0 with
+    creature "P52i1 TgtGerm" ManaCost.empty #[.germ] 0 0 with
     triggeredAbilities := #[
       TriggeredAbility.mkTrigger .thisDies
         { targets := .player, body := Instruction.gainLifeFixed 1 (.target 0) }
     ]
   }
   let twoDiesDef : CardDef := {
-    creature "P52i1 TwoDiesGerm" ManaCost.empty #["Germ"] 0 0 with
+    creature "P52i1 TwoDiesGerm" ManaCost.empty #[.germ] 0 0 with
     triggeredAbilities := #[
       TriggeredAbility.mkTrigger .thisDies (Effect.gainLife 1),
       TriggeredAbility.mkTrigger .thisDies (Effect.gainLife 2)
@@ -428,7 +428,7 @@ section Phase52Item2EventAlignment
     spellAbility := some { effect := Effect.gainLife 1 }
   }
   let nullSummonerDef : CardDef := {
-    creature "P52i2 NullSummoner" ManaCost.empty #["Wizard"] 2 3 with
+    creature "P52i2 NullSummoner" ManaCost.empty #[.wizard] 2 3 with
     staticAbilities := #[.castExiledWithSevenInGraveyard]
   }
 
@@ -520,7 +520,7 @@ section Phase52Item2EventAlignment
     gCopyCtrlPhased.coDepartingIds #[] (endingCopyEids := #[copyCtrlEid]) (includePhasedOut := true)
 
   -- 2b(i). 2HG departed-team `Phasing.phaseInControlled` indirect phase-in:
-  let eq2hgDef : CardDef := { name := "P52i2 2HGBlade", types := #[.artifact], subtypes := #["Equipment"] }
+  let eq2hgDef : CardDef := { name := "P52i2 2HGBlade", types := #[.artifact], subtypes := #[.equipment] }
   let cfg2hg : StartConfig := {
     seats := #[
       { name := "A0", deck := testRedDeck, teammate := some ⟨1⟩ },
@@ -682,7 +682,7 @@ section Phase52Item3EventAlignment
 
   -- 3a(ii). `eo.faceDown` masking on live phased-out, battlefield LKI, and stack LKI:
   let morphRichDef : CardDef := {
-    creature "P52i3 RichMorph" (ManaCost.ofGeneric 5) #["Beast"] 5 5 with
+    creature "P52i3 RichMorph" (ManaCost.ofGeneric 5) #[.beast] 5 5 with
     keywords := #[.morph (CostSpec.ofGeneric 2)]
     activatedAbilities := #[{ cost := CostSpec.ofGeneric 1, effect := Effect.gainLife 1 }]
     loyalty := some 4
@@ -700,9 +700,9 @@ section Phase52Item3EventAlignment
 
   -- 3a(iii). Layer-6 ability-loss / granted-ability / non-duplicated `triggeredAbilities` fidelity on `isLkiSnapshot`:
   let impEqWardDef : CardDef := {
-    creature "P52i3 ImpEquip" (ManaCost.ofGeneric 4) #["Construct"] 3 3 with
+    creature "P52i3 ImpEquip" (ManaCost.ofGeneric 4) #[.construct] 3 3 with
     types := #[.artifact, .creature]
-    subtypes := #["Equipment"]
+    subtypes := #[.equipment]
     keywords := #[.impending 3 (CostSpec.ofGeneric 2), Keyword.prowess, .ward (CostSpec.ofGeneric 2)]
     activatedAbilities := #[
       Catalog.equipAbility (ManaCost.ofGeneric 1),
@@ -732,7 +732,7 @@ section Phase52Item3EventAlignment
   let fdGrantedLki := Game.lkiEventObjectAsGameObject fdGrantedSnap
 
   -- 3b(i). `.phasedIn` & `!before.phasedOut` LKI boundaries in `Event.lastKnownBefore?` & `isTreasureSourceInLog`:
-  let trDef : CardDef := { name := "P52i3 GoldBox", types := #[.artifact], subtypes := #["Treasure"] }
+  let trDef : CardDef := { name := "P52i3 GoldBox", types := #[.artifact], subtypes := #[.treasure] }
   let gPhBound0 := addPermanent g2 trDef p0 p0
   let trId := (gPhBound0.permanentsOf p0)[0]!.id
   let gPhBoundOut := gPhBound0.phaseOut (gPhBound0.object! trId) (cause := some testCause)
@@ -781,7 +781,7 @@ section Phase52Item3EventAlignment
 
   -- 3b(iii). `EvalExpr.resolveObjectView?`, `Core` (`evalTriggerCond`) & `EvalExpr` `.hasAttachment` / `.attachedTo` /
   --          `.inZones .battlefield` co-phased Equipment LKI:
-  let bladeDef : CardDef := { name := "P52i3 Blade", types := #[.artifact], subtypes := #["Equipment"] }
+  let bladeDef : CardDef := { name := "P52i3 Blade", types := #[.artifact], subtypes := #[.equipment] }
   let gAtt0 := addPermanent (addPermanent g2 bear p0 p0) bladeDef p0 p0
   let attHostId := (gAtt0.permanentsOf p0).find? (·.name == bear.name) |>.get!.id
   let attBladeId := (gAtt0.permanentsOf p0).find? (·.name == bladeDef.name) |>.get!.id
@@ -850,19 +850,19 @@ section Phase52Item3EventAlignment
        !(gL60.wardCostsOn l6IntactLki).isEmpty &&
        (gL60.activatedAbilitiesOf l6IntactLki).size == 2 &&
        EvalExpr.viewHasKeyword gL60 (.lki l6IntactSnap) (.param .equip) &&
-       EvalExpr.viewHasKeyword gL60 (.lki l6IntactSnap) .ward &&
+       EvalExpr.viewHasKeyword gL60 (.lki l6IntactSnap) (.param .ward) &&
        !gL6Stripped.retainsPrintedAbilities l6StrippedLki &&
        (gL6Stripped.triggeredAbilities l6StrippedLki).isEmpty &&
        (gL6Stripped.prowessTriggers l6StrippedLki).isEmpty &&
        (gL6Stripped.wardCostsOn l6StrippedLki).isEmpty &&
        (gL6Stripped.activatedAbilitiesOf l6StrippedLki).isEmpty &&
        !EvalExpr.viewHasKeyword gL6Stripped (.lki l6StrippedSnap) (.param .equip) &&
-       !EvalExpr.viewHasKeyword gL6Stripped (.lki l6StrippedSnap) .ward &&
+       !EvalExpr.viewHasKeyword gL6Stripped (.lki l6StrippedSnap) (.param .ward) &&
        !gFdGranted.retainsPrintedAbilities fdGrantedLki &&
        (gFdGranted.triggeredAbilities fdGrantedLki).size == 1 &&
        !(gFdGranted.prowessTriggers fdGrantedLki).isEmpty &&
        !(gFdGranted.wardCostsOn fdGrantedLki).isEmpty &&
-       EvalExpr.viewHasKeyword gFdGranted (.lki fdGrantedSnap) .ward)
+       EvalExpr.viewHasKeyword gFdGranted (.lki fdGrantedSnap) (.param .ward))
 
   let item3bOk :=
     mustHold "3b_phasedInAndNonPhasedOutLkiBoundaries"
@@ -917,7 +917,7 @@ private def isOptAnnounceKickerTrue52 (a? : Option Action) : Bool :=
   let trLandDef : CardDef := {
     name := "P52i4 TreasureLand"
     types := #[.artifact, .land]
-    subtypes := #["Treasure"]
+    subtypes := #[.treasure]
     activatedAbilities := #[ActivatedAbility.manaAbility (.fixedOne (.colored .red))]
   }
   let gTrTap0 := addPermanent gBase trLandDef p0 p0
@@ -984,7 +984,7 @@ private def isOptAnnounceKickerTrue52 (a? : Option Action) : Bool :=
   let enchPickB := (gEnchPick2.permanentsOf p0)[1]!
 
   let dorkDef : CardDef := {
-    creature "P52i4 Dork" ManaCost.empty #["Elf"] 1 1 with
+    creature "P52i4 Dork" ManaCost.empty #[.elf] 1 1 with
     keywords := #[Keyword.haste]
     activatedAbilities := #[ActivatedAbility.manaAbility (.fixedOne (.colored .green))]
   }
@@ -1008,7 +1008,7 @@ private def isOptAnnounceKickerTrue52 (a? : Option Action) : Bool :=
     keywords := #[.morph (CostSpec.ofGeneric 2)]
   }
   let radagastDef : CardDef := {
-    creature "P52i4 FlashGrant" ManaCost.empty #["Wizard"] 2 2 with
+    creature "P52i4 FlashGrant" ManaCost.empty #[.wizard] 2 2 with
     staticAbilities := #[StaticAbility.firstCreatureHasFlash]
   }
   -- Put a dummy spell on stack so sorcery front face fails timing, while creature `morphSpellFace` passes via `firstCreatureHasFlash`!
@@ -1056,7 +1056,7 @@ private def isOptAnnounceKickerTrue52 (a? : Option Action) : Bool :=
     ]
   }
   let morphChoiceHandDef : CardDef := {
-    creature "P52i4 MorphChoice" (ManaCost.ofGeneric 3) #["Beast"] 4 4 with
+    creature "P52i4 MorphChoice" (ManaCost.ofGeneric 3) #[.beast] 4 4 with
     keywords := #[.morph (CostSpec.ofGeneric 2)]
     spellAbility := some {
       additionalCosts := #[AdditionalCostSpec.mandatory (CostSpec.sacrificeArtifactOrCreatureOrPayGeneric 2)]
