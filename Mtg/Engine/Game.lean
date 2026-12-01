@@ -31,6 +31,7 @@ import Mtg.Engine.Game.LandsAndMana
 import Mtg.Engine.Game.SpellTargets
 import Mtg.Engine.Game.Costs
 import Mtg.Engine.Game.Casting
+import Mtg.Engine.Game.ManaSolver
 import Mtg.Engine.Game.Choices
 import Mtg.Engine.Game.SacrificeDiscard
 import Mtg.Engine.Game.Damage

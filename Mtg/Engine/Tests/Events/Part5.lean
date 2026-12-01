@@ -2750,7 +2750,7 @@ section Phase26Item3EventAlignment
   }
   let g1 := g0.createEffect (.replacement dblSpec) (cause := some testCause)
   let impHandId := (g1.player p0).hand[0]!
-  let gCast := mustApply (mustApply g1 p0 (.cast impHandId)) p0 (.announceKicker true)
+  let gCast := mustApply (mustApply g1 p0 (.cast impHandId)) p0 (.announceAlternativeCast true)
   let gPaused := passBoth gCast
   let pausedOk :=
     match gPaused.pending with
@@ -2786,7 +2786,7 @@ section Phase26Item3EventAlignment
   }
   let gZero0 := gZeroBase.createEffect (.replacement zeroSpec) (cause := some testCause)
   let zeroHandId := (gZero0.player p0).hand[0]!
-  let gZeroCast := mustApply (mustApply gZero0 p0 (.cast zeroHandId)) p0 (.announceKicker true)
+  let gZeroCast := mustApply (mustApply gZero0 p0 (.cast zeroHandId)) p0 (.announceAlternativeCast true)
   let gZeroEntered := passBoth gZeroCast
   let zeroPerm := (gZeroEntered.permanentsOf p0).find? (·.name == "P26i3 Impending Overlord") |>.get!
   let zeroOk :=

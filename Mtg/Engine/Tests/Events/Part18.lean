@@ -688,7 +688,7 @@ section Phase52Item3EventAlignment
     loyalty := some 4
   }
   let gFd0 := (insertObject g2 morphRichDef p0 (.hand p0)).addMana p0 .colorless 3
-  let gFd1 := mustApply (mustApply (mustApply gFd0 p0 (.cast (gFd0.player p0).hand.back!)) p0 (.announceKicker true)) p0 .pay
+  let gFd1 := mustApply (mustApply (mustApply gFd0 p0 (.cast (gFd0.player p0).hand.back!)) p0 (.announceAlternativeCast true)) p0 .pay
   let gFdDown := gFd1.resolveTop
   let fdId := (gFdDown.permanentsOf p0)[0]!.id
   let gFdPhased := gFdDown.phaseOut (gFdDown.object! fdId) (cause := some testCause)
@@ -905,7 +905,7 @@ private def isOptChooseX52 (a? : Option Action) (n : Nat) : Bool :=
 
 private def isOptAnnounceKickerTrue52 (a? : Option Action) : Bool :=
   match a? with
-  | some (.announceKicker true) => true
+  | some (.announceAlternativeCast true) => true
   | _ => false
 
 #guard
@@ -1124,7 +1124,7 @@ private def isOptAnnounceKickerTrue52 (a? : Option Action) : Bool :=
       (gResXPrompt.pending == .chooseX p0 &&
        isOptChooseX52 agResXChoice 2) &&
     mustHold "4b_agentChooseKickerPreSpellNotFromHand"
-      (gPreSpellKicker.pending == .chooseKicker p0 &&
+      (gPreSpellKicker.pending == .chooseAlternativeCast p0 .morph &&
        isOptAnnounceKickerTrue52 agPreSpellChoice) &&
     mustHold "4b_sneakAttackerSacrificeExclusion"
       (snkMandRejected &&

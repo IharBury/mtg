@@ -267,6 +267,29 @@ def addGeneric (cost : ManaCost) (n : Nat) : ManaCost :=
       | _ => cost
     | none => { symbols := #[.generic n] ++ cost.symbols }
 
+/-- Remove one symbol a convoking creature of `colors` can pay: a colored,
+hybrid, or twobrid symbol of one of its colors, else one generic mana (CR 702.51a / ruling 865). -/
+def convokePayOne (cost : ManaCost) (colors : ColorSet) : Option ManaCost :=
+  let syms := cost.symbols
+  let without (i : Nat) : Array ManaSymbol := syms.extract 0 i ++ syms.extract (i + 1) syms.size
+  let colored := syms.findIdx? (fun s =>
+    match s with
+    | .colored c => colors.contains c
+    | .hybrid a b => colors.contains a || colors.contains b
+    | .twobrid c => colors.contains c
+    | _ => false)
+  match colored with
+  | some i => some { symbols := without i }
+  | none =>
+    match syms.findIdx? (fun s => match s with | .generic n => n > 0 | _ => false) with
+    | some i =>
+      match syms[i]! with
+      | .generic n =>
+        if n == 1 then some { symbols := without i }
+        else some { symbols := syms.set! i (.generic (n - 1)) }
+      | _ => none
+    | none => none
+
 /-- Printed mana symbols (CR 202.1). An empty cost is not `{0}`: lands and
 other cards with no mana cost have no symbols, and that cost cannot be paid
 (CR 202.1b / 118.6). `{0}` is the generic zero symbol (CR 107.4d). -/
@@ -523,7 +546,10 @@ private def groupFlexibleSymbols (cost : ManaCost) :
     | _ => pure ()
   return (twobrids, hybrids, genericNeed)
 
-private def spendPriorityTier (u : ManaUnit) (spend : ManaSpend) : Option Nat :=
+/-- Spending priority tier of `u` for `spend` (`none` if forbidden by restriction;
+lower tier number is spent first: narrow positive restriction, broad negative
+restriction, spell rider, treasure, plain, non-spell rider). -/
+def _root_.Mtg.Engine.ManaUnit.spendPriorityTier (u : ManaUnit) (spend : ManaSpend) : Option Nat :=
   match u.restriction with
   | some r =>
     if !r.allows spend then none
@@ -541,6 +567,7 @@ private structure ColorTiers where
   b : Array Nat := #[]
   r : Array Nat := #[]
   g : Array Nat := #[]
+  c : Array Nat := #[]
 
 private def ColorTiers.get (ct : ColorTiers) : Color → Array Nat
   | .white => ct.w
@@ -564,38 +591,32 @@ private def usableColorTiers (p : ManaPool) (spend : ManaSpend) : ColorTiers × 
   let mut b : Array Nat := #[]
   let mut r : Array Nat := #[]
   let mut g : Array Nat := #[]
-  let mut cCount : Nat := 0
+  let mut c : Array Nat := #[]
   for unit in p.units do
-    if let some tier := spendPriorityTier unit spend then
+    if let some tier := unit.spendPriorityTier spend then
       match unit.mana with
       | .colored .white => w := w.push tier
       | .colored .blue => u := u.push tier
       | .colored .black => b := b.push tier
       | .colored .red => r := r.push tier
       | .colored .green => g := g.push tier
-      | .colorless => cCount := cCount + 1
+      | .colorless => c := c.push tier
   let ct : ColorTiers := {
     w := w.qsort (· < ·)
     u := u.qsort (· < ·)
     b := b.qsort (· < ·)
     r := r.qsort (· < ·)
     g := g.qsort (· < ·)
+    c := c.qsort (· < ·)
   }
-  return (ct, ct.w.size + ct.u.size + ct.b.size + ct.r.size + ct.g.size + cCount)
+  return (ct, ct.w.size + ct.u.size + ct.b.size + ct.r.size + ct.g.size + ct.c.size)
 
-private def hybridTierCounts (tiersA tiersB : Array Nat) (ka kb : Nat) :
-    Nat × Nat × Nat × Nat × Nat := Id.run do
+private abbrev TierCounts := Nat × Nat × Nat × Nat × Nat
+
+private def singleColorTierCounts (tiers : Array Nat) (k : Nat) : TierCounts := Id.run do
   let mut c0 := 0; let mut c1 := 0; let mut c2 := 0; let mut c3 := 0; let mut c4 := 0
-  for i in [0 : ka] do
-    match tiersA[i]! with
-    | 0 => c0 := c0 + 1
-    | 1 => c1 := c1 + 1
-    | 2 => c2 := c2 + 1
-    | 3 => c3 := c3 + 1
-    | 4 => c4 := c4 + 1
-    | _ => pure ()
-  for i in [0 : kb] do
-    match tiersB[i]! with
+  for i in [0 : k] do
+    match tiers[i]! with
     | 0 => c0 := c0 + 1
     | 1 => c1 := c1 + 1
     | 2 => c2 := c2 + 1
@@ -604,11 +625,33 @@ private def hybridTierCounts (tiersA tiersB : Array Nat) (ka kb : Nat) :
     | _ => pure ()
   return (c0, c1, c2, c3, c4)
 
-private def addHybridTierCounts (x y : Nat × Nat × Nat × Nat × Nat) :
-    Nat × Nat × Nat × Nat × Nat :=
+private def addTierCounts (x y : TierCounts) : TierCounts :=
   (x.1 + y.1, x.2.1 + y.2.1, x.2.2.1 + y.2.2.1, x.2.2.2.1 + y.2.2.2.1, x.2.2.2.2 + y.2.2.2.2)
 
-private def hybridTierCountsGt (x y : Nat × Nat × Nat × Nat × Nat) : Bool :=
+private def hybridTierCounts (tiersA tiersB : Array Nat) (ka kb : Nat) : TierCounts :=
+  addTierCounts (singleColorTierCounts tiersA ka) (singleColorTierCounts tiersB kb)
+
+private def genericTierCounts (ct : ColorTiers) (genNeed : Nat) : TierCounts := Id.run do
+  if genNeed == 0 then return (0, 0, 0, 0, 0)
+  let mut a0 := 0; let mut a1 := 0; let mut a2 := 0; let mut a3 := 0; let mut a4 := 0
+  for arr in #[ct.w, ct.u, ct.b, ct.r, ct.g, ct.c] do
+    for t in arr do
+      match t with
+      | 0 => a0 := a0 + 1
+      | 1 => a1 := a1 + 1
+      | 2 => a2 := a2 + 1
+      | 3 => a3 := a3 + 1
+      | 4 => a4 := a4 + 1
+      | _ => pure ()
+  let mut rem := genNeed
+  let g0 := Nat.min rem a0; rem := rem - g0
+  let g1 := Nat.min rem a1; rem := rem - g1
+  let g2 := Nat.min rem a2; rem := rem - g2
+  let g3 := Nat.min rem a3; rem := rem - g3
+  let g4 := Nat.min rem a4
+  return (g0, g1, g2, g3, g4)
+
+private def tierCountsGt (x y : TierCounts) : Bool :=
   let (x0, x1, x2, x3, x4) := x
   let (y0, y1, y2, y3, y4) := y
   if x0 != y0 then x0 > y0
@@ -616,6 +659,22 @@ private def hybridTierCountsGt (x y : Nat × Nat × Nat × Nat × Nat) : Bool :=
   else if x2 != y2 then x2 > y2
   else if x3 != y3 then x3 > y3
   else x4 > y4
+
+private structure FlexiblePayScore where
+  tot : TierCounts
+  sumJs : Nat
+  flex : TierCounts
+
+private def flexiblePayScoreGt (x y : FlexiblePayScore) : Bool :=
+  let (xt0, xt1, xt2, xt3, xt4) := x.tot
+  let (yt0, yt1, yt2, yt3, yt4) := y.tot
+  if xt0 != yt0 then xt0 > yt0
+  else if xt1 != yt1 then xt1 > yt1
+  else if xt2 != yt2 then xt2 > yt2
+  else if xt3 != yt3 then xt3 > yt3
+  else if x.sumJs != y.sumJs then x.sumJs > y.sumJs
+  else if xt4 != yt4 then xt4 > yt4
+  else tierCountsGt x.flex y.flex
 
 private def hybridTierScore (tiersA tiersB : Array Nat) (ka kb : Nat) :
     Nat × Nat × Nat × Nat × Nat × Nat :=
@@ -633,9 +692,9 @@ private def hybridScoreGt (x y : Nat × Nat × Nat × Nat × Nat × Nat) : Bool 
   else x5 > y5
 
 private def solveHybridsPayAux (hybrids : List (Color × Color × Nat))
-    (ct : ColorTiers) : Option (List Nat × (Nat × Nat × Nat × Nat × Nat)) :=
+    (ct : ColorTiers) (genericNeed : Nat) : Option (List Nat × TierCounts × TierCounts) :=
   match hybrids with
-  | [] => some ([], (0, 0, 0, 0, 0))
+  | [] => some ([], genericTierCounts ct genericNeed, (0, 0, 0, 0, 0))
   | (a, b, k) :: rest =>
     let tiersA := ct.get a
     let tiersB := ct.get b
@@ -653,49 +712,69 @@ private def solveHybridsPayAux (hybrids : List (Color × Color × Nat))
           hybridScoreGt (hybridTierScore tiersA tiersB ka1 (k - ka1))
             (hybridTierScore tiersA tiersB ka2 (k - ka2))
       Id.run do
-        let mut best? : Option (List Nat × (Nat × Nat × Nat × Nat × Nat)) := none
+        let mut best? : Option (List Nat × TierCounts × TierCounts) := none
         for ka in candidates do
           let kb := k - ka
           let ct' := (ct.sub a ka).sub b kb
-          if let some (restA, restCounts) := solveHybridsPayAux rest ct' then
-            let tot := addHybridTierCounts (hybridTierCounts tiersA tiersB ka kb) restCounts
+          if let some (restA, restTot, restFlex) := solveHybridsPayAux rest ct' genericNeed then
+            let stepCounts := hybridTierCounts tiersA tiersB ka kb
+            let tot := addTierCounts stepCounts restTot
+            let flex := addTierCounts stepCounts restFlex
             match best? with
-            | none => best? := some (ka :: restA, tot)
-            | some (_, bestTot) =>
-              if hybridTierCountsGt tot bestTot then
-                best? := some (ka :: restA, tot)
+            | none => best? := some (ka :: restA, tot, flex)
+            | some (_, bestTot, bestFlex) =>
+              let curScore : FlexiblePayScore := { tot, sumJs := 0, flex }
+              let bestScore : FlexiblePayScore := { tot := bestTot, sumJs := 0, flex := bestFlex }
+              if flexiblePayScoreGt curScore bestScore then
+                best? := some (ka :: restA, tot, flex)
         return best?
 
-private def solveHybridsPay (hybrids : List (Color × Color × Nat))
-    (ct : ColorTiers) : Option (List Nat) :=
-  (solveHybridsPayAux hybrids ct).map Prod.fst
+private def solveTwobridsPayAux (twobrids : List (Color × Nat))
+    (hybrids : List (Color × Color × Nat)) (totalHybrids : Nat)
+    (ct : ColorTiers) (totalRem : Nat) (genericNeed : Nat) :
+    Option (List Nat × List Nat × Nat × FlexiblePayScore) :=
+  match twobrids with
+  | [] =>
+    if totalRem < totalHybrids + genericNeed then none
+    else
+      (solveHybridsPayAux hybrids ct genericNeed).map fun (hybAs, tot, flex) =>
+        ([], hybAs, genericNeed, { tot, sumJs := 0, flex })
+  | (c, k) :: rest =>
+    let restMinUnits := rest.foldl (fun acc (_, rk) => acc + rk) 0
+    if totalRem < k + restMinUnits + totalHybrids + genericNeed then none
+    else
+      let tiersC := ct.get c
+      let maxJ := Nat.min k tiersC.size
+      let minTotalNeeded := 2 * k + restMinUnits + totalHybrids + genericNeed
+      let minJ := if totalRem ≥ minTotalNeeded then 0 else minTotalNeeded - totalRem
+      if minJ > maxJ then none
+      else Id.run do
+        let mut best? : Option (List Nat × List Nat × Nat × FlexiblePayScore) := none
+        for off in [0 : maxJ - minJ + 1] do
+          let j := maxJ - off
+          let genericAdded := 2 * (k - j)
+          if let some (restJs, hybAs, finalGen, restScore) :=
+              solveTwobridsPayAux rest hybrids totalHybrids (ct.sub c j) (totalRem - j)
+                (genericNeed + genericAdded) then
+            let stepCounts := singleColorTierCounts tiersC j
+            let score : FlexiblePayScore := {
+              tot := addTierCounts stepCounts restScore.tot
+              sumJs := j + restScore.sumJs
+              flex := addTierCounts stepCounts restScore.flex
+            }
+            match best? with
+            | none => best? := some (j :: restJs, hybAs, finalGen, score)
+            | some (_, _, _, bestScore) =>
+              if flexiblePayScoreGt score bestScore then
+                best? := some (j :: restJs, hybAs, finalGen, score)
+        return best?
 
 private def solveTwobridsPay (twobrids : List (Color × Nat))
     (hybrids : List (Color × Color × Nat)) (totalHybrids : Nat)
     (ct : ColorTiers) (totalRem : Nat) (genericNeed : Nat) :
     Option (List Nat × List Nat × Nat) :=
-  match twobrids with
-  | [] =>
-    if totalRem < totalHybrids + genericNeed then none
-    else
-      (solveHybridsPay hybrids ct).map fun hybAs => ([], hybAs, genericNeed)
-  | (c, k) :: rest =>
-    let restMinUnits := rest.foldl (fun acc (_, rk) => acc + rk) 0
-    if totalRem < k + restMinUnits + totalHybrids + genericNeed then none
-    else
-      let maxJ := Nat.min k (ct.get c).size
-      let minTotalNeeded := 2 * k + restMinUnits + totalHybrids + genericNeed
-      let minJ := if totalRem ≥ minTotalNeeded then 0 else minTotalNeeded - totalRem
-      if minJ > maxJ then none
-      else
-        let rec tryJ (j : Nat) : Option (List Nat × List Nat × Nat) :=
-          let genericAdded := 2 * (k - j)
-          match solveTwobridsPay rest hybrids totalHybrids (ct.sub c j) (totalRem - j)
-              (genericNeed + genericAdded) with
-          | some (restJs, hybAs, finalGen) => some (j :: restJs, hybAs, finalGen)
-          | none =>
-            if j > minJ then tryJ (j - 1) else none
-        tryJ maxJ
+  (solveTwobridsPayAux twobrids hybrids totalHybrids ct totalRem genericNeed).map
+    fun (js, hybAs, finalGen, _) => (js, hybAs, finalGen)
 
 private def solveHybridsCover (hybrids : List (Color × Color × Nat))
     (cc : ColorCounts) (paidSoFar : Nat) (remCap : Nat) (best : Nat) : Nat :=

@@ -343,8 +343,8 @@ private def mkTwoHeadedGiant21 (_seed : UInt64 := 0) : Game := miniTwoHeadedGian
       (cause := some testCause)
   let exMorphId := (gMorphThalia0.objects.filter (fun o => o.name == "Phase21 Morph Enchantment" && o.zone == .exile))[0]!.id
   let exImpAnyId := (gMorphThalia0.objects.filter (fun o => o.name == "Phase21 Colored Impending" && o.zone == .exile))[0]!.id
-  let gMorphProp : Game := mustApply (mustApply gMorphThalia0 me (.cast exMorphId)) me (.announceKicker true)
-  let gImpAnyProp : Game := mustApply (mustApply gMorphThalia0 me (.cast exImpAnyId)) me (.announceKicker true)
+  let gMorphProp : Game := mustApply (mustApply gMorphThalia0 me (.cast exMorphId)) me (.announceAlternativeCast true)
+  let gImpAnyProp : Game := mustApply (mustApply gMorphThalia0 me (.cast exImpAnyId)) me (.announceAlternativeCast true)
   let morphCostOk : Bool :=
     gMorphProp.proposedSpell.map (·.cost) == some (ManaCost.ofGeneric 3) &&
     gImpAnyProp.proposedSpell.map (·.cost) == some (ManaCost.ofGeneric 2)
@@ -454,7 +454,7 @@ private def mkTwoHeadedGiant21 (_seed : UInt64 := 0) : Game := miniTwoHeadedGian
   let impCopyDef21 : CardDef := { bear with name := "Phase21 Impending Copy", keywords := #[.impending 2 CostSpec.empty] }
   let gImp0 : Game := insertObject miniAfterDraw impCopyDef21 me (.hand me)
   let impCardId := (gImp0.player me).hand.back!
-  let gImpStack : Game := mustApply (mustApply gImp0 me (.cast impCardId)) me (.announceKicker true)
+  let gImpStack : Game := mustApply (mustApply gImp0 me (.cast impCardId)) me (.announceAlternativeCast true)
   let origImpStackId := gImpStack.stack.back!.objectId
   let gImpCopied : Game := gImpStack.copyStackSpell (gImpStack.object! origImpStackId) me
   let copyImpStackId := gImpCopied.stack.back!.objectId
@@ -463,7 +463,7 @@ private def mkTwoHeadedGiant21 (_seed : UInt64 := 0) : Game := miniTwoHeadedGian
   let morphCopyDef21 : CardDef := { bear with name := "Phase21 Morph Copy", power := some (.fixed 5), toughness := some (.fixed 5), keywords := #[.morph (CostSpec.ofGeneric 2)] }
   let gMph0 : Game := (insertObject miniAfterDraw morphCopyDef21 me (.hand me)).addMana me .colorless 3
   let mphCardId := (gMph0.player me).hand.back!
-  let gMphStack : Game := mustApply (mustApply (mustApply gMph0 me (.cast mphCardId)) me (.announceKicker true)) me .pay
+  let gMphStack : Game := mustApply (mustApply (mustApply gMph0 me (.cast mphCardId)) me (.announceAlternativeCast true)) me .pay
   let gMphCopied : Game := gMphStack.copyStackSpell (gMphStack.object! gMphStack.stack.back!.objectId) me
   let mphCopyStackObj := gMphCopied.object! gMphCopied.stack.back!.objectId
   let gMphCopyRes : Game := gMphCopied.resolveTop
@@ -1742,8 +1742,8 @@ def opp23 : PlayerId := ⟨1⟩
   let gMphCast0 : Game := (insertObject miniAfterDraw morphSorcDef me (.hand me)).addMana me .colorless 3
   let mphSorcId := (gMphCast0.player me).hand.back!
   let gMphProposed : Game := mustApply gMphCast0 me (.cast mphSorcId)
-  let frontFaceRejected : Bool := !(gMphProposed.apply me (.announceKicker false)).isOk
-  let gMphOnBf : Game := (mustApply (mustApply gMphProposed me (.announceKicker true)) me .pay).resolveTop
+  let frontFaceRejected : Bool := !(gMphProposed.apply me (.announceAlternativeCast false)).isOk
+  let gMphOnBf : Game := (mustApply (mustApply gMphProposed me (.announceAlternativeCast true)) me .pay).resolveTop
   let fdPermId := (gMphOnBf.battlefield.filter (·.status.faceDown))[0]!.id
   -- Grant `.copyActivatedFromGySubtype .elf` in Layer 6 with `elfLooterDef` in graveyard -> `[morphAb, drawAb]`!
   let gFdLayer6 : Game :=

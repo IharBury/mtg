@@ -203,6 +203,9 @@ inductive Action where
   | chooseBottom
   /-- Attach this Equipment, or tap these Humans. -/
   | choosePermanents (ids : Array ObjectId)
+  /-- Pay (`true`) or decline (`false`) an alternative casting cost (Morph CR 702.37a
+  or Impending CR 702.176a). -/
+  | announceAlternativeCast (pay : Bool)
   /-- Pay (`true`) or decline (`false`) the optional kicker cost. -/
   | announceKicker (kick : Bool)
   /-- Announce how many times to pay a repeatable optional additional cost

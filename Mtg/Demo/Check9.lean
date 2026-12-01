@@ -2919,9 +2919,9 @@ origin-zone Layer-6 Morph + Layer-6 Sneak in `Agent`. -/
       (cause := some cause60)
   let gMorphExProp60 := mustApply gMorphExPerm60 p0 (.cast morphExId60)
   let agentOriginMorphOk :=
-    gMorphExProp60.pending == .chooseKicker p0 &&
+    gMorphExProp60.pending == .chooseAlternativeCast p0 .morph &&
     (match Agent.choose gMorphExProp60 p0 with
-     | some (.announceKicker true) => true
+     | some (.announceAlternativeCast true) => true
      | _ => false)
 
   mustHoldCheck9 "p60_handGyManaDemo" handGyManaDemoOk &&

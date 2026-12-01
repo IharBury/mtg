@@ -27,74 +27,6 @@ def cosmicAwarenessFlash (g : Game) (p : PlayerId) : Bool :=
           EvalExpr.matchesPlayerFilter g env who p && cond?.all (EvalExpr.evalCondition g env)
         | _ => false
 
-/-- Timing check shared by beginning to cast a spell or an Adventure (CR 601.3)
-and CR 601.2b Morph vs. printed-face selection (`excludeStackId := some prop.spellId`). -/
-def timingAllowsCast (g : Game) (p : PlayerId) (face : CardDef)
-    (excludeStackId : Option ObjectId := none)
-    (ignorePending : Bool := false)
-    (card? : Option GameObject := none) : Bool :=
-  let dummy : GameObject :=
-    card?.getD
-      { id := noSourceSentinelId, owner := p, controller := some p, zone := .hand p,
-        printed := face, status := if face.name == "" then { faceDown := true } else {} }
-  let spellObj : GameObject :=
-    { dummy with
-      zone := .stack
-      controller := some p
-      printed := face
-      status := { dummy.status with faceDown := (face.name == "") } }
-  let faceStatics := g.staticAbilities spellObj
-  let selfEnv : EvalEnv := { controller := p, sourceId := card?.map (·.id) }
-  let hasSelfFlash :=
-    faceStatics.any fun ab =>
-      ab.anyRule fun cond? r =>
-        match r with
-        | .play (.castAsThoughFlash who spellPred true nth?) =>
-          EvalExpr.matchesPlayerFilter g selfEnv who p &&
-            cond?.all (EvalExpr.evalCondition g selfEnv) &&
-            nth?.all (fun n => g.countMatchingSpellsCastThisTurn p selfEnv spellPred + 1 == n)
-        | _ => false
-  let spellView := EvalExpr.spellFaceView g dummy face p (g.actualCastManaValue dummy face)
-  let hasPeerFlash :=
-    g.battlefieldAndEmblems.any fun o =>
-      let env : EvalEnv := { controller := (g.controllerOf o).getD o.owner, sourceId := some o.id }
-      (g.staticAbilities o).any fun ab =>
-        ab.anyRule fun cond? r =>
-          match r with
-          | .play (.castAsThoughFlash who spellPred false nth?) =>
-            EvalExpr.matchesPlayerFilter g env who p &&
-              cond?.all (EvalExpr.evalCondition g env) &&
-              EvalExpr.evalObjectPred g env spellView spellPred &&
-              nth?.all (fun n => g.countMatchingSpellsCastThisTurn p env spellPred + 1 == n)
-          | _ => false
-  let prioOk :=
-    if excludeStackId.isSome || ignorePending then
-      !g.over && g.priority == p && g.playersReceivePriority
-    else g.hasPriority p
-  let sorceryOk :=
-    match excludeStackId with
-    | some sid =>
-      !g.over && !(g.stack.any (·.objectId != sid)) &&
-        g.step.isMainPhase && g.activePlayer == p && g.priority == p
-    | none =>
-      if ignorePending then
-        !g.over && g.stack.isEmpty &&
-          g.step.isMainPhase && g.activePlayer == p && g.priority == p
-      else g.asSorcery? p
-  let (faceTypes, _, _) := g.faceCdaCharacteristics spellObj face
-  let originHasFlash :=
-    match card? with
-    | some card =>
-      let originFaceObj :=
-        { card with printed := face, status := { card.status with faceDown := (face.name == "") } }
-      KeywordAbility.hasFlash (g.currentKeywords originFaceObj)
-    | none => false
-  let faceHasSorcerySpeed :=
-    !faceTypes.contains .instant && !faceTypes.contains .land &&
-      !KeywordAbility.hasFlash (g.currentKeywords spellObj) && !originHasFlash
-  prioOk &&
-  (if faceHasSorcerySpeed && !hasSelfFlash && !hasPeerFlash then
-    sorceryOk else true)
 
 /-- Every card face the game knows: each object's card, its other face,
 Adventure (CR 716), and prepare spell (CR 723), and each sideboard card.
@@ -298,83 +230,16 @@ non-mana costs such as sacrificing a permanent must still be payable. -/
 def canCast (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
   g.canCastFrontFace p o || g.canCastMorphFaceDown p o
 
-/-- Whether `p` can pay a mandatory additional cost of `o` from `available`
-(another card to discard, a permanent to sacrifice, or the generic
-alternative). Mana abilities are not activated here. -/
-def canPayAnnouncedAdditional (g : Game) (p : PlayerId) (o : GameObject)
-    (available : ManaPool) (origPerm : Option PlayPermission := none)
-    (explicitAltCost : Bool := false) (flashback : Option Bool := none)
-    (useImplicitPermissions : Bool := true) : Bool :=
-  let bc := g.baseCard o
-  -- CR 106.6: pure `ManaSpend` for this spell — Elf, instant/sorcery, Hero,
-  -- Villain, and artifact-spell mana may pay; creature-source mana pays only
-  -- activated abilities, never a spell (MSH 75).
-  let spend : ManaSpend :=
-    { spell := true, fromHand := o.zone == .hand p
-      castFromZone := some o.zone.kind
-      supertypes := g.supertypes o, types := g.types o, subtypes := g.subtypes o
-      isCommander := o.isCommander }
-  let canPay (cost : ManaCost) : Bool :=
-    available.canPay cost spend
-  match g.additionalChoiceCostFor? o bc with
-  | none => true
-  | some branches =>
-    let env : EvalEnv := { controller := p, sourceId := some o.id }
-    branches.any fun branch =>
-      branch.items.all fun item =>
-        match item with
-        | .mana m =>
-          canPay (g.playManaCost { o with controller := some p } bc m
-            (origPerm := origPerm) (flashback := flashback) (explicitAltCost := explicitAltCost)
-            (useImplicitPermissions := useImplicitPermissions))
-        | .behold quality =>
-          (g.permanentsOf p).any (fun perm => g.hasSubtype perm quality) ||
-            (g.player p).hand.any (fun id =>
-              id != o.id && (g.findObject? id).any (fun card => isDiscardableCard card && g.hasSubtype card quality))
-        | .sacrifice _ (.filter pred) =>
-          (g.permanentsOf p).any (fun perm =>
-            perm.id != o.id && EvalExpr.evalObjectPred g env (.live perm) pred)
-        | .discard _ .hand =>
-          (g.discardableHandIds p).any (fun id => id != o.id)
-        | .discard _ (.matching pred) =>
-          (g.discardableHandIds p).any (fun id =>
-            id != o.id && (g.findObject? id).any (fun c => EvalExpr.evalObjectPred g env (.live c) pred))
-        | _ => true
-
-/-- Whether `p` can pay `cost` for spell `spellObj` from their current mana pool
-plus plain tap mana sources (including multi-color `ManaOutput.combination`
-choices), excluding `excludeIds` (CR 106.1,6 / 601.2g). -/
-def canPaySpellCostFromSources (g : Game) (p : PlayerId) (spellObj : GameObject)
-    (cost : ManaCost) (fromHand : Bool := spellObj.zone == .hand p)
-    (excludeIds : Array ObjectId := #[])
-    (prop? : Option ProposedSpell := none)
-    (castFromZone : Option ZoneKind := none) : Bool :=
-  let originZone : ZoneKind :=
-    castFromZone.getD (match prop? with | some pr => pr.original.zone.kind | none => spellObj.zone.kind)
-  let spend : ManaSpend :=
-    { spell := true, fromHand := fromHand
-      castFromZone := some originZone
-      supertypes := g.supertypes spellObj
-      types := g.types spellObj
-      subtypes := g.subtypes spellObj
-      isCommander := spellObj.isCommander }
-  let sources :=
-    ((g.manaSources p).filter (fun (src, _) => !excludeIds.contains src.id)).toList
-  g.canPayFromSources (g.player p).manaPool cost sources spend (prop? := prop?)
-
-/-- Multi-choice `canPayFromSources` counterpart of `canPayAnnouncedAdditional`:
-whether `p` can satisfy `o`'s mandatory behold/sacrifice/discard-or-pay-generic
-additional cost (CR 118.8 / 601.2b,g). -/
-def canPayAnnouncedAdditionalFromSources (g : Game) (p : PlayerId) (o : GameObject)
+/-- Shared checker for whether `p` can satisfy `o`'s mandatory behold/sacrifice/discard
+or generic-mana additional cost choice (`canPayMana` checks affordability of the
+generic-mana branch; CR 118.8 / 601.2b,g). -/
+def canPayAnnouncedAdditionalWith (g : Game) (p : PlayerId) (o : GameObject)
+    (canPayMana : GameObject → CardDef → ManaCost → Bool)
     (origPerm : Option PlayPermission := none)
     (explicitAltCost : Bool := false) (flashback : Option Bool := none)
     (useImplicitPermissions : Bool := true)
-    (fromHand : Bool := o.zone == .hand p)
-    (excludeIds : Array ObjectId := #[])
-    (faceOverride? : Option CardDef := none)
-    (castFromZone : Option ZoneKind := none) : Bool :=
-  let rawBc := g.baseCard o
-  let rawFace := faceOverride?.getD rawBc
+    (faceOverride? : Option CardDef := none) : Bool :=
+  let rawFace := faceOverride?.getD (g.baseCard o)
   match g.additionalChoiceCostFor? o rawFace with
   | none => true
   | some branches =>
@@ -392,12 +257,12 @@ def canPayAnnouncedAdditionalFromSources (g : Game) (p : PlayerId) (o : GameObje
                 printed := f
                 status := { o.status with faceDown := false } }
             | none => o
-          g.canPaySpellCostFromSources p payObj
-            (g.playManaCost { o with controller := some p } rawFace m
+          let cost :=
+            g.playManaCost { o with controller := some p } rawFace m
               (origPerm := origPerm) (flashback := flashback)
               (explicitAltCost := explicitAltCost)
-              (useImplicitPermissions := useImplicitPermissions))
-            (fromHand := fromHand) (excludeIds := excludeIds) (castFromZone := castFromZone)
+              (useImplicitPermissions := useImplicitPermissions)
+          canPayMana payObj rawFace cost
         | .behold quality =>
           (g.permanentsOf p).any (fun perm => g.hasSubtype perm quality) ||
             (g.player p).hand.any (fun id =>
@@ -412,112 +277,24 @@ def canPayAnnouncedAdditionalFromSources (g : Game) (p : PlayerId) (o : GameObje
             id != o.id && (g.findObject? id).any (fun c => EvalExpr.evalObjectPred g env (.live c) pred))
         | _ => true
 
-/-- Whether `p` can pay `cost` for activated ability `ab` on `o` from their
-current mana pool plus plain tap mana sources, excluding `excludeIds`
-(CR 106.1,6 / 602.2b). -/
-def canPayAbilityCostFromSources (g : Game) (p : PlayerId) (o : GameObject)
-    (ab : ActivatedAbility) (cost : ManaCost)
-    (isTurnFaceUp : Bool := false)
-    (excludeIds : Array ObjectId := #[])
-    (prop? : Option ProposedSpell := none) : Bool :=
+/-- Whether `p` can pay a mandatory additional cost of `o` from `available`
+(another card to discard, a permanent to sacrifice, or the generic
+alternative). Mana abilities are not activated here. -/
+def canPayAnnouncedAdditional (g : Game) (p : PlayerId) (o : GameObject)
+    (available : ManaPool) (origPerm : Option PlayPermission := none)
+    (explicitAltCost : Bool := false) (flashback : Option Bool := none)
+    (useImplicitPermissions : Bool := true) : Bool :=
+  -- CR 106.6: pure `ManaSpend` for this spell — Elf, instant/sorcery, Hero,
+  -- Villain, and artifact-spell mana may pay; creature-source mana pays only
+  -- activated abilities, never a spell (MSH 75).
   let spend : ManaSpend :=
-    if isTurnFaceUp then {}
-    else ManaSpend.forAbility (g.types o) (g.supertypes o) (g.subtypes o) (equip := ab.isEquip)
-  let sources :=
-    ((g.manaSources p).filter (fun (src, _) => !excludeIds.contains src.id)).toList
-  g.canPayFromSources (g.player p).manaPool cost sources spend (prop? := prop?)
-
-/-- Whether `p` can legally propose and afford casting `o` face down via Morph `{3}`
-(CR 702.37a,c / 708.2), accounting for `CastSpell`'s `prepareSource` precedence
-(when `o` is a prepared copy whose front face is castable, `Action.cast o.id` casts
-the prepared front-face copy rather than opening Morph `{3}`). -/
-def canCastAndPayMorphFaceDown (g : Game) (p : PlayerId) (o : GameObject)
-    (excludeIds : Array ObjectId := #[]) : Bool :=
-  let bc := g.baseCard o
-  let kwFace := { bc with keywords := g.currentKeywords o }
-  let preparedBlocksMorph :=
-    o.zone == .exile &&
-      ((g.playPermissionFor? p o (face? := some bc)).bind (·.prepareSource)).isSome &&
-      g.canCastFrontFace p o
-  kwFace.kicker.isNone && !preparedBlocksMorph && g.canCastMorphFaceDown p o &&
-    let morphObj :=
-      { o with
-        id := noSourceSentinelId
-        controller := some p
-        printed := morphSpellFace
-        adventurerCard := none
-        status := { o.status with faceDown := true } }
-    let payMorph (perm? : Option PlayPermission) : Bool :=
-      let cost :=
-        g.playManaCost morphObj morphSpellFace
-          (origPerm := perm?) (flashback := some false)
-          (explicitAltCost := true) (useImplicitPermissions := false)
-      g.canPaySpellCostFromSources p morphObj cost
-        (fromHand := o.zone == .hand p) (excludeIds := excludeIds)
-    if o.zone == .exile then
-      let perms := g.playPermissionsFor p o
-      let cleanPerms :=
-        perms.filter fun pm =>
-          !pm.withoutManaCost && !pm.payLifeEqualManaValue && pm.prepareSource.isNone &&
-            (pm.ignoreTiming || g.timingAllowsCast p morphSpellFace (card? := some o))
-      let nullPerm : Option PlayPermission :=
-        if g.mayCastExiledBySource p o then some { player := p, anyMana := true } else none
-      cleanPerms.any (fun pm => payMorph (some pm)) ||
-        ((perms.isEmpty || g.mayCastExiledBySource p o) &&
-          g.timingAllowsCast p morphSpellFace (card? := some o) && payMorph nullPerm)
-    else
-      payMorph none
-
-/-- Whether `p` can legally propose and afford casting `o` via its Impending
-alternative cost (CR 118.9a / 601.1a / 702.176a), accounting for `prepareSource`
-and Flashback precedence in `CastSpell`. -/
-def canCastAndPayImpending (g : Game) (p : PlayerId) (o : GameObject)
-    (excludeIds : Array ObjectId := #[]) : Bool :=
-  let bc := g.baseCard o
-  let kwFace := { bc with keywords := g.currentKeywords o }
-  match kwFace.morph, kwFace.impending, kwFace.kicker with
-  | none, some (_, alt), none =>
-    let fromGraveyard := o.zone == .graveyard o.owner
-    let hadFlashbackPerm := fromGraveyard && g.flashbackUntilEot o
-    let hasPlayableFb :=
-      kwFace.flashback.any (fun mc => !mc.symbols.isEmpty) ||
-        (hadFlashbackPerm && !bc.manaCost.symbols.isEmpty)
-    let isFlashbackCast :=
-      fromGraveyard &&
-        (hasPlayableFb || ((kwFace.flashback.isSome || hadFlashbackPerm) &&
-          !g.controlsStaticPlayFromZone p o .graveyard))
-    let preparedBlocksImpending :=
-      o.zone == .exile &&
-        ((g.playPermissionFor? p o (face? := some bc)).bind (·.prepareSource)).isSome
-    !isFlashbackCast && !preparedBlocksImpending && g.canCastFrontFace p o &&
-      let casterObj := { o with controller := some p }
-      let impFace := { bc with manaCost := alt }
-      let payImpending (perm? : Option PlayPermission) : Bool :=
-        let cost :=
-          g.playManaCost casterObj impFace
-            (origPerm := perm?) (flashback := some false)
-            (explicitAltCost := true) (useImplicitPermissions := false)
-        g.canPaySpellCostFromSources p o cost
-          (fromHand := o.zone == .hand p) (excludeIds := excludeIds) &&
-          g.canPayAnnouncedAdditionalFromSources p o
-            (origPerm := perm?) (explicitAltCost := true)
-            (flashback := some false) (useImplicitPermissions := false)
-            (fromHand := o.zone == .hand p) (excludeIds := excludeIds)
-            (faceOverride? := some impFace)
-      let perms := g.playPermissionsFor p o
-      let hasNullSummoner := o.zone == .exile && g.mayCastExiledBySource p o
-      if perms.isEmpty && !hasNullSummoner then
-        g.timingAllowsCast p impFace (card? := some o) && payImpending none
-      else
-        let cleanPerms :=
-          perms.filter fun pm =>
-            !pm.withoutManaCost && !pm.payLifeEqualManaValue && pm.prepareSource.isNone &&
-              (pm.ignoreTiming || g.timingAllowsCast p impFace (card? := some o))
-        let nullPerm : Option PlayPermission :=
-          if hasNullSummoner then some { player := p, anyMana := true } else none
-        cleanPerms.any (fun pm => payImpending (some pm)) ||
-          (hasNullSummoner && g.timingAllowsCast p impFace (card? := some o) && payImpending nullPerm)
-  | _, _, _ => false
+    { spell := true, fromHand := o.zone == .hand p
+      castFromZone := some o.zone.kind
+      supertypes := g.supertypes o, types := g.types o, subtypes := g.subtypes o
+      isCommander := o.isCommander }
+  g.canPayAnnouncedAdditionalWith p o (fun _ _ cost => available.canPay cost spend)
+    (origPerm := origPerm) (explicitAltCost := explicitAltCost)
+    (flashback := flashback) (useImplicitPermissions := useImplicitPermissions)
 
 /-- True when the CR 716.3d exile permission forbids recasting as an Adventure. -/
 def adventureExileForbidsRecast (g : Game) (o : GameObject)
@@ -539,50 +316,16 @@ def adventureExileForbidsRecast (g : Game) (o : GameObject)
 /-- Select a continuous `.playFromExile` (or `mayCastExiledBySource`) permission
 for a one-shot paid resolution cast (`!withoutManaCost` / `!withoutPaying`) only
 when timing-legal and strictly improving over the resolving effect's clean
-permission (`withoutManaCost` > payable `payLifeEqualManaValue` > `anyMana` >
-`ignoreTiming` > `!fromAdventure`), preserving resolution `ignoreTiming` and
-never picking an unpayable `payLifeEqualManaValue` grant (CR 601.1a / 608.2g / 119.4). -/
+permission (CR 601.1a / 608.2g / 119.4). -/
 def paidResolutionOrigPerm? (g : Game) (p : PlayerId) (o : GameObject)
     (ignoreTiming : Bool := true) (face? : Option CardDef := none) : Option PlayPermission :=
-  let isAdv :=
-    o.isAdventureSpell ||
-      face?.any (fun fc =>
-        (g.baseCard o).adventure.any (fun adv =>
-          adv.toCardDef == fc || (adv.name == fc.name && fc.name != (g.baseCard o).name)))
-  let defaultFace := g.baseCard o
-  let f :=
-    match face? with
-    | some fc => if !isAdv && fc == g.baseCard o then defaultFace else fc
-    | none => defaultFace
-  let mv :=
-    match face? with
-    | some fc => if !isAdv && fc == g.baseCard o then g.objectManaValue o else fc.manaCost.manaValue
-    | none => g.objectManaValue o
-  let timingOk := g.timingAllowsCast p f (ignorePending := true) (card? := some o)
-  let nullPerm? : Option PlayPermission :=
-    if o.zone == .exile && g.mayCastExiledBySource p o && timingOk then
-      some { player := p, anyMana := true }
-    else none
-  let cands :=
-    ((g.playPermissionsFor p o).filter fun pm =>
-      pm.prepareSource.isNone &&
-        (!isAdv || !pm.fromAdventure) &&
-        (pm.ignoreTiming || timingOk) &&
-        (pm.withoutManaCost ||
-          (pm.payLifeEqualManaValue && g.canPayLife p mv) ||
-          (!pm.payLifeEqualManaValue &&
-            (pm.anyMana || pm.extraGenericCost > 0 || (!ignoreTiming && pm.ignoreTiming))))) ++
-      nullPerm?.toArray
-  let rank (pm : PlayPermission) : Nat :=
-    (if pm.withoutManaCost then 16 else 0) +
-      (if pm.payLifeEqualManaValue then 8 else 0) +
-      (if pm.anyMana then 4 else 0) +
-      (if pm.ignoreTiming then 2 else 0) +
-      (if !pm.fromAdventure then 1 else 0)
-  cands.foldl (fun best? pm =>
-    match best? with
-    | none => some pm
-    | some b => if rank pm >= rank b then some pm else some b) none
+  g.selectPlayPermission? p o {
+    face?
+    strictPaidImprovement := true
+    resolutionIgnoreTiming := ignoreTiming
+    timingMode := .requireLegal
+    ignorePending := true
+  }
 
 /-- Whether `prop` was proposed under a forced alternative cost
 (`.alternative "withoutManaCost"`, `.alternative "free copy"`, `.alternative "pay life"`,
@@ -622,38 +365,23 @@ def proposalAltCleanPerm? (g : Game) (prop : ProposedSpell) (altFace : CardDef) 
         zone := prop.original.zone
         exiledBy := prop.original.exiledBy
         controller := some p }
-      let baseAltTimingOk :=
-        g.timingAllowsCast p altFace (excludeStackId := some prop.spellId) (card? := some preSpell)
-      let allExilePerms := g.playPermissionsFor p preSpell
-      let contClean :=
-        allExilePerms.filter fun pm =>
-          !pm.withoutManaCost && !pm.payLifeEqualManaValue && pm.prepareSource.isNone
-      let hasNullSummoner := preSpell.zone == .exile && g.mayCastExiledBySource p preSpell
-      let nullClean : Array PlayPermission :=
-        if hasNullSummoner then #[{ player := p, anyMana := true }] else #[]
+      let allPerms := g.allPlayPermissionsFor p preSpell
       let resClean : Array PlayPermission :=
         if prop.resolutionCast then
           #[{ player := p, ignoreTiming := prop.resolutionIgnoreTiming }]
         else #[]
-      let needsCleanPerm := !allExilePerms.isEmpty || prop.resolutionCast || hasNullSummoner
-      if !needsCleanPerm then
-        if baseAltTimingOk then some none else none
+      if allPerms.isEmpty && resClean.isEmpty then
+        if g.timingAllowsCast p altFace (excludeStackId := some prop.spellId) (card? := some preSpell) then
+          some none
+        else none
       else
-        let allClean := contClean ++ nullClean ++ resClean
-        let timingLegalClean :=
-          allClean.filter (fun pm => pm.ignoreTiming || baseAltTimingOk)
-        if timingLegalClean.isEmpty then none
-        else
-          let rank (q : PlayPermission) : Nat :=
-            (if q.anyMana then 4 else 0) +
-              (if q.ignoreTiming then 2 else 0) +
-              (if !q.fromAdventure then 1 else 0)
-          let best :=
-            timingLegalClean.foldl (fun best? q =>
-              match best? with
-              | none => some q
-              | some b => if rank q >= rank b then some q else some b) none
-          some best
+        (g.selectPlayPermission? p preSpell {
+          face? := some altFace
+          cleanOnly := true
+          timingMode := .requireLegal
+          excludeStackId := some prop.spellId
+          extraCleanPerms := resClean
+        }).map some
 
 /-- Keywords of a proposed spell evaluated across both its live `.stack` object
 and its origin-zone `preSpell` view (`prop.original.zone`), so origin-zone Layer-6
@@ -687,26 +415,131 @@ def nextRepeatableCostTag? (kwFace : CardDef) (prop : ProposedSpell) : Option Pa
 
 /-- Whether `prop` may legally offer choosing Morph at CR 601.2b (CR 118.9a / 702.37a). -/
 def proposalCanChooseMorph (g : Game) (prop : ProposedSpell) : Bool :=
-  match g.findObject? prop.spellId with
-  | none => false
-  | some spell =>
-    let face := { g.baseCard spell with keywords := g.proposedSpellKeywords prop spell }
-    face.morph.isSome && face.kicker.isNone &&
-      prop.original.zone != .graveyard prop.original.owner &&
-      !g.spellNameForbidden "" &&
-      (g.proposalAltCleanPerm? prop morphSpellFace).isSome
+  !prop.morphAnnounced && prop.chosenAltCast.isNone &&
+    match g.findObject? prop.spellId with
+    | none => false
+    | some spell =>
+      !spell.isAdventureSpell &&
+        let face := { g.baseCard spell with keywords := g.proposedSpellKeywords prop spell }
+        face.morph.isSome &&
+          prop.original.zone != .graveyard prop.original.owner &&
+          !g.spellNameForbidden "" &&
+          (g.proposalAltCleanPerm? prop morphSpellFace).isSome
 
 /-- Whether `prop` may legally offer choosing Impending at CR 601.2b (CR 118.9a / 702.176a). -/
 def proposalCanChooseImpending (g : Game) (prop : ProposedSpell) : Bool :=
-  match g.findObject? prop.spellId with
-  | none => false
-  | some spell =>
-    let rawFace := g.baseCard spell
-    let kwFace := { rawFace with keywords := g.proposedSpellKeywords prop spell }
-    match kwFace.impending, kwFace.kicker with
-    | some (_, alt), none =>
-      (g.proposalAltCleanPerm? prop { rawFace with manaCost := alt }).isSome
-    | _, _ => false
+  !prop.impendingAnnounced && prop.chosenAltCast.isNone &&
+    match g.findObject? prop.spellId with
+    | none => false
+    | some spell =>
+      !spell.isAdventureSpell &&
+        let rawFace := g.baseCard spell
+        let kwFace := { rawFace with keywords := g.proposedSpellKeywords prop spell }
+        match kwFace.impending with
+        | some (_, alt) =>
+          (g.proposalAltCleanPerm? prop { rawFace with manaCost := alt }).isSome
+        | none => false
+
+/-- Multiply a `ManaCost` by `times` (for repeatable additional costs such as
+multikicker CR 702.33c, squad CR 702.157a, and replicate CR 702.56a). -/
+def repeatManaCost (m : ManaCost) (times : Nat) : ManaCost :=
+  if times == 0 then ManaCost.empty
+  else { symbols := (List.replicate times m.symbols.toList).flatten.toArray }
+
+/-- Total mana from all announced optional/repeatable additional costs on `prop`
+(`additionalGeneric`, `kicker`, `multikicker`, `squad`, and `replicate`). -/
+def announcedExtraManaCost (prop : ProposedSpell) (kwFace : CardDef) : ManaCost :=
+  let extraGen := ManaCost.ofGeneric prop.additionalGeneric
+  let kExtra :=
+    if prop.kicked then
+      match kwFace.kicker with
+      | some kc => kc
+      | none =>
+        match kwFace.keywords.findSome? (fun | .multikicker cs => some cs.manaCost | _ => none) with
+        | some mkc => repeatManaCost mkc prop.timesKicked
+        | none => ManaCost.empty
+    else ManaCost.empty
+  let sqExtra :=
+    match kwFace.keywords.findSome? (fun | .squad cs => some cs.manaCost | _ => none) with
+    | some sqc => repeatManaCost sqc prop.timesSquad
+    | none => ManaCost.empty
+  let repExtra :=
+    match kwFace.keywords.findSome? (fun | .replicate cs => some cs.manaCost | _ => none) with
+    | some rpc => repeatManaCost rpc prop.timesReplicate
+    | none => ManaCost.empty
+  ((extraGen.addCost kExtra).addCost sqExtra).addCost repExtra
+
+/-- Unified CR 601.2b / 601.2f effective `(costFace, totalManaCost)` for a
+proposed spell, consistently applying Morph, Impending, Sneak, Beam Me Up,
+Flashback, `origPerm` (including synthetic `withoutManaCost` fallback), `{X}`,
+and all announced additional costs (`additionalGeneric`, kicker, multikicker,
+squad, replicate, plus any `extraIncrease`). -/
+def _root_.Mtg.Engine.ProposedSpell.effectiveFaceAndCost
+    (prop : ProposedSpell) (g : Game) (spell : GameObject)
+    (extraIncrease : ManaCost := ManaCost.empty)
+    (chosenX? : Option Nat := none) : CardDef × ManaCost :=
+  let rawFace := g.baseCard spell
+  let kwFace := { rawFace with keywords := g.proposedSpellKeywords prop spell }
+  let isFb := GameEvent.castWithFlashback g.events prop.spellId
+  let basePreSpell : GameObject :=
+    { spell with
+      id := prop.original.id
+      zone := prop.original.zone
+      exiledBy := prop.original.exiledBy
+      controller := some prop.caster
+      chosenX := chosenX? <|> spell.chosenX }
+  let effPerm : Option PlayPermission :=
+    prop.origPerm <|>
+      (if prop.alternativeCost && prop.sneakAttacker.isNone && prop.beamMeUpCreature.isNone &&
+          prop.chosenAltCast.isNone &&
+          !g.castFromGraveyard spell.id &&
+          !(match prop.original.zone with | .graveyard _ => true | _ => false) then
+        some { player := prop.caster, withoutManaCost := true }
+      else none)
+  let totalExtra := (announcedExtraManaCost prop kwFace).addCost extraIncrease
+  match prop.chosenAltCast with
+  | some .morph =>
+    let morphObj : GameObject :=
+      { basePreSpell with
+        id := noSourceSentinelId
+        printed := morphSpellFace
+        adventurerCard := none
+        status := { basePreSpell.status with faceDown := true } }
+    let cost :=
+      g.playManaCost morphObj morphSpellFace totalExtra
+        (origPerm := effPerm)
+        (flashback := some isFb)
+        (explicitAltCost := true)
+        (useImplicitPermissions := false)
+    (morphSpellFace, cost)
+  | some .impending =>
+    let impFace : CardDef :=
+      match kwFace.impending with
+      | some (_, alt) => { rawFace with manaCost := alt }
+      | none => rawFace
+    let cost :=
+      g.playManaCost basePreSpell impFace totalExtra
+        (origPerm := effPerm)
+        (flashback := some isFb)
+        (explicitAltCost := true)
+        (useImplicitPermissions := false)
+    (impFace, cost)
+  | none =>
+    let bmuCost? :=
+      prop.beamMeUpCreature.bind fun cid =>
+        g.effectiveBeamMeUpCostFor? prop.caster prop.original (some cid)
+    let (costFace, hasExplicitAlt) : CardDef × Bool :=
+      match prop.sneakAttacker, kwFace.sneakCost, prop.beamMeUpCreature, bmuCost? with
+      | some _, some sc, _, _ => ({ rawFace with manaCost := sc }, true)
+      | _, _, some _, some bmu => ({ rawFace with manaCost := bmu.mana }, true)
+      | _, _, _, _ => (rawFace, prop.sneakAttacker.isSome || prop.beamMeUpCreature.isSome)
+    let cost :=
+      g.playManaCost basePreSpell costFace totalExtra
+        (origPerm := effPerm)
+        (flashback := some isFb)
+        (explicitAltCost := hasExplicitAlt)
+        (useImplicitPermissions := false)
+    (costFace, cost)
 
 
 /-- Validate front-face timing, prohibitions, targets, and mandatory additional
@@ -809,87 +642,6 @@ def canCastAdventure (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
         face.allowsZeroTargets || g.castFaceHasLegalTarget p face tcs (some o.id)
       else true
 
-/-- Whether activating `ch` covers more of `cost` than `pool`. -/
-def choiceHelpsPay (pool : ManaPool) (ch : TapManaChoice)
-    (cost : ManaCost) (spend : ManaSpend := {}) : Bool :=
-  if ch.totalSize == 0 then false
-  else
-    let covered (pl : ManaPool) := pl.coveredMana cost spend
-    covered (ch.applyToPool pool) > covered pool
-
-/-- Select the best `TapManaChoice` among `choices` for `pool` and `cost`:
-prefer single-type `.tapForMana` choices when viable, otherwise mixed-color
-`.combination` tuples that cover the most symbols / unmet colors. -/
-private def pickViableTapChoice (pool : ManaPool) (cost : ManaCost)
-    (spend : ManaSpend) (viable : Array TapManaChoice) : Option TapManaChoice :=
-  if viable.isEmpty then none
-  else
-    let singleViable := viable.filter (fun (ch : TapManaChoice) => ch.singleTapType?.isSome)
-    if !singleViable.isEmpty then
-      let first := singleViable[0]!
-      match Color.all.findSome? (fun c =>
-        let req := cost.coloredCount c
-        let held := pool.usable (.colored c) spend
-        if held < req then
-          singleViable.find? (fun (ch : TapManaChoice) => ch.singleTapType? == some (.colored c))
-        else none) with
-      | some ch => some ch
-      | none =>
-        (singleViable.find? (fun (ch : TapManaChoice) => ch.singleTapType? == some .colorless)).orElse
-          (fun _ => some first)
-    else
-      let covered (pl : ManaPool) := pl.coveredMana cost spend
-      viable.foldl (fun best? (ch : TapManaChoice) =>
-        match best? with
-        | none => some ch
-        | some b =>
-          if covered (ch.applyToPool pool) > covered (b.applyToPool pool) then some ch
-          else some b) none
-
-/-- Best `TapManaChoice` on `(src, types)` that helps pay `cost` (including
-mixed-color `.combination` tuples when no single-color tap leaves `others`
-payable). -/
-def preferredManaChoice (g : Game) (p : PlayerId) (src : GameObject)
-    (types : Array ManaType) (cost : ManaCost)
-    (others : List (GameObject × Array ManaType) := []) (spend : ManaSpend := {})
-    (prop? : Option ProposedSpell := none) : Option TapManaChoice :=
-  let pool := (g.player p).manaPool
-  let allChoices := g.tapChoicesForSource src types cost (prop? := prop?) (spend := spend)
-  let helpful := allChoices.filter (fun (ch : TapManaChoice) =>
-    choiceHelpsPay pool ch cost spend)
-  let payable :=
-    g.canPayFromSources pool cost ((src, types) :: others) spend prop?
-  let viable :=
-    if payable then
-      helpful.filter (fun (ch : TapManaChoice) =>
-        g.canPayFromSources (ch.applyToPool pool) cost others spend prop?)
-    else helpful
-  pickViableTapChoice pool cost spend viable
-
-/-- A mana type among `types` that helps pay remaining symbols of `cost`.
-When `src` plus `others` can pay, types that would make the cost unpayable
-are omitted so Hidden Lair taps for `{U}` or `{B}` instead of a color another
-source already covers. Prefers an unmet colored requirement, then colorless
-if it can be spent. -/
-def preferredManaType (g : Game) (p : PlayerId) (src : GameObject)
-    (types : Array ManaType) (cost : ManaCost)
-    (others : List (GameObject × Array ManaType) := []) (spend : ManaSpend := {}) :
-    Option ManaType :=
-  (g.preferredManaChoice p src types cost others spend).map
-    TapManaChoice.primaryType
-
-/-- Whether `(src, t)` is a better next tap than `(bestSrc, bestT)`: avoid
-creatures (and artifacts when `avoidArtifacts` is set) when another source
-helps, then prefer colorless. Equal ranks keep the earlier source. -/
-def betterManaTap (g : Game) (src : GameObject) (t : ManaType)
-    (bestSrc : GameObject) (bestT : ManaType) (avoidArtifacts : Bool := false) : Bool :=
-  let penalize (o : GameObject) : Bool :=
-    g.isCreature o || (avoidArtifacts && g.isArtifact o)
-  (!penalize src && penalize bestSrc) ||
-    (penalize src == penalize bestSrc && !g.isCreature src && g.isCreature bestSrc) ||
-    (penalize src == penalize bestSrc && g.isCreature src == g.isCreature bestSrc &&
-      t == .colorless && bestT != .colorless)
-
 /-- Permanents `p` may sacrifice to pay “sacrifice another creature or artifact”. -/
 def sacrificeCreatureOrArtifactChoices (g : Game) (p : PlayerId) (sourceId : ObjectId) :
     Array GameObject :=
@@ -986,165 +738,6 @@ def tapPreservesPostManaCosts (g : Game) (p : PlayerId) (prop : ProposedSpell)
         let excludeId := prop.sourceId.getD prop.spellId
         (!prop.needsSacrificeOther || !(g.sacrificeCreatureOrArtifactChoices p excludeId).isEmpty) &&
           (!prop.needsDiscardCard || !(g.discardableHandIds p).isEmpty)
-
-/-- Whether some subset of `sources` (combined with `preTappedIds` and `pool`)
-pays `cost` while preserving `prop?`'s unpaid post-mana `.crew` and tap
-`CostPick` costs (CR 601.2g–h). Collapses skipped identical sources so 20+
-homogeneous dorks/artifacts never branch exponentially. -/
-def hasCostPreservingPaymentSubset (g : Game) (pool : ManaPool) (cost : ManaCost)
-    (sources : Array (GameObject × Array ManaType))
-    (spend : ManaSpend := {})
-    (prop? : Option (PlayerId × ProposedSpell) := none)
-    (preTappedIds : Array ObjectId := #[]) : Bool :=
-  let activeProp? := prop?.map (·.2)
-  let usableSources :=
-    sources.filter fun (o, ts) =>
-      !(g.tapChoicesForSource o ts cost
-        (dedupSingleTypes := fun xs => dedupZeroReqManaTypes g o xs cost activeProp? spend)
-        (prop? := activeProp?)
-        (spend := spend)).isEmpty
-  match prop? with
-  | none =>
-    g.canPayFromSources pool cost usableSources.toList spend none
-  | some (p, prop) =>
-    if !g.tapPreservesPostManaCosts p prop preTappedIds then false
-    else if g.tapPreservesPostManaCosts p prop (preTappedIds ++ usableSources.map (·.1.id)) then
-      g.canPayFromSources pool cost usableSources.toList spend (some prop)
-    else
-      let allPicks : Array CostPick :=
-        if prop.kind != .activatedAbility then #[]
-        else
-          match prop.activation with
-          | some ab =>
-            costPicksWithSacrificeOther (costPicksOf ab)
-              (prop.needsSacrificeOther || ab.cost.sacrificeAnotherCreatureOrArtifact)
-          | none => #[]
-      let sacSrc :=
-        prop.sacrificeSource ||
-          prop.activation.any (fun ab => ab.cost.sacrificeSource || ab.cost.exileSourceFromBattlefield)
-      let discSrc :=
-        prop.discardSource ||
-          prop.activation.any (fun ab => ab.cost.discardSource || ab.cost.exileSourceFromHand)
-      let isCrit (o : GameObject) : Bool :=
-        g.isCreature o || g.isArtifact o ||
-          (prop.tapSource && prop.sourceId == some o.id) ||
-          prop.teamworkCreatures.contains o.id ||
-          allPicks.any fun pk =>
-            match pk with
-            | .custom (.tapObjects ..) | .custom (.or _) =>
-              g.costPickAllows p prop.sourceId pk o
-                (tapSource := prop.tapSource)
-                (sacrificeOrExileSource := sacSrc)
-                (discardOrExileHandSource := discSrc)
-            | _ => false
-      let freeOthers := (usableSources.filter (fun (o, _) => !isCrit o)).toList
-      let critRem := (usableSources.filter (fun (o, _) => isCrit o)).toList
-      let equivKey (o : GameObject) (choices : Array TapManaChoice) :=
-        let pickMask :=
-          allPicks.map fun pk =>
-            g.costPickAllows p prop.sourceId pk o
-              (tapSource := prop.tapSource)
-              (sacrificeOrExileSource := sacSrc)
-              (discardOrExileHandSource := discSrc)
-        (some o.id == prop.sourceId, o.attachedTo == prop.sourceId,
-          prop.teamworkCreatures.contains o.id,
-          g.isCreature o, g.isArtifact o, g.power o, pickMask,
-          choices.map (fun (ch : TapManaChoice) => (ch.baseAdded, ch.extraRed, ch.restriction, ch.riders)))
-      let rec go (curPool : ManaPool) (chosenIds : Array ObjectId)
-          (skippedKeys : Array (Bool × Bool × Bool × Bool × Bool × Int × Array Bool ×
-            Array (Array ManaType × Array ManaUnit × Option ManaSpendRestriction × Array SpellRiderSpec)))
-          (rem : List (GameObject × Array ManaType)) : Bool :=
-        if !g.tapPreservesPostManaCosts p prop chosenIds then false
-        else if g.canPayFromSources curPool cost freeOthers spend activeProp? then true
-        else if !g.canPayFromSources curPool cost (rem ++ freeOthers) spend activeProp? then false
-        else
-          match rem with
-          | [] => false
-          | (o, ts) :: rest =>
-            let choices :=
-              g.tapChoicesForSource o ts cost
-                (dedupSingleTypes := fun xs => dedupZeroReqManaTypes g o xs cost activeProp? spend)
-                (prop? := activeProp?)
-                (spend := spend)
-            let k := equivKey o choices
-            let tryTap :=
-              !skippedKeys.contains k &&
-                choices.any (fun (ch : TapManaChoice) =>
-                  go (ch.applyToPool curPool) (chosenIds.push o.id) skippedKeys rest)
-            tryTap || go curPool chosenIds (if skippedKeys.contains k then skippedKeys else skippedKeys.push k) rest
-      go pool preTappedIds #[] critRem
-
-/-- Next plain `{T}` mana choice to activate for `prop` (supporting both
-`.tapForMana` single-type taps and mixed-color `.combination` tuples via
-`.activateManaAbility`). -/
-def preferredManaTapChoice (g : Game) (p : PlayerId) (prop : ProposedSpell) :
-    Option (GameObject × TapManaChoice) :=
-  let spend := g.proposedManaSpend prop
-  let sources := g.manaSourcesForProposed p prop
-  let pool := (g.player p).manaPool
-  let avoidArtifacts : Bool :=
-    prop.kind == .activatedAbility &&
-      prop.activation.any (fun ab => (costPicksOf ab).contains .tapTwoUntappedArtifacts)
-  let allPreserve := g.tapPreservesPostManaCosts p prop (sources.map (·.1.id))
-  let allPay := g.canPayFromSources pool prop.cost sources.toList spend (some prop)
-  let fullPick? : Option (GameObject × TapManaChoice) :=
-    if !allPay then none
-    else
-      sources.foldl (fun acc (src, types) =>
-        let choices := g.tapChoicesForSource src types prop.cost (prop? := some prop) (spend := spend)
-        let helpful := choices.filter (fun (ch : TapManaChoice) =>
-          choiceHelpsPay pool ch prop.cost spend)
-        if helpful.isEmpty then acc
-        else
-          let othersArr := sources.filter (fun (o, _) => o.id != src.id)
-          let viable :=
-            if allPreserve then
-              helpful.filter (fun (ch : TapManaChoice) =>
-                g.canPayFromSources (ch.applyToPool pool) prop.cost
-                  othersArr.toList spend (some prop))
-            else
-              helpful.filter (fun (ch : TapManaChoice) =>
-                g.hasCostPreservingPaymentSubset (ch.applyToPool pool) prop.cost
-                  othersArr spend (some (p, prop)) #[src.id])
-          match pickViableTapChoice pool prop.cost spend viable with
-          | none => acc
-          | some ch =>
-            match acc with
-            | none => some (src, ch)
-            | some (bestSrc, bestCh) =>
-              if g.betterManaTap src ch.primaryType bestSrc bestCh.primaryType (avoidArtifacts := avoidArtifacts) then
-                some (src, ch)
-              else acc) none
-  fullPick?.orElse fun _ =>
-    let safeSources := sources.filter (fun (src, _) => g.tapPreservesPostManaCosts p prop #[src.id])
-    let pickFrom (candSources : Array (GameObject × Array ManaType))
-        (poolSources : Array (GameObject × Array ManaType)) : Option (GameObject × TapManaChoice) :=
-      candSources.foldl (fun acc (src, types) =>
-        let others := poolSources.filter (fun (o, _) => o.id != src.id) |>.toList
-        match g.preferredManaChoice p src types prop.cost others spend (some prop) with
-        | none => acc
-        | some ch =>
-          match acc with
-          | none => some (src, ch)
-          | some (bestSrc, bestCh) =>
-            if g.betterManaTap src ch.primaryType bestSrc bestCh.primaryType (avoidArtifacts := avoidArtifacts) then
-              some (src, ch)
-            else acc) none
-    (if safeSources.isEmpty then none else pickFrom safeSources safeSources).orElse
-      (fun _ => pickFrom sources sources)
-
-/-- Next source to tap for `prop`. Noncreatures (and non-artifacts when
-`.tapTwoUntappedArtifacts` is unpaid) are chosen before creatures/artifacts
-when both help, and colorless is preferred when that type can be spent.
-A flexible source such as Hidden Lair is tapped for `{U}` or `{B}` when
-that choice still lets the remaining sources pay. Sources are restricted to
-subsets whose combined mana plus `(g.player p).manaPool` pays `prop.cost`
-while preserving unpaid `.crew` and tap `CostPick`s whenever such a subset
-exists (CR 601.2g–h). -/
-def preferredManaTap (g : Game) (p : PlayerId) (prop : ProposedSpell) :
-    Option (GameObject × ManaType) :=
-  (g.preferredManaTapChoice p prop).map (fun (src, ch) => (src, ch.primaryType))
-
 
 def payCost (g : Game) (p : PlayerId) (cost : ManaCost)
     (spend : ManaSpend := {})

@@ -584,7 +584,7 @@ def payBeholdForProposed (g : Game) (prop : ProposedSpell) :
 `Pending.chooseReplacement` via `TaskFrame.work` strictly above the enclosing
 `.proposalScope` (CR 601.2h / 616.1 / 734.1). -/
 partial def finishProposedSpellCosts (g : Game) (stage : ProposedSpellCostStage)
-    (grantPriority : Bool) : Except String Game := do
+    (grantPriority : Bool) (drainResCast : Bool := true) : Except String Game := do
   let some prop := g.proposedSpell | return g
   if let .chooseReplacement .. := g.pending then
     return (g.change (.consecutivePasses 0)).chainWork
@@ -599,11 +599,11 @@ partial def finishProposedSpellCosts (g : Game) (stage : ProposedSpellCostStage)
           if let .chooseReplacement .. := g.pending then
             return g.chainWork (.finishProposedSpellCosts .behold grantPriority)
           else
-            g.finishProposedSpellCosts .behold grantPriority
+            g.finishProposedSpellCosts .behold grantPriority (drainResCast := drainResCast)
         | .error _ =>
           g.reverseProposedSpell? (resumeContinuation := true)
       else
-        g.finishProposedSpellCosts .behold grantPriority
+        g.finishProposedSpellCosts .behold grantPriority (drainResCast := drainResCast)
     | .behold =>
       if prop.needsBehold.isSome then
         match g.payBeholdForProposed prop with
@@ -611,11 +611,11 @@ partial def finishProposedSpellCosts (g : Game) (stage : ProposedSpellCostStage)
           if let .chooseReplacement .. := g.pending then
             return g.chainWork (.finishProposedSpellCosts .sneak grantPriority)
           else
-            g.finishProposedSpellCosts .sneak grantPriority
+            g.finishProposedSpellCosts .sneak grantPriority (drainResCast := drainResCast)
         | .error _ =>
           g.reverseProposedSpell? (resumeContinuation := true)
       else
-        g.finishProposedSpellCosts .sneak grantPriority
+        g.finishProposedSpellCosts .sneak grantPriority (drainResCast := drainResCast)
     | .sneak =>
       match prop.sneakAttacker, prop.beamMeUpCreature with
       | some a, _ =>
@@ -624,7 +624,7 @@ partial def finishProposedSpellCosts (g : Game) (stage : ProposedSpellCostStage)
           if let .chooseReplacement .. := g.pending then
             return g.chainWork (.finishProposedSpellCosts .finalize grantPriority)
           else
-            g.finishProposedSpellCosts .finalize grantPriority
+            g.finishProposedSpellCosts .finalize grantPriority (drainResCast := drainResCast)
         | .error _ =>
           g.reverseProposedSpell? (resumeContinuation := true)
       | none, some cid =>
@@ -633,11 +633,11 @@ partial def finishProposedSpellCosts (g : Game) (stage : ProposedSpellCostStage)
           if let .chooseReplacement .. := g.pending then
             return g.chainWork (.finishProposedSpellCosts .finalize grantPriority)
           else
-            g.finishProposedSpellCosts .finalize grantPriority
+            g.finishProposedSpellCosts .finalize grantPriority (drainResCast := drainResCast)
         | .error _ =>
           g.reverseProposedSpell? (resumeContinuation := true)
       | none, none =>
-        g.finishProposedSpellCosts .finalize grantPriority
+        g.finishProposedSpellCosts .finalize grantPriority (drainResCast := drainResCast)
     | .finalize =>
       if prop.kind == .spell &&
           !(g.stillInGame prop.caster && (g.findObject? prop.spellId).any (fun sp =>
@@ -666,255 +666,21 @@ partial def finishProposedSpellCosts (g : Game) (stage : ProposedSpellCostStage)
             sp.zone == .stack && prop.maxCastManaValue?.all (fun mx => g.objectManaValue sp ≤ mx))) then
           return (← g.reverseProposedSpell? (resumeContinuation := true))
         let isResCast := prop.resolutionCast
-        let g := g.changes #[.pending .none, .consecutivePasses 0]
+        let pausedPreCast := match g.pending with | .chooseReplacement .. => true | _ => false
+        let g :=
+          if isResCast && !drainResCast then
+            if pausedPreCast then g else g.change (.pending .none)
+          else
+            g.changes #[.pending .none, .consecutivePasses 0]
         let g := g.becomeCast prop.caster (g.object! prop.spellId) (grantPriority := grantPriority)
         if g.pending != .none || g.afterRandom != .none || g.over then
           return g
         else if isResCast then
-          return (g.ensureControlOwner g.activePlayer).runUntilIdleOrPromptFwd 0
+          return if drainResCast then (g.ensureControlOwner g.activePlayer).runUntilIdleOrPromptFwd 0 else g
         else
           return g.resumeAfterBecomeCast
   let g1 ← runStage { g with taskInsertBase := prevBase.orElse (fun _ => some g.tasks.size) }
   return { g1 with taskInsertBase := prevBase.map (min · g1.tasks.size) }
-
-/-- Announce `{X}`, modes, additional/optional costs, and targets of a spell
-cast while an ability resolves (CR 601.2b–c), then finish casting it. A spell
-that needs a target but has none can't be cast and returns to where it was
-(CR 601.2c / 734.1). -/
-def beginResolutionCastTargets (g : Game) (p : PlayerId) (prop : ProposedSpell) : Game :=
-  let prop := { prop with resolutionCast := true }
-  let g := g.change (.proposedSpell (some prop))
-  let spell := g.object! prop.spellId
-  let face := g.baseCard spell
-  let kwFace := { face with keywords := g.proposedSpellKeywords prop spell }
-  let hasMorphChoice := !prop.kickerAnnounced && g.proposalCanChooseMorph prop
-  let needsKicker :=
-    !prop.kickerAnnounced &&
-      (kwFace.kicker.isSome || hasMorphChoice || g.proposalCanChooseImpending prop)
-  if hasMorphChoice then
-    g.change (.pending (.chooseKicker p))
-      |>.logMsg s!"{(g.player p).name} may kick the spell (CR 702.33 / 601.2b)"
-  else if prop.cost.containsX then
-    g.change (.pending (.chooseX p))
-      |>.logMsg s!"{(g.player p).name} must choose a value for X (CR 107.3a / 601.2b)"
-  else if isModalSpellFace face then
-    let tcs := g.evalLayer3 spell
-    if !(effectiveSpellModes face).any (fun e =>
-        let m := if tcs.isEmpty then e else TextChange.applyEffect tcs e
-        g.modeIsChoosable p m (some prop.spellId)) &&
-        !isReturnUpToTwoGyModal face && !face.allowsZeroTargets then
-      g.reverseProposedSpell (resumeContinuation := true)
-    else
-      g.change (.pending (.chooseMode p))
-        |>.logMsg s!"{(g.player p).name} must choose a mode (CR 601.2b)"
-  else if face.announcesAdditionalCost then
-    g.change (.pending (.chooseAdditionalCost p))
-      |>.logMsg s!"{(g.player p).name} must choose an additional cost (CR 601.2b)"
-  else if needsKicker then
-    g.change (.pending (.chooseKicker p))
-      |>.logMsg s!"{(g.player p).name} may kick the spell (CR 702.33 / 601.2b)"
-  else if let some tag := nextRepeatableCostTag? kwFace prop then
-    g.change (.pending (.chooseRepeatableCost p tag))
-      |>.logMsg s!"{(g.player p).name} may announce how many times to pay the additional cost (CR 601.2b)"
-  else if kwFace.hasGift && !prop.giftAnnounced then
-    g.change (.pending (.chooseGift p))
-      |>.logMsg s!"{(g.player p).name} may promise a gift (CR 702.174)"
-  else if kwFace.teamwork.isSome && !prop.teamworkAnnounced then
-    g.change (.pending (.chooseTeamwork p))
-      |>.logMsg s!"{(g.player p).name} may pay a teamwork cost (CR 702.194)"
-  else if g.proposedNeedsTarget prop then
-    let zeroOk := face.allowsZeroTargets ||
-      (g.currentSpellEffect spell).any (·.allowsZeroTargets) ||
-      g.canSkipCurrentOptionalSlot spell
-    let noLegal :=
-      if g.isAura spell && (g.currentSpellEffect spell).isNone then
-        (g.legalAuraTargetsOf p spell).isEmpty
-      else
-        (g.legalProposedTargets p spell).isEmpty ||
-          (g.currentSpellEffect spell).any (fun eff =>
-            eff.requiresTarget && !g.effectHasEnoughTargets p eff (some spell.id))
-    if noLegal && !zeroOk then
-      g.reverseProposedSpell (resumeContinuation := true)
-        (extraLog := some s!"{face.name} has no legal target and can't be cast")
-    else
-      let what := if g.isAura spell then "a target to enchant" else "a target"
-      g.change (.pending (.chooseTargets p))
-        |>.logMsg s!"{(g.player p).name} must choose {what} (CR 601.2c)"
-  else if prop.cost.includesManaPayment || prop.payLife > 0 || prop.needsSacrificeOther || prop.needsDiscardCard then
-    g.change (.pending (.activateManaAbilities p))
-      |>.logMsg s!"{(g.player p).name} may activate mana abilities (CR 601.2g)"
-  else
-    match g.tapTeamworkCreaturesForProposed prop with
-    | .error _ => g.reverseProposedSpell (resumeContinuation := true)
-    | .ok g1 =>
-      if let .chooseReplacement .. := g1.pending then
-        g1.chainWork (.finishProposedSpellCosts .behold false)
-      else
-        match g1.payBeholdForProposed prop with
-        | .error _ => g.reverseProposedSpell (resumeContinuation := true)
-        | .ok g =>
-          let pausedPreCast := match g.pending with | .chooseReplacement .. => true | _ => false
-          let g := if pausedPreCast then g else g.change (.pending .none)
-          g.becomeCast p (g.object! prop.spellId) (grantPriority := false)
-
-/-- Put a card onto the stack as an ability is resolving. Timing may be
-ignored. The permission does not last after this ability finishes.
-An Aura still announces a target to enchant (CR 601.2c / 303.4). -/
-def castAsPartOfResolution (g : Game) (p : PlayerId) (id : ObjectId)
-    (ignoreTiming := true) (withoutManaCost := true)
-    (exileInstantSorceryInstead := false) (callerCheckpoint := false)
-    (maxManaValue? : Option Nat := none) (onlyExplicitPerm : Bool := false)
-    (grantHasteWhileControlled : Bool := false) : Game :=
-  let clearCkpt (g : Game) : Game :=
-    if g.hasProposalScope then g.change .clearProposalScope else g
-  match g.findObject? id with
-  | none => (clearCkpt g).logMsg "There is no card to cast"
-  | some o =>
-    if !isCastableObject o then
-      (clearCkpt g).logMsg s!"{g.name o} can't be cast"
-    else
-    let rawFace := g.baseCard o
-    let kwFace := { rawFace with keywords := g.currentKeywords o }
-    let perms := g.playPermissionsFor p o
-    let hasPayLifePerm := perms.any (·.payLifeEqualManaValue)
-    let hasNonPayLifePerm :=
-      perms.any (fun pm => !pm.payLifeEqualManaValue) ||
-        (o.zone == .exile && g.mayCastExiledBySource p o)
-    let rawPerm :=
-      if withoutManaCost then none
-      else g.paidResolutionOrigPerm? p o ignoreTiming (face? := some rawFace)
-    let enforceExistingPerm := onlyExplicitPerm || o.isCopy
-    let payLifeOnlyUnpayable :=
-      !withoutManaCost && enforceExistingPerm && rawPerm.isNone && hasPayLifePerm && !hasNonPayLifePerm &&
-        !g.canPayLife p (g.objectManaValue o)
-    let forcedPerm :=
-      withoutManaCost ||
-        (enforceExistingPerm && hasPayLifePerm && !hasNonPayLifePerm) ||
-        rawPerm.any (fun pm =>
-          pm.withoutManaCost || pm.payLifeEqualManaValue || pm.prepareSource.isSome)
-    let hasZonePerms :=
-      !perms.isEmpty || (o.zone == .exile && g.mayCastExiledBySource p o)
-    let cleanPerms :=
-      perms.filter (fun pm =>
-        !pm.withoutManaCost && !pm.payLifeEqualManaValue && pm.prepareSource.isNone) ++
-      (if o.zone == .exile && g.mayCastExiledBySource p o then
-        #[{ player := p, anyMana := true }]
-       else #[]) ++
-      (if !withoutManaCost then
-        #[{ player := p, ignoreTiming := ignoreTiming }]
-       else #[])
-    let morphTimingOk :=
-      ignoreTiming ||
-        (if hasZonePerms then
-          cleanPerms.any (fun pm => pm.ignoreTiming || g.timingAllowsCast p morphSpellFace (ignorePending := true) (card? := some o))
-         else
-          g.timingAllowsCast p morphSpellFace (ignorePending := true) (card? := some o))
-    let canMorph :=
-      !forcedPerm && kwFace.morph.isSome && kwFace.kicker.isNone &&
-        o.zone != .graveyard o.owner &&
-        !g.spellNameForbidden "" &&
-        morphTimingOk
-    let frontTimingOk :=
-      ignoreTiming || rawPerm.any (·.ignoreTiming) ||
-        g.timingAllowsCast p rawFace (ignorePending := true) (card? := some o)
-    let frontLegalExceptTiming :=
-      !g.isLand o && !g.spellNameForbidden rawFace.name && g.graveyardCastThresholdMet p o.id rawFace
-    if g.cantCastSpellsThisTurn p then
-      (clearCkpt g).logMsg "You can't cast spells this turn (CR 101.2)"
-    else if g.splitSecondOnStack then
-      (clearCkpt g).logMsg s!"{g.name o} can't be cast while a spell with split second is on the stack (ruling 839)"
-    else if g.combatLocksNonManaAbilities then
-      (clearCkpt g).logMsg "During combat, players can't cast spells (Yuriko, Blade of the Mighty)"
-    else if g.opponentsCantCastOnActiveTurn p then
-      (clearCkpt g).logMsg "Opponents can't cast spells during that player's turn"
-    else if payLifeOnlyUnpayable then
-      (clearCkpt g).logMsg s!"{(g.player p).name} can't pay {g.objectManaValue o} life to cast {rawFace.name} (CR 119.4)"
-    else if g.isLand o && !canMorph then
-      (clearCkpt g).logMsg s!"{g.name o} can't be cast"
-    else if !canMorph && maxManaValue?.any (fun mx => g.actualCastManaValue o rawFace > mx) then
-      (clearCkpt g).logMsg s!"{rawFace.name}'s mana value exceeds {maxManaValue?.getD 0} (CR 701.57a)"
-    else if !canMorph && g.spellNameForbidden rawFace.name then
-      (clearCkpt g).logMsg s!"Spells named {rawFace.name} can't be cast"
-    else if !canMorph && !g.graveyardCastThresholdMet p o.id rawFace then
-      (clearCkpt g).logMsg s!"{rawFace.name} cannot be cast right now"
-    else if !(if frontLegalExceptTiming then frontTimingOk || canMorph else canMorph) then
-      (clearCkpt g).logMsg s!"{g.name o} cannot be cast now (timing)"
-    else
-      let name := g.name o
-      let original := o
-      let origSnap := g.snapshot o
-      let fromGy := original.zone == .graveyard original.owner
-      let freePerm? : Option PlayPermission :=
-        (g.paidResolutionOrigPerm? p o ignoreTiming (face? := some rawFace)).filter (·.withoutManaCost)
-      let origPerm : Option PlayPermission :=
-        if withoutManaCost then
-          match freePerm? with
-          | some pm =>
-            some { pm with
-              withoutManaCost := true
-              payLifeEqualManaValue := false
-              ignoreTiming := pm.ignoreTiming || ignoreTiming }
-          | none =>
-            some { player := p, withoutManaCost := true, ignoreTiming := ignoreTiming }
-        else
-          some (rawPerm.getD { player := p, ignoreTiming := ignoreTiming })
-      let altCostUsed :=
-        withoutManaCost ||
-          origPerm.any (fun pm => pm.withoutManaCost || pm.payLifeEqualManaValue)
-      let wasCopy := original.isCopy
-      let g :=
-        if callerCheckpoint && g.hasProposalScope then g
-        else g.pushProposalScope p (.spell false)
-      (g.withFreshTaskScope fun g =>
-        let (g, newId) := g.move id .stack (some p) (verb := some .cast) (actor := some p)
-          (isCopy := some wasCopy)
-        match (g.findObject? newId).filter (·.zone == .stack) with
-        | none =>
-          ((clearCkpt g).logMsg s!"{name} cannot be moved to the stack", ())
-        | some spellObj =>
-          let g :=
-            if exileInstantSorceryInstead && fromGy then
-              g.createEffect (.exileInstantSorceryInstead newId)
-            else g
-          let stackFace := g.baseCard spellObj
-          let g := g.putStackEntry p newId
-          let way : CastWay :=
-            if withoutManaCost then .alternative "withoutManaCost"
-            else if rawPerm.isSome then .alternative "permission"
-            else .normal
-          let g := g.record (GameEvent.proposed g.turnNumber newId p original.zone way)
-          let g := g.logMsg s!"{(g.player p).name} casts {name} as the ability resolves"
-          let preSpell := { spellObj with
-            id := original.id
-            zone := original.zone
-            exiledBy := original.exiledBy
-            controller := some p }
-          -- CR 702.34a: casting as an ability resolves is never a Flashback cast, so a
-          -- graveyard card (Bilbo's `mayCastFromGraveyard`) pays its normal mana cost.
-          let cost := g.playManaCost preSpell stackFace (origPerm := origPerm)
-            (flashback := some false)
-            (explicitAltCost := false)
-            (useImplicitPermissions := false)
-          let lifeInstead :=
-            if !withoutManaCost && origPerm.any (·.payLifeEqualManaValue) then
-              g.objectManaValue spellObj
-            else 0
-          let needsSacrifice := (g.mandatorySacrificeFilterFor? spellObj stackFace).isSome
-          (g.beginResolutionCastTargets p {
-            caster := p
-            cost
-            spellId := newId
-            original
-            originalSnapshot := origSnap
-            origPerm
-            needsSacrificeOther := needsSacrifice
-            payLife := lifeInstead
-            alternativeCost := altCostUsed
-            resolutionCast := true
-            resolutionIgnoreTiming := ignoreTiming
-            grantHasteWhileControlled
-            maxCastManaValue? := maxManaValue?
-          }, ())).1
 
 /-- After a trigger's targets (and any damage division) are fully announced,
 prompt the next trigger that needs targets or continue the CR 603.3b
@@ -1040,107 +806,435 @@ def beginActivationPayment (g : Game) (prop : ProposedSpell) : Except String Gam
     return g
   return g.resumeAfterBecomeCast
 
-/-- Continue after CR 601.2c: determine the total cost (601.2f), then mana
-abilities (601.2g). Additional-cost *choices* are announced earlier, at 601.2b. -/
-def afterTargetsChosen (g : Game) : Game :=
-  match g.proposedSpell with
+/-- Stage of the CR 601.2b–g proposal announcement window (`Game.advanceProposalWindow`). -/
+inductive ProposalStage where
+  /-- Fresh entry (Morph → X → Mode → AdditionalCost → Impending → Kicker → Repeatable → Gift → Teamwork → Targets → Payment). -/
+  | entry
+  /-- After declining Morph (X → Mode → AdditionalCost → ...). -/
+  | afterMorph
+  /-- After announcing `{X}` (Mode → AdditionalCost → ...). -/
+  | afterX
+  /-- After announcing mode(s) (AdditionalCost → Impending → Kicker → ...). -/
+  | afterModes
+  /-- After announcing additional or optional/alternative costs (Impending → Kicker → Repeatable → Gift → Teamwork → Targets → Payment). -/
+  | afterAdditionalCost
+  /-- After announcing targets (lock in target cost mods → ManaAbilities or immediate payment). -/
+  | afterTargets
+deriving DecidableEq, Inhabited, BEq
+
+private def ProposalStage.rank : ProposalStage → Nat
+  | .entry => 0
+  | .afterMorph => 1
+  | .afterX => 2
+  | .afterModes => 3
+  | .afterAdditionalCost => 4
+  | .afterTargets => 5
+
+/-- Single CR 601.2b–g proposal state machine replacing the duplicated stage ladders
+across `CastSpell`, `ProposalResume`, `Decisions`, `PriorityActions`, and `Activation`. -/
+def advanceProposalWindow (g : Game) (stage : ProposalStage)
+    (prop? : Option ProposedSpell := none)
+    (drainResCast : Bool := true)
+    (beginCastingLog? : Option String := none) : Game :=
+  match prop? <|> g.proposedSpell with
   | none => g
-  | some _ =>
-    let g := g.lockInTargetCostReduction
-    match g.proposedSpell with
-    | none => g
-    | some prop =>
-      if prop.cost.includesManaPayment || prop.payLife > 0 || prop.needsSacrificeOther ||
-          prop.needsDiscardCard then
-        (g.change (.pending (.activateManaAbilities prop.caster))).logMsg
-          s!"{(g.player prop.caster).name} may activate mana abilities (CR 601.2g)"
-      else if prop.kind == .activatedAbility then
-        match g.beginActivationPayment prop with
-        | .ok g => g
-        | .error _ => g.reverseProposedSpell (resumeContinuation := true)
-      else
-        let isResCast := prop.resolutionCast
-        match g.finishProposedSpellCosts .teamwork (!isResCast) with
-        | .ok g => g
-        | .error _ => g.reverseProposedSpell (resumeContinuation := true)
-
-/-- After CR 601.2b additional-cost announcement, continue through optional
-costs (kicker, gift, teamwork), then targets (601.2c) or cost determination (601.2f). -/
-def afterAdditionalCostAnnounced (g : Game) : Game :=
-  match g.proposedSpell, g.proposedSpell.bind (fun prop => g.findObject? prop.spellId) with
-  | some prop, some spell =>
+  | some prop =>
     let p := prop.caster
-    let face := g.baseCard spell
-    let kwFace := { face with keywords := g.proposedSpellKeywords prop spell }
-    let needsKicker :=
-      !prop.kickerAnnounced &&
-        (kwFace.kicker.isSome || g.proposalCanChooseMorph prop || g.proposalCanChooseImpending prop)
-    if needsKicker then
-      (g.change (.pending (.chooseKicker p))).logMsg
-        s!"{(g.player p).name} may kick the spell (CR 702.33 / 601.2b)"
-    else if let some tag := nextRepeatableCostTag? kwFace prop then
-      (g.change (.pending (.chooseRepeatableCost p tag))).logMsg
-        s!"{(g.player p).name} may announce how many times to pay the additional cost (CR 601.2b)"
-    else if kwFace.hasGift && !prop.giftAnnounced then
-      (g.change (.pending (.chooseGift p))).logMsg
-        s!"{(g.player p).name} may promise a gift (CR 702.174)"
-    else if kwFace.teamwork.isSome && !prop.teamworkAnnounced then
-      (g.change (.pending (.chooseTeamwork p))).logMsg
-        s!"{(g.player p).name} may pay a teamwork cost (CR 702.194)"
-    else if g.proposedNeedsTarget prop then
-      let zeroOk := face.allowsZeroTargets ||
-        (g.currentSpellEffect spell).any (·.allowsZeroTargets) ||
-        g.canSkipCurrentOptionalSlot spell
-      let noLegal :=
-        if g.isAura spell && (g.currentSpellEffect spell).isNone then
-          (g.legalAuraTargetsOf p spell).isEmpty
-        else
-          (g.legalProposedTargets p spell).isEmpty ||
-            (g.currentSpellEffect spell).any (fun eff =>
-              eff.requiresTarget && !g.effectHasEnoughTargets p eff (some spell.id))
-      if prop.kind == .spell && noLegal && !zeroOk then
-        g.reverseProposedSpell (resumeContinuation := true)
-          (extraLog := some s!"{face.name} has no legal target and can't be cast")
+    let pl := g.player p
+    let r := stage.rank
+    let openPrompt (pend : Pending) (msg : String) : Game :=
+      let g := match beginCastingLog? with | some l => g.logMsg l | none => g
+      let g :=
+        if prop?.isSome then g.changes #[.pending pend, .proposedSpell (some prop)]
+        else g.change (.pending pend)
+      g.logMsg msg
+    let ensureStoredProp (g : Game) : Game :=
+      if prop?.isSome then g.change (.proposedSpell (some prop)) else g
+    let finalizePayment (g : Game) : Game :=
+      if prop.kind == .spell && !prop.resolutionCast && stage == .entry && prop?.isSome &&
+          !prop.cost.includesManaPayment && prop.payLife == 0 &&
+          !prop.needsSacrificeOther && !prop.needsDiscardCard &&
+          prop.sneakAttacker.isNone && prop.beamMeUpCreature.isNone &&
+          !prop.teamworkPaid && prop.needsBehold.isNone then
+        match g.findObject? prop.spellId with
+        | some spellObj => (g.becomeCast p spellObj).resumeAfterBecomeCast
+        | none => g.reverseProposedSpell (resumeContinuation := true)
+      else if prop.kind == .spell && !prop.resolutionCast && r ≤ 2 &&
+          (prop.sneakAttacker.isSome || prop.beamMeUpCreature.isSome) then
+        openPrompt (.activateManaAbilities p) s!"{pl.name} may activate mana abilities (CR 601.2g)"
       else
-        let what := if g.isAura spell then "a target to enchant" else "a target"
-        (g.change (.pending (.chooseTargets p))).logMsg
-          s!"{(g.player p).name} must choose {what} (CR 601.2c)"
+        let g := ensureStoredProp g
+        let g := if stage == .afterTargets then g.lockInTargetCostReduction else g
+        let prop := g.proposedSpell.getD prop
+        let needsManaWindow : Bool :=
+          if prop.kind == .activatedAbility && stage != .afterTargets then
+            prop.cost.includesManaPayment || prop.needsSacrificeOther
+          else
+            prop.cost.includesManaPayment || prop.payLife > 0 ||
+              prop.needsSacrificeOther || prop.needsDiscardCard
+        if needsManaWindow then
+          let g := match beginCastingLog? with | some l => g.logMsg l | none => g
+          (g.change (.pending (.activateManaAbilities p))).logMsg
+            s!"{pl.name} may activate mana abilities (CR 601.2g)"
+        else if prop.kind == .activatedAbility then
+          match g.beginActivationPayment prop with
+          | .ok g' => g'
+          | .error _ => g.reverseProposedSpell (resumeContinuation := true)
+        else
+          match g.finishProposedSpellCosts .teamwork (!prop.resolutionCast)
+              (drainResCast := drainResCast) with
+          | .ok g' => g'
+          | .error _ => g.reverseProposedSpell (resumeContinuation := true)
+    if prop.kind == .activatedAbility then
+      let needsX := prop.loyaltyX || prop.removePlusOneX || prop.cost.containsX
+      let needsMode := prop.activation.any (·.isModal)
+      let needsTarget :=
+        match prop.activation with
+        | some ab => !ab.isModal && (g.expandEachOpponentEffect p ab.effect).requiresTarget
+        | none => g.proposedNeedsTarget prop
+      if r ≤ 1 && needsX then
+        openPrompt (.chooseX p) s!"{pl.name} must choose a value for X (CR 107.3a / 601.2b)"
+      else if r ≤ 2 && needsMode then
+        openPrompt (.chooseMode p) s!"{pl.name} must choose a mode (CR 601.2b)"
+      else if r ≤ 4 && needsTarget then
+        openPrompt (.chooseTargets p) s!"{pl.name} must choose a target (CR 601.2c)"
+      else
+        finalizePayment g
+    else if stage == .afterTargets then
+      finalizePayment g
     else
-      g.afterTargetsChosen
-  | some prop, none =>
-    if g.proposedNeedsTarget prop then
-      (g.change (.pending (.chooseTargets prop.caster))).logMsg
-        s!"{(g.player prop.caster).name} must choose a target (CR 601.2c)"
-    else
-      g.afterTargetsChosen
-  | none, _ => g
+      match g.findObject? prop.spellId with
+      | none =>
+        if g.proposedNeedsTarget prop then
+          openPrompt (.chooseTargets p) s!"{pl.name} must choose a target (CR 601.2c)"
+        else
+          finalizePayment g
+      | some spell =>
+        let face := g.baseCard spell
+        let kwFace := { face with keywords := g.proposedSpellKeywords prop spell }
+        if r == 0 && g.proposalCanChooseMorph prop then
+          openPrompt (.chooseAlternativeCast p .morph)
+            s!"{pl.name} may cast the spell face down (CR 702.37 / 601.2b)"
+        else if r ≤ 1 && prop.cost.containsX then
+          openPrompt (.chooseX p)
+            s!"{pl.name} must choose a value for X (CR 107.3a / 601.2b)"
+        else if r ≤ 2 && isModalSpellFace face then
+          let tcs := g.evalLayer3 spell
+          if prop.resolutionCast &&
+              !(effectiveSpellModes face).any (fun e =>
+                let m := if tcs.isEmpty then e else TextChange.applyEffect tcs e
+                g.modeIsChoosable p m (some prop.spellId)) &&
+              !isReturnUpToTwoGyModal face && !face.allowsZeroTargets then
+            (ensureStoredProp g).reverseProposedSpell (resumeContinuation := true)
+          else
+            let cite := if prop.resolutionCast || stage == .afterMorph then "CR 601.2b" else "CR 601.2b / 700.2"
+            openPrompt (.chooseMode p) s!"{pl.name} must choose a mode ({cite})"
+        else if r ≤ 3 && face.announcesAdditionalCost then
+          openPrompt (.chooseAdditionalCost p)
+            s!"{pl.name} must choose an additional cost (CR 601.2b)"
+        else if g.proposalCanChooseImpending prop then
+          openPrompt (.chooseAlternativeCast p .impending)
+            s!"{pl.name} may cast the spell for its impending cost (CR 702.176 / 601.2b)"
+        else if !prop.kickerAnnounced && kwFace.kicker.isSome then
+          openPrompt (.chooseKicker p)
+            s!"{pl.name} may kick the spell (CR 702.33 / 601.2b)"
+        else if let some tag := nextRepeatableCostTag? kwFace prop then
+          openPrompt (.chooseRepeatableCost p tag)
+            s!"{pl.name} may announce how many times to pay the additional cost (CR 601.2b)"
+        else if kwFace.hasGift && !prop.giftAnnounced then
+          openPrompt (.chooseGift p)
+            s!"{pl.name} may promise a gift (CR 702.174)"
+        else if kwFace.teamwork.isSome && !prop.teamworkAnnounced then
+          openPrompt (.chooseTeamwork p)
+            s!"{pl.name} may pay a teamwork cost (CR 702.194)"
+        else if g.proposedNeedsTarget prop then
+          let zeroOk := face.allowsZeroTargets ||
+            (g.currentSpellEffect spell).any (·.allowsZeroTargets) ||
+            g.canSkipCurrentOptionalSlot spell
+          let noLegal :=
+            if g.isAura spell && (g.currentSpellEffect spell).isNone then
+              (g.legalAuraTargetsOf p spell).isEmpty
+            else
+              (g.legalProposedTargets p spell).isEmpty ||
+                (g.currentSpellEffect spell).any (fun eff =>
+                  eff.requiresTarget && !g.effectHasEnoughTargets p eff (some spell.id))
+          if (prop.resolutionCast || stage != .entry) && prop.kind == .spell && noLegal && !zeroOk then
+            (ensureStoredProp g).reverseProposedSpell (resumeContinuation := true)
+              (extraLog := some s!"{face.name} has no legal target and can't be cast")
+          else
+            let what := if g.isAura spell then "a target to enchant" else "a target"
+            openPrompt (.chooseTargets p) s!"{pl.name} must choose {what} (CR 601.2c)"
+        else
+          finalizePayment g
 
-/-- After the modes are chosen: additional costs, kicker, gift, and teamwork,
-then targets (CR 601.2b–c). -/
-def afterModesChosen (g : Game) (p : PlayerId) : Game :=
-  match g.proposedSpell, g.proposedSpell.bind (fun prop => g.findObject? prop.spellId) with
-  | some prop, some spell =>
-    let face := g.baseCard spell
-    let kwFace := { face with keywords := g.proposedSpellKeywords prop spell }
-    let needsKicker :=
-      !prop.kickerAnnounced &&
-        (kwFace.kicker.isSome || g.proposalCanChooseMorph prop || g.proposalCanChooseImpending prop)
-    if face.announcesAdditionalCost then
-      (g.change (.pending (.chooseAdditionalCost p))).logMsg
-        s!"{(g.player p).name} must choose an additional cost (CR 601.2b)"
-    else if needsKicker then
-      (g.change (.pending (.chooseKicker p))).logMsg
-        s!"{(g.player p).name} may kick the spell (CR 702.33 / 601.2b)"
-    else if let some tag := nextRepeatableCostTag? kwFace prop then
-      (g.change (.pending (.chooseRepeatableCost p tag))).logMsg
-        s!"{(g.player p).name} may announce how many times to pay the additional cost (CR 601.2b)"
-    else if kwFace.hasGift && !prop.giftAnnounced then
-      (g.change (.pending (.chooseGift p))).logMsg s!"{(g.player p).name} may promise a gift (CR 702.174)"
-    else if kwFace.teamwork.isSome && !prop.teamworkAnnounced then
-      (g.change (.pending (.chooseTeamwork p))).logMsg
-        s!"{(g.player p).name} may pay a teamwork cost (CR 702.194)"
-    else g.afterAdditionalCostAnnounced
-  | _, _ => g
+/-- Announce `{X}`, modes, additional/optional costs, and targets of a spell
+cast while an ability resolves (CR 601.2b–c), then finish casting it. -/
+def beginResolutionCastTargets (g : Game) (p : PlayerId) (prop : ProposedSpell) : Game :=
+  let _ := p
+  g.advanceProposalWindow .entry (prop? := some { prop with resolutionCast := true }) (drainResCast := false)
+
+/-- Continue after CR 601.2c: lock in target cost reductions, then open mana
+abilities (601.2g) or finish paying costs. -/
+def afterTargetsChosen (g : Game) : Game :=
+  g.advanceProposalWindow .afterTargets
+
+/-- After CR 601.2b additional-cost or optional-cost announcement, continue
+through remaining optional costs, targets (601.2c), or cost payment (601.2f–g). -/
+def afterAdditionalCostAnnounced (g : Game) : Game :=
+  g.advanceProposalWindow .afterAdditionalCost
+
+/-- After modes are chosen: additional costs, optional/alternative costs, then
+targets (CR 601.2b–c). -/
+def afterModesChosen (g : Game) (_p : PlayerId) : Game :=
+  g.advanceProposalWindow .afterModes
+
+/-- Declarative specification for `Game.beginSpellProposal`, unifying normal
+priority casts (`CastSpell.castSpell`), resolution casts (`castAsPartOfResolution`),
+and free-copy resolution casts (`ResolutionChoices.executeResolutionCast`). -/
+structure SpellProposalSpec where
+  caster : PlayerId
+  card : GameObject
+  origPerm : Option PlayPermission := none
+  way : CastWay := .normal
+  isCopy : Option Bool := none
+  overridePrinted : Option CardDef := none
+  adventurerCard : Option CardDef := none
+  moveCause : Option EventCause := some (.gameRule .spellCast)
+  callerCheckpoint : Bool := false
+  grantPriorityOnComplete : Bool := true
+  resolutionCast : Bool := false
+  resolutionIgnoreTiming : Bool := true
+  grantHasteWhileControlled : Bool := false
+  maxCastManaValue? : Option Nat := none
+  isFlashbackCast : Bool := false
+  hadFlashbackPerm : Bool := false
+  exileInstantSorceryInstead : Bool := false
+  fromTop : Bool := false
+  sneakAttacker : Option ObjectId := none
+  sneakCost : Option ManaCost := none
+  beamMeUpCreature : Option ObjectId := none
+  beamMeUpCost : Option ManaCost := none
+  needsDiscardCard : Bool := false
+  alternativeCost : Bool := false
+  payLifeWhenPerm : Bool := true
+  extraChanges : Array EngineChange := #[]
+  castLog? : Option String := none
+  beginCastingLog? : Option String := none
+  drainResCast : Bool := false
+
+/-- Move `spec.card` onto the stack inside a `.proposalScope`, compute its initial
+CR 601.2f cost and `ProposedSpell`, and enter `Game.advanceProposalWindow .entry`. -/
+def beginSpellProposal (g : Game) (spec : SpellProposalSpec) : Except String (Game × ObjectId) := do
+  let p := spec.caster
+  let original := spec.card
+  let origSnap := g.snapshot original
+  let fromGy := original.zone == .graveyard original.owner
+  let g :=
+    if spec.callerCheckpoint && g.hasProposalScope then g
+    else g.pushProposalScope p (.spell spec.grantPriorityOnComplete)
+  let prevBase := g.taskInsertBase
+  let run (g : Game) : Except String (Game × ObjectId) := do
+    let (g, newId) := g.move original.id .stack (some p) (verb := some .cast) (actor := some p)
+      (isCopy := spec.isCopy)
+      (overridePrinted := spec.overridePrinted)
+      (adventurerCard := spec.adventurerCard)
+      (cause := spec.moveCause)
+    let some spellObj := (g.findObject? newId).filter (·.zone == .stack)
+      | throw s!"{original.printed.name} cannot be moved to the stack"
+    let g :=
+      if spec.hadFlashbackPerm && spec.isFlashbackCast then
+        g.createEffect (.flashbackUntilEot newId) (cause := some (.gameRule .spellCast))
+      else g
+    let g :=
+      if spec.exileInstantSorceryInstead && fromGy then
+        g.createEffect (.exileInstantSorceryInstead newId)
+      else g
+    let g :=
+      if !spec.resolutionCast then
+        match spec.origPerm.bind (·.prepareSource) with
+        | some src =>
+          match g.findObject? src with
+          | some perm =>
+            let permName := g.name perm
+            (g.record (GameEvent.designation g.turnNumber (g.snapshot perm) .prepared false
+              (cause := .gameRule .spellCast))).logMsg
+              s!"{permName} is no longer prepared"
+          | none => g
+        | none => g
+      else g
+    let g := if spec.fromTop then g.change (.castingFromTop true) else g
+    let g := g.putStackEntry p newId
+    let g := g.record (GameEvent.proposed g.turnNumber newId p original.zone spec.way)
+    let g := if spec.extraChanges.isEmpty then g else g.changes spec.extraChanges
+    let g := match spec.castLog? with | some l => g.logMsg l | none => g
+    let spellObj := (g.findObject? newId).getD spellObj
+    let stackFace := g.baseCard spellObj
+    let preSpell := { spellObj with
+      id := original.id
+      zone := original.zone
+      exiledBy := original.exiledBy
+      controller := some p }
+    let (costFace, hasExplicitAlt, fbFlag) : CardDef × Bool × Bool :=
+      match spec.sneakCost, spec.beamMeUpCost with
+      | some c, _ => ({ stackFace with manaCost := c }, true, spec.isFlashbackCast)
+      | _, some c => ({ stackFace with manaCost := c }, true, false)
+      | none, none => (stackFace, false, spec.isFlashbackCast)
+    let cost := g.playManaCost preSpell costFace
+      (origPerm := spec.origPerm)
+      (flashback := some fbFlag)
+      (explicitAltCost := hasExplicitAlt)
+      (useImplicitPermissions := false)
+    let lifeInstead :=
+      if spec.payLifeWhenPerm && spec.origPerm.any (·.payLifeEqualManaValue) then
+        g.objectManaValue spellObj
+      else 0
+    let needsSacrifice := (g.mandatorySacrificeFilterFor? spellObj stackFace).isSome
+    let prop : ProposedSpell := {
+      caster := p
+      cost
+      spellId := newId
+      original
+      originalSnapshot := origSnap
+      origPerm := spec.origPerm
+      needsSacrificeOther := needsSacrifice
+      needsDiscardCard := spec.needsDiscardCard
+      payLife := lifeInstead
+      sneakAttacker := spec.sneakAttacker
+      beamMeUpCreature := spec.beamMeUpCreature
+      alternativeCost := spec.alternativeCost
+      resolutionCast := spec.resolutionCast
+      resolutionIgnoreTiming := spec.resolutionIgnoreTiming
+      grantHasteWhileControlled := spec.grantHasteWhileControlled
+      maxCastManaValue? := spec.maxCastManaValue?
+    }
+    let g' := g.advanceProposalWindow .entry (prop? := some prop)
+      (drainResCast := spec.drainResCast)
+      (beginCastingLog? := spec.beginCastingLog?)
+    return (g', newId)
+  let (g1, newId) ← run { g with taskInsertBase := prevBase.orElse (fun _ => some g.tasks.size) }
+  return ({ g1 with taskInsertBase := prevBase.map (min · g1.tasks.size) }, newId)
+
+/-- Put a card onto the stack as an ability is resolving. Timing may be
+ignored. The permission does not last after this ability finishes.
+An Aura still announces a target to enchant (CR 601.2c / 303.4). -/
+def castAsPartOfResolution (g : Game) (p : PlayerId) (id : ObjectId)
+    (ignoreTiming := true) (withoutManaCost := true)
+    (exileInstantSorceryInstead := false) (callerCheckpoint := false)
+    (maxManaValue? : Option Nat := none) (onlyExplicitPerm : Bool := false)
+    (grantHasteWhileControlled : Bool := false) : Game :=
+  let clearCkpt (g : Game) : Game :=
+    if g.hasProposalScope then g.change .clearProposalScope else g
+  match g.findObject? id with
+  | none => (clearCkpt g).logMsg "There is no card to cast"
+  | some o =>
+    if !isCastableObject o then
+      (clearCkpt g).logMsg s!"{g.name o} can't be cast"
+    else
+    let rawFace := g.baseCard o
+    let kwFace := { rawFace with keywords := g.currentKeywords o }
+    let perms := g.playPermissionsFor p o
+    let hasPayLifePerm := perms.any (·.payLifeEqualManaValue)
+    let hasNonPayLifePerm :=
+      perms.any (fun pm => !pm.payLifeEqualManaValue) ||
+        (o.zone == .exile && g.mayCastExiledBySource p o)
+    let rawPerm :=
+      if withoutManaCost then none
+      else g.paidResolutionOrigPerm? p o ignoreTiming (face? := some rawFace)
+    let enforceExistingPerm := onlyExplicitPerm || o.isCopy
+    let payLifeOnlyUnpayable :=
+      !withoutManaCost && enforceExistingPerm && rawPerm.isNone && hasPayLifePerm && !hasNonPayLifePerm &&
+        !g.canPayLife p (g.objectManaValue o)
+    let forcedPerm :=
+      withoutManaCost ||
+        (enforceExistingPerm && hasPayLifePerm && !hasNonPayLifePerm) ||
+        rawPerm.any (fun pm =>
+          pm.withoutManaCost || pm.payLifeEqualManaValue || pm.prepareSource.isSome)
+    let hasZonePerms :=
+      !perms.isEmpty || (o.zone == .exile && g.mayCastExiledBySource p o)
+    let cleanPerms :=
+      (g.allPlayPermissionsFor p o).filter PlayPermission.isCleanAlt ++
+      (if !withoutManaCost then #[{ player := p, ignoreTiming := ignoreTiming }] else #[])
+    let morphTimingOk :=
+      ignoreTiming ||
+        (if hasZonePerms then
+          cleanPerms.any (fun pm => pm.ignoreTiming || g.timingAllowsCast p morphSpellFace (ignorePending := true) (card? := some o))
+         else
+          g.timingAllowsCast p morphSpellFace (ignorePending := true) (card? := some o))
+    let canMorph :=
+      !forcedPerm && kwFace.morph.isSome &&
+        o.zone != .graveyard o.owner &&
+        !g.spellNameForbidden "" &&
+        morphTimingOk
+    let frontTimingOk :=
+      ignoreTiming || rawPerm.any (·.ignoreTiming) ||
+        g.timingAllowsCast p rawFace (ignorePending := true) (card? := some o)
+    let frontLegalExceptTiming :=
+      !g.isLand o && !g.spellNameForbidden rawFace.name && g.graveyardCastThresholdMet p o.id rawFace
+    if g.cantCastSpellsThisTurn p then
+      (clearCkpt g).logMsg "You can't cast spells this turn (CR 101.2)"
+    else if g.splitSecondOnStack then
+      (clearCkpt g).logMsg s!"{g.name o} can't be cast while a spell with split second is on the stack (ruling 839)"
+    else if g.combatLocksNonManaAbilities then
+      (clearCkpt g).logMsg "During combat, players can't cast spells (Yuriko, Blade of the Mighty)"
+    else if g.opponentsCantCastOnActiveTurn p then
+      (clearCkpt g).logMsg "Opponents can't cast spells during that player's turn"
+    else if payLifeOnlyUnpayable then
+      (clearCkpt g).logMsg s!"{(g.player p).name} can't pay {g.objectManaValue o} life to cast {rawFace.name} (CR 119.4)"
+    else if g.isLand o && !canMorph then
+      (clearCkpt g).logMsg s!"{g.name o} can't be cast"
+    else if !canMorph && maxManaValue?.any (fun mx => g.actualCastManaValue o rawFace > mx) then
+      (clearCkpt g).logMsg s!"{rawFace.name}'s mana value exceeds {maxManaValue?.getD 0} (CR 701.57a)"
+    else if !canMorph && g.spellNameForbidden rawFace.name then
+      (clearCkpt g).logMsg s!"Spells named {rawFace.name} can't be cast"
+    else if !canMorph && !g.graveyardCastThresholdMet p o.id rawFace then
+      (clearCkpt g).logMsg s!"{rawFace.name} cannot be cast right now"
+    else if !(if frontLegalExceptTiming then frontTimingOk || canMorph else canMorph) then
+      (clearCkpt g).logMsg s!"{g.name o} cannot be cast now (timing)"
+    else
+      let name := g.name o
+      let freePerm? : Option PlayPermission :=
+        (g.paidResolutionOrigPerm? p o ignoreTiming (face? := some rawFace)).filter (·.withoutManaCost)
+      let origPerm : Option PlayPermission :=
+        if withoutManaCost then
+          match freePerm? with
+          | some pm =>
+            some { pm with
+              withoutManaCost := true
+              payLifeEqualManaValue := false
+              ignoreTiming := pm.ignoreTiming || ignoreTiming }
+          | none =>
+            some { player := p, withoutManaCost := true, ignoreTiming := ignoreTiming }
+        else
+          some (rawPerm.getD { player := p, ignoreTiming := ignoreTiming })
+      let altCostUsed :=
+        withoutManaCost ||
+          origPerm.any (fun pm => pm.withoutManaCost || pm.payLifeEqualManaValue)
+      let way : CastWay :=
+        if withoutManaCost then .alternative "withoutManaCost"
+        else if rawPerm.isSome then .alternative "permission"
+        else .normal
+      match g.beginSpellProposal {
+        caster := p
+        card := o
+        origPerm
+        way
+        isCopy := some o.isCopy
+        moveCause := none
+        callerCheckpoint
+        grantPriorityOnComplete := false
+        resolutionCast := true
+        resolutionIgnoreTiming := ignoreTiming
+        grantHasteWhileControlled
+        maxCastManaValue? := maxManaValue?
+        isFlashbackCast := false
+        exileInstantSorceryInstead
+        alternativeCost := altCostUsed
+        payLifeWhenPerm := !withoutManaCost
+        castLog? := some s!"{(g.player p).name} casts {name} as the ability resolves"
+        drainResCast := false
+      } with
+      | .ok (g', _) => g'
+      | .error _ => (clearCkpt g).logMsg s!"{name} cannot be moved to the stack"
 
 /-- Finish an in-game `--norandom` result: drain active tasks on the trampoline
 and complete active resolutions once idle. -/

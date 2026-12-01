@@ -852,7 +852,7 @@ section Phase61Item3EventAlignment
     (insertObject g0 morphDef p0 (.hand p0)).record
       (GameEvent.manaAdded g0.turnNumber p0 #[{ mana := .colorless }, { mana := .colorless }, { mana := .colorless }])
   let gMProp := mustApply gM0 p0 (.cast (gM0.player p0).hand.back!)
-  let gMAnn := mustApply gMProp p0 (.announceKicker true)
+  let gMAnn := mustApply gMProp p0 (.announceAlternativeCast true)
   let gMCast := mustApply gMAnn p0 .pay
   let mStackId := gMCast.stack.back!.objectId
   let mHistIdx := gMCast.events.size
@@ -861,7 +861,7 @@ section Phase61Item3EventAlignment
     (insertObject g0 impDef p0 (.hand p0)).record
       (GameEvent.manaAdded g0.turnNumber p0 #[{ mana := .colorless }, { mana := .colorless }])
   let gIProp := mustApply gI0 p0 (.cast (gI0.player p0).hand.back!)
-  let gIAnn := mustApply gIProp p0 (.announceKicker true)
+  let gIAnn := mustApply gIProp p0 (.announceAlternativeCast true)
   let gICast := mustApply gIAnn p0 .pay
   let iStackId := gICast.stack.back!.objectId
   let iHistIdx := gICast.events.size
@@ -1021,8 +1021,8 @@ section Phase61Item4EventAlignment
       (GameEvent.manaAdded g0.turnNumber p0
         #[{ mana := .colorless }, { mana := .colorless }, { mana := .colorless }, { mana := .colored .green }])
   let gMorphXCast := mustApply gMorphX0 p0 (.cast (gMorphX0.player p0).hand.back!)
-  let gMorphXAccept := mustApply gMorphXCast p0 (.announceKicker true)
-  let gMorphXDecline := mustApply gMorphXCast p0 (.announceKicker false)
+  let gMorphXAccept := mustApply gMorphXCast p0 (.announceAlternativeCast true)
+  let gMorphXDecline := mustApply gMorphXCast p0 (.announceAlternativeCast false)
   --     (ii) Layer-6 Teamwork on a `{X}` spell: `announceX` opens `.chooseTeamwork`, AND
   --          `announceTeamwork` accepts Layer-6 granted Teamwork cleanly!
   let twLordDef : CardDef := {
@@ -1085,7 +1085,7 @@ section Phase61Item4EventAlignment
   let gOptKCast := mustApply gOptK0 p0 (.cast (gOptK0.player p0).hand.back!)
   let gOptKAfter := mustApply gOptKCast p0 (.announceKicker false)
   let layer6PropContsOk :=
-    mustHold "4b_morphCastPending" (gMorphXCast.pending == .chooseKicker p0) &&
+    mustHold "4b_morphCastPending" (gMorphXCast.pending == .chooseAlternativeCast p0 .morph) &&
     mustHold "4b_morphAcceptLog" (gMorphXAccept.log.any (fun s => (s.splitOn "face down").length > 1)) &&
     mustHold "4b_morphNoKicksLog" (!gMorphXAccept.log.any (fun s => (s.splitOn "kicks").length > 1)) &&
     mustHold "4b_morphDeclineChooseX" (gMorphXDecline.pending == .chooseX p0) &&
@@ -1153,7 +1153,7 @@ section Phase61Item4EventAlignment
       { body := .stack (.mayCastOrPlay (.inZones { zones := #[.exile], owner := .any } .anyObject)
           { duration := .untilEndOfTurn, copyAndCast := true, landsAllowed := true, freeCast := true }) } #[]
   let morphAndLandCastOk :=
-    gExMLCast.pending == .chooseKicker p0 &&
+    gExMLCast.pending == .chooseAlternativeCast p0 .morph &&
     exMLForcedErr &&
     (match gElseMLOffer.pending with | .resolutionChoice _ (.castDuringResolution ..) => true | _ => false) &&
     !(match gElseMLPayLife.pending with | .resolutionChoice _ (.castDuringResolution ..) => true | _ => false) &&

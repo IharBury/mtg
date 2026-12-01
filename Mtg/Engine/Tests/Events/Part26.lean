@@ -735,7 +735,7 @@ section Phase60Item3EventAlignment
       (.layered (.objects #[mkHandId]) (.colors .set (ColorSet.ofList [.red])) .indefinite)
       (cause := some testCause)
   let gMorphProposed := mustApply gMorphKickCol p0 (.cast mkHandId)
-  let gMorphAnnounced := mustApply gMorphProposed p0 (.announceKicker true)
+  let gMorphAnnounced := mustApply gMorphProposed p0 (.announceAlternativeCast true)
   let sneakXDef : CardDef := {
     creature "P60i3 SneakX" { symbols := #[.x, .colored .blue] } #["Ninja"] 2 2 with
     types := #[.creature]
@@ -843,7 +843,7 @@ section Phase60Item4EventAlignment
     gOrigMorph0.change (.pending (.resolutionChoice p0 origMorphChoice))
   let gOrigMorphCast :=
     mustApply gOrigMorphPrompt p0 (defaultChoiceAction gOrigMorphPrompt p0 origMorphChoice)
-  let gOrigMorphFaceDown := mustApply gOrigMorphCast p0 (.announceKicker true)
+  let gOrigMorphFaceDown := mustApply gOrigMorphCast p0 (.announceAlternativeCast true)
   let kickerLordDef : CardDef := {
     name := "P60i4 KickerLord", types := #[.enchantment]
     staticAbilities := #[
@@ -859,7 +859,7 @@ section Phase60Item4EventAlignment
   let resKickId := (gResKick0.objects.find? (fun o => o.zone == .exile && o.name == plainInst.name)).get!.id
   let gResKickPrompt := gResKick0.castAsPartOfResolution p0 resKickId (withoutManaCost := true)
   let originMorphAndResKickOk :=
-    gOrigMorphCast.pending == .chooseKicker p0 &&
+    gOrigMorphCast.pending == .chooseAlternativeCast p0 .morph &&
     gOrigMorphFaceDown.proposedSpell.any (fun pr => (gOrigMorphFaceDown.object! pr.spellId).status.faceDown) &&
     gResKickPrompt.pending == .chooseKicker p0
 

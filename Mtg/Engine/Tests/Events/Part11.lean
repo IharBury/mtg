@@ -946,7 +946,7 @@ section Phase45Item4EventAlignment
   let trs4 := (gMorphCast0.permanentsOf p0).filter (·.name == treasureTokDef4.name)
   let handMorphId := (gMorphCast0.player p0).hand.back!
   -- Cast `morphDef4` face-down spending Treasure #0 (`{3}` morph cast cost = `{2}` in pool + `{C}` from Treasure #0):
-  let gMorphCast1 := mustApply (mustApply gMorphCast0 p0 (.cast handMorphId)) p0 (.announceKicker true)
+  let gMorphCast1 := mustApply (mustApply gMorphCast0 p0 (.cast handMorphId)) p0 (.announceAlternativeCast true)
   let stackMorphId := gMorphCast1.proposedSpell.get!.spellId
   let gMorphCast2 : Game :=
     match gMorphCast1.activateManaAbility p0 trs4[0]!.id 0 #[.colorless] with

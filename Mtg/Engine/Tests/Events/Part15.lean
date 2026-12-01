@@ -404,10 +404,10 @@ private def mustStepAgent49i2 (g : Game) (p : PlayerId) : Game :=
        offTurnFlashCreaturePerm.any (fun pm => pm.anyMana && !pm.ignoreTiming) &&
        offTurnFromAdvRejected.isNone) &&
     mustHold "2a_prepareSourceMorphGuard"
-      (gPrepOkCast.pending != .chooseKicker p0 &&
+      (gPrepOkCast.pending != .chooseAlternativeCast p0 .morph &&
        gPrepOkCast.stack.size == 1 &&
        !(gPrepOkCast.object! gPrepOkCast.stack.back!.objectId).status.faceDown &&
-       gPrepFbCast.pending == .chooseKicker p0) &&
+       gPrepFbCast.pending == .chooseAlternativeCast p0 .morph) &&
     mustHold "2a_freeRGAnyManaMayCastExiledAndAdvFaceLife"
       ((ManaPool.empty.add (.colored .green) 1).canPay costByNullWithBlueTax &&
        !(ManaPool.empty.add (.colored .green) 1).canPay costByCageWithBlueTax &&

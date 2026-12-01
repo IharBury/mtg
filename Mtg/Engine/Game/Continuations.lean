@@ -383,14 +383,10 @@ partial def stepPostStep (g : Game) (step : PostStep) : Game :=
     if (g.followMovedToZone? fromId (· == .hand to)).isSome then
       g.logMsg s!"{cardName} is returned to {(g.player to).name}'s hand"
     else g
-  | .finishPaySneak p spellId attackerId atkTarget cause =>
+  | .finishBounceCost p spellId choice label cause =>
     let g := g.record (GameEvent.announced g.turnNumber spellId
-      (costs := #[.sneak attackerId atkTarget]) (cause := cause))
-    g.logMsg s!"{(g.player p).name} pays a sneak cost"
-  | .finishPayBeamMeUp p spellId creatureId cause =>
-    let g := g.record (GameEvent.announced g.turnNumber spellId
-      (costs := #[.beamMeUp creatureId]) (cause := cause))
-    g.logMsg s!"{(g.player p).name} pays a beam me up cost"
+      (costs := #[choice]) (cause := cause))
+    g.logMsg s!"{(g.player p).name} pays a {label} cost"
   | .finishMoveToOwnerGraveyardLog fromId fromZone owner cardName reason verb =>
     g.finishMoveToOwnerGraveyardLog fromId fromZone owner cardName reason verb
   | .finishSurveilHandMove p fromId cardName remainingGy cause =>
@@ -508,7 +504,8 @@ private def stepRestorePending (g : Game) (p : Pending)
     if g.proposalCostPromptStillPayable caster p then openPrompt g
     else reverseIfProposed g
   | .activateManaAbilities caster | .chooseX caster
-  | .chooseAdditionalCost caster | .chooseKicker caster | .chooseRepeatableCost caster _
+  | .chooseAdditionalCost caster | .chooseAlternativeCast caster _
+  | .chooseKicker caster | .chooseRepeatableCost caster _
   | .chooseGift caster | .chooseTeamwork caster =>
     if !g.over && g.stillInGame caster &&
         g.proposedSpell.any (fun prop =>

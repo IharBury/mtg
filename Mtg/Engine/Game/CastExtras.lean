@@ -160,6 +160,97 @@ def resolveCascade (g : Game) (p : PlayerId) (maxMv : Nat) : Game :=
     let (g, cause) := g.allocDelayedCause (some p)
     g.resolveCascadeLoop p maxMv cause
 
+/-- Apply an alternative casting cost choice (Morph face-down CR 702.37a or
+Impending CR 702.176a) to the proposed spell (CR 118.9a / 601.2b,f). -/
+def applyAlternativeCastToProposed (g : Game) (choice : AlternativeCastChoice) (pay : Bool) :
+    Except String Game := do
+  let some prop := g.proposedSpell | throw "No spell is waiting for an alternative cast choice"
+  let some spell := g.findObject? prop.spellId | throw "The spell left the stack"
+  let rawFace := g.baseCard spell
+  let kwFace := { rawFace with keywords := g.proposedSpellKeywords prop spell }
+  if !pay then
+    match choice with
+    | .morph =>
+      if prop.sneakAttacker.isNone && prop.beamMeUpCreature.isNone && kwFace.morph.isSome then
+        let effPerm :=
+          if prop.resolutionCast then
+            some { (prop.origPerm.getD { player := prop.caster }) with
+              ignoreTiming :=
+                prop.resolutionIgnoreTiming || prop.origPerm.any (·.ignoreTiming) }
+          else prop.origPerm
+        g.validateFrontFaceCast prop.caster prop.original rawFace
+          (origPermOverride := effPerm)
+          (excludeIdOverride := some prop.spellId)
+      if let some maxMv := prop.maxCastManaValue? then
+        let mv := g.objectManaValue spell
+        if mv > maxMv then
+          throw s!"{rawFace.name} has mana value {mv} (must be {maxMv} or less)"
+      return g.changeProposals #[.morphAnnounced true]
+    | .impending =>
+      return g.changeProposals #[.impendingAnnounced true]
+  if prop.chosenAltCast.isSome || prop.sneakAttacker.isSome || prop.beamMeUpCreature.isSome ||
+      GameEvent.castWithFlashback g.events prop.spellId ||
+      (prop.origPerm.bind (·.prepareSource)).isSome ||
+      g.isForcedWithoutManaCostProposal prop then
+    throw "You can't apply more than one alternative cost to a spell (CR 118.9a)"
+  let preSpell := { spell with
+    id := prop.original.id
+    zone := prop.original.zone
+    exiledBy := prop.original.exiledBy
+    controller := some prop.caster }
+  let checkCleanPermError (fallbackMsg : String) : Except String Unit := do
+    let allExilePerms := g.playPermissionsFor prop.caster preSpell
+    let contClean := allExilePerms.filter PlayPermission.isCleanAlt
+    let hasNullSummoner := preSpell.zone == .exile && g.mayCastExiledBySource prop.caster preSpell
+    if !allExilePerms.isEmpty && contClean.isEmpty && !prop.resolutionCast && !hasNullSummoner then
+      throw "You can't apply more than one alternative cost to a spell (CR 118.9a)"
+    throw fallbackMsg
+  match choice with
+  | .morph =>
+    if kwFace.morph.isNone then
+      throw "That spell has no morph cost"
+    if g.spellNameForbidden "" then
+      throw "Nameless spells can't be cast"
+    if prop.original.zone == .graveyard prop.original.owner then
+      throw "Morph can't be used when casting from a graveyard (CR 702.37a)"
+    let some morphPerm := g.proposalAltCleanPerm? prop morphSpellFace
+      | checkCleanPermError "Morph can be cast face down only when you could cast a creature spell (CR 702.37a)"
+        return g
+    let g := g.record (GameEvent.announced g.turnNumber spell.id (costs := #[.morph]))
+    let spell' := (g.findObject? prop.spellId).getD spell
+    let prop' : ProposedSpell :=
+      { prop with
+        chosenAltCast := some .morph
+        morphAnnounced := true
+        payLife := 0
+        alternativeCost := true
+        origPerm := morphPerm
+        needsSacrificeOther := false
+        needsDiscardCard := false }
+    let (_, cost) := prop'.effectiveFaceAndCost g spell'
+    return g.changeProposals
+      #[.chosenAltCast (some .morph), .morphAnnounced true, .cost cost, .payLife 0,
+        .alternativeCost true, .origPerm morphPerm, .needsSacrificeOther false,
+        .needsDiscardCard false]
+  | .impending =>
+    let some (n, alt) := kwFace.impending | throw "That spell has no impending cost"
+    let impFace : CardDef := { rawFace with manaCost := alt }
+    let some impPerm := g.proposalAltCleanPerm? prop impFace
+      | checkCleanPermError s!"{rawFace.name} has sorcery speed"
+        return g
+    let g := g.record (GameEvent.announced g.turnNumber spell.id (costs := #[.impending n]))
+    let prop' : ProposedSpell :=
+      { prop with
+        chosenAltCast := some .impending
+        impendingAnnounced := true
+        payLife := 0
+        alternativeCost := true
+        origPerm := impPerm }
+    let (_, cost) := prop'.effectiveFaceAndCost g spell
+    return g.changeProposals
+      #[.chosenAltCast (some .impending), .impendingAnnounced true, .cost cost, .payLife 0,
+        .alternativeCost true, .origPerm impPerm]
+
 /-- Mark the proposed spell kicked and add the kicker cost. Cannot kick twice. -/
 def applyKickerToProposed (g : Game) (kick : Bool) : Except String Game := do
   let some prop := g.proposedSpell | throw "No spell is waiting for kicker"
@@ -169,142 +260,12 @@ def applyKickerToProposed (g : Game) (kick : Bool) : Except String Game := do
   let rawFace := g.baseCard spell
   let kwFace := { rawFace with keywords := g.proposedSpellKeywords prop spell }
   if !kick then
-    if prop.sneakAttacker.isNone && prop.beamMeUpCreature.isNone && kwFace.morph.isSome && kwFace.kicker.isNone then
-      let effPerm :=
-        if prop.resolutionCast then
-          some { (prop.origPerm.getD { player := prop.caster }) with
-            ignoreTiming :=
-              prop.resolutionIgnoreTiming || prop.origPerm.any (·.ignoreTiming) }
-        else prop.origPerm
-      g.validateFrontFaceCast prop.caster prop.original rawFace
-        (origPermOverride := effPerm)
-        (excludeIdOverride := some prop.spellId)
-    if let some maxMv := prop.maxCastManaValue? then
-      let mv := g.objectManaValue spell
-      if mv > maxMv then
-        throw s!"{rawFace.name} has mana value {mv} (must be {maxMv} or less)"
     return g.changeProposals #[.kicked false, .kickerAnnounced true]
-  let preSpell := { spell with
-    id := prop.original.id
-    zone := prop.original.zone
-    exiledBy := prop.original.exiledBy
-    controller := some prop.caster }
-  let extraGen := ManaCost.ofGeneric prop.additionalGeneric
-  match kwFace.morph, kwFace.impending, kwFace.kicker with
-  | some _, _, none =>
-    if g.spellNameForbidden "" then
-      throw "Nameless spells can't be cast"
-    if prop.sneakAttacker.isSome || prop.beamMeUpCreature.isSome ||
-        GameEvent.castWithFlashback g.events prop.spellId ||
-        (prop.origPerm.bind (·.prepareSource)).isSome ||
-        g.isForcedWithoutManaCostProposal prop then
-      throw "You can't apply more than one alternative cost to a spell (CR 118.9a)"
-    if prop.original.zone == .graveyard prop.original.owner then
-      throw "Morph can't be used when casting from a graveyard (CR 702.37a)"
-    let some morphPerm := g.proposalAltCleanPerm? prop morphSpellFace
-      | do
-        let allExilePerms := g.playPermissionsFor prop.caster preSpell
-        let contClean :=
-          allExilePerms.filter fun pm =>
-            !pm.withoutManaCost && !pm.payLifeEqualManaValue && pm.prepareSource.isNone
-        let hasNullSummoner := preSpell.zone == .exile && g.mayCastExiledBySource prop.caster preSpell
-        if !allExilePerms.isEmpty && contClean.isEmpty && !prop.resolutionCast && !hasNullSummoner then
-          throw "You can't apply more than one alternative cost to a spell (CR 118.9a)"
-        throw "Morph can be cast face down only when you could cast a creature spell (CR 702.37a)"
-    let g := g.record (GameEvent.announced g.turnNumber spell.id (costs := #[.morph]))
-    let morphObj : GameObject :=
-      { preSpell with
-        id := noSourceSentinelId
-        printed := morphSpellFace
-        adventurerCard := none
-        status := { preSpell.status with faceDown := true } }
-    let cost :=
-      g.playManaCost morphObj morphSpellFace extraGen
-        (origPerm := morphPerm)
-        (flashback := some (GameEvent.castWithFlashback g.events prop.spellId))
-        (explicitAltCost := true)
-        (useImplicitPermissions := false)
-    return g.changeProposals
-      #[.kicked true, .kickerAnnounced true, .cost cost, .payLife 0, .alternativeCost true,
-        .origPerm morphPerm, .needsSacrificeOther false, .needsDiscardCard false]
-  | _, some (n, alt), none =>
-    if prop.sneakAttacker.isSome || prop.beamMeUpCreature.isSome ||
-        GameEvent.castWithFlashback g.events prop.spellId ||
-        (prop.origPerm.bind (·.prepareSource)).isSome ||
-        g.isForcedWithoutManaCostProposal prop then
-      throw "You can't apply more than one alternative cost to a spell (CR 118.9a)"
-    let impFace : CardDef := { rawFace with manaCost := alt }
-    let some impPerm := g.proposalAltCleanPerm? prop impFace
-      | do
-        let allExilePerms := g.playPermissionsFor prop.caster preSpell
-        let contClean :=
-          allExilePerms.filter fun pm =>
-            !pm.withoutManaCost && !pm.payLifeEqualManaValue && pm.prepareSource.isNone
-        let hasNullSummoner := preSpell.zone == .exile && g.mayCastExiledBySource prop.caster preSpell
-        if !allExilePerms.isEmpty && contClean.isEmpty && !prop.resolutionCast && !hasNullSummoner then
-          throw "You can't apply more than one alternative cost to a spell (CR 118.9a)"
-        throw s!"{rawFace.name} has sorcery speed"
-    let g := g.record (GameEvent.announced g.turnNumber spell.id (costs := #[.impending n]))
-    let cost :=
-      g.playManaCost preSpell impFace extraGen
-        (origPerm := impPerm)
-        (flashback := some (GameEvent.castWithFlashback g.events prop.spellId))
-        (explicitAltCost := true)
-        (useImplicitPermissions := false)
-    return g.changeProposals
-      #[.kicked true, .kickerAnnounced true, .cost cost, .payLife 0, .alternativeCost true,
-        .origPerm impPerm]
-  | _, _, none => throw "That spell has no kicker"
-  | _, _, some kicker =>
-    let g := g.record (GameEvent.announced g.turnNumber spell.id (costs := #[.kicker]))
-    let effPerm :=
-      prop.origPerm <|>
-        (if prop.alternativeCost && prop.sneakAttacker.isNone && prop.beamMeUpCreature.isNone &&
-            !g.castFromGraveyard spell.id &&
-            !(match prop.original.zone with | .graveyard _ => true | _ => false) then
-          some { player := prop.caster, withoutManaCost := true }
-        else none)
-    let costFace :=
-      match prop.sneakAttacker, kwFace.sneakCost, prop.beamMeUpCreature, g.effectiveBeamMeUpCost? prop.caster prop.original with
-      | some _, some sc, _, _ => { rawFace with manaCost := sc }
-      | _, _, some _, some bmu => { rawFace with manaCost := bmu.mana }
-      | _, _, _, _ => rawFace
-    let cost :=
-      g.playManaCost preSpell costFace (kicker.addCost extraGen)
-        (origPerm := effPerm)
-        (flashback := some (GameEvent.castWithFlashback g.events prop.spellId))
-        (explicitAltCost := prop.sneakAttacker.isSome || prop.beamMeUpCreature.isSome)
-        (useImplicitPermissions := false)
-    return g.changeProposals #[.kicked true, .kickerAnnounced true, .cost cost]
-
-/-- Multiply a `ManaCost` by `times` (for repeatable additional costs such as
-multikicker CR 702.33c, squad CR 702.157a, and replicate CR 702.56a). -/
-def repeatManaCost (m : ManaCost) (times : Nat) : ManaCost :=
-  if times == 0 then ManaCost.empty
-  else { symbols := (List.replicate times m.symbols.toList).flatten.toArray }
-
-/-- Total mana from all announced repeatable optional additional costs on `prop`
-(`multikicker`, `squad`, `replicate`, plus `additionalGeneric`). -/
-def announcedExtraManaCost (prop : ProposedSpell) (kwFace : CardDef) : ManaCost :=
-  let extraGen := ManaCost.ofGeneric prop.additionalGeneric
-  let kExtra :=
-    if prop.kicked then
-      match kwFace.kicker with
-      | some kc => kc
-      | none =>
-        match kwFace.keywords.findSome? (fun | .multikicker cs => some cs.manaCost | _ => none) with
-        | some mkc => repeatManaCost mkc prop.timesKicked
-        | none => ManaCost.empty
-    else ManaCost.empty
-  let sqExtra :=
-    match kwFace.keywords.findSome? (fun | .squad cs => some cs.manaCost | _ => none) with
-    | some sqc => repeatManaCost sqc prop.timesSquad
-    | none => ManaCost.empty
-  let repExtra :=
-    match kwFace.keywords.findSome? (fun | .replicate cs => some cs.manaCost | _ => none) with
-    | some rpc => repeatManaCost rpc prop.timesReplicate
-    | none => ManaCost.empty
-  ((extraGen.addCost kExtra).addCost sqExtra).addCost repExtra
+  let some _ := kwFace.kicker | throw "That spell has no kicker"
+  let g := g.record (GameEvent.announced g.turnNumber spell.id (costs := #[.kicker]))
+  let prop' : ProposedSpell := { prop with kicked := true, kickerAnnounced := true }
+  let (_, cost) := prop'.effectiveFaceAndCost g spell
+  return g.changeProposals #[.kicked true, .kickerAnnounced true, .cost cost]
 
 /-- Announce paying a repeatable optional additional cost (`multikicker`, `squad`,
 or `replicate`) `times` times on the proposed spell (CR 601.2b / 601.2f). -/
@@ -312,8 +273,6 @@ def applyRepeatableCostToProposed (g : Game) (tag : ParamKeywordTag) (times : Na
     Except String Game := do
   let some prop := g.proposedSpell | throw "No spell is waiting for an additional cost announcement"
   let some spell := g.findObject? prop.spellId | throw "The spell left the stack"
-  let rawFace := g.baseCard spell
-  let kwFace := { rawFace with keywords := g.proposedSpellKeywords prop spell }
   let g :=
     if times > 0 then
       let choice : AdditionalCostChoice :=
@@ -330,25 +289,7 @@ def applyRepeatableCostToProposed (g : Game) (tag : ParamKeywordTag) (times : Na
     | .squad => { prop with timesSquad := times, squadAnnounced := true }
     | .replicate => { prop with timesReplicate := times, replicateAnnounced := true }
     | _ => prop
-  let preSpell := { spell with
-    id := prop.original.id
-    zone := prop.original.zone
-    exiledBy := prop.original.exiledBy
-    controller := some prop.caster }
-  let effPerm :=
-    prop.origPerm <|>
-      (if prop.alternativeCost && prop.sneakAttacker.isNone && prop.beamMeUpCreature.isNone &&
-          !g.castFromGraveyard spell.id &&
-          !(match prop.original.zone with | .graveyard _ => true | _ => false) then
-        some { player := prop.caster, withoutManaCost := true }
-      else none)
-  let totalExtra := announcedExtraManaCost prop' kwFace
-  let cost :=
-    g.playManaCost preSpell rawFace totalExtra
-      (origPerm := effPerm)
-      (flashback := some (GameEvent.castWithFlashback g.events prop.spellId))
-      (explicitAltCost := prop.sneakAttacker.isSome || prop.beamMeUpCreature.isSome)
-      (useImplicitPermissions := false)
+  let (_, cost) := prop'.effectiveFaceAndCost g spell
   let changes : Array ProposalChange :=
     match tag with
     | .multikicker => #[.kicked (times > 0), .timesKicked times, .kickerAnnounced true, .cost cost]

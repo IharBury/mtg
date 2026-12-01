@@ -55,6 +55,13 @@ inductive ProposalKind where
   | turnFaceUp
 deriving DecidableEq, Inhabited, BEq
 
+/-- Alternative casting cost choice offered during CR 601.2b (distinct from
+optional additional costs such as Kicker, CR 118.9a / 702.37a / 702.176a). -/
+inductive AlternativeCastChoice where
+  | morph
+  | impending
+deriving DecidableEq, Inhabited, BEq
+
 /-- Snapshot of a spell or activated ability whose total cost is being paid
 (CR 601.2f–h / 602.2b). Used to reverse an illegal action (CR 734.1). -/
 structure ProposedSpell where
@@ -85,6 +92,12 @@ structure ProposedSpell where
   abilityModes : Array Effect := #[]
   /-- Override the announced targeting specification (e.g. Equip Human). -/
   targetSpecOverride : Option TargetSpec := none
+  /-- Alternative cast choice chosen during CR 601.2b (Morph or Impending). -/
+  chosenAltCast : Option AlternativeCastChoice := none
+  /-- Morph face-down choice has been announced (chosen or declined). -/
+  morphAnnounced : Bool := false
+  /-- Impending alternative cost has been announced (chosen or declined). -/
+  impendingAnnounced : Bool := false
   /-- The proposed spell will be kicked if this is true. -/
   kicked : Bool := false
   /-- Kicker has been announced (paid or declined). -/

@@ -165,6 +165,58 @@ def proposedNeedsBattlefieldSource (g : Game) (prop : ProposedSpell)
             !g.sourceCounterCostPaidFor sid forObj .putCounters (some .stun) sinceIdx) ||
           (a.cost.sacrificeEquipmentAttachedToSource && g.pending == .activateManaAbilities prop.caster)))
 
+/-- Permanents currently reserved to tap for `prop` (`tapSource` if unpaid, plus
+`teamworkCreatures`; CR 601.2g–h). -/
+def proposedTapReservedIds (g : Game) (prop : ProposedSpell)
+    (sinceIdx : Nat := (g.targetProposalCheckpoint?.map (·.eventsSize)).getD g.events.size) :
+    Array ObjectId :=
+  let srcTap :=
+    match prop.sourceId with
+    | some sid =>
+      if prop.tapSource && !g.sourceTappedForCost sid (some prop.spellId) sinceIdx then #[sid]
+      else #[]
+    | none => #[]
+  srcTap ++ prop.teamworkCreatures
+
+/-- Permanents currently reserved to remain on the battlefield for `prop`
+(`sourceId` when `proposedNeedsBattlefieldSource`, `teamworkCreatures`, unpaid
+`sneakAttacker`, and unpaid `beamMeUpCreature`; CR 601.2g–h / 702.196a). -/
+def proposedBattlefieldRemovalReservedIds (g : Game) (prop : ProposedSpell)
+    (sinceIdx : Nat := (g.targetProposalCheckpoint?.map (·.eventsSize)).getD g.events.size) :
+    Array ObjectId :=
+  let srcSac :=
+    match prop.sourceId with
+    | some sid => if g.proposedNeedsBattlefieldSource prop sinceIdx then #[sid] else #[]
+    | none => #[]
+  let sneakSac :=
+    match prop.sneakAttacker with
+    | some aid => if !g.sneakPaid prop.spellId then #[aid] else #[]
+    | none => #[]
+  let beamCostPaid : Bool :=
+    g.events.any fun e =>
+      match e.change with
+      | .rules (.cast (.announced obj _ _ costs)) =>
+        obj == prop.spellId && costs.any (fun | .beamMeUp _ => true | _ => false)
+      | _ => false
+  let beamSac :=
+    match prop.beamMeUpCreature with
+    | some cid => if !beamCostPaid then #[cid] else #[]
+    | none => #[]
+  srcSac ++ prop.teamworkCreatures ++ sneakSac ++ beamSac
+
+/-- Non-battlefield objects (hand or graveyard) currently reserved for `prop`'s
+activation cost (CR 601.2g–h). -/
+def proposedNonBfRemovalReservedIds (prop : ProposedSpell) : Array ObjectId :=
+  match prop.sourceId with
+  | some sid =>
+    if prop.kind == .activatedAbility &&
+        (prop.discardSource ||
+          prop.activation.any (fun a =>
+            a.cost.discardSource || a.cost.exileSourceFromHand || a.isFromHand || a.isFromGraveyard)) then
+      #[sid]
+    else #[]
+  | none => #[]
+
 /-- Whether `prop` still has activation costs remaining to be paid after a
 CR 601.2h chosen-object cost step (`.crew`, `.zemoBoast`, or `CostPick`). -/
 def propHasRemainingExtraCosts (g : Game) (prop : ProposedSpell)
@@ -254,49 +306,96 @@ def costPickCandidates (g : Game) (p : PlayerId) (sourceId : Option ObjectId) (p
     else allowed
   ordered.map (·.id)
 
-private partial def assignDisjointPicks (g : Game) (p : PlayerId) (sourceId : Option ObjectId)
-    (picks : Array CostPick) (tapSource sacrificeOrExileSource discardOrExileHandSource : Bool)
-    (idx : Nat) (used : Array ObjectId) (preTappedIds : Array ObjectId := #[])
-    (sacReservedIds : Array ObjectId := #[]) :
-    Option (Array ObjectId) :=
-  if idx ≥ picks.size then some #[]
-  else
-    let pick := picks[idx]!
-    let isTapPick := pick.isTapPick
-    let isBfSacPick := pick.isBfSacRemoval
-    let laterSacAttachedEquip :=
-      isBfSacPick && (picks.extract (idx + 1) picks.size).any CostPick.isSacrificeEquipmentAttachedToSource
-    let baseCands :=
-      (g.costPickCandidates p sourceId pick
-        (tapSource := tapSource)
-        (sacrificeOrExileSource := sacrificeOrExileSource || laterSacAttachedEquip)
-        (discardOrExileHandSource := discardOrExileHandSource)).filter fun cid =>
-          !used.contains cid && !(isTapPick && preTappedIds.contains cid) &&
-            !(isBfSacPick && sacReservedIds.contains cid)
-    let cands : Array ObjectId :=
-      match pick with
-      | .custom (.removeCounters _ kind? _) =>
-        baseCands.foldl (fun acc cid =>
-          match g.findObject? cid with
-          | some o => acc ++ Array.replicate (matchingCounterCount o kind?) cid
-          | none => acc) #[]
-      | _ => baseCands
-    if cands.size < pick.count then none
-    else if idx + 1 == picks.size then
-      some (cands.extract 0 pick.count)
+/-- Branch-and-bound fold over `k`-element combinations of `cands`, short-circuiting
+as soon as `isDone acc` becomes true. -/
+def searchCombinations {α : Type} (cands : Array ObjectId) (k : Nat)
+    (init : α) (isDone : α → Bool)
+    (onPicked : Array ObjectId → α → α) : α :=
+  let rec go (start left : Nat) (picked : Array ObjectId) (acc : α) : α :=
+    if isDone acc then acc
+    else if left = 0 then onPicked picked acc
+    else if h : start + left > cands.size then acc
     else
-      let rec chooseK (start left : Nat) (picked : Array ObjectId) : Option (Array ObjectId) :=
-        if left == 0 then
-          if (assignDisjointPicks g p sourceId picks tapSource sacrificeOrExileSource
-                discardOrExileHandSource (idx + 1) (used ++ picked) preTappedIds sacReservedIds).isSome then
-            some picked
-          else none
-        else if start + left > cands.size then none
-        else
-          match chooseK (start + 1) (left - 1) (picked.push cands[start]!) with
-          | some chosen => some chosen
-          | none => chooseK (start + 1) left picked
-      chooseK 0 pick.count #[]
+      let acc1 := go (start + 1) (left - 1) (picked.push cands[start]!) acc
+      if isDone acc1 then acc1
+      else go (start + 1) left picked acc1
+  termination_by cands.size - start
+  go 0 k #[] init
+
+/-- Configuration for unified disjoint `CostPick` backtracking (`Game.searchDisjointPicks`). -/
+structure CostPickSearchCfg where
+  sourceId : Option ObjectId := none
+  tapSource : Bool := false
+  sacrificeOrExileSource : Bool := false
+  discardOrExileHandSource : Bool := false
+  used : Array ObjectId := #[]
+  preTappedIds : Array ObjectId := #[]
+  bfSacReservedIds : Array ObjectId := #[]
+  nonBfReservedIds : Array ObjectId := #[]
+  /-- When true, once no remaining pick is a tap pick, short-circuit via
+  `searchDisjointPicks` existence instead of enumerating non-tap combinations. -/
+  stopWhenNoRemainingTapPicks : Bool := false
+deriving Inhabited
+
+/-- Unified branch-and-bound disjoint `CostPick` assignment solver shared by
+`ActivationCosts`, `LandsAndMana`, and `Agent` (CR 118.10 / 602.2b). Honors
+`CostPick.isTapPick`, `CostPick.isBfSacRemoval`, `CostPick.isNonBfRemoval`, and
+`.removeCounters` counter multiplicity. Calls `onComplete firstSlice tappedIds removedIds acc`
+for each valid full assignment until `isDone acc` holds. -/
+partial def searchDisjointPicks {α : Type} (g : Game) (p : PlayerId)
+    (picks : Array CostPick) (cfg : CostPickSearchCfg)
+    (init : α) (isDone : α → Bool)
+    (onComplete : Array ObjectId → Array ObjectId → Array ObjectId → α → α)
+    (canContinue : Array ObjectId → α → Bool := fun _ _ => true) : α :=
+  let rec go (idx : Nat) (used tappedIds removedIds firstSlice : Array ObjectId) (acc : α) : α :=
+    if isDone acc || !canContinue tappedIds acc then acc
+    else if idx ≥ picks.size then
+      onComplete firstSlice tappedIds removedIds acc
+    else if cfg.stopWhenNoRemainingTapPicks &&
+        !(picks.extract idx picks.size).any CostPick.isTapPick then
+      let remOk :=
+        searchDisjointPicks g p (picks.extract idx picks.size)
+          { cfg with
+            used
+            preTappedIds := cfg.preTappedIds ++ tappedIds
+            stopWhenNoRemainingTapPicks := false }
+          false id (fun _ _ _ _ => true)
+      if remOk then onComplete firstSlice tappedIds removedIds acc else acc
+    else
+      let pick := picks[idx]!
+      let isTapPick := pick.isTapPick
+      let isBfSacPick := pick.isBfSacRemoval
+      let isNonBfPick := pick.isNonBfRemoval
+      let laterSacAttachedEquip :=
+        isBfSacPick && (picks.extract (idx + 1) picks.size).any CostPick.isSacrificeEquipmentAttachedToSource
+      let baseCands :=
+        (g.costPickCandidates p cfg.sourceId pick
+          (tapSource := cfg.tapSource)
+          (sacrificeOrExileSource := cfg.sacrificeOrExileSource || laterSacAttachedEquip)
+          (discardOrExileHandSource := cfg.discardOrExileHandSource)).filter fun cid =>
+            !used.contains cid &&
+              !(isTapPick && (cfg.preTappedIds.contains cid || tappedIds.contains cid)) &&
+              !(isBfSacPick && cfg.bfSacReservedIds.contains cid &&
+                (g.findObject? cid).any (·.isOnBattlefield)) &&
+              !(isNonBfPick && cfg.nonBfReservedIds.contains cid &&
+                (g.findObject? cid).any (!·.isOnBattlefield))
+      let cands : Array ObjectId :=
+        match pick with
+        | .custom (.removeCounters _ kind? _) =>
+          baseCands.foldl (fun acc cid =>
+            match g.findObject? cid with
+            | some o => acc ++ Array.replicate (matchingCounterCount o kind?) cid
+            | none => acc) #[]
+        | _ => baseCands
+      if cands.size < pick.count then acc
+      else
+        searchCombinations cands pick.count acc isDone fun picked curAcc =>
+          let nextFirst := if idx == 0 then picked else firstSlice
+          let nextTap := if isTapPick then tappedIds ++ picked else tappedIds
+          let nextRem :=
+            if isBfSacPick || isNonBfPick then removedIds ++ picked else removedIds
+          go (idx + 1) (used ++ picked) nextTap nextRem nextFirst curAcc
+  go 0 cfg.used #[] #[] #[] init
 
 /-- First valid candidate slice for `picks[0]` (in `cheapestFirst` order) that
 leaves the remaining `picks` payable with distinct objects (CR 602.2b / 118.10). -/
@@ -307,11 +406,14 @@ def firstPayableCostPickSlice? (g : Game) (p : PlayerId) (sourceId : Option Obje
     (discardOrExileHandSource : Bool := false)
     (used : Array ObjectId := #[])
     (preTappedIds : Array ObjectId := #[])
-    (sacReservedIds : Array ObjectId := #[]) : Option (Array ObjectId) :=
+    (sacReservedIds : Array ObjectId := #[])
+    (nonBfReservedIds : Array ObjectId := #[]) : Option (Array ObjectId) :=
   if picks.isEmpty then none
   else
-    assignDisjointPicks g p sourceId picks tapSource sacrificeOrExileSource
-      discardOrExileHandSource 0 used preTappedIds sacReservedIds
+    g.searchDisjointPicks p picks
+      { sourceId, tapSource, sacrificeOrExileSource, discardOrExileHandSource,
+        used, preTappedIds, bfSacReservedIds := sacReservedIds, nonBfReservedIds }
+      none Option.isSome (fun firstSlice _ _ _ => some firstSlice)
 
 /-- Whether every pick can be paid by different objects, accounting for whether
 `sourceId` itself is separately tapped, sacrificed/exiled, or discarded/exiled
@@ -322,10 +424,15 @@ def costPicksPayable (g : Game) (p : PlayerId) (sourceId : Option ObjectId) (pic
     (discardOrExileHandSource : Bool := false)
     (used : Array ObjectId := #[])
     (preTappedIds : Array ObjectId := #[])
-    (sacReservedIds : Array ObjectId := #[]) :
+    (sacReservedIds : Array ObjectId := #[])
+    (nonBfReservedIds : Array ObjectId := #[]) :
     Bool :=
-  (assignDisjointPicks g p sourceId picks tapSource sacrificeOrExileSource
-    discardOrExileHandSource 0 used preTappedIds sacReservedIds).isSome
+  if picks.isEmpty then true
+  else
+    g.searchDisjointPicks p picks
+      { sourceId, tapSource, sacrificeOrExileSource, discardOrExileHandSource,
+        used, preTappedIds, bfSacReservedIds := sacReservedIds, nonBfReservedIds }
+      false id (fun _ _ _ _ => true)
 
 /-- Append `CostPick.sacrificeAnotherCreatureOrArtifact` when `needsSacrificeOther`
 holds so disjointness is checked across all non-mana object picks (CR 118.10 / 602.2b). -/
@@ -344,10 +451,56 @@ def crewExcludesSelf (c : CostSpec) : Bool :=
       | _ => false
     | _ => false
 
+/-- Unified branch-and-bound search over subsets of untapped creatures with total
+effective crew power ≥ `crewN` (`g.effectiveCrewPower`, CR 702.122a), invoking
+`onCrew` for each qualifying subset until `isDone acc` holds. -/
+def searchCrewSelections {α : Type} (g : Game) (p : PlayerId) (vehicleId : ObjectId)
+    (crewN : Nat) (init : α) (isDone : α → Bool)
+    (onCrew : Array ObjectId → α → α)
+    (orderedCands? : Option (Array GameObject) := none)
+    (excludeSelf : Bool := true)
+    (tapSource : Bool := false)
+    (used : Array ObjectId := #[])
+    (preTappedIds : Array ObjectId := #[])
+    (canContinue : Array ObjectId → α → Bool := fun _ _ => true) : α :=
+  let exclSelf := excludeSelf || tapSource
+  let cands :=
+    (orderedCands?.getD
+      ((g.creaturesControlledBy p).filter (fun c => (!exclSelf || c.id != vehicleId) && !c.status.tapped))).filter
+      (fun c =>
+        (!exclSelf || c.id != vehicleId) && !c.status.tapped &&
+          !used.contains c.id && !preTappedIds.contains c.id)
+  if crewN == 0 then
+    if canContinue #[] init then onCrew #[] init else init
+  else
+    let powers := cands.map (fun c => g.effectiveCrewPower c vehicleId)
+    let sufPow : Array Nat := Id.run do
+      let mut out := Array.replicate (cands.size + 1) 0
+      let mut i := cands.size
+      while i > 0 do
+        i := i - 1
+        out := out.set! i (out[i + 1]! + powers[i]!)
+      return out
+    let rec go (idx : Nat) (curPow : Nat) (picked : Array ObjectId) (acc : α) : α :=
+      if isDone acc || !canContinue picked acc then acc
+      else if curPow ≥ crewN then onCrew picked acc
+      else if h : idx ≥ cands.size then acc
+      else if curPow + sufPow[idx]! < crewN then acc
+      else
+        let pwr := powers[idx]!
+        if pwr == 0 then
+          go (idx + 1) curPow picked acc
+        else
+          let acc1 := go (idx + 1) (curPow + pwr) (picked.push cands[idx]!.id) acc
+          if isDone acc1 then acc1
+          else go (idx + 1) curPow picked acc1
+    termination_by cands.size - idx
+    go 0 0 #[] init
+
 /-- Find a subset of untapped creatures `p` controls (excluding `vehicleId` when
-`excludeSelf || tapSource`) with total power at least `crewN` whose tapping
-still leaves `allPicks` payable (CR 118.10 / 602.2b / 702.122a). -/
-partial def firstPayableCrewSelection? (g : Game) (p : PlayerId) (vehicleId : ObjectId)
+`excludeSelf || tapSource`) with total effective crew power at least `crewN`
+whose tapping still leaves `allPicks` payable (CR 118.10 / 602.2b / 702.122a). -/
+def firstPayableCrewSelection? (g : Game) (p : PlayerId) (vehicleId : ObjectId)
     (crewN : Nat) (allPicks : Array CostPick)
     (tapSource : Bool := false)
     (sacrificeOrExileSource : Bool := false)
@@ -358,48 +511,23 @@ partial def firstPayableCrewSelection? (g : Game) (p : PlayerId) (vehicleId : Ob
     (used : Array ObjectId := #[])
     (sacReservedIds : Array ObjectId := #[])
     (excludeSelf : Bool := true) : Option (Array ObjectId) :=
-  let exclSelf := excludeSelf || tapSource
-  let cands :=
-    (orderedCands?.getD
-      ((g.creaturesControlledBy p).filter (fun c => (!exclSelf || c.id != vehicleId) && !c.status.tapped))).filter
-      (fun c =>
-        (!exclSelf || c.id != vehicleId) && !c.status.tapped &&
-          !used.contains c.id && !preTappedIds.contains c.id)
-  let okAfterCrew (picked : Array ObjectId) : Bool :=
-    if allPicks.isEmpty then true
-    else
-      g.costPicksPayable p (some vehicleId) allPicks
-        (tapSource := tapSource)
-        (sacrificeOrExileSource := sacrificeOrExileSource)
-        (discardOrExileHandSource := discardOrExileHandSource)
-        (used := if disjointFromAllPicks then used ++ picked else used)
-        (preTappedIds := preTappedIds ++ picked)
-        (sacReservedIds := sacReservedIds)
-  if crewN == 0 then
-    if okAfterCrew #[] then some #[] else none
-  else
-    let sufPow : Array Nat := Id.run do
-      let mut out := Array.replicate (cands.size + 1) 0
-      let mut i := cands.size
-      while i > 0 do
-        i := i - 1
-        out := out.set! i (out[i + 1]! + g.effectiveCrewPower cands[i]! vehicleId)
-      return out
-    let rec search (idx : Nat) (curPow : Nat) (picked : Array ObjectId) : Option (Array ObjectId) :=
-      if curPow ≥ crewN then
-        if okAfterCrew picked then some picked else none
-      else if idx ≥ cands.size || curPow + sufPow[idx]! < crewN then
-        none
-      else
-        let c := cands[idx]!
-        let pwr := g.effectiveCrewPower c vehicleId
-        if pwr == 0 then
-          search (idx + 1) curPow picked
-        else
-          match search (idx + 1) (curPow + pwr) (picked.push c.id) with
-          | some res => some res
-          | none => search (idx + 1) curPow picked
-    search 0 0 #[]
+  g.searchCrewSelections p vehicleId crewN none Option.isSome
+    (fun picked _ =>
+      let ok :=
+        allPicks.isEmpty ||
+          g.costPicksPayable p (some vehicleId) allPicks
+            (tapSource := tapSource)
+            (sacrificeOrExileSource := sacrificeOrExileSource)
+            (discardOrExileHandSource := discardOrExileHandSource)
+            (used := if disjointFromAllPicks then used ++ picked else used)
+            (preTappedIds := preTappedIds ++ picked)
+            (sacReservedIds := sacReservedIds)
+      if ok then some picked else none)
+    (orderedCands? := orderedCands?)
+    (excludeSelf := excludeSelf)
+    (tapSource := tapSource)
+    (used := used)
+    (preTappedIds := preTappedIds)
 
 /-- Pay one or more already-validated `ids` for `pick` on `abilityId` / `sourceId`,
 chaining `.payCostPickItems` if an earlier move or sacrifice pauses on
@@ -586,6 +714,275 @@ private def withFreshTaskScopeM {ε : Type} (g : Game) (f : Game → Except ε G
   let g1 ← f { g with taskInsertBase := some g.tasks.size }
   return { g1 with taskInsertBase := prev.map (min · g1.tasks.size) }
 
+/-- Remaining resumable battlefield counter/crew/stun source-cost steps executed by
+`Game.paySourceCounterSteps` (shared across `ActivationCosts` and `ManaAbilities`). -/
+structure SourceCounterPlan where
+  removeStory : Bool := false
+  removeIndestructible : Bool := false
+  removePlusOnes? : Option Nat := none
+  /-- Log `removes 0 +1/+1 counters` when `removePlusOnes? == some 0` (activation path). -/
+  logZeroPlusOnes : Bool := true
+  loyaltyDelta? : Option Int := none
+  crewPower? : Option Nat := none
+  crewIds : Array ObjectId := #[]
+  crewSourceLabel : String := ""
+  putStun : Bool := false
+  /-- When `some sinceIdx`, skip steps already paid since `sinceIdx` for `(sourceId, forObject)`. -/
+  checkAlreadyPaidSince? : Option Nat := none
+deriving Inhabited
+
+def SourceCounterPlan.hasAny (plan : SourceCounterPlan) : Bool :=
+  plan.removeStory || plan.removeIndestructible || plan.removePlusOnes?.isSome ||
+    plan.loyaltyDelta?.isSome || plan.crewPower?.isSome || !plan.crewIds.isEmpty || plan.putStun
+
+def SourceCounterPlan.toExtraCostStage (plan : SourceCounterPlan) : ActivationExtraCostStage :=
+  if plan.removeIndestructible || plan.removePlusOnes?.isSome || plan.loyaltyDelta?.isSome then
+    .removeCounters
+  else if plan.putStun then
+    .stunAndSacrifice
+  else
+    .sacrificeAndExile
+
+/-- Build the unpaid battlefield counter/stun `SourceCounterPlan` for an `ActivatedAbility`. -/
+def sourceCounterPlanForAbility (g : Game) (sourceId : ObjectId) (forObject : Option ObjectId)
+    (a : ActivatedAbility) (chosenX removePlusOnes : Nat) (sinceIdx : Nat) : SourceCounterPlan :=
+  { removeStory :=
+      a.cost.removeStoryCounter &&
+        !g.sourceCounterCostPaidFor sourceId forObject .removeCounters (some .story) sinceIdx
+    removeIndestructible :=
+      a.cost.removeIndestructibleCounter &&
+        !g.sourceCounterCostPaidFor sourceId forObject .removeCounters (some .indestructible) sinceIdx
+    removePlusOnes? :=
+      if a.cost.removeAnyNumberPlusOne &&
+          !g.sourceCounterCostPaidFor sourceId forObject .removeCounters (some .plusOnePlusOne) sinceIdx then
+        some removePlusOnes
+      else none
+    logZeroPlusOnes := true
+    loyaltyDelta? := a.cost.netLoyaltyDelta chosenX
+    putStun :=
+      a.cost.putStunCounterOnSource &&
+        !g.sourceCounterCostPaidFor sourceId forObject .putCounters (some .stun) sinceIdx
+    checkAlreadyPaidSince? := some sinceIdx }
+
+/-- Upfront validation of unpaid battlefield counter/loyalty costs on `src` before
+mutating state (shared by `payCostPick` and `payActivationExtraCosts`). -/
+def validateSourceBattlefieldCounters (g : Game) (src : GameObject) (forObject : Option ObjectId)
+    (a : ActivatedAbility) (chosenX removePlusOnes sinceIdx : Nat) : Except String Unit := do
+  if a.cost.removeStoryCounter &&
+      !g.sourceCounterCostPaidFor src.id forObject .removeCounters (some .story) sinceIdx &&
+      src.status.story == 0 then
+    throw s!"{g.name src} has no story counter"
+  if a.cost.removeIndestructibleCounter &&
+      !g.sourceCounterCostPaidFor src.id forObject .removeCounters (some .indestructible) sinceIdx &&
+      src.status.indestructibleCounters == 0 then
+    throw s!"{g.name src} has no indestructible counter"
+  if a.cost.removeAnyNumberPlusOne &&
+      !g.sourceCounterCostPaidFor src.id forObject .removeCounters (some .plusOnePlusOne) sinceIdx &&
+      src.status.plusOnePlusOne < removePlusOnes then
+    throw s!"{g.name src} doesn't have {removePlusOnes} +1/+1 counters"
+  if let some k := a.cost.netLoyaltyDelta chosenX then
+    let loyaltyAlreadyPaid :=
+      g.proposedSpell.any (·.loyaltyPaid) ||
+        g.sourceCounterCostPaidFor src.id forObject .loyalty (some .loyalty) sinceIdx
+    if !loyaltyAlreadyPaid then
+      if g.loyaltyActivatedThisTurn src.id then
+        throw s!"{g.name src}'s loyalty ability was already activated this turn (CR 606.3)"
+      if k < 0 && (src.status.loyaltyCounters : Int) < -k then
+        throw s!"{g.name src} doesn't have {-k} loyalty counters to remove (CR 606.4)"
+
+/-- Outcome of one resumable pass of `Game.paySourceCounterSteps`. -/
+inductive SourceStepOutcome where
+  | done (g : Game)
+  | paused (g : Game) (remaining : SourceCounterPlan)
+  | failed (g : Game) (err : String)
+
+/-- Unified resumable runner for battlefield source counter, loyalty, crew, and
+stun-counter cost steps (CR 601.2h / 605.3 / 606.4 / 702.122a), shared by
+`payCostPick`, `payActivationExtraCosts`, `finishActivationExtraCosts`,
+`activateManaAbility`, and `finishActivateManaAbilityPicksCore`. -/
+def paySourceCounterSteps (g : Game) (p : PlayerId) (sourceId : ObjectId)
+    (forObject : Option ObjectId) (plan : SourceCounterPlan) : SourceStepOutcome := Id.run do
+  let mut g := g
+  let label := plan.crewSourceLabel
+  let alreadyPaid (k : CostKind) (ck : CounterKind) : Bool :=
+    match plan.checkAlreadyPaidSince? with
+    | some sinceIdx => g.sourceCounterCostPaidFor sourceId forObject k (some ck) sinceIdx
+    | none => false
+  let liveSource (g0 : Game) : Option GameObject :=
+    match g0.findObject? sourceId with
+    | some cur => if cur.isOnBattlefield && g0.controlledBy cur p then some cur else none
+    | none => none
+  let missingErr : String :=
+    if label.isEmpty then "The source is no longer on the battlefield"
+    else s!"{label} is no longer on the battlefield"
+  if plan.removeStory && !alreadyPaid .removeCounters .story then
+    if g.over || !g.stillInGame p then return .failed g missingErr
+    let some curSrc := liveSource g | return .failed g missingErr
+    if curSrc.status.story == 0 then
+      return .failed g s!"{g.name curSrc} doesn't have a story counter to remove"
+    let srcName := g.name curSrc
+    g := g.recordRemoveCounters sourceId .story 1 (byPlayer := some p)
+      (cause := some (.costPayment .removeCounters p forObject))
+    g := g.logMsg s!"{(g.player p).name} removes a story counter from {srcName}"
+    if g.sbaPaused then
+      return .paused g { plan with removeStory := false }
+  if plan.removeIndestructible && !alreadyPaid .removeCounters .indestructible then
+    if g.over || !g.stillInGame p then return .failed g missingErr
+    let some curSrc := liveSource g | return .failed g missingErr
+    if curSrc.status.indestructibleCounters == 0 then
+      return .failed g s!"{g.name curSrc} doesn't have an indestructible counter to remove"
+    let srcName := g.name curSrc
+    g := g.recordRemoveCounters sourceId .indestructible 1 (byPlayer := some p)
+      (cause := some (.costPayment .removeCounters p forObject))
+    g := g.logMsg s!"{srcName} loses an indestructible counter"
+    if g.sbaPaused then
+      return .paused g { plan with removeStory := false, removeIndestructible := false }
+  if let some cnt := plan.removePlusOnes? then
+    if (cnt > 0 || plan.logZeroPlusOnes) && !alreadyPaid .removeCounters .plusOnePlusOne then
+      if g.over || !g.stillInGame p then return .failed g missingErr
+      let some curSrc := liveSource g | return .failed g missingErr
+      if curSrc.status.plusOnePlusOne < cnt then
+        return .failed g s!"{g.name curSrc} doesn't have {cnt} +1/+1 counters"
+      let srcName := g.name curSrc
+      if cnt > 0 then
+        g := g.recordRemoveCounters sourceId .plusOnePlusOne cnt (byPlayer := some p)
+          (cause := some (.costPayment .removeCounters p forObject))
+      g := g.logMsg s!"{(g.player p).name} removes {cnt} +1/+1 counters from {srcName}"
+      if g.sbaPaused then
+        return .paused g
+          { plan with removeStory := false, removeIndestructible := false, removePlusOnes? := none }
+  if let some k := plan.loyaltyDelta? then
+    let loyaltyAlreadyPaid :=
+      g.proposedSpell.any (·.loyaltyPaid) || alreadyPaid .loyalty .loyalty
+    if !loyaltyAlreadyPaid then
+      if g.over || !g.stillInGame p then return .failed g missingErr
+      let some curSrc := liveSource g | return .failed g missingErr
+      if g.loyaltyActivatedThisTurn curSrc.id then
+        return .failed g s!"{g.name curSrc}'s loyalty ability was already activated this turn (CR 606.3)"
+      if k < 0 && (curSrc.status.loyaltyCounters : Int) < -k then
+        return .failed g s!"{g.name curSrc} doesn't have {-k} loyalty counters to remove (CR 606.4)"
+      g := g.payLoyaltyDelta p curSrc k (forObject := forObject)
+      if g.sbaPaused then
+        let remStun := plan.putStun && !alreadyPaid .putCounters .stun
+        return .paused g
+          { plan with
+            removeStory := false
+            removeIndestructible := false
+            removePlusOnes? := none
+            loyaltyDelta? := none
+            putStun := remStun }
+  if let some crewN := plan.crewPower? then
+    let mut crewPow : Int := 0
+    for cid in plan.crewIds do
+      match g.findObject? cid with
+      | some curCrew =>
+        if !curCrew.isOnBattlefield || !g.controlledBy curCrew p || !g.isCreature curCrew || curCrew.status.tapped then
+          return .failed g s!"{g.name curCrew} can't be tapped to pay {label}'s crew cost"
+        crewPow := crewPow + g.effectiveCrewPowerInt curCrew sourceId
+      | none => return .failed g "no such object"
+    if crewPow < Int.ofNat crewN then
+      return .failed g s!"Tap creatures with total power {crewN} or more to activate {label}"
+  for cid in plan.crewIds do
+    match g.findObject? cid with
+    | some curCrew =>
+      if !curCrew.isOnBattlefield || !g.controlledBy curCrew p || !g.isCreature curCrew || curCrew.status.tapped then
+        return .failed g s!"{g.name curCrew} can't be tapped to pay {label}'s crew cost"
+      g := g.becomeTapped curCrew (cause := some (.costPayment .tap p forObject))
+      g := g.logMsg s!"{(g.player p).name} taps {g.name curCrew} for {label}"
+    | none => return .failed g "no such object"
+  if plan.putStun && !alreadyPaid .putCounters .stun then
+    if g.over || !g.stillInGame p then return .failed g missingErr
+    let some _ := liveSource g | return .failed g missingErr
+    g := g.putCountersDeferredLog sourceId .stun 1 (some p) (.playerPutsOn p)
+      (cause := some (.costPayment .putCounters p forObject))
+    if let .chooseReplacement .. := g.pending then
+      return .paused g
+        { plan with
+          removeStory := false
+          removeIndestructible := false
+          removePlusOnes? := none
+          loyaltyDelta? := none
+          crewPower? := none
+          crewIds := #[]
+          putStun := false }
+  return .done g
+
+/-- Self-removal zone-change step for `Game.paySourceZoneRemoval`. -/
+inductive SourceRemovalKind where
+  | sacrificeBf
+  | exileBf
+  | exileHand
+  | exileGraveyard
+  | discardHand (isCycling : Bool := false)
+deriving DecidableEq, Inhabited, BEq
+
+/-- Execute a single self-removal zone change for `sourceId` (sacrifice/exile
+from battlefield, exile from hand/graveyard, or discard from hand), deferring
+post-move logs when `Pending.chooseReplacement` pauses the move. Returns
+`(g', ok)` where `ok = false` when `sourceId` is missing or no longer in the
+required zone/control. -/
+def paySourceZoneRemoval (g : Game) (p : PlayerId) (sourceId : ObjectId)
+    (forObject : Option ObjectId) (kind : SourceRemovalKind) : Game × Bool :=
+  match g.findObject? sourceId with
+  | none => (g, false)
+  | some src =>
+    match kind with
+    | .sacrificeBf =>
+      if !src.isOnBattlefield || !g.controlledBy src p then (g, false)
+      else
+        (g.sacrificeToGraveyard src s!"{(g.player p).name} sacrifices {g.name src}"
+          (cause := some (.costPayment .sacrifice p forObject)), true)
+    | .exileBf =>
+      if !src.isOnBattlefield || !g.controlledBy src p then (g, false)
+      else
+        let msg := s!"{(g.player p).name} exiles {g.name src}"
+        let g := (g.move sourceId .exile none (cause := some (.costPayment .exile p forObject))).1
+        let g :=
+          if let .chooseReplacement .. := g.pending then
+            g.chainWork (.finishPostStep (.logExiledIfInExile sourceId msg))
+          else if (g.followMovedToZone? sourceId (· == .exile)).isSome then
+            g.logMsg msg
+          else g
+        (g, true)
+    | .exileHand =>
+      if !(src.zone == .hand src.owner && src.owner == p && isDiscardableCard src) then (g, false)
+      else
+        let msg := s!"{(g.player p).name} exiles {g.name src} from their hand"
+        let g := (g.move sourceId .exile none (cause := some (.costPayment .exile p forObject))).1
+        let g :=
+          if let .chooseReplacement .. := g.pending then
+            g.chainWork (.finishPostStep (.logExiledIfInExile sourceId msg))
+          else if (g.followMovedToZone? sourceId (· == .exile)).isSome then
+            g.logMsg msg
+          else g
+        (g, true)
+    | .exileGraveyard =>
+      if !(src.zone == .graveyard src.owner && src.owner == p && isDiscardableCard src) then (g, false)
+      else
+        let msg := s!"{(g.player p).name} exiles {g.name src} from their graveyard"
+        let g := (g.move sourceId .exile none (cause := some (.costPayment .exile p forObject))).1
+        let g :=
+          if let .chooseReplacement .. := g.pending then
+            g.chainWork (.finishPostStep (.logExiledIfInExile sourceId msg))
+          else if (g.followMovedToZone? sourceId (· == .exile)).isSome then
+            g.logMsg msg
+          else g
+        (g, true)
+    | .discardHand isCycling =>
+      if !(src.zone == .hand src.owner && src.owner == p && isDiscardableCard src) then (g, false)
+      else
+        let msg := s!"{(g.player p).name} discards {g.name src}"
+        let costKind : CostKind := if isCycling then .cycle else .discard
+        let (g, _) := g.move sourceId (.graveyard src.owner) none (verb := some .discard)
+          (actor := some p) (cause := some (.costPayment costKind p forObject))
+        let g :=
+          if let .chooseReplacement .. := g.pending then
+            g.chainWork (.finishPostStep (.logDiscardIfInGraveyard sourceId src.owner msg))
+          else if (g.followMovedToZone? sourceId (· == .graveyard src.owner)).isSome then
+            g.logMsg msg
+          else g
+        (g, true)
+
 /-- Pay `pick` with `ids` for the ability `abilityId` of `sourceId`
 (CR 601.2h). The power of a creature sacrificed for an ability that refers
 to it is recorded on the ability (Tom, Bert, and William). -/
@@ -632,13 +1029,8 @@ def payCostPick (g : Game) (p : PlayerId) (abilityId sourceId : Option ObjectId)
     if !g0.hasActiveManaProposalScope && g0.proposedSpell.isSome then
       g0.reverseProposedSpellFwd (resumeContinuation := true)
     else g0
-  let requireLiveSource (g0 : Game) (sid : ObjectId) : Option GameObject :=
-    match g0.findObject? sid with
-    | some cur => if cur.isOnBattlefield && g0.controlledBy cur p then some cur else none
-    | none => none
   let mut g := g
-  let isBfSacPick := pick.isBfSacRemoval
-  if !sacrificeOrExileSource && isBfSacPick then
+  if !sacrificeOrExileSource && pick.isBfSacRemoval then
     if let some sid := sourceId then
       if ids.contains sid then
         if let some src := g.findObject? sid then
@@ -668,118 +1060,27 @@ def payCostPick (g : Game) (p : PlayerId) (abilityId sourceId : Option ObjectId)
             if tapNeeded && src.status.tapped then
               throw s!"{g.name src} is already tapped"
             if let some a := effAb? then
-              if a.cost.removeStoryCounter &&
-                  !g.sourceCounterCostPaidFor sid forObj .removeCounters (some .story) sinceIdx &&
-                  src.status.story == 0 then
-                throw s!"{g.name src} has no story counter"
-              if a.cost.removeIndestructibleCounter &&
-                  !g.sourceCounterCostPaidFor sid forObj .removeCounters (some .indestructible) sinceIdx &&
-                  src.status.indestructibleCounters == 0 then
-                throw s!"{g.name src} has no indestructible counter"
-              if a.cost.removeAnyNumberPlusOne &&
-                  !g.sourceCounterCostPaidFor sid forObj .removeCounters (some .plusOnePlusOne) sinceIdx &&
-                  src.status.plusOnePlusOne < effRemovePlusOnes then
-                throw s!"{g.name src} doesn't have {effRemovePlusOnes} +1/+1 counters"
-              if let some k := a.cost.netLoyaltyDelta effX then
-                let loyaltyAlreadyPaid :=
-                  g.proposedSpell.any (·.loyaltyPaid) ||
-                    g.sourceCounterCostPaidFor sid forObj .loyalty (some .loyalty) sinceIdx
-                if !loyaltyAlreadyPaid then
-                  if g.loyaltyActivatedThisTurn src.id then
-                    throw s!"{g.name src}'s loyalty ability was already activated this turn (CR 606.3)"
-                  if k < 0 && (src.status.loyaltyCounters : Int) < -k then
-                    throw s!"{g.name src} doesn't have {-k} loyalty counters to remove (CR 606.4)"
+              g.validateSourceBattlefieldCounters src forObj a effX effRemovePlusOnes sinceIdx
             if tapNeeded then
-              let some curSrc := requireLiveSource g sid | return abortMissingSource g
-              if curSrc.status.tapped then return abortMissingSource g
-              g := g.becomeTapped curSrc (cause := some (.costPayment .tap p forObj))
+              match g.findObject? sid with
+              | some curSrc =>
+                if !curSrc.isOnBattlefield || !g.controlledBy curSrc p || curSrc.status.tapped then
+                  return abortMissingSource g
+                g := g.becomeTapped curSrc (cause := some (.costPayment .tap p forObj))
+              | none => return abortMissingSource g
             if let some a := effAb? then
-              let needIndestRem :=
-                a.cost.removeIndestructibleCounter &&
-                  !g.sourceCounterCostPaidFor sid forObj .removeCounters (some .indestructible) sinceIdx
-              let needPlusRem? : Option Nat :=
-                if a.cost.removeAnyNumberPlusOne &&
-                    !g.sourceCounterCostPaidFor sid forObj .removeCounters (some .plusOnePlusOne) sinceIdx then
-                  some effRemovePlusOnes
-                else none
-              let loyDelta? := a.cost.netLoyaltyDelta effX
-              let needStun :=
-                a.cost.putStunCounterOnSource &&
-                  !g.sourceCounterCostPaidFor sid forObj .putCounters (some .stun) sinceIdx
-              if a.cost.removeStoryCounter &&
-                  !g.sourceCounterCostPaidFor sid forObj .removeCounters (some .story) sinceIdx then
-                let some curSrc := requireLiveSource g sid | return abortMissingSource g
-                if curSrc.status.story == 0 then return abortMissingSource g
-                let srcName := g.name curSrc
-                g := g.recordRemoveCounters sid .story 1 (byPlayer := some p)
-                  (cause := some (.costPayment .removeCounters p forObj))
-                g := g.logMsg s!"{(g.player p).name} removes a story counter from {srcName}"
-                if g.sbaPaused then
-                  if needIndestRem || needPlusRem?.isSome || loyDelta?.isSome || needStun then
-                    g := g.chainWork
-                      (.finishActivationExtraCosts p sid forObj false false .removeCounters sinceIdx
-                        needIndestRem needPlusRem? loyDelta? needStun)
-                  g := g.chainWork
-                    (.payCostPickItems p abilityId sourceId pick ids counterKinds)
-                  return g
-              if needIndestRem then
-                let some curSrc := requireLiveSource g sid | return abortMissingSource g
-                if curSrc.status.indestructibleCounters == 0 then return abortMissingSource g
-                g := (← g.payRemoveIndestructibleCounter curSrc forObj)
-                if g.sbaPaused then
-                  if needPlusRem?.isSome || loyDelta?.isSome || needStun then
-                    g := g.chainWork
-                      (.finishActivationExtraCosts p sid forObj false false .removeCounters sinceIdx
-                        false needPlusRem? loyDelta? needStun)
-                  g := g.chainWork
-                    (.payCostPickItems p abilityId sourceId pick ids counterKinds)
-                  return g
-              if needPlusRem?.isSome then
-                let some curSrc := requireLiveSource g sid | return abortMissingSource g
-                if curSrc.status.plusOnePlusOne < effRemovePlusOnes then return abortMissingSource g
-                let srcName := g.name curSrc
-                let g' :=
-                  if effRemovePlusOnes > 0 then
-                    g.recordRemoveCounters sid .plusOnePlusOne effRemovePlusOnes (byPlayer := some p)
-                      (cause := some (.costPayment .removeCounters p forObj))
-                  else g
-                g := g'.logMsg
-                  s!"{(g.player p).name} removes {effRemovePlusOnes} +1/+1 counters from {srcName}"
-                if g.sbaPaused then
-                  if loyDelta?.isSome || needStun then
-                    g := g.chainWork
-                      (.finishActivationExtraCosts p sid forObj false false .removeCounters sinceIdx
-                        false none loyDelta? needStun)
-                  g := g.chainWork
-                    (.payCostPickItems p abilityId sourceId pick ids counterKinds)
-                  return g
-              if let some k := loyDelta? then
-                let loyaltyAlreadyPaid :=
-                  g.proposedSpell.any (·.loyaltyPaid) ||
-                    g.sourceCounterCostPaidFor sid forObj .loyalty (some .loyalty) sinceIdx
-                if !loyaltyAlreadyPaid then
-                  let some curSrc := requireLiveSource g sid | return abortMissingSource g
-                  if g.loyaltyActivatedThisTurn curSrc.id then return abortMissingSource g
-                  if k < 0 && (curSrc.status.loyaltyCounters : Int) < -k then
-                    return abortMissingSource g
-                  g := g.payLoyaltyDelta p curSrc k (forObject := forObj)
-                  if let .chooseReplacement .. := g.pending then
-                    if a.cost.putStunCounterOnSource &&
-                        !g.sourceCounterCostPaidFor sid forObj .putCounters (some .stun) sinceIdx then
-                      g := g.chainWork
-                        (.finishActivationExtraCosts p sid forObj false false .stunAndSacrifice sinceIdx)
-                    g := g.chainWork
-                      (.payCostPickItems p abilityId sourceId pick ids counterKinds)
-                    return g
-              if a.cost.putStunCounterOnSource &&
-                  !g.sourceCounterCostPaidFor sid forObj .putCounters (some .stun) sinceIdx then
-                let some _ := requireLiveSource g sid | return abortMissingSource g
-                g := g.putCountersDeferredLog sid .stun 1 (some p) (.playerPutsOn p)
-                  (cause := some (.costPayment .putCounters p forObj))
-                if let .chooseReplacement .. := g.pending then
-                  g := g.chainWork
-                    (.payCostPickItems p abilityId sourceId pick ids counterKinds)
-                  return g
+              let plan := g.sourceCounterPlanForAbility sid forObj a effX effRemovePlusOnes sinceIdx
+              match g.paySourceCounterSteps p sid forObj plan with
+              | .done g' => g := g'
+              | .failed g' _ => return abortMissingSource g'
+              | .paused g' rem =>
+                let mut g' := g'
+                if rem.hasAny then
+                  g' := g'.chainWork
+                    (.finishActivationExtraCosts p sid forObj false false rem.toExtraCostStage sinceIdx
+                      rem.removeIndestructible rem.removePlusOnes? rem.loyaltyDelta? rem.putStun)
+                g' := g'.chainWork (.payCostPickItems p abilityId sourceId pick ids counterKinds)
+                return g'
   return g.payCostPickItems p abilityId sourceId pick ids (counterKinds := counterKinds)
 
 /-- Finish the remaining steps of `payActivationExtraCosts` after an earlier
@@ -803,126 +1104,47 @@ def finishActivationExtraCosts (g : Game) (p : PlayerId) (sourceId : ObjectId)
   if g.over || !g.stillInGame p then
     return abortOrNoop g
   let mut g := g
-  if stage == .removeCounters then
-    if removeIndestructible &&
-        !g.sourceCounterCostPaidFor sourceId forObject .removeCounters (some .indestructible) sinceIdx then
-      match g.findObject? sourceId with
-      | some src =>
-        if !src.isOnBattlefield || !g.controlledBy src p || src.status.indestructibleCounters == 0 then
-          return abortOrNoop g
-        let srcName := g.name src
-        g := g.recordRemoveCounters sourceId .indestructible 1 (byPlayer := some p)
-          (cause := some (.costPayment .removeCounters p forObject))
-        g := g.logMsg s!"{srcName} loses an indestructible counter"
-        if g.sbaPaused then
-          if removePlusOnes.isSome || loyaltyDelta.isSome || putStun || sacrificeSource || exileSource then
-            g := g.chainWork
-              (.finishActivationExtraCosts p sourceId forObject sacrificeSource exileSource
-                .removeCounters sinceIdx false removePlusOnes loyaltyDelta putStun)
-          return g
-      | none =>
-        return abortOrNoop g
-    if g.over || !g.stillInGame p then
-      return abortOrNoop g
-    if let some cnt := removePlusOnes then
-      if !g.sourceCounterCostPaidFor sourceId forObject .removeCounters (some .plusOnePlusOne) sinceIdx then
-        match g.findObject? sourceId with
-        | some src =>
-          if !src.isOnBattlefield || !g.controlledBy src p || src.status.plusOnePlusOne < cnt then
-            return abortOrNoop g
-          let srcName := g.name src
-          if cnt > 0 then
-            g := g.recordRemoveCounters sourceId .plusOnePlusOne cnt (byPlayer := some p)
-              (cause := some (.costPayment .removeCounters p forObject))
-          g := g.logMsg s!"{(g.player p).name} removes {cnt} +1/+1 counters from {srcName}"
-          if g.sbaPaused then
-            if loyaltyDelta.isSome || putStun || sacrificeSource || exileSource then
-              g := g.chainWork
-                (.finishActivationExtraCosts p sourceId forObject sacrificeSource exileSource
-                  .removeCounters sinceIdx false none loyaltyDelta putStun)
-            return g
-        | none =>
-          return abortOrNoop g
-    if g.over || !g.stillInGame p then
-      return abortOrNoop g
-    if let some k := loyaltyDelta then
-      let loyaltyAlreadyPaid :=
-        g.proposedSpell.any (·.loyaltyPaid) ||
-          g.sourceCounterCostPaidFor sourceId forObject .loyalty (some .loyalty) sinceIdx
-      if !loyaltyAlreadyPaid then
-        match g.findObject? sourceId with
-        | some src =>
-          if !src.isOnBattlefield || !g.controlledBy src p ||
-              g.loyaltyActivatedThisTurn src.id ||
-              (k < 0 && (src.status.loyaltyCounters : Int) < -k) then
-            return abortOrNoop g
-          g := g.payLoyaltyDelta p src k (forObject := forObject)
-          if g.sbaPaused then
-            let needsStun :=
-              putStun && !g.sourceCounterCostPaidFor sourceId forObject .putCounters (some .stun) sinceIdx
-            if needsStun then
-              g := g.chainWork
-                (.finishActivationExtraCosts p sourceId forObject sacrificeSource exileSource
-                  .stunAndSacrifice sinceIdx)
-            else if sacrificeSource || exileSource then
-              g := g.chainWork
-                (.finishActivationExtraCosts p sourceId forObject sacrificeSource exileSource
-                  .sacrificeAndExile sinceIdx)
-            return g
-        | none =>
-          return abortOrNoop g
-  if g.over || !g.stillInGame p then
-    return abortOrNoop g
-  if stage == .stunAndSacrifice || (stage == .removeCounters && putStun) then
-    if !g.sourceCounterCostPaidFor sourceId forObject .putCounters (some .stun) sinceIdx then
-      match g.findObject? sourceId with
-      | some src =>
-        if !src.isOnBattlefield || !g.controlledBy src p then
-          return abortOrNoop g
-        g := g.putCountersDeferredLog sourceId .stun 1 (some p) (.playerPutsOn p)
-          (cause := some (.costPayment .putCounters p forObject))
-        if let .chooseReplacement .. := g.pending then
-          if sacrificeSource || exileSource then
-            g := g.chainWork
-              (.finishActivationExtraCosts p sourceId forObject sacrificeSource exileSource
-                .sacrificeAndExile sinceIdx)
-          return g
-      | none =>
-        return abortOrNoop g
+  let counterPlan : SourceCounterPlan :=
+    match stage with
+    | .removeCounters =>
+      { removeIndestructible
+        removePlusOnes? := removePlusOnes
+        logZeroPlusOnes := true
+        loyaltyDelta? := loyaltyDelta
+        putStun
+        checkAlreadyPaidSince? := some sinceIdx }
+    | .stunAndSacrifice =>
+      { putStun := true, checkAlreadyPaidSince? := some sinceIdx }
+    | .sacrificeAndExile | .exileOnly => {}
+  if counterPlan.hasAny then
+    match g.paySourceCounterSteps p sourceId forObject counterPlan with
+    | .done g' => g := g'
+    | .failed g' _ => return abortOrNoop g'
+    | .paused g' rem =>
+      if rem.hasAny || sacrificeSource || exileSource then
+        return g'.chainWork
+          (.finishActivationExtraCosts p sourceId forObject sacrificeSource exileSource
+            rem.toExtraCostStage sinceIdx rem.removeIndestructible rem.removePlusOnes?
+            rem.loyaltyDelta? rem.putStun)
+      return g'
   if g.over || !g.stillInGame p then
     return abortOrNoop g
   if (stage == .removeCounters || stage == .stunAndSacrifice || stage == .sacrificeAndExile) && sacrificeSource then
-    match g.findObject? sourceId with
-    | some src =>
-      if !src.isOnBattlefield || !g.controlledBy src p then
-        return abortOrNoop g
-      g := g.sacrificeToGraveyard src
-        s!"{(g.player p).name} sacrifices {g.name src}"
-        (cause := some (.costPayment .sacrifice p forObject))
-      if let .chooseReplacement .. := g.pending then
-        if exileSource then
-          g := g.chainWork
-            (.finishActivationExtraCosts p sourceId forObject false exileSource .exileOnly sinceIdx)
-        return g
-    | none =>
-      return abortOrNoop g
+    let (g', ok) := g.paySourceZoneRemoval p sourceId forObject .sacrificeBf
+    if !ok then return abortOrNoop g'
+    g := g'
+    if let .chooseReplacement .. := g.pending then
+      if exileSource then
+        g := g.chainWork
+          (.finishActivationExtraCosts p sourceId forObject false exileSource .exileOnly sinceIdx)
+      return g
   if g.over || !g.stillInGame p then
     return abortOrNoop g
   if exileSource then
-    match g.findObject? sourceId with
-    | some src =>
-      if !src.isOnBattlefield || !g.controlledBy src p then
-        return if !sacrificeSource then abortOrNoop g else g
-      let msg := s!"{(g.player p).name} exiles {g.name src}"
-      g := (g.move sourceId .exile none
-        (cause := some (.costPayment .exile p forObject))).1
-      if let .chooseReplacement .. := g.pending then
-        g := g.chainWork
-          (.finishPostStep (.logExiledIfInExile sourceId msg))
-      else if (g.followMovedToZone? sourceId (· == .exile)).isSome then
-        g := g.logMsg msg
-    | none =>
-      return if !sacrificeSource then abortOrNoop g else g
+    let (g', ok) := g.paySourceZoneRemoval p sourceId forObject .exileBf
+    if !ok then
+      return if !sacrificeSource then abortOrNoop g' else g'
+    g := g'
   return g
 
 /-- Pay `{T}`, life, discard, and/or sacrifice the source, and the source's
@@ -972,6 +1194,10 @@ def payActivationExtraCosts (g : Game) (p : PlayerId) (sourceId : ObjectId)
       ab.any (·.isFromHand) &&
       !ab.any (·.cost.exileSourceFromHand) &&
       g.sourceDiscardedFromHandForCost sourceId forObject sinceIdx
+  let abortMissingSource (g0 : Game) : Game :=
+    if !g0.hasActiveManaProposalScope && g0.proposedSpell.isSome then
+      g0.reverseProposedSpellFwd (resumeContinuation := true)
+    else g0
   let some src := g.findObject? sourceId | do
     if alreadySacrificedForCost || alreadyDiscardedFromHandForCost then
       if !g.canPayLife p payLife then
@@ -982,50 +1208,22 @@ def payActivationExtraCosts (g : Game) (p : PlayerId) (sourceId : ObjectId)
     if !(src.zone == .hand src.owner && src.owner == p && isDiscardableCard src) then
       throw s!"{g.name src} is not in your hand"
     let g ← g.payLifeCost p payLife (forObject := forObject)
-    let msg := s!"{(g.player p).name} exiles {g.name src} from their hand"
-    let g := (g.move sourceId .exile none (cause := some (.costPayment .exile p forObject))).1
-    let g :=
-      if let .chooseReplacement .. := g.pending then
-        g.chainWork (.finishPostStep (.logExiledIfInExile sourceId msg))
-      else if (g.followMovedToZone? sourceId (· == .exile)).isSome then
-        g.logMsg msg
-      else g
-    return g
+    let (g', ok) := g.paySourceZoneRemoval p sourceId forObject .exileHand
+    return if ok then g' else abortMissingSource g'
   if discardSource then
     if !(src.zone == .hand src.owner && src.owner == p && isDiscardableCard src) then
       throw s!"{g.name src} is not in your hand"
     let g ← g.payLifeCost p payLife (forObject := forObject)
-    let some src := g.findObject? sourceId | do
-      if !g.hasActiveManaProposalScope && g.proposedSpell.isSome then
-        return g.reverseProposedSpellFwd (resumeContinuation := true)
-      else
-        return g
-    let msg := s!"{(g.player p).name} discards {g.name src}"
-    let costKind : CostKind := if ab.any (·.isCycling) then .cycle else .discard
-    let (g, _) := g.move sourceId (.graveyard src.owner) none (verb := some .discard)
-      (actor := some p) (cause := some (.costPayment costKind p forObject))
-    let g :=
-      if let .chooseReplacement .. := g.pending then
-        g.chainWork (.finishPostStep (.logDiscardIfInGraveyard sourceId src.owner msg))
-      else if (g.followMovedToZone? sourceId (· == .graveyard src.owner)).isSome then
-        g.logMsg msg
-      else g
-    return g
+    let (g', ok) := g.paySourceZoneRemoval p sourceId forObject (.discardHand (ab.any (·.isCycling)))
+    return if ok then g' else abortMissingSource g'
   let fromGraveyardAb := rawFromGy && !rawFromHand && !needsBfSource
   if fromGraveyardAb then
     if !(src.zone == .graveyard src.owner && src.owner == p && isDiscardableCard src) then
       throw s!"{g.name src} is not in your graveyard"
     let g ← g.payLifeCost p payLife (forObject := forObject)
     if ab.any (·.cost.exileSourceFromGraveyard) then
-      let msg := s!"{(g.player p).name} exiles {g.name src} from their graveyard"
-      let g := (g.move sourceId .exile none (cause := some (.costPayment .exile p forObject))).1
-      let g :=
-        if let .chooseReplacement .. := g.pending then
-          g.chainWork (.finishPostStep (.logExiledIfInExile sourceId msg))
-        else if (g.followMovedToZone? sourceId (· == .exile)).isSome then
-          g.logMsg msg
-        else g
-      return g
+      let (g', ok) := g.paySourceZoneRemoval p sourceId forObject .exileGraveyard
+      return if ok then g' else abortMissingSource g'
     return g
   let fromHandAb :=
     !discardSource && !ab.any (·.cost.exileSourceFromHand) &&
@@ -1051,131 +1249,31 @@ def payActivationExtraCosts (g : Game) (p : PlayerId) (sourceId : ObjectId)
     throw s!"{(g.player p).name} cannot pay {payLife} life"
   let chosenX := ((forObject.bind g.findObject?).bind (·.chosenX)).getD 0
   if let some a := ab then
-    if a.cost.removeStoryCounter &&
-        !g.sourceCounterCostPaidFor sourceId forObject .removeCounters (some .story) sinceIdx &&
-        src.status.story == 0 then
-      throw s!"{g.name src} has no story counter"
-    if a.cost.removeIndestructibleCounter &&
-        !g.sourceCounterCostPaidFor sourceId forObject .removeCounters (some .indestructible) sinceIdx &&
-        src.status.indestructibleCounters == 0 then
-      throw s!"{g.name src} has no indestructible counter"
-    if a.cost.removeAnyNumberPlusOne &&
-        !g.sourceCounterCostPaidFor sourceId forObject .removeCounters (some .plusOnePlusOne) sinceIdx &&
-        src.status.plusOnePlusOne < removePlusOnes then
-      throw s!"{g.name src} doesn't have {removePlusOnes} +1/+1 counters"
-    if let some k := a.cost.netLoyaltyDelta chosenX then
-      let loyaltyAlreadyPaid :=
-        g.proposedSpell.any (·.loyaltyPaid) ||
-          g.sourceCounterCostPaidFor sourceId forObject .loyalty (some .loyalty) sinceIdx
-      if !loyaltyAlreadyPaid then
-        if g.loyaltyActivatedThisTurn src.id then
-          throw s!"{g.name src}'s loyalty ability was already activated this turn (CR 606.3)"
-        if k < 0 && (src.status.loyaltyCounters : Int) < -k then
-          throw s!"{g.name src} doesn't have {-k} loyalty counters to remove (CR 606.4)"
-  let abortMissingSource (g0 : Game) : Game :=
-    if !g0.hasActiveManaProposalScope && g0.proposedSpell.isSome then
-      g0.reverseProposedSpellFwd (resumeContinuation := true)
-    else g0
-  let requireLiveSource (g0 : Game) : Option GameObject :=
-    match g0.findObject? sourceId with
-    | some cur => if cur.isOnBattlefield && g0.controlledBy cur p then some cur else none
-    | none => none
+    g.validateSourceBattlefieldCounters src forObject a chosenX removePlusOnes sinceIdx
   let mut g := g
   if tapNeeded then
-    let some curSrc := requireLiveSource g | return abortMissingSource g
-    if curSrc.status.tapped then return abortMissingSource g
-    g := g.becomeTapped curSrc (cause := some (.costPayment .tap p forObject))
+    match g.findObject? sourceId with
+    | some curSrc =>
+      if !curSrc.isOnBattlefield || !g.controlledBy curSrc p || curSrc.status.tapped then
+        return abortMissingSource g
+      g := g.becomeTapped curSrc (cause := some (.costPayment .tap p forObject))
+    | none => return abortMissingSource g
   g := (← g.payLifeCost p payLife (forObject := forObject))
-  match ab with
-  | some a =>
-    let needIndestRem :=
-      a.cost.removeIndestructibleCounter &&
-        !g.sourceCounterCostPaidFor sourceId forObject .removeCounters (some .indestructible) sinceIdx
-    let needPlusRem? : Option Nat :=
-      if a.cost.removeAnyNumberPlusOne &&
-          !g.sourceCounterCostPaidFor sourceId forObject .removeCounters (some .plusOnePlusOne) sinceIdx then
-        some removePlusOnes
-      else none
-    let loyDelta? := a.cost.netLoyaltyDelta chosenX
-    let needStun :=
-      a.cost.putStunCounterOnSource &&
-        !g.sourceCounterCostPaidFor sourceId forObject .putCounters (some .stun) sinceIdx
-    if a.cost.removeStoryCounter &&
-        !g.sourceCounterCostPaidFor sourceId forObject .removeCounters (some .story) sinceIdx then
-      let some curSrc := requireLiveSource g | return abortMissingSource g
-      if curSrc.status.story == 0 then return abortMissingSource g
-      let srcName := g.name curSrc
-      g := g.recordRemoveCounters sourceId .story 1 (byPlayer := some p)
-        (cause := some (.costPayment .removeCounters p forObject))
-      g := g.logMsg s!"{(g.player p).name} removes a story counter from {srcName}"
-      if g.sbaPaused then
-        if needIndestRem || needPlusRem?.isSome || loyDelta?.isSome || needStun || sacrificeSource || exileSource then
-          g := g.chainWork
+  if let some a := ab then
+    let plan := g.sourceCounterPlanForAbility sourceId forObject a chosenX removePlusOnes sinceIdx
+    if plan.hasAny then
+      match g.paySourceCounterSteps p sourceId forObject plan with
+      | .done g' => g := g'
+      | .failed g' _ => return abortMissingSource g'
+      | .paused g' rem =>
+        if rem.hasAny || sacrificeSource || exileSource then
+          g := g'.chainWork
             (.finishActivationExtraCosts p sourceId forObject sacrificeSource exileSource
-              .removeCounters sinceIdx needIndestRem needPlusRem? loyDelta? needStun)
+              rem.toExtraCostStage sinceIdx rem.removeIndestructible rem.removePlusOnes?
+              rem.loyaltyDelta? rem.putStun)
+        else
+          g := g'
         return g
-    if needIndestRem then
-      let some curSrc := requireLiveSource g | return abortMissingSource g
-      if curSrc.status.indestructibleCounters == 0 then return abortMissingSource g
-      g := (← g.payRemoveIndestructibleCounter curSrc forObject)
-      if g.sbaPaused then
-        if needPlusRem?.isSome || loyDelta?.isSome || needStun || sacrificeSource || exileSource then
-          g := g.chainWork
-            (.finishActivationExtraCosts p sourceId forObject sacrificeSource exileSource
-              .removeCounters sinceIdx false needPlusRem? loyDelta? needStun)
-        return g
-    if needPlusRem?.isSome then
-      let some curSrc := requireLiveSource g | return abortMissingSource g
-      if curSrc.status.plusOnePlusOne < removePlusOnes then return abortMissingSource g
-      let srcName := g.name curSrc
-      let g' :=
-        if removePlusOnes > 0 then
-          g.recordRemoveCounters sourceId .plusOnePlusOne removePlusOnes (byPlayer := some p)
-            (cause := some (.costPayment .removeCounters p forObject))
-        else g
-      g := g'.logMsg
-        s!"{(g.player p).name} removes {removePlusOnes} +1/+1 counters from {srcName}"
-      if g.sbaPaused then
-        if loyDelta?.isSome || needStun || sacrificeSource || exileSource then
-          g := g.chainWork
-            (.finishActivationExtraCosts p sourceId forObject sacrificeSource exileSource
-              .removeCounters sinceIdx false none loyDelta? needStun)
-        return g
-    if let some k := loyDelta? then
-      let loyaltyAlreadyPaid :=
-        g.proposedSpell.any (·.loyaltyPaid) ||
-          g.sourceCounterCostPaidFor sourceId forObject .loyalty (some .loyalty) sinceIdx
-      if !loyaltyAlreadyPaid then
-        let some curSrc := requireLiveSource g | return abortMissingSource g
-        if g.loyaltyActivatedThisTurn curSrc.id then return abortMissingSource g
-        if k < 0 && (curSrc.status.loyaltyCounters : Int) < -k then
-          return abortMissingSource g
-        g := g.payLoyaltyDelta p curSrc k (forObject := forObject)
-        if let .chooseReplacement .. := g.pending then
-          let needsStun :=
-            a.cost.putStunCounterOnSource &&
-              !g.sourceCounterCostPaidFor sourceId forObject .putCounters (some .stun) sinceIdx
-          if needsStun then
-            g := g.chainWork
-              (.finishActivationExtraCosts p sourceId forObject sacrificeSource exileSource
-                .stunAndSacrifice sinceIdx)
-          else if sacrificeSource || exileSource then
-            g := g.chainWork
-              (.finishActivationExtraCosts p sourceId forObject sacrificeSource exileSource
-                .sacrificeAndExile sinceIdx)
-          return g
-    if a.cost.putStunCounterOnSource &&
-        !g.sourceCounterCostPaidFor sourceId forObject .putCounters (some .stun) sinceIdx then
-      let some _ := requireLiveSource g | return abortMissingSource g
-      g := g.putCountersDeferredLog sourceId .stun 1 (some p) (.playerPutsOn p)
-        (cause := some (.costPayment .putCounters p forObject))
-      if let .chooseReplacement .. := g.pending then
-        if sacrificeSource || exileSource then
-          g := g.chainWork
-            (.finishActivationExtraCosts p sourceId forObject sacrificeSource exileSource
-              .sacrificeAndExile sinceIdx)
-        return g
-  | none => pure ()
   return g.finishActivationExtraCosts p sourceId forObject sacrificeSource exileSource
     .sacrificeAndExile (sinceIdx := sinceIdx)
 

@@ -138,7 +138,10 @@ def stackFaceExtras (g : Game) (o : GameObject) : String :=
 208.2). Characteristic-defining abilities still apply (CR 604.3). Abilities
 and noncreature spells omit this. -/
 def stackCreatureStats (g : Game) (o : GameObject) : String :=
-  if g.isCreature o then s!" {g.typeLine o} {g.power o}/{g.toughness o}" else ""
+  if g.isCreature o then
+    let (pw, tgh) := g.snapshotPT o
+    s!" {g.typeLine o} {pw}/{tgh}"
+  else ""
 
 /-- One object on the stack, including announced targets (CR 115 / 601.2c).
 A creature spell also prints its types and P/T. `withId` prefixes the object
@@ -168,14 +171,18 @@ def abilityActivator (g : Game) (o : GameObject) : PlayerId :=
 without paying mana (CR 118.9). Play-from-exile permissions are rendered
 separately by `exilePlayPermissionClause`. -/
 def withoutPayingManaClause (g : Game) (o : GameObject) : String :=
-  let perms := g.activePlayPermissions o
   let play :=
-    if !perms.isEmpty then ""
+    if o.isOnBattlefield then ""
+    else if !(g.activePlayPermissions o).isEmpty then ""
     else if g.playsWithoutPayingManaCost o then
       " (may be cast without paying its mana cost)"
     else ""
+  let abs := g.activatedAbilitiesOf o
   let activate :=
-    if (g.activatedAbilitiesOf o).any (g.activatesWithoutPayingManaCost (abilityActivator g o))
+    if !abs.isEmpty &&
+        abs.any (fun ab =>
+          ab.cost.mana.includesManaPayment &&
+            g.activatesWithoutPayingManaCost (abilityActivator g o) ab)
     then " (may be activated without paying its mana cost)"
     else ""
   play ++ activate
@@ -240,7 +247,10 @@ def objectLine (g : Game) (o : GameObject) (group : Option (Option PlayerId) := 
       s!" *blocking {String.intercalate ", " refs}*"
   let types := s!" {g.typeLine o}"
   let pt :=
-    if g.isCreature o then s!" {g.power o}/{g.toughness o}" else ""
+    if g.isCreature o then
+      let (pw, tgh) := g.snapshotPT o
+      s!" {pw}/{tgh}"
+    else ""
   let ench :=
     match o.attachedTo with
     | none => ""
@@ -883,6 +893,12 @@ def header (g : Game) (viewer : Option PlayerId := none) : String :=
             s!" [pay {m} or let the spell be countered (ward, {who})]"
           | _ =>
             s!" [{cost.toInlinePhrase} or let the spell be countered (ward, {who})]"
+    | .chooseAlternativeCast p choice =>
+      let label :=
+        match choice with
+        | .morph => "morph (CR 702.37)"
+        | .impending => "impending (CR 702.176)"
+      s!" [announce {label}, {g.player p |>.name}]"
     | .chooseKicker p =>
       s!" [announce kicker (CR 702.33, {g.player p |>.name})]"
     | .chooseRepeatableCost p tag =>
@@ -1091,7 +1107,7 @@ def header (g : Game) (viewer : Option PlayerId := none) : String :=
 
 def snapshot (g : Game) (viewer : Option PlayerId := none) : String :=
   let players := g.players.toList.map (fun pl => playerBlock g pl viewer)
-  let exiled := g.objects.filter (fun o => o.zone == .exile)
+  let exiled := g.zoneObjects .exile
   let exileBlock :=
     if exiled.isEmpty then []
     else
@@ -1184,10 +1200,10 @@ def zoneObjectIds (g : Game) : Zone → Array ObjectId
   | .graveyard p => (g.player p).graveyard
   | .stack => g.stack.map (fun e => e.objectId)
   | .battlefield => g.battlefield.map (·.id)
-  | .exile => g.objects.filter (fun o => o.zone == .exile) |>.map (·.id)
-  | .command => g.objects.filter (fun o => o.zone == .command) |>.map (·.id)
-  | .ante => g.objects.filter (fun o => o.zone == .ante) |>.map (·.id)
-  | .outside p => g.objects.filter (fun o => o.zone == .outside p) |>.map (·.id)
+  | .exile => (g.zoneObjects .exile).map (·.id)
+  | .command => (g.zoneObjects .command).map (·.id)
+  | .ante => (g.zoneObjects .ante).map (·.id)
+  | .outside p => ((g.zoneObjects .outside).filter (fun o => o.zone == .outside p)).map (·.id)
 
 /-- Every zone the demo tracks, in a stable print order. -/
 def allZones (g : Game) : Array Zone :=
@@ -1209,6 +1225,93 @@ creature types and P/T. -/
 def stackView (g : Game) : Array String :=
   g.stack.map (fun e => stackObjectLine g e true)
 
+/-- True when a single event is pure engine bookkeeping that cannot alter any
+rendered battlefield or stack line. -/
+private def isViewInertEvent : GameEvent → Bool
+  | .engine _ c _ =>
+    match c with
+    | .priority _ | .consecutivePasses _ | .pending _ | .logMsg _ | .log _
+    | .proposedSpell _ | .proposal _ | .proposalChanges _
+    | .pushProposalScope .. | .clearProposalScope | .beginProposalAction _ | .endProposalAction
+    | .pushTask _ | .popTask | .insertTask .. | .setTasks _
+    | .waitingTriggers _ | .enqueueWaitingTriggers _ | .sbaChecked
+    | .replacementOrder _ | .cleanupGivesPriority _ | .pendingBlockerAssignments _
+    | .blockersQueue _ | .mulliganToDeclare _ | .willMulligan _ | .pushWillMulligan _
+    | .mulliganToBottom _ | .awaitingOpeningBegin _ => true
+    | _ => false
+  | .rules .. => false
+
+/-- True when `after` progressed from `before` strictly through inert engine
+bookkeeping events with unchanged turn/step/activePlayer/night/objects/players/effects. -/
+private def isViewInertDelta (before after : Game) : Bool :=
+  if !(before.events.size < after.events.size &&
+      before.turnNumber == after.turnNumber &&
+      before.step == after.step &&
+      before.activePlayer == after.activePlayer &&
+      before.isNight == after.isNight &&
+      before.activeEffects.size == after.activeEffects.size &&
+      before.objects.size == after.objects.size &&
+      before.players.size == after.players.size &&
+      (before.events.isEmpty || before.events.back? == after.events[before.events.size - 1]?)) then
+    false
+  else Id.run do
+    for i in [before.events.size:after.events.size] do
+      if !isViewInertEvent after.events[i]! then
+        return false
+    return true
+
+/-- Short-circuit equivalent of `battlefieldView before != battlefieldView after`:
+checks size/empty first, tests structurally modified permanents first so common
+changes (tap, damage, counters, combat) exit on the first line, skips rendering
+entirely across inert engine deltas (such as priority passes), and short-circuits
+on the first differing rendered line otherwise. -/
+private def battlefieldViewChanged (before after : Game) : Bool := Id.run do
+  let bfB := before.battlefield
+  let bfA := after.battlefield
+  if bfB.size != bfA.size then return true
+  if bfB.isEmpty then return false
+  let mut checked : Array Bool := Array.replicate bfB.size false
+  let mut anyStructDiff := false
+  for i in [0:bfB.size] do
+    let b := bfB[i]!
+    let a := bfA[i]!
+    if b != a then
+      anyStructDiff := true
+      checked := checked.set! i true
+      if objectLine before b != objectLine after a then
+        return true
+  if !anyStructDiff && isViewInertDelta before after then
+    return false
+  for i in [0:bfB.size] do
+    if !checked[i]! then
+      if objectLine before bfB[i]! != objectLine after bfA[i]! then
+        return true
+  return false
+
+/-- Short-circuit equivalent of `stackView before != stackView after`. -/
+private def stackViewChanged (before after : Game) : Bool := Id.run do
+  let stB := before.stack
+  let stA := after.stack
+  if stB.size != stA.size then return true
+  if stB.isEmpty then return false
+  let mut checked : Array Bool := Array.replicate stB.size false
+  let mut anyStructDiff := false
+  for i in [0:stB.size] do
+    let eb := stB[i]!
+    let ea := stA[i]!
+    if eb != ea || before.findObject? eb.objectId != after.findObject? ea.objectId then
+      anyStructDiff := true
+      checked := checked.set! i true
+      if stackObjectLine before eb true != stackObjectLine after ea true then
+        return true
+  if !anyStructDiff && isViewInertDelta before after then
+    return false
+  for i in [0:stB.size] do
+    if !checked[i]! then
+      if stackObjectLine before stB[i]! true != stackObjectLine after stA[i]! true then
+        return true
+  return false
+
 /-- Zones whose occupants, order, visible status, or scry look differ between
 two game states. Tapping or untapping a land does not move it, but it does
 change the battlefield (CR 110.5 / 701.26), so the demo reprints that zone.
@@ -1220,8 +1323,8 @@ library. -/
 def changedZones (before after : Game) : Array Zone :=
   (allZones after).filter (fun z =>
     match z with
-    | .battlefield => battlefieldView before != battlefieldView after
-    | .stack => stackView before != stackView after
+    | .battlefield => battlefieldViewChanged before after
+    | .stack => stackViewChanged before after
     | .library p =>
       zoneObjectIds before z != zoneObjectIds after z ||
         scryLook before p != scryLook after p

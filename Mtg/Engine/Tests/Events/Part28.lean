@@ -870,7 +870,7 @@ section Phase62Item3EventAlignment
     ((insertObject gMoveRepl0 morphDef p0 (.hand p0)).record
       (GameEvent.manaAdded g0.turnNumber p0 #[{ mana := .colorless }, { mana := .colorless }, { mana := .colorless }]))
   let gMorphStack :=
-    mustApply (mustApply (mustApply gMorphEx0 p0 (.cast (gMorphEx0.player p0).hand.back!)) p0 (.announceKicker true)) p0 .pay
+    mustApply (mustApply (mustApply gMorphEx0 p0 (.cast (gMorphEx0.player p0).hand.back!)) p0 (.announceAlternativeCast true)) p0 .pay
   let morphStackId := gMorphStack.stack.back!.objectId
   -- Pause `gMorphStack.move morphStackId .exile` with `faceDown? = none`: `PendingReplacement.move` preserves
   -- `faceDown? := none`, so on resume it enters `.exile` face-up (`!o.status.faceDown`), whereas an explicit
@@ -1007,12 +1007,12 @@ section Phase62Item3EventAlignment
   let tTaxBearId := (gTTax0.permanentsOf p1).find? (·.name == bear.name) |>.get!.id
   let gTTaxT := mustApply (mustApply gTTax0 p0 (.cast (gTTax0.player p0).hand.back!)) p0 (.target (.permanent tTaxBearId))
   let flashAndTargetCostOk :=
-    mustHold "3d_impUp" (gImpUpCast.pending == .chooseKicker p0) &&
+    mustHold "3d_impUp" (gImpUpCast.pending == .chooseAlternativeCast p0 .impending) &&
     mustHold "3d_advTiming" (gAdvUp0.timingAllowsCast p0 advDef.adventure.get!.toCardDef (card? := some advUpObj)) &&
     mustHold "3d_advCanCast" (gAdvUp0.canCastAdventure p0 advUpObj) &&
     mustHold "3d_mdfcTiming" (gMdfcUp0.timingAllowsCast p0 mdfcBackDef (card? := some mdfcUpObj)) &&
     mustHold "3d_morphCanCast" (gMorphUp0.canCastMorphFaceDown p0 morphUpObj) &&
-    mustHold "3d_morphCast" (gMorphUpCast.pending == .chooseKicker p0) &&
+    mustHold "3d_morphCast" (gMorphUpCast.pending == .chooseAlternativeCast p0 .morph) &&
     mustHold "3d_pDisc" (gPDiscT.proposedSpell.any (fun pr => pr.cost == ManaCost.ofGeneric 1)) &&
     mustHold "3d_tTax" (gTTaxT.proposedSpell.any (fun pr => pr.cost.manaValue == 3))
 
@@ -1215,15 +1215,17 @@ section Phase62Item4EventAlignment
   }
   let gMTw0 := addPermanent (insertObject g0 morphTwDef p0 (.hand p0)) bear p0 p0
   let gMTwProp := mustApply gMTw0 p0 (.cast (gMTw0.player p0).hand.back!)
-  let gMTwFaceDown := mustApply gMTwProp p0 (.announceKicker true)
-  -- Spell with BOTH `.kicker` and `.morph`: `announceKicker true` logs `"kicks the spell"`!
+  let gMTwFaceDown := mustApply gMTwProp p0 (.announceAlternativeCast true)
+  -- Spell with BOTH `.kicker` and `.morph`: Morph prompts first via `.chooseAlternativeCast`,
+  -- declining Morph advances to `.chooseKicker`, and `announceKicker true` logs `"kicks the spell"`!
   let kickMorphDef : CardDef := {
     creature "P62i4 KickMorph" (ManaCost.ofGeneric 2) #["Bear"] 2 2 with
     keywords := #[.kicker (CostSpec.ofGeneric 1), .morph (CostSpec.ofGeneric 2)]
   }
   let gKM0 := insertObject g0 kickMorphDef p0 (.hand p0)
   let gKMProp := mustApply gKM0 p0 (.cast (gKM0.player p0).hand.back!)
-  let gKMAccept := mustApply gKMProp p0 (.announceKicker true)
+  let gKMDeclMorph := mustApply gKMProp p0 (.announceAlternativeCast false)
+  let gKMAccept := mustApply gKMDeclMorph p0 (.announceKicker true)
   -- Choosing Morph from exile updates `prop.origPerm` to `morphPerm` (preserving `anyMana`)!
   let morphOnlyDef : CardDef := {
     creature "P62i4 MorphOnly" (ManaCost.ofGeneric 5) #["Bear"] 4 4 with
@@ -1235,7 +1237,7 @@ section Phase62Item4EventAlignment
     gExM0.createEffect (.permission (some p0) (.playFromExile exMId { player := p0, anyMana := true }) .untilEndOfTurn)
       (cause := some testCause)
   let gExMProp := mustApply gExMPerm p0 (.cast exMId)
-  let gExMMorph := mustApply gExMProp p0 (.announceKicker true)
+  let gExMMorph := mustApply gExMProp p0 (.announceAlternativeCast true)
   -- `.alternative "pay life"` (`castFreeCopy`) and forced resolution `.alternative "permission"`
   -- both set `isForcedWithoutManaCostProposal == true`:
   let gPayLifeM :=
@@ -1250,8 +1252,10 @@ section Phase62Item4EventAlignment
     mustHold "4b_mTwPending" (gMTwFaceDown.pending == .activateManaAbilities p0) &&
     mustHold "4b_mTwMasked" (!(gMTwFaceDown.proposedSpellKeywords gMTwFaceDown.proposedSpell.get!
         (gMTwFaceDown.object! gMTwFaceDown.proposedSpell.get!.spellId)).any (fun | .teamwork _ => true | _ => false)) &&
+    mustHold "4b_kmMorphFirst" (gKMProp.pending == .chooseAlternativeCast p0 .morph && gKMDeclMorph.pending == .chooseKicker p0) &&
     mustHold "4b_kmLogKick" (gKMAccept.log.any (fun s => (s.splitOn "kicks the spell").length > 1)) &&
-    mustHold "4b_kmNoFd" (!gKMAccept.log.any (fun s => (s.splitOn "face down").length > 1)) &&
+    mustHold "4b_kmNoFd" (!gKMAccept.log.any (fun s => (s.splitOn "casts the spell face down").length > 1) &&
+      !(gKMAccept.object! gKMAccept.proposedSpell.get!.spellId).status.faceDown) &&
     mustHold "4b_exMMorphPerm" (gExMMorph.proposedSpell.any (fun pr => pr.origPerm.any (·.anyMana))) &&
     mustHold "4b_payLifeForced" (gPayLifeMProp.proposedSpell.any (gPayLifeMProp.isForcedWithoutManaCostProposal)) &&
     mustHold "4b_resPermForced" (gPayLifeResProp.proposedSpell.any (gPayLifeResProp.isForcedWithoutManaCostProposal))
@@ -1378,7 +1382,7 @@ section Phase62Item4EventAlignment
     | .ok g => g
     | .error e => panic! s!"gMorphMax3Prop failed: {e}"
   let declineFrontOverMaxErr :=
-    match gMorphMax3Prop.apply p0 (.announceKicker false) with | .error _ => true | .ok _ => false
+    match gMorphMax3Prop.apply p0 (.announceAlternativeCast false) with | .error _ => true | .ok _ => false
   -- `discardForDraw` missing `prop.spellId` reverses cleanly without panicking on `g.object!`!
   let discSpellDef : CardDef := {
     name := "P62i4 DiscSpell", manaCost := ManaCost.zero, types := #[.sorcery]
@@ -2228,5 +2232,266 @@ section Phase7Regressions
   mustHold "p7.replay" (replayOk #[gL3Mode0, gL3Res, gL6a3, gL6b2, gTok1, gTok2, gTok3, gBlkPrompt])
 
 end Phase7Regressions
+
+/-! ### Phase 8 Regressions: `ProposedSpell.effectiveFaceAndCost` & repeatable alt costs,
+`AlternativeCastChoice` separation (Morph/Impending vs Kicker), `beamMeUpCreature` reservation,
+`CostPick.isBfSacRemoval` on `.removeCounters` vs `.sacrifice`, Crew `effectiveCrewPower`
+multiplier & negative-power clamping in `Agent` / `ManaSolver`, non-greedy `solveTwobridsPay`,
+and `ManaSolver` flow planner / binary-searched `maxAffordableX` / exact `O(|P|)` forced-source
+probing on >20 sources -/
+section Phase8Regressions
+
+#guard
+  let p0 : PlayerId := ⟨0⟩
+  let g0 := emptyHand miniAfterDraw p0
+
+  -- 1. `applyRepeatableCostToProposed` preserves Sneak & Beam Me Up alt costs (`effectiveFaceAndCost`):
+  let sneakSquadDef : CardDef := {
+    creature "P8 SneakSquad" (ManaCost.ofGeneric 5) #["Ninja"] 3 3 with
+    keywords := #[.sneak (CostSpec.ofGeneric 1), .squad (CostSpec.ofGeneric 2)]
+  }
+  let hasteBearDef : CardDef := { bear with name := "P8 UnblockedAtk", keywords := #[Keyword.haste] }
+  let gSn0 := insertObject (addPermanent g0 hasteBearDef p0 p0) sneakSquadDef p0 (.hand p0)
+  let snAtkId := (gSn0.permanentsOf p0).find? (·.name == hasteBearDef.name) |>.get!.id
+  let snCardId := (gSn0.player p0).hand.back!
+  let gSnStep1 := skipToPending gSn0 .declareAttackers 40
+  let gSnStep2 := skipToPending (mustApply gSnStep1 p0 (.declareAttackers #[snAtkId])) .declareBlockers 20
+  let gSnNoBlk := mustApply gSnStep2 ⟨1⟩ (.declareBlockers #[])
+  let gSnProp := mustApply gSnNoBlk p0 (.castWithSneak snCardId snAtkId)
+  let gSnSquad1 := mustApply gSnProp p0 (.announceRepeatableCost 1)
+  let bmuRepDef : CardDef := {
+    name := "P8 BmuReplicate", manaCost := ManaCost.ofGeneric 5, types := #[.sorcery]
+    keywords := #[.beamMeUp (CostSpec.ofGeneric 1), .replicate (CostSpec.ofGeneric 2)]
+    spellAbility := some { effect := Effect.gainLife 1 }
+  }
+  let gBr0 := addPermanent (insertObject g0 bmuRepDef p0 (.graveyard p0)) bear p0 p0
+  let brBearId := (gBr0.permanentsOf p0).find? (·.name == bear.name) |>.get!.id
+  let brCardId := (gBr0.player p0).graveyard.back!
+  let gBrProp := mustApply gBr0 p0 (.castWithBeamMeUp brCardId brBearId)
+  let gBrRep1 := mustApply gBrProp p0 (.announceRepeatableCost 1)
+  let altRepeatableOk :=
+    gSnProp.pending == .chooseRepeatableCost p0 .squad &&
+    gSnSquad1.proposedSpell.any (fun pr => pr.cost.manaValue == 3 && pr.timesSquad == 1) &&
+    gBrProp.pending == .chooseRepeatableCost p0 .replicate &&
+    gBrRep1.proposedSpell.any (fun pr => pr.cost.manaValue == 3 && pr.timesReplicate == 1)
+
+  -- 2. `AlternativeCastChoice` separation (Impending + Kicker on the same card; `prop.kicked` stays false):
+  let impKickDef : CardDef := {
+    creature "P8 ImpKick" (ManaCost.ofGeneric 5) #["Avatar"] 4 4 with
+    types := #[.enchantment, .creature]
+    keywords := #[.impending 3 (CostSpec.ofGeneric 1), .kicker (CostSpec.ofGeneric 2)]
+  }
+  let gIk0 := (insertObject g0 impKickDef p0 (.hand p0)).record
+    (GameEvent.manaAdded g0.turnNumber p0 #[{ mana := .colorless }])
+  let ikCardId := (gIk0.player p0).hand.back!
+  let ikPriOk := gIk0.hasGameStatePriorityAction p0
+  let gIkProp := mustApply gIk0 p0 (.cast ikCardId)
+  let gIkImp := mustApply gIkProp p0 (.announceAlternativeCast true)
+  let gIkDeclImp := mustApply gIkProp p0 (.announceAlternativeCast false)
+  let gIkKicked := mustApply gIkDeclImp p0 (.announceKicker true)
+  let altChoiceSepOk :=
+    ikPriOk &&
+    gIkProp.pending == .chooseAlternativeCast p0 .impending &&
+    gIkImp.proposedSpell.any (fun pr =>
+      pr.chosenAltCast == some .impending && !pr.kicked && pr.cost.manaValue == 1) &&
+    gIkDeclImp.pending == .chooseKicker p0 &&
+    gIkKicked.proposedSpell.any (fun pr =>
+      pr.chosenAltCast == none && pr.kicked && pr.cost.manaValue == 7)
+
+  -- 3. `beamMeUpCreature` battlefield-removal reservation & `CostPick.isBfSacRemoval`
+  --    (`.removeCounters` allowed, self-sacrifice & altar-sacrifice blocked, plain `{T}` allowed):
+  let elfDorkDef : CardDef := {
+    creature "P8 ElfDork" (ManaCost.ofColor .green) #["Elf"] 1 1 with
+    keywords := #[Keyword.haste]
+    activatedAbilities := #[
+      ActivatedAbility.manaAbility (.sequence #[(.colored .green, .const 1)]),
+      { cost := CostSpec.ofItems #[.tapSelf, .sacrifice (.exact 1) .self]
+        effect := { body := Instruction.addMana { spec := .sequence #[(.colored .red, .const 1)] } } }
+    ]
+  }
+  let bmuPlainDef : CardDef := {
+    name := "P8 BmuPlain", manaCost := ManaCost.ofGeneric 5, types := #[.sorcery]
+    keywords := #[.beamMeUp (CostSpec.ofMana (ManaCost.ofColor .green))]
+    spellAbility := some { effect := Effect.gainLife 1 }
+  }
+  let sacManaArtDef : CardDef := {
+    name := "P8 SacAltar", types := #[.artifact]
+    activatedAbilities := #[{
+      cost := CostSpec.ofItems #[.sacrifice (.exact 1) (.filter (.all #[.hasType .creature, .controlledBy .you]))]
+      effect := { body := Instruction.addMana { spec := .sequence #[(.colored .green, .const 1)] } }
+    }]
+  }
+  let remCtrManaArtDef : CardDef := {
+    name := "P8 CtrExtractor", types := #[.artifact]
+    activatedAbilities := #[{
+      cost := CostSpec.ofItems #[.removeCounters (.exact 1) (some .plusOnePlusOne)
+        (.filter (.all #[.hasType .creature, .controlledBy .you]))]
+      effect := { body := Instruction.addMana { spec := .sequence #[(.colored .green, .const 1)] } }
+    }]
+  }
+  let gBmuRes0 := addPermanent (insertObject g0 bmuPlainDef p0 (.graveyard p0)) elfDorkDef p0 p0
+  let elfId := (gBmuRes0.permanentsOf p0).find? (·.name == elfDorkDef.name) |>.get!.id
+  let gBmuRes1 := gBmuRes0.recordPutCounters elfId .plusOnePlusOne 1 (some p0) (cause := some testCause)
+  let gBmuSac0 := addPermanent gBmuRes1 sacManaArtDef p0 p0
+  let bmuCardId := (gBmuSac0.player p0).graveyard.back!
+  let gBmuSacProp := mustApply gBmuSac0 p0 (.castWithBeamMeUp bmuCardId elfId)
+  let plainTapAllowedOk := (gBmuSacProp.apply p0 (.tapForMana elfId (.colored .green))).isOk
+  let selfSacReservedErr :=
+    match gBmuSacProp.apply p0 (.tapForMana elfId (.colored .red)) with
+    | .error _ => true | .ok _ => false
+  let sacArtId := (gBmuSacProp.permanentsOf p0).find? (·.name == sacManaArtDef.name) |>.get!.id
+  let sacReservedErr :=
+    match gBmuSacProp.apply p0 (.activateManaAbility sacArtId 0 #[.colored .green] #[elfId]) with
+    | .error _ => true | .ok _ => false
+  let gBmuCtr0 := addPermanent gBmuRes1 remCtrManaArtDef p0 p0
+  let gBmuCtrProp := mustApply gBmuCtr0 p0 (.castWithBeamMeUp (gBmuCtr0.player p0).graveyard.back! elfId)
+  let ctrArtId := (gBmuCtrProp.permanentsOf p0).find? (·.name == remCtrManaArtDef.name) |>.get!.id
+  let ctrAllowedOk :=
+    gBmuCtrProp.hasUsableNonPlainManaAbility p0 gBmuCtrProp.proposedSpell &&
+    (gBmuCtrProp.apply p0 (.activateManaAbility ctrArtId 0 #[.colored .green] #[elfId])).isOk
+  let beamReserveAndPickOk :=
+    mustHold "p8_bmu_src" ((gBmuSacProp.manaSourcesForProposed p0 gBmuSacProp.proposedSpell.get!).any (fun (o, _) => o.id == elfId)) &&
+    mustHold "p8_bmu_plainTap" plainTapAllowedOk &&
+    mustHold "p8_bmu_selfSacErr" selfSacReservedErr &&
+    mustHold "p8_bmu_noNonPlainSac" (!gBmuSacProp.hasUsableNonPlainManaAbility p0 gBmuSacProp.proposedSpell) &&
+    mustHold "p8_bmu_sacErr" sacReservedErr &&
+    mustHold "p8_bmu_ctrHasNonPlain" (gBmuCtrProp.hasUsableNonPlainManaAbility p0 gBmuCtrProp.proposedSpell) &&
+    mustHold "p8_bmu_ctrActOk" (gBmuCtrProp.apply p0 (.activateManaAbility ctrArtId 0 #[.colored .green] #[elfId])).isOk &&
+    ctrAllowedOk
+
+  -- 4. Crew power multiplier (`effectiveCrewPower`) & negative-power clamping in `Agent` & `ManaSolver`:
+  let vehDef : CardDef := {
+    name := "P8 Crew4Veh", types := #[.artifact], subtypes := #["Vehicle"]
+    power := some (.fixed 5), toughness := some (.fixed 5)
+    keywords := #[.crew 4]
+  }
+  let pilotDef : CardDef := {
+    creature "P8 DoublePilot" (ManaCost.ofGeneric 2) #["Pilot"] 2 2 with
+    staticAbilities := #[.ruleModifying none (.game (.crewStationPowerMultiplier .self 2))]
+  }
+  let negBearDef : CardDef := { bear with name := "P8 NegBear" }
+  let gCrew0 :=
+    addPermanent (addPermanent (addPermanent g0 vehDef p0 p0) pilotDef p0 p0) negBearDef p0 p0
+  let vehId := (gCrew0.permanentsOf p0).find? (·.name == vehDef.name) |>.get!.id
+  let pilotObj := (gCrew0.permanentsOf p0).find? (·.name == pilotDef.name) |>.get!
+  let negBearId := (gCrew0.permanentsOf p0).find? (·.name == negBearDef.name) |>.get!.id
+  let gCrew1 := gCrew0.createEffect (.pump negBearId (-4) 0) (cause := some testCause)
+  let negBearObj := gCrew1.object! negBearId
+  let agentActVeh :=
+    match Agent.choose gCrew1 p0 with
+    | some (.activate sid _) => sid == vehId
+    | _ => false
+  -- Paid crew-cost activated ability (`{G}, Tap creatures with total power >= 4`):
+  -- with 1 Elf mana dork + 2/2 double-power Pilot (effective crew power 4), tapping the Elf for `{G}`
+  -- still preserves the Crew 4 post-mana cost via `effectiveCrewPowerInt`!
+  let paidVehDef : CardDef := {
+    name := "P8 PaidCrew4Veh", types := #[.artifact], subtypes := #["Vehicle"]
+    activatedAbilities := #[{
+      cost := CostSpec.ofItems #[
+        .mana (ManaCost.ofColor .green),
+        .tapObjects (.totalPowerAtLeast (.const 4))
+          (.all #[.otherThan .this, .hasType .creature, .tapped false, .controlledBy .you])
+      ]
+      effect := Effect.gainLife 1
+    }]
+  }
+  let gPaidCrew0 :=
+    addPermanent (addPermanent (addPermanent g0 paidVehDef p0 p0) pilotDef p0 p0) elfDorkDef p0 p0
+  let paidVehId := (gPaidCrew0.permanentsOf p0).find? (·.name == paidVehDef.name) |>.get!.id
+  let gPaidCrewProp := mustApply gPaidCrew0 p0 (.activate paidVehId 0)
+  let paidCrewProp := gPaidCrewProp.proposedSpell.get!
+  let crewMultiplierOk :=
+    gCrew1.effectiveCrewPower pilotObj vehId == 4 &&
+    gCrew1.effectiveCrewPower negBearObj vehId == 0 &&
+    agentActVeh &&
+    gPaidCrewProp.hasCostPreservingPaymentSubset (gPaidCrewProp.player p0).manaPool paidCrewProp.cost
+      (gPaidCrewProp.manaSourcesForProposed p0 paidCrewProp)
+      (gPaidCrewProp.proposedManaSpend paidCrewProp) (some (p0, paidCrewProp))
+
+  -- 5. Non-greedy `Mana.solveTwobridsPay`: spends restricted `{R}`+`{G}` over plain `{W}` for `{2/W}`:
+  let creaRestr : ManaSpendRestriction := .onlyForSpells (.hasType .creature)
+  let twobridPool : ManaPool := {
+    units := #[
+      { mana := .colored .white },
+      { mana := .colored .red, restriction := some creaRestr },
+      { mana := .colored .green, restriction := some creaRestr }
+    ]
+  }
+  let twobridCost : ManaCost := { symbols := #[.twobrid .white] }
+  let creaSpend := ManaSpend.forSpell (types := #[.creature])
+  let twobridNonGreedyOk :=
+    match twobridPool.payUnits? twobridCost creaSpend with
+    | some (rem, spent) =>
+      spent.size == 2 &&
+      spent.all (fun u => u.restriction == some creaRestr) &&
+      rem.units == #[{ mana := .colored .white }]
+    | none => false
+
+  -- 6. `ManaSolver` flow planner (noncreature preference + `.combination`), binary-searched
+  --    `maxAffordableX` on 25 lands, and exact `O(|P|)` forced-source probing on >20 sources:
+  let combLandDef : CardDef := {
+    name := "P8 SimicComb", types := #[.land]
+    activatedAbilities := #[
+      ActivatedAbility.manaAbility (.combination (.explicit #[.colored .blue, .colored .green]) (.const 2))
+    ]
+  }
+  let gPlan0 := addPermanent (addPermanent g0 combLandDef p0 p0) elfDorkDef p0 p0
+  let combId := (gPlan0.permanentsOf p0).find? (·.name == combLandDef.name) |>.get!.id
+  let ugCost : ManaCost := { symbols := #[.colored .blue, .colored .green] }
+  let planCombOk :=
+    match gPlan0.planStandaloneManaPayment p0 ugCost with
+    | some plan =>
+      plan.steps.size == 1 && plan.steps[0]!.1.id == combId
+    | none => false
+  -- 25 Forests paying `{X}{G}` -> `maxAffordableX == 24`:
+  let g25 := Id.run do
+    let mut g := g0
+    for _ in [0 : 25] do
+      g := addPermanent g forest p0 p0
+    return g
+  let xGreenCost : ManaCost := { symbols := #[.x, .colored .green] }
+  let maxX25Ok := g25.maxAffordableX p0 xGreenCost == 24
+  -- 22 Forests + 1 Island + 1 Mountain (`n = 24 > 20`) paying `{U}{R}`:
+  -- `uniquePayingSourceSet` finds exact forced 2-source set `{Island, Mountain}`!
+  let g24Ur :=
+    let g22 := Id.run do
+      let mut g := g0
+      for _ in [0 : 22] do
+        g := addPermanent g forest p0 p0
+      return g
+    addPermanent (addPermanent g22 island p0 p0) mountain p0 p0
+  let urCost : ManaCost := { symbols := #[.colored .blue, .colored .red] }
+  let urSources := g24Ur.manaSources p0
+  let forced24Ok :=
+    urSources.size == 24 &&
+    match g24Ur.uniquePayingSourceSet (g24Ur.player p0).manaPool urCost urSources with
+    | some sub =>
+      sub.size == 2 &&
+      sub.any (fun (o, _) => o.name == "Island") &&
+      sub.any (fun (o, _) => o.name == "Mountain")
+    | none => false
+  -- 22 Forests + 2 Islands (`n = 24 > 20`) paying `{U}`: NOT unique -> `none`:
+  let g24UU :=
+    let g22 := Id.run do
+      let mut g := g0
+      for _ in [0 : 22] do
+        g := addPermanent g forest p0 p0
+      return g
+    addPermanent (addPermanent g22 island p0 p0) island p0 p0
+  let nonUnique24Ok :=
+    (g24UU.uniquePayingSourceSet (g24UU.player p0).manaPool (ManaCost.ofColor .blue) (g24UU.manaSources p0)).isNone
+
+  mustHold "p8_altRepeatable" altRepeatableOk &&
+  mustHold "p8_altChoiceSep" altChoiceSepOk &&
+  mustHold "p8_beamReserveAndPick" beamReserveAndPickOk &&
+  mustHold "p8_crewMultiplier" crewMultiplierOk &&
+  mustHold "p8_twobridNonGreedy" twobridNonGreedyOk &&
+  mustHold "p8_planComb" planCombOk &&
+  mustHold "p8_maxX25" maxX25Ok &&
+  mustHold "p8_forced24" forced24Ok &&
+  mustHold "p8_nonUnique24" nonUnique24Ok &&
+  mustHold "p8.replay" (replayOk #[gSnSquad1, gBrRep1, gIkImp, gIkKicked, gBmuSacProp, gBmuCtrProp, gCrew1, gPaidCrewProp])
+
+end Phase8Regressions
 
 end Mtg.Engine.EventTests
