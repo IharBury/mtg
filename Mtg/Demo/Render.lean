@@ -971,13 +971,11 @@ def header (g : Game) (viewer : Option PlayerId := none) : String :=
             match target with
             | .interp true topLabel .. => s!"choose {topLabel} (mode 1) or bottom (mode 2)"
             | .interp false .. => prompt
-            | .stackTrigger _ n _ upTo isHawkeye =>
-              if isHawkeye then prompt
-              else if upTo then s!"choose up to {n} mode(s), or decline to finish"
+            | .stackTrigger _ n _ upTo =>
+              if upTo then s!"choose up to {n} mode(s), or decline to finish"
               else if n == 2 then "choose two modes"
               else "choose a mode"
             | .stackTriggerUnused .. => s!"choose an unused mode {available}"
-            | .stackHyde _ => "choose one: 0 +1/+1 counter, 1 remove a counter and draw"
             | .replaceDraw .. => "choose land (0) or nonland (1) for draw replacement"
           | .subtype types .. =>
             s!"choose a creature type: {String.intercalate ", " ((List.range types.size).map (fun i => s!"{i} {types[i]!}"))}"

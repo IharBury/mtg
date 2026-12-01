@@ -2932,4 +2932,384 @@ section Phase12Regressions
 
 end Phase12Regressions
 
+/-! ### Phase 13 Regressions: Filtered & Reveal-First Hand/Tap Choices and Unified Modal Dispatch -/
+section Phase13Regressions
+
+#guard
+  let p0 : PlayerId := ⟨0⟩
+  let p1 : PlayerId := ⟨1⟩
+  let mustHold (label : String) (ok : Bool) : Bool :=
+    if ok then true else panic! s!"Phase 13 guard failed: {label}"
+  let g0 := emptyHand (emptyHand miniAfterDraw p0) p1
+  let crA : CardDef := { bear with name := "P13 Bear A" }
+  let crB : CardDef := { bear with name := "P13 Bear B" }
+  let artA : CardDef := { name := "P13 Relic A", types := #[.artifact], manaCost := ManaCost.ofGeneric 2 }
+  let artB : CardDef := { name := "P13 Relic B", types := #[.artifact], manaCost := ManaCost.ofGeneric 5 }
+  let sorcA : CardDef := { name := "P13 Sorc A", types := #[.sorcery], manaCost := ManaCost.ofGeneric 1 }
+  let landA : CardDef := { forest with name := "P13 Forest A" }
+  let humanA : CardDef := creature "P13 Citizen A" (ManaCost.ofGeneric 1) #[.human] 1 1
+  let humanB : CardDef := creature "P13 Citizen B" (ManaCost.ofGeneric 1) #[.human] 1 1
+
+  -- 1a. Filtered discard (`ch.filter?`, non-trivial `objs` pred, and `ch.extremeMetric?`)
+  --     when `cands.size > lo`: prompts via `chooseObjects` over matching candidates only,
+  --     rejects non-matching hand cards, and accepts `.discard` alias.
+  let gHand0 :=
+    insertObject (insertObject (insertObject (insertObject g0 landA p0 (.hand p0)) crA p0 (.hand p0)) crB p0 (.hand p0)) artB p0 (.hand p0)
+  let hLand := (gHand0.player p0).hand[0]!
+  let hCrA := (gHand0.player p0).hand[1]!
+  let hCrB := (gHand0.player p0).hand[2]!
+  let hArtB := (gHand0.player p0).hand[3]!
+
+  -- Via `ch.filter?`: discard 1 creature card.
+  let filtDiscEff : Effect := {
+    body := .moveZone (.inZones .yourHand .anyObject) .graveyard .discard
+      { choice? := some { chooser := .controller, count := .exact (.const 1), filter? := some (.hasType .creature) } }
+  }
+  let gFiltP := gHand0.applyEffect p0 filtDiscEff #[]
+  let filtSpecOk :=
+    match gFiltP.pending with
+    | .resolutionChoice who (.chooseObjects spec) =>
+      who == p0 && spec.candidates == #[hCrA, hCrB] &&
+      spec.policy == .range 1 1 false && spec.acceptDiscardAlias && spec.liveZone? == some .hand
+    | _ => false
+  let filtRejectLand := !(gFiltP.apply p0 (.discard hLand)).isOk
+  let filtRejectArt := !(gFiltP.apply p0 (.choosePermanents #[hArtB])).isOk
+  let gFiltDone := mustApply gFiltP p0 (.discard hCrB)
+  let filtDoneOk :=
+    gFiltDone.pending == .none &&
+    (gFiltDone.followMovedToZone? hCrB (· == .graveyard p0)).isSome &&
+    (gFiltDone.findObject? hCrA).any (·.zone == .hand p0) &&
+    (gFiltDone.findObject? hLand).any (·.zone == .hand p0)
+
+  -- Via non-trivial `objs` predicate: discard 1 creature card with `ch.filter? == none`.
+  let objPredDiscEff : Effect := {
+    body := .moveZone (.inZones .yourHand (.hasType .creature)) .graveyard .discard
+      { choice? := some { chooser := .controller, count := .exact (.const 1) } }
+  }
+  let gObjPredP := gHand0.applyEffect p0 objPredDiscEff #[]
+  let objPredRejectLand := !(gObjPredP.apply p0 (.discard hLand)).isOk
+  let gObjPredDone := mustApply gObjPredP p0 (.discard hCrA)
+  let objPredOk :=
+    (match gObjPredP.pending with
+     | .resolutionChoice who (.chooseObjects spec) => who == p0 && spec.candidates == #[hCrA, hCrB]
+     | _ => false) &&
+    objPredRejectLand &&
+    (gObjPredDone.followMovedToZone? hCrA (· == .graveyard p0)).isSome
+
+  -- Via `ch.extremeMetric?`: discard card with highest mana value (tie between two 5-MV cards).
+  let artB2 : CardDef := { artB with name := "P13 Relic B2" }
+  let gExt0 := insertObject gHand0 artB2 p0 (.hand p0)
+  let hArtB2 := (gExt0.player p0).hand[4]!
+  let extDiscEff : Effect := {
+    body := .moveZone (.inZones .yourHand .anyObject) .graveyard .discard
+      { choice? := some { chooser := .controller, count := .exact (.const 1), extremeMetric? := some (true, .stat .manaValue) } }
+  }
+  let gExtP := gExt0.applyEffect p0 extDiscEff #[]
+  let extRejectLow := !(gExtP.apply p0 (.discard hCrA)).isOk
+  let gExtDone := mustApply gExtP p0 (.discard hArtB2)
+  let extOk :=
+    (match gExtP.pending with
+     | .resolutionChoice who (.chooseObjects spec) => who == p0 && spec.candidates == #[hArtB, hArtB2]
+     | _ => false) &&
+    extRejectLow &&
+    (gExtDone.followMovedToZone? hArtB2 (· == .graveyard p0)).isSome
+
+  -- 1b. Single-player range discard (`upTo` and `between`): honors `lo`/`hi` bounds and decline.
+  let upToDiscEff : Effect := {
+    body := .moveZone (.inZones .yourHand .anyObject) .graveyard .discard
+      { choice? := some { chooser := .controller, count := .upTo (.const 2) } }
+  }
+  let gUpToDiscP := gHand0.applyEffect p0 upToDiscEff #[]
+  let upToRejectThree := !(gUpToDiscP.apply p0 (.choosePermanents #[hLand, hCrA, hCrB])).isOk
+  let gUpToDiscDecl := mustApply gUpToDiscP p0 .decline
+  let gUpToDiscTwo := mustApply gUpToDiscP p0 (.choosePermanents #[hLand, hCrB])
+  let betweenDiscEff : Effect := {
+    body := .moveZone (.inZones .yourHand .anyObject) .graveyard .discard
+      { choice? := some { chooser := .controller, count := .between (.const 1) (.const 2) } }
+  }
+  let gBetDiscP := gHand0.applyEffect p0 betweenDiscEff #[]
+  let betRejectDecl := !(gBetDiscP.apply p0 .decline).isOk
+  let betRejectThree := !(gBetDiscP.apply p0 (.choosePermanents #[hLand, hCrA, hCrB])).isOk
+  let gBetDiscOne := mustApply gBetDiscP p0 (.discard hCrA)
+  let filteredAndRangeDiscardOk :=
+    filtSpecOk && filtRejectLand && filtRejectArt && filtDoneOk &&
+    objPredOk && extOk &&
+    upToRejectThree &&
+    gUpToDiscDecl.pending == .none && (gUpToDiscDecl.player p0).hand.size == 4 &&
+    gUpToDiscTwo.pending == .none && (gUpToDiscTwo.player p0).hand.size == 2 &&
+    betRejectDecl && betRejectThree &&
+    gBetDiscOne.pending == .none && (gBetDiscOne.followMovedToZone? hCrA (· == .graveyard p0)).isSome
+
+  -- 2. `revealFirst` `.exile` & `.discard`: narrow predicates, counts != 1, and standard 1..1 parity.
+  let gOppHand0 :=
+    insertObject (insertObject (insertObject (insertObject (insertObject g0 landA p1 (.hand p1)) sorcA p1 (.hand p1)) crA p1 (.hand p1)) crB p1 (.hand p1)) artA p1 (.hand p1)
+  let ohLand := (gOppHand0.player p1).hand[0]!
+  let ohSorc := (gOppHand0.player p1).hand[1]!
+  let ohCrA := (gOppHand0.player p1).hand[2]!
+  let ohCrB := (gOppHand0.player p1).hand[3]!
+  let ohArtA := (gOppHand0.player p1).hand[4]!
+
+  -- 2a. Narrow `revealFirst` `.exile` (creature card only): rejects nonland sorcery!
+  let revExileCrEff : Effect := {
+    targets := .opponent
+    body := .moveZone (.inZones (.handOf (.target 0)) (.hasType .creature)) .exile .exile
+      { choice? := some { chooser := .controller, count := .exact (.const 1), revealFirst := true } }
+  }
+  let gRevExCrP := gOppHand0.applyEffect p0 revExileCrEff #[.player p1]
+  let revExCrRejectSorc := !(gRevExCrP.apply p0 (.choosePermanents #[ohSorc])).isOk
+  let gRevExCrDone := mustApply gRevExCrP p0 (.choosePermanents #[ohCrB])
+  let revExCrOk :=
+    (match gRevExCrP.pending with
+     | .resolutionChoice who (.chooseObjects spec) => who == p0 && spec.candidates == #[ohCrA, ohCrB]
+     | _ => false) &&
+    revExCrRejectSorc &&
+    (gRevExCrDone.followMovedToZone? ohCrB (· == .exile)).isSome &&
+    (gRevExCrDone.findObject? ohSorc).any (·.zone == .hand p1)
+
+  -- 2b. `revealFirst` `.exile` with count 2 (`lo = 2, hi = 2`, nonland): rejects 1, exiles 2!
+  let revExileTwoEff : Effect := {
+    targets := .opponent
+    body := .moveZone (.inZones (.handOf (.target 0)) (.not (.hasType .land))) .exile .exile
+      { choice? := some { chooser := .controller, count := .exact (.const 2), revealFirst := true } }
+  }
+  let gRevEx2P := gOppHand0.applyEffect p0 revExileTwoEff #[.player p1]
+  let revEx2RejectOne := !(gRevEx2P.apply p0 (.choosePermanents #[ohSorc])).isOk
+  let revEx2RejectLand := !(gRevEx2P.apply p0 (.choosePermanents #[ohLand, ohSorc])).isOk
+  let gRevEx2Done := mustApply gRevEx2P p0 (.choosePermanents #[ohSorc, ohArtA])
+  let revEx2Ok :=
+    (match gRevEx2P.pending with
+     | .resolutionChoice who (.chooseObjects spec) =>
+       who == p0 && spec.policy == .range 2 2 false && spec.candidates == #[ohSorc, ohCrA, ohCrB, ohArtA]
+     | _ => false) &&
+    revEx2RejectOne && revEx2RejectLand &&
+    (gRevEx2Done.followMovedToZone? ohSorc (· == .exile)).isSome &&
+    (gRevEx2Done.followMovedToZone? ohArtA (· == .exile)).isSome
+
+  -- 2c. Narrow `revealFirst` `.discard` (creature card, up to 2): honors predicate, decline, and chooser attribution.
+  let revDiscCrUpTo2Eff : Effect := {
+    targets := .opponent
+    body := .moveZone (.inZones (.handOf (.target 0)) (.hasType .creature)) .graveyard .discard
+      { choice? := some { chooser := .controller, count := .upTo (.const 2), revealFirst := true } }
+  }
+  let gRevDiscP := gOppHand0.applyEffect p0 revDiscCrUpTo2Eff #[.player p1]
+  let revDiscRejectSorc := !(gRevDiscP.apply p0 (.discard ohSorc)).isOk
+  let gRevDiscDecl := mustApply gRevDiscP p0 .decline
+  let gRevDiscDone := mustApply gRevDiscP p0 (.choosePermanents #[ohCrA, ohCrB])
+  let revDiscChooserAttrOk :=
+    gRevDiscDone.log.any fun s =>
+      mentions s s!"{(gRevDiscDone.player p0).name} chooses {crA.name}. {(gRevDiscDone.player p1).name} discards it"
+  let revDiscOk :=
+    (match gRevDiscP.pending with
+     | .resolutionChoice who (.chooseObjects spec) =>
+       who == p0 && spec.policy == .range 0 2 true && spec.candidates == #[ohCrA, ohCrB]
+     | _ => false) &&
+    revDiscRejectSorc &&
+    gRevDiscDecl.pending == .none && (gRevDiscDecl.player p1).hand.size == 5 &&
+    (gRevDiscDone.followMovedToZone? ohCrA (· == .graveyard p1)).isSome &&
+    (gRevDiscDone.followMovedToZone? ohCrB (· == .graveyard p1)).isSome &&
+    revDiscChooserAttrOk
+
+  -- 2d. Standard 1..1 nonland `revealFirst` `.exile` preserves `.exiledBy` link on source.
+  let gStdRev0 := addPermanent gOppHand0 crA p0 p0
+  let stdSrcId := (gStdRev0.permanentsOf p0).find? (·.name == crA.name) |>.get!.id
+  let stdRevExileEff : Effect := {
+    targets := .opponent
+    body := .moveZone (.inZones (.handOf (.target 0)) (.all #[.not (.hasType .land), .isKind .card])) .exile .exile
+      { choice? := some { chooser := .controller, count := .exact (.const 1), revealFirst := true } }
+  }
+  let gStdRevP := gStdRev0.applyUnifiedAbility p0 stdRevExileEff #[.player p1] (some stdSrcId)
+  let gStdRevDone := mustApply gStdRevP p0 (.choosePermanents #[ohSorc])
+  let stdRevLinkedOk :=
+    (gStdRevDone.followMovedToZone? ohSorc (· == .exile)).any fun o => o.exiledBy == some stdSrcId
+  let revealFirstOk := revExCrOk && revEx2Ok && revDiscOk && stdRevLinkedOk
+
+  -- 3. Empty and non-Human `.anyNumber` tap choices (no spurious prompt, no Human hijacking).
+  let tapAnyArtEff : Effect := {
+    body := .permanent (.setTapped (.inZones .battlefield (.all #[.hasType .artifact, .controlledBy .you, .tapped false])) true
+      (some { chooser := .controller, count := .anyNumber }))
+  }
+  let gEmptyTapArt := g0.applyEffect p0 tapAnyArtEff #[]
+  let tapAnyCrEff : Effect := {
+    body := .permanent (.setTapped (.inZones .battlefield (.all #[.hasType .creature, .controlledBy .you, .tapped false])) true
+      (some { chooser := .controller, count := .anyNumber }))
+  }
+  let gOnlyHumans := addPermanent (addPermanent g0 humanA p0 p0) humanB p0 p0
+  let humAId := (gOnlyHumans.permanentsOf p0).find? (·.name == humanA.name) |>.get!.id
+  let humBId := (gOnlyHumans.permanentsOf p0).find? (·.name == humanB.name) |>.get!.id
+  let gNonHumanTapP := gOnlyHumans.applyEffect p0 tapAnyCrEff #[]
+  let gNonHumanTapDecl := mustApply gNonHumanTapP p0 .decline
+  let gNonHumanTapTappedA := gNonHumanTapP.becomeTapped (gNonHumanTapP.object! humAId)
+  let nonHumanRejectAlreadyTapped := !(gNonHumanTapTappedA.apply p0 (.choosePermanents #[humAId])).isOk
+  let gNonHumanTapB := mustApply gNonHumanTapP p0 (.choosePermanents #[humBId])
+  let tapAnyHumanEff : Effect := {
+    body := .permanent (.setTapped (.inZones .battlefield (.all #[.hasSubtype (.literal .human), .controlledBy .you, .tapped false])) true
+      (some { chooser := .controller, count := .anyNumber }))
+  }
+  let gEmptyTapHuman := g0.applyEffect p0 tapAnyHumanEff #[]
+  let gHumanTapDecl := mustApply (gOnlyHumans.applyEffect p0 tapAnyHumanEff #[]) p0 .decline
+  let tapChoicesOk :=
+    gEmptyTapArt.pending == .none &&
+    gEmptyTapHuman.pending == .none &&
+    (match gNonHumanTapP.pending with | .resolutionChoice who (.chooseObjects spec) => who == p0 && spec.requireUntapped && spec.declineLog?.isNone | _ => false) &&
+    gNonHumanTapDecl.pending == .none &&
+    !gNonHumanTapDecl.log.any (fun s => mentions s "taps no Humans") &&
+    nonHumanRejectAlreadyTapped &&
+    (gNonHumanTapB.object! humBId).status.tapped && !(gNonHumanTapB.object! humAId).status.tapped &&
+    gHumanTapDecl.log.any (fun s => mentions s "taps no Humans")
+
+  -- 4. Arbitrary-arity `unusedThisTurn` (2 modes) and `unusedEver` (4 modes).
+  let gModSrc0 := addPermanent g0 crA p0 p0
+  let modSrcId := (gModSrc0.permanentsOf p0).find? (·.name == crA.name) |>.get!.id
+  let unused2TurnEff : Effect := {
+    body := .chooseModes {
+      unusedThisTurn := true
+      modes := #[
+        { body := Instruction.gainLifeFixed 1 },
+        { body := Instruction.gainLifeFixed 3 }
+      ]
+    }
+  }
+  let gU2_0 := gModSrc0.applyTriggeredAbility p0 (.onStep unused2TurnEff) (some modSrcId)
+  let gU2_1 := mustApply gU2_0 p0 (.chooseMode 1)
+  let gU2_2 := gU2_1.applyTriggeredAbility p0 (.onStep unused2TurnEff) (some modSrcId)
+  let u2RejectUsed := !(gU2_2.apply p0 (.chooseMode 1)).isOk
+  let gU2_3 := mustApply gU2_2 p0 (.chooseMode 0)
+  let gU2_4 := gU2_3.applyTriggeredAbility p0 (.onStep unused2TurnEff) (some modSrcId)
+  let unused2Ok :=
+    (match gU2_0.pending with | .resolutionChoice _ (.chooseOption (.mode _ avail _)) => avail == #[0, 1] | _ => false) &&
+    (match gU2_2.pending with | .resolutionChoice _ (.chooseOption (.mode _ avail _)) => avail == #[0] | _ => false) &&
+    u2RejectUsed &&
+    (gU2_3.player p0).life == (gModSrc0.player p0).life + 4 &&
+    gU2_4.pending == .none &&
+    gU2_4.log.any (fun s => mentions s "all modes have been chosen this turn")
+
+  let unused4EverEff : Effect := {
+    body := .chooseModes {
+      unusedEver := true
+      modes := #[
+        { body := Instruction.gainLifeFixed 1 },
+        { body := Instruction.gainLifeFixed 2 },
+        { body := Instruction.gainLifeFixed 4 },
+        { body := Instruction.gainLifeFixed 8 }
+      ]
+    }
+  }
+  let gU4_0 := gModSrc0.applyTriggeredAbility p0 (.onStep unused4EverEff) (some modSrcId)
+  let gU4_1 := mustApply gU4_0 p0 (.chooseMode 3)
+  let gU4_2 := mustApply (gU4_1.applyTriggeredAbility p0 (.onStep unused4EverEff) (some modSrcId)) p0 (.chooseMode 0)
+  let gU4_3 := mustApply (gU4_2.applyTriggeredAbility p0 (.onStep unused4EverEff) (some modSrcId)) p0 (.chooseMode 2)
+  let gU4_4 := mustApply (gU4_3.applyTriggeredAbility p0 (.onStep unused4EverEff) (some modSrcId)) p0 (.chooseMode 1)
+  let gU4_5 := gU4_4.applyTriggeredAbility p0 (.onStep unused4EverEff) (some modSrcId)
+  let unused4Ok :=
+    (match gU4_0.pending with | .resolutionChoice _ (.chooseOption (.mode _ avail _)) => avail == #[0, 1, 2, 3] | _ => false) &&
+    (gU4_1.player p0).life == (gModSrc0.player p0).life + 8 &&
+    (gU4_4.player p0).life == (gModSrc0.player p0).life + 15 &&
+    gU4_5.pending == .none &&
+    gU4_5.log.any (fun s => mentions s "all modes have been chosen")
+
+  -- 5. Pause-safe multi-mode `chosenX` execution across an interactive discard mode + target slot alignment.
+  let chosenXEff : Effect := {
+    body := .chooseModes {
+      minModes := .const 0
+      maxModes := .chosenX
+      modes := #[
+        { body := .seq #[Instruction.drawFixed 1, Instruction.discardFixed 1] },
+        { targets := .opponent
+          body := Instruction.loseLifeFixed 2 (.target 0) },
+        { targets := .ofDomain (.object .battlefield (.isToken true))
+          body := Instruction.destroy (.target 0) },
+        { body := Instruction.gainLifeFixed 3 }
+      ]
+    }
+  }
+  let (gCx0, cxTok) := (insertObject gModSrc0 landA p0 (.hand p0)).createToken p1 Game.soldier11whiteToken
+  -- Record modes out of order (`#[3, 1, 2, 0]`) to verify printed-order sorting and slot shifting.
+  let gCx1 := #[3, 1, 2, 0].foldl (fun acc m => acc.record (GameEvent.triggerModeChosen acc.turnNumber modSrcId m (lifetime := true))) gCx0
+  let p0LifeCx0 := (gCx1.player p0).life
+  let p1LifeCx0 := (gCx1.player p1).life
+  let gCxPaused := gCx1.applyTriggeredAbility p0 (.onEnter chosenXEff) (some modSrcId)
+    #[Target.player p1, Target.permanent cxTok.id]
+  let cxPausedMidMode0Ok :=
+    (match gCxPaused.pending with
+     | .resolutionChoice who (.chooseObjects { action := .discardChain .., .. }) => who == p0
+     | _ => false) &&
+    (gCxPaused.player p0).life == p0LifeCx0 &&
+    (gCxPaused.player p1).life == p1LifeCx0 &&
+    gCxPaused.battlefield.any (·.id == cxTok.id)
+  let cxDiscId := (gCxPaused.player p0).hand[0]!
+  let gCxDone := mustApply gCxPaused p0 (.discard cxDiscId)
+  let chosenXPauseSafeOk :=
+    cxPausedMidMode0Ok &&
+    gCxDone.pending == .none &&
+    (gCxDone.player p1).life == p1LifeCx0 - 2 &&
+    !gCxDone.battlefield.any (·.id == cxTok.id) &&
+    (gCxDone.player p0).life == p0LifeCx0 + 3
+
+  -- 6. Generic multi-mode `.eventAmount` trigger execution + *Hawkeye's Trick Arrows* parity + CR 700.17 `facedDilemma`.
+  let synthEvtAmtEff : Effect := {
+    body := .chooseModes {
+      minModes := .const 0
+      maxModes := .eventAmount
+      modes := #[
+        { targets := .creature, body := Instruction.tap (.target 0) },
+        { targets := .player, body := Instruction.loseLifeFixed 3 (.target 0) },
+        { body := Instruction.gainLifeFixed 4 }
+      ]
+    }
+  }
+  let gEa0 := addPermanent (addPermanent g0 crA p0 p0) crB p1 p1
+  let eaSrcId := (gEa0.permanentsOf p0).find? (·.name == crA.name) |>.get!.id
+  let eaOppCrId := (gEa0.permanentsOf p1).find? (·.name == crB.name) |>.get!.id
+  let gEaStack := gEa0.putReflexiveTrigger p0 (some eaSrcId) synthEvtAmtEff (lastKnownPower := some 2)
+  let gEaModes := mustApply (mustApply gEaStack p0 (.chooseMode 1)) p0 (.chooseMode 0)
+  let gEaTgts := mustApply (mustApply gEaModes p0 (.target (.permanent eaOppCrId))) p0 (.target (.player p1))
+  let gEaRes := gEaTgts.resolveTop
+  let synthEvtAmtOk :=
+    (match gEaStack.pending with | .resolutionChoice who (.chooseOption (.mode (.stackTrigger _ 2 #[] true) ..)) => who == p0 | _ => false) &&
+    (gEaRes.object! eaOppCrId).status.tapped &&
+    (gEaRes.player p1).life == (gEa0.player p1).life - 3 &&
+    GameEvent.dilemmasFaced gEaRes.events gEaRes.turnNumber p0 == 1
+
+  -- Hawkeye's Trick Arrows 3-mode parity (Net + Explosive + Boomerang, chosen out of order `[2, 0, 1]`).
+  let gHk0 := insertObject gEa0 landA p0 (.hand p0)
+  let hkHandCard := (gHk0.player p0).hand[0]!
+  let gHkStack :=
+    gHk0.putReflexiveTrigger p0 (some eaSrcId)
+      { body := .chooseModes { minModes := .const 0, maxModes := .eventAmount, modes := Effect.hawkeyeModeEffects } }
+      (lastKnownPower := some 3)
+  let gHkDecl := mustApply gHkStack p0 .decline
+  let gHkAllModes :=
+    mustApply (mustApply (mustApply gHkStack p0 (.chooseMode 2)) p0 (.chooseMode 0)) p0 (.chooseMode 1)
+  let gHkTgts := mustApply (mustApply gHkAllModes p0 (.target (.permanent eaOppCrId))) p0 (.target (.player p1))
+  let gHkPaused := gHkTgts.resolveTop
+  let gHkDone := mustApply gHkPaused p0 (.discard hkHandCard)
+  let hawkeyeParityOk :=
+    GameEvent.dilemmasFaced gHkDecl.events gHkDecl.turnNumber p0 == 0 &&
+    GameEvent.dilemmasFaced gHkAllModes.events gHkAllModes.turnNumber p0 == 1 &&
+    (match gHkPaused.pending with
+     | .resolutionChoice who (.chooseObjects { action := .discardChain .., .. }) => who == p0
+     | _ => false) &&
+    gHkDone.pending == .none &&
+    gHkDone.cantBlockUntilEot (gHkDone.object! eaOppCrId) &&
+    (gHkDone.player p1).life == (gHk0.player p1).life - 2 &&
+    (gHkDone.followMovedToZone? hkHandCard (· == .graveyard p0)).isSome &&
+    (gHkDone.player p0).hand.size == 1
+
+  mustHold "p13_filteredAndRangeDiscard" filteredAndRangeDiscardOk &&
+  mustHold "p13_revealFirst" revealFirstOk &&
+  mustHold "p13_tapChoices" tapChoicesOk &&
+  mustHold "p13_unused2" unused2Ok &&
+  mustHold "p13_unused4" unused4Ok &&
+  mustHold "p13_chosenXPauseSafe" chosenXPauseSafeOk &&
+  mustHold "p13_synthEvtAmt" synthEvtAmtOk &&
+  mustHold "p13_hawkeyeParity" hawkeyeParityOk &&
+  mustHold "p13.replay" (replayOk #[
+    gFiltDone, gObjPredDone, gExtDone, gUpToDiscDecl, gUpToDiscTwo, gBetDiscOne,
+    gRevExCrDone, gRevEx2Done, gRevDiscDecl, gRevDiscDone, gStdRevDone,
+    gEmptyTapArt, gEmptyTapHuman, gNonHumanTapDecl, gNonHumanTapB, gHumanTapDecl,
+    gU2_3, gU2_4, gU4_4, gU4_5, gCxPaused, gCxDone, gEaRes, gHkDecl, gHkPaused, gHkDone
+  ])
+
+end Phase13Regressions
+
 end Mtg.Engine.EventTests

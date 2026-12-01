@@ -24,8 +24,6 @@ partial def stepPostStep (g : Game) (step : PostStep) : Game :=
       g.requestOrderInto rest (.library p)
         s!"{(g.player p).name} puts the rest on the bottom of their library in a random order"
         (cause := cause)
-  | .hawkeyeArrows controller modes targets targetIdx sourceId =>
-    g.runHawkeyeArrows controller modes targets targetIdx sourceId
   | .enteredBattlefieldSilent cardId isLand
   | .returnedBattlefieldEndStep cardId isLand
   | .returnedToBattlefield cardId isLand =>
@@ -239,7 +237,7 @@ partial def stepPostStep (g : Game) (step : PostStep) : Game :=
             let g := g.ceaseToExist obj.id (cause := some (.gameRule .triggeredAbility))
               |>.logMsg s!"{objName}'s triggered ability has no legal target and is removed from the stack (CR 603.3d)"
             g.afterTriggerTargetsChosen
-  | .resumeTriggerModesAfterLeave p objectId remaining chosen upTo isHawkeye =>
+  | .resumeTriggerModesAfterLeave p objectId remaining chosen upTo =>
     let finishMode (g1 : Game) : Game := g1.ensureControlOwner g1.activePlayer
     if g.over || !g.stillInGame p then finishMode g
     else
@@ -247,24 +245,6 @@ partial def stepPostStep (g : Game) (step : PostStep) : Game :=
       | none => finishMode g
       | some obj =>
         if obj.zone != .stack then finishMode g
-        else if isHawkeye then
-          let validChosen := chosen.filter (fun i =>
-            hawkeyeModeEffects[i]?.any (g.triggerModeChoosable p obj))
-          let avail : Array Nat := ((List.range hawkeyeModeEffects.size).filter fun i =>
-            !validChosen.contains i && (hawkeyeModeEffects[i]?.any (g.triggerModeChoosable p obj))).toArray
-          if validChosen.size < remaining && !avail.isEmpty then
-            g.change (.pending (.resolutionChoice p (.chooseOption (.mode
-              (.stackTrigger obj.id remaining validChosen true true) avail
-              s!"choose up to {remaining} mode(s), or decline"))))
-          else
-            let sorted := validChosen.qsort (· < ·)
-            let eff : Effect :=
-              if sorted.isEmpty then { body := .noop }
-              else hawkeyeArrowsEffect sorted
-            let g := g.record (GameEvent.announced g.turnNumber obj.id (modes := sorted))
-            let g := g.changeObject obj.id (.abilityEffect (some eff))
-            let g := if !eff.requiresTarget then g.change (.stackEntry obj.id (.targetsAnnounced true)) else g
-            finishMode g
         else if upTo then
           let modes := g.triggerModesOf obj
           let validChosen := chosen.filter (fun i =>
@@ -274,7 +254,7 @@ partial def stepPostStep (g : Game) (step : PostStep) : Game :=
             !validChosen.contains i && (modes[i]?.any (g.triggerModeChoosable p obj))).toArray
           if rem > 0 && !avail.isEmpty then
             g.change (.pending (.resolutionChoice p (.chooseOption (.mode
-              (.stackTrigger obj.id rem validChosen true false) avail
+              (.stackTrigger obj.id rem validChosen true) avail
               s!"choose up to {rem} mode(s), or decline"))))
           else if validChosen.isEmpty then
             let noop : Effect := { body := .noop }
@@ -314,7 +294,7 @@ partial def stepPostStep (g : Game) (step : PostStep) : Game :=
               |>.logMsg s!"{objName}'s triggered ability has too few legal modes and is removed from the stack (CR 603.3c)")
           else
             g.change (.pending (.resolutionChoice p (.chooseOption (.mode
-              (.stackTrigger obj.id needed validChosen false false) avail
+              (.stackTrigger obj.id needed validChosen false) avail
               s!"choose {needed} mode(s)"))))
   | .resumeProposalCostAfterLeave p savedP =>
     if g.proposalCostPromptStillPayable p savedP then

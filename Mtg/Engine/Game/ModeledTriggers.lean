@@ -202,25 +202,6 @@ def setSpellTargetAt (g : Game) (spellId : ObjectId) (index : Nat) (neu : Target
       else
         g.logMsg "That target stays unchanged"
 
-/-- Ask the controller to put a +1/+1 counter on the source, or to remove a
-counter from a creature they control and draw. -/
-def offerHydeChoice (g : Game) (controller : PlayerId) (sourceId : Option ObjectId) : Game :=
-  let mode0 : Instruction := Instruction.putPlusOne .this 1
-  let mode1 : Instruction :=
-    .bind ⟨0⟩
-      (.permanent (.modifyCounters (.remove none (.exact (.const 1)))
-        (.inZones .battlefield (.all #[.hasType .creature, .controlledBy .you, .counterCount none .ge (.const 1)]))
-        (choice? := some { chooser := .controller, count := .exact (.const 1) })))
-      (Instruction.ifThen (.stepSucceeded ⟨0⟩) (Instruction.drawFixed 1))
-  let g := g.chainTask (.interp {
-    ctx := { controller, sourceId }
-    queue := #[]
-    stack := #[.chooseBranch #[mode0, mode1] false] })
-  g.beginResolutionChoice controller
-    (.chooseOption (.mode (.interp false "top" none false 0) #[0, 1]
-      "choose one: 0 +1/+1 counter, 1 remove a counter and draw"))
-    s!"{(g.player controller).name} chooses one — 0 put a +1/+1 counter, 1 remove a counter and draw"
-
 /-- You may exile the top card of your library. A Hero card gives the source
 +2/+1 until end of turn, and the card may be played this turn (Daredevil). -/
 def offerExileTopHeroPump (g : Game) (controller : PlayerId)

@@ -370,6 +370,8 @@ structure ObjectChoiceSpec where
   acceptDiscardAlias : Bool := false
   liveZone? : Option ZoneKind := none
   autoResolveOnSingle : Bool := false
+  declineLog? : Option String := none
+  requireUntapped : Bool := false
 deriving Inhabited, BEq
 
 /-- Semantic handler kind for `ResolutionChoice.chooseBool`. -/
@@ -399,11 +401,9 @@ inductive ModeChoiceTarget where
       (defaultIdx : Nat := 0) (subjectPlayer? : Option PlayerId := none)
   /-- Choose modes for modal triggered ability `objectId` being put on stack (CR 603.3c / 700.2). -/
   | stackTrigger (objectId : ObjectId) (remaining : Nat) (chosen : Array Nat := #[])
-      (upTo : Bool := false) (isHawkeye : Bool := false)
+      (upTo : Bool := false)
   /-- Choose an unused mode for `objectId` as it is put on stack (CR 603.3c / 700.2b,g). -/
   | stackTriggerUnused (objectId : ObjectId) (sourceId : Option ObjectId) (lifetime : Bool)
-  /-- Mister Hyde stack-placement mode choice (0 = +1/+1 counter, 1 = remove counter & draw). -/
-  | stackHyde (objectId : ObjectId)
   /-- CR 614.6 draw replacement: choose land (0), nonland (1), or decline if `optional`. -/
   | replaceDraw (optional : Bool) (applied : Array ReplacementId)
       (firstOfYourDrawStep : Bool) (origCause : Option EventCause := none)

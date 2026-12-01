@@ -732,7 +732,7 @@ def opp22 : PlayerId := ⟨1⟩
     })))
   let gPutArt1 : Game := mustApply gPutArt0 me .decline
   let gHydeNone0 : Game :=
-    miniAfterDraw.offerHydeChoice me none
+    miniAfterDraw.applyTriggeredAbility me (.onStep Effect.stepHydeChoose) none
   let gHydeNone1 : Game := mustApply gHydeNone0 me (.chooseMode 0)
   let gPickNone0 : Game :=
     let g := addPermanent miniAfterDraw art22 me me

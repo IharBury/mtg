@@ -414,6 +414,20 @@ def execAssimilateObjects (g : Game) (ctx : InterpCtx) (ids : Array ObjectId)
               else g
             | none => g) g
 
+private partial def predContainsAtom (pred target : ObjectPred) : Bool :=
+  match pred with
+  | .all ps => ps.any (predContainsAtom · target)
+  | p => p == target
+
+private partial def objExprHasPredAtom (objs : ObjectExpr) (filter? : Option ObjectPred)
+    (target : ObjectPred) : Bool :=
+  let fromObjs : Bool :=
+    match objs with
+    | .inZones .battlefield p => predContainsAtom p target
+    | .filter inner p => predContainsAtom p target || objExprHasPredAtom inner none target
+    | _ => false
+  fromObjs || filter?.any (predContainsAtom · target)
+
 def execPermanent (g : Game) (ctx : InterpCtx) (op : PermanentOp) : Game × Array InterpCont :=
   let env := interpEnv g ctx
   let cause := interpCause g ctx
@@ -437,7 +451,13 @@ def execPermanent (g : Game) (ctx : InterpCtx) (op : PermanentOp) : Game × Arra
         match ch.filter? with
         | some fp => live.filter (fun o => EvalExpr.evalObjectPred g env (.live o) fp)
         | none => live
-      if tapped && ch.count == .anyNumber && cands.all (fun o => g.hasSubtype o .human && !o.status.tapped) then
+      let (lo, hi) := evalInterpCountRange g env ch.count
+      let reqUntapped := tapped && objExprHasPredAtom objs ch.filter? (.tapped false)
+      let isHumanTap :=
+        tapped && ch.count == .anyNumber && reqUntapped &&
+          objExprHasPredAtom objs ch.filter? (.hasSubtype (.literal .human))
+      if cands.isEmpty || hi == 0 then (g, #[])
+      else if isHumanTap then
         let candIds := cands.map (·.id)
         (g.beginResolutionChoice chooser
           (.chooseObjects {
@@ -447,46 +467,46 @@ def execPermanent (g : Game) (ctx : InterpCtx) (op : PermanentOp) : Game × Arra
             defaultPick := .agentAll
             action := .resumeInterp
             liveZone? := some .battlefield
+            declineLog? := some s!"{(g.player chooser).name} taps no Humans"
+            requireUntapped := true
           })
           s!"{(g.player chooser).name} may tap any number of untapped Humans they control",
-         #[.onObjectsChoice (.tapObjects chooser)])
+         #[.onObjectsChoice (.setTappedObjects true cause)])
+      else if cands.size ≤ lo then
+        (g.withBatch (some cause) fun g =>
+          if tapped then
+            cands.foldl (fun g o =>
+              match g.findObject? o.id with
+              | some cur => if cur.isOnBattlefield && !cur.status.tapped then g.becomeTapped cur (cause := some cause) else g
+              | none => g) g
+          else
+            g.untapPermanentsLoop (cands.map (·.id)) (cause := some cause) (logged := true)
+              (sourceId := ctx.sourceId), #[])
       else
-        let (lo, hi) := evalInterpCountRange g env ch.count
-        if cands.isEmpty || hi == 0 then (g, #[])
-        else if cands.size ≤ lo then
-          (g.withBatch (some cause) fun g =>
-            if tapped then
-              cands.foldl (fun g o =>
-                match g.findObject? o.id with
-                | some cur => if cur.isOnBattlefield then g.becomeTapped cur (cause := some cause) else g
-                | none => g) g
-            else
-              g.untapPermanentsLoop (cands.map (·.id)) (cause := some cause) (logged := true)
-                (sourceId := ctx.sourceId), #[])
-        else
-          let hiEff := min hi cands.size
-          let canDecline := lo == 0
-          let verbWord := if tapped then "tap" else "untap"
-          let prompt :=
-            if canDecline then s!"may {verbWord} up to {hiEff} permanent(s), or decline"
-            else if lo == hiEff then s!"choose {lo} permanent(s) to {verbWord}"
-            else s!"choose {lo} to {hiEff} permanent(s) to {verbWord}"
-          let defPick : ObjectChoiceDefault :=
-            if lo > 0 then .first lo
-            else if tapped then .decline
-            else .first hiEff
-          (g.beginResolutionChoice chooser
-            (.chooseObjects {
-              candidates := cands.map (·.id)
-              prompt
-              policy := .range lo hiEff canDecline
-              defaultPick := defPick
-              action := .resumeInterp
-              liveZone? := some .battlefield
-              autoResolveOnSingle := lo > 0 && lo == hiEff
-            })
-            s!"{(g.player chooser).name} chooses permanent(s) to {verbWord}",
-           #[.onObjectsChoice (.setTappedObjects tapped cause)])
+        let hiEff := min hi cands.size
+        let canDecline := lo == 0
+        let verbWord := if tapped then "tap" else "untap"
+        let prompt :=
+          if canDecline then s!"may {verbWord} up to {hiEff} permanent(s), or decline"
+          else if lo == hiEff then s!"choose {lo} permanent(s) to {verbWord}"
+          else s!"choose {lo} to {hiEff} permanent(s) to {verbWord}"
+        let defPick : ObjectChoiceDefault :=
+          if lo > 0 then .first lo
+          else if tapped then .decline
+          else .first hiEff
+        (g.beginResolutionChoice chooser
+          (.chooseObjects {
+            candidates := cands.map (·.id)
+            prompt
+            policy := .range lo hiEff canDecline
+            defaultPick := defPick
+            action := .resumeInterp
+            liveZone? := some .battlefield
+            autoResolveOnSingle := lo > 0 && lo == hiEff
+            requireUntapped := reqUntapped
+          })
+          s!"{(g.player chooser).name} chooses permanent(s) to {verbWord}",
+         #[.onObjectsChoice (.setTappedObjects tapped cause)])
     | none =>
       if live.isEmpty then (g, #[])
       else

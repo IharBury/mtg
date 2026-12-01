@@ -35,51 +35,6 @@ private partial def evalCondWithCtx (g : Game) (env : EvalEnv) (ctx : InterpCtx)
   | .any cs => cs.any (evalCondWithCtx g env ctx)
   | _ => EvalExpr.evalCondition g env cond
 
-/-- Shift all target-slot indices inside `instr` by `delta`, preserving nested
-granted, reflexive, delayed, or modal `Effect`s that declare their own target slots. -/
-partial def shiftInstrTargetSlots (delta : Nat) (instr : Instruction) : Instruction :=
-  if delta == 0 then instr
-  else
-    let exprTr : ExprTransform := {
-      onObjectRef := fun | .target s => .target (s + delta) | r => r
-      onPlayerExpr := fun | .target s => .target (s + delta) | p => p
-      onObjectExpr := fun | .target s => .target (s + delta) | o => o
-    }
-    let tr : AstTransform := {
-      expr := exprTr
-      onRecipientExpr := fun | .targetSlot s => .targetSlot (s + delta) | r => r
-      onEffect? := fun eff =>
-        if eff.hasOwnTargets then some eff
-        else some { eff with body := shiftInstrTargetSlots delta eff.body }
-      onActivatedAbility? := fun ab =>
-        let ownTargets := ab.effect.hasOwnTargets
-        let baseTr : AstTransform := { expr := exprTr }
-        some { ab with
-          cost := baseTr.mapCostSpec ab.cost
-          effect :=
-            if ownTargets then ab.effect
-            else { ab.effect with body := shiftInstrTargetSlots delta ab.effect.body }
-          condition? := ab.condition?.map exprTr.mapCondition
-          costReductions :=
-            if ownTargets then ab.costReductions
-            else ab.costReductions.map baseTr.mapActivationCostReduction
-          tag? := ab.tag?.map baseTr.mapActivationMechanicTag }
-      onInstr? := fun
-        | .queueReflexiveTrigger ab =>
-          let baseTr : AstTransform := { expr := exprTr }
-          let eff' :=
-            if ab.effect.hasOwnTargets then ab.effect
-            else { ab.effect with body := shiftInstrTargetSlots delta ab.effect.body }
-          let slots' := eff'.targets.slots.map fun sl =>
-            { sl with xBound? := sl.xBound?.map exprTr.mapValueExpr }
-          some (.queueReflexiveTrigger { ab with
-            pattern := baseTr.mapTriggerPattern ab.pattern
-            interveningIf? := ab.interveningIf?.map exprTr.mapCondition
-            effect := { eff' with targets := { eff'.targets with slots := slots' } } })
-        | _ => none
-    }
-    tr.mapInstruction instr
-
 /-- Freeze dynamic `.objectStat .manaValue .triggerSubject` bounds inside a
 reflexive trigger's `TargetSpec` against the resolving outer ability's `env`
 (CR 603.12 / 608.2h) so target legality queries on the queued reflexive ability
@@ -1004,6 +959,35 @@ def stepInterpInstr (g : Game) (ctx : InterpCtx) (queue : Array Instruction)
               s!"{(g.player payer).name} may pay \{{gen}}"
         | none => pure ()
     | .chooseModes spec =>
+      let dispatchChosenModes (g : Game) (ctx : InterpCtx) (queue : Array Instruction)
+          (pc : Nat) (stack : Array InterpCont) (chosenModes : Array Nat) :
+          InterpCtx × Array Instruction × Nat × Array InterpCont :=
+        if chosenModes.isEmpty then (ctx, queue, pc, stack)
+        else
+          let sorted := chosenModes.qsort (· < ·)
+          let stackSelf := g.resolvingAbility.orElse (fun _ => g.resolvingSpell)
+          let pickedModes := sorted.filterMap fun mi =>
+            spec.modes[mi]?.map fun m => g.expandEachOpponentEffect ctx.controller m stackSelf
+          let ctx :=
+            if !ctx.targets.isEmpty then
+              let combinedSlots := pickedModes.foldl (fun acc m => acc ++ m.targets.slots) #[]
+              if !combinedSlots.isEmpty then
+                let (modeSlots, _) := g.buildLegalTargetSlots ctx.controller
+                  { slots := combinedSlots } ctx.targets ctx.sourceId ctx.skippedOptionalSlots
+                { ctx with targetSlots := modeSlots, targetSpec := { slots := combinedSlots } }
+              else ctx
+            else ctx
+          let modeInstrs : Array Instruction := Id.run do
+            let mut acc : Array Instruction := #[]
+            let mut slotOff : Nat := 0
+            for m in pickedModes do
+              acc := acc.push (shiftInstrTargetSlots slotOff m.body)
+              slotOff := slotOff + m.targets.slots.size
+            return acc
+          if modeInstrs.isEmpty then (ctx, queue, pc, stack)
+          else
+            let stack := if pc < queue.size then stack.push (.seqRest queue pc) else stack
+            (ctx, modeInstrs, 0, stack)
       if spec.chooseAtResolution && spec.modes.size > 1 then
         if pc < queue.size then stack := stack.push (.seqRest queue pc)
         queue := #[]; pc := 0
@@ -1014,109 +998,46 @@ def stepInterpInstr (g : Game) (ctx : InterpCtx) (queue : Array Instruction)
           (.chooseOption (.mode (.interp false "top" none false 0) avail s!"choose one: {phrases}"))
           s!"{(g.player ctx.controller).name} chooses one: {phrases}"
       else if let some chosenModes := g.resolvingModes then
-        if chosenModes.isEmpty then
-          pure ()
-        else if spec.modes == hawkeyeModeEffects then
-          g := g.runHawkeyeArrows ctx.controller chosenModes ctx.targets 0 ctx.sourceId
-        else
-          if !ctx.targets.isEmpty then
-            let combinedSlots := chosenModes.foldl (fun acc mi =>
-              match spec.modes[mi]? with
-              | some m => acc ++ m.targets.slots
-              | none => acc) #[]
-            if !combinedSlots.isEmpty then
-              let (modeSlots, _) := g.buildLegalTargetSlots ctx.controller
-                { slots := combinedSlots } ctx.targets ctx.sourceId ctx.skippedOptionalSlots
-              ctx := { ctx with targetSlots := modeSlots, targetSpec := { slots := combinedSlots } }
-          if chosenModes.size == 1 then
-            if let some m := spec.modes[chosenModes[0]!]? then
-              if pc < queue.size then stack := stack.push (.seqRest queue pc)
-              queue := #[m.body]; pc := 0
-          else
-            let modeInstrs : Array Instruction := Id.run do
-              let mut acc : Array Instruction := #[]
-              let mut slotOff : Nat := 0
-              for mi in chosenModes do
-                if let some m := spec.modes[mi]? then
-                  acc := acc.push (shiftInstrTargetSlots slotOff m.body)
-                  slotOff := slotOff + m.targets.slots.size
-              return acc
-            if !modeInstrs.isEmpty then
-              if pc < queue.size then stack := stack.push (.seqRest queue pc)
-              queue := modeInstrs; pc := 0
-      else if spec.unusedThisTurn && spec.modes.size == 3 then
-        let isVision := Instruction.chooseModes spec == castingVisionModesBody
+        let (ctx', q', pc', st') := dispatchChosenModes g ctx queue pc stack chosenModes
+        ctx := ctx'; queue := q'; pc := pc'; stack := st'
+      else if spec.unusedThisTurn || spec.unusedEver then
+        let lifetime := spec.unusedEver
         match ctx.sourceId with
         | none => g := g.logMsg "The ability is removed from the stack with no effect"
         | some sid =>
-          if !isVision && (g.findObject? sid).isNone then
-            g := g.logMsg "The ability is removed from the stack with no effect"
-          else
-            let available := unusedModes (g.modesChosenThisTurn sid) #[0, 1, 2]
-            if available.isEmpty then
-              g := g.logMsg (if isVision then "The Vision's ability is removed from the stack with no effect"
-                else "all three modes have been chosen this turn. The ability is removed from the stack with no effect")
-            else
-              if pc < queue.size then stack := stack.push (.seqRest queue pc)
-              queue := #[]; pc := 0
-              stack := stack.push (.chooseBranch (spec.modes.map (·.body)) false none (some (sid, false)))
-              g := g.beginResolutionChoice ctx.controller
-                (.chooseOption (.mode (.interp false "top" none false (available[0]?.getD 0)) available
-                  "choose one that hasn't been chosen this turn"))
-                (if isVision then "Choose one that hasn't been chosen this turn"
-                 else s!"{(g.player ctx.controller).name} chooses an Alliance mode that hasn't been chosen this turn")
-      else if spec.unusedEver && spec.modes.size == 3 then
-        match ctx.sourceId.bind g.findObject? with
-        | none => g := g.logMsg "The ability is removed from the stack with no effect"
-        | some src =>
-          let available := unusedModes (g.modesChosenEver src.id) #[0, 1, 2]
+          let allModes := (List.range spec.modes.size).toArray
+          let chosen := if lifetime then g.modesChosenEver sid else g.modesChosenThisTurn sid
+          let available := unusedModes chosen allModes
           if available.isEmpty then
-            g := g.logMsg "all three modes have been chosen. The ability is removed from the stack with no effect"
+            let allDesc := if spec.modes.size == 3 then "all three modes" else "all modes"
+            let scopeDesc := if lifetime then "" else " this turn"
+            g := g.logMsg s!"{allDesc} have been chosen{scopeDesc}. The ability is removed from the stack with no effect"
           else
             if pc < queue.size then stack := stack.push (.seqRest queue pc)
             queue := #[]; pc := 0
-            stack := stack.push (.chooseBranch (spec.modes.map (·.body)) false none (some (src.id, true)))
+            stack := stack.push (.chooseBranch (spec.modes.map (·.body)) false none (some (sid, lifetime)))
+            let prompt :=
+              if lifetime then "choose a mode that hasn't been chosen"
+              else "choose one that hasn't been chosen this turn"
+            let logMsg :=
+              if lifetime then s!"{(g.player ctx.controller).name} chooses a mode that hasn't been chosen"
+              else s!"{(g.player ctx.controller).name} chooses a mode that hasn't been chosen this turn"
             g := g.beginResolutionChoice ctx.controller
-              (.chooseOption (.mode (.interp false "top" none false (available[0]?.getD 0)) available
-                "choose a mode that hasn't been chosen"))
-              s!"{(g.player ctx.controller).name} chooses a mode that hasn't been chosen"
-      else if Instruction.chooseModes spec == stepHydeChooseBody then
-        g := g.offerHydeChoice ctx.controller ctx.sourceId
-      else if spec.maxModes == .chosenX && spec.modes.size == 4 then
+              (.chooseOption (.mode (.interp false "top" none false (available[0]?.getD 0)) available prompt))
+              logMsg
+      else if spec.maxModes == .chosenX then
         let chosenModes := (ctx.sourceId.map g.modesChosenEver).getD #[]
-        for mi in chosenModes do
-          match mi with
-          | 0 =>
-            g := g.drawThenBeginDiscard ctx.controller 1 1
-          | 1 =>
-            g := g.loseLifeEachOpponent ctx.controller 2 (cause := some (interpCause g ctx))
-          | 2 =>
-            match ctx.targets[0]? with
-            | some (Target.permanent id) =>
-              if let some o := g.findObject? id then
-                if o.isOnBattlefield && o.printed.isToken && g.canBeTargetedBy ctx.controller o ctx.sourceId then
-                  g := g.destroyPermanent o (cause := some (interpCause g ctx))
-            | _ => pure ()
-          | 3 =>
-            match ctx.targets[1]? with
-            | some (Target.permanent id) =>
-              match g.findObject? id with
-              | some o =>
-                if o.isOnBattlefield then
-                  let actor := (g.controllerOf o).getD o.owner
-                  if g.cantSacrificeObject actor o then
-                    g := g.logMsg s!"{(g.player actor).name} can't sacrifice {g.name o}"
-                  else
-                    let (g1, _) := g.move id (.graveyard o.owner) none (verb := some .sacrifice) (actor := some actor)
-                    g := if (g1.followMovedToZone? id (· == .graveyard o.owner)).isSome then
-                      g1.logMsg s!"{g.name o} is sacrificed" else g1
-                else
-                  g := g.logMsg "The token was already destroyed and can't be sacrificed"
-              | none =>
-                g := g.logMsg "The token was already destroyed and can't be sacrificed"
-            | _ =>
-              g := g.logMsg "The token was already destroyed and can't be sacrificed"
-          | _ => pure ()
+        let (ctx', q', pc', st') := dispatchChosenModes g ctx queue pc stack chosenModes
+        ctx := ctx'; queue := q'; pc := pc'; stack := st'
+      else if spec.modes.size > 1 then
+        if pc < queue.size then stack := stack.push (.seqRest queue pc)
+        queue := #[]; pc := 0
+        stack := stack.push (.chooseBranch (spec.modes.map (·.body)) false)
+        let phrases := String.intercalate " or " (spec.modes.toList.map (·.toNotation))
+        let avail := (List.range spec.modes.size).toArray
+        g := g.beginResolutionChoice ctx.controller
+          (.chooseOption (.mode (.interp false "top" none false 0) avail s!"choose one: {phrases}"))
+          s!"{(g.player ctx.controller).name} chooses one: {phrases}"
       else if let some m0 := spec.modes[0]? then
         if pc < queue.size then
           stack := stack.push (.seqRest queue pc)

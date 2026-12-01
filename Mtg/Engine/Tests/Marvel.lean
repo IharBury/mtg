@@ -874,7 +874,8 @@ def mockingbirdPlusOneThis : Game :=
 
 /-- Nontoken-Hero modal trigger: soldier mode vs team pump. -/
 def nontokenHeroModalSoldier : Game :=
-  afterDraw.applyTriggeredAbility ⟨0⟩ (.onWatch Effect.watchNontokenHeroModal) none
+  let g := afterDraw.change (.pushContinuationFrame { resolvingModes := some #[0] })
+  g.applyTriggeredAbility ⟨0⟩ (.onWatch Effect.watchNontokenHeroModal) none
 
 def nontokenHeroModalPump : Game :=
   let g := addPermanent afterDraw grizzlyBears ⟨0⟩ ⟨0⟩

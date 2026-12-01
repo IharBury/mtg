@@ -1261,7 +1261,8 @@ private def redirectResolutionChoiceAfterLeave (g : Game) (p q : PlayerId)
         else
           let liveIds := spec.candidates.filter fun id =>
             match spec.liveZone? with
-            | some .battlefield => (g.findObject? id).any (·.isOnBattlefield)
+            | some .battlefield =>
+              (g.findObject? id).any fun o => o.isOnBattlefield && (!spec.requireUntapped || !o.status.tapped)
             | some .hand => (g.findObject? id).any (fun o => o.zone == .hand q && isDiscardableCard o)
             | some .exile => (g.findObject? id).any (·.zone == .exile)
             | some .graveyard => (g.findObject? id).any (fun o => match o.zone with | .graveyard _ => true | _ => false)
@@ -1309,15 +1310,15 @@ private def redirectResolutionChoiceAfterLeave (g : Game) (p q : PlayerId)
     match kind with
     | .mode target _ _ =>
       match target with
-      | .stackTrigger objId rem chosen upTo isHawkeye =>
+      | .stackTrigger objId rem chosen upTo =>
         if q == p then
           (clearPendingAnd g clearProp, .none)
         else
           let g := g.withFreshScope fun g =>
             (clearPending g).chainWork
-              (.finishPostStep (.resumeTriggerModesAfterLeave q objId rem chosen upTo isHawkeye))
+              (.finishPostStep (.resumeTriggerModesAfterLeave q objId rem chosen upTo))
           (g, .none)
-      | .stackTriggerUnused objId _ _ | .stackHyde objId =>
+      | .stackTriggerUnused objId _ _ =>
         if q == p then
           (clearPendingAnd g clearProp, .none)
         else if !(g.findObject? objId).any (·.zone == .stack) then

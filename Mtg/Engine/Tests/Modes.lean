@@ -171,7 +171,7 @@ means the sacrifice mode finds it already gone. -/
 
 #guard
   let g0 := withModes #[1]
-  let g := modeStep g0 (upToXModes) (some (allyOf g0).id)
+  let g := modeStep g0 (upToXModes) (some (allyOf g0).id) #[Target.player opponent]
   (g.player opponent).life == 18 && (g.player caster).life == 20
 
 #guard
@@ -179,18 +179,19 @@ means the sacrifice mode finds it already gone. -/
   let (g0, tok) := g0.createToken caster Game.soldier11whiteToken
   let src := allyOf g0
   let g0 := #[2, 3].foldl (fun acc m => acc.record (GameEvent.triggerModeChosen acc.turnNumber src.id m (lifetime := true))) g0
-  let g := modeStep g0 (upToXModes) (some (allyOf g0).id)
-    #[Target.permanent tok.id, Target.permanent tok.id]
+  let g := modeStep g0 (upToXModes) (some src.id) #[Target.permanent tok.id]
   !g.battlefield.any (fun o => o.id == tok.id) &&
-    logContains g "can't be sacrificed"
+    match g.pending with
+    | .resolutionChoice p (.chooseObjects spec) =>
+      p == caster && spec.candidates == #[src.id] && !spec.candidates.contains tok.id
+    | _ => false
 
 #guard
   let g0 := addPermanent afterDraw ally caster caster
   let (g0, tok) := g0.createToken caster Game.soldier11whiteToken
-  let g := modeStep g0 (upToXModes) (some (allyOf g0).id)
-    #[Target.permanent tok.id, Target.permanent tok.id]
+  let g := modeStep g0 (upToXModes) (some (allyOf g0).id) #[Target.permanent tok.id]
   g.battlefield.any (fun o => o.id == tok.id) &&
-    !logContains g "can't be sacrificed"
+    g.pending == .none
 
 /- The named abilities resolve through the same constructor. -/
 #guard
@@ -215,8 +216,11 @@ means the sacrifice mode finds it already gone. -/
   let src := allyOf g0
   let g0 := #[2, 3].foldl (fun acc m => acc.record (GameEvent.triggerModeChosen acc.turnNumber src.id m (lifetime := true))) g0
   let g := g0.applyTriggeredAbility caster (.onEnter Effect.enterChooseUpToXModes)
-    (some (allyOf g0).id) #[Target.permanent tok.id, Target.permanent tok.id]
+    (some src.id) #[Target.permanent tok.id]
   !g.battlefield.any (fun o => o.id == tok.id) &&
-    logContains g "can't be sacrificed"
+    match g.pending with
+    | .resolutionChoice p (.chooseObjects spec) =>
+      p == caster && spec.candidates == #[src.id] && !spec.candidates.contains tok.id
+    | _ => false
 
 end Mtg.Engine.ModeTests

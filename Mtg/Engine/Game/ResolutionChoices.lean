@@ -1182,7 +1182,8 @@ private def liveObjectCandidates (g : Game) (p : PlayerId) (spec : ObjectChoiceS
   match spec.liveZone? with
   | none => spec.candidates.filter fun id => (g.findObject? id).isSome
   | some .battlefield =>
-    spec.candidates.filter fun id => (g.findObject? id).any (·.isOnBattlefield)
+    spec.candidates.filter fun id =>
+      (g.findObject? id).any fun o => o.isOnBattlefield && (!spec.requireUntapped || !o.status.tapped)
   | some .hand =>
     spec.candidates.filter fun id =>
       (g.findObject? id).any (fun o => o.zone == .hand p && isDiscardableCard o)
@@ -1385,12 +1386,6 @@ private def answerChooseObjects (g : Game) (p : PlayerId) (resolvingForObj : Opt
     | .discardOrType n _ => (n, n, false, false)
     | .costPick pick _ cd => (pick.count, pick.count, cd, false)
   let effMin := Nat.min minCount live.size
-  let isTapHumans :=
-    spec.action == .resumeInterp &&
-      g.topInterp?.any fun st =>
-        match st.stack.back? with
-        | some (.onObjectsChoice (.tapObjects _) _) => true
-        | _ => false
   match answer with
   | .decline =>
     if !canDecline && effMin > 0 then
@@ -1399,7 +1394,7 @@ private def answerChooseObjects (g : Game) (p : PlayerId) (resolvingForObj : Opt
       | _ => throw s!"Choose at least {effMin} ({spec.prompt})"
     match spec.action with
     | .resumeInterp =>
-      let g := if isTapHumans then g.logMsg s!"{(g.player p).name} taps no Humans" else g
+      let g := match spec.declineLog? with | some msg => g.logMsg msg | none => g
       return (g.deliverObjectsChoice #[]).finishResolutionChoice
     | .finishSearch dest after kind noneEligible shufflesLibrary =>
       return (g.finishLibrarySearch p #[] dest after kind (noneEligible := noneEligible) (shufflesLibrary := shufflesLibrary)).finishResolutionChoice
@@ -1424,18 +1419,12 @@ private def answerChooseObjects (g : Game) (p : PlayerId) (resolvingForObj : Opt
       return g.finishResolutionChoice
   | .objects ids =>
     if ids.toList.eraseDups.length != ids.size then
-      throw (if isTapHumans then "Duplicate card" else "Choose each card only once")
-    if isTapHumans then
-      for id in ids do
-        let some o := g.findObject? id | throw "no such object"
-        if !o.isOnBattlefield || !g.controlledBy o p ||
-            !g.hasSubtype o .human || o.status.tapped then
-          throw s!"{g.name o} is not an untapped Human you control"
-    if !isTapHumans && ids.size > maxCount then
+      throw "Choose each card only once"
+    if ids.size > maxCount then
       throw s!"Choose at most {maxCount} card(s)"
     if ids.size < effMin then
       throw s!"Choose at least {effMin} ({spec.prompt})"
-    if !isTapHumans && !ids.all (spec.candidates.contains ·) then
+    if !ids.all (spec.candidates.contains ·) then
       match spec.action, ids.find? (!spec.candidates.contains ·) with
       | .sacrificeOne _, some badId =>
         let nm := ((g.findObject? badId).map g.name).getD "that object"
@@ -1449,7 +1438,7 @@ private def answerChooseObjects (g : Game) (p : PlayerId) (resolvingForObj : Opt
         let some o := g.findObject? id | throw "no such object"
         let ok :=
           match zk with
-          | .battlefield => o.isOnBattlefield
+          | .battlefield => o.isOnBattlefield && (!spec.requireUntapped || !o.status.tapped)
           | .hand => o.zone == Zone.hand p && isDiscardableCard o
           | .outside => o.zone == Zone.outside p
           | _ => o.zone.kind == zk
@@ -1591,72 +1580,48 @@ private def answerChooseOption (g : Game) (p : PlayerId) (resolvingForObj : Opti
           | none => return g.finishResolutionChoice
         else
           return g.finishResolutionChoice
-    | .stackTrigger objId remaining chosen upTo isHawkeye =>
+    | .stackTrigger objId remaining chosen upTo =>
       match answer with
       | .mode idx =>
         let some obj := g.findObject? objId | return g.finishResolutionChoice
-        let modes := if isHawkeye then hawkeyeModeEffects else g.triggerModesOf obj
+        let modes := g.triggerModesOf obj
         let some e := modes[idx]? |
-          throw (if isHawkeye then "Choose Net (0), Explosive (1), or Boomerang (2)"
-            else "No such mode (CR 700.2)")
+          throw "No such mode (CR 700.2)"
         if chosen.contains idx then throw "That mode was already chosen (CR 700.2d)"
         if !g.triggerModeChoosable p obj e then
           throw "That mode has no legal target (CR 603.3c / 700.2b)"
-        let g :=
-          if isHawkeye then g.logMsg s!"{(g.player p).name} chooses {e.toNotation}"
-          else g.logMsg s!"{(g.player p).name} chooses mode {idx + 1} ({e.toNotation})"
+        let g := g.logMsg s!"{(g.player p).name} chooses mode {idx + 1} ({e.toNotation})"
         let chosen := chosen.push idx
-        if isHawkeye then
-          let anyMore := (List.range modes.size).any fun i =>
-            !chosen.contains i && modes[i]?.any (g.triggerModeChoosable p obj)
-          if chosen.size < remaining && anyMore then
+        let left := remaining - 1
+        let choosableLeft :=
+          ((List.range modes.size).filter fun i =>
+            !chosen.contains i && modes[i]?.any (g.triggerModeChoosable p obj)).length
+        if upTo then
+          if left > 0 && choosableLeft > 0 then
             return g.change (.pending (.resolutionChoice p (.chooseOption (.mode
-              (.stackTrigger objId remaining chosen true true) #[]
-              s!"choose up to {remaining} modes: 0 Net, 1 Explosive, 2 Boomerang (mode <n>), or decline to stop"))))
-          let sorted := chosen.qsort (· < ·)
-          let eff := hawkeyeArrowsEffect sorted
-          let g := g.record (GameEvent.announced g.turnNumber obj.id (modes := sorted))
+              (.stackTrigger objId left chosen true) #[]
+              s!"choose up to {left} mode(s), or decline to finish"))))
+        else if left > 0 then
+          if choosableLeft < left then
+            let g := g.ceaseToExist objId (cause := some (.gameRule .noLegalMode))
+            let g := g.logMsg
+              s!"{g.name obj} has fewer than {chosen.size + left} modes that can be chosen and is removed from the stack (CR 603.3c / 700.2b)"
+            return g.finishResolutionChoice
+          return g.change (.pending (.resolutionChoice p (.chooseOption (.mode
+            (.stackTrigger objId left chosen false) #[]
+            (if left == 2 then "choose two modes" else "choose a mode")))))
+        let sorted := chosen.qsort (· < ·)
+        let g := g.record (GameEvent.announced g.turnNumber obj.id (modes := sorted))
+        let g := if !sorted.isEmpty then g.record (GameEvent.facedDilemma g.turnNumber p (source? := some obj.id)) else g
+        match combineTriggerModes (modes.map (fun m => g.expandEachOpponentEffect p m (some obj.id))) sorted with
+        | none => return g.finishResolutionChoice
+        | some eff =>
           let g := g.changeObject obj.id (.abilityEffect (some eff))
           let g := if !eff.requiresTarget then g.change (.stackEntry obj.id (.targetsAnnounced true)) else g
           return g.finishResolutionChoice
-        else
-          let left := remaining - 1
-          let choosableLeft :=
-            ((List.range modes.size).filter fun i =>
-              !chosen.contains i && modes[i]?.any (g.triggerModeChoosable p obj)).length
-          if upTo then
-            if left > 0 && choosableLeft > 0 then
-              return g.change (.pending (.resolutionChoice p (.chooseOption (.mode
-                (.stackTrigger objId left chosen true false) #[]
-                s!"choose up to {left} mode(s), or decline to finish"))))
-          else if left > 0 then
-            if choosableLeft < left then
-              let g := g.ceaseToExist objId (cause := some (.gameRule .noLegalMode))
-              let g := g.logMsg
-                s!"{g.name obj} has fewer than {chosen.size + left} modes that can be chosen and is removed from the stack (CR 603.3c / 700.2b)"
-              return g.finishResolutionChoice
-            return g.change (.pending (.resolutionChoice p (.chooseOption (.mode
-              (.stackTrigger objId left chosen false false) #[]
-              (if left == 2 then "choose two modes" else "choose a mode")))))
-          let sorted := chosen.qsort (· < ·)
-          let g := g.record (GameEvent.announced g.turnNumber obj.id (modes := sorted))
-          let g := if !sorted.isEmpty then g.record (GameEvent.facedDilemma g.turnNumber p (source? := some obj.id)) else g
-          match combineTriggerModes (modes.map (fun m => g.expandEachOpponentEffect p m (some obj.id))) sorted with
-          | none => return g.finishResolutionChoice
-          | some eff =>
-            let g := g.changeObject obj.id (.abilityEffect (some eff))
-            let g := if !eff.requiresTarget then g.change (.stackEntry obj.id (.targetsAnnounced true)) else g
-            return g.finishResolutionChoice
       | .decline =>
         let some obj := g.findObject? objId | return g.finishResolutionChoice
-        if isHawkeye then
-          let sorted := chosen.qsort (· < ·)
-          let eff : Effect := if sorted.isEmpty then { body := .noop } else hawkeyeArrowsEffect sorted
-          let g := g.record (GameEvent.announced g.turnNumber obj.id (modes := sorted))
-          let g := g.changeObject obj.id (.abilityEffect (some eff))
-          let g := if !eff.requiresTarget then g.change (.stackEntry obj.id (.targetsAnnounced true)) else g
-          return g.finishResolutionChoice
-        else if upTo then
+        if upTo then
           let modes := g.triggerModesOf obj
           if chosen.isEmpty then
             let noop : Effect := { body := .noop }
@@ -1713,15 +1678,6 @@ private def answerChooseOption (g : Game) (p : PlayerId) (resolvingForObj : Opti
         if available.isEmpty then return g.finishResolutionChoice
         else throw "Choose an unused mode"
       | _ => throw "Choose an unused mode"
-    | .stackHyde objId =>
-      match answer with
-      | .mode idx =>
-        if idx > 1 then throw "Choose mode 0 or 1 (CR 700.2)"
-        let some obj := g.findObject? objId | return g.finishResolutionChoice
-        let g := g.record (GameEvent.announced g.turnNumber obj.id (modes := #[idx]))
-        let g := g.logMsg s!"{(g.player p).name} chooses mode {idx + 1}"
-        return g.finishResolutionChoice
-      | _ => throw "Choose mode 0 or 1"
     | .replaceDraw optional applied firstOfYourDrawStep origCause replCause =>
       match answer with
       | .mode 0 => return (g.applyReplaceDrawRevealUntil p true replCause).finishResolutionChoice
@@ -2238,27 +2194,19 @@ def defaultChoiceAction (g : Game) (p : PlayerId) (choice : ResolutionChoice)
           match available[0]? with
           | some m => .chooseMode (if available.contains defaultIdx then defaultIdx else m)
           | none => .chooseMode defaultIdx
-      | .stackTrigger objId _ chosen upTo isHawkeye =>
+      | .stackTrigger objId _ chosen upTo =>
         match g.findObject? objId with
         | none => if upTo then .decline else .chooseMode 0
         | some obj =>
-          if isHawkeye then
-            let ok (m : Nat) : Bool :=
-              !chosen.contains m && (hawkeyeModeEffects[m]?.any (g.triggerModeChoosable p obj))
-            match [1, 0, 2].find? ok with
-            | some m => .chooseMode m
-            | none => .decline
-          else
-            let modes := g.triggerModesOf obj
-            match (List.range modes.size).find? (fun i =>
-                !chosen.contains i && modes[i]?.any (g.triggerModeChoosable p obj)) with
-            | some i => .chooseMode i
-            | none => .decline
+          let modes := g.triggerModesOf obj
+          match (List.range modes.size).find? (fun i =>
+              !chosen.contains i && modes[i]?.any (g.triggerModeChoosable p obj)) with
+          | some i => .chooseMode i
+          | none => .decline
       | .stackTriggerUnused .. =>
         match available[0]? with
         | some m => .chooseMode m
         | none => .decline
-      | .stackHyde _ => .chooseMode 0
       | .replaceDraw optional .. =>
         if optional then .decline else .chooseMode 0
     | .subtype types .. =>

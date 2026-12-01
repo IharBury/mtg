@@ -249,7 +249,9 @@ def garrisonDeclines : Game :=
 /-- Each tapped Human draws one card. A non-Human cannot be chosen. -/
 def garrisonTwoHumans : Game :=
   let folk := creature "Townsfolk" (ManaCost.ofGeneric 1) #[.human] 1 1
-  let g := addPermanent garrisonAsks folk ⟨0⟩ ⟨0⟩
+  let g := addPermanent (addPermanent started minasTirithGarrison ⟨0⟩ ⟨0⟩) folk ⟨0⟩ ⟨0⟩
+  let g := g.applyTriggeredAbility ⟨0⟩ .onAttackTapHumansDraw
+    (some (namedPermanent g "Minas Tirith Garrison").id)
   mustApply g ⟨0⟩ (.choosePermanents #[
     (namedPermanent g "Minas Tirith Garrison").id,
     (namedPermanent g "Townsfolk").id])
@@ -263,7 +265,7 @@ def garrisonTwoHumans : Game :=
 def garrisonRejectsBear : Bool :=
   let g := addPermanent garrisonAsks grizzlyBears ⟨0⟩ ⟨0⟩
   match g.apply ⟨0⟩ (.choosePermanents #[(namedPermanent g "Grizzly Bears").id]) with
-  | .error e => mentions e "not an untapped Human"
+  | .error e => mentions e "can't be chosen"
   | .ok _ => false
 
 #guard garrisonRejectsBear
