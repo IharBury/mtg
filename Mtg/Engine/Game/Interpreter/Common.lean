@@ -1,0 +1,451 @@
+import Mtg.Engine.Game.CastExtras
+import Mtg.Engine.Game.ModeledTriggers
+import Mtg.Engine.Game.Phasing
+
+/-!
+# Interpreter Shared Helpers & `StepOutcome` Summarization
+
+Shared context evaluation, target-slot CR 608.2b validation, CR 614.6 event-slice
+`StepOutcome` summarization, play-permission grants, and post-entry helpers used
+across all `Mtg.Engine.Game.Interpreter.*` action-family modules.
+-/
+
+namespace Mtg.Engine
+namespace Game
+
+/-! ### CR 614.6 Event-Slice `StepOutcome` Summarization -/
+
+private def pushUniq {α : Type} [BEq α] (xs : Array α) (x : α) : Array α :=
+  if xs.contains x then xs else xs.push x
+
+/-- Summarize post-replacement `RulesEvent`s recorded in `g.events[startIdx..]`
+whose `EventCause.oneShotEffectId?` matches `eid` (CR 608.2c / 614.6). Events
+explicitly tagged with a different `EffectId` are excluded; untagged events from
+interactive sub-choices inside the bound scope are included when no other
+`EffectId` claims them. `override?` merges explicit choice/excess metadata. -/
+def summarizeStepOutcome (g : Game) (startIdx : Nat) (eid : EffectId)
+    (override? : Option StepOutcome := none) : StepOutcome := Id.run do
+  let mut out : StepOutcome := {}
+  let hi := g.events.size
+  for i in [startIdx:hi] do
+    let e := g.events[i]!
+    let causeMatch : Bool :=
+      match e.cause? with
+      | none => true
+      | some c =>
+        match c.oneShotEffectId? with
+        | some id => id.raw >= eid.raw
+        | none =>
+          match c with
+          | .stateBased _ | .turnBased _ => false
+          | _ => true
+    if causeMatch then
+      match e.change with
+      | .rules r =>
+        match r with
+        | .zone (.moved before after _ _ _ _ _ _) =>
+          out := { out with movedCount := out.movedCount + 1, succeeded := true }
+          if let some oid := after.id.orElse (fun _ => before.id) then
+            out := { out with objects := pushUniq out.objects oid }
+          let pw := (before.power.orElse (fun _ => after.power)).getD 0
+          out := { out with sumPower := out.sumPower + pw }
+        | .zone (.created eo _) =>
+          out := { out with createdCount := out.createdCount + 1, succeeded := true }
+          if let some oid := eo.id then
+            out := { out with objects := pushUniq out.objects oid }
+          out := { out with sumPower := out.sumPower + eo.power.getD 0 }
+        | .damage (.dealt pkts) =>
+          for pkt in pkts do
+            if pkt.amount > 0 then
+              out := { out with damageDealt := out.damageDealt + pkt.amount, succeeded := true }
+              match pkt.recipient with
+              | .permanent eo | .battle eo =>
+                if let some oid := eo.id then
+                  out := { out with objects := pushUniq out.objects oid }
+              | .player pid =>
+                out := { out with players := pushUniq out.players pid }
+        | .life (.gained p n) =>
+          if n > 0 then
+            out := { out with
+              lifeChanged := out.lifeChanged + Int.ofNat n
+              players := pushUniq out.players p
+              succeeded := true }
+        | .life (.lost p n _ _) =>
+          if n > 0 then
+            out := { out with
+              lifeChanged := out.lifeChanged + Int.ofNat n
+              players := pushUniq out.players p
+              succeeded := true }
+        | .permanent (.counters (.object eo) _ (.put n) _)
+        | .permanent (.counters (.object eo) _ (.removed n) _) =>
+          if n > 0 then
+            out := { out with countersChanged := out.countersChanged + Int.ofNat n, succeeded := true }
+            if let some oid := eo.id then
+              out := { out with objects := pushUniq out.objects oid }
+        | .permanent (.counters (.player p) _ (.put n) _)
+        | .permanent (.counters (.player p) _ (.removed n) _) =>
+          if n > 0 then
+            out := { out with
+              countersChanged := out.countersChanged + Int.ofNat n
+              players := pushUniq out.players p
+              succeeded := true }
+        | .permanent (.tapped eo _) | .permanent (.untapped eo) =>
+          out := { out with movedCount := out.movedCount + 1, succeeded := true }
+          if let some oid := eo.id then
+            out := { out with objects := pushUniq out.objects oid }
+        | .permanent (.transformed eo _) | .permanent (.turnedFaceUp eo)
+        | .permanent (.phasedOut eo _) | .permanent (.phasedIn eo _) =>
+          out := { out with succeeded := true }
+          if let some oid := eo.id then
+            out := { out with objects := pushUniq out.objects oid }
+        | .permanent (.attached _ hostId) =>
+          out := { out with succeeded := true, objects := pushUniq out.objects hostId }
+        | .player (.scried p ..) | .player (.surveilled p ..)
+        | .player (.proliferated p ..) | .player (.ringTempted p ..) =>
+          out := { out with players := pushUniq out.players p, succeeded := true }
+        | .player (.searched p _ found) =>
+          let objs := found.foldl pushUniq out.objects
+          out := { out with
+            players := pushUniq out.players p
+            objects := objs
+            succeeded := out.succeeded || !found.isEmpty }
+        | .player (.revealed p ids) =>
+          let objs := ids.foldl pushUniq out.objects
+          out := { out with
+            players := pushUniq out.players p
+            objects := objs
+            succeeded := out.succeeded || !ids.isEmpty }
+        | .stackObject (.copied _ copy _) =>
+          out := { out with createdCount := out.createdCount + 1, succeeded := true }
+          if let some oid := copy.id then
+            out := { out with objects := pushUniq out.objects oid }
+        | .cast (.spellCast eo p _) =>
+          out := { out with players := pushUniq out.players p, succeeded := true }
+          if let some oid := eo.id then
+            out := { out with objects := pushUniq out.objects oid }
+        | _ => pure ()
+      | .engine _ => pure ()
+  match override? with
+  | none => return out
+  | some ov =>
+    if ov == {} then
+      return {}
+    else
+      return {
+        objects := if ov.objects.isEmpty then out.objects else ov.objects
+        players := if ov.players.isEmpty then out.players else ov.players
+        movedCount := max out.movedCount ov.movedCount
+        createdCount := max out.createdCount ov.createdCount
+        damageDealt := max out.damageDealt ov.damageDealt
+        excessDamage := max out.excessDamage ov.excessDamage
+        lifeChanged := if ov.lifeChanged != 0 then ov.lifeChanged else out.lifeChanged
+        countersChanged := if ov.countersChanged != 0 then ov.countersChanged else out.countersChanged
+        sumPower := if ov.sumPower != 0 then ov.sumPower else out.sumPower
+        chosenNumber := if ov.chosenNumber != 0 then ov.chosenNumber else out.chosenNumber
+        chosenSubtype? := ov.chosenSubtype?.orElse (fun _ => out.chosenSubtype?)
+        chosenColor? := ov.chosenColor?.orElse (fun _ => out.chosenColor?)
+        chosenParity? := ov.chosenParity?.orElse (fun _ => out.chosenParity?)
+        chosenKeywords := if ov.chosenKeywords.isEmpty then out.chosenKeywords else ov.chosenKeywords
+        succeeded := out.succeeded || ov.succeeded
+      }
+
+/-! ### Target Slot Construction & CR 608.2b Validation -/
+
+/-- Partition flat announced `targets` into per-slot arrays using `spec` and
+`skippedOptionalSlots`, validating each target against its slot at resolution
+entry (CR 608.2b). Returns `(legalSlots, illegalTargets)`. -/
+def buildLegalTargetSlots (g : Game) (controller : PlayerId) (spec : TargetSpec)
+    (targets : Array Target) (sourceId : Option ObjectId)
+    (skipped : Array Nat := #[]) : Array (Array Target) × Array Target := Id.run do
+  let stackSelf := g.resolvingAbility.orElse (fun _ => g.resolvingSpell)
+  if spec.slots.isEmpty then
+    return (#[targets], #[])
+  let mut slotsOut : Array (Array Target) := #[]
+  let mut illegals : Array Target := #[]
+  let mut pos : Nat := 0
+  let numSlots := spec.slots.size
+  for i in [0:numSlots] do
+    let slot := spec.slots[i]!
+    if skipped.contains i then
+      slotsOut := slotsOut.push #[]
+    else
+      let maxTake : Nat :=
+        if i + 1 == numSlots then targets.size - pos
+        else
+          match slot.count with
+          | .exact n | .upTo n => n
+          | .between _ hi => hi
+          | .anyNumber | .exactX | .upToX => targets.size - pos
+      let legal := g.legalTargetsForSlot controller slot sourceId stackSelf
+      let isLegalTarget (t : Target) : Bool :=
+        legal.contains t ||
+          (g.stack.isEmpty && slot.targetsStackSpell &&
+            match t with
+            | .card id => (g.findObject? id).any (·.zone == .stack)
+            | _ => false)
+      let skippedImplicitly : Bool :=
+        slot.allowsZero && targets.size - pos < numSlots - i && i + 1 < numSlots && pos < targets.size &&
+          !isLegalTarget targets[pos]! &&
+          (g.legalTargetsForSlot controller spec.slots[i + 1]! sourceId stackSelf).contains targets[pos]!
+      if skippedImplicitly then
+        slotsOut := slotsOut.push #[]
+      else
+        let mut slotLegal : Array Target := #[]
+        let take := min maxTake (targets.size - pos)
+        for _ in [0:take] do
+          if pos < targets.size then
+            let t := targets[pos]!
+            pos := pos + 1
+            if isLegalTarget t then
+              slotLegal := slotLegal.push t
+            else
+              illegals := illegals.push t
+        slotsOut := slotsOut.push slotLegal
+  return (slotsOut, illegals)
+
+/-! ### Evaluation Helpers for `InterpCtx` -/
+
+def interpCause (g : Game) (ctx : InterpCtx) : EventCause :=
+  if ctx.oneShotEffectId.raw != 0 then
+    .oneShotEffect (some ctx.oneShotEffectId) ctx.sourceId (some ctx.controller)
+  else
+    g.resolveOptionalCause none (fallbackSrc := ctx.sourceId) (fallbackCtrl := some ctx.controller)
+
+def interpEnv (g : Game) (ctx : InterpCtx) : EvalEnv :=
+  let base := EvalEnv.ofInterpCtx g ctx
+  let srcSnap0 :=
+    ctx.sourceSnapshot.orElse fun _ => ctx.sourceId.bind g.lastKnownBefore?
+  let srcSnap :=
+    match ctx.lastKnownPower, ctx.lastKnownToughness with
+    | none, none => srcSnap0
+    | p?, t? =>
+      match srcSnap0 with
+      | some eo =>
+        some { eo with
+          power := p?.orElse (fun _ => eo.power)
+          toughness := t?.orElse (fun _ => eo.toughness) }
+      | none =>
+        some { (default : EventObject) with
+          id := ctx.sourceId, owner := ctx.controller, controller := some ctx.controller,
+          types := #[.creature], power := p?, toughness := t? }
+  let trigSnap :=
+    ctx.triggerSubjectSnapshot.orElse fun _ => ctx.triggerSubjectId.bind g.lastKnownBefore?
+  let costPaid :=
+    if !base.costPaidObjects.isEmpty then base.costPaidObjects
+    else (g.resolvingAbility.map g.boastExiledOf).getD #[]
+  let eventAmt :=
+    if ctx.lastKnownPower.isSome then base.eventAmount
+    else (g.resolvingAbility.bind g.lastKnownPowerOf?).getD base.eventAmount
+  { base with
+    sourceSnapshot := srcSnap
+    triggerSubjectSnapshot := trigSnap
+    costPaidObjects := costPaid
+    eventAmount := eventAmt }
+
+def evalInterpCountRange (g : Game) (env : EvalEnv) (r : ExprCountRange) : Nat × Nat :=
+  match r with
+  | .exact v =>
+    let n := (EvalExpr.evalValue g env v).toNat
+    (n, n)
+  | .upTo v => (0, (EvalExpr.evalValue g env v).toNat)
+  | .between lo hi =>
+    ((EvalExpr.evalValue g env lo).toNat, (EvalExpr.evalValue g env hi).toNat)
+  | .anyNumber => (0, 1000)
+
+def resolveDestPlayer (g : Game) (env : EvalEnv) (o : GameObject) (who : DestOwnerSpec) :
+    PlayerId :=
+  match who with
+  | .owner => o.owner
+  | .controller => env.controller
+  | .player pe => (EvalExpr.evalPlayer g env pe)[0]?.getD env.controller
+
+def resolveLiveObjects (g : Game) (env : EvalEnv) (expr : ObjectExpr) : Array GameObject :=
+  (EvalExpr.evalObjects g env expr).filterMap ObjectView.live?
+
+def resolveObjectIds (g : Game) (env : EvalEnv) (expr : ObjectExpr) : Array ObjectId :=
+  (EvalExpr.evalObjects g env expr).filterMap ObjectView.id?
+
+def resolvePlayPerm (g : Game) (env : EvalEnv) (spec : GrantPlayPermSpec) :
+    PlayPermission × EffectDuration :=
+  let dur := (EvalExpr.evalDuration g env spec.duration).getD .untilEndOfTurn
+  let whileEx :=
+    match spec.duration with
+    | .whileInZone _ .exile | .indefinite => true
+    | _ =>
+      match dur with | .whileInZone _ .exile | .indefinite => true | _ => false
+  let reqSub? : Option CardSubtype :=
+    match spec.condition? with
+    | some (.exists (.inZones .battlefield (.all #[.hasSubtype (.literal sub), .controlledBy .you]))) =>
+      some sub
+    | _ => none
+  let beneficiary :=
+    (spec.beneficiary?.bind fun pe => (EvalExpr.evalPlayer g env pe)[0]?).getD env.controller
+  let perm : PlayPermission := {
+    player := beneficiary
+    whileExiled := whileEx
+    withoutManaCost := spec.freeCast
+    payLifeEqualManaValue := spec.payLifeInsteadOfMana
+    anyMana := spec.anyManaColor || spec.anyManaType
+    requireSubtype := reqSub?
+    ignoreTiming := spec.freeCast
+    landsAllowed := spec.landsAllowed
+    extraGenericCost := spec.extraGenericCost
+  }
+  (perm, dur)
+
+def grantPlayPermToMoved (g : Game) (env : EvalEnv) (fromId : ObjectId)
+    (spec : GrantPlayPermSpec) (cause : EventCause) : Game :=
+  if spec.maxCasts? == some 0 then g
+  else
+  match g.followMovedToZone? fromId (· == .exile) with
+  | none => g
+  | some moved =>
+    let (perm0, dur0) := resolvePlayPerm g env spec
+    let maxMv? := spec.maxTotalManaValue?.map (fun v => (EvalExpr.evalValue g env v).toNat)
+    let forcedPerm := spec.freeCast || spec.payLifeInsteadOfMana
+    let canMorph :=
+      ({ g.baseCard moved with keywords := g.currentKeywords moved }).morph.isSome &&
+        !forcedPerm && !g.spellNameForbidden ""
+    if !g.stillInGame perm0.player ||
+        (if spec.asFlashback then !isDiscardableCard moved else !isCastableObject moved) then g
+    else if !(!g.isLand moved || spec.landsAllowed || (!spec.asFlashback && canMorph)) ||
+        !spec.filter?.all (EvalExpr.evalObjectPred g env (.live moved)) ||
+        !maxMv?.all (fun m => g.objectManaValue moved ≤ m) then g
+    else if spec.asFlashback then
+      g.createEffect (.flashbackUntilEot moved.id) (cause := some cause)
+    else
+      let (perm, dur) : PlayPermission × EffectDuration :=
+        match spec.duration with
+        | .whileInZone _ .exile | .indefinite =>
+          ({ perm0 with whileExiled := true }, EffectDuration.whileInZone moved.id .exile)
+        | _ => (perm0, dur0)
+      let turnEnds :=
+        match dur with
+        | .untilEndOfNextTurnOf _ => 2
+        | .whileInZone _ .exile | .indefinite => 0
+        | _ => 1
+      g.createEffect (.playPermission moved.id perm (turnEnds := turnEnds) (d := dur))
+        (cause := some cause)
+
+/-- Compute a uniform `liveZone?` guard for `ResolutionChoice.chooseObjects` when
+all candidates share one live zone compatible with `liveObjectCandidates`. -/
+def uniformLiveZone (chooser : PlayerId) (cands : Array GameObject) : Option ZoneKind :=
+  if cands.isEmpty then none
+  else if cands.all (·.isOnBattlefield) then some .battlefield
+  else if cands.all (fun o => o.zone == .hand chooser && isDiscardableCard o) then some .hand
+  else if cands.all (·.zone == .exile) then some .exile
+  else if cands.all (fun o => match o.zone with | .graveyard _ => true | _ => false) then some .graveyard
+  else if cands.all (fun o => o.zone == .outside chooser) then some .outside
+  else none
+
+/-- Remove any IDs in `movedIds` that are no longer in exile from `linkedExile`
+and `leaveTriggerExile` on each live source object in `srcIds`. -/
+def unlinkExileIds (g : Game) (srcIds movedIds : Array ObjectId) : Game :=
+  let leftExile := movedIds.filter fun oid =>
+    !(g.findObject? oid).any (·.zone == .exile)
+  if leftExile.isEmpty then g
+  else
+    srcIds.foldl (fun g sid =>
+      match g.findObject? sid with
+      | some src =>
+        let g := g.changeObject src.id (.linkedExile (src.linkedExile.filter (!leftExile.contains ·)))
+        g.changeObject src.id (.leaveTriggerExile (src.leaveTriggerExile.filter (!leftExile.contains ·)))
+      | none => g) g
+
+/-- Create the spell-exile replacement effect (e.g. Teferi's Protection, CR 608.2c / 614.6). -/
+def teferiExileSpell (g : Game) : Game :=
+  match g.resolvingSpell.bind g.findObject? with
+  | some spell =>
+    g.createEffect (.exileInstantSorceryInstead spell.id)
+      |>.logMsg s!"{g.name spell} will be exiled"
+  | none => g
+
+def applyDackOnHits (g : Game) (controller : PlayerId) (hits : Array ObjectId)
+    (cause : EventCause) : Game :=
+  let g :=
+    if hits.any (fun id => (g.followMovedToZone? id (· == Zone.battlefield)).isSome) then
+      g.withBatch (some cause) fun g =>
+        hits.foldl (fun g id =>
+          match g.followMovedToZone? id (· == Zone.battlefield) with
+          | some o =>
+            g.record (GameEvent.designation g.turnNumber (g.snapshot o) (.goaded controller false) true (cause := cause))
+          | none => g) g
+    else g
+  let opps := g.livingOpponents controller
+  if opps.isEmpty || !hits.any (fun id => (g.followMovedToZone? id (· == Zone.battlefield)).isSome) then g
+  else
+    g.withBatch (some cause) fun g =>
+      Id.run do
+        let mut g := g
+        let mut i := 0
+        for id in hits do
+          match opps[i]?, g.followMovedToZone? id (· == Zone.battlefield) with
+          | some opp, some o =>
+            g := g.changeControl o opp.id (cause := some cause)
+            i := i + 1
+          | _, _ => pure ()
+        return g
+
+def applyAfterTokensEnter (g : Game) (env : EvalEnv) (ctx : InterpCtx)
+    (startEventIdx : Nat) (p : PlayerId) (mods : EnterMods) (cause : EventCause) : Game :=
+  let createdIds := g.tokensCreatedSince startEventIdx
+  let (g, anyPrompt) := createdIds.foldl (fun (acc : Game × Bool) tid =>
+    let (g, anyP) := acc
+    match g.findObject? tid with
+    | none => (g, anyP)
+    | some tok =>
+      if !tok.isOnBattlefield then (g, anyP)
+      else
+        let g :=
+          if !mods.grantKeywordsUntilEot.isEmpty then
+            (g.createEffect (.keywordsUntilEot tok.id mods.grantKeywordsUntilEot) (cause := some cause))
+              |>.logMsg s!"{g.name tok} gains {KeywordAbility.joinedAnd mods.grantKeywordsUntilEot} until end of turn"
+          else g
+        let g :=
+          if mods.goaded then
+            g.record (GameEvent.designation g.turnNumber (g.snapshot tok)
+              (.goaded ctx.controller false) true (cause := cause))
+          else g
+        let g :=
+          match mods.attachTo? with
+          | some hostExpr =>
+            match (resolveLiveObjects g env hostExpr)[0]? with
+            | some host =>
+              if host.isOnBattlefield then g.attachSourceTo (g.object! tid) host else g
+            | none => g
+          | none => g
+        let g :=
+          match mods.delayedAction? with
+          | some .sacrificeAtEndStep =>
+            g.registerDelayedTrigger { controller := p, source := some tok, kind := .endStepSacrifice tid, cause }
+          | some (.sacrificeAtEndStepUnless cond) =>
+            g.registerDelayedTrigger { controller := p, source := some tok, kind := .endStepSacrificeUnless tid cond, cause }
+          | some .exileAtEndStep =>
+            g.registerDelayedTrigger { controller := p, source := some tok, kind := .endStepExile tid, cause }
+          | some .exileAtEndOfCombat =>
+            g.registerDelayedTrigger { controller := p, source := some tok, kind := .endOfCombatExile tid, cause }
+          | none => g
+        let prompted :=
+          match g.findObject? tid with
+          | some cur => cur.isOnBattlefield && !g.enteringCausesNoTriggers cur
+          | none => false
+        (g, anyP || prompted)) (g, false)
+  if anyPrompt && g.currentBatch.isNone && g.pending == .none then
+    g.promptTriggerTargetsIfNeeded
+  else g
+
+/-- Deliver a `StepOutcome` override (e.g. tracked excess damage) directly into the
+nearest enclosing `InterpCont.bindClose` frame on `stack` or on an outer suspended
+`TaskFrame.interp` in `g.tasks`, replacing global magic `VarId` registers. -/
+def deliverStepOutcomeOverride (g : Game) (stack : Array InterpCont)
+    (ov : StepOutcome) : Game × Array InterpCont := Id.run do
+  let mut i := stack.size
+  while i > 0 do
+    i := i - 1
+    if let .bindClose v sIdx eid body prev? := stack[i]! then
+      let merged := mergeStepOutcomeOverride prev? ov
+      return (g, stack.set! i (.bindClose v sIdx eid body (some merged)))
+  return (g.deliverStepOutcomeToInterp? ov |>.getD g, stack)
+
+end Game
+end Mtg.Engine

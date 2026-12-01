@@ -1,0 +1,482 @@
+import Mtg.Engine.Game.ManaSolver.Plan
+
+/-!
+# Convoke/Improvise & Non-Plain Mana Ability Reachability (CR 605 / 702.51 / 702.126)
+
+Affordability checks combining plain `{T}` sources with Convoke/Improvise
+(`canPaySpellCostWithConvokeImprovise`) and non-plain CR 605 mana-ability
+reachability (`hasUsableNonPlainManaAbility`).
+-/
+
+namespace Mtg.Engine
+namespace Game
+
+/-! ### Convoke / Improvise Affordability (CR 702.51 / 702.126) -/
+
+/-- Remove one symbol from `cost` using a single convoke (`colors? = some cols`)
+or improvise (`colors? = none`) tap, returning all distinct single-symbol
+reductions a player can achieve (CR 702.51a / 702.126a). -/
+private def convokeImproviseStepCosts (cost : ManaCost) (colors? : Option ColorSet) :
+    Array ManaCost := Id.run do
+  let syms := cost.symbols
+  let without (i : Nat) : Array ManaSymbol :=
+    syms.extract 0 i ++ syms.extract (i + 1) syms.size
+  let mut out : Array ManaCost := #[]
+  if let some colors := colors? then
+    let mut seenSyms : Array ManaSymbol := #[]
+    for i in [0:syms.size] do
+      let s := syms[i]!
+      let matchesCol :=
+        match s with
+        | .colored c => colors.contains c
+        | .hybrid a b => colors.contains a || colors.contains b
+        | .twobrid c => colors.contains c
+        | _ => false
+      if matchesCol && !seenSyms.contains s then
+        seenSyms := seenSyms.push s
+        out := out.push { symbols := without i }
+  if let some i := syms.findIdx? (fun | .generic n => n > 0 | _ => false) then
+    if let .generic n := syms[i]! then
+      let reduced : ManaCost :=
+        if n == 1 then { symbols := without i }
+        else { symbols := syms.set! i (.generic (n - 1)) }
+      out := out.push reduced
+  return out
+
+/-- Whether `p` can pay `cost` for spell `spellObj` (`face`) using pool + plain
+mana sources plus Convoke (untapped creatures, CR 702.51a) and/or Improvise
+(untapped artifacts, CR 702.126a). -/
+partial def canPaySpellCostWithConvokeImprovise (g : Game) (p : PlayerId)
+    (spellObj : GameObject) (face : CardDef) (cost : ManaCost)
+    (fromHand : Bool := spellObj.zone == .hand p)
+    (excludeIds : Array ObjectId := #[])
+    (castFromZone : Option ZoneKind := none) : Bool :=
+  if g.canPaySpellCostFromSources p spellObj cost
+      (fromHand := fromHand) (excludeIds := excludeIds) (castFromZone := castFromZone) then
+    true
+  else
+    let stackDummy : GameObject :=
+      { spellObj with
+        id := noSourceSentinelId
+        zone := .stack
+        controller := some p
+        printed := face
+        status :=
+          if face.name == "" then { spellObj.status with faceDown := true }
+          else { spellObj.status with faceDown := false } }
+    let hasConvoke :=
+      KeywordAbility.hasConvoke face.keywords ||
+        KeywordAbility.hasConvoke (g.currentKeywords stackDummy)
+    let hasImprovise := g.spellHasImprovise face p (spellObj? := some stackDummy)
+    if !hasConvoke && !hasImprovise then false
+    else
+      let manaSrcIds : Array ObjectId := (g.manaSources p).map (·.1.id)
+      let rawHelpers : Array (ObjectId × Option ColorSet × Bool) :=
+        (g.permanentsOf p).filterMap fun o =>
+          if !o.status.tapped && !excludeIds.contains o.id then
+            let isConv := hasConvoke && g.isCreature o
+            let isImp := hasImprovise && g.isArtifact o
+            if isConv then some (o.id, some (g.colors o), manaSrcIds.contains o.id)
+            else if isImp then some (o.id, none, manaSrcIds.contains o.id)
+            else none
+          else none
+      if rawHelpers.isEmpty then false
+      else
+        let helperRank (h : ObjectId × Option ColorSet × Bool) : Nat :=
+          match h.2.1 with
+          | none => 100
+          | some cs =>
+            let n := Color.all.foldl (fun acc c => if cs.contains c then acc + 1 else acc) 0
+            if n == 0 then 90 else n
+        let helpers := rawHelpers.qsort (fun a b => helperRank a < helperRank b)
+        let rec dfs (idx : Nat) (curCost : ManaCost) (curExcl : Array ObjectId)
+            (budget : Nat) : Bool × Nat :=
+          if g.canPaySpellCostFromSources p spellObj curCost
+              (fromHand := fromHand) (excludeIds := curExcl) (castFromZone := castFromZone) then
+            (true, budget)
+          else if idx ≥ helpers.size || budget == 0 then
+            (false, budget)
+          else
+            let (oid, cols?, isManaSrc) := helpers[idx]!
+            let nextExcl := if isManaSrc then curExcl.push oid else curExcl
+            let stepCosts := convokeImproviseStepCosts curCost cols?
+            let (hitTap, remBudget) :=
+              stepCosts.foldl (fun (found, b) c' =>
+                if found || b == 0 then (found, b)
+                else dfs (idx + 1) c' nextExcl (b - 1)) (false, budget)
+            if hitTap || remBudget == 0 then (hitTap, remBudget)
+            else if isManaSrc || stepCosts.isEmpty then
+              dfs (idx + 1) curCost curExcl remBudget
+            else (false, remBudget)
+        let (hit, rem) := dfs 0 cost excludeIds 256
+        hit || rem == 0
+
+/-! ### Non-Plain CR 605 Mana Abilities Reachability -/
+
+private def manaAbilityAllowsZeroOutput (d : ManaAbilityDef) : Bool :=
+  d.extraEffect?.isSome ||
+    (if d.modeChoices.isEmpty then d.output.allows #[]
+     else d.modeChoices.any (fun m => m.output?.isNone || m.output?.any (·.allows #[])))
+
+private def zeroOutputManaAbilityChangesState (o : GameObject) (d : ManaAbilityDef)
+    (effCost : ManaCost) : Bool :=
+  d.tap || d.removesSource || d.payLife > 0 || d.damageYou > 0 ||
+    d.modeChoices.any (fun m => (m.output?.isNone || m.output?.any (·.allows #[])) && m.damageYou > 0) ||
+    d.removeStoryCounter || d.removeIndestructibleCounter || d.putStunCounterOnSource ||
+    !d.picks.isEmpty || d.crewPower?.isSome || d.exileManaSymbols?.isSome ||
+    d.extraEffect?.isSome || d.modeChoices.any (·.output?.isNone) ||
+    effCost.includesManaPayment || effCost.containsX || d.hasUnmodeledCostItem ||
+    d.turnLimit?.isSome || d.lifetimeLimit?.isSome ||
+    d.isBoast || d.isExhaust || d.isPowerUp ||
+    (d.removeAnyNumberPlusOne && o.status.plusOnePlusOne > 0)
+
+/-- Whether `p` currently controls a usable non-plain CR 605 mana ability
+(`!isPlainTapManaAbilityDef`, such as Treasures, life/mana filter lands, or
+counter-removal mana abilities). When `prop? = some prop`, also requires that
+the source is not reserved for `prop`'s non-mana costs and that the ability can
+produce mana covering `prop.cost` (or another usable mana ability's mana cost),
+or spend pool mana when `includePoolSpending` is true. -/
+partial def hasUsableNonPlainManaAbility (g : Game) (p : PlayerId)
+    (prop? : Option ProposedSpell := none)
+    (includePoolSpending : Bool := false) : Bool :=
+  let sinceIdx := (g.targetProposalCheckpoint?.map (·.eventsSize)).getD g.events.size
+  let perms := g.permanentsOf p
+  let handManaObjs :=
+    (g.player p).hand.filterMap fun id =>
+      (g.findObject? id).bind fun o =>
+        if !(g.activatedAbilitiesOf o).isEmpty then some o else none
+  let gyManaObjs :=
+    (g.player p).graveyard.filterMap fun id =>
+      (g.findObject? id).bind fun o =>
+        if !(g.activatedAbilitiesOf o).isEmpty then some o else none
+  let manaObjs := perms ++ handManaObjs ++ gyManaObjs
+  let plainManaSrcs := g.manaSources p
+  let propTapReservedIds : Array ObjectId :=
+    match prop? with
+    | none => #[]
+    | some prop => g.proposedTapReservedIds prop sinceIdx
+  let propBfSacReservedIds : Array ObjectId :=
+    match prop? with
+    | none => #[]
+    | some prop => g.proposedBattlefieldRemovalReservedIds prop sinceIdx
+  let propNonBfReservedIds : Array ObjectId :=
+    match prop? with
+    | none => #[]
+    | some prop => proposedNonBfRemovalReservedIds prop
+  let propRemoveReservedIds : Array ObjectId := propBfSacReservedIds ++ propNonBfReservedIds
+  let propPostManaPayableAfter (tappedIds removedIds : Array ObjectId) : Bool :=
+    match prop? with
+    | none => true
+    | some prop =>
+      let beholdOk :=
+        match prop.needsBehold with
+        | none => true
+        | some quality =>
+          perms.any (fun perm =>
+            !removedIds.contains perm.id && g.hasSubtype perm quality) ||
+            (g.player p).hand.any (fun id =>
+              !removedIds.contains id &&
+                (g.findObject? id).any (fun card => isDiscardableCard card && g.hasSubtype card quality))
+      if !beholdOk then false
+      else if prop.kind != .activatedAbility then
+        let gSneak := g.probeAfterUnpaidSneak prop
+        let sneakPerms := gSneak.permanentsOf p
+        let excludeId := prop.sourceId.getD prop.spellId
+        let src := gSneak.findObject? excludeId
+        let isSpellSrc (s : GameObject) : Bool :=
+          s.zone == .stack && (prop.spellId != excludeId || prop.kind == .spell)
+        let pred? := src.bind fun s =>
+          if isSpellSrc s then gSneak.spellSacrificeCostPredFor? s (gSneak.baseCard s) else none
+        let sacOk :=
+          !prop.needsSacrificeOther ||
+            match pred? with
+            | some pred =>
+              let env : EvalEnv := { controller := p, sourceId := some excludeId }
+              sneakPerms.any fun perm =>
+                perm.id != excludeId && !removedIds.contains perm.id &&
+                  !propBfSacReservedIds.contains perm.id &&
+                  EvalExpr.evalObjectPred gSneak env (.live perm) pred
+            | none =>
+              sneakPerms.any fun perm =>
+                perm.id != excludeId && !removedIds.contains perm.id &&
+                  !propBfSacReservedIds.contains perm.id &&
+                  (gSneak.isCreature perm || gSneak.isArtifact perm)
+        let discardOk :=
+          !prop.needsDiscardCard ||
+            (gSneak.discardableHandIds p).any (fun id =>
+              id != prop.spellId && !removedIds.contains id)
+        sacOk && discardOk
+      else
+        match prop.sourceId, prop.activation with
+        | some sid, some ab =>
+          let sacSrc :=
+            prop.sacrificeSource || ab.cost.sacrificeSource || ab.cost.exileSourceFromBattlefield
+          let discSrc :=
+            prop.discardSource || ab.cost.discardSource || ab.cost.exileSourceFromHand
+          let gySrc := ab.isFromGraveyard
+          let srcZoneOk :=
+            (!discSrc || !removedIds.contains sid) &&
+              (!gySrc || !removedIds.contains sid)
+          let allPicks :=
+            costPicksWithSacrificeOther (costPicksOf ab)
+              (prop.needsSacrificeOther || ab.cost.sacrificeAnotherCreatureOrArtifact)
+          let zemoOk :=
+            prop.choiceCostPaid ||
+              match ab.cost.exileManaSymbols? with
+              | none => true
+              | some (col?, minSyms, pred) =>
+                g.canPayExileManaSymbols p sid col? minSyms pred
+                  (excludedIds := removedIds ++ (if ab.cost.exileSourceFromGraveyard then #[sid] else #[]))
+          let crewOrPicksOk :=
+            if !prop.choiceCostPaid then
+              match ab.cost.crewPower? with
+              | some n =>
+                (g.firstPayableCrewSelection? p sid n allPicks
+                  (tapSource := prop.tapSource)
+                  (sacrificeOrExileSource := sacSrc)
+                  (discardOrExileHandSource := discSrc)
+                  (preTappedIds := propTapReservedIds ++ tappedIds)
+                  (used := removedIds)
+                  (sacReservedIds := propBfSacReservedIds)
+                  (excludeSelf := crewExcludesSelf ab.cost)).isSome
+              | none =>
+                allPicks.isEmpty ||
+                  g.costPicksPayable p (some sid) allPicks
+                    (tapSource := prop.tapSource)
+                    (sacrificeOrExileSource := sacSrc)
+                    (discardOrExileHandSource := discSrc)
+                    (used := removedIds)
+                    (preTappedIds := propTapReservedIds ++ tappedIds)
+                    (sacReservedIds := propBfSacReservedIds)
+            else
+              allPicks.isEmpty ||
+                g.costPicksPayable p (some sid) allPicks
+                  (tapSource := prop.tapSource)
+                  (sacrificeOrExileSource := sacSrc)
+                  (discardOrExileHandSource := discSrc)
+                  (used := removedIds)
+                  (preTappedIds := propTapReservedIds ++ tappedIds)
+                  (sacReservedIds := propBfSacReservedIds)
+          srcZoneOk && zemoOk && crewOrPicksOk
+        | _, _ =>
+          let excludeId := prop.sourceId.getD prop.spellId
+          !prop.needsSacrificeOther ||
+            perms.any (fun perm =>
+              perm.id != excludeId && !removedIds.contains perm.id &&
+                !propBfSacReservedIds.contains perm.id &&
+                (g.isCreature perm || g.isArtifact perm))
+  let existsValidDPicks (o : GameObject) (d : ManaAbilityDef)
+      (extraEffTapped crewTapped : Array ObjectId) : Bool :=
+    g.searchDisjointPicks p d.picks
+      { sourceId := some o.id
+        tapSource := d.tap
+        sacrificeOrExileSource := d.sacrificeSelf || d.exileSelf
+        discardOrExileHandSource := d.discardSelf || d.exileSelfFromHand
+        preTappedIds := propTapReservedIds ++ extraEffTapped ++ crewTapped
+        bfSacReservedIds := propBfSacReservedIds
+        nonBfReservedIds := propNonBfReservedIds }
+      false id
+      (fun _ dTap dRem _ =>
+        let totTapped := (if d.tap then #[o.id] else #[]) ++ crewTapped ++ dTap ++ extraEffTapped
+        let totRemoved := (if d.removesSource then #[o.id] else #[]) ++ dRem
+        propPostManaPayableAfter totTapped totRemoved)
+  let existsValidDCrewAndPicks (o : GameObject) (d : ManaAbilityDef)
+      (extraEffTapped : Array ObjectId) : Bool :=
+    match d.crewPower? with
+    | none => existsValidDPicks o d extraEffTapped #[]
+    | some crewN =>
+      o.isOnBattlefield &&
+        g.searchCrewSelections p o.id crewN false id
+          (fun picked _ => existsValidDPicks o d extraEffTapped picked)
+          (excludeSelf := d.crewExcludesSelf)
+          (tapSource := d.tap)
+          (preTappedIds := propTapReservedIds ++ extraEffTapped)
+  let effectiveDefForProp (o : GameObject) (d : ManaAbilityDef) : ManaAbilityDef :=
+    match prop? with
+    | some prop =>
+      if d.removeAnyNumberPlusOne &&
+          prop.sourceId == some o.id && prop.removePlusOneX &&
+          !g.sourceCounterCostPaidFor o.id (some prop.spellId) .removeCounters (some .plusOnePlusOne) sinceIdx &&
+          o.status.plusOnePlusOne ≤ ((g.findObject? prop.spellId).bind (·.chosenX)).getD 0 then
+        g.manaAbilityDefAtZeroPlusOnes p o d
+      else d
+    | none => d
+  let respectsPropReservations (o : GameObject) (d : ManaAbilityDef) : Bool :=
+    match prop? with
+    | none => true
+    | some prop =>
+      prop.cost.includesManaPayment &&
+      (d.payLife == 0 || g.canPayLife p (prop.payLife + d.payLife)) &&
+      (!d.tap || !propTapReservedIds.contains o.id) &&
+      (!(d.sacrificeSelf || d.exileSelf) || !propBfSacReservedIds.contains o.id) &&
+      (!(d.exileSelfFromHand || d.discardSelf || d.exileSelfFromGraveyard) ||
+        !propRemoveReservedIds.contains o.id) &&
+      (!d.removeStoryCounter ||
+        !(prop.sourceId == some o.id && prop.activation.any (·.cost.removeStoryCounter) &&
+          !g.sourceCounterCostPaidFor o.id (some prop.spellId) .removeCounters (some .story) sinceIdx &&
+          o.status.story ≤ 1)) &&
+      (!d.removeIndestructibleCounter ||
+        !(prop.sourceId == some o.id && prop.activation.any (·.cost.removeIndestructibleCounter) &&
+          !g.sourceCounterCostPaidFor o.id (some prop.spellId) .removeCounters (some .indestructible) sinceIdx &&
+          o.status.indestructibleCounters ≤ 1)) &&
+      d.exileManaSymbols?.all (fun (col?, minSyms, pred) =>
+        g.canPayExileManaSymbols p o.id col? minSyms pred
+          (excludedIds := propRemoveReservedIds ++ (if d.exileSelfFromGraveyard then #[o.id] else #[]))) &&
+      existsValidDCrewAndPicks o d #[]
+  let canPayEffCost (o : GameObject) (d : ManaAbilityDef) (effCost : ManaCost) : Bool :=
+    if !effCost.includesManaPayment then true
+    else
+      let spendEff := ManaSpend.forAbility (g.types o) (g.supertypes o) (g.subtypes o)
+      let effSrcs :=
+        plainManaSrcs.filter fun (src, _) =>
+          !(d.tap && src.id == o.id) && !propTapReservedIds.contains src.id
+      let picksOkWith (extraTapped : Array ObjectId) : Bool :=
+        existsValidDCrewAndPicks o d extraTapped
+      let pcEff := parseManaCost effCost
+      let poolEffVec := (g.player p).manaPool.spendableVec spendEff
+      let preparedEff := effSrcs.filterMap fun (src, types) =>
+        g.prepareManaSource src types effCost spendEff none (needSingleTapResolution := false)
+      if picksOkWith (preparedEff.map (·.obj.id)) then
+        (g.player p).manaPool.canPay effCost spendEff || canPayPrepared poolEffVec preparedEff pcEff
+      else
+        let (propAllPicks, propSacSrc, propDiscSrc) :=
+          match prop? with
+          | some prop => proposalPostManaCritInfo prop
+          | none => (#[], false, false)
+        let isCrit (s : GameObject) : Bool :=
+          g.isCreature s || g.isArtifact s ||
+            (d.tap && s.id == o.id) ||
+            d.picks.any (fun pk =>
+              match pk with
+              | .custom (.tapObjects ..) | .custom (.or _) =>
+                g.costPickAllows p (some o.id) pk s
+                  (tapSource := d.tap)
+                  (sacrificeOrExileSource := d.sacrificeSelf || d.exileSelf)
+                  (discardOrExileHandSource := d.discardSelf || d.exileSelfFromHand)
+              | _ => false) ||
+            prop?.any (fun prop =>
+              isCriticalPostManaSource g p prop propAllPicks propSacSrc propDiscSrc s)
+        let (critArr, freeArr) := preparedEff.partition (fun (s : PreparedManaSource) => isCrit s.obj)
+        let rec searchEff (idx : Nat) (curVec : ManaVec) (tappedIds : Array ObjectId) : Bool :=
+          if !picksOkWith tappedIds then false
+          else if canPayPrepared curVec freeArr pcEff then true
+          else
+            let rem := critArr.extract idx critArr.size
+            if !canPayPrepared curVec (rem ++ freeArr) pcEff then false
+            else if h : idx ≥ critArr.size then false
+            else
+              let s := critArr[idx]
+              s.spendableChoices.any (fun (v, _, _) =>
+                searchEff (idx + 1) (manaVecAdd curVec v) (tappedIds.push s.obj.id)) ||
+                searchEff (idx + 1) curVec tappedIds
+        searchEff 0 poolEffVec #[]
+  let hasProducibleChoice (o : GameObject) (d : ManaAbilityDef) (effCost : ManaCost) : Bool :=
+    !(d.allChoicesFor (fun ts => if ts.size > 1 then #[ts[0]!] else ts)).isEmpty ||
+      d.extraEffect?.isSome || d.modeChoices.any (·.output?.isNone) ||
+      (prop?.isNone && manaAbilityAllowsZeroOutput d && zeroOutputManaAbilityChangesState o d effCost) ||
+      (includePoolSpending && effCost.includesManaPayment &&
+        (!(g.player p).manaPool.units.isEmpty || canPayEffCost o d effCost) &&
+        manaAbilityAllowsZeroOutput d)
+  let usableAbilityOn (o : GameObject) (d : ManaAbilityDef) (requireNonPlain : Bool) : Bool :=
+    let d := effectiveDefForProp o d
+    let effCost := g.manaAbilityEffectiveCost p o d
+    (!requireNonPlain || !g.isPlainTapManaAbilityDef p o d) &&
+      g.manaAbilityDefUsable p o d &&
+      hasProducibleChoice o d effCost &&
+      (!d.tap ||
+        (!o.status.tapped &&
+          !(g.hasSummoningSickness o && !(g.isCreature o && g.activatesAsThoughHaste p)))) &&
+      respectsPropReservations o d &&
+      canPayEffCost o d effCost
+  match prop? with
+  | none =>
+    manaObjs.any (fun o => (g.manaAbilityDefs o).any (fun d => usableAbilityOn o d true))
+  | some prop =>
+    if !prop.cost.includesManaPayment then false
+    else
+      let spend := g.proposedManaSpend prop
+      let canChainTo (o : GameObject) (d : ManaAbilityDef) (o2 : GameObject) (d2 : ManaAbilityDef) : Bool :=
+        let lifeOk :=
+          d.payLife == 0 || d2.payLife == 0 || g.canPayLife p (prop.payLife + d.payLife + d2.payLife)
+        if !lifeOk then false
+        else if o2.id != o.id then true
+        else
+          let sameIdx := d.activatedIdx.isSome && d.activatedIdx == d2.activatedIdx
+          let turnLimitOk : Bool :=
+            if !sameIdx then true
+            else
+              match d2.turnLimit?, d2.activatedIdx with
+              | some lim, some i => g.abilityActivationsThisTurn o.id i (isBoast := d2.isBoast) + 1 < lim
+              | some lim, none => g.activationsThisTurn o.id + 1 < lim
+              | none, _ => true
+          let lifetimeLimitOk : Bool :=
+            if !sameIdx then true
+            else
+              match d2.lifetimeLimit?, d2.activatedIdx with
+              | some lim, some i =>
+                let effLim := if d2.isPowerUp then g.powerUpActivationLimit p else lim
+                g.abilityActivationsSinceEntered o.id i (isPowerUp := d2.isPowerUp) (isExhaust := d2.isExhaust) + 1 < effLim
+              | some _, none =>
+                !(d2.isExhaust && g.exhaustUsed o.id) &&
+                  !(d2.isPowerUp &&
+                    Nat.max (g.powerUpActivations o.id) (if g.powerUpUsed o.id then 1 else 0) + 1 ≥
+                      g.powerUpActivationLimit p)
+              | none, _ => true
+          !d.removesSource &&
+            !(d.tap && d2.tap) &&
+            !(d.removeStoryCounter && d2.removeStoryCounter && o.status.story ≤ 1) &&
+            !(d.removeIndestructibleCounter && d2.removeIndestructibleCounter && o.status.indestructibleCounters ≤ 1) &&
+            turnLimitOk && lifetimeLimitOk
+      let otherManaCosts : Array (GameObject × ManaAbilityDef × ManaCost) :=
+        manaObjs.foldl (fun acc o2 =>
+          (g.manaAbilityDefs o2).foldl (fun acc d2Raw =>
+            let d2 := effectiveDefForProp o2 d2Raw
+            let eff2 := g.manaAbilityEffectiveCost p o2 d2
+            if eff2.includesManaPayment && g.manaAbilityDefUsable p o2 d2 &&
+                hasProducibleChoice o2 d2 eff2 &&
+                (!d2.tap ||
+                  (!o2.status.tapped &&
+                    !(g.hasSummoningSickness o2 && !(g.isCreature o2 && g.activatesAsThoughHaste p)))) &&
+                respectsPropReservations o2 d2 then
+              acc.push (o2, d2, eff2)
+            else acc) acc) #[]
+      manaObjs.any fun o =>
+        (g.manaAbilityDefs o).any fun dRaw =>
+          let d := effectiveDefForProp o dRaw
+          let effCost := g.manaAbilityEffectiveCost p o d
+          let poolSpendLaunder :=
+            includePoolSpending && effCost.includesManaPayment &&
+              (!(g.player p).manaPool.units.isEmpty || canPayEffCost o d effCost)
+          usableAbilityOn o d true &&
+            (poolSpendLaunder || d.extraEffect?.isSome || d.modeChoices.any (·.output?.isNone) ||
+              let dedupForProp (ts : Array ManaType) : Array ManaType :=
+                if ts.size ≤ 1 then ts
+                else Id.run do
+                  let mut acc : Array ManaType := #[]
+                  let mut seenZero := false
+                  for t in ts do
+                    match t with
+                    | .colored c =>
+                      let req :=
+                        prop.cost.symbolsIncludingColor c > 0 ||
+                          otherManaCosts.any (fun (o2, d2, c2) => canChainTo o d o2 d2 && c2.symbolsIncludingColor c > 0)
+                      if !req then
+                        if !seenZero then
+                          seenZero := true
+                          acc := acc.push t
+                      else
+                        acc := acc.push t
+                    | .colorless => acc := acc.push t
+                  return acc
+              let extra := if o.isOnBattlefield && d.tap then g.extraMountainRedFromTap o #[.colorless] else #[]
+              (d.allChoicesFor dedupForProp).any fun (added, restr, riders) =>
+                let simPool :=
+                  addRestrictedMana (addRestrictedMana ManaPool.empty added restr riders) extra .none
+                simPool.coveredMana prop.cost spend > 0 ||
+                  otherManaCosts.any (fun (o2, d2, eff2) =>
+                    canChainTo o d o2 d2 &&
+                      simPool.coveredMana eff2
+                        (ManaSpend.forAbility (g.types o2) (g.supertypes o2) (g.subtypes o2)) > 0))
+
+end Game
+end Mtg.Engine

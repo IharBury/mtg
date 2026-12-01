@@ -136,11 +136,11 @@ target-replacing kicker that may be chosen — enough kicked targets
 def castFaceHasLegalTarget (g : Game) (p : PlayerId) (c : CardDef)
     (tcs : Array TextChange := #[]) (sourceId : Option ObjectId := none) : Bool :=
   let unkickedOk :=
-    if isModalSpellFace c then
-      (effectiveSpellModes c).any (fun e =>
+    if c.isModal then
+      c.modes.any (fun e =>
         let m := if tcs.isEmpty then e else TextChange.applyEffect tcs e
         g.modeIsChoosable p m sourceId) ||
-        isReturnUpToTwoGyModal c || c.allowsZeroTargets
+        c.allowsZeroTargets
     else
       match c.spellEffect with
       | some e =>
@@ -212,17 +212,17 @@ def canCastFrontFace (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
   (!(isFlashbackCast && kwFace.flashbackDiscard) || (g.discardableHandIds p).any (· != o.id)) &&
   -- Untargeted permanents, and untargeted instants/sorceries with a modeled
   -- effect (e.g. Night's Whisper), may be proposed (CR 601.3).
-  if isModalSpellFace rawFace then
+  if rawFace.isModal then
     let tcs := g.evalLayer3 o
-    (effectiveSpellModes rawFace).any (fun e =>
+    rawFace.modes.any (fun e =>
       let m := if tcs.isEmpty then e else TextChange.applyEffect tcs e
       g.modeIsChoosable p m (some o.id)) ||
-      isReturnUpToTwoGyModal rawFace || rawFace.allowsZeroTargets
+      rawFace.allowsZeroTargets
   else if rawFace.requiresTarget then
     -- CR 601.2b–c / 702.33d,g: a target-replacing kicker may be chosen, so legal kicked
     -- targets (Galadriel's Dismissal's player) suffice when no unkicked target is legal.
     rawFace.allowsZeroTargets || g.castFaceHasLegalTarget p rawFace (g.evalLayer3 o) (some o.id)
-  else rawFace.isPermanentCard || rawFace.spellEffect.isSome || isModalSpellFace rawFace
+  else rawFace.isPermanentCard || rawFace.spellEffect.isSome || rawFace.isModal
 
 /-- Whether `p` may begin to cast `o` (CR 601.3 / 702.37a). Having enough mana
 in the pool is not required; mana abilities are activated at CR 601.2g. Additional
@@ -571,12 +571,12 @@ def validateFrontFaceCast (g : Game) (p : PlayerId) (card : GameObject) (face : 
   if !(g.timingAllowsCast p face (excludeStackId := excludeIdOverride) (card? := some card) ||
       anyIgnoreTiming || sneakCost.isSome) then
     throw s!"{face.name} has sorcery speed"
-  if isModalSpellFace face then
+  if face.isModal then
     let tcs := g.evalLayer3 card
-    if !(effectiveSpellModes face).any (fun e =>
+    if !face.modes.any (fun e =>
         let m := if tcs.isEmpty then e else TextChange.applyEffect tcs e
         g.modeIsChoosable p m (some checkId)) &&
-        !isReturnUpToTwoGyModal face && !face.allowsZeroTargets then
+        !face.allowsZeroTargets then
       throw s!"{face.name} requires a target"
   else
     let tcs := g.evalLayer3 card
@@ -629,11 +629,11 @@ def canCastAdventure (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
     (g.mandatorySacrificeError? p o.id face).isNone &&
     (!(isFlashbackCast && face.flashbackDiscard) || (g.discardableHandIds p).any (· != o.id)) &&
     let tcs := g.evalLayer3 o
-    if isModalSpellFace face then
-      (effectiveSpellModes face).any (fun e =>
+    if face.isModal then
+      face.modes.any (fun e =>
         let m := if tcs.isEmpty then e else TextChange.applyEffect tcs e
         g.modeIsChoosable p m (some o.id)) ||
-        isReturnUpToTwoGyModal face || face.allowsZeroTargets
+        face.allowsZeroTargets
     else
       let eff? := face.spellEffect.map (fun e =>
         g.expandEachOpponentEffect p (if tcs.isEmpty then e else TextChange.applyEffect tcs e))
@@ -1370,7 +1370,7 @@ def proposedNeedsTarget (g : Game) (prop : ProposedSpell) : Bool :=
       | some e => e.requiresTarget
       | none =>
         let bc := g.baseCard o
-        if isModalSpellFace bc then false
+        if bc.isModal then false
         else bc.requiresTarget || g.isAura o
     | .activatedAbility =>
       match o.abilityEffect with
@@ -1434,26 +1434,22 @@ def setStackEntryTargets (g : Game) (objectId : ObjectId) (targets : Array Targe
 or both”, “choose up to two”, and “choose two if you control a [subtype]”
 while they do. -/
 def maxModesFor (g : Game) (p : PlayerId) (face : CardDef) : Nat :=
-  if isReturnUpToTwoGyModal face then 2
-  else
-    match face.modalSpec? with
-    | none => 1
-    | some ms =>
-      let env : EvalEnv := { controller := p, sourceId := g.proposedSpell.map (·.spellId) }
-      match ms.altCountIf? with
-      | some (cond, _, altMax) =>
-        if EvalExpr.evalCondition g env cond then (EvalExpr.evalValue g env altMax).toNat
-        else (EvalExpr.evalValue g env ms.maxModes).toNat
-      | none => (EvalExpr.evalValue g env ms.maxModes).toNat
+  match face.modalSpec? with
+  | none => 1
+  | some ms =>
+    let env : EvalEnv := { controller := p, sourceId := g.proposedSpell.map (·.spellId) }
+    match ms.altCountIf? with
+    | some (cond, _, altMax) =>
+      if EvalExpr.evalCondition g env cond then (EvalExpr.evalValue g env altMax).toNat
+      else (EvalExpr.evalValue g env ms.maxModes).toNat
+    | none => (EvalExpr.evalValue g env ms.maxModes).toNat
 
 /-- Minimum number of modes required for `face` (CR 700.2b): `0` for “choose
 up to two”, `1` otherwise. -/
 def minModesFor (face : CardDef) : Nat :=
-  if isReturnUpToTwoGyModal face then 0
-  else
-    match face.modalSpec? with
-    | some ms => (ms.minModes.evalConst?.getD 1).toNat
-    | none => 1
+  match face.modalSpec? with
+  | some ms => (ms.minModes.evalConst?.getD 1).toNat
+  | none => 1
 
 /-- Add `mode` to the proposed spell's chosen modes. -/
 def addProposedExtraMode (g : Game) (mode : Nat) : Game :=

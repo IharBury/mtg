@@ -888,7 +888,7 @@ private def redirectResolutionChoiceAfterLeave (g : Game) (p q : PlayerId)
     match g.topInterp? with
     | some st =>
       match st.stack.back? with
-      | some (.onBoolChoice _ onNo _ _) => onNo != .noop
+      | some (.onBoolChoice _ onNo _ _ _) => onNo != .noop
       | some (.afterOptionalCost _ _ _ onNo _ _ _ _) => onNo != .noop
       | some (.unlessPays _ ifUnpaid _) => ifUnpaid != .noop
       | _ => false

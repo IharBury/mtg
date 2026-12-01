@@ -638,6 +638,17 @@ def expandForEachSpec (g : Game) (p : PlayerId) (spec : TargetSpec)
       let resolveSlotXBound (slot : TargetSlot) : TargetSlot :=
         match slot.xBound? with
         | none => slot
+        | some .eventAmount =>
+          match stackObjId.bind g.lastKnownPowerOf? with
+          | some lkp =>
+            let xVal := lkp.toNat
+            let count' :=
+              match slot.count with
+              | .upToX => .upTo xVal
+              | .exactX => .exact xVal
+              | other => other
+            { slot with count := count', xBound? := none }
+          | none => slot
         | some expr =>
           let xVal := (EvalExpr.evalValue g envX expr).toNat
           let count' :=

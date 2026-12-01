@@ -1,5 +1,5 @@
 import Mtg.Engine.Game.Activation
-import Mtg.Engine.Game.ManaSolver
+import Mtg.Engine.Game.ManaSolver.Reachability
 
 /-!
 # Passing, paying, and conceding
@@ -315,8 +315,8 @@ def maxSpellTargetGenericReduction (g : Game) (p : PlayerId) (o : GameObject)
   if !hasTargetRed then 0
   else
     let tgts : Array Target :=
-      if isModalSpellFace face then
-        (effectiveSpellModes face).foldl (fun acc e =>
+      if face.isModal then
+        face.modes.foldl (fun acc e =>
           let m := g.expandEachOpponentEffect p (if tcs.isEmpty then e else TextChange.applyEffect tcs e)
           if g.modeIsChoosable p m (some o.id) then
             acc ++ g.legalTargets p m (some o.id)

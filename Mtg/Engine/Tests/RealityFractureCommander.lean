@@ -68,9 +68,22 @@ def forgePain : Game :=
 
 #guard (forgePain.player ⟨0⟩).life == 19
 
-def brainstormed : Game :=
+def brainstormPrompted : Game :=
   afterDraw.applyEffect ⟨0⟩ (spellEff brainstorm) #[]
 
+#guard (brainstormPrompted.player ⟨0⟩).hand.size ==
+  (afterDraw.player ⟨0⟩).hand.size + 3
+#guard
+  match brainstormPrompted.pending with
+  | .resolutionChoice ⟨0⟩ (.chooseObjects spec) =>
+    spec.policy == .range 2 2 false && spec.liveZone? == some .hand
+  | _ => false
+
+def brainstormed : Game :=
+  let h := (brainstormPrompted.player ⟨0⟩).hand
+  must (brainstormPrompted.apply ⟨0⟩ (.choosePermanents #[h[h.size - 2]!, h[h.size - 1]!]))
+
+#guard brainstormed.pending == .none
 #guard (brainstormed.player ⟨0⟩).hand.size ==
   (afterDraw.player ⟨0⟩).hand.size + 1
 

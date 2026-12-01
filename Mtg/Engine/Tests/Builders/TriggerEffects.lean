@@ -1560,7 +1560,7 @@ def resourceSecondDrawDrain : Effect :=
   { body := .seq #[Instruction.loseLifeFixed 1 .opponents, Instruction.gainLifeFixed 1] }
 
 def resourceGainLifePlusOnes : Effect :=
-  { targets := TargetSpec.creatureYouControl.asAnyNumber
+  { targets := TargetSpec.creatureYouControl.asUpToEventAmount
     body := Instruction.putPlusOne .allTargets 1 }
 
 def resourcePlusOneCreateInsectOnce : Effect :=

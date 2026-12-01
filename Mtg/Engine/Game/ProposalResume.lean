@@ -918,13 +918,13 @@ def advanceProposalWindow (g : Game) (stage : ProposalStage)
         else if r ≤ 1 && prop.cost.containsX then
           openPrompt (.chooseX p)
             s!"{pl.name} must choose a value for X (CR 107.3a / 601.2b)"
-        else if r ≤ 2 && isModalSpellFace face then
+        else if r ≤ 2 && face.isModal then
           let tcs := g.evalLayer3 spell
           if prop.resolutionCast &&
-              !(effectiveSpellModes face).any (fun e =>
+              !face.modes.any (fun e =>
                 let m := if tcs.isEmpty then e else TextChange.applyEffect tcs e
                 g.modeIsChoosable p m (some prop.spellId)) &&
-              !isReturnUpToTwoGyModal face && !face.allowsZeroTargets then
+              !face.allowsZeroTargets then
             (ensureStoredProp g).reverseProposedSpell (resumeContinuation := true)
           else
             let cite := if prop.resolutionCast || stage == .afterMorph then "CR 601.2b" else "CR 601.2b / 700.2"

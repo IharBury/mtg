@@ -92,79 +92,20 @@ def combineTriggerModes (modes : Array Effect) (chosen : Array Nat) : Option Eff
       targets
       body := .seq (es.toArray.map (·.body)) }
 
-/-- Structural body matching *The Eagles Are Coming!* (kicker widens its
-target count from 1 to any number, CR 702.33g / 601.2c). -/
-private def eaglesAreComingBody : Instruction :=
-  .bind ⟨0⟩ (Instruction.bounce .allTargets)
-    (.installEffect (.createDelayedTrigger {
-      pattern := .stepEachUpkeep
-      duration := .indefinite
-      oneShot := true
-      effect := {
-        body := Instruction.createTokens .birdSoldier (.stepMetric .movedCount ⟨0⟩)
-      }
-    }))
-
-/-- Structural `Effect` matching *Call Damage Control* (multi-clause graveyard
-return represented as a single up-to-2 `TargetSpec` for round-trip printing). -/
-def returnUpToTwoGyModalEffect : Effect :=
-  Effect.mkSpell (.single {
-      domain := .object .yourGraveyard (.all #[
-        .any #[.hasType .artifact, .hasType .creature, .hasType .enchantment, .hasType .land],
-        .isKind .card])
-      count := .upTo 2 })
-    (.moveZone .allTargets (.hand .controller) .returnToHand {})
-
-/-- Structural `Effect` matching `"put a +1/+1 counter on each of up to X target
-creatures you control"` where X is the life gained in the triggering event. -/
-def resourceGainLifePlusOnesEffect : Effect :=
-  { targets := TargetSpec.creatureYouControl.asAnyNumber
-    body := Instruction.putPlusOne .allTargets 1 }
-
-/-- The targets a kicked spell announces instead (CR 702.33g / 601.2c): The
-Eagles Are Coming! chooses any number of creatures you own, and target-replacing
-kickers (e.g. Galadriel's Dismissal) switch via `altDomainIf?`. -/
+/-- The targets a kicked spell announces instead (CR 702.33g / 601.2c): applies
+any `TargetSlot.altDomainIf?` conditioned on `CastContextPred.wasKicked .this`
+(widening count to `.anyNumber` when the kicked domain equals the unkicked domain,
+e.g. The Eagles Are Coming!, or switching domains, e.g. Galadriel's Dismissal). -/
 def kickedSpellEffect (e : Effect) : Effect :=
-  if e.body == eaglesAreComingBody then
-    { e with
-      targets := .ofDomain
-        (.object .battlefield (ObjectPred.andAll #[.hasType .creature, .ownedBy .you]))
-        .anyNumber }
-  else
-    match e.targets.slots[0]?.bind (·.altDomainIf?) with
-    | some (Condition.castPred (.wasKicked .this), altDom) =>
-      let slot0 := e.targets.slots[0]!
-      let altCount : CountRange :=
-        if altDom == slot0.domain then .anyNumber else slot0.count
-      { e with
-        targets := { e.targets with
-          slots := e.targets.slots.set! 0
-            { slot0 with domain := altDom, count := altCount, altDomainIf? := none } } }
-    | _ => e
-
-/-- True when `c` is a “Choose up to two” graveyard-return modal spell
-(*Call Damage Control*, whose printed representation uses
-`returnUpToTwoGyModalEffect` so its multi-clause choice round-trips cleanly). -/
-def isReturnUpToTwoGyModal (c : CardDef) : Bool :=
-  c.spellEffect.any (·.body == returnUpToTwoGyModalEffect.body)
-
-/-- The four CR 700.2 modes of *Call Damage Control* in printed order:
-0 = target artifact card, 1 = target creature card,
-2 = target enchantment card, 3 = target land card (in your graveyard). -/
-def returnUpToTwoGyModes : Array Effect :=
-  #[.artifact, .creature, .enchantment, .land].map fun ty =>
-    Effect.mkSpell
-      (.ofDomain (.object .yourGraveyard (ObjectPred.andAll #[.isKind .card, .hasType ty])))
-      (.moveZone .allTargets (.hand .controller) .returnToHand {})
-
-/-- Modes a modal spell face offers during CR 601.2b announcement. -/
-def effectiveSpellModes (c : CardDef) : Array Effect :=
-  if isReturnUpToTwoGyModal c then returnUpToTwoGyModes
-  else c.modes
-
-/-- True when `c` announces modes at CR 601.2b (`c.isModal` or `isReturnUpToTwoGyModal c`). -/
-def isModalSpellFace (c : CardDef) : Bool :=
-  c.isModal || isReturnUpToTwoGyModal c
+  { e with
+    targets := { e.targets with
+      slots := e.targets.slots.map fun sl =>
+        match sl.altDomainIf? with
+        | some (Condition.castPred (.wasKicked .this), altDom) =>
+          let altCount : CountRange :=
+            if altDom == sl.domain then .anyNumber else sl.count
+          { sl with domain := altDom, count := altCount, altDomainIf? := none }
+        | _ => sl } }
 
 /-- Modes of `spell` after Layer 1 copy, Layer 3 text-changing effects, and
 `eachOpponent` target expansion (CR 612 / 613.1c / 700.2). -/
@@ -172,7 +113,7 @@ def evalSpellModes (g : Game) (p : PlayerId) (spell : GameObject) : Array Effect
   let bc := g.baseCard spell
   let tcs := g.evalLayer3 spell
   let stackId := if spell.zone == .stack then some spell.id else none
-  (effectiveSpellModes bc).map fun e =>
+  bc.modes.map fun e =>
     let m := if tcs.isEmpty then e else TextChange.applyEffect tcs e
     g.expandEachOpponentEffect p m stackId
 
@@ -191,8 +132,8 @@ def spellEffectOf (g : Game) (o : GameObject) (chosenMode : Option Nat)
     let e' := if kicked then kickedSpellEffect e else e
     let e'' := if tcs.isEmpty then e' else TextChange.applyEffect tcs e'
     g.expandEachOpponentEffect caster e'' stackId
-  if isModalSpellFace bc then
-    let modes := effectiveSpellModes bc
+  if bc.isModal then
+    let modes := bc.modes
     match chosenMode with
     | some i =>
       if extra.isEmpty then modes[i]?.map evalEff
@@ -217,12 +158,12 @@ def legalTargetsForFace (g : Game) (p : PlayerId) (c : CardDef)
     (sourceId : Option ObjectId := none) : Array Target :=
   let evalEff (e : Effect) : Effect :=
     g.expandEachOpponentEffect p (if tcs.isEmpty then e else TextChange.applyEffect tcs e)
-  let modes := effectiveSpellModes c
-  if isModalSpellFace c && chosenMode.isNone then
+  let modes := c.modes
+  if c.isModal && chosenMode.isNone then
     modes.foldl (fun acc e => acc ++ g.legalTargets p (evalEff e) sourceId) #[]
   else
     let effect :=
-      if isModalSpellFace c then chosenMode.bind (fun i => modes[i]?)
+      if c.isModal then chosenMode.bind (fun i => modes[i]?)
       else c.spellEffect
     match effect with
     | some e => g.legalTargets p (evalEff e) sourceId
@@ -249,7 +190,7 @@ def kickedFaceHasLegalTarget (g : Game) (p : PlayerId) (c : CardDef)
     (tcs : Array TextChange := #[]) (sourceId : Option ObjectId := none) : Bool :=
   match c.kicker, c.spellEffect with
   | some _, some e =>
-    if isModalSpellFace c then false
+    if c.isModal then false
     else
       let k := kickedSpellEffect e
       let k' := g.expandEachOpponentEffect p (if tcs.isEmpty then k else TextChange.applyEffect tcs k)
@@ -270,7 +211,7 @@ def modeIsChoosable (g : Game) (p : PlayerId) (e : Effect)
 choosable even when another mode has no legal target. -/
 def legalModes (g : Game) (p : PlayerId) (o : GameObject) : Array Nat :=
   let bc := g.baseCard o
-  if !isModalSpellFace bc then #[]
+  if !bc.isModal then #[]
   else
     let modes := g.evalSpellModes p o
     Id.run do
@@ -486,15 +427,11 @@ def announcedTargetBounds (g : Game) (obj : GameObject) : Nat × Nat :=
     | none =>
       match obj.triggeredAbility with
       | some ab =>
-        let spec := ab.targetSpec
-        let lifeTargets := ab.effect == resourceGainLifePlusOnesEffect
-        let minN := if lifeTargets then 0 else spec.minTargetCount
-        let maxN :=
-          if lifeTargets then ((g.lastKnownPowerOf? obj.id).getD 0).toNat
-          else spec.maxTargetCount
-        -- “Up to one” is min 0, max the printed count (usually 1).
-        -- Heroic Feast’s maximum is the life gained in that event.
-        (minN, maxN)
+        let spec :=
+          if ab.targetSpec.hasEventAmountBound then
+            ab.targetSpec.resolveEventAmountBounds ((g.lastKnownPowerOf? obj.id).getD 0).toNat
+          else ab.targetSpec
+        (spec.minTargetCount, spec.maxTargetCount)
       | none => (1, 1)
 
 /-- True when at least the required targets are announced and another

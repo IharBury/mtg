@@ -358,13 +358,13 @@ private def validateResolutionCast (g : Game) (p : PlayerId)
     if let some err := g.castRestrictionError? p o.id rawFace then
       throw err
     let tcs := g.evalLayer3 o
-    if isModalSpellFace rawFace &&
-        !(effectiveSpellModes rawFace).any (fun e =>
+    if rawFace.isModal &&
+        !rawFace.modes.any (fun e =>
           let m := if tcs.isEmpty then e else TextChange.applyEffect tcs e
           g.modeIsChoosable p m (some o.id)) &&
-        !isReturnUpToTwoGyModal rawFace && !rawFace.allowsZeroTargets then
+        !rawFace.allowsZeroTargets then
       throw s!"{rawFace.name} has no mode with a legal target"
-    if !isModalSpellFace rawFace && (rawFace.requiresTarget || rawFace.isAura) &&
+    if !rawFace.isModal && (rawFace.requiresTarget || rawFace.isAura) &&
         !g.castFaceHasLegalTarget p rawFace tcs (some o.id) && !rawFace.allowsZeroTargets then
       throw s!"{rawFace.name} has no legal target"
     if let some err := g.mandatorySacrificeError? p o.id rawFace then
@@ -556,11 +556,11 @@ private def canDefaultCastCard (g : Game) (p : PlayerId) (spec : ResolutionCastS
             (g.castRestrictionError? p o.id face).isNone &&
             g.graveyardCastThresholdMet p o.id face &&
             (g.mandatorySacrificeError? p o.id face).isNone &&
-            if isModalSpellFace face then
-              (effectiveSpellModes face).any (fun e =>
+            if face.isModal then
+              face.modes.any (fun e =>
                 let m := if tcs.isEmpty then e else TextChange.applyEffect tcs e
                 g.modeIsChoosable p m (some o.id)) ||
-                isReturnUpToTwoGyModal face || face.allowsZeroTargets
+                face.allowsZeroTargets
             else if face.requiresTarget || face.isAura then
               g.castFaceHasLegalTarget p face tcs (some o.id) || face.allowsZeroTargets
             else true

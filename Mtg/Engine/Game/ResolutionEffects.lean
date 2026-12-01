@@ -133,13 +133,13 @@ def mayCastFromLookedError (g : Game) (p : PlayerId) (ids : Array ObjectId)
         some s!"{g.name o} requires a target to enchant"
       -- CR 601.2b–c / 115.1 / 734.1: a spell that can't announce a legal target (kicked
       -- or not) or a choosable mode can't be cast from among the looked-at cards.
-      else if isModalSpellFace bc &&
-          !(effectiveSpellModes bc).any (fun e =>
+      else if bc.isModal &&
+          !bc.modes.any (fun e =>
             let m := if tcs.isEmpty then e else TextChange.applyEffect tcs e
             g.modeIsChoosable p m (some o.id)) &&
-          !isReturnUpToTwoGyModal bc && !bc.allowsZeroTargets then
+          !bc.allowsZeroTargets then
         some s!"{g.name o} has no legal target and can't be cast"
-      else if !g.isAura o && !isModalSpellFace bc && bc.requiresTarget &&
+      else if !g.isAura o && !bc.isModal && bc.requiresTarget &&
           !bc.allowsZeroTargets && !g.castFaceHasLegalTarget p bc tcs (some o.id) then
         some s!"{g.name o} has no legal target and can't be cast"
       -- CR 601.2b / 601.2h: a mandatory sacrifice additional cost must be payable.

@@ -433,11 +433,15 @@ def requiresTarget (c : CardDef) : Bool :=
     | some e => e.requiresTarget
     | none => false
 
-/-- True when the printed spell may be announced with zero targets. -/
+/-- True when the printed spell may be announced with zero targets (including
+modal spells with `minModes == 0`, such as "Choose up to two", CR 700.2b). -/
 def allowsZeroTargets (c : CardDef) : Bool :=
-  match c.spellEffect with
-  | some e => e.allowsZeroTargets
-  | none => false
+  match c.modalSpec? with
+  | some ms => ms.minModes == .const 0
+  | none =>
+    match c.spellEffect with
+    | some e => e.allowsZeroTargets
+    | none => false
 
 /-- True when the printed effect is classified as `k`. -/
 def hasCastKind (c : CardDef) (k : SpellCastKind) : Bool :=
