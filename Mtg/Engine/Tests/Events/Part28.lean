@@ -3873,6 +3873,8 @@ section Phase14Regressions
   let ifIronId := (gIfIron0.permanentsOf p0).find? (·.name == ironManMasterOfMachines.name) |>.get!.id
   let gIfTorch0 := addPermanent g0 humanTorchJohnnyStorm p0 p0
   let ifTorchId := (gIfTorch0.permanentsOf p0).find? (·.name == humanTorchJohnnyStorm.name) |>.get!.id
+  let gIfWhip0 := addPermanent g0 whiplashVengefulEngineer p0 p0
+  let ifWhipId := (gIfWhip0.permanentsOf p0).find? (·.name == whiplashVengefulEngineer.name) |>.get!.id
   let unrelatedDrawAb : TriggeredAbility :=
     { TriggeredAbility.mkTrigger .thisEnters (Effect.draw 1) with interveningIf? := some falseCond }
   let unrelatedDmgAb : TriggeredAbility :=
@@ -3882,13 +3884,15 @@ section Phase14Regressions
   let gIfUnrelDmg := gIfBear0.applyTriggeredAbility p0 unrelatedDmgAb (some ifBearId) #[.player p1]
   let gIfIron := gIfIron0.applyTriggeredAbility p0 ironManMasterOfMachines.triggeredAbilities[0]! (some ifIronId)
   let gIfTorch := gIfTorch0.applyTriggeredAbility p0 humanTorchJohnnyStorm.triggeredAbilities[0]! (some ifTorchId) #[.player p1]
+  let gIfWhip := gIfWhip0.applyTriggeredAbility p0 whiplashVengefulEngineer.triggeredAbilities[0]! (some ifWhipId)
   let interveningIfLogsOk :=
     gIfUnrelDraw.log.any (fun s => mentions s "Event Bear's ability has no effect") &&
     !gIfUnrelDraw.log.any (fun s => mentions s "Iron Man") &&
     gIfUnrelDmg.log.any (fun s => mentions s "Event Bear's ability has no effect") &&
     !gIfUnrelDmg.log.any (fun s => mentions s "Human Torch") &&
     gIfIron.log.any (fun s => mentions s "No artifact entered under your control this turn" && mentions s "Iron Man, Master of Machines") &&
-    gIfTorch.log.any (fun s => mentions s "Human Torch, Johnny Storm's ability has no effect")
+    gIfTorch.log.any (fun s => mentions s "Human Torch, Johnny Storm's ability has no effect") &&
+    gIfWhip.log.any (fun s => mentions s "Whiplash, Vengeful Engineer isn't equipped")
 
   mustHold "p14_handToBottom" handToBottomOk &&
   mustHold "p14_handCrToBf" handCrToBfOk &&
@@ -3911,7 +3915,7 @@ section Phase14Regressions
     gNivDecl, gNivAcc, gNivCantChange, gPlSeqAcc, gPlSeqDecl, gPlSeqUnpay,
     gKpAcc, gKpDecl, gDdParsedAcc, gDdParsedDecl, gDdAcc, gDdDecl, gCustHeroAcc, gCustHeroDecl, gVilAcc,
     gNjDecl, gNjPay, gColPay, gJaceSkipped, gJaceDecl,
-    gIfUnrelDraw, gIfUnrelDmg, gIfIron, gIfTorch
+    gIfUnrelDraw, gIfUnrelDmg, gIfIron, gIfTorch, gIfWhip
   ])
 
 end Phase14Regressions

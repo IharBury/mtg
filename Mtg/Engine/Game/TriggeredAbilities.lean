@@ -207,7 +207,8 @@ def applyTriggeredAbility (g : Game) (controller : PlayerId) (ab : TriggeredAbil
       g.logMsg s!"No artifact entered under your control this turn. {srcName}'s ability has no effect."
     | some (.cmp .lt (.playerMetric .handSize .you) (.const 10)) =>
       g.logMsg "You already have ten or more cards in hand"
-    | some (.all #[.exists .this, .forAll .this (.hasAttachment { zones := .battlefield, pred := .hasSubtype (.literal sub) })]) =>
+    | some (.all #[.exists .this, .forAll .this (.hasAttachment { zones := .battlefield, pred := .hasSubtype (.literal sub) })])
+    | some (.exists (.filter .this (.hasAttachment { zones := .battlefield, pred := .hasSubtype (.literal sub) }))) =>
       if sub == CardSubtype.equipment then
         g.logMsg s!"{srcName} isn't equipped"
       else
