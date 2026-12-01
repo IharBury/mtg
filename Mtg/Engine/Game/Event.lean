@@ -1094,8 +1094,8 @@ inductive PostStep where
   | continueOpeningBegin (remainingIds : Array ObjectId)
   | resumeChooseModeAfterLeave (p : PlayerId)
   | resumeChooseTargetsAfterLeave (p : PlayerId)
-  | resumeTriggerModesAfterLeave (p : PlayerId) (objectId : ObjectId) (remaining : Nat)
-      (chosen : Array Nat) (upTo : Bool := false)
+  | resumeTriggerModesAfterLeave (p : PlayerId) (objectId : ObjectId)
+      (minTotal maxTotal : Nat) (chosen : Array Nat)
   | resumeProposalCostAfterLeave (p : PlayerId) (savedP : Pending)
   | runAfterRandom (after : AfterRandom)
   | finishEndCombatPhase (remainingStackIds : Array ObjectId) (actor : PlayerId)
@@ -1316,8 +1316,13 @@ inductive MultiPlayerCollectMode where
   | sacrificeCreatures (pred : ObjectPred) (allowEmptyMsg : Bool := true)
       (createBeastFor? : Option PlayerId := none) (temptFor? : Option PlayerId := none)
       (passiveLog : Bool := false)
-  /-- Each player chooses `count` cards from hand to discard simultaneously in one batch. -/
-  | discardCards (count : Nat) (afterBatch? : Option (Nat × ObjectPred × Instruction) := none)
+  /-- Each player chooses `lo` to `hi` matching cards from hand (optionally
+  filtered by `objs?`, `filter?`, and/or `extremeMetric?`) to discard simultaneously in one batch. -/
+  | discardCards (lo : Nat) (hi : Nat := lo)
+      (afterBatch? : Option (Nat × ObjectPred × Instruction) := none)
+      (objs? : Option ObjectExpr := none)
+      (filter? : Option ObjectPred := none)
+      (extremeMetric? : Option (Bool × ObjectMetric) := none)
   /-- Each player may choose to discard their hand and draw `drawCount` cards simultaneously. -/
   | mayWheel (drawCount : Nat)
 deriving Inhabited, BEq

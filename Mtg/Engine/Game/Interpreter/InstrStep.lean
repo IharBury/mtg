@@ -406,7 +406,7 @@ def stepInterpInstr (g : Game) (ctx : InterpCtx) (queue : Array Instruction)
               | _ => none
             match collectDiscardSpec? with
             | some (n, afterBatch?) =>
-              stack := stack.push (.collectPlayersChoice (.discardCards n afterBatch?) none ps #[])
+              stack := stack.push (.collectPlayersChoice (.discardCards n n afterBatch?) none ps #[])
               queue := #[]; pc := 0
             | none =>
               match ps[0]? with
@@ -558,35 +558,31 @@ def stepInterpInstr (g : Game) (ctx : InterpCtx) (queue : Array Instruction)
               g := g1; queue := q1; pc := pc1; stack := st1
         | [.payLife amtExpr] =>
           let n := (EvalExpr.evalValue g env amtExpr).toNat
-          match onYes with
-          | .installEffect (.applyRule .untilEndOfTurn (.combat (.assignCombatDamageByToughness ..))) =>
-            if n == 2 then
-              g := g.offerPay2LifeToughness chooser
-            else if g.canPayLife chooser n then
-              match g.payLifeCost chooser n with
-              | .ok g' =>
-                g := g'
-                if pc < queue.size then stack := stack.push (.seqRest queue pc)
-                queue := #[onYes]; pc := 0
-              | .error _ => pure ()
-          | _ =>
-            let pl := g.player chooser
-            if pl.life > Int.ofNat n && n > 0 then
-              let before := pl.life
-              let payCause : Option EventCause :=
-                g.currentResolvingContext?.map fun (src, _) =>
-                  .costPayment .life chooser
-                    (g.resolvingAbility <|> g.resolvingSpell <|> ctx.sourceId <|> src)
-              match g.payLifeCost chooser n (cause := payCause) with
-              | .ok g' =>
-                g := g'
-                if (g.player chooser).life < before then
-                  if pc < queue.size then stack := stack.push (.seqRest queue pc)
-                  queue := #[onYes]; pc := 0
-              | .error _ =>
-                g := g.logMsg s!"{pl.name} declines to pay {n} life"
-            else
-              g := g.logMsg s!"{pl.name} declines to pay {n} life"
+          let isKingpin :=
+            match onYes with
+            | .installEffect (.applyRule .untilEndOfTurn (.combat (.assignCombatDamageByToughness ..))) => true
+            | _ => false
+          if g.canPayLife chooser n then
+            let frozenCost : CostSpec := { cost with items := #[.payLife (.const (Int.ofNat n))] }
+            let declLog? : Option String :=
+              if isKingpin then some "The Kingpin's cost wasn't paid"
+              else some s!"{(g.player chooser).name} declines to pay {n} life"
+            let logMsg :=
+              if isKingpin then s!"You may pay {n} life"
+              else s!"{(g.player chooser).name} may pay {n} life"
+            let (g1, q1, pc1, st1) := openBoolPrompt
+              s!"may pay {n} life (accept), or decline"
+              logMsg
+              (some frozenCost) maxTimes .decline
+              { declineLog? := declLog? }
+              (useAfterCost := true)
+            g := g1; queue := q1; pc := pc1; stack := st1
+          else
+            g := g.logMsg (if isKingpin then "The Kingpin's cost wasn't paid"
+              else s!"{(g.player chooser).name} declines to pay {n} life")
+            if onNo != .noop then
+              if pc < queue.size then stack := stack.push (.seqRest queue pc)
+              queue := #[onNo]; pc := 0
         | .exile _ .stack .self :: _ =>
           if let some spell := g.resolvingSpell.bind g.findObject? then
             if spell.zone == .stack && !spell.isCopy &&
@@ -660,6 +656,12 @@ def stepInterpInstr (g : Game) (ctx : InterpCtx) (queue : Array Instruction)
             | .bind v (.moveZone (.inZones zs pred) (.battlefield .controller) .put mods) body =>
               if zs == .yourHand || zs == .handOf .you then some (some (v, body), pred, mods) else none
             | _ => none
+        let isHeroTopExile : Bool :=
+          match onYes with
+          | .bind _ (.moveZone (.topOfLibrary .you (.const 1)) .exile .exile { grantPlayPerm? := some _, .. })
+              (.ifCond (.exists (.filter (.stepObjects _) (.hasSubtype (.literal sub)))) _ .noop) =>
+            sub == CardSubtype.hero
+          | _ => false
         if topOrBot? then
           if let some o := (resolveLiveObjects g env (.target 0))[0]? then
             if o.isOnBattlefield then
@@ -718,6 +720,13 @@ def stepInterpInstr (g : Game) (ctx : InterpCtx) (queue : Array Instruction)
                 liveZone? := some .hand
               })
               logMsg
+        else if isHeroTopExile then
+          let (g1, q1, pc1, st1) := openBoolPrompt
+            "may exile the top card of your library (accept), or decline"
+            "You may exile the top card of your library"
+            none 1 .accept
+            { declineLog? := some s!"{(g.player chooser).name} doesn't exile the top card" }
+          g := g1; queue := q1; pc := pc1; stack := st1
         else
           match onYes, onNo with
           | .player (.drawCards .you (.const 1)),
@@ -753,11 +762,6 @@ def stepInterpInstr (g : Game) (ctx : InterpCtx) (queue : Array Instruction)
             if let some sid := ctx.sourceId then
               if let some vid := g.villainConniveTarget? chooser sid ctx.targets then
                 g := g.beginMayHaveVillainConnive chooser sid vid
-          | .bind _ (.moveZone (.topOfLibrary .you (.const 1)) .exile .exile { grantPlayPerm? := some _, .. })
-              (.ifCond (.exists (.filter (.stepObjects _) (.hasSubtype (.literal s)))) _ .noop),
-            .noop =>
-            if s == .hero then
-              g := g.offerExileTopHeroPump chooser ctx.sourceId
           | .permanent (.attach _ hostExpr true), .noop =>
             if let some host := (resolveLiveObjects g env hostExpr)[0]? then
               if host.isOnBattlefield then
@@ -889,7 +893,10 @@ def stepInterpInstr (g : Game) (ctx : InterpCtx) (queue : Array Instruction)
               g := g1; queue := q1; pc := pc1; stack := st1
     | .unlessPays payerExpr cost ifUnpaid =>
       let env := interpEnv g ctx
-      let gen := cost.mana.genericCount
+      let costTxt : String :=
+        match cost.soleGenericMana? with
+        | some n => s!"\{{n}}"
+        | none => cost.toNotation
       if ifUnpaid == Instruction.counter .triggerSubject then
         -- CR 702.21a: Ward trigger opens `Pending.payWard` against the targeting stack object.
         let abObj? := g.resolvingAbilityObject?
@@ -928,23 +935,25 @@ def stepInterpInstr (g : Game) (ctx : InterpCtx) (queue : Array Instruction)
             queue := #[]; pc := 0
             stack := stack.push (.unlessPays payer ifUnpaid)
             g := g.beginResolutionChoice payer
-              (.chooseBool s!"may pay \{{gen}} or {g.name spell} is countered"
+              (.chooseBool s!"may pay {costTxt} or {g.name spell} is countered"
                 (cost? := some cost) (defaultAns := .payManaForAgent)
                 (kind := .interp false true (some spell.id)))
-              s!"{(g.player payer).name} may pay \{{gen}} or {g.name spell} is countered"
+              s!"{(g.player payer).name} may pay {costTxt} or {g.name spell} is countered"
         | none => pure ()
-      else if payerExpr == .activePlayer then
+      else if payerExpr == .activePlayer &&
+          (match ifUnpaid with
+           | .installEffect (.applyRule .untilEndOfTurn (.combat (.cantAttackPlayer _ _ (some _)))) => true
+           | _ => false) then
         if !g.isOnActiveTeam ctx.controller && g.stillInGame g.activePlayer then
           let ap := g.activePlayer
           if pc < queue.size then stack := stack.push (.seqRest queue pc)
           queue := #[]; pc := 0
           stack := stack.push (.unlessPays ap ifUnpaid)
-          ctx := { ctx with targets := #[.player ap], targetSlots := #[#[.player ap]] }
           g := g.beginResolutionChoice ap
-            (.chooseBool s!"may pay \{{gen}} or your creatures can't attack Jaces {(g.player ctx.controller).name} controls this turn"
+            (.chooseBool s!"may pay {costTxt} or your creatures can't attack Jaces {(g.player ctx.controller).name} controls this turn"
               (cost? := some cost) (defaultAns := .payManaForAgent)
               (kind := .interp false true none))
-            s!"{(g.player ap).name} may pay \{{gen}} or their creatures can't attack Jaces {(g.player ctx.controller).name} controls this turn"
+            s!"{(g.player ap).name} may pay {costTxt} or their creatures can't attack Jaces {(g.player ctx.controller).name} controls this turn"
       else
         match (EvalExpr.evalPlayer g env payerExpr)[0]? with
         | some payer =>
@@ -953,10 +962,10 @@ def stepInterpInstr (g : Game) (ctx : InterpCtx) (queue : Array Instruction)
             queue := #[]; pc := 0
             stack := stack.push (.unlessPays payer ifUnpaid)
             g := g.beginResolutionChoice payer
-              (.chooseBool s!"may pay \{{gen}}"
+              (.chooseBool s!"may pay {costTxt}"
                 (cost? := some cost) (defaultAns := .payManaForAgent)
                 (kind := .interp false true none))
-              s!"{(g.player payer).name} may pay \{{gen}}"
+              s!"{(g.player payer).name} may pay {costTxt}"
         | none => pure ()
     | .chooseModes spec =>
       let dispatchChosenModes (g : Game) (ctx : InterpCtx) (queue : Array Instruction)

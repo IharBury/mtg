@@ -120,7 +120,7 @@ def torchHero : Game :=
     (some torch.id) #[Target.player opp]
 
 #guard (torchAlone.player opp).life == (torchBoard.player opp).life
-#guard logContains torchAlone "Human Torch's ability has no effect"
+#guard logContains torchAlone "Human Torch, Johnny Storm's ability has no effect"
 #guard (torchHero.player opp).life == (torchHeroBoard.player opp).life - 1
 
 /- Moon Girl becomes 6/6 with trample. A prior set-P/T is overwritten;

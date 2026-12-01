@@ -2213,15 +2213,17 @@ across all constituent moves, transforms, and continuous-effect creations
       match e.change with
       | .rules _ => e.cause?
       | _ => none)
-  let gNivRaw := gDmgSetup.applyAbilityEffect me nivMizzetGhostCounsel.triggeredAbilities[0]!.effect #[] (some lh.id) (lastKnownPower := some 2)
+  let gNivRaw0 := gDmgSetup.applyAbilityEffect me nivMizzetGhostCounsel.triggeredAbilities[0]!.effect #[] (some lh.id) (lastKnownPower := some 2)
+  let gNivRaw := mustApply gNivRaw0 me .accept
   let nivRawCauses :=
     gNivRaw.events.filterMap (fun e =>
       match e.change with
       | .rules _ => e.cause?
       | _ => none)
-  let gNivRes :=
+  let gNivRes0 :=
     gDmgSetup.withResolvingContext (some lh.id) me (fun g =>
       g.applyAbilityEffect me nivMizzetGhostCounsel.triggeredAbilities[0]!.effect #[] (some lh.id) (lastKnownPower := some 2))
+  let gNivRes := mustApply gNivRes0 me .accept
   let nivResCauses :=
     gNivRes.events.filterMap (fun e =>
       match e.change with

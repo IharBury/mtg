@@ -442,7 +442,8 @@ def stepInterpCont (g : Game) (ctx : InterpCtx) (queue : Array Instruction)
               (cause := cause?) (createBeastFor := beastFor?) (passiveLog := passiveLog)
         if let some ctrl := temptFor? then
           stack := stack.push (.afterMultiPlayerBatch (.temptRing ctrl))
-    | .discardCards count afterBatch? =>
+    | .discardCards lo hi afterBatch? objs? filter? extremeMetric? =>
+      let env := interpEnv g ctx
       if let some prevP := currentPlayer? then
         let picked := deliveredObjects?.getD #[]
         if g.stillInGame prevP then
@@ -453,24 +454,51 @@ def stepInterpCont (g : Game) (ctx : InterpCtx) (queue : Array Instruction)
         let pid := rem[0]!
         rem := rem.extract 1 rem.size
         if g.stillInGame pid then
-          let hand := g.discardableHandIds pid
-          if hand.size ≤ count then
+          let handObjs : Array GameObject :=
+            match objs? with
+            | some oe =>
+              (resolveLiveObjects g env oe).filter fun o => o.zone == .hand pid && isDiscardableCard o
+            | none =>
+              (g.discardableHandIds pid).filterMap g.findObject?
+          let handObjs :=
+            match filter? with
+            | some fp => handObjs.filter fun o => EvalExpr.evalObjectPred g env (.live o) fp
+            | none => handObjs
+          let handObjs :=
+            match extremeMetric? with
+            | some (wantMax, metric) => filterExtremeMetric g handObjs wantMax metric
+            | none => handObjs
+          let hand := handObjs.map (·.id)
+          if hi == 0 || hand.isEmpty then
             if hand.isEmpty then
               g := g.logMsg s!"{(g.player pid).name} has no cards to discard"
+            allChosen := allChosen.push (pid, #[])
+          else if hand.size ≤ lo then
             allChosen := allChosen.push (pid, hand)
           else
+            let hiEff := min hi hand.size
+            let canDecline := lo == 0
+            let prompt :=
+              if canDecline then s!"may discard up to {hiEff} card(s), or decline"
+              else if lo == hiEff then s!"discard {lo} cards"
+              else s!"discard {lo} to {hiEff} card(s)"
+            let logMsg :=
+              if canDecline then s!"{(g.player pid).name} may discard up to {hiEff} card(s)"
+              else if lo == hiEff then s!"{(g.player pid).name} discards {lo} cards"
+              else s!"{(g.player pid).name} chooses {lo} to {hiEff} card(s) to discard"
             stack := stack.push (.collectPlayersChoice mode (some pid) rem allChosen)
             g := g.beginResolutionChoice pid
               (.chooseObjects {
                 candidates := hand
-                prompt := s!"discard {count} cards"
-                policy := .range count count false
-                defaultPick := .last count
+                prompt
+                policy := .range lo hiEff canDecline
+                defaultPick := if lo > 0 then .last lo else .decline
                 action := .resumeInterp
                 acceptDiscardAlias := true
                 liveZone? := some .hand
+                autoResolveOnSingle := lo > 0 && lo == hiEff
               })
-              s!"{(g.player pid).name} discards {count} cards"
+              logMsg
             prompted := true
       if !prompted then
         let livingChosen := allChosen.filter (fun (pid, _) => g.stillInGame pid)

@@ -122,7 +122,7 @@ section Phase60Item1EventAlignment
       (.rules gOuterPropP2.turnNumber (.player (.leftGame p1)) (.gameRule .playerLeftGame))
   let gRevTrigPrio :=
     (gRevTrigPrioBase.pushTask
-      (.work (.finishPostStep (.resumeTriggerModesAfterLeave p1 ⟨99992⟩ 1 #[])))).runUntilIdleOrPrompt 0
+      (.work (.finishPostStep (.resumeTriggerModesAfterLeave p1 ⟨99992⟩ 1 1 #[])))).runUntilIdleOrPrompt 0
   let manaRevStep : WorkStep :=
     .finishActivateManaAbilityPicks p1 ⟨99993⟩ "GoneRock" #[.colored .blue] #[] #[]
       false false (some 0) none 0 false (.activateManaAbilities p1)
@@ -964,7 +964,7 @@ section Phase60Item4EventAlignment
     .chooseOption (.mode (.interp false "top" none true 0 none) #[] "choose an alliance mode"),
     .chooseOption (.mode (.interp false "top" none false 0 none) #[] "choose a mode"),
     .chooseOption (.mode (.stackTriggerUnused ⟨99996⟩ none false) #[] "choose an unused mode"),
-    .chooseOption (.mode (.stackTrigger ⟨99996⟩ 1 #[] true) #[] "choose up to 1 mode"),
+    .chooseOption (.mode (.stackTrigger ⟨99996⟩ 0 1 #[]) #[] "choose up to 1 mode"),
     .chooseObjects {
       candidates := #[]
       prompt := "choose an Army to amass Orcs 1"

@@ -971,10 +971,8 @@ def header (g : Game) (viewer : Option PlayerId := none) : String :=
             match target with
             | .interp true topLabel .. => s!"choose {topLabel} (mode 1) or bottom (mode 2)"
             | .interp false .. => prompt
-            | .stackTrigger _ n _ upTo =>
-              if upTo then s!"choose up to {n} mode(s), or decline to finish"
-              else if n == 2 then "choose two modes"
-              else "choose a mode"
+            | .stackTrigger _ minTotal maxTotal chosen =>
+              ModeChoiceTarget.triggerModePrompt minTotal maxTotal chosen.size
             | .stackTriggerUnused .. => s!"choose an unused mode {available}"
             | .replaceDraw .. => "choose land (0) or nonland (1) for draw replacement"
           | .subtype types .. =>

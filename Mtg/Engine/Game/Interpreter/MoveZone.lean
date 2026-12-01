@@ -627,6 +627,25 @@ private def isTrivialHandCardPred (pred : ObjectPred) : Bool :=
     | .anyObject | .isKind .card => true
     | _ => false
 
+/-- Restrict `cands` to those attaining the maximum (`wantMax = true`) or
+minimum (`wantMax = false`) value of `metric`. -/
+def filterExtremeMetric (g : Game) (cands : Array GameObject)
+    (wantMax : Bool) (metric : ObjectMetric) : Array GameObject :=
+  let scored : Array (GameObject × Int) := cands.filterMap fun o =>
+    let val? : Option Int :=
+      match metric with
+      | .one => some 1
+      | .name => if (g.name o).isEmpty then none else some 1
+      | .stat sk => EvalExpr.viewStat? g (.live o) sk
+      | .counterCount k? => some (Int.ofNat (EvalExpr.viewCounterCount (.live o) k?))
+      | .colorCount => some (Int.ofNat (g.colors o).count)
+    val?.map (o, ·)
+  match scored[0]? with
+  | none => #[]
+  | some (_, v0) =>
+    let best := scored.foldl (fun acc (_, v) => if wantMax then max acc v else min acc v) v0
+    (scored.filter (·.2 == best)).map Prod.fst
+
 def execMoveZone (g : Game) (ctx : InterpCtx) (objs : ObjectExpr) (dest : DestZoneSpec)
     (verb : ZoneVerb) (mods : MoveMods) : Game × Array InterpCont :=
   let env := interpEnv g ctx
@@ -661,22 +680,14 @@ def execMoveZone (g : Game) (ctx : InterpCtx) (objs : ObjectExpr) (dest : DestZo
       let cands : Array GameObject :=
         match ch.extremeMetric? with
         | none => cands
-        | some (wantMax, metric) =>
-          let scored : Array (GameObject × Int) := cands.filterMap fun o =>
-            let val? : Option Int :=
-              match metric with
-              | .one => some 1
-              | .name => if (g.name o).isEmpty then none else some 1
-              | .stat sk => EvalExpr.viewStat? g (.live o) sk
-              | .counterCount k? => some (Int.ofNat (EvalExpr.viewCounterCount (.live o) k?))
-              | .colorCount => some (Int.ofNat (g.colors o).count)
-            val?.map (o, ·)
-          match scored[0]? with
-          | none => #[]
-          | some (_, v0) =>
-            let best := scored.foldl (fun acc (_, v) => if wantMax then max acc v else min acc v) v0
-            (scored.filter (·.2 == best)).map Prod.fst
+        | some (wantMax, metric) => filterExtremeMetric g cands wantMax metric
       let (lo, hi) := evalInterpCountRange g env ch.count
+      let hasObjPred : Bool :=
+        match objs with
+        | .inZones .yourHand p | .inZones (.handOf _) p => !isTrivialHandCardPred p
+        | _ => true
+      let isFiltered : Bool :=
+        ch.filter?.isSome || ch.extremeMetric?.isSome || hasObjPred
       if ch.revealFirst then
         let revealHandVictim? : Option (PlayerId × ObjectPred) :=
           match objs with
@@ -822,14 +833,6 @@ def execMoveZone (g : Game) (ctx : InterpCtx) (objs : ObjectExpr) (dest : DestZo
           match ch.chooser with
           | .controller | .owner => #[ctx.controller]
           | .player pe => EvalExpr.evalPlayer g env pe
-        let hasObjPred : Bool :=
-          match objs with
-          | .inZones .yourHand p | .inZones (.handOf _) p => !isTrivialHandCardPred p
-          | _ => true
-        let isFiltered : Bool :=
-          ch.filter?.isSome || ch.extremeMetric?.isSome || hasObjPred
-        let isSinglePlayerRange : Bool :=
-          choosers.size == 1 && lo != hi
         if ch.atRandom then
           if cands.isEmpty || hi == 0 then
             (g.logMsg s!"{(g.player chooser).name} has no card to discard", #[])
@@ -845,8 +848,15 @@ def execMoveZone (g : Game) (ctx : InterpCtx) (objs : ObjectExpr) (dest : DestZo
         else if let some (.hasType ty) := ch.unlessMatching? then
           let g := g.changes #[.thirstDiscardsLeft lo, .thirstDiscardType ty]
           (g.beginDiscardCards choosers, #[])
-        else if !isFiltered && !isSinglePlayerRange then
+        else if !isFiltered && lo == hi then
           (g.beginDiscardCards choosers lo, #[])
+        else if choosers.size > 1 then
+          let ordered := g.apnapOrder.filter fun p => g.stillInGame p && choosers.contains p
+          if ordered.isEmpty then (g, #[])
+          else
+            (g, #[.collectPlayersChoice
+              (.discardCards lo hi none (some objs) ch.filter? ch.extremeMetric?)
+              none ordered #[]])
         else if cands.isEmpty then
           (g.logMsg s!"{(g.player chooser).name} has no card to discard", #[])
         else if cands.size ≤ lo then
@@ -939,7 +949,9 @@ def execMoveZone (g : Game) (ctx : InterpCtx) (objs : ObjectExpr) (dest : DestZo
         let ids := cands.map (·.id)
         (g.offerCardChoice chooser ids hi .keepDestroyRest
           s!"{(g.player chooser).name} chooses up to {hi} creatures to keep" (cause := some cause), #[])
-      else if dest == .battlefield .controller && cands.all (fun o => o.zone == .hand chooser && g.isCreature o) then
+      else if dest == .battlefield .controller && !cands.isEmpty &&
+          chooser == ctx.controller && lo == 0 && !mods.tapped && !moveModsHasExtraEnterMods mods &&
+          cands.all (fun o => o.zone == .hand chooser && g.isCreature o) then
         let cardIds := (cands.filter isDiscardableCard).map (·.id)
         if cardIds.isEmpty then (g, #[])
         else
@@ -947,6 +959,7 @@ def execMoveZone (g : Game) (ctx : InterpCtx) (objs : ObjectExpr) (dest : DestZo
             s!"{(g.player chooser).name} may put creature cards from their hand onto the battlefield"
             (cause := some cause), #[])
       else if dest == .library .owner .bottom && verb == .put &&
+          !cands.isEmpty && !isFiltered && lo == hi && lo > 0 && !mods.shuffleAfter &&
           cands.all (fun o => o.zone == .hand chooser) then
         let cnt := min hi (g.discardableHandIds chooser).size
         if cnt == 0 then (g, #[])

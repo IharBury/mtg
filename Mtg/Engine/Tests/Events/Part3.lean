@@ -1195,7 +1195,7 @@ private def worldsDef17 : CardDef :=
   let gHydeStack : Game := gHyde0.putTriggeredAbilityOnStack me (gHyde0.object! hydeId) hydeAb "combat" (eventCause := some testCause)
   let hydePromptOk : Bool :=
     match gHydeStack.pending with
-    | .resolutionChoice p (.chooseOption (.mode (.stackTrigger objId 1 #[] false) ..)) =>
+    | .resolutionChoice p (.chooseOption (.mode (.stackTrigger objId 1 1 #[]) ..)) =>
       p == me && objId == gHydeStack.stack.back!.objectId
     | _ => false
   let gHydeMode0 : Game := (mustApply gHydeStack me (.chooseMode 0)).resolveTop
@@ -1209,7 +1209,7 @@ private def worldsDef17 : CardDef :=
   let gCrewEntered : Game := gCrewCast.resolveTop.receivePriority me
   let crewPromptOnStackOk : Bool :=
     match gCrewEntered.pending with
-    | .resolutionChoice p (.chooseOption (.mode (.stackTrigger _ 2 #[] true) ..)) => p == me
+    | .resolutionChoice p (.chooseOption (.mode (.stackTrigger _ 0 2 #[]) ..)) => p == me
     | _ => false
   let oppLifeBefore := (gCrewEntered.player opp).life
   -- Mode 1 is `"Target opponent loses 2 life"`, then decline 2nd mode (`choose up to X`) and target `opp`:
@@ -2231,13 +2231,13 @@ private def mkThreePlayer18 (_seed : UInt64 := 0) : Game := miniThreePlayer
   let (gMod1, _) := gMod0.putOntoBattlefield modH me (cause := some testCause)
   let gModP1 : Game := gMod1.receivePriority me
   let copy0PausedOk : Bool :=
-    (match gModP1.pending with | .resolutionChoice p (.chooseOption (.mode (.stackTrigger _ 1 #[] false) ..)) => p == me | _ => false) &&
+    (match gModP1.pending with | .resolutionChoice p (.chooseOption (.mode (.stackTrigger _ 1 1 #[]) ..)) => p == me | _ => false) &&
     gModP1.stack.size == 1 &&
     gModP1.waitingTriggers.size == 1 &&
     gModP1.waitingTriggers[0]!.ordered
   let gModP2 : Game := mustApply gModP1 me (.chooseMode 0)
   let copy1PausedOk : Bool :=
-    (match gModP2.pending with | .resolutionChoice p (.chooseOption (.mode (.stackTrigger _ 1 #[] false) ..)) => p == me | _ => false) &&
+    (match gModP2.pending with | .resolutionChoice p (.chooseOption (.mode (.stackTrigger _ 1 1 #[]) ..)) => p == me | _ => false) &&
     gModP2.stack.size == 2 &&
     gModP2.waitingTriggers.isEmpty
   let lifePreMod := (gMod0.player me).life
@@ -2279,7 +2279,7 @@ private def mkThreePlayer18 (_seed : UInt64 := 0) : Game := miniThreePlayer
   let gTwStack : Game := gTw0.putTriggeredAbilityOnStack me twSrc tapUntapAb "enter" (eventCause := some testCause)
   let twModePromptOnStack : Bool :=
     match gTwStack.pending with
-    | .resolutionChoice p (.chooseOption (.mode (.stackTrigger _ 1 #[] false) ..)) => p == me
+    | .resolutionChoice p (.chooseOption (.mode (.stackTrigger _ 1 1 #[]) ..)) => p == me
     | _ => false
   let gTwMode0 : Game := mustApply gTwStack me (.chooseMode 0)
   let twTargetPromptOnStack : Bool := gTwMode0.pending == .chooseTargets me
@@ -2287,7 +2287,7 @@ private def mkThreePlayer18 (_seed : UInt64 := 0) : Game := miniThreePlayer
   let gTwRes : Game := gTwTargeted.resolveTop
   let twOk : Bool := twModePromptOnStack && twTargetPromptOnStack && (gTwRes.object! oppHeroId).status.tapped
 
-  -- 4d. Hawkeye Trick Arrows (`Effect.hawkeyeModeEffects` with `maxModes := .eventAmount`, `lastKnownPower := some 2`): prompts `.stackTrigger` (`upTo := true`) on stack placement; declining keeps 0-mode ability on stack!
+  -- 4d. Hawkeye Trick Arrows (`Effect.hawkeyeModeEffects` with `maxModes := .eventAmount`, `lastKnownPower := some 2`): prompts `.stackTrigger` (`0..2`) on stack placement; declining keeps 0-mode ability on stack!
   let gHk0 : Game := addPermanent (addPermanent miniAfterDraw bear me me) hero opp18 opp18
   let hkSrc := (gHk0.battlefield.filter (·.name == bear.name))[0]!
   let gHkStack : Game :=
@@ -2296,7 +2296,7 @@ private def mkThreePlayer18 (_seed : UInt64 := 0) : Game := miniThreePlayer
       (lastKnownPower := some 2)
   let hkPromptOnStack : Bool :=
     match gHkStack.pending with
-    | .resolutionChoice p (.chooseOption (.mode (.stackTrigger _ 2 #[] true) ..)) => p == me
+    | .resolutionChoice p (.chooseOption (.mode (.stackTrigger _ 0 2 #[]) ..)) => p == me
     | _ => false
   let gHkZero : Game := mustApply gHkStack me .decline
   let hkZeroStaysOnStack : Bool :=
@@ -3203,7 +3203,7 @@ private def mkTwoHeadedGiant19 (_seed : UInt64 := 0) : Game := miniTwoHeadedGian
     Game.replayEvents g.events == g && allRulesEventsClassified g))
 
 -- 5. CR 603.3b–d per-trigger target prompting, departed-token `.stackTriggerUnusedMode`, 0-mode `announced`,
---    `applyHydeMode` Mode 1 on non-`+1/+1` counters, departed-opponent noncombat damage, & `.gainLifePlusOnes` protection.
+--    `stepHydeChoose` Mode 1 on non-`+1/+1` counters, departed-opponent noncombat damage, & `.gainLifePlusOnes` protection.
 #guard
   -- 5a. Ordered `putTriggerBatch` where trigger 1 requires a target and trigger 2 is untargeted:
   --     trigger 1 is placed on `g.stack` and prompts `chooseTargets me` BEFORE trigger 2 enters `g.stack`,
@@ -3265,14 +3265,14 @@ private def mkTwoHeadedGiant19 (_seed : UInt64 := 0) : Game := miniTwoHeadedGian
     | .rules (.cast (.announced _ #[] _ _)) => true
     | _ => false
 
-  -- 5c. `applyHydeMode` Mode 1 removes a non-`+1/+1` counter (`.shield`) from a creature and draws 1 card!
+  -- 5c. `stepHydeChoose` Mode 1 removes a non-`+1/+1` counter (`.shield`) from a creature and draws 1 card!
   let gHy0 : Game := addPermanent miniAfterDraw bear me me
   let hyBear := (gHy0.battlefield.filter (·.name == bear.name))[0]!.id
   let gHy1 : Game := gHy0.recordPutCounters hyBear .shield 1 (some me) (cause := some testCause)
   let handBeforeHy := (gHy1.player me).hand.size
-  let gHyDone : Game :=
-    gHy1.withBatch (some testCause) fun g =>
-      g.applyHydeMode me (some hyBear) 1 #[Target.permanent hyBear]
+  let gHyPrompt : Game :=
+    gHy1.applyTriggeredAbility me (.onStep Effect.stepHydeChoose) (some hyBear) #[Target.permanent hyBear]
+  let gHyDone : Game := mustApply gHyPrompt me (.chooseMode 1)
   let hydeShieldOk : Bool :=
     (gHyDone.object! hyBear).status.shield == 0 &&
     (gHyDone.player me).hand.size == handBeforeHy + 1
