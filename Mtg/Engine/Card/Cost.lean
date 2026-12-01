@@ -80,7 +80,7 @@ inductive CostCountSpec where
   /-- Any number of matching objects with at least `n` mana symbols of `color?`
   among their mana costs. -/
   | totalManaSymbolsAtLeast (color? : Option Color) (n : ValueExpr)
-deriving Repr, Inhabited, BEq
+deriving Repr, Inhabited, BEq, HasTextChange
 
 namespace CostCountSpec
 
@@ -89,30 +89,12 @@ def exact (n : Nat) : CostCountSpec := .count (.const n)
 
 end CostCountSpec
 
-instance : HasTextChange CostCountSpec where
-  applyTextChanges tcs c :=
-    if tcs.isEmpty then c
-    else
-      match c with
-      | .count n => .count (HasTextChange.applyTextChanges tcs n)
-      | .anyNumber => .anyNumber
-      | .totalPowerAtLeast n => .totalPowerAtLeast (HasTextChange.applyTextChanges tcs n)
-      | .totalManaValueAtLeast n => .totalManaValueAtLeast (HasTextChange.applyTextChanges tcs n)
-      | .totalManaSymbolsAtLeast col? n =>
-        .totalManaSymbolsAtLeast (HasTextChange.applyTextChanges tcs col?)
-          (HasTextChange.applyTextChanges tcs n)
-
 /-- Whether a cost acts on the source object itself or on chosen object(s)
 matching an `ObjectPred` (CR 118.3). -/
 inductive SelfOrFilter where
   | self
   | filter (pred : ObjectPred)
-deriving Repr, Inhabited, BEq
-
-instance : HasTextChange SelfOrFilter where
-  applyTextChanges tcs
-    | .self => .self
-    | .filter pred => .filter (HasTextChange.applyTextChanges tcs pred)
+deriving Repr, Inhabited, BEq, HasTextChange
 
 /-- Which card(s) a discard cost discards (CR 701.9 / 702.29). -/
 inductive DiscardCostTarget where
@@ -120,27 +102,14 @@ inductive DiscardCostTarget where
   | hand
   | random
   | matching (pred : ObjectPred)
-deriving Repr, Inhabited, BEq
-
-instance : HasTextChange DiscardCostTarget where
-  applyTextChanges tcs
-    | .self => .self
-    | .hand => .hand
-    | .random => .random
-    | .matching pred => .matching (HasTextChange.applyTextChanges tcs pred)
+deriving Repr, Inhabited, BEq, HasTextChange
 
 /-- Recipient of counters placed as a cost (CR 118.3 / 122.1 / 702.21). -/
 inductive CounterCostTarget where
   | self
   | filter (pred : ObjectPred)
   | payer
-deriving Repr, Inhabited, BEq
-
-instance : HasTextChange CounterCostTarget where
-  applyTextChanges tcs
-    | .self => .self
-    | .filter pred => .filter (HasTextChange.applyTextChanges tcs pred)
-    | .payer => .payer
+deriving Repr, Inhabited, BEq, HasTextChange
 
 mutual
 
@@ -196,54 +165,11 @@ end
 instance : Inhabited CostItem := ⟨.tapSelf⟩
 instance : Inhabited CostSpec := ⟨{}⟩
 
--- Derive the 2-way mutual `BEq` and `Repr` tuple once and project per-type instances.
-deriving instance BEq, Repr for CostItem
+-- Derive the 2-way mutual `BEq`, `Repr`, and `HasTextChange` instances once.
+deriving instance BEq, Repr, HasTextChange for CostItem
 
 instance : BEq CostSpec := ⟨instBEqCostItem.beq_2⟩
 instance : Repr CostSpec := ⟨instReprCostItem.repr_2⟩
-
-mutual
-
-private partial def applyTcCostItem (tcs : Array TextChange) : CostItem → CostItem
-  | .mana c => .mana c
-  | .loyalty s => .loyalty s
-  | .tapSelf => .tapSelf
-  | .untapSelf => .untapSelf
-  | .tapObjects cnt f =>
-    .tapObjects (HasTextChange.applyTextChanges tcs cnt) (HasTextChange.applyTextChanges tcs f)
-  | .payLife amt => .payLife (HasTextChange.applyTextChanges tcs amt)
-  | .sacrifice cnt w =>
-    .sacrifice (HasTextChange.applyTextChanges tcs cnt) (HasTextChange.applyTextChanges tcs w)
-  | .discard cnt w =>
-    .discard (HasTextChange.applyTextChanges tcs cnt) (HasTextChange.applyTextChanges tcs w)
-  | .exile cnt z w ce =>
-    .exile (HasTextChange.applyTextChanges tcs cnt) (HasTextChange.applyTextChanges tcs z)
-      (HasTextChange.applyTextChanges tcs w) ce
-  | .removeCounters cnt k f =>
-    .removeCounters (HasTextChange.applyTextChanges tcs cnt) k (HasTextChange.applyTextChanges tcs f)
-  | .putCounters cnt k t =>
-    .putCounters (HasTextChange.applyTextChanges tcs cnt) k (HasTextChange.applyTextChanges tcs t)
-  | .returnToHand cnt w =>
-    .returnToHand (HasTextChange.applyTextChanges tcs cnt) (HasTextChange.applyTextChanges tcs w)
-  | .putOnLibrary cnt z w pos =>
-    .putOnLibrary (HasTextChange.applyTextChanges tcs cnt) (HasTextChange.applyTextChanges tcs z)
-      (HasTextChange.applyTextChanges tcs w) pos
-  | .behold s => .behold (HasTextChange.applyTextChanges tcs s)
-  | .reveal cnt f =>
-    .reveal (HasTextChange.applyTextChanges tcs cnt) (HasTextChange.applyTextChanges tcs f)
-  | .waterbend amt => .waterbend (HasTextChange.applyTextChanges tcs amt)
-  | .or cs => .or (cs.map (applyTcCostSpec tcs))
-
-private partial def applyTcCostSpec (tcs : Array TextChange) (spec : CostSpec) : CostSpec :=
-  if tcs.isEmpty then spec
-  else { spec with items := spec.items.map (applyTcCostItem tcs) }
-
-end
-
-instance : HasTextChange CostItem where
-  applyTextChanges tcs item := if tcs.isEmpty then item else applyTcCostItem tcs item
-
-instance : HasTextChange CostSpec := ⟨applyTcCostSpec⟩
 
 namespace CostItem
 
@@ -604,7 +530,8 @@ def sacrificeLegendaryArtifact (c : CostSpec) : Bool :=
 /-- True when `c` contains a `sacrifice` of an Equipment attached to this permanent. -/
 def sacrificeEquipmentAttachedToSource (c : CostSpec) : Bool :=
   c.items.any fun
-    | .sacrifice (.count (.const 1)) (.filter (.all #[.hasSubtype (.literal .equipment), .attachedTo .this])) => true
+    | .sacrifice (.count (.const 1)) (.filter (.all #[.hasSubtype (.literal s), .attachedTo .this])) =>
+      s == .equipment
     | _ => false
 
 /-- True when `c` contains a `sacrifice` of another creature or artifact. -/
@@ -724,11 +651,7 @@ structure AdditionalCostSpec where
   repeatable : Bool := false
   /-- Optional keyword tag when generated by a keyword (e.g. `.kicker`, `.teamwork`, `.gift`). -/
   keywordTag? : Option ParamKeywordTag := none
-deriving Repr, Inhabited, BEq
-
-instance : HasTextChange AdditionalCostSpec where
-  applyTextChanges tcs s :=
-    if tcs.isEmpty then s else { s with cost := HasTextChange.applyTextChanges tcs s.cost }
+deriving Repr, Inhabited, BEq, HasTextChange
 
 namespace AdditionalCostSpec
 
@@ -766,15 +689,7 @@ structure AlternativeCostSpec where
   /-- True when casting via this alternative cost casts the card face down as a
   2/2 creature with no text, name, subtypes, or mana cost (Morph CR 702.37a/c). -/
   faceDown : Bool := false
-deriving Repr, Inhabited, BEq
-
-instance : HasTextChange AlternativeCostSpec where
-  applyTextChanges tcs s :=
-    if tcs.isEmpty then s
-    else
-      { s with
-        cost := HasTextChange.applyTextChanges tcs s.cost
-        condition? := HasTextChange.applyTextChanges tcs s.condition? }
+deriving Repr, Inhabited, BEq, HasTextChange
 
 -- Compile-time guards for `CostSpec` / `CostItem` / `LoyaltySymbol`.
 

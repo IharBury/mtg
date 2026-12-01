@@ -222,29 +222,15 @@ def parseZoneSetWithCtx (ctx : DiscourseCtx) (raw : String) : Option (ZoneSetSpe
 
 /-- Remap `PlayerExpr.target 0` inside a parsed noun-phrase filter to `PlayerExpr.target idx`
 when allocating a target-player / target-opponent slot at index `idx > 0`. -/
-private partial def remapPlayerTarget0 (idx : Nat) : PlayerExpr → PlayerExpr
-  | .target 0 => .target idx
-  | p => p
+private def remapTarget0Transform (idx : Nat) : ExprTransform := {
+  onPlayerExpr := fun | .target 0 => .target idx | p => p
+}
 
-private partial def remapPlayerPredTarget0 (idx : Nat) : PlayerPred → PlayerPred
-  | .matchesExpr p => .matchesExpr (remapPlayerTarget0 idx p)
-  | .all ps => .all (ps.map (remapPlayerPredTarget0 idx))
-  | .anyOf ps => .anyOf (ps.map (remapPlayerPredTarget0 idx))
-  | .not p => .not (remapPlayerPredTarget0 idx p)
-  | other => other
-
-private partial def remapObjPredTarget0 (idx : Nat) : ObjectPred → ObjectPred
-  | .controlledBy pf => .controlledBy { pf with pred := remapPlayerPredTarget0 idx pf.pred }
-  | .ownedBy pf => .ownedBy { pf with pred := remapPlayerPredTarget0 idx pf.pred }
-  | .all ps => .all (ps.map (remapObjPredTarget0 idx))
-  | .any ps => .any (ps.map (remapObjPredTarget0 idx))
-  | .not p => .not (remapObjPredTarget0 idx p)
-  | other => other
+private def remapObjPredTarget0 (idx : Nat) (p : ObjectPred) : ObjectPred :=
+  (remapTarget0Transform idx).mapObjectPred p
 
 private def remapZoneSetTarget0 (idx : Nat) (zs : ZoneSetSpec) : ZoneSetSpec :=
-  match zs.owner with
-  | .ofPlayer p => { zs with owner := .ofPlayer (remapPlayerTarget0 idx p) }
-  | _ => zs
+  (remapTarget0Transform idx).mapZoneSetSpec zs
 
 /-- Parse an `ObjectExpr` with `DiscourseCtx`:
 - Self-references (`"this permanent"`, `"this creature"`, ...) -> `.this`
@@ -1051,7 +1037,7 @@ def parseDurOrDefault (raw : String) : Option DurationExpr :=
       l == "until this enchantment leaves the battlefield" ||
       l == "for as long as this permanent remains on the battlefield" ||
       l == "for as long as you control this permanent" then
-    some (.whileOnBattlefield .this)
+    some (.whileInZone .this .battlefield)
   else if l == "for as long as this permanent remains exiled" ||
       l == "for as long as it remains exiled" then
     some (.whileInZone .this .exile)
@@ -1063,12 +1049,12 @@ private def trailingDurationSuffixes : Array (String × DurationExpr) := #[
   (" for as long as this artifact remains tapped", .whileTapped .this),
   (" for as long as it remains tapped", .whileTapped .this),
   (" for as long as this remains tapped", .whileTapped .this),
-  (" for as long as this permanent remains on the battlefield", .whileOnBattlefield .this),
-  (" for as long as this creature remains on the battlefield", .whileOnBattlefield .this),
-  (" for as long as this saga remains on the battlefield", .whileOnBattlefield .this),
-  (" for as long as this enchantment remains on the battlefield", .whileOnBattlefield .this),
-  (" for as long as this artifact remains on the battlefield", .whileOnBattlefield .this),
-  (" for as long as this remains on the battlefield", .whileOnBattlefield .this),
+  (" for as long as this permanent remains on the battlefield", .whileInZone .this .battlefield),
+  (" for as long as this creature remains on the battlefield", .whileInZone .this .battlefield),
+  (" for as long as this saga remains on the battlefield", .whileInZone .this .battlefield),
+  (" for as long as this enchantment remains on the battlefield", .whileInZone .this .battlefield),
+  (" for as long as this artifact remains on the battlefield", .whileInZone .this .battlefield),
+  (" for as long as this remains on the battlefield", .whileInZone .this .battlefield),
   (" for as long as this permanent remains exiled", .whileInZone .this .exile),
   (" for as long as this card remains exiled", .whileInZone .this .exile),
   (" until this card is cast from exile", .whileInZone .this .exile),
@@ -1079,12 +1065,12 @@ private def trailingDurationSuffixes : Array (String × DurationExpr) := #[
   (" until your next turn", .untilNextTurnOf .you),
   (" until end of combat", .untilEndOfCombat),
   (" until end of turn", .untilEndOfTurn),
-  (" until this permanent leaves the battlefield", .whileOnBattlefield .this),
-  (" until this creature leaves the battlefield", .whileOnBattlefield .this),
-  (" until this aura leaves the battlefield", .whileOnBattlefield .this),
-  (" until this artifact leaves the battlefield", .whileOnBattlefield .this),
-  (" until this enchantment leaves the battlefield", .whileOnBattlefield .this),
-  (" until this leaves the battlefield", .whileOnBattlefield .this),
+  (" until this permanent leaves the battlefield", .whileInZone .this .battlefield),
+  (" until this creature leaves the battlefield", .whileInZone .this .battlefield),
+  (" until this aura leaves the battlefield", .whileInZone .this .battlefield),
+  (" until this artifact leaves the battlefield", .whileInZone .this .battlefield),
+  (" until this enchantment leaves the battlefield", .whileInZone .this .battlefield),
+  (" until this leaves the battlefield", .whileInZone .this .battlefield),
   (" this turn", .untilEndOfTurn)
 ]
 
@@ -1103,11 +1089,11 @@ def peelTrailingDuration (raw : String) (ctx? : Option DiscourseCtx := none) : S
   for (sfx, dur) in trailingDurationSuffixes do
     if let some b := sl.dropSuffixLow? sfx then
       return (b, some dur)
-  -- `" for as long as you control this permanent/creature"` (keep `can't become untapped` as `.whileOnBattlefield .this`)
+  -- `" for as long as you control this permanent/creature"` (keep `can't become untapped` as `.whileInZone .this .battlefield`)
   for sfx in trailingControlDurationSuffixes do
     if let some b := sl.dropSuffixLow? sfx then
       let dur : DurationExpr :=
-        if (lower b).contains "can't become untapped" then .whileOnBattlefield .this
+        if (lower b).contains "can't become untapped" then .whileInZone .this .battlefield
         else .whileControlledBy .this .you
       return (b, some dur)
   -- `" for as long as <obj> has a <kind> counter on it"` (`Minas Morgul, Dark Fortress`, `Promise of Loyalty`)

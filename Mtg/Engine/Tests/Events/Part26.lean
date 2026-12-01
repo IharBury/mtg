@@ -360,7 +360,7 @@ section Phase60Item2EventAlignment
   --     unpreventable hit and 0 times when target already departed; standalone unpreventable
   --     damage removes both `.shield` and `.loyalty` cleanly!
   let healPwDef : CardDef := {
-    creature "P60i2 HealShieldPW" ManaCost.zero #["Bear"] 4 4 with
+    creature "P60i2 HealShieldPW" ManaCost.zero #[.bear] 4 4 with
     types := #[.creature, .planeswalker]
     loyalty := some 3
     staticAbilities := #[
@@ -393,7 +393,7 @@ section Phase60Item2EventAlignment
     goneClearedCount == 0
 
   -- 2c. `fightCreatures` & mixed/`trackExcess` `execDamage` pause-safety & deferral:
-  let bigBear : CardDef := creature "P60i2 BigBear" ManaCost.zero #["Bear"] 4 4
+  let bigBear : CardDef := creature "P60i2 BigBear" ManaCost.zero #[.bear] 4 4
   let gFight0 := addPermanent (addPermanent g0 bigBear p0 p0) hero p1 p1
   let fSrcId := (gFight0.permanentsOf p0).find? (·.name == bigBear.name) |>.get!.id
   let fDstId := (gFight0.permanentsOf p1).find? (·.name == hero.name) |>.get!.id
@@ -549,7 +549,7 @@ section Phase60Item3EventAlignment
   --     sacrifices at `.endOfCombat`; expanded `Myriad` excludes defending player and creates
   --     `.endOfCombatExile` delayed trigger that exiles at `.endOfCombat`!
   let decayedDef : CardDef := {
-    creature "P60i3 DecayedZombie" ManaCost.zero #["Zombie"] 2 2 with
+    creature "P60i3 DecayedZombie" ManaCost.zero #[.zombie] 2 2 with
     keywords := #[.simple .decayed]
   }
   let gDec0 := addPermanent g0 decayedDef p0 p0
@@ -559,7 +559,7 @@ section Phase60Item3EventAlignment
   let gDecEoc := gDecResolved.beginStep .endOfCombat
   let gDecAfter := if !gDecEoc.stack.isEmpty then gDecEoc.resolveTop else gDecEoc
   let myriadDef : CardDef := {
-    creature "P60i3 MyriadKnight" ManaCost.zero #["Knight"] 3 3 with
+    creature "P60i3 MyriadKnight" ManaCost.zero #[.knight] 3 3 with
     keywords := #[.simple .myriad]
   }
   -- 2-player game: defending player is `p1`, so NO other opponent exists -> Myriad creates 0 tokens!
@@ -597,7 +597,7 @@ section Phase60Item3EventAlignment
   -- 3c. Authoritative state checks for face-down stack Morph, multi-player goad, Ring-bearer,
   --     and `.command` emblem creation (replaces retired `mkHistoricalGameAt` checks):
   let morphDef : CardDef := {
-    creature "P60i3 MorphCard" (ManaCost.ofGenericAndColor 3 .green) #["Beast"] 4 4 with
+    creature "P60i3 MorphCard" (ManaCost.ofGenericAndColor 3 .green) #[.beast] 4 4 with
     keywords := #[.morph (CostSpec.ofItems #[.mana (ManaCost.ofGeneric 2)])]
   }
   let gStackFd0 := insertObject g0 morphDef p0 .stack
@@ -690,7 +690,7 @@ section Phase60Item3EventAlignment
     gSorcFlash.timingAllowsCast p0 sorcDef (card? := some (gSorcFlash.object! sorcHandId)) &&
     fdLkiObj.printed.name == "VisibleExile" &&
     EvalExpr.viewManaCost g0 (.lki fdExileEo) == ManaCost.ofGeneric 4 &&
-    EvalExpr.viewHasKeyword g0 (.lki fdExileEo) .flying &&
+    EvalExpr.viewHasKeyword g0 (.lki fdExileEo) (.simple .flying) &&
     gProtRuleRev.activeEffects.size == gGs.activeEffects.size
 
   -- 3e. Layer-6 Flashback (`Costs` + `Timing`), Layer-6 Morph (`mayPlayFromLibraryTop`),
@@ -737,7 +737,7 @@ section Phase60Item3EventAlignment
   let gMorphProposed := mustApply gMorphKickCol p0 (.cast mkHandId)
   let gMorphAnnounced := mustApply gMorphProposed p0 (.announceAlternativeCast true)
   let sneakXDef : CardDef := {
-    creature "P60i3 SneakX" { symbols := #[.x, .colored .blue] } #["Ninja"] 2 2 with
+    creature "P60i3 SneakX" { symbols := #[.x, .colored .blue] } #[.ninja] 2 2 with
     types := #[.creature]
   }
   let sneakLordDef : CardDef := {
@@ -826,7 +826,7 @@ section Phase60Item4EventAlignment
         (.grantKeywords #[.morph (CostSpec.ofItems #[.mana (ManaCost.ofGeneric 2)])])
     ]
   }
-  let bigBearDef : CardDef := creature "P60i4 BigBear" (ManaCost.ofGeneric 7) #["Bear"] 5 5
+  let bigBearDef : CardDef := creature "P60i4 BigBear" (ManaCost.ofGeneric 7) #[.bear] 5 5
   let gOrigMorph0 :=
     (insertObject (addPermanent g0 morphGrantExDef p0 p0) bigBearDef p0 .exile).record
       (GameEvent.manaAdded g0.turnNumber p0 #[{ mana := .colorless }, { mana := .colorless }, { mana := .colorless }])
@@ -884,7 +884,7 @@ section Phase60Item4EventAlignment
   -- 4d. Non-mana `crewExcludesSelf`: custom `.tapObjects (.totalPowerAtLeast 2)` WITHOUT
   --     `.otherThan .this` allows a 2/2 creature to tap itself when `!ab.cost.tap`!
   let selfCrewDef : CardDef := {
-    creature "P60i4 SelfCrew" ManaCost.zero #["Bear"] 2 2 with
+    creature "P60i4 SelfCrew" ManaCost.zero #[.bear] 2 2 with
     activatedAbilities := #[{
       cost := CostSpec.ofItems #[.tapObjects (.totalPowerAtLeast (.const 2)) (.all #[.hasType .creature, .tapped false, .controlledBy .you])]
       effect := Effect.gainLife 2
@@ -1057,7 +1057,7 @@ section Phase60Item4EventAlignment
       mustApply gCopyMultiPrompt q (.cast ids[0]!)
     | _ => gCopyMultiPrompt
   let nonCardTok : CardDef := {
-    creature "P60i4 NonCardTok" ManaCost.empty #["Goblin"] 1 1 with
+    creature "P60i4 NonCardTok" ManaCost.empty #[.goblin] 1 1 with
     isToken := true
   }
   let (gTokZone0, tokObj) := g0.createOneToken p0 nonCardTok (cause := some testCause)

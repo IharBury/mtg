@@ -59,7 +59,7 @@ open Mtg.Engine.Tests
       .hasSubtype (.literal .timeLord),
       .hasType .creature,
       .controlledBy .opponent,
-      .not (.hasKeyword .flying)
+      .not (.hasKeyword (.simple .flying))
     ]
   | none => false
 
@@ -71,7 +71,7 @@ open Mtg.Engine.Tests
       ObjectPred.historic,
       .controlledBy .you,
       .counterCount (some .plusOnePlusOne) .ge (.const 1),
-      .enteredThisTurn
+      .history .enteredThisTurn
     ]
   | none => false
 
@@ -92,7 +92,7 @@ open Mtg.Engine.Tests
   | some np =>
     np.filter.pred == .all #[
       .hasType .creature,
-      .dealtDamageThisTurn true (some (.player .opponent))
+      .history (.dealtDamageThisTurn true (some (.player .opponent)))
     ]
   | none => false
 
@@ -145,7 +145,7 @@ open Mtg.Engine.Tests
     { zones := .battlefield
       pred := .all #[.otherThan .this, .tapped false, .isToken false, .hasColor (.literal .white),
         .hasSupertype .legendary, .hasSubtype (.literal .human), .hasType .creature,
-        .controlledBy .you, .hasKeyword .firstStrike, .stat .power .ge (.const 3)] },
+        .controlledBy .you, .hasKeyword (.simple .firstStrike), .stat .power .ge (.const 3)] },
     { zones := .battlefield
       pred := .all #[.hasType .creature, .isKind .card, .controlledBy .you] },
     { zones := .battlefield
@@ -157,7 +157,7 @@ open Mtg.Engine.Tests
       pred := .all #[.not (.hasType .creature), .isKind .spell, .statParity .manaValue .even] },
     { zones := .battlefield
       pred := .all #[.hasType .creature, .controlledBy .opponent,
-        .counterCount (some .stun) .ge (.const 1), .attackedThisTurn] }
+        .counterCount (some .stun) .ge (.const 1), .history .attackedThisTurn] }
   ]
   fs.all fun f =>
     match parseNounPhrase (toOracleStr f) with
@@ -274,7 +274,7 @@ open Mtg.Engine.Tests
     .untilNextTurnOf .you,
     .untilNextTurnOf (.target 0),
     .untilEndOfNextTurnOf .you,
-    .whileOnBattlefield .this,
+    .whileInZone .this .battlefield,
     .untilLeavesBattlefield .this,
     .whileHasCounter .this .time,
     .whileInZone .triggerSubject .exile,
@@ -289,7 +289,7 @@ private def elf22 : CardDef := {
   name := "Test Elf"
   manaCost := ManaCost.ofGenericAndColors 1 [.green, .green]
   types := #[.creature]
-  subtypes := #["Elf", "Warrior"]
+  subtypes := #[.elf, .warrior]
   power := some (.fixed 2)
   toughness := some (.fixed 2)
   keywords := #[Keyword.vigilance]
@@ -300,7 +300,7 @@ private def legendDragon : CardDef := {
   manaCost := ManaCost.ofGenericAndColors 3 [.red, .white]
   supertypes := #[.legendary]
   types := #[.creature]
-  subtypes := #["Dragon"]
+  subtypes := #[.dragon]
   power := some (.fixed 5)
   toughness := some (.fixed 4)
   keywords := #[Keyword.flying]
@@ -317,7 +317,7 @@ private def testPw : CardDef := {
   manaCost := ManaCost.ofGenericAndColors 2 [.blue, .blue]
   supertypes := #[.legendary]
   types := #[.planeswalker]
-  subtypes := #["Jace"]
+  subtypes := #[.jace]
   loyalty := some 4
 }
 
@@ -325,14 +325,14 @@ private def testIsland : CardDef := {
   name := "Island"
   supertypes := #[.basic]
   types := #[.land]
-  subtypes := #["Island"]
+  subtypes := #[.island]
 }
 
 private def testSwamp : CardDef := {
   name := "Swamp"
   supertypes := #[.basic]
   types := #[.land]
-  subtypes := #["Swamp"]
+  subtypes := #[.swamp]
 }
 
 #guard
@@ -406,14 +406,14 @@ private def testSwamp : CardDef := {
     -- Elf has 3/3 (2/2 + +1/+1 counter), vigilance, Ring-bearer, chosen subtype/color
     EvalExpr.evalObjectPred g16 env elfView (.stat .power .eq (.const 3)) &&
     EvalExpr.evalObjectPred g16 env elfView (.statParity .power .chosenOnSource) &&
-    EvalExpr.evalObjectPred g16 env elfView (.hasKeyword .vigilance) &&
+    EvalExpr.evalObjectPred g16 env elfView (.hasKeyword (.simple .vigilance)) &&
     EvalExpr.evalObjectPred g16 env elfView (.hasDesignation .ringBearer) &&
     EvalExpr.evalObjectPred g16 env elfView (.hasSubtype .chosenOnSource) &&
     EvalExpr.evalObjectPred g16 env elfView (.hasColor .chosenOnSource) &&
     EvalExpr.evalObjectPred g16 env elfView (.counterCount (some .plusOnePlusOne) .ge (.const 1)) &&
     -- Dragon is legendary, flying, multicolored (2 colors), chosen name, commander identity match (red)
     EvalExpr.evalObjectPred g16 env dragonView (.colorCount .ge 2) &&
-    EvalExpr.evalObjectPred g16 env dragonView (.hasKeyword .flying) &&
+    EvalExpr.evalObjectPred g16 env dragonView (.hasKeyword (.simple .flying)) &&
     EvalExpr.evalObjectPred g16 env dragonView (.named .chosenOnSource) &&
     EvalExpr.evalObjectPred g16 env dragonView (.hasColor .commanderIdentity) &&
     -- Planeswalker loyalty is counter count on battlefield (CR 209.2 / 306.5b)
@@ -471,7 +471,7 @@ private def testSwamp : CardDef := {
     !EvalExpr.evalCondition g16 env (.turnHistory (.eventOccurredLastTurn .any (.permanentDied (.hasType .creature)))) &&
     EvalExpr.evalDuration g16 env .untilEndOfTurn == some .untilEndOfTurn &&
     EvalExpr.evalDuration g16 env (.untilNextTurnOf .you) == some (.untilNextTurnOf p0) &&
-    EvalExpr.evalDuration g16 env (.whileOnBattlefield .this) == some (.whileSourceOnBattlefield pwId) &&
+    EvalExpr.evalDuration g16 env (.whileInZone .this .battlefield) == some (.whileSourceOnBattlefield pwId) &&
     EvalExpr.evalDuration g16 env (.untilLeavesBattlefield (.target 0)) == some (.untilSourceLeaves dragonId) &&
     EvalExpr.evalDuration g16 env (.whileHasCounter .this .loyalty) == some (.whileSourceHasCounter pwId .loyalty) &&
     EvalExpr.evalDuration g16 env (.whileInZone (.target 0) .graveyard) == some (.whileInZone dragonId (.graveyard p0)) &&
@@ -561,7 +561,7 @@ private def testVehicle : CardDef := {
   name := "Test Skyship"
   manaCost := ManaCost.ofGeneric 3
   types := #[.artifact]
-  subtypes := #["Vehicle"]
+  subtypes := #[.vehicle]
   power := some (.fixed 4)
   toughness := some (.fixed 4)
 }
@@ -570,7 +570,7 @@ private def testColossus : CardDef := {
   name := "Test Colossus"
   manaCost := ManaCost.ofGenericAndColors 4 [.green]
   types := #[.creature]
-  subtypes := #["Giant"]
+  subtypes := #[.giant]
   power := some (.fixed 5)
   toughness := some (.fixed 5)
 }
@@ -854,13 +854,13 @@ private def testColossus : CardDef := {
     name := "Test Spacecraft"
     manaCost := ManaCost.ofGeneric 3
     types := #[.artifact]
-    subtypes := #["Spacecraft"]
+    subtypes := #[.spacecraft]
   }
   let testBattle : CardDef := {
     name := "Test Siege"
     manaCost := ManaCost.ofGeneric 3
     types := #[.battle]
-    subtypes := #["Siege"]
+    subtypes := #[.siege]
     defense := some 5
   }
   let g1 := insertObject g0 testVehicle p0 (.graveyard p0)

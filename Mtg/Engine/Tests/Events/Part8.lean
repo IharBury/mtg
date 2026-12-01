@@ -261,7 +261,7 @@ section Phase39Item2EventAlignment
       (.addPlayer { id := p3, name := "Jace" })
   let auraDef : CardDef := { name := "P39i2 Aura", types := #[.enchantment] }
   let morphDef : CardDef := {
-    creature "P39i2 Morph" ManaCost.empty #["Human"] 2 2 with keywords := #[.morph (CostSpec.ofGeneric 1)]
+    creature "P39i2 Morph" ManaCost.empty #[.human] 2 2 with keywords := #[.morph (CostSpec.ofGeneric 1)]
   }
 
   -- 2a. Delimited `.proposalScope` unwind vs pre-proposal outer tasks:
@@ -472,7 +472,7 @@ section Phase39Item3EventAlignment
       (.addPlayer { id := p3, name := "Jace" })
   let hostDef : CardDef := { name := "P39i3 Host", types := #[.artifact] }
   let sagaDef : CardDef := {
-    name := "P39i3 Saga", types := #[.enchantment], subtypes := #["Saga"]
+    name := "P39i3 Saga", types := #[.enchantment], subtypes := #[.saga]
     triggeredAbilities := #[TriggeredAbility.sagaChapter 2 (Effect.gainLife 1)]
   }
   let cageDef : CardDef := { name := "P39i3 Cage", types := #[.enchantment] }
@@ -894,7 +894,7 @@ section Phase39Item4EventAlignment
   -- 4d. `Casting.completeTurnFaceUp` entry guard (`g.over` / `!g.stillInGame caster`), `.chooseLegend` prompt preservation,
   --     post-reconcile `flushQueuedLinkedExile` + `.chooseReplacement` pause ordering, and `.finishTurnFaceUp` trampoline resume:
   let flyerMorphDef : CardDef := {
-    creature "P39i4 SkyMorph" ManaCost.empty #["Bird"] 2 2 with
+    creature "P39i4 SkyMorph" ManaCost.empty #[.bird] 2 2 with
     keywords := #[Keyword.flying, .morph (CostSpec.ofGeneric 1)]
   }
   let gTfBase :=
@@ -993,7 +993,7 @@ section Phase40Item1EventAlignment
   let leyADef : CardDef := { name := "P40i1 LeyA", types := #[.enchantment] }
   let leyBDef : CardDef := { name := "P40i1 LeyB", types := #[.enchantment] }
   let morphDef : CardDef := {
-    creature "P40i1 Morph" ManaCost.empty #["Human"] 2 2 with keywords := #[.morph (CostSpec.ofGeneric 1)]
+    creature "P40i1 Morph" ManaCost.empty #[.human] 2 2 with keywords := #[.morph (CostSpec.ofGeneric 1)]
   }
 
   -- 1a. Quiet `reconcilePostReplayDepartures` (`continueCheckpointReplay ... true`), `wasSuppressed` preservation in
@@ -1222,9 +1222,9 @@ section Phase40Item1EventAlignment
   --     legend-source departure invalidation), `finishSbaSweep` live filtering + `leftTheGame` skip,
   --     shared `keepLegend`, and `Agent.choose` / `Game.applyIdle` live filtering:
   let legDef : CardDef := { bear with name := "P40i1 Legend", supertypes := #[.legendary] }
-  let fragileLordDef : CardDef := creature "P40i1 FragileLord" ManaCost.empty #["Wizard"] 1 0
+  let fragileLordDef : CardDef := creature "P40i1 FragileLord" ManaCost.empty #[.wizard] 1 0
   let p2LandDef : CardDef := { name := "P40i1 Forest", types := #[.land] }
-  let eqDef : CardDef := { name := "P40i1 Spear", types := #[.artifact], subtypes := #["Equipment"] }
+  let eqDef : CardDef := { name := "P40i1 Spear", types := #[.artifact], subtypes := #[.equipment] }
   let gLeg0 :=
     (addPermanent (addPermanent (addPermanent g4 legDef p0 p0) legDef p0 p0) legDef p0 p0).checkSBA
   let legIds := match gLeg0.pending with | .chooseLegend _ _ ids => ids | _ => #[]
@@ -1380,12 +1380,12 @@ section Phase40Item2EventAlignment
   let p1 : PlayerId := ⟨1⟩
   let p2 : PlayerId := ⟨2⟩
   let g3 := miniAfterDraw.change (.addPlayer { id := p2, name := "Liliana" })
-  let srcDef : CardDef := creature "P40i2 Src" ManaCost.empty #["Construct"] 4 4
+  let srcDef : CardDef := creature "P40i2 Src" ManaCost.empty #[.construct] 4 4
   let leyADef : CardDef := { name := "P40i2 LeyA", types := #[.enchantment] }
   let leyBDef : CardDef := { name := "P40i2 LeyB", types := #[.enchantment] }
   let prepSpellFace : SubFace := { kind := .prepare, name := "P40i2 PrepSpell" }
   let prepCreatureDef : CardDef := {
-    creature "P40i2 PrepMage" ManaCost.empty #["Wizard"] 2 2 with
+    creature "P40i2 PrepMage" ManaCost.empty #[.wizard] 2 2 with
     subFaces := #[prepSpellFace]
   }
 
@@ -1547,7 +1547,7 @@ section Phase40Item3EventAlignment
   let p1 : PlayerId := ⟨1⟩
   let p2 : PlayerId := ⟨2⟩
   let g3 := miniAfterDraw.change (.addPlayer { id := p2, name := "Liliana" })
-  let srcDef : CardDef := creature "P40i3 Src" ManaCost.empty #["Construct"] 3 3
+  let srcDef : CardDef := creature "P40i3 Src" ManaCost.empty #[.construct] 3 3
   let leyADef : CardDef := { name := "P40i3 LeyA", types := #[.enchantment] }
   let leyBDef : CardDef := { name := "P40i3 LeyB", types := #[.enchantment] }
   let noTrampleScope : ObjectScope := .creaturesWithout #[Keyword.trample]
@@ -1872,7 +1872,7 @@ section Phase40Item4EventAlignment
   -- 4c. Zero-mana `.turnFaceUp`, `sacrificeForActivation` `needsDiscardCard`,
   --     and CR 116.2b `caster` priority across post-turn-face-up `linkedExile` `.chooseReplacement` pause:
   let morphZero : CardDef :=
-    { creature "P40i4 ZeroMorph" ManaCost.empty #["Human"] 3 3 with keywords := #[.morph CostSpec.empty] }
+    { creature "P40i4 ZeroMorph" ManaCost.empty #[.human] 3 3 with keywords := #[.morph CostSpec.empty] }
   let leyADef4 : CardDef := { name := "P40i4 LeyA", types := #[.enchantment] }
   let leyBDef4 : CardDef := { name := "P40i4 LeyB", types := #[.enchantment] }
   let gMfZero0 := (addPermanent g3 morphZero p1 p1).change (.priority p1)
@@ -1973,7 +1973,7 @@ section Phase40Item4EventAlignment
   let pwXDef : CardDef := {
     name := "P40i4 HybridPW"
     types := #[.planeswalker, .creature]
-    subtypes := #["Construct"]
+    subtypes := #[.construct]
     power := some (.fixed 2)
     toughness := some (.fixed 2)
     loyalty := some 5
@@ -2006,7 +2006,7 @@ section Phase40Item4EventAlignment
     effect := Effect.addMana #[.colored .green]
   }
   let dorkXDef : CardDef := {
-    creature "P40i4 DorkX" ManaCost.empty #["Elf", "Druid"] 1 1 with
+    creature "P40i4 DorkX" ManaCost.empty #[.elf, .druid] 1 1 with
     keywords := #[Keyword.haste]
     activatedAbilities := #[manaAb, tapXAb]
   }

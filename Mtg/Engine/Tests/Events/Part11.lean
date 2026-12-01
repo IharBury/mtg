@@ -153,7 +153,7 @@ section Phase45Item1EventAlignment
     match Start.start cfg2hg1 with
     | .ok g => (keepOpeningHands g 30).advanceStep
     | .error e => panic! e
-  let zeroToughDef : CardDef := creature "P45i1 ZeroWisp" ManaCost.empty #["Spirit"] 0 0
+  let zeroToughDef : CardDef := creature "P45i1 ZeroWisp" ManaCost.empty #[.spirit] 0 0
   let g2hgRes0 :=
     addPermanent
       (addPermanent (addPermanent g2hgBase zeroToughDef ⟨0⟩ ⟨0⟩) bear ⟨4⟩ ⟨4⟩)
@@ -511,7 +511,7 @@ section Phase45Item2EventAlignment
 
   -- 2b. Cease-first `Core.expireWhileSourceEffects` `.commandEmblem` ordering & `skipLogIds`,
   --     `pre.name` in `Attachments.ceaseEndingCommandEmblemsWhere`, and emblem-chain + exile-path `coDepartingIds`:
-  let eqDef2 : CardDef := { name := "P45i2 Eq", types := #[.artifact], subtypes := #["Equipment"] }
+  let eqDef2 : CardDef := { name := "P45i2 Eq", types := #[.artifact], subtypes := #[.equipment] }
   let embDef2 : CardDef := { name := "P45i2 RawEmblem", types := #[] }
   let maskedEmbDef2 : CardDef := { name := "P45i2 MaskedEmblem", types := #[] }
   let gCeaseFirst0 :=
@@ -859,13 +859,13 @@ section Phase45Item4EventAlignment
 
   -- 4a. CR 601.2h `Casting.preferredManaTap` tap-cost reservation & CR 302.6 live tap-mana partitioning:
   let dork22Def : CardDef := {
-    creature "P45i4 ElfDork" ManaCost.empty #["Elf", "Druid"] 2 2 with
+    creature "P45i4 ElfDork" ManaCost.empty #[.elf, .druid] 2 2 with
     activatedAbilities := #[ActivatedAbility.manaAbility (.sequence #[(.colored .green, .const 1)])]
   }
   let crew1ManaVehDef : CardDef := {
     name := "P45i4 ManaSkiff"
     types := #[.artifact]
-    subtypes := #["Vehicle"]
+    subtypes := #[.vehicle]
     power := some (.fixed 4)
     toughness := some (.fixed 4)
     activatedAbilities := #[
@@ -903,7 +903,7 @@ section Phase45Item4EventAlignment
   let gSickCrewDone := mustApply gSickCrewProp p0 (.choosePermanents #[sickDork.id])
 
   -- Under-powered (`1/1` for `Crew 2`) and under-sized (`1` artifact for `.tapTwoUntappedArtifacts`) rejected by `Agent.chooseActivate`:
-  let tiny11Def : CardDef := creature "P45i4 Tiny11" ManaCost.empty #["Scout"] 1 1
+  let tiny11Def : CardDef := creature "P45i4 Tiny11" ManaCost.empty #[.scout] 1 1
   let tapTwoArtDef : CardDef := {
     name := "P45i4 TwoArtEngine"
     types := #[.enchantment]
@@ -932,7 +932,7 @@ section Phase45Item4EventAlignment
   let treasureTokDef4 : CardDef := {
     name := "Treasure"
     types := #[.artifact]
-    subtypes := #["Treasure"]
+    subtypes := #[.treasure]
     isToken := true
     activatedAbilities := #[{
       cost := CostSpec.ofItems #[.tapSelf, .sacrifice (.exact 1) .self]
@@ -1062,7 +1062,7 @@ section Phase45Item4EventAlignment
   let crewPlusTapVehDef : CardDef := {
     name := "P45i4 CrewTapSkiff"
     types := #[.artifact]
-    subtypes := #["Vehicle"]
+    subtypes := #[.vehicle]
     power := some (.fixed 4)
     toughness := some (.fixed 4)
     activatedAbilities := #[
@@ -1082,7 +1082,7 @@ section Phase45Item4EventAlignment
       p0 (.choosePermanents #[ctHeroId])
 
   -- `sacrificeEquipmentAttachedToSource`: `needsBattlefieldSource` reservation + `laterSacAttachedEquip` disjointness:
-  let eqDef4 : CardDef := { name := "P45i4 Blade", types := #[.artifact], subtypes := #["Equipment"] }
+  let eqDef4 : CardDef := { name := "P45i4 Blade", types := #[.artifact], subtypes := #[.equipment] }
   let armedArtHeroDef : CardDef := {
     name := "P45i4 ArmedConstruct"
     types := #[.artifact, .creature]
@@ -1123,7 +1123,7 @@ section Phase45Item4EventAlignment
   let crewSacVehDef : CardDef := {
     name := "P45i4 SacSkiff"
     types := #[.artifact]
-    subtypes := #["Vehicle"]
+    subtypes := #[.vehicle]
     power := some (.fixed 4)
     toughness := some (.fixed 4)
     activatedAbilities := #[{
@@ -1134,7 +1134,7 @@ section Phase45Item4EventAlignment
   let crewTapVehDef : CardDef := {
     name := "P45i4 TapSkiff"
     types := #[.artifact]
-    subtypes := #["Vehicle"]
+    subtypes := #[.vehicle]
     power := some (.fixed 4)
     toughness := some (.fixed 4)
     activatedAbilities := #[{

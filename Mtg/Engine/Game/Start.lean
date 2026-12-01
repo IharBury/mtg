@@ -45,10 +45,8 @@ def materializeSeat (g : Game) (seatIdx : Nat) (seat : Seat) (teamSize : Nat := 
     if !seat.commanderCreatureTypes.isEmpty then seat.commanderCreatureTypes
     else
       seat.commanders.foldl (fun acc c =>
-        c.subtypes.foldl (fun acc s =>
-          match (CardSubtype.ofOracle? s).filter CardSubtype.isCreatureType with
-          | some sub => if acc.contains sub then acc else acc.push sub
-          | none => acc) acc) #[]
+        c.subtypes.foldl (fun acc sub =>
+          if sub.isCreatureType && !acc.contains sub then acc.push sub else acc) acc) #[]
   -- CR 400.11b: sideboard cards are outside the game. They become objects
   -- only when an effect reaches outside the game.
   -- CR 810.4 / 810.11: shared starting life total is 30 for a two-player team,

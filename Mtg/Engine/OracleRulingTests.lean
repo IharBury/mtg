@@ -886,7 +886,7 @@ def giftCopied : Game :=
 -/
 
 def shadowCreature : CardDef :=
-  creature "Shadow Scout" (ManaCost.ofGeneric 1) #["Wraith"] 1 1
+  creature "Shadow Scout" (ManaCost.ofGeneric 1) #[.wraith] 1 1
     (keywords := #[Keyword.shadow])
 
 /-- Ruling 67: a shadow counter grants shadow. -/
@@ -925,7 +925,7 @@ def shadowCannotBlock : Bool :=
 
 def shadowCanBlockShadow : Game :=
   let g := addPermanent shadowBlockSetup
-    (creature "Wraith Guard" (ManaCost.ofGeneric 1) #["Wraith"] 1 1
+    (creature "Wraith Guard" (ManaCost.ofGeneric 1) #[.wraith] 1 1
       (keywords := #[Keyword.shadow])) ⟨1⟩ ⟨1⟩
   g
 
@@ -939,7 +939,7 @@ def shadowCanBlockShadowOk : Bool :=
 /-- Ruling 245: once blocked, gaining or losing shadow does not undo the block. -/
 def shadowRemainsBlocked : Game :=
   let g := addPermanent (addPermanent started grizzlyBears ⟨0⟩ ⟨0⟩)
-    (creature "Chump" (ManaCost.ofGeneric 1) #["Human"] 1 1) ⟨1⟩ ⟨1⟩
+    (creature "Chump" (ManaCost.ofGeneric 1) #[.human] 1 1) ⟨1⟩ ⟨1⟩
   let atk := namedPermanent g "Grizzly Bears"
   let g := (g.markAttacking atk.id).markBlocked atk.id
   let blk := namedPermanent g "Chump"
@@ -1081,7 +1081,7 @@ def cascadeExilesOk : Bool :=
 /-- Ruling 113: an Adventure card's resulting permanent spell must also be
 cheaper. Smaug (MV 6) is cheaper than 8; the test card with MV 9 is not. -/
 def expensiveCreature : CardDef :=
-  creature "Costly Beast" (ManaCost.ofGeneric 9) #["Beast"] 9 9
+  creature "Costly Beast" (ManaCost.ofGeneric 9) #[.beast] 9 9
 
 /-- Ruling 113: the resulting spell's mana value must be less than the
 cascade spell's. A 9-mana creature cannot be cast off an 8-mana cascade. -/
@@ -1171,7 +1171,7 @@ def tenWithAscendOk : Bool :=
 
 /-- Ruling 223: a 0/0 tenth permanent that then dies still leaves the blessing. -/
 def zeroAscend : CardDef :=
-  legendaryCreature "Zero Blessing" ManaCost.empty #["Spirit"] 0 0
+  legendaryCreature "Zero Blessing" ManaCost.empty #[.spirit] 0 0
     (keywords := #[Keyword.ascend])
 
 def blessingFromZero : Game :=

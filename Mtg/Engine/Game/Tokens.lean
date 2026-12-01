@@ -15,7 +15,7 @@ namespace Game
 def treasureToken : CardDef := {
   name := "Treasure"
   types := #[.artifact]
-  subtypes := #["Treasure"]
+  subtypes := #[.treasure]
   activatedAbilities := #[ActivatedAbility.manaTapSacrificeAnyColor]
   isToken := true
 }
@@ -27,7 +27,7 @@ def creatureToken (name : String) (subtypes : Array CardSubtype)
     (types : Array CardType := #[.creature]) : CardDef := {
   name
   types
-  subtypes := subtypes.map CardSubtype.englishName
+  subtypes
   power := some (.fixed power)
   toughness := some (.fixed toughness)
   colorIndicator := color.map ColorSet.singleton
@@ -217,7 +217,7 @@ def createOneToken (g : Game) (controller : PlayerId) (printed : CardDef)
 def armyToken (subtype : CardSubtype) : CardDef := {
   name := s!"{subtype} Army"
   types := #[.creature]
-  subtypes := #[subtype.englishName, "Army"]
+  subtypes := #[subtype, .army]
   power := some (.fixed 0)
   toughness := some (.fixed 0)
   colorIndicator := some (ColorSet.singleton .black)
@@ -237,7 +237,7 @@ def zombieArmyToken : CardDef := armyToken .zombie
 def foodToken : CardDef := {
   name := "Food"
   types := #[.artifact]
-  subtypes := #["Food"]
+  subtypes := #[.food]
   activatedAbilities := #[{
     cost := CostSpec.ofItems #[.mana (ManaCost.ofGeneric 2), .tapSelf, .sacrifice (.exact 1) .self]
     effect := Effect.gainLife 3
@@ -265,7 +265,7 @@ def dragonToken : CardDef :=
 def clueToken : CardDef := {
   name := "Clue"
   types := #[.artifact]
-  subtypes := #["Clue"]
+  subtypes := #[.clue]
   activatedAbilities := #[{
     cost := CostSpec.ofItems #[.mana (ManaCost.ofGeneric 2), .sacrifice (.exact 1) .self]
     effect := Effect.abilityDraw 1
@@ -282,7 +282,7 @@ that cannot be spent to cast a nonartifact spell. -/
 def vibraniumToken : CardDef := {
   name := "Vibranium"
   types := #[.artifact]
-  subtypes := #["Vibranium"]
+  subtypes := #[.vibranium]
   keywords := #[Keyword.indestructible]
   activatedAbilities := #[ActivatedAbility.manaSimple .colorless (some .cantNonartifact)]
   isToken := true
@@ -292,7 +292,7 @@ def vibraniumToken : CardDef := {
 def heartwoodToken : CardDef := {
   name := "Heartwood"
   types := #[.artifact]
-  subtypes := #["Heartwood"]
+  subtypes := #[.heartwood]
   colorIndicator := some ((ColorSet.singleton .red).insert .green)
   activatedAbilities := #[ActivatedAbility.manaAbility
     (.oneOf (.explicit #[.colored .red, .colored .green]) (.const 1))]
@@ -304,7 +304,7 @@ def heartwoodToken : CardDef := {
 def jacePlaneswalkerToken : CardDef := {
   name := "Jace"
   types := #[.planeswalker]
-  subtypes := #["Jace"]
+  subtypes := #[.jace]
   colorIndicator := some (ColorSet.singleton .blue)
   loyalty := some 0
   isToken := true
@@ -334,12 +334,12 @@ def predefinedTokenPrinted : PredefinedToken → CardDef
   | .incubator => {
       name := "Incubator"
       types := #[.artifact]
-      subtypes := #["Incubator"]
+      subtypes := #[.incubator]
       isToken := true
       otherFace := some {
         name := "Phyrexian Token"
         types := #[.artifact, .creature]
-        subtypes := #["Phyrexian"]
+        subtypes := #[.phyrexian]
         power := some (.fixed 0)
         toughness := some (.fixed 0)
         isToken := true }
@@ -349,7 +349,7 @@ def predefinedTokenPrinted : PredefinedToken → CardDef
   | .map => {
       name := "Map"
       types := #[.artifact]
-      subtypes := #["Map"]
+      subtypes := #[.map]
       isToken := true
       activatedAbilities := #[
         { effect := {
@@ -361,7 +361,7 @@ def predefinedTokenPrinted : PredefinedToken → CardDef
   | .junk => {
       name := "Junk"
       types := #[.artifact]
-      subtypes := #["Junk"]
+      subtypes := #[.junk]
       isToken := true
       activatedAbilities := #[
         { effect := {
@@ -374,7 +374,7 @@ def predefinedTokenPrinted : PredefinedToken → CardDef
   | .lander => {
       name := "Lander"
       types := #[.artifact]
-      subtypes := #["Lander"]
+      subtypes := #[.lander]
       isToken := true
       activatedAbilities := #[
         { effect := Effect.searchBasicLandTapped
@@ -382,7 +382,7 @@ def predefinedTokenPrinted : PredefinedToken → CardDef
   | .mutagen => {
       name := "Mutagen"
       types := #[.artifact]
-      subtypes := #["Mutagen"]
+      subtypes := #[.mutagen]
       isToken := true
       activatedAbilities := #[
         { effect := {
@@ -412,7 +412,7 @@ def buildCustomTokenPrinted (s : CustomTokenSpec) (pw tg : Option Int) : CardDef
     name := s.name?.getD defaultName
     supertypes := s.supertypes
     types := s.types
-    subtypes := s.subtypes.map CardSubtype.englishName
+    subtypes := s.subtypes
     power := pw.map .fixed
     toughness := tg.map .fixed
     loyalty := s.loyalty?
@@ -880,15 +880,12 @@ def applyCopyModification (c : CardDef) (m : CopyModification) : CardDef :=
     { c with types := merged }
   | .addSubtypes subtypes =>
     let merged := subtypes.foldl (fun acc s =>
-      let nm := s.englishName
-      if acc.contains nm then acc else acc.push nm) c.subtypes
+      if acc.contains s then acc else acc.push s) c.subtypes
     { c with subtypes := merged }
   | .replaceCreatureSubtypes subtypes =>
-    let kept := c.subtypes.filter fun nm =>
-      !(CardSubtype.ofSubtypes #[nm]).any (·.isCreatureType)
+    let kept := c.subtypes.filter (!·.isCreatureType)
     let merged := subtypes.foldl (fun acc s =>
-      let nm := s.englishName
-      if acc.contains nm then acc else acc.push nm) kept
+      if acc.contains s then acc else acc.push s) kept
     { c with subtypes := merged }
   | .addColors colors =>
     if colors.isColorless then c

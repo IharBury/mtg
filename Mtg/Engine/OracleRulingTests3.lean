@@ -1122,7 +1122,7 @@ def testSagaFourChapters : CardDef :=
   -- No rules text: the chapter list below is the fixture, including a chapter
   -- line that is not one of the modeled Oracle effects.
   enchantment "Test Saga" (ManaCost.ofGeneric 1) ""
-    (subtypes := #["Saga"])
+    (subtypes := #[.saga])
     (triggeredAbilities := #[
       TriggeredAbility.sagaChapter 1 (Effect.chapterDraw 1),
       TriggeredAbility.sagaChapter 2 (Effect.chapterDraw 1),

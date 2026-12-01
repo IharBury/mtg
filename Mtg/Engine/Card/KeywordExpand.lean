@@ -46,12 +46,7 @@ inductive SpecialActionSpec where
   /-- Suspend from hand special action (CR 702.62a / 116.2f): pay `cost` and
   exile the card from your hand with `counters` time counters on it. -/
   | suspendFromHand (counters : Nat) (cost : CostSpec)
-deriving Repr, Inhabited, BEq
-
-instance : HasTextChange SpecialActionSpec where
-  applyTextChanges tcs
-    | .turnFaceUp cost => .turnFaceUp (HasTextChange.applyTextChanges tcs cost)
-    | .suspendFromHand n cost => .suspendFromHand n (HasTextChange.applyTextChanges tcs cost)
+deriving Repr, Inhabited, BEq, HasTextChange
 
 /-- Result of expanding one or more `KeywordAbility` values directly into unified
 Phase-8 CR 113.3 abilities, special actions, costs, and prepended spell

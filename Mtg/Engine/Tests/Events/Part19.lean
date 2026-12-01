@@ -30,13 +30,13 @@ section Phase53Item1EventAlignment
     spellAbility := some { effect := Effect.gainLife 1 }
   }
   let twoDmgTrigDef : CardDef := {
-    creature "P53i1 CombatTrig" ManaCost.empty #["Warrior"] 2 2 with
+    creature "P53i1 CombatTrig" ManaCost.empty #[.warrior] 2 2 with
     triggeredAbilities := #[
       TriggeredAbility.mkTrigger (.damageDealt (.sameAs .this) .any (combatOnly := true)) (Effect.gainLife 1),
       TriggeredAbility.mkTrigger (.damageDealt (.sameAs .this) .any (combatOnly := true)) (Effect.gainLife 2)
     ]
   }
-  let lethalAtkDef : CardDef := creature "P53i1 Lethal" ManaCost.empty #["Giant"] 25 25
+  let lethalAtkDef : CardDef := creature "P53i1 Lethal" ManaCost.empty #[.giant] 25 25
 
   -- 1a(i). `Entering.receivePriority` & `Trampoline.finishAndGrantPriority` prompt-settling
   --        priority preservation: `.driver .finishResolution` is not a control owner, so
@@ -277,11 +277,11 @@ section Phase53Item1EventAlignment
   --         `.chooseReplacement` pause with standalone `receivePriority caster` vs enclosing outer driver,
   --         deferral under an already-open `.chooseReplacement`, and outer-driver preservation):
   let morphCleanDef : CardDef := {
-    creature "P53i1 MorphClean" ManaCost.empty #["Human"] 3 3 with
+    creature "P53i1 MorphClean" ManaCost.empty #[.human] 3 3 with
     keywords := #[.morph CostSpec.empty]
   }
   let morphLegDef : CardDef := {
-    creature "P53i1 MorphLeg" ManaCost.empty #["Human"] 3 3 with
+    creature "P53i1 MorphLeg" ManaCost.empty #[.human] 3 3 with
     supertypes := #[.legendary]
     keywords := #[.morph CostSpec.empty]
   }
@@ -863,7 +863,7 @@ section Phase53Item2EventAlignment
   --         Host (controlled by p1) + Equipment (controlled by p0) phase out together;
   --         p1 concedes (host leaves game, orphaning the phased-out Equipment — sinceIdx advances
   --         to the host-departure event so it phases in on p0's untap)!
-  let bladeDef : CardDef := { name := "P53i2 Blade", types := #[.artifact], subtypes := #["Equipment"] }
+  let bladeDef : CardDef := { name := "P53i2 Blade", types := #[.artifact], subtypes := #[.equipment] }
   let gOrph0 := addPermanent (addPermanent g4 bear p1 p1) bladeDef p0 p0
   let orphHostId := (gOrph0.permanentsOf p1)[0]!.id
   let orphBladeId := (gOrph0.permanentsOf p0)[0]!.id
@@ -931,7 +931,7 @@ section Phase53Item3EventAlignment
     ]
   }
   let plainEquipDef : CardDef := {
-    name := "P53i3 PlainSword", types := #[.artifact], subtypes := #["Equipment"]
+    name := "P53i3 PlainSword", types := #[.artifact], subtypes := #[.equipment]
     activatedAbilities := #[Catalog.equipAbility (ManaCost.ofGeneric 1)]
   }
   let gInd0 := addPermanent (addPermanent g2 eqHostDef p0 p0) plainEquipDef p0 p0
@@ -954,7 +954,7 @@ section Phase53Item3EventAlignment
   let depEqObj := gInd1.object! indEqId
   let corePreDepFallbackOk :=
     gDepSrc.evalTriggerCond p0 (some depEqObj) none
-      (.exists (.filter .this (.hasKeyword .indestructible)))
+      (.exists (.filter .this (.hasKeyword (.simple .indestructible))))
 
   -- 3a(iii). `Core.isAncestrySourceId` / `ancestryManaSpentOn` on phased-out Humility-stripped *Path of Ancestry*:
   let poaDef : CardDef := {
@@ -1026,11 +1026,11 @@ section Phase53Item3EventAlignment
 
   -- 3b(iii). `lkiEventObjectAsGameObject` DFC no double-swap & `retainsPrintedAbilities == some false`:
   let backFaceDef : CardDef := {
-    creature "P53i3 BackFace" ManaCost.empty #["Wolf"] 4 4 with
+    creature "P53i3 BackFace" ManaCost.empty #[.wolf] 4 4 with
     activatedAbilities := #[Catalog.equipAbility (ManaCost.ofGeneric 1)]
   }
   let frontDfcDef : CardDef := {
-    creature "P53i3 FrontFace" (ManaCost.ofGeneric 2) #["Human"] 2 2 with
+    creature "P53i3 FrontFace" (ManaCost.ofGeneric 2) #[.human] 2 2 with
     otherFace := some backFaceDef
   }
   let swappedBack : CardDef := { backFaceDef with otherFace := some frontDfcDef }
@@ -1119,11 +1119,11 @@ section Phase53Item4EventAlignment
   -- (b) Crew-coupled non-plain mana ability (`crewPower? := some 2` + `{1}` mana cost):
   --     Sole 2/2 mana dork CANNOT pay both `{1}` and Crew 2 -> FALSE with 1 dork, TRUE with 1 dork + Forest!
   let manaDorkDef : CardDef := {
-    creature "P53i4 Dork" ManaCost.empty #["Elf"] 2 2 with
+    creature "P53i4 Dork" ManaCost.empty #[.elf] 2 2 with
     activatedAbilities := #[ActivatedAbility.manaAbility (.fixedOne (.colored .green))]
   }
   let crewManaVehDef : CardDef := {
-    name := "P53i4 CrewFilter", types := #[.artifact], subtypes := #["Vehicle"]
+    name := "P53i4 CrewFilter", types := #[.artifact], subtypes := #[.vehicle]
     activatedAbilities := #[{
       cost := {
         items := #[
@@ -1165,7 +1165,7 @@ section Phase53Item4EventAlignment
   --         Card has "You may cast this spell as though it had flash if you control a Swamp";
   --         Layer-3 text change swaps Swamp -> Forest; p0 controls a Forest on opponent's turn -> canCastFrontFace == true!
   let selfFlashSwampDef : CardDef := {
-    creature "P53i4 SwampFlash" ManaCost.zero #["Beast"] 2 2 with
+    creature "P53i4 SwampFlash" ManaCost.zero #[.beast] 2 2 with
     staticAbilities := #[
       .ruleModifying (some (.exists (.inZones { zones := #[.battlefield], owner := .ofPlayer .you } (.hasSubtype (.literal .swamp)))))
         (.play (.castAsThoughFlash .you .anyObject true none))
@@ -1184,7 +1184,7 @@ section Phase53Item4EventAlignment
 
   -- 4b(iii). `.behold` self-exclusion:
   let beholdDragonSpellDef : CardDef := {
-    creature "P53i4 BeholdDragon" ManaCost.zero #["Dragon"] 3 3 with
+    creature "P53i4 BeholdDragon" ManaCost.zero #[.dragon] 3 3 with
     spellAbility := some {
       additionalCosts := #[AdditionalCostSpec.mandatory (CostSpec.beholdOrPayGeneric .dragon 2)]
     }

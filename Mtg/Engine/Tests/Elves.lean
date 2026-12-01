@@ -67,7 +67,7 @@ def afterArchCleanup : Game := passBoth (skipTo archAndElves .end 80)
 
 /-- A 0/0 Elf survives while Archdruid is in play, and dies when it leaves. -/
 def zeroElf : CardDef :=
-  creature "Zero Elf" ManaCost.empty #["Elf"] 0 0
+  creature "Zero Elf" ManaCost.empty #[.elf] 0 0
 
 def zeroElfWithArch : Game :=
   addPermanent (addPermanent started elvishArchdruid ⟨0⟩ ⟨0⟩) zeroElf ⟨0⟩ ⟨0⟩

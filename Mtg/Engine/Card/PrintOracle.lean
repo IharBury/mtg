@@ -749,8 +749,7 @@ private def printInspectLibrary (ctx : PrintCtx) (targets : TargetSpec) (spec : 
           else
             s!"{printExprCount ctx cnt} {pS} card(s)"
       s!"{revS}put {whatS} from among them{randS} {printDestZone ctx targets dest}{sfx}"
-    | .splitIntoPiles sp ch n d1 d2 drawOpt? =>
-      let drawS := match drawOpt? with | some k => s!" (or draw {k})" | none => ""
+    | .splitIntoPiles sp ch n d1 d2 =>
       let pilesS :=
         if sp == .you && ch == .opponents && n == 2 then
           "a face-down pile and a face-up pile"
@@ -761,7 +760,7 @@ private def printInspectLibrary (ctx : PrintCtx) (targets : TargetSpec) (spec : 
       let d2S :=
         if d2 == .graveyard && d1 == .hand .controller then "into your graveyard"
         else printDestZone ctx targets d2
-      s!"separate them into {pilesS}. {chS} chooses one of the piles{drawS}. Put that pile {printDestZone ctx targets d1} and the other {d2S}"
+      s!"separate them into {pilesS}. {chS} chooses one of the piles. Put that pile {printDestZone ctx targets d1} and the other {d2S}"
     | .distributeEachOpponent dest mods =>
       s!"put one of those cards {printDestZone ctx targets dest} for each opponent{printMoveSuffix ctx targets mods}"
     | .moveAll dest mods =>
@@ -903,9 +902,9 @@ private def ruleModMentionedSlots : RuleModification → Array Nat
 private partial def trigPatMentionedSlots : TriggerPattern → Array Nat
   | .zoneChange p _ _ _ _ | .sacrifice _ p | .becomesTapped p _ _ _ | .becomesUntapped p
   | .phasesOut p | .becomesUnattached p _ | .controlLost p _ | .putCounters _ _ p
-  | .attacks p _ _ _ _ _ | .blocks p | .becomesBlocked p | .damageDealt p _ _ _ _
+  | .attacks p _ _ _ _ | .blocks p | .becomesBlocked p | .damageDealt p _ _ _ _
   | .castSpell _ p _ _ _ _ _ | .activateAbility _ p _ | .spellCountered p
-  | .stackObjectResolves p _ | .abilityTriggers p => predMentionedSlots p
+  | .stackObjectResolves p | .abilityTriggers p => predMentionedSlots p
   | .whenCond inner _ => trigPatMentionedSlots inner
   | .or a b => mergeSlots (trigPatMentionedSlots a) (trigPatMentionedSlots b)
   | _ => #[]
@@ -1007,12 +1006,18 @@ private def renderCostReduction (ctx : PrintCtx) (r : ActivationCostReduction) :
     if n > 0 then
       s!"This ability costs \{{n.toNat}} less to activate if you control a legendary creature."
     else ""
-  | .aggregate .count .one (.inZones .battlefield (.all #[.hasSubtype (.literal .equipment), .controlledBy .you])), none =>
-    "This ability costs {1} less to activate for each Equipment you control."
-  | .binary .mul (.const n) (.aggregate .count .one (.inZones .battlefield (.all #[.hasSubtype (.literal .equipment), .controlledBy .you]))), none =>
-    if n > 0 then
-      s!"This ability costs \{{n.toNat}} less to activate for each Equipment you control."
-    else ""
+  | .aggregate .count .one (.inZones .battlefield (.all #[.hasSubtype (.literal s), .controlledBy .you])), none =>
+    if s == .equipment then
+      "This ability costs {1} less to activate for each Equipment you control."
+    else
+      s!"This ability costs \{X} less to activate, where X is {toOracleStr r.amount { ctx with capitalize := false }}."
+  | .binary .mul (.const n) (.aggregate .count .one (.inZones .battlefield (.all #[.hasSubtype (.literal s), .controlledBy .you]))), none =>
+    if s == .equipment then
+      if n > 0 then
+        s!"This ability costs \{{n.toNat}} less to activate for each Equipment you control."
+      else ""
+    else
+      s!"This ability costs \{X} less to activate, where X is {toOracleStr r.amount { ctx with capitalize := false }}."
   | .const n, some (.all #[.exists (.target 0), .forAll (.target 0) (.all #[.hasType .creature, .stat .power .le (.const maxP)])]) =>
     if n > 0 then
       s!"This ability costs \{{n.toNat}} less to activate if it targets a creature with power {maxP} or less."
@@ -1033,27 +1038,48 @@ private def renderCostReduction (ctx : PrintCtx) (r : ActivationCostReduction) :
 
 namespace TriggeredAbility
 
+private def renderDefaultEventPrefix (word : TriggerWord) (grouping : BatchGrouping)
+    (limit : TriggerLimit) (p : TriggerPattern) : String :=
+  let ctx : PrintCtx :=
+    match p with
+    | .attacks (.sameAs .this) .. | .blocks (.sameAs .this) | .becomesBlocked (.sameAs .this)
+    | .zoneChange (.sameAs .this) (.inZones { zones := #[.battlefield], .. }) (.inZones { zones := #[.graveyard], .. }) _ _
+    | .zoneChange (.sameAs .this) (.inZones { zones := #[.battlefield], .. }) (.notIn .battlefield) _ _ =>
+      { selfRef := "this creature", capitalize := false }
+    | .damageDealt (.sameAs .this) .. | .damageDealt _ (.object { pred := .sameAs .this, .. }) ..
+    | .becomesTapped (.sameAs .this) .. =>
+      { selfRef := "this", capitalize := false }
+    | .becomesTarget (.object (.sameAs .this)) .. =>
+      { selfRef := "this creature", capitalize := false }
+    | _ => { selfRef := "this permanent", capitalize := false }
+  let w := word.toOracleStr
+  s!"{w} {p.renderClause ctx grouping limit}"
+
 /-- Leading `"When / Whenever / At …"` prefix rendered from `word`, `pattern`,
 `grouping`, and `limit`. -/
 private def eventPrefixPattern (word : TriggerWord) (grouping : BatchGrouping)
     (limit : TriggerLimit) : TriggerPattern → String
   | .or (.zoneChange (.sameAs .this) (.notIn .battlefield) (.inZones { zones := #[.battlefield], .. }) none none)
-        (.attacks (.sameAs .this) .any false 1 none false) =>
+        (.attacks (.sameAs .this) .any false 1 none) =>
     "Whenever this creature enters or attacks"
-  | .or (.castSpell { relation := .you, pred := .any } (.hasColor (.literal .green)) none none false none none)
-        (.zoneChange (.all #[.hasSubtype (.literal .forest), .controlledBy { relation := .you, pred := .any }])
-          (.notIn .battlefield) (.inZones { zones := #[.battlefield], .. }) none none) =>
-    "Whenever you cast a green spell and whenever a Forest you control enters"
+  | p@(.or (.castSpell { relation := .you, pred := .any } (.hasColor (.literal .green)) none none false none none)
+        (.zoneChange (.all #[.hasSubtype (.literal s), .controlledBy { relation := .you, pred := .any }])
+          (.notIn .battlefield) (.inZones { zones := #[.battlefield], .. }) none none)) =>
+    if s == .forest then
+      "Whenever you cast a green spell and whenever a Forest you control enters"
+    else renderDefaultEventPrefix word grouping limit p
   | .zoneChange (.any #[.sameAs .this, .all #[.hasSubtype (.literal s), .controlledBy _]])
       (.notIn .battlefield) (.inZones { zones := #[.battlefield], .. }) none none =>
     s!"Whenever this or another {s} you control enters"
   | .zoneChange (.any #[.sameAs .this, .all #[.isToken false, .hasSubtype (.literal s), .controlledBy _]])
       (.notIn .battlefield) (.inZones { zones := #[.battlefield], .. }) none none =>
     s!"Whenever this or another nontoken {s} you control enters"
-  | .zoneChange (.all #[.otherThan .this, .controlledBy _,
-      .any #[.hasSubtype (.literal s), .all #[.hasType .artifact, .hasSubtype (.literal .equipment)]]])
-      (.notIn .battlefield) (.inZones { zones := #[.battlefield], .. }) none none =>
-    s!"Whenever another {s} or Equipment you control enters"
+  | p@(.zoneChange (.all #[.otherThan .this, .controlledBy _,
+      .any #[.hasSubtype (.literal s), .all #[.hasType .artifact, .hasSubtype (.literal eq)]]])
+      (.notIn .battlefield) (.inZones { zones := #[.battlefield], .. }) none none) =>
+    if eq == .equipment then
+      s!"Whenever another {s} or Equipment you control enters"
+    else renderDefaultEventPrefix word grouping limit p
   | .zoneChange (.all #[.otherThan .this, .hasType .creature, .controlledBy _, .stat .power .le (.const n)])
       (.notIn .battlefield) (.inZones { zones := #[.battlefield], .. }) none none =>
     s!"Whenever another creature you control with power {n} or less enters"
@@ -1065,21 +1091,7 @@ private def eventPrefixPattern (word : TriggerWord) (grouping : BatchGrouping)
     s!"{base} while you control a creature with power {n} or greater"
   | .whenCond inner (.all #[.exists .this, .forAll .this (.hasDesignation .harnessed)]) =>
     s!"∞ — {eventPrefixPattern word grouping limit inner}"
-  | p =>
-    let ctx : PrintCtx :=
-      match p with
-      | .attacks (.sameAs .this) .. | .blocks (.sameAs .this) | .becomesBlocked (.sameAs .this)
-      | .zoneChange (.sameAs .this) (.inZones { zones := #[.battlefield], .. }) (.inZones { zones := #[.graveyard], .. }) _ _
-      | .zoneChange (.sameAs .this) (.inZones { zones := #[.battlefield], .. }) (.notIn .battlefield) _ _ =>
-        { selfRef := "this creature", capitalize := false }
-      | .damageDealt (.sameAs .this) .. | .damageDealt _ (.object { pred := .sameAs .this, .. }) ..
-      | .becomesTapped (.sameAs .this) .. =>
-        { selfRef := "this", capitalize := false }
-      | .becomesTarget (.object (.sameAs .this)) .. =>
-        { selfRef := "this creature", capitalize := false }
-      | _ => { selfRef := "this permanent", capitalize := false }
-    let w := word.toOracleStr
-    s!"{w} {p.renderClause ctx grouping limit}"
+  | p => renderDefaultEventPrefix word grouping limit p
 
 /-- Leading `"When / Whenever / At …"` prefix rendered from `ab.word`,
 `ab.pattern`, `ab.grouping`, and `ab.limit`. -/
@@ -1100,8 +1112,9 @@ def interveningClause (ab : TriggeredAbility) : String :=
         .hasType .land, .controlledBy _]))) (.const 6) =>
       ", if you control six or more lands"
     | .cmp .ge (.aggregate .count .one (.inZones .battlefield (.all #[
-        .otherThan .triggerSubject, .hasSubtype (.literal .forest), .controlledBy _]))) (.const 5) =>
-      ", if you control at least five other Forests"
+        .otherThan .triggerSubject, .hasSubtype (.literal s), .controlledBy _]))) (.const 5) =>
+      if s == .forest then ", if you control at least five other Forests"
+      else s!", if {ToOracle.toOracle { selfRef := "this permanent", capitalize := false } cond}"
     | .any #[
         .turnHistory (.eventOccurredThisTurn _ (.attackedWith (.hasSubtype (.literal sub)) 1)),
         .turnHistory (.eventOccurredThisTurn _ (.permanentEntered (.hasSubtype (.literal _))))] =>
@@ -1139,9 +1152,9 @@ private def renderConditionClause (ctx : PrintCtx) (c : Condition) : String :=
   else if c == StaticAbility.condControlPlaneswalker then "you control a planeswalker"
   else if c == StaticAbility.condControlCommander then "you control a commander"
   else if c == StaticAbility.condSelfHasCounter .shield then "this has a shield counter on it"
-  else if c == (.forAll .this (.receivedCounterThisTurn (some .plusOnePlusOne) (some .you))) then
+  else if c == (.forAll .this (.history (.receivedCounterThisTurn (some .plusOnePlusOne) (some .you)))) then
     "you've put one or more +1/+1 counters on this creature this turn"
-  else if c == (.forAll .this (.not (.dealtDamageThisTurn true none false))) then
+  else if c == (.forAll .this (.not (.history (.dealtDamageThisTurn true none false)))) then
     "they haven't dealt combat damage yet"
   else if c == (.exists (.inZones .battlefield (.all #[
       .any #[.all #[.hasType .artifact, .hasType .creature], .hasSubtype (.literal .plan)],
@@ -1182,15 +1195,17 @@ private def renderConditionClause (ctx : PrintCtx) (c : Condition) : String :=
     | .cmp .ge (.aggregate .count .one (.inZones .battlefield (.all #[.hasType .land, .controlledBy .opponent]))) (.const n) =>
       s!"your opponents control {englishNumber n.toNat} or more lands"
     | .cmp .ge (.aggregate .sum (.counterCount (some .lore))
-        (.inZones .battlefield (.all #[.hasSubtype (.literal .saga), .controlledBy .you]))) (.const n) =>
-      s!"there are {englishNumber n.toNat} or more lore counters among Sagas you control"
+        (.inZones .battlefield (.all #[.hasSubtype (.literal s), .controlledBy .you]))) (.const n) =>
+      if s == .saga then
+        s!"there are {englishNumber n.toNat} or more lore counters among Sagas you control"
+      else toOracleStr c { ctx with capitalize := false }
     | .playerPred (.matching .opponent (.metric .poisonCounters .ge (.const n))) .any =>
       s!"an opponent has {englishNumber n.toNat} or more poison counters"
     | .forAll .this (.stat .power .le (.const n)) =>
       s!"its power is {n} or less"
     | .all #[.exists (.target 0), .forAll (.target 0) (.all #[.hasType .creature, pred])] =>
       match pred with
-      | .wasDealtDamageThisTurn => "it targets a creature that was dealt damage this turn"
+      | .history .wasDealtDamageThisTurn => "it targets a creature that was dealt damage this turn"
       | .tapped true => "it targets a tapped creature"
       | .all #[.combatRole .attacking, .isToken false] => "it targets an attacking nontoken creature"
       | .combatRole .attacking => "it targets an attacking creature"
@@ -1302,12 +1317,13 @@ private def renderScopeSubject (ctx : PrintCtx) (sc : ObjectFilter) : String × 
       ("each creature you control with a +1/+1 counter on it", false)
     | [.battlefield], .all #[.otherThan .this, .hasType .creature, .controlledBy .you, .counterCount (some .plusOnePlusOne) .ge (.const 1)] =>
       ("each other creature you control with a +1/+1 counter on it", false)
-    | [.battlefield], .all #[.hasType .creature, .controlledBy .you, .receivedCounterThisTurn (some .plusOnePlusOne) (some .you)] =>
+    | [.battlefield], .all #[.hasType .creature, .controlledBy .you, .history (.receivedCounterThisTurn (some .plusOnePlusOne) (some .you))] =>
       ("each creature you control that you've put one or more +1/+1 counters on this turn", false)
-    | [.battlefield], .all #[.hasType .creature, .controlledBy .you, .hasKeyword .toxic] =>
+    | [.battlefield], .all #[.hasType .creature, .controlledBy .you, .hasKeyword (.param .toxic)] =>
       ("creatures you control with toxic", true)
-    | [.battlefield], .all #[.hasType .creature, .controlledBy .you, .hasAttachment { zones := { zones := #[.battlefield], owner := .any }, pred := .hasSubtype (.literal .equipment) }] =>
-      ("creatures you control that are equipped", true)
+    | [.battlefield], .all #[.hasType .creature, .controlledBy .you, .hasAttachment { zones := { zones := #[.battlefield], owner := .any }, pred := .hasSubtype (.literal s) }] =>
+      if s == .equipment then ("creatures you control that are equipped", true)
+      else (toOracleStr sc { ctx with plural := true, capitalize := false }, true)
     | _, _ => (toOracleStr sc { ctx with plural := true, capitalize := false }, true)
 
 private def renderDynamicModifyPT (ctx : PrintCtx) (verb : String) (p t : ValueExpr) : String :=
@@ -1321,12 +1337,14 @@ private def renderDynamicModifyPT (ctx : PrintCtx) (verb : String) (p t : ValueE
     let (k, inner) := unwrapScaled pExpr
     let perPhrase :=
       match inner with
-      | .aggregate .count .one (.inZones .battlefield (.all #[.hasSubtype (.literal .mountain), .controlledBy .you])) =>
-        "each Mountain you control"
+      | .aggregate .count .one (.inZones .battlefield (.all #[.hasSubtype (.literal s), .controlledBy .you])) =>
+        if s == CardSubtype.mountain then "each Mountain you control"
+        else toOracleStr inner { ctx with capitalize := false }
       | .aggregate .count .one (.inZones .battlefield (.all #[.otherThan .this, .hasType .artifact, .controlledBy .you])) =>
         "each other artifact you control"
-      | .aggregate .count .one (.inZones .battlefield (.all #[.hasSubtype (.literal .equipment), .attachedTo .this])) =>
-        "each Equipment attached to it"
+      | .aggregate .count .one (.inZones .battlefield (.all #[.hasSubtype (.literal s), .attachedTo .this])) =>
+        if s == CardSubtype.equipment then "each Equipment attached to it"
+        else toOracleStr inner { ctx with capitalize := false }
       | .aggregate .count .one (.inZones .battlefield (.all #[.hasType .artifact, .isToken true, .controlledBy .you])) =>
         "each artifact token you control"
       | .aggregate .count .one (.inZones .yourGraveyard (.all #[.isCard, .any #[.hasType .instant, .hasType .sorcery]])) =>
@@ -1361,8 +1379,8 @@ private def renderRuleMod (ctx : PrintCtx) (cond? : Option Condition) (rule : Ru
       some "You can't lose the game and your opponents can't win the game."
     else if flat.size == 2 then
       match flat[0]!, flat[1]! with
-      | .combat (.cantAttackPlayer (.all #[.hasType .creature, .hasKeyword .flying]) .you),
-        .combat (.cantBlockMatching (.all #[.hasType .creature, .hasKeyword .flying])
+      | .combat (.cantAttackPlayer (.all #[.hasType .creature, .hasKeyword (.simple .flying)]) .you),
+        .combat (.cantBlockMatching (.all #[.hasType .creature, .hasKeyword (.simple .flying)])
           (.all #[.hasType .creature, .controlledBy .you])) =>
         some "Creatures with flying can't attack you or block creatures you control."
       | .combat (.cantAttack s1), .combat (.cantBlock s2 none) =>
@@ -1842,9 +1860,10 @@ private def renderCostMod (ctx : PrintCtx) (cond? : Option Condition) (tgt : Cos
 
 private def renderEnchant (ctx : PrintCtx) (slot : TargetSlot) : String :=
   match slot.domain with
-  | .object _ (.any #[.hasType .artifact, .all #[.not (.hasSubtype (.literal .aura)), .hasType .enchantment]])
-  | .object _ (.any #[.hasType .artifact, .all #[.hasType .enchantment, .not (.hasSubtype (.literal .aura))]]) =>
-    "Enchant artifact or non-Aura enchantment"
+  | .object zs pred@(.any #[.hasType .artifact, .all #[.not (.hasSubtype (.literal s)), .hasType .enchantment]])
+  | .object zs pred@(.any #[.hasType .artifact, .all #[.hasType .enchantment, .not (.hasSubtype (.literal s))]]) =>
+    if s == .aura then "Enchant artifact or non-Aura enchantment"
+    else s!"Enchant {toOracleStr ({ zones := zs, pred } : ObjectFilter) { ctx with plural := false, capitalize := false }}"
   | .object _ (.all #[.hasType .creature, .controlledBy { relation := .you, pred := .any }]) =>
     "Enchant creature you control"
   | .object zs pred =>
@@ -1951,38 +1970,33 @@ private partial def printCopyModPhrase? : CopyModification → Option String
     else some s!"it has {String.intercalate " and " (qs.map fun q => s!"\"{q}\"")}"
 
 private partial def printCustomTokenNoun (s : CustomTokenSpec) : String :=
-  if s.useCardNameShorthand then
+  let supParts := s.supertypes.toList.map Supertype.oracleWord
+  let ptParts :=
+    match s.power?, s.toughness? with
+    | some p, some t => [s!"{toOracleStr p}/{toOracleStr t}"]
+    | _, _ => []
+  let colorParts :=
+    if s.colors.isColorless then ["colorless"]
+    else [String.intercalate " and " (s.colors.toList.map Color.englishName)]
+  let subtypeParts := s.subtypes.toList.map CardSubtype.englishName
+  let typeParts := s.types.toList.map CardType.oracleWord
+  let extraKws := s.abilities.filterMap fun | .keyword k => some k | _ => none
+  let kwList := KeywordAbility.toOracleList (s.keywords ++ extraKws)
+  let kwSuffix :=
+    if kwList.isEmpty then []
+    else ["with " ++ String.intercalate " and " kwList]
+  let defaultName := String.intercalate " " subtypeParts
+  let nameSuffix :=
     match s.name? with
-    | some n => s!"{n} token"
-    | none => "token"
-  else
-    let supParts := s.supertypes.toList.map Supertype.oracleWord
-    let ptParts :=
-      match s.power?, s.toughness? with
-      | some p, some t => [s!"{toOracleStr p}/{toOracleStr t}"]
-      | _, _ => []
-    let colorParts :=
-      if s.colors.isColorless then ["colorless"]
-      else [String.intercalate " and " (s.colors.toList.map Color.englishName)]
-    let subtypeParts := s.subtypes.toList.map CardSubtype.englishName
-    let typeParts := s.types.toList.map CardType.oracleWord
-    let extraKws := s.abilities.filterMap fun | .keyword k => some k | _ => none
-    let kwList := KeywordAbility.toOracleList (s.keywords ++ extraKws)
-    let kwSuffix :=
-      if kwList.isEmpty then []
-      else ["with " ++ String.intercalate " and " kwList]
-    let defaultName := String.intercalate " " subtypeParts
-    let nameSuffix :=
-      match s.name? with
-      | some n => if n == defaultName then [] else [s!"named {n}"]
-      | none => []
-    let abilityQuotes := s.abilities.toList.filterMap printGrantedAbilityQuote?
-    let abilitySuffix :=
-      if abilityQuotes.isEmpty then []
-      else ["with " ++ String.intercalate " and " (abilityQuotes.map fun q => s!"\"{q}\"")]
-    String.intercalate " "
-      (supParts ++ ptParts ++ colorParts ++ subtypeParts ++ typeParts ++
-        ["token"] ++ kwSuffix ++ nameSuffix ++ abilitySuffix)
+    | some n => if n == defaultName then [] else [s!"named {n}"]
+    | none => []
+  let abilityQuotes := s.abilities.toList.filterMap printGrantedAbilityQuote?
+  let abilitySuffix :=
+    if abilityQuotes.isEmpty then []
+    else ["with " ++ String.intercalate " and " (abilityQuotes.map fun q => s!"\"{q}\"")]
+  String.intercalate " "
+    (supParts ++ ptParts ++ colorParts ++ subtypeParts ++ typeParts ++
+      ["token"] ++ kwSuffix ++ nameSuffix ++ abilitySuffix)
 
 private partial def printTokenNoun : TokenSpec → String
   | .predefined p => p.oracleNoun
@@ -3214,8 +3228,11 @@ private partial def renderStaticReplacementOne (ctx : PrintCtx) : StaticReplacem
     "If one or more tokens would be created under your control, twice that many of those tokens are created instead."
   | .multiplyTokens _ n =>
     s!"If one or more tokens would be created under your control, {timesPhrase n} that many of those tokens are created instead."
-  | .extraTokenWith _ (.hasSubtype (.literal .food)) (.predefined .treasure) 1 =>
-    "If you would create a Food token, create a Treasure token in addition."
+  | .extraTokenWith _ pred@(.hasSubtype (.literal s)) (.predefined .treasure) 1 =>
+    if s == .food then
+      "If you would create a Food token, create a Treasure token in addition."
+    else
+      s!"If you would create a {toOracleStr pred { ctx with plural := false, capitalize := false }} token, also {printTokenCreatePhrase (.predefined .treasure) 1}."
   | .extraTokenWith _ pred tok n =>
     s!"If you would create a {toOracleStr pred { ctx with plural := false, capitalize := false }} token, also {printTokenCreatePhrase tok n}."
   | .replaceTokens _ (.all #[]) tok =>
@@ -3516,7 +3533,7 @@ private partial def renderContinuousRegular (ctx : PrintCtx) (cond? : Option Con
       | .cmp .ge (.playerMetric .graveyardSize .you) (.const _) => true
       | .exists (.inZones .battlefield (.all #[.otherThan .this, .hasSubtype (.literal _), .controlledBy .you])) => true
       | .exists (.inZones .battlefield (.all #[.hasType .planeswalker, .hasSubtype (.literal _), .controlledBy .you])) => true
-      | .forAll .this (.not (.dealtDamageThisTurn true none false)) => true
+      | .forAll .this (.not (.history (.dealtDamageThisTurn true none false))) => true
       | _ => false
     if trailing then
       let bodyNoDot := if body.endsWith "." then (body.dropEnd 1).copy else body

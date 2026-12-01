@@ -111,7 +111,7 @@ def renderColors (cs : ColorSet) : String :=
 /-- Full printed card: name, mana cost, type line, P/T, color indicator,
 `Token`, then `rules`. The rules text is not stored on the parsed `CardDef`. -/
 def formatPrintedCard (name : String) (manaCost : ManaCost)
-    (supertypes : Array Supertype) (types : Array CardType) (subtypes : Array Subtype)
+    (supertypes : Array Supertype) (types : Array CardType) (subtypes : Array CardSubtype)
     (power toughness : Option PrintedStat) (colorIndicator : Option ColorSet)
     (isToken : Bool) (rules : String) : String :=
   let cost := if manaCost.symbols.isEmpty then [] else [toString manaCost]

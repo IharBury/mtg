@@ -118,22 +118,14 @@ deriving DecidableEq, Repr, Inhabited, BEq
 inductive TurnOwnerSpec where
   | player (who : PlayerFilter)
   | controllerOf (obj : ObjectExpr)
-deriving Repr, Inhabited, BEq
-
-instance : HasTextChange TurnOwnerSpec where
-  applyTextChanges tcs spec :=
-    if tcs.isEmpty then spec
-    else
-      match spec with
-      | .player pf => .player (HasTextChange.applyTextChanges tcs pf)
-      | .controllerOf oe => .controllerOf (HasTextChange.applyTextChanges tcs oe)
+deriving Repr, Inhabited, BEq, HasTextChange
 
 /-- Endpoint zone constraint for `TriggerPattern.zoneChange`. -/
 inductive ZoneEndpointSpec where
   | any
   | inZones (zones : ZoneSetSpec)
   | notIn (zone : ZoneKind)
-deriving Repr, Inhabited, BEq
+deriving Repr, Inhabited, BEq, HasTextChange
 
 namespace ZoneEndpointSpec
 
@@ -174,29 +166,12 @@ def targetsHandOrLibrary : ZoneEndpointSpec → Bool
 
 end ZoneEndpointSpec
 
-instance : HasTextChange ZoneEndpointSpec where
-  applyTextChanges tcs spec :=
-    if tcs.isEmpty then spec
-    else
-      match spec with
-      | .inZones zs => .inZones (HasTextChange.applyTextChanges tcs zs)
-      | other => other
-
 /-- Attack destination filter for `TriggerPattern.attacks` (CR 508.3). -/
 inductive AttackTargetFilter where
   | any
   | player (who : PlayerFilter)
   | playerOrPlaneswalker (who : PlayerFilter)
-deriving Repr, Inhabited, BEq
-
-instance : HasTextChange AttackTargetFilter where
-  applyTextChanges tcs f :=
-    if tcs.isEmpty then f
-    else
-      match f with
-      | .any => .any
-      | .player pf => .player (HasTextChange.applyTextChanges tcs pf)
-      | .playerOrPlaneswalker pf => .playerOrPlaneswalker (HasTextChange.applyTextChanges tcs pf)
+deriving Repr, Inhabited, BEq, HasTextChange
 
 /-- Player action watched by `TriggerPattern.playerAction`. -/
 inductive PlayerActionTrigger where
@@ -232,15 +207,7 @@ deriving DecidableEq, Repr, Inhabited, BEq
 inductive TargetSubjectFilter where
   | object (pred : ObjectPred)
   | playerOrPermanent
-deriving Repr, Inhabited, BEq
-
-instance : HasTextChange TargetSubjectFilter where
-  applyTextChanges tcs s :=
-    if tcs.isEmpty then s
-    else
-      match s with
-      | .object p => .object (HasTextChange.applyTextChanges tcs p)
-      | .playerOrPermanent => .playerOrPermanent
+deriving Repr, Inhabited, BEq, HasTextChange
 
 /-! ## Unified `TriggerPattern` (28 constructors) -/
 
@@ -277,7 +244,7 @@ inductive TriggerPattern where
   /-- One or more matching creatures are declared as attackers (CR 508.3). -/
   | attacks (attacker : ObjectPred) (target : AttackTargetFilter := .any)
       (alone : Bool := false) (minAttackers : Nat := 1)
-      (minTotalPower? : Option Int := none) (countIntoLastKnown : Bool := false)
+      (minTotalPower? : Option Int := none)
   /-- A matching creature is declared as a blocker (CR 509.1). -/
   | blocks (blocker : ObjectPred)
   /-- A matching attacking creature becomes blocked (CR 509.3c). -/
@@ -310,8 +277,8 @@ inductive TriggerPattern where
   | playerAction (who : PlayerFilter) (action : PlayerActionTrigger)
   /-- Beginning of a step on a matching player's turn (CR 500 / 603.1). -/
   | stepBegins (step : Step) (whoseTurn : TurnOwnerSpec)
-  /-- A stack object resolves (e.g. final chapter ability of a Saga you control). -/
-  | stackObjectResolves (pred : ObjectPred) (finalSagaChapterOnly : Bool := false)
+  /-- The final chapter ability of a matching Saga resolves (CR 715.2). -/
+  | stackObjectResolves (pred : ObjectPred)
   /-- Another triggered ability triggers (CR 603.3b part 2). -/
   | abilityTriggers (source : ObjectPred := .anyObject)
   /-- Non-intervening trigger-time condition (CR 603.2: checked when the event
@@ -321,7 +288,7 @@ inductive TriggerPattern where
   /-- Disjunction of trigger patterns (e.g., `"enters or attacks"`, `"enters or dies"`).
   Each disjunct consults `pre` or `post` according to its own `usesLookBack`. -/
   | or (left right : TriggerPattern)
-deriving Repr, Inhabited, BEq
+deriving Repr, Inhabited, BEq, HasTextChange
 
 namespace TriggerPattern
 
@@ -431,12 +398,12 @@ def label : TriggerPattern → String
       match subj with
       | .sameAs .this => "enters trigger"
       | .all #[.hasType .land, .controlledBy .you] => "landfall trigger"
-      | .all #[.hasSubtype (.literal .forest), .controlledBy .you] => "forest-enters trigger"
-      | .all #[.hasSubtype (.literal .mountain), .controlledBy .you] => "mountain-enters trigger"
       | .all #[.otherThan .this, .hasSubtype (.literal s), .controlledBy .you] =>
         s!"{s.englishName}-enters trigger"
       | .all #[.hasSubtype (.literal s), .controlledBy .you] =>
-        s!"{s.englishName}-enters trigger"
+        if s == .forest then "forest-enters trigger"
+        else if s == .mountain then "mountain-enters trigger"
+        else s!"{s.englishName}-enters trigger"
       | .all #[.hasType .artifact, .controlledBy .you] => "artifact-enters trigger"
       | .all #[.isToken true, .controlledBy .you] => "token-enters trigger"
       | .all #[.hasType .creature, .controlledBy .you] => "creature-enters trigger"
@@ -469,9 +436,9 @@ def label : TriggerPattern → String
   | .putCounters _ (some .lore) (.sameAs .this) => "saga chapter"
   | .putCounters _ (some .plan) (.sameAs .this) => "plan trigger"
   | .putCounters _ _ _ => "put-counters trigger"
-  | .attacks _ _ true _ _ _ => "attacks-alone trigger"
-  | .attacks _ _ _ _ (some _) _ => "total-power-attack trigger"
-  | .attacks _ _ _ _ _ _ => "attack trigger"
+  | .attacks _ _ true _ _ => "attacks-alone trigger"
+  | .attacks _ _ _ _ (some _) => "total-power-attack trigger"
+  | .attacks _ _ _ _ _ => "attack trigger"
   | .blocks _ => "blocks trigger"
   | .becomesBlocked _ => "becomes-blocked trigger"
   | .damageDealt _ (.object { pred := .sameAs .this, .. }) false true _ => "noncombat-damage trigger"
@@ -502,8 +469,7 @@ def label : TriggerPattern → String
   | .stepBegins .beginningOfCombat _ => "begin-combat trigger"
   | .stepBegins .end _ => "end-step trigger"
   | .stepBegins _ _ => "step trigger"
-  | .stackObjectResolves _ true => "saga-chapter trigger"
-  | .stackObjectResolves _ false => "resolution trigger"
+  | .stackObjectResolves _ => "saga-chapter trigger"
   | .abilityTriggers _ => "ability-trigger trigger"
   | .whenCond inner _ => inner.label
   | .or a _ => a.label
@@ -569,79 +535,27 @@ def stepEachEndStep : TriggerPattern := .stepBegins .end (.player .any)
 def stepEnchantedControllerUpkeep : TriggerPattern :=
   .stepBegins .upkeep (.controllerOf .attachedHost)
 
-/-! ### Functorial `HasTextChange` (CR 612 / 613.1c) -/
-
-def applyTextChangesAux (tcs : Array TextChange) : TriggerPattern → TriggerPattern
-  | .zoneChange s f t v a =>
-    .zoneChange (HasTextChange.applyTextChanges tcs s) (HasTextChange.applyTextChanges tcs f)
-      (HasTextChange.applyTextChanges tcs t) v (a.map (HasTextChange.applyTextChanges tcs))
-  | .createTokens w tp =>
-    .createTokens (HasTextChange.applyTextChanges tcs w) (HasTextChange.applyTextChanges tcs tp)
-  | .sacrifice w s =>
-    .sacrifice (HasTextChange.applyTextChanges tcs w) (HasTextChange.applyTextChanges tcs s)
-  | .drawCard w ex => .drawCard (HasTextChange.applyTextChanges tcs w) ex
-  | .discard w cp cyc =>
-    .discard (HasTextChange.applyTextChanges tcs w) (HasTextChange.applyTextChanges tcs cp) cyc
-  | .becomesTapped s yt ft ck =>
-    .becomesTapped (HasTextChange.applyTextChanges tcs s) yt ft ck
-  | .becomesUntapped s => .becomesUntapped (HasTextChange.applyTextChanges tcs s)
-  | .phasesOut s => .phasesOut (HasTextChange.applyTextChanges tcs s)
-  | .becomesUnattached a h =>
-    .becomesUnattached (HasTextChange.applyTextChanges tcs a) (HasTextChange.applyTextChanges tcs h)
-  | .controlLost s fc =>
-    .controlLost (HasTextChange.applyTextChanges tcs s) (HasTextChange.applyTextChanges tcs fc)
-  | .putCounters p k s =>
-    .putCounters (p.map (HasTextChange.applyTextChanges tcs)) k (HasTextChange.applyTextChanges tcs s)
-  | .attacks a t al ma mp cl =>
-    .attacks (HasTextChange.applyTextChanges tcs a) (HasTextChange.applyTextChanges tcs t) al ma mp cl
-  | .blocks b => .blocks (HasTextChange.applyTextChanges tcs b)
-  | .becomesBlocked a => .becomesBlocked (HasTextChange.applyTextChanges tcs a)
-  | .exerts s => .exerts (HasTextChange.applyTextChanges tcs s)
-  | .damageDealt s r co nco yt =>
-    .damageDealt (HasTextChange.applyTextChanges tcs s) (HasTextChange.applyTextChanges tcs r) co nco yt
-  | .gainLife w => .gainLife (HasTextChange.applyTextChanges tcs w)
-  | .loseLife w => .loseLife (HasTextChange.applyTextChanges tcs w)
-  | .castSpell c sp fz ms prep nth tgt =>
-    .castSpell (HasTextChange.applyTextChanges tcs c) (HasTextChange.applyTextChanges tcs sp)
-      fz (ms.map (HasTextChange.applyTextChanges tcs)) prep nth
-      (tgt.map (HasTextChange.applyTextChanges tcs))
-  | .activateAbility a s k =>
-    .activateAbility (HasTextChange.applyTextChanges tcs a) (HasTextChange.applyTextChanges tcs s) k
-  | .becomesTarget s bc sk =>
-    .becomesTarget (HasTextChange.applyTextChanges tcs s) (HasTextChange.applyTextChanges tcs bc) sk
-  | .spellCountered sp => .spellCountered (HasTextChange.applyTextChanges tcs sp)
-  | .playerAction w act => .playerAction (HasTextChange.applyTextChanges tcs w) act
-  | .stepBegins st who => .stepBegins st (HasTextChange.applyTextChanges tcs who)
-  | .stackObjectResolves p fsc =>
-    .stackObjectResolves (HasTextChange.applyTextChanges tcs p) fsc
-  | .abilityTriggers s => .abilityTriggers (HasTextChange.applyTextChanges tcs s)
-  | .whenCond inner c =>
-    .whenCond (applyTextChangesAux tcs inner) (HasTextChange.applyTextChanges tcs c)
-  | .or a b => .or (applyTextChangesAux tcs a) (applyTextChangesAux tcs b)
-
-instance : HasTextChange TriggerPattern where
-  applyTextChanges tcs p := if tcs.isEmpty then p else applyTextChangesAux tcs p
-
 /-! ### Canonical `ToOracle` rendering -/
 
 private def subjPhrase (ctx : PrintCtx) (pred : ObjectPred) (plural : Bool := false)
     (zone : ZoneSetSpec := .battlefield) : String :=
-  match pred with
-  | .sameAs .this => ctx.selfRef
-  | .sameAs .attachedHost => "enchanted creature"
-  | .sameAs (.target _) => "it"
-  | .all #[.hasType .creature, .controlledBy .you,
-      .hasAttachment { zones := { zones := #[.battlefield], owner := .any }, pred := .hasSubtype (.literal .equipment) }] =>
+  if pred == .all #[.hasType .creature, .controlledBy .you,
+      .hasAttachment { zones := { zones := #[.battlefield], owner := .any }, pred := .hasSubtype (.literal .equipment) }] then
     if plural then "equipped creatures you control" else "an equipped creature you control"
-  | .all #[.otherThan .this, .hasType .creature, .controlledBy .you,
-      .any #[.hasSubtype (.literal .goblin), .hasSubtype (.literal .orc), .hasSubtype (.literal .army)]] =>
+  else if pred == .all #[.otherThan .this, .hasType .creature, .controlledBy .you,
+      .any #[.hasSubtype (.literal .goblin), .hasSubtype (.literal .orc), .hasSubtype (.literal .army)]] then
     if plural then "other Goblins, Orcs, or Armies you control" else "another Goblin, Orc, or Army you control"
-  | _ =>
-    let noun := ToOracle.toOracle { ctx with capitalize := false, plural } ({ zones := zone, pred } : ObjectFilter)
-    if plural then noun
-    else if noun.startsWith "another " || noun.startsWith "other " || noun.startsWith "this " ||
-        noun.startsWith "equipped " || noun.startsWith "enchanted " then noun
-    else s!"{indefinite noun} {noun}"
+  else
+    match pred with
+    | .sameAs .this => ctx.selfRef
+    | .sameAs .attachedHost => "enchanted creature"
+    | .sameAs (.target _) => "it"
+    | _ =>
+      let noun := ToOracle.toOracle { ctx with capitalize := false, plural } ({ zones := zone, pred } : ObjectFilter)
+      if plural then noun
+      else if noun.startsWith "another " || noun.startsWith "other " || noun.startsWith "this " ||
+          noun.startsWith "equipped " || noun.startsWith "enchanted " then noun
+      else s!"{indefinite noun} {noun}"
 
 private def playerClause (ctx : PrintCtx) (pf : PlayerFilter) : String :=
   if pf == .you then "you"
@@ -768,7 +682,7 @@ def renderClause (ctx : PrintCtx) (grouping : BatchGrouping := .perOccurrence)
       | none =>
         let cop := if grouping == .perOccurrence then "is" else "are"
         s!"{cnt} {cop} put on {subjPhrase ctx subj}"
-  | .attacks att tgt alone minAtt minPow? _ =>
+  | .attacks att tgt alone minAtt minPow? =>
     match minPow? with
     | some p => s!"you attack with creatures with total power {p} or greater"
     | none =>
@@ -982,8 +896,7 @@ def renderClause (ctx : PrintCtx) (grouping : BatchGrouping := .perOccurrence)
       else if pf == .opponent then "the beginning of each opponent's end step"
       else "the beginning of each end step"
     | st, _ => s!"the beginning of {st.englishName}"
-  | .stackObjectResolves _ true => "the final chapter ability of a Saga you control resolves"
-  | .stackObjectResolves p false => s!"{subjPhrase ctx p (zone := .stack)} resolves"
+  | .stackObjectResolves _ => "the final chapter ability of a Saga you control resolves"
   | .abilityTriggers s =>
     if s == .anyObject then "an ability triggers"
     else s!"an ability of {subjPhrase ctx s} triggers"
@@ -992,12 +905,12 @@ def renderClause (ctx : PrintCtx) (grouping : BatchGrouping := .perOccurrence)
   | .or a b =>
     match a, b with
     | .zoneChange (.sameAs .this) (.notIn .battlefield) (.inZones { zones := #[.battlefield], .. }) none none,
-      .attacks (.sameAs .this) .any false 1 none false =>
+      .attacks (.sameAs .this) .any false 1 none =>
       s!"{ctx.selfRef} enters or attacks"
     | .zoneChange (.sameAs .this) (.notIn .battlefield) (.inZones { zones := #[.battlefield], .. }) none none,
       .zoneChange (.sameAs .this) (.inZones { zones := #[.battlefield], .. }) (.inZones { zones := #[.graveyard], .. }) none none =>
       s!"{ctx.selfRef} enters or dies"
-    | .attacks (.sameAs .attachedHost) .any false 1 none false,
+    | .attacks (.sameAs .attachedHost) .any false 1 none,
       .blocks (.sameAs .attachedHost) =>
       "enchanted creature attacks or blocks"
     | .playerAction who .scry, .playerAction _ .surveil =>

@@ -65,7 +65,7 @@ def parsePutZoneMove? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
     if let some (obj, ctx1) := parseObjWithCtx ctx objsRest then
       return some (.moveZone obj (.battlefield .controller) .put {}, true, ctx1)
   -- Choice zone placement: `"put <who> chooses <choice> from <pool> <dest>"` OR `"put <choice> [<pred>] from <pool/zone> <dest>"`
-  let choiceFromPair? : Option (MoveChooser × String × String × DiscourseCtx) :=
+  let choiceFromPair? : Option (DestOwnerSpec × String × String × DiscourseCtx) :=
     match rSl.splitFirstLow? " chooses " with
     | some (wStr, afterCh) =>
       match parsePlayerWithCtx ctx wStr, splitFirstUnquotedCI? afterCh " from " with

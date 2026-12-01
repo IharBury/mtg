@@ -19,30 +19,30 @@ section Phase41Item1EventAlignment
       (.addPlayer { id := p3, name := "Jace" })
   let legBearDef : CardDef := { bear with supertypes := #[.legendary] }
   let legHeroDef : CardDef := { hero with supertypes := #[.legendary] }
-  let fragileLordDef : CardDef := creature "P41i1 FragileLord" ManaCost.empty #["Wizard"] 1 0
-  let zeroToughDef : CardDef := creature "P41i1 ZeroTough" ManaCost.empty #["Human"] 1 0
+  let fragileLordDef : CardDef := creature "P41i1 FragileLord" ManaCost.empty #[.wizard] 1 0
+  let zeroToughDef : CardDef := creature "P41i1 ZeroTough" ManaCost.empty #[.human] 1 0
   let p2LandDef : CardDef := { name := "P41i1 Forest", types := #[.land] }
   let auraBaseDef : CardDef := {
     name := "P41i1 PlainAura"
     types := #[.enchantment]
-    subtypes := #["Aura"]
+    subtypes := #[.aura]
   }
   let legAuraDef : CardDef := {
     name := "P41i1 LegendAura"
     types := #[.enchantment]
-    subtypes := #["Aura"]
+    subtypes := #[.aura]
     staticAbilities := #[.enchantedCreatureGetsHasAndTypes 1 1 {} #[.hero]]
   }
   let nonLegSubAuraDef : CardDef := {
     name := "P41i1 SpiritAura"
     types := #[.enchantment]
-    subtypes := #["Aura"]
+    subtypes := #[.aura]
     staticAbilities := #[.enchantedIsOnlySubtypeCantAttackOrBlock .spirit]
   }
   let constructAuraDef : CardDef := {
     name := "P41i1 ConstructAura"
     types := #[.enchantment]
-    subtypes := #["Aura"]
+    subtypes := #[.aura]
     staticAbilities := #[.enchantedIsConstruct55]
   }
 
@@ -555,8 +555,8 @@ section Phase41Item3EventAlignment
   let g4 :=
     (miniAfterDraw.change (.addPlayer { id := p2, name := "Liliana" })).change
       (.addPlayer { id := p3, name := "Jace" })
-  let srcDefA : CardDef := creature "P41i3 SrcA" ManaCost.empty #["Construct"] 3 3
-  let srcDefB : CardDef := creature "P41i3 SrcB" ManaCost.empty #["Construct"] 3 3
+  let srcDefA : CardDef := creature "P41i3 SrcA" ManaCost.empty #[.construct] 3 3
+  let srcDefB : CardDef := creature "P41i3 SrcB" ManaCost.empty #[.construct] 3 3
   let cageDef : CardDef := { name := "P41i3 Cage", types := #[.artifact] }
   let leyADef : CardDef := { name := "P41i3 LeyA", types := #[.enchantment] }
   let leyBDef : CardDef := { name := "P41i3 LeyB", types := #[.enchantment] }
@@ -707,7 +707,7 @@ section Phase41Item3EventAlignment
     id := some sampleTok.id
     name := srcDefA.name
     types := srcDefA.types
-    subtypes := CardSubtype.ofSubtypes srcDefA.subtypes
+    subtypes := srcDefA.subtypes
     power := srcDefA.powerValue
     toughness := srcDefA.toughnessValue
     printed := some { srcDefA with isToken := true }
@@ -854,7 +854,7 @@ section Phase41Item4EventAlignment
     effect := Effect.plusOneX
   }
   let multiCntDef : CardDef := {
-    creature "P41i4 MultiCounter" ManaCost.empty #["Construct"] 2 2 with
+    creature "P41i4 MultiCounter" ManaCost.empty #[.construct] 2 2 with
     types := #[.artifact, .creature]
     activatedAbilities := #[multiCntAb]
   }
@@ -896,7 +896,7 @@ section Phase41Item4EventAlignment
     effect := Effect.addMana #[.colored .green]
   }
   let morphDorkDef : CardDef := {
-    creature "P41i4 MorphDork" ManaCost.empty #["Elf", "Druid"] 2 2 with
+    creature "P41i4 MorphDork" ManaCost.empty #[.elf, .druid] 2 2 with
     keywords := #[Keyword.haste, .morph CostSpec.empty]
     activatedAbilities := #[dorkManaAb]
   }

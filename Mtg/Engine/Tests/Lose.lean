@@ -24,7 +24,7 @@ def loseIndestructibleInstr (obj : ObjectExpr) : Instruction :=
 
 def loseAllWhileSourceInstr (obj : ObjectExpr) : Instruction :=
   Instruction.ifThen (.exists .this)
-    (.installEffect (.applyContinuous (.whileOnBattlefield .this) obj .loseAllAbilities))
+    (.installEffect (.applyContinuous (.whileInZone .this .battlefield) obj .loseAllAbilities))
 
 def onCreature : TriggeredAbility :=
   TriggeredAbility.mkTrigger .thisEnters { targets := .creature, body := loseIndestructibleInstr (.target 0) }

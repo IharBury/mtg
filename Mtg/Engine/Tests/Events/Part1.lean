@@ -58,12 +58,12 @@ sets `attacking := true` and `attackingTarget` without firing "whenever …
 attacks" triggers (CR 508.3a). -/
 #guard
   let attackWatcher : CardDef :=
-    { (creature "Attack Watcher" ManaCost.empty #["Hero"] 2 2) with
+    { (creature "Attack Watcher" ManaCost.empty #[.hero] 2 2) with
       triggeredAbilities := #[TriggeredAbility.ofPattern .creatureYouControlAttacks (Instruction.drawFixed 1)] }
   let oppWalker : CardDef :=
     { name := "Opp Walker"
       types := #[.planeswalker]
-      subtypes := #["Jace"]
+      subtypes := #[.jace]
       loyalty := some 4 }
   let g0 :=
     let g := addPermanent (addPermanent (addPermanent (addPermanent miniAfterDraw attackWatcher me me) bear me me) hero me me) oppWalker opp opp
@@ -1496,10 +1496,10 @@ count as a turn of `p` beginning, so both last until cleanup of `p`'s next turn.
    counter kind's timestamp (CR 613.7c) and restores only that keyword. -/
 #guard
   let wingedDef : CardDef :=
-    creature "WingedGuard" ManaCost.empty #["Bird"] 2 2 (keywords := #[Keyword.vigilance])
+    creature "WingedGuard" ManaCost.empty #[.bird] 2 2 (keywords := #[Keyword.vigilance])
   let freezeAura : CardDef :=
     { (enchantment "FreezeAura" ManaCost.empty "") with
-      subtypes := #["Aura"]
+      subtypes := #[.aura]
       staticAbilities := #[.enchantedLosesAbilitiesCantUntap] }
   let g0 := addPermanent (addPermanent (quiet miniAfterDraw) wingedDef me me) freezeAura me me
   let w := (g0.battlefield.filter (·.name == "WingedGuard"))[0]!
@@ -1575,14 +1575,14 @@ count as a turn of `p` beginning, so both last until cleanup of `p`'s next turn.
   let postGrantAb : TriggeredAbility :=
     TriggeredAbility.ofPattern .thisAttacks (Instruction.gainLifeFixed 2)
   let captainDef : CardDef :=
-    creature "DwarfCaptain" ManaCost.empty #["Dwarf"] 2 2
+    creature "DwarfCaptain" ManaCost.empty #[.dwarf] 2 2
       (triggeredAbilities := #[.onAttackScry 1, subEnterAb, combatTokAb])
   let strikerDef : CardDef :=
-    creature "DwarfStriker" ManaCost.empty #["Dwarf"] 2 2
+    creature "DwarfStriker" ManaCost.empty #[.dwarf] 2 2
   let kitesailDef : CardDef :=
     { name := "Test Kitesail"
       types := #[.artifact]
-      subtypes := #["Equipment"]
+      subtypes := #[.equipment]
       staticAbilities := #[.equippedGetsFlyingAndAttackGainLife] }
   let gT0 :=
     addPermanent
@@ -1643,12 +1643,12 @@ count as a turn of `p` beginning, so both last until cleanup of `p`'s next turn.
   let ringDef : CardDef :=
     { name := "Test Ring"
       types := #[.artifact]
-      subtypes := #["Equipment"]
+      subtypes := #[.equipment]
       staticAbilities := #[.equippedHexproofUnblockableDuringYourTurn] }
   let preciousDef : CardDef :=
     { name := "Test Precious"
       types := #[.artifact]
-      subtypes := #["Equipment"]
+      subtypes := #[.equipment]
       staticAbilities := #[.equippedCreatureHasKeywordsAndCantBeBlocked #[Keyword.hexproof]] }
   let gEq0 :=
     addPermanent
@@ -1686,12 +1686,12 @@ count as a turn of `p` beginning, so both last until cleanup of `p`'s next turn.
     gPrecRe.hasHexproof (gPrecRe.object! host.id)
   -- 3. `prowessTriggers` with printed prowess and Wizard's Staff
   let mageDef : CardDef :=
-    { (creature "ProwessMage" ManaCost.empty #["Wizard"] 1 2 (keywords := #[Keyword.prowess])) with
+    { (creature "ProwessMage" ManaCost.empty #[.wizard] 1 2 (keywords := #[Keyword.prowess])) with
       keywords := #[Keyword.prowess] }
   let staffDef : CardDef :=
     { name := "Test Staff"
       types := #[.artifact]
-      subtypes := #["Equipment"]
+      subtypes := #[.equipment]
       staticAbilities := #[.equippedCreatureHasKeywords #[Keyword.prowess]] }
   let gPw0 :=
     addPermanent (addPermanent (quiet miniAfterDraw) mageDef me me) staffDef me me
@@ -1730,7 +1730,7 @@ order (CR 613.1f / 613.7 / 702.21). -/
   let cleaverDef : CardDef :=
     { name := "Test Cleaver"
       types := #[.artifact]
-      subtypes := #["Equipment"]
+      subtypes := #[.equipment]
       staticAbilities := #[.equippedGetsTrampleAndCombatTreasures 1 1] }
   let gTr0 := addPermanent (addPermanent (quiet miniAfterDraw) bear me me) cleaverDef me me
   let atk := (gTr0.battlefield.filter (·.name == "Event Bear"))[0]!
@@ -1766,7 +1766,7 @@ order (CR 613.1f / 613.7 / 702.21). -/
   let stripAuraDef : CardDef :=
     { name := "Strip Aura"
       types := #[.enchantment]
-      subtypes := #["Aura"]
+      subtypes := #[.aura]
       staticAbilities := #[.enchantedLosesAbilitiesCantUntap] }
   let gFist0 := addPermanent (addPermanent (quiet miniAfterDraw) bear me me) stripAuraDef me me
   let fist := (gFist0.battlefield.filter (·.name == "Event Bear"))[0]!
@@ -1787,7 +1787,7 @@ order (CR 613.1f / 613.7 / 702.21). -/
     gFistAuraLost.ironFistTapGrants (gFistAuraLost.object! fist.id) == 0
   -- 3. `canBlock`: `printed.cantBlock` is removed in Layer 6, `.cantBlockUntilEot` is not
   let cantBlockDef : CardDef :=
-    { (creature "Reluctant Blocker" ManaCost.empty #["Human"] 2 2) with
+    { (creature "Reluctant Blocker" ManaCost.empty #[.human] 2 2) with
       staticAbilities := #[.cantBlock] }
   let gBlk0 :=
     addPermanent (addPermanent (quiet miniAfterDraw) bear me me) cantBlockDef opp opp
@@ -1806,16 +1806,16 @@ order (CR 613.1f / 613.7 / 702.21). -/
     !gBlkRuleThenLost.canBlock (gBlkRuleThenLost.object! blocker.id) (gBlkRuleThenLost.object! attacker.id)
   -- 4. `wardCostsOn`: printed ward, ward statics, attached ward Equipment, and lord ward
   let wardHeroDef : CardDef :=
-    { (creature "Ward Hero" ManaCost.empty #["Hero"] 3 3) with
+    { (creature "Ward Hero" ManaCost.empty #[.hero] 3 3) with
       supertypes := #[.legendary]
       keywords := #[.ward (CostSpec.ofGeneric 2), .ward (CostSpec.discardCardOrPayGeneric 1)] }
   let wardEqDef : CardDef :=
     { name := "Ward Cloak"
       types := #[.artifact]
-      subtypes := #["Equipment"]
+      subtypes := #[.equipment]
       staticAbilities := #[.equippedCreatureGetsAndWard 1 1 3] }
   let wardLordDef : CardDef :=
-    { (creature "Ward Lord" ManaCost.empty #["Advisor"] 2 2) with
+    { (creature "Ward Lord" ManaCost.empty #[.advisor] 2 2) with
       staticAbilities := #[.legendaryCreaturesGetAndWard 1 1 4] }
   let gWd0 :=
     addPermanent
@@ -1867,7 +1867,7 @@ land ability removal) all obey Layer 6 (CR 104.2a / 106.7 / 605.1a / 613.1f / 61
   let c2 : EventCause := .oneShotEffect (some ⟨1102⟩) none (some me)
   -- 1. `cantLoseGame` & `opponentsCantWin` (battlefield + command zone)
   let angelDef : CardDef :=
-    { (creature "Platinum Test" ManaCost.empty #["Angel"] 4 4) with
+    { (creature "Platinum Test" ManaCost.empty #[.angel] 4 4) with
       staticAbilities := #[.cantLoseAndOpponentsCantWin] }
   let gAngel0 :=
     (addPermanent (quiet miniAfterDraw) angelDef me me).setLifeTotal me 0
@@ -1891,7 +1891,7 @@ land ability removal) all obey Layer 6 (CR 104.2a / 106.7 / 605.1a / 613.1f / 61
     gCmdLost.result == some (.won opp)
   -- 2. `unspentManaBecomesColorless`
   let horizonDef : CardDef :=
-    { (creature "Horizon Test" ManaCost.empty #["Rogue"] 3 3) with
+    { (creature "Horizon Test" ManaCost.empty #[.rogue] 3 3) with
       staticAbilities := #[.unspentManaBecomesColorless] }
   let gMana0 :=
     (addPermanent (quiet miniAfterDraw) horizonDef me me).addMana me (.colored .red) 1
@@ -1926,9 +1926,9 @@ land ability removal) all obey Layer 6 (CR 104.2a / 106.7 / 605.1a / 613.1f / 61
     (gPwRe.activatedAbilitiesOf (gPwRe.object! pw.id)).size == 1 &&
     (gPwFood.activatedAbilitiesOf (gPwFood.object! pw.id)).isEmpty
   -- 4. `grantedManaAbilities` (`otherSubtypeHaveTapAddOneOf` + `grantCreaturesTapAddAnyColor`)
-  let elfDef : CardDef := creature "Test Elf" ManaCost.empty #["Elf"] 1 1
+  let elfDef : CardDef := creature "Test Elf" ManaCost.empty #[.elf] 1 1
   let subtypeLordDef : CardDef :=
-    { (creature "Elf Mana Lord" ManaCost.empty #["Advisor"] 2 2) with
+    { (creature "Elf Mana Lord" ManaCost.empty #[.advisor] 2 2) with
       staticAbilities := #[.otherSubtypeHaveTapAddOneOf #[.elf] #[.colored .green, .colored .blue]] }
   let chorusDef : CardDef :=
     { name := "Test Chorus"
@@ -1949,7 +1949,7 @@ land ability removal) all obey Layer 6 (CR 104.2a / 106.7 / 605.1a / 613.1f / 61
     (gGrLost.manaAbilitiesOf (gGrLost.object! elf.id)).isEmpty &&
     gGrRe.grantedManaAbilities (gGrRe.object! elf.id) == #[.colored .green, .colored .blue]
   -- 5. `intrinsicLandMana` / `landsCouldProduce` (`grantLandsTapAnyColor` + land ability loss)
-  let mtnDef : CardDef := { name := "Test Mountain", types := #[.land], subtypes := #["Mountain"] }
+  let mtnDef : CardDef := { name := "Test Mountain", types := #[.land], subtypes := #[.mountain] }
   let lanternDef : CardDef :=
     { name := "Test Lantern"
       types := #[.artifact]
@@ -1986,10 +1986,10 @@ reads Layer 1 `copiableValues`. -/
 #guard
   let opp : PlayerId := ⟨1⟩
   let giantDef : CardDef :=
-    { creature "Phase9 Giant" ManaCost.empty #["Giant"] 4 5 with
+    { creature "Phase9 Giant" ManaCost.empty #[.giant] 4 5 with
       staticAbilities := #[.creaturesYouControlHave #[Keyword.trample]] }
   let cloneDef : CardDef :=
-    creature "Phase9 Clone" ManaCost.empty #["Shapeshifter"] 0 0
+    creature "Phase9 Clone" ManaCost.empty #[.shapeshifter] 0 0
   let g0 :=
     addPermanent
       (addPermanent
@@ -2027,7 +2027,7 @@ first in Layer 4 as a CDA so a later Layer 4 subtype-replacing effect overwrites
 all creature subtypes, and losing `.creature` in Layer 4 strips creature subtypes. -/
 #guard
   let changelingDef : CardDef :=
-    { creature "Phase9 Changeling" ManaCost.empty #["Shapeshifter"] 2 2 with
+    { creature "Phase9 Changeling" ManaCost.empty #[.shapeshifter] 2 2 with
       keywords := #[Keyword.changeling] }
   let g0 := addPermanent (quiet miniAfterDraw) changelingDef me me
   let ch := (g0.battlefield.filter (·.name == "Phase9 Changeling"))[0]!
@@ -2059,7 +2059,7 @@ all creature subtypes, and losing `.creature` in Layer 4 strips creature subtype
   let kiteDef : CardDef :=
     { name := "Phase9 Kitesail"
       types := #[.artifact]
-      subtypes := #["Equipment"]
+      subtypes := #[.equipment]
       staticAbilities := #[.equippedCreatureHasKeywords #[Keyword.flying]] }
   let g0 :=
     addPermanent
@@ -2099,7 +2099,7 @@ changes), Layer 5 (subtype-scoped color grant vs text change), and Layer 6
 #guard
   let opp : PlayerId := ⟨1⟩
   let flyerDef : CardDef :=
-    { creature "Phase9 Flyer" ManaCost.empty #["Bird"] 2 2 with
+    { creature "Phase9 Flyer" ManaCost.empty #[.bird] 2 2 with
       keywords := #[Keyword.flying] }
   let g0 :=
     addPermanent
@@ -2138,7 +2138,7 @@ changes), Layer 5 (subtype-scoped color grant vs text change), and Layer 6
   let constructAuraDef : CardDef := {
     name := "Phase9 Construct Aura"
     types := #[.enchantment]
-    subtypes := #["Aura"]
+    subtypes := #[.aura]
     staticAbilities := #[.enchantedIsConstruct55]
   }
   let g0 := addPermanent (addPermanent (quiet miniAfterDraw) bear me me) baubleDef me me
@@ -2174,7 +2174,7 @@ a creature whose controller changes mid-turn without haste becomes summoning-sic
 #guard
   let opp : PlayerId := ⟨1⟩
   let forestDef : CardDef :=
-    { name := "Phase9 Forest", types := #[.land], subtypes := #["Forest"], supertypes := #[.basic] }
+    { name := "Phase9 Forest", types := #[.land], subtypes := #[.forest], supertypes := #[.basic] }
   let (g0, fObj) := (quiet miniAfterDraw).allocObject forestDef me (.hand me) none
   let gPlayed :=
     match g0.playLand me fObj.id with
@@ -2217,9 +2217,9 @@ a creature whose controller changes mid-turn without haste becomes summoning-sic
 #guard
   let opp : PlayerId := ⟨1⟩
   let morphDef : CardDef :=
-    { creature "Phase9 Morph Angel" { symbols := #[.colored .white, .colored .white] } #["Angel"] 5 5 with
+    { creature "Phase9 Morph Angel" { symbols := #[.colored .white, .colored .white] } #[.angel] 5 5 with
       keywords := #[Keyword.flying, .morph (CostSpec.ofGeneric 3)] }
-  let cloneDef : CardDef := creature "Phase9 Copy" ManaCost.empty #["Shapeshifter"] 0 0
+  let cloneDef : CardDef := creature "Phase9 Copy" ManaCost.empty #[.shapeshifter] 0 0
   let g0 :=
     addPermanent
       (addPermanent
@@ -2459,7 +2459,7 @@ substitutions vs mana-derived colors):
   let opp : PlayerId := ⟨1⟩
   -- 1. Peer static abilities preserved under `hasCwStaticEff && !needStaticsTs`
   let lordCard : CardDef :=
-    { creature "Phase9 Trample Lord" ManaCost.empty #["Beast"] 3 3 with
+    { creature "Phase9 Trample Lord" ManaCost.empty #[.beast] 3 3 with
       staticAbilities := #[.creaturesYouControlHave #[Keyword.trample]] }
   let gPeer0 :=
     addPermanent
@@ -2671,7 +2671,7 @@ continuity, plus `post.snapshot` in `.creatureYouControlDealtDamage` and
   let p10Cause : EventCause := .oneShotEffect (some ⟨1001⟩) none (some me)
   -- 1. `ManaUnit` provenance across `manaAdded`, `manaEmptied` (`keptColorless := true`), and `manaSpent`
   let horizonDef : CardDef :=
-    { (creature "Phase10 Horizon" ManaCost.empty #["Rogue"] 3 3) with
+    { (creature "Phase10 Horizon" ManaCost.empty #[.rogue] 3 3) with
       staticAbilities := #[.unspentManaBecomesColorless] }
   let gTr0 := (addPermanent (quiet miniAfterDraw) horizonDef me me).createTreasureTokens me 1 (cause := some p10Cause)
   let trObj := (gTr0.battlefield.filter (·.printed.isToken))[0]!
@@ -2973,7 +2973,7 @@ continuity, plus `post.snapshot` in `.creatureYouControlDealtDamage` and
     { name := "Phase10 Dragon Roost"
       types := #[.land] }
   let dragonCreatureDef : CardDef :=
-    creature "Phase10 Dragon" ManaCost.empty #["Dragon"] 4 4
+    creature "Phase10 Dragon" ManaCost.empty #[.dragon] 4 4
   let gBeh0 :=
     let g := addPermanent (addPermanent miniAfterDraw dragonLandDef me me) dragonCreatureDef me me
     let lid := (g.battlefield.filter (·.name == "Phase10 Dragon Roost"))[0]!.id
@@ -2993,7 +2993,7 @@ continuity, plus `post.snapshot` in `.creatureYouControlDealtDamage` and
     allRulesEventsClassified gBehRes
   -- 6. `becomePrepared`, `unprepare`, and `phaseOut` outside vs inside resolution
   let prepDef : CardDef :=
-    { creature "Phase10 Prepared" ManaCost.empty #["Knight"] 2 2 with
+    { creature "Phase10 Prepared" ManaCost.empty #[.knight] 2 2 with
       subFaces := #[{ kind := .prepare, name := "Phase10 Seed" }] }
   let gPrep0 := quiet (addPermanent miniAfterDraw prepDef me me)
   let prepObj := (gPrep0.battlefield.filter (·.name == "Phase10 Prepared"))[0]!
@@ -3080,7 +3080,7 @@ continuity, plus `post.snapshot` in `.creatureYouControlDealtDamage` and
     | .ok g' => g'
     | .error _ => gZeroMid
   let basicPlainsDef : CardDef :=
-    { name := "Plains", types := #[.land], supertypes := #[.basic], subtypes := #["Plains"] }
+    { name := "Plains", types := #[.land], supertypes := #[.basic], subtypes := #[.plains] }
   let gRestTech0 :=
     let g := addPermanent gEmptyForReq bear me me
     quiet (insertObject g basicPlainsDef me (.library me))
@@ -3171,8 +3171,8 @@ continuity, plus `post.snapshot` in `.creatureYouControlDealtDamage` and
         eo.id == some pwRock.id && p == me && eo.types.contains .planeswalker
       | _ => false) &&
     gPw2.waitingTriggers.any (·.pattern == .youPutLoyaltyCounters)
-  let eqDef : CardDef := { name := "Phase11 Blade", types := #[.artifact], subtypes := #["Equipment"] }
-  let bear2Def : CardDef := creature "Event Bear 2" ManaCost.empty #["Bear"] 2 2
+  let eqDef : CardDef := { name := "Phase11 Blade", types := #[.artifact], subtypes := #[.equipment] }
+  let bear2Def : CardDef := creature "Event Bear 2" ManaCost.empty #[.bear] 2 2
   let gEq0 := quiet (addPermanent (addPermanent gAb0 bear2Def me me) eqDef me me)
   let eqObj := (gEq0.battlefield.filter (·.name == "Phase11 Blade"))[0]!
   let host1 := (gEq0.battlefield.filter (·.name == "Event Bear"))[0]!
@@ -3211,7 +3211,7 @@ continuity, plus `post.snapshot` in `.creatureYouControlDealtDamage` and
   let tappedPwDef : CardDef := {
     name := "Phase11 Tapped Walker"
     types := #[.planeswalker]
-    subtypes := #["Jace"]
+    subtypes := #[.jace]
     loyalty := some 4
     staticAbilities := #[.entersTapped]
   }
@@ -3249,10 +3249,10 @@ continuity, plus `post.snapshot` in `.creatureYouControlDealtDamage` and
   let cdaSpellDef : CardDef := {
     name := "Phase11 Lands Avatar"
     types := #[.creature]
-    subtypes := #["Avatar"]
+    subtypes := #[.avatar]
     staticAbilities := #[.powerToughnessEqualLandsYouControl]
   }
-  let forestDef : CardDef := { name := "Forest", types := #[.land], subtypes := #["Forest"] }
+  let forestDef : CardDef := { name := "Forest", types := #[.land], subtypes := #[.forest] }
   let gCda0 := addPermanent (addPermanent (addPermanent miniAfterDraw forestDef me me) forestDef me me) forestDef me me
   let (gCda1, cdaSpell) := gCda0.allocObject cdaSpellDef me .stack (some me)
   let gCda2 := gCda1.change (.pushStack { objectId := cdaSpell.id, controller := me, targets := #[] })
@@ -3267,7 +3267,7 @@ continuity, plus `post.snapshot` in `.creatureYouControlDealtDamage` and
   let changelingDef : CardDef := {
     name := "Phase11 Changeling"
     types := #[.creature]
-    subtypes := #["Shapeshifter"]
+    subtypes := #[.shapeshifter]
     keywords := #[Keyword.changeling]
     power := some (.fixed 2)
     toughness := some (.fixed 2)
@@ -3279,7 +3279,7 @@ continuity, plus `post.snapshot` in `.creatureYouControlDealtDamage` and
     changelingDef.hasSubtype .dragon &&
     !changelingDef.hasSubtype .forest &&
     !changelingDef.hasSubtype .equipment &&
-    gChDragon.events.any (fun e => match e.change with | .rules (.player (.beheld p .dragon)) => p == me | _ => false) &&
+    gChDragon.events.any (fun e => match e.change with | .rules (.player (.beheld p sub)) => p == me && sub == .dragon | _ => false) &&
     !gChForest.events.any (fun e => match e.change with | .rules (.player (.beheld ..)) => true | _ => false)
   -- 6. Off-battlefield token-creation probe (Draconic Visitor ruling 782), CR 707.2
   --    `isToken` + arrival status preservation across `entersAsCopy` / `entersBackFaceUp`,
@@ -3297,7 +3297,7 @@ continuity, plus `post.snapshot` in `.creatureYouControlDealtDamage` and
   let foodTemplate : CardDef := {
     name := "Food"
     types := #[.artifact]
-    subtypes := #["Food"]
+    subtypes := #[.food]
   }
   let gProbe0 := quiet (addPermanent (addPermanent miniAfterDraw bilboDef me me) visitorDef me me)
   let gProbeBfLeaks :=

@@ -476,7 +476,7 @@ def deathAttackingReturnHand : TriggeredAbility :=
   mkTrigger .attackingCreatureYouControlDies Effect.deathAttackingReturnHand
 def deathDeathtouchOppSac : TriggeredAbility :=
   mkTrigger (TriggerPattern.permanentDies (.all #[
-      .otherThan .this, .hasType .creature, .controlledBy .you, .hasKeyword .deathtouch])) Effect.deathDeathtouchOppSac
+      .otherThan .this, .hasType .creature, .controlledBy .you, .hasKeyword (.simple .deathtouch)])) Effect.deathDeathtouchOppSac
 
 def thisAttackMayPayPlusOne : TriggeredAbility :=
   mkTrigger .thisAttacks Effect.thisAttackMayPayPlusOne

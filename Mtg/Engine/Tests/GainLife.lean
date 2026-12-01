@@ -56,8 +56,8 @@ def counters (g : Game) (name : String) : Nat :=
   | some o => o.status.plusOnePlusOne
   | none => panic! s!"missing {name}"
 
-def elf : CardDef := creature "Lorien Elf" ManaCost.empty #["Elf"] 4 4
-def bear : CardDef := creature "Cave Bear" ManaCost.empty #["Bear"] 2 2
+def elf : CardDef := creature "Lorien Elf" ManaCost.empty #[.elf] 4 4
+def bear : CardDef := creature "Cave Bear" ManaCost.empty #[.bear] 2 2
 
 def perOther : Instruction :=
   Instruction.gainLife (ValueExpr.count (.inZones .battlefield (.all #[

@@ -26,7 +26,7 @@ inductive ManaPoolPalette where
   /-- Types of mana that lands matching `lands` could produce (CR 106.7, e.g.
   Exotic Orchard, Reflecting Pool). -/
   | typesLandsCouldProduce (lands : ObjectExpr)
-deriving Repr, Inhabited, BEq
+deriving Repr, Inhabited, BEq, HasTextChange
 
 namespace ManaPoolPalette
 
@@ -37,20 +37,6 @@ def usesLandsCouldProduce : ManaPoolPalette → Bool
   | _ => false
 
 end ManaPoolPalette
-
-instance : HasTextChange ManaPoolPalette where
-  applyTextChanges tcs p :=
-    if tcs.isEmpty then p
-    else
-      match p with
-      | .explicit ts => .explicit ts
-      | .anyColor => .anyColor
-      | .chosenColorOnSource => .chosenColorOnSource
-      | .commanderColorIdentity who =>
-        .commanderColorIdentity (HasTextChange.applyTextChanges tcs who)
-      | .colorsAmong objs => .colorsAmong (HasTextChange.applyTextChanges tcs objs)
-      | .typesLandsCouldProduce lands =>
-        .typesLandsCouldProduce (HasTextChange.applyTextChanges tcs lands)
 
 instance : ToOracle ManaPoolPalette where
   toOracle ctx
@@ -85,7 +71,7 @@ inductive ManaSpec where
   When `includeColorless` is `false` ("any color", e.g. Exotic Orchard), `{C}` is excluded;
   when `true` ("any type", e.g. Reflecting Pool), `{C}` is included. -/
   | colorAmong (palette : ManaPoolPalette) (includeColorless : Bool := false)
-deriving Repr, Inhabited, BEq
+deriving Repr, Inhabited, BEq, HasTextChange
 
 namespace ManaSpec
 
@@ -145,20 +131,6 @@ def staticPossibleTypes : ManaSpec → Array ManaType
   | .colorAmong (.typesLandsCouldProduce _) _ => #[]
 
 end ManaSpec
-
-instance : HasTextChange ManaSpec where
-  applyTextChanges tcs s :=
-    if tcs.isEmpty then s
-    else
-      match s with
-      | .sequence items =>
-        .sequence (items.map fun (t, amt) => (t, HasTextChange.applyTextChanges tcs amt))
-      | .oneOf pal amt =>
-        .oneOf (HasTextChange.applyTextChanges tcs pal) (HasTextChange.applyTextChanges tcs amt)
-      | .combination pal amt =>
-        .combination (HasTextChange.applyTextChanges tcs pal) (HasTextChange.applyTextChanges tcs amt)
-      | .colorAmong pal incC =>
-        .colorAmong (HasTextChange.applyTextChanges tcs pal) incC
 
 private def andOrJoin (xs : List String) : String :=
   match xs with
@@ -230,14 +202,9 @@ structure ManaProductionSpec where
   /-- Damage the source deals to its controller as this mana ability resolves
   (CR 605.3b, e.g. painlands / talismans). -/
   damageYou : Nat := 0
-  /-- Render as `"Choose a color. Add one mana of that color for each ..."` when true. -/
-  chooseColorPrefix : Bool := false
-  /-- Render a 2-color `.combination (.explicit #[a, b]) (.const 2)` as
-  `"Add {A}{A}, {A}{B}, or {B}{B}."` (Shadowmoor/Eventide filter lands). -/
-  filterPairFormat : Bool := false
   /-- True when this mana isn't lost as steps and phases end until end of turn (CR 106.4 / 500.4). -/
   dontLoseUntilEot : Bool := false
-deriving Repr, Inhabited, BEq
+deriving Repr, Inhabited, BEq, HasTextChange
 
 namespace ManaProductionSpec
 
@@ -251,36 +218,7 @@ def allRiders (m : ManaProductionSpec) : Array SpellRiderSpec :=
 `"Add {G}."`, `"Add {U} or {B}. This land deals 1 damage to you."`, or
 `"Add one mana of any color. Spend this mana only to cast an instant or sorcery spell."`. -/
 def toOracleSentence (m : ManaProductionSpec) (ctx : PrintCtx := {}) : String :=
-  let addSentence :=
-    if m.chooseColorPrefix then
-      match m.spec with
-      | .oneOf .anyColor (.aggregate .countDistinct (.stat .power) objs) =>
-        s!"Choose a color. Add one mana of that color for each different power among {toOracleStr objs { ctx with plural := true, capitalize := false }}."
-      | .oneOf .anyColor (.aggregate .count _ objs) =>
-        s!"Choose a color. Add one mana of that color for each {toOracleStr objs { ctx with plural := false, capitalize := false }}."
-      | .oneOf .anyColor (.counterCount (some k) obj) =>
-        s!"Choose a color. Add one mana of that color for each {k.oracleName} counter on {toOracleStr obj { ctx with plural := false, capitalize := false }}."
-      | .oneOf .anyColor (.playerMetric .opponentsAttackedThisTurn .you) =>
-        "Choose a color. Add an amount of mana of that color equal to the number of opponents you attacked this turn."
-      | .oneOf .anyColor amt =>
-        let rawAmt := toOracleStr amt { ctx with capitalize := false }
-        let forEachRest :=
-          if rawAmt.startsWith "the number of " then (rawAmt.drop 14).copy
-          else rawAmt
-        s!"Choose a color. Add one mana of that color for each {forEachRest}."
-      | other => s!"Choose a color. Add {toOracleStr other { ctx with capitalize := false }}."
-    else if m.filterPairFormat then
-      match m.spec with
-      | .combination (.explicit ts) (.const 2) =>
-        if h : ts.size = 2 then
-          let a := ts[0].letter
-          let b := ts[1].letter
-          s!"Add \{{a}}\{{a}}, \{{a}}\{{b}}, or \{{b}}\{{b}}."
-        else
-          s!"Add {toOracleStr m.spec { ctx with capitalize := false }}."
-      | _ => s!"Add {toOracleStr m.spec { ctx with capitalize := false }}."
-    else
-      s!"Add {toOracleStr m.spec { ctx with capitalize := false }}."
+  let addSentence := s!"Add {toOracleStr m.spec { ctx with capitalize := false }}."
   let dmgSentence :=
     if m.damageYou > 0 then [s!"{capitalizeAscii ctx.selfRef} deals {m.damageYou} damage to you."]
     else []
@@ -297,14 +235,6 @@ def toOracleSentence (m : ManaProductionSpec) (ctx : PrintCtx := {}) : String :=
   String.intercalate " " ([addSentence] ++ dmgSentence ++ keepSentence ++ restrSentence ++ extraRiderSentences)
 
 end ManaProductionSpec
-
-instance : HasTextChange ManaProductionSpec where
-  applyTextChanges tcs m :=
-    if tcs.isEmpty then m
-    else
-      { m with
-        spec := HasTextChange.applyTextChanges tcs m.spec
-        restriction := m.restriction.map (HasTextChange.applyTextChanges tcs) }
 
 instance : ToOracle ManaProductionSpec where
   toOracle ctx m := m.toOracleSentence ctx

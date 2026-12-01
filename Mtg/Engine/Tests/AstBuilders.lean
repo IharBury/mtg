@@ -135,7 +135,7 @@ def oppNonland : TargetDomain :=
   .object .battlefield (.all #[.not (.hasType .land), .controlledBy .opponent])
 
 def attackingCreatureWithoutFlying : TargetDomain :=
-  .object .battlefield (.all #[.combatRole .attacking, .hasType .creature, .not (.hasKeyword .flying)])
+  .object .battlefield (.all #[.combatRole .attacking, .hasType .creature, .not (.hasKeyword (.simple .flying))])
 
 def creatureYouControlAnySubtype (ss : Array CardSubtype) : TargetDomain :=
   if ss.isEmpty then creatureYouControl
@@ -214,7 +214,7 @@ def enchantmentMvAtLeast (n : Nat) : TargetDomain :=
   .object .battlefield (.all #[.hasType .enchantment, .stat .manaValue .ge (.const n)])
 
 def oppCreatureDealtDamageThisTurn : TargetDomain :=
-  .object .battlefield (.all #[.hasType .creature, .controlledBy .opponent, .dealtDamageThisTurn false Option.none])
+  .object .battlefield (.all #[.hasType .creature, .controlledBy .opponent, .history (.dealtDamageThisTurn false Option.none)])
 
 def nonlandNontoken : TargetDomain :=
   .object .battlefield (.all #[.not (.hasType .land), .isToken false])
@@ -715,7 +715,6 @@ def creatureYouControlFirstTappedYourTurn : TriggerPattern :=
 
 def finalSagaChapterResolves : TriggerPattern :=
   .stackObjectResolves (.all #[.hasSubtype (.literal .saga), .controlledBy .you])
-    (finalSagaChapterOnly := true)
 
 def youScry : TriggerPattern := .playerAction .you .scry
 
@@ -863,7 +862,7 @@ def creaturesCantAttackYouUnlessPayIfEnduringStory (n : Nat) : StaticAbility :=
 
 /-- `Creatures with flying can't attack you or block creatures you control.` -/
 def flyingCantAttackYouOrBlockYours : StaticAbility :=
-  let flier : ObjectPred := .all #[.hasType .creature, .hasKeyword .flying]
+  let flier : ObjectPred := .all #[.hasType .creature, .hasKeyword (.simple .flying)]
   .ruleModifying none (.all #[
     .combat (.cantAttackPlayer flier .you),
     .combat (.cantBlockMatching flier (.all #[.hasType .creature, .controlledBy .you]))

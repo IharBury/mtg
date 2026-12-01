@@ -1607,7 +1607,7 @@ def freeExileOgre : Game :=
 /-- A creature whose only ability costs `{2}` less (to `{0}`) if you control a
 legendary creature. -/
 def freeKnight : CardDef :=
-  creature "Free Knight" (ManaCost.ofColor .white) #["Human", "Knight"] 1 1
+  creature "Free Knight" (ManaCost.ofColor .white) #[.human, .knight] 1 1
     (oracleText :=
       "{2}: This creature gets +1/+1 until end of turn. This ability costs {2} less to activate if you control a legendary creature.")
     (activatedAbilities := #[
@@ -1615,7 +1615,7 @@ def freeKnight : CardDef :=
         (costReductions := #[ActivationCostReduction.ifControlLegendary 2])])
 
 def testLegend : CardDef :=
-  legendaryCreature "Test Legend" (ManaCost.ofColor .white) #["Human"] 1 1
+  legendaryCreature "Test Legend" (ManaCost.ofColor .white) #[.human] 1 1
 
 def freeKnightAlone : Game :=
   addPermanent afterDraw freeKnight ⟨0⟩ ⟨0⟩
@@ -1668,7 +1668,7 @@ def freeSacKnightActivating : Game :=
 
 /-- A spell whose entire generic mana cost is waived if a creature died. -/
 def freeCloud : CardDef :=
-  creature "Free Cloud" (ManaCost.ofGeneric 3) #["Bat"] 1 1
+  creature "Free Cloud" (ManaCost.ofGeneric 3) #[.bat] 1 1
     (staticAbilities := #[.costReductionIfCreatureDied 3])
 
 def freeCloudInHand : Game :=

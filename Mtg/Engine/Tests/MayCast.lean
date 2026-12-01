@@ -24,7 +24,7 @@ def wizard : CardDef := {
   name := "Test Wizard"
   types := #[.creature]
   supertypes := #[.legendary]
-  subtypes := #["Human", "Wizard"]
+  subtypes := #[.human, .wizard]
   power := some (.fixed 1)
   toughness := some (.fixed 1)
 }

@@ -565,7 +565,7 @@ private def evalLayer1CopyChain (g : Game) (o : GameObject)
           kw.any (fun k => !cur.keywords.contains k)
       | .permanentsOfSubtype p s =>
         o.isBattlefieldObject && initCtrl == some p &&
-          ((CardSubtype.ofSubtypes cur.subtypes).contains s ||
+          (cur.subtypes.contains s ||
             (cur.hasSimpleKeyword .changeling &&
               (cur.types.contains .creature || cur.types.contains .kindred) && !s.isNoncreature))
     Id.run do
@@ -718,7 +718,7 @@ def effectiveControllerWithApplied (g : Game) (o : GameObject) :
             kw.any (fun k => !bc.keywords.contains k)
         | .permanentsOfSubtype p s =>
           o.isBattlefieldObject && cur == some p &&
-            ((CardSubtype.ofSubtypes bc.subtypes).contains s ||
+            (bc.subtypes.contains s ||
               (bc.hasSimpleKeyword .changeling &&
                 (bc.types.contains .creature || bc.types.contains .kindred) && !s.isNoncreature))
       Id.run do
@@ -1293,7 +1293,7 @@ def evalLayer3 (g : Game) (o : GameObject) : Array TextChange :=
   if o.isLkiSnapshot || isFaceDownMasked o || !g.layerSummary.hasText then #[]
   else
       let bc := g.baseCard o
-      let baseSubs := CardSubtype.ofSubtypes bc.subtypes
+      let baseSubs := bc.subtypes
       let isCreaOrKind := bc.types.contains .creature || bc.types.contains .kindred
       let scopeMatchesL3 (cur : Array TextChange) (sc : ObjectScope) : Bool :=
         match sc with
@@ -1442,7 +1442,7 @@ private def evalLayer4NonBattlefield (g : Game) (o : GameObject) : Layer4Result 
     elems.foldl (fun a x => if a.contains x then a else a.push x) acc
   let bc := g.baseCard o
   let tcs := g.evalLayer3 o
-  let rawSubs := CardSubtype.ofSubtypes bc.subtypes
+  let rawSubs := bc.subtypes
   let baseSubs := if tcs.isEmpty then rawSubs else rawSubs.map (TextChange.applySubtype tcs)
   let mappedOwnL4 :=
     if isFaceDownMasked o || bc.staticAbilities.isEmpty then #[]
@@ -1596,7 +1596,7 @@ private partial def evalObjPredL4 (g : Game) (src : GameObject) (srcCtrl : Playe
            | _ => true
          ownerOk &&
            let attBc := g.baseCard att
-           let attL4 := (attBc.types, CardSubtype.ofSubtypes attBc.subtypes, attBc.supertypes)
+           let attL4 := (attBc.types, attBc.subtypes, attBc.supertypes)
            evalObjPredL4 g src srcCtrl att attL4 f.pred)
   | _ => false
 
@@ -1640,7 +1640,7 @@ private partial def evalCondL4 (g : Game) (src : GameObject) (srcCtrl : PlayerId
             if x.id == o.id then cur
             else
               let xBc := g.baseCard x
-              (xBc.types, CardSubtype.ofSubtypes xBc.subtypes, xBc.supertypes)
+              (xBc.types, xBc.subtypes, xBc.supertypes)
           evalObjPredL4 g src srcCtrl x xL4 pred
   | _ => false
 
@@ -1653,7 +1653,7 @@ def evalLayer4Full (g : Game) (o : GameObject) (ls? : Option LayerSummary := non
     elems.foldl (fun a x => if a.contains x then a else a.push x) acc
   if o.isLkiSnapshot then
     let bc := o.printed
-    { types := bc.types, subtypes := CardSubtype.ofSubtypes bc.subtypes, supertypes := bc.supertypes }
+    { types := bc.types, subtypes := bc.subtypes, supertypes := bc.supertypes }
   else if !o.isOnBattlefield then
     g.evalLayer4NonBattlefield o
   else
@@ -1670,7 +1670,7 @@ def evalLayer4Full (g : Game) (o : GameObject) (ls? : Option LayerSummary := non
         match o.status.chosenCardType with
         | some t => if bc.types.contains t then bc.types else bc.types.push t
         | none => bc.types
-    let rawSubs := CardSubtype.ofSubtypes bc.subtypes
+    let rawSubs := bc.subtypes
     let textSubs := if oTcs.isEmpty then rawSubs else rawSubs.map (TextChange.applySubtype oTcs)
     let mappedOwnL4 :=
       if o.status.faceDown || bc.staticAbilities.isEmpty then #[]
@@ -2039,7 +2039,7 @@ def controlsBasicLand (g : Game) (p : PlayerId) : Bool :=
 /-- Evaluated type line of `o` after Layer 4 type-changing effects (CR 205.1a / 613.1d). -/
 def typeLine (g : Game) (o : GameObject) : String :=
   let l4 := g.evalLayer4Full o
-  formatTypeLine l4.supertypes l4.types (l4.subtypes.map CardSubtype.englishName)
+  formatTypeLine l4.supertypes l4.types l4.subtypes
 
 /-- Creatures `p` currently controls (evaluated after Layer 4, CR 613.1d). -/
 def creaturesControlledBy (g : Game) (p : PlayerId) : Array GameObject :=
@@ -2665,11 +2665,11 @@ partial def predMentionsKeyword : ObjectPred → Bool
   | .targets (.object oe) => objExprMentionsKeyword oe
   | .targets (.player pe) => playerExprMentionsKeyword pe
   | .targets (.either oe pe) => objExprMentionsKeyword oe || playerExprMentionsKeyword pe
-  | .dealtDamageThisTurn _ (some (.player pf)) _ => playerPredMentionsKeyword pf.pred
-  | .dealtDamageThisTurn _ (some (.object f)) _ => predMentionsKeyword f.pred
-  | .dealtDamageThisTurn _ (some (.playerOrObject pf f)) _ =>
+  | .history (.dealtDamageThisTurn _ (some (.player pf)) _) => playerPredMentionsKeyword pf.pred
+  | .history (.dealtDamageThisTurn _ (some (.object f)) _) => predMentionsKeyword f.pred
+  | .history (.dealtDamageThisTurn _ (some (.playerOrObject pf f)) _) =>
     playerPredMentionsKeyword pf.pred || predMentionsKeyword f.pred
-  | .receivedCounterThisTurn _ (some pf) => playerPredMentionsKeyword pf.pred
+  | .history (.receivedCounterThisTurn _ (some pf)) => playerPredMentionsKeyword pf.pred
   | _ => false
 
 private partial def objExprMentionsKeyword : ObjectExpr → Bool
@@ -2737,11 +2737,11 @@ partial def predReadsPT : ObjectPred → Bool
   | .targets (.object oe) => objExprReadsPT oe
   | .targets (.player pe) => playerExprReadsPT pe
   | .targets (.either oe pe) => objExprReadsPT oe || playerExprReadsPT pe
-  | .dealtDamageThisTurn _ (some (.player pf)) _ => playerPredReadsPT pf.pred
-  | .dealtDamageThisTurn _ (some (.object f)) _ => predReadsPT f.pred
-  | .dealtDamageThisTurn _ (some (.playerOrObject pf f)) _ =>
+  | .history (.dealtDamageThisTurn _ (some (.player pf)) _) => playerPredReadsPT pf.pred
+  | .history (.dealtDamageThisTurn _ (some (.object f)) _) => predReadsPT f.pred
+  | .history (.dealtDamageThisTurn _ (some (.playerOrObject pf f)) _) =>
     playerPredReadsPT pf.pred || predReadsPT f.pred
-  | .receivedCounterThisTurn _ (some pf) => playerPredReadsPT pf.pred
+  | .history (.receivedCounterThisTurn _ (some pf)) => playerPredReadsPT pf.pred
   | _ => false
 
 private partial def objExprReadsPT : ObjectExpr → Bool
@@ -3036,7 +3036,7 @@ def lkiEventObjectAsGameObject (eo : EventObject) (prepared : Option Bool := non
       manaCost := manaCost
       colorIndicator := some eo.colors
       types := eo.types
-      subtypes := eo.subtypes.map CardSubtype.englishName
+      subtypes := eo.subtypes
       supertypes := eo.supertypes
       power := eo.power.map .fixed
       toughness := eo.toughness.map .fixed
@@ -3146,7 +3146,7 @@ def staticLkiHasKeyword (target : GameObject) (kw : KeywordTag) : Bool :=
   if KeywordAbility.hasTag target.printed.keywords kw then true
   else
     match kw with
-    | .ward =>
+    | .param .ward =>
       !(target.lkiLayer6.map (·.wardCosts) |>.getD #[]).isEmpty
     | .param .equip =>
       let retains := (target.lkiLayer6.map (·.retainsPrintedAbilities)).getD (!isFaceDownMasked target)
@@ -3183,7 +3183,7 @@ def faceCdaBase (g : Game) (card : GameObject) (face : CardDef)
   else
     let tcs := g.evalLayer3 spellObj
     let rawSubs :=
-      (CardSubtype.ofSubtypes face.subtypes).map fun s =>
+      face.subtypes.map fun s =>
         if tcs.isEmpty then s else HasTextChange.applyTextChanges tcs s
     let sas :=
       if tcs.isEmpty then face.staticAbilities

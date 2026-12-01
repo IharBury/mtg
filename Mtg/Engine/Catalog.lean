@@ -32,7 +32,7 @@ rules text. -/
 -- `irreducible` stops `#guard` from unfolding this into the parser. The
 -- compiled body is unchanged: nonempty rules text is still `parseOracleCard!`.
 @[irreducible, noinline] def card (name : String) (types : Array CardType)
-    (manaCost : ManaCost := ManaCost.empty) (subtypes : Array Subtype := #[])
+    (manaCost : ManaCost := ManaCost.empty) (subtypes : Array CardSubtype := #[])
     (oracleText : String := "") (power : Option Int := none)
     (toughness : Option Int := none) (keywords : Array KeywordAbility := #[])
     (supertypes : Array Supertype := #[])
@@ -109,7 +109,7 @@ def forest : CardDef :=
   ]
 
 /-- A creature used by engine tests and the Hobbit catalog. -/
-@[irreducible, noinline] def creature (name : String) (manaCost : ManaCost) (subtypes : Array Subtype)
+@[irreducible, noinline] def creature (name : String) (manaCost : ManaCost) (subtypes : Array CardSubtype)
     (power toughness : Int) (oracleText : String := "")
     (keywords : Array KeywordAbility := #[])
     (supertypes : Array Supertype := #[])
@@ -128,7 +128,7 @@ def forest : CardDef :=
     (otherFace := otherFace)
 
 /-- A legendary creature (CR 205.4 / 704.5j). -/
-@[irreducible, noinline] def legendaryCreature (name : String) (manaCost : ManaCost) (subtypes : Array Subtype)
+@[irreducible, noinline] def legendaryCreature (name : String) (manaCost : ManaCost) (subtypes : Array CardSubtype)
     (power toughness : Int) (oracleText : String := "")
     (keywords : Array KeywordAbility := #[])
     (supertypes : Array Supertype := #[])
@@ -184,7 +184,7 @@ def forest : CardDef :=
     (staticAbilities : Array StaticAbility := #[])
     (triggeredAbilities : Array TriggeredAbility := #[])
     (activatedAbilities : Array ActivatedAbility := #[])
-    (subtypes : Array Subtype := #[])
+    (subtypes : Array CardSubtype := #[])
     (supertypes : Array Supertype := #[])
     (adventure : Option SubFace := none) : CardDef :=
   card name #[.enchantment] manaCost subtypes oracleText (keywords := keywords)
@@ -202,7 +202,7 @@ across `chapters` (CR 715.2d). -/
 @[irreducible, noinline] def saga (name : String) (manaCost : ManaCost) (oracleText : String)
     (_sacrificeAfter : String) (chapters : Array TriggeredAbility) : CardDef :=
   enchantment name manaCost oracleText
-    (subtypes := #["Saga"])
+    (subtypes := #[.saga])
     (triggeredAbilities := chapters)
 
 /-- An Aura enchantment (CR 303.4). -/
@@ -211,11 +211,11 @@ across `chapters` (CR 715.2d). -/
     (staticAbilities : Array StaticAbility := #[])
     (triggeredAbilities : Array TriggeredAbility := #[]) : CardDef :=
   enchantment name manaCost oracleText keywords staticAbilities triggeredAbilities
-    (subtypes := #["Aura"])
+    (subtypes := #[.aura])
 
 /-- An artifact, including Equipment. -/
 @[irreducible, noinline] def artifact (name : String) (manaCost : ManaCost) (oracleText : String)
-    (subtypes : Array Subtype := #[])
+    (subtypes : Array CardSubtype := #[])
     (staticAbilities : Array StaticAbility := #[])
     (triggeredAbilities : Array TriggeredAbility := #[])
     (activatedAbilities : Array ActivatedAbility := #[])
@@ -235,7 +235,7 @@ across `chapters` (CR 715.2d). -/
     (adventure := adventure)
 
 /-- An artifact creature, optionally legendary. -/
-@[irreducible, noinline] def artifactCreature (name : String) (manaCost : ManaCost) (subtypes : Array Subtype)
+@[irreducible, noinline] def artifactCreature (name : String) (manaCost : ManaCost) (subtypes : Array CardSubtype)
     (power toughness : Int) (oracleText : String := "")
     (keywords : Array KeywordAbility := #[])
     (supertypes : Array Supertype := #[])
@@ -254,7 +254,7 @@ across `chapters` (CR 715.2d). -/
 /-- A nonbasic land. -/
 @[irreducible, noinline] def land (name : String) (oracleText : String)
     (activatedAbilities : Array ActivatedAbility := #[])
-    (subtypes : Array Subtype := #[])
+    (subtypes : Array CardSubtype := #[])
     (supertypes : Array Supertype := #[])
     (triggeredAbilities : Array TriggeredAbility := #[])
     (staticAbilities : Array StaticAbility := #[]) : CardDef :=
@@ -453,7 +453,7 @@ def equipWorthyAbility (mana : ManaCost) : ActivatedAbility :=
     (moreEquips : Array ActivatedAbility := #[])
     (adventure : Option SubFace := none) : CardDef :=
   artifact name manaCost oracleText
-    (subtypes := #["Equipment"])
+    (subtypes := #[.equipment])
     (keywords := keywords)
     (supertypes := supertypes)
     (staticAbilities := staticAbilities)
@@ -476,7 +476,7 @@ def adventure (name : String) (manaCost : ManaCost) (_oracleText : String)
     (spellEffect : Effect) (cardType : CardType := .sorcery)
     (additionalCosts : Array AdditionalCostSpec := #[]) : SubFace := {
   kind := .adventure
-  name, manaCost, types := #[cardType], subtypes := #["Adventure"],
+  name, manaCost, types := #[cardType], subtypes := #[.adventure],
   spellAbility := some { effect := spellEffect, additionalCosts }
 }
 

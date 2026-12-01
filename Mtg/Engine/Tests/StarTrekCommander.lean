@@ -453,7 +453,7 @@ whenever you tap a permanent for `{C}`. -/
 /- *The Immortal Sun* forbids activating planeswalkers' loyalty abilities and
 buffs creatures you control +1/+1. -/
 #guard
-  let pw := fromOracle ["Test Walker", "{2}{W}", "Legendary Planeswalker — Test", "3", "+1: You gain 1 life."]
+  let pw := fromOracle ["Test Walker", "{2}{W}", "Legendary Planeswalker — Jace", "3", "+1: You gain 1 life."]
   let g := addPermanent trcMain theImmortalSun ⟨0⟩ ⟨0⟩
   let g := addPermanent g grayOgre ⟨0⟩ ⟨0⟩
   let g := addPermanent g pw ⟨1⟩ ⟨1⟩

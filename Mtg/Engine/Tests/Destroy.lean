@@ -93,14 +93,14 @@ A permanent exiled instead of dying still counts. -/
 
 /- Damage, then destroy only when that damage hit a Dragon. -/
 #guard
-  let g0 := addPermanent afterDraw (creature "Wyrm" ManaCost.empty #["Dragon"] 4 4) opp opp
+  let g0 := addPermanent afterDraw (creature "Wyrm" ManaCost.empty #[.dragon] 4 4) opp opp
   let id := pid g0 "Wyrm"
   let g := g0.applyTriggeredAbility caster
     (.onEnterDealDamageDestroyIfSubtype 1 "Dragon") none #[Target.permanent id]
   !onBoard g "Wyrm" && buried g "Wyrm"
 
 #guard
-  let g0 := addPermanent afterDraw (creature "Hill" ManaCost.empty #["Giant"] 3 3) opp opp
+  let g0 := addPermanent afterDraw (creature "Hill" ManaCost.empty #[.giant] 3 3) opp opp
   let id := pid g0 "Hill"
   let g := g0.applyTriggeredAbility caster
     (.onEnterDealDamageDestroyIfSubtype 1 "Dragon") none #[Target.permanent id]
@@ -108,7 +108,7 @@ A permanent exiled instead of dying still counts. -/
 
 #guard
   let g0 := addPermanent afterDraw
-    (creature "Adamant Wyrm" ManaCost.empty #["Dragon"] 4 4
+    (creature "Adamant Wyrm" ManaCost.empty #[.dragon] 4 4
       (keywords := #[Keyword.indestructible])) opp opp
   let id := pid g0 "Adamant Wyrm"
   let g := g0.applyTriggeredAbility caster
@@ -116,7 +116,7 @@ A permanent exiled instead of dying still counts. -/
   onBoard g "Adamant Wyrm" && logContains g "is indestructible and isn't destroyed"
 
 #guard
-  let g0 := addPermanent afterDraw (creature "Wyrm" ManaCost.empty #["Dragon"] 4 4) opp opp
+  let g0 := addPermanent afterDraw (creature "Wyrm" ManaCost.empty #[.dragon] 4 4) opp opp
   let g0 := g0.recordPutCounters (pid g0 "Wyrm") .shield 1
   let id := pid g0 "Wyrm"
   let g := g0.applyTriggeredAbility caster

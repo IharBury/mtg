@@ -100,7 +100,7 @@ def parseCardType (w : String) : Option CardType :=
   CardType.ofOracle? w
 
 /-- `Legendary Creature — Human Wizard`, or `Instant`. -/
-def parseTypeLine (line : String) : Except String (Array Supertype × Array CardType × Array Subtype) :=
+def parseTypeLine (line : String) : Except String (Array Supertype × Array CardType × Array CardSubtype) :=
   let line := line.trimAscii.copy
   let (head, sub) :=
     if (line.splitOn " — ").length > 1 then
@@ -125,7 +125,12 @@ def parseTypeLine (line : String) : Except String (Array Supertype × Array Card
     if types.isEmpty then return .error s!"type line has no card type: {line}"
     -- CR 205.3b: planes are one multi-word subtype; creatures and kindreds
     -- keep `Time Lord` together; every other subtype is a single word.
-    return .ok (supers, types, splitPrintedSubtypes types sub)
+    let mut subtypes : Array CardSubtype := #[]
+    for rawSub in splitPrintedSubtypes types sub do
+      match CardSubtype.ofOracle? rawSub with
+      | some cs => subtypes := subtypes.push cs
+      | none => return .error s!"unknown subtype '{rawSub}' in: {line}"
+    return .ok (supers, types, subtypes)
 
 def parseUnsignedNat (tok : String) : Option Nat :=
   let tok := tok.trimAscii.copy
@@ -624,7 +629,7 @@ def splitSubFaceFrame (kind : SubFaceKind) (lines : List String) : Except String
           | [] => (none, [])
         let initSubtypes :=
           match kind with
-          | .adventure => if subtypes.any (· == "Adventure") then subtypes else subtypes.push "Adventure"
+          | .adventure => if subtypes.any (· == .adventure) then subtypes else subtypes.push .adventure
           | .prepare => subtypes
         let base : CardDef := {
           name

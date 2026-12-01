@@ -741,8 +741,8 @@ def agentWargPumpOnly : Game :=
 
 /- CR 109.2 / 205.3j / 508.1d: `cantAttackJace` scopes to Jace subtype planeswalkers controlled by `jaceController`. -/
 #guard
-  let jaceCard : CardDef := { name := "Test Jace", types := #[.planeswalker], subtypes := #["Jace"], loyalty := some 3 }
-  let nonJaceNamedJace : CardDef := { name := "Jace Imitator", types := #[.planeswalker], subtypes := #["Chandra"], loyalty := some 3 }
+  let jaceCard : CardDef := { name := "Test Jace", types := #[.planeswalker], subtypes := #[.jace], loyalty := some 3 }
+  let nonJaceNamedJace : CardDef := { name := "Jace Imitator", types := #[.planeswalker], subtypes := #[.chandra], loyalty := some 3 }
   let g0 :=
     insertObject
       (insertObject afterDraw jaceCard ⟨1⟩ .battlefield (some ⟨1⟩) { summoningSick := false, counters := #[(.loyalty, 3)] })

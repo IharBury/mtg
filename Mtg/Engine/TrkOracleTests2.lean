@@ -342,9 +342,9 @@ def dilemmaCountered : Game :=
 #guard (trkRuling 1304).comment.contains "between five and nine creature types"
 #guard
   -- Ruling 1118: Borg Noble + Human Noble = 2 creature types (Human, Noble); Borg-only adds 0.
-  let borgNoble := creature "Assimilated Noble" ManaCost.empty #["Borg", "Noble"] 2 2
-  let humanNoble := creature "Vulcan Envoy" ManaCost.empty #["Human", "Noble"] 2 2
-  let borgDrone := creature "Pure Borg" ManaCost.empty #["Borg", "Wizard", "Warrior"] 2 2
+  let borgNoble := creature "Assimilated Noble" ManaCost.empty #[.borg, .noble] 2 2
+  let humanNoble := creature "Vulcan Envoy" ManaCost.empty #[.human, .noble] 2 2
+  let borgDrone := creature "Pure Borg" ManaCost.empty #[.borg, .wizard, .warrior] 2 2
   let g := addPermanent trkRulingMain borgNoble ⟨0⟩ ⟨0⟩
   let g := addPermanent g humanNoble ⟨0⟩ ⟨0⟩
   let g := addPermanent g borgDrone ⟨0⟩ ⟨0⟩
@@ -353,8 +353,8 @@ def dilemmaCountered : Game :=
   EvalExpr.evalValue g { controller := ⟨0⟩ } fedExpr == 2
 #guard
   -- Ruling 1304: Sarek draws floor(N / 5): 5 non-Borg creature types -> 1 card.
-  let c1 := creature "Crew A" ManaCost.empty #["Human", "Officer", "Scout"] 1 1
-  let c2 := creature "Crew B" ManaCost.empty #["Borg", "Wizard", "Warrior", "Shaman", "Cleric"] 1 1
+  let c1 := creature "Crew A" ManaCost.empty #[.human, .officer, .scout] 1 1
+  let c2 := creature "Crew B" ManaCost.empty #[.borg, .wizard, .warrior, .shaman, .cleric] 1 1
   -- Sarek itself is Vulcan + Advisor (2 types) + Crew A (3 types) = 5 non-Borg types -> 1 draw.
   let g := addPermanent trkRulingMain sarekFederationAmbassador ⟨0⟩ ⟨0⟩
   let g := addPermanent g c1 ⟨0⟩ ⟨0⟩
@@ -609,7 +609,7 @@ def dilemmaCountered : Game :=
   let dryadArbor : CardDef := {
     name := "Dryad Arbor"
     types := #[.land, .creature]
-    subtypes := #["Forest", "Dryad"]
+    subtypes := #[.forest, .dryad]
     power := some (.fixed 1)
     toughness := some (.fixed 1)
     colorIndicator := some (ColorSet.singleton .green)

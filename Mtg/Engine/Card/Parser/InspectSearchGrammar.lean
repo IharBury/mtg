@@ -495,7 +495,6 @@ def parseInspectLibrarySeq? (ctx : DiscourseCtx) (sents : Array String) (idx : N
     let mut chooser : PlayerExpr := if isFaceDownUp then .opponents else .you
     let mut d1 : DestZoneSpec := .hand .controller
     let mut d2 : DestZoneSpec := .graveyard
-    let mut drawOpt? : Option Nat := none
     if idx + consumed < sents.size then
       let s1 := pClean sents[idx + consumed]!
       if (pLower s1).contains "chooses one of the piles" then
@@ -517,7 +516,7 @@ def parseInspectLibrarySeq? (ctx : DiscourseCtx) (sents : Array String) (idx : N
       if let some rp := parseRestPlacement? sents[idx + consumed]! then
         restPlace := rp
         consumed := consumed + 1
-    action := .splitIntoPiles splitter chooser 2 d1 d2 drawOpt?
+    action := .splitIntoPiles splitter chooser 2 d1 d2
     return some (.player (.inspectLibrary { source := src, action, rest := restPlace }), consumed, ctx1)
 
   -- Helper to parse a take/moveAll/distribute sentence (optionally also carrying inline `"and the rest ..."` / `", then shuffle..."` / `"and lose life equal to ... mana value"`)

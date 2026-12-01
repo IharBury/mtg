@@ -27,7 +27,7 @@ def beta : CardDef := creature "Beta" ManaCost.empty #[] 3 4
 def blade : CardDef := {
   name := "Thorin's Blade"
   types := #[.artifact]
-  subtypes := #["Equipment"]
+  subtypes := #[.equipment]
 }
 
 def stepEffect (g : Game) (e : Effect)

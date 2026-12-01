@@ -828,8 +828,8 @@ def amassChoosesArmyOk : Bool :=
   let before := first.status.plusOnePlusOne
   let g := g.amassGoblins ⟨0⟩ 1
   match g.pending with
-  | .resolutionChoice ⟨0⟩ (.chooseObjects { candidates := ids, policy := .range 1 1 false _, action := .amassArmy .goblin 1 _, .. }) =>
-    ids.size == 2 &&
+  | .resolutionChoice ⟨0⟩ (.chooseObjects { candidates := ids, policy := .range 1 1 false _, action := .amassArmy sub 1 _, .. }) =>
+    sub == .goblin && ids.size == 2 &&
       (let g2 := mustApply g ⟨0⟩ (.choosePermanents #[first.id])
        (g2.battlefield.filter (fun o => o.name == "Goblin Army" &&
          o.status.plusOnePlusOne == before + 1)).size == 1)

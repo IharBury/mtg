@@ -1,4 +1,5 @@
 import Std.Data.HashMap
+import Std.Data.HashSet
 import Mtg.Engine.Color
 
 /-!
@@ -6,6 +7,9 @@ import Mtg.Engine.Color
 
 A card’s type line contains its card type(s), any applicable subtypes, and
 any applicable supertypes.
+
+`CardSubtype` is a compact interned `UInt16` index into the single-source-of-truth
+`subtypeEntries : Array SubtypeEntry` table built directly from CR 205.3g–q.
 -/
 
 namespace Mtg.Engine
@@ -133,20 +137,16 @@ def ofOracle? (s : String) : Option Supertype :=
 
 end Supertype
 
-/-- Subtype as printed on the type line. -/
-abbrev Subtype := String
-
-/-- The five basic land types (CR 305.6), in the order used by mana abilities. -/
-def basicLandTypes : List Subtype :=
-  ["Plains", "Island", "Swamp", "Mountain", "Forest"]
-
-/-- Which card type a CR 205.3 subtype belongs to.
+/-- Subtype category unifying CR 205.3 subtype ownership (`artifact`..`battle`)
+with query categories (`any`, `basicLand` CR 305.6) used by `ValueExpr.subtypeCount`.
 `spell` is shared by instants and sorceries (205.3k). `creature` is shared by
 creatures and kindreds (205.3m). -/
-inductive SubtypeClass where
+inductive SubtypeCategory where
+  | any
   | artifact
   | enchantment
   | land
+  | basicLand
   | planeswalker
   | spell
   | creature
@@ -154,6 +154,23 @@ inductive SubtypeClass where
   | dungeon
   | battle
 deriving DecidableEq, Repr, Inhabited, BEq
+
+namespace SubtypeCategory
+
+def oraclePhrase : SubtypeCategory → String
+  | .any => "subtypes"
+  | .artifact => "artifact types"
+  | .enchantment => "enchantment types"
+  | .land => "land types"
+  | .basicLand => "basic land types"
+  | .planeswalker => "planeswalker types"
+  | .spell => "spell types"
+  | .creature => "creature types"
+  | .planar => "planar types"
+  | .dungeon => "dungeon types"
+  | .battle => "battle types"
+
+end SubtypeCategory
 
 def artifactTypes : List String := [
   "Attraction", "Blood", "Bobblehead", "Book", "Clue", "Communicator",
@@ -235,7 +252,9 @@ def creatureTypes : List String := [
   "Necron", "Nephilim", "Nightmare", "Nightstalker", "Ninja", "Noble",
   "Noggle", "Nomad", "Nymph", "Ocampa", "Octopus", "Officer",
   "Ogre", "Ooze", "Orb", "Orc", "Orgg", "Orion",
-  "Otter", "Ouphe", "Ox", "Oyster", "Pandronian", "Pangolin", "Peasant",
+  "Otter", "Ouphe", "Ox", "Oyster",
+  -- Gatherer TRC #144 (*Demanding Disassembler*); not yet listed in CR 205.3m (2026-11-06).
+  "Pandronian", "Pangolin", "Peasant",
   "Pegasus", "Pentavite", "Performer", "Pest", "Phelddagrif", "Phoenix",
   "Phyrexian", "Pilot", "Pincher", "Pirate", "Plant", "Platypus",
   "Porcupine", "Possum", "Praetor", "Primarch", "Prism", "Processor",
@@ -286,615 +305,19 @@ def battleTypes : List String := [
   "Siege"
 ]
 
-/-- Card subtypes from CR 205.3g–q, one constructor per subtype. -/
-inductive CardSubtype where
-  | attraction
-  | blood
-  | bobblehead
-  | book
-  | clue
-  | communicator
-  | contraption
-  | equipment
-  | food
-  | fortification
-  | gold
-  | heartwood
-  | incubator
-  | infinity
-  | junk
-  | lander
-  | map
-  | mutagen
-  | powerstone
-  | spacecraft
-  | stone
-  | treasure
-  | vehicle
-  | vibranium
-  | aura
-  | background
-  | cartouche
-  | case
-  | «class»
-  | curse
-  | plan
-  | role
-  | room
-  | rune
-  | saga
-  | shard
-  | shrine
-  | cave
-  | desert
-  | forest
-  | gate
-  | island
-  | lair
-  | locus
-  | mine
-  | mountain
-  | plains
-  | planet
-  | powerPlant
-  | sphere
-  | swamp
-  | tower
-  | town
-  | urzas
-  | ajani
-  | aminatou
-  | angrath
-  | arlinn
-  | arzakon
-  | ashiok
-  | bahamut
-  | basri
-  | bolas
-  | calix
-  | chandra
-  | comet
-  | dack
-  | dakkon
-  | daretti
-  | davriel
-  | dellian
-  | dihada
-  | domri
-  | dovin
-  | dyfed
-  | ellywick
-  | elminster
-  | elspeth
-  | estrid
-  | feroz
-  | freyalise
-  | garruk
-  | gideon
-  | greensleeves
-  | grist
-  | guff
-  | huatli
-  | jace
-  | jared
-  | jaya
-  | jeska
-  | kaito
-  | karn
-  | kasmina
-  | kaya
-  | kiora
-  | koth
-  | liliana
-  | lolth
-  | lukka
-  | minsc
-  | mordenkainen
-  | nahiri
-  | narset
-  | niko
-  | nissa
-  | nixilis
-  | oko
-  | quintorius
-  | ral
-  | rowan
-  | saheeli
-  | samut
-  | sarkhan
-  | serra
-  | sifa
-  | sivitri
-  | sorin
-  | szat
-  | tamiyo
-  | tasha
-  | teferi
-  | teyo
-  | tezzeret
-  | thomil
-  | tibalt
-  | tyvar
-  | ugin
-  | urza
-  | venser
-  | vivien
-  | vraska
-  | vronos
-  | will
-  | windgrace
-  | worzel
-  | wrenn
-  | xenagos
-  | yanggu
-  | yanling
-  | zariel
-  | adventure
-  | arcane
-  | lesson
-  | omen
-  | trap
-  | timeLord
-  | advisor
-  | aenar
-  | aetherborn
-  | alien
-  | ally
-  | andorian
-  | android
-  | angel
-  | antelope
-  | ape
-  | archer
-  | archon
-  | armadillo
-  | army
-  | artificer
-  | assassin
-  | assemblyWorker
-  | astartes
-  | atog
-  | aurochs
-  | avatar
-  | azra
-  | badger
-  | bajoran
-  | balloon
-  | barbarian
-  | bard
-  | basilisk
-  | bat
-  | bear
-  | beast
-  | beaver
-  | beeble
-  | beholder
-  | berserker
-  | betazoid
-  | bird
-  | bison
-  | blinkmoth
-  | boar
-  | bolian
-  | borg
-  | brikar
-  | bringer
-  | brushwagg
-  | caitian
-  | camarid
-  | camel
-  | capybara
-  | cardassian
-  | caribou
-  | carrier
-  | cat
-  | centaur
-  | child
-  | chimera
-  | citizen
-  | cleric
-  | clown
-  | cockatrice
-  | construct
-  | coward
-  | coyote
-  | crab
-  | crocodile
-  | ctan
-  | custodes
-  | cyberman
-  | cyclops
-  | dalek
-  | dauthi
-  | demigod
-  | demon
-  | denobulan
-  | deserter
-  | detective
-  | devil
-  | dinosaur
-  | djinn
-  | doctor
-  | dog
-  | dragon
-  | drake
-  | dreadnought
-  | drix
-  | drone
-  | druid
-  | dryad
-  | dwarf
-  | echidna
-  | edosian
-  | efreet
-  | egg
-  | elAurian
-  | elder
-  | eldrazi
-  | elemental
-  | elephant
-  | elf
-  | elk
-  | employee
-  | eternal
-  | excalbian
-  | eye
-  | faerie
-  | ferengi
-  | ferret
-  | fish
-  | flagbearer
-  | fox
-  | fractal
-  | frog
-  | fungus
-  | gamer
-  | gamma
-  | gargoyle
-  | germ
-  | giant
-  | giraffe
-  | gith
-  | glimmer
-  | gnoll
-  | gnome
-  | goat
-  | goblin
-  | god
-  | golem
-  | gorgon
-  | gorn
-  | graveborn
-  | gremlin
-  | griffin
-  | guest
-  | hag
-  | halfling
-  | hamster
-  | harpy
-  | hedgehog
-  | hellion
-  | hero
-  | hippo
-  | hippogriff
-  | hirogen
-  | homarid
-  | homunculus
-  | horror
-  | horse
-  | human
-  | hydra
-  | hyena
-  | illusion
-  | illyrian
-  | imp
-  | incarnation
-  | inhuman
-  | inkling
-  | inquisitor
-  | insect
-  | jackal
-  | jellyfish
-  | jemHadar
-  | juggernaut
-  | kangaroo
-  | kavu
-  | kelpien
-  | kirin
-  | kithkin
-  | klingon
-  | knight
-  | kobold
-  | kor
-  | kraken
-  | kree
-  | kwejian
-  | llama
-  | lamia
-  | lammasu
-  | lanthanite
-  | leech
-  | lemur
-  | leviathan
-  | lhurgoyf
-  | licid
-  | lizard
-  | lobster
-  | manticore
-  | masticore
-  | medusan
-  | melkotian
-  | mercenary
-  | merfolk
-  | metathran
-  | minion
-  | minotaur
-  | mite
-  | mole
-  | monger
-  | mongoose
-  | monk
-  | monkey
-  | moogle
-  | moonfolk
-  | mount
-  | mouse
-  | mutant
-  | myr
-  | mystic
-  | nakuhl
-  | nautilus
-  | necron
-  | nephilim
-  | nightmare
-  | nightstalker
-  | ninja
-  | noble
-  | noggle
-  | nomad
-  | nymph
-  | ocampa
-  | octopus
-  | officer
-  | ogre
-  | ooze
-  | orb
-  | orc
-  | orgg
-  | orion
-  | otter
-  | ouphe
-  | ox
-  | oyster
-  /-- Gatherer TRC #144 (*Demanding Disassembler*); not yet listed in CR 205.3m (2026-11-06). -/
-  | pandronian
-  | pangolin
-  | peasant
-  | pegasus
-  | pentavite
-  | performer
-  | pest
-  | phelddagrif
-  | phoenix
-  | phyrexian
-  | pilot
-  | pincher
-  | pirate
-  | plant
-  | platypus
-  | porcupine
-  | possum
-  | praetor
-  | primarch
-  | prism
-  | processor
-  | q
-  | qu
-  | rabbit
-  | raccoon
-  | ranger
-  | rat
-  | rebel
-  | reflection
-  | rhino
-  | rigger
-  | robot
-  | rogue
-  | romulan
-  | sable
-  | salamander
-  | samurai
-  | sand
-  | saproling
-  | satyr
-  | scarecrow
-  | scientist
-  | scion
-  | scorpion
-  | scout
-  | sculpture
-  | seal
-  | serf
-  | serpent
-  | servo
-  | shade
-  | shaman
-  | shapeshifter
-  | shark
-  | sheep
-  | shiar
-  | siren
-  | skeleton
-  | skrull
-  | skunk
-  | slith
-  | sliver
-  | sloth
-  | slug
-  | snail
-  | snake
-  | soldier
-  | soltari
-  | sorcerer
-  | spawn
-  | specter
-  | spellshaper
-  | sphinx
-  | spider
-  | spike
-  | spirit
-  | splinter
-  | sponge
-  | spy
-  | squid
-  | squirrel
-  | starfish
-  | surrakar
-  | survivor
-  | symbiote
-  | synth
-  | talaxian
-  | talosian
-  | tamarian
-  | tellarite
-  | tentacle
-  | tetravite
-  | thalakos
-  | tholian
-  | thopter
-  | thrull
-  | tiefling
-  | tosk
-  | toy
-  | treefolk
-  | tribble
-  | trill
-  | trilobite
-  | triskelavite
-  | troll
-  | turtle
-  | tyranid
-  | unicorn
-  | utrom
-  | vampire
-  | varmint
-  | vauNakat
-  | vedalken
-  | villain
-  | volver
-  | vorta
-  | vulcan
-  | wall
-  | walrus
-  | warlock
-  | warrior
-  | weasel
-  | weird
-  | werewolf
-  | whale
-  | wizard
-  | wolf
-  | wolverine
-  | wombat
-  | worm
-  | wraith
-  | wurm
-  | xindi
-  | yeti
-  | zombie
-  | zubera
-  | theAbyss
-  | alara
-  | alfavaMetraxis
-  | amonkhet
-  | androzaniMinor
-  | antausia
-  | apalapucia
-  | arcavios
-  | arkhos
-  | avishkar
-  | azgol
-  | belenon
-  | bolassMeditationRealm
-  | capenna
-  | cridhe
-  | theDalekAsylum
-  | darillium
-  | dominaria
-  | earth
-  | echoir
-  | eldraine
-  | equilor
-  | ergamon
-  | fabacin
-  | fiora
-  | gallifrey
-  | gargantikar
-  | gobakhan
-  | horseheadNebula
-  | ikoria
-  | innistrad
-  | iquatana
-  | ir
-  | ixalan
-  | kaldheim
-  | kamigawa
-  | kandoka
-  | karsus
-  | kephalai
-  | kinshala
-  | kolbahan
-  | kylem
-  | kyneth
-  | theLibrary
-  | lorwyn
-  | luvion
-  | mars
-  | mercadia
-  | mirrodin
-  | moag
-  | mongseng
-  | moon
-  | muraganda
-  | necros
-  | newEarth
-  | newPhyrexia
-  | outsideMuttersSpiral
-  | phyrexia
-  | pyrulea
-  | rabiah
-  | rath
-  | ravnica
-  | regatha
-  | segovia
-  | serrasRealm
-  | shadowmoor
-  | shandalar
-  | shenmeng
-  | skaro
-  | tarkir
-  | theros
-  | time
-  | trenzalore
-  | ulgrotha
-  | unknownPlanet
-  | valla
-  | vryn
-  | wildfire
-  | xerex
-  | zendikar
-  | zhalfir
-  | undercity
-  | siege
-deriving DecidableEq, Repr, Inhabited, BEq
+/-- Interned card subtype from CR 205.3g–q, stored as a compact `UInt16` index
+into `subtypeEntries`. -/
+structure CardSubtype where
+  id : UInt16
+deriving DecidableEq, Inhabited, BEq, Hashable
 
-/-- One known subtype from CR 205.3g–q. -/
-structure KnownSubtype where
-  subtype : CardSubtype := .attraction
+/-- One canonical subtype entry in `subtypeEntries` (CR 205.3g–q). -/
+structure SubtypeEntry where
+  subtype : CardSubtype
   name : String
   plural : String
-  kind : SubtypeClass
-deriving Repr, Inhabited
+  kind : SubtypeCategory
+deriving Inhabited, BEq
 
 /-- Fold curly apostrophes to `'` and lowercase. Apostrophes stay, so `Urza`
 and `Urza's` remain different subtypes. -/
@@ -956,67 +379,68 @@ def heuristicPlural (s : String) : String :=
   | some last =>
     String.intercalate " " (parts.dropLast ++ [pluralizeWord last])
 
-def subtypesOf (kind : SubtypeClass) (names : List String) : List KnownSubtype :=
-  names.map fun name => { name, plural := heuristicPlural name, kind }
-
-/-- Every subtype in CR 205.3g–q. `Spacecraft` is both an artifact type and a
-planar type; the artifact entry is kept. -/
-def subtypeEntries : List KnownSubtype :=
-  let raw :=
-    subtypesOf .artifact artifactTypes ++
-    subtypesOf .enchantment enchantmentTypes ++
-    subtypesOf .land landTypes ++
-    subtypesOf .planeswalker planeswalkerTypes ++
-    subtypesOf .spell spellTypes ++
-    subtypesOf .creature creatureTypes ++
-    subtypesOf .planar planarTypes ++
-    subtypesOf .dungeon dungeonTypes ++
-    subtypesOf .battle battleTypes
-  raw.foldl (fun acc e =>
-    if acc.any (·.name == e.name) then acc else acc ++ [e]) []
-    |>.zipIdx.map fun (e, i) => { e with subtype := CardSubtype.ofNat i }
-
-def subtypeEntryArray : Array KnownSubtype :=
-  subtypeEntries.toArray
+/-- Single-source-of-truth table of every subtype in CR 205.3g–q. `Spacecraft`
+is both an artifact type and a planar type; the artifact entry is kept. -/
+def subtypeEntries : Array SubtypeEntry := Id.run do
+  let groups : Array (SubtypeCategory × List String) := #[
+    (.artifact, artifactTypes),
+    (.enchantment, enchantmentTypes),
+    (.land, landTypes),
+    (.planeswalker, planeswalkerTypes),
+    (.spell, spellTypes),
+    (.creature, creatureTypes),
+    (.planar, planarTypes),
+    (.dungeon, dungeonTypes),
+    (.battle, battleTypes)
+  ]
+  let mut seen : Std.HashSet String := {}
+  let mut out : Array SubtypeEntry := #[]
+  for (kind, names) in groups do
+    for name in names do
+      if !seen.contains name then
+        seen := seen.insert name
+        let sub : CardSubtype := ⟨UInt16.ofNat out.size⟩
+        out := out.push { subtype := sub, name, plural := heuristicPlural name, kind }
+  return out
 
 /-- Singular and plural spellings, apostrophes kept. -/
-def subtypeByKey : Thunk (Std.HashMap String KnownSubtype) :=
+def subtypeByKey : Thunk (Std.HashMap String SubtypeEntry) :=
   Thunk.mk fun _ =>
     subtypeEntries.foldl (fun m e =>
       let m := m.insert (subtypeKey e.name) e
       m.insert (subtypeKey e.plural) e)
-      ({} : Std.HashMap String KnownSubtype)
+      ({} : Std.HashMap String SubtypeEntry)
 
 /-- Apostrophe-free spellings of subtypes whose names contain `'`.
 Oracle text drops the apostrophe, so `urzas` means the land type `Urza's`
 rather than the plural of the planeswalker type `Urza`. -/
-def subtypeByStrippedApostrophe : Thunk (Std.HashMap String KnownSubtype) :=
+def subtypeByStrippedApostrophe : Thunk (Std.HashMap String SubtypeEntry) :=
   Thunk.mk fun _ =>
     subtypeEntries.foldl (fun m e =>
       if nameHasApostrophe e.name then
         let m := m.insert (subtypeKeyStripped e.name) e
         m.insert (subtypeKeyStripped e.plural) e
       else m)
-      ({} : Std.HashMap String KnownSubtype)
+      ({} : Std.HashMap String SubtypeEntry)
 
 namespace CardSubtype
 
-def entry (s : CardSubtype) : KnownSubtype :=
-  subtypeEntryArray[s.ctorIdx]!
+@[inline] def entry (s : CardSubtype) : SubtypeEntry :=
+  subtypeEntries[s.id.toNat]!
 
-def englishName (s : CardSubtype) : String :=
+@[inline] def englishName (s : CardSubtype) : String :=
   s.entry.name
 
-def pluralName (s : CardSubtype) : String :=
+@[inline] def pluralName (s : CardSubtype) : String :=
   s.entry.plural
 
-def kind (s : CardSubtype) : SubtypeClass :=
+@[inline] def kind (s : CardSubtype) : SubtypeCategory :=
   s.entry.kind
 
-def isCreatureType (s : CardSubtype) : Bool :=
+@[inline] def isCreatureType (s : CardSubtype) : Bool :=
   s.kind == .creature
 
-def isNoncreature (s : CardSubtype) : Bool :=
+@[inline] def isNoncreature (s : CardSubtype) : Bool :=
   s.kind != .creature
 
 instance : ToString CardSubtype where
@@ -1025,13 +449,23 @@ instance : ToString CardSubtype where
 instance : Coe CardSubtype String where
   coe := englishName
 
+instance : Repr CardSubtype where
+  reprPrec s prec :=
+    Repr.addAppParen (Std.Format.text s!"CardSubtype.ofName! {reprStr s.englishName}") prec
+
+end CardSubtype
+
+deriving instance Repr for SubtypeEntry
+
+namespace CardSubtype
+
 /-- Every subtype in CR 205.3g–q, in that order. -/
 def all : List CardSubtype :=
-  subtypeEntries.map (·.subtype)
+  (subtypeEntries.map (·.subtype)).toList
 
 /-- Every creature subtype in CR 205.3m, in that order. -/
 def allCreatureSubtypes : Array CardSubtype :=
-  subtypeEntryArray.filterMap fun e =>
+  subtypeEntries.filterMap fun e =>
     if e.kind == .creature then some e.subtype else none
 
 /-- Canonical `CardSubtype` for a printed singular or plural subtype, in any
@@ -1045,34 +479,312 @@ def ofOracle? (s : String) : Option CardSubtype :=
   else
     (subtypeByKey.get).get? kept |>.map (·.subtype)
 
-/-- Canonical `CardSubtype` for `s`, or `fallback` when `s` is not a subtype. -/
-def ofOracleD (s : String) (fallback : CardSubtype := .goblin) : CardSubtype :=
-  (ofOracle? s).getD fallback
+/-- Intern a known subtype by its exact canonical CR 205.3 printed name. -/
+def ofName! (name : String) : CardSubtype :=
+  match (subtypeByKey.get).get? (subtypeKey name) with
+  | some e =>
+    if e.name == name then e.subtype
+    else panic! s!"CardSubtype.ofName!: non-canonical subtype name '{name}' (expected '{e.name}')"
+  | none => panic! s!"CardSubtype.ofName!: unknown subtype '{name}'"
 
 /-- Known `CardSubtype`s in `subtypes`, in order. -/
 def ofSubtypes (subtypes : Array String) : Array CardSubtype :=
   subtypes.filterMap ofOracle?
 
+/-! ### Named `CardSubtype` constants referenced directly in Lean code -/
+
+-- Artifact subtypes (CR 205.3g)
+def attraction : CardSubtype := ofName! "Attraction"
+def blood : CardSubtype := ofName! "Blood"
+def clue : CardSubtype := ofName! "Clue"
+def communicator : CardSubtype := ofName! "Communicator"
+def equipment : CardSubtype := ofName! "Equipment"
+def food : CardSubtype := ofName! "Food"
+def gold : CardSubtype := ofName! "Gold"
+def heartwood : CardSubtype := ofName! "Heartwood"
+def incubator : CardSubtype := ofName! "Incubator"
+def junk : CardSubtype := ofName! "Junk"
+def lander : CardSubtype := ofName! "Lander"
+def map : CardSubtype := ofName! "Map"
+def mutagen : CardSubtype := ofName! "Mutagen"
+def powerstone : CardSubtype := ofName! "Powerstone"
+def spacecraft : CardSubtype := ofName! "Spacecraft"
+def treasure : CardSubtype := ofName! "Treasure"
+def vehicle : CardSubtype := ofName! "Vehicle"
+def vibranium : CardSubtype := ofName! "Vibranium"
+
+-- Enchantment subtypes (CR 205.3h)
+def aura : CardSubtype := ofName! "Aura"
+def «class» : CardSubtype := ofName! "Class"
+def curse : CardSubtype := ofName! "Curse"
+def plan : CardSubtype := ofName! "Plan"
+def role : CardSubtype := ofName! "Role"
+def room : CardSubtype := ofName! "Room"
+def rune : CardSubtype := ofName! "Rune"
+def saga : CardSubtype := ofName! "Saga"
+def shrine : CardSubtype := ofName! "Shrine"
+
+-- Land subtypes (CR 205.3i)
+def cave : CardSubtype := ofName! "Cave"
+def desert : CardSubtype := ofName! "Desert"
+def forest : CardSubtype := ofName! "Forest"
+def gate : CardSubtype := ofName! "Gate"
+def island : CardSubtype := ofName! "Island"
+def lair : CardSubtype := ofName! "Lair"
+def locus : CardSubtype := ofName! "Locus"
+def mine : CardSubtype := ofName! "Mine"
+def mountain : CardSubtype := ofName! "Mountain"
+def plains : CardSubtype := ofName! "Plains"
+def planet : CardSubtype := ofName! "Planet"
+def powerPlant : CardSubtype := ofName! "Power-Plant"
+def sphere : CardSubtype := ofName! "Sphere"
+def swamp : CardSubtype := ofName! "Swamp"
+def tower : CardSubtype := ofName! "Tower"
+def town : CardSubtype := ofName! "Town"
+def urzas : CardSubtype := ofName! "Urza's"
+
+-- Planeswalker subtypes (CR 205.3j)
+def ajani : CardSubtype := ofName! "Ajani"
+def arzakon : CardSubtype := ofName! "Arzakon"
+def bolas : CardSubtype := ofName! "Bolas"
+def chandra : CardSubtype := ofName! "Chandra"
+def elspeth : CardSubtype := ofName! "Elspeth"
+def garruk : CardSubtype := ofName! "Garruk"
+def gideon : CardSubtype := ofName! "Gideon"
+def greensleeves : CardSubtype := ofName! "Greensleeves"
+def jace : CardSubtype := ofName! "Jace"
+def karn : CardSubtype := ofName! "Karn"
+def liliana : CardSubtype := ofName! "Liliana"
+def nissa : CardSubtype := ofName! "Nissa"
+def ral : CardSubtype := ofName! "Ral"
+def teferi : CardSubtype := ofName! "Teferi"
+def ugin : CardSubtype := ofName! "Ugin"
+def urza : CardSubtype := ofName! "Urza"
+
+-- Spell subtypes (CR 205.3k)
+def adventure : CardSubtype := ofName! "Adventure"
+def arcane : CardSubtype := ofName! "Arcane"
+def lesson : CardSubtype := ofName! "Lesson"
+def omen : CardSubtype := ofName! "Omen"
+def trap : CardSubtype := ofName! "Trap"
+
+-- Creature subtypes (CR 205.3m)
+def advisor : CardSubtype := ofName! "Advisor"
+def alien : CardSubtype := ofName! "Alien"
+def ally : CardSubtype := ofName! "Ally"
+def andorian : CardSubtype := ofName! "Andorian"
+def angel : CardSubtype := ofName! "Angel"
+def ape : CardSubtype := ofName! "Ape"
+def archer : CardSubtype := ofName! "Archer"
+def army : CardSubtype := ofName! "Army"
+def artificer : CardSubtype := ofName! "Artificer"
+def assassin : CardSubtype := ofName! "Assassin"
+def assemblyWorker : CardSubtype := ofName! "Assembly-Worker"
+def avatar : CardSubtype := ofName! "Avatar"
+def bard : CardSubtype := ofName! "Bard"
+def bat : CardSubtype := ofName! "Bat"
+def bear : CardSubtype := ofName! "Bear"
+def beast : CardSubtype := ofName! "Beast"
+def berserker : CardSubtype := ofName! "Berserker"
+def bird : CardSubtype := ofName! "Bird"
+def boar : CardSubtype := ofName! "Boar"
+def borg : CardSubtype := ofName! "Borg"
+def cat : CardSubtype := ofName! "Cat"
+def centaur : CardSubtype := ofName! "Centaur"
+def citizen : CardSubtype := ofName! "Citizen"
+def cleric : CardSubtype := ofName! "Cleric"
+def construct : CardSubtype := ofName! "Construct"
+def ctan : CardSubtype := ofName! "C'tan"
+def demon : CardSubtype := ofName! "Demon"
+def detective : CardSubtype := ofName! "Detective"
+def devil : CardSubtype := ofName! "Devil"
+def dinosaur : CardSubtype := ofName! "Dinosaur"
+def doctor : CardSubtype := ofName! "Doctor"
+def dog : CardSubtype := ofName! "Dog"
+def dragon : CardSubtype := ofName! "Dragon"
+def drake : CardSubtype := ofName! "Drake"
+def drone : CardSubtype := ofName! "Drone"
+def druid : CardSubtype := ofName! "Druid"
+def dryad : CardSubtype := ofName! "Dryad"
+def dwarf : CardSubtype := ofName! "Dwarf"
+def elAurian : CardSubtype := ofName! "El-Aurian"
+def elder : CardSubtype := ofName! "Elder"
+def eldrazi : CardSubtype := ofName! "Eldrazi"
+def elemental : CardSubtype := ofName! "Elemental"
+def elephant : CardSubtype := ofName! "Elephant"
+def elf : CardSubtype := ofName! "Elf"
+def faerie : CardSubtype := ofName! "Faerie"
+def fish : CardSubtype := ofName! "Fish"
+def fox : CardSubtype := ofName! "Fox"
+def frog : CardSubtype := ofName! "Frog"
+def fungus : CardSubtype := ofName! "Fungus"
+def germ : CardSubtype := ofName! "Germ"
+def giant : CardSubtype := ofName! "Giant"
+def gnome : CardSubtype := ofName! "Gnome"
+def goblin : CardSubtype := ofName! "Goblin"
+def god : CardSubtype := ofName! "God"
+def golem : CardSubtype := ofName! "Golem"
+def gorgon : CardSubtype := ofName! "Gorgon"
+def griffin : CardSubtype := ofName! "Griffin"
+def halfling : CardSubtype := ofName! "Halfling"
+def hero : CardSubtype := ofName! "Hero"
+def horror : CardSubtype := ofName! "Horror"
+def horse : CardSubtype := ofName! "Horse"
+def human : CardSubtype := ofName! "Human"
+def hydra : CardSubtype := ofName! "Hydra"
+def illusion : CardSubtype := ofName! "Illusion"
+def imp : CardSubtype := ofName! "Imp"
+def insect : CardSubtype := ofName! "Insect"
+def jemHadar : CardSubtype := ofName! "Jem'Hadar"
+def klingon : CardSubtype := ofName! "Klingon"
+def knight : CardSubtype := ofName! "Knight"
+def kobold : CardSubtype := ofName! "Kobold"
+def kraken : CardSubtype := ofName! "Kraken"
+def leviathan : CardSubtype := ofName! "Leviathan"
+def lizard : CardSubtype := ofName! "Lizard"
+def merfolk : CardSubtype := ofName! "Merfolk"
+def minion : CardSubtype := ofName! "Minion"
+def minotaur : CardSubtype := ofName! "Minotaur"
+def mite : CardSubtype := ofName! "Mite"
+def monk : CardSubtype := ofName! "Monk"
+def mouse : CardSubtype := ofName! "Mouse"
+def mutant : CardSubtype := ofName! "Mutant"
+def myr : CardSubtype := ofName! "Myr"
+def nakuhl : CardSubtype := ofName! "Na'kuhl"
+def ninja : CardSubtype := ofName! "Ninja"
+def noble : CardSubtype := ofName! "Noble"
+def octopus : CardSubtype := ofName! "Octopus"
+def officer : CardSubtype := ofName! "Officer"
+def ogre : CardSubtype := ofName! "Ogre"
+def ooze : CardSubtype := ofName! "Ooze"
+def orc : CardSubtype := ofName! "Orc"
+def ox : CardSubtype := ofName! "Ox"
+def pegasus : CardSubtype := ofName! "Pegasus"
+def phoenix : CardSubtype := ofName! "Phoenix"
+def phyrexian : CardSubtype := ofName! "Phyrexian"
+def pilot : CardSubtype := ofName! "Pilot"
+def pirate : CardSubtype := ofName! "Pirate"
+def plant : CardSubtype := ofName! "Plant"
+def q : CardSubtype := ofName! "Q"
+def rabbit : CardSubtype := ofName! "Rabbit"
+def ranger : CardSubtype := ofName! "Ranger"
+def rat : CardSubtype := ofName! "Rat"
+def rebel : CardSubtype := ofName! "Rebel"
+def rhino : CardSubtype := ofName! "Rhino"
+def robot : CardSubtype := ofName! "Robot"
+def rogue : CardSubtype := ofName! "Rogue"
+def romulan : CardSubtype := ofName! "Romulan"
+def samurai : CardSubtype := ofName! "Samurai"
+def saproling : CardSubtype := ofName! "Saproling"
+def satyr : CardSubtype := ofName! "Satyr"
+def scientist : CardSubtype := ofName! "Scientist"
+def scout : CardSubtype := ofName! "Scout"
+def sculpture : CardSubtype := ofName! "Sculpture"
+def serpent : CardSubtype := ofName! "Serpent"
+def servo : CardSubtype := ofName! "Servo"
+def shade : CardSubtype := ofName! "Shade"
+def shaman : CardSubtype := ofName! "Shaman"
+def shapeshifter : CardSubtype := ofName! "Shapeshifter"
+def shark : CardSubtype := ofName! "Shark"
+def shiar : CardSubtype := ofName! "Shi'ar"
+def skeleton : CardSubtype := ofName! "Skeleton"
+def sliver : CardSubtype := ofName! "Sliver"
+def snake : CardSubtype := ofName! "Snake"
+def soldier : CardSubtype := ofName! "Soldier"
+def sorcerer : CardSubtype := ofName! "Sorcerer"
+def sphinx : CardSubtype := ofName! "Sphinx"
+def spider : CardSubtype := ofName! "Spider"
+def spirit : CardSubtype := ofName! "Spirit"
+def squirrel : CardSubtype := ofName! "Squirrel"
+def survivor : CardSubtype := ofName! "Survivor"
+def symbiote : CardSubtype := ofName! "Symbiote"
+def tentacle : CardSubtype := ofName! "Tentacle"
+def thopter : CardSubtype := ofName! "Thopter"
+def timeLord : CardSubtype := ofName! "Time Lord"
+def treefolk : CardSubtype := ofName! "Treefolk"
+def troll : CardSubtype := ofName! "Troll"
+def turtle : CardSubtype := ofName! "Turtle"
+def unicorn : CardSubtype := ofName! "Unicorn"
+def vampire : CardSubtype := ofName! "Vampire"
+def vauNakat : CardSubtype := ofName! "Vau-N'Akat"
+def vedalken : CardSubtype := ofName! "Vedalken"
+def villain : CardSubtype := ofName! "Villain"
+def vulcan : CardSubtype := ofName! "Vulcan"
+def wall : CardSubtype := ofName! "Wall"
+def warlock : CardSubtype := ofName! "Warlock"
+def warrior : CardSubtype := ofName! "Warrior"
+def werewolf : CardSubtype := ofName! "Werewolf"
+def wizard : CardSubtype := ofName! "Wizard"
+def wolf : CardSubtype := ofName! "Wolf"
+def wraith : CardSubtype := ofName! "Wraith"
+def wurm : CardSubtype := ofName! "Wurm"
+def zombie : CardSubtype := ofName! "Zombie"
+
+-- Planar, dungeon, and battle subtypes (CR 205.3n–q)
+def bolassMeditationRealm : CardSubtype := ofName! "Bolas's Meditation Realm"
+def kamigawa : CardSubtype := ofName! "Kamigawa"
+def theAbyss : CardSubtype := ofName! "The Abyss"
+def zendikar : CardSubtype := ofName! "Zendikar"
+def undercity : CardSubtype := ofName! "Undercity"
+def siege : CardSubtype := ofName! "Siege"
+
+/-- Canonical `CardSubtype` for `s`, or `fallback` when `s` is not a subtype. -/
+def ofOracleD (s : String) (fallback : CardSubtype := goblin) : CardSubtype :=
+  (ofOracle? s).getD fallback
+
+/-- Basic land subtype to the color of mana its CR 305.6 intrinsic mana ability produces. -/
+def basicLandManaColor? (sub : CardSubtype) : Option Color :=
+  if sub == plains then some .white
+  else if sub == island then some .blue
+  else if sub == swamp then some .black
+  else if sub == mountain then some .red
+  else if sub == forest then some .green
+  else none
+
+/-- True when `sub` is one of the five basic land types (CR 305.6). -/
+def isBasicLandType (sub : CardSubtype) : Bool :=
+  sub.basicLandManaColor?.isSome
+
+/-- Whether `sub` is correlated with at least one card type in `ts` (CR 205.3d). -/
+def isCorrelatedWith (ts : Array CardType) (sub : CardSubtype) : Bool :=
+  match sub.kind with
+  | .artifact => ts.contains .artifact
+  | .enchantment => ts.contains .enchantment
+  | .land | .basicLand => ts.contains .land
+  | .planeswalker => ts.contains .planeswalker
+  | .spell => ts.contains .instant || ts.contains .sorcery
+  | .creature => ts.contains .creature || ts.contains .kindred
+  | .planar => ts.contains .plane
+  | .dungeon => ts.contains .dungeon
+  | .battle => ts.contains .battle
+  | .any => false
+
 end CardSubtype
+
+/-- Whether `sub` belongs to `cat` (CR 205.3 / 305.6). -/
+def SubtypeCategory.matchesSubtype (cat : SubtypeCategory) (sub : CardSubtype) : Bool :=
+  match cat with
+  | .any => true
+  | .basicLand => sub.isBasicLandType
+  | other => sub.kind == other
+
+/-- The five basic land types (CR 305.6), in the order used by mana abilities. -/
+def basicLandTypes : List CardSubtype :=
+  [.plains, .island, .swamp, .mountain, .forest]
+
+/-- Intrinsic mana produced by a basic land type (CR 305.6). -/
+abbrev manaForBasicLandType (s : CardSubtype) : Option Color :=
+  s.basicLandManaColor?
 
 /-- Canonical singular name for a printed singular or plural subtype, in any
 case. A missing apostrophe still finds `C'tan`, `Shi'ar`, and `Urza's`. -/
 def ofOracle? (s : String) : Option String :=
-  let kept := subtypeKey s
-  if !kept.toList.any (· == '\'') then
-    match (subtypeByStrippedApostrophe.get).get? (subtypeKeyStripped s) with
-    | some e => some e.name
-    | none => (subtypeByKey.get).get? kept |>.map (·.name)
-  else
-    (subtypeByKey.get).get? kept |>.map (·.name)
+  (CardSubtype.ofOracle? s).map CardSubtype.englishName
 
 /-- Oracle plural of a subtype. Unknown words use the same spelling rules. -/
 def pluralizeName (s : String) : String :=
-  match ofOracle? s with
-  | some name =>
-    match (subtypeByKey.get).get? (subtypeKey name) with
-    | some e => e.plural
-    | none => heuristicPlural name
+  match CardSubtype.ofOracle? s with
+  | some sub => sub.pluralName
   | none => heuristicPlural s
 
 /-- Kept-apostrophe keys that would make two different subtypes the same word. -/
@@ -1097,12 +809,12 @@ def isCreatureType (s : String) : Bool :=
 Changeling grants creature types only (CR 702.73). Unknown words stay
 available to changeling, matching objects whose printed subtype is not in
 the current rules list. -/
-def isNoncreatureSubtype (s : Subtype) : Bool :=
+def isNoncreatureSubtype (s : String) : Bool :=
   match (subtypeByKey.get).get? (subtypeKey s) with
   | some e => e.kind != .creature
   | none => false
 
-def formMatches (e : KnownSubtype) (key : String) (plural : Bool) : Bool :=
+def formMatches (e : SubtypeEntry) (key : String) (plural : Bool) : Bool :=
   let target := if plural then e.plural else e.name
   subtypeKey target == key || subtypeKeyStripped target == subtypeKeyStripped key
 
@@ -1115,12 +827,10 @@ def matchSubtypeForm (plural : Bool) (toks : List String) : Option (String × Na
       if got.length != n + 1 then go n
       else
         let raw := String.intercalate " " got
-        match ofOracle? raw with
-        | some name =>
-          match (subtypeByKey.get).get? (subtypeKey name) with
-          | some e =>
-            if formMatches e (subtypeKey raw) plural then some (e.name, n + 1) else go n
-          | none => go n
+        match CardSubtype.ofOracle? raw with
+        | some sub =>
+          let e := sub.entry
+          if formMatches e (subtypeKey raw) plural then some (e.name, n + 1) else go n
         | none => go n
   go (min 4 toks.length)
 
@@ -1169,7 +879,7 @@ def wordsMatchIgnoreCase (printed expected : List String) : Bool :=
 /-- Split the words after a type-line dash (CR 205.3b).
 Planes keep every word as one subtype. Creatures and kindreds keep the
 two-word creature type `Time Lord` together. Every other subtype is one word. -/
-def splitPrintedSubtypes (types : Array CardType) (sub : String) : Array Subtype :=
+def splitPrintedSubtypes (types : Array CardType) (sub : String) : Array String :=
   let sub := (normalizeApostrophes sub).trimAscii.copy
   if sub.isEmpty then #[]
   else if types.any (· == .plane) then #[sub]
@@ -1197,21 +907,12 @@ def splitPrintedSubtypes (types : Array CardType) (sub : String) : Array Subtype
           | [] => []
     (go words.length words).toArray
 
-/-- Intrinsic mana produced by a basic land type (CR 305.6). -/
-def manaForBasicLandType : Subtype → Option Color
-  | "Plains" => some .white
-  | "Island" => some .blue
-  | "Swamp" => some .black
-  | "Mountain" => some .red
-  | "Forest" => some .green
-  | _ => none
-
 /-- Oracle-style type line from supertypes, types, and subtypes (CR 205.1). -/
 def formatTypeLine (supertypes : Array Supertype) (types : Array CardType)
-    (subtypes : Array Subtype) : String :=
+    (subtypes : Array CardSubtype) : String :=
   let super := String.intercalate " " (supertypes.toList.map toString)
   let types := String.intercalate " " (types.toList.map toString)
-  let sub := String.intercalate " " subtypes.toList
+  let sub := String.intercalate " " (subtypes.toList.map CardSubtype.englishName)
   let head :=
     if super.isEmpty then types else s!"{super} {types}"
   if sub.isEmpty then head else s!"{head} — {sub}"

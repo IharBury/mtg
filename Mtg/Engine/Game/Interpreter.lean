@@ -2290,8 +2290,8 @@ private def execLife (g : Game) (ctx : InterpCtx) (op : LifeOp) : Game :=
     let n := (EvalExpr.evalValue g env amtExpr).toNat
     if n == 0 then
       match amtExpr with
-      | .aggregate .count .one (.inZones .battlefield (.all #[.hasSubtype (.literal .equipment), .attachedTo .this])) =>
-        g.logMsg s!"{g.effectSourceName ctx.sourceId} isn't equipped"
+      | .aggregate .count .one (.inZones .battlefield (.all #[.hasSubtype (.literal s), .attachedTo .this])) =>
+        if s == .equipment then g.logMsg s!"{g.effectSourceName ctx.sourceId} isn't equipped" else g
       | _ => g
     else (EvalExpr.evalPlayer g env whoExpr).foldl (fun g p => g.loseLife p n (cause := some cause)) g
   | .set whoExpr amtExpr =>
@@ -2654,7 +2654,7 @@ private def execInspectLibrary (g : Game) (env : EvalEnv) (ctx : InterpCtx)
                 takeAndPlaceRest g
             | _ =>
               takeAndPlaceRest g
-        | .splitIntoPiles splitterExpr _ _ _ _ _ =>
+        | .splitIntoPiles splitterExpr _ _ _ _ =>
           if splitterExpr == .you then
             (g.beginResolutionChoice p
               (.chooseObjects {
@@ -2970,8 +2970,8 @@ private def execPlayer (g : Game) (ctx : InterpCtx) (op : PlayerOp) :
               match mp.restriction with
               | none => .green
               | some (.onlyForAbilities (.sourceMatches (.hasType .creature))) => .green
-              | some (.onlyForSpellsOrAbilities (.hasSubtype .elf) _ _) => .green
-              | some (.onlyForSpellsOrAbilities (.hasSubtype .villain) _ _) => .black
+              | some (.onlyForSpellsOrAbilities (.hasSubtype s) _ _) =>
+                if s == .elf then .green else if s == .villain then .black else .white
               | some _ => .white
             Array.replicate n (.colored defaultColor)
           else
@@ -3673,7 +3673,7 @@ private partial def applyContinuousModToObj (g : Game) (env : EvalEnv) (ctx : In
       | .controlledBy { pred := .matchesExpr pe, .. } =>
         (EvalExpr.evalPlayer g env pe).foldl (fun g p =>
           g.createEffect (.cantBeBlockedByPlayerUntilEot o.id p) (cause := some cause)) g
-      | .not (.hasKeyword .haste) =>
+      | .not (.hasKeyword (.simple .haste)) =>
         g.createEffect (.cantBeBlockedExceptByHasteUntilEot o.id) (cause := some cause)
       | _ =>
         g.createEffect (.layered (.objects #[o.id]) (.abilities { staticAbilities := #[.ruleModifying none rule] } .none) dur)
@@ -4138,873 +4138,56 @@ private partial def evalCondWithCtx (g : Game) (env : EvalEnv) (ctx : InterpCtx)
   | .any cs => cs.any (evalCondWithCtx g env ctx)
   | _ => EvalExpr.evalCondition g env cond
 
-private def shiftObjRefTargetSlot (delta : Nat) : ObjectRef → ObjectRef
-  | .target s => .target (s + delta)
-  | other => other
-
-private def shiftCastContextPredTargetSlot (delta : Nat) : CastContextPred → CastContextPred
-  | .wasKicked r => .wasKicked (shiftObjRefTargetSlot delta r)
-  | .giftPromised r => .giftPromised (shiftObjRefTargetSlot delta r)
-  | .impendingPaid r => .impendingPaid (shiftObjRefTargetSlot delta r)
-  | .teamworkPaid r => .teamworkPaid (shiftObjRefTargetSlot delta r)
-  | .sneakPaid r => .sneakPaid (shiftObjRefTargetSlot delta r)
-  | .beamMeUpPaid r => .beamMeUpPaid (shiftObjRefTargetSlot delta r)
-  | .castFrom z r => .castFrom z (shiftObjRefTargetSlot delta r)
-  | .castDuringYourMainPhase r => .castDuringYourMainPhase (shiftObjRefTargetSlot delta r)
-  | .manaSpentMatches p r => .manaSpentMatches p (shiftObjRefTargetSlot delta r)
-
-mutual
-private partial def shiftPlayerFilterTargetSlot (delta : Nat) (pf : PlayerFilter) : PlayerFilter :=
-  { pf with pred := shiftPlayerPredTargetSlot delta pf.pred }
-
-private partial def shiftPlayerPredTargetSlot (delta : Nat) : PlayerPred → PlayerPred
-  | .all ps => .all (ps.map (shiftPlayerPredTargetSlot delta))
-  | .anyOf ps => .anyOf (ps.map (shiftPlayerPredTargetSlot delta))
-  | .not p => .not (shiftPlayerPredTargetSlot delta p)
-  | .metric m op rhs => .metric m op (shiftValTargetSlot delta rhs)
-  | .controls f minC => .controls (shiftObjFilterTargetSlot delta f) (shiftValTargetSlot delta minC)
-  | .matchesExpr w => .matchesExpr (shiftPlayerTargetSlot delta w)
-  | other => other
-
-private partial def shiftPlayerTargetSlot (delta : Nat) : PlayerExpr → PlayerExpr
-  | .target s => .target (s + delta)
-  | .controllerOf e => .controllerOf (shiftObjTargetSlot delta e)
-  | .ownerOf e => .ownerOf (shiftObjTargetSlot delta e)
-  | .matching rel p => .matching rel (shiftPlayerPredTargetSlot delta p)
-  | .chosenBy ch cnt pf => .chosenBy (shiftPlayerTargetSlot delta ch) cnt (shiftPlayerFilterTargetSlot delta pf)
-  | .randomPlayer pf => .randomPlayer (shiftPlayerFilterTargetSlot delta pf)
-  | other => other
-
-private partial def shiftCombatRoleTargetSlot (delta : Nat) : CombatRolePred → CombatRolePred
-  | .attackingPlayer w => .attackingPlayer (shiftPlayerTargetSlot delta w)
-  | .blockingObject e => .blockingObject (shiftObjTargetSlot delta e)
-  | other => other
-
-private partial def shiftObjOrPlayerTargetSlot (delta : Nat) : ObjectOrPlayerExpr → ObjectOrPlayerExpr
-  | .object e => .object (shiftObjTargetSlot delta e)
-  | .player w => .player (shiftPlayerTargetSlot delta w)
-  | .either e w => .either (shiftObjTargetSlot delta e) (shiftPlayerTargetSlot delta w)
-
-private partial def shiftRecipientFilterTargetSlot (delta : Nat) : RecipientFilter → RecipientFilter
-  | .player pf => .player (shiftPlayerFilterTargetSlot delta pf)
-  | .object f => .object (shiftObjFilterTargetSlot delta f)
-  | .playerOrObject pf f =>
-    .playerOrObject (shiftPlayerFilterTargetSlot delta pf) (shiftObjFilterTargetSlot delta f)
-  | .any => .any
-
-private partial def shiftZoneOwnerTargetSlot (delta : Nat) : ZoneOwnerSpec → ZoneOwnerSpec
-  | .matching pf => .matching (shiftPlayerFilterTargetSlot delta pf)
-  | .ofPlayer w => .ofPlayer (shiftPlayerTargetSlot delta w)
-  | .any => .any
-
-private partial def shiftZoneSetTargetSlot (delta : Nat) (zs : ZoneSetSpec) : ZoneSetSpec :=
-  { zs with owner := shiftZoneOwnerTargetSlot delta zs.owner }
-
-private partial def shiftObjPredTargetSlot (delta : Nat) : ObjectPred → ObjectPred
-  | .all ps => .all (ps.map (shiftObjPredTargetSlot delta))
-  | .any ps => .any (ps.map (shiftObjPredTargetSlot delta))
-  | .not p => .not (shiftObjPredTargetSlot delta p)
-  | .stat k op rhs => .stat k op (shiftValTargetSlot delta rhs)
-  | .combatRole r => .combatRole (shiftCombatRoleTargetSlot delta r)
-  | .counterCount k? op rhs => .counterCount k? op (shiftValTargetSlot delta rhs)
-  | .sameAs r => .sameAs (shiftObjRefTargetSlot delta r)
-  | .otherThan r => .otherThan (shiftObjRefTargetSlot delta r)
-  | .controlledBy pf => .controlledBy (shiftPlayerFilterTargetSlot delta pf)
-  | .ownedBy pf => .ownedBy (shiftPlayerFilterTargetSlot delta pf)
-  | .attachedTo e => .attachedTo (shiftObjTargetSlot delta e)
-  | .hasAttachment f => .hasAttachment (shiftObjFilterTargetSlot delta f)
-  | .targets t => .targets (shiftObjOrPlayerTargetSlot delta t)
-  | .shares ch e => .shares ch (shiftObjTargetSlot delta e)
-  | .dealtDamageThisTurn c r? t => .dealtDamageThisTurn c (r?.map (shiftRecipientFilterTargetSlot delta)) t
-  | .receivedCounterThisTurn k? pf? =>
-    .receivedCounterThisTurn k? (pf?.map (shiftPlayerFilterTargetSlot delta))
-  | other => other
-
-private partial def shiftObjFilterTargetSlot (delta : Nat) (f : ObjectFilter) : ObjectFilter :=
-  { zones := shiftZoneSetTargetSlot delta f.zones
-    pred := shiftObjPredTargetSlot delta f.pred }
-
-private partial def shiftObjTargetSlot (delta : Nat) : ObjectExpr → ObjectExpr
-  | .target s => .target (s + delta)
-  | .targetsOf e => .targetsOf (shiftObjTargetSlot delta e)
-  | .linkedExile e => .linkedExile (shiftObjTargetSlot delta e)
-  | .linkedObjects e => .linkedObjects (shiftObjTargetSlot delta e)
-  | .inZones zs p => .inZones (shiftZoneSetTargetSlot delta zs) (shiftObjPredTargetSlot delta p)
-  | .topOfLibrary w c => .topOfLibrary (shiftPlayerTargetSlot delta w) (shiftValTargetSlot delta c)
-  | .extremum dir m e => .extremum dir m (shiftObjTargetSlot delta e)
-  | .filter e p => .filter (shiftObjTargetSlot delta e) (shiftObjPredTargetSlot delta p)
-  | .union xs => .union (xs.map (shiftObjTargetSlot delta))
-  | .diff a b => .diff (shiftObjTargetSlot delta a) (shiftObjTargetSlot delta b)
-  | other => other
-
-private partial def shiftValTargetSlot (delta : Nat) : ValueExpr → ValueExpr
-  | .objectStat k e => .objectStat k (shiftObjTargetSlot delta e)
-  | .counterCount k? e => .counterCount k? (shiftObjTargetSlot delta e)
-  | .aggregate op m e => .aggregate op m (shiftObjTargetSlot delta e)
-  | .basicLandTypeCount e => .basicLandTypeCount (shiftObjTargetSlot delta e)
-  | .cardTypeCount e => .cardTypeCount (shiftObjTargetSlot delta e)
-  | .subtypeCount cat e => .subtypeCount cat (shiftObjTargetSlot delta e)
-  | .colorCountAmong e => .colorCountAmong (shiftObjTargetSlot delta e)
-  | .playerMetric m w => .playerMetric m (shiftPlayerTargetSlot delta w)
-  | .maxControlled pf p => .maxControlled (shiftPlayerFilterTargetSlot delta pf) (shiftObjPredTargetSlot delta p)
-  | .manaSymbols c? e => .manaSymbols c? (shiftObjTargetSlot delta e)
-  | .manaSpent e d => .manaSpent (shiftObjTargetSlot delta e) d
-  | .castCount k e => .castCount k (shiftObjTargetSlot delta e)
-  | .binary op a b => .binary op (shiftValTargetSlot delta a) (shiftValTargetSlot delta b)
-  | other => other
-end
-
-private def shiftLibraryPosTargetSlot (delta : Nat) : LibraryPosSpec → LibraryPosSpec
-  | .fromTop v => .fromTop (shiftValTargetSlot delta v)
-  | other => other
-
-private def shiftEventPatternTargetSlot (delta : Nat) : EventPattern → EventPattern
-  | .permanentEntered p => .permanentEntered (shiftObjPredTargetSlot delta p)
-  | .permanentDied p n => .permanentDied (shiftObjPredTargetSlot delta p) n
-  | .permanentLeftBattlefield p => .permanentLeftBattlefield (shiftObjPredTargetSlot delta p)
-  | .permanentReturnedToHand p => .permanentReturnedToHand (shiftObjPredTargetSlot delta p)
-  | .attackedWith p n => .attackedWith (shiftObjPredTargetSlot delta p) n
-  | .castSpell p => .castSpell (shiftObjPredTargetSlot delta p)
-  | .discardedCard p => .discardedCard (shiftObjPredTargetSlot delta p)
-  | .exerted p => .exerted (shiftObjPredTargetSlot delta p)
-  | other => other
-
-private def shiftEventHistoryPredTargetSlot (delta : Nat) : EventHistoryPred → EventHistoryPred
-  | .scriedThisTurn pf => .scriedThisTurn (shiftPlayerFilterTargetSlot delta pf)
-  | .surveilledThisTurn pf => .surveilledThisTurn (shiftPlayerFilterTargetSlot delta pf)
-  | .eventOccurredThisTurn pf pat =>
-    .eventOccurredThisTurn (shiftPlayerFilterTargetSlot delta pf) (shiftEventPatternTargetSlot delta pat)
-  | .eventOccurredLastTurn pf pat =>
-    .eventOccurredLastTurn (shiftPlayerFilterTargetSlot delta pf) (shiftEventPatternTargetSlot delta pat)
-  | other => other
-
-private partial def shiftCondTargetSlot (delta : Nat) : Condition → Condition
-  | .cmp op a b => .cmp op (shiftValTargetSlot delta a) (shiftValTargetSlot delta b)
-  | .exists e => .exists (shiftObjTargetSlot delta e)
-  | .forAll e p => .forAll (shiftObjTargetSlot delta e) (shiftObjPredTargetSlot delta p)
-  | .allShare e ch => .allShare (shiftObjTargetSlot delta e) ch
-  | .playerPred w p => .playerPred (shiftPlayerTargetSlot delta w) (shiftPlayerPredTargetSlot delta p)
-  | .castPred cp => .castPred (shiftCastContextPredTargetSlot delta cp)
-  | .turnHistory hp => .turnHistory (shiftEventHistoryPredTargetSlot delta hp)
-  | .all cs => .all (cs.map (shiftCondTargetSlot delta))
-  | .any cs => .any (cs.map (shiftCondTargetSlot delta))
-  | .not c => .not (shiftCondTargetSlot delta c)
-  | other => other
-
-private def shiftDurationTargetSlot (delta : Nat) : DurationExpr → DurationExpr
-  | .untilNextTurnOf w => .untilNextTurnOf (shiftPlayerTargetSlot delta w)
-  | .untilEndOfNextTurnOf w => .untilEndOfNextTurnOf (shiftPlayerTargetSlot delta w)
-  | .whileOnBattlefield e => .whileOnBattlefield (shiftObjTargetSlot delta e)
-  | .whileControlledBy e w => .whileControlledBy (shiftObjTargetSlot delta e) (shiftPlayerTargetSlot delta w)
-  | .untilLeavesBattlefield e => .untilLeavesBattlefield (shiftObjTargetSlot delta e)
-  | .whileHasCounter e k => .whileHasCounter (shiftObjTargetSlot delta e) k
-  | .whileInZone e z => .whileInZone (shiftObjTargetSlot delta e) z
-  | .whileTapped e => .whileTapped (shiftObjTargetSlot delta e)
-  | other => other
-
-private def shiftCostCountTargetSlot (delta : Nat) : CostCountSpec → CostCountSpec
-  | .count v => .count (shiftValTargetSlot delta v)
-  | .totalPowerAtLeast v => .totalPowerAtLeast (shiftValTargetSlot delta v)
-  | .totalManaValueAtLeast v => .totalManaValueAtLeast (shiftValTargetSlot delta v)
-  | .totalManaSymbolsAtLeast c? v => .totalManaSymbolsAtLeast c? (shiftValTargetSlot delta v)
-  | other => other
-
-private def shiftSelfOrFilterTargetSlot (delta : Nat) : SelfOrFilter → SelfOrFilter
-  | .filter p => .filter (shiftObjPredTargetSlot delta p)
-  | .self => .self
-
-private def shiftDiscardTargetSlot (delta : Nat) : DiscardCostTarget → DiscardCostTarget
-  | .matching p => .matching (shiftObjPredTargetSlot delta p)
-  | other => other
-
-private def shiftCounterCostTargetSlot (delta : Nat) : CounterCostTarget → CounterCostTarget
-  | .filter p => .filter (shiftObjPredTargetSlot delta p)
-  | .self => .self
-  | .payer => .payer
-
-mutual
-private partial def shiftCostItemTargetSlot (delta : Nat) : CostItem → CostItem
-  | .sacrifice c t => .sacrifice (shiftCostCountTargetSlot delta c) (shiftSelfOrFilterTargetSlot delta t)
-  | .discard c t => .discard (shiftCostCountTargetSlot delta c) (shiftDiscardTargetSlot delta t)
-  | .exile c zs t fd =>
-    .exile (shiftCostCountTargetSlot delta c) (shiftZoneSetTargetSlot delta zs)
-      (shiftSelfOrFilterTargetSlot delta t) fd
-  | .returnToHand c t => .returnToHand (shiftCostCountTargetSlot delta c) (shiftSelfOrFilterTargetSlot delta t)
-  | .putOnLibrary c zs t pos =>
-    .putOnLibrary (shiftCostCountTargetSlot delta c) (shiftZoneSetTargetSlot delta zs)
-      (shiftSelfOrFilterTargetSlot delta t) pos
-  | .tapObjects c p => .tapObjects (shiftCostCountTargetSlot delta c) (shiftObjPredTargetSlot delta p)
-  | .payLife v => .payLife (shiftValTargetSlot delta v)
-  | .removeCounters c k? t =>
-    .removeCounters (shiftCostCountTargetSlot delta c) k? (shiftSelfOrFilterTargetSlot delta t)
-  | .putCounters v k t =>
-    .putCounters (shiftValTargetSlot delta v) k (shiftCounterCostTargetSlot delta t)
-  | .reveal c p => .reveal (shiftCostCountTargetSlot delta c) (shiftObjPredTargetSlot delta p)
-  | .waterbend v => .waterbend (shiftValTargetSlot delta v)
-  | .or cs => .or (cs.map (shiftCostSpecTargetSlot delta))
-  | other => other
-
-private partial def shiftCostSpecTargetSlot (delta : Nat) (cs : CostSpec) : CostSpec :=
-  { cs with items := cs.items.map (shiftCostItemTargetSlot delta) }
-end
-
-private def shiftDestOwnerTargetSlot (delta : Nat) : DestOwnerSpec → DestOwnerSpec
-  | .player w => .player (shiftPlayerTargetSlot delta w)
-  | other => other
-
-private def shiftDestZoneTargetSlot (delta : Nat) : DestZoneSpec → DestZoneSpec
-  | .battlefield u => .battlefield (shiftDestOwnerTargetSlot delta u)
-  | .hand u => .hand (shiftDestOwnerTargetSlot delta u)
-  | .library u pos opt =>
-    .library (shiftDestOwnerTargetSlot delta u) (shiftLibraryPosTargetSlot delta pos) opt
-  | other => other
-
-private def shiftGrantPlayPermTargetSlot (delta : Nat) (gp : GrantPlayPermSpec) : GrantPlayPermSpec :=
-  { gp with
-    duration := shiftDurationTargetSlot delta gp.duration
-    maxTotalManaValue? := gp.maxTotalManaValue?.map (shiftValTargetSlot delta)
-    condition? := gp.condition?.map (shiftCondTargetSlot delta)
-    filter? := gp.filter?.map (shiftObjPredTargetSlot delta)
-    beneficiary? := gp.beneficiary?.map (shiftPlayerTargetSlot delta) }
-
-private def shiftGroupConstraintTargetSlot (delta : Nat) : GroupTargetConstraint → GroupTargetConstraint
-  | .totalManaValueAtMost cap => .totalManaValueAtMost (shiftValTargetSlot delta cap)
-  | other => other
-
-private def shiftQualityFilterTargetSlot (delta : Nat) : QualityFilter → QualityFilter
-  | .objectPred p => .objectPred (shiftObjPredTargetSlot delta p)
-  | other => other
-
-private def shiftProtectionQualityTargetSlot (delta : Nat) : ProtectionQuality → ProtectionQuality
-  | .quality p => .quality (shiftObjPredTargetSlot delta p)
-  | other => other
-
-private def shiftAbilityTagTargetSlot (delta : Nat) : ActivationMechanicTag → ActivationMechanicTag
-  | .equip (some p) => .equip (some (shiftObjPredTargetSlot delta p))
-  | other => other
-
-private def shiftKeywordTargetSlot (delta : Nat) : KeywordAbility → KeywordAbility
-  | .hexproof f? => .hexproof (f?.map (shiftQualityFilterTargetSlot delta))
-  | .ward c => .ward (shiftCostSpecTargetSlot delta c)
-  | .protection q => .protection (shiftProtectionQualityTargetSlot delta q)
-  | .landwalk p => .landwalk (shiftObjPredTargetSlot delta p)
-  | .affinity f => .affinity (shiftObjFilterTargetSlot delta f)
-  | .equip p c => .equip (shiftObjPredTargetSlot delta p) (shiftCostSpecTargetSlot delta c)
-  | .cycling p? c => .cycling (p?.map (shiftObjPredTargetSlot delta)) (shiftCostSpecTargetSlot delta c)
-  | .kicker c => .kicker (shiftCostSpecTargetSlot delta c)
-  | .flashback c => .flashback (shiftCostSpecTargetSlot delta c)
-  | .morph c => .morph (shiftCostSpecTargetSlot delta c)
-  | .impending n c => .impending n (shiftCostSpecTargetSlot delta c)
-  | .sneak c => .sneak (shiftCostSpecTargetSlot delta c)
-  | .beamMeUp c => .beamMeUp (shiftCostSpecTargetSlot delta c)
-  | .squad c => .squad (shiftCostSpecTargetSlot delta c)
-  | .multikicker c => .multikicker (shiftCostSpecTargetSlot delta c)
-  | .suspend n c => .suspend n (shiftCostSpecTargetSlot delta c)
-  | .replicate c => .replicate (shiftCostSpecTargetSlot delta c)
-  | other => other
-
-private def shiftResolutionChoiceKindTargetSlot (delta : Nat) : ResolutionChoiceKind → ResolutionChoiceKind
-  | .keyword kws => .keyword (kws.map (shiftKeywordTargetSlot delta))
-  | other => other
-
-private def shiftManaPoolPaletteTargetSlot (delta : Nat) : ManaPoolPalette → ManaPoolPalette
-  | .commanderColorIdentity w => .commanderColorIdentity (shiftPlayerTargetSlot delta w)
-  | .colorsAmong o => .colorsAmong (shiftObjTargetSlot delta o)
-  | .typesLandsCouldProduce o => .typesLandsCouldProduce (shiftObjTargetSlot delta o)
-  | other => other
-
-private def shiftManaSpecTargetSlot (delta : Nat) : ManaSpec → ManaSpec
-  | .sequence items => .sequence (items.map fun (t, v) => (t, shiftValTargetSlot delta v))
-  | .oneOf pal amt => .oneOf (shiftManaPoolPaletteTargetSlot delta pal) (shiftValTargetSlot delta amt)
-  | .combination pal amt => .combination (shiftManaPoolPaletteTargetSlot delta pal) (shiftValTargetSlot delta amt)
-  | .colorAmong pal incC => .colorAmong (shiftManaPoolPaletteTargetSlot delta pal) incC
-
-private def shiftManaProductionTargetSlot (delta : Nat) (m : ManaProductionSpec) : ManaProductionSpec :=
-  { m with spec := shiftManaSpecTargetSlot delta m.spec }
-
-private def shiftZoneEndpointTargetSlot (delta : Nat) : ZoneEndpointSpec → ZoneEndpointSpec
-  | .inZones zs => .inZones (shiftZoneSetTargetSlot delta zs)
-  | other => other
-
-private def shiftAttackTargetFilterTargetSlot (delta : Nat) : AttackTargetFilter → AttackTargetFilter
-  | .player pf => .player (shiftPlayerFilterTargetSlot delta pf)
-  | .playerOrPlaneswalker pf => .playerOrPlaneswalker (shiftPlayerFilterTargetSlot delta pf)
-  | .any => .any
-
-private def shiftTargetSubjectTargetSlot (delta : Nat) : TargetSubjectFilter → TargetSubjectFilter
-  | .object p => .object (shiftObjPredTargetSlot delta p)
-  | .playerOrPermanent => .playerOrPermanent
-
-private def shiftTurnOwnerTargetSlot (delta : Nat) : TurnOwnerSpec → TurnOwnerSpec
-  | .player pf => .player (shiftPlayerFilterTargetSlot delta pf)
-  | .controllerOf o => .controllerOf (shiftObjTargetSlot delta o)
-
-private partial def shiftTriggerPatternTargetSlot (delta : Nat) : TriggerPattern → TriggerPattern
-  | .zoneChange subj fromZ toZ v? a? =>
-    .zoneChange (shiftObjPredTargetSlot delta subj)
-      (shiftZoneEndpointTargetSlot delta fromZ) (shiftZoneEndpointTargetSlot delta toZ)
-      v? (a?.map (shiftPlayerFilterTargetSlot delta))
-  | .createTokens w tp =>
-    .createTokens (shiftPlayerFilterTargetSlot delta w) (shiftObjPredTargetSlot delta tp)
-  | .sacrifice w s =>
-    .sacrifice (shiftPlayerFilterTargetSlot delta w) (shiftObjPredTargetSlot delta s)
-  | .drawCard w ex => .drawCard (shiftPlayerFilterTargetSlot delta w) ex
-  | .discard w cp mc =>
-    .discard (shiftPlayerFilterTargetSlot delta w) (shiftObjPredTargetSlot delta cp) mc
-  | .becomesTapped s yt ft ck? =>
-    .becomesTapped (shiftObjPredTargetSlot delta s) yt ft ck?
-  | .becomesUntapped s => .becomesUntapped (shiftObjPredTargetSlot delta s)
-  | .phasesOut s => .phasesOut (shiftObjPredTargetSlot delta s)
-  | .becomesUnattached a h =>
-    .becomesUnattached (shiftObjPredTargetSlot delta a) (shiftObjPredTargetSlot delta h)
-  | .controlLost s fc =>
-    .controlLost (shiftObjPredTargetSlot delta s) (shiftPlayerFilterTargetSlot delta fc)
-  | .putCounters p? k? s =>
-    .putCounters (p?.map (shiftPlayerFilterTargetSlot delta)) k? (shiftObjPredTargetSlot delta s)
-  | .attacks a t al ma mp? ck =>
-    .attacks (shiftObjPredTargetSlot delta a) (shiftAttackTargetFilterTargetSlot delta t) al ma mp? ck
-  | .blocks b => .blocks (shiftObjPredTargetSlot delta b)
-  | .becomesBlocked a => .becomesBlocked (shiftObjPredTargetSlot delta a)
-  | .exerts s => .exerts (shiftObjPredTargetSlot delta s)
-  | .damageDealt s r co nco yt =>
-    .damageDealt (shiftObjPredTargetSlot delta s) (shiftRecipientFilterTargetSlot delta r) co nco yt
-  | .gainLife w => .gainLife (shiftPlayerFilterTargetSlot delta w)
-  | .loseLife w => .loseLife (shiftPlayerFilterTargetSlot delta w)
-  | .castSpell c sp fz? ms? mp nth? tgts? =>
-    .castSpell (shiftPlayerFilterTargetSlot delta c) (shiftObjPredTargetSlot delta sp)
-      fz? ms? mp nth? (tgts?.map (shiftRecipientFilterTargetSlot delta))
-  | .activateAbility act src k =>
-    .activateAbility (shiftPlayerFilterTargetSlot delta act) (shiftObjPredTargetSlot delta src) k
-  | .becomesTarget subj bc sk =>
-    .becomesTarget (shiftTargetSubjectTargetSlot delta subj) (shiftPlayerFilterTargetSlot delta bc) sk
-  | .spellCountered sp => .spellCountered (shiftObjPredTargetSlot delta sp)
-  | .playerAction w act => .playerAction (shiftPlayerFilterTargetSlot delta w) act
-  | .stepBegins st wt => .stepBegins st (shiftTurnOwnerTargetSlot delta wt)
-  | .stackObjectResolves p fsc => .stackObjectResolves (shiftObjPredTargetSlot delta p) fsc
-  | .abilityTriggers src => .abilityTriggers (shiftObjPredTargetSlot delta src)
-  | .whenCond inner cond =>
-    .whenCond (shiftTriggerPatternTargetSlot delta inner) (shiftCondTargetSlot delta cond)
-  | .or l r =>
-    .or (shiftTriggerPatternTargetSlot delta l) (shiftTriggerPatternTargetSlot delta r)
-
-private def shiftDelayedReturnTargetSlot (delta : Nat) : DelayedReturnSpec → DelayedReturnSpec
-  | .immediately t u => .immediately t (shiftDestOwnerTargetSlot delta u)
-  | .atNextEndStep t u => .atNextEndStep t (shiftDestOwnerTargetSlot delta u)
-  | .returnThenExileAtEndStep t u => .returnThenExileAtEndStep t (shiftDestOwnerTargetSlot delta u)
-  | .returnIfThenExileAtEndStep p t u =>
-    .returnIfThenExileAtEndStep (shiftObjPredTargetSlot delta p) t (shiftDestOwnerTargetSlot delta u)
-
-private def shiftMoveChooserTargetSlot (delta : Nat) : MoveChooser → MoveChooser
-  | .player w => .player (shiftPlayerTargetSlot delta w)
-  | other => other
-
-private def shiftExprCountRangeTargetSlot (delta : Nat) : ExprCountRange → ExprCountRange
-  | .exact v => .exact (shiftValTargetSlot delta v)
-  | .upTo v => .upTo (shiftValTargetSlot delta v)
-  | .between lo hi => .between (shiftValTargetSlot delta lo) (shiftValTargetSlot delta hi)
-  | .anyNumber => .anyNumber
-
-private def shiftMoveChoiceTargetSlot (delta : Nat) (mc : MoveChoiceSpec) : MoveChoiceSpec :=
-  { mc with
-    chooser := shiftMoveChooserTargetSlot delta mc.chooser
-    count := shiftExprCountRangeTargetSlot delta mc.count
-    filter? := mc.filter?.map (shiftObjPredTargetSlot delta)
-    unlessMatching? := mc.unlessMatching?.map (shiftObjPredTargetSlot delta)
-    groupConstraint? := mc.groupConstraint?.map (shiftGroupConstraintTargetSlot delta) }
-
-private def shiftMoveModsTargetSlot (delta : Nat) (m : MoveMods) : MoveMods :=
-  { m with
-    attachTo? := m.attachTo?.map (shiftObjTargetSlot delta)
-    enterCounters := m.enterCounters.map fun (k, v) => (k, shiftValTargetSlot delta v)
-    enterCountersIf := m.enterCountersIf.map fun (p, k, v) =>
-      (shiftObjPredTargetSlot delta p, k, shiftValTargetSlot delta v)
-    enterKeywords := m.enterKeywords.map (shiftKeywordTargetSlot delta)
-    delayedReturn? := m.delayedReturn?.map (shiftDelayedReturnTargetSlot delta)
-    grantPlayPerm? := m.grantPlayPerm?.map (shiftGrantPlayPermTargetSlot delta)
-    choice? := m.choice?.map (shiftMoveChoiceTargetSlot delta) }
-
-private def shiftDelayedTokenActionTargetSlot (delta : Nat) : DelayedTokenAction → DelayedTokenAction
-  | .sacrificeAtEndStepUnless c => .sacrificeAtEndStepUnless (shiftCondTargetSlot delta c)
-  | other => other
-
-private def shiftEnterModsTargetSlot (delta : Nat) (m : EnterMods) : EnterMods :=
-  { m with
-    attackingPlayer? := m.attackingPlayer?.map (shiftPlayerTargetSlot delta)
-    attachTo? := m.attachTo?.map (shiftObjTargetSlot delta)
-    counters := m.counters.map fun (k, v) => (k, shiftValTargetSlot delta v)
-    grantKeywordsUntilEot := m.grantKeywordsUntilEot.map (shiftKeywordTargetSlot delta)
-    delayedAction? := m.delayedAction?.map (shiftDelayedTokenActionTargetSlot delta) }
-
-private def shiftRecipientTargetSlot (delta : Nat) : RecipientExpr → RecipientExpr
-  | .targetSlot s => .targetSlot (s + delta)
-  | .objects e => .objects (shiftObjTargetSlot delta e)
-  | .players p => .players (shiftPlayerTargetSlot delta p)
-  | .both e p => .both (shiftObjTargetSlot delta e) (shiftPlayerTargetSlot delta p)
-  | .allTargets => .allTargets
-
-private def shiftCounterModifyTargetSlot (delta : Nat) : CounterModifyMode → CounterModifyMode
-  | .put k v => .put k (shiftValTargetSlot delta v)
-  | .distribute k v => .distribute k (shiftValTargetSlot delta v)
-  | .remove k? c => .remove k? (shiftExprCountRangeTargetSlot delta c)
-  | .moveAll e k? => .moveAll (shiftObjTargetSlot delta e) k?
-  | .moveOne e k => .moveOne (shiftObjTargetSlot delta e) k
-  | .copyFromLki e => .copyFromLki (shiftObjTargetSlot delta e)
-  | .copyMissingKeywords e => .copyMissingKeywords (shiftObjTargetSlot delta e)
-  | other => other
-
-private def shiftInspectSourceTargetSlot (delta : Nat) : InspectSource → InspectSource
-  | .topCards w c r => .topCards (shiftPlayerTargetSlot delta w) (shiftValTargetSlot delta c) r
-  | .revealUntil w p c ex =>
-    .revealUntil (shiftPlayerTargetSlot delta w) (shiftObjPredTargetSlot delta p)
-      (shiftValTargetSlot delta c) ex
-  | .millCards w c => .millCards (shiftPlayerTargetSlot delta w) (shiftValTargetSlot delta c)
-  | .allButBottom w => .allButBottom (shiftPlayerTargetSlot delta w)
-  | .outsideTheGame w n => .outsideTheGame (shiftPlayerTargetSlot delta w) n
-
-private def shiftInspectActionTargetSlot (delta : Nat) : InspectAction → InspectAction
-  | .takeMatching p c d m rev rand =>
-    .takeMatching (shiftObjPredTargetSlot delta p) (shiftExprCountRangeTargetSlot delta c)
-      (shiftDestZoneTargetSlot delta d) (shiftMoveModsTargetSlot delta m) rev rand
-  | .splitIntoPiles sp ch n d1 d2 opt =>
-    .splitIntoPiles (shiftPlayerTargetSlot delta sp) (shiftPlayerTargetSlot delta ch) n
-      (shiftDestZoneTargetSlot delta d1) (shiftDestZoneTargetSlot delta d2) opt
-  | .distributeEachOpponent d m =>
-    .distributeEachOpponent (shiftDestZoneTargetSlot delta d) (shiftMoveModsTargetSlot delta m)
-  | .moveAll d m => .moveAll (shiftDestZoneTargetSlot delta d) (shiftMoveModsTargetSlot delta m)
-  | .none => .none
-
-private def shiftInspectLibraryTargetSlot (delta : Nat) (s : InspectLibrarySpec) : InspectLibrarySpec :=
-  { s with
-    source := shiftInspectSourceTargetSlot delta s.source
-    action := shiftInspectActionTargetSlot delta s.action
-    chooser := shiftPlayerTargetSlot delta s.chooser }
-
-private def shiftSearchLibraryTargetSlot (delta : Nat) (s : SearchLibrarySpec) : SearchLibrarySpec :=
-  { s with
-    searcher := shiftPlayerTargetSlot delta s.searcher
-    zones := shiftZoneSetTargetSlot delta s.zones
-    filter := shiftObjPredTargetSlot delta s.filter
-    count := shiftExprCountRangeTargetSlot delta s.count
-    dest := shiftDestZoneTargetSlot delta s.dest
-    mods := shiftMoveModsTargetSlot delta s.mods
-    secondDest? := s.secondDest?.map fun (d, m) =>
-      (shiftDestZoneTargetSlot delta d, shiftMoveModsTargetSlot delta m)
-    untapIf? := s.untapIf?.map (shiftCondTargetSlot delta)
-    groupConstraint? := s.groupConstraint?.map (shiftGroupConstraintTargetSlot delta) }
-
-private def shiftStaticSubjectTargetSlot (delta : Nat) : StaticSubject → StaticSubject
-  | .self => .self
-  | .matching f => .matching (shiftObjFilterTargetSlot delta f)
-
-private def shiftStaticPlayerRuleTargetSlot (delta : Nat) : StaticPlayerRule → StaticPlayerRule
-  | .maxHandSize w lim => .maxHandSize (shiftPlayerFilterTargetSlot delta w) lim
-  | .additionalLands w n => .additionalLands (shiftPlayerFilterTargetSlot delta w) n
-  | .cantGainLife w => .cantGainLife (shiftPlayerFilterTargetSlot delta w)
-  | .cantLoseGame w => .cantLoseGame (shiftPlayerFilterTargetSlot delta w)
-  | .dontLoseForZeroLife w => .dontLoseForZeroLife (shiftPlayerFilterTargetSlot delta w)
-  | .cantWinGame w => .cantWinGame (shiftPlayerFilterTargetSlot delta w)
-  | .hexproof w fq =>
-    .hexproof (shiftPlayerFilterTargetSlot delta w) (fq.map (shiftQualityFilterTargetSlot delta))
-  | .protectionFrom w q =>
-    .protectionFrom (shiftPlayerFilterTargetSlot delta w) (shiftProtectionQualityTargetSlot delta q)
-  | .cantCastSpells w p =>
-    .cantCastSpells (shiftPlayerFilterTargetSlot delta w) (shiftObjPredTargetSlot delta p)
-  | .cantSacrifice w p =>
-    .cantSacrifice (shiftPlayerFilterTargetSlot delta w) (shiftObjPredTargetSlot delta p)
-  | .cantAttack w => .cantAttack (shiftPlayerFilterTargetSlot delta w)
-  | .activateAsThoughHaste w sc =>
-    .activateAsThoughHaste (shiftPlayerFilterTargetSlot delta w) (shiftObjFilterTargetSlot delta sc)
-  | .extraAbilityActivation tag sc n =>
-    .extraAbilityActivation (shiftAbilityTagTargetSlot delta tag) (shiftObjFilterTargetSlot delta sc) n
-  | .lifeTotalCantChange w => .lifeTotalCantChange (shiftPlayerFilterTargetSlot delta w)
-  | .forbidAbilityActivation w tag =>
-    .forbidAbilityActivation (shiftPlayerFilterTargetSlot delta w) (shiftAbilityTagTargetSlot delta tag)
-  | .gainDesignation w d => .gainDesignation (shiftPlayerFilterTargetSlot delta w) d
-  | .controlPlayer w => .controlPlayer (shiftPlayerFilterTargetSlot delta w)
-
-private def shiftStaticPlayRuleTargetSlot (delta : Nat) : StaticPlayRule → StaticPlayRule
-  | .lookAtTopOfLibrary w rev => .lookAtTopOfLibrary (shiftPlayerFilterTargetSlot delta w) rev
-  | .mayPlayFrom w z p la le anyC free once z2? ec? bmu crs =>
-    .mayPlayFrom (shiftPlayerFilterTargetSlot delta w) z
-      (shiftObjPredTargetSlot delta p) la le anyC free once z2? ec? bmu crs
-  | .castAsThoughFlash w p ts nth =>
-    .castAsThoughFlash (shiftPlayerFilterTargetSlot delta w) (shiftObjPredTargetSlot delta p) ts nth
-  | .spellCantBeCountered p? => .spellCantBeCountered (p?.map (shiftObjPredTargetSlot delta))
-  | .nextSpellCantBeCountered w p =>
-    .nextSpellCantBeCountered (shiftPlayerFilterTargetSlot delta w) (shiftObjPredTargetSlot delta p)
-  | .grantKeywordToSpells w p kw nextOnly =>
-    .grantKeywordToSpells (shiftPlayerFilterTargetSlot delta w) (shiftObjPredTargetSlot delta p)
-      (shiftKeywordTargetSlot delta kw) nextOnly
-  | .castRestriction c => .castRestriction (shiftCondTargetSlot delta c)
-  | .activateLoyaltyAsInstant w p =>
-    .activateLoyaltyAsInstant (shiftPlayerFilterTargetSlot delta w) (shiftObjPredTargetSlot delta p)
-  | other => other
-
-private def shiftStaticCombatRuleTargetSlot (delta : Nat) : StaticCombatRule → StaticCombatRule
-  | .cantAttack s => .cantAttack (shiftStaticSubjectTargetSlot delta s)
-  | .cantAttackAlone s => .cantAttackAlone (shiftStaticSubjectTargetSlot delta s)
-  | .cantAttackUnless s c =>
-    .cantAttackUnless (shiftStaticSubjectTargetSlot delta s) (shiftCondTargetSlot delta c)
-  | .attackTax ap df cs =>
-    .attackTax (shiftObjPredTargetSlot delta ap) (shiftPlayerFilterTargetSlot delta df)
-      (shiftCostSpecTargetSlot delta cs)
-  | .attackPlaneswalkerTax ap pp cs =>
-    .attackPlaneswalkerTax (shiftObjPredTargetSlot delta ap) (shiftObjPredTargetSlot delta pp)
-      (shiftCostSpecTargetSlot delta cs)
-  | .cantAttackPlayer ap df pw? =>
-    .cantAttackPlayer (shiftObjPredTargetSlot delta ap) (shiftPlayerFilterTargetSlot delta df)
-      (pw?.map (shiftObjPredTargetSlot delta))
-  | .attacksEachCombatIfAble s => .attacksEachCombatIfAble (shiftStaticSubjectTargetSlot delta s)
-  | .goaded s => .goaded (shiftStaticSubjectTargetSlot delta s)
-  | .mayExertAsItAttacks s once => .mayExertAsItAttacks (shiftStaticSubjectTargetSlot delta s) once
-  | .attackDespiteDefender s => .attackDespiteDefender (shiftStaticSubjectTargetSlot delta s)
-  | .maxAttackersPerPermanent s n => .maxAttackersPerPermanent (shiftStaticSubjectTargetSlot delta s) n
-  | .cantBlock s c? =>
-    .cantBlock (shiftStaticSubjectTargetSlot delta s) (c?.map (shiftCondTargetSlot delta))
-  | .cantBlockMatching bp ap =>
-    .cantBlockMatching (shiftObjPredTargetSlot delta bp) (shiftObjPredTargetSlot delta ap)
-  | .cantBeBlocked s => .cantBeBlocked (shiftStaticSubjectTargetSlot delta s)
-  | .cantBeBlockedBy s bp =>
-    .cantBeBlockedBy (shiftStaticSubjectTargetSlot delta s) (shiftObjPredTargetSlot delta bp)
-  | .minBlockers s n => .minBlockers (shiftStaticSubjectTargetSlot delta s) n
-  | .maxBlockers s n => .maxBlockers (shiftStaticSubjectTargetSlot delta s) n
-  | .assignCombatDamageByToughness sc onlyGt =>
-    .assignCombatDamageByToughness (shiftObjFilterTargetSlot delta sc) onlyGt
-  | .assignNegativePowerAsPositive s =>
-    .assignNegativePowerAsPositive (shiftStaticSubjectTargetSlot delta s)
-
-private def shiftStaticTriggerRuleTargetSlot (delta : Nat) : StaticTriggerRule → StaticTriggerRule
-  | .extraTrigger sc n ev? =>
-    .extraTrigger (shiftObjFilterTargetSlot delta sc) n (ev?.map (shiftEventPatternTargetSlot delta))
-  | .suppressEnteringTriggers sc =>
-    .suppressEnteringTriggers (shiftObjFilterTargetSlot delta sc)
-
-private def shiftStaticGameRuleTargetSlot (delta : Nat) : StaticGameRule → StaticGameRule
-  | .doesntUntapDuringUntapStep s c? =>
-    .doesntUntapDuringUntapStep (shiftStaticSubjectTargetSlot delta s) (c?.map (shiftCondTargetSlot delta))
-  | .untapDuringOthersUntapStep sc => .untapDuringOthersUntapStep (shiftObjFilterTargetSlot delta sc)
-  | .mayChooseNotToUntap s => .mayChooseNotToUntap (shiftStaticSubjectTargetSlot delta s)
-  | .cantBecomeUntapped s => .cantBecomeUntapped (shiftStaticSubjectTargetSlot delta s)
-  | .crewStationPowerMultiplier s f => .crewStationPowerMultiplier (shiftStaticSubjectTargetSlot delta s) f
-  | .cantBeBeamedUp s => .cantBeBeamedUp (shiftStaticSubjectTargetSlot delta s)
-  | .cantPhaseIn sc => .cantPhaseIn (shiftObjFilterTargetSlot delta sc)
-  | .cantBeTargetedBy s sp ctrl abOnly =>
-    .cantBeTargetedBy (shiftStaticSubjectTargetSlot delta s) (shiftObjPredTargetSlot delta sp)
-      (shiftPlayerFilterTargetSlot delta ctrl) abOnly
-  | .lockNonManaDuringPhase ph w => .lockNonManaDuringPhase ph (shiftPlayerFilterTargetSlot delta w)
-  | .planeswalkersSurviveZeroLoyalty sc =>
-    .planeswalkersSurviveZeroLoyalty (shiftObjFilterTargetSlot delta sc)
-  | .cantHaveCountersPutOn sc k? => .cantHaveCountersPutOn (shiftObjFilterTargetSlot delta sc) k?
-  | .legendRuleDisabled w => .legendRuleDisabled (shiftPlayerFilterTargetSlot delta w)
-
-private def shiftCostTargetSpecTargetSlot (delta : Nat) : CostTargetSpec → CostTargetSpec
-  | .thisSpell => .thisSpell
-  | .spells c p nth notFrom az =>
-    .spells (shiftPlayerFilterTargetSlot delta c) (shiftObjPredTargetSlot delta p) nth notFrom az
-  | .abilities act tag? sc tgt? nth =>
-    .abilities (shiftPlayerFilterTargetSlot delta act) (tag?.map (shiftAbilityTagTargetSlot delta))
-      (shiftObjFilterTargetSlot delta sc) (tgt?.map (shiftObjPredTargetSlot delta)) nth
-
-private def shiftCostModTargetSlot (delta : Nat) : CostModification → CostModification
-  | .reduceGeneric v => .reduceGeneric (shiftValTargetSlot delta v)
-  | .increaseGeneric v => .increaseGeneric (shiftValTargetSlot delta v)
-  | .alternativeFree => .alternativeFree
-
-private partial def shiftRuleModTargetSlot (delta : Nat) : RuleModification → RuleModification
-  | .player r => .player (shiftStaticPlayerRuleTargetSlot delta r)
-  | .play r => .play (shiftStaticPlayRuleTargetSlot delta r)
-  | .combat r => .combat (shiftStaticCombatRuleTargetSlot delta r)
-  | .trigger r => .trigger (shiftStaticTriggerRuleTargetSlot delta r)
-  | .game r => .game (shiftStaticGameRuleTargetSlot delta r)
-  | .costMod tgt mod next =>
-    .costMod (shiftCostTargetSpecTargetSlot delta tgt) (shiftCostModTargetSlot delta mod) next
-  | .all rs => .all (rs.map (shiftRuleModTargetSlot delta))
-
-private def shiftCdaSpecTargetSlot (delta : Nat) : CdaSpec → CdaSpec
-  | .setPT p? t? => .setPT (p?.map (shiftValTargetSlot delta)) (t?.map (shiftValTargetSlot delta))
-  | other => other
-
-private def shiftActivationCostRedTargetSlot (delta : Nat) (r : ActivationCostReduction) : ActivationCostReduction :=
-  { amount := shiftValTargetSlot delta r.amount
-    condition? := r.condition?.map (shiftCondTargetSlot delta) }
-
-private partial def shiftTargetDomainTargetSlot (delta : Nat) : TargetDomain → TargetDomain
-  | .object zs pred => .object (shiftZoneSetTargetSlot delta zs) (shiftObjPredTargetSlot delta pred)
-  | .player pf => .player (shiftPlayerFilterTargetSlot delta pf)
-  | .anyTarget rp => .anyTarget rp
-  | .stackAbility ctrl src =>
-    .stackAbility (shiftPlayerFilterTargetSlot delta ctrl) (shiftObjPredTargetSlot delta src)
-  | .anyOf ds => .anyOf (ds.map (shiftTargetDomainTargetSlot delta))
-
-private def shiftTargetSlotTargetSlot (delta : Nat) (sl : TargetSlot) : TargetSlot :=
-  { sl with
-    domain := shiftTargetDomainTargetSlot delta sl.domain
-    division? := sl.division?.map fun (k, v) => (k, shiftValTargetSlot delta v)
-    groupConstraint? := sl.groupConstraint?.map (shiftGroupConstraintTargetSlot delta)
-    forEach? := sl.forEach?.map (shiftPlayerFilterTargetSlot delta)
-    altDomainIf? := sl.altDomainIf?.map fun (c, d) =>
-      (shiftCondTargetSlot delta c, shiftTargetDomainTargetSlot delta d)
-    onlyIf? := sl.onlyIf?.map (shiftCondTargetSlot delta)
-    xBound? := sl.xBound?.map (shiftValTargetSlot delta) }
-
 private partial def effectHasOwnTargets (eff : Effect) : Bool :=
   !eff.targets.slots.isEmpty ||
   match eff.body with
   | .chooseModes spec => spec.modes.any effectHasOwnTargets
   | _ => false
 
-mutual
-/-- Shift an `Effect`'s body only when it declares no target slots of its own
-(including modal sub-modes with their own target slots), so a granted, reflexive,
-or delayed ability's own `.target 0` is preserved while untargeted outer-mode
-references are shifted. -/
-private partial def shiftEffectIfUntargeted (delta : Nat) (eff : Effect) : Effect :=
-  if effectHasOwnTargets eff then eff
-  else { eff with body := shiftInstrTargetSlots delta eff.body }
-
-private partial def shiftActivatedAbilityTargetSlot (delta : Nat) (ab : ActivatedAbility) : ActivatedAbility :=
-  let ownTargets := effectHasOwnTargets ab.effect
-  { ab with
-    cost := shiftCostSpecTargetSlot delta ab.cost
-    effect := shiftEffectIfUntargeted delta ab.effect
-    condition? := ab.condition?.map (shiftCondTargetSlot delta)
-    costReductions :=
-      if ownTargets then ab.costReductions
-      else ab.costReductions.map (shiftActivationCostRedTargetSlot delta)
-    tag? := ab.tag?.map (shiftAbilityTagTargetSlot delta) }
-
-private partial def shiftTriggeredAbilityTargetSlot (delta : Nat) (ab : TriggeredAbility) : TriggeredAbility :=
-  { ab with
-    pattern := shiftTriggerPatternTargetSlot delta ab.pattern
-    interveningIf? := ab.interveningIf?.map (shiftCondTargetSlot delta)
-    effect := shiftEffectIfUntargeted delta ab.effect }
-
-private partial def shiftStaticAbilityTargetSlot (delta : Nat) : StaticAbility → StaticAbility
-  | .characteristicDefining cda => .characteristicDefining (shiftCdaSpecTargetSlot delta cda)
-  | .continuous cond? scope mod =>
-    .continuous (cond?.map (shiftCondTargetSlot delta))
-      (shiftObjFilterTargetSlot delta scope) (shiftContinuousModTargetSlot delta mod)
-  | .ruleModifying cond? r =>
-    .ruleModifying (cond?.map (shiftCondTargetSlot delta)) (shiftRuleModTargetSlot delta r)
-  | .costModifier cond? tgt mod =>
-    .costModifier (cond?.map (shiftCondTargetSlot delta))
-      (shiftCostTargetSpecTargetSlot delta tgt) (shiftCostModTargetSlot delta mod)
-  | .replacement cond? sp =>
-    .replacement (cond?.map (shiftCondTargetSlot delta)) (shiftStaticReplTargetSlot delta sp)
-  | .enchantRestriction sl => .enchantRestriction (shiftTargetSlotTargetSlot delta sl)
-
-private partial def shiftGrantedAbilityTargetSlot (delta : Nat) : GrantedAbility → GrantedAbility
-  | .keyword kw => .keyword (shiftKeywordTargetSlot delta kw)
-  | .activated ab => .activated (shiftActivatedAbilityTargetSlot delta ab)
-  | .triggered ab => .triggered (shiftTriggeredAbilityTargetSlot delta ab)
-  | .static ab => .static (shiftStaticAbilityTargetSlot delta ab)
-
-private partial def shiftCopyModTargetSlot (delta : Nat) : CopyModification → CopyModification
-  | .addKeywords kws => .addKeywords (kws.map (shiftKeywordTargetSlot delta))
-  | .addAbilities abs => .addAbilities (abs.map (shiftGrantedAbilityTargetSlot delta))
-  | other => other
-
-private partial def shiftTokenSpecTargetSlot (delta : Nat) : TokenSpec → TokenSpec
-  | .predefined k => .predefined k
-  | .custom spec =>
-    .custom { spec with
-      power? := spec.power?.map (shiftValTargetSlot delta)
-      toughness? := spec.toughness?.map (shiftValTargetSlot delta)
-      keywords := spec.keywords.map (shiftKeywordTargetSlot delta)
-      abilities := spec.abilities.map (shiftGrantedAbilityTargetSlot delta) }
-  | .copyOf ref mods => .copyOf (shiftObjTargetSlot delta ref) (mods.map (shiftCopyModTargetSlot delta))
-
-private partial def shiftEmblemSpecTargetSlot (delta : Nat) (emb : EmblemSpec) : EmblemSpec :=
-  { staticAbilities := emb.staticAbilities.map (shiftStaticAbilityTargetSlot delta)
-    triggeredAbilities := emb.triggeredAbilities.map (shiftTriggeredAbilityTargetSlot delta)
-    activatedAbilities := emb.activatedAbilities.map (shiftActivatedAbilityTargetSlot delta) }
-
-private partial def shiftStaticReplTargetSlot (delta : Nat) : StaticReplacementSpec → StaticReplacementSpec
-  | .entersTapped s c? =>
-    .entersTapped (shiftStaticSubjectTargetSlot delta s) (c?.map (shiftCondTargetSlot delta))
-  | .entersTappedUnlessPay c => .entersTappedUnlessPay (shiftCostSpecTargetSlot delta c)
-  | .entersUntapped sc => .entersUntapped (shiftObjFilterTargetSlot delta sc)
-  | .entersTappedAndAttacking sc => .entersTappedAndAttacking (shiftObjFilterTargetSlot delta sc)
-  | .entersWithCounters s k v add =>
-    .entersWithCounters (shiftStaticSubjectTargetSlot delta s) k (shiftValTargetSlot delta v) add
-  | .asEntersMayCopy f d mods cc =>
-    .asEntersMayCopy (shiftObjFilterTargetSlot delta f) (shiftDurationTargetSlot delta d)
-      (mods.map (shiftCopyModTargetSlot delta)) cc
-  | .exileInsteadOfDying sc bt? =>
-    .exileInsteadOfDying (shiftObjFilterTargetSlot delta sc) (bt?.map (shiftTokenSpecTargetSlot delta))
-  | .saveFromDestroyRemoveCounters sc k =>
-    .saveFromDestroyRemoveCounters (shiftObjFilterTargetSlot delta sc) k
-  | .multiplyTokens w f => .multiplyTokens (shiftPlayerFilterTargetSlot delta w) f
-  | .extraTokenWith w tp et cnt =>
-    .extraTokenWith (shiftPlayerFilterTargetSlot delta w) (shiftObjPredTargetSlot delta tp)
-      (shiftTokenSpecTargetSlot delta et) cnt
-  | .replaceTokens w fp rep =>
-    .replaceTokens (shiftPlayerFilterTargetSlot delta w) (shiftObjPredTargetSlot delta fp)
-      (shiftTokenSpecTargetSlot delta rep)
-  | .extraDraw w n ex => .extraDraw (shiftPlayerFilterTargetSlot delta w) n ex
-  | .extraDrawOnConnive w sc n =>
-    .extraDrawOnConnive (shiftPlayerFilterTargetSlot delta w) (shiftObjFilterTargetSlot delta sc) n
-  | .modifyCountersPut sc k? bp? add mult =>
-    .modifyCountersPut (shiftObjFilterTargetSlot delta sc) k?
-      (bp?.map (shiftPlayerFilterTargetSlot delta)) add mult
-  | .preventDamage s amt? =>
-    .preventDamage (shiftStaticSubjectTargetSlot delta s) (amt?.map (shiftValTargetSlot delta))
-  | .preventDamageToPlayer w amt? =>
-    .preventDamageToPlayer (shiftPlayerFilterTargetSlot delta w) (amt?.map (shiftValTargetSlot delta))
-  | .modifyDamage sc nc rec mult add =>
-    .modifyDamage (shiftObjFilterTargetSlot delta sc) nc
-      (shiftRecipientFilterTargetSlot delta rec) mult (shiftValTargetSlot delta add)
-  | .healOtherDamageWhenDealt s => .healOtherDamageWhenDealt (shiftStaticSubjectTargetSlot delta s)
-  | .unspentManaBecomesColorless w =>
-    .unspentManaBecomesColorless (shiftPlayerFilterTargetSlot delta w)
-  | .modifyLifeGain w add mult => .modifyLifeGain (shiftPlayerFilterTargetSlot delta w) add mult
-  | .replaceDrawWithRevealUntil w opt =>
-    .replaceDrawWithRevealUntil (shiftPlayerFilterTargetSlot delta w) opt
-  | .all xs => .all (xs.map (shiftStaticReplTargetSlot delta))
-  | other => other
-
-private partial def shiftContinuousModTargetSlot (delta : Nat) : ContinuousModification → ContinuousModification
-  | .grantKeywords kws => .grantKeywords (kws.map (shiftKeywordTargetSlot delta))
-  | .loseKeywords kws => .loseKeywords (kws.map (shiftKeywordTargetSlot delta))
-  | .grantActivated abs => .grantActivated (abs.map (shiftActivatedAbilityTargetSlot delta))
-  | .grantTriggered abs => .grantTriggered (abs.map (shiftTriggeredAbilityTargetSlot delta))
-  | .grantStatic abs => .grantStatic (abs.map (shiftStaticAbilityTargetSlot delta))
-  | .copyActivatedFrom f => .copyActivatedFrom (shiftObjFilterTargetSlot delta f)
-  | .setBasePT p? t? =>
-    .setBasePT (p?.map (shiftValTargetSlot delta)) (t?.map (shiftValTargetSlot delta))
-  | .modifyPT p t => .modifyPT (shiftValTargetSlot delta p) (shiftValTargetSlot delta t)
-  | .gainControl w => .gainControl (shiftPlayerTargetSlot delta w)
-  | .exchangeControl e => .exchangeControl (shiftObjTargetSlot delta e)
-  | .becomeCopyOf e mods => .becomeCopyOf (shiftObjTargetSlot delta e) (mods.map (shiftCopyModTargetSlot delta))
-  | .applyRule r => .applyRule (shiftRuleModTargetSlot delta r)
-  | .all ms => .all (ms.map (shiftContinuousModTargetSlot delta))
-  | other => other
-
-partial def shiftInstrTargetSlots (delta : Nat) : Instruction → Instruction
-  | i =>
-    if delta == 0 then i
-    else
-      match i with
-      | .noop => .noop
-      | .seq ss => .seq (ss.map (shiftInstrTargetSlots delta))
-      | .bind v s b => .bind v (shiftInstrTargetSlots delta s) (shiftInstrTargetSlots delta b)
-      | .ifCond c t e =>
-        .ifCond (shiftCondTargetSlot delta c) (shiftInstrTargetSlots delta t) (shiftInstrTargetSlots delta e)
-      | .optional w c? y n m =>
-        .optional (shiftPlayerTargetSlot delta w) (c?.map (shiftCostSpecTargetSlot delta))
-          (shiftInstrTargetSlots delta y) (shiftInstrTargetSlots delta n) m
-      | .unlessPays p c u =>
-        .unlessPays (shiftPlayerTargetSlot delta p) (shiftCostSpecTargetSlot delta c)
-          (shiftInstrTargetSlots delta u)
-      | .forEach it v b =>
-        let it' :=
-          match it with
-          | .eachPlayer pf => .eachPlayer (shiftPlayerFilterTargetSlot delta pf)
-          | .eachObject o => .eachObject (shiftObjTargetSlot delta o)
-          | .eachTargetSlot => .eachTargetSlot
-          | .repeatTimes c => .repeatTimes (shiftValTargetSlot delta c)
-        .forEach it' v (shiftInstrTargetSlots delta b)
-      | .chooseModes spec =>
-        .chooseModes { spec with
-          minModes := shiftValTargetSlot delta spec.minModes
-          maxModes := shiftValTargetSlot delta spec.maxModes
-          altCountIf? := spec.altCountIf?.map fun (c, lo, hi) =>
-            (shiftCondTargetSlot delta c, shiftValTargetSlot delta lo, shiftValTargetSlot delta hi)
-          modes := spec.modes.map (shiftEffectIfUntargeted delta) }
-      | .queueReflexiveTrigger ab =>
-        let ab' := shiftTriggeredAbilityTargetSlot delta ab
-        let slots' := ab'.effect.targets.slots.map fun sl =>
-          { sl with xBound? := sl.xBound?.map (shiftValTargetSlot delta) }
-        .queueReflexiveTrigger { ab' with
-          effect := { ab'.effect with targets := { ab'.effect.targets with slots := slots' } } }
-      | .moveZone o d v m =>
-        .moveZone (shiftObjTargetSlot delta o) (shiftDestZoneTargetSlot delta d) v
-          (shiftMoveModsTargetSlot delta m)
-      | .create (.tokens w c spec mods) =>
-        .create (.tokens (shiftPlayerTargetSlot delta w) (shiftValTargetSlot delta c)
-          (shiftTokenSpecTargetSlot delta spec) (shiftEnterModsTargetSlot delta mods))
-      | .create (.emblem w emb) =>
-        .create (.emblem (shiftPlayerTargetSlot delta w) (shiftEmblemSpecTargetSlot delta emb))
-      | .permanent (.setTapped o t c?) =>
-        .permanent (.setTapped (shiftObjTargetSlot delta o) t (c?.map (shiftMoveChoiceTargetSlot delta)))
-      | .permanent (.modifyCounters op o c?) =>
-        .permanent (.modifyCounters (shiftCounterModifyTargetSlot delta op)
-          (shiftObjTargetSlot delta o) (c?.map (shiftMoveChoiceTargetSlot delta)))
-      | .permanent (.attach a b m) =>
-        .permanent (.attach (shiftObjTargetSlot delta a) (shiftObjTargetSlot delta b) m)
-      | .permanent (.transform o) => .permanent (.transform (shiftObjTargetSlot delta o))
-      | .permanent (.turnFaceUp o) => .permanent (.turnFaceUp (shiftObjTargetSlot delta o))
-      | .permanent (.phaseOut o u?) =>
-        .permanent (.phaseOut (shiftObjTargetSlot delta o) (u?.map (shiftPlayerTargetSlot delta)))
-      | .permanent (.setDesignation o t v) => .permanent (.setDesignation (shiftObjTargetSlot delta o) t v)
-      | .permanent (.assimilate o ch? link) =>
-        .permanent (.assimilate (shiftObjTargetSlot delta o) (ch?.map (shiftMoveChoiceTargetSlot delta)) link)
-      | .permanent (.reselectAttackTarget o opt) =>
-        .permanent (.reselectAttackTarget (shiftObjTargetSlot delta o) opt)
-      | .permanent (.shareKeywords sc toObjs kws dur) =>
-        .permanent (.shareKeywords (shiftObjFilterTargetSlot delta sc)
-          (shiftObjTargetSlot delta toObjs) kws (shiftDurationTargetSlot delta dur))
-      | .damage (.deal s r a f) =>
-        .damage (.deal (shiftObjTargetSlot delta s) (shiftRecipientTargetSlot delta r)
-          (shiftValTargetSlot delta a) f)
-      | .damage (.fight a b o) =>
-        .damage (.fight (shiftObjTargetSlot delta a) (shiftObjTargetSlot delta b) o)
-      | .life (.gain w a) => .life (.gain (shiftPlayerTargetSlot delta w) (shiftValTargetSlot delta a))
-      | .life (.lose w a) => .life (.lose (shiftPlayerTargetSlot delta w) (shiftValTargetSlot delta a))
-      | .life (.set w a) => .life (.set (shiftPlayerTargetSlot delta w) (shiftValTargetSlot delta a))
-      | .player (.drawCards w a) =>
-        .player (.drawCards (shiftPlayerTargetSlot delta w) (shiftValTargetSlot delta a))
-      | .player (.scry w a) =>
-        .player (.scry (shiftPlayerTargetSlot delta w) (shiftValTargetSlot delta a))
-      | .player (.surveil w a) =>
-        .player (.surveil (shiftPlayerTargetSlot delta w) (shiftValTargetSlot delta a))
-      | .player (.inspectLibrary s) => .player (.inspectLibrary (shiftInspectLibraryTargetSlot delta s))
-      | .player (.searchLibrary s) => .player (.searchLibrary (shiftSearchLibraryTargetSlot delta s))
-      | .player (.reveal w o cnt?) =>
-        .player (.reveal (shiftPlayerTargetSlot delta w) (shiftObjTargetSlot delta o)
-          (cnt?.map (shiftExprCountRangeTargetSlot delta)))
-      | .player (.shuffle w) => .player (.shuffle (shiftPlayerTargetSlot delta w))
-      | .player (.addMana w s) =>
-        .player (.addMana (shiftPlayerTargetSlot delta w) (shiftManaProductionTargetSlot delta s))
-      | .player (.proliferate w t tgt?) =>
-        .player (.proliferate (shiftPlayerTargetSlot delta w) (shiftValTargetSlot delta t)
-          (tgt?.map (shiftObjTargetSlot delta)))
-      | .player (.temptWithRing w) => .player (.temptWithRing (shiftPlayerTargetSlot delta w))
-      | .player (.explore o) => .player (.explore (shiftObjTargetSlot delta o))
-      | .player (.amass w sub a) =>
-        .player (.amass (shiftPlayerTargetSlot delta w) sub (shiftValTargetSlot delta a))
-      | .player (.connive o) => .player (.connive (shiftObjTargetSlot delta o))
-      | .player (.empowerPlaneswalker sub a) =>
-        .player (.empowerPlaneswalker sub (shiftValTargetSlot delta a))
-      | .player (.discover w a) =>
-        .player (.discover (shiftPlayerTargetSlot delta w) (shiftValTargetSlot delta a))
-      | .player (.setStatus w k c?) =>
-        .player (.setStatus (shiftPlayerTargetSlot delta w) k (c?.map (shiftCondTargetSlot delta)))
-      | .player (.choose w k) =>
-        .player (.choose (shiftPlayerTargetSlot delta w) (shiftResolutionChoiceKindTargetSlot delta k))
-      | .turn (.extraTurn w r?) =>
-        .turn (.extraTurn (shiftPlayerTargetSlot delta w) (r?.map (shiftRuleModTargetSlot delta)))
-      | .turn other => .turn other
-      | .stack (.counterStack o e f) => .stack (.counterStack (shiftObjTargetSlot delta o) e f)
-      | .stack (.copyStackObject o c m) =>
-        .stack (.copyStackObject (shiftObjTargetSlot delta o) (shiftValTargetSlot delta c) m)
-      | .stack (.chooseNewTargets o m) => .stack (.chooseNewTargets (shiftObjTargetSlot delta o) m)
-      | .stack (.mayCastOrPlay o p) =>
-        .stack (.mayCastOrPlay (shiftObjTargetSlot delta o) (shiftGrantPlayPermTargetSlot delta p))
-      | .installEffect (.applyContinuous d aff m) =>
-        .installEffect (.applyContinuous (shiftDurationTargetSlot delta d)
-          (shiftObjTargetSlot delta aff) (shiftContinuousModTargetSlot delta m))
-      | .installEffect (.applyRule d r) =>
-        .installEffect (.applyRule (shiftDurationTargetSlot delta d) (shiftRuleModTargetSlot delta r))
-      | .installEffect (.applyReplacement d sp) =>
-        .installEffect (.applyReplacement (shiftDurationTargetSlot delta d) (shiftStaticReplTargetSlot delta sp))
-      | .installEffect (.createDelayedTrigger dt) =>
-        .installEffect (.createDelayedTrigger { dt with
-          pattern := shiftTriggerPatternTargetSlot delta dt.pattern
-          duration := shiftDurationTargetSlot delta dt.duration
-          interveningIf? := dt.interveningIf?.map (shiftCondTargetSlot delta)
-          effect := shiftEffectIfUntargeted delta dt.effect })
-end
+/-- Shift all target-slot indices inside `instr` by `delta`, preserving nested
+granted, reflexive, delayed, or modal `Effect`s that declare their own target slots. -/
+partial def shiftInstrTargetSlots (delta : Nat) (instr : Instruction) : Instruction :=
+  if delta == 0 then instr
+  else
+    let exprTr : ExprTransform := {
+      onObjectRef := fun | .target s => .target (s + delta) | r => r
+      onPlayerExpr := fun | .target s => .target (s + delta) | p => p
+      onObjectExpr := fun | .target s => .target (s + delta) | o => o
+    }
+    let tr : AstTransform := {
+      expr := exprTr
+      onRecipientExpr := fun | .targetSlot s => .targetSlot (s + delta) | r => r
+      onEffect? := fun eff =>
+        if effectHasOwnTargets eff then some eff
+        else some { eff with body := shiftInstrTargetSlots delta eff.body }
+      onActivatedAbility? := fun ab =>
+        let ownTargets := effectHasOwnTargets ab.effect
+        let baseTr : AstTransform := { expr := exprTr }
+        some { ab with
+          cost := baseTr.mapCostSpec ab.cost
+          effect :=
+            if ownTargets then ab.effect
+            else { ab.effect with body := shiftInstrTargetSlots delta ab.effect.body }
+          condition? := ab.condition?.map exprTr.mapCondition
+          costReductions :=
+            if ownTargets then ab.costReductions
+            else ab.costReductions.map baseTr.mapActivationCostReduction
+          tag? := ab.tag?.map baseTr.mapActivationMechanicTag }
+      onInstr? := fun
+        | .queueReflexiveTrigger ab =>
+          let baseTr : AstTransform := { expr := exprTr }
+          let eff' :=
+            if effectHasOwnTargets ab.effect then ab.effect
+            else { ab.effect with body := shiftInstrTargetSlots delta ab.effect.body }
+          let slots' := eff'.targets.slots.map fun sl =>
+            { sl with xBound? := sl.xBound?.map exprTr.mapValueExpr }
+          some (.queueReflexiveTrigger { ab with
+            pattern := baseTr.mapTriggerPattern ab.pattern
+            interveningIf? := ab.interveningIf?.map exprTr.mapCondition
+            effect := { eff' with targets := { eff'.targets with slots := slots' } } })
+        | _ => none
+    }
+    tr.mapInstruction instr
 
 private partial def hasNthResolutionCheck : Instruction → Bool
   | .ifCond cond t e => condHasNth cond || hasNthResolutionCheck t || hasNthResolutionCheck e
@@ -5404,7 +4587,7 @@ partial def resumeInterpreter (g : Game) (st : InterpState) : Game :=
           | .sacrificeCreatures pred allowEmptyMsg createBeastFor? temptFor? passiveLog =>
             let env := interpEnv g ctx
             let isDamager : Bool :=
-              pred == .all #[.hasType .creature, .dealtDamageThisTurn true (some (.player .you)) true]
+              pred == .all #[.hasType .creature, .history (.dealtDamageThisTurn true (some (.player .you)) true)]
             let isNontoken : Bool := pred == .all #[.hasType .creature, .isToken false]
             if let some prevP := currentPlayer? then
               let picked := deliveredObjects?.getD #[]
@@ -5838,8 +5021,8 @@ partial def resumeInterpreter (g : Game) (st : InterpState) : Game :=
             match step, body with
             | .forEach (.eachPlayer .any) _ (.moveZone _ .graveyard .sacrifice _),
               .ifCond (.exists (.filter (.stepObjects v') (.controlledBy .you)))
-                (.create (.tokens .you (.const 1) .beast44trample _)) .noop =>
-              if v == v' then
+                (.create (.tokens .you (.const 1) tok _)) .noop =>
+              if v == v' && tok == .beast44trample then
                 (true, g.continueSacrificeEach ctx.controller g.apnapOrder #[])
               else (false, g)
             | .player (.inspectLibrary {
@@ -5983,7 +5166,7 @@ partial def resumeInterpreter (g : Game) (st : InterpState) : Game :=
               match pf, body with
               | .opponent, .moveZone (.inZones .battlefield (.all #[
                   .hasType .creature, .controlledBy (.ofExpr (.stepPlayers v2)),
-                  .dealtDamageThisTurn true (some (.player .you)) true]))
+                  .history (.dealtDamageThisTurn true (some (.player .you)) true)]))
                   .graveyard .sacrifice { choice? := some _, .. } => v == v2
               | _, _ => false
             let wheelDrawExpr? : Option ValueExpr :=
@@ -6007,7 +5190,7 @@ partial def resumeInterpreter (g : Game) (st : InterpState) : Game :=
               queue := #[]; pc := 0
             else if isSacDamagersEach then
               let pred : ObjectPred :=
-                .all #[.hasType .creature, .dealtDamageThisTurn true (some (.player .you)) true]
+                .all #[.hasType .creature, .history (.dealtDamageThisTurn true (some (.player .you)) true)]
               stack := stack.push (.collectPlayersChoice (.sacrificeCreatures pred (allowEmptyMsg := true)) none ps #[])
               queue := #[]; pc := 0
             else
@@ -6372,9 +5555,10 @@ partial def resumeInterpreter (g : Game) (st : InterpState) : Game :=
                   if let some vid := g.villainConniveTarget? chooser sid ctx.targets then
                     g := g.beginMayHaveVillainConnive chooser sid vid
               | .bind _ (.moveZone (.topOfLibrary .you (.const 1)) .exile .exile { grantPlayPerm? := some _, .. })
-                  (.ifCond (.exists (.filter (.stepObjects _) (.hasSubtype (.literal .hero)))) _ .noop),
+                  (.ifCond (.exists (.filter (.stepObjects _) (.hasSubtype (.literal s)))) _ .noop),
                 .noop =>
-                g := g.offerExileTopHeroPump chooser ctx.sourceId
+                if s == .hero then
+                  g := g.offerExileTopHeroPump chooser ctx.sourceId
               | .permanent (.attach _ hostExpr true), .noop =>
                 if let some host := (resolveLiveObjects g env hostExpr)[0]? then
                   if host.isOnBattlefield then
@@ -6493,8 +5677,11 @@ partial def resumeInterpreter (g : Game) (st : InterpState) : Game :=
                       let cName :=
                         (ctx.triggerSubjectId.bind g.findObject?).map g.name |>.getD "that card"
                       s!"You may exile {cName}"
-                    | .create (.tokens .you (.const 1) .wall04defender _), .noop =>
-                      s!"{(g.player chooser).name} may create a 0/4 Wall creature token with defender"
+                    | .create (.tokens .you (.const 1) tok _), .noop =>
+                      if tok == .wall04defender then
+                        s!"{(g.player chooser).name} may create a 0/4 Wall creature token with defender"
+                      else
+                        s!"{(g.player chooser).name} may choose whether to resolve the optional effect"
                     | _, _ =>
                       s!"{(g.player chooser).name} may choose whether to resolve the optional effect"
                   let (g1, q1, pc1, st1) := openBoolPrompt

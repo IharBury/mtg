@@ -218,8 +218,8 @@ namespace Mtg.Engine
 #guard CardType.battle.isPermanentType
 #guard CardType.planeswalker.isPermanentType
 #guard CardType.sorcery.isInstantOrSorcery
-#guard formatTypeLine #[.basic] #[.land] #["Forest"] == "Basic Land — Forest"
-#guard formatTypeLine #[] #[.creature] #["Bear"] == "Creature — Bear"
+#guard formatTypeLine #[.basic] #[.land] #[.forest] == "Basic Land — Forest"
+#guard formatTypeLine #[] #[.creature] #[.bear] == "Creature — Bear"
 #guard formatTypeLine #[] #[.instant] #[] == "Instant"
 #guard artifactTypes.length == 24
 #guard enchantmentTypes.length == 13
@@ -230,8 +230,8 @@ namespace Mtg.Engine
 #guard planarTypes.length == 82
 #guard dungeonTypes == ["Undercity"]
 #guard battleTypes == ["Siege"]
-#guard basicLandTypes.all fun s => landTypes.any (· == s)
-#guard subtypeEntries.length == 597
+#guard basicLandTypes.all fun s => landTypes.any (· == s.englishName)
+#guard subtypeEntries.size == 597
 #guard subtypeClashes == []
 #guard subtypeEntries.all fun e =>
   ofOracle? e.name == some e.name &&
@@ -284,9 +284,8 @@ namespace Mtg.Engine
 #guard splitPrintedSubtypes #[.creature] "Shi'ar" == #["Shi'ar"]
 #guard CardSubtype.all.length == 597
 #guard CardSubtype.all.all fun s =>
-  let expected := (subtypeKeyStripped s.englishName).replace " " "" |>.replace "-" ""
-  let actual := ((reprStr s).splitOn ".").getLast! |>.replace "«" "" |>.replace "»" "" |>.map Char.toLower
-  expected == actual &&
+  reprStr s == s!"CardSubtype.ofName! {reprStr s.englishName}" &&
+    CardSubtype.ofName! s.englishName == s &&
     CardSubtype.ofOracle? s.englishName == some s &&
     (s.englishName == "Urza" || CardSubtype.ofOracle? s.pluralName == some s)
 #guard CardSubtype.ofOracle? "ELVES" == some .elf
@@ -476,7 +475,8 @@ namespace Mtg.Engine.TokenSpec
   "1/1 green Minion creature token named Moloid with \"Whenever this token attacks, you may mill a card.\""
 #guard oracleNoun .cadet == "2/2 colorless Wizard Soldier creature token named Cadet"
 #guard oracleNoun .heartwood == "Heartwood token"
-#guard oracleNoun .lotus == "Lotus token"
+#guard oracleNoun .lotus ==
+  "colorless artifact token named Lotus with \"{T}, Sacrifice this token: Add three mana of any one color.\""
 #guard oracleNoun .jace ==
   "blue Jace planeswalker token with \"[-1]: Surveil 1.\" and \"[-3]: Draw a card.\""
 #guard oracleNoun .sculpture ==
@@ -491,7 +491,8 @@ namespace Mtg.Engine.TokenSpec
 #guard oracleNoun .angel33blue == "3/3 blue Angel creature token with flying"
 #guard oracleNoun .illusion11blue == "1/1 blue Illusion creature token"
 #guard oracleNoun .leviathan88hexproof == "8/8 blue Leviathan creature token with hexproof"
-#guard oracleNoun .gingerbrute == "Gingerbrute token"
+#guard oracleNoun .gingerbrute ==
+  "1/1 colorless Food Golem artifact creature token with haste named Gingerbrute with \"{1}: This token can't be blocked until end of turn by permanent without haste.\" and \"{2}, {T}, Sacrifice this: You gain 3 life.\""
 #guard oracleNoun .incubator == "Incubator token"
 #guard oracleNoun .map == "Map token"
 #guard pluralNoun .treasure == "Treasure tokens"
@@ -532,4 +533,74 @@ namespace Mtg.Engine
   some (.duringStep .declareBlockers)
 #guard (KeywordAbility.expandAll #[.ward (CostSpec.ofGeneric 2), .ward CostSpec.discardCard]).triggeredAbilities.size == 2
 
+/-! ### Phase 10: Derived `HasTextChange`, Total Traversals, Interned `CardSubtype`, & AST Hygiene -/
+
+-- Derived `HasTextChange` traverses `EnterMods.attackingPlayer?` (previously omitted by handwritten boilerplate).
+#guard
+  let tcs := #[TextChange.replaceCreatureType .elf .goblin]
+  let mods : EnterMods := {
+    tapped := true
+    attacking := true
+    attackingPlayer? := some (.matching .opponent (.controls { zones := .battlefield, pred := .hasSubtype (.literal .elf) } (.const 1)))
+  }
+  let mods' := HasTextChange.applyTextChanges tcs mods
+  mods'.attackingPlayer? ==
+    some (.matching .opponent (.controls { zones := .battlefield, pred := .hasSubtype (.literal .goblin) } (.const 1)))
+
+-- Derived `HasTextChange` on `ManaSpec.sequence` leaves `ManaType` unchanged while transforming nested `ValueExpr`.
+#guard
+  let tcs := #[TextChange.replaceCreatureType .elf .goblin]
+  let ms : ManaSpec := .sequence #[(.colored .green, ValueExpr.count (.inZones .battlefield (.hasSubtype (.literal .elf))))]
+  HasTextChange.applyTextChanges tcs ms ==
+    .sequence #[(.colored .green, ValueExpr.count (.inZones .battlefield (.hasSubtype (.literal .goblin))))]
+
+-- Derived `HasTextChange` on `SpellAbility` reaches both `effect` and `additionalCosts`.
+#guard
+  let tcs := #[TextChange.replaceCreatureType .elf .goblin]
+  let sa : SpellAbility := {
+    effect := { body := .create (.tokens .you (.const 1) .elf {
+      attackingPlayer? := some (.matching .opponent (.controls { zones := .battlefield, pred := .hasSubtype (.literal .elf) } (.const 1)))
+    }) }
+    additionalCosts := #[AdditionalCostSpec.mandatory (CostSpec.ofItem (.behold .elf))]
+  }
+  let sa' := HasTextChange.applyTextChanges tcs sa
+  sa'.additionalCosts == #[AdditionalCostSpec.mandatory (CostSpec.ofItem (.behold .goblin))] &&
+    match sa'.effect.body with
+    | .create (.tokens _ _ _ em) =>
+      em.attackingPlayer? == some (.matching .opponent (.controls { zones := .battlefield, pred := .hasSubtype (.literal .goblin) } (.const 1)))
+    | _ => false
+
+-- Total `ExprFold`: `Condition.mentionsTarget` detects targets inside `beamMeUpPaid` and `allShare`.
+#guard Condition.mentionsTarget (.castPred (.beamMeUpPaid (.target 0)))
+#guard Condition.mentionsTarget (.allShare (.target 0) .color)
+#guard !Condition.mentionsTarget (.castPred (.beamMeUpPaid .this))
+
+-- Total `AstFold`: `Effect.usesCostPaidObjects` detects `.costPaidObjects` inside `StackOp.mayCastOrPlay`.
+#guard Effect.usesCostPaidObjects ActivatedAbility.zemoBoastAbility.effect.body
+#guard ActivatedAbility.zemoBoastAbility.cost.bindVar? == some ⟨0⟩
+
+-- Interned `CardSubtype` & unified `SubtypeCategory.matchesSubtype`.
+#guard CardSubtype.ofName! "Elf" == .elf
+#guard reprStr CardSubtype.elf == "CardSubtype.ofName! \"Elf\""
+#guard SubtypeCategory.basicLand.matchesSubtype .plains
+#guard !SubtypeCategory.basicLand.matchesSubtype .cave
+#guard SubtypeCategory.land.matchesSubtype .cave
+#guard SubtypeCategory.creature.matchesSubtype .elf
+#guard !SubtypeCategory.creature.matchesSubtype .equipment
+#guard SubtypeCategory.artifact.matchesSubtype .equipment
+#guard SubtypeCategory.any.matchesSubtype .siege
+#guard CardSubtype.allCreatureSubtypes.contains .elf && !CardSubtype.allCreatureSubtypes.contains .equipment
+
+-- Collapsed `KeywordTag` (`SimpleKeyword` + `ParamKeywordTag`), grouped `ObjectPred.history`, and merged `DestOwnerSpec`.
+#guard KeywordAbility.hasTag #[Keyword.flying, .ward (CostSpec.ofGeneric 2)] (.simple .flying)
+#guard KeywordAbility.hasTag #[Keyword.flying, .ward (CostSpec.ofGeneric 2)] (.param .ward)
+#guard !KeywordAbility.hasTag #[Keyword.doubleStrike] (.simple .firstStrike)
+#guard
+  let tcs := #[TextChange.replaceCreatureType .elf .goblin]
+  let pred : ObjectPred := .history (.dealtDamageThisTurn true (some (.object { zones := .battlefield, pred := .hasSubtype (.literal .elf) })))
+  HasTextChange.applyTextChanges tcs pred ==
+    .history (.dealtDamageThisTurn true (some (.object { zones := .battlefield, pred := .hasSubtype (.literal .goblin) })))
+#guard ({ chooser := DestOwnerSpec.owner, count := .exact (.const 1) } : MoveChoiceSpec).chooser == .owner
+
 end Mtg.Engine
+

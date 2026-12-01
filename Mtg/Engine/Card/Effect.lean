@@ -1,3 +1,4 @@
+import Mtg.Engine.Card.AstTraverse
 import Mtg.Engine.Card.SpellResolution
 import Mtg.Engine.Card.Token
 
@@ -384,7 +385,7 @@ private def targetsFlyingCreature (spec : TargetSpec) : Bool :=
     match spec.slots.toList with
     | slot :: _ =>
       match slot.domain with
-      | .object _ (.all ps) => ps.contains (.hasKeyword .flying)
+      | .object _ (.all ps) => ps.contains (.hasKeyword (.simple .flying))
       | _ => false
     | [] => false
 
@@ -566,31 +567,16 @@ def mkSpell (targets : TargetSpec) (body : Instruction) : Effect :=
 def mkAbility (targets : TargetSpec) (body : Instruction) : Effect :=
   { targets, body }
 
+private def costPaidObjectsFold : AstFold Bool := {
+  expr := {
+    shortCircuit := id
+    onObjectExpr := fun o acc => acc || match o with | .costPaidObjects => true | _ => false
+  }
+}
+
 /-- True when `i` references `.costPaidObjects` anywhere inside its expressions. -/
 def usesCostPaidObjects (i : Instruction) : Bool :=
-  instrHasCostPaid i
-where
-  objHasCostPaid : ObjectExpr → Bool
-    | .costPaidObjects => true
-    | .filter o _ | .targetsOf o | .linkedExile o | .linkedObjects o | .extremum _ _ o => objHasCostPaid o
-    | .union xs => xs.attach.any fun ⟨x, _⟩ => objHasCostPaid x
-    | .diff a b => objHasCostPaid a || objHasCostPaid b
-    | _ => false
-  valHasCostPaid : ValueExpr → Bool
-    | .objectStat _ o | .counterCount _ o | .manaSpent o _ | .castCount _ o | .colorCountAmong o | .aggregate _ _ o =>
-      objHasCostPaid o
-    | .binary _ a b => valHasCostPaid a || valHasCostPaid b
-    | _ => false
-  instrHasCostPaid : Instruction → Bool
-    | .player (.drawCards _ v) | .player (.scry _ v) | .player (.surveil _ v) => valHasCostPaid v
-    | .life (.gain _ v) | .life (.lose _ v) | .life (.set _ v) => valHasCostPaid v
-    | .damage (.deal s _ v _) => objHasCostPaid s || valHasCostPaid v
-    | .moveZone o _ _ _ => objHasCostPaid o
-    | .seq xs => xs.attach.any fun ⟨x, _⟩ => instrHasCostPaid x
-    | .bind _ a b => instrHasCostPaid a || instrHasCostPaid b
-    | .ifCond _ a b | .optional _ _ a b _ => instrHasCostPaid a || instrHasCostPaid b
-    | .forEach _ _ b => instrHasCostPaid b
-    | _ => false
+  costPaidObjectsFold.foldInstruction false i
 
 def dealDamage (amount : Nat) : Effect :=
   mkSpell .anyTarget (Instruction.dealDamageFixed (.targetSlot 0) amount)

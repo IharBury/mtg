@@ -19,7 +19,7 @@ section Phase51Item1EventAlignment
   let g4 :=
     (miniAfterDraw.change (.addPlayer { id := p2, name := "Liliana" })).change
       (.addPlayer { id := p3, name := "Jace" })
-  let zeroToughDef : CardDef := creature "P51i1 Germ" ManaCost.empty #["Germ"] 0 0
+  let zeroToughDef : CardDef := creature "P51i1 Germ" ManaCost.empty #[.germ] 0 0
   let legBearDef : CardDef := { bear with name := "P51i1 LegBear", supertypes := #[.legendary] }
   let oddEvenDef : CardDef := {
     name := "P51i1 OddStatue"
@@ -338,7 +338,7 @@ section Phase51Item2EventAlignment
   -- 2a(i). `Turns.expirePlayFromExileEffect` / `emitExpiredPlayFromExileLogs` post-simultaneous-expiry
   --        `mayCastExiledBySource` across simultaneous `.control` & `.playFromExile` EOT expiry:
   let nullSummonerDef : CardDef := {
-    creature "P51i2 NullSummoner" ManaCost.empty #["Wizard"] 2 3 with
+    creature "P51i2 NullSummoner" ManaCost.empty #[.wizard] 2 3 with
     staticAbilities := #[.castExiledWithSevenInGraveyard]
   }
   let exBoltDef : CardDef := {
@@ -442,7 +442,7 @@ section Phase51Item2EventAlignment
   --          returning to `.command`) & `coDepartingIdsFwd` log/unattach suppression in `Movement.move`
   --          and `Attachments.ceaseToExist`:
   let cmdDef : CardDef := { bear with name := "P51i2 Warlord", supertypes := #[.legendary] }
-  let equipDef : CardDef := { name := "P51i2 Greaves", types := #[.artifact], subtypes := #["Equipment"] }
+  let equipDef : CardDef := { name := "P51i2 Greaves", types := #[.artifact], subtypes := #[.equipment] }
   let cmdCfg : StartConfig := {
     seats := #[
       { name := "P0", deck := testRedDeck },
@@ -890,7 +890,7 @@ private def isOptAnnounceKickerTrue51 (a? : Option Action) : Bool :=
   --         (b) Impending fallback (`impending := some (4, {2})`, front `{6}`) on an artifact creature in graveyard!
   let zeroArtDef : CardDef := { name := "P51i4 ZeroRelic", manaCost := ManaCost.zero, types := #[.artifact] }
   let artOverlordDef : CardDef := {
-    creature "P51i4 GearOverlord" (ManaCost.ofGeneric 6) #["Construct"] 5 5 with
+    creature "P51i4 GearOverlord" (ManaCost.ofGeneric 6) #[.construct] 5 5 with
     types := #[.artifact, .creature]
     keywords := #[.impending 4 (CostSpec.ofGeneric 2)]
   }
@@ -898,7 +898,7 @@ private def isOptAnnounceKickerTrue51 (a? : Option Action) : Bool :=
   let gyArtId := (gGy0.player p0).graveyard.back!
   let (gGyMovedToExile, movedExId) := gGy0.move gyArtId .exile none (cause := some testCause)
   -- Non-artifact, non-instant/sorcery card in graveyard (`bear`, cost `{0}` variant):
-  let zeroBearDef : CardDef := creature "P51i4 ZeroBear" ManaCost.zero #["Bear"] 2 2
+  let zeroBearDef : CardDef := creature "P51i4 ZeroBear" ManaCost.zero #[.bear] 2 2
   let gGyNonArt := insertObject gBase zeroBearDef p0 (.graveyard p0)
   let gyNonArtId := (gGyNonArt.player p0).graveyard.back!
 
@@ -911,7 +911,7 @@ private def isOptAnnounceKickerTrue51 (a? : Option Action) : Bool :=
   --          (a) `.chooseKicker` Morph/Impending fallback when `prop.alternativeCost == true`
   --              (e.g. unpayable `payLifeEqualManaValue := true` alongside a clean `.playFromExile` permission):
   let morph5Def : CardDef := {
-    creature "P51i4 ExMorph" (ManaCost.ofGeneric 5) #["Beast"] 4 4 with
+    creature "P51i4 ExMorph" (ManaCost.ofGeneric 5) #[.beast] 4 4 with
     keywords := #[.morph (CostSpec.ofGeneric 2)]
   }
   let gAltMorph0 := ((insertObject gBase morph5Def p0 .exile).loseLife p0 14 (cause := some testCause)).addMana p0 .colorless 3
@@ -964,7 +964,7 @@ private def isOptAnnounceKickerTrue51 (a? : Option Action) : Bool :=
   let gTwTapped := setTapped gTwProp0 twBearId true
 
   let propBehold := { gTwProp0.proposedSpell.get! with needsBehold := some .dragon }
-  let dragonDef : CardDef := creature "P51i4 Whelp" ManaCost.empty #["Dragon"] 2 2
+  let dragonDef : CardDef := creature "P51i4 Whelp" ManaCost.empty #[.dragon] 2 2
   let gWithDragon := addPermanent gTwProp0 dragonDef p0 p0
 
   let sacCreatureSpellDef : CardDef := {

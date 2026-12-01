@@ -189,7 +189,7 @@ section Phase56Item1EventAlignment
   --          beneath `.proposalScope` even with intermediate `.gainLife` / `.finishTurnFaceUp` / `.completeActivation` work;
   --        - `.finishPostCast p1 true` and `manaPicksWork` above `.driver .finishResolution` grant priority to `p1`!
   let morphDef : CardDef := {
-    creature "P56i1 Morph" ManaCost.empty #["Human"] 3 3 with
+    creature "P56i1 Morph" ManaCost.empty #[.human] 3 3 with
     keywords := #[.morph CostSpec.empty]
   }
   let gTfu0 := addPermanent g4 morphDef p1 p1
@@ -754,7 +754,7 @@ section Phase56Item3EventAlignment
   let protRedBearDef : CardDef := {
     bear with name := "P56i3 ProtRedBear", keywords := #[.protection (.color (.literal .red))]
   }
-  let redGobDef : CardDef := creature "P56i3 RedGob" { symbols := #[.colored .red] } #["Goblin"] 2 2
+  let redGobDef : CardDef := creature "P56i3 RedGob" { symbols := #[.colored .red] } #[.goblin] 2 2
   let protRedEmblemDef : CardDef := {
     name := "P56i3 RedProtEmblem"
     types := #[]
@@ -827,7 +827,7 @@ section Phase56Item3EventAlignment
   let equipDef : CardDef := {
     name := "P56i3 Sword"
     types := #[.artifact]
-    subtypes := #["Equipment"]
+    subtypes := #[.equipment]
     keywords := #[.equip (.hasType .creature) (CostSpec.ofGeneric 2)]
   }
   let grantFlyToEquipDef : CardDef := {
@@ -862,15 +862,19 @@ section Phase56Item3EventAlignment
   let gFirstRes1 :=
     gCbt0.record
       (GameEvent.resolved gCbt0.turnNumber p0 1 (gCbt0.snapshot (gCbt0.objects[0]!)) (sourceId := some atkId))
-  let firstResCond : Condition := .turnHistory .firstResolutionThisTurn
+  let gFirstRes2 :=
+    gFirstRes1.record
+      (GameEvent.resolved gFirstRes1.turnNumber p0 2 (gFirstRes1.snapshot (gFirstRes1.objects[0]!)) (sourceId := some atkId))
+  let firstResCond : Condition := .turnHistory (.nthResolutionThisTurn 1)
   let gLbPre := g0
   let gLbPost := gLbPre.record (GameEvent.drew gLbPre.turnNumber p0 ⟨99⟩ 1 (cause := testCause))
   let drewCond : Condition := .turnHistory (.eventOccurredThisTurn .you (.drewCard 1))
   let combatAndHistoryOk :=
     (gCbtMulti.object! atkId).status.attacking &&
     (gCbtMulti.snapshot (gCbtMulti.object! atkId)).attackingAlone &&
-    gCbt0.evalTriggerCond p0 (some (gCbt0.object! atkId)) none firstResCond &&
-    !gFirstRes1.evalTriggerCond p0 (some (gFirstRes1.object! atkId)) none firstResCond &&
+    !gCbt0.evalTriggerCond p0 (some (gCbt0.object! atkId)) none firstResCond &&
+    gFirstRes1.evalTriggerCond p0 (some (gFirstRes1.object! atkId)) none firstResCond &&
+    !gFirstRes2.evalTriggerCond p0 (some (gFirstRes2.object! atkId)) none firstResCond &&
     EvalExpr.evalCondition gLbPost { controller := p0 } drewCond &&
     !EvalExpr.evalCondition gLbPost { controller := p0, lookBackState? := some gLbPre } drewCond
 
@@ -905,11 +909,11 @@ section Phase56Item3EventAlignment
     gOppTurn.record (GameEvent.spellCast gOppTurn.turnNumber p0 { name := "Prior", manaValue := 1 } (.hand p0))
   -- Impending printed MV vs alternative cost & Morph MV 0 in `faceManaValue` / `playPermissionFor?`:
   let impCardDef : CardDef := {
-    creature "P56i3 ImpCard" (ManaCost.ofGeneric 5) #["Avatar"] 5 5 with
+    creature "P56i3 ImpCard" (ManaCost.ofGeneric 5) #[.avatar] 5 5 with
     keywords := #[.impending 3 (CostSpec.ofGeneric 2)]
   }
   let morphCardDef : CardDef := {
-    creature "P56i3 MorphCard" (ManaCost.ofGeneric 5) #["Human"] 4 4 with
+    creature "P56i3 MorphCard" (ManaCost.ofGeneric 5) #[.human] 4 4 with
     keywords := #[.morph (CostSpec.ofGeneric 2)]
   }
   let gImpLowLife :=
@@ -931,7 +935,7 @@ section Phase56Item3EventAlignment
   let impFace := { impCardDef with manaCost := ManaCost.ofGeneric 2 }
   -- Layer-5 CDA green creature gets `pendingFreeRGCreature` cost reduction in `Costs.playManaCost`:
   let cdaGreenCreatDef : CardDef := {
-    creature "P56i3 CdaGreenCreat" (ManaCost.ofGeneric 3) #["Beast"] 3 3 with
+    creature "P56i3 CdaGreenCreat" (ManaCost.ofGeneric 3) #[.beast] 3 3 with
     staticAbilities := #[.characteristicDefining (.setColors { green := true })]
   }
   let gFreeRg :=
@@ -980,7 +984,7 @@ section Phase56Item4EventAlignment
     spellAbility := some { effect := Effect.gainLife 1 }
   }
   let blackTokDef : CardDef := {
-    creature "P56i4 BlackTok" { symbols := Array.replicate 10 (.colored .black) } #["Zombie"] 2 2 with
+    creature "P56i4 BlackTok" { symbols := Array.replicate 10 (.colored .black) } #[.zombie] 2 2 with
     isToken := true
   }
   let gZemo0 := addPermanent g0 zemoBoastDef p0 p0
@@ -1011,7 +1015,7 @@ section Phase56Item4EventAlignment
 
   -- 4a(ii). Balin bounced-token discard count & `entersUntappedBehold` token filter:
   let gobTokDef : CardDef := {
-    creature "P56i4 HandGobTok" ManaCost.empty #["Goblin"] 1 1 with
+    creature "P56i4 HandGobTok" ManaCost.empty #[.goblin] 1 1 with
     isToken := true
   }
   let (gBalin0, gtok) := g0.createOneToken p0 gobTokDef (cause := some testCause)

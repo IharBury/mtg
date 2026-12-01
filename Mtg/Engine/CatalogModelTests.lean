@@ -1596,7 +1596,7 @@ line is Human Mercenary Villain. -/
       (some (idOf g "Taskmaster, Mercenary Mimic")) #[Target.card bearId]
     let tm := namedPermanent g "Taskmaster, Mercenary Mimic"
     tm.name == "Taskmaster, Mercenary Mimic" &&
-      g.subtypes tm == #[.human, .mercenary, .villain] &&
+      g.subtypes tm == #[.human, CardSubtype.ofName! "Mercenary", .villain] &&
       !(g.subtypes tm).contains .bear && g.power tm == 2
   | none => false
 

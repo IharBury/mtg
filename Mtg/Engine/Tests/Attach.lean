@@ -29,10 +29,10 @@ with the full Layer 1–7 `attachment : EventObject` snapshot and `previous` hos
   let blade : CardDef := {
     name := "Attach Blade"
     types := #[.artifact]
-    subtypes := #["Equipment"]
+    subtypes := #[.equipment]
   }
-  let bearA : CardDef := creature "Attach Bear A" ManaCost.empty #["Bear"] 2 2
-  let bearB : CardDef := creature "Attach Bear B" ManaCost.empty #["Bear"] 2 2
+  let bearA : CardDef := creature "Attach Bear A" ManaCost.empty #[.bear] 2 2
+  let bearB : CardDef := creature "Attach Bear B" ManaCost.empty #[.bear] 2 2
   let g0 := addPermanent (addPermanent (addPermanent afterDraw blade caster caster) bearA caster caster) bearB caster caster
   let eqObj := (g0.battlefield.filter (·.name == "Attach Blade"))[0]!
   let hostA := (g0.battlefield.filter (·.name == "Attach Bear A"))[0]!

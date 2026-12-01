@@ -484,7 +484,7 @@ open Mtg.Engine.Tests
 
 /-- A 0/0 legendary Storied creature used only to test judge ruling 26. -/
 def zeroStoried : CardDef :=
-  legendaryCreature "Zero Story" ManaCost.empty #["Dwarf"] 0 0
+  legendaryCreature "Zero Story" ManaCost.empty #[.dwarf] 0 0
     (keywords := #[Keyword.storied])
 
 /-- Attach `equipName` to `hostName` and put `n` hone counters on the Equipment. -/
@@ -503,6 +503,6 @@ def countWaiting (g : Game) (ab : TriggeredAbility) : Nat :=
   g.waitingTriggers.filter (fun wt => wt.ability == ab) |>.size
 
 def xGreenCreature : CardDef :=
-  creature "X Beast" { symbols := #[.x, .colored .green] } #["Beast"] 0 1
+  creature "X Beast" { symbols := #[.x, .colored .green] } #[.beast] 0 1
 
 end Mtg.Engine.RulingTests

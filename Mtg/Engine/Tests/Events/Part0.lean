@@ -567,7 +567,7 @@ effect followed by a "copy until end of turn" effect reverts to the earlier
 copy at cleanup and restores the original card only when the source leaves. -/
 #guard
   let giant : CardDef :=
-    creature "Event Giant" ManaCost.empty #["Giant"] 4 4
+    creature "Event Giant" ManaCost.empty #[.giant] 4 4
   let g0 := quiet (addPermanent (addPermanent (addPermanent miniAfterDraw bear me me) hero me me) giant me me)
   let b := (g0.battlefield.filter (·.name == "Event Bear"))[0]!
   let h := (g0.battlefield.filter (·.name == "Event Hero"))[0]!
@@ -831,12 +831,12 @@ both `PermanentEvent.counters` and `ZoneEvent.moved.entersWith` (CR 122.6 /
   let testPlaneswalker : CardDef :=
     { name := "Test Planeswalker"
       types := #[.planeswalker]
-      subtypes := #["Jace"]
+      subtypes := #[.jace]
       loyalty := some 4 }
   let testSaga : CardDef :=
     { name := "Test Saga"
       types := #[.enchantment]
-      subtypes := #["Saga"]
+      subtypes := #[.saga]
       triggeredAbilities := #[
         TriggeredAbility.sagaChapter 1 (Effect.gainLife 1),
         TriggeredAbility.sagaChapter 2 (Effect.gainLife 2)] }
@@ -1052,8 +1052,8 @@ chosen piles/targets; a resolving pump has cause `.oneShotEffect`; a cleanup
       | _ => false) &&
     gBeholdEff.events.any (fun e =>
       match e.change, e.cause? with
-      | .rules (.player (.beheld p .bear)), some (.oneShotEffect _ _ (some ctrl)) =>
-        p == me && ctrl == me
+      | .rules (.player (.beheld p sub)), some (.oneShotEffect _ _ (some ctrl)) =>
+        p == me && sub == .bear && ctrl == me
       | _, _ => false) &&
     gScryDone.events.any (fun e =>
       match e.change with
@@ -1170,7 +1170,7 @@ accepted boast exiles use `.costPayment .exile` (CR 602.2b / 734.1). -/
   let vehicleDef : CardDef :=
     { name := "Test Vehicle"
       types := #[.artifact]
-      subtypes := #["Vehicle"]
+      subtypes := #[.vehicle]
       power := some (.fixed 4)
       toughness := some (.fixed 4)
       keywords := #[.crew 2]
@@ -1194,7 +1194,7 @@ accepted boast exiles use `.costPayment .exile` (CR 602.2b / 734.1). -/
   let zemoDef : CardDef :=
     { name := "Baron Helmut Zemo"
       types := #[.creature]
-      subtypes := #["Human", "Villain"]
+      subtypes := #[.human, .villain]
       power := some (.fixed 3)
       toughness := some (.fixed 3)
       activatedAbilities := #[ActivatedAbility.zemoBoastAbility] }
@@ -1314,11 +1314,11 @@ printed static abilities (CR 702.26b / 702.26f). -/
   let incDef : CardDef :=
     { name := "Incubator Token"
       types := #[.artifact]
-      subtypes := #["Incubator"]
+      subtypes := #[.incubator]
       otherFace := some
         { name := "Phyrexian"
           types := #[.artifact, .creature]
-          subtypes := #["Phyrexian"]
+          subtypes := #[.phyrexian]
           power := some (.fixed 0)
           toughness := some (.fixed 0)
           isToken := true } }
@@ -1436,7 +1436,7 @@ before the next upkeep keep each batch's delayed `.oneShotEffect` cause (CR 603.
   let cleaver3Def : CardDef :=
     { name := "Target Cleaver"
       types := #[.artifact]
-      subtypes := #["Equipment"]
+      subtypes := #[.equipment]
       staticAbilities := #[.equippedGetsTrampleAndCombatTreasures 1 1] }
   let gTreasPlayer :=
     let g := (g0.markAttacking b.id).createEffect (.combatDamageCreatesTreasureUntilEot b.id)
@@ -1753,7 +1753,7 @@ and `exileTopForPlay` each share one `.oneShotEffect` `EventCause` across all
 moves, play-permission `effectCreated` events, and bottom-of-library returns
 produced by the single one-shot instruction (CR 610.1 / 701.18 / 702.85a). -/
 #guard
-  let landDef : CardDef := { name := "Event Forest", types := #[.land], subtypes := #["Forest"] }
+  let landDef : CardDef := { name := "Event Forest", types := #[.land], subtypes := #[.forest] }
   let g0 := addPermanent (addPermanent miniAfterDraw landDef me me) landDef me me
   let lands := g0.battlefield.filter (·.name == "Event Forest")
   let l1 := lands[0]!
@@ -1877,7 +1877,7 @@ across all constituent moves, transforms, and continuous-effect creations
 (CR 608.2c / 610.1 / 701.18 / 701.27a). -/
 #guard
   let landDef : CardDef :=
-    { name := "Test Plains", types := #[.land], subtypes := #["Plains"] }
+    { name := "Test Plains", types := #[.land], subtypes := #[.plains] }
   let dfcHero : CardDef :=
     { hero with
       name := "Front Hero"
@@ -2444,7 +2444,7 @@ outside `withBatch` allocate distinct, strictly increasing `BatchId`s
 state-based actions under one `BatchId` per pass (CR 704.3). -/
 #guard
   let fsKnight : CardDef :=
-    { (creature "First Striker" ManaCost.empty #["Knight"] 2 2) with
+    { (creature "First Striker" ManaCost.empty #[.knight] 2 2) with
       keywords := #[Keyword.firstStrike] }
   let gCombat0 :=
     addPermanent (addPermanent miniAfterDraw fsKnight me me) bear me me
@@ -2464,7 +2464,7 @@ state-based actions under one `BatchId` per pass (CR 704.3). -/
     | .rules _ => e.cause? == some (.turnBased (.dealCombatDamage false))
     | _ => false)
   let lordDef : CardDef :=
-    { (creature "Bear Lord" ManaCost.empty #["Bear"] 2 2) with
+    { (creature "Bear Lord" ManaCost.empty #[.bear] 2 2) with
       staticAbilities := #[.otherCreaturesGet #[.bear] 1 1] }
   let gSba0 :=
     let g := addPermanent (addPermanent (addPermanent miniAfterDraw lordDef me me) bear me me) hero me me
@@ -2583,19 +2583,19 @@ triggers once, while sequential batches fire them once per batch. -/
   let discTrigBoth := gDiscBoth.waitingTriggers.filter (·.pattern == .discard .any)
   -- 2. Unified +1/+1 counter put on printed entersWithPlusOneCounters and .explore + Doc Samson
   let insectWatcher : CardDef :=
-    { (creature "Insect Watcher" ManaCost.empty #["Hero"] 1 1) with
+    { (creature "Insect Watcher" ManaCost.empty #[.hero] 1 1) with
       triggeredAbilities := #[TriggeredAbility.resourcePlusOneCreateInsectOnce] }
   let selfOnceWatcher : CardDef :=
-    { (creature "Self Once Watcher" ManaCost.empty #["Hero"] 2 2) with
+    { (creature "Self Once Watcher" ManaCost.empty #[.hero] 2 2) with
       triggeredAbilities := #[TriggeredAbility.resourcePlusOneOnThisOnce] }
   let wallWatcher : CardDef :=
-    { (creature "Wall Watcher" ManaCost.empty #["Hero"] 1 4) with
+    { (creature "Wall Watcher" ManaCost.empty #[.hero] 1 4) with
       triggeredAbilities := #[TriggeredAbility.resourcePlusOneOnHeroesCreateWall] }
   let entersHero : CardDef :=
-    { (creature "Enters Hero" ManaCost.empty #["Hero", "Goblin"] 1 1) with
+    { (creature "Enters Hero" ManaCost.empty #[.hero, .goblin] 1 1) with
       staticAbilities := #[.entersWithPlusOneCounters 2] }
   let docSamsonDef : CardDef :=
-    { (creature "Doc Samson Test" ManaCost.empty #["Hero"] 3 3) with
+    { (creature "Doc Samson Test" ManaCost.empty #[.hero] 3 3) with
       staticAbilities := #[.extraCounterOnPermanents] }
   let gPlus0 :=
     let g := addPermanent (addPermanent (addPermanent miniAfterDraw insectWatcher me me) selfOnceWatcher me me) wallWatcher me me
@@ -2642,7 +2642,7 @@ triggers once, while sequential batches fire them once per batch. -/
       types := #[.artifact, .planeswalker]
       loyalty := some 3 }
   let oppGoblinDef : CardDef :=
-    creature "Opp Goblin" ManaCost.empty #["Goblin"] 1 1
+    creature "Opp Goblin" ManaCost.empty #[.goblin] 1 1
   let gKarn0 :=
     let g := addPermanent (addPermanent (addPermanent miniAfterDraw karnDef me me) counterAndTokenWatcher me me) oppGoblinDef opp opp
     let g := addPermanent g entersHero me me

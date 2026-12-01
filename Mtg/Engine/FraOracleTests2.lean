@@ -267,7 +267,7 @@ def breakHexproofWurm : Game :=
 
 /-- A 2/2 legendary artifact creature card, for card-type counting. -/
 def testArtifactCreature : CardDef :=
-  { legendaryCreature "Test Construct" ManaCost.empty #["Construct"] 2 2 with
+  { legendaryCreature "Test Construct" ManaCost.empty #[.construct] 2 2 with
     types := #[.artifact, .creature] }
 
 def goyfOnBattlefield : Game := addPermanent afterDraw tarmogoyf ⟨0⟩ ⟨0⟩
@@ -388,7 +388,7 @@ Jace, Reality Sculptor has 5, so 1 is excess. -/
 #guard (fraRuling 823).comment.contains "Its mana value is 0"
 
 /- Ruling 888: Sculpture is a creature type and Treasure an artifact type. -/
-#guard Game.sculptureToken.subtypes == #["Sculpture", "Treasure"]
+#guard Game.sculptureToken.subtypes == #[.sculpture, .treasure]
 #guard !isNoncreatureSubtype "Sculpture" && isNoncreatureSubtype "Treasure"
 #guard (fraRuling 888).comment.contains "Sculpture is a creature type"
 
@@ -417,7 +417,7 @@ Jace, Reality Sculptor has 5, so 1 is excess. -/
 
 /-- A 0/12 wall used to push Ghalta's reduction past its generic mana. -/
 def testWall : CardDef :=
-  creature "Test Wall" ManaCost.empty #["Wall"] 0 12
+  creature "Test Wall" ManaCost.empty #[.wall] 0 12
 
 /-- Cost of Ghalta from hand once it is on the stack (CR 601.2a / 601.2f). -/
 def ghaltaCost (g : Game) (card : CardDef) : ManaCost :=
@@ -449,7 +449,7 @@ can't go below {G}. -/
 
 /-- A 0/5 creature whose power is the number of cards in your hand. -/
 def testHandSizer : CardDef :=
-  { creature "Test Hand Sizer" ManaCost.empty #["Elemental"] 0 5 with
+  { creature "Test Hand Sizer" ManaCost.empty #[.elemental] 0 5 with
     staticAbilities := #[.powerEqualCardsInHand] }
 
 /-- Chandra holds Ghalta the Unstoppable and three other cards and controls

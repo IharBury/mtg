@@ -215,32 +215,6 @@ inductive SetOrAdd where
   | setAndKeepNoncreatureSubtypes
 deriving DecidableEq, Repr, Inhabited, BEq
 
-/-- Whether `sub` is correlated with at least one card type in `ts` (CR 205.3d). -/
-def CardSubtype.isCorrelatedWith (ts : Array CardType) (sub : CardSubtype) : Bool :=
-  match sub.kind with
-  | .artifact => ts.contains .artifact
-  | .enchantment => ts.contains .enchantment
-  | .land => ts.contains .land
-  | .planeswalker => ts.contains .planeswalker
-  | .spell => ts.contains .instant || ts.contains .sorcery
-  | .creature => ts.contains .creature || ts.contains .kindred
-  | .planar => ts.contains .plane
-  | .dungeon => ts.contains .dungeon
-  | .battle => ts.contains .battle
-
-/-- Basic land subtype to the color of mana its CR 305.6 intrinsic mana ability produces. -/
-def CardSubtype.basicLandManaColor? : CardSubtype → Option Color
-  | .plains => some .white
-  | .island => some .blue
-  | .swamp => some .black
-  | .mountain => some .red
-  | .forest => some .green
-  | _ => none
-
-/-- True when `sub` is one of the five basic land types (CR 305.6). -/
-def CardSubtype.isBasicLandType (sub : CardSubtype) : Bool :=
-  sub.basicLandManaColor?.isSome
-
 /-- Compositional Layer 4 type/subtype/supertype modification (CR 205.1a–b / 205.3d / 613.1d). -/
 structure TypeSetMod where
   mode : SetOrAdd := .add

@@ -60,7 +60,7 @@ def bolt : CardDef := {
 def tale : CardDef := {
   name := "Reveal Tale"
   types := #[.enchantment]
-  subtypes := #["Saga"]
+  subtypes := #[.saga]
   triggeredAbilities := #[TriggeredAbility.sagaChapter 1 (Effect.gainLife 1)]
 }
 

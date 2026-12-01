@@ -55,7 +55,7 @@ private def equipDef16 : CardDef := {
   name := "Phase16 Sword"
   manaCost := ManaCost.empty
   types := #[.artifact]
-  subtypes := #["Equipment"]
+  subtypes := #[.equipment]
 }
 -- 1. Pause-safe `amass`, library-reveal, and mill-then-choose.
 #guard
@@ -232,7 +232,7 @@ private def equipDef16 : CardDef := {
     -- 2d. `SacrificeDiscard.sacrificeForActivation` `.turnFaceUp` deferring `GameEvent.turnedFaceUp`
     --     across `Pending.chooseReplacement` when sacrificing a creature to turn face up:
     let morphFaceDef : CardDef :=
-      { creature "Phase16 MorphSpy" ManaCost.empty #["Human"] 3 3 with keywords := #[.morph CostSpec.empty] }
+      { creature "Phase16 MorphSpy" ManaCost.empty #[.human] 3 3 with keywords := #[.morph CostSpec.empty] }
     let gMf0 := addPermanent (addPermanent miniAfterDraw morphFaceDef me me) bear me me
     let mId := (gMf0.battlefield.filter (·.name == "Phase16 MorphSpy"))[0]!.id
     let fodderId := (gMf0.battlefield.filter (·.name == bear.name))[0]!.id
@@ -553,7 +553,7 @@ private def equipDef16 : CardDef := {
 
 -- 6. CR 704.3 / 704.8 pre-704.5q SBA LKI & single-batch `chooseLegend` resuming `finishSbaSweep`.
 #guard
-  let tinyDef : CardDef := creature "Phase16 Tiny" ManaCost.empty #["Spirit"] 1 1
+  let tinyDef : CardDef := creature "Phase16 Tiny" ManaCost.empty #[.spirit] 1 1
   let gL0 : Game := addPermanent miniAfterDraw tinyDef me me
   let tinyId := (gL0.battlefield.filter (·.name == "Phase16 Tiny"))[0]!.id
   let gL0 : Game := (gL0.recordPutCounters tinyId .plusOnePlusOne 1 (some me) (cause := some testCause)).recordPutCounters
@@ -569,14 +569,14 @@ private def equipDef16 : CardDef := {
         before.counters.contains (.minusOneMinusOne, 2)
       | _ => false)
 
-  let zeroDef : CardDef := creature "Phase16 Zero" ManaCost.empty #["Germ"] 0 0
+  let zeroDef : CardDef := creature "Phase16 Zero" ManaCost.empty #[.germ] 0 0
   let legDef : CardDef := { bear with name := "Phase16 Twin Legend", supertypes := #[.legendary] }
   let saga1Def : CardDef :=
     saga "Phase16 One-Chapter Saga" ManaCost.empty "" "I" #[chapter "I" "You gain 1 life." (Effect.gainLife 1)]
   let bareAuraDef : CardDef := aura "Phase16 Stray Aura" ManaCost.empty "Enchant creature"
   let noncreaArtDef : CardDef := { name := "Phase16 Pedestal", manaCost := ManaCost.empty, types := #[.artifact] }
   let (gB0, tokBf) : Game × GameObject := miniAfterDraw.createToken me
-    { creature "Phase16 Dead Token" ManaCost.empty #["Construct"] 1 1 with isToken := true }
+    { creature "Phase16 Dead Token" ManaCost.empty #[.construct] 1 1 with isToken := true }
     (cause := some testCause)
   let (gB0, tokGyId) : Game × ObjectId := gB0.move tokBf.id (.graveyard me) none (cause := some testCause)
   let gB0 : Game := addPermanent (addPermanent (addPermanent (addPermanent (addPermanent gB0
@@ -628,7 +628,7 @@ private def equipDef16 : CardDef := {
 -- 7. CR 111.8 token-flicker prohibition & simultaneous two-batch multi-target flicker.
 #guard
   let (gF0, tokObj) : Game × GameObject := (addPermanent (addPermanent miniAfterDraw bear me me) hero me me).createToken me
-    { creature "Phase16 Ephemeral Token" ManaCost.empty #["Spirit"] 1 1 with isToken := true }
+    { creature "Phase16 Ephemeral Token" ManaCost.empty #[.spirit] 1 1 with isToken := true }
     (cause := some testCause)
   let bId := (gF0.battlefield.filter (·.name == bear.name))[0]!.id
   let hId := (gF0.battlefield.filter (·.name == hero.name))[0]!.id
@@ -888,12 +888,12 @@ private def samsonDef17 : CardDef :=
   { bear with name := "Phase17 Doc Samson", staticAbilities := #[.extraCounterOnPermanents] }
 
 private def misterHydeDef17 : CardDef :=
-  creature "Mister Hyde, Monster Within" { symbols := #[.generic 2, .colored .green] } #["Human", "Villain"] 2 2
+  creature "Mister Hyde, Monster Within" { symbols := #[.generic 2, .colored .green] } #[.human, .villain] 2 2
     (supertypes := #[.legendary])
     (oracleText := "At the beginning of your upkeep, choose one —\n• Put a +1/+1 counter on Mister Hyde.\n• Remove a counter from a creature you control. If you do, draw a card.")
 
 private def wreckingCrewDef17 : CardDef :=
-  creature "The Ruinous Wrecking Crew" { symbols := #[.x, .colored .black, .colored .red] } #["Human", "Villain"] 2 2
+  creature "The Ruinous Wrecking Crew" { symbols := #[.x, .colored .black, .colored .red] } #[.human, .villain] 2 2
     (supertypes := #[.legendary])
     (oracleText := "The Ruinous Wrecking Crew enters with X +1/+1 counters on it.\nWhen The Ruinous Wrecking Crew enters, choose up to X —\n• Discard a card, then draw a card.\n• Target opponent loses 2 life.\n• Destroy target token.\n• Each player sacrifices a creature of their choice.")
 
@@ -1447,7 +1447,7 @@ private def worldsDef17 : CardDef :=
   let legWatcherAb : TriggeredAbility :=
     TriggeredAbility.mkTrigger .anotherCreatureOrPlaneswalkerYouControlDies { body := Instruction.gainLifeFixed 4 }
   let legDef17 : CardDef := { bear with name := "Phase17 Legend", supertypes := #[.legendary] }
-  let zeroWatcher17 : CardDef := { creature "Phase17 Zero Watcher" ManaCost.empty #["Spirit"] 0 0 with triggeredAbilities := #[legWatcherAb] }
+  let zeroWatcher17 : CardDef := { creature "Phase17 Zero Watcher" ManaCost.empty #[.spirit] 0 0 with triggeredAbilities := #[legWatcherAb] }
   let strayAura17 : CardDef := aura "Phase17 Stray Aura" ManaCost.empty "Enchant creature"
   let gLeg0 : Game :=
     addPermanent (addPermanent (addPermanent (addPermanent miniAfterDraw legDef17 me me) legDef17 me me) zeroWatcher17 me me) strayAura17 me me
@@ -2107,7 +2107,7 @@ private def mkThreePlayer18 (_seed : UInt64 := 0) : Game := miniThreePlayer
   let boat18 : CardDef := {
     name := "Phase18 Skiff"
     types := #[.artifact]
-    subtypes := #["Vehicle"]
+    subtypes := #[.vehicle]
     power := some (.fixed 4)
     toughness := some (.fixed 4)
     keywords := #[.crew 2]
@@ -2362,7 +2362,7 @@ private def mkThreePlayer18 (_seed : UInt64 := 0) : Game := miniThreePlayer
 
   -- 5c. CR 608.2h / 702.26b,g: `attachedEquipmentAtResolution` returns `1` via co-phased
   -- `PermanentEvent.phasedOut` LKI when the creature and its attached Equipment phase out together (not `lastKnownPower` 4)!
-  let eqDef18 : CardDef := { name := "Phase18 Blade", manaCost := ManaCost.empty, types := #[.artifact], subtypes := #["Equipment"] }
+  let eqDef18 : CardDef := { name := "Phase18 Blade", manaCost := ManaCost.empty, types := #[.artifact], subtypes := #[.equipment] }
   let gEq0 : Game := addPermanent (addPermanent miniAfterDraw { bear with name := "Phase18 Wielder", power := some (.fixed 4) } me me) eqDef18 me me
   let wldId := (gEq0.battlefield.filter (·.name == "Phase18 Wielder"))[0]!.id
   let bldId := (gEq0.battlefield.filter (·.name == "Phase18 Blade"))[0]!.id
@@ -3054,7 +3054,7 @@ private def mkTwoHeadedGiant19 (_seed : UInt64 := 0) : Game := miniTwoHeadedGian
     manaCost := ManaCost.empty
     supertypes := #[.legendary]
     types := #[.planeswalker]
-    subtypes := #["Jace"]
+    subtypes := #[.jace]
     loyalty := some 5
   }
   let gPw0 : Game := addPermanent miniAfterDraw pwDef19 me me
@@ -3114,7 +3114,7 @@ private def mkTwoHeadedGiant19 (_seed : UInt64 := 0) : Game := miniTwoHeadedGian
   -- 4a. CR 118.9 / 601.2g: 0-MV exiled spell with `payLifeEqualManaValue` casts for 0 life;
   --     2-MV exiled spell with `payLifeEqualManaValue` and 0 mana in pool proposes cleanly, opens
   --     `.activateManaAbilities me`, and pays 2 life with `forObject == some spellId` on `.pay`!
-  let mv2Bear : CardDef := creature "Phase19 2MV Bear" (ManaCost.ofGeneric 2) #["Bear"] 2 2
+  let mv2Bear : CardDef := creature "Phase19 2MV Bear" (ManaCost.ofGeneric 2) #[.bear] 2 2
   let gPl0 : Game := insertObject (insertObject miniAfterDraw bear me .exile) mv2Bear me .exile
   let exZeroId := (gPl0.objects.filter (fun o => o.name == bear.name && o.zone == .exile))[0]!.id
   let exTwoId := (gPl0.objects.filter (fun o => o.name == "Phase19 2MV Bear" && o.zone == .exile))[0]!.id
@@ -3353,8 +3353,8 @@ private def mkTwoHeadedGiant19 (_seed : UInt64 := 0) : Game := miniTwoHeadedGian
   let shHero := (gSh0.battlefield.filter (·.name == hero.name))[0]!.id
   let shEnch := (gSh0.battlefield.filter (·.name == "Phase19 Enchantment"))[0]!.id
   let (gShOneLeft, _) := gSh0.move shHero (.graveyard me) none (cause := some testCause)
-  let twoMvA : CardDef := creature "Phase19 2MV A" (ManaCost.ofGeneric 2) #["Bear"] 2 2
-  let twoMvB : CardDef := creature "Phase19 2MV B" (ManaCost.ofGeneric 2) #["Bear"] 2 2
+  let twoMvA : CardDef := creature "Phase19 2MV A" (ManaCost.ofGeneric 2) #[.bear] 2 2
+  let twoMvB : CardDef := creature "Phase19 2MV B" (ManaCost.ofGeneric 2) #[.bear] 2 2
   let gMv0 : Game := addPermanent (addPermanent miniAfterDraw twoMvA opp19 opp19) twoMvB opp19 opp19
   let mvAId := (gMv0.battlefield.filter (·.name == "Phase19 2MV A"))[0]!.id
   let mvBId := (gMv0.battlefield.filter (·.name == "Phase19 2MV B"))[0]!.id
@@ -3465,7 +3465,7 @@ private def mkTwoHeadedGiant19 (_seed : UInt64 := 0) : Game := miniTwoHeadedGian
     manaCost := ManaCost.empty
     supertypes := #[.legendary]
     types := #[.planeswalker]
-    subtypes := #["Jace"]
+    subtypes := #[.jace]
     loyalty := some 3
   }
   let gGd0 : Game := addPermanent (addPermanent (mkThreePlayer19 45) { bear with keywords := #[Keyword.haste] } ⟨0⟩ ⟨0⟩) pwGoadDef ⟨1⟩ ⟨1⟩
@@ -3994,7 +3994,7 @@ private def mkTwoHeadedGiant20 (_seed : UInt64 := 0) : Game := miniTwoHeadedGian
 
   -- 5c. Double prowess (`prowessInstances := 2`) emits 2 `TriggerQueueEvent.triggered` events!
   let dblProwessDef : CardDef := {
-    (creature "Phase20 Twin Monk" ManaCost.empty #["Monk"] 1 2 (keywords := #[Keyword.prowess])) with
+    (creature "Phase20 Twin Monk" ManaCost.empty #[.monk] 1 2 (keywords := #[Keyword.prowess])) with
     keywords := #[Keyword.prowess, Keyword.prowess]
   }
   let gProw0 : Game := addPermanent (insertObject miniAfterDraw modalSorcery20 me (.hand me)) dblProwessDef me me

@@ -66,7 +66,7 @@ quadruple life gain and quadruple extra draws. -/
 still cannot attack you until your next turn. Ruling 1381: it CAN still attack a
 planeswalker you control. -/
 #guard
-  let pw := fromOracle ["Test Walker", "{2}{W}", "Legendary Planeswalker — Test", "3", "+1: You gain 1 life."]
+  let pw := fromOracle ["Test Walker", "{2}{W}", "Legendary Planeswalker — Jace", "3", "+1: You gain 1 life."]
   let g := addPermanent trcRulingMain pw ⟨0⟩ ⟨0⟩
   let g := g.addCounters (namedPermanent g "Test Walker") .loyalty 3
   let g := insertObject g chronomanticEscape ⟨0⟩ (.hand ⟨0⟩) none
@@ -183,7 +183,7 @@ charge counters and produces 0 mana. -/
 /- Ruling 1509: attacking only an opponent's planeswalker does NOT reduce the cost
 of *Own the Day* (still costs `{4}{R}{R}` = 6, so 5 red mana is insufficient). -/
 #guard
-  let pw := fromOracle ["Test Walker", "{2}{W}", "Legendary Planeswalker — Test", "3", "+1: You gain 1 life."]
+  let pw := fromOracle ["Test Walker", "{2}{W}", "Legendary Planeswalker — Jace", "3", "+1: You gain 1 life."]
   let g := addPermanent trcRulingMain grayOgre ⟨0⟩ ⟨0⟩
   let g := addPermanent g pw ⟨1⟩ ⟨1⟩
   let g := g.addCounters (namedPermanent g "Test Walker") .loyalty 3
@@ -288,7 +288,7 @@ leaves it exiled permanently and does not re-trigger on a subsequent upkeep. -/
 the declare attackers step reselects which player/permanent an attacking creature is
 attacking without re-triggering attack triggers. -/
 #guard
-  let pw := fromOracle ["Test Walker", "{2}{W}", "Legendary Planeswalker — Test", "3", "+1: You gain 1 life."]
+  let pw := fromOracle ["Test Walker", "{2}{W}", "Legendary Planeswalker — Jace", "3", "+1: You gain 1 life."]
   let g := addPermanent trcRulingMain ferociousColonist ⟨1⟩ ⟨1⟩
   let g := addPermanent g pw ⟨0⟩ ⟨0⟩
   let g := g.addCounters (namedPermanent g "Test Walker") .loyalty 3

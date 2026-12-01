@@ -173,7 +173,7 @@ def lyraTwoLifelinkers : Game :=
 #guard (fraRuling 832).comment.contains "Lyra's last ability will trigger once for each"
 
 /-- A 2/1 Angel without flying, so Grizzly Bears can block it. -/
-def testAngel : CardDef := creature "Test Angel" ManaCost.empty #["Angel"] 2 1
+def testAngel : CardDef := creature "Test Angel" ManaCost.empty #[.angel] 2 1
 
 /- Ruling 831: an Angel dealt lethal damage as you gain life dies before its
 counter arrives. -/

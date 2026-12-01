@@ -81,12 +81,12 @@ def chapterOpponentLosesYouGain (n : Nat) : Effect :=
 /-- Chapter: `"target creature you control gains hexproof for as long as this Saga remains on the battlefield"`. -/
 def chapterGrantHexproofWhileRemains : Effect :=
   { targets := .creatureYouControl
-    body := Instruction.grantKeywords (.target 0) #[Keyword.hexproof] (.whileOnBattlefield .this) }
+    body := Instruction.grantKeywords (.target 0) #[Keyword.hexproof] (.whileInZone .this .battlefield) }
 
 /-- Chapter: `"prevent all damage that would be dealt by up to one target creature for as long as this Saga remains on the battlefield"`. -/
 def chapterPreventDamageWhileRemains : Effect :=
   { targets := TargetSpec.creature.asUpTo 1
-    body := .installEffect (.applyReplacement (.whileOnBattlefield .this)
+    body := .installEffect (.applyReplacement (.whileInZone .this .battlefield)
       (.preventDamage (.matching { zones := .battlefield, pred := .sameAs (.target 0) }) none)) }
 
 /-- Chapter: `"draw n card(s)"`. -/
@@ -164,7 +164,7 @@ def chapterPlusOneUpToOne : Effect :=
 /-- Chapter: `"Gain control of up to two target creatures with total mana value n or less for as long as this Saga remains on the battlefield"`. -/
 def chapterGainControlOfUpToTwoCreaturesTotalMvAtMost (n : Nat) : Effect :=
   { targets := .upToTwoCreaturesTotalMvAtMost n
-    body := .installEffect (.applyContinuous (.whileOnBattlefield .this) .allTargets (.gainControl .you)) }
+    body := .installEffect (.applyContinuous (.whileInZone .this .battlefield) .allTargets (.gainControl .you)) }
 
 /-- Chapter: `"This Saga deals n damage to each non-{subtype} creature and each opponent"`. -/
 def chapterDealDamageToEachNonSubtypeAndOpponents (n : Nat) (subtype : String) : Effect :=

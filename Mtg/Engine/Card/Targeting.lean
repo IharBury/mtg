@@ -96,16 +96,7 @@ inductive GroupTargetConstraint where
   | distinctControllers
   | distinctNames
   | distinctCardTypes
-deriving Repr, Inhabited, BEq
-
-instance : HasTextChange GroupTargetConstraint where
-  applyTextChanges tcs gc :=
-    if tcs.isEmpty then gc
-    else
-      match gc with
-      | .totalManaValueAtMost cap =>
-        .totalManaValueAtMost (HasTextChange.applyTextChanges tcs cap)
-      | other => other
+deriving Repr, Inhabited, BEq, HasTextChange
 
 /-- Restriction on CR 115.4 `"any target"` (creature, planeswalker, battle, or player). -/
 inductive RecipientPred where
@@ -116,18 +107,7 @@ inductive RecipientPred where
   /-- Filtered CR 115.4 recipient (creature/planeswalker/battle matching `objPred`
   or player matching `playerFilter`). -/
   | filtered (objPred : ObjectPred) (playerFilter : PlayerFilter)
-deriving Repr, Inhabited, BEq
-
-instance : HasTextChange RecipientPred where
-  applyTextChanges tcs rp :=
-    if tcs.isEmpty then rp
-    else
-      match rp with
-      | .any => .any
-      | .otherThan ref => .otherThan ref
-      | .filtered op pf =>
-        .filtered (HasTextChange.applyTextChanges tcs op)
-          (HasTextChange.applyTextChanges tcs pf)
+deriving Repr, Inhabited, BEq, HasTextChange
 
 /-- Domain of legal objects, players, or stack abilities for one `TargetSlot`
 (CR 115.1 / 115.4 / 115.5). -/
@@ -137,19 +117,7 @@ inductive TargetDomain where
   | anyTarget (pred : RecipientPred := .any)
   | stackAbility (controller : PlayerFilter := .you) (sourcePred : ObjectPred := .anyObject)
   | anyOf (domains : Array TargetDomain)
-deriving Repr, Inhabited, BEq
-
-private def applyTcTargetDomain (tcs : Array TextChange) : TargetDomain → TargetDomain
-  | .object zs pred =>
-    .object (HasTextChange.applyTextChanges tcs zs) (HasTextChange.applyTextChanges tcs pred)
-  | .player pf => .player (HasTextChange.applyTextChanges tcs pf)
-  | .anyTarget rp => .anyTarget (HasTextChange.applyTextChanges tcs rp)
-  | .stackAbility ctrl src =>
-    .stackAbility (HasTextChange.applyTextChanges tcs ctrl) (HasTextChange.applyTextChanges tcs src)
-  | .anyOf ds => .anyOf (ds.attach.map fun ⟨d, _⟩ => applyTcTargetDomain tcs d)
-
-instance : HasTextChange TargetDomain where
-  applyTextChanges tcs d := if tcs.isEmpty then d else applyTcTargetDomain tcs d
+deriving Repr, Inhabited, BEq, HasTextChange
 
 /-- One instance of the word `"target"` in Oracle text (CR 115.1 / 601.2c–d). -/
 structure TargetSlot where
@@ -170,21 +138,7 @@ structure TargetSlot where
   /-- Optional dynamic value binding `X` when `count` is `.exactX` or `.upToX`
   (CR 603.3d, e.g. `"up to X target creatures, where X is ..."`). -/
   xBound? : Option ValueExpr := none
-deriving Repr, Inhabited, BEq
-
-instance : HasTextChange TargetSlot where
-  applyTextChanges tcs s :=
-    if tcs.isEmpty then s
-    else
-      { domain := HasTextChange.applyTextChanges tcs s.domain
-        count := s.count
-        division? := s.division?.map fun (dk, v) => (dk, HasTextChange.applyTextChanges tcs v)
-        groupConstraint? := s.groupConstraint?.map (HasTextChange.applyTextChanges tcs)
-        forEach? := s.forEach?.map (HasTextChange.applyTextChanges tcs)
-        altDomainIf? := s.altDomainIf?.map fun (c, d) =>
-          (HasTextChange.applyTextChanges tcs c, HasTextChange.applyTextChanges tcs d)
-        onlyIf? := s.onlyIf?.map (HasTextChange.applyTextChanges tcs)
-        xBound? := s.xBound?.map (HasTextChange.applyTextChanges tcs) }
+deriving Repr, Inhabited, BEq, HasTextChange
 
 /-- Cross-slot relational requirement linking distinct `"target"` slots in one
 `TargetSpec` (CR 115.3). -/
@@ -194,27 +148,14 @@ inductive CrossSlotRelation where
   | distinct
   /-- Targets across the listed slots must jointly satisfy `constraint`. -/
   | group (constraint : GroupTargetConstraint)
-deriving Repr, Inhabited, BEq
-
-instance : HasTextChange CrossSlotRelation where
-  applyTextChanges tcs r :=
-    if tcs.isEmpty then r
-    else
-      match r with
-      | .distinct => .distinct
-      | .group gc => .group (HasTextChange.applyTextChanges tcs gc)
+deriving Repr, Inhabited, BEq, HasTextChange
 
 /-- Cross-slot constraint applied across the 0-based `TargetSpec.slots` indices
 listed in `slots`. -/
 structure CrossSlotConstraint where
   slots : Array Nat
   relation : CrossSlotRelation
-deriving Repr, Inhabited, BEq
-
-instance : HasTextChange CrossSlotConstraint where
-  applyTextChanges tcs c :=
-    if tcs.isEmpty then c
-    else { c with relation := HasTextChange.applyTextChanges tcs c.relation }
+deriving Repr, Inhabited, BEq, HasTextChange
 
 /-- Unified targeting specification for a spell, activated ability, or triggered
 ability (CR 115.1 / 601.2c–d / 603.3d / 700.2). Each `TargetSlot` corresponds
@@ -223,14 +164,7 @@ targets. -/
 structure TargetSpec where
   slots : Array TargetSlot := #[]
   crossSlotConstraints : Array CrossSlotConstraint := #[]
-deriving Repr, Inhabited, BEq
-
-instance : HasTextChange TargetSpec where
-  applyTextChanges tcs ts :=
-    if tcs.isEmpty then ts
-    else
-      { slots := HasTextChange.applyTextChanges tcs ts.slots
-        crossSlotConstraints := HasTextChange.applyTextChanges tcs ts.crossSlotConstraints }
+deriving Repr, Inhabited, BEq, HasTextChange
 
 /-- Default demonstration-agent choice among legal targets (CR 601.2c). -/
 inductive TargetPreference where
@@ -269,36 +203,21 @@ private def isControlledBy (pf : PlayerFilter) : ObjectPred → Bool
   | .controlledBy f => f == pf
   | _ => false
 
-/-- Replace occurrences of `matchPf` in controller/owner predicates with `replacement`
-(used when rewriting or expanding `"for each opponent/player, ... that player controls"`). -/
-private partial def substPlayerFilterPred (matchPf replacement : PlayerFilter) :
-    ObjectPred → ObjectPred
-  | .all ps => .all (ps.map (substPlayerFilterPred matchPf replacement))
-  | .any ps => .any (ps.map (substPlayerFilterPred matchPf replacement))
-  | .not p => .not (substPlayerFilterPred matchPf replacement p)
-  | .controlledBy pf =>
-    if pf == matchPf then .controlledBy replacement else .controlledBy pf
-  | .ownedBy pf =>
-    if pf == matchPf then .ownedBy replacement else .ownedBy pf
-  | other => other
-
 /-- Replace occurrences of `matchPf` with `replacement` inside a `TargetDomain`. -/
 def TargetDomain.substitutePlayerFilter (matchPf replacement : PlayerFilter) :
-    TargetDomain → TargetDomain
-  | .object zs pred =>
-    let zs' :=
-      match zs.owner with
-      | .matching pf => if pf == matchPf then { zs with owner := .matching replacement } else zs
-      | _ => zs
-    .object zs' (substPlayerFilterPred matchPf replacement pred)
-  | .player pf => if pf == matchPf then .player replacement else .player pf
-  | .anyTarget (.filtered op pf) =>
-    .anyTarget (.filtered (substPlayerFilterPred matchPf replacement op)
-      (if pf == matchPf then replacement else pf))
-  | .anyTarget rp => .anyTarget rp
-  | .stackAbility ctrl src =>
-    .stackAbility (if ctrl == matchPf then replacement else ctrl) src
-  | .anyOf ds => .anyOf (ds.attach.map fun ⟨d, _⟩ => d.substitutePlayerFilter matchPf replacement)
+    TargetDomain → TargetDomain :=
+  let tr : ExprTransform := {
+    onPlayerFilter := fun pf => if pf == matchPf then replacement else pf
+  }
+  let rec go : TargetDomain → TargetDomain
+    | .object zs pred => .object (tr.mapZoneSetSpec zs) (tr.mapObjectPred pred)
+    | .player pf => .player (tr.mapPlayerFilter pf)
+    | .anyTarget (.filtered op pf) =>
+      .anyTarget (.filtered (tr.mapObjectPred op) (tr.mapPlayerFilter pf))
+    | .anyTarget rp => .anyTarget rp
+    | .stackAbility ctrl src => .stackAbility (tr.mapPlayerFilter ctrl) (tr.mapObjectPred src)
+    | .anyOf ds => .anyOf (ds.attach.map fun ⟨d, _⟩ => go d)
+  go
 
 /-- Replace opponent controller/player filter with `replacement` inside a `TargetDomain`. -/
 def TargetDomain.substituteOpponent (replacement : PlayerFilter) (d : TargetDomain) : TargetDomain :=
@@ -887,7 +806,7 @@ def oppCreature : TargetDomain :=
   .object .battlefield (.all #[.hasType .creature, .controlledBy .opponent])
 
 def creatureWithFlying : TargetDomain :=
-  .object .battlefield (.all #[.hasType .creature, .hasKeyword .flying])
+  .object .battlefield (.all #[.hasType .creature, .hasKeyword (.simple .flying)])
 
 def artifactOrLand : TargetDomain :=
   .object .battlefield (.any #[.hasType .artifact, .hasType .land])

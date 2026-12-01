@@ -546,7 +546,7 @@ section Phase46Item2EventAlignment
     name := "P46i2 CostedKnight"
     manaCost := ManaCost.ofGeneric 3
     types := #[.creature]
-    subtypes := #["Knight"]
+    subtypes := #[.knight]
     power := some (.fixed 3)
     toughness := some (.fixed 3)
     subFaces := #[{
@@ -601,7 +601,7 @@ section Phase46Item2EventAlignment
 
   -- Unattributed `playsWithoutPayingManaCost` when owner `p0` has paid grant and non-owner `p1` has `withoutManaCost`,
   -- AND rejecting an unprepared `prepareSource` `withoutManaCost` grant (no `g.playPermission` fallback):
-  let paidOgreDef : CardDef := creature "P46i2 Ogre" (ManaCost.ofGeneric 3) #["Ogre"] 2 2
+  let paidOgreDef : CardDef := creature "P46i2 Ogre" (ManaCost.ofGeneric 3) #[.ogre] 2 2
   let gUnattr0 := insertObject gP3Gone paidOgreDef p0 .exile
   let unattrExId := (gUnattr0.objects.filter (·.zone == .exile))[0]!.id
   let gUnattr1 :=
@@ -884,13 +884,13 @@ private def mustStepAgent46 (g : Game) (p : PlayerId) : Game :=
   -- (i) `{1}{G}, Crew 2` with sources `[c22 ({C}, 2/2), c11a ({C}, 1/1), c11b ({G}, 1/1)]`:
   --     Single-tap `#[c22]` leaves `c11a + c11b` (power 2 >= 2), yet NO completion containing `c22` preserves
   --     `Crew 2` because `{G}` also requires `c11b`! `preferredManaTap` MUST pick from `{c11a, c11b}`!
-  let dork22C : CardDef := { creature "P46i4 Pilot22C" ManaCost.empty #["Pilot"] 2 2 with activatedAbilities := #[ActivatedAbility.manaAbility (.sequence #[(.colorless, .const 1)])] }
-  let dork11C : CardDef := { creature "P46i4 Dork11C" ManaCost.empty #["Scout"] 1 1 with activatedAbilities := #[ActivatedAbility.manaAbility (.sequence #[(.colorless, .const 1)])] }
-  let dork11G : CardDef := { creature "P46i4 Dork11G" ManaCost.empty #["Elf"] 1 1 with activatedAbilities := #[ActivatedAbility.manaAbility (.sequence #[(.colored .green, .const 1)])] }
+  let dork22C : CardDef := { creature "P46i4 Pilot22C" ManaCost.empty #[.pilot] 2 2 with activatedAbilities := #[ActivatedAbility.manaAbility (.sequence #[(.colorless, .const 1)])] }
+  let dork11C : CardDef := { creature "P46i4 Dork11C" ManaCost.empty #[.scout] 1 1 with activatedAbilities := #[ActivatedAbility.manaAbility (.sequence #[(.colorless, .const 1)])] }
+  let dork11G : CardDef := { creature "P46i4 Dork11G" ManaCost.empty #[.elf] 1 1 with activatedAbilities := #[ActivatedAbility.manaAbility (.sequence #[(.colored .green, .const 1)])] }
   let crew1GVehDef : CardDef := {
     name := "P46i4 EmeraldSkiff"
     types := #[.artifact]
-    subtypes := #["Vehicle"]
+    subtypes := #[.vehicle]
     power := some (.fixed 4)
     toughness := some (.fixed 4)
     activatedAbilities := #[
@@ -954,7 +954,7 @@ private def mustStepAgent46 (g : Game) (p : PlayerId) : Game :=
   let xCrewVehDef : CardDef := {
     name := "P46i4 XSkiff"
     types := #[.artifact]
-    subtypes := #["Vehicle"]
+    subtypes := #[.vehicle]
     power := some (.fixed 4)
     toughness := some (.fixed 4)
     activatedAbilities := #[
@@ -996,7 +996,7 @@ private def mustStepAgent46 (g : Game) (p : PlayerId) : Game :=
     name := "P46i4 AltarFiend"
     manaCost := ManaCost.empty
     types := #[.creature]
-    subtypes := #["Demon"]
+    subtypes := #[.demon]
     power := some (.fixed 3)
     toughness := some (.fixed 3)
     spellAbility := some { additionalCosts := #[AdditionalCostSpec.mandatory CostSpec.sacrificeCreature] }
@@ -1024,7 +1024,7 @@ private def mustStepAgent46 (g : Game) (p : PlayerId) : Game :=
   let stackTreasureDef : CardDef := {
     name := "P46i4 ModalTreasure"
     types := #[.artifact]
-    subtypes := #["Treasure"]
+    subtypes := #[.treasure]
     activatedAbilities := #[{
       cost := CostSpec.ofItems #[.tapSelf, .sacrifice (.exact 1) .self]
       effect := {
@@ -1106,7 +1106,7 @@ private def mustStepAgent46 (g : Game) (p : PlayerId) : Game :=
     name := "P46i4 GoblinTinkerer"
     manaCost := ManaCost.ofColor .red
     types := #[.creature]
-    subtypes := #["Goblin"]
+    subtypes := #[.goblin]
     power := some (.fixed 1)
     toughness := some (.fixed 1)
     activatedAbilities := #[
@@ -1150,12 +1150,12 @@ private def mustStepAgent46 (g : Game) (p : PlayerId) : Game :=
   -- (3) `.addAnyColorSpendOnlySubtype .elf` (`.elf` -> `.wizard`),
   -- (4) `.addFourManaDragonSpells 4 .dragon` (`.dragon` -> `.goblin`):
   let archdruidDef : CardDef := {
-    creature "P46i4 Archdruid" ManaCost.empty #["Druid"] 2 2 with
+    creature "P46i4 Archdruid" ManaCost.empty #[.druid] 2 2 with
     activatedAbilities := #[ActivatedAbility.manaAbility
       (.sequence #[(.colored .green, .count (.inZones .battlefield (.all #[.hasSubtype (.literal .elf), .controlledBy .you])))])]
   }
   let powerChanDef : CardDef := {
-    creature "P46i4 PowerChan" ManaCost.empty #["Druid"] 2 2 with
+    creature "P46i4 PowerChan" ManaCost.empty #[.druid] 2 2 with
     activatedAbilities := #[ActivatedAbility.manaAbility
       (.oneOf .anyColor (.objectStat .power .this))
       (restriction := some .elf)]
@@ -1228,7 +1228,7 @@ private def mustStepAgent46 (g : Game) (p : PlayerId) : Game :=
          #[(.colored .red, .subtypeSpellOrSource .goblin), (.colored .red, .subtypeSpellOrSource .goblin)] &&
        (gL3ShrineTapped.player p0).manaPool.restrictedEntries == #[(.colored .blue, .subtypeSpellOrSource .wizard)] &&
        (match gHoardResPrompt.pending with
-        | .resolutionChoice q (.chooseOption (.color 4 (some (.subtypeSpell .goblin)) _)) => q == p0
+        | .resolutionChoice q (.chooseOption (.color 4 r? _)) => q == p0 && r? == some (.subtypeSpell .goblin)
         | _ => false))
 
   mustHold "4a.multiTapSubsetAndChooseX" item4aOk &&

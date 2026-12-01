@@ -536,7 +536,7 @@ def glamdringReductionOk : Bool :=
 
 /-- A Wolf used only to test extra-trigger rulings. -/
 def testWolf : CardDef :=
-  creature "Test Wolf" ManaCost.empty #["Wolf"] 1 1
+  creature "Test Wolf" ManaCost.empty #[.wolf] 1 1
     (triggeredAbilities := #[.onEnterDraw 1])
 
 /-- Put `card` onto the battlefield through `putOntoBattlefield` so enter
@@ -1302,7 +1302,7 @@ def garrisonTapAttackerOk : Bool :=
   let g := addPermanent afterDraw minasTirithGarrison ⟨0⟩ ⟨0⟩
   let g := addPermanent g grizzlyBears ⟨0⟩ ⟨0⟩
   let human :=
-    creature "Townsfolk" (ManaCost.ofGeneric 1) #["Human"] 1 1
+    creature "Townsfolk" (ManaCost.ofGeneric 1) #[.human] 1 1
   let g := addPermanent g human ⟨0⟩ ⟨0⟩
   let h := namedPermanent g "Townsfolk"
   let g := g.markAttacking h.id

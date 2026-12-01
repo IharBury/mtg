@@ -641,7 +641,7 @@ section Phase47Item3EventAlignment
 
   -- 3a(i). ETB `EventCause.costPayment (.life | .behold)` prospective scoping in `Core.isInitialMaterialize`
   --        vs live-source `payLifeCost`:
-  let gWithElf := addPermanent g4 (creature "P47i3 Elf" ManaCost.empty #["Elf"] 1 1) p0 p0
+  let gWithElf := addPermanent g4 (creature "P47i3 Elf" ManaCost.empty #[.elf] 1 1) p0 p0
   let elfId := (gWithElf.permanentsOf p0)[0]!.id
   let prospId : ObjectId := ⟨gWithElf.nextObjectId⟩
   let gAbortedEtbCosts :=
@@ -878,7 +878,7 @@ private def mustStepAgent47 (g : Game) (p : PlayerId) : Game :=
   let xCrewSacVehDef : CardDef := {
     name := "P47i4 XSacSkiff"
     types := #[.artifact]
-    subtypes := #["Vehicle"]
+    subtypes := #[.vehicle]
     power := some (.fixed 4)
     toughness := some (.fixed 4)
     activatedAbilities := #[{
@@ -937,7 +937,7 @@ private def mustStepAgent47 (g : Game) (p : PlayerId) : Game :=
 
   -- 4b(i). `ManaAbilities` mana-cost `spend := ManaSpend.forAbility ...`:
   let gobFilterDef : CardDef := {
-    creature "P47i4 GobAlchemist" ManaCost.empty #["Goblin"] 1 1 with
+    creature "P47i4 GobAlchemist" ManaCost.empty #[.goblin] 1 1 with
     keywords := #[Keyword.haste]
     activatedAbilities := #[ActivatedAbility.manaAbility
       (.combination (.explicit #[.colored .blue]) (.const 2))
@@ -983,7 +983,7 @@ private def mustStepAgent47 (g : Game) (p : PlayerId) : Game :=
   let trRestrDef : CardDef := {
     name := "P47i4 RelicTreasure"
     types := #[.artifact]
-    subtypes := #["Treasure"]
+    subtypes := #[.treasure]
     activatedAbilities := #[{
       cost := CostSpec.ofItems #[.tapSelf, .sacrifice (.exact 1) .self]
       effect := { Effect.addAnyColorSpendOnlyArtifactSpell with }
@@ -1044,7 +1044,7 @@ private def mustStepAgent47 (g : Game) (p : PlayerId) : Game :=
   let gXManaRes := mustApply (mustApply (mustApply gXManaAct p0 .pass) p1 .pass) p2 .pass
 
   let toughDiesDef : CardDef := {
-    creature "P47i4 WallSap" ManaCost.empty #["Plant"] 1 4 with
+    creature "P47i4 WallSap" ManaCost.empty #[.plant] 1 4 with
     triggeredAbilities := #[
       TriggeredAbility.mkTrigger .thisDies { body := Instruction.addMana { spec := .sequence #[(.colored .green, .objectStat .toughness .this)] } }
     ]

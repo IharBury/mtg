@@ -20,7 +20,7 @@ private def mkThreePlayer24i4 (_seed : UInt64 := 0) : Game := miniThreePlayer
 -- 1. CR 514.2 / 602.5b / 603.2h / 606.3 / 805.4 / 805.4c / 810.2:
 --    Two-Headed Giant shared-turn `turnNumber`, `"this turn"` queries, cleanup expiry, and `damageMarkedCleared`.
 #guard
-  let zeroZero24i4 : CardDef := creature "P24i4 0/0" ManaCost.empty #["Spirit"] 0 0
+  let zeroZero24i4 : CardDef := creature "P24i4 0/0" ManaCost.empty #[.spirit] 0 0
   let onceAbDef : CardDef := {
     bear with
     name := "P24i4 Once-Per-Turn Bear"
@@ -118,13 +118,13 @@ private def mkThreePlayer24i4 (_seed : UInt64 := 0) : Game := miniThreePlayer
   let eqHexUnblockDef : CardDef := {
     name := "P24i4 Cloak Equipment"
     types := #[.artifact]
-    subtypes := #["Equipment"]
+    subtypes := #[.equipment]
     staticAbilities := #[.equippedHexproofUnblockableDuringYourTurn]
   }
   let plainEqDef : CardDef := {
     name := "P24i4 Plain Equipment"
     types := #[.artifact]
-    subtypes := #["Equipment"]
+    subtypes := #[.equipment]
   }
   let oppCombatDmgWatcherDef : CardDef := {
     bear with
@@ -182,7 +182,7 @@ private def mkThreePlayer24i4 (_seed : UInt64 := 0) : Game := miniThreePlayer
       | _ => none
 
   -- Jace tax trigger: no-op for active teammate `⟨1⟩`, prompts `⟨0⟩` with `{2}` for opponent `⟨2⟩`, and scopes `.cantAttackJaces` to `⟨2⟩`'s Jaces on decline:
-  let jacePw24i4 : CardDef := { name := "Jace, Test Sculptor", types := #[.planeswalker], subtypes := #["Jace"], loyalty := some 3 }
+  let jacePw24i4 : CardDef := { name := "Jace, Test Sculptor", types := #[.planeswalker], subtypes := #[.jace], loyalty := some 3 }
   let gJaceBoard :=
     insertObject
       (insertObject gBase jacePw24i4 ⟨2⟩ .battlefield (some ⟨2⟩) { summoningSick := false, counters := #[(.loyalty, 3)] })
@@ -371,9 +371,9 @@ private def mkThreePlayer24i4 (_seed : UInt64 := 0) : Game := miniThreePlayer
 --    Start-of-pass CR 704.5j `legendRuleGroups` evaluated before
 --    `GameEvent.playerLost`, CR 704.5q counter annihilation, `dyingCreatures`, and `pwMoves`.
 #guard
-  let zeroZero24i4 : CardDef := creature "P24i4 0/0" ManaCost.empty #["Spirit"] 0 0
+  let zeroZero24i4 : CardDef := creature "P24i4 0/0" ManaCost.empty #[.spirit] 0 0
   let legDiesWatcherDef : CardDef := {
-    legendaryCreature "P24i4 Dying Legend" ManaCost.empty #["Spirit"] 2 2 with
+    legendaryCreature "P24i4 Dying Legend" ManaCost.empty #[.spirit] 2 2 with
     triggeredAbilities := #[
       TriggeredAbility.mkTrigger .thisDies { body := Instruction.gainLifeFixed 1 }
     ]
@@ -471,7 +471,7 @@ private def mkThreePlayer24i4 (_seed : UInt64 := 0) : Game := miniThreePlayer
   let sagaDef24 : CardDef :=
     saga "P24i4 Saga" ManaCost.empty "" "I" #[chapter "I" "You gain 1 life." (Effect.gainLife 1)]
   let tomDef24 : CardDef := {
-    legendaryCreature "P24i4 Tom Watcher" ManaCost.empty #["God", "Bard"] 4 4 with
+    legendaryCreature "P24i4 Tom Watcher" ManaCost.empty #[.god, .bard] 4 4 with
     staticAbilities := #[.hexproofIndestructibleIfLore 4]
   }
   let gBase :=
@@ -1257,7 +1257,7 @@ section Phase25Item3EventAlignment
   let armyTokDef : CardDef := {
     name := "Orc Army"
     types := #[.creature, .artifact]
-    subtypes := #["Orc", "Army"]
+    subtypes := #[.orc, .army]
     power := some (.fixed 0)
     toughness := some (.fixed 0)
     isToken := true
@@ -1311,7 +1311,7 @@ section Phase25Item3EventAlignment
     gLoggedP1.log.size == logStart0
 
   -- 1c. Andúril `triggerIfHolds` failure arm emits no premature Spirit-tokens log:
-  let swordDef : CardDef := { name := "P25i3 Sword", types := #[.artifact], subtypes := #["Equipment"] }
+  let swordDef : CardDef := { name := "P25i3 Sword", types := #[.artifact], subtypes := #[.equipment] }
   let gAnd0 := addPermanent g0 swordDef p0 p0
   let swordObj := (gAnd0.permanentsOf p0).find? (·.name == "P25i3 Sword") |>.get!
   let gAnd1 := gAnd0.attachSourceTo swordObj p0Bear
@@ -1792,8 +1792,8 @@ def mkSixSeatThreeTeams25i4 (seed : UInt64 := 2540) : Game :=
 --    *Jace, Multiverse Architect* `{2}` tax & controller/subtype-scoped `cantAttackJace`,
 --    plus `.merfolkAttackPlayer`, `.creatureAttacksYouOrYourPlaneswalker`, and *Garruk, Curse Breaker* scoping.
 #guard
-  let jaceSubDef : CardDef := { name := "Sculptor of Minds", types := #[.planeswalker], subtypes := #["Jace"], loyalty := some 4 }
-  let fakeJaceNameDef : CardDef := { name := "Jace Impostor", types := #[.planeswalker], subtypes := #["Bolas"], loyalty := some 4 }
+  let jaceSubDef : CardDef := { name := "Sculptor of Minds", types := #[.planeswalker], subtypes := #[.jace], loyalty := some 4 }
+  let fakeJaceNameDef : CardDef := { name := "Jace Impostor", types := #[.planeswalker], subtypes := #[.bolas], loyalty := some 4 }
   let addPw4 (g : Game) (c : CardDef) (p : PlayerId) : Game :=
     insertObject g c p .battlefield (some p) { summoningSick := false, counters := #[(.loyalty, 4)] }
   let g2hg := mkTwoHeadedGiant24i4 2547
@@ -1831,7 +1831,7 @@ def mkSixSeatThreeTeams25i4 (seed : UInt64 := 2540) : Game :=
     g3JConcede.topInterp?.isNone
 
   -- `.merfolkAttackPlayer`, `.creatureAttacksYouOrYourPlaneswalker`, and *Garruk, Curse Breaker* locked attackers:
-  let merfolkDef : CardDef := creature "P25i4 Merfolk" ManaCost.empty #["Merfolk"] 2 2
+  let merfolkDef : CardDef := creature "P25i4 Merfolk" ManaCost.empty #[.merfolk] 2 2
   let merfolkWatcherDef : CardDef := {
     bear with
     name := "P25i4 Merfolk Watcher"
@@ -1850,7 +1850,7 @@ def mkSixSeatThreeTeams25i4 (seed : UInt64 := 2540) : Game :=
   let battleDef : CardDef := {
     name := "P25i4 Siege Battle"
     types := #[.battle]
-    subtypes := #["Siege"]
+    subtypes := #[.siege]
     defense := some 4
   }
   let gComb0 :=
@@ -1960,7 +1960,7 @@ def mkSixSeatThreeTeams25i4 (seed : UInt64 := 2540) : Game :=
     g3Annihilated.log.any (fun s => s.contains "CR 800.4c")
 
   -- 4d. Layer-resolved `g.name` in pump & lethal-damage SBA logs (CR 613.1a,c):
-  let renamedDef : CardDef := creature "Renamed Champion" ManaCost.empty #["Hero"] 2 2
+  let renamedDef : CardDef := creature "Renamed Champion" ManaCost.empty #[.hero] 2 2
   let gCopy := gBase.createEffect
     (.layered (.objects #[bId]) (.copy renamedDef) .untilEndOfTurn)
     (cause := some testCause)
@@ -2429,7 +2429,7 @@ section Phase26Item2EventAlignment
     name := "P26i2 Sneak Creature"
     manaCost := ManaCost.ofGeneric 3
     types := #[.creature]
-    subtypes := #["Ninja"]
+    subtypes := #[.ninja]
     power := some (.fixed 2)
     toughness := some (.fixed 2)
     keywords := #[.flashback CostSpec.empty, .sneak CostSpec.empty]
@@ -2542,7 +2542,7 @@ section Phase26Item2EventAlignment
       "• Target player creates a 6/5 blue Leviathan creature token with hexproof.",
       "• Return one or two target nonland permanents to their owners' hands."
     ]
-  let bigHelper : CardDef := creature "P26i2 Helper 4/4" ManaCost.empty #["Merfolk"] 4 4
+  let bigHelper : CardDef := creature "P26i2 Helper 4/4" ManaCost.empty #[.merfolk] 4 4
   let artDef1 : CardDef := { name := "P26i2 Relic One", types := #[.artifact] }
   let artDef2 : CardDef := { name := "P26i2 Relic Two", types := #[.artifact] }
   let gAtl0 : Game :=
@@ -2652,7 +2652,7 @@ section Phase26Item2EventAlignment
     name := "P26i2 Morph Spy"
     manaCost := ManaCost.ofGeneric 3
     types := #[.creature]
-    subtypes := #["Elf"]
+    subtypes := #[.elf]
     power := some (.fixed 2)
     toughness := some (.fixed 2)
     keywords := #[.morph (CostSpec.ofGeneric 1)]
@@ -3444,7 +3444,7 @@ private def mkTwoHeadedGiant26i4 (seed : UInt64 := 2641) (startingSeat : Nat := 
   let eqAloneDef : CardDef := {
     name := "Cross Equipment 26i4"
     types := #[.artifact]
-    subtypes := #["Equipment"]
+    subtypes := #[.equipment]
     triggeredAbilities := #[TriggeredAbility.mkTrigger .equippedAttacksAlone { body := Instruction.gainLifeFixed 1 }]
   }
   let gBattle0 :=
@@ -3574,7 +3574,7 @@ section Phase27Item1EventAlignment
   let shockLandDef : CardDef := {
     name := "P27i1 Shock Land"
     types := #[.land]
-    subtypes := #["Mountain", "Forest"]
+    subtypes := #[.mountain, .forest]
     staticAbilities := #[.entersTappedUnlessPayLife 2]
   }
   let treasureCardDef : CardDef := {
@@ -3592,7 +3592,7 @@ section Phase27Item1EventAlignment
   let equipDef : CardDef := {
     name := "P27i1 Sword"
     types := #[.artifact]
-    subtypes := #["Equipment"]
+    subtypes := #[.equipment]
   }
   -- `p1` owns `jailer` (holding `p2`'s `shockLandDef` in linked exile), `p2` owns `stolenBear`
   -- controlled by `p1` via a Layer-2 control effect, and `p0` controls `p1`-owned `treas` (which
@@ -4470,7 +4470,7 @@ section Phase27Item3EventAlignment
   let llSagaDef : CardDef := {
     name := "P27i3 Lifelink Saga"
     types := #[.enchantment]
-    subtypes := #["Saga"]
+    subtypes := #[.saga]
     keywords := #[Keyword.lifelink]
   }
   let gSaga0 := addPermanent gBase llSagaDef p0 p0
@@ -4539,7 +4539,7 @@ section Phase27Item4EventAlignment
   let elfCreatureDef : CardDef := {
     bear with
     name := "P27i4 Teammate Elf"
-    subtypes := #["Elf"]
+    subtypes := #[.elf]
     triggeredAbilities := #[TriggeredAbility.mkTrigger .thisAttacks { body := Instruction.gainLifeFixed 1 }]
   }
   -- Teammate `p1` controls `elfAtkWatcherDef` and `elfCreatureDef`; defending team members `p2`

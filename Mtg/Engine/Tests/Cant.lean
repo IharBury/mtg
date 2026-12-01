@@ -23,7 +23,7 @@ def cantBeBlockedInstr (obj : ObjectExpr) : Instruction :=
   .installEffect (.applyContinuous .untilEndOfTurn obj (.applyRule (.combat (.cantBeBlocked .self))))
 
 def cantUntapWhileControlInstr (obj : ObjectExpr) : Instruction :=
-  .installEffect (.applyContinuous (.whileOnBattlefield .this) obj
+  .installEffect (.applyContinuous (.whileInZone .this .battlefield) obj
     (.applyRule (.game (.cantBecomeUntapped .self))))
 
 def onCreature : TriggeredAbility :=

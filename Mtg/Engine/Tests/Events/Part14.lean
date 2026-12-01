@@ -392,7 +392,7 @@ section Phase48Item1EventAlignment
 
   -- 1c(ii). Cleanup linked-exile return of a `0/0` Germ runs BEFORE `.cleanupAfterClearEot`,
   --         triggering a Pass-1 cleanup SBA (CR 514.3a) that grants priority to `p0` instead of starting `p1`'s turn:
-  let zeroToughDef : CardDef := creature "P48i1 Germ" ManaCost.empty #["Germ"] 0 0
+  let zeroToughDef : CardDef := creature "P48i1 Germ" ManaCost.empty #[.germ] 0 0
   let gGermEx0 :=
     (insertObject g4 zeroToughDef p0 .exile).record
       (GameEvent.stepBegan g4.turnNumber .cleanup p0 (cause := some testCause))
@@ -950,7 +950,7 @@ section Phase48Item3EventAlignment
   let equipDef : CardDef := {
     name := "P48i3 OrphanBlade"
     types := #[.artifact]
-    subtypes := #["Equipment"]
+    subtypes := #[.equipment]
   }
   let gOrph0 := addPermanent (addPermanent g4 bear p0 p0) equipDef p0 p0
   let hostBearId := (gOrph0.permanentsOf p0).find? (fun (o : GameObject) => o.name == bear.name) |>.get!.id
@@ -1095,7 +1095,7 @@ private def mustStepAgent48 (g : Game) (p : PlayerId) : Game :=
     mountain with
     name := "P48i4 TreasurePeak"
     types := #[.artifact, .land]
-    subtypes := #["Mountain", "Treasure"]
+    subtypes := #[.mountain, .treasure]
   }
   let rrSpellDef : CardDef := {
     name := "P48i4 DoubleFlame"
@@ -1138,7 +1138,7 @@ private def mustStepAgent48 (g : Game) (p : PlayerId) : Game :=
     activatedAbilities := #[ActivatedAbility.manaAbility (.combination (.explicit #[.colored .blue, .colored .red]) (.const 2))]
   }
   let urSpellDef : CardDef :=
-    creature "P48i4 IzzetMage" { symbols := #[.colored .blue, .colored .red] } #["Wizard"] 2 2
+    creature "P48i4 IzzetMage" { symbols := #[.colored .blue, .colored .red] } #[.wizard] 2 2
   let gCombo0 := insertObject (addPermanent g3 urComboLandDef p0 p0) urSpellDef p0 (.hand p0)
   let comboSourcesPayUR :=
     gCombo0.canPayFromSources ManaPool.empty urSpellDef.manaCost (gCombo0.manaSources p0).toList
@@ -1151,7 +1151,7 @@ private def mustStepAgent48 (g : Game) (p : PlayerId) : Game :=
   --          greedy first tap pick would tap `solGolem` (`X = 0`), whereas branch-and-bound reserves `bear` for the tap pick
   --          and chooses `X = 2`!
   let solGolemDef : CardDef := {
-    creature "P48i4 SolGolem" ManaCost.empty #["Golem"] 2 2 with
+    creature "P48i4 SolGolem" ManaCost.empty #[.golem] 2 2 with
     types := #[.artifact, .creature]
     keywords := #[Keyword.haste]
     activatedAbilities := #[ActivatedAbility.manaAbility (.sequence #[(.colorless, .const 2)])]
@@ -1197,7 +1197,7 @@ private def mustStepAgent48 (g : Game) (p : PlayerId) : Game :=
   let relicTrDef : CardDef := {
     name := "P48i4 ShiftingChest"
     types := #[.artifact]
-    subtypes := #["Treasure"]
+    subtypes := #[.treasure]
     activatedAbilities := #[ActivatedAbility.manaAbility (.oneOf .anyColor (.const 1))]
   }
   let gShift0 := addPermanent g3 relicTrDef p0 p0
@@ -1217,7 +1217,7 @@ private def mustStepAgent48 (g : Game) (p : PlayerId) : Game :=
 
   -- Treasure leaves `.battlefield` via `.moved` (card Treasure) and `.ceasedToExist` (token Treasure) WITHOUT `abilityActivated`,
   -- then its delayed/triggered mana resolution calls `addMana`: `isTreasureSourceInLog` sees the battlefield-departure snapshot!
-  let cardTreasureDef : CardDef := { name := "P48i4 GoldIngot", types := #[.artifact], subtypes := #["Treasure"] }
+  let cardTreasureDef : CardDef := { name := "P48i4 GoldIngot", types := #[.artifact], subtypes := #[.treasure] }
   let gMovedTr0 := addPermanent g3 cardTreasureDef p0 p0
   let ingotId := (gMovedTr0.permanentsOf p0)[0]!.id
   let (gMovedTr1, _) := gMovedTr0.move ingotId (.graveyard p0) none (cause := some testCause)
@@ -1231,7 +1231,7 @@ private def mustStepAgent48 (g : Game) (p : PlayerId) : Game :=
   --         across `.continueSpellModes`, plus permanent-spell `chosenX` fallback on triggered abilities:
   let gLibSeeded := insertObject g3 forest p0 (.library p0)
   let modalToughTrigDef : CardDef := {
-    creature "P48i4 ElderOak" ManaCost.empty #["Treefolk"] 1 5 with
+    creature "P48i4 ElderOak" ManaCost.empty #[.treefolk] 1 5 with
     triggeredAbilities := #[
       TriggeredAbility.mkModal .thisDies #[
         Effect.scry 1,

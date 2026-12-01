@@ -458,7 +458,7 @@ section Phase55Item3EventAlignment
 
   -- 3a(ii). `Core.canBlock` CR 702.16f protection & `Damage.replaceDamage` CR 702.16e player protection:
   let redGoblinDef : CardDef := {
-    creature "P55i3 RedGoblin" { symbols := #[.colored .red] } #["Goblin"] 2 2 with
+    creature "P55i3 RedGoblin" { symbols := #[.colored .red] } #[.goblin] 2 2 with
     types := #[.creature]
   }
   let protRedBearDef : CardDef := {
@@ -655,7 +655,7 @@ section Phase55Item4EventAlignment
 
   -- Create a bounced token in `p0`'s hand (awaiting CR 704.5d SBA) and a dead token in `p0`'s graveyard:
   let tokDef : CardDef := {
-    creature "P55i4 BouncedGoblin" ManaCost.empty #["Goblin"] 1 1 with
+    creature "P55i4 BouncedGoblin" ManaCost.empty #[.goblin] 1 1 with
     isToken := true
     activatedAbilities := #[
       -- Hand-discard mana ability (`Discard this card: Add {R}`):
@@ -712,7 +712,7 @@ section Phase55Item4EventAlignment
       ]
     }
   }
-  let realGobCardDef : CardDef := creature "P55i4 RealGoblin" ManaCost.empty #["Goblin"] 1 1
+  let realGobCardDef : CardDef := creature "P55i4 RealGoblin" ManaCost.empty #[.goblin] 1 1
   let gBeholdTok0 := insertObject gWithHandTok beholdGobSpellDef p0 (.hand p0)
   let beholdSpellId := (gBeholdTok0.player p0).hand.back!
   let gBeholdReal := insertObject gBeholdTok0 realGobCardDef p0 (.hand p0)

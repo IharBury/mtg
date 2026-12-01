@@ -534,7 +534,7 @@ section Phase57Item3EventAlignment
     g0.isRingBearer p0 lkiRingObj && !g0.isRingBearer p0 lkiNotRingObj
   -- `entersAsCopyCreatureUntilEot` (CR 707.2) does NOT set `prepared := true` from uncopied printed `entersPrepared`:
   let prepCloneDef : CardDef := {
-    creature "P57i3 PrepClone" ManaCost.empty #["Shapeshifter"] 0 0 with
+    creature "P57i3 PrepClone" ManaCost.empty #[.shapeshifter] 0 0 with
     staticAbilities := #[StaticAbility.entersPrepared, StaticAbility.asEntersMayCopyCreatureHasteUntilEot]
   }
   let gCopyPrep0 := insertObject (addPermanent g0 bear p0 p0) prepCloneDef p0 (.hand p0)
@@ -558,11 +558,11 @@ section Phase57Item3EventAlignment
   -- 3a(ii). Source-less `dealDamageFrom` protection, `replaceDamage` `effSrc?`, and general
   --         `(q, dur)` player protection via `Interpreter.applyRule`:
   let protColorlessDef : CardDef := {
-    creature "P57i3 ProtColorless" ManaCost.empty #["Knight"] 3 5 with
+    creature "P57i3 ProtColorless" ManaCost.empty #[.knight] 3 5 with
     keywords := #[.protection .colorless]
   }
   let protAllDef : CardDef := {
-    creature "P57i3 ProtAll" ManaCost.empty #["Avatar"] 3 3 with
+    creature "P57i3 ProtAll" ManaCost.empty #[.avatar] 3 3 with
     keywords := #[.protection .everything]
   }
   let gProt0 := addPermanent (addPermanent g0 protColorlessDef p0 p0) protAllDef p0 p0
@@ -615,7 +615,7 @@ section Phase57Item3EventAlignment
   -- Active `.replacement` `multiplyDamage` with `some redSrcObj.id` matches `effSrc?` from `srcEvent?`
   -- even when `source := none` (e.g. departed LKI source):
   let redSrcDef : CardDef := {
-    creature "P57i3 RedSrc" { symbols := #[.colored .red] } #["Goblin"] 1 1 with
+    creature "P57i3 RedSrc" { symbols := #[.colored .red] } #[.goblin] 1 1 with
   }
   let gRepSrc0 := addPermanent (addPermanent g0 bear p1 p1) redSrcDef p0 p0
   let tgtBear := (gRepSrc0.permanentsOf p1)[0]!
@@ -710,7 +710,7 @@ section Phase57Item3EventAlignment
   let lbBear := (gLb0.permanentsOf p0)[0]!
   let gLb1 := gLb0.recordPutCounters lbBear.id .plusOnePlusOne 1 (some p0) (cause := some testCause)
   let recCtrCond : Condition :=
-    .exists (.inZones .battlefield (.all #[.named (.literal bear.name), .receivedCounterThisTurn none none]))
+    .exists (.inZones .battlefield (.all #[.named (.literal bear.name), .history (.receivedCounterThisTurn none none)]))
   let historyAndLbOk :=
     gTurn1Ev.turnNumber == 1 &&
     !gTurn1Ev.evalTriggerCond p0 none none lastTurnDrewCond &&
@@ -741,7 +741,7 @@ section Phase57Item3EventAlignment
     keywords := #[.affinity { zones := .battlefield, pred := .hasSubtype (.literal .goblin) }]
     spellAbility := some { effect := Effect.gainLife 1 }
   }
-  let gobDef : CardDef := creature "P57i3 Gob" ManaCost.empty #["Goblin"] 1 1
+  let gobDef : CardDef := creature "P57i3 Gob" ManaCost.empty #[.goblin] 1 1
   let gOppEx0 :=
     insertObject (addPermanent (addPermanent g0 gobDef p0 p0) gobDef p0 p0) affSpellDef p1 .exile
   let oppExCard := (gOppEx0.objects.filter (·.zone == .exile)).back!
@@ -835,7 +835,7 @@ section Phase57Item4EventAlignment
 
   -- 4a(ii). `.discardTwo` bounced-token softlock & discard skip-logs:
   let gobTokDef : CardDef := {
-    creature "P57i4 HandTok" ManaCost.empty #["Goblin"] 1 1 with
+    creature "P57i4 HandTok" ManaCost.empty #[.goblin] 1 1 with
     isToken := true
   }
   let (gTokHand0, t1) := g0.createOneToken p0 gobTokDef (cause := some testCause)
@@ -905,7 +905,7 @@ section Phase57Item4EventAlignment
   --         `.reveal` / hand choice moves ignore bounced tokens, and `permSpec.copyAndCast` does
   --         NOT turn an exiled token into a castable copy:
   let artTokDef : CardDef := {
-    creature "P57i4 ArtTok" ManaCost.empty #["Construct"] 1 1 with
+    creature "P57i4 ArtTok" ManaCost.empty #[.construct] 1 1 with
     types := #[.artifact, .creature]
     isToken := true
   }
