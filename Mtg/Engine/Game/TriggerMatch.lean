@@ -678,11 +678,29 @@ control-lost, and counter placement including Saga chapters and plan thresholds
       | _, _ => pure ()
   return hits
 
+/-- Whether a triggered ability's intervening-if clause or effect (excluding nested triggered
+abilities) reads `ValueExpr.eventAmount` (e.g. `"each player mills that many cards"` on a batched
+attack trigger), gating whether batch attacker counts populate `lastKnownPower` instead of
+overwriting a departed source's last-known power. -/
+private def triggerUsesEventAmount (ab : TriggeredAbility) : Bool :=
+  let fold : AstFold Bool := {
+    expr := {
+      shortCircuit := id
+      onValueExpr := fun v acc =>
+        match v with
+        | .eventAmount => true
+        | _ => acc
+    }
+    skipTriggered := fun _ => true
+  }
+  fold.foldOption fold.expr.foldCondition false ab.interveningIf? ||
+    fold.foldEffect false ab.effect
+
 /-- Pattern family 3: combat declaration triggers — attacks, blocks, becomes blocked
 (CR 508.3 / 509.1 / 509.3c / 603.2c). -/
 @[noinline] private def matchCombatPattern (post : Game) (batch : Array GameEvent)
     (src : GameObject) (srcCtrl : PlayerId) (grouping : BatchGrouping)
-    (pat : TriggerPattern) : Array TriggerMatchPayload := Id.run do
+    (pat : TriggerPattern) (countIntoLk : Bool := false) : Array TriggerMatchPayload := Id.run do
   let mut hits : Array TriggerMatchPayload := #[]
   let attackTargetMatches (tgt : AttackTarget) (tf : AttackTargetFilter) : Bool :=
     match tf, tgt with
@@ -734,14 +752,14 @@ control-lost, and counter placement including Saga chapters and plan thresholds
                 hits := hits.push {
                   eventIdx := eIdx, cause := grp[0]?.map Prod.fst,
                   causeIds := grpIds, causeController := some d,
-                  lastKnownPower := some (Int.ofNat grp.size),
+                  lastKnownPower := if countIntoLk then some (Int.ofNat grp.size) else none,
                   groupPlayer? := some d }
           else if matched.size ≥ minAtk then
             if grouping == .oncePerBatch then
               let grpIds := matched.map (·.1.id)
               hits := hits.push {
                 eventIdx := eIdx, cause := matched[0]?.map Prod.fst, causeIds := grpIds,
-                lastKnownPower := some (Int.ofNat matched.size) }
+                lastKnownPower := if countIntoLk then some (Int.ofNat matched.size) else none }
             else
               for (aObj, tgt) in matched do
                 let lkp := if aObj.id == src.id then some (post.snapshotPower aObj) else none
@@ -1160,7 +1178,9 @@ applying `ab.grouping` for families that do not self-aggregate. -/
   | .attacks .. | .blocks .. | .becomesBlocked .. =>
     -- `.attacks` already implements `.perPlayerInBatch` / `.oncePerBatch` / `.perOccurrence`.
     match pat with
-    | .attacks .. => matchCombatPattern post batch src srcCtrl ab.grouping pat
+    | .attacks .. =>
+      matchCombatPattern post batch src srcCtrl ab.grouping pat
+        (countIntoLk := triggerUsesEventAmount ab)
     | _ => applyBatchGrouping ab.grouping (matchCombatPattern post batch src srcCtrl ab.grouping pat)
   | .damageDealt .. | .gainLife .. | .loseLife .. =>
     -- `.damageDealt` already implements `.oncePerBatch` / `.perPlayerInBatch` / `.perSourceInBatch` with summed amounts.

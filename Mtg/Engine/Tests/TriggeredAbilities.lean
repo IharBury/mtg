@@ -856,4 +856,78 @@ private def addToZone (g : Game) (card : CardDef) (owner : PlayerId) (z : Zone)
   let stackDrawOk := (gs1.record draw1Ev).waitingTriggers.size == 1
   twoEnterOk && twoDieOk && draw1Ok && draw2Ok && stackDrawOk
 
+-- (h) Batched `.attacks` triggers only store attacker count in `lastKnownPower` when the
+-- trigger itself reads `ValueExpr.eventAmount` (excluding nested triggered abilities), so
+-- non-`eventAmount` batched attack triggers preserve a departed source's true LKI power.
+#guard
+  let sphinxMill := mustParse
+    "Sphinx Mill\n{4}{U}{U}\nCreature — Sphinx\n5/5\nWhenever one or more creatures you control attack, each player mills that many cards."
+  let bear := mkCreature "Partner Bear" #[.bear]
+  let gSph0 := quietGame (addPermanent (addPermanent afterDraw sphinxMill p0 p0) bear p0 p0)
+  let sphSnap := gSph0.snapshot (namedPerm gSph0 "Sphinx Mill")
+  let bearSnap := gSph0.snapshot (namedPerm gSph0 "Partner Bear")
+  let gSphAtk := gSph0.record (GameEvent.attackersDeclared gSph0.turnNumber p0
+    #[(sphSnap, .player p1), (bearSnap, .player p1)])
+  let onceEventAmtOk :=
+    gSphAtk.waitingTriggers.size == 1 &&
+    gSphAtk.waitingTriggers[0]!.lastKnownPower == some 2
+  let perPlayerEventAmt := mkEnchantment "Per-Player EventAmt" #[
+    TriggeredAbility.mkTrigger
+      (.attacks (.all #[.hasType .creature, .controlledBy .you]) (.player .any))
+      { body := Instruction.mill .eventAmount .defendingPlayer }
+      (grouping := .perPlayerInBatch)
+  ]
+  let gPp0 := quietGame (addPermanent (addPermanent (addPermanent afterDraw perPlayerEventAmt p0 p0) bear p0 p0) (mkCreature "Bear Two" #[.bear]) p0 p0)
+  let b1Snap := gPp0.snapshot (namedPerm gPp0 "Partner Bear")
+  let b2Snap := gPp0.snapshot (namedPerm gPp0 "Bear Two")
+  let gPpAtk := gPp0.record (GameEvent.attackersDeclared gPp0.turnNumber p0
+    #[(b1Snap, .player p1), (b2Snap, .player p1)])
+  let perPlayerEventAmtOk :=
+    gPpAtk.waitingTriggers.size == 1 &&
+    gPpAtk.waitingTriggers[0]!.lastKnownPower == some 2
+  -- Non-`eventAmount` `.oncePerBatch` attack trigger on a 5/5 creature that leaves before resolution:
+  -- `lastKnownPower` stays `none` so LKI resolves to power 5 (not attacker count 2).
+  let warlord := mkCreature "LKI Warlord" #[.warrior] (p := 5) (t := 5) (triggers := #[
+    TriggeredAbility.mkTrigger
+      (.attacks (.all #[.hasType .creature, .controlledBy .you]))
+      { body := Instruction.dealDamage (.players (.matching .opponent .any)) (.objectStat .power .this) }
+      (grouping := .oncePerBatch)
+  ])
+  let gWar0 := quietGame (addPermanent (addPermanent afterDraw warlord p0 p0) bear p0 p0)
+  let warObj := namedPerm gWar0 "LKI Warlord"
+  let warSnap := gWar0.snapshot warObj
+  let wBearSnap := gWar0.snapshot (namedPerm gWar0 "Partner Bear")
+  let lifeBefore := lifeOf gWar0 p1
+  let gWarAtk := gWar0.record (GameEvent.attackersDeclared gWar0.turnNumber p0
+    #[(warSnap, .player p1), (wBearSnap, .player p1)])
+  let warNoOverwriteOk :=
+    gWarAtk.waitingTriggers.size == 1 &&
+    gWarAtk.waitingTriggers[0]!.lastKnownPower.isNone
+  let gWarStack := gWarAtk.receivePriority p0
+  let gWarDead := gWarStack.moveToOwnerGraveyard (gWarStack.object! warObj.id) "dies"
+    (verb := some .destroy) (cause := some testCause)
+  let gWarRes := gWarDead.resolveTop
+  let warLkiPowerOk := lifeOf gWarRes p1 == lifeBefore - 5
+  -- `.perPlayerInBatch` attack trigger granting a nested trigger that uses `.eventAmount` must
+  -- NOT treat the outer batched attack trigger as reading `.eventAmount`.
+  let innerDmgTrig := TriggeredAbility.mkTrigger
+    (.damageDealt (.sameAs .this) (.player .any) true)
+    { body := Instruction.draw .eventAmount .you }
+  let nestedWatcher := mkEnchantment "Nested Grant Watcher" #[
+    TriggeredAbility.mkTrigger
+      (.attacks (.all #[.hasType .creature, .controlledBy .you]) (.player .any))
+      { body := .installEffect (.applyContinuous .untilEndOfTurn .this
+          (.grantTriggered #[innerDmgTrig])) }
+      (grouping := .perPlayerInBatch)
+  ]
+  let gNest0 := quietGame (addPermanent (addPermanent (addPermanent afterDraw nestedWatcher p0 p0) bear p0 p0) (mkCreature "Bear Two" #[.bear]) p0 p0)
+  let nb1 := gNest0.snapshot (namedPerm gNest0 "Partner Bear")
+  let nb2 := gNest0.snapshot (namedPerm gNest0 "Bear Two")
+  let gNestAtk := gNest0.record (GameEvent.attackersDeclared gNest0.turnNumber p0
+    #[(nb1, .player p1), (nb2, .player p1)])
+  let nestedSkipOk :=
+    gNestAtk.waitingTriggers.size == 1 &&
+    gNestAtk.waitingTriggers[0]!.lastKnownPower.isNone
+  onceEventAmtOk && perPlayerEventAmtOk && warNoOverwriteOk && warLkiPowerOk && nestedSkipOk
+
 end Mtg.Engine.Tests.TriggeredAbilitiesSuite
