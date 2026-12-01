@@ -1,4 +1,7 @@
 import Mtg.Engine.Agent
+import Mtg.Engine.Catalog.MarvelSuperHeroes
+import Mtg.Engine.Catalog.RealityFractureCommander
+import Mtg.Engine.Catalog.StarTrek
 import Mtg.Engine.Tests.Builders
 import Mtg.Engine.Tests.Events.Common
 
@@ -3265,7 +3268,7 @@ section Phase13Regressions
   let gEaTgts := mustApply (mustApply gEaModes p0 (.target (.permanent eaOppCrId))) p0 (.target (.player p1))
   let gEaRes := gEaTgts.resolveTop
   let synthEvtAmtOk :=
-    (match gEaStack.pending with | .resolutionChoice who (.chooseOption (.mode (.stackTrigger _ 2 #[] true) ..)) => who == p0 | _ => false) &&
+    (match gEaStack.pending with | .resolutionChoice who (.chooseOption (.mode (.stackTrigger _ 0 2 #[]) ..)) => who == p0 | _ => false) &&
     (gEaRes.object! eaOppCrId).status.tapped &&
     (gEaRes.player p1).life == (gEa0.player p1).life - 3 &&
     GameEvent.dilemmasFaced gEaRes.events gEaRes.turnNumber p0 == 1
@@ -3311,5 +3314,606 @@ section Phase13Regressions
   ])
 
 end Phase13Regressions
+
+/-! ### Phase 14 Regressions (Defects #15 & #16): Guarded Hand-Move Fast Paths, APNAP Multi-Player Filtered/Range Discards, Unified `(minTotal, maxTotal)` Trigger Bounds (`altCountIf?` & Constant Ranges), Continuation-Preserving CR 119.4 `.optional` `[.payLife]` & Hero Top-Exile, Scoped `.unlessPays`, & Source-Attributed Intervening-If Logs -/
+section Phase14Regressions
+
+#guard
+  let p0 : PlayerId := ⟨0⟩
+  let p1 : PlayerId := ⟨1⟩
+  let p2 : PlayerId := ⟨2⟩
+  let g0 := emptyHand (emptyHand miniAfterDraw p0) p1
+  let crA : CardDef := { bear with name := "P14 Bear A" }
+  let crB : CardDef := { bear with name := "P14 Bear B" }
+  let crC : CardDef := { bear with name := "P14 Bear C" }
+  let crD : CardDef := { bear with name := "P14 Bear D" }
+  let landA : CardDef := { forest with name := "P14 Forest A" }
+  let artA : CardDef := { name := "P14 Relic A", types := #[.artifact], manaCost := ManaCost.ofGeneric 2 }
+  let heroCard : CardDef := creature "P14 Hero Card" (ManaCost.ofGeneric 2) #[.hero] 2 2
+  let villainCard : CardDef := creature "P14 Villain Card" (ManaCost.ofGeneric 2) #[.villain] 2 2
+
+  -- 1. Filtered, empty, range, and shuffle hand-to-bottom moves (no vacuous `Pending.putOnBottom`).
+  let gEmptyBot0 := insertObject (insertObject g0 landA p0 (.hand p0)) artA p0 (.hand p0)
+  let filtBotEff : Effect := {
+    body := .moveZone (.inZones .yourHand (.hasType .creature)) (.library .owner .bottom) .put
+      { choice? := some { chooser := .controller, count := .exact (.const 1) } }
+  }
+  let gEmptyBot := gEmptyBot0.applyEffect p0 filtBotEff #[]
+  let emptyBotOk :=
+    gEmptyBot.pending == .none && (gEmptyBot.player p0).hand.size == 2
+
+  let gBot0 :=
+    insertObject (insertObject (insertObject g0 landA p0 (.hand p0)) crA p0 (.hand p0)) crB p0 (.hand p0)
+  let bLand := (gBot0.player p0).hand[0]!
+  let bCrA := (gBot0.player p0).hand[1]!
+  let bCrB := (gBot0.player p0).hand[2]!
+  let gFiltBotP := gBot0.applyEffect p0 filtBotEff #[]
+  let filtBotRejectLand := !(gFiltBotP.apply p0 (.choosePermanents #[bLand])).isOk
+  let gFiltBotDone := mustApply gFiltBotP p0 (.choosePermanents #[bCrB])
+  let filtBotOk :=
+    (match gFiltBotP.pending with
+     | .resolutionChoice who (.chooseObjects spec) =>
+       who == p0 && spec.candidates == #[bCrA, bCrB] && spec.policy == .range 1 1 false
+     | _ => false) &&
+    filtBotRejectLand &&
+    gFiltBotDone.pending == .none &&
+    (gFiltBotDone.player p0).library[0]?.any (fun lid => (gFiltBotDone.object! lid).name == crB.name) &&
+    (gFiltBotDone.findObject? bLand).any (·.zone == .hand p0)
+
+  let rangeBotEff : Effect := {
+    body := .moveZone (.inZones .yourHand .anyObject) (.library .owner .bottom) .put
+      { choice? := some { chooser := .controller, count := .upTo (.const 2) } }
+  }
+  let gRangeBotP := gBot0.applyEffect p0 rangeBotEff #[]
+  let gRangeBotDecl := mustApply gRangeBotP p0 .decline
+  let gRangeBotTwo := mustApply gRangeBotP p0 (.choosePermanents #[bLand, bCrA])
+  let rangeBotOk :=
+    (match gRangeBotP.pending with
+     | .resolutionChoice who (.chooseObjects spec) => who == p0 && spec.policy == .range 0 2 true
+     | _ => false) &&
+    gRangeBotDecl.pending == .none && (gRangeBotDecl.player p0).hand.size == 3 &&
+    gRangeBotTwo.pending == .none && (gRangeBotTwo.player p0).hand.size == 1 &&
+    (gRangeBotTwo.player p0).library.size == (gBot0.player p0).library.size + 2
+
+  let shufBotEff : Effect := {
+    body := .moveZone (.inZones .yourHand .anyObject) (.library .owner .bottom) .put
+      { choice? := some { chooser := .controller, count := .exact (.const 1) }, shuffleAfter := true }
+  }
+  let gShufBotP := gBot0.applyEffect p0 shufBotEff #[]
+  let gShufBotDone := mustApply gShufBotP p0 (.choosePermanents #[bCrA])
+  let shufBotOk :=
+    (match gShufBotP.pending with
+     | .resolutionChoice who (.chooseObjects spec) => who == p0 && spec.policy == .range 1 1 false
+     | _ => false) &&
+    gShufBotDone.pending == .none && (gShufBotDone.player p0).hand.size == 2 &&
+    (gShufBotDone.player p0).library.size == (gBot0.player p0).library.size + 1
+
+  let stdBotEff : Effect := {
+    body := .moveZone (.inZones .yourHand .anyObject) (.library .owner .bottom) .put
+      { choice? := some { chooser := .controller, count := .exact (.const 1) } }
+  }
+  let gStdBotP := gBot0.applyEffect p0 stdBotEff #[]
+  let stdBotOk := gStdBotP.pending == .putOnBottom p0 1
+  let handToBottomOk := emptyBotOk && filtBotOk && rangeBotOk && shufBotOk && stdBotOk
+
+  -- 2. Mandatory, non-controller, and tapped hand-creature-to-battlefield moves (plus standard optional parity).
+  let mandHandCrEff : Effect := {
+    body := .moveZone (.inZones .yourHand (.hasType .creature)) (.battlefield .controller) .put
+      { choice? := some { chooser := .controller, count := .exact (.const 1) } }
+  }
+  let gMandCrP := gBot0.applyEffect p0 mandHandCrEff #[]
+  let mandCrRejectDecl := !(gMandCrP.apply p0 .decline).isOk
+  let gMandCrDone := mustApply gMandCrP p0 (.choosePermanents #[bCrA])
+  let mandCrOk :=
+    (match gMandCrP.pending with
+     | .resolutionChoice who (.chooseObjects spec) =>
+       who == p0 && spec.candidates == #[bCrA, bCrB] && spec.policy == .range 1 1 false
+     | _ => false) &&
+    mandCrRejectDecl &&
+    gMandCrDone.pending == .none &&
+    (gMandCrDone.permanentsOf p0).any (·.name == crA.name)
+
+  let gOppCrHand0 :=
+    insertObject (insertObject g0 crA p1 (.hand p1)) crB p1 (.hand p1)
+  let ohCrA := (gOppCrHand0.player p1).hand[0]!
+  let ohCrB := (gOppCrHand0.player p1).hand[1]!
+  let nonCtrlCrEff : Effect := {
+    targets := .opponent
+    body := .moveZone (.inZones (.handOf (.target 0)) (.hasType .creature)) (.battlefield .controller) .put
+      { choice? := some { chooser := .player (.target 0), count := .upTo (.const 1) } }
+  }
+  let gNonCtrlP := gOppCrHand0.applyEffect p0 nonCtrlCrEff #[.player p1]
+  let gNonCtrlDone := mustApply gNonCtrlP p1 (.choosePermanents #[ohCrB])
+  let nonCtrlCrOk :=
+    (match gNonCtrlP.pending with
+     | .resolutionChoice who (.chooseObjects spec) =>
+       who == p1 && spec.candidates == #[ohCrA, ohCrB] && spec.policy == .range 0 1 true
+     | _ => false) &&
+    gNonCtrlDone.pending == .none &&
+    (gNonCtrlDone.permanentsOf p0).any (·.name == crB.name) &&
+    !(gNonCtrlDone.permanentsOf p1).any (·.name == crB.name)
+
+  let tappedHandCrEff : Effect := {
+    body := .moveZone (.inZones .yourHand (.hasType .creature)) (.battlefield .controller) .put
+      { choice? := some { chooser := .controller, count := .upTo (.const 1) }, tapped := true }
+  }
+  let gTappedCrP := gBot0.applyEffect p0 tappedHandCrEff #[]
+  let gTappedCrDone := mustApply gTappedCrP p0 (.choosePermanents #[bCrA])
+  let tappedCrOk :=
+    (match gTappedCrP.pending with
+     | .resolutionChoice who (.chooseObjects spec) =>
+       who == p0 && spec.candidates == #[bCrA, bCrB] && spec.policy == .range 0 1 true
+     | _ => false) &&
+    gTappedCrDone.pending == .none &&
+    (gTappedCrDone.permanentsOf p0).any (fun o => o.name == crA.name && o.status.tapped)
+
+  let optHandCrEff : Effect := {
+    body := .moveZone (.inZones .yourHand (.hasType .creature)) (.battlefield .controller) .put
+      { choice? := some { chooser := .controller, count := .upTo (.const 1) } }
+  }
+  let gOptCrP := gBot0.applyEffect p0 optHandCrEff #[]
+  let gOptCrDecl := mustApply gOptCrP p0 .decline
+  let gOptCrDone := mustApply gOptCrP p0 (.choosePermanents #[bCrB])
+  let optCrOk :=
+    gOptCrDecl.pending == .none && (gOptCrDecl.player p0).hand.size == 3 &&
+    gOptCrDone.pending == .none &&
+    (gOptCrDone.permanentsOf p0).any (fun o => o.name == crB.name && !o.status.tapped)
+  let handCrToBfOk := mandCrOk && nonCtrlCrOk && tappedCrOk && optCrOk
+
+  -- 3. Multi-player APNAP filtered and range discards (simultaneous batch discard).
+  let g3Base := (emptyHand (emptyHand (emptyHand miniThreePlayer p0) p1) p2).startNextTurnAndBegin
+  let g3Ap1 := emptyHand (emptyHand (emptyHand g3Base p0) p1) p2
+  -- Verify active player is `p1`, so APNAP order is `[p1, p2, p0]`.
+  let gMpFilt0 :=
+    insertObject (insertObject (insertObject
+      (insertObject
+        (insertObject (insertObject (insertObject g3Ap1 landA p1 (.hand p1)) crA p1 (.hand p1)) crB p1 (.hand p1))
+        landA p2 (.hand p2))
+      landA p0 (.hand p0)) crC p0 (.hand p0)) crD p0 (.hand p0)
+  let mpP1Land := (gMpFilt0.player p1).hand[0]!
+  let mpP1CrA := (gMpFilt0.player p1).hand[1]!
+  let mpP1CrB := (gMpFilt0.player p1).hand[2]!
+  let mpP0Land := (gMpFilt0.player p0).hand[0]!
+  let mpP0CrC := (gMpFilt0.player p0).hand[1]!
+  let mpP0CrD := (gMpFilt0.player p0).hand[2]!
+  let mpFiltDiscEff : Effect := {
+    body := .moveZone (.inZones (.handOf .eachPlayer) (.hasType .creature)) .graveyard .discard
+      { choice? := some { chooser := .player .eachPlayer, count := .exact (.const 1) } }
+  }
+  let gMpFiltP1 := gMpFilt0.applyEffect p0 mpFiltDiscEff #[]
+  let mpFiltP1RejectLand := !(gMpFiltP1.apply p1 (.discard mpP1Land)).isOk
+  let gMpFiltP0 := mustApply gMpFiltP1 p1 (.discard mpP1CrB)
+  let mpFiltP0RejectLand := !(gMpFiltP0.apply p0 (.discard mpP0Land)).isOk
+  let gMpFiltDone := mustApply gMpFiltP0 p0 (.discard mpP0CrD)
+  let mpFiltDiscOk :=
+    g3Ap1.activePlayer == p1 &&
+    (match gMpFiltP1.pending with
+     | .resolutionChoice who (.chooseObjects spec) =>
+       who == p1 && spec.candidates == #[mpP1CrA, mpP1CrB] &&
+       spec.policy == .range 1 1 false && spec.acceptDiscardAlias && spec.liveZone? == some .hand
+     | _ => false) &&
+    mpFiltP1RejectLand &&
+    -- Simultaneous: `mpP1CrB` stays in `p1`'s hand while `p0` is prompted (`p2` skipped with 0 matching creatures).
+    (match gMpFiltP0.pending with
+     | .resolutionChoice who (.chooseObjects spec) =>
+       who == p0 && spec.candidates == #[mpP0CrC, mpP0CrD] &&
+       spec.policy == .range 1 1 false && spec.acceptDiscardAlias
+     | _ => false) &&
+    (gMpFiltP0.findObject? mpP1CrB).any (·.zone == .hand p1) &&
+    mpFiltP0RejectLand &&
+    gMpFiltDone.pending == .none &&
+    (gMpFiltDone.followMovedToZone? mpP1CrB (· == .graveyard p1)).isSome &&
+    (gMpFiltDone.followMovedToZone? mpP0CrD (· == .graveyard p0)).isSome &&
+    (gMpFiltDone.player p2).hand.size == 1
+
+  let gMpRng0 :=
+    insertObject (insertObject
+      (insertObject (insertObject
+        (insertObject (insertObject g3Ap1 landA p1 (.hand p1)) crA p1 (.hand p1))
+        landA p2 (.hand p2)) crB p2 (.hand p2))
+      landA p0 (.hand p0)) crC p0 (.hand p0)
+  let mrP2CrB := (gMpRng0.player p2).hand[1]!
+  let mrP0Land := (gMpRng0.player p0).hand[0]!
+  let mrP0CrC := (gMpRng0.player p0).hand[1]!
+  let mpRngDiscEff : Effect := {
+    body := .moveZone (.inZones (.handOf .eachPlayer) .anyObject) .graveyard .discard
+      { choice? := some { chooser := .player .eachPlayer, count := .upTo (.const 2) } }
+  }
+  let gMpRngP1 := gMpRng0.applyEffect p0 mpRngDiscEff #[]
+  let gMpRngP2 := mustApply gMpRngP1 p1 .decline
+  let gMpRngP0 := mustApply gMpRngP2 p2 (.discard mrP2CrB)
+  let gMpRngDone := mustApply gMpRngP0 p0 (.choosePermanents #[mrP0Land, mrP0CrC])
+  let mpRngDiscOk :=
+    (match gMpRngP1.pending with
+     | .resolutionChoice who (.chooseObjects spec) => who == p1 && spec.policy == .range 0 2 true
+     | _ => false) &&
+    (match gMpRngP2.pending with
+     | .resolutionChoice who (.chooseObjects spec) => who == p2 && spec.policy == .range 0 2 true
+     | _ => false) &&
+    (match gMpRngP0.pending with
+     | .resolutionChoice who (.chooseObjects spec) => who == p0 && spec.policy == .range 0 2 true
+     | _ => false) &&
+    (gMpRngP0.findObject? mrP2CrB).any (·.zone == .hand p2) &&
+    gMpRngDone.pending == .none &&
+    (gMpRngDone.player p1).hand.size == 2 &&
+    (gMpRngDone.player p2).hand.size == 1 &&
+    (gMpRngDone.followMovedToZone? mrP2CrB (· == .graveyard p2)).isSome &&
+    (gMpRngDone.player p0).hand.isEmpty &&
+    (gMpRngDone.followMovedToZone? mrP0Land (· == .graveyard p0)).isSome &&
+    (gMpRngDone.followMovedToZone? mrP0CrC (· == .graveyard p0)).isSome
+  let multiPlayerDiscardOk := mpFiltDiscOk && mpRngDiscOk
+
+  -- 4. Live `altCountIf?` trigger bounds (*Captain James T. Kirk*), parser-produced constant-range
+  --    (`0..2` and `1..2`) modal triggers + leave-revalidation, and `.eventAmount`/`.chosenX` parity.
+  let kirkAb := captainJamesTKirk.triggeredAbilities[0]!
+  let gKirkFull0 := insertObject (addPermanent g0 captainJamesTKirk p0 p0) landA p0 (.hand p0)
+  let kirkFullSrc := (gKirkFull0.permanentsOf p0).find? (·.name == captainJamesTKirk.name) |>.get!
+  let gKirkFullP := gKirkFull0.putTriggeredAbilityOnStack p0 kirkFullSrc kirkAb "enters" (eventCause := some testCause)
+  let gKirkFullM1 := mustApply gKirkFullP p0 (.chooseMode 1)
+  let gKirkFullRes := gKirkFullM1.resolveTop
+  let kirkFullOk :=
+    (match gKirkFullP.pending with
+     | .resolutionChoice who (.chooseOption (.mode (.stackTrigger _ 1 1 #[]) ..)) => who == p0
+     | _ => false) &&
+    gKirkFullM1.pending == .none &&
+    (gKirkFullRes.permanentsOf p0).any (fun o => o.printed.isToken && o.name == "Officer")
+
+  let gKirkEmpty0 := addPermanent g0 captainJamesTKirk p0 p0
+  let kirkEmptySrc := (gKirkEmpty0.permanentsOf p0).find? (·.name == captainJamesTKirk.name) |>.get!
+  let gKirkEmptyP := gKirkEmpty0.putTriggeredAbilityOnStack p0 kirkEmptySrc kirkAb "enters" (eventCause := some testCause)
+  let kirkEmptyRejectDecl0 := !(gKirkEmptyP.apply p0 .decline).isOk
+  let gKirkEmptyM2 := mustApply gKirkEmptyP p0 (.chooseMode 2)
+  let gKirkEmptyDecl1 := mustApply gKirkEmptyM2 p0 .decline
+  let gKirkEmptyAll3 := mustApply (mustApply gKirkEmptyM2 p0 (.chooseMode 1)) p0 (.chooseMode 0)
+  let gKirkEmptyRes := gKirkEmptyAll3.resolveTop
+  let kirkEmptyOk :=
+    (match gKirkEmptyP.pending with
+     | .resolutionChoice who (.chooseOption (.mode (.stackTrigger _ 1 3 #[]) ..)) => who == p0
+     | _ => false) &&
+    kirkEmptyRejectDecl0 &&
+    (match gKirkEmptyM2.pending with
+     | .resolutionChoice who (.chooseOption (.mode (.stackTrigger _ 1 3 #[2]) ..)) => who == p0
+     | _ => false) &&
+    gKirkEmptyDecl1.pending == .none &&
+    gKirkEmptyAll3.pending == .none &&
+    (gKirkEmptyRes.player p0).hand.size == 1 &&
+    (gKirkEmptyRes.permanentsOf p0).any (fun o =>
+      o.printed.isToken && o.name == "Officer" && gKirkEmptyRes.power o == 2 && gKirkEmptyRes.toughness o == 1) &&
+    (gKirkEmptyRes.permanentsOf p0).any (fun o =>
+      o.name == captainJamesTKirk.name && gKirkEmptyRes.power o == 3 && gKirkEmptyRes.toughness o == 2)
+
+  -- Constant-range `0..2` trigger.
+  let upTo2Ab : TriggeredAbility := TriggeredAbility.mkModal .thisEnters #[
+    { body := Instruction.gainLifeFixed 2 },
+    { body := Instruction.drawFixed 1 }
+  ] (minModes := .const 0) (maxModes := .const 2)
+  let gRng02Src0 := addPermanent g0 crA p0 p0
+  let rng02Src := (gRng02Src0.permanentsOf p0).find? (·.name == crA.name) |>.get!
+  let gRng02P := gRng02Src0.putTriggeredAbilityOnStack p0 rng02Src upTo2Ab "enters" (eventCause := some testCause)
+  let gRng02Decl0 := mustApply gRng02P p0 .decline
+  let gRng02M0 := mustApply gRng02P p0 (.chooseMode 0)
+  let gRng02Decl1 := mustApply gRng02M0 p0 .decline
+  let gRng02Both := mustApply gRng02M0 p0 (.chooseMode 1)
+  let gRng02Res := gRng02Both.resolveTop
+  let rng02Ok :=
+    (match gRng02P.pending with
+     | .resolutionChoice who (.chooseOption (.mode (.stackTrigger _ 0 2 #[]) ..)) => who == p0
+     | _ => false) &&
+    gRng02Decl0.pending == .none &&
+    (gRng02Decl0.stack.back?.any fun se => se.targetsAnnounced && (gRng02Decl0.chosenModesOf (gRng02Decl0.object! se.objectId)).isEmpty) &&
+    (match gRng02M0.pending with
+     | .resolutionChoice who (.chooseOption (.mode (.stackTrigger _ 0 2 #[0]) ..)) => who == p0
+     | _ => false) &&
+    gRng02Decl1.pending == .none &&
+    gRng02Both.pending == .none &&
+    (gRng02Res.player p0).life == (gRng02Src0.player p0).life + 2 &&
+    (gRng02Res.player p0).hand.size == 1
+
+  -- Constant-range `1..2` trigger + leave-revalidation.
+  let oneOrBothAb : TriggeredAbility := TriggeredAbility.mkModal .thisEnters #[
+    { body := Instruction.gainLifeFixed 2 },
+    { targets := .ofDomain (.object .battlefield (.isToken true))
+      body := Instruction.destroy (.target 0) }
+  ] (minModes := .const 1) (maxModes := .const 2)
+  let oneOrBothDef : CardDef := { crA with name := "P14 OneOrBoth", triggeredAbilities := #[oneOrBothAb] }
+  let (g12Base, _) := (addPermanent miniThreePlayer oneOrBothDef p0 p0).createOneToken p1
+    { bear with name := "P14 P1 Token", isToken := true } (cause := some testCause)
+  let src12 := (g12Base.permanentsOf p0).find? (·.name == "P14 OneOrBoth") |>.get!
+  let g12P := g12Base.putTriggeredAbilityOnStack p0 src12 oneOrBothAb "enters" (eventCause := some testCause)
+  let obj12Id := g12P.stack.back!.objectId
+  let rng12RejectDecl0 := !(g12P.apply p0 .decline).isOk
+  let g12Picked0 := mustApply g12P p0 (.chooseMode 0)
+  let g12FinAfterLeave := g12Picked0.concede p1
+  let g12Picked1 := mustApply g12P p0 (.chooseMode 1)
+  let g12ReopenAfterLeave := g12Picked1.concede p1
+  let rng12ReopenRejectDecl := !(g12ReopenAfterLeave.apply p0 .decline).isOk
+  let g12ReopenDone := mustApply g12ReopenAfterLeave p0 (.chooseMode 0)
+  let rng12LeaveOk :=
+    (match g12P.pending with
+     | .resolutionChoice who (.chooseOption (.mode (.stackTrigger oid 1 2 #[]) ..)) => who == p0 && oid == obj12Id
+     | _ => false) &&
+    rng12RejectDecl0 &&
+    g12FinAfterLeave.pending == .none &&
+    (g12FinAfterLeave.stack.find? (·.objectId == obj12Id)).any (·.targetsAnnounced) &&
+    g12FinAfterLeave.chosenModesOf (g12FinAfterLeave.object! obj12Id) == #[0] &&
+    (match g12ReopenAfterLeave.pending with
+     | .resolutionChoice who (.chooseOption (.mode (.stackTrigger oid 1 2 #[]) ..)) => who == p0 && oid == obj12Id
+     | _ => false) &&
+    rng12ReopenRejectDecl &&
+    g12ReopenDone.pending == .none &&
+    g12ReopenDone.chosenModesOf (g12ReopenDone.object! obj12Id) == #[0]
+
+  -- Up-to `.chosenX` & `.eventAmount` parity under unified `(0, cap)`.
+  let upToXAb := TriggeredAbility.mkTrigger .thisEnters Effect.enterChooseUpToXModes
+  let x2Src := { rng02Src with chosenX := some 2 }
+  let gUpToXP := gRng02Src0.putTriggeredAbilityOnStack p0 x2Src upToXAb "enters" (eventCause := some testCause)
+  let gUpToXDecl := mustApply gUpToXP p0 .decline
+  let gEvtAmtP := gRng02Src0.putReflexiveTrigger p0 (some rng02Src.id)
+    { body := .chooseModes { minModes := .const 0, maxModes := .eventAmount, modes := Effect.hawkeyeModeEffects } }
+    (lastKnownPower := some 2)
+  let gEvtAmtDecl := mustApply gEvtAmtP p0 .decline
+  let modalTriggersOk :=
+    kirkFullOk && kirkEmptyOk && rng02Ok && rng12LeaveOk &&
+    (match gUpToXP.pending with
+     | .resolutionChoice who (.chooseOption (.mode (.stackTrigger _ 0 2 #[]) ..)) => who == p0
+     | _ => false) &&
+    gUpToXDecl.pending == .none &&
+    (match gEvtAmtP.pending with
+     | .resolutionChoice who (.chooseOption (.mode (.stackTrigger _ 0 2 #[]) ..)) => who == p0
+     | _ => false) &&
+    gEvtAmtDecl.pending == .none
+
+  -- 5. Interactive CR 119.4 exact-life `.optional` `[.payLife]` (Niv-Mizzet, `onNo` + trailing `.seq`,
+  --    Kingpin with trailing `.seq`) & continuation-preserving Daredevil / custom Hero / Villain top-exile.
+  let gExactLife2 := g0.loseLife p0 18 (cause := some testCause)
+  let gNiv0 := addPermanent gExactLife2 nivMizzetGhostCounsel p0 p0
+  let nivId := (gNiv0.permanentsOf p0).find? (·.name == nivMizzetGhostCounsel.name) |>.get!.id
+  let nivAb := nivMizzetGhostCounsel.triggeredAbilities[0]!
+  let gNivP := gNiv0.applyTriggeredAbility p0 nivAb (some nivId) #[] #[] (some 2)
+  let gNivDecl := mustApply gNivP p0 .decline
+  let gNivAcc := mustApply gNivP p0 .accept
+  let gNivCantChange := (gNiv0.createEffect (.lifeCantChange p0) (cause := some testCause)).applyTriggeredAbility
+    p0 nivAb (some nivId) #[] #[] (some 2)
+  let nivExactLifeOk :=
+    (match gNivP.pending with
+     | .resolutionChoice who (.chooseBool _ (some { items := #[.payLife (.const 2)], .. }) ..) => who == p0
+     | _ => false) &&
+    gNivDecl.pending == .none && (gNivDecl.player p0).life == 2 && (gNivDecl.player p0).hand.isEmpty &&
+    gNivAcc.pending == .none && (gNivAcc.player p0).life == 0 && (gNivAcc.player p0).hand.size == 2 &&
+    gNivCantChange.pending == .none && (gNivCantChange.player p0).life == 2 && (gNivCantChange.player p0).hand.isEmpty
+
+  let payLifeSeqEff : Effect := {
+    body := .seq #[
+      .optional .you (some { items := #[.payLife (.const 2)] }) (Instruction.drawFixed 1) (Instruction.gainLifeFixed 4),
+      Instruction.gainLifeFixed 1
+    ]
+  }
+  let gPlSeqP := gExactLife2.applyEffect p0 payLifeSeqEff #[]
+  let gPlSeqAcc := mustApply gPlSeqP p0 .accept
+  let gPlSeqDecl := mustApply gPlSeqP p0 .decline
+  let gPlSeqUnpay := (g0.loseLife p0 19 (cause := some testCause)).applyEffect p0 payLifeSeqEff #[]
+  let payLifeOnNoSeqOk :=
+    gPlSeqAcc.pending == .none && (gPlSeqAcc.player p0).life == 1 && (gPlSeqAcc.player p0).hand.size == 1 &&
+    gPlSeqDecl.pending == .none && (gPlSeqDecl.player p0).life == 7 && (gPlSeqDecl.player p0).hand.isEmpty &&
+    gPlSeqUnpay.pending == .none && (gPlSeqUnpay.player p0).life == 6 && (gPlSeqUnpay.player p0).hand.isEmpty
+
+  -- Continuation-preserving *The Kingpin of Crime* at exact 2 life with trailing `.seq` `gainLifeFixed 3`.
+  let gKp0 := addPermanent gExactLife2 theKingpinOfCrime p0 p0
+  let kpId := (gKp0.permanentsOf p0).find? (·.name == theKingpinOfCrime.name) |>.get!.id
+  let kpSeqEff : Effect := {
+    body := .seq #[theKingpinOfCrime.triggeredAbilities[0]!.effect.body, Instruction.gainLifeFixed 3]
+  }
+  let gKpP := gKp0.applyUnifiedAbility p0 kpSeqEff #[] (some kpId)
+  let gKpAcc := mustApply gKpP p0 .accept
+  let gKpDecl := mustApply gKpP p0 .decline
+  let kingpinSeqOk :=
+    (match gKpP.pending with | .resolutionChoice who (.chooseBool ..) => who == p0 | _ => false) &&
+    gKpAcc.pending == .none && (gKpAcc.player p0).life == 3 &&
+    gKpAcc.assignCombatDamageEqualToughness == some p0 &&
+    gKpDecl.pending == .none && (gKpDecl.player p0).life == 5 &&
+    gKpDecl.assignCombatDamageEqualToughness == none &&
+    gKpDecl.log.any (fun s => mentions s "wasn't paid")
+
+  -- Continuation-preserving *Daredevil* (both live parsed trigger and builder `youAttackingExileTopHeroPump`),
+  -- custom non-Daredevil Hero top-exile, and non-Hero Villain top-exile.
+  let gDd0 := insertObject (addPermanent g0 daredevilManWithoutFear p0 p0) heroCard p0 (.library p0)
+  let ddId := (gDd0.permanentsOf p0).find? (·.name == daredevilManWithoutFear.name) |>.get!.id
+  let ddParsedSeqEff : Effect := {
+    body := .seq #[daredevilManWithoutFear.triggeredAbilities[0]!.effect.body, Instruction.gainLifeFixed 3]
+  }
+  let gDdParsedP := gDd0.applyUnifiedAbility p0 ddParsedSeqEff #[] (some ddId)
+  let gDdParsedAcc := mustApply gDdParsedP p0 .accept
+  let gDdParsedDecl := mustApply gDdParsedP p0 .decline
+  let ddSeqEff : Effect := {
+    body := .seq #[Effect.youAttackingExileTopHeroPump.body, Instruction.gainLifeFixed 3]
+  }
+  let gDdP := gDd0.applyUnifiedAbility p0 ddSeqEff #[] (some ddId)
+  let gDdAcc := mustApply gDdP p0 .accept
+  let gDdDecl := mustApply gDdP p0 .decline
+  let daredevilSeqOk :=
+    (match gDdParsedP.pending with | .resolutionChoice who (.chooseBool _ none 1 ..) => who == p0 | _ => false) &&
+    gDdParsedAcc.pending == .none &&
+    (gDdParsedAcc.player p0).life == (gDd0.player p0).life + 3 &&
+    gDdParsedAcc.pumpOf (gDdParsedAcc.object! ddId) == (2, 1) &&
+    (gDdParsedAcc.objects.find? (fun o => o.zone == .exile && o.name == heroCard.name)).any (gDdParsedAcc.mayPlayFromExile p0) &&
+    gDdParsedDecl.pending == .none &&
+    (gDdParsedDecl.player p0).life == (gDd0.player p0).life + 3 &&
+    gDdParsedDecl.pumpOf (gDdParsedDecl.object! ddId) == (0, 0) &&
+    (match gDdP.pending with | .resolutionChoice who (.chooseBool _ none 1 .accept ..) => who == p0 | _ => false) &&
+    gDdAcc.pending == .none &&
+    (gDdAcc.player p0).life == (gDd0.player p0).life + 3 &&
+    gDdAcc.pumpOf (gDdAcc.object! ddId) == (2, 1) &&
+    (gDdAcc.objects.find? (fun o => o.zone == .exile && o.name == heroCard.name)).any (gDdAcc.mayPlayFromExile p0) &&
+    gDdDecl.pending == .none &&
+    (gDdDecl.player p0).life == (gDd0.player p0).life + 3 &&
+    gDdDecl.pumpOf (gDdDecl.object! ddId) == (0, 0) &&
+    gDdDecl.log.any (fun s => mentions s "doesn't exile the top card")
+
+  let customHeroExileEff : Effect := {
+    body := .seq #[
+      .optional .you none
+        (.bind ⟨0⟩
+          (.moveZone (.topOfLibrary .you (.const 1)) .exile .exile
+            { grantPlayPerm? := some { duration := .untilEndOfTurn, landsAllowed := true } })
+          (.ifCond (.exists (.filter (.stepObjects ⟨0⟩) (.hasSubtype (.literal .hero))))
+            (Instruction.pumpFixed .this 3 3)
+            .noop))
+        (Instruction.gainLifeFixed 2),
+      Instruction.gainLifeFixed 1
+    ]
+  }
+  let gCustHero0 := insertObject (addPermanent g0 crA p0 p0) heroCard p0 (.library p0)
+  let custHeroSrc := (gCustHero0.permanentsOf p0).find? (·.name == crA.name) |>.get!.id
+  let gCustHeroP := gCustHero0.applyUnifiedAbility p0 customHeroExileEff #[] (some custHeroSrc)
+  let gCustHeroAcc := mustApply gCustHeroP p0 .accept
+  let gCustHeroDecl := mustApply gCustHeroP p0 .decline
+  let customHeroOk :=
+    gCustHeroAcc.pending == .none &&
+    gCustHeroAcc.pumpOf (gCustHeroAcc.object! custHeroSrc) == (3, 3) &&
+    (gCustHeroAcc.player p0).life == (gCustHero0.player p0).life + 1 &&
+    gCustHeroDecl.pending == .none &&
+    (gCustHeroDecl.player p0).life == (gCustHero0.player p0).life + 3
+
+  let villainExileEff : Effect := {
+    body := .seq #[
+      .optional .you none
+        (.bind ⟨0⟩
+          (.moveZone (.topOfLibrary .you (.const 1)) .exile .exile
+            { grantPlayPerm? := some { duration := .untilEndOfTurn, landsAllowed := true } })
+          (.ifCond (.exists (.filter (.stepObjects ⟨0⟩) (.hasSubtype (.literal .villain))))
+            (Instruction.pumpFixed .this 3 3)
+            .noop))
+        .noop,
+      Instruction.gainLifeFixed 1
+    ]
+  }
+  let gVil0 := insertObject (addPermanent g0 crA p0 p0) villainCard p0 (.library p0)
+  let vilSrc := (gVil0.permanentsOf p0).find? (·.name == crA.name) |>.get!.id
+  let gVilP := gVil0.applyUnifiedAbility p0 villainExileEff #[] (some vilSrc)
+  let gVilAcc := mustApply gVilP p0 .accept
+  let villainExileOk :=
+    (match gVilP.pending with
+     | .resolutionChoice who (.chooseBool _ none 1 _ _ _ guard) => who == p0 && guard.declineLog?.isNone
+     | _ => false) &&
+    gVilAcc.pending == .none &&
+    gVilAcc.pumpOf (gVilAcc.object! vilSrc) == (3, 3) &&
+    (gVilAcc.player p0).life == (gVil0.player p0).life + 1
+
+  -- 6. Non-Jace `.unlessPays .activePlayer` (runs on active team, preserves `ctx.targets`, formats `{R}`),
+  --    colored-cost `.unlessPays` (`{1}{U}`), and Jace parity without clobbering `ctx.targets`.
+  let redCost : CostSpec := { items := #[.mana (ManaCost.ofColor .red)] }
+  let nonJaceUnlessEff : Effect := {
+    targets := .opponent
+    body := .seq #[
+      .unlessPays .activePlayer redCost (Instruction.drawFixed 1),
+      Instruction.loseLifeFixed 2 (.target 0)
+    ]
+  }
+  let gNj0 := g0.addMana p0 (.colored .red) 1 (cause := some testCause)
+  let gNjP := gNj0.applyEffect p0 nonJaceUnlessEff #[.player p1]
+  let gNjDecl := mustApply gNjP p0 .decline
+  let gNjPay := mustApply gNjP p0 .accept
+  let nonJaceUnlessOk :=
+    gNj0.activePlayer == p0 &&
+    (match gNjP.pending with
+     | .resolutionChoice who (.chooseBool prompt ..) =>
+       who == p0 && mentions prompt "{R}" && !mentions prompt "Jace" && !mentions prompt "{0}"
+     | _ => false) &&
+    gNjDecl.pending == .none && (gNjDecl.player p0).hand.size == 1 &&
+    (gNjDecl.player p1).life == (gNj0.player p1).life - 2 &&
+    gNjPay.pending == .none && (gNjPay.player p0).hand.isEmpty &&
+    (gNjPay.player p1).life == (gNj0.player p1).life - 2
+
+  let oneBlueCost : CostSpec := { items := #[.mana { symbols := #[.generic 1, .colored .blue] }] }
+  let coloredUnlessEff : Effect := {
+    targets := .opponent
+    body := .unlessPays (.target 0) oneBlueCost (Instruction.drawFixed 1)
+  }
+  let gCol0 := (g0.addMana p1 .colorless 1 (cause := some testCause)).addMana p1 (.colored .blue) 1 (cause := some testCause)
+  let gColP := gCol0.applyEffect p0 coloredUnlessEff #[.player p1]
+  let gColPay := mustApply gColP p1 .accept
+  let coloredUnlessOk :=
+    (match gColP.pending with
+     | .resolutionChoice who (.chooseBool prompt ..) =>
+       who == p1 && mentions prompt "{1}{U}" && !mentions prompt "{0}"
+     | _ => false) &&
+    gColPay.pending == .none && (gColPay.player p0).hand.isEmpty
+
+  let jaceAb := jaceMultiverseArchitect.triggeredAbilities[0]!
+  let gJaceSame0 := addPermanent g0 jaceMultiverseArchitect p0 p0
+  let jaceSameId := (gJaceSame0.permanentsOf p0).find? (·.name == jaceMultiverseArchitect.name) |>.get!.id
+  let gJaceSameTurn := gJaceSame0.recordPutCounters jaceSameId .loyalty 4 (some p0) (cause := some testCause)
+  let gJaceSkipped := gJaceSameTurn.applyTriggeredAbility p0 jaceAb (some jaceSameId)
+  let gJaceOpp0 := addPermanent g0.startNextTurnAndBegin jaceMultiverseArchitect p0 p0
+  let jaceOppId := (gJaceOpp0.permanentsOf p0).find? (·.name == jaceMultiverseArchitect.name) |>.get!.id
+  let gJaceOppTurn0 := gJaceOpp0.recordPutCounters jaceOppId .loyalty 4 (some p0) (cause := some testCause)
+  let jaceSeqEff : Effect := {
+    targets := .opponent
+    body := .seq #[jaceAb.effect.body, Instruction.loseLifeFixed 2 (.target 0)]
+  }
+  let gJaceP := gJaceOppTurn0.applyUnifiedAbility p0 jaceSeqEff #[.player p1] (some jaceOppId)
+  let gJaceDecl := mustApply gJaceP p1 .decline
+  let jaceParityOk :=
+    gJaceSkipped.pending == .none &&
+    !gJaceSkipped.cantAttackJace p0 (gJaceSkipped.object! jaceSameId) &&
+    (match gJaceP.pending with
+     | .resolutionChoice who (.chooseBool prompt ..) =>
+       who == p1 && mentions prompt "{2}" && mentions prompt "Jace"
+     | _ => false) &&
+    gJaceDecl.pending == .none &&
+    gJaceDecl.cantAttackJace p1 (gJaceDecl.object! jaceOppId) &&
+    (gJaceDecl.player p1).life == (gJaceOppTurn0.player p1).life - 2
+  let unlessPaysOk := nonJaceUnlessOk && coloredUnlessOk && jaceParityOk
+
+  -- 7. Non-misattributed intervening-if failure logs.
+  let falseCond : Condition := .cmp .ge (.playerMetric .life .you) (.const 100)
+  let gIfBear0 := addPermanent g0 bear p0 p0
+  let ifBearId := (gIfBear0.permanentsOf p0).find? (·.name == bear.name) |>.get!.id
+  let gIfIron0 := addPermanent g0 ironManMasterOfMachines p0 p0
+  let ifIronId := (gIfIron0.permanentsOf p0).find? (·.name == ironManMasterOfMachines.name) |>.get!.id
+  let gIfTorch0 := addPermanent g0 humanTorchJohnnyStorm p0 p0
+  let ifTorchId := (gIfTorch0.permanentsOf p0).find? (·.name == humanTorchJohnnyStorm.name) |>.get!.id
+  let unrelatedDrawAb : TriggeredAbility :=
+    { TriggeredAbility.mkTrigger .thisEnters (Effect.draw 1) with interveningIf? := some falseCond }
+  let unrelatedDmgAb : TriggeredAbility :=
+    { TriggeredAbility.mkTrigger .thisEnters { targets := .player, body := Instruction.dealDamageFixed (.players (.target 0)) 1 } with
+      interveningIf? := some falseCond }
+  let gIfUnrelDraw := gIfBear0.applyTriggeredAbility p0 unrelatedDrawAb (some ifBearId)
+  let gIfUnrelDmg := gIfBear0.applyTriggeredAbility p0 unrelatedDmgAb (some ifBearId) #[.player p1]
+  let gIfIron := gIfIron0.applyTriggeredAbility p0 ironManMasterOfMachines.triggeredAbilities[0]! (some ifIronId)
+  let gIfTorch := gIfTorch0.applyTriggeredAbility p0 humanTorchJohnnyStorm.triggeredAbilities[0]! (some ifTorchId) #[.player p1]
+  let interveningIfLogsOk :=
+    gIfUnrelDraw.log.any (fun s => mentions s "Event Bear's ability has no effect") &&
+    !gIfUnrelDraw.log.any (fun s => mentions s "Iron Man") &&
+    gIfUnrelDmg.log.any (fun s => mentions s "Event Bear's ability has no effect") &&
+    !gIfUnrelDmg.log.any (fun s => mentions s "Human Torch") &&
+    gIfIron.log.any (fun s => mentions s "No artifact entered under your control this turn" && mentions s "Iron Man, Master of Machines") &&
+    gIfTorch.log.any (fun s => mentions s "Human Torch, Johnny Storm's ability has no effect")
+
+  mustHold "p14_handToBottom" handToBottomOk &&
+  mustHold "p14_handCrToBf" handCrToBfOk &&
+  mustHold "p14_multiPlayerDiscard" multiPlayerDiscardOk &&
+  mustHold "p14_modalTriggers" modalTriggersOk &&
+  mustHold "p14_nivExactLife" nivExactLifeOk &&
+  mustHold "p14_payLifeOnNoSeq" payLifeOnNoSeqOk &&
+  mustHold "p14_kingpinSeq" kingpinSeqOk &&
+  mustHold "p14_daredevilSeq" daredevilSeqOk &&
+  mustHold "p14_customHero" customHeroOk &&
+  mustHold "p14_villainExile" villainExileOk &&
+  mustHold "p14_unlessPays" unlessPaysOk &&
+  mustHold "p14_interveningIfLogs" interveningIfLogsOk &&
+  mustHold "p14.replay" (replayOk #[
+    gEmptyBot, gFiltBotDone, gRangeBotDecl, gRangeBotTwo, gShufBotDone, gStdBotP,
+    gMandCrDone, gNonCtrlDone, gTappedCrDone, gOptCrDecl, gOptCrDone,
+    gMpFiltDone, gMpRngDone,
+    gKirkFullRes, gKirkEmptyDecl1, gKirkEmptyRes, gRng02Decl0, gRng02Decl1, gRng02Res,
+    g12FinAfterLeave, g12ReopenDone, gUpToXDecl, gEvtAmtDecl,
+    gNivDecl, gNivAcc, gNivCantChange, gPlSeqAcc, gPlSeqDecl, gPlSeqUnpay,
+    gKpAcc, gKpDecl, gDdParsedAcc, gDdParsedDecl, gDdAcc, gDdDecl, gCustHeroAcc, gCustHeroDecl, gVilAcc,
+    gNjDecl, gNjPay, gColPay, gJaceSkipped, gJaceDecl,
+    gIfUnrelDraw, gIfUnrelDmg, gIfIron, gIfTorch
+  ])
+
+end Phase14Regressions
 
 end Mtg.Engine.EventTests

@@ -117,45 +117,6 @@ def withSourceOnBattlefield (g : Game) (sourceId : Option ObjectId)
   | none =>
     g.logMsg missing
 
-/-- Mister Hyde's chosen mode. Mode 0 puts a +1/+1 counter on the source.
-Mode 1 removes a counter from the chosen creature, then draws. -/
-def applyHydeMode (g : Game) (controller : PlayerId) (sourceId : Option ObjectId)
-    (mode : Nat) (targets : Array Target) : Game :=
-  if mode == 0 then
-    g.withSourceOnBattlefield sourceId (fun g o =>
-      g.addPlusOnePlusOneTo o 1) "The source is no longer in play"
-  else
-    match targets[0]? with
-    | some (Target.permanent id) =>
-      match g.findObject? id with
-      | some o =>
-        if o.isOnBattlefield && g.isCreature o && g.controlledBy o controller && o.status.hasCounters then
-          let kind? : Option CounterKind :=
-            if o.status.plusOnePlusOne > 0 then some .plusOnePlusOne
-            else if o.status.indestructibleCounters > 0 then some .indestructible
-            else o.status.toCounterBag[0]?.map (·.1)
-          match kind? with
-          | some kind =>
-            let nm := g.name o
-            let before := o.status.counterCount kind
-            let g := g.recordRemoveCounters o.id kind 1 (byPlayer := some controller)
-              |>.logMsg s!"A counter is removed from {nm}"
-            let removed : Bool :=
-              match g.findObject? o.id with
-              | some cur => decide (cur.status.counterCount kind < before)
-              | none => true
-            if removed then g.draw controller 1 else g
-          | none => g
-        else
-          g.logMsg "You must remove a counter from a creature you control if you can"
-      | none =>
-        g.logMsg "You must remove a counter from a creature you control if you can"
-    | _ =>
-      if (g.permanentsOf controller).any (fun o =>
-          g.isCreature o && o.status.hasCounters) then
-        g.logMsg "You must remove a counter from a creature you control if you can"
-      else g
-
 /-- Creatures `p` may sacrifice to a “sacrifices a creature of their choice” effect. -/
 def sacrificeCreatureChoices (g : Game) (p : PlayerId) : Array GameObject :=
   (g.creaturesControlledBy p).filter (fun o => !g.cantSacrificeObject p o)
@@ -1310,13 +1271,13 @@ private def redirectResolutionChoiceAfterLeave (g : Game) (p q : PlayerId)
     match kind with
     | .mode target _ _ =>
       match target with
-      | .stackTrigger objId rem chosen upTo =>
+      | .stackTrigger objId minTotal maxTotal chosen =>
         if q == p then
           (clearPendingAnd g clearProp, .none)
         else
           let g := g.withFreshScope fun g =>
             (clearPending g).chainWork
-              (.finishPostStep (.resumeTriggerModesAfterLeave q objId rem chosen upTo))
+              (.finishPostStep (.resumeTriggerModesAfterLeave q objId minTotal maxTotal chosen))
           (g, .none)
       | .stackTriggerUnused objId _ _ =>
         if q == p then

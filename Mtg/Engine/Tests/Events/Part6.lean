@@ -550,10 +550,10 @@ section Phase29Item2EventAlignment
   let gSacNontoken := gBase.continueNontokenSacrifices #[p0] #[]
   let gRetarget := gStack.offerSpellRetarget p0 spellId 0
   let gHyde := gBase.applyTriggeredAbility p0 (.onStep Effect.stepHydeChoose) (some srcId)
-  let gDaredevil := gBase.offerExileTopHeroPump p0 (some srcId)
-  let gKingpin := gBase.offerPay2LifeToughness p0
+  let gDaredevil := gBase.applyTriggeredAbility p0 (.onYouAttacking Effect.youAttackingExileTopHeroPump) (some srcId)
+  let gKingpin := gBase.applyTriggeredAbility p0 (.onYouAttacking Effect.youAttackingPay2LifeToughness) (some srcId)
   let gVision := gBase.beginResolutionChoice p0 (.chooseOption (.mode .interp #[0, 1, 2])) "Choose a mode"
-  let gWall := gBase.offerMayCreateWall p0
+  let gWall := gBase.applyTriggeredAbility p0 (.onResource Effect.resourcePlusOneOnHeroesCreateWall) (some srcId)
   let gPayRefl := gBase.offerPayForReflexive p0 (some srcId) #[.colored .red]
     { targets := .anyTarget, body := Instruction.dealDamageFixed (.targetSlot 0) 2 } 1
   let gExCasts := gBase.offerExileCasts p0 #[srcId] 1
@@ -1490,7 +1490,7 @@ section Phase32Item1EventAlignment
   let emptyFramePoppedBeforeTargetsOk :=
     gBase.continuations.isEmpty &&
     gHkStack.continuations.size == 1 &&
-    (match gHkStack.pending with | .resolutionChoice q (.chooseOption (.mode (.stackTrigger _ 1 #[] true) ..)) => q == p0 | _ => false) &&
+    (match gHkStack.pending with | .resolutionChoice q (.chooseOption (.mode (.stackTrigger _ 0 1 #[]) ..)) => q == p0 | _ => false) &&
     gHkChoseNet.pending == .chooseTargets p0 &&
     gHkChoseNet.continuations.isEmpty
 
@@ -1634,7 +1634,7 @@ section Phase32Item2EventAlignment
 
   let upToModesLeaveOk :=
     (match gUpToReopen1.pending with
-     | .resolutionChoice q (.chooseOption (.mode (.stackTrigger oid 2 #[] true) ..)) =>
+     | .resolutionChoice q (.chooseOption (.mode (.stackTrigger oid 0 2 #[]) ..)) =>
        q == p0 && oid == upToObjId1
      | _ => false) &&
     gUpToLeaverConcede.pending == .none &&
@@ -1645,7 +1645,7 @@ section Phase32Item2EventAlignment
     nonEmptyFinalizedAnnounced &&
     (gUpToChosenAfterLeave.stack.find? (·.objectId == upToChosenId)).any (·.targetsAnnounced)
 
-  -- 2b. `.stackTrigger` (`upTo := true`, `.eventAmount` reflexive trigger) revalidation on `q != p`:
+  -- 2b. `.stackTrigger` (`0..max`, `.eventAmount` reflexive trigger) revalidation on `q != p`:
   --     (i) Re-opens `.stackTrigger` when modes remain choosable;
   --     (ii) Finalizes `chosen == #[1, 2]` (when `left == 3` and mode 0 `Net — Target creature`
   --          loses the only creature on the battlefield with `p1`), announcing `#[1, 2]` and
@@ -1674,11 +1674,11 @@ section Phase32Item2EventAlignment
       | _ => false
   let gHkNoneObj :=
     ((gBase.change (.pushContinuationFrame {})).change
-      (.pending (.resolutionChoice p0 (.chooseOption (.mode (.stackTrigger ⟨99999⟩ 2 #[] true)))))).concede p1
+      (.pending (.resolutionChoice p0 (.chooseOption (.mode (.stackTrigger ⟨99999⟩ 0 2 #[])))))).concede p1
 
   let hawkeyeLeaveOk :=
     (match gHkReopen1.pending with
-     | .resolutionChoice q (.chooseOption (.mode (.stackTrigger oid 2 #[] true) ..)) =>
+     | .resolutionChoice q (.chooseOption (.mode (.stackTrigger oid 0 2 #[]) ..)) =>
        q == p0 && oid == hkObjId1
      | _ => false) &&
     hkFinalizedAnnounced &&
@@ -1694,7 +1694,7 @@ section Phase32Item2EventAlignment
   let gUnusedGone := (gUnused0.ceaseToExist unusedObjId (cause := some testCause)).concede p1
   let gHydeOnStack :=
     ((gBase.change (.pushContinuationFrame {})).change
-      (.pending (.resolutionChoice p0 (.chooseOption (.mode (.stackTrigger unusedObjId 1 #[] false) #[0, 1])))))
+      (.pending (.resolutionChoice p0 (.chooseOption (.mode (.stackTrigger unusedObjId 1 1 #[]) #[0, 1])))))
   let gHydeGone := gHydeOnStack.concede p1
   let stackHydeAndUnusedOk :=
     (match gUnusedKeep.pending with
@@ -2253,9 +2253,9 @@ private def mustApply33i2 (g : Game) (p : PlayerId) (a : Action) : Game :=
       .endProposalAction]).playerLeavesGame p2).decideGameIfFinished.get!).afterTriggerTargetsChosen
   let gOverAfterTrigDirect := gOverBaseCont.afterTriggerTargetsChosen
   let gModePostDeparted :=
-    ((gLeftP1.change (.pushContinuationFrame {})).stepPostStep (.resumeTriggerModesAfterLeave p1 p0TrigId 1 #[])).runUntilIdleOrPrompt 0
+    ((gLeftP1.change (.pushContinuationFrame {})).stepPostStep (.resumeTriggerModesAfterLeave p1 p0TrigId 1 1 #[])).runUntilIdleOrPrompt 0
   let gUpToPostDeparted :=
-    ((gLeftP1.change (.pushContinuationFrame {})).stepPostStep (.resumeTriggerModesAfterLeave p1 p0TrigId 1 #[] (upTo := true))).runUntilIdleOrPrompt 0
+    ((gLeftP1.change (.pushContinuationFrame {})).stepPostStep (.resumeTriggerModesAfterLeave p1 p0TrigId 0 1 #[])).runUntilIdleOrPrompt 0
   let departedSeatGuardsOk :=
     (gTargetPostDeparted.findObject? p0TrigId).any (·.zone == .stack) &&
     gTargetPostDeparted.pending == .chooseTargets p0 &&
@@ -2401,24 +2401,24 @@ private def mustApply33i2 (g : Game) (p : PlayerId) (a : Action) : Game :=
   let gTrigModesAfterLeave := gTrigModesPicked0.concede p1
   let gTrigModesFinalize0 :=
     (gTrigModesAfterLeave.change (.pending .none)).stepPostStep
-      (.resumeTriggerModesAfterLeave p0 trigModesObjId 0 #[1, 2])
+      (.resumeTriggerModesAfterLeave p0 trigModesObjId 2 2 #[1, 2])
   let trigModesRevalOk :=
     (match gTrigModesAfterLeave.pending with
-     | .resolutionChoice q (.chooseOption (.mode (.stackTrigger oid 2 #[] false) ..)) =>
+     | .resolutionChoice q (.chooseOption (.mode (.stackTrigger oid 2 2 #[]) ..)) =>
        q == p0 && oid == trigModesObjId
      | _ => false) &&
     gTrigModesFinalize0.pending == .none &&
     (gTrigModesFinalize0.stack.find? (·.objectId == trigModesObjId)).any (·.targetsAnnounced)
 
-  -- (iii) `.resumeTriggerModesAfterLeave` (`upTo := true`):
+  -- (iii) `.resumeTriggerModesAfterLeave` (`0..max`):
   --       when `chosen` contained invalidated mode `0`, `validChosen` filters out `0` (re-opening when
   --       another legal mode remains choosable, or finalizing `validChosen` when none remain):
   let gUpToReopen :=
     ((gTrigModesAfterLeave.change (.pushContinuationFrame {})).change (.pending .none)).stepPostStep
-      (.resumeTriggerModesAfterLeave p0 trigModesObjId 0 #[0, 1] (upTo := true))
+      (.resumeTriggerModesAfterLeave p0 trigModesObjId 0 2 #[0, 1])
   let gUpToFilter :=
     ((gTrigModesAfterLeave.change (.pushContinuationFrame {})).change (.pending .none)).stepPostStep
-      (.resumeTriggerModesAfterLeave p0 trigModesObjId 0 #[0, 1, 2] (upTo := true))
+      (.resumeTriggerModesAfterLeave p0 trigModesObjId 0 3 #[0, 1, 2])
   let gHkNoCreatures := g3
   let gHkStack :=
     gHkNoCreatures.putReflexiveTrigger p0 none
@@ -2428,19 +2428,19 @@ private def mustApply33i2 (g : Game) (p : PlayerId) (a : Action) : Game :=
   -- Mode 0 (`Net — target creature`) is illegal on empty battlefield while modes 1 and 2 are legal:
   let gHkReopen :=
     ((gHkStack.change (.pushContinuationFrame {})).change (.pending .none)).stepPostStep
-      (.resumeTriggerModesAfterLeave p0 hkObjId 0 #[0, 2] (upTo := true))
+      (.resumeTriggerModesAfterLeave p0 hkObjId 0 2 #[0, 2])
   let gHkFiltered :=
     (gHkStack.change (.pending .none)).stepPostStep
-      (.resumeTriggerModesAfterLeave p0 hkObjId 0 #[0, 1, 2] (upTo := true))
+      (.resumeTriggerModesAfterLeave p0 hkObjId 0 3 #[0, 1, 2])
   let upToAndHkFilterOk :=
     (match gUpToReopen.pending with
-     | .resolutionChoice q (.chooseOption (.mode (.stackTrigger oid 1 #[1] true) ..)) =>
+     | .resolutionChoice q (.chooseOption (.mode (.stackTrigger oid 0 2 #[1]) ..)) =>
        q == p0 && oid == trigModesObjId
      | _ => false) &&
     gUpToFilter.pending == .none &&
     gUpToFilter.chosenModesOf (gUpToFilter.object! trigModesObjId) == #[1, 2] &&
     (match gHkReopen.pending with
-     | .resolutionChoice q (.chooseOption (.mode (.stackTrigger oid 1 #[2] true) ..)) =>
+     | .resolutionChoice q (.chooseOption (.mode (.stackTrigger oid 0 2 #[2]) ..)) =>
        q == p0 && oid == hkObjId
      | _ => false) &&
     gHkFiltered.pending == .none &&
@@ -3195,8 +3195,8 @@ section Phase34Item2EventAlignment
   --       `.resumeChooseTargetsAfterLeave`, and `.resumeProposalCostAfterLeave`.
   let gOverModePost := gOverProp.stepPostStep (.resumeChooseModeAfterLeave p0)
   let gOverTargPost := gOverProp.stepPostStep (.resumeChooseTargetsAfterLeave p0)
-  let gOverTrigModePost := (gOverProp.stepPostStep (.resumeTriggerModesAfterLeave p0 stackBoltId 1 #[])).runUntilIdleOrPrompt 0
-  let gOverUpToModePost := (gOverProp.stepPostStep (.resumeTriggerModesAfterLeave p0 stackBoltId 1 #[] (upTo := true))).runUntilIdleOrPrompt 0
+  let gOverTrigModePost := (gOverProp.stepPostStep (.resumeTriggerModesAfterLeave p0 stackBoltId 1 1 #[])).runUntilIdleOrPrompt 0
+  let gOverUpToModePost := (gOverProp.stepPostStep (.resumeTriggerModesAfterLeave p0 stackBoltId 0 1 #[])).runUntilIdleOrPrompt 0
   let gOverCostPost := gOverProp.stepPostStep (.resumeProposalCostAfterLeave p0 discP0Prompt)
 
   let simpleTrigAb : TriggeredAbility := TriggeredAbility.mkTrigger (.gainLife .you) (Effect.gainLife 1)
@@ -3209,9 +3209,9 @@ section Phase34Item2EventAlignment
       .pending .none ]
   let gP1TrigFinished := gP1TrigLeft.finishResolutionChoice
   let gDepartedTrigModes :=
-    (gP1TrigLeft.stepPostStep (.resumeTriggerModesAfterLeave p1 p1TrigId 1 #[])).runUntilIdleOrPrompt 0
+    (gP1TrigLeft.stepPostStep (.resumeTriggerModesAfterLeave p1 p1TrigId 1 1 #[])).runUntilIdleOrPrompt 0
   let gDepartedUpToModes :=
-    (gP1TrigLeft.stepPostStep (.resumeTriggerModesAfterLeave p1 p1TrigId 1 #[] (upTo := true))).runUntilIdleOrPrompt 0
+    (gP1TrigLeft.stepPostStep (.resumeTriggerModesAfterLeave p1 p1TrigId 0 1 #[])).runUntilIdleOrPrompt 0
 
   let gVanishedModePost := gVanishedProp.stepPostStep (.resumeChooseModeAfterLeave p0)
   let gVanishedTargPost := gVanishedProp.stepPostStep (.resumeChooseTargetsAfterLeave p0)

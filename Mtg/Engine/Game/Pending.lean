@@ -399,9 +399,9 @@ inductive ModeChoiceTarget where
   | interp (isLibrary : Bool := false) (topLabel : String := "top")
       (cardId? : Option ObjectId := none) (recordDilemma : Bool := false)
       (defaultIdx : Nat := 0) (subjectPlayer? : Option PlayerId := none)
-  /-- Choose modes for modal triggered ability `objectId` being put on stack (CR 603.3c / 700.2). -/
-  | stackTrigger (objectId : ObjectId) (remaining : Nat) (chosen : Array Nat := #[])
-      (upTo : Bool := false)
+  /-- Choose between `minTotal` and `maxTotal` distinct modes total for modal
+  triggered ability `objectId` being put on stack (CR 603.3c / 700.2). -/
+  | stackTrigger (objectId : ObjectId) (minTotal maxTotal : Nat) (chosen : Array Nat := #[])
   /-- Choose an unused mode for `objectId` as it is put on stack (CR 603.3c / 700.2b,g). -/
   | stackTriggerUnused (objectId : ObjectId) (sourceId : Option ObjectId) (lifetime : Bool)
   /-- CR 614.6 draw replacement: choose land (0), nonland (1), or decline if `optional`. -/
@@ -409,6 +409,19 @@ inductive ModeChoiceTarget where
       (firstOfYourDrawStep : Bool) (origCause : Option EventCause := none)
       (replacedCause : Option EventCause := none)
 deriving Inhabited, BEq
+
+/-- Human-readable mode-selection prompt for `ModeChoiceTarget.stackTrigger`. -/
+def ModeChoiceTarget.triggerModePrompt (minTotal maxTotal chosenCount : Nat) : String :=
+  let need := minTotal - chosenCount
+  let rem := maxTotal - chosenCount
+  if need == 0 then
+    s!"choose up to {rem} mode(s), or decline to finish"
+  else if need == rem then
+    if need == 1 then "choose a mode"
+    else if need == 2 then "choose two modes"
+    else s!"choose {need} modes"
+  else
+    s!"choose {need} to {rem} modes"
 
 /-- Semantic kind for `ResolutionChoice.chooseOption`. -/
 inductive OptionChoiceKind where

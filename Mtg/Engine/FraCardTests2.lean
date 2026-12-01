@@ -115,7 +115,7 @@ creature spell; it returns untapped with no counters. -/
   let g := addPermanent afterDraw grizzlyBears me me
   let g := stackTriggers (enterPermanent g fateshaperAspirant me)
   match pendingFra g with
-  | some (.chooseOption (.mode (.stackTrigger _ 1 ..) ..)) =>
+  | some (.chooseOption (.mode (.stackTrigger _ 1 1 ..) ..)) =>
     let g := mustApply g me (.chooseMode 1)
     let g := match g.pending with
       | .chooseTargets _ => mustApply g me (tgt g "Grizzly Bears")

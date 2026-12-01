@@ -110,44 +110,6 @@ def finishArtifactCopyTokens (g : Game) : Game :=
                 (.layered (.objects #[tok.id]) (.ptSet 2 2) .indefinite)
             g.logMsg s!"{g.name tok} becomes a 2/2 Robot Villain creature after it enters") g
 
-/-- Finish pumping Daredevil after `exileTopPlayThisTurn` completes (MSH 685). -/
-def finishDaredevilExile (g : Game) (sourceId : Option ObjectId)
-    (top? : Option ObjectId) : Game :=
-  match top?.bind (fun fid => g.followMovedToZone? fid (· == .exile)) with
-  | some moved =>
-    if g.hasSubtype moved .hero then
-      g.withSourceOnBattlefield sourceId (fun g src => g.pumpPermanent src 2 1)
-        "Daredevil is no longer on the battlefield"
-    else g
-  | none => g
-
-/-- Exile the top card of your library. A Hero card pumps Daredevil. The
-exiled card may be played this turn either way (MSH 685). -/
-def applyDaredevilExile (g : Game) (controller : PlayerId) (sourceId : Option ObjectId) : Game :=
-  let top? := (g.player controller).library.back?
-  let g := g.exileTopPlayThisTurn controller 1
-  g.finishDaredevilExile sourceId top?
-
-/-- The Vision's chosen mode that hasn't been chosen yet this turn.
-0 double strike, 1 indestructible, 2 draw. -/
-def applyVisionMode (g : Game) (controller : PlayerId) (sourceId : ObjectId) (mode : Nat) : Game :=
-  let chosen := g.modesChosenThisTurn sourceId
-  if chosen.contains mode || chosen.size >= 3 then
-    g.logMsg "The Vision's ability is removed from the stack with no effect"
-  else
-    match (g.findObject? sourceId).filter (·.isOnBattlefield) with
-    | none =>
-      if mode == 2 then g.draw controller 1
-      else g.logMsg "The Vision is no longer in play"
-    | some src =>
-      let g := g.record (GameEvent.triggerModeChosen g.turnNumber src.id mode)
-      if mode == 0 then
-        g.createEffect (.keywordsUntilEot src.id #[Keyword.doubleStrike])
-      else if mode == 1 then
-        g.createEffect (.keywordsUntilEot src.id #[Keyword.indestructible])
-      else
-        g.draw controller 1
-
 /-- Commit staged multi-slot retarget choices on `spellId` after all slots have
 been answered (CR 115.3 / 115.7d / MSH 722). -/
 def commitStagedSpellTargets (g : Game) (spellId : ObjectId) (staged : Array Target) : Game :=
@@ -202,46 +164,6 @@ def setSpellTargetAt (g : Game) (spellId : ObjectId) (index : Nat) (neu : Target
       else
         g.logMsg "That target stays unchanged"
 
-/-- You may exile the top card of your library. A Hero card gives the source
-+2/+1 until end of turn, and the card may be played this turn (Daredevil). -/
-def offerExileTopHeroPump (g : Game) (controller : PlayerId)
-    (sourceId : Option ObjectId) : Game :=
-  let onYes : Instruction :=
-    .bind ⟨0⟩
-      (.moveZone (.topOfLibrary .you (.const 1)) .exile .exile
-        { grantPlayPerm? := some { duration := .untilEndOfTurn, landsAllowed := true } })
-      (Instruction.ifThen (.exists (.filter (.stepObjects ⟨0⟩) (.hasSubtype (.literal .hero))))
-        (.installEffect (.applyContinuous .untilEndOfTurn .this (.modifyPT (.const 2) (.const 1)))))
-  let g := g.chainTask (.interp {
-    ctx := { controller, sourceId }
-    queue := #[]
-    stack := #[.onBoolChoice onYes .noop] })
-  g.beginResolutionChoice controller
-    (.chooseBool "may exile the top card of your library (accept), or decline"
-      (defaultAns := .accept) (sourceId := sourceId)
-      (guard := { declineLog? := some s!"{(g.player controller).name} doesn't exile the top card" }))
-    "You may exile the top card of your library"
-
-/-- You may pay 2 life. If you do, creatures you control assign combat damage
-equal to their toughness this turn (The Kingpin of Crime). -/
-def offerPay2LifeToughness (g : Game) (controller : PlayerId) : Game :=
-  if g.canPayLife controller 2 then
-    let onYes : Instruction :=
-      .installEffect (.applyRule .untilEndOfTurn (.combat (.assignCombatDamageByToughness
-        { zones := .battlefield, pred := .all #[.hasType .creature, .controlledBy .you] } true)))
-    let g := g.chainTask (.interp {
-      ctx := { controller }
-      queue := #[]
-      stack := #[.onBoolChoice onYes .noop] })
-    g.beginResolutionChoice controller
-      (.chooseBool "may pay 2 life (accept), or decline"
-        (cost? := some { items := #[.payLife (.const 2)] })
-        (defaultAns := .decline)
-        (guard := { declineLog? := some "The Kingpin's cost wasn't paid" }))
-      "You may pay 2 life"
-  else
-    g.logMsg "The Kingpin's cost wasn't paid"
-
 /-- Copy the spell that caused this trigger and ask for new targets if targeted
 (CR 707.10c / 800.4d). -/
 def copyCastTriggerSpell (g : Game) (controller : PlayerId) : Game :=
@@ -258,16 +180,6 @@ def copyCastTriggerSpell (g : Game) (controller : PlayerId) : Game :=
         else g
       | none => g
   | none => g
-
-/-- You may create a 0/4 Wall creature token with defender. -/
-def offerMayCreateWall (g : Game) (controller : PlayerId) : Game :=
-  let g := g.chainTask (.interp {
-    ctx := { controller }
-    queue := #[]
-    stack := #[.onBoolChoice (.create (.tokens .you (.const 1) .wall04defender {})) .noop] })
-  g.beginResolutionChoice controller
-    (.chooseBool "may create 1 token(s) (accept or decline)" (defaultAns := .accept))
-    s!"{(g.player controller).name} may create a 0/4 Wall creature token with defender"
 
 /-- Put the targeted creature into its owner's library, second from the top
 or on the bottom (Trickster's Stratagem). -/

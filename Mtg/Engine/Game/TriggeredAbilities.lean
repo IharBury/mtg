@@ -201,19 +201,19 @@ def applyTriggeredAbility (g : Game) (controller : PlayerId) (ab : TriggeredAbil
       !g.triggerInterveningHolds controller ab sourceId targets lastKnownPower
         (g.resolvingAbilityObject?.bind (·.triggerCauseId))
         (g.resolvingAbilityObject?.bind (·.triggerCauseStatus)) then
-    let equipCount : ValueExpr :=
-      ValueExpr.count (.inZones .battlefield (.all #[.hasSubtype (.literal .equipment), .attachedTo .this]))
-    if ab.effect.body == Instruction.dealDamageFixed (.players (.target 0)) 1 then
-      g.logMsg "Human Torch's ability has no effect"
-    else if ab.effect.body == Instruction.drawFixed 1 then
-      g.logMsg "No artifact entered under your control this turn. Iron Man's ability doesn't trigger."
-    else if ab.effect.body ==
-        Instruction.draw (.binary .max (.const 0) (.binary .sub (.const 10) (.playerMetric .handSize .you))) then
+    let srcName := g.effectSourceName sourceId
+    match ab.interveningIf? with
+    | some (.turnHistory (.eventOccurredThisTurn .you (.permanentEntered (.hasType .artifact)))) =>
+      g.logMsg s!"No artifact entered under your control this turn. {srcName}'s ability has no effect."
+    | some (.cmp .lt (.playerMetric .handSize .you) (.const 10)) =>
       g.logMsg "You already have ten or more cards in hand"
-    else if ab.effect.body ==
-        .seq #[Instruction.loseLife equipCount .opponents, Instruction.gainLife equipCount] then
-      g.logMsg s!"{g.effectSourceName sourceId} isn't equipped"
-    else g
+    | some (.all #[.exists .this, .forAll .this (.hasAttachment { zones := .battlefield, pred := .hasSubtype (.literal sub) })]) =>
+      if sub == CardSubtype.equipment then
+        g.logMsg s!"{srcName} isn't equipped"
+      else
+        g.logMsg s!"{srcName}'s ability has no effect"
+    | _ =>
+      g.logMsg s!"{srcName}'s ability has no effect"
   else
     let chosenX := g.resolvingAbility.bind g.chosenXOf? <|> sourceId.bind g.chosenXOf?
     let run (g : Game) : Game :=

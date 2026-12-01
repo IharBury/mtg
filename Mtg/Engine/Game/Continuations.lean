@@ -237,7 +237,7 @@ partial def stepPostStep (g : Game) (step : PostStep) : Game :=
             let g := g.ceaseToExist obj.id (cause := some (.gameRule .triggeredAbility))
               |>.logMsg s!"{objName}'s triggered ability has no legal target and is removed from the stack (CR 603.3d)"
             g.afterTriggerTargetsChosen
-  | .resumeTriggerModesAfterLeave p objectId remaining chosen upTo =>
+  | .resumeTriggerModesAfterLeave p objectId minTotal maxTotal chosen =>
     let finishMode (g1 : Game) : Game := g1.ensureControlOwner g1.activePlayer
     if g.over || !g.stillInGame p then finishMode g
     else
@@ -245,17 +245,21 @@ partial def stepPostStep (g : Game) (step : PostStep) : Game :=
       | none => finishMode g
       | some obj =>
         if obj.zone != .stack then finishMode g
-        else if upTo then
+        else
           let modes := g.triggerModesOf obj
           let validChosen := chosen.filter (fun i =>
             modes[i]?.any (g.triggerModeChoosable p obj))
-          let rem := remaining + (chosen.size - validChosen.size)
+          let maxEff := Nat.min maxTotal modes.size
           let avail : Array Nat := ((List.range modes.size).filter fun i =>
             !validChosen.contains i && (modes[i]?.any (g.triggerModeChoosable p obj))).toArray
-          if rem > 0 && !avail.isEmpty then
+          if validChosen.size + avail.size < minTotal || maxEff < minTotal then
+            let objName := g.name obj
+            finishMode (g.ceaseToExist obj.id (cause := some (.gameRule .noLegalMode))
+              |>.logMsg s!"{objName}'s triggered ability has too few legal modes and is removed from the stack (CR 603.3c)")
+          else if validChosen.size < maxEff && !avail.isEmpty then
             g.change (.pending (.resolutionChoice p (.chooseOption (.mode
-              (.stackTrigger obj.id rem validChosen true) avail
-              s!"choose up to {rem} mode(s), or decline"))))
+              (.stackTrigger obj.id minTotal maxEff validChosen) avail
+              (ModeChoiceTarget.triggerModePrompt minTotal maxEff validChosen.size)))))
           else if validChosen.isEmpty then
             let noop : Effect := { body := .noop }
             let g := g.record (GameEvent.announced g.turnNumber obj.id (modes := #[]))
@@ -272,30 +276,6 @@ partial def stepPostStep (g : Game) (step : PostStep) : Game :=
               let g := g.changeObject obj.id (.abilityEffect (some eff))
               let g := if !eff.requiresTarget then g.change (.stackEntry obj.id (.targetsAnnounced true)) else g
               finishMode g
-        else
-          let tModes := g.triggerModesOf obj
-          let validChosen := chosen.filter (fun i =>
-            tModes[i]?.any (g.triggerModeChoosable p obj))
-          let needed := remaining + (chosen.size - validChosen.size)
-          let avail : Array Nat := ((List.range tModes.size).filter fun i =>
-            !validChosen.contains i && (tModes[i]?.any (g.triggerModeChoosable p obj))).toArray
-          if needed == 0 then
-            let sorted := validChosen.qsort (· < ·)
-            let g := g.record (GameEvent.announced g.turnNumber obj.id (modes := sorted))
-            match combineTriggerModes (tModes.map (fun m => g.expandEachOpponentEffect p m (some obj.id))) sorted with
-            | none => finishMode g
-            | some eff =>
-              let g := g.changeObject obj.id (.abilityEffect (some eff))
-              let g := if !eff.requiresTarget then g.change (.stackEntry obj.id (.targetsAnnounced true)) else g
-              finishMode g
-          else if avail.size < needed then
-            let objName := g.name obj
-            finishMode (g.ceaseToExist obj.id (cause := some (.gameRule .noLegalMode))
-              |>.logMsg s!"{objName}'s triggered ability has too few legal modes and is removed from the stack (CR 603.3c)")
-          else
-            g.change (.pending (.resolutionChoice p (.chooseOption (.mode
-              (.stackTrigger obj.id needed validChosen false) avail
-              s!"choose {needed} mode(s)"))))
   | .resumeProposalCostAfterLeave p savedP =>
     if g.proposalCostPromptStillPayable p savedP then
       g.change (.pending savedP)

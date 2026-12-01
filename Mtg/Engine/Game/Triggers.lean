@@ -36,21 +36,38 @@ def triggerModeChoosable (g : Game) (p : PlayerId) (obj : GameObject) (e : Effec
   divOk && (!e.requiresTarget || spec.allowsZero ||
     g.effectHasEnoughTargets p e obj.sourceId stackSelf)
 
-/-- Ask for the modes of a modal triggered ability just put on the stack. -/
-def beginTriggerModeChoice (g : Game) (p : PlayerId) (obj : GameObject) (count : Nat) : Game :=
+/-- Ask for the modes of a modal triggered ability just put on the stack
+(CR 603.3c / 700.2), enforcing invariant total bounds `(minTotal, maxTotal)`. -/
+def beginTriggerModeChoice (g : Game) (p : PlayerId) (obj : GameObject)
+    (minTotal : Nat) (maxTotal : Nat := minTotal) : Game :=
   let modes := g.triggerModesOf obj
   let choosable := modes.filter (g.triggerModeChoosable p obj)
-  if choosable.size < count then
+  let maxEff := Nat.min maxTotal modes.size
+  if choosable.size < minTotal || maxEff < minTotal then
     let objName := g.name obj
     let g := g.ceaseToExist obj.id (cause := some (.gameRule .noLegalMode))
     let detail :=
       if choosable.isEmpty then "has no mode that can be chosen"
-      else s!"has fewer than {count} modes that can be chosen"
+      else s!"has fewer than {minTotal} modes that can be chosen"
     g.logMsg s!"{objName} {detail} and is removed from the stack (CR 603.3c / 700.2b)"
+  else if maxEff == 0 || choosable.isEmpty then
+    let noop : Effect := { body := .noop }
+    let g := g.record (GameEvent.announced g.turnNumber obj.id (modes := #[]))
+    let g := g.changes #[
+      .object obj.id (.abilityEffect (some noop)),
+      .stackEntry obj.id (.targetsAnnounced true)]
+    g.logMsg s!"{(g.player p).name} chooses 0 modes for {g.name obj} (CR 603.3c)"
   else
-    let what := if count == 2 then "two modes" else "a mode"
+    let prompt := ModeChoiceTarget.triggerModePrompt minTotal maxEff 0
+    let what :=
+      if minTotal == 0 then s!"up to {maxEff} mode(s)"
+      else if minTotal == maxEff then
+        if minTotal == 2 then "two modes"
+        else if minTotal == 1 then "a mode"
+        else s!"{minTotal} modes"
+      else s!"{minTotal} to {maxEff} modes"
     g.beginResolutionChoice p
-      (.chooseOption (.mode (.stackTrigger obj.id count #[] false) #[] s!"choose {what}"))
+      (.chooseOption (.mode (.stackTrigger obj.id minTotal maxEff #[]) #[] prompt))
       s!"{(g.player p).name} chooses {what} for {g.name obj} (CR 603.3c)"
 
 /-- Put a triggered ability of `source` onto the stack (CR 603.3). A modal
@@ -123,21 +140,7 @@ def putTriggeredAbilityOnStack (g : Game) (controller : PlayerId) (source : Game
             (lastKnownPower.map Int.toNat).getD 0
           else
             (source.chosenX.orElse (fun _ => g.chosenXOf? source.id)).getD 0
-        let modes := g.triggerModesOf obj
-        let choosable := modes.filter (g.triggerModeChoosable controller obj)
-        let maxModes := Nat.min cap modes.size
-        if maxModes == 0 || choosable.isEmpty then
-          let noop : Effect := { body := .noop }
-          let g := g.record (GameEvent.announced g.turnNumber obj.id (modes := #[]))
-          let g := g.changes #[
-            .object obj.id (.abilityEffect (some noop)),
-            .stackEntry obj.id (.targetsAnnounced true)]
-          g.logMsg s!"{(g.player controller).name} chooses 0 modes for {g.name obj} (CR 603.3c)"
-        else
-          g.beginResolutionChoice controller
-            (.chooseOption (.mode (.stackTrigger obj.id maxModes #[] true) #[]
-              s!"choose up to {maxModes} mode(s), or decline to finish"))
-            s!"{(g.player controller).name} chooses up to {maxModes} mode(s) for {g.name obj} (CR 603.3c)"
+        g.beginTriggerModeChoice controller obj 0 cap
       else if ms.unusedThisTurn || ms.unusedEver then
         let lifetime := ms.unusedEver
         let memory :=
@@ -169,8 +172,24 @@ def putTriggeredAbilityOnStack (g : Game) (controller : PlayerId) (source : Game
               s!"choose an unused mode {available}"))
             prompt
       else
-        let n := (ms.minModes.evalConst?.getD 1).toNat
-        g.beginTriggerModeChoice controller obj n
+        let env : EvalEnv := {
+          controller
+          sourceId := srcIdOpt
+          sourceSnapshot := some srcSnap
+          triggerSubjectId := (cause.map (·.id)).orElse (fun _ => causeId)
+          triggerSubjectIds := causeIds
+          chosenX := (source.chosenX.orElse (fun _ => g.chosenXOf? source.id)).getD 0
+          eventAmount := lastKnownPower.getD 0
+        }
+        let (minExpr, maxExpr) :=
+          match ms.altCountIf? with
+          | some (cond, altMin, altMax) =>
+            if EvalExpr.evalCondition g env cond then (altMin, altMax)
+            else (ms.minModes, ms.maxModes)
+          | none => (ms.minModes, ms.maxModes)
+        let minTotal := (EvalExpr.evalValue g env minExpr).toNat
+        let maxTotal := max minTotal (EvalExpr.evalValue g env maxExpr).toNat
+        g.beginTriggerModeChoice controller obj minTotal maxTotal
 
 /-- True when this trigger would be put on the stack with no legal target (CR 603.3d). -/
 def triggerHasNoLegalTarget (g : Game) (controller : PlayerId) (ab : TriggeredAbility)

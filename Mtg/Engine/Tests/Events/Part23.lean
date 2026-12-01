@@ -134,7 +134,7 @@ section Phase57Item1EventAlignment
     gAfterTrigRun.tasks.isEmpty &&
     gAfterTrigRun.priority == p2
   let resumeTrigTask : TaskFrame :=
-    .work (.finishPostStep (.resumeTriggerModesAfterLeave p1 ⟨9999⟩ 1 #[]))
+    .work (.finishPostStep (.resumeTriggerModesAfterLeave p1 ⟨9999⟩ 1 1 #[]))
   let gResumeTrigQueued := gTrigDone0.pushTask resumeTrigTask
   let gResumeTrigRun := gResumeTrigQueued.runUntilIdleOrPrompt 0
   let resumeTrigWiredOk :=
