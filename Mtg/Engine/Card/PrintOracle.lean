@@ -791,40 +791,51 @@ private def printInspectLibrary (ctx : PrintCtx) (targets : TargetSpec) (spec : 
       | first :: rest => String.intercalate ". " (first :: rest.map capitalizeAscii)
   applyCap ctx combined
 
+private def pushSlot (acc : Array Nat) (i : Nat) : Array Nat :=
+  if acc.contains i then acc else acc.push i
+
 private def mergeSlots (a b : Array Nat) : Array Nat :=
-  b.foldl (fun acc x => if acc.contains x then acc else acc.push x) a
+  b.foldl pushSlot a
 
-private partial def predMentionedSlots : ObjectPred → Array Nat
-  | .all xs | .any xs => xs.foldl (fun acc p => mergeSlots acc (predMentionedSlots p)) #[]
-  | .not p => predMentionedSlots p
-  | .controlledBy pf | .ownedBy pf => playerPredMentionedSlots pf.pred
-  | .sameAs (.target i) | .otherThan (.target i) => #[i]
-  | _ => #[]
-where
-  playerPredMentionedSlots : PlayerPred → Array Nat
-    | .matchesExpr (.target i) => #[i]
-    | .all xs | .anyOf xs => xs.foldl (fun acc p => mergeSlots acc (playerPredMentionedSlots p)) #[]
-    | .not p => playerPredMentionedSlots p
-    | _ => #[]
+private def mentionedSlotsFold : AstFold (Array Nat) := {
+  expr := {
+    onObjectRef := fun r acc =>
+      match r with
+      | .target i => pushSlot acc i
+      | _ => acc
+    onPlayerExpr := fun p acc =>
+      match p with
+      | .target i => pushSlot acc i
+      | _ => acc
+    onObjectExpr := fun o acc =>
+      match o with
+      | .target i => pushSlot acc i
+      | .allTargets => pushSlot acc 0
+      | _ => acc
+  }
+  onRecipientExpr := fun r acc =>
+    match r with
+    | .targetSlot i => pushSlot acc i
+    | .allTargets => pushSlot acc 0
+    | _ => acc
+  skipEffect := fun eff => eff.hasOwnTargets
+  skipActivated := fun ab => ab.effect.hasOwnTargets
+}
 
-private partial def objMentionedSlots : ObjectExpr → Array Nat
-  | .target i => #[i]
-  | .allTargets => #[0]
-  | .inZones zs pred =>
-    let zSlots := match zs.owner with | .ofPlayer (.target i) => #[i] | _ => #[]
-    mergeSlots zSlots (predMentionedSlots pred)
-  | .topOfLibrary w _ =>
-    match w with | .target i => #[i] | _ => #[]
-  | .targetsOf o | .linkedExile o | .linkedObjects o | .filter o _ | .extremum _ _ o =>
-    objMentionedSlots o
-  | .union xs => xs.foldl (fun acc x => mergeSlots acc (objMentionedSlots x)) #[]
-  | .diff a b => mergeSlots (objMentionedSlots a) (objMentionedSlots b)
-  | _ => #[]
+private def objMentionedSlots (o : ObjectExpr) : Array Nat :=
+  mentionedSlotsFold.expr.foldObjectExpr #[] o
 
-private def playerMentionedSlots : PlayerExpr → Array Nat
-  | .target i => #[i]
-  | .controllerOf o | .ownerOf o => objMentionedSlots o
-  | _ => #[]
+private def playerMentionedSlots (p : PlayerExpr) : Array Nat :=
+  mentionedSlotsFold.expr.foldPlayerExpr #[] p
+
+private def ruleModMentionedSlots (r : RuleModification) : Array Nat :=
+  mentionedSlotsFold.foldRuleModification #[] r
+
+private def trigPatMentionedSlots (p : TriggerPattern) : Array Nat :=
+  mentionedSlotsFold.foldTriggerPattern #[] p
+
+private def instrMentionedSlots (i : Instruction) : Array Nat :=
+  mentionedSlotsFold.foldInstruction #[] i
 
 private def printSearchLibrary (ctx : PrintCtx) (targets : TargetSpec) (spec : SearchLibrarySpec)
     (anaphor0 : Array Nat := #[]) : String :=
@@ -887,81 +898,6 @@ private def printDividedAmong (maxTargets : Nat) : String :=
   else if maxTargets == 2 then "one or two targets"
   else if maxTargets == 1 then "one target"
   else s!"up to {maxTargets} targets"
-
-private def ruleModMentionedSlots : RuleModification → Array Nat
-  | .player (.maxHandSize w _) | .player (.additionalLands w _) | .player (.cantGainLife w)
-  | .player (.cantLoseGame w) | .player (.dontLoseForZeroLife w) | .player (.cantWinGame w)
-  | .player (.cantSacrifice w _) | .player (.cantAttack w) | .player (.hexproof w _)
-  | .player (.protectionFrom w _) | .player (.cantCastSpells w _)
-  | .player (.lifeTotalCantChange w) | .player (.forbidAbilityActivation w _)
-  | .player (.gainDesignation w _) | .player (.controlPlayer w) =>
-    predMentionedSlots.playerPredMentionedSlots w.pred
-  | .trigger (.extraTrigger sc _ _) => predMentionedSlots sc.pred
-  | _ => #[]
-
-private partial def trigPatMentionedSlots : TriggerPattern → Array Nat
-  | .zoneChange p _ _ _ _ | .sacrifice _ p | .becomesTapped p _ _ _ | .becomesUntapped p
-  | .phasesOut p | .becomesUnattached p _ | .controlLost p _ | .putCounters _ _ p
-  | .attacks p _ _ _ _ | .blocks p | .becomesBlocked p | .damageDealt p _ _ _ _
-  | .castSpell _ p _ _ _ _ _ | .activateAbility _ p _ | .spellCountered p
-  | .stackObjectResolves p | .abilityTriggers p => predMentionedSlots p
-  | .whenCond inner _ => trigPatMentionedSlots inner
-  | .or a b => mergeSlots (trigPatMentionedSlots a) (trigPatMentionedSlots b)
-  | _ => #[]
-
-private partial def instrMentionedSlots : Instruction → Array Nat
-  | .moveZone o _ _ mods =>
-    let base := objMentionedSlots o
-    let chSlots := match mods.choice? with
-      | some ch => match ch.chooser with | .player p => playerMentionedSlots p | _ => #[]
-      | none => #[]
-    let gpSlots := match mods.grantPlayPerm?.bind (·.beneficiary?) with
-      | some p => playerMentionedSlots p
-      | none => #[]
-    mergeSlots (mergeSlots base chSlots) gpSlots
-  | .permanent (.setTapped o _ _) | .permanent (.modifyCounters _ o _)
-  | .permanent (.transform o) | .permanent (.turnFaceUp o)
-  | .permanent (.phaseOut o _) | .permanent (.setDesignation o _ _)
-  | .permanent (.assimilate o _ _) | .permanent (.reselectAttackTarget o _)
-  | .permanent (.shareKeywords _ o _ _) => objMentionedSlots o
-  | .permanent (.attach a b _) => mergeSlots (objMentionedSlots a) (objMentionedSlots b)
-  | .damage (.deal s to amt _) =>
-    let base := objMentionedSlots s
-    let _ := amt
-    match to with
-    | .targetSlot i => mergeSlots base #[i]
-    | .objects o => mergeSlots base (objMentionedSlots o)
-    | .players p => mergeSlots base (playerMentionedSlots p)
-    | .both o p => mergeSlots (mergeSlots base (objMentionedSlots o)) (playerMentionedSlots p)
-    | .allTargets => mergeSlots base #[0]
-  | .damage (.fight a b _) => mergeSlots (objMentionedSlots a) (objMentionedSlots b)
-  | .life (.gain p _) | .life (.lose p _) | .life (.set p _) => playerMentionedSlots p
-  | .player (.drawCards p _) | .player (.scry p _) | .player (.surveil p _)
-  | .player (.shuffle p) | .player (.discover p _) | .player (.setStatus p _ _) => playerMentionedSlots p
-  | .player (.searchLibrary spec) =>
-    let zSlots := match spec.zones.owner with | .ofPlayer p => playerMentionedSlots p | _ => #[]
-    mergeSlots (playerMentionedSlots spec.searcher) zSlots
-  | .player (.reveal p o _) => mergeSlots (playerMentionedSlots p) (objMentionedSlots o)
-  | .player (.explore o) | .player (.connive o) => objMentionedSlots o
-  | .create (.tokens p _ spec _) =>
-    let refSlots := match spec with | .copyOf ref _ => objMentionedSlots ref | _ => #[]
-    mergeSlots (playerMentionedSlots p) refSlots
-  | .stack (.counterStack o _ _) | .stack (.copyStackObject o _ _)
-  | .stack (.chooseNewTargets o _) => objMentionedSlots o
-  | .stack (.mayCastOrPlay o gp) =>
-    let gpSlots := match gp.beneficiary? with | some p => playerMentionedSlots p | none => #[]
-    mergeSlots (objMentionedSlots o) gpSlots
-  | .installEffect (.applyContinuous _ aff _) => objMentionedSlots aff
-  | .installEffect (.applyRule _ r) => ruleModMentionedSlots r
-  | .installEffect (.createDelayedTrigger spec) =>
-    mergeSlots (trigPatMentionedSlots spec.pattern) (instrMentionedSlots spec.effect.body)
-  | .seq steps => steps.foldl (fun acc s => mergeSlots acc (instrMentionedSlots s)) #[]
-  | .bind _ s c => mergeSlots (instrMentionedSlots s) (instrMentionedSlots c)
-  | .ifCond _ t e => mergeSlots (instrMentionedSlots t) (instrMentionedSlots e)
-  | .optional p _ y n _ =>
-    mergeSlots (mergeSlots (playerMentionedSlots p) (instrMentionedSlots y)) (instrMentionedSlots n)
-  | .unlessPays p _ u => mergeSlots (playerMentionedSlots p) (instrMentionedSlots u)
-  | _ => #[]
 
 
 /-- Shared modal header string used by spell, activated, triggered, and `CardDef` printing. -/
@@ -2018,7 +1954,9 @@ private partial def printTokenCreatePhrase (t : TokenSpec) (n : Nat) (tapped := 
     s!"create {englishNumber n} {tappedS}{printTokenPluralNoun t}"
 
 
-private partial def printReplSpec (ctx : PrintCtx) (targets : TargetSpec) : StaticReplacementSpec → String
+private partial def printReplSpec (ctx : PrintCtx) (targets : TargetSpec)
+    (spec : StaticReplacementSpec) (anaphor0 : Array Nat := #[]) : String :=
+  match spec with
   | .entersTapped s none =>
     let sStr := match s with | .self => ctx.selfRef | .matching f => toOracleStr f { ctx with capitalize := false }
     s!"{sStr} enters tapped"
@@ -2038,7 +1976,8 @@ private partial def printReplSpec (ctx : PrintCtx) (targets : TargetSpec) : Stat
   | .exileInsteadOfDying sc bonus? =>
     let bS := match bonus? with | some tok => s!" and {printTokenCreatePhrase tok 1}" | none => ""
     if sc == { zones := .battlefield, pred := .sameAs (.target 0) } then
-      s!"if that creature would die this turn, exile it instead{bS}"
+      let subj := if anaphor0.contains 0 then "that creature" else printSlotRef targets 0 "target creature"
+      s!"if {subj} would die this turn, exile it instead{bS}"
     else
       s!"if {toOracleStr sc { ctx with capitalize := false }} would die, exile it instead{bS}"
   | .saveFromDestroyRemoveCounters sc k =>
@@ -2061,14 +2000,14 @@ private partial def printReplSpec (ctx : PrintCtx) (targets : TargetSpec) : Stat
     let sStr :=
       match s with
       | .self => ctx.selfRef
-      | .matching { pred := .sameAs (.target i), .. } => printObjRef ctx targets (.target i)
+      | .matching { pred := .sameAs (.target i), .. } => printObjRef ctx targets (.target i) anaphor0
       | .matching f => toOracleStr f { ctx with capitalize := false }
     s!"prevent all damage that would be dealt by {sStr}"
   | .preventDamage s (some amt) =>
     let sStr :=
       match s with
       | .self => ctx.selfRef
-      | .matching { pred := .sameAs (.target i), .. } => printObjRef ctx targets (.target i)
+      | .matching { pred := .sameAs (.target i), .. } => printObjRef ctx targets (.target i) anaphor0
       | .matching f => toOracleStr f { ctx with capitalize := false }
     s!"prevent the next {printVal ctx amt} damage that would be dealt to {sStr}"
   | .preventDamageToPlayer w none =>
@@ -2090,7 +2029,7 @@ private partial def printReplSpec (ctx : PrintCtx) (targets : TargetSpec) : Stat
   | .replaceDrawWithRevealUntil _ opt =>
     s!"if you would draw a card, you {if opt then "may instead" else "instead"} choose land or nonland and reveal cards from the top of your library until you reveal a card of the chosen kind"
   | .all xs =>
-    String.intercalate ". " (xs.toList.map fun x => printReplSpec ctx targets x)
+    String.intercalate ". " (xs.toList.map fun x => printReplSpec ctx targets x anaphor0)
 
 
 partial def printInstructionWith (ctx : PrintCtx) (targets : TargetSpec) (i : Instruction)
@@ -2863,7 +2802,7 @@ partial def printInstructionWith (ctx : PrintCtx) (targets : TargetSpec) (i : In
         else s!"{rS} {durS}"
     applyCap ctx base
   | .installEffect (.applyReplacement dur spec) =>
-    let sS := printReplSpec ctx targets spec
+    let sS := printReplSpec ctx targets spec anaphor0
     let durS := toOracleStr dur { ctx with capitalize := false }
     let base :=
       if durS.isEmpty || sS.contains durS || (dur == .untilEndOfTurn && sS.contains "this turn") then sS

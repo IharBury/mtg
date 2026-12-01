@@ -1171,17 +1171,11 @@ private def staticMayAffectTargetLayer6 (src target : GameObject) (pred : Static
       staticTransitivelyGrants (fun s => staticMayAffectZone zk s && pred s) 3 ab
   else false
 
-private def zoneOwnerMentionsKeyword : ZoneOwnerSpec → Bool
-  | .any => false
-  | .matching pf => playerPredMentionsKeyword pf.pred
-  | .ofPlayer pe => playerExprMentionsKeyword pe
-
 private def isKwDepL6Static : Nat → StaticAbility → Bool
   | 0, _ => false
   | fuel + 1, .continuous cond? sc mod =>
     let mentionsKw :=
-      zoneOwnerMentionsKeyword sc.zones.owner || predMentionsKeyword sc.pred ||
-        cond?.any condMentionsKeyword
+      objFilterMentionsKeyword sc || cond?.any condMentionsKeyword
     let affectsL6 :=
       modAnyLeaf (fun
         | .loseAllAbilities => true
@@ -3206,7 +3200,7 @@ private partial def staticContinuousPTBonusAux (g : Game)
                   | .modifyPT pExpr tExpr => some (pExpr, tExpr)
                   | _ => none
                 !ptExprs.isEmpty &&
-                  (predReadsPT sc.pred || cond?.any condReadsPT ||
+                  (objFilterReadsPT sc || cond?.any condReadsPT ||
                     ptExprs.any (fun (p, t) => valExprReadsPT p || valExprReadsPT t))
               | _ => false
           let sasWithTs : Array (StaticAbility × (Nat × Nat)) :=
@@ -3225,7 +3219,7 @@ private partial def staticContinuousPTBonusAux (g : Game)
                 | _ => none
               if !ptExprs.isEmpty then
                 let readsPT :=
-                  predReadsPT sc.pred || cond?.any condReadsPT ||
+                  objFilterReadsPT sc || cond?.any condReadsPT ||
                     ptExprs.any (fun (p, t) => valExprReadsPT p || valExprReadsPT t)
                 if !readsPT then
                   if g.matchesStaticScopeL5 src srcCtrl o sc none kwOf (hasKwExtra? := kwExtra) &&

@@ -69,7 +69,6 @@ def continueNontokenSacrifices (g : Game) (players : Array PlayerId) (chosen : A
       g.sacrificePermanentsLoop pairs (preBattlefield := some preBf)
 
 /-- Let `controller` cast the exiled nonland with any type of mana until end of turn. -/
-@[export mtg_game_grant_widow_cast]
 def grantWidowCast (g : Game) (controller : PlayerId) (exiled : Option ObjectId)
     (cause : Option EventCause := none) : Game :=
   if !g.stillInGame controller then g

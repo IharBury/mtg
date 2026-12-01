@@ -232,46 +232,6 @@ partial def doesNothing : Instruction → Bool
   | .chooseModes spec => spec.modes.isEmpty
   | _ => false
 
-private def objMentionsTarget (o : ObjectExpr) : Bool :=
-  (ValueExpr.count o).mentionsTarget
-
-private def playerMentionsTarget (p : PlayerExpr) : Bool :=
-  (ValueExpr.playerMetric .one p).mentionsTarget
-
-/-- True when any branch of `i` directly references a target slot. -/
-partial def mentionsTarget : Instruction → Bool
-  | .moveZone objs dest _ _ =>
-    objMentionsTarget objs ||
-      (match dest with
-       | .battlefield (.player p) | .hand (.player p) | .library (.player p) _ _ => playerMentionsTarget p
-       | _ => false)
-  | .damage (.deal _ (.targetSlot _) _ _) | .damage (.deal _ .allTargets _ _) => true
-  | .damage (.deal src (.objects o) _ _) => objMentionsTarget src || objMentionsTarget o
-  | .damage (.deal src (.players p) _ _) => objMentionsTarget src || playerMentionsTarget p
-  | .damage (.deal src (.both o p) _ _) =>
-    objMentionsTarget src || objMentionsTarget o || playerMentionsTarget p
-  | .damage (.fight a b _) => objMentionsTarget a || objMentionsTarget b
-  | .permanent (.setTapped o _ _) | .permanent (.modifyCounters _ o _)
-  | .permanent (.transform o) | .permanent (.turnFaceUp o)
-  | .permanent (.phaseOut o _) | .permanent (.setDesignation o _ _)
-  | .permanent (.assimilate o _ _) | .permanent (.reselectAttackTarget o _)
-  | .permanent (.shareKeywords _ o _ _) => objMentionsTarget o
-  | .permanent (.attach a b _) => objMentionsTarget a || objMentionsTarget b
-  | .life (.gain w _) | .life (.lose w _) | .life (.set w _) => playerMentionsTarget w
-  | .stack (.counterStack o _ _) | .stack (.copyStackObject o _ _)
-  | .stack (.chooseNewTargets o _) | .stack (.mayCastOrPlay o _) =>
-    objMentionsTarget o
-  | .installEffect (.applyContinuous _ aff _) => objMentionsTarget aff
-  | .seq steps => steps.any mentionsTarget
-  | .bind _ s c => mentionsTarget s || mentionsTarget c
-  | .ifCond c t e => c.mentionsTarget || mentionsTarget t || mentionsTarget e
-  | .optional w _ y n _ => playerMentionsTarget w || mentionsTarget y || mentionsTarget n
-  | .unlessPays p _ u => playerMentionsTarget p || mentionsTarget u
-  | .chooseModes spec => spec.modes.any fun m => !m.targets.isEmpty || mentionsTarget m.body
-  | .forEach _ _ b => mentionsTarget b
-  | _ => false
-
-
 end Instruction
 
 /-! ### Unified `Effect` Operations & Pure Agent Classification -/
@@ -293,6 +253,14 @@ def targetCount (e : Effect) : Nat :=
 /-- True when announcing this effect requires choosing a target. -/
 def requiresTarget (e : Effect) : Bool :=
   !e.targets.isEmpty
+
+/-- True when `e` declares its own target slots (directly or via any modal branch),
+so target-slot indices inside `e` belong to `e` rather than an enclosing ability. -/
+partial def hasOwnTargets (e : Effect) : Bool :=
+  !e.targets.slots.isEmpty ||
+  match e.body with
+  | .chooseModes spec => spec.modes.any hasOwnTargets
+  | _ => false
 
 /-- True when every target slot allows choosing zero targets (CR 115.1c). -/
 def allowsZeroTargets (e : Effect) : Bool :=

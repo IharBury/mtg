@@ -519,16 +519,25 @@ private partial def normalizeBoundVarsAux (depth : Nat) (env : List (VarId × Va
           some (.optional w' none
             (normalizeBoundVarsAux depth env y)
             (normalizeBoundVarsAux depth env n) m)
-      | .queueReflexiveTrigger ab =>
-        some (.queueReflexiveTrigger { ab with
-          effect := { ab.effect with body := normalizeBoundVarsAux 0 [] ab.effect.body } })
       | _ => none
     onActivatedAbility? := fun ab =>
       some { ab with
-        effect := { ab.effect with body := normalizeBoundVarsAux 0 [] ab.effect.body } }
+        cost := trEnv.mapCostSpec ab.cost
+        effect := {
+          targets := trEnv.mapTargetSpec ab.effect.targets
+          body := normalizeBoundVarsAux 0 [] ab.effect.body
+        }
+        condition? := ab.condition?.map trEnv.expr.mapCondition
+        costReductions := ab.costReductions.map trEnv.mapActivationCostReduction
+        tag? := ab.tag?.map trEnv.mapActivationMechanicTag }
     onTriggeredAbility? := fun ab =>
       some { ab with
-        effect := { ab.effect with body := normalizeBoundVarsAux 0 [] ab.effect.body } }
+        pattern := trEnv.mapTriggerPattern ab.pattern
+        interveningIf? := ab.interveningIf?.map trEnv.expr.mapCondition
+        effect := {
+          targets := trEnv.mapTargetSpec ab.effect.targets
+          body := normalizeBoundVarsAux 0 [] ab.effect.body
+        } }
   }
   tr.mapInstruction instr
 
