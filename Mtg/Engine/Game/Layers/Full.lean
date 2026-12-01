@@ -4993,8 +4993,7 @@ def snapshot (g : Game) (o : GameObject) : EventObject :=
       if o.isLkiSnapshot then (o.lkiLayer6.map (·.attackingAlone)).getD false
       else
         o.status.attacking &&
-          (g.battlefield.filter (fun x =>
-            x.status.attacking && g.controllerOf x == ctrl?)).size == 1
+          (g.battlefield.filter (fun x => x.status.attacking)).size == 1
     blocking := !o.status.blocking.isEmpty
     blockingIds := o.status.blocking
     phasedOut := o.status.phasedOut

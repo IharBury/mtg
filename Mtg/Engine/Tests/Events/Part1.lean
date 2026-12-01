@@ -2270,7 +2270,7 @@ a creature whose controller changes mid-turn without haste becomes summoning-sic
 2. A scoped `.creaturesControlledBy` control effect causes summoning sickness on
    the turn control changes and clears once the new controller's next turn begins.
 3. Noncreature tokens (`createTreasureTokens`) and flickered lands/artifacts
-   (`exileThenReturn`) become summoning-sick if animated on the same turn.
+   (`flickerPermanents`) become summoning-sick if animated on the same turn.
 4. `chooseCreatureTypeFor`, `returnCreaturesNotOfType`, and
    `chooseCreaturesDestroyRest` evaluate Layer 4 types and subtypes. -/
 #guard
@@ -2322,7 +2322,7 @@ a creature whose controller changes mid-turn without haste becomes summoning-sic
   let gTr := g0.createTreasureTokens me 1
   let tr := (gTr.battlefield.filter (·.name == "Treasure"))[0]!
   let gTrAnim := gTr.createEffect (.additionalCreature tr.id (untilEot := true))
-  let gFlicker := g0.exileThenReturn land "flickers" (land := true)
+  let gFlicker := g0.flickerPermanents #[land.id] (logText := "flickers") (tapped := false)
   let flickLand := (gFlicker.battlefield.filter (·.name == "Phase9 Wastes"))[0]!
   let gFlickAnim := gFlicker.createEffect (.additionalCreature flickLand.id (untilEot := true))
   let noncreatureArrivalOk :=

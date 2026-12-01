@@ -308,9 +308,9 @@ def stepInterpInstr (g : Game) (ctx : InterpCtx) (queue : Array Instruction)
         queue := #[elseBranch]; pc := 0
       else
         if cond == TriggeredAbility.condSourceHarnessed then
-          g := g.logMsg "The Mind Stone is not harnessed"
+          g := g.logMsg s!"{g.effectSourceName ctx.sourceId} is not harnessed"
         else if cond == .cmp .ge (.objectStat .power .this) (.const 4) then
-          g := g.logMsg "Viv Vision's power is not 4 or greater"
+          g := g.logMsg s!"{g.effectSourceName ctx.sourceId}'s power is not 4 or greater"
         else if cond == .exists (.target 0) && ctx.targets.isEmpty then
           match thenBranch with
           | .seq #[.moveZone (.target 0) .graveyard .destroy _, .player (.amass ..), _] =>
@@ -335,30 +335,37 @@ def stepInterpInstr (g : Game) (ctx : InterpCtx) (queue : Array Instruction)
           | .any, .optional (.stepPlayers v1) none inner .noop _ => v == v1 && isWorldsMove inner
           | .any, inner => isWorldsMove inner
           | _, _ => false
+        let isSingleUnfilteredSac (ch : MoveChoiceSpec) : Bool :=
+          ch.count == .exact (.const 1) && ch.filter?.isNone &&
+            ch.extremeMetric?.isNone && !ch.invertSelection && !ch.atRandom &&
+            ch.chooser == .player (.stepPlayers v)
         let isSacEachCreature : Bool :=
           match pf, body with
           | .any, .moveZone (.inZones .battlefield (.all #[
               .hasType .creature, .controlledBy (.ofExpr (.stepPlayers v2))]))
-              .graveyard .sacrifice { choice? := some _, .. }
+              .graveyard .sacrifice { choice? := some ch, .. }
           | .opponent, .moveZone (.inZones .battlefield (.all #[
               .hasType .creature, .controlledBy (.ofExpr (.stepPlayers v2))]))
-              .graveyard .sacrifice { choice? := some _, .. } => v == v2
+              .graveyard .sacrifice { choice? := some ch, .. } =>
+            v == v2 && isSingleUnfilteredSac ch
           | _, _ => false
         let isNontokenSacEach : Bool :=
           match pf, body with
           | .opponent, .moveZone (.inZones .battlefield (.all #[
               .hasType .creature, .isToken false, .controlledBy (.ofExpr (.stepPlayers v2))]))
-              .graveyard .sacrifice { choice? := some _, .. }
+              .graveyard .sacrifice { choice? := some ch, .. }
           | .opponent, .moveZone (.inZones .battlefield (.all #[
               .isToken false, .hasType .creature, .controlledBy (.ofExpr (.stepPlayers v2))]))
-              .graveyard .sacrifice { choice? := some _, .. } => v == v2
+              .graveyard .sacrifice { choice? := some ch, .. } =>
+            v == v2 && isSingleUnfilteredSac ch
           | _, _ => false
         let isSacDamagersEach : Bool :=
           match pf, body with
           | .opponent, .moveZone (.inZones .battlefield (.all #[
               .hasType .creature, .controlledBy (.ofExpr (.stepPlayers v2)),
               .history (.dealtDamageThisTurn true (some (.player .you)) true)]))
-              .graveyard .sacrifice { choice? := some _, .. } => v == v2
+              .graveyard .sacrifice { choice? := some ch, .. } =>
+            v == v2 && isSingleUnfilteredSac ch
           | _, _ => false
         let wheelDrawExpr? : Option ValueExpr :=
           match pf, body with
@@ -374,10 +381,13 @@ def stepInterpInstr (g : Game) (ctx : InterpCtx) (queue : Array Instruction)
           stack := stack.push (.collectPlayersChoice (.worldsPutCreatures ⟨0⟩) none order #[])
           queue := #[]; pc := 0
         else if isSacEachCreature then
-          g := g.beginSacrificeCreatures (if pf == .any then g.apnapOrder else ps)
+          let order := if pf == .any then g.apnapOrder else ps
+          stack := stack.push (.collectPlayersChoice (.sacrificeCreatures (.hasType .creature)) none order #[])
           queue := #[]; pc := 0
         else if isNontokenSacEach then
-          g := g.continueNontokenSacrifices ps #[]
+          stack := stack.push (.collectPlayersChoice
+            (.sacrificeCreatures (.all #[.hasType .creature, .isToken false]) (allowEmptyMsg := false))
+            none ps #[])
           queue := #[]; pc := 0
         else if isSacDamagersEach then
           let pred : ObjectPred :=
@@ -605,8 +615,10 @@ def stepInterpInstr (g : Game) (ctx : InterpCtx) (queue : Array Instruction)
           | some pick =>
             let need := pick.count
             let isSingleDiscardDraw :=
-              need == 1 && (match pick with | .custom (.discard _ .hand) => true | _ => false) &&
-                (match onYes with | .player (.drawCards _ (.const _)) => true | _ => false)
+              need == 1 && onNo == .noop && maxTimes == 1 && cost.bindVar?.isNone &&
+                chooser == ctx.controller &&
+                (match pick with | .custom (.discard _ .hand) => true | _ => false) &&
+                (match onYes with | .player (.drawCards .you (.const _)) => true | _ => false)
             if isSingleDiscardDraw then
               let n := match onYes with | .player (.drawCards _ (.const k)) => k.toNat | _ => 1
               g := g.beginMayDiscardDraw chooser n
@@ -758,10 +770,29 @@ def stepInterpInstr (g : Game) (ctx : InterpCtx) (queue : Array Instruction)
                       liveTarget? := some tgt
                       declineLog? := some s!"{(g.player chooser).name} declines to have The Sensational She-Hulk deal damage" }))
                   s!"{(g.player chooser).name} may have {g.effectSourceName ctx.sourceId} deal {amt} damage"
-          | .player (.connive .triggerSubject), .noop =>
-            if let some sid := ctx.sourceId then
-              if let some vid := g.villainConniveTarget? chooser sid ctx.targets then
-                g := g.beginMayHaveVillainConnive chooser sid vid
+          | .player (.connive .triggerSubject), _ =>
+            if g.stillInGame chooser then
+              let vid? :=
+                (ctx.sourceId.bind fun sid => g.villainConniveTarget? chooser sid ctx.targets)
+                  |>.orElse (fun _ => ctx.triggerSubjectId)
+              match vid? with
+              | some vid =>
+                let who :=
+                  match g.findObject? vid with
+                  | some o => g.name o
+                  | none => "the Villain"
+                ctx := { ctx with triggerSubjectId := some vid }
+                let (g1, q1, pc1, st1) := openBoolPrompt
+                  s!"may have {who} connive"
+                  s!"{(g.player chooser).name} may have {who} connive (do this only once each turn)"
+                  none 1 .acceptForAgent
+                  { optionalOnceSource? := ctx.sourceId
+                    declineLog? := some s!"{(g.player chooser).name} declines to have the Villain connive" }
+                g := g1; queue := q1; pc := pc1; stack := st1
+              | none =>
+                if onNo != .noop then
+                  if pc < queue.size then stack := stack.push (.seqRest queue pc)
+                  queue := #[onNo]; pc := 0
           | .permanent (.attach _ hostExpr true), .noop =>
             if let some host := (resolveLiveObjects g env hostExpr)[0]? then
               if host.isOnBattlefield then
@@ -1136,7 +1167,7 @@ def stepInterpInstr (g : Game) (ctx : InterpCtx) (queue : Array Instruction)
         if !conts.isEmpty then
           let pushAboveBind := conts.any fun
             | .afterRevealUntilExileLoop .. | .afterRandomObject .. | .afterDiscoverLoop ..
-            | .afterDiscoverCast .. | .onObjectsChoice .. => true
+            | .afterDiscoverCast .. | .onObjectsChoice .. | .afterChoosePileSplitter .. => true
             | _ => false
           match stack.back? with
           | some (bc@(.bindClose ..)) =>

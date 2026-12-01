@@ -10,34 +10,6 @@ connive (CR 701.50), and sacrifices paid for activations.
 namespace Mtg.Engine
 namespace Game
 
-/-- Ask the next player who can sacrifice a creature, or finish if none remain. -/
-def beginSacrificeCreatures (g : Game) (players : Array PlayerId)
-    (chosen : Array ObjectId := #[]) : Game :=
-  let players := players.filter g.stillInGame
-  match g.nextActorWithCreatures players with
-  | none =>
-    let skipped := players.filter (fun p => (g.creaturesControlledBy p).isEmpty)
-    let g := g.logForPlayers skipped (fun p =>
-      s!"{(g.player p).name} has no creature to sacrifice")
-    g.finishChosenSacrifices chosen
-  | some (p, rest) =>
-    let cands := (g.creaturesControlledBy p).map (·.id)
-    let preChosen := if chosen.isEmpty then #[] else #[(p, chosen)]
-    let g := g.chainTask (.interp {
-      ctx := { controller := p }
-      queue := #[]
-      stack := #[.collectPlayersChoice (.sacrificeCreatures (.hasType .creature)) (some p) rest preChosen] })
-    g.beginResolutionChoice p
-      (.chooseObjects {
-        candidates := cands
-        prompt := "sacrifice a creature"
-        policy := .range 1 1 false
-        defaultPick := .first 1
-        action := .resumeInterp
-        acceptSacrificeAlias := true
-        liveZone? := some .battlefield })
-      s!"{(g.player p).name} must sacrifice a creature"
-
 /-- Close `g.discardBatch` when it owns `g.currentBatch`, evaluating batch-level
 discard and graveyard-arrival triggers once (CR 603.2c / 701.9b). -/
 def closeCurrentDiscardBatch (g : Game) : Game :=
@@ -269,29 +241,6 @@ def villainConniveTarget? (g : Game) (controller : PlayerId) (sourceId : ObjectI
       else
         some (cands.foldl (fun acc x =>
           if x.timestamp > acc.timestamp then x else acc) cands[0]!).id
-
-/-- Ask whether to have the entering Villain connive (MSH 422). -/
-def beginMayHaveVillainConnive (g : Game) (controller : PlayerId)
-    (sourceId villainId : ObjectId) : Game :=
-  if !g.stillInGame controller then g
-  else
-    let who :=
-      match g.findObject? villainId with
-      | some o => g.name o
-      | none => "the Villain"
-    let g := g.chainTask (.interp {
-      ctx := { controller, sourceId := some sourceId, triggerSubjectId := some villainId }
-      queue := #[]
-      stack := #[.onBoolChoice (.player (.connive .triggerSubject)) .noop] })
-    g.beginResolutionChoice controller
-      (.chooseBool s!"may have {who} connive"
-        (defaultAns := .acceptForAgent)
-        (kind := .interp)
-        (sourceId := some sourceId)
-        (guard := {
-          optionalOnceSource? := some sourceId
-          declineLog? := some s!"{(g.player controller).name} declines to have the Villain connive" }))
-      s!"{(g.player controller).name} may have {who} connive (do this only once each turn)"
 
 /-- Sacrifice a permanent to pay a pending `.payWard` sacrifice cost (CR 702.21). -/
 def sacrificeForActivation (g : Game) (p : PlayerId) (id : ObjectId) : Except String Game := do

@@ -547,11 +547,16 @@ def copyOfKickedPermanentOk : Bool :=
 def galadrielInPlay : Game :=
   addPermanent afterDraw galadrielLightOfValinor ⟨0⟩ ⟨0⟩
 
+private def chooseAllianceMode (g : Game) (sid : ObjectId) (mode : Nat) : Game :=
+  let g := g.applyTriggeredAbility ⟨0⟩ .onAnotherCreatureYouControlEntersAlliance (some sid)
+  let g := mustApply g ⟨0⟩ (.chooseMode mode)
+  if g.pending != .none then applyIdle g else g
+
 def galadrielAllModesSpent : Game :=
   let sid := (namedPermanent galadrielInPlay "Galadriel, Light of Valinor").id
-  let g := galadrielInPlay.applyAllianceMode sid 0
-  let g := g.applyAllianceMode sid 1
-  g.applyAllianceMode sid 2
+  let g := chooseAllianceMode galadrielInPlay sid 0
+  let g := chooseAllianceMode g sid 1
+  chooseAllianceMode g sid 2
 
 def galadrielFourthDoesNothing : Game :=
   let sid := (namedPermanent galadrielAllModesSpent "Galadriel, Light of Valinor").id
@@ -567,22 +572,22 @@ def galadrielModesExhaustedOk : Bool :=
 
 def galadrielSimultaneousModesOk : Bool :=
   let sid := (namedPermanent galadrielInPlay "Galadriel, Light of Valinor").id
-  let g := galadrielInPlay.applyAllianceMode sid 0
-  let g := g.applyAllianceMode sid 1
+  let g := chooseAllianceMode galadrielInPlay sid 0
+  let g := chooseAllianceMode g sid 1
   let used := g.modesChosenThisTurn (namedPermanent g "Galadriel, Light of Valinor").id
   used.contains 0 && used.contains 1 && !used.contains 2 &&
-    (g.unusedAllianceModes (namedPermanent g "Galadriel, Light of Valinor")).size == 1 &&
+    (Game.unusedModes used #[0, 1, 2]).size == 1 &&
     (ruling 172).comment.contains "different modes"
 
 #guard galadrielSimultaneousModesOk
 
 def galadrielStolenKeepsModesOk : Bool :=
   let sid := (namedPermanent galadrielInPlay "Galadriel, Light of Valinor").id
-  let g := galadrielInPlay.applyAllianceMode sid 0
-  let g := g.applyAllianceMode sid 1
+  let g := chooseAllianceMode galadrielInPlay sid 0
+  let g := chooseAllianceMode g sid 1
   let gala := namedPermanent g "Galadriel, Light of Valinor"
   let g := g.changeControl gala ⟨1⟩
-  let left := g.unusedAllianceModes (namedPermanent g "Galadriel, Light of Valinor")
+  let left := Game.unusedModes (g.modesChosenThisTurn (namedPermanent g "Galadriel, Light of Valinor").id) #[0, 1, 2]
   left == #[2] &&
     (ruling 231).comment.contains "that player can choose only the third mode"
 
@@ -590,8 +595,8 @@ def galadrielStolenKeepsModesOk : Bool :=
 
 def galadrielLeavesAndReturnsOk : Bool :=
   let sid := (namedPermanent galadrielInPlay "Galadriel, Light of Valinor").id
-  let g := galadrielInPlay.applyAllianceMode sid 0
-  let g := g.applyAllianceMode sid 1
+  let g := chooseAllianceMode galadrielInPlay sid 0
+  let g := chooseAllianceMode g sid 1
   let (g, _) := g.move (namedPermanent g "Galadriel, Light of Valinor").id
     (.exile) none
   let g := addPermanent g galadrielLightOfValinor ⟨0⟩ ⟨0⟩

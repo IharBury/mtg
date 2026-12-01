@@ -763,12 +763,18 @@ private def printInspectLibrary (ctx : PrintCtx) (targets : TargetSpec) (spec : 
       s!"separate them into {pilesS}. {chS} chooses one of the piles. Put that pile {printDestZone ctx targets d1} and the other {d2S}"
     | .distributeEachOpponent dest mods =>
       s!"put one of those cards {printDestZone ctx targets dest} for each opponent{printMoveSuffix ctx targets mods}"
-    | .moveAll dest mods =>
+    | .moveAll dest mods filter =>
       match spec.source, dest with
       | .allButBottom _, .exile =>
-        if spec.rest == .leaveInPlace && mods == {} then ""
+        if spec.rest == .leaveInPlace && mods == {} && filter == .anyObject then ""
         else s!"put all of them {printDestZone ctx targets dest}{printMoveSuffix ctx targets mods}"
-      | _, _ => s!"put all of them {printDestZone ctx targets dest}{printMoveSuffix ctx targets mods}"
+      | _, _ =>
+        if filter == .anyObject then
+          s!"put all of them {printDestZone ctx targets dest}{printMoveSuffix ctx targets mods}"
+        else
+          let rawP := toOracleStr filter { ctx with capitalize := false }
+          let pS := if rawP.endsWith " card" then s!"{rawP}s" else s!"{rawP} cards"
+          s!"put all {pS} revealed this way {printDestZone ctx targets dest}{printMoveSuffix ctx targets mods}"
     | .none => ""
   let restS :=
     match spec.rest with
@@ -2094,12 +2100,28 @@ partial def printInstructionWith (ctx : PrintCtx) (targets : TargetSpec) (i : In
         | first :: rest =>
           String.intercalate ". " (first :: rest.map capitalizeAscii)
     applyCap ctx joined
-  | .bind _ step cont =>
-    let a := printInstructionWith { ctx with capitalize := false } targets step anaphor0
-    let seen1 := mergeSlots anaphor0 (instrMentionedSlots step)
-    let b := printInstructionWith { ctx with capitalize := false } targets cont seen1
-    let joined := if a.isEmpty then b else if b.isEmpty then a else s!"{a}. {capitalizeAscii b}"
-    applyCap ctx joined
+  | .bind v step cont =>
+    let revealChooseMove? : Option String :=
+      match step, cont with
+      | .player (.reveal who (.inZones { zones := #[.hand], owner := .ofPlayer who' } .anyObject) (some (.exact cnt))),
+        .moveZone (.stepObjects v') dest verb { choice? := some { chooser := .player .you, count := .exact (.const 1), atRandom := false, revealFirst := false, filter? := none, extremeMetric? := none, invertSelection := false, unlessMatching? := none, .. }, .. } =>
+        if v == v' && who == who' && ((dest == .graveyard && verb == .discard) || (dest == .exile && verb == .exile)) then
+          let revS :=
+            match who with
+            | .you => s!"reveal a number of cards from your hand equal to {printVal ctx cnt}"
+            | p => s!"{printPlayerRef ctx targets p anaphor0} reveals a number of cards from their hand equal to {printVal ctx cnt}"
+          let actS := if verb == .exile then "exiles" else "discards"
+          some s!"{revS}. You choose one of them. That player {actS} that card"
+        else none
+      | _, _ => none
+    match revealChooseMove? with
+    | some s => applyCap ctx s
+    | none =>
+      let a := printInstructionWith { ctx with capitalize := false } targets step anaphor0
+      let seen1 := mergeSlots anaphor0 (instrMentionedSlots step)
+      let b := printInstructionWith { ctx with capitalize := false } targets cont seen1
+      let joined := if a.isEmpty then b else if b.isEmpty then a else s!"{a}. {capitalizeAscii b}"
+      applyCap ctx joined
   | .ifCond cond t e =>
     let condS := toOracleStr cond { ctx with capitalize := false }
     let tTargets : TargetSpec :=

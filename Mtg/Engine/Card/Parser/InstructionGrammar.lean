@@ -1034,7 +1034,14 @@ private def tryParseMultiSentenceIdiom? (qp : QuotedAbilityParsers) (opts : Effe
       if let some (whoStr, eqStr) := sl.splitFirstLow? " reveals a number of cards from their hand equal to " then
         if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then
           if let some cnt := parseValueWithCtx ctx1 eqStr then
-            return some { ctx := ctx1, steps := steps.push (none, .player (.reveal who (.inZones (.handOf who) .anyObject) (some (.exact cnt)))), idx := idx + 3 }
+            let (vRev, ctx2) := ctx1.allocVar
+            let revealStep : Instruction :=
+              .player (.reveal who (.inZones (.handOf who) .anyObject) (some (.exact cnt)))
+            let (dest, verb) := if isExile then (DestZoneSpec.exile, ZoneVerb.exile) else (DestZoneSpec.graveyard, ZoneVerb.discard)
+            let ch : MoveChoiceSpec := { chooser := .player .you, count := .exact (.const 1) }
+            let moveStep : Instruction :=
+              .moveZone (.stepObjects vRev) dest verb { choice? := some ch }
+            return some { ctx := ctx2, steps := steps.push (none, .bind vRev revealStep moveStep), idx := idx + 3 }
       let whoStr := (sl.dropSuffixLow? " reveals their hand").getD ""
       if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then
         let whatRaw := ((dropPrefixCI? s1 "you choose ").bind fun r =>

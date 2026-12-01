@@ -46,8 +46,6 @@ partial def stepPostStep (g : Game) (step : PostStep) : Game :=
         | _ => g
       if isLand then g.afterLandEnters entered else g.afterPermanentEnters entered
     | none => g
-  | .revealPutCreaturesStep p remaining put enteredFromIds cause =>
-    g.finishRevealPutCreaturesStep p remaining put enteredFromIds (cause := cause)
   | .shuffleThenGainLife p life =>
     g.withContinuationFrame fun g =>
       (g.requestShuffle p (.gainLife p life)).continueIfShuffled

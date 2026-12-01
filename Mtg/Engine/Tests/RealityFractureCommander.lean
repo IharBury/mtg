@@ -113,9 +113,22 @@ def swordsLife : Game :=
 #guard (swordsLife.player ⟨1⟩).life == 22
 #guard swordsLife.objects.any (fun o => o.name == "Grizzly Bears" && o.zone == .exile)
 
-def fiction : Game :=
+def fictionSplit : Game :=
   afterDraw.applyEffect ⟨0⟩ (spellEff factOrFiction) #[]
 
+def fiction : Game :=
+  match fictionSplit.pending with
+  | .resolutionChoice p (.chooseObjects spec) =>
+    let g1 := must (fictionSplit.applyAction p (.choosePermanents (spec.candidates.extract 0 3)))
+    must (g1.applyAction ⟨0⟩ .accept)
+  | _ => fictionSplit
+
+#guard
+  match fictionSplit.pending with
+  | .resolutionChoice p (.chooseObjects spec) =>
+    p == ⟨1⟩ && spec.candidates.size == 5 && spec.policy == .range 0 5 true
+  | _ => false
+#guard fiction.pending == .none
 #guard (fiction.player ⟨0⟩).hand.size == (afterDraw.player ⟨0⟩).hand.size + 3
 #guard (fiction.player ⟨0⟩).graveyard.size == 2
 

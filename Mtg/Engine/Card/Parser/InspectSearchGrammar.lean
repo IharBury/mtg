@@ -591,7 +591,7 @@ def parseInspectLibrarySeq? (ctx : DiscourseCtx) (sents : Array String) (idx : N
         if pLow != "cards" && pLow != "card" && !pLow.contains "creature" then
           if let some np := parseNounPhrase predPart then
             if let some (d, m, c2) := parseDestZoneWithMods? c destPart then
-              return some (.takeMatching np.filter.pred .anyNumber d m false false, extraRest?, loseMvLife, c2)
+              return some (.moveAll d m np.filter.pred, extraRest?, loseMvLife, c2)
     -- `"Put all of them <dest>"` / `"Put all [creature] cards revealed this way <dest>"` / `"Put that card <dest>"` / `"Put those creature/land cards <dest>"`
     let moveAllRest? : Option String :=
       (pDropPrefixCI? s "put all of them ").orElse fun _ =>
@@ -709,8 +709,8 @@ def parseInspectLibrarySeq? (ctx : DiscourseCtx) (sents : Array String) (idx : N
       | .takeMatching pred cnt d m rev rand =>
         action := .takeMatching pred cnt d { m with mayTransformOnEnter := true } rev rand
         consumed := consumed + 1
-      | .moveAll d m =>
-        action := .moveAll d { m with mayTransformOnEnter := true }
+      | .moveAll d m flt =>
+        action := .moveAll d { m with mayTransformOnEnter := true } flt
         consumed := consumed + 1
       | _ => pure ()
 
@@ -725,7 +725,7 @@ def parseInspectLibrarySeq? (ctx : DiscourseCtx) (sents : Array String) (idx : N
       if idx + consumed + adv < sents.size && (pLower sents[idx + consumed + adv]!).contains "gains control of the permanent for which they were chosen" then
         adv := adv + 1
         match action with
-        | .moveAll d m =>
+        | .moveAll d m _ =>
           action := .distributeEachOpponent d { m with goaded }
           consumed := consumed + adv
         | _ => pure ()

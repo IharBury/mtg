@@ -1074,8 +1074,6 @@ inductive PostStep where
   | enteredBattlefieldSilent (cardId : ObjectId) (isLand : Bool := false)
   | returnedBattlefieldEndStep (cardId : ObjectId) (isLand : Bool)
   | returnedToBattlefield (cardId : ObjectId) (isLand : Bool)
-  | revealPutCreaturesStep (p : PlayerId) (remaining put enteredFromIds : Array ObjectId)
-      (cause : Option EventCause)
   | shuffleThenGainLife (p : PlayerId) (life : Nat)
   | dealDamageToEachOpponent (p : PlayerId) (amount : Nat) (sourceId : Option ObjectId)
       (cause : Option EventCause) (startEventIdx : Option Nat := none)
@@ -1285,9 +1283,14 @@ deriving Inhabited, BEq
 
 /-- Action run by `InterpCont.onObjectsChoice` once `ResolutionChoice.chooseObjects` delivers its selection. -/
 inductive InterpObjectsAction where
-  /-- Move chosen looked-at cards to `dest` (`mods`) and place unchosen `looked` according to `rest`. -/
-  | putLookedAndRest (p : PlayerId) (looked : Array ObjectId) (dest : DestZoneSpec)
-      (mods : MoveMods) (rest : RestPlacement) (cause : EventCause)
+  /-- Move chosen looked-at/revealed cards to `dest` (`mods`) and place each owner's unchosen cards according to `rest`. -/
+  | putLookedAndRest (ownersLooked : Array (PlayerId × Array ObjectId)) (dest : DestZoneSpec)
+      (mods : MoveMods) (rest : RestPlacement) (cause : EventCause) (revealTaken : Bool := false)
+  /-- After `splitter` separates `looked` into two piles, prompt `pileChooser` to choose a pile. -/
+  | splitPilesChoose (splitter pileChooser : PlayerId) (looked : Array ObjectId)
+      (chosenDest otherDest : DestZoneSpec) (cause : EventCause)
+  /-- Reveal the chosen cards by `p`, logging and delivering `StepOutcome` to any enclosing `.bindClose`. -/
+  | revealObjects (p : PlayerId) (cause : EventCause)
   /-- Exile one chosen nonland card from `victim`'s hand linked to `sourceId` (until source leaves). -/
   | exileRevealedHand (p victim : PlayerId) (sourceId : Option ObjectId) (cause : EventCause)
   /-- Reveal two chosen differently-named cards from outside the game, then let an opponent pick one. -/
@@ -1392,6 +1395,16 @@ inductive InterpCont where
       (remaining : Nat)
   /-- Handle object selection delivered by `ResolutionChoice.chooseObjects (.resumeInterp)`. -/
   | onObjectsChoice (action : InterpObjectsAction) (chosen? : Option (Array ObjectId) := none)
+  /-- After controller picks an opponent to separate revealed cards into piles in multiplayer
+  `.splitIntoPiles`, prompt that opponent via `ResolutionChoice.chooseObjects`. -/
+  | afterChoosePileSplitter (pileChooser : PlayerId) (looked : Array ObjectId)
+      (chosenDest otherDest : DestZoneSpec) (cause : EventCause)
+      (chosenSplitter? : Option PlayerId := none)
+  /-- After `pileChooser` picks Pile 1 (`some true`) or Pile 2 (`some false`) via `chooseBool`,
+  move the chosen pile to `chosenDest` and the other pile to `otherDest`. -/
+  | afterSplitPilePick (pile1 pile2 : Array ObjectId)
+      (chosenDest otherDest : DestZoneSpec) (cause : EventCause)
+      (choosePile1? : Option Bool := none)
   /-- Unified APNAP simultaneous multi-player choice collector (CR 101.4 / 701.9b / 701.21). -/
   | collectPlayersChoice (mode : MultiPlayerCollectMode) (currentPlayer? : Option PlayerId)
       (rest : Array PlayerId) (chosen : Array (PlayerId × Array ObjectId))
@@ -1421,9 +1434,11 @@ inductive InterpCont where
       (destOwner : PlayerId) (cardName : String)
   /-- Offer the Explore optional graveyard move after putting a +1/+1 counter (CR 701.44a). -/
   | exploreOfferGraveyard (controller : PlayerId) (cardId : ObjectId)
-  /-- Put non-matching revealed cards on the bottom (and optionally apply Dack hits). -/
+  /-- Put non-matching revealed/looked-at cards into `restPlacement?` (or bottom/shuffle when `none`,
+  and optionally apply Dack hits). -/
   | afterRevealUntil (p : PlayerId) (rest : Array ObjectId) (shuffle : Bool)
       (dackTargets : Array ObjectId) (cause : EventCause)
+      (restPlacement? : Option RestPlacement := none)
   /-- Continue moving remaining cards from a distinct-name library search. -/
   | afterDistinctSearchMove (p : PlayerId) (remainingIds : Array ObjectId) (cause : EventCause)
   /-- Post-entry token modifiers (haste, sacrifice/exile at end step, counters, attach) for

@@ -2210,6 +2210,8 @@ def deliverBoolChoice (g : Game) (ans : Bool) (times : Nat := 1) : Game :=
     | .afterOptionalCost who cost onYes onNo sIdx maxEx _ _ =>
       some (.afterOptionalCost who cost onYes onNo sIdx maxEx (some ans) times)
     | .unlessPays payer ifUnpaid _ => some (.unlessPays payer ifUnpaid (some ans))
+    | .afterSplitPilePick p1 p2 d1 d2 cause _ =>
+      some (.afterSplitPilePick p1 p2 d1 d2 cause (some ans))
     | .collectPlayersChoice mode cur rest ch dObj _ =>
       some (.collectPlayersChoice mode cur rest ch dObj (some ans))
     | _ => none
@@ -2253,14 +2255,18 @@ def mergeStepOutcomeOverride (prev? : Option StepOutcome) (ov : StepOutcome) : S
       succeeded := prev.succeeded || ov.succeeded }
 
 /-- Deliver an explicit `StepOutcome` override into the nearest enclosing
-`InterpCont.bindClose` frame across suspended `TaskFrame.interp` frames on
-`g.tasks`, merging with any existing override and returning `some g'` when a
-`.bindClose` frame was updated. -/
+`InterpCont.bindClose` frame (or topmost pending `.afterChoosePileSplitter` frame)
+across suspended `TaskFrame.interp` frames on `g.tasks`, merging with any existing
+override and returning `some g'` when updated. -/
 def deliverStepOutcomeToInterp? (g : Game) (ov : StepOutcome) : Option Game := Id.run do
   let mut ti := g.tasks.size
   while ti > 0 do
     ti := ti - 1
     if let .interp st := g.tasks[ti]! then
+      if let some (.afterChoosePileSplitter pc looked d1 d2 cause none) := st.stack.back? then
+        if let some sp := ov.players[0]? then
+          let st' := { st with stack := st.stack.pop.push (.afterChoosePileSplitter pc looked d1 d2 cause (some sp)) }
+          return some (g.change (.setTasks (g.tasks.set! ti (.interp st'))))
       let mut si := st.stack.size
       while si > 0 do
         si := si - 1
@@ -2295,6 +2301,8 @@ def deliverInterpDecline (g : Game) (departingPlayer? : Option PlayerId := none)
         g.updateTopInterp { st with stack := st.stack.pop.push (.afterOptionalCost who cost onYes onNo sIdx maxEx (some false) 0) }
       | some (.unlessPays payer ifUnpaid _) =>
         g.updateTopInterp { st with stack := st.stack.pop.push (.unlessPays payer ifUnpaid (some false)) }
+      | some (.afterSplitPilePick p1 p2 d1 d2 cause _) =>
+        g.updateTopInterp { st with stack := st.stack.pop.push (.afterSplitPilePick p1 p2 d1 d2 cause (some false)) }
       | some (.onObjectsChoice act _) =>
         g.updateTopInterp { st with stack := st.stack.pop.push (.onObjectsChoice act (some #[])) }
       | some (.collectPlayersChoice mode cur rest ch _ _) =>
@@ -3048,8 +3056,7 @@ def markAttacking (g : Game) (id : ObjectId) (target : Option AttackTarget := no
         g.resolveOptionalCause cause (fallbackSrc := some id)
           (defaultCause := .turnBased .declareAttackers)
       let othersAttacking :=
-        g.battlefield.any fun x =>
-          x.id != o.id && x.status.attacking && g.controllerOf x == g.controllerOf o
+        g.battlefield.any fun x => x.id != o.id && x.status.attacking
       let snap :=
         { g.snapshot o with
           attacking := true

@@ -163,7 +163,8 @@ def klawRevealAllOk : Bool :=
   let g := addToGraveyard g hillGiant ⟨0⟩
   let g := g.applyTriggeredAbility ⟨0⟩ (.onEnter Effect.enterRevealDiscardFromHand)
     (some klaw.id) #[Target.player ⟨1⟩]
-  (g.handObjects ⟨1⟩).size == 1 &&
+  (g.handObjects ⟨1⟩).size == 0 &&
+    (g.player ⟨1⟩).graveyard.any (fun id => (g.object! id).name == "Lightning Bolt") &&
     logContains g "if fewer than" &&
     (mshRuling 572).comment.contains "reveal all the cards"
 

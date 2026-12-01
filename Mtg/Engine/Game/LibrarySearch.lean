@@ -365,17 +365,6 @@ def offerMaySearchBasics (g : Game) (p : PlayerId) (count : Nat := 1) : Game :=
     g.beginLibrarySearch p isBasicLandCard kind (.battlefield true) count
       (optional := true)
 
-/-- Search `p`'s library for a card matching `pred` and put it onto the
-battlefield (tapped if `tapped`), then shuffle (CR 701.23). -/
-def resolveSearchLibrary (g : Game) (p : PlayerId) (pred : CardDef → Bool)
-    (tapped : Bool) (kind : String) : Game :=
-  g.beginLibrarySearch p pred kind (.battlefield tapped)
-
-/-- Search `p`'s library for a Forest card, put it onto the battlefield, then
-shuffle (CR 701.23 / 305.7). -/
-def resolveSearchForest (g : Game) (p : PlayerId) : Game :=
-  g.resolveSearchLibrary p isForestCard false "a Forest card"
-
 /-- Exile the top card of `p`'s library and grant permission to play it until
 the end of that player's next turn (CR 701.18). -/
 def resolveExileTopPlayUntilEndOfNextTurn (g : Game) (p : PlayerId) : Game :=

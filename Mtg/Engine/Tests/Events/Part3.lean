@@ -734,7 +734,7 @@ private def equipDef16 : CardDef := {
     --     `sacrificePermanentsLoop` runs and sacrifices `b0`!
     let gS0 := addPermanent (addPermanent g3 bear p0 p0) hero p1 p1
     let b0 := (gS0.battlefield.filter (fun o => o.name == bear.name && o.controller == some p0))[0]!.id
-    let gS1 := mustApply (gS0.beginSacrificeCreatures #[p0, p1]) p0 (.sacrifice b0)
+    let gS1 := mustApply (gS0.applyEffect p0 Effect.triggerEachPlayerSacrificesCreature #[]) p0 (.sacrifice b0)
     let gS2 := gS1.concede p1
     let sacFinishOk :=
       gS2.pending == .none &&
@@ -1412,7 +1412,7 @@ private def worldsDef17 : CardDef :=
     !(gSIStolen.permanentsOf me).any (·.name == secretInvasionDef17.name) &&
     (gSIStolen.player me).graveyard.any (fun id => (gSIStolen.object! id).name == secretInvasionDef17.name)
 
-  -- 6c. Multi-target `setSpellTargetAt` enforces distinct-target constraints (`twoCreaturesOrLandsYouControl`).
+  -- 6c. Multi-target `offerSpellRetarget` enforces distinct-target constraints (`twoCreaturesOrLandsYouControl`).
   let twoTargetInst : CardDef := {
     name := "Phase17 Dual Rally"
     manaCost := ManaCost.empty
@@ -1426,8 +1426,8 @@ private def worldsDef17 : CardDef :=
   let dtHand := (gMT0.player me).hand.back!
   let gMTCast : Game := mustApply (mustApply gMT0 me (.cast dtHand)) me (.targets #[.permanent cA, .permanent cB])
   let spId := gMTCast.stack.back!.objectId
-  let gMTDupRejected : Game := gMTCast.setSpellTargetAt spId 1 (.permanent cA)
-  let gMTChanged : Game := gMTCast.setSpellTargetAt spId 1 (.permanent cC)
+  let gMTDupRejected : Game := mustApply (gMTCast.offerSpellRetarget me spId 1) me (.choosePermanents #[cA])
+  let gMTChanged : Game := mustApply (gMTCast.offerSpellRetarget me spId 1) me (.choosePermanents #[cC])
   let retargetDistinctOk : Bool :=
     (gMTDupRejected.stackEntry? spId).map (·.targets) == some #[.permanent cA, .permanent cB] &&
     (gMTChanged.stackEntry? spId).map (·.targets) == some #[.permanent cA, .permanent cC]
@@ -1812,7 +1812,7 @@ private def worldsDef17 : CardDef :=
     (.chooseOption (.mode (.interp true "second from the top" (some trBear) false 0 (some trCaster))
       #[0, 1] "choose second from the top (mode 1) or bottom (mode 2)"))))
   let gTrConceded : Game := gTrPrompt.concede trCaster
-  let gTrNoopHelper : Game := gTrConceded.applyOwnerPutsLibraryThenConnive trCaster #[Target.permanent trBear]
+  let gTrNoopHelper : Game := gTrConceded.applyEffect trCaster Effect.ownerPutsLibraryThenConnive #[Target.permanent trBear]
   let tricksterCasterLeaveOk : Bool :=
     (gTrConceded.player trCaster).leftTheGame &&
     gTrConceded.pending == .none &&
@@ -3304,8 +3304,9 @@ private def mkTwoHeadedGiant19 (_seed : UInt64 := 0) : Game := miniTwoHeadedGian
 
 -- 6. CR 707.10c / 800.4d copy-retarget guards & CR 608.2b multi-target / shared-constraint legality.
 #guard
-  -- 6a. `copyCastTriggerSpell`: untargeted spell skips `.newTargetsForCopies`; `lost` controller skips `.newTargetsForCopies`;
+  -- 6a. `execStack` `.copyStackObject`: untargeted spell skips `.retargetStackObjects`; `lost` controller skips `.retargetStackObjects`;
   --     and a copy whose original target became hexproof may `.decline` to keep its illegal target (CR 707.10c)!
+  let copyCastEff : Effect := { body := .stack (.copyStackObject .triggerSubject (.const 1) true) }
   let untargetedSorcery : CardDef := {
     name := "Phase19 Untargeted Draw"
     manaCost := ManaCost.empty
@@ -3320,7 +3321,7 @@ private def mkTwoHeadedGiant19 (_seed : UInt64 := 0) : Game := miniTwoHeadedGian
   let gCp1 : Game := gCp1.putTriggeredAbilityOnStack me cpSrc (.onEnterDraw 1) "cast"
     (cause := some (gCp1.object! uStackId)) (eventCause := some testCause)
   let gCp1 : Game := gCp1.changes #[.pushContinuationFrame {}, .resolvingAbility (some gCp1.stack.back!.objectId)]
-  let gCpUntargeted : Game := gCp1.copyCastTriggerSpell me
+  let gCpUntargeted : Game := gCp1.applyUnifiedAbility me copyCastEff #[]
   -- Targeted spell copied while original target gained hexproof: `.decline` keeps unchanged target!
   let gCpT0 : Game := addPermanent (addPermanent (insertObject miniAfterDraw lightningBolt me (.hand me)) bear opp19 opp19) hero me me
   let cpTSrc := (gCpT0.battlefield.filter (·.name == hero.name))[0]!
@@ -3333,11 +3334,11 @@ private def mkTwoHeadedGiant19 (_seed : UInt64 := 0) : Game := miniTwoHeadedGian
   let gCpT2 : Game := gCpT1.putTriggeredAbilityOnStack me cpTSrc (.onEnterDraw 1) "cast"
     (cause := some (gCpT1.object! bStackId)) (eventCause := some testCause)
   let gCpT2 : Game := gCpT2.changes #[.pushContinuationFrame {}, .resolvingAbility (some gCpT2.stack.back!.objectId)]
-  let gCpTPrompt : Game := gCpT2.copyCastTriggerSpell me
+  let gCpTPrompt : Game := gCpT2.applyUnifiedAbility me copyCastEff #[]
   let gCpTDeclined : Game := mustApply gCpTPrompt me .decline
-  -- `lost` controller skips `.newTargetsForCopies` (CR 800.4d):
+  -- `lost` controller skips `.retargetStackObjects` (CR 800.4d):
   let gCpLost : Game :=
-    (gCpT2.record (GameEvent.playerLost gCpT2.turnNumber me .conceded (cause := some testCause))).copyCastTriggerSpell me
+    (gCpT2.record (GameEvent.playerLost gCpT2.turnNumber me .conceded (cause := some testCause))).applyUnifiedAbility me copyCastEff #[]
   let copyGuardsOk : Bool :=
     gCpUntargeted.pending == Pending.none &&
     gCpUntargeted.stack.size == 3 &&
@@ -4095,7 +4096,7 @@ private def mkTwoHeadedGiant20 (_seed : UInt64 := 0) : Game := miniTwoHeadedGian
     Game.replayEvents g.events == g && allRulesEventsClassified g))
 
 -- 7. CR 508.8 combat-phase bound, empty-assigner `beginCombatDamageAssignment`,
---    player-only `attackTaxPerCreature`, `Agent.choose` `mustAttackIfAble`, and CR 506.5 `attackingAlone?`.
+--    player-only `attackTaxPerCreature`, `Agent.choose` `mustAttackIfAble`, and CR 506.5 / 810.7f `attackingAlone`.
 #guard
   -- 7a. CR 508.8: token created attacking in `.beginningOfCombat` advances into `.declareBlockers` even when `declareAttackers #[]` declares 0;
   --     and an extra `.combat` phase after a prior combat with attackers skips `.declareBlockers` when 0 attack in the extra combat!
@@ -4189,16 +4190,23 @@ private def mkTwoHeadedGiant20 (_seed : UInt64 := 0) : Game := miniTwoHeadedGian
     (gPwUntaxed.object! mustAtkId).status.attackingPlaneswalker? == some oppPwId &&
     agentPickedMust
 
-  -- 7d. CR 506.5 `attackingAlone?`: in 2HG, when both `⟨0⟩` and teammate `⟨1⟩` control 1 attacking creature, neither attacks alone!
+  -- 7d. CR 506.5 / 810.7f `attackingAlone`: in 2HG, when both `⟨0⟩` and teammate `⟨1⟩` control 1 attacking creature, neither attacks alone!
   let gAlone0 : Game := addPermanent (addPermanent mkTwoHeadedGiant20 { bear with keywords := #[Keyword.haste] } ⟨0⟩ ⟨0⟩) { hero with keywords := #[Keyword.haste] } ⟨1⟩ ⟨1⟩
   let a0 := (gAlone0.battlefield.filter (·.name == bear.name))[0]!.id
   let a1 := (gAlone0.battlefield.filter (·.name == hero.name))[0]!.id
   let gAloneOne : Game := gAlone0.markAttacking a0 (cause := some testCause)
   let gAloneBoth : Game := gAloneOne.markAttacking a1 (cause := some testCause)
+  let gDeclOne : Game :=
+    match (gAlone0.beginStep .declareAttackers).declareAttackers ⟨0⟩ #[a0] with
+    | .ok g => g
+    | .error e => panic! e
+  let isAlone (g : Game) (ctrl : PlayerId) (id : ObjectId) : Bool :=
+    EvalExpr.evalObjectPred g { controller := ctrl } (.live (g.object! id)) (.combatRole .attackingAlone)
   let attackingAlone2hgOk : Bool :=
-    (gAloneOne.attackingAlone? ⟨0⟩).map (·.id) == some a0 &&
-    (gAloneBoth.attackingAlone? ⟨0⟩).isNone &&
-    (gAloneBoth.attackingAlone? ⟨1⟩).isNone
+    isAlone gAloneOne ⟨0⟩ a0 &&
+    isAlone gDeclOne ⟨0⟩ a0 &&
+    !isAlone gAloneBoth ⟨0⟩ a0 &&
+    !isAlone gAloneBoth ⟨1⟩ a1
 
   mustHold "7a.combatPhaseBoundOk" combatPhaseBoundOk &&
   mustHold "7b.fsEmptySecondStepOk" fsEmptySecondStepOk &&

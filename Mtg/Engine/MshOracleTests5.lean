@@ -149,12 +149,11 @@ def tenRingsReplacementOk : Bool :=
 def tricksterOwnerChoosesOk : Bool :=
   let g := addPermanent afterDraw grayOgre ⟨1⟩ ⟨1⟩
   let ogre := namedPermanent g "Gray Ogre"
-  let gBot := g.applyOwnerPutsLibraryThenConnive ⟨0⟩
-    #[Target.permanent ogre.id] (putOnBottom := true)
+  let gChoice := g.applyEffect ⟨0⟩ Effect.ownerPutsLibraryThenConnive #[Target.permanent ogre.id]
+  let gBot := mustApply gChoice ⟨1⟩ (.chooseMode 1)
   (gBot.objects.any (fun o =>
       o.name == "Gray Ogre" && o.zone == .library ⟨1⟩)) &&
-    (let gTop := g.applyOwnerPutsLibraryThenConnive ⟨0⟩
-       #[Target.permanent ogre.id] (putOnBottom := false)
+    (let gTop := mustApply gChoice ⟨1⟩ (.chooseMode 0)
      let lib := (gTop.player ⟨1⟩).library
      lib.size ≥ 2 &&
        (gTop.object! lib[lib.size - 2]!).name == "Gray Ogre") &&

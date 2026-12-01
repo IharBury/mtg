@@ -666,9 +666,7 @@ partial def move (g : Game) (id : ObjectId) (dest : Zone)
         match (if dest == .battlefield then resolvedAttackTarget else none) with
         | some tgt =>
           let curObj := g.object! newId
-          let curCtrl := g.controllerOf curObj
-          let alone := !g.battlefield.any (fun x =>
-            x.id != curObj.id && x.status.attacking && g.controllerOf x == curCtrl)
+          let alone := !g.battlefield.any (fun x => x.id != curObj.id && x.status.attacking)
           let atkSnap :=
             { (g.snapshot curObj) with
               attacking := true

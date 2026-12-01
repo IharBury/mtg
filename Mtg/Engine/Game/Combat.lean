@@ -131,9 +131,9 @@ def declareAttackers (g : Game) (p : PlayerId) (ids : Array ObjectId)
     if !decls.isEmpty then
       let taggedDecls :=
         decls.map fun (eo, tgt) =>
-          let otherDecl := decls.any (fun (eo', _) => eo'.id != eo.id && eo'.controller == eo.controller)
+          let otherDecl := decls.any (fun (eo', _) => eo'.id != eo.id)
           let otherLive := g.battlefield.any (fun x =>
-            x.status.attacking && some x.id != eo.id && g.controllerOf x == eo.controller)
+            x.status.attacking && some x.id != eo.id)
           ({ eo with attackingAlone := !otherDecl && !otherLive }, tgt)
       g := g.record (GameEvent.attackersDeclared g.turnNumber p taggedDecls
         (cause := some (.turnBased .declareAttackers)))

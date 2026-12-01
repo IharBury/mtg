@@ -178,9 +178,7 @@ def createOneToken (g : Game) (controller : PlayerId) (printed : CardDef)
         match effectiveAttackTarget, g.findObject? newId with
         | some tgt, some curObj =>
           if curObj.isOnBattlefield then
-            let curCtrl := g.controllerOf curObj
-            let alone := !g.battlefield.any (fun x =>
-              x.id != curObj.id && x.status.attacking && g.controllerOf x == curCtrl)
+            let alone := !g.battlefield.any (fun x => x.id != curObj.id && x.status.attacking)
             let atkSnap :=
               { (g.snapshot curObj) with
                 attacking := true

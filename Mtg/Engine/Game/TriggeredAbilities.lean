@@ -5,95 +5,13 @@ import Mtg.Engine.Game.Interpreter
 
 `applyTriggeredAbility` delegates all triggered-ability effects (including Saga
 chapters, reflexive triggers, and keyword triggers) to the unified
-`Interpreter.applyUnifiedAbility` machine. Also retains the small set of
-mode-memory (`applyAllianceMode`, `applyGollumMode`), Palantír choice
-(`offerPalantirChoice`), and attacking-token (`createAndMarkTokensAttacking`)
-helpers referenced by interactive choice and replacement-resumption handlers.
+`Interpreter.applyUnifiedAbility` machine, alongside the attacking-token
+(`createAndMarkTokensAttacking`) helper used by replacement-resumption and
+interactive choice handlers.
 -/
 
 namespace Mtg.Engine
 namespace Game
-
-/-- The target opponent may have `controller` draw a card (Palantír). -/
-def offerPalantirChoice (g : Game) (controller opp : PlayerId) (sid : ObjectId) : Game :=
-  if !g.stillInGame controller then g
-  else if !g.stillInGame opp then
-    let n := ((g.damageSourceById? sid).map (·.status.influence)).getD 0
-    g.mill controller n
-  else
-    let onYes : Instruction := .player (.drawCards .you (.const 1))
-    let onNo : Instruction :=
-      .bind ⟨0⟩
-        (.moveZone (.topOfLibrary .you (.counterCount (some .influence) .this)) .graveyard .mill {})
-        (.life (.lose (.target 0) (.aggregate .sum (.stat .manaValue) (.stepObjects ⟨0⟩))))
-    let g := g.chainTask (.interp {
-      ctx := { controller, sourceId := some sid, targets := #[.player opp], targetSlots := #[#[.player opp]] }
-      queue := #[]
-      stack := #[.onBoolChoice onYes onNo] })
-    g.beginResolutionChoice opp
-      (.chooseBool "may have that player draw a card (accept), or decline"
-        (defaultAns := .decline) (sourceId := some sid)
-        (guard := { subjectPlayer? := some controller }))
-      s!"{(g.player opp).name} may have {(g.player controller).name} draw a card"
-
-/-- Apply one Alliance mode of `sourceId` if it has not been chosen this turn.
-If every mode was already chosen, the ability is removed with no effect. -/
-def applyAllianceMode (g : Game) (sourceId : ObjectId) (mode : Nat) : Game :=
-  match g.findObject? sourceId with
-  | none =>
-    g.logMsg "The ability is removed from the stack with no effect"
-  | some src =>
-    let chosen := g.modesChosenThisTurn sourceId
-    if chosen.size >= 3 || (g.unusedAllianceModes src).isEmpty then
-      g.logMsg
-        "all three modes have been chosen this turn. The ability is removed from the stack with no effect"
-    else if chosen.contains mode then
-      g.logMsg "That Alliance mode has already been chosen this turn"
-    else
-      let g := g.record (GameEvent.triggerModeChosen g.turnNumber sourceId mode)
-      match g.controllerOf src, mode with
-      | some c, 0 =>
-        let g := g.addMana c (.colored .green) 3 (source := some sourceId)
-        g.logMsg s!"{(g.player c).name} adds mana (\{G}\{G}\{G})"
-      | some c, 1 =>
-        let creatures := (g.battlefield.filter (fun o => g.isCreature o && g.controlledBy o c)).map (·.id)
-        let g := g.withBatch none fun g =>
-          creatures.foldl (fun g id =>
-            match g.findObject? id with
-            | some o => g.addPlusOnePlusOneTo o 1
-            | none => g) g
-        let msg := s!"{(g.player c).name} puts a +1/+1 counter on each creature they control"
-        if let .chooseReplacement .. := g.pending then
-          g.chainWork (.logMessage msg)
-        else
-          g.logMsg msg
-      | some c, 2 =>
-        g.scryThenDraw c 2 1
-      | _, _ => g
-
-/-- Apply one unused Gollum mode. If every mode was already chosen, the
-ability is removed with no effect and Gollum remains. -/
-def applyGollumMode (g : Game) (sourceId : ObjectId) (mode : Nat) : Game :=
-  match g.findObject? sourceId with
-  | none =>
-    g.logMsg "The ability is removed from the stack with no effect"
-  | some src =>
-    let chosen := g.modesChosenEver sourceId
-    if (g.unusedGollumModes src).isEmpty then
-      g.logMsg
-        "all three modes have been chosen. The ability is removed from the stack with no effect"
-    else if chosen.contains mode then
-      g.logMsg "That mode has already been chosen"
-    else
-      let g := g.record (GameEvent.triggerModeChosen g.turnNumber sourceId mode (lifetime := true))
-      match g.controllerOf src, mode with
-      | some _, 0 =>
-        g.addPlusOnePlusOneTo (g.object! sourceId) 1
-      | some c, 1 =>
-        g.eachOpponentLosesYouGain c 2
-      | some c, 2 =>
-        g.draw c 1
-      | _, _ => g
 
 /-- Create `n` tokens of `kind`, entering tapped (`tapped`) and attacking
 (`holds`) under `controller`'s control, prompting for entering-attacking

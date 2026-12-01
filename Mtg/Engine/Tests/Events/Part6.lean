@@ -139,8 +139,8 @@ section Phase28Item3EventAlignment
   let sIdx := gLeftOnly.events.size
   let gRecruit := gLeftOnly.finishBeginRecruit p1
   let gShuffle := gLeftOnly.shuffleLibrary p1
-  let gSacCreats := gLeftOnly.beginSacrificeCreatures #[p1]
-  let gVillainCon := gLeftOnly.beginMayHaveVillainConnive p1 atkId atkId
+  let gSacCreats := gLeftOnly.applyEffect p1 Effect.triggerEachPlayerSacrificesCreature #[]
+  let gVillainCon := gLeftOnly.applyTriggeredAbility p1 (.onWatch Effect.watchVillainConniveOnce) (some atkId) #[.permanent atkId]
   let gSacLeast := gLeftOnly.sacrificeLeastPowerCreature p1
   let gDiscHand := gLeftOnly.discardEntireHand p1
   let gExSub := gLeftOnly.applyEffect p1 (Effect.exileTopPlayIfYouControlSubtype 2 "Elf") #[]
@@ -157,7 +157,9 @@ section Phase28Item3EventAlignment
     gShuffle.events.size == sIdx &&
     gSacCreats.pending == .none &&
     gSacCreats.battlefield.size == gLeftOnly.battlefield.size &&
-    gVillainCon.events.size == sIdx &&
+    gVillainCon.pending == .none &&
+    !(gVillainCon.events.extract sIdx gVillainCon.events.size).any (fun e =>
+      match e.change with | .rules _ => true | .engine _ => false) &&
     gSacLeast.events.size == sIdx &&
     gDiscHand.events.size == sIdx &&
     !(gExSub.events.extract sIdx gExSub.events.size).any (fun e =>
@@ -174,14 +176,14 @@ section Phase28Item3EventAlignment
 
 end Phase28Item3EventAlignment
 
-/-! ### Phase 28 Item 4: *Palantír* `.influence` / Aura & Equipment `attachedHost?` /
+/-! ### Phase 28 Item 4: *Palantír* `.influence` / Aura & Equipment `.attachedHost` /
 `.damageEqualSourcePower` LKI fallbacks and remaining Layer 1 `g.name` / `g.nameWithToken` reads -/
 section Phase28Item4EventAlignment
 
 -- 1. CR 608.2h / 613.1a:
---    *Palantír* (`offerPalantirChoice` & `.palantirMayDraw` decline) LKI `.influence` counter
---    reads via `g.damageSourceById?`, Aura & Equipment `attachedTo` LKI fallbacks across
---    `ModeledTriggers.attachedHost?`, `Interpreter` tap-enchanted/unprepare/attach/removeCounters,
+--    *Palantír* optional draw/mill decline LKI `.influence` counter reads via `g.damageSourceById?`,
+--    Aura & Equipment `attachedTo` LKI fallbacks across `Game.resolveObjectIds ... .attachedHost`,
+--    `Interpreter` tap-enchanted/unprepare/attach/removeCounters,
 --    `.damageEqualSourcePower` LKI power fallback, and Layer 1 `g.name` / `g.nameWithToken` log reads.
 #guard
   let p0 : PlayerId := ⟨0⟩
@@ -191,14 +193,21 @@ section Phase28Item4EventAlignment
   let p1BearId := (gBase.permanentsOf p1).find? (·.name == bear.name) |>.get!.id
 
   -- 1a. *Palantír* LKI `.influence` counter fallback when *Palantír* left the battlefield with
-  --     3 `.influence` counters before `offerPalantirChoice` / `.palantirMayDraw` decline:
+  --     3 `.influence` counters before the optional draw/mill choice resolves:
   let palDef : CardDef := { name := "Palantír of Orthanc", types := #[.artifact] }
   let gPal0 := addPermanent gBase palDef p0 p0
   let palId := (gPal0.permanentsOf p0).find? (·.name == palDef.name) |>.get!.id
   let (gPalDeparted, _) :=
     (gPal0.recordPutCounters palId .influence 3 (byPlayer := some p0) (cause := some testCause)).move
       palId (.graveyard p0) none (cause := some testCause)
-  let gPalOffered := (gPalDeparted.change (.pushContinuationFrame {})).offerPalantirChoice p0 p1 palId
+  let palOptEff : Effect := {
+    targets := .opponent
+    body := .optional (.target 0) none
+      (Instruction.drawFixed 1)
+      (.bind ⟨0⟩ (Instruction.mill (.counterCount (some .influence) .this))
+        (.life (.lose (.target 0) (.aggregate .sum (.stat .manaValue) (.stepObjects ⟨0⟩)))))
+  }
+  let gPalOffered := (gPalDeparted.change (.pushContinuationFrame {})).applyAbilityEffect p0 palOptEff #[.player p1] (some palId)
   let palOfferLogOk :=
     (match gPalOffered.pending with
      | .resolutionChoice q (.chooseBool _ _ _ _ _ src guard) =>
@@ -227,8 +236,9 @@ section Phase28Item4EventAlignment
     (gAura0.record (GameEvent.attached gAura0.turnNumber (gAura0.snapshot (gAura0.object! auraId)) p0BearId (cause := testCause))).recordPutCounters
       p0BearId .plusOnePlusOne 2 (byPlayer := some p0) (cause := some testCause)
   let (gAuraDeparted, _) := gAuraAttached.move auraId (.graveyard p0) none (cause := some testCause)
-  -- `attachedHost?` finds `p0BearId` via LKI:
-  let attachedHostLkiOk := (gAuraDeparted.attachedHost? (some auraId)).map (·.id) == some p0BearId
+  -- `Game.resolveObjectIds ... .attachedHost` finds `p0BearId` via LKI:
+  let attachedHostLkiOk :=
+    Game.resolveObjectIds gAuraDeparted { controller := p0, sourceId := some auraId } .attachedHost == #[p0BearId]
   -- Unified tap-enchanted + unprepare taps `p0BearId` via LKI:
   let gFraTapHost :=
     gAuraDeparted.applyAbilityEffect p0
@@ -547,15 +557,20 @@ section Phase29Item2EventAlignment
 
   let gLibSearch := gBase.beginLibrarySearch p0 (fun _ => true) "a card" .hand
   let gLibMaySearch := gBase.beginLibrarySearch p0 (fun _ => true) "a card" .hand (optional := true)
-  let gSacNontoken := gBase.continueNontokenSacrifices #[p0] #[]
+  let gSacNontoken := gBase.applyEffect p1 Effect.deathDeathtouchOppSac #[]
   let gRetarget := gStack.offerSpellRetarget p0 spellId 0
   let gHyde := gBase.applyTriggeredAbility p0 (.onStep Effect.stepHydeChoose) (some srcId)
   let gDaredevil := gBase.applyTriggeredAbility p0 (.onYouAttacking Effect.youAttackingExileTopHeroPump) (some srcId)
   let gKingpin := gBase.applyTriggeredAbility p0 (.onYouAttacking Effect.youAttackingPay2LifeToughness) (some srcId)
   let gVision := gBase.beginResolutionChoice p0 (.chooseOption (.mode .interp #[0, 1, 2])) "Choose a mode"
   let gWall := gBase.applyTriggeredAbility p0 (.onResource Effect.resourcePlusOneOnHeroesCreateWall) (some srcId)
-  let gPayRefl := gBase.offerPayForReflexive p0 (some srcId) #[.colored .red]
-    { targets := .anyTarget, body := Instruction.dealDamageFixed (.targetSlot 0) 2 } 1
+  let gPayRefl := gBase.applyAbilityEffect p0
+    { body := Instruction.may .you (some { items := #[.mana { symbols := #[.colored .red] }] })
+        (.queueReflexiveTrigger {
+          word := .when
+          pattern := .thisLeaves
+          effect := { targets := .anyTarget, body := Instruction.dealDamageFixed (.targetSlot 0) 2 }
+        }) } #[] (some srcId)
   let gExCasts := gBase.offerExileCasts p0 #[srcId] 1
   let gEntAtk :=
     gBase.promptEnteringAttackItems #[.token p0 Game.soldier11whiteToken true #[.player p1, .player p2]]

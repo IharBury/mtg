@@ -1080,6 +1080,11 @@ section Phase58Item4EventAlignment
   let gRevealTok :=
     gNc1.applyUnified p1
       { body := .player (.reveal .you (.inZones { zones := #[.hand], owner := .ofPlayer .you } .anyObject) (some (.exact (.const 1)))) } #[]
+  let (gOnlyTok0, tokOnly) := (emptyHand g0 p1).createOneToken p1 nonlandTokDef (cause := some testCause)
+  let (gOnlyTok1, _) := gOnlyTok0.move tokOnly.id (.hand p1) none (cause := some testCause)
+  let gRevealOnlyTok :=
+    gOnlyTok1.applyUnified p1
+      { body := .player (.reveal .you (.inZones { zones := #[.hand], owner := .ofPlayer .you } .anyObject) (some (.exact (.const 1)))) } #[]
   let (gGyNc0, tok2) := g0.createOneToken p0 nonlandTokDef (cause := some testCause)
   let (gGyNc1, _) := gGyNc0.move tok2.id (.graveyard p0) none (cause := some testCause)
   let (gExNc0, tok3) := g0.createOneToken p0 nonlandTokDef (cause := some testCause)
@@ -1099,7 +1104,11 @@ section Phase58Item4EventAlignment
           { grantPlayPerm? := some { duration := .untilEndOfTurn, copyAndCast := true, freeCast := true } } } #[]
   let nonCardGuardsOk :=
     (gDiscNonland.player p1).hand.contains tokHandId &&
-    gRevealTok.pending == .none &&
+    (match gRevealTok.pending with
+     | .resolutionChoice q (.chooseObjects spec) =>
+       q == p1 && !spec.candidates.contains tokHandId
+     | _ => false) &&
+    gRevealOnlyTok.pending == .none &&
     (gGyNc1.graveyardCardsNamed p0 nonlandTokDef.name).isEmpty &&
     gMayCastElseDmg.pending == .none &&
     (gMayCastElseDmg.player p1).life == (gExNc1.player p1).life - 2 &&

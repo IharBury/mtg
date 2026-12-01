@@ -772,8 +772,7 @@ private partial def evalCombatRoleWith (ops : CharacteristicOps) (g : Game) (env
       if o.isLkiSnapshot then (o.lkiLayer6.map (·.attackingAlone)).getD false
       else
         isAtk &&
-          (st.battlefield.filter (fun x =>
-            x.status.attacking && st.controllerOf x == st.controllerOf o)).size == 1
+          (st.battlefield.filter (fun x => x.status.attacking)).size == 1
     | .blocking => !o.status.blocking.isEmpty
     | .blockingObject atkExpr =>
       let atkIds := (evalObjectsWith ops g env atkExpr).filterMap ObjectView.id?
