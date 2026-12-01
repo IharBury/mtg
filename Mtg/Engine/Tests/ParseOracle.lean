@@ -1432,6 +1432,8 @@ private def roundTripsOracleCard (raw : String) : Bool :=
 #guard Parser.parseConditionWith { mode := .general } "you control a Plains" ==
   Parser.parseCondition "you control a Plains"
 #guard (Parser.parseConditionWith { mode := .static } "its power is 3 or less").isSome
+#guard Parser.parseStaticCondition? "it targets a creature that was dealt damage this turn" ==
+  some (StaticAbility.condTargetsCreature .wasDealtDamageThisTurn)
 #guard Parser.parseConditionWith { mode := .instr } "this is the first time this ability has resolved this turn" ==
   some (.turnHistory (.nthResolutionThisTurn 1))
 #guard (ManaSpendRestriction.parseOracle? "Spend this mana only to cast creature spells.").isSome

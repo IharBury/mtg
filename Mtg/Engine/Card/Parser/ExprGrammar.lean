@@ -794,7 +794,7 @@ private def staticExactCondMap : Std.HashMap String Condition :=
     ("an opponent has cast a spell this turn", .turnHistory (.eventOccurredThisTurn .opponent (.castSpell .anyObject))),
     ("an opponent was dealt noncombat damage this turn", .turnHistory (.eventOccurredThisTurn .opponent (.dealtDamage false true))),
     ("you have an enduring story", .playerPred .you (.hasDesignation .enduringStory)),
-    ("it targets a creature that was dealt damage this turn", condTargetsCreaturePred (.dealtDamageThisTurn false none true)),
+    ("it targets a creature that was dealt damage this turn", condTargetsCreaturePred .wasDealtDamageThisTurn),
     ("it targets a tapped creature", condTargetsCreaturePred (.tapped true)),
     ("it targets an attacking nontoken creature", condTargetsCreaturePred (.all #[.combatRole .attacking, .isToken false])),
     ("it targets an attacking creature", condTargetsCreaturePred (.combatRole .attacking)),
