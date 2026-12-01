@@ -1,9 +1,10 @@
 import Mtg.Engine.Card.OracleNorm
+import Mtg.Engine.Card.Parser.TextScan
 
 /-!
 # Stage-2 Compositional Oracle Normalizer & Quote-Aware Splitter (CR 207.2a, 207.2c, 207.4)
 
-Linear `Array Char` preprocessing and quote-aware splitting helpers for printed
+Linear preprocessing and quote-aware splitting helpers for printed
 Oracle paragraphs:
 - Strips balanced reminder text `(...)` (CR 207.2a) and leading `{CHAOS}` headers
   (CR 207.4) while preserving in-text `{CHAOS}` symbols.
@@ -36,14 +37,6 @@ inductive MechanicLabel where
   | infinity
   | anchor (name : String)
 deriving DecidableEq, Repr, Inhabited, BEq
-
-/-- Normalize curly quotes, typographic apostrophes, and Unicode minus signs in a single linear pass. -/
-def normalizeTypography (s : String) : String :=
-  s.map fun c =>
-    if c == '\u2019' || c == '\u2018' then '\''
-    else if c == '\u201C' || c == '\u201D' then '"'
-    else if c == '\u2212' then '-'
-    else c
 
 /-- Normalize gendered self-pronouns on named legendary creatures/planeswalkers
 (`he`/`she`/`him` → `it`, `he's`/`she's` → `it's`, `his` → `its`, `her` → `its`
@@ -223,16 +216,17 @@ def extractLeadingLabel (s : String) : Option MechanicLabel × String := Id.run 
 Returns `none` when no unquoted colon exists (for example, static abilities
 granting `"{T}: Add one mana of any color."`). -/
 def splitTopLevelColon (s : String) : Option (String × String) := Id.run do
-  let cs := s.toList.toArray
+  let sz := s.utf8ByteSize
   let mut inQuote := false
-  for i in [0 : cs.size] do
-    let c := cs[i]!
-    if c == '"' then
-      inQuote := !inQuote
-    else if c == ':' && !inQuote then
-      let lhs := (String.ofList (cs.extract 0 i).toList).trimAscii.copy
-      let rhs := (String.ofList (cs.extract (i + 1) cs.size).toList).trimAscii.copy
-      return some (lhs, rhs)
+  for i in [0 : sz] do
+    if h : i < sz then
+      have hs : (⟨i⟩ : String.Pos.Raw) < s.rawEndPos := by
+        simp [String.Pos.Raw.lt_iff, String.rawEndPos]; exact h
+      let b := s.getUTF8Byte ⟨i⟩ hs
+      if b == 34 then
+        inQuote := !inQuote
+      else if b == 58 && !inQuote then
+        return some (extractTrimmed s 0 i, extractTrimmed s (i + 1) sz)
   return none
 
 /-- True when `s` contains an unquoted `:` at top level. -/
@@ -402,6 +396,7 @@ that sit in a non-self-reference syntactic context (preceded by `named`, `empowe
 `a`, `an`, `another`, `other`, `each`, or a color word; or followed by `token(s)`,
 `planeswalker(s)`, `creature`, `artifact`, `enchantment`). -/
 private def replaceSafeShortAlias (seg alias replacement : String) : String := Id.run do
+  if alias.isEmpty || !seg.contains alias then return seg
   let cs := seg.toList.toArray
   let al := alias.toList.toArray
   if al.isEmpty || cs.size < al.size then return seg
@@ -463,6 +458,7 @@ private def replaceSafeShortAlias (seg alias replacement : String) : String := I
 
 /-- Replace exact `cn` (and `cn's`) outside `"named <cn>"` / `"name is <cn>"` contexts. -/
 private def replaceFullCardName (seg cn replacement : String) : String := Id.run do
+  if cn.isEmpty || !seg.contains cn then return seg
   let cs := seg.toList.toArray
   let al := cn.toList.toArray
   if al.isEmpty || cs.size < al.size then return seg

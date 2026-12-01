@@ -236,22 +236,22 @@ created, a `.whileOnBattlefield` continuous effect does not start at all. -/
   "target creature can't be blocked this turn"
 #guard TriggeredAbility.resolutionPhrase
     { body := cantBeBlockedInstr .this } ==
-  "this creature can't be blocked this turn"
+  "this permanent can't be blocked this turn"
 #guard TriggeredAbility.resolutionPhrase
     { body := cantBeBlockedInstr .attachedHost } ==
   "enchanted creature can't be blocked this turn"
 #guard TriggeredAbility.resolutionPhrase
     { targets := .oppCreature, body := tapThenFrozen } ==
-  "tap target creature an opponent controls. That creature can't become untapped for as long as you control this creature"
+  "tap target creature an opponent controls. It can't become untapped for as long as this permanent remains on the battlefield"
 #guard TriggeredAbility.toNotation onCreature ==
   "When this permanent enters, target creature can't be blocked this turn."
 #guard TriggeredAbility.toNotation
     (TriggeredAbility.mkTrigger .thisEnters { body := cantBeBlockedInstr .this }) ==
-  "When this permanent enters, this creature can't be blocked this turn."
+  "When this permanent enters, this permanent can't be blocked this turn."
 #guard TriggeredAbility.toNotation (.onEnterAttachThen Instruction.cantBeBlocked) ==
-  "When this Equipment enters, attach it to target creature you control. That creature can't be blocked this turn."
+  "When this permanent enters, attach this permanent to target creature you control. If there is this permanent, it can't be blocked this turn."
 #guard TriggeredAbility.toNotation spider ==
-  "When this permanent enters, tap target creature an opponent controls. That creature can't become untapped for as long as you control this creature."
+  "When this permanent enters, tap target creature an opponent controls. It can't become untapped for as long as this permanent remains on the battlefield."
 
 /- A hand-zone object expression changes nothing on battlefield creatures. -/
 #guard

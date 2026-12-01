@@ -1,0 +1,298 @@
+import Std.Data.HashMap
+import Mtg.Engine.Card.Ability
+import Mtg.Engine.Card.Parser.TextScan
+import Mtg.Engine.Card.Parser.Lexer
+import Mtg.Engine.Card.Parser.ExprGrammar
+import Mtg.Engine.Card.Parser.CostKeywordGrammar
+import Mtg.Engine.Card.Parser.DiscourseBind
+import Mtg.Engine.Card.Parser.TokenEmblemGrammar
+import Mtg.Engine.Card.Parser.RefObjGrammar
+
+/-!
+# Stage-4b-ii Continuous Modification Grammar (CR 611 / 613)
+
+Compositional parsers for `ContinuousModification` clauses used by both
+one-shot `InstallEffectOp.applyContinuous` instructions (`InstructionGrammar`,
+`AtomicInstr/ContinuousRule`) and static continuous abilities (`StaticGrammar`):
+- `parseContinuousModAtom?` (`gets +P/+T`, `gains <kws / "...">`, `loses all abilities`,
+  `has base power and toughness P/T`, `becomes a <types> ...`, `becomes a copy of ...`,
+  `can't be blocked` / `can't block` / `can't attack` / `is goaded` / `doesn't untap`).
+- `parseContinuousMod?` — splits compound `"gets +2/+2 and gains flying and lifelink"`
+  clauses into flattened `ContinuousModification.all`.
+-/
+
+namespace Mtg.Engine.Parser
+
+open Mtg.Engine
+open Mtg.Engine.OracleNorm
+
+private def exactContinuousModMap : Std.HashMap String ContinuousModification :=
+  Std.HashMap.ofList [
+    ("loses all abilities", .loseAllAbilities),
+    ("lose all abilities", .loseAllAbilities),
+    ("has all creature types", .addAllCreatureTypes),
+    ("have all creature types", .addAllCreatureTypes),
+    ("is all creature types", .addAllCreatureTypes),
+    ("are all creature types", .addAllCreatureTypes),
+    ("is goaded", .applyRule (.combat (.goaded .self))),
+    ("are goaded", .applyRule (.combat (.goaded .self))),
+    ("can't be blocked", .applyRule (.combat (.cantBeBlocked .self))),
+    ("can't block", .applyRule (.combat (.cantBlock .self none))),
+    ("can't attack", .applyRule (.combat (.cantAttack .self))),
+    ("can't attack or block", .applyRule (.all #[.combat (.cantAttack .self), .combat (.cantBlock .self none)])),
+    ("can't become untapped", .applyRule (.game (.cantBecomeUntapped .self))),
+    ("doesn't untap during its controller's untap step", .applyRule (.game (.doesntUntapDuringUntapStep .self none))),
+    ("doesn't untap during your untap step", .applyRule (.game (.doesntUntapDuringUntapStep .self none))),
+    ("don't untap during their controllers' untap steps", .applyRule (.game (.doesntUntapDuringUntapStep .self none)))
+  ]
+
+private def compoundModVerbSeps : Array (String × String) := #[
+  (" and gains ", "gains"), (" and gain ", "gain"), (" and has ", "has"), (" and have ", "have"),
+  (" and gets ", "gets"), (" and get ", "get"), (" and loses ", "loses"), (" and lose ", "lose"),
+  (" and becomes ", "becomes"), (" and become ", "become"), (" and is ", "is"), (" and are ", "are"),
+  (" and can't ", "can't"), (" and doesn't ", "doesn't"), (" and don't ", "don't"),
+  (", and gains ", "gains"), (", and has ", "has"), (", and gets ", "gets"),
+  (", and becomes ", "becomes"), (", and is ", "is"), (", and can't ", "can't"), (", and doesn't ", "doesn't"),
+  (", gains ", "gains"), (", has ", "has"), (", gets ", "gets"), (", loses ", "loses"),
+  (", becomes ", "becomes"), (", is ", "is"), (", can't ", "can't"), (", doesn't ", "doesn't")
+]
+
+private def rebindSharedTrigger : ObjectPred → ObjectPred
+  | .otherThan .this => .otherThan .triggerSubject
+  | .shares ch .this => .shares ch .triggerSubject
+  | .all ps => .all (ps.attach.map fun ⟨p, _⟩ => rebindSharedTrigger p)
+  | .any ps => .any (ps.attach.map fun ⟨p, _⟩ => rebindSharedTrigger p)
+  | .not p => .not (rebindSharedTrigger p)
+  | other => other
+
+private def rebindValShared : ValueExpr → ValueExpr
+  | .aggregate agg m (.inZones zs pred) => .aggregate agg m (.inZones zs (rebindSharedTrigger pred))
+  | .binary op a b => .binary op (rebindValShared a) (rebindValShared b)
+  | other => other
+
+/-- Parse a single continuous modification clause on a permanent/creature
+(`"gets +2/+2"`, `"gains flying and lifelink"`, `"gains \"...\""`, `"loses all abilities"`,
+`"has base power and toughness 4/4"`, `"becomes a 4/4 red Dragon creature ..."`,
+`"becomes a copy of <obj>[, except ...]"`, `"can't be blocked"`, `"can't block"`). -/
+partial def parseContinuousModAtom? (qp : QuotedAbilityParsers) (ctx : DiscourseCtx)
+    (raw : String) : Option (ContinuousModification × DiscourseCtx) := Id.run do
+  let sl := LowerSlice.ofClean raw
+  let l := sl.low
+  if let some exactMod := exactContinuousModMap.get? l then
+    return some (exactMod, ctx)
+  if let some bpStr := (sl.dropPrefixLow? "can't be blocked until end of turn except by ").orElse
+      (fun _ => (sl.dropPrefixLow? "can't be blocked this turn except by ").orElse
+        (fun _ => sl.dropPrefixLow? "can't be blocked except by ")) then
+    if let some np := parseNounPhrase bpStr then
+      return some (.applyRule (.combat (.cantBeBlockedBy .self (.not np.filter.pred))), ctx)
+  if let some bpStr := (sl.dropPrefixLow? "can't be blocked until end of turn by ").orElse
+      (fun _ => (sl.dropPrefixLow? "can't be blocked this turn by ").orElse
+        (fun _ => sl.dropPrefixLow? "can't be blocked by ")) then
+    if let some np := parseNounPhrase bpStr then
+      return some (.applyRule (.combat (.cantBeBlockedBy .self np.filter.pred)), ctx)
+  -- `"gets +P/+T"` / `"get +P/+T"` (including `"+<V>/+<V>"` and `"+P/+T for each ..."`)
+  if let some ptRest0 := (sl.dropPrefixLow? "gets ").orElse (fun _ => sl.dropPrefixLow? "get ") then
+    let ptRest := (dropPrefixCI? ptRest0 "until end of turn ").getD ptRest0
+    if let some (pv0, tv0) := parsePTDeltaExpr? ptRest then
+      let (pv, tv) := if ctx.isTrigger && !ctx.isSelfTrigger then (rebindValShared pv0, rebindValShared tv0) else (pv0, tv0)
+      return some (.modifyPT pv tv, ctx)
+    -- `"+P/+T [until end of turn] for each <X>"` / `"+P/+T for the number of <X>"`
+    let ptClean := ptRest.replace " until end of turn " " "
+    let ptSl := LowerSlice.of ptClean
+    if let some (ptStr, eachStr) := (ptSl.splitFirstLow? " for each ").orElse
+        (fun _ => ptSl.splitFirstLow? " for the number of ") then
+      if let some (p, t) := parsePTDeltaInt? ptStr then
+        let eachLow := lower eachStr
+        let cnt? : Option ValueExpr :=
+          if eachLow.startsWith "card looked at while scrying" ||
+              eachLow.startsWith "card looked at while surveiling" then
+            some .eventAmount
+          else (parseNounPhrase eachStr).map fun np =>
+            let pred := if ctx.isTrigger && !ctx.isSelfTrigger then rebindSharedTrigger np.filter.pred else np.filter.pred
+            ValueExpr.aggregate .count .one (.inZones np.filter.zones pred)
+        if let some cnt := cnt? then
+          let pv := if p == 0 then .const 0 else if p == 1 then cnt else .binary .mul (.const p) cnt
+          let tv := if t == 0 then .const 0 else if t == 1 then cnt else .binary .mul (.const t) cnt
+          return some (.modifyPT pv tv, ctx)
+  -- `"has/have base power and toughness P/T"` / `"base power and toughness become(s) P/T"`
+  if let some ptRest := (sl.dropPrefixLow? "has base power and toughness ").orElse fun _ =>
+      (sl.dropPrefixLow? "have base power and toughness ").orElse fun _ =>
+      (sl.dropPrefixLow? "base power and toughness become ").orElse fun _ =>
+      sl.dropPrefixLow? "base power and toughness becomes " then
+    let parts := ptRest.splitOn "/"
+    if parts.length == 2 then
+      match parseCountVal? parts[0]!, parseCountVal? parts[1]! with
+      | some pv, some tv => return some (.setBasePT (some pv) (some tv), ctx)
+      | _, _ => pure ()
+  if let some pRest := (sl.dropPrefixLow? "has base power ").orElse (fun _ => sl.dropPrefixLow? "have base power ") then
+    if let some pv := (parseCountVal? pRest).orElse (fun _ => parseValueExpr pRest) then
+      return some (.setBasePT (some pv) none, ctx)
+  if let some tRest := (sl.dropPrefixLow? "has base toughness ").orElse (fun _ => sl.dropPrefixLow? "have base toughness ") then
+    if let some tv := (parseCountVal? tRest).orElse (fun _ => parseValueExpr tRest) then
+      return some (.setBasePT none (some tv), ctx)
+  -- `"gains/gain/has/have <keywords and/or quoted abilities>"`
+  if let some gRest := (sl.dropPrefixLow? "gains ").orElse fun _ =>
+      (sl.dropPrefixLow? "gain ").orElse fun _ =>
+      (sl.dropPrefixLow? "has ").orElse fun _ => sl.dropPrefixLow? "have " then
+    let items := splitTopLevelList gRest
+    if !items.isEmpty then
+      let mut mods : Array ContinuousModification := #[]
+      let mut kws : Array KeywordAbility := #[]
+      let mut ok := true
+      for it in items do
+        let itT := it.trimAscii.copy
+        if itT.startsWith "\"" then
+          let inner := (itT.replace "\"" "").trimAscii.copy
+          match parseGrantedAbility? qp inner ctx.cardName with
+          | some (.activated ab) => mods := mods.push (.grantActivated #[ab])
+          | some (.triggered ab) => mods := mods.push (.grantTriggered #[ab])
+          | some (.static sa) => mods := mods.push (.grantStatic #[sa])
+          | some (.keyword k) => kws := kws.push k
+          | none => ok := false; break
+        else if let some kw := parseKeywordAbility itT then
+          kws := kws.push kw
+        else
+          ok := false; break
+      if ok then
+        if !kws.isEmpty then
+          let kwsSorted := kws.qsort (fun a b => a.displayOrder < b.displayOrder)
+          mods := #[.grantKeywords kwsSorted] ++ mods
+        match mods.toList with
+        | [m] => return some (m, ctx)
+        | _ :: _ => return some (.all mods, ctx)
+        | [] => pure ()
+  -- `"loses/lose <keywords>"`
+  if let some lRest := (sl.dropPrefixLow? "loses ").orElse (fun _ => sl.dropPrefixLow? "lose ") then
+    if let some kws := parseKeywordList? lRest then
+      return some (.loseKeywords kws, ctx)
+  -- `"becomes a copy of <obj>[ until end of turn][, except <mods>]"`
+  if let some cRest := (sl.dropPrefixLow? "becomes a copy of ").orElse fun _ =>
+      (sl.dropPrefixLow? "become copies of ").orElse fun _ =>
+      sl.dropPrefixLow? "become a copy of " then
+    let (refStr0, excStr?) :=
+      match splitFirstUnquotedCI? cRest ", except " with
+      | some (a, b) => (a, some b)
+      | none => (cRest, none)
+    let refStr :=
+      (dropSuffixCI? refStr0 " until end of turn").orElse (fun _ =>
+      dropSuffixCI? refStr0 " until your next turn") |>.getD refStr0
+    if let some (refObj, ctx1) := parseObjWithCtx ctx refStr then
+      let cMods? :=
+        match excStr? with
+        | none => some #[]
+        | some ex => parseCopyModifications? qp ex ctx.cardName
+      if let some cMods := cMods? then
+        return some (.becomeCopyOf refObj cMods, ctx1)
+  -- `"becomes/is/are a(n) [P/T] [<colors>] [<subtypes>] [<types>] [with base power and toughness P/T] [with <kws/abilities>] [in addition to its other types]"`
+  if let some bRest := (sl.dropPrefixLow? "becomes ").orElse fun _ =>
+      (sl.dropPrefixLow? "become ").orElse fun _ =>
+      (sl.dropPrefixLow? "is ").orElse fun _ => sl.dropPrefixLow? "are " then
+    let (inAdd, core1) :=
+      match (dropSuffixCI? bRest " in addition to its other types").orElse
+          (fun _ => dropSuffixCI? bRest " in addition to their other types") with
+      | some c => (true, c)
+      | none => (false, bRest)
+    let (core2, ptPair?) :=
+      match splitFirstUnquotedCI? core1 " with base power and toughness " with
+      | some (a, b) =>
+        let pts := b.splitOn "/"
+        if pts.length == 2 then
+          match parseCountVal? pts[0]!, parseCountVal? pts[1]! with
+          | some pv, some tv => (a, some (pv, tv))
+          | _, _ => (core1, none)
+        else (core1, none)
+      | none => (core1, none)
+    let (core2b, extraWithMods) : String × Array ContinuousModification :=
+      match splitFirstUnquotedCI? core2 " with " with
+      | some (a, b) =>
+        if lower b == "all creature types" then (a, #[.addAllCreatureTypes])
+        else
+          match parseContinuousModAtom? qp ctx s!"gains {b}" with
+          | some (.all ms, _) => (a, ms)
+          | some (m, _) => (a, #[m])
+          | none => (core2, #[])
+      | none => (core2, #[])
+    let core3 := (dropPrefixCI? core2b "an ").orElse (fun _ => dropPrefixCI? core2b "a ") |>.getD core2b
+    let ws := splitWordsRaw core3
+    if !ws.isEmpty then
+      let mut sups : Array Supertype := #[]
+      let mut tys : Array CardType := #[]
+      let mut subs : Array CardSubtype := #[]
+      let mut cols := ColorSet.empty
+      let mut inlinePt? : Option (ValueExpr × ValueExpr) := ptPair?
+      let mut ok := true
+      for w in ws do
+        let wl := lower w
+        if wl == "and" || wl == "colorless" then pure ()
+        else if w.contains '/' then
+          let pts := w.splitOn "/"
+          if pts.length == 2 then
+            match parseCountVal? pts[0]!, parseCountVal? pts[1]! with
+            | some pv, some tv => inlinePt? := some (pv, tv)
+            | _, _ => ok := false; break
+          else ok := false; break
+        else if wl == "legendary" then sups := sups.push .legendary
+        else if wl == "snow" then sups := sups.push .snow
+        else if wl == "basic" then sups := sups.push .basic
+        else if let some col := parseColorWord? w then cols := cols.insert col
+        else if let some ty :=
+            match wl with
+            | "artifact" | "artifacts" => some CardType.artifact
+            | "creature" | "creatures" => some .creature
+            | "enchantment" | "enchantments" => some .enchantment
+            | "land" | "lands" => some .land
+            | "planeswalker" | "planeswalkers" => some .planeswalker
+            | _ => none then
+          tys := tys.push ty
+        else if let some sub := CardSubtype.ofOracle? w then subs := subs.push sub
+        else ok := false; break
+      let (inAddCol, _) :=
+        match (dropSuffixCI? core1 " in addition to its other colors").orElse
+            (fun _ => dropSuffixCI? core1 " in addition to their other colors") with
+        | some c => (true, c)
+        | none => (false, core1)
+      if ok && (!tys.isEmpty || !subs.isEmpty || !sups.isEmpty) then
+        let tm : TypeSetMod := {
+          mode := if inAdd then .add else .set
+          supertypes := sups
+          types := tys
+          subtypes := subs
+        }
+        let mut ms : Array ContinuousModification := #[.modifyTypes tm]
+        if let some (pv, tv) := inlinePt? then
+          ms := ms.push (.setBasePT (some pv) (some tv))
+        if !cols.isColorless then
+          ms := ms.push (.modifyColors { mode := if inAdd then .add else .set, colors := cols })
+        ms := ms ++ extraWithMods
+        match ms.toList with
+        | [m] => return some (m, ctx)
+        | _ => return some (.all ms, ctx)
+      else if ok && !cols.isColorless then
+        return some (.modifyColors { mode := if inAdd || inAddCol then .add else .set, colors := cols }, ctx)
+      else if lower core3 == "colorless" then
+        return some (.modifyColors { mode := .set, colors := ColorSet.empty }, ctx)
+  return none
+
+/-- Parse a compound continuous modification clause joined by `", "` / `" and "`
+(`"gets +2/+2 and gains flying and lifelink"`). -/
+partial def parseContinuousMod? (qp : QuotedAbilityParsers) (ctx : DiscourseCtx) (raw : String) :
+    Option (ContinuousModification × DiscourseCtx) := Id.run do
+  if let some res := parseContinuousModAtom? qp ctx raw then
+    return some res
+  let sl := LowerSlice.of raw
+  for (sepLow, verbWord) in compoundModVerbSeps do
+    if let some (lhs, rhs) := sl.splitFirstLow? sepLow then
+      let rhsFull := verbWord ++ " " ++ rhs
+      match parseContinuousModAtom? qp ctx lhs, parseContinuousMod? qp ctx rhsFull with
+      | some (m1, _), some (m2, c2) =>
+        let flat :=
+          match m1, m2 with
+          | .all a, .all b => .all (a ++ b)
+          | .all a, b => .all (a.push b)
+          | a, .all b => .all (#[a] ++ b)
+          | a, b => .all #[a, b]
+        return some (flat, c2)
+      | _, _ => pure ()
+  return none
+
+end Mtg.Engine.Parser

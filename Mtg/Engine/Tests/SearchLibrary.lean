@@ -386,17 +386,17 @@ do not. A missing source does not search. -/
 
 /- Printed phrases and notations stay intact. -/
 #guard TriggeredAbility.resolutionPhrase Effect.triggerSearchForest ==
-  "search your library for a Forest card, put that card onto the battlefield, then shuffle"
+  "search your library for a Forest card, put it onto the battlefield, then shuffle"
 #guard TriggeredAbility.resolutionPhrase Effect.triggerSearchBasicLandToHand ==
   "search your library for a basic land card, reveal it, put it into your hand, then shuffle"
 #guard TriggeredAbility.toNotation .onEnterSearchForest ==
-  "When this permanent enters, search your library for a Forest card, put that card onto the battlefield, then shuffle."
+  "When this permanent enters, search your library for a Forest card, put it onto the battlefield, then shuffle."
 #guard TriggeredAbility.toNotation .onEnterSearchBasicToHand ==
   "When this permanent enters, search your library for a basic land card, reveal it, put it into your hand, then shuffle."
 #guard TriggeredAbility.toNotation (.onEnterGainLifeSearchBasicOnTop 2) ==
   "When this permanent enters, you gain 2 life. You may search your library for a basic land card, reveal it, then shuffle and put that card on top."
 #guard TriggeredAbility.toNotation .onMountainEntersQuestThenDragon ==
-  "Whenever a Mountain you control enters, put a quest counter on this enchantment. If it has six or more quest counters on it, sacrifice it. If you do, search your hand and/or library for a Dragon card and put it onto the battlefield. If you search your library this way, shuffle."
+  "Whenever a Mountain you control enters, put a quest counter on this permanent. If the number of quest counters on this permanent is 6 or greater, sacrifice this permanent; if you do, search your hand and/or library for a Dragon card, put it onto the battlefield under your control, then shuffle."
 
 /- CR 702.73a: Off-battlefield changeling creature cards have all creature types
 in library and hand (such as Dragon), and do not have noncreature land subtypes

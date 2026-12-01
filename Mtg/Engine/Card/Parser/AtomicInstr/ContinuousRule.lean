@@ -1,0 +1,362 @@
+import Mtg.Engine.Card.Ability
+import Mtg.Engine.Card.Effect
+import Mtg.Engine.Card.Parser.TextScan
+import Mtg.Engine.Card.Parser.Lexer
+import Mtg.Engine.Card.Parser.ExprGrammar
+import Mtg.Engine.Card.Parser.CostKeywordGrammar
+import Mtg.Engine.Card.Parser.DiscourseBind
+import Mtg.Engine.Card.Parser.RefObjGrammar
+import Mtg.Engine.Card.Parser.ContinuousModGrammar
+
+/-!
+# Stage-4b Atomic Instruction Grammar — Continuous & Rule Effects (`AtomicInstr/ContinuousRule`)
+
+Handlers for one-shot continuous-effect and rule-modifying instructions:
+- `parseLeadingSpellRule?`: `"The next ... spell(s) you cast ..."`,
+  `"<pred> spells you cast this turn cost {N} less to cast"`.
+- `parseLeadingDurationRule?`: `"For as long as ..., ..."` and `"Until <dur>, ..."`.
+- `parseStandaloneRuleEffect?`: `"Players can't cast spells this turn"`,
+  toughness-combat-damage rules, `"creatures they control can't attack ..."`.
+- `parseSubjectRuleMod?`: shared keywords (`gain shared`), protection from chosen color,
+  `can't attack`, `can't cast`, `assign combat damage equal to toughness`.
+- `parseSubjectContinuousMod?`: `can't become untapped`, `gains your choice of`,
+  `gains flashback`, `base power and toughness become`, and `<obj> <ContinuousMod> [dur]`.
+-/
+
+namespace Mtg.Engine.Parser
+
+open Mtg.Engine
+open Mtg.Engine.OracleNorm
+
+private def stripSpellKind : ObjectPred → ObjectPred
+  | .isKind .spell => .anyObject
+  | .all ps => ObjectPred.andAll (ps.filter (· != .isKind .spell))
+  | other => other
+
+private def parseSpellRulePred (sp : String) : ObjectPred :=
+  let pStr := ((dropSuffixCI? sp " spells").orElse fun _ => dropSuffixCI? sp " spell") |>.getD sp
+  stripSpellKind ((parseNounPhrase pStr).orElse (fun _ => parseNounPhrase (pStr ++ " spell")) |>.map (·.filter.pred) |>.getD .anyObject)
+
+private def patchInstrDur (dur : DurationExpr) : Instruction → Instruction
+  | .installEffect (.applyContinuous _ o cm) => .installEffect (.applyContinuous dur o cm)
+  | .installEffect (.applyRule _ r) => .installEffect (.applyRule dur r)
+  | .seq xs => .seq (xs.attach.map fun ⟨x, _⟩ => patchInstrDur dur x)
+  | other => other
+
+private def untilBodyVerbSeps : Array (String × String) := #[
+  (" becomes ", "becomes"), (" become ", "become"), (" gets ", "gets"), (" get ", "get"),
+  (" gains ", "gains"), (" gain ", "gain"), (" has ", "has"), (" have ", "have"),
+  (" loses ", "loses"), (" lose ", "lose")
+]
+
+private def subjectContModVerbSeps : Array (String × String) := #[
+  (" each get ", "get"), (" each gain ", "gain"), (" each lose ", "lose"), (" each have ", "have"),
+  (" gets ", "gets"), (" get ", "get"), (" gains ", "gains"), (" gain ", "gain"),
+  (" loses ", "loses"), (" lose ", "lose"), (" becomes ", "becomes"), (" become ", "become"),
+  (" has ", "has"), (" have ", "have"), (" can't ", "can't"), (" is ", "is"), (" are ", "are")
+]
+
+/-- One-shot spell cost/cant-be-countered/keyword rules (before lead-verb dispatch):
+`"The next ... spell(s) you cast ..."` and `"<pred> spells you cast this turn cost {N} less to cast"`. -/
+def parseLeadingSpellRule? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
+    Option (Instruction × Bool × DiscourseCtx) := Id.run do
+  if let some nextRest := sl.dropPrefixLow? "the next " then
+    -- Compound `"the next <pred1> spell and the next <pred2> spell you cast [this turn] have <kw>"`
+    if let some (firstSpell, afterAndNext) := splitFirstUnquotedCI? nextRest " and the next " then
+      if let some (secondSpell, kwPart) := (splitFirstUnquotedCI? afterAndNext " you cast this turn have ").orElse
+          (fun _ => splitFirstUnquotedCI? afterAndNext " you cast have ") then
+        if let some kw := parseKeywordAbility kwPart then
+          let p1 := parseSpellRulePred firstSpell
+          let p2 := parseSpellRulePred secondSpell
+          return some (.seq #[
+            .installEffect (.applyRule .untilEndOfTurn (.play (.grantKeywordToSpells .you p1 kw true))),
+            .installEffect (.applyRule .untilEndOfTurn (.play (.grantKeywordToSpells .you p2 kw true)))
+          ], false, ctx)
+    let (nextCore, dur?) := peelTrailingDuration nextRest (some ctx)
+    let ncSl := LowerSlice.of nextCore
+    if let some (spellPart, kwPart) := (ncSl.splitFirstLow? " you cast this turn has ").orElse
+        (fun _ => ncSl.splitFirstLow? " you cast has ") then
+      if let some kw := parseKeywordAbility kwPart then
+        let pred := parseSpellRulePred spellPart
+        return some (.installEffect (.applyRule (dur?.getD .untilEndOfTurn) (.play (.grantKeywordToSpells .you pred kw true))), false, ctx)
+    if let some spellPart := (ncSl.dropSuffixLow? " you cast this turn can't be countered").orElse
+        (fun _ => ncSl.dropSuffixLow? " you cast can't be countered") then
+      let pred := parseSpellRulePred spellPart
+      return some (.installEffect (.applyRule (dur?.getD .untilEndOfTurn) (.play (.nextSpellCantBeCountered .you pred))), false, ctx)
+    if let some spellPart := (ncSl.dropSuffixLow? " you cast this turn can be cast without paying its mana cost").orElse
+        (fun _ => ncSl.dropSuffixLow? " you cast can be cast without paying its mana cost") then
+      let pred := parseSpellRulePred spellPart
+      return some (.installEffect (.applyRule (dur?.getD .untilEndOfTurn) (.costMod (.spells .you pred none none #[.battlefield]) .alternativeFree true)), false, ctx)
+  if let some (spellPart, costPart) := sl.splitFirstLow? " spells you cast this turn cost " then
+    if let some amtStr := dropSuffixCI? costPart " less to cast" then
+      let pred := parseSpellRulePred spellPart
+      let amt := match parseManaCost? amtStr with
+        | some mc => ValueExpr.const (Int.ofNat mc.genericCount)
+        | none => (parseValueWithCtx ctx amtStr).getD (.const 1)
+      return some (.installEffect (.applyRule .untilEndOfTurn (.costMod (.spells .you pred none none #[.battlefield]) (.reduceGeneric amt) false)), false, ctx)
+  return none
+
+/-- Lead-word handlers for `"for"` (`"For as long as ..., ..."`) and `"until"` (`"Until <dur>, ..."`). -/
+def parseLeadingDurationRule? (qp : QuotedAbilityParsers) (hooks : AtomicInstrHooks)
+    (ctx : DiscourseCtx) (norm : String) (sl : LowerSlice) (lead : String) :
+    Option (Instruction × Bool × DiscourseCtx) := Id.run do
+  match lead with
+  | "for" =>
+    if let some (obj, perm, ctx1) := parseGrantPlayPermClause? ctx norm then
+      return some (.stack (.mayCastOrPlay obj perm), false, ctx1)
+    if let some afterLong := sl.dropPrefixLow? "for as long as " then
+      if let some (condDur, bodyStr) := splitFirstUnquotedCI? afterLong ", " then
+        let (_, dur?) := peelTrailingDuration ("x for as long as " ++ condDur) (some ctx)
+        if let some dur := dur? then
+          if let some trRest := dropPrefixCI? bodyStr "if a triggered ability of " then
+            if let some (objStr, _) := splitFirstUnquotedCI? trRest " triggers, that ability triggers an additional time" then
+              if let some (obj, ctx1) := parseObjWithCtx ctx objStr then
+                let objRef : ObjectRef := match obj with
+                  | .target i => .target i | .this => .this | .stepObjects v => .stepVar v
+                  | .attachedHost => .attachedHost | _ => .triggerSubject
+                return some (.installEffect (.applyRule dur (.trigger (.extraTrigger { zones := .battlefield, pred := .sameAs objRef } 1 none))), false, ctx1)
+          if let some (inner, b, ctx1) := hooks.parseAtomic ctx bodyStr then
+            return some (patchInstrDur dur inner, b, ctx1)
+    return none
+
+  | "until" =>
+    if let some (obj, perm, ctx1) := parseGrantPlayPermClause? ctx norm then
+      return some (.stack (.mayCastOrPlay obj perm), false, ctx1)
+    if let some (durStr, bodyStr) := sl.splitFirstLow? ", " then
+      let dur? : Option DurationExpr :=
+        let ctxNextTurn? : Option DurationExpr :=
+          match dropPrefixCI? durStr "until " with
+          | some r =>
+            match dropSuffixCI? r " next turn" with
+            | some wStr =>
+              if lower wStr == "your" then some (.untilNextTurnOf .you)
+              else (parsePossessivePlayerWithCtx ctx wStr).map fun (p, _) => .untilNextTurnOf p
+            | none => none
+          | none => none
+        ctxNextTurn?.orElse fun _ => parseDurOrDefault durStr
+      if let some dur := dur? then
+        let bSl := LowerSlice.of bodyStr
+        if bSl.startsWithLow "if " then
+          if let some (.replacement none repl) := qp.parseStatic bodyStr ctx.cardName then
+            return some (.installEffect (.applyReplacement dur repl), false, ctx)
+        if bSl.startsWithLow "whenever " || bSl.startsWithLow "when " then
+          if let some tr := qp.parseTriggered bodyStr ctx.cardName then
+            return some (.installEffect (.createDelayedTrigger {
+              pattern := tr.pattern
+              grouping := tr.grouping
+              interveningIf? := tr.interveningIf?
+              effect := tr.effect
+              duration := dur
+              oneShot := false
+            }), false, ctx)
+        for (vSep, verbW) in untilBodyVerbSeps do
+          if let some (objStr, modTail) := bSl.splitFirstLow? vSep then
+            if let some (obj, ctx1) := parseObjWithCtx ctx objStr then
+              if let some (cm, ctx2) := parseContinuousMod? qp ctx1 (verbW ++ " " ++ modTail) then
+                return some (.installEffect (.applyContinuous dur obj cm), false, ctx2)
+        if let some (inner, b, ctx1) := hooks.parseAtomic ctx bodyStr then
+          return some (patchInstrDur dur inner, b, ctx1)
+        if let some (c1Str, c2Str) := bSl.splitFirstLow? " and " then
+          if let some (i1, b1, ctx1) := hooks.parseAtomic ctx c1Str then
+            if let some (i2, b2, ctx2) := hooks.parseAtomic ctx1 c2Str then
+              return some (.seq #[patchInstrDur dur i1, patchInstrDur dur i2], b1 || b2, ctx2)
+        if let some (c1Str, c2Str) := bSl.splitFirstLow? " and it " then
+          if let some (i1, b1, ctx1) := hooks.parseAtomic ctx c1Str then
+            if let some (i2, b2, ctx2) := hooks.parseAtomic ctx1 ("it " ++ c2Str) then
+              return some (.seq #[patchInstrDur dur i1, patchInstrDur dur i2], b1 || b2, ctx2)
+        if let some (c1Str, c2Str) := bSl.splitFirstLow? " and they " then
+          if let some (i1, b1, ctx1) := hooks.parseAtomic ctx c1Str then
+            if let some (i2, b2, ctx2) := hooks.parseAtomic ctx1 ("they " ++ c2Str) then
+              return some (.seq #[patchInstrDur dur i1, patchInstrDur dur i2], b1 || b2, ctx2)
+    return none
+
+  | _ => return none
+
+/-- Section 14b standalone rule-modifying one-shot sentences. -/
+def parseStandaloneRuleEffect? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
+    Option (Instruction × Bool × DiscourseCtx) := Id.run do
+  let low := sl.low
+  if low == "players can't cast spells this turn" || low == "players can't cast spells until end of turn" then
+    return some (.installEffect (.applyRule .untilEndOfTurn (.player (.cantCastSpells .any .anyObject))), false, ctx)
+  if low == "creatures you control with toughness greater than their power assign combat damage equal to their toughness rather than their power" ||
+      low == "creatures you control assign combat damage equal to toughness if greater" then
+    return some (.installEffect (.applyRule .untilEndOfTurn (.combat (.assignCombatDamageByToughness { zones := .battlefield, pred := .all #[.hasType .creature, .controlledBy .you] } true))), false, ctx)
+  if let some restCantAtk := sl.dropPrefixLow? "creatures they control can't attack " then
+    let (atkCore, dur?) := peelTrailingDuration restCantAtk (some ctx)
+    if let some subRaw := dropSuffixCI? atkCore " you control" then
+      let subTrim := (dropSuffixCI? subRaw "s").getD subRaw
+      if let some sub := CardSubtype.ofOracle? subTrim then
+        return some (.installEffect (.applyRule (dur?.getD .untilEndOfTurn) (.combat (.cantAttackPlayer
+          (.all #[.hasType .creature, .controlledBy { relation := .anyPlayer, pred := .matchesExpr .activePlayer }])
+          .you (some (.all #[.hasSubtype (.literal sub), .hasType .planeswalker]))))), false, ctx)
+  return none
+
+/-- Subject-verb rule-modifying clauses (Sections 15d2, 15d3, 15e):
+shared keywords, protection from chosen color, `can't attack`, `can't cast`,
+`assign combat damage equal to toughness`, `can't attack you [or ...]`. -/
+def parseSubjectRuleMod? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
+    Option (Instruction × Bool × DiscourseCtx) := Id.run do
+  -- 15d2. Shared keywords (`Concerted Effort`)
+  if let some (toStr, shTail) := sl.splitFirstLow? " gain shared " then
+    if let some (kwDurPart, ifFromPart) := splitFirstUnquotedCI? shTail " if " then
+      if let some fromStr := dropSuffixCI? ifFromPart " has it" then
+        let (kwPart, dur?) := peelTrailingDuration kwDurPart (some ctx)
+        let kwNames := kwPart.splitOn "," |>.map (·.trimAscii.copy) |>.filter (!·.isEmpty)
+        let kwTags := kwNames.filterMap KeywordTag.ofOracle? |>.toArray
+        if kwTags.size == kwNames.length && !kwTags.isEmpty then
+          match parseObjWithCtx ctx toStr, parseNounPhrase fromStr with
+          | some (toObjs, ctx1), some fromNp =>
+            return some (.permanent (.shareKeywords fromNp.filter toObjs kwTags (dur?.getD .untilEndOfTurn)), false, ctx1)
+          | _, _ => pure ()
+
+  -- 15d3. Protection from color of your choice / chosen color (`Borg Incursion`)
+  if let some (objStr, protTail) := (sl.splitFirstLow? " gain protection from the color of your choice").orElse
+      (fun _ => sl.splitFirstLow? " gains protection from the color of your choice") then
+    let (_, dur?) := peelTrailingDuration ("x" ++ protTail) (some ctx)
+    if let some (obj, ctx1) := parseObjWithCtx ctx objStr then
+      let (v, ctx2) := ctx1.allocVar
+      return some (.bind v (.player (.choose .you .color))
+        (.installEffect (.applyContinuous (dur?.getD .untilEndOfTurn) obj (.grantKeywords #[.protection (.color (.fromStep v))]))), false, ctx2)
+  if let some (objStr, protTail) := (sl.splitFirstLow? " gain protection from the chosen color").orElse
+      (fun _ => sl.splitFirstLow? " gains protection from the chosen color") then
+    let (_, dur?) := peelTrailingDuration ("x" ++ protTail) (some ctx)
+    if let some (obj, ctx1) := parseObjWithCtx ctx objStr then
+      let colRef : ColorRef := match ctx1.lastActionVar? with | some v => .fromStep v | none => .chosenOnSource
+      return some (.installEffect (.applyContinuous (dur?.getD .untilEndOfTurn) obj (.grantKeywords #[.protection (.color colRef)])), false, ctx1)
+
+  -- 15e. `"<player> can't attack [dur]"` / `"<player> can't cast <pred> spells [dur]"` / `"<creatures> can't attack you..."`
+  if let some (whoStr, tail) := sl.splitFirstLow? " can't attack" then
+    let (core, dur?) := peelTrailingDuration ("x " ++ tail) (some ctx)
+    if cleanClause core == "x" then
+      let wl := lower whoStr
+      if wl == "they" || wl == "that player" || wl == "that opponent" || wl == "target player" || wl == "target opponent" || wl == "the active player" then
+        if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then
+          return some (.installEffect (.applyRule (dur?.getD .untilEndOfTurn) (.player (.cantAttack { relation := .anyPlayer, pred := .matchesExpr who }))), false, ctx1)
+  if let some (whoStr, tail) := sl.splitFirstLow? " can't cast " then
+    let (core, dur?) := peelTrailingDuration tail (some ctx)
+    if let some pStr := (dropSuffixCI? core " spells").orElse (fun _ => dropSuffixCI? core " spell") then
+      let pf := (parsePlayerFilter? whoStr).getD .any
+      let pred := if pStr.isEmpty then .anyObject else (parseNounPhrase (pStr ++ " spell")).map (·.filter.pred) |>.getD .anyObject
+      return some (.installEffect (.applyRule (dur?.getD .untilEndOfTurn) (.player (.cantCastSpells pf pred))), false, ctx)
+  if let some (scopeStr, tail) := sl.splitFirstLow? " assign combat damage equal to toughness if greater" then
+    let (_, dur?) := peelTrailingDuration ("x" ++ tail) (some ctx)
+    if let some np := parseNounPhrase scopeStr then
+      return some (.installEffect (.applyRule (dur?.getD .untilEndOfTurn) (.combat (.assignCombatDamageByToughness np.filter true))), false, ctx)
+  if let some (atkStr, tail) := sl.splitFirstLow? " can't attack you or " then
+    if let some (pwPart, taxPart) := splitFirstUnquotedCI? tail " unless " then
+      if let some (_, costStr) := splitFirstUnquotedCI? taxPart " pays " then
+        let (pwClean, dur?) := peelTrailingDuration pwPart (some ctx)
+        match parseNounPhrase atkStr, parseNounPhrase pwClean, parseCostSpec costStr with
+        | some atkNp, some pwNp, some cs =>
+          return some (.installEffect (.applyRule (dur?.getD .untilEndOfTurn) (.all #[
+            .combat (.attackTax atkNp.filter.pred .you cs),
+            .combat (.attackPlaneswalkerTax atkNp.filter.pred pwNp.filter.pred cs)
+          ])), false, ctx)
+        | _, _, _ => pure ()
+    else
+      let (pwClean, dur?) := peelTrailingDuration tail (some ctx)
+      if let some anaphObj := ctx.resolveObjectAnaphor? atkStr then
+        if let some pwNp := parseNounPhrase pwClean then
+          return some (.installEffect (.applyContinuous (dur?.getD .untilEndOfTurn) anaphObj
+            (.applyRule (.combat (.cantAttackPlayer .anyObject .you (some pwNp.filter.pred))))), false, ctx)
+      match parseNounPhrase atkStr, parseNounPhrase pwClean with
+      | some atkNp, some pwNp =>
+        return some (.installEffect (.applyRule (dur?.getD .untilEndOfTurn)
+          (.combat (.cantAttackPlayer atkNp.filter.pred .you (some pwNp.filter.pred)))), false, ctx)
+      | _, _ => pure ()
+  if let some (atkStr, tail) := sl.splitFirstLow? " can't attack you" then
+    let tLow := lower tail
+    if tail.isEmpty || tLow.startsWith "until " || tLow.startsWith "this turn" || tLow.startsWith "for " then
+      let (_, dur?) := peelTrailingDuration ("x " ++ tail) (some ctx)
+      if let some atkNp := parseNounPhrase atkStr then
+        return some (.installEffect (.applyRule (dur?.getD .untilEndOfTurn)
+          (.combat (.cantAttackPlayer atkNp.filter.pred .you none))), false, ctx)
+  return none
+
+/-- Subject-verb continuous-modification clauses (Sections 15f `can't become untapped`,
+15g, 15g2, 15h, 15i): `<obj> can't become untapped`, `<obj> gains your choice of ...`,
+`<obj> gains flashback`, `<obj>'s base power and toughness become ...`, and
+`<obj> <ContinuousMod> [dur]`. -/
+def parseSubjectContinuousMod? (qp : QuotedAbilityParsers) (ctx : DiscourseCtx)
+    (norm : String) (sl : LowerSlice) : Option (Instruction × Bool × DiscourseCtx) := Id.run do
+  if let some (objStr, untapTail) := sl.splitFirstLow? " can't become untapped" then
+    let (_, dur?) := peelTrailingDuration ("x " ++ untapTail) (some ctx)
+    if let some (obj, ctx1) := parseObjWithCtx ctx objStr then
+      return some (.installEffect (.applyContinuous (dur?.getD .untilEndOfTurn) obj (.applyRule (.game (.cantBecomeUntapped .self)))), false, ctx1)
+
+  -- 15g. `"<obj> gains your choice of <kw1>, <kw2>, or <kw3> until end of turn"`
+  if let some (objStr, choiceRest) := sl.splitFirstLow? " gains your choice of " then
+    let (kwOrStr, _) := peelTrailingDuration choiceRest (some ctx)
+    let kwNorm := kwOrStr.replace ", or " ", " |>.replace " or " ", "
+    let kwParts := kwNorm.splitOn "," |>.map (·.trimAscii.copy) |>.filter (!·.isEmpty)
+    let kws := kwParts.filterMap parseKeywordAbility |>.toArray
+    if kws.size >= 2 && kws.size == kwParts.length then
+      if let some (_, ctx1) := parseObjWithCtx ctx objStr then
+        return some (.player (.choose .you (.keyword kws)), false, ctx1)
+
+  -- 15g2. `"<obj> gains flashback until end of turn"`
+  if let some (objStr, fbTail) := sl.splitFirstLow? " gains flashback" then
+    let (_, dur?) := peelTrailingDuration ("x " ++ fbTail) (some ctx)
+    if let some (obj, ctx1) := parseObjWithCtx ctx objStr then
+      return some (.stack (.mayCastOrPlay obj { duration := dur?.getD .untilEndOfTurn, landsAllowed := false, asFlashback := true }), false, ctx1)
+
+  -- 15h. `"[have] <obj>'s base power and toughness become [equal to ...] [dur]"`
+  let basePtNorm := (sl.dropPrefixLow? "have ").getD norm
+  let (corePt, durPt?) := peelTrailingDuration basePtNorm (some ctx)
+  let cpSl := LowerSlice.of corePt
+  if let some (objStr, ptStr) := (cpSl.splitFirstLow? "'s base power and toughness become ").orElse
+      (fun _ => cpSl.splitFirstLow? " base power and toughness become ") then
+    let objClean := if lower objStr == "its" then "it" else objStr
+    if let some (obj, ctx1) := parseObjWithCtx ctx objClean then
+      if let some eqRest := dropPrefixCI? ptStr "equal to " then
+        if let some srcStr := dropSuffixCI? eqRest "'s power and toughness" then
+          if let some (srcObj, ctx2) := parseObjWithCtx ctx1 srcStr then
+            return some (.installEffect (.applyContinuous (durPt?.getD .untilEndOfTurn) obj
+              (.setBasePT (some (.objectStat .power srcObj)) (some (.objectStat .toughness srcObj)))), false, ctx2)
+      let pts := ptStr.splitOn "/"
+      if pts.length == 2 then
+        match parseCountVal? pts[0]!, parseCountVal? pts[1]! with
+        | some pv, some tv =>
+          return some (.installEffect (.applyContinuous (durPt?.getD .indefinite) obj (.setBasePT (some pv) (some tv))), false, ctx1)
+        | _, _ => pure ()
+
+  -- 15i. Continuous modification on `<obj> <ContinuousMod> [dur]` (expanding `"they're "` / `"it's "`)
+  let normExp :=
+    if let some r := sl.dropPrefixLow? "they're " then "they are " ++ r
+    else if let some r := sl.dropPrefixLow? "it's " then "it is " ++ r
+    else norm
+  let (coreNoDur, dur?) := peelTrailingDuration normExp (some ctx)
+  let cndSl := LowerSlice.of coreNoDur
+  -- Quantified `"<creatures> can't block [this turn]"` -> CR 611.2c rule-modifying effect
+  if let some cbSubj := cndSl.dropSuffixLow? " can't block" then
+    let cbl := lower cbSubj
+    if !cbl.contains "target " && !DiscourseCtx.isSelfPhrase cbl && (ctx.resolveObjectAnaphor? cbSubj).isNone then
+      if let some np := parseNounPhrase cbSubj then
+        return some (.installEffect (.applyRule (dur?.getD .untilEndOfTurn)
+          (.combat (.cantBlock (.matching np.filter) none))), false, ctx)
+  for (vSep, verb) in subjectContModVerbSeps do
+    if let some (objStr, modTail) := cndSl.splitFirstLow? vSep then
+      let resolvedObj? : Option (ObjectExpr × DiscourseCtx) :=
+        if lower objStr == "that nonland card" then
+          match ctx.lastActionVar?, ctx.lastRevealUntilPred? with
+          | some v, some pred => some (.filter (.stepObjects v) pred, ctx)
+          | some v, none => some (.filter (.stepObjects v) (.not (.hasType .land)), ctx)
+          | _, _ => parseObjWithCtx ctx objStr
+        else parseObjWithCtx ctx objStr
+      if let some (obj, ctx1) := resolvedObj? then
+        if let some (cm, ctx2) := parseContinuousMod? qp ctx1 (verb ++ " " ++ modTail) then
+          let dur :=
+            match dur? with
+            | some d => d
+            | none =>
+              let ml := lower modTail
+              if ml.contains "until end of turn" || ml.contains "this turn" then .untilEndOfTurn
+              else match cm with | .modifyPT _ _ => .untilEndOfTurn | _ => .indefinite
+          let lastSubj' :=
+            match obj with
+            | .target _ | .attachedHost | .this | .triggerSubject | .allTargets => some obj
+            | _ => ctx2.lastSubject?
+          return some (.installEffect (.applyContinuous dur obj cm), false, { ctx2 with lastSubject? := lastSubj' })
+  return none
+
+end Mtg.Engine.Parser

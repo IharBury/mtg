@@ -1,4 +1,5 @@
 import Mtg.Engine.Card.KeywordExpand
+import Mtg.Engine.Card.PrintOracle
 
 /-!
 # Card definitions (CR 108, 109.3, section 2)
@@ -536,29 +537,8 @@ def deckLimitLines (c : CardDef) : List String :=
   | some lim => [lim.toOracleLine c.name]
 
 /-- Modal header string matching `parseModes` for round-trip Oracle rendering. -/
-def modalHeader (ms : ModalSpec) : String :=
-  match ms.altCountIf? with
-  | some (.castPred (.teamworkPaid .this), _, _) =>
-    "Choose one. If this spell was cast using teamwork, choose both instead —"
-  | some (.playerPred .you (.controls { zones := .battlefield, pred := .hasSubtype (.literal sub) } (.const 1)), _, _)
-  | some (.exists (.inZones { zones := #[.battlefield], .. } (.all #[.hasSubtype (.literal sub), .controlledBy _])), _, _) =>
-    s!"Choose one. If you control a {sub}, you may choose two instead —"
-  | some (cond, .const 1, .const n) =>
-    if n >= 3 then
-      s!"Choose one. If {ToOracle.toOracle { capitalize := false } cond}, choose one or more instead —"
-    else
-      s!"Choose one. If {ToOracle.toOracle { capitalize := false } cond}, you may choose two instead —"
-  | some (cond, _, .const 2) =>
-    s!"Choose one. If {ToOracle.toOracle { capitalize := false } cond}, you may choose two instead —"
-  | _ =>
-    if ms.unusedThisTurn then "Choose one that hasn't been chosen this turn —"
-    else if ms.unusedEver then "Choose one that hasn't been chosen —"
-    else if ms.minModes == .const 1 && ms.maxModes == .const 2 then
-      "Choose one or both —"
-    else if ms.minModes == .const 2 && ms.maxModes == .const 2 then
-      "Choose two —"
-    else
-      "Choose one —"
+abbrev modalHeader (ms : ModalSpec) : String :=
+  ModalSpec.modalHeader { capitalize := true } ms
 
 /-- Render a `SpellAbility`'s rules lines (additional costs + effect or modal block). -/
 def renderSpellAbilityLines (sa : SpellAbility) (isInstantOrSorcery : Bool := true) : List String :=

@@ -225,7 +225,7 @@ def whileSourcePrepared : Instruction :=
   "target creature becomes prepared"
 #guard TriggeredAbility.resolutionPhrase
     { body := prepareInstr .this } ==
-  "this creature becomes prepared"
+  "this permanent becomes prepared"
 #guard TriggeredAbility.resolutionPhrase
     { body := prepareInstr .attachedHost } ==
   "enchanted creature becomes prepared"
@@ -233,6 +233,6 @@ def whileSourcePrepared : Instruction :=
   "When this permanent enters, target creature becomes prepared."
 #guard TriggeredAbility.toNotation
     (TriggeredAbility.mkTrigger .thisEnters { body := prepareInstr .this }) ==
-  "When this permanent enters, this creature becomes prepared."
+  "When this permanent enters, this permanent becomes prepared."
 
 end Mtg.Engine.BecomePreparedTests

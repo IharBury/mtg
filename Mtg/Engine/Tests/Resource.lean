@@ -61,7 +61,7 @@ def resource (e : Effect) : TriggeredAbility :=
 #guard (toString (resource Effect.resourceSecondDrawDrain)).contains "each opponent loses 1 life. You gain 1 life"
 #guard (toString (resource Effect.resourceGainLifePlusOnes)).contains "any number of target creatures you control"
 #guard (toString (resource Effect.resourcePlusOneCreateInsectOnce)).contains "1/1 green Insect"
-#guard (toString (resource Effect.resourcePlusOneOnThisOnce)).contains "put a +1/+1 counter on this creature"
+#guard (toString (resource Effect.resourcePlusOneOnThisOnce)).contains "put a +1/+1 counter on this permanent"
 #guard (toString (resource Effect.resourcePlusOneOnHeroesCreateWall)).contains "0/4 colorless Wall"
 
 /- Moonstone may exile the discarded card. Declining leaves it in the graveyard. -/

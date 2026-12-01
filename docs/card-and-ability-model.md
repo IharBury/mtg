@@ -14,12 +14,16 @@ flowchart TD
     L1["Layer 1: Card/Expr (PlayerExpr, ObjectExpr, ValueExpr, Condition, DurationExpr, ToOracle)"]
     L2["Layer 2: Card/ManaSpec, Card/Cost, Card/Keywords, Card/Targeting, Card/TriggerPattern"]
     L3["Layer 3 & 4: Card/Ability (mutual ability/instruction block + SpellAbility) & helpers"]
+    PO["Card/PrintOracle (unified Ability-layer ToOracle mutual printer)"]
     L4["CardDef & KeywordExpand (CardDef, PrintedStat, DeckLimit, SubFace, CR 702.1 expand)"]
-    P["Parser/* & ParseOracle"]
+    P["Parser/* (Stage 4-5 parallel grammars off PrintOracle import path; FrameSplit/ParagraphClass -> CardDef) & ParseOracle"]
     L0 --> L1 --> L2 --> L3 --> L4 --> P
+    L3 --> PO --> L4
+    L3 --> P
 ```
 
-- **Layer-0 mana split**: Evaluated runtime mana types ([`ManaTypes.lean`](../Mtg/Engine/Card/ManaTypes.lean)) sit strictly **below** [`Mtg/Engine/Mana.lean`](../Mtg/Engine/Mana.lean), keeping `ManaPool.canPay` / `ManaPool.pay?` pure and acyclic. Symbolic mana production specs ([`ManaSpec.lean`](../Mtg/Engine/Card/ManaSpec.lean)) sit **above** [`Expr.lean`](../Mtg/Engine/Card/Expr.lean).
+- **Layer-0 mana split**: Evaluated runtime mana types ([`ManaTypes.lean`](../Mtg/Engine/Card/ManaTypes.lean)) sit strictly **below** [`Mtg/Engine/Mana.lean`](../Mtg/Engine/Mana.lean), keeping `ManaPool.canPay` / `ManaPool.pay?` pure and acyclic. Symbolic mana production specs ([`ManaSpec.lean`](../Mtg/Engine/Card/ManaSpec.lean)) sit **above** [`Expr.lean`](../Mtg/Engine/Card/Expr.lean), while Oracle parsing of `ManaSpendRestriction` lives in [`Parser/ManaGrammar.lean`](../Mtg/Engine/Card/Parser/ManaGrammar.lean).
+- **Unified `PrintOracle` off the Stage 4–5 parser import path**: [`PrintOracle.lean`](../Mtg/Engine/Card/PrintOracle.lean) consolidates all `Ability`-layer `ToOracle` rendering (`TokenSpec`, `Effect`/`Instruction`, `ActivatedAbility`, `TriggeredAbility`, `StaticAbility`) into one mutual printer imported by [`CardDef.lean`](../Mtg/Engine/Card/CardDef.lean) and [`ParseOracle.lean`](../Mtg/Engine/Card/ParseOracle.lean) (and kept off the module import path of `TextScan` through `AbilityGrammar`, which only need the AST/model modules up through `Ability` and `StaticAbility`).
 - **Constructor budget**: Every `inductive` type under `Mtg/Engine/Card/` stays under a `< 40`-constructor budget (well below Lean 4's `LeanMaxCtorTag = 243`), keeping large domains stratified into focused sub-enums in [`Ability.lean`](../Mtg/Engine/Card/Ability.lean) and [`TriggerPattern.lean`](../Mtg/Engine/Card/TriggerPattern.lean).
 
 ---
@@ -129,7 +133,7 @@ Keyword-specific `CostKind` tags (`convoke`, `ward`, `teamwork`, `cycle`) are em
 
 ### Tokens (`Card/Ability.lean` & `Card/Token.lean`)
 
-[`TokenSpec`](../Mtg/Engine/Card/Ability.lean) unifies all token creation across spells, activated abilities, triggered abilities, and Saga chapters (with helper constructors and `ToOracle` in [`Token.lean`](../Mtg/Engine/Card/Token.lean)):
+[`TokenSpec`](../Mtg/Engine/Card/Ability.lean) unifies all token creation across spells, activated abilities, triggered abilities, and Saga chapters (with helper constructors in [`Token.lean`](../Mtg/Engine/Card/Token.lean) and canonical `ToOracle` in [`PrintOracle.lean`](../Mtg/Engine/Card/PrintOracle.lean)):
 
 - `.predefined` [`PredefinedToken`](../Mtg/Engine/Card/Ability.lean): CR 111.10a–x predefined tokens (`.treasure`, `.food`, `.clue`, `.incubator` with back face *"Phyrexian Token"*, `.map`, `.junk`, `.lander`, `.mutagen`, `.vibranium`, `.heartwood`).
 - `.custom` [`CustomTokenSpec`](../Mtg/Engine/Card/Ability.lean): dynamic `ValueExpr` power/toughness, `Array KeywordAbility`, `Array GrantedAbility`, and `useCardNameShorthand` for CR 111.11 card-named tokens.
@@ -160,7 +164,7 @@ Keyword-specific `CostKind` tags (`convoke`, `ward`, `teamwork`, `cycle`) are em
 [`Effect`](../Mtg/Engine/Card/Ability.lean) pairs `targets : TargetSpec` with `body : Instruction`. All derived queries in [`Effect.lean`](../Mtg/Engine/Card/Effect.lean) are computed purely from those fields:
 - [`Effect.targetPreference`](../Mtg/Engine/Card/Effect.lean) & [`Effect.isPreferredDefaultMode`](../Mtg/Engine/Card/Effect.lean)
 - [`Effect.classifyForAgent`](../Mtg/Engine/Card/Effect.lean) (`SpellCastKind` in [`SpellResolution.lean`](../Mtg/Engine/Card/SpellResolution.lean)) & [`Effect.classifyAbilityForAgent`](../Mtg/Engine/Card/Effect.lean)
-- [`Effect.doesNothingAsTrigger`](../Mtg/Engine/Card/Effect.lean), [`Effect.usesCostPaidObjects`](../Mtg/Engine/Card/Effect.lean), and canonical [`Effect.toOracle`](../Mtg/Engine/Card/Effect.lean)
+- [`Effect.doesNothingAsTrigger`](../Mtg/Engine/Card/Effect.lean), [`Effect.usesCostPaidObjects`](../Mtg/Engine/Card/Effect.lean), and canonical [`Effect.toOracle`](../Mtg/Engine/Card/PrintOracle.lean)
 
 ---
 
@@ -190,7 +194,7 @@ Key predicates and helpers in [`ActivatedAbility.lean`](../Mtg/Engine/Card/Activ
 - [`isCycling`](../Mtg/Engine/Card/ActivatedAbility.lean): identifies cycling/typecycling abilities expanded from `KeywordAbility.cycling`.
 - [`isManaAbility`](../Mtg/Engine/Card/ActivatedAbility.lean): enforces all **four CR 605.1a criteria** across every mode of `effect` (not a loyalty ability, no targets, could add mana, and neither cost nor effect moves cards to/from a library).
 - [`intrinsicBasicLandMana`](../Mtg/Engine/Card/ActivatedAbility.lean): synthesizes `{T}: Add {M}` for CR 305.6 basic land subtypes.
-- [`toOracle`](../Mtg/Engine/Card/ActivatedAbility.lean): canonical Oracle rendering.
+- [`toOracle`](../Mtg/Engine/Card/PrintOracle.lean): canonical Oracle rendering.
 
 ### 3. `TriggeredAbility` & `TriggerPattern` (CR 113.3c / 603 / 605.1b / 715)
 
@@ -216,7 +220,7 @@ inductive StaticAbility where
   | enchantRestriction (filter : TargetSlot)
 ```
 
-Supporting types in [`Ability.lean`](../Mtg/Engine/Card/Ability.lean) include `CdaSpec`, [`ContinuousModification`](../Mtg/Engine/Card/Ability.lean), `RuleModification` (over `StaticPlayerRule`, `StaticPlayRule`, `StaticCombatRule`, `StaticTriggerRule`, and `StaticGameRule`), `CostTargetSpec` / `CostModification`, and [`StaticReplacementSpec`](../Mtg/Engine/Card/Ability.lean), with smart constructors and canonical `ToOracle` in [`StaticAbility.lean`](../Mtg/Engine/Card/StaticAbility.lean).
+Supporting types in [`Ability.lean`](../Mtg/Engine/Card/Ability.lean) include `CdaSpec`, [`ContinuousModification`](../Mtg/Engine/Card/Ability.lean), `RuleModification` (over `StaticPlayerRule`, `StaticPlayRule`, `StaticCombatRule`, `StaticTriggerRule`, and `StaticGameRule`), `CostTargetSpec` / `CostModification`, and [`StaticReplacementSpec`](../Mtg/Engine/Card/Ability.lean), with smart constructors in [`StaticAbility.lean`](../Mtg/Engine/Card/StaticAbility.lean) and canonical `ToOracle` in [`PrintOracle.lean`](../Mtg/Engine/Card/PrintOracle.lean).
 
 ### 5. Parameterized `KeywordAbility` & Pure Expansion (CR 702)
 

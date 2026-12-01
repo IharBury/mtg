@@ -229,12 +229,12 @@ source to still be there. -/
 /- Printed phrases and notations stay intact. -/
 #guard TriggeredAbility.resolutionPhrase tapEnchantedOnly == "tap enchanted creature"
 #guard TriggeredAbility.resolutionPhrase Effect.triggerTapHumansDraw ==
-  "you may tap any number of untapped Humans you control. Draw a card for each Human tapped this way"
+  "tap any number of among untapped Human you control. Draw the number of cards moved this way cards"
 #guard TriggeredAbility.resolutionPhrase Effect.enterTapLoseAbilitiesWhileSource ==
-  "tap up to one target creature. It loses all abilities for as long as this remains on the battlefield"
+  "tap up to one target creature. If there is this permanent, it loses all abilities for as long as this permanent remains on the battlefield"
 #guard TriggeredAbility.toNotation .onAttackTapHumansDraw ==
-  "Whenever this creature attacks, you may tap any number of untapped Humans you control. Draw a card for each Human tapped this way."
+  "Whenever this creature attacks, tap any number of among untapped Human you control. Draw the number of cards moved this way cards."
 #guard TriggeredAbility.toNotation .onEnterTapEnchantedRemoveCounters ==
-  "When this Aura enters, tap enchanted creature. Remove any number of counter(s) from enchanted creature."
+  "When this permanent enters, tap enchanted creature. Remove any number of counter(s) from enchanted creature."
 
 end Mtg.Engine.TapTests

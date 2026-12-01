@@ -100,15 +100,15 @@ def discardTwo : Instruction :=
 /- Printed phrases stay the sentences those payments used. -/
 #guard TriggeredAbility.resolutionPhrase payDraw == "you may pay {1}. If you do, draw a card"
 #guard TriggeredAbility.resolutionPhrase payPlusOne ==
-  "you may pay {2}. If you do, put a +1/+1 counter on this creature and draw a card"
+  "you may pay {2}. If you do, put a +1/+1 counter on this permanent; draw a card"
 #guard TriggeredAbility.resolutionPhrase sacPower ==
-  "you may sacrifice another creature. If you do, put a number of +1/+1 counters on this creature equal to the sacrificed creature's power"
+  "you may sacrifice another creature. If you do, put the total power of creatures affected this way +1/+1 counters on this permanent"
 #guard TriggeredAbility.resolutionPhrase sacTreasure ==
-  "you may sacrifice another creature or artifact. If you do, draw a card and create a Treasure token"
+  "you may sacrifice another creature or artifact. If you do, draw a card; create a Treasure token"
 #guard TriggeredAbility.resolutionPhrase sacDestroy ==
   "you may sacrifice another creature. When you do, destroy target nonland permanent an opponent controls"
 #guard TriggeredAbility.resolutionPhrase sacDamage ==
-  "you may sacrifice an artifact or discard a nonland card. When you do, this deals 2 damage to any target"
+  "you may sacrifice an artifact or discard a nonland card. When you do, deals 2 damage to any target"
 
 /- `{1}` offers a generic payment. Declining skips the draw. Paying draws. -/
 #guard

@@ -987,6 +987,27 @@ def legendaryCreaturesAndPlaneswalkersYouControl : ObjectFilter :=
     .controlledBy .you
   ])
 
+/-- Canonical battlefield filter matching the creature equipped by this Equipment. -/
+def equippedCreature : ObjectFilter :=
+  onBattlefield (.all #[
+    .hasType .creature,
+    .hasAttachment { zones := .battlefield
+                     pred := .all #[.sameAs .this, .hasSubtype (.literal .equipment)] }
+  ])
+
+/-- Canonical battlefield filter matching the creature enchanted by this Aura. -/
+def enchantedCreature : ObjectFilter :=
+  onBattlefield (.all #[
+    .hasType .creature,
+    .hasAttachment { zones := .battlefield
+                     pred := .all #[.sameAs .this, .hasSubtype (.literal .aura)] }
+  ])
+
+/-- Canonical battlefield filter matching the permanent enchanted by this Aura. -/
+def enchantedPermanent : ObjectFilter :=
+  onBattlefield (.hasAttachment { zones := .battlefield
+                                  pred := .all #[.sameAs .this, .hasSubtype (.literal .aura)] })
+
 def toExpr (f : ObjectFilter) : ObjectExpr :=
   .inZones f.zones f.pred
 
@@ -1810,7 +1831,12 @@ private partial def printObjectPredParts (ctx : PrintCtx) (pred : ObjectPred)
     | .shares ch o =>
       match ch with
       | .name =>
-        thatClauses := thatClauses ++ [s!"with the same name as {printObjectExpr { ctx with capitalize := false } o}"]
+        let oS := printObjectExpr { ctx with capitalize := false } o
+        let oWithArt :=
+          match o with
+          | .inZones .. => s!"{indefinite oS} {oS}"
+          | _ => oS
+        thatClauses := thatClauses ++ [s!"with the same name as {oWithArt}"]
       | _ =>
         let chS :=
           match ch with

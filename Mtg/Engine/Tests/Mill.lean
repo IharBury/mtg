@@ -208,10 +208,10 @@ def playerMill : TriggeredAbility := .onDrawSecondMillPlayer 1
 #guard TriggeredAbility.toNotation (.onDrawSecondMillPlayer 3) ==
   "Whenever you draw your second card each turn, target player mills 3 cards."
 #guard TriggeredAbility.toNotation .onPlayerLosesLifeMillThatMany ==
-  "Whenever a player loses life, that player mills that many cards."
+  "Whenever a player loses life, that player mills that much cards."
 #guard TriggeredAbility.toNotation (.onEnterMillThenSubtypeToHand 4 "Elf") ==
-  "When this permanent enters, mill 4 cards, then put all Elf cards from among them into your hand."
+  "When this permanent enters, mill 4 cards. Put any number of Elf card(s) from among them into your hand."
 #guard TriggeredAbility.toNotation .onCastSecondSpellMillThenCopy ==
-  "Whenever you cast your second spell each turn, each opponent mills two cards. When one or more cards are milled this way, exile target enchantment, instant, or sorcery card with equal or lesser mana value than that spell from an opponent's graveyard. Copy the exiled card. You may cast the copy without paying its mana cost."
+  "Whenever you cast your second spell each turn, each opponent mills 2 cards. If the number of cards moved this way is 1 or greater, when you do, exile target enchantment, instant, or sorcery card with mana value that object's mana value or less from an opponent's graveyard; copy the objects from step 1. you may cast up to 1 of the objects from step 1 now without paying their mana costs."
 
 end Mtg.Engine.MillTests

@@ -477,7 +477,8 @@ namespace Mtg.Engine.TokenSpec
 #guard oracleNoun .cadet == "2/2 colorless Wizard Soldier creature token named Cadet"
 #guard oracleNoun .heartwood == "Heartwood token"
 #guard oracleNoun .lotus == "Lotus token"
-#guard oracleNoun .jace == "blue Jace planeswalker token"
+#guard oracleNoun .jace ==
+  "blue Jace planeswalker token with \"[-1]: Surveil 1.\" and \"[-3]: Draw a card.\""
 #guard oracleNoun .sculpture ==
   "1/1 colorless Sculpture Treasure artifact creature token with \"{T}, Sacrifice this token: Add one mana of any color.\""
 #guard oracleNoun .mowu == "legendary 3/3 green Dog creature token named Mowu"

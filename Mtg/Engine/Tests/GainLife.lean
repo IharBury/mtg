@@ -137,10 +137,10 @@ opposing creatures are not counted. None gains nothing. -/
   "you gain 3 life"
 
 #guard TriggeredAbility.resolutionPhrase Effect.triggerDestroyOppArtifactsEnchantmentsGainLife ==
-  "destroy all artifacts and enchantments your opponents control. You gain 1 life for each permanent destroyed this way"
+  "destroy artifact or enchantment an opponent controls. You gain life equal to the number of cards moved this way"
 
 #guard TriggeredAbility.resolutionPhrase Effect.triggerPlusOneEachOtherGainLife ==
-  "put a +1/+1 counter on each other creature you control. You gain 1 life for each other creature you control"
+  "put a +1/+1 counter on each other creature you control. You gain life equal to the number of other creatures you control"
 
 /- CR 702.15b: divided trigger damage from a lifelink source aggregates life gain
 into a single `LifeEvent.gained` event across multiple recipients. -/

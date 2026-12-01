@@ -189,8 +189,8 @@ Damage and a pump stay. Nothing enchanted leaves counters intact. -/
 
 /- Printed notations stay intact. -/
 #guard TriggeredAbility.toNotation .onYourEndStepRemoveHopeDrawSac ==
-  "At the beginning of your end step, remove a hope counter from this. If you do, draw a card. Then if this has no hope counters on it, sacrifice it and you gain 4 life."
+  "At the beginning of your end step, remove a hope counter(s) from this permanent. If you do, draw a card. If there is this permanent and the number of hope counters on this permanent is 0, sacrifice this permanent; you gain 4 life."
 #guard TriggeredAbility.toNotation .onEnterTapEnchantedRemoveCounters ==
-  "When this Aura enters, tap enchanted creature. Remove any number of counter(s) from enchanted creature."
+  "When this permanent enters, tap enchanted creature. Remove any number of counter(s) from enchanted creature."
 
 end Mtg.Engine.RemoveCountersTests

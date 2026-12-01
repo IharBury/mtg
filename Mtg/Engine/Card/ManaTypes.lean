@@ -1,4 +1,5 @@
 import Mtg.Engine.Card.Primitives
+import Mtg.Engine.Card.Text
 
 /-!
 # Runtime Mana Types and Spending Restrictions (Layer 0 — CR 106, 605)
@@ -38,6 +39,10 @@ end ManaType
 /-- One mana of each of the five colors (CR 105.1 / 106.1a). -/
 def anyColorMana : Array ManaType :=
   (Color.all.map ManaType.colored).toArray
+
+/-- Oracle mana symbols for these types, e.g. `{G}{U}` or `{G} or {U}`. -/
+def manaSymbolsText (types : Array ManaType) (sep : String := "") : String :=
+  String.intercalate sep (types.toList.map (fun t => s!"\{{t.letter}}"))
 
 /-- The evaluated mana a mana ability can add (CR 106.1). -/
 inductive ManaOutput where
@@ -224,39 +229,15 @@ def satisfies (pred : ManaObjectPred) (types : Array CardType)
   | .and a b => a.satisfies types supertypes subtypes isCommander && b.satisfies types supertypes subtypes isCommander
   | .or a b => a.satisfies types supertypes subtypes isCommander || b.satisfies types supertypes subtypes isCommander
 
-private def cardTypeWord : CardType → String
-  | .artifact => "artifact"
-  | .battle => "battle"
-  | .conspiracy => "conspiracy"
-  | .creature => "creature"
-  | .dungeon => "dungeon"
-  | .enchantment => "enchantment"
-  | .instant => "instant"
-  | .kindred => "kindred"
-  | .land => "land"
-  | .phenomenon => "phenomenon"
-  | .plane => "plane"
-  | .planeswalker => "planeswalker"
-  | .scheme => "scheme"
-  | .sorcery => "sorcery"
-  | .vanguard => "vanguard"
-
-private def supertypeWord : Supertype → String
-  | .basic => "basic"
-  | .legendary => "legendary"
-  | .ongoing => "ongoing"
-  | .snow => "snow"
-  | .world => "world"
-
 /-- Short English modifier phrase for `pred` (used in `ManaSpendRestriction.label`). -/
 def label : ManaObjectPred → String
   | .any => "any"
-  | .hasType t => cardTypeWord t
-  | .hasSupertype s => supertypeWord s
+  | .hasType t => t.oracleWord
+  | .hasSupertype s => s.oracleWord
   | .hasSubtype s => toString s
   | .isCommander => "commander"
-  | .not (.hasType t) => s!"non{cardTypeWord t}"
-  | .not (.hasSupertype s) => s!"non{supertypeWord s}"
+  | .not (.hasType t) => s!"non{t.oracleWord}"
+  | .not (.hasSupertype s) => s!"non{s.oracleWord}"
   | .not (.hasSubtype s) => s!"non-{s}"
   | .not p => s!"non-({p.label})"
   | .and a b => s!"{a.label} {b.label}"
@@ -472,13 +453,6 @@ def note : Option ManaSpendRestriction → String
   | none => ""
   | some r => s!" ({r.label})"
 
-private def indefArticle (s : String) : String :=
-  match s.toList with
-  | c :: _ =>
-    let lc := c.toLower
-    if lc == 'a' || lc == 'e' || lc == 'i' || lc == 'o' || lc == 'u' then "an" else "a"
-  | [] => "a"
-
 /-- Canonical Oracle sentence for `r` (round-trips with `parseOracle?`, CR 106.6). -/
 def toOracleSentence (r : ManaSpendRestriction) : String :=
   let riderText (rs : Array SpellRiderSpec) : String :=
@@ -492,10 +466,9 @@ def toOracleSentence (r : ManaSpendRestriction) : String :=
       | .or _ (.or _ _) => s!"{pred.label} spells"
       | .hasSubtype _ =>
         if rs.isEmpty then s!"{pred.label} spells"
-        else s!"{indefArticle pred.label} {pred.label} spell"
+        else s!"{indefinite pred.label} {pred.label} spell"
       | _ =>
-        if rs.isEmpty then s!"{indefArticle pred.label} {pred.label} spell"
-        else s!"{indefArticle pred.label} {pred.label} spell"
+        s!"{indefinite pred.label} {pred.label} spell"
     s!"Spend this mana only to cast {objPhrase}{riderText rs}."
   | .onlyForAbilities pred =>
     s!"Spend this mana only to activate {pred.label}."
@@ -508,263 +481,11 @@ def toOracleSentence (r : ManaSpendRestriction) : String :=
   | .cantSpendOnSpells (.not (.hasType .artifact)) =>
     "This mana can't be spent to cast a nonartifact spell."
   | .cantSpendOnSpells pred =>
-    s!"This mana can't be spent to cast {indefArticle pred.label} {pred.label} spell."
+    s!"This mana can't be spent to cast {indefinite pred.label} {pred.label} spell."
   | .notFromZone .hand =>
     "This mana can't be spent to cast spells from your hand."
   | .notFromZone z =>
     s!"This mana can't be spent to cast spells from your {z}."
-
-private def parsePredAtom? (raw : String) : Option ManaObjectPred :=
-  let s := raw.trimAscii.copy
-  let low := s.map Char.toLower
-  match low with
-  | "noncreature" => some (.not (.hasType .creature))
-  | "nonartifact" => some (.not (.hasType .artifact))
-  | "nonland" => some (.not (.hasType .land))
-  | "nonlegendary" => some (.not (.hasSupertype .legendary))
-  | "legendary" => some (.hasSupertype .legendary)
-  | "basic" => some (.hasSupertype .basic)
-  | "snow" => some (.hasSupertype .snow)
-  | "artifact" => some (.hasType .artifact)
-  | "battle" => some (.hasType .battle)
-  | "creature" => some (.hasType .creature)
-  | "enchantment" => some (.hasType .enchantment)
-  | "instant" => some (.hasType .instant)
-  | "kindred" => some (.hasType .kindred)
-  | "land" => some (.hasType .land)
-  | "planeswalker" => some (.hasType .planeswalker)
-  | "sorcery" => some (.hasType .sorcery)
-  | "commander" => some .isCommander
-  | _ => (CardSubtype.ofOracle? s).map ManaObjectPred.hasSubtype
-
-private def stripArticle (s : String) : String :=
-  let s := s.trimAscii.copy
-  let low := s.map Char.toLower
-  if low.startsWith "an " then (s.drop 3).trimAscii.copy
-  else if low.startsWith "a " then (s.drop 2).trimAscii.copy
-  else s
-
-private def parseSpellPredList? (raw : String) : Option ManaObjectPred :=
-  let s := stripArticle raw
-  let splitComma := s.splitOn ","
-  let parts := splitComma.foldl (fun acc seg =>
-    let seg := seg.trimAscii.copy
-    if seg.isEmpty then acc
-    else
-      let segLow := seg.map Char.toLower
-      let seg :=
-        if segLow.startsWith "and " then (seg.drop 4).trimAscii.copy
-        else if segLow.startsWith "or " then (seg.drop 3).trimAscii.copy
-        else seg
-      let subParts :=
-        if (seg.map Char.toLower).contains " or " then
-          seg.splitOn " or "
-        else if (seg.map Char.toLower).contains " and " then
-          seg.splitOn " and "
-        else [seg]
-      acc ++ (subParts.map (fun x => x.trimAscii.copy) |>.filter (!·.isEmpty))) []
-  if parts.isEmpty then none
-  else
-    let rec go : List String → Option ManaObjectPred
-      | [] => none
-      | [x] =>
-        match parsePredAtom? x with
-        | some p => some p
-        | none =>
-          -- Support multi-word conjunctions like `"legendary creature"` or `"artifact creature"`.
-          let words := (x.splitOn " ").filter (!·.isEmpty)
-          if words.length ≥ 2 then
-            (words.mapM parsePredAtom?).map (fun ps => ManaObjectPred.allOf ps.toArray)
-          else none
-      | x :: rest =>
-        match parsePredAtom? x, go rest with
-        | some a, some b => some (.or a b)
-        | _, _ => none
-    go parts
-
-private def parseSmallCount (s : String) : Option Nat :=
-  let low := s.trimAscii.copy.map Char.toLower
-  match low with
-  | "a" | "an" | "one" => some 1
-  | "two" => some 2
-  | "three" => some 3
-  | "four" => some 4
-  | "five" => some 5
-  | _ => if !low.isEmpty && low.all Char.isDigit then low.toNat? else none
-
-/-- Parse a trailing rider clause such as `", and that spell can't be countered"`,
-`", and that creature gains haste"`, or
-`", and that creature enters with an additional +1/+1 counter on it"`. -/
-private def stripRiders (s : String) : String × Array SpellRiderSpec := Id.run do
-  let mut cur := s.trimAscii.copy
-  let mut rs : Array SpellRiderSpec := #[]
-  let mut progress := true
-  while progress do
-    progress := false
-    let low := cur.map Char.toLower
-    if low.endsWith ", and that spell can't be countered" then
-      cur := (cur.take (cur.length - ", and that spell can't be countered".length)).trimAscii.copy
-      rs := #[.cantBeCountered] ++ rs
-      progress := true
-    else if low.endsWith ", and that creature gains haste" then
-      cur := (cur.take (cur.length - ", and that creature gains haste".length)).trimAscii.copy
-      rs := #[.gainsHaste] ++ rs
-      progress := true
-    else if low.endsWith ", and it gains haste" then
-      cur := (cur.take (cur.length - ", and it gains haste".length)).trimAscii.copy
-      rs := #[.gainsHaste] ++ rs
-      progress := true
-    else
-      let marker := ", and that creature enters with "
-      match low.splitOn marker with
-      | [lhs, rhs] =>
-        if rhs.contains "additional +1/+1 counter" then
-          let countTok := ((rhs.splitOn " additional +1/+1 counter").headD "").trimAscii.copy
-          if let some n := parseSmallCount countTok then
-            cur := (cur.take lhs.length).trimAscii.copy
-            rs := #[.entersWithPlusOneCounters n] ++ rs
-            progress := true
-      | _ => pure ()
-  return (cur, rs)
-
-private def parseAbilityClause? (raw : String) : Option ManaAbilityPred :=
-  let s := raw.trimAscii.copy
-  let low := s.map Char.toLower
-  let s :=
-    if low.startsWith "to activate " then (s.drop "to activate ".length).trimAscii.copy
-    else if low.startsWith "activate " then (s.drop "activate ".length).trimAscii.copy
-    else s
-  let low := s.map Char.toLower
-  if low == "equip abilities" || low == "an equip ability" then
-    some .equip
-  else
-    let afterOf? : Option String :=
-      if low.startsWith "abilities of " then some (s.drop "abilities of ".length).trimAscii.copy
-      else if low.startsWith "an ability of " then some (s.drop "an ability of ".length).trimAscii.copy
-      else if low.startsWith "activated abilities of " then
-        some (s.drop "activated abilities of ".length).trimAscii.copy
-      else none
-    afterOf?.bind fun tail =>
-      let tailLow := tail.map Char.toLower
-      let stem? :=
-        if tailLow.endsWith " sources" then
-          some (tail.take (tail.length - " sources".length)).trimAscii.copy
-        else if tailLow.endsWith " source" then
-          some (tail.take (tail.length - " source".length)).trimAscii.copy
-        else none
-      stem?.bind fun stem =>
-        (parseSpellPredList? stem).map ManaAbilityPred.sourceMatches
-
-private def parseSpellClause? (raw : String) : Option ManaObjectPred :=
-  let s := raw.trimAscii.copy
-  let low := s.map Char.toLower
-  let s :=
-    if low.startsWith "to cast " then (s.drop "to cast ".length).trimAscii.copy
-    else if low.startsWith "cast " then (s.drop "cast ".length).trimAscii.copy
-    else s
-  let low := s.map Char.toLower
-  if low == "your commander" || low == "a commander" || low == "a commander spell" ||
-      low == "commander spells" then
-    some .isCommander
-  else
-    let stem? : Option String :=
-      if low.endsWith " spells" then
-        some (s.take (s.length - " spells".length)).trimAscii.copy
-      else if low.endsWith " spell" then
-        some (s.take (s.length - " spell".length)).trimAscii.copy
-      else none
-    stem?.bind parseSpellPredList?
-
-private def parseZoneWord? (raw : String) : Option ZoneKind :=
-  match raw.trimAscii.copy.map Char.toLower with
-  | "hand" | "your hand" => some .hand
-  | "graveyard" | "your graveyard" => some .graveyard
-  | "exile" => some .exile
-  | "library" | "your library" => some .library
-  | "command zone" => some .command
-  | _ => none
-
-/-- Parse an Oracle spending-restriction sentence or clause into a structured
-`ManaSpendRestriction` at card parse time (CR 106.6). Accepts both full
-sentences (`"Spend this mana only to cast ..."`, `"This mana can't be spent to
-cast ..."`) and clause fragments (`"Dwarf, Equipment, and Saga spells"`,
-`"a legendary spell, and that spell can't be countered"`,
-`"Equipment spells or activate equip abilities"`, `"not spells from hand"`). -/
-def parseOracle? (raw : String) : Option ManaSpendRestriction := Id.run do
-  let s := (raw.replace "." "").trimAscii.copy
-  let low := s.map Char.toLower
-  if s.isEmpty then return none
-
-  -- 1. Negative `"This mana can't be spent to cast ..."` / `"not ..."` clauses.
-  if let some rest :=
-      if low.startsWith "this mana can't be spent to cast " then
-        some (s.drop "this mana can't be spent to cast ".length).trimAscii.copy
-      else if low.startsWith "not to cast " then
-        some (s.drop "not to cast ".length).trimAscii.copy
-      else if low.startsWith "not " then
-        some (s.drop "not ".length).trimAscii.copy
-      else none then
-    let rLow := rest.map Char.toLower
-    if rLow.startsWith "spells from " then
-      let zStr := (rest.drop "spells from ".length).trimAscii.copy
-      if let some z := parseZoneWord? zStr then
-        return some (.notFromZone z)
-    if let some pred := parseSpellClause? rest then
-      return some (.cantSpendOnSpells pred)
-    if rLow == "nonartifact spell" || rLow == "a nonartifact spell" then
-      return some .cantNonartifact
-    return none
-
-  if (low.contains "from your hand" || low.contains "from hand") &&
-      (low.contains "not" || low.contains "can't") then
-    return some .notSpellsFromHand
-
-  -- 2. Strip optional `"Spend this mana only "` / `"Spend this mana only to "` prefix.
-  let body :=
-    if low.startsWith "spend this mana only to " then
-      (s.drop "spend this mana only to ".length).trimAscii.copy
-    else if low.startsWith "spend this mana only " then
-      (s.drop "spend this mana only ".length).trimAscii.copy
-    else s
-  let (core, riders) := stripRiders body
-  let coreLow := core.map Char.toLower
-
-  -- 3. Short-hand `"<Subtype> spells and abilities"`.
-  if coreLow.endsWith " spells and abilities" then
-    let stem := (core.take (core.length - " spells and abilities".length)).trimAscii.copy
-    if let some sub := CardSubtype.ofOracle? stem then
-      return some (.onlyForSpellsOrAbilities (.hasSubtype sub) (.sourceMatches (.hasSubtype sub)) riders)
-
-  -- 4. Combined `"cast <spell> [or/and] [to] activate <ability>"`.
-  let splitAct? : Option (String × String) :=
-    let markers := [
-      " or to activate ", " and to activate ",
-      " or activate ", " and activate "
-    ]
-    markers.findSome? fun m =>
-      match coreLow.splitOn m with
-      | [lhs, _] =>
-        let rhs := (core.drop (lhs.length + m.length)).trimAscii.copy
-        some ((core.take lhs.length).trimAscii.copy, "activate " ++ rhs)
-      | _ => none
-  if let some (spStr, abStr) := splitAct? then
-    if let some sp := parseSpellClause? spStr then
-      if let some ab := parseAbilityClause? abStr then
-        return some (.onlyForSpellsOrAbilities sp ab riders)
-
-  if coreLow == "equipment spells and equip abilities" then
-    return some (.onlyForSpellsOrAbilities (.hasSubtype .equipment) .equip riders)
-
-  -- 5. Pure ability restriction (`"activate abilities of creature sources"`, `"equip abilities"`).
-  if let some ab := parseAbilityClause? core then
-    return some (.onlyForAbilities ab)
-
-  -- 6. Pure spell restriction (`"cast ... spell(s)"`, `"Dragon spells"`, `"Dwarf, Equipment, and Saga spells"`).
-  if let some sp := parseSpellClause? core then
-    return some (.onlyForSpells sp riders)
-
-  return none
-
 end ManaSpendRestriction
 
 instance : HasTextChange ManaSpendRestriction where

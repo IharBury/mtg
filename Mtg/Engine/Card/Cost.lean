@@ -283,74 +283,20 @@ end CostItem
 
 private def renderCostPredNoun (pred : ObjectPred) (plural : Bool) (isCard : Bool)
     (ctx : PrintCtx := {}) : String :=
-  -- Recognize standard compact predicates first for crisp Oracle phrasing.
-  let has (p : ObjectPred) : Bool :=
-    match pred with
-    | .all ps => ps.contains p
-    | other => other == p
-  let flatPreds : Array ObjectPred :=
-    match pred with
-    | .all ps => ps
-    | other => #[other]
-  let isOther := flatPreds.contains (.otherThan .this)
-  let withoutOther := flatPreds.filter (· != .otherThan .this)
-  let stripped : ObjectPred :=
-    match withoutOther.toList with
-    | [] => .anyObject
-    | [p] => p
-    | ps => .all ps.toArray
-  let baseNoun : String :=
-    if stripped == .anyObject then
-      if isCard then (if plural then "cards" else "card")
-      else (if plural then "permanents" else "permanent")
+  let effPred : ObjectPred :=
+    if !isCard then pred
     else
-      match stripped with
-      | .hasType t =>
-        let w := t.englishName.toLower
-        if isCard then (if plural then s!"{w} cards" else s!"{w} card")
-        else (if plural then s!"{w}s" else w)
-      | .hasSupertype s =>
-        let w := s.englishName.toLower
-        if isCard then (if plural then s!"{w} cards" else s!"{w} card")
-        else (if plural then s!"{w} permanents" else s!"{w} permanent")
-      | .hasSubtype (.literal sub) =>
-        if plural then pluralizeName sub.englishName else sub.englishName
-      | .not (.hasType .land) =>
-        if isCard then (if plural then "nonland cards" else "nonland card")
-        else (if plural then "nonland permanents" else "nonland permanent")
-      | .any #[.hasType .creature, .hasType .artifact] =>
-        if plural then "creatures or artifacts" else "creature or artifact"
-      | .any #[.hasType .artifact, .hasType .creature] =>
-        if plural then "artifacts or creatures" else "artifact or creature"
-      | .any #[.hasType .creature, .hasType .planeswalker] =>
-        if plural then "creatures or planeswalkers" else "creature or planeswalker"
-      | .any #[.hasType .artifact, .hasType .land] =>
-        if plural then "artifacts or lands" else "artifact or land"
-      | .any #[.hasType .enchantment, .hasType .instant, .hasType .sorcery] =>
-        if isCard then "enchantment, instant, or sorcery card"
-        else "enchantment, instant, or sorcery"
-      | .all #[.hasSupertype .legendary, .hasType .artifact] =>
-        if plural then "legendary artifacts" else "legendary artifact"
-      | .all #[.hasSupertype .legendary, .any #[.hasType .artifact, .hasType .creature]] =>
-        "legendary artifact or legendary creature"
-      | .all #[.hasSubtype (.literal .equipment), .attachedTo .this] =>
-        "Equipment attached to this"
-      | .all #[.hasType .creature, .tapped false, .controlledBy .you] =>
-        if plural then "untapped creatures you control" else "untapped creature you control"
-      | .all #[.hasType .artifact, .tapped false, .controlledBy .you] =>
-        if plural then "untapped artifacts you control" else "untapped artifact you control"
-      | .all #[.hasType .creature, .isKind .card] =>
-        if plural then "creature cards" else "creature card"
-      | .all #[.hasSupertype .legendary, .shares .name (.inZones .battlefield (.all #[.hasSupertype .legendary, .controlledBy .you]))] =>
-        "legendary card with the same name as a legendary permanent you control"
-      | _ =>
-        let rendered := ToOracle.toOracle { ctx with capitalize := false } stripped
-        if plural then rendered else rendered
-  if isOther then
-    if plural then s!"other {baseNoun}" else s!"another {baseNoun}"
-  else
-    let _ := has
-    baseNoun
+      match pred with
+      | .anyObject => .isKind .card
+      | .all ps => if ps.contains (.isKind .card) then pred else .all (ps.push (.isKind .card))
+      | p => if p == .isKind .card then p else .all #[p, .isKind .card]
+  match effPred with
+  | .hasSubtype (.literal sub) => if plural then sub.pluralName else sub.englishName
+  | .all #[.otherThan .this, .hasSubtype (.literal sub)]
+  | .all #[.hasSubtype (.literal sub), .otherThan .this] =>
+    if plural then s!"other {sub.pluralName}" else s!"another {sub.englishName}"
+  | _ =>
+    ToOracle.toOracle { ctx with capitalize := false, plural } effPred
 
 private def renderCountedNoun (cnt : CostCountSpec) (pred : ObjectPred) (isCard : Bool)
     (ctx : PrintCtx := {}) : String :=

@@ -245,21 +245,21 @@ creature that has left are not set. -/
 #guard TriggeredAbility.resolutionPhrase fixedTarget ==
   "target creature has base power and toughness 1/1 until end of turn"
 #guard TriggeredAbility.resolutionPhrase fixedSource ==
-  "this creature has base power and toughness 5/5 until end of turn"
+  "this permanent has base power and toughness 5/5 until end of turn"
 #guard TriggeredAbility.resolutionPhrase fixedEnchanted ==
   "enchanted creature has base power and toughness 0/2 until end of turn"
 #guard TriggeredAbility.resolutionPhrase Effect.triggerSetOtherBasePT ==
-  "choose up to one other target creature you control. Its base power and toughness become equal to this creature's power and toughness until end of turn"
+  "up to one other target creature you control has base power and toughness this permanent's power/this permanent's toughness until end of turn"
 #guard TriggeredAbility.toNotation onCreature ==
   "When this permanent enters, target creature has base power and toughness 1/1 until end of turn."
 #guard TriggeredAbility.toNotation (TriggeredAbility.mkTrigger .thisEnters fixedSource) ==
-  "When this permanent enters, this creature has base power and toughness 5/5 until end of turn."
+  "When this permanent enters, this permanent has base power and toughness 5/5 until end of turn."
 #guard TriggeredAbility.toNotation (.onEnterEnchanted (fun o => Instruction.setBasePTFixed o 0 2)) ==
-  "When this Aura enters, enchanted creature has base power and toughness 0/2 until end of turn."
+  "When this permanent enters, enchanted creature has base power and toughness 0/2 until end of turn."
 #guard TriggeredAbility.toNotation (.onEnterAttachThen (fun o => Instruction.setBasePTFixed o 2 2)) ==
-  "When this Equipment enters, attach it to target creature you control. That creature has base power and toughness 2/2 until end of turn."
+  "When this permanent enters, attach this permanent to target creature you control. If there is this permanent, it has base power and toughness 2/2 until end of turn."
 #guard TriggeredAbility.toNotation .onAttackSetOtherBasePT ==
-  "Whenever this creature attacks, choose up to one other target creature you control. Its base power and toughness become equal to this creature's power and toughness until end of turn."
+  "Whenever this creature attacks, up to one other target creature you control has base power and toughness this permanent's power/this permanent's toughness until end of turn."
 
 /- Layer-derived power and toughness (including Layer 7a CDA and Layer 7c
 counters) feed `Effect.triggerSetOtherBasePT`, and `attach` snapshots the

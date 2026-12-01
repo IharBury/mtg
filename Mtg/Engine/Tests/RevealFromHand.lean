@@ -176,9 +176,9 @@ source leaves, then returns to that hand. A land stays put. -/
 
 /- Printed notations and target metadata stay intact. -/
 #guard TriggeredAbility.toNotation cloakAbility ==
-  "When this permanent enters, choose target opponent and up to one target creature they control. They reveal their hand. You may exile a nonland card from their hand or the chosen creature until this leaves the battlefield."
+  "When this permanent enters, up to one target opponent reveals their hand. If there is this permanent, exile target 2 until this permanent leaves the battlefield."
 #guard TriggeredAbility.toNotation klawAbility ==
-  "When this permanent enters, target player reveals a number of cards from their hand equal to one plus the number of creature cards in your graveyard. You choose one of them. That player discards that card."
+  "When this permanent enters, target player reveals a number of cards from their hand equal to 1 plus the number of creature cards in your graveyard."
 #guard Effect.enterRevealHandExileUntilLeaves.allowsZeroTargets
 #guard !Effect.enterRevealDiscardFromHand.allowsZeroTargets
 

@@ -1,0 +1,330 @@
+import Mtg.Engine.Card.Targeting
+import Mtg.Engine.Card.Parser.TextScan
+import Mtg.Engine.Card.Parser.ExprGrammar
+
+/-!
+# Stage-4 Compositional Targeting Grammar (`TargetGrammar`, CR 115)
+
+Compositional lowering of object, player, CR 115.4 `"any target"`, stack-ability,
+multi-domain, and multi-slot target phrases into `TargetSlot` / `TargetSpec`.
+-/
+
+namespace Mtg.Engine.Parser
+
+open Mtg.Engine
+
+/-- Add `.hasType .creature` after bare battlefield creature-subtype predicates
+(e.g. `"target Elf you control"`, `"target Goblin or Orc you control"`), while
+leaving non-creature subtypes (`Equipment`, `Aura`, `Forest`, ...) and non-battlefield
+cards untouched. -/
+private def normalizeTargetObjectPred (zones : ZoneSetSpec) (pred : ObjectPred) : ObjectPred :=
+  if zones != .battlefield then pred
+  else
+    let atoms := match pred with | .all ps => ps | p => #[p]
+    let hasExplicitTypeOrKind := atoms.any fun
+      | .hasType _ | .not (.hasType _) | .isKind _ => true
+      | .any ps =>
+        ps.any (fun
+          | .hasType _ | .hasSupertype _ => true
+          | .all inner => inner.any (fun | .hasType _ => true | _ => false)
+          | _ => false)
+      | _ => false
+    if hasExplicitTypeOrKind || pred == ObjectPred.worthy then pred
+    else
+      let isCreatureSubAtom : ObjectPred → Bool
+        | .hasSubtype (.literal s) => s.isCreatureType
+        | .any ps =>
+          !ps.isEmpty && ps.all (fun
+            | .hasSubtype (.literal s) => s.isCreatureType
+            | _ => false)
+        | _ => false
+      let rec insertAfterSub : List ObjectPred → Bool → List ObjectPred
+        | [], _ => []
+        | a :: rest, false =>
+          if isCreatureSubAtom a then a :: .hasType .creature :: rest
+          else a :: insertAfterSub rest false
+        | xs, true => xs
+      let updated := insertAfterSub atoms.toList false
+      if updated.length == atoms.size then pred
+      else ObjectPred.andAll updated.toArray
+
+/-- Strip a leading target quantifier (`"up to N "`, `"up to X "`, `"any number of "`,
+`"lo or hi "`, `"N "`, `"X "`). Returns `(count, rest, hasExplicitQuant)`. -/
+private def stripTargetQuantPrefix (s : String) : CountRange × String × Bool := Id.run do
+  let toks := splitWords s
+  if toks.isEmpty then return (.exact 1, s, false)
+  let w0 := lower toks[0]!
+  if w0 == "x" && toks.size >= 2 then
+    return (.exactX, String.intercalate " " (toks.toList.drop 1), true)
+  if w0 == "any" && toks.size >= 3 && lower toks[1]! == "number" && lower toks[2]! == "of" then
+    return (.anyNumber, String.intercalate " " (toks.toList.drop 3), true)
+  if w0 == "up" && toks.size >= 4 && lower toks[1]! == "to" && lower toks[2]! == "that" && lower toks[3]! == "many" then
+    return (.anyNumber, String.intercalate " " (toks.toList.drop 4), true)
+  if w0 == "up" && toks.size >= 3 && lower toks[1]! == "to" && lower toks[2]! == "x" then
+    return (.upToX, String.intercalate " " (toks.toList.drop 3), true)
+  if w0 == "up" && toks.size >= 3 && lower toks[1]! == "to" then
+    if let some n := parseNatWord? toks[2]! then
+      return (.upTo n, String.intercalate " " (toks.toList.drop 3), true)
+  if toks.size >= 3 && (lower toks[1]! == "or" || lower toks[1]! == "to") then
+    match parseNatWord? toks[0]!, parseNatWord? toks[2]! with
+    | some lo, some hi =>
+      if lo >= 1 && hi > lo then
+        return (.between lo hi, String.intercalate " " (toks.toList.drop 3), true)
+    | _, _ => pure ()
+  if let some n := parseNatWord? toks[0]! then
+    if n >= 1 then
+      return (.exact n, String.intercalate " " (toks.toList.drop 1), true)
+  return (.exact 1, s, false)
+
+/-- Parse a `PlayerPred` after `"player who "` / `"opponent who "` (matching `printPlayerPred`). -/
+private def parsePlayerPredClause? (raw : String) : Option PlayerPred := Id.run do
+  let sl := LowerSlice.ofClean raw
+  let low := sl.low
+  if low == "is the monarch" then return some .isMonarch
+  if low == "is the active player" then return some .isActivePlayer
+  if low == "is the defending player" then return some .isDefendingPlayer
+  if low == "has the city's blessing" || low == "has the citys blessing" then
+    return some (.hasDesignation .citysBlessing)
+  if low == "has an enduring story" then
+    return some (.hasDesignation .enduringStory)
+  if let some rest := (sl.dropPrefixLow? "controls ").orElse (fun _ => sl.dropPrefixLow? "control ") then
+    if let some (cntStr, npStr) := splitFirstCI? rest " or more " then
+      match parseValueExpr cntStr, parseNounPhrase npStr with
+      | some v, some np => return some (.controls np.filter v)
+      | _, _ => pure ()
+    if let some np := parseNounPhrase rest then
+      return some (.controls np.filter (.const 1))
+  if let some rest := (sl.dropPrefixLow? "has ").orElse (fun _ => sl.dropPrefixLow? "have ") then
+    let rSl := LowerSlice.of rest
+    if let some b := rSl.dropSuffixLow? " life" then
+      if let some (op, v) := parseCmpBound? b then return some (.metric .life op v)
+    if let some b := (rSl.dropSuffixLow? " cards in hand").orElse (fun _ => rSl.dropSuffixLow? " cards in their hand") then
+      if let some (op, v) := parseCmpBound? b then return some (.metric .handSize op v)
+    if let some b := (rSl.dropSuffixLow? " cards in their graveyard").orElse (fun _ => rSl.dropSuffixLow? " cards in graveyard") then
+      if let some (op, v) := parseCmpBound? b then return some (.metric .graveyardSize op v)
+    if let some b := rSl.dropSuffixLow? " poison counters" then
+      if let some (op, v) := parseCmpBound? b then return some (.metric .poisonCounters op v)
+  return none
+
+/-- Parse a player-target phrase after stripping `"target "` (e.g. `"player"`,
+`"opponent"`, `"players"`, `"player who controls an artifact"`, `"opponent whose turn it is"`). -/
+private def parseTargetPlayerDomain? (raw : String) : Option TargetDomain := Id.run do
+  let sl := LowerSlice.ofClean raw
+  let low := sl.low
+  if low == "player" || low == "players" then return some (.player .any)
+  if low == "opponent" || low == "opponents" then return some (.player .opponent)
+  if low == "teammate" || low == "teammates" then return some (.player .teammate)
+  if low == "defending player" then return some (.player .defendingPlayer)
+  if low == "opponent whose turn it is" || low == "opponent who is the active player" then
+    return some (.player { relation := .opponent, pred := .isActivePlayer })
+  if low == "player whose turn it is" || low == "player who is the active player" then
+    return some (.player { relation := .anyPlayer, pred := .isActivePlayer })
+  if let some (head, predStr) := sl.splitFirstLow? " who " false then
+    let rel? : Option PlayerRelation :=
+      match lower head with
+      | "player" | "players" => some .anyPlayer
+      | "opponent" | "opponents" => some .opponent
+      | "teammate" | "teammates" => some .teammate
+      | _ => none
+    match rel? with
+    | some rel =>
+      if let some p := parsePlayerPredClause? predStr then
+        return some (.player { relation := rel, pred := p })
+    | none => pure ()
+  return none
+
+/-- Parse a stack-ability target domain after stripping `"target "` (e.g.
+`"activated or triggered ability you control from an artifact source"`). -/
+private def parseStackAbilityDomain? (raw : String) : Option TargetDomain := Id.run do
+  let sl := LowerSlice.ofClean raw
+  let rest? :=
+    (sl.dropPrefixLow? "activated or triggered abilities").orElse fun _ =>
+      sl.dropPrefixLow? "activated or triggered ability"
+  let some rest := rest? | return none
+  let mut r := rest.trimAscii.copy
+  let mut srcPred : ObjectPred := .anyObject
+  if let some (beforeFrom, fromStr) := splitFirstCI? r " from " then
+    let inner := (dropSuffixCI? fromStr " source").getD fromStr
+    let inner := (dropPrefixCI? inner "an ").getD ((dropPrefixCI? inner "a ").getD inner)
+    if let some ty := CardType.ofOracle? inner then
+      srcPred := .hasType ty
+      r := beforeFrom.trimAscii.copy
+    else if let some np := parseNounPhrase inner then
+      srcPred := np.filter.pred
+      r := beforeFrom.trimAscii.copy
+    else
+      return none
+  let rl := lower r
+  let ctrl : PlayerFilter ←
+    if rl.isEmpty then .any
+    else if rl == "you control" then .you
+    else if rl == "an opponent controls" || rl == "opponents control" then .opponent
+    else if rl == "that player controls" then .thatPlayer
+    else return none
+  return some (.stackAbility ctrl srcPred)
+
+private def groupConstraintSuffixes : Array (String × GroupTargetConstraint) := #[
+  (" that share a color", .shareCharacteristic .color),
+  (" that share a card type", .shareCharacteristic .cardType),
+  (" that share a creature type", .shareCharacteristic .creatureType),
+  (" that share a subtype", .shareCharacteristic .subtype),
+  (" with different controllers", .distinctControllers),
+  (" with different names", .distinctNames),
+  (" of each card type", .distinctCardTypes)
+]
+
+/-- Parse one Oracle target phrase corresponding to a single `"target"` word
+(CR 115.1 / 115.4 / 601.2c). -/
+partial def parseTargetSlot (raw : String) : Option TargetSlot := Id.run do
+  let mut s := cleanClause raw
+  if s.isEmpty then return none
+
+  -- 1. Optional `"for each opponent, ..."` / `"for each player, ..."` prefix.
+  let mut forEach? : Option PlayerFilter := none
+  if let some rest := (dropPrefixCI? s "for each opponent, ").orElse
+      (fun _ => dropPrefixCI? s "for each opponent ") then
+    forEach? := some .opponent; s := rest
+  else if let some rest := (dropPrefixCI? s "for each player, ").orElse
+      (fun _ => dropPrefixCI? s "for each player ") then
+    forEach? := some .any; s := rest
+
+  -- 2. Optional trailing `GroupTargetConstraint` suffix.
+  let mut gc? : Option GroupTargetConstraint := none
+  let sl := LowerSlice.of s
+  if let some (lhs, rhs) := sl.splitLastLow? " with total mana value " false then
+    if let some vStr := dropSuffixCI? rhs " or less" then
+      if let some v := parseValueExpr vStr then
+        gc? := some (.totalManaValueAtMost v); s := lhs
+  else
+    let mut matchedGc := false
+    for (sfx, gc) in groupConstraintSuffixes do
+      if let some pre := sl.dropSuffixLow? sfx then
+        gc? := some gc; s := pre; matchedGc := true; break
+    if !matchedGc then
+      if let some (a, b) := sl.splitFirstLow? " of each card type " false then
+        gc? := some .distinctCardTypes; s := a ++ " " ++ b
+
+  let mkSlot (domain : TargetDomain) (count : CountRange) : TargetSlot :=
+    let count :=
+      if gc? == some .distinctCardTypes && count == .upTo 1 then .upTo 8
+      else count
+    let domain :=
+      match forEach? with
+      | some pf =>
+        if pf == .opponent then domain.substitutePlayerFilter .thatPlayer .opponent
+        else domain
+      | none => domain
+    { domain, count, groupConstraint? := gc?, forEach? }
+
+  let low := lower s
+  -- 3. CR 115.4 `"any target"` / `"any other target"` and bare quantified targets.
+  if low == "any target" then
+    return some (mkSlot (.anyTarget .any) (.exact 1))
+  if low == "any other target" then
+    return some (mkSlot (.anyTarget (.otherThan .this)) (.exact 1))
+
+  let (qCount, afterQuant, hasExplicitQuant) := stripTargetQuantPrefix s
+  let aqLow := lower afterQuant
+  if hasExplicitQuant then
+    if aqLow == "target" || aqLow == "targets" then
+      return some (mkSlot (.anyTarget .any) qCount)
+    if aqLow == "other target" || aqLow == "other targets" then
+      return some (mkSlot (.anyTarget (.otherThan .this)) qCount)
+
+  -- 4. Special non-single-object domains after `"target "`.
+  if let some afterTarget := dropPrefixCI? afterQuant "target " then
+    let atLow := lower afterTarget
+    if let some pd := parseTargetPlayerDomain? afterTarget then
+      return some (mkSlot pd qCount)
+    if let some sd := parseStackAbilityDomain? afterTarget then
+      return some (mkSlot sd qCount)
+    if atLow == "spell, activated ability, or triggered ability" ||
+        atLow == "spell or activated or triggered ability" then
+      return some (mkSlot (.anyOf #[.object .stack .isSpell, .stackAbility .any .anyObject]) qCount)
+    if atLow == "spell or creature" || atLow == "spells or creatures" then
+      return some (mkSlot TargetDomain.spellOrCreature qCount)
+    if atLow == "permanent or player" || atLow == "permanents or players" then
+      return some (mkSlot TargetDomain.permanentOrPlayer qCount)
+    if atLow == "creature or creature card in a graveyard" ||
+        atLow == "creature or creature card from a graveyard" ||
+        atLow == "creature on the battlefield or creature card in a graveyard" then
+      return some (mkSlot TargetDomain.creatureOrGyCreatureCard qCount)
+    if let some (lhs, rhs) := splitLastCI? afterTarget " or " then
+      if let some pd := parseTargetPlayerDomain? rhs then
+        if let some np := parseNounPhrase lhs then
+          let pred := normalizeTargetObjectPred np.filter.zones np.filter.pred
+          return some (mkSlot (.anyOf #[.object np.filter.zones pred, pd]) qCount)
+
+  -- 4d. `X target <object>` / `up to X target <object>`.
+  if qCount == .exactX || qCount == .upToX then
+    if let some np := parseNounPhrase afterQuant then
+      if np.isTarget then
+        let pred := normalizeTargetObjectPred np.filter.zones np.filter.pred
+        return some (mkSlot (.object np.filter.zones pred) qCount)
+
+  -- 5. General object target via `parseNounPhrase`.
+  let some np := parseNounPhrase s | return none
+  if !np.isTarget then return none
+  let count : CountRange ←
+    match np.quantifier with
+    | .singular => .exact 1
+    | .exact n => .exact n
+    | .upTo n => .upTo n
+    | .between lo hi => .between lo hi
+    | .anyNumber => .anyNumber
+    | .each | .plural => return none
+  let pred := normalizeTargetObjectPred np.filter.zones np.filter.pred
+  return some (mkSlot (.object np.filter.zones pred) count)
+
+/-- Parse a single-slot or multi-slot Oracle target specification (CR 115.1 / 115.3). -/
+partial def parseTargetSpec (raw : String) : Option TargetSpec := Id.run do
+  let sl := LowerSlice.ofClean raw
+  let s := sl.orig
+  if s.isEmpty then return none
+
+  if let some (lhs, rhs) := sl.splitFirstLow? " and a second " false then
+    match parseTargetSlot lhs, parseTargetSlot rhs with
+    | some s0, some s1 =>
+      return some (TargetSpec.ofSlots #[s0, s1] #[{ slots := #[0, 1], relation := .distinct }])
+    | _, _ => pure ()
+
+  if let some (lhs, rhs) := sl.splitFirstLow? " and " false then
+    if (lower rhs).contains "target" then
+      match parseTargetSlot lhs, parseTargetSpec rhs with
+      | some s0, some tsRest =>
+        return some (TargetSpec.append (TargetSpec.single s0) tsRest)
+      | _, _ => pure ()
+
+  if let some slot := parseTargetSlot s then
+    return some (TargetSpec.single slot)
+
+  if let some (lhs, rhs) := sl.splitFirstLow? " and " false then
+    let rhsBody? := (dropPrefixCI? rhs "an ").orElse (fun _ => dropPrefixCI? rhs "a ")
+    if let some rhsBody := rhsBody? then
+      match parseTargetSlot lhs, parseTargetSlot s!"target {rhsBody}" with
+      | some s0, some s1 => return some (TargetSpec.ofSlots #[s0, s1])
+      | _, _ => pure ()
+
+  return none
+
+/-- Longest prefix of normalized Oracle tokens that parses as a `TargetSpec`
+via the compositional Stage-4 target grammar. -/
+def parseTargetSpecPrefix (toks : List String) : Option (TargetSpec × Nat) := Id.run do
+  let t0 :: _ := toks | return none
+  let w0 := lower t0
+  let plausibleStart :=
+    w0 == "target" || w0 == "another" || w0 == "other" ||
+    w0 == "any" || w0 == "up" || w0 == "for" ||
+    (parseNatWord? t0).isSome
+  if !plausibleStart then return none
+  let arr := toks.toArray
+  let maxLen := min arr.size 24
+  let mut len := maxLen
+  while len > 0 do
+    let phrase := String.intercalate " " (arr.extract 0 len).toList
+    if let some ts := parseTargetSpec phrase then
+      return some (ts, len)
+    len := len - 1
+  return none
+
+end Mtg.Engine.Parser

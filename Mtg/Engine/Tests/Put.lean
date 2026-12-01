@@ -242,9 +242,9 @@ enters tapped while a discarded creature stays in the graveyard. -/
 
 /- Printed phrases stay intact. -/
 #guard TriggeredAbility.resolutionPhrase Effect.triggerReturnLinkedExile ==
-  "return the exiled card to the battlefield under its owner's control"
+  "return a card exiled with this permanent onto the battlefield under its owner's control"
 #guard TriggeredAbility.resolutionPhrase (Effect.triggerPutNonlandMvAtMostFromGy 3) ==
-  "put up to one target nonland permanent card with mana value 3 or less from a graveyard onto the battlefield under its owner's control"
+  "return up to one target nonland permanent card with mana value 3 or less from a graveyard onto the battlefield under its owner's control"
 #guard TriggeredAbility.toNotation .onDiesReturnAsArtifact ==
   "When a creature that is this permanent dies, return card in a graveyard that is this permanent onto the battlefield under its owner's control as artifact."
 

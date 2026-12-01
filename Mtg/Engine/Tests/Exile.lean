@@ -209,13 +209,13 @@ An empty library exiles nothing. -/
   "exile target creature"
 #guard TriggeredAbility.resolutionPhrase
     { body := Instruction.exile .this } ==
-  "exile this creature"
+  "exile this permanent"
 #guard TriggeredAbility.resolutionPhrase
     { body := Instruction.exile .attachedHost } ==
   "exile enchanted creature"
 #guard TriggeredAbility.resolutionPhrase Effect.triggerExileTop ==
-  "exile the top card of your library. Until the end of your next turn, you may play that card"
+  "exile the top card of your library. You may play those cards until the end of your next turn"
 #guard TriggeredAbility.resolutionPhrase Effect.triggerExileOppNonlandEachUntilLeaves ==
-  "for each opponent, exile up to one target nonland permanent that player controls until this leaves the battlefield"
+  "for each opponent, exile up to one target nonland permanent that player controls until this permanent leaves the battlefield"
 
 end Mtg.Engine.ExileTests

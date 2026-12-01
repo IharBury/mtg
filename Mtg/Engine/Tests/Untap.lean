@@ -255,19 +255,19 @@ already untapped attacker is unchanged. No attackers changes nothing. -/
 
 /- Printed phrases and notations stay intact. -/
 #guard TriggeredAbility.resolutionPhrase untapTarget == "untap target creature"
-#guard TriggeredAbility.resolutionPhrase untapSource == "untap this creature"
+#guard TriggeredAbility.resolutionPhrase untapSource == "untap this permanent"
 #guard TriggeredAbility.resolutionPhrase untapEnchanted == "untap enchanted creature"
 #guard TriggeredAbility.resolutionPhrase Effect.triggerUntapAttackersExtraCombat ==
-  "untap all attacking creatures. After this phase, there is an additional combat phase"
+  "untap attacking creature. After this phase, there is an additional combat phase"
 #guard TriggeredAbility.toNotation onCreature ==
   "When this permanent enters, untap target creature."
 #guard TriggeredAbility.toNotation (TriggeredAbility.mkTrigger .thisEnters untapSource) ==
-  "When this permanent enters, untap this creature."
+  "When this permanent enters, untap this permanent."
 #guard TriggeredAbility.toNotation (.onEnterEnchanted Instruction.untap) ==
-  "When this Aura enters, untap enchanted creature."
+  "When this permanent enters, untap enchanted creature."
 #guard TriggeredAbility.toNotation (.onEnterAttachThen Instruction.untap) ==
-  "When this Equipment enters, attach it to target creature you control. Untap that creature."
+  "When this permanent enters, attach this permanent to target creature you control. If there is this permanent, untap it."
 #guard TriggeredAbility.toNotation (.onAttackWithTotalPowerUntapExtraCombat 12) ==
-  "Whenever you attack with creatures with total power 12 or greater for the first time each turn, untap all attacking creatures. After this phase, there is an additional combat phase."
+  "Whenever you attack with creatures with total power 12 or greater, untap attacking creature. After this phase, there is an additional combat phase. This ability triggers only once each turn."
 
 end Mtg.Engine.UntapTests

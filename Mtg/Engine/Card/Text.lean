@@ -1,9 +1,7 @@
-import Mtg.Engine.Mana
-
 /-!
 # Shared Oracle-text helpers
 
-English phrase builders (counts, joins, mana symbols, search clauses,
+English phrase builders (counts, joins, search clauses,
 signed stats) reused across resolutions, abilities, and card summaries.
 -/
 
@@ -52,10 +50,6 @@ def cardPhrase (n : Nat) : String :=
 /-- English for putting `n` +1/+1 counters on a creature. -/
 def plusOnePlusOneCountersPhrase (n : Nat) : String :=
   if n == 1 then "a +1/+1 counter" else s!"{n} +1/+1 counters"
-
-/-- Oracle mana symbols for these types, e.g. `{G}{U}` or `{G} or {U}`. -/
-def manaSymbolsText (types : Array ManaType) (sep : String := "") : String :=
-  String.intercalate sep (types.toList.map (fun t => s!"\{{t.letter}}"))
 
 /-- Oracle “search your library for `what`, reveal it, put it into your hand,
 then shuffle” clause shared by spell, ability, chapter, and trigger wordings. -/

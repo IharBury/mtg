@@ -215,18 +215,18 @@ creature that has left stay where they are. -/
 
 /- Printed notations stay intact. -/
 #guard TriggeredAbility.toNotation onCreature ==
-  "When this permanent enters, target creature's owner puts it on top of their library."
+  "When this permanent enters, put target creature on top of its owner's library."
 #guard TriggeredAbility.toNotation
     (TriggeredAbility.mkTrigger .thisEnters { targets := .creature, body := onBottom }) ==
-  "When this permanent enters, target creature's owner puts it on the bottom of their library."
+  "When this permanent enters, put target creature on the bottom of its owner's library."
 #guard TriggeredAbility.toNotation
     (TriggeredAbility.mkTrigger .thisEnters { body := putTopInstr .this }) ==
-  "When this permanent enters, this creature's owner puts it on top of their library."
+  "When this permanent enters, put this permanent on top of its owner's library."
 #guard TriggeredAbility.toNotation (.onEnterEnchanted (fun o => .moveZone o (.library .owner .bottom) .put {})) ==
-  "When this Aura enters, enchanted creature's owner puts it on the bottom of their library."
+  "When this permanent enters, put enchanted creature on the bottom of its owner's library."
 #guard TriggeredAbility.toNotation (.onEnterAttachThen (fun o => .moveZone o (.library .owner .top) .put {})) ==
-  "When this Equipment enters, attach it to target creature you control. That creature's owner puts it on top of their library."
+  "When this permanent enters, attach this permanent to target creature you control. If there is this permanent, put it on top of its owner's library."
 #guard TriggeredAbility.toNotation .onEnterDrawThenBottomIfNoLegendary ==
-  "When this permanent enters, draw a card. Then if you don't control a legendary creature, put a card from your hand on the bottom of your library."
+  "When this permanent enters, draw a card. If not (there is a legendary creature you control), put a from card in your hand on the bottom of its owner's library."
 
 end Mtg.Engine.PutOnLibraryTests

@@ -130,7 +130,7 @@ power to up to one target creature. Declining to attach queues nothing. -/
 
 /- Printed phrases and notations stay intact. -/
 #guard TriggeredAbility.resolutionPhrase Effect.enterFightUpToOne ==
-  "this fights up to one other target creature"
+  "this permanent fights up to one other target creature"
 #guard TriggeredAbility.toNotation .onEnterAttachEquipmentThenFight ==
   "When this permanent enters, attach Equipment you control (chosen) to target creature you control. If you do, when you do, that permanent deals damage equal to its power to up to one target creature."
 

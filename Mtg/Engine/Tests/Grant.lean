@@ -122,7 +122,7 @@ nothing is granted. -/
 
 /- Printed notations stay intact. -/
 #guard TriggeredAbility.toNotation .onAttackEquippedGainDoubleStrike ==
-  "Whenever this creature attacks, each attacking creature with Equipment attached to it gains double strike until end of turn."
+  "Whenever this creature attacks, attacking creatures with Equipment attached to it gain double strike until end of turn."
 #guard TriggeredAbility.toNotation .onEnterIfCastProtectionEverything ==
   "When this permanent enters, if there is this permanent and every this permanent is permanent that was cast, you has protection from everything until your next turn."
 

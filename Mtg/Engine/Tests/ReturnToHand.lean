@@ -156,13 +156,13 @@ milled cards stay in the graveyard. -/
 
 /- Printed notations stay intact. -/
 #guard TriggeredAbility.toNotation (.onEnter Effect.enterReturnGyPermanentThisTurn) ==
-  "When this permanent enters, choose target permanent card in your graveyard that was put there from anywhere this turn. Return it to your hand."
+  "When this permanent enters, return target permanent card from your graveyard to its owner's hand."
 
 #guard TriggeredAbility.toNotation (.onEnter Effect.enterReturnNonlandNontoken) ==
   "When this permanent enters, return up to one target nonland, nontoken permanent to its owner's hand."
 
 #guard TriggeredAbility.toNotation (.onEnterMillThenSubtypeToHand 4 "Elf") ==
-  "When this permanent enters, mill 4 cards, then put all Elf cards from among them into your hand."
+  "When this permanent enters, mill 4 cards. Put any number of Elf card(s) from among them into your hand."
 
 #guard TriggeredAbility.toNotation .onLandYouControlEntersPayReturnFromGy ==
   "Whenever a land you control enters, you may pay {1}{G}{U}. If you do, return this card from your graveyard to its owner's hand."

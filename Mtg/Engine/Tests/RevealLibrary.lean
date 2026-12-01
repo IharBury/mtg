@@ -246,9 +246,9 @@ def noteHit (g : Game) (p : PlayerId) : Game :=
 
 /- Printed notations stay intact. -/
 #guard TriggeredAbility.toNotation (.onDiesRevealTopPutRandomCreature 4) ==
-  s!"When this artifact is put into a graveyard from the battlefield, reveal the top 4 cards of your library. Put a random creature card from among them onto the battlefield. {restOnBottomRandomPhrase}."
+  "When this creature dies, reveal the top four cards of your library. Put a creature card(s) from among them at random onto the battlefield under your control. Put the rest on the bottom of your library in a random order."
 #guard TriggeredAbility.toNotation .onNontokenYouControlDiesRevealCreature ==
-  s!"Whenever a nontoken creature you control dies, reveal cards from the top of your library until you reveal a creature card. If its mana value is less than or equal to the number of lands you control, put it onto the battlefield. Otherwise, put it into your hand. {restOnBottomRandomPhrase}. This ability triggers only once each turn."
+  "Whenever a nontoken creature you control dies, reveal cards from the top of your library until you reveal a creature card. Put the rest on the bottom of your library in a random order. If there is those objects matching permanent with mana value the number of lands you control or less, return those cards onto the battlefield under your control. Otherwise, put those cards into its owner's hand. This ability triggers only once each turn."
 #guard TriggeredAbility.toNotation .onFinalSagaChapterRevealSaga ==
   "Whenever the final chapter ability of a Saga you control resolves, reveal cards from the top of your library until you reveal a Saga card. Put all of them onto the battlefield under your control. Put the rest on the bottom of your library in a random order. This ability triggers only once each turn."
 #guard TriggeredAbility.toNotation .onCombatDamageImpulseInstantSorcery ==

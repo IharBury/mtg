@@ -1345,7 +1345,7 @@ private def roundTripsOracleCard (raw : String) : Bool :=
   | .ok c => c.hasSagaChapters && c.triggeredAbilities.size == 2
   | .error _ => false
 
--- Stage 4 & 5 (`SubGrammars`, `TokenEmblemGrammar`, `InspectSearchGrammar`, `InstructionGrammar`, `AbilityGrammar`, `DiscourseBind`):
+-- Stage 4 & 5 (parallel domain grammars + `DiscourseBind`):
 -- Unseen compositional combinations & semantic regressions.
 #guard roundTripsOracleCard "Aether Tutor\n{2}{U}\nSorcery\nSearch your library for an instant or sorcery card, reveal it, put it into your hand, then shuffle."
 #guard roundTripsOracleCard "Tidecaller's Decree\n{3}{U}{U}\nInstant\nCounter target spell. If a permanent spell is countered this way, exile it instead of putting it into its owner's graveyard. You may cast that card without paying its mana cost for as long as it remains exiled."
@@ -1408,5 +1408,47 @@ private def roundTripsOracleCard (raw : String) : Bool :=
   match ab.effect.body with
   | .forEach (.eachPlayer .opponent) _ (.moveZone _ .graveyard .sacrifice _) => true
   | _ => false
+
+-- Phase 9: Zero-alloc `TextScan` (`LowerSlice` UTF-8 & quote-aware scanning),
+-- unified `parseConditionWith`, `ManaGrammar` `ManaSpendRestriction.parseOracle?`,
+-- `peelTrailingDuration`, and compositional `PrintOracle` round-trip checks.
+#guard
+  let sl := Parser.LowerSlice.of "Éowyn — \"If a, b\" and Target Creature gets −2/−2"
+  sl.dropPrefixLow? "Éowyn — " == some "\"If a, b\" and Target Creature gets −2/−2" &&
+  sl.dropSuffixLow? " gets −2/−2" == some "Éowyn — \"If a, b\" and Target Creature" &&
+  sl.splitFirstLow? " and " true == some ("Éowyn — \"If a, b\"", "Target Creature gets −2/−2") &&
+  sl.splitFirstLow? ", " true == none &&
+  sl.splitFirstLow? ", " false == some ("Éowyn — \"If a", "b\" and Target Creature gets −2/−2")
+#guard Parser.splitTopLevelList "flying, \"When this enters, draw, then discard\", and haste" ==
+  #["flying", "\"When this enters, draw, then discard\"", "haste"]
+#guard Parser.stripReminderText "Flying (This creature can't be blocked.) and haste" == "Flying and haste"
+#guard Parser.parseChapterHeader "I, II — Draw a card." == some ("I, II", "Draw a card.")
+#guard Parser.parseChapterHeader "NotRoman — Draw a card." == none
+#guard Parser.parsePTBonus? "+3/−2" == some (3, -2)
+#guard Parser.peelTrailingDuration "target creature gets +2/+2 until end of turn" ==
+  ("target creature gets +2/+2", some .untilEndOfTurn)
+#guard Parser.peelTrailingDuration "it gains flying until your next turn" ==
+  ("it gains flying", some (.untilNextTurnOf .you))
+#guard Parser.parseConditionWith { mode := .general } "you control a Plains" ==
+  Parser.parseCondition "you control a Plains"
+#guard (Parser.parseConditionWith { mode := .static } "its power is 3 or less").isSome
+#guard Parser.parseStaticCondition? "it targets a creature that was dealt damage this turn" ==
+  some (StaticAbility.condTargetsCreature .wasDealtDamageThisTurn)
+#guard Parser.parseConditionWith { mode := .instr } "this is the first time this ability has resolved this turn" ==
+  some (.turnHistory (.nthResolutionThisTurn 1))
+#guard (ManaSpendRestriction.parseOracle? "Spend this mana only to cast creature spells.").isSome
+#guard [
+  Catalog.bolgOfTheNorth,
+  Catalog.doomReignsSupreme,
+  Catalog.theMasterOfLakeTown,
+  Catalog.klawSonicSubjugator,
+  Catalog.cloakAndDaggerEntwined,
+  Catalog.belladonnaTook,
+  Catalog.namorTheSubMariner,
+  Catalog.msMarvelKamalaKhan
+].all fun c =>
+  match parseOracleCard (renderFullOracle c) with
+  | .ok c2 => c == c2
+  | .error _ => false
 
 end Mtg.Engine.Tests
