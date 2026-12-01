@@ -846,49 +846,5 @@ def triggerInterveningHolds (g : Game) (controller : PlayerId)
         | none => none
     g.evalTriggerCond controller src cause cond
 
-/-- Run Hawkeye's Trick Arrows modes starting at `targetIdx`, pausing on
-`Pending.chooseReplacement` so mode 2's choice or later modes do not clobber it. -/
-def runHawkeyeArrows (g : Game) (controller : PlayerId) (modes : Array Nat)
-    (targets : Array Target) (targetIdx : Nat) (sourceId : Option ObjectId) : Game := Id.run do
-  let src := sourceId.bind g.damageSourceById?
-  let illegal := some "The target is no longer legal"
-  let mut g := g
-  let mut idx := targetIdx
-  for k in [0:modes.size] do
-    let m := modes[k]!
-    let slice := targets.extract idx (idx + 1)
-    match m with
-    | 0 =>
-      g := g.withLegalSpecPermanent controller .creature slice (fun g o =>
-        (g.createEffect (.cantBlockUntilEot o.id)).logMsg
-          s!"{g.name o} can't block this turn") sourceId illegal
-      idx := idx + 1
-    | 1 =>
-      g := g.withLegalSpecPlayer controller .player slice
-        (fun g pid => g.dealDamageToPlayer pid 2 (source := src)) sourceId illegal
-      idx := idx + 1
-    | _ =>
-      let hand := g.discardableHandIds controller
-      if hand.isEmpty then
-        g := g.draw controller 1
-      else
-        g := g.beginResolutionChoice controller
-          (.chooseObjects {
-            candidates := hand
-            prompt := "discard a card, then draw a card"
-            policy := .range 1 1 false
-            defaultPick := .first 1
-            action := .discardChain #[] (drawAfter := 1)
-            acceptDiscardAlias := true
-          })
-          s!"{(g.player controller).name} discards a card, then draws a card"
-    if let .chooseReplacement .. := g.pending then
-      let rem := modes.extract (k + 1) modes.size
-      if !rem.isEmpty then
-        g := g.chainWork
-          (.finishPostStep (.hawkeyeArrows controller rem targets idx sourceId))
-      return g
-  return g
-
 end Game
 end Mtg.Engine

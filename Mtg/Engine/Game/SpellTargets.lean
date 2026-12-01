@@ -73,8 +73,54 @@ def combinedModesEffect (modes : Array Effect) : Option Effect :=
       let spec := tRest.foldl (fun s m => s.append (modeTargetSpec m)) (modeTargetSpec t0)
       some { e with targets := spec }
 
+/-- Shift all target-slot indices inside `instr` by `delta`, preserving nested
+granted, reflexive, delayed, or modal `Effect`s that declare their own target slots. -/
+partial def shiftInstrTargetSlots (delta : Nat) (instr : Instruction) : Instruction :=
+  if delta == 0 then instr
+  else
+    let exprTr : ExprTransform := {
+      onObjectRef := fun | .target s => .target (s + delta) | r => r
+      onPlayerExpr := fun | .target s => .target (s + delta) | p => p
+      onObjectExpr := fun | .target s => .target (s + delta) | o => o
+    }
+    let tr : AstTransform := {
+      expr := exprTr
+      onRecipientExpr := fun | .targetSlot s => .targetSlot (s + delta) | r => r
+      onEffect? := fun eff =>
+        if eff.hasOwnTargets then some eff
+        else some { eff with body := shiftInstrTargetSlots delta eff.body }
+      onActivatedAbility? := fun ab =>
+        let ownTargets := ab.effect.hasOwnTargets
+        let baseTr : AstTransform := { expr := exprTr }
+        some { ab with
+          cost := baseTr.mapCostSpec ab.cost
+          effect :=
+            if ownTargets then ab.effect
+            else { ab.effect with body := shiftInstrTargetSlots delta ab.effect.body }
+          condition? := ab.condition?.map exprTr.mapCondition
+          costReductions :=
+            if ownTargets then ab.costReductions
+            else ab.costReductions.map baseTr.mapActivationCostReduction
+          tag? := ab.tag?.map baseTr.mapActivationMechanicTag }
+      onInstr? := fun
+        | .queueReflexiveTrigger ab =>
+          let baseTr : AstTransform := { expr := exprTr }
+          let eff' :=
+            if ab.effect.hasOwnTargets then ab.effect
+            else { ab.effect with body := shiftInstrTargetSlots delta ab.effect.body }
+          let slots' := eff'.targets.slots.map fun sl =>
+            { sl with xBound? := sl.xBound?.map exprTr.mapValueExpr }
+          some (.queueReflexiveTrigger { ab with
+            pattern := baseTr.mapTriggerPattern ab.pattern
+            interveningIf? := ab.interveningIf?.map exprTr.mapCondition
+            effect := { eff' with targets := { eff'.targets with slots := slots' } } })
+        | _ => none
+    }
+    tr.mapInstruction instr
+
 /-- Combine the chosen modes of a modal triggered ability into one effect,
-preserving the targeting shapes of every targeted mode in printed order (CR 700.2). -/
+preserving the targeting shapes and target-slot alignment of every targeted mode
+in printed order (CR 700.2). -/
 def combineTriggerModes (modes : Array Effect) (chosen : Array Nat) : Option Effect :=
   let picked := (chosen.qsort (· < ·)).filterMap (modes[·]?)
   match picked.toList with
@@ -88,9 +134,13 @@ def combineTriggerModes (modes : Array Effect) (chosen : Array Nat) : Option Eff
       | [t0] => modeTargetSpec t0
       | t0 :: tRest =>
         tRest.foldl (fun s m => s.append (modeTargetSpec m)) (modeTargetSpec t0)
+    let (shiftedBodies, _) := es.foldl (fun (acc, slotOff) m =>
+      let body' := shiftInstrTargetSlots slotOff m.body
+      let nextOff := if m.requiresTarget then slotOff + (modeTargetSpec m).slots.size else slotOff
+      (acc.push body', nextOff)) (#[], 0)
     some {
       targets
-      body := .seq (es.toArray.map (·.body)) }
+      body := .seq shiftedBodies }
 
 /-- The targets a kicked spell announces instead (CR 702.33g / 601.2c): applies
 any `TargetSlot.altDomainIf?` conditioned on `CastContextPred.wasKicked .this`

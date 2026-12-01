@@ -45,16 +45,20 @@ def ironManArtifactEnteredOk : Bool :=
 #guard ironManArtifactEnteredOk
 
 /-- Ruling 604: Wrecking Crew modes run in printed order, so a destroyed
-token is not sacrificed. -/
+token is not available to be sacrificed. -/
 def wreckingCrewPrintedOrderOk : Bool :=
   let g := addPermanent afterDraw theRuinousWreckingCrew ⟨0⟩ ⟨0⟩
   let (g, tok) := g.createToken ⟨0⟩ Game.soldier11whiteToken
   let crew := namedPermanent g "The Ruinous Wrecking Crew"
   let g := #[2, 3].foldl (fun acc m => acc.record (GameEvent.triggerModeChosen acc.turnNumber crew.id m (lifetime := true))) g
   let g := g.applyTriggeredAbility ⟨0⟩ (.onEnter Effect.enterChooseUpToXModes)
-    (some crew.id) #[Target.permanent tok.id, Target.permanent tok.id]
+    (some crew.id) #[Target.permanent tok.id]
   !g.battlefield.any (fun o => o.id == tok.id) &&
-    g.log.any (fun s => mentions s "can't be sacrificed" || mentions s "destroyed") &&
+    (match g.pending with
+     | .resolutionChoice p (.chooseObjects spec) =>
+       p == ⟨0⟩ && spec.candidates == #[crew.id] && !spec.candidates.contains tok.id
+     | _ => false) &&
+    (match g.apply ⟨0⟩ (.sacrifice tok.id) with | .error _ => true | .ok _ => false) &&
     (mshRuling 604).comment.contains "printed order"
 
 #guard wreckingCrewPrintedOrderOk

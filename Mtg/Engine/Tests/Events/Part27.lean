@@ -147,9 +147,8 @@ section Phase61Item1EventAlignment
     .finishTurnFaceUp p1 outerSpellId
   ]
   let revTrigLeaves3 : Array WorkStep := #[
-    .finishPostStep (.resumeTriggerModesAfterLeave p1 ⟨99920⟩ 1 #[] false false),
-    .finishPostStep (.resumeTriggerModesAfterLeave p1 ⟨99920⟩ 1 #[] true false),
-    .finishPostStep (.resumeTriggerModesAfterLeave p1 ⟨99920⟩ 1 #[] true true)
+    .finishPostStep (.resumeTriggerModesAfterLeave p1 ⟨99920⟩ 1 #[] false),
+    .finishPostStep (.resumeTriggerModesAfterLeave p1 ⟨99920⟩ 1 #[] true)
   ]
   -- Each of the 10 direct reversing leaves unwinds the outer proposal under a nested mana
   -- `.proposalScope` and drops a trailing `.logMessage` queued above `.proposalScope`!

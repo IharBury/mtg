@@ -23,61 +23,6 @@ def triggerModesOf (_g : Game) (obj : GameObject) : Array Effect :=
     | some ab => ab.modeEffects
     | none => #[]
 
-/-- Individual mode effects for Hawkeye's Trick Arrows reflexive trigger (CR 603.3c / 700.2b). -/
-def hawkeyeModeEffects : Array Effect :=
-  #[{ targets := .creature
-      body := .installEffect (.applyContinuous .untilEndOfTurn (.target 0)
-        (.applyRule (.combat (.cantBlock .self none)))) },
-    { targets := .player
-      body := Instruction.dealDamageFixed (.players (.target 0)) 2 },
-    { body := .seq #[Instruction.discardFixed 1, Instruction.drawFixed 1] }]
-
-/-- Modal body for once-per-turn unused-mode combat/draw triggers (e.g. The Vision). -/
-def castingVisionModesBody : Instruction :=
-  .chooseModes {
-    unusedThisTurn := true
-    modes := #[
-      { body := Instruction.grantKeywords .this #[Keyword.doubleStrike] },
-      { body := Instruction.grantKeywords .this #[Keyword.indestructible] },
-      { body := Instruction.drawFixed 1 }
-    ]
-  }
-
-/-- Modal body for +1/+1 counter vs. remove-counter-and-draw choice triggers (e.g. Mr. Hyde). -/
-def stepHydeChooseBody : Instruction :=
-  .chooseModes {
-    modes := #[
-      { body := Instruction.putPlusOne .this 1 },
-      { body := .bind ⟨0⟩
-          (.permanent (.modifyCounters (.remove none (.exact (.const 1)))
-            (.inZones .battlefield (.all #[.hasType .creature, .controlledBy .you, .counterCount none .ge (.const 1)]))
-            (choice? := some { chooser := .controller, count := .exact (.const 1) })))
-          (Instruction.ifThen (.stepSucceeded ⟨0⟩) (Instruction.drawFixed 1)) }
-    ]
-  }
-
-/-- Hawkeye's Trick Arrows with the chosen modes, in printed order, with
-target slots aligned across combined modes. -/
-def hawkeyeArrowsEffect (modes : Array Nat) : Effect :=
-  let sorted := modes.qsort (· < ·)
-  let (spec, steps, _) := sorted.foldl (fun (accSpec, accSteps, nextSlot) m =>
-    if m == 0 then
-      let body := Instruction.installEffect
-        (.applyContinuous .untilEndOfTurn (.target nextSlot) (.applyRule (.combat (.cantBlock .self none))))
-      (accSpec.append TargetSpec.creature, accSteps.push body, nextSlot + 1)
-    else if m == 1 then
-      let body := Instruction.dealDamageFixed (.players (.target nextSlot)) 2
-      (accSpec.append TargetSpec.player, accSteps.push body, nextSlot + 1)
-    else
-      let body := Instruction.seq #[Instruction.discardFixed 1, Instruction.drawFixed 1]
-      (accSpec, accSteps.push body, nextSlot))
-    (TargetSpec.none, #[], 0)
-  let body :=
-    if steps.isEmpty then .noop
-    else if steps.size == 1 then steps[0]!
-    else .seq steps
-  { targets := spec, body }
-
 /-- Whether `p` may choose this mode of a triggered ability (CR 603.3c / 700.2b / 115.5). -/
 def triggerModeChoosable (g : Game) (p : PlayerId) (obj : GameObject) (e : Effect) : Bool :=
   let e := g.expandEachOpponentEffect p e (some obj.id)
@@ -105,7 +50,7 @@ def beginTriggerModeChoice (g : Game) (p : PlayerId) (obj : GameObject) (count :
   else
     let what := if count == 2 then "two modes" else "a mode"
     g.beginResolutionChoice p
-      (.chooseOption (.mode (.stackTrigger obj.id count #[] false false) #[] s!"choose {what}"))
+      (.chooseOption (.mode (.stackTrigger obj.id count #[] false) #[] s!"choose {what}"))
       s!"{(g.player p).name} chooses {what} for {g.name obj} (CR 603.3c)"
 
 /-- Put a triggered ability of `source` onto the stack (CR 603.3). A modal
@@ -172,28 +117,15 @@ def putTriggeredAbilityOnStack (g : Game) (controller : PlayerId) (source : Game
     | none => g
     | some ms =>
       if ms.chooseAtResolution then g
-      else if ms.maxModes == .eventAmount then
-        -- Hawkeye's Trick Arrows reflexive modal trigger (up to paid-times modes).
-        let paid := (lastKnownPower.map Int.toNat).getD 0
-        let choosable := ms.modes.filter (g.triggerModeChoosable controller obj)
-        let maxModes := Nat.min paid ms.modes.size
-        if maxModes == 0 || choosable.isEmpty then
-          let noop : Effect := { body := .noop }
-          let g := g.record (GameEvent.announced g.turnNumber obj.id (modes := #[]))
-          let g := g.changes #[
-            .object obj.id (.abilityEffect (some noop)),
-            .stackEntry obj.id (.targetsAnnounced true)]
-          g.logMsg s!"{(g.player controller).name} chooses 0 modes for {g.name obj} (CR 603.3c)"
-        else
-          g.beginResolutionChoice controller
-            (.chooseOption (.mode (.stackTrigger obj.id maxModes #[] true true) #[]
-              s!"choose up to {maxModes} modes: 0 Net, 1 Explosive, 2 Boomerang (mode <n>), or decline to stop"))
-            s!"{(g.player controller).name} chooses up to {maxModes} Trick Arrows modes (CR 603.3c)"
-      else if ms.maxModes == .chosenX then
-        let x := (source.chosenX.orElse (fun _ => g.chosenXOf? source.id)).getD 0
+      else if ms.maxModes == .eventAmount || ms.maxModes == .chosenX then
+        let cap : Nat :=
+          if ms.maxModes == .eventAmount then
+            (lastKnownPower.map Int.toNat).getD 0
+          else
+            (source.chosenX.orElse (fun _ => g.chosenXOf? source.id)).getD 0
         let modes := g.triggerModesOf obj
         let choosable := modes.filter (g.triggerModeChoosable controller obj)
-        let maxModes := Nat.min x modes.size
+        let maxModes := Nat.min cap modes.size
         if maxModes == 0 || choosable.isEmpty then
           let noop : Effect := { body := .noop }
           let g := g.record (GameEvent.announced g.turnNumber obj.id (modes := #[]))
@@ -203,7 +135,7 @@ def putTriggeredAbilityOnStack (g : Game) (controller : PlayerId) (source : Game
           g.logMsg s!"{(g.player controller).name} chooses 0 modes for {g.name obj} (CR 603.3c)"
         else
           g.beginResolutionChoice controller
-            (.chooseOption (.mode (.stackTrigger obj.id maxModes #[] true false) #[]
+            (.chooseOption (.mode (.stackTrigger obj.id maxModes #[] true) #[]
               s!"choose up to {maxModes} mode(s), or decline to finish"))
             s!"{(g.player controller).name} chooses up to {maxModes} mode(s) for {g.name obj} (CR 603.3c)"
       else if ms.unusedThisTurn || ms.unusedEver then
@@ -218,36 +150,24 @@ def putTriggeredAbilityOnStack (g : Game) (controller : PlayerId) (source : Game
         if available.isEmpty then
           let objName := g.name obj
           let g := g.ceaseToExist obj.id (cause := some (.gameRule .noLegalMode))
+          let allDesc := if ms.modes.size == 3 then "all three modes" else "all modes"
+          let scopeDesc := if lifetime then "" else " this turn"
           let msg :=
             if !allChosen then
               s!"no legal mode can be chosen. {objName} is removed from the stack (CR 603.3c)"
-            else if lifetime then
-              if ms.modes.size == 3 then
-                s!"all three modes have been chosen. {objName} is removed from the stack (CR 603.3c)"
-              else
-                s!"all modes have been chosen. {objName} is removed from the stack (CR 603.3c)"
-            else if ab.effect.body == castingVisionModesBody then
-              s!"{objName} has no unused mode and is removed from the stack (CR 603.3c)"
             else
-              s!"all three modes have been chosen this turn. {objName} is removed from the stack (CR 603.3c)"
+              s!"{allDesc} have been chosen{scopeDesc}. {objName} is removed from the stack (CR 603.3c)"
           g.logMsg msg
         else
           let prompt :=
             if lifetime then
               s!"{(g.player controller).name} chooses a mode that hasn't been chosen (CR 603.3c)"
-            else if ab.effect.body == castingVisionModesBody then
-              "Choose one that hasn't been chosen this turn (CR 603.3c)"
             else
-              s!"{(g.player controller).name} chooses an Alliance mode that hasn't been chosen this turn (CR 603.3c)"
+              s!"{(g.player controller).name} chooses a mode that hasn't been chosen this turn (CR 603.3c)"
           g.beginResolutionChoice controller
             (.chooseOption (.mode (.stackTriggerUnused obj.id srcIdOpt lifetime) available
               s!"choose an unused mode {available}"))
             prompt
-      else if ab.effect.body == stepHydeChooseBody then
-        g.beginResolutionChoice controller
-          (.chooseOption (.mode (.stackHyde obj.id) #[0, 1]
-            "choose one: 0 +1/+1 counter, 1 remove a counter and draw"))
-          s!"{(g.player controller).name} chooses a mode for {g.name obj} — 0 put a +1/+1 counter, 1 remove a counter and draw (CR 603.3c)"
       else
         let n := (ms.minModes.evalConst?.getD 1).toNat
         g.beginTriggerModeChoice controller obj n

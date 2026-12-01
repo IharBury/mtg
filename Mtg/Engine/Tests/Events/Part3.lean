@@ -1188,14 +1188,14 @@ private def worldsDef17 : CardDef :=
     fourthSlice.any (fun e => e.cause? == some (.gameRule .noLegalMode)) &&
     !fourthSlice.any (fun e => match e.change with | .rules (.stackObject (.resolved ..)) => true | _ => false)
 
-  -- 4c. *Mister Hyde* (`.stackHyde`) and *The Ruinous Wrecking Crew* (`.stackTrigger` with `upTo := true`):
+  -- 4c. *Mister Hyde* and *The Ruinous Wrecking Crew* (generic `.stackTrigger`):
   let gHyde0 : Game := addPermanent miniAfterDraw misterHydeDef17 me me
   let hydeId := (gHyde0.battlefield.filter (·.name == misterHydeDef17.name))[0]!.id
   let hydeAb := misterHydeDef17.triggeredAbilities[0]!
   let gHydeStack : Game := gHyde0.putTriggeredAbilityOnStack me (gHyde0.object! hydeId) hydeAb "combat" (eventCause := some testCause)
   let hydePromptOk : Bool :=
     match gHydeStack.pending with
-    | .resolutionChoice p (.chooseOption (.mode (.stackHyde objId) ..)) =>
+    | .resolutionChoice p (.chooseOption (.mode (.stackTrigger objId 1 #[] false) ..)) =>
       p == me && objId == gHydeStack.stack.back!.objectId
     | _ => false
   let gHydeMode0 : Game := (mustApply gHydeStack me (.chooseMode 0)).resolveTop
@@ -1209,7 +1209,7 @@ private def worldsDef17 : CardDef :=
   let gCrewEntered : Game := gCrewCast.resolveTop.receivePriority me
   let crewPromptOnStackOk : Bool :=
     match gCrewEntered.pending with
-    | .resolutionChoice p (.chooseOption (.mode (.stackTrigger _ 2 #[] true false) ..)) => p == me
+    | .resolutionChoice p (.chooseOption (.mode (.stackTrigger _ 2 #[] true) ..)) => p == me
     | _ => false
   let oppLifeBefore := (gCrewEntered.player opp).life
   -- Mode 1 is `"Target opponent loses 2 life"`, then decline 2nd mode (`choose up to X`) and target `opp`:
@@ -2231,13 +2231,13 @@ private def mkThreePlayer18 (_seed : UInt64 := 0) : Game := miniThreePlayer
   let (gMod1, _) := gMod0.putOntoBattlefield modH me (cause := some testCause)
   let gModP1 : Game := gMod1.receivePriority me
   let copy0PausedOk : Bool :=
-    (match gModP1.pending with | .resolutionChoice p (.chooseOption (.mode (.stackTrigger _ 1 #[] false false) ..)) => p == me | _ => false) &&
+    (match gModP1.pending with | .resolutionChoice p (.chooseOption (.mode (.stackTrigger _ 1 #[] false) ..)) => p == me | _ => false) &&
     gModP1.stack.size == 1 &&
     gModP1.waitingTriggers.size == 1 &&
     gModP1.waitingTriggers[0]!.ordered
   let gModP2 : Game := mustApply gModP1 me (.chooseMode 0)
   let copy1PausedOk : Bool :=
-    (match gModP2.pending with | .resolutionChoice p (.chooseOption (.mode (.stackTrigger _ 1 #[] false false) ..)) => p == me | _ => false) &&
+    (match gModP2.pending with | .resolutionChoice p (.chooseOption (.mode (.stackTrigger _ 1 #[] false) ..)) => p == me | _ => false) &&
     gModP2.stack.size == 2 &&
     gModP2.waitingTriggers.isEmpty
   let lifePreMod := (gMod0.player me).life
@@ -2279,7 +2279,7 @@ private def mkThreePlayer18 (_seed : UInt64 := 0) : Game := miniThreePlayer
   let gTwStack : Game := gTw0.putTriggeredAbilityOnStack me twSrc tapUntapAb "enter" (eventCause := some testCause)
   let twModePromptOnStack : Bool :=
     match gTwStack.pending with
-    | .resolutionChoice p (.chooseOption (.mode (.stackTrigger _ 1 #[] false false) ..)) => p == me
+    | .resolutionChoice p (.chooseOption (.mode (.stackTrigger _ 1 #[] false) ..)) => p == me
     | _ => false
   let gTwMode0 : Game := mustApply gTwStack me (.chooseMode 0)
   let twTargetPromptOnStack : Bool := gTwMode0.pending == .chooseTargets me
@@ -2287,7 +2287,7 @@ private def mkThreePlayer18 (_seed : UInt64 := 0) : Game := miniThreePlayer
   let gTwRes : Game := gTwTargeted.resolveTop
   let twOk : Bool := twModePromptOnStack && twTargetPromptOnStack && (gTwRes.object! oppHeroId).status.tapped
 
-  -- 4d. Hawkeye Trick Arrows (`Effect.hawkeyeModeEffects` with `maxModes := .eventAmount`, `lastKnownPower := some 2`): prompts `.stackTrigger` (`isHawkeye := true`) on stack placement; declining keeps 0-mode ability on stack!
+  -- 4d. Hawkeye Trick Arrows (`Effect.hawkeyeModeEffects` with `maxModes := .eventAmount`, `lastKnownPower := some 2`): prompts `.stackTrigger` (`upTo := true`) on stack placement; declining keeps 0-mode ability on stack!
   let gHk0 : Game := addPermanent (addPermanent miniAfterDraw bear me me) hero opp18 opp18
   let hkSrc := (gHk0.battlefield.filter (·.name == bear.name))[0]!
   let gHkStack : Game :=
@@ -2296,7 +2296,7 @@ private def mkThreePlayer18 (_seed : UInt64 := 0) : Game := miniThreePlayer
       (lastKnownPower := some 2)
   let hkPromptOnStack : Bool :=
     match gHkStack.pending with
-    | .resolutionChoice p (.chooseOption (.mode (.stackTrigger _ 2 #[] true true) ..)) => p == me
+    | .resolutionChoice p (.chooseOption (.mode (.stackTrigger _ 2 #[] true) ..)) => p == me
     | _ => false
   let gHkZero : Game := mustApply gHkStack me .decline
   let hkZeroStaysOnStack : Bool :=

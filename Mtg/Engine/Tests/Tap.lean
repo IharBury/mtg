@@ -118,15 +118,15 @@ A choice that is not an untapped Human you control is refused. -/
   (obj g "Townsfolk").status.tapped && !(obj g "Scout").status.tapped &&
     g.pending == .none && handSize g == handSize village
 
-#guard rejects offered #[pid offered "Bear"] "not an untapped Human"
+#guard rejects offered #[pid offered "Bear"] "can't be chosen"
 #guard
   let g := addPermanent offered foe opp opp
-  rejects g #[pid g "Foe"] "not an untapped Human"
+  rejects g #[pid g "Foe"] "can't be chosen"
 #guard
   let towns := obj offered "Townsfolk"
   let g := setTapped offered towns.id true
-  rejects g #[pid g "Townsfolk"] "not an untapped Human"
-#guard rejects offered #[pid offered "Townsfolk", pid offered "Townsfolk"] "Duplicate card"
+  rejects g #[pid g "Townsfolk"] "can't be chosen"
+#guard rejects offered #[pid offered "Townsfolk", pid offered "Townsfolk"] "Choose each card only once"
 #guard
   match offered.apply opp (.choosePermanents #[pid offered "Townsfolk"]) with
   | .error e => mentions e "Only"
@@ -134,7 +134,7 @@ A choice that is not an untapped Human you control is refused. -/
 #guard
   let townsId := pid offered "Townsfolk"
   let (g, newId) := offered.move townsId (.graveyard caster) none
-  rejects g #[newId] "not an untapped Human"
+  rejects g #[newId] "can't be chosen"
 
 /- The enchanted creature is tapped, including an opponent's. Nothing
 enchanted, a missing host, and a missing source tap nothing. An already

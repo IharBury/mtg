@@ -964,7 +964,7 @@ section Phase60Item4EventAlignment
     .chooseOption (.mode (.interp false "top" none true 0 none) #[] "choose an alliance mode"),
     .chooseOption (.mode (.interp false "top" none false 0 none) #[] "choose a mode"),
     .chooseOption (.mode (.stackTriggerUnused ⟨99996⟩ none false) #[] "choose an unused mode"),
-    .chooseOption (.mode (.stackTrigger ⟨99996⟩ 1 #[] true false) #[] "choose up to 1 mode"),
+    .chooseOption (.mode (.stackTrigger ⟨99996⟩ 1 #[] true) #[] "choose up to 1 mode"),
     .chooseObjects {
       candidates := #[]
       prompt := "choose an Army to amass Orcs 1"

@@ -889,7 +889,7 @@ section Phase59Item4EventAlignment
   let gChooseCardsClamped :=
     mustApply gChPaused p0 (defaultChoiceAction gChPaused p0 chChoice)
   let tmChoice : ResolutionChoice :=
-    .chooseOption (.mode (.stackTrigger ⟨99993⟩ 1 #[] false false) #[] "choose one")
+    .chooseOption (.mode (.stackTrigger ⟨99993⟩ 1 #[] false) #[] "choose one")
   let gTmPaused := g0.change (.pending (.resolutionChoice p0 tmChoice))
   let gTrigModesMissing :=
     mustApply gTmPaused p0 (defaultChoiceAction gTmPaused p0 tmChoice)

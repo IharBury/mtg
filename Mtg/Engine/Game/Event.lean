@@ -1071,8 +1071,6 @@ deriving Inhabited, BEq
 inductive PostStep where
   | enteredBattlefieldPutRestBottomRandom (p : PlayerId) (cardId : ObjectId)
       (rest : Array ObjectId) (cause : Option EventCause)
-  | hawkeyeArrows (controller : PlayerId) (modes : Array Nat) (targets : Array Target)
-      (targetIdx : Nat) (sourceId : Option ObjectId)
   | enteredBattlefieldSilent (cardId : ObjectId) (isLand : Bool := false)
   | returnedBattlefieldEndStep (cardId : ObjectId) (isLand : Bool)
   | returnedToBattlefield (cardId : ObjectId) (isLand : Bool)
@@ -1097,7 +1095,7 @@ inductive PostStep where
   | resumeChooseModeAfterLeave (p : PlayerId)
   | resumeChooseTargetsAfterLeave (p : PlayerId)
   | resumeTriggerModesAfterLeave (p : PlayerId) (objectId : ObjectId) (remaining : Nat)
-      (chosen : Array Nat) (upTo : Bool := false) (isHawkeye : Bool := false)
+      (chosen : Array Nat) (upTo : Bool := false)
   | resumeProposalCostAfterLeave (p : PlayerId) (savedP : Pending)
   | runAfterRandom (after : AfterRandom)
   | finishEndCombatPhase (remainingStackIds : Array ObjectId) (actor : PlayerId)
@@ -1287,8 +1285,6 @@ deriving Inhabited, BEq
 
 /-- Action run by `InterpCont.onObjectsChoice` once `ResolutionChoice.chooseObjects` delivers its selection. -/
 inductive InterpObjectsAction where
-  /-- Tap the chosen objects in one batch (e.g., tap any number of untapped Humans). -/
-  | tapObjects (p : PlayerId)
   /-- Move chosen looked-at cards to `dest` (`mods`) and place unchosen `looked` according to `rest`. -/
   | putLookedAndRest (p : PlayerId) (looked : Array ObjectId) (dest : DestZoneSpec)
       (mods : MoveMods) (rest : RestPlacement) (cause : EventCause)
@@ -1303,6 +1299,7 @@ inductive InterpObjectsAction where
   /-- Move the chosen objects to `dest` under `verb` / `mods` (optionally unlinking moved exile cards). -/
   | moveObjects (dest : DestZoneSpec) (verb : ZoneVerb) (mods : MoveMods)
       (linkedExileSrcIds : Array ObjectId := #[]) (cause : EventCause)
+      (discardChooser? : Option PlayerId := none)
   /-- Sacrifice the chosen permanents in one simultaneous batch. -/
   | sacrificeObjects (chooser : PlayerId) (cause : EventCause)
   /-- Tap (`tapped := true`) or untap (`tapped := false`) the chosen battlefield permanents. -/
@@ -1435,6 +1432,7 @@ inductive InterpCont where
   /-- Remaining objects in a multi-object zone move loop. -/
   | afterMoveLoop (remainingIds : Array ObjectId) (dest : DestZoneSpec)
       (verb : ZoneVerb) (mods : MoveMods) (cause : EventCause)
+      (discardChooser? : Option PlayerId := none)
   /-- Remaining targets in a unified damage batch loop with optional slot
   re-legality checks, opponent-permanent filter, excess-damage tracking, and
   aggregated lifelink. -/

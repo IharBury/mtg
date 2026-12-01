@@ -469,7 +469,7 @@ def blackPantherModeOk : Bool :=
   let soldiers (g : Game) :=
     (g.battlefield.filter (fun o => o.printed.isToken && g.hasSubtype o .soldier)).size
   match g.pending with
-  | .resolutionChoice _ (.chooseOption (.mode (.stackTrigger _ 1 _ false false) _ _)) =>
+  | .resolutionChoice _ (.chooseOption (.mode (.stackTrigger _ 1 _ false) _ _)) =>
     let soldier := (mustApply g ⟨0⟩ (.chooseMode 0)).resolveTop
     let pumped := (mustApply g ⟨0⟩ (.chooseMode 1)).resolveTop
     soldiers soldier == 1 &&

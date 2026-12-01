@@ -145,7 +145,8 @@ def stepInterpCont (g : Game) (ctx : InterpCtx) (queue : Array Instruction)
     if let some (srcId, lifetime) := recordUnused? then
       let chosen := if lifetime then g.modesChosenEver srcId else g.modesChosenThisTurn srcId
       if chosen.contains idx || chosen.size >= branches.size then
-        g := g.logMsg "all three modes have been chosen. The ability is removed from the stack with no effect"
+        let allDesc := if branches.size == 3 then "all three modes" else "all modes"
+        g := g.logMsg s!"{allDesc} have been chosen. The ability is removed from the stack with no effect"
         canRun := false
       else if (g.findObject? srcId).any (·.isOnBattlefield) then
         g := g.record (GameEvent.triggerModeChosen g.turnNumber srcId idx (lifetime := lifetime))
@@ -181,14 +182,6 @@ def stepInterpCont (g : Game) (ctx : InterpCtx) (queue : Array Instruction)
   | .onObjectsChoice action chosen? =>
     let ids := chosen?.getD #[]
     match action with
-    | .tapObjects _ =>
-      if !ids.isEmpty then
-        let cause := interpCause g ctx
-        g := g.withBatch (some cause) fun g =>
-          ids.foldl (fun g id =>
-            match g.findObject? id with
-            | some o => if o.isOnBattlefield && !o.status.tapped then g.becomeTapped o (cause := some cause) else g
-            | none => g) g
     | .putLookedAndRest p looked dest mods rest cause =>
       match dest with
       | .hand _ =>
@@ -295,11 +288,11 @@ def stepInterpCont (g : Game) (ctx : InterpCtx) (queue : Array Instruction)
       let (g2, st') := deliverStepOutcomeOverride g stack
         { objects := ids, movedCount := ids.size, succeeded := !ids.isEmpty }
       g := g2; stack := st'
-    | .moveObjects dest verb mods linkedExileSrcIds cause =>
+    | .moveObjects dest verb mods linkedExileSrcIds cause discardChooser? =>
       if !ids.isEmpty then
         let env := interpEnv g ctx
         let (g1, paused) := g.withBatchReturn (some cause) fun g =>
-          let g := execMoveLoopStep g env ctx ids dest verb mods cause
+          let g := execMoveLoopStep g env ctx ids dest verb mods cause discardChooser?
           (g, g.sbaPaused)
         g := g1
         if !linkedExileSrcIds.isEmpty then
@@ -323,7 +316,7 @@ def stepInterpCont (g : Game) (ctx : InterpCtx) (queue : Array Instruction)
           if tapped then
             validIds.foldl (fun g id =>
               match g.findObject? id with
-              | some cur => if cur.isOnBattlefield then g.becomeTapped cur (cause := some cause) else g
+              | some cur => if cur.isOnBattlefield && !cur.status.tapped then g.becomeTapped cur (cause := some cause) else g
               | none => g) g
           else
             g.untapPermanentsLoop validIds (cause := some cause) (logged := true)
@@ -612,13 +605,13 @@ def stepInterpCont (g : Game) (ctx : InterpCtx) (queue : Array Instruction)
     g := g1
     if !conts.isEmpty then
       stack := stack ++ conts
-  | .afterMoveLoop remainingIds dest verb mods cause =>
+  | .afterMoveLoop remainingIds dest verb mods cause discardChooser? =>
     let env := interpEnv g ctx
     if g.currentBatch.isSome then
-      g := execMoveLoopStep g env ctx remainingIds dest verb mods cause
+      g := execMoveLoopStep g env ctx remainingIds dest verb mods cause discardChooser?
     else
       g := g.withBatch (some cause) fun g =>
-        execMoveLoopStep g env ctx remainingIds dest verb mods cause
+        execMoveLoopStep g env ctx remainingIds dest verb mods cause discardChooser?
   | .afterDamageBatch remaining srcName srcSnap? startEventIdx cause
       oppOnlyCtrl? logIllegalSlot trackExcess accumExcess pendingExcess? =>
     let (g1, ex, paused) := dealDamageBatchStep g ctx remaining srcName srcSnap? startEventIdx cause
