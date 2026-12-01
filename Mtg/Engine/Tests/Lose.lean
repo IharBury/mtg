@@ -211,20 +211,20 @@ The source leaving before it resolves still taps and leaves the abilities. -/
   "target creature loses indestructible until end of turn"
 #guard TriggeredAbility.resolutionPhrase
     { body := loseIndestructibleInstr .this } ==
-  "this creature loses indestructible until end of turn"
+  "this permanent loses indestructible until end of turn"
 #guard TriggeredAbility.resolutionPhrase
     { body := loseIndestructibleInstr .attachedHost } ==
   "enchanted creature loses indestructible until end of turn"
 #guard TriggeredAbility.resolutionPhrase Effect.enterTapLoseAbilitiesWhileSource ==
-  "tap up to one target creature. It loses all abilities for as long as this remains on the battlefield"
+  "tap up to one target creature. If there is this permanent, it loses all abilities for as long as this permanent remains on the battlefield"
 #guard TriggeredAbility.toNotation onCreature ==
   "When this permanent enters, target creature loses indestructible until end of turn."
 #guard TriggeredAbility.toNotation
     (TriggeredAbility.mkTrigger .thisEnters { body := loseIndestructibleInstr .this }) ==
-  "When this permanent enters, this creature loses indestructible until end of turn."
+  "When this permanent enters, this permanent loses indestructible until end of turn."
 #guard TriggeredAbility.toNotation (.onEnterAttachThen (fun o => .installEffect (.applyContinuous .untilEndOfTurn o (.loseKeywords #[Keyword.indestructible])))) ==
-  "When this Equipment enters, attach it to target creature you control. That creature loses indestructible until end of turn."
+  "When this permanent enters, attach this permanent to target creature you control. If there is this permanent, it loses indestructible until end of turn."
 #guard TriggeredAbility.toNotation (.onEnter Effect.enterTapLoseAbilitiesWhileSource) ==
-  "When this permanent enters, tap up to one target creature. It loses all abilities for as long as this remains on the battlefield."
+  "When this permanent enters, tap up to one target creature. If there is this permanent, it loses all abilities for as long as this permanent remains on the battlefield."
 
 end Mtg.Engine.LoseTests

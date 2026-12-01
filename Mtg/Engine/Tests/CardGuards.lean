@@ -517,7 +517,7 @@ namespace CardDef
 #guard TriggeredAbility.onEnterMayDiscardDraw 2 ==
   TriggeredAbility.mkTrigger .thisEnters (Effect.triggerMayDiscardDraw 2)
 #guard TriggeredAbility.toNotation .onCastNoncreatureMayDrawXDiscard2 ==
-  "Whenever you cast a noncreature spell, you may draw X cards, where X is the amount of mana spent to cast that spell. If you do, discard two cards."
+  "Whenever you cast a noncreature spell, you may draw the amount of mana spent to cast that object cards. If you do, if the amount of mana spent to cast that object is greater than 0, discard 2 cards."
 #guard TriggeredAbility.onEnterEachOpponentDiscards ==
   TriggeredAbility.mkTrigger .thisEnters (Effect.triggerEachOpponentDiscards 1)
 #guard TriggeredAbility.onEquipmentYouControlEntersDraw ==
@@ -558,7 +558,7 @@ namespace CardDef
 #guard (TriggeredAbility.onEnterCreateThenAttach .dwarf).effect.body ==
   .bind ⟨0⟩ (Instruction.createTokensFixed .dwarf 1) (.permanent (.attach .this (.stepObjects ⟨0⟩)))
 #guard TriggeredAbility.toNotation (.onEnterCreateThenAttach .dwarf) ==
-  "When this permanent enters, create a 2/2 red Dwarf creature token, then attach this Equipment to it."
+  "When this permanent enters, create a 2/2 red Dwarf creature token. Attach this permanent to those cards."
 #guard TriggeredAbility.toNotation (.onEnterGainLifeSearchBasicOnTop 2) ==
   "When this permanent enters, you gain 2 life. You may search your library for a basic land card, reveal it, then shuffle and put that card on top."
 #guard TriggeredAbility.onLandYouControlEntersDrawPlusOneSource ==
@@ -589,25 +589,25 @@ namespace CardDef
 #guard TriggeredAbility.onEnterDrawThenBottomIfNoLegendary ==
   TriggeredAbility.mkTrigger .thisEnters Effect.triggerDrawThenBottomIfNoLegendary
 #guard TriggeredAbility.toNotation .onEnterDrawThenBottomIfNoLegendary ==
-  "When this permanent enters, draw a card. Then if you don't control a legendary creature, put a card from your hand on the bottom of your library."
+  "When this permanent enters, draw a card. If not (there is a legendary creature you control), put a from card in your hand on the bottom of its owner's library."
 #guard TriggeredAbility.onYourEndStepRemoveHopeDrawSac ==
   TriggeredAbility.mkTrigger .stepYourEndStep Effect.triggerRemoveHopeDrawSac
 #guard TriggeredAbility.toNotation .onYourEndStepRemoveHopeDrawSac ==
-  "At the beginning of your end step, remove a hope counter from this. If you do, draw a card. Then if this has no hope counters on it, sacrifice it and you gain 4 life."
+  "At the beginning of your end step, remove a hope counter(s) from this permanent. If you do, draw a card. If there is this permanent and the number of hope counters on this permanent is 0, sacrifice this permanent; you gain 4 life."
 #guard TriggeredAbility.onAttackTapHumansDraw ==
   TriggeredAbility.mkTrigger .thisAttacks Effect.triggerTapHumansDraw
 #guard TriggeredAbility.toNotation .onAttackTapHumansDraw ==
-  "Whenever this creature attacks, you may tap any number of untapped Humans you control. Draw a card for each Human tapped this way."
+  "Whenever this creature attacks, tap any number of among untapped Human you control. Draw the number of cards moved this way cards."
 #guard TriggeredAbility.onEnterUntapOtherPlusOneIfSubtype "Bear" ==
   TriggeredAbility.mkTrigger .thisEnters (Effect.seqUntapPlusOneIfSubtype "Bear")
 #guard TriggeredAbility.onEnterDestroyOppArtifactsEnchantmentsGainLife ==
   TriggeredAbility.mkTrigger .thisEnters Effect.triggerDestroyOppArtifactsEnchantmentsGainLife
 #guard TriggeredAbility.toNotation .onEnterDestroyOppArtifactsEnchantmentsGainLife ==
-  "When this permanent enters, destroy all artifacts and enchantments your opponents control. You gain 1 life for each permanent destroyed this way."
+  "When this permanent enters, destroy artifact or enchantment an opponent controls. You gain life equal to the number of cards moved this way."
 #guard TriggeredAbility.onEnterOrAttackPlusOneEachOtherGainLife ==
   TriggeredAbility.mkTrigger .enterOrAttack Effect.triggerPlusOneEachOtherGainLife
 #guard TriggeredAbility.toNotation .onEnterOrAttackPlusOneEachOtherGainLife ==
-  "Whenever this creature enters or attacks, put a +1/+1 counter on each other creature you control. You gain 1 life for each other creature you control."
+  "Whenever this creature enters or attacks, put a +1/+1 counter on each other creature you control. You gain life equal to the number of other creatures you control."
 #guard TriggeredAbility.onAttackDamageEqualSubtypeToEachOpponent "Dwarf" ==
   TriggeredAbility.mkTrigger .thisAttacks (Effect.triggerDamageEqualSubtypeToEachOpponent .dwarf)
 #guard TriggeredAbility.onAttackDamageEqualTreasures ==
@@ -617,7 +617,7 @@ namespace CardDef
 #guard TriggeredAbility.onEnterDealDamageDestroyIfSubtype 1 "Dragon" ==
   TriggeredAbility.mkTrigger .thisEnters (Effect.triggerDealDamageDestroyIfSubtype 1 .dragon)
 #guard TriggeredAbility.toNotation (.onEnterDealDamageDestroyIfSubtype 1 "Dragon") ==
-  "When this permanent enters, it deals 1 damage to any target. If a Dragon is dealt damage this way, destroy it."
+  "When this permanent enters, deals 1 damage to any target. If the amount of damage dealt this way is greater than 0, destroy those cards matching Dragon."
 #guard TriggeredAbility.onEnterAttachTargetEquipment ==
   TriggeredAbility.mkTrigger .thisEnters Effect.triggerAttachEquipmentToCreature
 #guard TriggeredAbility.onAttackDefenderSacsLeastPower ==
@@ -625,7 +625,7 @@ namespace CardDef
 #guard TriggeredAbility.onEnterReturnOtherPlusOne ==
   TriggeredAbility.mkTrigger .thisEnters Effect.triggerReturnOtherPlusOne
 #guard TriggeredAbility.toNotation .onEnterReturnOtherPlusOne ==
-  "When this permanent enters, return up to one other target permanent you control to its owner's hand. If you do, put a +1/+1 counter on this creature."
+  "When this permanent enters, return up to one other target permanent you control to its owner's hand. If you do, put a +1/+1 counter on this permanent."
 #guard TriggeredAbility.onEnterLookAtTopRevealTypes 4 #["Dwarf", "Equipment"] ==
   TriggeredAbility.mkTrigger .thisEnters (Effect.triggerLookAtTopRevealTypes 4 #["Dwarf", "Equipment"])
 #guard TriggeredAbility.onEnterCreateTappedTreasuresEqualOppArtifacts ==
@@ -646,7 +646,7 @@ namespace CardDef
     (Effect.triggerOthersGetAndOppsGet #[.goblin, .orc] 2 2 (-1) (-1))
 #guard TriggeredAbility.toNotation
     (.onEachCombatOthersGetAndOppsGet #["Goblin", "Orc"] 2 2 (-1) (-1)) ==
-  "At the beginning of each combat, other Goblins and Orcs you control get +2/+2 until end of turn. Creatures your opponents control get -1/-1 until end of turn."
+  "At the beginning of each combat, other Goblin or Orc creatures you control get +2/+2 until end of turn. Creatures an opponent controls get -1/-1 until end of turn."
 #guard TriggeredAbility.onCombatDamageWolfPlusOneOrTreasure ==
   TriggeredAbility.mkTrigger .thisDealsCombatDamageToPlayer Effect.triggerWolfPlusOneOrTreasure
 #guard TriggeredAbility.onCombatDamageWolfPlusOneOrTreasure.isModal
@@ -803,9 +803,9 @@ namespace CardDef
   | .ruleModifying (some (.forAll .this (.stat .power .le (.const 1)))) (.combat (.cantBeBlocked .self)) => true
   | _ => false)
 #guard TriggeredAbility.toNotation .onAttackPumpByGreatestPower ==
-  "Whenever this creature attacks, it gets +X/+0 until end of turn, where X is the greatest power among creatures you control."
+  "Whenever this creature attacks, this permanent gets +the greatest power among creatures you control/+0 until end of turn."
 #guard TriggeredAbility.toNotation .onAttackSetOtherBasePT ==
-  "Whenever this creature attacks, choose up to one other target creature you control. Its base power and toughness become equal to this creature's power and toughness until end of turn."
+  "Whenever this creature attacks, up to one other target creature you control has base power and toughness this permanent's power/this permanent's toughness until end of turn."
 #guard TriggeredAbility.toNotation .onAttackOtherGets2AndTrample ==
   "Whenever this creature attacks, another target creature you control gets +2/+0 and gains trample until end of turn."
 #guard TriggeredAbility.toNotation (.onAttackScry 1) ==
@@ -813,7 +813,7 @@ namespace CardDef
 #guard TriggeredAbility.toNotation (.onAttackFerociousGainLife 2) ==
   "Whenever this creature attacks while you control a creature with power 4 or greater, you gain 2 life."
 #guard TriggeredAbility.toNotation .onBecomesBlockedDeal1ToBlockers ==
-  "Whenever this creature becomes blocked, it deals 1 damage to each creature blocking it."
+  "Whenever this creature becomes blocked, deals 1 damage to each creature blocking this permanent."
 #guard TriggeredAbility.toNotation (.onEnterScry 2) ==
   "When this permanent enters, scry 2."
 #guard TriggeredAbility.toNotation (.onEnterDraw 1) ==
@@ -821,25 +821,25 @@ namespace CardDef
 #guard TriggeredAbility.toNotation (.onEnterDraw 2) ==
   "When this permanent enters, draw 2 cards."
 #guard TriggeredAbility.toNotation .onEnterSearchForest ==
-  "When this permanent enters, search your library for a Forest card, put that card onto the battlefield, then shuffle."
+  "When this permanent enters, search your library for a Forest card, put it onto the battlefield, then shuffle."
 #guard TriggeredAbility.toNotation (.onEnterMayDiscardDraw 2) ==
   "When this permanent enters, you may discard a card. If you do, draw 2 cards."
 #guard TriggeredAbility.toNotation .onEnterTargetOpponentSacrificesCreature ==
-  "When this permanent enters, target opponent sacrifices a creature of their choice."
+  "When this permanent enters, target opponent sacrifices a creature target player controls."
 #guard TriggeredAbility.toNotation .onLandYouControlEntersPlusOnePlusOne ==
   "Whenever a land you control enters, put a +1/+1 counter on target creature you control."
 #guard TriggeredAbility.toNotation (.onLandYouControlEntersGets 1 1) ==
-  "Whenever a land you control enters, this creature gets +1/+1 until end of turn."
+  "Whenever a land you control enters, this permanent gets +1/+1 until end of turn."
 #guard TriggeredAbility.toNotation .onCombatPlusOneOnCreatureYouControl ==
   "At the beginning of combat on your turn, put a +1/+1 counter on target creature you control."
 #guard TriggeredAbility.toNotation .onCombatTargetYouControlConnives ==
   "At the beginning of combat on your turn, target creature you control connives."
 #guard TriggeredAbility.toNotation .onCombatAnotherGetsSourcePower ==
-  "At the beginning of combat on your turn, another target creature you control gets +X/+0 until end of turn, where X is this creature's power."
+  "At the beginning of combat on your turn, another target creature you control gets +this permanent's power/+0 until end of turn."
 #guard TriggeredAbility.toNotation .onCombatCreateAlienPerInvasion ==
-  "At the beginning of combat on your turn, create a 1/1 red Alien creature token with haste and \"This token attacks each combat if able.\" Put a +1/+1 counter on it for each invasion counter on this enchantment, then put an invasion counter on this enchantment."
+  "At the beginning of combat on your turn, create a 1/1 red Alien creature token with haste with \"This token attacks each combat if able.\". Put the number of invasion counters on this permanent +1/+1 counters on those cards. Put an invasion counter on this permanent."
 #guard TriggeredAbility.toNotation .onCombatMayPutArtifactAttachEquipment ==
-  "At the beginning of combat on your turn, you may put an artifact card from your hand onto the battlefield. If it's an Equipment, attach it to this creature."
+  "At the beginning of combat on your turn, you may put a from artifact card in your hand onto the battlefield under your control. If you do, if there is those objects matching Equipment, attach those cards to this permanent."
 #guard TriggeredAbility.onCombatTargetYouControlConnives.effect.body ==
   .player (.connive (.target 0))
 #guard TriggeredAbility.targetSpec .onCombatTargetYouControlConnives ==
@@ -849,39 +849,39 @@ namespace CardDef
 #guard TriggeredAbility.firesOn .onCombatCreateAlienPerInvasion .stepYourBeginCombat
 #guard !TriggeredAbility.requiresTarget .onCombatMayPutArtifactAttachEquipment
 #guard TriggeredAbility.toNotation (.onEnterDealDividedDamage 3 3) ==
-  "When this permanent enters, it deals 3 damage divided as you choose among one, two, or three targets."
+  "When this permanent enters, deals 3 damage divided as you choose among one, two, or three targets."
 #guard TriggeredAbility.toNotation (.onEnterOrAttackDealDividedDamage 3 3) ==
-  "Whenever this creature enters or attacks, it deals 3 damage divided as you choose among one, two, or three targets."
+  "Whenever this creature enters or attacks, deals 3 damage divided as you choose among one, two, or three targets."
 #guard TriggeredAbility.toNotation .onEnterOrAttackReturnElfGainLife ==
-  "Whenever this creature enters or attacks, return target Elf card from your graveyard to your hand. You gain life equal to that card's power."
+  "Whenever this creature enters or attacks, return target Elf card from your graveyard to its owner's hand. You gain life equal to the total power of creatures affected this way."
 #guard TriggeredAbility.toNotation .onDiesDealDamageEqualToPowerToOppCreature ==
-  "When this creature dies, it deals damage equal to its power to target creature an opponent controls."
+  "When this creature dies, deals damage equal to its power to target creature an opponent controls."
 #guard TriggeredAbility.toNotation (.onCastInstantOrSorceryDealDamageToEachOpponent 2) ==
-  "Whenever you cast an instant or sorcery spell, this creature deals 2 damage to each opponent."
+  "Whenever you cast an instant or sorcery spell, deals 2 damage to each opponent."
 #guard TriggeredAbility.toNotation (.onAttackWithElvesScry 1) ==
   "Whenever you attack with one or more Elves, scry 1."
 #guard TriggeredAbility.toNotation .onScryPumpSelfForEachLookedAt ==
-  "Whenever you scry, this creature gets +1/+1 until end of turn for each card looked at while scrying this way."
+  "Whenever you scry, this permanent gets +1/+1 for each card looked at while scrying this way until end of turn."
 #guard TriggeredAbility.toNotation .onAnotherElfYouControlEntersGets1 ==
-  "Whenever another Elf you control enters, this creature gets +1/+1 until end of turn."
+  "Whenever another Elf you control enters, this permanent gets +1/+1 until end of turn."
 #guard TriggeredAbility.toNotation (.onDiesOppCreatureGets (-1) (-1)) ==
   "When this creature dies, target creature an opponent controls gets -1/-1 until end of turn."
 #guard TriggeredAbility.toNotation (.onOneOrMoreOtherCreaturesDieScry 1) ==
   "Whenever one or more other creatures die, scry 1."
 #guard TriggeredAbility.toNotation .onEnterTargetOpponentSacrifices ==
-  "When this permanent enters, target opponent sacrifices a creature of their choice."
+  "When this permanent enters, target opponent sacrifices a creature target player controls."
 #guard TriggeredAbility.toNotation .onEnterEachPlayerSacrificesCreature ==
-  "When this permanent enters, each player sacrifices a creature of their choice."
+  "When this permanent enters, for each a player, that player sacrifices a creature that player controls."
 #guard TriggeredAbility.toNotation .onEnterEachOpponentDiscards ==
-  "When this permanent enters, each opponent discards a card."
+  "When this permanent enters, for each an opponent, that player discards a card."
 #guard TriggeredAbility.toNotation (.onEnterExileOppGyCardOppsLoseLife 2) ==
   "When this permanent enters, exile up to one target card from an opponent's graveyard. Each opponent loses 2 life."
 #guard TriggeredAbility.toNotation (.onCastNoncreaturePumpAndDamageOpponents 1) ==
-  "Whenever you cast a noncreature spell, this gets +1/+1 until end of turn and deals 1 damage to each opponent."
+  "Whenever you cast a noncreature spell, this permanent gets +1/+1 until end of turn. Deals 1 damage to each opponent."
 #guard TriggeredAbility.toNotation (.onEnterUntapOtherPlusOneIfSubtype "Bear") ==
-  "When this permanent enters, untap another target creature you control. If that creature is a Bear, put a +1/+1 counter on it."
+  "When this permanent enters, untap another target creature you control. If there is target matching Bear, put a +1/+1 counter on it."
 #guard TriggeredAbility.toNotation .onPlayerCastsSecondSpellLoseLifeCreateTreasure ==
-  "Whenever a player casts their second spell each turn, you lose 1 life and create a Treasure token."
+  "Whenever a player casts their second spell each turn, you lose 1 life. Create a Treasure token."
 #guard TriggeredAbility.requiresTarget (.onEnterUntapOtherPlusOneIfSubtype "Bear")
 #guard TriggeredAbility.targetSpec (.onEnterUntapOtherPlusOneIfSubtype "Bear") ==
   .anotherCreatureYouControl
@@ -1034,13 +1034,13 @@ namespace CardDef
 #guard TriggeredAbility.toNotation (.onEnterSurveil 1) ==
   "When this permanent enters, surveil 1."
 #guard TriggeredAbility.toNotation (.onEnterEnchanted (fun o => Instruction.grantKeywords o #[Keyword.firstStrike])) ==
-  "When this Aura enters, enchanted creature gains first strike until end of turn."
+  "When this permanent enters, enchanted creature gains first strike until end of turn."
 #guard TriggeredAbility.toNotation (.onEnterEnchanted Instruction.tap) ==
-  "When this Aura enters, tap enchanted creature."
+  "When this permanent enters, tap enchanted creature."
 #guard TriggeredAbility.toNotation (.onEnterAttachThen (fun o => Instruction.grantKeywords o #[Keyword.indestructible])) ==
-  "When this Equipment enters, attach it to target creature you control. That creature gains indestructible until end of turn."
+  "When this permanent enters, attach this permanent to target creature you control. If there is this permanent, it gains indestructible until end of turn."
 #guard TriggeredAbility.toNotation (.onEnterAttachThen Instruction.untap) ==
-  "When this Equipment enters, attach it to target creature you control. Untap that creature."
+  "When this permanent enters, attach this permanent to target creature you control. If there is this permanent, untap it."
 #guard TriggeredAbility.targetSpec (.onEnterAttachThen Instruction.untap) == .creatureYouControl
 #guard (TriggeredAbility.toNotation .onEnterExileOtherCopyEnchanted).startsWith "When this permanent enters,"
 #guard TriggeredAbility.allowsZeroTargets .onEnterExileOtherCopyEnchanted
@@ -1063,26 +1063,26 @@ namespace CardDef
 #guard (TriggeredAbility.toNotation .onYourBeginCombatPumpOrCounterIfScried).startsWith
   "At the beginning of combat on your turn,"
 #guard (TriggeredAbility.toNotation .onEnterMaySacArtifactOrDiscardDraw).startsWith
-  "When this permanent enters, you may pay"
+  "When this permanent enters, you may sacrifice an artifact or discard a card"
 #guard TriggeredAbility.toNotation .onEnterExileOppTappedUntilLeaves ==
-  "When this permanent enters, exile target tapped creature an opponent controls until this leaves the battlefield."
+  "When this permanent enters, exile target tapped creature an opponent controls until this permanent leaves the battlefield."
 #guard TriggeredAbility.targetSpec .onEnterExileOppTappedUntilLeaves == .oppTappedCreature
 #guard TriggeredAbility.toNotation (.onEnterTargetOpponentDiscards 2) ==
-  "When this enchantment enters, target opponent discards two cards."
+  "When this permanent enters, target opponent discards 2 cards."
 #guard TriggeredAbility.targetSpec (.onEnterTargetOpponentDiscards 2) == .opponent
 #guard TriggeredAbility.toNotation (.onEnter (Effect.enterDestroy (.oppCreaturePowerAtMost 3))) ==
   "When this permanent enters, destroy target creature an opponent controls with power 3 or less."
 #guard TriggeredAbility.targetSpec (.onEnter (Effect.enterDestroy (.oppCreaturePowerAtMost 3))) ==
   .oppCreaturePowerAtMost 3
 #guard TriggeredAbility.toNotation (.onEnter (Effect.enterDealDamageUpToOne 4)) ==
-  "When this permanent enters, it deals 4 damage to up to one target creature."
+  "When this permanent enters, deals 4 damage to up to one target creature."
 #guard TriggeredAbility.allowsZeroTargets (.onEnter (Effect.enterDealDamageUpToOne 4))
 #guard TriggeredAbility.toNotation (.onEnter Effect.enterFightUpToOne) ==
-  "When this permanent enters, this fights up to one other target creature."
+  "When this permanent enters, this permanent fights up to one other target creature."
 #guard TriggeredAbility.targetSpec (.onEnter Effect.enterFightUpToOne) ==
   TargetSpec.anotherCreature.asUpTo 1
 #guard TriggeredAbility.toNotation (.onEnter Effect.enterCreateZabu) ==
-  "When this permanent enters, create Zabu, a legendary 2/2 green Cat creature token with \"Landfall — Whenever a land you control enters, put a +1/+1 counter on Zabu.\"."
+  "When this permanent enters, create a legendary 2/2 green Cat creature token named Zabu with \"Whenever a land you control enters, put a +1/+1 counter on this token.\"."
 #guard TriggeredAbility.targetSpec (.onEnter Effect.enterOppCreatesTheVoid) == .opponent
 #guard TriggeredAbility.targetSpec (.onEnter Effect.enterExileGyPlayUntilNextTurn) ==
   .equipmentInstantOrSorceryInYourGraveyard
@@ -1121,26 +1121,26 @@ namespace CardDef
 #guard TriggeredAbility.onCombatDamageToPlayerLoot.effect.body ==
   .seq #[Instruction.drawFixed 1, Instruction.discardFixed 1]
 #guard TriggeredAbility.toNotation .onEnterCreateAxe ==
-  "When this permanent enters, create a colorless Equipment artifact token named Axe with \"Equipped creature gets +1/+0\" and equip {2}."
+  "When this permanent enters, create a colorless Equipment artifact token named Axe with \"Equipped creature gets +1/+0\" and \"Equip {2}\"."
 #guard (TriggeredAbility.toNotation .onEnterCreateAxeAttach).startsWith
   "When this permanent enters, create a colorless Equipment artifact token named Axe"
 #guard TriggeredAbility.toNotation .onEquippedAttacksPlusOneEachIfCityBlessing ==
-  "Whenever equipped creature attacks, put a +1/+1 counter on each creature you control. If you have the city's blessing, put two +1/+1 counters on each creature you control instead."
+  "Whenever equipped creature attacks, if you have the city's blessing, put 2 +1/+1 counters on each creature you control. Otherwise, put a +1/+1 counter on each creature you control."
 #guard (TriggeredAbility.toNotation .onYourUpkeepPrepareSource).startsWith
   "At the beginning of your upkeep,"
 #guard TriggeredAbility.toNotation .onEachEndStepPrepareIfThreeDied ==
-  "At the beginning of each end step, if three or more creatures died this turn, this creature becomes prepared."
+  "At the beginning of each end step, if three or more creatures died this turn, this permanent becomes prepared."
 #guard TriggeredAbility.toNotation (.onScryOrSurveilMayPayDraw 2) ==
-  "Whenever you scry or surveil, you may pay {2}. If you do, put a +1/+1 counter on this creature and draw a card."
+  "Whenever you scry or surveil, you may pay {2}. If you do, put a +1/+1 counter on this permanent; draw a card."
 #guard TriggeredAbility.toNotation
     (.onAnotherCreatureYouControlPowerAtMostEntersMayPayDraw 2 1) ==
   "Whenever another creature you control with power 2 or less enters, you may pay {1}. If you do, draw a card."
 #guard TriggeredAbility.toNotation (.onOpponentCastsAmassOrcs 1) ==
   "Whenever an opponent casts a spell, amass Orcs 1."
 #guard TriggeredAbility.toNotation .onDiesAmassGoblinsEqualPower ==
-  "When this creature dies, amass Goblins X, where X is this creature's power."
+  "When this creature dies, amass Goblins this permanent's power."
 #guard TriggeredAbility.toNotation (.onEnterAmassThenAttach 1) ==
-  "When this permanent enters, amass Goblins 1, then attach this Equipment to the amassed Army."
+  "When this permanent enters, amass Goblins 1. Attach this permanent to those cards."
 #guard (TriggeredAbility.toNotation .onOpponentCastsFirstNoncreatureRecruit).startsWith
   "Whenever an opponent casts their first noncreature spell each turn,"
 #guard TriggeredAbility.toNotation .onCombatDamageToPlayerLoot ==
@@ -1148,27 +1148,27 @@ namespace CardDef
 #guard TriggeredAbility.toNotation .onYourEndStepDrawLoseLife ==
   "At the beginning of your end step, you draw a card and lose 1 life."
 #guard TriggeredAbility.toNotation .onEquippedAttacksAloneDrawLoseLife ==
-  "Whenever equipped creature attacks alone, you draw a card and you lose 1 life."
+  "Whenever equipped creature attacks alone, you draw a card and lose 1 life."
 #guard TriggeredAbility.toNotation .onYouAttackFerociousDrawLoseLife ==
   "Whenever you attack while you control a creature with power 4 or greater, you draw a card and lose 1 life."
 #guard TriggeredAbility.toNotation .onCastWithTreasureDrawLoseLife ==
   "Whenever you cast a spell, if mana from a Treasure was spent to cast it, you draw a card and lose 1 life."
 #guard TriggeredAbility.toNotation (.onAttackFerociousSourceGetsAndTeamTrample 1) ==
-  "Whenever this creature attacks while you control a creature with power 4 or greater, until end of turn, this creature gets +1/+0 and creatures you control gain trample."
+  "Whenever this creature attacks while you control a creature with power 4 or greater, this permanent gets +1/+0 until end of turn. Creatures you control gain trample until end of turn."
 #guard TriggeredAbility.toNotation .onDrawSecondPlusOneLifelink ==
   "Whenever you draw your second card each turn, put a +1/+1 counter on target creature. It gains lifelink until end of turn."
 #guard TriggeredAbility.toNotation (.onAnotherLegendarySubtypeEntersLoot "Elf") ==
-  "Whenever another legendary Elf you control enters, draw two cards, then discard a card."
+  "Whenever another legendary Elf you control enters, draw 2 cards, then discard a card."
 #guard TriggeredAbility.toNotation .onScryPumpAndUnblockableOnce ==
-  "Whenever you scry, this gets +1/+0 until end of turn and can't be blocked this turn. This ability triggers only once each turn."
+  "Whenever you scry, this permanent gets +1/+0 and can't be blocked until end of turn. This ability triggers only once each turn."
 #guard TriggeredAbility.toNotation .onLandYouControlEntersPlusOneVigilance ==
   "Whenever a land you control enters, put 2 +1/+1 counters on target creature you control. It gains vigilance until end of turn."
 #guard TriggeredAbility.toNotation .onLandYouControlEntersDrawPlusOneSource ==
-  "Landfall — Whenever a land you control enters, draw a card and put a +1/+1 counter on Gandalf."
+  "Whenever a land you control enters, draw a card. Put a +1/+1 counter on this permanent."
 #guard TriggeredAbility.toNotation (.onEnterCreaturesYouControlGetAndFirstStrike 1) ==
   "When this permanent enters, creatures you control get +1/+0 and gain first strike until end of turn."
 #guard TriggeredAbility.toNotation .onTappedForTeamworkPlusOneAndDraw ==
-  "Whenever this becomes tapped to pay a teamwork cost, put a +1/+1 counter on this and draw a card."
+  "Whenever this becomes tapped to pay a teamwork cost, put a +1/+1 counter on this permanent. Draw a card."
 #guard TriggeredAbility.toNotation .onEnterSearchBasicToHand ==
   "When this permanent enters, search your library for a basic land card, reveal it, put it into your hand, then shuffle."
 #guard TriggeredAbility.toNotation .onAttackWithTwoOrMoreGrantFlying ==
@@ -1208,7 +1208,7 @@ end CardDef
     c.hasSubtype .adventure
 
 #guard TriggeredAbility.toNotation .onEnterDestroyOppPermanentIfSixLands ==
-  "When this permanent enters, if you control six or more lands, destroy target permanent an opponent controls. They create a Treasure token."
+  "When this permanent enters, if you control six or more lands, destroy target permanent an opponent controls. Its controller creates a Treasure token."
 #guard (TriggeredAbility.toNotation .onYourBeginCombatIfDrawnTwoPumpFirstStrike).startsWith
   "At the beginning of combat on your turn,"
 #guard (TriggeredAbility.toNotation .onTokenYouControlEntersBelladonna).startsWith
@@ -1216,9 +1216,9 @@ end CardDef
 #guard TriggeredAbility.toNotation .onActivateCreatureAbilityDrawOnce ==
   "Whenever you activate an ability of a creature, draw a card. This ability triggers only once each turn."
 #guard TriggeredAbility.toNotation .onYourBeginCombatCastInstantSorceryFromHand ==
-  "At the beginning of combat on your turn, you may cast an instant or sorcery spell with mana value X or less from your hand without paying its mana cost, where X is twice the number of legendary Wizards you control."
+  "At the beginning of combat on your turn, you may cast instant or sorcery card in your hand with total mana value twice the number of legendary Wizard you control or less now without paying their mana costs."
 #guard TriggeredAbility.toNotation .onEquippedCombatDamageCastInstantSorcery ==
-  "Whenever equipped creature deals combat damage to a player, you may cast an instant or sorcery spell from your hand with mana value less than or equal to that damage without paying its mana cost."
+  "Whenever equipped creature deals combat damage to a player, you may cast instant or sorcery card in your hand with total mana value that much or less now without paying their mana costs."
 #guard (TriggeredAbility.toNotation .onAttackCastFromGyArtifactInstantSorcery).startsWith
   "Whenever this creature attacks,"
 #guard (TriggeredAbility.toNotation .onCombatDamageImpulseInstantSorcery).startsWith

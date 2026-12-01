@@ -252,7 +252,7 @@ open Mtg.Engine.Catalog
   let c := creature "Silent Scar" ManaCost.empty #[] 2 2
     (triggeredAbilities := #[.onBecomesBlockedDeal1ToBlockers])
   mentions c.abilitiesText "becomes blocked" &&
-    mentions c.abilitiesText "each creature blocking it"
+    mentions c.abilitiesText "each creature blocking this permanent"
 
 #guard
   let c := aura "Silent Strands" ManaCost.empty ""

@@ -463,7 +463,7 @@ def mountainLine (g : Game) : String :=
   let wts := twoAttercopsLandPending.waitingTriggersOf ⟨0⟩
   wts.size == 2 &&
     waitingTriggerLine twoAttercopsLandPending wts[0]! ==
-      s!"{wts[0]!.source.id} Attercop Whenever a land you control enters, this creature gets +1/+1 until end of turn."
+      s!"{wts[0]!.source.id} Attercop Whenever a land you control enters, this permanent gets +1/+1 until end of turn."
 #guard
   match triggerOrderBlock twoAttercopsLandPending with
   | some s =>
@@ -488,7 +488,7 @@ def mountainLine (g : Game) : String :=
   match triggerOrderBlock g with
   | some s =>
     mentions s "Attercop" && mentions s "Beorn's Hospitality" &&
-      mentions s "this creature gets +1/+1 until end of turn" &&
+      mentions s "this permanent gets +1/+1 until end of turn" &&
       mentions s "put a +1/+1 counter on target creature you control"
   | none => false
 #guard
@@ -1294,7 +1294,7 @@ def mountainLine (g : Game) : String :=
 #guard mentions (header gandalfEntered) "choose targets of this \"target\" word together (CR 601.2c"
 #guard mentions (stackBlock gandalfEntered) "Gandalf, Spark Starter's ability"
 #guard mentions (stackBlock gandalfEntered) "divided as you choose"
-#guard mentions (stackBlock gandalfEntered) "When this permanent enters, it deals 3 damage"
+#guard mentions (stackBlock gandalfEntered) "When this permanent enters, deals 3 damage"
 #guard
   let g := gandalfEntered
   let src := namedPermanent g "Gandalf, Spark Starter"

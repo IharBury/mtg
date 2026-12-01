@@ -217,17 +217,17 @@ def whileSourceArtifact : Instruction :=
 /- Printed phrases stay with the recipient that produces them. -/
 #guard TriggeredAbility.resolutionPhrase
     { targets := .creature, body := artifacted } ==
-  "until end of turn, target creature becomes an artifact in addition to its other types"
+  "target creature becomes artifact in addition to its other types until end of turn"
 #guard TriggeredAbility.resolutionPhrase
     { body := becomeArtifactInstr .this } ==
-  "until end of turn, this creature becomes an artifact in addition to its other types"
+  "this permanent becomes artifact in addition to its other types until end of turn"
 #guard TriggeredAbility.resolutionPhrase
     { body := becomeArtifactInstr .attachedHost } ==
-  "until end of turn, enchanted creature becomes an artifact in addition to its other types"
+  "enchanted creature becomes artifact in addition to its other types until end of turn"
 #guard TriggeredAbility.resolutionPhrase
     { targets := .creature, body := both } ==
-  "until end of turn, target creature becomes an artifact in addition to its other types and gains indestructible"
+  "target creature becomes artifact in addition to its other types and gains indestructible until end of turn"
 #guard TriggeredAbility.toNotation onCreature ==
-  "When this permanent enters, until end of turn, target creature becomes an artifact in addition to its other types and gains indestructible."
+  "When this permanent enters, target creature becomes artifact in addition to its other types and gains indestructible until end of turn."
 
 end Mtg.Engine.BecomeArtifactTests

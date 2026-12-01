@@ -34,7 +34,7 @@ def onWatch (e : Effect) : TriggeredAbility :=
 
 #guard (toString TriggeredAbility.watchJusticeBounce).contains "returned to its owner's hand"
 #guard (toString (onWatch Effect.watchHulk)).contains "additional combat phase"
-#guard (toString (onWatch Effect.watchHawkeyeModes)).contains "Choose up to that many"
+#guard (toString (onWatch Effect.watchHawkeyeModes)).contains "choose up to that many"
 
 /- Justice puts a +1/+1 counter on the source. A draw trigger draws one card.
 A declined token-enter draw leaves the hand unchanged. A creature attacking

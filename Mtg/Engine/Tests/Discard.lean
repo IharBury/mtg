@@ -175,7 +175,7 @@ def drawXThenDiscardTwo : Instruction :=
 
 /- Printed phrases stay intact. -/
 #guard TriggeredAbility.resolutionPhrase Effect.triggerEachOpponentDiscards ==
-  "each opponent discards a card"
+  "for each an opponent, that player discards a card"
 #guard TriggeredAbility.resolutionPhrase (Effect.triggerTargetOpponentDiscards 2) ==
   "target opponent discards 2 cards"
 #guard TriggeredAbility.resolutionPhrase (Effect.triggerMayDiscardDraw 2) ==

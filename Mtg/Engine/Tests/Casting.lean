@@ -62,7 +62,7 @@ def casting (e : Effect) : TriggeredAbility :=
 #guard (toString (casting Effect.castingVisionModes)).contains "choose one that hasn't been chosen this turn"
 #guard (toString (casting Effect.castingDamageEqualMv)).contains "mana value damage to any target"
 #guard (toString (casting Effect.castingDrawPowerEqualHand)).contains "base power the number of cards in your hand"
-#guard (toString (casting Effect.castingPlusOneThis)).contains "put a +1/+1 counter on this creature"
+#guard (toString (casting Effect.castingPlusOneThis)).contains "put a +1/+1 counter on this permanent"
 #guard (toString (casting Effect.castingPlusOneScry)).contains "Scry 1"
 #guard (toString (casting Effect.castingIronFistTap)).contains "Deals damage equal to its power to any other target"
 #guard (toString (casting Effect.castingTargetsGainFlying)).contains "gains flying until end of turn"

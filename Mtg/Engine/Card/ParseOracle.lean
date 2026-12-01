@@ -12,15 +12,18 @@ five-stage compositional parser under `Mtg.Engine.Card.Parser`:
 
 - Stage 1 (`Parser.FrameSplit`): faces, sub-faces, headers, P/T, corner numbers,
   Saga chapter headers, and loyalty headers.
-- Stage 2 (`Parser.Lexer` + `OracleNorm`): reminder-text stripping (CR 207.2a),
-  `{CHAOS}` stripping (CR 207.4), mechanic/ability-word splitting (CR 207.2c),
-  self-name aliasing, and quote-aware lexing.
+- Stage 2 (`Parser.TextScan` + `Parser.Lexer` + `OracleNorm`): zero-allocation
+  `LowerSlice` scanning, reminder-text stripping (CR 207.2a), `{CHAOS}` stripping
+  (CR 207.4), mechanic/ability-word splitting (CR 207.2c), self-name aliasing,
+  and quote-aware lexing.
 - Stage 3 (`Parser.ParagraphClass`): deterministic paragraph classification into
   deck limits, chapters, keywords (including `Equip` and `Cycling`), activated
   abilities, triggered abilities, static abilities, and spell abilities.
-- Stage 4 (`Parser.SubGrammars`, `Parser.TokenEmblemGrammar`,
-  `Parser.InspectSearchGrammar`, `Parser.InstructionGrammar`,
-  `Parser.AbilityGrammar`): compositional grammars for every AST layer.
+- Stage 4 (`Parser.ExprGrammar`, `Parser.TargetGrammar`, `Parser.CostKeywordGrammar`,
+  `Parser.TriggerGrammar`, `Parser.ManaGrammar`, `Parser.TokenEmblemGrammar`,
+  `Parser.RefObjGrammar`, `Parser.InspectSearchGrammar`, `Parser.ContinuousModGrammar`,
+  `Parser.StaticGrammar`, `Parser.AtomicInstr.*`, `Parser.InstructionGrammar`,
+  `Parser.AbilityGrammar`): parallel compositional grammars for every AST layer.
 - Stage 5 (`Parser.DiscourseBind`): cross-sentence anaphora resolution,
   `where X is ...` substitution, and `Instruction.bind` insertion.
 

@@ -1,6 +1,6 @@
 import Mtg.Engine.Card.Ability
+import Mtg.Engine.Card.Parser.TextScan
 import Mtg.Engine.Card.Parser.Lexer
-import Mtg.Engine.Card.Parser.SubGrammars
 
 /-!
 # Stage-5 Discourse & Anaphora Binder (CR 608.2c, 603.12, 614.6)
@@ -27,6 +27,41 @@ namespace Mtg.Engine.Parser
 open Mtg.Engine
 open Mtg.Engine.OracleNorm
 
+/-- Recursive parsers for `"..."` quoted sub-abilities passed into Stage-4b
+token/emblem/static/instruction grammars and tied by `AbilityGrammar`. -/
+structure QuotedAbilityParsers where
+  parseStatic : String → String → Option StaticAbility
+  parseTriggered : String → String → Option TriggeredAbility
+  parseTriggeredMany : String → String → Option (Array TriggeredAbility) :=
+    fun raw cn => (parseTriggered raw cn).map (#[·])
+  parseActivated : String → String → Option ActivatedAbility
+  parseEffect : String → String → Option Effect
+
+/-- Empty default callbacks (used in standalone unit checks before tying the knot). -/
+def QuotedAbilityParsers.empty : QuotedAbilityParsers := {
+  parseStatic := fun _ _ => none
+  parseTriggered := fun _ _ => none
+  parseTriggeredMany := fun _ _ => none
+  parseActivated := fun _ _ => none
+  parseEffect := fun _ _ => none
+}
+
+instance : Inhabited QuotedAbilityParsers := ⟨QuotedAbilityParsers.empty⟩
+
+/-- Structured options for `parseCompositionalEffect`, replacing its former
+positional parameter list. -/
+structure EffectParseOpts where
+  cardName : String := ""
+  isTrigger : Bool := false
+  isSelfTrigger : Bool := false
+  initLastPlayer? : Option PlayerExpr := none
+  initTriggerPlayerRole? : Option PlayerExpr := none
+  attachedHostCtx : Bool := false
+  initLastActionVar? : Option VarId := none
+  isSpell : Bool := false
+  initLastSubject? : Option ObjectExpr := none
+deriving Repr, Inhabited
+
 /-- Cross-sentence discourse state threaded through Stage-4/5 instruction parsing. -/
 structure DiscourseCtx where
   cardName : String := ""
@@ -47,6 +82,13 @@ structure DiscourseCtx where
   lastActionWasLife : Bool := false
   lastCounterKind? : Option CounterKind := none
 deriving Repr, Inhabited
+
+/-- Recursive callbacks passed from `InstructionGrammar` into the four parallel
+`AtomicInstr/*` verb-dispatch modules so they compile independently. -/
+structure AtomicInstrHooks where
+  parseAtomic : DiscourseCtx → String → Option (Instruction × Bool × DiscourseCtx)
+  parseSingleClause : DiscourseCtx → String → Option (Instruction × Bool × DiscourseCtx)
+  parseEffect : String → EffectParseOpts → Option Effect
 
 namespace DiscourseCtx
 

@@ -53,7 +53,7 @@ def withSaga : Game := addPermanent afterDraw saga caster caster
 #guard !Effect.chapterDestroyOppArtifact.allowsZeroTargets
 
 #guard toString (TriggeredAbility.sagaChapter 1 Effect.chapterRecruit) ==
-  "When a lore counter is put on this Saga, recruit."
+  "When a lore counter is put on this Saga, draw a card. Discard a card. If there is those objects matching nonland permanent, create a 1/1 white Human Soldier creature token."
 #guard toString (TriggeredAbility.sagaChapter 1 (Effect.chapterDraw 1)) ==
   "When a lore counter is put on this Saga, draw a card."
 

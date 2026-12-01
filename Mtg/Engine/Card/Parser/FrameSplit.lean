@@ -1,5 +1,6 @@
 import Mtg.Engine.Card.CardDef
 import Mtg.Engine.Card.OracleNorm
+import Mtg.Engine.Card.Parser.TextScan
 
 /-!
 # Stage-1 Oracle Card Frame Splitter (CR 201–212, 712, 715, 716, 723)
@@ -313,25 +314,6 @@ def splitAdventure (lines : List String) : List String × Option (List String) :
 /-- Pull a prepare-spell block out of the rules lines (CR 723). -/
 def splitPrepare (lines : List String) : List String × Option (List String) :=
   splitMarked "//PREP//" lines
-
-def romanToken (s : String) : Bool :=
-  s.all (fun c => c == 'I' || c == 'V' || c == 'X' || c == ',')
-
-/-- `I — Scry 2.` or `II, III — …` (CR 715.2). -/
-def parseChapterHeader (line : String) : Option (String × String) :=
-  let line := line.trimAscii.copy
-  let parts :=
-    if (line.splitOn " — ").length > 1 then line.splitOn " — "
-    else if line.contains '—' then line.splitOn "—"
-    else []
-  match parts with
-  | roman :: rest =>
-    let roman := roman.trimAscii.copy
-    let text := (String.intercalate " — " rest).trimAscii.copy
-    let bits := roman.splitOn "," |>.map (·.trimAscii.copy) |>.filter (· != "")
-    if !bits.isEmpty && bits.all romanToken && !text.isEmpty then some (roman, text)
-    else none
-  | _ => none
 
 /-- `Loyalty: N` (any case), the labeled form of the corner number (CR 209.1). -/
 def parseLoyaltyLabel (line : String) : Option Nat :=

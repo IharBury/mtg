@@ -624,13 +624,6 @@ instance : HasTextChange TriggerPattern where
 
 /-! ### Canonical `ToOracle` rendering -/
 
-private def indArt (noun : String) : String :=
-  match noun.toList with
-  | c :: _ =>
-    let cl := c.toLower
-    if cl == 'a' || cl == 'e' || cl == 'i' || cl == 'o' || cl == 'u' then "an" else "a"
-  | [] => "a"
-
 private def subjPhrase (ctx : PrintCtx) (pred : ObjectPred) (plural : Bool := false)
     (zone : ZoneSetSpec := .battlefield) : String :=
   match pred with
@@ -648,7 +641,7 @@ private def subjPhrase (ctx : PrintCtx) (pred : ObjectPred) (plural : Bool := fa
     if plural then noun
     else if noun.startsWith "another " || noun.startsWith "other " || noun.startsWith "this " ||
         noun.startsWith "equipped " || noun.startsWith "enchanted " then noun
-    else s!"{indArt noun} {noun}"
+    else s!"{indefinite noun} {noun}"
 
 private def playerClause (ctx : PrintCtx) (pf : PlayerFilter) : String :=
   if pf == .you then "you"
@@ -763,7 +756,7 @@ def renderClause (ctx : PrintCtx) (grouping : BatchGrouping := .perOccurrence)
       let cnt :=
         if grouping == .perOccurrence then
           match kind? with
-          | some k => s!"{indArt k.oracleName} {k.oracleName} counter"
+          | some k => s!"{indefinite k.oracleName} {k.oracleName} counter"
           | none => "a counter"
         else
           match kind? with
@@ -865,15 +858,15 @@ def renderClause (ctx : PrintCtx) (grouping : BatchGrouping := .perOccurrence)
           | .hasType .sorcery => "a sorcery spell"
           | .any #[.hasType .instant, .hasType .sorcery] => "an instant or sorcery spell"
           | .any #[.hasType .artifact, .hasType .creature] => "an artifact or creature spell"
-          | .hasColor (.literal c) => s!"{indArt c.englishName} {c.englishName} spell"
-          | .hasSubtype (.literal s) => s!"{indArt s.englishName} {s.englishName} spell"
+          | .hasColor (.literal c) => s!"{indefinite c.englishName} {c.englishName} spell"
+          | .hasSubtype (.literal s) => s!"{indefinite s.englishName} {s.englishName} spell"
           | .stat .manaValue .le (.const n) => s!"a spell with mana value {n} or less"
           | .statParity .manaValue .chosenOnSource => "a spell with mana value of the chosen quality"
           | _ =>
             let base := ToOracle.toOracle { ctx with capitalize := false } ({ zones := .stack, pred := sp } : ObjectFilter)
             let base := (base.replace " on the stack" "").replace " permanent" ""
             let base := if base.endsWith " spell" then base else s!"{base} spell"
-            s!"{indArt base} {base}"
+            s!"{indefinite base} {base}"
       let spS :=
         match nth? with
         | some 1 =>

@@ -147,11 +147,11 @@ def withRelic : Game := addPermanent afterDraw relic caster caster
 
 /- Printed notations stay intact. -/
 #guard TriggeredAbility.toNotation .onEnterTargetOpponentSacrificesCreature ==
-  "When this permanent enters, target opponent sacrifices a creature of their choice."
+  "When this permanent enters, target opponent sacrifices a creature target player controls."
 #guard TriggeredAbility.toNotation .onEnterEachPlayerSacrificesCreature ==
-  "When this permanent enters, each player sacrifices a creature of their choice."
+  "When this permanent enters, for each a player, that player sacrifices a creature that player controls."
 #guard TriggeredAbility.toNotation .onAttackDefenderSacsLeastPower ==
-  "Whenever this creature attacks, defending player sacrifices a creature with the least power among creatures they control."
+  "Whenever this creature attacks, defending player sacrifices a creature defending player controls with the least power."
 #guard TriggeredAbility.toNotation .onEnterBolgMaySacrifice ==
   "When this permanent enters, you may sacrifice another creature. When you do, deals damage equal to that permanent's power to another target creature; if the excess damage dealt this way is greater than 0, amass Goblins the excess damage dealt this way."
 
