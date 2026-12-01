@@ -696,30 +696,18 @@ def parseTriggerClauses (raw : String) (cardName : String := "") : Array ParsedT
         | none => (ev, none)
       | none => (ev, none)
 
-    let predHasThis (p : ObjectPred) : Bool :=
-      let rec go : ObjectPred → Bool
-        | .sameAs .this => true
-        | .all xs | .any xs => xs.attach.any fun ⟨x, _⟩ => go x
-        | _ => false
-      go p
-    let rec replaceOtherThisPred : ObjectPred → ObjectPred
-      | .otherThan .this => .otherThan .triggerSubject
-      | .all xs => .all (xs.attach.map fun ⟨x, _⟩ => replaceOtherThisPred x)
-      | .any xs => .any (xs.attach.map fun ⟨x, _⟩ => replaceOtherThisPred x)
-      | .not p => .not (replaceOtherThisPred p)
-      | other => other
-    let rec replaceOtherThisCond : Condition → Condition
-      | .cmp op (.aggregate agg m (.inZones zs pred)) rhs =>
-        .cmp op (.aggregate agg m (.inZones zs (replaceOtherThisPred pred))) rhs
-      | .exists (.inZones zs pred) => .exists (.inZones zs (replaceOtherThisPred pred))
-      | .not c => .not (replaceOtherThisCond c)
-      | .all cs => .all (cs.attach.map fun ⟨c, _⟩ => replaceOtherThisCond c)
-      | .any cs => .any (cs.attach.map fun ⟨c, _⟩ => replaceOtherThisCond c)
-      | other => other
+    let predHasThisFold : ExprFold Bool := {
+      shortCircuit := id
+      onObjectPred := fun p acc => acc || match p with | .sameAs .this => true | _ => false
+    }
+    let replaceOtherThisTr : ExprTransform := {
+      onObjectPred := fun | .otherThan .this => .otherThan .triggerSubject | p => p
+    }
     let refineInterv (pat : TriggerPattern) (cond? : Option Condition) : Option Condition :=
       match pat, cond? with
       | .zoneChange subjPred _ _ _ _, some c =>
-        if !predHasThis subjPred then some (replaceOtherThisCond c)
+        if !predHasThisFold.foldObjectPred false subjPred then
+          some (replaceOtherThisTr.mapCondition c)
         else cond?
       | _, _ => cond?
 

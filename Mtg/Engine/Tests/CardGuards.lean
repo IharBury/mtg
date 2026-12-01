@@ -376,7 +376,7 @@ namespace CardDef
 #guard (Effect.dealDamageToCreatureExileIfDies 3).body ==
   .seq #[Instruction.exileIfDiesThisTurn (.target 0), Instruction.dealDamageFixed (.targetSlot 0) 3]
 #guard (Effect.dealDamageToCreatureExileIfDies 3).toNotation ==
-  "if that creature would die this turn, exile it instead. Deals 3 damage to target creature"
+  "if target creature would die this turn, exile it instead. Deals 3 damage to it"
 #guard
   let c : CardDef := {
     name := "Silent Club"

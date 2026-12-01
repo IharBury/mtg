@@ -3463,43 +3463,37 @@ private def execStack (g : Game) (ctx : InterpCtx) (op : StackOp) : Game :=
 
 /-! ### Action Family 9: `installEffect` -/
 
-private partial def resolveFromStepPred (env : EvalEnv) : ObjectPred → ObjectPred
-  | .hasSubtype (.fromStep sv) =>
-    match (env.stepOutcome? sv).bind (·.chosenSubtype?) with
-    | some sub => .hasSubtype (.literal sub)
-    | none => .hasSubtype (.fromStep sv)
-  | .statParity k (.fromStep sv) =>
-    match (env.stepOutcome? sv).bind (·.chosenParity?) with
-    | some wantOdd => .statParity k (if wantOdd then .odd else .even)
-    | none => .statParity k (.fromStep sv)
-  | .all ps => .all (ps.map (resolveFromStepPred env))
-  | .any ps => .any (ps.map (resolveFromStepPred env))
-  | .not p => .not (resolveFromStepPred env p)
-  | p => p
+private def resolveFromStepTransform (env : EvalEnv) : AstTransform := {
+  expr := {
+    onSubtypeRef := fun
+      | .fromStep sv =>
+        match (env.stepOutcome? sv).bind (·.chosenSubtype?) with
+        | some sub => .literal sub
+        | none => .fromStep sv
+      | sr => sr
+    onColorRef := fun
+      | .fromStep sv =>
+        match (env.stepOutcome? sv).bind (·.chosenColor?) with
+        | some col => .literal col
+        | none => .fromStep sv
+      | cr => cr
+    onParityRef := fun
+      | .fromStep sv =>
+        match (env.stepOutcome? sv).bind (·.chosenParity?) with
+        | some wantOdd => if wantOdd then .odd else .even
+        | none => .fromStep sv
+      | pr => pr
+  }
+}
 
-private def resolveFromStepProtectionQuality (env : EvalEnv) : ProtectionQuality → ProtectionQuality
-  | .subtype (.fromStep sv) =>
-    match (env.stepOutcome? sv).bind (·.chosenSubtype?) with
-    | some sub => .subtype (.literal sub)
-    | none => .subtype (.fromStep sv)
-  | .color (.fromStep sv) =>
-    match (env.stepOutcome? sv).bind (·.chosenColor?) with
-    | some col => .color (.literal col)
-    | none => .color (.fromStep sv)
-  | .quality pred => .quality (resolveFromStepPred env pred)
-  | q => q
+def resolveFromStepPred (env : EvalEnv) (p : ObjectPred) : ObjectPred :=
+  (resolveFromStepTransform env).expr.mapObjectPred p
 
-private def resolveFromStepQualityFilter (env : EvalEnv) : QualityFilter → QualityFilter
-  | .subtype (.fromStep sv) =>
-    match (env.stepOutcome? sv).bind (·.chosenSubtype?) with
-    | some sub => .subtype (.literal sub)
-    | none => .subtype (.fromStep sv)
-  | .color (.fromStep sv) =>
-    match (env.stepOutcome? sv).bind (·.chosenColor?) with
-    | some col => .color (.literal col)
-    | none => .color (.fromStep sv)
-  | .objectPred pred => .objectPred (resolveFromStepPred env pred)
-  | q => q
+def resolveFromStepProtectionQuality (env : EvalEnv) (q : ProtectionQuality) : ProtectionQuality :=
+  (resolveFromStepTransform env).mapProtectionQuality q
+
+def resolveFromStepQualityFilter (env : EvalEnv) (q : QualityFilter) : QualityFilter :=
+  (resolveFromStepTransform env).mapQualityFilter q
 
 private def applyExchangeControl (g : Game) (a b : GameObject)
     (dur : EffectDuration) (cause : EventCause) : Game :=
@@ -3556,10 +3550,8 @@ private partial def applyContinuousModToObj (g : Game) (env : EvalEnv) (ctx : In
       (g.createEffect (.layered (.objects #[o.id]) (.ptSet pw tw) dur) (cause := some cause)).logMsg
         s!"{g.name o} has base power and toughness {pw}/{tw}"
   | .grantKeywords ks =>
-    let ks := ks.map fun
-      | .protection q => .protection (resolveFromStepProtectionQuality env q)
-      | .hexproof (some q) => .hexproof (some (resolveFromStepQualityFilter env q))
-      | k => k
+    let tr := resolveFromStepTransform env
+    let ks := ks.map tr.mapKeywordAbility
     let srcObj? : Option GameObject :=
       (ctx.sourceId.bind g.damageSourceById?).orElse (fun _ =>
         ctx.sourceSnapshot.map Game.damageSourceObjectFromLki)
@@ -4138,12 +4130,6 @@ private partial def evalCondWithCtx (g : Game) (env : EvalEnv) (ctx : InterpCtx)
   | .any cs => cs.any (evalCondWithCtx g env ctx)
   | _ => EvalExpr.evalCondition g env cond
 
-private partial def effectHasOwnTargets (eff : Effect) : Bool :=
-  !eff.targets.slots.isEmpty ||
-  match eff.body with
-  | .chooseModes spec => spec.modes.any effectHasOwnTargets
-  | _ => false
-
 /-- Shift all target-slot indices inside `instr` by `delta`, preserving nested
 granted, reflexive, delayed, or modal `Effect`s that declare their own target slots. -/
 partial def shiftInstrTargetSlots (delta : Nat) (instr : Instruction) : Instruction :=
@@ -4158,10 +4144,10 @@ partial def shiftInstrTargetSlots (delta : Nat) (instr : Instruction) : Instruct
       expr := exprTr
       onRecipientExpr := fun | .targetSlot s => .targetSlot (s + delta) | r => r
       onEffect? := fun eff =>
-        if effectHasOwnTargets eff then some eff
+        if eff.hasOwnTargets then some eff
         else some { eff with body := shiftInstrTargetSlots delta eff.body }
       onActivatedAbility? := fun ab =>
-        let ownTargets := effectHasOwnTargets ab.effect
+        let ownTargets := ab.effect.hasOwnTargets
         let baseTr : AstTransform := { expr := exprTr }
         some { ab with
           cost := baseTr.mapCostSpec ab.cost
@@ -4177,7 +4163,7 @@ partial def shiftInstrTargetSlots (delta : Nat) (instr : Instruction) : Instruct
         | .queueReflexiveTrigger ab =>
           let baseTr : AstTransform := { expr := exprTr }
           let eff' :=
-            if effectHasOwnTargets ab.effect then ab.effect
+            if ab.effect.hasOwnTargets then ab.effect
             else { ab.effect with body := shiftInstrTargetSlots delta ab.effect.body }
           let slots' := eff'.targets.slots.map fun sl =>
             { sl with xBound? := sl.xBound?.map exprTr.mapValueExpr }
@@ -4189,54 +4175,47 @@ partial def shiftInstrTargetSlots (delta : Nat) (instr : Instruction) : Instruct
     }
     tr.mapInstruction instr
 
-private partial def hasNthResolutionCheck : Instruction → Bool
-  | .ifCond cond t e => condHasNth cond || hasNthResolutionCheck t || hasNthResolutionCheck e
-  | .seq ss => ss.any hasNthResolutionCheck
-  | .bind _ s b => hasNthResolutionCheck s || hasNthResolutionCheck b
-  | .optional _ _ onYes onNo _ => hasNthResolutionCheck onYes || hasNthResolutionCheck onNo
-  | .unlessPays _ _ ifUnpaid => hasNthResolutionCheck ifUnpaid
-  | .chooseModes spec => spec.modes.any (fun e => hasNthResolutionCheck e.body)
-  | .forEach _ _ body => hasNthResolutionCheck body
-  | _ => false
-where
-  condHasNth : Condition → Bool
-    | .turnHistory (.nthResolutionThisTurn _) => true
-    | .all cs | .any cs => cs.any condHasNth
-    | .not c => condHasNth c
-    | _ => false
+private def nthResolutionFold : AstFold Bool := {
+  expr := {
+    shortCircuit := id
+    onEventHistoryPred := fun hp acc => acc ||
+      match hp with
+      | .nthResolutionThisTurn _ => true
+      | _ => false
+  }
+  skipActivated := fun _ => true
+  skipTriggered := fun _ => true
+  skipDelayed := fun _ => true
+}
+
+def hasNthResolutionCheck (instr : Instruction) : Bool :=
+  nthResolutionFold.foldInstruction false instr
 
 /-- Freeze dynamic `.objectStat .manaValue .triggerSubject` bounds inside a
 reflexive trigger's `TargetSpec` against the resolving outer ability's `env`
 (CR 603.12 / 608.2h) so target legality queries on the queued reflexive ability
-do not depend on outer trigger context. -/
-private partial def freezeReflexivePred (g : Game) (env : EvalEnv) : ObjectPred → ObjectPred
-  | .stat st op (.objectStat .manaValue .triggerSubject) =>
-    let mv : Int :=
-      match env.triggerSubjectId with
-      | some cid =>
-        match g.findLiveSourceObject? cid with
-        | some spell => Int.ofNat (g.objectManaValue spell (includeLkiX := spell.zone == .stack))
-        | none =>
-          match g.lastKnownBefore? cid with
-          | some eo => Int.ofNat eo.manaValue
-          | none => 0
-      | none => 0
-    .stat st op (.const mv)
-  | .all ps => .all (ps.map (freezeReflexivePred g env))
-  | .any ps => .any (ps.map (freezeReflexivePred g env))
-  | .not p => .not (freezeReflexivePred g env p)
-  | other => other
-
-private def freezeReflexiveTargetEffect (g : Game) (env : EvalEnv) (eff : Effect) : Effect :=
-  let freezeSlot (sl : TargetSlot) : TargetSlot :=
-    let sl : TargetSlot :=
-      match sl.domain with
-      | .object z p => { sl with domain := .object z (freezeReflexivePred g env p) }
-      | .anyOf ds =>
-        { sl with domain := .anyOf (ds.map fun
-            | .object z p => .object z (freezeReflexivePred g env p)
-            | d => d) }
-      | _ => sl
+do not depend on outer trigger context, and resolve any `xBound?` count expressions. -/
+def freezeReflexiveTargetEffect (g : Game) (env : EvalEnv) (eff : Effect) : Effect :=
+  let tr : AstTransform := {
+    expr := {
+      onValueExpr := fun
+        | .objectStat .manaValue .triggerSubject =>
+          let mv : Int :=
+            match env.triggerSubjectId with
+            | some cid =>
+              match g.findLiveSourceObject? cid with
+              | some spell => Int.ofNat (g.objectManaValue spell (includeLkiX := spell.zone == .stack))
+              | none =>
+                match g.lastKnownBefore? cid with
+                | some eo => Int.ofNat eo.manaValue
+                | none => 0
+            | none => 0
+          .const mv
+        | v => v
+    }
+  }
+  let frozenSpec := tr.mapTargetSpec eff.targets
+  let resolveXBound (sl : TargetSlot) : TargetSlot :=
     match sl.xBound? with
     | none => sl
     | some expr =>
@@ -4247,8 +4226,7 @@ private def freezeReflexiveTargetEffect (g : Game) (env : EvalEnv) (eff : Effect
         | .exactX => .exact xVal
         | other => other
       { sl with count := count', xBound? := none }
-  let spec := eff.targets
-  { eff with targets := { spec with slots := spec.slots.map freezeSlot } }
+  { eff with targets := { frozenSpec with slots := frozenSpec.slots.map resolveXBound } }
 
 /-- Resume the unified `Instruction` continuation-stack machine from `st`. -/
 partial def resumeInterpreter (g : Game) (st : InterpState) : Game :=

@@ -57,18 +57,12 @@ private def compoundModVerbSeps : Array (String × String) := #[
   (", becomes ", "becomes"), (", is ", "is"), (", can't ", "can't"), (", doesn't ", "doesn't")
 ]
 
-private def rebindSharedTrigger : ObjectPred → ObjectPred
-  | .otherThan .this => .otherThan .triggerSubject
-  | .shares ch .this => .shares ch .triggerSubject
-  | .all ps => .all (ps.attach.map fun ⟨p, _⟩ => rebindSharedTrigger p)
-  | .any ps => .any (ps.attach.map fun ⟨p, _⟩ => rebindSharedTrigger p)
-  | .not p => .not (rebindSharedTrigger p)
-  | other => other
-
-private def rebindValShared : ValueExpr → ValueExpr
-  | .aggregate agg m (.inZones zs pred) => .aggregate agg m (.inZones zs (rebindSharedTrigger pred))
-  | .binary op a b => .binary op (rebindValShared a) (rebindValShared b)
-  | other => other
+private def rebindSharedTriggerTr : ExprTransform := {
+  onObjectPred := fun
+    | .otherThan .this => .otherThan .triggerSubject
+    | .shares ch .this => .shares ch .triggerSubject
+    | other => other
+}
 
 /-- Parse a single continuous modification clause on a permanent/creature
 (`"gets +2/+2"`, `"gains flying and lifelink"`, `"gains \"...\""`, `"loses all abilities"`,
@@ -94,7 +88,10 @@ partial def parseContinuousModAtom? (qp : QuotedAbilityParsers) (ctx : Discourse
   if let some ptRest0 := (sl.dropPrefixLow? "gets ").orElse (fun _ => sl.dropPrefixLow? "get ") then
     let ptRest := (dropPrefixCI? ptRest0 "until end of turn ").getD ptRest0
     if let some (pv0, tv0) := parsePTDeltaExpr? ptRest then
-      let (pv, tv) := if ctx.isTrigger && !ctx.isSelfTrigger then (rebindValShared pv0, rebindValShared tv0) else (pv0, tv0)
+      let (pv, tv) :=
+        if ctx.isTrigger && !ctx.isSelfTrigger then
+          (rebindSharedTriggerTr.mapValueExpr pv0, rebindSharedTriggerTr.mapValueExpr tv0)
+        else (pv0, tv0)
       return some (.modifyPT pv tv, ctx)
     -- `"+P/+T [until end of turn] for each <X>"` / `"+P/+T for the number of <X>"`
     let ptClean := ptRest.replace " until end of turn " " "
@@ -108,7 +105,9 @@ partial def parseContinuousModAtom? (qp : QuotedAbilityParsers) (ctx : Discourse
               eachLow.startsWith "card looked at while surveiling" then
             some .eventAmount
           else (parseNounPhrase eachStr).map fun np =>
-            let pred := if ctx.isTrigger && !ctx.isSelfTrigger then rebindSharedTrigger np.filter.pred else np.filter.pred
+            let pred :=
+              if ctx.isTrigger && !ctx.isSelfTrigger then rebindSharedTriggerTr.mapObjectPred np.filter.pred
+              else np.filter.pred
             ValueExpr.aggregate .count .one (.inZones np.filter.zones pred)
         if let some cnt := cnt? then
           let pv := if p == 0 then .const 0 else if p == 1 then cnt else .binary .mul (.const p) cnt

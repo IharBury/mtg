@@ -1112,9 +1112,11 @@ structure ExprFold (α : Type) where
   onVar : VarId → α → α := fun _ acc => acc
   onObjectRef : ObjectRef → α → α := fun _ acc => acc
   onPlayerExpr : PlayerExpr → α → α := fun _ acc => acc
+  onObjectPred : ObjectPred → α → α := fun _ acc => acc
   onObjectExpr : ObjectExpr → α → α := fun _ acc => acc
   onValueExpr : ValueExpr → α → α := fun _ acc => acc
   onManaSpentPred : ManaSpentPred → α → α := fun _ acc => acc
+  onEventHistoryPred : EventHistoryPred → α → α := fun _ acc => acc
 
 namespace ExprFold
 
@@ -1226,24 +1228,28 @@ partial def foldObjectHistoryPred {α : Type} (f : ExprFold α) (acc : α) : Obj
   | .dealtDamageThisTurn _ rec? _ => f.foldOption (foldRecipientFilter f) acc rec?
   | .receivedCounterThisTurn _ byPlayer? => f.foldOption (foldPlayerFilter f) acc byPlayer?
 
-partial def foldObjectPred {α : Type} (f : ExprFold α) (acc : α) : ObjectPred → α
-  | .all ps | .any ps => f.foldArray (foldObjectPred f) acc ps
-  | .not p => foldObjectPred f acc p
-  | .hasType _ | .hasSupertype _ | .colorCount _ _ | .named _ | .hasKeyword _
-  | .isToken _ | .isFaceDown _ | .isCopy _ | .isCommander | .isKind _
-  | .tapped _ | .phasedOut _ | .hasDesignation _ | .wasCast | .castFrom _
-  | .chosenAnchorIs _ => acc
-  | .hasSubtype sr => f.foldSubtypeRef acc sr
-  | .hasColor cr => f.foldColorRef acc cr
-  | .stat _ _ rhs | .counterCount _ _ rhs => foldValueExpr f acc rhs
-  | .statParity _ pr => f.foldParityRef acc pr
-  | .combatRole r => foldCombatRolePred f acc r
-  | .sameAs r | .otherThan r => f.foldObjectRef acc r
-  | .controlledBy pf | .ownedBy pf => foldPlayerFilter f acc pf
-  | .attachedTo host | .shares _ host => foldObjectExpr f acc host
-  | .hasAttachment flt => foldObjectFilter f acc flt
-  | .targets tgt => foldObjectOrPlayerExpr f acc tgt
-  | .history h => foldObjectHistoryPred f acc h
+partial def foldObjectPred {α : Type} (f : ExprFold α) (acc : α) (op : ObjectPred) : α :=
+  let acc := f.onObjectPred op acc
+  if f.shortCircuit acc then acc
+  else
+    match op with
+    | .all ps | .any ps => f.foldArray (foldObjectPred f) acc ps
+    | .not p => foldObjectPred f acc p
+    | .hasType _ | .hasSupertype _ | .colorCount _ _ | .named _ | .hasKeyword _
+    | .isToken _ | .isFaceDown _ | .isCopy _ | .isCommander | .isKind _
+    | .tapped _ | .phasedOut _ | .hasDesignation _ | .wasCast | .castFrom _
+    | .chosenAnchorIs _ => acc
+    | .hasSubtype sr => f.foldSubtypeRef acc sr
+    | .hasColor cr => f.foldColorRef acc cr
+    | .stat _ _ rhs | .counterCount _ _ rhs => foldValueExpr f acc rhs
+    | .statParity _ pr => f.foldParityRef acc pr
+    | .combatRole r => foldCombatRolePred f acc r
+    | .sameAs r | .otherThan r => f.foldObjectRef acc r
+    | .controlledBy pf | .ownedBy pf => foldPlayerFilter f acc pf
+    | .attachedTo host | .shares _ host => foldObjectExpr f acc host
+    | .hasAttachment flt => foldObjectFilter f acc flt
+    | .targets tgt => foldObjectOrPlayerExpr f acc tgt
+    | .history h => foldObjectHistoryPred f acc h
 
 partial def foldObjectFilter {α : Type} (f : ExprFold α) (acc : α) (flt : ObjectFilter) : α :=
   let acc := foldZoneSetSpec f acc flt.zones
@@ -1304,12 +1310,16 @@ def foldEventPattern {α : Type} (f : ExprFold α) (acc : α) : EventPattern →
   | .drewCard _ | .milledCard _ | .gainedLife _ | .lostLife _ | .dealtDamage _ _
   | .activatedLoyalty | .beheld _ | .proliferated | .facedDilemma _ => acc
 
-def foldEventHistoryPred {α : Type} (f : ExprFold α) (acc : α) : EventHistoryPred → α
-  | .scriedThisTurn who | .surveilledThisTurn who => f.foldPlayerFilter acc who
-  | .eventOccurredThisTurn who pat | .eventOccurredLastTurn who pat =>
-    let acc := f.foldPlayerFilter acc who
-    if f.shortCircuit acc then acc else f.foldEventPattern acc pat
-  | .nthResolutionThisTurn _ | .optionalOnceUnusedThisTurn => acc
+def foldEventHistoryPred {α : Type} (f : ExprFold α) (acc : α) (hp : EventHistoryPred) : α :=
+  let acc := f.onEventHistoryPred hp acc
+  if f.shortCircuit acc then acc
+  else
+    match hp with
+    | .scriedThisTurn who | .surveilledThisTurn who => f.foldPlayerFilter acc who
+    | .eventOccurredThisTurn who pat | .eventOccurredLastTurn who pat =>
+      let acc := f.foldPlayerFilter acc who
+      if f.shortCircuit acc then acc else f.foldEventPattern acc pat
+    | .nthResolutionThisTurn _ | .optionalOnceUnusedThisTurn => acc
 
 partial def foldCondition {α : Type} (f : ExprFold α) (acc : α) : Condition → α
   | .cmp _ a b =>
@@ -1346,6 +1356,9 @@ expression AST nodes (`Expr.lean`). Every sub-expression is traversed totally
 before applying the node hook (so substituted trees are never re-traversed). -/
 structure ExprTransform where
   onVar : VarId → VarId := id
+  onSubtypeRef : SubtypeRef → SubtypeRef := id
+  onColorRef : ColorRef → ColorRef := id
+  onParityRef : ParityRef → ParityRef := id
   onObjectRef : ObjectRef → ObjectRef := id
   onPlayerFilter : PlayerFilter → PlayerFilter := id
   onPlayerPred : PlayerPred → PlayerPred := id
@@ -1357,22 +1370,31 @@ structure ExprTransform where
 
 namespace ExprTransform
 
-def mapSubtypeRef (tr : ExprTransform) : SubtypeRef → SubtypeRef
-  | .literal s => .literal s
-  | .chosenOnSource => .chosenOnSource
-  | .fromStep v => .fromStep (tr.onVar v)
+def mapSubtypeRef (tr : ExprTransform) (sr : SubtypeRef) : SubtypeRef :=
+  let sr' :=
+    match sr with
+    | .literal s => .literal s
+    | .chosenOnSource => .chosenOnSource
+    | .fromStep v => .fromStep (tr.onVar v)
+  tr.onSubtypeRef sr'
 
-def mapColorRef (tr : ExprTransform) : ColorRef → ColorRef
-  | .literal c => .literal c
-  | .chosenOnSource => .chosenOnSource
-  | .commanderIdentity => .commanderIdentity
-  | .fromStep v => .fromStep (tr.onVar v)
+def mapColorRef (tr : ExprTransform) (cr : ColorRef) : ColorRef :=
+  let cr' :=
+    match cr with
+    | .literal c => .literal c
+    | .chosenOnSource => .chosenOnSource
+    | .commanderIdentity => .commanderIdentity
+    | .fromStep v => .fromStep (tr.onVar v)
+  tr.onColorRef cr'
 
-def mapParityRef (tr : ExprTransform) : ParityRef → ParityRef
-  | .odd => .odd
-  | .even => .even
-  | .chosenOnSource => .chosenOnSource
-  | .fromStep v => .fromStep (tr.onVar v)
+def mapParityRef (tr : ExprTransform) (pr : ParityRef) : ParityRef :=
+  let pr' :=
+    match pr with
+    | .odd => .odd
+    | .even => .even
+    | .chosenOnSource => .chosenOnSource
+    | .fromStep v => .fromStep (tr.onVar v)
+  tr.onParityRef pr'
 
 def mapObjectRef (tr : ExprTransform) (r : ObjectRef) : ObjectRef :=
   let r' :=

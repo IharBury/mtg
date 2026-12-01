@@ -602,5 +602,90 @@ namespace Mtg.Engine
     .history (.dealtDamageThisTurn true (some (.object { zones := .battlefield, pred := .hasSubtype (.literal .goblin) })))
 #guard ({ chooser := DestOwnerSpec.owner, count := .exact (.const 1) } : MoveChoiceSpec).chooser == .owner
 
+/-! ### Phase 11: `AstTraverse` Scope Hooks & `PrintOracle` Target-Slot Tracking -/
+
+-- `AstFold.skipDelayed` and `AstFold.skipActivated` gate traversal into nested delayed and activated abilities.
+#guard
+  let hasEventAmt (skipDel skipAct : Bool) (instr : Instruction) : Bool :=
+    let f : AstFold Bool := {
+      expr := {
+        shortCircuit := id
+        onValueExpr := fun v acc => acc || match v with | .eventAmount => true | _ => false
+      }
+      skipDelayed := fun _ => skipDel
+      skipActivated := fun _ => skipAct
+    }
+    f.foldInstruction false instr
+  let delInstr : Instruction :=
+    .installEffect (.createDelayedTrigger {
+      pattern := .stepEachEndStep
+      effect := { body := .player (.drawCards .you .eventAmount) }
+    })
+  let actInstr : Instruction :=
+    .installEffect (.applyContinuous .untilEndOfTurn .this (.grantActivated #[{
+      cost := CostSpec.tapOnly
+      effect := { body := .player (.drawCards .you .eventAmount) }
+    }]))
+  hasEventAmt false false delInstr && !hasEventAmt true false delInstr &&
+    hasEventAmt false false actInstr && !hasEventAmt false true actInstr
+
+-- `AstTransform.onDelayedTriggerSpec?` overrides delayed-trigger traversal cleanly.
+#guard
+  let orig : DelayedTriggerSpec := {
+    pattern := .stepEachEndStep
+    effect := { body := .player (.drawCards .you (.const 1)) }
+  }
+  let repl : DelayedTriggerSpec := {
+    pattern := .stepYourEndStep
+    effect := { body := .life (.gain .you (.const 2)) }
+  }
+  let tr : AstTransform := { onDelayedTriggerSpec? := fun _ => some repl }
+  tr.mapInstruction (.installEffect (.createDelayedTrigger orig)) ==
+    .installEffect (.createDelayedTrigger repl)
+
+-- `PrintOracle` total `AstFold` slot tracking:
+-- (a) Target slot 0 referenced inside `EnterMods.attachTo?` is marked seen for subsequent anaphora.
+#guard
+  let eff : Effect := {
+    targets := TargetSpec.single { domain := .object .battlefield (.hasType .creature) }
+    body := .seq #[
+      .create (.tokens .you (.const 1) (.predefined .treasure) { attachTo? := some (.target 0) }),
+      .moveZone (.target 0) .graveyard .destroy {}
+    ]
+  }
+  let rendered := eff.toOracle { capitalize := true }
+  rendered.contains "attached to target creature" && !rendered.contains "Destroy target creature"
+
+-- (b) Nested delayed or granted abilities declaring their own target slot 0 do NOT pollute outer slot 0.
+#guard
+  let artSlot : TargetSlot := { domain := .object .battlefield (.hasType .artifact) }
+  let creSlot : TargetSlot := { domain := .object .battlefield (.hasType .creature) }
+  let delayedOwnTgt : Instruction :=
+    .installEffect (.createDelayedTrigger {
+      pattern := .stepEachEndStep
+      effect := {
+        targets := TargetSpec.single creSlot
+        body := .moveZone (.target 0) .graveyard .destroy {}
+      }
+    })
+  let effDelayed : Effect := {
+    targets := TargetSpec.single artSlot
+    body := .seq #[delayedOwnTgt, .moveZone (.target 0) .graveyard .destroy {}]
+  }
+  let grantedOwnTgt : Instruction :=
+    .installEffect (.applyContinuous .untilEndOfTurn .this (.grantActivated #[{
+      cost := CostSpec.tapOnly
+      effect := {
+        targets := TargetSpec.single creSlot
+        body := .moveZone (.target 0) .graveyard .destroy {}
+      }
+    }]))
+  let effGranted : Effect := {
+    targets := TargetSpec.single artSlot
+    body := .seq #[grantedOwnTgt, .moveZone (.target 0) .graveyard .destroy {}]
+  }
+  (effDelayed.toOracle { capitalize := true }).contains "Destroy target artifact" &&
+    (effGranted.toOracle { capitalize := true }).contains "Destroy target artifact"
+
 end Mtg.Engine
 

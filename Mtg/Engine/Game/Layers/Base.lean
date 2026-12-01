@@ -2650,152 +2650,55 @@ def baseKeywordsWithCounters (g : Game) (o : GameObject) : Array KeywordAbility 
     let printedKw := resolveProtectionKeywords o rawKw (dropUnchosen := false)
     KeywordAbility.merge printedKw (keywordCounterAbilities o)
 
-mutual
+private def mentionsKeywordFold : ExprFold Bool := {
+  shortCircuit := id
+  onObjectPred := fun p acc => acc || match p with | .hasKeyword _ => true | _ => false
+}
 
-partial def predMentionsKeyword : ObjectPred → Bool
-  | .hasKeyword _ => true
-  | .all ps | .any ps => ps.any predMentionsKeyword
-  | .not inner => predMentionsKeyword inner
-  | .hasAttachment af => predMentionsKeyword af.pred
-  | .stat _ _ rhs | .counterCount _ _ rhs => valExprMentionsKeyword rhs
-  | .controlledBy pf | .ownedBy pf => playerPredMentionsKeyword pf.pred
-  | .combatRole (.attackingPlayer pe) => playerExprMentionsKeyword pe
-  | .combatRole (.blockingObject oe) => objExprMentionsKeyword oe
-  | .attachedTo oe | .shares _ oe => objExprMentionsKeyword oe
-  | .targets (.object oe) => objExprMentionsKeyword oe
-  | .targets (.player pe) => playerExprMentionsKeyword pe
-  | .targets (.either oe pe) => objExprMentionsKeyword oe || playerExprMentionsKeyword pe
-  | .history (.dealtDamageThisTurn _ (some (.player pf)) _) => playerPredMentionsKeyword pf.pred
-  | .history (.dealtDamageThisTurn _ (some (.object f)) _) => predMentionsKeyword f.pred
-  | .history (.dealtDamageThisTurn _ (some (.playerOrObject pf f)) _) =>
-    playerPredMentionsKeyword pf.pred || predMentionsKeyword f.pred
-  | .history (.receivedCounterThisTurn _ (some pf)) => playerPredMentionsKeyword pf.pred
-  | _ => false
+def predMentionsKeyword (p : ObjectPred) : Bool :=
+  mentionsKeywordFold.foldObjectPred false p
 
-private partial def objExprMentionsKeyword : ObjectExpr → Bool
-  | .inZones zs p =>
-    let ownerKw :=
-      match zs.owner with
-      | .any => false
-      | .matching pf => playerPredMentionsKeyword pf.pred
-      | .ofPlayer pe => playerExprMentionsKeyword pe
-    ownerKw || predMentionsKeyword p
-  | .topOfLibrary pe ve => playerExprMentionsKeyword pe || valExprMentionsKeyword ve
-  | .extremum _ _ oe => objExprMentionsKeyword oe
-  | .union es => es.any objExprMentionsKeyword
-  | .diff lhs rhs => objExprMentionsKeyword lhs || objExprMentionsKeyword rhs
-  | _ => false
+def playerPredMentionsKeyword (p : PlayerPred) : Bool :=
+  mentionsKeywordFold.foldPlayerPred false p
 
-private partial def valExprMentionsKeyword : ValueExpr → Bool
-  | .objectStat _ oe | .counterCount _ oe | .aggregate _ _ oe
-  | .basicLandTypeCount oe | .cardTypeCount oe | .subtypeCount _ oe
-  | .manaSymbols _ oe | .colorCountAmong oe =>
-    objExprMentionsKeyword oe
-  | .playerMetric _ pe => playerExprMentionsKeyword pe
-  | .maxControlled who p => playerPredMentionsKeyword who.pred || predMentionsKeyword p
-  | .binary _ a b => valExprMentionsKeyword a || valExprMentionsKeyword b
-  | _ => false
+def playerExprMentionsKeyword (p : PlayerExpr) : Bool :=
+  mentionsKeywordFold.foldPlayerExpr false p
 
-partial def playerPredMentionsKeyword : PlayerPred → Bool
-  | .all ps | .anyOf ps => ps.any playerPredMentionsKeyword
-  | .not p => playerPredMentionsKeyword p
-  | .metric _ _ rhs => valExprMentionsKeyword rhs
-  | .controls f v => predMentionsKeyword f.pred || valExprMentionsKeyword v
-  | .matchesExpr pe => playerExprMentionsKeyword pe
-  | _ => false
+def objFilterMentionsKeyword (f : ObjectFilter) : Bool :=
+  mentionsKeywordFold.foldObjectFilter false f
 
-partial def playerExprMentionsKeyword : PlayerExpr → Bool
-  | .matching _ p => playerPredMentionsKeyword p
-  | .controllerOf oe | .ownerOf oe => objExprMentionsKeyword oe
-  | .chosenBy _ _ pf => playerPredMentionsKeyword pf.pred
-  | _ => false
+def condMentionsKeyword (c : Condition) : Bool :=
+  mentionsKeywordFold.foldCondition false c
 
-partial def condMentionsKeyword : Condition → Bool
-  | .cmp _ a b => valExprMentionsKeyword a || valExprMentionsKeyword b
-  | .exists oe => objExprMentionsKeyword oe
-  | .forAll oe p => objExprMentionsKeyword oe || predMentionsKeyword p
-  | .playerPred pe p => playerExprMentionsKeyword pe || playerPredMentionsKeyword p
-  | .all cs | .any cs => cs.any condMentionsKeyword
-  | .not c => condMentionsKeyword c
-  | _ => false
+private def readsPTFold : ExprFold Bool := {
+  shortCircuit := id
+  onObjectPred := fun p acc => acc ||
+    match p with
+    | .stat .power _ _ | .stat .toughness _ _
+    | .statParity .power _ | .statParity .toughness _ => true
+    | _ => false
+  onObjectExpr := fun o acc => acc ||
+    match o with
+    | .extremum _ .power _ | .extremum _ .toughness _ => true
+    | _ => false
+  onValueExpr := fun v acc => acc ||
+    match v with
+    | .objectStat .power _ | .objectStat .toughness _
+    | .aggregate _ (.stat .power) _ | .aggregate _ (.stat .toughness) _ => true
+    | _ => false
+}
 
-end
+def predReadsPT (p : ObjectPred) : Bool :=
+  readsPTFold.foldObjectPred false p
 
-mutual
+def objFilterReadsPT (f : ObjectFilter) : Bool :=
+  readsPTFold.foldObjectFilter false f
 
-partial def predReadsPT : ObjectPred → Bool
-  | .stat .power _ _ | .stat .toughness _ _ => true
-  | .statParity .power _ | .statParity .toughness _ => true
-  | .stat _ _ rhs | .counterCount _ _ rhs => valExprReadsPT rhs
-  | .all ps | .any ps => ps.any predReadsPT
-  | .not inner => predReadsPT inner
-  | .hasAttachment af => predReadsPT af.pred
-  | .controlledBy pf | .ownedBy pf => playerPredReadsPT pf.pred
-  | .combatRole (.attackingPlayer pe) => playerExprReadsPT pe
-  | .combatRole (.blockingObject oe) => objExprReadsPT oe
-  | .attachedTo oe | .shares _ oe => objExprReadsPT oe
-  | .targets (.object oe) => objExprReadsPT oe
-  | .targets (.player pe) => playerExprReadsPT pe
-  | .targets (.either oe pe) => objExprReadsPT oe || playerExprReadsPT pe
-  | .history (.dealtDamageThisTurn _ (some (.player pf)) _) => playerPredReadsPT pf.pred
-  | .history (.dealtDamageThisTurn _ (some (.object f)) _) => predReadsPT f.pred
-  | .history (.dealtDamageThisTurn _ (some (.playerOrObject pf f)) _) =>
-    playerPredReadsPT pf.pred || predReadsPT f.pred
-  | .history (.receivedCounterThisTurn _ (some pf)) => playerPredReadsPT pf.pred
-  | _ => false
+def valExprReadsPT (v : ValueExpr) : Bool :=
+  readsPTFold.foldValueExpr false v
 
-private partial def objExprReadsPT : ObjectExpr → Bool
-  | .inZones zs p =>
-    let ownerPT :=
-      match zs.owner with
-      | .any => false
-      | .matching pf => playerPredReadsPT pf.pred
-      | .ofPlayer pe => playerExprReadsPT pe
-    ownerPT || predReadsPT p
-  | .topOfLibrary pe ve => playerExprReadsPT pe || valExprReadsPT ve
-  | .extremum _ metric oe => metric == .power || metric == .toughness || objExprReadsPT oe
-  | .union es => es.any objExprReadsPT
-  | .diff lhs rhs => objExprReadsPT lhs || objExprReadsPT rhs
-  | .linkedExile oe => objExprReadsPT oe
-  | .filter oe p => objExprReadsPT oe || predReadsPT p
-  | _ => false
-
-partial def valExprReadsPT : ValueExpr → Bool
-  | .objectStat .power _ | .objectStat .toughness _ => true
-  | .aggregate _ (.stat .power) _ | .aggregate _ (.stat .toughness) _ => true
-  | .objectStat _ oe | .counterCount _ oe | .aggregate _ _ oe
-  | .basicLandTypeCount oe | .cardTypeCount oe | .subtypeCount _ oe
-  | .manaSymbols _ oe | .colorCountAmong oe =>
-    objExprReadsPT oe
-  | .playerMetric _ pe => playerExprReadsPT pe
-  | .maxControlled who p => playerPredReadsPT who.pred || predReadsPT p
-  | .binary _ a b => valExprReadsPT a || valExprReadsPT b
-  | _ => false
-
-private partial def playerPredReadsPT : PlayerPred → Bool
-  | .all ps | .anyOf ps => ps.any playerPredReadsPT
-  | .not p => playerPredReadsPT p
-  | .metric _ _ rhs => valExprReadsPT rhs
-  | .controls f v => predReadsPT f.pred || valExprReadsPT v
-  | .matchesExpr pe => playerExprReadsPT pe
-  | _ => false
-
-private partial def playerExprReadsPT : PlayerExpr → Bool
-  | .matching _ p => playerPredReadsPT p
-  | .controllerOf oe | .ownerOf oe => objExprReadsPT oe
-  | .chosenBy _ _ pf => playerPredReadsPT pf.pred
-  | _ => false
-
-partial def condReadsPT : Condition → Bool
-  | .cmp _ a b => valExprReadsPT a || valExprReadsPT b
-  | .exists oe => objExprReadsPT oe
-  | .forAll oe p => objExprReadsPT oe || predReadsPT p
-  | .playerPred pe p => playerExprReadsPT pe || playerPredReadsPT p
-  | .all cs | .any cs => cs.any condReadsPT
-  | .not c => condReadsPT c
-  | _ => false
-
-end
+def condReadsPT (c : Condition) : Bool :=
+  readsPTFold.foldCondition false c
 
 /-- Reconstruct `(leaveTriggerExile, linkedExile)` recorded on departed source
 `sid` from `g.events` (CR 607.2a). -/

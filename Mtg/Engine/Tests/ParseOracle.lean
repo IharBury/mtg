@@ -1513,5 +1513,92 @@ private def roundTripsOracleCard (raw : String) : Bool :=
     | .error _ => false
   | .error _ => false
 
+/-! ### Phase 11: `normalizeBoundVars` Outer-Scope Mapping & Parser `ExprFold`/`ExprTransform` -/
+
+-- `normalizeBoundVars` maps outer-scope fields (`cost`, `condition?`, `costReductions`, `tag?`,
+-- `pattern`, `interveningIf?`, `effect.targets`) under `trEnv` on nested `ActivatedAbility`,
+-- `TriggeredAbility`, and `.queueReflexiveTrigger`, while still resetting inner `effect.body` depth.
+#guard
+  let innerBody : Instruction :=
+    .bind ⟨9⟩ (Instruction.drawFixed 1)
+      (Instruction.ifThen (.stepSucceeded ⟨9⟩) (Instruction.gainLifeFixed 1))
+  let expectedInnerBody : Instruction :=
+    .bind ⟨0⟩ (Instruction.drawFixed 1)
+      (Instruction.ifThen (.stepSucceeded ⟨0⟩) (Instruction.gainLifeFixed 1))
+  let actAb : ActivatedAbility := {
+    cost := CostSpec.ofItem (.payLife (.stepMetric .movedCount ⟨5⟩))
+    condition? := some (.stepSucceeded ⟨5⟩)
+    costReductions := #[{ amount := .stepMetric .movedCount ⟨5⟩ }]
+    tag? := some (.equip (some (.sameAs (.stepVar ⟨5⟩))))
+    effect := {
+      targets := TargetSpec.single {
+        domain := .object .battlefield (.sameAs (.stepVar ⟨5⟩))
+        count := .upToX
+        xBound? := some (.stepMetric .movedCount ⟨5⟩)
+      }
+      body := innerBody
+    }
+  }
+  let trigAb : TriggeredAbility := {
+    word := .when
+    pattern := .zoneChange (.sameAs (.stepVar ⟨5⟩)) .any .any
+    interveningIf? := some (.stepSucceeded ⟨5⟩)
+    effect := {
+      targets := TargetSpec.single {
+        domain := .object .battlefield (.sameAs (.stepVar ⟨5⟩))
+        count := .upToX
+        xBound? := some (.stepMetric .movedCount ⟨5⟩)
+      }
+      body := innerBody
+    }
+  }
+  let outer : Instruction :=
+    .bind ⟨5⟩ (Instruction.drawFixed 1) (.seq #[
+      .installEffect (.applyContinuous .untilEndOfTurn .this (.grantActivated #[actAb])),
+      .installEffect (.applyContinuous .untilEndOfTurn .this (.grantTriggered #[trigAb])),
+      .queueReflexiveTrigger trigAb,
+      .installEffect (.createDelayedTrigger {
+        pattern := .zoneChange (.sameAs (.stepVar ⟨5⟩)) .any .any
+        effect := { body := .moveZone (.stepObjects ⟨5⟩) .exile .exile {} }
+      })
+    ])
+  let expectedAct : ActivatedAbility := {
+    cost := CostSpec.ofItem (.payLife (.stepMetric .movedCount ⟨0⟩))
+    condition? := some (.stepSucceeded ⟨0⟩)
+    costReductions := #[{ amount := .stepMetric .movedCount ⟨0⟩ }]
+    tag? := some (.equip (some (.sameAs (.stepVar ⟨0⟩))))
+    effect := {
+      targets := TargetSpec.single {
+        domain := .object .battlefield (.sameAs (.stepVar ⟨0⟩))
+        count := .upToX
+        xBound? := some (.stepMetric .movedCount ⟨0⟩)
+      }
+      body := expectedInnerBody
+    }
+  }
+  let expectedTrig : TriggeredAbility := {
+    word := .when
+    pattern := .zoneChange (.sameAs (.stepVar ⟨0⟩)) .any .any
+    interveningIf? := some (.stepSucceeded ⟨0⟩)
+    effect := {
+      targets := TargetSpec.single {
+        domain := .object .battlefield (.sameAs (.stepVar ⟨0⟩))
+        count := .upToX
+        xBound? := some (.stepMetric .movedCount ⟨0⟩)
+      }
+      body := expectedInnerBody
+    }
+  }
+  Parser.normalizeBoundVars outer ==
+    .bind ⟨0⟩ (Instruction.drawFixed 1) (.seq #[
+      .installEffect (.applyContinuous .untilEndOfTurn .this (.grantActivated #[expectedAct])),
+      .installEffect (.applyContinuous .untilEndOfTurn .this (.grantTriggered #[expectedTrig])),
+      .queueReflexiveTrigger expectedTrig,
+      .installEffect (.createDelayedTrigger {
+        pattern := .zoneChange (.sameAs (.stepVar ⟨0⟩)) .any .any
+        effect := { body := .moveZone (.stepObjects ⟨0⟩) .exile .exile {} }
+      })
+    ])
+
 end Mtg.Engine.Tests
 

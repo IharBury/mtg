@@ -928,6 +928,39 @@ private def addToZone (g : Game) (card : CardDef) (owner : PlayerId) (z : Zone)
   let nestedSkipOk :=
     gNestAtk.waitingTriggers.size == 1 &&
     gNestAtk.waitingTriggers[0]!.lastKnownPower.isNone
-  onceEventAmtOk && perPlayerEventAmtOk && warNoOverwriteOk && warLkiPowerOk && nestedSkipOk
+  -- Phase 11: batched `.attacks` trigger creating a delayed trigger whose effect reads `.eventAmount`
+  -- must NOT leak into `triggerUsesEventAmount` (`skipDelayed := fun _ => true`), preserving
+  -- `lastKnownPower == none` and a departed source's true LKI power.
+  let delSpec : DelayedTriggerSpec := {
+    pattern := .damageDealt (.hasType .creature) (.player .any) true
+    duration := .untilEndOfTurn
+    effect := { body := Instruction.draw .eventAmount .you }
+  }
+  let delayedAtkWarlord := mkCreature "Delayed EventAmt Warlord" #[.warrior] (p := 5) (t := 5) (triggers := #[
+    TriggeredAbility.mkTrigger
+      (.attacks (.all #[.hasType .creature, .controlledBy .you]) (.player .any))
+      { body := .seq #[
+          .installEffect (.createDelayedTrigger delSpec),
+          Instruction.dealDamage (.players (.matching .opponent .any)) (.objectStat .power .this)
+        ] }
+      (grouping := .perPlayerInBatch)
+  ])
+  let gDel0 := quietGame (addPermanent (addPermanent afterDraw delayedAtkWarlord p0 p0) bear p0 p0)
+  let delObj := namedPerm gDel0 "Delayed EventAmt Warlord"
+  let delSnap := gDel0.snapshot delObj
+  let dBearSnap := gDel0.snapshot (namedPerm gDel0 "Partner Bear")
+  let delLifeBefore := lifeOf gDel0 p1
+  let gDelAtk := gDel0.record (GameEvent.attackersDeclared gDel0.turnNumber p0
+    #[(delSnap, .player p1), (dBearSnap, .player p1)])
+  let delayedSkipOk :=
+    gDelAtk.waitingTriggers.size == 1 &&
+    gDelAtk.waitingTriggers[0]!.lastKnownPower.isNone
+  let gDelStack := gDelAtk.receivePriority p0
+  let gDelDead := gDelStack.moveToOwnerGraveyard (gDelStack.object! delObj.id) "dies"
+    (verb := some .destroy) (cause := some testCause)
+  let gDelRes := gDelDead.resolveTop
+  let delayedLkiPowerOk := lifeOf gDelRes p1 == delLifeBefore - 5
+  onceEventAmtOk && perPlayerEventAmtOk && warNoOverwriteOk && warLkiPowerOk &&
+    nestedSkipOk && delayedSkipOk && delayedLkiPowerOk
 
 end Mtg.Engine.Tests.TriggeredAbilitiesSuite

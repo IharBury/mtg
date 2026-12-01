@@ -23,7 +23,11 @@ namespace Mtg.Engine
 structure AstFold (α : Type) where
   expr : ExprFold α := {}
   onKeyword : KeywordAbility → α → α := fun _ acc => acc
+  onRecipientExpr : RecipientExpr → α → α := fun _ acc => acc
+  skipEffect : Effect → Bool := fun _ => false
+  skipActivated : ActivatedAbility → Bool := fun _ => false
   skipTriggered : TriggeredAbility → Bool := fun _ => false
+  skipDelayed : DelayedTriggerSpec → Bool := fun _ => false
   /-- When `skipBoundBody v` is true, skip the body lexically shadowed by `v`
   in `.bind v _ cont`, `.forEach _ v body`, and `.optional _ (some { bindVar? := some v, .. })`. -/
   skipBoundBody : VarId → Bool := fun _ => false
@@ -454,13 +458,17 @@ def foldEnterMods {α : Type} (f : AstFold α) (acc : α) (m : EnterMods) : α :
   let acc := f.foldArray f.foldKeywordAbility acc m.grantKeywordsUntilEot
   f.foldOption f.foldDelayedTokenAction acc m.delayedAction?
 
-def foldRecipientExpr {α : Type} (f : AstFold α) (acc : α) : RecipientExpr → α
-  | .objects o => f.expr.foldObjectExpr acc o
-  | .players p => f.expr.foldPlayerExpr acc p
-  | .both o p =>
-    let acc := f.expr.foldObjectExpr acc o
-    if f.sc acc then acc else f.expr.foldPlayerExpr acc p
-  | .targetSlot _ | .allTargets => acc
+def foldRecipientExpr {α : Type} (f : AstFold α) (acc : α) (r : RecipientExpr) : α :=
+  let acc := f.onRecipientExpr r acc
+  if f.sc acc then acc
+  else
+    match r with
+    | .objects o => f.expr.foldObjectExpr acc o
+    | .players p => f.expr.foldPlayerExpr acc p
+    | .both o p =>
+      let acc := f.expr.foldObjectExpr acc o
+      if f.sc acc then acc else f.expr.foldPlayerExpr acc p
+    | .targetSlot _ | .allTargets => acc
 
 def foldDamageOp {α : Type} (f : AstFold α) (acc : α) : DamageOp → α
   | .deal src to amt _ =>
@@ -694,10 +702,12 @@ partial def foldCreateOp {α : Type} (f : AstFold α) (acc : α) : CreateOp → 
 
 partial def foldDelayedTriggerSpec {α : Type} (f : AstFold α) (acc : α)
     (d : DelayedTriggerSpec) : α :=
-  let acc := f.foldTriggerPattern acc d.pattern
-  let acc := if f.sc acc then acc else f.expr.foldDurationExpr acc d.duration
-  let acc := f.foldOption f.expr.foldCondition acc d.interveningIf?
-  if f.sc acc then acc else foldEffect f acc d.effect
+  if f.skipDelayed d then acc
+  else
+    let acc := f.foldTriggerPattern acc d.pattern
+    let acc := if f.sc acc then acc else f.expr.foldDurationExpr acc d.duration
+    let acc := f.foldOption f.expr.foldCondition acc d.interveningIf?
+    if f.sc acc then acc else foldEffect f acc d.effect
 
 partial def foldModalSpec {α : Type} (f : AstFold α) (acc : α) (m : ModalSpec) : α :=
   let acc := f.expr.foldValueExpr acc m.minModes
@@ -763,16 +773,20 @@ partial def foldInstruction {α : Type} (f : AstFold α) (acc : α) : Instructio
     if f.sc acc || f.skipBoundBody v then acc else foldInstruction f acc body
 
 partial def foldEffect {α : Type} (f : AstFold α) (acc : α) (eff : Effect) : α :=
-  let acc := f.foldTargetSpec acc eff.targets
-  if f.sc acc then acc else foldInstruction f acc eff.body
+  if f.skipEffect eff then acc
+  else
+    let acc := f.foldTargetSpec acc eff.targets
+    if f.sc acc then acc else foldInstruction f acc eff.body
 
 partial def foldActivatedAbility {α : Type} (f : AstFold α) (acc : α)
     (ab : ActivatedAbility) : α :=
-  let acc := f.foldCostSpec acc ab.cost
-  let acc := if f.sc acc then acc else foldEffect f acc ab.effect
-  let acc := f.foldOption f.expr.foldCondition acc ab.condition?
-  let acc := f.foldArray f.foldActivationCostReduction acc ab.costReductions
-  f.foldOption f.foldActivationMechanicTag acc ab.tag?
+  if f.skipActivated ab then acc
+  else
+    let acc := f.foldCostSpec acc ab.cost
+    let acc := if f.sc acc then acc else foldEffect f acc ab.effect
+    let acc := f.foldOption f.expr.foldCondition acc ab.condition?
+    let acc := f.foldArray f.foldActivationCostReduction acc ab.costReductions
+    f.foldOption f.foldActivationMechanicTag acc ab.tag?
 
 partial def foldTriggeredAbility {α : Type} (f : AstFold α) (acc : α)
     (ab : TriggeredAbility) : α :=
@@ -851,6 +865,8 @@ structure AstTransform where
   /-- Optional override on `TriggeredAbility` (e.g., resetting lexical binder depth in
   granted triggered abilities). -/
   onTriggeredAbility? : TriggeredAbility → Option TriggeredAbility := fun _ => none
+  /-- Optional override on `DelayedTriggerSpec` (e.g., custom scoping of delayed triggers). -/
+  onDelayedTriggerSpec? : DelayedTriggerSpec → Option DelayedTriggerSpec := fun _ => none
 
 namespace AstTransform
 
@@ -1521,11 +1537,14 @@ partial def mapCreateOp (tr : AstTransform) : CreateOp → CreateOp
 
 partial def mapDelayedTriggerSpec (tr : AstTransform)
     (d : DelayedTriggerSpec) : DelayedTriggerSpec :=
-  { d with
-    pattern := tr.mapTriggerPattern d.pattern
-    duration := tr.expr.mapDurationExpr d.duration
-    interveningIf? := d.interveningIf?.map tr.expr.mapCondition
-    effect := mapEffect tr d.effect }
+  match tr.onDelayedTriggerSpec? d with
+  | some custom => custom
+  | none =>
+    { d with
+      pattern := tr.mapTriggerPattern d.pattern
+      duration := tr.expr.mapDurationExpr d.duration
+      interveningIf? := d.interveningIf?.map tr.expr.mapCondition
+      effect := mapEffect tr d.effect }
 
 partial def mapModalSpec (tr : AstTransform) (m : ModalSpec) : ModalSpec :=
   { m with

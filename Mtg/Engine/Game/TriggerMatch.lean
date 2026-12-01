@@ -678,10 +678,10 @@ control-lost, and counter placement including Saga chapters and plan thresholds
       | _, _ => pure ()
   return hits
 
-/-- Whether a triggered ability's intervening-if clause or effect (excluding nested triggered
-abilities) reads `ValueExpr.eventAmount` (e.g. `"each player mills that many cards"` on a batched
-attack trigger), gating whether batch attacker counts populate `lastKnownPower` instead of
-overwriting a departed source's last-known power. -/
+/-- Whether a triggered ability's intervening-if clause or effect (excluding nested triggered,
+delayed, and activated abilities) reads `ValueExpr.eventAmount` (e.g. `"each player mills that
+many cards"` on a batched attack trigger), gating whether batch attacker counts populate
+`lastKnownPower` instead of overwriting a departed source's last-known power. -/
 private def triggerUsesEventAmount (ab : TriggeredAbility) : Bool :=
   let fold : AstFold Bool := {
     expr := {
@@ -691,7 +691,9 @@ private def triggerUsesEventAmount (ab : TriggeredAbility) : Bool :=
         | .eventAmount => true
         | _ => acc
     }
+    skipActivated := fun _ => true
     skipTriggered := fun _ => true
+    skipDelayed := fun _ => true
   }
   fold.foldOption fold.expr.foldCondition false ab.interveningIf? ||
     fold.foldEffect false ab.effect

@@ -359,28 +359,20 @@ partial def parseObjWithCtx (ctx : DiscourseCtx) (raw : String) :
       else ctx.resolveObjectAnaphor? baseStr
     if let some baseObj := baseObj? then
       if let some np := parseNounPhrase predStr then
-        let pred0 :=
-          match ctx.lastActionVar? with
-          | some v =>
-            let rec rebindStepVar : ObjectPred → ObjectPred
-              | .sameAs (.stepVar _) => .sameAs (.stepVar v)
-              | .all ps => .all (ps.map rebindStepVar)
-              | .any ps => .any (ps.map rebindStepVar)
-              | .not p => .not (rebindStepVar p)
-              | p => p
-            rebindStepVar np.filter.pred
-          | none => np.filter.pred
         let pred' :=
-          match ctx.lastPlayer? with
-          | some lp =>
-            let rec substThatOwner : ObjectPred → ObjectPred
-              | .ownedBy { relation := .anyPlayer, pred := .thatPlayer } => .ownedBy (.ofExpr lp)
-              | .all ps => .all (ps.map substThatOwner)
-              | .any ps => .any (ps.map substThatOwner)
-              | .not p => .not (substThatOwner p)
-              | p => p
-            substThatOwner pred0
-          | none => pred0
+          if ctx.lastActionVar?.isNone && ctx.lastPlayer?.isNone then np.filter.pred
+          else
+            let tr : ExprTransform := {
+              onObjectPred := fun (p : ObjectPred) =>
+                let p : ObjectPred :=
+                  match p, ctx.lastActionVar? with
+                  | .sameAs (.stepVar _), some v => .sameAs (.stepVar v)
+                  | _, _ => p
+                match p, ctx.lastPlayer? with
+                | .ownedBy { relation := .anyPlayer, pred := .thatPlayer }, some lp => .ownedBy (.ofExpr lp)
+                | _, _ => p
+            }
+            tr.mapObjectPred np.filter.pred
         return some (.filter baseObj pred', ctx)
   -- `"<np> other than those cards/objects"` (`Command the Stage`) — skip target phrases (`Secret Invasion`)
   if !l.contains "target " then
@@ -482,26 +474,16 @@ partial def parseObjWithCtx (ctx : DiscourseCtx) (raw : String) :
         return some (.inZones zs' pred', c2)
       let pred0 :=
         if ctx.isSpell then
-          match ctx.lastTargetSlot? with
-          | some slot =>
-            let rec replaceOtherThis : ObjectPred → ObjectPred
-              | .otherThan .this => .otherThan (.target slot)
-              | .all ps => .all (ps.map replaceOtherThis)
-              | .any ps => .any (ps.map replaceOtherThis)
-              | .not p => .not (replaceOtherThis p)
-              | p => p
-            replaceOtherThis np.filter.pred
-          | none =>
-            match ctx.lastActionVar? with
-            | some v =>
-              let rec replaceOtherThisStep : ObjectPred → ObjectPred
-                | .otherThan .this => .otherThan (.stepVar v)
-                | .all ps => .all (ps.map replaceOtherThisStep)
-                | .any ps => .any (ps.map replaceOtherThisStep)
-                | .not p => .not (replaceOtherThisStep p)
-                | p => p
-              replaceOtherThisStep np.filter.pred
-            | none => np.filter.pred
+          let replRef? : Option ObjectRef :=
+            match ctx.lastTargetSlot?, ctx.lastActionVar? with
+            | some slot, _ => some (.target slot)
+            | none, some v => some (.stepVar v)
+            | none, none => none
+          match replRef? with
+          | some ref =>
+            ({ onObjectPred := fun | .otherThan .this => .otherThan ref | p => p } : ExprTransform).mapObjectPred
+              np.filter.pred
+          | none => np.filter.pred
         else np.filter.pred
       return some (.inZones zs0 pred0, ctx)
   return none
