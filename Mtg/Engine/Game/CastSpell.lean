@@ -221,7 +221,7 @@ def announceMode (g : Game) (p : PlayerId) (mode : Nat) : Except String Game := 
     | .spell =>
       let some spell := g.findObject? prop.spellId | throw "The spell left the stack"
       let face := g.baseCard spell
-      if !isModalSpellFace face then
+      if !face.isModal then
         throw "That spell is not modal (CR 700.2)"
       let effModes := g.evalSpellModes p spell
       let some effect := effModes[mode]? | throw "No such mode (CR 700.2)"

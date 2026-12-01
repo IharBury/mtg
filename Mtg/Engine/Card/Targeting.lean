@@ -405,7 +405,13 @@ def TargetSlot.renderOracle (ctx : PrintCtx) (slot : TargetSlot) : String :=
       if pf == PlayerFilter.opponent then slot.domain.substituteOpponent .thatPlayer
       else slot.domain
     | none => slot.domain
-  let qPfx := slot.count.quantifierPrefix
+  let qPfx :=
+    if slot.xBound? == some .eventAmount then
+      match slot.count with
+      | .upToX => "up to that many"
+      | .exactX => "that many"
+      | _ => slot.count.quantifierPrefix
+    else slot.count.quantifierPrefix
   let core : String :=
     match domain with
     | .anyTarget .any =>
@@ -745,6 +751,30 @@ def asAnyNumber (ts : TargetSpec) : TargetSpec :=
   if ts.slots.size == 1 then
     { ts with slots := #[{ ts.slots[0]! with count := .anyNumber }] }
   else ts
+
+/-- Refine a single-slot `TargetSpec` to target `"up to that many"` targets
+capped dynamically by `ValueExpr.eventAmount` (CR 603.3d / 608.2b). -/
+def asUpToEventAmount (ts : TargetSpec) : TargetSpec :=
+  if ts.slots.size == 1 then
+    { ts with slots := #[{ ts.slots[0]! with count := .upToX, xBound? := some .eventAmount }] }
+  else ts
+
+/-- True when any slot caps its target count dynamically via `ValueExpr.eventAmount`. -/
+def hasEventAmountBound (ts : TargetSpec) : Bool :=
+  ts.slots.any (·.xBound? == some .eventAmount)
+
+/-- Materialize any `xBound? == some .eventAmount` slot using concrete `amt`. -/
+def resolveEventAmountBounds (ts : TargetSpec) (amt : Nat) : TargetSpec :=
+  { ts with
+    slots := ts.slots.map fun s =>
+      if s.xBound? == some .eventAmount then
+        let count' :=
+          match s.count with
+          | .upToX => .upTo amt
+          | .exactX => .exact amt
+          | other => other
+        { s with count := count', xBound? := Option.none }
+      else s }
 
 /-- Single-slot divided-damage targeting specification (CR 601.2d):
 `amount` damage divided among one to `maxTargets` targets matching `domain`. -/

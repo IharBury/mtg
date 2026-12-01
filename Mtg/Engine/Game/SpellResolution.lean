@@ -463,9 +463,8 @@ def resolveTop (g : Game) : Game :=
           let chosenSpellModes : Array Nat :=
             if entry.extraModes.isEmpty then entry.chosenMode.toArray
             else (entry.chosenMode.toArray ++ entry.extraModes).qsort (· < ·)
-          let bc := g.baseCard obj
           let modeEffects : Array Effect :=
-            if entry.extraModes.isEmpty || isReturnUpToTwoGyModal bc then
+            if entry.extraModes.isEmpty then
               (g.spellEffectOf obj entry.chosenMode entry.extraModes (kicked := kicked)).toArray
             else
               let evalModes := g.evalSpellModes entry.controller obj

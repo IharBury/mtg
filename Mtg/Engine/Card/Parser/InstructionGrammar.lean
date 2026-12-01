@@ -665,26 +665,13 @@ private def tryParseModalEffect? (cleaned : String) (opts : EffectParseOpts)
     let hdrLow := lower hdr
     if hdrLow.contains "return those cards from your graveyard to your hand" &&
         modeTexts.all (fun m => (lower (cleanClause m)).startsWith "target ") then
-      let mut typePreds : Array ObjectPred := #[]
+      let some baseSpec := parseModalHeader? hdr | return none
+      let mut modes : Array Effect := #[]
       for mTxt in modeTexts do
-        if let some np := parseNounPhrase (cleanClause mTxt) then
-          let cleanedPred :=
-            match np.filter.pred with
-            | .all ps =>
-              let kept := ps.filter (· != .isKind .card)
-              match kept.toList with | [p] => p | _ => .all kept
-            | p => p
-          typePreds := typePreds.push cleanedPred
-      if !typePreds.isEmpty then
-        let maxN : Nat :=
-          if hdrLow.contains "up to two" then 2
-          else if hdrLow.contains "up to three" then 3
-          else 1
-        let slot : TargetSlot := {
-          domain := .object .yourGraveyard (.all #[.any typePreds, .isKind .card])
-          count := .upTo maxN
-        }
-        return some { targets := TargetSpec.single slot, body := .moveZone .allTargets (.hand .controller) .returnToHand {} }
+        let some mEff := recParse s!"Return {cleanClause mTxt} from your graveyard to your hand" opts | return none
+        modes := modes.push mEff
+      if !modes.isEmpty then
+        return some { targets := .none, body := .chooseModes { baseSpec with modes } }
     let some baseSpec := parseModalHeader? hdr | return none
     let mut modes : Array Effect := #[]
     for mTxt in modeTexts do

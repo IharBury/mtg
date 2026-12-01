@@ -2206,7 +2206,7 @@ def modifyTopInterpCont (g : Game) (f : InterpCont → Option InterpCont) : Game
 /-- Deliver a boolean answer (and optional repetition count) to the topmost `TaskFrame.interp`. -/
 def deliverBoolChoice (g : Game) (ans : Bool) (times : Nat := 1) : Game :=
   g.modifyTopInterpCont fun
-    | .onBoolChoice onYes onNo _ _ => some (.onBoolChoice onYes onNo (some ans) times)
+    | .onBoolChoice onYes onNo _ _ thenIf? => some (.onBoolChoice onYes onNo (some ans) times thenIf?)
     | .afterOptionalCost who cost onYes onNo sIdx maxEx _ _ =>
       some (.afterOptionalCost who cost onYes onNo sIdx maxEx (some ans) times)
     | .unlessPays payer ifUnpaid _ => some (.unlessPays payer ifUnpaid (some ans))
@@ -2279,7 +2279,7 @@ def deliverInterpDecline (g : Game) (departingPlayer? : Option PlayerId := none)
   | some st =>
     let hasRemainingWork : Bool :=
       match st.stack.back? with
-      | some (.onBoolChoice _ onNo _ _) => onNo != .noop
+      | some (.onBoolChoice _ onNo _ _ _) => onNo != .noop
       | some (.afterOptionalCost _ _ _ onNo _ _ _ _) => onNo != .noop
       | some (.unlessPays _ ifUnpaid _) => ifUnpaid != .noop
       | some (.collectPlayersChoice ..) => true
@@ -2289,8 +2289,8 @@ def deliverInterpDecline (g : Game) (departingPlayer? : Option PlayerId := none)
       g.dropTopInterp
     else
       match st.stack.back? with
-      | some (.onBoolChoice onYes onNo _ _) =>
-        g.updateTopInterp { st with stack := st.stack.pop.push (.onBoolChoice onYes onNo (some false) 0) }
+      | some (.onBoolChoice onYes onNo _ _ thenIf?) =>
+        g.updateTopInterp { st with stack := st.stack.pop.push (.onBoolChoice onYes onNo (some false) 0 thenIf?) }
       | some (.afterOptionalCost who cost onYes onNo sIdx maxEx _ _) =>
         g.updateTopInterp { st with stack := st.stack.pop.push (.afterOptionalCost who cost onYes onNo sIdx maxEx (some false) 0) }
       | some (.unlessPays payer ifUnpaid _) =>

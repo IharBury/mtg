@@ -1,7 +1,10 @@
 import Mtg.Engine.Tests.Events.Common
 import Mtg.Engine.Tests.Events.Part0
 import Mtg.Engine.Tests.Events.Part1
-import Mtg.Engine.Tests.Events.Part2
+import Mtg.Engine.Tests.Events.Part2a
+import Mtg.Engine.Tests.Events.Part2b
+import Mtg.Engine.Tests.Events.Part2c
+import Mtg.Engine.Tests.Events.Part2d
 import Mtg.Engine.Tests.Events.Part3
 import Mtg.Engine.Tests.Events.Part4
 import Mtg.Engine.Tests.Events.Part5

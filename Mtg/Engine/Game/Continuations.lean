@@ -158,7 +158,7 @@ partial def stepPostStep (g : Game) (step : PostStep) : Game :=
                   g.change (.pending (.chooseMode p))
                 else if !validChosen.isEmpty then
                   g.afterModesChosen p
-                else if isReturnUpToTwoGyModal face || face.allowsZeroTargets then
+                else if face.allowsZeroTargets then
                   g.change (.pending (.chooseMode p))
                 else
                   promptIfTriggersNeedTargets

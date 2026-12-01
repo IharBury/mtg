@@ -1,0 +1,706 @@
+import Mtg.Engine.Game.Interpreter.MoveZone
+import Mtg.Engine.Game.Interpreter.Permanent
+import Mtg.Engine.Game.Interpreter.DamageLife
+import Mtg.Engine.Game.Interpreter.Player
+
+/-!
+# Interpreter Continuation Step (`InterpCont` Dispatch)
+
+Handles popped `InterpCont` frames when the active instruction queue finishes,
+resuming multi-step loops, interactive choices, bindings, and conditional branches.
+-/
+
+namespace Mtg.Engine
+namespace Game
+
+/-- Execute one popped `InterpCont` continuation frame in the resumable
+instruction machine. -/
+def stepInterpCont (g : Game) (ctx : InterpCtx) (queue : Array Instruction)
+    (pc : Nat) (stack : Array InterpCont) (cont : InterpCont) :
+    Game × InterpState := Id.run do
+  let mut g := g
+  let mut ctx := ctx
+  let mut queue := queue
+  let mut pc := pc
+  let mut stack := stack
+  match cont with
+  | .seqRest rest nextPc bumpEid =>
+    if bumpEid && g.currentResolvingContext?.isSome then
+      let id : EffectId := ⟨max 1 g.nextEffectId⟩
+      g := g.change (.nextEffectId (id.raw + 1))
+      ctx := { ctx with oneShotEffectId := id }
+    queue := rest
+    pc := nextPc
+  | .afterDiscoverLoop p maxMv missed cause pendingFromId? =>
+    let (g1, ov?, conts) := execDiscoverLoop g p maxMv missed cause pendingFromId?
+    g := g1
+    if let some ov := ov? then
+      let (g2, st') := deliverStepOutcomeOverride g stack ov
+      g := g2; stack := st'
+    if !conts.isEmpty then
+      let pushAbove := conts.any fun
+        | .afterDiscoverLoop .. | .afterDiscoverCast .. => true
+        | _ => false
+      match stack.back? with
+      | some (bc@(.bindClose ..)) =>
+        if pushAbove then stack := stack ++ conts
+        else stack := (stack.pop ++ conts).push bc
+      | _ => stack := stack ++ conts
+  | .afterDiscoverCast p hitId missed cause =>
+    let env := interpEnv g ctx
+    if (g.findObject? hitId).any (·.zone == .exile) then
+      let (g1, paused) := g.withBatchReturn (some cause) fun g =>
+        let g := execMoveLoopStep g env ctx #[hitId] (.hand .owner) .put {} cause
+        (g, g.sbaPaused)
+      g := g1
+      if !missed.isEmpty then
+        if paused then
+          stack := stack.push (.afterRevealUntil p missed false #[] cause)
+        else
+          g := g.restBottomCards p missed false (cause := some cause)
+    else if !missed.isEmpty then
+      g := g.restBottomCards p missed false (cause := some cause)
+  | .bindClose v startEventIdx stepEffectId body override? =>
+    let outcome := g.summarizeStepOutcome startEventIdx stepEffectId override?
+    g := g.change (.bindStepOutcome v outcome)
+    let shareCause : Bool :=
+      match body with
+      | .installEffect (.createDelayedTrigger ..) => true
+      | .life (.lose _ (.aggregate .sum (.stat .manaValue) (.stepObjects _))) => true
+      | .player (.drawCards _ (.stepMetric .movedCount _)) => true
+      | .ifCond _ (.moveZone (.stepObjects _) ..) _ => true
+      | _ => false
+    if shareCause then
+      ctx := { ctx with oneShotEffectId := stepEffectId }
+    else if g.currentResolvingContext?.isSome then
+      let id : EffectId := ⟨max 1 g.nextEffectId⟩
+      g := g.change (.nextEffectId (id.raw + 1))
+      ctx := { ctx with oneShotEffectId := id }
+    else
+      ctx := { ctx with oneShotEffectId := ⟨0⟩ }
+    queue := #[body]; pc := 0
+  | .ifStepSucceeded startEventIdx stepEffectId onTrue onFalse bindVar? =>
+    let outcome := g.summarizeStepOutcome startEventIdx stepEffectId none
+    if g.currentResolvingContext?.isSome then
+      let id : EffectId := ⟨max 1 g.nextEffectId⟩
+      g := g.change (.nextEffectId (id.raw + 1))
+      ctx := { ctx with oneShotEffectId := id }
+    else
+      ctx := { ctx with oneShotEffectId := ⟨0⟩ }
+    if outcome.succeeded then
+      if let some v := bindVar? then
+        g := g.change (.bindStepOutcome v outcome)
+      if onTrue != .noop then
+        queue := #[onTrue]; pc := 0
+    else if onFalse != .noop then
+      queue := #[onFalse]; pc := 0
+  | .unlinkExileAfterMove srcIds movedIds =>
+    g := unlinkExileIds g srcIds movedIds
+  | .forEachPlayerRest v players body =>
+    let living := players.filter g.stillInGame
+    match living[0]? with
+    | none => pure ()
+    | some p =>
+      let rem := living.extract 1 living.size
+      if !rem.isEmpty then
+        stack := stack.push (.forEachPlayerRest v rem body)
+      g := g.change (.bindStepOutcome v { players := #[p], succeeded := true })
+      queue := #[body]; pc := 0
+  | .forEachObjectRest v objects body =>
+    match objects[0]? with
+    | none => pure ()
+    | some oid =>
+      let rem := objects.extract 1 objects.size
+      if !rem.isEmpty then
+        stack := stack.push (.forEachObjectRest v rem body)
+      g := g.change (.bindStepOutcome v { objects := #[oid], succeeded := true })
+      queue := #[body]; pc := 0
+  | .repeatRest remaining body =>
+    if remaining > 0 then
+      if remaining > 1 then
+        stack := stack.push (.repeatRest (remaining - 1) body)
+      queue := #[body]; pc := 0
+  | .onBoolChoice onYes onNo answer? times thenIf? =>
+    if answer?.getD false then
+      match thenIf? with
+      | some follow =>
+        let id : EffectId := ⟨max 1 g.nextEffectId⟩
+        g := g.change (.nextEffectId (id.raw + 1))
+        stack := stack.push (.ifStepSucceeded g.events.size id follow .noop none)
+        ctx := { ctx with oneShotEffectId := id }
+        queue := #[onYes]; pc := 0
+      | none =>
+        match onYes with
+        | .queueReflexiveTrigger _ =>
+          ctx := { ctx with lastKnownPower := some (Int.ofNat times) }
+        | _ =>
+          if times > 1 then
+            stack := stack.push (.repeatRest (times - 1) onYes)
+        queue := #[onYes]; pc := 0
+    else if onNo != .noop then
+      queue := #[onNo]; pc := 0
+  | .chooseBranch branches _ chosenIdx? recordUnused? =>
+    let idx := chosenIdx?.getD 0
+    let mut canRun := true
+    if let some (srcId, lifetime) := recordUnused? then
+      let chosen := if lifetime then g.modesChosenEver srcId else g.modesChosenThisTurn srcId
+      if chosen.contains idx || chosen.size >= branches.size then
+        g := g.logMsg "all three modes have been chosen. The ability is removed from the stack with no effect"
+        canRun := false
+      else if (g.findObject? srcId).any (·.isOnBattlefield) then
+        g := g.record (GameEvent.triggerModeChosen g.turnNumber srcId idx (lifetime := lifetime))
+    if canRun then
+      if let some br := branches[idx]? then
+        queue := #[br]; pc := 0
+  | .unlessPays _ ifUnpaid paid? =>
+    if !(paid?.getD false) then
+      queue := #[ifUnpaid]; pc := 0
+  | .afterOptionalCost who cost onYes onNo startEventIdx maxExtra accepted? paidTimes =>
+    if accepted?.getD false then
+      let outcome := g.summarizeStepOutcome startEventIdx ⟨0⟩ none
+      if let some bv := cost.bindVar? then
+        g := g.change (.bindStepOutcome bv outcome)
+      let isSacCost := cost.items.any fun | .sacrifice .. => true | _ => false
+      if isSacCost && !outcome.objects.isEmpty then
+        ctx := { ctx with lastKnownPower := some outcome.sumPower }
+      match onYes with
+      | .queueReflexiveTrigger _ =>
+        if !isSacCost then
+          ctx := { ctx with lastKnownPower := some (Int.ofNat paidTimes) }
+      | _ =>
+        if paidTimes > 1 then
+          stack := stack.push (.repeatRest (paidTimes - 1) onYes)
+        else if maxExtra > 0 then
+          stack := stack.push (.repeatOptional who (some cost) onYes maxExtra)
+      queue := #[onYes]; pc := 0
+    else if onNo != .noop then
+      queue := #[onNo]; pc := 0
+  | .repeatOptional who cost? onYes remaining =>
+    if remaining > 0 then
+      queue := #[.optional who cost? onYes .noop remaining]; pc := 0
+  | .onObjectsChoice action chosen? =>
+    let ids := chosen?.getD #[]
+    match action with
+    | .tapObjects _ =>
+      if !ids.isEmpty then
+        let cause := interpCause g ctx
+        g := g.withBatch (some cause) fun g =>
+          ids.foldl (fun g id =>
+            match g.findObject? id with
+            | some o => if o.isOnBattlefield && !o.status.tapped then g.becomeTapped o (cause := some cause) else g
+            | none => g) g
+    | .putLookedAndRest p looked dest mods rest cause =>
+      match dest with
+      | .hand _ =>
+        match ids[0]? with
+        | some id =>
+          if let some o := g.findObject? id then
+            let name := g.name o
+            g := g.record (GameEvent.revealed g.turnNumber p #[id] (cause := some cause))
+            let (g1, _) := g.move id (.hand p) none (cause := some cause)
+            g := g1.logMsg s!"{(g.player p).name} reveals {name} and puts it into their hand"
+            let restIds := looked.filter (· != id)
+            if g.sbaPaused then
+              g := g.chainWork (.finishPostStep (.finishInspectLibraryRest p rest restIds cause))
+            else
+              g := g.finishInspectLibraryRest p rest restIds cause
+          else
+            g := g.finishInspectLibraryRest p rest looked cause
+        | none =>
+          g := g.finishInspectLibraryRest p rest looked cause
+      | .battlefield _ =>
+        if rest == .graveyard then
+          g := g.finishRevealPutCreatures p looked ids
+        else if mods.mayTransformOnEnter then
+          match ids[0]? with
+          | some id =>
+            let restIds := looked.filter (· != id)
+            stack := stack.push (.afterRevealUntil p restIds false #[] cause)
+            g := g.enterFromNickFury p id (cause := some cause)
+            if g.sbaPaused then
+              stack := stack.push (.afterPutToBattlefield id false { mayTransformOnEnter := true } cause)
+            else if g.stillInGame p then
+              if let some o := g.followMovedToZone? id (· == .battlefield) then
+                if (g.baseCard o).otherFace.isSome && !g.cantTransform o then
+                  ctx := { ctx with triggerSubjectId := some o.id }
+                  stack := stack.push (.onBoolChoice (.permanent (.transform .triggerSubject)) .noop)
+                  g := g.beginResolutionChoice p
+                    (.chooseBool "transform it (accept), or decline" (defaultAns := .decline) (sourceId := some o.id))
+                    s!"{(g.player p).name} may transform {g.name o}"
+          | none =>
+            g := g.putRestOnBottomRandom p looked (cause := some cause)
+        else
+          let env := interpEnv g ctx
+          let restIds := looked.filter (!ids.contains ·)
+          if !ids.isEmpty then
+            let (g1, paused) := g.withBatchReturn (some cause) fun g =>
+              let g := execMoveLoopStep g env ctx ids dest .put mods cause
+              (g, g.sbaPaused)
+            g := g1
+            if rest != .leaveInPlace then
+              if paused then
+                g := g.chainWork (.finishPostStep (.finishInspectLibraryRest p rest restIds cause))
+              else
+                g := g.finishInspectLibraryRest p rest restIds cause
+          else if rest != .leaveInPlace then
+            g := g.finishInspectLibraryRest p rest looked cause
+      | _ =>
+        let restIds := looked.filter (!ids.contains ·)
+        if rest != .leaveInPlace then
+          g := g.finishInspectLibraryRest p rest restIds cause
+    | .exileRevealedHand p victim sourceId cause =>
+      if let some id := ids[0]? then
+        if (g.findObject? id).any (·.zone == .hand victim) then
+          let (g1, _) := g.move id .exile none (cause := some cause)
+          g := g1
+          if g.sbaPaused then
+            stack := stack.push (.onObjectsChoice (.exileRevealedHand p victim sourceId cause) (some #[id]))
+          else if let some ex := g.followMovedToZone? id (· == .exile) then
+            g := (g.changeObject ex.id (.exiledBy sourceId)).logMsg
+              s!"{(g.player p).name} exiles {g.name ex} from {(g.player victim).name}'s hand"
+        else if let some ex := g.followMovedToZone? id (· == .exile) then
+          g := (g.changeObject ex.id (.exiledBy sourceId)).logMsg
+            s!"{(g.player p).name} exiles {g.name ex} from {(g.player victim).name}'s hand"
+    | .extrapolateReveal p =>
+      match ids with
+      | #[a, b] =>
+        g := g.record (GameEvent.revealed g.turnNumber p #[a, b]
+          (cause := some (g.resolvingOrRuleCause p)))
+        g := g.logMsg s!"{(g.player p).name} reveals {g.name (g.object! a)} and {g.name (g.object! b)}"
+        if let some opp := (g.livingOpponents p)[0]? then
+          g := g.beginResolutionChoice opp.id
+            (.chooseObjects {
+              candidates := #[a, b]
+              prompt := "choose one of the revealed cards"
+              policy := .range 1 1 false
+              defaultPick := .first 1
+              action := .extrapolatePick p
+              subjectPlayer? := some p
+            })
+            s!"{opp.name} chooses one of them"
+      | _ => pure ()
+    | .removeAnyCounterAndDraw p cause =>
+      if let some id := ids[0]? then
+        if let some cur := g.findObject? id then
+          if cur.isOnBattlefield then
+            let kind? : Option CounterKind :=
+              if cur.status.plusOnePlusOne > 0 then some .plusOnePlusOne
+              else if cur.status.indestructibleCounters > 0 then some .indestructible
+              else cur.status.toCounterBag[0]?.map (·.1)
+            if let some k := kind? then
+              let nm := g.name cur
+              g := (g.recordRemoveCounters cur.id k 1 (byPlayer := some p) (cause := some cause))
+                |>.logMsg s!"A counter is removed from {nm}"
+    | .deliverToBind =>
+      let (g2, st') := deliverStepOutcomeOverride g stack
+        { objects := ids, movedCount := ids.size, succeeded := !ids.isEmpty }
+      g := g2; stack := st'
+    | .moveObjects dest verb mods linkedExileSrcIds cause =>
+      if !ids.isEmpty then
+        let env := interpEnv g ctx
+        let (g1, paused) := g.withBatchReturn (some cause) fun g =>
+          let g := execMoveLoopStep g env ctx ids dest verb mods cause
+          (g, g.sbaPaused)
+        g := g1
+        if !linkedExileSrcIds.isEmpty then
+          if paused then
+            stack := stack.push (.unlinkExileAfterMove linkedExileSrcIds ids)
+          else
+            g := unlinkExileIds g linkedExileSrcIds ids
+    | .sacrificeObjects chooser cause =>
+      let validIds := ids.filter fun id =>
+        (g.findObject? id).any fun o => o.isOnBattlefield && !g.cantSacrificeObject chooser o
+      if !validIds.isEmpty then
+        let preBf := g.battlefield
+        let pairs := validIds.map fun id => (chooser, id)
+        g := g.withBatch (some cause) fun g =>
+          g.sacrificePermanentsLoop pairs (preBattlefield := some preBf) (cause := some cause)
+    | .setTappedObjects tapped cause =>
+      let validIds := ids.filter fun id =>
+        (g.findObject? id).any (·.isOnBattlefield)
+      if !validIds.isEmpty then
+        g := g.withBatch (some cause) fun g =>
+          if tapped then
+            validIds.foldl (fun g id =>
+              match g.findObject? id with
+              | some cur => if cur.isOnBattlefield then g.becomeTapped cur (cause := some cause) else g
+              | none => g) g
+          else
+            g.untapPermanentsLoop validIds (cause := some cause) (logged := true)
+              (sourceId := ctx.sourceId)
+    | .assimilateObjects linkToSource cause =>
+      if !ids.isEmpty then
+        g := execAssimilateObjects g ctx ids linkToSource cause
+  | .collectPlayersChoice mode currentPlayer? rest chosen deliveredObjects? deliveredBool? =>
+    let mut allChosen := chosen
+    match mode with
+    | .worldsPutCreatures exiledVar =>
+      if let some prevP := currentPlayer? then
+        let picked := deliveredObjects?.getD #[]
+        if g.stillInGame prevP && !picked.isEmpty then
+          allChosen := allChosen.push (prevP, picked)
+      let mut rem := rest
+      let mut prompted := false
+      while !rem.isEmpty && !prompted do
+        let pid := rem[0]!
+        rem := rem.extract 1 rem.size
+        if g.stillInGame pid then
+          let eligible := (g.player pid).hand.filter fun id =>
+            (g.findObject? id).any (fun o => isDiscardableCard o && g.isCreature o)
+          if !eligible.isEmpty then
+            stack := stack.push (.collectPlayersChoice mode (some pid) rem allChosen)
+            g := g.beginResolutionChoice pid
+              (.chooseObjects {
+                candidates := eligible
+                prompt := "may put any number of creature cards from your hand onto the battlefield, or decline"
+                policy := .range 0 eligible.size true
+                defaultPick := .decline
+                action := .resumeInterp
+                liveZone? := some .hand
+              })
+              s!"{(g.player pid).name} may put any number of creature cards from their hand onto the battlefield"
+            prompted := true
+      if !prompted then
+        let allIds := allChosen.foldl (fun acc (_, ids) => acc ++ ids) #[]
+        let validChosen : Array (ObjectId × PlayerId × String) := allIds.filterMap fun id =>
+          match g.findObject? id with
+          | some o =>
+            if o.zone == .hand o.owner && isDiscardableCard o && g.isCreature o then some (id, o.owner, g.name o) else none
+          | none => none
+        let validIds := validChosen.map (·.1)
+        let cause := interpCause g ctx
+        g := g.withBatch (some cause) fun g =>
+          g.putToBattlefieldLoop g.activePlayer validIds (useCardOwner := true)
+        stack := stack.push (.afterMultiPlayerBatch (.worldsAfterPut exiledVar validChosen))
+    | .sacrificeCreatures pred allowEmptyMsg createBeastFor? temptFor? passiveLog =>
+      let env := interpEnv g ctx
+      let isDamager : Bool :=
+        pred == .all #[.hasType .creature, .history (.dealtDamageThisTurn true (some (.player .you)) true)]
+      let isNontoken : Bool := pred == .all #[.hasType .creature, .isToken false]
+      if let some prevP := currentPlayer? then
+        let picked := deliveredObjects?.getD #[]
+        if g.stillInGame prevP && !picked.isEmpty then
+          if isDamager then
+            if let some o := picked[0]?.bind g.findObject? then
+              g := g.logMsg s!"{(g.player prevP).name} chooses {g.name o}"
+          allChosen := allChosen.push (prevP, picked)
+      let mut rem := rest
+      let mut prompted := false
+      while !rem.isEmpty && !prompted do
+        let pid := rem[0]!
+        rem := rem.extract 1 rem.size
+        if g.stillInGame pid then
+          let cands : Array ObjectId :=
+            if isDamager then
+              ((g.creaturesControlledBy pid).filter fun o =>
+                (g.combatDamageToPlayers o.id).contains ctx.controller).map (·.id)
+            else if isNontoken then
+              ((g.permanentsOf pid).filter fun o => g.isCreature o && !o.printed.isToken).map (·.id)
+            else if pred == .hasType .creature then
+              (g.creaturesControlledBy pid).map (·.id)
+            else
+              ((g.permanentsOf pid).filter fun o => EvalExpr.evalObjectPred g env (.live o) pred).map (·.id)
+          if cands.isEmpty then
+            if allowEmptyMsg then
+              g := g.logMsg (if isDamager then s!"{(g.player pid).name} controls no creature that dealt combat damage this turn"
+                else s!"{(g.player pid).name} has no creature to sacrifice")
+          else if isDamager && cands.size == 1 then
+            allChosen := allChosen.push (pid, #[cands[0]!])
+          else
+            stack := stack.push (.collectPlayersChoice mode (some pid) rem allChosen)
+            let prompt :=
+              if isDamager then "choose a creature that dealt combat damage to sacrifice"
+              else if isNontoken then "sacrifice a nontoken creature: choose <id>"
+              else "sacrifice a creature"
+            let logMsg :=
+              if isDamager then s!"{(g.player pid).name} chooses a creature that dealt combat damage to sacrifice"
+              else if isNontoken then s!"{(g.player pid).name} sacrifices a nontoken creature"
+              else if createBeastFor?.isSome then s!"{(g.player pid).name} sacrifices a creature"
+              else s!"{(g.player pid).name} must sacrifice a creature"
+            g := g.beginResolutionChoice pid
+              (.chooseObjects {
+                candidates := cands
+                prompt
+                policy := .range 1 1 false
+                defaultPick := .first 1
+                action := .resumeInterp
+                acceptSacrificeAlias := true
+                liveZone? := some .battlefield
+                autoResolveOnSingle := isDamager
+              })
+              logMsg
+            prompted := true
+      if !prompted then
+        let allIds := allChosen.foldl (fun acc (_, ids) => acc ++ ids) #[]
+        let beastFor? := createBeastFor?.bind fun ctrl =>
+          if g.stillInGame ctrl &&
+              allIds.any (fun id => (g.findObject? id).any (fun o => o.isOnBattlefield && g.controlledBy o ctrl)) then
+            some ctrl
+          else none
+        let pairs := allIds.filterMap fun id =>
+          match g.findObject? id with
+          | some o => if o.isOnBattlefield then some ((g.controllerOf o).getD o.owner, id) else none
+          | none => none
+        if !pairs.isEmpty then
+          let preBf := g.battlefield
+          let cause? := if ctx.oneShotEffectId.raw > 0 then some (interpCause g ctx) else none
+          g := g.withBatch cause? fun g =>
+            g.sacrificePermanentsLoop pairs (preBattlefield := some preBf)
+              (cause := cause?) (createBeastFor := beastFor?) (passiveLog := passiveLog)
+        if let some ctrl := temptFor? then
+          stack := stack.push (.afterMultiPlayerBatch (.temptRing ctrl))
+    | .discardCards count afterBatch? =>
+      if let some prevP := currentPlayer? then
+        let picked := deliveredObjects?.getD #[]
+        if g.stillInGame prevP then
+          allChosen := allChosen.push (prevP, picked)
+      let mut rem := rest
+      let mut prompted := false
+      while !rem.isEmpty && !prompted do
+        let pid := rem[0]!
+        rem := rem.extract 1 rem.size
+        if g.stillInGame pid then
+          let hand := g.discardableHandIds pid
+          if hand.size ≤ count then
+            if hand.isEmpty then
+              g := g.logMsg s!"{(g.player pid).name} has no cards to discard"
+            allChosen := allChosen.push (pid, hand)
+          else
+            stack := stack.push (.collectPlayersChoice mode (some pid) rem allChosen)
+            g := g.beginResolutionChoice pid
+              (.chooseObjects {
+                candidates := hand
+                prompt := s!"discard {count} cards"
+                policy := .range count count false
+                defaultPick := .last count
+                action := .resumeInterp
+                acceptDiscardAlias := true
+                liveZone? := some .hand
+              })
+              s!"{(g.player pid).name} discards {count} cards"
+            prompted := true
+      if !prompted then
+        let livingChosen := allChosen.filter (fun (pid, _) => g.stillInGame pid)
+        let oppIds := livingChosen.map Prod.fst
+        let pairs := livingChosen.foldl (fun acc (pid, ids) =>
+          acc ++ ids.map (fun id => (pid, id))) #[]
+        let startIdx := g.events.size
+        let cause := interpCause g ctx
+        if !pairs.isEmpty then
+          g := g.withBatch (some cause) fun g =>
+            g.discardMultiHandIdsLoop pairs (logEach := true) (cause := some cause)
+        if let some (minMatch, matchPred, follow) := afterBatch? then
+          stack := stack.push (.afterMultiPlayerBatch (.afterCollectDiscard oppIds startIdx minMatch matchPred follow))
+    | .mayWheel drawCount =>
+      if let some prevP := currentPlayer? then
+        if deliveredBool? == some true then
+          allChosen := allChosen.push (prevP, #[])
+        else if g.stillInGame prevP then
+          g := g.logMsg s!"{(g.player prevP).name} keeps their hand"
+      let mut rem := rest
+      let mut prompted := false
+      while !rem.isEmpty && !prompted do
+        let pid := rem[0]!
+        rem := rem.extract 1 rem.size
+        if g.stillInGame pid then
+          stack := stack.push (.collectPlayersChoice mode (some pid) rem allChosen)
+          g := g.beginResolutionChoice pid
+            (.chooseBool s!"may discard your hand and draw {drawCount} cards (accept), or decline"
+              (defaultAns := .decline))
+            s!"{(g.player pid).name} may discard their hand and draw {drawCount} cards"
+          prompted := true
+      if !prompted then
+        let acceptedLiving := (allChosen.map Prod.fst).filter g.stillInGame
+        if !acceptedLiving.isEmpty then
+          let pairs := acceptedLiving.foldl (fun acc q =>
+            acc ++ ((g.discardableHandIds q).map (fun id => (q, id)))) #[]
+          if !pairs.isEmpty then
+            let cause := interpCause g ctx
+            g := g.withBatch (some cause) fun g =>
+              g.discardMultiHandIdsLoop pairs (logEach := true) (cause := some cause)
+          stack := stack.push (.afterMultiPlayerBatch (.wheelDraws drawCount acceptedLiving))
+  | .afterMultiPlayerBatch kind =>
+    match kind with
+    | .worldsAfterPut exiledVar validChosen =>
+      for (cid, owner, name) in validChosen do
+        if (g.followMovedToZone? cid (· == .battlefield)).isSome then
+          g := g.logMsg s!"{(g.player owner).name} puts {name} onto the battlefield"
+      let exiled := (g.currentStepEnv.find? (·.1 == exiledVar)).map (·.2.objects) |>.getD #[]
+      let stillExiled := exiled.filter fun id => (g.findObject? id).any (·.zone == .exile)
+      g := g.change (.bindStepOutcome exiledVar {
+        objects := stillExiled, movedCount := stillExiled.size, succeeded := !stillExiled.isEmpty })
+    | .afterCollectDiscard opps startIdx minMatch matchPred follow =>
+      let env := interpEnv g ctx
+      let matchedBy (opp : PlayerId) : Nat :=
+        (g.events.extract startIdx g.events.size).foldl (fun acc e =>
+          match e.change with
+          | .rules (.zone (.moved _ after (.hand q) toZone .discard _ _ _)) =>
+            if q == opp && toZone != .hand q && isPublicZone toZone &&
+                !after.faceDown && EvalExpr.evalObjectPred g env (.lki after) matchPred then
+              acc + 1
+            else acc
+          | _ => acc) 0
+      let shortCount := (opps.filter (fun opp => g.stillInGame opp && matchedBy opp < minMatch)).size
+      if shortCount > 0 then
+        match follow with
+        | .player (.drawCards who (.const k)) =>
+          queue := #[.player (.drawCards who (.const (k * Int.ofNat shortCount)))]; pc := 0
+        | _ =>
+          if shortCount > 1 then
+            stack := stack.push (.repeatRest (shortCount - 1) follow)
+          queue := #[follow]; pc := 0
+    | .wheelDraws drawCount remainingPlayers =>
+      let living := remainingPlayers.filter g.stillInGame
+      if let some q := living[0]? then
+        let more := living.extract 1 living.size
+        if !more.isEmpty then
+          stack := stack.push (.afterMultiPlayerBatch (.wheelDraws drawCount more))
+        if drawCount > 0 then
+          g := g.draw q drawCount
+    | .temptRing ctrl =>
+      if g.stillInGame ctrl then
+        g := g.temptWithTheRing ctrl
+  | .afterSheHulkDamage p startIdx sourceId =>
+    if g.damageDealtSince startIdx > 0 then
+      g := g.record (GameEvent.sheHulkDealtDamage g.turnNumber p)
+      if let some sid := sourceId then
+        g := g.record (GameEvent.optionalOnceActed g.turnNumber p sid)
+      g := g.logMsg "The Sensational She-Hulk deals damage (only once each turn)"
+  | .afterPutToBattlefield fromId fromGyOrExile mods cause =>
+    if mods.mayTransformOnEnter then
+      if g.stillInGame ctx.controller then
+        if let some o := g.followMovedToZone? fromId (· == .battlefield) then
+          if (g.baseCard o).otherFace.isSome && !g.cantTransform o then
+            ctx := { ctx with triggerSubjectId := some o.id }
+            stack := stack.push (.onBoolChoice (.permanent (.transform .triggerSubject)) .noop)
+            g := g.beginResolutionChoice ctx.controller
+              (.chooseBool "transform it (accept), or decline" (defaultAns := .decline) (sourceId := some o.id))
+              s!"{(g.player ctx.controller).name} may transform {g.name o}"
+    else
+      let env := interpEnv g ctx
+      g := finishPutToBattlefield g env ctx fromId fromGyOrExile mods cause
+  | .afterExileReturnBriefly dstP fromId cardName returnable cause tapped mods =>
+    g := finishExileReturnBriefly g ctx dstP fromId cardName returnable cause tapped mods
+  | .afterReturnTappedEndStepExile dstP fromId cardName cause tapped mods =>
+    g := finishReturnTappedEndStepExile g ctx dstP fromId cardName cause tapped mods
+  | .logIfCountersIncreased targetId before msg =>
+    if let some o := g.findObject? targetId then
+      if o.status.counters.any (fun (k, c) => c > before.count k) then
+        g := g.logMsg msg
+  | .applyAggregatedLifelink startEventIdx cause =>
+    g := g.applyAggregatedLifelinkSince startEventIdx (cause := some cause)
+  | .exploreAfterLandMove controller cardId destOwner cardName =>
+    if (g.followMovedToZone? cardId (· == .hand destOwner)).isSome then
+      let destDesc :=
+        if destOwner == controller then "their hand"
+        else s!"{(g.player destOwner).name}'s hand"
+      g := g.logMsg s!"{(g.player controller).name} explores and puts {cardName} into {destDesc}"
+  | .exploreOfferGraveyard controller cardId =>
+    g := g.offerExploreMayGraveyard controller cardId
+  | .afterRevealUntil p rest shuffle dackTargets cause =>
+    if !dackTargets.isEmpty then
+      g := applyDackOnHits g p dackTargets cause
+    g := g.restBottomCards p rest shuffle (cause := some cause)
+  | .afterDistinctSearchMove p remainingIds cause =>
+    g := distinctSearchMoveStep g ctx p remainingIds cause
+  | .afterTokensEnter startEventIdx p mods cause =>
+    let env := interpEnv g ctx
+    g := applyAfterTokensEnter g env ctx startEventIdx p mods cause
+  | .afterCreateTokensLoop remPids n spec mods extraCounters copyEnv cause =>
+    let env := interpEnv g ctx
+    let (g1, conts) := execCreateTokensLoop g env ctx remPids n spec mods extraCounters copyEnv cause
+    g := g1
+    if !conts.isEmpty then
+      stack := stack ++ conts
+  | .afterMoveLoop remainingIds dest verb mods cause =>
+    let env := interpEnv g ctx
+    if g.currentBatch.isSome then
+      g := execMoveLoopStep g env ctx remainingIds dest verb mods cause
+    else
+      g := g.withBatch (some cause) fun g =>
+        execMoveLoopStep g env ctx remainingIds dest verb mods cause
+  | .afterDamageBatch remaining srcName srcSnap? startEventIdx cause
+      oppOnlyCtrl? logIllegalSlot trackExcess accumExcess pendingExcess? =>
+    let (g1, ex, paused) := dealDamageBatchStep g ctx remaining srcName srcSnap? startEventIdx cause
+      oppOnlyCtrl? logIllegalSlot trackExcess accumExcess pendingExcess?
+    g := g1
+    if !paused && trackExcess && ex > 0 then
+      let (g2, st') := deliverStepOutcomeOverride g stack { excessDamage := ex }
+      g := g2; stack := st'
+  | .afterCounterOpLoop remainingIds mode cause distributeShares? =>
+    if g.currentBatch.isSome then
+      g := execCounterOpStep g ctx remainingIds mode cause distributeShares?
+    else
+      g := g.withBatch (some cause) fun g =>
+        execCounterOpStep g ctx remainingIds mode cause distributeShares?
+  | .afterMoveCountersPut targetId remainingCounters cause =>
+    if g.currentBatch.isSome then
+      g := putMovedCountersStep g ctx targetId remainingCounters cause
+    else
+      g := g.withBatch (some cause) fun g =>
+        putMovedCountersStep g ctx targetId remainingCounters cause
+  | .afterCopyAndCastExileLoop remainingIds exiledIds gp cause pendingFrom? =>
+    let (g1, _) :=
+      if g.currentBatch.isSome then
+        execCopyAndCastExileOnly g ctx remainingIds exiledIds gp cause pendingFrom?
+      else
+        g.withBatchReturn (some cause) fun g =>
+          execCopyAndCastExileOnly g ctx remainingIds exiledIds gp cause pendingFrom?
+    g := g1
+  | .afterCopyAndCastCopies origIds gp cause =>
+    let env := interpEnv g ctx
+    let exiledIds := origIds.filterMap fun oid =>
+      (g.followMovedToZone? oid (· == .exile)).map (·.id)
+    g := finishCopyAndCastCopies g env ctx exiledIds gp cause
+  | .afterExileImmediateReturn dstP fromId tapped mods exileAtEndStep cause =>
+    g := finishExileImmediateReturn g ctx dstP fromId tapped mods exileAtEndStep cause
+  | .afterReturnImmediate fromId mods exileAtEndStep cause =>
+    g := finishReturnImmediate g ctx fromId mods exileAtEndStep cause
+  | .afterImmediateFlickerExileLoop rem allItems mods exileAtEndStep briefLog cause =>
+    if g.currentBatch.isSome then
+      g := execImmediateFlickerExileLoop g ctx rem allItems mods exileAtEndStep briefLog cause
+    else
+      g := g.withBatch (some cause) fun g =>
+        execImmediateFlickerExileLoop g ctx rem allItems mods exileAtEndStep briefLog cause
+  | .afterImmediateFlickerStartReturn allItems mods exileAtEndStep briefLog cause =>
+    let (g1, conts) := startImmediateFlickerReturnBatch g ctx allItems mods exileAtEndStep briefLog cause
+    g := g1
+    if !conts.isEmpty then
+      stack := stack ++ conts
+  | .afterImmediateFlickerReturnLoop rem allReturn mods exileAtEndStep briefLog cause preBf =>
+    if g.currentBatch.isSome then
+      g := execImmediateFlickerReturnLoop g ctx rem allReturn mods exileAtEndStep briefLog cause preBf
+    else
+      g := g.withBatch (some cause) fun g =>
+        execImmediateFlickerReturnLoop g ctx rem allReturn mods exileAtEndStep briefLog cause preBf
+  | .afterImmediateFlickerPostReturn returned mods exileAtEndStep briefLog cause =>
+    g := finishImmediateFlickerPostReturn g ctx returned mods exileAtEndStep briefLog cause
+  | .afterRevealUntilExileLoop p matchPred limit hits cause pendingTop? =>
+    let (g1, ov?, nextCont?) :=
+      execRevealUntilExileLoop g ctx p matchPred limit hits cause pendingTop?
+    g := g1
+    if let some ov := ov? then
+      let (g2, st') := deliverStepOutcomeOverride g stack ov
+      g := g2; stack := st'
+    if let some cont := nextCont? then
+      stack := stack.push cont
+  | .afterRandomObject action chosenId? =>
+    match action with
+    | .discard p =>
+      if let some id := chosenId? then
+        g := g.discardFromHandRandomly p id
+    | .putBattlefieldRestBottom ctrl revealed =>
+      let cause := g.stashedCause
+      g := g.change (.stashedCause none)
+      match chosenId? with
+      | some id =>
+        g := g.resolveRandomCreatureReveal ctrl revealed id (cause := cause)
+      | none =>
+        if g.stillInGame ctrl then
+          g := g.putRestOnBottomRandom ctrl
+            (revealed.filter (fun id => (g.findObject? id).isSome))
+            (cause := cause)
+  return (g, { ctx, queue, pc, stack })
+
+end Game
+end Mtg.Engine

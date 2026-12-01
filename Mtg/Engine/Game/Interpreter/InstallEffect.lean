@@ -1,0 +1,649 @@
+import Mtg.Engine.Game.Interpreter.Common
+
+/-!
+# Interpreter Action Family 9: `installEffect`
+
+Continuous modifications, control exchanges, rule modifications, delayed triggers,
+and command-zone effect installation.
+-/
+
+namespace Mtg.Engine
+namespace Game
+
+/-! ### Action Family 9: `installEffect` -/
+
+private def resolveFromStepTransform (env : EvalEnv) : AstTransform := {
+  expr := {
+    onSubtypeRef := fun
+      | .fromStep sv =>
+        match (env.stepOutcome? sv).bind (·.chosenSubtype?) with
+        | some sub => .literal sub
+        | none => .fromStep sv
+      | sr => sr
+    onColorRef := fun
+      | .fromStep sv =>
+        match (env.stepOutcome? sv).bind (·.chosenColor?) with
+        | some col => .literal col
+        | none => .fromStep sv
+      | cr => cr
+    onParityRef := fun
+      | .fromStep sv =>
+        match (env.stepOutcome? sv).bind (·.chosenParity?) with
+        | some wantOdd => if wantOdd then .odd else .even
+        | none => .fromStep sv
+      | pr => pr
+  }
+}
+
+def resolveFromStepPred (env : EvalEnv) (p : ObjectPred) : ObjectPred :=
+  (resolveFromStepTransform env).expr.mapObjectPred p
+
+def resolveFromStepProtectionQuality (env : EvalEnv) (q : ProtectionQuality) : ProtectionQuality :=
+  (resolveFromStepTransform env).mapProtectionQuality q
+
+def resolveFromStepQualityFilter (env : EvalEnv) (q : QualityFilter) : QualityFilter :=
+  (resolveFromStepTransform env).mapQualityFilter q
+
+private def applyExchangeControl (g : Game) (a b : GameObject)
+    (dur : EffectDuration) (cause : EventCause) : Game :=
+  if !a.isOnBattlefield || !b.isOnBattlefield then g
+  else
+    match g.controllerOf a, g.controllerOf b with
+    | some c1, some c2 =>
+      if c1 == c2 || !g.stillInGame c1 || !g.stillInGame c2 then g
+      else
+        g.withBatch (some cause) fun g =>
+          let g := g.createEffect (.layered (.objects #[a.id]) (.control c2) dur) (cause := some cause)
+          let g := g.createEffect (.layered (.objects #[b.id]) (.control c1) dur) (cause := some cause)
+          g.logMsg s!"{(g.player c1).name} and {(g.player c2).name} exchange control of {g.name a} and {g.name b}"
+    | _, _ => g
+
+private partial def applyContinuousModToObj (g : Game) (env : EvalEnv) (ctx : InterpCtx)
+    (o : GameObject) (dur : EffectDuration) (mod : ContinuousModification)
+    (cause : EventCause) : Game :=
+  match mod with
+  | .all mods =>
+    mods.foldl (fun g m => applyContinuousModToObj g env ctx o dur m cause) g
+  | .modifyPT pwExpr twExpr =>
+    let pw := EvalExpr.evalValue g env pwExpr
+    let tw := EvalExpr.evalValue g env twExpr
+    match dur with
+    | .untilEndOfTurn => g.pumpPermanent o pw tw
+    | _ =>
+      (g.createEffect (.layered (.objects #[o.id]) (.ptModify pw tw) dur) (cause := some cause)).logMsg
+        s!"{g.name o} gets {signedStat pw}/{signedStat tw}"
+  | .setBasePT (some (.playerMetric .handSize .you)) none =>
+    if dur == .untilEndOfTurn then
+      (g.createEffect (.cardsInHandPowerUntilEot o.id) (cause := some cause)).logMsg
+        s!"{g.name o}'s base power becomes equal to the number of cards in hand until end of turn"
+    else
+      let pw := EvalExpr.evalValue g env (.playerMetric .handSize .you)
+      let tw := g.toughness o
+      (g.createEffect (.layered (.objects #[o.id]) (.ptSet pw tw) dur) (cause := some cause)).logMsg
+        s!"{g.name o} has base power and toughness {pw}/{tw}"
+  | .setBasePT pw? tw? =>
+    let pw := (pw?.map (EvalExpr.evalValue g env)).getD (g.power o)
+    let tw := (tw?.map (EvalExpr.evalValue g env)).getD (g.toughness o)
+    match dur with
+    | .untilEndOfTurn =>
+      let isDynamic :=
+        match pw?, tw? with
+        | some (.objectStat ..), some (.objectStat ..) => true
+        | _, _ => false
+      if isDynamic then
+        (g.createEffect (.setBasePTUntilEot o.id (pw, tw)) (cause := some cause)).logMsg
+          s!"{g.name o}'s base power and toughness become {pw}/{tw} until end of turn"
+      else
+        g.setBasePTUntilEotLogged o pw tw
+    | _ =>
+      (g.createEffect (.layered (.objects #[o.id]) (.ptSet pw tw) dur) (cause := some cause)).logMsg
+        s!"{g.name o} has base power and toughness {pw}/{tw}"
+  | .grantKeywords ks =>
+    let tr := resolveFromStepTransform env
+    let ks := ks.map tr.mapKeywordAbility
+    let srcObj? : Option GameObject :=
+      (ctx.sourceId.bind g.damageSourceById?).orElse (fun _ =>
+        ctx.sourceSnapshot.map Game.damageSourceObjectFromLki)
+    let effKs :=
+      match srcObj? with
+      | some src => Game.resolveProtectionKeywords src ks (dropUnchosen := true)
+      | none =>
+        ks.filter fun
+          | .protection .chosenCardType
+          | .protection (.color .chosenOnSource)
+          | .protection (.subtype .chosenOnSource)
+          | .hexproof (some (.color .chosenOnSource))
+          | .hexproof (some (.subtype .chosenOnSource)) => false
+          | _ => true
+    if effKs.isEmpty then g
+    else
+      match dur with
+      | .untilEndOfTurn => g.grantUntilEotLogged o effKs
+      | _ =>
+        (g.createEffect (.layered (.objects #[o.id]) (.abilities { keywords := effKs } .none) dur) (cause := some cause)).logMsg
+          s!"{g.name o} gains {KeywordAbility.joinedAnd effKs}"
+  | .loseKeywords ks =>
+    if ks.contains Keyword.indestructible && dur == .untilEndOfTurn then
+      g.loseIndestructibleUntilEot o
+    else
+      let rem : AbilityRemoval :=
+        if ks.contains Keyword.indestructible then .loseIndestructible else .all
+      g.createEffect (.layered (.objects #[o.id]) (.abilities {} rem) dur) (cause := some cause)
+  | .loseAllAbilities =>
+    g.createEffect (.layered (.objects #[o.id]) (.abilities {} .all) dur) (cause := some cause)
+      |>.logMsg s!"{g.name o} loses all abilities"
+  | .modifyTypes tm =>
+    let g :=
+      if tm.types.contains .creature && g.isEquipment o then
+        match o.attachedTo with
+        | some hostId =>
+          (g.record (GameEvent.unattached g.turnNumber (g.snapshot o) hostId (cause := cause)))
+            |>.logMsg s!"{g.name o} becomes unattached"
+        | none => g
+      else g
+    let g := g.createEffect (.layered (.objects #[o.id])
+      (.types tm.mode tm.types tm.subtypes tm.supertypes
+        tm.removeTypes tm.removeSubtypes tm.removeSupertypes) dur) (cause := some cause)
+    if tm.types.contains .creature && !tm.subtypes.isEmpty then
+      let subStr := String.intercalate " " (tm.subtypes.toList.map CardSubtype.englishName)
+      let suffix := if o.printed.isToken && dur == .indefinite then " after it enters" else ""
+      g.logMsg s!"{g.name o} becomes a {subStr} creature{suffix}"
+    else g
+  | .addAllCreatureTypes =>
+    g.createEffect (.layered (.objects #[o.id])
+      (.types .addDedup #[] CardSubtype.allCreatureSubtypes #[]) dur)
+      (cause := some cause)
+  | .modifyColors cm =>
+    g.createEffect (.layered (.objects #[o.id])
+      (.colors cm.mode cm.colors cm.removeColors) dur) (cause := some cause)
+  | .grantActivated abs =>
+    if dur == .untilEndOfTurn && abs.any (fun a =>
+        a.cost == CostSpec.tapOnly &&
+          a.effect.body == Instruction.dealDamage (.targetSlot 0) (.objectStat .power .this)) then
+      (g.createEffect (.ironFistTapUntilEot o.id 1) (cause := some cause)).logMsg
+        s!"{g.name o} gains the tap damage ability until end of turn"
+    else
+      g.createEffect (.layered (.objects #[o.id])
+        (.abilities { staticAbilities := #[.continuous none StaticAbility.scopeSelf (.grantActivated abs)] } .none) dur)
+        (cause := some cause)
+  | .grantTriggered abs =>
+    let msg :=
+      if abs.any (·.pattern == .landYouControlEnters) then s!"{g.name o} gains landfall"
+      else s!"{g.name o} gains a triggered ability"
+    (g.createEffect (.layered (.objects #[o.id]) (.abilities { triggeredAbilities := abs } .none) dur)
+      (cause := some cause)).logMsg msg
+  | .grantStatic abs =>
+    g.createEffect (.layered (.objects #[o.id]) (.abilities { staticAbilities := abs } .none) dur)
+      (cause := some cause)
+  | .copyActivatedFrom _ => g
+  | .gainControl newCtrlExpr =>
+    match (EvalExpr.evalPlayer g env newCtrlExpr)[0]? with
+    | none => g
+    | some newCtrl =>
+      if !g.stillInGame newCtrl then g
+      else
+        (g.createEffect (.layered (.objects #[o.id]) (.control newCtrl) dur) (cause := some cause)).logMsg
+          s!"{(g.player newCtrl).name} gains control of {g.name o}"
+  | .exchangeControl otherExpr =>
+    match (resolveLiveObjects g env otherExpr)[0]? with
+    | none => g
+    | some other => applyExchangeControl g o other dur cause
+  | .becomeCopyOf srcExpr mods =>
+    match (resolveLiveObjects g env srcExpr)[0]? with
+    | none =>
+      if mods.any (fun | .setName "Absorbing Man" => true | _ => false) then
+        match ctx.targets[0]? with
+        | none => g.logMsg s!"{g.name o} doesn't become a copy"
+        | some _ => g.logMsg "The target isn't an artifact, non-Aura enchantment, or land"
+      else g
+    | some src =>
+      let base := { g.copiableValues src with isToken := o.printed.isToken }
+      let printed := mods.foldl applyCopyModification base
+      (g.createEffect (.layered (.objects #[o.id]) (.copy printed) dur) (cause := some cause)).logMsg
+        s!"{g.name o} becomes a copy of {g.name src}"
+  | .applyRule rule =>
+    match rule with
+    | .combat (.cantBeBlocked _) =>
+      if dur == .untilEndOfTurn then g.grantCantBeBlockedThisTurn o
+      else g.createEffect (.layered (.objects #[o.id]) (.abilities { staticAbilities := #[.cantBeBlocked] } .none) dur) (cause := some cause)
+    | .combat (.cantBlock _) =>
+      g.createEffect (.gameRule (.cantBlock o.id) dur) (cause := some cause)
+        |>.logMsg s!"{g.name o} can't block"
+    | .combat (.cantBeBlockedBy _ blockerPred) =>
+      match blockerPred with
+      | .controlledBy { pred := .matchesExpr pe, .. } =>
+        (EvalExpr.evalPlayer g env pe).foldl (fun g p =>
+          g.createEffect (.cantBeBlockedByPlayerUntilEot o.id p) (cause := some cause)) g
+      | .not (.hasKeyword (.simple .haste)) =>
+        g.createEffect (.cantBeBlockedExceptByHasteUntilEot o.id) (cause := some cause)
+      | _ =>
+        g.createEffect (.layered (.objects #[o.id]) (.abilities { staticAbilities := #[.ruleModifying none rule] } .none) dur)
+          (cause := some cause)
+    | .combat (.goaded _) =>
+      g.createEffect (.gameRule (.goaded o.id ctx.controller) dur) (cause := some cause)
+        |>.logMsg s!"{g.name o} is goaded"
+    | .combat (.cantAttackPlayer _ defFilter pw?) =>
+      (EvalExpr.evalPlayerFilter g env defFilter).foldl (fun g defP =>
+        g.createEffect (.gameRule (.cantAttackPlayer o.id defP pw?.isSome) dur) (cause := some cause)) g
+    | .game (.cantBecomeUntapped .self) =>
+      match dur with
+      | .whileSourceOnBattlefield sid =>
+        g.createEffect (.cantUntapWhileSource o.id sid) (cause := some cause)
+      | _ =>
+        g.createEffect (.layered (.objects #[o.id]) (.abilities { staticAbilities := #[.ruleModifying none rule] } .none) dur)
+          (cause := some cause)
+    | _ =>
+      g.createEffect (.layered (.objects #[o.id]) (.abilities { staticAbilities := #[.ruleModifying none rule] } .none) dur)
+        (cause := some cause)
+
+private partial def applyRuleMod (g : Game) (env : EvalEnv) (ctx : InterpCtx)
+    (dur : EffectDuration) (rule : RuleModification) (cause : EventCause) : Game :=
+  match rule with
+  | .all rules => rules.foldl (fun g r => applyRuleMod g env ctx dur r cause) g
+  | .player pr =>
+    match pr with
+    | .additionalLands who n =>
+      (EvalExpr.evalPlayerFilter g env who).foldl (fun g p =>
+        let msg :=
+          if n == 1 then s!"{(g.player p).name} may play an additional land this turn"
+          else s!"{(g.player p).name} may play {n} additional lands this turn"
+        (g.createEffect (.playerRule p (.additionalLands n) dur) (cause := some cause)).logMsg msg) g
+    | .cantCastSpells who _ =>
+      (EvalExpr.evalPlayerFilter g env who).foldl (fun g p =>
+        (g.createEffect (.playerRule p .cantCastSpells dur) (cause := some cause)).logMsg
+          s!"{(g.player p).name} can't cast spells this turn") g
+    | .lifeTotalCantChange who =>
+      (EvalExpr.evalPlayerFilter g env who).foldl (fun g p =>
+        let r : PlayerRule := match dur with | .untilEndOfTurn => .lifeLocked | _ => .lifeCantChange
+        (g.createEffect (.playerRule p r dur) (cause := some cause)).logMsg
+          s!"{(g.player p).name}'s life total can't change") g
+    | .protectionFrom who q =>
+      let resolvedQ := resolveFromStepProtectionQuality env q
+      (EvalExpr.evalPlayerFilter g env who).foldl (fun g p =>
+        let eff :=
+          if resolvedQ == .everything then
+            ContinuousEffectSpec.playerRule p .protectionFromEverything dur
+          else
+            ContinuousEffectSpec.playerRule p (.protectionFrom resolvedQ env.sourceId (some ctx.controller)) dur
+        let durText :=
+          match dur with
+          | .untilEndOfTurn => " until end of turn"
+          | .untilNextTurnOf q' =>
+            if q' == p then " until their next turn" else " until that player's next turn"
+          | _ => ""
+        (g.createEffect eff (cause := some cause)).logMsg
+          s!"{(g.player p).name} has protection from {resolvedQ.toOraclePhrase {}}{durText}") g
+    | .hexproof who q? =>
+      let resolvedQ? := q?.map (resolveFromStepQualityFilter env)
+      (EvalExpr.evalPlayerFilter g env who).foldl (fun g p =>
+        let eff :=
+          ContinuousEffectSpec.playerRule p (.hexproof resolvedQ? env.sourceId (some ctx.controller)) dur
+        let qualText :=
+          match resolvedQ? with
+          | none => ""
+          | some q => s!" from {q.toOraclePhrase {}}"
+        let durText :=
+          match dur with
+          | .untilEndOfTurn => " until end of turn"
+          | .untilNextTurnOf q' =>
+            if q' == p then " until their next turn" else " until that player's next turn"
+          | _ => ""
+        (g.createEffect eff (cause := some cause)).logMsg
+          s!"{(g.player p).name} has hexproof{qualText}{durText}") g
+    | .forbidAbilityActivation _ .powerUp =>
+      g.createEffect (.gameRule .powerUpsForbidden dur) (cause := some cause)
+    | .forbidAbilityActivation _ .loyalty =>
+      g.createEffect (.gameRule .cantActivateLoyaltyAbilities dur) (cause := some cause)
+    | .controlPlayer who =>
+      (EvalExpr.evalPlayerFilter g env who).foldl (fun g p =>
+        g.setPlayerControl ctx.controller p (onNextTurn := true)) g
+    | .cantAttack who =>
+      (EvalExpr.evalPlayerFilter g env who).foldl (fun g p =>
+        (g.createEffect (.playerRule p (.cantAttackPlayer none) dur) (cause := some cause)).logMsg
+          s!"{(g.player p).name} can't attack") g
+    | .maxHandSize who limit? =>
+      (EvalExpr.evalPlayerFilter g env who).foldl (fun g p =>
+        let msg :=
+          match limit? with
+          | none => s!"{(g.player p).name} has no maximum hand size"
+          | some n => s!"{(g.player p).name}'s maximum hand size is {n}"
+        (g.createEffect (.playerRule p (.maxHandSize limit?) dur) (cause := some cause)).logMsg msg) g
+    | _ => g
+  | .play pr =>
+    match pr with
+    | .nextSpellCantBeCountered who _ =>
+      (EvalExpr.evalPlayerFilter g env who).foldl (fun g p =>
+        (g.createEffect (.nextSpellCantBeCounteredThisTurn p) (cause := some cause)).logMsg
+          s!"The next spell {(g.player p).name} casts this turn can't be countered") g
+    | .activateLoyaltyAsInstant who _ =>
+      (EvalExpr.evalPlayerFilter g env who).foldl (fun g p =>
+        (g.createEffect (.jaceLoyaltyAtInstantSpeedThisTurn p) (cause := some cause)).logMsg
+          s!"Until end of turn, {(g.player p).name} may activate loyalty abilities of planeswalkers they control any time they could cast an instant") g
+    | .grantKeywordToSpells who spellPred kw true =>
+      (EvalExpr.evalPlayerFilter g env who).foldl (fun g p =>
+        g.createEffect (.playerRule p (.nextSpellHasKeyword spellPred kw) dur) (cause := some cause)) g
+    | _ => g
+  | .combat cr =>
+    match cr with
+    | .cantBlock _ =>
+      g.createEffect (.gameRule .creaturesWithoutFlyingCantBlock dur) (cause := some cause)
+        |>.logMsg "Creatures without flying can't block this turn"
+    | .assignCombatDamageByToughness _ _ =>
+      g.createEffect (.assignCombatDamageEqualToughnessUntilEot ctx.controller) (cause := some cause)
+        |>.logMsg s!"Creatures {(g.player ctx.controller).name} controls assign combat damage equal to their toughness this turn"
+    | .cantAttackPlayer atkPred _ (some _) =>
+      let attackers : Array PlayerId :=
+        match ctx.targets[0]? with
+        | some (Target.player pid) => if g.stillInGame pid then #[pid] else #[]
+        | _ =>
+          match atkPred with
+          | .all ps =>
+            let pf? := ps.findSome? fun | .controlledBy pf => some pf | _ => none
+            match pf? with
+            | some pf => (EvalExpr.evalPlayerFilter g env pf).filter g.stillInGame
+            | none => (g.livingOpponents ctx.controller).map (·.id)
+          | _ => (g.livingOpponents ctx.controller).map (·.id)
+      attackers.foldl (fun g pid =>
+        (g.createEffect (.cantAttackJacesThisTurn pid ctx.controller) (cause := some cause)).logMsg
+          s!"{(g.player pid).name}'s creatures can't attack Jaces {(g.player ctx.controller).name} controls this turn") g
+    | .cantAttackPlayer _ defFilter none =>
+      let defs := (EvalExpr.evalPlayerFilter g env defFilter).filter g.stillInGame
+      defs.foldl (fun g defP =>
+        let opps := (g.livingOpponents defP).map (·.id)
+        opps.foldl (fun g opp =>
+          (g.createEffect (.playerRule opp (.cantAttackPlayer (some defP)) dur) (cause := some cause)).logMsg
+            s!"Creatures can't attack {(g.player defP).name}") g) g
+    | _ => g
+  | .game gr =>
+    match gr with
+    | .legendRuleDisabled who =>
+      (EvalExpr.evalPlayerFilter g env who).foldl (fun g p =>
+        (g.createEffect (.legendRuleOffThisTurn p) (cause := some cause)).logMsg
+          s!"The legend rule doesn't apply to permanents {(g.player p).name} controls this turn") g
+    | _ => g
+  | .costMod target mod _ =>
+    match target, mod with
+    | .spells who pred _ _ _, .reduceGeneric amtExpr =>
+      let n := (EvalExpr.evalValue g env amtExpr).toNat
+      let pids := EvalExpr.evalPlayerFilter g env who
+      match pred with
+      | .hasType ty => pids.foldl (fun g p => g.grantTypeCostLessThisTurn p ty n) g
+      | .hasSupertype sup => pids.foldl (fun g p => g.grantSupertypeCostLessThisTurn p sup n) g
+      | _ => g
+    | .spells who _ _ _ _, .alternativeFree =>
+      (EvalExpr.evalPlayerFilter g env who).foldl (fun g p =>
+        g.createEffect (.pendingFreeRGCreatureThisTurn p) (cause := some cause)) g
+    | _, _ => g
+  | .trigger tr =>
+    match tr with
+    | .extraTrigger sc extra none =>
+      let live := (resolveLiveObjects g env sc.toExpr).filter (·.isOnBattlefield)
+      live.foldl (fun g o =>
+        g.createEffect (.gameRule (.extraTrigger o.id extra) dur) (cause := some cause)) g
+    | _ => g
+
+def execInstallEffect (g : Game) (ctx : InterpCtx) (op : InstallEffectOp) : Game :=
+  let env := interpEnv g ctx
+  let cause := interpCause g ctx
+  match op with
+  | .applyContinuous durExpr affectedExpr mod =>
+    match EvalExpr.evalDuration g env durExpr with
+    | none =>
+      match mod with
+      | .gainControl _ =>
+        g.logMsg s!"{g.effectSourceName ctx.sourceId} has left the battlefield. You won't gain control."
+      | _ => g
+    | some dur =>
+      let durStillValid : Bool :=
+        match dur with
+        | .whileSourceOnBattlefield sid | .untilSourceLeaves sid =>
+          (g.findObject? sid).any (·.isOnBattlefield)
+        | .whileTapped sid =>
+          (g.findObject? sid).any (fun o => o.isOnBattlefield && o.status.tapped)
+        | .whileControlledBy sid p =>
+          (g.findObject? sid).any (fun o => o.isOnBattlefield && g.controlledBy o p)
+        | .whileSourceHasCounter sid k =>
+          (g.findObject? sid).any (fun o => o.isOnBattlefield && o.status.counterCount k > 0)
+        | _ => true
+      if !durStillValid then
+        match mod with
+        | .gainControl _ =>
+          g.logMsg s!"{g.effectSourceName ctx.sourceId} has left the battlefield. You won't gain control."
+        | _ => g
+      else
+        let live :=
+          let raw := (resolveLiveObjects g env affectedExpr).filter (·.isOnBattlefield)
+          if !raw.isEmpty then raw
+          else if affectedExpr == .triggerSubject && ctx.triggerSubjectId.isNone then
+            match ctx.sourceId.bind g.findObject? with
+            | some o => if o.isOnBattlefield then #[o] else #[]
+            | none => #[]
+          else #[]
+        if live.isEmpty then
+          if affectedExpr == .this then
+            if mod == .modifyPT (.const 2) (.const 1) &&
+                g.effectSourceName ctx.sourceId == "Daredevil, Man Without Fear" then
+              g.logMsg "Daredevil is no longer on the battlefield"
+            else g.logMsg "The source is no longer in play"
+          else if affectedExpr == .target 0 && ctx.targets.isEmpty &&
+              (match mod with | .setBasePT (some (.objectStat ..)) _ => true | _ => false) then
+            g.logMsg "No target was chosen"
+          else g
+        else
+          match mod with
+          | .exchangeControl otherExpr =>
+            let others := (resolveLiveObjects g env otherExpr).filter (·.isOnBattlefield)
+            match live[0]?, others[0]?.orElse (fun _ => live[1]?) with
+            | some a, some b => applyExchangeControl g a b dur cause
+            | _, _ => g
+          | _ =>
+            g.withBatch (some cause) fun g =>
+              live.foldl (fun g o =>
+                match g.findObject? o.id with
+                | some cur =>
+                  if cur.isOnBattlefield then applyContinuousModToObj g env ctx cur dur mod cause else g
+                | none => g) g
+  | .applyRule durExpr rule =>
+    match EvalExpr.evalDuration g env durExpr with
+    | none => g
+    | some dur =>
+      let durStillValid : Bool :=
+        match dur with
+        | .whileSourceOnBattlefield sid | .untilSourceLeaves sid =>
+          (g.findObject? sid).any (·.isOnBattlefield)
+        | .whileTapped sid =>
+          (g.findObject? sid).any (fun o => o.isOnBattlefield && o.status.tapped)
+        | _ => true
+      if !durStillValid then g
+      else applyRuleMod g env ctx dur rule cause
+  | .applyReplacement durExpr spec =>
+    match EvalExpr.evalDuration g env durExpr with
+    | none => g
+    | some dur =>
+      match spec with
+      | .exileOnLeaveStack =>
+        match g.resolvingSpell with
+        | some _ => g.teferiExileSpell
+        | none =>
+          match ctx.sourceId.bind g.findObject? with
+          | some spell =>
+            if spell.zone == .stack then
+              (g.move spell.id .exile none (cause := some cause)).1
+            else g.teferiExileSpell
+          | none => g.teferiExileSpell
+      | .exileInsteadOfDying scope _ =>
+        let live := (resolveLiveObjects g env scope.toExpr).filter (·.isOnBattlefield)
+        live.foldl (fun g o =>
+          (g.createEffect (.exileIfDiesUntilEot o.id) (cause := some cause)).logMsg
+            s!"If {g.name o} would die this turn, exile it instead") g
+      | .preventDamage subj _ =>
+        let srcId? : Option ObjectId :=
+          match dur with
+          | .whileSourceOnBattlefield sid => some sid
+          | _ => ctx.sourceId
+        match subj, srcId? with
+        | .self, some sid =>
+          match (resolveLiveObjects g env (.target 0))[0]? with
+          | some o => g.createEffect (.preventDamageWhileSource o.id sid) (cause := some cause)
+          | none => g
+        | .matching filter, some sid =>
+          let live := (resolveLiveObjects g env filter.toExpr).filter (·.isOnBattlefield)
+          live.foldl (fun g o => g.createEffect (.preventDamageWhileSource o.id sid) (cause := some cause)) g
+        | _, _ => g
+      | .preventDamageToPlayer who _ =>
+        (EvalExpr.evalPlayerFilter g env who).foldl (fun g p =>
+          let spec : PreventionSpec := {
+            id := { kind := .preventAllDamageToPlayer, player := some p }
+            source := ctx.sourceId
+            controller := some ctx.controller
+            affectedPlayer := p
+            kind := .preventAllDamageToPlayer p
+          }
+          (g.createEffect (.prevention spec dur) (cause := some cause)).logMsg
+            s!"Prevent all damage that would be dealt to {(g.player p).name}") g
+      | .modifyCountersPut scope kind? byPl? addCnt multFactor =>
+        if addCnt == 0 && multFactor <= 1 then g
+        else
+          let eid : EffectId := ⟨g.nextEffectId⟩
+          let rspec : ReplacementSpec := {
+            id := {
+              kind := .extraCounterOnPermanents
+              object := ctx.sourceId
+              player := some ctx.controller
+              counterKind := kind?
+              effectId := some eid
+            }
+            source := ctx.sourceId
+            controller := some ctx.controller
+            affectedPlayer := ctx.controller
+            kind := .modifyCountersPut none kind? addCnt multFactor (some scope) byPl?
+          }
+          g.createEffect (.replacement rspec dur) (cause := some cause)
+      | _ => g
+  | .createDelayedTrigger spec =>
+    let src := ctx.sourceId.bind g.damageSourceById?
+    let stepEnv := g.currentStepEnv
+    match spec.pattern with
+    | .stepEachUpkeep =>
+      let count : Nat :=
+        match spec.effect.body with
+        | .create (.tokens _ cntExpr _ _) => (EvalExpr.evalValue g env cntExpr).toNat
+        | _ => 1
+      let eff : Effect :=
+        match spec.effect.body with
+        | .create (.tokens who _ tok mods) =>
+          { spec.effect with body := .create (.tokens who (.const (Int.ofNat count)) tok mods) }
+        | _ => spec.effect
+      if count == 0 then g
+      else
+        g.registerDelayedTrigger {
+          controller := ctx.controller, source := src, kind := .atNextStep .upkeep eff,
+          cause, stepEnv, instruction? := some eff.body }
+          |>.logMsg s!"At the beginning of the next upkeep, {count} Bird Soldier token(s) will be created"
+    | .stepEachEndStep =>
+      let eff : Effect :=
+        match spec.effect.body with
+        | .player (.inspectLibrary ispec) =>
+          match ispec.source with
+          | .revealUntil who pred cntExpr exileWhile =>
+            let count := (EvalExpr.evalValue g env cntExpr).toNat
+            { spec.effect with
+              body := .player (.inspectLibrary {
+                ispec with source := .revealUntil who pred (.const (Int.ofNat count)) exileWhile }) }
+          | _ => spec.effect
+        | _ => spec.effect
+      g.registerDelayedTrigger {
+        controller := ctx.controller, source := src, kind := .atNextStep .end eff,
+        cause, stepEnv, instruction? := some eff.body }
+        |>.logMsg "Those creatures return as revealed cards at the next end step"
+    | .youAttack =>
+      g.registerDelayedTrigger {
+        controller := ctx.controller, source := src, kind := .onAttackThisTurn spec.effect,
+        cause, stepEnv, instruction? := some spec.effect.body }
+        |>.logMsg
+          s!"Whenever {(g.player ctx.controller).name} attacks this turn, a creature they control gets +1/+1 for each Plains they control"
+    | .youCastInstantOrSorcery =>
+      g.registerDelayedTrigger {
+        controller := ctx.controller, source := src, kind := .copyNextInstantSorceryThisTurn none,
+        cause, stepEnv, instruction? := some spec.effect.body }
+        |>.logMsg s!"When {(g.player ctx.controller).name} next casts an instant or sorcery spell this turn, it is copied"
+    | .castSpell .you (.all #[.any #[.hasType .instant, .hasType .sorcery], .stat .manaValue .le (.objectStat .power .this)]) =>
+      let pw := g.sourcePowerAtResolution ctx.sourceId ctx.lastKnownPower
+      g.registerDelayedTrigger {
+        controller := ctx.controller, source := src,
+        kind := .copyNextInstantSorceryThisTurn (some (ctx.sourceId, pw)),
+        cause, stepEnv, instruction? := some spec.effect.body }
+        |>.logMsg s!"The next instant or sorcery with mana value {pw} or less will be copied"
+    | .activateAbility _ _ .manaAbility =>
+      g.createEffect (.mountainExtraRedThisTurn ctx.controller 1) (cause := some cause)
+        |>.logMsg s!"Until end of turn, whenever {(g.player ctx.controller).name} taps a Mountain for mana, add an additional \{R}"
+    | .damageDealt (.sameAs .this) .. =>
+      match ctx.sourceId with
+      | some sid =>
+        let trigAb : TriggeredAbility := {
+          word := .whenever
+          pattern := spec.pattern
+          grouping := spec.grouping
+          interveningIf? := spec.interveningIf?
+          effect := spec.effect
+        }
+        let dur := (EvalExpr.evalDuration g env spec.duration).getD .untilEndOfTurn
+        (g.createEffect (.layered (.objects #[sid]) (.abilities { triggeredAbilities := #[trigAb] } .none) dur)
+          (cause := some cause)).logMsg s!"{g.effectSourceName ctx.sourceId} gains a triggered ability"
+      | none => g
+    | .stepBegins .endOfCombat _ =>
+      match spec.effect.body with
+      | .moveZone objsExpr .graveyard .sacrifice _ =>
+        let ids := resolveObjectIds g env objsExpr
+        ids.foldl (fun acc oid =>
+          let obj? := acc.findObject? oid
+          acc.registerDelayedTrigger {
+            controller := ctx.controller, source := obj?.orElse (fun _ => src),
+            kind := .endOfCombatSacrifice oid, cause, stepEnv,
+            instruction? := some spec.effect.body }) g
+      | .moveZone objsExpr .exile .exile _ =>
+        let ids := resolveObjectIds g env objsExpr
+        ids.foldl (fun acc oid =>
+          let obj? := acc.findObject? oid
+          acc.registerDelayedTrigger {
+            controller := ctx.controller, source := obj?.orElse (fun _ => src),
+            kind := .endOfCombatExile oid, cause, stepEnv,
+            instruction? := some spec.effect.body }) g
+      | _ =>
+        let trigAb : TriggeredAbility := {
+          word := .when
+          pattern := spec.pattern
+          grouping := spec.grouping
+          interveningIf? := spec.interveningIf?
+          effect := spec.effect
+        }
+        let effectCard : CardDef := {
+          name := s!"{g.effectSourceName ctx.sourceId} effect", types := #[]
+          triggeredAbilities := #[trigAb]
+        }
+        let untilTurnOf :=
+          match spec.duration with
+          | .untilNextTurnOf _ => some ctx.controller
+          | _ => none
+        g.createCommandObject ctx.controller effectCard (untilTurnOf := untilTurnOf)
+    | _ =>
+      -- Generic delayed trigger materialized as a temporary command-zone object
+      let trigAb : TriggeredAbility := {
+        word := .when
+        pattern := spec.pattern
+        grouping := spec.grouping
+        interveningIf? := spec.interveningIf?
+        effect := spec.effect
+      }
+      let effectCard : CardDef := {
+        name := s!"{g.effectSourceName ctx.sourceId} effect", types := #[]
+        triggeredAbilities := #[trigAb]
+      }
+      let untilTurnOf :=
+        match spec.duration with
+        | .untilNextTurnOf _ => some ctx.controller
+        | _ => none
+      g.createCommandObject ctx.controller effectCard (untilTurnOf := untilTurnOf)
+
+end Game
+end Mtg.Engine

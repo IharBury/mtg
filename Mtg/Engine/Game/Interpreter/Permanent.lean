@@ -1,0 +1,712 @@
+import Mtg.Engine.Game.Interpreter.Common
+
+/-!
+# Interpreter Action Families 2 & 3: `create` and `permanent`
+
+Token/emblem creation loops and permanent operations (tap/untap, counters,
+transform/face-up, phasing, attachments, proliferate, assimilate, keyword grants).
+-/
+
+namespace Mtg.Engine
+namespace Game
+
+/-! ### Action Family 2: `create` -/
+
+def execCreateTokensLoop (g : Game) (env : EvalEnv) (ctx : InterpCtx)
+    (pids : Array PlayerId) (n : Nat) (spec : TokenSpec) (mods : EnterMods)
+    (extraCounters : CounterBag) (copyEnv : StoredEvalEnv) (cause : EventCause) :
+    Game × Array InterpCont := Id.run do
+  let hasPostMods : Bool :=
+    !mods.grantKeywordsUntilEot.isEmpty || mods.goaded ||
+      mods.attachTo?.isSome || mods.delayedAction?.isSome
+  let mut g := g
+  for i in [0:pids.size] do
+    let p := pids[i]!
+    if g.stillInGame p then
+      let startIdx := g.events.size
+      let mut requeued := false
+      match mods.attacking, mods.attackingPlayer? with
+      | true, some atkPExpr =>
+        let opp? := (EvalExpr.evalPlayer g env atkPExpr)[0]?
+        let oppTargets : Array AttackTarget :=
+          match opp? with
+          | some opp =>
+            if g.step.phase != .combat || !g.isOnActiveTeam p || !g.isLivingOpponentOf p opp then #[]
+            else
+              let permTargets : Array AttackTarget :=
+                g.battlefield.filterMap fun o =>
+                  if !g.controlledBy o opp then none
+                  else if g.isPlaneswalker o then
+                    if g.cantAttackJace p o then none
+                    else some (.planeswalker o.id)
+                  else none
+              #[.player opp] ++ permTargets
+          | none => #[]
+        if oppTargets.size ≤ 1 then
+          g := g.createKindTokens p spec n (tapped := mods.tapped)
+            (attacking := oppTargets.size == 1) (attackingTarget := oppTargets[0]?)
+            (cause := some cause) (copyEnv := copyEnv) (x := ctx.chosenX)
+            (extraCounters := extraCounters)
+        else
+          let envWithX := if ctx.chosenX > 0 then { copyEnv with chosenX := ctx.chosenX } else copyEnv
+          let tiedCopyIds? : Option (Array ObjectId × Array CopyModification) :=
+            match spec with
+            | .copyOf ref cmods =>
+              let cands := g.resolveCopyTokenCandidates ref cmods ctx.chosenX envWithX (controller := p)
+              let ids := cands.filterMap Prod.fst
+              if cands.size > 1 && ids.size > 1 then some (ids, cmods) else none
+            | _ => none
+          match tiedCopyIds? with
+          | some (ids, cmods) =>
+            g := g.change (.recentTokenIds #[])
+            g := g.beginResolutionChoice p
+              (.chooseObjects {
+                candidates := ids
+                prompt := "choose an object to copy"
+                policy := .range 1 1 false
+                defaultPick := .first 1
+                action := .createTokenCopy cmods n mods.tapped true none extraCounters (some cause) ctx.sourceId oppTargets
+                autoResolveOnSingle := true
+              })
+              s!"{(g.player p).name} chooses an object to copy"
+          | none =>
+            match g.resolveTokenPrinted? spec ctx.chosenX envWithX (controller := p) with
+            | none =>
+              g := (g.change (.recentTokenIds #[])).logMsg "no token is created (CR 111.5 / 111.12)"
+            | some rawPrinted =>
+              let (batches, applied, choice?) := g.replaceTokenCreationChoice {
+                controller := p
+                printed := rawPrinted
+                count := n
+                tapped := mods.tapped
+                attacking := true
+                extraCounters := extraCounters
+                cause := some cause
+              }
+              match choice? with
+              | some (chooser, choices) =>
+                if !(g.openBatchSuppressInteractive || g.over || g.suppressInteractiveReplay) then
+                  if g.continuations.isEmpty then g := g.change (.pushContinuationFrame {})
+                  g := g.change (.pending (.chooseReplacement chooser choices))
+                  requeued := true
+              | none =>
+                g := g.consumeReplacementOrder applied
+                let expanded := expandTokenBatches batches
+                if expanded.isEmpty then
+                  g := g.change (.recentTokenIds #[])
+                else
+                  if g.continuations.isEmpty then g := g.change (.pushContinuationFrame {})
+                  g := g.change (.stagedAttackTokenBatches expanded)
+                  let items := expanded.map fun b =>
+                    let isCreature := g.isCreature (g.tokenBatchProbe b.controller b.printed)
+                    let opts := if isCreature then oppTargets else #[]
+                    EnteringAttackItem.token b.controller b.printed b.tapped opts
+                  g := g.promptEnteringAttackItems items (cause := some cause)
+      | _, _ =>
+        if mods.tapped || mods.attacking then
+          g := g.createKindTokens p spec n (tapped := mods.tapped) (attacking := mods.attacking)
+            (cause := some cause) (copyEnv := copyEnv) (x := ctx.chosenX)
+            (extraCounters := extraCounters)
+        else
+          g := g.makeTokenSpecBatched p spec n ctx.chosenX extraCounters (some cause) copyEnv
+          if spec == .clue && n == 1 then g := g.logMsg s!"{(g.player p).name} investigates"
+      if requeued then
+        let remThis := pids.extract i pids.size
+        return (g, #[.afterCreateTokensLoop remThis n spec mods extraCounters copyEnv cause])
+      else if g.sbaPaused || g.pending != .none then
+        let mut cs : Array InterpCont := #[]
+        let remAfter := pids.extract (i + 1) pids.size
+        if !remAfter.isEmpty then
+          cs := cs.push (.afterCreateTokensLoop remAfter n spec mods extraCounters copyEnv cause)
+        if hasPostMods then
+          cs := cs.push (.afterTokensEnter startIdx p mods cause)
+        return (g, cs)
+      else
+        g := applyAfterTokensEnter g env ctx startIdx p mods cause
+  return (g, #[])
+
+def execCreate (g : Game) (ctx : InterpCtx) (op : CreateOp) : Game × Array InterpCont :=
+  let env := interpEnv g ctx
+  let cause := interpCause g ctx
+  match op with
+  | .tokens whoExpr countExpr spec mods =>
+    let n := (EvalExpr.evalValue g env countExpr).toNat
+    if n == 0 then
+      match countExpr with
+      | .manaSymbols (some .blue) _ => (g.logMsg "No blue mana symbols", #[])
+      | _ => (g, #[])
+    else
+      let pids := EvalExpr.evalPlayer g env whoExpr
+      let extraCounters : CounterBag := mods.counters.filterMap fun (k, ve) =>
+        let c := (EvalExpr.evalValue g env ve).toNat
+        if c > 0 then some (k, c) else none
+      let copyEnv : StoredEvalEnv := env.toStored
+      execCreateTokensLoop g env ctx pids n spec mods extraCounters copyEnv cause
+  | .emblem whoExpr emb =>
+    let pids := EvalExpr.evalPlayer g env whoExpr
+    let srcName := g.effectSourceName ctx.sourceId
+    let emblemCard : CardDef := {
+      name := s!"{srcName} Emblem"
+      types := #[]
+      staticAbilities := emb.staticAbilities
+      triggeredAbilities := emb.triggeredAbilities
+      activatedAbilities := emb.activatedAbilities
+    }
+    let g := pids.foldl (fun g p =>
+      if !g.stillInGame p then g
+      else
+        (g.createCommandObject p emblemCard).logMsg s!"{(g.player p).name} gets an emblem") g
+    (g, #[])
+
+/-! ### Action Family 3: `permanent` -/
+
+private def interpKeywordCounterSpecs : Array ((Game → GameObject → Bool) × CounterKind) := #[
+  (Game.hasHaste, .haste),
+  (Game.hasFlying, .flying),
+  ((fun g o => g.hasSimpleKeyword o .firstStrike), .firstStrike),
+  (Game.hasDoubleStrike, .doubleStrike),
+  (Game.hasDeathtouch, .deathtouch),
+  (Game.hasIndestructible, .indestructible),
+  (Game.hasLifelink, .lifelink),
+  (Game.hasMenace, .menace),
+  ((fun g o => g.hasSimpleKeyword o .reach), .reach),
+  (Game.hasTrample, .trample),
+  (Game.hasVigilance, .vigilance)
+]
+
+def putMovedCountersStep (g : Game) (ctx : InterpCtx) (targetId : ObjectId)
+    (bag : Array (CounterKind × Nat)) (cause : EventCause) : Game := Id.run do
+  let mut g := g
+  for j in [0:bag.size] do
+    let (k, cnt) := bag[j]!
+    if cnt > 0 then
+      if k == .plusOnePlusOne then
+        if let some liveCur := g.findObject? targetId then
+          if liveCur.isOnBattlefield then
+            g := g.addPlusOnePlusOneTo liveCur cnt (byPlayer := some ctx.controller) (cause := some cause)
+      else if (g.findObject? targetId).any (·.isOnBattlefield) then
+        g := g.putCountersDeferredLog targetId k cnt (some ctx.controller) .isPutOn (cause := some cause)
+      if g.sbaPaused || (match g.pending with | .chooseReplacement .. => true | _ => false) then
+        let remBag := bag.extract (j + 1) bag.size
+        if !remBag.isEmpty then
+          g := g.chainTask (.interp {
+            ctx, queue := #[], stack := #[.afterMoveCountersPut targetId remBag cause] })
+        return g
+  return g
+
+def execCounterOpStep (g : Game) (ctx : InterpCtx)
+    (ids : Array ObjectId) (mode : CounterModifyMode)
+    (cause : EventCause)
+    (distributeShares? : Option (Array Nat) := none) : Game := Id.run do
+  if ids.isEmpty then
+    return g
+  let distributeShares : Array Nat :=
+    match mode with
+    | .distribute _ countExpr =>
+      match distributeShares? with
+      | some sh => sh
+      | none =>
+        let env0 := interpEnv g ctx
+        let total := (EvalExpr.evalValue g env0 countExpr).toNat
+        let divided : Array Nat :=
+          ((g.resolvingSpell.orElse (fun _ => g.resolvingAbility)).bind g.stackEntry?).map (·.dividedDamage) |>.getD #[]
+        Array.ofFn (n := ids.size) fun idx =>
+          let i := idx.val
+          match divided[i]? with
+          | some d => d
+          | none =>
+            if ids.size == 0 then 0
+            else total / ids.size + (if i < total % ids.size then 1 else 0)
+    | _ => #[]
+  let mut g := g
+  for i in [0:ids.size] do
+    let id := ids[i]!
+    match g.findObject? id with
+    | none => pure ()
+    | some cur =>
+      let allowExileTime :=
+        cur.zone == .exile &&
+          match mode with | .remove (some .time) _ | .put .time _ => true | _ => false
+      if cur.isOnBattlefield || allowExileTime then
+        let env := interpEnv g ctx
+        match mode with
+        | .put kind countExpr =>
+          let n :=
+            if kind == .charge && countExpr == .objectStat .power .costPaidObjects && g.hasSubtype cur .spacecraft then
+              let rawPow := EvalExpr.evalValue g env countExpr
+              let costObjs : Array ObjectView := EvalExpr.evalObjects g env .costPaidObjects
+              let mult :=
+                match costObjs[0]? with
+                | some (ObjectView.live c) => g.crewStationPowerMultiplier c
+                | some (ObjectView.lki eo) => g.crewStationPowerMultiplier (lkiEventObjectAsGameObject eo)
+                | none => 1
+              (rawPow * Int.ofNat mult).toNat
+            else
+              (EvalExpr.evalValue g env countExpr).toNat
+          if n > 0 then
+            if kind == .plusOnePlusOne then
+              g := g.addPlusOnePlusOneTo cur n (byPlayer := some ctx.controller) (cause := some cause)
+            else
+              g := g.putCountersDeferredLog cur.id kind n (some ctx.controller) .isPutOn (cause := some cause)
+        | .remove kind? range =>
+          let (_, hi) := evalInterpCountRange g env range
+          if hi > 0 then
+            match kind? with
+            | some k =>
+              let haveN := cur.status.counters.count k
+              let rem := min hi haveN
+              if rem > 0 then
+                g := g.recordRemoveCounters cur.id k rem (cause := some cause)
+            | none =>
+              let bag := cur.status.toCounterBag
+              let (removals, _) :=
+                bag.foldl (fun (acc : Array (CounterKind × Nat) × Nat) (k, cnt) =>
+                  if acc.2 == 0 then acc
+                  else
+                    let take := min acc.2 cnt
+                    (if take > 0 then acc.1.push (k, take) else acc.1, acc.2 - take)) (#[], hi)
+              if !removals.isEmpty then
+                g := g.recordRemoveCountersMulti cur.id removals (cause := some cause)
+        | .moveAll fromExpr kind? =>
+          if let some src := (resolveLiveObjects g env fromExpr)[0]? then
+            if src.isOnBattlefield && src.status.hasCounters then
+              let bag := src.status.toCounterBag.filter fun (k, cnt) => cnt > 0 && kind?.all (· == k)
+              if !bag.isEmpty then
+                g := g.recordRemoveCountersMulti src.id bag (cause := some cause)
+                if g.sbaPaused then
+                  g := g.chainTask (.interp {
+                    ctx, queue := #[], stack := #[.afterMoveCountersPut cur.id bag cause] })
+                else
+                  g := putMovedCountersStep g ctx cur.id bag cause
+        | .moveOne fromExpr kind =>
+          if let some src := (resolveLiveObjects g env fromExpr)[0]? then
+            if src.isOnBattlefield && src.status.counters.count kind > 0 then
+              g := g.recordRemoveCounters src.id kind 1 (cause := some cause)
+              let bag := #[(kind, 1)]
+              if g.sbaPaused then
+                g := g.chainTask (.interp {
+                  ctx, queue := #[], stack := #[.afterMoveCountersPut cur.id bag cause] })
+              else
+                g := putMovedCountersStep g ctx cur.id bag cause
+        | .copyFromLki fromExpr =>
+          let bag? : Option CounterBag :=
+            if fromExpr == .triggerSubject then
+              (g.resolvingAbilityObject?.bind (·.triggerCauseStatus)).map (·.toCounterBag)
+                |>.orElse fun _ =>
+                  (EvalExpr.evalObjects g env fromExpr)[0]?.map fun
+                    | .live fo => fo.status.toCounterBag
+                    | .lki eo => eo.counters
+            else
+              (EvalExpr.evalObjects g env fromExpr)[0]?.map fun
+                | .live fo => fo.status.toCounterBag
+                | .lki eo => eo.counters
+          if let some bag := bag? then
+            let dstBefore := cur.status.toCounterBag
+            let dstName := g.name cur
+            g := bag.foldl (fun g (k, cnt) =>
+              if cnt == 0 then g
+              else if !(g.findObject? cur.id).any (·.isOnBattlefield) then g
+              else g.recordPutCounters cur.id k cnt (byPlayer := some ctx.controller) (cause := some cause)) g
+            let msg := s!"Counters are put on {dstName}"
+            if g.sbaPaused then
+              g := g.chainTask (.interp {
+                ctx, queue := #[], stack := #[.logIfCountersIncreased cur.id dstBefore msg] })
+            else
+              g := g.logIfCountersIncreased cur.id dstBefore msg
+        | .copyMissingKeywords fromExpr =>
+          if let some other := (resolveLiveObjects g env fromExpr)[0]? then
+            if other.isOnBattlefield then
+              g := interpKeywordCounterSpecs.foldl (fun g (has, kind) =>
+                match g.findObject? cur.id, g.findObject? other.id with
+                | some liveCur, some liveOther =>
+                  if liveCur.isOnBattlefield && has g liveOther && !has g liveCur then
+                    g.putCountersDeferredLog liveCur.id kind 1 (g.controllerOf liveCur) .gets (cause := some cause)
+                  else g
+                | _, _ => g) g
+        | .double kind? =>
+          let bag := cur.status.toCounterBag.filter fun (k, _) => kind?.all (· == k)
+          g := bag.foldl (fun g (k, cnt) =>
+            if cnt == 0 then g
+            else if k == .plusOnePlusOne then
+              match g.findObject? cur.id with
+              | some liveCur => g.addPlusOnePlusOneTo liveCur cnt (byPlayer := some ctx.controller) (cause := some cause)
+              | none => g
+            else
+              g.putCountersDeferredLog cur.id k cnt (some ctx.controller) .isPutOn (cause := some cause)) g
+        | .putAnotherOfChosen =>
+          let bag := cur.status.toCounterBag
+          let chosenKind? : Option CounterKind :=
+            if cur.status.plusOnePlusOne > 0 then some .plusOnePlusOne
+            else bag[0]?.map (·.1)
+          if let some k := chosenKind? then
+            if k == .plusOnePlusOne then
+              g := g.addPlusOnePlusOneTo cur 1 (byPlayer := some ctx.controller) (cause := some cause)
+            else
+              g := g.putCountersDeferredLog cur.id k 1 (some ctx.controller) .isPutOn (cause := some cause)
+        | .distribute kind _ =>
+          let share : Nat := distributeShares[i]?.getD 0
+          if share > 0 then
+            if kind == .plusOnePlusOne then
+              g := g.addPlusOnePlusOneTo cur share (byPlayer := some ctx.controller) (cause := some cause)
+            else
+              g := g.putCountersDeferredLog cur.id kind share (some ctx.controller) .isPutOn (cause := some cause)
+        if g.sbaPaused then
+          let rem := ids.extract (i + 1) ids.size
+          let remShares? : Option (Array Nat) :=
+            match mode with
+            | .distribute .. => some (distributeShares.extract (i + 1) distributeShares.size)
+            | _ => none
+          if !rem.isEmpty then
+            g := g.chainTask (.interp {
+              ctx, queue := #[],
+              stack := #[.afterCounterOpLoop rem mode cause remShares?] })
+          return g
+  return g
+
+/-- CR 701.72a–b: Assimilate each object in `ids` (gain control + +1/+1 counter + Borg artifact
+creature on the battlefield, or put onto the battlefield under `ctx.controller`'s control with a
++1/+1 counter from another zone), optionally linking to `ctx.sourceId`. -/
+def execAssimilateObjects (g : Game) (ctx : InterpCtx) (ids : Array ObjectId)
+    (linkToSource : Bool) (cause : EventCause) : Game :=
+  if ids.isEmpty then g
+  else
+    g.withBatch (some cause) fun g =>
+      ids.foldl (fun g id =>
+        match g.findObject? id with
+        | none => g
+        | some cur =>
+          let borgLayer : LayerEffect :=
+            .types .setAndKeepNoncreatureSubtypes #[.artifact, .creature] #[.borg] #[]
+          if cur.isOnBattlefield then
+            let g :=
+              if g.controllerOf cur == some ctx.controller then g
+              else g.createEffect (.layered (.objects #[cur.id]) (.control ctx.controller) .indefinite) (cause := some cause)
+            let g := g.createEffect (.layered (.objects #[cur.id]) borgLayer .indefinite) (cause := some cause)
+            let g :=
+              match g.findObject? cur.id with
+              | some live => g.addPlusOnePlusOneTo live 1 (byPlayer := some ctx.controller) (cause := some cause)
+              | none => g
+            let g :=
+              if linkToSource then
+                match ctx.sourceId with
+                | some sid =>
+                  if (g.findObject? sid).isSome then g.changeObject sid (.pushLinkedObject cur.id) else g
+                | none => g
+              else g
+            g.logMsg s!"{(g.player ctx.controller).name} assimilates {g.name cur}"
+          else
+            let (g, newId) :=
+              g.move cur.id .battlefield (some ctx.controller)
+                (extraEntersWith := #[(.plusOnePlusOne, 1)])
+                (enterMods := #[.assimilate])
+                (cause := some cause)
+            match g.findObject? newId with
+            | some entered =>
+              if entered.isOnBattlefield then
+                let g :=
+                  if linkToSource then
+                    match ctx.sourceId with
+                    | some sid =>
+                      if (g.findObject? sid).isSome then g.changeObject sid (.pushLinkedObject entered.id) else g
+                    | none => g
+                  else g
+                g.logMsg s!"{(g.player ctx.controller).name} assimilates {g.name entered}"
+              else g
+            | none => g) g
+
+def execPermanent (g : Game) (ctx : InterpCtx) (op : PermanentOp) : Game × Array InterpCont :=
+  let env := interpEnv g ctx
+  let cause := interpCause g ctx
+  match op with
+  | .setTapped objs tapped choice? =>
+    let live :=
+      let raw := (resolveLiveObjects g env objs).filter (·.isOnBattlefield)
+      if !raw.isEmpty then raw
+      else if !tapped && objs == .triggerSubject && ctx.triggerSubjectId.isNone then
+        match g.loggedLastBecameTapped.bind g.findObject? with
+        | some o => if o.isOnBattlefield then #[o] else #[]
+        | none => #[]
+      else #[]
+    match choice? with
+    | some ch =>
+      let chooser : PlayerId :=
+        match ch.chooser with
+        | .controller | .owner => ctx.controller
+        | .player pe => (EvalExpr.evalPlayer g env pe)[0]?.getD ctx.controller
+      let cands :=
+        match ch.filter? with
+        | some fp => live.filter (fun o => EvalExpr.evalObjectPred g env (.live o) fp)
+        | none => live
+      if tapped && ch.count == .anyNumber && cands.all (fun o => g.hasSubtype o .human && !o.status.tapped) then
+        let candIds := cands.map (·.id)
+        (g.beginResolutionChoice chooser
+          (.chooseObjects {
+            candidates := candIds
+            prompt := "may tap any number of untapped Humans you control"
+            policy := .range 0 candIds.size true
+            defaultPick := .agentAll
+            action := .resumeInterp
+            liveZone? := some .battlefield
+          })
+          s!"{(g.player chooser).name} may tap any number of untapped Humans they control",
+         #[.onObjectsChoice (.tapObjects chooser)])
+      else
+        let (lo, hi) := evalInterpCountRange g env ch.count
+        if cands.isEmpty || hi == 0 then (g, #[])
+        else if cands.size ≤ lo then
+          (g.withBatch (some cause) fun g =>
+            if tapped then
+              cands.foldl (fun g o =>
+                match g.findObject? o.id with
+                | some cur => if cur.isOnBattlefield then g.becomeTapped cur (cause := some cause) else g
+                | none => g) g
+            else
+              g.untapPermanentsLoop (cands.map (·.id)) (cause := some cause) (logged := true)
+                (sourceId := ctx.sourceId), #[])
+        else
+          let hiEff := min hi cands.size
+          let canDecline := lo == 0
+          let verbWord := if tapped then "tap" else "untap"
+          let prompt :=
+            if canDecline then s!"may {verbWord} up to {hiEff} permanent(s), or decline"
+            else if lo == hiEff then s!"choose {lo} permanent(s) to {verbWord}"
+            else s!"choose {lo} to {hiEff} permanent(s) to {verbWord}"
+          let defPick : ObjectChoiceDefault :=
+            if lo > 0 then .first lo
+            else if tapped then .decline
+            else .first hiEff
+          (g.beginResolutionChoice chooser
+            (.chooseObjects {
+              candidates := cands.map (·.id)
+              prompt
+              policy := .range lo hiEff canDecline
+              defaultPick := defPick
+              action := .resumeInterp
+              liveZone? := some .battlefield
+              autoResolveOnSingle := lo > 0 && lo == hiEff
+            })
+            s!"{(g.player chooser).name} chooses permanent(s) to {verbWord}",
+           #[.onObjectsChoice (.setTappedObjects tapped cause)])
+    | none =>
+      if live.isEmpty then (g, #[])
+      else
+        (g.withBatch (some cause) fun g =>
+          if tapped then
+            live.foldl (fun g o =>
+              match g.findObject? o.id with
+              | some cur => if cur.isOnBattlefield then g.becomeTapped cur (cause := some cause) else g
+              | none => g) g
+          else
+            g.untapPermanentsLoop (live.map (·.id)) (cause := some cause) (logged := true)
+              (sourceId := ctx.sourceId), #[])
+  | .modifyCounters mode objs choice? =>
+    let allowExileTime : Bool :=
+      match mode with | .remove (some .time) _ | .put .time _ => true | _ => false
+    let live := (resolveLiveObjects g env objs).filter fun o =>
+      o.isOnBattlefield || (allowExileTime && o.zone == .exile)
+    match choice?, mode with
+    | some ch, .remove none _ =>
+      let chooser : PlayerId :=
+        match ch.chooser with
+        | .controller | .owner => ctx.controller
+        | .player pe => (EvalExpr.evalPlayer g env pe)[0]?.getD ctx.controller
+      let withCounters := live.filter (·.status.hasCounters)
+      let removeOneFrom (g : Game) (cur : GameObject) : Game :=
+        let kind? : Option CounterKind :=
+          if cur.status.plusOnePlusOne > 0 then some .plusOnePlusOne
+          else if cur.status.indestructibleCounters > 0 then some .indestructible
+          else cur.status.toCounterBag[0]?.map (·.1)
+        match kind? with
+        | some k =>
+          let nm := g.name cur
+          (g.recordRemoveCounters cur.id k 1 (byPlayer := some chooser) (cause := some cause))
+            |>.logMsg s!"A counter is removed from {nm}"
+        | none => g
+      match ctx.targets[0]? with
+      | some (Target.permanent id) =>
+        match g.findObject? id with
+        | some cur =>
+          if withCounters.any (·.id == cur.id) then (removeOneFrom g cur, #[])
+          else (g.logMsg "You must remove a counter from a creature you control if you can", #[])
+        | none =>
+          (g.logMsg "You must remove a counter from a creature you control if you can", #[])
+      | _ =>
+        if withCounters.isEmpty then
+          (g.logMsg s!"{(g.player chooser).name} controls no creature with counters", #[])
+        else if g.resolvingModes.isSome then
+          (g.logMsg "You must remove a counter from a creature you control if you can", #[])
+        else if withCounters.size == 1 then
+          (removeOneFrom g withCounters[0]!, #[])
+        else
+          (g.beginResolutionChoice chooser
+            (.chooseObjects {
+              candidates := withCounters.map (·.id)
+              prompt := "choose a creature to remove a counter from"
+              policy := .range 1 1 false
+              defaultPick := .first 1
+              action := .resumeInterp
+              liveZone? := some .battlefield
+              autoResolveOnSingle := true
+            })
+            s!"{(g.player chooser).name} chooses a creature to remove a counter from",
+           #[.onObjectsChoice (.removeAnyCounterAndDraw chooser cause)])
+    | some ch, .put kind countExpr =>
+      let chooser : PlayerId :=
+        match ch.chooser with
+        | .controller | .owner => ctx.controller
+        | .player pe => (EvalExpr.evalPlayer g env pe)[0]?.getD ctx.controller
+      let cands :=
+        match ch.filter? with
+        | some fp => live.filter (fun o => EvalExpr.evalObjectPred g env (.live o) fp)
+        | none => live
+      let (lo, hi) := evalInterpCountRange g env ch.count
+      let n := (EvalExpr.evalValue g env countExpr).toNat
+      if cands.isEmpty || hi == 0 || n == 0 then (g, #[])
+      else if cands.size ≤ hi && lo == hi then
+        (g.withBatch (some cause) fun g =>
+          execCounterOpStep g ctx (cands.map (·.id)) (.put kind (.const (Int.ofNat n))) cause, #[])
+      else
+        (g.offerCardChoice chooser (cands.map (·.id)) hi (.putCounters kind n)
+          s!"{(g.player chooser).name} chooses {hi} permanent(s) to put {kind.countersPhrase n} on"
+          (cause := some cause) (minCount := lo), #[])
+    | _, _ =>
+      if live.isEmpty then
+        (if objs == .this then g.logMsg "The triggered ability's source is no longer in play. No counter is put." else g, #[])
+      else
+        (g.withBatch (some cause) fun g =>
+          execCounterOpStep g ctx (live.map (·.id)) mode cause, #[])
+  | .attach attExpr toExpr chooseFromPool =>
+    let hosts := (resolveLiveObjects g env toExpr).filter (·.isOnBattlefield)
+    match hosts[0]? with
+    | none =>
+      if toExpr == .attachedHost then
+        (g.logMsg "The enchanted creature has left. Equipment stays where it is.", #[])
+      else if attExpr == .target 0 && toExpr == .target 1 then
+        (g.logMsg "The Equipment won't move", #[])
+      else (g, #[])
+    | some host =>
+      if chooseFromPool then
+        let atts := (resolveLiveObjects g env attExpr).filter (·.isOnBattlefield)
+        if atts.isEmpty then (g, #[])
+        else
+          let anyNum :=
+            attExpr == .inZones .battlefield (.all #[.hasSubtype (.literal .equipment), .controlledBy .you]) &&
+              toExpr == .target 0
+          let attIds := atts.map (·.id)
+          (g.beginResolutionChoice ctx.controller
+            (.chooseObjects {
+              candidates := attIds
+              prompt :=
+                if anyNum then s!"may attach any number of Equipment to {g.name host}"
+                else s!"may attach an Equipment to {g.name host}"
+              policy := .range 0 (if anyNum then attIds.size else 1) true
+              defaultPick := if anyNum then .canAttachTo host.id else .agentCanAttachTo host.id
+              action := .attachEquipment host.id ctx.sourceId anyNum
+              liveZone? := some .battlefield
+            })
+            (if anyNum then s!"{(g.player ctx.controller).name} may attach any number of Equipment to {g.name host}"
+             else s!"{(g.player ctx.controller).name} may attach an Equipment to {g.name host}"), #[])
+      else
+        let atts := (resolveLiveObjects g env attExpr).filter (·.isOnBattlefield)
+        if atts.isEmpty && attExpr == .target 0 && toExpr == .target 1 then
+          (if ctx.targets.size ≤ 1 then g.logMsg "No Equipment was chosen"
+           else g.logMsg "The Equipment won't move", #[])
+        else
+          (atts.foldl (fun g att =>
+            match g.findObject? att.id, g.findObject? host.id with
+            | some liveAtt, some liveHost =>
+              if liveAtt.isOnBattlefield && liveHost.isOnBattlefield then g.attachSourceTo liveAtt liveHost else g
+            | _, _ => g) g, #[])
+  | .transform objs =>
+    let live := (resolveLiveObjects g env objs).filter (·.isOnBattlefield)
+    (live.foldl (fun g o => g.transformPermanent ctx.controller (some o.id) (cause := some cause)) g, #[])
+  | .turnFaceUp objs =>
+    let live := (resolveLiveObjects g env objs).filter (fun o => o.isOnBattlefield && o.status.faceDown)
+    (live.foldl (fun g o => g.completeTurnFaceUp ctx.controller o.id) g, #[])
+  | .phaseOut objs _ =>
+    let live := (resolveLiveObjects g env objs).filter (fun o => o.isOnBattlefield && !o.status.phasedOut)
+    (if live.isEmpty then g else g.phaseOutPermanents live (cause := some cause), #[])
+  | .setDesignation objs tag value =>
+    let live := (resolveLiveObjects g env objs).filter (·.isOnBattlefield)
+    (live.foldl (fun g o =>
+      match tag with
+      | .prepared =>
+        if value then g.becomePrepared o (cause := some cause)
+        else g.record (GameEvent.designation g.turnNumber (g.snapshot o) .prepared false (cause := cause))
+      | .harnessed =>
+        let g := g.record (GameEvent.designation g.turnNumber (g.snapshot o) .harnessed value (cause := cause))
+        if value then g.logMsg s!"{g.name o} is harnessed" else g
+      | .goaded =>
+        g.record (GameEvent.designation g.turnNumber (g.snapshot o) (.goaded ctx.controller true) value (cause := cause))
+      | .ringBearer =>
+        if value then g.setRingBearer ctx.controller (some o.id) (cause := some cause) else g) g, #[])
+  | .assimilate objs choice? linkToSource =>
+    -- CR 701.72a–b: Assimilate a permanent on the battlefield (gain control + +1/+1 counter + Borg artifact creature)
+    -- or a permanent card in another zone (put onto battlefield under your control with a +1/+1 counter; Borg artifact creature).
+    let raw := resolveLiveObjects g env objs
+    match choice? with
+    | none => (execAssimilateObjects g ctx (raw.map (·.id)) linkToSource cause, #[])
+    | some ch =>
+      let chooser : PlayerId :=
+        match ch.chooser with
+        | .controller | .owner => ctx.controller
+        | .player pe => (EvalExpr.evalPlayer g env pe)[0]?.getD ctx.controller
+      let cands :=
+        match ch.filter? with
+        | some fp => raw.filter (fun o => EvalExpr.evalObjectPred g env (.live o) fp)
+        | none => raw
+      let (lo, hi) := evalInterpCountRange g env ch.count
+      if cands.isEmpty || hi == 0 then (g, #[])
+      else if cands.size ≤ lo then
+        (execAssimilateObjects g ctx (cands.map (·.id)) linkToSource cause, #[])
+      else
+        let hiEff := min hi cands.size
+        let canDecline := lo == 0
+        let prompt :=
+          if canDecline then s!"may assimilate up to {hiEff} object(s), or decline"
+          else if lo == hiEff then s!"choose {lo} object(s) to assimilate"
+          else s!"choose {lo} to {hiEff} object(s) to assimilate"
+        (g.beginResolutionChoice chooser
+          (.chooseObjects {
+            candidates := cands.map (·.id)
+            prompt
+            policy := .range lo hiEff canDecline
+            defaultPick := if lo > 0 then .first lo else .first hiEff
+            action := .resumeInterp
+            liveZone? := uniformLiveZone chooser cands
+            autoResolveOnSingle := lo > 0 && lo == hiEff
+          })
+          s!"{(g.player chooser).name} chooses object(s) to assimilate",
+         #[.onObjectsChoice (.assimilateObjects linkToSource cause)])
+  | .reselectAttackTarget objs optional =>
+    let live := (resolveLiveObjects g env objs).filter fun o =>
+      if !o.isOnBattlefield || !o.status.attacking then false
+      else
+        let attCtrl := (g.controllerOf o).getD o.owner
+        !(g.livingOpponents attCtrl).isEmpty
+    match live[0]? with
+    | none => (g, #[])
+    | some first =>
+      (g.beginResolutionChoice ctx.controller
+        (.chooseOption (.attackTarget (live.map (·.id)) optional (some cause)))
+        s!"{(g.player ctx.controller).name} may reselect what {g.name first} is attacking", #[])
+  | .shareKeywords fromScope toObjs kws durExpr =>
+    let dur := (EvalExpr.evalDuration g env durExpr).getD .untilEndOfTurn
+    let sources := (resolveLiveObjects g env fromScope.toExpr).filter (·.isOnBattlefield)
+    let targets := (resolveLiveObjects g env toObjs).filter (·.isOnBattlefield)
+    let toGrant : Array KeywordAbility := Id.run do
+      let mut acc : Array KeywordAbility := #[]
+      for src in sources do
+        for kw in g.currentKeywords src do
+          if kws.any (fun tag => kw.matchesTag tag) && !acc.contains kw then
+            acc := acc.push kw
+      return acc
+    if toGrant.isEmpty || targets.isEmpty then (g, #[])
+    else
+      (g.createEffect
+        (.layered (.objects (targets.map (·.id))) (.abilities { keywords := toGrant } .none) dur)
+        (cause := some cause)
+        |>.logMsg s!"Creatures gain {KeywordAbility.joinedAnd toGrant}", #[])
+
+end Game
+end Mtg.Engine

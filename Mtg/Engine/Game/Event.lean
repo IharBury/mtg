@@ -1300,6 +1300,15 @@ inductive InterpObjectsAction where
   | removeAnyCounterAndDraw (p : PlayerId) (cause : EventCause)
   /-- Deliver chosen objects as a `StepOutcome` override to an enclosing `.bindClose`. -/
   | deliverToBind
+  /-- Move the chosen objects to `dest` under `verb` / `mods` (optionally unlinking moved exile cards). -/
+  | moveObjects (dest : DestZoneSpec) (verb : ZoneVerb) (mods : MoveMods)
+      (linkedExileSrcIds : Array ObjectId := #[]) (cause : EventCause)
+  /-- Sacrifice the chosen permanents in one simultaneous batch. -/
+  | sacrificeObjects (chooser : PlayerId) (cause : EventCause)
+  /-- Tap (`tapped := true`) or untap (`tapped := false`) the chosen battlefield permanents. -/
+  | setTappedObjects (tapped : Bool) (cause : EventCause)
+  /-- Assimilate the chosen objects (CR 701.72a–b), optionally linking them to the source. -/
+  | assimilateObjects (linkToSource : Bool) (cause : EventCause)
 deriving Inhabited, BEq
 
 /-- APNAP simultaneous multi-player choice mode for `InterpCont.collectPlayersChoice` (CR 101.4). -/
@@ -1347,14 +1356,25 @@ inductive InterpCont where
   since `startEventIdx` filtered by `stepEffectId`, bind `v`, then run `body`. -/
   | bindClose (v : VarId) (startEventIdx : Nat) (stepEffectId : EffectId)
       (body : Instruction) (extraOverride? : Option StepOutcome := none)
+  /-- Branch on whether the preceding step succeeded (via `summarizeStepOutcome` since
+  `startEventIdx` filtered by `stepEffectId`) without introducing a synthetic `VarId` in `stepEnv`.
+  When `bindVar?` is supplied and the step succeeded, binds the summarized `StepOutcome` to it. -/
+  | ifStepSucceeded (startEventIdx : Nat) (stepEffectId : EffectId)
+      (onTrue onFalse : Instruction) (bindVar? : Option VarId := none)
+  /-- Prune moved IDs no longer in exile from `linkedExile` / `leaveTriggerExile` on `srcIds`
+  after a `.linkedExile` move finishes (including across CR 616.1 replacement pauses). -/
+  | unlinkExileAfterMove (srcIds : Array ObjectId) (movedIds : Array ObjectId)
   /-- Remaining players in `.forEach (.eachPlayer ..)` (APNAP order), bound to `v`. -/
   | forEachPlayerRest (v : VarId) (players : Array PlayerId) (body : Instruction)
   /-- Remaining objects in `.forEach (.eachObject ..)`, bound to `v`. -/
   | forEachObjectRest (v : VarId) (objects : Array ObjectId) (body : Instruction)
   /-- Remaining iterations in `.forEach (.repeatTimes ..)`. -/
   | repeatRest (remaining : Nat) (body : Instruction)
-  /-- Run `onYes` or `onNo` after a `chooseBool` choice delivers `answer?` (`times` for repeatable payments). -/
+  /-- Run `onYes` or `onNo` after a `chooseBool` choice delivers `answer?` (`times` for repeatable payments).
+  When `thenIfSucceeded?` is `some follow`, accepting wraps `onYes` with `.ifStepSucceeded` to run `follow`
+  only if `onYes` actually succeeded. -/
   | onBoolChoice (onYes onNo : Instruction) (answer? : Option Bool := none) (times : Nat := 1)
+      (thenIfSucceeded? : Option Instruction := none)
   /-- Run `branches[chosenIdx]` after a `chooseOption (.mode (.interp ..))` delivers `chosenIdx?`,
   optionally recording `GameEvent.triggerModeChosen` on `(srcId, lifetime)`. -/
   | chooseBranch (branches : Array Instruction) (isLibrary : Bool := false)

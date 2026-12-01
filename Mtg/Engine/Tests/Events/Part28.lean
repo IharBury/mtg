@@ -2494,4 +2494,442 @@ section Phase8Regressions
 
 end Phase8Regressions
 
+/-! ### Phase 12 Regressions: Defect #7 Interactive `chooseObjects` Prompts,
+Collision-Free Nested `VarId` Execution, and Declarative Kicker / Event-Amount /
+Zero-Min Modal Target Validation -/
+section Phase12Regressions
+
+#guard
+  let p0 : PlayerId := ⟨0⟩
+  let p1 : PlayerId := ⟨1⟩
+  let mustHold (label : String) (ok : Bool) : Bool :=
+    if ok then true else panic! s!"Phase 12 guard failed: {label}"
+  let g0 := emptyHand miniAfterDraw p0
+  let crA : CardDef := { bear with name := "P12 Bear A" }
+  let crB : CardDef := { bear with name := "P12 Bear B" }
+  let crC : CardDef := { bear with name := "P12 Bear C" }
+  let artA : CardDef := { name := "P12 Relic A", types := #[.artifact] }
+  let artB : CardDef := { name := "P12 Relic B", types := #[.artifact] }
+  let enchA : CardDef := { name := "P12 Ench A", types := #[.enchantment] }
+
+  -- 1a. `execMoveZone` reveal-then-move fallback: prompts interactively via
+  --     `ResolutionChoice.chooseObjects`, enforces bounds, and moves non-first pick.
+  let revPutEff : Effect := {
+    body := .moveZone (.inZones (.handOf .you) (.hasType .creature)) (.library .owner .top false) .put
+      { choice? := some { chooser := .controller, count := .exact (.const 1), revealFirst := true } }
+  }
+  let gRev0 := insertObject (insertObject (insertObject g0 crA p0 (.hand p0)) crB p0 (.hand p0)) crC p0 (.hand p0)
+  let hA := (gRev0.player p0).hand[0]!
+  let hB := (gRev0.player p0).hand[1]!
+  let hC := (gRev0.player p0).hand[2]!
+  let gRevPrompt := gRev0.applyEffect p0 revPutEff #[]
+  let revPromptSpecOk :=
+    match gRevPrompt.pending with
+    | .resolutionChoice who (.chooseObjects spec) =>
+      who == p0 && spec.candidates == #[hA, hB, hC] &&
+      spec.policy == .range 1 1 false && spec.liveZone? == some .hand
+    | _ => false
+  let revRevealedOk :=
+    gRevPrompt.events.any fun ev =>
+      match ev.change with
+      | .rules (.player (.revealed who ids)) => who == p0 && ids == #[hA, hB, hC]
+      | _ => false
+  let revRejectDecline := !(gRevPrompt.apply p0 .decline).isOk
+  let revRejectTooMany := !(gRevPrompt.apply p0 (.choosePermanents #[hA, hB])).isOk
+  let gRevDone := mustApply gRevPrompt p0 (.choosePermanents #[hB])
+  let revMovedNonFirstOk :=
+    gRevDone.pending == .none &&
+    (gRevDone.player p0).library.back?.any (fun id => (gRevDone.object! id).name == crB.name) &&
+    (gRevDone.findObject? hA).any (·.zone == .hand p0) &&
+    (gRevDone.findObject? hC).any (·.zone == .hand p0)
+  let revealMoveOk :=
+    revPromptSpecOk && revRevealedOk && revRejectDecline && revRejectTooMany && revMovedNonFirstOk
+
+  -- 1b. `execMoveZone` filtered single sacrifice, multi-permanent sacrifice, and optional sacrifice.
+  let gSac0 :=
+    addPermanent (addPermanent (addPermanent (addPermanent (addPermanent g0 crA p0 p0) crB p0 p0) crC p0 p0) artA p0 p0) artB p0 p0
+  let bfCrA := (gSac0.permanentsOf p0).find? (·.name == crA.name) |>.get!.id
+  let bfCrB := (gSac0.permanentsOf p0).find? (·.name == crB.name) |>.get!.id
+  let bfCrC := (gSac0.permanentsOf p0).find? (·.name == crC.name) |>.get!.id
+  let bfArtA := (gSac0.permanentsOf p0).find? (·.name == artA.name) |>.get!.id
+  let bfArtB := (gSac0.permanentsOf p0).find? (·.name == artB.name) |>.get!.id
+  -- Filtered single sacrifice (1 artifact): uses interactive `chooseObjects` with `acceptSacrificeAlias`.
+  let sacArtEff : Effect := {
+    body := .moveZone (.inZones .battlefield (.all #[.controlledBy .you, .hasType .artifact])) .graveyard .sacrifice
+      { choice? := some { chooser := .controller, count := .exact (.const 1) } }
+  }
+  let gSacArtP := gSac0.applyEffect p0 sacArtEff #[]
+  let sacArtSpecOk :=
+    match gSacArtP.pending with
+    | .resolutionChoice who (.chooseObjects spec) =>
+      who == p0 && spec.candidates == #[bfArtA, bfArtB] &&
+      spec.policy == .range 1 1 false && spec.acceptSacrificeAlias && spec.liveZone? == some .battlefield
+    | _ => false
+  let sacArtRejectCr := !(gSacArtP.apply p0 (.sacrifice bfCrA)).isOk
+  let sacArtRejectDecl := !(gSacArtP.apply p0 .decline).isOk
+  let gSacArtDone := mustApply gSacArtP p0 (.sacrifice bfArtB)
+  let sacArtMovedOk :=
+    gSacArtDone.pending == .none &&
+    (gSacArtDone.followMovedToZone? bfArtB (· == .graveyard p0)).isSome &&
+    (gSacArtDone.findObject? bfArtA).any (·.isOnBattlefield)
+  -- Multi-permanent sacrifice (2 creatures among 3): enforces exact 2 and accepts non-first pair.
+  let sacTwoCrEff : Effect := {
+    body := .moveZone (.inZones .battlefield (.all #[.controlledBy .you, .hasType .creature])) .graveyard .sacrifice
+      { choice? := some { chooser := .controller, count := .exact (.const 2) } }
+  }
+  let gSacTwoP := gSac0.applyEffect p0 sacTwoCrEff #[]
+  let sacTwoSpecOk :=
+    match gSacTwoP.pending with
+    | .resolutionChoice who (.chooseObjects spec) =>
+      who == p0 && spec.candidates == #[bfCrA, bfCrB, bfCrC] &&
+      spec.policy == .range 2 2 false && spec.liveZone? == some .battlefield
+    | _ => false
+  let sacTwoRejectOne := !(gSacTwoP.apply p0 (.choosePermanents #[bfCrB])).isOk
+  let sacTwoRejectThree := !(gSacTwoP.apply p0 (.choosePermanents #[bfCrA, bfCrB, bfCrC])).isOk
+  let gSacTwoDone := mustApply gSacTwoP p0 (.choosePermanents #[bfCrB, bfCrC])
+  let sacTwoMovedOk :=
+    gSacTwoDone.pending == .none &&
+    (gSacTwoDone.findObject? bfCrA).any (·.isOnBattlefield) &&
+    (gSacTwoDone.followMovedToZone? bfCrB (· == .graveyard p0)).isSome &&
+    (gSacTwoDone.followMovedToZone? bfCrC (· == .graveyard p0)).isSome
+  -- Optional sacrifice (`up to 2`): declining sacrifices nothing.
+  let sacOptEff : Effect := {
+    body := .moveZone (.inZones .battlefield (.all #[.controlledBy .you, .hasType .creature])) .graveyard .sacrifice
+      { choice? := some { chooser := .controller, count := .upTo (.const 2) } }
+  }
+  let gSacOptP := gSac0.applyEffect p0 sacOptEff #[]
+  let gSacOptDecl := mustApply gSacOptP p0 .decline
+  let sacOptDeclOk :=
+    gSacOptDecl.pending == .none &&
+    (gSacOptDecl.findObject? bfCrA).any (·.isOnBattlefield) &&
+    (gSacOptDecl.findObject? bfCrB).any (·.isOnBattlefield) &&
+    (gSacOptDecl.findObject? bfCrC).any (·.isOnBattlefield)
+  let sacFallbackOk :=
+    sacArtSpecOk && sacArtRejectCr && sacArtRejectDecl && sacArtMovedOk &&
+    sacTwoSpecOk && sacTwoRejectOne && sacTwoRejectThree && sacTwoMovedOk && sacOptDeclOk
+
+  -- 1c. `execMoveZone` general object-choice fallback + `linkedExile` unlink & `liveZone?` guard.
+  let gLink0 :=
+    insertObject (insertObject (insertObject (addPermanent g0 artA p0 p0) crA p0 .exile) crB p0 .exile) crC p0 .exile
+  let linkSrcId := (gLink0.permanentsOf p0).find? (·.name == artA.name) |>.get!.id
+  let exA := (gLink0.zoneObjects .exile).find? (·.name == crA.name) |>.get!.id
+  let exB := (gLink0.zoneObjects .exile).find? (·.name == crB.name) |>.get!.id
+  let exC := (gLink0.zoneObjects .exile).find? (·.name == crC.name) |>.get!.id
+  let gLink1 := gLink0.changeObject linkSrcId (.linkedExile #[exA, exB, exC])
+  let moveLinkedEff : Effect := {
+    body := .moveZone (.linkedExile .this) (.hand .owner) .put
+      { choice? := some { chooser := .controller, count := .upTo (.const 2) } }
+  }
+  let gLinkP := gLink1.applyAbilityEffect p0 moveLinkedEff #[] (some linkSrcId)
+  let linkSpecOk :=
+    match gLinkP.pending with
+    | .resolutionChoice who (.chooseObjects spec) =>
+      who == p0 && spec.candidates == #[exA, exB, exC] &&
+      spec.policy == .range 0 2 true && spec.liveZone? == some .exile
+    | _ => false
+  let gLinkDone := mustApply gLinkP p0 (.choosePermanents #[exB, exC])
+  let linkMovedAndUnlinkedOk :=
+    gLinkDone.pending == .none &&
+    (gLinkDone.findObject? exA).any (·.zone == .exile) &&
+    (gLinkDone.followMovedToZone? exB (· == .hand p0)).isSome &&
+    (gLinkDone.followMovedToZone? exC (· == .hand p0)).isSome &&
+    (gLinkDone.findObject? linkSrcId).any (·.linkedExile == #[exA])
+  let gLinkDecl := mustApply gLinkP p0 .decline
+  let linkDeclOk :=
+    gLinkDecl.pending == .none &&
+    (gLinkDecl.findObject? linkSrcId).any (·.linkedExile == #[exA, exB, exC])
+  -- Live-zone guard rejects an object that left exile before answering.
+  let gLinkStale := gLinkP.moveToOwnerGraveyard (gLinkP.object! exB) "stale-test"
+  let linkLiveZoneGuardOk := !(gLinkStale.apply p0 (.choosePermanents #[exB])).isOk
+  let generalMoveOk := linkSpecOk && linkMovedAndUnlinkedOk && linkDeclOk && linkLiveZoneGuardOk
+
+  -- 1d. `execPermanent` general tap/untap choice (`setTappedObjects`).
+  let tapRangeEff : Effect := {
+    body := .permanent (.setTapped (.inZones .battlefield (.all #[.controlledBy .you, .hasType .creature])) true
+      (some { chooser := .controller, count := .between (.const 1) (.const 2) }))
+  }
+  let gTapP := gSac0.applyEffect p0 tapRangeEff #[]
+  let tapSpecOk :=
+    match gTapP.pending with
+    | .resolutionChoice who (.chooseObjects spec) =>
+      who == p0 && spec.candidates == #[bfCrA, bfCrB, bfCrC] &&
+      spec.policy == .range 1 2 false && spec.liveZone? == some .battlefield
+    | _ => false
+  let tapRejectDecl := !(gTapP.apply p0 .decline).isOk
+  let tapRejectThree := !(gTapP.apply p0 (.choosePermanents #[bfCrA, bfCrB, bfCrC])).isOk
+  let gTapDone := mustApply gTapP p0 (.choosePermanents #[bfCrB, bfCrC])
+  let tapDoneOk :=
+    gTapDone.pending == .none &&
+    (gTapDone.findObject? bfCrA).any (!·.status.tapped) &&
+    (gTapDone.findObject? bfCrB).any (·.status.tapped) &&
+    (gTapDone.findObject? bfCrC).any (·.status.tapped)
+  let untapOptEff : Effect := {
+    body := .permanent (.setTapped (.inZones .battlefield (.all #[.controlledBy .you, .hasType .creature, .tapped true])) false
+      (some { chooser := .controller, count := .upTo (.const 2) }))
+  }
+  let gUntapP := gTapDone.applyEffect p0 untapOptEff #[]
+  let gUntapDone := mustApply gUntapP p0 (.choosePermanents #[bfCrC])
+  let untapDoneOk :=
+    gUntapDone.pending == .none &&
+    (gUntapDone.findObject? bfCrB).any (·.status.tapped) &&
+    (gUntapDone.findObject? bfCrC).any (!·.status.tapped)
+  let tapUntapChoiceOk := tapSpecOk && tapRejectDecl && tapRejectThree && tapDoneOk && untapDoneOk
+
+  -- 1e. `execPermanent` `assimilate` choice (`assimilateObjects`).
+  let gAssim0 := insertObject (insertObject g0 crA p1 (.graveyard p1)) crB p1 (.graveyard p1)
+  let gyOppA := (gAssim0.player p1).graveyard[0]!
+  let gyOppB := (gAssim0.player p1).graveyard[1]!
+  let assimEff : Effect := {
+    body := .permanent (.assimilate (.inZones (.graveyardOf .opponents) (.hasType .creature))
+      (some { chooser := .controller, count := .exact (.const 1) }) false)
+  }
+  let gAssimP := gAssim0.applyEffect p0 assimEff #[]
+  let assimSpecOk :=
+    match gAssimP.pending with
+    | .resolutionChoice who (.chooseObjects spec) =>
+      who == p0 && spec.candidates == #[gyOppA, gyOppB] &&
+      spec.policy == .range 1 1 false && spec.liveZone? == some .graveyard
+    | _ => false
+  let assimRejectDecl := !(gAssimP.apply p0 .decline).isOk
+  let gAssimDone := mustApply gAssimP p0 (.choosePermanents #[gyOppB])
+  let assimDoneOk :=
+    gAssimDone.pending == .none &&
+    (gAssimDone.findObject? gyOppA).any (·.zone == .graveyard p1) &&
+    (gAssimDone.permanentsOf p0).any fun o =>
+      o.name == crB.name && o.status.plusOnePlusOne == 1 &&
+      gAssimDone.isArtifact o && gAssimDone.hasSubtype o .borg
+  let assimilateChoiceOk := assimSpecOk && assimRejectDecl && assimDoneOk
+
+  -- 2a. Collision-free outer `.bind ⟨998⟩` around put-from-hand optional with `onNo` (`ifStepSucceeded`).
+  let gVar998 := insertObject g0 artA p0 (.hand p0)
+  let handArtId := (gVar998.player p0).hand[0]!
+  let life998Before := (gVar998.player p0).life
+  let hand998Before := (gVar998.player p0).hand.size
+  let outer998Eff : Effect := {
+    body := .bind ⟨998⟩ (.life (.gain .you (.const 3)))
+      (.seq #[
+        .optional .you none
+          (.moveZone (.inZones .yourHand (.hasType .artifact)) (.battlefield .controller) .put {})
+          (.player (.drawCards .you (.const 2))),
+        .life (.gain .you (.stepMetric .lifeChanged ⟨998⟩))
+      ])
+  }
+  let g998P := gVar998.applyEffect p0 outer998Eff #[]
+  let g998Put := mustApply g998P p0 (.choosePermanents #[handArtId])
+  let g998Decl := mustApply g998P p0 .decline
+  let var998Ok :=
+    g998Put.pending == .none &&
+    (g998Put.followMovedToZone? handArtId (· == .battlefield)).isSome &&
+    (g998Put.player p0).hand.size == hand998Before - 1 &&
+    (g998Put.player p0).life == life998Before + 6 &&
+    g998Decl.pending == .none &&
+    (g998Decl.findObject? handArtId).any (·.zone == .hand p0) &&
+    (g998Decl.player p0).hand.size == hand998Before + 2 &&
+    (g998Decl.player p0).life == life998Before + 6
+
+  -- 2b. Collision-free outer `.bind ⟨950⟩` around optional draw-then-opponents-draw (`onBoolChoice.thenIfSucceeded?`).
+  let life950Before := (g0.player p0).life
+  let p0Hand950 := (g0.player p0).hand.size
+  let p1Hand950 := (g0.player p1).hand.size
+  let outer950Eff : Effect := {
+    body := .bind ⟨950⟩ (.life (.gain .you (.const 4)))
+      (.seq #[
+        .optional .you none
+          (.seq #[.player (.drawCards .you (.const 2)), .player (.drawCards .opponents (.const 1))])
+          .noop,
+        .life (.gain .you (.stepMetric .lifeChanged ⟨950⟩))
+      ])
+  }
+  let g950P := g0.applyEffect p0 outer950Eff #[]
+  let g950Acc := mustApply g950P p0 .accept
+  let g950Decl := mustApply g950P p0 .decline
+  let var950Ok :=
+    g950Acc.pending == .none &&
+    (g950Acc.player p0).hand.size == p0Hand950 + 2 &&
+    (g950Acc.player p1).hand.size == p1Hand950 + 1 &&
+    (g950Acc.player p0).life == life950Before + 8 &&
+    g950Decl.pending == .none &&
+    (g950Decl.player p0).hand.size == p0Hand950 &&
+    (g950Decl.player p1).hand.size == p1Hand950 &&
+    (g950Decl.player p0).life == life950Before + 8
+
+  -- 3a. Declarative kicker `altDomainIf?` across multi-slot synthetic kicked spells
+  --     and same-domain `.anyNumber` promotion (The Eagles Are Coming! pattern).
+  let synthKickSlot : TargetSlot := {
+    domain := .object .battlefield (.all #[.hasType .creature, .controlledBy .you])
+    count := .exact 1
+    altDomainIf? := some (.castPred (.wasKicked .this), .object .battlefield (.hasType .creature))
+  }
+  let synthKickSpell : CardDef := {
+    name := "P12 Twin Kicker"
+    manaCost := ManaCost.zero
+    types := #[.instant]
+    keywords := #[.kicker (CostSpec.ofMana (ManaCost.ofGeneric 1))]
+    spellAbility := some {
+      effect := {
+        targets := { slots := #[synthKickSlot, synthKickSlot] }
+        body := .seq #[.permanent (.setTapped (.target 0) true none), .permanent (.setTapped (.target 1) true none)]
+      }
+    }
+  }
+  let gKick0 :=
+    addPermanent (addPermanent (addPermanent (insertObject g0 synthKickSpell p0 (.hand p0)) crA p0 p0) crB p1 p1) crC p1 p1
+  let kickSpellId := (gKick0.player p0).hand[0]!
+  let ownCr := (gKick0.permanentsOf p0).find? (·.name == crA.name) |>.get!.id
+  let oppCr1 := (gKick0.permanentsOf p1).find? (·.name == crB.name) |>.get!.id
+  let oppCr2 := (gKick0.permanentsOf p1).find? (·.name == crC.name) |>.get!.id
+  let unkickedSpec := synthKickSpell.spellEffect.get!.targets
+  let kickedSpec := (kickedSpellEffect synthKickSpell.spellEffect.get!).targets
+  let gKickBase := addPermanent gKick0 forest p0 p0
+  let kickForestId := (gKickBase.permanentsOf p0).find? (·.name == "Forest") |>.get!.id
+  let gKickCast := mustApply gKickBase p0 (.cast kickSpellId)
+  let gKickYes := mustApply gKickCast p0 (.announceKicker true)
+  let gKickT1 := mustApply gKickYes p0 (.target (.permanent oppCr1))
+  let gKickT2 := mustApply gKickT1 p0 (.target (.permanent oppCr2))
+  let gKickPaid := mustApply (mustApply gKickT2 p0 (.tapForMana kickForestId (.colored .green))) p0 .pay
+  let gKickRes := mustApply (mustApply gKickPaid p0 .pass) p1 .pass
+  let eaglesCard := parseOracleCard! (String.intercalate "\n" [
+    "The Eagles Are Coming!", "{1}{W}", "Instant",
+    "Kicker {2}{W}{W} (You may pay an additional {2}{W}{W} as you cast this spell.)",
+    "Choose target creature you own. If this spell was kicked, instead choose any number of target creatures you own. Return each chosen creature to your hand. At the beginning of the next upkeep, create a 4/4 white Bird Soldier creature token with flying for each creature returned to your hand this way."
+  ])
+  let eaglesUnkicked := eaglesCard.spellEffect.get!.targets.slots[0]!.count
+  let eaglesKicked := (kickedSpellEffect eaglesCard.spellEffect.get!).targets.slots[0]!.count
+  let kickerDeclOk :=
+    unkickedSpec.slots.size == 2 &&
+    kickedSpec.slots.size == 2 &&
+    !(gKick0.legalTargetsForSlot p0 unkickedSpec.slots[0]! none).contains (.permanent oppCr1) &&
+    !(gKick0.legalTargetsForSlot p0 unkickedSpec.slots[1]! none).contains (.permanent oppCr2) &&
+    (gKick0.legalTargetsForSlot p0 unkickedSpec.slots[0]! none).contains (.permanent ownCr) &&
+    (gKick0.legalTargetsForSlot p0 kickedSpec.slots[0]! none).contains (.permanent oppCr1) &&
+    (gKick0.legalTargetsForSlot p0 kickedSpec.slots[1]! none).contains (.permanent oppCr2) &&
+    (gKickRes.findObject? oppCr1).any (·.status.tapped) &&
+    (gKickRes.findObject? oppCr2).any (·.status.tapped) &&
+    (gKickRes.findObject? ownCr).any (!·.status.tapped) &&
+    eaglesUnkicked == .exact 1 && eaglesKicked == .anyNumber
+
+  -- 3b. Declarative `xBound? := some .eventAmount` target capping on a synthetic trigger
+  --     (distinct from `Heroic Feast`) plus parsed `Heroic Feast` itself.
+  let synthEventAmtDef : CardDef := {
+    name := "P12 Lifetap Watcher"
+    types := #[.enchantment]
+    triggeredAbilities := #[
+      TriggeredAbility.ofPattern (.gainLife .you)
+        (.permanent (.setTapped (.target 0) true none))
+        (spec := TargetSpec.creature.asUpToEventAmount)
+    ]
+  }
+  let gEvt0 :=
+    addPermanent (addPermanent (addPermanent (addPermanent g0 synthEventAmtDef p0 p0) crA p0 p0) crB p0 p0) crC p0 p0
+  let eCrA := (gEvt0.permanentsOf p0).find? (·.name == crA.name) |>.get!.id
+  let eCrB := (gEvt0.permanentsOf p0).find? (·.name == crB.name) |>.get!.id
+  let gEvtGain1 := (gEvt0.withBatch (some testCause) fun g => g.gainLife p0 1 (cause := some testCause)).receivePriority p0
+  let evt1RejectTwo := !(gEvtGain1.apply p0 (.targets #[.permanent eCrA, .permanent eCrB])).isOk
+  let gEvt1PickOne := mustApply gEvtGain1 p0 (.targets #[.permanent eCrB])
+  let gEvt1Res := mustApply (mustApply gEvt1PickOne p0 .pass) p1 .pass
+  let gEvtGain2 := (gEvt0.withBatch (some testCause) fun g => g.gainLife p0 2 (cause := some testCause)).receivePriority p0
+  let gEvt2PickTwo := mustApply gEvtGain2 p0 (.targets #[.permanent eCrA, .permanent eCrB])
+  let gEvt2Res := mustApply (mustApply gEvt2PickTwo p0 .pass) p1 .pass
+  let heroicFeastCard := parseOracleCard! (String.intercalate "\n" [
+    "Heroic Feast", "{2}{G}", "Enchantment",
+    "When this enchantment enters, create a Food token. (It's an artifact with \"{2}, {T}, Sacrifice this token: You gain 3 life.\")",
+    "Whenever you gain life, choose up to that many target creatures you control. Put a +1/+1 counter on each of them."
+  ])
+  let gFeast0 :=
+    addPermanent (addPermanent (addPermanent g0 heroicFeastCard p0 p0) crA p0 p0) crB p0 p0
+  let fCrA := (gFeast0.permanentsOf p0).find? (·.name == crA.name) |>.get!.id
+  let fCrB := (gFeast0.permanentsOf p0).find? (·.name == crB.name) |>.get!.id
+  let gFeastGain1 := (gFeast0.withBatch (some testCause) fun g => g.gainLife p0 1 (cause := some testCause)).receivePriority p0
+  let feastRejectTwo := !(gFeastGain1.apply p0 (.targets #[.permanent fCrA, .permanent fCrB])).isOk
+  let gFeastPickOne := mustApply gFeastGain1 p0 (.targets #[.permanent fCrB])
+  let gFeastRes := mustApply (mustApply gFeastPickOne p0 .pass) p1 .pass
+  let eventAmtDeclOk :=
+    evt1RejectTwo &&
+    (gEvt1Res.findObject? eCrA).any (!·.status.tapped) &&
+    (gEvt1Res.findObject? eCrB).any (·.status.tapped) &&
+    (gEvt2Res.findObject? eCrA).any (·.status.tapped) &&
+    (gEvt2Res.findObject? eCrB).any (·.status.tapped) &&
+    feastRejectTwo &&
+    (gFeastRes.findObject? fCrA).any (·.status.plusOnePlusOne == 0) &&
+    (gFeastRes.findObject? fCrB).any (·.status.plusOnePlusOne == 1)
+
+  -- 3c. Declarative 0-min `ModalSpec` (parsed `Call Damage Control` + synthetic `"Choose up to two —"` spell).
+  let cdcCard := parseOracleCard! (String.intercalate "\n" [
+    "Call Damage Control", "{1}{G}", "Sorcery",
+    "Choose up to two. Return those cards from your graveyard to your hand.",
+    "• Target artifact card.",
+    "• Target creature card.",
+    "• Target enchantment card.",
+    "• Target land card."
+  ])
+  let cdcModalOk :=
+    cdcCard.isModal && cdcCard.allowsZeroTargets &&
+    match cdcCard.modalSpec? with
+    | some ms => ms.minModes == .const 0 && ms.maxModes == .const 2 && ms.modes.size == 4
+    | none => false
+  let synthModalSpell : CardDef := {
+    name := "P12 Flexible Decree"
+    manaCost := ManaCost.zero
+    types := #[.sorcery]
+    spellAbility := some {
+      effect := {
+        body := .chooseModes {
+          minModes := .const 0
+          maxModes := .const 2
+          modes := #[
+            { targets := { slots := #[{ domain := .object (.graveyardOf .you) (.hasType .artifact), count := .exact 1 }] }
+              body := .moveZone (.target 0) (.hand .owner) .put {} },
+            { targets := { slots := #[{ domain := .object (.graveyardOf .you) (.hasType .enchantment), count := .exact 1 }] }
+              body := .moveZone (.target 0) (.hand .owner) .put {} },
+            { body := .life (.gain .you (.const 2)) }
+          ]
+        }
+      }
+    }
+  }
+  let gMod0 :=
+    insertObject (insertObject (insertObject g0 synthModalSpell p0 (.hand p0)) artA p0 (.graveyard p0)) enchA p0 (.graveyard p0)
+  let modSpellId := (gMod0.player p0).hand[0]!
+  let gyArtId := (gMod0.player p0).graveyard[0]!
+  let gyEnchId := (gMod0.player p0).graveyard[1]!
+  let modLife0 := (gMod0.player p0).life
+  -- Cast with 0 modes via `.decline`: succeeds cleanly and resolves with no effect.
+  let gModCast := mustApply gMod0 p0 (.cast modSpellId)
+  let gModZero := mustApply gModCast p0 .decline
+  let gModZeroRes := mustApply (mustApply gModZero p0 .pass) p1 .pass
+  -- Cast with 2 modes (mode 1 = enchantment + mode 2 = gain 2 life): rejects artifact for mode 1, accepts enchantment!
+  let gModM1 := mustApply gModCast p0 (.chooseMode 1)
+  let gModTwo := mustApply gModM1 p0 (.chooseMode 2)
+  let modRejectWrongType := !(gModTwo.apply p0 (.target (.card gyArtId))).isOk
+  let gModTwoTgt := mustApply gModTwo p0 (.target (.card gyEnchId))
+  let gModTwoRes := mustApply (mustApply gModTwoTgt p0 .pass) p1 .pass
+  let modalDeclOk :=
+    cdcModalOk &&
+    synthModalSpell.isModal && synthModalSpell.allowsZeroTargets &&
+    gModZero.stack.size == 1 &&
+    (gModZeroRes.player p0).life == modLife0 &&
+    (gModZeroRes.findObject? gyArtId).any (·.zone == .graveyard p0) &&
+    modRejectWrongType &&
+    (gModTwoRes.followMovedToZone? gyEnchId (· == .hand p0)).isSome &&
+    (gModTwoRes.findObject? gyArtId).any (·.zone == .graveyard p0) &&
+    (gModTwoRes.player p0).life == modLife0 + 2
+
+  mustHold "p12_revealMove" revealMoveOk &&
+  mustHold "p12_sacFallback" sacFallbackOk &&
+  mustHold "p12_generalMove" generalMoveOk &&
+  mustHold "p12_tapUntapChoice" tapUntapChoiceOk &&
+  mustHold "p12_assimilateChoice" assimilateChoiceOk &&
+  mustHold "p12_var998" var998Ok &&
+  mustHold "p12_var950" var950Ok &&
+  mustHold "p12_kickerDecl" kickerDeclOk &&
+  mustHold "p12_eventAmtDecl" eventAmtDeclOk &&
+  mustHold "p12_modalDecl" modalDeclOk &&
+  mustHold "p12.replay" (replayOk #[
+    gRevDone, gSacArtDone, gSacTwoDone, gSacOptDecl, gLinkDone, gLinkDecl,
+    gTapDone, gUntapDone, gAssimDone, g998Put, g998Decl, g950Acc, g950Decl,
+    gKickRes, gEvt1Res, gEvt2Res, gFeastRes, gModZeroRes, gModTwoRes
+  ])
+
+end Phase12Regressions
+
 end Mtg.Engine.EventTests

@@ -1,0 +1,799 @@
+import Mtg.Engine.Game.ManaSolver.Plan
+
+/-!
+# Spell-Mana Outcome Tracking & Forced-Source Uniqueness Probing (CR 106.6)
+
+Material spell-mana outcomes (`SpellManaOutcome`, `ManaSpentInterest`,
+`spellManaSpentInterest`, `spellManaOutcome`, `manaAbilityDefCanChangeOutcome`)
+and $O(|P|)$ forced-source probing (`uniquePayingSourceSet`).
+-/
+
+namespace Mtg.Engine
+namespace Game
+
+/-! ### Spell-Mana Outcome Tracking & $O(|P|)$ Forced-Source Uniqueness Probing -/
+
+/-- Whether tapping every source in `sources` can pay `cost` for some type assignment. -/
+def canPayTappingAll (g : Game) (pool : ManaPool) (cost : ManaCost)
+    (sources : List (GameObject × Array ManaType))
+    (spend : ManaSpend := {}) (prop? : Option ProposedSpell := none) : Bool :=
+  g.canPayFromSources pool cost sources spend (prop? := prop?)
+
+/-- Material spell-mana outcome tracked by `hasUniqueManaPayment`:
+`SpellRiderSpec` riders, Treasure-spent, *Path of Ancestry* scry provenance,
+and all `ManaSpentPred` / `ValueExpr.manaSpent` attributes (CR 106.6 / 614.1c). -/
+structure SpellManaOutcome where
+  cantBeCountered : Bool := false
+  gainsHaste : Bool := false
+  extraPlusOneCounters : Nat := 0
+  fromTreasure : Bool := false
+  ancestryScry : Bool := false
+  fromSources : Array ObjectId := #[]
+  spentColors : Array Color := #[]
+  spentAmount : Nat := 0
+  spentColorCount : Nat := 0
+  explicitRiders : Array SpellRiderSpec := #[]
+deriving BEq, Repr, Inhabited
+
+/-- Summary of which `ManaSpentPred` / `ValueExpr.manaSpent` attributes are
+referenced by the proposed spell, live objects in active zones, or delayed
+triggers (CR 106.6 / 400.7d). -/
+structure ManaSpentInterest where
+  fromTreasure : Bool := false
+  fromSourceIds : Array ObjectId := #[]
+  colors : Array Color := #[]
+  anyAmount : Bool := false
+  anyColorCount : Bool := false
+  riders : Array SpellRiderSpec := #[]
+deriving BEq, Repr, Inhabited
+
+def ManaSpentInterest.isEmpty (i : ManaSpentInterest) : Bool :=
+  !i.fromTreasure && i.fromSourceIds.isEmpty && i.colors.isEmpty &&
+    !i.anyAmount && !i.anyColorCount && i.riders.isEmpty
+
+private def pushUnique {α : Type} [BEq α] (xs : Array α) (x : α) : Array α :=
+  if xs.contains x then xs else xs.push x
+
+def ManaSpentInterest.merge (a b : ManaSpentInterest) : ManaSpentInterest :=
+  { fromTreasure := a.fromTreasure || b.fromTreasure
+    fromSourceIds := b.fromSourceIds.foldl pushUnique a.fromSourceIds
+    colors := b.colors.foldl pushUnique a.colors
+    anyAmount := a.anyAmount || b.anyAmount
+    anyColorCount := a.anyColorCount || b.anyColorCount
+    riders := b.riders.foldl pushUnique a.riders }
+
+/-- Merge a precompiled `StaticManaSpentInterest` into `acc`, binding
+`fromSource` to `owner?` when present. -/
+def ManaSpentInterest.mergeStatic (acc : ManaSpentInterest) (owner? : Option ObjectId)
+    (s : StaticManaSpentInterest) : ManaSpentInterest :=
+  if s.isEmpty then acc
+  else
+    { fromTreasure := acc.fromTreasure || s.fromTreasure
+      fromSourceIds :=
+        match owner? with
+        | some id => if s.fromSource then pushUnique acc.fromSourceIds id else acc.fromSourceIds
+        | none => acc.fromSourceIds
+      colors := s.colors.foldl pushUnique acc.colors
+      anyAmount := acc.anyAmount || s.anyAmount
+      anyColorCount := acc.anyColorCount || s.anyColorCount
+      riders := s.riders.foldl pushUnique acc.riders }
+
+/-- Whether spending mana with a `.cantBeCountered` rider changes the outcome of
+paying for `prop?` by granting `.uncounterableThisCast` (CR 106.6). -/
+def cantBeCounteredRiderMatters (g : Game) (spend : ManaSpend)
+    (prop? : Option ProposedSpell := none) : Bool :=
+  spend.spell &&
+    match prop? with
+    | none => true
+    | some prop =>
+      prop.kind == .spell && !(g.findObject? prop.spellId).any g.uncounterableThisCast
+
+/-- Whether spending mana with a creature-spell rider (`.gainsHaste` or
+`.entersWithPlusOneCounters`) changes the outcome of paying for `prop?`
+(CR 106.6 / 614.1c). -/
+def creatureSpellRiderMatters (g : Game) (spend : ManaSpend)
+    (prop? : Option ProposedSpell := none) : Bool :=
+  spend.spell && spend.hasType .creature &&
+    match prop? with
+    | none => true
+    | some prop =>
+      prop.kind == .spell && (g.findObject? prop.spellId).any g.isCreature
+
+private partial def modIsLayer3Or6 : ContinuousModification → Bool
+  | .grantKeywords _ | .loseKeywords _ | .grantActivated _ | .grantTriggered _
+  | .grantStatic _ | .copyActivatedFrom _ | .loseAllAbilities | .becomeCopyOf .. => true
+  | .all mods => mods.any modIsLayer3Or6
+  | _ => false
+
+/-- Aggregate all `ManaSpentPred` and `ValueExpr.manaSpent` interests across the
+proposed spell, all live objects in active zones, waiting triggers,
+`g.delayedTriggers`, and active continuous ability/copy effects, powered by
+precompiled `-O1` `CardDef.manaSpentInterest` summaries (CR 106.6 / 400.7d). -/
+def spellManaSpentInterest (g : Game) (spend : ManaSpend)
+    (prop? : Option ProposedSpell := none) : ManaSpentInterest :=
+  if !spend.spell then {}
+  else Id.run do
+    let mut acc : ManaSpentInterest := {}
+    let ls := g.layerSummary
+    let anyBfStaticLayer3Or6 : Bool :=
+      g.battlefieldAndEmblems.any fun o =>
+        (g.staticAbilities o).any fun
+          | .continuous _ _ mod => modIsLayer3Or6 mod
+          | _ => false
+    let hasDynamicLayer3Or6 :=
+      ls.hasCopy || ls.hasText || ls.hasAbilities || ls.hasGrantedStaticAbilities ||
+        ls.hasCwAbilities || anyBfStaticLayer3Or6
+    match prop? with
+    | none =>
+      acc := { acc with fromTreasure := true }
+    | some prop =>
+      if prop.kind != .spell then return {}
+      if let some spell := g.findObject? prop.spellId then
+        let bc := g.baseCard spell
+        let oid := some spell.id
+        if let some eff := g.currentSpellEffect spell then
+          acc := acc.mergeStatic oid eff.manaSpentInterest
+        else if bc.isModal then
+          for m in g.evalSpellModes prop.caster spell do
+            acc := acc.mergeStatic oid m.manaSpentInterest
+        for ac in g.additionalCostsFor spell bc do
+          acc := acc.mergeStatic oid ac.cost.manaSpentInterest
+        acc := acc.mergeStatic oid bc.manaSpentInterest.permanent
+        for kw in g.currentKeywords spell do
+          acc := acc.mergeStatic oid kw.manaSpentInterest
+        for ab in g.activatedAbilitiesOf spell do
+          acc := acc.mergeStatic oid ab.manaSpentInterest
+        for ab in g.triggeredAbilities spell do
+          acc := acc.mergeStatic oid ab.manaSpentInterest
+        for sa in g.staticAbilities spell do
+          acc := acc.mergeStatic oid sa.manaSpentInterest
+        if let some back := bc.otherFace then
+          acc := acc.mergeStatic oid back.manaSpentInterest.spell
+    for o in g.objects do
+      if !o.status.phasedOut then
+        let oid := some o.id
+        if o.isOnBattlefield || o.zone == .command then
+          for kw in g.currentKeywords o do
+            acc := acc.mergeStatic oid kw.manaSpentInterest
+          for ab in g.activatedAbilitiesOf o do
+            acc := acc.mergeStatic oid ab.manaSpentInterest
+          for ab in g.triggeredAbilities o do
+            acc := acc.mergeStatic oid ab.manaSpentInterest
+          for sa in g.staticAbilities o do
+            acc := acc.mergeStatic oid sa.manaSpentInterest
+        else if o.zone == .stack then
+          let zk := o.zone.kind
+          let srcOid := o.sourceId.orElse fun () => oid
+          for ab in g.activatedAbilitiesOf o do
+            if ab.activeZones.contains zk then
+              acc := acc.mergeStatic oid ab.manaSpentInterest
+          acc := acc.mergeStatic oid ((g.baseCard o).manaSpentInterestForZone zk)
+          for ab in g.triggeredAbilities o do
+            if ab.activeZones.contains zk then
+              acc := acc.mergeStatic oid ab.manaSpentInterest
+          if let some eff := o.abilityEffect then
+            acc := acc.mergeStatic srcOid eff.manaSpentInterest
+          if let some tab := o.triggeredAbility then
+            acc := acc.mergeStatic srcOid tab.manaSpentInterest
+          if let some eff := g.currentSpellEffect o then
+            acc := acc.mergeStatic oid eff.manaSpentInterest
+          for kw in g.currentKeywords o do
+            acc := acc.mergeStatic oid kw.manaSpentInterest
+          for sa in g.staticAbilities o do
+            acc := acc.mergeStatic oid sa.manaSpentInterest
+        else
+          let zk := o.zone.kind
+          if !hasDynamicLayer3Or6 then
+            if !isFaceDownMasked o then
+              acc := acc.mergeStatic oid (o.printed.manaSpentInterestForZone zk)
+          else
+            acc := acc.mergeStatic oid ((g.baseCard o).manaSpentInterestForZone zk)
+            for ab in g.activatedAbilitiesOf o do
+              if ab.activeZones.contains zk then
+                acc := acc.mergeStatic oid ab.manaSpentInterest
+            for ab in g.triggeredAbilities o do
+              if ab.activeZones.contains zk then
+                acc := acc.mergeStatic oid ab.manaSpentInterest
+    for w in g.waitingTriggers do
+      let srcOid := some w.source.id
+      acc := acc.mergeStatic srcOid w.ability.manaSpentInterest
+      if let some eff := w.abilityEffect then
+        acc := acc.mergeStatic srcOid eff.manaSpentInterest
+    for dt in g.delayedTriggers do
+      if let some instr := dt.instruction? then
+        acc := acc.mergeStatic (dt.source.map (·.id)) instr.manaSpentInterest
+    for (_, eff) in g.activeEffects do
+      match eff with
+      | .layered sc (.abilities add _) d =>
+        if g.durationActive d then
+          let srcOid? := match sc with | .objects #[oid] => some oid | _ => none
+          for kw in add.keywords do
+            acc := acc.mergeStatic srcOid? kw.manaSpentInterest
+          for sa in add.staticAbilities do
+            acc := acc.mergeStatic srcOid? sa.manaSpentInterest
+          for ab in add.triggeredAbilities do
+            acc := acc.mergeStatic srcOid? ab.manaSpentInterest
+      | .layered sc (.copy card) d =>
+        if g.durationActive d then
+          let srcOid? := match sc with | .objects #[oid] => some oid | _ => none
+          acc := acc.mergeStatic srcOid? card.manaSpentInterest.spell
+          if let some back := card.otherFace then
+            acc := acc.mergeStatic srcOid? back.manaSpentInterest.spell
+      | _ => pure ()
+    return acc
+
+/-- Whether spending mana from a Treasure changes the outcome of paying for
+`prop?` (CR 106.6 / 111.10a). -/
+def treasureManaMatters (g : Game) (spend : ManaSpend)
+    (prop? : Option ProposedSpell := none) : Bool :=
+  (spellManaSpentInterest g spend prop?).fromTreasure
+
+/-- Whether spending mana from a *Path of Ancestry* source changes the outcome
+of paying for `prop?` by triggering its scry 1 (CR 106.6). -/
+def ancestryManaMatters (g : Game) (spend : ManaSpend)
+    (prop? : Option ProposedSpell := none) : Bool :=
+  spend.spell && spend.hasType .creature &&
+    match prop? with
+    | none => true
+    | some prop =>
+      prop.kind == .spell &&
+        match g.findObject? prop.spellId with
+        | none => false
+        | some spell =>
+          let liveCmds := g.objects.filter (fun o => o.owner == prop.caster && o.isCommander)
+          let cmdTypes :=
+            if !liveCmds.isEmpty then
+              liveCmds.foldl (fun acc o => acc ++ (g.subtypes o).filter CardSubtype.isCreatureType) #[]
+            else
+              (g.player prop.caster).commanderCreatureTypes
+          g.isCreature spell &&
+            !g.ancestryManaSpentOn spell.id &&
+            (g.subtypes spell).any (fun sub => sub.isCreatureType && cmdTypes.contains sub)
+
+/-- Material spell-mana outcome produced by spending `spentUnits` on `prop?`
+(CR 106.6 / 614.1c). -/
+def spellManaOutcome (g : Game) (spend : ManaSpend)
+    (prop? : Option ProposedSpell) (spentUnits : Array ManaUnit) : SpellManaOutcome :=
+  let interest := spellManaSpentInterest g spend prop?
+  let cbcMatters := cantBeCounteredRiderMatters g spend prop?
+  let crMatters := creatureSpellRiderMatters g spend prop?
+  let trMatters := interest.fromTreasure
+  let ancMatters := ancestryManaMatters g spend prop?
+  let colorCount : Nat :=
+    if !interest.anyColorCount then 0
+    else
+      (spentUnits.foldl (fun (acc : Array Color) u =>
+        match u.mana with
+        | .colored c => if acc.contains c then acc else acc.push c
+        | .colorless => acc) #[]).size
+  { cantBeCountered := cbcMatters && spentUnits.any (·.hasRider .cantBeCountered)
+    gainsHaste := crMatters && spentUnits.any (·.hasRider .gainsHaste)
+    extraPlusOneCounters :=
+      if !crMatters then 0
+      else
+        spentUnits.foldl (fun acc u =>
+          acc + u.allRiders.foldl (fun s r =>
+            match r with
+            | .entersWithPlusOneCounters n => s + n
+            | _ => s) 0) 0
+    fromTreasure := trMatters && spentUnits.any (·.fromTreasure)
+    ancestryScry := ancMatters && spentUnits.any (fun u => u.source.any g.isAncestrySourceId)
+    fromSources :=
+      interest.fromSourceIds.filter (fun sid => spentUnits.any (·.source == some sid))
+    spentColors :=
+      interest.colors.filter (fun c => spentUnits.any (·.mana == .colored c))
+    spentAmount := if interest.anyAmount then spentUnits.size else 0
+    spentColorCount := colorCount
+    explicitRiders :=
+      interest.riders.filter (fun r => spentUnits.any (·.hasRider r)) }
+
+/-- Whether activating non-plain mana ability `d` on `o` can change the material
+spell-mana outcome relative to `outcome0` for `prop` (CR 106.6 / 614.1c). -/
+def manaAbilityDefCanChangeOutcome (g : Game) (spend : ManaSpend)
+    (prop : ProposedSpell) (o : GameObject) (d : ManaAbilityDef)
+    (outcome0 : SpellManaOutcome) : Bool :=
+  if d.extraEffect?.isSome || d.modeChoices.any (·.output?.isNone) then
+    true
+  else
+  let interest := spellManaSpentInterest g spend (some prop)
+  let cbcMatters := cantBeCounteredRiderMatters g spend (some prop)
+  let crMatters := creatureSpellRiderMatters g spend (some prop)
+  let ancMatters := ancestryManaMatters g spend (some prop)
+  let hasTwobrid := prop.cost.symbols.any (fun | .twobrid _ => true | _ => false)
+  let p := (g.controllerOf o).getD o.owner
+  let spendsPoolMana := (g.manaAbilityEffectiveCost p o d).includesManaPayment
+  let anyOutcomeMatters := cbcMatters || crMatters || ancMatters || !interest.isEmpty
+  if spendsPoolMana && anyOutcomeMatters && !(g.player p).manaPool.units.isEmpty then
+    true
+  else
+  let checkVariant (prodTypes : Array ManaType) (restr : Option ManaSpendRestriction)
+      (riders : Array SpellRiderSpec) (srcId? : Option ObjectId) (isTr : Bool) : Bool :=
+    !prodTypes.isEmpty && g.restrictionAllowsProposed restr prop &&
+      let allRiders : Array SpellRiderSpec :=
+        let fromRestr := match restr with | some r => r.riders | none => #[]
+        riders.foldl (fun acc r => if acc.contains r then acc else acc.push r) fromRestr
+      let hasCbc := allRiders.contains .cantBeCountered
+      let hasHaste := allRiders.contains .gainsHaste
+      let hasCounters := allRiders.any (fun | .entersWithPlusOneCounters n => n > 0 | _ => false)
+      let isAnc := srcId?.any g.isAncestrySourceId
+      let hasHybridOrTwobridDisplace :=
+        prop.cost.symbols.any fun
+          | .hybrid a b => prodTypes.contains (.colored a) || prodTypes.contains (.colored b)
+          | .twobrid c => prodTypes.contains (.colored c)
+          | _ => false
+      let canDisplaceRiderTier :=
+        restr.isSome || !allRiders.isEmpty || hasHybridOrTwobridDisplace || spendsPoolMana
+      let addsAttr :=
+        (hasCbc && !outcome0.cantBeCountered && cbcMatters) ||
+        (hasHaste && !outcome0.gainsHaste && crMatters) ||
+        (hasCounters && crMatters) ||
+        (isTr && !outcome0.fromTreasure && interest.fromTreasure) ||
+        (isAnc && !outcome0.ancestryScry && ancMatters) ||
+        (srcId?.any (fun sid =>
+          interest.fromSourceIds.contains sid && !outcome0.fromSources.contains sid)) ||
+        interest.colors.any (fun c =>
+          !outcome0.spentColors.contains c && prodTypes.contains (.colored c)) ||
+        (interest.anyColorCount &&
+          prodTypes.any (fun | .colored _ => true | .colorless => false)) ||
+        (interest.anyAmount && hasTwobrid && hasHybridOrTwobridDisplace) ||
+        interest.riders.any (fun r =>
+          allRiders.contains r && !outcome0.explicitRiders.contains r)
+      let displacesAttr :=
+        prop.cost.includesManaPayment &&
+          ((outcome0.cantBeCountered && !hasCbc && canDisplaceRiderTier) ||
+           (outcome0.gainsHaste && !hasHaste && canDisplaceRiderTier) ||
+           (outcome0.extraPlusOneCounters > 0 && !hasCounters && canDisplaceRiderTier) ||
+           (outcome0.fromTreasure && !isTr && canDisplaceRiderTier) ||
+           (outcome0.ancestryScry && !isAnc) ||
+           outcome0.fromSources.any (fun sid => srcId? != some sid) ||
+           outcome0.spentColors.any (fun c => prodTypes.any (· != .colored c)) ||
+           (interest.anyColorCount && outcome0.spentColorCount > 0) ||
+           (interest.anyAmount && hasTwobrid && (hasHybridOrTwobridDisplace || spendsPoolMana)) ||
+           outcome0.explicitRiders.any (fun r =>
+             !allRiders.contains r && canDisplaceRiderTier))
+      addsAttr || displacesAttr
+  let isTr := g.hasSubtype o .treasure
+  let variants : Array (Array ManaType × Option ManaSpendRestriction × Array SpellRiderSpec) :=
+    if d.modeChoices.isEmpty then
+      #[(d.output.producibleTypes, d.restriction, d.riders)]
+    else
+      d.modeChoices.filterMap fun m =>
+        m.output?.map fun out => (out.producibleTypes, m.restriction, m.riders)
+  let mainFlips :=
+    variants.any fun (pts, restr, riders) =>
+      checkVariant pts restr riders (some o.id) isTr
+  if mainFlips then true
+  else
+    let producesAny := variants.any (fun (pts, _, _) => !pts.isEmpty)
+    if o.isOnBattlefield && g.hasSubtype o .mountain && d.tap && producesAny then
+      (g.mountainExtraRedEntriesThisTurn p).any fun (n, src?) =>
+        n > 0 && checkVariant #[.colored .red] none #[] src? false
+    else false
+
+private def maskBit (mask i : Nat) : Bool :=
+  ((mask >>> i) &&& 1) == 1
+
+private def sameLeftoverPool (a b : ManaPool) : Bool :=
+  let ua := a.units
+  let ub := b.units
+  ua.size == ub.size &&
+    ua.all (fun x => (ua.filter (· == x)).size == (ub.filter (· == x)).size)
+
+/-- Whether tapping one or more cost-preserving extra plain sources in
+`allSources \ baseIds` alongside `minSubBlocks` on top of `initPool` can change
+`SpellManaOutcome` away from `outcome0` (CR 106.6). -/
+partial def canExtraPlainSourcesChangeOutcome (g : Game) (initPool : ManaPool)
+    (minSubBlocks : Array (Array ManaUnit)) (cost : ManaCost)
+    (allSources : Array (GameObject × Array ManaType))
+    (baseIds : Array ObjectId) (spend : ManaSpend)
+    (prop? : Option (PlayerId × ProposedSpell)) (outcome0 : SpellManaOutcome) : Bool :=
+  let activeProp? := prop?.map (·.2)
+  let interest := spellManaSpentInterest g spend activeProp?
+  let cbcMatters := cantBeCounteredRiderMatters g spend activeProp?
+  let crMatters := creatureSpellRiderMatters g spend activeProp?
+  let trMatters := interest.fromTreasure
+  let ancMatters := ancestryManaMatters g spend activeProp?
+  let extraEntries : Array (GameObject × Array TapManaChoice) :=
+    allSources.filterMap fun (src, types) =>
+      if baseIds.contains src.id then none
+      else if !prop?.all (fun (p, prop) => g.tapPreservesPostManaCosts p prop (baseIds.push src.id)) then
+        none
+      else
+        let cs := g.tapChoicesForSource src types cost (prop? := activeProp?)
+          (maxZeroReps? := some 0) (needSingleTapResolution := false)
+        if cs.isEmpty then none else some (src, cs)
+  if extraEntries.isEmpty then false
+  else
+    let flips (extraBlocks : Array (Array ManaUnit)) : Bool :=
+      let checkBlocks (blocks : Array (Array ManaUnit)) : Bool :=
+        let units := blocks.foldl (fun acc blk => acc ++ blk) initPool.units
+        match ({ units } : ManaPool).payUnits? cost spend with
+        | some (_, spent) => spellManaOutcome g spend activeProp? spent != outcome0
+        | none => false
+      let testBaseWithSingleExtra (base : Array (Array ManaUnit)) (ex : Array ManaUnit) : Bool :=
+        if base.isEmpty then checkBlocks #[ex]
+        else
+          let k := base.size
+          (List.range (k + 1)).any fun pos =>
+            checkBlocks (base.extract 0 pos ++ #[ex] ++ base.extract pos k)
+      let anyDistinctPermWithinBudget (blocks : Array (Array ManaUnit)) (budget : Nat)
+          (onPerm : Array (Array ManaUnit) → Bool) : Bool :=
+        let n := blocks.size
+        let rec go (chosen : Array (Array ManaUnit)) (usedMask : Nat) (rem : Nat) : Bool × Nat :=
+          if rem == 0 then
+            (true, 0)
+          else if chosen.size == n then
+            (onPerm chosen, rem - 1)
+          else Id.run do
+            let mut r := rem
+            let mut tried : Array (Array ManaUnit) := #[]
+            for i in [0:n] do
+              if !maskBit usedMask i then
+                let blk := blocks[i]!
+                if !tried.contains blk then
+                  tried := tried.push blk
+                  let (hit, r') := go (chosen.push blk) (usedMask ||| (1 <<< i)) r
+                  if hit then return (true, r')
+                  r := r'
+            return (false, r)
+        (go #[] 0 budget).1
+      if extraBlocks.size == 1 then
+        let ex := extraBlocks[0]!
+        if minSubBlocks.size ≤ 1 then
+          testBaseWithSingleExtra minSubBlocks ex
+        else
+          anyDistinctPermWithinBudget minSubBlocks 128 (fun base => testBaseWithSingleExtra base ex)
+      else
+        anyDistinctPermWithinBudget (minSubBlocks ++ extraBlocks) 128 checkBlocks
+    let singleFlips :=
+      extraEntries.any fun (_, cs) => cs.any fun ch => flips #[(ch.applyToPool {}).units]
+    if singleFlips then true
+    else
+      let choiceRiders (ch : TapManaChoice) : Array SpellRiderSpec :=
+        let fromRestr := match ch.restriction with | some r => r.riders | none => #[]
+        ch.riders.foldl (fun acc r => if acc.contains r then acc else acc.push r) fromRestr
+      let choiceHasCbc (ch : TapManaChoice) : Bool := (choiceRiders ch).contains .cantBeCountered
+      let choiceHasHaste (ch : TapManaChoice) : Bool := (choiceRiders ch).contains .gainsHaste
+      let choiceHasCounters (ch : TapManaChoice) : Bool :=
+        (choiceRiders ch).any (fun | .entersWithPlusOneCounters n => n > 0 | _ => false)
+      let choiceHasSource (ch : TapManaChoice) (sid : ObjectId) : Bool :=
+        ch.source == some sid || ch.extraRed.any (·.source == some sid)
+      let choiceIsAnc (ch : TapManaChoice) : Bool :=
+        ch.source.any g.isAncestrySourceId ||
+          ch.extraRed.any (fun u => u.source.any g.isAncestrySourceId)
+      let choiceHasColor (ch : TapManaChoice) (c : Color) : Bool :=
+        ch.baseAdded.contains (.colored c) || ch.extraRed.any (·.mana == .colored c)
+      let choiceHasColored (ch : TapManaChoice) : Bool :=
+        ch.baseAdded.any (fun | .colored _ => true | .colorless => false) ||
+          ch.extraRed.any (fun u => match u.mana with | .colored _ => true | .colorless => false)
+      let manaOrderRank : ManaType → Nat
+        | .colorless => 6
+        | .colored .white => 5
+        | .colored .blue => 4
+        | .colored .black => 3
+        | .colored .red => 2
+        | .colored .green => 1
+      let neededTypesInit : Array ManaType :=
+        cost.symbols.foldl (fun acc sym =>
+          match sym with
+          | .colored c => acc.push (.colored c)
+          | .colorless => acc.push .colorless
+          | .hybrid a b => acc.push (.colored a) |>.push (.colored b)
+          | .twobrid c => acc.push (.colored c)
+          | .generic _ | .x => acc) #[]
+      let greedyPass (keepChoice : TapManaChoice → Bool) : Bool := Id.run do
+        let mut remNeeded := neededTypesInit
+        let scoreChoice (ch : TapManaChoice) : Nat :=
+          let restrScore :=
+            match ch.restriction with
+            | some r => if r.isNarrow then 4000 else 3000
+            | none => 0
+          let needHits :=
+            ch.baseAdded.foldl (fun acc t => if remNeeded.contains t then acc + 1 else acc) 0
+          let orderBonus :=
+            ch.baseAdded.foldl (fun acc t => max acc (manaOrderRank t)) 0
+          restrScore + needHits * 100 + ch.totalSize * 10 + orderBonus
+        let mut cands : Array (Nat × GameObject × TapManaChoice) := #[]
+        for (src, cs) in extraEntries do
+          let mut best? : Option (Nat × TapManaChoice) := none
+          for ch in cs do
+            if keepChoice ch then
+              let sc := scoreChoice ch
+              match best? with
+              | none => best? := some (sc, ch)
+              | some (bestSc, _) => if sc > bestSc then best? := some (sc, ch)
+          if let some (sc, ch) := best? then
+            cands := cands.push (sc, src, ch)
+        let sorted := cands.qsort (fun a b => a.1 > b.1)
+        let mut extraBlocks : Array (Array ManaUnit) := #[]
+        let mut usedIds := baseIds
+        for (_, src, ch0) in sorted do
+          let mut chosen := ch0
+          if let some (_, cs) := extraEntries.find? (fun e => e.1.id == src.id) then
+            let mut bestSc := scoreChoice ch0
+            for ch in cs do
+              if keepChoice ch then
+                let sc := scoreChoice ch
+                if sc > bestSc then
+                  bestSc := sc
+                  chosen := ch
+          let nextIds := usedIds.push src.id
+          if prop?.all (fun (p, prop) => g.tapPreservesPostManaCosts p prop nextIds) then
+            usedIds := nextIds
+            extraBlocks := extraBlocks.push (chosen.applyToPool {}).units
+            for t in chosen.baseAdded do
+              if let some idx := remNeeded.findIdx? (· == t) then
+                remNeeded := remNeeded.eraseIdxIfInBounds idx
+            if flips extraBlocks then
+              return true
+        return false
+      let greedyFlips : Bool :=
+        (outcome0.cantBeCountered && greedyPass (fun ch => !choiceHasCbc ch)) ||
+        (outcome0.gainsHaste && greedyPass (fun ch => !choiceHasHaste ch)) ||
+        (outcome0.extraPlusOneCounters > 0 && greedyPass (fun ch => !choiceHasCounters ch)) ||
+        (outcome0.fromTreasure && greedyPass (fun ch => !ch.fromTreasure)) ||
+        (outcome0.ancestryScry && greedyPass (fun ch => !choiceIsAnc ch)) ||
+        (cbcMatters && !outcome0.cantBeCountered && greedyPass choiceHasCbc) ||
+        (crMatters && !outcome0.gainsHaste && greedyPass choiceHasHaste) ||
+        (crMatters && greedyPass choiceHasCounters) ||
+        (trMatters && !outcome0.fromTreasure && greedyPass (fun ch => ch.fromTreasure)) ||
+        (ancMatters && !outcome0.ancestryScry && greedyPass choiceIsAnc) ||
+        interest.fromSourceIds.any (fun sid =>
+          if outcome0.fromSources.contains sid then greedyPass (fun ch => !choiceHasSource ch sid)
+          else greedyPass (fun ch => choiceHasSource ch sid)) ||
+        interest.colors.any (fun c =>
+          if outcome0.spentColors.contains c then greedyPass (fun ch => !choiceHasColor ch c)
+          else greedyPass (fun ch => choiceHasColor ch c)) ||
+        (interest.anyColorCount &&
+          (greedyPass choiceHasColored ||
+           greedyPass (fun ch => ch.baseAdded.contains .colorless) ||
+           Color.all.any (fun c => greedyPass (fun ch => choiceHasColor ch c)))) ||
+        (interest.anyAmount &&
+          cost.symbols.any (fun | .twobrid _ => true | _ => false) &&
+          cost.symbols.any (fun
+            | .twobrid c => greedyPass (fun ch => choiceHasColor ch c)
+            | .hybrid a b =>
+              greedyPass (fun ch => choiceHasColor ch a) ||
+                greedyPass (fun ch => choiceHasColor ch b)
+            | _ => false)) ||
+        interest.riders.any (fun r =>
+          if outcome0.explicitRiders.contains r then
+            greedyPass (fun ch => !(choiceRiders ch).contains r)
+          else
+            greedyPass (fun ch => (choiceRiders ch).contains r))
+      if greedyFlips then true
+      else
+        let maxDepth := min extraEntries.size (max 2 cost.manaValue)
+        let rec dfs (idx depth : Nat) (curExtra : Array (Array ManaUnit))
+            (usedIds : Array ObjectId) (budget : Nat) : Bool × Nat :=
+          if budget == 0 then (false, 0)
+          else if depth ≥ maxDepth || idx ≥ extraEntries.size then (false, budget)
+          else
+            let (src, cs) := extraEntries[idx]!
+            let nextIds := usedIds.push src.id
+            let (hitTake, remBudget) :=
+              if prop?.all (fun (p, prop) => g.tapPreservesPostManaCosts p prop nextIds) then
+                cs.foldl (fun (found, b) ch =>
+                  if found || b == 0 then (found, b)
+                  else
+                    let nextExtra := curExtra.push (ch.applyToPool {}).units
+                    if flips nextExtra then (true, b - 1)
+                    else dfs (idx + 1) (depth + 1) nextExtra nextIds (b - 1)) (false, budget)
+              else (false, budget)
+            if hitTake || remBudget == 0 then (hitTake, remBudget)
+            else dfs (idx + 1) depth curExtra usedIds remBudget
+        let (hit, remBudget) := dfs 0 0 #[] baseIds 256
+        hit || remBudget == 0
+
+private partial def minSubOrderFlips (g : Game) (initPool : ManaPool)
+    (blocks : Array (Array ManaUnit)) (cost : ManaCost) (spend : ManaSpend)
+    (activeProp? : Option ProposedSpell) (left0 : ManaPool)
+    (out0 : SpellManaOutcome) : Bool :=
+  let testOrder (perm : Array (Array ManaUnit)) : Bool :=
+    let u := perm.foldl (fun acc blk => acc ++ blk) initPool.units
+    match ({ units := u } : ManaPool).payUnits? cost spend with
+    | none => true
+    | some (lp', su') =>
+      let ro' := spellManaOutcome g spend activeProp? su'
+      ro' != out0 || !sameLeftoverPool lp' left0
+  let k := blocks.size
+  if k < 2 || left0.units.isEmpty then false
+  else if k ≤ 4 then
+    let rec permSearch (chosen : Array (Array ManaUnit)) (usedMask : Nat) : Bool :=
+      if chosen.size == k then
+        testOrder chosen
+      else
+        (List.range k).any fun i =>
+          if maskBit usedMask i then false
+          else permSearch (chosen.push blocks[i]!) (usedMask ||| (1 <<< i))
+    permSearch #[] 0
+  else Id.run do
+    if testOrder blocks.reverse then return true
+    for j in [0:k] do
+      let bj := blocks[j]!
+      let rest := blocks.extract 0 j ++ blocks.extract (j + 1) k
+      if j > 0 && testOrder (#[bj] ++ rest) then return true
+      if j + 1 < k && testOrder (rest.push bj) then return true
+    let mut swaps := 0
+    for i in [0:k] do
+      for j in [i + 1:k] do
+        if blocks[i]! != blocks[j]! && swaps < 64 then
+          swaps := swaps + 1
+          let swapped := (blocks.set! i blocks[j]!).set! j blocks[i]!
+          if testOrder swapped then return true
+    return false
+
+private partial def uniqueSubsetHasUniqueOutcome (g : Game) (pool : ManaPool) (cost : ManaCost)
+    (allSources minSub : Array (GameObject × Array ManaType))
+    (spend : ManaSpend := {})
+    (prop? : Option (PlayerId × ProposedSpell) := none) : Bool :=
+  let activeProp? := prop?.map (·.2)
+  let interest := spellManaSpentInterest g spend activeProp?
+  let anyOutcomeMatters :=
+    cantBeCounteredRiderMatters g spend activeProp? ||
+      creatureSpellRiderMatters g spend activeProp? ||
+      ancestryManaMatters g spend activeProp? ||
+      !interest.isEmpty
+  let minSubIds := minSub.map (·.1.id)
+  let hasExtraPlain : Bool :=
+    allSources.any fun (src, _) =>
+      !minSubIds.contains src.id &&
+        prop?.all (fun (p, prop) => g.tapPreservesPostManaCosts p prop (minSubIds.push src.id))
+  let needReps : Bool := anyOutcomeMatters && hasExtraPlain
+  let minUnits := Game.minManaUnitsForCost cost
+  let roughMaxAdded : Nat :=
+    minSub.foldl (fun acc (src, types) =>
+      let cs := g.tapChoicesForSource src types cost (prop? := activeProp?)
+        (maxZeroReps? := some 1) (needSingleTapResolution := false)
+      acc + cs.foldl (fun m (ch : TapManaChoice) => max m ch.totalSize) 0) 0
+  let maxZeroReps : Nat :=
+    if anyOutcomeMatters || !pool.units.isEmpty || pool.total + roughMaxAdded > minUnits then 0
+    else 1
+  let srcArr : Array (GameObject × Array TapManaChoice × Nat) := minSub.map fun (src, types) =>
+    let cs := g.tapChoicesForSource src types cost (prop? := activeProp?)
+      (maxZeroReps? := some maxZeroReps) (needSingleTapResolution := false)
+    let maxOut := cs.foldl (fun m (ch : TapManaChoice) => max m ch.totalSize) 0
+    (src, cs, maxOut)
+  let sufMax : Array Nat := Id.run do
+    let mut out := Array.replicate (srcArr.size + 1) 0
+    let mut i := srcArr.size
+    while i > 0 do
+      i := i - 1
+      out := out.set! i (srcArr[i]!.2.2 + out[i + 1]!)
+    return out
+  let sameBlockSeq (a b : Array (Array ManaUnit)) : Bool :=
+    a.size == b.size &&
+      (List.range a.size).all fun i =>
+        sameLeftoverPool { units := a[i]! } { units := b[i]! }
+  let rec collect (curPool : ManaPool) (addedBlocks : Array (Array ManaUnit)) (idx : Nat)
+      (outcomes : Array (ManaPool × SpellManaOutcome)) (repAdded : Array (Array (Array ManaUnit)))
+      (repOverflow : Bool) (budget : Nat) :
+      Array (ManaPool × SpellManaOutcome) × Array (Array (Array ManaUnit)) × Bool × Nat :=
+    if outcomes.size ≥ 2 || repOverflow || budget == 0 then
+      (outcomes, repAdded, repOverflow, budget)
+    else if idx ≥ srcArr.size then
+      match curPool.payUnits? cost spend with
+      | none => (outcomes, repAdded, repOverflow, budget - 1)
+      | some (leftPool, spentUnits) =>
+        let rOut := spellManaOutcome g spend activeProp? spentUnits
+        if addedBlocks.size ≥ 2 && !leftPool.units.isEmpty &&
+            minSubOrderFlips g pool addedBlocks cost spend activeProp? leftPool rOut then
+          (outcomes, repAdded, true, budget - 1)
+        else
+          let (repAdded, repOverflow) :=
+            if !needReps || repAdded.any (fun a => sameBlockSeq a addedBlocks) then
+              (repAdded, repOverflow)
+            else if repAdded.size < 64 then
+              (repAdded.push addedBlocks, repOverflow)
+            else
+              (repAdded, true)
+          if outcomes.any (fun (lp, ro) => ro == rOut && sameLeftoverPool lp leftPool) then
+            (outcomes, repAdded, repOverflow, budget - 1)
+          else
+            (outcomes.push (leftPool, rOut), repAdded, repOverflow, budget - 1)
+    else if curPool.total + sufMax[idx]! < minUnits then
+      (outcomes, repAdded, repOverflow, budget)
+    else
+      let (_, cs, _) := srcArr[idx]!
+      cs.foldl (fun (acc, reps, ov, b) (ch : TapManaChoice) =>
+        if acc.size ≥ 2 || ov || b == 0 then (acc, reps, ov, b)
+        else
+          let blk := (ch.applyToPool {}).units
+          collect (ch.applyToPool curPool) (addedBlocks.push blk) (idx + 1) acc reps ov b)
+        (outcomes, repAdded, repOverflow, budget)
+  let (outcomes, repAdded, repOverflow, remBudget) := collect pool #[] 0 #[] #[] false 4096
+  if remBudget == 0 || repOverflow then false
+  else
+    match outcomes with
+    | #[(_, outcome0)] =>
+      if !needReps then true
+      else if repAdded.isEmpty then false
+      else
+        !repAdded.any fun minSubBlocks =>
+          canExtraPlainSourcesChangeOutcome g pool minSubBlocks cost allSources minSubIds
+            spend prop? outcome0
+    | _ => false
+
+/-- The unique inclusion-minimal non-empty set of sources that can pay `cost`,
+if any, computed via exact $O(|P|)$ forced-source probing with equivalence-class
+symmetry collapsing (CR 106.4 / 106.6 / 601.2g).
+
+A non-empty set $M \subseteq S$ is the unique inclusion-minimal paying subset
+(when `pool` alone cannot pay `cost`) if and only if $M = F$, where
+$F = \{ s \in S \mid \neg \text{anySubsetOk}(S \setminus \{s\}) \}$, and
+`subOk(F)` holds. -/
+def uniquePayingSourceSet (g : Game) (pool : ManaPool) (cost : ManaCost)
+    (sources : Array (GameObject × Array ManaType))
+    (spend : ManaSpend := {})
+    (prop? : Option (PlayerId × ProposedSpell) := none) :
+    Option (Array (GameObject × Array ManaType)) :=
+  if sources.isEmpty then none
+  else
+    let activeProp? := prop?.map (·.2)
+    let pc := parseManaCost cost
+    let poolVec := pool.spendableVec spend
+    let indexedPrepared : Array (Nat × Option PreparedManaSource) :=
+      (List.range sources.size).toArray.map fun i =>
+        let (src, types) := sources[i]!
+        (i, g.prepareManaSource src types cost spend activeProp? (needSingleTapResolution := false))
+    let preparedAt (indices : Array Nat) : Array PreparedManaSource :=
+      indices.filterMap fun i => indexedPrepared[i]!.2
+    let subOkIndices (indices : Array Nat) : Bool :=
+      let ids := indices.map (fun i => sources[i]!.1.id)
+      prop?.all (fun (p, prop) => g.tapPreservesPostManaCosts p prop ids) &&
+        (pool.canPay cost spend || canPayPrepared poolVec (preparedAt indices) pc)
+    let anySubsetOkIndices (indices : Array Nat) : Bool :=
+      (findCostPreservingPrepared? g pool cost (preparedAt indices) spend prop? #[]
+        (needPlan := false)).isSome
+    let checkOutcome (indices : Array Nat) : Option (Array (GameObject × Array ManaType)) :=
+      let minSub := indices.map (fun i => sources[i]!)
+      if uniqueSubsetHasUniqueOutcome g pool cost sources minSub spend prop? then
+        some minSub
+      else none
+    let allIndices := (List.range sources.size).toArray
+    if pool.canPay cost spend then
+      -- Only a single valid singleton can be the unique non-empty paying subset.
+      let validSingles := allIndices.filter (fun i => subOkIndices #[i])
+      if validSingles.size == 1 then checkOutcome validSingles else none
+    else if !anySubsetOkIndices allIndices then
+      none
+    else Id.run do
+      -- Probe once per symmetry equivalence class of sources.
+      let symKey (i : Nat) : Option PostManaSourceKey :=
+        match indexedPrepared[i]!.2 with
+        | none => none
+        | some s =>
+          match prop? with
+          | some (p, prop) =>
+            let (allPicks, sacSrc, discSrc) := proposalPostManaCritInfo prop
+            some (postManaSourceKey g p prop allPicks sacSrc discSrc s.obj s.choices)
+          | none =>
+            some (false, false, false, false, false, 0, #[],
+              s.choices.map (fun ch => (ch.baseAdded, ch.extraRed, ch.restriction, ch.riders)))
+      let mut keyCache : Array (PostManaSourceKey × Bool) := #[]
+      let mut forcedIndices : Array Nat := #[]
+      for i in [0 : sources.size] do
+        match symKey i with
+        | none => pure () -- Unusable source can never be forced.
+        | some k =>
+          let mut isForced := false
+          match keyCache.find? (·.1 == k) with
+          | some (_, f) => isForced := f
+          | none =>
+            let withoutI := allIndices.extract 0 i ++ allIndices.extract (i + 1) sources.size
+            let f := !anySubsetOkIndices withoutI
+            keyCache := keyCache.push (k, f)
+            isForced := f
+          if isForced then
+            forcedIndices := forcedIndices.push i
+      if !forcedIndices.isEmpty && subOkIndices forcedIndices then
+        return checkOutcome forcedIndices
+      else
+        return none
+
+/-- Alias for `uniquePayingSourceSet`, retained for callers that previously
+dispatched to a large-board fallback. -/
+abbrev uniquePayingSourceSetLarge := @uniquePayingSourceSet
+
+end Game
+end Mtg.Engine

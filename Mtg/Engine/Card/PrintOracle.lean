@@ -928,6 +928,7 @@ def ModalSpec.modalHeader (ctx : PrintCtx := { capitalize := true }) (ms : Modal
         | .const 1, .const 1 => "choose one —"
         | .const 1, .const 2 => "choose one or both —"
         | .const 2, .const 2 => "choose two —"
+        | .const 0, .const n => s!"choose up to {englishNumber n.toNat} —"
         | .const 0, .eventAmount => "choose up to that many —"
         | _, _ =>
           s!"choose {printVal ctx ms.minModes} to {printVal ctx ms.maxModes} —"
@@ -2909,7 +2910,7 @@ partial def printEffect (ctx : PrintCtx) (e : Effect) : String :=
         if ctx.capitalize then capitalizeAscii full else full
       | none => printInstructionWith ctx e.targets e.body
     | _ => printInstructionWith ctx e.targets e.body
-  match e.targets.slots.findSome? (·.xBound?) with
+  match e.targets.slots.findSome? (fun s => match s.xBound? with | some .eventAmount => none | other => other) with
   | some xv =>
     if (base.map Char.toLower).contains "where x is " then base
     else s!"{base}, where X is {ToOracle.toOracle { ctx with capitalize := false } xv}"

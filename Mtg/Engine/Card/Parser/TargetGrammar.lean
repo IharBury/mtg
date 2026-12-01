@@ -48,33 +48,36 @@ private def normalizeTargetObjectPred (zones : ZoneSetSpec) (pred : ObjectPred) 
       if updated.length == atoms.size then pred
       else ObjectPred.andAll updated.toArray
 
-/-- Strip a leading target quantifier (`"up to N "`, `"up to X "`, `"any number of "`,
-`"lo or hi "`, `"N "`, `"X "`). Returns `(count, rest, hasExplicitQuant)`. -/
-private def stripTargetQuantPrefix (s : String) : CountRange × String × Bool := Id.run do
+/-- Strip a leading target quantifier (`"up to N "`, `"up to X "`, `"up to that many "`,
+`"any number of "`, `"lo or hi "`, `"N "`, `"X "`). Returns `(count, rest, hasExplicitQuant, xBound?)`. -/
+private def stripTargetQuantPrefix (s : String) : CountRange × String × Bool × Option ValueExpr := Id.run do
   let toks := splitWords s
-  if toks.isEmpty then return (.exact 1, s, false)
+  if toks.isEmpty then return (.exact 1, s, false, none)
   let w0 := lower toks[0]!
   if w0 == "x" && toks.size >= 2 then
-    return (.exactX, String.intercalate " " (toks.toList.drop 1), true)
+    return (.exactX, String.intercalate " " (toks.toList.drop 1), true, none)
   if w0 == "any" && toks.size >= 3 && lower toks[1]! == "number" && lower toks[2]! == "of" then
-    return (.anyNumber, String.intercalate " " (toks.toList.drop 3), true)
+    return (.anyNumber, String.intercalate " " (toks.toList.drop 3), true, none)
   if w0 == "up" && toks.size >= 4 && lower toks[1]! == "to" && lower toks[2]! == "that" && lower toks[3]! == "many" then
-    return (.anyNumber, String.intercalate " " (toks.toList.drop 4), true)
+    return (.upToX, String.intercalate " " (toks.toList.drop 4), true, some .eventAmount)
+  if w0 == "that" && toks.size >= 3 && lower toks[1]! == "many" &&
+      (lower toks[2]! == "target" || lower toks[2]! == "targets" || lower toks[2]! == "other") then
+    return (.exactX, String.intercalate " " (toks.toList.drop 2), true, some .eventAmount)
   if w0 == "up" && toks.size >= 3 && lower toks[1]! == "to" && lower toks[2]! == "x" then
-    return (.upToX, String.intercalate " " (toks.toList.drop 3), true)
+    return (.upToX, String.intercalate " " (toks.toList.drop 3), true, none)
   if w0 == "up" && toks.size >= 3 && lower toks[1]! == "to" then
     if let some n := parseNatWord? toks[2]! then
-      return (.upTo n, String.intercalate " " (toks.toList.drop 3), true)
+      return (.upTo n, String.intercalate " " (toks.toList.drop 3), true, none)
   if toks.size >= 3 && (lower toks[1]! == "or" || lower toks[1]! == "to") then
     match parseNatWord? toks[0]!, parseNatWord? toks[2]! with
     | some lo, some hi =>
       if lo >= 1 && hi > lo then
-        return (.between lo hi, String.intercalate " " (toks.toList.drop 3), true)
+        return (.between lo hi, String.intercalate " " (toks.toList.drop 3), true, none)
     | _, _ => pure ()
   if let some n := parseNatWord? toks[0]! then
     if n >= 1 then
-      return (.exact n, String.intercalate " " (toks.toList.drop 1), true)
-  return (.exact 1, s, false)
+      return (.exact n, String.intercalate " " (toks.toList.drop 1), true, none)
+  return (.exact 1, s, false, none)
 
 /-- Parse a `PlayerPred` after `"player who "` / `"opponent who "` (matching `printPlayerPred`). -/
 private def parsePlayerPredClause? (raw : String) : Option PlayerPred := Id.run do
@@ -204,7 +207,7 @@ partial def parseTargetSlot (raw : String) : Option TargetSlot := Id.run do
       if let some (a, b) := sl.splitFirstLow? " of each card type " false then
         gc? := some .distinctCardTypes; s := a ++ " " ++ b
 
-  let mkSlot (domain : TargetDomain) (count : CountRange) : TargetSlot :=
+  let mkSlot (domain : TargetDomain) (count : CountRange) (xBound? : Option ValueExpr := none) : TargetSlot :=
     let count :=
       if gc? == some .distinctCardTypes && count == .upTo 1 then .upTo 8
       else count
@@ -214,7 +217,7 @@ partial def parseTargetSlot (raw : String) : Option TargetSlot := Id.run do
         if pf == .opponent then domain.substitutePlayerFilter .thatPlayer .opponent
         else domain
       | none => domain
-    { domain, count, groupConstraint? := gc?, forEach? }
+    { domain, count, groupConstraint? := gc?, forEach?, xBound? }
 
   let low := lower s
   -- 3. CR 115.4 `"any target"` / `"any other target"` and bare quantified targets.
@@ -223,44 +226,44 @@ partial def parseTargetSlot (raw : String) : Option TargetSlot := Id.run do
   if low == "any other target" then
     return some (mkSlot (.anyTarget (.otherThan .this)) (.exact 1))
 
-  let (qCount, afterQuant, hasExplicitQuant) := stripTargetQuantPrefix s
+  let (qCount, afterQuant, hasExplicitQuant, qXBound?) := stripTargetQuantPrefix s
   let aqLow := lower afterQuant
   if hasExplicitQuant then
     if aqLow == "target" || aqLow == "targets" then
-      return some (mkSlot (.anyTarget .any) qCount)
+      return some (mkSlot (.anyTarget .any) qCount qXBound?)
     if aqLow == "other target" || aqLow == "other targets" then
-      return some (mkSlot (.anyTarget (.otherThan .this)) qCount)
+      return some (mkSlot (.anyTarget (.otherThan .this)) qCount qXBound?)
 
   -- 4. Special non-single-object domains after `"target "`.
   if let some afterTarget := dropPrefixCI? afterQuant "target " then
     let atLow := lower afterTarget
     if let some pd := parseTargetPlayerDomain? afterTarget then
-      return some (mkSlot pd qCount)
+      return some (mkSlot pd qCount qXBound?)
     if let some sd := parseStackAbilityDomain? afterTarget then
-      return some (mkSlot sd qCount)
+      return some (mkSlot sd qCount qXBound?)
     if atLow == "spell, activated ability, or triggered ability" ||
         atLow == "spell or activated or triggered ability" then
-      return some (mkSlot (.anyOf #[.object .stack .isSpell, .stackAbility .any .anyObject]) qCount)
+      return some (mkSlot (.anyOf #[.object .stack .isSpell, .stackAbility .any .anyObject]) qCount qXBound?)
     if atLow == "spell or creature" || atLow == "spells or creatures" then
-      return some (mkSlot TargetDomain.spellOrCreature qCount)
+      return some (mkSlot TargetDomain.spellOrCreature qCount qXBound?)
     if atLow == "permanent or player" || atLow == "permanents or players" then
-      return some (mkSlot TargetDomain.permanentOrPlayer qCount)
+      return some (mkSlot TargetDomain.permanentOrPlayer qCount qXBound?)
     if atLow == "creature or creature card in a graveyard" ||
         atLow == "creature or creature card from a graveyard" ||
         atLow == "creature on the battlefield or creature card in a graveyard" then
-      return some (mkSlot TargetDomain.creatureOrGyCreatureCard qCount)
+      return some (mkSlot TargetDomain.creatureOrGyCreatureCard qCount qXBound?)
     if let some (lhs, rhs) := splitLastCI? afterTarget " or " then
       if let some pd := parseTargetPlayerDomain? rhs then
         if let some np := parseNounPhrase lhs then
           let pred := normalizeTargetObjectPred np.filter.zones np.filter.pred
-          return some (mkSlot (.anyOf #[.object np.filter.zones pred, pd]) qCount)
+          return some (mkSlot (.anyOf #[.object np.filter.zones pred, pd]) qCount qXBound?)
 
-  -- 4d. `X target <object>` / `up to X target <object>`.
+  -- 4d. `X target <object>` / `up to X target <object>` / `up to that many target <object>`.
   if qCount == .exactX || qCount == .upToX then
     if let some np := parseNounPhrase afterQuant then
       if np.isTarget then
         let pred := normalizeTargetObjectPred np.filter.zones np.filter.pred
-        return some (mkSlot (.object np.filter.zones pred) qCount)
+        return some (mkSlot (.object np.filter.zones pred) qCount qXBound?)
 
   -- 5. General object target via `parseNounPhrase`.
   let some np := parseNounPhrase s | return none
