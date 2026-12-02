@@ -247,7 +247,12 @@ private def printTypeSetMod (m : TypeSetMod) : String :=
   match m.mode with
   | .add | .addDedup => s!"{words} in addition to its other types"
   | .set => words
-  | .setAndKeepNoncreatureSubtypes => s!"{words} (loses other creature types)"
+  | .setAndKeepNoncreatureSubtypes =>
+    if m.types.isEmpty && m.supertypes.isEmpty && !m.subtypes.isEmpty &&
+        m.subtypes.all CardSubtype.isCreatureType then
+      words
+    else
+      s!"{words} (loses other creature types)"
 
 private def printMoveSuffix (ctx : PrintCtx) (targets : TargetSpec) (mods : MoveMods)
     (anaphor0 : Array Nat := #[]) : String := Id.run do

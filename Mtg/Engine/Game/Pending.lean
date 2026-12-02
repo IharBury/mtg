@@ -212,6 +212,7 @@ def costPickOfItem? : CostItem → Option CostPick
   | item@(.exile _ _ (.filter _) false)
   | item@(.putOnLibrary _ _ (.filter _) _)
   | item@(.removeCounters (.count _) _ (.filter _))
+  | item@(.removeCounters (.count _) none .self)
   | item@(.tapObjects (.count _) _)
   | item@(.returnToHand _ (.filter _))
   | item@(.or _) =>

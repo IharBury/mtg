@@ -1,4 +1,6 @@
 import Mtg.Engine.Agent
+import Mtg.Engine.Catalog.Hobbit
+import Mtg.Engine.Catalog.HobbitEternal
 import Mtg.Engine.Catalog.MarvelSuperHeroes
 import Mtg.Engine.Catalog.RealityFracture
 import Mtg.Engine.Catalog.RealityFractureCommander
@@ -5801,5 +5803,637 @@ section Phase17Regressions
   ])
 
 end Phase17Regressions
+
+/-! ### Phase 18 Regressions: live *De-evolve* (can still attack, preserves noncreature subtypes
+via `.setAndKeepNoncreatureSubtypes`), `StaticCombatRule.cantBlockMatching`, *Galvanizing Tenor* /
+*Martok, Hero of the Empire* Battlefront `upToX` target bounds, *Dominion Infiltration* `chosenX`
+bounds, *Pure Energy* CR 601.2d counter distribution & Ruling 1115 illegal target handling,
+mandatory 2nd-mode enforcement on `"Choose two —"` and Teamwork modal spells (plus optional
+1-mode decline preservation), *Quark, Humble Proprietor* blocking Treasure additional-cost
+sacrifices, *Reconnaissance Partition* counter-removal cost (unambiguous & multi-kind), *Q, Stacking
+the Deck* exile-zone grant + activation + casting copy + priority auto-pass (including Suspend),
+self-sacrificing & modal `keepUntilEot`, non-boast `exileManaSymbols?`, scoped/emblem
+`powerUpActivationLimit`, `interveningIf?` mana triggers, timed/finite `.preventDamage` &
+`.preventDamageToPlayer`, and `replayOk` -/
+section Phase18Regressions
+
+-- Block 1: Defect #23 — layer/combat, targeting, divided counters, modal & sacrifice casting.
+#guard
+  let p0 : PlayerId := ⟨0⟩
+  let p1 : PlayerId := ⟨1⟩
+  let p2 : PlayerId := ⟨2⟩
+  let mustHold (label : String) (ok : Bool) : Bool :=
+    if ok then true else panic! s!"Phase 18 regression guard failed: {label}"
+  let fails {α : Type} : Except String α → Bool
+    | .error _ => true
+    | .ok _ => false
+  let replayOk (gs : Array Game) : Bool :=
+    gs.all fun g => Game.replayEvents g.events == g
+  let g0 : Game := emptyHand (emptyHand miniAfterDraw p0) p1
+  let g3 : Game := emptyHand (g0.change (.addPlayer { id := p2, name := "Liliana" })) p2
+  let crBear : CardDef := creature "P18 Bear" (ManaCost.ofGeneric 2) #[.bear] 2 2
+  let crElf : CardDef := creature "P18 Elf" (ManaCost.ofGeneric 1) #[.elf] 1 1
+  let crOgre : CardDef := creature "P18 Ogre" (ManaCost.ofGeneric 4) #[.ogre] 4 4
+
+  -- 1. Live *De-evolve* (can still attack, cannot block, loses other creature types, keeps noncreature subtypes):
+  let salamanderSub : CardSubtype := CardSubtype.ofOracleD "Salamander"
+  let foodElfDef : CardDef :=
+    { creature "P18 Food Elf" (ManaCost.ofGeneric 3) #[.food, .elf] 5 4 with
+      types := #[.artifact, .creature] }
+  let gDe0 := addPermanent (addPermanent g0 foodElfDef p0 p0) deEvolve p0 p0
+  let hostObj0 := (gDe0.permanentsOf p0).find? (·.name == foodElfDef.name) |>.get!
+  let deObj0 := (gDe0.permanentsOf p0).find? (·.name == deEvolve.name) |>.get!
+  let gDe := gDe0.attachSourceTo deObj0 hostObj0 (cause := some testCause)
+  let hostObj := gDe.object! hostObj0.id
+  let gDeBlk0 := addPermanent (addPermanent (addPermanent (addPermanent g0 crBear p0 p0) deEvolve p0 p0) foodElfDef p1 p1) crElf p1 p1
+  let p0AtkId := ((gDeBlk0.permanentsOf p0).find? (·.name == crBear.name) |>.get!).id
+  let deOnOpp := (gDeBlk0.permanentsOf p0).find? (·.name == deEvolve.name) |>.get!
+  let oppHost := (gDeBlk0.permanentsOf p1).find? (·.name == foodElfDef.name) |>.get!
+  let oppElfId := ((gDeBlk0.permanentsOf p1).find? (·.name == crElf.name) |>.get!).id
+  let gDeBlk1 := gDeBlk0.attachSourceTo deOnOpp oppHost (cause := some testCause)
+  let gDeOppAtk := mustApply (gDeBlk1.beginStep .declareAttackers) p0 (.declareAttackers #[p0AtkId] (some p1))
+  let deAstKeepsNoncreature : Bool :=
+    deEvolve.staticAbilities.any fun
+      | .continuous _ _ mod =>
+        mod.flatten.any fun
+          | .modifyTypes tm => tm.mode == .setAndKeepNoncreatureSubtypes && tm.subtypes == #[salamanderSub]
+          | _ => false
+      | _ => false
+  let deEvolveOk :=
+    deAstKeepsNoncreature &&
+    gDe.power hostObj == 1 &&
+    gDe.toughness hostObj == 4 &&
+    gDe.hasSubtype hostObj salamanderSub &&
+    gDe.hasSubtype hostObj .food &&
+    !gDe.hasSubtype hostObj .elf &&
+    gDe.canAttack hostObj &&
+    gDeOppAtk.canBlock (gDeOppAtk.object! oppElfId) (gDeOppAtk.object! p0AtkId) &&
+    !gDeOppAtk.canBlock (gDeOppAtk.object! oppHost.id) (gDeOppAtk.object! p0AtkId)
+
+  -- 2. `StaticCombatRule.cantBlockMatching` evaluated in `canBlock`:
+  let redCreature : CardDef := creature "P18 Red Cr" (ManaCost.ofColor .red) #[.goblin] 2 2
+  let blueCreature : CardDef := creature "P18 Blue Cr" (ManaCost.ofColor .blue) #[.merfolk] 2 2
+  let greenCreature : CardDef := creature "P18 Green Cr" (ManaCost.ofColor .green) #[.elf] 2 2
+  let cbmRuleDef : CardDef := {
+    name := "P18 CantBlockMatching", types := #[.enchantment],
+    staticAbilities := #[.ruleModifying none (.combat (.cantBlockMatching
+      (.all #[.hasType .creature, .hasColor (.literal .red)])
+      (.all #[.hasType .creature, .hasColor (.literal .blue)])))]
+  }
+  let gCbm0 :=
+    addPermanent
+      (addPermanent
+        (addPermanent
+          (addPermanent
+            (addPermanent g0 cbmRuleDef p0 p0)
+            blueCreature p0 p0)
+          greenCreature p0 p0)
+        redCreature p1 p1)
+      greenCreature p1 p1
+  let blueAtkId := ((gCbm0.permanentsOf p0).find? (·.name == blueCreature.name) |>.get!).id
+  let greenAtkId := ((gCbm0.permanentsOf p0).find? (·.name == greenCreature.name) |>.get!).id
+  let redBlkId := ((gCbm0.permanentsOf p1).find? (·.name == redCreature.name) |>.get!).id
+  let greenBlkId := ((gCbm0.permanentsOf p1).find? (·.name == greenCreature.name) |>.get!).id
+  let gCbm := mustApply (gCbm0.beginStep .declareAttackers) p0 (.declareAttackers #[blueAtkId, greenAtkId] (some p1))
+  let cantBlockMatchingOk :=
+    !gCbm.canBlock (gCbm.object! redBlkId) (gCbm.object! blueAtkId) &&
+    gCbm.canBlock (gCbm.object! redBlkId) (gCbm.object! greenAtkId) &&
+    gCbm.canBlock (gCbm.object! greenBlkId) (gCbm.object! blueAtkId)
+
+  -- 3. Live *Galvanizing Tenor* and *Martok, Hero of the Empire* Battlefront `upToX` target bounds:
+  let gTen0 :=
+    addPermanent
+      (addPermanent
+        (addPermanent g3 galvanizingTenor p0 p0)
+        crBear p1 p1)
+      crElf p1 p1
+  let tenId := (gTen0.permanentsOf p0).find? (·.name == galvanizingTenor.name) |>.get!.id
+  let p1Cr1 := (gTen0.permanentsOf p1).find? (·.name == crBear.name) |>.get!.id
+  let p1Cr2 := (gTen0.permanentsOf p1).find? (·.name == crElf.name) |>.get!.id
+  let gTenAtk := mustApply (gTen0.beginStep .declareAttackers) p0 (.declareAttackers #[tenId] (some p1))
+  let tenTrigObj := gTenAtk.objectAwaitingTargets.get!
+  let gTenChosen := mustApply gTenAtk p0 (.target (.permanent p1Cr1))
+  let gTenRes := gTenChosen.resolveTop
+  let tenorOk :=
+    gTenAtk.pending == .chooseTargets p0 &&
+    gTenAtk.announcedTargetBounds tenTrigObj == (0, 1) &&
+    fails (gTenAtk.apply p0 (.targets #[.permanent p1Cr1, .permanent p1Cr2])) &&
+    (gTenRes.object! p1Cr1).status.goaded &&
+    !(gTenRes.object! p1Cr2).status.goaded
+
+  let gMar0 :=
+    addPermanent
+      (addPermanent
+        (addPermanent
+          (addPermanent g3 martokHeroOfTheEmpire p0 p0)
+          crBear p0 p0)
+        crElf p0 p0)
+      crOgre p0 p0
+  let marBear := (gMar0.permanentsOf p0).find? (·.name == crBear.name) |>.get!.id
+  let marElf := (gMar0.permanentsOf p0).find? (·.name == crElf.name) |>.get!.id
+  let marOgre := (gMar0.permanentsOf p0).find? (·.name == crOgre.name) |>.get!.id
+  let gMarAtk := mustApply (gMar0.beginStep .declareAttackers) p0
+    (.declareAttackers #[marBear, marElf] none #[some p1, some p2])
+  let marTrigObj := gMarAtk.objectAwaitingTargets.get!
+  let gMarChosen := mustApply gMarAtk p0 (.targets #[.permanent marBear, .permanent marOgre])
+  let gMarRes := gMarChosen.resolveTop
+  let martokOk :=
+    gMarAtk.pending == .chooseTargets p0 &&
+    gMarAtk.announcedTargetBounds marTrigObj == (0, 2) &&
+    fails (gMarAtk.apply p0 (.targets #[.permanent marBear, .permanent marElf, .permanent marOgre])) &&
+    (gMarRes.object! marBear).status.plusOnePlusOne == 1 &&
+    (gMarRes.object! marOgre).status.plusOnePlusOne == 1 &&
+    (gMarRes.object! marElf).status.plusOnePlusOne == 0
+
+  -- 4. Live *Dominion Infiltration* `chosenX` bounds (`X = 2`, `X = 0`, and reversal when < X targets):
+  let gDom0 :=
+    (insertObject
+      (addPermanent
+        (addPermanent
+          (addPermanent g0 crBear p1 p1)
+          crElf p1 p1)
+        crOgre p1 p1)
+      dominionInfiltration p0 (.hand p0)).addMana p0 (.colored .red) 5 (cause := some testCause)
+  let domId := (gDom0.player p0).hand.back!
+  let d1 := (gDom0.permanentsOf p1).find? (·.name == crBear.name) |>.get!.id
+  let d2 := (gDom0.permanentsOf p1).find? (·.name == crElf.name) |>.get!.id
+  let d3 := (gDom0.permanentsOf p1).find? (·.name == crOgre.name) |>.get!.id
+  let gDomCast := mustApply gDom0 p0 (.cast domId)
+  let gDomX2 := mustApply gDomCast p0 (.chooseX 2)
+  let domObjX2 := gDomX2.objectAwaitingTargets.get!
+  let gDomT2 := mustApply gDomX2 p0 (.targets #[.permanent d1, .permanent d2])
+  let gDomPaid := mustApply gDomT2 p0 .pay
+  let gDomRes := gDomPaid.resolveTop
+  let gDomX0 := mustApply gDomCast p0 (.chooseX 0)
+  let domObjX0 := gDomX0.objectAwaitingTargets.get!
+  let gDomX0Decl := mustApply gDomX0 p0 .decline
+  -- With only 1 opponent creature, announcing X = 2 must reverse cleanly instead of accepting 0 targets.
+  let gDomFew0 :=
+    (insertObject (addPermanent g0 crBear p1 p1) dominionInfiltration p0 (.hand p0)).addMana
+      p0 (.colored .red) 5 (cause := some testCause)
+  let domFewId := (gDomFew0.player p0).hand.back!
+  let gDomFewX2 := mustApply (mustApply gDomFew0 p0 (.cast domFewId)) p0 (.chooseX 2)
+  let dominionOk :=
+    gDomX2.pending == .chooseTargets p0 &&
+    gDomX2.announcedTargetBounds domObjX2 == (2, 2) &&
+    fails (gDomX2.apply p0 .decline) &&
+    fails (gDomX2.apply p0 (.target (.permanent d1))) &&
+    fails (gDomX2.apply p0 (.targets #[.permanent d1, .permanent d2, .permanent d3])) &&
+    ((gDomRes.permanentsOf p0).filter (·.printed.isToken)).size == 2 &&
+    gDomX0.pending == .chooseTargets p0 &&
+    gDomX0.announcedTargetBounds domObjX0 == (0, 0) &&
+    fails (gDomX0.apply p0 (.target (.permanent d1))) &&
+    gDomX0Decl.pending == .activateManaAbilities p0 &&
+    gDomFewX2.proposedSpell.isNone &&
+    gDomFewX2.pending == .none &&
+    (gDomFewX2.object! domFewId).zone == .hand p0
+
+  -- 5. Live *Pure Energy* CR 601.2d counter distribution & Ruling 1115 illegal target handling:
+  let gPe0 :=
+    (insertObject
+      (addPermanent (addPermanent g0 crBear p0 p0) crElf p0 p0)
+      pureEnergy p0 (.hand p0)).addMana p0 (.colored .white) 2 (cause := some testCause)
+  let peId := (gPe0.player p0).hand.back!
+  let peA := (gPe0.permanentsOf p0).find? (·.name == crBear.name) |>.get!.id
+  let peB := (gPe0.permanentsOf p0).find? (·.name == crElf.name) |>.get!.id
+  let gPeCast := mustApply gPe0 p0 (.cast peId)
+  let gPeSplit := mustApply (mustApply gPeCast p0 (.divideDamage #[(.permanent peA, 1), (.permanent peB, 1)])) p0 .pay
+  let gPeSplitRes := gPeSplit.resolveTop
+  let gPeSingle := mustApply (mustApply gPeCast p0 (.target (.permanent peA))) p0 .pay
+  let gPeSingleRes := gPeSingle.resolveTop
+  -- Ruling 1115: target 0 (`peA`) leaves before resolution; target 1 (`peB`) still receives only 1 counter.
+  let gPeIll := (gPeSplit.move peA .exile none (cause := some testCause)).1.resolveTop
+  let pureEnergyOk :=
+    gPeCast.pending == .chooseTargets p0 &&
+    gPeCast.announcingDividedDamage &&
+    fails (gPeCast.apply p0 (.divideDamage #[(.permanent peA, 0), (.permanent peB, 2)])) &&
+    fails (gPeCast.apply p0 (.divideDamage #[(.permanent peA, 1)])) &&
+    fails (gPeCast.apply p0 (.divideDamage #[(.permanent peA, 2), (.permanent peB, 1)])) &&
+    (gPeSplitRes.object! peA).status.plusOnePlusOne == 1 &&
+    (gPeSplitRes.object! peB).status.plusOnePlusOne == 1 &&
+    (gPeSingleRes.object! peA).status.plusOnePlusOne == 2 &&
+    (gPeSingleRes.object! peB).status.plusOnePlusOne == 0 &&
+    (gPeIll.object! peB).status.plusOnePlusOne == 1
+
+  -- 6. Mandatory 2nd-mode enforcement ("Choose two —" and Teamwork) + optional 1-mode decline preservation:
+  let gAus0 :=
+    (insertObject g0 austereCommand p0 (.hand p0)).addMana p0 (.colored .white) 6 (cause := some testCause)
+  let ausId := (gAus0.player p0).hand.back!
+  let gAusM0 := mustApply (mustApply gAus0 p0 (.cast ausId)) p0 (.chooseMode 0)
+  let gAusM1 := mustApply gAusM0 p0 (.chooseMode 1)
+  -- Teamwork modal spell: `minModesFor` raises from 1 to 2 when teamwork is announced, and 1-mode decline fails.
+  let twThreeModal : CardDef := {
+    widowSBite with
+    name := "P18 Teamwork Three"
+    spellAbility := some {
+      effect := {
+        body := .chooseModes {
+          minModes := .const 1, maxModes := .const 1
+          altCountIf? := some (.castPred (.teamworkPaid .this), .const 2, .const 3)
+          modes := #[Effect.gainLife 1, Effect.gainLife 2, Effect.gainLife 3]
+        }
+      }
+    }
+  }
+  let gTw0 :=
+    (insertObject (addPermanent g0 crOgre p0 p0) twThreeModal p0 (.hand p0)).addMana
+      p0 (.colored .black) 2 (cause := some testCause)
+  let twId := (gTw0.player p0).hand.back!
+  let twOgreId := (gTw0.permanentsOf p0).find? (·.name == crOgre.name) |>.get!.id
+  let gTwCast := mustApply gTw0 p0 (.cast twId)
+  let twSpellId := gTwCast.proposedSpell.get!.spellId
+  let twMinBefore := gTwCast.minModesFor p0 twThreeModal
+  let gTwMode0 := mustApply gTwCast p0 (.chooseMode 0)
+  let gTwWithTw :=
+    ((gTwMode0.record (GameEvent.announced gTwMode0.turnNumber twSpellId (costs := #[.teamwork #[twOgreId]])
+      (cause := some (.costPayment .teamwork p0 (some twSpellId))))).changeProposal (.teamworkPaid true)).change
+      (.pending (.chooseMode p0))
+  let twMinAfter := gTwWithTw.minModesFor p0 twThreeModal
+  -- Optional "you may choose two instead" (*Flame of Anor* while controlling a Wizard): 1-mode decline still works!
+  let wizDef : CardDef := creature "P18 Wizard" (ManaCost.ofGeneric 2) #[.wizard] 2 2
+  let gFla0 :=
+    (insertObject
+      (addPermanent (addPermanent g0 wizDef p0 p0) crBear p1 p1)
+      flameOfAnor p0 (.hand p0))
+      |>.addMana p0 (.colored .blue) 2 (cause := some testCause)
+      |>.addMana p0 (.colored .red) 1 (cause := some testCause)
+  let flaId := (gFla0.player p0).hand.back!
+  let gFlaCast := mustApply gFla0 p0 (.cast flaId)
+  let gFlaM0 := mustApply gFlaCast p0 (.chooseMode 0)
+  let gFlaDecl1 := mustApply gFlaM0 p0 .decline
+  let modalEnforceOk :=
+    gAusM0.pending == .chooseMode p0 &&
+    fails (gAusM0.apply p0 .decline) &&
+    gAusM1.pending == .activateManaAbilities p0 &&
+    twMinBefore == 1 &&
+    twMinAfter == 2 &&
+    fails (gTwWithTw.apply p0 .decline) &&
+    gFlaCast.maxModesFor p0 flameOfAnor == 2 &&
+    gFlaCast.minModesFor p0 flameOfAnor == 1 &&
+    gFlaM0.pending == .chooseMode p0 &&
+    gFlaDecl1.pending == .chooseTargets p0
+
+  -- 7. Live *Quark, Humble Proprietor* blocking Treasure additional-cost sacrifices:
+  let gQk0 :=
+    (insertObject
+      (insertObject
+        (addPermanent (addPermanent (addPermanent g0 quarkHumbleProprietor p0 p0) Game.treasureToken p0 p0) crBear p1 p1)
+        improvisedClub p0 (.hand p0))
+      stirUpTrouble p0 (.hand p0))
+      |>.addMana p0 (.colored .red) 2 (cause := some testCause)
+      |>.addMana p0 (.colored .black) 1 (cause := some testCause)
+  let qkTreas := (gQk0.permanentsOf p0).find? (·.name == Game.treasureToken.name) |>.get!
+  let qkQuark := (gQk0.permanentsOf p0).find? (·.name == quarkHumbleProprietor.name) |>.get!
+  let clubId := (gQk0.player p0).hand[0]!
+  let stirId := (gQk0.player p0).hand[1]!
+  let qkChoicesNoSelf := gQk0.sacrificeCreatureOrArtifactChoices p0 qkQuark.id
+  let artOnlyClub : CardDef :=
+    fromOracle [
+      "P18 Art Sac Spell",
+      "{1}{R}",
+      "Instant",
+      "As an additional cost to cast this spell, sacrifice an artifact.",
+      "P18 Art Sac Spell deals 4 damage to any target."
+    ]
+  let gQkArt := insertObject gQk0 artOnlyClub p0 (.hand p0)
+  let artClubId := (gQkArt.player p0).hand.back!
+  let artSacOrPay : CardDef :=
+    fromOracle [
+      "P18 Art Sac Or Pay",
+      "{B}",
+      "Sorcery",
+      "As an additional cost to cast this spell, sacrifice an artifact or pay {4}.",
+      "Destroy target creature."
+    ]
+  let gQkOrPay := insertObject gQk0 artSacOrPay p0 (.hand p0)
+  let artOrPayId := (gQkOrPay.player p0).hand.back!
+  let gQkOrPayRich := gQkOrPay.addMana p0 .colorless 4 (cause := some testCause)
+  -- Casting *Improvised Club* with Quark + Treasure in play: trying to sacrifice Treasure must fail, Quark succeeds!
+  let gClubCast := mustApply gQk0 p0 (.cast clubId)
+  let gClubTgt := mustApply gClubCast p0 (.target (.player p1))
+  let gClubPay := mustApply gClubTgt p0 .pay
+  let quarkOk :=
+    gQk0.cantSacrificeObject p0 qkTreas &&
+    !gQk0.cantSacrificeObject p0 qkQuark &&
+    qkChoicesNoSelf.isEmpty &&
+    (gQkArt.mandatorySacrificeError? p0 artClubId artOnlyClub).isSome &&
+    fails (gQkArt.apply p0 (.cast artClubId)) &&
+    !gQkOrPay.canPayAnnouncedAdditionalWith p0 (gQkOrPay.object! artOrPayId)
+      (fun _ _ c => (gQkOrPay.player p0).manaPool.canPay c {}) &&
+    gQkOrPayRich.canPayAnnouncedAdditionalWith p0 (gQkOrPayRich.object! artOrPayId)
+      (fun _ _ c => (gQkOrPayRich.player p0).manaPool.canPay c {}) &&
+    fails (gClubPay.apply p0 (.sacrifice qkTreas.id)) &&
+    !(fails (gClubPay.apply p0 (.sacrifice qkQuark.id))) &&
+    (gQk0.findObject? stirId).isSome
+
+  mustHold "p18_deEvolve" deEvolveOk &&
+  mustHold "p18_cantBlockMatching" cantBlockMatchingOk &&
+  mustHold "p18_tenor" tenorOk &&
+  mustHold "p18_martok" martokOk &&
+  mustHold "p18_dominionInfiltration" dominionOk &&
+  mustHold "p18_pureEnergy" pureEnergyOk &&
+  mustHold "p18_modalEnforce" modalEnforceOk &&
+  mustHold "p18_quark" quarkOk &&
+  mustHold "p18.block1.replay" (replayOk #[
+    gDe, gDeOppAtk, gCbm, gTenRes, gMarRes, gDomRes, gDomX0Decl, gDomFewX2,
+    gPeSplitRes, gPeSingleRes, gPeIll, gAusM1, gFlaDecl1, gClubPay
+  ])
+
+-- Block 2: Defect #24 — self counter-removal cost, exile-zone activation & priority,
+-- ManaAbilities fixes, and timed/finite damage prevention.
+#guard
+  let p0 : PlayerId := ⟨0⟩
+  let p1 : PlayerId := ⟨1⟩
+  let mustHold (label : String) (ok : Bool) : Bool :=
+    if ok then true else panic! s!"Phase 18 regression guard failed: {label}"
+  let fails {α : Type} : Except String α → Bool
+    | .error _ => true
+    | .ok _ => false
+  let replayOk (gs : Array Game) : Bool :=
+    gs.all fun g => Game.replayEvents g.events == g
+  let g0 : Game := emptyHand (emptyHand miniAfterDraw p0) p1
+  let crBear : CardDef := creature "P18B Bear" (ManaCost.ofGeneric 2) #[.bear] 2 2
+  let crElf : CardDef := creature "P18B Elf" (ManaCost.ofGeneric 1) #[.elf] 1 1
+
+  -- 1. Live *Reconnaissance Partition* (`.removeCounters cnt none .self`):
+  --    blocked at 0 counters, removes 1 charge counter unambiguously, prompts `.counterKinds` with 2 kinds.
+  let gRp0 := addPermanent g0 reconnaissancePartition p0 p0
+  let rpId := (gRp0.permanentsOf p0).find? (·.name == reconnaissancePartition.name) |>.get!.id
+  let rpAb := (gRp0.activatedAbilitiesOf (gRp0.object! rpId))[0]!
+  -- At 0 counters, cannot activate.
+  let rpZeroBlocked :=
+    !gRp0.canActivate p0 (gRp0.object! rpId) rpAb (idx? := some 0) &&
+    fails (gRp0.apply p0 (.activate rpId 0))
+  -- Add 2 charge counters -> activates unambiguously (mode 1: draw a card), removes 1 charge counter.
+  let gRp2 :=
+    insertObject (gRp0.putCountersCore rpId .charge 2 (cause := some testCause)) crBear p0 (.library p0)
+  let gRpAct := mustApply gRp2 p0 (.activate rpId 0)
+  let gRpDone := mustApply gRpAct p0 (.chooseMode 1)
+  let gRpRes := gRpDone.resolveTop
+  -- Add a +1/+1 counter alongside the charge counters -> activating opens `.counterKinds` prompt.
+  let gRpMix := gRp2.putCountersCore rpId .plusOnePlusOne 1 (cause := some testCause)
+  let gRpMixAct := mustApply gRpMix p0 (.activate rpId 0)
+  let gRpMixPrompt := mustApply gRpMixAct p0 (.chooseMode 1)
+  let gRpMixChosen := mustApply gRpMixPrompt p0 (.chooseMode 0)
+  let rpPromptKindsOk : Bool :=
+    match gRpMixPrompt.pending with
+    | .resolutionChoice q (.payProposalCost sid (.counterKinds _ _ tid kinds _ _)) =>
+      q == p0 && sid == rpId && tid == rpId &&
+        kinds.contains .charge && kinds.contains .plusOnePlusOne
+    | _ => false
+  let rpOk :=
+    rpZeroBlocked &&
+    gRp2.canActivate p0 (gRp2.object! rpId) rpAb (idx? := some 0) &&
+    gRpDone.pending == .none &&
+    (gRpDone.object! rpId).status.charge == 1 &&
+    (gRpDone.object! rpId).status.tapped &&
+    (gRpRes.player p0).hand.size == 1 &&
+    rpPromptKindsOk &&
+    gRpMixChosen.pending == .none &&
+    (gRpMixChosen.object! rpId).status.charge + (gRpMixChosen.object! rpId).status.plusOnePlusOne == 2
+
+  -- 2. Live *Q, Stacking the Deck* exile-zone grant + activation + cast copy + priority auto-pass (incl. Suspend):
+  let clearLib (g : Game) (p : PlayerId) : Game :=
+    (g.player p).library.foldl (fun acc id => (acc.move id (.graveyard p) none (cause := some testCause)).1) g
+  let gQ0 :=
+    (insertObject
+      (insertObject
+        (addPermanent (clearLib g0 p0) qStackingTheDeck p0 p0)
+        crBear p0 (.library p0))
+      crElf p0 (.hand p0))
+      |>.addMana p0 (.colored .green) 2 (cause := some testCause)
+  let qId := (gQ0.permanentsOf p0).find? (·.name == qStackingTheDeck.name) |>.get!.id
+  let handCardId := (gQ0.player p0).hand.back!
+  let qTrig := qStackingTheDeck.triggeredAbilities[0]!
+  let gQTrig0 := gQ0.applyTriggeredAbility p0 qTrig (some qId)
+  let gQTrig :=
+    match gQTrig0.pending with
+    | .resolveRandom (.shuffleLibrary _) => mustApply gQTrig0 p0 (.supplyOrder #[])
+    | _ => gQTrig0
+  let qExBear? := (gQTrig.zoneObjects .exile).find? (·.name == crBear.name)
+  let qExId := (qExBear?.map (·.id)).getD ⟨0⟩
+  let qExAbs := match qExBear? with | some o => gQTrig.activatedAbilitiesOf o | none => #[]
+  -- Remove `qId` and give `p0` an uncastable expensive card in hand so ONLY the exiled card's ability gives priority action!
+  let bigUnplayable : CardDef := creature "P18B Big" (ManaCost.ofGeneric 9) #[.dragon] 9 9
+  let gQPrio :=
+    insertObject
+      ((emptyHand ((gQTrig.move qId (.graveyard p0) none (cause := some testCause)).1) p0).emptyManaPools)
+      bigUnplayable p0 (.hand p0)
+  let gQPrioOppTurn := { gQPrio with activePlayer := p1 }
+  -- Activate the exiled card's granted ability, exile `handCardId` from hand, resolve, and cast the copy!
+  let gQAct0 := mustApply gQTrig p0 (.activate qExId 0)
+  let gQAct1 := mustApply gQAct0 p0 (.choosePermanents #[handCardId])
+  let gQRes := gQAct1.resolveTop
+  let qCopyId :=
+    match gQRes.pending with
+    | .resolutionChoice _ (.castDuringResolution spec) => spec.eligible[0]!
+    | _ => ⟨0⟩
+  let gQCastCopy := mustApply (mustApply gQRes p0 (.cast qCopyId)) p0 .pay
+  let gQCopyEntered := gQCastCopy.resolveTop
+  -- `hasGameStatePriorityAction` detects affordable Suspend cards in hand (and returns false when unaffordable).
+  let gSuspNoMana := insertObject g0 chronomanticEscape p0 (.hand p0)
+  let gSuspWithMana := gSuspNoMana.addMana p0 (.colored .white) 3 (cause := some testCause)
+  let qAndPriorityOk :=
+    qExBear?.isSome &&
+    qExAbs.size == 1 &&
+    qExAbs[0]!.isFromExile &&
+    gQPrio.hasGameStatePriorityAction p0 &&
+    !gQPrioOppTurn.hasGameStatePriorityAction p0 &&
+    gQAct1.pending == .none &&
+    (gQAct1.findObject? handCardId).isNone &&
+    (gQAct1.zoneObjects .exile).any (·.name == crElf.name) &&
+    gQCopyEntered.pending == .none &&
+    (gQCopyEntered.permanentsOf p0).any (·.name == crBear.name) &&
+    !gSuspNoMana.hasGameStatePriorityAction p0 &&
+    gSuspWithMana.hasGameStatePriorityAction p0
+
+  -- 3. `ManaAbilities.lean` fixes:
+  -- (a) Self-sacrificing and modal `keepUntilEot` mana abilities preserve mana through `emptyManaPools`:
+  let sacKeepManaDef : CardDef := {
+    name := "P18B Sac Keep Mana"
+    types := #[.artifact]
+    activatedAbilities := #[{
+      cost := CostSpec.ofItems #[.sacrifice (.count (.const 1)) .self]
+      effect := { body := .player (.addMana .you {
+        spec := .sequence #[(.colored .red, .const 2)]
+        dontLoseUntilEot := true
+      }) }
+    }]
+  }
+  let modalKeepManaDef : CardDef := {
+    name := "P18B Modal Keep Mana"
+    types := #[.artifact]
+    activatedAbilities := #[{
+      cost := CostSpec.ofItems #[.sacrifice (.count (.const 1)) .self]
+      effect := { body := .chooseModes {
+        minModes := .const 1, maxModes := .const 1
+        modes := #[
+          { body := .player (.addMana .you {
+              spec := .sequence #[(.colored .green, .const 1)]
+              dontLoseUntilEot := true
+            }) },
+          { body := .player (.addMana .you {
+              spec := .sequence #[(.colored .blue, .const 1)]
+              dontLoseUntilEot := false
+            }) }
+        ]
+      } }
+    }]
+  }
+  let gKm0 := addPermanent (addPermanent g0 sacKeepManaDef p0 p0) modalKeepManaDef p0 p0
+  let kmSacId := (gKm0.permanentsOf p0).find? (·.name == sacKeepManaDef.name) |>.get!.id
+  let kmModId := (gKm0.permanentsOf p0).find? (·.name == modalKeepManaDef.name) |>.get!.id
+  let gKm1 := mustApply gKm0 p0 (.activateManaAbility kmSacId 0 #[.colored .red, .colored .red])
+  let gKm2 := mustApply gKm1 p0 (.activateManaAbility kmModId 0 #[.colored .green])
+  let gKmStep := gKm2.emptyManaPools
+  let gKmEot := (gKm2.beginStep .cleanup).emptyManaPools
+  let keepUntilEotOk :=
+    (gKm1.findObject? kmSacId).isNone &&
+    (gKm1.player p0).graveyard.any (fun id => (gKm1.object! id).name == sacKeepManaDef.name) &&
+    (gKm2.findObject? kmModId).isNone &&
+    (gKm2.player p0).graveyard.any (fun id => (gKm2.object! id).name == modalKeepManaDef.name) &&
+    (gKmStep.player p0).manaPool.red == 2 &&
+    (gKmStep.player p0).manaPool.green == 1 &&
+    (gKmEot.player p0).manaPool.total == 0
+
+  -- (b) Non-boast `exileManaSymbols?` abilities (non-mana and mana) activate without attacking and do not record `isBoast`:
+  let nonBoastAb : ActivatedAbility := {
+    cost := CostSpec.ofItems #[.exile (.totalManaSymbolsAtLeast (some .black) (.const 15))
+      { zones := #[.graveyard], owner := .ofPlayer .you } (.filter .anyObject)]
+    effect := Effect.gainLife 2
+    tag? := none
+  }
+  let nonBoastManaAb : ActivatedAbility := {
+    cost := CostSpec.ofItems #[.exile (.totalManaSymbolsAtLeast (some .black) (.const 2))
+      { zones := #[.graveyard], owner := .ofPlayer .you } (.filter .anyObject)]
+    effect := { body := .player (.addMana .you { spec := .sequence #[(.colored .black, .const 1)] }) }
+    tag? := none
+  }
+  let nonBoastSrcDef : CardDef := { crBear with name := "P18B NonBoast", activatedAbilities := #[nonBoastAb, nonBoastManaAb] }
+  let blackCardDef : CardDef := {
+    name := "P18B Black Card"
+    manaCost := { symbols := Array.replicate 15 (.colored .black) }
+    types := #[.sorcery]
+  }
+  let gNb0 := insertObject (addPermanent g0 nonBoastSrcDef p0 p0) blackCardDef p0 (.graveyard p0)
+  let nbId := (gNb0.permanentsOf p0).find? (·.name == nonBoastSrcDef.name) |>.get!.id
+  let nbGyId := (gNb0.player p0).graveyard.back!
+  let nbPreIdx := gNb0.events.size
+  let gNbAct := mustApply gNb0 p0 (.activate nbId 0)
+  let gNbPaid := mustApply gNbAct p0 (.choosePermanents #[nbGyId])
+  let gNbMana := mustApply gNb0 p0 (.activateManaAbility nbId 0 #[.colored .black] #[nbGyId])
+  let nbRecordedBoast : Bool :=
+    (gNbPaid.events.extract nbPreIdx gNbPaid.events.size).any fun e =>
+      match e.change with
+      | .rules (.cast (.abilityActivated _ _ _ (.nonMana _ _ _ isBoast _ _))) => isBoast
+      | _ => false
+  let nonBoastOk :=
+    gNb0.canActivate p0 (gNb0.object! nbId) nonBoastAb (idx? := some 0) &&
+    gNbPaid.pending == .none &&
+    (gNbPaid.findObject? nbGyId).isNone &&
+    (gNbPaid.zoneObjects .exile).any (·.name == blackCardDef.name) &&
+    !nbRecordedBoast &&
+    (gNbMana.player p0).manaPool.black == 1
+
+  -- (c) `powerUpActivationLimit` honors `ObjectFilter` scope and command-zone emblems:
+  let heroDef : CardDef := creature "P18B Hero" (ManaCost.ofGeneric 2) #[.hero] 2 2
+  let scopedPuDef : CardDef := {
+    name := "P18B Hero PU Scope", types := #[.enchantment],
+    staticAbilities := #[.ruleModifying none (.player (.extraAbilityActivation .powerUp
+      { zones := .battlefield, pred := .all #[.hasSubtype (.literal .hero), .controlledBy .you] } 1))]
+  }
+  let emblemPuDef : CardDef := {
+    name := "P18B PU Emblem", types := #[],
+    staticAbilities := #[.ruleModifying none (.player (.extraAbilityActivation .powerUp
+      { zones := .battlefield, pred := .all #[.hasType .creature, .controlledBy .you] } 1))]
+  }
+  let gPu0 := addPermanent (addPermanent (addPermanent g0 scopedPuDef p0 p0) heroDef p0 p0) crBear p0 p0
+  let puHero := (gPu0.permanentsOf p0).find? (·.name == heroDef.name) |>.get!
+  let puBear := (gPu0.permanentsOf p0).find? (·.name == crBear.name) |>.get!
+  let gPuEmb := insertObject gPu0 emblemPuDef p0 .command
+  let powerUpScopeOk :=
+    gPu0.powerUpActivationLimit p0 (some puHero) == 2 &&
+    gPu0.powerUpActivationLimit p0 (some puBear) == 1 &&
+    gPuEmb.powerUpActivationLimit p0 (some puHero) == 3 &&
+    gPuEmb.powerUpActivationLimit p0 (some puBear) == 2
+
+  -- (d) `triggeredTapForManaUnits` honors `ab.interveningIf?`:
+  let condTapManaTrig : TriggeredAbility := {
+    word := .whenever
+    pattern := .activateAbility .you (.hasType .land) (.tappedForMana none)
+    interveningIf? := some (.playerPred .you (.controls { zones := .battlefield, pred := .hasSubtype (.literal .hero) } (.const 1)))
+    effect := { body := .player (.addMana .you { spec := .sequence #[(.colored .green, .const 1)] }) }
+  }
+  let condManaEnchDef : CardDef := {
+    name := "P18B Cond Mana Trig", types := #[.enchantment],
+    triggeredAbilities := #[condTapManaTrig]
+  }
+  let gTmNoHero := addPermanent (addPermanent g0 condManaEnchDef p0 p0) forest p0 p0
+  let tmForestNo := (gTmNoHero.permanentsOf p0).find? (·.name == forest.name) |>.get!.id
+  let gTmTapNo := mustApply gTmNoHero p0 (.tapForMana tmForestNo (.colored .green))
+  let gTmWithHero := addPermanent gTmNoHero heroDef p0 p0
+  let gTmTapYes := mustApply gTmWithHero p0 (.tapForMana tmForestNo (.colored .green))
+  let triggeredManaIfOk :=
+    (gTmTapNo.player p0).manaPool.green == 1 &&
+    (gTmTapYes.player p0).manaPool.green == 2
+
+  -- 4. Timed (`.untilEndOfTurn`) and finite (`some (.const 3)`) `.preventDamage` & `.preventDamageToPlayer`:
+  let gPrev0 := addPermanent (addPermanent g0 crBear p0 p0) crBear p1 p1
+  let p0BearId := (gPrev0.permanentsOf p0).find? (·.name == crBear.name) |>.get!.id
+  let p1BearId := (gPrev0.permanentsOf p1).find? (·.name == crBear.name) |>.get!.id
+  -- (a) Timed `.untilEndOfTurn` prevent all damage from `p1Bear`: prevents this turn, expires at end of turn!
+  let timedPrevEff : Effect := {
+    body := .installEffect (.applyReplacement .untilEndOfTurn
+      (.preventDamage (.matching { zones := .battlefield, pred := .sameAs (.target 0) }) none))
+  }
+  let gPrevTimed := gPrev0.applyEffect p0 timedPrevEff #[.permanent p1BearId]
+  let gPrevBlocked := gPrevTimed.dealDamageToPlayer p0 3 (source := some (gPrevTimed.object! p1BearId))
+    (cause := some testCause)
+  let gPrevAfterEot := gPrevTimed.expireMatching (·.duration.endsAtCleanup)
+  let gPrevDeals := gPrevAfterEot.dealDamageToPlayer p0 3 (source := some (gPrevAfterEot.object! p1BearId))
+    (cause := some testCause)
+  -- (b) Finite 3-damage shield on `p0Bear`: first 2 prevented (1 left), next 2 prevents 1 & marks 1 (0 left), next 1 marks 1!
+  let finitePermEff : Effect := {
+    body := .installEffect (.applyReplacement .untilEndOfTurn (.preventDamage .self (some (.const 3))))
+  }
+  let gFinP0 := gPrev0.applyUnifiedAbility p0 finitePermEff #[] (some p0BearId)
+  let gFinP1 := gFinP0.dealDamageFrom "Shock" (gFinP0.object! p0BearId) 2 (cause := some testCause)
+  let gFinP2 := gFinP1.dealDamageFrom "Shock" (gFinP1.object! p0BearId) 2 (cause := some testCause)
+  let gFinP3 := gFinP2.dealDamageFrom "Ping" (gFinP2.object! p0BearId) 1 (cause := some testCause)
+  let gFinPEot := gFinP1.expireMatching (·.duration.endsAtCleanup)
+  let gFinPAfterEot := gFinPEot.dealDamageFrom "Ping" (gFinPEot.object! p0BearId) 1 (cause := some testCause)
+  -- (c) Finite 3-damage shield on player `p0`: prevents 2, then prevents 1 of next 2 (takes 1), then exhausted!
+  let finitePlayerEff : Effect := {
+    body := .installEffect (.applyReplacement .untilEndOfTurn (.preventDamageToPlayer .you (some (.const 3))))
+  }
+  let gFinPl0 := gPrev0.applyEffect p0 finitePlayerEff #[]
+  let gFinPl1 := gFinPl0.dealDamageToPlayer p0 2 (cause := some testCause)
+  let gFinPl2 := gFinPl1.dealDamageToPlayer p0 2 (cause := some testCause)
+  let gFinPl3 := gFinPl2.dealDamageToPlayer p0 2 (cause := some testCause)
+  let prevOk :=
+    (gPrevBlocked.player p0).life == (gPrev0.player p0).life &&
+    (gPrevDeals.player p0).life == (gPrev0.player p0).life - 3 &&
+    (gFinP1.object! p0BearId).status.damage == 0 &&
+    (gFinP2.object! p0BearId).status.damage == 1 &&
+    (gFinP3.object! p0BearId).status.damage == 2 &&
+    (gFinPAfterEot.object! p0BearId).status.damage == 1 &&
+    (gFinPl1.player p0).life == (gPrev0.player p0).life &&
+    (gFinPl2.player p0).life == (gPrev0.player p0).life - 1 &&
+    (gFinPl3.player p0).life == (gPrev0.player p0).life - 3
+
+  mustHold "p18_reconPartition" rpOk &&
+  mustHold "p18_qAndPriority" qAndPriorityOk &&
+  mustHold "p18_keepUntilEot" keepUntilEotOk &&
+  mustHold "p18_nonBoast" nonBoastOk &&
+  mustHold "p18_powerUpScope" powerUpScopeOk &&
+  mustHold "p18_triggeredManaIf" triggeredManaIfOk &&
+  mustHold "p18_preventDamage" prevOk &&
+  mustHold "p18.block2.replay" (replayOk #[
+    gRpRes, gRpMixChosen, gQCopyEntered, gKmStep, gKmEot,
+    gNbPaid, gTmTapNo, gTmTapYes, gPrevBlocked, gPrevDeals,
+    gFinP3, gFinPAfterEot, gFinPl3
+  ])
+
+end Phase18Regressions
 
 end Mtg.Engine.EventTests

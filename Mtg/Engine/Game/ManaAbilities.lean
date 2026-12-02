@@ -22,11 +22,13 @@ def grantsExtraPowerUp (g : Game) (o : GameObject) : Bool :=
         n > 0 && cond?.all (EvalExpr.evalCondition g env)
       | _ => false
 
-/-- Extra lifetime power-up activations granted by Wonder Man (MSH). -/
-def powerUpActivationLimit (g : Game) (p : PlayerId) : Nat :=
+/-- Extra lifetime power-up activations granted by static rule modifiers on battlefield
+permanents or command-zone emblems matching `source?` (e.g. Wonder Man, CR 114.4). -/
+def powerUpActivationLimit (g : Game) (p : PlayerId) (source? : Option GameObject := none) : Nat :=
   let extra :=
-    (g.permanentsOf p).foldl (fun acc o =>
-      let env : EvalEnv := { controller := p, sourceId := some o.id }
+    g.battlefieldAndEmblems.foldl (fun acc o =>
+      let srcCtrl := g.you o
+      let env : EvalEnv := { controller := srcCtrl, sourceId := some o.id }
       (g.staticAbilities o).foldl (fun acc ab =>
         match ab with
         | .ruleModifying cond? rule =>
@@ -34,7 +36,14 @@ def powerUpActivationLimit (g : Game) (p : PlayerId) : Nat :=
           else
             rule.flatten.foldl (fun acc rm =>
               match rm with
-              | .player (.extraAbilityActivation .powerUp _ n) => acc + n
+              | .player (.extraAbilityActivation .powerUp sc n) =>
+                let matchesTarget : Bool :=
+                  match source? with
+                  | some target =>
+                    sc.zones.zones.contains target.zone.kind &&
+                      EvalExpr.evalObjectPred g env (.live target) sc.pred
+                  | none => srcCtrl == p
+                if matchesTarget then acc + n else acc
               | _ => acc) acc
         | _ => acc) acc) 0
   1 + extra
@@ -124,6 +133,7 @@ structure ManaAbilityMode where
   restriction : Option ManaSpendRestriction := none
   riders : Array SpellRiderSpec := #[]
   damageYou : Nat := 0
+  keepUntilEndOfTurn : Bool := false
 deriving Inhabited
 
 /-- A mana ability of an object (CR 605.1a), wrapping its evaluated Layer-6
@@ -140,6 +150,8 @@ structure ManaAbilityDef where
   riders : Array SpellRiderSpec := #[]
   /-- Damage this ability deals to its controller as it resolves (CR 605.3b). -/
   damageYou : Nat := 0
+  /-- Whether produced mana stays in the pool until end of turn (CR 106.4). -/
+  keepUntilEndOfTurn : Bool := false
   /-- Per-mode outputs and effects for modal CR 605.1a mana abilities. -/
   modeChoices : Array ManaAbilityMode := #[]
   /-- Optional non-pure-mana effect resolved directly without using the stack. -/
@@ -338,12 +350,13 @@ private def evalActivatedManaMode (g : Game) (o : GameObject) (p : PlayerId)
       output? := some (g.evalManaSpec env mp.spec)
       restriction := mp.restriction
       riders := mp.allRiders
-      damageYou := mp.damageYou }
+      damageYou := mp.damageYou
+      keepUntilEndOfTurn := mp.dontLoseUntilEot }
   | none => { effect := mode }
 
-/-- Populate `output`, `modeChoices`, `restriction`, `riders`, `damageYou`, and
-`extraEffect?` on `base` by evaluating `base.ability` at `chosenX` (shared by
-`manaAbilityDefOfActivated` and `manaAbilityDefAtZeroPlusOnes`). -/
+/-- Populate `output`, `modeChoices`, `restriction`, `riders`, `damageYou`,
+`keepUntilEndOfTurn`, and `extraEffect?` on `base` by evaluating `base.ability`
+at `chosenX` (shared by `manaAbilityDefOfActivated` and `manaAbilityDefAtZeroPlusOnes`). -/
 private def populateManaAbilityOutputs (g : Game) (p : PlayerId) (o : GameObject)
     (base : ManaAbilityDef) (chosenX : Nat) : ManaAbilityDef :=
   let ab := base.ability
@@ -361,6 +374,7 @@ private def populateManaAbilityOutputs (g : Game) (p : PlayerId) (o : GameObject
       restriction := none
       riders := #[]
       damageYou := 0
+      keepUntilEndOfTurn := false
       modeChoices := modes
       extraEffect? := none }
   else
@@ -372,6 +386,7 @@ private def populateManaAbilityOutputs (g : Game) (p : PlayerId) (o : GameObject
         restriction := m0.restriction
         riders := m0.riders
         damageYou := m0.damageYou
+        keepUntilEndOfTurn := m0.keepUntilEndOfTurn
         modeChoices := #[]
         extraEffect? := none }
     | none =>
@@ -380,6 +395,7 @@ private def populateManaAbilityOutputs (g : Game) (p : PlayerId) (o : GameObject
         restriction := none
         riders := #[]
         damageYou := 0
+        keepUntilEndOfTurn := false
         modeChoices := #[]
         extraEffect? := some ab.effect }
 
@@ -460,9 +476,10 @@ def validateActivationZone (g : Game) (p : PlayerId) (o : GameObject) (ab : Acti
   let oname := g.name o
   let fromGy := ab.isFromGraveyard
   let fromHand := ab.isFromHand
-  if fromGy && fromHand then
-    throw s!"{oname}'s ability has conflicting hand and graveyard activation zones"
-  if (fromGy || fromHand) && ab.needsBattlefieldSource then
+  let fromExile := ab.isFromExile
+  if (fromGy && fromHand) || (fromGy && fromExile) || (fromHand && fromExile) then
+    throw s!"{oname}'s ability has conflicting activation zones"
+  if (fromGy || fromHand || fromExile) && ab.needsBattlefieldSource then
     throw s!"{oname}'s ability has a battlefield cost that can't be paid from that zone"
   if fromGy then
     if !(o.zone == .graveyard o.owner && o.owner == p && isDiscardableCard o) then
@@ -470,6 +487,9 @@ def validateActivationZone (g : Game) (p : PlayerId) (o : GameObject) (ab : Acti
   else if fromHand then
     if !(o.zone == .hand o.owner && o.owner == p && isDiscardableCard o) then
       throw s!"{oname}'s ability can be activated only from your hand"
+  else if fromExile then
+    if !(o.zone == .exile && o.owner == p && isDiscardableCard o) then
+      throw s!"{oname}'s ability can be activated only while it is exiled"
   else
     if !isMana && !o.isOnBattlefield then
       throw s!"{oname} is not on the battlefield"
@@ -483,7 +503,7 @@ def validateActivationRules (g : Game) (p : PlayerId) (o : GameObject)
     (ab : ActivatedAbility) (resolvedIdx? : Option Nat)
     (isMana : Bool := false) : Except String Unit := do
   let oname := g.name o
-  if ab.isBoast || (!isMana && ab.cost.exileManaSymbols?.isSome) then
+  if ab.isBoast then
     let boastUsed :=
       if isMana then false
       else
@@ -507,7 +527,7 @@ def validateActivationRules (g : Game) (p : PlayerId) (o : GameObject)
   if ab.isPowerUp && g.powerUpsForbidden then
     throw "Power-up abilities can't be activated during this extra turn"
   if let some lim := ab.lifetimeLimit? then
-    let effLim := if ab.isPowerUp then g.powerUpActivationLimit p else lim
+    let effLim := if ab.isPowerUp then g.powerUpActivationLimit p (some o) else lim
     let used :=
       match resolvedIdx? with
       | some i => g.abilityActivationsSinceEntered o.id i (isPowerUp := ab.isPowerUp) (isExhaust := ab.isExhaust)
@@ -667,14 +687,20 @@ def triggeredTapForManaUnits (g : Game) (p : PlayerId) (srcSnap : EventObject)
   for trigSrc in g.battlefield do
     let trigCtrl := (g.controllerOf trigSrc).getD trigSrc.owner
     if g.stillInGame trigCtrl then
-      let env : EvalEnv := { controller := trigCtrl, sourceId := some trigSrc.id }
+      let env : EvalEnv := {
+        controller := trigCtrl
+        sourceId := some trigSrc.id
+        triggerSubjectId := srcSnap.id
+        triggerSubjectSnapshot := some srcSnap
+      }
       for ab in g.triggeredAbilities trigSrc do
         if ab.isManaAbility then
           match ab.pattern with
           | .activateAbility who srcPred (.tappedForMana mType?) =>
             if EvalExpr.matchesPlayerFilter g env who p &&
                 mType?.all (fun mt => baseMana.contains mt) &&
-                EvalExpr.evalObjectPred g env (.lki srcSnap) srcPred then
+                EvalExpr.evalObjectPred g env (.lki srcSnap) srcPred &&
+                ab.interveningIf?.all (EvalExpr.evalCondition g env) then
               match ab.effect.manaProduction? with
               | some mp =>
                 let addTypes :=
@@ -826,6 +852,7 @@ def finishActivateManaAbilityPostSac (g : Game) (p : PlayerId) (id : ObjectId) (
     (powerUp : Bool := false) (exhaust : Bool := false)
     (riders : Array SpellRiderSpec := #[])
     (extraEffect? : Option Effect := none)
+    (keepUntilEot : Bool := false)
     (wasPaused : Bool := true) : Game := Id.run do
   let mut g := g
   if g.over || !g.stillInGame p then
@@ -833,13 +860,6 @@ def finishActivateManaAbilityPostSac (g : Game) (p : PlayerId) (id : ObjectId) (
   g := g.record (GameEvent.abilityActivated g.turnNumber id srcSnap p (.mana activatedIdx powerUp exhaust))
   let isTreasure := srcSnap.subtypes.contains .treasure
   let verb := if tap then "taps" else "activates"
-  let keepUntilEot : Bool :=
-    let fromLive :=
-      (g.findObject? id).bind fun o =>
-        activatedIdx.bind fun idx =>
-          (g.activatedAbilitiesOf o)[idx]?.bind fun ab =>
-            ab.effect.manaProduction?.map (·.dontLoseUntilEot)
-    fromLive.getD false
   if !mana.isEmpty || extraEffect?.isNone then
     let addedUnits := mana.map (fun t =>
       ({ mana := t, source := some id, restriction := restriction, riders := riders,
@@ -918,6 +938,7 @@ private def finishActivateManaAbilityPicksCore (g : Game) (p : PlayerId) (id : O
     (removeIndestructible : Bool := false) (removePlusOnesCount : Nat := 0)
     (crewIds : Array ObjectId := #[]) (putStunOnSource : Bool := false)
     (crewPower? : Option Nat := none)
+    (keepUntilEot : Bool := false)
     (wasPaused : Bool := true) : Game × Bool := Id.run do
   let abortNow (g0 : Game) : Game × Bool :=
     abortDepartedManaAbilityContCore g0 p prevPending (wasPaused := wasPaused)
@@ -1001,7 +1022,7 @@ private def finishActivateManaAbilityPicksCore (g : Game) (p : PlayerId) (id : O
         (.finishActivateManaAbilityPicks p id oname mana picks costIds tap sacrificeSelf
           activatedIdx restriction damageYou isMountain prevPending
           exileSelf powerUp exhaust riders exileFromZone? discardSelf exileSymIds extraEffect?
-          rem.removeIndestructible (rem.removePlusOnes?.getD 0) rem.crewIds rem.putStun rem.crewPower?)
+          rem.removeIndestructible (rem.removePlusOnes?.getD 0) rem.crewIds rem.putStun rem.crewPower? keepUntilEot)
       return (g, false)
   let mut rest := costIds
   for i in [0:picks.size] do
@@ -1033,7 +1054,8 @@ private def finishActivateManaAbilityPicksCore (g : Game) (p : PlayerId) (id : O
       g := g.chainWork
         (.finishActivateManaAbilityPicks p id oname mana remPicks rest tap sacrificeSelf
           activatedIdx restriction damageYou isMountain prevPending
-          exileSelf powerUp exhaust riders exileFromZone? discardSelf exileSymIds extraEffect?)
+          exileSelf powerUp exhaust riders exileFromZone? discardSelf exileSymIds extraEffect?
+          (keepUntilEot := keepUntilEot))
       return (g, false)
     if !pickPaid then
       return abortNow g
@@ -1054,7 +1076,7 @@ private def finishActivateManaAbilityPicksCore (g : Game) (p : PlayerId) (id : O
           (.finishActivateManaAbilityPicks p id oname mana #[] #[] tap sacrificeSelf
             activatedIdx restriction damageYou isMountain prevPending
             exileSelf powerUp exhaust riders exileFromZone? discardSelf remSyms extraEffect?
-            false 0 #[] false)
+            false 0 #[] false none keepUntilEot)
         return (g, false)
       if (g.followMovedToZone? cid (· == .exile)).isSome then
         g := g.logMsg msg
@@ -1090,11 +1112,11 @@ private def finishActivateManaAbilityPicksCore (g : Game) (p : PlayerId) (id : O
     if let .chooseReplacement .. := g.pending then
       g := g.chainWork
         (.finishActivateManaAbilityPostSac p id oname srcSnap mana tap activatedIdx
-          restriction damageYou isMountain prevPending powerUp exhaust riders extraEffect?)
+          restriction damageYou isMountain prevPending powerUp exhaust riders extraEffect? keepUntilEot)
       return (g, false)
   return (g.finishActivateManaAbilityPostSac p id oname srcSnap mana tap activatedIdx
     restriction damageYou isMountain prevPending powerUp exhaust riders
-    (extraEffect? := extraEffect?) (wasPaused := wasPaused), false)
+    (extraEffect? := extraEffect?) (keepUntilEot := keepUntilEot) (wasPaused := wasPaused), false)
 
 /-- Execute the remaining `picks`, `exileSymIds`, `{T}`, and self-removal steps
 of a mana ability before `finishActivateManaAbilityPostSac`, chaining
@@ -1110,6 +1132,7 @@ def finishActivateManaAbilityPicks (g : Game) (p : PlayerId) (id : ObjectId) (on
     (removeIndestructible : Bool := false) (removePlusOnesCount : Nat := 0)
     (crewIds : Array ObjectId := #[]) (putStunOnSource : Bool := false)
     (crewPower? : Option Nat := none)
+    (keepUntilEot : Bool := false)
     (wasPaused : Bool := true) : Game :=
   (finishActivateManaAbilityPicksCore g p id oname mana picks costIds tap sacrificeSelf
     activatedIdx restriction damageYou isMountain prevPending
@@ -1118,7 +1141,7 @@ def finishActivateManaAbilityPicks (g : Game) (p : PlayerId) (id : ObjectId) (on
     (exileSymIds := exileSymIds) (extraEffect? := extraEffect?)
     (removeIndestructible := removeIndestructible) (removePlusOnesCount := removePlusOnesCount)
     (crewIds := crewIds) (putStunOnSource := putStunOnSource)
-    (crewPower? := crewPower?)
+    (crewPower? := crewPower?) (keepUntilEot := keepUntilEot)
     (wasPaused := wasPaused)).1
 
 /-- Activate mana ability `idx` of `id` (CR 605.3), adding `mana`, paying
@@ -1144,32 +1167,32 @@ def activateManaAbility (g : Game) (p : PlayerId) (id : ObjectId) (idx : Nat)
     else
       let m := evalActivatedManaMode g o p mode (chosenX := 0)
       if m.output?.any (·.allows mana) then some (0, m) else none
-  let (effRestriction, effRiders, effDamageYou, effExtraEffect?, removePlusOnesCount) ←
+  let (effRestriction, effRiders, effDamageYou, effExtraEffect?, removePlusOnesCount, effKeepUntilEot) ←
     if !d.modeChoices.isEmpty then
       let rawModes := d.ability.allModes
       if !mana.isEmpty then
         match rawModes.findSome? findModeX with
-        | some (x, m) => pure (m.restriction, m.riders, m.damageYou, none, x)
+        | some (x, m) => pure (m.restriction, m.riders, m.damageYou, none, x, m.keepUntilEndOfTurn)
         | none => throw s!"{oname}'s mana ability can't add that mana"
       else
         match d.modeChoices.find? (·.output?.isNone) with
-        | some m => pure (none, #[], 0, some m.effect, 0)
+        | some m => pure (none, #[], 0, some m.effect, 0, false)
         | none =>
           match rawModes.findSome? findModeX with
-          | some (x, m) => pure (m.restriction, m.riders, m.damageYou, none, x)
+          | some (x, m) => pure (m.restriction, m.riders, m.damageYou, none, x, m.keepUntilEndOfTurn)
           | none => throw s!"{oname}'s mana ability can't add that mana"
     else if let some eff := d.extraEffect? then
       if !mana.isEmpty then
         throw s!"{oname}'s mana ability can't add that mana"
-      pure (d.restriction, d.riders, d.damageYou, some eff, 0)
+      pure (d.restriction, d.riders, d.damageYou, some eff, 0, d.keepUntilEndOfTurn)
     else if d.removeAnyNumberPlusOne then
       match findModeX d.ability.effect with
-      | some (x, m) => pure (m.restriction, m.riders, m.damageYou, none, x)
+      | some (x, m) => pure (m.restriction, m.riders, m.damageYou, none, x, m.keepUntilEndOfTurn)
       | none => throw s!"{oname}'s mana ability can't add that mana"
     else
       if !d.output.allows mana then
         throw s!"{oname}'s mana ability can't add that mana"
-      pure (d.restriction, d.riders, d.damageYou, none, 0)
+      pure (d.restriction, d.riders, d.damageYou, none, 0, d.keepUntilEndOfTurn)
   let sinceIdx := (g.targetProposalCheckpoint?.map (·.eventsSize)).getD g.events.size
   let sacOrExileSelf := d.sacrificeSelf || d.exileSelf
   let discOrExileHand := d.discardSelf || d.exileSelfFromHand
@@ -1346,7 +1369,7 @@ def activateManaAbility (g : Game) (p : PlayerId) (id : ObjectId) (idx : Nat)
           (.finishActivateManaAbilityPicks p id oname mana d.picks pickIds d.tap d.sacrificeSelf
             d.activatedIdx effRestriction effDamageYou isMountain prevPending
             d.exileSelf d.isPowerUp d.isExhaust effRiders d.exileFromZone? d.discardSelf exileSymIds effExtraEffect?
-            rem.removeIndestructible (rem.removePlusOnes?.getD 0) rem.crewIds rem.putStun rem.crewPower?)
+            rem.removeIndestructible (rem.removePlusOnes?.getD 0) rem.crewIds rem.putStun rem.crewPower? effKeepUntilEot)
         return g
     let (gAfter, cleanSyncAbort) :=
       finishActivateManaAbilityPicksCore g p id oname mana d.picks pickIds d.tap d.sacrificeSelf
@@ -1354,7 +1377,7 @@ def activateManaAbility (g : Game) (p : PlayerId) (id : ObjectId) (idx : Nat)
         (exileSelf := d.exileSelf) (powerUp := d.isPowerUp) (exhaust := d.isExhaust) (riders := effRiders)
         (exileFromZone? := d.exileFromZone?) (discardSelf := d.discardSelf)
         (exileSymIds := exileSymIds) (extraEffect? := effExtraEffect?)
-        (wasPaused := false)
+        (keepUntilEot := effKeepUntilEot) (wasPaused := false)
     if cleanSyncAbort then
       throw s!"{oname}'s ability has a cost that can't be paid"
     return gAfter

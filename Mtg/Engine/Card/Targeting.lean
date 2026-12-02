@@ -776,6 +776,18 @@ def resolveEventAmountBounds (ts : TargetSpec) (amt : Nat) : TargetSpec :=
         { s with count := count', xBound? := Option.none }
       else s }
 
+/-- Materialize any `chosenX`-bound `.exactX`/`.upToX` slot (where `xBound?.isNone`)
+using concrete `x` (CR 107.3a / 601.2b–c). -/
+def resolveChosenXBounds (ts : TargetSpec) (x : Nat) : TargetSpec :=
+  { ts with
+    slots := ts.slots.map fun s =>
+      if s.xBound?.isNone then
+        match s.count with
+        | .exactX => { s with count := .exact x }
+        | .upToX => { s with count := .upTo x }
+        | _ => s
+      else s }
+
 /-- Single-slot divided-damage targeting specification (CR 601.2d):
 `amount` damage divided among one to `maxTargets` targets matching `domain`. -/
 def dividedDamage (domain : TargetDomain) (amount maxTargets : Nat) : TargetSpec :=
@@ -785,15 +797,21 @@ def dividedDamage (domain : TargetDomain) (amount maxTargets : Nat) : TargetSpec
     division? := some (.damage, .const (Int.ofNat amount))
   }
 
-/-- Extract `(amount, maxTargets)` from a divided-damage `TargetSpec`, if any (CR 601.2d). -/
-def dividedDamage? (ts : TargetSpec) : Option (Nat × Nat) :=
+/-- Extract `(kind, amount, maxTargets)` from a divided-damage or divided-counter
+`TargetSpec`, if any (CR 601.2d). -/
+def divisionInfo? (ts : TargetSpec) : Option (DivisionKind × Nat × Nat) :=
   match ts.slots[0]? with
   | some slot =>
     match slot.division? with
-    | some (.damage, .const n) =>
-      if n >= 0 then some (n.toNat, slot.maxCount) else Option.none
+    | some (kind, .const n) =>
+      if n >= 0 then some (kind, n.toNat, slot.maxCount) else Option.none
     | _ => Option.none
   | Option.none => Option.none
+
+/-- Extract `(amount, maxTargets)` from a divided-damage or divided-counter
+`TargetSpec`, if any (CR 601.2d). -/
+def dividedDamage? (ts : TargetSpec) : Option (Nat × Nat) :=
+  ts.divisionInfo?.map fun (_, n, maxT) => (n, maxT)
 
 /-- If `ts` is a single slot targeting a creature you control with one literal
 subtype (`Equip <Subtype>`, etc.), return that subtype. -/

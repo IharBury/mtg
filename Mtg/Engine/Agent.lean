@@ -477,12 +477,14 @@ private def chooseSpellMode (g : Game) (p : PlayerId) : Option Action :=
   match g.proposedSpell.bind (fun prop => g.findObject? prop.spellId) with
   | none => some .pass
   | some spell =>
-    if !(g.chosenModesOf spell).isEmpty then some .decline
+    let chosen := g.chosenModesOf spell
+    let minModes := g.minModesFor p (g.baseCard spell)
+    if !chosen.isEmpty && chosen.size ≥ minModes then some .decline
     else
       match g.defaultMode p spell with
       | some i => some (.chooseMode i)
       | none =>
-        if Game.minModesFor (g.baseCard spell) == 0 then some .decline else some .pass
+        if minModes == 0 then some .decline else some .pass
 
 /-- During CR 601.2b, announce a mode of a modal activated ability. -/
 private def chooseAbilityMode (g : Game) (p : PlayerId) : Option Action :=
@@ -501,8 +503,12 @@ private def chooseSpellTarget (g : Game) (p : PlayerId) : Option Action :=
   | some spell =>
     let spec := g.targetSpecOf spell
     let curPos := g.currentTargetSlot spell
+    let (minN, maxN) := g.announcedTargetBounds spell
+    if !spec.isMultiSlot && maxN == 0 then
+      some .decline
+    else
     let reqCount : Nat :=
-      if !spec.isMultiSlot then (g.announcedTargetBounds spell).1
+      if !spec.isMultiSlot then minN
       else
         let (grpStart, grpEnd) := spec.instanceGroupBounds curPos
         ((List.range grpEnd).drop grpStart).filter (!spec.isOptionalPos ·) |>.length

@@ -122,6 +122,7 @@ structure DamageReplacementResult where
   preventedByPermanentAll : Bool := false
   shieldRemoved : Bool := false
   shieldRemoveCause : Option EventCause := none
+  consumedPreventions : Array (EffectId × Nat) := #[]
   applied : Array ReplacementId := #[]
   cause : Option EventCause := none
   choice? : Option (PlayerId × Array ReplacementId) := none
@@ -353,7 +354,7 @@ def replaceDamage (g : Game) (n : Int)
                       | _ => pure ()
                 | _ => pure ()
           -- 3. Single pass over activeEffects for player-protection, prevention, and damage replacements
-          for (_, eff) in g.activeEffects do
+          for (eid, eff) in g.activeEffects do
             match eff with
             | .playerRule p (.protectionFrom q srcId? ctrl?) d =>
               if !unpreventable && recipientPlayer? == some p && q != .everything &&
@@ -386,9 +387,18 @@ def replaceDamage (g : Game) (n : Int)
                   | .shieldCounterPreventDamage tid =>
                     recipientPerm?.any (fun o => o.id == tid && (o.status.shield > 0 || alreadyRemovedShield)) &&
                       !st.shieldRemoved && !curApplied.contains spec.id
+                  | .preventNextDamageToPermanent tid rem =>
+                    rem > 0 && st.amount > 0 && recipientPerm?.any (·.id == tid)
+                  | .preventNextDamageToPlayer pid rem =>
+                    rem > 0 && st.amount > 0 && recipientPlayer? == some pid
                 if matchesTarget then
                   let ctrl := spec.controller.orElse (fun _ => spec.source.bind g.findObject? |>.bind g.controllerOf)
-                  items := items.push (.prevention { spec with controller := ctrl, affectedPlayer := affected })
+                  let specId :=
+                    match spec.kind with
+                    | .preventNextDamageToPermanent _ _ | .preventNextDamageToPlayer _ _ =>
+                      { spec.id with effectId := some eid }
+                    | _ => spec.id
+                  items := items.push (.prevention { spec with id := specId, controller := ctrl, affectedPlayer := affected })
             | .replacement spec d =>
               if g.durationActive d then
                 match spec.kind with
@@ -406,26 +416,51 @@ def replaceDamage (g : Game) (n : Int)
         let st' :=
           match item with
           | .prevention pspec =>
-            let preventedAmt :=
-              if st.amount > 0 then st.preventedAmount + st.amount.toNat else st.preventedAmount
-            let isPermAll :=
-              match pspec.kind with
-              | .preventAllDamageToPermanent _ => true
-              | _ => false
-            let (shieldRemoved, shieldRemoveCause) :=
-              match pspec.kind with
-              | .shieldCounterPreventDamage _ =>
-                if !alreadyRemovedShield then (true, curCause)
-                else (st.shieldRemoved, st.shieldRemoveCause)
-              | _ => (st.shieldRemoved, st.shieldRemoveCause)
-            { st with
-              amount := 0
-              prevented := true
-              preventedAmount := preventedAmt
-              preventedByPermanentAll := st.preventedByPermanentAll || isPermAll
-              shieldRemoved := shieldRemoved
-              shieldRemoveCause := shieldRemoveCause
-              cause := curCause }
+            match pspec.kind with
+            | .preventNextDamageToPermanent _ rem
+            | .preventNextDamageToPlayer _ rem =>
+              let incoming := if st.amount > 0 then st.amount.toNat else 0
+              let used := min incoming rem
+              let leftAmt : Int := st.amount - Int.ofNat used
+              let isPermAll :=
+                leftAmt ≤ 0 &&
+                  match pspec.kind with
+                  | .preventNextDamageToPermanent _ _ => true
+                  | _ => false
+              let consumed' :=
+                match pspec.id.effectId with
+                | some eid =>
+                  if used > 0 then st.consumedPreventions.push (eid, used)
+                  else st.consumedPreventions
+                | none => st.consumedPreventions
+              { st with
+                amount := leftAmt
+                prevented := st.prevented || leftAmt ≤ 0
+                preventedAmount := st.preventedAmount + used
+                preventedByPermanentAll := st.preventedByPermanentAll || isPermAll
+                consumedPreventions := consumed'
+                cause := curCause }
+            | _ =>
+              let preventedAmt :=
+                if st.amount > 0 then st.preventedAmount + st.amount.toNat else st.preventedAmount
+              let isPermAll :=
+                match pspec.kind with
+                | .preventAllDamageToPermanent _ => true
+                | _ => false
+              let (shieldRemoved, shieldRemoveCause) :=
+                match pspec.kind with
+                | .shieldCounterPreventDamage _ =>
+                  if !alreadyRemovedShield then (true, curCause)
+                  else (st.shieldRemoved, st.shieldRemoveCause)
+                | _ => (st.shieldRemoved, st.shieldRemoveCause)
+              { st with
+                amount := 0
+                prevented := true
+                preventedAmount := preventedAmt
+                preventedByPermanentAll := st.preventedByPermanentAll || isPermAll
+                shieldRemoved := shieldRemoved
+                shieldRemoveCause := shieldRemoveCause
+                cause := curCause }
           | .replacement rspec =>
             let nextAmt :=
               match rspec.kind with
@@ -436,6 +471,37 @@ def replaceDamage (g : Game) (n : Int)
         (st', #[], false))
       (applied := initApplied) (maxSteps := 32)
   return { res.state with applied := res.applied, choice? := res.choice? }
+
+/-- Update or expire finite CR 615.7 prevention shields consumed by `replaceDamage`,
+preserving exact event-sourced replay determinism (`Game.replayEvents g.events == g`). -/
+def consumeFinitePreventions (g : Game) (consumed : Array (EffectId × Nat))
+    (cause : Option EventCause := none) : Game :=
+  consumed.foldl (fun g (eid, used) =>
+    if used == 0 then g
+    else
+      match g.activeEffects.find? (fun (id, _) => id == eid) with
+      | some (_, eff@(.prevention pspec dur)) =>
+        let rem? : Option (Nat × PreventionKind) :=
+          match pspec.kind with
+          | .preventNextDamageToPermanent tid rem =>
+            if rem > used then some (rem - used, .preventNextDamageToPermanent tid (rem - used))
+            else none
+          | .preventNextDamageToPlayer pid rem =>
+            if rem > used then some (rem - used, .preventNextDamageToPlayer pid (rem - used))
+            else none
+          | _ => none
+        let expCause := cause.getD (.gameRule .continuousEffect)
+        let g := g.record (GameEvent.effectExpired g.turnNumber eid (some eff) (cause := expCause))
+        match rem? with
+        | some (_, nextKind) =>
+          let nextSpec : PreventionSpec := {
+            pspec with
+            id := { pspec.id with effectId := none }
+            kind := nextKind
+          }
+          g.createEffect (.prevention nextSpec dur) (cause := cause)
+        | none => g
+      | _ => g) g
 
 /-- Record a `DamageEvent.prevented` when `amount > 0`, resolving its cause cleanly. -/
 private def recordDamagePrevented (g : Game) (srcEvent : EventObject)
@@ -529,6 +595,7 @@ def markDamageOn (g : Game) (o : GameObject) (n : Int) (msg : String)
       (.markDamageOn o.id n.toNat msg deathtouch srcSnap combat unpreventable cause skipReplace)
   | none =>
   let g := if consumeOrder then g.consumeReplacementOrder rep.applied else g
+  let g := g.consumeFinitePreventions rep.consumedPreventions (cause := rep.cause)
   let srcEvent : EventObject :=
     let base := srcSnap.getD default
     { base with keywords := if deathtouch then KeywordAbility.add base.keywords Keyword.deathtouch else base.keywords }
@@ -573,6 +640,11 @@ def markDamageOn (g : Game) (o : GameObject) (n : Int) (msg : String)
         else g
       | none => g
   else
+    let g :=
+      if n > 0 && !unpreventable && rep.preventedAmount > 0 then
+        let fallbackCtrl := (src?.bind g.controllerOf).orElse (fun _ => g.controllerOf o)
+        g.recordDamagePrevented srcEvent (.permanent (g.snapshot o)) rep.preventedAmount rep.cause fallbackCtrl
+      else g
     let amt := if rep.amount > 0 then rep.amount.toNat else 0
     g.applyMarkedDamage o srcEvent amt combat dmgCause msg
 
@@ -684,6 +756,7 @@ private def dealDamageToPermanentCore (g : Game) (o : GameObject) (n : Int)
     g.promptChooseReplacement chooser choices (mkWorkStep srcEvent?)
   | none =>
     let g := g.consumeReplacementOrder rep.applied
+    let g := g.consumeFinitePreventions rep.consumedPreventions (cause := rep.cause)
     match namedSource? with
     | some sourceName =>
       if rep.prevented && !rep.shieldRemoved && !rep.preventedByPermanentAll then
@@ -832,6 +905,7 @@ def dealDamageToPlayer (g : Game) (pid : PlayerId) (n : Int)
       (.dealDamageToPlayer pid n.toNat srcSnap (!preventable) cause suppressLifelink)
   | none =>
   let g := g.consumeReplacementOrder rep.applied
+  let g := g.consumeFinitePreventions rep.consumedPreventions (cause := rep.cause)
   let resolveSrcEvent (g : Game) : EventObject :=
     ((srcSnap.map g.refreshOrKeepDamageSnapshot)
       |>.orElse (fun _ => source.map g.snapshotDamageSource)
@@ -857,6 +931,7 @@ def dealDamageToPlayer (g : Game) (pid : PlayerId) (n : Int)
   else if rep.prevented then
     (recordPlayerPrevented g).logMsg s!"damage to {pl.name} is prevented"
   else
+    let g := if preventable && rep.preventedAmount > 0 then recordPlayerPrevented g else g
     let n := rep.amount
     let defaultCause :=
       cause.orElse (fun _ =>

@@ -85,15 +85,17 @@ def putTriggeredAbilityOnStack (g : Game) (controller : PlayerId) (source : Game
     (isReflexive : Bool := false) : Game :=
   if !g.stillInGame controller then g
   else
-    -- “For each opponent / player, ...”: expand `forEach?` into one slot per matching player (CR 601.2c).
-    let abilityEffect :=
-      abilityEffectOverride.orElse fun _ =>
-        if ab.effect.targets.slots.any (·.forEach?.isSome) then
-          some (g.expandEachOpponentEffect controller ab.effect)
-        else none
     let srcIdOpt : Option ObjectId :=
       if source.id == noSourceSentinelId then none
       else some source.id
+    -- “For each opponent / player, ...” and dynamic `xBound?` (“up to X target ..., where X is ...”):
+    -- expand into concrete target slots at trigger-stacking time (CR 601.2c / 603.3d).
+    let abilityEffect :=
+      abilityEffectOverride.orElse fun _ =>
+        if ab.effect.targets.slots.any (fun s =>
+            s.forEach?.isSome || (s.xBound?.isSome && s.xBound? != some .eventAmount)) then
+          some (g.expandEachOpponentEffect controller ab.effect (sourceId := srcIdOpt))
+        else none
     let srcSnap : EventObject :=
       match srcIdOpt.bind g.findLiveSourceObject? with
       | some cur => g.snapshot cur
@@ -342,10 +344,12 @@ def promptTriggerTargetsIfNeeded (g : Game) : Game :=
     else
       let msg :=
         match (g.findObject? e.objectId).bind (fun o =>
-            o.abilityEffect.bind (·.dividedDamage?) <|>
-              o.triggeredAbility.bind TriggeredAbility.dividedDamage?) with
-        | some (n, maxTargets) =>
+            o.abilityEffect.bind (·.targets.divisionInfo?) <|>
+              o.triggeredAbility.bind (·.targetSpec.divisionInfo?)) with
+        | some (.damage, n, maxTargets) =>
           s!"{(g.player e.controller).name} must divide {n} damage among one to {maxTargets} targets (CR 603.3d / 601.2d)"
+        | some (.counters k, n, maxTargets) =>
+          s!"{(g.player e.controller).name} must distribute {k.countersPhrase n} among one to {maxTargets} targets (CR 603.3d / 601.2d)"
         | none =>
           s!"{(g.player e.controller).name} must choose a target (CR 603.3d / 601.2c)"
       (g.change (.pending (.chooseTargets e.controller))).logMsg msg

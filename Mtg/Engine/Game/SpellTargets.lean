@@ -178,10 +178,15 @@ def spellEffectOf (g : Game) (o : GameObject) (chosenMode : Option Nat)
     ((g.stackEntry? o.id).map (·.controller)).orElse (fun _ => g.controllerOf o)
       |>.getD o.owner
   let stackId := if o.zone == .stack then some o.id else none
+  let chosenX? :=
+    if o.zone == .stack then o.chosenX.orElse (fun _ => g.chosenXOf? o.id) else none
   let evalEff (e : Effect) : Effect :=
     let e' := if kicked then kickedSpellEffect e else e
     let e'' := if tcs.isEmpty then e' else TextChange.applyEffect tcs e'
-    g.expandEachOpponentEffect caster e'' stackId
+    let e3 := g.expandEachOpponentEffect caster e'' stackId (sourceId := o.sourceId.orElse (fun _ => some o.id))
+    match chosenX? with
+    | some x => { e3 with targets := e3.targets.resolveChosenXBounds x }
+    | none => e3
   if bc.isModal then
     let modes := bc.modes
     match chosenMode with
@@ -280,7 +285,8 @@ def effectHasOppSpellTarget (g : Game) (p : PlayerId) (e : Effect) : Bool :=
 mode. Spell-counter modes are skipped unless an opponent's spell is a legal
 target, so the demonstration agent does not counter its own spells. -/
 def defaultMode (g : Game) (p : PlayerId) (spell : GameObject) : Option Nat :=
-  let legal := g.legalModes p spell
+  let chosen := g.chosenModesOf spell
+  let legal := (g.legalModes p spell).filter (!chosen.contains ·)
   let modes := g.evalSpellModes p spell
   let modeAt? (i : Nat) : Option Effect := modes[i]?
   let avoidOwnCounter (i : Nat) : Bool :=
@@ -304,11 +310,23 @@ def objectAwaitingTargets (g : Game) : Option GameObject :=
   | some o => some o
   | none => g.triggerNeedingTargets.bind (fun e => g.findObject? e.objectId)
 
-/-- True while announcing a “divided as you choose” damage trigger (CR 601.2d). -/
-def announcingDividedDamage (g : Game) : Bool :=
-  match g.objectAwaitingTargets with
-  | some o => (o.triggeredAbility.bind TriggeredAbility.dividedDamage?).isSome
-  | none => false
+/-- Materialize dynamic `xBound?` and `chosenX` target counts on `spec` for stack
+object `obj` (CR 107.3a / 601.2b–c / 603.3d). -/
+private def resolveObjTargetSpec (g : Game) (obj : GameObject) (spec : TargetSpec) : TargetSpec :=
+  let ctrl :=
+    ((g.stackEntry? obj.id).map (·.controller)).orElse (fun _ => g.controllerOf obj)
+      |>.getD obj.owner
+  let stackId := if obj.zone == .stack then some obj.id else none
+  let srcId := obj.sourceId.orElse (fun _ => some obj.id)
+  let spec1 :=
+    if spec.slots.any (fun s => s.forEach?.isSome || s.xBound?.isSome) then
+      g.expandForEachSpec ctrl spec (stackObjId := stackId) (sourceId := srcId)
+    else spec
+  let chosenX? :=
+    (obj.chosenX.orElse (fun _ => g.chosenXOf? obj.id)).orElse (fun _ => obj.sourceId.bind g.chosenXOf?)
+  match chosenX? with
+  | some x => spec1.resolveChosenXBounds x
+  | none => spec1
 
 /-- Targeting specification of the object currently being announced (CR 601.2c). -/
 def targetSpecOf (g : Game) (obj : GameObject) : TargetSpec :=
@@ -324,12 +342,21 @@ def targetSpecOf (g : Game) (obj : GameObject) : TargetSpec :=
         | none =>
           if g.isAura obj then g.auraTargetSpecOf obj
           else .none
-  match g.proposedSpell with
-  | some prop =>
-    if prop.spellId == obj.id then
-      prop.targetSpecOverride.getD fromObj
-    else fromObj
-  | none => fromObj
+  let raw :=
+    match g.proposedSpell with
+    | some prop =>
+      if prop.spellId == obj.id then
+        prop.targetSpecOverride.getD fromObj
+      else fromObj
+    | none => fromObj
+  resolveObjTargetSpec g obj raw
+
+/-- True while announcing a “divided/distributed as you choose” spell or ability
+(damage or counters, CR 601.2d). -/
+def announcingDividedDamage (g : Game) : Bool :=
+  match g.objectAwaitingTargets with
+  | some o => (g.targetSpecOf o).dividedDamage?.isSome
+  | none => false
 
 /-- Targeting preference of the object currently being announced for the
 demonstration agent (computed purely from `(TargetSpec, Instruction)`). -/
@@ -469,20 +496,15 @@ def legalProposedTargets (g : Game) (p : PlayerId) (o : GameObject) : Array Targ
 such as Gaze in Wonder require one target and allow a second; every target
 of that one instance of the word “target” is announced together. -/
 def announcedTargetBounds (g : Game) (obj : GameObject) : Nat × Nat :=
-  match g.currentSpellEffect obj with
-  | some e => (e.targets.minTargetCount, e.targets.maxTargetCount)
-  | none =>
-    match obj.abilityEffect with
-    | some e => (e.targets.minTargetCount, e.targets.maxTargetCount)
-    | none =>
-      match obj.triggeredAbility with
-      | some ab =>
-        let spec :=
-          if ab.targetSpec.hasEventAmountBound then
-            ab.targetSpec.resolveEventAmountBounds ((g.lastKnownPowerOf? obj.id).getD 0).toNat
-          else ab.targetSpec
-        (spec.minTargetCount, spec.maxTargetCount)
-      | none => (1, 1)
+  let spec := g.targetSpecOf obj
+  if !spec.isEmpty then
+    (spec.minTargetCount, spec.maxTargetCount)
+  else
+    match g.currentSpellEffect obj, obj.abilityEffect, obj.triggeredAbility with
+    | some e, _, _ => (e.targets.minTargetCount, e.targets.maxTargetCount)
+    | none, some e, _ => (e.targets.minTargetCount, e.targets.maxTargetCount)
+    | none, none, some ab => (ab.targetSpec.minTargetCount, ab.targetSpec.maxTargetCount)
+    | none, none, none => (1, 1)
 
 /-- True when at least the required targets are announced and another
 optional target may still be chosen. Unused for one-word variable counts

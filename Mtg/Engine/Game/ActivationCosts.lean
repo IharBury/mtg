@@ -230,12 +230,41 @@ def propHasRemainingExtraCosts (g : Game) (prop : ProposedSpell)
     prop.discardSource ||
     g.proposedNeedsBattlefieldSource prop sinceIdx ||
     prop.activation.any (fun a =>
-      a.isFromGraveyard || a.isFromHand || a.cost.removeAnyNumberPlusOne)
+      a.isFromGraveyard || a.isFromHand || a.isFromExile || a.cost.removeAnyNumberPlusOne)
 
 private def matchingCounterCount (o : GameObject) (kind? : Option CounterKind) : Nat :=
   match kind? with
   | some k => o.status.counterCount k
   | none => o.status.toCounterBag.foldl (fun acc (_, n) => acc + n) 0
+
+/-- Walk `remIds` in order, auto-resolving any object whose remaining counter
+removal is unambiguous (only one counter kind left, or all remaining counters
+on that object are being removed) and pausing with `.inl` at the first
+ambiguous object so the player can choose which counter kind to remove. -/
+def resolveCostCounterKinds (g : Game) (remIds : Array ObjectId)
+    (chosen : Array (ObjectId × CounterKind) := #[]) :
+    Sum (ObjectId × Array CounterKind × Array ObjectId × Array (ObjectId × CounterKind))
+        (Array (ObjectId × CounterKind)) := Id.run do
+  let mut acc := chosen
+  for i in [0:remIds.size] do
+    let tid := remIds[i]!
+    let tail := remIds.extract (i + 1) remIds.size
+    let bag :=
+      match g.findObject? tid with
+      | some o => o.status.toCounterBag
+      | none => #[]
+    let remBag := bag.filterMap fun (k, n) =>
+      let used := (acc.filter (fun (id, ck) => id == tid && ck == k)).size
+      if n > used then some (k, n - used) else none
+    let remTotal := remBag.foldl (fun s (_, n) => s + n) 0
+    let remNeedOnTid := 1 + (tail.filter (· == tid)).size
+    if remBag.isEmpty then
+      return .inr acc
+    else if remBag.size == 1 || remTotal ≤ remNeedOnTid then
+      acc := acc.push (tid, remBag[0]!.1)
+    else
+      return .inl (tid, remBag.map Prod.fst, tail, acc)
+  return .inr acc
 
 private partial def costItemAllowsObject (g : Game) (p : PlayerId) (sourceId : Option ObjectId)
     (item : CostItem) (o : GameObject)
@@ -263,6 +292,8 @@ private partial def costItemAllowsObject (g : Game) (p : PlayerId) (sourceId : O
       (zones.zones.contains .hand && inHand && (!discardOrExileHandSource || other)) ||
       (zones.zones.contains .battlefield && perm && (!sacrificeOrExileSource || other))
     inZone && EvalExpr.evalObjectPred g env (.live o) pred
+  | .removeCounters _ kind? .self =>
+    perm && sourceId == some o.id && matchingCounterCount o kind? > 0
   | .removeCounters _ kind? (.filter pred) =>
     perm && EvalExpr.evalObjectPred g env (.live o) pred && matchingCounterCount o kind? > 0
   | .tapObjects _ pred =>
@@ -1165,9 +1196,11 @@ def payActivationExtraCosts (g : Game) (p : PlayerId) (sourceId : ObjectId)
     sacrificeSource || exileSource || ab.any (·.cost.sacrificeSource)
   let rawFromGy := ab.any (·.isFromGraveyard)
   let rawFromHand := discardSource || ab.any (·.isFromHand)
+  let rawFromExile := ab.any (·.isFromExile)
   let needsBfSource :=
     tapSource || sacrificeOrExileSource || removePlusOnes > 0 || ab.any (·.needsBattlefieldSource)
-  if (rawFromGy && rawFromHand) || ((rawFromGy || rawFromHand) && needsBfSource) then
+  if (rawFromGy && rawFromHand) || (rawFromGy && rawFromExile) || (rawFromHand && rawFromExile) ||
+      ((rawFromGy || rawFromHand || rawFromExile) && needsBfSource) then
     throw "Ability cost cannot be paid from that zone"
   let hasUnpaidBfSourceCost : Bool :=
     (tapSource && !g.sourceTappedForCost sourceId forObject sinceIdx) ||
@@ -1186,11 +1219,11 @@ def payActivationExtraCosts (g : Game) (p : PlayerId) (sourceId : ObjectId)
         a.cost.putStunCounterOnSource &&
           !g.sourceCounterCostPaidFor sourceId forObject .putCounters (some .stun) sinceIdx))
   let alreadySacrificedForCost :=
-    !sacrificeOrExileSource && !discardSource && !rawFromGy && !rawFromHand &&
+    !sacrificeOrExileSource && !discardSource && !rawFromGy && !rawFromHand && !rawFromExile &&
       (g.sourceSacrificedForCost sourceId forObject sinceIdx ||
         (!hasUnpaidBfSourceCost && g.sourceRemovedByCostSince p sourceId sinceIdx))
   let alreadyDiscardedFromHandForCost :=
-    !sacrificeOrExileSource && !discardSource && !rawFromGy && !needsBfSource &&
+    !sacrificeOrExileSource && !discardSource && !rawFromGy && !rawFromExile && !needsBfSource &&
       ab.any (·.isFromHand) &&
       !ab.any (·.cost.exileSourceFromHand) &&
       g.sourceDiscardedFromHandForCost sourceId forObject sinceIdx
@@ -1216,7 +1249,7 @@ def payActivationExtraCosts (g : Game) (p : PlayerId) (sourceId : ObjectId)
     let g ← g.payLifeCost p payLife (forObject := forObject)
     let (g', ok) := g.paySourceZoneRemoval p sourceId forObject (.discardHand (ab.any (·.isCycling)))
     return if ok then g' else abortMissingSource g'
-  let fromGraveyardAb := rawFromGy && !rawFromHand && !needsBfSource
+  let fromGraveyardAb := rawFromGy && !rawFromHand && !rawFromExile && !needsBfSource
   if fromGraveyardAb then
     if !(src.zone == .graveyard src.owner && src.owner == p && isDiscardableCard src) then
       throw s!"{g.name src} is not in your graveyard"
@@ -1227,10 +1260,17 @@ def payActivationExtraCosts (g : Game) (p : PlayerId) (sourceId : ObjectId)
     return g
   let fromHandAb :=
     !discardSource && !ab.any (·.cost.exileSourceFromHand) &&
-      ab.any (·.isFromHand) && !rawFromGy && !needsBfSource
+      ab.any (·.isFromHand) && !rawFromGy && !rawFromExile && !needsBfSource
   if fromHandAb && !alreadyDiscardedFromHandForCost then
     if !(src.zone == .hand src.owner && src.owner == p && isDiscardableCard src) then
       throw s!"{g.name src} is not in your hand"
+    if !g.canPayLife p payLife then
+      throw s!"{(g.player p).name} cannot pay {payLife} life"
+    return (← g.payLifeCost p payLife (forObject := forObject))
+  let fromExileAb := rawFromExile && !rawFromGy && !rawFromHand && !needsBfSource
+  if fromExileAb then
+    if !(src.zone == .exile && src.owner == p && isDiscardableCard src) then
+      throw s!"{g.name src} is not in exile"
     if !g.canPayLife p payLife then
       throw s!"{(g.player p).name} cannot pay {payLife} life"
     return (← g.payLifeCost p payLife (forObject := forObject))

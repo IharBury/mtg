@@ -245,10 +245,15 @@ def execCounterOpStep (g : Game) (ctx : InterpCtx)
         let env0 := interpEnv g ctx
         let total := (EvalExpr.evalValue g env0 countExpr).toNat
         let divided : Array Nat :=
-          ((g.resolvingSpell.orElse (fun _ => g.resolvingAbility)).bind g.stackEntry?).map (·.dividedDamage) |>.getD #[]
+          if !g.resolvingDivision.isEmpty then g.resolvingDivision
+          else
+            ((g.resolvingSpell.orElse (fun _ => g.resolvingAbility)).bind g.stackEntry?).map (·.dividedDamage) |>.getD #[]
         Array.ofFn (n := ids.size) fun idx =>
           let i := idx.val
-          match divided[i]? with
+          let id := ids[i]!
+          let origIdx :=
+            (ctx.targets.findIdx? (fun t => t == .permanent id || t == .card id)).getD i
+          match divided[origIdx]? with
           | some d => d
           | none =>
             if ids.size == 0 then 0

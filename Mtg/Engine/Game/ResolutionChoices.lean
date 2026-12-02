@@ -202,35 +202,6 @@ private def retargetStackObjectAtSlot (g : Game) (p : PlayerId) (targets : Array
       else return (g.logMsg "The spell is no longer on the stack").finishResolutionChoice
   | _ => throw "Choose a new target, or decline to keep it"
 
-/-- Walk `remIds` in order, auto-resolving any object whose remaining counter
-removal is unambiguous (only one counter kind left, or all remaining counters
-on that object are being removed) and pausing with `.inl` at the first
-ambiguous object so the player can choose which counter kind to remove. -/
-private def resolveCostCounterKinds (g : Game) (remIds : Array ObjectId)
-    (chosen : Array (ObjectId × CounterKind) := #[]) :
-    Sum (ObjectId × Array CounterKind × Array ObjectId × Array (ObjectId × CounterKind))
-        (Array (ObjectId × CounterKind)) := Id.run do
-  let mut acc := chosen
-  for i in [0:remIds.size] do
-    let tid := remIds[i]!
-    let tail := remIds.extract (i + 1) remIds.size
-    let bag :=
-      match g.findObject? tid with
-      | some o => o.status.toCounterBag
-      | none => #[]
-    let remBag := bag.filterMap fun (k, n) =>
-      let used := (acc.filter (fun (id, ck) => id == tid && ck == k)).size
-      if n > used then some (k, n - used) else none
-    let remTotal := remBag.foldl (fun s (_, n) => s + n) 0
-    let remNeedOnTid := 1 + (tail.filter (· == tid)).size
-    if remBag.isEmpty then
-      return .inr acc
-    else if remBag.size == 1 || remTotal ≤ remNeedOnTid then
-      acc := acc.push (tid, remBag[0]!.1)
-    else
-      return .inl (tid, remBag.map Prod.fst, tail, acc)
-  return .inr acc
-
 /-- Execute `payCostPick` for a proposal `.costPicks` step (either directly or
 after `.counterKinds` resolves ambiguous counter kinds) and continue
 or complete the proposed activation. -/

@@ -94,6 +94,9 @@ def isFromGraveyard (ab : ActivatedAbility) : Bool :=
 def isFromHand (ab : ActivatedAbility) : Bool :=
   ab.activeZones.contains .hand || ab.cost.discardSource || ab.cost.exileSourceFromHand
 
+def isFromExile (ab : ActivatedAbility) : Bool :=
+  ab.activeZones.contains .exile
+
 def isSorcerySpeed (ab : ActivatedAbility) : Bool :=
   ab.timing == .sorcery
 

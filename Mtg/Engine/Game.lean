@@ -247,10 +247,12 @@ def mustApply (g : Game) (p : PlayerId) (a : Action) : Game :=
         match g.findObject? prop.spellId with
         | none => panic! "expected a proposed spell while choosing a mode"
         | some spell =>
-          if !(g.chosenModesOf spell).isEmpty then mustApply g actor .decline else
+          let chosen := g.chosenModesOf spell
+          let minModes := g.minModesFor p (g.baseCard spell)
+          if !chosen.isEmpty && chosen.size ≥ minModes then mustApply g actor .decline else
           match g.defaultMode p spell with
           | none =>
-            if Game.minModesFor (g.baseCard spell) == 0 then mustApply g actor .decline
+            if minModes == 0 then mustApply g actor .decline
             else panic! "no legal mode (CR 601.2b)"
           | some i => mustApply g actor (.chooseMode i)
       | .turnFaceUp => panic! "unexpected mode choice for turnFaceUp"

@@ -274,10 +274,16 @@ def resumeAfterBecomeCast (g : Game) : Game :=
 /-- Ask `prop.caster` to choose what pays the first of `picks` (reversing under
 CR 734.1 if unpayable), or finish the activation / face-up special action when
 none remain. -/
-def continueCostPicks (g : Game) (prop : ProposedSpell) (picks : Array CostPick)
+partial def continueCostPicks (g : Game) (prop : ProposedSpell) (picks : Array CostPick)
     (paid : Bool) : Except String Game := do
   match picks[0]?, prop.sourceId with
   | some pick, some sid =>
+    let sacSrc :=
+      prop.sacrificeSource ||
+        prop.activation.any (fun a => a.cost.sacrificeSource || a.cost.exileSourceFromBattlefield)
+    let discSrc :=
+      prop.discardSource ||
+        prop.activation.any (fun a => a.cost.discardSource || a.cost.exileSourceFromHand)
     if let .chooseReplacement .. := g.pending then
       let nextPending := Pending.resolutionChoice prop.caster (.payProposalCost sid (.costPicks picks paid))
       return (g.change (.consecutivePasses 0)).chainWork
@@ -287,16 +293,44 @@ def continueCostPicks (g : Game) (prop : ProposedSpell) (picks : Array CostPick)
         !g.costPicksPayable prop.caster (some sid)
           (costPicksWithSacrificeOther picks prop.needsSacrificeOther)
           (tapSource := prop.tapSource)
-          (sacrificeOrExileSource :=
-            prop.sacrificeSource ||
-              prop.activation.any (fun a => a.cost.sacrificeSource || a.cost.exileSourceFromBattlefield))
-          (discardOrExileHandSource :=
-            prop.discardSource ||
-              prop.activation.any (fun a => a.cost.discardSource || a.cost.exileSourceFromHand)) then
+          (sacrificeOrExileSource := sacSrc)
+          (discardOrExileHandSource := discSrc) then
       g.reverseProposedSpell? (resumeContinuation := true)
     else
-      let g := g.changes #[.pending (.resolutionChoice prop.caster (.payProposalCost sid (.costPicks picks paid))), .consecutivePasses 0]
-      return g.logMsg s!"{(g.player prop.caster).name} chooses how to {pick.phrase}"
+      match pick with
+      | .custom (.removeCounters _ none .self) =>
+        let selfIds := Array.replicate pick.count sid
+        match g.resolveCostCounterKinds selfIds #[] with
+        | .inl (tid, kinds, remIds, acc) =>
+          let tName := ((g.findObject? tid).map g.name).getD "the permanent"
+          let g := g.changes #[
+            .pending (.resolutionChoice prop.caster (.payProposalCost sid (.counterKinds picks paid tid kinds remIds acc))),
+            .consecutivePasses 0]
+          return g.logMsg s!"{(g.player prop.caster).name} chooses which counter to remove from {tName}"
+        | .inr finalChosen =>
+          let g ← g.payCostPick prop.caster (some prop.spellId) (some sid) pick
+            (finalChosen.map Prod.fst)
+            (tapSource := prop.tapSource) (sacrificeOrExileSource := sacSrc)
+            (discardOrExileHandSource := discSrc)
+            (counterKinds := finalChosen.map Prod.snd)
+          if g.proposedSpell.isNone then
+            return g
+          let restPicks := picks.extract 1 picks.size
+          if !g.propHasRemainingExtraCosts prop (remainingPicks := restPicks) then
+            let fallbackName :=
+              if prop.originalSnapshot.name.isEmpty then g.name prop.original
+              else prop.originalSnapshot.name
+            let srcName := ((g.findObject? sid).map g.name).getD fallbackName
+            return (if g.consecutivePasses != 0 then g.change (.consecutivePasses 0) else g).becomeActivated prop.caster
+              srcName (some sid) prop.activation
+              (abilityId := some prop.spellId)
+              (sourceSnapshot := some prop.originalSnapshot)
+              (sourceOriginal := some prop.original)
+          else
+            g.continueCostPicks prop restPicks true
+      | _ =>
+        let g := g.changes #[.pending (.resolutionChoice prop.caster (.payProposalCost sid (.costPicks picks paid))), .consecutivePasses 0]
+        return g.logMsg s!"{(g.player prop.caster).name} chooses how to {pick.phrase}"
   | _, _ =>
     if prop.kind == .turnFaceUp then
       if let .chooseReplacement .. := g.pending then
@@ -948,8 +982,8 @@ def advanceProposalWindow (g : Game) (stage : ProposalStage)
           openPrompt (.chooseTeamwork p)
             s!"{pl.name} may pay a teamwork cost (CR 702.194)"
         else if g.proposedNeedsTarget prop then
-          let zeroOk := face.allowsZeroTargets ||
-            (g.currentSpellEffect spell).any (·.allowsZeroTargets) ||
+          let zeroOk :=
+            ((g.currentSpellEffect spell).map (·.allowsZeroTargets) |>.getD face.allowsZeroTargets) ||
             g.canSkipCurrentOptionalSlot spell
           let noLegal :=
             if g.isAura spell && (g.currentSpellEffect spell).isNone then

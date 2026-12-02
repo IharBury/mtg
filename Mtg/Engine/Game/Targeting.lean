@@ -611,8 +611,9 @@ When `stackObjId` has a recorded `CastEvent.proposed` / `TriggerQueueEvent.putOn
 preserves players who were in the game at announcement so mid-stack departures do
 not shift slot indices. -/
 def expandForEachSpec (g : Game) (p : PlayerId) (spec : TargetSpec)
-    (allowsZero : Bool := false) (stackObjId : Option ObjectId := none) : TargetSpec :=
-  if !spec.slots.any (·.forEach?.isSome) then spec
+    (allowsZero : Bool := false) (stackObjId : Option ObjectId := none)
+    (sourceId : Option ObjectId := none) : TargetSpec :=
+  if !spec.slots.any (fun s => s.forEach?.isSome || s.xBound?.isSome) then spec
   else
     let propIdx? :=
       stackObjId.bind fun oid =>
@@ -634,7 +635,11 @@ def expandForEachSpec (g : Game) (p : PlayerId) (spec : TargetSpec)
     Id.run do
       let mut outSlots : Array TargetSlot := #[]
       let mut slotMap : Array (Array Nat) := #[]
-      let envX : EvalEnv := { controller := p, sourceId := stackObjId }
+      let effSrcId :=
+        sourceId.orElse fun _ =>
+          stackObjId.bind fun oid =>
+            ((g.findObject? oid).bind (·.sourceId)).orElse (fun _ => some oid)
+      let envX : EvalEnv := { controller := p, sourceId := effSrcId }
       let resolveSlotXBound (slot : TargetSlot) : TargetSlot :=
         match slot.xBound? with
         | none => slot
@@ -695,7 +700,7 @@ respecting CR 115.3 distinctness and `GroupTargetConstraint`s. -/
 def legalTargetsForSpec (g : Game) (caster : PlayerId) (spec : TargetSpec)
     (sourceId : Option ObjectId := none)
     (stackSelfId : Option ObjectId := none) : Array Target :=
-  let spec := g.expandForEachSpec caster spec (stackObjId := stackSelfId)
+  let spec := g.expandForEachSpec caster spec (stackObjId := stackSelfId) (sourceId := sourceId)
   match spec.slots.toList with
   | [] => #[]
   | [slot] =>
@@ -727,13 +732,12 @@ def legalTargetsForSpec (g : Game) (caster : PlayerId) (spec : TargetSpec)
     else #[]
 
 /-- Expand `"for each opponent, ..."` and `"for each player, ..."` (`forEach?`)
-slots on `e` into one concrete per-seat `TargetSlot` per matching player
-(CR 601.2c / 602.2b). -/
+slots and `xBound?` count expressions on `e` (CR 601.2c / 602.2b / 603.3d). -/
 def expandEachOpponentEffect (g : Game) (p : PlayerId) (e : Effect)
-    (stackObjId : Option ObjectId := none) : Effect :=
+    (stackObjId : Option ObjectId := none) (sourceId : Option ObjectId := none) : Effect :=
   if !e.targets.slots.any (fun s => s.forEach?.isSome || s.xBound?.isSome) then e
   else
-    let expandedSpec := g.expandForEachSpec p e.targets e.allowsZeroTargets stackObjId
+    let expandedSpec := g.expandForEachSpec p e.targets e.allowsZeroTargets stackObjId sourceId
     { e with targets := expandedSpec }
 
 /-- Whether enough distinct legal targets exist for `e` (CR 115.3 / 115.5 / 601.2c):

@@ -1741,7 +1741,8 @@ private def evalLayer6Aux (g : Game) (needStaticsTs : Bool) (mode : Layer6Mode) 
           let (eid, s) := g.activeEffects[pos]!
           match s with
           | .layered sc (.abilities add rem) d =>
-            if (isFull || trackKw || rem == .all || !add.staticAbilities.isEmpty) &&
+            if (isFull || trackKw || rem == .all || !add.staticAbilities.isEmpty ||
+                  !add.activatedAbilities.isEmpty) &&
                 g.durationActive d && g.effectPhasingAllows o eid sc d then
               let grantedStatics := add.staticAbilities
               let fsKw : Array KeywordAbility :=
@@ -1778,9 +1779,9 @@ private def evalLayer6Aux (g : Game) (needStaticsTs : Bool) (mode : Layer6Mode) 
               let mut grantIdx? : Option Nat := none
               if !isFull then
                 let addAct :=
-                  if trackKw then
+                  (if trackKw then
                     (KeywordAbility.expandAll resolvedAddKw).activatedAbilities.filter (·.isEquip)
-                  else #[]
+                   else #[]) ++ add.activatedAbilities.filter (·.isEquip)
                 let addWards := if trackKw then KeywordAbility.wardCosts resolvedAddKw else #[]
                 let keepStatics := !isKwMode && !grantedStatics.isEmpty
                 if rem != .none || !addKw.isEmpty || keepStatics || !addAct.isEmpty ||
@@ -1802,7 +1803,20 @@ private def evalLayer6Aux (g : Game) (needStaticsTs : Bool) (mode : Layer6Mode) 
                   })
               else
                 let grantedTrigs := add.triggeredAbilities ++ expandedKeywordTriggers resolvedAddKw
-                let addAct := (KeywordAbility.expandAll resolvedAddKw).activatedAbilities
+                let addAct := (KeywordAbility.expandAll resolvedAddKw).activatedAbilities ++ add.activatedAbilities
+                let addManaFromAct : Array ManaType :=
+                  add.activatedAbilities.foldl (fun ms act =>
+                    match act.manaProduction? with
+                    | some mp =>
+                      match mp.spec with
+                      | .oneOf .anyColor (.const 1) => ms ++ anyColorMana
+                      | .oneOf (.explicit ts) (.const 1) => ms ++ ts
+                      | .sequence items =>
+                        let fixedTs := items.filterMap fun (t, v) =>
+                          match v with | .const 1 => some t | _ => none
+                        ms ++ fixedTs
+                      | _ => ms
+                    | none => ms) #[]
                 let addWards := KeywordAbility.wardCosts resolvedAddKw
                 let addProw := KeywordAbility.prowessCount resolvedAddKw
                 if rem != .none || !addKw.isEmpty || !grantedStatics.isEmpty ||
@@ -1825,6 +1839,7 @@ private def evalLayer6Aux (g : Game) (needStaticsTs : Bool) (mode : Layer6Mode) 
                     addWards := addWards
                     addProwess := addProw
                     addIronFist := add.ironFistTapGrants
+                    addMana := addManaFromAct
                   })
               if let some gi := grantIdx? then
                 for dl in grantedDeltas do
@@ -3682,9 +3697,9 @@ def countersYouPut (g : Game) (o : GameObject) (n : Nat)
     (kind : CounterKind := .charge) : Nat :=
   (g.replaceCountersPut o kind n (putter := putter) (entersWith := entersWith)).1
 
-/-- True when an Aura attached to `o` prevents it from attacking or blocking via an
+/-- True when an Aura attached to `o` prevents it from attacking via an
 attached `.applyRule` combat restriction (e.g. Fog on the Barrow-Downs). -/
-def enchantedCantAttackOrBlock (g : Game) (o : GameObject) : Bool :=
+def enchantedCantAttack (g : Game) (o : GameObject) : Bool :=
   g.battlefield.any (fun a =>
     a.attachedTo == some o.id &&
       let aCtrl := g.controllerOf a |>.getD a.owner
@@ -3696,7 +3711,28 @@ def enchantedCantAttackOrBlock (g : Game) (o : GameObject) : Bool :=
             mod.flatten.any fun
               | .applyRule r =>
                 r.flatten.any fun
-                  | .combat (.cantAttack .self) | .combat (.cantBlock .self none) => true
+                  | .combat (.cantAttack .self) => true
+                  | .combat (.cantAttackUnless .self need) => !(g.evalStaticCondFull a aCtrl need)
+                  | _ => false
+              | _ => false
+        | _ => false)
+
+/-- True when an Aura attached to `o` prevents it from blocking via an
+attached `.applyRule` combat restriction (e.g. Fog on the Barrow-Downs, De-evolve). -/
+def enchantedCantBlock (g : Game) (o : GameObject) : Bool :=
+  g.battlefield.any (fun a =>
+    a.attachedTo == some o.id &&
+      let aCtrl := g.controllerOf a |>.getD a.owner
+      (g.staticAbilities a).any fun
+        | .continuous cond? sc mod =>
+          StaticAbility.isAttachedHostScope sc &&
+            g.matchesStaticScopeFull a aCtrl o sc &&
+            cond?.all (fun c => g.evalStaticCondFull a aCtrl c) &&
+            mod.flatten.any fun
+              | .applyRule r =>
+                r.flatten.any fun
+                  | .combat (.cantBlock .self none) => true
+                  | .combat (.cantBlock .self (some u)) => !(g.evalStaticCondFull a aCtrl u)
                   | _ => false
               | _ => false
         | _ => false)
@@ -4295,7 +4331,7 @@ def canAttack (g : Game) (o : GameObject) : Bool :=
   g.controlledBy o g.activePlayer &&
   !o.status.tapped && (!g.hasDefender o || g.mayAttackDespiteDefender o) &&
   !g.hasSummoningSickness o &&
-  !g.enchantedCantAttackOrBlock o &&
+  !g.enchantedCantAttack o &&
   (g.staticAbilities o).all fun ab =>
     !ab.anyRule fun cond? r =>
       cond?.all (fun c => g.evalStaticCondFull o oCtrl c) &&
@@ -4769,18 +4805,31 @@ def canBlock (g : Game) (blocker attacker : GameObject) : Bool :=
           | .combat (.cantBeBlockedBy .self pred) =>
             g.evalCombatStatPred attacker atkCtrl blocker pred
           | _ => false
+  let blockedByCantBlockMatching :=
+    g.battlefieldAndEmblems.any fun src =>
+      let srcCtrl := g.you src
+      (g.staticAbilities src).any fun
+        | .ruleModifying cond? rule =>
+          cond?.all (fun c => g.evalStaticCondFull src srcCtrl c) &&
+            rule.flatten.any fun
+              | .combat (.cantBlockMatching bp ap) =>
+                g.evalCombatStatPred src srcCtrl blocker bp &&
+                  g.evalCombatStatPred src srcCtrl attacker ap
+              | _ => false
+        | _ => false
   blocker.isOnBattlefield && g.isCreature blocker &&
   controlledByDefendingTeam && !blocker.status.tapped &&
   blocker.status.blocking.isEmpty && !g.cantBlockUntilEot blocker &&
   !g.hasDecayed blocker &&
   g.mayDeclareAsBlocker blocker &&
-  !g.enchantedCantAttackOrBlock blocker &&
+  !g.enchantedCantBlock blocker &&
   (!g.creaturesWithoutFlyingCantBlock || g.hasFlying blocker) &&
   attacker.status.attacking &&
   !g.protectedFrom attacker blocker &&
   !g.hasCantBeBlocked attacker &&
   !landwalkUnblockable &&
   !blockedByStaticRule &&
+  !blockedByCantBlockMatching &&
   (!g.hasFlying attacker ||
     g.hasFlying blocker || g.hasReach blocker) &&
   (!g.hasFear attacker || g.isArtifact blocker || (g.colors blocker).contains .black) &&

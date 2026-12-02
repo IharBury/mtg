@@ -446,6 +446,7 @@ private def remapProposalPrevKind (ro : ObjectId → ObjectId) : PreventionKind 
   | .preventAllDamageFromSource sid => .preventAllDamageFromSource (ro sid)
   | .protectionPreventDamage pid sid => .protectionPreventDamage (ro pid) (ro sid)
   | .shieldCounterPreventDamage oid => .shieldCounterPreventDamage (ro oid)
+  | .preventNextDamageToPermanent tid n => .preventNextDamageToPermanent (ro tid) n
   | k => k
 
 private def remapProposalDuration (ro : ObjectId → ObjectId) : EffectDuration → EffectDuration

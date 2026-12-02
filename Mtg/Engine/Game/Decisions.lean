@@ -403,11 +403,15 @@ def decline (g : Game) (p : PlayerId) : Except String Game := do
         return (← g.reverseProposedSpell? (resumeContinuation := true))
     match g.proposedSpell.bind (fun prop => g.findObject? prop.spellId) with
     | some spell =>
-      if (g.chosenModesOf spell).isEmpty then
-        if Game.minModesFor (g.baseCard spell) == 0 then
+      let chosen := g.chosenModesOf spell
+      let minModes := g.minModesFor p (g.baseCard spell)
+      if chosen.isEmpty then
+        if minModes == 0 then
           let g := g.record (GameEvent.announced g.turnNumber spell.id (modes := #[]))
           return (g.logMsg s!"{(g.player p).name} chooses no modes (CR 700.2)").afterModesChosen p
         throw "Choose a mode (CR 700.2)"
+      if chosen.size < minModes then
+        throw s!"Choose at least {minModes} modes (CR 700.2)"
       return (g.logMsg s!"{(g.player p).name} chooses no more modes").afterModesChosen p
     | none => throw "Choose a mode (CR 700.2)"
   | .chooseTargets caster =>
