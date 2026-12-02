@@ -160,7 +160,9 @@ private partial def applyContinuousModToObj (g : Game) (env : EvalEnv) (ctx : In
     if dur == .untilEndOfTurn && abs.any (fun a =>
         a.cost == CostSpec.tapOnly &&
           a.effect.body == Instruction.dealDamage (.targetSlot 0) (.objectStat .power .this)) then
-      (g.createEffect (.ironFistTapUntilEot o.id 1) (cause := some cause)).logMsg
+      (g.createEffect (.layered (.objects #[o.id])
+        (.abilities { activatedAbilities := abs, ironFistTapGrants := 1 } .none) .untilEndOfTurn)
+        (cause := some cause)).logMsg
         s!"{g.name o} gains the tap damage ability until end of turn"
     else
       g.createEffect (.layered (.objects #[o.id])

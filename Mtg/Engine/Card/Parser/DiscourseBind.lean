@@ -60,6 +60,7 @@ structure EffectParseOpts where
   initLastActionVar? : Option VarId := none
   isSpell : Bool := false
   initLastSubject? : Option ObjectExpr := none
+  initNextVarIdx : Nat := 0
 deriving Repr, Inhabited
 
 /-- Cross-sentence discourse state threaded through Stage-4/5 instruction parsing. -/
@@ -519,6 +520,14 @@ private partial def normalizeBoundVarsAux (depth : Nat) (env : List (VarId × Va
           some (.optional w' none
             (normalizeBoundVarsAux depth env y)
             (normalizeBoundVarsAux depth env n) m)
+      | .queueReflexiveTrigger ab =>
+        some (.queueReflexiveTrigger { ab with
+          pattern := trEnv.mapTriggerPattern ab.pattern
+          interveningIf? := ab.interveningIf?.map trEnv.expr.mapCondition
+          effect := {
+            targets := trEnv.mapTargetSpec ab.effect.targets
+            body := normalizeBoundVarsAux depth env ab.effect.body
+          } })
       | _ => none
     onActivatedAbility? := fun ab =>
       some { ab with

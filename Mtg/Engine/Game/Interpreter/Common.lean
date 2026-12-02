@@ -160,10 +160,29 @@ def buildLegalTargetSlots (g : Game) (controller : PlayerId) (spec : TargetSpec)
   let stackSelf := g.resolvingAbility.orElse (fun _ => g.resolvingSpell)
   if spec.slots.isEmpty then
     return (#[targets], #[])
+  let numSlots := spec.slots.size
+  let announcedSlots : Array (Array Target) := Id.run do
+    let mut ann : Array (Array Target) := #[]
+    let mut apos : Nat := 0
+    for i in [0:numSlots] do
+      let slot := spec.slots[i]!
+      if skipped.contains i then
+        ann := ann.push #[]
+      else
+        let maxTake : Nat :=
+          if i + 1 == numSlots then targets.size - apos
+          else
+            match slot.count with
+            | .exact n | .upTo n => n
+            | .between _ hi => hi
+            | .anyNumber | .exactX | .upToX => targets.size - apos
+        let take := min maxTake (targets.size - apos)
+        ann := ann.push (targets.extract apos (apos + take))
+        apos := apos + take
+    return ann
   let mut slotsOut : Array (Array Target) := #[]
   let mut illegals : Array Target := #[]
   let mut pos : Nat := 0
-  let numSlots := spec.slots.size
   for i in [0:numSlots] do
     let slot := spec.slots[i]!
     if skipped.contains i then
@@ -176,7 +195,7 @@ def buildLegalTargetSlots (g : Game) (controller : PlayerId) (spec : TargetSpec)
           | .exact n | .upTo n => n
           | .between _ hi => hi
           | .anyNumber | .exactX | .upToX => targets.size - pos
-      let legal := g.legalTargetsForSlot controller slot sourceId stackSelf
+      let legal := g.legalTargetsForSlot controller slot sourceId stackSelf announcedSlots
       let isLegalTarget (t : Target) : Bool :=
         legal.contains t ||
           (g.stack.isEmpty && slot.targetsStackSpell &&
@@ -186,7 +205,7 @@ def buildLegalTargetSlots (g : Game) (controller : PlayerId) (spec : TargetSpec)
       let skippedImplicitly : Bool :=
         slot.allowsZero && targets.size - pos < numSlots - i && i + 1 < numSlots && pos < targets.size &&
           !isLegalTarget targets[pos]! &&
-          (g.legalTargetsForSlot controller spec.slots[i + 1]! sourceId stackSelf).contains targets[pos]!
+          (g.legalTargetsForSlot controller spec.slots[i + 1]! sourceId stackSelf announcedSlots).contains targets[pos]!
       if skippedImplicitly then
         slotsOut := slotsOut.push #[]
       else

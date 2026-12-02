@@ -3,6 +3,8 @@ import Mtg.Engine.Card.ParseOracle
 import Mtg.Engine.Catalog
 import Mtg.Engine.Catalog.Hobbit
 import Mtg.Engine.Catalog.MarvelSuperHeroes
+import Mtg.Engine.Catalog.RealityFractureCommander
+import Mtg.Engine.Catalog.StarTrek
 
 /-!
 # Oracle parser checks
@@ -1517,7 +1519,9 @@ private def roundTripsOracleCard (raw : String) : Bool :=
 
 -- `normalizeBoundVars` maps outer-scope fields (`cost`, `condition?`, `costReductions`, `tag?`,
 -- `pattern`, `interveningIf?`, `effect.targets`) under `trEnv` on nested `ActivatedAbility`,
--- `TriggeredAbility`, and `.queueReflexiveTrigger`, while still resetting inner `effect.body` depth.
+-- `TriggeredAbility`, and `.queueReflexiveTrigger`; granted abilities reset inner `effect.body`
+-- depth to `0`, whereas `.queueReflexiveTrigger` preserves the enclosing `depth` and `env`
+-- so outer bound `VarId`s stay α-renamed and unshadowed inside the reflexive body.
 #guard
   let innerBody : Instruction :=
     .bind ⟨9⟩ (Instruction.drawFixed 1)
@@ -1525,6 +1529,9 @@ private def roundTripsOracleCard (raw : String) : Bool :=
   let expectedInnerBody : Instruction :=
     .bind ⟨0⟩ (Instruction.drawFixed 1)
       (Instruction.ifThen (.stepSucceeded ⟨0⟩) (Instruction.gainLifeFixed 1))
+  let expectedReflBody : Instruction :=
+    .bind ⟨1⟩ (Instruction.drawFixed 1)
+      (Instruction.ifThen (.stepSucceeded ⟨1⟩) (Instruction.gainLifeFixed 1))
   let actAb : ActivatedAbility := {
     cost := CostSpec.ofItem (.payLife (.stepMetric .movedCount ⟨5⟩))
     condition? := some (.stepSucceeded ⟨5⟩)
@@ -1589,16 +1596,214 @@ private def roundTripsOracleCard (raw : String) : Bool :=
       body := expectedInnerBody
     }
   }
+  let expectedReflTrig : TriggeredAbility := {
+    expectedTrig with
+    effect := { expectedTrig.effect with body := expectedReflBody }
+  }
   Parser.normalizeBoundVars outer ==
     .bind ⟨0⟩ (Instruction.drawFixed 1) (.seq #[
       .installEffect (.applyContinuous .untilEndOfTurn .this (.grantActivated #[expectedAct])),
       .installEffect (.applyContinuous .untilEndOfTurn .this (.grantTriggered #[expectedTrig])),
-      .queueReflexiveTrigger expectedTrig,
+      .queueReflexiveTrigger expectedReflTrig,
       .installEffect (.createDelayedTrigger {
         pattern := .zoneChange (.sameAs (.stepVar ⟨0⟩)) .any .any
         effect := { body := .moveZone (.stepObjects ⟨0⟩) .exile .exile {} }
       })
     ])
 
+/-! ### Phase 19: Live-Catalog Silent Parser Drops, `DiscourseBind` Reflexive α-Renaming & Total Parser Walkers -/
+
+-- 1. Live `Cloak and Dagger, Entwined`: pushes both target slots (mandatory opponent + up-to-1 creature they control)
+--    and preserves optional choice between exiling a nonland hand card or the chosen creature until leaving.
+#guard
+  match Catalog.cloakAndDaggerEntwined.triggeredAbilities[0]? with
+  | some ab =>
+    ab.effect.targets.slots.size == 2 &&
+    ab.effect.targets.slots[0]!.count == .exact 1 &&
+    ab.effect.targets.slots[1]!.count == .upTo 1 &&
+    (match ab.effect.targets.slots[1]!.domain with
+     | .object .battlefield (.all ps) =>
+       ps.contains (.hasType .creature) &&
+         ps.contains (.controlledBy { relation := .opponent, pred := .matchesExpr (.target 0) })
+     | _ => false) &&
+    (match ab.effect.body with
+     | .seq #[
+         .player (.reveal (.target 0) (.inZones (.handOf (.target 0)) .anyObject) none),
+         .optional .you none
+           (.moveZone (.union #[.inZones (.handOf (.target 0)) (.all #[.not (.hasType .land), .isKind .card]), .target 1])
+             .exile .exile { choice? := some _, exileUntilSourceLeaves := true, .. })
+           .noop _] => true
+     | _ => false)
+  | none => false
+
+-- 2. Live `Namor the Sub-Mariner`: preserves `manaSymbolColor? := some .blue` on `.castSpell`.
+#guard
+  Catalog.namorTheSubMariner.triggeredAbilities.any fun ab =>
+    match ab.pattern with
+    | .castSpell _ _ _ _ _ _ _ (some .blue) => true
+    | _ => false
+
+-- 3. Live `Occult Epiphany`: parses `.cardTypeCount` bound strictly to the discard step (excluding draw).
+#guard
+  match Catalog.occultEpiphany.spellEffect with
+  | some eff =>
+    match eff.body with
+    | .seq #[
+        .player (.drawCards .you .chosenX),
+        .bind v (.moveZone _ .graveyard .discard _)
+          (.create (.tokens .you (.cardTypeCount (.stepObjects v')) tok _))] =>
+      v == v' && tok == .spirit
+    | _ => false
+  | none => false
+
+-- 4. Live `Iron Fist, Living Weapon` and `Red Hulk`: `"any other target"` preserves `.otherThan .this`.
+#guard
+  let ironFistOk := Catalog.ironFistLivingWeapon.triggeredAbilities.any fun ab =>
+    match ab.effect.body with
+    | .installEffect (.applyContinuous _ _ (.grantActivated abs)) =>
+      abs.any (fun a => a.effect.targets == TargetSpec.single { domain := .anyTarget (.otherThan .this) })
+    | _ => false
+  let redHulkOk := Catalog.redHulk.triggeredAbilities.any fun ab =>
+    match ab.effect.body with
+    | .seq #[_, .queueReflexiveTrigger refl] =>
+      refl.effect.targets == TargetSpec.single { domain := .anyTarget (.otherThan .this) }
+    | _ => false
+  ironFistOk && redHulkOk
+
+-- 5. Live `Salt Vampire`: binds exile inside `.optional` and gates opponent draw on `.stepSucceeded`.
+#guard
+  Catalog.saltVampire.triggeredAbilities.any fun ab =>
+    match ab.effect.body with
+    | .seq #[
+        .player (.reveal (.target 0) _ _),
+        .optional .you none
+          (.bind v (.moveZone _ .exile .exile _)
+            (.ifCond (.stepSucceeded v') (.player (.drawCards (.target 0) (.const 1))) .noop))
+          .noop _] => v == v'
+    | _ => false
+
+-- 6. Live Plan enchantments honor CR 608.2c order (plan counter placed LAST, not reordered to front).
+#guard [
+  Catalog.doomReignsSupreme,
+  Catalog.rewriteHistory,
+  Catalog.constructACosmicCube,
+  Catalog.robotDomination
+].all fun c =>
+  match (c.triggeredAbilities[0]?.map (·.effect.body) : Option Instruction) with
+  | some (.seq steps) =>
+    match steps.back? with
+    | some (.permanent (.modifyCounters (.put .plan (.const 1)) .this none)) => true
+    | _ => false
+  | _ => false
+
+-- 7. `tryFoldPostStepModifier?` non-token delayed fallback preserves sacrifice vs exile,
+--    end-of-combat vs end-step, and `unless` (cost payment & condition).
+#guard
+  let parseSpell (text : String) : Option Instruction :=
+    (parseOracleCard s!"P19 Test\n\{2}\nSorcery\n{text}").toOption.bind (·.spellEffect.map (·.body))
+  let sacEnd := parseSpell "Return target creature card from your graveyard to the battlefield. Sacrifice it at the beginning of the next end step."
+  let exEoc := parseSpell "Return target creature card from your graveyard to the battlefield. Exile it at end of combat."
+  let sacEoc := parseSpell "Return target creature card from your graveyard to the battlefield. Sacrifice it at end of combat."
+  let sacUnlessPay := parseSpell "Return target creature card from your graveyard to the battlefield. Sacrifice it at the beginning of the next end step unless you pay {2}."
+  let sacUnlessCond := parseSpell "Return target creature card from your graveyard to the battlefield. Sacrifice it at the beginning of the next end step unless you control an artifact."
+  (match sacEnd with
+   | some (.seq #[_, .installEffect (.createDelayedTrigger { pattern := .stepEachEndStep, effect := { targets := _, body := .moveZone _ .graveyard .sacrifice _ }, .. })]) => true
+   | _ => false) &&
+  (match exEoc with
+   | some (.seq #[_, .installEffect (.createDelayedTrigger { pattern := .stepBegins .endOfCombat (.player .any), effect := { targets := _, body := .moveZone _ .exile .exile _ }, .. })]) => true
+   | _ => false) &&
+  (match sacEoc with
+   | some (.seq #[_, .installEffect (.createDelayedTrigger { pattern := .stepBegins .endOfCombat (.player .any), effect := { targets := _, body := .moveZone _ .graveyard .sacrifice _ }, .. })]) => true
+   | _ => false) &&
+  (match sacUnlessPay with
+   | some (.seq #[_, .installEffect (.createDelayedTrigger { pattern := .stepEachEndStep, effect := { targets := _, body := .unlessPays .you _ (.moveZone _ .graveyard .sacrifice _) }, .. })]) => true
+   | _ => false) &&
+  (match sacUnlessCond with
+   | some (.seq #[_, .installEffect (.createDelayedTrigger { pattern := .stepEachEndStep, effect := { targets := _, body := .ifCond (.not (.exists _)) (.moveZone _ .graveyard .sacrifice _) .noop }, .. })]) => true
+   | _ => false)
+
+-- 8. `peelActivatedRestrictions` conjoins multiple activation conditions (including Boast + extra restriction).
+#guard
+  let multiCond := (parseOracleCard "P19 Act\n{1}\nArtifact\n{T}: Draw a card. Activate only during your turn. Activate only if you control a creature.").toOption
+  let boastCond := (parseOracleCard "P19 Boast\n{1}\nCreature — Warrior\n2/2\nBoast — {1}: Draw a card. Activate only if you control an artifact.").toOption
+  (match (multiCond.bind (·.activatedAbilities[0]?.bind (·.condition?)) : Option Condition) with
+   | some (.all cs) => cs.contains .isYourTurn && cs.size == 2
+   | _ => false) &&
+  (match boastCond.bind (·.activatedAbilities[0]?) with
+   | some ab =>
+     ab.isBoast &&
+       match ab.condition? with
+       | some (.all cs) => cs.size == 3
+       | _ => false
+   | none => false)
+
+-- 9. `parseDurOrDefault` maps `"for as long as you control this permanent"` to `.whileControlledBy .this .you`.
+#guard
+  match (parseOracleCard "P19 Ctrl\n{2}{U}\nEnchantment\nWhen this enchantment enters, gain control of target creature for as long as you control this permanent.").toOption with
+  | some c =>
+    match (c.triggeredAbilities[0]?.map (·.effect.body) : Option Instruction) with
+    | some (.installEffect (.applyContinuous (.whileControlledBy .this .you) (.target 0) (.gainControl .you))) => true
+    | _ => false
+  | none => false
+
+-- 10. `DiscourseBind.normalizeBoundVars` preserves outer bound `VarId` α-renaming across
+--     `.queueReflexiveTrigger` and prevents inner `.bind` shadowing of outer variables.
+#guard
+  let outer : Instruction :=
+    .bind ⟨7⟩ (Instruction.drawFixed 1)
+      (.queueReflexiveTrigger {
+        word := .when
+        pattern := .thisEnters
+        effect := {
+          body := .bind ⟨7⟩ (.moveZone (.stepObjects ⟨7⟩) .exile .exile {})
+            (.ifCond (.stepSucceeded ⟨7⟩) (.player (.drawCards .you (.const 1))) .noop)
+        }
+      })
+  let expected : Instruction :=
+    .bind ⟨0⟩ (Instruction.drawFixed 1)
+      (.queueReflexiveTrigger {
+        word := .when
+        pattern := .thisEnters
+        effect := {
+          body := .bind ⟨1⟩ (.moveZone (.stepObjects ⟨0⟩) .exile .exile {})
+            (.ifCond (.stepSucceeded ⟨1⟩) (.player (.drawCards .you (.const 1))) .noop)
+        }
+      })
+  Parser.normalizeBoundVars outer == expected
+
+-- 11. Migrated total parser walkers cover all AST constructors (`.applyReplacement`, nested `.ifCond`/`.optional`,
+--     `.cmp`, `.not`, `.any`, `.all`).
+#guard
+  let patched := Parser.patchInstrDur (.untilNextTurnOf .you)
+    (.ifCond .isYourTurn
+      (.optional .you none
+        (.installEffect (.applyReplacement .untilEndOfTurn (.preventDamage .self none))) .noop)
+      (.installEffect (.applyContinuous .untilEndOfTurn .this (.modifyPT (.const 1) (.const 1)))))
+  let patchOk :=
+    patched ==
+      .ifCond .isYourTurn
+        (.optional .you none
+          (.installEffect (.applyReplacement (.untilNextTurnOf .you) (.preventDamage .self none))) .noop)
+        (.installEffect (.applyContinuous (.untilNextTurnOf .you) .this (.modifyPT (.const 1) (.const 1))))
+  let mentionsThisOk :=
+    Parser.condMentionsThis (.cmp .ge (.objectStat .power .this) (.const 4)) &&
+      !Parser.condMentionsThis (.cmp .ge (.playerMetric .life .you) (.const 10))
+  let pwOk :=
+    Parser.predHasPlaneswalker (.not (.hasType .planeswalker)) &&
+      !Parser.predHasPlaneswalker (.not (.hasType .creature))
+  let castPredOk :=
+    Parser.condHasCastPred (.not (.any #[.isYourTurn, .castPred .wasKicked])) &&
+      !Parser.condHasCastPred (.not .isYourTurn)
+  let animOk :=
+    Parser.keepTypesOnAnim (.all #[
+      .modifyTypes { mode := .set, types := #[.creature] },
+      .modifyPT (.const 2) (.const 2)
+    ]) == .all #[
+      .modifyTypes { mode := .add, types := #[.creature] },
+      .modifyPT (.const 2) (.const 2)
+    ]
+  patchOk && mentionsThisOk && pwOk && castPredOk && animOk
+
 end Mtg.Engine.Tests
+
 

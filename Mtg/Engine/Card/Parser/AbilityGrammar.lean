@@ -65,14 +65,26 @@ private structure ActRestrictions where
   extraZones? : Option (Array ZoneKind) := none
   costReductions : Array ActivationCostReduction := #[]
 
+private def conjoinCond? (prev? : Option Condition) (next : Condition) : Option Condition :=
+  match prev? with
+  | none => some next
+  | some prev =>
+    if prev == next then some prev
+    else
+      let flat (c : Condition) : Array Condition :=
+        match c with | .all cs => cs | other => #[other]
+      let merged := (flat prev).foldl (fun acc c => if acc.contains c then acc else acc.push c) #[]
+      let merged := (flat next).foldl (fun acc c => if acc.contains c then acc else acc.push c) merged
+      Condition.andAll merged
+
 private def exactActRestrMap : Std.HashMap String (ActRestrictions → ActRestrictions) :=
   Std.HashMap.ofList [
     ("activate only as a sorcery", fun r => { r with timing := .sorcery }),
-    ("activate only during your turn", fun r => { r with condition? := some .isYourTurn }),
+    ("activate only during your turn", fun r => { r with condition? := conjoinCond? r.condition? .isYourTurn }),
     ("activate only once each turn", fun r => { r with turnLimit? := some 1 }),
     ("activate only once", fun r => { r with lifetimeLimit? := some 1 }),
     ("activate only during your turn and only once each turn",
-      fun r => { r with condition? := some .isYourTurn, turnLimit? := some 1 }),
+      fun r => { r with condition? := conjoinCond? r.condition? .isYourTurn, turnLimit? := some 1 }),
     ("activate only as a sorcery and only once each turn",
       fun r => { r with timing := .sorcery, turnLimit? := some 1 }),
     ("activate only if this card is in your graveyard", fun r => { r with extraZones? := some #[.graveyard] }),
@@ -80,9 +92,9 @@ private def exactActRestrMap : Std.HashMap String (ActRestrictions → ActRestri
     ("activate only if this card is exiled", fun r => { r with extraZones? := some #[.exile] }),
     ("activate only from exile", fun r => { r with extraZones? := some #[.exile] }),
     ("activate only during your turn and only if this card is exiled",
-      fun r => { r with condition? := some .isYourTurn, extraZones? := some #[.exile] }),
+      fun r => { r with condition? := conjoinCond? r.condition? .isYourTurn, extraZones? := some #[.exile] }),
     ("activate only during your turn and only if this permanent is exiled",
-      fun r => { r with condition? := some .isYourTurn, extraZones? := some #[.exile] })
+      fun r => { r with condition? := conjoinCond? r.condition? .isYourTurn, extraZones? := some #[.exile] })
   ]
 
 /-- Peel trailing activation restriction sentences (`"Activate only as a sorcery."`,
@@ -100,7 +112,7 @@ private def peelActivatedRestrictions (sents : Array String) (cardName : String)
       r := upd r
     else if let some condStr := sl.dropPrefixLow? "activate only if " then
       if let some c := parseStaticOrInstrCond? condStr cardName then
-        r := { r with condition? := some c }
+        r := { r with condition? := conjoinCond? r.condition? c }
       else
         kept := kept.push s0
     else if let some redRest := sl.dropPrefixLow? "this ability costs " then
@@ -198,13 +210,13 @@ private def triggerPlayerRoleOf : TriggerPattern → Option PlayerExpr
   | .or l r => (triggerPlayerRoleOf l).orElse fun _ => triggerPlayerRoleOf r
   | _ => none
 
-private def condMentionsThis : Condition → Bool
-  | .exists (.filter .this _) => true
-  | .forAll (.filter .this _) _ => true
-  | .forAll .this _ => true
-  | .not c => condMentionsThis c
-  | .all cs | .any cs => cs.attach.any fun ⟨c, _⟩ => condMentionsThis c
-  | _ => false
+private def condMentionsThisFold : ExprFold Bool := {
+  shortCircuit := id
+  onObjectExpr := fun o acc => acc || o == .this
+}
+
+def condMentionsThis (c : Condition) : Bool :=
+  condMentionsThisFold.foldCondition false c
 
 /-! ### Mutual Recursive Stage-4c Ability Parsers -/
 
@@ -325,8 +337,7 @@ partial def parseActivatedAbilityComp (raw : String) (cardName : String := "") :
   | some .boast =>
     tag? := some .boast
     if turnLimit?.isNone then turnLimit? := some 1
-    if condition?.isNone then
-      condition? := some ActivatedAbility.condSourceAttackedThisTurn
+    condition? := conjoinCond? condition? ActivatedAbility.condSourceAttackedThisTurn
   | _ => pure ()
 
   return some {
@@ -382,7 +393,7 @@ partial def parseTriggeredAbilityComp (raw : String) (cardName : String := "") :
     -- On `"Whenever you cast a spell that targets one or more <pred>, those creatures ..."`,
     -- `"those creatures"` refers to the targeted objects of the triggering spell, not the spell itself.
     match hdr.pattern, eff.body with
-    | .castSpell _ _ _ _ _ _ (some (.object tgtFilter)), .installEffect (.applyContinuous dur .triggerSubject mod) =>
+    | .castSpell _ _ _ _ _ _ (some (.object tgtFilter)) _, .installEffect (.applyContinuous dur .triggerSubject mod) =>
       if (lower hdr.effectText).contains "those creatures" then
         eff := { eff with body := .installEffect (.applyContinuous dur (.filter (.targetsOf .triggerSubject) tgtFilter.pred) mod) }
     | _, _ => pure ()

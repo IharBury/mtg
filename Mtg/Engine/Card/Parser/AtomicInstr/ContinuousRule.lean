@@ -37,11 +37,18 @@ private def parseSpellRulePred (sp : String) : ObjectPred :=
   let pStr := ((dropSuffixCI? sp " spells").orElse fun _ => dropSuffixCI? sp " spell") |>.getD sp
   stripSpellKind ((parseNounPhrase pStr).orElse (fun _ => parseNounPhrase (pStr ++ " spell")) |>.map (·.filter.pred) |>.getD .anyObject)
 
-private def patchInstrDur (dur : DurationExpr) : Instruction → Instruction
-  | .installEffect (.applyContinuous _ o cm) => .installEffect (.applyContinuous dur o cm)
-  | .installEffect (.applyRule _ r) => .installEffect (.applyRule dur r)
-  | .seq xs => .seq (xs.attach.map fun ⟨x, _⟩ => patchInstrDur dur x)
-  | other => other
+def patchInstrDur (dur : DurationExpr) (instr : Instruction) : Instruction :=
+  let tr : AstTransform := {
+    onInstrPost := fun
+      | .installEffect (.applyContinuous _ o cm) => .installEffect (.applyContinuous dur o cm)
+      | .installEffect (.applyRule _ r) => .installEffect (.applyRule dur r)
+      | .installEffect (.applyReplacement _ spec) => .installEffect (.applyReplacement dur spec)
+      | other => other
+    onActivatedAbility? := some
+    onTriggeredAbility? := some
+    onDelayedTriggerSpec? := some
+  }
+  tr.mapInstruction instr
 
 private def untilBodyVerbSeps : Array (String × String) := #[
   (" becomes ", "becomes"), (" become ", "become"), (" gets ", "gets"), (" get ", "get"),

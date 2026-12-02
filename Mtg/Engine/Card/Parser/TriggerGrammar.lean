@@ -200,11 +200,14 @@ private partial def parseAtomicTriggerEvent? (clause : String) (cardName : Strin
           | some (p1, g1, l1, z1), some (p2, _, _, _) =>
             return some (.or p1 p2, g1, l1, z1)
           | _, _ => pure ()
-        let castBody :=
+        let (castBody, manaSymColor?) : String × Option Color :=
           match splitFirstCI? castBody0 " with one or more " with
           | some (preSym, symTail) =>
-            if (lower symTail).contains "mana symbol" then preSym else castBody0
-          | none => castBody0
+            if (lower symTail).contains "mana symbol" then
+              let col? := (splitWords symTail)[0]?.bind parseColorWord?
+              (preSym, col?)
+            else (castBody0, none)
+          | none => (castBody0, none)
         let cSl := LowerSlice.of castBody
         let cLow := cSl.low
         if cLow == "this spell" || cLow == "this card" || cLow == "this permanent" then
@@ -220,7 +223,7 @@ private partial def parseAtomicTriggerEvent? (clause : String) (cardName : Strin
               some (.object np.filter)
             else none
           if let some recip := recip? then
-            return some (.castSpell who .anyObject (targets? := some recip), .perOccurrence, .unlimited, #[.battlefield])
+            return some (.castSpell who .anyObject (targets? := some recip) (manaSymbolColor? := manaSymColor?), .perOccurrence, .unlimited, #[.battlefield])
         if let some coreTurn := cSl.dropSuffixLow? " each turn" then
           let afterPoss? := (dropPrefixCI? coreTurn "your ").orElse (fun _ => dropPrefixCI? coreTurn "their ")
           if let some afterPoss := afterPoss? then
@@ -233,11 +236,11 @@ private partial def parseAtomicTriggerEvent? (clause : String) (cardName : Strin
                   if lower tailCore == "spell" || tailCore.isEmpty then .anyObject
                   else if lower tailCore == "noncreature" then .not (.hasType .creature)
                   else (parseNounPhrase ("a " ++ tailCore)).map (·.filter.pred) |>.getD .anyObject
-                return some (.castSpell who pred (nthOfFilter? := some ord), .perOccurrence, .unlimited, #[.battlefield])
+                return some (.castSpell who pred (nthOfFilter? := some ord) (manaSymbolColor? := manaSymColor?), .perOccurrence, .unlimited, #[.battlefield])
         if cLow == "a spell" then
-          return some (.castSpell who .anyObject, .perOccurrence, .unlimited, #[.battlefield])
+          return some (.castSpell who .anyObject (manaSymbolColor? := manaSymColor?), .perOccurrence, .unlimited, #[.battlefield])
         if cLow == "a prepare spell" || cLow == "a prepared spell" then
-          return some (.castSpell who .anyObject (mustBePrepared := true), .perOccurrence, .unlimited, #[.battlefield])
+          return some (.castSpell who .anyObject (mustBePrepared := true) (manaSymbolColor? := manaSymColor?), .perOccurrence, .unlimited, #[.battlefield])
         let (spellCore, fromZ?) : String × Option ZoneKind :=
           match cSl.dropSuffixLow? " from your hand" with
           | some pre => (pre, some .hand)
@@ -247,14 +250,14 @@ private partial def parseAtomicTriggerEvent? (clause : String) (cardName : Strin
             | none => (castBody, none)
         let spellCore := (dropSuffixCI? spellCore " spell").getD spellCore
         if lower spellCore == "a noncreature" then
-          return some (.castSpell who (.not (.hasType .creature)) (fromZone? := fromZ?),
+          return some (.castSpell who (.not (.hasType .creature)) (fromZone? := fromZ?) (manaSymbolColor? := manaSymColor?),
             .perOccurrence, .unlimited, #[.battlefield])
         if let some np := parseNounPhrase spellCore then
           let sp := match np.filter.pred with
             | .isKind .spell => .anyObject
             | .all ps => ObjectPred.andAll (ps.filter (· != .isKind .spell))
             | other => other
-          return some (.castSpell who sp (fromZone? := fromZ?),
+          return some (.castSpell who sp (fromZone? := fromZ?) (manaSymbolColor? := manaSymColor?),
             .perOccurrence, .unlimited, #[.battlefield])
       match rLow with
       | "draw a card" | "draws a card" =>
@@ -716,9 +719,9 @@ def parseTriggerClauses (raw : String) (cardName : String := "") : Array ParsedT
       | _ => false
     let foldManaSpent (pat : TriggerPattern) (cond? : Option Condition) : TriggerPattern × Option Condition :=
       match pat, cond? with
-      | .castSpell caster sp fromZ? none prep nth? tgt?, some (.castPred (.manaSpentMatches ms .this)) =>
+      | .castSpell caster sp fromZ? none prep nth? tgt? msc?, some (.castPred (.manaSpentMatches ms .this)) =>
         if canPrintManaSpent ms then
-          (.castSpell caster sp fromZ? (some ms) prep nth? tgt?, none)
+          (.castSpell caster sp fromZ? (some ms) prep nth? tgt? msc?, none)
         else (pat, cond?)
       | _, _ => (pat, cond?)
 

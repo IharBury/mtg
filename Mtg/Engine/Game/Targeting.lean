@@ -128,8 +128,9 @@ def effectiveSlotDomain (g : Game) (caster : PlayerId) (slot : TargetSlot)
 checked so it cannot target itself under CR 115.5. -/
 partial def legalTargetsForDomain (g : Game) (caster : PlayerId) (domain : TargetDomain)
     (sourceId : Option ObjectId := none)
-    (stackSelfId : Option ObjectId := none) : Array Target :=
-  let env : EvalEnv := { controller := caster, sourceId }
+    (stackSelfId : Option ObjectId := none)
+    (priorTargetSlots : Array (Array Target) := #[]) : Array Target :=
+  let env : EvalEnv := { controller := caster, sourceId, targetSlots := priorTargetSlots }
   let selfStackId : Option ObjectId :=
     stackSelfId.orElse fun _ =>
       let stackSource? := sourceId.bind fun sid =>
@@ -243,21 +244,22 @@ partial def legalTargetsForDomain (g : Game) (caster : PlayerId) (domain : Targe
       (collectZone zk).foldl pushUniqueTarget acc) #[]
   | .anyOf ds =>
     ds.foldl (fun acc d =>
-      (g.legalTargetsForDomain caster d sourceId stackSelfId).foldl pushUniqueTarget acc) #[]
+      (g.legalTargetsForDomain caster d sourceId stackSelfId priorTargetSlots).foldl pushUniqueTarget acc) #[]
 
 /-- Legal single-target candidates for one `TargetSlot`, accounting for
 conditional domain overrides (`altDomainIf?`) and gating (`onlyIf?`). -/
 def legalTargetsForSlot (g : Game) (caster : PlayerId) (slot : TargetSlot)
     (sourceId : Option ObjectId := none)
-    (stackSelfId : Option ObjectId := none) : Array Target :=
+    (stackSelfId : Option ObjectId := none)
+    (priorTargetSlots : Array (Array Target) := #[]) : Array Target :=
   let condOk :=
     match slot.onlyIf? with
     | none => true
     | some cond =>
       let effSource := sourceId.orElse fun _ => (g.proposedSpell.map (·.spellId)).orElse fun _ => g.resolvingSpell
-      EvalExpr.evalCondition g { controller := caster, sourceId := effSource } cond
+      EvalExpr.evalCondition g { controller := caster, sourceId := effSource, targetSlots := priorTargetSlots } cond
   if !condOk then #[]
-  else g.legalTargetsForDomain caster (g.effectiveSlotDomain caster slot sourceId) sourceId stackSelfId
+  else g.legalTargetsForDomain caster (g.effectiveSlotDomain caster slot sourceId) sourceId stackSelfId priorTargetSlots
 
 private def targetObject? (g : Game) : Target → Option GameObject
   | .permanent oid | .card oid => g.findObject? oid

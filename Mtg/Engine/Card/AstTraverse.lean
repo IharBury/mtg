@@ -24,6 +24,8 @@ structure AstFold (α : Type) where
   expr : ExprFold α := {}
   onKeyword : KeywordAbility → α → α := fun _ acc => acc
   onRecipientExpr : RecipientExpr → α → α := fun _ acc => acc
+  onInstruction : Instruction → α → α := fun _ acc => acc
+  skipInstructionChildren : Instruction → Bool := fun _ => false
   skipEffect : Effect → Bool := fun _ => false
   skipActivated : ActivatedAbility → Bool := fun _ => false
   skipTriggered : TriggeredAbility → Bool := fun _ => false
@@ -245,7 +247,7 @@ partial def foldTriggerPattern {α : Type} (f : AstFold α) (acc : α) : Trigger
   | .damageDealt src rec _ _ _ =>
     let acc := f.expr.foldObjectPred acc src
     if f.sc acc then acc else f.expr.foldRecipientFilter acc rec
-  | .castSpell caster sp _ manaSpent? _ _ tgt? =>
+  | .castSpell caster sp _ manaSpent? _ _ tgt? _ =>
     let acc := f.expr.foldPlayerFilter acc caster
     let acc := if f.sc acc then acc else f.expr.foldObjectPred acc sp
     let acc := f.foldOption (fun a mp => f.expr.onManaSpentPred mp a) acc manaSpent?
@@ -735,46 +737,50 @@ partial def foldInstallEffectOp {α : Type} (f : AstFold α) (acc : α) : Instal
     if f.sc acc then acc else foldStaticReplacementSpec f acc spec
   | .createDelayedTrigger spec => foldDelayedTriggerSpec f acc spec
 
-partial def foldInstruction {α : Type} (f : AstFold α) (acc : α) : Instruction → α
-  | .moveZone objs dest _ mods =>
-    let acc := f.expr.foldObjectExpr acc objs
-    let acc := if f.sc acc then acc else f.foldDestZoneSpec acc dest
-    if f.sc acc then acc else f.foldMoveMods acc mods
-  | .create op => foldCreateOp f acc op
-  | .permanent op => f.foldPermanentOp acc op
-  | .damage op => f.foldDamageOp acc op
-  | .life op => f.foldLifeOp acc op
-  | .player op => f.foldPlayerOp acc op
-  | .turn op => f.foldTurnOp acc op
-  | .stack op => f.foldStackOp acc op
-  | .installEffect op => foldInstallEffectOp f acc op
-  | .queueReflexiveTrigger ab => foldTriggeredAbility f acc ab
-  | .noop => acc
-  | .seq steps => f.foldArray (foldInstruction f) acc steps
-  | .bind v step cont =>
-    let acc := foldInstruction f acc step
-    if f.sc acc || f.skipBoundBody v then acc else foldInstruction f acc cont
-  | .ifCond cond t e =>
-    let acc := f.expr.foldCondition acc cond
-    let acc := if f.sc acc then acc else foldInstruction f acc t
-    if f.sc acc then acc else foldInstruction f acc e
-  | .optional who cost? y n _ =>
-    let acc := f.expr.foldPlayerExpr acc who
-    let acc := f.foldOption f.foldCostSpec acc cost?
-    let shadowY :=
-      match cost?.bind (·.bindVar?) with
-      | some v => f.skipBoundBody v
-      | none => false
-    let acc := if f.sc acc || shadowY then acc else foldInstruction f acc y
-    if f.sc acc then acc else foldInstruction f acc n
-  | .unlessPays payer cost u =>
-    let acc := f.expr.foldPlayerExpr acc payer
-    let acc := if f.sc acc then acc else f.foldCostSpec acc cost
-    if f.sc acc then acc else foldInstruction f acc u
-  | .chooseModes spec => foldModalSpec f acc spec
-  | .forEach iter v body =>
-    let acc := f.foldForEachSpec acc iter
-    if f.sc acc || f.skipBoundBody v then acc else foldInstruction f acc body
+partial def foldInstruction {α : Type} (f : AstFold α) (acc : α) (instr : Instruction) : α :=
+  let acc := f.onInstruction instr acc
+  if f.sc acc || f.skipInstructionChildren instr then acc
+  else
+    match instr with
+    | .moveZone objs dest _ mods =>
+      let acc := f.expr.foldObjectExpr acc objs
+      let acc := if f.sc acc then acc else f.foldDestZoneSpec acc dest
+      if f.sc acc then acc else f.foldMoveMods acc mods
+    | .create op => foldCreateOp f acc op
+    | .permanent op => f.foldPermanentOp acc op
+    | .damage op => f.foldDamageOp acc op
+    | .life op => f.foldLifeOp acc op
+    | .player op => f.foldPlayerOp acc op
+    | .turn op => f.foldTurnOp acc op
+    | .stack op => f.foldStackOp acc op
+    | .installEffect op => foldInstallEffectOp f acc op
+    | .queueReflexiveTrigger ab => foldTriggeredAbility f acc ab
+    | .noop => acc
+    | .seq steps => f.foldArray (foldInstruction f) acc steps
+    | .bind v step cont =>
+      let acc := foldInstruction f acc step
+      if f.sc acc || f.skipBoundBody v then acc else foldInstruction f acc cont
+    | .ifCond cond t e =>
+      let acc := f.expr.foldCondition acc cond
+      let acc := if f.sc acc then acc else foldInstruction f acc t
+      if f.sc acc then acc else foldInstruction f acc e
+    | .optional who cost? y n _ =>
+      let acc := f.expr.foldPlayerExpr acc who
+      let acc := f.foldOption f.foldCostSpec acc cost?
+      let shadowY :=
+        match cost?.bind (·.bindVar?) with
+        | some v => f.skipBoundBody v
+        | none => false
+      let acc := if f.sc acc || shadowY then acc else foldInstruction f acc y
+      if f.sc acc then acc else foldInstruction f acc n
+    | .unlessPays payer cost u =>
+      let acc := f.expr.foldPlayerExpr acc payer
+      let acc := if f.sc acc then acc else f.foldCostSpec acc cost
+      if f.sc acc then acc else foldInstruction f acc u
+    | .chooseModes spec => foldModalSpec f acc spec
+    | .forEach iter v body =>
+      let acc := f.foldForEachSpec acc iter
+      if f.sc acc || f.skipBoundBody v then acc else foldInstruction f acc body
 
 partial def foldEffect {α : Type} (f : AstFold α) (acc : α) (eff : Effect) : α :=
   if f.skipEffect eff then acc
@@ -860,6 +866,8 @@ structure AstTransform where
   onInstr? : Instruction → Option Instruction := fun _ => none
   /-- Post-traversal hook applied after structurally rewriting an `Instruction`'s children. -/
   onInstrPost : Instruction → Instruction := id
+  /-- Post-traversal hook applied after structurally rewriting a `ContinuousModification`'s children. -/
+  onContinuousModPost : ContinuousModification → ContinuousModification := id
   /-- Optional override on `Effect` (e.g., guarding nested effects that declare their
   own target slots). -/
   onEffect? : Effect → Option Effect := fun _ => none
@@ -1091,9 +1099,9 @@ partial def mapTriggerPattern (tr : AstTransform) : TriggerPattern → TriggerPa
     .damageDealt (tr.expr.mapObjectPred src) (tr.expr.mapRecipientFilter rec) co nco yt
   | .gainLife who => .gainLife (tr.expr.mapPlayerFilter who)
   | .loseLife who => .loseLife (tr.expr.mapPlayerFilter who)
-  | .castSpell caster sp fz ms prep nth tgt? =>
+  | .castSpell caster sp fz ms prep nth tgt? msc? =>
     .castSpell (tr.expr.mapPlayerFilter caster) (tr.expr.mapObjectPred sp) fz ms prep nth
-      (tgt?.map tr.expr.mapRecipientFilter)
+      (tgt?.map tr.expr.mapRecipientFilter) msc?
   | .activateAbility act src k =>
     .activateAbility (tr.expr.mapPlayerFilter act) (tr.expr.mapObjectPred src) k
   | .becomesTarget subj byCtrl sk =>
@@ -1625,26 +1633,29 @@ partial def mapTriggeredAbility (tr : AstTransform) (ab : TriggeredAbility) : Tr
       interveningIf? := ab.interveningIf?.map tr.expr.mapCondition
       effect := mapEffect tr ab.effect }
 
-partial def mapContinuousModification (tr : AstTransform) :
-    ContinuousModification → ContinuousModification
-  | .modifyTypes m => .modifyTypes m
-  | .addAllCreatureTypes => .addAllCreatureTypes
-  | .modifyColors m => .modifyColors m
-  | .grantKeywords ks => .grantKeywords (ks.map tr.mapKeywordAbility)
-  | .loseKeywords ks => .loseKeywords (ks.map tr.mapKeywordAbility)
-  | .grantActivated abs => .grantActivated (abs.map (mapActivatedAbility tr))
-  | .grantTriggered abs => .grantTriggered (abs.map (mapTriggeredAbility tr))
-  | .grantStatic sas => .grantStatic (sas.map (mapStaticAbility tr))
-  | .copyActivatedFrom src => .copyActivatedFrom (tr.expr.mapObjectFilter src)
-  | .loseAllAbilities => .loseAllAbilities
-  | .setBasePT p? t? => .setBasePT (p?.map tr.expr.mapValueExpr) (t?.map tr.expr.mapValueExpr)
-  | .modifyPT p t => .modifyPT (tr.expr.mapValueExpr p) (tr.expr.mapValueExpr t)
-  | .gainControl who => .gainControl (tr.expr.mapPlayerExpr who)
-  | .exchangeControl o => .exchangeControl (tr.expr.mapObjectExpr o)
-  | .becomeCopyOf src mods =>
-    .becomeCopyOf (tr.expr.mapObjectExpr src) (mods.map (mapCopyModification tr))
-  | .applyRule r => .applyRule (tr.mapRuleModification r)
-  | .all ms => .all (ms.map (mapContinuousModification tr))
+partial def mapContinuousModification (tr : AstTransform) (cm : ContinuousModification) :
+    ContinuousModification :=
+  let cm' :=
+    match cm with
+    | .modifyTypes m => .modifyTypes m
+    | .addAllCreatureTypes => .addAllCreatureTypes
+    | .modifyColors m => .modifyColors m
+    | .grantKeywords ks => .grantKeywords (ks.map tr.mapKeywordAbility)
+    | .loseKeywords ks => .loseKeywords (ks.map tr.mapKeywordAbility)
+    | .grantActivated abs => .grantActivated (abs.map (mapActivatedAbility tr))
+    | .grantTriggered abs => .grantTriggered (abs.map (mapTriggeredAbility tr))
+    | .grantStatic sas => .grantStatic (sas.map (mapStaticAbility tr))
+    | .copyActivatedFrom src => .copyActivatedFrom (tr.expr.mapObjectFilter src)
+    | .loseAllAbilities => .loseAllAbilities
+    | .setBasePT p? t? => .setBasePT (p?.map tr.expr.mapValueExpr) (t?.map tr.expr.mapValueExpr)
+    | .modifyPT p t => .modifyPT (tr.expr.mapValueExpr p) (tr.expr.mapValueExpr t)
+    | .gainControl who => .gainControl (tr.expr.mapPlayerExpr who)
+    | .exchangeControl o => .exchangeControl (tr.expr.mapObjectExpr o)
+    | .becomeCopyOf src mods =>
+      .becomeCopyOf (tr.expr.mapObjectExpr src) (mods.map (mapCopyModification tr))
+    | .applyRule r => .applyRule (tr.mapRuleModification r)
+    | .all ms => .all (ms.map (mapContinuousModification tr))
+  tr.onContinuousModPost cm'
 
 partial def mapStaticAbility (tr : AstTransform) : StaticAbility → StaticAbility
   | .characteristicDefining cda => .characteristicDefining (tr.mapCdaSpec cda)

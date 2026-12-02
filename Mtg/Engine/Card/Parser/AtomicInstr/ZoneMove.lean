@@ -242,13 +242,15 @@ def parseZoneMoveLead? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) (
               .moveZone .this .exile .exile {},
               .moveZone pool .exile .exile { choice? := some ch }
             ], true, ctx)
-      -- `"exile a nonland card from their hand or the chosen creature"` (`Cloak and Dagger`)
+      -- `"exile <lhs> or the chosen <creature/permanent>"` (e.g., `"a nonland card from their hand or the chosen creature"`)
       if let some (lhsEx, _) := oSl.splitFirstLow? " or the chosen " then
         let lhsNorm := lhsEx.replace " from " " in "
-        if let some (_, ctx1) := parseObjWithCtx ctx lhsNorm then
-          let chosenSlot := if ctx.slots.size >= 2 then ObjectExpr.target 1 else .target 0
-          return some (.ifCond (.exists .this)
-            (.moveZone chosenSlot .exile .exile { exileUntilSourceLeaves := untilLeaves }) .noop, true, ctx1)
+        if let some (lhsObj, ctx1) := parseObjWithCtx ctx lhsNorm then
+          let chosenSlot := if ctx1.slots.size >= 2 then ObjectExpr.target 1 else .target 0
+          let ch : MoveChoiceSpec := { chooser := .controller, count := .exact (.const 1) }
+          return some (.moveZone (.union #[lhsObj, chosenSlot]) .exile .exile
+            { choice? := some ch, exileUntilSourceLeaves := untilLeaves,
+              enterFaceDown := faceDown, linkToSource := linkedSrc, enterCounters := exCounters }, true, ctx1)
       -- `"exile that card / it from your/a graveyard"`
       let objRawClean :=
         if oSl.startsWithLow "that card from " || oSl.startsWithLow "it from " then

@@ -186,8 +186,8 @@ Losing none changes nothing. -/
 #guard TriggeredAbility.toNotation .onYourUpkeepLoseLifePerBurden ==
   "At the beginning of your upkeep, you lose the number of burden counters on this permanent life."
 #guard TriggeredAbility.resolutionPhrase (Effect.triggerDrainAndPlan 2) ==
-  "put a plan counter on this permanent. Each opponent loses 2 life. You gain 2 life"
+  "each opponent loses 2 life. You gain 2 life. Put a plan counter on this permanent"
 #guard TriggeredAbility.resolutionPhrase Effect.triggerDrawLoseLifeAndPlan ==
-  "put a plan counter on this permanent. Draw a card. You lose 1 life"
+  "draw a card. You lose 1 life. Put a plan counter on this permanent"
 
 end Mtg.Engine.LoseLifeTests

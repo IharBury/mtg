@@ -605,12 +605,12 @@ def triggerBelladonnaTokenReward : Effect :=
     ] }
 
 /-- Bolg reflexive damage + excess amass Goblins. -/
-def triggerBolgDealSacrificedPower : Effect :=
+def triggerBolgDealSacrificedPower (bindVar : VarId := ⟨0⟩) : Effect :=
   { targets := .anotherCreature
-    body := .bind ⟨0⟩
+    body := .bind bindVar
       (Instruction.dealDamage (.targetSlot 0) (.objectStat .power .triggerSubject) .this { trackExcess := true })
-      (Instruction.ifThen (.cmp .gt (.stepMetric .excessDamage ⟨0⟩) (.const 0))
-        (Instruction.amass (.stepMetric .excessDamage ⟨0⟩) .goblin)) }
+      (Instruction.ifThen (.cmp .gt (.stepMetric .excessDamage bindVar) (.const 0))
+        (Instruction.amass (.stepMetric .excessDamage bindVar) .goblin)) }
 
 /-- Bolg enters: you may sacrifice another creature; when you do, deal its power to another creature and amass excess. -/
 def triggerBolgMaySacrifice : Effect :=
@@ -619,7 +619,7 @@ def triggerBolgMaySacrifice : Effect :=
       (.queueReflexiveTrigger {
         word := .when
         pattern := .youSacrificeOtherCreature
-        effect := triggerBolgDealSacrificedPower
+        effect := triggerBolgDealSacrificedPower ⟨1⟩
       }) }
 
 /-- Create two tapped 1/1 white Spirit tokens with flying (tapped and attacking if equipped creature is legendary). -/
@@ -817,22 +817,22 @@ def triggerOthersOfSubtypeGetEqualSourceToughness (subtype : CardSubtype) : Effe
   { body := Instruction.pump (otherSubtypeYouControlExpr subtype)
       (.objectStat .toughness .this) (.objectStat .toughness .this) }
 
-/-- Plan counter + each opponent loses `n` life and you gain `n` life. -/
+/-- Each opponent loses `n` life and you gain `n` life, then put a plan counter on this permanent (CR 608.2c). -/
 def triggerDrainAndPlan (n : Nat) : Effect :=
   { body := .seq #[
-      Instruction.putCounters .this .plan (.const 1),
       Instruction.loseLifeFixed n .opponents,
-      Instruction.gainLifeFixed n
+      Instruction.gainLifeFixed n,
+      Instruction.putCounters .this .plan (.const 1)
     ] }
 
-/-- Plan counter + draw 1, lose 1 life. -/
+/-- Draw 1, lose 1 life, then put a plan counter on this permanent (CR 608.2c). -/
 def triggerDrawLoseLifeAndPlan : Effect :=
-  { body := .seq #[Instruction.putCounters .this .plan (.const 1), Instruction.drawFixed 1, Instruction.loseLifeFixed 1] }
+  { body := .seq #[Instruction.drawFixed 1, Instruction.loseLifeFixed 1, Instruction.putCounters .this .plan (.const 1)] }
 
-/-- Plan counter + put a +1/+1 counter on target creature you control. -/
+/-- Put a +1/+1 counter on target creature you control, then put a plan counter on this permanent (CR 608.2c). -/
 def triggerPlusOneOnTargetAndPlan : Effect :=
   { targets := .creatureYouControl
-    body := .seq #[Instruction.putCounters .this .plan (.const 1), Instruction.putPlusOne (.target 0) 1] }
+    body := .seq #[Instruction.putPlusOne (.target 0) 1, Instruction.putCounters .this .plan (.const 1)] }
 
 /-- Plan finish: sacrifice this, draw a card, put a +1/+1 counter on each creature you control. -/
 def triggerPlanFinishDrawPlusOneEach : Effect :=
