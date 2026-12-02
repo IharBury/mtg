@@ -143,7 +143,8 @@ def clearTurnActivations (g : Game) : Game :=
         g.stillInGame dt.controller &&
         (match dt.kind with
          | .onAttackThisTurn _
-         | .copyNextInstantSorceryThisTurn _ => true
+         | .copyNextInstantSorceryThisTurn _
+         | .generic _ _ _ _ _ .untilEndOfTurn _ _ => true
          | _ => false))
       for dt in expiredDt do
         g := g.record (GameEvent.delayedTriggerExpired g.turnNumber dt (.turnBased .cleanupClear))
@@ -305,7 +306,7 @@ def expireUntilTurnCommandEffects (g : Game) (p : PlayerId) (includeTeammates : 
       match effectDuration e with
       | .untilNextTurnOf q => matchesTurnOf q
       | _ => false
-  g.expireEffectSet pred {
+  let g := g.expireEffectSet pred {
     cause := cause
     preState? := preState?
     extraSkipIds := skipLogIds
@@ -321,6 +322,12 @@ def expireUntilTurnCommandEffects (g : Game) (p : PlayerId) (includeTeammates : 
     expireEmblems := true
     expireRemaining := true
   }
+  let expiredDt := g.delayedTriggers.filter (fun dt =>
+    match dt.kind with
+    | .generic _ _ _ _ _ (.untilNextTurnOf q) _ _ => matchesTurnOf q
+    | _ => false)
+  expiredDt.foldl (fun acc dt =>
+    acc.record (GameEvent.delayedTriggerExpired acc.turnNumber dt (.turnBased .expireAtStepBegin))) g
 
 /-- Expire effects that last until `p`'s next turn (CR 800.4m) and clear
 that player's last-turn information (CR 800.4i). -/
@@ -413,10 +420,12 @@ def expireUntilNextTurnEffects (g : Game) (p : PlayerId) : Game :=
       | .playerRule q _ d => d.endsAtCleanup && matchesDeparted q
       | _ => false) (cause := cause)
     let expiredDt := g.delayedTriggers.filter (fun dt =>
-      (match dt.kind with
-       | .onAttackThisTurn _
-       | .copyNextInstantSorceryThisTurn _ => true
-       | _ => false) && matchesDeparted dt.controller)
+      match dt.kind with
+      | .onAttackThisTurn _
+      | .copyNextInstantSorceryThisTurn _
+      | .generic _ _ _ _ _ .untilEndOfTurn _ _ => matchesDeparted dt.controller
+      | .generic _ _ _ _ _ (.untilNextTurnOf q) _ _ => matchesDeparted q
+      | _ => false)
     expiredDt.foldl (fun g dt =>
       g.record (GameEvent.delayedTriggerExpired g.turnNumber dt (.turnBased .expireAtStepBegin))) g
 

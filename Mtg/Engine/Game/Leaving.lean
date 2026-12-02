@@ -831,6 +831,97 @@ private def classifyPendingLeave : Pending → PendingLeavePolicy
   | .resolutionChoice .. | .resolveRandom .. =>
     .custom
 
+/-- Remove any remaining card copies in `ids` outside the stack/battlefield (CR 704.5e / 707.12). -/
+def ceaseExiledCopies (g : Game) (ids : Array ObjectId) (logEach : Bool := false) : Game :=
+  let alive := ids.filter fun id =>
+    (g.findObject? id).any fun o => o.isCopy && o.zone != .stack && o.zone != .battlefield
+  if alive.isEmpty then g
+  else
+    g.withBatch (some (.stateBased .copyOutsideStackOrBf)) fun g =>
+      alive.foldl (fun g id =>
+        let nm := (g.findObject? id).map g.name |>.getD ""
+        let g := g.ceaseToExist id (cause := some (.stateBased .copyOutsideStackOrBf))
+        if logEach then g.logMsg s!"The copy of {nm} ceases to exist" else g) g
+
+/-- Filter `ids` to objects still live and eligible under `spec` (`filter`, `landsAllowed`,
+and `maxManaValue?`). -/
+def filterLiveResolutionCastIds (g : Game) (spec : ResolutionCastSpec)
+    (ids : Array ObjectId := spec.eligible) : Array ObjectId :=
+  ids.filter fun id =>
+    match g.findObject? id with
+    | none => false
+    | some o =>
+      let zoneTypeOk : Bool :=
+        match spec.filter with
+        | .fromExileNonland =>
+          o.zone == .exile && isCastableObject o && (!g.isLand o || spec.landsAllowed)
+        | .fromLibrary owner => o.zone == .library owner
+        | .fromHandInstantOrSorcery owner => o.zone == .hand owner && g.isInstantOrSorcery o
+        | .fromGraveyardArtifactInstantOrSorcery =>
+          (match o.zone with | .graveyard _ => true | _ => false) &&
+            (g.isArtifact o || g.isInstantOrSorcery o)
+        | .any =>
+          !o.printed.isToken && (!g.isLand o || spec.landsAllowed)
+      let mvOk : Bool :=
+        match spec.maxManaValue? with
+        | none => true
+        | some mx =>
+          if g.isLand o && spec.landsAllowed then true
+          else Int.ofNat (g.objectManaValue o) ≤ mx
+      zoneTypeOk && mvOk
+
+/-- Build the next `.multiExile` `ResolutionCastSpec` from an optional saved `baseSpec?`
+(preserving payment modifiers, `landsAllowed`, `filter`, `maxManaValue?`, and
+`ceaseCopiesOnFinish` across casts). -/
+def nextMultiExileSpec (baseSpec? : Option ResolutionCastSpec)
+    (ids : Array ObjectId) (left : Nat) : ResolutionCastSpec :=
+  match baseSpec? with
+  | some base =>
+    let isStandardExileCasts : Bool :=
+      base.withoutPaying && !base.exileInstantSorceryInstead && base.maxManaValue?.isNone &&
+        !base.onlyExplicitPerm && !base.grantHasteWhileControlled && !base.acceptSingle &&
+        !base.defaultTryCast && base.agentTryCast && base.filter == .fromExileNonland &&
+        !base.landsAllowed && !base.payLifeInsteadOfMana && !base.anyMana &&
+        base.extraGenericCost == 0 && !base.ceaseCopiesOnFinish
+    if isStandardExileCasts then
+      .exileCasts ids left
+    else
+      let payDesc := if base.withoutPaying then " without paying their mana costs" else ""
+      let verb := if base.landsAllowed then "play" else "cast"
+      { base with
+        eligible := ids
+        cleanup := .multiExile left
+        prompt := s!"may {verb} up to {left} of {ids.size} cards{payDesc}: choose <id>, or decline" }
+  | none => .exileCasts ids left
+
+/-- Reopen a deferred `pendingMayCastFromExile` stash (preserving any saved
+`pendingMayCastSpec`), optionally restricted to `restrictToPlayer?`, and cease
+uncast copies when `ceaseCopiesOnFinish` is set and no eligible casts remain. -/
+def reopenPendingMayCastFromExile (g : Game)
+    (restrictToPlayer? : Option PlayerId := none) : Game :=
+  match g.pendingMayCastFromExile with
+  | none => g
+  | some (q, ids, left) =>
+    if g.pending != .none || restrictToPlayer?.any (· != q) then g
+    else
+      let baseSpec? := g.pendingMayCastSpec
+      let spec0 := nextMultiExileSpec baseSpec? ids left
+      let alive := g.filterLiveResolutionCastIds spec0 ids
+      let g := g.change (.pendingMayCastFromExile none)
+      if !g.stillInGame q || alive.isEmpty || left == 0 then
+        if spec0.ceaseCopiesOnFinish then g.ceaseExiledCopies ids else g
+      else
+        let spec := nextMultiExileSpec baseSpec? alive left
+        let msg :=
+          match baseSpec? with
+          | none =>
+            s!"{(g.player q).name} may cast up to {left} more spells from among the exiled cards without paying their mana costs"
+          | some _ =>
+            let payDesc := if spec.withoutPaying then " without paying their mana costs" else ""
+            let verb := if spec.landsAllowed then "play" else "cast"
+            s!"{(g.player q).name} may {verb} up to {left} more cards{payDesc}"
+        g.beginResolutionChoice q (.castDuringResolution spec) msg
+
 /-- Redirect one of the eight declarative `ResolutionChoice` primitives after `p` leaves
 the game (CR 800.4f–h). -/
 private def redirectResolutionChoiceAfterLeave (g : Game) (p q : PlayerId)
@@ -1332,24 +1423,16 @@ private def redirectResolutionChoiceAfterLeave (g : Game) (p q : PlayerId)
 
   -- 5. castDuringResolution
   | .castDuringResolution spec =>
-    let ceaseExiledCopies (g : Game) (ids : Array ObjectId) (logEach : Bool := false) : Game :=
-      let alive := ids.filter fun id => (g.findObject? id).any (fun o => o.zone == .exile && o.isCopy)
-      if alive.isEmpty then g
-      else
-        g.withBatch (some (.stateBased .copyOutsideStackOrBf)) fun g =>
-          alive.foldl (fun g id =>
-            let nm := (g.findObject? id).map g.name |>.getD ""
-            let g := g.ceaseToExist id (cause := some (.stateBased .copyOutsideStackOrBf))
-            if logEach then g.logMsg s!"The copy of {nm} ceases to exist" else g) g
     if q == p then
       match spec.cleanup with
       | .multiExile _ =>
+        let g := if spec.ceaseCopiesOnFinish then g.ceaseExiledCopies spec.eligible else g
         declineAndClear g (#[.pendingMayCastFromExile none] ++ clearProp) (some p)
       | .multiFreeCopies .. =>
-        let g := ceaseExiledCopies g spec.eligible
+        let g := g.ceaseExiledCopies spec.eligible
         declineAndClear g (#[.pendingFreeCopies none] ++ clearProp) (some p)
       | .ceaseCopy =>
-        let g := ceaseExiledCopies g spec.eligible (logEach := true)
+        let g := g.ceaseExiledCopies spec.eligible (logEach := true)
         declineAndClear g clearProp (some p)
       | .bottomExiledRandom owner others =>
         let g := clearPendingAnd g clearProp
@@ -1376,6 +1459,7 @@ private def redirectResolutionChoiceAfterLeave (g : Game) (p q : PlayerId)
               (g, g.pending)
         else (g, .none)
       | _ =>
+        let g := if spec.ceaseCopiesOnFinish then g.ceaseExiledCopies spec.eligible else g
         declineAndClear g clearProp (some p)
     else
       -- q != p
@@ -1405,21 +1489,23 @@ private def redirectResolutionChoiceAfterLeave (g : Game) (p q : PlayerId)
         let castable := alive.filter fun id =>
           (g.findObject? id).any fun o => g.objectManaValue o ≤ budget
         if castable.isEmpty || castsLeft == 0 then
-          let g := ceaseExiledCopies g alive
+          let g := g.ceaseExiledCopies alive
           declineAndClear g #[.pendingFreeCopies none] none
         else if alive != spec.eligible then
           (g, .resolutionChoice q (.castDuringResolution { spec with eligible := alive }))
         else (g, pending)
       | .multiExile castsLeft =>
-        let liveIds := spec.eligible.filter fun id =>
-          (g.findObject? id).any fun o => o.zone == .exile && !o.printed.isToken && !g.isLand o
+        let liveIds := g.filterLiveResolutionCastIds spec
         if liveIds.isEmpty || castsLeft == 0 then
+          let g := if spec.ceaseCopiesOnFinish then g.ceaseExiledCopies spec.eligible else g
           declineAndClear g #[.pendingMayCastFromExile none] none
         else if liveIds != spec.eligible then
-          (g, .resolutionChoice q (.castDuringResolution (.exileCasts liveIds castsLeft)))
+          (g, .resolutionChoice q (.castDuringResolution (nextMultiExileSpec (some spec) liveIds castsLeft)))
         else (g, pending)
       | .ceaseCopy =>
-        let liveIds := spec.eligible.filter fun id => (g.findObject? id).any (·.zone == .exile)
+        let liveIds := spec.eligible.filter fun id =>
+          (g.findObject? id).any fun o =>
+            o.zone != .stack && o.zone != .battlefield && (o.zone == .exile || o.isCopy)
         if liveIds.isEmpty then declineAndClear g #[] none
         else if liveIds != spec.eligible then
           (g, .resolutionChoice q (.castDuringResolution { spec with eligible := liveIds }))
@@ -1428,11 +1514,13 @@ private def redirectResolutionChoiceAfterLeave (g : Game) (p q : PlayerId)
         let liveIds := spec.eligible.filter fun id =>
           match spec.filter with
           | .fromExileNonland =>
-            (g.findObject? id).any fun o => o.zone == .exile && !o.printed.isToken && !g.isLand o
+            (g.findObject? id).any fun o =>
+              o.zone == .exile && !o.printed.isToken && (!g.isLand o || spec.landsAllowed)
           | .fromLibrary owner =>
             (g.findObject? id).any (·.zone == .library owner)
           | _ => (g.findObject? id).isSome
         if liveIds.isEmpty then
+          let g := if spec.ceaseCopiesOnFinish then g.ceaseExiledCopies spec.eligible else g
           declineAndClear g #[] none
         else if liveIds != spec.eligible then
           (g, .resolutionChoice q (.castDuringResolution { spec with eligible := liveIds }))
@@ -2379,21 +2467,31 @@ def playerLeavesGameCore (g : Game) (p : PlayerId)
         let (g, curPending) :=
           match g.pendingMayCastFromExile with
           | some (q, ids, left) =>
-            let alive := ids.filter (fun id =>
-              (g.findObject? id).any (fun (o : GameObject) => o.zone == Zone.exile && !o.printed.isToken && !g.isLand o))
+            let baseSpec? := g.pendingMayCastSpec
+            let spec0 := nextMultiExileSpec baseSpec? ids left
+            let alive := g.filterLiveResolutionCastIds spec0 ids
             if q == p || !g.stillInGame q then
+              let g := if spec0.ceaseCopiesOnFinish then g.ceaseExiledCopies ids else g
               (g.change (.pendingMayCastFromExile none), curPending)
             else if !(wasAbortedProposal && rewindAbortedProposal) then
               if alive.isEmpty || left == 0 then
+                let g := if spec0.ceaseCopiesOnFinish then g.ceaseExiledCopies ids else g
                 (g.change (.pendingMayCastFromExile none), curPending)
               else if wasAbortedProposal && curPending == Pending.none then
-                let nextP := Pending.resolutionChoice q (.castDuringResolution (.exileCasts alive left))
-                let g :=
-                  (g.change (.pendingMayCastFromExile none)).logMsg
+                let spec := nextMultiExileSpec baseSpec? alive left
+                let nextP := Pending.resolutionChoice q (.castDuringResolution spec)
+                let msg :=
+                  match baseSpec? with
+                  | none =>
                     s!"{(g.player q).name} may cast up to {left} more spells from among the exiled cards without paying their mana costs"
+                  | some _ =>
+                    let payDesc := if spec.withoutPaying then " without paying their mana costs" else ""
+                    let verb := if spec.landsAllowed then "play" else "cast"
+                    s!"{(g.player q).name} may {verb} up to {left} more cards{payDesc}"
+                let g := (g.change (.pendingMayCastFromExile none)).logMsg msg
                 (g, nextP)
               else if alive != ids then
-                (g.change (.pendingMayCastFromExile (some (q, alive, left))), curPending)
+                (g.change (.pendingMayCastFromExile (some (q, alive, left)) baseSpec?), curPending)
               else (g, curPending)
             else (g, curPending)
           | none => (g, curPending)

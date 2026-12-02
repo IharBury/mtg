@@ -523,23 +523,52 @@ def execInstallEffect (g : Game) (ctx : InterpCtx) (op : InstallEffectOp) : Game
   | .createDelayedTrigger spec =>
     let src := ctx.sourceId.bind g.damageSourceById?
     let stepEnv := g.currentStepEnv
+    let registerGenericDelayed (g : Game) (eff : Effect := spec.effect) : Game :=
+      let resolvedDur? := EvalExpr.evalDuration g env spec.duration
+      -- CR 513.2 / 603.7b: one-shot "at the beginning of [the/your] next end step"
+      -- delayed triggers wait for that next matching end step even across turn boundaries
+      -- (e.g. Will Riker on an opponent's turn, or Dr. McCoy's inner return trigger when
+      -- the creature died during an end step).
+      let isEndStepOneShot : Bool :=
+        spec.oneShot && match spec.pattern with | .stepBegins .end _ => true | _ => false
+      let expiry : DelayedTriggerExpiry :=
+        if isEndStepOneShot then .indefinite
+        else
+          match resolvedDur? with
+          | some .untilEndOfTurn => .untilEndOfTurn
+          | some (.untilNextTurnOf q) => .untilNextTurnOf q
+          | _ =>
+            match spec.duration with
+            | .untilEndOfTurn => .untilEndOfTurn
+            | .untilNextTurnOf pe =>
+              match (EvalExpr.evalPlayer g env pe)[0]? with
+              | some q => .untilNextTurnOf q
+              | none => .indefinite
+            | _ => .indefinite
+      g.registerDelayedTrigger {
+        controller := ctx.controller
+        source := src
+        kind := .generic spec.pattern spec.grouping spec.interveningIf? eff spec.oneShot
+          expiry ctx.targets ctx.targetSlots
+        cause
+        stepEnv
+        instruction? := some eff.body
+      }
     match spec.pattern with
     | .stepEachUpkeep =>
-      let count : Nat :=
-        match spec.effect.body with
-        | .create (.tokens _ cntExpr _ _) => (EvalExpr.evalValue g env cntExpr).toNat
-        | _ => 1
-      let eff : Effect :=
-        match spec.effect.body with
-        | .create (.tokens who _ tok mods) =>
-          { spec.effect with body := .create (.tokens who (.const (Int.ofNat count)) tok mods) }
-        | _ => spec.effect
-      if count == 0 then g
-      else
-        g.registerDelayedTrigger {
-          controller := ctx.controller, source := src, kind := .atNextStep .upkeep eff,
-          cause, stepEnv, instruction? := some eff.body }
-          |>.logMsg s!"At the beginning of the next upkeep, {count} Bird Soldier token(s) will be created"
+      match spec.effect.body with
+      | .create (.tokens who cntExpr tokSpec mods) =>
+        if tokSpec == .birdSoldier && spec.interveningIf?.isNone && spec.oneShot && who == .you then
+          let count := (EvalExpr.evalValue g env cntExpr).toNat
+          let eff := { spec.effect with body := .create (.tokens who (.const (Int.ofNat count)) .birdSoldier mods) }
+          if count == 0 then g
+          else
+            g.registerDelayedTrigger {
+              controller := ctx.controller, source := src, kind := .atNextStep .upkeep eff,
+              cause, stepEnv, instruction? := some eff.body }
+              |>.logMsg s!"At the beginning of the next upkeep, {count} Bird Soldier token(s) will be created"
+        else registerGenericDelayed g
+      | _ => registerGenericDelayed g
     | .stepEachEndStep =>
       let eff : Effect :=
         match spec.effect.body with
@@ -552,31 +581,39 @@ def execInstallEffect (g : Game) (ctx : InterpCtx) (op : InstallEffectOp) : Game
                 ispec with source := .revealUntil who pred (.const (Int.ofNat count)) exileWhile }) }
           | _ => spec.effect
         | _ => spec.effect
-      g.registerDelayedTrigger {
-        controller := ctx.controller, source := src, kind := .atNextStep .end eff,
-        cause, stepEnv, instruction? := some eff.body }
-        |>.logMsg "Those creatures return as revealed cards at the next end step"
+      registerGenericDelayed g eff
     | .youAttack =>
-      g.registerDelayedTrigger {
-        controller := ctx.controller, source := src, kind := .onAttackThisTurn spec.effect,
-        cause, stepEnv, instruction? := some spec.effect.body }
-        |>.logMsg
-          s!"Whenever {(g.player ctx.controller).name} attacks this turn, a creature they control gets +1/+1 for each Plains they control"
+      if spec.interveningIf?.isNone && !spec.oneShot && spec.duration == .untilEndOfTurn &&
+          ctx.targets.isEmpty then
+        g.registerDelayedTrigger {
+          controller := ctx.controller, source := src, kind := .onAttackThisTurn spec.effect,
+          cause, stepEnv, instruction? := some spec.effect.body }
+      else registerGenericDelayed g
     | .youCastInstantOrSorcery =>
-      g.registerDelayedTrigger {
-        controller := ctx.controller, source := src, kind := .copyNextInstantSorceryThisTurn none,
-        cause, stepEnv, instruction? := some spec.effect.body }
-        |>.logMsg s!"When {(g.player ctx.controller).name} next casts an instant or sorcery spell this turn, it is copied"
+      if spec.oneShot && spec.duration == .untilEndOfTurn && spec.interveningIf?.isNone &&
+          spec.effect.body == .stack (.copyStackObject .triggerSubject (.const 1) true) then
+        g.registerDelayedTrigger {
+          controller := ctx.controller, source := src, kind := .copyNextInstantSorceryThisTurn none,
+          cause, stepEnv, instruction? := some spec.effect.body }
+          |>.logMsg s!"When {(g.player ctx.controller).name} next casts an instant or sorcery spell this turn, it is copied"
+      else registerGenericDelayed g
     | .castSpell .you (.all #[.any #[.hasType .instant, .hasType .sorcery], .stat .manaValue .le (.objectStat .power .this)]) =>
-      let pw := g.sourcePowerAtResolution ctx.sourceId ctx.lastKnownPower
-      g.registerDelayedTrigger {
-        controller := ctx.controller, source := src,
-        kind := .copyNextInstantSorceryThisTurn (some (ctx.sourceId, pw)),
-        cause, stepEnv, instruction? := some spec.effect.body }
-        |>.logMsg s!"The next instant or sorcery with mana value {pw} or less will be copied"
-    | .activateAbility _ _ .manaAbility =>
-      g.createEffect (.mountainExtraRedThisTurn ctx.controller 1) (cause := some cause)
-        |>.logMsg s!"Until end of turn, whenever {(g.player ctx.controller).name} taps a Mountain for mana, add an additional \{R}"
+      if spec.oneShot && spec.duration == .untilEndOfTurn && spec.interveningIf?.isNone &&
+          spec.effect.body == .stack (.copyStackObject .triggerSubject (.const 1) true) then
+        let pw := g.sourcePowerAtResolution ctx.sourceId ctx.lastKnownPower
+        g.registerDelayedTrigger {
+          controller := ctx.controller, source := src,
+          kind := .copyNextInstantSorceryThisTurn (some (ctx.sourceId, pw)),
+          cause, stepEnv, instruction? := some spec.effect.body }
+          |>.logMsg s!"The next instant or sorcery with mana value {pw} or less will be copied"
+      else registerGenericDelayed g
+    | .activateAbility .you (.all #[.hasSubtype (.literal st), .controlledBy .you]) .manaAbility =>
+      if st == .mountain && !spec.oneShot && spec.duration == .untilEndOfTurn &&
+          spec.interveningIf?.isNone &&
+          spec.effect.body == .player (.addMana .you { spec := .sequence #[(.colored .red, .const 1)] }) then
+        g.createEffect (.mountainExtraRedThisTurn ctx.controller 1) (cause := some cause)
+          |>.logMsg s!"Until end of turn, whenever {(g.player ctx.controller).name} taps a Mountain for mana, add an additional \{R}"
+      else registerGenericDelayed g
     | .damageDealt (.sameAs .this) .. =>
       match ctx.sourceId with
       | some sid =>
@@ -590,60 +627,34 @@ def execInstallEffect (g : Game) (ctx : InterpCtx) (op : InstallEffectOp) : Game
         let dur := (EvalExpr.evalDuration g env spec.duration).getD .untilEndOfTurn
         (g.createEffect (.layered (.objects #[sid]) (.abilities { triggeredAbilities := #[trigAb] } .none) dur)
           (cause := some cause)).logMsg s!"{g.effectSourceName ctx.sourceId} gains a triggered ability"
-      | none => g
-    | .stepBegins .endOfCombat _ =>
-      match spec.effect.body with
-      | .moveZone objsExpr .graveyard .sacrifice _ =>
-        let ids := resolveObjectIds g env objsExpr
-        ids.foldl (fun acc oid =>
-          let obj? := acc.findObject? oid
-          acc.registerDelayedTrigger {
-            controller := ctx.controller, source := obj?.orElse (fun _ => src),
-            kind := .endOfCombatSacrifice oid, cause, stepEnv,
-            instruction? := some spec.effect.body }) g
-      | .moveZone objsExpr .exile .exile _ =>
-        let ids := resolveObjectIds g env objsExpr
-        ids.foldl (fun acc oid =>
-          let obj? := acc.findObject? oid
-          acc.registerDelayedTrigger {
-            controller := ctx.controller, source := obj?.orElse (fun _ => src),
-            kind := .endOfCombatExile oid, cause, stepEnv,
-            instruction? := some spec.effect.body }) g
-      | _ =>
-        let trigAb : TriggeredAbility := {
-          word := .when
-          pattern := spec.pattern
-          grouping := spec.grouping
-          interveningIf? := spec.interveningIf?
-          effect := spec.effect
-        }
-        let effectCard : CardDef := {
-          name := s!"{g.effectSourceName ctx.sourceId} effect", types := #[]
-          triggeredAbilities := #[trigAb]
-        }
-        let untilTurnOf :=
-          match spec.duration with
-          | .untilNextTurnOf _ => some ctx.controller
-          | _ => none
-        g.createCommandObject ctx.controller effectCard (untilTurnOf := untilTurnOf)
+      | none => registerGenericDelayed g
+    | .stepBegins .endOfCombat (.player .any) =>
+      if spec.oneShot && spec.interveningIf?.isNone then
+        match spec.effect.body with
+        | .moveZone objsExpr .graveyard .sacrifice mods =>
+          if mods.choice?.isNone then
+            let ids := resolveObjectIds g env objsExpr
+            ids.foldl (fun acc oid =>
+              let obj? := acc.findObject? oid
+              acc.registerDelayedTrigger {
+                controller := ctx.controller, source := obj?.orElse (fun _ => src),
+                kind := .endOfCombatSacrifice oid, cause, stepEnv,
+                instruction? := some spec.effect.body }) g
+          else registerGenericDelayed g
+        | .moveZone objsExpr .exile .exile mods =>
+          if mods.choice?.isNone then
+            let ids := resolveObjectIds g env objsExpr
+            ids.foldl (fun acc oid =>
+              let obj? := acc.findObject? oid
+              acc.registerDelayedTrigger {
+                controller := ctx.controller, source := obj?.orElse (fun _ => src),
+                kind := .endOfCombatExile oid, cause, stepEnv,
+                instruction? := some spec.effect.body }) g
+          else registerGenericDelayed g
+        | _ => registerGenericDelayed g
+      else registerGenericDelayed g
     | _ =>
-      -- Generic delayed trigger materialized as a temporary command-zone object
-      let trigAb : TriggeredAbility := {
-        word := .when
-        pattern := spec.pattern
-        grouping := spec.grouping
-        interveningIf? := spec.interveningIf?
-        effect := spec.effect
-      }
-      let effectCard : CardDef := {
-        name := s!"{g.effectSourceName ctx.sourceId} effect", types := #[]
-        triggeredAbilities := #[trigAb]
-      }
-      let untilTurnOf :=
-        match spec.duration with
-        | .untilNextTurnOf _ => some ctx.controller
-        | _ => none
-      g.createCommandObject ctx.controller effectCard (untilTurnOf := untilTurnOf)
+      registerGenericDelayed g
 
 end Game
 end Mtg.Engine

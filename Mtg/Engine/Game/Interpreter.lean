@@ -144,7 +144,8 @@ def applyUnified (g : Game) (controller : PlayerId) (effect : Effect)
     (skippedOptionalSlots : Array Nat := #[])
     (lastKnownPower : Option Int := none)
     (lastKnownToughness : Option Int := none)
-    (isSpell : Bool := false) : Game :=
+    (isSpell : Bool := false)
+    (presetTargetSlots? : Option (Array (Array Target)) := none) : Game :=
   -- While-source guard: if an effect is gated by `Condition.exists .this` and `.this` is not
   -- on the battlefield, do nothing silently before target validation (e.g. UntapTests).
   let missingWhileSource : Bool :=
@@ -172,7 +173,8 @@ def applyUnified (g : Game) (controller : PlayerId) (effect : Effect)
       targets.any fun
         | .card id => (g.findObject? id).any (·.zone == .stack)
         | _ => false
-  if !hasSyntheticStackCardTarget && g.sequenceAllTargetsIllegal controller effectForCheck targets sourceId then
+  if presetTargetSlots?.isNone && !hasSyntheticStackCardTarget &&
+      g.sequenceAllTargetsIllegal controller effectForCheck targets sourceId then
     let g := g.logIllegalSequenceTargets targets
     let isAbsorbingManCopy : Bool :=
       match effect.body with
@@ -189,7 +191,10 @@ def applyUnified (g : Game) (controller : PlayerId) (effect : Effect)
   else
     let effectiveSkipped :=
       if skippedOptionalSlots.isEmpty then g.resolvingSkippedSlots else skippedOptionalSlots
-    let (legalSlots, illegals) := g.buildLegalTargetSlots controller spec targets sourceId effectiveSkipped
+    let (legalSlots, illegals) :=
+      match presetTargetSlots? with
+      | some ps => (ps, #[])
+      | none => g.buildLegalTargetSlots controller spec targets sourceId effectiveSkipped
     let g := illegals.foldl (fun g t => g.illegalAbilityTarget t) g
     let srcId? := sourceId.orElse (fun _ => g.resolvingSpell)
     -- Record nth-resolution event before evaluating `EventHistoryPred.nthResolutionThisTurn`
@@ -281,10 +286,12 @@ def applyEffect (g : Game) (controller : PlayerId) (effect : Effect)
 def applyUnifiedAbility (g : Game) (controller : PlayerId) (effect : Effect)
     (targets : Array Target) (sourceId : Option ObjectId := none)
     (lastKnownPower : Option Int := none) (chosenX : Option Nat := none)
-    (lastKnownToughness : Option Int := none) : Game :=
+    (lastKnownToughness : Option Int := none)
+    (presetTargetSlots? : Option (Array (Array Target)) := none) : Game :=
   g.applyUnified controller effect targets
     (chosenX := chosenX) (sourceId := sourceId)
     (lastKnownPower := lastKnownPower) (lastKnownToughness := lastKnownToughness)
+    (presetTargetSlots? := presetTargetSlots?)
 
 /-- Resolve a unified `Effect` as an activated ability (convenience wrapper). -/
 def applyAbilityEffect (g : Game) (controller : PlayerId) (effect : Effect)

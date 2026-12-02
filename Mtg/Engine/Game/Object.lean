@@ -38,6 +38,15 @@ structure StepOutcome where
   succeeded : Bool := false
 deriving Inhabited, BEq
 
+/-- A target chosen while casting a spell or putting an ability on the stack
+(CR 115). -/
+inductive Target where
+  | player (id : PlayerId)
+  | permanent (id : ObjectId)
+  /-- A card in a graveyard or a spell on the stack (CR 404 / 115.1). -/
+  | card (id : ObjectId)
+deriving DecidableEq, Hashable, Inhabited, BEq
+
 /-- Permission to play a card from exile (CR 701.18 / 716.3d).
 Duration (`untilEndOfTurn`, `untilEndOfNextTurnOf`, or `whileInZone`) is stored
 on the enclosing `ContinuousEffectSpec.permission`. -/
@@ -56,6 +65,9 @@ structure PlayPermission where
   /-- You may play this only while you control a permanent of this subtype
   (Flameshape). Checked as you begin to cast, not as the spell resolves. -/
   requireSubtype : Option CardSubtype := none
+  /-- General condition required to play or cast this card under this permission
+  (paired with the originating source object ID, if any). -/
+  requireCondition? : Option (Condition × Option ObjectId) := none
   /-- Timing restrictions based on card type are ignored (cast-as-it-resolves
   effects such as Glamdring, Gríma, and Gandalf). -/
   ignoreTiming : Bool := false
@@ -420,6 +432,13 @@ def EventCause.unreplaced : EventCause → EventCause
   | .replaced _ orig => orig.unreplaced
   | other => other
 
+/-- Lifetime of a generic delayed triggered ability (CR 603.7b). -/
+inductive DelayedTriggerExpiry where
+  | indefinite
+  | untilEndOfTurn
+  | untilNextTurnOf (player : PlayerId)
+deriving DecidableEq, Inhabited, BEq
+
 /-- Delayed triggered ability kinds created by resolving effects (CR 603.7). -/
 inductive DelayedTriggerKind where
   /-- Execute `effect` at the beginning of the next `step` (e.g. upkeep, end step, end of combat). -/
@@ -448,11 +467,20 @@ inductive DelayedTriggerKind where
   | reboundCast (objectId : ObjectId)
   /-- When the last time counter is removed from `objectId` in exile, `controller` may cast it without paying its mana cost; if it's a creature spell, it gains haste until `controller` loses control of the spell or the permanent it becomes (CR 702.62a Suspend). -/
   | suspendCast (objectId : ObjectId)
+  /-- General CR 603.7 delayed triggered ability matching `pattern`, optionally gated by
+  `interveningIf?`, executing `effect` with frozen `capturedTargets`/`capturedTargetSlots`
+  (and lexical `DelayedTrigger.stepEnv`). -/
+  | generic (pattern : TriggerPattern) (grouping : BatchGrouping := .perOccurrence)
+      (interveningIf? : Option Condition := none) (effect : Effect)
+      (oneShot : Bool := true) (expiry : DelayedTriggerExpiry := .indefinite)
+      (capturedTargets : Array Target := #[])
+      (capturedTargetSlots : Array (Array Target) := #[])
 deriving Inhabited, BEq
 
 /-- Whether this delayed trigger fires at most once and is removed from `Game.delayedTriggers` when it triggers (CR 603.7b). -/
 def DelayedTriggerKind.isOneShot : DelayedTriggerKind → Bool
   | .onAttackThisTurn _ => false
+  | .generic _ _ _ _ oneShot _ _ _ => oneShot
   | _ => true
 
 /-- A delayed triggered ability waiting for its trigger condition (CR 603.7). -/
@@ -496,6 +524,8 @@ structure WaitingTrigger where
   eventCause : Option EventCause := none
   /-- Delayed trigger payload when this waiting trigger came from a CR 603.7 delayed triggered ability. -/
   delayedTrigger : Option (DelayedTriggerKind × EventCause) := none
+  /-- Lexical `stepEnv` propagated from a CR 603.7 `DelayedTrigger` into stack resolution. -/
+  delayedStepEnv : Array (VarId × StepOutcome) := #[]
   /-- Explicit one-shot `Effect` payload for reflexive triggers (CR 603.12). -/
   abilityEffect : Option Effect := none
   /-- True when this waiting trigger is a CR 603.12 reflexive triggered ability. -/

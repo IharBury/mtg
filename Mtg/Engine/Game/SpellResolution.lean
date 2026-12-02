@@ -66,15 +66,20 @@ def abilityTargetsAllIllegal (g : Game) (controller : PlayerId) (obj : GameObjec
 /-- Resolve a CR 603.7 delayed triggered ability on the stack. -/
 def resolveDelayedTrigger (g : Game) (controller : PlayerId) (kind : DelayedTriggerKind)
     (cause : EventCause) (causeId : Option ObjectId := none)
-    (sourceId : Option ObjectId := none) (targets : Array Target := #[]) : Game :=
+    (sourceId : Option ObjectId := none) (targets : Array Target := #[])
+    (stepEnv : Array (VarId × StepOutcome) := #[]) : Game :=
+  let restoreStepEnv (g : Game) (entries : Array (VarId × StepOutcome)) : Game :=
+    entries.foldl (fun acc (v, out) => acc.change (.bindStepOutcome v out)) g
   match kind with
   | .atNextStep _ eff | .onAttackThisTurn eff =>
     if !g.stillInGame controller then g
-    else if g.currentBatch.isSome then
-      g.applyUnifiedAbility controller eff targets sourceId
     else
-      g.withBatch (some cause) fun g =>
-        g.applyUnifiedAbility controller eff targets sourceId
+      let run (g : Game) : Game :=
+        g.withContinuationFrame fun g =>
+          let g := restoreStepEnv g stepEnv
+          g.applyUnifiedAbility controller eff targets sourceId
+      if g.currentBatch.isSome then run g
+      else g.withBatch (some cause) run
   | .endStepReturn id =>
     match g.findObject? id with
     | none => g
@@ -204,6 +209,43 @@ def resolveDelayedTrigger (g : Game) (controller : PlayerId) (kind : DelayedTrig
             s!"{(g.player controller).name} may cast suspended {g.name o} from exile without paying its mana cost (CR 702.62a)"
         else g
       | none => g
+  | .generic pat _ _ eff _ _ capTgts capSlots =>
+    if !g.stillInGame controller then g
+    else
+      -- CR 400.7c / 400.7e: when a look-back zone-change delayed trigger (e.g.
+      -- "when that creature dies this turn") fires, follow the died object one hop
+      -- into the public zone it entered so nested effects / delayed triggers can
+      -- reference it there, without tracking past subsequent zone changes.
+      let (effCapTgts, effCapSlots, effStepEnv) :=
+        if pat.usesLookBack then
+          match causeId.bind fun oid =>
+              (g.followMovedToZone? oid (fun
+                | .graveyard _ | .exile | .hand _ | .library _ => true
+                | _ => false)).map (oid, ·) with
+          | some (oldId, afterObj) =>
+            let newTgt : Target :=
+              if afterObj.isOnBattlefield then .permanent afterObj.id else .card afterObj.id
+            let remapTgt : Target → Target
+              | .permanent tid => if tid == oldId then newTgt else .permanent tid
+              | .card tid => if tid == oldId then newTgt else .card tid
+              | other => other
+            let remapEnv : Array (VarId × StepOutcome) :=
+              stepEnv.map fun (v, out) =>
+                (v, { out with objects := out.objects.map fun id => if id == oldId then afterObj.id else id })
+            (capTgts.map remapTgt, capSlots.map (·.map remapTgt), remapEnv)
+          | none => (capTgts, capSlots, stepEnv)
+        else (capTgts, capSlots, stepEnv)
+      let (runTargets, presetSlots?) : Array Target × Option (Array (Array Target)) :=
+        if !targets.isEmpty then (targets, none)
+        else if !effCapSlots.isEmpty then (effCapTgts, some effCapSlots)
+        else if !effCapTgts.isEmpty then (effCapTgts, some (effCapTgts.map fun t => #[t]))
+        else (#[], none)
+      let run (g : Game) : Game :=
+        g.withContinuationFrame fun g =>
+          let g := restoreStepEnv g effStepEnv
+          g.applyUnifiedAbility controller eff runTargets sourceId (presetTargetSlots? := presetSlots?)
+      if g.currentBatch.isSome then run g
+      else g.withBatch (some cause) run
 
 /-- Step through `modeEffects` in printed order (each with its own slice of
 `remainingTargets`), pausing and chaining `.continueSpellModes` if any mode opens
@@ -286,15 +328,37 @@ def resolveTop (g : Game) : Game :=
       if let some (dtKind, dtCause) := entry.delayedTrigger then
         let dtFizzles : Bool :=
           match dtKind with
-          | .onAttackThisTurn eff | .atNextStep _ eff =>
+          | .onAttackThisTurn eff | .atNextStep _ eff
+          | .generic _ _ _ eff _ _ _ _ =>
             g.abilityTargetsAllIllegal entry.controller obj (some eff) none entry.targets
               entry.skippedOptionalSlots
+          | _ => false
+        let dtInterveningFails : Bool :=
+          match dtKind with
+          | .generic _ _ (some cond) _ _ _ capTgts capSlots =>
+            let mc : TriggerMatchCtx := {
+              targets := if !entry.targets.isEmpty then entry.targets else capTgts
+              targetSlots := if !entry.targets.isEmpty then #[] else capSlots
+              stepEnv := entry.delayedStepEnv
+            }
+            let srcObj? := obj.sourceId.bind fun sid =>
+              (g.findLiveSourceObject? sid).orElse fun _ =>
+                (g.lastKnownBefore? sid).map (lkiEventObjectAsGameObject ·)
+            let causeObj? := obj.triggerCauseId.bind fun cid =>
+              (g.findObject? cid).orElse fun _ =>
+                (g.lastKnownBefore? cid).map (lkiEventObjectAsGameObject ·)
+            !g.evalTriggerCond entry.controller srcObj? causeObj? cond (matchCtx? := some mc)
           | _ => false
         if dtFizzles then
           let g := g.withResolvingContext ctxSrc entry.controller fun g =>
             let g := g.record (GameEvent.removedOnResolution g.turnNumber (g.snapshot obj))
             let g := entry.targets.foldl (fun (g : Game) (tg : Target) => g.illegalAbilityTarget tg) g
             g.logMsg s!"{g.name obj} doesn't resolve because all its targets are illegal (CR 608.2b)"
+          g.ceaseToExist obj.id (cause := some (.gameRule .abilityFinishedResolving))
+        else if dtInterveningFails then
+          let g := g.withResolvingContext ctxSrc entry.controller fun g =>
+            let g := g.record (GameEvent.removedOnResolution g.turnNumber (g.snapshot obj))
+            g.logMsg "The intervening condition is no longer true. The ability doesn't resolve."
           g.ceaseToExist obj.id (cause := some (.gameRule .abilityFinishedResolving))
         else
           let snap := g.snapshot obj
@@ -305,7 +369,8 @@ def resolveTop (g : Game) : Game :=
             resolvingModes := resolvingModes?
             resolutionFinish := some (.ability obj.id snap entry.controller obj.sourceId) } fun g =>
               g.withBatch (some dtCause) (fun g =>
-                g.resolveDelayedTrigger entry.controller dtKind dtCause obj.triggerCauseId obj.sourceId entry.targets)
+                g.resolveDelayedTrigger entry.controller dtKind dtCause obj.triggerCauseId obj.sourceId
+                  entry.targets entry.delayedStepEnv)
       else if let some e0 := obj.abilityEffect then
         let e := g.expandEachOpponentEffect entry.controller e0 (some obj.id)
         let runAbilityBody (g : Game) : Game :=

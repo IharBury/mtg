@@ -685,53 +685,134 @@ def stepInterpInstr (g : Game) (ctx : InterpCtx) (queue : Array Instruction)
                   s!"put {g.name o} on top or bottom of your library"))
                 s!"{(g.player o.owner).name} may put {g.name o} on top of their library"
         else if let some (bindBody?, pred, mods) := handPutSpec? then
-          let eligible := (g.player chooser).hand.filter fun id =>
-            (g.findObject? id).any fun o => isDiscardableCard o && EvalExpr.evalObjectPred g env (.live o) pred
-          if eligible.isEmpty then
-            if onNo != .noop then
+          let isArt := pred == .hasType .artifact
+          let isLand := pred == .hasType .land
+          let isPlainSingleHandPut : Bool :=
+            !moveModsHasExtraEnterMods mods &&
+              match mods.choice? with
+              | none => true
+              | some ch =>
+                let (lo, hi) := evalInterpCountRange g env ch.count
+                lo ≤ 1 && hi == 1 && ch.filter?.isNone && ch.extremeMetric?.isNone &&
+                  !ch.revealFirst && !ch.invertSelection && !ch.atRandom
+          if isPlainSingleHandPut then
+            let eligible := (g.player chooser).hand.filter fun id =>
+              (g.findObject? id).any fun o => isDiscardableCard o && EvalExpr.evalObjectPred g env (.live o) pred
+            if eligible.isEmpty then
+              if onNo != .noop then
+                if pc < queue.size then stack := stack.push (.seqRest queue pc)
+                queue := #[onNo]; pc := 0
+            else
               if pc < queue.size then stack := stack.push (.seqRest queue pc)
-              queue := #[onNo]; pc := 0
+              queue := #[]; pc := 0
+              match bindBody?, onNo != .noop with
+              | some (v, body), false =>
+                let id : EffectId := ⟨max 1 g.nextEffectId⟩
+                g := g.change (.nextEffectId (id.raw + 1))
+                stack := stack.push (.bindClose v g.events.size id body none)
+                ctx := { ctx with oneShotEffectId := id }
+              | some (v, body), true =>
+                let id : EffectId := ⟨max 1 g.nextEffectId⟩
+                g := g.change (.nextEffectId (id.raw + 1))
+                stack := stack.push (.ifStepSucceeded g.events.size id body onNo (some v))
+                ctx := { ctx with oneShotEffectId := id }
+              | none, true =>
+                let id : EffectId := ⟨max 1 g.nextEffectId⟩
+                g := g.change (.nextEffectId (id.raw + 1))
+                stack := stack.push (.ifStepSucceeded g.events.size id .noop onNo none)
+                ctx := { ctx with oneShotEffectId := id }
+              | none, false => pure ()
+              let prompt :=
+                if isLand && mods.tapped then "may put a land card from your hand onto the battlefield tapped, or decline"
+                else if isArt then "may put an artifact card from your hand onto the battlefield, or decline"
+                else "may put a matching card from your hand onto the battlefield, or decline"
+              let logMsg :=
+                if isLand && mods.tapped then s!"{(g.player chooser).name} may put a land card from their hand onto the battlefield tapped"
+                else if isArt then s!"{(g.player chooser).name} may put an artifact card from their hand onto the battlefield"
+                else s!"{(g.player chooser).name} may put a card from their hand onto the battlefield"
+              g := g.beginResolutionChoice chooser
+                (.chooseObjects {
+                  candidates := eligible
+                  prompt
+                  policy := .range 0 1 true
+                  defaultPick := if isArt || (isLand && mods.tapped) then .agentFirst 1 else .decline
+                  action := .putFromHand (tapped := mods.tapped) (isArtifact := isArt) (hostId := none)
+                  acceptCastAlias := isArt || isLand
+                  liveZone? := some .hand
+                })
+                logMsg
           else
-            let isArt := pred == .hasType .artifact
-            let isLand := pred == .hasType .land
-            if pc < queue.size then stack := stack.push (.seqRest queue pc)
-            queue := #[]; pc := 0
-            match bindBody?, onNo != .noop with
-            | some (v, body), false =>
-              let id : EffectId := ⟨max 1 g.nextEffectId⟩
-              g := g.change (.nextEffectId (id.raw + 1))
-              stack := stack.push (.bindClose v g.events.size id body none)
-              ctx := { ctx with oneShotEffectId := id }
-            | some (v, body), true =>
-              let id : EffectId := ⟨max 1 g.nextEffectId⟩
-              g := g.change (.nextEffectId (id.raw + 1))
-              stack := stack.push (.ifStepSucceeded g.events.size id body onNo (some v))
-              ctx := { ctx with oneShotEffectId := id }
-            | none, true =>
-              let id : EffectId := ⟨max 1 g.nextEffectId⟩
-              g := g.change (.nextEffectId (id.raw + 1))
-              stack := stack.push (.ifStepSucceeded g.events.size id .noop onNo none)
-              ctx := { ctx with oneShotEffectId := id }
-            | none, false => pure ()
-            let prompt :=
-              if isLand && mods.tapped then "may put a land card from your hand onto the battlefield tapped, or decline"
-              else if isArt then "may put an artifact card from your hand onto the battlefield, or decline"
-              else "may put a matching card from your hand onto the battlefield, or decline"
-            let logMsg :=
-              if isLand && mods.tapped then s!"{(g.player chooser).name} may put a land card from their hand onto the battlefield tapped"
-              else if isArt then s!"{(g.player chooser).name} may put an artifact card from their hand onto the battlefield"
-              else s!"{(g.player chooser).name} may put a card from their hand onto the battlefield"
-            g := g.beginResolutionChoice chooser
-              (.chooseObjects {
-                candidates := eligible
-                prompt
-                policy := .range 0 1 true
-                defaultPick := if isArt || (isLand && mods.tapped) then .agentFirst 1 else .decline
-                action := .putFromHand (tapped := mods.tapped) (isArtifact := isArt) (hostId := none)
-                acceptCastAlias := isArt || isLand
-                liveZone? := some .hand
-              })
-              logMsg
+            let handObjs0 := (g.player chooser).hand.filterMap fun id =>
+              (g.findObject? id).filter fun o => isDiscardableCard o && EvalExpr.evalObjectPred g env (.live o) pred
+            let handObjs1 :=
+              match mods.choice?.bind (·.filter?) with
+              | some fp => handObjs0.filter fun o => EvalExpr.evalObjectPred g env (.live o) fp
+              | none => handObjs0
+            let handObjs :=
+              match mods.choice?.bind (·.extremeMetric?) with
+              | some (wantMax, metric) => filterExtremeMetric g handObjs1 wantMax metric
+              | none => handObjs1
+            let (loRaw, hiRaw) :=
+              match mods.choice? with
+              | some ch => evalInterpCountRange g env ch.count
+              | none => (0, 1)
+            let hiEff := min hiRaw handObjs.size
+            if handObjs.isEmpty || hiEff == 0 || loRaw > handObjs.size then
+              if onNo != .noop then
+                if pc < queue.size then stack := stack.push (.seqRest queue pc)
+                queue := #[onNo]; pc := 0
+            else
+              let loEff := if loRaw ≤ 1 then 0 else loRaw
+              if pc < queue.size then stack := stack.push (.seqRest queue pc)
+              queue := #[]; pc := 0
+              match bindBody?, onNo != .noop with
+              | some (v, body), false =>
+                let id : EffectId := ⟨max 1 g.nextEffectId⟩
+                g := g.change (.nextEffectId (id.raw + 1))
+                stack := stack.push (.bindClose v g.events.size id body none)
+                ctx := { ctx with oneShotEffectId := id }
+              | some (v, body), true =>
+                let id : EffectId := ⟨max 1 g.nextEffectId⟩
+                g := g.change (.nextEffectId (id.raw + 1))
+                stack := stack.push (.ifStepSucceeded g.events.size id body onNo (some v))
+                ctx := { ctx with oneShotEffectId := id }
+              | none, true =>
+                let id : EffectId := ⟨max 1 g.nextEffectId⟩
+                g := g.change (.nextEffectId (id.raw + 1))
+                stack := stack.push (.ifStepSucceeded g.events.size id .noop onNo none)
+                ctx := { ctx with oneShotEffectId := id }
+              | none, false => pure ()
+              let moveCause := interpCause g ctx
+              let tappedTxt := if mods.tapped then " tapped" else ""
+              let cardLabel :=
+                if isLand then "land card"
+                else if isArt then "artifact card"
+                else "matching card"
+              let prompt :=
+                if hiEff == 1 then
+                  s!"may put a {cardLabel} from your hand onto the battlefield{tappedTxt}, or decline"
+                else if loEff > 0 && loEff == hiEff then
+                  s!"may put {loEff} {cardLabel}s from your hand onto the battlefield{tappedTxt}, or decline"
+                else
+                  s!"may put up to {hiEff} {cardLabel}(s) from your hand onto the battlefield{tappedTxt}, or decline"
+              let logMsg :=
+                if hiEff == 1 then
+                  s!"{(g.player chooser).name} may put a {cardLabel} from their hand onto the battlefield{tappedTxt}"
+                else
+                  s!"{(g.player chooser).name} may put up to {hiEff} {cardLabel}(s) from their hand onto the battlefield{tappedTxt}"
+              stack := stack.push (.onObjectsChoice
+                (.moveObjects (.battlefield .controller) .put { mods with choice? := none } #[] moveCause))
+              g := g.beginResolutionChoice chooser
+                (.chooseObjects {
+                  candidates := handObjs.map (·.id)
+                  prompt
+                  policy := .range loEff hiEff true
+                  defaultPick := if loEff == 0 && hiEff == 1 && (isArt || (isLand && mods.tapped)) then .agentFirst 1 else .decline
+                  action := .resumeInterp
+                  acceptCastAlias := (isArt || isLand) && hiEff == 1
+                  liveZone? := some .hand
+                })
+                logMsg
         else if isHeroTopExile then
           let (g1, q1, pc1, st1) := openBoolPrompt
             "may exile the top card of your library (accept), or decline"
@@ -1167,7 +1248,9 @@ def stepInterpInstr (g : Game) (ctx : InterpCtx) (queue : Array Instruction)
         if !conts.isEmpty then
           let pushAboveBind := conts.any fun
             | .afterRevealUntilExileLoop .. | .afterRandomObject .. | .afterDiscoverLoop ..
-            | .afterDiscoverCast .. | .onObjectsChoice .. | .afterChoosePileSplitter .. => true
+            | .afterDiscoverCast .. | .onObjectsChoice .. | .afterChoosePileSplitter ..
+            | .afterInspectBattlefieldMove .. | .afterMoveLoop .. | .afterMayTransform ..
+            | .afterLibraryTopBottom .. => true
             | _ => false
           match stack.back? with
           | some (bc@(.bindClose ..)) =>

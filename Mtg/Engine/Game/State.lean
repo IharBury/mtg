@@ -556,6 +556,7 @@ def topInterp? (g : Game) : Option InterpState :=
 @[inline] def recentTokenIds (g : Game) := g.topFrame.recentTokenIds
 @[inline] def pendingFreeCopies (g : Game) := g.topFrame.pendingFreeCopies
 @[inline] def pendingMayCastFromExile (g : Game) := g.topFrame.pendingMayCastFromExile
+@[inline] def pendingMayCastSpec (g : Game) := g.topFrame.pendingMayCastSpec
 @[inline] def postCastCleanup (g : Game) := g.topFrame.postCastCleanup
 @[inline] def surveilReturnMvAtMost (g : Game) := g.topFrame.surveilReturnMvAtMost
 @[inline] def conniveSource (g : Game) := g.topFrame.conniveSource
@@ -1499,6 +1500,7 @@ def applyTriggerQueueEvent (g : Game) (e : TriggerQueueEvent) (evIdx? : Option N
           controller := controller
           targets := #[]
           delayedTrigger := spec.delayedTrigger
+          delayedStepEnv := spec.delayedStepEnv
           lastKnownPower := spec.lastKnownPower
           lastKnownToughness := spec.lastKnownToughness }
       let g := g.putObject fresh

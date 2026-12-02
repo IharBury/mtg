@@ -280,6 +280,27 @@ private def validateResolutionCast (g : Game) (p : PlayerId)
     if castsLeft == 0 then throw "No casts remain"
   if let .multiFreeCopies _ castsLeft := spec.cleanup then
     if castsLeft == 0 then throw "No copy casts remain"
+  let some o := g.findObject? id | throw "no such object"
+  -- CR 305.2 / 305.3 / 608.2g: playing a land as part of resolution bypasses spell-cast
+  -- restrictions but still obeys active-turn and land-play-per-turn rules.
+  if spec.landsAllowed && g.isLand o then
+    match spec.filter with
+    | .any =>
+      if o.printed.isToken || o.isCopy then
+        throw s!"{g.name o} can't be played"
+    | .fromLibrary owner =>
+      if o.zone != .library owner || o.printed.isToken || o.isCopy then
+        throw s!"{g.name o} can't be played this way"
+    | .fromExileNonland =>
+      if o.zone != .exile || o.printed.isToken || o.isCopy then
+        throw s!"{g.name o} can't be played this way"
+    | .fromHandInstantOrSorcery _ | .fromGraveyardArtifactInstantOrSorcery =>
+      throw "A land can't be cast"
+    if !g.isOnActiveTeam p then
+      throw "You can't play a land during an opponent's turn (CR 305.3)"
+    if g.loggedLandsPlayed p ≥ g.landPlaysAllowed p then
+      throw "You have already played your land for the turn (CR 305.2)"
+    return o
   if let .fromLibrary _ := spec.filter then
     if let some err := g.mayCastFromLookedError p spec.eligible (spec.maxManaValue?.getD 0) id then
       throw err
@@ -291,7 +312,6 @@ private def validateResolutionCast (g : Game) (p : PlayerId)
     throw "During combat, players can't cast spells (Yuriko, Blade of the Mighty)"
   if g.opponentsCantCastOnActiveTurn p then
     throw "Opponents can't cast spells during that player's turn"
-  let some o := g.findObject? id | throw "no such object"
   match spec.filter with
   | .any => pure ()
   | .fromLibrary owner =>
@@ -309,7 +329,7 @@ private def validateResolutionCast (g : Game) (p : PlayerId)
     if !(g.isArtifact o || g.isInstantOrSorcery o) then
       throw s!"{g.name o} is not an artifact, instant, or sorcery"
     if g.isLand o then throw s!"{g.name o} can't be cast this way"
-  if !isCastableObject o then
+  if !isCastableObject o && !(spec.filter == .any && o.isCopy && !o.printed.isToken && o.zone != .stack && o.zone != .battlefield) then
     throw s!"{g.name o} can't be cast"
   let rawFace := g.baseCard o
   let kwFace := { rawFace with keywords := g.currentKeywords o }
@@ -331,11 +351,11 @@ private def validateResolutionCast (g : Game) (p : PlayerId)
       !g.canPayLife p (g.objectManaValue o)
   if payLifeOnlyUnpayable then
     throw s!"{(g.player p).name} can't pay {g.objectManaValue o} life to cast {rawFace.name} (CR 119.4)"
-  if !isFreeCopy && rawPerm.any (·.payLifeEqualManaValue) &&
+  if !isFreeCopy && (spec.payLifeInsteadOfMana || rawPerm.any (·.payLifeEqualManaValue)) &&
       !g.canPayLife p (g.objectManaValue o) then
     throw s!"{(g.player p).name} can't pay {g.objectManaValue o} life to cast {rawFace.name} (CR 119.4)"
   let forcedPerm :=
-    isFreeCopy ||
+    isFreeCopy || spec.payLifeInsteadOfMana ||
       ((o.isCopy || spec.onlyExplicitPerm) && hasPayLifePerm && !hasNonPayLifePerm) ||
       rawPerm.any (fun pm =>
         pm.withoutManaCost || pm.payLifeEqualManaValue || pm.prepareSource.isSome)
@@ -376,6 +396,49 @@ configured `ResolutionCastCleanup`. -/
 private def executeResolutionCast (gPre g : Game) (p : PlayerId)
     (spec : ResolutionCastSpec) (id : ObjectId) : Except String Game := do
   let card ← validateResolutionCast g p spec id
+  -- CR 305.1 / 608.2g: playing a land directly as part of resolution.
+  if spec.landsAllowed && g.isLand card then
+    match spec.cleanup with
+    | .multiExile castsLeft =>
+      let rest := spec.eligible.filter (· != id)
+      let keepForCease := castsLeft <= 1 && spec.ceaseCopiesOnFinish && !rest.isEmpty
+      let nextStash := if (castsLeft > 1 || keepForCease) && !rest.isEmpty then some (p, rest, castsLeft - 1) else none
+      let nextSpec? := if (castsLeft > 1 || keepForCease) && !rest.isEmpty then some (nextMultiExileSpec (some spec) rest (castsLeft - 1)) else none
+      let g := g.changes #[.pending .none, .pendingMayCastFromExile nextStash nextSpec?]
+      let g := g.finishPlayLand p id
+      let g :=
+        if g.pending == .none && keepForCease then
+          g.reopenPendingMayCastFromExile
+        else if g.pending != .none && nextStash.isSome then
+          g.ensureFinishResolutionDriver
+        else g
+      return if g.pending == .none then g.finishResolutionChoice else g
+    | .bottomExiledRandom owner others =>
+      let g := g.change (.pending .none)
+      let g := g.finishPlayLand p id
+      let liveOthers := others.filter fun oid => (g.findObject? oid).any (·.zone == .exile)
+      let g :=
+        if liveOthers.isEmpty then g
+        else
+          let cause := g.lastMoveCauseOf? id
+          g.requestOrderInto liveOthers (.library owner)
+            s!"{(g.player owner).name} puts the exiled cards on the bottom of their library in a random order"
+            (cause := cause)
+      return if g.pending == .none then g.finishResolutionChoice else g
+    | .bottomLookedRandom allLooked =>
+      let g := g.change (.pending .none)
+      let g := g.finishPlayLand p id
+      let rest := allLooked.filter fun oid => oid != id && (g.findObject? oid).any (·.zone == .library p)
+      let g :=
+        if rest.isEmpty then g
+        else
+          g.requestOrderInto rest (.library p)
+            s!"{(g.player p).name} puts the rest on the bottom of their library in a random order"
+      return if g.pending == .none then g.finishResolutionChoice else g
+    | _ =>
+      let g := g.change (.pending .none)
+      let g := g.finishPlayLand p id
+      return if g.pending == .none then g.finishResolutionChoice else g
   match spec.cleanup with
   | .multiFreeCopies budget castsLeft =>
     let face := g.baseCard card
@@ -436,6 +499,9 @@ private def executeResolutionCast (gPre g : Game) (p : PlayerId)
       (maxManaValue? := spec.maxManaValue?.map Int.toNat)
       (onlyExplicitPerm := spec.onlyExplicitPerm)
       (grantHasteWhileControlled := spec.grantHasteWhileControlled)
+      (payLifeInsteadOfMana := spec.payLifeInsteadOfMana)
+      (anyMana := spec.anyMana)
+      (extraGenericCost := spec.extraGenericCost)
     if g.pending != .none then return g
     else if g.proposedSpell.isNone && g.postCastCleanup.isSome then
       let g := g.runPostCastCleanup
@@ -449,6 +515,9 @@ private def executeResolutionCast (gPre g : Game) (p : PlayerId)
       (exileInstantSorceryInstead := spec.exileInstantSorceryInstead)
       (callerCheckpoint := true)
       (maxManaValue? := spec.maxManaValue?.map Int.toNat)
+      (payLifeInsteadOfMana := spec.payLifeInsteadOfMana)
+      (anyMana := spec.anyMana)
+      (extraGenericCost := spec.extraGenericCost)
     if g.pending != .none then return g
     else if g.proposedSpell.isNone && g.postCastCleanup.isSome then
       let g := g.runPostCastCleanup
@@ -463,6 +532,12 @@ private def executeResolutionCast (gPre g : Game) (p : PlayerId)
     let g := g.changes #[.postCastCleanup (some (.copyCeaseToExist id)), .pending .none]
     let g := g.castAsPartOfResolution p id (callerCheckpoint := true)
       (withoutManaCost := isFree) (onlyExplicitPerm := true)
+      (exileInstantSorceryInstead := spec.exileInstantSorceryInstead)
+      (maxManaValue? := spec.maxManaValue?.map Int.toNat)
+      (grantHasteWhileControlled := spec.grantHasteWhileControlled)
+      (payLifeInsteadOfMana := spec.payLifeInsteadOfMana)
+      (anyMana := spec.anyMana)
+      (extraGenericCost := spec.extraGenericCost)
     if g.pending != .none then return g
     else if g.proposedSpell.isNone && g.postCastCleanup.isSome then
       let g := g.runPostCastCleanup
@@ -470,20 +545,31 @@ private def executeResolutionCast (gPre g : Game) (p : PlayerId)
     else return g.finishResolutionChoice
   | .multiExile castsLeft =>
     let rest := spec.eligible.filter (· != id)
+    let keepForCease := castsLeft == 1 && spec.ceaseCopiesOnFinish && !rest.isEmpty
+    let nextStash := if (castsLeft > 1 || keepForCease) && !rest.isEmpty then some (p, rest, castsLeft - 1) else none
+    let nextSpec? := if (castsLeft > 1 || keepForCease) && !rest.isEmpty then some (nextMultiExileSpec (some spec) rest (castsLeft - 1)) else none
     let g := gPre.pushProposalScope p (.spell false)
     let g := g.changes #[
       .pending .none,
-      .pendingMayCastFromExile (if castsLeft > 1 && !rest.isEmpty then some (p, rest, castsLeft - 1) else none)
+      .pendingMayCastFromExile nextStash nextSpec?
     ]
     let g := g.castAsPartOfResolution p id (withoutManaCost := spec.withoutPaying)
       (exileInstantSorceryInstead := spec.exileInstantSorceryInstead)
       (callerCheckpoint := true)
       (maxManaValue? := spec.maxManaValue?.map Int.toNat)
       (grantHasteWhileControlled := spec.grantHasteWhileControlled)
+      (payLifeInsteadOfMana := spec.payLifeInsteadOfMana)
+      (anyMana := spec.anyMana)
+      (extraGenericCost := spec.extraGenericCost)
+    let castDidNotMove :=
+      g.pending == .none && g.proposedSpell.isNone &&
+        (g.followMovedToZone? id (· == .stack)).isNone
     let g :=
-      if g.pending == .none && g.proposedSpell.isNone &&
-          (g.followMovedToZone? id (· == .stack)).isNone then
-        g.change (.pendingMayCastFromExile none)
+      if castDidNotMove then
+        let g := g.change (.pendingMayCastFromExile none)
+        if spec.ceaseCopiesOnFinish then g.ceaseExiledCopies spec.eligible else g
+      else if g.pending == .none && g.proposedSpell.isNone && keepForCease then
+        g.reopenPendingMayCastFromExile
       else g
     return if g.pending == .none then g.finishResolutionChoice else g
   | .none | .notifyInterp =>
@@ -495,19 +581,35 @@ private def executeResolutionCast (gPre g : Game) (p : PlayerId)
       (maxManaValue? := spec.maxManaValue?.map Int.toNat)
       (onlyExplicitPerm := spec.onlyExplicitPerm)
       (grantHasteWhileControlled := spec.grantHasteWhileControlled)
+      (payLifeInsteadOfMana := spec.payLifeInsteadOfMana)
+      (anyMana := spec.anyMana)
+      (extraGenericCost := spec.extraGenericCost)
+    let g' :=
+      if spec.ceaseCopiesOnFinish && g'.pending == .none && g'.proposedSpell.isNone then
+        g'.ceaseExiledCopies spec.eligible
+      else g'
     return if g'.pending == .none then g'.finishResolutionChoice else g'
 
 /-- Unified check whether `p` can legally and affordably cast `id` under `spec`
 for `defaultChoiceAction`. -/
 private def canDefaultCastCard (g : Game) (p : PlayerId) (spec : ResolutionCastSpec)
     (id : ObjectId) : Bool :=
-  if g.cantCastSpellsThisTurn p || g.splitSecondOnStack || g.combatLocksNonManaAbilities ||
-      g.opponentsCantCastOnActiveTurn p then
-    false
-  else
-    match g.findObject? id with
-    | none => false
-    | some o =>
+  match g.findObject? id with
+  | none => false
+  | some o =>
+    if spec.landsAllowed && g.isLand o then
+      let zoneOk :=
+        match spec.filter with
+        | .any => true
+        | .fromLibrary owner => o.zone == .library owner
+        | .fromExileNonland => o.zone == .exile
+        | .fromHandInstantOrSorcery _ | .fromGraveyardArtifactInstantOrSorcery => false
+      zoneOk && !o.printed.isToken && !o.isCopy &&
+        g.isOnActiveTeam p && g.loggedLandsPlayed p < g.landPlaysAllowed p
+    else if g.cantCastSpellsThisTurn p || g.splitSecondOnStack || g.combatLocksNonManaAbilities ||
+        g.opponentsCantCastOnActiveTurn p then
+      false
+    else
       let filterOk :=
         match spec.filter with
         | .any => true
@@ -520,7 +622,9 @@ private def canDefaultCastCard (g : Game) (p : PlayerId) (spec : ResolutionCastS
         | .fromGraveyardArtifactInstantOrSorcery =>
           o.zone == .graveyard o.owner && isDiscardableCard o &&
             (g.isArtifact o || g.isInstantOrSorcery o)
-      if !filterOk || !isCastableObject o then false
+      let castableObj :=
+        isCastableObject o || (spec.filter == .any && o.isCopy && !o.printed.isToken && o.zone != .stack && o.zone != .battlefield)
+      if !filterOk || !castableObj then false
       else
         let rawFace := g.baseCard o
         let kwFace := { rawFace with keywords := g.currentKeywords o }
@@ -541,12 +645,21 @@ private def canDefaultCastCard (g : Game) (p : PlayerId) (spec : ResolutionCastS
           (g.paidResolutionOrigPerm? p o (face? := some rawFace)).filter (·.withoutManaCost)
         let origPerm : Option PlayPermission :=
           if isFree then
-            match freePerm? with
-            | some pm => some { pm with withoutManaCost := true, payLifeEqualManaValue := false, ignoreTiming := true }
-            | none => some { player := p, withoutManaCost := true, ignoreTiming := true }
-          else some (rawPerm.getD { player := p, ignoreTiming := true })
+            let basePm :=
+              match freePerm? with
+              | some pm => { pm with withoutManaCost := true, payLifeEqualManaValue := false, ignoreTiming := true }
+              | none => { player := p, withoutManaCost := true, ignoreTiming := true }
+            some { basePm with
+              anyMana := basePm.anyMana || spec.anyMana
+              extraGenericCost := basePm.extraGenericCost + spec.extraGenericCost }
+          else
+            let basePm := rawPerm.getD { player := p, ignoreTiming := true }
+            some { basePm with
+              payLifeEqualManaValue := basePm.payLifeEqualManaValue || spec.payLifeInsteadOfMana
+              anyMana := basePm.anyMana || spec.anyMana
+              extraGenericCost := basePm.extraGenericCost + spec.extraGenericCost }
         let forcedPerm :=
-          isFree ||
+          isFree || spec.payLifeInsteadOfMana ||
             ((o.isCopy || spec.onlyExplicitPerm) && hasPayLifePerm && !hasNonPayLifePerm) ||
             rawPerm.any (fun pm =>
               pm.withoutManaCost || pm.payLifeEqualManaValue || pm.prepareSource.isSome)
@@ -991,7 +1104,7 @@ private def answerChooseBool (g : Game) (p : PlayerId) (resolvingForObj : Option
         match st.stack.back? with
         | some (.onBoolChoice ..) | some (.afterOptionalCost ..)
         | some (.unlessPays ..) | some (.collectPlayersChoice ..)
-        | some (.afterSplitPilePick ..) => true
+        | some (.afterSplitPilePick ..) | some (.afterMayTransform ..) => true
         | _ => false
       let g :=
         if hasInterpFrame then g.deliverBoolChoice false 0
@@ -1520,7 +1633,12 @@ private def answerChooseObjects (g : Game) (p : PlayerId) (resolvingForObj : Opt
           throw s!"{g.name o} is not an artifact card"
         let isLand := g.isLand o
         let name := g.name o
-        let (g, newId) := g.putOntoBattlefield id p (tapped := tapped)
+        let effCause? : Option EventCause :=
+          g.topInterp?.bind fun st =>
+            if st.ctx.oneShotEffectId.raw != 0 then
+              some (.oneShotEffect (some st.ctx.oneShotEffectId) st.ctx.sourceId (some st.ctx.controller))
+            else none
+        let (g, newId) := g.putOntoBattlefield id p (tapped := tapped) (cause := effCause?)
         let g :=
           if g.sbaPaused || (match g.pending with | .chooseReplacement .. => true | _ => false) then
             g.chainWork (.finishPostStep (.enteredBattlefieldSilent id isLand))
@@ -1564,7 +1682,7 @@ private def answerChooseOption (g : Game) (p : PlayerId) (resolvingForObj : Opti
         let g := if recordDilemma then g.record (GameEvent.facedDilemma g.turnNumber p) else g
         let hasBranch := g.topInterp?.any fun st =>
           match st.stack.back? with
-          | some (.chooseBranch ..) => true
+          | some (.chooseBranch ..) | some (.afterLibraryTopBottom ..) => true
           | _ => false
         if hasBranch then
           return (g.deliverModeChoice idx).finishResolutionChoice
@@ -1939,8 +2057,12 @@ def answerResolutionChoice (g : Game) (p : PlayerId) (answer : ChoiceAnswer) : E
           | none => g) g
         return g.finishResolutionChoice
       | .multiExile _ =>
+        let g := if spec.ceaseCopiesOnFinish then g.ceaseExiledCopies spec.eligible else g
+        let msg :=
+          if spec.landsAllowed then s!"{(g.player p).name} declines to play a card"
+          else s!"{(g.player p).name} declines to cast a spell"
         return ((g.change (.pendingMayCastFromExile none))
-          |>.logMsg s!"{(g.player p).name} declines to cast a spell").finishResolutionChoice
+          |>.logMsg msg).finishResolutionChoice
       | .multiFreeCopies _ _ =>
         let g := g.withBatch none fun g =>
           spec.eligible.foldl (fun g id =>
@@ -1949,9 +2071,11 @@ def answerResolutionChoice (g : Game) (p : PlayerId) (answer : ChoiceAnswer) : E
             else g) g
         return (g.change (.pendingFreeCopies none)).finishResolutionChoice
       | .none | .notifyInterp =>
+        let g := if spec.ceaseCopiesOnFinish then g.ceaseExiledCopies spec.eligible else g
         let msg :=
           if spec.grantHasteWhileControlled then
             s!"{(g.player p).name} declines to cast the suspended card"
+          else if spec.landsAllowed then s!"{(g.player p).name} declines to play a card"
           else s!"{(g.player p).name} declines to cast a spell"
         return (g.logMsg msg).finishResolutionChoice
     | .accept =>

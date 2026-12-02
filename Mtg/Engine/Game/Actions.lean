@@ -13,7 +13,12 @@ namespace Game
 
 private def applyActionFor (g : Game) (p : PlayerId) : Action → Except String Game
   | .pass => g.pass p
-  | .playLand id => g.playLand p id
+  | .playLand id =>
+    match g.pending with
+    | .resolutionChoice _ (.castDuringResolution spec) =>
+      if spec.landsAllowed then g.answerResolutionChoice p (.objects #[id])
+      else g.playLand p id
+    | _ => g.playLand p id
   | .tapForMana id m => g.tapForMana p id m
   | .activateManaAbility id idx mana costIds => g.activateManaAbility p id idx mana costIds
   | .cast id =>

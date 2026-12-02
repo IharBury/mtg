@@ -475,6 +475,11 @@ structure ResolutionCastSpec where
   defaultTryCast : Bool := true
   agentTryCast : Bool := false
   isLookedLibrary : Bool := false
+  landsAllowed : Bool := false
+  payLifeInsteadOfMana : Bool := false
+  anyMana : Bool := false
+  extraGenericCost : Nat := 0
+  ceaseCopiesOnFinish : Bool := false
   filter : ResolutionCastFilter := .any
   cleanup : ResolutionCastCleanup := .none
   prompt : String := "may cast a spell"
