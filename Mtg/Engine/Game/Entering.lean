@@ -351,20 +351,7 @@ def finishOneResolution (g : Game) (fin : ResolutionFinish) : Game :=
 `topFrame` once any intervening `Pending` prompt and `proposedSpell` have
 cleared (CR 704.5e / 707.10a / 800.4a). -/
 partial def reopenDeferredExileCasts (g : Game) : Game :=
-  let g : Game :=
-    match g.pendingMayCastFromExile with
-    | some (q, ids, left) =>
-      if g.pending != .none then g
-      else
-        let alive := ids.filter (fun id =>
-          (g.findObject? id).any (fun (o : GameObject) =>
-            o.zone == Zone.exile && isCastableObject o && !g.isLand o))
-        let g := g.change (.pendingMayCastFromExile none)
-        if !g.stillInGame q || alive.isEmpty || left == 0 then g
-        else
-          g.beginResolutionChoice q (.castDuringResolution (.exileCasts alive left))
-            s!"{(g.player q).name} may cast up to {left} more spells from among the exiled cards without paying their mana costs"
-    | none => g
+  let g : Game := g.reopenPendingMayCastFromExile
   match g.pendingFreeCopies with
   | some (q, ids, budget, castsLeft) =>
     if g.pending != .none then g

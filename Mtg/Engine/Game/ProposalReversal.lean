@@ -361,7 +361,9 @@ private def remapProposalStatus (ro : ObjectId → ObjectId) (s : Status) : Stat
     phasedWith := s.phasedWith.map ro }
 
 private def remapProposalPlayPerm (ro : ObjectId → ObjectId) (p : PlayPermission) : PlayPermission :=
-  { p with prepareSource := p.prepareSource.map ro }
+  { p with
+    prepareSource := p.prepareSource.map ro
+    requireCondition? := p.requireCondition?.map fun (c, sid?) => (c, sid?.map ro) }
 
 private def remapProposalGameObjNoId (ro : ObjectId → ObjectId) (o : GameObject) : GameObject :=
   { o with
@@ -509,6 +511,19 @@ private def remapProposalCause (ro : ObjectId → ObjectId) (re : EffectId → E
   | .replaced rep orig => .replaced (remapProposalRepId ro rep) (remapProposalCause ro re orig)
   | c => c
 
+private def remapProposalStepOutcome (ro : ObjectId → ObjectId) (o : StepOutcome) : StepOutcome :=
+  { o with objects := o.objects.map ro }
+
+private def remapProposalResolutionCastSpec (ro : ObjectId → ObjectId)
+    (spec : ResolutionCastSpec) : ResolutionCastSpec :=
+  { spec with
+    eligible := spec.eligible.map ro
+    cleanup :=
+      match spec.cleanup with
+      | .bottomExiledRandom o others => .bottomExiledRandom o (others.map ro)
+      | .bottomLookedRandom ids => .bottomLookedRandom (ids.map ro)
+      | c => c }
+
 private def remapProposalDelayedKind (ro : ObjectId → ObjectId) :
     DelayedTriggerKind → DelayedTriggerKind
   | .endStepReturn oid => .endStepReturn (ro oid)
@@ -520,6 +535,10 @@ private def remapProposalDelayedKind (ro : ObjectId → ObjectId) :
   | .endStepGraveReturn oid c => .endStepGraveReturn (ro oid) c
   | .copyNextInstantSorceryThisTurn (some (sid, fp)) =>
     .copyNextInstantSorceryThisTurn (some (sid.map ro, fp))
+  | .generic pat grp intIf? eff oneShot expiry capTgts capSlots =>
+    .generic pat grp intIf? eff oneShot expiry
+      (capTgts.map (remapProposalTarget ro))
+      (capSlots.map (·.map (remapProposalTarget ro)))
   | k => k
 
 private def remapProposalStackEntry (ro : ObjectId → ObjectId) (re : EffectId → EffectId)
@@ -528,7 +547,8 @@ private def remapProposalStackEntry (ro : ObjectId → ObjectId) (re : EffectId 
     objectId := ro se.objectId
     targets := se.targets.map (remapProposalTarget ro)
     delayedTrigger := se.delayedTrigger.map (fun (k, c) =>
-      (remapProposalDelayedKind ro k, remapProposalCause ro re c)) }
+      (remapProposalDelayedKind ro k, remapProposalCause ro re c))
+    delayedStepEnv := se.delayedStepEnv.map (fun (vid, o) => (vid, remapProposalStepOutcome ro o)) }
 
 private def remapProposalObjectChange (ro : ObjectId → ObjectId) : ObjectChange → ObjectChange
   | .linkedExile v => .linkedExile (v.map ro)
@@ -538,14 +558,14 @@ private def remapProposalObjectChange (ro : ObjectId → ObjectId) : ObjectChang
   | .exiledBy v => .exiledBy (v.map ro)
   | oc => oc
 
-private def remapProposalStepOutcome (ro : ObjectId → ObjectId) (o : StepOutcome) : StepOutcome :=
-  { o with objects := o.objects.map ro }
-
 private def remapProposalContinuationChange (ro : ObjectId → ObjectId) (re : EffectId → EffectId) :
     ContinuationChange → ContinuationChange
   | .recentTokenIds v => .recentTokenIds (v.map ro)
   | .pendingFreeCopies v => .pendingFreeCopies (v.map (fun (p, ids, a, b) => (p, ids.map ro, a, b)))
-  | .pendingMayCastFromExile v => .pendingMayCastFromExile (v.map (fun (p, ids, n) => (p, ids.map ro, n)))
+  | .pendingMayCastFromExile v spec? =>
+    .pendingMayCastFromExile
+      (v.map (fun (p, ids, n) => (p, ids.map ro, n)))
+      (spec?.map (remapProposalResolutionCastSpec ro))
   | .postCastCleanup v => .postCastCleanup (v.map fun
       | .cascadeBottom c id os => .cascadeBottom c (ro id) (os.map ro)
       | .grimaBottom vic id os => .grimaBottom vic (ro id) (os.map ro)
@@ -717,7 +737,8 @@ def deliverRandomObject (g : Game) (chosenId? : Option ObjectId) : Game := Id.ru
       { se with
         objectId := ro se.objectId
         targets := se.targets.map (remapProposalTarget ro)
-        delayedTrigger := dt' },
+        delayedTrigger := dt'
+        delayedStepEnv := se.delayedStepEnv.map (fun (vid, o) => (vid, remapProposalStepOutcome ro o)) },
       effRev1)
   let ensureStackTriggerSpec (ro : ObjectId → ObjectId) (g0 : Game)
       (effRev : Array (EffectId × EffectId)) (sp : StackTriggerSpec) :
@@ -732,6 +753,7 @@ def deliverRandomObject (g : Game) (chosenId? : Option ObjectId) : Game := Id.ru
       { sp with
         sourceId := sp.sourceId.map ro
         delayedTrigger := dt'
+        delayedStepEnv := sp.delayedStepEnv.map (fun (vid, o) => (vid, remapProposalStepOutcome ro o))
         triggerCauseId := sp.triggerCauseId.map ro
         triggerCauseIds := sp.triggerCauseIds.map ro
         triggerCauseStatus := sp.triggerCauseStatus.map (remapProposalStatus ro) },

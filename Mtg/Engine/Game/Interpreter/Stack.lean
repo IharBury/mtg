@@ -29,11 +29,9 @@ def execStack (g : Game) (ctx : InterpCtx) (op : StackOp) : Game :=
     else
       let objs := resolveLiveObjects g env objsExpr
       objs.foldl (fun g spell =>
-        if spell.zone != .stack then
-          g.logMsg s!"{g.name spell} is no longer on the stack"
-        else
+        if spell.zone == .stack then
           let (g, copies) := (List.range copiesN).foldl (fun (acc : Game × Array ObjectId) _ =>
-            let (g, cid?) := acc.1.copyStackSpellWithId spell ctx.controller
+            let (g, cid?) := acc.1.copyStackSpellWithId spell ctx.controller (cause := some cause)
             match cid? with
             | some cid => (g, acc.2.push cid)
             | none => (g, acc.2)) (g, #[])
@@ -42,7 +40,28 @@ def execStack (g : Game) (ctx : InterpCtx) (op : StackOp) : Game :=
           if !mayNewTargets || copies.isEmpty || !targeted then g
           else
             g.beginResolutionChoice ctx.controller (.retargetStackObjects copies 0 #[] true)
-              s!"{(g.player ctx.controller).name} may choose new targets for the copies") g
+              s!"{(g.player ctx.controller).name} may choose new targets for the copies"
+        else if !spell.printed.isToken && spell.zone != .battlefield && spell.zone != .command then
+          -- CR 707.12: Copying a card in a non-stack, non-battlefield zone creates castable
+          -- card copies in that same zone (e.g. Infinite Diversity, Q, Stacking the Deck).
+          let base := g.copiableValues spell
+          g.withBatch (some cause) fun g =>
+            (List.range copiesN).foldl (fun g _ =>
+              let copyId : ObjectId := ⟨g.nextObjectId⟩
+              let copyObj : GameObject := {
+                id := copyId
+                printed := { base with
+                  isToken := false
+                  otherFace := base.otherFace.map (fun f => { f with isToken := false }) }
+                owner := ctx.controller
+                controller := some ctx.controller
+                zone := spell.zone
+                timestamp := g.timestamp + 1
+                isCopy := true
+              }
+              g.record (GameEvent.created g.turnNumber ctx.controller (g.snapshot copyObj) (cause := cause))) g
+        else
+          g.logMsg s!"{g.name spell} is no longer on the stack") g
   | .chooseNewTargets objsExpr _ =>
     let objs := resolveLiveObjects g env objsExpr
     if objs.isEmpty && objsExpr == .triggerSubject then
@@ -62,6 +81,7 @@ def execStack (g : Game) (ctx : InterpCtx) (op : StackOp) : Game :=
         else g) g
   | .mayCastOrPlay objsExpr permSpec =>
     let ids := resolveObjectIds g env objsExpr
+    let liveObjs := ids.filterMap g.findObject?
     let beneficiary :=
       (permSpec.beneficiary?.bind fun pe => (EvalExpr.evalPlayer g env pe)[0]?).getD ctx.controller
     let maxMv? := permSpec.maxTotalManaValue?.map (fun v => (EvalExpr.evalValue g env v).toNat)
@@ -73,7 +93,7 @@ def execStack (g : Game) (ctx : InterpCtx) (op : StackOp) : Game :=
       (g.findObject? id).any fun o =>
         isCastableObject o &&
           (!g.isLand o || permSpec.landsAllowed || canMorphObj o) &&
-          permSpec.filter?.all (EvalExpr.evalObjectPred g env (.live o)) &&
+          permSpec.filter?.all (evalCastFilter g env o) &&
           maxMv?.all (fun m => g.objectManaValue o ≤ m)
     if permSpec.asFlashback then
       eligible.foldl (fun g id =>
@@ -87,112 +107,62 @@ def execStack (g : Game) (ctx : InterpCtx) (op : StackOp) : Game :=
     else if permSpec.copyAndCast then
       finishCopyAndCastCopies g env ctx ids permSpec cause
     else if permSpec.castNow then
-      if permSpec.maxCasts? == some 0 || !g.stillInGame beneficiary then g
-      else
-        let isGySpec :=
-          !permSpec.freeCast && permSpec.exileOnResolveInstead &&
-            !permSpec.payLifeInsteadOfMana && !permSpec.anyManaColor && !permSpec.anyManaType &&
-            permSpec.extraGenericCost == 0 && !permSpec.landsAllowed &&
-            permSpec.condition?.isNone && maxMv?.isNone &&
-            (permSpec.maxCasts?.isNone || permSpec.maxCasts? == some 1) &&
-            (match objsExpr with | .inZones zs _ => zs.zones == #[.graveyard] | _ => false) &&
-            eligible.all (fun id => (g.findObject? id).any (fun o =>
-              o.zone == .graveyard o.owner && isDiscardableCard o &&
-                (g.isArtifact o || g.isInstantOrSorcery o)))
-        if isGySpec then
-          if eligible.isEmpty then
-            g.logMsg s!"{(g.player beneficiary).name} has no artifact, instant, or sorcery card in their graveyard to cast"
-          else
-            g.beginResolutionChoice beneficiary
-              (.castDuringResolution {
-                eligible
-                withoutPaying := false
-                exileInstantSorceryInstead := true
-                defaultTryCast := false
-                agentTryCast := true
-                filter := .fromGraveyardArtifactInstantOrSorcery
-                prompt := "may cast an artifact, instant, or sorcery card from your graveyard, or decline"
-              })
-              s!"{(g.player beneficiary).name} may cast an artifact, instant, or sorcery card from their graveyard"
-        else if permSpec.freeCast then
-          match permSpec.maxCasts? with
-          | some k =>
-            let canUseExileUpTo :=
-              k > 1 && !permSpec.exileOnResolveInstead && !permSpec.payLifeInsteadOfMana &&
-                !permSpec.anyManaColor && !permSpec.anyManaType &&
-                permSpec.extraGenericCost == 0 && permSpec.condition?.isNone &&
-                maxMv?.isNone &&
-                eligible.all (fun id => (g.findObject? id).any (fun o => o.zone == .exile && !g.isLand o))
-            if canUseExileUpTo then
-              if eligible.isEmpty then g else g.offerExileCasts beneficiary eligible k
-            else if eligible.isEmpty then g
-            else
-              g.beginResolutionChoice beneficiary
-                (.castDuringResolution {
-                  eligible
-                  withoutPaying := true
-                  exileInstantSorceryInstead := permSpec.exileOnResolveInstead
-                  maxManaValue? := maxMv?.map Int.ofNat
-                  defaultTryCast := true
-                  agentTryCast := true
-                  prompt := "may cast a spell without paying its mana cost, or decline"
-                })
-                s!"{(g.player beneficiary).name} may cast a spell without paying its mana cost"
-          | none =>
-            let isHandInstSorc :=
-              !permSpec.exileOnResolveInstead && !permSpec.payLifeInsteadOfMana &&
-                !permSpec.anyManaColor && !permSpec.anyManaType &&
-                permSpec.extraGenericCost == 0 && permSpec.condition?.isNone &&
-                beneficiary == ctx.controller &&
-                (match objsExpr with
-                 | .inZones (.handOf .you) (.any #[.hasType .instant, .hasType .sorcery]) => true
-                 | _ => false)
-            if isHandInstSorc then
-              let maxMv := maxMv?.getD 1000
-              if eligible.isEmpty then
-                g.logMsg s!"{(g.player beneficiary).name} has no instant or sorcery with mana value {maxMv} or less"
-              else
-                g.beginResolutionChoice beneficiary
-                  (.castDuringResolution {
-                    eligible
-                    withoutPaying := true
-                    maxManaValue? := maxMv?.map Int.ofNat
-                    defaultTryCast := false
-                    agentTryCast := true
-                    filter := .fromHandInstantOrSorcery beneficiary
-                    prompt := s!"may cast an instant or sorcery spell with mana value {maxMv} or less from your hand without paying its mana cost, or decline"
-                  })
-                  s!"{(g.player beneficiary).name} may cast an instant or sorcery spell with mana value {maxMv} or less without paying its mana cost"
-            else if eligible.isEmpty then g
-            else
-              g.beginResolutionChoice beneficiary
-                (.castDuringResolution {
-                  eligible
-                  withoutPaying := true
-                  exileInstantSorceryInstead := permSpec.exileOnResolveInstead
-                  maxManaValue? := maxMv?.map Int.ofNat
-                  defaultTryCast := true
-                  agentTryCast := true
-                  prompt := "may cast a spell without paying its mana cost, or decline"
-                })
-                s!"{(g.player beneficiary).name} may cast a spell without paying its mana cost"
+      let hasCopies := liveObjs.any (·.isCopy)
+      let isGySpec :=
+        !hasCopies && !permSpec.freeCast && permSpec.exileOnResolveInstead &&
+          !permSpec.payLifeInsteadOfMana && !permSpec.anyManaColor && !permSpec.anyManaType &&
+          permSpec.extraGenericCost == 0 && !permSpec.landsAllowed &&
+          permSpec.condition?.isNone && maxMv?.isNone &&
+          (permSpec.maxCasts?.isNone || permSpec.maxCasts? == some 1) &&
+          (match objsExpr with | .inZones zs _ => zs.zones == #[.graveyard] | _ => false) &&
+          eligible.all (fun id => (g.findObject? id).any (fun o =>
+            o.zone == .graveyard o.owner && isDiscardableCard o &&
+              (g.isArtifact o || g.isInstantOrSorcery o)))
+      let isHandInstSorc :=
+        !hasCopies && permSpec.freeCast && permSpec.maxCasts?.isNone &&
+          !permSpec.landsAllowed && !permSpec.exileOnResolveInstead &&
+          !permSpec.payLifeInsteadOfMana && !permSpec.anyManaColor && !permSpec.anyManaType &&
+          permSpec.extraGenericCost == 0 && permSpec.condition?.isNone &&
+          beneficiary == ctx.controller &&
+          (match objsExpr with
+           | .inZones (.handOf .you) (.any #[.hasType .instant, .hasType .sorcery]) => true
+           | _ => false)
+      if permSpec.maxCasts? == some 0 || !g.stillInGame beneficiary then
+        if hasCopies then g.ceaseExiledCopies (liveObjs.map (·.id)) else g
+      else if isGySpec then
+        if eligible.isEmpty then
+          g.logMsg s!"{(g.player beneficiary).name} has no artifact, instant, or sorcery card in their graveyard to cast"
         else
-          if eligible.isEmpty then g
-          else
-            let allExile := eligible.all fun id => (g.findObject? id).any (·.zone == .exile)
-            g.beginResolutionChoice beneficiary
-              (.castDuringResolution {
-                eligible
-                withoutPaying := false
-                exileInstantSorceryInstead := permSpec.exileOnResolveInstead
-                maxManaValue? := maxMv?.map Int.ofNat
-                acceptSingle := eligible.size == 1
-                defaultTryCast := !allExile
-                agentTryCast := true
-                filter := if allExile then .fromExileNonland else .any
-                prompt := "may cast a spell, or decline"
-              })
-              s!"{(g.player beneficiary).name} may cast a spell"
+          g.beginResolutionChoice beneficiary
+            (.castDuringResolution {
+              eligible
+              withoutPaying := false
+              exileInstantSorceryInstead := true
+              defaultTryCast := false
+              agentTryCast := true
+              filter := .fromGraveyardArtifactInstantOrSorcery
+              prompt := "may cast an artifact, instant, or sorcery card from your graveyard, or decline"
+            })
+            s!"{(g.player beneficiary).name} may cast an artifact, instant, or sorcery card from their graveyard"
+      else if isHandInstSorc then
+        let maxMv := maxMv?.getD 1000
+        if eligible.isEmpty then
+          g.logMsg s!"{(g.player beneficiary).name} has no instant or sorcery with mana value {maxMv} or less"
+        else
+          g.beginResolutionChoice beneficiary
+            (.castDuringResolution {
+              eligible
+              withoutPaying := true
+              maxManaValue? := maxMv?.map Int.ofNat
+              defaultTryCast := false
+              agentTryCast := true
+              filter := .fromHandInstantOrSorcery beneficiary
+              prompt := s!"may cast an instant or sorcery spell with mana value {maxMv} or less from your hand without paying its mana cost, or decline"
+            })
+            s!"{(g.player beneficiary).name} may cast an instant or sorcery spell with mana value {maxMv} or less without paying its mana cost"
+      else
+        offerResolutionCastOrPlay g env ctx liveObjs permSpec cause
+          (ceaseCopiesOnFinish := hasCopies)
     else if !permSpec.freeCast && !permSpec.payLifeInsteadOfMana && permSpec.condition?.isNone &&
         permSpec.extraGenericCost == 0 && (permSpec.anyManaColor || permSpec.anyManaType) &&
         !permSpec.landsAllowed && !permSpec.exileOnResolveInstead &&
@@ -216,18 +186,9 @@ def execStack (g : Game) (ctx : InterpCtx) (op : StackOp) : Game :=
             | .whileInZone _ .exile | .indefinite => 0
             | _ => 1
           g.createEffect (.playPermission id perm (turnEnds := turnEnds) (d := dur)) (cause := some cause)) g
-        if permSpec.freeCast && !eligible.isEmpty then
-          g.beginResolutionChoice beneficiary
-            (.castDuringResolution {
-              eligible
-              withoutPaying := true
-              exileInstantSorceryInstead := permSpec.exileOnResolveInstead
-              maxManaValue? := maxMv?.map Int.ofNat
-              defaultTryCast := true
-              agentTryCast := true
-              prompt := "may cast a spell without paying its mana cost, or decline"
-            })
-            s!"{(g.player beneficiary).name} may cast a spell without paying its mana cost"
+        if permSpec.freeCast && !eligible.isEmpty &&
+            permSpec.condition?.all (EvalExpr.evalCondition g env) then
+          offerResolutionCastOrPlay g env ctx (eligible.filterMap g.findObject?) permSpec cause
         else g
 
 end Game

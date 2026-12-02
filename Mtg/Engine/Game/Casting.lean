@@ -977,21 +977,8 @@ def proposalHadOpenContinuation (g : Game) (fallback : Option Bool := none) : Bo
 def finishPostCast (g : Game) (p : PlayerId)
     (grantPriority : Bool := true) : Game :=
   let g := g.runPostCastCleanup
-  -- Doom Reigns Supreme: offer another exiled spell after this cast finishes.
-  let g : Game :=
-    match g.pendingMayCastFromExile with
-    | some (q, ids, left) =>
-      if q != p || g.pending != Pending.none then g
-      else
-        let alive := ids.filter (fun id =>
-          (g.findObject? id).any (fun (o : GameObject) =>
-            o.zone == Zone.exile && isCastableObject o && !g.isLand o))
-        let g := g.change (.pendingMayCastFromExile none)
-        if !g.stillInGame q || alive.isEmpty || left == 0 then g
-        else
-          g.beginResolutionChoice q (.castDuringResolution (.exileCasts alive left))
-            s!"{(g.player q).name} may cast up to {left} more spells from among the exiled cards without paying their mana costs"
-    | none => g
+  -- Reopen multi-cast resolution offer after this cast finishes (preserving saved spec).
+  let g : Game := g.reopenPendingMayCastFromExile (restrictToPlayer? := some p)
   -- Uldaros Theorix: offer the remaining copies until none can be cast.
   let g :=
     match g.pendingFreeCopies with

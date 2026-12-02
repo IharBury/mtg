@@ -363,6 +363,78 @@ def execCounterOpStep (g : Game) (ctx : InterpCtx)
           return g
   return g
 
+private def finishAssimilateOne (g : Game) (ctx : InterpCtx)
+    (origId : ObjectId) (wasOnBattlefield : Bool) (linkToSource : Bool) : Game :=
+  let obj? : Option GameObject :=
+    if wasOnBattlefield then
+      (g.findObject? origId).filter (·.isOnBattlefield)
+    else
+      g.followMovedToZone? origId (· == .battlefield)
+  match obj? with
+  | none => g
+  | some cur =>
+    let g :=
+      if linkToSource then
+        match ctx.sourceId with
+        | some sid =>
+          if (g.findObject? sid).isSome then g.changeObject sid (.pushLinkedObject cur.id) else g
+        | none => g
+      else g
+    let g := g.logMsg s!"{(g.player ctx.controller).name} assimilates {g.name cur}"
+    if wasOnBattlefield then g
+    else
+      match g.findObject? cur.id with
+      | some ent => if ent.isOnBattlefield then g.afterPermanentEnters ent else g
+      | none => g
+
+/-- Pause-safe CR 701.72a–b multi-object assimilation loop across CR 616.1
+replacement pauses (invoking `afterPermanentEnters` for cards entering from
+non-battlefield zones). -/
+def execAssimilateObjectsStep (g : Game) (ctx : InterpCtx) (ids : Array ObjectId)
+    (linkToSource : Bool) (cause : EventCause)
+    (pendingFrom? : Option (ObjectId × Bool) := none) : Game := Id.run do
+  let mut g := g
+  if let some (pid, wasBf) := pendingFrom? then
+    g := finishAssimilateOne g ctx pid wasBf linkToSource
+  if ids.isEmpty || !g.stillInGame ctx.controller then
+    return g
+  let borgLayer : LayerEffect :=
+    .types .setAndKeepNoncreatureSubtypes #[.artifact, .creature] #[.borg] #[]
+  for i in [0:ids.size] do
+    let id := ids[i]!
+    match g.findObject? id with
+    | none => pure ()
+    | some cur =>
+      if cur.isOnBattlefield then
+        if g.controllerOf cur != some ctx.controller then
+          g := g.createEffect (.layered (.objects #[cur.id]) (.control ctx.controller) .indefinite) (cause := some cause)
+        g := g.createEffect (.layered (.objects #[cur.id]) borgLayer .indefinite) (cause := some cause)
+        if let some live := g.findObject? cur.id then
+          if live.isOnBattlefield then
+            g := g.addPlusOnePlusOneTo live 1 (byPlayer := some ctx.controller) (cause := some cause)
+        if g.sbaPaused then
+          let rem := ids.extract (i + 1) ids.size
+          g := g.chainTask (.interp {
+            ctx, queue := #[],
+            stack := #[.afterAssimilateLoop rem linkToSource cause (some (cur.id, true))] })
+          return g
+        g := finishAssimilateOne g ctx cur.id true linkToSource
+      else
+        let (g', _) :=
+          g.putOntoBattlefield cur.id ctx.controller
+            (extraEntersWith := #[(.plusOnePlusOne, 1)])
+            (enterMods := #[.assimilate])
+            (cause := some cause)
+        g := g'
+        if g.sbaPaused then
+          let rem := ids.extract (i + 1) ids.size
+          g := g.chainTask (.interp {
+            ctx, queue := #[],
+            stack := #[.afterAssimilateLoop rem linkToSource cause (some (cur.id, false))] })
+          return g
+        g := finishAssimilateOne g ctx cur.id false linkToSource
+  return g
+
 /-- CR 701.72a–b: Assimilate each object in `ids` (gain control + +1/+1 counter + Borg artifact
 creature on the battlefield, or put onto the battlefield under `ctx.controller`'s control with a
 +1/+1 counter from another zone), optionally linking to `ctx.sourceId`. -/
@@ -371,48 +443,7 @@ def execAssimilateObjects (g : Game) (ctx : InterpCtx) (ids : Array ObjectId)
   if ids.isEmpty then g
   else
     g.withBatch (some cause) fun g =>
-      ids.foldl (fun g id =>
-        match g.findObject? id with
-        | none => g
-        | some cur =>
-          let borgLayer : LayerEffect :=
-            .types .setAndKeepNoncreatureSubtypes #[.artifact, .creature] #[.borg] #[]
-          if cur.isOnBattlefield then
-            let g :=
-              if g.controllerOf cur == some ctx.controller then g
-              else g.createEffect (.layered (.objects #[cur.id]) (.control ctx.controller) .indefinite) (cause := some cause)
-            let g := g.createEffect (.layered (.objects #[cur.id]) borgLayer .indefinite) (cause := some cause)
-            let g :=
-              match g.findObject? cur.id with
-              | some live => g.addPlusOnePlusOneTo live 1 (byPlayer := some ctx.controller) (cause := some cause)
-              | none => g
-            let g :=
-              if linkToSource then
-                match ctx.sourceId with
-                | some sid =>
-                  if (g.findObject? sid).isSome then g.changeObject sid (.pushLinkedObject cur.id) else g
-                | none => g
-              else g
-            g.logMsg s!"{(g.player ctx.controller).name} assimilates {g.name cur}"
-          else
-            let (g, newId) :=
-              g.move cur.id .battlefield (some ctx.controller)
-                (extraEntersWith := #[(.plusOnePlusOne, 1)])
-                (enterMods := #[.assimilate])
-                (cause := some cause)
-            match g.findObject? newId with
-            | some entered =>
-              if entered.isOnBattlefield then
-                let g :=
-                  if linkToSource then
-                    match ctx.sourceId with
-                    | some sid =>
-                      if (g.findObject? sid).isSome then g.changeObject sid (.pushLinkedObject entered.id) else g
-                    | none => g
-                  else g
-                g.logMsg s!"{(g.player ctx.controller).name} assimilates {g.name entered}"
-              else g
-            | none => g) g
+      execAssimilateObjectsStep g ctx ids linkToSource cause
 
 private partial def predContainsAtom (pred target : ObjectPred) : Bool :=
   match pred with

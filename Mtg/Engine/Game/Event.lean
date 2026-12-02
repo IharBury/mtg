@@ -908,6 +908,7 @@ structure StackTriggerSpec where
   sourceId : Option ObjectId := none
   abilityName : Option String := none
   delayedTrigger : Option (DelayedTriggerKind × EventCause) := none
+  delayedStepEnv : Array (VarId × StepOutcome) := #[]
   lastKnownPower : Option Int := none
   lastKnownToughness : Option Int := none
   triggerCauseId : Option ObjectId := none
@@ -1414,9 +1415,11 @@ inductive InterpCont where
   | afterMultiPlayerBatch (kind : MultiPlayerAfterBatch)
   /-- Post-damage check recording `optionalOnceActed` if damage was actually dealt since `startIdx`. -/
   | afterSheHulkDamage (p : PlayerId) (startIdx : Nat) (sourceId : Option ObjectId := none)
-  /-- Post-entry follow-up for a single permanent moved onto the battlefield. -/
+  /-- Post-entry follow-up for a single permanent moved onto the battlefield.
+  When `skipFinish` is true (used by daybound Nick Fury), `afterPermanentEnters`
+  has already been handled by the caller so only `maybePromptTransformEntered` runs. -/
   | afterPutToBattlefield (fromId : ObjectId) (fromGyOrExile : Bool)
-      (mods : MoveMods) (cause : EventCause)
+      (mods : MoveMods) (cause : EventCause) (skipFinish : Bool := false)
   /-- Post-exile follow-up for exile-and-return-immediately flicker effects. -/
   | afterExileReturnBriefly (dstP : PlayerId) (fromId : ObjectId) (cardName : String)
       (returnable : Bool) (cause : EventCause)
@@ -1501,10 +1504,33 @@ inductive InterpCont where
   | afterImmediateFlickerPostReturn (returned : Array (ImmediateFlickerItem × ObjectId))
       (mods : MoveMods) (exileAtEndStep briefLog : Bool) (cause : EventCause)
   /-- Resume `execInspectLibrary` `.revealUntil` (`exileWhileRevealing := true`)
-  after a CR 616.1 replacement pause without prematurely closing `.bindClose`. -/
-  | afterRevealUntilExileLoop (p : PlayerId) (matchPred : ObjectPred) (limit : Nat)
-      (hits : Array ObjectId) (cause : EventCause)
-      (pendingTop? : Option ObjectId := none)
+  across CR 616.1 replacement pauses and multi-player APNAP iteration, tracking
+  both matching hits and non-matching exiled cards before executing `action` and `rest`. -/
+  | afterRevealUntilExileLoop (p : PlayerId) (remainingPids : Array PlayerId)
+      (matchPred : ObjectPred) (limit : Nat)
+      (hits missed : Array ObjectId)
+      (done : Array (PlayerId × Array ObjectId × Array ObjectId))
+      (action : InspectAction) (rest : RestPlacement) (chooser : PlayerId)
+      (cause : EventCause) (pendingTop? : Option ObjectId := none)
+  /-- Deliver post-replacement battlefield-entry `StepOutcome` to an enclosing
+  `.bindClose` once `.revealUntil` battlefield placement finishes resuming. -/
+  | afterInspectBattlefieldMove (startEventIdx : Nat)
+  /-- Finish post-exile metadata (`linkToSource`, `grantPlayPerm?`, exile log)
+  after `moveOneObject` (`.exile`) pauses on CR 616.1 replacement. -/
+  | afterExileMove (fromId : ObjectId) (cardName : String) (mods : MoveMods) (cause : EventCause)
+  /-- Offer resolution-time casting/playing (`gp.castNow == true`) for `origIds`
+  that arrived in exile after an exile move batch closes (CR 608.2g / 616.1). -/
+  | afterExileCastNow (origIds : Array ObjectId) (gp : GrantPlayPermSpec) (cause : EventCause)
+  /-- Complete `ownerChoosesTopBottom` library placement for `objectId` once the
+  owner chooses top (`some 0`) or bottom (`some 1`). -/
+  | afterLibraryTopBottom (objectId : ObjectId) (whose : DestOwnerSpec) (topPos : LibraryPosSpec)
+      (verb : ZoneVerb) (mods : MoveMods) (cause : EventCause) (chosenIdx? : Option Nat := none)
+  /-- Complete optional `mayTransformOnEnter` after a `chooseBool` decision without
+  clobbering `ctx.triggerSubjectId`. -/
+  | afterMayTransform (objectId : ObjectId) (cause : EventCause) (answer? : Option Bool := none)
+  /-- Pause-safe multi-object assimilation loop (CR 701.72a–b / 616.1). -/
+  | afterAssimilateLoop (remainingIds : Array ObjectId) (linkToSource : Bool)
+      (cause : EventCause) (pendingFrom? : Option (ObjectId × Bool) := none)
 deriving Inhabited, BEq
 
 /-- Complete resumable state of the unified `Instruction` interpreter. -/
@@ -1541,6 +1567,7 @@ inductive ContinuationChange where
   | recentTokenIds (v : Array ObjectId)
   | pendingFreeCopies (v : Option (PlayerId × Array ObjectId × Nat × Nat))
   | pendingMayCastFromExile (v : Option (PlayerId × Array ObjectId × Nat))
+      (spec? : Option ResolutionCastSpec := none)
   | postCastCleanup (v : Option PostCastCleanup)
   | surveilReturnMvAtMost (v : Option Nat)
   | conniveSource (v : Option ObjectId)
@@ -2047,6 +2074,10 @@ structure ContinuationFrame where
   /-- Spells exiled by a resolving ability that may still be cast without
   paying their mana costs, and how many casts remain (Doom Reigns Supreme). -/
   pendingMayCastFromExile : Option (PlayerId × Array ObjectId × Nat) := none
+  /-- Full `ResolutionCastSpec` preserved alongside `pendingMayCastFromExile` so multi-cast
+  reopening honors free/paid mode, `landsAllowed`, `filter`, `maxManaValue?`, payment
+  modifiers, and `ceaseCopiesOnFinish` (CR 608.2g / 707.12). -/
+  pendingMayCastSpec : Option ResolutionCastSpec := none
   /-- Deferred post-cast cleanup (Cascade / Gríma / Cosmic Cube library bottoming
   or CR 704.5e copy cease-to-exist) run when the proposed cast completes or reverses. -/
   postCastCleanup : Option PostCastCleanup := none
@@ -2339,7 +2370,9 @@ namespace EngineChange
 @[inline] def pendingDrawAfterScry (v : Option (PlayerId × Nat)) : EngineChange := .continuation (.pendingDrawAfterScry v)
 @[inline] def recentTokenIds (v : Array ObjectId) : EngineChange := .continuation (.recentTokenIds v)
 @[inline] def pendingFreeCopies (v : Option (PlayerId × Array ObjectId × Nat × Nat)) : EngineChange := .continuation (.pendingFreeCopies v)
-@[inline] def pendingMayCastFromExile (v : Option (PlayerId × Array ObjectId × Nat)) : EngineChange := .continuation (.pendingMayCastFromExile v)
+@[inline] def pendingMayCastFromExile (v : Option (PlayerId × Array ObjectId × Nat))
+    (spec? : Option ResolutionCastSpec := none) : EngineChange :=
+  .continuation (.pendingMayCastFromExile v spec?)
 @[inline] def postCastCleanup (v : Option PostCastCleanup) : EngineChange := .continuation (.postCastCleanup v)
 @[inline] def surveilReturnMvAtMost (v : Option Nat) : EngineChange := .continuation (.surveilReturnMvAtMost v)
 @[inline] def conniveSource (v : Option ObjectId) : EngineChange := .continuation (.conniveSource v)

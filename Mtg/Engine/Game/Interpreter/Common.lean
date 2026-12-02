@@ -265,6 +265,21 @@ def resolveLiveObjects (g : Game) (env : EvalEnv) (expr : ObjectExpr) : Array Ga
 def resolveObjectIds (g : Game) (env : EvalEnv) (expr : ObjectExpr) : Array ObjectId :=
   (EvalExpr.evalObjects g env expr).filterMap ObjectView.id?
 
+private def relaxSpellKindForCastFilterTransform : ExprTransform := {
+  onObjectPred := fun
+    | .isKind .spell => .not (.hasType .land)
+    | p => p
+}
+
+/-- Evaluate a cast/play eligibility filter (`GrantPlayPermSpec.filter?`) against
+a card outside the stack: `.isKind .spell` (which normally checks `zone == .stack`)
+is relaxed to `.not (.hasType .land)` so effects like Captain Benjamin Sisko
+("cast any number of spells with mana value ...") match castable nonland cards
+before they are put onto the stack (CR 112.1 / 601.2). -/
+def evalCastFilter (g : Game) (env : EvalEnv) (o : GameObject) (pred : ObjectPred) : Bool :=
+  EvalExpr.evalObjectPred g env (.live o)
+    (relaxSpellKindForCastFilterTransform.mapObjectPred pred)
+
 def resolvePlayPerm (g : Game) (env : EvalEnv) (spec : GrantPlayPermSpec) :
     PlayPermission × EffectDuration :=
   let dur := (EvalExpr.evalDuration g env spec.duration).getD .untilEndOfTurn
@@ -278,6 +293,9 @@ def resolvePlayPerm (g : Game) (env : EvalEnv) (spec : GrantPlayPermSpec) :
     | some (.exists (.inZones .battlefield (.all #[.hasSubtype (.literal sub), .controlledBy .you]))) =>
       some sub
     | _ => none
+  let reqCond? : Option (Condition × Option ObjectId) :=
+    if reqSub?.isSome then none
+    else spec.condition?.map (·, env.sourceId)
   let beneficiary :=
     (spec.beneficiary?.bind fun pe => (EvalExpr.evalPlayer g env pe)[0]?).getD env.controller
   let perm : PlayPermission := {
@@ -287,6 +305,7 @@ def resolvePlayPerm (g : Game) (env : EvalEnv) (spec : GrantPlayPermSpec) :
     payLifeEqualManaValue := spec.payLifeInsteadOfMana
     anyMana := spec.anyManaColor || spec.anyManaType
     requireSubtype := reqSub?
+    requireCondition? := reqCond?
     ignoreTiming := spec.freeCast
     landsAllowed := spec.landsAllowed
     extraGenericCost := spec.extraGenericCost
@@ -309,7 +328,7 @@ def grantPlayPermToMoved (g : Game) (env : EvalEnv) (fromId : ObjectId)
     if !g.stillInGame perm0.player ||
         (if spec.asFlashback then !isDiscardableCard moved else !isCastableObject moved) then g
     else if !(!g.isLand moved || spec.landsAllowed || (!spec.asFlashback && canMorph)) ||
-        !spec.filter?.all (EvalExpr.evalObjectPred g env (.live moved)) ||
+        !spec.filter?.all (evalCastFilter g env moved) ||
         !maxMv?.all (fun m => g.objectManaValue moved ≤ m) then g
     else if spec.asFlashback then
       g.createEffect (.flashbackUntilEot moved.id) (cause := some cause)

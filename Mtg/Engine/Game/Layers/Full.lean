@@ -11,6 +11,15 @@ single-pass `Game.snapshot`.
 -/
 
 namespace Mtg.Engine
+
+/-- Optional frozen target and `stepEnv` bindings carried by a CR 603.7 generic
+delayed trigger during pattern and intervening-if matching. -/
+structure TriggerMatchCtx where
+  targets : Array Target := #[]
+  targetSlots : Array (Array Target) := #[]
+  stepEnv : Array (VarId × StepOutcome) := #[]
+deriving Inhabited, BEq
+
 namespace Game
 
 /-- Clear `summoningSick` on every battlefield permanent controlled by `ap` or
@@ -245,7 +254,10 @@ def playersDepartedSinceCheckpoint (g : Game) (ckpt : ProposalCheckpoint)
   | .pendingDrawAfterScry v => { f with pendingDrawAfterScry := v }
   | .recentTokenIds v => { f with recentTokenIds := v }
   | .pendingFreeCopies v => { f with pendingFreeCopies := v }
-  | .pendingMayCastFromExile v => { f with pendingMayCastFromExile := v }
+  | .pendingMayCastFromExile v spec? =>
+    { f with
+      pendingMayCastFromExile := v
+      pendingMayCastSpec := if v.isSome then spec? else none }
   | .postCastCleanup v => { f with postCastCleanup := v }
   | .surveilReturnMvAtMost v => { f with surveilReturnMvAtMost := v }
   | .conniveSource v => { f with conniveSource := v }
@@ -3372,10 +3384,41 @@ def evalStaticPredFull (g : Game) (src : GameObject) (srcCtrl : PlayerId)
   g.evalStaticPredL5 src srcCtrl target pred ok (some g.snapshotPT) (some g.currentKeywords)
     none (some g.liveObjectHasExtraKeyword)
 
+private def triggerEvalEnv (src : GameObject) (srcCtrl : PlayerId)
+    (triggerSubject? : Option GameObject) (mc : TriggerMatchCtx) : EvalEnv :=
+  let slots :=
+    if !mc.targetSlots.isEmpty then mc.targetSlots
+    else mc.targets.map fun t => #[t]
+  { controller := srcCtrl
+    sourceId := if src.id == noSourceSentinelId then none else some src.id
+    triggerSubjectId := triggerSubject?.map (·.id)
+    targetSlots := slots
+    stepEnv := mc.stepEnv }
+
+private def triggerOps (src : GameObject)
+    (ok : GameObject → Bool := fun _ => true)
+    (triggerSubject? : Option GameObject := none) : EvalExpr.CharacteristicOps :=
+  { colorOf := fun st o => st.colors o
+    ptOf? := some (fun st o => st.snapshotPT o)
+    kwOf? := some (fun st o => st.currentKeywords o)
+    hasKwExtra? := some (fun st o kw => st.liveObjectHasExtraKeyword o kw)
+    ok := ok
+    sourceObj? := some src
+    triggerSubjectObj? := triggerSubject?
+    lazyChosenX := true
+    allRandomPlayers := true }
+
 def evalStaticObjsFull (g : Game) (src : GameObject) (srcCtrl : PlayerId)
-    (expr : ObjectExpr) (ok : GameObject → Bool := fun _ => true) : Array GameObject :=
-  g.evalStaticObjsL5 src srcCtrl expr ok (some g.snapshotPT) (some g.currentKeywords)
-    none (some g.liveObjectHasExtraKeyword)
+    (expr : ObjectExpr) (ok : GameObject → Bool := fun _ => true)
+    (matchCtx? : Option TriggerMatchCtx := none) : Array GameObject :=
+  match matchCtx? with
+  | none =>
+    g.evalStaticObjsL5 src srcCtrl expr ok (some g.snapshotPT) (some g.currentKeywords)
+      none (some g.liveObjectHasExtraKeyword)
+  | some mc =>
+    (EvalExpr.evalObjectsWith (triggerOps src ok) g (triggerEvalEnv src srcCtrl none mc) expr).map fun
+      | .live o => o
+      | .lki eo => lkiEventObjectAsGameObject eo
 
 def evalStaticValFull (g : Game) (src : GameObject) (srcCtrl : PlayerId)
     (v : ValueExpr) (ok : GameObject → Bool := fun _ => true) : Int :=
@@ -3394,21 +3437,46 @@ def matchesStaticScopeFull (g : Game) (src : GameObject) (srcCtrl : PlayerId)
 
 /-- Evaluate a trigger `PlayerFilter` against player `p` using full Layer 1–7 state. -/
 def matchTriggerPlayerFilter (g : Game) (src : GameObject) (srcCtrl : PlayerId)
-    (pf : PlayerFilter) (p : PlayerId) (triggerSubject? : Option GameObject := none) : Bool :=
-  g.matchStaticPlayerFilterL5 src srcCtrl pf p (fun _ => true)
-    (some g.snapshotPT) (some g.currentKeywords) triggerSubject? (some g.liveObjectHasExtraKeyword)
+    (pf : PlayerFilter) (p : PlayerId) (triggerSubject? : Option GameObject := none)
+    (matchCtx? : Option TriggerMatchCtx := none) : Bool :=
+  match matchCtx? with
+  | none =>
+    g.matchStaticPlayerFilterL5 src srcCtrl pf p (fun _ => true)
+      (some g.snapshotPT) (some g.currentKeywords) triggerSubject? (some g.liveObjectHasExtraKeyword)
+  | some mc =>
+    EvalExpr.matchesPlayerFilterWith (triggerOps src (fun _ => true) triggerSubject?) g
+      (triggerEvalEnv src srcCtrl triggerSubject? mc) pf p
+
+/-- Evaluate a trigger `PlayerExpr` using full Layer 1–7 state. -/
+def evalTriggerPlayerExpr (g : Game) (src : GameObject) (srcCtrl : PlayerId)
+    (pe : PlayerExpr) (triggerSubject? : Option GameObject := none)
+    (matchCtx? : Option TriggerMatchCtx := none) : Array PlayerId :=
+  match matchCtx? with
+  | none =>
+    g.evalStaticPlayerExprL5 src srcCtrl pe (fun _ => true)
+      (some g.snapshotPT) (some g.currentKeywords) triggerSubject? (some g.liveObjectHasExtraKeyword)
+  | some mc =>
+    EvalExpr.evalPlayerWith (triggerOps src (fun _ => true) triggerSubject?) g
+      (triggerEvalEnv src srcCtrl triggerSubject? mc) pe
 
 /-- Evaluate a trigger `ObjectPred` against `target` using full Layer 1–7 state. -/
 def evalTriggerPred (g : Game) (src : GameObject) (srcCtrl : PlayerId)
     (target : GameObject) (pred : ObjectPred)
-    (triggerSubject? : Option GameObject := none) : Bool :=
-  g.evalStaticPredL5 src srcCtrl target pred (fun _ => true)
-    (some g.snapshotPT) (some g.currentKeywords) triggerSubject? (some g.liveObjectHasExtraKeyword)
+    (triggerSubject? : Option GameObject := none)
+    (matchCtx? : Option TriggerMatchCtx := none) : Bool :=
+  match matchCtx? with
+  | none =>
+    g.evalStaticPredL5 src srcCtrl target pred (fun _ => true)
+      (some g.snapshotPT) (some g.currentKeywords) triggerSubject? (some g.liveObjectHasExtraKeyword)
+  | some mc =>
+    EvalExpr.evalObjectPredWith (triggerOps src (fun _ => true) triggerSubject?) g
+      (triggerEvalEnv src srcCtrl triggerSubject? mc) (.live target) pred
 
 /-- Evaluate a trigger `Condition` (CR 603.2 / 603.4), resolving `.this` to `source`
 (live on battlefield or LKI when departed) and `.triggerSubject` to `cause`. -/
 def evalTriggerCond (g : Game) (controller : PlayerId) (source : Option GameObject)
-    (cause : Option GameObject) (cond : Condition) : Bool :=
+    (cause : Option GameObject) (cond : Condition)
+    (matchCtx? : Option TriggerMatchCtx := none) : Bool :=
   let srcObj : GameObject :=
     match source with
     | some o =>
@@ -3423,8 +3491,13 @@ def evalTriggerCond (g : Game) (controller : PlayerId) (source : Option GameObje
     | none =>
       { printed := { name := "", types := #[] }, id := noSourceSentinelId, owner := controller,
         controller := some controller, zone := .command }
-  g.evalStaticCondL5 srcObj controller cond (fun _ => true)
-    (some g.snapshotPT) (some g.currentKeywords) cause (some g.liveObjectHasExtraKeyword)
+  match matchCtx? with
+  | none =>
+    g.evalStaticCondL5 srcObj controller cond (fun _ => true)
+      (some g.snapshotPT) (some g.currentKeywords) cause (some g.liveObjectHasExtraKeyword)
+  | some mc =>
+    EvalExpr.evalConditionWith (triggerOps srcObj (fun _ => true) cause) g
+      (triggerEvalEnv srcObj controller cause mc) cond
 
 /-- Collect `sel` from graveyard cards matched by `.copyActivatedFrom` static abilities. -/
 def copiedFromGy {α : Type} (g : Game) (o : GameObject) (sel : CardDef → Array α) :
@@ -3695,6 +3768,39 @@ def mayCastExiledBySource (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
               | _ => false
     | none => false
 
+/-- Check subtype and general `Condition` gates on an exile play permission
+(using saved departure permissions once the card leaves exile for the stack). -/
+private def playPermConditionHolds (g : Game) (o : GameObject) (perm : PlayPermission)
+    (liveInExile : Bool) (savedDeparturePerms? : Option (Array PlayPermission)) : Bool :=
+  let evalCond (cond : Condition) (srcId? : Option ObjectId) : Bool :=
+    let srcObj? : Option GameObject :=
+      srcId?.bind fun sid =>
+        (g.findLiveSourceObject? sid).orElse fun _ =>
+          (g.lastKnownBefore? sid).map (fun eo =>
+            lkiEventObjectAsGameObject eo
+              (prepared := if eo.copiable.isSome then none else g.wasPreparedAtDeparture? sid))
+    g.evalTriggerCond perm.player (srcObj?.orElse (fun _ => some o)) none cond
+  let subOk :=
+    match perm.requireSubtype with
+    | none => true
+    | some t =>
+      if liveInExile then g.controlsAnySubtype perm.player #[t]
+      else
+        match savedDeparturePerms? with
+        | some sp => sp.any (fun q => q.player == perm.player && q.requireSubtype == some t)
+        | none => g.controlsAnySubtype perm.player #[t]
+  let condOk :=
+    match perm.requireCondition? with
+    | none => true
+    | some (cond, srcId?) =>
+      if liveInExile then evalCond cond srcId?
+      else
+        match savedDeparturePerms? with
+        | some sp =>
+          sp.any (fun q => q.player == perm.player && q.requireCondition? == some (cond, srcId?))
+        | none => evalCond cond srcId?
+  subOk && condOk
+
 /-- Active or pre-departure `.playFromExile` permissions granting `p` permission
 to play `o` from exile (CR 601.1a / 611.2a). -/
 def playPermissionsFor (g : Game) (p : PlayerId) (o : GameObject) : Array PlayPermission :=
@@ -3736,14 +3842,7 @@ def playPermissionsFor (g : Game) (p : PlayerId) (o : GameObject) : Array PlayPe
             | none => grantee == p
           if ok then some { perm with player := p } else none
       matching.filter fun perm =>
-        match perm.requireSubtype with
-        | none => true
-        | some t =>
-          if liveInExile then g.controlsAnySubtype p #[t]
-          else
-            match savedDeparturePerms? with
-            | some sp => sp.any (fun q => q.player == p && q.requireSubtype == some t)
-            | none => g.controlsAnySubtype p #[t]
+        g.playPermConditionHolds o perm liveInExile savedDeparturePerms?
 
 /-- Un-substituted printed mana cost of `card` when cast as `face` (`none` when
 cast face-down via Morph, whose mana value is `0` per CR 702.37c / 708.2a). -/
@@ -3821,14 +3920,7 @@ def activePlayPermissions (g : Game) (o : GameObject) : Array PlayPermission :=
         | some c => if g.stillInGame c then some { perm with player := c } else none
         | none => none
     matching.filter fun perm =>
-      match perm.requireSubtype with
-      | none => true
-      | some t =>
-        if liveInExile then g.controlsAnySubtype perm.player #[t]
-        else
-          match savedDeparturePerms? with
-          | some sp => sp.any (fun q => q.player == perm.player && q.requireSubtype == some t)
-          | none => g.controlsAnySubtype perm.player #[t]
+      g.playPermConditionHolds o perm liveInExile savedDeparturePerms?
 
 /-- Process one `RulesEvent` in isolation, optionally stamping CR 613.7 event-index
 timestamps from `evIdx?`. -/

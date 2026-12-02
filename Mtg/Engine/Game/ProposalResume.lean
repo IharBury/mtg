@@ -1121,13 +1121,15 @@ def castAsPartOfResolution (g : Game) (p : PlayerId) (id : ObjectId)
     (ignoreTiming := true) (withoutManaCost := true)
     (exileInstantSorceryInstead := false) (callerCheckpoint := false)
     (maxManaValue? : Option Nat := none) (onlyExplicitPerm : Bool := false)
-    (grantHasteWhileControlled : Bool := false) : Game :=
+    (grantHasteWhileControlled : Bool := false)
+    (payLifeInsteadOfMana : Bool := false) (anyMana : Bool := false)
+    (extraGenericCost : Nat := 0) : Game :=
   let clearCkpt (g : Game) : Game :=
     if g.hasProposalScope then g.change .clearProposalScope else g
   match g.findObject? id with
   | none => (clearCkpt g).logMsg "There is no card to cast"
   | some o =>
-    if !isCastableObject o then
+    if !isCastableObject o && !(o.isCopy && !o.printed.isToken && o.zone != .stack && o.zone != .battlefield) then
       (clearCkpt g).logMsg s!"{g.name o} can't be cast"
     else
     let rawFace := g.baseCard o
@@ -1141,11 +1143,12 @@ def castAsPartOfResolution (g : Game) (p : PlayerId) (id : ObjectId)
       if withoutManaCost then none
       else g.paidResolutionOrigPerm? p o ignoreTiming (face? := some rawFace)
     let enforceExistingPerm := onlyExplicitPerm || o.isCopy
-    let payLifeOnlyUnpayable :=
-      !withoutManaCost && enforceExistingPerm && rawPerm.isNone && hasPayLifePerm && !hasNonPayLifePerm &&
-        !g.canPayLife p (g.objectManaValue o)
+    let payLifeUnpayable :=
+      !withoutManaCost && !g.canPayLife p (g.objectManaValue o) &&
+        (payLifeInsteadOfMana ||
+          (enforceExistingPerm && rawPerm.isNone && hasPayLifePerm && !hasNonPayLifePerm))
     let forcedPerm :=
-      withoutManaCost ||
+      withoutManaCost || payLifeInsteadOfMana ||
         (enforceExistingPerm && hasPayLifePerm && !hasNonPayLifePerm) ||
         rawPerm.any (fun pm =>
           pm.withoutManaCost || pm.payLifeEqualManaValue || pm.prepareSource.isSome)
@@ -1178,7 +1181,7 @@ def castAsPartOfResolution (g : Game) (p : PlayerId) (id : ObjectId)
       (clearCkpt g).logMsg "During combat, players can't cast spells (Yuriko, Blade of the Mighty)"
     else if g.opponentsCantCastOnActiveTurn p then
       (clearCkpt g).logMsg "Opponents can't cast spells during that player's turn"
-    else if payLifeOnlyUnpayable then
+    else if payLifeUnpayable then
       (clearCkpt g).logMsg s!"{(g.player p).name} can't pay {g.objectManaValue o} life to cast {rawFace.name} (CR 119.4)"
     else if g.isLand o && !canMorph then
       (clearCkpt g).logMsg s!"{g.name o} can't be cast"
@@ -1196,21 +1199,30 @@ def castAsPartOfResolution (g : Game) (p : PlayerId) (id : ObjectId)
         (g.paidResolutionOrigPerm? p o ignoreTiming (face? := some rawFace)).filter (·.withoutManaCost)
       let origPerm : Option PlayPermission :=
         if withoutManaCost then
-          match freePerm? with
-          | some pm =>
-            some { pm with
-              withoutManaCost := true
-              payLifeEqualManaValue := false
-              ignoreTiming := pm.ignoreTiming || ignoreTiming }
-          | none =>
-            some { player := p, withoutManaCost := true, ignoreTiming := ignoreTiming }
+          let basePm :=
+            match freePerm? with
+            | some pm =>
+              { pm with
+                withoutManaCost := true
+                payLifeEqualManaValue := false
+                ignoreTiming := pm.ignoreTiming || ignoreTiming }
+            | none =>
+              { player := p, withoutManaCost := true, ignoreTiming := ignoreTiming }
+          some { basePm with
+            anyMana := basePm.anyMana || anyMana
+            extraGenericCost := basePm.extraGenericCost + extraGenericCost }
         else
-          some (rawPerm.getD { player := p, ignoreTiming := ignoreTiming })
+          let basePm := rawPerm.getD { player := p, ignoreTiming := ignoreTiming }
+          some { basePm with
+            payLifeEqualManaValue := basePm.payLifeEqualManaValue || payLifeInsteadOfMana
+            anyMana := basePm.anyMana || anyMana
+            extraGenericCost := basePm.extraGenericCost + extraGenericCost }
       let altCostUsed :=
         withoutManaCost ||
           origPerm.any (fun pm => pm.withoutManaCost || pm.payLifeEqualManaValue)
       let way : CastWay :=
         if withoutManaCost then .alternative "withoutManaCost"
+        else if origPerm.any (·.payLifeEqualManaValue) then .alternative "pay life"
         else if rawPerm.isSome then .alternative "permission"
         else .normal
       match g.beginSpellProposal {

@@ -12,15 +12,6 @@ ability whose total cost is being determined and paid
 
 namespace Mtg.Engine
 
-/-- A target chosen while casting a spell or putting an ability on the stack
-(CR 115). -/
-inductive Target where
-  | player (id : PlayerId)
-  | permanent (id : ObjectId)
-  /-- A card in a graveyard or a spell on the stack (CR 404 / 115.1). -/
-  | card (id : ObjectId)
-deriving DecidableEq, Hashable, Inhabited, BEq
-
 /-- A spell or ability on the stack (CR 405). Last array element is the top. -/
 structure StackEntry where
   objectId : ObjectId
@@ -41,6 +32,8 @@ structure StackEntry where
   skippedOptionalSlots : Array Nat := #[]
   /-- Delayed trigger payload when this stack entry is a CR 603.7 delayed triggered ability. -/
   delayedTrigger : Option (DelayedTriggerKind × EventCause) := none
+  /-- Lexical `stepEnv` propagated from a fired CR 603.7 `DelayedTrigger`. -/
+  delayedStepEnv : Array (VarId × StepOutcome) := #[]
   /-- Trigger or activation parameter / last-known power carried by this stack entry (CR 113.7a / 608.2h). -/
   lastKnownPower : Option Int := none
   /-- Trigger parameter / last-known toughness carried by this stack entry (CR 113.7a / 608.2h). -/

@@ -49,15 +49,17 @@ def stepInterpCont (g : Game) (ctx : InterpCtx) (queue : Array Instruction)
   | .afterDiscoverCast p hitId missed cause =>
     let env := interpEnv g ctx
     if (g.findObject? hitId).any (·.zone == .exile) then
-      let (g1, paused) := g.withBatchReturn (some cause) fun g =>
-        let g := execMoveLoopStep g env ctx #[hitId] (.hand .owner) .put {} cause
-        (g, g.sbaPaused)
+      let (g1, (cs, paused)) := g.withBatchReturn (some cause) fun g =>
+        let (g', cs) := execMoveLoopStep g env ctx #[hitId] (.hand .owner) .put {} cause
+        (g', (cs, g'.sbaPaused))
       g := g1
       if !missed.isEmpty then
-        if paused then
+        if paused || !cs.isEmpty then
           stack := stack.push (.afterRevealUntil p missed false #[] cause)
         else
           g := g.restBottomCards p missed false (cause := some cause)
+      if !cs.isEmpty then
+        stack := stack ++ cs
     else if !missed.isEmpty then
       g := g.restBottomCards p missed false (cause := some cause)
   | .bindClose v startEventIdx stepEffectId body override? =>
@@ -234,18 +236,17 @@ def stepInterpCont (g : Game) (ctx : InterpCtx) (queue : Array Instruction)
             stack := stack.push (.afterRevealUntil p restIds (rest == .shuffleIntoLibrary) #[] cause (some rest))
             g := g.enterFromNickFury p id (cause := some cause)
             if g.sbaPaused then
-              stack := stack.push (.afterPutToBattlefield id false { mayTransformOnEnter := true } cause)
+              stack := stack.push (.afterPutToBattlefield id false { mayTransformOnEnter := true } cause true)
             else if g.stillInGame p then
               if let some o := g.followMovedToZone? id (· == .battlefield) then
-                if (g.baseCard o).otherFace.isSome && !g.cantTransform o then
-                  ctx := { ctx with triggerSubjectId := some o.id }
-                  stack := stack.push (.onBoolChoice (.permanent (.transform .triggerSubject)) .noop)
-                  g := g.beginResolutionChoice p
-                    (.chooseBool "transform it (accept), or decline" (defaultAns := .decline) (sourceId := some o.id))
-                    s!"{(g.player p).name} may transform {g.name o}"
+                let (g1, cont?) := maybePromptTransformEntered g ctx o.id { mayTransformOnEnter := true } cause
+                g := g1
+                if let some cont := cont? then
+                  stack := stack.push cont
           | none =>
             stack := pushRests stack #[]
         else
+          let mut moveCs : Array InterpCont := #[]
           if !liveChosen.isEmpty then
             if revealTaken then
               g := g.record (GameEvent.revealed g.turnNumber p liveChosen (cause := some cause))
@@ -253,12 +254,12 @@ def stepInterpCont (g : Game) (ctx : InterpCtx) (queue : Array Instruction)
                 match g.findObject? id with
                 | some c => g.logMsg s!"{(g.player p).name} reveals {g.name c}"
                 | none => g) g
-            let (g1, _) := g.withBatchReturn (some cause) fun g =>
-              let g := execMoveLoopStep g env ctx liveChosen dest .put mods cause
-              (g, g.sbaPaused)
-            g := g1
-          stack := pushRests stack liveChosen
+            let (g1, cs) := g.withBatchReturn (some cause) fun g =>
+              execMoveLoopStep g env ctx liveChosen dest .put mods cause
+            g := g1; moveCs := cs
+          stack := pushRests stack liveChosen ++ moveCs
       | _ =>
+        let mut moveCs : Array InterpCont := #[]
         if !liveChosen.isEmpty then
           if revealTaken then
             g := g.record (GameEvent.revealed g.turnNumber p liveChosen (cause := some cause))
@@ -266,11 +267,10 @@ def stepInterpCont (g : Game) (ctx : InterpCtx) (queue : Array Instruction)
               match g.findObject? id with
               | some c => g.logMsg s!"{(g.player p).name} reveals {g.name c}"
               | none => g) g
-          let (g1, _) := g.withBatchReturn (some cause) fun g =>
-            let g := execMoveLoopStep g env ctx liveChosen dest .put mods cause
-            (g, g.sbaPaused)
-          g := g1
-        stack := pushRests stack liveChosen
+          let (g1, cs) := g.withBatchReturn (some cause) fun g =>
+            execMoveLoopStep g env ctx liveChosen dest .put mods cause
+          g := g1; moveCs := cs
+        stack := pushRests stack liveChosen ++ moveCs
     | .splitPilesChoose splitter pileChooser looked chosenDest otherDest cause =>
       let pile1 := ids.filter fun id => (g.findObject? id).isSome
       let pile2 := looked.filter fun id => !pile1.contains id && (g.findObject? id).isSome
@@ -349,15 +349,27 @@ def stepInterpCont (g : Game) (ctx : InterpCtx) (queue : Array Instruction)
     | .moveObjects dest verb mods linkedExileSrcIds cause discardChooser? =>
       if !ids.isEmpty then
         let env := interpEnv g ctx
-        let (g1, paused) := g.withBatchReturn (some cause) fun g =>
-          let g := execMoveLoopStep g env ctx ids dest verb mods cause discardChooser?
-          (g, g.sbaPaused)
+        let (g1, (cs, paused)) := g.withBatchReturn (some cause) fun g =>
+          let (g', cs) := execMoveLoopStep g env ctx ids dest verb mods cause discardChooser?
+          (g', (cs, g'.sbaPaused))
         g := g1
         if !linkedExileSrcIds.isEmpty then
-          if paused then
+          if paused || !cs.isEmpty then
             stack := stack.push (.unlinkExileAfterMove linkedExileSrcIds ids)
           else
             g := unlinkExileIds g linkedExileSrcIds ids
+        match dest, mods.grantPlayPerm? with
+        | .exile, some gp =>
+          if gp.castNow && !gp.copyAndCast then
+            if paused || !cs.isEmpty then
+              stack := stack.push (.afterExileCastNow ids gp cause)
+            else
+              let exiledCards := ids.filterMap fun oid =>
+                g.followMovedToZone? oid (· == .exile)
+              g := offerResolutionCastOrPlay g env ctx exiledCards gp cause
+        | _, _ => pure ()
+        if !cs.isEmpty then
+          stack := stack ++ cs
     | .sacrificeObjects chooser cause =>
       let validIds := ids.filter fun id =>
         (g.findObject? id).any fun o => o.isOnBattlefield && !g.cantSacrificeObject chooser o
@@ -397,8 +409,10 @@ def stepInterpCont (g : Game) (ctx : InterpCtx) (queue : Array Instruction)
       | none =>
         if g.stillInGame pileChooser then
           let env := interpEnv g ctx
-          g := g.withBatch (some cause) fun g =>
+          let (g1, cs) := g.withBatchReturn (some cause) fun g =>
             execMoveLoopStep g env ctx liveLooked chosenDest .put {} cause
+          g := g1
+          if !cs.isEmpty then stack := stack ++ cs
   | .afterSplitPilePick pile1 pile2 chosenDest otherDest cause choosePile1? =>
     let pickedPile1 := choosePile1?.getD true
     let chosenPile := (if pickedPile1 then pile1 else pile2).filter fun id => (g.findObject? id).isSome
@@ -409,8 +423,10 @@ def stepInterpCont (g : Game) (ctx : InterpCtx) (queue : Array Instruction)
       if !otherPile.isEmpty then
         stack := stack.push (.afterMoveLoop otherPile otherDest .put {} cause)
       if !chosenPile.isEmpty then
-        g := g.withBatch (some cause) fun g =>
+        let (g1, cs) := g.withBatchReturn (some cause) fun g =>
           execMoveLoopStep g env ctx chosenPile chosenDest .put {} cause
+        g := g1
+        if !cs.isEmpty then stack := stack ++ cs
   | .collectPlayersChoice mode currentPlayer? rest chosen deliveredObjects? deliveredBool? =>
     let mut allChosen := chosen
     match mode with
@@ -674,19 +690,19 @@ def stepInterpCont (g : Game) (ctx : InterpCtx) (queue : Array Instruction)
       if let some sid := sourceId then
         g := g.record (GameEvent.optionalOnceActed g.turnNumber p sid)
       g := g.logMsg "The Sensational She-Hulk deals damage (only once each turn)"
-  | .afterPutToBattlefield fromId fromGyOrExile mods cause =>
-    if mods.mayTransformOnEnter then
-      if g.stillInGame ctx.controller then
-        if let some o := g.followMovedToZone? fromId (· == .battlefield) then
-          if (g.baseCard o).otherFace.isSome && !g.cantTransform o then
-            ctx := { ctx with triggerSubjectId := some o.id }
-            stack := stack.push (.onBoolChoice (.permanent (.transform .triggerSubject)) .noop)
-            g := g.beginResolutionChoice ctx.controller
-              (.chooseBool "transform it (accept), or decline" (defaultAns := .decline) (sourceId := some o.id))
-              s!"{(g.player ctx.controller).name} may transform {g.name o}"
+  | .afterPutToBattlefield fromId fromGyOrExile mods cause skipFinish =>
+    if skipFinish then
+      if let some o := g.followMovedToZone? fromId (· == .battlefield) then
+        let (g1, cont?) := maybePromptTransformEntered g ctx o.id mods cause
+        g := g1
+        if let some cont := cont? then
+          stack := stack.push cont
     else
       let env := interpEnv g ctx
-      g := finishPutToBattlefield g env ctx fromId fromGyOrExile mods cause
+      let (g1, cont?) := finishPutToBattlefield g env ctx fromId fromGyOrExile mods cause
+      g := g1
+      if let some cont := cont? then
+        stack := stack.push cont
   | .afterExileReturnBriefly dstP fromId cardName returnable cause tapped mods =>
     g := finishExileReturnBriefly g ctx dstP fromId cardName returnable cause tapped mods
   | .afterReturnTappedEndStepExile dstP fromId cardName cause tapped mods =>
@@ -727,11 +743,15 @@ def stepInterpCont (g : Game) (ctx : InterpCtx) (queue : Array Instruction)
       stack := stack ++ conts
   | .afterMoveLoop remainingIds dest verb mods cause discardChooser? =>
     let env := interpEnv g ctx
-    if g.currentBatch.isSome then
-      g := execMoveLoopStep g env ctx remainingIds dest verb mods cause discardChooser?
-    else
-      g := g.withBatch (some cause) fun g =>
+    let (g1, cs) :=
+      if g.currentBatch.isSome then
         execMoveLoopStep g env ctx remainingIds dest verb mods cause discardChooser?
+      else
+        g.withBatchReturn (some cause) fun g =>
+          execMoveLoopStep g env ctx remainingIds dest verb mods cause discardChooser?
+    g := g1
+    if !cs.isEmpty then
+      stack := stack ++ cs
   | .afterDamageBatch remaining srcName srcSnap? startEventIdx cause
       oppOnlyCtrl? logIllegalSlot trackExcess accumExcess pendingExcess? =>
     let (g1, ex, paused) := dealDamageBatchStep g ctx remaining srcName srcSnap? startEventIdx cause
@@ -788,15 +808,55 @@ def stepInterpCont (g : Game) (ctx : InterpCtx) (queue : Array Instruction)
         execImmediateFlickerReturnLoop g ctx rem allReturn mods exileAtEndStep briefLog cause preBf
   | .afterImmediateFlickerPostReturn returned mods exileAtEndStep briefLog cause =>
     g := finishImmediateFlickerPostReturn g ctx returned mods exileAtEndStep briefLog cause
-  | .afterRevealUntilExileLoop p matchPred limit hits cause pendingTop? =>
-    let (g1, ov?, nextCont?) :=
-      execRevealUntilExileLoop g ctx p matchPred limit hits cause pendingTop?
+  | .afterRevealUntilExileLoop p remPids matchPred limit hits missed done action rest chooser cause pendingTop? =>
+    let (g1, ov?, conts) :=
+      execRevealUntilExileLoop g ctx p remPids matchPred limit hits missed done action rest chooser cause pendingTop?
     g := g1
     if let some ov := ov? then
       let (g2, st') := deliverStepOutcomeOverride g stack ov
       g := g2; stack := st'
-    if let some cont := nextCont? then
-      stack := stack.push cont
+    if !conts.isEmpty then
+      stack := stack ++ conts
+  | .afterInspectBattlefieldMove startEventIdx =>
+    let placedIds : Array ObjectId := (g.events.extract startEventIdx g.events.size).filterMap fun e =>
+      match e.change with
+      | .rules (.zone (.moved _ after _ .battlefield ..)) => after.id
+      | _ => none
+    let ov : StepOutcome := {
+      objects := placedIds
+      movedCount := placedIds.size
+      succeeded := !placedIds.isEmpty
+    }
+    let (g2, st') := deliverStepOutcomeOverride g stack ov
+    g := g2; stack := st'
+  | .afterExileMove fromId cardName mods cause =>
+    let env := interpEnv g ctx
+    g := finishExileMove g env ctx fromId cardName mods cause
+  | .afterExileCastNow origIds gp cause =>
+    let env := interpEnv g ctx
+    let exiledCards := origIds.filterMap fun oid =>
+      g.followMovedToZone? oid (· == .exile)
+    g := offerResolutionCastOrPlay g env ctx exiledCards gp cause
+  | .afterLibraryTopBottom oid whose topPos verb mods cause chosenIdx? =>
+    if let some o := g.findObject? oid then
+      if o.isOnBattlefield then
+        let env := interpEnv g ctx
+        let pos := if chosenIdx?.getD 0 == 0 then topPos else .bottom
+        g := g.withBatch (some cause) fun g =>
+          match g.findObject? o.id with
+          | some cur => finishLibraryPlacement g env cur whose pos verb mods cause
+          | none => g
+  | .afterMayTransform oid cause answer? =>
+    if answer?.getD false then
+      if let some o := g.findObject? oid then
+        if o.isOnBattlefield then
+          g := g.transformPermanent ctx.controller (some o.id) (cause := some cause)
+  | .afterAssimilateLoop remainingIds linkToSource cause pendingFrom? =>
+    if g.currentBatch.isSome then
+      g := execAssimilateObjectsStep g ctx remainingIds linkToSource cause pendingFrom?
+    else
+      g := g.withBatch (some cause) fun g =>
+        execAssimilateObjectsStep g ctx remainingIds linkToSource cause pendingFrom?
   | .afterRandomObject action chosenId? =>
     match action with
     | .discard p =>
