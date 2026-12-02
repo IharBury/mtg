@@ -39,42 +39,12 @@ def withLegalTarget (g : Game) (legal : Array Target) (targets : Array Target)
   | some t =>
     if legal.contains t then f g t else g.illegalAbilityTarget t
 
-/-- Apply `f` to a still-legal permanent target. -/
-def withLegalPermanentTarget (g : Game) (legal : Array Target) (targets : Array Target)
-    (f : Game → GameObject → Game) (missing : Option String := none) : Game :=
-  g.withLegalTarget legal targets (fun g t =>
-    match t with
-    | Target.permanent oid =>
-      match g.findObject? oid with
-      | none => g.logMsg "The target is no longer in play"
-      | some o => f g o
-    | Target.player _ | Target.card _ => g.logMsg "The target is no longer legal")
-    missing
-
 /-- Apply `f` when the announced target is still legal for `spec` (CR 608.2b / 115.5). -/
 def withLegalSpecTarget (g : Game) (controller : PlayerId) (spec : TargetSpec)
     (targets : Array Target) (f : Game → Target → Game)
     (sourceId : Option ObjectId := none) (missing : Option String := none) : Game :=
   let stackSelf := g.resolvingAbility.orElse (fun _ => g.resolvingSpell)
   g.withLegalTarget (g.legalTargetsForSpec controller spec sourceId stackSelf) targets f missing
-
-/-- Apply `f` to a still-legal permanent target of `spec`. -/
-def withLegalSpecPermanent (g : Game) (controller : PlayerId) (spec : TargetSpec)
-    (targets : Array Target) (f : Game → GameObject → Game)
-    (sourceId : Option ObjectId := none) (missing : Option String := none) : Game :=
-  let stackSelf := g.resolvingAbility.orElse (fun _ => g.resolvingSpell)
-  g.withLegalPermanentTarget (g.legalTargetsForSpec controller spec sourceId stackSelf) targets f
-    missing
-
-/-- Apply `f` to a still-legal player target of `spec`. -/
-def withLegalSpecPlayer (g : Game) (controller : PlayerId) (spec : TargetSpec)
-    (targets : Array Target) (f : Game → PlayerId → Game)
-    (sourceId : Option ObjectId := none) (missing : Option String := none) : Game :=
-  g.withLegalSpecTarget controller spec targets (fun g tgt =>
-    match tgt with
-    | Target.player pid => f g pid
-    | Target.permanent _ | Target.card _ => g.logMsg "The target is no longer legal")
-    sourceId missing
 
 /-- Whether `t` is still a legal target for the `i`th instance of “target”
 of `spec` (CR 608.2b), accounting for `g.resolvingSkippedSlots` when optional
@@ -115,63 +85,15 @@ def effectSourceName (g : Game) (sourceId : Option ObjectId) : String :=
 def resolvingAbilityObject? (g : Game) : Option GameObject :=
   g.resolvingAbility.bind g.findObject?
 
-/-- Put `o` on the top (`top`) or bottom of its owner's library, deferring the
-log across `Pending.chooseReplacement` and emitting it only if `o` actually
-arrives in `.library owner`. -/
-def putOnOwnerLibrary (g : Game) (o : GameObject) (top : Bool) : Game :=
-  let side := if top then "top" else "bottom"
-  let name := g.name o
-  let owner := o.owner
-  let pos : LibraryPosition := if top then .top else .bottom
-  let (g, _) := g.move o.id (.library owner) none (libraryPosition := some pos)
-  if let .chooseReplacement .. := g.pending then
-    g.chainWork (.finishPostStep (.logPutOnOwnerLibrary o.id owner name top))
-  else if (g.followMovedToZone? o.id (· == .library owner)).isSome then
-    g.logMsg s!"{(g.player owner).name} puts {name} on the {side} of their library"
-  else g
-
-/-- Untap permanent `o` during resolution, respecting replacement pauses and
-"can't become untapped" restrictions (CR 701.26). -/
-def untapPermanentLogged (g : Game) (o : GameObject)
-    (sourceId : Option ObjectId := none) : Game :=
-  if g.sbaPaused || (match g.pending with | .chooseReplacement .. => true | _ => false) then
-    let baseCause :=
-      g.resolveOptionalCause none (fallbackSrc := sourceId) (fallbackCtrl := g.controllerOf o)
-        (defaultCause := .turnBased .untapAll)
-    g.chainWork (.untapPermanent o.id false true (some baseCause))
-  else if g.hostCantBecomeUntapped o then
-    g.logMsg s!"{g.name o} can't become untapped"
-  else if !o.status.tapped then
-    g.logMsg s!"{g.name o} is already untapped"
-  else
-    let baseCause :=
-      g.resolveOptionalCause none (fallbackSrc := sourceId) (fallbackCtrl := g.controllerOf o)
-        (defaultCause := .turnBased .untapAll)
-    g.untapPermanent o (cause := some baseCause)
-
 /-- Make `o` lose indestructible until end of turn. -/
 def loseIndestructibleUntilEot (g : Game) (o : GameObject) : Game :=
   let g := g.createEffect (.loseIndestructibleUntilEot o.id)
   g.logMsg s!"{g.name o} loses indestructible until end of turn"
 
-/-- Tap `o` and put a stun counter on it (Ruling 764: an already tapped permanent
-still receives the stun counter). -/
-def tapAndStunPermanent (g : Game) (o : GameObject)
-    (sourceId : Option ObjectId := none) : Game :=
-  let cause := g.resolveOptionalCause none (fallbackSrc := sourceId) (fallbackCtrl := g.controllerOf o)
-  g.withBatch (some cause) fun g =>
-    let g := if o.status.tapped then g else g.becomeTapped o (cause := some cause)
-    let cur := g.object! o.id
-    g.putCountersDeferredLog cur.id .stun 1 (g.controllerOf cur) .isPutOn (cause := some cause)
-
 /-- Set `o`'s base power and toughness to `pw`/`tw` until end of turn. -/
 def setBasePTUntilEotLogged (g : Game) (o : GameObject) (pw tw : Int) : Game :=
   let g := g.createEffect (.setBasePTUntilEot o.id (pw, tw))
   g.logMsg s!"{g.name o} has base power and toughness {pw}/{tw} until end of turn"
-
-/-- Double `o`'s power and toughness until end of turn (CR 701.10). -/
-def doublePowerAndToughness (g : Game) (o : GameObject) : Game :=
-  g.pumpPermanent o (g.power o) (g.toughness o)
 
 /-- Start surveilling `n` during resolution (CR 701.25): look at the top
 `n` cards, put any number into the graveyard and the rest back on top in any
@@ -328,26 +250,18 @@ def wasPermanentDestroyed (g : Game) (id : ObjectId) : Bool :=
 
 /-- Destroy each permanent in `remainingIds` sequentially inside an open or
 standalone batch, pausing on `Pending.chooseReplacement` or `sbaPaused` and
-optionally gaining life per destroyed permanent (`obGainLifeFor`) or logging
-`logMsgAfter` once all finish. -/
+optionally logging `logMsgAfter` once all finish. -/
 def destroyPermanentsLoop (g : Game) (remainingIds : Array ObjectId)
-    (allCandidates : Array ObjectId := #[])
-    (countNote : Bool := false)
-    (obGainLifeFor : Option PlayerId := none)
     (logMsgAfter : Option String := none)
     (preBattlefield : Option (Array GameObject) := none)
     (cause : Option EventCause := none) : Game :=
   if g.sbaPaused then
     g.chainWork
-      (.destroyPermanentsLoop remainingIds allCandidates countNote
-        obGainLifeFor logMsgAfter preBattlefield cause)
+      (.destroyPermanentsLoop remainingIds logMsgAfter preBattlefield cause)
   else
     let runLoop (g : Game) : Game := Id.run do
       let mut g := g
       let preBf := preBattlefield.getD g.battlefield
-      let allCands :=
-        if allCandidates.isEmpty && (countNote || obGainLifeFor.isSome) then remainingIds
-        else allCandidates
       for i in [0:remainingIds.size] do
         let id := remainingIds[i]!
         match g.findObject? id with
@@ -356,20 +270,11 @@ def destroyPermanentsLoop (g : Game) (remainingIds : Array ObjectId)
             g := g.destroyPermanent o (cause := cause) (preBattlefield := some preBf)
             if g.sbaPaused then
               let rem := remainingIds.extract (i + 1) remainingIds.size
-              if !rem.isEmpty || obGainLifeFor.isSome || logMsgAfter.isSome then
+              if !rem.isEmpty || logMsgAfter.isSome then
                 g := g.chainWork
-                  (.destroyPermanentsLoop rem allCands countNote
-                    obGainLifeFor logMsgAfter (some preBf) cause)
+                  (.destroyPermanentsLoop rem logMsgAfter (some preBf) cause)
               return g
         | none => pure ()
-      let destroyedCount :=
-        if obGainLifeFor.isSome then
-          allCands.foldl (fun acc id =>
-            if g.wasPermanentDestroyed id then acc + 1 else acc) 0
-        else 0
-      if let some pid := obGainLifeFor then
-        if destroyedCount > 0 then
-          g := g.gainLife pid destroyedCount (cause := cause)
       if let some msg := logMsgAfter then
         g := g.logMsg msg
       return g
@@ -921,16 +826,6 @@ partial def exileOpponentLibrariesLoop (g : Game) (remainingOpps : Array PlayerI
           if (g.followMovedToZone? cid (· == .exile)).isSome then
             anyMoved := true
   return g
-
-def destroyCreaturesByManaParity (g : Game) (sourceId : Option ObjectId) (even : Bool) : Game :=
-  let preBf := g.battlefield
-  let ids := (preBf.filter (fun o =>
-    some o.id != sourceId && g.isCreature o &&
-      ((g.objectManaValue o % 2 == 0) == even))).map (·.id)
-  let quality := if even then "even" else "odd"
-  let g := g.logMsg s!"Destroy each other creature with {quality} mana value"
-  g.withBatch none fun g =>
-    g.destroyPermanentsLoop ids (preBattlefield := some preBf)
 
 /-- Return each still-present permanent in `remainingIds` to its owner's hand
 sequentially inside an open or standalone batch, pausing on

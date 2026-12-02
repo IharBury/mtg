@@ -728,7 +728,7 @@ unified CR 614.12 / 616.1 ETB replacement pipeline. -/
     -- Clear initial cast Ward trigger so we measure only the copy's retarget delta
     let g := g.change (.waitingTriggers #[])
     let origStackId := (g.stack.filter (fun se => (g.object! se.objectId).name == "Phase12 Twin Frost"))[0]!.objectId
-    let gCopied := g.copyStackSpell (g.object! origStackId) me
+    let gCopied := (g.copyStackSpellWithId (g.object! origStackId) me).1
     let copyId := gCopied.stack.back!.objectId
     let baseStackSize := gCopied.stack.size
     let gRetargetNonWard :=

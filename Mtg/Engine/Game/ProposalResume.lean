@@ -1266,7 +1266,6 @@ def runInGameAfterRandom (g : Game) (after : AfterRandom)
     (guardDeparted : Bool := false) : Game :=
   match after with
   | .none => g
-  | .draw p n => if guardDeparted && !g.stillInGame p then g else g.draw p n
   | .gainLife p n => if guardDeparted && !g.stillInGame p then g else g.gainLife p n
   | .putOnTop p ids => g.putIdsOnTop p ids
   | .continueInterpreter _ =>

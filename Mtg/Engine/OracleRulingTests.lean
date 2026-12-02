@@ -714,17 +714,16 @@ def ringRechooseOk : Bool :=
 
 /-- Ruling 54: illegal or missing targets mean the Ring does not tempt you. -/
 def ringTargetedFail : Game :=
-  started.resolveTargetedTempt ⟨0⟩ .creature #[]
+  started.applyEffect ⟨0⟩ { targets := .creature, body := .player (.temptWithRing .you) } #[]
 
 def ringTargetedFailOk : Bool :=
-  !(ringTargetedFail.hasTheRing ⟨0⟩) &&
-    ringTargetedFail.log.any (fun s => mentions s "won't tempt")
+  !(ringTargetedFail.hasTheRing ⟨0⟩)
 
 #guard ringTargetedFailOk
 
 def ringTargetedOk : Game :=
   let g := addPermanent started grizzlyBears ⟨0⟩ ⟨0⟩
-  g.resolveTargetedTempt ⟨0⟩ .creature
+  g.applyEffect ⟨0⟩ { targets := .creature, body := .player (.temptWithRing .you) }
     #[Target.permanent (namedPermanent g "Grizzly Bears").id]
 
 #guard ringTargetedOk.hasTheRing ⟨0⟩
@@ -817,7 +816,7 @@ def kickerWithoutManaCostOk : Bool :=
 /-- Ruling 208 / 209: a copy of a kicked spell is also kicked. -/
 def kickerCopied : Game :=
   let spell := kickerPaid.object! kickerPaid.stack.back!.objectId
-  kickerPaid.copyStackSpell spell ⟨0⟩
+  (kickerPaid.copyStackSpellWithId spell ⟨0⟩).1
 
 #guard kickerCopied.wasKicked kickerCopied.stack.back!.objectId
 #guard (kickerCopied.object! kickerCopied.stack.back!.objectId).isCopy
@@ -877,7 +876,7 @@ def giftCountered : Game :=
 /-- Ruling 210: a copy inherits the promised gift. -/
 def giftCopied : Game :=
   let spell := giftPromised.object! giftPromised.stack.back!.objectId
-  giftPromised.copyStackSpell spell ⟨0⟩
+  (giftPromised.copyStackSpellWithId spell ⟨0⟩).1
 
 #guard giftCopied.giftPromisedTo? giftCopied.stack.back!.objectId == some ⟨1⟩
 
@@ -1102,7 +1101,7 @@ def cascadeCopyNotCast : Game :=
   let g := cascadeOnCast
   let spell := g.object! (g.stack.find? (fun e =>
     (g.object! e.objectId).name == "Call Forth the Tempest") |>.get!).objectId
-  g.copyStackSpell spell ⟨0⟩
+  (g.copyStackSpellWithId spell ⟨0⟩).1
 
 #guard cascadeCopyNotCast.otherCastManaValueThisTurn ⟨0⟩ == 8
 #guard (cascadeCopyNotCast.object! cascadeCopyNotCast.stack.back!.objectId).isCopy

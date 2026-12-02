@@ -616,7 +616,7 @@ step (CR 702.176, ruling 970). -/
       match created.find? (fun (_, e) => e == .notACreature permId) with
       | none => false
       | some (eid1, _) =>
-        let g3 := g2.removeAllCountersFrom permId
+        let g3 := g2.recordRemoveCountersMulti permId (g2.object! permId).status.toCounterBag
         let g4 := g3.putCountersExceptPlusOne permId { counters := #[(.time, 2)] }
         let created4 := (GameEvent.createdEffectsWithId g4.events).filter (fun (id, e) =>
           id != eid1 && e == .notACreature permId)
@@ -1006,7 +1006,7 @@ chosen piles/targets; a resolving pump has cause `.oneShotEffect`; a cleanup
   let gBeholdEff :=
     ((quiet g0).becomeTapped (g0.object! b.id)
       (cause := some (.oneShotEffect (some ⟨g0.nextEffectId⟩) (some b.id) (some me)))).withResolvingContext
-      (some b.id) me (fun g => g.beholdAndMaybeUntap me b.id .bear)
+      (some b.id) me (fun g => (g.beholdQuality me .bear).untapPermanent (g.object! b.id))
   let gScry0 := (quiet miniAfterDraw).beginScry me 2
   let looked := gScry0.scryLookedIds me 2
   let topChoice := #[looked[0]!]
@@ -1018,7 +1018,7 @@ chosen piles/targets; a resolving pump has cause `.oneShotEffect`; a cleanup
   let libAfter := (gScryDone.player me).library
   let gMana := ((quiet miniAfterDraw).addMana me (.colored .red) 2).emptyManaPools
   let gCombat := ((quiet g0).markAttacking b.id).clearCombat
-  g1.qualityWasBeheld me .bear &&
+  (g1.beheldQualities me).contains .bear &&
     g1.beheldQualities me == #[.bear] &&
     (g2.object! b.id).status.phasedOut &&
     !(g3.object! b.id).status.phasedOut &&
@@ -1419,11 +1419,11 @@ before the next upkeep keep each batch's delayed `.oneShotEffect` cause (CR 603.
   -- 2. Kang's extra turn: delayed .oneShotEffect cause on creation, .cleanupClear on expiry
   let effBeforeExtra := g0.nextEffectId
   let gExtraQueued :=
-    g0.applyAbilityEffect me { body := .turn (.extraTurn .you) } #[] (some h.id)
+    g0.applyAbilityEffect me { body := .turn (.extraTurn .you (some (.player (.forbidAbilityActivation .any .powerUp)))) } #[] (some h.id)
   let storedExtraCause? : Option EventCause :=
     gExtraQueued.events.findSome? (fun e =>
       match e.change with
-      | .rules (.turn (.extraTurnAdded _)) => e.cause?
+      | .rules (.turn (.extraTurnAdded _ _ _)) => e.cause?
       | _ => none)
   let gExtraStarted := gExtraQueued.startNextTurn
   let gExtraClearedEot := (quiet gExtraStarted).clearEOT
@@ -1970,7 +1970,7 @@ across all constituent moves, transforms, and continuous-effect creations
   let gGrimaPending :=
     gGrimaSetup.withResolvingContext (some h.id) me (fun g =>
       let (g, c) := g.allocDelayedCause (some me)
-      g.exileUntilInstantOrSorceryLoop me me true (cause := some c))
+      g.exileUntilInstantOrSorceryLoop me me (cause := some c))
   let gGrimaDeclined :=
     match gGrimaPending.answerResolutionChoice me .decline with
     | .ok g' => g'
@@ -2574,14 +2574,15 @@ triggers once, while sequential batches fire them once per batch. -/
       triggeredAbilities := #[TriggeredAbility.ofPattern (.discard .any) (Instruction.drawFixed 1)
         (grouping := .perPlayerInBatch)] }
   let gDisc0 := quiet (addPermanent miniAfterDraw discardWatcher me me)
-  let gDisc1 := gDisc0.discardEntireHand me
+  let discHandEff : Effect := { body := .moveZone (.inZones (.handOf .you) .anyObject) .graveyard .discard }
+  let gDisc1 := gDisc0.applyEffect me discHandEff #[]
   let discEvents1 := gDisc1.events.filter (fun e =>
     match e.change with
     | .rules (.zone (.moved _ _ (.hand _) (.graveyard _) .discard ..)) => true
     | _ => false)
   let discTrig1 := gDisc1.waitingTriggers.filter (·.pattern == .discard .any)
   let gDiscBoth := gDisc0.withBatch none (fun g =>
-    (g.discardEntireHand me).discardEntireHand opp)
+    (g.applyEffect me discHandEff #[]).applyEffect opp discHandEff #[])
   let discTrigBoth := gDiscBoth.waitingTriggers.filter (·.pattern == .discard .any)
   -- 2. Unified +1/+1 counter put on printed entersWithPlusOneCounters and .explore + Doc Samson
   let insectWatcher : CardDef :=

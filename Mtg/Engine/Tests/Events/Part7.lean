@@ -992,7 +992,7 @@ section Phase36Item4EventAlignment
     !gSelf0.costPickAllows p0 (some selfHand.id) discNonlandPick selfHand (discardOrExileHandSource := true) &&
     !gSelf0.costPickAllows p0 (some selfHand.id) discLegPick selfHand (discardOrExileHandSource := true) &&
     !gSelf0.costPickAllows p0 (some selfHand.id) discLegSamePick selfHand (discardOrExileHandSource := true) &&
-    !gSelf0.costPickAllows p0 (some selfHand.id) .sacrificeArtifactOrDiscardNonland selfHand (discardOrExileHandSource := true) &&
+    !gSelf0.costPickAllows p0 (some selfHand.id) (.custom (.or #[CostSpec.sacrificeArtifact, CostSpec.discardNonland])) selfHand (discardOrExileHandSource := true) &&
     !gSelf0.canPayActivationNonManaCost p0 selfHand discSelfAndLegHandFraAb
 
   -- 4b(ii). `{T}`-before-self-sacrifice payment when `!sacrificeOrExileSource` (both non-mana ability
@@ -2725,7 +2725,7 @@ private def lifeGainsSince38i2 (g : Game) (startIdx : Nat) (p : PlayerId) : Arra
   -- Also verify `reverseProposedSpellCore?` departure reconciliation clears departed `p1`'s `afterRandom := .draw p1 1`:
   let gArCkpt :=
     gOrd0.changes #[
-      .pushContinuationFrame { afterRandom := .draw p1 1 },
+      .pushContinuationFrame { afterRandom := .gainLife p1 1 },
       .pending (.resolveRandom (.shuffleLibrary p1)),
       .pushProposalScope p0 .turnFaceUp ]
   let gArPostLeave :=
@@ -3050,12 +3050,12 @@ section Phase38Item3EventAlignment
       .copy flJailId flyerDef (untilEot := true),
       .layered (.objects #[flAnchorId]) (.types .add #[.creature] #[] #[]) .untilEndOfTurn
     ] (cause := some testCause)
-  -- (iii) `Leaving.removeAllCountersFrom`:
+  -- (iii) `Leaving.recordRemoveCountersMulti`:
   let gFlRc0 :=
     (((gFlBase.recordPutCounters flAnchorId .plusOnePlusOne 2 (some p0) (cause := some testCause)).createEffect
       (.layered (.objects #[flJailId]) (.control p0) (.whileSourceHasCounter flAnchorId .plusOnePlusOne))
       (cause := some testCause)).concede p1)
-  let gFlRcDone := gFlRc0.removeAllCountersFrom flAnchorId (cause := some testCause)
+  let gFlRcDone := gFlRc0.recordRemoveCountersMulti flAnchorId (gFlRc0.object! flAnchorId).status.toCounterBag (cause := some testCause)
   let flushLinkedExileOk :=
     gFlPhOut.queuedLinkedExile.isEmpty &&
     (gFlPhOut.permanentsOf p0).any (·.name == bear.name) &&

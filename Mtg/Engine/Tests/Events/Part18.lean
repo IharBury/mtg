@@ -879,7 +879,8 @@ section Phase52Item3EventAlignment
        phCoreHasAtt &&
        phEvalAttachedTo &&
        phCoreAttachedHost &&
-       gAttPhased.attachedEquipmentAtResolution (some attHostId) (some 2) == 1) &&
+       EvalExpr.evalValue gAttPhased { controller := p0, sourceId := some attHostId }
+         (.count (.inZones .battlefield (.all #[.hasSubtype (.literal .equipment), .attachedTo .this]))) == 1) &&
     mustHold "3b_phaseOutPreRemoveFromCombatLki"
       (cbtPhasedSnap?.any (fun eo => eo.attacking && eo.attackingTarget == some (.player p1)) &&
        cbtEvalAttacking &&

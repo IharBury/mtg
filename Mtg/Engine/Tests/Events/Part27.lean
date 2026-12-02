@@ -202,7 +202,7 @@ section Phase61Item1EventAlignment
     gKeepTail5.log.contains "p61-keep-tail"
 
   -- 1d. Pure post-log `.work` leaf preserves priority/resolution drivers without clobbering control flow!
-  let pfePostLog : WorkStep := .finishPostStep (.logDiscardedCount p0 0)
+  let pfePostLog : WorkStep := .finishPostStep (.logCreatedTokensSummary p0 0)
   let gPfeLogBeforeP2 :=
     (g3.pushTasks #[.work pfePostLog, .driver (.receivePriority p2)]).runUntilIdleOrPrompt 0
   let gPfeLogAfterP2 :=

@@ -27,7 +27,7 @@ section Phase46Item1EventAlignment
   let payGen (q : PlayerId) (n : Nat) : Pending :=
     .resolutionChoice q (.chooseBool s!"may pay \{{n}}"
       (cost? := some (CostSpec.ofGeneric n))
-      (defaultAns := .payManaForAgent) (kind := .interp false true none))
+      (defaultAns := .payManaForAgent) (kind := .interp true none))
   let gLegBase := addPermanent (addPermanent g4 legBearDef p0 p0) legBearDef p0 p0
   let legIds := ((gLegBase.permanentsOf p0).filter (·.name == legBearDef.name)).map (·.id)
   let gOrdLeave0 :=
@@ -1228,7 +1228,7 @@ private def mustStepAgent46 (g : Game) (p : PlayerId) : Game :=
          #[(.colored .red, .subtypeSpellOrSource .goblin), (.colored .red, .subtypeSpellOrSource .goblin)] &&
        (gL3ShrineTapped.player p0).manaPool.restrictedEntries == #[(.colored .blue, .subtypeSpellOrSource .wizard)] &&
        (match gHoardResPrompt.pending with
-        | .resolutionChoice q (.chooseOption (.color 4 r? _)) => q == p0 && r? == some (.subtypeSpell .goblin)
+        | .resolutionChoice q (.chooseOption (.color 4 r? _ _)) => q == p0 && r? == some (.subtypeSpell .goblin)
         | _ => false))
 
   mustHold "4a.multiTapSubsetAndChooseX" item4aOk &&

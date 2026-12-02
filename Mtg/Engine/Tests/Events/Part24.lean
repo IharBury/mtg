@@ -1076,7 +1076,7 @@ section Phase58Item4EventAlignment
   }
   let (gNc0, tok1) := g0.createOneToken p1 nonlandTokDef (cause := some testCause)
   let (gNc1, tokHandId) := gNc0.move tok1.id (.hand p1) none (cause := some testCause)
-  let gDiscNonland := gNc1.discardNonlandFrom p0 p1
+  let gDiscNonland := gNc1.beginRevealDiscard p0 p1 false
   let gRevealTok :=
     gNc1.applyUnified p1
       { body := .player (.reveal .you (.inZones { zones := #[.hand], owner := .ofPlayer .you } .anyObject) (some (.exact (.const 1)))) } #[]

@@ -34,7 +34,7 @@ section Phase55Item1EventAlignment
   -- 1a(i). Pure post-log work frames alongside `.driver (.receivePriority p2 .full)` / `.driver .finishResolution`,
   --        plus newly opened `.chooseReplacement` pausing cleanly above `.driver (.receivePriority p2 .full)`:
   let logTail1 : WorkStep := .logMessage "tail"
-  let logTail2 : WorkStep := .finishPostStep (.logDiscardedCount p0 0)
+  let logTail2 : WorkStep := .finishPostStep (.logCreatedTokensSummary p0 0)
   let gSeqRecvLogRun :=
     (g4.changes #[
       .pushTask (.work logTail1),
@@ -678,7 +678,7 @@ section Phase55Item4EventAlignment
   let gBeginDisc := gWithHandTok.beginDiscardCards #[p0] 1
   let gRecruit := gWithHandTok.finishBeginRecruit p0
   let gMayDiscDraw := gWithHandTok.beginMayDiscardDraw p0 1
-  let gDiscAll := gWithHandTok.discardEntireHand p0 (cause := some testCause)
+  let gDiscAll := gWithHandTok.applyEffect p0 { body := .moveZone (.inZones (.handOf .you) .anyObject) .graveyard .discard } #[]
   let gDiscFromHand := gWithHandTok.discardFromHand p0 tokInHandId (cause := some testCause)
   let discardTokenGuardsOk :=
     gWithHandTok.discardableHandIds p0 == #[] &&

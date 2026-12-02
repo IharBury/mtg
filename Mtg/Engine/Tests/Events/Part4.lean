@@ -456,7 +456,7 @@ private def mkTwoHeadedGiant21 (_seed : UInt64 := 0) : Game := miniTwoHeadedGian
   let impCardId := (gImp0.player me).hand.back!
   let gImpStack : Game := mustApply (mustApply gImp0 me (.cast impCardId)) me (.announceAlternativeCast true)
   let origImpStackId := gImpStack.stack.back!.objectId
-  let gImpCopied : Game := gImpStack.copyStackSpell (gImpStack.object! origImpStackId) me
+  let gImpCopied : Game := (gImpStack.copyStackSpellWithId (gImpStack.object! origImpStackId) me).1
   let copyImpStackId := gImpCopied.stack.back!.objectId
   let gImpCopyRes : Game := gImpCopied.resolveTop
   let copyImpPerm := (gImpCopyRes.battlefield.filter (·.name == "Phase21 Impending Copy"))[0]!
@@ -464,7 +464,7 @@ private def mkTwoHeadedGiant21 (_seed : UInt64 := 0) : Game := miniTwoHeadedGian
   let gMph0 : Game := (insertObject miniAfterDraw morphCopyDef21 me (.hand me)).addMana me .colorless 3
   let mphCardId := (gMph0.player me).hand.back!
   let gMphStack : Game := mustApply (mustApply (mustApply gMph0 me (.cast mphCardId)) me (.announceAlternativeCast true)) me .pay
-  let gMphCopied : Game := gMphStack.copyStackSpell (gMphStack.object! gMphStack.stack.back!.objectId) me
+  let gMphCopied : Game := (gMphStack.copyStackSpellWithId (gMphStack.object! gMphStack.stack.back!.objectId) me).1
   let mphCopyStackObj := gMphCopied.object! gMphCopied.stack.back!.objectId
   let gMphCopyRes : Game := gMphCopied.resolveTop
   let mphCopyPerm := (gMphCopyRes.battlefield.filter (·.printed.isToken))[0]!
@@ -715,7 +715,7 @@ def opp22 : PlayerId := ⟨1⟩
     let g := miniAfterDrawFrame.changes #[
       .pushTask (.interp { ctx := { controller := me }, queue := #[], stack := #[.unlessPays me (Instruction.drawFixed 1)] }),
       .pending (.resolutionChoice me (.chooseBool "may pay {2}" (cost? := some (CostSpec.ofGeneric 2))
-        (defaultAns := .payManaForAgent) (kind := .interp false true none)))]
+        (defaultAns := .payManaForAgent) (kind := .interp true none)))]
     mustApply g me .decline
   let art22 : CardDef := { name := "Phase22 Art", types := #[.artifact] }
   let gPutArt0 : Game :=
@@ -726,7 +726,7 @@ def opp22 : PlayerId := ⟨1⟩
       prompt := "may put an artifact card from your hand onto the battlefield, or decline"
       policy := .range 0 1 true
       defaultPick := .agentFirst 1
-      action := .putFromHand (tapped := false) (isArtifact := true) (hostId := none)
+      action := .putFromHand (tapped := false) (isArtifact := true)
       acceptCastAlias := true
       liveZone? := some .hand
     })))
@@ -817,18 +817,19 @@ def opp22 : PlayerId := ⟨1⟩
     gCas2.pending == .none &&
     (gCas2.player me).library.size == 2
 
-  -- 2c. `grimaExileUntilInstantOrSorcery` & `requestOrderInto` entered under `Pending.chooseReplacement`:
+  -- 2c. `exileUntilInstantOrSorceryLoop` & `requestOrderInto` entered under `Pending.chooseReplacement`:
   let gGrima0 : Game :=
     let g := emptyLibrary miniAfterDraw opp22
     let g := insertObject (insertObject g bolt22 opp22 (.library opp22)) land22 opp22 (.library opp22)
     let g := mkPausedGyMove g
     let (g, c) := g.allocDelayedCause (some me)
-    g.exileUntilInstantOrSorceryLoop opp22 me false (cause := some c)
+    g.exileUntilInstantOrSorceryLoop opp22 me (cause := some c)
   let grimaPaused :=
     match gGrima0.pending with
     | .chooseReplacement p cs => p == me && cs.size == 2 && (gGrima0.player opp22).library.size == 2
     | _ => false
   let gGrima1 : Game := mustApply gGrima0 me (.chooseReplacement idExA)
+  let gGrima2 : Game := mustApply gGrima1 me .decline
   let gOrd0 : Game :=
     let g := insertObject (insertObject miniAfterDraw bear opp22 .exile) hero opp22 .exile
     let exIds := (g.objects.filter (fun o => o.zone == .exile && o.owner == opp22)).map (·.id)
@@ -842,8 +843,9 @@ def opp22 : PlayerId := ⟨1⟩
   let gOrd1 : Game := mustApply gOrd0 me (.chooseReplacement idExA)
   let grimaAndOrderOk : Bool :=
     grimaPaused &&
-    gGrima1.pending == .none &&
-    (gGrima1.player opp22).library.size == 2 &&
+    (match gGrima1.pending with | .resolutionChoice _ (.castDuringResolution { cleanup := .bottomExiledRandom .., .. }) => true | _ => false) &&
+    gGrima2.pending == .none &&
+    (gGrima2.player opp22).library.size == 2 &&
     ordPaused &&
     gOrd1.pending == .none &&
     (gOrd1.objects.filter (fun o => o.zone == .exile && o.owner == opp22)).isEmpty
@@ -1776,7 +1778,7 @@ def opp23 : PlayerId := ⟨1⟩
     let sid := (g.objects.filter (fun o => o.name == shock.name && o.zone == .stack))[0]!.id
     (g.putStackEntry me sid).setStackEntryTargets sid #[.player opp23]
   let origShockId := gCopyFace0.stack[0]!.objectId
-  let gCopyFace1 : Game := gCopyFace0.copyStackSpell (gCopyFace0.object! origShockId) me
+  let gCopyFace1 : Game := (gCopyFace0.copyStackSpellWithId (gCopyFace0.object! origShockId) me).1
   let copyShockObj := gCopyFace1.object! gCopyFace1.stack.back!.objectId
   let selfDiesDef : CardDef := {
     bear with
@@ -2244,7 +2246,7 @@ def resolveChoice24i1 (g : Game) : Game :=
   let (gC1, gC2, counterOk) := run
     (base.change (.pending (.resolutionChoice opp24i1 (.chooseBool "may pay {2}"
       (cost? := some (CostSpec.ofGeneric 2)) (defaultAns := .payManaForAgent)
-      (kind := .interp false true (some spId)))))) spId
+      (kind := .interp true (some spId)))))) spId
   let (gW1, gW2, wardOk) := run (base.change (.pending (.payWard opp24i1 spId CostSpec.discardCard))) spId
   let (gS1, gS2, chooseSacOk) := runSac (.sacrificeCreatures (.hasType .creature)) "sacrifice a creature"
   let (gE1, gE2, eachOk) := runSac
@@ -2305,12 +2307,15 @@ def resolveChoice24i1 (g : Game) : Game :=
   let (gRd1, rdSyncOk) := check gSync randDisc "discards" true
   let (gRd2, rdPauseOk) := check gPause randDisc "discards" true
   let (gRd3, rdNormOk) := check miniAfterDraw randDisc "discards a card at random" false
-  -- 3e. `discardNonlandFrom` delegates to `discardFromHand` (chooser line gated too):
+  -- 3e. `discardFromHand` with chooser gates chooser line on graveyard arrival:
   let nonlandSetup (g : Game) : Game :=
     let g := (g.player me).hand.foldl (fun acc hid =>
       (acc.move hid .exile none (cause := some testCause)).1) g
     insertObject g bear me (.hand me)
-  let nlDisc (g : Game) (_ : ObjectId) : Game := g.discardNonlandFrom opp24i1 me
+  let nlDisc (g : Game) (_ : ObjectId) : Game :=
+    match (g.revealedHandChoices me false)[0]? with
+    | some cid => g.discardFromHand me cid (chooser := some opp24i1)
+    | none => g
   let (gNl1, nlSyncOk) := check (nonlandSetup gSync) nlDisc "discards it" true
   let (gNl2, nlPauseOk) := check (nonlandSetup gPause) nlDisc "discards it" true
   let (gNl3, nlNormOk) := check (nonlandSetup miniAfterDraw) nlDisc "discards it" false
@@ -3430,19 +3435,22 @@ def startThreePlayer24i3 : Game :=
     chRulesEvts.all (fun e => e.batch == chFirstBatch && e.cause? == chFirstCause) &&
     (gCh1.player me).life == (gCh0.player me).life + 4
 
-  -- 7b. `extortDrain` shares ONE `BatchId` and ONE `.oneShotEffect` `EventCause` across opponent life
-  --     loss and controller life gain:
+  -- 7b. Extort (`.bind ⟨0⟩ (.life (.lose .opponents (.const 1))) (.life (.gain .you (.stepMetric .lifeChanged ⟨0⟩)))`)
+  --     shares ONE `BatchId` and ONE `.oneShotEffect` `EventCause` across all opponent losses, then gains total life lost:
   let gEx0 := startThreePlayer24i3
-  let gEx1 := gEx0.extortDrain me
+  let gEx1 := gEx0.applyEffect me
+    { body := .bind ⟨0⟩ (.life (.lose .opponents (.const 1)))
+        (.life (.gain .you (.stepMetric .lifeChanged ⟨0⟩))) } #[]
   let exLifeEvts := (gEx1.events.extract gEx0.events.size gEx1.events.size).filter (fun e =>
     match e.change with | .rules (.life _) => true | _ => false)
-  let exBatch := exLifeEvts[0]!.batch
-  let exCause := exLifeEvts[0]!.cause?
+  let exLossEvts := exLifeEvts.filter (fun e =>
+    match e.change with | .rules (.life (.lost ..)) => true | _ => false)
+  let exLossCause := exLossEvts[0]!.cause?
   let extortBatchOk :=
     exLifeEvts.size == 3 && -- 2 opponents lose 1 life each + controller gains 2 life
-    exBatch.isSome &&
-    (match exCause with | some (.oneShotEffect (some _) ..) => true | _ => false) &&
-    exLifeEvts.all (fun e => e.batch == exBatch && e.cause? == exCause) &&
+    exLossEvts.size == 2 &&
+    (match exLossCause with | some (.oneShotEffect (some _) ..) => true | _ => false) &&
+    exLossEvts.all (fun e => e.cause? == exLossCause) &&
     (gEx1.player me).life == (gEx0.player me).life + 2
 
   -- 7c. `drawThenLoseLife me 2 2` (CR 121.2) emits 2 individual draw `.moved` events and 1

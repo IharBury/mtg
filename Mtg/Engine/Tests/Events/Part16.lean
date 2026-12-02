@@ -146,7 +146,7 @@ section Phase50Item1EventAlignment
   let liveP1Prompt : Pending :=
     .resolutionChoice p1 (.chooseBool "may pay {2}"
       (cost? := some (CostSpec.ofGeneric 2))
-      (defaultAns := .payManaForAgent) (kind := .interp false true none))
+      (defaultAns := .payManaForAgent) (kind := .interp true none))
   let mkNoBatchRepauseBase (lowerTasks : Array TaskFrame) : Game × Array ObjectId := Id.run do
     let gA := insertObject (mustApply g4 p3 .concede) oddEvenDef p0 (.hand p0)
     let batchStartIdx := gA.events.size

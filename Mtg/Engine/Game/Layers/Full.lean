@@ -48,13 +48,13 @@ def applyTurnEvent (g : Game) (e : TurnEvent) : Game :=
     let sameShared :=
       extra == seatsExtra && !seats.isEmpty &&
         g.areTeammates seats[0]! player && !seats.contains player
-    let dropLost (xs : Array (PlayerId × EventCause)) : Array (PlayerId × EventCause) :=
+    let dropLost (xs : Array QueuedExtraTurn) : Array QueuedExtraTurn :=
       (xs.toList.dropWhile (fun q =>
-        if q.1.idx < g.players.size then !g.stillInGame q.1 else true)).toArray
+        if q.player.idx < g.players.size then !g.stillInGame q.player else true)).toArray
     let restExtra :=
       if extra then
         let trimmed := dropLost g.extraTurns
-        if trimmed[0]?.map Prod.fst == some player then trimmed.extract 1 trimmed.size
+        if trimmed[0]?.map (·.player) == some player then trimmed.extract 1 trimmed.size
         else trimmed
       else if sameShared then
         g.extraTurns
@@ -112,10 +112,10 @@ def applyTurnEvent (g : Game) (e : TurnEvent) : Game :=
   | .turnEnded _ => g
   | .dayNightChanged night =>
     { g with isNight := night }
-  | .extraTurnAdded player _ =>
+  | .extraTurnAdded player _ rule? =>
     let cause := (g.events.back?.bind GameEvent.cause?).getD (.gameRule .continuousEffect)
     let (seats, seatsExtra) := g.currentSharedTurnState (some priorLimit)
-    let team := (g.teamMembers player).map (·, cause)
+    let team := (g.teamMembers player).map fun seat => ({ player := seat, cause, rule? } : QueuedExtraTurn)
     let inProgress :=
       if !seatsExtra || seats.isEmpty then 0
       else Id.run do
@@ -126,7 +126,8 @@ def applyTurnEvent (g : Game) (e : TurnEvent) : Game :=
           | some k => k + 1
           | none => curTeam.size
         let mut cnt : Nat := 0
-        for (q, _) in g.extraTurns do
+        for entry in g.extraTurns do
+          let q := entry.player
           match (curTeam.extract remIdx curTeam.size).findIdx? (· == q) with
           | some rel =>
             remIdx := remIdx + rel + 1

@@ -60,7 +60,7 @@ section Phase54Item1EventAlignment
   let gDiscPrompt0 :=
     (insertObject g4 zeroInstDef p0 (.hand p0)).changes #[
       .pushContinuationFrame {},
-      .pushTask (.work (.finishDrawThenBeginDiscard p0 1))
+      .pushTask (.work (.finishPostStep (.beginDiscardCardsStep #[p0])))
     ]
   let gDiscPromptRun := gDiscPrompt0.finishAndGrantPriority p2
   let gRecruitPrompt0 :=
@@ -83,7 +83,7 @@ section Phase54Item1EventAlignment
   let gShufPrompt :=
     gShuf0.changes #[
       .pushContinuationFrame {},
-      .pushTask (.work (.shuffleThen p0 (.draw p0 1))),
+      .pushTask (.work (.shuffleThen p0 (.gainLife p0 1))),
       .pending (.chooseReplacement p0 #[ridA, ridB])
     ]
   let gShufPromptRecv := gShufPrompt.receivePriority p2
@@ -243,7 +243,7 @@ section Phase54Item1EventAlignment
   let gDrainLogPfeRun :=
     (g4.changes #[
       .pushTask (.driver (.receivePriority p2 .full)),
-      .pushTask (.work (.finishPostStep (.logDiscardedCount p0 0)))
+      .pushTask (.work (.finishPostStep (.logCreatedTokensSummary p0 0)))
     ]).runUntilIdleOrPrompt 0
   let gDrainGainRun :=
     (g4.changes #[

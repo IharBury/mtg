@@ -968,26 +968,6 @@ def dealDamageToPlayers (g : Game) (players : Array PlayerId) (n : Int)
       g := g.applyAggregatedLifelinkSince sIdx (cause := c)
     return g
 
-/-- Deal `n` damage to each opponent of `controller` under a single shared
-`.oneShotEffect` cause when resolving (CR 120 / 610.1). -/
-def dealDamageToEachOpponent (g : Game) (controller : PlayerId) (n : Int)
-    (source : Option GameObject := none)
-    (cause : Option EventCause := none)
-    (startEventIdx : Option Nat := none)
-    (suppressLifelink : Bool := false) : Game :=
-  let source := source.orElse (fun _ => g.resolvingMovedDamageSource?)
-  let defaultCause :=
-    cause.orElse (fun _ =>
-      if n <= 0 && startEventIdx.isNone then none
-      else if (g.livingOpponents controller).isEmpty && startEventIdx.isNone then none
-      else g.currentResolvingContext?.map fun (ctxSrc, ctrl) =>
-        .oneShotEffect none
-          (ctxSrc.orElse (fun _ => source.map (·.id)))
-          (ctrl.orElse (fun _ => some controller)))
-  g.dealDamageToPlayers ((g.livingOpponents controller).map (·.id)) n
-    (source := source) (cause := defaultCause)
-    (startEventIdx := startEventIdx) (suppressLifelink := suppressLifelink)
-
 /-- Deal this creature's power (or pre-snapshotted `amount`) as damage to `dest` (one side of a fight). -/
 def dealFightDamage (g : Game) (src dest : GameObject)
     (cause : Option EventCause := none)
@@ -1120,7 +1100,7 @@ def drawThenLoseLife (g : Game) (p : PlayerId) (cards life : Nat) : Game :=
       g.loseLife p life (cause := sharedCause?)
 
 /-- If a shuffle is waiting for a `--norandom` result, leave it. Otherwise
-run a stored draw or life-gain after-action. -/
+run a stored life-gain after-action. -/
 def continueIfShuffled (g : Game) : Game :=
   match g.pendingRandom? with
   | some _ => g
@@ -1128,7 +1108,6 @@ def continueIfShuffled (g : Game) : Game :=
     let after := g.afterRandom
     let g := g.change (.afterRandom .none)
     match after with
-    | .draw p n => g.draw p n
     | .gainLife p n => g.gainLife p n
     | other => g.change (.afterRandom other)
 

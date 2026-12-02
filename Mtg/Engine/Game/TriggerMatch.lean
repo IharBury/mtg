@@ -2379,6 +2379,13 @@ def deliverInterpDecline (g : Game) (departingPlayer? : Option PlayerId := none)
       | some (.afterOptionalCost _ _ _ onNo _ _ _ _) => onNo != .noop
       | some (.unlessPays _ ifUnpaid _) => ifUnpaid != .noop
       | some (.collectPlayersChoice ..) => true
+      | some (.afterAddManaLoop rem ..) =>
+        rem.any fun pid => departingPlayer? != some pid && g.stillInGame pid
+      | some (.afterExploreLoop rem _) =>
+        rem.any fun oid =>
+          (g.findObject? oid).any fun o =>
+            let ctrl := (g.controllerOf o).getD o.owner
+            departingPlayer? != some ctrl && g.stillInGame ctrl
       | _ => false
     if departingPlayer? == some st.ctx.controller && !hasRemainingWork &&
         st.isQueueEmpty && st.stack.size <= 1 then
@@ -2387,6 +2394,10 @@ def deliverInterpDecline (g : Game) (departingPlayer? : Option PlayerId := none)
       match st.stack.back? with
       | some (.onBoolChoice onYes onNo _ _ thenIf?) =>
         g.updateTopInterp { st with stack := st.stack.pop.push (.onBoolChoice onYes onNo (some false) 0 thenIf?) }
+      | some (.chooseBranch ..) =>
+        g.updateTopInterp { st with stack := st.stack.pop }
+      | some (.afterChoosePileSplitter ..) =>
+        g.updateTopInterp { st with stack := st.stack.pop }
       | some (.afterOptionalCost who cost onYes onNo sIdx maxEx _ _) =>
         g.updateTopInterp { st with stack := st.stack.pop.push (.afterOptionalCost who cost onYes onNo sIdx maxEx (some false) 0) }
       | some (.unlessPays payer ifUnpaid _) =>

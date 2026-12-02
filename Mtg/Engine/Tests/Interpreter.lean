@@ -250,7 +250,7 @@ private def basicIsland : CardDef :=
   let gNonlandAccept := mustApply gNonlandAsk p0 .accept
   let gNonlandDecline := mustApply gNonlandAsk p0 .decline
   let nonlandOk :=
-    (match gNonlandAsk.pending with | .resolutionChoice q (.chooseBool _ _ _ _ (.exploreGraveyard _) ..) => q == p0 | _ => false) &&
+    (match gNonlandAsk.pending with | .resolutionChoice q (.chooseBool _ _ _ _ (.exploreGraveyard _ _) ..) => q == p0 | _ => false) &&
     (gNonlandAsk.object! bid).status.plusOnePlusOne == 1 &&
     (gNonlandAccept.player p0).graveyard.any (fun id => (gNonlandAccept.object! id).name == bearDef.name) &&
     (gNonlandDecline.player p0).library.any (fun id => (gNonlandDecline.object! id).name == bearDef.name)

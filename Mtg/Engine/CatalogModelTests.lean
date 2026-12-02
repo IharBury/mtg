@@ -1925,7 +1925,7 @@ shuffles; Old Thrush's optional search does not shuffle when declined. -/
 #guard
   let g := addPermanent afterDraw llanowarElves me me
   let g := onlyLib g #[forest]
-  let g := applyIdle (g.applyAbilityEffect me Effect.searchBasicBeholdElfUntap #[])
+  let g := applyIdle (applyIdle (g.applyAbilityEffect me Effect.searchBasicBeholdElfUntap #[]))
   !(namedPermanent g "Forest").status.tapped &&
     g.log.any (fun s => mentions s "beholds a Elf")
 

@@ -129,7 +129,7 @@ section Phase56Item1EventAlignment
   let gWardDiscDone :=
     ((insertObject g4 bear p0 (.hand p0)).changes #[
       .pushContinuationFrame {},
-      .pushTask (.work (.finishDrawThenBeginDiscard p0 1)),
+      .pushTask (.work (.finishPostStep (.beginDiscardCardsStep #[p0]))),
       .pending (.payWard p1 ⟨999⟩ CostSpec.discardCard)
     ]).afterWardResolved
   let gWardRecruitDone :=
@@ -284,7 +284,8 @@ section Phase56Item1EventAlignment
       .pushTask (.driver (.turnStep (.beginStepCont .declareAttackers)))
     ]).runUntilIdleOrPrompt 0
   let gDiscardStepRun :=
-    ((insertObject g4 bear p0 (.hand p0)).pushTask (.work (.finishDrawThenBeginDiscard p0 1))).runUntilIdleOrPrompt 0
+    ((insertObject g4 bear p0 (.hand p0)).pushTask
+      (.work (.finishPostStep (.beginDiscardCardsStep #[p0])))).runUntilIdleOrPrompt 0
   let gRecruitStepRun :=
     ((insertObject g4 bear p0 (.hand p0)).pushTask (.work (.finishBeginRecruit p0))).runUntilIdleOrPrompt 0
   let gShuffleStepRun :=

@@ -194,12 +194,48 @@ def putMovedCountersStep (g : Game) (ctx : InterpCtx) (targetId : ObjectId)
         return g
   return g
 
+def copyCountersFromBagStep (g : Game) (ctx : InterpCtx) (targetId : ObjectId)
+    (bag : Array (CounterKind × Nat)) (dstBefore : CounterBag) (logMsg : String)
+    (cause : EventCause) : Game := Id.run do
+  let mut g := g
+  for j in [0:bag.size] do
+    let (k, cnt) := bag[j]!
+    if cnt > 0 then
+      if (g.findObject? targetId).any (·.isOnBattlefield) then
+        g := g.recordPutCounters targetId k cnt (byPlayer := some ctx.controller) (cause := some cause)
+      if g.sbaPaused then
+        let remBag := bag.extract (j + 1) bag.size
+        g := g.chainTask (.interp {
+          ctx, queue := #[],
+          stack := #[.afterCopyCountersFromBag targetId remBag dstBefore logMsg cause] })
+        return g
+  return g.logIfCountersIncreased targetId dstBefore logMsg
+
+def copyMissingKeywordsStep (g : Game) (ctx : InterpCtx) (targetId otherId : ObjectId)
+    (startIdx : Nat) (cause : EventCause) : Game := Id.run do
+  let mut g := g
+  for j in [startIdx : interpKeywordCounterSpecs.size] do
+    let (has, kind) := interpKeywordCounterSpecs[j]!
+    match g.findObject? targetId, g.findObject? otherId with
+    | some liveCur, some liveOther =>
+      if liveCur.isOnBattlefield && liveOther.isOnBattlefield &&
+          has g liveOther && !has g liveCur then
+        g := g.putCountersDeferredLog liveCur.id kind 1 (g.controllerOf liveCur) .gets (cause := some cause)
+        if g.sbaPaused then
+          if j + 1 < interpKeywordCounterSpecs.size then
+            g := g.chainTask (.interp {
+              ctx, queue := #[],
+              stack := #[.afterCopyMissingKeywords targetId otherId (j + 1) cause] })
+          return g
+    | _, _ => return g
+  return g
+
 def execCounterOpStep (g : Game) (ctx : InterpCtx)
     (ids : Array ObjectId) (mode : CounterModifyMode)
     (cause : EventCause)
-    (distributeShares? : Option (Array Nat) := none) : Game := Id.run do
+    (distributeShares? : Option (Array Nat) := none) : Game × Array InterpCont := Id.run do
   if ids.isEmpty then
-    return g
+    return (g, #[])
   let distributeShares : Array Nat :=
     match mode with
     | .distribute _ countExpr =>
@@ -218,6 +254,8 @@ def execCounterOpStep (g : Game) (ctx : InterpCtx)
             if ids.size == 0 then 0
             else total / ids.size + (if i < total % ids.size then 1 else 0)
     | _ => #[]
+  let prevPending := g.pending
+  let prevRandom := g.afterRandom
   let mut g := g
   for i in [0:ids.size] do
     let id := ids[i]!
@@ -249,24 +287,33 @@ def execCounterOpStep (g : Game) (ctx : InterpCtx)
             else
               g := g.putCountersDeferredLog cur.id kind n (some ctx.controller) .isPutOn (cause := some cause)
         | .remove kind? range =>
-          let (_, hi) := evalInterpCountRange g env range
-          if hi > 0 then
-            match kind? with
-            | some k =>
-              let haveN := cur.status.counters.count k
-              let rem := min hi haveN
-              if rem > 0 then
-                g := g.recordRemoveCounters cur.id k rem (cause := some cause)
-            | none =>
-              let bag := cur.status.toCounterBag
-              let (removals, _) :=
-                bag.foldl (fun (acc : Array (CounterKind × Nat) × Nat) (k, cnt) =>
-                  if acc.2 == 0 then acc
+          let bag : Array (CounterKind × Nat) :=
+            cur.status.toCounterBag.filter fun (k, cnt) => cnt > 0 && kind?.all (· == k)
+          let total := bag.foldl (fun acc (_, cnt) => acc + cnt) 0
+          if total > 0 then
+            let (lo, hi) :=
+              if range == .anyNumber then (total, total)
+              else evalInterpCountRange g env range
+            let loEff := min lo total
+            let hiEff := min hi total
+            if hiEff > 0 then
+              if loEff == hiEff && (bag.size == 1 || loEff == total) then
+                if bag.size == 1 then
+                  g := g.recordRemoveCounters cur.id bag[0]!.1 loEff (cause := some cause)
+                else
+                  g := g.recordRemoveCountersMulti cur.id bag (cause := some cause)
+              else
+                let kinds := bag.map Prod.fst
+                let msg :=
+                  if loEff == 0 then
+                    s!"{(g.player ctx.controller).name} may remove up to {hiEff} counter(s) from {g.name cur}"
+                  else if loEff == hiEff then
+                    s!"{(g.player ctx.controller).name} chooses {loEff} counter(s) to remove from {g.name cur}"
                   else
-                    let take := min acc.2 cnt
-                    (if take > 0 then acc.1.push (k, take) else acc.1, acc.2 - take)) (#[], hi)
-              if !removals.isEmpty then
-                g := g.recordRemoveCountersMulti cur.id removals (cause := some cause)
+                    s!"{(g.player ctx.controller).name} chooses {loEff} to {hiEff} counter(s) to remove from {g.name cur}"
+                g := g.beginResolutionChoice ctx.controller
+                  (.chooseOption (.counterModify cur.id kinds (.removeCounters loEff hiEff #[] cause)))
+                  msg
         | .moveAll fromExpr kind? =>
           if let some src := (resolveLiveObjects g env fromExpr)[0]? then
             if src.isOnBattlefield && src.status.hasCounters then
@@ -302,47 +349,29 @@ def execCounterOpStep (g : Game) (ctx : InterpCtx)
                 | .lki eo => eo.counters
           if let some bag := bag? then
             let dstBefore := cur.status.toCounterBag
-            let dstName := g.name cur
-            g := bag.foldl (fun g (k, cnt) =>
-              if cnt == 0 then g
-              else if !(g.findObject? cur.id).any (·.isOnBattlefield) then g
-              else g.recordPutCounters cur.id k cnt (byPlayer := some ctx.controller) (cause := some cause)) g
-            let msg := s!"Counters are put on {dstName}"
-            if g.sbaPaused then
-              g := g.chainTask (.interp {
-                ctx, queue := #[], stack := #[.logIfCountersIncreased cur.id dstBefore msg] })
-            else
-              g := g.logIfCountersIncreased cur.id dstBefore msg
+            let msg := s!"Counters are put on {g.name cur}"
+            g := copyCountersFromBagStep g ctx cur.id bag dstBefore msg cause
         | .copyMissingKeywords fromExpr =>
           if let some other := (resolveLiveObjects g env fromExpr)[0]? then
             if other.isOnBattlefield then
-              g := interpKeywordCounterSpecs.foldl (fun g (has, kind) =>
-                match g.findObject? cur.id, g.findObject? other.id with
-                | some liveCur, some liveOther =>
-                  if liveCur.isOnBattlefield && has g liveOther && !has g liveCur then
-                    g.putCountersDeferredLog liveCur.id kind 1 (g.controllerOf liveCur) .gets (cause := some cause)
-                  else g
-                | _, _ => g) g
+              g := copyMissingKeywordsStep g ctx cur.id other.id 0 cause
         | .double kind? =>
-          let bag := cur.status.toCounterBag.filter fun (k, _) => kind?.all (· == k)
-          g := bag.foldl (fun g (k, cnt) =>
-            if cnt == 0 then g
-            else if k == .plusOnePlusOne then
-              match g.findObject? cur.id with
-              | some liveCur => g.addPlusOnePlusOneTo liveCur cnt (byPlayer := some ctx.controller) (cause := some cause)
-              | none => g
-            else
-              g.putCountersDeferredLog cur.id k cnt (some ctx.controller) .isPutOn (cause := some cause)) g
+          let bag := cur.status.toCounterBag.filter fun (k, cnt) => cnt > 0 && kind?.all (· == k)
+          if !bag.isEmpty then
+            g := putMovedCountersStep g ctx cur.id bag cause
         | .putAnotherOfChosen =>
-          let bag := cur.status.toCounterBag
-          let chosenKind? : Option CounterKind :=
-            if cur.status.plusOnePlusOne > 0 then some .plusOnePlusOne
-            else bag[0]?.map (·.1)
-          if let some k := chosenKind? then
+          let bag := cur.status.toCounterBag.filter (·.2 > 0)
+          if bag.size == 1 then
+            let k := bag[0]!.1
             if k == .plusOnePlusOne then
               g := g.addPlusOnePlusOneTo cur 1 (byPlayer := some ctx.controller) (cause := some cause)
             else
               g := g.putCountersDeferredLog cur.id k 1 (some ctx.controller) .isPutOn (cause := some cause)
+          else if bag.size > 1 then
+            let kinds := bag.map Prod.fst
+            g := g.beginResolutionChoice ctx.controller
+              (.chooseOption (.counterModify cur.id kinds (.putAnother cause)))
+              s!"{(g.player ctx.controller).name} chooses a counter kind on {g.name cur}"
         | .distribute kind _ =>
           let share : Nat := distributeShares[i]?.getD 0
           if share > 0 then
@@ -350,18 +379,24 @@ def execCounterOpStep (g : Game) (ctx : InterpCtx)
               g := g.addPlusOnePlusOneTo cur share (byPlayer := some ctx.controller) (cause := some cause)
             else
               g := g.putCountersDeferredLog cur.id kind share (some ctx.controller) .isPutOn (cause := some cause)
+        let rem := ids.extract (i + 1) ids.size
+        let remShares? : Option (Array Nat) :=
+          match mode with
+          | .distribute .. => some (distributeShares.extract (i + 1) distributeShares.size)
+          | _ => none
         if g.sbaPaused then
-          let rem := ids.extract (i + 1) ids.size
-          let remShares? : Option (Array Nat) :=
-            match mode with
-            | .distribute .. => some (distributeShares.extract (i + 1) distributeShares.size)
-            | _ => none
           if !rem.isEmpty then
             g := g.chainTask (.interp {
               ctx, queue := #[],
               stack := #[.afterCounterOpLoop rem mode cause remShares?] })
-          return g
-  return g
+          return (g, #[])
+        let openedPause :=
+          (g.pending != prevPending && g.pending != .none) ||
+          (g.afterRandom != prevRandom && g.afterRandom != .none)
+        if openedPause then
+          let cs := if rem.isEmpty then #[] else #[.afterCounterOpLoop rem mode cause remShares?]
+          return (g, cs)
+  return (g, #[])
 
 private def finishAssimilateOne (g : Game) (ctx : InterpCtx)
     (origId : ObjectId) (wasOnBattlefield : Bool) (linkToSource : Bool) : Game :=
@@ -555,8 +590,17 @@ def execPermanent (g : Game) (ctx : InterpCtx) (op : PermanentOp) : Game × Arra
       match mode with | .remove (some .time) _ | .put .time _ => true | _ => false
     let live := (resolveLiveObjects g env objs).filter fun o =>
       o.isOnBattlefield || (allowExileTime && o.zone == .exile)
-    match choice?, mode with
-    | some ch, .remove none _ =>
+    let isHydeSingleRemove : Bool :=
+      match choice?, mode with
+      | some ch, .remove none (.exact (.const 1)) =>
+        ch.count == .exact (.const 1) && ch.filter?.isNone && ch.extremeMetric?.isNone && !ch.invertSelection
+      | _, _ => false
+    let isSimplePutChoice : Bool :=
+      match choice?, mode with
+      | some ch, .put _ _ => ch.extremeMetric?.isNone && !ch.invertSelection
+      | _, _ => false
+    if isHydeSingleRemove then
+      let ch := choice?.getD default
       let chooser : PlayerId :=
         match ch.chooser with
         | .controller | .owner => ctx.controller
@@ -601,31 +645,74 @@ def execPermanent (g : Game) (ctx : InterpCtx) (op : PermanentOp) : Game × Arra
             })
             s!"{(g.player chooser).name} chooses a creature to remove a counter from",
            #[.onObjectsChoice (.removeAnyCounterAndDraw chooser cause)])
-    | some ch, .put kind countExpr =>
-      let chooser : PlayerId :=
-        match ch.chooser with
-        | .controller | .owner => ctx.controller
-        | .player pe => (EvalExpr.evalPlayer g env pe)[0]?.getD ctx.controller
-      let cands :=
-        match ch.filter? with
-        | some fp => live.filter (fun o => EvalExpr.evalObjectPred g env (.live o) fp)
-        | none => live
-      let (lo, hi) := evalInterpCountRange g env ch.count
-      let n := (EvalExpr.evalValue g env countExpr).toNat
-      if cands.isEmpty || hi == 0 || n == 0 then (g, #[])
-      else if cands.size ≤ hi && lo == hi then
-        (g.withBatch (some cause) fun g =>
-          execCounterOpStep g ctx (cands.map (·.id)) (.put kind (.const (Int.ofNat n))) cause, #[])
-      else
-        (g.offerCardChoice chooser (cands.map (·.id)) hi (.putCounters kind n)
-          s!"{(g.player chooser).name} chooses {hi} permanent(s) to put {kind.countersPhrase n} on"
-          (cause := some cause) (minCount := lo), #[])
-    | _, _ =>
-      if live.isEmpty then
-        (if objs == .this then g.logMsg "The triggered ability's source is no longer in play. No counter is put." else g, #[])
-      else
-        (g.withBatch (some cause) fun g =>
-          execCounterOpStep g ctx (live.map (·.id)) mode cause, #[])
+    else if isSimplePutChoice then
+      match choice?, mode with
+      | some ch, .put kind countExpr =>
+        let chooser : PlayerId :=
+          match ch.chooser with
+          | .controller | .owner => ctx.controller
+          | .player pe => (EvalExpr.evalPlayer g env pe)[0]?.getD ctx.controller
+        let cands :=
+          match ch.filter? with
+          | some fp => live.filter (fun o => EvalExpr.evalObjectPred g env (.live o) fp)
+          | none => live
+        let (lo, hi) := evalInterpCountRange g env ch.count
+        let n := (EvalExpr.evalValue g env countExpr).toNat
+        if cands.isEmpty || hi == 0 || n == 0 then (g, #[])
+        else if cands.size ≤ hi && lo == hi then
+          g.withBatchReturn (some cause) fun g =>
+            execCounterOpStep g ctx (cands.map (·.id)) (.put kind (.const (Int.ofNat n))) cause
+        else
+          (g.offerCardChoice chooser (cands.map (·.id)) hi (.putCounters kind n)
+            s!"{(g.player chooser).name} chooses {hi} permanent(s) to put {kind.countersPhrase n} on"
+            (cause := some cause) (minCount := lo), #[])
+      | _, _ => (g, #[])
+    else
+      match choice? with
+      | some ch =>
+        let chooser : PlayerId :=
+          match ch.chooser with
+          | .controller | .owner => ctx.controller
+          | .player pe => (EvalExpr.evalPlayer g env pe)[0]?.getD ctx.controller
+        let cands0 :=
+          match ch.filter? with
+          | some fp => live.filter (fun o => EvalExpr.evalObjectPred g env (.live o) fp)
+          | none => live
+        let cands :=
+          match ch.extremeMetric? with
+          | some (wantMax, metric) => filterExtremeMetric g cands0 wantMax metric
+          | none => cands0
+        let (lo, hi) := evalInterpCountRange g env ch.count
+        let loEff := min lo cands.size
+        let hiEff := min hi cands.size
+        if cands.isEmpty || hiEff == 0 then (g, #[])
+        else if !ch.invertSelection && loEff > 0 && cands.size ≤ loEff && loEff == hiEff then
+          g.withBatchReturn (some cause) fun g =>
+            execCounterOpStep g ctx (cands.map (·.id)) mode cause
+        else
+          let canDecline := loEff == 0
+          let prompt :=
+            if canDecline then s!"may choose up to {hiEff} permanent(s), or decline"
+            else if loEff == hiEff then s!"choose {loEff} permanent(s)"
+            else s!"choose {loEff} to {hiEff} permanent(s)"
+          (g.beginResolutionChoice chooser
+            (.chooseObjects {
+              candidates := cands.map (·.id)
+              prompt
+              policy := .range loEff hiEff canDecline
+              defaultPick := if loEff > 0 then .first loEff else .decline
+              action := .resumeInterp
+              liveZone? := if allowExileTime then uniformLiveZone chooser cands else some .battlefield
+              autoResolveOnSingle := loEff > 0 && loEff == hiEff
+            })
+            s!"{(g.player chooser).name} chooses permanent(s)",
+           #[.onObjectsChoice (.modifyCountersObjects mode cause)])
+      | none =>
+        if live.isEmpty then
+          (if objs == .this then g.logMsg "The triggered ability's source is no longer in play. No counter is put." else g, #[])
+        else
+          g.withBatchReturn (some cause) fun g =>
+            execCounterOpStep g ctx (live.map (·.id)) mode cause
   | .attach attExpr toExpr chooseFromPool =>
     let hosts := (resolveLiveObjects g env toExpr).filter (·.isOnBattlefield)
     match hosts[0]? with

@@ -477,7 +477,7 @@ def meagerMealNoCreatureAfterSkip : Game :=
   -- 2. Copying `ab1` on the stack (CR 707.10c) keeps `sourceId = some echoId`,
   --    yet the copy (`copyId`) cannot target itself via `validTargetArrayForEntry`
   --    or `answerResolutionChoice (.newTargetsForCopies #[copyId])`, while `ab0`/`ab1` are legal.
-  let (gCopied, copyId?) := gAnnounced.copyStackAbilityWithId (gAnnounced.object! ab1Id) p0
+  let (gCopied, copyId?) := gAnnounced.copyStackSpellWithId (gAnnounced.object! ab1Id) p0
   let copyId := copyId?.get!
   let copyObj := gCopied.object! copyId
   let copyEntry := (gCopied.stackEntry? copyId).get!

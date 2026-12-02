@@ -183,7 +183,11 @@ def grimReaperOtherDestinationOk : Bool :=
   let g := addPermanent (afterDraw.beginStep .beginningOfCombat) grimReaperLethalLegionnaire ⟨0⟩ ⟨0⟩
   let g := addToGraveyard g grizzlyBears ⟨0⟩
   let gy := namedGraveyardCard g ⟨0⟩ "Grizzly Bears"
-  let g := g.returnFromGyTappedAttackingFinality ⟨0⟩ gy.id (attackingTarget := some (.player ⟨1⟩))
+  let g := g.applyEffect ⟨0⟩
+    { targets := .creatureCardInYourGraveyard
+      body := .moveZone (.target 0) (.battlefield .controller) .put
+        { tapped := true, attacking := true, enterCounters := #[(.finality, .const 1)] } }
+    #[.card gy.id]
   let bears := namedPermanent g "Grizzly Bears"
   bears.status.attacking &&
     bears.status.attackingTarget == some (.player ⟨1⟩) &&

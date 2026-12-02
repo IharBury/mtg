@@ -1315,8 +1315,6 @@ def logPutCounters (g : Game) (o : GameObject) (kind : CounterKind)
     | .playerPutsOn player =>
       let pName := (g.player player).name
       g.logMsg s!"{pName} puts {kind.countersPhrase k} on {oName}"
-    | .received =>
-      g.logMsg s!"{oName} received {kind.countersPhrase k}"
     | .entersWith =>
       g.logMsg s!"{oName} enters with {kind.countersPhrase k}"
 

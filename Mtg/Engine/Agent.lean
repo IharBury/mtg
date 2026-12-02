@@ -264,14 +264,7 @@ private def chooseX (g : Game) (p : PlayerId) : Option Action :=
               if !willSacOther then #[]
               else
                 match g.spellSacrificeCostPredFor? spellObj spellFace with
-                | some (.hasType .creature) => #[.sacrificeAnotherCreature]
-                | some (.any #[.hasType .creature, .hasType .planeswalker])
-                | some (.any #[.hasType .planeswalker, .hasType .creature]) =>
-                  #[.sacrificeAnotherCreatureOrPlaneswalker]
-                | some (.any #[.hasType .artifact, .hasType .creature])
-                | some (.any #[.hasType .creature, .hasType .artifact]) =>
-                  #[.sacrificeAnotherCreatureOrArtifact]
-                | some pred => #[.custom (.sacrifice (.exact 1) (.filter pred))]
+                | some pred => #[.custom (.sacrifice (.exact 1) (.filter (.all #[.otherThan .this, pred])))]
                 | none => #[.sacrificeAnotherCreatureOrArtifact]
             let discPick : Array CostPick :=
               if willDiscCard then #[.discardACard] else #[]

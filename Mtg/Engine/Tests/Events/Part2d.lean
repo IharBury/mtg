@@ -99,7 +99,7 @@ open Mtg.Engine.Tests
     let pickFinV : ReplacementId := { kind := .finalityCounterExile, object := some vicId }
     let gDone := mustApply gP2 me (.chooseReplacement pickFinV)
     let ok :=
-      (match gP1.pending with | .resolutionChoice p (.chooseObjects { action := .payPickThen pick .., .. }) => p == me && pick == .sacrificeAnotherCreature | _ => false) &&
+      (match gP1.pending with | .resolutionChoice p (.chooseObjects { action := .payPickThen pick .., .. }) => p == me && pick == .custom CostSpec.sacrificeAnotherCreature.items[0]! | _ => false) &&
       (gP1.player me).hand.size == handPre &&
       (match gP2.pending with | .chooseReplacement p cs => p == me && cs.contains pickFinV | _ => false) &&
       (gP2.player me).hand.size == handPre &&
@@ -835,14 +835,13 @@ open Mtg.Engine.Tests
     let gOut :=
       g0.withContinuationFrame fun g =>
         g.withBatch (some testCause) fun g =>
-          g.destroyPermanentsLoop cands (allCandidates := cands) (countNote := true)
-            (obGainLifeFor := some ⟨0⟩) (preBattlefield := some g.battlefield) (cause := some testCause)
+          g.destroyPermanentsLoop cands (preBattlefield := some g.battlefield) (cause := some testCause)
     gOut.wasPermanentDestroyed ctrlSrcId &&
     !gOut.wasPermanentDestroyed stolenId &&
     !gOut.wasPermanentDestroyed indId &&
     !gOut.wasPermanentDestroyed shdId &&
     gOut.wasPermanentDestroyed finId &&
-    (gOut.player ⟨0⟩).life == 22 &&
+    (cands.filter gOut.wasPermanentDestroyed).size == 2 &&
     !(gOut.findObject? stolenId).any (·.isOnBattlefield) &&
     (gOut.findObject? indId).any (·.isOnBattlefield) &&
     (gOut.findObject? shdId).any (fun o => o.isOnBattlefield && o.status.shield == 0) &&

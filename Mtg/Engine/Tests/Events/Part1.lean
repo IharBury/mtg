@@ -180,7 +180,12 @@ attacks" triggers (CR 508.3a). -/
   -- Grim Reaper / returnFromGyTappedAttackingFinality (CR 508.4): asks before entering when multiple targets exist
   let gReaper0 := insertObject (quiet g0) bear me (.graveyard me)
   let reaperGyId := (gReaper0.objects.filter (fun o => o.name == bear.name && o.zone == .graveyard me))[0]!.id
-  let gReaper1 := gReaper0.returnFromGyTappedAttackingFinality me reaperGyId
+  let gReaper1 := gReaper0.applyEffect me {
+    targets := .creatureCardInYourGraveyard
+    body := .moveZone (.target 0) (.battlefield .controller) .put {
+      tapped := true, attacking := true, enterCounters := #[(.finality, .const 1)]
+    }
+  } #[.card reaperGyId]
   let gReaper2 :=
     match gReaper1.apply me (.chooseMode 1) with
     | .ok g => g
@@ -299,7 +304,7 @@ copies `StackEntry` decisions (`targets`, `targetsAnnounced`, `chosenMode`,
     (lastKnownPower := some 5) (lastKnownToughness := some 6)
   let gCast4 := gCast4.createEffect (.exileInstantSorceryInstead spId)
       (cause := some (.oneShotEffect (some ⟨86⟩) none (some me)))
-  let gCopy1 := gCast4.copyStackSpell (gCast4.object! spId) me
+  let gCopy1 := (gCast4.copyStackSpellWithId (gCast4.object! spId) me).1
   let copy1Entry := gCopy1.stack.back!
   let copy1Obj := gCopy1.object! copy1Entry.objectId
   let trigSpecId : ObjectId := ⟨gCopy1.nextObjectId⟩
@@ -314,7 +319,7 @@ copies `StackEntry` decisions (`targets`, `targetsAnnounced`, `chosenMode`,
       triggerCauseStatus := some { counters := #[(.plusOnePlusOne, 2)] }
       lastKnownPower := some 5
       lastKnownToughness := some 6 }))
-  let gCopyTrig := gTrigSpec.copyStackSpell (gTrigSpec.object! trigSpecId) me
+  let gCopyTrig := (gTrigSpec.copyStackSpellWithId (gTrigSpec.object! trigSpecId) me).1
   let copyTrigObj := gCopyTrig.object! gCopyTrig.stack.back!.objectId
   -- Also test Loki and Way of the Cryomancer delayed spell-copy triggers
   let cryoCause : EventCause := .oneShotEffect (some ⟨87⟩) none (some me)
@@ -1349,10 +1354,11 @@ surviving player's extra turn inherits its own cause, not the skipped player's. 
   let causeMe1 : EventCause := .oneShotEffect (some ⟨901⟩) none (some me)
   let causeMe2 : EventCause := .oneShotEffect (some ⟨902⟩) none (some me)
   let causeOpp : EventCause := .oneShotEffect (some ⟨903⟩) none (some opp)
+  let forbidPowerUp : RuleModification := .player (.forbidAbilityActivation .any .powerUp)
   let gQueued :=
-    (((g0.record (GameEvent.extraTurnAdded g0.turnNumber me .current (cause := causeMe1))).record
-        (GameEvent.extraTurnAdded g0.turnNumber me .current (cause := causeMe2))).record
-        (GameEvent.extraTurnAdded g0.turnNumber opp .current (cause := causeOpp))).record
+    (((g0.record (GameEvent.extraTurnAdded g0.turnNumber me .current (rule? := some forbidPowerUp) (cause := causeMe1))).record
+        (GameEvent.extraTurnAdded g0.turnNumber me .current (rule? := some forbidPowerUp) (cause := causeMe2))).record
+        (GameEvent.extraTurnAdded g0.turnNumber opp .current (rule? := some forbidPowerUp) (cause := causeOpp))).record
         (GameEvent.playerLost g0.turnNumber opp .effect (cause := some causeMe1))
   let gExtra1 := gQueued.startNextTurn
   let powerUpsCause? (g : Game) : Option EventCause :=
@@ -2768,7 +2774,7 @@ continuity, plus `post.snapshot` in `.creatureYouControlDealtDamage` and
   let dtOneShot : DelayedTrigger :=
     { controller := me, source := some dtHero, kind := .endStepSacrifice dtBear.id, cause := p10Cause }
   let dtUntilEot : DelayedTrigger :=
-    { controller := me, source := some dtHero, kind := .onAttackThisTurn Game.attackPumpPerPlainsEffect, cause := p10Cause }
+    { controller := me, source := some dtHero, kind := .onAttackThisTurn Effect.triggerPumpTargetPerPlains, cause := p10Cause }
   let gDtReg := ((gDt0.registerDelayedTrigger dtOneShot).registerDelayedTrigger dtUntilEot).record
     (GameEvent.stepBegan gDt0.turnNumber .postcombatMain gDt0.activePlayer)
   let gDtConsumed := gDtReg.beginStep .end
@@ -2783,7 +2789,7 @@ continuity, plus `post.snapshot` in `.creatureYouControlDealtDamage` and
       | .rules (.delayedTrigger (.consumed dt)) => dt == dtOneShot
       | _ => false) &&
     !gDtConsumed.delayedTriggers.any (·.kind == .endStepSacrifice dtBear.id) &&
-    gDtConsumed.delayedTriggers.any (·.kind == .onAttackThisTurn Game.attackPumpPerPlainsEffect) &&
+    gDtConsumed.delayedTriggers.any (·.kind == .onAttackThisTurn Effect.triggerPumpTargetPerPlains) &&
     gDtExpired.events.any (fun e =>
       match e.change with
       | .rules (.delayedTrigger (.expired dt)) => dt == dtUntilEot
@@ -2898,9 +2904,9 @@ continuity, plus `post.snapshot` in `.creatureYouControlDealtDamage` and
     let bid := (g.battlefield.filter (·.name == "Event Bear"))[0]!.id
     quiet (setTapped (g.recordPutCounters bid .stun 1) bid true)
   let actBear := (gAct0.battlefield.filter (·.name == "Event Bear"))[0]!
-  let gUntapStun := gAct0.untapPermanentLogged actBear
+  let gUntapStun := gAct0.untapPermanent actBear
   let gDbl := gAct0.recordPutCounters actBear.id .doubleStrike 1
-  let gTapStun := gAct0.tapAndStunPermanent actBear
+  let gTapStun := (gAct0.becomeTapped actBear).recordPutCounters actBear.id .stun 1
   let stunCauses :=
     gUntapStun.events.filterMap (fun e =>
       match e.change with
@@ -2968,7 +2974,7 @@ continuity, plus `post.snapshot` in `.creatureYouControlDealtDamage` and
       match e.change with | .rules (.player (.shuffled ..)) => true | _ => false) &&
     midNoPrematureShuffled &&
     gSearchAfterColor.pending == .resolveRandom (.shuffleLibrary me)
-  -- 5. `beholdAndMaybeUntap` mints two distinct `EffectId`s when resolving and zero outside resolution
+  -- 5. `beholdQuality` + `untapPermanent` mints two distinct `EffectId`s when resolving and zero outside resolution
   let dragonLandDef : CardDef :=
     { name := "Phase10 Dragon Roost"
       types := #[.land] }
@@ -2979,9 +2985,9 @@ continuity, plus `post.snapshot` in `.creatureYouControlDealtDamage` and
     let lid := (g.battlefield.filter (·.name == "Phase10 Dragon Roost"))[0]!.id
     quiet (setTapped g lid true)
   let dLand := (gBeh0.battlefield.filter (·.name == "Phase10 Dragon Roost"))[0]!
-  let gBehQuiet := gBeh0.beholdAndMaybeUntap me dLand.id .dragon
+  let gBehQuiet := (gBeh0.beholdQuality me .dragon).untapPermanent dLand
   let gBehRes := gBeh0.withResolvingContext (some dLand.id) me (fun g =>
-    g.beholdAndMaybeUntap me dLand.id .dragon)
+    (g.beholdQuality me .dragon).untapPermanent (g.object! dLand.id))
   let behResIds := (GameEvent.oneShotEffectsWithId gBehRes.events).map Prod.fst
   let beholdUntapOk :=
     gBehQuiet.nextEffectId == gBeh0.nextEffectId &&

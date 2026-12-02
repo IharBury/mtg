@@ -129,7 +129,7 @@ section Phase45Item1EventAlignment
   let payGen2 (q : PlayerId) : Pending :=
     .resolutionChoice q (.chooseBool "may pay {2}"
       (cost? := some (CostSpec.ofGeneric 2))
-      (defaultAns := .payManaForAgent) (kind := .interp false true none))
+      (defaultAns := .payManaForAgent) (kind := .interp true none))
   let (gDirectSba, _, _) := g4.checkSBACountedWithLeaves (savedIn := some (payGen2 p0))
   let gDirectDrained := gDirectSba.drainPendingContinuations
 
@@ -812,7 +812,8 @@ section Phase45Item3EventAlignment
   let gSoloEx1 :=
     ((gSoloEx0.createEffect (.layered (.objects #[soloPhId]) (.control p2) .indefinite)
         (cause := some testCause)).phaseOut (gSoloEx0.object! soloPhId) (cause := some testCause)).record
-      (GameEvent.extraTurnAdded gSoloEx0.turnNumber p1 (cause := testCause))
+      (GameEvent.extraTurnAdded gSoloEx0.turnNumber p1
+        (rule? := some (.player (.forbidAbilityActivation .any .powerUp))) (cause := testCause))
   -- Advance onto `p1`'s extra turn (`lastRegularTurnSeat == p0`, `powerUpsForbidden == true`, `extraTurns == #[]`):
   let gInP1SoloExtra := gSoloEx1.startNextTurnAndBegin
   -- Wipe pre-log events (`quiet`), add an extra turn for `p0` post-`quiet`, then end `p1`'s pre-log extra turn ->
@@ -1112,7 +1113,7 @@ section Phase45Item4EventAlignment
   let spareId := (gArmedSpare.permanentsOf p0).find? (·.name == loneArtDef.name) |>.get!.id
   let gArmedAb1Step1 := mustApply gArmedSpare p0 (.activate armedObj0.id 1)
   let defaultPicksSpare :=
-    match gArmedAb1Step1.defaultChoiceAction p0 (.payProposalCost armedObj0.id (.costPicks #[.custom CostSpec.sacrificeArtifact.items[0]!, .sacrificeEquipmentAttachedToSource] false)) with
+    match gArmedAb1Step1.defaultChoiceAction p0 (.payProposalCost armedObj0.id (.costPicks #[.custom CostSpec.sacrificeArtifact.items[0]!, .custom (.sacrifice (.exact 1) (.filter (.all #[.hasSubtype (.literal .equipment), .attachedTo .this])))] false)) with
     | .choosePermanents ids => ids == #[spareId]
     | _ => false
   let gArmedAb1Done :=
@@ -1159,12 +1160,12 @@ section Phase45Item4EventAlignment
   let (gArtMana0, _) :=
     (addPermanent g3 loneArtDef p0 p0).putStackAbility anchor4 p0
       (abilityEffect := some { Effect.addAnyColorSpendOnlyArtifactSpell with })
-  let gArtManaRes := mustApply (mustApply (mustApply gArtMana0 p0 .pass) p1 .pass) p2 .pass
+  let gArtManaRes := mustApply (mustApply (mustApply (mustApply gArtMana0 p0 .pass) p1 .pass) p2 .pass) p0 (.chooseMode 0)
   let artPool := (gArtManaRes.player p0).manaPool
   let (gEqMana0, _) :=
     (addPermanent g3 loneArtDef p0 p0).putStackAbility anchor4 p0
       (abilityEffect := some { Effect.addTwoAnyColorEquipment with })
-  let gEqManaRes := mustApply (mustApply (mustApply gEqMana0 p0 .pass) p1 .pass) p2 .pass
+  let gEqManaRes := mustApply (mustApply (mustApply (mustApply gEqMana0 p0 .pass) p1 .pass) p2 .pass) p0 (.chooseMode 0)
   let eqPool := (gEqManaRes.player p0).manaPool
 
   let item4cOk :=

@@ -603,10 +603,6 @@ the battlefield (CR 611.2b / 613.1b / 702.26f). -/
 @[inline] def lifeLocked (player : PlayerId) : ContinuousEffectSpec :=
   .playerRule player .lifeLocked .untilEndOfTurn
 
-/-- `player` can't cast spells this turn (CR 611.2). -/
-@[inline] def cantCastSpellsThisTurn (player : PlayerId) : ContinuousEffectSpec :=
-  .playerRule player .cantCastSpells .untilEndOfTurn
-
 /-- Spells of `cardType` `player` casts cost `n` less this turn (CR 611.2). -/
 @[inline] def typeSpellCostLessThisTurn (player : PlayerId) (cardType : CardType) (n : Nat) : ContinuousEffectSpec :=
   .playerRule player (.typeSpellCostLess cardType n) .untilEndOfTurn
@@ -845,13 +841,21 @@ inductive TurnEvent where
   | phaseEnded (phase : Phase)
   | turnEnded (player : PlayerId)
   | dayNightChanged (night : Bool)                                -- 732.2 (non-goal today)
-  | extraTurnAdded (player : PlayerId) (after : TurnRef := .current) -- 500.7
+  | extraTurnAdded (player : PlayerId) (after : TurnRef := .current)
+      (rule? : Option RuleModification := none)                   -- 500.7
   | extraPhaseAdded (phase : Phase) (afterPhase : PhaseRef := .current)
       (followedByMain : Bool := false) (untapAttackedAtStart : Bool := false) -- 500.8
   | extraStepAdded (step : Step) (anchor : StepAnchor)            -- 500.9
   /-- A departed player (and their entire team, if any) would have begun a turn here (CR 702.26m–n / 800.4j). -/
   | departedTurnSkipped (player : PlayerId)
-deriving DecidableEq, Inhabited, BEq
+deriving Inhabited, BEq
+
+/-- One queued extra turn entry on `Game.extraTurns` (CR 500.7 / 800.4a). -/
+structure QueuedExtraTurn where
+  player : PlayerId
+  cause : EventCause
+  rule? : Option RuleModification := none
+deriving Inhabited, BEq
 
 /-- How a spell was proposed to be cast (CR 601.2a). -/
 inductive CastWay where
@@ -1025,8 +1029,6 @@ inductive PutCounterLog where
   | countArePutOn
   /-- `"<player> puts a(n) <kind> counter on <name>"` / `"<player> puts <k> <kind> counters on <name>"`. -/
   | playerPutsOn (player : PlayerId)
-  /-- `"<name> received a(n) <kind> counter"` / `"<name> received <k> <kind> counters"`. -/
-  | received
   /-- `"<name> enters with a(n) <kind> counter"` / `"<name> enters with <k> <kind> counters"`. -/
   | entersWith
 deriving DecidableEq, Inhabited, BEq
@@ -1073,11 +1075,10 @@ inductive PostStep where
   | enteredBattlefieldPutRestBottomRandom (p : PlayerId) (cardId : ObjectId)
       (rest : Array ObjectId) (cause : Option EventCause)
   | enteredBattlefieldSilent (cardId : ObjectId) (isLand : Bool := false)
+      (log? : Option String := none)
   | returnedBattlefieldEndStep (cardId : ObjectId) (isLand : Bool)
   | returnedToBattlefield (cardId : ObjectId) (isLand : Bool)
   | shuffleThenGainLife (p : PlayerId) (life : Nat)
-  | dealDamageToEachOpponent (p : PlayerId) (amount : Nat) (sourceId : Option ObjectId)
-      (cause : Option EventCause) (startEventIdx : Option Nat := none)
   | discardCleanupIds (p : PlayerId) (remainingIds : Array ObjectId)
       (justDiscarded : Option (ObjectId × PlayerId) := none)
   | beginDiscardCardsStep (players : Array PlayerId)
@@ -1101,21 +1102,14 @@ inductive PostStep where
       (cause : EventCause) (sbaDone : Bool)
   | grantAdventureExilePermission (controller : PlayerId) (cardId : ObjectId)
       (cause : Option EventCause)
-  | grantPlayUntilEndOfNextTurn (p : PlayerId) (cardId : ObjectId) (cause : Option EventCause)
   | finishExileUntilSourceLeaves (sourceId : Option ObjectId) (fromId : ObjectId)
-  | exileTopForPlayLoop (fromPlayer caster : PlayerId) (remaining : Nat) (mayCastStyle : Bool)
-      (cause : Option EventCause) (pendingFromId : Option ObjectId := none)
   | finishExileUntilNextEndStep (controller : PlayerId) (fromId : ObjectId) (cause : EventCause)
-  | logDiscardedCount (p : PlayerId) (preDiscards : Nat)
   | logGiftTreasureGiven (recipient : PlayerId)
   | resolveCascadeLoop (p : PlayerId) (maxMv : Nat) (cause : EventCause)
       (exiled : Array ObjectId := #[]) (pendingFromId : Option ObjectId := none)
-  | exileUntilInstantOrSorceryLoop (victim controller : PlayerId) (castTheCard : Bool)
+  | exileUntilInstantOrSorceryLoop (victim controller : PlayerId)
       (cause : Option EventCause) (others : Array ObjectId := #[])
       (pendingFromId : Option ObjectId := none)
-      (promptChoice : Bool := false)
-  | finishGrimaDirectCast (controller victim : PlayerId) (fromId : ObjectId)
-      (others : Array ObjectId) (cause : Option EventCause)
   | logExiledIfInExile (fromId : ObjectId) (msg : String)
   | recordCostSacrificedPower (abilityId : Option ObjectId) (fromId : ObjectId) (pw : Int)
   | logReturnedToHand (fromId : ObjectId) (to : PlayerId) (cardName : String)
@@ -1133,7 +1127,6 @@ inductive PostStep where
   | millOpponentsOnly (opponents : Array PlayerId) (n : Nat) (cause : Option EventCause)
   | gainLifePlayer (p : PlayerId) (amount : Nat) (cause : Option EventCause := none)
   | drawCardsPlayer (p : PlayerId) (amount : Nat) (cause : Option EventCause := none)
-  | applyAggregatedLifelink (startEventIdx : Nat) (cause : EventCause)
   | exileOpponentLibrariesLoop (remainingOpps : Array PlayerId)
       (curOpp : Option PlayerId := none) (curIds : Array ObjectId := #[])
       (movedAnyForCur : Bool := false) (pendingId : Option ObjectId := none)
@@ -1290,16 +1283,21 @@ inductive InterpObjectsAction where
   /-- After `splitter` separates `looked` into two piles, prompt `pileChooser` to choose a pile. -/
   | splitPilesChoose (splitter pileChooser : PlayerId) (looked : Array ObjectId)
       (chosenDest otherDest : DestZoneSpec) (cause : EventCause)
-  /-- Reveal the chosen cards by `p`, logging and delivering `StepOutcome` to any enclosing `.bindClose`. -/
+  /-- Reveal the chosen cards by `p` (optionally continuing across `remainingPids`),
+  logging and delivering combined `StepOutcome` to any enclosing `.bindClose`. -/
   | revealObjects (p : PlayerId) (cause : EventCause)
+      (remainingPids : Array PlayerId := #[])
+      (whoExpr : PlayerExpr := .you)
+      (objsExpr : ObjectExpr := .inZones .yourHand .anyObject)
+      (count? : Option ExprCountRange := none)
+      (accumObjs : Array ObjectId := #[])
+      (accumPlayers : Array PlayerId := #[])
   /-- Exile one chosen nonland card from `victim`'s hand linked to `sourceId` (until source leaves). -/
   | exileRevealedHand (p victim : PlayerId) (sourceId : Option ObjectId) (cause : EventCause)
   /-- Reveal two chosen differently-named cards from outside the game, then let an opponent pick one. -/
   | extrapolateReveal (p : PlayerId)
   /-- Remove a counter from one chosen creature (prompting for counter kind if multiple), then draw. -/
   | removeAnyCounterAndDraw (p : PlayerId) (cause : EventCause)
-  /-- Deliver chosen objects as a `StepOutcome` override to an enclosing `.bindClose`. -/
-  | deliverToBind
   /-- Move the chosen objects to `dest` under `verb` / `mods` (optionally unlinking moved exile cards). -/
   | moveObjects (dest : DestZoneSpec) (verb : ZoneVerb) (mods : MoveMods)
       (linkedExileSrcIds : Array ObjectId := #[]) (cause : EventCause)
@@ -1310,6 +1308,12 @@ inductive InterpObjectsAction where
   | setTappedObjects (tapped : Bool) (cause : EventCause)
   /-- Assimilate the chosen objects (CR 701.72a–b), optionally linking them to the source. -/
   | assimilateObjects (linkToSource : Bool) (cause : EventCause)
+  /-- Interactively behold a chosen `quality` permanent or card in hand (CR 701.62a),
+  running `onYes` if beheld or `onNo` if declined/illegal. -/
+  | beholdQuality (chooser : PlayerId) (quality : CardSubtype) (onYes onNo : Instruction)
+      (cause : EventCause)
+  /-- Apply counter modification `mode` to the chosen permanents. -/
+  | modifyCountersObjects (mode : CounterModifyMode) (cause : EventCause)
 deriving Inhabited, BEq
 
 /-- APNAP simultaneous multi-player choice mode for `InterpCont.collectPlayersChoice` (CR 101.4). -/
@@ -1430,13 +1434,17 @@ inductive InterpCont where
       (tapped : Bool := true) (mods : MoveMods := {})
   /-- Log `msg` if any counter kind on `targetId` increased over `before` (CR 122.1 / 614.6). -/
   | logIfCountersIncreased (targetId : ObjectId) (before : CounterBag) (msg : String)
-  /-- Apply aggregated lifelink gain for damage dealt since `startEventIdx`. -/
-  | applyAggregatedLifelink (startEventIdx : Nat) (cause : EventCause)
   /-- Post-move log after Explore puts a revealed land into hand (CR 701.44a). -/
   | exploreAfterLandMove (controller : PlayerId) (cardId : ObjectId)
       (destOwner : PlayerId) (cardName : String)
   /-- Offer the Explore optional graveyard move after putting a +1/+1 counter (CR 701.44a). -/
   | exploreOfferGraveyard (controller : PlayerId) (cardId : ObjectId)
+      (cause? : Option EventCause := none)
+  /-- Remaining exploring creatures in a multi-creature `.explore` loop (CR 701.44). -/
+  | afterExploreLoop (remainingIds : Array ObjectId) (cause : EventCause)
+  /-- Remaining players in a multi-player interactive `.addMana` loop. -/
+  | afterAddManaLoop (remainingPids : Array PlayerId) (out : ManaOutput)
+      (mp : ManaProductionSpec) (cause : EventCause)
   /-- Put non-matching revealed/looked-at cards into `restPlacement?` (or bottom/shuffle when `none`,
   and optionally apply Dack hits). -/
   | afterRevealUntil (p : PlayerId) (rest : Array ObjectId) (shuffle : Bool)
@@ -1472,10 +1480,17 @@ inductive InterpCont where
   | afterCopyAndCastExileLoop (remainingIds : Array ObjectId) (exiledIds : Array ObjectId)
       (gp : GrantPlayPermSpec) (cause : EventCause)
       (pendingFrom? : Option (ObjectId × String) := none)
-  /-- Put remaining moved counters onto `targetId` after a `.moveAll`/`.moveOne`
+  /-- Put remaining moved/doubled counters onto `targetId` after a `.moveAll`/`.moveOne`/`.double`
   removal or placement paused on CR 800.4c / 616.1 (CR 122.5). -/
   | afterMoveCountersPut (targetId : ObjectId) (remainingCounters : Array (CounterKind × Nat))
       (cause : EventCause)
+  /-- Put remaining copied counters onto `targetId` after `.copyFromLki` paused on `sbaPaused`,
+  then emit `logMsg` if any counter increased over `dstBefore`. -/
+  | afterCopyCountersFromBag (targetId : ObjectId) (remainingCounters : Array (CounterKind × Nat))
+      (dstBefore : CounterBag) (logMsg : String) (cause : EventCause)
+  /-- Put remaining missing keyword counters from `otherId` onto `targetId` starting at
+  `startSpecIdx` after `.copyMissingKeywords` paused on `sbaPaused`. -/
+  | afterCopyMissingKeywords (targetId otherId : ObjectId) (startSpecIdx : Nat) (cause : EventCause)
   /-- Create and offer copies from `origIds` that arrived in exile after the
   exile batch has closed (CR 608.2c / 616.1 / 707.12). -/
   | afterCopyAndCastCopies (origIds : Array ObjectId) (gp : GrantPlayPermSpec) (cause : EventCause)
@@ -1866,7 +1881,6 @@ inductive WorkStep where
   | addLoreAfterDrawStep (sagaIds : Array ObjectId)
   | copyNontokenCreatures (controller : PlayerId) (snapshots : Array CardDef)
       (cause : Option EventCause)
-  | finishArtifactCopyToken
   | finishManaAbilityMountainTrigger (player : PlayerId) (sourceId : ObjectId)
   | restorePending (p : Pending) (promptLog : Option String := none)
       (departed : Array PlayerId := #[]) (rewindProposal : Bool := false)
@@ -1920,7 +1934,6 @@ inductive WorkStep where
       (extraEffect? : Option Effect := none)
   | runModalManaEffect (p : PlayerId) (sourceId : ObjectId) (effect : Effect)
   | finishBeginRecruit (p : PlayerId)
-  | finishDrawThenBeginDiscard (p : PlayerId) (discardRounds : Nat)
   | finishConniveDraws (controller : PlayerId)
       (extraDraws : Array (Nat × ReplacementId))
       (conniveDrawCause : Option EventCause) (stage : ConniveDrawStage := .draws)
@@ -1965,8 +1978,6 @@ inductive WorkStep where
   | empowerJace (controller : PlayerId) (n : Nat) (stage : EmpowerJaceStage := .initial)
       (targetId : Option ObjectId := none) (cause : Option EventCause := none)
   | destroyPermanentsLoop (remainingIds : Array ObjectId)
-      (allCandidates : Array ObjectId := #[]) (countNote : Bool := false)
-      (obGainLifeFor : Option PlayerId := none)
       (logMsgAfter : Option String := none)
       (preBattlefield : Option (Array GameObject) := none)
       (cause : Option EventCause := none)
@@ -2323,11 +2334,6 @@ invent a priority grant unless a prompt is answered through a player decision. -
   | .proposalScope .. => true
   | _ => false
 
-/-- Whether `f` is a delimited CR 734.1 mana-ability proposal scope boundary. -/
-@[inline] def TaskFrame.isManaProposalScope : TaskFrame → Bool
-  | .proposalScope _ _ (.manaAbility _) => true
-  | _ => false
-
 /-- Pre-proposal `eventsSize` checkpoint key if `f` is a `.proposalScope`. -/
 @[inline] def TaskFrame.proposalScopeEventsSize? : TaskFrame → Option Nat
   | .proposalScope evSz _ _ => some evSz
@@ -2336,11 +2342,6 @@ invent a priority grant unless a prompt is answered through a player decision. -
 /-- Whether `f` is an interactive-suppressed CR 734.1 checkpoint replay frame. -/
 @[inline] def TaskFrame.hasSuppressedCheckpointReplay : TaskFrame → Bool
   | .work (.continueCheckpointReplay st) => st.suppressInteractive
-  | _ => false
-
-/-- Whether `f` is any CR 734.1 checkpoint replay frame. -/
-@[inline] def TaskFrame.hasCheckpointReplay : TaskFrame → Bool
-  | .work (.continueCheckpointReplay _) => true
   | _ => false
 
 /-- Record that `p` left the game on any `.restorePending`, `.sbaFixpoint`, or
@@ -2358,13 +2359,6 @@ def TaskFrame.appendDeparted (p : PlayerId) : TaskFrame → TaskFrame
 
 def TaskFrame.appendDepartedMany (dep : Array PlayerId) (f : TaskFrame) : TaskFrame :=
   dep.foldl (fun acc p => acc.appendDeparted p) f
-
-/-- Collect any departed players already recorded on `f`. -/
-def TaskFrame.collectDeparted : TaskFrame → Array PlayerId
-  | .work (.restorePending _ _ dep _) => dep
-  | .sbaFixpoint st => st.departed
-  | .driver (.concedeTail st) => st.departed
-  | _ => #[]
 
 namespace EngineChange
 @[inline] def pendingDrawAfterScry (v : Option (PlayerId × Nat)) : EngineChange := .continuation (.pendingDrawAfterScry v)
@@ -2635,15 +2629,6 @@ def looked (turn : Nat) (player : PlayerId) (n : Nat) (surveil : Bool := false)
     else .scried player top rest n asked
   rules turn (.player ev) (cause.getD (.oneShotEffect id none (some player)))
 
-/-- `player` sacrificed `object` (CR 701.21 / 400.7). -/
-def sacrificed (turn : Nat) (player : PlayerId) (object : EventObject)
-    (cause : EventCause) : GameEvent :=
-  let before := { object with zone := .battlefield }
-  let after := { object with zone := .graveyard object.owner, controller := none }
-  rules turn
-    (.zone (.moved before after .battlefield (.graveyard object.owner) .sacrifice (some player)))
-    cause
-
 /-- `player` created `object` (CR 111 / 701.7 / 707.10). -/
 def created (turn : Nat) (player : PlayerId) (object : EventObject)
     (cause : EventCause) : GameEvent :=
@@ -2692,8 +2677,8 @@ def turnEnded (turn : Nat) (player : PlayerId)
 
 /-- `player` was granted an extra turn after `after` (CR 500.7). -/
 def extraTurnAdded (turn : Nat) (player : PlayerId) (after : TurnRef := .current)
-    (cause : EventCause) : GameEvent :=
-  rules turn (.turn (.extraTurnAdded player after)) cause
+    (cause : EventCause) (rule? : Option RuleModification := none) : GameEvent :=
+  rules turn (.turn (.extraTurnAdded player after rule?)) cause
 
 /-- An extra `phase` was added after `afterPhase` (CR 500.8). -/
 def extraPhaseAdded (turn : Nat) (phase : Phase) (afterPhase : PhaseRef := .current)

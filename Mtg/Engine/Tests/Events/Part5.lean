@@ -217,7 +217,7 @@ private def mkThreePlayer24i4 (_seed : UInt64 := 0) : Game := miniThreePlayer
     gJaceMate.pending == .none &&
     !gJaceMate.cantAttackJace ⟨0⟩ jace2Obj &&
     (match gJacePrompt.pending with
-     | .resolutionChoice ⟨0⟩ (.chooseBool _ (some cost) _ _ (.interp false true none) ..) =>
+     | .resolutionChoice ⟨0⟩ (.chooseBool _ (some cost) _ _ (.interp true none) ..) =>
        cost.soleGenericMana? == some 2
      | _ => false) &&
     gJaceOpp.cantAttackJace ⟨0⟩ (gJaceOpp.object! jace2Obj.id) &&
@@ -255,7 +255,7 @@ private def mkThreePlayer24i4 (_seed : UInt64 := 0) : Game := miniThreePlayer
   --     finishes regular Seat `⟨1⟩` (turn 1) first, then runs extra Seat `⟨0⟩` -> extra Seat `⟨1⟩` (both turn 2,
   --     `powerUpsForbidden`), then advances to opposing Seat `⟨2⟩` (turn 3, `!powerUpsForbidden`):
   let gEx0 := mkTwoHeadedGiant24i4
-  let gExQueued := gEx0.applyEffect ⟨1⟩ { body := .turn (.extraTurn .you) } #[]
+  let gExQueued := gEx0.applyEffect ⟨1⟩ { body := .turn (.extraTurn .you (some (.player (.forbidAbilityActivation .any .powerUp)))) } #[]
   let gExRegMate := gExQueued.startNextTurnAndBegin
   let gExTurnSeat0 := gExRegMate.startNextTurnAndBegin
   let gExTurnSeat1 := gExTurnSeat0.startNextTurnAndBegin
@@ -1833,7 +1833,7 @@ def mkSixSeatThreeTeams25i4 (seed : UInt64 := 2540) : Game :=
   let concedeFlushOk :=
     (g3JConcede.player ⟨0⟩).leftTheGame &&
     !(match g3JConcede.pending with
-      | .resolutionChoice ⟨0⟩ (.chooseBool _ _ _ _ (.interp false true none) ..) => true
+      | .resolutionChoice ⟨0⟩ (.chooseBool _ _ _ _ (.interp true none) ..) => true
       | _ => false) &&
     g3JConcede.topInterp?.isNone
 
@@ -2193,7 +2193,7 @@ def openProposalActionDepth26i1 (g : Game) : Nat :=
   let gCounterLeave := mustApply
     (gOnStack.change (.pending (.resolutionChoice p1 (.chooseBool "may pay {2}"
       (cost? := some (CostSpec.ofGeneric 2)) (defaultAns := .payManaForAgent)
-      (kind := .interp false true (some stackCardId)))))) p1 .concede
+      (kind := .interp true (some stackCardId)))))) p1 .concede
   let exiledNotGrave (g : Game) : Bool :=
     let finalObj := g.object! (g.followMoved stackCardId)
     g.stack.isEmpty && finalObj.zone == .exile && !(g.player p0).graveyard.contains finalObj.id
@@ -4447,8 +4447,10 @@ section Phase27Item3EventAlignment
     (gBase.recordPutCounters p0BearId .invasion 3 (byPlayer := some p0) (cause := some testCause)).move
       p0BearId (.graveyard p0) none (cause := some testCause)
   let gManaLki :=
-    gDepartedBear.applyUnifiedAbility p0
-      Effect.addAnyColorEqualToSourcePower #[] (some p0BearId) (some 4) none
+    mustApply
+      (gDepartedBear.applyUnifiedAbility p0
+        Effect.addAnyColorEqualToSourcePower #[] (some p0BearId) (some 4) none)
+      p0 (.chooseMode 4)
   let gAlienLki :=
     gDepartedBear.applyTriggeredAbility p0 .onCombatCreateAlienPerInvasion (some p0BearId)
   let cascadeSpellDef : CardDef := {

@@ -539,13 +539,13 @@ extra-turn seats (recording any unexpired ones not part of an ending shared extr
 turn) and find the first living extra turn, if any. -/
 private def scanExtraTurnQueue (g : Game) (midRegularShared seatsExtra sameShared : Bool)
     (inProgressExtraSeats : Nat) (alreadyExpired : Array PlayerId) :
-    Option (PlayerId × EventCause) × Array PlayerId := Id.run do
+    Option QueuedExtraTurn × Array PlayerId := Id.run do
   if midRegularShared then
     return (none, #[])
   let mut skipIdx := 0
   let mut departed : Array PlayerId := #[]
-  while skipIdx < g.extraTurns.size && !g.stillInGame g.extraTurns[skipIdx]!.1 do
-    let d := g.extraTurns[skipIdx]!.1
+  while skipIdx < g.extraTurns.size && !g.stillInGame g.extraTurns[skipIdx]!.player do
+    let d := g.extraTurns[skipIdx]!.player
     let extraSeatEnding :=
       seatsExtra && !sameShared && skipIdx < inProgressExtraSeats
     if !extraSeatEnding && !alreadyExpired.contains d && !departed.contains d then
@@ -574,10 +574,10 @@ private def nextTurnTarget (g : Game) (seats : Array PlayerId)
   let (targetP, targetExtra) : PlayerId × Bool := Id.run do
     if !midRegularShared then
       let mut sIdx := 0
-      while sIdx < g.extraTurns.size && !g.stillInGame g.extraTurns[sIdx]!.1 do
+      while sIdx < g.extraTurns.size && !g.stillInGame g.extraTurns[sIdx]!.player do
         sIdx := sIdx + 1
-      if let some (q, _) := (g.extraTurns.extract sIdx g.extraTurns.size)[0]? then
-        return (q, true)
+      if let some entry := (g.extraTurns.extract sIdx g.extraTurns.size)[0]? then
+        return (entry.player, true)
     if keepIfLiving && g.stillInGame fallbackP then
       return (fallbackP, false)
     let n := g.players.size
@@ -629,7 +629,7 @@ def prepareStartNextTurn (g : Game) : Game × PlayerId × Array PlayerId :=
     scanExtraTurnQueue g midRegularShared seatsExtra sameShared inProgressExtraSeats #[]
   let (nextP, departed0) :=
     match nextExtra? with
-    | some (q, _) => (q, extraDeparted)
+    | some qt => (qt.player, extraDeparted)
     | none => Id.run do
       let mut departed := extraDeparted
       let n := g.players.size
@@ -773,9 +773,9 @@ private def stepContinueStartNextTurn (g : Game) (nextP : PlayerId)
   if (!g.stillInGame nextP || !unexpiredExtra.isEmpty) && !g.over &&
       g.players.any (fun pl => g.stillInGame pl.id) then
     match nextExtra? with
-    | some (q, _) =>
-      if q != nextP || !unexpiredExtra.isEmpty then
-        return g.chainTask (.driver (.turnStep (.continueStartNextTurn q unexpiredExtra runBeginTurn alreadyExpired)))
+    | some entry =>
+      if entry.player != nextP || !unexpiredExtra.isEmpty then
+        return g.chainTask (.driver (.turnStep (.continueStartNextTurn entry.player unexpiredExtra runBeginTurn alreadyExpired)))
     | none =>
       let n := g.players.size
       let (nextP', newlyDeparted) := Id.run do
@@ -805,7 +805,7 @@ private def stepContinueStartNextTurn (g : Game) (nextP : PlayerId)
         return g.chainTask (.driver (.turnStep (.continueStartNextTurn nextP' newlyDeparted runBeginTurn alreadyExpired)))
   let (gNext, didBeginTurn) : Game × Bool :=
     match nextExtra? with
-    | some (q, extraCause) =>
+    | some { player := q, cause := extraCause, rule? := extraRule? } =>
       let sameShared :=
         seatsExtra && !seats.isEmpty && g.areTeammates seats[0]! q && !seats.contains q
       let nextTurnNum := if sameShared then g.turnNumber else g.turnNumber + 1
@@ -813,9 +813,12 @@ private def stepContinueStartNextTurn (g : Game) (nextP : PlayerId)
       let g := g.expireFinishedNextTurnPlayerControl
       let g := g.change (.cleanupGivesPriority false)
       let g :=
-        if !g.powerUpsForbidden then
-          g.createEffect .powerUpsForbiddenThisTurn (cause := some extraCause)
-        else g
+        match extraRule? with
+        | some (.player (.forbidAbilityActivation _ .powerUp)) =>
+          if !g.powerUpsForbidden then
+            g.createEffect .powerUpsForbiddenThisTurn (cause := some extraCause)
+          else g
+        | _ => g
       (g.logMsg s!"It is now {(g.player q).name}'s extra turn {g.turnNumber}", true)
     | none =>
       if g.stillInGame nextP then

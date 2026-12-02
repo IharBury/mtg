@@ -83,15 +83,6 @@ def temptWithTheRing (g : Game) (p : PlayerId) (chosen : Option ObjectId := none
       g.record (GameEvent.ringTempted g.turnNumber p pick nextAbilities
         (cause := some (g.resolvingOrRuleCause p)))
 
-/-- A targeted spell or ability that would tempt only does so if it resolves. -/
-def resolveTargetedTempt (g : Game) (p : PlayerId) (spec : TargetSpec)
-    (targets : Array Target) : Game :=
-  if !spec.isEmpty && targets.isEmpty then
-    g.logMsg "The spell doesn't resolve. The Ring won't tempt you."
-  else
-    g.withLegalSpecTarget p spec targets (fun g _ => g.temptWithTheRing p)
-      (missing := some "The spell doesn't resolve. The Ring won't tempt you.")
-
 /-- Give the promised gift (a Treasure) to `to` before other effects. -/
 def givePromisedGift (g : Game) (to : PlayerId) : Game :=
   if !g.stillInGame to then g
@@ -324,31 +315,6 @@ def pickTeamworkCreatures (g : Game) (p : PlayerId) (need : Nat) : Array ObjectI
         if o.status.tapped || g.power o ≤ 0 then pick rest acc total
         else pick rest (acc.push o.id) (total + g.power o)
   pick (g.creaturesControlledBy p).toList #[] 0
-
-/-- Target opponent reveals their hand; you discard a nonland of your choice. -/
-def discardNonlandFrom (g : Game) (controller victim : PlayerId) : Game :=
-  let handIds := g.discardableHandIds victim
-  let names :=
-    handIds.filterMap (fun id =>
-      (g.findObject? id).map g.name)
-  let g :=
-    if !handIds.isEmpty then
-      g.record (GameEvent.revealed g.turnNumber victim handIds
-        (cause := some (g.resolvingOrRuleCause controller)))
-    else g
-  let g :=
-    if names.isEmpty then
-      g.logMsg s!"{(g.player victim).name} reveals an empty hand"
-    else
-      g.logMsg
-        s!"{(g.player victim).name} reveals {String.intercalate ", " names.toList}"
-  match handIds.findSome? (fun id =>
-      match g.findObject? id with
-      | some o => if isDiscardableCard o && !g.isLand o then some o else none
-      | none => none) with
-  | none => g.logMsg s!"{(g.player victim).name} has no nonland card to discard"
-  | some o =>
-    g.discardFromHand victim o.id (chooser := some controller)
 
 /-- Finish registering `.endStepReturn` for `exileUntilNextEndStep` once `g.move`
 to `.exile` completes. -/

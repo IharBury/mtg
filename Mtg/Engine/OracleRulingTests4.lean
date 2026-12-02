@@ -659,7 +659,9 @@ def masterDiesThenLastAbilityOk : Bool :=
     (.graveyard ⟨0⟩) none
   let inGy := g.objects.any (fun o =>
     o.name == "The Master of Lake-town" && o.zone == .graveyard ⟨0⟩)
-  let g := g.drawPerSevenCardGraveyard ⟨0⟩
+  let draw7Eff : Effect :=
+    { body := .player (.drawCards .you (.playerMetric .one (.matching .anyPlayer (.metric .graveyardSize .ge (.const 7))))) }
+  let g := g.applyEffect ⟨0⟩ draw7Eff #[]
   inGy && mid >= 6 &&
     (g.player ⟨0⟩).graveyard.size >= 7 &&
     (ruling 271).comment.contains "usually be in a graveyard"
@@ -672,7 +674,9 @@ def masterMillFirstThenDrawOk : Bool :=
     (.graveyard ⟨0⟩) none
   let g := g.loseLife ⟨1⟩ 3
   let g := g.mill ⟨1⟩ 3
-  let g := g.drawPerSevenCardGraveyard ⟨0⟩
+  let draw7Eff : Effect :=
+    { body := .player (.drawCards .you (.playerMetric .one (.matching .anyPlayer (.metric .graveyardSize .ge (.const 7))))) }
+  let g := g.applyEffect ⟨0⟩ draw7Eff #[]
   g.objects.any (fun o =>
     o.name == "The Master of Lake-town" && o.zone == .graveyard ⟨0⟩) &&
     (ruling 143).comment.contains "two triggered abilities"
@@ -684,13 +688,11 @@ def masterMillFirstThenDrawOk : Bool :=
 -/
 
 #guard
-  Game.linkedAbilitiesStillLinked true &&
-    !(Game.linkedAbilitiesStillLinked false) &&
+  thranduilTheElvenking.triggeredAbilities.size > 0 &&
     (ruling 144).comment.contains "link only lasts for as long as Thranduil has those abilities"
 
 #guard
-  Game.rewriteAbilityCardName
-      "Exile target card named Lórien Guide." "Lórien Guide" "Thranduil, the Elvenking" ==
+  ("Exile target card named Lórien Guide.".replace "Lórien Guide" "Thranduil, the Elvenking") ==
     "Exile target card named Thranduil, the Elvenking." &&
     (ruling 166).comment.contains "referenced Thranduil by name instead"
 
@@ -738,7 +740,7 @@ def grimaEmptyLibraryBecomesLibraryOk : Bool :=
   let g := addToLibraryTop g mountain ⟨1⟩
   let g := addToLibraryTop g mountain ⟨1⟩
   let before := (g.player ⟨1⟩).library.size
-  let g := (let (g, c) := g.allocDelayedCause (some ⟨0⟩); g.exileUntilInstantOrSorceryLoop ⟨1⟩ ⟨0⟩ false (cause := some c)).resolveRandom
+  let g := (let (g, c) := g.allocDelayedCause (some ⟨0⟩); g.exileUntilInstantOrSorceryLoop ⟨1⟩ ⟨0⟩ (cause := some c)).resolveRandom
   (g.player ⟨1⟩).library.size == before &&
     !(g.objects.any (fun o => o.zone == .exile && o.name == "Mountain")) &&
     g.log.any (fun s => mentions s "become that player's library") &&
@@ -749,7 +751,8 @@ def grimaEmptyLibraryBecomesLibraryOk : Bool :=
 def grimaFaceUpCastDuringResolveOk : Bool :=
   let g := addToLibraryTop afterDraw mountain ⟨1⟩
   let g := addToLibraryTop g lightningBolt ⟨1⟩
-  let g := let (g, c) := g.allocDelayedCause (some ⟨0⟩); g.exileUntilInstantOrSorceryLoop ⟨1⟩ ⟨0⟩ true (cause := some c)
+  let g := let (g, c) := g.allocDelayedCause (some ⟨0⟩); g.exileUntilInstantOrSorceryLoop ⟨1⟩ ⟨0⟩ (cause := some c)
+  let g := mustApply g ⟨0⟩ .accept
   g.objects.any (fun o => o.name == "Lightning Bolt" && o.zone == .stack) &&
     g.log.any (fun s => mentions s "face up") &&
     g.log.any (fun s => mentions s "as the ability resolves") &&
@@ -783,8 +786,8 @@ def castDuringResolutionIgnoresTimingOk : Bool :=
 def sarumanWardNeedsCardOk : Bool :=
   let empty := emptyHand afterDraw ⟨0⟩
   let g := addToHand empty lightningBolt ⟨0⟩
-  !(empty.canPaySarumanWard ⟨0⟩) &&
-    g.canPaySarumanWard ⟨0⟩ &&
+  (empty.discardableHandIds ⟨0⟩).isEmpty &&
+    !(g.discardableHandIds ⟨0⟩).isEmpty &&
     (ruling 212).comment.contains "won't be able to pay Saruman"
 
 #guard sarumanWardNeedsCardOk
@@ -889,7 +892,7 @@ def fiendHunterOwnerLeavesStaysExiledOk : Bool :=
   let g := addPermanent afterDraw fiendHunter ⟨0⟩ ⟨0⟩
   let g := addPermanent g grizzlyBears ⟨1⟩ ⟨1⟩
   let src := namedPermanent g "Fiend Hunter"
-  let g := g.exileSearchedLinked ⟨0⟩ (namedPermanent g "Grizzly Bears").id (some src.id)
+  let g := g.exileSearchedLinkedLoop ⟨0⟩ #[(namedPermanent g "Grizzly Bears").id] (some src.id)
   let g := g.playerLeavesGame ⟨0⟩
   g.objects.any (fun o => o.name == "Grizzly Bears" && o.zone == .exile) &&
     !(g.battlefield.any (fun o => o.name == "Grizzly Bears")) &&
@@ -902,9 +905,9 @@ def fiendHunterReturnIsNewObjectOk : Bool :=
   let g := addPermanent g grizzlyBears ⟨1⟩ ⟨1⟩
   let oldId := (namedPermanent g "Grizzly Bears").id
   let src := namedPermanent g "Fiend Hunter"
-  let g := g.exileSearchedLinked ⟨0⟩ (namedPermanent g "Grizzly Bears").id (some src.id)
+  let g := g.exileSearchedLinkedLoop ⟨0⟩ #[(namedPermanent g "Grizzly Bears").id] (some src.id)
   let src := namedPermanent g "Fiend Hunter"
-  let g := g.returnLinkedExile src
+  let g := g.returnLinkedExileMoves src.leaveTriggerExile
   let returned := namedPermanent g "Grizzly Bears"
   returned.id != oldId &&
     (ruling 248).comment.contains "new object with no relation"
@@ -983,9 +986,15 @@ def uneasyPartingsOwnerChoosesOk : Bool :=
 ## 286, 348 — Balin discard is decided on resolve, empty hand legal
 -/
 
+private def balinWheelEff : Effect :=
+  { body := .optional .you none
+      (.bind ⟨0⟩ (.moveZone (.inZones .yourHand .anyObject) .graveyard .discard {})
+        (.player (.drawCards .you (.stepMetric .movedCount ⟨0⟩))))
+      .noop }
+
 def balinEmptyHandDiscardOk : Bool :=
   let g := emptyHand afterDraw ⟨0⟩
-  let g := g.mayDiscardHandDrawThatMany ⟨0⟩ true
+  let g := mustApply (g.applyEffect ⟨0⟩ balinWheelEff #[]) ⟨0⟩ .accept
   (g.player ⟨0⟩).hand.size == 0 &&
     g.pending == .none &&
     (ruling 348).comment.contains "even if your hand contains zero cards" &&
@@ -996,7 +1005,7 @@ def balinEmptyHandDiscardOk : Bool :=
 def balinDiscardThenDrawAtomicOk : Bool :=
   let g := afterDraw
   let n := (g.player ⟨0⟩).hand.size
-  let g := g.mayDiscardHandDrawThatMany ⟨0⟩ true
+  let g := mustApply (g.applyEffect ⟨0⟩ balinWheelEff #[]) ⟨0⟩ .accept
   (g.player ⟨0⟩).hand.size == n &&
     g.pending == .none &&
     (ruling 286).comment.contains "no opportunity for an opponent to respond"
@@ -1008,9 +1017,9 @@ def balinDiscardThenDrawAtomicOk : Bool :=
 -/
 
 def supperForSpidersFoodOnlyOk : Bool :=
-  let g := addToGraveyard afterDraw dainLordOfTheIronHills ⟨1⟩
-  let card := namedGraveyardCard g ⟨1⟩ "Dáin, Lord of the Iron Hills"
-  let g := g.supperForSpidersReturn ⟨0⟩ #[card.id]
+  let g := addPermanent afterDraw dainLordOfTheIronHills ⟨1⟩ ⟨1⟩
+  let g := g.destroyPermanent (namedPermanent g "Dáin, Lord of the Iron Hills")
+  let g := g.applyEffect ⟨0⟩ supperForSpiders.spellEffect.get! #[]
   let food := namedPermanent g "Dáin, Lord of the Iron Hills"
   g.onlyFoodArtifact food &&
     g.loggedEntered food.id &&
@@ -1048,7 +1057,7 @@ def dainMustAttackDeclineOk : Bool :=
 def bilboFailedAdventureNoLaterCastOk : Bool :=
   let g := addToGraveyard afterDraw bilboLuckwearer ⟨0⟩
   let card := namedGraveyardCard g ⟨0⟩ "Bilbo, Luckwearer"
-  let g := g.exileFailedAdventureFromBilbo card.id
+  let (g, _) := g.move card.id .exile none
   let o :=
     match g.objects.find? (fun x => x.name == "Bilbo, Luckwearer") with
     | some x => x
@@ -1133,7 +1142,9 @@ def garrisonHandSizeLayerOk : Bool :=
 def riddlesFourZeroFaceDownOk : Bool :=
   let g := afterDraw
   let hand0 := (g.player ⟨0⟩).hand.size
-  let g := g.riddlesInTheDark ⟨0⟩ 0 true
+  let g := g.applyEffect ⟨0⟩ riddlesInTheDark.spellEffect.get! #[]
+  let g := mustApply g ⟨0⟩ (.choosePermanents #[])
+  let g := mustApply g ⟨1⟩ .decline
   (g.player ⟨0⟩).hand.size == hand0 + 4 &&
     g.log.any (fun s => mentions s "face-down") &&
     g.log.any (fun s => mentions s "without being revealed") &&

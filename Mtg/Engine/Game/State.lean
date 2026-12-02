@@ -366,7 +366,7 @@ structure CoreGameState where
   delayedTriggers : Array DelayedTrigger := #[]
   /-- Extra turns to take before the next player in turn order (Kang), each paired
   with the `EventCause` that created it (CR 500.7 / 800.4a). -/
-  extraTurns : Array (PlayerId × EventCause) := #[]
+  extraTurns : Array QueuedExtraTurn := #[]
   /-- Extra combat phases still to begin after the current combat (Hulk enrage). -/
   additionalCombatPhases : Nat := 0
   /-- Extra `[combat, main]` pairs scheduled after the first postcombat main phase
@@ -580,7 +580,7 @@ def topInterp? (g : Game) : Option InterpState :=
 @[inline] def resolutionFinish (g : Game) := g.topFrame.resolutionFinish
 @[inline] def pendingResolvedEvent (g : Game) := g.topFrame.pendingResolvedEvent
 @[inline] def currentStepEnv (g : Game) : Array (VarId × StepOutcome) := g.topFrame.stepEnv
-@[inline] def extraTurnPlayers (g : Game) : Array PlayerId := g.extraTurns.map Prod.fst
+@[inline] def extraTurnPlayers (g : Game) : Array PlayerId := g.extraTurns.map (·.player)
 
 end Game
 
@@ -2011,7 +2011,7 @@ def inferPreLogTurnIsExtra (g : Game) (ap : PlayerId) (t0 : Nat) : Bool :=
         | .rules (.player (.leftGame q)) =>
           if q.idx < n then
             simAlive := simAlive.set! q.idx false
-        | .rules (.turn (.extraTurnAdded player _)) =>
+        | .rules (.turn (.extraTurnAdded player _ _)) =>
           let inProg := countInProg simSeats simExtra simQ
           let pTeam := g.teamMembers player
           simQ := simQ.extract 0 inProg ++ pTeam ++ simQ.extract inProg simQ.size
