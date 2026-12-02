@@ -502,6 +502,9 @@ def parseDamageLifePlayerLead? (qp : QuotedAbilityParsers) (hooks : AtomicInstrH
 
 private def predHasPlaneswalkerFold : ExprFold Bool := {
   shortCircuit := id
+  skipObjectPred := fun
+    | .hasType .planeswalker | .all _ | .any _ => false
+    | _ => true
   onObjectPred := fun p acc => acc || p == .hasType .planeswalker
 }
 

@@ -1789,8 +1789,18 @@ private def roundTripsOracleCard (raw : String) : Bool :=
     Parser.condMentionsThis (.cmp .ge (.objectStat .power .this) (.const 4)) &&
       !Parser.condMentionsThis (.cmp .ge (.playerMetric .life .you) (.const 10))
   let pwOk :=
-    Parser.predHasPlaneswalker (.not (.hasType .planeswalker)) &&
-      !Parser.predHasPlaneswalker (.not (.hasType .creature))
+    Parser.predHasPlaneswalker (.any #[.hasType .creature, .hasType .planeswalker]) &&
+      !Parser.predHasPlaneswalker (.not (.hasType .planeswalker)) &&
+      !Parser.predHasPlaneswalker (.all #[.hasType .creature, .not (.hasType .planeswalker)]) &&
+      !Parser.predHasPlaneswalker (.all #[.hasType .creature, .attachedTo (.inZones .battlefield (.hasType .planeswalker))])
+  let nonPwFightOk :=
+    match Parser.parseEffectComp
+        "Target creature you control deals damage equal to its power to target non-planeswalker creature an opponent controls." with
+    | some eff =>
+      match eff.body with
+      | .damage (.fight (.target 0) (.target 1) true) => true
+      | _ => false
+    | none => false
   let castPredOk :=
     Parser.condHasCastPred (.not (.any #[.isYourTurn, .castPred .wasKicked])) &&
       !Parser.condHasCastPred (.not .isYourTurn)
@@ -1802,7 +1812,7 @@ private def roundTripsOracleCard (raw : String) : Bool :=
       .modifyTypes { mode := .add, types := #[.creature] },
       .modifyPT (.const 2) (.const 2)
     ]
-  patchOk && mentionsThisOk && pwOk && castPredOk && animOk
+  patchOk && mentionsThisOk && pwOk && nonPwFightOk && castPredOk && animOk
 
 end Mtg.Engine.Tests
 
