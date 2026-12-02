@@ -950,55 +950,5 @@ def returnCreaturesNotOfType (g : Game) (chosen : CardSubtype) : Game :=
     g.withBatch none fun g =>
       g.returnPermanentsToHandLoop ids
 
-def finishRevealPutCreaturesStep (g : Game) (p : PlayerId)
-    (remaining put enteredFromIds : Array ObjectId)
-    (cause : Option EventCause := none) : Game := Id.run do
-  if g.sbaPaused then
-    return g.chainWork
-      (.finishPostStep (.revealPutCreaturesStep p remaining put enteredFromIds cause))
-  let mut g := g
-  let mut entered := enteredFromIds
-  for i in [0:remaining.size] do
-    let id := remaining[i]!
-    match g.findObject? id with
-    | some o =>
-      if put.contains id && g.isCreature o && o.zone == .library p then
-        let (g', _) := g.putOntoBattlefield id p (cause := cause)
-        g := g'
-        entered := entered.push id
-      else if o.zone == .library o.owner then
-        let (g', _) := g.move id (.graveyard o.owner) none (cause := cause)
-        g := g'
-      if g.sbaPaused then
-        let rem := remaining.extract (i + 1) remaining.size
-        if !rem.isEmpty || !entered.isEmpty then
-          g := g.chainWork
-            (.finishPostStep (.revealPutCreaturesStep p rem put entered cause))
-        return g
-    | none => pure ()
-  for k in [0:entered.size] do
-    let fromId := entered[k]!
-    match g.followMovedToZone? fromId (· == .battlefield) with
-    | some enteredObj =>
-      g := g.logMsg s!"{(g.player p).name} puts {g.name enteredObj} onto the battlefield"
-      g := g.afterPermanentEnters enteredObj
-      if g.sbaPaused then
-        let remEntered := entered.extract (k + 1) entered.size
-        if !remEntered.isEmpty then
-          g := g.chainWork
-            (.finishPostStep (.revealPutCreaturesStep p #[] put remEntered cause))
-        return g
-    | none => pure ()
-  return g
-
-def finishRevealPutCreatures (g : Game) (p : PlayerId) (looked put : Array ObjectId) : Game :=
-  let (g0, cause?) : Game × Option EventCause :=
-    if looked.isEmpty then (g, none)
-    else
-      let (g, c) := g.allocDelayedCause (some p)
-      (g, some c)
-  g0.withBatch cause? fun g =>
-    g.finishRevealPutCreaturesStep p looked put #[] (cause := cause?)
-
 end Game
 end Mtg.Engine

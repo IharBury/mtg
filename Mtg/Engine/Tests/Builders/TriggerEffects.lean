@@ -1143,9 +1143,12 @@ def enterTapLoseAbilitiesWhileSource : Effect :=
 
 def enterRevealDiscardFromHand : Effect :=
   { targets := .player
-    body := .player (.reveal (.target 0) (.inZones (.handOf (.target 0)) .anyObject)
-      (some (.exact (.binary .add (.const 1)
-        (ValueExpr.count (.inZones (.graveyardOf .you) (.hasType .creature))))))) }
+    body := .bind ⟨0⟩
+      (.player (.reveal (.target 0) (.inZones (.handOf (.target 0)) .anyObject)
+        (some (.exact (.binary .add (.const 1)
+          (ValueExpr.count (.inZones (.graveyardOf .you) (.hasType .creature))))))))
+      (.moveZone (.stepObjects ⟨0⟩) .graveyard .discard
+        { choice? := some { chooser := .player .you, count := .exact (.const 1) } }) }
 
 def stepEnchantedControllerDraws : Effect :=
   { body := Instruction.drawFixed 1 (.controllerOf .attachedHost) }

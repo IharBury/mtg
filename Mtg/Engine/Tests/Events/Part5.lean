@@ -651,15 +651,22 @@ private def mkThreePlayer25i1 (_seed : UInt64 := 0) : Game := miniThreePlayer
     gConnLeft.conniveSource.isNone &&
     gConnLeft.log.any (·.contains "No card is discarded; the conniving creature does not receive a +1/+1 counter")
 
-  -- 2b. Outer task preserved across `redirectPendingAfterLeave` (`offerPalantirChoice`)
+  -- 2b. Outer task preserved across `redirectPendingAfterLeave` (Palantír optional choice)
   --     and `ResolutionEffects.commitEnteringAttackItems` `.card` branch:
   let palDef : CardDef := { name := "P25i1 Palantir", types := #[.artifact] }
   let gPal0 := insertObject gBase palDef p0 .battlefield (some p0) { counters := #[(.influence, 2)] }
   let palId := (gPal0.battlefield.filter (·.name == palDef.name))[0]!.id
   let p0LifeBefore := (gPal0.player p0).life
   let p0LibBefore := (gPal0.player p0).library.size
+  let palOptEff : Effect := {
+    targets := .opponent
+    body := .optional (.target 0) none
+      (Instruction.drawFixed 1)
+      (.bind ⟨0⟩ (Instruction.mill (.counterCount (some .influence) .this))
+        (.life (.lose (.target 0) (.aggregate .sum (.stat .manaValue) (.stepObjects ⟨0⟩)))))
+  }
   let gPalAsk :=
-    (gPal0.chainWork (.finishPostStep (.gainLifePlayer p0 5))).offerPalantirChoice p0 p1 palId
+    (gPal0.chainWork (.finishPostStep (.gainLifePlayer p0 5))).applyAbilityEffect p0 palOptEff #[.player p1] (some palId)
   let gPalLeft := mustApply gPalAsk p1 .concede
 
   let colorCardDef : CardDef := {

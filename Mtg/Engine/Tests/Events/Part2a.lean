@@ -730,13 +730,18 @@ unified CR 614.12 / 616.1 ETB replacement pipeline. -/
     let origStackId := (g.stack.filter (fun se => (g.object! se.objectId).name == "Phase12 Twin Frost"))[0]!.objectId
     let gCopied := g.copyStackSpell (g.object! origStackId) me
     let copyId := gCopied.stack.back!.objectId
-    let gRetargetNonWard := gCopied.setSpellTargetAt copyId 1 (.permanent oppBearId)
-    let gRetargetSecondWard := gCopied.setSpellTargetAt copyId 1 (.permanent wardBear2Id)
-    (gRetargetNonWard.waitingTriggers, gRetargetSecondWard.waitingTriggers)
+    let baseStackSize := gCopied.stack.size
+    let gRetargetNonWard :=
+      mustApply (gCopied.offerSpellRetarget me copyId 1) me (.choosePermanents #[oppBearId])
+    let gRetargetSecondWard :=
+      mustApply (gCopied.offerSpellRetarget me copyId 1) me (.choosePermanents #[wardBear2Id])
+    let newTriggers (g : Game) : Array TriggeredAbility :=
+      g.waitingTriggers.map (·.ability) ++
+        (g.stack.extract baseStackSize g.stack.size).filterMap fun se => (g.object! se.objectId).triggeredAbility
+    (newTriggers gRetargetNonWard, newTriggers gRetargetSecondWard)
   let copyRetargetDeltaOk :=
     gCopyDelta.1.isEmpty &&
-    gCopyDelta.2.size == 1 &&
-    gCopyDelta.2[0]!.ability == .onWard (CostSpec.ofGeneric 3)
+    gCopyDelta.2 == #[.onWard (CostSpec.ofGeneric 3)]
   -- (d) Spell leaves stack before Ward resolves -> Ward resolves as no-op;
   --     Declining Ward counters with `.oneShotEffect` cause;
   --     Uncounterable spell still prompts `.payWard` and survives decline.

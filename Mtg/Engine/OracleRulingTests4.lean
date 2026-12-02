@@ -31,9 +31,11 @@ def gollumModesSpent : Game :=
   let (g, _) := g.putOntoBattlefield gollumObj.id ⟨0⟩ (summoningSick := false)
   let g := mustApply g ⟨0⟩ (.chooseMode 0)
   let sid := (namedPermanent g "Gollum, Riddle Master").id
-  let g := g.applyGollumMode sid 0
-  let g := g.applyGollumMode sid 1
-  g.applyGollumMode sid 2
+  let pick (g : Game) (m : Nat) : Game :=
+    mustApply (g.applyTriggeredAbility ⟨0⟩ .onOpponentCastsChosenParityModes (some sid)) ⟨0⟩ (.chooseMode m)
+  let g := pick g 0
+  let g := pick g 1
+  pick g 2
 
 def gollumFourthDoesNothing : Game :=
   let sid := (namedPermanent gollumModesSpent "Gollum, Riddle Master").id

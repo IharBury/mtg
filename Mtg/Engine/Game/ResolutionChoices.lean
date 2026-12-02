@@ -990,7 +990,8 @@ private def answerChooseBool (g : Game) (p : PlayerId) (resolvingForObj : Option
       let hasInterpFrame := g.topInterp?.any fun st =>
         match st.stack.back? with
         | some (.onBoolChoice ..) | some (.afterOptionalCost ..)
-        | some (.unlessPays ..) | some (.collectPlayersChoice ..) => true
+        | some (.unlessPays ..) | some (.collectPlayersChoice ..)
+        | some (.afterSplitPilePick ..) => true
         | _ => false
       let g :=
         if hasInterpFrame then g.deliverBoolChoice false 0

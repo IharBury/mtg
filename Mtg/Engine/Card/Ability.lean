@@ -598,8 +598,8 @@ inductive InspectAction where
       (chosenDest : DestZoneSpec) (otherDest : DestZoneSpec)
   /-- Put matched cards onto the battlefield and distribute one under each opponent's control. -/
   | distributeEachOpponent (dest : DestZoneSpec) (mods : MoveMods := {})
-  /-- Move all inspected cards to `dest` with `mods`. -/
-  | moveAll (dest : DestZoneSpec) (mods : MoveMods := {})
+  /-- Move all inspected cards matching `filter` to `dest` with `mods`. -/
+  | moveAll (dest : DestZoneSpec) (mods : MoveMods := {}) (filter : ObjectPred := .anyObject)
   /-- Just look/reveal (subsequent `.bind` inspects `stepObjects`). -/
   | none
 deriving Repr, Inhabited, BEq, HasTextChange

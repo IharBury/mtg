@@ -581,10 +581,15 @@ of your library face down linked to it. -/
   let mb := (g.objects.find? (fun o => o.name == "Mosswort Bridge")).get!
   let g := mustApply g ⟨0⟩ (.playLand mb.id)
   let g := passBoth g
-  let mbPerm := namedPermanent g "Mosswort Bridge"
-  mbPerm.status.tapped &&
-    mbPerm.linkedExile.any fun eid =>
-      (g.findObject? eid).any (fun o => o.zone == .exile && o.status.faceDown)
+  match g.pending with
+  | .resolutionChoice p (.chooseObjects spec) =>
+    p == ⟨0⟩ && spec.candidates.size == 4 && spec.policy == .range 1 1 false &&
+      let g := mustApply g ⟨0⟩ (.choosePermanents #[spec.candidates[0]!])
+      let mbPerm := namedPermanent g "Mosswort Bridge"
+      g.pending == .none && mbPerm.status.tapped &&
+        mbPerm.linkedExile.any fun eid =>
+          (g.findObject? eid).any (fun o => o.zone == .exile && o.status.faceDown)
+  | _ => false
 
 /-! ### 13. PR Review CR Regression Tests (CR 725.2, CR 508.4, CR 702.62a, CR 701.43a) -/
 

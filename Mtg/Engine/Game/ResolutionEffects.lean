@@ -442,30 +442,6 @@ def putReflexiveTrigger (g : Game) (controller : PlayerId) (sourceId : Option Ob
     if deferToPriority || g.resolvingAbility.isSome || g.resolvingSpell.isSome || g.currentBatch.isSome then g
     else g.putTriggerBatch #[wt]
 
-/-- Offer to pay `cost` up to `maxTimes` times; when the player does, the
-reflexive triggered ability `reflexive` triggers (CR 603.12). -/
-def offerPayForReflexive (g : Game) (controller : PlayerId) (sourceId : Option ObjectId)
-    (cost : Array ManaSymbol) (reflexive : Effect)
-    (maxTimes : Nat := 1) : Game :=
-  let shown := String.join (cost.toList.map toString)
-  let times := if maxTimes > 1 then s!" up to {maxTimes} times" else ""
-  let reflInstr : Instruction :=
-    .queueReflexiveTrigger { word := .when, pattern := .thisEnters, effect := reflexive }
-  let g :=
-    g.pushTask (.interp {
-      ctx := { controller, sourceId }
-      stack := #[.onBoolChoice reflInstr .noop]
-    })
-  g.beginResolutionChoice controller
-    (.chooseBool s!"may pay {shown}{times}"
-      (cost? := some { items := #[.mana { symbols := cost }] })
-      (maxTimes := maxTimes)
-      (defaultAns := .acceptIfPayable)
-      (kind := .interp)
-      (sourceId := sourceId)
-      (guard := { declineLog? := some "The cost isn't paid. The reflexive ability doesn't trigger." }))
-    s!"{(g.player controller).name} may pay {shown}{times}"
-
 /-- Sacrifice the Plan if it is still on the battlefield. `gone` is logged
 when the source left; `missing` when it was never found. -/
 def sacrificePlanIfOnBattlefield (g : Game) (sourceId : Option ObjectId)

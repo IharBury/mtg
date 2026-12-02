@@ -20,16 +20,6 @@ def canSacrificeAsCreatureOrArtifact (g : Game) (p : PlayerId) (sourceId : Objec
 def unusedModes (chosen : Array Nat) (all : Array Nat := #[0, 1, 2]) : Array Nat :=
   all.filter (fun m => !chosen.contains m)
 
-/-- Unused Alliance modes on `src` (0 = add GGG, 1 = +1/+1 each, 2 = scry 2
-then draw). -/
-def unusedAllianceModes (g : Game) (src : GameObject) : Array Nat :=
-  unusedModes (g.modesChosenThisTurn src.id)
-
-/-- Unused Gollum modes on `src` (0 = +1/+1, 1 = drain, 2 = draw). Modes last
-for the object's lifetime (ruling 164). -/
-def unusedGollumModes (g : Game) (src : GameObject) : Array Nat :=
-  unusedModes (g.modesChosenEver src.id)
-
 /-- Behold a quality: choose a matching permanent you control or reveal a
 matching card from your hand. Later zone changes do not un-behold (117). -/
 def beholdQuality (g : Game) (p : PlayerId) (quality : CardSubtype)

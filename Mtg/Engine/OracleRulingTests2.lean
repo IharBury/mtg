@@ -785,7 +785,7 @@ def archdruidOk : Bool :=
 /-- Ruling 94: a characteristic search may find nothing. -/
 def woodElvesSkipFind : Game :=
   let g := addToLibraryTop afterDraw forest ⟨0⟩
-  let g := g.resolveSearchForest ⟨0⟩
+  let g := g.beginLibrarySearch ⟨0⟩ (fun c => c.subtypes.contains .forest) "a Forest card" (.battlefield false)
   mustApply g ⟨0⟩ .decline
 
 def optionalSearchOk : Bool :=

@@ -146,28 +146,50 @@ source leaves, then returns to that hand. A land stays put. -/
   inHand g opp "Reveal Plot" && !inExile g "Reveal Plot" &&
     (obj g "Cloak Source").linkedExile.isEmpty
 
-/- The announced player reveals 1 + creature cards in the controller's graveyard. -/
+/- The announced player interactively chooses 1 + creature cards in the controller's graveyard
+to reveal from hand, then the controller chooses one of the revealed cards to discard. -/
 #guard
   let g0 := afterDraw
   let n := handSize g0 opp
   let g := g0.applyTriggeredAbility caster klawAbility none #[Target.player opp]
-  n > 1 && handSize g opp == n &&
-    logContains g "reveals 1 card(s) (all, if fewer than 1)"
+  match g.pending with
+  | .resolutionChoice p (.chooseObjects spec) =>
+    p == opp && n > 1 && spec.candidates.size == n && spec.policy == .range 1 1 false &&
+      let pick := spec.candidates[0]!
+      let g1 := mustApply g opp (.choosePermanents #[pick])
+      g1.pending == .none && handSize g1 opp == n - 1 &&
+        (g1.followMovedToZone? pick (· == .graveyard opp)).isSome
+  | _ => false
 
 #guard
   let g0 := putInGraveyard (putInGraveyard afterDraw bear caster) bear caster
   let g0 := putInGraveyard g0 spell caster
   let n := handSize g0 opp
   let g := g0.applyTriggeredAbility caster klawAbility none #[Target.player opp]
-  n > 3 && handSize g opp == n &&
-    logContains g "reveals 3 card(s) (all, if fewer than 3)"
+  match g.pending with
+  | .resolutionChoice p (.chooseObjects spec) =>
+    p == opp && n > 3 && spec.candidates.size == n && spec.policy == .range 3 3 false &&
+      let rev := spec.candidates.extract 0 3
+      let g1 := mustApply g opp (.choosePermanents rev)
+      match g1.pending with
+      | .resolutionChoice q (.chooseObjects spec2) =>
+        q == caster && spec2.candidates == rev && spec2.policy == .range 1 1 false &&
+          let disc := rev[1]!
+          let g2 := mustApply g1 caster (.choosePermanents #[disc])
+          g2.pending == .none && handSize g2 opp == n - 1 &&
+            (g2.followMovedToZone? disc (· == .graveyard opp)).isSome &&
+            (g2.player opp).hand.contains rev[0]! &&
+            (g2.player opp).hand.contains rev[2]!
+      | _ => false
+  | _ => false
 
 #guard
   let g0 := clearHand afterDraw opp
   let g0 := putInHand g0 spell opp
   let g0 := putInGraveyard (putInGraveyard g0 bear caster) bear caster
   let g := g0.applyTriggeredAbility caster klawAbility none #[Target.player opp]
-  handSize g opp == 1 && inHand g opp "Reveal Bolt" &&
+  g.pending == .none && handSize g opp == 0 && !inHand g opp "Reveal Bolt" &&
+    (g.player opp).graveyard.any (fun id => (g.findObject? id).any (·.name == "Reveal Bolt")) &&
     logContains g "reveals 1 card(s) (all, if fewer than 3)"
 
 #guard
@@ -178,7 +200,7 @@ source leaves, then returns to that hand. A land stays put. -/
 #guard TriggeredAbility.toNotation cloakAbility ==
   "When this permanent enters, up to one target opponent reveals their hand. If there is this permanent, exile target 2 until this permanent leaves the battlefield."
 #guard TriggeredAbility.toNotation klawAbility ==
-  "When this permanent enters, target player reveals a number of cards from their hand equal to 1 plus the number of creature cards in your graveyard."
+  "When this permanent enters, target player reveals a number of cards from their hand equal to 1 plus the number of creature cards in your graveyard. You choose one of them. That player discards that card."
 #guard Effect.enterRevealHandExileUntilLeaves.allowsZeroTargets
 #guard !Effect.enterRevealDiscardFromHand.allowsZeroTargets
 

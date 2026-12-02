@@ -536,9 +536,13 @@ def foldInspectAction {α : Type} (f : AstFold α) (acc : α) : InspectAction �
     let acc := if f.sc acc then acc else f.expr.foldPlayerExpr acc ch
     let acc := if f.sc acc then acc else f.foldDestZoneSpec acc d1
     if f.sc acc then acc else f.foldDestZoneSpec acc d2
-  | .distributeEachOpponent dest mods | .moveAll dest mods =>
+  | .distributeEachOpponent dest mods =>
     let acc := f.foldDestZoneSpec acc dest
     if f.sc acc then acc else f.foldMoveMods acc mods
+  | .moveAll dest mods flt =>
+    let acc := f.foldDestZoneSpec acc dest
+    let acc := if f.sc acc then acc else f.foldMoveMods acc mods
+    if f.sc acc then acc else f.expr.foldObjectPred acc flt
   | .none => acc
 
 def foldInspectLibrarySpec {α : Type} (f : AstFold α) (acc : α) (s : InspectLibrarySpec) : α :=
@@ -1376,7 +1380,7 @@ def mapInspectAction (tr : AstTransform) : InspectAction → InspectAction
       (tr.mapDestZoneSpec d1) (tr.mapDestZoneSpec d2)
   | .distributeEachOpponent dest mods =>
     .distributeEachOpponent (tr.mapDestZoneSpec dest) (tr.mapMoveMods mods)
-  | .moveAll dest mods => .moveAll (tr.mapDestZoneSpec dest) (tr.mapMoveMods mods)
+  | .moveAll dest mods flt => .moveAll (tr.mapDestZoneSpec dest) (tr.mapMoveMods mods) (tr.expr.mapObjectPred flt)
   | .none => .none
 
 def mapInspectLibrarySpec (tr : AstTransform) (s : InspectLibrarySpec) : InspectLibrarySpec :=
