@@ -526,6 +526,7 @@ def dealAssignedCombatDamage (g : Game) (startIdx : Nat := 0)
             if let some (chooser, choices) := rep.choice? then
               return g.promptChooseReplacement chooser choices (.dealAssignedCombatDamage k)
             g := g.consumeReplacementOrder rep.applied
+            g := g.consumeFinitePreventions rep.consumedPreventions (cause := rep.cause)
             let pl := g.player defn
             if rep.prevented then
               if rep.preventedAmount > 0 then
@@ -539,6 +540,12 @@ def dealAssignedCombatDamage (g : Game) (startIdx : Nat := 0)
               else
                 g := g.logMsg s!"combat damage from {g.name src} is prevented"
             else
+              if rep.preventedAmount > 0 then
+                let prevCause :=
+                  g.resolveOptionalCause rep.cause (fallbackSrc := srcEvent.id)
+                    (fallbackCtrl := (g.controllerOf src).orElse (fun _ => some defn))
+                g := g.record (GameEvent.damagePrevented g.turnNumber srcEvent (.player defn)
+                  rep.preventedAmount prevCause)
               let toPlayer := rep.amount
               let dealtCause := rep.cause.getD (.turnBased (.dealCombatDamage fs))
               if toPlayer > 0 then

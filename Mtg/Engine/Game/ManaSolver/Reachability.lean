@@ -414,13 +414,13 @@ partial def hasUsableNonPlainManaAbility (g : Game) (p : PlayerId)
             else
               match d2.lifetimeLimit?, d2.activatedIdx with
               | some lim, some i =>
-                let effLim := if d2.isPowerUp then g.powerUpActivationLimit p else lim
+                let effLim := if d2.isPowerUp then g.powerUpActivationLimit p (some o) else lim
                 g.abilityActivationsSinceEntered o.id i (isPowerUp := d2.isPowerUp) (isExhaust := d2.isExhaust) + 1 < effLim
               | some _, none =>
                 !(d2.isExhaust && g.exhaustUsed o.id) &&
                   !(d2.isPowerUp &&
                     Nat.max (g.powerUpActivations o.id) (if g.powerUpUsed o.id then 1 else 0) + 1 ≥
-                      g.powerUpActivationLimit p)
+                      g.powerUpActivationLimit p (some o))
               | none, _ => true
           !d.removesSource &&
             !(d.tap && d2.tap) &&

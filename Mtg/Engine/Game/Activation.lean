@@ -90,12 +90,6 @@ def validateActivation (g : Game) (p : PlayerId) (o : GameObject) (ab : Activate
   if ab.cost.sacrificeAnotherCreatureOrArtifact &&
       (g.sacrificeCreatureOrArtifactChoices p o.id).isEmpty then
     throw s!"{g.name o}'s ability requires sacrificing another creature or artifact"
-  let allPicks := costPicksWithSacrificeOther (costPicksOf ab) ab.cost.sacrificeAnotherCreatureOrArtifact
-  if !g.costPicksPayable p (some o.id) allPicks
-      (tapSource := ab.cost.tap)
-      (sacrificeOrExileSource := ab.cost.sacrificeSource || ab.cost.exileSourceFromBattlefield)
-      (discardOrExileHandSource := ab.cost.discardSource || ab.cost.exileSourceFromHand) then
-    throw s!"{g.name o}'s ability has a cost that can't be paid"
   if ab.cost.removeStoryCounter && o.status.story == 0 then
     throw s!"{g.name o} doesn't have a story counter to remove"
   if ab.cost.removeIndestructibleCounter && o.status.indestructibleCounters == 0 then
@@ -182,7 +176,7 @@ def activateAbility (g : Game) (p : PlayerId) (id : ObjectId) (abilityIdx : Nat)
   let o := g.object! id
   let origSnap := g.snapshot o
   let pl := g.player p
-  let effect := g.expandEachOpponentEffect p ab.effect
+  let effect := g.expandEachOpponentEffect p ab.effect (sourceId := some id)
   let g := g.pushProposalScope p .activatedAbility
   let (g, abilityObj) := g.putStackAbility o p
     (abilityEffect := if ab.isModal then none else some effect)

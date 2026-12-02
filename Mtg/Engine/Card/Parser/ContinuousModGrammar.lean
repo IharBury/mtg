@@ -252,7 +252,11 @@ partial def parseContinuousModAtom? (qp : QuotedAbilityParsers) (ctx : Discourse
         | none => (false, core1)
       if ok && (!tys.isEmpty || !subs.isEmpty || !sups.isEmpty) then
         let tm : TypeSetMod := {
-          mode := if inAdd then .add else .set
+          mode :=
+            if inAdd then .add
+            else if tys.isEmpty && sups.isEmpty && !subs.isEmpty && subs.all CardSubtype.isCreatureType then
+              .setAndKeepNoncreatureSubtypes
+            else .set
           supertypes := sups
           types := tys
           subtypes := subs

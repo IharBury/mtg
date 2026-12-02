@@ -539,6 +539,7 @@ def resolveTop (g : Game) : Game :=
             resolvingSpell := some obj.id
             resolvingModes := if chosenSpellModes.isEmpty then none else some chosenSpellModes
             resolvingSkippedSlots := entry.skippedOptionalSlots
+            resolvingDivision := entry.dividedDamage
             resolutionFinish := some (.spell entry snap fromGy) } fun g =>
               -- CR 702.131a: Ascend on a resolving instant or sorcery spell is a spell ability.
               let g :=

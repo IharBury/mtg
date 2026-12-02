@@ -316,10 +316,12 @@ def sourceStillPayable (g : Game) (prop : ProposedSpell) : Bool :=
     let sinceIdx := (g.targetProposalCheckpoint?.map (·.eventsSize)).getD 0
     let fromGyAb := prop.activation.any (·.isFromGraveyard)
     let fromHandAb := prop.discardSource || prop.activation.any (·.isFromHand)
+    let fromExileAb := prop.activation.any (·.isFromExile)
     let needsBfSource :=
       prop.tapSource || sacrificeOrExileSource || prop.removePlusOneX ||
         prop.activation.any (·.needsBattlefieldSource)
-    if (fromGyAb && fromHandAb) || ((fromGyAb || fromHandAb) && needsBfSource) then
+    if (fromGyAb && fromHandAb) || (fromGyAb && fromExileAb) || (fromHandAb && fromExileAb) ||
+        ((fromGyAb || fromHandAb || fromExileAb) && needsBfSource) then
       false
     else
     let forObj := some prop.spellId
@@ -327,13 +329,13 @@ def sourceStillPayable (g : Game) (prop : ProposedSpell) : Bool :=
     let alreadySacrificedForCost :=
       prop.kind == .activatedAbility &&
         !sacrificeOrExileSource && !prop.discardSource &&
-        !fromGyAb && !fromHandAb &&
+        !fromGyAb && !fromHandAb && !fromExileAb &&
         (g.sourceSacrificedForCost sid forObj sinceIdx ||
           (!hasUnpaidBfSourceCost && g.sourceRemovedByCostSince prop.caster sid sinceIdx))
     let alreadyDiscardedFromHandForCost :=
       prop.kind == .activatedAbility &&
         !sacrificeOrExileSource && !prop.discardSource &&
-        !fromGyAb && !needsBfSource &&
+        !fromGyAb && !fromExileAb && !needsBfSource &&
         prop.activation.any (·.isFromHand) &&
         !prop.activation.any (·.cost.exileSourceFromHand) &&
         g.sourceDiscardedFromHandForCost sid forObj sinceIdx
@@ -379,14 +381,17 @@ def sourceStillPayable (g : Game) (prop : ProposedSpell) : Bool :=
         g.sourceCounterCostPaidFor sid forObj .putCounters (some .stun) sinceIdx ||
         (src.isOnBattlefield && g.controlledBy src prop.caster)) &&
       (((src.isOnBattlefield && (g.controlledBy src prop.caster || alreadySacrificedForCost)) &&
-        !fromGyAb && !fromHandAb &&
+        !fromGyAb && !fromHandAb && !fromExileAb &&
         (!prop.tapSource || !src.status.tapped || g.sourceTappedForCost sid forObj sinceIdx)) ||
-      (fromGyAb && !fromHandAb && !needsBfSource &&
+      (fromGyAb && !fromHandAb && !fromExileAb && !needsBfSource &&
         isDiscardableCard src &&
         src.zone == .graveyard src.owner && src.owner == prop.caster) ||
-      (fromHandAb && !fromGyAb && !needsBfSource &&
+      (fromHandAb && !fromGyAb && !fromExileAb && !needsBfSource &&
         isDiscardableCard src &&
-        src.zone == .hand src.owner && src.owner == prop.caster))
+        src.zone == .hand src.owner && src.owner == prop.caster) ||
+      (fromExileAb && !fromGyAb && !fromHandAb && !needsBfSource &&
+        isDiscardableCard src &&
+        src.zone == .exile && src.owner == prop.caster))
 
 /-- Offer `p` the optional explore choice to put the revealed top card `cardId`
 of their library into their graveyard (CR 701.44a / 701.44c). -/

@@ -813,7 +813,7 @@ def chooseTargetsPending (g : Game) (p : PlayerId) : String :=
   | some o =>
     let spec := g.targetSpecOf o
     let maxN := (g.announcedTargetBounds o).2
-    if (o.triggeredAbility.bind TriggeredAbility.dividedDamage?).isSome ||
+    if spec.dividedDamage?.isSome ||
         (!spec.isMultiSlot && maxN > 1) then
       s!" [choose targets of this \"target\" word together (CR 601.2c, {name})]"
     else if spec.isMultiSlot then

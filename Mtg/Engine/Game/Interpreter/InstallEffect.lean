@@ -164,7 +164,7 @@ private partial def applyContinuousModToObj (g : Game) (env : EvalEnv) (ctx : In
         s!"{g.name o} gains the tap damage ability until end of turn"
     else
       g.createEffect (.layered (.objects #[o.id])
-        (.abilities { staticAbilities := #[.continuous none StaticAbility.scopeSelf (.grantActivated abs)] } .none) dur)
+        (.abilities { activatedAbilities := abs } .none) dur)
         (cause := some cause)
   | .grantTriggered abs =>
     let msg :=
@@ -382,6 +382,31 @@ private partial def applyRuleMod (g : Game) (env : EvalEnv) (ctx : InterpCtx)
         g.createEffect (.gameRule (.extraTrigger o.id extra) dur) (cause := some cause)) g
     | _ => g
 
+private partial def domainAllowsExile : TargetDomain → Bool
+  | .object zs _ => zs.zones.contains .exile
+  | .anyOf ds => ds.any domainAllowsExile
+  | _ => false
+
+private partial def modAllowsExile : ContinuousModification → Bool
+  | .grantActivated abs => abs.any (·.isFromExile)
+  | .all ms => ms.any modAllowsExile
+  | _ => false
+
+private partial def modNonBattlefieldGrant : ContinuousModification → Bool
+  | .grantActivated abs => abs.any (·.isFromExile)
+  | .grantTriggered _ | .grantStatic _ | .grantKeywords _ => true
+  | .all ms => ms.any modNonBattlefieldGrant
+  | _ => false
+
+private partial def objExprExileScoped (targetSpec : TargetSpec) : ObjectExpr → Bool
+  | .stepObjects _ | .linkedExile _ => true
+  | .inZones zs _ => zs.zones.contains .exile
+  | .target idx => (targetSpec.slots[idx]?).any (fun s => domainAllowsExile s.domain)
+  | .allTargets => targetSpec.slots.any (fun s => domainAllowsExile s.domain)
+  | .filter inner _ | .extremum _ _ inner | .diff inner _ => objExprExileScoped targetSpec inner
+  | .union es => es.any (objExprExileScoped targetSpec)
+  | _ => false
+
 def execInstallEffect (g : Game) (ctx : InterpCtx) (op : InstallEffectOp) : Game :=
   let env := interpEnv g ctx
   let cause := interpCause g ctx
@@ -411,12 +436,17 @@ def execInstallEffect (g : Game) (ctx : InterpCtx) (op : InstallEffectOp) : Game
           g.logMsg s!"{g.effectSourceName ctx.sourceId} has left the battlefield. You won't gain control."
         | _ => g
       else
+        let exileValid : Bool :=
+          modAllowsExile mod ||
+            (objExprExileScoped ctx.targetSpec affectedExpr && modNonBattlefieldGrant mod)
+        let objEligible (o : GameObject) : Bool :=
+          o.isOnBattlefield || (exileValid && o.zone == .exile)
         let live :=
-          let raw := (resolveLiveObjects g env affectedExpr).filter (·.isOnBattlefield)
+          let raw := (resolveLiveObjects g env affectedExpr).filter objEligible
           if !raw.isEmpty then raw
           else if affectedExpr == .triggerSubject && ctx.triggerSubjectId.isNone then
             match ctx.sourceId.bind g.findObject? with
-            | some o => if o.isOnBattlefield then #[o] else #[]
+            | some o => if objEligible o then #[o] else #[]
             | none => #[]
           else #[]
         if live.isEmpty then
@@ -441,7 +471,7 @@ def execInstallEffect (g : Game) (ctx : InterpCtx) (op : InstallEffectOp) : Game
               live.foldl (fun g o =>
                 match g.findObject? o.id with
                 | some cur =>
-                  if cur.isOnBattlefield then applyContinuousModToObj g env ctx cur dur mod cause else g
+                  if objEligible cur then applyContinuousModToObj g env ctx cur dur mod cause else g
                 | none => g) g
   | .applyRule durExpr rule =>
     match EvalExpr.evalDuration g env durExpr with
@@ -476,31 +506,76 @@ def execInstallEffect (g : Game) (ctx : InterpCtx) (op : InstallEffectOp) : Game
         live.foldl (fun g o =>
           (g.createEffect (.exileIfDiesUntilEot o.id) (cause := some cause)).logMsg
             s!"If {g.name o} would die this turn, exile it instead") g
-      | .preventDamage subj _ =>
-        let srcId? : Option ObjectId :=
-          match dur with
-          | .whileSourceOnBattlefield sid => some sid
-          | _ => ctx.sourceId
-        match subj, srcId? with
-        | .self, some sid =>
-          match (resolveLiveObjects g env (.target 0))[0]? with
-          | some o => g.createEffect (.preventDamageWhileSource o.id sid) (cause := some cause)
-          | none => g
-        | .matching filter, some sid =>
-          let live := (resolveLiveObjects g env filter.toExpr).filter (·.isOnBattlefield)
-          live.foldl (fun g o => g.createEffect (.preventDamageWhileSource o.id sid) (cause := some cause)) g
-        | _, _ => g
-      | .preventDamageToPlayer who _ =>
-        (EvalExpr.evalPlayerFilter g env who).foldl (fun g p =>
-          let spec : PreventionSpec := {
-            id := { kind := .preventAllDamageToPlayer, player := some p }
-            source := ctx.sourceId
-            controller := some ctx.controller
-            affectedPlayer := p
-            kind := .preventAllDamageToPlayer p
-          }
-          (g.createEffect (.prevention spec dur) (cause := some cause)).logMsg
-            s!"Prevent all damage that would be dealt to {(g.player p).name}") g
+      | .preventDamage subj amount? =>
+        let live : Array GameObject :=
+          match subj with
+          | .self =>
+            let selfLive := (resolveLiveObjects g env .this).filter (·.isOnBattlefield)
+            if !selfLive.isEmpty then selfLive
+            else (resolveLiveObjects g env (.target 0)).filter (·.isOnBattlefield)
+          | .matching filter =>
+            (resolveLiveObjects g env filter.toExpr).filter (·.isOnBattlefield)
+        match amount? with
+        | none =>
+          live.foldl (fun g o =>
+            match dur with
+            | .whileSourceOnBattlefield sid =>
+              g.createEffect (.preventDamageWhileSource o.id sid) (cause := some cause)
+            | _ =>
+              let pspec : PreventionSpec := {
+                id := {
+                  kind := .preventDamageGrantedBy
+                  object := some o.id
+                  grantor := ctx.sourceId
+                }
+                source := ctx.sourceId
+                controller := some ctx.controller
+                kind := .preventAllDamageFromSource o.id
+              }
+              g.createEffect (.prevention pspec dur) (cause := some cause)) g
+        | some amtExpr =>
+          let amt := (EvalExpr.evalValue g env amtExpr).toNat
+          if amt == 0 then g
+          else
+            live.foldl (fun g o =>
+              let pspec : PreventionSpec := {
+                id := {
+                  kind := .preventAllDamageToPermanent
+                  object := some o.id
+                  grantor := ctx.sourceId
+                }
+                source := ctx.sourceId
+                controller := some ctx.controller
+                kind := .preventNextDamageToPermanent o.id amt
+              }
+              g.createEffect (.prevention pspec dur) (cause := some cause)) g
+      | .preventDamageToPlayer who amount? =>
+        match amount? with
+        | none =>
+          (EvalExpr.evalPlayerFilter g env who).foldl (fun g p =>
+            let spec : PreventionSpec := {
+              id := { kind := .preventAllDamageToPlayer, player := some p }
+              source := ctx.sourceId
+              controller := some ctx.controller
+              affectedPlayer := p
+              kind := .preventAllDamageToPlayer p
+            }
+            (g.createEffect (.prevention spec dur) (cause := some cause)).logMsg
+              s!"Prevent all damage that would be dealt to {(g.player p).name}") g
+        | some amtExpr =>
+          let amt := (EvalExpr.evalValue g env amtExpr).toNat
+          if amt == 0 then g
+          else
+            (EvalExpr.evalPlayerFilter g env who).foldl (fun g p =>
+              let spec : PreventionSpec := {
+                id := { kind := .preventAllDamageToPlayer, player := some p, grantor := ctx.sourceId }
+                source := ctx.sourceId
+                controller := some ctx.controller
+                affectedPlayer := p
+                kind := .preventNextDamageToPlayer p amt
+              }
+              (g.createEffect (.prevention spec dur) (cause := some cause)).logMsg
+                s!"Prevent the next {amt} damage that would be dealt to {(g.player p).name}") g
       | .modifyCountersPut scope kind? byPl? addCnt multFactor =>
         if addCnt == 0 && multFactor <= 1 then g
         else

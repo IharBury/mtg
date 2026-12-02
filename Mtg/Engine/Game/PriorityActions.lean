@@ -681,19 +681,38 @@ def hasGameStatePriorityAction (g : Game) (p : PlayerId) : Bool :=
             | none => false)
         if canCastAdventure then true
         else
-          let actObjs := perms ++ handObjs ++ gyObjs
-          actObjs.any (fun o =>
-            let abs := g.activatedAbilitiesOf o
-            (List.range abs.size).any (fun idx =>
-              let ab := abs[idx]!
-              let isTurnFaceUp := o.status.faceDown && ab.isTurnFaceUp
-              let rawManaCost := if isTurnFaceUp then ab.cost.mana else g.activationManaCost p ab (some o)
-              let targetRed := if isTurnFaceUp then 0 else g.maxAbilityTargetGenericReduction p o ab
-              let manaCost := rawManaCost.reduceGeneric targetRed
-              let excludeIds := if !isTurnFaceUp && ab.cost.tap then #[o.id] else #[]
-              g.canActivate p o ab (idx? := some idx) &&
-                g.canPayAbilityCostFromSources p o ab manaCost
-                  (isTurnFaceUp := isTurnFaceUp) (excludeIds := excludeIds)))
+          let canSuspend : Bool :=
+            !g.cantCastSpellsThisTurn p &&
+              !g.splitSecondOnStack &&
+              !g.combatLocksNonManaAbilities &&
+              !g.opponentsCantCastOnActiveTurn p &&
+              handObjs.any (fun o =>
+                isDiscardableCard o &&
+                  let bc := g.baseCard o
+                  match bc.keywords.findSome? (fun | .suspend _ cs => some cs | _ => none) with
+                  | none => false
+                  | some costSpec =>
+                    !g.spellNameForbidden bc.name &&
+                      g.timingAllowsCast p bc (card? := some o) &&
+                      (!costSpec.manaCost.includesManaPayment ||
+                        g.canPayFromSources (g.player p).manaPool costSpec.manaCost
+                          (g.manaSources p).toList (spend := {})))
+          if canSuspend then true
+          else
+            let exileObjs := (g.zoneObjects .exile).filter (·.owner == p)
+            let actObjs := perms ++ handObjs ++ gyObjs ++ exileObjs
+            actObjs.any (fun o =>
+              let abs := g.activatedAbilitiesOf o
+              (List.range abs.size).any (fun idx =>
+                let ab := abs[idx]!
+                let isTurnFaceUp := o.status.faceDown && ab.isTurnFaceUp
+                let rawManaCost := if isTurnFaceUp then ab.cost.mana else g.activationManaCost p ab (some o)
+                let targetRed := if isTurnFaceUp then 0 else g.maxAbilityTargetGenericReduction p o ab
+                let manaCost := rawManaCost.reduceGeneric targetRed
+                let excludeIds := if !isTurnFaceUp && ab.cost.tap then #[o.id] else #[]
+                g.canActivate p o ab (idx? := some idx) &&
+                  g.canPayAbilityCostFromSources p o ab manaCost
+                    (isTurnFaceUp := isTurnFaceUp) (excludeIds := excludeIds)))
 
 end Game
 end Mtg.Engine

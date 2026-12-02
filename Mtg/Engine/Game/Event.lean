@@ -190,6 +190,10 @@ inductive PreventionKind where
   | preventAllDamageToPlayer (player : PlayerId)
   /-- CR 122.1c: Shield counter on `object` prevents damage that would be dealt to it and removes a shield counter. -/
   | shieldCounterPreventDamage (object : ObjectId)
+  /-- CR 615.7: Prevent the next `amount` damage that would be dealt to `target`. -/
+  | preventNextDamageToPermanent (target : ObjectId) (amount : Nat)
+  /-- CR 615.7: Prevent the next `amount` damage that would be dealt to `player`. -/
+  | preventNextDamageToPlayer (player : PlayerId) (amount : Nat)
 deriving Inhabited, BEq
 
 /-- A prevention effect specification (CR 615). -/
@@ -292,6 +296,7 @@ structure AbilitySet where
   firstStrikeOnYourTurn : Bool := false
   staticAbilities : Array StaticAbility := #[]
   triggeredAbilities : Array TriggeredAbility := #[]
+  activatedAbilities : Array ActivatedAbility := #[]
   ironFistTapGrants : Nat := 0
 deriving Inhabited, BEq
 
@@ -1925,6 +1930,7 @@ inductive WorkStep where
       (removeIndestructible : Bool := false) (removePlusOnesCount : Nat := 0)
       (crewIds : Array ObjectId := #[]) (putStunOnSource : Bool := false)
       (crewPower? : Option Nat := none)
+      (keepUntilEot : Bool := false)
   | finishActivateManaAbilityPostSac (p : PlayerId) (id : ObjectId) (oname : String)
       (srcSnap : EventObject) (mana : Array ManaType) (tap : Bool)
       (activatedIdx : Option Nat) (restriction : Option ManaSpendRestriction)
@@ -1932,6 +1938,7 @@ inductive WorkStep where
       (powerUp : Bool := false) (exhaust : Bool := false)
       (riders : Array SpellRiderSpec := #[])
       (extraEffect? : Option Effect := none)
+      (keepUntilEot : Bool := false)
   | runModalManaEffect (p : PlayerId) (sourceId : ObjectId) (effect : Effect)
   | finishBeginRecruit (p : PlayerId)
   | finishConniveDraws (controller : PlayerId)

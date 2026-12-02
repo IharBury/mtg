@@ -122,6 +122,7 @@ def mandatorySacrificeError? (g : Game) (p : PlayerId) (checkId : ObjectId)
     let env : EvalEnv := { controller := p, sourceId := some checkId }
     if (g.permanentsOf p).any (fun perm =>
         perm.id != checkId && excludeExtra? != some perm.id &&
+          !g.cantSacrificeObject p perm &&
           EvalExpr.evalObjectPred g env (.live perm) pred) then
       none
     else
@@ -269,7 +270,8 @@ def canPayAnnouncedAdditionalWith (g : Game) (p : PlayerId) (o : GameObject)
               id != o.id && (g.findObject? id).any (fun card => isDiscardableCard card && g.hasSubtype card quality))
         | .sacrifice _ (.filter pred) =>
           (g.permanentsOf p).any (fun perm =>
-            perm.id != o.id && EvalExpr.evalObjectPred g env (.live perm) pred)
+            perm.id != o.id && !g.cantSacrificeObject p perm &&
+              EvalExpr.evalObjectPred g env (.live perm) pred)
         | .discard _ .hand =>
           (g.discardableHandIds p).any (fun id => id != o.id)
         | .discard _ (.matching pred) =>
@@ -654,10 +656,10 @@ def sacrificeCreatureOrArtifactChoices (g : Game) (p : PlayerId) (sourceId : Obj
   | some pred =>
     let env : EvalEnv := { controller := p, sourceId := some sourceId }
     g.permanentsOf p |>.filter fun o =>
-      o.id != sourceId && EvalExpr.evalObjectPred g env (.live o) pred
+      o.id != sourceId && !g.cantSacrificeObject p o && EvalExpr.evalObjectPred g env (.live o) pred
   | none =>
     g.permanentsOf p |>.filter fun o =>
-      o.id != sourceId && (g.isCreature o || g.isArtifact o)
+      o.id != sourceId && !g.cantSacrificeObject p o && (g.isCreature o || g.isArtifact o)
 
 /-- Whether tapping `preTappedIds` for mana leaves `prop`'s unpaid post-mana
 costs payable (teamwork, behold, sneak-excluded sacrifice, discard, `.crew`,
@@ -1173,7 +1175,7 @@ def finishPostLoyaltyActivated (g : Game) (p : PlayerId) (sourceName : String)
       | some ab => ab.isPowerUp
       | none => srcObj?.any (fun src => (g.baseCard src).activatedAbilities.any (·.isPowerUp))
     let isBoast :=
-      activation.any (fun ab => ab.isBoast || ab.cost.exileManaSymbols?.isSome)
+      activation.any (·.isBoast)
     let abilityIdx : Option Nat :=
       (g.proposedSpell.bind (·.abilityIdx)).orElse fun _ =>
         match srcObj?, activation with
@@ -1431,12 +1433,20 @@ def maxModesFor (g : Game) (p : PlayerId) (face : CardDef) : Nat :=
       else (EvalExpr.evalValue g env ms.maxModes).toNat
     | none => (EvalExpr.evalValue g env ms.maxModes).toNat
 
-/-- Minimum number of modes required for `face` (CR 700.2b): `0` for “choose
-up to two”, `1` otherwise. -/
-def minModesFor (face : CardDef) : Nat :=
+/-- Minimum number of modes required for `face` (CR 700.2b): evaluates `altCountIf?`'s
+`altMin` when the condition holds (raising Teamwork spells to `2` while keeping `1` on
+optional `"you may choose two/both instead"` and `"choose one or more instead"`), else
+`ms.minModes` (`0` for `"choose up to two"`, `2` for `"Choose two —"`, `1` otherwise). -/
+def minModesFor (g : Game) (p : PlayerId) (face : CardDef) : Nat :=
   match face.modalSpec? with
-  | some ms => (ms.minModes.evalConst?.getD 1).toNat
   | none => 1
+  | some ms =>
+    let env : EvalEnv := { controller := p, sourceId := g.proposedSpell.map (·.spellId) }
+    match ms.altCountIf? with
+    | some (cond, altMin, _) =>
+      if EvalExpr.evalCondition g env cond then (EvalExpr.evalValue g env altMin).toNat
+      else (EvalExpr.evalValue g env ms.minModes).toNat
+    | none => (EvalExpr.evalValue g env ms.minModes).toNat
 
 /-- Add `mode` to the proposed spell's chosen modes. -/
 def addProposedExtraMode (g : Game) (mode : Nat) : Game :=

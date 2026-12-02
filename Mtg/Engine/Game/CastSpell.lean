@@ -240,9 +240,18 @@ def announceMode (g : Game) (p : PlayerId) (mode : Nat) : Except String Game := 
       let chosen := chosen.push mode
       let more := (List.range effModes.size).any (fun i =>
         !chosen.contains i && g.modeIsChoosable p effModes[i]! (some spell.id))
-      if chosen.size < g.maxModesFor p face && more then
+      let minModes := g.minModesFor p face
+      let maxModes := g.maxModesFor p face
+      if chosen.size < maxModes && more then
         let g := g.change (.pending (.chooseMode p))
-        return g.logMsg s!"{(g.player p).name} may choose another mode, or decline (CR 700.2)"
+        let promptMsg :=
+          if chosen.size < minModes then
+            s!"{(g.player p).name} must choose another mode (CR 700.2)"
+          else
+            s!"{(g.player p).name} may choose another mode, or decline (CR 700.2)"
+        return g.logMsg promptMsg
+      if chosen.size < minModes then
+        return (← g.reverseProposedSpell? (resumeContinuation := true))
       return g.afterModesChosen p
     | .turnFaceUp => throw "Not time to choose a mode (CR 601.2b)"
   | _ => throw "Not time to choose a mode (CR 601.2b)"
@@ -313,7 +322,8 @@ def announceX (g : Game) (p : PlayerId) (x : Nat) : Except String Game := do
 (CR 601.2c / 603.3d). Multiple targets of one instance (including a
 “divided as you choose” division, CR 601.2d) are chosen together. Each
 further instance is a later announcement. An omitted amount on a
-divided-damage ability assigns all remaining damage to that one target. -/
+divided-damage or divided-counters effect assigns all remaining damage or
+counters to that one target. -/
 def announceTargetChoices (g : Game) (p : PlayerId)
     (choices : Array (Target × Option Nat)) : Except String Game := do
   match g.pending with
@@ -323,20 +333,30 @@ def announceTargetChoices (g : Game) (p : PlayerId)
     let some obj := g.objectAwaitingTargets | throw "No spell is waiting for a target (CR 601.2c)"
     if choices.isEmpty then
       throw "Choose a target (CR 601.2c)"
-    match obj.triggeredAbility.bind TriggeredAbility.dividedDamage? with
-    | some (total, maxTargets) =>
+    match (g.targetSpecOf obj).divisionInfo? with
+    | some (kind, total, maxTargets) =>
       let some e := g.stackEntry? obj.id | throw "The ability left the stack"
       if !e.targets.isEmpty || assignedDividedDamage e != 0 then
         throw "Those targets must be chosen at the same time (CR 601.2c)"
+      let (minTargets, _) := g.announcedTargetBounds obj
+      let isDamage := kind == .damage
+      let unitNoun :=
+        match kind with
+        | .damage => "damage"
+        | .counters ck => s!"{ck.oracleName} counters"
       if total == 0 then
-        throw "All damage has already been divided (CR 601.2d)"
+        throw (if isDamage then "All damage has already been divided (CR 601.2d)"
+          else s!"All {unitNoun} have already been divided (CR 601.2d)")
       let assignments : Array (Target × Nat) ←
         if choices.size == 1 && choices[0]!.2.isNone then
           pure #[(choices[0]!.1, total)]
         else if choices.any (fun c => c.2.isNone) then
-          throw "Each target must be assigned a damage amount (CR 601.2d)"
+          throw (if isDamage then "Each target must be assigned a damage amount (CR 601.2d)"
+            else "Each target must be assigned a counter amount (CR 601.2d)")
         else
           pure (choices.map (fun c => (c.1, c.2.getD 0)))
+      if assignments.size < minTargets then
+        throw s!"Choose at least {minTargets} target(s) (CR 601.2c)"
       if assignments.size > maxTargets then
         throw s!"Cannot choose more than {maxTargets} targets (CR 601.2d)"
       let legal := g.legalProposedTargets p obj
@@ -349,18 +369,28 @@ def announceTargetChoices (g : Game) (p : PlayerId)
         if targets.contains t then
           throw "Illegal target (CR 601.2c)"
         if n == 0 then
-          throw "Each target must be dealt at least 1 damage (CR 601.2d)"
+          throw (match kind with
+            | .damage => "Each target must be dealt at least 1 damage (CR 601.2d)"
+            | .counters ck => s!"Each target must receive at least 1 {ck.oracleName} counter (CR 601.2d)")
         assigned := assigned + n
         targets := targets.push t
         amounts := amounts.push n
       if assigned > total then
-        throw s!"Only {total} damage remains to divide (CR 601.2d)"
+        throw (if isDamage then s!"Only {total} damage remains to divide (CR 601.2d)"
+          else s!"Only {total} {unitNoun} remain to divide (CR 601.2d)")
       if assigned < total then
-        throw "Must assign all remaining damage among the chosen targets (CR 601.2d)"
+        throw (if isDamage then "Must assign all remaining damage among the chosen targets (CR 601.2d)"
+          else s!"Must assign all remaining {unitNoun} among the chosen targets (CR 601.2d)")
       let mut g := g.setStackEntryTargets obj.id targets amounts
       for (t, n) in assignments do
-        g := g.logMsg
-          s!"{(g.player p).name} chooses {g.targetLogName t} to be dealt {n} damage (CR 601.2d)"
+        g := g.logMsg <|
+          match kind with
+          | .damage =>
+            s!"{(g.player p).name} chooses {g.targetLogName t} to be dealt {n} damage (CR 601.2d)"
+          | .counters ck =>
+            s!"{(g.player p).name} chooses {g.targetLogName t} to get {ck.countersPhrase n} (CR 601.2d)"
+      if g.proposedSpell.any (·.spellId == obj.id) then
+        return g.afterTargetsChosen
       return g.afterTriggerTargetsChosen
     | none =>
       if choices.any (fun c => c.2.isSome) then
