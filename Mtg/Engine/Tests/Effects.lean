@@ -1271,7 +1271,7 @@ def counterUnlessPaysOnBolt : Game :=
 
 #guard
   match counterUnlessPaysOnBolt.pending with
-  | .resolutionChoice p (.chooseBool _ (some cs) _ _ (.interp _ true (some _)) ..) =>
+  | .resolutionChoice p (.chooseBool _ (some cs) _ _ (.interp true (some _)) ..) =>
     p == ⟨1⟩ && cs.mana == ManaCost.ofGeneric 4
   | _ => false
 
@@ -1293,7 +1293,7 @@ def unlessPaysDestroyAsked : Game :=
 
 #guard
   match unlessPaysDestroyAsked.pending with
-  | .resolutionChoice p (.chooseBool _ (some cs) _ _ (.interp _ true _) ..) =>
+  | .resolutionChoice p (.chooseBool _ (some cs) _ _ (.interp true _) ..) =>
     p == ⟨1⟩ && cs.mana == ManaCost.ofGeneric 2 && unlessPaysDestroyAsked.topInterp?.isSome
   | _ => false
 

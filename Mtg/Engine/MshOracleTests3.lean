@@ -112,7 +112,8 @@ def thunderboltsHeroTypeOk : Bool :=
 /-- Ruling 497: The Void attacks if able, but not while sick, tapped, or
 if attacking would require an unpaid cost. -/
 def theVoidAttacksIfAbleOk : Bool :=
-  let (g, tok) := afterDraw.createToken ⟨0⟩ Game.theVoidToken
+  let g := afterDraw.applyTriggeredAbility ⟨1⟩ theSentryGoldenGuardian.triggeredAbilities[0]! none #[.player ⟨0⟩]
+  let tok := namedPermanent g "The Void"
   g.hasAttacksIfAble tok &&
     !g.mustAttackIfAble tok &&
     (let g := readyControlledForTurn g ⟨0⟩
@@ -328,7 +329,7 @@ def mindStoneAuraReturnOk : Bool :=
   let (g, _) := g.move aura.id .exile none
   let ex :=
     (g.objects.find? (fun o => o.name == "Super-Soldier Serum" && o.zone == .exile)).getD aura
-  let g := g.returnExiledId ex.id
+  let g := g.returnLinkedExileMoves #[ex.id]
   let aura := namedPermanent g "Super-Soldier Serum"
   aura.attachedTo == some (namedPermanent g "Grizzly Bears").id &&
     g.log.any (fun s => mentions s "does not target") &&

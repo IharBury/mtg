@@ -56,7 +56,7 @@ section Phase48Item1EventAlignment
   let payGen (q : PlayerId) (n : Nat) : Pending :=
     .resolutionChoice q (.chooseBool s!"may pay \{{n}}"
       (cost? := some (CostSpec.ofGeneric n))
-      (defaultAns := .payManaForAgent) (kind := .interp false true none))
+      (defaultAns := .payManaForAgent) (kind := .interp true none))
   let gLeaveNonFra0 :=
     gEx0.changes #[
       .pushContinuationFrame {},

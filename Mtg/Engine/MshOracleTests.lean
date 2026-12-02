@@ -105,7 +105,7 @@ def teamworkPaidOk : Bool :=
 def teamworkCopyOk : Bool :=
   let (g, src) := afterDraw.allocObject helicarrierStrike ⟨0⟩ .stack (some ⟨0⟩)
   let g := g.record (GameEvent.announced g.turnNumber src.id (costs := #[.teamwork #[]]))
-  let g := g.copyStackSpell (g.object! src.id) ⟨0⟩
+  let g := (g.copyStackSpellWithId (g.object! src.id) ⟨0⟩).1
   let copies := g.objects.filter (fun o =>
     o.name == "Helicarrier Strike" && o.zone == .stack && o.isCopy)
   copies.size == 1 && g.teamworkPaid copies[0]!.id &&
@@ -541,7 +541,7 @@ def heroSourceOk : Bool :=
   let tower := namedPermanent g "Avengers Tower"
   let cap := namedPermanent g "Captain America, Super-Soldier"
   let bears := namedPermanent g "Grizzly Bears"
-  let g := g.applyAbilityEffect ⟨0⟩ (Effect.addAnyColorSpendOnlyHero) #[] (some tower.id)
+  let g := mustApply (g.applyAbilityEffect ⟨0⟩ (Effect.addAnyColorSpendOnlyHero) #[] (some tower.id)) ⟨0⟩ (.chooseMode 0)
   let pool := (g.player ⟨0⟩).manaPool
   let capPay := dummyProposal g .activatedAbility cap (ManaCost.ofColor .white)
   let bearPay := dummyProposal g .activatedAbility bears (ManaCost.ofColor .white)
@@ -549,19 +549,19 @@ def heroSourceOk : Bool :=
     { grizzlyBears with keywords := #[Keyword.changeling] } ⟨0⟩ ⟨0⟩
   let chameleon := namedPermanent gCh "Grizzly Bears"
   let gCh :=
-    gCh.applyAbilityEffect ⟨0⟩ (Effect.addAnyColorSpendOnlyHero) #[]
-      (some (namedPermanent gCh "Avengers Tower").id)
+    mustApply (gCh.applyAbilityEffect ⟨0⟩ (Effect.addAnyColorSpendOnlyHero) #[]
+      (some (namedPermanent gCh "Avengers Tower").id)) ⟨0⟩ (.chooseMode 0)
   let gGy := addToGraveyard g braveBrawler ⟨0⟩
   let gy := graveyardCardNamed gGy ⟨0⟩ "Brave Brawler"
   let gGy :=
-    gGy.applyAbilityEffect ⟨0⟩ (Effect.addAnyColorSpendOnlyHero) #[] (some tower.id)
+    mustApply (gGy.applyAbilityEffect ⟨0⟩ (Effect.addAnyColorSpendOnlyHero) #[] (some tower.id)) ⟨0⟩ (.chooseMode 0)
   let gHand := addToHand g braveBrawler ⟨0⟩
   let hand := handCardNamed gHand ⟨0⟩ "Brave Brawler"
   let gHand :=
-    gHand.applyAbilityEffect ⟨0⟩ (Effect.addAnyColorSpendOnlyHero) #[] (some tower.id)
+    mustApply (gHand.applyAbilityEffect ⟨0⟩ (Effect.addAnyColorSpendOnlyHero) #[] (some tower.id)) ⟨0⟩ (.chooseMode 0)
   let (gSp, spell) := g.allocObject captainAmericaSuperSoldier ⟨0⟩ .stack (some ⟨0⟩)
   let gSp :=
-    gSp.applyAbilityEffect ⟨0⟩ (Effect.addAnyColorSpendOnlyHero) #[] (some tower.id)
+    mustApply (gSp.applyAbilityEffect ⟨0⟩ (Effect.addAnyColorSpendOnlyHero) #[] (some tower.id)) ⟨0⟩ (.chooseMode 0)
   pool.heroWhite == 1 &&
     !pool.canPay (ManaCost.ofColor .white) &&
     pool.canPay (ManaCost.ofColor .white) (ManaSpend.forSpell (subtypes := #[.hero])) &&
@@ -585,18 +585,18 @@ def villainSourceOk : Bool :=
   let hideout := namedPermanent g "Villainous Hideout"
   let elektra := namedPermanent g "Elektra, Daughter of the Hand"
   let bears := namedPermanent g "Grizzly Bears"
-  let g := g.applyAbilityEffect ⟨0⟩ (Effect.addAnyColorSpendOnlyVillain) #[] (some hideout.id)
+  let g := mustApply (g.applyAbilityEffect ⟨0⟩ (Effect.addAnyColorSpendOnlyVillain) #[] (some hideout.id)) ⟨0⟩ (.chooseMode 2)
   let pool := (g.player ⟨0⟩).manaPool
   let gCh := addPermanent (addPermanent afterDraw villainousHideout ⟨0⟩ ⟨0⟩)
     { grizzlyBears with keywords := #[Keyword.changeling] } ⟨0⟩ ⟨0⟩
   let chameleon := namedPermanent gCh "Grizzly Bears"
   let gCh :=
-    gCh.applyAbilityEffect ⟨0⟩ (Effect.addAnyColorSpendOnlyVillain) #[]
-      (some (namedPermanent gCh "Villainous Hideout").id)
+    mustApply (gCh.applyAbilityEffect ⟨0⟩ (Effect.addAnyColorSpendOnlyVillain) #[]
+      (some (namedPermanent gCh "Villainous Hideout").id)) ⟨0⟩ (.chooseMode 2)
   let gGy := addToGraveyard g elektraDaughterOfTheHand ⟨0⟩
   let gy := graveyardCardNamed gGy ⟨0⟩ "Elektra, Daughter of the Hand"
   let gGy :=
-    gGy.applyAbilityEffect ⟨0⟩ (Effect.addAnyColorSpendOnlyVillain) #[] (some hideout.id)
+    mustApply (gGy.applyAbilityEffect ⟨0⟩ (Effect.addAnyColorSpendOnlyVillain) #[] (some hideout.id)) ⟨0⟩ (.chooseMode 2)
   pool.villainBlack == 1 &&
     !pool.canPay (ManaCost.ofColor .black) &&
     pool.canPay (ManaCost.ofColor .black) (ManaSpend.forSpell (subtypes := #[.villain])) &&
@@ -1030,7 +1030,7 @@ def xZeroWithoutPayingOk : Bool :=
 def copyKeepsXAndIsNotCastOk : Bool :=
   let (g, src) := afterDraw.allocObject photonBlastBarrage ⟨0⟩ .stack (some ⟨0⟩)
   let g := g.record (GameEvent.announced g.turnNumber src.id (x := some 3))
-  let g := g.copyStackSpell (g.object! src.id) ⟨0⟩
+  let g := (g.copyStackSpellWithId (g.object! src.id) ⟨0⟩).1
   let copies := g.objects.filter (fun o =>
     o.name == "Photon Blast Barrage" && o.zone == .stack && o.isCopy)
   copies.size == 1 && copies[0]!.chosenX == some 3 &&
@@ -1067,7 +1067,8 @@ def creatureAndArtifactSourceOk : Bool :=
   let artifactLegal :=
     g.legalTargetsForSpec ⟨0⟩ (.stackAbilityFromSource .artifact)
   let gMana :=
-    g.applyAbilityEffect ⟨0⟩ (Effect.addTwoAnyColorCreatureSources) #[] (some shang.id)
+    mustApply (g.applyAbilityEffect ⟨0⟩ (Effect.addTwoAnyColorCreatureSources) #[] (some shang.id))
+      ⟨0⟩ (.chooseMode 4)
   let pool := (gMana.player ⟨0⟩).manaPool
   creatureLegal.contains (Target.card bearAb.id) &&
     !creatureLegal.contains (Target.card stoneAb.id) &&
@@ -1102,7 +1103,7 @@ def poisonTenLosesOk : Bool :=
 
 def copiesYouDontCastCeaseOk : Bool :=
   let (g, src) := afterDraw.allocObject helicarrierStrike ⟨0⟩ .stack (some ⟨0⟩)
-  let g := g.copyStackSpell src ⟨0⟩
+  let g := (g.copyStackSpellWithId src ⟨0⟩).1
   let copy := (g.objects.filter (fun o => o.isCopy))[0]!
   let (g, _) := g.move copy.id .exile none
   let g := g.checkSBA

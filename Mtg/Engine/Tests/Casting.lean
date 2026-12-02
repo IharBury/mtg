@@ -120,7 +120,8 @@ def speedOffer : Game :=
 def speedDeclines : Game :=
   mustApply speedOffer me .decline
 
-#guard speedDeclines.pending == .none && !speedDeclines.hasModeledReflexiveOnStack &&
+#guard speedDeclines.pending == .none &&
+  !speedDeclines.stack.any (fun e => (speedDeclines.findObject? e.objectId).any (·.isReflexive)) &&
   logContains speedDeclines "isn't paid"
 
 def speedPays : Game :=
@@ -130,7 +131,7 @@ def speedPays : Game :=
 
 #guard
   let villain := named speedPays "Volcanic Villain"
-  !speedPays.hasModeledReflexiveOnStack &&
+  !speedPays.stack.any (fun e => (speedPays.findObject? e.objectId).any (·.isReflexive)) &&
     speedPays.cantBeBlockedExceptByHasteUntilEot villain
 
 /- A +1/+1 counter goes on each other creature, not the source. -/

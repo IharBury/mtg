@@ -46,10 +46,6 @@ def beholdQuality (g : Game) (p : PlayerId) (quality : CardSubtype)
     else
       g.logMsg s!"{(g.player p).name} does not behold a {quality}"
 
-/-- True when `p` has beheld `quality`, even if the card or permanent later left. -/
-def qualityWasBeheld (g : Game) (p : PlayerId) (quality : CardSubtype) : Bool :=
-  (g.beheldQualities p).contains quality
-
 /-- The creature type `p` chooses for “choose a creature type”: the type most
 common among creatures they control. -/
 def chooseCreatureTypeFor (g : Game) (p : PlayerId) : CardSubtype :=
@@ -74,17 +70,6 @@ def battlefieldCreatureTypes (g : Game) : Array CardSubtype :=
       (g.subtypes o).foldl (fun acc t =>
         if t.isCreatureType && !acc.contains t then acc.push t else acc) acc) #[]
 
-/-- Draw one card for each graveyard with seven or more cards. -/
-def drawPerSevenCardGraveyard (g : Game) (p : PlayerId) : Game :=
-  if !g.stillInGame p then g
-  else
-    let n := g.players.filter (fun pl =>
-      (pl.graveyard.filter (fun id => (g.findObject? id).any isDiscardableCard)).size >= 7) |>.size
-    if n == 0 then
-      g.logMsg s!"{(g.player p).name} draws no cards (no graveyard has seven cards)"
-    else
-      g.draw p n
-
 /-- Pause-safe loop discarding `ids` from `p`'s hand inside an open batch. -/
 def discardHandIdsLoop (g : Game) (p : PlayerId) (ids : Array ObjectId)
     (logEach : Bool := false) (cause : Option EventCause := none) : Game :=
@@ -95,57 +80,6 @@ single shared open batch (CR 101.4 / 603.2c / 701.9b). -/
 def discardMultiHandIdsLoop (g : Game) (remaining : Array (PlayerId × ObjectId))
     (logEach : Bool := false) (cause : Option EventCause := none) : Game :=
   g.runMoveBatch #[] (.discard remaining logEach) cause
-
-/-- Discard every card in `p`'s hand. Zero cards is a legal discard and is
-logged (Sauron, the Dark Lord). -/
-def discardEntireHand (g : Game) (p : PlayerId) (cause : Option EventCause := none) : Game :=
-  if !g.stillInGame p then g
-  else
-    let ids := g.discardableHandIds p
-    let preDiscards := g.loggedDiscards p
-    let (g, cause?) : Game × Option EventCause :=
-      match cause with
-      | some c => (g, some c)
-      | none =>
-        if ids.isEmpty then (g, none)
-        else
-          match g.currentResolvingContext? with
-          | some (src, ctrl) =>
-            let (g, c) := g.allocDelayedCause (ctrl.orElse (fun _ => some p)) src
-            (g, some c)
-          | none => (g, none)
-    let g := g.withBatch cause? fun g =>
-      g.discardHandIdsLoop p ids (logEach := false) (cause := cause?)
-    if g.sbaPaused then
-      g.chainWork (.finishPostStep (.logDiscardedCount p preDiscards))
-    else
-      let discarded := g.loggedDiscards p - preDiscards
-      g.logMsg s!"{(g.player p).name} discards {discarded} card(s)"
-
-/-- Discard the hand (zero cards is legal) and draw that many. The choice is
-made during resolution; nothing happens between discard and draw. -/
-def mayDiscardHandDrawThatMany (g : Game) (p : PlayerId) (doDiscard : Bool) : Game :=
-  if !g.stillInGame p then g
-  else if !doDiscard then
-    g.logMsg s!"{(g.player p).name} does not discard their hand"
-  else
-    let n := (g.discardableHandIds p).size
-    let g := g.discardEntireHand p
-    if n == 0 then g
-    else if g.sbaPaused then
-      g.chainWork (.finishPostStep (.drawCardsPlayer p n none))
-    else g.draw p n
-
-/-- Discard the hand, then draw `n` cards. An empty hand is a legal discard
-(Sauron, the Dark Lord). -/
-def discardHandThenDraw (g : Game) (p : PlayerId) (n : Nat) : Game :=
-  if !g.stillInGame p then g
-  else
-    let g := g.discardEntireHand p
-    if n == 0 then g
-    else if g.sbaPaused then
-      g.chainWork (.finishPostStep (.drawCardsPlayer p n none))
-    else g.draw p n
 
 /-- Move or put each card in `remainingIds` onto the battlefield sequentially,
 pausing on `Pending.chooseReplacement` (`WorkStep.enterBattlefieldBatch`)
@@ -168,42 +102,17 @@ def putToBattlefieldLoop (g : Game) (controller : PlayerId)
     (onlyFoodArtifact := onlyFoodArtifact) (entryLog := entryLog)
     (cause := cause) (preBattlefield := preBattlefield)
 
-/-- Put the returned cards onto the battlefield as Food artifacts only.
-They keep name, mana cost, mana value, abilities, and legendary. -/
-def supperForSpidersReturn (g : Game) (controller : PlayerId)
-    (ids : Array ObjectId) : Game :=
-  g.withBatch none fun g =>
-    g.putToBattlefieldLoop controller ids (onlyFoodArtifact := true)
-
-/-- Finish the direct-cast step of `grimaExileUntilInstantOrSorcery` once
-moving `fromId` to `.stack` completes, then put `others` on the bottom of
-`victim`'s library in a random order. -/
-def finishGrimaDirectCast (g : Game) (controller victim : PlayerId)
-    (fromId : ObjectId) (others : Array ObjectId)
-    (cause : Option EventCause) : Game :=
-  let g :=
-    match g.followMovedToZone? fromId (· == .stack) with
-    | some moved =>
-      g.logMsg s!"{(g.player controller).name} casts {g.name moved} as the ability resolves"
-    | none => g
-  if !g.stillInGame victim then g
-  else
-    g.requestOrderInto others (.library victim)
-      s!"{(g.player victim).name} puts the remaining exiled cards on the bottom of their library in a random order"
-      (cause := cause)
-
 /-- Pause-safe loop exiling cards from the top of `victim`'s library face up
 until an instant or sorcery card is exiled (or the library is empty), following
 each moved card via `followMovedToZone?` across `Pending.chooseReplacement`
-pausing and then casting or bottoming the exiled cards. -/
+pausing and then offering to cast the exiled card or bottoming the exiled cards. -/
 partial def exileUntilInstantOrSorceryLoop (g : Game) (victim controller : PlayerId)
-    (castTheCard : Bool) (cause : Option EventCause := none)
+    (cause : Option EventCause := none)
     (others : Array ObjectId := #[])
-    (pendingFromId : Option ObjectId := none)
-    (promptChoice : Bool := false) : Game := Id.run do
+    (pendingFromId : Option ObjectId := none) : Game := Id.run do
   if g.sbaPaused then
     return g.chainWork
-      (.finishPostStep (.exileUntilInstantOrSorceryLoop victim controller castTheCard cause others pendingFromId promptChoice))
+      (.finishPostStep (.exileUntilInstantOrSorceryLoop victim controller cause others pendingFromId))
   let mut g := g
   let mut others := others
   let mut found : Option ObjectId := none
@@ -224,7 +133,7 @@ partial def exileUntilInstantOrSorceryLoop (g : Game) (victim controller : Playe
     g := g'
     if g.sbaPaused then
       return g.chainWork
-        (.finishPostStep (.exileUntilInstantOrSorceryLoop victim controller castTheCard cause others (some top) promptChoice))
+        (.finishPostStep (.exileUntilInstantOrSorceryLoop victim controller cause others (some top)))
     if let some moved := g.followMovedToZone? top (· == .exile) then
       g := g.logMsg s!"{(g.player victim).name} exiles {name} face up"
       if g.isInstantOrSorcery moved then
@@ -241,38 +150,16 @@ partial def exileUntilInstantOrSorceryLoop (g : Game) (victim controller : Playe
         s!"{(g.player victim).name} randomizes the exiled cards; they become that player's library"
         (cause := cause)
   | some instId =>
-    if promptChoice then
-      if !g.stillInGame controller then return g
-      else
-        return g.beginResolutionChoice controller
-          (.castDuringResolution {
-            eligible := #[instId]
-            withoutPaying := true
-            acceptSingle := true
-            cleanup := .bottomExiledRandom victim others
-            prompt := "may cast the exiled instant or sorcery without paying its mana cost (accept), or decline" })
-          s!"{(g.player controller).name} may cast {g.name (g.object! instId)} without paying its mana cost"
-    else if castTheCard then
-      let (g', _) := g.move instId .stack (some controller)
-        (verb := some .cast) (actor := some controller) (cause := cause)
-      if g'.sbaPaused then
-        return g'.chainWork
-          (.finishPostStep (.finishGrimaDirectCast controller victim instId others cause))
-      return g'.finishGrimaDirectCast controller victim instId others cause
-    else if !g.stillInGame victim then return g
+    if !g.stillInGame controller then return g
     else
-      let (g', _) := g.move instId (.library victim) none (cause := cause)
-      return g'.requestOrderInto others (.library victim)
-        s!"{(g'.player victim).name} puts the remaining exiled cards on the bottom of their library in a random order"
-        (cause := cause)
-
-/-- True when `p` can pay Saruman's ward (discard an enchantment, instant,
-or sorcery card). -/
-def canPaySarumanWard (g : Game) (p : PlayerId) : Bool :=
-  (g.player p).hand.any (fun id =>
-    match g.findObject? id with
-    | some o => isDiscardableCard o && (g.isEnchantment o || g.isInstantOrSorcery o)
-    | none => false)
+      return g.beginResolutionChoice controller
+        (.castDuringResolution {
+          eligible := #[instId]
+          withoutPaying := true
+          acceptSingle := true
+          cleanup := .bottomExiledRandom victim others
+          prompt := "may cast the exiled instant or sorcery without paying its mana cost (accept), or decline" })
+        s!"{(g.player controller).name} may cast {g.name (g.object! instId)} without paying its mana cost"
 
 /-- Pause-safe loop moving the chosen Riddles pile to `p`'s hand before moving
 the other pile to the graveyard (CR 616.1 / 704.3). -/
@@ -344,33 +231,6 @@ def applyRiddlesPiles (g : Game) (p : PlayerId) (faceUp faceDown : Array ObjectI
       g.logMsg "The face-up pile is put into hand"
   (g.withFreshTaskScope fun g => (g.applyRiddlesToHandLoop p toHand toGy, ())).1
 
-/-- Split the top four library cards into a face-up pile and a face-down pile.
-A 4/0 split is legal. The face-down pile is not revealed if it is put into
-hand. -/
-def riddlesInTheDark (g : Game) (p : PlayerId) (faceUpCount : Nat)
-    (chooseFaceDown : Bool) : Game :=
-  if !g.stillInGame p then g
-  else
-    let lib := (g.player p).library
-    let n := min 4 lib.size
-    let taken := lib.extract (lib.size - n) lib.size
-    let g :=
-      if !taken.isEmpty then
-        g.record (GameEvent.lookedAt g.turnNumber p taken (cause := some (g.resolvingOrRuleCause p)))
-      else g
-    let faceUpN := min faceUpCount taken.size
-    let faceUp := taken.extract (taken.size - faceUpN) taken.size
-    let faceDown := taken.extract 0 (taken.size - faceUpN)
-    g.applyRiddlesPiles p faceUp faceDown chooseFaceDown
-
-/-- Linked activated abilities last only while the copier still has them. -/
-def linkedAbilitiesStillLinked (stillHasThoseAbilities : Bool) : Bool :=
-  stillHasThoseAbilities
-
-/-- Treat a copied activated ability as referring to the copier's name. -/
-def rewriteAbilityCardName (abilityText printedName copierName : String) : String :=
-  abilityText.replace printedName copierName
-
 /-- Must-attack-if-able may be declined when every legal attack would cost. -/
 def mustAttackCanDeclineIfOnlyAttackCosts (onlyAttacksRequireCost : Bool) : Bool :=
   onlyAttacksRequireCost
@@ -432,16 +292,6 @@ def mustAttackIfAble (g : Game) (o : GameObject) (attackRequiresCost := false) :
   (g.hasAttacksIfAble o || !(g.effectiveGoadersOf o).isEmpty) && g.canAttack o &&
     g.hasCostFreeLegalAttackTarget o &&
     !mustAttackCanDeclineIfOnlyAttackCosts (attackRequiresCost || g.everyAttackCosts o)
-
-/-- Failed Adventure from Bilbo's graveyard ability is exiled by Bilbo, not
-as an Adventure, so it cannot be cast as a permanent later. -/
-def exileFailedAdventureFromBilbo (g : Game) (id : ObjectId) : Game :=
-  match g.findObject? id with
-  | none => g
-  | some o =>
-    let name := g.name o
-    let (g, _) := g.move id .exile none
-    g.logMsg s!"{name} is exiled (Bilbo's replacement). It cannot be cast as a permanent"
 
 /-- Whether the source of a proposed activated ability or face-up action can
 still pay its source-bound costs (CR 602.2b / 606.3–606.4 / 702.37e / 734.1). -/
@@ -540,14 +390,15 @@ def sourceStillPayable (g : Game) (prop : ProposedSpell) : Bool :=
 
 /-- Offer `p` the optional explore choice to put the revealed top card `cardId`
 of their library into their graveyard (CR 701.44a / 701.44c). -/
-def offerExploreMayGraveyard (g : Game) (p : PlayerId) (cardId : ObjectId) : Game :=
+def offerExploreMayGraveyard (g : Game) (p : PlayerId) (cardId : ObjectId)
+    (cause : Option EventCause := none) : Game :=
   if !g.stillInGame p then g
   else if (g.player p).library.back? != some cardId then g
   else
     let cName := (g.findObject? cardId).map g.name |>.getD "the revealed card"
     g.beginResolutionChoice p
       (.chooseBool s!"may put {cName} into your graveyard (accept), or decline"
-        (defaultAns := .decline) (kind := .exploreGraveyard cardId))
+        (defaultAns := .decline) (kind := .exploreGraveyard cardId cause))
       s!"{(g.player p).name} may put {cName} into their graveyard"
 
 end Game

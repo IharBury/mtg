@@ -364,7 +364,7 @@ section Phase41Item1EventAlignment
   -- (v) `.restorePending` reversing to `.resolveRandom` checkpoint preserves outer `.gainLife p0 8` without premature execution:
   let gRpRnd0 :=
     gManaSeqBase.changes #[
-      .pushContinuationFrame { afterRandom := .draw p0 1 },
+      .pushContinuationFrame { afterRandom := .gainLife p0 1 },
       .pending (.resolveRandom (.shuffleLibrary p0)),
       .pushTask (.work (.gainLife p0 8 (some testCause))),
       .pushProposalScope p0 .activatedAbility ]

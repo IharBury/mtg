@@ -1174,7 +1174,7 @@ section Phase40Item1EventAlignment
   -- 1c. Trampoline `afterRandom` pause ordering, LIFO task execution, and `.finishTurnFaceUp` proposal reversal discarding speculative tasks above `.proposalScope`:
   let gSeqRnd0 :=
     g4.changes #[
-      .pushContinuationFrame { afterRandom := .draw p0 1 },
+      .pushContinuationFrame { afterRandom := .gainLife p0 1 },
       .pushContinuationFrame {},
       .pushTask (.work (.gainLife p0 4 (some testCause))),
       .pushTask (.work (.restorePending .none)) ]
@@ -1401,7 +1401,7 @@ section Phase40Item2EventAlignment
       (.layered (.objects #[rbBear.id]) (.control p0) (.whileSourceHasCounter srcPerm.id .charge)) (cause := some testCause))
   let gRem0 := gRem0a.record (GameEvent.designation gRem0a.turnNumber (gRem0a.snapshot (gRem0a.object! rbBear.id)) .ringBearer true (cause := testCause))
   let preRemLog := gRem0.log.size
-  let gRemAfter := gRem0.removeAllCountersFrom srcPerm.id (cause := some testCause)
+  let gRemAfter := gRem0.recordRemoveCountersMulti srcPerm.id (gRem0.object! srcPerm.id).status.toCounterBag (cause := some testCause)
   let remLogs := gRemAfter.log.extract preRemLog gRemAfter.log.size
   let p2Name := (g3.player p2).name
   let remOk :=

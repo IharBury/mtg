@@ -497,7 +497,7 @@ def linkedExileTwoCards : Game :=
 def linkedExileTwoCardsOk : Bool :=
   let hunter := namedPermanent linkedExileTwoCards "Fiend Hunter"
   hunter.linkedExile.size == 2 &&
-    (let g := linkedExileTwoCards.returnLinkedExile hunter
+    (let g := linkedExileTwoCards.returnLinkedExileMoves hunter.linkedExile
      g.battlefield.any (fun o => o.name == "Grizzly Bears") &&
        g.battlefield.any (fun o => o.name == "Gray Ogre")) &&
     (ruling 34).comment.contains "additional instances" &&
@@ -784,7 +784,7 @@ def delightedCopyCanBeCounteredOk : Bool :=
   let (g, sid) := g.move card.id .stack (some ⟨0⟩)
   let g := g.createEffect (.uncounterableThisCast sid)
   let spell := g.object! sid
-  let g := g.copyStackSpell spell ⟨0⟩
+  let g := (g.copyStackSpellWithId spell ⟨0⟩).1
   let copy :=
     match g.objects.find? (fun o => o.isCopy && o.name == "Tom Bombadil") with
     | some o => o
@@ -1183,7 +1183,7 @@ def beholdThenLeavesOk : Bool :=
   let g := g.beholdQuality ⟨0⟩ .elf
   let elf := namedPermanent g "Llanowar Elves"
   let (g, _) := g.move elf.id (.graveyard ⟨0⟩) none
-  g.qualityWasBeheld ⟨0⟩ .elf &&
+  (g.beheldQualities ⟨0⟩).contains .elf &&
     !g.battlefield.any (fun o => o.name == "Llanowar Elves") &&
     (ruling 117).comment.contains "it was still beheld"
 

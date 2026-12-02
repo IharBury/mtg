@@ -99,15 +99,6 @@ def beginDiscardCards (g : Game) (players : Array PlayerId) (count : Nat := 1)
           acceptDiscardAlias := true })
         s!"{(g.player p).name} must discard a card"
 
-/-- Draw `cards`, then start `discardRounds` discard choices for `p`. -/
-def drawThenBeginDiscard (g : Game) (p : PlayerId) (cards : Nat := 1)
-    (discardRounds : Nat := 1) : Game :=
-  let g := g.draw p cards
-  if let .chooseReplacement .. := g.pending then
-    g.chainWork (.finishDrawThenBeginDiscard p discardRounds)
-  else
-    g.beginDiscardCards #[p] discardRounds
-
 /-- Execute the remaining `extraDraws`, connive draw, and discard prompt of
 `applyConnive`. -/
 def finishConniveDraws (g : Game) (controller : PlayerId)
@@ -317,45 +308,6 @@ def discardFromHand (g : Game) (p : PlayerId) (id : ObjectId) (chooser : Option 
 /-- `p` discards `id`, chosen at random (CR 701.9). -/
 def discardFromHandRandomly (g : Game) (p : PlayerId) (id : ObjectId) : Game :=
   g.discardFromHand p id (atRandom := true)
-
-/-- Ask the next player in `players` to sacrifice a creature, or sacrifice the
-chosen creatures simultaneously in one batch and finish. -/
-def continueSacrificeEach (g : Game) (controller : PlayerId) (players : Array PlayerId)
-    (chosen : Array ObjectId) : Game :=
-  let living := players.filter g.stillInGame
-  match (living.filter (fun p => !(g.creaturesControlledBy p).isEmpty)).toList with
-  | p :: rest =>
-    let cands := (g.creaturesControlledBy p).map (·.id)
-    let preChosen := if chosen.isEmpty then #[] else #[(controller, chosen)]
-    let g := g.chainTask (.interp {
-      ctx := { controller }
-      queue := #[]
-      stack := #[.collectPlayersChoice
-        (.sacrificeCreatures (.hasType .creature) (allowEmptyMsg := false) (createBeastFor? := some controller))
-        (some p) rest.toArray preChosen] })
-    g.beginResolutionChoice p
-      (.chooseObjects {
-        candidates := cands
-        prompt := "sacrifice a creature"
-        policy := .range 1 1 false
-        defaultPick := .first 1
-        action := .resumeInterp
-        acceptSacrificeAlias := true
-        liveZone? := some .battlefield })
-      s!"{(g.player p).name} sacrifices a creature"
-  | [] =>
-    let youSacrificed := chosen.any (fun id =>
-      (g.findObject? id).any (fun o => o.isOnBattlefield && g.controlledBy o controller))
-    let pairs := chosen.filterMap (fun id =>
-      match g.findObject? id with
-      | some o =>
-        if o.isOnBattlefield then some ((g.controllerOf o).getD o.owner, id)
-        else none
-      | none => none)
-    let preBf := g.battlefield
-    g.withBatch none fun g =>
-      g.sacrificePermanentsLoop pairs (preBattlefield := some preBf)
-        (createBeastFor := if youSacrificed then some controller else none)
 
 end Game
 end Mtg.Engine

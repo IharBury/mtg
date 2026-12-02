@@ -466,5 +466,24 @@ def deliverStepOutcomeOverride (g : Game) (stack : Array InterpCont)
       return (g, stack.set! i (.bindClose v sIdx eid body (some merged)))
   return (g.deliverStepOutcomeToInterp? ov |>.getD g, stack)
 
+/-- Restrict `cands` to those attaining the maximum (`wantMax = true`) or
+minimum (`wantMax = false`) value of `metric`. -/
+def filterExtremeMetric (g : Game) (cands : Array GameObject)
+    (wantMax : Bool) (metric : ObjectMetric) : Array GameObject :=
+  let scored : Array (GameObject × Int) := cands.filterMap fun o =>
+    let val? : Option Int :=
+      match metric with
+      | .one => some 1
+      | .name => if (g.name o).isEmpty then none else some 1
+      | .stat sk => EvalExpr.viewStat? g (.live o) sk
+      | .counterCount k? => some (Int.ofNat (EvalExpr.viewCounterCount (.live o) k?))
+      | .colorCount => some (Int.ofNat (g.colors o).count)
+    val?.map (o, ·)
+  match scored[0]? with
+  | none => #[]
+  | some (_, v0) =>
+    let best := scored.foldl (fun acc (_, v) => if wantMax then max acc v else min acc v) v0
+    (scored.filter (·.2 == best)).map Prod.fst
+
 end Game
 end Mtg.Engine

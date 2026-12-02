@@ -21,6 +21,9 @@ open Mtg.Engine.Catalog
 open Mtg.Engine.Tests
 
 
+private def hasReflexiveOnStack (g : Game) : Bool :=
+  g.stack.any (fun e => ((g.findObject? e.objectId).map (·.isReflexive)).getD false)
+
 /-- Ruling 712: Claim the Kingdom's first ability only sacrifices; the
 indestructible counter is a reflexive second trigger. -/
 def claimTheKingdomReflexiveOk : Bool :=
@@ -31,7 +34,7 @@ def claimTheKingdomReflexiveOk : Bool :=
   let g := g.applyTriggeredAbility ⟨0⟩ .onFourthPlanIndestructible (some plan.id)
   !g.battlefield.any (fun o => o.name == "Claim the Kingdom") &&
     (namedPermanent g "Grizzly Bears").status.indestructibleCounters == 0 &&
-    g.hasModeledReflexiveOnStack &&
+    hasReflexiveOnStack g &&
     (let g := passBoth (mustApply g ⟨0⟩ (.target (Target.permanent bears.id)))
      (namedPermanent g "Grizzly Bears").status.indestructibleCounters == 1) &&
     (let g := addPermanent afterDraw claimTheKingdom ⟨0⟩ ⟨0⟩
@@ -39,7 +42,7 @@ def claimTheKingdomReflexiveOk : Bool :=
      let plan := namedPermanent g "Claim the Kingdom"
      let (g, _) := g.move plan.id (.graveyard ⟨0⟩) none
      let g := g.applyTriggeredAbility ⟨0⟩ .onFourthPlanIndestructible (some plan.id)
-     !g.hasModeledReflexiveOnStack &&
+     !hasReflexiveOnStack g &&
        (namedPermanent g "Grizzly Bears").status.indestructibleCounters == 0) &&
     (mshRuling 712).comment.contains "reflexive"
 
@@ -51,7 +54,7 @@ def constructACosmicCubeReflexiveOk : Bool :=
   let plan := namedPermanent g "Construct a Cosmic Cube"
   let g := g.applyTriggeredAbility ⟨0⟩ .onSeventhPlanControlOpponent (some plan.id)
   !g.battlefield.any (fun o => o.name == "Construct a Cosmic Cube") &&
-    g.hasModeledReflexiveOnStack &&
+    hasReflexiveOnStack g &&
     (let g := passBoth (mustApply g ⟨0⟩ (.target (Target.player ⟨1⟩)))
      let gOppTurn := g.startNextTurnAndBegin
      let gAfter := gOppTurn.startNextTurnAndBegin
@@ -70,7 +73,7 @@ def doomReignsSupremeReflexiveOk : Bool :=
   let lib0 := (g.player ⟨1⟩).library.size
   let g := g.applyTriggeredAbility ⟨0⟩ .onFifthPlanExileTopCast (some plan.id)
   (g.player ⟨1⟩).library.size == lib0 &&
-    g.hasModeledReflexiveOnStack &&
+    hasReflexiveOnStack g &&
     (let g := passBoth (mustApply g ⟨0⟩ (.target (Target.player ⟨1⟩)))
      (g.player ⟨1⟩).library.size == lib0 - 5 &&
        (g.objects.filter (fun o => o.zone == .exile)).size >= 5 &&
@@ -87,10 +90,10 @@ def grimReaperReflexiveOk : Bool :=
   let grim := namedPermanent g "Grim Reaper, Lethal Legionnaire"
   let unpaid :=
     g.applyTriggeredAbility ⟨0⟩ (.onThisAttack Effect.thisAttackPayReturnAttacking) (some grim.id)
-  !unpaid.hasModeledReflexiveOnStack &&
+  !hasReflexiveOnStack unpaid &&
     (let g := unpaid.addMana ⟨0⟩ (.colored .black) 4
      let g := mustApply g ⟨0⟩ .accept
-     g.hasModeledReflexiveOnStack &&
+     hasReflexiveOnStack g &&
        (let gy := namedGraveyardCard g ⟨0⟩ "Grizzly Bears"
         let g := passBoth (mustApply g ⟨0⟩ (.target (Target.card gy.id)))
         let bears := namedPermanent g "Grizzly Bears"
@@ -111,14 +114,14 @@ def killmongerReflexiveOk : Bool :=
   let g := g.applyTriggeredAbility ⟨0⟩ (.onEnter Effect.enterMaySacAnotherThenDestroyOppNonland) (some km.id)
   let g := mustApply g ⟨0⟩ (.choosePermanents #[(namedPermanent g "Grizzly Bears").id])
   !g.battlefield.any (fun o => o.name == "Grizzly Bears") &&
-    g.hasModeledReflexiveOnStack &&
+    hasReflexiveOnStack g &&
     g.battlefield.any (fun o => o.name == "Gray Ogre") &&
     (let g := passBoth (mustApply g ⟨0⟩ (.target (Target.permanent ogre.id)))
      !g.battlefield.any (fun o => o.name == "Gray Ogre")) &&
     (let g := addPermanent afterDraw killmongerScourgeOfWakanda ⟨0⟩ ⟨0⟩
      let km := namedPermanent g "Killmonger, Scourge of Wakanda"
      let g := g.applyTriggeredAbility ⟨0⟩ (.onEnter Effect.enterMaySacAnotherThenDestroyOppNonland) (some km.id)
-     !g.hasModeledReflexiveOnStack) &&
+     !hasReflexiveOnStack g) &&
     (mshRuling 716).comment.contains "reflexive"
 
 #guard killmongerReflexiveOk
@@ -131,7 +134,7 @@ def redHulkReflexiveOk : Bool :=
   let hulk := namedPermanent g "Red Hulk"
   let g := g.applyTriggeredAbility ⟨0⟩ (.onWatch Effect.watchRedHulk) (some hulk.id)
   (namedPermanent g "Red Hulk").status.plusOnePlusOne == 1 &&
-    g.hasModeledReflexiveOnStack &&
+    hasReflexiveOnStack g &&
     (let bears := namedPermanent g "Grizzly Bears"
      let g := passBoth (mustApply g ⟨0⟩ (.target (Target.permanent bears.id)))
      (namedPermanent g "Grizzly Bears").status.damage == 1) &&
@@ -139,7 +142,7 @@ def redHulkReflexiveOk : Bool :=
      let hulk := namedPermanent g "Red Hulk"
      let (g, _) := g.move hulk.id (.graveyard ⟨0⟩) none
      let g := g.applyTriggeredAbility ⟨0⟩ (.onWatch Effect.watchRedHulk) (some hulk.id)
-     !g.hasModeledReflexiveOnStack) &&
+     !hasReflexiveOnStack g) &&
     (mshRuling 625).comment.contains "must survive the damage" &&
     (mshRuling 717).comment.contains "reflexive"
 
@@ -152,10 +155,10 @@ def speedYoungAvengerReflexiveOk : Bool :=
   let speed := namedPermanent g "Speed, Young Avenger"
   let unpaid :=
     g.applyTriggeredAbility ⟨0⟩ (.onCasting Effect.castingMayPayHasteUnblockable) (some speed.id)
-  !unpaid.hasModeledReflexiveOnStack &&
+  !hasReflexiveOnStack unpaid &&
     (let g := unpaid.addMana ⟨0⟩ (.colored .red) 1
      let g := mustApply g ⟨0⟩ .accept
-     g.hasModeledReflexiveOnStack &&
+     hasReflexiveOnStack g &&
        (let speed := namedPermanent g "Speed, Young Avenger"
         let g := passBoth (mustApply g ⟨0⟩ (.target (Target.permanent speed.id)))
         let speed := namedPermanent g "Speed, Young Avenger"
@@ -196,7 +199,7 @@ def deathToOurEnemiesReflexiveOk : Bool :=
   let life0 := (g.player ⟨1⟩).life
   let g := g.applyTriggeredAbility ⟨0⟩ .onFourthPlanDividedDamage (some plan.id)
   (g.player ⟨1⟩).life == life0 &&
-    g.hasModeledReflexiveOnStack &&
+    hasReflexiveOnStack g &&
     (let g := passBoth (mustApply g ⟨0⟩ (.target (Target.player ⟨1⟩)))
      (g.player ⟨1⟩).life + 7 == life0) &&
     (mshRuling 720).comment.contains "reflexive"
@@ -215,7 +218,7 @@ def rewriteHistoryReflexiveOk : Bool :=
   let hand0 := (g.player ⟨0⟩).hand.size
   let g := g.applyTriggeredAbility ⟨0⟩ .onFourthPlanReturnInstants (some plan.id)
   (g.player ⟨0⟩).hand.size == hand0 &&
-    g.hasModeledReflexiveOnStack &&
+    hasReflexiveOnStack g &&
     (let g := passBoth (mustApply g ⟨0⟩ (.targets #[Target.card inst.id, Target.card sorc.id]))
      (g.player ⟨0⟩).hand.size == hand0 + 2 &&
        (g.handObjects ⟨0⟩).any (fun o => o.name == "Helicarrier Strike") &&
@@ -260,14 +263,15 @@ def speedballRetargetOk : Bool :=
 equals life actually lost; combat assignment uses toughness, not power. -/
 def kingpinExtortAndToughnessOk : Bool :=
   let g := addPermanent afterDraw theKingpinOfCrime ⟨0⟩ ⟨0⟩
+  let extortEff : Effect := { body := .bind ⟨0⟩ (.life (.lose .opponents (.const 1))) (.life (.gain .you (.stepMetric .lifeChanged ⟨0⟩))) }
   (let life0 := (g.player ⟨0⟩).life
    let life1 := (g.player ⟨1⟩).life
-   let g := g.extortDrain ⟨0⟩
+   let g := g.applyEffect ⟨0⟩ extortEff #[]
    (g.player ⟨1⟩).life + 1 == life1 && (g.player ⟨0⟩).life == life0 + 1) &&
     (let g := g.createEffect (.lifeLocked ⟨1⟩)
      let life0 := (g.player ⟨0⟩).life
      let life1 := (g.player ⟨1⟩).life
-     let g := g.extortDrain ⟨0⟩
+     let g := g.applyEffect ⟨0⟩ extortEff #[]
      (g.player ⟨1⟩).life == life1 &&
        (g.player ⟨0⟩).life == life0) &&
     (let g := addPermanent afterDraw theKingpinOfCrime ⟨0⟩ ⟨0⟩
@@ -963,7 +967,8 @@ def copyStackAbilityDetailsOk : Bool :=
   let g :=
     (g.record (GameEvent.targeted g.turnNumber ab.id #[Target.player ⟨1⟩] (division := #[2, 1])))
       |>.record (GameEvent.announced g.turnNumber ab.id (modes := #[1]))
-  let g := g.copyStackAbility (g.object! ab.id) ⟨0⟩
+  let g := g.execStack { controller := ⟨0⟩, targetSlots := #[#[.card ab.id]] }
+    (.copyStackObject (.target 0) (.const 1) false)
   let copies := g.objects.filter (fun o =>
     o.zone == .stack && o.isCopy && o.sourceId == some src.id)
   let last := g.stack.back!

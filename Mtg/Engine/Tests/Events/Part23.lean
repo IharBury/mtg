@@ -95,7 +95,6 @@ section Phase57Item1EventAlignment
     .finishPostStep (.logPutOnOwnerLibrary ⟨1⟩ p0 "Bear" true),
     .finishPostStep (.logIfCountersIncreased ⟨1⟩ {} "inc"),
     .finishPostStep (.finishMoveToOwnerGraveyardLog ⟨1⟩ .battlefield p0 "Bear" "dies" none),
-    .finishPostStep (.logDiscardedCount p0 0),
     .finishPostStep (.logGiftTreasureGiven p1),
     .finishPostStep (.logCreatedTokensSummary p0 0)
   ]

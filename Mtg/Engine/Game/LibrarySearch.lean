@@ -82,43 +82,6 @@ def exileSearchedLinkedLoop (g : Game) (p : PlayerId) (ids : Array ObjectId)
   g.runMoveBatch ids (.exileLinked p source) cause
     (pendingFromId.map fun fid => (fid, p, ""))
 
-/-- Exile `id` and link the exiled card to `source` via CR 607.2a `leaveTriggerExile`. -/
-def exileSearchedLinked (g : Game) (p : PlayerId) (id : ObjectId)
-    (source : Option ObjectId) (cause : Option EventCause := none) : Game :=
-  g.exileSearchedLinkedLoop p #[id] source cause
-
-/-- Behold `subtype`. If you do, untap the land this search just found (CR 608.2c / 701.4). -/
-def beholdAndMaybeUntap (g : Game) (p : PlayerId) (landId : ObjectId) (subtype : CardSubtype) : Game :=
-  let instrCause (g : Game) (defaultCause : EventCause) : EventCause :=
-    match g.currentResolvingContext? with
-    | some (s, c) => .oneShotEffect none s (c.orElse (fun _ => some p))
-    | none => defaultCause
-  let g := g.beholdQuality p subtype (cause := some (instrCause g (.gameRule .spellCast)))
-  if !g.qualityWasBeheld p subtype then g
-  else
-    match g.followMovedToZone? landId (· == .battlefield) with
-    | some o =>
-      if o.isOnBattlefield && o.status.tapped && !g.hostCantBecomeUntapped o then
-        let untapCause := instrCause g (.turnBased .untapAll)
-        g.untapPermanent o (cause := some untapCause)
-      else g
-    | none => g
-
-/-- Have `p` discard a card at random from their hand, pausing via `InterpCont.afterRandomObject`
-when multiple discardable cards exist. -/
-def discardCardAtRandom (g : Game) (p : PlayerId) : Game :=
-  if !g.stillInGame p then g
-  else
-    let hand := g.discardableHandIds p
-    if hand.isEmpty then g
-    else if hand.size == 1 then g.discardFromHandRandomly p hand[0]!
-    else
-      let g := g.chainTask (.interp {
-        ctx := { controller := p }, queue := #[], stack := #[.afterRandomObject (.discard p)] })
-      g.changes #[
-        .pending (.resolveRandom (.chooseObject hand)),
-        .afterRandom (.continueInterpreter p)]
-
 /-- Run a search's post-shuffle action when the shuffle did not pause. -/
 def applySearchAfter (g : Game) : Game :=
   let after := g.afterRandom
@@ -128,19 +91,19 @@ def applySearchAfter (g : Game) : Game :=
   | other => g.change (.afterRandom other)
 
 /-- Shuffle, then run `onDone`. A random pause keeps `onDone` until the
-host supplies the order. An as-enters or replacement choice already waiting
+host supplies the order. Any pending choice or random pause already waiting
 completes first and then runs the shuffle via `WorkStep.shuffleThen`. -/
 def shuffleThen (g : Game) (p : PlayerId) (onDone : AfterRandom) : Game :=
   if !g.stillInGame p then
     if onDone != .none && !onDone.player?.any (fun r => !g.stillInGame r) then
-      if g.pending != .none && g.pendingRandom?.isNone then
+      if g.pending != .none then
         g.chainWork (.shuffleThen p onDone)
       else
         g.withContinuationFrame fun g =>
           let g := (g.change (.afterRandom onDone)).continueIfShuffled
           g.applySearchAfter
     else g
-  else if g.pending != .none && g.pendingRandom?.isNone then
+  else if g.pending != .none then
     g.chainWork (.shuffleThen p onDone)
   else
     g.withContinuationFrame fun g =>
@@ -364,30 +327,6 @@ def offerMaySearchBasics (g : Game) (p : PlayerId) (count : Nat := 1) : Game :=
       else s!"{count} basic land cards"
     g.beginLibrarySearch p isBasicLandCard kind (.battlefield true) count
       (optional := true)
-
-/-- Exile the top card of `p`'s library and grant permission to play it until
-the end of that player's next turn (CR 701.18). -/
-def resolveExileTopPlayUntilEndOfNextTurn (g : Game) (p : PlayerId) : Game :=
-  if !g.stillInGame p then g
-  else
-    let pl := g.player p
-    if pl.library.isEmpty then
-      g.logMsg s!"{pl.name} has no cards in their library to exile"
-    else
-      let top := pl.library.back!
-      let (g, cause) := g.allocDelayedCause (some p)
-      let (g, _) := g.move top .exile none (cause := some cause)
-      if let .chooseReplacement .. := g.pending then
-        g.chainWork
-          (.finishPostStep (.grantPlayUntilEndOfNextTurn p top (some cause)))
-      else
-        match g.followMovedToZone? top (· == .exile) with
-        | some moved =>
-          let g := g.createEffect (.playPermission moved.id { player := p } (turnEnds := 2))
-            (cause := some cause)
-          g.logMsg
-            s!"{pl.name} exiles {g.name moved} and may play it until the end of their next turn"
-        | none => g
 
 end Game
 end Mtg.Engine

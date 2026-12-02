@@ -45,7 +45,7 @@ section Phase60Item1EventAlignment
   let gCycleRand :=
     (gRep.changes #[
       .replacementOrder #[dRidA],
-      .pushContinuationFrame { afterRandom := .draw p0 1 }
+      .pushContinuationFrame { afterRandom := .gainLife p0 1 }
     ]).pushTasks #[
       .work (.restorePending (.chooseReplacement p0 #[dRidA, dRidB])),
       .work (.logMessage "after-cycle-rand")
@@ -437,7 +437,7 @@ section Phase60Item2EventAlignment
   let gLowerRand :=
     (gEx0.createEffect (.permission (some p0) (.playFromExile exId { player := p0 }) .untilEndOfTurn)
       (cause := some testCause)).changes #[
-      .pushContinuationFrame { afterRandom := .draw p0 1 },
+      .pushContinuationFrame { afterRandom := .gainLife p0 1 },
       .pushContinuationFrame {},
       .pushTask (.work (.logMessage "after-lower-rand")),
       .pending (.chooseReplacement p0 #[])
@@ -949,14 +949,22 @@ section Phase60Item4EventAlignment
   let exLandPermCount :=
     (gExLandAnyMana.activeEffects.filter fun (_, s) =>
       match s with | .permission _ (.playFromExile _ pm) _ => pm.landsAllowed && pm.anyMana | _ => false).size
-  let gExTopCast0 := insertObject g0 forest p0 (.library p0)
-  let gExTopCast := gExTopCast0.exileTopForPlay p0 p0 1 (fun _ _ => "") (mayCastStyle := true)
+  let gExTopCast0 := insertObject g0 bear p0 (.library p0)
+  let gExTopCast := gExTopCast0.applyUnified p0
+    { body := .moveZone (.topOfLibrary .you (.const 1)) .exile .exile
+        { grantPlayPerm? := some { duration := .untilEndOfTurn, landsAllowed := false } } } #[]
   let exTopCastPerm :=
     gExTopCast.activeEffects.findSome? fun (_, s) =>
       match s with | .permission _ (.playFromExile _ pm) _ => some pm | _ => none
+  let gExTopLandCast0 := insertObject g0 forest p0 (.library p0)
+  let gExTopLandCast := gExTopLandCast0.applyUnified p0
+    { body := .moveZone (.topOfLibrary .you (.const 1)) .exile .exile
+        { grantPlayPerm? := some { duration := .untilEndOfTurn, landsAllowed := false } } } #[]
   let landsAllowedFixOk :=
     exLandPermCount == 2 &&
-    exTopCastPerm.any (!·.landsAllowed)
+    exTopCastPerm.any (!·.landsAllowed) &&
+    !gExTopLandCast.activeEffects.any fun (_, s) =>
+      match s with | .permission _ (.playFromExile ..) _ => true | _ => false
 
   -- 4g. Empty-option `defaultChoiceAction` vs `answerResolutionChoice` (all 6 arms),
   --     `chooseBool` with `maxTimes == 0`, and `castDuringResolution` `forcedPerm`!

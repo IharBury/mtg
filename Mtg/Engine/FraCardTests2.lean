@@ -427,7 +427,9 @@ X is 0. -/
   let g := match g.pending with
     | .chooseTargets _ => mustApply g me (tgt g "Hill Giant")
     | _ => g
-  counters (resolved g) "Hill Giant" == 1
+  let g := resolveTop g
+  let g := mustApply (mustApply (mustApply g me (.chooseMode 0)) me (.chooseMode 0)) me (.chooseMode 0)
+  counters g "Hill Giant" == 1
 
 /- Winter: sacrifice a creature; each opponent sacrifices one. -/
 #guard

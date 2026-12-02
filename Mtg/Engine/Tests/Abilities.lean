@@ -712,7 +712,7 @@ def stonyAfterDiscard : Game := applyIdle stonyDiscarding
 /-- “Discard two cards” starts one pending discard and keeps a remaining
 count; calling `beginDiscardCards` twice only replaced the choice. -/
 def discardTwoPending : Game :=
-  afterDraw.drawThenBeginDiscard ⟨0⟩ 0 (discardRounds := 2)
+  afterDraw.beginDiscardCards #[⟨0⟩] 2
 
 #guard
   match discardTwoPending.pending with
@@ -747,7 +747,7 @@ def discardTwoAfterSecond : Game :=
 /-- An artifact does not finish a required two-card discard (unlike Thirst). -/
 def discardTwoArtifactStillNeedsSecond : Bool :=
   let g := addToHand afterDraw theMindStone ⟨0⟩
-  let g := g.drawThenBeginDiscard ⟨0⟩ 0 (discardRounds := 2)
+  let g := g.beginDiscardCards #[⟨0⟩] 2
   let g := mustApply g ⟨0⟩ (.discard (handCardNamed g ⟨0⟩ "The Mind Stone").id)
   (match g.pending with
    | .resolutionChoice ⟨0⟩ (.chooseObjects { action := .discardChain .., .. }) => true
@@ -1036,7 +1036,7 @@ def kunLunDiscardDrawOk : Bool :=
 
 /-- A single-card discard still finishes after one card. -/
 def discardOneStillOne : Bool :=
-  let g := afterDraw.drawThenBeginDiscard ⟨0⟩ 0
+  let g := afterDraw.beginDiscardCards #[⟨0⟩] 1
   let g := mustApply g ⟨0⟩ (.discard (g.player ⟨0⟩).hand.back!)
   g.pending == .none && (g.player ⟨0⟩).hand.size == 6
 

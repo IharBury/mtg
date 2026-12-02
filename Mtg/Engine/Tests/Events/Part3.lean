@@ -341,8 +341,8 @@ private def equipDef16 : CardDef := {
   let impH := (gPP0.player me).hand.back!
   let gPP1 : Game := mustApply (mustApply gPP0 me (.cast impH)) me (.announceAlternativeCast true)
   let gPP1Res : Game := gPP1.resolveTop
-  let gPP2 : Game := gPP1Res.removeAllCountersFrom
-    (gPP1Res.battlefield.filter (·.name == "Phase16 Impending Bear"))[0]!.id
+  let impId0 := (gPP1Res.battlefield.filter (·.name == "Phase16 Impending Bear"))[0]!.id
+  let gPP2 : Game := gPP1Res.recordRemoveCountersMulti impId0 (gPP1Res.object! impId0).status.toCounterBag
     (byPlayer := some me) (cause := some testCause)
   let impPermId := (gPP2.battlefield.filter (·.name == "Phase16 Impending Bear"))[0]!.id
   let wasCreatureAtZero : Bool := gPP2.isCreature (gPP2.object! impPermId)
@@ -364,7 +364,7 @@ private def equipDef16 : CardDef := {
       | .rules (.permanent (.counters (.object eo) .indestructible (.put 1) (some p))) =>
         p == opp && eo.id == some hostId
       | _ => false)) &&
-    mustHold "3d.zeroCnt" ((gPP6.object! hostId).status.counters.count .lifelink == 0) &&
+    mustHold "3d.zeroCnt" ((gPP6.object! hostId).status.toCounterBag.count .lifelink == 0) &&
     mustHold "3d.zeroEv" (!(gPP6.events.extract evBeforeZero gPP6.events.size).any (fun e =>
       match e.change with | .rules (.permanent (.counters ..)) => true | _ => false)) &&
     mustHold "3d.zeroLog" (gPP6.log.size == logBeforeZero)
@@ -430,7 +430,7 @@ private def equipDef16 : CardDef := {
     gI2.stack.size == 1 &&
     (gI2.object! impPerm).status.time == 2 &&
     !gI2.isCreature (gI2.object! impPerm)
-  let gI3 : Game := gI2.removeAllCountersFrom impPerm (byPlayer := some me) (cause := some testCause)
+  let gI3 : Game := gI2.recordRemoveCountersMulti impPerm (gI2.object! impPerm).status.toCounterBag (byPlayer := some me) (cause := some testCause)
   let preImpRes := gI3.events.size
   let gI4 : Game := gI3.resolveTop
   let impSlice := gI4.events.extract preImpRes gI4.events.size
@@ -1164,7 +1164,7 @@ private def worldsDef17 : CardDef :=
   let gGolChosen0 : Game := mustApply gGolStack0 me (.chooseMode 2)
   let stackAbId := gGolChosen0.stack.back!.objectId
   let announcedOnStackOk : Bool := gGolChosen0.chosenModesOf (gGolChosen0.object! stackAbId) == #[2]
-  let gGolCopied : Game := gGolChosen0.copyStackAbility (gGolChosen0.object! stackAbId) me
+  let gGolCopied : Game := (gGolChosen0.copyStackSpellWithId (gGolChosen0.object! stackAbId) me).1
   let copyAbId := gGolCopied.stack.back!.objectId
   let copyPreservedModeOk : Bool := gGolCopied.chosenModesOf (gGolCopied.object! copyAbId) == #[2]
   -- Destroy `golId` before resolving either the copy or the original ability (CR 113.7a LKI):
@@ -2368,9 +2368,12 @@ private def mkThreePlayer18 (_seed : UInt64 := 0) : Game := miniThreePlayer
   let bldId := (gEq0.battlefield.filter (·.name == "Phase18 Blade"))[0]!.id
   let gEq1 : Game := gEq0.record (GameEvent.attached gEq0.turnNumber (gEq0.snapshot (gEq0.object! bldId)) wldId (cause := testCause))
   let gEqPhased : Game := gEq1.phaseOut (gEq1.object! wldId) (cause := some testCause)
+  let eqCountExpr : ValueExpr :=
+    .count (.inZones .battlefield (.all #[.hasSubtype (.literal .equipment), .attachedTo .this]))
+  let eqEnv : EvalEnv := { controller := me, sourceId := some wldId }
   let eqPhasedZeroOk : Bool :=
-    gEq1.attachedEquipmentAtResolution (some wldId) (some 4) == 1 &&
-    gEqPhased.attachedEquipmentAtResolution (some wldId) (some 4) == 1
+    EvalExpr.evalValue gEq1 eqEnv eqCountExpr == 1 &&
+    EvalExpr.evalValue gEqPhased eqEnv eqCountExpr == 1
 
   -- 5d. CR 707.2 `.copySelfNonlegendary`: uses `eo.copiable.getD eo.toCardDef` when source became a copy and left `.battlefield`!
   let selfCopyAb : TriggeredAbility := TriggeredAbility.onEnterIfNotTokenCopySelf
@@ -3606,7 +3609,7 @@ private def mkTwoHeadedGiant20 (_seed : UInt64 := 0) : Game := miniTwoHeadedGian
   let exAuraId := (gRet1.objects.filter (fun o => o.name == "Phase20 Aura" && o.zone == .exile))[0]!.id
   let exBearId := (gRet1.objects.filter (fun o => o.name == "Phase20 Returned Bear" && o.zone == .exile))[0]!.id
   let gRet2 : Game := gRet1.changeObject jailerId (.linkedExile #[exAuraId, exBearId])
-  let gRetPrompt : Game := gRet2.returnLinkedExile (gRet2.object! jailerId)
+  let gRetPrompt : Game := gRet2.returnLinkedExileMoves (gRet2.object! jailerId).linkedExile
   let retPromptOk :=
     match gRetPrompt.pending with
     | .chooseReplacement p cs =>
@@ -3698,14 +3701,14 @@ private def mkTwoHeadedGiant20 (_seed : UInt64 := 0) : Game := miniTwoHeadedGian
   mustHold "1.replay" ([gRetPrompt, gRetDone, gTokZero, gTokPrompt, gTokDone, gCopyAuraPrompt, gCopyAuraDone, gBackZeroDone, gAdvCopied, gAdvCopyResolved, gAdvOrigResolved].all (fun g =>
     Game.replayEvents g.events == g && allRulesEventsClassified g))
 
--- 2. CR 607.2a `leaveTriggerExile` vs CR 610.3 `linkedExile` (`exileSearchedLinked`),
+-- 2. CR 607.2a `leaveTriggerExile` vs CR 610.3 `linkedExile` (`exileSearchedLinkedLoop`),
 --    departed-source LKI on `onLeaveReturnExiled`, `returnLinkedExileToHand`, and Currency Converter `.currencyReturn`.
 #guard
-  -- 2a. `exileSearchedLinked` stores `leaveTriggerExile` (NOT `linkedExile`), so source departure does NOT auto-return onto `.battlefield`!
+  -- 2a. `exileSearchedLinkedLoop` stores `leaveTriggerExile` (NOT `linkedExile`), so source departure does NOT auto-return onto `.battlefield`!
   let gEx0 : Game := addPermanent (insertObject miniAfterDraw plains me (.library me)) { name := "Phase20 Saga Box", types := #[.enchantment] } me me
   let sagaSrcId := (gEx0.battlefield.filter (·.name == "Phase20 Saga Box"))[0]!.id
   let libPlainsId := (gEx0.player me).library.back!
-  let gEx1 : Game := gEx0.exileSearchedLinked me libPlainsId (some sagaSrcId) (cause := some testCause)
+  let gEx1 : Game := gEx0.exileSearchedLinkedLoop me #[libPlainsId] (some sagaSrcId) (cause := some testCause)
   let exPlainsId := (gEx1.objects.filter (fun o => o.name == plains.name && o.zone == .exile))[0]!.id
   let sagaObj1 := gEx1.object! sagaSrcId
   let (gSagaGone, _) := gEx1.move sagaSrcId (.graveyard me) none (verb := some .destroy) (cause := some testCause)
@@ -3720,7 +3723,7 @@ private def mkTwoHeadedGiant20 (_seed : UInt64 := 0) : Game := miniTwoHeadedGian
   let gCur0 : Game := addPermanent (insertObject miniAfterDraw plains me (.graveyard me)) { name := "Phase20 Currency Box", types := #[.artifact] } me me
   let curSrcId := (gCur0.battlefield.filter (·.name == "Phase20 Currency Box"))[0]!.id
   let gyPlainsId := (gCur0.player me).graveyard.back!
-  let gCur1 : Game := gCur0.exileSearchedLinked me gyPlainsId (some curSrcId) (cause := some testCause)
+  let gCur1 : Game := gCur0.exileSearchedLinkedLoop me #[gyPlainsId] (some curSrcId) (cause := some testCause)
   let curExId := (gCur1.objects.filter (fun o => o.name == plains.name && o.zone == .exile))[0]!.id
   let (gCurDeparted, _) := gCur1.move curSrcId (.graveyard me) none (verb := some .destroy) (cause := some testCause)
   let gCurResolved : Game :=
@@ -3735,7 +3738,7 @@ private def mkTwoHeadedGiant20 (_seed : UInt64 := 0) : Game := miniTwoHeadedGian
   let gFh0 : Game := addPermanent (addPermanent miniAfterDraw { bear with name := "Phase20 Hunter" } me me) hero opp20 opp20
   let hunterId := (gFh0.battlefield.filter (·.name == "Phase20 Hunter"))[0]!.id
   let huntedObj := (gFh0.battlefield.filter (·.name == hero.name))[0]!
-  let gFh1 : Game := gFh0.exileSearchedLinked me huntedObj.id (some hunterId) (cause := some testCause)
+  let gFh1 : Game := gFh0.exileSearchedLinkedLoop me #[huntedObj.id] (some hunterId) (cause := some testCause)
   let (gFhDead, _) := gFh1.move hunterId (.graveyard me) none (verb := some .destroy) (cause := some testCause)
   let gFhReturned : Game :=
     gFhDead.withResolvingContext (some hunterId) me fun g =>

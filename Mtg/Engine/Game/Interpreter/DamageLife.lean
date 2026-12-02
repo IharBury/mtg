@@ -337,7 +337,7 @@ def execTurn (g : Game) (ctx : InterpCtx) (op : TurnOp) : Game :=
         let whoVerb :=
           if teamSeats.size ≤ 1 then s!"{(g.player p).name} takes"
           else s!"{g.formatPlayerNames teamSeats} take"
-        let g := g.record (GameEvent.extraTurnAdded g.turnNumber firstSeat (cause := cause))
+        let g := g.record (GameEvent.extraTurnAdded g.turnNumber firstSeat (rule? := rule?) (cause := cause))
         let suffix :=
           match rule? with
           | some (.player (.forbidAbilityActivation _ .powerUp)) =>

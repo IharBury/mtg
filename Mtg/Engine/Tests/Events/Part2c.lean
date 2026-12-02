@@ -619,7 +619,7 @@ follow-ups (Path of Ancestry scry, `pendingMayCastFromExile`, and
   let (gCountersAndLife, countersAndLifeSubOk) :=
     let g0 := addPermanent (addPermanent miniAfterDraw samsonDef14 me me) bear me me
     let bid := (g0.battlefield.filter (fun (o : GameObject) => o.name == "Event Bear"))[0]!.id
-    let g1 := g0.tapAndStunPermanent (g0.object! bid)
+    let g1 := (g0.becomeTapped (g0.object! bid)).recordPutCounters bid .stun 1
     let g2 := (g1.empowerJace me 2).empowerJace me 2
     let jaceLoyalty :=
       ((g2.battlefield.filter (fun (o : GameObject) => g2.hasSubtype o .jace))[0]!).status.loyaltyCounters
@@ -724,9 +724,15 @@ follow-ups (Path of Ancestry scry, `pendingMayCastFromExile`, and
     let g0 := addPermanent miniAfterDraw bear me me
     let card0Present := (g0.findObject? ⟨0⟩).isSome
     let bId := (g0.battlefield.filter (fun (o : GameObject) => o.name == "Event Bear"))[0]!.id
-    let g1 := g0.attackPumpPerPlains me
+    let (g1, dtCause) := g0.allocDelayedCause (some me) none
+    let g1 := g1.registerDelayedTrigger {
+      controller := me
+      source := none
+      kind := .onAttackThisTurn Effect.triggerPumpTargetPerPlains
+      cause := dtCause
+    }
     let regOk := g1.delayedTriggers.any (fun (dt : DelayedTrigger) =>
-      dt.kind == DelayedTriggerKind.onAttackThisTurn Game.attackPumpPerPlainsEffect && dt.source.isNone)
+      dt.kind == DelayedTriggerKind.onAttackThisTurn Effect.triggerPumpTargetPerPlains && dt.source.isNone)
     let g2 := g1.record (GameEvent.attackersDeclared g1.turnNumber me #[(g1.snapshot (g1.object! bId), .player opp)])
     let g2 := g2.receivePriority me
     let sourcelessOk :=
@@ -764,7 +770,7 @@ follow-ups (Path of Ancestry scry, `pendingMayCastFromExile`, and
     let gS1 := gS1.registerDelayedTrigger {
       controller := me
       source := gS1.damageSourceById? sagaId
-      kind := .onAttackThisTurn Game.attackPumpPerPlainsEffect
+      kind := .onAttackThisTurn Effect.triggerPumpTargetPerPlains
       cause := dtCauseS
     }
     let gS2 := (gS1.record (GameEvent.attackersDeclared gS1.turnNumber me
@@ -828,7 +834,7 @@ follow-ups (Path of Ancestry scry, `pendingMayCastFromExile`, and
     let p0HeroId := (g.battlefield.filter (fun (o : GameObject) => o.name == "Event Hero" && o.owner == p0))[0]!.id
     let p2BribedId := (g.battlefield.filter (fun (o : GameObject) => o.name == "Phase14 Bribed Bear"))[0]!.id
     let g := g.createEffect (.control p0HeroId p1 (untilSourceLeaves := some p1OwnId)) (cause := some testCause)
-    let g := g.registerDelayedTrigger { controller := p1, source := none, kind := .onAttackThisTurn Game.attackPumpPerPlainsEffect, cause := testCause }
+    let g := g.registerDelayedTrigger { controller := p1, source := none, kind := .onAttackThisTurn Effect.triggerPumpTargetPerPlains, cause := testCause }
     let gAfter := mustApply g p1 .concede
     let ok :=
       (gAfter.player p1).lost &&

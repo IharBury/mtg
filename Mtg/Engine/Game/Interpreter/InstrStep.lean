@@ -197,14 +197,23 @@ def stepInterpInstr (g : Game) (ctx : InterpCtx) (queue : Array Instruction)
         if pc < queue.size then stack := stack.push (.seqRest queue pc)
         g := g.chainTask (.interp { ctx, queue := #[.bind v step body], stack })
         return (g, { ctx, queue, pc, stack }, true)
-      let handledSpecial : Bool × Game :=
+      let isSacEachBeast : Bool :=
         match step, body with
         | .forEach (.eachPlayer .any) _ (.moveZone _ .graveyard .sacrifice _),
           .ifCond (.exists (.filter (.stepObjects v') (.controlledBy .you)))
             (.create (.tokens .you (.const 1) tok _)) .noop =>
-          if v == v' && tok == .beast44trample then
-            (true, g.continueSacrificeEach ctx.controller g.apnapOrder #[])
-          else (false, g)
+          v == v' && tok == .beast44trample
+        | _, _ => false
+      if isSacEachBeast then
+        if pc < queue.size then stack := stack.push (.seqRest queue pc)
+        queue := #[]; pc := 0
+        stack := stack.push (.collectPlayersChoice
+          (.sacrificeCreatures (.hasType .creature) (allowEmptyMsg := false)
+            (createBeastFor? := some ctx.controller))
+          none g.apnapOrder #[])
+      else
+      let handledSpecial : Bool × Game :=
+        match step, body with
         | .player (.inspectLibrary {
             source := .revealUntil .you (.all #[.not (.hasType .land), .stat .manaValue .lt (.objectStat .manaValue .this)]) (.const 1) true
             action := .none, rest := .leaveInPlace, .. }),
@@ -233,8 +242,8 @@ def stepInterpInstr (g : Game) (ctx : InterpCtx) (queue : Array Instruction)
                 if !g.stillInGame victim then g
                 else
                   let (g0, exCause) := g.allocDelayedCause (some ctx.controller) ctx.sourceId
-                  g0.exileUntilInstantOrSorceryLoop victim ctx.controller false
-                    (cause := some exCause) (promptChoice := true)
+                  g0.exileUntilInstantOrSorceryLoop victim ctx.controller
+                    (cause := some exCause)
             (true, g1)
           else (false, g)
         | .player (.inspectLibrary {
@@ -498,23 +507,30 @@ def stepInterpInstr (g : Game) (ctx : InterpCtx) (queue : Array Instruction)
       | some cost =>
         match cost.items.toList with
         | [.behold sub] =>
-          let beholdCause := interpCause g ctx
-          let before := g.events.size
-          g := g.beholdQuality chooser sub (cause := some beholdCause)
-          let beheldNow := (g.events.extract before g.events.size).any fun e =>
-            match e.change with
-            | .rules (.player (.beheld q s)) => q == chooser && s == sub
-            | _ => false
-          if beheldNow then
-            if g.currentResolvingContext?.isSome then
-              let id : EffectId := ⟨max 1 g.nextEffectId⟩
-              g := g.change (.nextEffectId (id.raw + 1))
-              ctx := { ctx with oneShotEffectId := id }
-            if pc < queue.size then stack := stack.push (.seqRest queue pc)
-            queue := #[onYes]; pc := 0
-          else if onNo != .noop then
-            if pc < queue.size then stack := stack.push (.seqRest queue pc)
-            queue := #[onNo]; pc := 0
+          if g.stillInGame chooser then
+            let bfMatches := ((g.permanentsOf chooser).filter (fun o => g.hasSubtype o sub)).map (·.id)
+            let handMatches := (g.player chooser).hand.filter fun id =>
+              (g.findObject? id).any fun o => isDiscardableCard o && g.hasSubtype o sub
+            let cands := bfMatches ++ handMatches
+            if cands.isEmpty then
+              g := g.logMsg s!"{(g.player chooser).name} does not behold a {sub}"
+              if onNo != .noop then
+                if pc < queue.size then stack := stack.push (.seqRest queue pc)
+                queue := #[onNo]; pc := 0
+            else
+              let beholdCause := interpCause g ctx
+              if pc < queue.size then stack := stack.push (.seqRest queue pc)
+              queue := #[]; pc := 0
+              stack := stack.push (.onObjectsChoice (.beholdQuality chooser sub onYes onNo beholdCause))
+              g := g.beginResolutionChoice chooser
+                (.chooseObjects {
+                  candidates := cands
+                  prompt := s!"may behold a {sub} (choose a {sub} you control or reveal one from your hand), or decline"
+                  policy := .range 0 1 true
+                  defaultPick := .first 1
+                  action := .resumeInterp
+                })
+                s!"{(g.player chooser).name} may behold a {sub}"
         | [.mana mc] =>
           let isUltron := match onYes with
             | .bind _ (.create (.tokens _ (.const 1) (.copyOf .triggerSubject _) _)) _ => true
@@ -736,7 +752,7 @@ def stepInterpInstr (g : Game) (ctx : InterpCtx) (queue : Array Instruction)
                   prompt
                   policy := .range 0 1 true
                   defaultPick := if isArt || (isLand && mods.tapped) then .agentFirst 1 else .decline
-                  action := .putFromHand (tapped := mods.tapped) (isArtifact := isArt) (hostId := none)
+                  action := .putFromHand (tapped := mods.tapped) (isArtifact := isArt)
                   acceptCastAlias := isArt || isLand
                   liveZone? := some .hand
                 })
@@ -1049,7 +1065,7 @@ def stepInterpInstr (g : Game) (ctx : InterpCtx) (queue : Array Instruction)
             g := g.beginResolutionChoice payer
               (.chooseBool s!"may pay {costTxt} or {g.name spell} is countered"
                 (cost? := some cost) (defaultAns := .payManaForAgent)
-                (kind := .interp false true (some spell.id)))
+                (kind := .interp true (some spell.id)))
               s!"{(g.player payer).name} may pay {costTxt} or {g.name spell} is countered"
         | none => pure ()
       else if payerExpr == .activePlayer &&
@@ -1064,7 +1080,7 @@ def stepInterpInstr (g : Game) (ctx : InterpCtx) (queue : Array Instruction)
           g := g.beginResolutionChoice ap
             (.chooseBool s!"may pay {costTxt} or your creatures can't attack Jaces {(g.player ctx.controller).name} controls this turn"
               (cost? := some cost) (defaultAns := .payManaForAgent)
-              (kind := .interp false true none))
+              (kind := .interp true none))
             s!"{(g.player ap).name} may pay {costTxt} or their creatures can't attack Jaces {(g.player ctx.controller).name} controls this turn"
       else
         match (EvalExpr.evalPlayer g env payerExpr)[0]? with
@@ -1076,7 +1092,7 @@ def stepInterpInstr (g : Game) (ctx : InterpCtx) (queue : Array Instruction)
             g := g.beginResolutionChoice payer
               (.chooseBool s!"may pay {costTxt}"
                 (cost? := some cost) (defaultAns := .payManaForAgent)
-                (kind := .interp false true none))
+                (kind := .interp true none))
               s!"{(g.player payer).name} may pay {costTxt}"
         | none => pure ()
     | .chooseModes spec =>
@@ -1199,8 +1215,8 @@ def stepInterpInstr (g : Game) (ctx : InterpCtx) (queue : Array Instruction)
             let n := (EvalExpr.evalValue g env countExpr).toNat
             if n > 0 then
               let cause := interpCause g ctx
-              (g.withBatch (some cause) fun g =>
-                execCounterOpStep g ctx (live.map GameObject.id) (.put kind (.const (Int.ofNat n))) cause, #[])
+              g.withBatchReturn (some cause) fun g =>
+                execCounterOpStep g ctx (live.map GameObject.id) (.put kind (.const (Int.ofNat n))) cause
             else (g, #[])
           else
             execPermanent g ctx op
@@ -1250,7 +1266,8 @@ def stepInterpInstr (g : Game) (ctx : InterpCtx) (queue : Array Instruction)
             | .afterRevealUntilExileLoop .. | .afterRandomObject .. | .afterDiscoverLoop ..
             | .afterDiscoverCast .. | .onObjectsChoice .. | .afterChoosePileSplitter ..
             | .afterInspectBattlefieldMove .. | .afterMoveLoop .. | .afterMayTransform ..
-            | .afterLibraryTopBottom .. => true
+            | .afterLibraryTopBottom .. | .afterExploreLoop .. | .exploreAfterLandMove ..
+            | .exploreOfferGraveyard .. | .afterAddManaLoop .. => true
             | _ => false
           match stack.back? with
           | some (bc@(.bindClose ..)) =>

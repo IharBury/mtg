@@ -91,12 +91,6 @@ def copyStackSpellWithId (g : Game) (src : GameObject) (controller : PlayerId)
       (cause := resolvedCause))
     (g.logMsg s!"A copy of {dispName} is created", some copyId)
 
-/-- Copy a spell on the stack, with its modes, targets, X, and paid optional
-costs (CR 707.10). The copy is not cast. -/
-def copyStackSpell (g : Game) (src : GameObject) (controller : PlayerId)
-    (cause : Option EventCause := none) : Game :=
-  (g.copyStackSpellWithId src controller cause).1
-
 /-- Why `id` cannot be cast from a pending Cosmic Cube look, if it cannot. -/
 def mayCastFromLookedError (g : Game) (p : PlayerId) (ids : Array ObjectId)
     (maxMv : Int) (id : ObjectId) : Option String :=
@@ -223,21 +217,6 @@ def returnLinkedExileLoop (g : Game) (remainingIds : Array ObjectId)
   let g := g.runLinkedExileBatch remainingIds preBattlefield pendingLog enteredFromIds (cause := cause)
   if g.currentBatch.isNone && !g.sbaPaused then g.promptTriggerTargetsIfNeeded else g
 
-/-- Return one exiled id to the battlefield under its owner. Auras attach
-without targeting; if they cannot attach, they remain in exile. -/
-def returnExiledId (g : Game) (id : ObjectId)
-    (cause : Option EventCause := none) : Game :=
-  g.returnLinkedExileLoop #[id] (cause := cause)
-
-/-- Return cards linked-exiled by `source` (leave-trigger list first, then
-until-leaves). -/
-def returnLinkedExile (g : Game) (source : GameObject) : Game :=
-  g.withBatch none fun g =>
-    g.returnLinkedExileLoop (source.leaveTriggerExile ++ source.linkedExile)
-
-/-- Named MSH token that carries extra rules text (backed by `TokenSpec`). -/
-def theVoidToken : CardDef := (tokenPrinted? .theVoid).getD default
-
 /-- Current power of `sourceId` if it is still on the battlefield; otherwise
 last-known power, falling back to the object's current power. -/
 def sourcePowerAtResolution (g : Game) (sourceId : Option ObjectId)
@@ -248,37 +227,6 @@ def sourcePowerAtResolution (g : Game) (sourceId : Option ObjectId)
     if o.isOnBattlefield then g.power o
     else lkp.getD (g.snapshotPower o)
   | none => lkp.getD (0 : Int)
-
-/-- How many Equipment are attached to the source (CR 608.2h / 301.5c).
-A source still on the battlefield uses its live Equipment attachments.
-A source that has left the battlefield counts the Equipment unattached from it
-in its battlefield-departure batch, falling back to `lastKnownPower` for
-synthetic unit tests that invoke resolution directly without departure events. -/
-def attachedEquipmentAtResolution (g : Game) (sourceId : Option ObjectId)
-    (lastKnownPower : Option Int := none) : Nat :=
-  let departedOrPhasedCount? (sid : ObjectId) : Option Nat :=
-    (g.departedOrPhasedOutAttachments? sid).map fun atts =>
-      (atts.filter (fun att => att.subtypes.contains .equipment)).size
-  match sourceId with
-  | some sid =>
-    match g.findLiveSourceObject? sid with
-    | some o =>
-      if o.isOnBattlefield then g.attachedEquipmentCount o
-      else (departedOrPhasedCount? sid).getD (lastKnownPower.getD (0 : Int)).toNat
-    | none => (departedOrPhasedCount? sid).getD (lastKnownPower.getD (0 : Int)).toNat
-  | none => (lastKnownPower.getD (0 : Int)).toNat
-
-/-- Current P/T of `sourceId` if it is still on the battlefield; otherwise
-last-known values, falling back to the object's current P/T. -/
-def sourcePTAtResolution (g : Game) (sourceId : Option ObjectId)
-    (lastKnownPower lastKnownToughness : Option Int := none) : Int × Int :=
-  let lkp := lastKnownPower.orElse (fun _ => sourceId.bind g.lastKnownPowerOf?)
-  let lkt := lastKnownToughness.orElse (fun _ => sourceId.bind g.lastKnownToughnessOf?)
-  match sourceId.bind g.findObject? with
-  | some src =>
-    if src.isOnBattlefield then (g.power src, g.toughness src)
-    else (lkp.getD (g.snapshotPower src), lkt.getD (g.snapshotToughness src))
-  | none => (lkp.getD 0, lkt.getD 0)
 
 /-- Top `count` cards of `p`'s library (last = current top). -/
 def scryLookedIds (g : Game) (p : PlayerId) (count : Nat) : Array ObjectId :=
@@ -295,102 +243,6 @@ def logLookAtTop (g : Game) (p : PlayerId) (n : Nat)
     else g.record (GameEvent.lookedAt g.turnNumber p looked
       (cause := some (g.resolvingOrRuleCause p sourceId)))
   g.logMsg s!"{(g.player p).name} looks at the top {n} cards"
-
-/-- Pause-safe loop for `exileTopPlayThisTurn` / `exileTopForPlay`. -/
-def exileTopForPlayLoop (g : Game) (fromPlayer caster : PlayerId)
-    (remaining : Nat) (mayCastStyle : Bool) (cause? : Option EventCause)
-    (pendingFromId : Option ObjectId := none) : Game := Id.run do
-  let fmtMsg (g : Game) (ownerName cardName : String) : String :=
-    if mayCastStyle then
-      s!"{ownerName} exiles {cardName}; {(g.player caster).name} may cast it"
-    else
-      s!"{ownerName} exiles {cardName} and may play it this turn"
-  if let .chooseReplacement .. := g.pending then
-    return g.chainWork
-      (.finishPostStep (.exileTopForPlayLoop fromPlayer caster remaining mayCastStyle cause? pendingFromId))
-  let mut g := g
-  if let some fid := pendingFromId then
-    if let some moved := g.followMovedToZone? fid (· == .exile) then
-      if g.stillInGame caster then
-        g := g.createEffect (.playPermission moved.id { player := caster, landsAllowed := !mayCastStyle }) (cause := cause?)
-      g := g.logMsg (fmtMsg g (g.player fromPlayer).name (g.name moved))
-  if !g.stillInGame fromPlayer || !g.stillInGame caster then
-    return g
-  for i in [0:remaining] do
-    if !g.stillInGame fromPlayer || !g.stillInGame caster then
-      return g
-    let pl := g.player fromPlayer
-    if pl.library.isEmpty then
-      g := g.logMsg s!"{pl.name} has no cards in their library to exile"
-    else
-      let top := pl.library.back!
-      let cardName := g.name (g.object! top)
-      let (g', _) := g.move top .exile none (cause := cause?)
-      g := g'
-      if let .chooseReplacement .. := g.pending then
-        let rem := remaining - (i + 1)
-        return g.chainWork
-          (.finishPostStep (.exileTopForPlayLoop fromPlayer caster rem mayCastStyle cause? (some top)))
-      if let some moved := g.followMovedToZone? top (· == .exile) then
-        if g.stillInGame caster then
-          g := g.createEffect (.playPermission moved.id { player := caster, landsAllowed := !mayCastStyle }) (cause := cause?)
-        g := g.logMsg (fmtMsg g pl.name cardName)
-  return g
-
-/-- Exile the top `n` cards of `fromPlayer`'s library. `caster` may play
-them this turn. `logAfter ownerName cardName` is the per-card message. -/
-def exileTopForPlay (g : Game) (fromPlayer caster : PlayerId) (n : Nat)
-    (logAfter : String → String → String) (mayCastStyle : Bool := false) : Game :=
-  let _ := logAfter
-  if !g.stillInGame fromPlayer || !g.stillInGame caster then g
-  else
-    let (g0, cause?) : Game × Option EventCause :=
-      if n > 0 && !(g.player fromPlayer).library.isEmpty then
-        let (g, c) := g.allocDelayedCause (some caster)
-        (g, some c)
-      else (g, none)
-    g0.withBatch cause? fun g =>
-      g.exileTopForPlayLoop fromPlayer caster n mayCastStyle cause?
-
-/-- Exile the top `n` cards of `p`'s library. They may be played this turn. -/
-def exileTopPlayThisTurn (g : Game) (p : PlayerId) (n : Nat) : Game :=
-  g.exileTopForPlay p p n fun owner card =>
-    s!"{owner} exiles {card} and may play it this turn"
-
-/-- Extort is paid: each opponent loses 1 life and `controller` gains the
-life actually lost in a single simultaneous event batch / cause (CR 702.101a /
-608.2c / MSH 292). Extort does not target (MSH 296). -/
-def extortDrain (g : Game) (controller : PlayerId) : Game :=
-  let opps := g.livingOpponents controller
-  let (g, cause?) : Game × Option EventCause :=
-    match g.currentBatch.bind (·.2) with
-    | some bc => (g, some bc)
-    | none =>
-      match g.resolvingBatchCause controller with
-      | some rc => (g, some rc)
-      | none =>
-        if opps.isEmpty then (g, none)
-        else
-          let (g, c) := g.allocDelayedCause (some controller)
-          (g, some c)
-  let g :=
-    g.withBatch cause? fun g =>
-      let batchCause := cause?.orElse (fun _ => g.currentBatch.bind (·.2))
-      let (g, lost) :=
-        opps.foldl (fun (acc : Game × Nat) pl =>
-          let before := (acc.1.player pl.id).life
-          let g := acc.1.loseLife pl.id 1 (cause := batchCause)
-          let after := (g.player pl.id).life
-          let delta := if before > after then (before - after).toNat else 0
-          (g, acc.2 + delta)) (g, 0)
-      if lost == 0 then g
-      else
-        let c := batchCause.orElse (fun _ => g.currentBatch.bind (·.2))
-        g.gainLife controller lost (cause := c)
-  if let .chooseReplacement .. := g.pending then
-    g.chainWork (.logMessage "Extort is paid")
-  else
-    g.logMsg "Extort is paid"
 
 /-- A stack object to stand for `sourceId` as an ability's source. -/
 def abilitySourceFor (g : Game) (controller : PlayerId) (sourceId : Option ObjectId) : GameObject :=
@@ -441,18 +293,6 @@ def putReflexiveTrigger (g : Game) (controller : PlayerId) (sourceId : Option Ob
     let g := g.recordReflexiveTrigger wt
     if deferToPriority || g.resolvingAbility.isSome || g.resolvingSpell.isSome || g.currentBatch.isSome then g
     else g.putTriggerBatch #[wt]
-
-/-- Sacrifice the Plan if it is still on the battlefield. `gone` is logged
-when the source left; `missing` when it was never found. -/
-def sacrificePlanIfOnBattlefield (g : Game) (sourceId : Option ObjectId)
-    (gone := fun (name : String) => s!"{name} is no longer on the battlefield")
-    (missing := "The Plan is no longer on the battlefield") : Game :=
-  match sourceId.bind g.findObject? with
-  | some o =>
-    if o.isOnBattlefield then g.sacrificeToGraveyard o "the Plan is completed"
-    else g.logMsg (gone (g.name o))
-  | none =>
-    g.logMsg missing
 
 /-- Ask `caster` to cast up to `casts` of the exiled nonland cards. -/
 def offerExileCasts (g : Game) (caster : PlayerId) (spells : Array ObjectId)
@@ -519,12 +359,6 @@ def finishEnteringAttackCard (g : Game) (newId : ObjectId)
           let enteredName := g.name entered
           let g := g.logMsg s!"{enteredName} gets a finality counter"
           g.afterPermanentEnters entered |>.logMsg s!"{enteredName} enters tapped and attacking"
-        | .ownerGraveyard loses =>
-          let enteredName := g.name (g.object! newId)
-          let g := g.afterPermanentEnters (g.object! newId)
-          if loses then
-            g.logMsg s!"{enteredName} returns, loses all abilities, and gains haste"
-          else g
 
 /-- Run post-entry modifications, logs, and `afterPermanentEnters` for all
 cards that entered the battlefield simultaneously in `commitEnteringAttackItems`. -/
@@ -675,59 +509,6 @@ def promptEnteringAttackItems (g : Game) (items : Array EnteringAttackItem)
     | none =>
       g.commitEnteringAttackItems chosen cause
 
-/-- Return a graveyard creature tapped and attacking with a finality
-counter (Grim Reaper). -/
-def returnFromGyTappedAttackingFinality (g : Game) (controller : PlayerId)
-    (cardId : ObjectId)
-    (attackingTarget : Option AttackTarget := none) : Game :=
-  match g.findObject? cardId with
-  | none => g.logMsg "The target is no longer in the graveyard"
-  | some o =>
-    if !(isDiscardableCard o && g.isCreature o && o.zone == .graveyard controller) then
-      g.logMsg "The target is no longer a creature card in your graveyard"
-    else
-      let options :=
-        match attackingTarget.bind (fun tgt => g.resolveEnteringAttackTarget? controller true (some tgt)) with
-        | some tgt => #[tgt]
-        | none => g.legalEnteringAttackTargets controller
-      let (g, c) := g.allocDelayedCause (some controller)
-      let item := EnteringAttackItem.card o.id controller controller true false
-        #[(.finality, 1)] [] .grimReaper options
-      g.promptEnteringAttackItems #[item] (cause := some c)
-
-/-- Whether a reflexive triggered ability is on the stack. -/
-def hasModeledReflexiveOnStack (g : Game) : Bool :=
-  g.stack.any (fun e =>
-    ((g.findObject? e.objectId).map (·.isReflexive)).getD false)
-
-/-- Copy an activated or triggered ability on the stack, returning the new
-copy's `ObjectId` if created (CR 707.10 / 800.4d). The copy is not cast or
-activated (MSH 34 / 40 / 66) and uses the same source and X
-(MSH 47 / 302 / 303). -/
-def copyStackAbilityWithId (g : Game) (src : GameObject) (controller : PlayerId) :
-    Game × Option ObjectId :=
-  if !g.stillInGame controller then
-    (g.logMsg s!"A copy of {g.name src} is not created (CR 800.4d)", none)
-  else
-    let copyId : ObjectId := ⟨g.nextObjectId⟩
-    let copySnap : EventObject := {
-      (g.snapshot src) with
-      id := some copyId
-      owner := controller
-      controller := some controller
-      zone := .stack
-      isCopy := true
-      isCommander := false
-    }
-    let g := g.record (GameEvent.stackObjectCopied g.turnNumber src.id copySnap controller
-      (cause := g.resolveOptionalCause (g.resolvingOneShotCause controller (some src.id))
-        (fallbackSrc := some src.id) (fallbackCtrl := some controller)))
-    (g.logMsg s!"A copy of {g.name src} is created", some copyId)
-
-/-- Copy an activated or triggered ability on the stack. -/
-def copyStackAbility (g : Game) (src : GameObject) (controller : PlayerId) : Game :=
-  (g.copyStackAbilityWithId src controller).1
-
 /-- Reveal `p`'s hand (Cloak and Dagger; MSH 132 / 225). -/
 def revealHand (g : Game) (p : PlayerId) (recordEvent : Bool := true) : Game :=
   let hand := g.discardableHandIds p
@@ -771,27 +552,6 @@ def beginRevealDiscard (g : Game) (chooser victim : PlayerId) (permanentOnly : B
         acceptDiscardAlias := true
       })
       s!"{(g.player chooser).name} chooses a card from {(g.player victim).name}'s hand"
-
-/-- Canonical `Effect` for "Whenever you attack this turn, target creature you
-control gets +1/+1 until end of turn for each Plains you control." -/
-def attackPumpPerPlainsEffect : Effect :=
-  let plainsVal : ValueExpr :=
-    .aggregate .count .one (.inZones .battlefield (.all #[.hasSubtype (.literal .plains), .controlledBy .you]))
-  { targets := .creatureYouControl
-    body := .installEffect (.applyContinuous .untilEndOfTurn (.target 0) (.modifyPT plainsVal plainsVal)) }
-
-/-- Whenever the controller attacks this turn, a creature they control
-gets +1/+1 for each Plains they control. -/
-def attackPumpPerPlains (g : Game) (controller : PlayerId) : Game :=
-  let (g, cause) := g.allocDelayedCause (some controller)
-  let src :=
-    match g.currentResolvingContext? with
-    | some (some sid, _) => g.damageSourceById? sid
-    | _ => none
-  g.registerDelayedTrigger {
-    controller, source := src, kind := .onAttackThisTurn attackPumpPerPlainsEffect, cause }
-    |>.logMsg
-      s!"Whenever {(g.player controller).name} attacks this turn, a creature they control gets +1/+1 for each Plains they control"
 
 /-- All CR 603.4 / 608.2a intervening-“if” conditions rechecked on trigger
 resolution before pushing `resolutionFinish`. -/

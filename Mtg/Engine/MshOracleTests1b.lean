@@ -347,7 +347,11 @@ def docSamsonYouPutAllKindsOk : Bool :=
   let g := g.addCounters bears .indestructible 1
   let g := g.addCounters (g.object! bears.id) .burden 1
   let g := g.addCounters (g.object! bears.id) .lifelink 1
-  let g := g.tapAndStunPermanent (g.object! bears.id)
+  let g := g.applyEffect ⟨0⟩
+    { targets := .creature
+      body := .seq #[.permanent (.setTapped (.target 0) true),
+        .permanent (.modifyCounters (.put .stun (.const 1)) (.target 0))] }
+    #[.permanent bears.id]
   let marked := g.object! bears.id
   let kinds :=
     marked.status.indestructibleCounters == 2 &&
@@ -455,7 +459,9 @@ def frozenInIceCantUntapOk : Bool :=
   let g := setTapped g (namedPermanent g "Grizzly Bears").id true
   let host := namedPermanent g "Grizzly Bears"
   g.hostCantBecomeUntapped host &&
-    (let g := g.untapPermanentLogged host
+    (let g := g.applyEffect ⟨0⟩
+       { targets := .creature, body := .permanent (.setTapped (.target 0) false) }
+       #[.permanent host.id]
      (namedPermanent g "Grizzly Bears").status.tapped &&
        logContains g "can't become untapped") &&
     (mshRuling 518).comment.contains "won't untap" &&
@@ -598,7 +604,8 @@ def hydraulicHelperRestrictedBlueOk : Bool :=
 def copyKeepsChosenXOk : Bool :=
   let (g, src) := afterDraw.allocObject photonBlastBarrage ⟨0⟩ .stack (some ⟨0⟩)
   let g := g.record (GameEvent.announced g.turnNumber src.id (x := some 4))
-  let g := g.copyStackSpell (g.object! src.id) ⟨0⟩
+  let g := g.execStack { controller := ⟨0⟩, targetSlots := #[#[.card src.id]] }
+    (.copyStackObject (.target 0) (.const 1) false)
   let copies := g.objects.filter (fun o =>
     o.name == "Photon Blast Barrage" && o.zone == .stack && o.isCopy)
   copies.size == 1 && copies[0]!.chosenX == some 4 &&
@@ -904,7 +911,8 @@ def copyStackAbilityOk : Bool :=
     (triggeredAbility := some (.onEnterDraw 1)) (lastKnownPower := some 4)
   let g := g.record (GameEvent.announced g.turnNumber ab.id (x := some 2))
   let origId := ab.id
-  let g := g.copyStackAbility (g.object! origId) ⟨0⟩
+  let g := g.execStack { controller := ⟨0⟩, targetSlots := #[#[.card origId]] }
+    (.copyStackObject (.target 0) (.const 1) false)
   let copies := g.objects.filter (fun o =>
     o.zone == .stack && o.isCopy && o.sourceId == some src.id)
   copies.size == 1 &&
@@ -1056,7 +1064,7 @@ def ironManCombatPutEquipmentOk : Bool :=
   let g := g.applyTriggeredAbility ⟨0⟩ .onCombatMayPutArtifactAttachEquipment
     (some iron.id)
   match g.pending with
-  | .resolutionChoice ⟨0⟩ (.chooseObjects { action := .putFromHand false true _, .. }) =>
+  | .resolutionChoice ⟨0⟩ (.chooseObjects { action := .putFromHand false true, .. }) =>
     let bow := handCardNamed g ⟨0⟩ "Hawkeye's Bow"
     let g := mustApply g ⟨0⟩ (.cast bow.id)
     let bow := namedPermanent g "Hawkeye's Bow"

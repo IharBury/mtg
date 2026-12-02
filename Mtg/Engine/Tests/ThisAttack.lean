@@ -50,7 +50,8 @@ def antManOffer : Game :=
 def antManDeclines : Game :=
   mustApply antManOffer me .decline
 
-#guard antManDeclines.pending == .none && !antManDeclines.hasModeledReflexiveOnStack &&
+#guard antManDeclines.pending == .none &&
+  !antManDeclines.stack.any (fun e => (antManDeclines.findObject? e.objectId).any (·.isReflexive)) &&
   logContains antManDeclines "isn't paid"
 
 def antManPays : Game :=
@@ -58,7 +59,7 @@ def antManPays : Game :=
   let g := mustApply g me .accept
   passBoth (mustApply g me (.target (Target.permanent (named g "Ant-Man, Colony Commander").id)))
 
-#guard antManPays.hasModeledReflexiveOnStack == false &&
+#guard !antManPays.stack.any (fun e => (antManPays.findObject? e.objectId).any (·.isReflexive)) &&
   (named antManPays "Ant-Man, Colony Commander").status.plusOnePlusOne == 1
 
 /- Grim Reaper may pay {3}{B}. The return is the reflexive ability. -/

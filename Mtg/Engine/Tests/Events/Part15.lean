@@ -75,7 +75,7 @@ section Phase49Item1EventAlignment
   let payGen (q : PlayerId) (n : Nat) : Pending :=
     .resolutionChoice q (.chooseBool s!"may pay \{{n}}"
       (cost? := some (CostSpec.ofGeneric n))
-      (defaultAns := .payManaForAgent) (kind := .interp false true none))
+      (defaultAns := .payManaForAgent) (kind := .interp true none))
   let gLink3 :=
     gLink2.changes #[
       .pushContinuationFrame { pendingMayCastFromExile := some (p0, #[exInstId], 1) },
@@ -802,7 +802,7 @@ section Phase49Item4EventAlignment
   let payGen (q : PlayerId) (n : Nat) : Pending :=
     .resolutionChoice q (.chooseBool s!"may pay \{{n}}"
       (cost? := some (CostSpec.ofGeneric n))
-      (defaultAns := .payManaForAgent) (kind := .interp false true none))
+      (defaultAns := .payManaForAgent) (kind := .interp true none))
   let gMayPay1 := gMtnOrb1.change (.pending (payGen p0 1))
   let gMayPay2 := gMtnOrb1.change (.pending (payGen p0 2))
   let agPicksTruePeak :=
@@ -1034,7 +1034,7 @@ section Phase1AbilityAlignmentReview
     gMapNonland0.applyEffect p0 mapAb.effect #[.permanent oppBear.id] (sourceId := some mapTok.id)
   let isExploreGraveyardPrompt (g : Game) (q : PlayerId) (cid : ObjectId) : Bool :=
     match g.pending with
-    | .resolutionChoice p (.chooseBool _ _ _ _ (.exploreGraveyard id) ..) => p == q && id == cid
+    | .resolutionChoice p (.chooseBool _ _ _ _ (.exploreGraveyard id _) ..) => p == q && id == cid
     | _ => false
   let mapOk :=
     mapAb.timing == .sorcery &&

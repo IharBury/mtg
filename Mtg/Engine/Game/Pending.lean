@@ -97,8 +97,6 @@ deriving DecidableEq, Inhabited, BEq
 applied. The RNG path runs the same work immediately. -/
 inductive AfterRandom where
   | none
-  /-- Draw `n` cards for `p`. -/
-  | draw (p : PlayerId) (n : Nat)
   /-- `p` gains `n` life. -/
   | gainLife (p : PlayerId) (n : Nat)
   /-- Put these cards on top of `p`'s library after shuffling. -/
@@ -111,7 +109,7 @@ deriving DecidableEq, Inhabited, BEq
 `AfterRandom` follow-up acts on, or `none` for `.none` (CR 800.4a). -/
 def AfterRandom.player? : AfterRandom → Option PlayerId
   | .none => Option.none
-  | .draw q _ | .gainLife q _ | .putOnTop q _ | .continueInterpreter q => some q
+  | .gainLife q _ | .putOnTop q _ | .continueInterpreter q => some q
 
 /-- Where cards found by a library search go (CR 701.23). -/
 inductive SearchDest where
@@ -145,20 +143,8 @@ namespace CostPick
 def discardACard : CostPick :=
   .custom (.discard (.exact 1) .hand)
 
-def sacrificeAnotherCreature : CostPick :=
-  .custom (.sacrifice (.exact 1) (.filter (.all #[.otherThan .this, .hasType .creature])))
-
 def sacrificeAnotherCreatureOrArtifact : CostPick :=
   .custom (.sacrifice (.exact 1) (.filter (.all #[.otherThan .this, .any #[.hasType .creature, .hasType .artifact]])))
-
-def sacrificeAnotherCreatureOrPlaneswalker : CostPick :=
-  .custom (.sacrifice (.exact 1) (.filter (.all #[.otherThan .this, .any #[.hasType .creature, .hasType .planeswalker]])))
-
-def sacrificeEquipmentAttachedToSource : CostPick :=
-  .custom (.sacrifice (.exact 1) (.filter (.all #[.hasSubtype (.literal .equipment), .attachedTo .this])))
-
-def sacrificeArtifactOrDiscardNonland : CostPick :=
-  .custom (.or #[CostSpec.sacrificeArtifact, CostSpec.discardNonland])
 
 def tapTwoUntappedArtifacts : CostPick :=
   .custom (.tapObjects (.exact 2) (.all #[.hasType .artifact, .tapped false, .controlledBy .you]))
@@ -240,7 +226,6 @@ def costPicksOf (ab : ActivatedAbility) : Array CostPick :=
 inductive EnteringAttackLog where
   | putOntoBattlefield
   | grimReaper
-  | ownerGraveyard (losesAbilitiesAndHaste : Bool)
 deriving DecidableEq, Inhabited, BEq
 
 /-- A card or token waiting for its controller to choose what it enters
@@ -278,7 +263,6 @@ inductive BoolDefault where
   | acceptForAgent
   | acceptForAgentUnlessBad
   | payManaForAgent
-  | declineIfAnyInZone (zone : Zone) (ids : Array ObjectId)
 deriving DecidableEq, Inhabited, BEq
 
 /-- Liveness and CR 800.4 departure guards attached to `ResolutionChoice.chooseBool`. -/
@@ -311,7 +295,6 @@ inductive ObjectChoiceDefault where
   | ownFirst (count : Nat := 1)
   | distinctNames (count : Nat := 2)
   | canAttachTo (hostId : ObjectId)
-  | artifactOrLastHand
   | agentFirst (count : Nat := 1)
   | agentLast (count : Nat := 1)
   | agentAll
@@ -351,7 +334,7 @@ inductive ObjectChoiceAction where
   | extrapolatePick (revealer : PlayerId)
   | riddlesSplit (looked : Array ObjectId)
   | attachEquipment (hostId : ObjectId) (sourceId : Option ObjectId := none) (anyNumber : Bool := false)
-  | putFromHand (tapped : Bool := false) (isArtifact : Bool := false) (hostId : Option ObjectId := none)
+  | putFromHand (tapped : Bool := false) (isArtifact : Bool := false)
   | payPickThen (pick : CostPick) (next : Instruction) (sourceId : Option ObjectId := none)
 deriving Inhabited, BEq
 
@@ -376,10 +359,9 @@ deriving Inhabited, BEq
 
 /-- Semantic handler kind for `ResolutionChoice.chooseBool`. -/
 inductive BoolChoiceKind where
-  /-- Resume top `TaskFrame.interp` (with optional library-search display flag,
-  unless-pays semantics, or direct spell-to-counter target). -/
-  | interp (isLibrarySearch : Bool := false) (isUnlessPays : Bool := false)
-      (counterSpellId? : Option ObjectId := none)
+  /-- Resume top `TaskFrame.interp` (with optional unless-pays semantics
+  or direct spell-to-counter target). -/
+  | interp (isUnlessPays : Bool := false) (counterSpellId? : Option ObjectId := none)
   /-- Optional CR 701.23 search: accept opens `searchSpec`; decline opens
   `declineSpec?` (e.g., hand-only / graveyard-only) or finishes without shuffling. -/
   | maySearch (searchSpec : ObjectChoiceSpec) (declineSpec? : Option ObjectChoiceSpec := none)
@@ -387,7 +369,7 @@ inductive BoolChoiceKind where
   /-- Pre-game opening-hand battlefield placement (does not push a `ContinuationFrame`). -/
   | beginOnBattlefield (ids : Array ObjectId)
   /-- Explore (CR 701.44a): put revealed top card `cardId` into graveyard on accept. -/
-  | exploreGraveyard (cardId : ObjectId)
+  | exploreGraveyard (cardId : ObjectId) (cause? : Option EventCause := none)
   /-- Opponent pile choice for Riddles in the Dark (CR 800.4h redirects if opponent leaves). -/
   | riddlesChoosePile (controller : PlayerId) (faceUp faceDown : Array ObjectId)
 deriving Inhabited, BEq
@@ -423,6 +405,28 @@ def ModeChoiceTarget.triggerModePrompt (minTotal maxTotal chosenCount : Nat) : S
   else
     s!"choose {need} to {rem} modes"
 
+/-- Additional mana-production metadata carried on `OptionChoiceKind.color` when
+adding mana (`manaLeft > 0`), preserving options, per-pick quantity, riders,
+duration, self-damage, and attribution across interactive color/type choices. -/
+structure ManaAddChoiceSpec where
+  options : Array ManaType := anyColorMana
+  perPick : Nat := 1
+  riders : Array SpellRiderSpec := #[]
+  dontLoseUntilEot : Bool := false
+  damageYou : Nat := 0
+  sourceId : Option ObjectId := none
+  cause? : Option EventCause := none
+deriving Inhabited, BEq
+
+/-- Counter modification choice mode for `OptionChoiceKind.counterModify` (CR 122.1). -/
+inductive CounterChoiceMode where
+  /-- Choose between `lo` and `hi` counters to remove from `targetId` (accumulated in `chosen`
+  and committed simultaneously via `recordRemoveCountersMulti` when done or declined). -/
+  | removeCounters (lo hi : Nat) (chosen : Array CounterKind) (cause : EventCause)
+  /-- Choose a counter kind on `targetId` and put another counter of that kind on it. -/
+  | putAnother (cause : EventCause)
+deriving Inhabited, BEq
+
 /-- Semantic kind for `ResolutionChoice.chooseOption`. -/
 inductive OptionChoiceKind where
   | mode (target : ModeChoiceTarget) (available : Array Nat := #[])
@@ -436,9 +440,11 @@ inductive OptionChoiceKind where
       (prompt : String := "choose a player")
   | color (manaLeft : Nat := 0) (restriction : Option ManaSpendRestriction := none)
       (prompt : String := "choose a color: 0 white, 1 blue, 2 black, 3 red, 4 green")
+      (addSpec : ManaAddChoiceSpec := {})
   | counterKind (targetId : ObjectId) (kinds : Array CounterKind)
       (remainingIds : Array ObjectId) (chosen : Array (ObjectId × CounterKind))
       (pick : CostPick) (sourceId : Option ObjectId := none) (nextInstr? : Option Instruction := none)
+  | counterModify (targetId : ObjectId) (kinds : Array CounterKind) (mode : CounterChoiceMode)
   | attackTarget (remaining : Array ObjectId) (optional : Bool := true)
       (cause : Option EventCause := none)
 deriving Inhabited, BEq
@@ -451,7 +457,6 @@ inductive ResolutionCastCleanup where
   | ceaseCopy
   | multiExile (castsLeft : Nat)
   | multiFreeCopies (budget : Nat) (castsLeft : Nat)
-  | notifyInterp
 deriving Inhabited, BEq
 
 /-- Extra zone/type eligibility filter for `ResolutionChoice.castDuringResolution`. -/

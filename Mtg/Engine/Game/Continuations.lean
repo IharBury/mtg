@@ -24,7 +24,12 @@ partial def stepPostStep (g : Game) (step : PostStep) : Game :=
       g.requestOrderInto rest (.library p)
         s!"{(g.player p).name} puts the rest on the bottom of their library in a random order"
         (cause := cause)
-  | .enteredBattlefieldSilent cardId isLand
+  | .enteredBattlefieldSilent cardId isLand log? =>
+    match g.followMovedToZone? cardId (· == .battlefield) with
+    | some entered =>
+      let g := match log? with | some msg => g.logMsg msg | none => g
+      if isLand then g.afterLandEnters entered else g.afterPermanentEnters entered
+    | none => g
   | .returnedBattlefieldEndStep cardId isLand
   | .returnedToBattlefield cardId isLand =>
     match g.followMovedToZone? cardId (· == .battlefield) with
@@ -49,9 +54,6 @@ partial def stepPostStep (g : Game) (step : PostStep) : Game :=
   | .shuffleThenGainLife p life =>
     g.withContinuationFrame fun g =>
       (g.requestShuffle p (.gainLife p life)).continueIfShuffled
-  | .dealDamageToEachOpponent p amount sourceId cause startEventIdx =>
-    g.dealDamageToEachOpponent p amount (source := sourceId.bind g.damageSourceById?)
-      (cause := cause) (startEventIdx := startEventIdx)
   | .discardCleanupIds p remainingIds justDiscarded =>
     let g :=
       match justDiscarded with
@@ -268,6 +270,7 @@ partial def stepPostStep (g : Game) (step : PostStep) : Game :=
           else
             let sorted := validChosen.qsort (· < ·)
             let g := g.record (GameEvent.announced g.turnNumber obj.id (modes := sorted))
+            let g := g.record (GameEvent.facedDilemma g.turnNumber p (source? := some obj.id))
             match combineTriggerModes (modes.map (fun m => g.expandEachOpponentEffect p m (some obj.id))) sorted with
             | none => finishMode g
             | some eff =>
@@ -299,33 +302,16 @@ partial def stepPostStep (g : Game) (step : PostStep) : Game :=
         (g.createEffect (.playPermission o.id { player := controller, fromAdventure := true }) (cause := cause))
           |>.logMsg s!"{g.name o} is exiled. {(g.player controller).name} may cast it for as long as it remains exiled (CR 716.3d)"
     | none => g
-  | .grantPlayUntilEndOfNextTurn p cardId cause =>
-    match g.followMovedToZone? cardId (· == .exile) with
-    | some moved =>
-      if !g.stillInGame p then
-        g.logMsg s!"{(g.player p).name} exiles {g.name moved}"
-      else
-        (g.createEffect (.playPermission moved.id { player := p } (turnEnds := 2)) (cause := cause))
-          |>.logMsg s!"{(g.player p).name} exiles {g.name moved} and may play it until the end of their next turn"
-    | none => g
   | .finishExileUntilSourceLeaves sourceId fromId =>
     g.finishExileUntilSourceLeaves sourceId fromId
-  | .exileTopForPlayLoop fromPlayer caster remaining mayCastStyle cause pendingFromId =>
-    g.exileTopForPlayLoop fromPlayer caster remaining mayCastStyle cause pendingFromId
   | .finishExileUntilNextEndStep controller fromId cause =>
     g.finishExileUntilNextEndStep controller fromId cause
-  | .logDiscardedCount p preDiscards =>
-    let discarded := g.loggedDiscards p - preDiscards
-    g.logMsg s!"{(g.player p).name} discards {discarded} card(s)"
   | .logGiftTreasureGiven recipient =>
     if g.stillInGame recipient then g.logMsg s!"{(g.player recipient).name} is given a Treasure (gift)" else g
   | .resolveCascadeLoop p maxMv cause exiled pendingFromId =>
     g.resolveCascadeLoop p maxMv cause exiled pendingFromId
-  | .exileUntilInstantOrSorceryLoop victim controller castTheCard cause others pendingFromId promptChoice =>
-    g.exileUntilInstantOrSorceryLoop victim controller castTheCard cause others pendingFromId
-      (promptChoice := promptChoice)
-  | .finishGrimaDirectCast controller victim fromId others cause =>
-    g.finishGrimaDirectCast controller victim fromId others cause
+  | .exileUntilInstantOrSorceryLoop victim controller cause others pendingFromId =>
+    g.exileUntilInstantOrSorceryLoop victim controller cause others pendingFromId
   | .logExiledIfInExile fromId msg =>
     if (g.followMovedToZone? fromId (· == .exile)).isSome then g.logMsg msg else g
   | .recordCostSacrificedPower abilityId fromId pw =>
@@ -380,8 +366,6 @@ partial def stepPostStep (g : Game) (step : PostStep) : Game :=
     g.gainLife p amount (cause := cause)
   | .drawCardsPlayer p amount cause =>
     g.draw p amount (cause := cause)
-  | .applyAggregatedLifelink startEventIdx cause =>
-    g.applyAggregatedLifelinkSince startEventIdx (cause := cause)
   | .exileOpponentLibrariesLoop remainingOpps curOpp curIds movedAnyForCur pendingId =>
     g.exileOpponentLibrariesLoop remainingOpps curOpp curIds movedAnyForCur pendingId
   | .logDiscardIfInGraveyard cardId owner msg =>
@@ -720,8 +704,6 @@ def stepWorkStep (g : Game) (step : WorkStep) : Game :=
     g.addLoreAfterDrawStepIds sagaIds
   | .copyNontokenCreatures controller snapshots cause =>
     g.copyNontokenCreaturesStep controller snapshots cause
-  | .finishArtifactCopyToken =>
-    g.finishArtifactCopyTokens
   | .finishManaAbilityMountainTrigger player sourceId =>
     g.finishManaAbilityMountainTrigger player sourceId
   | .restorePending p promptLog departed rewindProposal =>
@@ -795,8 +777,6 @@ def stepWorkStep (g : Game) (step : WorkStep) : Game :=
     g.applyUnifiedAbility p eff #[] (some sourceId)
   | .finishBeginRecruit p =>
     g.finishBeginRecruit p
-  | .finishDrawThenBeginDiscard p discardRounds =>
-    g.beginDiscardCards #[p] discardRounds
   | .finishConniveDraws controller extraDraws conniveDrawCause stage =>
     g.finishConniveDraws controller extraDraws conniveDrawCause stage
   | .amass controller subtype n attach cause =>
@@ -833,10 +813,9 @@ def stepWorkStep (g : Game) (step : WorkStep) : Game :=
     g.runSpellModesAndEmpower controller modeEffects remainingTargets castFromGraveyard kicked giftPromised chosenX sourceId skippedOptionalSlots lastKnownPower lastKnownToughness
   | .empowerJace controller n stage targetId cause =>
     g.empowerJaceStep controller n stage targetId cause
-  | .destroyPermanentsLoop remainingIds allCandidates countNote obGainLifeFor logMsgAfter preBattlefield cause =>
+  | .destroyPermanentsLoop remainingIds logMsgAfter preBattlefield cause =>
     g.destroyPermanentsLoop remainingIds
-      (allCandidates := allCandidates) (countNote := countNote)
-      (obGainLifeFor := obGainLifeFor) (logMsgAfter := logMsgAfter)
+      (logMsgAfter := logMsgAfter)
       (preBattlefield := preBattlefield) (cause := cause)
   | .sacrificePermanentsLoop remaining preBattlefield cause createBeastFor passiveLog =>
     g.sacrificePermanentsLoop remaining

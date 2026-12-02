@@ -132,7 +132,7 @@ section Phase42Item1EventAlignment
   let payGen1 (q : PlayerId) : Pending :=
     .resolutionChoice q (.chooseBool "may pay {1}"
       (cost? := some (CostSpec.ofGeneric 1))
-      (defaultAns := .payManaForAgent) (kind := .interp false true none))
+      (defaultAns := .payManaForAgent) (kind := .interp true none))
   let gRepausePend0 :=
     ((gTwoGrpPaused0.chainWork (.gainLife p1 5 (some testCause))).setLifeTotal p1 0)
   let (gRepausePendInv, _) := gRepausePend0.move firstGrpIds[0]! .exile none (cause := some testCause) (suppressInteractive := true)
@@ -1084,7 +1084,7 @@ section Phase43Item1EventAlignment
   let payGen1 (q : PlayerId) : Pending :=
     .resolutionChoice q (.chooseBool "may pay {1}"
       (cost? := some (CostSpec.ofGeneric 1))
-      (defaultAns := .payManaForAgent) (kind := .interp false true none))
+      (defaultAns := .payManaForAgent) (kind := .interp true none))
   let (gQInv, _) := gQQueued.move qLegId0 .exile none (cause := some testCause) (suppressInteractive := true)
   let (gQRepFalse, qDidFalse, qDepFalse) :=
     gQInv.checkSBACountedWithLeaves
@@ -1728,7 +1728,7 @@ section Phase43Item4EventAlignment
       .pushContinuationFrame { resolvingAbility := some abObj.id },
       .pending (.resolutionChoice p0 (.chooseBool "may pay {1}"
         (cost? := some (CostSpec.ofGeneric 1))
-        (defaultAns := .payManaForAgent) (kind := .interp false true none))) ]
+        (defaultAns := .payManaForAgent) (kind := .interp true none))) ]
   let gPayGenDone := mustApply gPayGenPrompt p0 .payGeneric
   let payGenAttributedToAb :=
     (gPayGenDone.events.extract prePayGenIdx gPayGenDone.events.size).any fun ev =>
@@ -2096,7 +2096,7 @@ section Phase44Item1EventAlignment
   let payGen1 (q : PlayerId) : Pending :=
     .resolutionChoice q (.chooseBool "may pay {1}"
       (cost? := some (CostSpec.ofGeneric 1))
-      (defaultAns := .payManaForAgent) (kind := .interp false true none))
+      (defaultAns := .payManaForAgent) (kind := .interp true none))
   let (gRepMid1, repDid1, _) :=
     gGrp1Inv0.checkSBACountedWithLeaves
       (savedIn := some (payGen1 p0)) (departedIn := #[p2])

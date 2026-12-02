@@ -132,7 +132,7 @@ section Phase53Item1EventAlignment
   let gFrcRand :=
     g4.changes #[
       .pushContinuationFrame {},
-      .afterRandom (.draw p0 1),
+      .afterRandom (.gainLife p0 1),
       .pushTask (.driver .finishResolution),
       .pending (.chooseReplacement p0 #[])
     ]
@@ -541,7 +541,7 @@ section Phase53Item1EventAlignment
        gFinalizeSacPromptRun.proposedSpell.isSome &&
        gFinalizeSacPromptRun.hasProposalScope) &&
     mustHold "1a_finishResolutionChoiceRuntimeAlignment"
-      (gFrcRandRun.afterRandom == .draw p0 1 &&
+      (gFrcRandRun.afterRandom == .gainLife p0 1 &&
        gFrcRandRun.tasks == #[.driver .finishResolution] &&
        gFrcRandRun.queuedPriorityRecipient?.isNone &&
        gFrcOuterPromptRun.pending == .declareAttackers &&

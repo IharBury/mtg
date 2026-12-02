@@ -56,7 +56,7 @@ def threeBriberyExile : Game :=
 Act of Treason). -/
 def threeTreasonReverts : Game :=
   let g := addPermanent threeStarted grizzlyBears ⟨1⟩ ⟨1⟩
-  let g := g.giveControlUntilEot (namedPermanent g "Grizzly Bears") ⟨0⟩
+  let g := g.changeControl (namedPermanent g "Grizzly Bears") ⟨0⟩ (untilEot := true)
   g.playerLeavesGame ⟨0⟩
 
 #guard threeTreasonReverts.controlledBy (namedPermanent threeTreasonReverts "Grizzly Bears") ⟨1⟩
@@ -68,7 +68,8 @@ def threeControlEndsDefaultLeft : Game :=
   let g := addPermanent threeStarted grizzlyBears ⟨1⟩ ⟨0⟩
   let g := g.changeControl (namedPermanent g "Grizzly Bears") ⟨2⟩
   let g := g.playerLeavesGame ⟨0⟩
-  g.endControlChangingEffect (namedPermanent g "Grizzly Bears")
+  let bid := (namedPermanent g "Grizzly Bears").id
+  g.expireMatching (fun | .layered (.objects oids) (.control _) _ => oids.contains bid | _ => false)
 
 #guard threeControlEndsDefaultLeft.objects.any (fun o =>
   o.name == "Grizzly Bears" && o.zone == .exile)
@@ -125,7 +126,7 @@ def threeUnpaidCostCounters : Game :=
   let g := addToHand threeStarted lightningBolt ⟨1⟩
   let bolt := handCardNamed g ⟨1⟩ "Lightning Bolt"
   let (g, newId) := g.move bolt.id .stack (some ⟨1⟩)
-  let g := g.change (.pending (.resolutionChoice ⟨0⟩ (.chooseBool "pay {3} or counter" (some (CostSpec.ofGeneric 3)) 1 .decline (.interp false true (some newId)))))
+  let g := g.change (.pending (.resolutionChoice ⟨0⟩ (.chooseBool "pay {3} or counter" (some (CostSpec.ofGeneric 3)) 1 .decline (.interp true (some newId)))))
   g.playerLeavesGame ⟨0⟩
 
 #guard !threeUnpaidCostCounters.stack.any (fun e =>
@@ -167,7 +168,7 @@ def unlessPaysLeaveAsked : Game :=
 
 #guard
   match unlessPaysLeaveAsked.pending with
-  | .resolutionChoice p (.chooseBool _ (some cs) _ _ (.interp _ true _) ..) =>
+  | .resolutionChoice p (.chooseBool _ (some cs) _ _ (.interp true _) ..) =>
     p == ⟨0⟩ && cs.mana == ManaCost.ofGeneric 3 && unlessPaysLeaveAsked.topInterp?.isSome
   | _ => false
 

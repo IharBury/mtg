@@ -722,12 +722,6 @@ def librarySearchBlock (g : Game) (viewer : Option PlayerId := none) : Option St
         s!"{who} may search their library for {kind} (CR 701.23):\n" ++
         "  accept   look at your entire library (shuffles afterward)\n" ++
         "  decline  do not search (library is not shuffled)"
-  | .resolutionChoice p (.chooseBool _ _ _ _ (.interp true ..) ..) =>
-    let who := (g.player p).name
-    some <|
-      s!"{who} may search their library (CR 701.23):\n" ++
-      "  accept   look at your entire library (shuffles afterward)\n" ++
-      "  decline  do not search (library is not shuffled)"
   | .resolutionChoice p (.chooseObjects spec) =>
     match spec.searchDisplay? with
     | none => none
@@ -929,8 +923,6 @@ def header (g : Game) (viewer : Option PlayerId := none) : String :=
               s!"may search library as well as graveyard for {kind}: accept, or decline for graveyard only"
             else
               s!"may search for {kind}: accept, or decline"
-          | .interp true .. =>
-            "may search library: accept or decline"
           | .beginOnBattlefield ids =>
             s!"may begin the game with it on the battlefield ({ids.size} left): accept, or decline"
           | _ => prompt
@@ -986,16 +978,33 @@ def header (g : Game) (viewer : Option PlayerId := none) : String :=
             let names := (List.range players.size).map (fun i =>
               s!"{i} {(g.player players[i]!).name}")
             s!"{prompt}: {String.intercalate ", " names}"
-          | .color manaLeft restriction? prompt =>
+          | .color manaLeft restriction? prompt addSpec =>
             if manaLeft > 0 then
               let suffix := match restriction? with | some u => s!" ({u.label})" | none => ""
-              s!"choose a color for {manaLeft} more mana{suffix}: 0 white, 1 blue, 2 black, 3 red, 4 green"
+              let opts := String.intercalate ", "
+                ((List.range addSpec.options.size).map fun i =>
+                  let nm := match addSpec.options[i]! with
+                    | ManaType.colored c => c.englishName.toLower
+                    | ManaType.colorless => "colorless"
+                  s!"{i} {nm}")
+              let total := manaLeft * max 1 addSpec.perPick
+              s!"choose a color for {total} more mana{suffix}: {opts}"
             else prompt
           | .counterKind tid kinds .. =>
             let objName := ((g.findObject? tid).map (fun (o : GameObject) => g.nameWithToken o)).getD s!"object {tid.raw}"
             let opts := String.intercalate ", "
               ((List.range kinds.size).map (fun i => s!"{i} {CounterKind.oracleName kinds[i]!}"))
             s!"choose a counter kind to remove from {objName}: {opts}, or decline"
+          | .counterModify tid kinds mode =>
+            let objName := ((g.findObject? tid).map (fun (o : GameObject) => g.nameWithToken o)).getD s!"object {tid.raw}"
+            let opts := String.intercalate ", "
+              ((List.range kinds.size).map (fun i => s!"{i} {CounterKind.oracleName kinds[i]!}"))
+            match mode with
+            | .removeCounters lo hi chosen _ =>
+              let tail := if chosen.size ≥ lo then ", or decline to finish" else ""
+              s!"choose a counter to remove from {objName} ({chosen.size}/{hi}): {opts}{tail}"
+            | .putAnother _ =>
+              s!"choose a counter kind on {objName} to put another of: {opts}"
           | .attackTarget remaining .. =>
             let atkName := match remaining[0]? with
               | some atkId => ((g.findObject? atkId).map g.name).getD s!"#{atkId.raw}"

@@ -148,7 +148,7 @@ gives a creature minus five power. -/
   let g := castFra g icyReception [.chooseMode 0, .target (stackSpell g "Grizzly Bears")]
   let g := passBoth g
   match g.pending with
-  | .resolutionChoice p (.chooseBool _ (some cost) _ _ (.interp false true (some _)) _ _) =>
+  | .resolutionChoice p (.chooseBool _ (some cost) _ _ (.interp true (some _)) _ _) =>
     if cost.soleGenericMana? == some 3 then
       let g := mustApply g p .decline
       inGraveyard (resolved g) me "Grizzly Bears"
@@ -526,7 +526,7 @@ counter for every three cards in your graveyard. -/
   let g := castFra g theorixCharm [.chooseMode 0, .target (stackSpell g "Hexhaven Battalion")]
   let g := passBoth g
   match g.pending with
-  | .resolutionChoice p (.chooseBool _ (some cost) _ _ (.interp false true (some _)) _ _) =>
+  | .resolutionChoice p (.chooseBool _ (some cost) _ _ (.interp true (some _)) _ _) =>
     cost.soleGenericMana? == some 2 && inGraveyard (resolved (mustApply g p .decline)) me "Hexhaven Battalion"
   | _ => false
 #guard

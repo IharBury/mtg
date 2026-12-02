@@ -28,30 +28,6 @@ def grantWidowCast (g : Game) (controller : PlayerId) (exiled : Option ObjectId)
           landsAllowed := false }) (cause := cause)
           |>.logMsg s!"{(g.player controller).name} may cast {g.name o} until end of turn"
 
-/-- Finish entering and animating token(s) recorded in `recentTokenIds` for
-Ultron's artifact-copy trigger (MSH 547 / 574 / 656). -/
-def finishArtifactCopyTokens (g : Game) : Game :=
-  let ids := g.recentTokenIds
-  let g := if g.continuations.isEmpty then g else g.change (.recentTokenIds #[])
-  ids.foldl (fun g tid =>
-    match g.findObject? tid with
-    | none => g
-    | some tok =>
-      if !tok.isOnBattlefield then g
-      else
-        let g := g.afterPermanentEnters tok
-        match g.findObject? tid with
-        | none => g
-        | some tok =>
-          if !tok.isOnBattlefield || g.isCreature tok then g
-          else
-            let g := g.withBatch none fun g =>
-              let g := g.createEffect
-                (.layered (.objects #[tok.id]) (.types .add #[.creature] #[.robot, .villain] #[]) .indefinite)
-              g.createEffect
-                (.layered (.objects #[tok.id]) (.ptSet 2 2) .indefinite)
-            g.logMsg s!"{g.name tok} becomes a 2/2 Robot Villain creature after it enters") g
-
 /-- Commit staged multi-slot retarget choices on `spellId` after all slots have
 been answered (CR 115.3 / 115.7d / MSH 722). -/
 def commitStagedSpellTargets (g : Game) (spellId : ObjectId) (staged : Array Target) : Game :=
@@ -84,15 +60,6 @@ def offerSpellRetarget (g : Game) (controller : PlayerId) (spellId : ObjectId)
         "You may choose a new target for the spell"
     else
       g.commitStagedSpellTargets spellId staged
-
-/-- Add `types` to `p`'s mana pool and log it (shared `.addMana` resolution). -/
-def addManaLogged (g : Game) (p : PlayerId) (types : Array ManaType)
-    (source : Option ObjectId := none) : Game :=
-  if !g.stillInGame p then g
-  else
-    let g := g.addManaUnits p (types.map fun t => { mana := t, source })
-      (cause := g.resolvingOneShotCause p source)
-    g.logMsg s!"{(g.player p).name} adds mana"
 
 end Game
 end Mtg.Engine

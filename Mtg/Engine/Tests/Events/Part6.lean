@@ -142,9 +142,13 @@ section Phase28Item3EventAlignment
   let gSacCreats := gLeftOnly.applyEffect p1 Effect.triggerEachPlayerSacrificesCreature #[]
   let gVillainCon := gLeftOnly.applyTriggeredAbility p1 (.onWatch Effect.watchVillainConniveOnce) (some atkId) #[.permanent atkId]
   let gSacLeast := gLeftOnly.sacrificeLeastPowerCreature p1
-  let gDiscHand := gLeftOnly.discardEntireHand p1
+  let gDiscHand := gLeftOnly.applyEffect p1 { body := .moveZone (.inZones (.handOf .you) .anyObject) .graveyard .discard } #[]
   let gExSub := gLeftOnly.applyEffect p1 (Effect.exileTopPlayIfYouControlSubtype 2 "Elf") #[]
-  let gRiddles := gLeftOnly.riddlesInTheDark p1 2 false
+  let gRiddles := gLeftOnly.applyEffect p1
+    { body := .player (.inspectLibrary {
+        source := .topCards .you (.const 4)
+        action := .splitIntoPiles .you (.matching .opponent .any) 2 (.hand .owner) .exile
+      }) } #[]
   let gTreasures := gLeftOnly.createTreasureTokens p1 2
   let gGainLifeSearch := gLeftOnly.applyEffect p0 (Effect.gainLifeSearchBasicPlusOne 2) #[.player p1] (sourceId := some atkId)
   let stillInGameGuardsOk :=
@@ -161,11 +165,15 @@ section Phase28Item3EventAlignment
     !(gVillainCon.events.extract sIdx gVillainCon.events.size).any (fun e =>
       match e.change with | .rules _ => true | .engine _ => false) &&
     gSacLeast.events.size == sIdx &&
-    gDiscHand.events.size == sIdx &&
+    gDiscHand.pending == .none &&
+    !(gDiscHand.events.extract sIdx gDiscHand.events.size).any (fun e =>
+      match e.change with | .rules _ => true | .engine _ => false) &&
     !(gExSub.events.extract sIdx gExSub.events.size).any (fun e =>
       match e.change with | .rules _ => true | .engine _ => false) &&
     (gExSub.player p1).library == (gLeftOnly.player p1).library &&
-    gRiddles.events.size == sIdx &&
+    gRiddles.pending == .none &&
+    !(gRiddles.events.extract sIdx gRiddles.events.size).any (fun e =>
+      match e.change with | .rules _ => true | .engine _ => false) &&
     gTreasures.battlefield.size == gLeftOnly.battlefield.size &&
     gTreasures.log.back? == some "no token is created (CR 800.4b)" &&
     gGainLifeSearch.log.contains "The target is no longer legal"
@@ -646,29 +654,28 @@ section Phase29Item3EventAlignment
   let gLookCast := gLeft.beginMayCastFromLooked p1 6 5
 
   -- 1c. `SacrificeDiscard` (`finishConniveDraws`, `applyConnive`), `Choices` (`beholdQuality`,
-  --     `drawPerSevenCardGraveyard`, `mayDiscardHandDrawThatMany`, `discardHandThenDraw`,
-  --     `exileTopPlayIfYouControlSubtypeLoop`, `finishGrimaDirectCast`, `exileUntilInstantOrSorceryLoop`,
-  --     `grimaExileUntilInstantOrSorcery`), `LibrarySearch.resolveExileTopPlayUntilEndOfNextTurn`,
-  --     and `Continuations.stepPostStep` `.grantPlayUntilEndOfNextTurn`:
+  --     `exileUntilInstantOrSorceryLoop`), and interpreter `applyEffect` on departed `p1`:
   let gFinConnive := gLeft.finishConniveDraws p1 #[] none
   let gAppConnive := gLeft.applyConnive p1 (some p0BearId)
   let gBehold := gLeft.beholdQuality p1 .bear
-  let gDraw7 := gLeft.drawPerSevenCardGraveyard p1
-  let gMayWheel := gLeft.mayDiscardHandDrawThatMany p1 true
-  let gWheel := gLeft.discardHandThenDraw p1 3
+  let gDraw7 := gLeft.applyEffect p1
+    { body := .player (.drawCards .you (.playerMetric .one (.matching .anyPlayer (.metric .graveyardSize .ge (.const 7))))) } #[]
+  let gWheel := gLeft.applyEffect p1
+    { body := .seq #[.moveZone (.inZones .yourHand .anyObject) .graveyard .discard {}, .player (.drawCards .you (.const 3))] } #[]
   let gExSubLoop := gLeft.applyEffect p1 (Effect.exileTopPlayIfYouControlSubtype 2 "Bear") #[]
-  let gFinGrima := gLeft.finishGrimaDirectCast p1 p1 p0BearId #[p0BearId] none
-  let gExLoop := gLeft.exileUntilInstantOrSorceryLoop p1 p0 false none #[p0BearId]
-  let gExPlayNext := gLeft.resolveExileTopPlayUntilEndOfNextTurn p1
-  let gGrantPost := gLeft.stepPostStep (.grantPlayUntilEndOfNextTurn p1 p0BearId none)
+  let gExLoop := gLeft.exileUntilInstantOrSorceryLoop p1 p0 none #[p0BearId]
+  let gExPlayNext := gLeft.applyEffect p1
+    { body := .moveZone (.topOfLibrary .you (.const 1)) .exile .exile
+        { grantPlayPerm? := some { duration := .untilEndOfNextTurnOf .you } } } #[]
 
+  let noRulesEvents (g : Game) : Bool :=
+    !(g.events.extract sIdx g.events.size).any (fun e =>
+      match e.change with | .rules _ => true | .engine _ => false)
   let allDepartedNoOpsOk :=
     expandOppOk &&
     #[gTrigStack, gQueueRefl, gPutRefl, gLookCast, gFinConnive, gAppConnive,
-      gBehold, gDraw7, gMayWheel, gWheel, gFinGrima, gExLoop,
-      gExPlayNext, gGrantPost].all (fun g => g.events.size == sIdx) &&
-    !(gExSubLoop.events.extract sIdx gExSubLoop.events.size).any (fun e =>
-      match e.change with | .rules _ => true | .engine _ => false) &&
+      gBehold, gExLoop].all (fun g => g.events.size == sIdx) &&
+    #[gDraw7, gWheel, gExSubLoop, gExPlayNext].all noRulesEvents &&
     (gExSubLoop.player p1).library == (gLeft.player p1).library &&
     (gExLoop.player p1).library.size == (gLeft.player p1).library.size
 
@@ -677,11 +684,11 @@ section Phase29Item3EventAlignment
 
 end Phase29Item3EventAlignment
 
-/-! ### Phase 29 Item 4: CR 608.2h `sourcePTAtResolution` LKI fallback and remaining
+/-! ### Phase 29 Item 4: CR 608.2h LKI power/toughness fallback and remaining
 Layer 1 `g.name` / `g.isCreature` / `g.isInstantOrSorcery` / `!g.isLand` / `g.objectManaValue` reads -/
 section Phase29Item4EventAlignment
 
--- 1. `ResolutionEffects.sourcePTAtResolution` falls back to `lastKnownPowerOf?` /
+-- 1. `EvalExpr` `.objectStat` falls back to `lastKnownPowerOf?` /
 --    `lastKnownToughnessOf?` and `snapshotPower` / `snapshotToughness` (CR 608.2h), and
 --    `Decisions`, `Triggers`, `ResolutionEffects`, `Casting`, `ResolutionChoices`, `Movement`, and
 --    `TriggeredAbilities` read Layer 1–6 characteristics (`g.name`, `g.isCreature`,
@@ -692,14 +699,18 @@ section Phase29Item4EventAlignment
   let gBase := addPermanent (addPermanent miniAfterDraw bear p0 p0) bear p1 p1
   let p0BearId := (gBase.permanentsOf p0).find? (·.name == bear.name) |>.get!.id
 
-  -- 1a. `sourcePTAtResolution` LKI fallback when `p0BearId` had two +1/+1 counters (4/4) before
+  -- 1a. LKI fallback when `p0BearId` had two +1/+1 counters (4/4) before
   --     leaving the battlefield to `.graveyard p0` (`newGyId`, printed 2/2):
   let (gDeparted, newGyId) :=
     (gBase.recordPutCounters p0BearId .plusOnePlusOne 2 (byPlayer := some p0) (cause := some testCause)).move
       p0BearId (.graveyard p0) none (cause := some testCause)
-  let ptLki := gDeparted.sourcePTAtResolution (some p0BearId)
-  let ptSnap := gDeparted.sourcePTAtResolution (some newGyId)
-  let ptNone := gDeparted.sourcePTAtResolution none
+  let evalPT (src? : Option ObjectId) : Int × Int :=
+    let env : EvalEnv := { controller := p0, sourceId := src? }
+    (EvalExpr.evalValue gDeparted env (.objectStat .power .this),
+     EvalExpr.evalValue gDeparted env (.objectStat .toughness .this))
+  let ptLki := evalPT (some p0BearId)
+  let ptSnap := evalPT (some newGyId)
+  let ptNone := evalPT none
   let sourcePTLkiOk :=
     ptLki == (4, 4) &&
     ptSnap == (2, 2) &&
@@ -716,19 +727,17 @@ section Phase29Item4EventAlignment
     gBase.createEffect
       (.layered (.objects #[p0BearId]) (.copy renamedDef) .indefinite)
       (cause := some testCause)
-  -- `withSourceOnBattlefield`, `incrementPlanSource`, and `sacrificePlanIfOnBattlefield`
-  -- log `g.name o` when `o` is no longer on the battlefield (`o` moved to `.exile`, with Layer 1 copy effect on `exId`):
+  -- `withSourceOnBattlefield` logs `g.name o` when `o` is no longer on the battlefield
+  -- (`o` moved to `.exile`, with Layer 1 copy effect on `exId`):
   let (gEx0, exId) := gBase.move p0BearId .exile none (cause := some testCause)
   let gExRenamed :=
     gEx0.createEffect
       (.layered (.objects #[exId]) (.copy renamedDef) .indefinite)
       (cause := some testCause)
   let gWithSrcLog := gExRenamed.withSourceOnBattlefield (some exId) (fun g _ => g)
-  let gSacPlanLog := gExRenamed.sacrificePlanIfOnBattlefield (some exId)
   let layer1ResolutionNameLogsOk :=
     gRenamed.name (gRenamed.object! p0BearId) == renamedDef.name &&
-    gWithSrcLog.log.back? == some s!"{renamedDef.name} is no longer on the battlefield" &&
-    gSacPlanLog.log.back? == some s!"{renamedDef.name} is no longer on the battlefield"
+    gWithSrcLog.log.back? == some s!"{renamedDef.name} is no longer on the battlefield"
 
   -- 1c. `TriggeredAbilities.revealLibrary` `.untilCreature` / `.revealedManaValueAtMostLands`
   --     uses `g.isCreature o` and `g.objectManaValue o` (Layer 1 copy effect turning a 0-MV
@@ -753,7 +762,7 @@ section Phase29Item4EventAlignment
   mustHold "1b.layer1ResolutionNameLogsOk" layer1ResolutionNameLogsOk &&
   mustHold "1c.layer1RevealLibraryOk" layer1RevealLibraryOk &&
   mustHold "1.replay"
-    (replayOk #[gDeparted, gRenamed, gExRenamed, gWithSrcLog, gSacPlanLog, gAfterRevealUntilCreature])
+    (replayOk #[gDeparted, gRenamed, gExRenamed, gWithSrcLog, gAfterRevealUntilCreature])
 
 end Phase29Item4EventAlignment
 
@@ -1113,7 +1122,7 @@ section Phase31Item1EventAlignment
   -- 1a. `redirectPendingAfterLeave` (`q != p`) on `.sacrificeOne`, `.chooseLegend p0`,
   --     `.attachEquipment`, optional creature sacrifice, and library placement:
   let p1BearInNoP0 := (gNoP0Bear.permanentsOf p1)[0]!.id
-  let gP0ControlsP1Bear := gNoP0Bear.giveControlUntilEot (gNoP0Bear.object! p1BearInNoP0) p0
+  let gP0ControlsP1Bear := gNoP0Bear.changeControl (gNoP0Bear.object! p1BearInNoP0) p0 (untilEot := true)
   let sacCrPrompt : Pending := .resolutionChoice p0 (.chooseObjects {
     candidates := #[p1BearInNoP0]
     prompt := "sacrifice a creature"
@@ -1126,7 +1135,7 @@ section Phase31Item1EventAlignment
   let gPendSacCr := gP0ControlsP1Bear.change (.pending sacCrPrompt)
   let gAfterSacCr := gPendSacCr.concede p1
   let gPendLegend :=
-    (gBase.giveControlUntilEot (gBase.object! p1BearId) p0).change
+    (gBase.changeControl (gBase.object! p1BearId) p0 (untilEot := true)).change
       (.pending (.chooseLegend p0 bear.name #[p0BearId, p1BearId]))
   let gAfterLegend := gPendLegend.concede p1
   let mayAttachEqPrompt : Pending := .resolutionChoice p0 (.chooseObjects {
@@ -1175,7 +1184,7 @@ section Phase31Item1EventAlignment
   let gTwoArmies :=
     let g := addPermanent (addPermanent g3 armyDef p0 p0) armyDef p1 p1
     let p1Army := (g.permanentsOf p1).find? (·.name == "P31 Army") |>.get!
-    g.giveControlUntilEot p1Army p0
+    g.changeControl p1Army p0 (untilEot := true)
   let p0ArmyId := (gTwoArmies.battlefield.filter (fun o => o.owner == p0 && o.name == "P31 Army"))[0]!.id
   let p1ArmyId := (gTwoArmies.battlefield.filter (fun o => o.owner == p1 && o.name == "P31 Army"))[0]!.id
   let gPendAmass :=
@@ -1245,7 +1254,7 @@ section Phase31Item1EventAlignment
     autoResolveOnSingle := true
   }
   let gPendLeastPow :=
-    (gBase.giveControlUntilEot (gBase.object! p1BearId) p0).change
+    (gBase.changeControl (gBase.object! p1BearId) p0 (untilEot := true)).change
       (.pending (.resolutionChoice p0 leastPowChoice))
   let gAfterLeastPowLeave := gPendLeastPow.concede p1
 
@@ -1405,13 +1414,22 @@ section Phase31Item3EventAlignment
   let gLeft := gBase.playerLeavesGame p1
   let sIdx := gLeft.events.size
   let gReqShuf := gLeft.requestShuffle p1
-  let gExTopPlay := gLeft.exileTopForPlay p1 p1 2 (fun o c => s!"{o} {c}") false
+  let gExTopPlay := gLeft.applyEffect p1
+    { body := .moveZone (.topOfLibrary .you (.const 2)) .exile .exile
+        { grantPlayPerm? := some { duration := .untilEndOfTurn, landsAllowed := true } } } #[]
   let gEmpJace := gLeft.empowerJace p1 2
-  let gHandDisc := gLeft.discardEntireHand p1
+  let gHandDisc := gLeft.applyEffect p1
+    { body := .moveZone (.inZones (.handOf .you) .anyObject) .graveyard .discard } #[]
   let gSurvLoop := gLeft.surveilMoveLoop p1 #[p0Hand0] none
 
+  let noRulesSince (g : Game) : Bool :=
+    g.pending == .none &&
+    !(g.events.extract sIdx g.events.size).any (fun e =>
+      match e.change with | .rules _ => true | .engine _ => false)
   let departedStillInGameOk :=
-    #[gReqShuf, gExTopPlay, gEmpJace, gHandDisc, gSurvLoop].all (fun g => g.events.size == sIdx)
+    #[gReqShuf, gEmpJace, gSurvLoop].all (fun g => g.events.size == sIdx) &&
+    noRulesSince gExTopPlay &&
+    noRulesSince gHandDisc
 
   mustHold "3a.moveOrderPrevOk" moveOrderPrevOk &&
   mustHold "3b.departedStillInGameOk" departedStillInGameOk &&
@@ -1810,7 +1828,7 @@ section Phase32Item3EventAlignment
     withoutPaying := false
     acceptSingle := true
     filter := .fromExileNonland
-    cleanup := .notifyInterp
+    cleanup := .none
   })
   let gCastExP1Card :=
     (gWithP1Exiled.changes #[
@@ -1829,7 +1847,7 @@ section Phase32Item3EventAlignment
     withoutPaying := false
     acceptSingle := true
     filter := .fromExileNonland
-    cleanup := .notifyInterp
+    cleanup := .none
   })
   let gCastExP0Card :=
     ((gWithP0Exiled.change (.pushContinuationFrame {})).change (.pending p0ExPrompt)).concede p1
@@ -2718,7 +2736,7 @@ private def mustApply33i3 (g : Game) (p : PlayerId) (a : Action) : Game :=
   --     `autoResolveSingleChooseObject`), `resolveRandomCreatureReveal`, and `Actions.rawActor` `.outside`:
   let afterRandomPlayerOk :=
     AfterRandom.none.player? == Option.none &&
-    (AfterRandom.draw p0 1).player? == some p0 &&
+    (AfterRandom.gainLife p0 1).player? == some p0 &&
     (AfterRandom.gainLife p1 2).player? == some p1 &&
     (AfterRandom.putOnTop p1 #[]).player? == some p1 &&
     (AfterRandom.continueInterpreter p1).player? == some p1
@@ -2729,12 +2747,12 @@ private def mustApply33i3 (g : Game) (p : PlayerId) (a : Action) : Game :=
     ((gBase.change (.pushContinuationFrame {})).changes #[
       .pending (.resolveRandom (.shuffleLibrary p1)),
       .afterRandom (.gainLife p0 3) ]).concede p1
-  -- `.shuffleLibrary p0` with `afterRandom == .draw p1 1`: when `p1` concedes (`q != p`),
+  -- `.shuffleLibrary p0` with `afterRandom == .gainLife p1 1`: when `p1` concedes (`q != p`),
   -- `afterRandom` is cleared to `.none` while `shuffleLibrary p0` stays open:
   let gShufDropAfter :=
     ((gBase.change (.pushContinuationFrame {})).changes #[
       .pending (.resolveRandom (.shuffleLibrary p0)),
-      .afterRandom (.draw p1 1) ]).concede p1
+      .afterRandom (.gainLife p1 1) ]).concede p1
   -- `.chooseObject #[p0HandId, p1HandId]` with `afterRandom == .continueInterpreter p0` and top
   -- `InterpCont.afterRandomObject (.discard p0)`: when `p1` concedes, `liveIds` shrinks to
   -- `#[p0HandId]` (`size == 1`) and `autoResolveSingleChooseObject` discards `p0HandId`!
@@ -2862,7 +2880,7 @@ private def mustApply33i4 (g : Game) (p : PlayerId) (a : Action) : Game :=
   let gHand0 := insertObject gBase bear p2 (.hand p2)
   let p2HandId := (gHand0.player p2).hand.back!
   let gHandCopied := gHand0.createEffect (ContinuousEffectSpec.copy p2HandId cloneCardDef) (cause := some testCause)
-  let gDiscRevealed := gHandCopied.discardNonlandFrom p0 p2
+  let gDiscRevealed := gHandCopied.beginRevealDiscard p0 p2 false
 
   let p0TopLibId := (gBase.player p0).library.back!
   let gLibCopied := gBase.createEffect (ContinuousEffectSpec.copy p0TopLibId cloneCardDef) (cause := some testCause)
@@ -3620,7 +3638,7 @@ section Phase34Item3EventAlignment
         candidates := #[]
         prompt := "may put an artifact card from your hand onto the battlefield"
         policy := .range 0 1 true
-        action := .putFromHand false true (some p0Bear.id)
+        action := .putFromHand false true
         liveZone? := some .hand
       })))).concede p1
 
@@ -3662,7 +3680,7 @@ section Phase34Item3EventAlignment
 
 end Phase34Item3EventAlignment
 
-/-! ### Phase 34 Item 4: `stillInGame` guards (`addManaUnits`, `addManaLogged`, `temptWithTheRing`, `createCommandObject`, `.emblemCastSpellDamage`, `.elspethEmblem`, `registerDelayedTrigger`, `setPlayerControl`, `shuffleThen`, `.fblthpSearch`) and Layer 1–6 characteristic queries (`Interpreter`, `Turns`, `SpellResolution`) -/
+/-! ### Phase 34 Item 4: `stillInGame` guards (`addManaUnits`, `temptWithTheRing`, `createCommandObject`, `.emblemCastSpellDamage`, `.elspethEmblem`, `registerDelayedTrigger`, `setPlayerControl`, `shuffleThen`, `.fblthpSearch`) and Layer 1–6 characteristic queries (`Interpreter`, `Turns`, `SpellResolution`) -/
 section Phase34Item4EventAlignment
 
 #guard
@@ -3676,7 +3694,7 @@ section Phase34Item4EventAlignment
 
   -- 4a. `g.stillInGame` guards on departed `p1`:
   let gAddManaDead := gLeftP1.addMana p1 (.colored .green) 2
-  let gAddManaLoggedDead := gLeftP1.addManaLogged p1 #[.colored .red]
+  let gAddManaUnitsDead := gLeftP1.addManaUnits p1 #[{ mana := .colored .red }]
   let gTemptDead := gLeftP1.temptWithTheRing p1
   let gCmdObjDead := gLeftP1.createCommandObject p1 { name := "Dead Emblem", types := #[] }
   let gChandraEmblemDead :=
@@ -3701,7 +3719,7 @@ section Phase34Item4EventAlignment
 
   let stillInGameGuardsOk :=
     mustHold "4a.addMana" (gAddManaDead == gLeftP1) &&
-    mustHold "4a.addManaLogged" (gAddManaLoggedDead == gLeftP1) &&
+    mustHold "4a.addManaUnits" (gAddManaUnitsDead == gLeftP1) &&
     mustHold "4a.tempt" (gTemptDead == gLeftP1) &&
     mustHold "4a.cmdObj" (gCmdObjDead == gLeftP1) &&
     mustHold "4a.chandra" (gChandraEmblemDead.objects == gLeftP1.objects && gChandraEmblemDead.log == gLeftP1.log && gChandraEmblemDead.pending == .none) &&

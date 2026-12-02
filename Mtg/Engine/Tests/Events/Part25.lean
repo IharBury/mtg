@@ -119,7 +119,7 @@ section Phase59Item1EventAlignment
   let gAfterResumeEmpty := gEmptyCarrier.resumeAfterBecomeCast
   let gAfterRandCarrier :=
     g3.changes #[
-      .pushContinuationFrame { afterRandom := .draw p0 1 },
+      .pushContinuationFrame { afterRandom := .gainLife p0 1 },
       .pushTask (.work (.logMessage "should-stay-while-afterRandom"))
     ]
   let gAfterResumeRand := gAfterRandCarrier.resumeAfterBecomeCast
@@ -137,7 +137,7 @@ section Phase59Item1EventAlignment
       stack := #[] }
   let gScryPaused :=
     (gScry0.change (.pending (.scry p0 1 1))).pushTasks #[
-      .work (.finishPostStep (.logDiscardedCount p0 0)),
+      .work (.finishPostStep (.logCreatedTokensSummary p0 0)),
       .work (.finishPostCast p0 false),
       .interp interpWaitLife
     ]
@@ -938,7 +938,8 @@ section Phase59Item4EventAlignment
       bear p0 (.graveyard p0)) bear p0 (.graveyard p0)) bear p0 (.graveyard p0)
   let (gGyTok1, tokObj) := gGyTok0.createOneToken p0 nonlandTokDef (cause := some testCause)
   let (gGyTok2, _) := gGyTok1.move tokObj.id (.graveyard p0) none (cause := some testCause)
-  let gDrawSeven := gGyTok2.drawPerSevenCardGraveyard p0
+  let gDrawSeven := gGyTok2.applyEffect p0
+    { body := .player (.drawCards .you (.playerMetric .one (.matching .anyPlayer (.metric .graveyardSize .ge (.const 7))))) } #[]
   let gExLandCopy :=
     gLand0.applyUnified p0
       { body := .stack (.mayCastOrPlay (.inZones { zones := #[.exile], owner := .any } .anyObject)

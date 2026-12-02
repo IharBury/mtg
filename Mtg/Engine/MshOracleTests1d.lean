@@ -1106,11 +1106,12 @@ def loseAbilitiesUntapOk : Bool :=
   let ice := ice.attachSourceTo (namedPermanent ice "Frozen in Ice")
     (namedPermanent ice "Large Bear")
   let bear := namedPermanent ice "Large Bear"
-  let iced := ice.untapPermanentLogged bear
+  let untapEff : Effect := { targets := .creature, body := .permanent (.setTapped (.target 0) false) }
+  let iced := ice.applyEffect ⟨0⟩ untapEff #[.permanent bear.id]
   let river := addPermanent g enchantedRiverSGrasp ⟨0⟩ ⟨0⟩
   let river := river.attachSourceTo (namedPermanent river "Enchanted River's Grasp")
     (namedPermanent river "Large Bear")
-  let freed := river.untapPermanentLogged (namedPermanent river "Large Bear")
+  let freed := river.applyEffect ⟨0⟩ untapEff #[.permanent (namedPermanent river "Large Bear").id]
   let held := river.beginStep .untap
   !ice.hasTrample bear && !ice.hasHaste bear &&
     (namedPermanent iced "Large Bear").status.tapped &&

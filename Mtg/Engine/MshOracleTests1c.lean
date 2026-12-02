@@ -104,7 +104,7 @@ def mshReflexiveNoTargetFirstOk : Bool :=
      let g := g.applyTriggeredAbility ⟨0⟩ (.onEnter Effect.enterMayTapThenGrantIndestructible) (some sm.id)
      let g := mustApply g ⟨0⟩ .accept
      (namedPermanent g "Spider-Man, To the Rescue").status.tapped &&
-       g.hasModeledReflexiveOnStack &&
+       g.stack.any (fun e => (g.findObject? e.objectId).any (·.isReflexive)) &&
        (let bears := namedPermanent g "Grizzly Bears"
         let g := passBoth (mustApply g ⟨0⟩ (.target (Target.permanent bears.id)))
         KeywordAbility.hasIndestructible (g.currentKeywords (namedPermanent g "Grizzly Bears")))) &&
@@ -119,7 +119,7 @@ def hawkeyeReflexivePayOk : Bool :=
   let hawk := namedPermanent g "Hawkeye, Master Marksman"
   let nonePaid :=
     g.applyTriggeredAbility ⟨0⟩ (.onWatch Effect.watchHawkeyeModes) (some hawk.id)
-  !nonePaid.hasModeledReflexiveOnStack &&
+  !nonePaid.stack.any (fun e => (nonePaid.findObject? e.objectId).any (·.isReflexive)) &&
     (let g := nonePaid.addMana ⟨0⟩ (.colored .red) 2
      let g := mustApply g ⟨0⟩ (.chooseMode 2)
      let g := mustApply g ⟨0⟩ (.chooseMode 1)
@@ -311,14 +311,14 @@ def capUntapsTriggeringCreatureOk : Bool :=
   let g := addPermanent afterDraw grizzlyBears ⟨0⟩ ⟨0⟩
   let early := namedPermanent g "Grizzly Bears"
   let g := g.becomeTapped early
-  let g := g.untapPermanentLogged (namedPermanent g "Grizzly Bears")
+  let g := g.untapPermanent (namedPermanent g "Grizzly Bears")
   let g := addPermanent g captainAmericaLivingLegend ⟨0⟩ ⟨0⟩
   let before := (g.waitingTriggers.filter (fun t =>
     t.source.name == "Captain America, Living Legend")).size
   let g := g.becomeTapped (namedPermanent g "Grizzly Bears")
   let afterEarly := (g.waitingTriggers.filter (fun t =>
     t.source.name == "Captain America, Living Legend")).size
-  let g := g.untapPermanentLogged (namedPermanent g "Grizzly Bears")
+  let g := g.untapPermanent (namedPermanent g "Grizzly Bears")
   let g := addPermanent g hillGiant ⟨0⟩ ⟨0⟩
   let bears := namedPermanent g "Grizzly Bears"
   let giant := namedPermanent g "Hill Giant"
@@ -992,7 +992,7 @@ def callDamageControlModesOk : Bool :=
     let wrongSecondType := !(g2a.apply ⟨0⟩ (.target (.card arts[1]!))).isOk
     let gPaid := mustApply (mustApply g2a ⟨0⟩ (.target (.card bear))) ⟨0⟩ .pay
     let origSpellId := gPaid.stack.back!.objectId
-    let gCopied := gPaid.copyStackSpell (gPaid.object! origSpellId) ⟨0⟩
+    let gCopied := (gPaid.copyStackSpellWithId (gPaid.object! origSpellId) ⟨0⟩).1
     let copyTop := gCopied.stack.back!
     let copyModesOk :=
       copyTop.objectId != origSpellId &&

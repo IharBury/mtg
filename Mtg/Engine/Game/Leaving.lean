@@ -24,52 +24,57 @@ def recordRemoveCountersMulti (g : Game) (id : ObjectId)
   | none => g
   | some o0 =>
     if !removals.any (fun (k, cnt) => min cnt (o0.status.counterCount k) > 0) then g
-    else Id.run do
-      let pre := g
-      let mut g := g
-      let mut removedKinds : Array CounterKind := #[]
-      for (kind, n) in removals do
-        if let some cur := g.findObject? id then
-          let actual := min n (cur.status.counterCount kind)
-          if actual > 0 then
-            let actor :=
-              if noActor then none
-              else byPlayer.orElse (fun _ => g.counterPutter (g.controllerOf cur))
-            let finalCause := g.resolveOptionalCause cause (fallbackCtrl := actor)
-            g := g.record (GameEvent.counters g.turnNumber actor (g.snapshot cur) kind actual
-              (removed := true) (cause := finalCause))
-            if kind == .time then
-              g := g.syncImpendingNotACreature id (cause := some finalCause)
-            if !removedKinds.contains kind then
-              removedKinds := removedKinds.push kind
-      let zeroedKinds :=
-        removedKinds.filter fun kind =>
-          (g.findObject? id).all (fun cur => cur.status.counterCount kind == 0)
-      if zeroedKinds.isEmpty then
-        return g
-      let expCause := some (EventCause.gameRule .continuousEffect)
-      let hadWhileCounterCtrlOrCopy :=
-        pre.activeEffects.any fun (_, e) =>
-          match e with
-          | .layered _ (.control _) (.whileSourceHasCounter src k)
-          | .layered _ (.copy _) (.whileSourceHasCounter src k)
-          | .gameRule (.commandEmblem _) (.whileSourceHasCounter src k) =>
-            src == id && zeroedKinds.contains k
+    else
+      let run (g : Game) : Game := Id.run do
+        let pre := g
+        let mut g := g
+        let mut removedKinds : Array CounterKind := #[]
+        for (kind, n) in removals do
+          if let some cur := g.findObject? id then
+            let actual := min n (cur.status.counterCount kind)
+            if actual > 0 then
+              let actor :=
+                if noActor then none
+                else byPlayer.orElse (fun _ => g.counterPutter (g.controllerOf cur))
+              let finalCause := g.resolveOptionalCause cause (fallbackCtrl := actor)
+              g := g.record (GameEvent.counters g.turnNumber actor (g.snapshot cur) kind actual
+                (removed := true) (cause := finalCause))
+              if kind == .time then
+                g := g.syncImpendingNotACreature id (cause := some finalCause)
+              if !removedKinds.contains kind then
+                removedKinds := removedKinds.push kind
+        let zeroedKinds :=
+          removedKinds.filter fun kind =>
+            (g.findObject? id).all (fun cur => cur.status.counterCount kind == 0)
+        if zeroedKinds.isEmpty then
+          return g
+        let expCause := some (EventCause.gameRule .continuousEffect)
+        let hadWhileCounterCtrlOrCopy :=
+          pre.activeEffects.any fun (_, e) =>
+            match e with
+            | .layered _ (.control _) (.whileSourceHasCounter src k)
+            | .layered _ (.copy _) (.whileSourceHasCounter src k)
+            | .gameRule (.commandEmblem _) (.whileSourceHasCounter src k) =>
+              src == id && zeroedKinds.contains k
+            | _ => false
+        let matchesZeroed (_ : Game) (_ : EffectId) (e : ContinuousEffect) : Bool :=
+          match e.duration with
+          | .whileSourceHasCounter src k => src == id && zeroedKinds.contains k
           | _ => false
-      let matchesZeroed (_ : Game) (_ : EffectId) (e : ContinuousEffect) : Bool :=
-        match e.duration with
-        | .whileSourceHasCounter src k => src == id && zeroedKinds.contains k
-        | _ => false
-      return g.expireEffectSet matchesZeroed {
-        cause := expCause
-        preState? := some pre
-        includePhasedOut := true
-        openBatch := false
-        reconcileControl := true
-        reconcileIfEmpty := hadWhileCounterCtrlOrCopy
-        flushLinkedExile := true
-        controlLogStyle := .revertsTo
-      }
+        return g.expireEffectSet matchesZeroed {
+          cause := expCause
+          preState? := some pre
+          includePhasedOut := true
+          openBatch := false
+          reconcileControl := true
+          reconcileIfEmpty := hadWhileCounterCtrlOrCopy
+          flushLinkedExile := true
+          controlLogStyle := .revertsTo
+        }
+      if removals.size > 1 && g.currentBatch.isNone then
+        g.withBatch cause run
+      else
+        run g
 
 /-- Record removing up to `n` counters of `kind` from `id` via
 `PermanentEvent.counters` (CR 122.1). Clamps to the current counter count,
@@ -81,20 +86,6 @@ def recordRemoveCounters (g : Game) (id : ObjectId) (kind : CounterKind) (n : Na
     (noActor : Bool := false) : Game :=
   g.recordRemoveCountersMulti id #[(kind, n)] (byPlayer := byPlayer)
     (cause := cause) (noActor := noActor)
-
-/-- Remove all counters currently on `id`, emitting one `PermanentEvent.counters`
-removal per non-zero counter kind in a single batch before expiring matching
-`.whileSourceHasCounter` effects across one outer `pre` snapshot (CR 122.1). -/
-def removeAllCountersFrom (g : Game) (id : ObjectId)
-    (byPlayer : Option PlayerId := none) (cause : Option EventCause := none) : Game :=
-  match g.findObject? id with
-  | none => g
-  | some o =>
-    let bag := o.status.toCounterBag
-    if bag.isEmpty then g
-    else
-      g.withBatch cause fun g =>
-        g.recordRemoveCountersMulti id bag (byPlayer := byPlayer) (cause := cause)
 
 /-- Put `n` +1/+1 counters on `o` (CR 122.1). When `entersWith` is true, the
 counters have already been placed in `o`'s arrival `ZoneEvent.moved` via
@@ -117,13 +108,39 @@ def withSourceOnBattlefield (g : Game) (sourceId : Option ObjectId)
   | none =>
     g.logMsg missing
 
+/-- Live subset of `spec.candidates` respecting `spec.liveZone?` and
+`spec.requireUntapped` (shared by `ResolutionChoices` and `Leaving`). -/
+def liveObjectCandidates (g : Game) (p : PlayerId) (spec : ObjectChoiceSpec) :
+    Array ObjectId :=
+  match spec.liveZone? with
+  | none => spec.candidates.filter fun id => (g.findObject? id).isSome
+  | some .battlefield =>
+    spec.candidates.filter fun id =>
+      (g.findObject? id).any fun o => o.isOnBattlefield && (!spec.requireUntapped || !o.status.tapped)
+  | some .hand =>
+    spec.candidates.filter fun id =>
+      (g.findObject? id).any (fun o => o.zone == .hand p && isDiscardableCard o)
+  | some .outside =>
+    spec.candidates.filter fun id => (g.findObject? id).any (·.zone == .outside p)
+  | some zk =>
+    spec.candidates.filter fun id => (g.findObject? id).any (·.zone.kind == zk)
+
+/-- Legal attack targets (living opponent players, planeswalkers, and battles)
+for reselecting what attacking creature `o` is attacking (CR 506.4 / 508.1b). -/
+def legalReselectAttackTargets (g : Game) (o : GameObject) : Array AttackTarget :=
+  let attCtrl := (g.controllerOf o).getD o.owner
+  let opps := g.livingOpponents attCtrl
+  let players := opps.map (fun pl => AttackTarget.player pl.id)
+  let perms := g.battlefield.filterMap fun perm =>
+    if !opps.any (fun pl => g.controlledBy perm pl.id) then none
+    else if g.isPlaneswalker perm then some (.planeswalker perm.id)
+    else if g.hasType perm .battle then some (.battle perm.id)
+    else none
+  players ++ perms
+
 /-- Creatures `p` may sacrifice to a “sacrifices a creature of their choice” effect. -/
 def sacrificeCreatureChoices (g : Game) (p : PlayerId) : Array GameObject :=
   (g.creaturesControlledBy p).filter (fun o => !g.cantSacrificeObject p o)
-
-/-- Whether `sac` is a legal creature for `p` to sacrifice to an edict. -/
-def canSacrificeCreature (g : Game) (p : PlayerId) (sac : GameObject) : Bool :=
-  (g.sacrificeCreatureChoices p).any (·.id == sac.id)
 
 /-- Creatures `p` controls that are tied for least power. -/
 def leastPowerCreatures (g : Game) (p : PlayerId) : Array GameObject :=
@@ -166,36 +183,6 @@ def sacrificeLeastPowerCreature (g : Game) (p : PlayerId)
             autoResolveOnSingle := true
           })
           s!"{(g.player p).name} chooses one of the creatures tied for least power to sacrifice"
-
-/-- End every control-changing effect applying to `o`, each under its own
-`EffectId` (CR 800.4a / 800.4c). -/
-def endControlChangingEffect (g : Game) (o : GameObject)
-    (cause : Option EventCause := none) : Game :=
-  let applied := g.appliedControlEffectIds o
-  let pred (_ : Game) (eid : EffectId) (e : ContinuousEffect) : Bool :=
-    match e with
-    | .layered (.objects oids) (.control _) _ => oids.contains o.id || applied.contains eid
-    | .layered _ (.control _) _ => applied.contains eid
-    | _ => false
-  g.expireEffectSet pred {
-    cause := cause
-    includePhasedOut := true
-    openBatch := false
-    reconcileControl := true
-    reconcileIfEmpty := true
-    flushLinkedExile := true
-    controlLogStyle := .revertsTo
-    expireCopy := false
-    expireEmblems := false
-    expireRemaining := false
-  }
-
-/-- Gain control of `o` until end of turn (CR 611.2a). -/
-def giveControlUntilEot (g : Game) (o : GameObject) (p : PlayerId) : Game :=
-  if !g.stillInGame p then
-    g.logMsg s!"{g.name o} does not change control (CR 800.4b)"
-  else
-    g.changeControl o p (untilEot := true)
 
 /-- Remove `o` from the game directly via `ceaseToExist` (without routing
 through `move` to `.exile`), unattaching attachments, cleaning up prepared exile
@@ -1012,13 +999,13 @@ private def redirectResolutionChoiceAfterLeave (g : Game) (p q : PlayerId)
             (.maySearch { searchSpec with candidates := liveSearch } declineSpec' sKind sZones)
             sourceId guard))
         else (g, pending)
-    | .exploreGraveyard cardId =>
+    | .exploreGraveyard cardId _ =>
       if q == p then
         declineAndClear g clearProp (some p)
       else if !(g.findObject? cardId).any (·.zone == .library q) then
         (clearPending g, .none)
       else (g, pending)
-    | .interp _ isUnlessPays counterSpellId? =>
+    | .interp isUnlessPays counterSpellId? =>
       if guard.subjectPlayer? == some p then
         let g := clearPendingAnd g (if q == p then clearProp else #[])
         let g :=
@@ -1164,9 +1151,18 @@ private def redirectResolutionChoiceAfterLeave (g : Game) (p q : PlayerId)
           let g := g.logForPlayers skipped (fun r =>
             s!"{(g.player r).name} has no card to discard")
           let nextLeft := if g.discardCountPerPlayer > 1 then g.discardCountPerPlayer else 0
+          let npHand := g.discardableHandIds np
+          let nextPolicy : ObjectChoicePolicy :=
+            if g.thirstDiscardsLeft > 0 then
+              .discardOrType g.thirstDiscardsLeft g.thirstDiscardType
+            else
+              let want := if nextLeft > 0 then nextLeft else 1
+              let nReq := Nat.min want npHand.size
+              .range nReq nReq false
           let nextSpec : ObjectChoiceSpec := {
             spec with
-            candidates := g.discardableHandIds np
+            candidates := npHand
+            policy := nextPolicy
             action := .discardChain (rest.filter g.stillInGame) recruit drawAfter logSuffix
           }
           ((g.change (.pendingDiscardsLeft nextLeft)).logMsg s!"{(g.player np).name} must discard a card",
@@ -1311,14 +1307,7 @@ private def redirectResolutionChoiceAfterLeave (g : Game) (p q : PlayerId)
         if spec.requiredLiveObject?.any (fun rid => !(g.findObject? rid).any (·.isOnBattlefield)) then
           declineAndClear g #[] none
         else
-          let liveIds := spec.candidates.filter fun id =>
-            match spec.liveZone? with
-            | some .battlefield =>
-              (g.findObject? id).any fun o => o.isOnBattlefield && (!spec.requireUntapped || !o.status.tapped)
-            | some .hand => (g.findObject? id).any (fun o => o.zone == .hand q && isDiscardableCard o)
-            | some .exile => (g.findObject? id).any (·.zone == .exile)
-            | some .graveyard => (g.findObject? id).any (fun o => match o.zone with | .graveyard _ => true | _ => false)
-            | _ => (g.findObject? id).isSome
+          let liveIds := g.liveObjectCandidates q spec
           let autoMin :=
             match spec.policy with
             | .range _ mx false _ => if spec.autoResolveOnSingle then mx else 0
@@ -1342,7 +1331,9 @@ private def redirectResolutionChoiceAfterLeave (g : Game) (p q : PlayerId)
     if q == p then
       declineAndClear g (#[.stashedCause none] ++ clearProp) (some p)
     else
-      let liveIds := ids.filter fun id => (g.findObject? id).any (·.zone == dest)
+      let liveIds := ids.filter fun id =>
+        if onTop then (g.findObject? id).any (·.zone == dest)
+        else (g.findObject? id).isSome
       if liveIds.size ≤ 1 then
         let g := g.withFreshScope fun g =>
           let cause := g.stashedCause.orElse (fun _ => liveIds[0]?.bind g.lastMoveCauseOf?)
@@ -1418,7 +1409,40 @@ private def redirectResolutionChoiceAfterLeave (g : Game) (p q : PlayerId)
         if !allIds.all (fun id => (g.findObject? id).isSome) then
           declineAndClear g #[] none
         else (g, pending)
-    | .subtype .. | .parity .. | .color .. | .attackTarget .. =>
+    | .counterModify targetId kinds mode =>
+      if q == p then
+        declineAndClear g clearProp (some p)
+      else
+        match g.findObject? targetId with
+        | none => declineAndClear g #[] none
+        | some o =>
+          if !o.isOnBattlefield && o.zone != .exile then
+            declineAndClear g #[] none
+          else
+            let liveKinds :=
+              match mode with
+              | .removeCounters _ _ chosen _ =>
+                kinds.filter fun k => o.status.counterCount k > (chosen.filter (· == k)).size
+              | .putAnother _ =>
+                kinds.filter fun k => o.status.counterCount k > 0
+            if liveKinds.isEmpty then
+              declineAndClear g #[] none
+            else if liveKinds != kinds then
+              (g, .resolutionChoice q (.chooseOption (.counterModify targetId liveKinds mode)))
+            else (g, pending)
+    | .attackTarget remaining optional cause =>
+      if q == p then
+        declineAndClear g clearProp (some p)
+      else
+        let liveRem := remaining.filter fun oid =>
+          (g.findObject? oid).any fun o =>
+            o.isOnBattlefield && o.status.attacking && !(g.legalReselectAttackTargets o).isEmpty
+        if liveRem.isEmpty then
+          declineAndClear g #[] none
+        else if liveRem != remaining then
+          (g, .resolutionChoice q (.chooseOption (.attackTarget liveRem optional cause)))
+        else (g, pending)
+    | .subtype .. | .parity .. | .color .. =>
       if q == p then declineAndClear g clearProp (some p) else (g, pending)
 
   -- 5. castDuringResolution
@@ -1510,7 +1534,7 @@ private def redirectResolutionChoiceAfterLeave (g : Game) (p q : PlayerId)
         else if liveIds != spec.eligible then
           (g, .resolutionChoice q (.castDuringResolution { spec with eligible := liveIds }))
         else (g, pending)
-      | .bottomLookedRandom _ | .none | .notifyInterp =>
+      | .bottomLookedRandom _ | .none =>
         let liveIds := spec.eligible.filter fun id =>
           match spec.filter with
           | .fromExileNonland =>

@@ -261,7 +261,7 @@ making the resulting spell's mana value exceed 2 (`{X}{R}` allows `X = 1`, rejec
   let ogre := (g.objects.find? (fun o => o.name == "Gray Ogre" && o.zone == .exile)).get!
   let discoverChoice : ResolutionChoice := .castDuringResolution {
     eligible := #[ogre.id], withoutPaying := true, maxManaValue? := some 2,
-    cleanup := .notifyInterp, prompt := "discover 2"
+    cleanup := .none, prompt := "discover 2"
   }
   let gPrompt := g.beginResolutionChoice ⟨0⟩ discoverChoice "discover 2"
   let castRejected := !(gPrompt.apply ⟨0⟩ (.cast ogre.id)).isOk
