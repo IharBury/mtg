@@ -595,7 +595,7 @@ def markDamageOn (g : Game) (o : GameObject) (n : Int) (msg : String)
       (.markDamageOn o.id n.toNat msg deathtouch srcSnap combat unpreventable cause skipReplace)
   | none =>
   let g := if consumeOrder then g.consumeReplacementOrder rep.applied else g
-  let g := g.consumeFinitePreventions rep.consumedPreventions (cause := rep.cause)
+  let g := if consumeOrder then g.consumeFinitePreventions rep.consumedPreventions (cause := rep.cause) else g
   let srcEvent : EventObject :=
     let base := srcSnap.getD default
     { base with keywords := if deathtouch then KeywordAbility.add base.keywords Keyword.deathtouch else base.keywords }
@@ -807,6 +807,7 @@ private def dealDamageToPermanentCore (g : Game) (o : GameObject) (n : Int)
               (source := markSrcEvent?)
               (sourceObj := liveSrc?.orElse (fun _ => srcObj?))
               (replaced := some rep)
+              (consumeOrder := false)
               (cause := rep.cause)
           if suppressLifelink || dealtAmt <= 0 || rep.prevented then g
           else
@@ -830,7 +831,8 @@ private def dealDamageToPermanentCore (g : Game) (o : GameObject) (n : Int)
       g.withBatch defaultCause fun g =>
       let g :=
         g.markDamageOn o n msg deathtouch
-          (source := srcEvent?) (sourceObj := srcObj?) (replaced := some rep) (cause := cause)
+          (source := srcEvent?) (sourceObj := srcObj?) (replaced := some rep)
+          (consumeOrder := false) (cause := cause)
       if suppressLifelink || dealtAmt <= 0 || rep.prevented then g
       else
         let dmgCause :=

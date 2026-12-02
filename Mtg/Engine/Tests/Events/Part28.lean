@@ -6410,6 +6410,90 @@ section Phase18Regressions
   let gFinPl1 := gFinPl0.dealDamageToPlayer p0 2 (cause := some testCause)
   let gFinPl2 := gFinPl1.dealDamageToPlayer p0 2 (cause := some testCause)
   let gFinPl3 := gFinPl2.dealDamageToPlayer p0 2 (cause := some testCause)
+  -- (d) CR 616.1 choice between two finite permanent shields (`.untilEndOfTurn` vs `.indefinite`):
+  let finitePerm2Eot : Effect := {
+    body := .installEffect (.applyReplacement .untilEndOfTurn (.preventDamage .self (some (.const 2))))
+  }
+  let finitePerm2Perm : Effect := {
+    body := .installEffect (.applyReplacement .indefinite (.preventDamage .self (some (.const 2))))
+  }
+  let gTwoSh0 := gPrev0.applyUnifiedAbility p0 finitePerm2Eot #[] (some p0BearId)
+  let eotShieldEid := gTwoSh0.activeEffects.back!.1
+  let gTwoSh1 := gTwoSh0.applyUnifiedAbility p0 finitePerm2Perm #[] (some p0BearId)
+  let permShieldEid := gTwoSh1.activeEffects.back!.1
+  let gTwoShPrompt := gTwoSh1.dealDamageFrom "Shock" (gTwoSh1.object! p0BearId) 2 (cause := some testCause)
+  let (twoShPromptOk, idEotSh?, idPermSh?) :=
+    match gTwoShPrompt.pending with
+    | .chooseReplacement chooser choices =>
+      let eotId? := choices.find? (fun (c : ReplacementId) => c.effectId == some eotShieldEid)
+      let permId? := choices.find? (fun (c : ReplacementId) => c.effectId == some permShieldEid)
+      (chooser == p0 && choices.size == 2 && eotId?.isSome && permId?.isSome, eotId?, permId?)
+    | _ => (false, none, none)
+  let gPickEot1 :=
+    match idEotSh? with
+    | some cid => mustApply gTwoShPrompt p0 (.chooseReplacement cid)
+    | none => gTwoShPrompt
+  let gPickEot2 := (gPickEot1.expireMatching (·.duration.endsAtCleanup)).dealDamageFrom
+    "Shock" (gPickEot1.object! p0BearId) 2 (cause := some testCause)
+  let gPickPerm1 :=
+    match idPermSh? with
+    | some cid => mustApply gTwoShPrompt p0 (.chooseReplacement cid)
+    | none => gTwoShPrompt
+  let gPickPerm2 := (gPickPerm1.expireMatching (·.duration.endsAtCleanup)).dealDamageFrom
+    "Shock" (gPickPerm1.object! p0BearId) 2 (cause := some testCause)
+  -- (e) CR 616.1 choice between finite player shield (`.indefinite`) and prevent-all player effect (`.untilEndOfTurn`):
+  let finitePl2Perm : Effect := {
+    body := .installEffect (.applyReplacement .indefinite (.preventDamageToPlayer .you (some (.const 2))))
+  }
+  let preventAllPlEot : Effect := {
+    body := .installEffect (.applyReplacement .untilEndOfTurn (.preventDamageToPlayer .you none))
+  }
+  let gMixPl0 := gPrev0.applyEffect p0 finitePl2Perm #[]
+  let finPlEid := gMixPl0.activeEffects.back!.1
+  let gMixPl1 := gMixPl0.applyEffect p0 preventAllPlEot #[]
+  let gMixPlPrompt := gMixPl1.dealDamageToPlayer p0 2 (cause := some testCause)
+  let (mixPlPromptOk, idFinPl?, idAllPl?) :=
+    match gMixPlPrompt.pending with
+    | .chooseReplacement chooser choices =>
+      let finId? := choices.find? (fun (c : ReplacementId) => c.effectId == some finPlEid)
+      let allId? := choices.find? (fun (c : ReplacementId) => c.kind == .preventAllDamageToPlayer && c.effectId.isNone)
+      (chooser == p0 && choices.size == 2 && finId?.isSome && allId?.isSome, finId?, allId?)
+    | _ => (false, none, none)
+  let gMixPickAll :=
+    match idAllPl? with
+    | some cid => mustApply gMixPlPrompt p0 (.chooseReplacement cid)
+    | none => gMixPlPrompt
+  let gMixPickAllAfter := (gMixPickAll.expireMatching (·.duration.endsAtCleanup)).dealDamageToPlayer
+    p0 2 (cause := some testCause)
+  let gMixPickFin :=
+    match idFinPl? with
+    | some cid => mustApply gMixPlPrompt p0 (.chooseReplacement cid)
+    | none => gMixPlPrompt
+  let gMixPickFinAfter := (gMixPickFin.expireMatching (·.duration.endsAtCleanup)).dealDamageToPlayer
+    p0 2 (cause := some testCause)
+  -- (f) CR 616.1 choice between finite permanent shield (2) and `multiplyDamage` (x2) on 3 damage:
+  let gMulSh0 := gPrev0.applyUnifiedAbility p0 finitePerm2Eot #[] (some p0BearId)
+  let mulFinEid := gMulSh0.activeEffects.back!.1
+  let idMulDmg : ReplacementId := { kind := .multiplyDamage, object := some p1BearId }
+  let gMulSh1 := gMulSh0.createEffect (.replacement {
+    id := idMulDmg
+    source := some p1BearId
+    controller := some p1
+    affectedPlayer := p0
+    kind := .multiplyDamage none 2
+  }) (cause := some testCause)
+  let gMulPrompt := gMulSh1.dealDamageFrom "Bolt" (gMulSh1.object! p0BearId) 3 (cause := some testCause)
+  let (mulPromptOk, idMulFin?) :=
+    match gMulPrompt.pending with
+    | .chooseReplacement chooser choices =>
+      let finId? := choices.find? (fun (c : ReplacementId) => c.effectId == some mulFinEid)
+      (chooser == p0 && choices.size == 2 && finId?.isSome && choices.contains idMulDmg, finId?)
+    | _ => (false, none)
+  let gMulPickFin :=
+    match idMulFin? with
+    | some cid => mustApply gMulPrompt p0 (.chooseReplacement cid)
+    | none => gMulPrompt
+  let gMulPickMul := mustApply gMulPrompt p0 (.chooseReplacement idMulDmg)
   let prevOk :=
     (gPrevBlocked.player p0).life == (gPrev0.player p0).life &&
     (gPrevDeals.player p0).life == (gPrev0.player p0).life - 3 &&
@@ -6419,7 +6503,18 @@ section Phase18Regressions
     (gFinPAfterEot.object! p0BearId).status.damage == 1 &&
     (gFinPl1.player p0).life == (gPrev0.player p0).life &&
     (gFinPl2.player p0).life == (gPrev0.player p0).life - 1 &&
-    (gFinPl3.player p0).life == (gPrev0.player p0).life - 3
+    (gFinPl3.player p0).life == (gPrev0.player p0).life - 3 &&
+    twoShPromptOk &&
+    (gPickEot1.object! p0BearId).status.damage == 0 &&
+    (gPickEot2.object! p0BearId).status.damage == 0 &&
+    (gPickPerm1.object! p0BearId).status.damage == 0 &&
+    (gPickPerm2.object! p0BearId).status.damage == 2 &&
+    mixPlPromptOk &&
+    (gMixPickAllAfter.player p0).life == (gPrev0.player p0).life &&
+    (gMixPickFinAfter.player p0).life == (gPrev0.player p0).life - 2 &&
+    mulPromptOk &&
+    (gMulPickFin.object! p0BearId).status.damage == 2 &&
+    (gMulPickMul.object! p0BearId).status.damage == 4
 
   mustHold "p18_reconPartition" rpOk &&
   mustHold "p18_qAndPriority" qAndPriorityOk &&
@@ -6431,7 +6526,8 @@ section Phase18Regressions
   mustHold "p18.block2.replay" (replayOk #[
     gRpRes, gRpMixChosen, gQCopyEntered, gKmStep, gKmEot,
     gNbPaid, gTmTapNo, gTmTapYes, gPrevBlocked, gPrevDeals,
-    gFinP3, gFinPAfterEot, gFinPl3
+    gFinP3, gFinPAfterEot, gFinPl3, gPickEot2, gPickPerm2,
+    gMixPickAllAfter, gMixPickFinAfter, gMulPickFin, gMulPickMul
   ])
 
 end Phase18Regressions

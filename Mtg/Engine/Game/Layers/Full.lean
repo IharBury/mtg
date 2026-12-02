@@ -2623,6 +2623,11 @@ def replacementPairCommutes (a b : ReplacementOrPrevention) : Bool :=
   let isCounter616e : ReplacementKind → Bool
     | .entersWithCountersSelf .. | .entersWithExtraCounters .. => true
     | _ => false
+  let isConsumablePrevention : PreventionKind → Bool
+    | .shieldCounterPreventDamage _
+    | .preventNextDamageToPermanent _ _
+    | .preventNextDamageToPlayer _ _ => true
+    | _ => false
   match a, b with
   | .replacement sa, .replacement sb =>
     if (isTapOrCounter616e sa.kind && isChoose616e sb.kind) ||
@@ -2668,19 +2673,19 @@ def replacementPairCommutes (a b : ReplacementOrPrevention) : Bool :=
       | .multiplyTokenCreation _ _, .artifactTokensBecome _ _ _ => true
       | _, _ => false
   | .prevention pa, .replacement sb =>
-    match pa.kind, sb.kind with
-    | .shieldCounterPreventDamage _, _ => false
-    | _, .addNoncombatDamage _ _ | _, .multiplyDamage _ _ => true
-    | _, _ => false
+    if isConsumablePrevention pa.kind then false
+    else
+      match sb.kind with
+      | .addNoncombatDamage _ _ | .multiplyDamage _ _ => true
+      | _ => false
   | .prevention pa, .prevention pb =>
-    match pa.kind, pb.kind with
-    | .shieldCounterPreventDamage _, _ | _, .shieldCounterPreventDamage _ => false
-    | _, _ => true
+    !(isConsumablePrevention pa.kind || isConsumablePrevention pb.kind)
   | .replacement sa, .prevention pb =>
-    match sa.kind, pb.kind with
-    | _, .shieldCounterPreventDamage _ => false
-    | .addNoncombatDamage _ _, _ | .multiplyDamage _ _, _ => true
-    | _, _ => false
+    if isConsumablePrevention pb.kind then false
+    else
+      match sa.kind with
+      | .addNoncombatDamage _ _ | .multiplyDamage _ _ => true
+      | _ => false
 
 private def poolAllCommute (pool : Array ReplacementCandidate) : Bool :=
   Id.run do
