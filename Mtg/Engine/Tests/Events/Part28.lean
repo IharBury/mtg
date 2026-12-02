@@ -4372,6 +4372,55 @@ section Phase15Regressions
     gIfHar.log.any (fun s => mentions s "P15 Test Relic is not harnessed") &&
     !gIfHar.log.any (fun s => mentions s "The Mind Stone")
 
+  -- 13. PR #760 review regressions: *Proteus Staff* vs. *Jhoira, Weatherlight Corsair*
+  --     (a) *Proteus Staff* targeting opponent's creature enters the revealed creature under
+  --         the opponent's control and prompts `.orderObjects` (`.bottomAnyOrder`) for the rest.
+  --     (b) *Jhoira, Weatherlight Corsair* targeting opponent enters the historic permanent
+  --         under your control, leaves `.bottomRandom` (`Pending.resolveRandom`), and loses MV life.
+  let gPs0 :=
+    insertObject (insertObject (insertObject
+      (addPermanent (addPermanent g0 proteusStaff p0 p0) crRed p1 p1)
+      crGreen p1 (.library p1)) instA p1 (.library p1)) instB p1 (.library p1)
+  let psId := (gPs0.permanentsOf p0).find? (·.name == proteusStaff.name) |>.get!.id
+  let psTargetId := (gPs0.permanentsOf p1).find? (·.name == crRed.name) |>.get!.id
+  let psLib := (gPs0.player p1).library
+  let psTop1 := psLib.back!
+  let psTop2 := psLib[psLib.size - 2]!
+  let psHitCr := psLib[psLib.size - 3]!
+  let gPsAsk := gPs0.applyUnifiedAbility p0 proteusStaff.activatedAbilities[0]!.effect #[.permanent psTargetId] (some psId)
+  let gPsDone := mustApply gPsAsk p1 (.choosePermanents #[psTop2, psTop1])
+  let psHitBf? := gPsDone.followMovedToZone? psHitCr (· == .battlefield)
+  let psBot0? := (gPsDone.player p1).library[0]?
+  let psBot1? := (gPsDone.player p1).library[1]?
+  let proteusStaffOk :=
+    (match gPsAsk.pending with
+     | .resolutionChoice who (.orderObjects ids dest _ false) =>
+       who == p1 && dest == .library p1 && ids == #[psTop1, psTop2]
+     | _ => false) &&
+    gPsDone.pending == .none &&
+    psHitBf?.any (fun o => gPsDone.controlledBy o p1 && !gPsDone.controlledBy o p0) &&
+    psBot0? == (gPsDone.followMovedToZone? psTop2 (· == .library p1)).map (·.id) &&
+    psBot1? == (gPsDone.followMovedToZone? psTop1 (· == .library p1)).map (·.id)
+
+  let historicArt3 : CardDef := { name := "P15 Historic Relic", manaCost := ManaCost.ofGeneric 3, types := #[.artifact] }
+  let gJh0 :=
+    insertObject (insertObject (insertObject
+      (addPermanent g0 jhoiraWeatherlightCorsair p0 p0)
+      historicArt3 p1 (.library p1)) instA p1 (.library p1)) instB p1 (.library p1)
+  let jhId := (gJh0.permanentsOf p0).find? (·.name == jhoiraWeatherlightCorsair.name) |>.get!.id
+  let jhLib := (gJh0.player p1).library
+  let jhHit := jhLib[jhLib.size - 3]!
+  let gJhAsk := gJh0.applyTriggeredAbility p0 jhoiraWeatherlightCorsair.triggeredAbilities[0]! (some jhId) #[.player p1]
+  let gJhDone := (gJhAsk.resolvePendingRandom (Rng.ofSeed 15)).2
+  let jhHitBf? := gJhDone.followMovedToZone? jhHit (· == .battlefield)
+  let jhoiraOppOk :=
+    (match gJhAsk.pending with
+     | .resolveRandom (.orderInto ids (.library q) _) => q == p1 && ids.size == 2
+     | _ => false) &&
+    gJhDone.pending == .none &&
+    jhHitBf?.any (fun o => gJhDone.controlledBy o p0 && !gJhDone.controlledBy o p1) &&
+    (gJhDone.player p0).life == (gJh0.player p0).life - 3
+
   mustHold "p15_patternBuffer" patternBufferOk &&
   mustHold "p15_satyrWayfinder" satyrWayfinderOk &&
   mustHold "p15_heraldsHorn" heraldsHornOk &&
@@ -4385,6 +4434,8 @@ section Phase15Regressions
   mustHold "p15_forEachSac" forEachSacOk &&
   mustHold "p15_discardAndVillain" discardAndVillainOk &&
   mustHold "p15_ifCondLogs" ifCondLogsOk &&
+  mustHold "p15_proteusStaff" proteusStaffOk &&
+  mustHold "p15_jhoiraOpp" jhoiraOppOk &&
   mustHold "p15.replay" (replayOk #[
     gPbpP, gPbpDone, gSwTake, gSwDecl, gHhMatchTake, gHhMatchDecl, gHhMiss,
     gHoshiDone, gHitDone, gBtDone, gGopDone,
@@ -4392,7 +4443,7 @@ section Phase15Regressions
     gKlawDiscP, gKlawDone, gFrevTake, gFrevDecl,
     gBsacDone, gBntDone, gTwoSacDone, gFiltSacDone,
     gDnoDecl, gDoppPay, gDbindPay, gVconDecl, gVconAcc,
-    gIfPow, gIfHar
+    gIfPow, gIfHar, gPsAsk, gPsDone, gJhAsk, gJhDone
   ])
 
 end Phase15Regressions

@@ -522,12 +522,18 @@ def parseInspectLibrarySeq? (ctx : DiscourseCtx) (sents : Array String) (idx : N
   -- Helper to parse a take/moveAll/distribute sentence (optionally also carrying inline `"and the rest ..."` / `", then shuffle..."` / `"and lose life equal to ... mana value"`)
   let parseActionSent (rawSent : String) (c : DiscourseCtx) : Option (InspectAction × Option RestPlacement × Bool × DiscourseCtx) := Id.run do
     let s0 := pClean rawSent
-    -- Strip optional player subject (`"The player puts ..."`, `"You put ..."`)
-    let s1 :=
-      (pDropPrefixCI? s0 "the player puts ").map ("put " ++ ·)
-        |>.orElse (fun _ => (pDropPrefixCI? s0 "that player puts ").map ("put " ++ ·))
-        |>.orElse (fun _ => (pDropPrefixCI? s0 "you put ").map ("put " ++ ·))
-        |>.getD s0
+    -- Strip optional player subject (`"The player puts ..."`, `"That player puts ..."`, `"You put ..."`)
+    let (s1, byRevealer) : String × Bool :=
+      match (pDropPrefixCI? s0 "the player puts ").orElse (fun _ => pDropPrefixCI? s0 "that player puts ") with
+      | some r => ("put " ++ r, true)
+      | none =>
+        match pDropPrefixCI? s0 "you put " with
+        | some r => ("put " ++ r, false)
+        | none => (s0, false)
+    let adjustDest (destRaw : String) (d : DestZoneSpec) : DestZoneSpec :=
+      if byRevealer && d == .battlefield .controller && !(pLower destRaw).contains "under your" then
+        .battlefield .owner
+      else d
     -- Split optional inline `" and lose life equal to that permanent's/its mana value"` (`Jhoira`)
     let (s1b, loseMvLife) : String × Bool :=
       match (pSplitFirstCI? s1 " and lose life equal to ").orElse (fun _ => pSplitFirstCI? s1 " and you lose life equal to ") with
@@ -577,13 +583,13 @@ def parseInspectLibrarySeq? (ctx : DiscourseCtx) (sents : Array String) (idx : N
             match kept.toList with | [] => .anyObject | [p] => p | _ => .all kept
           | other => other
         if let some (d, m, c2) := parseDestZoneWithMods? c putRest then
-          return some (.takeMatching pred (.upTo (.const 1)) d m true false, extraRest?, loseMvLife, c2)
+          return some (.takeMatching pred (.upTo (.const 1)) (adjustDest putRest d) m true false, extraRest?, loseMvLife, c2)
     -- `"Put one of those cards <dest> for each opponent[ goaded]"`
     if let some r := pDropPrefixCI? s "put one of those cards " then
       if let some (dStr, tail) := pSplitFirstCI? r " for each opponent" then
         if let some (d, m0, c2) := parseDestZoneWithMods? c dStr then
           let m := if (pLower tail).contains "goaded" then { m0 with goaded := true } else m0
-          return some (.distributeEachOpponent d m, extraRest?, loseMvLife, c2)
+          return some (.distributeEachOpponent (adjustDest dStr d) m, extraRest?, loseMvLife, c2)
     -- Filtered `"Put all <pred> revealed this way <dest>"` (e.g. `Branching Timeline`: `"Put all permanent cards revealed this way onto the battlefield tapped"`)
     if let some rAllRev := pDropPrefixCI? s "put all " then
       if let some (predPart, destPart) := pSplitFirstCI? rAllRev " revealed this way " then
@@ -591,7 +597,7 @@ def parseInspectLibrarySeq? (ctx : DiscourseCtx) (sents : Array String) (idx : N
         if pLow != "cards" && pLow != "card" && !pLow.contains "creature" then
           if let some np := parseNounPhrase predPart then
             if let some (d, m, c2) := parseDestZoneWithMods? c destPart then
-              return some (.moveAll d m np.filter.pred, extraRest?, loseMvLife, c2)
+              return some (.moveAll (adjustDest destPart d) m np.filter.pred, extraRest?, loseMvLife, c2)
     -- `"Put all of them <dest>"` / `"Put all [creature] cards revealed this way <dest>"` / `"Put that card <dest>"` / `"Put those creature/land cards <dest>"`
     let moveAllRest? : Option String :=
       (pDropPrefixCI? s "put all of them ").orElse fun _ =>
@@ -607,7 +613,7 @@ def parseInspectLibrarySeq? (ctx : DiscourseCtx) (sents : Array String) (idx : N
       | none => none)
     if let some r := moveAllRest? then
       if let some (d, m, c2) := parseDestZoneWithMods? c r then
-        return some (.moveAll d m, extraRest?, loseMvLife, c2)
+        return some (.moveAll (adjustDest r d) m, extraRest?, loseMvLife, c2)
     -- `"You may reveal <pred> card from among them and put it <dest>"` / `"[Reveal it and ]put <count> <pred> card(s) from among them/of them/the milled cards/those cards [at random] <dest>"`
     let mut revTaken := false
     let mut atRand := false

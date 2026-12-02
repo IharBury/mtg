@@ -505,9 +505,11 @@ private def execInspectLibrary (g : Game) (env : EvalEnv) (ctx : InterpCtx)
         match spec.action with
         | .none =>
           let postConts : Array InterpCont :=
-            perPlayer.reverse.filterMap fun (p, _, rs) =>
-              if rs.isEmpty && !shuffle then none
-              else some (.afterRevealUntil p rs shuffle #[] effCause)
+            if spec.rest == .leaveInPlace then #[]
+            else
+              perPlayer.reverse.filterMap fun (p, _, rs) =>
+                if rs.isEmpty && !shuffle then none
+                else some (.afterRevealUntil p rs shuffle #[] effCause (some spec.rest))
           (g, some { objects := allHits, movedCount := allHits.size, succeeded := !allHits.isEmpty }, postConts)
         | .moveAll (.battlefield under) mods filter =>
           let hits :=
@@ -530,11 +532,12 @@ private def execInspectLibrary (g : Game) (env : EvalEnv) (ctx : InterpCtx)
           | [(p, _, rs)] =>
             let pRest := if filter == .anyObject then rs else (allHits ++ rs).filter (!hits.contains ·)
             let g :=
-              if g.sbaPaused then
+              if spec.rest == .leaveInPlace || (pRest.isEmpty && !shuffle) || !g.stillInGame p then g
+              else if g.sbaPaused then
                 g.chainTask (.interp {
-                  ctx, queue := #[], stack := #[.afterRevealUntil p pRest shuffle #[] effCause] })
+                  ctx, queue := #[], stack := #[.afterRevealUntil p pRest shuffle #[] effCause (some spec.rest)] })
               else
-                g.restBottomCards p pRest shuffle (cause := some effCause)
+                g.finishInspectLibraryRest p spec.rest pRest effCause
             (g, none, #[])
           | _ =>
             (g, none, restContsFor hits)
@@ -561,11 +564,12 @@ private def execInspectLibrary (g : Game) (env : EvalEnv) (ctx : InterpCtx)
           | [(p, _, rs)] =>
             let pRest := if filter == .anyObject then rs else (allHits ++ rs).filter (!hits.contains ·)
             let g :=
-              if g.sbaPaused then
+              if spec.rest == .leaveInPlace || (pRest.isEmpty && !shuffle) || !g.stillInGame p then g
+              else if g.sbaPaused then
                 g.chainTask (.interp {
-                  ctx, queue := #[], stack := #[.afterRevealUntil p pRest shuffle #[] effCause] })
+                  ctx, queue := #[], stack := #[.afterRevealUntil p pRest shuffle #[] effCause (some spec.rest)] })
               else
-                g.restBottomCards p pRest shuffle (cause := some effCause)
+                g.finishInspectLibraryRest p spec.rest pRest effCause
             (g, none, #[])
           | _ =>
             (g, none, restContsFor hits)
