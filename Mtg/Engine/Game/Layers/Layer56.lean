@@ -970,30 +970,34 @@ private def evalLayer6Aux (g : Game) (needStaticsTs : Bool) (mode : Layer6Mode) 
                 else (kept.push k, rem)) (#[], #[])
             if removedKw.isEmpty then cur
             else
-              let removeMultiset {α : Type} [BEq α] (xs toRemove : Array α) : Array α :=
-                if toRemove.isEmpty then xs
+              let dropDerived {α : Type} [BEq α] (xs removed kept : Array α) : Array α :=
+                if removed.isEmpty then xs
                 else
-                  toRemove.foldl (fun acc r =>
+                  let dropAll := removed.filter (!kept.contains ·)
+                  let dropSome := removed.filter (kept.contains ·)
+                  let xs' := if dropAll.isEmpty then xs else xs.filter (!dropAll.contains ·)
+                  dropSome.foldl (fun acc r =>
                     match acc.findIdx? (· == r) with
                     | some idx => acc.eraseIdx! idx
-                    | none => acc) xs
-              let removedWards := KeywordAbility.wardCosts removedKw
-              let removedActAll := (KeywordAbility.expandAll removedKw).activatedAbilities
-              let removedAct := if isFull then removedActAll else removedActAll.filter (·.isEquip)
-              let removedTrigs :=
-                if isFull then
-                  expandedKeywordTriggers removedKw ++
-                    (if removedKw.any (fun | .impending .. => true | _ => false) then
+                    | none => acc) xs'
+              let expandAct (arr : Array KeywordAbility) : Array ActivatedAbility :=
+                let all := (KeywordAbility.expandAll arr).activatedAbilities
+                if isFull then all else all.filter (·.isEquip)
+              let expandTrigs (arr : Array KeywordAbility) : Array TriggeredAbility :=
+                if !isFull then #[]
+                else
+                  expandedKeywordTriggers arr ++
+                    (if arr.any (fun | .impending .. => true | _ => false) then
                       #[TriggeredAbility.impendingEndStep]
                      else #[])
-                else #[]
-              let removedProwess := if isFull then KeywordAbility.prowessCount removedKw else 0
               { cur with
                 kw := keptKw
-                triggers := removeMultiset cur.triggers removedTrigs
-                activated := removeMultiset cur.activated removedAct
-                wards := removeMultiset cur.wards removedWards
-                prowessCount := cur.prowessCount - removedProwess }
+                triggers := dropDerived cur.triggers (expandTrigs removedKw) (expandTrigs keptKw)
+                activated := dropDerived cur.activated (expandAct removedKw) (expandAct keptKw)
+                wards := dropDerived cur.wards
+                  (KeywordAbility.wardCosts removedKw) (KeywordAbility.wardCosts keptKw)
+                prowessCount :=
+                  if isFull && removedKw.contains Keyword.prowess then 0 else cur.prowessCount }
           else cur
         | .all => {}
       let nextGranted :=

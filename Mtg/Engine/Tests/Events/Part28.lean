@@ -8174,6 +8174,25 @@ section Phase22Regressions
   let gEqLost := gRich0.applyEffect p0
     (Effect.mkSpell .permanent (Instruction.loseKeywords (.target 0) #[eqKw]))
     #[Target.permanent eqId]
+  -- (c) Multi-source non-cumulative keywords (printed + earlier Layer-6 grant):
+  --     losing `undying`, `cycling {2}`, or `equip {1}` drops EVERY expanded trigger/activated copy,
+  --     while a later-timestamp grant after removal still re-adds one copy.
+  let gRichDup0 :=
+    (gRich0.createEffect
+      (.layered (.objects #[richId]) (.abilities { keywords := #[Keyword.undying, cyc2] } .none) .untilEndOfTurn)
+      (cause := some testCause)).createEffect
+      (.layered (.objects #[eqId]) (.abilities { keywords := #[eqKw] } .none) .untilEndOfTurn)
+      (cause := some testCause)
+  let gRichDupLost :=
+    (gRichDup0.applyEffect p0
+      (Effect.mkSpell .anyTarget (Instruction.loseKeywords (.target 0) #[Keyword.undying, cyc2]))
+      #[Target.permanent richId]).applyEffect p0
+      (Effect.mkSpell .permanent (Instruction.loseKeywords (.target 0) #[eqKw]))
+      #[Target.permanent eqId]
+  let gRichDupRegranted :=
+    gRichDupLost.createEffect
+      (.layered (.objects #[richId]) (.abilities { keywords := #[Keyword.undying] } .none) .untilEndOfTurn)
+      (cause := some testCause)
   let loseKwOk :=
     gKw0.hasKeyword (gKw0.object! angelId) (· == Keyword.flying) &&
     gKw0.hasKeyword (gKw0.object! angelId) (· == Keyword.vigilance) &&
@@ -8192,7 +8211,14 @@ section Phase22Regressions
     (gRichLostCyc.activatedAbilitiesOf (gRichLostCyc.object! richId)).isEmpty &&
     (gRich0.activatedAbilitiesOf (gRich0.object! eqId)).size == 1 &&
     !gEqLost.hasKeyword (gEqLost.object! eqId) (· == eqKw) &&
-    (gEqLost.activatedAbilitiesOf (gEqLost.object! eqId)).isEmpty
+    (gEqLost.activatedAbilitiesOf (gEqLost.object! eqId)).isEmpty &&
+    !gRichDupLost.hasKeyword (gRichDupLost.object! richId) (· == Keyword.undying) &&
+    (gRichDupLost.triggeredAbilities (gRichDupLost.object! richId)).size == 1 &&
+    (gRichDupLost.activatedAbilitiesOf (gRichDupLost.object! richId)).isEmpty &&
+    !gRichDupLost.hasKeyword (gRichDupLost.object! eqId) (· == eqKw) &&
+    (gRichDupLost.activatedAbilitiesOf (gRichDupLost.object! eqId)).isEmpty &&
+    gRichDupRegranted.hasKeyword (gRichDupRegranted.object! richId) (· == Keyword.undying) &&
+    (gRichDupRegranted.triggeredAbilities (gRichDupRegranted.object! richId)).size == 2
 
   -- 10. `orderObjects` (`onTop := true`) library owner when `chooser != p`:
   --     Inspecting opponent's top 2 cards with `chooser := .you`, `action := .none`, `rest := .topAnyOrder`
