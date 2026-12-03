@@ -333,44 +333,73 @@ private partial def applyRuleMod (g : Game) (env : EvalEnv) (ctx : InterpCtx)
     | .assignCombatDamageByToughness _ _ =>
       g.createEffect (.assignCombatDamageEqualToughnessUntilEot ctx.controller) (cause := some cause)
         |>.logMsg s!"Creatures {(g.player ctx.controller).name} controls assign combat damage equal to their toughness this turn"
-    | .cantAttackPlayer atkPred defFilter (some pwPred) false =>
-      let isJacePred := pwPred == .all #[.hasSubtype (.literal .jace), .hasType .planeswalker]
-      if isJacePred && dur == .untilEndOfTurn then
-        let attackers : Array PlayerId :=
-          match ctx.targets[0]? with
-          | some (Target.player pid) => if g.stillInGame pid then #[pid] else #[]
-          | _ =>
-            match atkPred with
-            | .all ps =>
-              let pf? := ps.findSome? fun | .controlledBy pf => some pf | _ => none
-              match pf? with
+    | .cantAttackPlayer atkPred defFilter pwPred? incl =>
+      let isJacePlaneswalkerPred (pwPred : ObjectPred) : Bool :=
+        let parts : Array ObjectPred :=
+          match pwPred with
+          | .all ps => ps
+          | p => #[p]
+        parts.contains (.hasSubtype (.literal .jace)) &&
+        parts.all fun
+          | .hasSubtype (.literal s) => s == .jace
+          | .hasType .planeswalker
+          | .controlledBy { relation := .you, pred := .any } => true
+          | _ => false
+      let splitControlledBy : ObjectPred → ObjectPred × Option PlayerFilter
+        | .controlledBy pf => (.anyObject, some pf)
+        | .all ps =>
+          match ps.findSome? (fun | .controlledBy pf => some pf | _ => none) with
+          | none => (.all ps, none)
+          | some pf =>
+            let rest := ps.filter fun | .controlledBy _ => false | _ => true
+            let cleaned :=
+              if rest.isEmpty then .anyObject
+              else if rest.size == 1 then rest[0]!
+              else .all rest
+            (cleaned, some pf)
+        | p => (p, none)
+      let installMatching (protPw incl : Bool) (pw? : Option ObjectPred) : Game :=
+        let defs := (EvalExpr.evalPlayerFilter g env defFilter).filter g.stillInGame
+        let (cleanedAtk, atkPf?) := splitControlledBy atkPred
+        match atkPf? with
+        | some pf =>
+          let atkPlayers := (EvalExpr.evalPlayerFilter g env pf).filter g.stillInGame
+          defs.foldl (fun g defP =>
+            atkPlayers.foldl (fun g atkP =>
+              g.createEffect (.gameRule (.cantAttackPlayerMatching ctx.controller cleanedAtk defP protPw incl pw? (some atkP)) dur)
+                (cause := some cause)) g) g
+        | none =>
+          defs.foldl (fun g defP =>
+            g.createEffect (.gameRule (.cantAttackPlayerMatching ctx.controller cleanedAtk defP protPw incl pw? none) dur)
+              (cause := some cause)) g
+      match pwPred?, incl with
+      | some pwPred, false =>
+        if isJacePlaneswalkerPred pwPred && dur == .untilEndOfTurn && defFilter == .you then
+          let attackers : Array PlayerId :=
+            match ctx.targets[0]? with
+            | some (Target.player pid) => if g.stillInGame pid then #[pid] else #[]
+            | _ =>
+              match (splitControlledBy atkPred).2 with
               | some pf => (EvalExpr.evalPlayerFilter g env pf).filter g.stillInGame
               | none => (g.livingOpponents ctx.controller).map (·.id)
-            | _ => (g.livingOpponents ctx.controller).map (·.id)
-        attackers.foldl (fun g pid =>
-          (g.createEffect (.cantAttackJacesThisTurn pid ctx.controller) (cause := some cause)).logMsg
-            s!"{(g.player pid).name}'s creatures can't attack Jaces {(g.player ctx.controller).name} controls this turn") g
-      else
-        let defs := (EvalExpr.evalPlayerFilter g env defFilter).filter g.stillInGame
-        let atks := g.battlefield.filter (fun o => EvalExpr.evalObjectPred g env (.live o) atkPred)
-        defs.foldl (fun g defP =>
-          atks.foldl (fun g o =>
-            g.createEffect (.gameRule (.cantAttackPlayer o.id defP true false (some pwPred)) dur)
-              (cause := some cause)) g) g
-    | .cantAttackPlayer atkPred defFilter (some pwPred) true =>
-      let defs := (EvalExpr.evalPlayerFilter g env defFilter).filter g.stillInGame
-      let atks := g.battlefield.filter (fun o => EvalExpr.evalObjectPred g env (.live o) atkPred)
-      defs.foldl (fun g defP =>
-        atks.foldl (fun g o =>
-          g.createEffect (.gameRule (.cantAttackPlayer o.id defP true true (some pwPred)) dur)
-            (cause := some cause)) g) g
-    | .cantAttackPlayer _ defFilter none _ =>
-      let defs := (EvalExpr.evalPlayerFilter g env defFilter).filter g.stillInGame
-      defs.foldl (fun g defP =>
-        let opps := (g.livingOpponents defP).map (·.id)
-        opps.foldl (fun g opp =>
-          (g.createEffect (.playerRule opp (.cantAttackPlayer (some defP)) dur) (cause := some cause)).logMsg
-            s!"Creatures can't attack {(g.player defP).name}") g) g
+          attackers.foldl (fun g pid =>
+            (g.createEffect (.cantAttackJacesThisTurn pid ctx.controller) (cause := some cause)).logMsg
+              s!"{(g.player pid).name}'s creatures can't attack Jaces {(g.player ctx.controller).name} controls this turn") g
+        else
+          installMatching true false (some pwPred)
+      | some pwPred, true =>
+        installMatching true true (some pwPred)
+      | none, _ =>
+        let (cleanedAtk, atkPf?) := splitControlledBy atkPred
+        if (cleanedAtk == .anyObject || cleanedAtk == .hasType .creature) && atkPf?.isNone then
+          let defs := (EvalExpr.evalPlayerFilter g env defFilter).filter g.stillInGame
+          defs.foldl (fun g defP =>
+            let opps := (g.livingOpponents defP).map (·.id)
+            opps.foldl (fun g opp =>
+              (g.createEffect (.playerRule opp (.cantAttackPlayer (some defP)) dur) (cause := some cause)).logMsg
+                s!"Creatures can't attack {(g.player defP).name}") g) g
+        else
+          installMatching false true none
     | _ => g
   | .game gr =>
     match gr with

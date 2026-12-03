@@ -7447,17 +7447,42 @@ section Phase21Regressions
       (.combat (.cantAttackPlayer .anyObject .you
         (some (.all #[.hasSubtype (.literal .chandra), .hasType .planeswalker])) false)))
   }
-  let gChandraRule := gJace0.applyUnified p0 chandraOnlyEff #[]
+  let jaceNounPhraseEff : Effect := {
+    body := .installEffect (.applyRule .untilEndOfTurn
+      (.combat (.cantAttackPlayer
+        (.all #[.hasType .creature, .controlledBy { relation := .anyPlayer, pred := .matchesExpr .activePlayer }])
+        .you (some (.all #[.hasSubtype (.literal .jace), .controlledBy .you])) false)))
+  }
+  let youOrChandraEff : Effect := {
+    body := .installEffect (.applyRule .untilEndOfTurn
+      (.combat (.cantAttackPlayer (.hasType .creature) .you
+        (some (.all #[.hasSubtype (.literal .chandra), .controlledBy .you])) true)))
+  }
+  let gChandraRule0 := gJace0.applyUnified p0 chandraOnlyEff #[]
+  let gChandraRule := addPermanent gChandraRule0 bearB p1 p1
+  let chandraLateBearId := (gChandraRule.permanentsOf p1).find? (·.name == "P21 BearB") |>.get!.id
+  let gJaceNpRule := gJace0.applyUnified p0 jaceNounPhraseEff #[]
+  let gYouOrChandra0 := gJace0.applyUnified p0 youOrChandraEff #[]
+  let gYouOrChandra := addPermanent gYouOrChandra0 bearB p1 p1
+  let yocLateBearId := (gYouOrChandra.permanentsOf p1).find? (·.name == "P21 BearB") |>.get!.id
   let jaceOk :=
     !gJaceDecl.creatureCantAttackDest (gJaceDecl.object! jaceOppBearId) p0 false none &&
     !gJaceDecl.cantAttackJace p1 (gJaceDecl.object! otherPwId) &&
     gJaceDecl.cantAttackJace p1 (gJaceDecl.object! jaceId) &&
+    gJaceNpRule.cantAttackJace p1 (gJaceNpRule.object! jaceId) &&
+    !gJaceNpRule.cantAttackJace p1 (gJaceNpRule.object! otherPwId) &&
     !gStaticJace.creatureCantAttackDest (gStaticJace.object! jaceOppBearId) p0 false none &&
     !gStaticJace.creatureCantAttackDest (gStaticJace.object! jaceOppBearId) p0 true (some (gStaticJace.object! otherPwId)) &&
     gStaticJace.creatureCantAttackDest (gStaticJace.object! jaceOppBearId) p0 true (some (gStaticJace.object! jaceId)) &&
     !gChandraRule.creatureCantAttackDest (gChandraRule.object! jaceOppBearId) p0 false none &&
     !gChandraRule.creatureCantAttackDest (gChandraRule.object! jaceOppBearId) p0 true (some (gChandraRule.object! jaceId)) &&
-    gChandraRule.creatureCantAttackDest (gChandraRule.object! jaceOppBearId) p0 true (some (gChandraRule.object! otherPwId))
+    gChandraRule.creatureCantAttackDest (gChandraRule.object! jaceOppBearId) p0 true (some (gChandraRule.object! otherPwId)) &&
+    !gChandraRule.creatureCantAttackDest (gChandraRule.object! chandraLateBearId) p0 false none &&
+    !gChandraRule.creatureCantAttackDest (gChandraRule.object! chandraLateBearId) p0 true (some (gChandraRule.object! jaceId)) &&
+    gChandraRule.creatureCantAttackDest (gChandraRule.object! chandraLateBearId) p0 true (some (gChandraRule.object! otherPwId)) &&
+    gYouOrChandra.creatureCantAttackDest (gYouOrChandra.object! yocLateBearId) p0 false none &&
+    !gYouOrChandra.creatureCantAttackDest (gYouOrChandra.object! yocLateBearId) p0 true (some (gYouOrChandra.object! jaceId)) &&
+    gYouOrChandra.creatureCantAttackDest (gYouOrChandra.object! yocLateBearId) p0 true (some (gYouOrChandra.object! otherPwId))
 
   -- 6. Live `Catalog.winterTormentedLoner`:
   --    Sacrificing a creature on ETB queues a CR 603.12 reflexive trigger onto the stack (leaving
@@ -7489,7 +7514,7 @@ section Phase21Regressions
   mustHold "p21_winter" winterOk &&
   mustHold "p21.block1.replay" (replayOk #[
     gHawkDeclined, gHawkDone, gNnDone, gSpNonDone, gSpLandDone,
-    gRoaM1Done, gRoaM2Done, gRoaM2Fail, gJaceDecl, gChandraRule, gWinAfterSac, gWinDone
+    gRoaM1Done, gRoaM2Done, gRoaM2Fail, gJaceDecl, gJaceNpRule, gChandraRule, gYouOrChandra, gWinAfterSac, gWinDone
   ])
 
 -- Block 2: Live Ant-Man's Army, Super Hero Civil War Ch. III, Windcrag Siege stacking,

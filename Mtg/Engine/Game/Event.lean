@@ -371,6 +371,12 @@ inductive GameRule where
       (protectPlaneswalkers : Bool := false)
       (includePlayer : Bool := true)
       (planeswalkerPred? : Option ObjectPred := none)
+  | cantAttackPlayerMatching (controller : PlayerId)
+      (attackerPred : ObjectPred) (protectedPlayer : PlayerId)
+      (protectPlaneswalkers : Bool := false)
+      (includePlayer : Bool := true)
+      (planeswalkerPred? : Option ObjectPred := none)
+      (attackerController? : Option PlayerId := none)
   | cantActivateLoyaltyAbilities
   | uncounterable (object : ObjectId)
   | commandEmblem (object : ObjectId)

@@ -261,6 +261,17 @@ def creatureCantAttackDest (g : Game) (o : GameObject) (dest : PlayerId)
            | some pred, some pw => g.evalStaticPredFull pw dest pw pred
            | _, _ => true)
       oid == o.id && prot == dest && destMatches && g.durationActive d
+    | .gameRule (.cantAttackPlayerMatching ctrl atkPred prot protPw incl pwPred? atkCtrl?) d =>
+      let destMatches :=
+        if !isPlaneswalker then incl
+        else protPw &&
+          (match pwPred?, pwObj? with
+           | some pred, some pw => g.evalStaticPredFull pw ctrl pw pred
+           | _, _ => true)
+      let atkMatches :=
+        atkCtrl?.all (g.controlledBy o ·) &&
+        g.evalStaticPredFull o ctrl o atkPred
+      prot == dest && destMatches && atkMatches && g.durationActive d
     | _ => false) ||
   (g.staticAbilities o).any (fun ab =>
     ab.anyRule fun cond? r =>
