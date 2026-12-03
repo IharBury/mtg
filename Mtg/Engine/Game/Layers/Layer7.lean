@@ -830,66 +830,51 @@ def countersYouPut (g : Game) (o : GameObject) (n : Nat)
     (kind : CounterKind := .charge) : Nat :=
   (g.replaceCountersPut o kind n (putter := putter) (entersWith := entersWith)).1
 
-/-- True when an Aura attached to `o` prevents it from attacking via an
-attached `.applyRule` combat restriction (e.g. Fog on the Barrow-Downs). -/
-def enchantedCantAttack (g : Game) (o : GameObject) : Bool :=
-  g.battlefield.any (fun a =>
-    a.attachedTo == some o.id &&
-      let aCtrl := g.controllerOf a |>.getD a.owner
-      (g.staticAbilities a).any fun
-        | .continuous cond? sc mod =>
-          StaticAbility.isAttachedHostScope sc &&
-            g.matchesStaticScopeFull a aCtrl o sc &&
-            cond?.all (fun c => g.evalStaticCondFull a aCtrl c) &&
-            mod.flatten.any fun
-              | .applyRule r =>
-                r.flatten.any fun
-                  | .combat (.cantAttack .self) => true
-                  | .combat (.cantAttackUnless .self need) => !(g.evalStaticCondFull a aCtrl need)
-                  | _ => false
-              | _ => false
-        | _ => false)
+/-- True when a static `StaticSubject` on `src` (controlled by `srcCtrl`), with optional
+enclosing `.continuous` scope `outerScope?`, applies to `target`.
+For `.ruleModifying` (`outerScope? = none`), `.self` matches `src` itself;
+for `.continuous _ sc (.applyRule _)` (`outerScope? = some sc`), `.self` matches
+objects in `sc` rather than `src` (CR 604.2 / 611.3). -/
+def ruleScopeMatches (g : Game) (src : GameObject) (srcCtrl : PlayerId)
+    (target : GameObject) (outerScope? : Option ObjectFilter) (rs : StaticSubject) : Bool :=
+  match rs with
+  | .self =>
+    match outerScope? with
+    | none => target.id == src.id
+    | some sc => g.matchesStaticScopeFull src srcCtrl target sc
+  | .matching sc => g.matchesStaticScopeFull src srcCtrl target sc
 
-/-- True when an Aura attached to `o` prevents it from blocking via an
-attached `.applyRule` combat restriction (e.g. Fog on the Barrow-Downs, De-evolve). -/
-def enchantedCantBlock (g : Game) (o : GameObject) : Bool :=
-  g.battlefield.any (fun a =>
-    a.attachedTo == some o.id &&
-      let aCtrl := g.controllerOf a |>.getD a.owner
-      (g.staticAbilities a).any fun
-        | .continuous cond? sc mod =>
-          StaticAbility.isAttachedHostScope sc &&
-            g.matchesStaticScopeFull a aCtrl o sc &&
-            cond?.all (fun c => g.evalStaticCondFull a aCtrl c) &&
-            mod.flatten.any fun
-              | .applyRule r =>
-                r.flatten.any fun
-                  | .combat (.cantBlock .self none) => true
-                  | .combat (.cantBlock .self (some u)) => !(g.evalStaticCondFull a aCtrl u)
-                  | _ => false
-              | _ => false
-        | _ => false)
+/-- True when any battlefield permanent `src` has an active static ability containing
+a `RuleModification` satisfying `p src srcCtrl outerScope? r`. -/
+def anyBattlefieldStaticRule (g : Game)
+    (p : GameObject → PlayerId → Option ObjectFilter → RuleModification → Bool) : Bool :=
+  g.battlefield.any fun src =>
+    let srcCtrl := g.controllerOf src |>.getD src.owner
+    (g.staticAbilities src).any fun ab =>
+      ab.anyRuleWithScope fun cond? outerScope? r =>
+        cond?.all (fun c => g.evalStaticCondFull src srcCtrl c) &&
+          p src srcCtrl outerScope? r
+
+/-- True when any active static rule on `o` itself (when `o` is off-battlefield) or on
+any battlefield permanent satisfies `p src srcCtrl outerScope? r`. -/
+def anyStaticRuleFor (g : Game) (o : GameObject)
+    (p : GameObject → PlayerId → Option ObjectFilter → RuleModification → Bool) : Bool :=
+  let checkSrc (src : GameObject) : Bool :=
+    let srcCtrl := g.controllerOf src |>.getD src.owner
+    (g.staticAbilities src).any fun ab =>
+      ab.anyRuleWithScope fun cond? outerScope? r =>
+        cond?.all (fun c => g.evalStaticCondFull src srcCtrl c) &&
+          p src srcCtrl outerScope? r
+  (if o.zone != .battlefield then checkSrc o else false) ||
+    g.battlefield.any checkSrc
 
 /-- Whether `o` may attack as though it didn't have defender (CR 702.3b;
 Surveillance Phantasm; Ghalta the Immovable). -/
 def mayAttackDespiteDefender (g : Game) (o : GameObject) : Bool :=
-  let oCtrl := g.controllerOf o |>.getD o.owner
-  let selfOk := (g.staticAbilities o).any fun ab =>
-    ab.anyRule fun cond? r =>
-      cond?.all (fun c => g.evalStaticCondFull o oCtrl c) &&
-        match r with
-        | .combat (.attackDespiteDefender .self) => true
-        | _ => false
-  selfOk ||
-    g.battlefield.any fun src =>
-      let srcCtrl := g.controllerOf src |>.getD src.owner
-      (g.staticAbilities src).any fun ab =>
-        ab.anyRule fun cond? r =>
-          cond?.all (fun c => g.evalStaticCondFull src srcCtrl c) &&
-            match r with
-            | .combat (.attackDespiteDefender (.matching sc)) =>
-              g.matchesStaticScopeFull src srcCtrl o sc
-            | _ => false
+  g.anyBattlefieldStaticRule fun src srcCtrl outerScope? r =>
+    match r with
+    | .combat (.attackDespiteDefender rs) => g.ruleScopeMatches src srcCtrl o outerScope? rs
+    | _ => false
 
 /-- Whether `p` currently controls a permanent with any of these subtypes. -/
 def controlsAnySubtype (g : Game) (p : PlayerId) (subtypes : Array CardSubtype)

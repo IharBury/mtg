@@ -395,6 +395,7 @@ private def remapProposalRepEffKind (ro : ObjectId → ObjectId) :
     ReplacementEffectKind → ReplacementEffectKind
   | .entersUntappedBehold bid sub => .entersUntappedBehold (ro bid) sub
   | .entersUntappedRevealHand rid => .entersUntappedRevealHand (ro rid)
+  | .entersTappedAndAttacking tgt? => .entersTappedAndAttacking (tgt?.map (remapProposalAttackTarget ro))
   | .entersAsCopyCreatureUntilEot tid => .entersAsCopyCreatureUntilEot (ro tid)
   | .asEntersAttachAura hid => .asEntersAttachAura (ro hid)
   | k => k
@@ -421,7 +422,8 @@ private def remapProposalRepKind (ro : ObjectId → ObjectId) : ReplacementKind 
   | .asEntersChooseAnchor oid a => .asEntersChooseAnchor (ro oid) a
   | .asEntersChooseNumber oid n => .asEntersChooseNumber (ro oid) n
   | .entersUntapped oid => .entersUntapped (oid.map ro)
-  | .entersTappedAndAttacking oid => .entersTappedAndAttacking (oid.map ro)
+  | .entersTappedAndAttacking oid tgt? =>
+    .entersTappedAndAttacking (oid.map ro) (tgt?.map (remapProposalAttackTarget ro))
   | .saveFromDestroyRemoveCounters oid k => .saveFromDestroyRemoveCounters (ro oid) k
   | .entersWithCountersSelf oid k a => .entersWithCountersSelf (ro oid) k a
   | .entersUnderControl oid c => .entersUnderControl (oid.map ro) c

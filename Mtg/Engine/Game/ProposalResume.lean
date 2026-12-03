@@ -924,7 +924,7 @@ def advanceProposalWindow (g : Game) (stage : ProposalStage)
       let needsMode := prop.activation.any (·.isModal)
       let needsTarget :=
         match prop.activation with
-        | some ab => !ab.isModal && (g.expandEachOpponentEffect p ab.effect).requiresTarget
+        | some ab => !ab.isModal && (g.expandEachOpponentEffect p ab.effect (sourceId := prop.sourceId)).requiresTarget
         | none => g.proposedNeedsTarget prop
       if r ≤ 1 && needsX then
         openPrompt (.chooseX p) s!"{pl.name} must choose a value for X (CR 107.3a / 601.2b)"

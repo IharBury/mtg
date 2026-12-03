@@ -10,49 +10,6 @@ to exile (CR 716.3d), and `resolveTop` for the top of the stack.
 namespace Mtg.Engine
 namespace Game
 
-/-- CR 608.2b / 115.1c: true when `targets` is non-empty, `spec` has targets,
-and every announced target is illegal for its own non-skipped instance of
-“target” (checking `sourceId` for CR 702.16b protection and “another” rules) or
-every remaining target group fails its `GroupTargetConstraint`. -/
-def targetsAllIllegalForSpec (g : Game) (controller : PlayerId)
-    (spec : TargetSpec) (targets : Array Target)
-    (skippedOptionalSlots : Array Nat := #[])
-    (sourceId : Option ObjectId := none)
-    (stackSelfId : Option ObjectId := none) : Bool :=
-  if spec.isEmpty || targets.isEmpty then false
-  else
-    let chosenPositions : Array Nat :=
-      if !spec.isMultiSlot then #[]
-      else (List.range spec.totalPositions).toArray.filter (fun s => !skippedOptionalSlots.contains s)
-    let announcedSlots : Array (Array Target) := Id.run do
-      let mut out : Array (Array Target) := Array.replicate spec.slots.size #[]
-      for i in [0:targets.size] do
-        let pos := chosenPositions[i]?.getD i
-        let si := spec.slotIndexOfPos pos
-        if si < out.size then
-          out := out.set! si (out[si]!.push targets[i]!)
-      return out
-    let survivingPairs : Array (Nat × Target) :=
-      (List.range targets.size).toArray.filterMap fun i =>
-        let t := targets[i]!
-        let pos := chosenPositions[i]?.getD i
-        let legal := g.legalTargetsForSlot controller (spec.slotAtPos pos) sourceId stackSelfId announcedSlots
-        if legal.contains t then some (pos, t) else none
-    if survivingPairs.isEmpty then true
-    else
-      let badConstraintPositions : Array Nat :=
-        spec.constraintPosGroups.foldl (fun acc (gc, grp) =>
-          let picked :=
-            if !spec.isMultiSlot then survivingPairs.map Prod.snd
-            else survivingPairs.filterMap fun (s, t) => if grp.contains s then some t else none
-          if picked.isEmpty then acc
-          else if g.satisfiesGroupConstraint controller sourceId gc picked then acc
-          else acc ++ grp) #[]
-      if !spec.isMultiSlot then
-        !badConstraintPositions.isEmpty
-      else
-        (survivingPairs.filter fun (s, _) => !badConstraintPositions.contains s).isEmpty
-
 /-- CR 608.2b: an activated or triggered ability with targets whose targets are
 all illegal doesn't resolve. Each announced target is checked against its own
 non-skipped instance of “target”. -/
@@ -64,7 +21,8 @@ def abilityTargetsAllIllegal (g : Game) (controller : PlayerId) (obj : GameObjec
     | some eff => eff.effectiveTargetSpec
     | none =>
       match t with
-      | some ab => (g.expandEachOpponentEffect controller ab.effect (some obj.id)).effectiveTargetSpec
+      | some ab =>
+        (g.expandEachOpponentEffect controller ab.effect (some obj.id) (sourceId := obj.sourceId)).effectiveTargetSpec
       | none => .none
   g.targetsAllIllegalForSpec controller spec targets
     (skippedOptionalSlots := skippedOptionalSlots)
@@ -270,6 +228,7 @@ partial def runSpellModesAndEmpower (g : Game) (controller : PlayerId)
   | some e =>
     let e := g.expandEachOpponentEffect controller e
       (if g.resolvingAbility.isSome then g.resolvingAbility else g.resolvingSpell)
+      (sourceId := sourceId)
     let restModes := modeEffects.extract 1 modeEffects.size
     let modeSlots :=
       if !e.requiresTarget then 0
@@ -380,7 +339,7 @@ def resolveTop (g : Game) : Game :=
                 g.resolveDelayedTrigger entry.controller dtKind dtCause obj.triggerCauseId obj.sourceId
                   entry.targets entry.delayedStepEnv)
       else if let some e0 := obj.abilityEffect then
-        let e := g.expandEachOpponentEffect entry.controller e0 (some obj.id)
+        let e := g.expandEachOpponentEffect entry.controller e0 (some obj.id) (sourceId := obj.sourceId)
         let runAbilityBody (g : Game) : Game :=
           let chosenX :=
             (g.chosenXOf? obj.id).orElse (fun _ => obj.sourceId.bind g.chosenXOf?)

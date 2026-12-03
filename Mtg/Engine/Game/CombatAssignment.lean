@@ -117,21 +117,11 @@ def combatDamageAmount (g : Game) (source : GameObject) : Int :=
     byToughnessStatic ||
       (g.assignCombatDamageEqualToughness.any (g.controlledBy source ·) && tg > pw)
   let negAsPos :=
-    let selfEnv : EvalEnv := { controller := (g.controllerOf source).getD source.owner, sourceId := some source.id }
-    (g.staticAbilities source).any (fun ab =>
-      ab.anyRule fun cond? r =>
-        match r with
-        | .combat (.assignNegativePowerAsPositive .self) => cond?.all (EvalExpr.evalCondition g selfEnv)
-        | _ => false) ||
-    g.battlefield.any (fun o =>
-      let env : EvalEnv := { controller := (g.controllerOf o).getD o.owner, sourceId := some o.id }
-      (g.staticAbilities o).any fun ab =>
-        ab.anyRule fun cond? r =>
-          match r with
-          | .combat (.assignNegativePowerAsPositive (.matching sc)) =>
-            cond?.all (EvalExpr.evalCondition g env) &&
-              EvalExpr.evalObjectPred g env (.live source) sc.pred
-          | _ => false)
+    g.anyBattlefieldStaticRule fun src srcCtrl outerScope? r =>
+      match r with
+      | .combat (.assignNegativePowerAsPositive rs) =>
+        g.ruleScopeMatches src srcCtrl source outerScope? rs
+      | _ => false
   let amt :=
     if byToughness then tg
     else if negAsPos then Int.ofNat pw.natAbs

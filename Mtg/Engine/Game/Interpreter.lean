@@ -168,13 +168,22 @@ def applyUnified (g : Game) (controller : PlayerId) (effect : Effect)
       (spec', tgts')
     else (spec0, targets)
   let effectForCheck := if spec == spec0 then effect else { effect with targets := spec }
+  let effectiveSkipped :=
+    if skippedOptionalSlots.isEmpty then g.resolvingSkippedSlots else skippedOptionalSlots
+  let stackSelf := g.resolvingAbility.orElse (fun _ => g.resolvingSpell)
+  let allTargetsIllegal :=
+    effectForCheck.requiresTarget &&
+      !((effectForCheck.allowsZeroTargets || spec.allowsZero) && targets.isEmpty) &&
+      (targets.isEmpty ||
+        g.targetsAllIllegalForSpec controller spec targets
+          (skippedOptionalSlots := effectiveSkipped)
+          (sourceId := sourceId) (stackSelfId := stackSelf))
   let hasSyntheticStackCardTarget : Bool :=
     g.stack.isEmpty && spec.targetsStackSpell &&
       targets.any fun
         | .card id => (g.findObject? id).any (·.zone == .stack)
         | _ => false
-  if presetTargetSlots?.isNone && !hasSyntheticStackCardTarget &&
-      g.sequenceAllTargetsIllegal controller effectForCheck targets sourceId then
+  if presetTargetSlots?.isNone && !hasSyntheticStackCardTarget && allTargetsIllegal then
     let g := g.logIllegalSequenceTargets targets
     let isAbsorbingManCopy : Bool :=
       match effect.body with
@@ -189,8 +198,6 @@ def applyUnified (g : Game) (controller : PlayerId) (effect : Effect)
       else g
     if isSpell then g.logMsg "The spell doesn't resolve" else g
   else
-    let effectiveSkipped :=
-      if skippedOptionalSlots.isEmpty then g.resolvingSkippedSlots else skippedOptionalSlots
     let (legalSlots, illegals) :=
       match presetTargetSlots? with
       | some ps => (ps, #[])

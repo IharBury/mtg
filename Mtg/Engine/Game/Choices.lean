@@ -237,23 +237,10 @@ def mustAttackCanDeclineIfOnlyAttackCosts (onlyAttacksRequireCost : Bool) : Bool
 
 /-- Ares and similar “attacks each combat if able” statics (MSH 130 / CR 508.1d). -/
 def hasAttacksIfAble (g : Game) (o : GameObject) : Bool :=
-  let selfEnv : EvalEnv := { controller := (g.controllerOf o).getD o.owner, sourceId := some o.id }
-  let selfMust :=
-    (g.staticAbilities o).any fun ab =>
-      ab.anyRule fun cond? r =>
-        match r with
-        | .combat (.attacksEachCombatIfAble .self) => cond?.all (EvalExpr.evalCondition g selfEnv)
-        | _ => false
-  selfMust ||
-    g.battlefield.any fun src =>
-      let env : EvalEnv := { controller := (g.controllerOf src).getD src.owner, sourceId := some src.id }
-      (g.staticAbilities src).any fun ab =>
-        ab.anyRule fun cond? r =>
-          match r with
-          | .combat (.attacksEachCombatIfAble (.matching sc)) =>
-            cond?.all (EvalExpr.evalCondition g env) &&
-              EvalExpr.evalObjectPred g env (.live o) sc.pred
-          | _ => false
+  g.anyBattlefieldStaticRule fun src srcCtrl outerScope? r =>
+    match r with
+    | .combat (.attacksEachCombatIfAble rs) => g.ruleScopeMatches src srcCtrl o outerScope? rs
+    | _ => false
 
 /-- Every legal attack target (player or planeswalker) charges a cost to be attacked. -/
 def everyAttackCosts (g : Game) (o : GameObject) : Bool :=

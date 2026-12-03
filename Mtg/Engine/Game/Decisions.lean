@@ -858,9 +858,21 @@ def chooseReplacement (g : Game) (p : PlayerId) (id : ReplacementId) : Except St
         pure (g.logMsg s!"{(g.player chooser).name} chooses {anch}")
       | .asEntersChooseNumber nv =>
         pure (g.logMsg s!"{(g.player chooser).name} chooses {nv}")
+      | .entersAsCopy =>
+        match effectiveId.grantor with
+        | some tid =>
+          let nm := ((g.findObject? tid).map g.name).getD "a permanent"
+          pure (g.logMsg s!"{(g.player chooser).name} chooses {nm}")
+        | none => pure g
       | .entersAsCopyCreatureUntilEot tid =>
         let nm := ((g.findObject? tid).map g.name).getD "a creature"
         pure (g.logMsg s!"{(g.player chooser).name} chooses {nm}")
+      | .entersTappedAndAttacking (some tgt) =>
+        let tgtName :=
+          match tgt with
+          | .player pid => (g.player pid).name
+          | .planeswalker oid | .battle oid => ((g.findObject? oid).map g.name).getD "a permanent"
+        pure (g.logMsg s!"{(g.player chooser).name} chooses to attack {tgtName}")
       | .asEntersAttachAura hid =>
         let nm := ((g.findObject? hid).map g.name).getD "a permanent"
         pure (g.logMsg s!"{(g.player chooser).name} attaches it to {nm}")

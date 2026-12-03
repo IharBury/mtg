@@ -1085,7 +1085,12 @@ def header (g : Game) (viewer : Option PlayerId := none) : String :=
       else if choices.any (fun (c : ReplacementId) => c.kind == ReplacementEffectKind.entersTappedDeclineRevealHand) then
         s!" [reveal a matching land from hand to enter untapped (choose <id> / accept), or enter tapped (decline) ({who})]"
       else if choices.any (fun (c : ReplacementId) => c.kind == ReplacementEffectKind.declineEntersAsCopy) then
-        s!" [may enter as a copy of a creature until end of turn (choose <id> / accept), or decline ({who})]"
+        if choices.any (fun c => match c.kind with | .entersAsCopyCreatureUntilEot _ => true | _ => false) then
+          s!" [may enter as a copy of a creature until end of turn (choose <id> / accept), or decline ({who})]"
+        else
+          s!" [may enter as a copy (choose <id> / accept), or decline ({who})]"
+      else if choices.any (fun c => match c.kind with | .entersTappedAndAttacking (some _) => true | _ => false) then
+        s!" [choose who/what the entering creature is attacking (mode <n>, {who})]"
       else if choices.any (fun c => match c.kind with | .asEntersChooseColor _ => true | _ => false) then
         s!" [choose a color as it enters: 0 white, 1 blue, 2 black, 3 red, 4 green ({who})]"
       else if choices.any (fun (c : ReplacementId) => c.kind == ReplacementEffectKind.asEntersChooseCreatureTypePrompt) then

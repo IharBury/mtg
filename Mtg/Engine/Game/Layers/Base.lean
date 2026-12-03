@@ -1074,12 +1074,12 @@ def cantBlockUntilEot (g : Game) (o : GameObject) : Bool :=
     | .gameRule (.cantBlock id) d => id == o.id && g.durationActive d
     | _ => false
 
-def cantBeBlockedByPlayer (g : Game) (o : GameObject) : Option PlayerId :=
+def cantBeBlockedByPlayer (g : Game) (o : GameObject) : Array PlayerId :=
   g.activeEffects.foldl (fun acc (_, s) =>
     match s with
     | .gameRule (.cantBeBlockedByPlayer id p) d =>
-      if id == o.id && g.durationActive d then some p else acc
-    | _ => acc) none
+      if id == o.id && g.durationActive d && !acc.contains p then acc.push p else acc
+    | _ => acc) #[]
 
 def cantBeBlockedExceptByHasteUntilEot (g : Game) (o : GameObject) : Bool :=
   g.activeEffects.any fun (_, s) =>
@@ -3108,6 +3108,48 @@ def faceCdaBase (g : Game) (card : GameObject) (face : CardDef)
       else subs0.filter CardSubtype.isNoncreature
     { spellObj, isFaceDown := false, textChangedStatics := sas,
       types := cdaTypes, subtypes := subs, supertypes := cdaSups, isChangeling }
+
+/-- Apply a unified `GrantedAbility` onto a `CardDef` (CR 111.3 / 707.9). -/
+def applyGrantedAbility (c : CardDef) (ab : GrantedAbility) : CardDef :=
+  match ab with
+  | .keyword kw => { c with keywords := KeywordAbility.add c.keywords kw }
+  | .static s => { c with staticAbilities := c.staticAbilities.push s }
+  | .activated a => { c with activatedAbilities := c.activatedAbilities.push a }
+  | .triggered t => { c with triggeredAbilities := c.triggeredAbilities.push t }
+
+/-- Apply a CR 707.9 copy exception to a copied `CardDef`. -/
+def applyCopyModification (c : CardDef) (m : CopyModification) : CardDef :=
+  match m with
+  | .setName name => { c with name }
+  | .setBasePT power toughness =>
+    { c with
+      power := some (.fixed power)
+      toughness := some (.fixed toughness)
+      staticAbilities := c.staticAbilities.filter (!StaticAbility.isPTDefiningCDA ·) }
+  | .addSupertypes sups =>
+    let merged := sups.foldl (fun acc s => if acc.contains s then acc else acc.push s) c.supertypes
+    { c with supertypes := merged }
+  | .addTypes types =>
+    let merged := types.foldl (fun acc t => if acc.contains t then acc else acc.push t) c.types
+    { c with types := merged }
+  | .addSubtypes subtypes =>
+    let merged := subtypes.foldl (fun acc s =>
+      if acc.contains s then acc else acc.push s) c.subtypes
+    { c with subtypes := merged }
+  | .replaceCreatureSubtypes subtypes =>
+    let kept := c.subtypes.filter (!·.isCreatureType)
+    let merged := subtypes.foldl (fun acc s =>
+      if acc.contains s then acc else acc.push s) kept
+    { c with subtypes := merged }
+  | .addColors colors =>
+    if colors.isColorless then c
+    else { c with colorIndicator := some (c.colors.union colors) }
+  | .removeSupertype sup =>
+    { c with supertypes := c.supertypes.filter (· != sup) }
+  | .addKeywords kw =>
+    { c with keywords := KeywordAbility.merge c.keywords kw }
+  | .addAbilities abs =>
+    abs.foldl applyGrantedAbility c
 
 end Game
 

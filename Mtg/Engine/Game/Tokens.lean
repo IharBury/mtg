@@ -132,9 +132,11 @@ def createOneToken (g : Game) (controller : PlayerId) (printed : CardDef)
         | none => g.putObject obj
       let probeObj := (gProbe.findObject? newId).getD obj
       let finalCtrl := obj.controller.getD controller
+      let postAttackTarget := obj.status.attackingTarget
+      let postIsAttacking := postAttackTarget.isSome
       let effectiveAttackTarget : Option AttackTarget :=
         if gProbe.isCreature probeObj then
-          gProbe.resolveEnteringAttackTarget? finalCtrl isAttacking resolvedAttackTarget
+          gProbe.resolveEnteringAttackTarget? finalCtrl postIsAttacking postAttackTarget
         else none
       let obj :=
         if effectiveAttackTarget == obj.status.attackingTarget then
@@ -391,14 +393,6 @@ def predefinedTokenPrinted : PredefinedToken → CardDef
           timing := .sorcery } ] }
   | .vibranium => vibraniumToken
   | .heartwood => heartwoodToken
-
-/-- Apply a unified `GrantedAbility` onto a custom token's printed `CardDef` (CR 111.3). -/
-def applyGrantedAbility (c : CardDef) (ab : GrantedAbility) : CardDef :=
-  match ab with
-  | .keyword kw => { c with keywords := KeywordAbility.add c.keywords kw }
-  | .static s => { c with staticAbilities := c.staticAbilities.push s }
-  | .activated a => { c with activatedAbilities := c.activatedAbilities.push a }
-  | .triggered t => { c with triggeredAbilities := c.triggeredAbilities.push t }
 
 /-- Shared `CardDef` builder for `CustomTokenSpec` given already-evaluated power
 and toughness (CR 111.3 / 111.4 / 111.11), preserving all granted `s.abilities`. -/
@@ -860,40 +854,6 @@ def empowerJace (g : Game) (controller : PlayerId) (n : Nat)
     (chosen : Option ObjectId := none) (cause : Option EventCause := none) : Game :=
   if !g.stillInGame controller then g
   else g.empowerJaceStep controller n .initial chosen cause
-
-/-- Apply a CR 707.9 copy exception to a copied `CardDef`. -/
-def applyCopyModification (c : CardDef) (m : CopyModification) : CardDef :=
-  match m with
-  | .setName name => { c with name }
-  | .setBasePT power toughness =>
-    { c with
-      power := some (.fixed power)
-      toughness := some (.fixed toughness)
-      staticAbilities := c.staticAbilities.filter (!StaticAbility.isPTDefiningCDA ·) }
-  | .addSupertypes sups =>
-    let merged := sups.foldl (fun acc s => if acc.contains s then acc else acc.push s) c.supertypes
-    { c with supertypes := merged }
-  | .addTypes types =>
-    let merged := types.foldl (fun acc t => if acc.contains t then acc else acc.push t) c.types
-    { c with types := merged }
-  | .addSubtypes subtypes =>
-    let merged := subtypes.foldl (fun acc s =>
-      if acc.contains s then acc else acc.push s) c.subtypes
-    { c with subtypes := merged }
-  | .replaceCreatureSubtypes subtypes =>
-    let kept := c.subtypes.filter (!·.isCreatureType)
-    let merged := subtypes.foldl (fun acc s =>
-      if acc.contains s then acc else acc.push s) kept
-    { c with subtypes := merged }
-  | .addColors colors =>
-    if colors.isColorless then c
-    else { c with colorIndicator := some (c.colors.union colors) }
-  | .removeSupertype sup =>
-    { c with supertypes := c.supertypes.filter (· != sup) }
-  | .addKeywords kw =>
-    { c with keywords := KeywordAbility.merge c.keywords kw }
-  | .addAbilities abs =>
-    abs.foldl applyGrantedAbility c
 
 /-- Hydrate a live `EvalEnv` from a serializable `StoredEvalEnv`, defaulting
 `controller`, `chosenX`, `triggerSubjectId`, and `stepEnv` from the current game

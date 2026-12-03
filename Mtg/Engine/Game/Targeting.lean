@@ -107,7 +107,8 @@ private def pushUniqueTarget (acc : Array Target) (t : Target) : Array Target :=
 /-- Resolve conditional domain relaxation (`altDomainIf?`, e.g. Teamwork
 relaxation during CR 601.2b–c, copy retargeting, or resolution). -/
 def effectiveSlotDomain (g : Game) (caster : PlayerId) (slot : TargetSlot)
-    (sourceId : Option ObjectId := none) : TargetDomain :=
+    (sourceId : Option ObjectId := none)
+    (priorTargetSlots : Array (Array Target) := #[]) : TargetDomain :=
   match slot.altDomainIf? with
   | none => slot.domain
   | some (cond, altDomain) =>
@@ -119,7 +120,7 @@ def effectiveSlotDomain (g : Game) (caster : PlayerId) (slot : TargetSlot)
       sourceId.orElse fun _ =>
         (g.proposedSpell.map (·.spellId)).orElse fun _ =>
           copyTargetId?.orElse fun _ => g.resolvingSpell
-    let env : EvalEnv := { controller := caster, sourceId := effSource }
+    let env : EvalEnv := { controller := caster, sourceId := effSource, targetSlots := priorTargetSlots }
     if EvalExpr.evalCondition g env cond then altDomain else slot.domain
 
 /-- Legal targets matching a `TargetDomain` (CR 115.1 / 115.4 / 115.5 / 702.11 / 702.16).
@@ -259,7 +260,9 @@ def legalTargetsForSlot (g : Game) (caster : PlayerId) (slot : TargetSlot)
       let effSource := sourceId.orElse fun _ => (g.proposedSpell.map (·.spellId)).orElse fun _ => g.resolvingSpell
       EvalExpr.evalCondition g { controller := caster, sourceId := effSource, targetSlots := priorTargetSlots } cond
   if !condOk then #[]
-  else g.legalTargetsForDomain caster (g.effectiveSlotDomain caster slot sourceId) sourceId stackSelfId priorTargetSlots
+  else
+    g.legalTargetsForDomain caster
+      (g.effectiveSlotDomain caster slot sourceId priorTargetSlots) sourceId stackSelfId priorTargetSlots
 
 private def targetObject? (g : Game) : Target → Option GameObject
   | .permanent oid | .card oid => g.findObject? oid
@@ -695,9 +698,37 @@ def expandForEachSpec (g : Game) (p : PlayerId) (spec : TargetSpec)
         if mapped.size > 1 then some { c with slots := mapped } else none
       return { slots := outSlots, crossSlotConstraints := outCross }
 
+private def exprMentionsTargetSlotFold : ExprFold Bool := {
+  shortCircuit := id
+  onObjectRef := fun r acc => acc || match r with | .target _ => true | _ => false
+  onPlayerExpr := fun p acc => acc || match p with | .target _ => true | _ => false
+  onObjectExpr := fun o acc => acc || match o with | .target _ | .allTargets => true | _ => false
+}
+
+private partial def targetDomainMentionsTarget : TargetDomain → Bool
+  | .object zs pred =>
+    exprMentionsTargetSlotFold.foldZoneSetSpec false zs ||
+      exprMentionsTargetSlotFold.foldObjectPred false pred
+  | .player pf => exprMentionsTargetSlotFold.foldPlayerFilter false pf
+  | .anyTarget (.otherThan ref) => exprMentionsTargetSlotFold.foldObjectRef false ref
+  | .anyTarget (.filtered op pf) =>
+    exprMentionsTargetSlotFold.foldObjectPred false op ||
+      exprMentionsTargetSlotFold.foldPlayerFilter false pf
+  | .anyTarget .any => false
+  | .stackAbility ctrl src =>
+    exprMentionsTargetSlotFold.foldPlayerFilter false ctrl ||
+      exprMentionsTargetSlotFold.foldObjectPred false src
+  | .anyOf ds => ds.any targetDomainMentionsTarget
+
+private def slotMentionsTarget (s : TargetSlot) : Bool :=
+  targetDomainMentionsTarget s.domain ||
+    (s.onlyIf?.map Condition.mentionsTarget |>.getD false) ||
+    (s.altDomainIf?.map (fun (c, d) => c.mentionsTarget || targetDomainMentionsTarget d) |>.getD false)
+
 /-- Legal targets for a unified `TargetSpec` (CR 115.1 / 115.3 / 115.5 / 601.2c / 603.3d).
 Returns `#[]` when required slots cannot all be filled simultaneously while
-respecting CR 115.3 distinctness and `GroupTargetConstraint`s. -/
+respecting CR 115.3 distinctness, cross-slot `priorTargetSlots` dependencies,
+and `GroupTargetConstraint`s. -/
 @[export mtg_game_legal_targets_for_spec]
 def legalTargetsForSpec (g : Game) (caster : PlayerId) (spec : TargetSpec)
     (sourceId : Option ObjectId := none)
@@ -720,18 +751,101 @@ def legalTargetsForSpec (g : Game) (caster : PlayerId) (spec : TargetSpec)
       let indexed := (List.range minReq).map fun pos => (pos, cands)
       if g.slotAssignmentExists caster sourceId spec indexed #[] then cands else #[]
   | _ =>
-    let slotCands : Array (Array Target) :=
-      spec.slots.map fun s =>
-        let raw := g.legalTargetsForSlot caster s sourceId stackSelfId
-        match s.groupConstraint? with
-        | some gc => raw.filter fun t => g.satisfiesGroupConstraint caster sourceId gc #[t]
-        | none => raw
-    let totalPos := spec.totalPositions
-    let indexed := (List.range totalPos).map fun pos =>
-      (pos, slotCands[spec.slotIndexOfPos pos]!)
-    if g.slotAssignmentExists caster sourceId spec indexed #[] then
-      slotCands.foldl (· ++ ·) #[]
-    else #[]
+    if !spec.slots.any slotMentionsTarget then
+      let slotCands : Array (Array Target) :=
+        spec.slots.map fun s =>
+          let raw := g.legalTargetsForSlot caster s sourceId stackSelfId
+          match s.groupConstraint? with
+          | some gc => raw.filter fun t => g.satisfiesGroupConstraint caster sourceId gc #[t]
+          | none => raw
+      let totalPos := spec.totalPositions
+      let indexed := (List.range totalPos).map fun pos =>
+        (pos, slotCands[spec.slotIndexOfPos pos]!)
+      if g.slotAssignmentExists caster sourceId spec indexed #[] then
+        slotCands.foldl (· ++ ·) #[]
+      else #[]
+    else
+      let staticSlotCands : Array (Array Target) :=
+        spec.slots.map fun s =>
+          if slotMentionsTarget s then #[]
+          else
+            let raw := g.legalTargetsForSlot caster s sourceId stackSelfId
+            match s.groupConstraint? with
+            | some gc => raw.filter fun t => g.satisfiesGroupConstraint caster sourceId gc #[t]
+            | none => raw
+      let candsForSlot (si : Nat) (priorSlots : Array (Array Target)) : Array Target :=
+        let s := spec.slots[si]!
+        if !slotMentionsTarget s then staticSlotCands[si]!
+        else
+          let raw := g.legalTargetsForSlot caster s sourceId stackSelfId priorSlots
+          match s.groupConstraint? with
+          | some gc => raw.filter fun t => g.satisfiesGroupConstraint caster sourceId gc #[t]
+          | none => raw
+      let bucketChosen (chosen : Array (Nat × Target)) : Array (Array Target) := Id.run do
+        let mut out : Array (Array Target) := Array.replicate spec.slots.size #[]
+        for (p, t) in chosen do
+          let si := spec.slotIndexOfPos p
+          if si < out.size then
+            out := out.set! si (out[si]!.push t)
+        return out
+      let totalPos := spec.totalPositions
+      let distinctGrps := spec.distinctPosGroups
+      let rawConstraintGrps := spec.constraintPosGroups
+      let rec go (fuel : Nat) (pos : Nat) (chosen : Array (Nat × Target))
+          (prevSym? : Option (Nat × Nat × Array Target × Nat)) : Option (Array (Nat × Target)) :=
+        match fuel with
+        | 0 => none
+        | fuel + 1 =>
+          if pos ≥ totalPos then some chosen
+          else
+            let si := spec.slotIndexOfPos pos
+            let cands :=
+              if slotMentionsTarget spec.slots[si]! then candsForSlot si (bucketChosen chosen)
+              else staticSlotCands[si]!
+            let startIdx : Nat :=
+              match prevSym? with
+              | some (prevPos, prevSlot, prevPart, prevIdx) =>
+                if prevSlot == si && prevPart == cands &&
+                    distinctGrps.any (fun grp => grp.contains pos && grp.contains prevPos) &&
+                    rawConstraintGrps.all (fun (_, grp) => grp.contains pos == grp.contains prevPos) then
+                  prevIdx + 1
+                else 0
+              | none => 0
+            let compatible (t : Target) : Bool :=
+              chosen.all (fun (j, u) =>
+                !(u == t && distinctGrps.any (fun grp => grp.contains pos && grp.contains j))) &&
+              rawConstraintGrps.all (fun (gc, grp) =>
+                if !grp.contains pos then true
+                else
+                  let inGrp := (chosen.filter fun (j, _) => grp.contains j).map (·.2)
+                  g.satisfiesGroupConstraint caster sourceId gc (inGrp.push t))
+            let trySkip : Option (Array (Nat × Target)) :=
+              if spec.isOptionalPos pos then
+                let nextPos := max (pos + 1) (spec.posRangeOfSlot si).2
+                go fuel nextPos chosen none
+              else none
+            match trySkip with
+            | some ans => some ans
+            | none =>
+              Id.run do
+                for idx in [startIdx : cands.size] do
+                  let t := cands[idx]!
+                  if compatible t then
+                    if let some ans := go fuel (pos + 1) (chosen.push (pos, t)) (some (pos, si, cands, idx)) then
+                      return some ans
+                return none
+      match go (totalPos + 1) 0 #[] none with
+      | none => #[]
+      | some ans =>
+        let ansSlots := bucketChosen ans
+        Id.run do
+          let mut out : Array Target := #[]
+          for si in [0:spec.slots.size] do
+            for t in candsForSlot si ansSlots do
+              out := pushUniqueTarget out t
+          for (_, t) in ans do
+            out := pushUniqueTarget out t
+          return out
 
 /-- Expand `"for each opponent, ..."` and `"for each player, ..."` (`forEach?`)
 slots and `xBound?` count expressions on `e` (CR 601.2c / 602.2b / 603.3d). -/
@@ -748,7 +862,7 @@ expanding `forEach?` slots. -/
 def effectHasEnoughTargets (g : Game) (p : PlayerId) (e : Effect)
     (sourceId : Option ObjectId := none)
     (stackSelfId : Option ObjectId := none) : Bool :=
-  let e := g.expandEachOpponentEffect p e stackSelfId
+  let e := g.expandEachOpponentEffect p e stackSelfId (sourceId := sourceId)
   let spec := e.effectiveTargetSpec
   if spec.isEmpty || e.allowsZeroTargets || spec.allowsZero then true
   else !(g.legalTargetsForSpec p spec sourceId stackSelfId).isEmpty

@@ -15,35 +15,26 @@ namespace Game
 Lawmage grants this to planeswalkers its controller controls, CR 508.1c). -/
 def planeswalkerAttackedByOneAtMost (g : Game) (pw : GameObject) : Bool :=
   let selfEnv : EvalEnv := { controller := (g.controllerOf pw).getD pw.owner, sourceId := some pw.id }
-  let selfCap :=
-    (g.staticAbilities pw).any fun ab =>
-      ab.anyRule fun cond? r =>
-        match r with
-        | .combat (.maxAttackersPerPermanent .self n) =>
-          n ≤ 1 && cond?.all (EvalExpr.evalCondition g selfEnv)
-        | _ => false
-  selfCap ||
+  g.anyBattlefieldStaticRule (fun src srcCtrl outerScope? r =>
+    match r with
+    | .combat (.maxAttackersPerPermanent rs n) =>
+      n ≤ 1 && g.ruleScopeMatches src srcCtrl pw outerScope? rs
+    | _ => false) ||
     g.battlefield.any fun o =>
       let env : EvalEnv := { controller := (g.controllerOf o).getD o.owner, sourceId := some o.id }
-      (g.staticAbilities o).any fun ab =>
-        ab.anyRule (fun cond? r =>
-          match r with
-          | .combat (.maxAttackersPerPermanent (.matching sc) n) =>
-            n ≤ 1 && cond?.all (EvalExpr.evalCondition g env) &&
-              EvalExpr.evalObjectPred g env (.live pw) sc.pred
-          | _ => false) ||
-        match ab with
+      (g.staticAbilities o).any fun
         | .continuous cond? sc mod =>
           cond?.all (EvalExpr.evalCondition g env) &&
             EvalExpr.evalObjectPred g env (.live pw) sc.pred &&
             mod.flatten.any fun
               | .grantStatic sas =>
                 sas.any fun sa =>
-                  sa.anyRule fun c2? r2 =>
-                    match r2 with
-                    | .combat (.maxAttackersPerPermanent .self n) =>
-                      n ≤ 1 && c2?.all (EvalExpr.evalCondition g selfEnv)
-                    | _ => false
+                  sa.anyRuleWithScope fun c2? outer2? r2 =>
+                    outer2?.isNone &&
+                      match r2 with
+                      | .combat (.maxAttackersPerPermanent .self n) =>
+                        n ≤ 1 && c2?.all (EvalExpr.evalCondition g selfEnv)
+                      | _ => false
               | _ => false
         | _ => false
 

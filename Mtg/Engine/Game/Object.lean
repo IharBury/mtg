@@ -328,7 +328,7 @@ inductive ReplacementEffectKind where
   | asEntersChooseAnchor (anchor : String) -- 616.1e / 614.1c / 614.12
   | asEntersChooseNumber (n : Int)        -- 616.1e / 614.1c / 614.12
   | entersUntapped                        -- 616.1e / 614.1c
-  | entersTappedAndAttacking              -- 616.1e / 614.1c
+  | entersTappedAndAttacking (target? : Option AttackTarget := none) -- 616.1e / 614.1c / 508.4
   | saveFromDestroyRemoveCounters (kind : CounterKind) -- 616.1e / 614.1a
   | preventAllDamageToPlayer              -- 615
   | beamMeUpExile                         -- 616.1e / 702.196a

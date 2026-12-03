@@ -663,18 +663,19 @@ partial def move (g : Game) (id : ObjectId) (dest : Zone)
         (g.events.findSomeRev? (·.cause?)).getD resolvedFinalCause
       let baseHappenedCause := happenedCause.unreplaced
       let g : Game :=
-        match (if dest == .battlefield then resolvedAttackTarget else none) with
-        | some tgt =>
-          let curObj := g.object! newId
-          let alone := !g.battlefield.any (fun x => x.id != curObj.id && x.status.attacking)
-          let atkSnap :=
-            { (g.snapshot curObj) with
-              attacking := true
-              attackingTarget := some tgt
-              attackingAlone := alone }
-          g.record (GameEvent.becameAttacking g.turnNumber atkSnap tgt
-            (cause := baseHappenedCause))
-        | none => g
+        match (if dest == .battlefield then fresh.status.attackingTarget else none), g.findObject? newId with
+        | some tgt, some curObj =>
+          if curObj.isOnBattlefield then
+            let alone := !g.battlefield.any (fun x => x.id != curObj.id && x.status.attacking)
+            let atkSnap :=
+              { (g.snapshot curObj) with
+                attacking := true
+                attackingTarget := some tgt
+                attackingAlone := alone }
+            g.record (GameEvent.becameAttacking g.turnNumber atkSnap tgt
+              (cause := baseHappenedCause))
+          else g
+        | _, _ => g
       let g := g.expireLeavingObjectEffectsWithLogs old (preState? := some preMove)
         (skipLogIds := effSkipIds) (includeWhileSource := old.zone == .battlefield)
       let g :=

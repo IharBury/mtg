@@ -454,7 +454,26 @@ def applyEtbReplacements (g : Game) (candidate : GameObject)
                 affectedPlayer := ctrl
                 kind := .entersWithCountersSelf cur.id k (cols.size * sunburstCount)
               }
-        -- 616.1c / 614.12: optional copy-as-enters (`Cursed Mirror`, `Dominion Saboteur`, etc.)
+        -- 616.1c / 614.12: optional copy-as-enters (`Cursed Mirror`, `Dominion Saboteur`,
+        -- `Colossal Clone Master`, `Voq, Torchbearer`, `Ezri Dax, Newly Joined`, etc.)
+        let copyCandidates (copyFilter : ObjectFilter) : Array GameObject := Id.run do
+          let ownerOk (c : GameObject) : Bool :=
+            match copyFilter.zones.owner with
+            | .any => true
+            | .matching pf => board.matchStaticPlayerFilterFull curBf ctrl pf c.owner preBfOk
+            | .ofPlayer pe =>
+              (board.evalStaticPlayerExprL5 curBf ctrl pe preBfOk
+                (some board.snapshotPT) (some board.currentKeywords) none
+                (some board.liveObjectHasExtraKeyword)).contains c.owner
+          let mut out : Array GameObject := #[]
+          for zk in copyFilter.zones.zones do
+            let pool := if zk == .battlefield then board.battlefield else board.zoneObjects zk
+            for c in pool do
+              if (zk != .battlefield || preBfOk c) && c.id != cur.id && ownerOk c &&
+                  board.evalStaticPredFull curBf ctrl c copyFilter.pred preBfOk &&
+                  !out.any (·.id == c.id) then
+                out := out.push c
+          return out
         for sp in flatSelfReps do
           match sp with
           | .asEntersMayCopy copyFilter .untilEndOfTurn _ _ =>
@@ -466,10 +485,9 @@ def applyEtbReplacements (g : Game) (candidate : GameObject)
                   rid.object == some cur.id &&
                     match rid.kind with | .entersAsCopyCreatureUntilEot _ => true | _ => false)
             if !copyDecided then
-              let bfMatches := board.battlefield.filter (fun c =>
-                preBfOk c && board.evalStaticPredFull curBf ctrl c copyFilter.pred preBfOk)
-              if !bfMatches.isEmpty then
-                for c in bfMatches do
+              let matches_ := copyCandidates copyFilter
+              if !matches_.isEmpty then
+                for c in matches_ do
                   specs := specs.push {
                     id := { kind := .entersAsCopyCreatureUntilEot c.id, object := some cur.id, player := some ctrl }
                     source := some cur.id
@@ -484,7 +502,7 @@ def applyEtbReplacements (g : Game) (candidate : GameObject)
                   affectedPlayer := ctrl
                   kind := .declineEntersAsCopy cur.id
                 }
-          | .asEntersMayCopy copyFilter .indefinite _ _ =>
+          | .asEntersMayCopy copyFilter .indefinite mods _ =>
             let idDecline : ReplacementId :=
               { kind := .declineEntersAsCopy, object := some cur.id, player := some ctrl }
             let copyDecided :=
@@ -492,17 +510,17 @@ def applyEtbReplacements (g : Game) (candidate : GameObject)
                 curApplied.any (fun rid =>
                   rid.object == some cur.id && rid.kind == .entersAsCopy)
             if !copyDecided then
-              let bfMatches := board.battlefield.filter (fun c =>
-                preBfOk c && c.id != cur.id && board.evalStaticPredFull curBf ctrl c copyFilter.pred preBfOk)
-              if !bfMatches.isEmpty then
-                for c in bfMatches do
+              let matches_ := copyCandidates copyFilter
+              if !matches_.isEmpty then
+                for c in matches_ do
                   let baseCopy := board.copiableValues c
+                  let modifiedCopy := mods.foldl applyCopyModification baseCopy
                   specs := specs.push {
                     id := { kind := .entersAsCopy, object := some cur.id, grantor := some c.id, player := some ctrl }
                     source := some cur.id
                     controller := some ctrl
                     affectedPlayer := ctrl
-                    kind := .entersAsCopy (some cur.id) baseCopy
+                    kind := .entersAsCopy (some cur.id) modifiedCopy
                   }
                 specs := specs.push {
                   id := idDecline
@@ -555,13 +573,39 @@ def applyEtbReplacements (g : Game) (candidate : GameObject)
                           }
                       | .entersTappedAndAttacking sc =>
                         if board.matchesStaticScopeFull src srcCtrl curBf sc then
-                          specs := specs.push {
-                            id := { kind := .entersTappedAndAttacking, object := some cur.id, grantor := some src.id }
-                            source := some src.id
-                            controller := some srcCtrl
-                            affectedPlayer := ctrl
-                            kind := .entersTappedAndAttacking (some cur.id)
-                          }
+                          let alreadyApplied :=
+                            curApplied.any (fun rid =>
+                              rid.object == some cur.id && rid.grantor == some src.id &&
+                                match rid.kind with | .entersTappedAndAttacking _ => true | _ => false)
+                          if !alreadyApplied then
+                            match cur.status.attackingTarget with
+                            | some existingTgt =>
+                              specs := specs.push {
+                                id := { kind := .entersTappedAndAttacking (some existingTgt), object := some cur.id, grantor := some src.id }
+                                source := some src.id
+                                controller := some srcCtrl
+                                affectedPlayer := ctrl
+                                kind := .entersTappedAndAttacking (some cur.id) (some existingTgt)
+                              }
+                            | none =>
+                              let legalTargets := board.legalEnteringAttackTargets ctrl
+                              if legalTargets.isEmpty then
+                                specs := specs.push {
+                                  id := { kind := .entersTappedAndAttacking none, object := some cur.id, grantor := some src.id }
+                                  source := some src.id
+                                  controller := some srcCtrl
+                                  affectedPlayer := ctrl
+                                  kind := .entersTappedAndAttacking (some cur.id) none
+                                }
+                              else
+                                for tgt in legalTargets do
+                                  specs := specs.push {
+                                    id := { kind := .entersTappedAndAttacking (some tgt), object := some cur.id, grantor := some src.id }
+                                    source := some src.id
+                                    controller := some srcCtrl
+                                    affectedPlayer := ctrl
+                                    kind := .entersTappedAndAttacking (some cur.id) (some tgt)
+                                  }
                       | _ => pure ()
                 | _ => pure ()
         -- Active `ContinuousEffect.replacement` specs targeting `cur.id` (or `none` wildcard)
@@ -658,10 +702,10 @@ def applyEtbReplacements (g : Game) (candidate : GameObject)
           ({ st with cur := { cur with status := { cur.status with chosenNumber := some nv } } }, #[], false)
         | .entersUntapped _ =>
           ({ st with cur := { cur with status := { cur.status with tapped := false } } }, #[], false)
-        | .entersTappedAndAttacking _ =>
+        | .entersTappedAndAttacking _ tgt? =>
           let defTarget : Option AttackTarget :=
             cur.status.attackingTarget.orElse fun _ =>
-              (g.livingOpponents ctrl)[0]?.map (fun opp => .player opp.id)
+              tgt?.bind (fun tgt => board.resolveEnteringAttackTarget? ctrl true (some tgt))
           ({ st with cur := { cur with status := { cur.status with tapped := true, attackingTarget := defTarget } } },
            #[], false)
         | .entersWithCountersSelf _ k n =>
@@ -697,11 +741,15 @@ def applyEtbReplacements (g : Game) (candidate : GameObject)
           match board.findObject? targetId with
           | some target =>
             let baseCopy := board.copiableValues target
+            let tempMods : Array CopyModification :=
+              (flatSelfReps.findSome? fun
+                | .asEntersMayCopy _ .untilEndOfTurn mods _ => some mods
+                | _ => none).getD #[.addKeywords #[Keyword.haste]]
+            let modifiedCopy := tempMods.foldl applyCopyModification baseCopy
             let keepToken := cur.printed.isToken
-            let copyCard : CardDef := { baseCopy with
+            let copyCard : CardDef := { modifiedCopy with
               isToken := keepToken
-              keywords := KeywordAbility.add baseCopy.keywords Keyword.haste
-              otherFace := baseCopy.otherFace.map (fun f => { f with isToken := keepToken }) }
+              otherFace := modifiedCopy.otherFace.map (fun f => { f with isToken := keepToken }) }
             let origPrinted := match st.tempCopy with | some (orig, _) => orig | none => cur.printed
             let cst := cur.status
             let st' :=

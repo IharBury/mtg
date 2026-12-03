@@ -72,53 +72,29 @@ def setUntilEotForm (g : Game) (o : GameObject) (pt : Int × Int)
     g.logMsg msg
 
 /-- Frozen in Ice, or a granted “can't become untapped”, blocks every untap.
-Enchanted River's Grasp only skips the untap step. -/
+Enchanted River's Grasp and Infinite Coursework only skip the untap step. -/
 def hostCantBecomeUntapped (g : Game) (o : GameObject) : Bool :=
-  let frozen :=
-    g.battlefield.any (fun aura =>
-      aura.attachedTo == some o.id &&
-        let env : EvalEnv := { controller := (g.controllerOf aura).getD aura.owner, sourceId := some aura.id }
-        (g.staticAbilities aura).any fun ab =>
-          ab.anyRule fun cond? r =>
-            match r with
-            | .game (.cantBecomeUntapped .self) => cond?.all (EvalExpr.evalCondition g env)
-            | _ => false)
-  let selfLocked :=
-    let env : EvalEnv := { controller := (g.controllerOf o).getD o.owner, sourceId := some o.id }
-    (g.staticAbilities o).any fun ab =>
-      ab.anyRule fun cond? r =>
-        match r with
-        | .game (.cantBecomeUntapped .self) => cond?.all (EvalExpr.evalCondition g env)
-        | _ => false
-  let peerLocked :=
-    g.battlefield.any fun src =>
-      let env : EvalEnv := { controller := (g.controllerOf src).getD src.owner, sourceId := some src.id }
-      (g.staticAbilities src).any fun ab =>
-        ab.anyRule fun cond? r =>
-          match r with
-          | .game (.cantBecomeUntapped (.matching sc)) =>
-            cond?.all (EvalExpr.evalCondition g env) &&
-              EvalExpr.evalObjectPred g env (.live o) sc.pred
-          | _ => false
+  let staticLocked :=
+    g.anyBattlefieldStaticRule fun src srcCtrl outerScope? r =>
+      match r with
+      | .game (.cantBecomeUntapped rs) => g.ruleScopeMatches src srcCtrl o outerScope? rs
+      | _ => false
   let granted :=
     (g.cantUntapGrantedBy o).any (fun sid =>
       match g.findObject? sid with
       | some src => src.isOnBattlefield
       | none => false)
-  frozen || selfLocked || peerLocked || granted
+  staticLocked || granted
 
-/-- Enchanted River's Grasp: doesn't untap during its controller's untap step. -/
+/-- Static rule preventing `o` from untapping during its controller's untap step
+(CR 502.3; e.g. Enchanted River's Grasp, Infinite Coursework). -/
 def hostSkipsUntapStep (g : Game) (o : GameObject) : Bool :=
-  g.battlefield.any (fun aura =>
-    aura.attachedTo == some o.id &&
-      let env : EvalEnv := { controller := (g.controllerOf aura).getD aura.owner, sourceId := some aura.id }
-      (g.staticAbilities aura).any fun ab =>
-        ab.anyRule fun cond? r =>
-          match r with
-          | .game (.doesntUntapDuringUntapStep .self unlessCond?) =>
-            cond?.all (EvalExpr.evalCondition g env) &&
-              !(unlessCond?.any (EvalExpr.evalCondition g env))
-          | _ => false)
+  g.anyBattlefieldStaticRule fun src srcCtrl outerScope? r =>
+    match r with
+    | .game (.doesntUntapDuringUntapStep rs unlessCond?) =>
+      g.ruleScopeMatches src srcCtrl o outerScope? rs &&
+        !(unlessCond?.any (fun u => g.evalStaticCondFull src srcCtrl u))
+    | _ => false
 
 /-- Run one CR 616.1 replacement step for untapping `o` (CR 122.1d: "If a
 permanent with a stun counter on it would become untapped, instead remove a

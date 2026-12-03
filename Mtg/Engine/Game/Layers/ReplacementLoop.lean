@@ -484,6 +484,7 @@ explicit `g.replacementOrder` preference is set. -/
 def replacementPairCommutes (a b : ReplacementOrPrevention) : Bool :=
   let isTapOrCounter616e : ReplacementKind → Bool
     | .entersTappedSelf _
+    | .entersTappedAndAttacking ..
     | .entersTappedDeclinePayLife _ | .entersUntappedPayLife ..
     | .entersTappedDeclineBehold _ | .entersUntappedBehold ..
     | .entersTappedDeclineRevealHand _ | .entersUntappedRevealHand ..
@@ -497,6 +498,7 @@ def replacementPairCommutes (a b : ReplacementOrPrevention) : Bool :=
     | _ => false
   let isTap616e : ReplacementKind → Bool
     | .entersTappedSelf _
+    | .entersTappedAndAttacking ..
     | .entersTappedDeclinePayLife _ | .entersUntappedPayLife ..
     | .entersTappedDeclineBehold _ | .entersUntappedBehold ..
     | .entersTappedDeclineRevealHand _ | .entersUntappedRevealHand .. => true
@@ -519,6 +521,8 @@ def replacementPairCommutes (a b : ReplacementOrPrevention) : Bool :=
     else
       match sa.kind, sb.kind with
       | .entersTappedSelf _, .entersTappedSelf _
+      | .entersTappedSelf _, .entersTappedAndAttacking ..
+      | .entersTappedAndAttacking .., .entersTappedSelf _
       | .entersTappedSelf _, .entersUntappedPayLife ..
       | .entersUntappedPayLife .., .entersTappedSelf _
       | .entersTappedSelf _, .entersTappedDeclinePayLife _
