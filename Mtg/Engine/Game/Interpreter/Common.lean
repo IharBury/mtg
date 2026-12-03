@@ -160,66 +160,33 @@ def buildLegalTargetSlots (g : Game) (controller : PlayerId) (spec : TargetSpec)
   let stackSelf := g.resolvingAbility.orElse (fun _ => g.resolvingSpell)
   if spec.slots.isEmpty then
     return (#[targets], #[])
+  let posIndices := Game.activeTargetPosIndices spec targets skipped
+  let announcedSlots := Game.targetSlotsForPosIndices spec posIndices targets
   let numSlots := spec.slots.size
-  let announcedSlots : Array (Array Target) := Id.run do
-    let mut ann : Array (Array Target) := #[]
-    let mut apos : Nat := 0
-    for i in [0:numSlots] do
-      let slot := spec.slots[i]!
-      if skipped.contains i then
-        ann := ann.push #[]
-      else
-        let maxTake : Nat :=
-          if i + 1 == numSlots then targets.size - apos
-          else
-            match slot.count with
-            | .exact n | .upTo n => n
-            | .between _ hi => hi
-            | .anyNumber | .exactX | .upToX => targets.size - apos
-        let take := min maxTake (targets.size - apos)
-        ann := ann.push (targets.extract apos (apos + take))
-        apos := apos + take
-    return ann
-  let mut slotsOut : Array (Array Target) := #[]
+  let mut slotsOut : Array (Array Target) := Array.replicate numSlots #[]
   let mut illegals : Array Target := #[]
-  let mut pos : Nat := 0
-  for i in [0:numSlots] do
-    let slot := spec.slots[i]!
-    if skipped.contains i then
-      slotsOut := slotsOut.push #[]
+  let isLegalInSlot (slot : TargetSlot) (t : Target) : Bool :=
+    let legal := g.legalTargetsForSlot controller slot sourceId stackSelf announcedSlots
+    legal.contains t ||
+      (g.stack.isEmpty && slot.targetsStackSpell &&
+        match t with
+        | .card id => (g.findObject? id).any (·.zone == .stack)
+        | _ => false)
+  for idx in [0:targets.size] do
+    let t := targets[idx]!
+    let pos := posIndices[idx]?.getD idx
+    let si := if !spec.isMultiSlot then 0 else spec.slotIndexOfPos pos
+    let slot := spec.slots[si]?.getD (spec.slotAtPos pos)
+    if isLegalInSlot slot t then
+      if si < slotsOut.size then
+        slotsOut := slotsOut.set! si (slotsOut[si]!.push t)
+    else if skipped.isEmpty && spec.isMultiSlot && slot.allowsZero &&
+        si + 1 < numSlots && slotsOut[si]!.isEmpty &&
+        (announcedSlots[si + 1]?.getD #[]).isEmpty &&
+        isLegalInSlot spec.slots[si + 1]! t then
+      slotsOut := slotsOut.set! (si + 1) (slotsOut[si + 1]!.push t)
     else
-      let maxTake : Nat :=
-        if i + 1 == numSlots then targets.size - pos
-        else
-          match slot.count with
-          | .exact n | .upTo n => n
-          | .between _ hi => hi
-          | .anyNumber | .exactX | .upToX => targets.size - pos
-      let legal := g.legalTargetsForSlot controller slot sourceId stackSelf announcedSlots
-      let isLegalTarget (t : Target) : Bool :=
-        legal.contains t ||
-          (g.stack.isEmpty && slot.targetsStackSpell &&
-            match t with
-            | .card id => (g.findObject? id).any (·.zone == .stack)
-            | _ => false)
-      let skippedImplicitly : Bool :=
-        slot.allowsZero && targets.size - pos < numSlots - i && i + 1 < numSlots && pos < targets.size &&
-          !isLegalTarget targets[pos]! &&
-          (g.legalTargetsForSlot controller spec.slots[i + 1]! sourceId stackSelf announcedSlots).contains targets[pos]!
-      if skippedImplicitly then
-        slotsOut := slotsOut.push #[]
-      else
-        let mut slotLegal : Array Target := #[]
-        let take := min maxTake (targets.size - pos)
-        for _ in [0:take] do
-          if pos < targets.size then
-            let t := targets[pos]!
-            pos := pos + 1
-            if isLegalTarget t then
-              slotLegal := slotLegal.push t
-            else
-              illegals := illegals.push t
-        slotsOut := slotsOut.push slotLegal
+      illegals := illegals.push t
   return (slotsOut, illegals)
 
 /-! ### Evaluation Helpers for `InterpCtx` -/

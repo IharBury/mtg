@@ -25,7 +25,7 @@ def triggerModesOf (_g : Game) (obj : GameObject) : Array Effect :=
 
 /-- Whether `p` may choose this mode of a triggered ability (CR 603.3c / 700.2b / 115.5). -/
 def triggerModeChoosable (g : Game) (p : PlayerId) (obj : GameObject) (e : Effect) : Bool :=
-  let e := g.expandEachOpponentEffect p e (some obj.id)
+  let e := g.expandEachOpponentEffect p e (some obj.id) (sourceId := obj.sourceId)
   let spec := e.targets
   let stackSelf := if obj.zone == .stack then some obj.id else none
   let divOk :=

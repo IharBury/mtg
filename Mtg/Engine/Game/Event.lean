@@ -102,8 +102,8 @@ inductive ReplacementKind where
   | asEntersChooseNumber (object : ObjectId) (n : Int)
   /-- CR 616.1e / 614.1c: Causes `object` to enter untapped. -/
   | entersUntapped (object : Option ObjectId)
-  /-- CR 616.1e / 614.1c: Causes `object` to enter tapped and attacking. -/
-  | entersTappedAndAttacking (object : Option ObjectId)
+  /-- CR 616.1e / 614.1c / 508.4: Causes `object` to enter tapped and attacking `target?`. -/
+  | entersTappedAndAttacking (object : Option ObjectId) (target? : Option AttackTarget := none)
   /-- CR 616.1e / 614.1a: Removes a `kind` counter from `object` instead of destroying it. -/
   | saveFromDestroyRemoveCounters (object : ObjectId) (kind : CounterKind)
   /-- CR 616.1e / 614.1c / 614.12: Intrinsic enters-with-counters replacement on `object`. -/

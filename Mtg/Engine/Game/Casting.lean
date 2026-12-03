@@ -583,7 +583,8 @@ def validateFrontFaceCast (g : Game) (p : PlayerId) (card : GameObject) (face : 
   else
     let tcs := g.evalLayer3 card
     let eff? := face.spellEffect.map (fun e =>
-      g.expandEachOpponentEffect p (if tcs.isEmpty then e else TextChange.applyEffect tcs e))
+      g.expandEachOpponentEffect p (if tcs.isEmpty then e else TextChange.applyEffect tcs e)
+        (sourceId := some checkId))
     let reqTarget := eff?.map (·.requiresTarget) |>.getD face.requiresTarget
     if reqTarget && !face.allowsZeroTargets &&
         !g.castFaceHasLegalTarget p face tcs (some checkId) then
@@ -638,7 +639,8 @@ def canCastAdventure (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
         face.allowsZeroTargets
     else
       let eff? := face.spellEffect.map (fun e =>
-        g.expandEachOpponentEffect p (if tcs.isEmpty then e else TextChange.applyEffect tcs e))
+        g.expandEachOpponentEffect p (if tcs.isEmpty then e else TextChange.applyEffect tcs e)
+          (sourceId := some o.id))
       let reqTarget := eff?.map (·.requiresTarget) |>.getD face.requiresTarget
       if reqTarget then
         face.allowsZeroTargets || g.castFaceHasLegalTarget p face tcs (some o.id)

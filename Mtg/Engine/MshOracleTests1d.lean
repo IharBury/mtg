@@ -799,7 +799,7 @@ def blackGateTieChoosesPlayerOk : Bool :=
   | .resolutionChoice ⟨0⟩ (.chooseOption (.player players (some id) _)) =>
     id == bears.id && players.size == 2 &&
       (let g0 := mustApply g ⟨0⟩ (.chooseMode 1)
-       g0.cantBeBlockedByPlayer (namedPermanent g0 "Grizzly Bears") == some ⟨1⟩)
+       g0.cantBeBlockedByPlayer (namedPermanent g0 "Grizzly Bears") == #[⟨1⟩])
   | _ => false
 
 #guard blackGateTieChoosesPlayerOk

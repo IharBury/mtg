@@ -118,6 +118,7 @@ private def applyActionFor (g : Game) (p : PlayerId) : Action → Except String 
           match c.kind with
           | .entersUntappedPayLife _ | .entersUntappedBehold _ _
           | .entersUntappedRevealHand _ | .entersAsCopyCreatureUntilEot _ => true
+          | .entersAsCopy => c.grantor.isSome
           | _ => false) with
       | some id => g.chooseReplacement p id
       | none => throw "Nothing to accept now"
@@ -142,7 +143,10 @@ private def applyActionFor (g : Game) (p : PlayerId) : Action → Except String 
       | #[tid] =>
         match choices.find? (fun c =>
             match c.kind with
+            | .entersAsCopy => c.grantor == some tid
             | .entersAsCopyCreatureUntilEot cid => cid == tid
+            | .entersTappedAndAttacking (some (.planeswalker pid)) => pid == tid
+            | .entersTappedAndAttacking (some (.battle bid)) => bid == tid
             | .entersUntappedBehold bid _ => bid == tid
             | .entersUntappedRevealHand rid => rid == tid
             | .asEntersAttachAura hid => hid == tid

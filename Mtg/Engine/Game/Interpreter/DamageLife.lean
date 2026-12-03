@@ -48,11 +48,10 @@ def dealDamageBatchStep (g : Game) (ctx : InterpCtx)
         match slotIdx? with
         | none => true
         | some si =>
-          if logIllegalSlot then g.targetLegalAt ctx.controller ctx.targetSpec si r ctx.sourceId
-          else
-            match ctx.targetSpec.slots[si]? with
-            | some slot => (g.legalTargetsForSlot ctx.controller slot ctx.sourceId stackSelf).contains r
-            | none => true
+          match ctx.targetSpec.slots[si]? with
+          | some slot =>
+            (g.legalTargetsForSlot ctx.controller slot ctx.sourceId stackSelf ctx.targetSlots).contains r
+          | none => true
       if !legal then
         if logIllegalSlot then g := g.illegalAbilityTarget r
       else

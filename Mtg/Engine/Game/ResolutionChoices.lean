@@ -1714,7 +1714,7 @@ private def answerChooseOption (g : Game) (p : PlayerId) (resolvingForObj : Opti
           let sorted := picked.qsort (· < ·)
           let g := g.record (GameEvent.announced g.turnNumber obj.id (modes := sorted))
           let g := g.record (GameEvent.facedDilemma g.turnNumber p (source? := some obj.id))
-          match combineTriggerModes (modes.map (fun m => g.expandEachOpponentEffect p m (some obj.id))) sorted with
+          match combineTriggerModes (modes.map (fun m => g.expandEachOpponentEffect p m (some obj.id) (sourceId := obj.sourceId))) sorted with
           | none => g.finishResolutionChoice
           | some eff =>
             let g := g.changeObject obj.id (.abilityEffect (some eff))
@@ -1781,7 +1781,7 @@ private def answerChooseOption (g : Game) (p : PlayerId) (resolvingForObj : Opti
             match (g.triggerModesOf obj)[idx]? with
             | some m =>
               if m.requiresTarget then
-                let eff := g.expandEachOpponentEffect p m (some obj.id)
+                let eff := g.expandEachOpponentEffect p m (some obj.id) (sourceId := obj.sourceId)
                 g.changeObject obj.id (.abilityEffect (some eff))
               else g
             | none => g

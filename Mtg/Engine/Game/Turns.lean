@@ -459,29 +459,10 @@ def untapStepPermanents (g : Game) (ids : Array ObjectId) : Game :=
         -- visible in the demo before the zone reprint.
         let isOwn := g.controlledBy o ap
         let isOtherClock := !isOwn && g.untapsDuringOtherUntapStep o ap
-        let skipsUntapRule :=
-          let selfEnv : EvalEnv := { controller := (g.controllerOf o).getD o.owner, sourceId := some o.id }
-          (g.staticAbilities o).any (fun ab =>
-            ab.anyRule fun cond? r =>
-              match r with
-              | .game (.doesntUntapDuringUntapStep .self unlessCond?) =>
-                cond?.all (EvalExpr.evalCondition g selfEnv) &&
-                  !(unlessCond?.any (EvalExpr.evalCondition g selfEnv))
-              | _ => false) ||
-          g.battlefield.any (fun src =>
-            let env : EvalEnv := { controller := (g.controllerOf src).getD src.owner, sourceId := some src.id }
-            (g.staticAbilities src).any fun ab =>
-              ab.anyRule fun cond? r =>
-                match r with
-                | .game (.doesntUntapDuringUntapStep (.matching sc) unlessCond?) =>
-                  cond?.all (EvalExpr.evalCondition g env) &&
-                    !(unlessCond?.any (EvalExpr.evalCondition g env)) &&
-                    EvalExpr.evalObjectPred g env (.live o) sc.pred
-                | _ => false)
         let exertedForAp := o.status.exertedUntilNextUntapOf.contains ap
         let skipUntap :=
           !o.isOnBattlefield || (!isOwn && !isOtherClock) ||
-          (isOwn && (skipsUntapRule || g.hostSkipsUntapStep o)) ||
+          (isOwn && g.hostSkipsUntapStep o) ||
           exertedForAp ||
           g.hostCantBecomeUntapped o
         if o.status.tapped && !skipUntap then

@@ -641,16 +641,23 @@ def anyReplacement (ab : StaticAbility) (p : Option Condition → StaticReplacem
   | .replacement cond? spec => spec.flatten.any (p cond?)
   | _ => false
 
-/-- True when `ab` contains a `RuleModification` matching `p` (including inside
-`ContinuousModification.applyRule`). -/
-def anyRule (ab : StaticAbility) (p : Option Condition → RuleModification → Bool) : Bool :=
+/-- True when `ab` contains a `RuleModification` matching `p`, passing the enclosing
+`Option ObjectFilter` scope (`none` for `.ruleModifying`, `some sc` for `.continuous`). -/
+def anyRuleWithScope (ab : StaticAbility)
+    (p : Option Condition → Option ObjectFilter → RuleModification → Bool) : Bool :=
   match ab with
-  | .ruleModifying cond? rule => rule.flatten.any (p cond?)
-  | .continuous cond? _ mod =>
+  | .ruleModifying cond? rule => rule.flatten.any (p cond? none)
+  | .continuous cond? sc mod =>
     mod.flatten.any fun
-      | .applyRule r => r.flatten.any (p cond?)
+      | .applyRule r => r.flatten.any (p cond? (some sc))
       | _ => false
   | _ => false
+
+/-- True when `ab` contains a `RuleModification` matching `p` (ignoring any enclosing
+`.continuous` object scope; use `anyRuleWithScope` or `Game.ruleScopeMatches` for
+`StaticSubject`-bearing object rules). -/
+def anyRule (ab : StaticAbility) (p : Option Condition → RuleModification → Bool) : Bool :=
+  ab.anyRuleWithScope fun cond? _ r => p cond? r
 
 /-- True when `scope` is the canonical self filter. -/
 def isScopeSelf (sc : ObjectFilter) : Bool :=

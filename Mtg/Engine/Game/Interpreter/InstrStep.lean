@@ -1111,7 +1111,7 @@ def stepInterpInstr (g : Game) (ctx : InterpCtx) (queue : Array Instruction)
           let sorted := chosenModes.qsort (· < ·)
           let stackSelf := g.resolvingAbility.orElse (fun _ => g.resolvingSpell)
           let pickedModes := sorted.filterMap fun mi =>
-            spec.modes[mi]?.map fun m => g.expandEachOpponentEffect ctx.controller m stackSelf
+            spec.modes[mi]?.map fun m => g.expandEachOpponentEffect ctx.controller m stackSelf (sourceId := ctx.sourceId)
           let ctx :=
             if !ctx.targets.isEmpty then
               let combinedSlots := pickedModes.foldl (fun acc m => acc ++ m.targets.slots) #[]

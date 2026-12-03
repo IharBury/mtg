@@ -163,9 +163,10 @@ def evalSpellModes (g : Game) (p : PlayerId) (spell : GameObject) : Array Effect
   let bc := g.baseCard spell
   let tcs := g.evalLayer3 spell
   let stackId := if spell.zone == .stack then some spell.id else none
+  let srcId := spell.sourceId.orElse (fun _ => some spell.id)
   bc.modes.map fun e =>
     let m := if tcs.isEmpty then e else TextChange.applyEffect tcs e
-    g.expandEachOpponentEffect p m stackId
+    g.expandEachOpponentEffect p m stackId (sourceId := srcId)
 
 /-- Spell effect of `o` after a modal choice, if one has been announced (CR 700.2),
 after Layer 1 copy and Layer 3 text-changing effects (CR 612 / 613.1c).
@@ -213,6 +214,7 @@ def legalTargetsForFace (g : Game) (p : PlayerId) (c : CardDef)
     (sourceId : Option ObjectId := none) : Array Target :=
   let evalEff (e : Effect) : Effect :=
     g.expandEachOpponentEffect p (if tcs.isEmpty then e else TextChange.applyEffect tcs e)
+      (sourceId := sourceId)
   let modes := c.modes
   if c.isModal && chosenMode.isNone then
     modes.foldl (fun acc e => acc ++ g.legalTargets p (evalEff e) sourceId) #[]
@@ -249,6 +251,7 @@ def kickedFaceHasLegalTarget (g : Game) (p : PlayerId) (c : CardDef)
     else
       let k := kickedSpellEffect e
       let k' := g.expandEachOpponentEffect p (if tcs.isEmpty then k else TextChange.applyEffect tcs k)
+        (sourceId := sourceId)
       !k'.requiresTarget || k'.targets.allowsZero ||
         g.effectHasEnoughTargets p k' sourceId
   | _, _ => false
@@ -258,7 +261,7 @@ def kickedFaceHasLegalTarget (g : Game) (p : PlayerId) (c : CardDef)
 def modeIsChoosable (g : Game) (p : PlayerId) (e : Effect)
     (sourceId : Option ObjectId := none)
     (stackSelfId : Option ObjectId := none) : Bool :=
-  let e := g.expandEachOpponentEffect p e stackSelfId
+  let e := g.expandEachOpponentEffect p e stackSelfId (sourceId := sourceId)
   !e.requiresTarget || e.targets.allowsZero ||
     g.effectHasEnoughTargets p e sourceId stackSelfId
 
@@ -648,6 +651,48 @@ def targetLogName (g : Game) : Target → String
     | some o => g.name o
     | none => toString oid
 
+/-- Reconstruct the active flat target positions corresponding to `targets` under
+`spec` and `skipped` (CR 601.2c / 608.2b). On live announcements (`!skipped.isEmpty`
+or `targets.size ≥ spec.totalPositions`), filters `0 .. spec.totalPositions` by
+`!skipped.contains ·` (preserving variable-count slots such as Thorin's `#[0, 100]`
+/ `#[100]` and Common Goal's `#[0, 2]`). On compact synthetic direct calls with
+`skipped = #[]` and `targets.size < spec.totalPositions`, assigns slots sequentially
+while reserving `minCount` positions for later slots. -/
+def activeTargetPosIndices (spec : TargetSpec) (targets : Array Target)
+    (skipped : Array Nat := #[]) : Array Nat :=
+  if spec.slots.isEmpty then #[]
+  else if !spec.isMultiSlot then
+    (List.range targets.size).toArray
+  else if !skipped.isEmpty || targets.size >= spec.totalPositions then
+    let filtered := (List.range spec.totalPositions).toArray.filter (fun s => !skipped.contains s)
+    if filtered.size == targets.size then filtered
+    else
+      let totalPos := targets.size + skipped.size
+      ((List.range totalPos).filter (fun s => !skipped.contains s)).toArray
+  else
+    Id.run do
+      let numSlots := spec.slots.size
+      let mut suffixMin : Array Nat := Array.replicate (numSlots + 1) 0
+      for k in [0:numSlots] do
+        let i := numSlots - 1 - k
+        suffixMin := suffixMin.set! i (suffixMin[i + 1]! + spec.slots[i]!.minCount)
+      let mut out : Array Nat := #[]
+      let mut rem := targets.size
+      let mut cursor : Nat := 0
+      for i in [0:numSlots] do
+        let s := spec.slots[i]!
+        let w := s.width
+        let reserve := suffixMin[i + 1]!
+        let avail := rem - min rem reserve
+        let take :=
+          if i + 1 == numSlots then min w rem
+          else min w avail
+        for off in [0:take] do
+          out := out.push (cursor + off)
+        rem := rem - take
+        cursor := cursor + w
+      return out
+
 /-- Bucket `targets` into `spec.slots` indices using `posIndices` so cross-slot
 filters such as `controlledBy (.opponent, .matchesExpr (.target 0))` see prior
 slots during validation and retargeting. -/
@@ -659,6 +704,49 @@ def targetSlotsForPosIndices (spec : TargetSpec) (posIndices : Array Nat)
     if si < out.size then
       out := out.set! si (out[si]!.push targets[idx]!)
   return out
+
+/-- CR 608.2b / 115.1c: true when `targets` is non-empty, `spec` has targets,
+and every announced target is illegal for its own non-skipped instance of
+“target” (checking `sourceId` for CR 702.16b protection and “another” rules) or
+every remaining target group fails its `GroupTargetConstraint`. -/
+def targetsAllIllegalForSpec (g : Game) (controller : PlayerId)
+    (spec : TargetSpec) (targets : Array Target)
+    (skippedOptionalSlots : Array Nat := #[])
+    (sourceId : Option ObjectId := none)
+    (stackSelfId : Option ObjectId := none) : Bool :=
+  if spec.isEmpty || targets.isEmpty then false
+  else
+    let posIndices := activeTargetPosIndices spec targets skippedOptionalSlots
+    let announcedSlots := targetSlotsForPosIndices spec posIndices targets
+    let survivingPairs : Array (Nat × Target) :=
+      (List.range targets.size).toArray.filterMap fun i =>
+        let t := targets[i]!
+        let pos := posIndices[i]?.getD i
+        let slot := spec.slotAtPos pos
+        let legal := g.legalTargetsForSlot controller slot sourceId stackSelfId announcedSlots
+        if legal.contains t then some (pos, t)
+        else if skippedOptionalSlots.isEmpty && spec.isMultiSlot && slot.allowsZero &&
+            spec.slotIndexOfPos pos + 1 < spec.slots.size &&
+            (announcedSlots[spec.slotIndexOfPos pos + 1]?.getD #[]).isEmpty then
+          let nextSi := spec.slotIndexOfPos pos + 1
+          let nextLegal := g.legalTargetsForSlot controller spec.slots[nextSi]! sourceId stackSelfId announcedSlots
+          if nextLegal.contains t then some ((spec.posRangeOfSlot nextSi).1, t)
+          else none
+        else none
+    if survivingPairs.isEmpty then true
+    else
+      let badConstraintPositions : Array Nat :=
+        spec.constraintPosGroups.foldl (fun acc (gc, grp) =>
+          let picked :=
+            if !spec.isMultiSlot then survivingPairs.map Prod.snd
+            else survivingPairs.filterMap fun (s, t) => if grp.contains s then some t else none
+          if picked.isEmpty then acc
+          else if g.satisfiesGroupConstraint controller sourceId gc picked then acc
+          else acc ++ grp) #[]
+      if !spec.isMultiSlot then
+        !badConstraintPositions.isEmpty
+      else
+        (survivingPairs.filter fun (s, _) => !badConstraintPositions.contains s).isEmpty
 
 /-- Whether `candidate` is a legal complete target array for stack entry `e` /
 `obj` with targeting shape `spec` (CR 115.3 / 115.7a,d / 707.10c): preserves
