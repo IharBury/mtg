@@ -95,7 +95,7 @@ def declareAttackers (g : Game) (p : PlayerId) (ids : Array ObjectId)
         | none => g.resolveAttackDestination p want
       if g.playerCantAttackTarget p dest pw?.isSome then
         throw s!"{(g.player p).name} can't attack {(g.player dest).name}"
-      if g.creatureCantAttackDest o dest pw?.isSome then
+      if g.creatureCantAttackDest o dest pw?.isSome pw? then
         throw s!"{g.name o} can't attack {(g.player dest).name}"
       if pw?.isNone && g.hasFlying o && g.leftoverFlyingRestriction dest then
         throw s!"{g.name o} can't attack {(g.player dest).name}"
@@ -162,7 +162,7 @@ def declareAttackers (g : Game) (p : PlayerId) (ids : Array ObjectId)
             g.isPlaneswalker pw &&
               !(g.cantAttackJace p pw) &&
               !g.playerCantAttackTarget p pl.id true &&
-              !g.creatureCantAttackDest o pl.id true &&
+              !g.creatureCantAttackDest o pl.id true (some pw) &&
               !(g.planeswalkerAttackedByOneAtMost pw &&
                 g.battlefield.any (fun a =>
                   a.status.attacking && a.status.attackingPlaneswalker? == some pw.id))

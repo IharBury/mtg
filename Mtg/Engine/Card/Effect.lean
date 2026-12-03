@@ -181,7 +181,7 @@ private def couldAddManaFold : AstFold Bool := {
       | .player (.addMana _ _) => true
       | _ => false
   skipInstructionChildren := fun
-    | .create _ | .installEffect _ => true
+    | .create _ | .installEffect _ | .queueReflexiveTrigger _ => true
     | _ => false
 }
 
@@ -204,42 +204,78 @@ private def objReadsLibraryFold : ExprFold Bool := {
 private def objExprReadsLibrary (obj : ObjectExpr) : Bool :=
   objReadsLibraryFold.foldObjectExpr false obj
 
+private def destIsLibrary : DestZoneSpec → Bool
+  | .library .. => true
+  | _ => false
+
+/-- True when an `.inspectLibrary` instruction moves any card to or from a library
+(CR 605.1a). Pure look/reveal/reorder operations (e.g. `.topCards` with `.none`
+action and library-internal rest placement) return `false`. -/
+private def inspectMovesLibrary (spec : InspectLibrarySpec) : Bool :=
+  let fromOutside :=
+    match spec.source with
+    | .outsideTheGame _ _ => true
+    | _ => false
+  let actionMoves :=
+    match spec.action with
+    | .none => false
+    | .takeMatching _ _ dest _ _ _
+    | .moveAll dest _ _
+    | .distributeEachOpponent dest _ =>
+      if fromOutside then destIsLibrary dest else !destIsLibrary dest
+    | .splitIntoPiles _ _ _ d1 d2 =>
+      if fromOutside then destIsLibrary d1 || destIsLibrary d2
+      else !destIsLibrary d1 || !destIsLibrary d2
+  let restMoves :=
+    match spec.rest with
+    | .graveyard | .exile => !fromOutside
+    | .leaveInPlace | .topAnyOrder | .bottomRandom | .bottomAnyOrder | .shuffleIntoLibrary => false
+  match spec.source with
+  | .millCards _ _ => true
+  | .revealUntil _ _ _ true => true
+  | _ => actionMoves || restMoves
+
 private def movesToOrFromLibraryFold : AstFold Bool := {
   expr := { shortCircuit := id }
   onInstruction := fun instr acc =>
     acc || match instr with
-      | .moveZone objs dest _ _ =>
-        let toLib := match dest with | .library .. => true | _ => false
-        toLib || objExprReadsLibrary objs
+      | .moveZone objs dest _ _ => destIsLibrary dest || objExprReadsLibrary objs
       | .player (.drawCards _ (.const 0)) => false
       | .player (.drawCards _ _) => true
       | .player (.surveil _ _) => true
-      | .player (.inspectLibrary spec) =>
-        match spec.source with
-        | .outsideTheGame _ _ => false
-        | _ => true
-      | .player (.searchLibrary spec) => spec.zones.zones.contains .library
+      | .player (.inspectLibrary spec) => inspectMovesLibrary spec
+      | .player (.searchLibrary spec) =>
+        spec.zones.zones.contains .library || destIsLibrary spec.dest ||
+          spec.secondDest?.any (fun (d, _) => destIsLibrary d)
       | .player (.explore _) => true
       | .player (.connive _) => true
       | .player (.discover _ _) => true
+      | .optional _ (some cost) _ _ _ => cost.movesToOrFromLibrary
+      | .unlessPays _ cost _ => cost.movesToOrFromLibrary
       | _ => false
   skipInstructionChildren := fun
-    | .create _ | .installEffect _ => true
+    | .create _ | .installEffect _ | .queueReflexiveTrigger _ => true
     | _ => false
 }
 
 /-- True when executing `i` includes instructions to move a card to or from a
 library, which disqualifies an activated ability from being a mana ability under
-the 25 September 2026 update to CR 605.1a. `.scry` reorders cards within a library
-without moving cards to or from it and returns `false`. -/
+the 25 September 2026 update to CR 605.1a. `.scry` and pure look/reveal library
+inspections reorder cards within a library without moving cards to or from it
+and return `false`. -/
 def movesToOrFromLibrary (i : Instruction) : Bool :=
   movesToOrFromLibraryFold.foldInstruction false i
 
-/-- True when `i` is a bare no-op (`.noop`, empty `.seq`, or empty `.chooseModes`). -/
+/-- True when `i` is a no-op (`.noop`, empty/all-noop combinators, or empty/all-noop modes). -/
 partial def doesNothing : Instruction → Bool
   | .noop => true
   | .seq steps => steps.isEmpty || steps.all doesNothing
-  | .chooseModes spec => spec.modes.isEmpty
+  | .bind _ step cont => doesNothing step && doesNothing cont
+  | .ifCond _ t f => doesNothing t && doesNothing f
+  | .optional _ cost? y n _ => cost?.isNone && doesNothing y && doesNothing n
+  | .unlessPays _ _ u => doesNothing u
+  | .forEach _ _ body => doesNothing body
+  | .chooseModes spec => spec.modes.isEmpty || spec.modes.all (fun m => doesNothing m.body)
   | _ => false
 
 end Instruction
@@ -264,13 +300,24 @@ def targetCount (e : Effect) : Nat :=
 def requiresTarget (e : Effect) : Bool :=
   !e.targets.isEmpty
 
-/-- True when `e` declares its own target slots (directly or via any modal branch),
+mutual
+
+/-- True when `e` declares its own target slots (directly or via any nested modal branch),
 so target-slot indices inside `e` belong to `e` rather than an enclosing ability. -/
 partial def hasOwnTargets (e : Effect) : Bool :=
-  !e.targets.slots.isEmpty ||
-  match e.body with
+  !e.targets.slots.isEmpty || instrHasModalTargets e.body
+
+private partial def instrHasModalTargets : Instruction → Bool
   | .chooseModes spec => spec.modes.any hasOwnTargets
+  | .seq steps => steps.any instrHasModalTargets
+  | .bind _ step cont => instrHasModalTargets step || instrHasModalTargets cont
+  | .ifCond _ t f => instrHasModalTargets t || instrHasModalTargets f
+  | .optional _ _ y n _ => instrHasModalTargets y || instrHasModalTargets n
+  | .unlessPays _ _ u => instrHasModalTargets u
+  | .forEach _ _ body => instrHasModalTargets body
   | _ => false
+
+end
 
 /-- True when every target slot allows choosing zero targets (CR 115.1c). -/
 def allowsZeroTargets (e : Effect) : Bool :=
@@ -312,21 +359,84 @@ def doesNothingAsActivated (e : Effect) : Bool :=
 def doesNothingAsTrigger (e : Effect) : Bool :=
   e.body.doesNothing
 
+private partial def isNonNegValue : ValueExpr → Bool
+  | .const n => n >= 0
+  | .binary .sub _ _ => false
+  | .binary _ a b => isNonNegValue a && isNonNegValue b
+  | _ => true
+
+private partial def isPosOrDynamicValue : ValueExpr → Bool
+  | .const n => n > 0
+  | .binary .sub _ _ => false
+  | .binary .add a b | .binary .max a b =>
+    (isPosOrDynamicValue a && isNonNegValue b) || (isNonNegValue a && isPosOrDynamicValue b)
+  | .binary _ a b => isPosOrDynamicValue a && isPosOrDynamicValue b
+  | _ => true
+
+private def isBeneficialCounterKind : CounterKind → Bool
+  | .plusOnePlusOne | .loyalty | .shield | .charge | .hope | .hone
+  | .trample | .indestructible | .lifelink | .haste | .vigilance
+  | .flying | .menace | .reach | .deathtouch | .firstStrike
+  | .doubleStrike | .exalted | .hexproof | .promotion => true
+  | _ => false
+
+private partial def modIsHarmful : ContinuousModification → Bool
+  | .modifyPT p t => !isNonNegValue p || !isNonNegValue t
+  | .loseKeywords _ | .loseAllAbilities | .gainControl _ | .exchangeControl _ | .setBasePT _ _ => true
+  | .applyRule r =>
+    r.flatten.any fun
+      | .combat (.cantBeBlocked _) | .combat (.attackDespiteDefender _) => false
+      | _ => true
+  | .all mods => mods.any modIsHarmful
+  | _ => false
+
+private partial def modIsBeneficial : ContinuousModification → Bool
+  | .modifyPT p t => isNonNegValue p && isNonNegValue t && (isPosOrDynamicValue p || isPosOrDynamicValue t)
+  | .grantKeywords _ | .grantActivated _ | .grantTriggered _ => true
+  | .applyRule r =>
+    !r.flatten.isEmpty && r.flatten.all fun
+      | .combat (.cantBeBlocked _) | .combat (.attackDespiteDefender _) => true
+      | _ => false
+  | .all mods => mods.any modIsBeneficial && !mods.any modIsHarmful
+  | _ => false
+
+private def mentionsTarget0Fold : AstFold Bool := {
+  expr := {
+    shortCircuit := id
+    onObjectExpr := fun o acc => acc || o == .target 0
+    onPlayerExpr := fun p acc => acc || p == .target 0
+    onObjectRef := fun r acc => acc || r == .target 0
+  }
+  onRecipientExpr := fun r acc => acc || r == .targetSlot 0
+  skipActivated := fun _ => true
+  skipTriggered := fun _ => true
+  skipDelayed := fun _ => true
+}
+
+private def instrMentionsTarget0 (i : Instruction) : Bool :=
+  mentionsTarget0Fold.foldInstruction false i
+
 private partial def beneficialHint : Instruction → Option TargetPreference
   | .installEffect (.applyContinuous _ (.target 0) mod) =>
-    match mod with
-    | .modifyPT (.const p) (.const t) =>
-      if p >= 0 && t >= 0 && (p > 0 || t > 0) then some .own else none
-    | .grantKeywords _ => some .own
-    | .applyRule (.combat (.cantBeBlocked _)) => some .own
-    | _ => none
-  | .permanent (.modifyCounters (.put .plusOnePlusOne _) (.target 0) _) => some .own
+    if modIsBeneficial mod then some .own else none
+  | .permanent (.setTapped (.target 0) false _) => some .own
+  | .permanent (.modifyCounters (.put k _) (.target 0) _)
+  | .permanent (.modifyCounters (.distribute k _) (.target 0) _) =>
+    if isBeneficialCounterKind k then some .own else none
   | .player (.drawCards (.target 0) _) => some .selfPlayer
   | .life (.gain (.target 0) _) => some .selfPlayer
+  | .bind _ step cont =>
+    match beneficialHint step with
+    | some p => some p
+    | none => if instrMentionsTarget0 step then none else beneficialHint cont
   | .seq steps =>
-    match steps[0]? with
-    | some s0 => beneficialHint s0
-    | none => none
+    Id.run do
+      for s in steps do
+        match beneficialHint s with
+        | some p => return some p
+        | none =>
+          if instrMentionsTarget0 s then return none
+      return none
   | _ => none
 
 /-- Pure structural targeting preference computed from `(e.targets, e.body)` for the

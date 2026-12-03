@@ -270,7 +270,7 @@ def hasCostFreeLegalAttackTarget (g : Game) (o : GameObject) : Bool :=
         (g.permanentsOf pl.id).any (fun pw =>
           g.isPlaneswalker pw && !(g.cantAttackJace p pw) &&
             !g.playerCantAttackTarget p pl.id true &&
-            !g.creatureCantAttackDest o pl.id true)
+            !g.creatureCantAttackDest o pl.id true (some pw))
 
 /-- True when `o` must attack this combat. Summoning sickness, being tapped,
 having no legal attack target, or an unpaid attack cost means it does not have

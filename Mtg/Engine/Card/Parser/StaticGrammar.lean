@@ -548,6 +548,15 @@ private def parseCoreStaticRules (raw : String) (cardName : String := "") :
           | some entNp, some scNp =>
             return some #[.ruleModifying none (.trigger (.extraTrigger scNp.filter 1 (some (.permanentEntered entNp.filter.pred))))]
           | _, _ => pure ()
+  if sl.startsWithLow "if " && selfLow.contains " attacking causes a triggered ability of " &&
+      sl.endsWithLow " to trigger, that ability triggers an additional time" then
+    if let some rest := sl.dropPrefixLow? "if " then
+      if let some (atkStr, afterAtk) := splitFirstCI? rest " attacking causes a triggered ability of " then
+        if let some scStr := dropSuffixCI? afterAtk " to trigger, that ability triggers an additional time" then
+          match parseNounPhrase atkStr, parseNounPhrase scStr with
+          | some atkNp, some scNp =>
+            return some #[.ruleModifying none (.trigger (.extraTrigger scNp.filter 1 (some (.attackedWith atkNp.filter.pred 1))))]
+          | _, _ => pure ()
   if selfLow.contains "you can't lose the game" && selfLow.contains "your opponents can't win the game" then
     return some #[StaticAbility.cantLoseAndOpponentsCantWin]
   if selfLow.contains "creatures you control can't have -1/-1 counters put on them" then
@@ -1002,7 +1011,19 @@ partial def parseStaticAbilityWith (qp : QuotedAbilityParsers) (raw : String)
 
   let pre := (preprocessOracleLine raw).trimAscii.copy
   if pre.isEmpty then return none
-  let (_, body0) := extractLeadingLabel pre
+  let (lbl?, body0) := extractLeadingLabel pre
+  if let some (.anchor name) := lbl? then
+    let anchorCond : Condition := .exists (.filter .this (.chosenAnchorIs name))
+    let conjoinC : Option Condition → Option Condition
+      | none => some anchorCond
+      | some c => some (.all #[anchorCond, c])
+    let wrapAnchor : StaticAbility → StaticAbility
+      | .continuous c? sc m => .continuous (conjoinC c?) sc m
+      | .ruleModifying c? r => .ruleModifying (conjoinC c?) r
+      | .costModifier c? t m => .costModifier (conjoinC c?) t m
+      | .replacement c? s => .replacement (conjoinC c?) s
+      | other => other
+    return (parseStaticAbilityWith qp body0 cardName).map (·.map wrapAnchor)
 
   -- Guard against triggered/activated lines (colon before first quote)
   let b0Low := lower body0

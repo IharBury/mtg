@@ -1077,7 +1077,7 @@ def stepInterpInstr (g : Game) (ctx : InterpCtx) (queue : Array Instruction)
         | none => pure ()
       else if payerExpr == .activePlayer &&
           (match ifUnpaid with
-           | .installEffect (.applyRule .untilEndOfTurn (.combat (.cantAttackPlayer _ _ (some _)))) => true
+           | .installEffect (.applyRule .untilEndOfTurn (.combat (.cantAttackPlayer _ _ (some _) false))) => true
            | _ => false) then
         if !g.isOnActiveTeam ctx.controller && g.stillInGame g.activePlayer then
           let ap := g.activePlayer
@@ -1272,6 +1272,7 @@ def stepInterpInstr (g : Game) (ctx : InterpCtx) (queue : Array Instruction)
           let pushAboveBind := conts.any fun
             | .afterRevealUntilExileLoop .. | .afterRandomObject .. | .afterDiscoverLoop ..
             | .afterDiscoverCast .. | .onObjectsChoice .. | .afterChoosePileSplitter ..
+            | .afterChooseExtrapolateOpponent ..
             | .afterInspectBattlefieldMove .. | .afterMoveLoop .. | .afterMayTransform ..
             | .afterLibraryTopBottom .. | .afterExploreLoop .. | .exploreAfterLandMove ..
             | .exploreOfferGraveyard .. | .afterAddManaLoop .. => true
@@ -1292,7 +1293,11 @@ def stepInterpInstr (g : Game) (ctx : InterpCtx) (queue : Array Instruction)
     | .stack op =>
       g := execStack g ctx op
     | .installEffect op =>
-      g := execInstallEffect g ctx op
+      let (g1, ov?) := execInstallEffect g ctx op
+      g := g1
+      if let some ov := ov? then
+        let (g2, st') := deliverStepOutcomeOverride g stack ov
+        g := g2; stack := st'
   return (g, { ctx, queue, pc, stack }, false)
 
 end Game

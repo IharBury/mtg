@@ -249,19 +249,32 @@ def effectiveGoadersOf (g : Game) (o : GameObject) : Array PlayerId := Id.run do
 controls when `isPlaneswalker == true`) by a per-object `.gameRule (.cantAttackPlayer ..)`
 or battlefield static `.combat (.cantAttackPlayer ..)` (CR 508.1c, e.g. Promise of Loyalty). -/
 def creatureCantAttackDest (g : Game) (o : GameObject) (dest : PlayerId)
-    (isPlaneswalker : Bool := false) : Bool :=
+    (isPlaneswalker : Bool := false) (pwObj? : Option GameObject := none) : Bool :=
   let oCtrl := g.controllerOf o |>.getD o.owner
   g.activeEffects.any (fun (_, s) =>
     match s with
-    | .gameRule (.cantAttackPlayer oid prot protPw) d =>
-      oid == o.id && prot == dest && (!isPlaneswalker || protPw) && g.durationActive d
+    | .gameRule (.cantAttackPlayer oid prot protPw incl pwPred?) d =>
+      let destMatches :=
+        if !isPlaneswalker then incl
+        else protPw &&
+          (match pwPred?, pwObj? with
+           | some pred, some pw => g.evalStaticPredFull pw dest pw pred
+           | _, _ => true)
+      oid == o.id && prot == dest && destMatches && g.durationActive d
     | _ => false) ||
   (g.staticAbilities o).any (fun ab =>
     ab.anyRule fun cond? r =>
       cond?.all (fun c => g.evalStaticCondFull o oCtrl c) &&
         match r with
-        | .combat (.cantAttackPlayer _ defFilter pw?) =>
-          (!isPlaneswalker || pw?.isSome) && g.matchStaticPlayerFilterFull o oCtrl defFilter dest
+        | .combat (.cantAttackPlayer _ defFilter pw? incl) =>
+          let destMatches :=
+            if !isPlaneswalker then incl
+            else
+              match pw?, pwObj? with
+              | some pred, some pw => g.evalStaticPredFull o oCtrl pw pred
+              | some _, none => true
+              | none, _ => false
+          destMatches && g.matchStaticPlayerFilterFull o oCtrl defFilter dest
         | _ => false) ||
   g.battlefield.any fun src =>
     let srcCtrl := g.controllerOf src |>.getD src.owner
@@ -269,8 +282,15 @@ def creatureCantAttackDest (g : Game) (o : GameObject) (dest : PlayerId)
       ab.anyRule fun cond? r =>
         cond?.all (fun c => g.evalStaticCondFull src srcCtrl c) &&
           match r with
-          | .combat (.cantAttackPlayer atkPred defFilter pw?) =>
-            (!isPlaneswalker || pw?.isSome) &&
+          | .combat (.cantAttackPlayer atkPred defFilter pw? incl) =>
+            let destMatches :=
+              if !isPlaneswalker then incl
+              else
+                match pw?, pwObj? with
+                | some pred, some pw => g.evalStaticPredFull src srcCtrl pw pred
+                | some _, none => true
+                | none, _ => false
+            destMatches &&
               g.matchStaticPlayerFilterFull src srcCtrl defFilter dest &&
               g.evalStaticPredFull src srcCtrl o atkPred
           | _ => false
@@ -565,28 +585,17 @@ def leftoverFlyingRestriction (g : Game) (p : PlayerId) : Bool :=
       ab.anyRule fun cond? r =>
         cond?.all (fun c => g.evalStaticCondFull o p c) &&
           match r with
-          | .combat (.cantAttackPlayer (.all #[.hasType .creature, .hasKeyword (.simple .flying)]) .you) => true
+          | .combat (.cantAttackPlayer (.all #[.hasType .creature, .hasKeyword (.simple .flying)]) .you none true) => true
           | _ => false)
-
-/-- Evaluate a CR 702.14 `[land-predicate]walk` predicate against one land `o`
-controlled by the defending player. -/
-private partial def landMatchesLandwalkPred (g : Game) (o : GameObject) : ObjectPred → Bool
-  | .anyObject => g.isLand o
-  | .hasType t => g.hasType o t
-  | .hasSubtype (.literal s) => g.hasSubtype o s
-  | .hasSupertype st => g.hasSupertype o st
-  | .not p => !g.landMatchesLandwalkPred o p
-  | .all ps => ps.all (g.landMatchesLandwalkPred o)
-  | .any ps => ps.any (g.landMatchesLandwalkPred o)
-  | _ => false
 
 /-- True when `attacker` has any `.landwalk pred` keyword (already Layer-3
 text-changed in Layer 6) and `defender` controls a matching land (CR 702.14). -/
 def isLandwalkUnblockable (g : Game) (attacker : GameObject) (defender : PlayerId) : Bool :=
+  let atkCtrl := (g.controllerOf attacker).getD attacker.owner
   (g.currentKeywords attacker).any fun
     | .landwalk pred =>
       (g.permanentsOf defender).any fun land =>
-        g.isLand land && g.landMatchesLandwalkPred land pred
+        g.isLand land && g.evalStaticPredFull attacker atkCtrl land pred
     | _ => false
 
 /-- Whether `blocker` may be assigned to `attacker` as one creature in a

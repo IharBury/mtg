@@ -224,9 +224,9 @@ private partial def applyContinuousModToObj (g : Game) (env : EvalEnv) (ctx : In
     | .combat (.goaded _) =>
       g.createEffect (.gameRule (.goaded o.id ctx.controller) dur) (cause := some cause)
         |>.logMsg s!"{g.name o} is goaded"
-    | .combat (.cantAttackPlayer _ defFilter pw?) =>
+    | .combat (.cantAttackPlayer _ defFilter pw? incl) =>
       (EvalExpr.evalPlayerFilter g env defFilter).foldl (fun g defP =>
-        g.createEffect (.gameRule (.cantAttackPlayer o.id defP pw?.isSome) dur) (cause := some cause)) g
+        g.createEffect (.gameRule (.cantAttackPlayer o.id defP pw?.isSome incl pw?) dur) (cause := some cause)) g
     | .game (.cantBecomeUntapped .self) =>
       match dur with
       | .whileSourceOnBattlefield sid =>
@@ -333,22 +333,38 @@ private partial def applyRuleMod (g : Game) (env : EvalEnv) (ctx : InterpCtx)
     | .assignCombatDamageByToughness _ _ =>
       g.createEffect (.assignCombatDamageEqualToughnessUntilEot ctx.controller) (cause := some cause)
         |>.logMsg s!"Creatures {(g.player ctx.controller).name} controls assign combat damage equal to their toughness this turn"
-    | .cantAttackPlayer atkPred _ (some _) =>
-      let attackers : Array PlayerId :=
-        match ctx.targets[0]? with
-        | some (Target.player pid) => if g.stillInGame pid then #[pid] else #[]
-        | _ =>
-          match atkPred with
-          | .all ps =>
-            let pf? := ps.findSome? fun | .controlledBy pf => some pf | _ => none
-            match pf? with
-            | some pf => (EvalExpr.evalPlayerFilter g env pf).filter g.stillInGame
-            | none => (g.livingOpponents ctx.controller).map (·.id)
-          | _ => (g.livingOpponents ctx.controller).map (·.id)
-      attackers.foldl (fun g pid =>
-        (g.createEffect (.cantAttackJacesThisTurn pid ctx.controller) (cause := some cause)).logMsg
-          s!"{(g.player pid).name}'s creatures can't attack Jaces {(g.player ctx.controller).name} controls this turn") g
-    | .cantAttackPlayer _ defFilter none =>
+    | .cantAttackPlayer atkPred defFilter (some pwPred) false =>
+      let isJacePred := pwPred == .all #[.hasSubtype (.literal .jace), .hasType .planeswalker]
+      if isJacePred && dur == .untilEndOfTurn then
+        let attackers : Array PlayerId :=
+          match ctx.targets[0]? with
+          | some (Target.player pid) => if g.stillInGame pid then #[pid] else #[]
+          | _ =>
+            match atkPred with
+            | .all ps =>
+              let pf? := ps.findSome? fun | .controlledBy pf => some pf | _ => none
+              match pf? with
+              | some pf => (EvalExpr.evalPlayerFilter g env pf).filter g.stillInGame
+              | none => (g.livingOpponents ctx.controller).map (·.id)
+            | _ => (g.livingOpponents ctx.controller).map (·.id)
+        attackers.foldl (fun g pid =>
+          (g.createEffect (.cantAttackJacesThisTurn pid ctx.controller) (cause := some cause)).logMsg
+            s!"{(g.player pid).name}'s creatures can't attack Jaces {(g.player ctx.controller).name} controls this turn") g
+      else
+        let defs := (EvalExpr.evalPlayerFilter g env defFilter).filter g.stillInGame
+        let atks := g.battlefield.filter (fun o => EvalExpr.evalObjectPred g env (.live o) atkPred)
+        defs.foldl (fun g defP =>
+          atks.foldl (fun g o =>
+            g.createEffect (.gameRule (.cantAttackPlayer o.id defP true false (some pwPred)) dur)
+              (cause := some cause)) g) g
+    | .cantAttackPlayer atkPred defFilter (some pwPred) true =>
+      let defs := (EvalExpr.evalPlayerFilter g env defFilter).filter g.stillInGame
+      let atks := g.battlefield.filter (fun o => EvalExpr.evalObjectPred g env (.live o) atkPred)
+      defs.foldl (fun g defP =>
+        atks.foldl (fun g o =>
+          g.createEffect (.gameRule (.cantAttackPlayer o.id defP true true (some pwPred)) dur)
+            (cause := some cause)) g) g
+    | .cantAttackPlayer _ defFilter none _ =>
       let defs := (EvalExpr.evalPlayerFilter g env defFilter).filter g.stillInGame
       defs.foldl (fun g defP =>
         let opps := (g.livingOpponents defP).map (·.id)
@@ -409,72 +425,10 @@ private partial def objExprExileScoped (targetSpec : TargetSpec) : ObjectExpr �
   | .union es => es.any (objExprExileScoped targetSpec)
   | _ => false
 
-def execInstallEffect (g : Game) (ctx : InterpCtx) (op : InstallEffectOp) : Game :=
-  let env := interpEnv g ctx
-  let cause := interpCause g ctx
+private def execInstallEffectNonContinuous (g : Game) (env : EvalEnv) (ctx : InterpCtx)
+    (cause : EventCause) (op : InstallEffectOp) : Game :=
   match op with
-  | .applyContinuous durExpr affectedExpr mod =>
-    match EvalExpr.evalDuration g env durExpr with
-    | none =>
-      match mod with
-      | .gainControl _ =>
-        g.logMsg s!"{g.effectSourceName ctx.sourceId} has left the battlefield. You won't gain control."
-      | _ => g
-    | some dur =>
-      let durStillValid : Bool :=
-        match dur with
-        | .whileSourceOnBattlefield sid | .untilSourceLeaves sid =>
-          (g.findObject? sid).any (·.isOnBattlefield)
-        | .whileTapped sid =>
-          (g.findObject? sid).any (fun o => o.isOnBattlefield && o.status.tapped)
-        | .whileControlledBy sid p =>
-          (g.findObject? sid).any (fun o => o.isOnBattlefield && g.controlledBy o p)
-        | .whileSourceHasCounter sid k =>
-          (g.findObject? sid).any (fun o => o.isOnBattlefield && o.status.counterCount k > 0)
-        | _ => true
-      if !durStillValid then
-        match mod with
-        | .gainControl _ =>
-          g.logMsg s!"{g.effectSourceName ctx.sourceId} has left the battlefield. You won't gain control."
-        | _ => g
-      else
-        let exileValid : Bool :=
-          modAllowsExile mod ||
-            (objExprExileScoped ctx.targetSpec affectedExpr && modNonBattlefieldGrant mod)
-        let objEligible (o : GameObject) : Bool :=
-          o.isOnBattlefield || (exileValid && o.zone == .exile)
-        let live :=
-          let raw := (resolveLiveObjects g env affectedExpr).filter objEligible
-          if !raw.isEmpty then raw
-          else if affectedExpr == .triggerSubject && ctx.triggerSubjectId.isNone then
-            match ctx.sourceId.bind g.findObject? with
-            | some o => if objEligible o then #[o] else #[]
-            | none => #[]
-          else #[]
-        if live.isEmpty then
-          if affectedExpr == .this then
-            if mod == .modifyPT (.const 2) (.const 1) &&
-                g.effectSourceName ctx.sourceId == "Daredevil, Man Without Fear" then
-              g.logMsg "Daredevil is no longer on the battlefield"
-            else g.logMsg "The source is no longer in play"
-          else if affectedExpr == .target 0 && ctx.targets.isEmpty &&
-              (match mod with | .setBasePT (some (.objectStat ..)) _ => true | _ => false) then
-            g.logMsg "No target was chosen"
-          else g
-        else
-          match mod with
-          | .exchangeControl otherExpr =>
-            let others := (resolveLiveObjects g env otherExpr).filter (·.isOnBattlefield)
-            match live[0]?, others[0]?.orElse (fun _ => live[1]?) with
-            | some a, some b => applyExchangeControl g a b dur cause
-            | _, _ => g
-          | _ =>
-            g.withBatch (some cause) fun g =>
-              live.foldl (fun g o =>
-                match g.findObject? o.id with
-                | some cur =>
-                  if objEligible cur then applyContinuousModToObj g env ctx cur dur mod cause else g
-                | none => g) g
+  | .applyContinuous .. => g
   | .applyRule durExpr rule =>
     match EvalExpr.evalDuration g env durExpr with
     | none => g
@@ -732,6 +686,98 @@ def execInstallEffect (g : Game) (ctx : InterpCtx) (op : InstallEffectOp) : Game
       else registerGenericDelayed g
     | _ =>
       registerGenericDelayed g
+
+def execInstallEffect (g : Game) (ctx : InterpCtx) (op : InstallEffectOp) :
+    Game × Option StepOutcome :=
+  let env := interpEnv g ctx
+  let cause := interpCause g ctx
+  match op with
+  | .applyContinuous durExpr affectedExpr mod =>
+    let isGainControl := match mod with | .gainControl _ => true | _ => false
+    match EvalExpr.evalDuration g env durExpr with
+    | none =>
+      match mod with
+      | .gainControl _ =>
+        (g.logMsg s!"{g.effectSourceName ctx.sourceId} has left the battlefield. You won't gain control.",
+         some {})
+      | _ => (g, none)
+    | some dur =>
+      let durStillValid : Bool :=
+        match dur with
+        | .whileSourceOnBattlefield sid | .untilSourceLeaves sid =>
+          (g.findObject? sid).any (·.isOnBattlefield)
+        | .whileTapped sid =>
+          (g.findObject? sid).any (fun o => o.isOnBattlefield && o.status.tapped)
+        | .whileControlledBy sid p =>
+          (g.findObject? sid).any (fun o => o.isOnBattlefield && g.controlledBy o p)
+        | .whileSourceHasCounter sid k =>
+          (g.findObject? sid).any (fun o => o.isOnBattlefield && o.status.counterCount k > 0)
+        | _ => true
+      if !durStillValid then
+        match mod with
+        | .gainControl _ =>
+          (g.logMsg s!"{g.effectSourceName ctx.sourceId} has left the battlefield. You won't gain control.",
+           some {})
+        | _ => (g, none)
+      else
+        let exileValid : Bool :=
+          modAllowsExile mod ||
+            (objExprExileScoped ctx.targetSpec affectedExpr && modNonBattlefieldGrant mod)
+        let objEligible (o : GameObject) : Bool :=
+          o.isOnBattlefield || (exileValid && o.zone == .exile)
+        let live :=
+          let raw := (resolveLiveObjects g env affectedExpr).filter objEligible
+          if !raw.isEmpty then raw
+          else if affectedExpr == .triggerSubject && ctx.triggerSubjectId.isNone then
+            match ctx.sourceId.bind g.findObject? with
+            | some o => if objEligible o then #[o] else #[]
+            | none => #[]
+          else #[]
+        if live.isEmpty then
+          let g' :=
+            if affectedExpr == .this then
+              if mod == .modifyPT (.const 2) (.const 1) &&
+                  g.effectSourceName ctx.sourceId == "Daredevil, Man Without Fear" then
+                g.logMsg "Daredevil is no longer on the battlefield"
+              else g.logMsg "The source is no longer in play"
+            else if affectedExpr == .target 0 && ctx.targets.isEmpty &&
+                (match mod with | .setBasePT (some (.objectStat ..)) _ => true | _ => false) then
+              g.logMsg "No target was chosen"
+            else g
+          (g', if isGainControl then some {} else none)
+        else
+          match mod with
+          | .gainControl newCtrlExpr =>
+            let newCtrl? := (EvalExpr.evalPlayer g env newCtrlExpr)[0]?.filter g.stillInGame
+            match newCtrl? with
+            | none => (g, some {})
+            | some _ =>
+              let priorCtrls : Array PlayerId :=
+                live.foldl (fun acc o =>
+                  match g.controllerOf o with
+                  | some c => if acc.contains c then acc else acc.push c
+                  | none => acc) #[]
+              let g' := g.withBatch (some cause) fun g =>
+                live.foldl (fun g o =>
+                  match g.findObject? o.id with
+                  | some cur =>
+                    if objEligible cur then applyContinuousModToObj g env ctx cur dur mod cause else g
+                  | none => g) g
+              (g', some { objects := live.map (·.id), players := priorCtrls, succeeded := true })
+          | .exchangeControl otherExpr =>
+            let others := (resolveLiveObjects g env otherExpr).filter (·.isOnBattlefield)
+            match live[0]?, others[0]?.orElse (fun _ => live[1]?) with
+            | some a, some b => (applyExchangeControl g a b dur cause, none)
+            | _, _ => (g, none)
+          | _ =>
+            let g' := g.withBatch (some cause) fun g =>
+              live.foldl (fun g o =>
+                match g.findObject? o.id with
+                | some cur =>
+                  if objEligible cur then applyContinuousModToObj g env ctx cur dur mod cause else g
+                | none => g) g
+            (g', none)
+  | other => (execInstallEffectNonContinuous g env ctx cause other, none)
 
 end Game
 end Mtg.Engine

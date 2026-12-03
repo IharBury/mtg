@@ -775,12 +775,15 @@ def renderClause (ctx : PrintCtx) (grouping : BatchGrouping := .perOccurrence)
           | .any #[.hasType .artifact, .hasType .creature] => "an artifact or creature spell"
           | .hasColor (.literal c) => s!"{indefinite c.englishName} {c.englishName} spell"
           | .hasSubtype (.literal s) => s!"{indefinite s.englishName} {s.englishName} spell"
+          | .hasSubtype .chosenOnSource => "a spell of the chosen type"
           | .stat .manaValue .le (.const n) => s!"a spell with mana value {n} or less"
           | .statParity .manaValue .chosenOnSource => "a spell with mana value of the chosen quality"
           | _ =>
             let base := ToOracle.toOracle { ctx with capitalize := false } ({ zones := .stack, pred := sp } : ObjectFilter)
             let base := (base.replace " on the stack" "").replace " permanent" ""
-            let base := if base.endsWith " spell" then base else s!"{base} spell"
+            let base :=
+              if base == "spell" || base.startsWith "spell " || base.endsWith " spell" then base
+              else s!"{base} spell"
             s!"{indefinite base} {base}"
       let spS :=
         match nth? with

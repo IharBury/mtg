@@ -1111,6 +1111,17 @@ partial def evalObjectPredWith (ops : CharacteristicOps) (g : Game) (env : EvalE
           | .rules (.zone (.moved _ after .battlefield (.graveyard _) _ _ _ _)) =>
             after.id == some oid
           | _ => false) lo hi
+    | .putIntoGraveyardFromAnywhereThisTurn =>
+      match v.id? with
+      | none => false
+      | some oid =>
+        let (lo, hi) := st.turnEventRange st.turnNumber
+        GameEvent.anyTurnRange st.events st.turnNumber (fun e =>
+          match e.change with
+          | .rules (.zone (.moved _ after fromZ (.graveyard _) _ _ _ _)) =>
+            after.id == some oid &&
+              (match fromZ with | .graveyard _ => false | _ => true)
+          | _ => false) lo hi
   | .chosenAnchorIs anchor =>
     viewChosenAnchor? v == some anchor
 

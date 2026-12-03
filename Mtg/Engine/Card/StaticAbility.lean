@@ -663,11 +663,33 @@ def anyRule (ab : StaticAbility) (p : Option Condition → RuleModification → 
 def isScopeSelf (sc : ObjectFilter) : Bool :=
   sc == scopeSelf
 
+/-- True when every modification in `mod` is representable by a CR 722.2 Station striation
+(`N+ | [P/T] <abilities>`). -/
+def isStationStriationMod (mod : ContinuousModification) : Bool :=
+  let flat := mod.flatten
+  let hasAddCreature := flat.any fun
+    | .modifyTypes tm =>
+      (tm.mode == .add || tm.mode == .addDedup) && tm.types == #[.creature] &&
+      tm.subtypes.isEmpty && tm.supertypes.isEmpty
+    | _ => false
+  let ptCount := flat.foldl (fun n m =>
+    match m with
+    | .setBasePT (some (.const _)) (some (.const _)) => n + 1
+    | _ => n) 0
+  !flat.isEmpty && ptCount ≤ 1 &&
+  flat.all fun
+    | .modifyTypes tm =>
+      ptCount == 1 && (tm.mode == .add || tm.mode == .addDedup) && tm.types == #[.creature] &&
+      tm.subtypes.isEmpty && tm.supertypes.isEmpty
+    | .setBasePT (some (.const _)) (some (.const _)) => hasAddCreature
+    | .grantKeywords _ | .grantActivated _ | .grantTriggered _ | .grantStatic _ => true
+    | _ => false
+
 /-- Extract `(threshold, mod)` if `ab` is a CR 722.2 Station symbol static ability
 (`As long as this permanent has N or more charge counters on it, ...`). -/
 def stationStriation? : StaticAbility → Option (Nat × ContinuousModification)
   | .continuous (some (.cmp .ge (.counterCount (some .charge) .this) (.const n))) sc mod =>
-    if sc == scopeSelf && n > 0 then some (n.toNat, mod) else none
+    if sc == scopeSelf && n > 0 && isStationStriationMod mod then some (n.toNat, mod) else none
   | _ => none
 
 /-- True when `ab` is a CR 722.2 Station symbol static ability (`N+ | ...`). -/

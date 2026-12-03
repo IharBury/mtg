@@ -159,7 +159,7 @@ def parseRulesCompositional (base : CardDef) (rules : List String) : Except Stri
   for para in paras do
     let pre := para.trimAscii.copy
     if pre.isEmpty then continue
-    let (lbl?, body) := extractLeadingLabel pre
+    let (_, body) := extractLeadingLabel pre
     let bLow := pLower body
 
     -- 1. Redundant basic land mana reminder (`({T}: Add {W}.)` already dropped, handle unparenthesized too)
@@ -168,12 +168,6 @@ def parseRulesCompositional (base : CardDef) (rules : List String) : Except Stri
 
     -- 1b. Default Aura `Enchant creature` (CR 303.4a — represented by empty `enchantRestriction`)
     if bLow == "enchant creature" then
-      continue
-
-    -- 1c. `Mardu — If a creature attacking causes a triggered ability ...` on `Windcrag Siege`
-    -- (already modeled via `asEntersChoose (.namedAnchors #["Mardu", "Jeskai"])` and `Core.lean`'s
-    -- `isMarduOrJeskaiChoice` attack-trigger doubling).
-    if lbl? == some (.anchor "Mardu") && bLow.contains "if a creature attacking causes a triggered ability" then
       continue
 
     -- 2. CR 100.2a `DeckLimit`

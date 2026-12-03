@@ -200,6 +200,7 @@ def parsePermCounterLead? (qp : QuotedAbilityParsers) (hooks : AtomicInstrHooks)
           minModes := .const 1
           maxModes := .const 1
           modes := #[{ targets := c1.toTargetSpec, body := i1 }, { targets := .none, body := i2 }]
+          chooseAtResolution := true
         }, true, ctx)
       | _, _ => pure ()
     if let some (lhsC, rhsC) := (sl.splitFirstLow? " token or a ").orElse (fun _ => sl.splitFirstLow? " token or an ") then
@@ -210,6 +211,7 @@ def parsePermCounterLead? (qp : QuotedAbilityParsers) (hooks : AtomicInstrHooks)
           minModes := .const 1
           maxModes := .const 1
           modes := #[{ targets := c1.toTargetSpec, body := i1 }, { targets := .none, body := i2 }]
+          chooseAtResolution := true
         }, true, ctx)
       | _, _ => pure ()
     if let some rest0 := sl.dropPrefixLow? "create " then

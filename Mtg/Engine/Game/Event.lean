@@ -369,6 +369,8 @@ inductive GameRule where
   | goaded (object : ObjectId) (goader : PlayerId)
   | cantAttackPlayer (object : ObjectId) (protectedPlayer : PlayerId)
       (protectPlaneswalkers : Bool := false)
+      (includePlayer : Bool := true)
+      (planeswalkerPred? : Option ObjectPred := none)
   | cantActivateLoyaltyAbilities
   | uncounterable (object : ObjectId)
   | commandEmblem (object : ObjectId)
@@ -1299,8 +1301,8 @@ inductive InterpObjectsAction where
       (accumPlayers : Array PlayerId := #[])
   /-- Exile one chosen nonland card from `victim`'s hand linked to `sourceId` (until source leaves). -/
   | exileRevealedHand (p victim : PlayerId) (sourceId : Option ObjectId) (cause : EventCause)
-  /-- Reveal two chosen differently-named cards from outside the game, then let an opponent pick one. -/
-  | extrapolateReveal (p : PlayerId)
+  /-- Reveal two chosen differently-named cards from outside the game, then let a matching chooser pick one. -/
+  | extrapolateReveal (p : PlayerId) (chooserExpr : PlayerExpr := .opponents)
   /-- Remove a counter from one chosen creature (prompting for counter kind if multiple), then draw. -/
   | removeAnyCounterAndDraw (p : PlayerId) (cause : EventCause)
   /-- Move the chosen objects to `dest` under `verb` / `mods` (optionally unlinking moved exile cards). -/
@@ -1410,6 +1412,10 @@ inductive InterpCont where
   | afterChoosePileSplitter (pileChooser : PlayerId) (looked : Array ObjectId)
       (chosenDest otherDest : DestZoneSpec) (cause : EventCause)
       (chosenSplitter? : Option PlayerId := none)
+  /-- After revealer picks an opponent in multiplayer `.outsideTheGame` (Extrapolate the Impossible),
+  prompt that opponent to choose one of the two revealed cards. -/
+  | afterChooseExtrapolateOpponent (revealer : PlayerId) (cardA cardB : ObjectId)
+      (chosenOpponent? : Option PlayerId := none)
   /-- After `pileChooser` picks Pile 1 (`some true`) or Pile 2 (`some false`) via `chooseBool`,
   move the chosen pile to `chosenDest` and the other pile to `otherDest`. -/
   | afterSplitPilePick (pile1 pile2 : Array ObjectId)

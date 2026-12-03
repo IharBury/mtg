@@ -3,8 +3,10 @@ import Mtg.Engine.Card.ParseOracle
 import Mtg.Engine.Catalog
 import Mtg.Engine.Catalog.Hobbit
 import Mtg.Engine.Catalog.MarvelSuperHeroes
+import Mtg.Engine.Catalog.RealityFracture
 import Mtg.Engine.Catalog.RealityFractureCommander
 import Mtg.Engine.Catalog.StarTrek
+import Mtg.Engine.Catalog.StarTrekCommander
 
 /-!
 # Oracle parser checks
@@ -1814,6 +1816,159 @@ private def roundTripsOracleCard (raw : String) : Bool :=
     ]
   patchOk && mentionsThisOk && pwOk && nonPwFightOk && castPredOk && animOk
 
+/-! ### Phase 21: Live-Catalog Silent Parser Drops, Discourse Bindings & Canonical `renderFullOracle` Guards -/
+
+-- 1. Live `Hawkeye, Master Marksman`: preserves leading optional `{1}` up to three times +
+--    CR 603.12 reflexive modal trigger (`maxModes := .eventAmount`, 3 modes).
+#guard
+  match Catalog.hawkeyeMasterMarksman.triggeredAbilities[0]? with
+  | some ab =>
+    match ab.effect.body with
+    | .optional .you (some cost) (.queueReflexiveTrigger refl) .noop 3 =>
+      cost == CostSpec.ofGeneric 1 &&
+        match refl.effect.body with
+        | .chooseModes ms => ms.minModes == .const 0 && ms.maxModes == .eventAmount && ms.modes.size == 3
+        | _ => false
+    | _ => false
+  | none => false
+
+-- 2. Live `Night Nurse, Healer of Heroes`: models `"was put there from anywhere this turn"` via
+--    `ObjectHistoryPred.putIntoGraveyardFromAnywhereThisTurn` (not `.anyObject`).
+#guard
+  match Catalog.nightNurseHealerOfHeroes.triggeredAbilities[0]? with
+  | some ab =>
+    match (ab.effect.targets.slots[0]?.map (·.domain) : Option TargetDomain) with
+    | some (.object _ (.all ps)) => ps.contains (.history .putIntoGraveyardFromAnywhereThisTurn)
+    | _ => false
+  | none => false
+
+-- 3. Live `Commander Spock`: preserves the revealed-card `VarId` across the intermediate land-drop
+--    `ifCond` so the final `"still on top of your library"` check references `v0` (not a later `VarId`).
+#guard
+  match Catalog.commanderSpock.triggeredAbilities[0]? with
+  | some ab =>
+    match ab.effect.body with
+    | .bind v0 (.player (.inspectLibrary ..)) (.seq steps) =>
+      match steps.back? with
+      | some (.ifCond (.exists (.filter (.topOfLibrary .you (.const 1)) (.sameAs (.stepVar v'))))
+          (.player (.drawCards .you (.const 1))) .noop) =>
+        v' == v0
+      | _ => false
+    | _ => false
+  | none => false
+
+-- 4. Live `Rules of Acquisition` Mode 1: binds prior controller via `stepPlayers` before control changes
+--    so `"That opponent draws three cards."` does not evaluate `.controllerOf (.target 0)` after gain-control.
+#guard
+  match Catalog.rulesOfAcquisition.spellEffect.bind (·.modalSpec?) with
+  | some ms =>
+    match (ms.modes[0]?.map (·.body) : Option Instruction) with
+    | some (.bind v (.installEffect (.applyContinuous .indefinite (.target 0) (.gainControl .you)))
+        (.player (.drawCards (.stepPlayers v') (.const 3)))) => v == v'
+    | _ => false
+  | none => false
+
+-- 5. Live `Jace, Multiverse Architect`: parses `"can't attack Jaces you control"` with `includePlayer := false`
+--    and renders clean `"put a card from your hand"` / `"can't attack Jace planeswalkers"`.
+#guard
+  let astOk :=
+    match Catalog.jaceMultiverseArchitect.triggeredAbilities[0]? with
+    | some ab =>
+      match ab.effect.body with
+      | .unlessPays _ _ (.installEffect (.applyRule .untilEndOfTurn
+          (.combat (.cantAttackPlayer _ _ (some _) false)))) => true
+      | _ => false
+    | none => false
+  let txt := renderFullOracle Catalog.jaceMultiverseArchitect
+  astOk &&
+    txt.contains "Put a card from your hand" && !txt.contains "put a from" &&
+    txt.contains "can't attack Jace planeswalkers" && !txt.contains "you or Jace"
+
+-- 6. Live `Winter, Tormented Loner`: emits CR 603.12 `Instruction.queueReflexiveTrigger` even for
+--    untargeted non-modal `"When you do,"`.
+#guard
+  match Catalog.winterTormentedLoner.triggeredAbilities[0]? with
+  | some ab =>
+    match ab.effect.body with
+    | .optional .you (some _) (.queueReflexiveTrigger _) .noop 1 => true
+    | _ => false
+  | none => false
+
+-- 7. Live `Ant-Man's Army`: marks `"create a Food token or a Treasure token"` with `chooseAtResolution := true`
+--    so the choice happens on resolution rather than trigger announcement (CR 603.3c / 608.2d).
+#guard
+  match Catalog.antManSArmy.triggeredAbilities[0]? with
+  | some ab =>
+    match ab.effect.body with
+    | .chooseModes ms => ms.chooseAtResolution && ms.modes.size == 2
+    | _ => false
+  | none => false
+
+-- 8. Live `The Super Hero Civil War` Chapter III: emits `.distinct` cross-slot constraint between
+--    slots 0 and 1 instead of `.otherThan .this` on slot 1.
+#guard
+  match Catalog.theSuperHeroCivilWar.triggeredAbilities[2]? with
+  | some ab =>
+    let ts := ab.effect.targets
+    ts.slots.size == 2 &&
+      ts.crossSlotConstraints.any (fun c => c.relation == .distinct && c.slots == #[0, 1]) &&
+      match ts.slots[1]!.domain with
+      | .object _ (.all ps) => !ps.contains (.otherThan .this)
+      | .object _ p => p != .otherThan .this
+      | _ => true
+  | none => false
+
+-- 9. Live `Windcrag Siege`: parses the Mardu attack-trigger doubling static ability into `staticAbilities`
+--    and preserves it in `renderFullOracle`.
+#guard
+  let hasMarduStatic := Catalog.windcragSiege.staticAbilities.any fun sa =>
+    match sa with
+    | .ruleModifying (some (.exists (.filter .this (.chosenAnchorIs "Mardu"))))
+        (.trigger (.extraTrigger _ 1 (some (.attackedWith _ 1)))) => true
+    | _ => false
+  let txt := renderFullOracle Catalog.windcragSiege
+  hasMarduStatic && txt.contains "Mardu — " && txt.contains "attacking causes a triggered ability"
+
+-- 10. Live `Extrapolate the Impossible`: preserves opponent chooser in `InspectLibrarySpec.chooser`
+--     and renders `"chooses one of them"`.
+#guard
+  let astOk :=
+    match Catalog.extrapolateTheImpossible.spellEffect.map (·.body) with
+    | some (.optional .you none (.player (.inspectLibrary spec)) .noop _) => spec.chooser == .opponents
+    | some (.player (.inspectLibrary spec)) => spec.chooser == .opponents
+    | _ => false
+  astOk && (renderFullOracle Catalog.extrapolateTheImpossible).contains "chooses one of them"
+
+-- 11. Live `renderFullOracle` formatting & structural round-trip parity across all Phase 21 cards.
+#guard
+  let tolianTxt := renderFullOracle Catalog.tolianSoranNexusObsessed
+  let doorTxt := renderFullOracle Catalog.doorOfDestinies
+  let farragutTxt := renderFullOracle Catalog.uSSFarragutBoldExplorer
+  let allRoundTrip := [
+    Catalog.hawkeyeMasterMarksman,
+    Catalog.nightNurseHealerOfHeroes,
+    Catalog.commanderSpock,
+    Catalog.rulesOfAcquisition,
+    Catalog.jaceMultiverseArchitect,
+    Catalog.winterTormentedLoner,
+    Catalog.antManSArmy,
+    Catalog.theSuperHeroCivilWar,
+    Catalog.windcragSiege,
+    Catalog.extrapolateTheImpossible,
+    Catalog.tolianSoranNexusObsessed,
+    Catalog.doorOfDestinies,
+    Catalog.uSSFarragutBoldExplorer
+  ].all fun c =>
+    match parseOracleCard (renderFullOracle c) with
+    | .ok c2 => c == c2
+    | .error _ => false
+  tolianTxt.contains "-X/-X until end of turn, where X is" && !tolianTxt.contains "+0 minus" &&
+    doorTxt.contains "a spell of the chosen type" && !doorTxt.contains "spell spell" &&
+    doorTxt.contains "As this permanent enters, choose a creature type." &&
+    farragutTxt.contains "put a creature card from your hand" && !farragutTxt.contains "put a from" &&
+    allRoundTrip
+
 end Mtg.Engine.Tests
+
 
 

@@ -678,6 +678,7 @@ inductive ObjectHistoryPred where
   | wasDealtDamageThisTurn
   | receivedCounterThisTurn (kind? : Option CounterKind) (byPlayer? : Option PlayerFilter)
   | putIntoGraveyardFromBattlefieldThisTurn
+  | putIntoGraveyardFromAnywhereThisTurn
 
 /-- Pure predicate over an object's Layer 1–7d characteristics, status, relations,
 and turn/cast history (34 constructors, < 40 tag budget). -/
@@ -1230,7 +1231,7 @@ partial def foldZoneSetSpec {α : Type} (f : ExprFold α) (acc : α) (zs : ZoneS
 
 partial def foldObjectHistoryPred {α : Type} (f : ExprFold α) (acc : α) : ObjectHistoryPred → α
   | .enteredThisTurn | .attackedThisTurn | .wasDealtDamageThisTurn
-  | .putIntoGraveyardFromBattlefieldThisTurn => acc
+  | .putIntoGraveyardFromBattlefieldThisTurn | .putIntoGraveyardFromAnywhereThisTurn => acc
   | .dealtDamageThisTurn _ rec? _ => f.foldOption (foldRecipientFilter f) acc rec?
   | .receivedCounterThisTurn _ byPlayer? => f.foldOption (foldPlayerFilter f) acc byPlayer?
 
@@ -1498,6 +1499,7 @@ partial def mapObjectHistoryPred (tr : ExprTransform) : ObjectHistoryPred → Ob
   | .receivedCounterThisTurn k? bp? =>
     .receivedCounterThisTurn k? (bp?.map (mapPlayerFilter tr))
   | .putIntoGraveyardFromBattlefieldThisTurn => .putIntoGraveyardFromBattlefieldThisTurn
+  | .putIntoGraveyardFromAnywhereThisTurn => .putIntoGraveyardFromAnywhereThisTurn
 
 partial def mapObjectPred (tr : ExprTransform) (op : ObjectPred) : ObjectPred :=
   let op' :=
@@ -2103,6 +2105,8 @@ private partial def printObjectPredParts (ctx : PrintCtx) (pred : ObjectPred)
         thatClauses := thatClauses ++ [s!"that had {kS} put on it this turn"]
     | .history .putIntoGraveyardFromBattlefieldThisTurn =>
       thatClauses := thatClauses ++ ["that were put there from the battlefield this turn"]
+    | .history .putIntoGraveyardFromAnywhereThisTurn =>
+      thatClauses := thatClauses ++ ["that were put there from anywhere this turn"]
     | .chosenAnchorIs anchor =>
       thatClauses := thatClauses ++ [s!"whose chosen option is {anchor}"]
     | .not inner =>

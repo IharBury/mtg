@@ -791,5 +791,190 @@ namespace Mtg.Engine
       pattern := .stepEachEndStep, effect := { body := draw1 }
     }))
 
+/-! ### Phase 21: `Effect.beneficialHint`, Hardened `Effect` Predicates, `PrintOracle` & `CardDef` Fixes -/
+
+-- 1. `Effect.beneficialHint` & `Effect.targetPreference`: handles `ContinuousModification.all`,
+--    dynamic positive `.modifyPT`, `.setTapped _ false`, positive counters, `.bind`, and
+--    non-target-0 `.seq` prefixes while keeping harmful mods/counters `.opponent`.
+#guard
+  let mkEff (body : Instruction) : Effect := { targets := .creature, body }
+  let negX : ValueExpr := .binary .sub (.const 0) (.aggregate .count .one (.inZones .yourGraveyard .anyObject))
+  (mkEff (.installEffect (.applyContinuous .untilEndOfTurn (.target 0)
+    (.all #[.modifyPT (.const 2) (.const 2), .grantKeywords #[Keyword.flying]])))).targetPreference == .own &&
+  (mkEff (.installEffect (.applyContinuous .untilEndOfTurn (.target 0)
+    (.all #[.modifyPT (.const 2) (.const 2), .loseAllAbilities])))).targetPreference == .opponent &&
+  (mkEff (.installEffect (.applyContinuous .untilEndOfTurn (.target 0)
+    (.modifyPT (.objectStat .power .this) (.const 0))))).targetPreference == .own &&
+  (mkEff (.installEffect (.applyContinuous .untilEndOfTurn (.target 0)
+    (.modifyPT negX negX)))).targetPreference == .opponent &&
+  (mkEff (.permanent (.setTapped (.target 0) false))).targetPreference == .own &&
+  (mkEff (.permanent (.setTapped (.target 0) true))).targetPreference == .opponent &&
+  (mkEff (.permanent (.modifyCounters (.put .shield (.const 1)) (.target 0)))).targetPreference == .own &&
+  (mkEff (.permanent (.modifyCounters (.distribute .plusOnePlusOne (.const 2)) (.target 0)))).targetPreference == .own &&
+  (mkEff (.permanent (.modifyCounters (.put .minusOneMinusOne (.const 1)) (.target 0)))).targetPreference == .opponent &&
+  (mkEff (.permanent (.modifyCounters (.put .stun (.const 1)) (.target 0)))).targetPreference == .opponent &&
+  (mkEff (.bind ⟨0⟩ (Instruction.drawFixed 1) (Instruction.pumpFixed (.target 0) 2 2))).targetPreference == .own &&
+  (mkEff (.seq #[Instruction.drawFixed 1, Instruction.pumpFixed (.target 0) 2 2])).targetPreference == .own &&
+  (mkEff (.seq #[.permanent (.setTapped (.target 0) true), Instruction.pumpFixed (.target 0) 1 1])).targetPreference == .opponent
+
+-- 2. Hardened `Instruction.doesNothing`, `Effect.hasOwnTargets`, `Instruction.couldAddMana`,
+--    and `Instruction.movesToOrFromLibrary`.
+#guard
+  let draw1 : Instruction := .player (.drawCards .you (.const 1))
+  let addC : Instruction := .player (.addMana .you { spec := .fixed #[.colorless] })
+  let modalWithTgt : Instruction := .chooseModes {
+    modes := #[{ targets := .creature, body := Instruction.pumpFixed (.target 0) 1 1 }, { body := draw1 }]
+  }
+  let pureLook : InspectLibrarySpec := {
+    source := .topCards .you (.const 3), action := .none, rest := .leaveInPlace
+  }
+  let movingLook : InspectLibrarySpec := {
+    source := .topCards .you (.const 3), action := .moveAll (.hand .owner) {} .anyObject, rest := .leaveInPlace
+  }
+  let searchToLib : SearchLibrarySpec := {
+    searcher := .you, zones := .yourLibrary, filter := .anyObject
+    dest := .library .owner .top
+  }
+  let exileLibCost : CostSpec := CostSpec.ofItem (.exile (.exact 1) .yourLibrary (.filter .anyObject) false)
+  Instruction.doesNothing (.bind ⟨0⟩ .noop .noop) &&
+    !Instruction.doesNothing (.bind ⟨0⟩ .noop draw1) &&
+    Instruction.doesNothing (.ifCond .isYourTurn .noop .noop) &&
+    !Instruction.doesNothing (.ifCond .isYourTurn draw1 .noop) &&
+    Instruction.doesNothing (.optional .you none .noop .noop) &&
+    !Instruction.doesNothing (.optional .you (some (CostSpec.ofGeneric 1)) .noop .noop) &&
+    Instruction.doesNothing (.unlessPays .you (CostSpec.ofGeneric 1) .noop) &&
+    !Instruction.doesNothing (.unlessPays .you (CostSpec.ofGeneric 1) draw1) &&
+    Instruction.doesNothing (.forEach (.eachPlayer .you) ⟨0⟩ .noop) &&
+    !Instruction.doesNothing (.forEach (.eachPlayer .you) ⟨0⟩ draw1) &&
+    Instruction.doesNothing (.chooseModes { modes := #[] }) &&
+    Instruction.doesNothing (.chooseModes { modes := #[{ body := .noop }, { body := .noop }] }) &&
+    !Instruction.doesNothing (.chooseModes { modes := #[{ body := .noop }, { body := draw1 }] }) &&
+    Effect.hasOwnTargets { body := .ifCond .isYourTurn modalWithTgt .noop } &&
+    Effect.hasOwnTargets { body := .optional .you none modalWithTgt .noop } &&
+    !Effect.hasOwnTargets { body := .ifCond .isYourTurn draw1 .noop } &&
+    !Instruction.couldAddMana (.queueReflexiveTrigger { word := .when, pattern := .thisEnters, effect := { body := addC } }) &&
+    !Instruction.movesToOrFromLibrary (.queueReflexiveTrigger { word := .when, pattern := .thisEnters, effect := { body := draw1 } }) &&
+    Instruction.movesToOrFromLibrary (.optional .you (some exileLibCost) .noop .noop) &&
+    Instruction.movesToOrFromLibrary (.unlessPays .you exileLibCost .noop) &&
+    Instruction.movesToOrFromLibrary (.player (.searchLibrary searchToLib)) &&
+    !Instruction.movesToOrFromLibrary (.player (.inspectLibrary pureLook)) &&
+    Instruction.movesToOrFromLibrary (.player (.inspectLibrary movingLook))
+
+-- 3. `CardDef.isModal`, `ActivatedAbility.isModal`, and shared `CardDef.spellLines` /
+--    `renderSpellAbilityLines` consistency (`chooseAtResolution := true` is not cast-time modal).
+#guard
+  let resModal : Instruction := .chooseModes {
+    chooseAtResolution := true
+    modes := #[{ body := Instruction.createTokensFixed .food 1 }, { body := Instruction.createTokensFixed .treasure 1 }]
+  }
+  let card : CardDef := {
+    name := "P21 Token Choice", types := #[.sorcery]
+    spellAbility := some { effect := { body := resModal } }
+    activatedAbilities := #[{ cost := CostSpec.tapOnly, effect := { body := resModal } }]
+  }
+  let plainSpell : CardDef := {
+    name := "P21 Plain Spell", types := #[.instant]
+    spellAbility := some { effect := { body := Instruction.drawFixed 1 } }
+  }
+  !card.isModal &&
+    !card.activatedAbilities[0]!.isModal &&
+    plainSpell.spellLines == CardDef.renderSpellAbilityLines plainSpell.spellAbility.get! &&
+    plainSpell.spellLines == ["Draw a card."]
+
+-- 4. `PrintOracle.lean` fixes: explicit self-damage subject, negative dynamic P/T,
+--    `"put a card from your hand"`, `ctx.selfRef` in `asEntersChoose`, `.castSpell` chosen subtype,
+--    `cantAttackPlayer` fields, delegated emblem/exile abilities, non-EOT `.applyRule` duration,
+--    `renderCostMod` metadata, `isStationStriationMod` fallback, player protection/hexproof, and
+--    zero `reprStr` formatting leaks.
+#guard
+  let dmgTxt := Effect.toOracle { capitalize := true } {
+    targets := .anyTarget, body := .damage (.deal .this (.targetSlot 0) (.const 2) {})
+  }
+  let negX : ValueExpr := .binary .sub (.const 0) (.aggregate .count .one (.inZones .yourGraveyard .anyObject))
+  let negPtTxt := Effect.toOracle { capitalize := true } {
+    targets := .creature
+    body := .installEffect (.applyContinuous .untilEndOfTurn (.target 0) (.modifyPT negX negX))
+  }
+  let putHandTxt := Effect.toOracle { capitalize := true } {
+    body := .moveZone (.inZones .yourHand .anyObject) (.library .owner .bottom) .put
+      { choice? := some { chooser := .controller, count := .exact (.const 1) } }
+  }
+  let asEntersArt := StaticAbility.asEntersChooseCreatureType.toOracle { selfRef := "this artifact" }
+  let castChosen := TriggerPattern.renderClause {} .perOccurrence .unlimited
+    (.castSpell .you (.hasSubtype .chosenOnSource))
+  let cantAtkJaceOnly := Effect.toOracle { capitalize := true } {
+    body := .installEffect (.applyContinuous .untilEndOfTurn (.inZones .battlefield (.hasType .creature))
+      (.applyRule (.combat (.cantAttackPlayer .anyObject .you (some (.all #[.hasSubtype (.literal .jace), .controlledBy .you])) false))))
+  }
+  let cantAtkYouOrJace := Effect.toOracle { capitalize := true } {
+    body := .installEffect (.applyContinuous .untilEndOfTurn (.inZones .battlefield (.hasType .creature))
+      (.applyRule (.combat (.cantAttackPlayer .anyObject .you (some (.all #[.hasSubtype (.literal .jace), .controlledBy .you])) true))))
+  }
+  let emblemTxt := Effect.toOracle { capitalize := true } {
+    body := .create (.emblem .you {
+      staticAbilities := #[
+        .continuous (some .isYourTurn) StaticAbility.scopeCreaturesYouControl (.modifyPT (.const 1) (.const 1))
+      ]
+      triggeredAbilities := #[]
+      activatedAbilities := #[{
+        cost := CostSpec.ofGeneric 2, activeZones := #[.exile], condition? := some .isYourTurn
+        effect := { body := Instruction.drawFixed 1 }
+      }]
+    })
+  }
+  let nonEotCantBlock := Effect.toOracle { capitalize := true } {
+    targets := .creature
+    body := .installEffect (.applyContinuous (.untilNextTurnOf .you) (.target 0)
+      (.applyRule (.combat (.cantBlock .self none))))
+  }
+  let costModAb := (StaticAbility.costModifier (some .isYourTurn)
+    (.abilities .you (some .boast) StaticAbility.scopeCreaturesYouControl (some (.sameAs .this)) (some 1))
+    (.reduceGeneric (.objectStat .power .this))).toOracle {}
+  let nonStationCharge := (StaticAbility.continuous
+    (some (.cmp .ge (.counterCount (some .charge) .this) (.const 3)))
+    StaticAbility.scopeSelf (.modifyPT (.const 2) (.const 2))).toOracle {}
+  let validStation := (StaticAbility.continuous
+    (some (.cmp .ge (.counterCount (some .charge) .this) (.const 7)))
+    StaticAbility.scopeSelf (.all #[
+      .modifyTypes { mode := .add, types := #[.creature] },
+      .setBasePT (some (.const 4)) (some (.const 4)),
+      .grantKeywords #[Keyword.flying]
+    ])).toOracle {}
+  let playerProtRed := (StaticAbility.continuous none StaticAbility.scopeCreaturesYouControl
+    (.all #[.modifyPT (.const 1) (.const 1), .applyRule (.player (.protectionFrom .you (.color (.literal .red))))])).toOracle {}
+  let noReprShare := Effect.toOracle { capitalize := true } {
+    body := .moveZone (.inZones .battlefield (.hasType .creature)) .exile .exile
+      { choice? := some { chooser := .controller, count := .exact (.const 2), groupConstraint? := some (.shareCharacteristic .color) } }
+  }
+  let noReprDesig := Effect.toOracle { capitalize := true } {
+    body := .installEffect (.applyRule .indefinite (.player (.gainDesignation { relation := .opponent, pred := .any } .citysBlessing)))
+  }
+  let noReprPermTag := Effect.toOracle { capitalize := true } {
+    targets := .creature
+    body := .permanent (.setDesignation (.target 0) .ringBearer true)
+  }
+  let noReprStep := Effect.toOracle { capitalize := true } {
+    body := .turn (.extraStep .draw false)
+  }
+  dmgTxt.startsWith "This permanent deals 2 damage" &&
+    negPtTxt.contains "-X/-X until end of turn, where X is" && !negPtTxt.contains "+0 minus" &&
+    putHandTxt.contains "Put a card from your hand" && !putHandTxt.contains "put a from" &&
+    asEntersArt == "As this artifact enters, choose a creature type." &&
+    castChosen.contains "a spell of the chosen type" && !castChosen.contains "spell spell" &&
+    cantAtkJaceOnly.contains "can't attack Jace you control" && !cantAtkJaceOnly.contains "you or" &&
+    cantAtkYouOrJace.contains "can't attack you or Jace you control" &&
+    emblemTxt.contains "During your turn," && emblemTxt.contains "only if this card is exiled" &&
+    nonEotCantBlock.contains "until your next turn" && !nonEotCantBlock.contains "this turn" &&
+    costModAb.contains "During your turn," && costModAb.contains "first boast ability" &&
+      costModAb.contains "where X is" &&
+    !nonStationCharge.contains "3+ |" && nonStationCharge.contains "+2/+2" &&
+    validStation.startsWith "7+ | [4/4]" &&
+    playerProtRed.contains "protection from red" &&
+    noReprShare.contains "share a color" && !noReprShare.contains "SharedCharacteristic" &&
+    noReprDesig.contains "the city's blessing" && !noReprDesig.contains "PlayerDesignation" &&
+    noReprPermTag.contains "Ring-bearer" && !noReprPermTag.contains "PermanentDesignationTag" &&
+    noReprStep.contains "draw step" && !noReprStep.contains "Step."
+
 end Mtg.Engine
+
 

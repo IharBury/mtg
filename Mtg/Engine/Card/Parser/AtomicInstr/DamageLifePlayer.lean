@@ -301,8 +301,8 @@ def parseDamageLifePlayerLead? (qp : QuotedAbilityParsers) (hooks : AtomicInstrH
     if let some ctrlRest := sl.dropPrefixLow? "gain control of " then
       let (objStr, dur?) := peelTrailingDuration ctrlRest (some ctx)
       if let some (obj, ctx1) := parseObjWithCtx ctx objStr then
-        let ctx2 := { ctx1 with lastSubject? := some obj, lastPlayer? := ctx1.lastPlayer?.orElse (fun _ => some (.controllerOf obj)) }
-        return some (.installEffect (.applyContinuous (dur?.getD .indefinite) obj (.gainControl .you)), false, ctx2)
+        let ctx2 := { ctx1 with lastSubject? := some obj }
+        return some (.installEffect (.applyContinuous (dur?.getD .indefinite) obj (.gainControl .you)), true, ctx2)
     if let some rest := sl.dropPrefixLow? "gain " then
       if let some nStr := dropSuffixCI? rest " life" then
         if let some v := parseValueWithCtx ctx nStr then

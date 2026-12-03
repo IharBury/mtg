@@ -185,7 +185,7 @@ open Mtg.Engine.Catalog
 #guard KeywordAbility.hasMenace gollumSilentSlinker.keywords
 #guard gollumSilentSlinker.power == some (.fixed 4)
 #guard gollumSilentSlinker.toughness == some (.fixed 3)
-#guard mentions bilbosDeadlySlice.summary "destroy target creature"
+#guard mentions bilbosDeadlySlice.summary "Destroy target creature."
 #guard bilbosDeadlySlice.isInstant
 #guard bilbosDeadlySlice.spellEffect == some (Effect.destroyCreature)
 #guard bilbosDeadlySlice.requiresTarget

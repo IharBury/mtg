@@ -38,7 +38,7 @@ namespace CardDef
   some "Spew Flame {4}{R}"
 #guard (Effect.dealDamage 3).targetSpec == .anyTarget
 #guard (Effect.dealDamage 3).body == Instruction.dealDamageFixed (.targetSlot 0) 3
-#guard (Effect.dealDamage 3).toNotation == "deals 3 damage to any target"
+#guard (Effect.dealDamage 3).toNotation == "this permanent deals 3 damage to any target"
 #guard (Effect.draw 2).body == Instruction.drawFixed 2
 #guard (Effect.scry 1).body == Instruction.scryFixed 1
 #guard (Effect.gainLife 3).body == Instruction.gainLifeFixed 3
@@ -151,7 +151,7 @@ namespace CardDef
     Instruction.putPlusOne .this 1,
     Instruction.ifThen (Condition.thisMatches (.combatRole .attacking))
       (.seq #[Instruction.untap .this, .turn (.extraPhase .combat true)])]
-#guard (Effect.dealDamage 3).toNotation == "deals 3 damage to any target"
+#guard (Effect.dealDamage 3).toNotation == "this permanent deals 3 damage to any target"
 #guard (Effect.pump 3 3).toNotation == "target creature gets +3/+3 until end of turn"
 #guard Effect.destroyCreatureWithFlying.toNotation ==
   "destroy target creature with flying"
@@ -160,9 +160,9 @@ namespace CardDef
 #guard Effect.plusOnePlusOneTrampleHexproof.toNotation ==
   "put a +1/+1 counter on target creature you control. It gains hexproof and trample until end of turn"
 #guard (Effect.dealDamageToCreature 5).toNotation ==
-  "deals 5 damage to target creature"
+  "this permanent deals 5 damage to target creature"
 #guard (Effect.dealDamageLoseIndestructibleExile 3).toNotation ==
-  "deals 3 damage to target creature. It loses indestructible until end of turn. If that creature would die this turn, exile it instead"
+  "this permanent deals 3 damage to target creature. It loses indestructible until end of turn. If that creature would die this turn, exile it instead"
 #guard (Effect.dealDamageLoseIndestructibleExile 3).body ==
   .seq #[
     Instruction.dealDamageFixed (.targetSlot 0) 3,
@@ -236,7 +236,7 @@ namespace CardDef
   (TargetSpec.upToTwoCreaturesTotalMvAtMost 6).totalMvCap? == some 6
 #guard (Effect.chapterGainControlOfUpToTwoCreaturesTotalMvAtMost 6).allowsZeroTargets
 #guard (Effect.chapterDealDamageToEachNonSubtypeAndOpponents 2 "Villain").toNotation ==
-  "deals 2 damage to each non-Villain creature and each opponent"
+  "this permanent deals 2 damage to each non-Villain creature and each opponent"
 #guard Effect.chapterDealXDamageToTargetOpponentGreatestArtifactMv.targetSpec ==
   .opponent
 #guard TriggerPattern.thisEnters.renderClause { selfRef := "this permanent", capitalize := false } ==
@@ -376,7 +376,7 @@ namespace CardDef
 #guard (Effect.dealDamageToCreatureExileIfDies 3).body ==
   .seq #[Instruction.exileIfDiesThisTurn (.target 0), Instruction.dealDamageFixed (.targetSlot 0) 3]
 #guard (Effect.dealDamageToCreatureExileIfDies 3).toNotation ==
-  "if target creature would die this turn, exile it instead. Deals 3 damage to it"
+  "if target creature would die this turn, exile it instead. This permanent deals 3 damage to it"
 #guard
   let c : CardDef := {
     name := "Silent Club"
@@ -398,7 +398,7 @@ namespace CardDef
 #guard Effect.addAnyColorSpendOnlyVillain.toNotation.contains "Spend this mana only to cast Villain spells"
 #guard Effect.addAnyColorSpendOnlyArtifactSpell.toNotation.contains "Spend this mana only to cast an artifact spell"
 #guard (Effect.dealDamageToTargetCreature 2).toNotation ==
-  "deals 2 damage to target creature"
+  "this permanent deals 2 damage to target creature"
 #guard Effect.destroyTargetColorlessNonland.toNotation ==
   "destroy target colorless nonland permanent"
 #guard Effect.attachToTargetCreatureYouControl.toNotation ==
@@ -589,7 +589,7 @@ namespace CardDef
 #guard TriggeredAbility.onEnterDrawThenBottomIfNoLegendary ==
   TriggeredAbility.mkTrigger .thisEnters Effect.triggerDrawThenBottomIfNoLegendary
 #guard TriggeredAbility.toNotation .onEnterDrawThenBottomIfNoLegendary ==
-  "When this permanent enters, draw a card. If not (there is a legendary creature you control), put a from card in your hand on the bottom of its owner's library."
+  "When this permanent enters, draw a card. If not (there is a legendary creature you control), put a card from your hand on the bottom of its owner's library."
 #guard TriggeredAbility.onYourEndStepRemoveHopeDrawSac ==
   TriggeredAbility.mkTrigger .stepYourEndStep Effect.triggerRemoveHopeDrawSac
 #guard TriggeredAbility.toNotation .onYourEndStepRemoveHopeDrawSac ==
@@ -617,7 +617,7 @@ namespace CardDef
 #guard TriggeredAbility.onEnterDealDamageDestroyIfSubtype 1 "Dragon" ==
   TriggeredAbility.mkTrigger .thisEnters (Effect.triggerDealDamageDestroyIfSubtype 1 .dragon)
 #guard TriggeredAbility.toNotation (.onEnterDealDamageDestroyIfSubtype 1 "Dragon") ==
-  "When this permanent enters, deals 1 damage to any target. If the amount of damage dealt this way is greater than 0, destroy those cards matching Dragon."
+  "When this permanent enters, this permanent deals 1 damage to any target. If the amount of damage dealt this way is greater than 0, destroy those cards matching Dragon."
 #guard TriggeredAbility.onEnterAttachTargetEquipment ==
   TriggeredAbility.mkTrigger .thisEnters Effect.triggerAttachEquipmentToCreature
 #guard TriggeredAbility.onAttackDefenderSacsLeastPower ==
@@ -813,7 +813,7 @@ namespace CardDef
 #guard TriggeredAbility.toNotation (.onAttackFerociousGainLife 2) ==
   "Whenever this creature attacks while you control a creature with power 4 or greater, you gain 2 life."
 #guard TriggeredAbility.toNotation .onBecomesBlockedDeal1ToBlockers ==
-  "Whenever this creature becomes blocked, deals 1 damage to each creature blocking this permanent."
+  "Whenever this creature becomes blocked, this permanent deals 1 damage to each creature blocking this permanent."
 #guard TriggeredAbility.toNotation (.onEnterScry 2) ==
   "When this permanent enters, scry 2."
 #guard TriggeredAbility.toNotation (.onEnterDraw 1) ==
@@ -839,7 +839,7 @@ namespace CardDef
 #guard TriggeredAbility.toNotation .onCombatCreateAlienPerInvasion ==
   "At the beginning of combat on your turn, create a 1/1 red Alien creature token with haste with \"This token attacks each combat if able.\". Put the number of invasion counters on this permanent +1/+1 counters on those cards. Put an invasion counter on this permanent."
 #guard TriggeredAbility.toNotation .onCombatMayPutArtifactAttachEquipment ==
-  "At the beginning of combat on your turn, you may put a from artifact card in your hand onto the battlefield under your control. If you do, if there is those objects matching Equipment, attach those cards to this permanent."
+  "At the beginning of combat on your turn, you may put an artifact card from your hand onto the battlefield under your control. If you do, if there is those objects matching Equipment, attach those cards to this permanent."
 #guard TriggeredAbility.onCombatTargetYouControlConnives.effect.body ==
   .player (.connive (.target 0))
 #guard TriggeredAbility.targetSpec .onCombatTargetYouControlConnives ==
@@ -849,15 +849,15 @@ namespace CardDef
 #guard TriggeredAbility.firesOn .onCombatCreateAlienPerInvasion .stepYourBeginCombat
 #guard !TriggeredAbility.requiresTarget .onCombatMayPutArtifactAttachEquipment
 #guard TriggeredAbility.toNotation (.onEnterDealDividedDamage 3 3) ==
-  "When this permanent enters, deals 3 damage divided as you choose among one, two, or three targets."
+  "When this permanent enters, this permanent deals 3 damage divided as you choose among one, two, or three targets."
 #guard TriggeredAbility.toNotation (.onEnterOrAttackDealDividedDamage 3 3) ==
-  "Whenever this creature enters or attacks, deals 3 damage divided as you choose among one, two, or three targets."
+  "Whenever this creature enters or attacks, this permanent deals 3 damage divided as you choose among one, two, or three targets."
 #guard TriggeredAbility.toNotation .onEnterOrAttackReturnElfGainLife ==
   "Whenever this creature enters or attacks, return target Elf card from your graveyard to its owner's hand. You gain life equal to the total power of creatures affected this way."
 #guard TriggeredAbility.toNotation .onDiesDealDamageEqualToPowerToOppCreature ==
-  "When this creature dies, deals damage equal to its power to target creature an opponent controls."
+  "When this creature dies, this permanent deals damage equal to its power to target creature an opponent controls."
 #guard TriggeredAbility.toNotation (.onCastInstantOrSorceryDealDamageToEachOpponent 2) ==
-  "Whenever you cast an instant or sorcery spell, deals 2 damage to each opponent."
+  "Whenever you cast an instant or sorcery spell, this permanent deals 2 damage to each opponent."
 #guard TriggeredAbility.toNotation (.onAttackWithElvesScry 1) ==
   "Whenever you attack with one or more Elves, scry 1."
 #guard TriggeredAbility.toNotation .onScryPumpSelfForEachLookedAt ==
@@ -877,7 +877,7 @@ namespace CardDef
 #guard TriggeredAbility.toNotation (.onEnterExileOppGyCardOppsLoseLife 2) ==
   "When this permanent enters, exile up to one target card from an opponent's graveyard. Each opponent loses 2 life."
 #guard TriggeredAbility.toNotation (.onCastNoncreaturePumpAndDamageOpponents 1) ==
-  "Whenever you cast a noncreature spell, this permanent gets +1/+1 until end of turn. Deals 1 damage to each opponent."
+  "Whenever you cast a noncreature spell, this permanent gets +1/+1 until end of turn. This permanent deals 1 damage to each opponent."
 #guard TriggeredAbility.toNotation (.onEnterUntapOtherPlusOneIfSubtype "Bear") ==
   "When this permanent enters, untap another target creature you control. If there is target matching Bear, put a +1/+1 counter on it."
 #guard TriggeredAbility.toNotation .onPlayerCastsSecondSpellLoseLifeCreateTreasure ==
@@ -1075,7 +1075,7 @@ namespace CardDef
 #guard TriggeredAbility.targetSpec (.onEnter (Effect.enterDestroy (.oppCreaturePowerAtMost 3))) ==
   .oppCreaturePowerAtMost 3
 #guard TriggeredAbility.toNotation (.onEnter (Effect.enterDealDamageUpToOne 4)) ==
-  "When this permanent enters, deals 4 damage to up to one target creature."
+  "When this permanent enters, this permanent deals 4 damage to up to one target creature."
 #guard TriggeredAbility.allowsZeroTargets (.onEnter (Effect.enterDealDamageUpToOne 4))
 #guard TriggeredAbility.toNotation (.onEnter Effect.enterFightUpToOne) ==
   "When this permanent enters, this permanent fights up to one other target creature."

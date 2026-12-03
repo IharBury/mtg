@@ -1231,21 +1231,12 @@ CR 603.2d `extraTriggerCopies`, and Windcrag Siege Mardu attack doubling. -/
   else if ab.optionalOnceEachTurn && post.optionalOnceUsedThisTurn source.id then (w, fs)
   else
     let fs := if ab.onceEachTurn then fs.push (source.id, ab) else fs
-    let mardu :=
-      if matchedPat.isAttackTrigger && source.isOnBattlefield &&
-          (board.permanentsOf controller).any (fun o =>
-            (board.staticAbilities o).any (fun sa =>
-              sa.anyReplacement fun _ sp =>
-                match sp with
-                | .asEntersChoose (.namedAnchors opts) => opts.contains "Mardu"
-                | _ => false) &&
-              o.status.chosenAnchor == some "Mardu") then 1 else 0
     let curSource :=
       if source.isLkiSnapshot || board.findObject? source.id == some source then source
       else
         ((post.findObject? source.id).filter fun o =>
           !(o.zone == .battlefield && o.status.phasedOut && !source.status.phasedOut)).getD source
-    let copies := board.extraTriggerCopies controller source (causeEv? := causeEv?) + 1 + mardu
+    let copies := board.extraTriggerCopies controller source (causeEv? := causeEv?) + 1
     let wt : WaitingTrigger :=
       { controller, source := curSource, ability := ab, pattern := matchedPat,
         lastKnownPower, lastKnownToughness,
@@ -2364,6 +2355,10 @@ def deliverStepOutcomeToInterp? (g : Game) (ov : StepOutcome) : Option Game := I
         if let some sp := ov.players[0]? then
           let st' := { st with stack := st.stack.pop.push (.afterChoosePileSplitter pc looked d1 d2 cause (some sp)) }
           return some (g.change (.setTasks (g.tasks.set! ti (.interp st'))))
+      if let some (.afterChooseExtrapolateOpponent rev a b none) := st.stack.back? then
+        if let some opp := ov.players[0]? then
+          let st' := { st with stack := st.stack.pop.push (.afterChooseExtrapolateOpponent rev a b (some opp)) }
+          return some (g.change (.setTasks (g.tasks.set! ti (.interp st'))))
       let mut si := st.stack.size
       while si > 0 do
         si := si - 1
@@ -2404,6 +2399,8 @@ def deliverInterpDecline (g : Game) (departingPlayer? : Option PlayerId := none)
       | some (.chooseBranch ..) =>
         g.updateTopInterp { st with stack := st.stack.pop }
       | some (.afterChoosePileSplitter ..) =>
+        g.updateTopInterp { st with stack := st.stack.pop }
+      | some (.afterChooseExtrapolateOpponent ..) =>
         g.updateTopInterp { st with stack := st.stack.pop }
       | some (.afterOptionalCost who cost onYes onNo sIdx maxEx _ _) =>
         g.updateTopInterp { st with stack := st.stack.pop.push (.afterOptionalCost who cost onYes onNo sIdx maxEx (some false) 0) }

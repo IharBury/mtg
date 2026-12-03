@@ -326,14 +326,17 @@ def stepInterpCont (g : Game) (ctx : InterpCtx) (queue : Array Instruction)
         else if let some ex := g.followMovedToZone? id (· == .exile) then
           g := (g.changeObject ex.id (.exiledBy sourceId)).logMsg
             s!"{(g.player p).name} exiles {g.name ex} from {(g.player victim).name}'s hand"
-    | .extrapolateReveal p =>
+    | .extrapolateReveal p chooserExpr =>
       match ids with
       | #[a, b] =>
         g := g.record (GameEvent.revealed g.turnNumber p #[a, b]
           (cause := some (g.resolvingOrRuleCause p)))
         g := g.logMsg s!"{(g.player p).name} reveals {g.name (g.object! a)} and {g.name (g.object! b)}"
-        if let some opp := (g.livingOpponents p)[0]? then
-          g := g.beginResolutionChoice opp.id
+        let env := interpEnv g ctx
+        let choosers := (EvalExpr.evalPlayer g env chooserExpr).filter g.stillInGame
+        if choosers.size == 1 then
+          let oppId := choosers[0]!
+          g := g.beginResolutionChoice oppId
             (.chooseObjects {
               candidates := #[a, b]
               prompt := "choose one of the revealed cards"
@@ -342,7 +345,12 @@ def stepInterpCont (g : Game) (ctx : InterpCtx) (queue : Array Instruction)
               action := .extrapolatePick p
               subjectPlayer? := some p
             })
-            s!"{opp.name} chooses one of them"
+            s!"{(g.player oppId).name} chooses one of them"
+        else if choosers.size > 1 then
+          g := g.beginResolutionChoice p
+            (.chooseOption (.player choosers none "choose an opponent to choose one of the revealed cards"))
+            s!"{(g.player p).name} chooses an opponent to choose one of the revealed cards"
+          stack := stack.push (.afterChooseExtrapolateOpponent p a b)
       | _ => pure ()
     | .removeAnyCounterAndDraw p cause =>
       if let some id := ids[0]? then
@@ -460,6 +468,21 @@ def stepInterpCont (g : Game) (ctx : InterpCtx) (queue : Array Instruction)
             execMoveLoopStep g env ctx liveLooked chosenDest .put {} cause
           g := g1
           if !cs.isEmpty then stack := stack ++ cs
+  | .afterChooseExtrapolateOpponent rev cardA cardB chosenOpp? =>
+    let oppId? :=
+      chosenOpp?.filter g.stillInGame
+        |>.orElse (fun _ => g.firstLivingOpponent? rev)
+    if let some oppId := oppId? then
+      g := g.beginResolutionChoice oppId
+        (.chooseObjects {
+          candidates := #[cardA, cardB]
+          prompt := "choose one of the revealed cards"
+          policy := .range 1 1 false
+          defaultPick := .first 1
+          action := .extrapolatePick rev
+          subjectPlayer? := some rev
+        })
+        s!"{(g.player oppId).name} chooses one of them"
   | .afterSplitPilePick pile1 pile2 chosenDest otherDest cause choosePile1? =>
     let pickedPile1 := choosePile1?.getD true
     let chosenPile := (if pickedPile1 then pile1 else pile2).filter fun id => (g.findObject? id).isSome

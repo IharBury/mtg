@@ -470,7 +470,7 @@ private def remapProposalGameRule (ro : ObjectId → ObjectId) : GameRule → Ga
   | .cantBeBlockedExceptByHaste o => .cantBeBlockedExceptByHaste (ro o)
   | .cantBlock o => .cantBlock (ro o)
   | .goaded o g => .goaded (ro o) g
-  | .cantAttackPlayer o p pw => .cantAttackPlayer (ro o) p pw
+  | .cantAttackPlayer o p pw incl pwPred? => .cantAttackPlayer (ro o) p pw incl pwPred?
   | .uncounterable o => .uncounterable (ro o)
   | .commandEmblem o => .commandEmblem (ro o)
   | .extraTrigger o n => .extraTrigger (ro o) n

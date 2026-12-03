@@ -1069,7 +1069,7 @@ private partial def parseThatClause? (raw : String) : Option ObjectPred :=
     some (.history .putIntoGraveyardFromBattlefieldThisTurn)
   else if low == "was put there from anywhere this turn" ||
       low == "were put there from anywhere this turn" then
-    some .anyObject
+    some (.history .putIntoGraveyardFromAnywhereThisTurn)
   else if let some zStr := (sl.dropPrefixLow? "was cast from ").orElse (fun _ => sl.dropPrefixLow? "were cast from ") then
     (parseZoneKind? zStr).map ObjectPred.castFrom
   else if low == "entered this turn" || low == "entered the battlefield this turn" then

@@ -352,7 +352,12 @@ partial def parseSingleClause (qp : QuotedAbilityParsers) (ctx : DiscourseCtx) (
   -- `", then "` sequential split
   if let some (lhs, rhs0) := sl0.splitFirstLow? ", then " then
     if let some (i1, b1, ctx1) := parseSingleClause qp ctx lhs then
-      let (v1?, ctxMid) := if b1 then let (v, c) := ctx1.allocVar; (some v, c) else (none, ctx1)
+      let (v1?, ctxMid0) := if b1 then let (v, c) := ctx1.allocVar; (some v, c) else (none, ctx1)
+      let ctxMid :=
+        match v1?, i1 with
+        | some v, .installEffect (.applyContinuous _ _ (.gainControl .you)) =>
+          { ctxMid0 with lastPlayer? := some (.stepPlayers v) }
+        | _, _ => ctxMid0
       let rl := lower rhs0
       let rhs :=
         if rl.startsWith "searches " || rl.startsWith "discards " || rl.startsWith "draws " ||
@@ -431,6 +436,12 @@ partial def parseSingleClause (qp : QuotedAbilityParsers) (ctx : DiscourseCtx) (
                   { ctx1 with slots := slots' }
                 else ctx1
               | _ => ctx1
+            let isOptMoveLastVar :=
+              match ctx.lastActionVar?, tInstr with
+              | some prevV, .optional _ none (.moveZone (.stepObjects v) _ _ _) .noop _ => v == prevV
+              | _, _ => false
+            if isOptMoveLastVar then
+              return some (.ifCond cond tInstr .noop, false, { ctx2 with lastActionVar? := ctx.lastActionVar? })
             return some (.ifCond cond tInstr .noop, tb, ctx2)
 
   -- Delayed triggers
@@ -655,30 +666,72 @@ private def parseModalHeader? (header : String) : Option ModalSpec := Id.run do
     return some { minModes := .const 1, maxModes := .const 1, modes := #[] }
   return none
 
-/-- Parse modal bullet (`•`) effects, including target-only bullet lists. -/
-private def tryParseModalEffect? (cleaned : String) (opts : EffectParseOpts)
+/-- Split a `"you may <body0>"` clause into `(mayBody, maxTimes, parsedCost?)`. -/
+private def parseMayUpToCost (cardName mayBody0 : String) : String × Nat × Option CostSpec :=
+  let (mayBody, maxTimes) : String × Nat :=
+    match splitLastUnquotedCI? mayBody0 " up to " with
+    | some (a, b) =>
+      match dropSuffixCI? b " times" with
+      | some nStr => match parseNatWord? nStr with | some n => (a, n) | none => (mayBody0, 1)
+      | none => (mayBody0, 1)
+    | none => (mayBody0, 1)
+  let hasNamedSelf := !cardName.isEmpty && (lower mayBody).contains ("named " ++ lower cardName)
+  let costFullNorm := if hasNamedSelf then mayBody else replaceCardNameOutsideQuotes mayBody cardName "this permanent"
+  let costStrippedNorm :=
+    let mb := (dropPrefixCI? mayBody "pay ").getD mayBody
+    if hasNamedSelf then mb else replaceCardNameOutsideQuotes mb cardName "this permanent"
+  let parsedCost? :=
+    if lower costFullNorm == "exile this permanent" then none
+    else (parseCostSpec costFullNorm).orElse (fun _ => parseCostSpec costStrippedNorm)
+  (mayBody, maxTimes, parsedCost?)
+
+/-- Parse modal bullet (`•`) effects, including target-only bullet lists and
+leading reflexive-trigger prefixes (`"you may pay {1} up to three times. When you do, choose ..."`). -/
+private def tryParseModalEffect? (qp : QuotedAbilityParsers) (cleaned : String) (opts : EffectParseOpts)
     (recParse : String → EffectParseOpts → Option Effect) : Option Effect := Id.run do
   let parts := cleaned.splitOn "•" |>.map (·.trimAscii.copy) |>.filter (!·.isEmpty)
   match parts with
   | hdr :: modeTexts =>
     if modeTexts.isEmpty then return none
-    let hdrLow := lower hdr
-    if hdrLow.contains "return those cards from your graveyard to your hand" &&
-        modeTexts.all (fun m => (lower (cleanClause m)).startsWith "target ") then
-      let some baseSpec := parseModalHeader? hdr | return none
+    let parseModalCore (modalHdr : String) (mOpts : EffectParseOpts) : Option Effect := Id.run do
+      let hdrLow := lower modalHdr
+      if hdrLow.contains "return those cards from your graveyard to your hand" &&
+          modeTexts.all (fun m => (lower (cleanClause m)).startsWith "target ") then
+        let some baseSpec := parseModalHeader? modalHdr | return none
+        let mut modes : Array Effect := #[]
+        for mTxt in modeTexts do
+          let some mEff := recParse s!"Return {cleanClause mTxt} from your graveyard to your hand" mOpts | return none
+          modes := modes.push mEff
+        if !modes.isEmpty then
+          return some { targets := .none, body := .chooseModes { baseSpec with modes } }
+      let some baseSpec := parseModalHeader? modalHdr | return none
       let mut modes : Array Effect := #[]
       for mTxt in modeTexts do
-        let some mEff := recParse s!"Return {cleanClause mTxt} from your graveyard to your hand" opts | return none
+        let mBody := (extractLeadingLabel mTxt).snd
+        let some mEff := recParse mBody mOpts | return none
         modes := modes.push mEff
-      if !modes.isEmpty then
-        return some { targets := .none, body := .chooseModes { baseSpec with modes } }
-    let some baseSpec := parseModalHeader? hdr | return none
-    let mut modes : Array Effect := #[]
-    for mTxt in modeTexts do
-      let mBody := (extractLeadingLabel mTxt).snd
-      let some mEff := recParse mBody opts | return none
-      modes := modes.push mEff
-    return some { targets := .none, body := .chooseModes { baseSpec with modes } }
+      return some { targets := .none, body := .chooseModes { baseSpec with modes } }
+    if let some (prefRaw, modalHdr) := splitFirstUnquotedCI? hdr ". when you do, " then
+      let some modalEff := parseModalCore modalHdr { opts with isTrigger := true } | return none
+      let pref := cleanClause prefRaw
+      let prefSl := LowerSlice.of pref
+      if let some mayBody0 := prefSl.dropPrefixLow? "you may " then
+        let (mayBody, maxTimes, parsedCost?) := parseMayUpToCost opts.cardName mayBody0
+        if let some cost0 := parsedCost? then
+          return some { targets := .none, body := .optional .you (some cost0) (mkReflexiveWhenYouDo modalEff) .noop maxTimes }
+        let baseCtx : DiscourseCtx := {
+          cardName := opts.cardName
+          isTrigger := opts.isTrigger
+          isSelfTrigger := opts.isSelfTrigger
+          isSpell := opts.isSpell
+        }
+        if let some (actInstr, b1, ctx1) := parseSingleClause qp baseCtx mayBody then
+          let (v1?, _) := if b1 then let (v, c) := ctx1.allocVar; (some v, c) else (none, ctx1)
+          let combined := assembleBoundSteps #[(v1?, actInstr), (none, mkReflexiveWhenYouDo modalEff)]
+          return some { targets := ctx1.toTargetSpec, body := .optional .you none combined .noop maxTimes }
+      if let some prefEff := recParse pref opts then
+        return some { targets := prefEff.targets, body := assembleBoundSteps #[(none, prefEff.body), (none, mkReflexiveWhenYouDo modalEff)] }
+    return parseModalCore hdr opts
   | _ => return none
 
 /-- Threaded loop state for `parseCompositionalEffect`. -/
@@ -807,11 +860,13 @@ private def tryParseMultiSentenceIdiom? (qp : QuotedAbilityParsers) (opts : Effe
           (.applyRule (.combat (.cantAttackPlayer .anyObject .you (some (.all #[.hasType .planeswalker, .controlledBy .you]))))))
         return some { ctx := ctx2, steps := steps.push (none, .forEach (.eachPlayer .any) vPl (.bind vCh putI (.seq #[sacI, ruleI]))), idx := idx + 2 }
   if (sl.startsWithLow "for each player, put " || sl.startsWithLow "for each a player, put ") &&
-      sl.endsWithLow " on that player chooses a among creature that player controls" && idx + 2 < sents.size then
+      (sl.endsWithLow " on that player chooses one among creature that player controls" ||
+       sl.endsWithLow " on that player chooses a among creature that player controls") && idx + 2 < sents.size then
     let s1Low := lower (cleanClause sents[idx + 1]!)
     let s2Low := lower (cleanClause sents[idx + 2]!)
     if s1Low.startsWith "sacrifice creature that player controls other than " &&
-        s2Low.contains " can't attack you or planeswalker you control for as long as " then
+        (s2Low.contains " can't attack you or planeswalkers you control for as long as " ||
+         s2Low.contains " can't attack you or planeswalker you control for as long as ") then
       let ctrStr := ((sl.dropPrefixLow? "for each player, put ").orElse fun _ =>
           sl.dropPrefixLow? "for each a player, put ").bind
         (fun r => (splitFirstUnquotedCI? r " on that player chooses").map Prod.fst) |>.getD ""
@@ -1318,21 +1373,7 @@ private def tryParseOptionalPair? (qp : QuotedAbilityParsers) (opts : EffectPars
   let nxtSl := LowerSlice.of nxt
 
   if let some mayBody0 := smSl.dropPrefixLow? "you may " then
-    let (mayBody, maxTimes) : String × Nat :=
-      match splitLastUnquotedCI? mayBody0 " up to " with
-      | some (a, b) =>
-        match dropSuffixCI? b " times" with
-        | some nStr => match parseNatWord? nStr with | some n => (a, n) | none => (mayBody0, 1)
-        | none => (mayBody0, 1)
-      | none => (mayBody0, 1)
-    let hasNamedSelf := !cardName.isEmpty && (lower mayBody).contains ("named " ++ lower cardName)
-    let costFullNorm := if hasNamedSelf then mayBody else replaceCardNameOutsideQuotes mayBody cardName "this permanent"
-    let costStrippedNorm :=
-      let mb := (dropPrefixCI? mayBody "pay ").getD mayBody
-      if hasNamedSelf then mb else replaceCardNameOutsideQuotes mb cardName "this permanent"
-    let parsedCost? :=
-      if lower costFullNorm == "exile this permanent" then none
-      else (parseCostSpec costFullNorm).orElse (fun _ => parseCostSpec costStrippedNorm)
+    let (mayBody, maxTimes, parsedCost?) := parseMayUpToCost cardName mayBody0
     if let some followStr := nxtSl.dropPrefixLow? "if you do, " then
       let mut onNo : Instruction := .noop
       let mut extraConsumed : Nat := 0
@@ -1376,23 +1417,19 @@ private def tryParseOptionalPair? (qp : QuotedAbilityParsers) (opts : EffectPars
       let extraR := if reflFull != reflStr then 1 else 0
       if let some cost0 := parsedCost? then
         if let some reflEff := recParse reflFull { cardName, isTrigger := true, initNextVarIdx := ctx.nextVarIdx } then
-          let isModalRefl := match reflEff.body with | .chooseModes _ => true | _ => false
           let (cost, reflInstr) : CostSpec × Instruction :=
-            if reflEff.targets.isEmpty && !isModalRefl then
-              (cost0, reflEff.body)
-            else
-              let isBolgSacRefl : Bool :=
-                match reflEff.body with
-                | .bind _ (.damage (.deal _ _ (.objectStat .power .triggerSubject) _)) _ => true
-                | _ => false
-              match cost0.items.toList with
-              | [.sacrifice _ (.filter pred)] =>
-                if isBolgSacRefl then
-                  ({ cost0 with bindVar? := some ⟨0⟩ },
-                    .queueReflexiveTrigger { word := .when, pattern := .sacrifice .you pred, effect := reflEff })
-                else
-                  (cost0, mkReflexiveWhenYouDo reflEff)
-              | _ => (cost0, mkReflexiveWhenYouDo reflEff)
+            let isBolgSacRefl : Bool :=
+              match reflEff.body with
+              | .bind _ (.damage (.deal _ _ (.objectStat .power .triggerSubject) _)) _ => true
+              | _ => false
+            match cost0.items.toList with
+            | [.sacrifice _ (.filter pred)] =>
+              if isBolgSacRefl then
+                ({ cost0 with bindVar? := some ⟨0⟩ },
+                  .queueReflexiveTrigger { word := .when, pattern := .sacrifice .you pred, effect := reflEff })
+              else
+                (cost0, mkReflexiveWhenYouDo reflEff)
+            | _ => (cost0, mkReflexiveWhenYouDo reflEff)
           return some { st with steps := steps.push (none, .optional .you (some cost) reflInstr .noop maxTimes), idx := idx + 2 + extraR }
       if let some (actInstr, b1, ctx1) := parseSingleClause qp ctx mayBody then
         let (v1?, ctx2) := if b1 then let (v, c) := ctx1.allocVar; (some v, c) else (none, ctx1)
@@ -1994,7 +2031,7 @@ partial def parseCompositionalEffect (qp : QuotedAbilityParsers) (raw : String)
   let recParse : String → EffectParseOpts → Option Effect :=
     fun raw o => parseCompositionalEffect qp raw o
   if cleaned.contains "•" then
-    return tryParseModalEffect? cleaned opts recParse
+    return tryParseModalEffect? qp cleaned opts recParse
 
   -- 2. Split top-level sentences (quote-aware)
   let sents := splitTopLevelSentences cleaned
@@ -2045,7 +2082,12 @@ partial def parseCompositionalEffect (qp : QuotedAbilityParsers) (raw : String)
         match st.ctx.boundX? with
         | some xv => (substInstrX xv instr1, { ctx1 with slots := substSlotsX xv ctx1.slots })
         | none => (instr1, ctx1)
-      let (v?, ctx2) := if bindable then let (v, c) := ctx1b.allocVar; (some v, c) else (none, ctx1b)
+      let (v?, ctx2a) := if bindable then let (v, c) := ctx1b.allocVar; (some v, c) else (none, ctx1b)
+      let ctx2 :=
+        match v?, instr with
+        | some v, .installEffect (.applyContinuous _ _ (.gainControl .you)) =>
+          { ctx2a with lastPlayer? := some (.stepPlayers v) }
+        | _, _ => ctx2a
       let wasLife :=
         match instr with
         | .life _ | .forEach _ _ (.life _) => true

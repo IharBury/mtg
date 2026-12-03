@@ -604,7 +604,7 @@ def offerResolutionCastOrPlay (g : Game) (env : EvalEnv) (ctx : InterpCtx)
       let allExile := eligibleObjs.all (·.zone == .exile)
       let anyLandEligible := permSpec.landsAllowed && eligibleObjs.any (g.isLand ·)
       let hasPayMods :=
-        permSpec.payLifeInsteadOfMana || permSpec.anyManaColor || permSpec.anyManaType ||
+        permSpec.payLifeInsteadOfMana || permSpec.anyManaColor ||
           permSpec.extraGenericCost > 0
       let canUseLegacyExileUpTo :=
         permSpec.freeCast && castsAllowed > 1 && !ceaseCopiesOnFinish &&
@@ -662,7 +662,7 @@ def offerResolutionCastOrPlay (g : Game) (env : EvalEnv) (ctx : InterpCtx)
             cleanup
             landsAllowed := permSpec.landsAllowed
             payLifeInsteadOfMana := permSpec.payLifeInsteadOfMana
-            anyMana := permSpec.anyManaColor || permSpec.anyManaType
+            anyMana := permSpec.anyManaColor
             extraGenericCost := permSpec.extraGenericCost
             ceaseCopiesOnFinish
             prompt
@@ -713,7 +713,7 @@ def finishCopyAndCastCopies (g : Game) (env : EvalEnv) (ctx : InterpCtx)
             whileExiled := true
             withoutManaCost := gp.freeCast
             payLifeEqualManaValue := gp.payLifeInsteadOfMana
-            anyMana := gp.anyManaColor || gp.anyManaType
+            anyMana := gp.anyManaColor
             requireSubtype := reqSub?
             requireCondition? := reqCond?
             ignoreTiming := true
@@ -731,7 +731,7 @@ def finishCopyAndCastCopies (g : Game) (env : EvalEnv) (ctx : InterpCtx)
         withoutPaying := gp.freeCast
         exileInstantSorceryInstead := gp.exileOnResolveInstead
         payLifeInsteadOfMana := gp.payLifeInsteadOfMana
-        anyMana := gp.anyManaColor || gp.anyManaType
+        anyMana := gp.anyManaColor
         extraGenericCost := gp.extraGenericCost
         acceptSingle := true
         defaultTryCast := false
@@ -754,7 +754,7 @@ def finishCopyAndCastCopies (g : Game) (env : EvalEnv) (ctx : InterpCtx)
         withoutPaying := gp.freeCast
         exileInstantSorceryInstead := gp.exileOnResolveInstead
         payLifeInsteadOfMana := gp.payLifeInsteadOfMana
-        anyMana := gp.anyManaColor || gp.anyManaType
+        anyMana := gp.anyManaColor
         extraGenericCost := gp.extraGenericCost })
       (if gp.freeCast then
         s!"{(g.player beneficiary).name} may cast copies without paying their mana costs"
