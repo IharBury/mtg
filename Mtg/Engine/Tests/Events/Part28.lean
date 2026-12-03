@@ -8193,6 +8193,55 @@ section Phase22Regressions
     gRichDupLost.createEffect
       (.layered (.objects #[richId]) (.abilities { keywords := #[Keyword.undying] } .none) .untilEndOfTurn)
       (cause := some testCause)
+  -- (d) Shared-trigger distinct-parameter keywords (`suspend`, `impending`):
+  --     - Printed `suspend 3—{U}` + granted `suspend 3—{U}` + granted `suspend 5—{1}{U}` -> 2 keywords, 2 triggers;
+  --       losing `suspend 3—{U}` leaves `suspend 5—{1}{U}` and 1 trigger; losing `suspend 5—{1}{U}` leaves 0 triggers.
+  --     - Printed `impending 4—{2}` + granted `impending 2—{1}` -> 1 `impendingEndStep`;
+  --       losing `impending 2—{1}` keeps `impending 4—{2}` and 1 `impendingEndStep`;
+  --       losing `impending 4—{2}` leaves 0 `impendingEndStep`.
+  let susp3 := KeywordAbility.suspend 3 (CostSpec.ofMana (ManaCost.ofColor .blue))
+  let susp5 := KeywordAbility.suspend 5 (CostSpec.ofMana (ManaCost.ofGenericAndColor 1 .blue))
+  let suspDef : CardDef := {
+    creature "P22 Suspended" ManaCost.empty #[.illusion] 2 2 with
+    keywords := #[susp3]
+  }
+  let imp4 := KeywordAbility.impending 4 (CostSpec.ofGeneric 2)
+  let imp2 := KeywordAbility.impending 2 (CostSpec.ofGeneric 1)
+  let impDef : CardDef := {
+    creature "P22 Impending" ManaCost.empty #[.avatar] 5 5 with
+    types := #[.enchantment, .creature]
+    keywords := #[imp4]
+  }
+  let gSusp0 := insertObject g0 suspDef p0 .exile
+  let suspId := (gSusp0.zoneObjects .exile).find? (·.name == "P22 Suspended") |>.get!.id
+  let gSuspDup :=
+    (gSusp0.createEffect
+      (.layered (.objects #[suspId]) (.abilities { keywords := #[susp3] } .none) .untilEndOfTurn)
+      (cause := some testCause)).createEffect
+      (.layered (.objects #[suspId]) (.abilities { keywords := #[susp5] } .none) .untilEndOfTurn)
+      (cause := some testCause)
+  let gSuspLost3 :=
+    gSuspDup.createEffect
+      (.layered (.objects #[suspId]) (.abilities {} (.loseKeywords #[susp3])) .untilEndOfTurn)
+      (cause := some testCause)
+  let gSuspLostBoth :=
+    gSuspLost3.createEffect
+      (.layered (.objects #[suspId]) (.abilities {} (.loseKeywords #[susp5])) .untilEndOfTurn)
+      (cause := some testCause)
+  let gImp0 := addPermanent g0 impDef p0 p0
+  let impId := (gImp0.permanentsOf p0).find? (·.name == "P22 Impending") |>.get!.id
+  let gImpGranted :=
+    gImp0.createEffect
+      (.layered (.objects #[impId]) (.abilities { keywords := #[imp2] } .none) .untilEndOfTurn)
+      (cause := some testCause)
+  let gImpLost2 :=
+    gImpGranted.applyEffect p0
+      (Effect.mkSpell .permanent (Instruction.loseKeywords (.target 0) #[imp2]))
+      #[Target.permanent impId]
+  let gImpLostBoth :=
+    gImpLost2.applyEffect p0
+      (Effect.mkSpell .permanent (Instruction.loseKeywords (.target 0) #[imp4]))
+      #[Target.permanent impId]
   let loseKwOk :=
     gKw0.hasKeyword (gKw0.object! angelId) (· == Keyword.flying) &&
     gKw0.hasKeyword (gKw0.object! angelId) (· == Keyword.vigilance) &&
@@ -8210,15 +8259,29 @@ section Phase22Regressions
     (gRichLostExW2.prowessTriggers (gRichLostExW2.object! richId)).size == 1 &&
     (gRichLostCyc.activatedAbilitiesOf (gRichLostCyc.object! richId)).isEmpty &&
     (gRich0.activatedAbilitiesOf (gRich0.object! eqId)).size == 1 &&
+    gRich0.liveObjectHasExtraKeyword (gRich0.object! eqId) (.param .equip) &&
     !gEqLost.hasKeyword (gEqLost.object! eqId) (· == eqKw) &&
     (gEqLost.activatedAbilitiesOf (gEqLost.object! eqId)).isEmpty &&
+    !gEqLost.liveObjectHasExtraKeyword (gEqLost.object! eqId) (.param .equip) &&
     !gRichDupLost.hasKeyword (gRichDupLost.object! richId) (· == Keyword.undying) &&
     (gRichDupLost.triggeredAbilities (gRichDupLost.object! richId)).size == 1 &&
     (gRichDupLost.activatedAbilitiesOf (gRichDupLost.object! richId)).isEmpty &&
     !gRichDupLost.hasKeyword (gRichDupLost.object! eqId) (· == eqKw) &&
     (gRichDupLost.activatedAbilitiesOf (gRichDupLost.object! eqId)).isEmpty &&
     gRichDupRegranted.hasKeyword (gRichDupRegranted.object! richId) (· == Keyword.undying) &&
-    (gRichDupRegranted.triggeredAbilities (gRichDupRegranted.object! richId)).size == 2
+    (gRichDupRegranted.triggeredAbilities (gRichDupRegranted.object! richId)).size == 2 &&
+    (gSuspDup.currentKeywords (gSuspDup.object! suspId)) == #[susp3, susp5] &&
+    (gSuspDup.triggeredAbilities (gSuspDup.object! suspId)).size == 2 &&
+    (gSuspLost3.currentKeywords (gSuspLost3.object! suspId)) == #[susp5] &&
+    (gSuspLost3.triggeredAbilities (gSuspLost3.object! suspId)).size == 1 &&
+    (gSuspLostBoth.currentKeywords (gSuspLostBoth.object! suspId)).isEmpty &&
+    (gSuspLostBoth.triggeredAbilities (gSuspLostBoth.object! suspId)).isEmpty &&
+    (gImpGranted.triggeredAbilities (gImpGranted.object! impId)) == #[TriggeredAbility.impendingEndStep] &&
+    gImpLost2.hasKeyword (gImpLost2.object! impId) (· == imp4) &&
+    !gImpLost2.hasKeyword (gImpLost2.object! impId) (· == imp2) &&
+    (gImpLost2.triggeredAbilities (gImpLost2.object! impId)) == #[TriggeredAbility.impendingEndStep] &&
+    !gImpLostBoth.hasKeyword (gImpLostBoth.object! impId) (· == imp4) &&
+    (gImpLostBoth.triggeredAbilities (gImpLostBoth.object! impId)).isEmpty
 
   -- 10. `orderObjects` (`onTop := true`) library owner when `chooser != p`:
   --     Inspecting opponent's top 2 cards with `chooser := .you`, `action := .none`, `rest := .topAnyOrder`
