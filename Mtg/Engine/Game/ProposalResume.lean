@@ -23,15 +23,14 @@ def exileZemoBoastCards (g : Game) (p : PlayerId) (abilityId : ObjectId)
   g.runMoveBatch remainingIds (.exileFromGraveyard p)
     (some (EventCause.costPayment .exile p (some abilityId)))
 
-/-- Return each remaining owned creature in `remainingIds` to its owner's hand
-inside the caller's batch via `WorkStep.moveBatch`, and schedule `returnedCount`
-Bird Soldier tokens for the next upkeep when finished (The Eagles Are Coming!). -/
-def returnOwnedCreaturesLoop (g : Game) (p : PlayerId)
-    (remainingIds : Array ObjectId) (cause : EventCause) (srcId : Option ObjectId)
-    (returnedCount : Nat := 0)
-    (pendingCard : Option (ObjectId × PlayerId × String) := none) : Game :=
-  g.runMoveBatch remainingIds (.returnOwnedCreaturesForBirds p srcId returnedCount)
-    (some cause) pendingCard
+/-- Legal battlefield permanents and hand cards `p` may choose to behold
+`quality` (CR 701.4b). -/
+def beholdQualityCandidates (g : Game) (p : PlayerId) (quality : CardSubtype) :
+    Array ObjectId :=
+  let perms := ((g.permanentsOf p).filter (fun o => g.hasSubtype o quality)).map (·.id)
+  let hands := (g.player p).hand.filter fun id =>
+    (g.findObject? id).any fun card => isDiscardableCard card && g.hasSubtype card quality
+  perms ++ hands
 
 /-- CR 103.3: shuffle remaining libraries, then draw opening hands. -/
 partial def continueOpeningShuffles (g : Game) (next : Nat) : Game :=
@@ -189,6 +188,8 @@ def proposalCostPromptStillPayable (g : Game) (caster : PlayerId) (p : Pending) 
             q == caster && loyaltyOk && !(g.sacrificeCreatureOrArtifactChoices caster sid).isEmpty
           | .discardCard =>
             q == caster && !(g.discardableHandIds caster).isEmpty
+          | .beholdQuality quality _ =>
+            q == caster && !(g.beholdQualityCandidates caster quality).isEmpty
         | _ => false
 
 /-- Resolve a `ReplacementId` for heuristic/idle agents, filling in open-ended
@@ -594,24 +595,50 @@ def tapTeamworkCreaturesForProposed (g : Game) (prop : ProposedSpell) :
       return (g, ())
     return g.logMsg s!"{(g.player prop.caster).name} pays a teamwork cost"
 
+/-- Commit a chosen permanent or hand card `chosenId` to pay a deferred
+additional-cost behold (`CostItem.behold`) at CR 601.2h (CR 701.4b / 601.2h). -/
+def commitProposedBehold (g : Game) (prop : ProposedSpell) (quality : CardSubtype)
+    (chosenId : ObjectId) : Except String Game := do
+  let some o := g.findObject? chosenId
+    | throw s!"{(g.player prop.caster).name} can no longer behold a {quality}"
+  let valid :=
+    g.hasSubtype o quality &&
+      ((o.isOnBattlefield && g.controlledBy o prop.caster) ||
+       (o.zone == .hand prop.caster && isDiscardableCard o))
+  if !valid then
+    throw s!"{g.name o} is not a {quality} you control or a {quality} card in your hand"
+  let cause := EventCause.costPayment .behold prop.caster (some prop.spellId)
+  g.withProposalActionM .costAction fun g => do
+    let g := g.withBatch (some cause) fun g =>
+      let g := g.record (GameEvent.announced g.turnNumber prop.spellId
+        (costs := #[.behold chosenId]) (cause := some cause))
+      let g :=
+        if o.zone == .hand prop.caster then
+          g.record (GameEvent.revealed g.turnNumber prop.caster #[chosenId] (cause := some cause))
+        else g
+      g.record (GameEvent.beheld g.turnNumber prop.caster quality (cause := cause))
+    return g.logMsg s!"{(g.player prop.caster).name} beholds a {quality}"
+
 /-- Pay a deferred additional-cost behold (`CostItem.behold`) at CR
-601.2h (CR 701.4 / 601.2h). -/
-def payBeholdForProposed (g : Game) (prop : ProposedSpell) :
-    Except String Game := do
+601.2h (CR 701.4b / 601.2h). When multiple matching permanents or hand cards
+exist, opens `ProposalCostKind.beholdQuality` so the caster may choose which
+one to choose or reveal; when a single candidate exists, commits it directly. -/
+def payBeholdForProposed (g : Game) (prop : ProposedSpell)
+    (grantPriority : Bool := true) : Except String Game := do
   match prop.needsBehold with
   | none => return g
   | some quality =>
-    let chosenPerm? := (g.permanentsOf prop.caster).find? (fun o => g.hasSubtype o quality) |>.map (·.id)
-    let chosenHand? :=
-      (g.player prop.caster).hand.find? (fun id =>
-        (g.findObject? id).any (fun card => isDiscardableCard card && g.hasSubtype card quality))
-    let some chosenId := chosenPerm?.orElse (fun _ => chosenHand?)
-      | throw s!"{(g.player prop.caster).name} can no longer behold a {quality}"
-    let cause := EventCause.costPayment .behold prop.caster (some prop.spellId)
-    g.withProposalActionM .costAction fun g => do
-      let g := g.record (GameEvent.announced g.turnNumber prop.spellId
-        (costs := #[.behold chosenId]) (cause := some cause))
-      return g.beholdQuality prop.caster quality (cause := some cause)
+    let cands := g.beholdQualityCandidates prop.caster quality
+    if cands.isEmpty then
+      throw s!"{(g.player prop.caster).name} can no longer behold a {quality}"
+    else if cands.size == 1 then
+      g.commitProposedBehold prop quality cands[0]!
+    else
+      let g := g.changes #[
+        .pending (.resolutionChoice prop.caster
+          (.payProposalCost prop.spellId (.beholdQuality quality grantPriority))),
+        .consecutivePasses 0]
+      return g.logMsg s!"{(g.player prop.caster).name} must behold a {quality}"
 
 /-- Execute the sequential non-mana spell cost stages (`ProposedSpellCostStage`:
 `.teamwork` → `.behold` → `.sneak` → `.finalize`), pausing across
@@ -640,11 +667,14 @@ partial def finishProposedSpellCosts (g : Game) (stage : ProposedSpellCostStage)
         g.finishProposedSpellCosts .behold grantPriority (drainResCast := drainResCast)
     | .behold =>
       if prop.needsBehold.isSome then
-        match g.payBeholdForProposed prop with
+        match g.payBeholdForProposed prop (grantPriority := grantPriority) with
         | .ok g =>
-          if let .chooseReplacement .. := g.pending then
+          match g.pending with
+          | .chooseReplacement .. =>
             return g.chainWork (.finishProposedSpellCosts .sneak grantPriority)
-          else
+          | .resolutionChoice _ (.payProposalCost _ (.beholdQuality ..)) =>
+            return g
+          | _ =>
             g.finishProposedSpellCosts .sneak grantPriority (drainResCast := drainResCast)
         | .error _ =>
           g.reverseProposedSpell? (resumeContinuation := true)

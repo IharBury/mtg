@@ -13,12 +13,6 @@ external randomness (`--norandom`), and CR 616.1 replacement selection.
 namespace Mtg.Engine
 namespace Game
 
-private def withFreshTaskScopeM {α : Type} (g : Game) (f : Game → Except String (Game × α)) :
-    Except String (Game × α) := do
-  let prev := g.taskInsertBase
-  let (g1, res) ← f { g with taskInsertBase := some g.tasks.size }
-  return ({ g1 with taskInsertBase := prev.map (min · g1.tasks.size) }, res)
-
 /-- Continue the proposal window after optional additional/alternative cost announcements. -/
 def afterOptionalAdditionalCost (g : Game) (_p : PlayerId) : Game :=
   g.advanceProposalWindow .afterAdditionalCost
@@ -361,7 +355,7 @@ def discardForDraw (g : Game) (p : PlayerId) (id : ObjectId) : Except String Gam
         | item => itemAllowsDiscard item
     if !legal then
       throw "That card cannot pay this ward"
-    let (g, _) ← g.withFreshTaskScopeM fun g => do
+    let (g, _) ← g.withFreshTaskScopeReturnM fun g => do
       let (g, _) ← g.discardPendingCard p q id (logSuffix := " (ward)")
         (cause := some (.costPayment .ward p (some spellId)))
       return (g, ())
@@ -385,7 +379,7 @@ def payGeneric (g : Game) (p : PlayerId) : Except String Game := do
     let some mc := manaToPay? | throw "Not time to pay generic mana"
     if !(g.player p).manaPool.canPay mc then
       throw s!"{(g.player p).name} cannot pay {mc}"
-    let (g, _) ← g.withFreshTaskScopeM fun g => do
+    let (g, _) ← g.withFreshTaskScopeReturnM fun g => do
       let forObj :=
         g.resolvingAbility <|> g.resolvingSpell <|> (g.currentResolvingContext?.bind Prod.fst)
       let g ← g.payCost p mc (forObject := forObj)

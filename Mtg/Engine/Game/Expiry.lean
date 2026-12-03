@@ -1058,19 +1058,6 @@ def expireObjectUntilEotEffects (g : Game) (o : GameObject) : Game :=
   g.expireMatching (fun e => effectEndsAtCleanup e && effectObject? e == some o.id)
     (cause := some (.turnBased .cleanupClear))
 
-/-- Expire every active continuous effect on `o` when `o` leaves its zone or
-ceases to exist (CR 400.7, CR 611), each under its own `EffectId`. -/
-def expireEffectsOnLeavingObject (g : Game) (o : GameObject)
-    (cause : Option EventCause := some (.gameRule .leavingZone))
-    (reconcileControl : Bool := true)
-    (preState? : Option Game := none) (suppressEmblemLog : Bool := false)
-    (suppressReturnLog : Bool := false) (skipLogIds : Array ObjectId := #[])
-    (coLeavingIds : Array ObjectId := #[]) : Game :=
-  g.expireMatching (fun e => g.effectExpiresWithLeavingObj o.id o.zone coLeavingIds e)
-    (cause := cause) (reconcileControl := reconcileControl)
-    (preState? := preState?) (suppressEmblemLog := suppressEmblemLog)
-    (suppressReturnLog := suppressReturnLog) (skipLogIds := skipLogIds)
-
 /-- Route `.whileInZone old.id old.zone` (and optionally `.whileSource* old.id`
 when `includeWhileSource` is true, plus transitive command emblems and
 multi-target/scoped `.control`) `.copy` and `.control` expirations through

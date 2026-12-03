@@ -277,49 +277,5 @@ def apply (g : Game) (p : PlayerId) (a : Action) : Except String Game := do
 def handObjects (g : Game) (p : PlayerId) : Array GameObject :=
   (g.player p).hand.filterMap (fun id => g.findObject? id)
 
-/-- Return owned creatures to hand and schedule that many Bird Soldiers
-for the next upkeep (The Eagles Are Coming!). Tokens returned this way
-are counted; they later cease in hand (CR 704.5d). -/
-def returnOwnedCreaturesScheduleBirds (g : Game) (p : PlayerId)
-    (ids : Array ObjectId) : Game :=
-  let eligible := ids.filter (fun id =>
-    (g.findObject? id).any (fun o => o.isOnBattlefield && g.isCreature o && o.owner == p))
-  if eligible.isEmpty then g
-  else
-    let srcId := g.currentResolvingContext?.bind Prod.fst
-    let (g, cause) := g.allocDelayedCause (some p) srcId
-    g.withBatch (some cause) fun g =>
-      g.returnOwnedCreaturesLoop p eligible cause srcId
-
-/-- Choose up to two creatures (they are not targets) and destroy the rest
-(Mount Doom). Shroud and hexproof do not stop the choice. -/
-def chooseCreaturesDestroyRest (g : Game) (keep : Array ObjectId) : Game :=
-  let preBf := g.battlefield
-  let doomed := (g.battlefield.filter (fun o => g.isCreature o && !keep.contains o.id)).map (·.id)
-  g.withBatch none fun g =>
-    g.destroyPermanentsLoop doomed
-      (logMsgAfter := some "Chosen creatures are kept; the rest are destroyed")
-      (preBattlefield := some preBf)
-
-/-- Two different players each draw a card (Gleaming Splendor). The same
-player cannot be chosen twice. Ordered in APNAP order (CR 101.4 / 121.2c). -/
-def twoPlayersEachDraw (g : Game) (a b : PlayerId) : Except String Game := do
-  if a == b then
-    throw "Two target players must be different"
-  let ordered := g.apnapOrder.filter (fun p => p == a || p == b)
-  let first := ordered[0]?.getD a
-  let second := if first == a then b else a
-  let (g, cause?) : Game × Option EventCause :=
-    match g.currentResolvingContext? with
-    | some (src, ctrl) =>
-      let (g, c) := g.allocDelayedCause (ctrl.orElse (fun _ => some first)) src
-      (g, some c)
-    | none => (g, none)
-  let g := g.draw first 1 (cause := cause?)
-  if let .chooseReplacement .. := g.pending then
-    return g.chainWork (.finishPostStep (.drawCardsPlayer second 1 cause?))
-  else
-    return g.draw second 1 (cause := cause?)
-
 end Game
 end Mtg.Engine

@@ -728,7 +728,7 @@ def cloakAndDaggerRevealIfLeftOk : Bool :=
   let cloak := namedPermanent g "Cloak and Dagger, Entwined"
   let bears := namedPermanent g "Grizzly Bears"
   let (g, _) := g.move cloak.id (.graveyard ⟨0⟩) none
-  let g := g.applyTriggeredAbility ⟨0⟩ (.onEnter Effect.enterRevealHandExileUntilLeaves)
+  let g := g.applyTriggeredAbility ⟨0⟩ cloakAndDaggerEntwined.triggeredAbilities[0]!
     (some cloak.id) #[Target.player ⟨1⟩, Target.permanent bears.id]
   logContains g "reveals their hand" &&
     onBattlefield g "Grizzly Bears" &&

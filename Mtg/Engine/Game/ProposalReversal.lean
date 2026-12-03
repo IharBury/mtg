@@ -373,6 +373,7 @@ private def remapProposalGameObjNoId (ro : ObjectId → ObjectId) (o : GameObjec
     attachedEventIdx := o.attachedEventIdx.map (fun (hid, idx) => (ro hid, idx))
     linkedExile := o.linkedExile.map ro
     leaveTriggerExile := o.leaveTriggerExile.map ro
+    linkedObjects := o.linkedObjects.map ro
     triggerCauseId := o.triggerCauseId.map ro
     triggerCauseStatus := o.triggerCauseStatus.map (remapProposalStatus ro)
     triggerCauseIds := o.triggerCauseIds.map ro
@@ -558,6 +559,8 @@ private def remapProposalObjectChange (ro : ObjectId → ObjectId) : ObjectChang
   | .pushLinkedExile id => .pushLinkedExile (ro id)
   | .leaveTriggerExile v => .leaveTriggerExile (v.map ro)
   | .pushLeaveTriggerExile id => .pushLeaveTriggerExile (ro id)
+  | .linkedObjects v => .linkedObjects (v.map ro)
+  | .pushLinkedObject id => .pushLinkedObject (ro id)
   | .exiledBy v => .exiledBy (v.map ro)
   | oc => oc
 
@@ -1293,7 +1296,8 @@ from `st.cursor`, draining local non-paused tasks immediately after each
 `WorkStep.continueCheckpointReplay` (CR 603.2c / 610.3 / 616.1 / 734.1–734.2 /
 800.4a). -/
 def replayKeptStreamCore (g : Game) (st : CheckpointReplayState)
-    (runBatch : Game → (Game → Game) → Game := fun g0 f => g0.withBatchCore none f) : Game := Id.run do
+    (runBatch : {α : Type} → Game → (Game → Game × α) → Game × α :=
+      fun g0 f => g0.withBatchCoreReturn none f) : Game := Id.run do
   let fullKeptStream := st.fullKeptStream
   let revMap := st.revMap
   let minPostCkptEffId := st.minPostCkptEffId
@@ -1351,14 +1355,10 @@ def replayKeptStreamCore (g : Game) (st : CheckpointReplayState)
       let l0 := mutLiveMap
       let e0 := mutEffMap
       let m0 := materializedIds
-      let (l1, e1, m1) :=
-        (gAcc.withBatchCoreReturn none
-          (fun g0 =>
-            let (g1, l', e', m') := stepEvent fullIdx0 fromAct0 (g0, l0, e0, m0) ev0
-            (g1, (l', e', m')))
-          (suppressInteractive := true)).2
-      let (gAcc1, stop, _) := gAcc.withProtectedTaskPrefix fun g0 =>
-        (runBatch g0 (fun g1 => (stepEvent fullIdx0 fromAct0 (g1, l0, e0, m0) ev0).1), ())
+      let (gAcc1, stop, (l1, e1, m1)) := gAcc.withProtectedTaskPrefix fun g0 =>
+        runBatch g0 fun g1 =>
+          let (g2, l', e', m') := stepEvent fullIdx0 fromAct0 (g1, l0, e0, m0) ev0
+          (g2, (l', e', m'))
       gAcc := gAcc1
       mutLiveMap := l1
       mutEffMap := e1
@@ -1397,16 +1397,11 @@ def replayKeptStreamCore (g : Game) (st : CheckpointReplayState)
       let e0 := mutEffMap
       let m0 := materializedIds
       let grpSnap := grp
-      let (l1, e1, m1) :=
-        (gAcc.withBatchCoreReturn none
-          (fun g0 =>
-            let (g1, l', e', m') :=
-              grpSnap.foldl (fun st (fi, fa, e) => stepEvent fi fa st e) (g0, l0, e0, m0)
-            (g1, (l', e', m')))
-          (suppressInteractive := true)).2
-      let (gAcc1, stop, _) := gAcc.withProtectedTaskPrefix fun g0 =>
-        (runBatch g0 (fun g1 =>
-          (grpSnap.foldl (fun st (fi, fa, e) => stepEvent fi fa st e) (g1, l0, e0, m0)).1), ())
+      let (gAcc1, stop, (l1, e1, m1)) := gAcc.withProtectedTaskPrefix fun g0 =>
+        runBatch g0 fun g1 =>
+          let (g2, l', e', m') :=
+            grpSnap.foldl (fun st (fi, fa, e) => stepEvent fi fa st e) (g1, l0, e0, m0)
+          (g2, (l', e', m'))
       gAcc := gAcc1
       mutLiveMap := l1
       mutEffMap := e1
@@ -1439,7 +1434,8 @@ or reordered library cards via scry/surveil, plus upstream mana abilities whose
 FIFO mana paid for an unreversed mana ability), as well as any unbracketed
 irreversible library events (CR 734.1–734.2). -/
 def reverseToProposalCheckpointCore? (g : Game)
-    (runBatch : Game → (Game → Game) → Game := fun g0 f => g0.withBatchCore none f)
+    (runBatch : {α : Type} → Game → (Game → Game × α) → Game × α :=
+      fun g0 f => g0.withBatchCoreReturn none f)
     (flushLinked : Game → Game := id) :
     Except String Game := do
   let some ckpt := g.currentProposalCheckpoint?
@@ -1846,8 +1842,8 @@ def reverseToProposalCheckpointCore? (g : Game)
           keptOrigNextEffs := finalKeptOrigNextEffs }
         (runBatch := if quietReplay then
           (fun g0 f =>
-            (g0.withBatchCore none f (suppressInteractive := true)).flushQueuedLinkedExileFwd
-              (suppressInteractive := true))
+            let (g1, res) := g0.withBatchCoreReturn none f (suppressInteractive := true)
+            (g1.flushQueuedLinkedExileFwd (suppressInteractive := true), res))
         else runBatch)
       if !wasGameOver && !isProposalReplayPaused gAcc && gAcc.players.any (·.leftTheGame) then
         gAcc := gAcc.reconcilePostReplayDepartures (suppressInteractive := quietReplay)
@@ -1927,7 +1923,7 @@ and flushing any CR 610.3 `linkedExile` returns from kept irreversible moves. -/
 def reverseToProposalCheckpoint? (g : Game) : Except String Game :=
   let wasOver := g.over || g.suppressInteractiveReplay
   (g.reverseToProposalCheckpointCore?
-    (runBatch := fun g0 f => g0.withBatch none f)
+    (runBatch := fun g0 f => g0.withBatchReturn none f)
     (flushLinked := fun g0 => g0.flushQueuedLinkedExile (suppressInteractive := wasOver))).map
     (fun g0 => g0.flushQueuedLinkedExile (suppressInteractive := wasOver))
 

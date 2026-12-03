@@ -464,11 +464,6 @@ an enclosing proposal scope (CR 601.2 / 602.2 / 605.3 / 734.1). -/
 def isNestedManaProposalScope (g : Game) : Bool :=
   g.isTopProposalScopeMana && g.proposalScopeCount ≥ 2
 
-/-- True when the innermost open `.proposalScope` is a standalone mana ability
-with no enclosing proposal scope. -/
-def isStandaloneManaProposalScope (g : Game) : Bool :=
-  g.isTopProposalScopeMana && g.proposalScopeCount == 1
-
 /-- True when a mana-ability `.proposalScope` is currently active (nested or standalone). -/
 @[inline] def hasActiveManaProposalScope (g : Game) : Bool :=
   g.isTopProposalScopeMana
@@ -501,10 +496,6 @@ def isPreProposalCheckpointBatch (g : Game) : Bool :=
   match g.currentBatch, g.targetProposalCheckpoint? with
   | some (curBid, _), some ckpt => ckpt.state.currentBatch.map Prod.fst == some curBid
   | _, _ => false
-
-/-- True while a suspended unified `Instruction` interpreter frame is on `g.tasks`. -/
-@[inline] def hasPendingInterp (g : Game) : Bool :=
-  g.tasks.any fun | .interp _ => true | _ => false
 
 /-- Topmost suspended `InterpState` on `g.tasks`, if any. -/
 def topInterp? (g : Game) : Option InterpState :=

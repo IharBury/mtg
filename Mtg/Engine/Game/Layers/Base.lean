@@ -1118,6 +1118,8 @@ def untilEotLosesIndestructible (g : Game) (o : GameObject) : Bool :=
     match s with
     | .layered (.objects ids) (.abilities _ .loseIndestructible) d =>
       ids.contains o.id && g.durationActive d
+    | .layered (.objects ids) (.abilities _ (.loseKeywords ks)) d =>
+      ids.contains o.id && ks.contains Keyword.indestructible && g.durationActive d
     | _ => false
 
 def firstStrikeOnYourTurn (g : Game) (o : GameObject) : Bool :=
@@ -2201,11 +2203,6 @@ def loggedEquipActivations (g : Game) (p : PlayerId) : Nat :=
 def loggedCastManaValues (g : Game) (p : PlayerId) : Array Nat :=
   let (lo, hi) := g.turnEventRange g.turnNumber
   GameEvent.castManaValues g.events g.turnNumber p lo hi
-
-/-- Cards `p` has discarded this turn. -/
-def loggedDiscards (g : Game) (p : PlayerId) : Nat :=
-  let (lo, hi) := g.turnEventRange g.turnNumber
-  GameEvent.discards g.events g.turnNumber p lo hi
 
 /-- Resolutions `p`'s counting ability has recorded this turn (optionally scoped to `sourceId` / `ability`). -/
 def loggedResolutions (g : Game) (p : PlayerId)

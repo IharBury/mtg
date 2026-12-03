@@ -13,12 +13,6 @@ namespace Game
 
 /-! ### Spell-Mana Outcome Tracking & $O(|P|)$ Forced-Source Uniqueness Probing -/
 
-/-- Whether tapping every source in `sources` can pay `cost` for some type assignment. -/
-def canPayTappingAll (g : Game) (pool : ManaPool) (cost : ManaCost)
-    (sources : List (GameObject × Array ManaType))
-    (spend : ManaSpend := {}) (prop? : Option ProposedSpell := none) : Bool :=
-  g.canPayFromSources pool cost sources spend (prop? := prop?)
-
 /-- Material spell-mana outcome tracked by `hasUniqueManaPayment`:
 `SpellRiderSpec` riders, Treasure-spent, *Path of Ancestry* scry provenance,
 and all `ManaSpentPred` / `ValueExpr.manaSpent` attributes (CR 106.6 / 614.1c). -/

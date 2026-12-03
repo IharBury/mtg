@@ -120,6 +120,24 @@ def expirePlayPermissions (g : Game) (endingPlayer : PlayerId)
       | _ => g) g
   if g.currentBatch.isNone then g.withBatchCore cause run else run g
 
+/-- Expire play-from-exile permissions ending at cleanup for both `endingPlayer`
+(including `.untilEndOfNextTurnOf` where their turn has begun) and every other
+player still in the game whose cleanup-ending play-from-exile permissions expire
+as the turn ends (CR 514.2 / 800.4i). -/
+private def expireTurnEndPlayPermissions (g : Game) (endingPlayer : PlayerId)
+    (cause : Option EventCause) (preState? : Option Game := none) : Game :=
+  let pre := preState?.getD g
+  let g := g.expirePlayPermissions endingPlayer (cause := cause) (preState? := some pre)
+  g.players.foldl (fun g pl =>
+    if pl.id != endingPlayer && g.stillInGame pl.id then
+      g.activeEffects.foldl (fun g (eid, e) =>
+        match e with
+        | .permission p (.playFromExile _ perm) d =>
+          if !d.endsAtCleanup || perm.fromAdventure || perm.whileExiled || p.getD perm.player != pl.id then g
+          else g.expireEffectById eid (cause := cause) (preState? := some pre)
+        | _ => g) g
+    else g) g
+
 /-- Clear “once each turn” activation counts and `"this turn"` / `"until end of turn"`
 player rules, permissions, and delayed triggers as a turn ends (CR 514.2 / 805.4 / 810.2). -/
 def clearTurnActivations (g : Game) : Game :=
@@ -185,15 +203,7 @@ def clearEOT (g : Game) : Game :=
           controlLogStyle := .revertsTo
           expireRemaining := false
         }
-        g := g.expirePlayPermissions g.activePlayer (cause := cause) (preState? := some pre)
-        for pl in g.players do
-          if pl.id != g.activePlayer && g.stillInGame pl.id then
-            g := g.activeEffects.foldl (fun g (eid, e) =>
-              match e with
-              | .permission p (.playFromExile _ perm) d =>
-                if !d.endsAtCleanup || perm.fromAdventure || perm.whileExiled || p.getD perm.player != pl.id then g
-                else g.expireEffectById eid (cause := cause) (preState? := some pre)
-              | _ => g) g
+        g := g.expireTurnEndPlayPermissions g.activePlayer (cause := cause) (preState? := some pre)
         g := g.clearTurnActivations
         for o in g.battlefield do
           -- Ending a control effect can exile the permanent (CR 800.4c).
@@ -585,16 +595,7 @@ def prepareStartNextTurn (g : Game) : Game × PlayerId × Array PlayerId :=
       g.withBatch none fun g =>
         let cause := some (EventCause.turnBased .cleanupClear)
         let pre := g
-        let g := g.expirePlayPermissions ending (cause := cause) (preState? := some pre)
-        let g := g.players.foldl (fun g pl =>
-          if pl.id != ending && g.stillInGame pl.id then
-            g.activeEffects.foldl (fun g (eid, e) =>
-              match e with
-              | .permission p (.playFromExile _ perm) .untilEndOfTurn =>
-                if perm.fromAdventure || perm.whileExiled || p.getD perm.player != pl.id then g
-                else g.expireEffectById eid (cause := cause) (preState? := some pre)
-              | _ => g) g
-          else g) g
+        let g := g.expireTurnEndPlayPermissions ending (cause := cause) (preState? := some pre)
         g.clearTurnActivations
     else g
   let g := g.record (GameEvent.turnEnded g.turnNumber ending)

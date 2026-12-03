@@ -7700,7 +7700,669 @@ section Phase21Regressions
 
 end Phase21Regressions
 
+/-! ### Phase 22: Live-catalog interpreter, resolution, retargeting, `ManaSolver`, and reversal fixes
+(Mister Hyde Mode 2 untargeted + multi-kind counter removal, Sylvia Tilly compound `.optional` cost,
+Khan Noonien Singh non-mana `.unlessPays`, A.I.M. Scientists self-connive LKI controller,
+Cloak and Dagger cross-slot retargeting legality, Forsaken Monument reachability,
+`ProposalReversal` `linkedObjects` remapping, Countersculpt interactive behold,
+non-indestructible `.loseKeywords`, and `orderObjects` `onTop` library owner) -/
+section Phase22Regressions
+
+-- Block 1 (Tests 1–5): Mister Hyde Mode 2, Sylvia Tilly compound cost, Khan Noonien Singh
+-- non-mana `.unlessPays`, A.I.M. Scientists self-connive LKI, and Cloak & Dagger cross-slot retargeting.
+#guard
+  let p0 : PlayerId := ⟨0⟩
+  let p1 : PlayerId := ⟨1⟩
+  let p2 : PlayerId := ⟨2⟩
+  let g0 := emptyHand (emptyHand miniAfterDraw p0) p1
+  let g3 := g0.change (.addPlayer { id := p2, name := "Liliana" })
+  let bearA : CardDef := creature "P22 BearA" ManaCost.empty #[.bear] 2 2
+  let bearB : CardDef := creature "P22 BearB" ManaCost.empty #[.bear] 2 2
+
+  -- 1. Live `Catalog.misterHydeMonsterWithin` Mode 2:
+  --    (a) 1 creature with 1 counter kind -> auto-removes counter and draws a card;
+  --    (b) 1 creature with 2 counter kinds (`+1/+1` + `shield`) -> opens `.counterModify`,
+  --        rejects `.decline`, and choosing `.shield` removes only shield and draws;
+  --    (c) 2 creatures -> opens `.chooseObjects`, rejects `.decline`, picking multi-kind creature
+  --        opens `.counterModify`, choosing `.shield` removes only shield and draws.
+  let runHydeMode2 (gBase : Game) : Game :=
+    let gWithLib := insertObject gBase forest p0 (.library p0)
+    let gUpk := gWithLib.beginStep .upkeep
+    let gMode := mustApply gUpk p0 (.chooseMode 1)
+    mustApply (mustApply gMode p0 .pass) p1 .pass
+
+  let gHyde1Base :=
+    addPermanent
+      (addPermanent g0 Catalog.misterHydeMonsterWithin p0 p0)
+      bearA p0 p0
+  let hBear1Id := (gHyde1Base.permanentsOf p0).find? (·.name == "P22 BearA") |>.get!.id
+  let gHyde1 := gHyde1Base.recordPutCounters hBear1Id .plusOnePlusOne 1 (byPlayer := some p0) (cause := some testCause)
+  let gHyde1Done := runHydeMode2 gHyde1
+
+  let gHydeMulti :=
+    gHyde1.recordPutCounters hBear1Id .shield 1 (byPlayer := some p0) (cause := some testCause)
+  let gHydeMultiPrompt := runHydeMode2 gHydeMulti
+  let hydeMultiKinds :=
+    match gHydeMultiPrompt.pending with
+    | .resolutionChoice q (.chooseOption (.counterModify tid ks (.removeCounters 1 1 #[] _))) =>
+      if q == p0 && tid == hBear1Id then ks else #[]
+    | _ => #[]
+  let hydeMultiDeclineErr :=
+    match gHydeMultiPrompt.apply p0 .decline with
+    | .error _ => true
+    | .ok _ => false
+  let shieldIdx1 := (hydeMultiKinds.findIdx? (· == .shield)).getD 99
+  let gHydeMultiDone := mustApply gHydeMultiPrompt p0 (.chooseMode shieldIdx1)
+
+  let gHyde2Base := addPermanent gHydeMulti bearB p0 p0
+  let hBear2Id := (gHyde2Base.permanentsOf p0).find? (·.name == "P22 BearB") |>.get!.id
+  let gHyde2 := gHyde2Base.recordPutCounters hBear2Id .plusOnePlusOne 1 (byPlayer := some p0) (cause := some testCause)
+  let gHyde2PickObj := runHydeMode2 gHyde2
+  let hyde2DeclineErr :=
+    match gHyde2PickObj.apply p0 .decline with
+    | .error _ => true
+    | .ok _ => false
+  let gHyde2PickKind := mustApply gHyde2PickObj p0 (.choosePermanents #[hBear1Id])
+  let hyde2Kinds :=
+    match gHyde2PickKind.pending with
+    | .resolutionChoice q (.chooseOption (.counterModify tid ks (.removeCounters 1 1 #[] _))) =>
+      if q == p0 && tid == hBear1Id then ks else #[]
+    | _ => #[]
+  let shieldIdx2 := (hyde2Kinds.findIdx? (· == .shield)).getD 99
+  let gHyde2Done := mustApply gHyde2PickKind p0 (.chooseMode shieldIdx2)
+
+  let hydeOk :=
+    gHyde1Done.pending == .none &&
+    (gHyde1Done.object! hBear1Id).status.plusOnePlusOne == 0 &&
+    (gHyde1Done.player p0).hand.size == 1 &&
+    hydeMultiKinds.size == 2 &&
+    hydeMultiDeclineErr &&
+    gHydeMultiDone.pending == .none &&
+    (gHydeMultiDone.object! hBear1Id).status.counterCount .shield == 0 &&
+    (gHydeMultiDone.object! hBear1Id).status.plusOnePlusOne == 1 &&
+    (gHydeMultiDone.player p0).hand.size == 1 &&
+    (match gHyde2PickObj.pending with
+     | .resolutionChoice q (.chooseObjects { candidates := cs, .. }) =>
+       q == p0 && cs.contains hBear1Id && cs.contains hBear2Id
+     | _ => false) &&
+    hyde2DeclineErr &&
+    hyde2Kinds.size == 2 &&
+    gHyde2Done.pending == .none &&
+    (gHyde2Done.object! hBear1Id).status.counterCount .shield == 0 &&
+    (gHyde2Done.object! hBear1Id).status.plusOnePlusOne == 1 &&
+    (gHyde2Done.object! hBear2Id).status.plusOnePlusOne == 1 &&
+    (gHyde2Done.player p0).hand.size == 1
+
+  -- 2. Live `Catalog.sylviaTillyJoyOfDiscovery` compound `.optional` (`{1}` + exile card from GY):
+  --    (a) With `{1}` in pool and 0 GY cards: `.accept` errors and leaves `{1}` unspent; `.decline` resolves cleanly.
+  --    (b) With `{1}` in pool and a GY card: `.accept` pays `{1}` and opens non-declinable `.chooseObjects`
+  --        (rejects `.decline`), choosing the GY card exiles it and triggers reflexive `+1/+1` counter ability.
+  let gSylBase :=
+    (addPermanent (addPermanent g0 Catalog.sylviaTillyJoyOfDiscovery p0 p0) bearA p0 p0).record
+      (GameEvent.manaAdded g0.turnNumber p0 #[{ mana := .colorless }])
+  let sylBearId := (gSylBase.permanentsOf p0).find? (·.name == "P22 BearA") |>.get!.id
+  let gSylEmptyPrompt :=
+    let gComb := gSylBase.beginStep .beginningOfCombat
+    mustApply (mustApply gComb p0 .pass) p1 .pass
+  let sylEmptyAcceptErr :=
+    match gSylEmptyPrompt.apply p0 .accept with
+    | .error _ => true
+    | .ok _ => false
+  let gSylEmptyDeclined := mustApply gSylEmptyPrompt p0 .decline
+
+  let gSylWithGy := insertObject gSylBase forest p0 (.graveyard p0)
+  let sylGyId := (gSylWithGy.player p0).graveyard.back!
+  let gSylGyPrompt :=
+    let gComb := gSylWithGy.beginStep .beginningOfCombat
+    mustApply (mustApply gComb p0 .pass) p1 .pass
+  let gSylAfterMana := mustApply gSylGyPrompt p0 .accept
+  let sylExileDeclineErr :=
+    match gSylAfterMana.apply p0 .decline with
+    | .error _ => true
+    | .ok _ => false
+  let gSylExiled := mustApply gSylAfterMana p0 (.choosePermanents #[sylGyId])
+  let gSylTargeted := mustApply gSylExiled p0 (.target (.permanent sylBearId))
+  let gSylDone := mustApply (mustApply gSylTargeted p0 .pass) p1 .pass
+  let sylviaOk :=
+    (match gSylEmptyPrompt.pending with | .resolutionChoice q (.chooseBool ..) => q == p0 | _ => false) &&
+    sylEmptyAcceptErr &&
+    (gSylEmptyPrompt.player p0).manaPool.total == 1 &&
+    gSylEmptyDeclined.pending == .none &&
+    (gSylEmptyDeclined.player p0).manaPool.total == 1 &&
+    (match gSylAfterMana.pending with
+     | .resolutionChoice q (.chooseObjects { candidates := cs, action := .payPickThen .., .. }) =>
+       q == p0 && cs == #[sylGyId]
+     | _ => false) &&
+    (gSylAfterMana.player p0).manaPool.total == 0 &&
+    sylExileDeclineErr &&
+    (gSylExiled.player p0).graveyard.isEmpty &&
+    gSylExiled.objects.any (fun o => o.zone == .exile && o.name == forest.name) &&
+    gSylExiled.pending == .chooseTargets p0 &&
+    gSylDone.pending == .none &&
+    (gSylDone.object! sylBearId).status.plusOnePlusOne == 1
+
+  -- 3. Live `Catalog.khanNoonienSingh` non-mana `.unlessPays` (`.or` sacrifice nonland or discard):
+  --    (a) With a nonland permanent and hand card: opens `.chooseObjects` (not `.chooseBool`),
+  --        sacrificing nonland prevents 3 life loss, discarding prevents 3 life loss, declining loses 3 life,
+  --        and `Agent.choose` pays rather than declining.
+  --    (b) With only a land and empty hand: resolves immediately and `p1` loses 3 life without prompting.
+  let triggerKhan (gBase : Game) : Game :=
+    let gH := insertObject gBase Catalog.khanNoonienSingh p0 (.hand p0)
+    let kId := (gH.player p0).hand.back!
+    let (gEnt, _) := gH.putOntoBattlefield kId p0 (cause := some testCause)
+    let gTrig := gEnt.receivePriority p0
+    mustApply (mustApply gTrig p0 .pass) p1 .pass
+
+  let gKhanFullBase := insertObject (addPermanent g0 bearB p1 p1) forest p1 (.hand p1)
+  let kBearId := (gKhanFullBase.permanentsOf p1).find? (·.name == "P22 BearB") |>.get!.id
+  let kHandId := (gKhanFullBase.player p1).hand.back!
+  let gKhanPrompt := triggerKhan gKhanFullBase
+  let gKhanSac := mustApply gKhanPrompt p1 (.choosePermanents #[kBearId])
+  let gKhanDisc := mustApply gKhanPrompt p1 (.choosePermanents #[kHandId])
+  let gKhanDecl := mustApply gKhanPrompt p1 .decline
+  let khanAgentPays :=
+    match Agent.choose gKhanPrompt p1 with
+    | some (.choosePermanents ids) => ids.size == 1 && (ids[0]! == kBearId || ids[0]! == kHandId)
+    | _ => false
+
+  let gKhanUnpayableBase := addPermanent g0 forest p1 p1
+  let gKhanUnpayableDone := triggerKhan gKhanUnpayableBase
+  let khanOk :=
+    (match gKhanPrompt.pending with
+     | .resolutionChoice q (.chooseObjects { candidates := cs, action := .payPickThen .., .. }) =>
+       q == p1 && cs.contains kBearId && cs.contains kHandId
+     | _ => false) &&
+    gKhanSac.pending == .none &&
+    (gKhanSac.player p1).life == 20 &&
+    (gKhanSac.permanentsOf p1).isEmpty &&
+    gKhanDisc.pending == .none &&
+    (gKhanDisc.player p1).life == 20 &&
+    (gKhanDisc.player p1).hand.isEmpty &&
+    gKhanDecl.pending == .none &&
+    (gKhanDecl.player p1).life == 17 &&
+    khanAgentPays &&
+    gKhanUnpayableDone.pending == .none &&
+    (gKhanUnpayableDone.player p1).life == 17
+
+  -- 4. Live `Catalog.aIMScientists` self-connive LKI (CR 701.50a):
+  --    `p0` enters `aIMScientists` (ETB trigger controlled by `p0`), `p1` gains control of it,
+  --    then it dies before resolution -> `p1` (the LKI controller, not `p0`) draws 1 and discards 1.
+  let gConn0 :=
+    insertObject (insertObject (insertObject g0 forest p0 (.library p0)) forest p1 (.library p1))
+      Catalog.aIMScientists p0 (.hand p0)
+  let aimHandId := (gConn0.player p0).hand.back!
+  let (gConnEnt, _) := gConn0.putOntoBattlefield aimHandId p0 (cause := some testCause)
+  let aimBfId := (gConnEnt.permanentsOf p0).find? (·.name == Catalog.aIMScientists.name) |>.get!.id
+  let gConnTrig := gConnEnt.receivePriority p0
+  let gConnStolen := gConnTrig.createEffect
+    (.layered (.objects #[aimBfId]) (.control p1) .indefinite) (cause := some testCause)
+  let (gConnDied, _) := gConnStolen.move aimBfId (.graveyard p0) (cause := some testCause)
+  let gConnRes := mustApply (mustApply gConnDied p0 .pass) p1 .pass
+  let conniveLkiOk :=
+    (gConnRes.player p0).hand.isEmpty &&
+    (gConnRes.player p1).hand.size == 1 &&
+    gConnRes.conniveSource.isSome &&
+    (match gConnRes.pending with
+     | .resolutionChoice q (.chooseObjects { action := .discardChain .., .. }) => q == p1
+     | _ => false)
+
+  -- 5. Live `Catalog.cloakAndDaggerEntwined` cross-slot retargeting legality (CR 115.7d / 707.10c):
+  --    3-player game: ETB trigger targets `(p1, p1Bear)`.
+  --    `validTargetArrayForEntry (allowUnchangedIllegal := true)` rejects `(p2, p1Bear)` and accepts `(p2, p2Bear)`;
+  --    interactive `offerSpellRetarget` changing slot 0 to `p2` rejects `p1Bear`, reverts to `(p1, p1Bear)` on
+  --    declining slot 1, and updates to `(p2, p2Bear)` on choosing `p2Bear`.
+  let gCd0 :=
+    insertObject
+      (addPermanent (addPermanent g3 bearA p1 p1) bearB p2 p2)
+      Catalog.cloakAndDaggerEntwined p0 (.hand p0)
+  let cdP1BearId := (gCd0.permanentsOf p1).find? (·.name == "P22 BearA") |>.get!.id
+  let cdP2BearId := (gCd0.permanentsOf p2).find? (·.name == "P22 BearB") |>.get!.id
+  let cdHandId := (gCd0.player p0).hand.back!
+  let (gCdEnt, _) := gCd0.putOntoBattlefield cdHandId p0 (cause := some testCause)
+  let gCdT0 := gCdEnt.receivePriority p0
+  let gCdT1 := mustApply gCdT0 p0 (.target (.player p1))
+  let gCdStacked := mustApply gCdT1 p0 (.target (.permanent cdP1BearId))
+  let cdEntry := gCdStacked.stack[0]!
+  let cdObj := gCdStacked.object! cdEntry.objectId
+  let cdSpec := gCdStacked.targetSpecOf cdObj
+  let cdOrigValid := gCdStacked.validTargetArrayForEntry cdEntry cdObj cdSpec
+    #[Target.player p1, Target.permanent cdP1BearId] (allowUnchangedIllegal := true)
+  let cdCrossSlotInvalid := !gCdStacked.validTargetArrayForEntry cdEntry cdObj cdSpec
+    #[Target.player p2, Target.permanent cdP1BearId] (allowUnchangedIllegal := true)
+  let cdNewPairValid := gCdStacked.validTargetArrayForEntry cdEntry cdObj cdSpec
+    #[Target.player p2, Target.permanent cdP2BearId] (allowUnchangedIllegal := true)
+  let gCdRetStrict0 := gCdStacked.beginResolutionChoice p0
+    (.retargetStackObjects #[cdEntry.objectId] 0 cdEntry.targets (strictErrors := true))
+    "Choose new targets for the copy"
+  let gCdRetSlot1 := mustApply gCdRetStrict0 p0 (.chooseMode p2.idx)
+  let cdRetRejectsP1Bear :=
+    match gCdRetSlot1.apply p0 (.choosePermanents #[cdP1BearId]) with
+    | .error _ => true
+    | .ok _ => false
+  let gCdRetDeclined := mustApply gCdRetSlot1 p0 .decline
+  let gCdRetUpdated := mustApply gCdRetSlot1 p0 (.choosePermanents #[cdP2BearId])
+  let gCdOffer0 := gCdStacked.offerSpellRetarget p0 cdEntry.objectId 0
+  let gCdOfferUpdated := mustApply (mustApply gCdOffer0 p0 (.chooseMode p2.idx)) p0 (.choosePermanents #[cdP2BearId])
+  let cloakRetargetOk :=
+    cdOrigValid &&
+    cdCrossSlotInvalid &&
+    cdNewPairValid &&
+    cdRetRejectsP1Bear &&
+    gCdRetDeclined.pending == .none &&
+    gCdRetDeclined.stack[0]!.targets == #[Target.player p1, Target.permanent cdP1BearId] &&
+    gCdRetUpdated.pending == .none &&
+    gCdRetUpdated.stack[0]!.targets == #[Target.player p2, Target.permanent cdP2BearId] &&
+    gCdOfferUpdated.pending == .none &&
+    gCdOfferUpdated.stack[0]!.targets == #[Target.player p2, Target.permanent cdP2BearId]
+
+  mustHold "p22_hyde" hydeOk &&
+  mustHold "p22_sylvia" sylviaOk &&
+  mustHold "p22_khan" khanOk &&
+  mustHold "p22_conniveLki" conniveLkiOk &&
+  mustHold "p22_cloakRetarget" cloakRetargetOk &&
+  mustHold "p22.block1.replay" (replayOk #[
+    gHyde1Done, gHydeMultiDone, gHyde2Done, gSylEmptyDeclined, gSylDone,
+    gKhanSac, gKhanDisc, gKhanDecl, gKhanUnpayableDone, gConnRes,
+    gCdRetDeclined, gCdRetUpdated
+  ])
+
+-- Block 2 (Tests 6–10): Forsaken Monument reachability, `ProposalReversal` `linkedObjects` remapping,
+-- Countersculpt interactive behold, non-indestructible `.loseKeywords`, and `orderObjects` `onTop` library owner.
+#guard
+  let p0 : PlayerId := ⟨0⟩
+  let p1 : PlayerId := ⟨1⟩
+  let g0 := emptyHand (emptyHand miniAfterDraw p0) p1
+
+  -- 6. Live `Catalog.forsakenMonument` reachability (`hasUsableNonPlainManaAbility`):
+  --    A non-plain `{T}, Pay 1 life: Add {G}` source does NOT falsely gain `{C}` from Forsaken Monument
+  --    for a proposed `{C}` spell, whereas `{T}, Pay 1 life: Add {C}` does satisfy it.
+  let painGreenArt : CardDef := {
+    name := "P22 PainGreen"
+    types := #[.artifact]
+    activatedAbilities := #[{
+      cost := { items := #[.tapSelf, .payLife (.const 1)] }
+      effect := { body := .player (.addMana .you { spec := .fixed #[.colored .green] }) }
+    }]
+  }
+  let painColorlessArt : CardDef := {
+    name := "P22 PainColorless"
+    types := #[.artifact]
+    activatedAbilities := #[{
+      cost := { items := #[.tapSelf, .payLife (.const 1)] }
+      effect := { body := .player (.addMana .you { spec := .fixed #[.colorless] }) }
+    }]
+  }
+  let colorlessSpell : CardDef := {
+    name := "P22 ColorlessSpell"
+    manaCost := { symbols := #[.colorless] }
+    types := #[.instant]
+    spellAbility := some { effect := Effect.gainLife 1 }
+  }
+  let gFmGreen0 :=
+    insertObject
+      (addPermanent (addPermanent g0 Catalog.forsakenMonument p0 p0) painGreenArt p0 p0)
+      colorlessSpell p0 (.hand p0)
+  let gFmGreenProp := mustApply gFmGreen0 p0 (.cast (gFmGreen0.player p0).hand.back!)
+  let gFmColorless0 :=
+    insertObject
+      (addPermanent (addPermanent g0 Catalog.forsakenMonument p0 p0) painColorlessArt p0 p0)
+      colorlessSpell p0 (.hand p0)
+  let gFmColorlessProp := mustApply gFmColorless0 p0 (.cast (gFmColorless0.player p0).hand.back!)
+  let forsakenOk :=
+    !gFmGreenProp.hasUsableNonPlainManaAbility p0 gFmGreenProp.proposedSpell &&
+    gFmColorlessProp.hasUsableNonPlainManaAbility p0 gFmColorlessProp.proposedSpell
+
+  -- 7. `ProposalReversal` `GameObject.linkedObjects` & `ObjectChange.{linkedObjects, pushLinkedObject}` remapping:
+  --    A reversible mana-ability sacrifice moves `sacBfId -> sacGyId` (`revMap` maps `sacGyId -> sacBfId`);
+  --    an irreversible mana-ability action draws a card and records `sacGyId` on `GameObject.linkedObjects`,
+  --    `.pushLinkedObject`, and `.linkedObjects`; reversing the proposal remaps all three back to `sacBfId`.
+  let holderDef : CardDef := { name := "P22 Holder", types := #[.artifact] }
+  let holderBDef : CardDef := { name := "P22 HolderB", types := #[.artifact] }
+  let sacArtDef : CardDef := {
+    name := "P22 SacArt"
+    types := #[.artifact]
+    activatedAbilities := #[{
+      cost := { items := #[.sacrifice (.exact 1) .self] }
+      effect := { body := .player (.addMana .you { spec := .fixed #[.colored .blue] }) }
+    }]
+  }
+  let dummySpell : CardDef := {
+    name := "P22 DummySpell"
+    manaCost := ManaCost.ofColors [.blue, .blue]
+    types := #[.instant]
+    spellAbility := some { effect := Effect.gainLife 1 }
+  }
+  let gLk0 :=
+    insertObject
+      (addPermanent (addPermanent (addPermanent g0 holderDef p0 p0) holderBDef p0 p0) sacArtDef p0 p0)
+      dummySpell p0 (.hand p0)
+  let h1Id := (gLk0.permanentsOf p0).find? (·.name == "P22 Holder") |>.get!.id
+  let h2Id := (gLk0.permanentsOf p0).find? (·.name == "P22 HolderB") |>.get!.id
+  let sacBfId := (gLk0.permanentsOf p0).find? (·.name == "P22 SacArt") |>.get!.id
+  let gLkProp := mustApply gLk0 p0 (.cast (gLk0.player p0).hand.back!)
+  let gLkSac := mustApply gLkProp p0 (.activate sacBfId 0)
+  let sacGyId := (gLkSac.player p0).graveyard.back!
+  let gLkWithKept :=
+    gLkSac.withProposalAction (.manaAbility none) fun g =>
+      let g := g.draw p0 1
+      let keptMatId : ObjectId := ⟨g.nextObjectId⟩
+      let keptMatObj : GameObject := {
+        id := keptMatId, printed := mountain, owner := p0, controller := some p0, zone := .exile,
+        linkedObjects := #[sacGyId]
+      }
+      g.changes #[
+        .materializeObject keptMatObj (isInitial := false),
+        .object h1Id (.pushLinkedObject sacGyId),
+        .object h2Id (.linkedObjects #[sacGyId])
+      ]
+  let gLkRev := gLkWithKept.reverseProposedSpell (resumeContinuation := false)
+  let remappedMat? := gLkRev.objects.find? (fun o => o.zone == .exile && o.name == mountain.name)
+  let linkedRemapOk :=
+    sacGyId != sacBfId &&
+    (gLkRev.object! h1Id).linkedObjects == #[sacBfId] &&
+    (gLkRev.object! h2Id).linkedObjects == #[sacBfId] &&
+    remappedMat?.any (fun o => o.linkedObjects == #[sacBfId])
+
+  -- 8. Live `Catalog.countersculpt` interactive behold (CR 701.4b):
+  --    (a) 2 Jace candidates (1 on battlefield + 1 in hand): `.pay` opens `ProposalCostKind.beholdQuality .jace _`,
+  --        rejects `.decline`; choosing hand Jace records `.revealed` + `.beheld` and casts Countersculpt;
+  --        choosing battlefield Jace records `.beheld` WITHOUT `.revealed` and casts Countersculpt.
+  --    (b) 1 Jace candidate: `.pay` auto-commits directly without prompting.
+  let mkCountersculptReady (withHandJace : Bool) : Game × ObjectId × Option ObjectId :=
+    let g1 :=
+      (insertObject
+        (insertObject g0 Catalog.jaceRealitySculptor p0 .battlefield (some p0) { counters := #[(.loyalty, 4)] })
+        shock p1 (.hand p1)).record
+        (GameEvent.manaAdded g0.turnNumber p1 #[{ mana := .colored .red }])
+    let g1 := g1.record (GameEvent.manaAdded g0.turnNumber p0 #[{ mana := .colored .blue }, { mana := .colored .blue }])
+    let g1 := insertObject g1 Catalog.countersculpt p0 (.hand p0)
+    let g1 := if withHandJace then insertObject g1 Catalog.jaceMultiverseArchitect p0 (.hand p0) else g1
+    let bfJaceId := (g1.permanentsOf p0).find? (·.name == Catalog.jaceRealitySculptor.name) |>.get!.id
+    let handJaceId? :=
+      if withHandJace then some (g1.player p0).hand.back! else none
+    let csHandId :=
+      (g1.player p0).hand.find? (fun id => (g1.object! id).name == Catalog.countersculpt.name) |>.get!
+    let shockHandId := (g1.player p1).hand.back!
+    let gP1 := mustApply g1 p0 .pass
+    let gShock0 := mustApply gP1 p1 (.cast shockHandId)
+    let gShock1 := mustApply gShock0 p1 (.target (.player p0))
+    let gShockCast := mustApply gShock1 p1 .pay
+    let shockStackId := gShockCast.stack.back!.objectId
+    let gP0Resp := mustApply gShockCast p1 .pass
+    let gCs0 := mustApply gP0Resp p0 (.cast csHandId)
+    let gCs1 := mustApply gCs0 p0 (.chooseAdditionalCost false)
+    let gCs2 := mustApply gCs1 p0 (.target (.card shockStackId))
+    let gCsPaid := mustApply gCs2 p0 .pay
+    (gCsPaid, bfJaceId, handJaceId?)
+
+  let (gCsTwoPrompt, csBfJaceId, csHandJaceId?) := mkCountersculptReady true
+  let csHandJaceId := csHandJaceId?.get!
+  let csDeclineErr :=
+    match gCsTwoPrompt.apply p0 .decline with
+    | .error _ => true
+    | .ok _ => false
+  let evBeforeBehold := gCsTwoPrompt.events.size
+  let gCsHandChosen := mustApply gCsTwoPrompt p0 (.choosePermanents #[csHandJaceId])
+  let gCsBfChosen := mustApply gCsTwoPrompt p0 (.choosePermanents #[csBfJaceId])
+  let hasRevealSince (g : Game) (idx : Nat) (id : ObjectId) : Bool :=
+    (g.events.extract idx g.events.size).any fun ev =>
+      match ev.change with
+      | .rules (.player (.revealed _ ids)) => ids.contains id
+      | _ => false
+  let hasBeheldSince (g : Game) (idx : Nat) : Bool :=
+    (g.events.extract idx g.events.size).any fun ev =>
+      match ev.change with
+      | .rules (.player (.beheld q sub)) => q == p0 && sub == CardSubtype.jace
+      | _ => false
+  let (gCsOneAuto, _, _) := mkCountersculptReady false
+  let countersculptOk :=
+    (match gCsTwoPrompt.pending with
+     | .resolutionChoice q (.payProposalCost _ (.beholdQuality sub _)) => q == p0 && sub == CardSubtype.jace
+     | _ => false) &&
+    csDeclineErr &&
+    gCsHandChosen.pending == .none &&
+    gCsHandChosen.proposedSpell.isNone &&
+    gCsHandChosen.stack.any (fun e => (gCsHandChosen.object! e.objectId).name == Catalog.countersculpt.name) &&
+    hasRevealSince gCsHandChosen evBeforeBehold csHandJaceId &&
+    hasBeheldSince gCsHandChosen evBeforeBehold &&
+    gCsBfChosen.pending == .none &&
+    gCsBfChosen.proposedSpell.isNone &&
+    gCsBfChosen.stack.any (fun e => (gCsBfChosen.object! e.objectId).name == Catalog.countersculpt.name) &&
+    !hasRevealSince gCsBfChosen evBeforeBehold csBfJaceId &&
+    hasBeheldSince gCsBfChosen evBeforeBehold &&
+    gCsOneAuto.pending == .none &&
+    gCsOneAuto.proposedSpell.isNone &&
+    gCsOneAuto.stack.any (fun e => (gCsOneAuto.object! e.objectId).name == Catalog.countersculpt.name)
+
+  -- 9. Non-indestructible `.loseKeywords` (`InstallEffect.lean` / `Layer56.lean`):
+  --    (a) Losing flying removes flying while preserving vigilance (does not fall back to `.all`).
+  --    (b) Losing keyword abilities with expanded triggers/activated abilities or specific ward costs
+  --        drops only the removed keywords' derived triggers, activated abilities, and matching ward costs
+  --        (preserving unrelated triggers, other ward costs like ward {1}, prowess, and cycling/equip).
+  let angelDef : CardDef := {
+    creature "P22 Angel" ManaCost.empty #[.angel] 3 3 with
+    keywords := #[Keyword.flying, Keyword.vigilance]
+  }
+  let gKw0 := addPermanent g0 angelDef p0 p0
+  let angelId := (gKw0.permanentsOf p0).find? (·.name == "P22 Angel") |>.get!.id
+  let gKwLost := gKw0.applyEffect p0
+    (Effect.mkSpell .anyTarget (Instruction.loseKeywords (.target 0) #[Keyword.flying]))
+    #[Target.permanent angelId]
+  let ward1 := CostSpec.ofGeneric 1
+  let ward2 := CostSpec.ofGeneric 2
+  let cyc2 := KeywordAbility.cycling none (CostSpec.ofGeneric 2)
+  let kwRichDef : CardDef := {
+    creature "P22 KwRich" ManaCost.empty #[.knight] 2 2 with
+    keywords := #[Keyword.exalted, Keyword.undying, .ward ward1, .ward ward2, Keyword.prowess, cyc2]
+  }
+  let eqKw := KeywordAbility.equip (.hasType .creature) (CostSpec.ofGeneric 1)
+  let eqDef : CardDef := {
+    name := "P22 Sword"
+    types := #[.artifact]
+    subtypes := #[.equipment]
+    keywords := #[eqKw]
+  }
+  let gRich0 := addPermanent (addPermanent g0 kwRichDef p0 p0) eqDef p0 p0
+  let richId := (gRich0.permanentsOf p0).find? (·.name == "P22 KwRich") |>.get!.id
+  let eqId := (gRich0.permanentsOf p0).find? (·.name == "P22 Sword") |>.get!.id
+  let gRichLostExW2 := gRich0.applyEffect p0
+    (Effect.mkSpell .anyTarget (Instruction.loseKeywords (.target 0) #[Keyword.exalted, .ward ward2]))
+    #[Target.permanent richId]
+  let gRichLostCyc := gRichLostExW2.applyEffect p0
+    (Effect.mkSpell .anyTarget (Instruction.loseKeywords (.target 0) #[cyc2]))
+    #[Target.permanent richId]
+  let gEqLost := gRich0.applyEffect p0
+    (Effect.mkSpell .permanent (Instruction.loseKeywords (.target 0) #[eqKw]))
+    #[Target.permanent eqId]
+  -- (c) Multi-source non-cumulative keywords (printed + earlier Layer-6 grant):
+  --     losing `undying`, `cycling {2}`, or `equip {1}` drops EVERY expanded trigger/activated copy,
+  --     while a later-timestamp grant after removal still re-adds one copy.
+  let gRichDup0 :=
+    (gRich0.createEffect
+      (.layered (.objects #[richId]) (.abilities { keywords := #[Keyword.undying, cyc2] } .none) .untilEndOfTurn)
+      (cause := some testCause)).createEffect
+      (.layered (.objects #[eqId]) (.abilities { keywords := #[eqKw] } .none) .untilEndOfTurn)
+      (cause := some testCause)
+  let gRichDupLost :=
+    (gRichDup0.applyEffect p0
+      (Effect.mkSpell .anyTarget (Instruction.loseKeywords (.target 0) #[Keyword.undying, cyc2]))
+      #[Target.permanent richId]).applyEffect p0
+      (Effect.mkSpell .permanent (Instruction.loseKeywords (.target 0) #[eqKw]))
+      #[Target.permanent eqId]
+  let gRichDupRegranted :=
+    gRichDupLost.createEffect
+      (.layered (.objects #[richId]) (.abilities { keywords := #[Keyword.undying] } .none) .untilEndOfTurn)
+      (cause := some testCause)
+  -- (d) Shared-trigger distinct-parameter keywords (`suspend`, `impending`):
+  --     - Printed `suspend 3—{U}` + granted `suspend 3—{U}` + granted `suspend 5—{1}{U}` -> 2 keywords, 2 triggers;
+  --       losing `suspend 3—{U}` leaves `suspend 5—{1}{U}` and 1 trigger; losing `suspend 5—{1}{U}` leaves 0 triggers.
+  --     - Printed `impending 4—{2}` + granted `impending 2—{1}` -> 1 `impendingEndStep`;
+  --       losing `impending 2—{1}` keeps `impending 4—{2}` and 1 `impendingEndStep`;
+  --       losing `impending 4—{2}` leaves 0 `impendingEndStep`.
+  let susp3 := KeywordAbility.suspend 3 (CostSpec.ofMana (ManaCost.ofColor .blue))
+  let susp5 := KeywordAbility.suspend 5 (CostSpec.ofMana (ManaCost.ofGenericAndColor 1 .blue))
+  let suspDef : CardDef := {
+    creature "P22 Suspended" ManaCost.empty #[.illusion] 2 2 with
+    keywords := #[susp3]
+  }
+  let imp4 := KeywordAbility.impending 4 (CostSpec.ofGeneric 2)
+  let imp2 := KeywordAbility.impending 2 (CostSpec.ofGeneric 1)
+  let impDef : CardDef := {
+    creature "P22 Impending" ManaCost.empty #[.avatar] 5 5 with
+    types := #[.enchantment, .creature]
+    keywords := #[imp4]
+  }
+  let gSusp0 := insertObject g0 suspDef p0 .exile
+  let suspId := (gSusp0.zoneObjects .exile).find? (·.name == "P22 Suspended") |>.get!.id
+  let gSuspDup :=
+    (gSusp0.createEffect
+      (.layered (.objects #[suspId]) (.abilities { keywords := #[susp3] } .none) .untilEndOfTurn)
+      (cause := some testCause)).createEffect
+      (.layered (.objects #[suspId]) (.abilities { keywords := #[susp5] } .none) .untilEndOfTurn)
+      (cause := some testCause)
+  let gSuspLost3 :=
+    gSuspDup.createEffect
+      (.layered (.objects #[suspId]) (.abilities {} (.loseKeywords #[susp3])) .untilEndOfTurn)
+      (cause := some testCause)
+  let gSuspLostBoth :=
+    gSuspLost3.createEffect
+      (.layered (.objects #[suspId]) (.abilities {} (.loseKeywords #[susp5])) .untilEndOfTurn)
+      (cause := some testCause)
+  let gImp0 := addPermanent g0 impDef p0 p0
+  let impId := (gImp0.permanentsOf p0).find? (·.name == "P22 Impending") |>.get!.id
+  let gImpGranted :=
+    gImp0.createEffect
+      (.layered (.objects #[impId]) (.abilities { keywords := #[imp2] } .none) .untilEndOfTurn)
+      (cause := some testCause)
+  let gImpLost2 :=
+    gImpGranted.applyEffect p0
+      (Effect.mkSpell .permanent (Instruction.loseKeywords (.target 0) #[imp2]))
+      #[Target.permanent impId]
+  let gImpLostBoth :=
+    gImpLost2.applyEffect p0
+      (Effect.mkSpell .permanent (Instruction.loseKeywords (.target 0) #[imp4]))
+      #[Target.permanent impId]
+  let loseKwOk :=
+    gKw0.hasKeyword (gKw0.object! angelId) (· == Keyword.flying) &&
+    gKw0.hasKeyword (gKw0.object! angelId) (· == Keyword.vigilance) &&
+    !gKwLost.hasKeyword (gKwLost.object! angelId) (· == Keyword.flying) &&
+    gKwLost.hasKeyword (gKwLost.object! angelId) (· == Keyword.vigilance) &&
+    (gRich0.triggeredAbilities (gRich0.object! richId)).size == 2 &&
+    (gRich0.wardCostsOn (gRich0.object! richId)) == #[ward1, ward2] &&
+    (gRich0.activatedAbilitiesOf (gRich0.object! richId)).size == 1 &&
+    (gRich0.prowessTriggers (gRich0.object! richId)).size == 1 &&
+    !gRichLostExW2.hasKeyword (gRichLostExW2.object! richId) (· == Keyword.exalted) &&
+    gRichLostExW2.hasKeyword (gRichLostExW2.object! richId) (· == Keyword.undying) &&
+    (gRichLostExW2.triggeredAbilities (gRichLostExW2.object! richId)).size == 1 &&
+    (gRichLostExW2.wardCostsOn (gRichLostExW2.object! richId)) == #[ward1] &&
+    (gRichLostExW2.activatedAbilitiesOf (gRichLostExW2.object! richId)).size == 1 &&
+    (gRichLostExW2.prowessTriggers (gRichLostExW2.object! richId)).size == 1 &&
+    (gRichLostCyc.activatedAbilitiesOf (gRichLostCyc.object! richId)).isEmpty &&
+    (gRich0.activatedAbilitiesOf (gRich0.object! eqId)).size == 1 &&
+    gRich0.liveObjectHasExtraKeyword (gRich0.object! eqId) (.param .equip) &&
+    !gEqLost.hasKeyword (gEqLost.object! eqId) (· == eqKw) &&
+    (gEqLost.activatedAbilitiesOf (gEqLost.object! eqId)).isEmpty &&
+    !gEqLost.liveObjectHasExtraKeyword (gEqLost.object! eqId) (.param .equip) &&
+    !gRichDupLost.hasKeyword (gRichDupLost.object! richId) (· == Keyword.undying) &&
+    (gRichDupLost.triggeredAbilities (gRichDupLost.object! richId)).size == 1 &&
+    (gRichDupLost.activatedAbilitiesOf (gRichDupLost.object! richId)).isEmpty &&
+    !gRichDupLost.hasKeyword (gRichDupLost.object! eqId) (· == eqKw) &&
+    (gRichDupLost.activatedAbilitiesOf (gRichDupLost.object! eqId)).isEmpty &&
+    gRichDupRegranted.hasKeyword (gRichDupRegranted.object! richId) (· == Keyword.undying) &&
+    (gRichDupRegranted.triggeredAbilities (gRichDupRegranted.object! richId)).size == 2 &&
+    (gSuspDup.currentKeywords (gSuspDup.object! suspId)) == #[susp3, susp5] &&
+    (gSuspDup.triggeredAbilities (gSuspDup.object! suspId)).size == 2 &&
+    (gSuspLost3.currentKeywords (gSuspLost3.object! suspId)) == #[susp5] &&
+    (gSuspLost3.triggeredAbilities (gSuspLost3.object! suspId)).size == 1 &&
+    (gSuspLostBoth.currentKeywords (gSuspLostBoth.object! suspId)).isEmpty &&
+    (gSuspLostBoth.triggeredAbilities (gSuspLostBoth.object! suspId)).isEmpty &&
+    (gImpGranted.triggeredAbilities (gImpGranted.object! impId)) == #[TriggeredAbility.impendingEndStep] &&
+    gImpLost2.hasKeyword (gImpLost2.object! impId) (· == imp4) &&
+    !gImpLost2.hasKeyword (gImpLost2.object! impId) (· == imp2) &&
+    (gImpLost2.triggeredAbilities (gImpLost2.object! impId)) == #[TriggeredAbility.impendingEndStep] &&
+    !gImpLostBoth.hasKeyword (gImpLostBoth.object! impId) (· == imp4) &&
+    (gImpLostBoth.triggeredAbilities (gImpLostBoth.object! impId)).isEmpty
+
+  -- 10. `orderObjects` (`onTop := true`) library owner when `chooser != p`:
+  --     Inspecting opponent's top 2 cards with `chooser := .you`, `action := .none`, `rest := .topAnyOrder`
+  --     targets `.library p1` and reorders `p1`'s library (leaving `p0`'s untouched) on both reorder and decline.
+  let gOrd0 :=
+    insertObject
+      (insertObject
+        (insertObject g0 mountain p0 (.library p0))
+        forest p1 (.library p1))
+      plains p1 (.library p1)
+  let p0LibBefore := (gOrd0.player p0).library
+  let p1LibBefore := (gOrd0.player p1).library
+  let p1Top := p1LibBefore[p1LibBefore.size - 1]!
+  let p1Second := p1LibBefore[p1LibBefore.size - 2]!
+  let gOrdPrompt := gOrd0.applyEffect p0
+    { body := .player (.inspectLibrary {
+        source := .topCards (.matching .opponent .any) (.const 2)
+        action := .none
+        rest := .topAnyOrder
+        chooser := .you
+      }) }
+    #[]
+  let gOrdReordered := mustApply gOrdPrompt p0 (.choosePermanents #[p1Top, p1Second])
+  let gOrdDeclined := mustApply gOrdPrompt p0 .decline
+  let p1LibReordered := (gOrdReordered.player p1).library
+  let p1LibDeclined := (gOrdDeclined.player p1).library
+  let orderTopOwnerOk :=
+    (match gOrdPrompt.pending with
+     | .resolutionChoice q (.orderObjects ids (.library owner) _ true) =>
+       q == p0 && owner == p1 && ids.size == 2
+     | _ => false) &&
+    (gOrdReordered.player p0).library == p0LibBefore &&
+    p1LibReordered[p1LibReordered.size - 1]! == p1Second &&
+    p1LibReordered[p1LibReordered.size - 2]! == p1Top &&
+    (gOrdDeclined.player p0).library == p0LibBefore &&
+    p1LibDeclined == p1LibBefore
+
+  -- 11. CR 101.4 / 121.2c / 805.6–7: Multi-player `.drawCards` uses `apnapOrder` (shared-turn team order).
+  --     With interleaved 2HG seats `(p0, p2)` active team vs `(p1, p3)` opposing team, targeting `(p1, p2)`
+  --     with `gleamingSplendor` draws active teammate `p2` BEFORE opponent `p1`.
+  let p2 : PlayerId := ⟨2⟩
+  let p3 : PlayerId := ⟨3⟩
+  let g2hg0 : Game :=
+    match Start.start {
+      seats := #[
+        { name := "P0", deck := testRedDeck, teammate := some p2 },
+        { name := "P1", deck := testGreenDeck, teammate := some p3 },
+        { name := "P2", deck := testRedDeck, teammate := some p0 },
+        { name := "P3", deck := testGreenDeck, teammate := some p1 }
+      ]
+      format := .constructed
+      seed := 222
+      startingPlayer := some 0
+    } with
+    | .ok g => keepOpeningHands g 30
+    | .error e => panic! e
+  let pre2hgDrawIdx := g2hg0.events.size
+  let g2hgDrawn :=
+    g2hg0.applyAbilityEffect p0 Catalog.gleamingSplendor.activatedAbilities[0]!.effect
+      #[.player p1, .player p2] none
+  let drawOrder2hg := (g2hgDrawn.events.extract pre2hgDrawIdx g2hgDrawn.events.size).filterMap fun e =>
+    match e.change with
+    | .rules (.zone (.moved _ _ (.library _) (.hand pl) (.draw _) ..)) => some pl
+    | _ => none
+  let apnapDraw2hgOk := drawOrder2hg == #[p2, p1]
+
+  mustHold "p22_forsaken" forsakenOk &&
+  mustHold "p22_linkedRemap" linkedRemapOk &&
+  mustHold "p22_countersculpt" countersculptOk &&
+  mustHold "p22_loseKeywords" loseKwOk &&
+  mustHold "p22_orderTopOwner" orderTopOwnerOk &&
+  mustHold "p22_apnapDraw2hg" apnapDraw2hgOk &&
+  mustHold "p22.block2.replay" (replayOk #[
+    gLkRev, gCsHandChosen, gCsBfChosen, gCsOneAuto, gKwLost,
+    gRichLostExW2, gRichLostCyc, gEqLost, gOrdReordered, gOrdDeclined, g2hgDrawn
+  ])
+
+end Phase22Regressions
+
 end Mtg.Engine.EventTests
+
 
 
 

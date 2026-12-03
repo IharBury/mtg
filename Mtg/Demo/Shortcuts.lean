@@ -486,8 +486,12 @@ def soleLegalTarget? (g : Game) : Option Target :=
       match g.objectAwaitingTargets with
       | none => none
       | some obj =>
-        let legal := g.legalProposedTargets p obj
-        if legal.size == 1 then legal[0]? else none
+        let spec := g.targetSpecOf obj
+        if g.canSkipCurrentOptionalSlot obj || g.canFinishOptionalTargets obj || spec.allowsZero then
+          none
+        else
+          let legal := g.legalProposedTargets p obj
+          if legal.size == 1 then legal[0]? else none
     | _ => none
 
 /-- Token for a `target` command so `--output` can replay the announcement. -/

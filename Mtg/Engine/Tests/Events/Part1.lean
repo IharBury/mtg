@@ -1,3 +1,5 @@
+import Mtg.Engine.Catalog.Hobbit
+import Mtg.Engine.Catalog.HobbitEternal
 import Mtg.Engine.Catalog.RealityFracture
 import Mtg.Engine.Tests.Builders
 import Mtg.Engine.Tests.Events.Common
@@ -2347,7 +2349,9 @@ a creature whose controller changes mid-turn without haste becomes summoning-sic
     (gBounced.findObject? bMe.id).any (·.isOnBattlefield) &&
     (gBounced.findObject? hOpp.id).any (·.isOnBattlefield) &&
     !(gBounced.findObject? relic.id).any (·.isOnBattlefield)
-  let gDestroyed := gTyped.chooseCreaturesDestroyRest #[bMe.id]
+  let gDestroyedPrompt :=
+    gTyped.applyAbilityEffect me mountDoom.activatedAbilities[2]!.effect #[] none
+  let gDestroyed := mustApply gDestroyedPrompt me (.choosePermanents #[bMe.id])
   let destroyOk :=
     (gDestroyed.findObject? bMe.id).any (·.isOnBattlefield) &&
     (gDestroyed.findObject? hOpp.id).any (·.isOnBattlefield) &&

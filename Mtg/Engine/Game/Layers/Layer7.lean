@@ -116,9 +116,7 @@ and Equip activated abilities; CR 702.6a / 702.21). -/
 def liveObjectHasExtraKeyword (g : Game) (target : GameObject) (kw : KeywordTag) : Bool :=
   match kw with
   | .param .ward => !(g.wardCostsOn target).isEmpty
-  | .param .equip =>
-    (g.retainsPrintedAbilities target && (g.baseCard target).allActivatedAbilities.any (·.isEquip)) ||
-      (g.activatedAbilitiesOf target).any (·.isEquip)
+  | .param .equip => (g.activatedAbilitiesOf target).any (·.isEquip)
   | _ => false
 
 mutual

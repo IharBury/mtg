@@ -123,12 +123,14 @@ private partial def applyContinuousModToObj (g : Game) (env : EvalEnv) (ctx : In
         (g.createEffect (.layered (.objects #[o.id]) (.abilities { keywords := effKs } .none) dur) (cause := some cause)).logMsg
           s!"{g.name o} gains {KeywordAbility.joinedAnd effKs}"
   | .loseKeywords ks =>
-    if ks.contains Keyword.indestructible && dur == .untilEndOfTurn then
+    if ks == #[Keyword.indestructible] && dur == .untilEndOfTurn then
       g.loseIndestructibleUntilEot o
+    else if ks.isEmpty then g
     else
       let rem : AbilityRemoval :=
-        if ks.contains Keyword.indestructible then .loseIndestructible else .all
-      g.createEffect (.layered (.objects #[o.id]) (.abilities {} rem) dur) (cause := some cause)
+        if ks == #[Keyword.indestructible] then .loseIndestructible else .loseKeywords ks
+      (g.createEffect (.layered (.objects #[o.id]) (.abilities {} rem) dur) (cause := some cause)).logMsg
+        s!"{g.name o} loses {KeywordAbility.joinedAnd ks}"
   | .loseAllAbilities =>
     g.createEffect (.layered (.objects #[o.id]) (.abilities {} .all) dur) (cause := some cause)
       |>.logMsg s!"{g.name o} loses all abilities"

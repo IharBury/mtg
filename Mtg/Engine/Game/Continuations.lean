@@ -900,10 +900,10 @@ def stepWorkStep (g : Game) (step : WorkStep) : Game :=
     let g := g.replayKeptStreamCore { st with suppressInteractive := quiet }
       (runBatch := if quiet then
         (fun g0 f =>
-          (g0.withBatchCore none f (suppressInteractive := true)).flushQueuedLinkedExile
-            (suppressInteractive := true))
+          let (g1, res) := g0.withBatchCoreReturn none f (suppressInteractive := true)
+          (g1.flushQueuedLinkedExile (suppressInteractive := true), res))
       else
-        (fun g0 f => g0.withBatch none f))
+        (fun g0 f => g0.withBatchReturn none f))
     let hasMoreReplay := g.tasks.any fun
       | .work (.continueCheckpointReplay _) => true
       | _ => false

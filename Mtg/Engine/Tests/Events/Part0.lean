@@ -1,4 +1,6 @@
 import Mtg.Engine.Agent
+import Mtg.Engine.Catalog.Hobbit
+import Mtg.Engine.Catalog.HobbitEternal
 import Mtg.Engine.Catalog.RealityFracture
 import Mtg.Engine.Catalog.RealityFractureCommander
 import Mtg.Engine.Tests.Builders
@@ -1467,9 +1469,9 @@ before the next upkeep keep each batch's delayed `.oneShotEffect` cause (CR 603.
       match e.change with
       | .rules (.permanent (.phasedOut _ false)) => e.cause?
       | _ => none)
-  -- 6. Two eaglesAreComing / returnOwnedCreaturesScheduleBirds batches keep distinct delayed causes
-  let gEagles1 := g0.returnOwnedCreaturesScheduleBirds me #[b.id]
-  let gEagles2 := gEagles1.returnOwnedCreaturesScheduleBirds me #[h.id]
+  -- 6. Two theEaglesAreComing resolutions keep distinct delayed causes
+  let gEagles1 := g0.applyEffect me theEaglesAreComing.spellEffect.get! #[.permanent b.id]
+  let gEagles2 := gEagles1.applyEffect me theEaglesAreComing.spellEffect.get! #[.permanent h.id]
   let causeEagles1 := gEagles2.delayedTriggers[0]!.cause
   let causeEagles2 := gEagles2.delayedTriggers[1]!.cause
   let gEaglesUpkeep :=
@@ -2079,7 +2081,7 @@ across all constituent moves, transforms, and continuous-effect creations
       | _ => none)
   let gDrawLose :=
     gLibSetup.withResolvingContext (some h.id) me (fun g =>
-      g.drawThenLoseLife me 2 2)
+      g.applyEffect me nightsWhisper.spellEffect.get! #[] (sourceId := some h.id))
   let drawLoseCauses :=
     gDrawLose.events.filterMap (fun e =>
       match e.change with

@@ -1,3 +1,5 @@
+import Mtg.Engine.Catalog.Hobbit
+import Mtg.Engine.Catalog.HobbitEternal
 import Mtg.Engine.Catalog.RealityFracture
 import Mtg.Engine.Catalog.RealityFractureCommander
 import Mtg.Engine.Tests.Builders
@@ -1935,9 +1937,8 @@ def opp23 : PlayerId := ⟨1⟩
     match e.change with | .rules (.permanent (.counters _ .lore (.put 1) _)) => some e.batch | _ => none
   let preDrawIdx := miniAfterDraw.events.size
   let gTwoDraw : Game :=
-    match miniAfterDraw.twoPlayersEachDraw opp23 me with
-    | .ok g => g
-    | .error e => panic! e
+    miniAfterDraw.applyAbilityEffect me gleamingSplendor.activatedAbilities[0]!.effect
+      #[.player opp23, .player me] none
   let drawPlayers := (gTwoDraw.events.extract preDrawIdx gTwoDraw.events.size).filterMap fun e =>
     match e.change with
     | .rules (.zone (.moved _ _ (.library _) (.hand p) (.draw _) ..)) => some p
@@ -3453,10 +3454,14 @@ def startThreePlayer24i3 : Game :=
     exLossEvts.all (fun e => e.cause? == exLossCause) &&
     (gEx1.player me).life == (gEx0.player me).life + 2
 
-  -- 7c. `drawThenLoseLife me 2 2` (CR 121.2) emits 2 individual draw `.moved` events and 1
+  -- 7c. Resolving live `nightsWhisper` (CR 121.2) emits 2 individual draw `.moved` events and 1
   --     `LifeEvent.lost` event in 3 DISTINCT `BatchId`s while sharing the SAME `.oneShotEffect` cause:
-  let gDl0 := miniAfterDraw
-  let gDl1 := gDl0.drawThenLoseLife me 2 2
+  let gDlBase :=
+    (insertObject miniAfterDraw nightsWhisper me (.hand me)).record
+      (GameEvent.manaAdded miniAfterDraw.turnNumber me #[{ mana := .colorless }, { mana := .colored .black }])
+  let nwId := (gDlBase.player me).hand.back!
+  let gDl0 := mustApply (mustApply gDlBase me (.cast nwId)) me .pay
+  let gDl1 := mustApply (mustApply gDl0 me .pass) opp24i3 .pass
   let dlEvts := (gDl1.events.extract gDl0.events.size gDl1.events.size).filter (fun e =>
     match e.change with
     | .rules (.zone (.moved _ _ (.library _) (.hand _) ..)) | .rules (.life (.lost ..)) => true

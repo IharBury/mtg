@@ -398,10 +398,6 @@ card in hand. -/
 def scryCardLine (g : Game) (id : ObjectId) : String :=
   handLine g id
 
-/-- Lines for the cards `p` is looking at while scrying `n` (last = current top). -/
-def scryLookedLines (g : Game) (p : PlayerId) (n : Nat) : List String :=
-  (g.scryLookedIds p n).toList.map (scryCardLine g)
-
 /-- Board-state section for a pending scry. Other players see that a scry is
 happening, not the card faces. -/
 def scryLookBlock (g : Game) (viewer : Option PlayerId := none) : Option String :=
@@ -1042,6 +1038,8 @@ def header (g : Game) (viewer : Option PlayerId := none) : String :=
           | .teamworkCreatures need => s!"tap creatures for teamwork {need} (CR 702.194)"
           | .sacrificeArtifactOrCreature => "sacrifice a creature or artifact"
           | .discardCard => "discard a card as an additional cost"
+          | .beholdQuality quality _ =>
+            s!"behold a {quality} (choose a {quality} you control or reveal a {quality} card from your hand)"
         -- 8. chooseEnteringAttackTarget
         | .chooseEnteringAttackTarget remaining _ _ =>
           let options := match remaining[0]? with | some item => item.options | none => #[]

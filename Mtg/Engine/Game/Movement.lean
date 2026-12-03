@@ -1111,12 +1111,6 @@ def nextActorWhere (_g : Game) (players : Array PlayerId) (pred : PlayerId → B
         return some (p, players.extract (i + 1) players.size)
     return none
 
-/-- First player in `players` who controls a creature, plus those after them. -/
-def nextActorWithCreatures (g : Game) (players : Array PlayerId) :
-    Option (PlayerId × Array PlayerId) :=
-  g.nextActorWhere players (fun p =>
-    g.stillInGame p && !(g.creaturesControlledBy p).isEmpty)
-
 /-- First player in `players` who has a card in hand, plus those after them. -/
 def nextActorWithHandCard (g : Game) (players : Array PlayerId) :
     Option (PlayerId × Array PlayerId) :=
@@ -1247,10 +1241,6 @@ private def finishMoveBatchItem (g : Game) (kind : MoveBatchKind)
     if logEach && (g.followMovedToZone? fromId (· == .graveyard p)).isSome then
       (g.logMsg name, true)
     else (g, false)
-  | .returnOwnedCreaturesForBirds .. =>
-    if (g.followMovedToZone? fromId (· == .hand p)).isSome then
-      (g.logMsg s!"{name} is returned to {(g.player p).name}'s hand", true)
-    else (g, false)
 
 /-- Generic pause-safe multi-object zone-move batch runner backing `WorkStep.moveBatch`.
 Handles pre-move guards, CR 616.1 / 704.5j pause deferral, post-arrival logging
@@ -1263,11 +1253,7 @@ def runMoveBatch (g : Game) (ids : Array ObjectId) (kind : MoveBatchKind)
   let mut g := g
   let mut curKind := kind
   if let some (fromId, p, name) := pendingLog then
-    let (g', arrived) := finishMoveBatchItem g curKind fromId p name
-    g := g'
-    if arrived then
-      if let .returnOwnedCreaturesForBirds actor srcId cnt := curKind then
-        curKind := .returnOwnedCreaturesForBirds actor srcId (cnt + 1)
+    g := (finishMoveBatchItem g curKind fromId p name).1
   match curKind with
   | .discard pairs logEach =>
     for i in [0:pairs.size] do
@@ -1377,26 +1363,7 @@ def runMoveBatch (g : Game) (ids : Array ObjectId) (kind : MoveBatchKind)
               if g.sbaPaused then
                 return g.chainWork (.moveBatch rem curKind cause (some (id, p, name)))
               g := (finishMoveBatchItem g curKind id p name).1
-          | .returnOwnedCreaturesForBirds p srcId cnt =>
-            if o.isOnBattlefield && g.isCreature o && o.owner == p then
-              let name := g.name o
-              let owner := o.owner
-              g := (g.move o.id (.hand owner) none (cause := cause)).1
-              if g.sbaPaused then
-                return g.chainWork (.moveBatch rem curKind cause (some (o.id, owner, name)))
-              let (g', arrived) := finishMoveBatchItem g curKind o.id owner name
-              g := g'
-              if arrived then
-                curKind := .returnOwnedCreaturesForBirds p srcId (cnt + 1)
           | .exileFromGraveyard _ | .discard .. => pure ()
-    if let .returnOwnedCreaturesForBirds p srcId cnt := curKind then
-      if cnt > 0 then
-        let src := srcId.bind g.damageSourceById?
-        let effCause := cause.getD (.gameRule .spellCast)
-        let eff : Effect := { body := Instruction.createTokensFixed .birdSoldier cnt }
-        g := (g.registerDelayedTrigger
-          { controller := p, source := src, kind := .atNextStep .upkeep eff, cause := effCause }).logMsg
-          s!"At the beginning of the next upkeep, {cnt} Bird Soldier token(s) will be created"
     return g
 
 /-- Move each card in `ids` sequentially into its owner's graveyard, pausing

@@ -951,7 +951,9 @@ open Mtg.Demo.Render
 
 #guard !shouldAutoTarget Tests.proposedPassage []
 
-#guard shouldAutoTarget Tests.galionAttackDeclared []
+-- Galion's trigger chooses "up to one other target creature you control" (CR 115.1c),
+-- so `soleLegalTarget?` must not auto-target it even when only one creature is legal.
+#guard !shouldAutoTarget Tests.galionAttackDeclared []
 
 #guard
   let tid := (Tests.namedPermanent Tests.proposedSmite "Grizzly Bears").id

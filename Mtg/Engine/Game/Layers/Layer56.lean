@@ -290,6 +290,7 @@ private partial def evalStaticPredMaybeTargetKw (g : Game) (src : GameObject) (s
 /-- Complete Layer 6 state of a game object (CR 613.1f / 613.7 / 613.8). -/
 structure Layer6State where
   retainsBase : Bool := false
+  retainsLandMana : Bool := false
   activeGrantedIdx : Array Nat := #[]
   kw : Array KeywordAbility := #[]
   staticsWithTs : Array (StaticAbility × (Nat × Nat)) := #[]
@@ -308,7 +309,8 @@ private def layer6StateHasExtraKeyword (g : Game) (x : GameObject) (st : Layer6S
   match kw with
   | .param .ward => !st.wards.isEmpty || !(KeywordAbility.wardCosts st.kw).isEmpty
   | .param .equip =>
-    (st.retainsBase && !isFaceDownMasked x && (g.baseCard x).allActivatedAbilities.any (·.isEquip)) ||
+    st.kw.any (fun | .equip .. => true | _ => false) ||
+      (st.retainsBase && !isFaceDownMasked x && (g.baseCard x).activatedAbilities.any (·.isEquip)) ||
       st.activated.any (·.isEquip)
   | _ => false
 
@@ -344,16 +346,13 @@ private structure Layer6Delta where
   addStatics : Array StaticAbility := #[]
   addTriggers : Array TriggeredAbility := #[]
   addActivated : Array ActivatedAbility := #[]
-  addWards : Array CostSpec := #[]
-  addProwess : Nat := 0
   addMana : Array ManaType := #[]
   addLantern : Bool := false
 deriving Inhabited
 
 private def Layer6Delta.isEmpty (d : Layer6Delta) : Bool :=
   d.rem == .none && d.addKw.isEmpty && d.addStatics.isEmpty && d.addTriggers.isEmpty &&
-    d.addActivated.isEmpty && d.addWards.isEmpty && d.addProwess == 0 &&
-    d.addMana.isEmpty && !d.addLantern
+    d.addActivated.isEmpty && d.addMana.isEmpty && !d.addLantern
 
 private inductive Layer6Mode where
   | full
@@ -418,7 +417,9 @@ private def extractContinuousL6 (g : Game) (src : GameObject) (srcCtrl : PlayerI
               peerHasKwExtra?.getD fun x kw =>
                 match kw with
                 | .param .ward => !(KeywordAbility.wardCosts (peerFn x)).isEmpty
-                | .param .equip => !isFaceDownMasked x && (g.baseCard x).allActivatedAbilities.any (·.isEquip)
+                | .param .equip =>
+                  (peerFn x).any (fun | .equip .. => true | _ => false) ||
+                    (!isFaceDownMasked x && (g.baseCard x).activatedAbilities.any (·.isEquip))
                 | _ => false
             some fun curSt =>
               let kwFn : GameObject → Array KeywordAbility := fun x =>
@@ -434,23 +435,27 @@ private def extractContinuousL6 (g : Game) (src : GameObject) (srcCtrl : PlayerI
         let d := mod.flatten.foldl (fun (acc : Layer6Delta) m =>
           match m with
           | .loseAllAbilities => { acc with rem := .all }
+          | .loseKeywords ks =>
+            if !trackKw || ks.isEmpty then acc
+            else
+              let nextRem : AbilityRemoval :=
+                match acc.rem with
+                | .all => .all
+                | .none =>
+                  if ks == #[Keyword.indestructible] then .loseIndestructible
+                  else .loseKeywords ks
+                | .loseIndestructible =>
+                  if ks == #[Keyword.indestructible] then .loseIndestructible
+                  else .loseKeywords (#[Keyword.indestructible] ++ ks)
+                | .loseKeywords prev => .loseKeywords (prev ++ ks)
+              { acc with rem := nextRem }
           | .grantKeywords ks =>
             if !trackKw then acc
             else
               let effKs := resolveProtectionKeywords src ks (dropUnchosen := true)
               if effKs.isEmpty then acc
               else
-                let expAct := (KeywordAbility.expandAll effKs).activatedAbilities
-                { acc with
-                  addKw := KeywordAbility.merge acc.addKw effKs
-                  addTriggers :=
-                    if isFull then acc.addTriggers ++ expandedKeywordTriggers effKs
-                    else acc.addTriggers
-                  addActivated :=
-                    if isFull then acc.addActivated ++ expAct
-                    else acc.addActivated ++ expAct.filter (·.isEquip)
-                  addWards := acc.addWards ++ KeywordAbility.wardCosts effKs
-                  addProwess := if isFull then acc.addProwess + KeywordAbility.prowessCount effKs else acc.addProwess }
+                { acc with addKw := KeywordAbility.merge acc.addKw effKs }
           | .grantStatic sas =>
             if sas.isEmpty then acc
             else { acc with addStatics := acc.addStatics ++ sas }
@@ -511,6 +516,7 @@ private def staticAffectsKeywordsL6 (ab : StaticAbility) : Bool :=
   | .continuous _ _ mod =>
     modAnyLeaf (fun
       | .loseAllAbilities => true
+      | .loseKeywords ks => !ks.isEmpty
       | .grantKeywords ks => !ks.isEmpty
       | .grantStatic sas => !sas.isEmpty
       | .grantActivated abs => abs.any (·.isEquip)
@@ -524,6 +530,7 @@ private def staticAffectsAnyL6 (ab : StaticAbility) : Bool :=
   | .continuous _ _ mod =>
     modAnyLeaf (fun
       | .loseAllAbilities => true
+      | .loseKeywords ks => !ks.isEmpty
       | .grantKeywords ks => !ks.isEmpty
       | .grantStatic sas => !sas.isEmpty
       | .grantTriggered trs => !trs.isEmpty
@@ -648,8 +655,6 @@ private structure Layer6UnifiedEntry where
   addStatics : Array (StaticAbility × (Nat × Nat)) := #[]
   addTriggers : Array TriggeredAbility := #[]
   addActivated : Array ActivatedAbility := #[]
-  addWards : Array CostSpec := #[]
-  addProwess : Nat := 0
   addIronFist : Nat := 0
   addMana : Array ManaType := #[]
   addLantern : Bool := false
@@ -867,8 +872,7 @@ private def evalLayer6Aux (g : Game) (needStaticsTs : Bool) (mode : Layer6Mode) 
           else none
     let initState : Layer6State :=
       if isFaceDownMasked o || strippedByL4 then
-        if isFull then { activated := intrinsicLandMana }
-        else {}
+        { retainsLandMana := isFull && !intrinsicLandMana.isEmpty }
       else if mode == .statics && !trackKw then
         { retainsBase := true
           staticsWithTs :=
@@ -879,46 +883,12 @@ private def evalLayer6Aux (g : Game) (needStaticsTs : Bool) (mode : Layer6Mode) 
             if oTcs.isEmpty then bc.keywords
             else HasTextChange.applyTextChanges oTcs bc.keywords
           resolveProtectionKeywords o rawKw (dropUnchosen := false)
-        if !isFull then
-          { retainsBase := true
-            kw := printedKw
-            staticsWithTs :=
-              if isKwMode || mappedOwnStatics.isEmpty then #[]
-              else mappedOwnStatics.map (·, initBaseTs)
-            wards := KeywordAbility.wardCosts printedKw }
-        else
-          let ownAct : Array ActivatedAbility :=
-            if oTcs.isEmpty then bc.activatedAbilities
-            else bc.activatedAbilities.map (TextChange.applyActivatedAbility oTcs)
-          let expandedKwAct : Array ActivatedAbility :=
-            (KeywordAbility.expandAll printedKw).activatedAbilities.filter fun ab =>
-              !ownAct.contains ab
-          let dedupIntrinsicLandMana : Array ActivatedAbility :=
-            intrinsicLandMana.filter fun ab => !ownAct.contains ab
-          let impTrig : Array TriggeredAbility :=
-            if bc.impending.isSome then #[TriggeredAbility.impendingEndStep]
-            else #[]
-          { retainsBase := true
-            kw := printedKw
-            staticsWithTs :=
-              if mappedOwnStatics.isEmpty then #[] else mappedOwnStatics.map (·, initBaseTs)
-            triggers :=
-              let rawPrintedTrigs :=
-                if bc.isMarduOrJeskaiChoice && o.status.chosenAnchor != some "Jeskai" then
-                  bc.triggeredAbilities.filter fun ab =>
-                    match ab.effect.body with
-                    | .ifCond (.exists (.filter .this (.chosenAnchorIs "Jeskai"))) _ _ => false
-                    | _ => true
-                else bc.triggeredAbilities
-              (if oTcs.isEmpty then rawPrintedTrigs
-               else rawPrintedTrigs.map (TextChange.applyTriggeredAbility oTcs)) ++
-                impTrig ++ expandedKeywordTriggers printedKw
-            activated :=
-              ownAct ++
-                expandedKwAct ++
-                dedupIntrinsicLandMana
-            wards := KeywordAbility.wardCosts printedKw
-            prowessCount := KeywordAbility.prowessCount printedKw }
+        { retainsBase := true
+          retainsLandMana := isFull && !intrinsicLandMana.isEmpty
+          kw := printedKw
+          staticsWithTs :=
+            if isKwMode || mappedOwnStatics.isEmpty then #[]
+            else mappedOwnStatics.map (·, initBaseTs) }
     let scopeMatchesL6 (cur : Layer6State) (sc : ObjectScope) : Bool :=
       match sc with
       | .objects ids => ids.contains o.id
@@ -941,6 +911,15 @@ private def evalLayer6Aux (g : Game) (needStaticsTs : Bool) (mode : Layer6Mode) 
           if o.isOnBattlefield && trackKw then
             { cur with kw := cur.kw.filter (· != Keyword.indestructible) }
           else cur
+        | .loseKeywords ks =>
+          if trackKw then
+            let kwMatchesRemoved (removed k : KeywordAbility) : Bool :=
+              match removed, k with
+              | .hexproof none, .hexproof _ => true
+              | .ward c1, .ward c2 => c1.items.isEmpty || c1 == c2
+              | a, b => a == b
+            { cur with kw := cur.kw.filter (fun k => !ks.any (fun r => kwMatchesRemoved r k)) }
+          else cur
         | .all => {}
       let nextGranted :=
         if e.setsGrantedIdx then base.activeGrantedIdx.push e.idx else base.activeGrantedIdx
@@ -948,24 +927,21 @@ private def evalLayer6Aux (g : Game) (needStaticsTs : Bool) (mode : Layer6Mode) 
         { retainsBase := base.retainsBase
           activeGrantedIdx := nextGranted
           kw := KeywordAbility.merge base.kw e.addKw
-          activated := base.activated ++ e.addActivated
-          wards := base.wards ++ e.addWards }
+          activated := base.activated ++ e.addActivated }
       else if mode == .statics then
         { retainsBase := base.retainsBase
           activeGrantedIdx := nextGranted
           kw := if trackKw then KeywordAbility.merge base.kw e.addKw else base.kw
           staticsWithTs := base.staticsWithTs ++ e.addStatics
-          activated := if trackKw then base.activated ++ e.addActivated else base.activated
-          wards := if trackKw then base.wards ++ e.addWards else base.wards }
+          activated := if trackKw then base.activated ++ e.addActivated else base.activated }
       else
         { retainsBase := base.retainsBase
+          retainsLandMana := base.retainsLandMana
           activeGrantedIdx := nextGranted
           kw := KeywordAbility.merge base.kw e.addKw
           staticsWithTs := base.staticsWithTs ++ e.addStatics
           triggers := base.triggers ++ e.addTriggers
           activated := base.activated ++ e.addActivated
-          wards := base.wards ++ e.addWards
-          prowessCount := base.prowessCount + e.addProwess
           ironFistCount := base.ironFistCount + e.addIronFist
           manaGrants := pushUniqMana base.manaGrants e.addMana
           lanternGrant := base.lanternGrant || e.addLantern
@@ -987,8 +963,7 @@ private def evalLayer6Aux (g : Game) (needStaticsTs : Bool) (mode : Layer6Mode) 
         let hasSelf := !grantedDeltas.isEmpty
         let hasDirect :=
           d.rem != .none || !d.addKw.isEmpty || (!isKwMode && !d.addStatics.isEmpty) ||
-            !d.addTriggers.isEmpty || !d.addActivated.isEmpty || !d.addWards.isEmpty ||
-            d.addProwess > 0 || !d.addMana.isEmpty || d.addLantern
+            !d.addTriggers.isEmpty || !d.addActivated.isEmpty || !d.addMana.isEmpty || d.addLantern
         if !hasDirect && !hasSelf then pending
         else
           let gi := pending.size
@@ -1007,8 +982,6 @@ private def evalLayer6Aux (g : Game) (needStaticsTs : Bool) (mode : Layer6Mode) 
               else d.addStatics.map (·, (0, 0))
             addTriggers := d.addTriggers
             addActivated := d.addActivated
-            addWards := d.addWards
-            addProwess := d.addProwess
             addMana := d.addMana
             addLantern := d.addLantern
           })
@@ -1039,8 +1012,6 @@ private def evalLayer6Aux (g : Game) (needStaticsTs : Bool) (mode : Layer6Mode) 
               idx := pending.size
               scope := .objects #[o.id]
               addKw := kwArr
-              addTriggers := if isFull then expandedKeywordTriggers kwArr else #[]
-              addProwess := if isFull then KeywordAbility.prowessCount kwArr else 0
             })
       if !isStackAb && (hasAnyStaticGrant || hasBoardRelL6) then
         let globalSimple := !hasStaticEff && !hasBoardBasicLandSet && !hasPeerStaticOrStrip
@@ -1177,14 +1148,10 @@ private def evalLayer6Aux (g : Game) (needStaticsTs : Bool) (mode : Layer6Mode) 
               let addKw := KeywordAbility.merge resolvedAddKw fsKw
               let mut grantIdx? : Option Nat := none
               if !isFull then
-                let addAct :=
-                  (if trackKw then
-                    (KeywordAbility.expandAll resolvedAddKw).activatedAbilities.filter (·.isEquip)
-                   else #[]) ++ add.activatedAbilities.filter (·.isEquip)
-                let addWards := if trackKw then KeywordAbility.wardCosts resolvedAddKw else #[]
+                let addAct := add.activatedAbilities.filter (·.isEquip)
                 let keepStatics := !isKwMode && !grantedStatics.isEmpty
                 if rem != .none || !addKw.isEmpty || keepStatics || !addAct.isEmpty ||
-                    !addWards.isEmpty || splitGrantedDeltas then
+                    splitGrantedDeltas then
                   let gi := pending.size
                   if splitGrantedDeltas then grantIdx? := some gi
                   pending := pending.push (.eff eid pos, {
@@ -1198,11 +1165,10 @@ private def evalLayer6Aux (g : Game) (needStaticsTs : Bool) (mode : Layer6Mode) 
                       if !keepStatics || needStaticsTs then #[]
                       else grantedStatics.map (·, (0, 0))
                     addActivated := addAct
-                    addWards := addWards
                   })
               else
-                let grantedTrigs := add.triggeredAbilities ++ expandedKeywordTriggers resolvedAddKw
-                let addAct := (KeywordAbility.expandAll resolvedAddKw).activatedAbilities ++ add.activatedAbilities
+                let grantedTrigs := add.triggeredAbilities
+                let addAct := add.activatedAbilities
                 let addManaFromAct : Array ManaType :=
                   add.activatedAbilities.foldl (fun ms act =>
                     match act.manaProduction? with
@@ -1216,11 +1182,9 @@ private def evalLayer6Aux (g : Game) (needStaticsTs : Bool) (mode : Layer6Mode) 
                         ms ++ fixedTs
                       | _ => ms
                     | none => ms) #[]
-                let addWards := KeywordAbility.wardCosts resolvedAddKw
-                let addProw := KeywordAbility.prowessCount resolvedAddKw
                 if rem != .none || !addKw.isEmpty || !grantedStatics.isEmpty ||
-                    !grantedTrigs.isEmpty || !addAct.isEmpty || !addWards.isEmpty ||
-                    addProw > 0 || add.ironFistTapGrants > 0 || splitGrantedDeltas then
+                    !grantedTrigs.isEmpty || !addAct.isEmpty ||
+                    add.ironFistTapGrants > 0 || splitGrantedDeltas then
                   let gi := pending.size
                   if splitGrantedDeltas then grantIdx? := some gi
                   pending := pending.push (.eff eid pos, {
@@ -1235,8 +1199,6 @@ private def evalLayer6Aux (g : Game) (needStaticsTs : Bool) (mode : Layer6Mode) 
                       else grantedStatics.map (·, (0, 0))
                     addTriggers := grantedTrigs
                     addActivated := addAct
-                    addWards := addWards
-                    addProwess := addProw
                     addIronFist := add.ironFistTapGrants
                     addMana := addManaFromAct
                   })
@@ -1252,11 +1214,58 @@ private def evalLayer6Aux (g : Game) (needStaticsTs : Bool) (mode : Layer6Mode) 
                 addColorlessGrant := true
               })
           | _ => pure ()
-      if pending.isEmpty then return initState
+      let finalize (st : Layer6State) : Layer6State :=
+        if mode == .statics && !trackKw then st
+        else if !isFull then
+          let kwEq :=
+            if st.kw.any (fun | .equip .. => true | _ => false) then
+              (KeywordAbility.expandAll st.kw).activatedAbilities.filter (·.isEquip)
+            else #[]
+          { st with
+            activated := if kwEq.isEmpty then st.activated else st.activated ++ kwEq
+            wards := KeywordAbility.wardCosts st.kw }
+        else
+          let baseTrigs : Array TriggeredAbility :=
+            if !st.retainsBase || bc.triggeredAbilities.isEmpty then #[]
+            else
+              let rawPrintedTrigs :=
+                if bc.isMarduOrJeskaiChoice && o.status.chosenAnchor != some "Jeskai" then
+                  bc.triggeredAbilities.filter fun ab =>
+                    match ab.effect.body with
+                    | .ifCond (.exists (.filter .this (.chosenAnchorIs "Jeskai"))) _ _ => false
+                    | _ => true
+                else bc.triggeredAbilities
+              if oTcs.isEmpty then rawPrintedTrigs
+              else rawPrintedTrigs.map (TextChange.applyTriggeredAbility oTcs)
+          let impTrig : Array TriggeredAbility :=
+            if st.kw.any (fun | .impending .. => true | _ => false) then
+              #[TriggeredAbility.impendingEndStep]
+            else #[]
+          let kwTrigs := expandedKeywordTriggers st.kw
+          let baseOwnAct : Array ActivatedAbility :=
+            if !st.retainsBase || bc.activatedAbilities.isEmpty then #[]
+            else if oTcs.isEmpty then bc.activatedAbilities
+            else bc.activatedAbilities.map (TextChange.applyActivatedAbility oTcs)
+          let kwActRaw :=
+            if st.kw.isEmpty then #[]
+            else (KeywordAbility.expandAll st.kw).activatedAbilities
+          let kwAct :=
+            if baseOwnAct.isEmpty then kwActRaw
+            else kwActRaw.filter fun ab => !baseOwnAct.contains ab
+          let baseLandMana : Array ActivatedAbility :=
+            if !st.retainsLandMana then #[]
+            else if baseOwnAct.isEmpty then intrinsicLandMana
+            else intrinsicLandMana.filter fun ab => !baseOwnAct.contains ab
+          { st with
+            triggers := baseTrigs ++ impTrig ++ kwTrigs ++ st.triggers
+            activated := baseOwnAct ++ kwAct ++ baseLandMana ++ st.activated
+            wards := KeywordAbility.wardCosts st.kw
+            prowessCount := KeywordAbility.prowessCount st.kw }
+      if pending.isEmpty then return finalize initState
       if pending.size == 1 && !needStaticsTs then
         let e := pending[0]!.2
-        if entryApplies initState e then return applyStep initState e
-        else return initState
+        if entryApplies initState e then return finalize (applyStep initState e)
+        else return finalize initState
       let oObjTs := g.objectEntryTimestamp o
       let baseTs := if needStaticsTs then initBaseTs else (g.baseCardWithTs o).2
       let rec resolveTs : L6TsSource → Nat × Nat
@@ -1292,7 +1301,7 @@ private def evalLayer6Aux (g : Game) (needStaticsTs : Bool) (mode : Layer6Mode) 
           (applicable.find? (fun a => !applicable.any (fun b => dependsOn a b))).getD applicable[0]!
         cur := applyStep cur chosen
         rem := rem.filter (fun e => e.idx != chosen.idx)
-      return cur
+      return finalize cur
 
 /-- Evaluate `o`'s Layer 6 state without computing static-ability timestamps when
 only triggers, activated abilities, wards, or flags are needed. -/

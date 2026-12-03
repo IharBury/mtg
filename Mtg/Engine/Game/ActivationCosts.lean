@@ -740,11 +740,6 @@ def payLoyaltyCost (g : Game) (p : PlayerId) (o : GameObject) (sym : LoyaltySymb
   let chosenX := ((forObject.bind g.findObject?).bind (·.chosenX)).getD 0
   g.payLoyaltyDelta p o (sym.netDelta chosenX) (forObject := forObject)
 
-private def withFreshTaskScopeM {ε : Type} (g : Game) (f : Game → Except ε Game) : Except ε Game := do
-  let prev := g.taskInsertBase
-  let g1 ← f { g with taskInsertBase := some g.tasks.size }
-  return { g1 with taskInsertBase := prev.map (min · g1.tasks.size) }
-
 /-- Remaining resumable battlefield counter/crew/stun source-cost steps executed by
 `Game.paySourceCounterSteps` (shared across `ActivationCosts` and `ManaAbilities`). -/
 structure SourceCounterPlan where
@@ -1014,6 +1009,41 @@ def paySourceZoneRemoval (g : Game) (p : PlayerId) (sourceId : ObjectId)
           else g
         (g, true)
 
+/-- Validate that every chosen object in `ids` satisfies `pick`'s filter and
+holds enough matching counters (and per-kind counters when `counterKinds` is
+provided) for a `.custom (.removeCounters _ kind? _)` cost (CR 118.3 / 122.1). -/
+def validateRemoveCountersPick (g : Game) (p : PlayerId) (sourceId : Option ObjectId)
+    (pick : CostPick) (kind? : Option CounterKind) (ids : Array ObjectId)
+    (tapSource : Bool := false)
+    (sacrificeOrExileSource : Bool := false)
+    (discardOrExileHandSource : Bool := false)
+    (counterKinds : Array CounterKind := #[]) : Except String Unit := do
+  if ids.size != pick.count then
+    throw s!"Choose {pick.count} to {pick.phrase}"
+  for id in ids do
+    let some o := g.findObject? id | throw "no such object"
+    if !g.costPickAllows p sourceId pick o
+        (tapSource := tapSource)
+        (sacrificeOrExileSource := sacrificeOrExileSource)
+        (discardOrExileHandSource := discardOrExileHandSource) then
+      throw s!"{g.name o} can't be used to {pick.phrase}"
+  for id in ids.toList.eraseDups do
+    let needed := (ids.filter (· == id)).size
+    let some o := g.findObject? id | throw "no such object"
+    if matchingCounterCount o kind? < needed then
+      throw s!"{g.name o} doesn't have {needed} counter(s) to remove"
+  if kind?.isNone && !counterKinds.isEmpty then
+    if counterKinds.size != ids.size then
+      throw "Choose a counter kind to remove"
+    for i in [0:ids.size] do
+      let id := ids[i]!
+      let k := counterKinds[i]!
+      let neededK := (List.range ids.size).foldl (fun acc j =>
+        if ids[j]! == id && counterKinds[j]! == k then acc + 1 else acc) 0
+      let some o := g.findObject? id | throw "no such object"
+      if o.status.counterCount k < neededK then
+        throw s!"{g.name o} doesn't have {k.countersPhrase neededK} to remove"
+
 /-- Pay `pick` with `ids` for the ability `abilityId` of `sourceId`
 (CR 601.2h). The power of a creature sacrificed for an ability that refers
 to it is recorded on the ability (Tom, Bert, and William). -/
@@ -1024,37 +1054,23 @@ def payCostPick (g : Game) (p : PlayerId) (abilityId sourceId : Option ObjectId)
     (discardOrExileHandSource : Bool := false)
     (counterKinds : Array CounterKind := #[]) : Except String Game :=
   g.withProposalActionM .costAction fun g =>
-  withFreshTaskScopeM g fun g => do
-  let allowsMultiplicity : Bool :=
-    match pick with
-    | .custom (.removeCounters ..) => true
-    | _ => false
-  if ids.size != pick.count || (!allowsMultiplicity && ids.toList.eraseDups.length != ids.size) then
-    throw s!"Choose {pick.count} to {pick.phrase}"
-  for id in ids do
-    let some o := g.findObject? id | throw "no such object"
-    if !g.costPickAllows p sourceId pick o
-        (tapSource := tapSource)
-        (sacrificeOrExileSource := sacrificeOrExileSource)
-        (discardOrExileHandSource := discardOrExileHandSource) then
-      throw s!"{g.name o} can't be used to {pick.phrase}"
+  g.withFreshTaskScopeM fun g => do
   if let .custom (.removeCounters _ kind? _) := pick then
-    for id in ids.toList.eraseDups do
-      let needed := (ids.filter (· == id)).size
+    g.validateRemoveCountersPick p sourceId pick kind? ids
+      (tapSource := tapSource)
+      (sacrificeOrExileSource := sacrificeOrExileSource)
+      (discardOrExileHandSource := discardOrExileHandSource)
+      (counterKinds := counterKinds)
+  else
+    if ids.size != pick.count || ids.toList.eraseDups.length != ids.size then
+      throw s!"Choose {pick.count} to {pick.phrase}"
+    for id in ids do
       let some o := g.findObject? id | throw "no such object"
-      if matchingCounterCount o kind? < needed then
-        throw s!"{g.name o} doesn't have {needed} counter(s) to remove"
-    if kind?.isNone && !counterKinds.isEmpty then
-      if counterKinds.size != ids.size then
-        throw "Choose a counter kind to remove"
-      for i in [0:ids.size] do
-        let id := ids[i]!
-        let k := counterKinds[i]!
-        let neededK := (List.range ids.size).foldl (fun acc j =>
-          if ids[j]! == id && counterKinds[j]! == k then acc + 1 else acc) 0
-        let some o := g.findObject? id | throw "no such object"
-        if o.status.counterCount k < neededK then
-          throw s!"{g.name o} doesn't have {k.countersPhrase neededK} to remove"
+      if !g.costPickAllows p sourceId pick o
+          (tapSource := tapSource)
+          (sacrificeOrExileSource := sacrificeOrExileSource)
+          (discardOrExileHandSource := discardOrExileHandSource) then
+        throw s!"{g.name o} can't be used to {pick.phrase}"
   let sinceIdx := (g.targetProposalCheckpoint?.map (·.eventsSize)).getD g.events.size
   let abortMissingSource (g0 : Game) : Game :=
     if !g0.hasActiveManaProposalScope && g0.proposedSpell.isSome then
@@ -1188,7 +1204,7 @@ def payActivationExtraCosts (g : Game) (p : PlayerId) (sourceId : ObjectId)
     (forObject? : Option ObjectId := none) :
     Except String Game :=
   g.withProposalActionM .costAction fun g =>
-  withFreshTaskScopeM g fun g => do
+  g.withFreshTaskScopeM fun g => do
   let sinceIdx := (g.targetProposalCheckpoint?.map (·.eventsSize)).getD g.events.size
   let forObject := forObject? <|> g.proposedSpell.map (·.spellId) <|> some sourceId
   let exileSource := ab.any (·.cost.exileSourceFromBattlefield)
@@ -1351,6 +1367,91 @@ def markBoastUsed (g : Game) (o : GameObject) : Game :=
       (.nonMana none false false true))).logMsg
       s!"{oName}'s boast ability is activated"
   | none => g
+
+/-- Multiply a `ManaCost` by `times` (for repeatable additional and resolution
+costs such as multikicker CR 702.33c, squad CR 702.157a, and replicate CR 702.56a). -/
+def repeatManaCost (mc : ManaCost) (times : Nat) : ManaCost :=
+  if times == 0 then ManaCost.empty
+  else if times == 1 then mc
+  else { symbols := (List.replicate times mc.symbols.toList).flatten.toArray }
+
+/-- Decompose non-mana items in `cost` into synchronous direct items (`.tapSelf`,
+`.payLife`, self `.removeCounters`) and interactive `CostPick`s (paid via object
+prompts), returning `none` if `cost` contains an unsupported item (CR 118.3). -/
+def splitResolutionNonManaCost (cost : CostSpec) :
+    Option (Array CostItem × Array CostPick) := Id.run do
+  let mut direct : Array CostItem := #[]
+  let mut picks : Array CostPick := #[]
+  for item in cost.items do
+    match item with
+    | .mana _ => pure ()
+    | .tapSelf | .payLife _ | .removeCounters _ (some _) .self =>
+      direct := direct.push item
+    | _ =>
+      match optionalCostPickOfItem? item with
+      | some pick => picks := picks.push pick
+      | none => return none
+  return some (direct, picks)
+
+/-- Whether `p` can currently pay all non-mana items of `cost` `times` times
+during resolution (including synchronous direct items and interactive
+`CostPick`s; CR 118.3). -/
+def canPayResolutionNonManaCost (g : Game) (p : PlayerId) (cost : CostSpec)
+    (sourceId : Option ObjectId := none) (guard : BoolChoiceGuard := {})
+    (times : Nat := 1) : Bool :=
+  if times == 0 then false
+  else
+    match cost.items.toList with
+    | .exile _ .stack .self :: _ =>
+      let spellId? := g.resolvingSpell <|> sourceId
+      let onStack := spellId?.any fun sid =>
+        (g.findObject? sid).any (fun o => o.zone == .stack && !o.isCopy)
+      let approaches := (g.player p).graveyard.filter fun id =>
+        (g.findObject? id).any (fun o => g.name o == "Sphinx's Approach")
+      (if onStack then 1 else 0) + approaches.size ≥ 5
+    | _ =>
+      match splitResolutionNonManaCost cost with
+      | none => false
+      | some (direct, basePicks) => Id.run do
+        let mut lifeNeed : Nat := 0
+        for item in direct do
+          match item with
+          | .tapSelf =>
+            if times > 1 then return false
+            let ok := ((guard.untappedSource? <|> sourceId).bind g.findObject?).any
+              (fun o => o.isOnBattlefield && !o.status.tapped)
+            if !ok then return false
+          | .payLife amtExpr =>
+            let v := EvalExpr.evalValue g { controller := p, sourceId } amtExpr
+            if v < 0 then return false
+            lifeNeed := lifeNeed + v.toNat * times
+          | .removeCounters cnt (some ck) .self =>
+            let n : Nat :=
+              match cnt with
+              | .count v => max 1 (EvalExpr.evalValue g { controller := p, sourceId } v).toNat
+              | _ => 1
+            let ok := (((guard.counterOnSource?.map Prod.fst) <|> sourceId).bind g.findObject?).any
+              (fun o => o.isOnBattlefield && o.status.counterCount ck ≥ n * times)
+            if !ok then return false
+          | _ => return false
+        if lifeNeed > 0 && !g.canPayLife p lifeNeed then
+          return false
+        if basePicks.isEmpty then
+          return true
+        let allPicks :=
+          if times == 1 then basePicks
+          else (List.replicate times basePicks.toList).flatten.toArray
+        return g.costPicksPayable p sourceId allPicks
+
+/-- Whether `p` can currently pay both mana (from pool) and all non-mana items
+of `cost` `times` times during resolution (CR 118.3). -/
+def canPayResolutionCost (g : Game) (p : PlayerId) (cost : CostSpec)
+    (sourceId : Option ObjectId := none) (guard : BoolChoiceGuard := {})
+    (times : Nat := 1) : Bool :=
+  let manaOk :=
+    !cost.mana.includesManaPayment ||
+      (g.player p).manaPool.canPay (repeatManaCost cost.mana times)
+  manaOk && g.canPayResolutionNonManaCost p cost sourceId guard times
 
 end Game
 end Mtg.Engine

@@ -468,8 +468,8 @@ partial def hasUsableNonPlainManaAbility (g : Game) (p : PlayerId)
                         acc := acc.push t
                     | .colorless => acc := acc.push t
                   return acc
-              let extra := if o.isOnBattlefield && d.tap then g.extraMountainRedFromTap o #[.colorless] else #[]
               (d.allChoicesFor dedupForProp).any fun (added, restr, riders) =>
+                let extra := if o.isOnBattlefield && d.tap then g.extraMountainRedFromTap o added else #[]
                 let simPool :=
                   addRestrictedMana (addRestrictedMana ManaPool.empty added restr riders) extra .none
                 simPool.coveredMana prop.cost spend > 0 ||

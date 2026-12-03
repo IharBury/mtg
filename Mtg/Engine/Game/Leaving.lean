@@ -909,6 +909,31 @@ def reopenPendingMayCastFromExile (g : Game)
             s!"{(g.player q).name} may {verb} up to {left} more cards{payDesc}"
         g.beginResolutionChoice q (.castDuringResolution spec) msg
 
+/-- Reopen a deferred `pendingFreeCopies` stash on `topFrame`, optionally
+restricted to `restrictToPlayer?`, ceasing any uncast exiled copies once no
+eligible casts remain (CR 704.5e / 707.10a / 800.4a). -/
+def reopenPendingFreeCopies (g : Game)
+    (restrictToPlayer? : Option PlayerId := none) : Game :=
+  match g.pendingFreeCopies with
+  | none => g
+  | some (q, ids, budget, castsLeft) =>
+    if g.pending != .none || restrictToPlayer?.any (· != q) then g
+    else
+      let alive := ids.filter (fun id => (g.findObject? id).any (·.zone == .exile))
+      let castable := alive.filter (fun id =>
+        (g.findObject? id).any (fun o => g.objectManaValue o ≤ budget))
+      if !g.stillInGame q || castable.isEmpty || castsLeft == 0 then
+        let g :=
+          if alive.isEmpty then g
+          else
+            g.withBatch (some (.stateBased .copyOutsideStackOrBf)) fun g =>
+              alive.foldl (fun g id =>
+                g.ceaseToExist id (cause := some (.stateBased .copyOutsideStackOrBf))) g
+        g.change (.pendingFreeCopies none)
+      else
+        (g.change (.pendingFreeCopies none)).beginResolutionChoice q
+          (.castDuringResolution (.freeCopies alive budget castsLeft))
+
 /-- Redirect one of the eight declarative `ResolutionChoice` primitives after `p` leaves
 the game (CR 800.4f–h). -/
 private def redirectResolutionChoiceAfterLeave (g : Game) (p q : PlayerId)
@@ -1401,7 +1426,7 @@ private def redirectResolutionChoiceAfterLeave (g : Game) (p q : PlayerId)
       else if players' != players then
         (g, .resolutionChoice q (.chooseOption (.player players' reqObj? prompt)))
       else (g, pending)
-    | .counterKind tid _ remIds chosen _ _ _ =>
+    | .counterKind tid _ remIds chosen .. =>
       if q == p then
         declineAndClear g clearProp (some p)
       else
@@ -2392,12 +2417,13 @@ def playerLeavesGameCore (g : Game) (p : PlayerId)
         let prePostCastEvCount := g.events.size
         let (g, curPending) :=
           match g.postCastCleanup with
-          | some (.grimaBottom victim cardId others) =>
-            if p == victim then
+          | some (.grimaBottom owner cardId others)
+          | some (.cascadeBottom owner cardId others) =>
+            if p == owner then
               (g.change (.postCastCleanup none), curPending)
             else if wasAbortedProposal && !rewindAbortedProposal then
               let g := g.changes (clearPropInCleanup ++ #[EngineChange.postCastCleanup none])
-              if g.stillInGame victim then
+              if g.stillInGame owner then
                 let landed := g.followMoved cardId
                 let uncast :=
                   if (g.findObject? cardId).any (fun (o : GameObject) => o.zone == Zone.exile) then #[cardId]
@@ -2408,29 +2434,8 @@ def playerLeavesGameCore (g : Game) (p : PlayerId)
                 if live.isEmpty then (g, curPending)
                 else
                   let c := g.lastMoveCauseOf? cardId
-                  orderBottomInCleanup g live (.library victim)
-                    s!"{(g.player victim).name} puts the exiled cards on the bottom of their library in a random order"
-                    (cause := c)
-              else (g, curPending)
-            else (g, curPending)
-          | some (.cascadeBottom caster cardId others) =>
-            if p == caster then
-              (g.change (.postCastCleanup none), curPending)
-            else if wasAbortedProposal && !rewindAbortedProposal then
-              let g := g.changes (clearPropInCleanup ++ #[EngineChange.postCastCleanup none])
-              if g.stillInGame caster then
-                let landed := g.followMoved cardId
-                let uncast :=
-                  if (g.findObject? cardId).any (fun (o : GameObject) => o.zone == Zone.exile) then #[cardId]
-                  else if (g.findObject? landed).any (fun (o : GameObject) => o.zone == Zone.exile) then #[landed]
-                  else #[]
-                let live := (others ++ uncast).filter (fun id =>
-                  (g.findObject? id).any (fun (o : GameObject) => o.zone == Zone.exile))
-                if live.isEmpty then (g, curPending)
-                else
-                  let c := g.lastMoveCauseOf? cardId
-                  orderBottomInCleanup g live (.library caster)
-                    s!"{(g.player caster).name} puts the exiled cards on the bottom of their library in a random order"
+                  orderBottomInCleanup g live (.library owner)
+                    s!"{(g.player owner).name} puts the exiled cards on the bottom of their library in a random order"
                     (cause := c)
               else (g, curPending)
             else (g, curPending)

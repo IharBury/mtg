@@ -1,3 +1,4 @@
+import Mtg.Engine.Catalog.MarvelSuperHeroes
 import Mtg.Engine.Tests.Builders
 import Mtg.Engine.Fixture
 
@@ -76,19 +77,20 @@ def withSource (g : Game) : Game :=
   addPermanent g sourceCard caster caster
 
 def cloakAbility : TriggeredAbility :=
-  .onEnter Effect.enterRevealHandExileUntilLeaves
+  Catalog.cloakAndDaggerEntwined.triggeredAbilities[0]!
 
 def klawAbility : TriggeredAbility :=
   .onEnter Effect.enterRevealDiscardFromHand
 
 /- The chosen creature an opponent controls is exiled until the source
-leaves, and returns when the source leaves. Choosing none only reveals. -/
+leaves, and returns when the source leaves. Declining only reveals. -/
 #guard
   let g0 := addPermanent (withSource afterDraw) bear opp opp
   let src := obj g0 "Cloak Source"
   let victim := obj g0 "Reveal Bear"
-  let g := g0.applyTriggeredAbility caster cloakAbility (some src.id)
+  let gPrompt := g0.applyTriggeredAbility caster cloakAbility (some src.id)
     #[Target.player opp, Target.permanent victim.id]
+  let g := mustApply gPrompt caster (.choosePermanents #[victim.id])
   inExile g "Reveal Bear" && !onBattlefield g "Reveal Bear" &&
     (obj g "Cloak Source").linkedExile.size == 1 &&
     logContains g "reveals their hand" &&
@@ -98,7 +100,8 @@ leaves, and returns when the source leaves. Choosing none only reveals. -/
 #guard
   let g0 := addPermanent (withSource afterDraw) bear opp opp
   let src := obj g0 "Cloak Source"
-  let g := g0.applyTriggeredAbility caster cloakAbility (some src.id) #[Target.player opp]
+  let gPrompt := g0.applyTriggeredAbility caster cloakAbility (some src.id) #[Target.player opp]
+  let g := if gPrompt.pending == .none then gPrompt else mustApply gPrompt caster .decline
   onBattlefield g "Reveal Bear" && !inExile g "Reveal Bear" &&
     (obj g "Cloak Source").linkedExile.isEmpty &&
     logContains g "reveals their hand"
@@ -119,9 +122,14 @@ leaves, and returns when the source leaves. Choosing none only reveals. -/
   let g0 := addPermanent (withSource afterDraw) bear caster caster
   let src := obj g0 "Cloak Source"
   let victim := obj g0 "Reveal Bear"
-  let g := g0.applyTriggeredAbility caster cloakAbility (some src.id)
+  let gPrompt := g0.applyTriggeredAbility caster cloakAbility (some src.id)
     #[Target.player opp, Target.permanent victim.id]
-  onBattlefield g "Reveal Bear" && !inExile g "Reveal Bear" &&
+  let bearOffered :=
+    match gPrompt.pending with
+    | .resolutionChoice _ (.chooseObjects spec) => spec.candidates.contains victim.id
+    | _ => false
+  let g := if gPrompt.pending == .none then gPrompt else mustApply gPrompt caster .decline
+  !bearOffered && onBattlefield g "Reveal Bear" && !inExile g "Reveal Bear" &&
     logContains g "reveals their hand"
 
 /- A nonland card from the announced player's hand is exiled until the
@@ -130,20 +138,21 @@ source leaves, then returns to that hand. A land stays put. -/
   let g0 := putInHand (withSource afterDraw) spell opp
   let src := obj g0 "Cloak Source"
   let card := anyObj g0 "Reveal Bolt"
-  let g := g0.applyTriggeredAbility caster cloakAbility (some src.id)
-    #[Target.player opp, Target.card card.id]
+  let gPrompt := g0.applyTriggeredAbility caster cloakAbility (some src.id)
+    #[Target.player opp]
+  let g := mustApply gPrompt caster (.choosePermanents #[card.id])
   inExile g "Reveal Bolt" && !inHand g opp "Reveal Bolt" &&
     (obj g "Cloak Source").linkedExile.size == 1 &&
     (let (g, _) := g.move (obj g "Cloak Source").id (.graveyard caster) none
      inHand g opp "Reveal Bolt")
 
 #guard
-  let g0 := putInHand (withSource afterDraw) plot opp
+  let g0 := clearHand (withSource afterDraw) opp
+  let g0 := putInHand g0 plot opp
   let src := obj g0 "Cloak Source"
-  let card := anyObj g0 "Reveal Plot"
   let g := g0.applyTriggeredAbility caster cloakAbility (some src.id)
-    #[Target.player opp, Target.card card.id]
-  inHand g opp "Reveal Plot" && !inExile g "Reveal Plot" &&
+    #[Target.player opp]
+  g.pending == .none && inHand g opp "Reveal Plot" && !inExile g "Reveal Plot" &&
     (obj g "Cloak Source").linkedExile.isEmpty
 
 /- The announced player interactively chooses 1 + creature cards in the controller's graveyard
@@ -197,11 +206,11 @@ to reveal from hand, then the controller chooses one of the revealed cards to di
   handSize g opp == handSize afterDraw opp
 
 /- Printed notations and target metadata stay intact. -/
-#guard TriggeredAbility.toNotation cloakAbility ==
-  "When this permanent enters, up to one target opponent reveals their hand. If there is this permanent, exile target 2 until this permanent leaves the battlefield."
 #guard TriggeredAbility.toNotation klawAbility ==
   "When this permanent enters, target player reveals a number of cards from their hand equal to 1 plus the number of creature cards in your graveyard. You choose one of them. That player discards that card."
-#guard Effect.enterRevealHandExileUntilLeaves.allowsZeroTargets
+#guard cloakAbility.effect.targets.slots.size == 2 &&
+  !cloakAbility.effect.targets.slots[0]!.allowsZero &&
+  cloakAbility.effect.targets.slots[1]!.allowsZero
 #guard !Effect.enterRevealDiscardFromHand.allowsZeroTargets
 
 end Mtg.Engine.RevealFromHandTests
