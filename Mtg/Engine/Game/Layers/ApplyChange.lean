@@ -631,48 +631,82 @@ private def playPermConditionHolds (g : Game) (o : GameObject) (perm : PlayPermi
         | none => evalCond cond srcId?
   subOk && condOk
 
-/-- Active or pre-departure `.playFromExile` permissions granting `p` permission
-to play `o` from exile (CR 601.1a / 611.2a). -/
-def playPermissionsFor (g : Game) (p : PlayerId) (o : GameObject) : Array PlayPermission :=
-  if !g.stillInGame p then #[]
+/-- Shared resolver for active or pre-departure `.playFromExile` permissions on `o`,
+optionally restricted to `onlyPlayer?` (`some p` for `playPermissionsFor`, `none`
+for `activePlayPermissions`). -/
+private def resolvePlayPermissions (g : Game) (o : GameObject)
+    (onlyPlayer? : Option PlayerId) : Array PlayPermission :=
+  if let some p := onlyPlayer? then
+    if !g.stillInGame p then #[]
+    else
+      let entries := g.playPermissionEntriesOf o.id
+      if entries.isEmpty then #[]
+      else go entries
   else
     let entries := g.playPermissionEntriesOf o.id
     if entries.isEmpty then #[]
-    else
-      let liveObj? := g.findObject? o.id
-      let liveInExile := liveObj?.any (·.zone == .exile)
-      let latestAfter? := if liveInExile then none else g.latestExileToStackAfter? o.id
-      let stackCtrl? : Option PlayerId :=
-        match liveObj? with
-        | some live => if live.zone == .stack then live.controller.orElse (fun _ => o.controller) else none
-        | none => latestAfter?.bind Prod.snd
-      let savedDeparturePerms? : Option (Array PlayPermission) :=
-        if liveInExile then none
-        else
-          (liveObj?.bind (·.exilePlayPermissions)).orElse fun _ =>
-            o.exilePlayPermissions.orElse fun _ =>
-              (latestAfter?.bind Prod.fst).bind g.findObject? |>.bind (·.exilePlayPermissions)
-      let matching :=
-        entries.filterMap fun (_, grantee, perm, _) =>
+    else go entries
+where
+  go (entries : Array (EffectId × PlayerId × PlayPermission × EffectDuration)) :
+      Array PlayPermission :=
+    let liveObj? := g.findObject? o.id
+    let liveInExile := liveObj?.any (·.zone == .exile)
+    let latestAfter? := if liveInExile then none else g.latestExileToStackAfter? o.id
+    let stackCtrl? : Option PlayerId :=
+      match liveObj? with
+      | some live => if live.zone == .stack then live.controller.orElse (fun _ => o.controller) else none
+      | none => latestAfter?.bind Prod.snd
+    let savedDeparturePerms? : Option (Array PlayPermission) :=
+      if liveInExile then none
+      else
+        (liveObj?.bind (·.exilePlayPermissions)).orElse fun _ =>
+          o.exilePlayPermissions.orElse fun _ =>
+            (latestAfter?.bind Prod.fst).bind g.findObject? |>.bind (·.exilePlayPermissions)
+    let livePreparedCtrl? (src : ObjectId) : Option PlayerId :=
+      match g.findObject? src with
+      | some prm =>
+        if prm.isOnBattlefield && prm.status.prepared then g.controllerOf prm else none
+      | none => none
+    let matching :=
+      entries.filterMap fun (_, grantee, perm, _) =>
+        match onlyPlayer? with
+        | some p =>
           let ok : Bool :=
             match perm.prepareSource with
             | some src =>
               if liveInExile then
-                (g.findObject? src).any (fun prm =>
-                  prm.isOnBattlefield && prm.status.prepared && g.controlledBy prm p)
+                livePreparedCtrl? src == some p
               else
                 match stackCtrl? with
                 | some c => c == p
                 | none =>
                   match savedDeparturePerms? with
                   | some sp => sp.any (fun q => q.player == p && q.prepareSource == some src)
-                  | none =>
-                    (g.findObject? src).any (fun prm =>
-                      prm.isOnBattlefield && prm.status.prepared && g.controlledBy prm p)
+                  | none => livePreparedCtrl? src == some p
             | none => grantee == p
           if ok then some { perm with player := p } else none
-      matching.filter fun perm =>
-        g.playPermConditionHolds o perm liveInExile savedDeparturePerms?
+        | none =>
+          let ctrl? : Option PlayerId :=
+            match perm.prepareSource with
+            | some src =>
+              if liveInExile then
+                livePreparedCtrl? src
+              else
+                stackCtrl? <|>
+                  match savedDeparturePerms? with
+                  | some sp => (sp.find? (fun q => q.prepareSource == some src)).map (·.player)
+                  | none => livePreparedCtrl? src
+            | none => some grantee
+          match ctrl? with
+          | some c => if g.stillInGame c then some { perm with player := c } else none
+          | none => none
+    matching.filter fun perm =>
+      g.playPermConditionHolds o perm liveInExile savedDeparturePerms?
+
+/-- Active or pre-departure `.playFromExile` permissions granting `p` permission
+to play `o` from exile (CR 601.1a / 611.2a). -/
+def playPermissionsFor (g : Game) (p : PlayerId) (o : GameObject) : Array PlayPermission :=
+  g.resolvePlayPermissions o (some p)
 
 /-- Un-substituted printed mana cost of `card` when cast as `face` (`none` when
 cast face-down via Morph, whose mana value is `0` per CR 702.37c / 708.2a). -/
@@ -710,47 +744,7 @@ def faceCdaCharacteristics (g : Game) (card : GameObject) (face : CardDef) :
 /-- Active or pre-departure `.playFromExile` permissions across all living players
 (and live prepared `prepareSource` controllers while `o` is in exile). -/
 def activePlayPermissions (g : Game) (o : GameObject) : Array PlayPermission :=
-  let entries := g.playPermissionEntriesOf o.id
-  if entries.isEmpty then #[]
-  else
-    let liveObj? := g.findObject? o.id
-    let liveInExile := liveObj?.any (·.zone == .exile)
-    let latestAfter? := if liveInExile then none else g.latestExileToStackAfter? o.id
-    let stackCtrl? : Option PlayerId :=
-      match liveObj? with
-      | some live => if live.zone == .stack then live.controller <|> o.controller else none
-      | none => latestAfter?.bind Prod.snd
-    let savedDeparturePerms? : Option (Array PlayPermission) :=
-      if liveInExile then none
-      else
-        (liveObj?.bind (·.exilePlayPermissions)).orElse fun _ =>
-          o.exilePlayPermissions.orElse fun _ =>
-            (latestAfter?.bind Prod.fst).bind g.findObject? |>.bind (·.exilePlayPermissions)
-    let matching :=
-      entries.filterMap fun (_, grantee, perm, _) =>
-        let ctrl? : Option PlayerId :=
-          match perm.prepareSource with
-          | some src =>
-            if liveInExile then
-              match g.findObject? src with
-              | some prm =>
-                if prm.isOnBattlefield && prm.status.prepared then g.controllerOf prm else none
-              | none => none
-            else
-              stackCtrl? <|>
-                match savedDeparturePerms? with
-                | some sp => (sp.find? (fun q => q.prepareSource == some src)).map (·.player)
-                | none =>
-                  match g.findObject? src with
-                  | some prm =>
-                    if prm.isOnBattlefield && prm.status.prepared then g.controllerOf prm else none
-                  | none => none
-          | none => some grantee
-        match ctrl? with
-        | some c => if g.stillInGame c then some { perm with player := c } else none
-        | none => none
-    matching.filter fun perm =>
-      g.playPermConditionHolds o perm liveInExile savedDeparturePerms?
+  g.resolvePlayPermissions o none
 
 /-- Process one `RulesEvent` in isolation, optionally stamping CR 613.7 event-index
 timestamps from `evIdx?`. -/

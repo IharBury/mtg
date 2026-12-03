@@ -701,8 +701,11 @@ unified CR 614.12 / 616.1 ETB replacement pipeline. -/
     let g := mustApply g me (.target (.permanent oppHeroId))
     mustApply g me .pay
   let retargetSpellId := gWardRetarget0.stack.back!.objectId
-  let gWardRetarget1 := gWardRetarget0.retargetStackSpell retargetSpellId #[.permanent wardBearId]
-  let wardRetargetQueued := gWardRetarget1.waitingTriggers.any (·.ability == .onWard (CostSpec.ofGeneric 2))
+  let gWardRetarget1 :=
+    mustApply (gWardRetarget0.offerSpellRetarget me retargetSpellId 0) me (.choosePermanents #[wardBearId])
+  let wardRetargetQueued :=
+    gWardRetarget1.stack.any (fun se => (gWardRetarget1.object! se.objectId).triggeredAbility == some (.onWard (CostSpec.ofGeneric 2))) ||
+      gWardRetarget1.waitingTriggers.any (·.ability == .onWard (CostSpec.ofGeneric 2))
   -- (c2) Retargeting one slot of a copied two-target spell does not re-ward a
   --      permanent that was already targeted on the copy (CR 702.21a / 603.2).
   let twoTargetTap : CardDef := {

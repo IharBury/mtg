@@ -185,7 +185,6 @@ namespace ManaAbilityDef
 @[inline] def isPowerUp (d : ManaAbilityDef) : Bool := d.ability.isPowerUp
 @[inline] def isExhaust (d : ManaAbilityDef) : Bool := d.ability.isExhaust
 @[inline] def isBoast (d : ManaAbilityDef) : Bool := d.ability.isBoast
-@[inline] def sourceAbility (d : ManaAbilityDef) : Option ActivatedAbility := some d.ability
 
 /-- Whether paying `d`'s cost moves its source out of its current zone. -/
 def removesSource (d : ManaAbilityDef) : Bool :=
@@ -1144,6 +1143,54 @@ def finishActivateManaAbilityPicks (g : Game) (p : PlayerId) (id : ObjectId) (on
     (crewPower? := crewPower?) (keepUntilEot := keepUntilEot)
     (wasPaused := wasPaused)).1
 
+/-- Validate tap/summoning-sickness, battlefield/non-battlefield proposal
+reservations, activation rules (when `checkFull` is true), and
+story/indestructible counter reservations for `d` on `o` (CR 302.6 / 605.3).
+Shared by `activateManaAbility` and `tapForMana`'s error-reporting fallback. -/
+private def validateManaAbilityCostReservations (g : Game) (p : PlayerId) (o : GameObject)
+    (d : ManaAbilityDef) (sinceIdx : Nat) (propBfRemReserved : Array ObjectId)
+    (propNonBfReserved : Array ObjectId := #[]) (checkFull : Bool := true) :
+    Except String Unit := do
+  let id := o.id
+  let oname := g.name o
+  if d.tap then
+    if o.status.tapped then
+      throw s!"{oname} is already tapped"
+    if let some prop := g.proposedSpell then
+      if prop.tapSource && prop.sourceId == some id &&
+          !g.sourceTappedForCost id (some prop.spellId) sinceIdx then
+        throw s!"{oname} is needed to pay \{T}"
+      if prop.teamworkCreatures.contains id then
+        throw s!"{oname} is already chosen to tap for teamwork"
+    if g.hasSummoningSickness o && !(g.isCreature o && g.activatesAsThoughHaste p) then
+      throw s!"{oname} has summoning sickness (CR 302.6)"
+  if checkFull && d.sacrificeSelf && g.cantSacrificeObject p o then
+    throw s!"You can't sacrifice {oname}"
+  if (d.sacrificeSelf || d.exileSelf) && propBfRemReserved.contains id then
+    throw s!"{oname} is needed on the battlefield for the proposed spell or ability"
+  if checkFull && (d.discardSelf || d.exileSelfFromHand) && propNonBfReserved.contains id then
+    throw s!"{oname} is needed in your hand for the proposed spell or ability"
+  if checkFull && d.exileSelfFromGraveyard && propNonBfReserved.contains id then
+    throw s!"{oname} is needed in your graveyard for the proposed spell or ability"
+  if checkFull then
+    g.validateActivationRules p o d.ability d.activatedIdx (isMana := true)
+  if d.removeStoryCounter then
+    if checkFull && o.status.story == 0 then
+      throw s!"{oname} doesn't have a story counter to remove"
+    if let some prop := g.proposedSpell then
+      if prop.sourceId == some id && prop.activation.any (·.cost.removeStoryCounter) &&
+          !g.sourceCounterCostPaidFor id (some prop.spellId) .removeCounters (some .story) sinceIdx &&
+          o.status.story ≤ 1 then
+        throw s!"{oname}'s story counter is needed for the proposed ability"
+  if d.removeIndestructibleCounter then
+    if checkFull && o.status.indestructibleCounters == 0 then
+      throw s!"{oname} doesn't have an indestructible counter to remove"
+    if let some prop := g.proposedSpell then
+      if prop.sourceId == some id && prop.activation.any (·.cost.removeIndestructibleCounter) &&
+          !g.sourceCounterCostPaidFor id (some prop.spellId) .removeCounters (some .indestructible) sinceIdx &&
+          o.status.indestructibleCounters ≤ 1 then
+        throw s!"{oname}'s indestructible counter is needed for the proposed ability"
+
 /-- Activate mana ability `idx` of `id` (CR 605.3), adding `mana`, paying
 choice costs with `costIds` in order. The mana is added immediately; the
 ability doesn't use the stack (CR 605.3b). -/
@@ -1208,42 +1255,7 @@ def activateManaAbility (g : Game) (p : PlayerId) (id : ObjectId) (idx : Nat)
     match g.proposedSpell with
     | some prop => proposedNonBfRemovalReservedIds prop
     | none => #[]
-  if d.tap then
-    if o.status.tapped then
-      throw s!"{oname} is already tapped"
-    if let some prop := g.proposedSpell then
-      if prop.tapSource && prop.sourceId == some id &&
-          !g.sourceTappedForCost id (some prop.spellId) sinceIdx then
-        throw s!"{oname} is needed to pay \{T}"
-      if prop.teamworkCreatures.contains id then
-        throw s!"{oname} is already chosen to tap for teamwork"
-    if g.hasSummoningSickness o && !(g.isCreature o && g.activatesAsThoughHaste p) then
-      throw s!"{oname} has summoning sickness (CR 302.6)"
-  if d.sacrificeSelf && g.cantSacrificeObject p o then
-    throw s!"You can't sacrifice {oname}"
-  if sacOrExileSelf && propBfRemReserved.contains id then
-    throw s!"{oname} is needed on the battlefield for the proposed spell or ability"
-  if discOrExileHand && propNonBfReserved.contains id then
-    throw s!"{oname} is needed in your hand for the proposed spell or ability"
-  if d.exileSelfFromGraveyard && propNonBfReserved.contains id then
-    throw s!"{oname} is needed in your graveyard for the proposed spell or ability"
-  g.validateActivationRules p o d.ability d.activatedIdx (isMana := true)
-  if d.removeStoryCounter then
-    if o.status.story == 0 then
-      throw s!"{oname} doesn't have a story counter to remove"
-    if let some prop := g.proposedSpell then
-      if prop.sourceId == some id && prop.activation.any (·.cost.removeStoryCounter) &&
-          !g.sourceCounterCostPaidFor id (some prop.spellId) .removeCounters (some .story) sinceIdx &&
-          o.status.story ≤ 1 then
-        throw s!"{oname}'s story counter is needed for the proposed ability"
-  if d.removeIndestructibleCounter then
-    if o.status.indestructibleCounters == 0 then
-      throw s!"{oname} doesn't have an indestructible counter to remove"
-    if let some prop := g.proposedSpell then
-      if prop.sourceId == some id && prop.activation.any (·.cost.removeIndestructibleCounter) &&
-          !g.sourceCounterCostPaidFor id (some prop.spellId) .removeCounters (some .indestructible) sinceIdx &&
-          o.status.indestructibleCounters ≤ 1 then
-        throw s!"{oname}'s indestructible counter is needed for the proposed ability"
+  validateManaAbilityCostReservations g p o d sinceIdx propBfRemReserved propNonBfReserved (checkFull := true)
   if d.removeAnyNumberPlusOne && removePlusOnesCount > 0 then
     if o.status.plusOnePlusOne < removePlusOnesCount then
       throw s!"{oname} doesn't have {removePlusOnesCount} +1/+1 counters"
@@ -1502,35 +1514,12 @@ def tapForMana (g : Game) (p : PlayerId) (id : ObjectId) (mana : ManaType) : Exc
           (d.output.withType mana).isSome) then
         if !g.canActivateManaAbility p then
           throw "You can't activate a mana ability now (CR 605.3a)"
-        let oname := g.name o
         let sinceIdx := (g.targetProposalCheckpoint?.map (·.eventsSize)).getD g.events.size
-        if d.tap then
-          if o.status.tapped then
-            throw s!"{oname} is already tapped"
-          if let some prop := g.proposedSpell then
-            if prop.tapSource && prop.sourceId == some id &&
-                !g.sourceTappedForCost id (some prop.spellId) sinceIdx then
-              throw s!"{oname} is needed to pay \{T}"
-            if prop.teamworkCreatures.contains id then
-              throw s!"{oname} is already chosen to tap for teamwork"
-          if g.hasSummoningSickness o && !(g.isCreature o && g.activatesAsThoughHaste p) then
-            throw s!"{oname} has summoning sickness (CR 302.6)"
-        if d.sacrificeSelf || d.exileSelf then
-          if let some prop := g.proposedSpell then
-            if (g.proposedBattlefieldRemovalReservedIds prop sinceIdx).contains id then
-              throw s!"{oname} is needed on the battlefield for the proposed spell or ability"
-        if d.removeStoryCounter then
-          if let some prop := g.proposedSpell then
-            if prop.sourceId == some id && prop.activation.any (·.cost.removeStoryCounter) &&
-                !g.sourceCounterCostPaidFor id (some prop.spellId) .removeCounters (some .story) sinceIdx &&
-                o.status.story ≤ 1 then
-              throw s!"{oname}'s story counter is needed for the proposed ability"
-        if d.removeIndestructibleCounter then
-          if let some prop := g.proposedSpell then
-            if prop.sourceId == some id && prop.activation.any (·.cost.removeIndestructibleCounter) &&
-                !g.sourceCounterCostPaidFor id (some prop.spellId) .removeCounters (some .indestructible) sinceIdx &&
-                o.status.indestructibleCounters ≤ 1 then
-              throw s!"{oname}'s indestructible counter is needed for the proposed ability"
+        let propBfRemReserved : Array ObjectId :=
+          match g.proposedSpell with
+          | some prop => g.proposedBattlefieldRemovalReservedIds prop sinceIdx
+          | none => #[]
+        validateManaAbilityCostReservations g p o d sinceIdx propBfRemReserved (checkFull := false)
         let effCost := g.manaAbilityEffectiveCost p o d
         if effCost.includesManaPayment || effCost.containsX then
           throw s!"{(g.player p).name} cannot pay {effCost}"
@@ -1596,24 +1585,6 @@ def manaTypesFromTap (g : Game) (o : GameObject) (mana : ManaType)
 def manaFromTap (g : Game) (o : GameObject) (mana : ManaType)
     (prop? : Option ProposedSpell := none) (spend : ManaSpend := {}) : Nat :=
   (g.manaTypesFromTap o mana (prop? := prop?) (spend := spend)).size
-
-/-- Restriction on the base mana `o` adds when tapped for `mana` with a plain
-`{T}` ability. -/
-def tapRestrictionOf (g : Game) (o : GameObject) (mana : ManaType)
-    (prop? : Option ProposedSpell := none) (spend : ManaSpend := {}) : Option ManaSpendRestriction :=
-  let defs := g.manaAbilityDefs o
-  match g.manaAbilityIndexForWithDefs o defs mana (plainOnly := true) (prop? := prop?) (spend := spend) with
-  | some i => defs[i]?.bind (·.restriction)
-  | none => none
-
-/-- Spell riders on the base mana `o` adds when tapped for `mana` with a plain
-`{T}` ability (CR 106.6 / 106.12). -/
-def tapRidersOf (g : Game) (o : GameObject) (mana : ManaType)
-    (prop? : Option ProposedSpell := none) (spend : ManaSpend := {}) : Array SpellRiderSpec :=
-  let defs := g.manaAbilityDefs o
-  match g.manaAbilityIndexForWithDefs o defs mana (plainOnly := true) (prop? := prop?) (spend := spend) with
-  | some i => (defs[i]?.map (·.riders)).getD #[]
-  | none => #[]
 
 /-- Add the mana produced by tapping `o` for `mana` to `pool`, applying `o`'s
 ability restriction and riders only to `baseManaTypesFromTap` and leaving

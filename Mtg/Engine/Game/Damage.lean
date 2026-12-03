@@ -83,35 +83,6 @@ def resolvingDamageSourceEvent? (g : Game) : Option EventObject :=
   | some s => some (g.snapshot s)
   | none => g.resolvingDepartedSourceId?.bind g.damageSourceEventById?
 
-/-- True when all damage that would be dealt to `o` is prevented. -/
-def preventsAllDamageTo (g : Game) (o : GameObject) : Bool :=
-  let selfPrev :=
-    let env : EvalEnv := { controller := (g.controllerOf o).getD o.owner, sourceId := some o.id }
-    (g.staticAbilities o).any fun ab =>
-      ab.anyReplacement fun cond? sp =>
-        match sp with
-        | .preventDamage .self none => cond?.all (EvalExpr.evalCondition g env)
-        | _ => false
-  let peerPrev :=
-    g.battlefield.any fun src =>
-      let env : EvalEnv := { controller := (g.controllerOf src).getD src.owner, sourceId := some src.id }
-      (g.staticAbilities src).any fun ab =>
-        ab.anyReplacement fun cond? sp =>
-          match sp with
-          | .preventDamage (.matching sc) none =>
-            cond?.all (EvalExpr.evalCondition g env) &&
-              EvalExpr.evalObjectPred g env (.live o) sc.pred
-          | _ => false
-  selfPrev || peerPrev ||
-  g.activeEffects.any (fun (_, eff) =>
-    match eff with
-    | .prevention spec d =>
-      g.durationActive d &&
-        match spec.kind with
-        | .preventAllDamageToPermanent tid => tid == o.id
-        | _ => false
-    | _ => false)
-
 /-- Result of running the CR 616.1 replacement and prevention loop on proposed damage. -/
 structure DamageReplacementResult where
   amount : Int
@@ -1128,54 +1099,6 @@ def setLife (g : Game) (p : PlayerId) (life : Int) (msg : String)
     else
       g.logMsg msg
 
-/-- Each opponent of `controller` loses `n` life under one shared
-`.oneShotEffect` cause when resolving (CR 119.3 / 610.1). -/
-def loseLifeEachOpponent (g : Game) (controller : PlayerId) (n : Nat)
-    (cause : Option EventCause := none) : Game :=
-  let defaultCause :=
-    cause.orElse (fun _ =>
-      if n == 0 || (g.livingOpponents controller).isEmpty then none
-      else g.currentResolvingContext?.map fun (src, ctrl) =>
-        .oneShotEffect none src (ctrl.orElse (fun _ => some controller)))
-  g.withBatch defaultCause fun g =>
-  g.forEachOpponent controller (fun g pid => g.loseLife pid n (cause := cause))
-
-/-- Each opponent of `controller` loses `n` life and `controller` gains `n`
-life under one shared `.oneShotEffect` cause when resolving (CR 119 / 610.1). -/
-def eachOpponentLosesYouGain (g : Game) (controller : PlayerId) (n : Nat)
-    (cause : Option EventCause := none) : Game :=
-  let defaultCause :=
-    cause.orElse (fun _ =>
-      if n == 0 then none
-      else g.currentResolvingContext?.map fun (src, ctrl) =>
-        .oneShotEffect none src (ctrl.orElse (fun _ => some controller)))
-  g.withBatch defaultCause fun g =>
-  let g := g.forEachOpponent controller (fun g pid => g.loseLife pid n (cause := cause))
-  g.gainLife controller n (cause := cause)
-
-/-- Draw `cards`, then lose `life` (Night's Whisper, MSH draw-and-lose, CR 121.2 / 608.2c):
-individual card draws and subsequent life loss remain in separate batches while
-sharing one `.oneShotEffect` cause allocated via `allocDelayedCause`. -/
-def drawThenLoseLife (g : Game) (p : PlayerId) (cards life : Nat) : Game :=
-  let (g, sharedCause?) : Game × Option EventCause :=
-    if cards == 0 && life == 0 then (g, none)
-    else
-      match g.currentBatch with
-      | some (_, some (.oneShotEffect (some bid) bsrc bctrl)) =>
-        (g, some (.oneShotEffect (some bid) bsrc (bctrl.orElse (fun _ => some p))))
-      | _ =>
-        let (g, c) := g.allocDelayedCause (some p)
-        (g, some c)
-  if g.sbaPaused then
-    let g := g.chainWork (.draw p cards sharedCause?)
-    g.chainWork (.loseLifeAfterDraw p life sharedCause?)
-  else
-    let g := g.draw p cards (cause := sharedCause?)
-    if g.sbaPaused then
-      g.chainWork (.loseLifeAfterDraw p life sharedCause?)
-    else
-      g.loseLife p life (cause := sharedCause?)
-
 /-- If a shuffle is waiting for a `--norandom` result, leave it. Otherwise
 run a stored life-gain after-action. -/
 def continueIfShuffled (g : Game) : Game :=
@@ -1187,29 +1110,6 @@ def continueIfShuffled (g : Game) : Game :=
     match after with
     | .gainLife p n => g.gainLife p n
     | other => g.change (.afterRandom other)
-
-/-- Deal `n` damage to an already-legal player or permanent target. -/
-def dealDamageToTarget (g : Game) (t : Target) (n : Int)
-    (source : Option GameObject := none)
-    (cause : Option EventCause := none)
-    (suppressLifelink : Bool := false) : Game :=
-  -- The source is the resolving spell, or the source of the resolving
-  -- ability (CR 609.7 / 113.7); departed sources are resolved via LKI inside
-  -- `dealDamageToPlayer` / `dealDamageToPermanent` (CR 113.7a).
-  let src := source.orElse (fun _ => g.resolvingDamageSource?)
-  match t with
-  | Target.player pid =>
-    g.dealDamageToPlayer pid n (source := src) (cause := cause) (suppressLifelink := suppressLifelink)
-  | Target.permanent oid =>
-    match g.findObject? oid with
-    | some o =>
-      match src with
-      | some s =>
-        g.dealDamageFrom (g.name s) o n (source := some s) (cause := cause) (suppressLifelink := suppressLifelink)
-      | none =>
-        g.dealDamageToPermanent o n (cause := cause) (suppressLifelink := suppressLifelink)
-    | none => g.logMsg "The target is no longer in play"
-  | Target.card _ => g.logMsg "The target is no longer legal"
 
 /-- Total unprevented damage dealt across all recipients in `g.events[startIdx:]`
 (CR 120.2 / 615.6). -/

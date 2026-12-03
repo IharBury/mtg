@@ -28,7 +28,7 @@ private def ruling (id : Nat) : OracleRuling :=
 
 def eaglesReturnToken : Game :=
   let (g, tok) := afterDraw.createToken ⟨0⟩ Game.humanSoldierToken
-  g.returnOwnedCreaturesScheduleBirds ⟨0⟩ #[tok.id]
+  g.applyEffect ⟨0⟩ theEaglesAreComing.spellEffect.get! #[Target.permanent tok.id]
 
 def eaglesTokenCountedOk : Bool :=
   eaglesReturnToken.delayedTriggers.any (fun dt => dt.controller == ⟨0⟩ &&
@@ -246,7 +246,12 @@ def mountDoomChooseKeep : Game :=
   let g := addPermanent afterDraw mountDoom ⟨0⟩ ⟨0⟩
   let g := addPermanent g grizzlyBears ⟨0⟩ ⟨0⟩
   let g := addPermanent g grayOgre ⟨1⟩ ⟨1⟩
-  g.chooseCreaturesDestroyRest #[(namedPermanent g "Grizzly Bears").id]
+  let md := namedPermanent g "Mount Doom"
+  let bears := namedPermanent g "Grizzly Bears"
+  let gPrompt := g.applyAbilityEffect ⟨0⟩ mountDoom.activatedAbilities[2]!.effect #[] (some md.id)
+  match gPrompt.apply ⟨0⟩ (.choosePermanents #[bears.id]) with
+  | .ok g' => g'
+  | .error _ => gPrompt
 
 def mountDoomChooseKeepOk : Bool :=
   mountDoomChooseKeep.battlefield.any (fun o => o.name == "Grizzly Bears") &&
@@ -279,14 +284,21 @@ def gleamingSecondDrawOk : Bool :=
 #guard gleamingSecondDrawOk
 
 def gleamingTwoDifferentPlayersOk : Bool :=
-  (match afterDraw.twoPlayersEachDraw ⟨0⟩ ⟨0⟩ with
-   | .error e => e.contains "different"
-   | .ok _ => false) &&
-    (match afterDraw.twoPlayersEachDraw ⟨0⟩ ⟨1⟩ with
-     | .ok g =>
-       g.loggedDraws ⟨0⟩ == afterDraw.loggedDraws ⟨0⟩ + 1 &&
-         g.loggedDraws ⟨1⟩ == afterDraw.loggedDraws ⟨1⟩ + 1
-     | .error _ => false) &&
+  let g0 := gleamingReady.record
+    (GameEvent.manaAdded gleamingReady.turnNumber ⟨0⟩ #[{ mana := .colorless }, { mana := .colorless }, { mana := .colored .white }])
+  let gs := namedPermanent g0 "Gleaming Splendor"
+  let dupRejected :=
+    match g0.apply ⟨0⟩ (.activate gs.id 0) with
+    | .ok g1 =>
+      (match g1.apply ⟨0⟩ (.targets #[.player ⟨0⟩, .player ⟨0⟩]) with | .error _ => true | .ok _ => false) &&
+        (match g1.apply ⟨0⟩ (.targets #[.player ⟨0⟩, .player ⟨1⟩]) with | .ok _ => true | .error _ => false)
+    | .error _ => false
+  let gDrawn :=
+    g0.applyAbilityEffect ⟨0⟩ gleamingSplendor.activatedAbilities[0]!.effect
+      #[.player ⟨0⟩, .player ⟨1⟩] (some gs.id)
+  dupRejected &&
+    gDrawn.loggedDraws ⟨0⟩ == g0.loggedDraws ⟨0⟩ + 1 &&
+    gDrawn.loggedDraws ⟨1⟩ == g0.loggedDraws ⟨1⟩ + 1 &&
     (ruling 130).comment.contains "two different target players"
 
 #guard gleamingTwoDifferentPlayersOk

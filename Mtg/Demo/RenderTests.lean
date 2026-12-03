@@ -1,3 +1,4 @@
+import Mtg.Engine.Catalog.MarvelSuperHeroes
 import Mtg.Engine.Catalog.RealityFracture
 import Mtg.Engine.Catalog.StarTrek
 import Mtg.Engine.Tests.Builders
@@ -5,6 +6,7 @@ import Mtg.Engine.Tests.DemoFixtures
 import Mtg.Engine.Tests.RealityFracture
 import Mtg.Engine.Tests.RulingFixtures
 import Mtg.Demo.Render
+import Mtg.Demo.Shortcuts
 
 /-!
 # Compile-time tests for console rendering.
@@ -2075,5 +2077,89 @@ def freeCloudAfterDeath : Game :=
   let gTap := mustApply g0 ⟨0⟩ (.tapForMana land.id (.colored .red))
   changedZones g0 gPass == #[] &&
     changedZones g0 gTap == #[.battlefield]
+
+-- Phase 22: `soleLegalTarget?` respects optional target slots (CR 115.1c),
+-- `hasLegalBlock` filters attackers by `currentBlockersPlayer` in multiplayer,
+-- and `ProposalCostKind.beholdQuality` renders cleanly in `header`.
+#guard
+  let p0 : PlayerId := ⟨0⟩
+  let p1 : PlayerId := ⟨1⟩
+  let p2 : PlayerId := ⟨2⟩
+  let g0 := addPermanent afterDraw grizzlyBears p1 p1
+  let bearId := (namedPermanent g0 "Grizzly Bears").id
+
+  -- 1a. Optional single-slot `"up to one target creature"` with 1 legal target -> `soleLegalTarget? == none`.
+  let optSpell : CardDef := {
+    name := "P22 OptTarget"
+    manaCost := ManaCost.empty
+    types := #[.instant]
+    spellAbility := some {
+      effect := {
+        targets := { slots := #[{ domain := .creature, count := .upTo 1 }] }
+        body := Instruction.destroy (.target 0)
+      }
+    }
+  }
+  let gOpt0 := insertObject g0 optSpell p0 (.hand p0)
+  let gOptPrompt := mustApply gOpt0 p0 (.cast (gOpt0.player p0).hand.back!)
+
+  -- 1b. Mandatory single-target spell with 1 legal target -> `soleLegalTarget? == some (.permanent bearId)`.
+  let mandSpell : CardDef := {
+    name := "P22 MandTarget"
+    manaCost := ManaCost.empty
+    types := #[.instant]
+    spellAbility := some {
+      effect := {
+        targets := { slots := #[{ domain := .creature }] }
+        body := Instruction.destroy (.target 0)
+      }
+    }
+  }
+  let gMand0 := insertObject g0 mandSpell p0 (.hand p0)
+  let gMandPrompt := mustApply gMand0 p0 (.cast (gMand0.player p0).hand.back!)
+
+  -- 1c. Live `cloakAndDaggerEntwined` slot 1 (`"up to one target creature they control"`)
+  --     with 1 creature controlled by `p1` -> `soleLegalTarget? == none`.
+  let gCd0 := insertObject g0 cloakAndDaggerEntwined p0 (.hand p0)
+  let (gCdEnt, _) := gCd0.putOntoBattlefield (gCd0.player p0).hand.back! p0
+  let gCdSlot0 := gCdEnt.receivePriority p0
+  let gCdSlot1 := mustApply gCdSlot0 p0 (.target (.player p1))
+
+  -- 2. Multiplayer `hasLegalBlock`: `p0` attacks `p1` (not `p2`) while only `p2` has a creature.
+  --    During `p1`'s declare-blockers step, `hasLegalBlock == false`; when `p0` attacks `p2`
+  --    and it is `p2`'s declare-blockers step, `hasLegalBlock == true`.
+  let atkDef : CardDef := creature "P22 Attacker" ManaCost.empty #[.soldier] 2 2
+  let blkDef : CardDef := creature "P22 Blocker" ManaCost.empty #[.soldier] 2 2
+  let gMpBase :=
+    addPermanent
+      (addPermanent
+        (afterDraw.change (.addPlayer { id := p2, name := "Liliana" }))
+        atkDef p0 p0)
+      blkDef p2 p2
+  let atkId := (namedPermanent gMpBase "P22 Attacker").id
+  let gAtkP1 :=
+    let gComb := gMpBase.beginStep .declareAttackers
+    let gDec := mustApply gComb p0 (.declareAttackers #[atkId] (some p1))
+    mustApply (mustApply (mustApply gDec p0 .pass) p1 .pass) p2 .pass
+  let gAtkP2 :=
+    let gComb := gMpBase.beginStep .declareAttackers
+    let gDec := mustApply gComb p0 (.declareAttackers #[atkId] (some p2))
+    mustApply (mustApply (mustApply gDec p0 .pass) p1 .pass) p2 .pass
+
+  -- 3. `ProposalCostKind.beholdQuality` header rendering.
+  let gBeholdHdr :=
+    afterDraw.change (.pending (.resolutionChoice p0
+      (.payProposalCost ⟨1⟩ (.beholdQuality .jace true))))
+
+  soleLegalTarget? gOptPrompt == none &&
+    soleLegalTarget? gMandPrompt == some (.permanent bearId) &&
+    soleLegalTarget? gCdSlot1 == none &&
+    gAtkP1.step == .declareBlockers &&
+    gAtkP1.currentBlockersPlayer == p1 &&
+    !hasLegalBlock gAtkP1 &&
+    gAtkP2.step == .declareBlockers &&
+    gAtkP2.currentBlockersPlayer == p2 &&
+    hasLegalBlock gAtkP2 &&
+    mentions (header gBeholdHdr) "behold a Jace"
 
 end Mtg.Demo.RenderTests

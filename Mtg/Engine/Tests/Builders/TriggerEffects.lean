@@ -1087,14 +1087,6 @@ def enterMaySacOrDiscardNonlandThenDamage : Effect :=
         }
       }) }
 
-def enterRevealHandExileUntilLeaves : Effect :=
-  { targets := TargetSpec.opponent.asUpTo 1
-    body := .seq #[
-      .player (.reveal (.target 0) (.inZones (.handOf (.target 0)) .anyObject)),
-      Instruction.ifThen (.exists .this)
-        (Instruction.exile (.target 1) { exileUntilSourceLeaves := true })
-    ] }
-
 def enterPlusOnesOrReturnArtEnch : Effect :=
   { targets := TargetSpec.creature.asUpTo 2
     body := .chooseModes {

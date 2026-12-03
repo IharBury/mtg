@@ -46,30 +46,6 @@ def withLegalSpecTarget (g : Game) (controller : PlayerId) (spec : TargetSpec)
   let stackSelf := g.resolvingAbility.orElse (fun _ => g.resolvingSpell)
   g.withLegalTarget (g.legalTargetsForSpec controller spec sourceId stackSelf) targets f missing
 
-/-- Whether `t` is still a legal target for the `i`th instance of “target”
-of `spec` (CR 608.2b), accounting for `g.resolvingSkippedSlots` when optional
-slots were skipped at announcement. -/
-def targetLegalAt (g : Game) (controller : PlayerId) (spec : TargetSpec) (i : Nat)
-    (t : Target) (sourceId : Option ObjectId)
-    (priorTargetSlots : Array (Array Target) := #[]) : Bool :=
-  let pos :=
-    if g.resolvingSkippedSlots.isEmpty || !spec.isMultiSlot then i
-    else Id.run do
-      let mut s := 0
-      let mut rem := i
-      let total := spec.totalPositions
-      while s < total do
-        if g.resolvingSkippedSlots.contains s then
-          s := s + 1
-        else if rem == 0 then
-          return s
-        else
-          rem := rem - 1
-          s := s + 1
-      return s
-  let stackSelf := g.resolvingAbility.orElse (fun _ => g.resolvingSpell)
-  (g.legalTargetsForSlot controller (spec.slotAtPos pos) sourceId stackSelf priorTargetSlots).contains t
-
 /-- The source's name for effect and damage logs. -/
 def effectSourceName (g : Game) (sourceId : Option ObjectId) : String :=
   match g.resolvingSpell.bind g.findLiveSourceObject? with

@@ -548,10 +548,10 @@ def canPayAbilityCostFromSources (g : Game) (p : PlayerId) (o : GameObject)
     ((g.manaSources p).filter (fun (src, _) => !excludeIds.contains src.id)).toList
   g.canPayFromSources (g.player p).manaPool cost sources spend (prop? := prop?)
 
-/-- Whether `p` can legally propose and afford casting `o` face down via Morph `{3}`
-(CR 702.37a,c / 708.2), accounting for `CastSpell`'s `prepareSource` precedence. -/
-def canCastAndPayMorphFaceDown (g : Game) (p : PlayerId) (o : GameObject)
-    (excludeIds : Array ObjectId := #[]) : Bool :=
+/-- Shared Morph face-down cast legality check (CR 702.37a,c / 708.2) parameterized
+by the caller's cost-affordability predicate `canPay morphObj perm?`. -/
+def canCastMorphFaceDownWith (g : Game) (p : PlayerId) (o : GameObject)
+    (canPay : GameObject → Option PlayPermission → Bool) : Bool :=
   let bc := g.baseCard o
   let preparedBlocksMorph :=
     o.zone == .exile &&
@@ -565,13 +565,6 @@ def canCastAndPayMorphFaceDown (g : Game) (p : PlayerId) (o : GameObject)
         printed := morphSpellFace
         adventurerCard := none
         status := { o.status with faceDown := true } }
-    let payMorph (perm? : Option PlayPermission) : Bool :=
-      let cost :=
-        g.playManaCost morphObj morphSpellFace
-          (origPerm := perm?) (flashback := some false)
-          (explicitAltCost := true) (useImplicitPermissions := false)
-      g.canPaySpellCostFromSources p morphObj cost
-        (fromHand := o.zone == .hand p) (excludeIds := excludeIds)
     if o.zone == .exile then
       let perms := g.playPermissionsFor p o
       let cleanPerms :=
@@ -580,17 +573,29 @@ def canCastAndPayMorphFaceDown (g : Game) (p : PlayerId) (o : GameObject)
             (pm.ignoreTiming || g.timingAllowsCast p morphSpellFace (card? := some o))
       let nullPerm : Option PlayPermission :=
         if g.mayCastExiledBySource p o then some { player := p, anyMana := true } else none
-      cleanPerms.any (fun pm => payMorph (some pm)) ||
+      cleanPerms.any (fun pm => canPay morphObj (some pm)) ||
         ((perms.isEmpty || g.mayCastExiledBySource p o) &&
-          g.timingAllowsCast p morphSpellFace (card? := some o) && payMorph nullPerm)
+          g.timingAllowsCast p morphSpellFace (card? := some o) && canPay morphObj nullPerm)
     else
-      payMorph none
+      canPay morphObj none
 
-/-- Whether `p` can legally propose and afford casting `o` via its Impending
-alternative cost (CR 118.9a / 601.1a / 702.176a), accounting for `prepareSource`
-and Flashback precedence in `CastSpell`. -/
-def canCastAndPayImpending (g : Game) (p : PlayerId) (o : GameObject)
+/-- Whether `p` can legally propose and afford casting `o` face down via Morph `{3}`
+(CR 702.37a,c / 708.2), accounting for `CastSpell`'s `prepareSource` precedence. -/
+def canCastAndPayMorphFaceDown (g : Game) (p : PlayerId) (o : GameObject)
     (excludeIds : Array ObjectId := #[]) : Bool :=
+  g.canCastMorphFaceDownWith p o fun morphObj perm? =>
+    let cost :=
+      g.playManaCost morphObj morphSpellFace
+        (origPerm := perm?) (flashback := some false)
+        (explicitAltCost := true) (useImplicitPermissions := false)
+    g.canPaySpellCostFromSources p morphObj cost
+      (fromHand := o.zone == .hand p) (excludeIds := excludeIds)
+
+/-- Shared Impending alternative-cost cast legality check (CR 118.9a / 601.1a /
+702.176a) parameterized by the caller's cost-affordability predicate
+`canPay casterObj impFace perm?`. -/
+def canCastImpendingWith (g : Game) (p : PlayerId) (o : GameObject)
+    (canPay : GameObject → CardDef → Option PlayPermission → Bool) : Bool :=
   let bc := g.baseCard o
   let kwFace := { bc with keywords := g.currentKeywords o }
   match kwFace.impending with
@@ -610,22 +615,10 @@ def canCastAndPayImpending (g : Game) (p : PlayerId) (o : GameObject)
     !isFlashbackCast && !preparedBlocksImpending && g.canCastFrontFace p o &&
       let casterObj := { o with controller := some p }
       let impFace := { bc with manaCost := alt }
-      let payImpending (perm? : Option PlayPermission) : Bool :=
-        let cost :=
-          g.playManaCost casterObj impFace
-            (origPerm := perm?) (flashback := some false)
-            (explicitAltCost := true) (useImplicitPermissions := false)
-        g.canPaySpellCostFromSources p o cost
-          (fromHand := o.zone == .hand p) (excludeIds := excludeIds) &&
-          g.canPayAnnouncedAdditionalFromSources p o
-            (origPerm := perm?) (explicitAltCost := true)
-            (flashback := some false) (useImplicitPermissions := false)
-            (fromHand := o.zone == .hand p) (excludeIds := excludeIds)
-            (faceOverride? := some impFace)
       let perms := g.playPermissionsFor p o
       let hasNullSummoner := o.zone == .exile && g.mayCastExiledBySource p o
       if perms.isEmpty && !hasNullSummoner then
-        g.timingAllowsCast p impFace (card? := some o) && payImpending none
+        g.timingAllowsCast p impFace (card? := some o) && canPay casterObj impFace none
       else
         let cleanPerms :=
           perms.filter fun pm =>
@@ -633,9 +626,28 @@ def canCastAndPayImpending (g : Game) (p : PlayerId) (o : GameObject)
               (pm.ignoreTiming || g.timingAllowsCast p impFace (card? := some o))
         let nullPerm : Option PlayPermission :=
           if hasNullSummoner then some { player := p, anyMana := true } else none
-        cleanPerms.any (fun pm => payImpending (some pm)) ||
-          (hasNullSummoner && g.timingAllowsCast p impFace (card? := some o) && payImpending nullPerm)
+        cleanPerms.any (fun pm => canPay casterObj impFace (some pm)) ||
+          (hasNullSummoner && g.timingAllowsCast p impFace (card? := some o) &&
+            canPay casterObj impFace nullPerm)
   | none => false
+
+/-- Whether `p` can legally propose and afford casting `o` via its Impending
+alternative cost (CR 118.9a / 601.1a / 702.176a), accounting for `prepareSource`
+and Flashback precedence in `CastSpell`. -/
+def canCastAndPayImpending (g : Game) (p : PlayerId) (o : GameObject)
+    (excludeIds : Array ObjectId := #[]) : Bool :=
+  g.canCastImpendingWith p o fun casterObj impFace perm? =>
+    let cost :=
+      g.playManaCost casterObj impFace
+        (origPerm := perm?) (flashback := some false)
+        (explicitAltCost := true) (useImplicitPermissions := false)
+    g.canPaySpellCostFromSources p o cost
+      (fromHand := o.zone == .hand p) (excludeIds := excludeIds) &&
+      g.canPayAnnouncedAdditionalFromSources p o
+        (origPerm := perm?) (explicitAltCost := true)
+        (flashback := some false) (useImplicitPermissions := false)
+        (fromHand := o.zone == .hand p) (excludeIds := excludeIds)
+        (faceOverride? := some impFace)
 
 /-! ### Binary-Searched `maxAffordableX` (CR 107.3a) -/
 

@@ -499,6 +499,24 @@ private partial def objExprHasPredAtom (objs : ObjectExpr) (filter? : Option Obj
     | _ => false
   fromObjs || filter?.any (predContainsAtom · target)
 
+/-- Remove one counter from `cur` chosen by `chooser` under `cause`, opening
+`.chooseOption (.counterModify ... (.removeCounters 1 1 #[] cause))` when `cur`
+has counters of more than one kind (CR 122.1 / Mister Hyde Mode 2). -/
+def removeOneCounterFrom (g : Game) (chooser : PlayerId) (cur : GameObject)
+    (cause : EventCause) : Game :=
+  let bag := cur.status.toCounterBag
+  if bag.isEmpty then g
+  else if bag.size == 1 then
+    let k := bag[0]!.1
+    let nm := g.name cur
+    (g.recordRemoveCounters cur.id k 1 (byPlayer := some chooser) (cause := some cause))
+      |>.logMsg s!"A counter is removed from {nm}"
+  else
+    let kinds := bag.map Prod.fst
+    g.beginResolutionChoice chooser
+      (.chooseOption (.counterModify cur.id kinds (.removeCounters 1 1 #[] cause)))
+      s!"{(g.player chooser).name} chooses a counter to remove from {g.name cur}"
+
 def execPermanent (g : Game) (ctx : InterpCtx) (op : PermanentOp) : Game × Array InterpCont :=
   let env := interpEnv g ctx
   let cause := interpCause g ctx
@@ -611,32 +629,19 @@ def execPermanent (g : Game) (ctx : InterpCtx) (op : PermanentOp) : Game × Arra
         | .controller | .owner => ctx.controller
         | .player pe => (EvalExpr.evalPlayer g env pe)[0]?.getD ctx.controller
       let withCounters := live.filter (·.status.hasCounters)
-      let removeOneFrom (g : Game) (cur : GameObject) : Game :=
-        let kind? : Option CounterKind :=
-          if cur.status.plusOnePlusOne > 0 then some .plusOnePlusOne
-          else if cur.status.indestructibleCounters > 0 then some .indestructible
-          else cur.status.toCounterBag[0]?.map (·.1)
-        match kind? with
-        | some k =>
-          let nm := g.name cur
-          (g.recordRemoveCounters cur.id k 1 (byPlayer := some chooser) (cause := some cause))
-            |>.logMsg s!"A counter is removed from {nm}"
-        | none => g
       match ctx.targets[0]? with
       | some (Target.permanent id) =>
         match g.findObject? id with
         | some cur =>
-          if withCounters.any (·.id == cur.id) then (removeOneFrom g cur, #[])
+          if withCounters.any (·.id == cur.id) then (g.removeOneCounterFrom chooser cur cause, #[])
           else (g.logMsg "You must remove a counter from a creature you control if you can", #[])
         | none =>
           (g.logMsg "You must remove a counter from a creature you control if you can", #[])
       | _ =>
         if withCounters.isEmpty then
           (g.logMsg s!"{(g.player chooser).name} controls no creature with counters", #[])
-        else if g.resolvingModes.isSome then
-          (g.logMsg "You must remove a counter from a creature you control if you can", #[])
         else if withCounters.size == 1 then
-          (removeOneFrom g withCounters[0]!, #[])
+          (g.removeOneCounterFrom chooser withCounters[0]! cause, #[])
         else
           (g.beginResolutionChoice chooser
             (.chooseObjects {

@@ -352,25 +352,7 @@ def finishOneResolution (g : Game) (fin : ResolutionFinish) : Game :=
 cleared (CR 704.5e / 707.10a / 800.4a). -/
 partial def reopenDeferredExileCasts (g : Game) : Game :=
   let g : Game := g.reopenPendingMayCastFromExile
-  match g.pendingFreeCopies with
-  | some (q, ids, budget, castsLeft) =>
-    if g.pending != .none then g
-    else
-      let alive := ids.filter (fun id => (g.findObject? id).any (·.zone == .exile))
-      let castable := alive.filter (fun id =>
-        (g.findObject? id).any (fun o => g.objectManaValue o ≤ budget))
-      if !g.stillInGame q || castable.isEmpty || castsLeft == 0 then
-        let g :=
-          if alive.isEmpty then g
-          else
-            g.withBatch (some (.stateBased .copyOutsideStackOrBf)) fun g =>
-              alive.foldl (fun g id =>
-                g.ceaseToExist id (cause := some (.stateBased .copyOutsideStackOrBf))) g
-        g.change (.pendingFreeCopies none)
-      else
-        (g.change (.pendingFreeCopies none)).beginResolutionChoice q
-          (.castDuringResolution (.freeCopies alive budget castsLeft))
-  | none => g
+  g.reopenPendingFreeCopies
 
 /-- True when `g.tasks` still has non-driver work, an active interpreter frame,
 or an SBA fixpoint pending ahead of resolution cleanup. -/

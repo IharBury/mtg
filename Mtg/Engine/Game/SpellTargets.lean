@@ -764,13 +764,16 @@ def validTargetArrayForEntry (g : Game) (e : StackEntry) (obj : GameObject)
     let posIndices : Array Nat :=
       if e.skippedOptionalSlots.isEmpty then (List.range candidate.size).toArray
       else ((List.range totalPos).filter (fun s => !e.skippedOptionalSlots.contains s)).toArray
+    let origSlots := targetSlotsForPosIndices spec posIndices e.targets
     let candidateSlots := targetSlotsForPosIndices spec posIndices candidate
     let slotsOk :=
       posIndices.size == candidate.size &&
         (List.range candidate.size).all fun idx =>
           let pos := posIndices[idx]!
-          (allowUnchangedIllegal && candidate[idx]! == e.targets[idx]!) ||
-            (g.legalTargetsForSlot e.controller (spec.slotAtPos pos) selfSource selfStackId candidateSlots).contains candidate[idx]!
+          let slot := spec.slotAtPos pos
+          (allowUnchangedIllegal && candidate[idx]! == e.targets[idx]! &&
+            !slotDependencyChanged slot origSlots candidateSlots) ||
+            (g.legalTargetsForSlot e.controller slot selfSource selfStackId candidateSlots).contains candidate[idx]!
     let distinctOk :=
       if spec.isSingleSlot then
         candidate.toList.eraseDups.length == candidate.size

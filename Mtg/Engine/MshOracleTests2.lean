@@ -245,12 +245,14 @@ def speedballRetargetOk : Bool :=
     (let g :=
        g.applyTriggeredAbility ⟨0⟩ (.onWatch Effect.watchSpeedballTargeted) (some speed.id)
      let bears := namedPermanent g "Grizzly Bears"
-     let g := g.retargetStackSpell bolt.id #[Target.permanent bears.id]
+     let g := match (g.offerSpellRetarget ⟨0⟩ bolt.id 0).apply ⟨0⟩ (.choosePermanents #[bears.id]) with
+       | .ok g' => g' | .error _ => g
      (match g.stackEntry? bolt.id with
       | some e => e.targets[0]? == some (Target.permanent bears.id)
       | none => false) &&
        (let mt := namedPermanent g "Mountain"
-        let g := g.retargetStackSpell bolt.id #[Target.permanent mt.id]
+        let g := match (g.offerSpellRetarget ⟨0⟩ bolt.id 0).apply ⟨0⟩ (.choosePermanents #[mt.id]) with
+          | .ok g' => g' | .error _ => g
         match g.stackEntry? bolt.id with
         | some e => e.targets[0]? == some (Target.permanent bears.id)
         | none => false)) &&
@@ -737,13 +739,15 @@ def linkedExileCopyOk : Bool :=
   let g := addPermanent g grayOgre ⟨1⟩ ⟨1⟩
   let cd := namedPermanent g "Cloak and Dagger, Entwined"
   let bears := namedPermanent g "Grizzly Bears"
-  let g := g.applyTriggeredAbility ⟨0⟩ (.onEnter Effect.enterRevealHandExileUntilLeaves)
+  let g := g.applyTriggeredAbility ⟨0⟩ cloakAndDaggerEntwined.triggeredAbilities[0]!
     (some cd.id) #[Target.player ⟨1⟩, Target.permanent bears.id]
+  let g := match g.apply ⟨0⟩ (.choosePermanents #[bears.id]) with | .ok g' => g' | .error _ => g
   (namedPermanent g "Cloak and Dagger, Entwined").linkedExile.size == 1 &&
     (let cd := namedPermanent g "Cloak and Dagger, Entwined"
      let ogre := namedPermanent g "Gray Ogre"
-     let g := g.applyTriggeredAbility ⟨0⟩ (.onEnter Effect.enterRevealHandExileUntilLeaves)
+     let g := g.applyTriggeredAbility ⟨0⟩ cloakAndDaggerEntwined.triggeredAbilities[0]!
        (some cd.id) #[Target.player ⟨1⟩, Target.permanent ogre.id]
+     let g := match g.apply ⟨0⟩ (.choosePermanents #[ogre.id]) with | .ok g' => g' | .error _ => g
      let cd := namedPermanent g "Cloak and Dagger, Entwined"
      cd.linkedExile.size == 2 &&
        !g.battlefield.any (fun o => o.name == "Grizzly Bears") &&

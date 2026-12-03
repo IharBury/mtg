@@ -356,14 +356,7 @@ def stepInterpCont (g : Game) (ctx : InterpCtx) (queue : Array Instruction)
       if let some id := ids[0]? then
         if let some cur := g.findObject? id then
           if cur.isOnBattlefield then
-            let kind? : Option CounterKind :=
-              if cur.status.plusOnePlusOne > 0 then some .plusOnePlusOne
-              else if cur.status.indestructibleCounters > 0 then some .indestructible
-              else cur.status.toCounterBag[0]?.map (·.1)
-            if let some k := kind? then
-              let nm := g.name cur
-              g := (g.recordRemoveCounters cur.id k 1 (byPlayer := some p) (cause := some cause))
-                |>.logMsg s!"A counter is removed from {nm}"
+            g := g.removeOneCounterFrom p cur cause
     | .moveObjects dest verb mods linkedExileSrcIds cause discardChooser? =>
       if !ids.isEmpty then
         let env := interpEnv g ctx

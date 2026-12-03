@@ -156,12 +156,6 @@ def manaSourcesForProposed (g : Game) (p : PlayerId) (prop : ProposedSpell) :
       if usable.isEmpty then none
       else some (src, usable))
 
-/-- Pool after tapping `src` for `t`, including spending restrictions (and
-leaving `.mountainExtraRed` extra `{R}` unrestricted). -/
-def poolAfterTap (g : Game) (pool : ManaPool) (src : GameObject) (t : ManaType)
-    (prop? : Option ProposedSpell := none) (spend : ManaSpend := {}) : ManaPool :=
-  g.addTapManaToPool pool src t (prop? := prop?) (spend := spend)
-
 /-- Minimum number of mana units needed to pay `cost` (1 per colored,
 colorless, hybrid, or twobrid symbol, plus generic; `{X}` is 0). -/
 def minManaUnitsForCost (cost : ManaCost) : Nat :=

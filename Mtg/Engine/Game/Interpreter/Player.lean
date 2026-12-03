@@ -756,8 +756,8 @@ private def execInspectLibrary (g : Game) (env : EvalEnv) (ctx : InterpCtx)
         | .none =>
           if spec.rest == .topAnyOrder && looked.size > 1 then
             (g.beginResolutionChoice chooser
-              (.orderObjects looked (.library chooser) "order the cards on top of your library (last listed on top)" (onTop := true))
-              s!"{(g.player chooser).name} puts the cards back on top of their library in any order",
+              (.orderObjects looked (.library p) "order the cards on top of your library (last listed on top)" (onTop := true))
+              s!"{(g.player chooser).name} puts the cards back on top of {(g.player p).name}'s library in any order",
              some { objects := looked, succeeded := true }, #[])
           else
             (g, some { objects := looked, succeeded := true }, #[])
@@ -986,7 +986,10 @@ def execPlayer (g : Game) (ctx : InterpCtx) (op : PlayerOp) :
   let cause := interpCause g ctx
   match op with
   | .drawCards whoExpr amtExpr =>
-    let pids := EvalExpr.evalPlayer g env whoExpr
+    let rawPids := EvalExpr.evalPlayer g env whoExpr
+    let pids :=
+      if rawPids.size > 1 then g.playersInOrderFrom g.activePlayer (fun pl => rawPids.contains pl.id)
+      else rawPids
     if pids.isEmpty && whoExpr == .controllerOf .attachedHost then
       (g.logMsg "The enchanted creature has left. No card is drawn.", none, #[])
     else
@@ -1080,11 +1083,19 @@ def execPlayer (g : Game) (ctx : InterpCtx) (op : PlayerOp) :
     ((EvalExpr.evalPlayer g env whoExpr).foldl (fun g p => g.amass p subtype n (cause := some cause)) g, none, #[])
   | .connive objsExpr =>
     let live := (resolveLiveObjects g env objsExpr).filter (·.isOnBattlefield)
-    if live.isEmpty && objsExpr == .triggerSubject then
-      -- CR 701.50a: if the conniving creature left the battlefield, its last-known controller still draws and discards.
-      match ctx.triggerSubjectId with
-      | some sid => (g.applyConnive ctx.controller (some sid), none, #[])
-      | none => (g, none, #[])
+    if live.isEmpty then
+      -- CR 701.50a / MSH Ruling 370: if the conniving creature left the
+      -- battlefield, its last-known controller still draws and discards.
+      if objsExpr == .this && (ctx.sourceId.isSome || ctx.sourceSnapshot.isSome) then
+        let lki? := (ctx.sourceId.bind g.lastKnownBefore?).orElse (fun _ => ctx.sourceSnapshot)
+        let ctrl := (lki?.bind (·.controller)).orElse (fun _ => lki?.map (·.owner)) |>.getD ctx.controller
+        (g.applyConnive ctrl (ctx.sourceId.orElse (fun _ => lki?.bind (·.id))), none, #[])
+      else if objsExpr == .triggerSubject && (ctx.triggerSubjectSnapshot.isSome || ctx.triggerSubjectId.isSome) then
+        let lki? := ctx.triggerSubjectSnapshot.orElse (fun _ => ctx.triggerSubjectId.bind g.lastKnownBefore?)
+        let ctrl := (lki?.bind (·.controller)).orElse (fun _ => lki?.map (·.owner)) |>.getD ctx.controller
+        (g.applyConnive ctrl (ctx.triggerSubjectId.orElse (fun _ => lki?.bind (·.id))), none, #[])
+      else
+        (g, none, #[])
     else
       (live.foldl (fun g o => g.applyConnive ((g.controllerOf o).getD ctx.controller) (some o.id)) g, none, #[])
   | .empowerPlaneswalker _ amtExpr =>

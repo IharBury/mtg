@@ -993,7 +993,10 @@ def applyFlip (g : Game) (tokens : List String) : Except String Game := do
 An attacker that requires multiple blockers can be blocked only when enough
 individually eligible creatures are available. -/
 def hasLegalBlock (g : Game) : Bool :=
+  let blockerP := g.currentBlockersPlayer
   g.battlefield.any (fun attacker =>
     attacker.status.attacking &&
-      let eligible := g.battlefield.filter (fun blocker => g.canBlock blocker attacker) |>.size
-      eligible >= max 1 (g.minBlockersRequired attacker))
+      let defP := g.defendingPlayerOf attacker
+      (defP == blockerP || g.areTeammates defP blockerP) &&
+        let eligible := g.battlefield.filter (fun blocker => g.canBlock blocker attacker) |>.size
+        eligible >= max 1 (g.minBlockersRequired attacker))

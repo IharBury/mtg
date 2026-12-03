@@ -434,6 +434,20 @@ private def extractContinuousL6 (g : Game) (src : GameObject) (srcCtrl : PlayerI
         let d := mod.flatten.foldl (fun (acc : Layer6Delta) m =>
           match m with
           | .loseAllAbilities => { acc with rem := .all }
+          | .loseKeywords ks =>
+            if !trackKw || ks.isEmpty then acc
+            else
+              let nextRem : AbilityRemoval :=
+                match acc.rem with
+                | .all => .all
+                | .none =>
+                  if ks == #[Keyword.indestructible] then .loseIndestructible
+                  else .loseKeywords ks
+                | .loseIndestructible =>
+                  if ks == #[Keyword.indestructible] then .loseIndestructible
+                  else .loseKeywords (#[Keyword.indestructible] ++ ks)
+                | .loseKeywords prev => .loseKeywords (prev ++ ks)
+              { acc with rem := nextRem }
           | .grantKeywords ks =>
             if !trackKw then acc
             else
@@ -511,6 +525,7 @@ private def staticAffectsKeywordsL6 (ab : StaticAbility) : Bool :=
   | .continuous _ _ mod =>
     modAnyLeaf (fun
       | .loseAllAbilities => true
+      | .loseKeywords ks => !ks.isEmpty
       | .grantKeywords ks => !ks.isEmpty
       | .grantStatic sas => !sas.isEmpty
       | .grantActivated abs => abs.any (·.isEquip)
@@ -524,6 +539,7 @@ private def staticAffectsAnyL6 (ab : StaticAbility) : Bool :=
   | .continuous _ _ mod =>
     modAnyLeaf (fun
       | .loseAllAbilities => true
+      | .loseKeywords ks => !ks.isEmpty
       | .grantKeywords ks => !ks.isEmpty
       | .grantStatic sas => !sas.isEmpty
       | .grantTriggered trs => !trs.isEmpty
@@ -940,6 +956,18 @@ private def evalLayer6Aux (g : Game) (needStaticsTs : Bool) (mode : Layer6Mode) 
         | .loseIndestructible =>
           if o.isOnBattlefield && trackKw then
             { cur with kw := cur.kw.filter (· != Keyword.indestructible) }
+          else cur
+        | .loseKeywords ks =>
+          if o.isOnBattlefield && trackKw then
+            let kwMatchesRemoved (removed k : KeywordAbility) : Bool :=
+              match removed, k with
+              | .hexproof none, .hexproof _ => true
+              | .ward _, .ward _ => true
+              | a, b => a == b
+            { cur with
+              kw := cur.kw.filter fun k => !ks.any (fun r => kwMatchesRemoved r k)
+              wards := if ks.any (fun | .ward _ => true | _ => false) then #[] else cur.wards
+              prowessCount := if ks.contains Keyword.prowess then 0 else cur.prowessCount }
           else cur
         | .all => {}
       let nextGranted :=

@@ -264,13 +264,6 @@ def legalTargetsForSlot (g : Game) (caster : PlayerId) (slot : TargetSlot)
     g.legalTargetsForDomain caster
       (g.effectiveSlotDomain caster slot sourceId priorTargetSlots) sourceId stackSelfId priorTargetSlots
 
-private def targetObject? (g : Game) : Target → Option GameObject
-  | .permanent oid | .card oid => g.findObject? oid
-  | .player _ => none
-
-private def targetManaValue (g : Game) (t : Target) : Nat :=
-  ((g.targetObject? t).map g.objectManaValue).getD 0
-
 private def canAssignDistinctCardTypes : List (Array CardType) → Array CardType → Bool
   | [], _ => true
   | ts :: rest, used =>
@@ -353,11 +346,28 @@ private def buildTargetAttrCache (g : Game)
       cache := cache.insert t (computeTargetAttrs g needMv needColors needTypes needSubtypes needCreatureSubtypes needName needCtrl t)
   return cache
 
-private def satisfiesPreparedConstraint (cache : Std.HashMap Target TargetAttrs)
+/-- True when `slot` (its domain, `altDomainIf?`, `onlyIf?`, or constraints)
+references a target slot (`.target si` or `.allTargets`) whose chosen target(s)
+differ between `origSlots` and `candSlots` (CR 115.7d / 707.10c). -/
+def slotDependencyChanged (slot : TargetSlot)
+    (origSlots candSlots : Array (Array Target)) : Bool :=
+  let fold : AstFold Bool := {
+    expr := {
+      shortCircuit := id
+      onObjectRef := fun r acc => acc || match r with | .target si => origSlots[si]? != candSlots[si]? | _ => false
+      onPlayerExpr := fun p acc => acc || match p with | .target si => origSlots[si]? != candSlots[si]? | _ => false
+      onObjectExpr := fun o acc => acc || match o with
+        | .target si => origSlots[si]? != candSlots[si]?
+        | .allTargets => origSlots != candSlots
+        | _ => false
+    }
+  }
+  fold.foldTargetSlot false slot
+
+private def satisfiesPreparedConstraintWith (attrOf : Target → TargetAttrs)
     (gc : PreparedGroupConstraint) (targets : Array Target) : Bool :=
   if targets.isEmpty then true
   else
-    let attrOf (t : Target) : TargetAttrs := cache.getD t {}
     match gc with
     | .totalManaValueAtMost cap =>
       let total := targets.foldl (fun acc t => acc + (attrOf t).manaValue) 0
@@ -386,6 +396,7 @@ private def satisfiesPreparedConstraint (cache : Std.HashMap Target TargetAttrs)
             (attrOf t0).subtypes.any fun s =>
               targets.all fun t => (attrOf t).subtypes.contains s
         | .name =>
+          -- CR 201.2a: nameless face-down permanents have no name and never share a name.
           match targets[0]? with
           | none => true
           | some t0 =>
@@ -402,6 +413,7 @@ private def satisfiesPreparedConstraint (cache : Std.HashMap Target TargetAttrs)
             seen := seen.push c
         return true
     | .distinctNames =>
+      -- CR 201.2a: nameless face-down permanents have no name and never share a name.
       Id.run do
         let mut seen : Array String := #[]
         for t in targets do
@@ -414,6 +426,10 @@ private def satisfiesPreparedConstraint (cache : Std.HashMap Target TargetAttrs)
       let typeSets : Array (Array CardType) := targets.map fun t => (attrOf t).types
       canAssignDistinctCardTypes typeSets.toList #[]
 
+private def satisfiesPreparedConstraint (cache : Std.HashMap Target TargetAttrs)
+    (gc : PreparedGroupConstraint) (targets : Array Target) : Bool :=
+  satisfiesPreparedConstraintWith (fun t => cache.getD t {}) gc targets
+
 /-- Whether a tuple of chosen targets jointly satisfies `gc` (CR 115.3 / 205.2 / 601.2c).
 Monotone under adding targets to a partial tuple, so it can be used both for
 complete-tuple validation and for backtracking pruning. -/
@@ -421,63 +437,9 @@ def satisfiesGroupConstraint (g : Game) (caster : PlayerId) (sourceId : Option O
     (gc : GroupTargetConstraint) (targets : Array Target) : Bool :=
   if targets.isEmpty then true
   else
-    match gc with
-    | .totalManaValueAtMost capExpr =>
-      let env : EvalEnv := { controller := caster, sourceId }
-      let capVal := EvalExpr.evalValue g env capExpr
-      let cap : Nat := if capVal < 0 then 0 else capVal.toNat
-      let total := targets.foldl (fun acc t => acc + g.targetManaValue t) 0
-      total ≤ cap
-    | .shareCharacteristic char =>
-      let objs := targets.filterMap g.targetObject?
-      if objs.size != targets.size then false
-      else
-        match char with
-        | .color =>
-          Color.all.any fun c => objs.all fun o => (g.colors o).contains c
-        | .cardType =>
-          match objs[0]? with
-          | none => true
-          | some o0 => (g.types o0).any fun ty => objs.all fun o => (g.types o).contains ty
-        | .creatureType =>
-          match objs[0]? with
-          | none => true
-          | some o0 =>
-            ((g.subtypes o0).filter CardSubtype.isCreatureType).any fun s =>
-              objs.all fun o => (g.subtypes o).contains s
-        | .subtype =>
-          match objs[0]? with
-          | none => true
-          | some o0 => (g.subtypes o0).any fun s => objs.all fun o => (g.subtypes o).contains s
-        | .name =>
-          -- CR 201.2a: nameless face-down permanents have no name and never share a name.
-          match objs[0]? with
-          | none => true
-          | some o0 =>
-            let nm := g.name o0
-            !nm.isEmpty && objs.all fun o => g.name o == nm
-    | .distinctControllers =>
-      let ctrls : Array PlayerId := targets.filterMap fun t =>
-        match t with
-        | .player p => some p
-        | .permanent oid | .card oid =>
-          (g.findObject? oid).map fun o => (g.controllerOf o).getD o.owner
-      ctrls.size == targets.size && ctrls.toList.eraseDups.length == ctrls.size
-    | .distinctNames =>
-      -- CR 201.2a: nameless face-down permanents have no name and never share a name.
-      let named := targets.filterMap fun t =>
-        match g.targetObject? t with
-        | some o =>
-          let nm := g.name o
-          if nm.isEmpty then none else some nm
-        | none => none
-      named.toList.eraseDups.length == named.size
-    | .distinctCardTypes =>
-      let typeSets : Array (Array CardType) := targets.map fun t =>
-        match g.targetObject? t with
-        | some o => g.types o
-        | none => #[]
-      canAssignDistinctCardTypes typeSets.toList #[]
+    let pgc := prepareGroupConstraint g caster sourceId gc
+    let cache := buildTargetAttrCache g #[pgc] targets
+    satisfiesPreparedConstraint cache pgc targets
 
 /-- Backtracking solver for a partial or complete flat-position assignment over
 `spec` honoring CR 115.3 pairwise distinctness (`spec.distinctPosGroups`) and all

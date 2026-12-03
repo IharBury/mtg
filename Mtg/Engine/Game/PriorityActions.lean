@@ -108,11 +108,10 @@ def pay (g : Game) (p : PlayerId) : Except String Game := do
       match cost.items.toList with
       | [.payLife (.const n)] =>
         if n < 0 then throw "Invalid ward life cost"
-        let prev := g.taskInsertBase
-        let g1 ← ({ g with taskInsertBase := some g.tasks.size }).payLifeCost p n.toNat
-          (forObject := some spellId)
-          (cause := some (.costPayment .ward p (some spellId)))
-        let g := { g1 with taskInsertBase := prev.map (min · g1.tasks.size) }
+        let g ← g.withFreshTaskScopeM fun g =>
+          g.payLifeCost p n.toNat
+            (forObject := some spellId)
+            (cause := some (.costPayment .ward p (some spellId)))
         return g.finishWardAndDrain
       | _ => throw "No spell or ability is waiting to be paid for (CR 601.2h)"
   | _ => throw "No spell or ability is waiting to be paid for (CR 601.2h)"
@@ -556,82 +555,27 @@ def hasGameStatePriorityAction (g : Game) (p : PlayerId) : Bool :=
                       (fromHand := false) (castFromZone := some o.zone.kind)
                       (faceOverride? := some bmuFace)
         let morphOk :=
-          let preparedBlocksMorph :=
-            o.zone == .exile &&
-              ((g.playPermissionFor? p o (face? := some rawFace)).bind (·.prepareSource)).isSome &&
-              g.canCastFrontFace p o
-          !preparedBlocksMorph && g.canCastMorphFaceDown p o &&
-            let morphObj :=
-              { o with
-                id := noSourceSentinelId
-                controller := some p
-                printed := morphSpellFace
-                adventurerCard := none
-                status := { o.status with faceDown := true } }
+          g.canCastMorphFaceDownWith p o fun morphObj perm? =>
             let targetRed := g.maxSpellTargetGenericReduction p morphObj morphSpellFace
-            let payMorph (perm? : Option PlayPermission) : Bool :=
-              let cost :=
-                (g.playManaCost morphObj morphSpellFace
-                  (origPerm := perm?) (flashback := some false)
-                  (explicitAltCost := true) (useImplicitPermissions := false)).reduceGeneric targetRed
-              g.canPaySpellCostWithConvokeImprovise p morphObj morphSpellFace cost
-                (fromHand := o.zone == .hand p) (castFromZone := some o.zone.kind)
-            if o.zone == .exile then
-              let perms := g.playPermissionsFor p o
-              let cleanPerms :=
-                perms.filter fun pm =>
-                  pm.isCleanAlt &&
-                    (pm.ignoreTiming || g.timingAllowsCast p morphSpellFace (card? := some o))
-              let nullPerm : Option PlayPermission :=
-                if g.mayCastExiledBySource p o then some { player := p, anyMana := true } else none
-              cleanPerms.any (fun pm => payMorph (some pm)) ||
-                ((perms.isEmpty || g.mayCastExiledBySource p o) &&
-                  g.timingAllowsCast p morphSpellFace (card? := some o) && payMorph nullPerm)
-            else
-              payMorph none
+            let cost :=
+              (g.playManaCost morphObj morphSpellFace
+                (origPerm := perm?) (flashback := some false)
+                (explicitAltCost := true) (useImplicitPermissions := false)).reduceGeneric targetRed
+            g.canPaySpellCostWithConvokeImprovise p morphObj morphSpellFace cost
+              (fromHand := o.zone == .hand p) (castFromZone := some o.zone.kind)
         let impendingOk :=
-          match kwFace.impending with
-          | some (_, alt) =>
-            let fromGraveyard := o.zone == .graveyard o.owner
-            let hadFlashbackPerm := fromGraveyard && g.flashbackUntilEot o
-            let hasPlayableFb :=
-              kwFace.flashback.any (fun mc => !mc.symbols.isEmpty) ||
-                (hadFlashbackPerm && !rawFace.manaCost.symbols.isEmpty)
-            let isFlashbackCast :=
-              fromGraveyard &&
-                (hasPlayableFb || ((kwFace.flashback.isSome || hadFlashbackPerm) &&
-                  !g.controlsStaticPlayFromZone p o .graveyard))
-            let preparedBlocksImpending :=
-              o.zone == .exile &&
-                ((g.playPermissionFor? p o (face? := some rawFace)).bind (·.prepareSource)).isSome
-            !isFlashbackCast && !preparedBlocksImpending && g.canCastFrontFace p o &&
-              let impFace := { rawFace with manaCost := alt }
-              let targetRed := g.maxSpellTargetGenericReduction p o impFace
-              let payImpending (perm? : Option PlayPermission) : Bool :=
-                let cost :=
-                  (g.playManaCost casterObj impFace
-                    (origPerm := perm?) (flashback := some false)
-                    (explicitAltCost := true) (useImplicitPermissions := false)).reduceGeneric targetRed
-                g.canPaySpellCostWithConvokeImprovise p o impFace cost
-                  (fromHand := o.zone == .hand p) (castFromZone := some o.zone.kind) &&
-                  canPayAdd g o impFace targetRed
-                    (origPerm := perm?) (explicitAltCost := true) (flashback := some false)
-                    (fromHand := o.zone == .hand p) (castFromZone := some o.zone.kind)
-                    (faceOverride? := some impFace)
-              let perms := g.playPermissionsFor p o
-              let hasNullSummoner := o.zone == .exile && g.mayCastExiledBySource p o
-              if perms.isEmpty && !hasNullSummoner then
-                g.timingAllowsCast p impFace (card? := some o) && payImpending none
-              else
-                let cleanPerms :=
-                  perms.filter fun pm =>
-                    pm.isCleanAlt &&
-                      (pm.ignoreTiming || g.timingAllowsCast p impFace (card? := some o))
-                let nullPerm : Option PlayPermission :=
-                  if hasNullSummoner then some { player := p, anyMana := true } else none
-                cleanPerms.any (fun pm => payImpending (some pm)) ||
-                  (hasNullSummoner && g.timingAllowsCast p impFace (card? := some o) && payImpending nullPerm)
-          | none => false
+          g.canCastImpendingWith p o fun casterObj impFace perm? =>
+            let targetRed := g.maxSpellTargetGenericReduction p o impFace
+            let cost :=
+              (g.playManaCost casterObj impFace
+                (origPerm := perm?) (flashback := some false)
+                (explicitAltCost := true) (useImplicitPermissions := false)).reduceGeneric targetRed
+            g.canPaySpellCostWithConvokeImprovise p o impFace cost
+              (fromHand := o.zone == .hand p) (castFromZone := some o.zone.kind) &&
+              canPayAdd g o impFace targetRed
+                (origPerm := perm?) (explicitAltCost := true) (flashback := some false)
+                (fromHand := o.zone == .hand p) (castFromZone := some o.zone.kind)
+                (faceOverride? := some impFace)
         frontOk || sneakOk || beamMeUpOk || morphOk || impendingOk)
       if canCast then true
       else

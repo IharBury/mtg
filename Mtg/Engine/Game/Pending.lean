@@ -219,6 +219,15 @@ def costPickOfItem? : CostItem → Option CostPick
     some (.custom item)
   | _ => none
 
+/-- Map one resolution-time `CostItem` to a `CostPick`, including the
+sacrifice-another-creature-or-artifact form that `costPickOfItem?` defers
+to `costPicksWithSacrificeOther` during proposals. -/
+def optionalCostPickOfItem? : CostItem → Option CostPick
+  | item@(.sacrifice (.count (.const 1)) (.filter (.all #[.otherThan .this, .any #[.hasType .creature, .hasType .artifact]])))
+  | item@(.sacrifice (.count (.const 1)) (.filter (.all #[.otherThan .this, .any #[.hasType .artifact, .hasType .creature]]))) =>
+    some (.custom item)
+  | item => costPickOfItem? item
+
 /-- Parts of `ab`'s cost the player chooses what to pay with (CR 601.2h). -/
 def costPicksOf (ab : ActivatedAbility) : Array CostPick :=
   ab.cost.items.filterMap costPickOfItem?
@@ -337,6 +346,7 @@ inductive ObjectChoiceAction where
   | attachEquipment (hostId : ObjectId) (sourceId : Option ObjectId := none) (anyNumber : Bool := false)
   | putFromHand (tapped : Bool := false) (isArtifact : Bool := false)
   | payPickThen (pick : CostPick) (next : Instruction) (sourceId : Option ObjectId := none)
+      (restPicks : Array CostPick := #[]) (paidTimes : Nat := 1)
 deriving Inhabited, BEq
 
 /-- Declarative specification for `ResolutionChoice.chooseObjects`. -/
@@ -445,6 +455,7 @@ inductive OptionChoiceKind where
   | counterKind (targetId : ObjectId) (kinds : Array CounterKind)
       (remainingIds : Array ObjectId) (chosen : Array (ObjectId × CounterKind))
       (pick : CostPick) (sourceId : Option ObjectId := none) (nextInstr? : Option Instruction := none)
+      (restPicks : Array CostPick := #[]) (paidTimes : Nat := 1) (canDecline : Bool := true)
   | counterModify (targetId : ObjectId) (kinds : Array CounterKind) (mode : CounterChoiceMode)
   | attackTarget (remaining : Array ObjectId) (optional : Bool := true)
       (cause : Option EventCause := none)
@@ -543,6 +554,7 @@ inductive ProposalCostKind where
   | crew (abilityId : ObjectId) (power : Nat)
   | zemoBoastExile (abilityId : ObjectId)
   | teamworkCreatures (need : Nat)
+  | beholdQuality (quality : CardSubtype) (grantPriority : Bool := true)
   | sacrificeArtifactOrCreature
   | discardCard
 deriving Inhabited, BEq

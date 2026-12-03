@@ -99,31 +99,6 @@ def stepInterpInstr (g : Game) (ctx : InterpCtx) (queue : Array Instruction)
     | .seq steps =>
       let env := interpEnv g ctx
       match steps.toList with
-      | [.player (.reveal (.target 0) (.inZones (.handOf (.target 0)) .anyObject) none),
-         .ifCond (.exists .this) (.moveZone (.target 1) .exile .exile { exileUntilSourceLeaves := true, .. }) .noop] =>
-        match (EvalExpr.evalPlayer g env (.target 0))[0]? with
-        | some victim =>
-          g := g.revealHand victim
-          if (ctx.sourceId.bind g.findObject?).any (·.isOnBattlefield) then
-            match ctx.targets[1]? with
-            | some (Target.permanent id) =>
-              match g.findObject? id with
-              | some o =>
-                if o.isOnBattlefield && g.isCreature o && g.controlledBy o victim &&
-                    g.canBeTargetedBy ctx.controller o ctx.sourceId then
-                  g := g.exileUntilSourceLeaves ctx.sourceId o (cause := some (interpCause g ctx))
-                else
-                  g := g.logMsg "The creature is an illegal target. The ability may still resolve."
-              | none =>
-                g := g.logMsg "The creature is an illegal target. The ability may still resolve."
-            | some (Target.card id) =>
-              if let some o := g.findObject? id then
-                if isDiscardableCard o && o.zone == .hand victim && !g.isLand o then
-                  g := g.exileUntilSourceLeaves ctx.sourceId o (cause := some (interpCause g ctx))
-            | _ => pure ()
-          else
-            g := g.logMsg "Cloak and Dagger have left the battlefield. Nothing is exiled."
-        | none => pure ()
       | [exileStep@(.moveZone _ .exile .exile _),
          inspStep@(.player (.inspectLibrary _))] =>
         if pc < queue.size then stack := stack.push (.seqRest queue pc)
@@ -613,19 +588,19 @@ def stepInterpInstr (g : Game) (ctx : InterpCtx) (queue : Array Instruction)
                 (some cost) 1 .accept {} (useAfterCost := true)
               g := g1; queue := q1; pc := pc1; stack := st1
         | _ =>
-          let singlePick? : Option CostPick :=
-            if cost.items.size == 1 then
-              match cost.items[0]! with
-              | item@(.sacrifice (.count (.const 1)) (.filter (.all #[.otherThan .this, .any #[.hasType .creature, .hasType .artifact]])))
-              | item@(.sacrifice (.count (.const 1)) (.filter (.all #[.otherThan .this, .any #[.hasType .artifact, .hasType .creature]]))) =>
-                some (.custom item)
-              | item => costPickOfItem? item
-            else none
-          match singlePick? with
-          | some pick =>
+          let nonManaPicks? : Option (Array CostPick) :=
+            if cost.hasMana then none
+            else
+              match splitResolutionNonManaCost cost with
+              | some (direct, picks) => if direct.isEmpty && !picks.isEmpty then some picks else none
+              | none => none
+          match nonManaPicks? with
+          | some picks =>
+            let pick := picks[0]!
+            let restPicks := picks.extract 1 picks.size
             let need := pick.count
             let isSingleDiscardDraw :=
-              need == 1 && onNo == .noop && maxTimes == 1 && cost.bindVar?.isNone &&
+              picks.size == 1 && need == 1 && onNo == .noop && maxTimes == 1 && cost.bindVar?.isNone &&
                 chooser == ctx.controller &&
                 (match pick with | .custom (.discard _ .hand) => true | _ => false) &&
                 (match onYes with | .player (.drawCards .you (.const _)) => true | _ => false)
@@ -634,7 +609,7 @@ def stepInterpInstr (g : Game) (ctx : InterpCtx) (queue : Array Instruction)
               g := g.beginMayDiscardDraw chooser n
             else
               let cands := g.costPickCandidates chooser ctx.sourceId pick
-              if cands.size ≥ need then
+              if cands.size ≥ need && g.costPicksPayable chooser ctx.sourceId picks then
                 let isSacArtOrDisc := cost == CostSpec.sacrificeArtifactOrDiscardCard
                 let isOrPick := match pick with | .custom (.or _) => true | _ => false
                 let isDiscPick := match pick with | .custom (.discard ..) => true | _ => false
@@ -647,7 +622,7 @@ def stepInterpInstr (g : Game) (ctx : InterpCtx) (queue : Array Instruction)
                     prompt := s!"may {pick.phrase}, or decline"
                     policy := .costPick pick ctx.sourceId (canDecline := true)
                     defaultPick := if isSacArtOrDisc then .agentArtifactOrLastHand else .decline
-                    action := .payPickThen pick .noop ctx.sourceId
+                    action := .payPickThen pick .noop ctx.sourceId restPicks 1
                     acceptSacrificeAlias := pick.isBfSacRemoval || isOrPick
                     acceptDiscardAlias := isDiscPick || isOrPick
                     liveZone? := if pick.isBfSacRemoval && !isOrPick then some .battlefield else none
@@ -657,10 +632,15 @@ def stepInterpInstr (g : Game) (ctx : InterpCtx) (queue : Array Instruction)
                 if pc < queue.size then stack := stack.push (.seqRest queue pc)
                 queue := #[onNo]; pc := 0
           | none =>
-            let (g1, q1, pc1, st1) := openBoolPrompt s!"may pay {cost.toNotation} (accept), or decline"
-              s!"{(g.player chooser).name} may pay {cost.toNotation}"
-              (some cost) maxTimes .decline {} (useAfterCost := true)
-            g := g1; queue := q1; pc := pc1; stack := st1
+            if !cost.hasMana && !g.canPayResolutionNonManaCost chooser cost ctx.sourceId then
+              if onNo != .noop then
+                if pc < queue.size then stack := stack.push (.seqRest queue pc)
+                queue := #[onNo]; pc := 0
+            else
+              let (g1, q1, pc1, st1) := openBoolPrompt s!"may pay {cost.toNotation} (accept), or decline"
+                s!"{(g.player chooser).name} may pay {cost.toNotation}"
+                (some cost) maxTimes .decline {} (useAfterCost := true)
+              g := g1; queue := q1; pc := pc1; stack := st1
       | none =>
         let topOrBot? : Bool :=
           match onYes, onNo with
@@ -1032,6 +1012,53 @@ def stepInterpInstr (g : Game) (ctx : InterpCtx) (queue : Array Instruction)
         match cost.soleGenericMana? with
         | some n => s!"\{{n}}"
         | none => cost.toNotation
+      let openUnlessPays (payer : PlayerId) (prompt logMsg : String)
+          (counterTarget? : Option ObjectId)
+          (g0 : Game) (q0 : Array Instruction) (pc0 : Nat) (st0 : Array InterpCont) :
+          Game × Array Instruction × Nat × Array InterpCont :=
+        let nonManaPicks? : Option (Array CostPick) :=
+          if cost.hasMana then none
+          else
+            match splitResolutionNonManaCost cost with
+            | some (direct, picks) => if direct.isEmpty && !picks.isEmpty then some picks else none
+            | none => none
+        match nonManaPicks? with
+        | some picks =>
+          let pick := picks[0]!
+          let restPicks := picks.extract 1 picks.size
+          let cands := g0.costPickCandidates payer ctx.sourceId pick
+          if cands.size ≥ pick.count && g0.costPicksPayable payer ctx.sourceId picks then
+            let isOrPick := match pick with | .custom (.or _) => true | _ => false
+            let isDiscPick := match pick with | .custom (.discard ..) => true | _ => false
+            let st1 := (if pc0 < q0.size then st0.push (.seqRest q0 pc0) else st0).push (.unlessPays payer ifUnpaid)
+            let g1 := g0.beginResolutionChoice payer
+              (.chooseObjects {
+                candidates := cands
+                prompt := s!"may {pick.phrase}, or decline"
+                policy := .costPick pick ctx.sourceId (canDecline := true)
+                defaultPick := .agentFirst pick.count
+                action := .payPickThen pick .noop ctx.sourceId restPicks 1
+                acceptSacrificeAlias := pick.isBfSacRemoval || isOrPick
+                acceptDiscardAlias := isDiscPick || isOrPick
+                liveZone? := if pick.isBfSacRemoval && !isOrPick then some .battlefield else none
+              })
+              s!"{(g0.player payer).name} may {pick.phrase}"
+            (g1, #[], 0, st1)
+          else
+            let st1 := if pc0 < q0.size then st0.push (.seqRest q0 pc0) else st0
+            (g0, #[ifUnpaid], 0, st1)
+        | none =>
+          if !cost.hasMana && !g0.canPayResolutionNonManaCost payer cost ctx.sourceId then
+            let st1 := if pc0 < q0.size then st0.push (.seqRest q0 pc0) else st0
+            (g0, #[ifUnpaid], 0, st1)
+          else
+            let st1 := (if pc0 < q0.size then st0.push (.seqRest q0 pc0) else st0).push (.unlessPays payer ifUnpaid)
+            let g1 := g0.beginResolutionChoice payer
+              (.chooseBool prompt
+                (cost? := some cost) (defaultAns := .payManaForAgent)
+                (kind := .interp true counterTarget?))
+              logMsg
+            (g1, #[], 0, st1)
       if ifUnpaid == Instruction.counter .triggerSubject then
         -- CR 702.21a: Ward trigger opens `Pending.payWard` against the targeting stack object.
         let abObj? := g.resolvingAbilityObject?
@@ -1066,14 +1093,11 @@ def stepInterpInstr (g : Game) (ctx : InterpCtx) (queue : Array Instruction)
         | some spell =>
           if spell.zone == .stack then
             let payer := (g.stackEntry? spell.id).map (·.controller) |>.getD spell.owner
-            if pc < queue.size then stack := stack.push (.seqRest queue pc)
-            queue := #[]; pc := 0
-            stack := stack.push (.unlessPays payer ifUnpaid)
-            g := g.beginResolutionChoice payer
-              (.chooseBool s!"may pay {costTxt} or {g.name spell} is countered"
-                (cost? := some cost) (defaultAns := .payManaForAgent)
-                (kind := .interp true (some spell.id)))
+            let (g1, q1, pc1, st1) := openUnlessPays payer
+              s!"may pay {costTxt} or {g.name spell} is countered"
               s!"{(g.player payer).name} may pay {costTxt} or {g.name spell} is countered"
+              (some spell.id) g queue pc stack
+            g := g1; queue := q1; pc := pc1; stack := st1
         | none => pure ()
       else if payerExpr == .activePlayer &&
           (match ifUnpaid with
@@ -1081,26 +1105,20 @@ def stepInterpInstr (g : Game) (ctx : InterpCtx) (queue : Array Instruction)
            | _ => false) then
         if !g.isOnActiveTeam ctx.controller && g.stillInGame g.activePlayer then
           let ap := g.activePlayer
-          if pc < queue.size then stack := stack.push (.seqRest queue pc)
-          queue := #[]; pc := 0
-          stack := stack.push (.unlessPays ap ifUnpaid)
-          g := g.beginResolutionChoice ap
-            (.chooseBool s!"may pay {costTxt} or your creatures can't attack Jaces {(g.player ctx.controller).name} controls this turn"
-              (cost? := some cost) (defaultAns := .payManaForAgent)
-              (kind := .interp true none))
+          let (g1, q1, pc1, st1) := openUnlessPays ap
+            s!"may pay {costTxt} or your creatures can't attack Jaces {(g.player ctx.controller).name} controls this turn"
             s!"{(g.player ap).name} may pay {costTxt} or their creatures can't attack Jaces {(g.player ctx.controller).name} controls this turn"
+            none g queue pc stack
+          g := g1; queue := q1; pc := pc1; stack := st1
       else
         match (EvalExpr.evalPlayer g env payerExpr)[0]? with
         | some payer =>
           if g.stillInGame payer then
-            if pc < queue.size then stack := stack.push (.seqRest queue pc)
-            queue := #[]; pc := 0
-            stack := stack.push (.unlessPays payer ifUnpaid)
-            g := g.beginResolutionChoice payer
-              (.chooseBool s!"may pay {costTxt}"
-                (cost? := some cost) (defaultAns := .payManaForAgent)
-                (kind := .interp true none))
+            let (g1, q1, pc1, st1) := openUnlessPays payer
+              s!"may pay {costTxt}"
               s!"{(g.player payer).name} may pay {costTxt}"
+              none g queue pc stack
+            g := g1; queue := q1; pc := pc1; stack := st1
         | none => pure ()
     | .chooseModes spec =>
       let dispatchChosenModes (g : Game) (ctx : InterpCtx) (queue : Array Instruction)

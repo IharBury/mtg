@@ -442,12 +442,6 @@ def proposalCanChooseImpending (g : Game) (prop : ProposedSpell) : Bool :=
           (g.proposalAltCleanPerm? prop { rawFace with manaCost := alt }).isSome
         | none => false
 
-/-- Multiply a `ManaCost` by `times` (for repeatable additional costs such as
-multikicker CR 702.33c, squad CR 702.157a, and replicate CR 702.56a). -/
-def repeatManaCost (m : ManaCost) (times : Nat) : ManaCost :=
-  if times == 0 then ManaCost.empty
-  else { symbols := (List.replicate times m.symbols.toList).flatten.toArray }
-
 /-- Total mana from all announced optional/repeatable additional costs on `prop`
 (`additionalGeneric`, `kicker`, `multikicker`, `squad`, and `replicate`). -/
 def announcedExtraManaCost (prop : ProposedSpell) (kwFace : CardDef) : ManaCost :=
@@ -968,13 +962,6 @@ def afterWardResolved (g : Game) : Game :=
   let g := g.insertAfterWardDriver
   g.runUntilIdleOrPromptFwd 0
 
-/-- Whether an active resolution or pending choice was already open before the
-current spell or ability proposal began (CR 117.3c / 601.2 / 602.2). -/
-def proposalHadOpenContinuation (g : Game) (fallback : Option Bool := none) : Bool :=
-  match g.currentProposalCheckpoint? with
-  | some ckpt => !ckpt.state.continuations.isEmpty || ckpt.state.pending != .none
-  | none => fallback.getD (!g.continuations.isEmpty)
-
 /-- Run post-cast cleanup, offer any remaining `pendingMayCastFromExile` or
 `pendingFreeCopies` casts, and ensure an enclosing priority driver runs when
 `grantPriority` is true (CR 601.2i / 117.3c). -/
@@ -984,26 +971,7 @@ def finishPostCast (g : Game) (p : PlayerId)
   -- Reopen multi-cast resolution offer after this cast finishes (preserving saved spec).
   let g : Game := g.reopenPendingMayCastFromExile (restrictToPlayer? := some p)
   -- Uldaros Theorix: offer the remaining copies until none can be cast.
-  let g :=
-    match g.pendingFreeCopies with
-    | some (q, ids, budget, castsLeft) =>
-      if q != p || g.pending != .none then g
-      else
-        let alive := ids.filter (fun id => (g.findObject? id).any (·.zone == .exile))
-        let castable := alive.filter (fun id =>
-          (g.findObject? id).any (fun o => g.objectManaValue o ≤ budget))
-        if !g.stillInGame q || castable.isEmpty || castsLeft == 0 then
-          let g :=
-            if alive.isEmpty then g
-            else
-              g.withBatch (some (.stateBased .copyOutsideStackOrBf)) fun g =>
-                alive.foldl (fun g id =>
-                  g.ceaseToExist id (cause := some (.stateBased .copyOutsideStackOrBf))) g
-          g.change (.pendingFreeCopies none)
-        else
-          (g.change (.pendingFreeCopies none)).beginResolutionChoice q
-            (.castDuringResolution (.freeCopies alive budget castsLeft))
-    | none => g
+  let g : Game := g.reopenPendingFreeCopies (restrictToPlayer? := some p)
   if !grantPriority || g.over then g
   else g.ensureControlOwnerAndDrainIfIdle p
 
@@ -1368,52 +1336,6 @@ def proposedNeedsTarget (g : Game) (prop : ProposedSpell) : Bool :=
       | some e => e.requiresTarget
       | none => false
     | .turnFaceUp => false
-
-/-- Choose new targets for a spell on the stack (Speedball; MSH 370).
-Each slot that has no new legal target is left unchanged, even if the
-current target is illegal. -/
-def retargetStackSpell (g : Game) (spellId : ObjectId) (newTargets : Array Target) :
-    Game :=
-  match g.stack.findIdx? (fun e => e.objectId == spellId) with
-  | none => g.logMsg "The spell is no longer on the stack"
-  | some i =>
-    let e := g.stack[i]!
-    match g.findObject? spellId with
-    | none => g.logMsg "The spell is no longer on the stack"
-    | some spell =>
-      let spec := g.targetSpecOf spell
-      let merged :=
-        if newTargets.size == e.targets.size &&
-            g.validTargetArrayForEntry e spell spec newTargets (allowUnchangedIllegal := true) then
-          newTargets
-        else
-          Id.run do
-            let selfSource := spell.sourceId.orElse (fun _ => if spell.zone == .stack then some spell.id else none)
-            let selfStackId := if spell.zone == .stack then some spell.id else none
-            let totalPos := e.targets.size + e.skippedOptionalSlots.size
-            let posIndices : Array Nat :=
-              if e.skippedOptionalSlots.isEmpty then (List.range e.targets.size).toArray
-              else ((List.range totalPos).filter (fun s => !e.skippedOptionalSlots.contains s)).toArray
-            let mut staged := e.targets
-            for j in [0:Nat.min staged.size newTargets.size] do
-              let candT := newTargets[j]!
-              let actualPos := posIndices[j]?.getD j
-              let stagedSlots := Game.targetSlotsForPosIndices spec posIndices staged
-              if candT == e.targets[j]! ||
-                  (g.legalTargetsForSlot e.controller (spec.slotAtPos actualPos) selfSource selfStackId stagedSlots).contains candT then
-                staged := staged.set! j candT
-            if staged != e.targets &&
-                g.validTargetArrayForEntry e spell spec staged (allowUnchangedIllegal := true) then
-              return staged
-            let mut out := e.targets
-            for j in [0:Nat.min out.size newTargets.size] do
-              let cand := out.set! j newTargets[j]!
-              if g.validTargetArrayForEntry e spell spec cand (allowUnchangedIllegal := true) then
-                out := cand
-            return out
-      (g.record (GameEvent.targeted g.turnNumber spellId merged (division := e.dividedDamage)
-        (skippedOptionalSlots := e.skippedOptionalSlots))).logMsg
-        "New targets are chosen for the spell"
 
 /-- Write `targets` (and optional damage division) onto the stack entry. -/
 def setStackEntryTargets (g : Game) (objectId : ObjectId) (targets : Array Target)

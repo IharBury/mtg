@@ -78,9 +78,14 @@ def cloakIllegalCreatureStillResolvesOk : Bool :=
   let g := addPermanent g grizzlyBears ⟨0⟩ ⟨0⟩
   let cloak := namedPermanent g "Cloak and Dagger, Entwined"
   let bears := namedPermanent g "Grizzly Bears"
-  let g := g.applyTriggeredAbility ⟨0⟩ (.onEnter Effect.enterRevealHandExileUntilLeaves)
+  let g := g.applyTriggeredAbility ⟨0⟩ cloakAndDaggerEntwined.triggeredAbilities[0]!
     (some cloak.id) #[Target.player ⟨1⟩, Target.permanent bears.id]
-  logContains g "illegal target" &&
+  let bearsOffered :=
+    match g.pending with
+    | .resolutionChoice _ (.chooseObjects spec) => spec.candidates.contains bears.id
+    | _ => false
+  logContains g "reveals their hand" &&
+    !bearsOffered &&
     onBattlefield g "Grizzly Bears" &&
     (mshRuling 556).comment.contains "illegal target"
 
@@ -300,16 +305,25 @@ def hydeMustRemoveOk : Bool :=
   let g := addPermanent afterDraw misterHydeMonsterWithin ⟨0⟩ ⟨0⟩
   let hyde := namedPermanent g "Mister Hyde, Monster Within"
   let g := g.addPlusOnePlusOneTo hyde 1
+  let hand0 := (g.player ⟨0⟩).hand.size
+  -- Live untargeted Mode 2 with one creature with a counter auto-removes and draws.
   let g0 := g.change (.pushContinuationFrame { resolvingModes := some #[1] })
-  let g := g0.applyTriggeredAbility ⟨0⟩ (.onStep Effect.stepHydeChoose)
-    (some (namedPermanent g0 "Mister Hyde, Monster Within").id) #[]
-  logContains g "must remove a counter" &&
-    (let hyde := namedPermanent g "Mister Hyde, Monster Within"
-     let g1 := g.change (.pushContinuationFrame { resolvingModes := some #[1] })
-     let g := g1.applyTriggeredAbility ⟨0⟩ (.onStep Effect.stepHydeChoose)
-       (some hyde.id) #[Target.permanent hyde.id]
-     (namedPermanent g "Mister Hyde, Monster Within").status.plusOnePlusOne == 0 &&
-       (g.player ⟨0⟩).hand.size >= 1) &&
+  let gSingle := g0.applyTriggeredAbility ⟨0⟩ misterHydeMonsterWithin.triggeredAbilities[0]!
+    (some hyde.id) #[]
+  let singleOk :=
+    (namedPermanent gSingle "Mister Hyde, Monster Within").status.plusOnePlusOne == 0 &&
+      (gSingle.player ⟨0⟩).hand.size == hand0 + 1
+  -- With two creatures with counters, Mode 2 opens a mandatory choice rejecting decline.
+  let gTwo0 := addPermanent g grizzlyBears ⟨0⟩ ⟨0⟩
+  let bears := namedPermanent gTwo0 "Grizzly Bears"
+  let gTwo0 := (gTwo0.addPlusOnePlusOneTo bears 1).change (.pushContinuationFrame { resolvingModes := some #[1] })
+  let gPrompt := gTwo0.applyTriggeredAbility ⟨0⟩ misterHydeMonsterWithin.triggeredAbilities[0]!
+    (some hyde.id) #[]
+  let declineRejected := match gPrompt.apply ⟨0⟩ .decline with | .error _ => true | .ok _ => false
+  let gPicked := match gPrompt.apply ⟨0⟩ (.choosePermanents #[hyde.id]) with | .ok g' => g' | .error _ => gPrompt
+  singleOk && declineRejected &&
+    (namedPermanent gPicked "Mister Hyde, Monster Within").status.plusOnePlusOne == 0 &&
+    (gPicked.player ⟨0⟩).hand.size == hand0 + 1 &&
     (mshRuling 584).comment.contains "must remove a counter"
 
 #guard hydeMustRemoveOk

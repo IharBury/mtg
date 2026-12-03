@@ -1244,6 +1244,62 @@ CR 603.2d `extraTriggerCopies`, and Windcrag Siege Mardu attack doubling. -/
         checked := true, eventCause }
     (w ++ Array.replicate copies wt, fs)
 
+/-- Per-`(source, occurrenceIndex, ability)` deduplication state shared across
+`.or` disjuncts (both delayed `.generic` triggers and the CR 603.10a–f look-back
+vs. non-look-back passes) so CR 603.2c single-event deduplication and CR 700.1
+`BatchGrouping` (`oncePerBatch`, `perPlayerInBatch`, `perSourceInBatch`) share
+one implementation. -/
+private structure TriggerDedupState where
+  matchedEventIdxs : Array Nat := #[]
+  firedOnce : Bool := false
+  firedPlayers : Array PlayerId := #[]
+  firedSources : Array ObjectId := #[]
+deriving Inhabited
+
+private def TriggerDedupState.isDup (st : TriggerDedupState) (grouping : BatchGrouping)
+    (h : TriggerMatchPayload) : Bool :=
+  let hitPlayer? := h.groupPlayer?.orElse (fun _ => h.causeController)
+  let hitSource? := h.groupSourceId?.orElse (fun _ => h.cause.map (·.id))
+  match grouping with
+  | .oncePerBatch => st.firedOnce
+  | .perPlayerInBatch =>
+    match hitPlayer? with
+    | some pid => st.firedPlayers.contains pid
+    | none => st.matchedEventIdxs.contains h.eventIdx && h.overrideAbility.isNone
+  | .perSourceInBatch =>
+    match hitSource? with
+    | some sid => st.firedSources.contains sid
+    | none => st.matchedEventIdxs.contains h.eventIdx && h.overrideAbility.isNone
+  | .perOccurrence | .counterThreshold .. =>
+    st.matchedEventIdxs.contains h.eventIdx && h.overrideAbility.isNone
+
+private def TriggerDedupState.record (st : TriggerDedupState)
+    (h : TriggerMatchPayload) : TriggerDedupState :=
+  let hitPlayer? := h.groupPlayer?.orElse (fun _ => h.causeController)
+  let hitSource? := h.groupSourceId?.orElse (fun _ => h.cause.map (·.id))
+  let idxs :=
+    if st.matchedEventIdxs.contains h.eventIdx then st.matchedEventIdxs
+    else st.matchedEventIdxs.push h.eventIdx
+  let pls :=
+    match hitPlayer? with
+    | some pid =>
+      if st.firedPlayers.contains pid then st.firedPlayers else st.firedPlayers.push pid
+    | none => st.firedPlayers
+  let srcs :=
+    match hitSource? with
+    | some sid =>
+      if st.firedSources.contains sid then st.firedSources else st.firedSources.push sid
+    | none => st.firedSources
+  { matchedEventIdxs := idxs, firedOnce := true, firedPlayers := pls, firedSources := srcs }
+
+private def TriggerDedupState.merge (st other : TriggerDedupState) : TriggerDedupState :=
+  if !other.firedOnce then st
+  else
+    let idxs := other.matchedEventIdxs.foldl (fun acc x => if acc.contains x then acc else acc.push x) st.matchedEventIdxs
+    let pls := other.firedPlayers.foldl (fun acc x => if acc.contains x then acc else acc.push x) st.firedPlayers
+    let srcs := other.firedSources.foldl (fun acc x => if acc.contains x then acc else acc.push x) st.firedSources
+    { matchedEventIdxs := idxs, firedOnce := true, firedPlayers := pls, firedSources := srcs }
+
 /-- Built-in keyword, rule, reflexive, and delayed triggers that are not printed
 entries in `CardDef.triggeredAbilities` (Monarch CR 726, Ward CR 702.21,
 Cascade CR 702.85, Extort CR 702.101, Photon Blast Barrage copy-self, Bolg
@@ -1577,12 +1633,9 @@ reflexive sacrifice CR 603.12, and `post.delayedTriggers` CR 603.7). -/
           TriggeredAbility.mkTrigger pat eff (grouping := grp) (interveningIf? := intIf?)
         let disjuncts := pat.flattenDisjuncts
         let isMultiDisj := disjuncts.size > 1
-        let mut matchedEventIdxs : Array Nat := #[]
-        let mut firedOnce : Bool := false
-        let mut firedPlayers : Array PlayerId := #[]
-        let mut firedSrcIds : Array ObjectId := #[]
+        let mut st : TriggerDedupState := {}
         for (atomicPat, whenConds) in disjuncts do
-          if (!oneShot || !firedOnce) && patternCouldMatchMask mask atomicPat then
+          if (!oneShot || !st.firedOnce) && patternCouldMatchMask mask atomicPat then
             let board : Game := if atomicPat.usesLookBack then pre else post
             let src : GameObject :=
               (dt.source.bind fun o =>
@@ -1590,25 +1643,10 @@ reflexive sacrifice CR 603.12, and `post.delayedTriggers` CR 603.7). -/
             let hits :=
               matchAtomicPattern pre post batch board src dt.controller ab atomicPat
                 controlLostList (matchCtx? := some mc)
+            let mut disjSt : TriggerDedupState := {}
             for h in hits do
-              if !oneShot || !firedOnce then
-                let hitPlayer? := h.groupPlayer?.orElse (fun _ => h.causeController)
-                let hitSource? := h.groupSourceId?.orElse (fun _ => h.cause.map (·.id))
-                let dupForOr :=
-                  if !isMultiDisj then false
-                  else
-                    match grp with
-                    | .oncePerBatch => firedOnce
-                    | .perPlayerInBatch =>
-                      match hitPlayer? with
-                      | some pid => firedPlayers.contains pid
-                      | none => matchedEventIdxs.contains h.eventIdx && h.overrideAbility.isNone
-                    | .perSourceInBatch =>
-                      match hitSource? with
-                      | some sid => firedSrcIds.contains sid
-                      | none => matchedEventIdxs.contains h.eventIdx && h.overrideAbility.isNone
-                    | .perOccurrence | .counterThreshold .. =>
-                      matchedEventIdxs.contains h.eventIdx && h.overrideAbility.isNone
+              if !oneShot || !(st.firedOnce || disjSt.firedOnce) then
+                let dupForOr := isMultiDisj && st.isDup grp h
                 if !dupForOr then
                   let whenOk := whenConds.all (board.evalTriggerCond dt.controller (some src) h.cause · (matchCtx? := some mc))
                   let intIfOk := intIf?.all (board.evalTriggerCond dt.controller (some src) h.cause · (matchCtx? := some mc))
@@ -1628,15 +1666,9 @@ reflexive sacrifice CR 603.12, and `post.delayedTriggers` CR 603.7). -/
                         delayedTrigger := some (dt.kind, dt.cause)
                         delayedStepEnv := dt.stepEnv
                         checked := true }
-                    firedOnce := true
-                    if !matchedEventIdxs.contains h.eventIdx then
-                      matchedEventIdxs := matchedEventIdxs.push h.eventIdx
-                    if let some pid := hitPlayer? then
-                      if !firedPlayers.contains pid then
-                        firedPlayers := firedPlayers.push pid
-                    if let some sid := hitSource? then
-                      if !firedSrcIds.contains sid then
-                        firedSrcIds := firedSrcIds.push sid
+                    disjSt := disjSt.record h
+            if disjSt.firedOnce then
+              st := st.merge disjSt
   return (waiting, firedSources)
 
 /-- Collect candidate `(source, controller, boardForSrc, wasDiscardedFromHand)` tuples
@@ -1797,18 +1829,6 @@ for one pass (`lookBackPass = true` on `pre`, `false` on `post`). -/
       | _ => pure ()
   return out
 
-/-- Per-`(source, occurrenceIndex, ability)` deduplication state shared across
-both the CR 603.10a–f look-back pass (`pre`) and the non-look-back pass (`post`)
-so `.or` disjunctions whose branches disagree on `usesLookBack` still honor
-CR 603.2c single-event deduplication and CR 700.1 `BatchGrouping` (`oncePerBatch`,
-`perPlayerInBatch`, `perSourceInBatch`). -/
-private structure TriggerDedupState where
-  matchedEventIdxs : Array Nat := #[]
-  firedOnce : Bool := false
-  firedPlayers : Array PlayerId := #[]
-  firedSources : Array ObjectId := #[]
-deriving Inhabited
-
 /-- Match all triggered abilities over a committed batch of simultaneous rules
 events (CR 603.2 / 603.2c / 603.10 / 603.10a–f / 700.1 / 715.2b). Look-back
 disjuncts (`TriggerPattern.usesLookBack`) consult `pre`; all other disjuncts
@@ -1883,28 +1903,9 @@ def matchTriggers (pre : GameSnapshot) (post : Game)
                   if atomicPat.usesLookBack == lookBackPass && patternCouldMatchMask mask atomicPat then
                     let hits :=
                       matchAtomicPattern pre post batch srcBoard src ctrl ab atomicPat controlLostList
-                    let mut disjMatchedIdxs : Array Nat := #[]
-                    let mut disjPlayers : Array PlayerId := #[]
-                    let mut disjSources : Array ObjectId := #[]
-                    let mut disjFired := false
+                    let mut disjSt : TriggerDedupState := {}
                     for h in hits do
-                      let hitPlayer? := h.groupPlayer?.orElse (fun _ => h.causeController)
-                      let hitSource? := h.groupSourceId?.orElse (fun _ => h.cause.map (·.id))
-                      let dupForOr :=
-                        if !isMultiDisj then false
-                        else
-                          match ab.grouping with
-                          | .oncePerBatch => st.firedOnce
-                          | .perPlayerInBatch =>
-                            match hitPlayer? with
-                            | some pid => st.firedPlayers.contains pid
-                            | none => st.matchedEventIdxs.contains h.eventIdx && h.overrideAbility.isNone
-                          | .perSourceInBatch =>
-                            match hitSource? with
-                            | some sid => st.firedSources.contains sid
-                            | none => st.matchedEventIdxs.contains h.eventIdx && h.overrideAbility.isNone
-                          | .perOccurrence | .counterThreshold .. =>
-                            st.matchedEventIdxs.contains h.eventIdx && h.overrideAbility.isNone
+                      let dupForOr := isMultiDisj && st.isDup ab.grouping h
                       if !dupForOr then
                         let abToQueue := h.overrideAbility.getD ab
                         let prevLen := w.size
@@ -1919,32 +1920,10 @@ def matchTriggers (pre : GameSnapshot) (post : Game)
                             (causeEv? := batch[h.eventIdx]?)
                             (w := w) (fs := fs)
                         w := w'; fs := fs'
-                        if w.size > prevLen then
-                          if !disjMatchedIdxs.contains h.eventIdx then
-                            disjMatchedIdxs := disjMatchedIdxs.push h.eventIdx
-                          if let some pid := hitPlayer? then
-                            if !disjPlayers.contains pid then
-                              disjPlayers := disjPlayers.push pid
-                          if let some sid := hitSource? then
-                            if !disjSources.contains sid then
-                              disjSources := disjSources.push sid
-                          disjFired := true
-                    if disjFired && isMultiDisj then
-                      let mut idxs := st.matchedEventIdxs
-                      for idx in disjMatchedIdxs do
-                        if !idxs.contains idx then idxs := idxs.push idx
-                      let mut pls := st.firedPlayers
-                      for pid in disjPlayers do
-                        if !pls.contains pid then pls := pls.push pid
-                      let mut srcs := st.firedSources
-                      for sid in disjSources do
-                        if !srcs.contains sid then srcs := srcs.push sid
-                      st := {
-                        matchedEventIdxs := idxs
-                        firedOnce := true
-                        firedPlayers := pls
-                        firedSources := srcs
-                      }
+                        if w.size > prevLen && isMultiDisj then
+                          disjSt := disjSt.record h
+                    if disjSt.firedOnce && isMultiDisj then
+                      st := st.merge disjSt
                       stDirty := true
                 if stDirty && isMultiDisj then
                   match ds.findIdx? (fun (k, _) => k == key) with
@@ -2551,12 +2530,21 @@ def withTaskScopeReturn {α : Type} (g : Game) (f : Game → Game × α) : Game 
 def withTaskScope (g : Game) (f : Game → Game) : Game :=
   (g.withTaskScopeReturn (fun g => (f g, ()))).1
 
-def withTaskScopeM {ε : Type} (g : Game) (f : Game → Except ε Game) : Except ε Game := do
-  match g.taskInsertBase with
-  | some _ => f g
-  | none =>
-    let g1 ← f { g with taskInsertBase := some g.tasks.size }
-    return { g1 with taskInsertBase := none }
+/-- Monadic variant of `withFreshTaskScope` returning a value alongside the
+updated `Game`. -/
+def withFreshTaskScopeReturnM {ε α : Type} (g : Game)
+    (f : Game → Except ε (Game × α)) : Except ε (Game × α) := do
+  let prev := g.taskInsertBase
+  let preTasks := g.tasks
+  let (g1, res) ← f { g with taskInsertBase := some g.tasks.size }
+  return ({ g1 with taskInsertBase := prev.map (remapTaskInsertBase preTasks g1.tasks) }, res)
+
+/-- Monadic variant of `withFreshTaskScope` for `Game → Except ε Game`. -/
+def withFreshTaskScopeM {ε : Type} (g : Game) (f : Game → Except ε Game) : Except ε Game := do
+  let (g1, _) ← g.withFreshTaskScopeReturnM fun g => do
+    let g1 ← f g
+    return (g1, ())
+  return g1
 
 /-- Push `frame` onto `g.tasks` and run `f` with a fresh task scope above it,
 so any work chained by `f` runs before `frame`. -/
@@ -3210,14 +3198,9 @@ def beginResolutionChoice (g : Game) (p : PlayerId) (choice : ResolutionChoice) 
   let g := g.change (.pending (.resolutionChoice p choice))
   if msg.isEmpty then g else g.logMsg msg
 
-/-- Append departed player `p` to any `.restorePending`, `.sbaFixpoint`, or
+/-- Append departed players `dep` to any `.restorePending`, `.sbaFixpoint`, or
 `.concedeTail` frame on `g.tasks` so prompt restoration re-runs
 `redirectPendingAfterLeave` after pauses finish (CR 616.1 / 800.4). -/
-def appendDepartedToTasks (g : Game) (p : PlayerId) : Game :=
-  let nextTasks := g.tasks.map (·.appendDeparted p)
-  if nextTasks == g.tasks then g
-  else g.change (.setTasks nextTasks)
-
 def appendDepartedManyToTasks (g : Game) (dep : Array PlayerId) : Game :=
   if dep.isEmpty then g
   else

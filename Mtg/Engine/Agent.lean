@@ -34,12 +34,6 @@ def chooseManaPayment (g : Game) (p : PlayerId) : Option Action :=
       | some (src, ch) => some (actionOfTapChoice src ch)
       | none => some .pay
 
-/-- Discard the newest card in hand, or decline with an empty hand. -/
-def discardBackOrDecline (g : Game) (p : PlayerId) : Option Action :=
-  match (g.discardableHandIds p).back? with
-  | some id => some (.discard id)
-  | none => some .decline
-
 /-- Pay `cost` from the pool if possible; otherwise tap the best usable mana source
 that preserves payability of `cost` (including colored, hybrid, and `.combination`
 multi-mana abilities), or decline if `cost` cannot be paid. -/
@@ -807,8 +801,11 @@ def choose (g : Game) (actor : PlayerId) : Option Action :=
     | .chooseTeamwork _ => some (.announceTeamwork false)
     | .resolutionChoice _ choice =>
       match choice with
-      | .chooseBool _ (some cost) _ .payManaForAgent .. =>
-        if cost.mana.includesManaPayment then payManaOrTapFirstSource g p cost.mana
+      | .chooseBool _ (some cost) _ .payManaForAgent _ sourceId guard =>
+        if cost.mana.includesManaPayment then
+          if g.canPayResolutionNonManaCost p cost sourceId guard 1 then
+            payManaOrTapFirstSource g p cost.mana
+          else some .decline
         else some (g.defaultChoiceAction p choice (forAgent := true))
       | _ => some (g.defaultChoiceAction p choice (forAgent := true))
     | .chooseReplacement _ choices =>

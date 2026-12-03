@@ -390,12 +390,6 @@ def startGameWithRng (seed : UInt64) (startingPlayer : Option Nat := some 0)
     throw (IO.userError e)
   | .ok (g, rng) => return (g, rng)
 
-/-- Create the demo game after the starting player is known (CR 103.1). -/
-def startGame (seed : UInt64) (startingPlayer : Option Nat := some 0)
-    (seats : Array Seat := demoSeats) (norandom : Bool := false)
-    (constructed : Bool := false) : IO Game :=
-  (·.1) <$> startGameWithRng seed startingPlayer seats norandom constructed
-
 /-- Print the opening log and board after the game has started. -/
 def printOpening (g : Game) (viewer : Option PlayerId := none) : IO Unit := do
   let _ ← printLog g 0 viewer
@@ -410,15 +404,6 @@ def startDemoWithRng (seed : UInt64) (startingPlayer : Option Nat := some 0)
   let (g, rng) ← startGameWithRng seed startingPlayer seats norandom constructed
   printOpening g viewer
   return (g, rng)
-
-/-- Start a demo game and print the opening snapshot. The starting player is
-the seat chosen under CR 103.1. Banner, decks, and the chooser announcement
-are printed first. -/
-def startDemo (seed : UInt64) (startingPlayer : Option Nat := some 0)
-    (viewer : Option PlayerId := none)
-    (seats : Array Seat := demoSeats) (norandom : Bool := false)
-    (constructed : Bool := false) : IO Game :=
-  (·.1) <$> startDemoWithRng seed startingPlayer viewer seats norandom constructed
 
 def helpInteractive (controlAll : Bool := false)
     (you : String := "the first player") : String :=

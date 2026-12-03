@@ -1,4 +1,5 @@
 import Mtg.Engine.Agent
+import Mtg.Engine.Catalog.Hobbit
 import Mtg.Engine.Catalog.RealityFracture
 import Mtg.Engine.Tests.Builders
 import Mtg.Engine.Tests.Events.Common
@@ -448,9 +449,10 @@ section Phase59Item2EventAlignment
     (gUntInterp.object! u1).status.stun == 0 &&
     !(gUntInterp.object! u2).status.tapped
 
-  -- 2g. `Actions.returnOwnedCreaturesScheduleBirds` runs via pause-safe `returnOwnedCreaturesLoop`,
+  -- 2g. `theEaglesAreComing` kicked bounce+delayed trigger,
   --     `Choices.exileCardsLoop` & `ResolutionEffects.millOpponentsOnly` execute cleanly.
-  let gEagles := gUnt0.returnOwnedCreaturesScheduleBirds p0 #[u1, u2]
+  let gEagles :=
+    gUnt0.applyEffect p0 theEaglesAreComing.spellEffect.get! #[.permanent u1, .permanent u2] (kicked := true)
   let gMillOpps :=
     (insertObject g0 bear p1 (.library p1)).millOpponentsOnly #[p1] 1 (some testCause)
   let gExLoop := gUnt0.exileCardsLoop #[u1, u2] (cause := some testCause)

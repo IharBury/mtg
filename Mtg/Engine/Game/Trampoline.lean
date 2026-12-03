@@ -137,10 +137,6 @@ def finishAndGrantPriority (g : Game)
       else g
     g.runUntilIdleOrPrompt 0
 
-/-- Run pending tasks and suspended interpreter waits, then give priority when idle. -/
-def resumeSequenceThenPriority (g : Game) : Game :=
-  g.finishAndGrantPriority
-
 /-- Finish a `Pending.resolutionChoice` and let the trampoline continue through
 any open replacement, active resolution, or enclosing priority owner. -/
 def finishResolutionChoice (g : Game) : Game :=

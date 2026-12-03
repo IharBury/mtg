@@ -305,7 +305,8 @@ inductive AbilityRemoval where
   | none
   | all
   | loseIndestructible
-deriving DecidableEq, Inhabited, BEq
+  | loseKeywords (ks : Array KeywordAbility)
+deriving Inhabited, BEq
 
 /-- Layer 7a characteristic-defining ability or dynamic P/T effect (CR 604.3 / 613.4a). -/
 inductive PtCda where
@@ -1078,8 +1079,6 @@ inductive MoveBatchKind where
   | publicToHand (p : PlayerId) (maxLeft : Nat) (playerPutsStyle : Bool) (requirePublicZone : Bool := true)
   /-- Discard `(player, cardId)` pairs inside an open batch (`discardHandIdsLoop` / `discardMultiHandIdsLoop`). -/
   | discard (pairs : Array (PlayerId × ObjectId)) (logEach : Bool)
-  /-- Return each creature on the battlefield owned by `p` to hand, log, and schedule Bird Soldiers (`returnOwnedCreaturesLoop`). -/
-  | returnOwnedCreaturesForBirds (p : PlayerId) (srcId : Option ObjectId) (returnedCount : Nat := 0)
 deriving Inhabited, BEq
 
 /-- Deferred post-step continuation (`Continuations.runPostStep`) resumed after a CR 616.1
