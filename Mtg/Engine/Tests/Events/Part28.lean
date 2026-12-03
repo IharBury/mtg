@@ -8135,7 +8135,10 @@ section Phase22Regressions
     gCsOneAuto.stack.any (fun e => (gCsOneAuto.object! e.objectId).name == Catalog.countersculpt.name)
 
   -- 9. Non-indestructible `.loseKeywords` (`InstallEffect.lean` / `Layer56.lean`):
-  --    Losing flying removes flying while preserving vigilance (does not fall back to `.all`).
+  --    (a) Losing flying removes flying while preserving vigilance (does not fall back to `.all`).
+  --    (b) Losing keyword abilities with expanded triggers/activated abilities or specific ward costs
+  --        drops only the removed keywords' derived triggers, activated abilities, and matching ward costs
+  --        (preserving unrelated triggers, other ward costs like ward {1}, prowess, and cycling/equip).
   let angelDef : CardDef := {
     creature "P22 Angel" ManaCost.empty #[.angel] 3 3 with
     keywords := #[Keyword.flying, Keyword.vigilance]
@@ -8145,11 +8148,51 @@ section Phase22Regressions
   let gKwLost := gKw0.applyEffect p0
     (Effect.mkSpell .anyTarget (Instruction.loseKeywords (.target 0) #[Keyword.flying]))
     #[Target.permanent angelId]
+  let ward1 := CostSpec.ofGeneric 1
+  let ward2 := CostSpec.ofGeneric 2
+  let cyc2 := KeywordAbility.cycling none (CostSpec.ofGeneric 2)
+  let kwRichDef : CardDef := {
+    creature "P22 KwRich" ManaCost.empty #[.knight] 2 2 with
+    keywords := #[Keyword.exalted, Keyword.undying, .ward ward1, .ward ward2, Keyword.prowess, cyc2]
+  }
+  let eqKw := KeywordAbility.equip (.hasType .creature) (CostSpec.ofGeneric 1)
+  let eqDef : CardDef := {
+    name := "P22 Sword"
+    types := #[.artifact]
+    subtypes := #[.equipment]
+    keywords := #[eqKw]
+  }
+  let gRich0 := addPermanent (addPermanent g0 kwRichDef p0 p0) eqDef p0 p0
+  let richId := (gRich0.permanentsOf p0).find? (·.name == "P22 KwRich") |>.get!.id
+  let eqId := (gRich0.permanentsOf p0).find? (·.name == "P22 Sword") |>.get!.id
+  let gRichLostExW2 := gRich0.applyEffect p0
+    (Effect.mkSpell .anyTarget (Instruction.loseKeywords (.target 0) #[Keyword.exalted, .ward ward2]))
+    #[Target.permanent richId]
+  let gRichLostCyc := gRichLostExW2.applyEffect p0
+    (Effect.mkSpell .anyTarget (Instruction.loseKeywords (.target 0) #[cyc2]))
+    #[Target.permanent richId]
+  let gEqLost := gRich0.applyEffect p0
+    (Effect.mkSpell .permanent (Instruction.loseKeywords (.target 0) #[eqKw]))
+    #[Target.permanent eqId]
   let loseKwOk :=
     gKw0.hasKeyword (gKw0.object! angelId) (· == Keyword.flying) &&
     gKw0.hasKeyword (gKw0.object! angelId) (· == Keyword.vigilance) &&
     !gKwLost.hasKeyword (gKwLost.object! angelId) (· == Keyword.flying) &&
-    gKwLost.hasKeyword (gKwLost.object! angelId) (· == Keyword.vigilance)
+    gKwLost.hasKeyword (gKwLost.object! angelId) (· == Keyword.vigilance) &&
+    (gRich0.triggeredAbilities (gRich0.object! richId)).size == 2 &&
+    (gRich0.wardCostsOn (gRich0.object! richId)) == #[ward1, ward2] &&
+    (gRich0.activatedAbilitiesOf (gRich0.object! richId)).size == 1 &&
+    (gRich0.prowessTriggers (gRich0.object! richId)).size == 1 &&
+    !gRichLostExW2.hasKeyword (gRichLostExW2.object! richId) (· == Keyword.exalted) &&
+    gRichLostExW2.hasKeyword (gRichLostExW2.object! richId) (· == Keyword.undying) &&
+    (gRichLostExW2.triggeredAbilities (gRichLostExW2.object! richId)).size == 1 &&
+    (gRichLostExW2.wardCostsOn (gRichLostExW2.object! richId)) == #[ward1] &&
+    (gRichLostExW2.activatedAbilitiesOf (gRichLostExW2.object! richId)).size == 1 &&
+    (gRichLostExW2.prowessTriggers (gRichLostExW2.object! richId)).size == 1 &&
+    (gRichLostCyc.activatedAbilitiesOf (gRichLostCyc.object! richId)).isEmpty &&
+    (gRich0.activatedAbilitiesOf (gRich0.object! eqId)).size == 1 &&
+    !gEqLost.hasKeyword (gEqLost.object! eqId) (· == eqKw) &&
+    (gEqLost.activatedAbilitiesOf (gEqLost.object! eqId)).isEmpty
 
   -- 10. `orderObjects` (`onTop := true`) library owner when `chooser != p`:
   --     Inspecting opponent's top 2 cards with `chooser := .you`, `action := .none`, `rest := .topAnyOrder`
@@ -8187,13 +8230,44 @@ section Phase22Regressions
     (gOrdDeclined.player p0).library == p0LibBefore &&
     p1LibDeclined == p1LibBefore
 
+  -- 11. CR 101.4 / 121.2c / 805.6–7: Multi-player `.drawCards` uses `apnapOrder` (shared-turn team order).
+  --     With interleaved 2HG seats `(p0, p2)` active team vs `(p1, p3)` opposing team, targeting `(p1, p2)`
+  --     with `gleamingSplendor` draws active teammate `p2` BEFORE opponent `p1`.
+  let p2 : PlayerId := ⟨2⟩
+  let p3 : PlayerId := ⟨3⟩
+  let g2hg0 : Game :=
+    match Start.start {
+      seats := #[
+        { name := "P0", deck := testRedDeck, teammate := some p2 },
+        { name := "P1", deck := testGreenDeck, teammate := some p3 },
+        { name := "P2", deck := testRedDeck, teammate := some p0 },
+        { name := "P3", deck := testGreenDeck, teammate := some p1 }
+      ]
+      format := .constructed
+      seed := 222
+      startingPlayer := some 0
+    } with
+    | .ok g => keepOpeningHands g 30
+    | .error e => panic! e
+  let pre2hgDrawIdx := g2hg0.events.size
+  let g2hgDrawn :=
+    g2hg0.applyAbilityEffect p0 Catalog.gleamingSplendor.activatedAbilities[0]!.effect
+      #[.player p1, .player p2] none
+  let drawOrder2hg := (g2hgDrawn.events.extract pre2hgDrawIdx g2hgDrawn.events.size).filterMap fun e =>
+    match e.change with
+    | .rules (.zone (.moved _ _ (.library _) (.hand pl) (.draw _) ..)) => some pl
+    | _ => none
+  let apnapDraw2hgOk := drawOrder2hg == #[p2, p1]
+
   mustHold "p22_forsaken" forsakenOk &&
   mustHold "p22_linkedRemap" linkedRemapOk &&
   mustHold "p22_countersculpt" countersculptOk &&
   mustHold "p22_loseKeywords" loseKwOk &&
   mustHold "p22_orderTopOwner" orderTopOwnerOk &&
+  mustHold "p22_apnapDraw2hg" apnapDraw2hgOk &&
   mustHold "p22.block2.replay" (replayOk #[
-    gLkRev, gCsHandChosen, gCsBfChosen, gCsOneAuto, gKwLost, gOrdReordered, gOrdDeclined
+    gLkRev, gCsHandChosen, gCsBfChosen, gCsOneAuto, gKwLost,
+    gRichLostExW2, gRichLostCyc, gEqLost, gOrdReordered, gOrdDeclined, g2hgDrawn
   ])
 
 end Phase22Regressions

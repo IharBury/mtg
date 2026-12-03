@@ -988,7 +988,7 @@ def execPlayer (g : Game) (ctx : InterpCtx) (op : PlayerOp) :
   | .drawCards whoExpr amtExpr =>
     let rawPids := EvalExpr.evalPlayer g env whoExpr
     let pids :=
-      if rawPids.size > 1 then g.playersInOrderFrom g.activePlayer (fun pl => rawPids.contains pl.id)
+      if rawPids.size > 1 then g.apnapOrder.filter rawPids.contains
       else rawPids
     if pids.isEmpty && whoExpr == .controllerOf .attachedHost then
       (g.logMsg "The enchanted creature has left. No card is drawn.", none, #[])

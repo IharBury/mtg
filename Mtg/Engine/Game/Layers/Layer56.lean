@@ -958,16 +958,42 @@ private def evalLayer6Aux (g : Game) (needStaticsTs : Bool) (mode : Layer6Mode) 
             { cur with kw := cur.kw.filter (· != Keyword.indestructible) }
           else cur
         | .loseKeywords ks =>
-          if o.isOnBattlefield && trackKw then
+          if trackKw then
             let kwMatchesRemoved (removed k : KeywordAbility) : Bool :=
               match removed, k with
               | .hexproof none, .hexproof _ => true
-              | .ward _, .ward _ => true
+              | .ward c1, .ward c2 => c1.items.isEmpty || c1 == c2
               | a, b => a == b
-            { cur with
-              kw := cur.kw.filter fun k => !ks.any (fun r => kwMatchesRemoved r k)
-              wards := if ks.any (fun | .ward _ => true | _ => false) then #[] else cur.wards
-              prowessCount := if ks.contains Keyword.prowess then 0 else cur.prowessCount }
+            let (keptKw, removedKw) :=
+              cur.kw.foldl (fun (kept, rem) k =>
+                if ks.any (fun r => kwMatchesRemoved r k) then (kept, rem.push k)
+                else (kept.push k, rem)) (#[], #[])
+            if removedKw.isEmpty then cur
+            else
+              let removeMultiset {α : Type} [BEq α] (xs toRemove : Array α) : Array α :=
+                if toRemove.isEmpty then xs
+                else
+                  toRemove.foldl (fun acc r =>
+                    match acc.findIdx? (· == r) with
+                    | some idx => acc.eraseIdx! idx
+                    | none => acc) xs
+              let removedWards := KeywordAbility.wardCosts removedKw
+              let removedActAll := (KeywordAbility.expandAll removedKw).activatedAbilities
+              let removedAct := if isFull then removedActAll else removedActAll.filter (·.isEquip)
+              let removedTrigs :=
+                if isFull then
+                  expandedKeywordTriggers removedKw ++
+                    (if removedKw.any (fun | .impending .. => true | _ => false) then
+                      #[TriggeredAbility.impendingEndStep]
+                     else #[])
+                else #[]
+              let removedProwess := if isFull then KeywordAbility.prowessCount removedKw else 0
+              { cur with
+                kw := keptKw
+                triggers := removeMultiset cur.triggers removedTrigs
+                activated := removeMultiset cur.activated removedAct
+                wards := removeMultiset cur.wards removedWards
+                prowessCount := cur.prowessCount - removedProwess }
           else cur
         | .all => {}
       let nextGranted :=
