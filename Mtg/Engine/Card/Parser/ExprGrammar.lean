@@ -1844,7 +1844,7 @@ partial def parseConditionWith (opts : CondParseOpts) (raw : String) : Option Co
       return some (.not (.exists (.filter .this (.hasType .creature))))
     if l.contains "excess damage was dealt" && l.contains "this way" then
       return some (.cmp .gt (.stepMetric .excessDamage stepVar) (.const 0))
-    if l == "they do" || l == "that player does" || l == "that opponent does" then
+    if l == "you do" || l == "they do" || l == "that player does" || l == "that opponent does" then
       return some (.stepSucceeded stepVar)
     if let some drawRest := slI.dropPrefixLow? "you draw " then
       if let some nStr := dropSuffixCI? drawRest " or more cards this way" then

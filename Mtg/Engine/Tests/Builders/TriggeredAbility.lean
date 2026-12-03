@@ -324,7 +324,7 @@ def onTokenYouControlEntersBelladonna : TriggeredAbility :=
 def onEnterBolgMaySacrifice : TriggeredAbility :=
   mkTrigger .thisEnters Effect.triggerBolgMaySacrifice
 def onBolgDealSacrificedPower : TriggeredAbility :=
-  mkTrigger .youSacrificeOtherCreature Effect.triggerBolgDealSacrificedPower (word := .when)
+  mkTrigger .youSacrificeOtherCreature (Effect.triggerBolgDealSacrificedPower ⟨1⟩) (word := .when)
 def onEquippedAttacksCreateSpirits : TriggeredAbility :=
   mkTrigger .equippedAttacks Effect.triggerCreateSpiritsForEquipped
 def onCombatDamageCreateTreasuresEqualPlayerArtifacts : TriggeredAbility :=

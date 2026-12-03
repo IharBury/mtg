@@ -24,11 +24,19 @@ def targetsAllIllegalForSpec (g : Game) (controller : PlayerId)
     let chosenPositions : Array Nat :=
       if !spec.isMultiSlot then #[]
       else (List.range spec.totalPositions).toArray.filter (fun s => !skippedOptionalSlots.contains s)
+    let announcedSlots : Array (Array Target) := Id.run do
+      let mut out : Array (Array Target) := Array.replicate spec.slots.size #[]
+      for i in [0:targets.size] do
+        let pos := chosenPositions[i]?.getD i
+        let si := spec.slotIndexOfPos pos
+        if si < out.size then
+          out := out.set! si (out[si]!.push targets[i]!)
+      return out
     let survivingPairs : Array (Nat × Target) :=
       (List.range targets.size).toArray.filterMap fun i =>
         let t := targets[i]!
         let pos := chosenPositions[i]?.getD i
-        let legal := g.legalTargetsForSlot controller (spec.slotAtPos pos) sourceId stackSelfId
+        let legal := g.legalTargetsForSlot controller (spec.slotAtPos pos) sourceId stackSelfId announcedSlots
         if legal.contains t then some (pos, t) else none
     if survivingPairs.isEmpty then true
     else

@@ -676,12 +676,32 @@ def sequenceAllTargetsIllegal (g : Game) (controller : PlayerId) (effect : Effec
     (targets : Array Target) (sourceId : Option ObjectId := none) : Bool :=
   let spec := effect.effectiveTargetSpec
   let stackSelf := g.resolvingAbility.orElse (fun _ => g.resolvingSpell)
+  let announcedSlots : Array (Array Target) := Id.run do
+    let skipped := g.resolvingSkippedSlots
+    let mut ann : Array (Array Target) := #[]
+    let mut apos : Nat := 0
+    for i in [0:spec.slots.size] do
+      let slot := spec.slots[i]!
+      if skipped.contains i then
+        ann := ann.push #[]
+      else
+        let maxTake : Nat :=
+          if i + 1 == spec.slots.size then targets.size - apos
+          else
+            match slot.count with
+            | .exact n | .upTo n => n
+            | .between _ hi => hi
+            | .anyNumber | .exactX | .upToX => targets.size - apos
+        let take := min maxTake (targets.size - apos)
+        ann := ann.push (targets.extract apos (apos + take))
+        apos := apos + take
+    return ann
   effect.requiresTarget &&
     !((effect.allowsZeroTargets || spec.allowsZero) && targets.isEmpty) &&
     (targets.isEmpty ||
       targets.all fun t =>
         spec.slots.all fun slot =>
-          !(g.legalTargetsForSlot controller slot sourceId stackSelf).contains t)
+          !(g.legalTargetsForSlot controller slot sourceId stackSelf announcedSlots).contains t)
 
 def logIllegalSequenceTargets (g : Game) (targets : Array Target) : Game :=
   if targets.isEmpty then

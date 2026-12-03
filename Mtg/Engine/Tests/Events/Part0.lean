@@ -2372,9 +2372,9 @@ across all constituent moves, transforms, and continuous-effect creations
     drainPlanRawCauses.all isClassifiedNonOneShot &&
     gDrainPlanRaw.nextEffectId == gDmgSetup.nextEffectId &&
     drainPlanResCauses.size == 3 &&
-    drainPlanResCauses[0]! != drainPlanResCauses[1]! &&
-    drainPlanResCauses[1]! == drainPlanResCauses[2]! &&
-    (match drainPlanResCauses[1]! with | .oneShotEffect (some _) (some _) (some _) => true | _ => false)
+    drainPlanResCauses[0]! == drainPlanResCauses[1]! &&
+    drainPlanResCauses[1]! != drainPlanResCauses[2]! &&
+    (match drainPlanResCauses[0]! with | .oneShotEffect (some _) (some _) (some _) => true | _ => false)
 
 /- `EffectId` `⟨0⟩` is a valid effect identifier (`Game.nextEffectId` starts at
 `0`), while `Option EffectId := none` on `EventCause.oneShotEffect` allocates a

@@ -687,5 +687,109 @@ namespace Mtg.Engine
   (effDelayed.toOracle { capitalize := true }).contains "Destroy target artifact" &&
     (effGranted.toOracle { capitalize := true }).contains "Destroy target artifact"
 
+/-! ### Phase 19: Deduplicated `PrintOracle` Rendering & Total `Effect` Walkers -/
+
+-- Unified `printReplSpec` distinguishes static `"dealt to"` from one-shot `"dealt by"` (`amt? = none`)
+-- and `"dealt to"` (`amt? = some amt`), and routes emblem / granted static `.replacement` through static mode.
+#guard
+  let creaturesYouCtrl : ObjectFilter := { zones := .battlefield, pred := .all #[.hasType .creature, .controlledBy .you] }
+  let staticSelf := (StaticAbility.replacement none (.preventDamage .self none)).toOracle {}
+  let staticScope := (StaticAbility.replacement none (.preventDamage (.matching creaturesYouCtrl) none)).toOracle {}
+  let oneShotAll := Effect.toOracle { capitalize := true } {
+    body := .installEffect (.applyReplacement .untilEndOfTurn (.preventDamage (.matching creaturesYouCtrl) none))
+  }
+  let oneShotNext := Effect.toOracle { capitalize := true } {
+    body := .installEffect (.applyReplacement .untilEndOfTurn (.preventDamage .self (some (.const 3))))
+  }
+  let emblemTxt := Effect.toOracle { capitalize := true } {
+    body := .create (.emblem .you {
+      staticAbilities := #[.replacement none (.preventDamage .self none)]
+      triggeredAbilities := #[], activatedAbilities := #[]
+    })
+  }
+  let tokenStaticTxt := TokenSpec.oracleNoun (.custom {
+    name? := some "Wardstone", types := #[.artifact]
+    abilities := #[.static (.replacement none (.preventDamage .self none))]
+  })
+  staticSelf == "Prevent all damage that would be dealt to this." &&
+    staticScope.contains "dealt to creatures you control" &&
+    oneShotAll.contains "dealt by" &&
+    oneShotNext.contains "next 3 damage that would be dealt to" &&
+    emblemTxt.contains "dealt to" && !emblemTxt.contains "dealt by" &&
+    tokenStaticTxt.contains "dealt to" && !tokenStaticTxt.contains "dealt by"
+
+-- `printTriggeredAbility` preserves `interveningIf?` even when the body itself begins with `"if "`.
+#guard
+  let trig : TriggeredAbility := {
+    word := .at
+    pattern := .stepYourUpkeep
+    interveningIf? := some (.exists (.inZones .battlefield (.all #[.hasType .artifact, .controlledBy .you])))
+    effect := {
+      body := .ifCond (.cmp .ge (.playerMetric .life .you) (.const 10)) (Instruction.drawFixed 1) .noop
+    }
+  }
+  let txt := ToOracle.toOracle {} trig
+  txt.contains "if there is an artifact you control" &&
+    txt.contains "if your life total is 10 or greater" &&
+    txt.contains "draw a card" &&
+    (txt.splitOn "if ").length >= 3
+
+-- Modal `printActivatedAbility` uses `ModalSpec.modalHeader` (e.g., `"Choose two —"` instead of hardcoding `"Choose one —"`).
+#guard
+  let modalAct : ActivatedAbility := {
+    cost := CostSpec.tapOnly
+    effect := {
+      body := .chooseModes {
+        minModes := .const 2, maxModes := .const 2
+        modes := #[
+          { body := Instruction.drawFixed 1 },
+          { body := Instruction.gainLifeFixed 2 },
+          { body := Instruction.scryFixed 1 }
+        ]
+      }
+    }
+  }
+  let txt := ToOracle.toOracle {} modalAct
+  txt.contains "Choose two —" && !txt.contains "Choose one —"
+
+-- `printGrantedAbilityQuote?` emits `"Equipped creature ..."` only for `scopeEquippedCreature`,
+-- rendering other scopes faithfully (e.g., `"Other creatures you control get +1/+1."`).
+#guard
+  let otherCreaturesScope : ObjectFilter := {
+    zones := .battlefield
+    pred := .all #[.otherThan .this, .hasType .creature, .controlledBy .you]
+  }
+  let lordTok := TokenSpec.oracleNoun (.custom {
+    name? := some "Banner", types := #[.creature], power? := some (.const 1), toughness? := some (.const 1)
+    abilities := #[.static (.continuous none otherCreaturesScope (.modifyPT (.const 1) (.const 1)))]
+  })
+  let equipTok := TokenSpec.oracleNoun (.custom {
+    name? := some "Blade", types := #[.artifact], subtypes := #[.equipment]
+    abilities := #[.static (.continuous none StaticAbility.scopeEquippedCreature (.modifyPT (.const 2) (.const 0)))]
+  })
+  !lordTok.contains "Equipped creature" && lordTok.contains "+1/+1" &&
+    equipTok.contains "Equipped creature gets +2/+0"
+
+-- Total `AstFold`/`ExprFold` walkers in `Effect.lean` (`couldAddMana`, `objExprReadsLibrary`,
+-- `movesToOrFromLibrary`) traverse nested control flow while respecting predicate/zone-owner/child skips.
+#guard
+  let addC : Instruction := .player (.addMana .you { spec := .fixed #[.colorless] })
+  let draw1 : Instruction := .player (.drawCards .you (.const 1))
+  let libCountPred : ObjectPred :=
+    .stat .power .eq (.aggregate .count .one (.inZones .yourLibrary .anyObject))
+  let grantedMana : Instruction :=
+    .installEffect (.applyContinuous .untilEndOfTurn .this (.grantActivated #[{
+      cost := CostSpec.tapOnly, effect := { body := addC }
+    }]))
+  Instruction.couldAddMana (.unlessPays .you (CostSpec.ofGeneric 1) (.forEach (.eachPlayer .you) ⟨0⟩ addC)) &&
+    !Instruction.couldAddMana grantedMana &&
+    Instruction.movesToOrFromLibrary (.moveZone (.union #[.this, .topOfLibrary .you (.const 1)]) .exile .exile {}) &&
+    !Instruction.movesToOrFromLibrary (.moveZone (.inZones .battlefield libCountPred) .exile .exile {}) &&
+    Instruction.movesToOrFromLibrary (.unlessPays .you (CostSpec.ofGeneric 1) (.forEach (.eachPlayer .you) ⟨0⟩ draw1)) &&
+    !Instruction.movesToOrFromLibrary (.player (.scry .you (.const 2))) &&
+    !Instruction.movesToOrFromLibrary (.installEffect (.createDelayedTrigger {
+      pattern := .stepEachEndStep, effect := { body := draw1 }
+    }))
+
 end Mtg.Engine
 

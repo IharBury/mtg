@@ -444,7 +444,14 @@ def legalProposedTargets (g : Game) (p : PlayerId) (o : GameObject) : Array Targ
               if grp.contains (priorPos[idx]?.getD idx) then
                 out := out.push already[idx]!
         return out
-  let legal := (g.legalTargetsForSlot p slot selfSource selfStackId).filter (fun t => !forbidden.contains t)
+  let priorSlots : Array (Array Target) := Id.run do
+    let mut out : Array (Array Target) := Array.replicate spec.slots.size #[]
+    for idx in [0:already.size] do
+      let si := spec.slotIndexOfPos (priorPos[idx]?.getD idx)
+      if si < out.size then
+        out := out.set! si (out[si]!.push already[idx]!)
+    return out
+  let legal := (g.legalTargetsForSlot p slot selfSource selfStackId priorSlots).filter (fun t => !forbidden.contains t)
   let priorChosen : Array (Nat × Target) :=
     (List.range already.size).toArray.map (fun idx => (priorPos[idx]?.getD idx, already[idx]!))
   let constraintGrps := spec.constraintPosGroups
@@ -478,7 +485,7 @@ def legalProposedTargets (g : Game) (p : PlayerId) (o : GameObject) : Array Targ
         for s in remPositions do
           let si := spec.slotIndexOfPos s
           if cache[si]?.join.isNone then
-            cache := cache.set! si (some (g.legalTargetsForSlot p (spec.slotAtPos s) selfSource selfStackId))
+            cache := cache.set! si (some (g.legalTargetsForSlot p (spec.slotAtPos s) selfSource selfStackId priorSlots))
         return cache
       let remainingPos : List (Nat × Array Target) :=
         remPositions.map fun s => (s, (slotCands[spec.slotIndexOfPos s]?.join).getD #[])
@@ -641,6 +648,18 @@ def targetLogName (g : Game) : Target → String
     | some o => g.name o
     | none => toString oid
 
+/-- Bucket `targets` into `spec.slots` indices using `posIndices` so cross-slot
+filters such as `controlledBy (.opponent, .matchesExpr (.target 0))` see prior
+slots during validation and retargeting. -/
+def targetSlotsForPosIndices (spec : TargetSpec) (posIndices : Array Nat)
+    (targets : Array Target) : Array (Array Target) := Id.run do
+  let mut out : Array (Array Target) := Array.replicate spec.slots.size #[]
+  for idx in [0:Nat.min targets.size posIndices.size] do
+    let si := spec.slotIndexOfPos posIndices[idx]!
+    if si < out.size then
+      out := out.set! si (out[si]!.push targets[idx]!)
+  return out
+
 /-- Whether `candidate` is a legal complete target array for stack entry `e` /
 `obj` with targeting shape `spec` (CR 115.3 / 115.7a,d / 707.10c): preserves
 target count, satisfies each non-skipped slot's `slotAtPos`, enforces CR 115.3
@@ -657,12 +676,13 @@ def validTargetArrayForEntry (g : Game) (e : StackEntry) (obj : GameObject)
     let posIndices : Array Nat :=
       if e.skippedOptionalSlots.isEmpty then (List.range candidate.size).toArray
       else ((List.range totalPos).filter (fun s => !e.skippedOptionalSlots.contains s)).toArray
+    let candidateSlots := targetSlotsForPosIndices spec posIndices candidate
     let slotsOk :=
       posIndices.size == candidate.size &&
         (List.range candidate.size).all fun idx =>
           let pos := posIndices[idx]!
           (allowUnchangedIllegal && candidate[idx]! == e.targets[idx]!) ||
-            (g.legalTargetsForSlot e.controller (spec.slotAtPos pos) selfSource selfStackId).contains candidate[idx]!
+            (g.legalTargetsForSlot e.controller (spec.slotAtPos pos) selfSource selfStackId candidateSlots).contains candidate[idx]!
     let distinctOk :=
       if spec.isSingleSlot then
         candidate.toList.eraseDups.length == candidate.size

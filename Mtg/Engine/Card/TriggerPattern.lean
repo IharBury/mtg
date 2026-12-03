@@ -264,6 +264,7 @@ inductive TriggerPattern where
       (fromZone? : Option ZoneKind := none) (manaSpent? : Option ManaSpentPred := none)
       (mustBePrepared : Bool := false) (nthOfFilter? : Option Nat := none)
       (targets? : Option RecipientFilter := none)
+      (manaSymbolColor? : Option Color := none)
   /-- A player activates an ability of a matching source (CR 602 / 605.1b). -/
   | activateAbility (activator : PlayerFilter) (source : ObjectPred := .anyObject)
       (kind : ActivatedTriggerKind := .any)
@@ -379,7 +380,7 @@ def defaultWord : TriggerPattern → TriggerWord
   | .zoneChange (.sameAs .this) _ _ _ _
   | .zoneChange (.all #[.sameAs .this, .hasType .creature]) _ _ _ _
   | .zoneChange (.sameAs .attachedHost) _ (.inZones { zones := #[.graveyard], .. }) _ _
-  | .castSpell _ (.sameAs .this) _ _ _ _ _
+  | .castSpell _ (.sameAs .this) _ _ _ _ _ _
   | .spellCountered (.sameAs .this)
   | .discard _ (.sameAs .this) _
   | .putCounters none (some .lore) (.sameAs .this)
@@ -447,9 +448,9 @@ def label : TriggerPattern → String
   | .damageDealt _ _ _ _ _ => "damage trigger"
   | .gainLife _ => "gain-life trigger"
   | .loseLife _ => "lose-life trigger"
-  | .castSpell _ (.sameAs .this) _ _ _ _ _ => "cast trigger"
-  | .castSpell _ _ _ (some .fromTreasure) _ _ _ => "treasure-cast trigger"
-  | .castSpell _ _ _ _ _ _ _ => "cast trigger"
+  | .castSpell _ (.sameAs .this) _ _ _ _ _ _ => "cast trigger"
+  | .castSpell _ _ _ (some .fromTreasure) _ _ _ _ => "treasure-cast trigger"
+  | .castSpell _ _ _ _ _ _ _ _ => "cast trigger"
   | .activateAbility _ _ (.loyalty _) => "loyalty trigger"
   | .activateAbility _ _ _ => "activate-ability trigger"
   | .becomesTarget .playerOrPermanent _ _ => "you-target trigger"
@@ -754,7 +755,7 @@ def renderClause (ctx : PrintCtx) (grouping : BatchGrouping := .perOccurrence)
       s!"{s} {v} {dmg} to {recS}{turnS}"
   | .gainLife who => s!"{playerClause ctx who} {pluralVerb who "gains" "gain"} life"
   | .loseLife who => s!"{playerClause ctx who} {pluralVerb who "loses" "lose"} life"
-  | .castSpell caster sp fromZ? manaSpent? prep nth? tgt? =>
+  | .castSpell caster sp fromZ? manaSpent? prep nth? tgt? manaSym? =>
     let w := playerClause ctx caster
     let v := pluralVerb caster "casts" "cast"
     if sp == .sameAs .this then s!"{w} {v} this spell"
@@ -796,6 +797,10 @@ def renderClause (ctx : PrintCtx) (grouping : BatchGrouping := .perOccurrence)
           let stripped := if spS.startsWith "a " then (spS.drop 2).copy else if spS.startsWith "an " then (spS.drop 3).copy else spS
           s!"{poss} {n}th {stripped} each turn"
         | none => spS
+      let manaSymS :=
+        match manaSym? with
+        | some c => s!" with one or more {c.englishName} mana symbols in its mana cost"
+        | none => ""
       let fromS :=
         match fromZ? with
         | some .hand => if caster == PlayerFilter.you then " from your hand" else " from their hand"
@@ -819,7 +824,7 @@ def renderClause (ctx : PrintCtx) (grouping : BatchGrouping := .perOccurrence)
         | some .fromSource => ", if mana produced by this permanent was spent to cast it"
         | some (.ofColor c) => s!", if {c.englishName} mana was spent to cast it"
         | _ => ""
-      s!"{w} {v} {spS}{fromS}{tgtS}{manaS}"
+      s!"{w} {v} {spS}{manaSymS}{fromS}{tgtS}{manaS}"
   | .activateAbility act src kind =>
     let w := playerClause ctx act
     let v := pluralVerb act "activates" "activate"

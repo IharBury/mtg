@@ -687,11 +687,13 @@ private structure EffectLoopState where
   steps : Array (Option VarId × Instruction)
   idx : Nat
 
-private def condHasCastPred : Condition → Bool
-  | .castPred _ => true
-  | .all cs | .any cs => cs.attach.any fun ⟨c, _⟩ => condHasCastPred c
-  | .not c => condHasCastPred c
-  | _ => false
+private def condHasCastPredFold : ExprFold Bool := {
+  shortCircuit := id
+  onCondition := fun c acc => acc || match c with | .castPred _ => true | _ => false
+}
+
+def condHasCastPred (c : Condition) : Bool :=
+  condHasCastPredFold.foldCondition false c
 
 private def applyInsteadStep (cond : Condition) (altBody : Instruction) (altTargets : TargetSpec)
     (steps : Array (Option VarId × Instruction)) (ctx : DiscourseCtx) :
@@ -707,10 +709,17 @@ private def applyInsteadStep (cond : Condition) (altBody : Instruction) (altTarg
   else
     (#[(none, .ifCond cond altBody (assembleBoundSteps steps))], ctx')
 
-private def keepTypesOnAnim : ContinuousModification → ContinuousModification
-  | .modifyTypes tm => .modifyTypes { tm with mode := if tm.mode == .set then .add else tm.mode }
-  | .all ms => .all (ms.attach.map fun ⟨m, _⟩ => keepTypesOnAnim m)
-  | m => m
+private def keepTypesOnAnimTransform : AstTransform := {
+  onContinuousModPost := fun
+    | .modifyTypes tm => .modifyTypes { tm with mode := if tm.mode == .set then .add else tm.mode }
+    | m => m
+  onActivatedAbility? := some
+  onTriggeredAbility? := some
+  onDelayedTriggerSpec? := some
+}
+
+def keepTypesOnAnim (m : ContinuousModification) : ContinuousModification :=
+  keepTypesOnAnimTransform.mapContinuousModification m
 
 /-- Multi-sentence idioms, library inspect/search sequences, multi-sentence
 reflexive/delayed triggers, and `instead choose` target alt-domains (Sections 2a0–2e). -/
@@ -931,11 +940,24 @@ private def tryParseMultiSentenceIdiom? (qp : QuotedAbilityParsers) (opts : Effe
     let s1 := lower (cleanClause sents[idx + 1]!)
     let s2 := lower (cleanClause sents[idx + 2]!)
     if s1 == "they reveal their hand" && s2.startsWith "you may exile a nonland card from their hand or the chosen creature until " then
-      let (_, ctx1) := ctx.pushTargetSlot { domain := .player .opponent, count := .upTo 1 }
+      let (_, ctx1) := ctx.pushTargetSlot { domain := .player .opponent, count := .exact 1 }
+      let (_, ctx2) := ctx1.pushTargetSlot {
+        domain := .object .battlefield (.all #[
+          .hasType .creature,
+          .controlledBy { relation := .opponent, pred := .matchesExpr (.target 0) }
+        ])
+        count := .upTo 1
+      }
+      let nonlandPred : ObjectPred :=
+        (parseNounPhrase "nonland card").map (·.filter.pred) |>.getD (.not (.hasType .land))
+      let ch : MoveChoiceSpec := { chooser := .controller, count := .exact (.const 1) }
+      let pool : ObjectExpr := .union #[.inZones (.handOf (.target 0)) nonlandPred, .target 1]
       return some {
-        ctx := ctx1
+        ctx := { ctx2 with lastPlayer? := some (.target 0) }
         steps := steps.push (none, .player (.reveal (.target 0) (.inZones (.handOf (.target 0)) .anyObject)))
-                      |>.push (none, Instruction.ifThen (.exists .this) (Instruction.exile (.target 1) { exileUntilSourceLeaves := true }))
+                      |>.push (none, .optional .you none
+                        (.moveZone pool .exile .exile { choice? := some ch, exileUntilSourceLeaves := true })
+                        .noop)
         idx := idx + 3
       }
 
@@ -961,11 +983,11 @@ private def tryParseMultiSentenceIdiom? (qp : QuotedAbilityParsers) (opts : Effe
               if lower whatClean == "card" then .anyObject
               else (parseNounPhrase whatClean).map (·.filter.pred) |>.getD .anyObject
             let ch : MoveChoiceSpec := { chooser := .controller, count := .exact (.const 1) }
-            let body := Instruction.seq #[
-              .moveZone (.inZones (.handOf who) pred) .exile .exile { choice? := some ch },
-              .player (.drawCards who (.const 1))
-            ]
-            return some { st with steps := steps.push (none, .optional .you none body .noop), idx := idx + 2 }
+            let (vEx, ctx1) := ctx.allocVar
+            let body := Instruction.bind vEx
+              (.moveZone (.inZones (.handOf who) pred) .exile .exile { choice? := some ch })
+              (.ifCond (.stepSucceeded vEx) (.player (.drawCards who (.const 1))) .noop)
+            return some { ctx := ctx1, steps := steps.push (none, .optional .you none body .noop), idx := idx + 2 }
 
   -- 2c6. 4-sentence `Vulcan Mind-Meld`
   if sLow == "target opponent looks at the top card of your library, then exiles it face down" && idx + 3 < sents.size then
@@ -1084,7 +1106,7 @@ private def tryParseMultiSentenceIdiom? (qp : QuotedAbilityParsers) (opts : Effe
     for k in [idx + 1 : sents.size] do
       reflSents := reflSents.push (cleanClause sents[k]!)
     let reflJoined := String.intercalate ". " reflSents.toList
-    if let some reflEff := recParse reflJoined { cardName, isTrigger := true } then
+    if let some reflEff := recParse reflJoined { cardName, isTrigger := true, initNextVarIdx := ctx.nextVarIdx } then
       let v := ctx.lastActionVar?.getD ⟨0⟩
       let cond : Condition :=
         match filt? with
@@ -1105,7 +1127,8 @@ private def tryParseMultiSentenceIdiom? (qp : QuotedAbilityParsers) (opts : Effe
         bodySents := bodySents.push (cleanClause sents[k]!)
       let bodyJoined := String.intercalate ". " bodySents.toList
       if let some bodyEff := recParse bodyJoined {
-        cardName, isTrigger := true, initLastActionVar? := ctx.lastActionVar?, initLastSubject? := ctx.lastSubject?
+        cardName, isTrigger := true, initLastActionVar? := ctx.lastActionVar?,
+        initLastSubject? := ctx.lastSubject?, initNextVarIdx := ctx.nextVarIdx
       } then
         let isOneShot := sl.startsWithLow "at the beginning of the next " || sl.startsWithLow "when you next "
         return some {
@@ -1352,7 +1375,7 @@ private def tryParseOptionalPair? (qp : QuotedAbilityParsers) (opts : EffectPars
         else reflStr
       let extraR := if reflFull != reflStr then 1 else 0
       if let some cost0 := parsedCost? then
-        if let some reflEff := recParse reflFull { cardName, isTrigger := true } then
+        if let some reflEff := recParse reflFull { cardName, isTrigger := true, initNextVarIdx := ctx.nextVarIdx } then
           let isModalRefl := match reflEff.body with | .chooseModes _ => true | _ => false
           let (cost, reflInstr) : CostSpec × Instruction :=
             if reflEff.targets.isEmpty && !isModalRefl then
@@ -1372,10 +1395,10 @@ private def tryParseOptionalPair? (qp : QuotedAbilityParsers) (opts : EffectPars
               | _ => (cost0, mkReflexiveWhenYouDo reflEff)
           return some { st with steps := steps.push (none, .optional .you (some cost) reflInstr .noop maxTimes), idx := idx + 2 + extraR }
       if let some (actInstr, b1, ctx1) := parseSingleClause qp ctx mayBody then
-        let (v1?, _) := if b1 then let (v, c) := ctx1.allocVar; (some v, c) else (none, ctx1)
-        if let some reflEff := recParse reflFull { cardName, isTrigger := true } then
+        let (v1?, ctx2) := if b1 then let (v, c) := ctx1.allocVar; (some v, c) else (none, ctx1)
+        if let some reflEff := recParse reflFull { cardName, isTrigger := true, initNextVarIdx := ctx2.nextVarIdx } then
           let combined := assembleBoundSteps #[(v1?, actInstr), (none, mkReflexiveWhenYouDo reflEff)]
-          return some { ctx := ctx1, steps := steps.push (none, .optional .you none combined .noop maxTimes), idx := idx + 2 + extraR }
+          return some { ctx := ctx2, steps := steps.push (none, .optional .you none combined .noop maxTimes), idx := idx + 2 + extraR }
     else if let some elseStr := (nxtSl.dropPrefixLow? "if you don't, ").orElse (fun _ => nxtSl.dropPrefixLow? "otherwise, ") then
       if let some (actInstr, _, ctx1) := parseSingleClause qp ctx mayBody then
         if let some (elseInstr, eb, ctx2) := parseSingleClause qp ctx1 elseStr then
@@ -1768,13 +1791,18 @@ private def tryFoldPostStepModifier? (qp : QuotedAbilityParsers) (opts : EffectP
         sLow == "at the beginning of the next end step, exile it" ||
         sLow == "at the beginning of the next end step, exile them" ||
         sLow == "exile it at end of combat" || sLow == "exile them at end of combat" ||
-        sLow == "exile that token at end of combat" || sLow == "exile those tokens at end of combat" then
+        sLow == "exile that token at end of combat" || sLow == "exile those tokens at end of combat" ||
+        sLow == "sacrifice it at end of combat" || sLow == "sacrifice them at end of combat" ||
+        sLow == "sacrifice that token at end of combat" || sLow == "sacrifice those tokens at end of combat" then
+      let isSac := sLow.contains "sacrifice "
+      let isEoc := sLow.contains "end of combat"
       let da? : Option DelayedTokenAction :=
-        if sLow.contains "end of combat" then some .exileAtEndOfCombat
-        else if sLow.contains "exile " then some .exileAtEndStep
+        if isEoc && !isSac then some .exileAtEndOfCombat
+        else if !isSac then some .exileAtEndStep
         else if let some (_, uStr) := sl.splitFirstLow? " unless " then
           (parseInstrCondition? uStr cardName (some ctx)).map .sacrificeAtEndStepUnless
-        else some .sacrificeAtEndStep
+        else if !isEoc then some .sacrificeAtEndStep
+        else none
       if let some da := da? then
         for k in [0 : steps.size] do
           let j := steps.size - 1 - k
@@ -1785,14 +1813,36 @@ private def tryFoldPostStepModifier? (qp : QuotedAbilityParsers) (opts : EffectP
           | .forEach it fv (.create (.tokens w c sp m)) =>
             return some { st with steps := steps.set! j (vj?, .forEach it fv (.create (.tokens w c sp { m with delayedAction? := some da }))), idx := idx + 1 }
           | _ => pure ()
-        let obj := ctx.lastSubject?.getD (.target (ctx.lastTargetSlot?.getD 0))
+      let obj := ctx.lastSubject?.getD (.target (ctx.lastTargetSlot?.getD 0))
+      let pat : TriggerPattern :=
+        if isEoc then .stepBegins .endOfCombat (.player .any)
+        else .stepEachEndStep
+      let baseBody : Instruction :=
+        if isSac then .moveZone obj .graveyard .sacrifice {}
+        else .moveZone obj .exile .exile {}
+      let delBody? : Option Instruction :=
+        if let some (_, uStr) := sl.splitFirstLow? " unless " then
+          let paySplit? :=
+            (splitFirstUnquotedCI? uStr " pays ").orElse fun _ => splitFirstUnquotedCI? uStr " pay "
+          match paySplit? with
+          | some (payerStr, costStr) =>
+            match parsePlayerWithCtx ctx payerStr, parseCostSpec costStr with
+            | some (payer, _), some cost => some (.unlessPays payer cost baseBody)
+            | _, _ =>
+              (parseInstrCondition? uStr cardName (some ctx)).map fun cond =>
+                .ifCond (.not cond) baseBody .noop
+          | none =>
+            (parseInstrCondition? uStr cardName (some ctx)).map fun cond =>
+              .ifCond (.not cond) baseBody .noop
+        else some baseBody
+      if let some delBody := delBody? then
         return some {
           st with
           steps := steps.push (none, .installEffect (.createDelayedTrigger {
-            pattern := .stepEachEndStep
-            duration := .untilEndOfTurn
+            pattern := pat
+            duration := if isEoc then .untilEndOfCombat else .untilEndOfTurn
             oneShot := true
-            effect := { targets := .none, body := .moveZone obj .exile .exile {} }
+            effect := { targets := .none, body := delBody }
           }))
           idx := idx + 1
         }
@@ -1924,23 +1974,12 @@ private def finalizeEffectBody (steps : Array (Option VarId × Instruction)) : I
         .bind v (.moveZone o (.hand .owner) .returnToHand mods) (.life (.gain .you (.stepMetric .sumPower v')))
       else body0
     | _ => body0
-  let body1 : Instruction :=
-    match body0' with
-    | .seq #[.installEffect (.applyContinuous dur1 aff1 m1), .installEffect (.applyContinuous dur2 aff2 m2)] =>
-      if dur1 == dur2 && aff1 == aff2 then
-        .installEffect (.applyContinuous dur1 aff1 (.all #[m1, m2]))
-      else body0'
-    | _ => body0'
-  match body1 with
-  | .seq xs =>
-    if xs.size >= 2 then
-      let last := xs[xs.size - 1]!
-      match last with
-      | .permanent (.modifyCounters (.put .plan (.const 1)) .this none) =>
-        .seq (#[last] ++ xs.extract 0 (xs.size - 1))
-      | _ => body1
-    else body1
-  | _ => body1
+  match body0' with
+  | .seq #[.installEffect (.applyContinuous dur1 aff1 m1), .installEffect (.applyContinuous dur2 aff2 m2)] =>
+    if dur1 == dur2 && aff1 == aff2 then
+      .installEffect (.applyContinuous dur1 aff1 (.all #[m1, m2]))
+    else body0'
+  | _ => body0'
 
 /-! ### Top-Level Compositional Effect Entry Point -/
 
@@ -1974,7 +2013,7 @@ partial def parseCompositionalEffect (qp : QuotedAbilityParsers) (raw : String)
     nextVarIdx :=
       let a := opts.initLastActionVar?.map (·.idx + 1) |>.getD 0
       let b := match opts.initLastPlayer? with | some (.stepPlayers v) => v.idx + 1 | _ => 0
-      max a b
+      max opts.initNextVarIdx (max a b)
   }
   let mut st : EffectLoopState := { ctx := initCtx, steps := #[], idx := 0 }
 
@@ -2015,9 +2054,17 @@ partial def parseCompositionalEffect (qp : QuotedAbilityParsers) (raw : String)
         match instr with
         | .permanent (.modifyCounters (.put k _) _ _) => some k
         | _ => ctx2.lastCounterKind?
+      let nextSteps :=
+        match v?, instr with
+        | some _, .seq arr =>
+          if arr.size >= 2 && (sl.splitFirstLow? ", then ").isSome then
+            let pfx := (arr.extract 0 (arr.size - 1)).map (fun s => (none, s))
+            (st.steps ++ pfx).push (v?, arr.back!)
+          else st.steps.push (v?, instr)
+        | _, _ => st.steps.push (v?, instr)
       st := {
         ctx := { ctx2 with lastActionWasLife := wasLife, lastCounterKind? := ctrKind? }
-        steps := st.steps.push (v?, instr)
+        steps := nextSteps
         idx := st.idx + 1
       }
     | none => return none

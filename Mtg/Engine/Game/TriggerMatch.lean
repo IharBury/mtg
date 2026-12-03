@@ -970,7 +970,7 @@ private def extractTargetingInfo (pre : GameSnapshot) (post : Game) (e : GameEve
   for eIdx in [0:batch.size] do
     let e := batch[eIdx]!
     match pat with
-    | .castSpell caster spellPred fromZ? manaSpent? mustBePrepared nthFilter? targets? =>
+    | .castSpell caster spellPred fromZ? manaSpent? mustBePrepared nthFilter? targets? manaSymbolColor? =>
       match e.change with
       | .rules (.cast (.spellCast spellSnap casterP evFrom)) =>
         if !(spellSnap.name.isEmpty && !spellSnap.faceDown) &&
@@ -1015,8 +1015,15 @@ private def extractTargetingInfo (pre : GameSnapshot) (post : Game) (e : GameEve
               targets?.all fun rf =>
                 let tgts := ((post.stackEntry? castObj.id).map (·.targets)).getD #[]
                 tgts.any (targetMatchesRecipient post src srcCtrl · rf matchCtx?)
-            if fromOk && manaOk && prepOk && nthOk && tgtOk then
-              let lkp := if post.isCreature castObj then some (Int.ofNat spellSnap.manaValue) else none
+            let symCount? : Option Nat :=
+              manaSymbolColor?.map fun c =>
+                (EvalExpr.viewManaCost post (.live castObj)).symbolsIncludingColor c
+            let symOk := symCount?.all (· > 0)
+            if fromOk && manaOk && prepOk && nthOk && tgtOk && symOk then
+              let lkp : Option Int :=
+                match symCount? with
+                | some n => some (Int.ofNat n)
+                | none => if post.isCreature castObj then some (Int.ofNat spellSnap.manaValue) else none
               hits := hits.push {
                 eventIdx := eIdx, cause := some castObj, causeController := some casterP,
                 lastKnownPower := lkp, groupPlayer? := some casterP,

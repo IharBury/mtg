@@ -151,6 +151,9 @@ def parseDamageLifePlayerLead? (qp : QuotedAbilityParsers) (hooks : AtomicInstrH
         if let some amongStr := eSl.dropPrefixLow? "color among " then
           if let some (obj, ctx1) := parseObjWithCtx ctx amongStr then
             return some (.player (.drawCards .you (.colorCountAmong obj)), true, ctx1)
+        if let some amongStr := eSl.dropPrefixLow? "card type among " then
+          if let some (obj, ctx1) := parseObjWithCtx ctx amongStr then
+            return some (.player (.drawCards .you (.cardTypeCount obj)), true, ctx1)
         if let some gyRest := eSl.dropPrefixLow? "graveyard with " then
           if let some nStr := dropSuffixCI? gyRest " or more cards in it" then
             if let some n := parseNatWord? nStr then
@@ -398,9 +401,18 @@ def parseDamageLifePlayerLead? (qp : QuotedAbilityParsers) (hooks : AtomicInstrH
         if let some baseV := parseValueWithCtx ctx lifePart then
           let eLow := lower eachPart
           let mult :=
-            if eLow.endsWith " destroyed this way" ||
+            if let some amongStr := dropPrefixCI? eachPart "card type among " then
+              match parseObjWithCtx ctx amongStr with
+              | some (obj, _) => ValueExpr.cardTypeCount obj
+              | none => .const 1
+            else if let some amongStr := dropPrefixCI? eachPart "color among " then
+              match parseObjWithCtx ctx amongStr with
+              | some (obj, _) => ValueExpr.colorCountAmong obj
+              | none => .const 1
+            else if eLow.endsWith " destroyed this way" ||
                 eLow.endsWith " exiled this way" ||
-                eLow.endsWith " tapped this way" then
+                eLow.endsWith " tapped this way" ||
+                eLow.endsWith " discarded this way" then
               match ctx.lastActionVar? with | some v => ValueExpr.stepMetric .movedCount v | none => .eventAmount
             else if let some np := parseNounPhrase eachPart then
               ValueExpr.aggregate .count .one (.inZones np.filter.zones np.filter.pred)
@@ -488,11 +500,16 @@ def parseDamageLifePlayerLead? (qp : QuotedAbilityParsers) (hooks : AtomicInstrH
 
   | _ => return none
 
-private def predHasPlaneswalker : ObjectPred → Bool
-  | .hasType .planeswalker => true
-  | .all ps => ps.attach.any fun ⟨p, _⟩ => predHasPlaneswalker p
-  | .any ps => ps.attach.any fun ⟨p, _⟩ => predHasPlaneswalker p
-  | _ => false
+private def predHasPlaneswalkerFold : ExprFold Bool := {
+  shortCircuit := id
+  skipObjectPred := fun
+    | .hasType .planeswalker | .all _ | .any _ => false
+    | _ => true
+  onObjectPred := fun p acc => acc || p == .hasType .planeswalker
+}
+
+def predHasPlaneswalker (p : ObjectPred) : Bool :=
+  predHasPlaneswalkerFold.foldObjectPred false p
 
 /-- Subject-verb damage, fight, and connive clauses (Sections 15a0, 15a, 15b). -/
 def parseSubjectDamageFight? (hooks : AtomicInstrHooks) (ctx : DiscourseCtx)

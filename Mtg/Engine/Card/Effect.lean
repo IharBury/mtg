@@ -174,56 +174,66 @@ def modalSpec? : Instruction → Option ModalSpec
   | .chooseModes spec => some spec
   | _ => none
 
+private def couldAddManaFold : AstFold Bool := {
+  expr := { shortCircuit := id }
+  onInstruction := fun instr acc =>
+    acc || match instr with
+      | .player (.addMana _ _) => true
+      | _ => false
+  skipInstructionChildren := fun
+    | .create _ | .installEffect _ => true
+    | _ => false
+}
+
 /-- True when executing `i` could add mana to a player's mana pool (CR 605.1a / 605.1b). -/
-partial def couldAddMana : Instruction → Bool
-  | .player (.addMana _ _) => true
-  | .seq steps => steps.any couldAddMana
-  | .bind _ s c => couldAddMana s || couldAddMana c
-  | .ifCond _ t e => couldAddMana t || couldAddMana e
-  | .optional _ _ y n _ => couldAddMana y || couldAddMana n
-  | .unlessPays _ _ u => couldAddMana u
-  | .chooseModes spec => spec.modes.any fun m => couldAddMana m.body
-  | .forEach _ _ b => couldAddMana b
-  | .queueReflexiveTrigger ab => couldAddMana ab.effect.body
-  | _ => false
+def couldAddMana (i : Instruction) : Bool :=
+  couldAddManaFold.foldInstruction false i
+
+private def objReadsLibraryFold : ExprFold Bool := {
+  shortCircuit := id
+  skipObjectPred := fun _ => true
+  skipZoneOwner := fun _ => true
+  onObjectExpr := fun o acc =>
+    acc || match o with
+      | .topOfLibrary _ _ => true
+      | .inZones zs _ => zs.zones.contains .library
+      | _ => false
+}
 
 /-- True when `obj` references cards in a library. -/
-private partial def objExprReadsLibrary : ObjectExpr → Bool
-  | .topOfLibrary _ _ => true
-  | .inZones zs _ => zs.zones.contains .library
-  | .extremum _ _ a | .filter a _ => objExprReadsLibrary a
-  | .union xs => xs.any objExprReadsLibrary
-  | .diff a b => objExprReadsLibrary a || objExprReadsLibrary b
-  | _ => false
+private def objExprReadsLibrary (obj : ObjectExpr) : Bool :=
+  objReadsLibraryFold.foldObjectExpr false obj
+
+private def movesToOrFromLibraryFold : AstFold Bool := {
+  expr := { shortCircuit := id }
+  onInstruction := fun instr acc =>
+    acc || match instr with
+      | .moveZone objs dest _ _ =>
+        let toLib := match dest with | .library .. => true | _ => false
+        toLib || objExprReadsLibrary objs
+      | .player (.drawCards _ (.const 0)) => false
+      | .player (.drawCards _ _) => true
+      | .player (.surveil _ _) => true
+      | .player (.inspectLibrary spec) =>
+        match spec.source with
+        | .outsideTheGame _ _ => false
+        | _ => true
+      | .player (.searchLibrary spec) => spec.zones.zones.contains .library
+      | .player (.explore _) => true
+      | .player (.connive _) => true
+      | .player (.discover _ _) => true
+      | _ => false
+  skipInstructionChildren := fun
+    | .create _ | .installEffect _ => true
+    | _ => false
+}
 
 /-- True when executing `i` includes instructions to move a card to or from a
 library, which disqualifies an activated ability from being a mana ability under
 the 25 September 2026 update to CR 605.1a. `.scry` reorders cards within a library
 without moving cards to or from it and returns `false`. -/
-partial def movesToOrFromLibrary : Instruction → Bool
-  | .moveZone objs dest _ _ =>
-    let toLib := match dest with | .library .. => true | _ => false
-    toLib || objExprReadsLibrary objs
-  | .player (.drawCards _ (.const 0)) => false
-  | .player (.drawCards _ _) => true
-  | .player (.surveil _ _) => true
-  | .player (.inspectLibrary spec) =>
-    match spec.source with
-    | .outsideTheGame _ _ => false
-    | _ => true
-  | .player (.searchLibrary spec) => spec.zones.zones.contains .library
-  | .player (.explore _) => true
-  | .player (.connive _) => true
-  | .player (.discover _ _) => true
-  | .seq steps => steps.any movesToOrFromLibrary
-  | .bind _ s c => movesToOrFromLibrary s || movesToOrFromLibrary c
-  | .ifCond _ t e => movesToOrFromLibrary t || movesToOrFromLibrary e
-  | .optional _ _ y n _ => movesToOrFromLibrary y || movesToOrFromLibrary n
-  | .unlessPays _ _ u => movesToOrFromLibrary u
-  | .chooseModes spec => spec.modes.any fun m => movesToOrFromLibrary m.body
-  | .forEach _ _ b => movesToOrFromLibrary b
-  | .queueReflexiveTrigger ab => movesToOrFromLibrary ab.effect.body
-  | _ => false
+def movesToOrFromLibrary (i : Instruction) : Bool :=
+  movesToOrFromLibraryFold.foldInstruction false i
 
 /-- True when `i` is a bare no-op (`.noop`, empty `.seq`, or empty `.chooseModes`). -/
 partial def doesNothing : Instruction → Bool

@@ -132,18 +132,12 @@ def stepInterpInstr (g : Game) (ctx : InterpCtx) (queue : Array Instruction)
         stack := stack.push (.seqRest #[inspStep] 0 true)
         ctx := { ctx with oneShotEffectId := id }
         queue := #[exileStep]; pc := 0
-      | [planStep@(.permanent (.modifyCounters (.put .plan (.const 1)) .this none)),
-         loseStep@(.life (.lose ..)),
-         gainStep@(.life (.gain ..))] =>
-        let (g1, _) := execPermanent g ctx (.modifyCounters (.put .plan (.const 1)) .this none)
-        g := g1
-        if g.currentResolvingContext?.isSome then
-          let id : EffectId := ⟨max 1 g.nextEffectId⟩
-          g := g.change (.nextEffectId (id.raw + 1))
-          ctx := { ctx with oneShotEffectId := id }
+      | [loseStep@(.life (.lose ..)),
+         gainStep@(.life (.gain ..)),
+         planStep@(.permanent (.modifyCounters (.put .plan (.const 1)) .this none))] =>
         if pc < queue.size then stack := stack.push (.seqRest queue pc)
+        stack := stack.push (.seqRest #[planStep] 0 true)
         queue := #[loseStep, gainStep]; pc := 0
-        let _ := planStep
       | [.stack (.mayCastOrPlay .this { duration := .whileInZone .this .exile, landsAllowed := false, .. }),
          .installEffect (.applyContinuous (.whileInZone .this .exile) (.target 0) (.grantActivated _))]
       | [.installEffect (.applyContinuous (.whileInZone .this .exile) (.target 0) (.grantActivated _)),
@@ -918,6 +912,19 @@ def stepInterpInstr (g : Game) (ctx : InterpCtx) (queue : Array Instruction)
           | .player (.inspectLibrary { source := .outsideTheGame _ _, .. }), .noop =>
             if pc < queue.size then stack := stack.push (.seqRest queue pc)
             queue := #[onYes]; pc := 0
+          | .moveZone objs .exile .exile mods@{ exileUntilSourceLeaves := true, choice? := some ch, .. }, .noop =>
+            let hasSource := (ctx.sourceId.bind g.findObject?).any (·.isOnBattlefield)
+            if !hasSource then
+              g := g.logMsg "The source has left the battlefield. Nothing is exiled."
+            else
+              let count' := match ch.count with | .exact n => .upTo n | c => c
+              let mods' := { mods with choice? := some { ch with count := count' } }
+              let (g', conts) := execMoveZone g ctx objs .exile .exile mods'
+              g := g'
+              if !conts.isEmpty then
+                if pc < queue.size then stack := stack.push (.seqRest queue pc)
+                queue := #[]; pc := 0
+                for c in conts do stack := stack.push c
           | _, _ =>
             let skipMsg? : Option String :=
               match onYes, onNo with

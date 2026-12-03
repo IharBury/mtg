@@ -106,6 +106,12 @@ roots = [
   "Mtg.Engine.Game.State",
   "Mtg.Engine.Game.Layers.Base",
   "Mtg.Engine.Game.Layers.EvalExpr",
+  "Mtg.Engine.Game.Layers.ReplacementLoop",
+  "Mtg.Engine.Game.Layers.Layer56",
+  "Mtg.Engine.Game.Layers.Layer7",
+  "Mtg.Engine.Game.Layers.ApplyChange",
+  "Mtg.Engine.Game.Layers.CombatQueries",
+  "Mtg.Engine.Game.Layers.Snapshot",
   "Mtg.Engine.Game.Layers.Full",
   "Mtg.Engine.Game.EvalExpr",
 ]

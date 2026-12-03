@@ -1117,6 +1117,9 @@ structure ExprFold (α : Type) where
   onValueExpr : ValueExpr → α → α := fun _ acc => acc
   onManaSpentPred : ManaSpentPred → α → α := fun _ acc => acc
   onEventHistoryPred : EventHistoryPred → α → α := fun _ acc => acc
+  onCondition : Condition → α → α := fun _ acc => acc
+  skipObjectPred : ObjectPred → Bool := fun _ => false
+  skipZoneOwner : ZoneOwnerSpec → Bool := fun _ => false
 
 namespace ExprFold
 
@@ -1214,10 +1217,13 @@ partial def foldRecipientFilter {α : Type} (f : ExprFold α) (acc : α) : Recip
     let acc := foldPlayerFilter f acc pf
     if f.shortCircuit acc then acc else foldObjectFilter f acc of
 
-partial def foldZoneOwnerSpec {α : Type} (f : ExprFold α) (acc : α) : ZoneOwnerSpec → α
-  | .any => acc
-  | .matching pf => foldPlayerFilter f acc pf
-  | .ofPlayer pe => foldPlayerExpr f acc pe
+partial def foldZoneOwnerSpec {α : Type} (f : ExprFold α) (acc : α) (zo : ZoneOwnerSpec) : α :=
+  if f.skipZoneOwner zo then acc
+  else
+    match zo with
+    | .any => acc
+    | .matching pf => foldPlayerFilter f acc pf
+    | .ofPlayer pe => foldPlayerExpr f acc pe
 
 partial def foldZoneSetSpec {α : Type} (f : ExprFold α) (acc : α) (zs : ZoneSetSpec) : α :=
   foldZoneOwnerSpec f acc zs.owner
@@ -1229,27 +1235,29 @@ partial def foldObjectHistoryPred {α : Type} (f : ExprFold α) (acc : α) : Obj
   | .receivedCounterThisTurn _ byPlayer? => f.foldOption (foldPlayerFilter f) acc byPlayer?
 
 partial def foldObjectPred {α : Type} (f : ExprFold α) (acc : α) (op : ObjectPred) : α :=
-  let acc := f.onObjectPred op acc
-  if f.shortCircuit acc then acc
+  if f.skipObjectPred op then acc
   else
-    match op with
-    | .all ps | .any ps => f.foldArray (foldObjectPred f) acc ps
-    | .not p => foldObjectPred f acc p
-    | .hasType _ | .hasSupertype _ | .colorCount _ _ | .named _ | .hasKeyword _
-    | .isToken _ | .isFaceDown _ | .isCopy _ | .isCommander | .isKind _
-    | .tapped _ | .phasedOut _ | .hasDesignation _ | .wasCast | .castFrom _
-    | .chosenAnchorIs _ => acc
-    | .hasSubtype sr => f.foldSubtypeRef acc sr
-    | .hasColor cr => f.foldColorRef acc cr
-    | .stat _ _ rhs | .counterCount _ _ rhs => foldValueExpr f acc rhs
-    | .statParity _ pr => f.foldParityRef acc pr
-    | .combatRole r => foldCombatRolePred f acc r
-    | .sameAs r | .otherThan r => f.foldObjectRef acc r
-    | .controlledBy pf | .ownedBy pf => foldPlayerFilter f acc pf
-    | .attachedTo host | .shares _ host => foldObjectExpr f acc host
-    | .hasAttachment flt => foldObjectFilter f acc flt
-    | .targets tgt => foldObjectOrPlayerExpr f acc tgt
-    | .history h => foldObjectHistoryPred f acc h
+    let acc := f.onObjectPred op acc
+    if f.shortCircuit acc then acc
+    else
+      match op with
+      | .all ps | .any ps => f.foldArray (foldObjectPred f) acc ps
+      | .not p => foldObjectPred f acc p
+      | .hasType _ | .hasSupertype _ | .colorCount _ _ | .named _ | .hasKeyword _
+      | .isToken _ | .isFaceDown _ | .isCopy _ | .isCommander | .isKind _
+      | .tapped _ | .phasedOut _ | .hasDesignation _ | .wasCast | .castFrom _
+      | .chosenAnchorIs _ => acc
+      | .hasSubtype sr => f.foldSubtypeRef acc sr
+      | .hasColor cr => f.foldColorRef acc cr
+      | .stat _ _ rhs | .counterCount _ _ rhs => foldValueExpr f acc rhs
+      | .statParity _ pr => f.foldParityRef acc pr
+      | .combatRole r => foldCombatRolePred f acc r
+      | .sameAs r | .otherThan r => f.foldObjectRef acc r
+      | .controlledBy pf | .ownedBy pf => foldPlayerFilter f acc pf
+      | .attachedTo host | .shares _ host => foldObjectExpr f acc host
+      | .hasAttachment flt => foldObjectFilter f acc flt
+      | .targets tgt => foldObjectOrPlayerExpr f acc tgt
+      | .history h => foldObjectHistoryPred f acc h
 
 partial def foldObjectFilter {α : Type} (f : ExprFold α) (acc : α) (flt : ObjectFilter) : α :=
   let acc := foldZoneSetSpec f acc flt.zones
@@ -1321,23 +1329,27 @@ def foldEventHistoryPred {α : Type} (f : ExprFold α) (acc : α) (hp : EventHis
       if f.shortCircuit acc then acc else f.foldEventPattern acc pat
     | .nthResolutionThisTurn _ | .optionalOnceUnusedThisTurn => acc
 
-partial def foldCondition {α : Type} (f : ExprFold α) (acc : α) : Condition → α
-  | .cmp _ a b =>
-    let acc := f.foldValueExpr acc a
-    if f.shortCircuit acc then acc else f.foldValueExpr acc b
-  | .exists o | .allShare o _ => f.foldObjectExpr acc o
-  | .forAll o p =>
-    let acc := f.foldObjectExpr acc o
-    if f.shortCircuit acc then acc else f.foldObjectPred acc p
-  | .playerPred w p =>
-    let acc := f.foldPlayerExpr acc w
-    if f.shortCircuit acc then acc else f.foldPlayerPred acc p
-  | .castPred cp => f.foldCastContextPred acc cp
-  | .turnHistory hp => f.foldEventHistoryPred acc hp
-  | .stepSucceeded v => f.onVar v acc
-  | .duringStep _ | .duringPhase _ | .isYourTurn | .isNight => acc
-  | .all cs | .any cs => f.foldArray (foldCondition f) acc cs
-  | .not c => foldCondition f acc c
+partial def foldCondition {α : Type} (f : ExprFold α) (acc : α) (c : Condition) : α :=
+  let acc := f.onCondition c acc
+  if f.shortCircuit acc then acc
+  else
+    match c with
+    | .cmp _ a b =>
+      let acc := f.foldValueExpr acc a
+      if f.shortCircuit acc then acc else f.foldValueExpr acc b
+    | .exists o | .allShare o _ => f.foldObjectExpr acc o
+    | .forAll o p =>
+      let acc := f.foldObjectExpr acc o
+      if f.shortCircuit acc then acc else f.foldObjectPred acc p
+    | .playerPred w p =>
+      let acc := f.foldPlayerExpr acc w
+      if f.shortCircuit acc then acc else f.foldPlayerPred acc p
+    | .castPred cp => f.foldCastContextPred acc cp
+    | .turnHistory hp => f.foldEventHistoryPred acc hp
+    | .stepSucceeded v => f.onVar v acc
+    | .duringStep _ | .duringPhase _ | .isYourTurn | .isNight => acc
+    | .all cs | .any cs => f.foldArray (foldCondition f) acc cs
+    | .not c => foldCondition f acc c
 
 def foldDurationExpr {α : Type} (f : ExprFold α) (acc : α) : DurationExpr → α
   | .untilEndOfTurn | .untilEndOfCombat | .untilEndOfStepOrPhase _

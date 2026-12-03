@@ -6532,4 +6532,309 @@ section Phase18Regressions
 
 end Phase18Regressions
 
+/-! ### Phase 19: Live-Catalog Silent Parser Drops, Trigger `eventAmount`, & CR 608.2c Regressions -/
+section Phase19Regressions
+
+#guard
+  let p0 : PlayerId := ⟨0⟩
+  let p1 : PlayerId := ⟨1⟩
+  let p2 : PlayerId := ⟨2⟩
+  let g0 := (emptyHand (emptyHand miniAfterDraw p0) p1).beginStep .precombatMain
+  let g0 := g0.change (.priority p0)
+  let bear : CardDef := creature "P19 Bear" ManaCost.empty #[.bear] 2 2
+  let boltDef : CardDef := {
+    name := "P19 Bolt", manaCost := ManaCost.ofColor .red, types := #[.instant]
+    spellAbility := some { effect := { targets := .anyTarget, body := Instruction.dealDamageFixed (.targetSlot 0) 1 } }
+  }
+  let plainsDef : CardDef := { name := "P19 Plains", types := #[.land], subtypes := #[.plains] }
+
+  -- 1. Live `Catalog.cloakAndDaggerEntwined`:
+  --    (a) Cross-slot targeting legality (opponent slot 0 + up-to-1 creature they control slot 1)
+  --    (b) Exiling nonland hand card & returning to hand when Cloak and Dagger leaves (Ruling 586)
+  --    (c) Exiling chosen creature & returning to battlefield when Cloak and Dagger leaves (Ruling 586) + decline
+  --    (d) Ruling 485: Cloak and Dagger leaves before resolution -> still reveals hand, exiles nothing
+  --    (e) Ruling 556: chosen creature changes control -> illegal slot 1, hand reveal + hand exile still work
+  --    (f) Ruling 577: opponent gains hexproof -> illegal slot 0 (no reveal, no hand exile), creature exile still works
+  let g3 := g0.change (.addPlayer { id := p2, name := "P19 Third" })
+  let gCd0 :=
+    addPermanent (addPermanent (addPermanent (addPermanent g3 Catalog.cloakAndDaggerEntwined p0 p0)
+      bear p1 p1) (creature "P19 P2Bear" ManaCost.empty #[.bear] 2 2) p2 p2)
+      (creature "P19 P0Bear" ManaCost.empty #[.bear] 2 2) p0 p0
+  let gCd0 := insertObject (insertObject gCd0 boltDef p1 (.hand p1)) plainsDef p1 (.hand p1)
+  let cdId := (gCd0.permanentsOf p0).find? (·.name == Catalog.cloakAndDaggerEntwined.name) |>.get!.id
+  let p1BearId := (gCd0.permanentsOf p1).find? (·.name == "P19 Bear") |>.get!.id
+  let p2BearId := (gCd0.permanentsOf p2).find? (·.name == "P19 P2Bear") |>.get!.id
+  let p0BearId := (gCd0.permanentsOf p0).find? (·.name == "P19 P0Bear") |>.get!.id
+  let p1BoltId := (gCd0.player p1).hand.find? (fun id => (gCd0.findObject? id).any (·.name == "P19 Bolt")) |>.get!
+  let p1PlainsId := (gCd0.player p1).hand.find? (fun id => (gCd0.findObject? id).any (·.name == "P19 Plains")) |>.get!
+  let cdAb := Catalog.cloakAndDaggerEntwined.triggeredAbilities[0]!
+  let cdSpec := cdAb.effect.targets
+  let slot1ForP1 := gCd0.legalTargetsForSlot p0 cdSpec.slots[1]! (some cdId) none #[#[.player p1]]
+  let cdTargetLegalityOk :=
+    slot1ForP1.contains (.permanent p1BearId) &&
+    !slot1ForP1.contains (.permanent p2BearId) &&
+    !slot1ForP1.contains (.permanent p0BearId)
+  -- (b)/(c) Normal resolution: hand revealed, single `.chooseObjects` offers nonland hand card + chosen creature (not land)
+  let gCdPrompt := gCd0.applyTriggeredAbility p0 cdAb (some cdId) #[.player p1, .permanent p1BearId]
+  let cdCands :=
+    match gCdPrompt.pending with
+    | .resolutionChoice q (.chooseObjects spec) => if q == p0 then spec.candidates else #[]
+    | _ => #[]
+  let gCdExHand := mustApply gCdPrompt p0 (.choosePermanents #[p1BoltId])
+  let gCdRetHand := (gCdExHand.move cdId (.graveyard p0) none (cause := some testCause)).1
+  let gCdExCrea := mustApply gCdPrompt p0 (.choosePermanents #[p1BearId])
+  let gCdRetCrea := (gCdExCrea.move cdId (.graveyard p0) none (cause := some testCause)).1
+  let gCdDecline := mustApply gCdPrompt p0 .decline
+  -- (d) Ruling 485: Cloak and Dagger leaves before resolution -> still reveals hand, no prompt, nothing exiled
+  let gCdLeft0 := (gCd0.move cdId (.graveyard p0) none (cause := some testCause)).1
+  let gCdLeftRes := gCdLeft0.applyTriggeredAbility p0 cdAb (some cdId) #[.player p1, .permanent p1BearId]
+  -- (e) Ruling 556: chosen creature changes control to p2 before resolution -> only nonland hand card offered
+  let gCdCtrl0 := gCd0.createEffect (.layered (.objects #[p1BearId]) (.control p2) .indefinite) (cause := some testCause)
+  let gCdCtrlPrompt := gCdCtrl0.applyTriggeredAbility p0 cdAb (some cdId) #[.player p1, .permanent p1BearId]
+  let cdCtrlCands :=
+    match gCdCtrlPrompt.pending with
+    | .resolutionChoice q (.chooseObjects spec) => if q == p0 then spec.candidates else #[]
+    | _ => #[]
+  let gCdCtrlDone := mustApply gCdCtrlPrompt p0 (.choosePermanents #[p1BoltId])
+  -- (f) Ruling 577: opponent gains hexproof before resolution -> no reveal, only chosen creature offered
+  let gCdHex0 := gCd0.createEffect (.playerRule p1 (.hexproof none) .untilEndOfTurn) (cause := some testCause)
+  let gCdHexPreRev := gCdHex0.events.size
+  let gCdHexPrompt := gCdHex0.applyTriggeredAbility p0 cdAb (some cdId) #[.player p1, .permanent p1BearId]
+  let cdHexCands :=
+    match gCdHexPrompt.pending with
+    | .resolutionChoice q (.chooseObjects spec) => if q == p0 then spec.candidates else #[]
+    | _ => #[]
+  let cdHexRevealed := (gCdHexPrompt.events.extract gCdHexPreRev gCdHexPrompt.events.size).any fun e =>
+    match e.change with | .rules (.player (.revealed _ _)) => true | _ => false
+  let gCdHexDone := mustApply gCdHexPrompt p0 (.choosePermanents #[p1BearId])
+  let cloakAndDaggerOk :=
+    cdTargetLegalityOk &&
+    cdCands.contains p1BoltId && cdCands.contains p1BearId && !cdCands.contains p1PlainsId &&
+    gCdExHand.pending == .none &&
+    (gCdExHand.followMovedToZone? p1BoltId (· == .exile)).isSome &&
+    (gCdRetHand.player p1).hand.any (fun id => (gCdRetHand.findObject? id).any (·.name == "P19 Bolt")) &&
+    gCdExCrea.pending == .none &&
+    (gCdExCrea.followMovedToZone? p1BearId (· == .exile)).isSome &&
+    (gCdRetCrea.permanentsOf p1).any (·.name == "P19 Bear") &&
+    gCdDecline.pending == .none &&
+    (gCdDecline.player p1).hand.contains p1BoltId &&
+    (gCdDecline.findObject? p1BearId).any (·.isOnBattlefield) &&
+    gCdLeftRes.pending == .none &&
+    (gCdLeftRes.player p1).hand.contains p1BoltId &&
+    (gCdLeftRes.findObject? p1BearId).any (·.isOnBattlefield) &&
+    (gCdLeftRes.log.any (·.contains "reveals their hand")) &&
+    cdCtrlCands == #[p1BoltId] &&
+    (gCdCtrlDone.followMovedToZone? p1BoltId (· == .exile)).isSome &&
+    !cdHexRevealed &&
+    cdHexCands == #[p1BearId] &&
+    (gCdHexDone.followMovedToZone? p1BearId (· == .exile)).isSome
+
+  -- 2. Live `Catalog.namorTheSubMariner`:
+  --    2-blue noncreature spell -> 2 Merfolk tokens; red noncreature spell -> no trigger;
+  --    blue creature spell -> no trigger; countering the blue spell still resolves Namor's trigger (Ruling 612).
+  let blue2Spell : CardDef := {
+    name := "P19 Blue2", manaCost := { symbols := #[.colored .blue, .colored .blue] }, types := #[.instant]
+    spellAbility := some { effect := Effect.gainLife 1 }
+  }
+  let blueCrea : CardDef := creature "P19 BlueCrea" { symbols := #[.colored .blue, .colored .blue] } #[.merfolk] 2 2
+  let redSpell : CardDef := {
+    name := "P19 Red1", manaCost := ManaCost.ofColor .red, types := #[.instant]
+    spellAbility := some { effect := Effect.gainLife 1 }
+  }
+  let gNamBase := addPermanent g0 Catalog.namorTheSubMariner p0 p0
+  let gNamBlue0 :=
+    (insertObject gNamBase blue2Spell p0 (.hand p0)).record
+      (GameEvent.manaAdded g0.turnNumber p0 #[{ mana := .colored .blue }, { mana := .colored .blue }])
+  let gNamBlueCast := mustApply (mustApply gNamBlue0 p0 (.cast (gNamBlue0.player p0).hand.back!)) p0 .pay
+  -- Stack has [blue2Spell, Namor trigger]. Resolve Namor trigger first (normal):
+  let gNamBlueRes := mustApply (mustApply gNamBlueCast p0 .pass) p1 .pass
+  let namBlueToks := (gNamBlueRes.permanentsOf p0).filter (fun o => o.printed.isToken && o.name == "Merfolk")
+  -- Ruling 612: counter blue2Spell while Namor trigger is still on stack -> Namor trigger STILL creates 2 Merfolk!
+  let blueSpellStackId := gNamBlueCast.stack[0]!.objectId
+  let gNamCountered := gNamBlueCast.counterStackSpell blueSpellStackId
+  let gNamCounteredRes := mustApply (mustApply gNamCountered p0 .pass) p1 .pass
+  let namCounteredToks := (gNamCounteredRes.permanentsOf p0).filter (fun o => o.printed.isToken && o.name == "Merfolk")
+  -- Non-blue noncreature spell -> does NOT trigger Namor!
+  let gNamRed0 :=
+    (insertObject gNamBase redSpell p0 (.hand p0)).record
+      (GameEvent.manaAdded g0.turnNumber p0 #[{ mana := .colored .red }])
+  let gNamRedCast := mustApply (mustApply gNamRed0 p0 (.cast (gNamRed0.player p0).hand.back!)) p0 .pay
+  -- Blue creature spell -> does NOT trigger Namor!
+  let gNamCrea0 :=
+    (insertObject gNamBase blueCrea p0 (.hand p0)).record
+      (GameEvent.manaAdded g0.turnNumber p0 #[{ mana := .colored .blue }, { mana := .colored .blue }])
+  let gNamCreaCast := mustApply (mustApply gNamCrea0 p0 (.cast (gNamCrea0.player p0).hand.back!)) p0 .pay
+  let namorOk :=
+    gNamBlueCast.stack.size == 2 &&
+    namBlueToks.size == 2 &&
+    namCounteredToks.size == 2 &&
+    gNamRedCast.stack.size == 1 &&
+    gNamCreaCast.stack.size == 1
+
+  -- 3. Live `Catalog.occultEpiphany`:
+  --    (a) X = 3: draws enchantment/sorcery/instant, discards 2 creatures + 1 land -> creates 2 Spirits (not 3, not 5!).
+  --    (b) Ruling 992: X = 2 discarding artifact creature + legendary instant -> creates 3 Spirits (artifact, creature, instant).
+  let enchDef : CardDef := { name := "P19 Ench", types := #[.enchantment] }
+  let sorcDef : CardDef := { name := "P19 Sorc", types := #[.sorcery] }
+  let instDef : CardDef := { name := "P19 Inst", types := #[.instant] }
+  let artCreaDef : CardDef := {
+    name := "P19 ArtCrea", types := #[.artifact, .creature], subtypes := #[.construct]
+    power := some (.fixed 1), toughness := some (.fixed 1)
+  }
+  let legInstDef : CardDef := {
+    name := "P19 LegInst", supertypes := #[.legendary], types := #[.instant]
+  }
+  let gOcc0 := emptyLibrary g0 p0
+  let gOcc0 := insertObject (insertObject (insertObject gOcc0 enchDef p0 (.library p0)) sorcDef p0 (.library p0)) instDef p0 (.library p0)
+  let gOcc0 := insertObject (insertObject (insertObject gOcc0 bear p0 (.hand p0)) bear p0 (.hand p0)) plainsDef p0 (.hand p0)
+  let gOcc0 := insertObject gOcc0 Catalog.occultEpiphany p0 (.hand p0)
+  let occId := (gOcc0.player p0).hand.back!
+  let gOcc0 := gOcc0.record (GameEvent.manaAdded g0.turnNumber p0 #[
+    { mana := .colored .blue }, { mana := .colorless }, { mana := .colorless }, { mana := .colorless }])
+  let gOccCast := mustApply (mustApply (mustApply gOcc0 p0 (.cast occId)) p0 (.chooseX 3)) p0 .pay
+  let gOccDisc0 := mustApply (mustApply gOccCast p0 .pass) p1 .pass
+  -- Discard the 2 Bears + 1 Plains (2 distinct card types: creature, land) while keeping the 3 drawn spells!
+  let occDiscIds := (gOccDisc0.player p0).hand.filter fun id =>
+    (gOccDisc0.findObject? id).any (fun o => o.name == "P19 Bear" || o.name == "P19 Plains")
+  let gOccDone := Id.run do
+    let mut g := gOccDisc0
+    for cid in occDiscIds do
+      if g.pending != .none then
+        g := mustApply g p0 (.discard cid)
+    return g
+  let occSpirits := (gOccDone.permanentsOf p0).filter (fun o => o.printed.isToken && o.name == "Spirit")
+  -- (b) Ruling 992: artifact creature + legendary instant -> 3 distinct card types (artifact, creature, instant)
+  let gOcc2_0 := emptyLibrary g0 p0
+  let gOcc2_0 := insertObject (insertObject gOcc2_0 plainsDef p0 (.library p0)) plainsDef p0 (.library p0)
+  let gOcc2_0 := insertObject (insertObject gOcc2_0 artCreaDef p0 (.hand p0)) legInstDef p0 (.hand p0)
+  let gOcc2_0 := insertObject gOcc2_0 Catalog.occultEpiphany p0 (.hand p0)
+  let occ2Id := (gOcc2_0.player p0).hand.back!
+  let gOcc2_0 := gOcc2_0.record (GameEvent.manaAdded g0.turnNumber p0 #[
+    { mana := .colored .blue }, { mana := .colorless }, { mana := .colorless }])
+  let gOcc2Cast := mustApply (mustApply (mustApply gOcc2_0 p0 (.cast occ2Id)) p0 (.chooseX 2)) p0 .pay
+  let gOcc2Disc0 := mustApply (mustApply gOcc2Cast p0 .pass) p1 .pass
+  let occ2DiscIds := (gOcc2Disc0.player p0).hand.filter fun id =>
+    (gOcc2Disc0.findObject? id).any (fun o => o.name == "P19 ArtCrea" || o.name == "P19 LegInst")
+  let gOcc2Done := Id.run do
+    let mut g := gOcc2Disc0
+    for cid in occ2DiscIds do
+      if g.pending != .none then
+        g := mustApply g p0 (.discard cid)
+    return g
+  let occ2Spirits := (gOcc2Done.permanentsOf p0).filter (fun o => o.printed.isToken && o.name == "Spirit")
+  let occultEpiphanyOk :=
+    occDiscIds.size == 3 &&
+    gOccDone.pending == .none &&
+    occSpirits.size == 2 &&
+    occ2DiscIds.size == 2 &&
+    gOcc2Done.pending == .none &&
+    occ2Spirits.size == 3
+
+  -- 4. Live `Catalog.ironFistLivingWeapon` & `Catalog.redHulk`: `"any other target"` rejects self-target.
+  let gIf0 := addPermanent (addPermanent g0 Catalog.ironFistLivingWeapon p0 p0) bear p1 p1
+  let ifId := (gIf0.permanentsOf p0).find? (·.name == Catalog.ironFistLivingWeapon.name) |>.get!.id
+  let ifOppBearId := (gIf0.permanentsOf p1).find? (·.name == "P19 Bear") |>.get!.id
+  let pumpSpell : CardDef := {
+    name := "P19 Pump", manaCost := ManaCost.ofColor .red, types := #[.instant]
+    spellAbility := some { effect := { targets := .creature, body := Instruction.pump (.target 0) (.const 1) (.const 1) } }
+  }
+  let gIf1 :=
+    (insertObject gIf0 pumpSpell p0 (.hand p0)).record
+      (GameEvent.manaAdded g0.turnNumber p0 #[{ mana := .colored .red }])
+  let gIfCast := mustApply (mustApply (mustApply gIf1 p0 (.cast (gIf1.player p0).hand.back!)) p0 (.target (.permanent ifId))) p0 .pay
+  -- Resolve Iron Fist's cast trigger (grants tap ability until EOT)
+  let gIfGranted := mustApply (mustApply gIfCast p0 .pass) p1 .pass
+  let ifGrantedAb? := (gIfGranted.activatedAbilitiesOf (gIfGranted.object! ifId))[0]?
+  let ifLegalTargets :=
+    match ifGrantedAb? with
+    | some ab => gIfGranted.legalTargets p0 ab.effect (some ifId)
+    | none => #[]
+  -- Red Hulk: Enrage puts +1/+1 counter and queues reflexive trigger rejecting Red Hulk itself!
+  let gRh0 := addPermanent (addPermanent g0 Catalog.redHulk p0 p0) bear p1 p1
+  let rhId := (gRh0.permanentsOf p0).find? (·.name == Catalog.redHulk.name) |>.get!.id
+  let rhOppBearId := (gRh0.permanentsOf p1).find? (·.name == "P19 Bear") |>.get!.id
+  let gRhDmg := gRh0.withBatch (some testCause) fun g =>
+    g.dealDamageFrom "Ping" (g.object! rhId) 1 (cause := some testCause)
+  let gRhTrig := gRhDmg.receivePriority p0
+  let gRhRefl := mustApply (mustApply gRhTrig p0 .pass) p1 .pass
+  let rhReflEntry? := gRhRefl.stack.back?
+  let rhLegalTargets :=
+    match rhReflEntry?.bind (fun se => gRhRefl.findObject? se.objectId) with
+    | some obj => gRhRefl.legalProposedTargets p0 obj
+    | none => #[]
+  let gRhDone := mustApply (mustApply (mustApply gRhRefl p0 (.target (.player p1))) p0 .pass) p1 .pass
+  let selfTargetRejectOk :=
+    ifGrantedAb?.isSome &&
+    !ifLegalTargets.contains (.permanent ifId) &&
+    ifLegalTargets.contains (.permanent ifOppBearId) &&
+    ifLegalTargets.contains (.player p1) &&
+    !rhLegalTargets.contains (.permanent rhId) &&
+    rhLegalTargets.contains (.permanent rhOppBearId) &&
+    rhLegalTargets.contains (.player p1) &&
+    (gRhDone.player p1).life == (gRh0.player p1).life - 1
+
+  -- 5. Live `Catalog.saltVampire`:
+  --    Empty / lands-only opponent hand -> accepting does NOT make opponent draw;
+  --    opponent with nonland card -> exiles nonland card AND opponent draws 1.
+  let svAb := Catalog.saltVampire.triggeredAbilities[0]!
+  let gSvLand0 := insertObject (addPermanent g0 Catalog.saltVampire p0 p0) plainsDef p1 (.hand p1)
+  let svId1 := (gSvLand0.permanentsOf p0).find? (·.name == Catalog.saltVampire.name) |>.get!.id
+  let gSvLand1 := gSvLand0.applyTriggeredAbility p0 svAb (some svId1) #[.player p1]
+  let gSvLandDone :=
+    match gSvLand1.pending with
+    | .resolutionChoice q (.chooseBool ..) => mustApply gSvLand1 q .accept
+    | _ => gSvLand1
+  let gSvNonland0 := insertObject gSvLand0 boltDef p1 (.hand p1)
+  let svBoltId := (gSvNonland0.player p1).hand.find? (fun id => (gSvNonland0.findObject? id).any (·.name == "P19 Bolt")) |>.get!
+  let gSvNl1 := gSvNonland0.applyTriggeredAbility p0 svAb (some svId1) #[.player p1]
+  let gSvNl2 :=
+    match gSvNl1.pending with
+    | .resolutionChoice q (.chooseBool ..) => mustApply gSvNl1 q .accept
+    | _ => gSvNl1
+  let gSvNlDone :=
+    match gSvNl2.pending with
+    | .resolutionChoice q (.chooseObjects ..) => mustApply gSvNl2 q (.choosePermanents #[svBoltId])
+    | _ => gSvNl2
+  let saltVampireOk :=
+    gSvLandDone.pending == .none &&
+    (gSvLandDone.player p1).hand.size == 1 &&
+    gSvNlDone.pending == .none &&
+    (gSvNlDone.followMovedToZone? svBoltId (· == .exile)).isSome &&
+    (gSvNlDone.player p1).hand.size == 2
+
+  -- 6. Live Plan enchantment (`Catalog.doomReignsSupreme`) CR 608.2c order:
+  --    life loss and life gain RulesEvents precede the `.put .plan` counter RulesEvent.
+  let gPlan0 := addPermanent g0 Catalog.doomReignsSupreme p0 p0
+  let planId := (gPlan0.permanentsOf p0).find? (·.name == Catalog.doomReignsSupreme.name) |>.get!.id
+  let planAb := Catalog.doomReignsSupreme.triggeredAbilities[0]!
+  let prePlanEvs := gPlan0.events.size
+  let gPlanRes := gPlan0.applyTriggeredAbility p0 planAb (some planId) #[]
+  let planSlice := gPlanRes.events.extract prePlanEvs gPlanRes.events.size
+  let loseIdx? := planSlice.findIdx? fun e => match e.change with | .rules (.life (.lost ..)) => true | _ => false
+  let gainIdx? := planSlice.findIdx? fun e => match e.change with | .rules (.life (.gained ..)) => true | _ => false
+  let planCtrIdx? := planSlice.findIdx? fun e => match e.change with | .rules (.permanent (.counters _ .plan (.put 1) _)) => true | _ => false
+  let planOrderOk :=
+    match loseIdx?, gainIdx?, planCtrIdx? with
+    | some li, some gi, some pi =>
+      li < pi && gi < pi &&
+      (gPlanRes.object! planId).status.counterCount .plan == 1 &&
+      (gPlanRes.player p1).life == (gPlan0.player p1).life - 1 &&
+      (gPlanRes.player p0).life == (gPlan0.player p0).life + 1
+    | _, _, _ => false
+
+  mustHold "p19_cloakAndDagger" cloakAndDaggerOk &&
+  mustHold "p19_namor" namorOk &&
+  mustHold "p19_occultEpiphany" occultEpiphanyOk &&
+  mustHold "p19_selfTargetReject" selfTargetRejectOk &&
+  mustHold "p19_saltVampire" saltVampireOk &&
+  mustHold "p19_planOrder" planOrderOk &&
+  mustHold "p19.replay" (replayOk #[
+    gCdRetHand, gCdRetCrea, gCdDecline, gCdLeftRes, gCdCtrlDone, gCdHexDone,
+    gNamBlueRes, gNamCounteredRes, gOccDone, gOcc2Done,
+    gIfGranted, gRhDone, gSvLandDone, gSvNlDone, gPlanRes
+  ])
+
+end Phase19Regressions
+
 end Mtg.Engine.EventTests
+

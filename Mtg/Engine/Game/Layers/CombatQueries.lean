@@ -1,0 +1,894 @@
+import Mtg.Engine.Game.Layers.Layer7
+
+/-!
+# Combat, Protection, Hexproof, Aura & Targeting Queries
+
+Post-Layer-7 queries for enters-tapped replacements, protection and hexproof, Aura
+attachment legality, attack/block/goad/crew/station legality, untap/sacrifice/spell-
+keyword rules, player/object targeting guards, and blocker lists.
+-/
+
+namespace Mtg.Engine
+namespace Game
+
+/-- Intrinsic enters-tapped replacement check for whether `o` enters the battlefield
+tapped under `p`'s control (CR 614.1c / 614.12 / 616.1e; rulings 808 / 809). -/
+def selfEntersTapped (g : Game) (p : PlayerId) (o : GameObject)
+    (ok : GameObject → Bool := fun _ => true) : Bool :=
+  let oBf : GameObject := { o with zone := .battlefield, controller := some p, defaultController := some p }
+  let proposed := GameEvent.moved g.turnNumber
+    { controller := some p, owner := o.owner, types := g.types oBf
+      subtypes := g.subtypes oBf } .stack .battlefield
+    (cause := .gameRule .permanentSpellResolved)
+  if !proposed.watches .wouldEnterBattlefield then false
+  else
+    (g.staticAbilities oBf).any fun ab =>
+      ab.anyReplacement fun cond? sp =>
+        cond?.all (fun c => g.evalStaticCondFull oBf p c ok) &&
+          match sp with
+          | .entersTapped .self unless? =>
+            match unless? with
+            | none => true
+            | some u => !(g.evalStaticCondFull oBf p u ok)
+          | _ => false
+
+/-- Whether `src` matches `ProtectionQuality` `q` as evaluated on `holder`
+(CR 702.16b,e,f,j). -/
+def matchesProtectionQuality (g : Game) (holder src : GameObject) (q : ProtectionQuality)
+    (youOverride? : Option PlayerId := none) : Bool :=
+  let youP := youOverride?.getD (g.you holder)
+  match q with
+  | .color (.literal c) => (g.colors src).contains c
+  | .color .chosenOnSource =>
+    match holder.status.chosenColor with
+    | some c => (g.colors src).contains c
+    | none => false
+  | .color (.fromStep _) => false
+  | .color .commanderIdentity =>
+    let pl := g.player youP
+    if !pl.hasCommander then false
+    else
+      let cols := g.colors src
+      Color.all.any fun c => pl.commanderColorIdentity.contains c && cols.contains c
+  | .cardType ct => g.hasType src ct
+  | .chosenCardType =>
+    match holder.status.chosenCardType with
+    | some t => g.hasType src t
+    | none => false
+  | .subtype (.literal s) => g.hasSubtype src s
+  | .subtype .chosenOnSource =>
+    match holder.status.chosenCreatureType with
+    | some ty => g.hasSubtype src ty
+    | none => false
+  | .subtype (.fromStep _) => false
+  | .quality pred => g.evalStaticPredFull holder youP src pred
+  | .everything => true
+  | .allColors => !(g.colors src).isColorless
+  | .colorless => (g.colors src).isColorless
+
+/-- Protection from the source's colors, card type, subtype, quality, or everything
+(CR 702.16 / 613.1c–f). -/
+def protectedFrom (g : Game) (o src : GameObject) : Bool :=
+  (g.effectiveKeywords o).any fun
+    | .protection q => g.matchesProtectionQuality o src q
+    | _ => false
+
+/-- Whether spell/ability source `src` matches `"hexproof from [quality]"` `q`
+evaluated with respect to `holder` (CR 702.11d / 613.1c–f). -/
+def matchesQualityFilter (g : Game) (holder src : GameObject) (q : QualityFilter)
+    (youOverride? : Option PlayerId := none) : Bool :=
+  let youP := youOverride?.getD (g.you holder)
+  match q with
+  | .color c => g.matchesProtectionQuality holder src (.color c) (youOverride? := some youP)
+  | .cardType ct => g.hasType src ct
+  | .subtype s => g.matchesProtectionQuality holder src (.subtype s) (youOverride? := some youP)
+  | .objectPred pred => g.evalStaticPredFull holder youP src pred
+  | .multicolored => (g.colors src).isMulticolored
+
+/-- Whether permanent `o` has unconditional hexproof or hexproof from `src?`
+(CR 702.11b,d / 613.1c–f). -/
+def hasHexproofFrom (g : Game) (o : GameObject) (src? : Option GameObject := none) : Bool :=
+  g.hasHexproof o ||
+    match src? with
+    | none => false
+    | some src =>
+      (g.effectiveKeywords o).any fun
+        | .hexproof (some q) => g.matchesQualityFilter o src q
+        | _ => false
+
+/-- Whether battlefield Aura `auraObj` may enchant `host` after Layer 4 and
+Layer 6 evaluation, including protection and CR 303.4a `enchantRestriction`
+(CR 303.4 / 613.1d / 613.1f / 702.16c / 704.5m). -/
+def auraObjCanEnchant (g : Game) (host auraObj : GameObject) : Bool :=
+  let statics := g.staticAbilities auraObj
+  let auraCtrl := g.you auraObj
+  host.isOnBattlefield && !g.protectedFrom host auraObj &&
+    match statics.findSome? StaticAbility.enchantRestriction? with
+    | none => g.isCreature host
+    | some slot =>
+      let matchesDom (dom : TargetDomain) : Bool :=
+        match dom with
+        | .object _ pred => g.evalStaticPredFull auraObj auraCtrl host pred
+        | .anyOf ds => ds.any fun
+            | .object _ pred => g.evalStaticPredFull auraObj auraCtrl host pred
+            | _ => false
+        | _ => false
+      matchesDom slot.domain
+
+/-- Reconstruct a pre-batch `Game` board for CR 303.4f / 614.12 ETB replacement
+and Aura host legality checks so co-entering permanents' static abilities do not
+contaminate evaluation during simultaneous entry, while keeping effects scoped
+to `enteringId?` or active replacement effects visible. -/
+def preBatchAuraBoard (g : Game) (preBf? : Option (Array GameObject) := none)
+    (enteringId? : Option ObjectId := none) : Game :=
+  let isolatedEffects : Array (EffectId × ContinuousEffectSpec) :=
+    if !g.currentBatch.isSome then g.activeEffects
+    else
+      match enteringId? with
+      | none => g.openBatch.effects
+      | some eid =>
+        let extra := g.activeEffects.filter fun (efId, eff) =>
+          !g.openBatch.effects.any (·.1 == efId) &&
+            match eff with
+            | .layered (.objects #[tid]) .. => tid == eid
+            | .replacement .. => true
+            | _ => false
+        g.openBatch.effects ++ extra
+  match preBf? with
+  | some preBf =>
+    let nonBf := g.objects.filter (fun o => o.zone != .battlefield && !preBf.any (·.id == o.id))
+    { g.withObjects (preBf ++ nonBf) with activeEffects := isolatedEffects }
+  | none =>
+    if g.currentBatch.isSome then
+      let objs :=
+        match enteringId? with
+        | some eid =>
+          if g.openBatch.objects.any (·.id == eid) then g.openBatch.objects
+          else
+            match g.findObject? eid with
+            | some eo => g.openBatch.objects.push eo
+            | none => g.openBatch.objects
+        | none => g.openBatch.objects
+      { g.withObjects objs with
+        players := g.openBatch.players
+        activeEffects := isolatedEffects
+        stack := g.openBatch.stack }
+    else g
+
+
+/-- Whether `blocker`'s static abilities currently allow it to be declared as
+a blocker (CR 509.1b). Checked only when declaring blockers. -/
+def mayDeclareAsBlocker (g : Game) (blocker : GameObject) : Bool :=
+  let bCtrl := g.controllerOf blocker |>.getD blocker.owner
+  (g.staticAbilities blocker).all fun ab =>
+    !ab.anyRule fun cond? r =>
+      cond?.all (fun c => g.evalStaticCondFull blocker bCtrl c) &&
+        match r with
+        | .combat (.cantBlock .self none) => true
+        | .combat (.cantBlock .self (some u)) => !(g.evalStaticCondFull blocker bCtrl u)
+        | _ => false
+
+def canAttack (g : Game) (o : GameObject) : Bool :=
+  let oCtrl := g.controllerOf o |>.getD o.owner
+  o.isOnBattlefield && g.isCreature o &&
+  g.controlledBy o g.activePlayer &&
+  !o.status.tapped && (!g.hasDefender o || g.mayAttackDespiteDefender o) &&
+  !g.hasSummoningSickness o &&
+  !g.enchantedCantAttack o &&
+  (g.staticAbilities o).all fun ab =>
+    !ab.anyRule fun cond? r =>
+      cond?.all (fun c => g.evalStaticCondFull o oCtrl c) &&
+        match r with
+        | .combat (.cantAttack .self) => true
+        | .combat (.cantAttackUnless .self need) => !(g.evalStaticCondFull o oCtrl need)
+        | _ => false
+
+/-- Whether `o` can't attack alone (CR 508.1d). -/
+def hasCantAttackAlone (g : Game) (o : GameObject) : Bool :=
+  let oCtrl := g.controllerOf o |>.getD o.owner
+  (g.staticAbilities o).any fun ab =>
+    ab.anyRule fun cond? r =>
+      cond?.all (fun c => g.evalStaticCondFull o oCtrl c) &&
+        match r with
+        | .combat (.cantAttackAlone .self) => true
+        | _ => false
+
+/-- Whether `attacker` is forbidden from attacking `defender` (or planeswalkers
+`defender` controls when `isPlaneswalker == true`) by an active `PlayerRule.cantAttackPlayer`
+or static `.player (.cantAttack ...)` (CR 508.1b,d / Chronomantic Escape Ruling 1381). -/
+def playerCantAttackTarget (g : Game) (attacker defender : PlayerId)
+    (isPlaneswalker : Bool := false) : Bool :=
+  g.activeEffects.any (fun (_, s) =>
+    match s with
+    | .playerRule q (.cantAttackPlayer tgt?) d =>
+      q == attacker && g.durationActive d &&
+        (tgt?.isNone || (!isPlaneswalker && tgt? == some defender))
+    | _ => false) ||
+  g.battlefield.any (fun src =>
+    let srcCtrl := g.controllerOf src |>.getD src.owner
+    (g.staticAbilities src).any fun ab =>
+      ab.anyRule fun cond? r =>
+        cond?.all (fun c => g.evalStaticCondFull src srcCtrl c) &&
+          match r with
+          | .player (.cantAttack pf) => g.matchStaticPlayerFilterFull src srcCtrl pf attacker
+          | _ => false)
+
+/-- Whether `p` is forbidden from activating planeswalkers' loyalty abilities (CR 606 / 101.2, e.g. The Immortal Sun). -/
+def loyaltyAbilitiesForbidden (g : Game) (p : PlayerId) : Bool :=
+  g.activeEffects.any (fun (_, s) =>
+    match s with
+    | .gameRule .cantActivateLoyaltyAbilities d => g.durationActive d
+    | _ => false) ||
+  g.battlefield.any fun src =>
+    let srcCtrl := g.controllerOf src |>.getD src.owner
+    (g.staticAbilities src).any fun ab =>
+      ab.anyRule fun cond? r =>
+        cond?.all (fun c => g.evalStaticCondFull src srcCtrl c) &&
+          match r with
+          | .player (.forbidAbilityActivation pf .loyalty) =>
+            g.matchStaticPlayerFilterFull src srcCtrl pf p
+          | _ => false
+
+/-- All players currently goading `o` via designation, active continuous `.gameRule (.goaded ..)`,
+or battlefield static `.combat (.goaded ..)` (CR 701.15b, e.g. Kang / Koloth). -/
+def effectiveGoadersOf (g : Game) (o : GameObject) : Array PlayerId := Id.run do
+  let mut goaders : Array PlayerId := o.status.goadedBy
+  for (_, s) in g.activeEffects do
+    match s with
+    | .gameRule (.goaded oid goader) d =>
+      if oid == o.id && g.durationActive d && !goaders.contains goader then
+        goaders := goaders.push goader
+    | _ => pure ()
+  for src in g.battlefield do
+    let srcCtrl := g.controllerOf src |>.getD src.owner
+    for ab in g.staticAbilities src do
+      if ab.anyRule (fun cond? r =>
+          cond?.all (fun c => g.evalStaticCondFull src srcCtrl c) &&
+            match r with
+            | .combat (.goaded .self) => src.id == o.id
+            | .combat (.goaded (.matching sc)) => g.matchesStaticScopeFull src srcCtrl o sc
+            | _ => false) then
+        if !goaders.contains srcCtrl then
+          goaders := goaders.push srcCtrl
+  return goaders
+
+/-- Whether creature `o` is forbidden from attacking `dest` (or a planeswalker `dest`
+controls when `isPlaneswalker == true`) by a per-object `.gameRule (.cantAttackPlayer ..)`
+or battlefield static `.combat (.cantAttackPlayer ..)` (CR 508.1c, e.g. Promise of Loyalty). -/
+def creatureCantAttackDest (g : Game) (o : GameObject) (dest : PlayerId)
+    (isPlaneswalker : Bool := false) : Bool :=
+  let oCtrl := g.controllerOf o |>.getD o.owner
+  g.activeEffects.any (fun (_, s) =>
+    match s with
+    | .gameRule (.cantAttackPlayer oid prot protPw) d =>
+      oid == o.id && prot == dest && (!isPlaneswalker || protPw) && g.durationActive d
+    | _ => false) ||
+  (g.staticAbilities o).any (fun ab =>
+    ab.anyRule fun cond? r =>
+      cond?.all (fun c => g.evalStaticCondFull o oCtrl c) &&
+        match r with
+        | .combat (.cantAttackPlayer _ defFilter pw?) =>
+          (!isPlaneswalker || pw?.isSome) && g.matchStaticPlayerFilterFull o oCtrl defFilter dest
+        | _ => false) ||
+  g.battlefield.any fun src =>
+    let srcCtrl := g.controllerOf src |>.getD src.owner
+    (g.staticAbilities src).any fun ab =>
+      ab.anyRule fun cond? r =>
+        cond?.all (fun c => g.evalStaticCondFull src srcCtrl c) &&
+          match r with
+          | .combat (.cantAttackPlayer atkPred defFilter pw?) =>
+            (!isPlaneswalker || pw?.isSome) &&
+              g.matchStaticPlayerFilterFull src srcCtrl defFilter dest &&
+              g.evalStaticPredFull src srcCtrl o atkPred
+          | _ => false
+
+/-- Whether `o` may be exerted as it attacks right now (CR 701.43d, e.g. Combat Celebrant). -/
+def canExertAsItAttacks (g : Game) (o : GameObject) : Bool :=
+  let oCtrl := g.controllerOf o |>.getD o.owner
+  let notExerted := !GameEvent.exertedThisTurn g.events g.turnNumber o.id
+  ((g.staticAbilities o).any fun ab =>
+    ab.anyRule fun cond? r =>
+      cond?.all (fun c => g.evalStaticCondFull o oCtrl c) &&
+        match r with
+        | .combat (.mayExertAsItAttacks .self onlyOnce) => !onlyOnce || notExerted
+        | _ => false) ||
+  g.battlefield.any fun src =>
+    let srcCtrl := g.controllerOf src |>.getD src.owner
+    (g.staticAbilities src).any fun ab =>
+      ab.anyRule fun cond? r =>
+        cond?.all (fun c => g.evalStaticCondFull src srcCtrl c) &&
+          match r with
+          | .combat (.mayExertAsItAttacks (.matching sc) onlyOnce) =>
+            (!onlyOnce || notExerted) && g.matchesStaticScopeFull src srcCtrl o sc
+          | _ => false
+
+/-- Power multiplier when `o` crews a Vehicle or stations a Spacecraft
+(CR 702.122 / 702.184, e.g. Captain Hikaru Sulu's 3× multiplier). -/
+def crewStationPowerMultiplier (g : Game) (o : GameObject) : Nat := Id.run do
+  let oCtrl := g.controllerOf o |>.getD o.owner
+  let mut mult : Nat := 1
+  for ab in g.staticAbilities o do
+    match ab with
+    | .ruleModifying cond? rule =>
+      if cond?.all (fun c => g.evalStaticCondFull o oCtrl c) then
+        for r in rule.flatten do
+          match r with
+          | .game (.crewStationPowerMultiplier .self f) =>
+            if f > 0 then mult := mult * f
+          | _ => pure ()
+    | _ => pure ()
+  for src in g.battlefield do
+    let srcCtrl := g.controllerOf src |>.getD src.owner
+    for ab in g.staticAbilities src do
+      match ab with
+      | .ruleModifying cond? rule =>
+        if cond?.all (fun c => g.evalStaticCondFull src srcCtrl c) then
+          for r in rule.flatten do
+            match r with
+            | .game (.crewStationPowerMultiplier (.matching sc) f) =>
+              if f > 0 && g.matchesStaticScopeFull src srcCtrl o sc then
+                mult := mult * f
+            | _ => pure ()
+      | _ => pure ()
+  return mult
+
+/-- Signed effective power contributed by creature `c` when crewing `vehicleId`
+(CR 702.122a; preserves negative power while applying `crewStationPowerMultiplier`
+when `vehicleId` is a Vehicle). -/
+def effectiveCrewPowerInt (g : Game) (c : GameObject) (vehicleId : ObjectId) : Int :=
+  let isVeh : Bool :=
+    match g.findObject? vehicleId with
+    | some v => g.hasSubtype v .vehicle
+    | none => g.proposedSpell.any (fun prop => prop.sourceId == some vehicleId && g.hasSubtype prop.original .vehicle)
+  let mult := if isVeh then g.crewStationPowerMultiplier c else 1
+  (g.snapshotPower c) * Int.ofNat mult
+
+/-- Non-negative effective power contributed by creature `c` when crewing `vehicleId`
+for subset-sum availability checks (negative-power creatures never help reach crew N). -/
+def effectiveCrewPower (g : Game) (c : GameObject) (vehicleId : ObjectId) : Nat :=
+  (g.effectiveCrewPowerInt c vehicleId).toNat
+
+/-- Whether permanent `o` untaps during `active`'s untap step via a static
+`untapDuringOthersUntapStep` effect (CR 502.3, e.g. Unwinding Clock). -/
+def untapsDuringOtherUntapStep (g : Game) (o : GameObject) (active : PlayerId) : Bool :=
+  !g.controlledBy o active &&
+  g.battlefield.any fun src =>
+    let srcCtrl := g.controllerOf src |>.getD src.owner
+    srcCtrl != active &&
+      (g.staticAbilities src).any fun ab =>
+        ab.anyRule fun cond? r =>
+          cond?.all (fun c => g.evalStaticCondFull src srcCtrl c) &&
+            match r with
+            | .game (.untapDuringOthersUntapStep sc) =>
+              g.matchesStaticScopeFull src srcCtrl o sc
+            | _ => false
+
+/-- Whether advancing past `g.step` begins an extra combat phase (CR 500.8:
+Combat Celebrant / Hulk Enrage after combat, Own the Day after current main,
+World at War after first postcombat main, or regular combat after an extra
+precombat-main combat + main pair). -/
+def nextStepIsExtraCombat (g : Game) : Bool :=
+  (g.step == .endOfCombat && g.additionalCombatPhases > 0) ||
+  (g.step == .precombatMain && !g.pendingAfterCurrentMainCombats.isEmpty) ||
+  (g.step == .postcombatMain &&
+    (!g.pendingAfterCurrentMainCombats.isEmpty || g.regularCombatPending ||
+      !g.scheduledPostMainCombats.isEmpty))
+
+/-- Active `PlayerRule.nextSpellHasKeyword` continuous effects for `p` (e.g. Võx). -/
+def nextSpellKeywordGrants (g : Game) (p : PlayerId) : Array (EffectId × ObjectPred × KeywordAbility) :=
+  g.activeEffects.filterMap fun (eid, s) =>
+    match s with
+    | .playerRule q (.nextSpellHasKeyword pred kw) d =>
+      if q == p && g.durationActive d then some (eid, pred, kw) else none
+    | _ => none
+
+/-- Keywords from `nextSpellKeywordGrants` matching `spell` as cast by `p`. -/
+def matchingNextSpellKeywords (g : Game) (p : PlayerId) (spell : GameObject) : Array KeywordAbility :=
+  (g.nextSpellKeywordGrants p).filterMap fun (_, pred, kw) =>
+    if g.evalStaticPredFull spell p spell pred then some kw else none
+
+/-- Keywords granted to `spell` as cast by `p` by battlefield static
+`StaticPlayRule.grantKeywordToSpells` abilities (e.g. Hugh, First of Many granting replicate). -/
+def staticSpellKeywordGrants (g : Game) (p : PlayerId) (spell : GameObject) : Array KeywordAbility := Id.run do
+  let mut out : Array KeywordAbility := #[]
+  for src in g.battlefield do
+    let srcCtrl := g.controllerOf src |>.getD src.owner
+    for ab in g.staticAbilities src do
+      match ab with
+      | .ruleModifying cond? rule =>
+        if cond?.all (fun c => g.evalStaticCondFull src srcCtrl c) then
+          for r in rule.flatten do
+            match r with
+            | .play (.grantKeywordToSpells who spellPred kw false) =>
+              if g.matchStaticPlayerFilterFull src srcCtrl who p &&
+                  g.evalStaticPredFull src srcCtrl spell spellPred then
+                out := out.push kw
+            | _ => pure ()
+      | _ => pure ()
+  return out
+
+/-- Whether permanent `o` can't be beamed up (returned to hand as a beam-me-up cost, CR 702.196a). -/
+def cantBeBeamedUp (g : Game) (o : GameObject) : Bool :=
+  let oCtrl := g.controllerOf o |>.getD o.owner
+  ((g.staticAbilities o).any fun ab =>
+    ab.anyRule fun cond? r =>
+      cond?.all (fun c => g.evalStaticCondFull o oCtrl c) &&
+        match r with
+        | .game (.cantBeBeamedUp .self) => true
+        | _ => false) ||
+  g.battlefield.any fun src =>
+    let srcCtrl := g.controllerOf src |>.getD src.owner
+    (g.staticAbilities src).any fun ab =>
+      ab.anyRule fun cond? r =>
+        cond?.all (fun c => g.evalStaticCondFull src srcCtrl c) &&
+          match r with
+          | .game (.cantBeBeamedUp (.matching sc)) => g.matchesStaticScopeFull src srcCtrl o sc
+          | _ => false
+
+/-- Whether permanent `o` can't phase in (CR 702.26). -/
+def cantPhaseIn (g : Game) (o : GameObject) : Bool :=
+  g.battlefield.any fun src =>
+    let srcCtrl := g.controllerOf src |>.getD src.owner
+    (g.staticAbilities src).any fun ab =>
+      ab.anyRule fun cond? r =>
+        cond?.all (fun c => g.evalStaticCondFull src srcCtrl c) &&
+          match r with
+          | .game (.cantPhaseIn sc) =>
+            g.evalStaticPredFull src srcCtrl o sc.pred
+          | _ => false
+
+/-- Whether `o`'s controller may choose not to untap `o` during their untap step (CR 502.3). -/
+def mayChooseNotToUntap (g : Game) (o : GameObject) : Bool :=
+  let oCtrl := g.controllerOf o |>.getD o.owner
+  ((g.staticAbilities o).any fun ab =>
+    ab.anyRule fun cond? r =>
+      cond?.all (fun c => g.evalStaticCondFull o oCtrl c) &&
+        match r with
+        | .game (.mayChooseNotToUntap .self) => true
+        | _ => false) ||
+  g.battlefield.any fun src =>
+    let srcCtrl := g.controllerOf src |>.getD src.owner
+    (g.staticAbilities src).any fun ab =>
+      ab.anyRule fun cond? r =>
+        cond?.all (fun c => g.evalStaticCondFull src srcCtrl c) &&
+          match r with
+          | .game (.mayChooseNotToUntap (.matching sc)) => g.matchesStaticScopeFull src srcCtrl o sc
+          | _ => false
+
+/-- Whether `p` can't sacrifice permanent `o` (CR 701.21a). -/
+def cantSacrificeObject (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
+  g.battlefield.any fun src =>
+    let srcCtrl := g.controllerOf src |>.getD src.owner
+    (g.staticAbilities src).any fun ab =>
+      ab.anyRule fun cond? r =>
+        cond?.all (fun c => g.evalStaticCondFull src srcCtrl c) &&
+          match r with
+          | .player (.cantSacrifice pf pred) =>
+            g.matchStaticPlayerFilterFull src srcCtrl pf p &&
+              g.evalStaticPredFull src srcCtrl o pred
+          | _ => false
+
+/-- Whether `p` doesn't lose the game for having 0 or less life (CR 104.3b / 704.5a). -/
+def dontLoseForZeroLife (g : Game) (p : PlayerId) : Bool :=
+  g.battlefield.any fun src =>
+    let srcCtrl := g.controllerOf src |>.getD src.owner
+    (g.staticAbilities src).any fun ab =>
+      ab.anyRule fun cond? r =>
+        cond?.all (fun c => g.evalStaticCondFull src srcCtrl c) &&
+          match r with
+          | .player (.dontLoseForZeroLife pf) => g.matchStaticPlayerFilterFull src srcCtrl pf p
+          | _ => false
+
+/-- Whether `target` can't be targeted by `source` (controlled by `sourceCtrl`, `isAbility` indicating an ability vs spell, CR 115). -/
+def cantBeTargetedBySource (g : Game) (target source : GameObject) (sourceCtrl : PlayerId)
+    (isAbility : Bool) : Bool :=
+  let tCtrl := g.controllerOf target |>.getD target.owner
+  let matchesRule (holder : GameObject) (holderCtrl : PlayerId) (srcPred : ObjectPred)
+      (ctrl? : Option PlayerFilter) (abOnly : Bool) : Bool :=
+    (!abOnly || isAbility) &&
+      ctrl?.all (fun pf => g.matchStaticPlayerFilterFull holder holderCtrl pf sourceCtrl) &&
+      g.evalStaticPredFull holder holderCtrl source srcPred
+  ((g.staticAbilities target).any fun ab =>
+    ab.anyRule fun cond? r =>
+      cond?.all (fun c => g.evalStaticCondFull target tCtrl c) &&
+        match r with
+        | .game (.cantBeTargetedBy .self sp cf? abOnly) => matchesRule target tCtrl sp cf? abOnly
+        | _ => false) ||
+  g.battlefield.any fun src =>
+    let srcCtrl := g.controllerOf src |>.getD src.owner
+    (g.staticAbilities src).any fun ab =>
+      ab.anyRule fun cond? r =>
+        cond?.all (fun c => g.evalStaticCondFull src srcCtrl c) &&
+          match r with
+          | .game (.cantBeTargetedBy (.matching sc) sp cf? abOnly) =>
+            g.matchesStaticScopeFull src srcCtrl target sc && matchesRule src srcCtrl sp cf? abOnly
+          | _ => false
+
+/-- Counter kind that can be removed from `o` instead of destroying it via a
+`.saveFromDestroyRemoveCounters` static replacement (CR 614.1a). -/
+def saveFromDestroyCounterKind? (g : Game) (o : GameObject) : Option CounterKind :=
+  if !o.isOnBattlefield then none
+  else
+    g.battlefield.findSome? fun src =>
+      let srcCtrl := g.controllerOf src |>.getD src.owner
+      (g.staticAbilities src).findSome? fun ab =>
+        match ab with
+        | .replacement cond? spec =>
+          if cond?.all (fun c => g.evalStaticCondFull src srcCtrl c) then
+            spec.flatten.findSome? fun
+              | .saveFromDestroyRemoveCounters sc k =>
+                if o.status.counterCount k > 0 && g.matchesStaticScopeFull src srcCtrl o sc then
+                  some k
+                else none
+              | _ => none
+          else none
+        | _ => none
+
+/-- Evaluate a `Condition` or `ObjectPred` that may mention evaluated power/toughness
+and Layer 6 keywords (for combat blocking rules such as `cantBeBlockedIfPowerAtMost` /
+`smallCreaturesYouControlUnblockable`). -/
+private def evalCombatStatPred (g : Game) (src : GameObject) (srcCtrl : PlayerId)
+    (target : GameObject) (pred : ObjectPred) : Bool :=
+  g.evalStaticPredFull src srcCtrl target pred
+
+/-- Whether `o` can't be blocked, printed or granted in Layer 6
+(CR 509.1b / 611.2a / 613.1f), or while its power/toughness satisfies a combat rule. -/
+def hasCantBeBlocked (g : Game) (o : GameObject) : Bool :=
+  let oCtrl := g.controllerOf o |>.getD o.owner
+  let selfUnblockable :=
+    (g.staticAbilities o).any fun ab =>
+      ab.anyRule fun cond? r =>
+        match r with
+        | .combat (.cantBeBlocked .self) =>
+          match cond? with
+          | none => true
+          | some (.forAll .this pred) => o.isOnBattlefield && g.evalCombatStatPred o oCtrl o pred
+          | some c => o.isOnBattlefield && g.evalStaticCondFull o oCtrl c
+        | _ => false
+  selfUnblockable ||
+    (!o.isLkiSnapshot && o.isOnBattlefield &&
+      g.battlefield.any fun src =>
+        let srcCtrl := g.controllerOf src |>.getD src.owner
+        (g.staticAbilities src).any fun ab =>
+          ab.anyRule fun cond? r =>
+            cond?.all (fun c => g.evalStaticCondFull src srcCtrl c) &&
+              match r with
+              | .combat (.cantBeBlocked (.matching sc)) =>
+                sc.zones.zones.contains o.zone.kind &&
+                  g.evalCombatStatPred src srcCtrl o sc.pred
+              | _ => false)
+
+/-- Minimum number of creatures required to block `o`, or `0` if unrestricted.
+Menace is 2; Troll of Khazad-dûm is 3. -/
+def minBlockersRequired (g : Game) (o : GameObject) : Nat :=
+  let oCtrl := g.controllerOf o |>.getD o.owner
+  let fromStatic :=
+    (g.staticAbilities o).foldl (fun acc ab =>
+      match ab with
+      | .ruleModifying cond? rule =>
+        if cond?.all (fun c => g.evalStaticCondFull o oCtrl c) then
+          rule.flatten.foldl (fun a r =>
+            match r with
+            | .combat (.minBlockers .self n) => max a n
+            | _ => a) acc
+        else acc
+      | _ => acc) 0
+  max fromStatic (if g.hasMenace o then 2 else 0)
+
+/-- Maximum number of creatures that may block `o`, if a static caps it. -/
+def maxBlockersAllowed (g : Game) (o : GameObject) : Option Nat :=
+  let oCtrl := g.controllerOf o |>.getD o.owner
+  (g.staticAbilities o).foldl (fun acc ab =>
+    match ab with
+    | .ruleModifying cond? rule =>
+      if cond?.all (fun c => g.evalStaticCondFull o oCtrl c) then
+        rule.flatten.foldl (fun a r =>
+          match r with
+          | .combat (.maxBlockers .self n) =>
+            some (match a with | some m => min m n | none => n)
+          | _ => a) acc
+      else acc
+    | _ => acc) none
+
+/-- True when `n` blockers is a legal number for `attacker` (CR 702.111b).
+Zero is always legal (the attacker is unblocked). -/
+def legalBlockerCount (g : Game) (attacker : GameObject) (n : Nat) : Bool :=
+  let need := g.minBlockersRequired attacker
+  let underMax :=
+    match g.maxBlockersAllowed attacker with
+    | none => true
+    | some m => n ≤ m
+  (n == 0 || need <= 1 || n >= need) && underMax
+
+/-- Creatures with flying can't attack this player or block their creatures. -/
+def leftoverFlyingRestriction (g : Game) (p : PlayerId) : Bool :=
+  (g.permanentsOf p).any (fun o =>
+    (g.staticAbilities o).any fun ab =>
+      ab.anyRule fun cond? r =>
+        cond?.all (fun c => g.evalStaticCondFull o p c) &&
+          match r with
+          | .combat (.cantAttackPlayer (.all #[.hasType .creature, .hasKeyword (.simple .flying)]) .you) => true
+          | _ => false)
+
+/-- Evaluate a CR 702.14 `[land-predicate]walk` predicate against one land `o`
+controlled by the defending player. -/
+private partial def landMatchesLandwalkPred (g : Game) (o : GameObject) : ObjectPred → Bool
+  | .anyObject => g.isLand o
+  | .hasType t => g.hasType o t
+  | .hasSubtype (.literal s) => g.hasSubtype o s
+  | .hasSupertype st => g.hasSupertype o st
+  | .not p => !g.landMatchesLandwalkPred o p
+  | .all ps => ps.all (g.landMatchesLandwalkPred o)
+  | .any ps => ps.any (g.landMatchesLandwalkPred o)
+  | _ => false
+
+/-- True when `attacker` has any `.landwalk pred` keyword (already Layer-3
+text-changed in Layer 6) and `defender` controls a matching land (CR 702.14). -/
+def isLandwalkUnblockable (g : Game) (attacker : GameObject) (defender : PlayerId) : Bool :=
+  (g.currentKeywords attacker).any fun
+    | .landwalk pred =>
+      (g.permanentsOf defender).any fun land =>
+        g.isLand land && g.landMatchesLandwalkPred land pred
+    | _ => false
+
+/-- Whether `blocker` may be assigned to `attacker` as one creature in a
+declaration (CR 509.1b / 702.14 / 702.16f / 702.147a / 805.10d–e / 810.7). Menace is not a pairwise restriction. -/
+def canBlock (g : Game) (blocker attacker : GameObject) : Bool :=
+  let defender := g.defendingPlayerOf attacker
+  let atkCtrl := g.controllerOf attacker |>.getD attacker.owner
+  let landwalkUnblockable := g.isLandwalkUnblockable attacker defender
+  let controlledByDefendingTeam :=
+    g.controlledBy blocker defender ||
+      g.livingPlayers.any (fun m => g.areTeammates defender m.id && g.controlledBy blocker m.id)
+  let blockedByStaticRule :=
+    (g.staticAbilities attacker).any fun ab =>
+      ab.anyRule fun cond? r =>
+        cond?.all (fun c => g.evalStaticCondFull attacker atkCtrl c) &&
+          match r with
+          | .combat (.cantBeBlockedBy .self pred) =>
+            g.evalCombatStatPred attacker atkCtrl blocker pred
+          | _ => false
+  let blockedByCantBlockMatching :=
+    g.battlefieldAndEmblems.any fun src =>
+      let srcCtrl := g.you src
+      (g.staticAbilities src).any fun
+        | .ruleModifying cond? rule =>
+          cond?.all (fun c => g.evalStaticCondFull src srcCtrl c) &&
+            rule.flatten.any fun
+              | .combat (.cantBlockMatching bp ap) =>
+                g.evalCombatStatPred src srcCtrl blocker bp &&
+                  g.evalCombatStatPred src srcCtrl attacker ap
+              | _ => false
+        | _ => false
+  blocker.isOnBattlefield && g.isCreature blocker &&
+  controlledByDefendingTeam && !blocker.status.tapped &&
+  blocker.status.blocking.isEmpty && !g.cantBlockUntilEot blocker &&
+  !g.hasDecayed blocker &&
+  g.mayDeclareAsBlocker blocker &&
+  !g.enchantedCantBlock blocker &&
+  (!g.creaturesWithoutFlyingCantBlock || g.hasFlying blocker) &&
+  attacker.status.attacking &&
+  !g.protectedFrom attacker blocker &&
+  !g.hasCantBeBlocked attacker &&
+  !landwalkUnblockable &&
+  !blockedByStaticRule &&
+  !blockedByCantBlockMatching &&
+  (!g.hasFlying attacker ||
+    g.hasFlying blocker || g.hasReach blocker) &&
+  (!g.hasFear attacker || g.isArtifact blocker || (g.colors blocker).contains .black) &&
+  !(g.hasFlying blocker &&
+    match g.controllerOf attacker with
+    | some p => g.leftoverFlyingRestriction p
+    | none => false) &&
+  (!(g.hasShadow attacker) || g.hasShadow blocker) &&
+  (!(g.hasShadow blocker) || g.hasShadow attacker) &&
+  !(match g.cantBeBlockedByPlayer attacker with
+    | some pid => g.controlledBy blocker pid
+    | none => false) &&
+  !(g.cantBeBlockedExceptByHasteUntilEot attacker && !g.hasHaste blocker)
+
+/-- True when `id` is the source of a chapter ability waiting or on the stack
+(CR 715.4). -/
+def sagaChapterPending (g : Game) (id : ObjectId) : Bool :=
+  let waiting :=
+    g.waitingTriggers.any (fun wt =>
+      wt.source.id == id && wt.ability.isSagaChapter)
+  let stacked :=
+    g.stack.any (fun e =>
+      match g.findObject? e.objectId with
+      | some o =>
+        o.sourceId == some id &&
+          o.triggeredAbility.any (·.isSagaChapter)
+      | none => false)
+  waiting || stacked
+
+/-- The player has hexproof (unconditional or from `src?`) from opponents via any
+battlefield permanent, command-zone emblem static ability, or active `PlayerRule.hexproof`
+continuous effect (CR 114.4 / 611.2c / 702.11c–d). -/
+def playerHasHexproof (g : Game) (p : PlayerId) (src? : Option GameObject := none) : Bool :=
+  (g.battlefieldAndEmblems.any fun src =>
+    let srcCtrl := g.you src
+    (g.staticAbilities src).any fun ab =>
+      ab.anyRule fun cond? r =>
+        cond?.all (fun c => g.evalStaticCondFull src srcCtrl c) &&
+          match r with
+          | .player (.hexproof who none) =>
+            g.matchStaticPlayerFilterFull src srcCtrl who p
+          | .player (.hexproof who (some q)) =>
+            g.matchStaticPlayerFilterFull src srcCtrl who p &&
+              match src? with
+              | some s => g.matchesQualityFilter src s q
+              | none => false
+          | _ => false) ||
+  (g.activeEffects.any fun (_, e) =>
+    match e with
+    | .playerRule q (.hexproof from? srcId? _) d =>
+      q == p && g.durationActive d &&
+        match from? with
+        | none => true
+        | some qf =>
+          match src? with
+          | none => false
+          | some s =>
+            let holder : GameObject :=
+              (srcId?.bind g.damageSourceById?).getD
+                { (default : GameObject) with id := noSourceSentinelId, owner := p, controller := some p }
+            g.matchesQualityFilter holder s qf (youOverride? := some p)
+    | _ => false)
+
+/-- Damage already assigned on a “divided as you choose” stack entry (CR 601.2d). -/
+def assignedDividedDamage (e : StackEntry) : Nat :=
+  e.dividedDamage.foldl (· + ·) 0
+
+/-- Whether this stacked triggered ability still needs targets or a damage
+division announced (CR 603.3d / 601.2d). -/
+def triggerStillNeedsTargets (e : StackEntry) (ab : TriggeredAbility) : Bool :=
+  match ab.dividedDamage? with
+  | some (amount, _) => assignedDividedDamage e < amount
+  | none =>
+    if ab.targetSpec.allowsZero || ab.targetSpec.totalPositions > 1 then
+      !e.targetsAnnounced
+    else ab.requiresTarget && e.targets.isEmpty
+
+/-- Stack entry for a triggered ability that still needs targets announced
+(CR 603.3d). Oldest first so targets are chosen in the order abilities were
+put on the stack. -/
+def triggerNeedingTargets (g : Game) : Option StackEntry :=
+  g.stack.find? (fun e =>
+    match g.findObject? e.objectId with
+    | some o =>
+      match o.triggeredAbility, o.abilityEffect with
+      | some _, some eff =>
+        -- A modal trigger whose modes were chosen (CR 603.3c).
+        match eff.dividedDamage? with
+        | some (amount, _) => assignedDividedDamage e < amount
+        | none =>
+          let spec := eff.targets
+          if spec.allowsZero || spec.totalPositions > 1 then
+            !e.targetsAnnounced
+          else eff.requiresTarget && e.targets.isEmpty
+      | some ab, none =>
+        if ab.isModal then false
+        else triggerStillNeedsTargets e ab
+      | none, _ => false
+    | none => false)
+
+/-- Resolve the spell or ability source `GameObject` (live or LKI) for CR 702.16b
+protection checks during target announcement and resolution. -/
+def targetingSourceObject? (g : Game) (sourceId : Option ObjectId := none) : Option GameObject :=
+  match sourceId with
+  | some sid =>
+    match g.findObject? sid with
+    | some o =>
+      if o.zone == .stack && (o.abilityEffect.isSome || o.triggeredAbility.isSome) then
+        o.sourceId.bind g.damageSourceById?
+      else if o.zone == .battlefield && o.status.phasedOut then
+        g.damageSourceById? sid
+      else some o
+    | none => g.damageSourceById? sid
+  | none =>
+    match g.proposedSpell with
+    | some prop =>
+      if prop.kind == .spell then g.findObject? prop.spellId
+      else prop.sourceId.bind g.damageSourceById?
+    | none =>
+      match g.resolvingSpell with
+      | some spId => g.damageSourceById? spId
+      | none =>
+        match g.resolvingAbility with
+        | some abId =>
+          match g.findObject? abId with
+          | some abObj => abObj.sourceId.bind g.damageSourceById?
+          | none => g.currentResolvingContext?.bind (fun (src?, _) => src?.bind g.damageSourceById?)
+        | none =>
+          match g.currentResolvingContext? with
+          | some (some sid, _) => g.damageSourceById? sid
+          | _ =>
+            match g.pending with
+            | .chooseTargets _ =>
+              match g.triggerNeedingTargets with
+              | some e =>
+                match g.findObject? e.objectId with
+                | some o => o.sourceId.bind g.damageSourceById?
+                | none => none
+              | none => none
+            | _ => none
+
+/-- Whether battlefield permanent `em` grants `target` player protection from `src?`
+via a `.player (.protectionFrom who q)` static ability (CR 702.16b,e,j). When `src?`
+is `none`, only `.everything` matches. -/
+def permanentGrantsPlayerProtectionFrom (g : Game) (em : GameObject) (target : PlayerId)
+    (src? : Option GameObject) : Bool :=
+  let emCtrl := g.you em
+  (g.staticAbilities em).any fun ab =>
+    ab.anyRule fun cond? r =>
+      cond?.all (fun c => g.evalStaticCondFull em emCtrl c) &&
+        match r with
+        | .player (.protectionFrom who q) =>
+          g.matchStaticPlayerFilterFull em emCtrl who target &&
+            match src? with
+            | some src => g.matchesProtectionQuality em src q
+            | none => q == .everything
+        | _ => false
+
+/-- Whether `target` has protection from `src?` granted by any battlefield permanent
+or command-zone emblem's `.player (.protectionFrom ..)` static ability (CR 114.4 / 702.16b,e,j). -/
+def playerProtectedFromStatic (g : Game) (target : PlayerId) (src? : Option GameObject) : Bool :=
+  g.battlefieldAndEmblems.any fun em =>
+    g.permanentGrantsPlayerProtectionFrom em target src?
+
+/-- Whether a `PlayerRule.protectionFrom q srcId? ctrl?` active effect on `target`
+protects `target` from `src?` (CR 702.16b,e,j). When `src?` is `none`, only
+`.everything` matches. -/
+def playerProtectionRuleMatches (g : Game) (target : PlayerId) (q : ProtectionQuality)
+    (srcId? : Option ObjectId) (_ctrl? : Option PlayerId) (src? : Option GameObject) : Bool :=
+  match src? with
+  | some src =>
+    let holder : GameObject :=
+      (srcId?.bind g.damageSourceById?).getD
+        { (default : GameObject) with id := noSourceSentinelId, owner := target, controller := some target }
+    g.matchesProtectionQuality holder src q (youOverride? := some target)
+  | none => q == .everything
+
+/-- Whether `target` has protection from `src?` granted by an active
+`PlayerRule.protectionFrom` continuous effect (CR 702.16b,e,j). -/
+def playerProtectedFromRule (g : Game) (target : PlayerId) (src? : Option GameObject) : Bool :=
+  g.activeEffects.any fun (_, e) =>
+    match e with
+    | .playerRule p (.protectionFrom q srcId? ctrl?) d =>
+      p == target && g.durationActive d &&
+        g.playerProtectionRuleMatches target q srcId? ctrl? src?
+    | _ => false
+
+/-- Whether `target` has protection from `src?` via either `.protectionFromEverything`,
+an active `PlayerRule.protectionFrom` effect, or a static permanent/emblem ability
+(CR 114.4 / 702.16b,e,j). -/
+def playerProtectedFrom (g : Game) (target : PlayerId) (src? : Option GameObject) : Bool :=
+  g.protectionFromEverything target ||
+    g.playerProtectedFromStatic target src? ||
+    g.playerProtectedFromRule target src?
+
+/-- Hexproof and player protection stop targeting a player (CR 702.11c / 702.16j). -/
+def playerCanBeTargetedBy (g : Game) (caster target : PlayerId)
+    (sourceId : Option ObjectId := none) : Bool :=
+  let src? := g.targetingSourceObject? sourceId
+  let protBlock := g.playerProtectedFrom target src?
+  g.stillInGame target &&
+    (caster == target || g.areTeammates caster target || !g.playerHasHexproof target src?) &&
+    !protBlock
+
+/-- Creatures currently blocking `attackerId` (CR 506.4 / 509.1g). -/
+def blockersOf (g : Game) (attackerId : ObjectId) : Array GameObject :=
+  if !(g.findObject? attackerId).any (fun a => a.isOnBattlefield && a.status.attacking) then #[]
+  else g.battlefield.filter (fun b => b.status.blocking.contains attackerId)
+
+/-- Attacking creatures `blocker` is still blocking (CR 510.1d). -/
+def creaturesBlockedBy (g : Game) (blocker : GameObject) : Array GameObject :=
+  blocker.status.blocking.filterMap (fun id =>
+    match g.findObject? id with
+    | some a =>
+      if a.isOnBattlefield && a.status.attacking then some a else none
+    | none => none)
+
+end Game
+end Mtg.Engine

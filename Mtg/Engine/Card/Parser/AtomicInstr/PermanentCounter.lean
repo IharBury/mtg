@@ -228,6 +228,14 @@ def parsePermCounterLead? (qp : QuotedAbilityParsers) (hooks : AtomicInstrHooks)
               ValueExpr.aggregate .count .one (.inZones .battlefield (.all #[.hasType .creature, .controlledBy .you, .hasSubtype (.fromStep v)]))
             else if eLow == "dilemma you've faced this turn" || eLow == "dilemma you faced this turn" then
               ValueExpr.playerMetric .dilemmasFacedThisTurn .you
+            else if let some amongStr := dropPrefixCI? eachStr "card type among " then
+              match parseObjWithCtx c amongStr with
+              | some (obj, _) => ValueExpr.cardTypeCount obj
+              | none => .const 1
+            else if let some amongStr := dropPrefixCI? eachStr "color among " then
+              match parseObjWithCtx c amongStr with
+              | some (obj, _) => ValueExpr.colorCountAmong obj
+              | none => .const 1
             else if eLow.endsWith " this way" then
               match c.lastActionVar? with | some v => .stepMetric .movedCount v | none => .eventAmount
             else if let some (kPart, srcPart) := splitFirstUnquotedCI? eachStr " counter on " then

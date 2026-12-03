@@ -1,0 +1,119 @@
+import Mtg.Engine.Game.Layers.Layer7
+
+/-!
+# Single-Pass CR 113.7a / 613.1 `Game.snapshot`
+
+Materializes an `EventObject` snapshot of a `GameObject` with full Layer 1–7
+characteristics, combat designations, and Layer-6 ability summaries.
+-/
+
+namespace Mtg.Engine
+namespace Game
+
+/-- Snapshot `o` as an `EventObject` with Layer 1–7 characteristics (CR 113.7a / 613.1). -/
+def snapshot (g : Game) (o : GameObject) : EventObject :=
+  let bc := g.baseCard o
+  let ctrl? := g.controllerOf o
+  let l4 := g.evalLayer4Full o
+  let isCrea := l4.types.contains .creature
+  let l6 := g.evalLayer6Fast o
+  let curKw := l6.kw
+  let (pw, tg) : Option Int × Option Int :=
+    if o.isLkiSnapshot then
+      (o.printed.powerValue, o.printed.toughnessValue)
+    else if o.zone == .battlefield then
+      let wantP := isCrea || bc.power.isSome
+      let wantT := isCrea || bc.toughness.isSome
+      if wantP || wantT then
+        let (p, t) := g.snapshotPT o
+        (if wantP then some p else none, if wantT then some t else none)
+      else (none, none)
+    else
+      let lkp := g.lastKnownPowerOf? o.id
+      let lkt := g.lastKnownToughnessOf? o.id
+      let needP := lkp.isNone && (isCrea || bc.power.isSome)
+      let needT := lkt.isNone && (isCrea || bc.toughness.isSome)
+      if needP || needT then
+        let (p, t) := g.snapshotPT o
+        (lkp.orElse (fun _ => if needP then some p else none),
+         lkt.orElse (fun _ => if needT then some t else none))
+      else (lkp, lkt)
+  let mv : Nat :=
+    if o.status.faceDown && (o.zone == .battlefield || o.zone == .stack) then 0
+    else if o.zone != .stack then bc.manaCost.manaValue
+    else if o.isLkiSnapshot then
+      match o.chosenX with
+      | some x => (bc.manaCost.substituteX x).manaValue
+      | none => bc.manaCost.manaValue
+    else
+      let x := (o.chosenX.orElse (fun _ => g.chosenXOf? o.id)).getD 0
+      (bc.manaCost.substituteX x).manaValue
+  let isAtk := o.status.attacking || o.lkiLayer6.any (·.attacking)
+  { id := some o.id
+    controller := ctrl?
+    defaultController := o.defaultController
+    owner := o.owner
+    name := bc.name
+    colors := g.colors o
+    manaValue := mv
+    supertypes := l4.supertypes
+    types := l4.types
+    subtypes := l4.subtypes
+    power := pw
+    toughness := tg
+    loyalty := bc.loyalty.map Int.toNat
+    keywords := curKw
+    toxic := KeywordAbility.toxicTotal curKw
+    staticAbilities := l6.staticsWithTs.map Prod.fst
+    triggeredAbilities := l6.triggers
+    zone := o.zone
+    tapped := o.status.tapped
+    attacking := isAtk
+    blocked := isAtk && o.status.blocked
+    attackingAlone :=
+      if o.isLkiSnapshot then (o.lkiLayer6.map (·.attackingAlone)).getD false
+      else
+        o.status.attacking &&
+          (g.battlefield.filter (fun x => x.status.attacking)).size == 1
+    blocking := !o.status.blocking.isEmpty
+    blockingIds := o.status.blocking
+    phasedOut := o.status.phasedOut
+    faceDown := o.status.faceDown
+    manifested := o.status.manifested
+    transformed := o.status.transformed
+    prepared := o.status.prepared
+    harnessed := o.status.harnessed
+    goaded := o.status.goaded || o.lkiLayer6.any (·.goaded)
+    goadedBy := o.status.goadedBy
+    goadedUntilNextTurnOf := o.status.goadedUntilNextTurnOf
+    ringBearer :=
+      if o.isLkiSnapshot then (o.lkiLayer6.map (·.ringBearer)).getD false
+      else o.isOnBattlefield &&
+        g.players.any (fun pl => pl.ringBearerId == some o.id && ctrl? == some pl.id)
+    attachedTo := o.attachedTo
+    counters := o.status.toCounterBag
+    token := o.printed.isToken
+    isCopy := o.isCopy || (g.layerSummary.hasCopy && g.hasActiveCopy o)
+    isCommander := o.isCommander
+    changeling := KeywordAbility.hasSimple curKw .changeling
+    chosenOdd := o.status.chosenOdd
+    chosenCreatureType := o.status.chosenCreatureType
+    chosenColor := o.status.chosenColor
+    chosenName := o.status.chosenName
+    chosenCardType := o.status.chosenCardType
+    chosenAnchor := o.status.chosenAnchor
+    chosenNumber := o.status.chosenNumber
+    summoningSick := o.status.summoningSick
+    attackingTarget := o.status.attackingTarget
+    printed := some o.printed
+    copiable := some bc
+    adventurerCard := o.adventurerCard
+    chosenX := o.chosenX
+    retainsPrintedAbilities := some l6.retainsBase
+    prowessCount := if o.isOnBattlefield || o.isLkiSnapshot then l6.prowessCount else 0
+    ironFistTapGrants := l6.ironFistCount
+    wardCosts := l6.wards
+    activatedAbilities := some (g.finishActivatedAbilities o l6.activated) }
+
+end Game
+end Mtg.Engine

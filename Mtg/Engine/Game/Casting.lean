@@ -1396,8 +1396,9 @@ def retargetStackSpell (g : Game) (spellId : ObjectId) (newTargets : Array Targe
             for j in [0:Nat.min staged.size newTargets.size] do
               let candT := newTargets[j]!
               let actualPos := posIndices[j]?.getD j
+              let stagedSlots := Game.targetSlotsForPosIndices spec posIndices staged
               if candT == e.targets[j]! ||
-                  (g.legalTargetsForSlot e.controller (spec.slotAtPos actualPos) selfSource selfStackId).contains candT then
+                  (g.legalTargetsForSlot e.controller (spec.slotAtPos actualPos) selfSource selfStackId stagedSlots).contains candT then
                 staged := staged.set! j candT
             if staged != e.targets &&
                 g.validTargetArrayForEntry e spell spec staged (allowUnchangedIllegal := true) then

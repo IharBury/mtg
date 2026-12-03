@@ -525,186 +525,6 @@ private def printEnterMods (ctx : PrintCtx) (targets : TargetSpec) (mods : Enter
       else acc ++ " " ++ p) ""
     if joined.startsWith "." then joined else s!" {joined}"
 
-private def printRuleMod (ctx : PrintCtx) (targets : TargetSpec)
-    (dur? : Option DurationExpr := none) (r : RuleModification) (anaphor0 : Array Nat := #[]) : String :=
-  match r with
-  | .player r =>
-    let pRef (pf : PlayerFilter) : String :=
-      match pf with
-      | { relation := .anyPlayer, pred := .matchesExpr pe } => printPlayerRef ctx targets pe anaphor0
-      | _ => toOracleStr pf { ctx with capitalize := false }
-    match r with
-    | .maxHandSize .you none => "you have no maximum hand size"
-    | .maxHandSize .you (some n) => s!"your maximum hand size is {n}"
-    | .maxHandSize w none => s!"{pRef w} has no maximum hand size"
-    | .maxHandSize w (some n) => s!"{pRef w}'s maximum hand size is {n}"
-    | .additionalLands .you 1 => "you may play an additional land this turn"
-    | .additionalLands .you n => s!"you may play {englishNumber n} additional lands this turn"
-    | .additionalLands w n => s!"{pRef w} may play {englishNumber n} additional land(s)"
-    | .cantGainLife w => s!"{pRef w} can't gain life"
-    | .cantLoseGame w => s!"{pRef w} can't lose the game"
-    | .dontLoseForZeroLife w => s!"{pRef w} don't lose the game for having 0 or less life"
-    | .cantWinGame w => s!"{pRef w} can't win the game"
-    | .cantSacrifice w pred => s!"{pRef w} can't sacrifice {toOracleStr pred { ctx with plural := true, capitalize := false }}"
-    | .cantAttack w => s!"{pRef w} can't attack"
-    | .hexproof .you none => "you have hexproof"
-    | .hexproof .you (some q) => s!"you have hexproof from {toOracleStr q { ctx with capitalize := false }}"
-    | .hexproof w none => s!"{pRef w} has hexproof"
-    | .hexproof w (some q) => s!"{pRef w} has hexproof from {toOracleStr q { ctx with capitalize := false }}"
-    | .protectionFrom w q => s!"{pRef w} has protection from {toOracleStr q { ctx with capitalize := false }}"
-    | .cantCastSpells w p =>
-      let wS := if w == .any then "players" else pRef w
-      if p == .all #[] || p == .isKind .spell then s!"{wS} can't cast spells"
-      else s!"{wS} can't cast {toOracleStr p { ctx with capitalize := false }} spells"
-    | .activateAsThoughHaste _ sc => s!"activate abilities of {toOracleStr sc { ctx with capitalize := false }} as though they had haste"
-    | .extraAbilityActivation tag sc n =>
-      let tagS := match tag with
-        | .powerUp => "power-up" | .exhaust => "exhaust" | .boast => "boast"
-        | .equip _ => "equip" | .cycling _ => "cycling" | .crew _ => "crew"
-        | .station => "station" | .loyalty => "loyalty"
-      s!"activate {tagS} abilities of {toOracleStr sc { ctx with capitalize := false }} {n} additional time(s)"
-    | .lifeTotalCantChange w => s!"{pRef w}'s life total can't change"
-    | .forbidAbilityActivation w tag =>
-      let tagS := match tag with
-        | .powerUp => "power-up" | .exhaust => "exhaust" | .boast => "boast"
-        | .equip _ => "equip" | .cycling _ => "cycling" | .crew _ => "crew"
-        | .station => "station" | .loyalty => "loyalty"
-      s!"{pRef w} can't activate {tagS} abilities"
-    | .gainDesignation .you .citysBlessing => "you get the city's blessing"
-    | .gainDesignation .you .enduringStory => "you get enduring story"
-    | .gainDesignation w d => s!"{pRef w} gets {reprStr d}"
-    | .controlPlayer w => s!"you control {pRef w} during their next turn"
-  | .play r =>
-    match r with
-    | .lookAtTopOfLibrary _ true => "play with the top card of your library revealed"
-    | .lookAtTopOfLibrary _ false => "you may look at the top card of your library any time"
-    | .mayPlayFrom _ .graveyard (.hasType .land) true false false false false none none false _ =>
-      "you may play lands from your graveyard"
-    | .mayPlayFrom _ z p lands linked anyC free once z2? enterCtr? asBeam _ =>
-      if asBeam then
-        "each card in your graveyard has beam me up"
-      else
-        let zS := match z2? with | some z2 => s!"{z.englishName} or {z2.englishName}" | none => z.englishName
-        let onceS := if once then "once during each of your turns, " else ""
-        let ctrS := match enterCtr? with | some k => s!" (enters with {k.countersPhrase 1})" | none => ""
-        s!"{onceS}you may {if lands then "play" else "cast"} {toOracleStr p { ctx with capitalize := false }} from {zS}{if linked then " exiled with this" else ""}{if anyC then " using mana of any type" else ""}{if free then " without paying their mana costs" else ""}{ctrS}"
-    | .castAsThoughFlash _ p ts nth =>
-      let nthS := match nth with | some n => s!" (nth={n})" | none => ""
-      if ts then "you may cast this spell as though it had flash"
-      else s!"you may cast {toOracleStr p { ctx with capitalize := false }} spells as though they had flash{nthS}"
-    | .spellCantBeCountered none => "this spell can't be countered"
-    | .spellCantBeCountered (some p) => s!"{toOracleStr p { ctx with capitalize := false }} spells can't be countered"
-    | .nextSpellCantBeCountered _ p => s!"the next {toOracleStr p { ctx with capitalize := false }} spell you cast can't be countered"
-    | .grantKeywordToSpells _ p kw nextOnly =>
-      let kwS := KeywordAbility.toOracleStr { capitalize := false } kw
-      let pS := if p == .anyObject then "" else s!"{toOracleStr p { ctx with capitalize := false }} "
-      if nextOnly then s!"the next {pS}spell you cast has {kwS}"
-      else s!"{pS}spells you cast have {kwS}"
-    | .castRestriction c => s!"cast this spell only if {toOracleStr c { ctx with capitalize := false }}"
-    | .mayBeginOnBattlefield => "you may begin the game with this card on the battlefield"
-    | .canBeCommander => "this card can be your commander"
-    | .activateLoyaltyAsInstant _ p => s!"you may activate loyalty abilities of {toOracleStr p { ctx with capitalize := false }} any time you could cast an instant"
-  | .combat r =>
-    let subjStr : StaticSubject → String
-      | .self => ctx.selfRef
-      | .matching f => toOracleStr f { ctx with plural := true, capitalize := false }
-    match r with
-    | .cantAttack s => s!"{subjStr s} can't attack"
-    | .cantAttackAlone s => s!"{subjStr s} can't attack alone"
-    | .cantAttackUnless s c => s!"{subjStr s} can't attack unless {toOracleStr c { ctx with capitalize := false }}"
-    | .attackTax ap _ cs => s!"{toOracleStr ap { ctx with capitalize := false }} creatures can't attack you unless their controller pays {cs.toNotation}"
-    | .attackPlaneswalkerTax ap pp cs => s!"{toOracleStr ap { ctx with capitalize := false }} can't attack {toOracleStr pp { ctx with capitalize := false }} unless their controller pays {cs.toNotation}"
-    | .cantAttackPlayer ap _ none => s!"{toOracleStr ap { ctx with capitalize := false }} can't attack you"
-    | .cantAttackPlayer ap _ (some pp) => s!"{toOracleStr ap { ctx with capitalize := false }} can't attack you or {toOracleStr pp { ctx with capitalize := false }}"
-    | .attacksEachCombatIfAble s => s!"{subjStr s} attacks each combat if able"
-    | .goaded s => s!"{subjStr s} is goaded"
-    | .mayExertAsItAttacks s _ => s!"you may exert {subjStr s} as it attacks"
-    | .attackDespiteDefender s => s!"{subjStr s} can attack as though it didn't have defender"
-    | .maxAttackersPerPermanent s n => s!"no more than {n} creature(s) can attack {subjStr s} each combat"
-    | .cantBlock s none => s!"{subjStr s} can't block{if dur? == some .untilEndOfTurn then " this turn" else ""}"
-    | .cantBlock s (some c) => s!"{subjStr s} can't block unless {toOracleStr c { ctx with capitalize := false }}"
-    | .cantBlockMatching bp ap => s!"{toOracleStr bp { ctx with capitalize := false }} can't block {toOracleStr ap { ctx with capitalize := false }}"
-    | .cantBeBlocked s => s!"{subjStr s} can't be blocked"
-    | .cantBeBlockedBy s bp => s!"{subjStr s} can't be blocked by {toOracleStr bp { ctx with capitalize := false }}"
-    | .minBlockers s n => s!"{subjStr s} can't be blocked except by {englishNumber n} or more creatures"
-    | .maxBlockers s n => s!"{subjStr s} can't be blocked by more than {englishNumber n} creature(s)"
-    | .assignCombatDamageByToughness sc onlyGt =>
-      s!"{toOracleStr sc { ctx with plural := true, capitalize := false }} assign combat damage equal to toughness{if onlyGt then " if greater" else ""}"
-    | .assignNegativePowerAsPositive s => s!"{subjStr s} assigns negative power as positive"
-  | .trigger r =>
-    match r with
-    | .extraTrigger sc n _ =>
-      match sc.pred with
-      | .sameAs (.target i) =>
-        s!"if a triggered ability of {printObjRef ctx targets (.target i) anaphor0} triggers, that ability triggers {if n == 1 then "an additional time" else s!"{englishNumber n} additional times"}"
-      | _ =>
-        s!"triggered abilities of {toOracleStr sc { ctx with plural := true, capitalize := false }} trigger {n} additional time(s)"
-    | .suppressEnteringTriggers sc => s!"{toOracleStr sc { ctx with plural := true, capitalize := false }} entering don't cause abilities to trigger"
-  | .game r =>
-    let subjStr : StaticSubject → String
-      | .self => ctx.selfRef
-      | .matching f => toOracleStr f { ctx with plural := true, capitalize := false }
-    match r with
-    | .doesntUntapDuringUntapStep s none => s!"{subjStr s} doesn't untap during its controller's untap step"
-    | .doesntUntapDuringUntapStep s (some c) => s!"{subjStr s} doesn't untap unless {toOracleStr c { ctx with capitalize := false }}"
-    | .untapDuringOthersUntapStep sc => s!"untap all {toOracleStr sc { ctx with plural := true, capitalize := false }} during each other player's untap step"
-    | .mayChooseNotToUntap s => s!"you may choose not to untap {subjStr s} during your untap step"
-    | .cantBecomeUntapped s => s!"{subjStr s} can't become untapped"
-    | .crewStationPowerMultiplier s factor =>
-      s!"{subjStr s} stations Spacecraft and crews Vehicles as though its power were multiplied by {factor}"
-    | .cantBeBeamedUp s => s!"{subjStr s} can't be beamed up"
-    | .cantPhaseIn sc =>
-      if sc.pred == .anyObject then "permanents can't phase in"
-      else s!"{toOracleStr sc { ctx with plural := true, capitalize := false }} can't phase in"
-    | .cantBeTargetedBy s srcPred ctrl abOnly =>
-      let kS := if abOnly then "abilities" else "spells or abilities"
-      let srcS := match srcPred with
-        | .hasType t => s!"{t.oracleWord} sources"
-        | .hasColor (.literal c) => s!"{c.englishName} sources"
-        | p => s!"{toOracleStr p { ctx with plural := false, capitalize := false }} sources"
-      let ctrlS := match ctrl with
-        | .opponent => " your opponents control"
-        | .you => " you control"
-        | .any => ""
-        | pf => s!" {toOracleStr pf { ctx with capitalize := false }} control"
-      s!"{subjStr s} can't be the target of {kS} from {srcS}{ctrlS}"
-    | .lockNonManaDuringPhase ph w => s!"during {ph.englishName}, {toOracleStr w { ctx with capitalize := false }} can't cast spells or activate non-mana abilities"
-    | .planeswalkersSurviveZeroLoyalty sc => s!"{toOracleStr sc { ctx with plural := true, capitalize := false }} don't die for having 0 loyalty"
-    | .cantHaveCountersPutOn sc none => s!"{toOracleStr sc { ctx with plural := true, capitalize := false }} can't have counters put on them"
-    | .cantHaveCountersPutOn sc (some k) => s!"{toOracleStr sc { ctx with plural := true, capitalize := false }} can't have {k.oracleName} counters put on them"
-    | .legendRuleDisabled _ => "the legend rule doesn't apply to permanents you control"
-  | .costMod appliesTo mod nextOnly =>
-    let subjS :=
-      match appliesTo with
-      | .thisSpell => "this spell"
-      | .spells _ p nth notFrom _ =>
-        let pS :=
-          match p with
-          | .hasSupertype s => s.oracleWord
-          | .hasType t => t.oracleWord
-          | .hasColor (.literal c) => c.englishName
-          | .hasSubtype (.literal s) => s.englishName
-          | .not (.hasType t) => s!"non{t.oracleWord}"
-          | _ => toOracleStr p { ctx with capitalize := false }
-        let pref := if nextOnly then "the next " else ""
-        let nthS := match nth with | some n => s!" (nth={n})" | none => ""
-        let nfS := match notFrom with | some z => s!" not from {z.englishName}" | none => ""
-        let turnS := if dur? == some DurationExpr.untilEndOfTurn then " this turn" else ""
-        s!"{pref}{pS} spells you cast{turnS}{nthS}{nfS}"
-      | .abilities _ tag? sc _ nth =>
-        let tS := match tag? with | some (.equip _) => "equip" | _ => "activated"
-        let nthS := match nth with | some n => s!" (nth={n})" | none => ""
-        s!"{tS} abilities of {toOracleStr sc { ctx with capitalize := false }}{nthS}"
-    match mod with
-    | .reduceGeneric (.const n) => s!"{subjS} cost \{{n.toNat}} less to cast"
-    | .reduceGeneric v => s!"{subjS} cost \{{printVal ctx v}} less to cast"
-    | .increaseGeneric (.const n) => s!"{subjS} cost \{{n.toNat}} more to cast"
-    | .increaseGeneric v => s!"{subjS} cost \{{printVal ctx v}} more to cast"
-    | .alternativeFree => s!"{subjS} can be cast without paying its mana cost"
-  | .all rs =>
-    String.intercalate ". " (rs.attach.toList.map fun ⟨r, _⟩ => printRuleMod ctx targets dur? r)
-
-
 private def printInspectLibrary (ctx : PrintCtx) (targets : TargetSpec) (spec : InspectLibrarySpec) : String :=
   let srcS :=
     match spec.source with
@@ -1010,7 +830,7 @@ private def eventPrefixPattern (word : TriggerWord) (grouping : BatchGrouping)
   | .or (.zoneChange (.sameAs .this) (.notIn .battlefield) (.inZones { zones := #[.battlefield], .. }) none none)
         (.attacks (.sameAs .this) .any false 1 none) =>
     "Whenever this creature enters or attacks"
-  | p@(.or (.castSpell { relation := .you, pred := .any } (.hasColor (.literal .green)) none none false none none)
+  | p@(.or (.castSpell { relation := .you, pred := .any } (.hasColor (.literal .green)) none none false none none none)
         (.zoneChange (.all #[.hasSubtype (.literal s), .controlledBy { relation := .you, pred := .any }])
           (.notIn .battlefield) (.inZones { zones := #[.battlefield], .. }) none none)) =>
     if s == .forest then
@@ -1319,7 +1139,444 @@ private def renderKeywordsAndWards (ks : Array KeywordAbility) : String :=
     else if nonWards.isEmpty then KeywordAbility.joinedAnd wards
     else s!"{KeywordAbility.joinedAnd nonWards} and {KeywordAbility.joinedAnd wards}"
 
-private def renderRuleMod (ctx : PrintCtx) (cond? : Option Condition) (rule : RuleModification) : String :=
+private def lowerFirstAscii (s : String) : String :=
+  match s.toList with
+  | [] => ""
+  | ch :: cs => String.ofList (ch.toLower :: cs)
+
+private def finishRuleClause (isStatic : Bool) (s : String) : String :=
+  if isStatic then
+    let cap := capitalizeAscii s
+    if cap.endsWith "." || cap.endsWith "\"" then cap else s!"{cap}."
+  else s
+
+private def activationTagWord : ActivationMechanicTag → String
+  | .powerUp => "power-up" | .exhaust => "exhaust" | .boast => "boast"
+  | .equip _ => "equip" | .cycling _ => "cycling" | .crew _ => "crew"
+  | .station => "station" | .loyalty => "loyalty"
+
+/-- Unified single-clause `RuleModification` renderer shared between one-shot
+`Instruction.installEffect (.applyRule ...)` (`isStatic := false`, lowercase clause
+without trailing period) and static `StaticAbility.ruleModifying` / emblem / granted
+static abilities (`isStatic := true`, capitalized sentence ending with `.`). -/
+private def printRuleModOne (ctx : PrintCtx) (targets : TargetSpec := .none)
+    (dur? : Option DurationExpr := none) (anaphor0 : Array Nat := #[])
+    (isStatic : Bool := false) (r : RuleModification) : String :=
+  let fin := finishRuleClause isStatic
+  let pRef (pf : PlayerFilter) : String :=
+    match pf with
+    | { relation := .anyPlayer, pred := .matchesExpr pe } => printPlayerRef ctx targets pe anaphor0
+    | _ => toOracleStr pf { ctx with capitalize := false }
+  let pRefPl (pf : PlayerFilter) : String :=
+    if isStatic then
+      if pf == .opponent then "your opponents"
+      else toOracleStr pf { ctx with plural := true, capitalize := false }
+    else pRef pf
+  let subjPhrase (s : StaticSubject) : String × Bool :=
+    if isStatic then renderSubjectPhrase ctx s
+    else
+      match s with
+      | .self => (ctx.selfRef, false)
+      | .matching f => (toOracleStr f { ctx with plural := true, capitalize := false }, false)
+  let condStr (c : Condition) : String :=
+    if isStatic then renderConditionClause ctx c
+    else toOracleStr c { ctx with capitalize := false }
+  match r with
+  | .player pr =>
+    match pr with
+    | .maxHandSize w none =>
+      if isStatic || w == .you then fin "you have no maximum hand size"
+      else fin s!"{pRef w} has no maximum hand size"
+    | .maxHandSize w (some n) =>
+      if isStatic || w == .you then fin s!"your maximum hand size is {n}"
+      else fin s!"{pRef w}'s maximum hand size is {n}"
+    | .additionalLands w n =>
+      let cnt := if n == 1 then "an additional land" else s!"{englishNumber n} additional lands"
+      if isStatic then fin s!"you may play {cnt} on each of your turns"
+      else if w == .you then fin s!"you may play {cnt} this turn"
+      else fin s!"{pRef w} may play {englishNumber n} additional land(s)"
+    | .cantGainLife w => fin s!"{pRefPl w} can't gain life"
+    | .cantLoseGame w => fin s!"{pRef w} can't lose the game"
+    | .dontLoseForZeroLife w => fin s!"{pRef w} don't lose the game for having 0 or less life"
+    | .cantWinGame w => fin s!"{pRefPl w} can't win the game"
+    | .cantSacrifice w pred =>
+      fin s!"{pRefPl w} can't sacrifice {toOracleStr pred { ctx with plural := true, capitalize := false }}"
+    | .cantAttack w => fin s!"{pRef w} can't attack"
+    | .hexproof w q? =>
+      let verb := if w == .you || isStatic then "have" else "has"
+      match q? with
+      | none => fin s!"{pRef w} {verb} hexproof"
+      | some q => fin s!"{pRef w} {verb} hexproof from {toOracleStr q { ctx with capitalize := false }}"
+    | .protectionFrom w q =>
+      let verb := if w == .you || isStatic then "have" else "has"
+      fin s!"{pRef w} {verb} protection from {toOracleStr q { ctx with capitalize := false }}"
+    | .cantCastSpells w p =>
+      if isStatic && w == .any && p == .named .chosenOnSource then
+        fin "spells with the chosen name can't be cast"
+      else
+        let wS := if w == .any then "players" else pRefPl w
+        let spS :=
+          if p == .all #[] || p == .isKind .spell then "spells"
+          else if isStatic then toOracleStr p { ctx with plural := true, capitalize := false }
+          else s!"{toOracleStr p { ctx with capitalize := false }} spells"
+        fin s!"{wS} can't cast {spS}"
+    | .activateAsThoughHaste _ sc =>
+      if isStatic then
+        let (subj, _) := renderScopeSubject ctx sc
+        fin s!"you may activate abilities of {subj} as though those creatures had haste"
+      else
+        fin s!"activate abilities of {toOracleStr sc { ctx with capitalize := false }} as though they had haste"
+    | .extraAbilityActivation tag sc n =>
+      if isStatic then
+        let (subj, _) := renderScopeSubject ctx sc
+        match tag, n with
+        | .powerUp, 1 => fin s!"each power-up ability of {subj} can be activated an additional time"
+        | _, _ => fin s!"activated abilities of {subj} can be activated {englishNumber n} additional time(s)"
+      else
+        fin s!"activate {activationTagWord tag} abilities of {toOracleStr sc { ctx with capitalize := false }} {n} additional time(s)"
+    | .lifeTotalCantChange w => fin s!"{pRef w}'s life total can't change"
+    | .forbidAbilityActivation w tag =>
+      if isStatic then
+        match tag with
+        | .powerUp => fin "power-up abilities can't be activated"
+        | .loyalty => fin "players can't activate planeswalkers' loyalty abilities"
+        | _ => fin "abilities can't be activated"
+      else fin s!"{pRef w} can't activate {activationTagWord tag} abilities"
+    | .gainDesignation w d =>
+      if isStatic then
+        match d with
+        | .citysBlessing => fin "you get the city's blessing for the rest of the game"
+        | .enduringStory => fin "you get an enduring story for the rest of the game"
+      else
+        match w, d with
+        | .you, .citysBlessing => fin "you get the city's blessing"
+        | .you, .enduringStory => fin "you get enduring story"
+        | _, _ => fin s!"{pRef w} gets {reprStr d}"
+    | .controlPlayer w =>
+      if isStatic then fin s!"you control {pRef w}"
+      else fin s!"you control {pRef w} during their next turn"
+  | .play pr =>
+    match pr with
+    | .lookAtTopOfLibrary _ true => fin "play with the top card of your library revealed"
+    | .lookAtTopOfLibrary _ false => fin "you may look at the top card of your library any time"
+    | .mayPlayFrom _ .graveyard (.hasType .land) true false false false false none none false _ =>
+      fin "you may play lands from your graveyard"
+    | .mayPlayFrom _ .library (.hasType .creature) false false false false false none none false _ =>
+      if isStatic then fin "you may cast creature spells from the top of your library"
+      else fin "you may cast creature from library"
+    | .mayPlayFrom _ .library (.hasType .land) true false false false false none none false _ =>
+      if isStatic then fin "you may play lands from the top of your library"
+      else fin "you may play land from library"
+    | .mayPlayFrom _ .exile _ false true true false false none none false _ =>
+      if isStatic then fin "you may cast the exiled card, and mana of any type can be spent to cast that spell"
+      else fin "you may cast any from exile exiled with this using mana of any type"
+    | .mayPlayFrom _ z p lands linked anyC free once z2? enterCtr? asBeam cantRetSrc =>
+      if asBeam then
+        if isStatic then
+          let what := if p == .anyObject then "each card" else s!"each {toOracleStr p { ctx with plural := false, capitalize := false }} card"
+          let tail := if cantRetSrc then s!" {capitalizeAscii ctx.selfRef} can't be beamed up to cast a spell this way." else ""
+          s!"{capitalizeAscii what} in your graveyard has beam me up. The beam me up cost is equal to that spell's mana cost.{tail}"
+        else "each card in your graveyard has beam me up"
+      else if isStatic then
+        if z == .hand && !lands && !linked && !anyC && free && !once && z2?.isNone && enterCtr?.isNone &&
+            p == .stat .manaValue .le (.aggregate .count .one (.inZones .battlefield (.all #[.hasType .creature, .controlledBy .you]))) then
+          "You may cast spells with mana value less than or equal to the number of creatures you control from your hand without paying their mana costs."
+        else
+          let zonePhrase (zk : ZoneKind) : String := match zk with
+            | .library => "the top of your library"
+            | .graveyard => "your graveyard"
+            | .hand => "your hand"
+            | .exile => "exile"
+            | .outside => "outside the game"
+            | _ => zk.englishName
+          let fromS := match z2? with
+            | some z2 => s!"{zonePhrase z} or from {zonePhrase z2}"
+            | none => zonePhrase z
+          let verb := if lands then "play" else "cast"
+          let oncePfx := if once then "Once during each of your turns, you" else "You"
+          if p == .sameAs .this then
+            let freeS := if free then " without paying its mana cost" else ""
+            let anyS := if anyC then ", and mana of any type can be spent to cast it" else ""
+            let ctrS := match enterCtr? with
+              | some k => s!" If you do, it enters with {k.countersPhrase 1} on it."
+              | none => ""
+            s!"{oncePfx} may {verb} this card from {fromS}{freeS}{anyS}.{ctrS}"
+          else
+            let what :=
+              if once then
+                if p == .anyObject then (if lands then "a card" else "a spell")
+                else if p == .isKind .permanentCard then "a permanent card"
+                else
+                  let pS := toOracleStr p { ctx with plural := false, capitalize := false }
+                  let noun := if lands then (if pS.contains "card" then pS else s!"{pS} card") else if pS.endsWith " spell" then pS else s!"{pS} spell"
+                  s!"{indefinite noun} {noun}"
+              else
+                if p == .anyObject then (if lands then "lands" else "spells")
+                else toOracleStr p { ctx with plural := true, capitalize := false }
+            let freeS := if free then " without paying their mana costs" else ""
+            let anyS := if anyC then ", and mana of any type can be spent to cast them" else ""
+            let ctrS := match enterCtr? with
+              | some k => s!" If you cast a spell this way, it enters with {k.countersPhrase 1} on it."
+              | none => ""
+            s!"{oncePfx} may {verb} {what} from {fromS}{freeS}{anyS}.{ctrS}"
+      else
+        let zS := match z2? with | some z2 => s!"{z.englishName} or {z2.englishName}" | none => z.englishName
+        let onceS := if once then "once during each of your turns, " else ""
+        let ctrS := match enterCtr? with | some k => s!" (enters with {k.countersPhrase 1})" | none => ""
+        s!"{onceS}you may {if lands then "play" else "cast"} {toOracleStr p { ctx with capitalize := false }} from {zS}{if linked then " exiled with this" else ""}{if anyC then " using mana of any type" else ""}{if free then " without paying their mana costs" else ""}{ctrS}"
+    | .castAsThoughFlash _ p ts nth =>
+      if ts then fin "you may cast this spell as though it had flash"
+      else if isStatic then
+        match p, nth with
+        | .hasType .creature, some 1 =>
+          fin "the first creature spell you cast each turn can be cast as though it had flash"
+        | .all #[], none => fin "you may cast spells as though they had flash"
+        | _, _ => fin s!"you may cast {toOracleStr p { ctx with plural := true, capitalize := false }} spells as though they had flash"
+      else
+        let nthS := match nth with | some n => s!" (nth={n})" | none => ""
+        s!"you may cast {toOracleStr p { ctx with capitalize := false }} spells as though they had flash{nthS}"
+    | .spellCantBeCountered none => fin "this spell can't be countered"
+    | .spellCantBeCountered (some p) =>
+      fin s!"{toOracleStr p { ctx with plural := isStatic, capitalize := false }} spells can't be countered"
+    | .nextSpellCantBeCountered _ p =>
+      if isStatic then fin "the next spell you cast can't be countered"
+      else fin s!"the next {toOracleStr p { ctx with capitalize := false }} spell you cast can't be countered"
+    | .grantKeywordToSpells _ p kw nextOnly =>
+      let kwS := KeywordAbility.toOracleStr { capitalize := false } kw
+      let pS := if p == .anyObject then "" else s!"{toOracleStr p { ctx with plural := false, capitalize := false }} "
+      if nextOnly then fin s!"the next {pS}spell you cast has {kwS}"
+      else fin s!"{pS}spells you cast have {kwS}"
+    | .castRestriction c =>
+      if isStatic then fin s!"you can't cast this spell unless {renderConditionClause ctx c}"
+      else s!"cast this spell only if {toOracleStr c { ctx with capitalize := false }}"
+    | .mayBeginOnBattlefield =>
+      if isStatic then fin "if this card is in your opening hand, you may begin the game with it on the battlefield"
+      else "you may begin the game with this card on the battlefield"
+    | .canBeCommander =>
+      if isStatic then fin "this planeswalker can be your commander"
+      else "this card can be your commander"
+    | .activateLoyaltyAsInstant _ p =>
+      if isStatic then fin "you may activate loyalty abilities of planeswalkers you control on any player's turn any time you could cast an instant"
+      else s!"you may activate loyalty abilities of {toOracleStr p { ctx with capitalize := false }} any time you could cast an instant"
+  | .combat cr =>
+    match cr with
+    | .cantAttack s => fin s!"{(subjPhrase s).1} can't attack"
+    | .cantAttackAlone s => fin s!"{(subjPhrase s).1} can't attack alone"
+    | .cantAttackUnless s c => fin s!"{(subjPhrase s).1} can't attack unless {condStr c}"
+    | .attackTax ap _ cs =>
+      if isStatic then fin s!"creatures can't attack you unless their controller pays {cs.toNotation} for each of those creatures"
+      else s!"{toOracleStr ap { ctx with capitalize := false }} creatures can't attack you unless their controller pays {cs.toNotation}"
+    | .attackPlaneswalkerTax ap pp cs =>
+      if isStatic then fin s!"creatures can't attack planeswalkers you control unless their controller pays {cs.toNotation} for each of those creatures"
+      else s!"{toOracleStr ap { ctx with capitalize := false }} can't attack {toOracleStr pp { ctx with capitalize := false }} unless their controller pays {cs.toNotation}"
+    | .cantAttackPlayer ap _ pp? =>
+      let apS := toOracleStr ap { ctx with plural := isStatic, capitalize := false }
+      match pp? with
+      | some pp =>
+        if isStatic then fin s!"{apS} can't attack you"
+        else s!"{apS} can't attack you or {toOracleStr pp { ctx with capitalize := false }}"
+      | none => fin s!"{apS} can't attack you"
+    | .attacksEachCombatIfAble s =>
+      let (subj, pl) := subjPhrase s
+      fin s!"{subj} {if pl then "attack" else "attacks"} each combat if able"
+    | .goaded s =>
+      let (subj, pl) := subjPhrase s
+      fin s!"{subj} {if pl then "are" else "is"} goaded"
+    | .mayExertAsItAttacks s onlyOnce =>
+      let subj := (subjPhrase s).1
+      if isStatic && onlyOnce then
+        fin s!"if {subj.toLower} hasn't been exerted this turn, you may exert it as it attacks"
+      else fin s!"you may exert {if isStatic then subj.toLower else subj} as it attacks"
+    | .attackDespiteDefender s =>
+      if isStatic then
+        match s with
+        | .self => fin "this creature can attack as though it didn't have defender"
+        | .matching sc =>
+          let (subj, _) := renderScopeSubject ctx sc
+          fin s!"{subj} can attack as though they didn't have defender"
+      else s!"{(subjPhrase s).1} can attack as though it didn't have defender"
+    | .maxAttackersPerPermanent s n =>
+      if isStatic then
+        let word := if n == 1 then "one creature" else s!"{englishNumber n} creatures"
+        let tgtS := match s with
+          | .self => "this planeswalker"
+          | .matching sc => (renderScopeSubject ctx sc).1
+        fin s!"no more than {word} can attack {tgtS} each combat"
+      else s!"no more than {n} creature(s) can attack {(subjPhrase s).1} each combat"
+    | .cantBlock s none =>
+      let turnS := if !isStatic && dur? == some .untilEndOfTurn then " this turn" else ""
+      fin s!"{(subjPhrase s).1} can't block{turnS}"
+    | .cantBlock s (some c) => fin s!"{(subjPhrase s).1} can't block unless {condStr c}"
+    | .cantBlockMatching bp ap =>
+      fin s!"{toOracleStr bp { ctx with plural := isStatic, capitalize := false }} can't block {toOracleStr ap { ctx with plural := isStatic, capitalize := false }}"
+    | .cantBeBlocked s =>
+      if isStatic then
+        match s with
+        | .self => fin "this creature can't be blocked"
+        | .matching sc => fin s!"{toOracleStr sc { ctx with plural := true, capitalize := false }} can't be blocked"
+      else s!"{(subjPhrase s).1} can't be blocked"
+    | .cantBeBlockedBy s bp =>
+      let bpS :=
+        if isStatic && bp == .isToken true then "tokens"
+        else toOracleStr bp { ctx with plural := isStatic, capitalize := false }
+      fin s!"{(subjPhrase s).1} can't be blocked by {bpS}"
+    | .minBlockers s n =>
+      fin s!"{(subjPhrase s).1} can't be blocked except by {englishNumber n} or more creatures"
+    | .maxBlockers s n =>
+      fin s!"{(subjPhrase s).1} can't be blocked by more than {englishNumber n} creature(s)"
+    | .assignCombatDamageByToughness sc onlyGt =>
+      if isStatic then
+        let (subj, _) := renderScopeSubject ctx sc
+        if onlyGt then
+          let head := if subj == "creatures you control" then "each creature you control" else subj
+          fin s!"{head} with toughness greater than its power assigns combat damage equal to its toughness rather than its power"
+        else fin s!"{subj} assign combat damage equal to their toughness rather than their power"
+      else s!"{toOracleStr sc { ctx with plural := true, capitalize := false }} assign combat damage equal to toughness{if onlyGt then " if greater" else ""}"
+    | .assignNegativePowerAsPositive s =>
+      if isStatic then fin "if this creature's power is negative, it assigns combat damage as though its power were positive"
+      else s!"{(subjPhrase s).1} assigns negative power as positive"
+  | .trigger tr =>
+    match tr with
+    | .extraTrigger sc n ev? =>
+      if isStatic then
+        match ev? with
+        | some (.gainedLife _) =>
+          let noun := toOracleStr sc { ctx with plural := false, capitalize := false }
+          fin s!"if you gaining life causes a triggered ability of {indefinite noun} {noun} to trigger, that ability triggers an additional time"
+        | some (.permanentEntered pred) =>
+          let noun := toOracleStr sc { ctx with plural := false, capitalize := false }
+          let entS := toOracleStr pred { ctx with plural := false, capitalize := false }
+          fin s!"if {indefinite entS} {entS} entering causes a triggered ability of {indefinite noun} {noun} to trigger, that ability triggers an additional time"
+        | some ev =>
+          let noun := toOracleStr sc { ctx with plural := false, capitalize := false }
+          let evS := toOracleStr (Condition.turnHistory (.eventOccurredThisTurn .you ev)) { ctx with capitalize := false }
+          fin s!"if {evS} causes a triggered ability of {indefinite noun} {noun} to trigger, that ability triggers an additional time"
+        | none =>
+          if sc == StaticAbility.scopeEquippedCreature then
+            fin "if a triggered ability of equipped creature triggers, that ability triggers an additional time"
+          else
+            match sc.pred with
+            | .all #[.hasSubtype (.literal sub), .controlledBy .you] =>
+              fin s!"if a triggered ability of {indefinite sub.englishName} {sub} you control triggers, that ability triggers an additional time"
+            | .all #[.otherThan .this, .any ps, .controlledBy .you] =>
+              let parts := ps.toList.filterMap fun
+                | .hasSubtype (.literal s) => some s.englishName
+                | .hasType t => some t.oracleWord
+                | _ => none
+              let joined :=
+                match parts with
+                | [a] => a
+                | [a, b] => s!"{a} or {b}"
+                | xs => String.intercalate ", " xs
+              fin s!"if a triggered ability of another {joined} you control triggers, that ability triggers an additional time"
+            | _ =>
+              let noun := toOracleStr sc { ctx with plural := false, capitalize := false }
+              fin s!"if a triggered ability of {noun} triggers, that ability triggers an additional time"
+      else
+        match sc.pred with
+        | .sameAs (.target i) =>
+          s!"if a triggered ability of {printObjRef ctx targets (.target i) anaphor0} triggers, that ability triggers {if n == 1 then "an additional time" else s!"{englishNumber n} additional times"}"
+        | _ =>
+          s!"triggered abilities of {toOracleStr sc { ctx with plural := true, capitalize := false }} trigger {n} additional time(s)"
+    | .suppressEnteringTriggers sc =>
+      if isStatic then
+        let predStr :=
+          if sc.pred == .any #[.hasType .artifact, .hasType .creature] then "artifacts and creatures"
+          else toOracleStr sc { ctx with plural := true, capitalize := false }
+        fin s!"{predStr} entering the battlefield don't cause abilities to trigger"
+      else s!"{toOracleStr sc { ctx with plural := true, capitalize := false }} entering don't cause abilities to trigger"
+  | .game gr =>
+    match gr with
+    | .doesntUntapDuringUntapStep s none =>
+      let (subj, pl) := subjPhrase s
+      let verb := if pl then "don't" else "doesn't"
+      let poss := if isStatic && s == .self then "your" else "its controller's"
+      fin s!"{subj} {verb} untap during {poss} untap step"
+    | .doesntUntapDuringUntapStep s (some c) =>
+      let (subj, pl) := subjPhrase s
+      let verb := if pl then "don't" else "doesn't"
+      let duringS := if isStatic then " during your untap step" else ""
+      fin s!"{subj} {verb} untap{duringS} unless {condStr c}"
+    | .untapDuringOthersUntapStep sc =>
+      let scS := if isStatic then (renderScopeSubject ctx sc).1 else toOracleStr sc { ctx with plural := true, capitalize := false }
+      fin s!"untap all {scS} during each other player's untap step"
+    | .mayChooseNotToUntap s =>
+      let subj := (subjPhrase s).1
+      fin s!"you may choose not to untap {if isStatic then subj.toLower else subj} during your untap step"
+    | .cantBecomeUntapped s => fin s!"{(subjPhrase s).1} can't become untapped"
+    | .crewStationPowerMultiplier s factor =>
+      let multS :=
+        if isStatic then
+          match factor with | 2 => "doubled" | 3 => "tripled" | n => s!"multiplied by {n}"
+        else s!"multiplied by {factor}"
+      fin s!"{(subjPhrase s).1} stations Spacecraft and crews Vehicles as though its power were {multS}"
+    | .cantBeBeamedUp s => fin s!"{(subjPhrase s).1} can't be beamed up"
+    | .cantPhaseIn sc =>
+      if sc.pred == .anyObject then fin "permanents can't phase in"
+      else
+        let scS := if isStatic then (renderScopeSubject ctx sc).1 else toOracleStr sc { ctx with plural := true, capitalize := false }
+        fin s!"{scS} can't phase in"
+    | .cantBeTargetedBy s srcPred ctrl abOnly =>
+      let kS := if abOnly then "abilities" else "spells or abilities"
+      let srcS := match srcPred with
+        | .hasType t => s!"{t.oracleWord} sources"
+        | .hasColor (.literal c) => s!"{c.englishName} sources"
+        | p => s!"{toOracleStr p { ctx with plural := false, capitalize := false }} sources"
+      let ctrlS := match ctrl with
+        | .opponent => " your opponents control"
+        | .you => " you control"
+        | .any => ""
+        | pf => s!" {toOracleStr pf { ctx with capitalize := false }} control"
+      fin s!"{(subjPhrase s).1} can't be the target of {kS} from {srcS}{ctrlS}"
+    | .lockNonManaDuringPhase ph w =>
+      if isStatic then fin s!"during {ph.englishName}, players can't cast spells or activate abilities that aren't mana abilities"
+      else s!"during {ph.englishName}, {toOracleStr w { ctx with capitalize := false }} can't cast spells or activate non-mana abilities"
+    | .planeswalkersSurviveZeroLoyalty sc =>
+      if isStatic then fin s!"{(renderScopeSubject ctx sc).1} aren't put into their owners' graveyards for having 0 loyalty"
+      else s!"{toOracleStr sc { ctx with plural := true, capitalize := false }} don't die for having 0 loyalty"
+    | .cantHaveCountersPutOn sc k? =>
+      let scS := if isStatic then (renderScopeSubject ctx sc).1 else toOracleStr sc { ctx with plural := true, capitalize := false }
+      let kS := match k? with | some k => s!"{k.oracleName} " | none => ""
+      fin s!"{scS} can't have {kS}counters put on them"
+    | .legendRuleDisabled _ =>
+      if isStatic then fin "the \"legend rule\" doesn't apply to permanents you control"
+      else "the legend rule doesn't apply to permanents you control"
+  | .costMod appliesTo mod nextOnly =>
+    let subjS :=
+      match appliesTo with
+      | .thisSpell => "this spell"
+      | .spells _ p nth notFrom _ =>
+        let pS :=
+          match p with
+          | .hasSupertype s => s.oracleWord
+          | .hasType t => t.oracleWord
+          | .hasColor (.literal c) => c.englishName
+          | .hasSubtype (.literal s) => s.englishName
+          | .not (.hasType t) => s!"non{t.oracleWord}"
+          | _ => toOracleStr p { ctx with capitalize := false }
+        let pref := if nextOnly then "the next " else ""
+        let nthS := match nth with | some n => s!" (nth={n})" | none => ""
+        let nfS := match notFrom with | some z => s!" not from {z.englishName}" | none => ""
+        let turnS := if dur? == some DurationExpr.untilEndOfTurn then " this turn" else ""
+        s!"{pref}{pS} spells you cast{turnS}{nthS}{nfS}"
+      | .abilities _ tag? sc _ nth =>
+        let tS := match tag? with | some (.equip _) => "equip" | _ => "activated"
+        let nthS := match nth with | some n => s!" (nth={n})" | none => ""
+        s!"{tS} abilities of {toOracleStr sc { ctx with capitalize := false }}{nthS}"
+    match mod with
+    | .reduceGeneric (.const n) => fin s!"{subjS} cost \{{n.toNat}} less to cast"
+    | .reduceGeneric v => fin s!"{subjS} cost \{{printVal ctx v}} less to cast"
+    | .increaseGeneric (.const n) => fin s!"{subjS} cost \{{n.toNat}} more to cast"
+    | .increaseGeneric v => fin s!"{subjS} cost \{{printVal ctx v}} more to cast"
+    | .alternativeFree => fin s!"{subjS} can be cast without paying its mana cost"
+  | .all _ => ""
+
+private def printRuleMod (ctx : PrintCtx) (targets : TargetSpec)
+    (dur? : Option DurationExpr := none) (r : RuleModification) (anaphor0 : Array Nat := #[]) : String :=
+  String.intercalate ". " (r.flatten.toList.map (printRuleModOne ctx targets dur? anaphor0 false))
+
+private def renderRuleMod (ctx : PrintCtx) (cond? : Option Condition) (rule : RuleModification)
+    (targets : TargetSpec := .none) (anaphor0 : Array Nat := #[]) : String :=
   let flat := rule.flatten
   -- Special compound rules
   let special? : Option String :=
@@ -1336,372 +1593,28 @@ private def renderRuleMod (ctx : PrintCtx) (cond? : Option Condition) (rule : Ru
           let (subj, _) := renderSubjectPhrase ctx s1
           some s!"{subj} can't attack or block."
         else none
+      | .game (.doesntUntapDuringUntapStep s none), .game (.cantBeBeamedUp s') =>
+        if s == s' then
+          let (subj, pl) := renderSubjectPhrase ctx s
+          let verb := if pl then "don't" else "doesn't"
+          let poss := if s == .self then "your" else "its controller's"
+          some s!"{subj} {verb} untap during {poss} untap step and can't be beamed up."
+        else none
       | _, _ => none
     else none
   let body :=
     match special? with
     | some s => s
     | none =>
-      let renderOne : RuleModification → String
-        | .player (.maxHandSize _ none) => "You have no maximum hand size."
-        | .player (.maxHandSize _ (some n)) => s!"Your maximum hand size is {n}."
-        | .player (.additionalLands _ n) =>
-          let cnt := if n == 1 then "an additional land" else s!"{englishNumber n} additional lands"
-          s!"You may play {cnt} on each of your turns."
-        | .player (.cantGainLife { relation := .opponent, pred := .any }) =>
-          "Your opponents can't gain life."
-        | .player (.cantGainLife pf) =>
-          s!"{toOracleStr pf { ctx with plural := true, capitalize := true }} can't gain life."
-        | .player (.cantLoseGame { relation := .you, pred := .any }) => "You can't lose the game."
-        | .player (.cantLoseGame pf) =>
-          s!"{toOracleStr pf { ctx with capitalize := true }} can't lose the game."
-        | .player (.dontLoseForZeroLife { relation := .you, pred := .any }) =>
-          "You don't lose the game for having 0 or less life."
-        | .player (.dontLoseForZeroLife pf) =>
-          s!"{toOracleStr pf { ctx with capitalize := true }} don't lose the game for having 0 or less life."
-        | .player (.cantWinGame { relation := .opponent, pred := .any }) =>
-          "Your opponents can't win the game."
-        | .player (.cantWinGame pf) =>
-          s!"{toOracleStr pf { ctx with plural := true, capitalize := true }} can't win the game."
-        | .player (.cantSacrifice { relation := .you, pred := .any } pred) =>
-          s!"You can't sacrifice {toOracleStr pred { ctx with plural := true, capitalize := false }}."
-        | .player (.cantSacrifice pf pred) =>
-          s!"{toOracleStr pf { ctx with plural := true, capitalize := true }} can't sacrifice {toOracleStr pred { ctx with plural := true, capitalize := false }}."
-        | .player (.cantAttack { relation := .you, pred := .any }) =>
-          "You can't attack."
-        | .player (.cantAttack pf) =>
-          s!"{toOracleStr pf { ctx with capitalize := true }} can't attack."
-        | .player (.hexproof { relation := .you, pred := .any } none) => "You have hexproof."
-        | .player (.hexproof pf none) =>
-          s!"{toOracleStr pf { ctx with capitalize := true }} have hexproof."
-        | .player (.hexproof pf (some q)) =>
-          s!"{toOracleStr pf { ctx with capitalize := true }} have hexproof from {toOracleStr q { ctx with capitalize := false }}."
-        | .player (.protectionFrom { relation := .you, pred := .any } q) =>
-          s!"You have protection from {toOracleStr q { ctx with capitalize := false }}."
-        | .player (.protectionFrom pf q) =>
-          s!"{toOracleStr pf { ctx with capitalize := true }} have protection from {toOracleStr q { ctx with capitalize := false }}."
-        | .player (.cantCastSpells { relation := .opponent, pred := .any } (.all #[])) =>
-          "Your opponents can't cast spells."
-        | .player (.cantCastSpells { relation := .anyPlayer, pred := .any } (.named .chosenOnSource)) =>
-          "Spells with the chosen name can't be cast."
-        | .player (.cantCastSpells pf pred) =>
-          let sp := if pred == .anyObject then "spells" else toOracleStr pred { ctx with plural := true, capitalize := false }
-          s!"{toOracleStr pf { ctx with plural := true, capitalize := true }} can't cast {sp}."
-        | .player (.activateAsThoughHaste _ sc) =>
-          let (subj, _) := renderScopeSubject ctx sc
-          s!"You may activate abilities of {subj} as though those creatures had haste."
-        | .player (.extraAbilityActivation .powerUp sc 1) =>
-          let (subj, _) := renderScopeSubject ctx sc
-          s!"Each power-up ability of {subj} can be activated an additional time."
-        | .player (.extraAbilityActivation _ sc n) =>
-          let (subj, _) := renderScopeSubject ctx sc
-          s!"Activated abilities of {subj} can be activated {englishNumber n} additional time(s)."
-        | .player (.lifeTotalCantChange pf) =>
-          s!"{toOracleStr pf { ctx with capitalize := true }}'s life total can't change."
-        | .player (.forbidAbilityActivation _ .powerUp) =>
-          "Power-up abilities can't be activated."
-        | .player (.forbidAbilityActivation _ .loyalty) =>
-          "Players can't activate planeswalkers' loyalty abilities."
-        | .player (.forbidAbilityActivation _ _) =>
-          "Abilities can't be activated."
-        | .player (.gainDesignation _ .citysBlessing) =>
-          "You get the city's blessing for the rest of the game."
-        | .player (.gainDesignation _ .enduringStory) =>
-          "You get an enduring story for the rest of the game."
-        | .player (.controlPlayer who) =>
-          s!"You control {toOracleStr who { ctx with capitalize := false }}."
-        | .play (.lookAtTopOfLibrary _ true) =>
-          "Play with the top card of your library revealed."
-        | .play (.lookAtTopOfLibrary _ false) =>
-          "You may look at the top card of your library any time."
-        | .play (.mayPlayFrom _ .library (.hasType .creature) false false false false false none none false _) =>
-          "You may cast creature spells from the top of your library."
-        | .play (.mayPlayFrom _ .library (.hasType .land) true false false false false none none false _) =>
-          "You may play lands from the top of your library."
-        | .play (.mayPlayFrom _ .graveyard (.hasType .land) true false false false false none none false _) =>
-          "You may play lands from your graveyard."
-        | .play (.mayPlayFrom _ .exile _ false true true false false none none false _) =>
-          "You may cast the exiled card, and mana of any type can be spent to cast that spell."
-        | .play (.mayPlayFrom _ .hand (.stat .manaValue .le (.aggregate .count .one (.inZones .battlefield (.all #[.hasType .creature, .controlledBy .you])))) false false false true false none none false _) =>
-          "You may cast spells with mana value less than or equal to the number of creatures you control from your hand without paying their mana costs."
-        | .play (.mayPlayFrom _ .graveyard .anyObject false false false false false none none true cantRetSrc) =>
-          let tail := if cantRetSrc then s!" {capitalizeAscii ctx.selfRef} can't be beamed up to cast a spell this way." else ""
-          s!"Each card in your graveyard has beam me up. The beam me up cost is equal to that spell's mana cost.{tail}"
-        | .play (.mayPlayFrom _ z (.sameAs .this) lands _ anyC free once z2? enterCtr? _ _) =>
-          let verb := if lands then "play" else "cast"
-          let zonePhrase (zk : ZoneKind) : String := match zk with
-            | .library => "the top of your library"
-            | .graveyard => "your graveyard"
-            | .hand => "your hand"
-            | .exile => "exile"
-            | .outside => "outside the game"
-            | _ => zk.englishName
-          let fromS := match z2? with
-            | some z2 => s!"{zonePhrase z} or from {zonePhrase z2}"
-            | none => zonePhrase z
-          let oncePfx := if once then "Once during each of your turns, you" else "You"
-          let freeS := if free then " without paying its mana cost" else ""
-          let anyS := if anyC then ", and mana of any type can be spent to cast it" else ""
-          let ctrS := match enterCtr? with
-            | some k => s!" If you do, it enters with {k.countersPhrase 1} on it."
-            | none => ""
-          s!"{oncePfx} may {verb} this card from {fromS}{freeS}{anyS}.{ctrS}"
-        | .play (.mayPlayFrom _ z pred lands _ anyC free once z2? enterCtr? asBeam cantRetSrc) =>
-          if asBeam then
-            let what := if pred == .anyObject then "each card" else s!"each {toOracleStr pred { ctx with plural := false, capitalize := false }} card"
-            let tail := if cantRetSrc then s!" {capitalizeAscii ctx.selfRef} can't be beamed up to cast a spell this way." else ""
-            s!"{capitalizeAscii what} in your graveyard has beam me up. The beam me up cost is equal to that spell's mana cost.{tail}"
-          else
-            let verb := if lands then "play" else "cast"
-            let what :=
-              if once then
-                if pred == .anyObject then (if lands then "a card" else "a spell")
-                else if pred == .isKind .permanentCard then "a permanent card"
-                else
-                  let pS := toOracleStr pred { ctx with plural := false, capitalize := false }
-                  let noun := if lands then (if pS.contains "card" then pS else s!"{pS} card") else if pS.endsWith " spell" then pS else s!"{pS} spell"
-                  s!"{indefinite noun} {noun}"
-              else
-                if pred == .anyObject then (if lands then "lands" else "spells")
-                else toOracleStr pred { ctx with plural := true, capitalize := false }
-            let zonePhrase (zk : ZoneKind) : String := match zk with
-              | .library => "the top of your library"
-              | .graveyard => "your graveyard"
-              | .hand => "your hand"
-              | .exile => "exile"
-              | .outside => "outside the game"
-              | _ => zk.englishName
-            let fromS := match z2? with
-              | some z2 => s!"{zonePhrase z} or from {zonePhrase z2}"
-              | none => zonePhrase z
-            let oncePfx := if once then "Once during each of your turns, you" else "You"
-            let freeS := if free then " without paying their mana costs" else ""
-            let anyS := if anyC then ", and mana of any type can be spent to cast them" else ""
-            let ctrS := match enterCtr? with
-              | some k => s!" If you cast a spell this way, it enters with {k.countersPhrase 1} on it."
-              | none => ""
-            s!"{oncePfx} may {verb} {what} from {fromS}{freeS}{anyS}.{ctrS}"
-        | .play (.castAsThoughFlash _ _ true _) =>
-          "You may cast this spell as though it had flash."
-        | .play (.castAsThoughFlash _ (.hasType .creature) false (some 1)) =>
-          "The first creature spell you cast each turn can be cast as though it had flash."
-        | .play (.castAsThoughFlash _ (.all #[]) false none) =>
-          "You may cast spells as though they had flash."
-        | .play (.castAsThoughFlash _ pred false _) =>
-          s!"You may cast {toOracleStr pred { ctx with plural := true, capitalize := false }} spells as though they had flash."
-        | .play (.spellCantBeCountered none) => "This spell can't be countered."
-        | .play (.spellCantBeCountered (some pred)) =>
-          s!"{toOracleStr pred { ctx with plural := true, capitalize := true }} spells can't be countered."
-        | .play (.nextSpellCantBeCountered _ _) =>
-          "The next spell you cast can't be countered."
-        | .play (.grantKeywordToSpells _ pred kw nextOnly) =>
-          let kwS := KeywordAbility.toOracleStr { capitalize := false } kw
-          let predS := if pred == .anyObject then "" else s!"{toOracleStr pred { ctx with plural := false, capitalize := false }} "
-          if nextOnly then
-            s!"The next {predS}spell you cast has {kwS}."
-          else
-            s!"{capitalizeAscii predS}spells you cast have {kwS}."
-        | .play (.castRestriction c) =>
-          s!"You can't cast this spell unless {renderConditionClause ctx c}."
-        | .play .mayBeginOnBattlefield =>
-          "If this card is in your opening hand, you may begin the game with it on the battlefield."
-        | .play .canBeCommander =>
-          "This planeswalker can be your commander."
-        | .play (.activateLoyaltyAsInstant _ _) =>
-          "You may activate loyalty abilities of planeswalkers you control on any player's turn any time you could cast an instant."
-        | .combat (.cantAttack s) =>
-          let (subj, _) := renderSubjectPhrase ctx s
-          s!"{subj} can't attack."
-        | .combat (.cantAttackAlone s) =>
-          let (subj, _) := renderSubjectPhrase ctx s
-          s!"{subj} can't attack alone."
-        | .combat (.cantAttackUnless s c) =>
-          let (subj, _) := renderSubjectPhrase ctx s
-          s!"{subj} can't attack unless {renderConditionClause ctx c}."
-        | .combat (.attackTax _ _ cost) =>
-          s!"Creatures can't attack you unless their controller pays {cost.toNotation} for each of those creatures."
-        | .combat (.attackPlaneswalkerTax _ _ cost) =>
-          s!"Creatures can't attack planeswalkers you control unless their controller pays {cost.toNotation} for each of those creatures."
-        | .combat (.cantAttackPlayer ap _ _) =>
-          s!"{toOracleStr ap { ctx with plural := true, capitalize := true }} can't attack you."
-        | .combat (.attacksEachCombatIfAble s) =>
-          let (subj, pl) := renderSubjectPhrase ctx s
-          s!"{subj} {if pl then "attack" else "attacks"} each combat if able."
-        | .combat (.goaded s) =>
-          let (subj, pl) := renderSubjectPhrase ctx s
-          s!"{subj} {if pl then "are" else "is"} goaded."
-        | .combat (.mayExertAsItAttacks s onlyOnce) =>
-          let (subj, _) := renderSubjectPhrase ctx s
-          if onlyOnce then
-            s!"If {subj.toLower} hasn't been exerted this turn, you may exert it as it attacks."
-          else
-            s!"You may exert {subj.toLower} as it attacks."
-        | .combat (.attackDespiteDefender .self) =>
-          "This creature can attack as though it didn't have defender."
-        | .combat (.attackDespiteDefender (.matching sc)) =>
-          let (subj, _) := renderScopeSubject ctx sc
-          s!"{capitalizeAscii subj} can attack as though they didn't have defender."
-        | .combat (.maxAttackersPerPermanent .self n) =>
-          let word := if n == 1 then "one creature" else s!"{englishNumber n} creatures"
-          s!"No more than {word} can attack this planeswalker each combat."
-        | .combat (.maxAttackersPerPermanent (.matching sc) n) =>
-          let (subj, _) := renderScopeSubject ctx sc
-          let word := if n == 1 then "one creature" else s!"{englishNumber n} creatures"
-          s!"No more than {word} can attack {subj} each combat."
-        | .combat (.cantBlock s none) =>
-          let (subj, _) := renderSubjectPhrase ctx s
-          s!"{subj} can't block."
-        | .combat (.cantBlock s (some c)) =>
-          let (subj, _) := renderSubjectPhrase ctx s
-          s!"{subj} can't block unless {renderConditionClause ctx c}."
-        | .combat (.cantBlockMatching bp ap) =>
-          s!"{toOracleStr bp { ctx with plural := true, capitalize := true }} can't block {toOracleStr ap { ctx with plural := true, capitalize := false }}."
-        | .combat (.cantBeBlocked .self) =>
-          "This creature can't be blocked."
-        | .combat (.cantBeBlocked (.matching sc)) =>
-          s!"{toOracleStr sc { ctx with plural := true, capitalize := true }} can't be blocked."
-        | .combat (.cantBeBlockedBy s (.isToken true)) =>
-          let (subj, _) := renderSubjectPhrase ctx s
-          s!"{subj} can't be blocked by tokens."
-        | .combat (.cantBeBlockedBy s bp) =>
-          let (subj, _) := renderSubjectPhrase ctx s
-          s!"{subj} can't be blocked by {toOracleStr bp { ctx with plural := true, capitalize := false }}."
-        | .combat (.minBlockers s n) =>
-          let (subj, _) := renderSubjectPhrase ctx s
-          s!"{subj} can't be blocked except by {englishNumber n} or more creatures."
-        | .combat (.maxBlockers s n) =>
-          let (subj, _) := renderSubjectPhrase ctx s
-          s!"{subj} can't be blocked by more than {englishNumber n} creature(s)."
-        | .combat (.assignCombatDamageByToughness sc true) =>
-          let (subj, _) := renderScopeSubject ctx sc
-          let head := if subj == "creatures you control" then "Each creature you control" else capitalizeAscii subj
-          s!"{head} with toughness greater than its power assigns combat damage equal to its toughness rather than its power."
-        | .combat (.assignCombatDamageByToughness sc false) =>
-          let (subj, _) := renderScopeSubject ctx sc
-          s!"{capitalizeAscii subj} assign combat damage equal to their toughness rather than their power."
-        | .combat (.assignNegativePowerAsPositive _) =>
-          "If this creature's power is negative, it assigns combat damage as though its power were positive."
-        | .trigger (.extraTrigger sc _ (some (.gainedLife _))) =>
-          let noun := toOracleStr sc { ctx with plural := false, capitalize := false }
-          s!"If you gaining life causes a triggered ability of {indefinite noun} {noun} to trigger, that ability triggers an additional time."
-        | .trigger (.extraTrigger sc _ (some (.permanentEntered pred))) =>
-          let noun := toOracleStr sc { ctx with plural := false, capitalize := false }
-          let entS := toOracleStr pred { ctx with plural := false, capitalize := false }
-          s!"If {indefinite entS} {entS} entering causes a triggered ability of {indefinite noun} {noun} to trigger, that ability triggers an additional time."
-        | .trigger (.extraTrigger sc _ (some ev)) =>
-          let noun := toOracleStr sc { ctx with plural := false, capitalize := false }
-          let evS := toOracleStr (Condition.turnHistory (.eventOccurredThisTurn .you ev)) { ctx with capitalize := false }
-          s!"If {evS} causes a triggered ability of {indefinite noun} {noun} to trigger, that ability triggers an additional time."
-        | .trigger (.extraTrigger sc _ none) =>
-          if sc == StaticAbility.scopeEquippedCreature then
-            "If a triggered ability of equipped creature triggers, that ability triggers an additional time."
-          else
-            match sc.pred with
-            | .all #[.hasSubtype (.literal sub), .controlledBy .you] =>
-              s!"If a triggered ability of {indefinite sub.englishName} {sub} you control triggers, that ability triggers an additional time."
-            | .all #[.otherThan .this, .any ps, .controlledBy .you] =>
-              let parts := ps.toList.filterMap fun
-                | .hasSubtype (.literal s) => some s.englishName
-                | .hasType t => some t.oracleWord
-                | _ => none
-              let joined :=
-                match parts with
-                | [a] => a
-                | [a, b] => s!"{a} or {b}"
-                | xs => String.intercalate ", " xs
-              s!"If a triggered ability of another {joined} you control triggers, that ability triggers an additional time."
-            | _ =>
-              let noun := toOracleStr sc { ctx with plural := false, capitalize := false }
-              s!"If a triggered ability of {noun} triggers, that ability triggers an additional time."
-        | .trigger (.suppressEnteringTriggers sc) =>
-          let predStr :=
-            if sc.pred == .any #[.hasType .artifact, .hasType .creature] then
-              "Artifacts and creatures"
-            else toOracleStr sc { ctx with plural := true, capitalize := true }
-          s!"{predStr} entering the battlefield don't cause abilities to trigger."
-        | .game (.doesntUntapDuringUntapStep s none) =>
-          let (subj, pl) := renderSubjectPhrase ctx s
-          let verb := if pl then "don't" else "doesn't"
-          let poss := if s == .self then "your" else "its controller's"
-          s!"{subj} {verb} untap during {poss} untap step."
-        | .game (.doesntUntapDuringUntapStep s (some c)) =>
-          let (subj, pl) := renderSubjectPhrase ctx s
-          let verb := if pl then "don't" else "doesn't"
-          s!"{subj} {verb} untap during your untap step unless {renderConditionClause ctx c}."
-        | .game (.untapDuringOthersUntapStep sc) =>
-          let (subj, _) := renderScopeSubject ctx sc
-          s!"Untap all {subj} during each other player's untap step."
-        | .game (.mayChooseNotToUntap s) =>
-          let (subj, _) := renderSubjectPhrase ctx s
-          s!"You may choose not to untap {subj.toLower} during your untap step."
-        | .game (.cantBecomeUntapped s) =>
-          let (subj, _) := renderSubjectPhrase ctx s
-          s!"{subj} can't become untapped."
-        | .game (.crewStationPowerMultiplier s factor) =>
-          let (subj, _) := renderSubjectPhrase ctx s
-          let multWord := match factor with | 2 => "doubled" | 3 => "tripled" | n => s!"multiplied by {n}"
-          s!"{subj} stations Spacecraft and crews Vehicles as though its power were {multWord}."
-        | .game (.cantBeBeamedUp s) =>
-          let (subj, _) := renderSubjectPhrase ctx s
-          s!"{subj} can't be beamed up."
-        | .game (.cantPhaseIn sc) =>
-          if sc.pred == .anyObject then "Permanents can't phase in."
-          else
-            let (subj, _) := renderScopeSubject ctx sc
-            s!"{capitalizeAscii subj} can't phase in."
-        | .game (.cantBeTargetedBy s srcPred ctrl abOnly) =>
-          let (subj, _) := renderSubjectPhrase ctx s
-          let kS := if abOnly then "abilities" else "spells or abilities"
-          let srcS := match srcPred with
-            | .hasType t => s!"{t.oracleWord} sources"
-            | .hasColor (.literal c) => s!"{c.englishName} sources"
-            | p => s!"{toOracleStr p { ctx with plural := false, capitalize := false }} sources"
-          let ctrlS := match ctrl with
-            | .opponent => " your opponents control"
-            | .you => " you control"
-            | .any => ""
-            | pf => s!" {toOracleStr pf { ctx with capitalize := false }} control"
-          s!"{subj} can't be the target of {kS} from {srcS}{ctrlS}."
-        | .game (.lockNonManaDuringPhase ph _) =>
-          s!"During {ph.englishName}, players can't cast spells or activate abilities that aren't mana abilities."
-        | .game (.planeswalkersSurviveZeroLoyalty sc) =>
-          let (subj, _) := renderScopeSubject ctx sc
-          s!"{capitalizeAscii subj} aren't put into their owners' graveyards for having 0 loyalty."
-        | .game (.cantHaveCountersPutOn sc (some k)) =>
-          let (subj, _) := renderScopeSubject ctx sc
-          s!"{capitalizeAscii subj} can't have {k.oracleName} counters put on them."
-        | .game (.cantHaveCountersPutOn sc none) =>
-          let (subj, _) := renderScopeSubject ctx sc
-          s!"{capitalizeAscii subj} can't have counters put on them."
-        | .game (.legendRuleDisabled _) =>
-          "The \"legend rule\" doesn't apply to permanents you control."
-        | .costMod _ _ _ =>
-          "Spells and abilities cost different mana."
-        | .all _ => ""
-      match flat.toList with
-      | [.game (.doesntUntapDuringUntapStep s none), .game (.cantBeBeamedUp s')] =>
-        if s == s' then
-          let (subj, pl) := renderSubjectPhrase ctx s
-          let verb := if pl then "don't" else "doesn't"
-          let poss := if s == .self then "your" else "its controller's"
-          s!"{subj} {verb} untap during {poss} untap step and can't be beamed up."
-        else String.intercalate " " (flat.toList.map renderOne)
-      | _ => String.intercalate " " (flat.toList.map renderOne)
+      String.intercalate " " (flat.toList.map (printRuleModOne ctx targets none anaphor0 true))
   match cond? with
   | none => body
   | some .isYourTurn =>
     if body == "Your opponents can't cast spells." then
       "Your opponents can't cast spells during your turn."
-    else
-      let lowBody := match body.toList with
-        | [] => ""
-        | c :: cs => String.ofList (c.toLower :: cs)
-      s!"During your turn, {lowBody}"
+    else s!"During your turn, {lowerFirstAscii body}"
   | some (.all #[.isYourTurn, .any #[.duringPhase .precombatMain, .duringPhase .postcombatMain]]) =>
-    let lowBody := match body.toList with
-      | [] => ""
-      | c :: cs => String.ofList (c.toLower :: cs)
-    s!"During your main phase, {lowBody}"
+    s!"During your main phase, {lowerFirstAscii body}"
   | some c =>
     match rule with
     | .play (.castAsThoughFlash _ _ true _) =>
@@ -1710,16 +1623,8 @@ private def renderRuleMod (ctx : PrintCtx) (cond? : Option Condition) (rule : Ru
       match c with
       | .forAll .this (.stat .power .le (.const n)) =>
         s!"This creature can't be blocked if its power is {n} or less."
-      | _ =>
-        let lowBody := match body.toList with
-          | [] => ""
-          | ch :: cs => String.ofList (ch.toLower :: cs)
-        s!"As long as {renderConditionClause ctx c}, {lowBody}"
-    | _ =>
-      let lowBody := match body.toList with
-        | [] => ""
-        | ch :: cs => String.ofList (ch.toLower :: cs)
-      s!"As long as {renderConditionClause ctx c}, {lowBody}"
+      | _ => s!"As long as {renderConditionClause ctx c}, {lowerFirstAscii body}"
+    | _ => s!"As long as {renderConditionClause ctx c}, {lowerFirstAscii body}"
 
 private def renderCostMod (ctx : PrintCtx) (cond? : Option Condition) (tgt : CostTargetSpec)
     (mod : CostModification) : String :=
@@ -1877,10 +1782,13 @@ private partial def printGrantedAbilityQuote? : GrantedAbility → Option String
       some s!"This token can't be blocked by more than {w}."
     | .ruleModifying none (.game (.cantPhaseIn _)) =>
       some "Permanents can't phase in."
-    | .continuous none _ (.modifyPT (.const p) (.const t)) =>
-      let ps := if p >= 0 then s!"+{p}" else s!"{p}"
-      let ts := if t >= 0 then s!"+{t}" else s!"{t}"
-      some s!"Equipped creature gets {ps}/{ts}"
+    | .continuous none sc (.modifyPT (.const p) (.const t)) =>
+      if sc == StaticAbility.scopeEquippedCreature then
+        let ps := if p >= 0 then s!"+{p}" else s!"{p}"
+        let ts := if t >= 0 then s!"+{t}" else s!"{t}"
+        some s!"Equipped creature gets {ps}/{ts}"
+      else
+        some (printStaticAbility { selfRef := "this token" } sa)
     | .characteristicDefining (.setPT (some p) (some t)) =>
       if p == t then
         some s!"This creature's power and toughness are each equal to {toOracleStr p { capitalize := false }}."
@@ -1966,82 +1874,274 @@ private partial def printTokenCreatePhrase (t : TokenSpec) (n : Nat) (tapped := 
     s!"create {englishNumber n} {tappedS}{printTokenPluralNoun t}"
 
 
+/-- Unified `StaticReplacementSpec` renderer shared between one-shot
+`Instruction.installEffect (.applyReplacement ...)` (`isStatic := false`, lowercase
+clause without trailing period) and static `StaticAbility.replacement` / emblem /
+granted static replacements (`isStatic := true`, capitalized sentence ending with `.`). -/
 private partial def printReplSpec (ctx : PrintCtx) (targets : TargetSpec)
-    (spec : StaticReplacementSpec) (anaphor0 : Array Nat := #[]) : String :=
+    (spec : StaticReplacementSpec) (anaphor0 : Array Nat := #[])
+    (isStatic : Bool := false) : String :=
+  let fin := finishRuleClause isStatic
+  let subjStr (s : StaticSubject) : String :=
+    match s with
+    | .self => ctx.selfRef
+    | .matching { pred := .sameAs (.target i), .. } => printObjRef ctx targets (.target i) anaphor0
+    | .matching f => toOracleStr f { ctx with capitalize := false }
   match spec with
-  | .entersTapped s none =>
-    let sStr := match s with | .self => ctx.selfRef | .matching f => toOracleStr f { ctx with capitalize := false }
-    s!"{sStr} enters tapped"
-  | .entersTapped s (some c) =>
-    let sStr := match s with | .self => ctx.selfRef | .matching f => toOracleStr f { ctx with capitalize := false }
-    s!"{sStr} enters tapped unless {toOracleStr c { ctx with capitalize := false }}"
-  | .entersTappedUnlessPay cs => s!"{ctx.selfRef} enters tapped unless you pay {cs.toNotation}"
-  | .entersUntapped sc => s!"{toOracleStr sc { ctx with plural := true, capitalize := false }} enter untapped"
-  | .entersTappedAndAttacking sc => s!"{toOracleStr sc { ctx with plural := true, capitalize := false }} enter tapped and attacking"
+  | .entersTapped s c? =>
+    let condS := match c? with
+      | none => ""
+      | some c =>
+        let cStr := if isStatic then renderConditionClause ctx c else toOracleStr c { ctx with capitalize := false }
+        s!" unless {cStr}"
+    if isStatic then
+      match s with
+      | .self => fin s!"this permanent enters tapped{condS}"
+      | .matching sc => fin s!"{toOracleStr sc { ctx with plural := true, capitalize := false }} enter tapped{condS}"
+    else s!"{subjStr s} enters tapped{condS}"
+  | .entersTappedUnlessPay cs =>
+    if isStatic then
+      match cs.items.toList with
+      | [.payLife (.const n)] =>
+        s!"As this land enters, you may pay {n.toNat} life. If you don't, it enters tapped."
+      | [.behold sub] =>
+        s!"As this land enters, you may behold {indefinite sub.englishName} {sub}. If you don't, this land enters tapped."
+      | [.reveal (.exact 1) pred] =>
+        let noun := toOracleStr pred { ctx with plural := false, capitalize := false }
+        s!"As this land enters, you may reveal {indefinite noun} {noun} card from your hand. If you don't, this land enters tapped."
+      | _ =>
+        s!"As this permanent enters, you may pay {cs.toNotation}. If you don't, it enters tapped."
+    else s!"{ctx.selfRef} enters tapped unless you pay {cs.toNotation}"
+  | .entersUntapped sc =>
+    let scS := if isStatic then (renderScopeSubject ctx sc).1 else toOracleStr sc { ctx with plural := true, capitalize := false }
+    fin s!"{scS} enter untapped"
+  | .entersTappedAndAttacking sc =>
+    if isStatic then
+      let noun := toOracleStr sc { ctx with plural := false, capitalize := false }
+      fin s!"if {indefinite noun} {noun} would enter, instead it enters tapped and attacking"
+    else s!"{toOracleStr sc { ctx with plural := true, capitalize := false }} enter tapped and attacking"
   | .entersWithCounters s k v add =>
-    let sStr := match s with | .self => ctx.selfRef | .matching f => toOracleStr f { ctx with capitalize := false }
-    let cnt := match printCountInt v with | some n => k.countersPhrase n | none => s!"{printVal ctx v} {k.oracleName} counters"
-    s!"{sStr} enters with {if add then "additional " else ""}{cnt} on it"
-  | .entersWithDesignation tag => s!"{ctx.selfRef} enters {reprStr tag}"
-  | .asEntersChoose kind => s!"as {ctx.selfRef} enters, choose {reprStr kind}"
-  | .asEntersMayCopy f _ _ _ => s!"as {ctx.selfRef} enters, you may have it enter as a copy of {toOracleStr f { ctx with capitalize := false }}"
+    if isStatic then
+      match s, k, v, add with
+      | .self, .plusOnePlusOne, .chosenX, false => "This enters with X +1/+1 counters on it."
+      | .self, .hope, .aggregate .count .one (.inZones .battlefield (.all #[.hasType .creature, .controlledBy .you])), false =>
+        "This enchantment enters with a hope counter on it for each creature you control."
+      | .self, k, .const n, false => s!"This permanent enters with {k.countersPhrase n.toNat} on it."
+      | .self, k, amt, add =>
+        let addS := if add then "additional " else ""
+        s!"This permanent enters with {addS}{k.countersPhrase 1} on it for each {toOracleStr amt { ctx with capitalize := false }}."
+      | .matching sc, .plusOnePlusOne, .objectStat .toughness .this, true =>
+        let (subj, _) := renderScopeSubject ctx sc
+        s!"{capitalizeAscii subj} enter with a number of additional +1/+1 counters on them equal to this creature's toughness."
+      | .matching sc, k, .const 1, true =>
+        let (subj, _) := renderScopeSubject ctx sc
+        s!"{capitalizeAscii subj} enter with an additional {k.oracleName} counter on them."
+      | .matching sc, k, .const n, true =>
+        let (subj, _) := renderScopeSubject ctx sc
+        s!"{capitalizeAscii subj} enter with {englishNumber n.toNat} additional {k.oracleName} counters on them."
+      | .matching sc, k, amt, add =>
+        let (subj, _) := renderScopeSubject ctx sc
+        let addS := if add then "additional " else ""
+        s!"{capitalizeAscii subj} enter with {toOracleStr amt { ctx with capitalize := false }} {addS}{k.oracleName} counters on them."
+    else
+      let cnt := match printCountInt v with | some n => k.countersPhrase n | none => s!"{printVal ctx v} {k.oracleName} counters"
+      s!"{subjStr s} enters with {if add then "additional " else ""}{cnt} on it"
+  | .entersWithDesignation tag =>
+    if isStatic then
+      match tag with
+      | .prepared => "This creature enters prepared."
+      | _ => "This permanent enters with a designation."
+    else s!"{ctx.selfRef} enters {reprStr tag}"
+  | .asEntersChoose kind =>
+    if isStatic then
+      match kind with
+      | .color => "As this land enters, choose a color."
+      | .creatureType => "As this enchantment enters, choose a creature type."
+      | .cardType => "As this creature enters, choose a card type."
+      | .nonlandCardName => "As this creature enters, choose a nonland card name."
+      | .oddOrEven => "As this permanent enters, choose odd or even."
+      | .numberRange lo hi => s!"As this permanent enters, choose a number between {lo} and {hi}."
+      | .namedAnchors opts => s!"As this enchantment enters, choose {String.intercalate " or " opts.toList}."
+    else s!"as {ctx.selfRef} enters, choose {reprStr kind}"
+  | .asEntersMayCopy f dur mods copyCounters =>
+    if isStatic then
+      if dur == .untilEndOfTurn then
+        let hasHaste := mods.any fun
+          | .addKeywords ks => KeywordAbility.hasHaste ks
+          | _ => false
+        if hasHaste then
+          "As this artifact enters, you may have it become a copy of any creature on the battlefield until end of turn, except it has haste."
+        else
+          "As this permanent enters, you may have it become a copy of any creature on the battlefield until end of turn."
+      else
+        let modParts := mods.toList.filterMap printCopyModPhrase?
+        let excS := if modParts.isEmpty then "" else s!", except {String.intercalate ", " modParts}"
+        let ccS :=
+          if copyCounters then
+            " If you do, it enters with additional counters on it equal to the same number and kinds of counters the copied permanent has on it."
+          else ""
+        s!"As this permanent enters, you may have it become a copy of {toOracleStr f { ctx with plural := false, capitalize := false }}{excS}.{ccS}"
+    else s!"as {ctx.selfRef} enters, you may have it enter as a copy of {toOracleStr f { ctx with capitalize := false }}"
   | .exileInsteadOfDying sc bonus? =>
-    let bS := match bonus? with | some tok => s!" and {printTokenCreatePhrase tok 1}" | none => ""
-    if sc == { zones := .battlefield, pred := .sameAs (.target 0) } then
+    if !isStatic && sc == { zones := .battlefield, pred := .sameAs (.target 0) } then
+      let bS := match bonus? with | some tok => s!" and {printTokenCreatePhrase tok 1}" | none => ""
       let subj := if anaphor0.contains 0 then "that creature" else printSlotRef targets 0 "target creature"
       s!"if {subj} would die this turn, exile it instead{bS}"
+    else if isStatic then
+      let noun := toOracleStr sc { ctx with plural := false, capitalize := false }
+      let bS := match bonus? with | some tok => s!". When you do, {printTokenCreatePhrase tok 1}" | none => ""
+      fin s!"if {indefinite noun} {noun} would die, exile it instead{bS}"
     else
+      let bS := match bonus? with | some tok => s!" and {printTokenCreatePhrase tok 1}" | none => ""
       s!"if {toOracleStr sc { ctx with capitalize := false }} would die, exile it instead{bS}"
   | .saveFromDestroyRemoveCounters sc k =>
-    s!"if {toOracleStr sc { ctx with capitalize := false }} would be destroyed, instead remove all {k.oracleName} counters from it and all damage already dealt to it is healed"
-  | .multiplyTokens _ factor => s!"if one or more tokens would be created under your control, {factor} times that many are created instead"
-  | .extraTokenWith _ pred tok cnt => s!"when creating {toOracleStr pred { ctx with capitalize := false }} tokens, also {printTokenCreatePhrase tok cnt}"
-  | .replaceTokens _ fromP repl => s!"replace {toOracleStr fromP { ctx with capitalize := false }} tokens with {printTokenNoun repl}"
-  | .extraDraw _ n exc => s!"draw {n} cards instead{if exc then " except first draw step" else ""}"
-  | .extraDrawOnConnive _ sc n => s!"when {toOracleStr sc { ctx with capitalize := false }} connives, draw {n} extra card(s)"
-  | .modifyCountersPut sc k? _ add mult =>
-    let kS := match k? with | some k => s!"{k.oracleName} " | none => ""
-    let scS := toOracleStr sc { ctx with plural := false, capitalize := false }
-    if mult > 1 && add == 0 then
-      s!"if one or more {kS}counters would be put on {indefinite scS} {scS}, put {timesPhrase mult} that many instead"
-    else if k?.isNone && add == 1 && mult == 1 then
-      s!"if one or more counters would be put on {indefinite scS} {scS}, that many plus one of each of those kinds of counters are put on it instead"
+    let noun := toOracleStr sc { ctx with plural := false, capitalize := false }
+    let art := if !isStatic || noun.startsWith "another " then "" else s!"{indefinite noun} "
+    fin s!"if {art}{noun} would be destroyed, instead remove all {k.oracleName} counters from it and all damage already dealt to it is healed"
+  | .multiplyTokens _ factor =>
+    let multS := if isStatic then timesPhrase factor else s!"{factor} times"
+    let ofS := if isStatic then " of those tokens" else ""
+    fin s!"if one or more tokens would be created under your control, {multS} that many{ofS} are created instead"
+  | .extraTokenWith _ pred tok cnt =>
+    if isStatic && pred == .hasSubtype (.literal .food) && tok == .predefined .treasure && cnt == 1 then
+      "If you would create a Food token, create a Treasure token in addition."
+    else if isStatic then
+      fin s!"if you would create a {toOracleStr pred { ctx with plural := false, capitalize := false }} token, also {printTokenCreatePhrase tok cnt}"
     else
-      s!"if one or more {kS}counters would be put on {indefinite scS} {scS}, that many plus {englishNumber add} {kS}counters are put on it instead"
+      s!"when creating {toOracleStr pred { ctx with capitalize := false }} tokens, also {printTokenCreatePhrase tok cnt}"
+  | .replaceTokens _ fromP repl =>
+    if isStatic then
+      let pS :=
+        if fromP == .anyObject then ""
+        else s!"{toOracleStr fromP { ctx with plural := false, capitalize := false }} "
+      fin s!"if one or more {pS}tokens would be created under your control, that many {printTokenPluralNoun repl} are created instead"
+    else s!"replace {toOracleStr fromP { ctx with capitalize := false }} tokens with {printTokenNoun repl}"
+  | .extraDraw _ n exc =>
+    if isStatic then
+      if n == 2 && exc then
+        "If you would draw a card except the first one you draw in each of your draw steps, draw two cards instead."
+      else fin s!"if you would draw a card, draw {englishNumber n} cards instead"
+    else s!"draw {n} cards instead{if exc then " except first draw step" else ""}"
+  | .extraDrawOnConnive _ sc n =>
+    if isStatic then
+      "If a creature you control would connive, instead you draw a card, then that creature connives."
+    else s!"when {toOracleStr sc { ctx with capitalize := false }} connives, draw {n} extra card(s)"
+  | .modifyCountersPut sc k? bp? add mult =>
+    let noun := toOracleStr sc { ctx with plural := false, capitalize := false }
+    let art := if noun.startsWith "another " then "" else s!"{indefinite noun} "
+    let kS := match k? with | some k => s!"{k.oracleName} " | none => ""
+    if isStatic && k?.isNone && bp? == some .you && add == 1 && mult == 1 then
+      "If you would put one or more counters on a permanent you control, put that many plus one of each of those kinds of counters on that permanent instead."
+    else if mult > 1 && add == 0 then
+      let eachS :=
+        if !isStatic then ""
+        else if k?.isSome then s!" {kS}counters" else " of each of those kinds of counters"
+      let onItS := if isStatic then " on it" else ""
+      if isStatic && bp?.isSome then
+        fin s!"if you would put one or more {kS}counters on {art}{noun}, put {timesPhrase mult} that many{eachS}{onItS} instead"
+      else
+        fin s!"if one or more {kS}counters would be put on {art}{noun}, put {timesPhrase mult} that many{eachS}{onItS} instead"
+    else if k?.isNone && add == 1 && mult == 1 then
+      fin s!"if one or more counters would be put on {art}{noun}, that many plus one of each of those kinds of counters are put on it instead"
+    else
+      let addS := if add == 1 then "one" else englishNumber add
+      fin s!"if one or more {kS}counters would be put on {art}{noun}, that many plus {addS} {kS}counters are put on it instead"
   | .preventDamage s none =>
-    let sStr :=
+    if isStatic then
       match s with
-      | .self => ctx.selfRef
-      | .matching { pred := .sameAs (.target i), .. } => printObjRef ctx targets (.target i) anaphor0
-      | .matching f => toOracleStr f { ctx with capitalize := false }
-    s!"prevent all damage that would be dealt by {sStr}"
+      | .self => "Prevent all damage that would be dealt to this."
+      | .matching sc => fin s!"prevent all damage that would be dealt to {toOracleStr sc { ctx with plural := true, capitalize := false }}"
+    else s!"prevent all damage that would be dealt by {subjStr s}"
   | .preventDamage s (some amt) =>
-    let sStr :=
+    if isStatic then
       match s with
-      | .self => ctx.selfRef
-      | .matching { pred := .sameAs (.target i), .. } => printObjRef ctx targets (.target i) anaphor0
-      | .matching f => toOracleStr f { ctx with capitalize := false }
-    s!"prevent the next {printVal ctx amt} damage that would be dealt to {sStr}"
+      | .self => fin s!"prevent {toOracleStr amt { ctx with capitalize := false }} of the damage that would be dealt to this"
+      | .matching sc => fin s!"prevent {toOracleStr amt { ctx with capitalize := false }} of the damage that would be dealt to {toOracleStr sc { ctx with plural := true, capitalize := false }}"
+    else s!"prevent the next {printVal ctx amt} damage that would be dealt to {subjStr s}"
   | .preventDamageToPlayer w none =>
     let wS := if w == .you then "you" else toOracleStr w { ctx with capitalize := false }
-    s!"prevent all damage that would be dealt to {wS}"
+    fin s!"prevent all damage that would be dealt to {wS}"
   | .preventDamageToPlayer w (some amt) =>
     let wS := if w == .you then "you" else toOracleStr w { ctx with capitalize := false }
-    s!"prevent the next {printVal ctx amt} damage that would be dealt to {wS}"
-  | .modifyDamage sc noncombat _ mult add =>
-    s!"{if noncombat then "noncombat " else ""}damage from {toOracleStr sc { ctx with capitalize := false }} is multiplied by {mult} plus {printVal ctx add}"
-  | .healOtherDamageWhenDealt _ => "prevent damage and gain that much life"
-  | .unspentManaBecomesColorless _ => "you don't lose unspent mana; it becomes colorless"
-  | .exileOnLeaveStack => "if this spell would leave the stack, exile it instead"
-  | .entersTappedAndAttackingSameDefender => "enters tapped and attacking the same defender"
-  | .modifyLifeGain _ 0 2 => "if you would gain life, you gain twice that much life instead"
+    fin s!"prevent the next {printVal ctx amt} damage that would be dealt to {wS}"
+  | .modifyDamage sc noncombat rec mult add =>
+    if isStatic then
+      match sc, noncombat, rec, mult, add with
+      | sc, false, .any, 2, .const 0 =>
+        if sc == StaticAbility.scopeEquippedCreature then "Double all damage equipped creature would deal."
+        else s!"Double all damage {toOracleStr sc { ctx with plural := false, capitalize := false }} would deal."
+      | _, true, .playerOrObject { relation := .opponent, pred := .any } _, 1, .const 1 =>
+        "If a source you control would deal noncombat damage to an opponent or a permanent an opponent controls, it deals that much damage plus 1 instead."
+      | _, true, .playerOrObject { relation := .opponent, pred := .any } _, 1, .objectStat .power .this =>
+        "If a source you control would deal noncombat damage to an opponent or a permanent an opponent controls, instead it deals that much damage plus X, where X is this creature's power."
+      | _, nc, _, mult, add =>
+        let dmg := if nc then "noncombat damage" else "damage"
+        if mult > 1 then s!"If a source you control would deal {dmg}, it deals {timesPhrase mult} that much instead."
+        else s!"If a source you control would deal {dmg}, it deals that much plus {toOracleStr add { ctx with capitalize := false }} instead."
+    else s!"{if noncombat then "noncombat " else ""}damage from {toOracleStr sc { ctx with capitalize := false }} is multiplied by {mult} plus {printVal ctx add}"
+  | .healOtherDamageWhenDealt _ =>
+    if isStatic then
+      "If damage would be dealt to this creature, instead that damage is dealt, but all other damage already dealt to it is healed."
+    else "prevent damage and gain that much life"
+  | .unspentManaBecomesColorless _ =>
+    if isStatic then "If you would lose unspent mana, that mana becomes colorless instead."
+    else "you don't lose unspent mana; it becomes colorless"
+  | .exileOnLeaveStack =>
+    if isStatic then "If this spell would leave the stack, exile it instead of putting it anywhere else."
+    else "if this spell would leave the stack, exile it instead"
+  | .entersTappedAndAttackingSameDefender =>
+    if isStatic then "This creature enters tapped and attacking the same defender."
+    else "enters tapped and attacking the same defender"
+  | .modifyLifeGain _ 0 2 =>
+    fin "if you would gain life, you gain twice that much life instead"
   | .modifyLifeGain _ add mult =>
-    if mult > 1 then s!"if you would gain life, you gain {timesPhrase mult} that much life instead"
-    else s!"if you would gain life, you gain that much life plus {add} instead"
+    if mult > 1 then fin s!"if you would gain life, you gain {timesPhrase mult} that much life instead"
+    else fin s!"if you would gain life, you gain that much life plus {add} instead"
   | .replaceDrawWithRevealUntil _ opt =>
-    s!"if you would draw a card, you {if opt then "may instead" else "instead"} choose land or nonland and reveal cards from the top of your library until you reveal a card of the chosen kind"
+    let mayS := if opt then "may instead" else "instead"
+    let base := s!"if you would draw a card, you {mayS} choose land or nonland and reveal cards from the top of your library until you reveal a card of the chosen kind"
+    if isStatic then
+      s!"{capitalizeAscii base}. Put that card into your hand and put all other cards revealed this way on the bottom of your library in a random order."
+    else base
   | .all xs =>
-    String.intercalate ". " (xs.toList.map fun x => printReplSpec ctx targets x anaphor0)
+    let sep := if isStatic then " " else ". "
+    String.intercalate sep (xs.toList.map fun x => printReplSpec ctx targets x anaphor0 isStatic)
+
+/-- Shared `;`-joining renderer for scoped instruction blocks inside conditionals,
+optional branches, delayed triggers, and reflexive triggers. -/
+private partial def printScopedSemi (ctx : PrintCtx) (tgts : TargetSpec) (instr : Instruction)
+    (seen : Array Nat) (optWho? : Option PlayerExpr := none) : String :=
+  match instr with
+  | .seq xs =>
+    if xs.size >= 2 then
+      let parts : List String := Id.run do
+        let mut out : List String := []
+        let mut s := seen
+        for st in xs do
+          let str := printScopedSemi ctx tgts st s optWho?
+          if !str.isEmpty then out := out ++ [str]
+          s := mergeSlots s (instrMentionedSlots st)
+        return out
+      String.intercalate "; " parts
+    else if xs.size == 1 then printScopedSemi ctx tgts xs[0]! seen optWho?
+    else ""
+  | .bind _ st c =>
+    let a := printScopedSemi ctx tgts st seen optWho?
+    let s1 := mergeSlots seen (instrMentionedSlots st)
+    let b := printScopedSemi ctx tgts c s1 optWho?
+    if a.isEmpty then b else if b.isEmpty then a else s!"{a}; {b}"
+  | .queueReflexiveTrigger ab =>
+    s!"when you do, {printScopedSemi ctx ab.effect.targets ab.effect.body #[] optWho?}"
+  | .player (.searchLibrary spec) =>
+    match optWho? with
+    | some who =>
+      if spec.searcher == who && who != .you then
+        let s := printSearchLibrary { ctx with capitalize := false } tgts spec seen
+        let pfx := s!"{printPlayerRef ctx tgts who seen} searches "
+        if s.startsWith pfx then "search " ++ (s.drop pfx.length).copy else s
+      else printInstructionWith { ctx with capitalize := false } tgts instr seen
+    | none => printInstructionWith { ctx with capitalize := false } tgts instr seen
+  | _ => printInstructionWith { ctx with capitalize := false } tgts instr seen
 
 
 partial def printInstructionWith (ctx : PrintCtx) (targets : TargetSpec) (i : Instruction)
@@ -2136,29 +2236,8 @@ partial def printInstructionWith (ctx : PrintCtx) (targets : TargetSpec) (i : In
           { targets with slots := targets.slots.set! 0 { targets.slots[0]! with domain := altDom, altDomainIf? := none } }
         else targets
       | none => targets
-    let rec renderScoped (tgts : TargetSpec) (instr : Instruction) (seen : Array Nat) : String :=
-      match instr with
-      | .seq xs =>
-        if xs.size >= 2 then
-          let parts : List String := Id.run do
-            let mut out : List String := []
-            let mut s := seen
-            for st in xs do
-              let str := renderScoped tgts st s
-              if !str.isEmpty then out := out ++ [str]
-              s := mergeSlots s (instrMentionedSlots st)
-            return out
-          String.intercalate "; " parts
-        else if xs.size == 1 then renderScoped tgts xs[0]! seen
-        else ""
-      | .bind _ st c =>
-        let a := renderScoped tgts st seen
-        let s1 := mergeSlots seen (instrMentionedSlots st)
-        let b := renderScoped tgts c s1
-        if a.isEmpty then b else if b.isEmpty then a else s!"{a}; {b}"
-      | .queueReflexiveTrigger ab =>
-        s!"when you do, {renderScoped ab.effect.targets ab.effect.body #[]}"
-      | _ => printInstructionWith { ctx with capitalize := false } tgts instr seen
+    let renderScoped (tgts : TargetSpec) (instr : Instruction) (seen : Array Nat) : String :=
+      printScopedSemi ctx tgts instr seen
     let base :=
       match cond, t, e with
       | .stepSucceeded _, .queueReflexiveTrigger ab, .noop =>
@@ -2206,35 +2285,8 @@ partial def printInstructionWith (ctx : PrintCtx) (targets : TargetSpec) (i : In
     let seenWho := mergeSlots anaphEff (playerMentionedSlots who)
     let doS := if who == .you then "do" else "does"
     let timesS := if maxTimes > 1 then s!" up to {englishNumber maxTimes} times" else ""
-    let rec renderScopedOpt (tgts : TargetSpec) (instr : Instruction) (seen : Array Nat) : String :=
-      match instr with
-      | .seq xs =>
-        if xs.size >= 2 then
-          let parts : List String := Id.run do
-            let mut out : List String := []
-            let mut s := seen
-            for st in xs do
-              let str := renderScopedOpt tgts st s
-              if !str.isEmpty then out := out ++ [str]
-              s := mergeSlots s (instrMentionedSlots st)
-            return out
-          String.intercalate "; " parts
-        else if xs.size == 1 then renderScopedOpt tgts xs[0]! seen
-        else ""
-      | .bind _ st c =>
-        let a := renderScopedOpt tgts st seen
-        let s1 := mergeSlots seen (instrMentionedSlots st)
-        let b := renderScopedOpt tgts c s1
-        if a.isEmpty then b else if b.isEmpty then a else s!"{a}; {b}"
-      | .queueReflexiveTrigger ab =>
-        s!"when you do, {renderScopedOpt ab.effect.targets ab.effect.body #[]}"
-      | .player (.searchLibrary spec) =>
-        if spec.searcher == who && who != .you then
-          let s := printSearchLibrary { ctx with capitalize := false } tgts spec seen
-          let pfx := s!"{printPlayerRef ctx tgts who seen} searches "
-          if s.startsWith pfx then "search " ++ (s.drop pfx.length).copy else s
-        else printInstructionWith { ctx with capitalize := false } tgts instr seen
-      | _ => printInstructionWith { ctx with capitalize := false } tgts instr seen
+    let renderScopedOpt (tgts : TargetSpec) (instr : Instruction) (seen : Array Nat) : String :=
+      printScopedSemi ctx tgts instr seen (optWho? := some who)
     let base :=
       match cost? with
       | some cs =>
@@ -2360,10 +2412,10 @@ partial def printInstructionWith (ctx : PrintCtx) (targets : TargetSpec) (i : In
           s!"Creatures you control get {signedStat p}/{signedStat t} and have {KeywordAbility.joinedAnd ks}."
         | .continuous _ _ (.modifyPT (.const p) (.const t)) =>
           s!"Creatures you control get {signedStat p}/{signedStat t}."
-        | .ruleModifying none r =>
-          s!"{capitalizeAscii (printRuleMod ctx targets none r)}."
-        | .replacement none spec =>
-          s!"{capitalizeAscii (printReplSpec ctx targets spec)}."
+        | .ruleModifying cond? r =>
+          renderRuleMod ctx cond? r targets anaphor0
+        | .replacement cond? spec =>
+          renderStaticReplacement ctx cond? spec targets anaphor0
         | ab => printStaticAbility { ctx with capitalize := true } ab) ++
       (emb.triggeredAbilities.toList.map fun ab =>
         s!"{toOracleStr ab.pattern { ctx with capitalize := true }}, {printInstructionWith { ctx with capitalize := false } ab.effect.targets ab.effect.body}.") ++
@@ -2739,16 +2791,10 @@ partial def printInstructionWith (ctx : PrintCtx) (targets : TargetSpec) (i : In
             s!"\"This creature gets +{printVal ctx p}/+{printVal ctx t}.\""
           | .continuous (some c) _ (.grantKeywords ks) =>
             s!"\"As long as {toOracleStr c { ctx with capitalize := false }}, this creature has {KeywordAbility.joinedAnd ks}.\""
-          | .ruleModifying none (.player (.additionalLands { relation := .you, pred := .any } 1)) =>
-            "\"You may play an additional land on each of your turns.\""
-          | .ruleModifying none (.player (.additionalLands { relation := .you, pred := .any } n)) =>
-            s!"\"You may play {englishNumber n} additional lands on each of your turns.\""
-          | .ruleModifying none r =>
-            s!"\"{capitalizeAscii (printRuleMod ctx targets none r)}.\""
-          | .ruleModifying (some c) r =>
-            s!"\"As long as {toOracleStr c { ctx with capitalize := false }}, {printRuleMod ctx targets none r}.\""
-          | .replacement none spec =>
-            s!"\"{capitalizeAscii (printReplSpec ctx targets spec)}.\""
+          | .ruleModifying cond? r =>
+            s!"\"{renderRuleMod ctx cond? r targets anaphor0}\""
+          | .replacement cond? spec =>
+            s!"\"{renderStaticReplacement ctx cond? spec targets anaphor0}\""
           | sa => s!"\"{printStaticAbility { ctx with capitalize := true } sa}\""
         let parts := sas.toList.map renderGrantedStatic
         s!"{vGain} {String.intercalate " and " parts}"
@@ -2849,28 +2895,7 @@ partial def printInstructionWith (ctx : PrintCtx) (targets : TargetSpec) (i : In
     let durS := toOracleStr spec.duration { ctx with capitalize := false }
     let effTargets := if spec.effect.targets.isEmpty then targets else spec.effect.targets
     let effAnaphor := if spec.effect.targets.isEmpty then anaphEff else #[]
-    let rec renderDel (tgts : TargetSpec) (instr : Instruction) (seen : Array Nat) : String :=
-      match instr with
-      | .seq xs =>
-        if xs.size >= 2 then
-          let parts : List String := Id.run do
-            let mut out : List String := []
-            let mut s := seen
-            for st in xs do
-              let str := renderDel tgts st s
-              if !str.isEmpty then out := out ++ [str]
-              s := mergeSlots s (instrMentionedSlots st)
-            return out
-          String.intercalate "; " parts
-        else if xs.size == 1 then renderDel tgts xs[0]! seen
-        else ""
-      | .bind _ st c =>
-        let a := renderDel tgts st seen
-        let s1 := mergeSlots seen (instrMentionedSlots st)
-        let b := renderDel tgts c s1
-        if a.isEmpty then b else if b.isEmpty then a else s!"{a}; {b}"
-      | _ => printInstructionWith { ctx with capitalize := false } tgts instr seen
-    let effS := renderDel effTargets spec.effect.body effAnaphor
+    let effS := printScopedSemi ctx effTargets spec.effect.body effAnaphor
     let base :=
       if spec.oneShot && clauseS.startsWith "you " then
         let dur := if spec.duration == .untilEndOfTurn then " this turn"
@@ -2891,28 +2916,7 @@ partial def printInstructionWith (ctx : PrintCtx) (targets : TargetSpec) (i : In
     let fullBase := if choosePfx.isEmpty then base else s!"{choosePfx}{capitalizeAscii base}"
     applyCap ctx fullBase
   | .queueReflexiveTrigger ab =>
-    let rec renderRefl (tgts : TargetSpec) (instr : Instruction) (seen : Array Nat) : String :=
-      match instr with
-      | .seq xs =>
-        if xs.size >= 2 then
-          let parts : List String := Id.run do
-            let mut out : List String := []
-            let mut s := seen
-            for st in xs do
-              let str := renderRefl tgts st s
-              if !str.isEmpty then out := out ++ [str]
-              s := mergeSlots s (instrMentionedSlots st)
-            return out
-          String.intercalate "; " parts
-        else if xs.size == 1 then renderRefl tgts xs[0]! seen
-        else ""
-      | .bind _ st c =>
-        let a := renderRefl tgts st seen
-        let s1 := mergeSlots seen (instrMentionedSlots st)
-        let b := renderRefl tgts c s1
-        if a.isEmpty then b else if b.isEmpty then a else s!"{a}; {b}"
-      | _ => printInstructionWith { ctx with capitalize := false } tgts instr seen
-    let effS := renderRefl ab.effect.targets ab.effect.body #[]
+    let effS := printScopedSemi ctx ab.effect.targets ab.effect.body #[]
     applyCap ctx s!"when you do, {effS}"
 
 
@@ -2988,9 +2992,7 @@ partial def printTriggeredAbility (ab : TriggeredAbility) : String :=
       if ab.activeZones == #[.graveyard] && !(clause0.map Char.toLower).contains "graveyard" then
         clause0.replace "return this permanent " "return this card from your graveyard "
       else clause0
-    let inter :=
-      if (clause.map Char.toLower).startsWith "if " then ""
-      else TriggeredAbility.interveningClause ab
+    let inter := TriggeredAbility.interveningClause ab
     let dot := if clause.endsWith "." then "" else "."
     s!"{TriggeredAbility.eventPrefix ab}{inter}, {clause}{dot}{once}"
 
@@ -3033,7 +3035,11 @@ partial def printActivatedAbility (ctx : PrintCtx) (ab : ActivatedAbility) : Str
             let s : String := fixDeals (printEffect actCtx m)
             let s := if s.endsWith "." then s else s!"{s}."
             s!"• {s}"
-          s!"Choose one — {String.intercalate " " modes}"
+          let hdr :=
+            match ab.effect.body with
+            | .chooseModes spec => ModalSpec.modalHeader actCtx spec
+            | _ => "Choose one —"
+          s!"{hdr} {String.intercalate " " modes}"
         else
           let s := fixDeals (printEffect actCtx ab.effect)
           if s.isEmpty || s.endsWith "." || s.endsWith "\"" then s else s!"{s}."
@@ -3108,174 +3114,9 @@ partial def printActivatedAbility (ctx : PrintCtx) (ab : ActivatedAbility) : Str
     else s!"{base} {String.intercalate " " clauses}"
 
 
-private partial def renderStaticReplacementOne (ctx : PrintCtx) : StaticReplacementSpec → String
-  | .entersTapped .self none => "This permanent enters tapped."
-  | .entersTapped .self (some c) => s!"This permanent enters tapped unless {renderConditionClause ctx c}."
-  | .entersTapped (.matching sc) none =>
-    s!"{toOracleStr sc { ctx with plural := true, capitalize := true }} enter tapped."
-  | .entersTapped (.matching sc) (some c) =>
-    s!"{toOracleStr sc { ctx with plural := true, capitalize := true }} enter tapped unless {renderConditionClause ctx c}."
-  | .entersTappedUnlessPay cost =>
-    match cost.items.toList with
-    | [.payLife (.const n)] =>
-      s!"As this land enters, you may pay {n.toNat} life. If you don't, it enters tapped."
-    | [.behold sub] =>
-      s!"As this land enters, you may behold {indefinite sub.englishName} {sub}. If you don't, this land enters tapped."
-    | [.reveal (.exact 1) pred] =>
-      let noun := toOracleStr pred { ctx with plural := false, capitalize := false }
-      s!"As this land enters, you may reveal {indefinite noun} {noun} card from your hand. If you don't, this land enters tapped."
-    | _ =>
-      s!"As this permanent enters, you may pay {cost.toNotation}. If you don't, it enters tapped."
-  | .entersUntapped sc =>
-    let (subj, _) := renderScopeSubject ctx sc
-    s!"{capitalizeAscii subj} enter untapped."
-  | .entersTappedAndAttacking sc =>
-    let noun := toOracleStr sc { ctx with plural := false, capitalize := false }
-    s!"If {indefinite noun} {noun} would enter, instead it enters tapped and attacking."
-  | .entersWithCounters .self .plusOnePlusOne .chosenX false =>
-    "This enters with X +1/+1 counters on it."
-  | .entersWithCounters .self .hope (.aggregate .count .one (.inZones .battlefield (.all #[.hasType .creature, .controlledBy .you]))) false =>
-    "This enchantment enters with a hope counter on it for each creature you control."
-  | .entersWithCounters .self k (.const n) false =>
-    let kPhrase := k.countersPhrase n.toNat
-    s!"This permanent enters with {kPhrase} on it."
-  | .entersWithCounters .self k amt add =>
-    let addS := if add then "additional " else ""
-    s!"This permanent enters with {addS}{k.countersPhrase 1} on it for each {toOracleStr amt { ctx with capitalize := false }}."
-  | .entersWithCounters (.matching sc) .plusOnePlusOne (.objectStat .toughness .this) true =>
-    let (subj, _) := renderScopeSubject ctx sc
-    s!"{capitalizeAscii subj} enter with a number of additional +1/+1 counters on them equal to this creature's toughness."
-  | .entersWithCounters (.matching sc) k (.const 1) true =>
-    let (subj, _) := renderScopeSubject ctx sc
-    s!"{capitalizeAscii subj} enter with an additional {k.oracleName} counter on them."
-  | .entersWithCounters (.matching sc) k (.const n) true =>
-    let (subj, _) := renderScopeSubject ctx sc
-    s!"{capitalizeAscii subj} enter with {englishNumber n.toNat} additional {k.oracleName} counters on them."
-  | .entersWithCounters (.matching sc) k amt add =>
-    let (subj, _) := renderScopeSubject ctx sc
-    let addS := if add then "additional " else ""
-    s!"{capitalizeAscii subj} enter with {toOracleStr amt { ctx with capitalize := false }} {addS}{k.oracleName} counters on them."
-  | .entersWithDesignation .prepared => "This creature enters prepared."
-  | .entersWithDesignation _ => "This permanent enters with a designation."
-  | .asEntersChoose .color => "As this land enters, choose a color."
-  | .asEntersChoose .creatureType => "As this enchantment enters, choose a creature type."
-  | .asEntersChoose .cardType => "As this creature enters, choose a card type."
-  | .asEntersChoose .nonlandCardName => "As this creature enters, choose a nonland card name."
-  | .asEntersChoose .oddOrEven => "As this permanent enters, choose odd or even."
-  | .asEntersChoose (.numberRange lo hi) =>
-    s!"As this permanent enters, choose a number between {lo} and {hi}."
-  | .asEntersChoose (.namedAnchors opts) =>
-    s!"As this enchantment enters, choose {String.intercalate " or " opts.toList}."
-  | .asEntersMayCopy _ .untilEndOfTurn mods _ =>
-    let hasHaste := mods.any fun
-      | .addKeywords ks => KeywordAbility.hasHaste ks
-      | _ => false
-    if hasHaste then
-      "As this artifact enters, you may have it become a copy of any creature on the battlefield until end of turn, except it has haste."
-    else
-      "As this permanent enters, you may have it become a copy of any creature on the battlefield until end of turn."
-  | .asEntersMayCopy f _ mods copyCounters =>
-    let modParts := mods.toList.filterMap printCopyModPhrase?
-    let excS := if modParts.isEmpty then "" else s!", except {String.intercalate ", " modParts}"
-    let ccS :=
-      if copyCounters then
-        " If you do, it enters with additional counters on it equal to the same number and kinds of counters the copied permanent has on it."
-      else ""
-    s!"As this permanent enters, you may have it become a copy of {toOracleStr f { ctx with plural := false, capitalize := false }}{excS}.{ccS}"
-  | .exileInsteadOfDying sc none =>
-    s!"If {indefinite (toOracleStr sc { ctx with plural := false, capitalize := false })} {toOracleStr sc { ctx with plural := false, capitalize := false }} would die, exile it instead."
-  | .exileInsteadOfDying sc (some tok) =>
-    let noun := toOracleStr sc { ctx with plural := false, capitalize := false }
-    s!"If {indefinite noun} {noun} would die, exile it instead. When you do, {printTokenCreatePhrase tok 1}."
-  | .saveFromDestroyRemoveCounters sc k =>
-    let noun := toOracleStr sc { ctx with plural := false, capitalize := false }
-    let art := if noun.startsWith "another " then "" else s!"{indefinite noun} "
-    s!"If {art}{noun} would be destroyed, instead remove all {k.oracleName} counters from it and all damage already dealt to it is healed."
-  | .multiplyTokens _ 2 =>
-    "If one or more tokens would be created under your control, twice that many of those tokens are created instead."
-  | .multiplyTokens _ n =>
-    s!"If one or more tokens would be created under your control, {timesPhrase n} that many of those tokens are created instead."
-  | .extraTokenWith _ pred@(.hasSubtype (.literal s)) (.predefined .treasure) 1 =>
-    if s == .food then
-      "If you would create a Food token, create a Treasure token in addition."
-    else
-      s!"If you would create a {toOracleStr pred { ctx with plural := false, capitalize := false }} token, also {printTokenCreatePhrase (.predefined .treasure) 1}."
-  | .extraTokenWith _ pred tok n =>
-    s!"If you would create a {toOracleStr pred { ctx with plural := false, capitalize := false }} token, also {printTokenCreatePhrase tok n}."
-  | .replaceTokens _ (.all #[]) tok =>
-    s!"If one or more tokens would be created under your control, that many {printTokenPluralNoun tok} are created instead."
-  | .replaceTokens _ (.hasType .artifact) tok =>
-    s!"If one or more artifact tokens would be created under your control, that many {printTokenPluralNoun tok} are created instead."
-  | .replaceTokens _ pred tok =>
-    s!"If one or more {toOracleStr pred { ctx with plural := false, capitalize := false }} tokens would be created under your control, that many {printTokenPluralNoun tok} are created instead."
-  | .extraDraw _ 2 true =>
-    "If you would draw a card except the first one you draw in each of your draw steps, draw two cards instead."
-  | .extraDraw _ n _ =>
-    s!"If you would draw a card, draw {englishNumber n} cards instead."
-  | .extraDrawOnConnive _ _ _ =>
-    "If a creature you control would connive, instead you draw a card, then that creature connives."
-  | .modifyCountersPut sc (some k) none 1 1 =>
-    let noun := toOracleStr sc { ctx with plural := false, capitalize := false }
-    let art := if noun.startsWith "another " then "" else s!"{indefinite noun} "
-    s!"If one or more {k.oracleName} counters would be put on {art}{noun}, that many plus one {k.oracleName} counters are put on it instead."
-  | .modifyCountersPut _ none (some { relation := .you, pred := .any }) 1 1 =>
-    "If you would put one or more counters on a permanent you control, put that many plus one of each of those kinds of counters on that permanent instead."
-  | .modifyCountersPut sc k? bp? add mult =>
-    let noun := toOracleStr sc { ctx with plural := false, capitalize := false }
-    let art := if noun.startsWith "another " then "" else s!"{indefinite noun} "
-    let kS := match k? with | some k => s!"{k.oracleName} " | none => ""
-    if mult > 1 && add == 0 then
-      let eachS := if k?.isSome then s!"{kS}counters" else "of each of those kinds of counters"
-      if bp?.isSome then
-        s!"If you would put one or more {kS}counters on {art}{noun}, put {timesPhrase mult} that many {eachS} on it instead."
-      else
-        s!"If one or more {kS}counters would be put on {art}{noun}, put {timesPhrase mult} that many {eachS} on it instead."
-    else
-      s!"If one or more {kS}counters would be put on {art}{noun}, that many plus {englishNumber add} {kS}counters are put on it instead."
-  | .preventDamage .self none => "Prevent all damage that would be dealt to this."
-  | .preventDamage .self (some v) =>
-    s!"Prevent {toOracleStr v { ctx with capitalize := false }} of the damage that would be dealt to this."
-  | .preventDamage (.matching sc) none =>
-    s!"Prevent all damage that would be dealt to {toOracleStr sc { ctx with plural := true, capitalize := false }}."
-  | .preventDamage (.matching sc) (some v) =>
-    s!"Prevent {toOracleStr v { ctx with capitalize := false }} of the damage that would be dealt to {toOracleStr sc { ctx with plural := true, capitalize := false }}."
-  | .preventDamageToPlayer pf none =>
-    let whoS := if pf == .you then "you" else toOracleStr pf { ctx with capitalize := false }
-    s!"Prevent all damage that would be dealt to {whoS}."
-  | .preventDamageToPlayer pf (some v) =>
-    let whoS := if pf == .you then "you" else toOracleStr pf { ctx with capitalize := false }
-    s!"Prevent the next {toOracleStr v { ctx with capitalize := false }} damage that would be dealt to {whoS}."
-  | .modifyDamage sc false .any 2 (.const 0) =>
-    if sc == StaticAbility.scopeEquippedCreature then "Double all damage equipped creature would deal."
-    else s!"Double all damage {toOracleStr sc { ctx with plural := false, capitalize := false }} would deal."
-  | .modifyDamage _ true (.playerOrObject { relation := .opponent, pred := .any } _) 1 (.const 1) =>
-    "If a source you control would deal noncombat damage to an opponent or a permanent an opponent controls, it deals that much damage plus 1 instead."
-  | .modifyDamage _ true (.playerOrObject { relation := .opponent, pred := .any } _) 1 (.objectStat .power .this) =>
-    "If a source you control would deal noncombat damage to an opponent or a permanent an opponent controls, instead it deals that much damage plus X, where X is this creature's power."
-  | .modifyDamage _ nc _ mult add =>
-    let dmg := if nc then "noncombat damage" else "damage"
-    if mult > 1 then s!"If a source you control would deal {dmg}, it deals {timesPhrase mult} that much instead."
-    else s!"If a source you control would deal {dmg}, it deals that much plus {toOracleStr add { ctx with capitalize := false }} instead."
-  | .healOtherDamageWhenDealt _ =>
-    "If damage would be dealt to this creature, instead that damage is dealt, but all other damage already dealt to it is healed."
-  | .unspentManaBecomesColorless _ =>
-    "If you would lose unspent mana, that mana becomes colorless instead."
-  | .exileOnLeaveStack =>
-    "If this spell would leave the stack, exile it instead of putting it anywhere else."
-  | .entersTappedAndAttackingSameDefender =>
-    "This creature enters tapped and attacking the same defender."
-  | .modifyLifeGain _ 0 2 =>
-    "If you would gain life, you gain twice that much life instead."
-  | .modifyLifeGain _ add mult =>
-    if mult > 1 then s!"If you would gain life, you gain {timesPhrase mult} that much life instead."
-    else s!"If you would gain life, you gain that much life plus {add} instead."
-  | .replaceDrawWithRevealUntil _ opt =>
-    let mayS := if opt then "may instead" else "instead"
-    s!"If you would draw a card, you {mayS} choose land or nonland and reveal cards from the top of your library until you reveal a card of the chosen kind. Put that card into your hand and put all other cards revealed this way on the bottom of your library in a random order."
-  | .all _ => ""
-
 private partial def renderStaticReplacement (ctx : PrintCtx) (cond? : Option Condition)
-    (spec : StaticReplacementSpec) : String :=
+    (spec : StaticReplacementSpec) (targets : TargetSpec := .none)
+    (anaphor0 : Array Nat := #[]) : String :=
   match cond?, spec with
   | some c, .entersTappedAndAttacking sc =>
     let noun := toOracleStr sc { ctx with plural := false, capitalize := false }
@@ -3286,14 +3127,10 @@ private partial def renderStaticReplacement (ctx : PrintCtx) (cond? : Option Con
       if flat == #[.entersTapped .self none, .asEntersChoose .color] then
         "This land enters tapped. As it enters, choose a color."
       else
-        String.intercalate " " (flat.toList.map (renderStaticReplacementOne ctx))
+        String.intercalate " " (flat.toList.map fun s => printReplSpec ctx targets s anaphor0 true)
     match cond? with
     | none => body
-    | some c =>
-      let lowBody := match body.toList with
-        | [] => ""
-        | ch :: cs => String.ofList (ch.toLower :: cs)
-      s!"As long as {renderConditionClause ctx c}, {lowBody}"
+    | some c => s!"As long as {renderConditionClause ctx c}, {lowerFirstAscii body}"
 
 private partial def renderContinuous (ctx : PrintCtx) (cond? : Option Condition)
     (sc : ObjectFilter) (mod : ContinuousModification) : String :=

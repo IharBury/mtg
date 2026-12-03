@@ -393,23 +393,25 @@ partial def parseObjWithCtx (ctx : DiscourseCtx) (raw : String) :
     if let some slot := parseTargetSlot s then
       let (_, ctx1) := ctx.pushTargetSlot slot
       return some (.allTargets, ctx1)
-  -- Union `"<self/anaph> and <target/anaph>"` (`U.S.S. Defiant`: `"it and up to one target creature you control"`, `Kang`: `"this permanent and that creature"`)
+  -- Union `"<self/anaph/in-zone> and <target/anaph>"` (`U.S.S. Defiant`: `"it and up to one target creature you control"`, `Kang`: `"this permanent and that creature"`, `Cloak and Dagger`: `"nonland card in that player's hand and up to one target creature target opponent controls"`)
   if let some (lhsU, rhsU) := sl.splitFirstLow? " and " then
     let lhsLow := lower lhsU
     let rhsLow := lower rhsU
     let lhsIsSelfOrAnaph :=
       DiscourseCtx.isSelfPhrase lhsLow || lhsLow == "it" || lhsLow == "that creature" ||
       lhsLow == "that permanent" || lhsLow == "target"
+    let lhsIsInZone := lhsLow.contains " in " && !lhsLow.contains "target "
     let rhsIsObjUnion :=
       rhsLow.contains "target " || rhsLow == "that creature" || rhsLow == "that permanent" ||
       rhsLow == "it" || DiscourseCtx.isSelfPhrase rhsLow
-    if lhsIsSelfOrAnaph && rhsIsObjUnion then
-      let lhsObj? : Option ObjectExpr :=
-        if DiscourseCtx.isSelfPhrase lhsLow then some .this
-        else if lhsLow == "it" && ctx.lastSubject?.isNone then some .this
-        else ctx.resolveObjectAnaphor? lhsU
-      if let some aObj := lhsObj? then
-        if let some (bObj, ctx1) := parseObjWithCtx ctx rhsU then
+    if (lhsIsSelfOrAnaph || lhsIsInZone) && rhsIsObjUnion then
+      let lhsRes? : Option (ObjectExpr × DiscourseCtx) :=
+        if DiscourseCtx.isSelfPhrase lhsLow then some (.this, ctx)
+        else if lhsLow == "it" && ctx.lastSubject?.isNone then some (.this, ctx)
+        else if lhsIsSelfOrAnaph then (ctx.resolveObjectAnaphor? lhsU).map (·, ctx)
+        else parseObjWithCtx ctx lhsU
+      if let some (aObj, ctx0) := lhsRes? then
+        if let some (bObj, ctx1) := parseObjWithCtx ctx0 rhsU then
           return some (.union #[aObj, bObj], ctx1)
   -- Check `"all <X>"` / `"each <X>"` / `"other <X>"` vs anaphora vs targets
   if let some anaph := ctx.resolveObjectAnaphor? s then
@@ -500,7 +502,7 @@ def parseRecipientWithCtx (ctx : DiscourseCtx) (raw : String) :
     let (idx, ctx') := ctx.pushTargetSlot { domain := .anyTarget }
     return some (.targetSlot idx, ctx')
   if l == "any other target" then
-    let (idx, ctx') := ctx.pushTargetSlot { domain := .anyTarget .any }
+    let (idx, ctx') := ctx.pushTargetSlot { domain := .anyTarget (.otherThan .this) }
     return some (.targetSlot idx, ctx')
   if l == "each creature and each player" then
     return some (.both (.inZones .battlefield (.hasType .creature)) .eachPlayer, ctx)
@@ -1011,14 +1013,17 @@ def parseDurOrDefault (raw : String) : Option DurationExpr :=
   else if l == "until the end of your next turn" then some (.untilEndOfNextTurnOf .you)
   else if l == "until end of combat" then some .untilEndOfCombat
   else if l == "for the rest of the game" then some .indefinite
+  else if l == "for as long as you control this permanent" ||
+      l == "for as long as you control this creature" ||
+      l == "for as long as you control this" then
+    some (.whileControlledBy .this .you)
   else if l == "until this leaves the battlefield" ||
       l == "until this permanent leaves the battlefield" ||
       l == "until this creature leaves the battlefield" ||
       l == "until this aura leaves the battlefield" ||
       l == "until this artifact leaves the battlefield" ||
       l == "until this enchantment leaves the battlefield" ||
-      l == "for as long as this permanent remains on the battlefield" ||
-      l == "for as long as you control this permanent" then
+      l == "for as long as this permanent remains on the battlefield" then
     some (.whileInZone .this .battlefield)
   else if l == "for as long as this permanent remains exiled" ||
       l == "for as long as it remains exiled" then
@@ -1139,6 +1144,9 @@ partial def parseValueWithCtx (ctx : DiscourseCtx) (raw : String) : Option Value
   if let some rest := sl.dropPrefixLow? "the number of colors among " then
     if let some (obj, _) := parseObjWithCtx ctx rest then
       return some (.colorCountAmong obj)
+  if let some rest := sl.dropPrefixLow? "the number of card types among " then
+    if let some (obj, _) := parseObjWithCtx ctx rest then
+      return some (.cardTypeCount obj)
   if let some sm := ctx.resolveStepMetric? s then
     return some sm
   if l == "x" then return some .chosenX
