@@ -337,7 +337,7 @@ def foldStaticCombatRule {α : Type} (f : AstFold α) (acc : α) : StaticCombatR
     let acc := f.expr.foldObjectPred acc ap
     let acc := if f.sc acc then acc else f.expr.foldObjectPred acc pp
     if f.sc acc then acc else f.foldCostSpec acc cs
-  | .cantAttackPlayer ap df pw? =>
+  | .cantAttackPlayer ap df pw? _ =>
     let acc := f.expr.foldObjectPred acc ap
     let acc := if f.sc acc then acc else f.expr.foldPlayerFilter acc df
     f.foldOption f.expr.foldObjectPred acc pw?
@@ -1190,9 +1190,9 @@ def mapStaticCombatRule (tr : AstTransform) : StaticCombatRule → StaticCombatR
     .attackTax (tr.expr.mapObjectPred ap) (tr.expr.mapPlayerFilter df) (tr.mapCostSpec cs)
   | .attackPlaneswalkerTax ap pp cs =>
     .attackPlaneswalkerTax (tr.expr.mapObjectPred ap) (tr.expr.mapObjectPred pp) (tr.mapCostSpec cs)
-  | .cantAttackPlayer ap df pw? =>
+  | .cantAttackPlayer ap df pw? incl =>
     .cantAttackPlayer (tr.expr.mapObjectPred ap) (tr.expr.mapPlayerFilter df)
-      (pw?.map tr.expr.mapObjectPred)
+      (pw?.map tr.expr.mapObjectPred) incl
   | .attacksEachCombatIfAble s => .attacksEachCombatIfAble (tr.mapStaticSubject s)
   | .goaded s => .goaded (tr.mapStaticSubject s)
   | .mayExertAsItAttacks s once => .mayExertAsItAttacks (tr.mapStaticSubject s) once

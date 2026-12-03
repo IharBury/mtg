@@ -195,7 +195,7 @@ def parseStandaloneRuleEffect? (ctx : DiscourseCtx) (_norm : String) (sl : Lower
       if let some sub := CardSubtype.ofOracle? subTrim then
         return some (.installEffect (.applyRule (dur?.getD .untilEndOfTurn) (.combat (.cantAttackPlayer
           (.all #[.hasType .creature, .controlledBy { relation := .anyPlayer, pred := .matchesExpr .activePlayer }])
-          .you (some (.all #[.hasSubtype (.literal sub), .hasType .planeswalker]))))), false, ctx)
+          .you (some (.all #[.hasSubtype (.literal sub), .hasType .planeswalker])) false))), false, ctx)
   return none
 
 /-- Subject-verb rule-modifying clauses (Sections 15d2, 15d3, 15e):
@@ -265,11 +265,11 @@ def parseSubjectRuleMod? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice)
       if let some anaphObj := ctx.resolveObjectAnaphor? atkStr then
         if let some pwNp := parseNounPhrase pwClean then
           return some (.installEffect (.applyContinuous (dur?.getD .untilEndOfTurn) anaphObj
-            (.applyRule (.combat (.cantAttackPlayer .anyObject .you (some pwNp.filter.pred))))), false, ctx)
+            (.applyRule (.combat (.cantAttackPlayer .anyObject .you (some pwNp.filter.pred) true)))), false, ctx)
       match parseNounPhrase atkStr, parseNounPhrase pwClean with
       | some atkNp, some pwNp =>
         return some (.installEffect (.applyRule (dur?.getD .untilEndOfTurn)
-          (.combat (.cantAttackPlayer atkNp.filter.pred .you (some pwNp.filter.pred)))), false, ctx)
+          (.combat (.cantAttackPlayer atkNp.filter.pred .you (some pwNp.filter.pred) true))), false, ctx)
       | _, _ => pure ()
   if let some (atkStr, tail) := sl.splitFirstLow? " can't attack you" then
     let tLow := lower tail
@@ -277,7 +277,20 @@ def parseSubjectRuleMod? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice)
       let (_, dur?) := peelTrailingDuration ("x " ++ tail) (some ctx)
       if let some atkNp := parseNounPhrase atkStr then
         return some (.installEffect (.applyRule (dur?.getD .untilEndOfTurn)
-          (.combat (.cantAttackPlayer atkNp.filter.pred .you none))), false, ctx)
+          (.combat (.cantAttackPlayer atkNp.filter.pred .you none true))), false, ctx)
+  if let some (atkStr, tail) := sl.splitFirstLow? " can't attack " then
+    let (pwClean, dur?) := peelTrailingDuration tail (some ctx)
+    let pwLow := lower pwClean
+    if !pwClean.isEmpty && !pwLow.startsWith "alone" && !pwLow.startsWith "unless " && !pwLow.startsWith "or " then
+      if let some anaphObj := ctx.resolveObjectAnaphor? atkStr then
+        if let some pwNp := parseNounPhrase pwClean then
+          return some (.installEffect (.applyContinuous (dur?.getD .untilEndOfTurn) anaphObj
+            (.applyRule (.combat (.cantAttackPlayer .anyObject .you (some pwNp.filter.pred) false)))), false, ctx)
+      match parseNounPhrase atkStr, parseNounPhrase pwClean with
+      | some atkNp, some pwNp =>
+        return some (.installEffect (.applyRule (dur?.getD .untilEndOfTurn)
+          (.combat (.cantAttackPlayer atkNp.filter.pred .you (some pwNp.filter.pred) false))), false, ctx)
+      | _, _ => pure ()
   return none
 
 /-- Subject-verb continuous-modification clauses (Sections 15f `can't become untapped`,

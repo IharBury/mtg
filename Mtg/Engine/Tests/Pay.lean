@@ -108,7 +108,7 @@ def discardTwo : Instruction :=
 #guard TriggeredAbility.resolutionPhrase sacDestroy ==
   "you may sacrifice another creature. When you do, destroy target nonland permanent an opponent controls"
 #guard TriggeredAbility.resolutionPhrase sacDamage ==
-  "you may sacrifice an artifact or discard a nonland card. When you do, deals 2 damage to any target"
+  "you may sacrifice an artifact or discard a nonland card. When you do, this permanent deals 2 damage to any target"
 
 /- `{1}` offers a generic payment. Declining skips the draw. Paying draws. -/
 #guard

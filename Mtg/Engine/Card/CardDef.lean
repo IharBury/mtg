@@ -411,7 +411,7 @@ def modalSpec? (c : CardDef) : Option ModalSpec :=
 
 /-- Modal spell with “Choose one” (CR 700.2). -/
 def isModal (c : CardDef) : Bool :=
-  c.modalSpec?.isSome
+  c.modalSpec?.any (fun ms => !ms.chooseAtResolution)
 
 /-- Modes of a modal spell; empty when the card is not modal. -/
 def modes (c : CardDef) : Array Effect :=
@@ -545,36 +545,39 @@ def deckLimitLines (c : CardDef) : List String :=
 abbrev modalHeader (ms : ModalSpec) : String :=
   ModalSpec.modalHeader { capitalize := true } ms
 
+/-- Render a spell `Effect` as canonical capitalized, punctuated Oracle line(s). -/
+def renderSpellEffectLines (e : Effect) : List String :=
+  match e.modalSpec? with
+  | some ms =>
+    if !ms.chooseAtResolution then
+      let modeStrs := ms.modes.toList.map fun (m : Effect) =>
+        let s := m.toOracle { capitalize := true }
+        if s.isEmpty || s.endsWith "." || s.endsWith "\"" then s else s!"{s}."
+      [s!"{modalHeader ms} • {String.intercalate " • " modeStrs}"]
+    else
+      let s := e.toOracle { capitalize := true }
+      if s.isEmpty then []
+      else if s.endsWith "." || s.endsWith "\"" then [s]
+      else [s!"{s}."]
+  | none =>
+    let s := e.toOracle { capitalize := true }
+    if s.isEmpty then []
+    else if s.endsWith "." || s.endsWith "\"" then [s]
+    else [s!"{s}."]
+
 /-- Render a `SpellAbility`'s rules lines (additional costs + effect or modal block). -/
 def renderSpellAbilityLines (sa : SpellAbility) (isInstantOrSorcery : Bool := true) : List String :=
   let addLines := sa.additionalCosts.toList.map AdditionalCostSpec.toOracleLine
   let effLines :=
     if sa.effect.body == .noop && !isInstantOrSorcery then []
-    else
-      match sa.effect.modalSpec? with
-      | some ms =>
-        let modeStrs := ms.modes.toList.map fun (m : Effect) =>
-          let s := m.toOracle { capitalize := true }
-          if s.isEmpty || s.endsWith "." then s else s!"{s}."
-        [s!"{modalHeader ms} • {String.intercalate " • " modeStrs}"]
-      | none =>
-        let s := sa.effect.toOracle { capitalize := true }
-        if s.isEmpty then []
-        else if s.endsWith "." || s.endsWith "\"" then [s]
-        else [s!"{s}."]
+    else renderSpellEffectLines sa.effect
   addLines ++ effLines
 
 /-- Spell effect, or `Choose one —` when the spell is modal. -/
 def spellLines (c : CardDef) : List String :=
-  match c.modalSpec? with
-  | some ms =>
-    [s!"{modalHeader ms} • {String.intercalate " • " (ms.modes.toList.map Effect.toNotation)}"]
-  | none =>
-    match c.spellEffect with
-    | some e =>
-      let note := Effect.toNotation e
-      if note.isEmpty then [] else [note]
-    | none => []
+  match c.spellEffect with
+  | some e => renderSpellEffectLines e
+  | none => []
 
 /-- Oracle line for a triggered ability; Saga chapter triggers render with
 their printed Roman numeral chapter header so `renderFullOracle` round-trips
@@ -596,10 +599,7 @@ def subFaceSummaryLines (a : SubFace) : List String :=
   let staticLines := a.staticAbilities.toList.map StaticAbility.toNotation
   let spellPart :=
     match a.spellAbility with
-    | some sa =>
-      let addLines := sa.additionalCosts.toList.map AdditionalCostSpec.toOracleLine
-      let eff := sa.effect.toNotation
-      addLines ++ (if eff.isEmpty then [] else [eff])
+    | some sa => renderSpellAbilityLines sa true
     | none => []
   header :: (kwLines ++ staticLines ++ spellPart)
 

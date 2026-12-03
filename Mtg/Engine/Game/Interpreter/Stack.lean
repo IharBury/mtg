@@ -110,7 +110,7 @@ def execStack (g : Game) (ctx : InterpCtx) (op : StackOp) : Game :=
       let hasCopies := liveObjs.any (·.isCopy)
       let isGySpec :=
         !hasCopies && !permSpec.freeCast && permSpec.exileOnResolveInstead &&
-          !permSpec.payLifeInsteadOfMana && !permSpec.anyManaColor && !permSpec.anyManaType &&
+          !permSpec.payLifeInsteadOfMana && !permSpec.anyManaColor &&
           permSpec.extraGenericCost == 0 && !permSpec.landsAllowed &&
           permSpec.condition?.isNone && maxMv?.isNone &&
           (permSpec.maxCasts?.isNone || permSpec.maxCasts? == some 1) &&
@@ -121,7 +121,7 @@ def execStack (g : Game) (ctx : InterpCtx) (op : StackOp) : Game :=
       let isHandInstSorc :=
         !hasCopies && permSpec.freeCast && permSpec.maxCasts?.isNone &&
           !permSpec.landsAllowed && !permSpec.exileOnResolveInstead &&
-          !permSpec.payLifeInsteadOfMana && !permSpec.anyManaColor && !permSpec.anyManaType &&
+          !permSpec.payLifeInsteadOfMana && !permSpec.anyManaColor &&
           permSpec.extraGenericCost == 0 && permSpec.condition?.isNone &&
           beneficiary == ctx.controller &&
           (match objsExpr with
@@ -164,7 +164,7 @@ def execStack (g : Game) (ctx : InterpCtx) (op : StackOp) : Game :=
         offerResolutionCastOrPlay g env ctx liveObjs permSpec cause
           (ceaseCopiesOnFinish := hasCopies)
     else if !permSpec.freeCast && !permSpec.payLifeInsteadOfMana && permSpec.condition?.isNone &&
-        permSpec.extraGenericCost == 0 && (permSpec.anyManaColor || permSpec.anyManaType) &&
+        permSpec.extraGenericCost == 0 && permSpec.anyManaColor &&
         !permSpec.landsAllowed && !permSpec.exileOnResolveInstead &&
         permSpec.maxCasts? != some 0 && permSpec.maxTotalManaValue?.isNone &&
         eligible.size <= 1 && permSpec.duration == .untilEndOfTurn &&

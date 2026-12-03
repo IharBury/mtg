@@ -191,10 +191,10 @@ inductive StaticCombatRule where
   `planeswalkerPred` unless their controller pays `costPerAttacker` (CR 508.1d). -/
   | attackPlaneswalkerTax (attackerPred : ObjectPred := .hasType .creature)
       (planeswalkerPred : ObjectPred) (costPerAttacker : CostSpec)
-  /-- Creatures matching `attackerPred` can't attack `defending` (or planeswalkers matching
-  `planeswalkerPred?` controlled by `defending`, CR 508.1c). -/
+  /-- Creatures matching `attackerPred` can't attack `defending` (when `includePlayer` is true)
+  or planeswalkers matching `planeswalkerPred?` controlled by `defending` (CR 508.1c). -/
   | cantAttackPlayer (attackerPred : ObjectPred) (defending : PlayerFilter := .you)
-      (planeswalkerPred? : Option ObjectPred := none)
+      (planeswalkerPred? : Option ObjectPred := none) (includePlayer : Bool := true)
   /-- Matching creatures attack each combat if able (CR 508.1d). -/
   | attacksEachCombatIfAble (subject : StaticSubject := .self)
   /-- Matching creatures are goaded by this effect's controller (CR 701.15b). -/
@@ -402,8 +402,6 @@ structure GrantPlayPermSpec where
   extraGenericCost : Nat := 0
   /-- Player granted the permission (`none` = controller of the resolving effect). -/
   beneficiary? : Option PlayerExpr := none
-  /-- True when mana of any type (including colorless) may be spent (CR 106.1a). -/
-  anyManaType : Bool := false
 deriving Repr, Inhabited, BEq, HasTextChange
 
 /-- Blink / temporary exile return specification on `MoveMods` (4 constructors). -/

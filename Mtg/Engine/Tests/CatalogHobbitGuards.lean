@@ -179,7 +179,7 @@ open Mtg.Engine.Catalog
   (card.requiresTarget) &&
   (card.isInstant) &&
   (card.hasCastKind .destroyCreature) &&
-  ((card.summary.splitOn "destroy target creature").length > 1)
+  ((card.summary.splitOn "Destroy target creature.").length > 1)
 #guard
   let card := dreadedBatCloud
   (card.staticAbilities.contains (.costReductionIfCreatureDied 3)) &&

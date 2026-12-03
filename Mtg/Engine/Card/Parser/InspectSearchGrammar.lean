@@ -261,9 +261,20 @@ def parseInspectLibrarySeq? (ctx : DiscourseCtx) (sents : Array String) (idx : N
       let mut action : InspectAction := .none
       let mut consumed : Nat := 1
       let mut ctx1 := ctx
+      let mut chooser : PlayerExpr := .you
       if idx + consumed < sents.size then
-        let s1Low := pLower (pClean sents[idx + consumed]!)
-        if s1Low.contains "chooses one of them" then
+        let s1Clean := pClean sents[idx + consumed]!
+        let s1Low := pLower s1Clean
+        if let some (whoStr, _) := pSplitFirstCI? s1Clean " chooses one of them" then
+          let wLow := pLower whoStr
+          if wLow == "an opponent" || wLow == "opponent" then
+            chooser := .opponents
+          else if let some (p, c2) := parsePlayerWithCtx ctx1 whoStr then
+            chooser := p
+            ctx1 := c2
+          consumed := consumed + 1
+        else if s1Low.contains "chooses one of them" then
+          chooser := .opponents
           consumed := consumed + 1
       if idx + consumed < sents.size then
         let sNext := pClean sents[idx + consumed]!
@@ -288,6 +299,7 @@ def parseInspectLibrarySeq? (ctx : DiscourseCtx) (sents : Array String) (idx : N
               consumed := consumed + 1
       let core : Instruction := .player (.inspectLibrary {
         source := .outsideTheGame .you n
+        chooser
         action
         rest := .leaveInPlace
       })

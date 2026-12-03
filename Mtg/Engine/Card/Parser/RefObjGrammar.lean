@@ -427,8 +427,12 @@ partial def parseObjWithCtx (ctx : DiscourseCtx) (raw : String) :
         | some r => (true, r)
         | none => (false, sNoEach)
     if let some slot0 := parseTargetSlot slotStr then
-      let (slot, spellOtherDistinct) : TargetSlot × Bool :=
-        if ctx.isSpell && ctx.slots.size > 0 then
+      let prevIsObjectSlot : Bool :=
+        match ctx.slots.back? with
+        | some s => match s.domain with | .player _ => false | _ => true
+        | none => false
+      let (slot, otherDistinct) : TargetSlot × Bool :=
+        if prevIsObjectSlot then
           match slot0.domain with
           | .object zs (.all ps) =>
             if ps.contains (.otherThan .this) then
@@ -436,11 +440,13 @@ partial def parseObjWithCtx (ctx : DiscourseCtx) (raw : String) :
               let pred' := match kept.toList with | [] => .anyObject | [p] => p | _ => .all kept
               ({ slot0 with domain := .object zs pred' }, true)
             else (slot0, false)
+          | .object zs (.otherThan .this) =>
+            ({ slot0 with domain := .object zs .anyObject }, true)
           | _ => (slot0, false)
         else (slot0, false)
       let (idx, ctx1) := ctx.pushTargetSlot slot
       let ctx2 :=
-        if (isSecond || spellOtherDistinct) && idx > 0 then
+        if (isSecond || otherDistinct) && idx > 0 then
           { ctx1 with crossConstraints := ctx1.crossConstraints.push { slots := #[idx - 1, idx], relation := .distinct } }
         else ctx1
       let expr : ObjectExpr :=

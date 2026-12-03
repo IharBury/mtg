@@ -53,7 +53,7 @@ def stackEffect (g : Game) : Option Effect :=
 
 /- Printed phrases stay intact. -/
 #guard TriggeredAbility.resolutionPhrase TriggeredAbility.onFourthPlanDividedDamage.effect ==
-  "sacrifice this permanent. If you do, when you do, deals 7 damage divided as you choose among one or two targets"
+  "sacrifice this permanent. If you do, when you do, this permanent deals 7 damage divided as you choose among one or two targets"
 #guard TriggeredAbility.resolutionPhrase TriggeredAbility.onCastSecondSpellMillThenCopy.effect ==
   "each opponent mills 2 cards. If the number of cards moved this way is 1 or greater, when you do, exile target enchantment, instant, or sorcery card with mana value that object's mana value or less from an opponent's graveyard; copy the objects from step 1. you may cast up to 1 of the objects from step 1 now without paying their mana costs"
 

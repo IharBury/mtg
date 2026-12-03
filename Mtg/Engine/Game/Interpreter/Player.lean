@@ -913,16 +913,17 @@ private def execInspectLibrary (g : Game) (env : EvalEnv) (ctx : InterpCtx)
     let g := g.withBatch (some cause) fun g =>
       g.exileOpponentLibrariesLoop pids
     (g, none, #[])
-  | .outsideTheGame _ _ =>
-    let g1 := g.materializeSideboard chooser
-    let outCards := g1.outsideCards chooser
+  | .outsideTheGame whoExpr _ =>
+    let revealer := (EvalExpr.evalPlayer g env whoExpr)[0]?.getD ctx.controller
+    let g1 := g.materializeSideboard revealer
+    let outCards := g1.outsideCards revealer
     let names := outCards.foldl (fun acc o =>
       let nm := g1.name o
       if acc.contains nm then acc else acc.push nm) (#[] : Array String)
     if names.size < 2 then
-      (g1.logMsg s!"{(g1.player chooser).name} has no two cards with different names outside the game", none, #[])
+      (g1.logMsg s!"{(g1.player revealer).name} has no two cards with different names outside the game", none, #[])
     else
-      (g1.beginResolutionChoice chooser
+      (g1.beginResolutionChoice revealer
         (.chooseObjects {
           candidates := outCards.map (·.id)
           prompt := "may reveal two cards with different names from outside the game, or decline"
@@ -930,9 +931,9 @@ private def execInspectLibrary (g : Game) (env : EvalEnv) (ctx : InterpCtx)
           defaultPick := .distinctNames 2
           action := .resumeInterp
         })
-        s!"{(g1.player chooser).name} may reveal two cards with different names from outside the game",
+        s!"{(g1.player revealer).name} may reveal two cards with different names from outside the game",
        none,
-       #[.onObjectsChoice (.extrapolateReveal chooser)])
+       #[.onObjectsChoice (.extrapolateReveal revealer spec.chooser)])
 
 def execSearchLibrary (g : Game) (env : EvalEnv) (ctx : InterpCtx)
     (spec : SearchLibrarySpec) (optional : Bool := false)

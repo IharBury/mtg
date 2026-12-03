@@ -79,7 +79,7 @@ def allModes (ab : ActivatedAbility) : Array Effect :=
 /-- True when the player must choose among two or more modes (CR 700.2). -/
 def isModal (ab : ActivatedAbility) : Bool :=
   match ab.modalSpec? with
-  | some spec => spec.modes.size >= 2
+  | some spec => spec.modes.size >= 2 && !spec.chooseAtResolution
   | none => false
 
 /-- True when zero targets is a legal announcement (CR 115.1c). -/

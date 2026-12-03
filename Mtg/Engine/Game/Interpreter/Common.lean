@@ -289,7 +289,7 @@ def resolvePlayPerm (g : Game) (env : EvalEnv) (spec : GrantPlayPermSpec) :
     whileExiled := whileEx
     withoutManaCost := spec.freeCast
     payLifeEqualManaValue := spec.payLifeInsteadOfMana
-    anyMana := spec.anyManaColor || spec.anyManaType
+    anyMana := spec.anyManaColor
     requireSubtype := reqSub?
     requireCondition? := reqCond?
     ignoreTiming := spec.freeCast

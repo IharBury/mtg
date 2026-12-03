@@ -7300,6 +7300,407 @@ section Phase20Regressions
 
 end Phase20Regressions
 
+/-! ### Phase 21: Live-Catalog Silent Parser Drops, `Effect.beneficialHint` Inversion & `CombatQueries` Delegation -/
+section Phase21Regressions
+
+-- Block 1: Live Hawkeye, Night Nurse, Commander Spock, Rules of Acquisition (Modes 1 & 2),
+-- Jace Multiverse Architect, and Winter Tormented Loner.
+#guard
+  let p0 : PlayerId := ⟨0⟩
+  let p1 : PlayerId := ⟨1⟩
+  let g0 := emptyHand miniAfterDraw p0
+  let bear22 : CardDef := creature "P21 Bear" (ManaCost.ofGeneric 2) #[.bear] 2 2
+  let bearB : CardDef := creature "P21 BearB" (ManaCost.ofGeneric 2) #[.bear] 2 2
+
+  -- 1. Live `Catalog.hawkeyeMasterMarksman`:
+  --    (a) Declining `{1}` queues NO reflexive trigger.
+  --    (b) Paying `{1}` twice queues the CR 603.12 reflexive modal trigger with `maxModes = 2`;
+  --        choosing Net (mode 0) + Explosive (mode 1) stops oppBear blocking & deals 2 to p1.
+  let gHawk0 :=
+    (addPermanent (addPermanent g0 Catalog.hawkeyeMasterMarksman p0 p0) bear22 p1 p1).record
+      (GameEvent.manaAdded g0.turnNumber p0 #[{ mana := .colored .red }, { mana := .colored .red }])
+  let hawkId := (gHawk0.permanentsOf p0).find? (·.name == Catalog.hawkeyeMasterMarksman.name) |>.get!.id
+  let hawkOppBearId := (gHawk0.permanentsOf p1).find? (·.name == "P21 Bear") |>.get!.id
+  let hawkAb := Catalog.hawkeyeMasterMarksman.triggeredAbilities[0]!
+  let gHawkPrompt := gHawk0.applyTriggeredAbility p0 hawkAb (some hawkId)
+  let gHawkDeclined := mustApply gHawkPrompt p0 .decline
+  let gHawkPaid2 := mustApply gHawkPrompt p0 (.chooseMode 2)
+  let gHawkModes := mustApply (mustApply gHawkPaid2 p0 (.chooseMode 0)) p0 (.chooseMode 1)
+  let gHawkTgts := mustApply (mustApply gHawkModes p0 (.target (.permanent hawkOppBearId))) p0 (.target (.player p1))
+  let gHawkDone := mustApply (mustApply gHawkTgts p0 .pass) p1 .pass
+  let hawkeyeOk :=
+    gHawkDeclined.pending == .none &&
+    gHawkDeclined.stack.isEmpty &&
+    (gHawkDeclined.player p0).manaPool.red == 2 &&
+    (gHawkDone.player p0).manaPool.red == 0 &&
+    gHawkDone.cantBlockUntilEot (gHawkDone.object! hawkOppBearId) &&
+    (gHawkDone.player p1).life == (gHawk0.player p1).life - 2
+
+  -- 2. Live `Catalog.nightNurseHealerOfHeroes`:
+  --    Only permanent cards put into your graveyard from anywhere THIS turn are legal targets
+  --    (card discarded/moved from hand this turn is legal; card put into graveyard on a prior turn is rejected).
+  let gNnTurn1 := insertObject g0 bear22 p0 (.graveyard p0)
+  let nnOldId := (gNnTurn1.player p0).graveyard.back!
+  let gNnTurn2 := insertObject gNnTurn1.startNextTurnAndBegin.startNextTurnAndBegin bearB p0 (.hand p0)
+  let nnHandId := (gNnTurn2.player p0).hand.back!
+  let (gNnMoved, nnFreshId) := gNnTurn2.move nnHandId (.graveyard p0) none (cause := some testCause)
+  let gNnEnter0 := insertObject gNnMoved Catalog.nightNurseHealerOfHeroes p0 (.hand p0)
+  let nnHandCardId := (gNnEnter0.player p0).hand.back!
+  let (gNnEntered, _) := gNnEnter0.move nnHandCardId .battlefield (some p0) (cause := some testCause)
+  let gNnPrompt := gNnEntered.receivePriority p0
+  let nnOldRejected :=
+    match gNnPrompt.apply p0 (.target (.card nnOldId)) with
+    | .error _ => true
+    | .ok _ => false
+  let gNnChosen := mustApply gNnPrompt p0 (.target (.card nnFreshId))
+  let gNnDone := mustApply (mustApply gNnChosen p0 .pass) p1 .pass
+  let nightNurseOk :=
+    gNnPrompt.pending == .chooseTargets p0 &&
+    nnOldRejected &&
+    gNnDone.pending == .none &&
+    (gNnDone.player p0).hand.any (fun id => (gNnDone.object! id).name == "P21 BearB") &&
+    (gNnDone.player p0).graveyard.any (fun id => (gNnDone.object! id).name == "P21 Bear")
+
+  -- 3. Live `Catalog.commanderSpock`:
+  --    (a) Nonland revealed (MV 2, 0 lands controlled) stays on top -> final `ifCond` sees it on top -> draws it!
+  --    (b) Land revealed and put onto battlefield tapped -> no longer on top -> does NOT draw a card!
+  let spockAb := Catalog.commanderSpock.triggeredAbilities[0]!
+  let gSpNon0 := insertObject (addPermanent g0 Catalog.commanderSpock p0 p0) bear22 p0 (.library p0)
+  let spNonId := (gSpNon0.permanentsOf p0).find? (·.name == Catalog.commanderSpock.name) |>.get!.id
+  let gSpNonDone := gSpNon0.applyTriggeredAbility p0 spockAb (some spNonId)
+  let gSpLand0 := insertObject (addPermanent g0 Catalog.commanderSpock p0 p0) forest p0 (.library p0)
+  let spLandId := (gSpLand0.permanentsOf p0).find? (·.name == Catalog.commanderSpock.name) |>.get!.id
+  let gSpLandPrompt := gSpLand0.applyTriggeredAbility p0 spockAb (some spLandId)
+  let gSpLandDone := mustApply gSpLandPrompt p0 .accept
+  let spockOk :=
+    gSpNonDone.pending == .none &&
+    (gSpNonDone.player p0).hand.size == (gSpNon0.player p0).hand.size + 1 &&
+    (gSpNonDone.player p0).hand.any (fun id => (gSpNonDone.object! id).name == "P21 Bear") &&
+    gSpLandDone.pending == .none &&
+    (gSpLandDone.permanentsOf p0).any (fun o => o.name == forest.name && o.status.tapped) &&
+    (gSpLandDone.player p0).hand.size == (gSpLand0.player p0).hand.size
+
+  -- 4. Live `Catalog.rulesOfAcquisition`:
+  --    (a) Mode 1: p0 steals p1's nonland permanent AND p1 (the prior controller) draws 3 cards, p0 draws 0!
+  --    (b) Mode 2 (both legal): p1 steals p0's nonland permanent AND p0 draws 3 cards!
+  --    (c) Mode 2 (permanent leaves before resolution -> illegal): p1 gains no control AND p0 draws 0 (Ruling 1171)!
+  let gRoaBase :=
+    (insertObject (addPermanent (addPermanent g0 bear22 p0 p0) bearB p1 p1)
+      Catalog.rulesOfAcquisition p0 (.hand p0)).record
+      (GameEvent.manaAdded g0.turnNumber p0 #[
+        { mana := .colored .blue }, { mana := .colored .blue },
+        { mana := .colorless }, { mana := .colorless }, { mana := .colorless }])
+  let roaMyBearId := (gRoaBase.permanentsOf p0).find? (·.name == "P21 Bear") |>.get!.id
+  let roaOppBearId := (gRoaBase.permanentsOf p1).find? (·.name == "P21 BearB") |>.get!.id
+  let roaCardId := (gRoaBase.player p0).hand.back!
+  let roaP0Hand0 := (gRoaBase.player p0).hand.size - 1
+  let roaP1Hand0 := (gRoaBase.player p1).hand.size
+  -- Mode 1
+  let gRoaM1Cast :=
+    mustApply (mustApply (mustApply (mustApply gRoaBase p0 (.cast roaCardId))
+      p0 (.chooseMode 0)) p0 (.target (.permanent roaOppBearId))) p0 .pay
+  let gRoaM1Done := mustApply (mustApply gRoaM1Cast p0 .pass) p1 .pass
+  -- Mode 2 (legal)
+  let gRoaM2Cast :=
+    mustApply (mustApply (mustApply (mustApply (mustApply gRoaBase p0 (.cast roaCardId))
+      p0 (.chooseMode 1)) p0 (.target (.player p1))) p0 (.target (.permanent roaMyBearId))) p0 .pay
+  let gRoaM2Done := mustApply (mustApply gRoaM2Cast p0 .pass) p1 .pass
+  -- Mode 2 (permanent removed before resolution)
+  let (gRoaM2Gone, _) := gRoaM2Cast.move roaMyBearId (.exile) none (cause := some testCause)
+  let gRoaM2Fail := mustApply (mustApply gRoaM2Gone p0 .pass) p1 .pass
+  let rulesOfAcqOk :=
+    gRoaM1Done.controlledBy (gRoaM1Done.object! roaOppBearId) p0 &&
+    (gRoaM1Done.player p1).hand.size == roaP1Hand0 + 3 &&
+    (gRoaM1Done.player p0).hand.size == roaP0Hand0 &&
+    gRoaM2Done.controlledBy (gRoaM2Done.object! roaMyBearId) p1 &&
+    (gRoaM2Done.player p0).hand.size == roaP0Hand0 + 3 &&
+    (gRoaM2Fail.player p0).hand.size == roaP0Hand0
+
+  -- 5. Live `Catalog.jaceMultiverseArchitect`:
+  --    Declining `{2}` stops p1's creatures from attacking Jaces p0 controls ONLY—NOT p0
+  --    and NOT a non-Jace planeswalker p0 controls! Also verified for static & one-shot `.cantAttackPlayer ... false`.
+  let nonJacePwDef : CardDef := {
+    name := "P21 NonJace Walker", types := #[.planeswalker], subtypes := #[.chandra], loyalty := some 4
+  }
+  let gJace0 :=
+    addPermanent
+      (insertObject
+        (insertObject g0.startNextTurnAndBegin Catalog.jaceMultiverseArchitect p0 .battlefield (some p0)
+          { counters := #[(.loyalty, 4)] })
+        nonJacePwDef p0 .battlefield (some p0) { counters := #[(.loyalty, 4)] })
+      bear22 p1 p1
+  let jaceId := (gJace0.permanentsOf p0).find? (·.name == Catalog.jaceMultiverseArchitect.name) |>.get!.id
+  let otherPwId := (gJace0.permanentsOf p0).find? (·.name == "P21 NonJace Walker") |>.get!.id
+  let jaceOppBearId := (gJace0.permanentsOf p1).find? (·.name == "P21 Bear") |>.get!.id
+  let gJacePrompt := gJace0.applyTriggeredAbility p0 Catalog.jaceMultiverseArchitect.triggeredAbilities[0]! (some jaceId)
+  let gJaceDecl := mustApply gJacePrompt p1 .decline
+  let staticJaceGuardDef : CardDef := {
+    name := "P21 Jace Ward", types := #[.enchantment]
+    staticAbilities := #[
+      .ruleModifying none (.combat (.cantAttackPlayer .anyObject .you
+        (some (.all #[.hasSubtype (.literal .jace), .controlledBy .you])) false))
+    ]
+  }
+  let gStaticJace := addPermanent gJace0 staticJaceGuardDef p0 p0
+  let chandraOnlyEff : Effect := {
+    body := .installEffect (.applyRule .untilEndOfTurn
+      (.combat (.cantAttackPlayer .anyObject .you
+        (some (.all #[.hasSubtype (.literal .chandra), .hasType .planeswalker])) false)))
+  }
+  let jaceNounPhraseEff : Effect := {
+    body := .installEffect (.applyRule .untilEndOfTurn
+      (.combat (.cantAttackPlayer
+        (.all #[.hasType .creature, .controlledBy { relation := .anyPlayer, pred := .matchesExpr .activePlayer }])
+        .you (some (.all #[.hasSubtype (.literal .jace), .controlledBy .you])) false)))
+  }
+  let youOrChandraEff : Effect := {
+    body := .installEffect (.applyRule .untilEndOfTurn
+      (.combat (.cantAttackPlayer (.hasType .creature) .you
+        (some (.all #[.hasSubtype (.literal .chandra), .controlledBy .you])) true)))
+  }
+  let gChandraRule0 := gJace0.applyUnified p0 chandraOnlyEff #[]
+  let gChandraRule := addPermanent gChandraRule0 bearB p1 p1
+  let chandraLateBearId := (gChandraRule.permanentsOf p1).find? (·.name == "P21 BearB") |>.get!.id
+  let gJaceNpRule := gJace0.applyUnified p0 jaceNounPhraseEff #[]
+  let gYouOrChandra0 := gJace0.applyUnified p0 youOrChandraEff #[]
+  let gYouOrChandra := addPermanent gYouOrChandra0 bearB p1 p1
+  let yocLateBearId := (gYouOrChandra.permanentsOf p1).find? (·.name == "P21 BearB") |>.get!.id
+  let jaceOk :=
+    !gJaceDecl.creatureCantAttackDest (gJaceDecl.object! jaceOppBearId) p0 false none &&
+    !gJaceDecl.cantAttackJace p1 (gJaceDecl.object! otherPwId) &&
+    gJaceDecl.cantAttackJace p1 (gJaceDecl.object! jaceId) &&
+    gJaceNpRule.cantAttackJace p1 (gJaceNpRule.object! jaceId) &&
+    !gJaceNpRule.cantAttackJace p1 (gJaceNpRule.object! otherPwId) &&
+    !gStaticJace.creatureCantAttackDest (gStaticJace.object! jaceOppBearId) p0 false none &&
+    !gStaticJace.creatureCantAttackDest (gStaticJace.object! jaceOppBearId) p0 true (some (gStaticJace.object! otherPwId)) &&
+    gStaticJace.creatureCantAttackDest (gStaticJace.object! jaceOppBearId) p0 true (some (gStaticJace.object! jaceId)) &&
+    !gChandraRule.creatureCantAttackDest (gChandraRule.object! jaceOppBearId) p0 false none &&
+    !gChandraRule.creatureCantAttackDest (gChandraRule.object! jaceOppBearId) p0 true (some (gChandraRule.object! jaceId)) &&
+    gChandraRule.creatureCantAttackDest (gChandraRule.object! jaceOppBearId) p0 true (some (gChandraRule.object! otherPwId)) &&
+    !gChandraRule.creatureCantAttackDest (gChandraRule.object! chandraLateBearId) p0 false none &&
+    !gChandraRule.creatureCantAttackDest (gChandraRule.object! chandraLateBearId) p0 true (some (gChandraRule.object! jaceId)) &&
+    gChandraRule.creatureCantAttackDest (gChandraRule.object! chandraLateBearId) p0 true (some (gChandraRule.object! otherPwId)) &&
+    gYouOrChandra.creatureCantAttackDest (gYouOrChandra.object! yocLateBearId) p0 false none &&
+    !gYouOrChandra.creatureCantAttackDest (gYouOrChandra.object! yocLateBearId) p0 true (some (gYouOrChandra.object! jaceId)) &&
+    gYouOrChandra.creatureCantAttackDest (gYouOrChandra.object! yocLateBearId) p0 true (some (gYouOrChandra.object! otherPwId))
+
+  -- 6. Live `Catalog.winterTormentedLoner`:
+  --    Sacrificing a creature on ETB queues a CR 603.12 reflexive trigger onto the stack (leaving
+  --    opponent's creature alive during the priority window) before resolving to force opponent sacrifice!
+  let gWin0 := insertObject (addPermanent (addPermanent g0 bear22 p0 p0) bearB p1 p1)
+    Catalog.winterTormentedLoner p0 (.hand p0)
+  let winHandId := (gWin0.player p0).hand.back!
+  let winSacId := (gWin0.permanentsOf p0).find? (·.name == "P21 Bear") |>.get!.id
+  let winOppSacId := (gWin0.permanentsOf p1).find? (·.name == "P21 BearB") |>.get!.id
+  let (gWinEntered, _) := gWin0.move winHandId .battlefield (some p0) (cause := some testCause)
+  let gWinStack := gWinEntered.receivePriority p0
+  let gWinPrompt := mustApply (mustApply gWinStack p0 .pass) p1 .pass
+  let gWinAfterSac := mustApply gWinPrompt p0 (.choosePermanents #[winSacId])
+  let gWinReflRes := mustApply (mustApply gWinAfterSac p0 .pass) p1 .pass
+  let gWinDone := mustApply gWinReflRes p1 (.choosePermanents #[winOppSacId])
+  let winterOk :=
+    gWinAfterSac.pending == .none &&
+    gWinAfterSac.stack.size == 1 &&
+    (gWinAfterSac.permanentsOf p1).any (·.name == "P21 BearB") &&
+    gWinDone.pending == .none &&
+    gWinDone.stack.isEmpty &&
+    !(gWinDone.permanentsOf p1).any (·.name == "P21 BearB")
+
+  mustHold "p21_hawkeye" hawkeyeOk &&
+  mustHold "p21_nightNurse" nightNurseOk &&
+  mustHold "p21_spock" spockOk &&
+  mustHold "p21_rulesOfAcq" rulesOfAcqOk &&
+  mustHold "p21_jace" jaceOk &&
+  mustHold "p21_winter" winterOk &&
+  mustHold "p21.block1.replay" (replayOk #[
+    gHawkDeclined, gHawkDone, gNnDone, gSpNonDone, gSpLandDone,
+    gRoaM1Done, gRoaM2Done, gRoaM2Fail, gJaceDecl, gJaceNpRule, gChandraRule, gYouOrChandra, gWinAfterSac, gWinDone
+  ])
+
+-- Block 2: Live Ant-Man's Army, Super Hero Civil War Ch. III, Windcrag Siege stacking,
+-- Extrapolate the Impossible (2p + 3p interactive opponent choice), `Effect.beneficialHint` / Agent
+-- own-creature targeting on 4 live cards, and `isLandwalkUnblockable` via `EvalExpr`.
+#guard
+  let p0 : PlayerId := ⟨0⟩
+  let p1 : PlayerId := ⟨1⟩
+  let p2 : PlayerId := ⟨2⟩
+  let g0 := emptyHand miniAfterDraw p0
+  let g3 := (g0.change (.addPlayer { id := p2, name := "Liliana" }))
+  let bear22 : CardDef := creature "P21 Bear" (ManaCost.ofGeneric 2) #[.bear] 2 2
+  let bearB : CardDef := creature "P21 BearB" (ManaCost.ofGeneric 2) #[.bear] 2 2
+
+  -- 7. Live `Catalog.antManSArmy`:
+  --    ETB trigger stacks WITHOUT prompting at trigger announcement (CR 603.3c);
+  --    mode choice happens ON RESOLUTION (CR 608.2d), creating the chosen Treasure token.
+  let gAnt0 := insertObject g0 Catalog.antManSArmy p0 (.hand p0)
+  let antHandId := (gAnt0.player p0).hand.back!
+  let (gAntEntered, _) := gAnt0.move antHandId .battlefield (some p0) (cause := some testCause)
+  let gAntStacked := gAntEntered.receivePriority p0
+  let gAntResPrompt := mustApply (mustApply gAntStacked p0 .pass) p1 .pass
+  let gAntDone := mustApply gAntResPrompt p0 (.chooseMode 1)
+  let antManOk :=
+    gAntStacked.pending == .none &&
+    gAntStacked.stack.size == 1 &&
+    (match gAntResPrompt.pending with
+     | .resolutionChoice q (.chooseOption (.mode ..)) => q == p0
+     | _ => false) &&
+    gAntDone.pending == .none &&
+    (gAntDone.permanentsOf p0).any (fun o => o.printed.isToken && gAntDone.hasSubtype o .treasure) &&
+    !(gAntDone.permanentsOf p0).any (fun o => o.printed.isToken && gAntDone.hasSubtype o .food)
+
+  -- 8. Live `Catalog.theSuperHeroCivilWar` Chapter III:
+  --    `.distinct` cross-slot constraint rejects targeting the same creature twice and accepts two distinct creatures.
+  let gCw0 :=
+    addPermanent
+      (addPermanent
+        (insertObject g0 Catalog.theSuperHeroCivilWar p0 .battlefield (some p0) { counters := #[(.lore, 2)] })
+        bear22 p0 p0)
+      bearB p0 p0
+  let cwSagaId := (gCw0.permanentsOf p0).find? (·.name == Catalog.theSuperHeroCivilWar.name) |>.get!.id
+  let cwBear1Id := (gCw0.permanentsOf p0).find? (·.name == "P21 Bear") |>.get!.id
+  let cwBear2Id := (gCw0.permanentsOf p0).find? (·.name == "P21 BearB") |>.get!.id
+  let gCwLore3 := gCw0.withBatch (some testCause) fun g =>
+    g.recordPutCounters cwSagaId .lore 1 (some p0) (cause := some testCause)
+  let gCwTrigger := gCwLore3.receivePriority p0
+  let gCwSlot0 := mustApply gCwTrigger p0 (.target (.permanent cwBear1Id))
+  let cwSelfFightRejected :=
+    match gCwSlot0.apply p0 (.target (.permanent cwBear1Id)) with
+    | .error _ => true
+    | .ok _ => false
+  let gCwSlot1 := mustApply gCwSlot0 p0 (.target (.permanent cwBear2Id))
+  let civilWarOk :=
+    gCwTrigger.pending == .chooseTargets p0 &&
+    cwSelfFightRejected &&
+    gCwSlot1.pending == .none &&
+    gCwSlot1.stack.size == 1
+
+  -- 9. Live `Catalog.windcragSiege`:
+  --    0 copies -> 1 attack trigger; 1 copy on Mardu -> 2 triggers;
+  --    2 copies on Mardu -> 3 triggers (proving additive stacking rather than `.any` cap).
+  let atkTrigDef : CardDef := {
+    creature "P21 AttackHealer" ManaCost.empty #[.soldier] 2 2 with
+    triggeredAbilities := #[TriggeredAbility.ofPattern .thisAttacks (Instruction.gainLifeFixed 1)]
+  }
+  let addMarduSiege (g : Game) : Game :=
+    let g1 := insertObject g Catalog.windcragSiege p0 (.hand p0)
+    let cid := (g1.player p0).hand.back!
+    let (g2, _) := g1.putOntoBattlefield cid p0 (cause := some testCause)
+    mustApply g2 p0 (.chooseMode 0)
+  let runAttack (g : Game) : Nat :=
+    let gComb := g.beginStep .declareAttackers
+    let atkId := (gComb.permanentsOf p0).find? (·.name == "P21 AttackHealer") |>.get!.id
+    let gAtk := mustApply gComb p0 (.declareAttackers #[atkId] (some p1))
+    gAtk.stack.size
+  let gWsBase := addPermanent g0 atkTrigDef p0 p0
+  let gWsOne := addMarduSiege gWsBase
+  let gWsTwo := addMarduSiege gWsOne
+  let windcragOk :=
+    runAttack gWsBase == 1 &&
+    runAttack gWsOne == 2 &&
+    runAttack gWsTwo == 3
+
+  -- 10. Live `Catalog.extrapolateTheImpossible`:
+  --     (a) 2-player: prompts sole opponent `p1` directly.
+  --     (b) 3-player: prompts `p0` to choose an opponent (`#[p1, p2]`), and picking `p2` prompts `p2`!
+  let castExtrap (gBase : Game) : Game :=
+    let g1 :=
+      (insertObject (insertObject (insertObject gBase hillGiant p0 (.outside p0))
+        crawWurm p0 (.outside p0)) Catalog.extrapolateTheImpossible p0 (.hand p0)).record
+        (GameEvent.manaAdded gBase.turnNumber p0 #[{ mana := .colored .black }, { mana := .colorless }])
+    let cid := (g1.player p0).hand.back!
+    let gCast := mustApply (mustApply g1 p0 (.cast cid)) p0 .pay
+    let gRes := mustApply (mustApply gCast p0 .pass) p1 .pass
+    let gRes := if gRes.pending == .none && gRes.priority == p2 then mustApply gRes p2 .pass else gRes
+    let outIds := (gRes.objects.filter (·.zone == .outside p0)).map (·.id)
+    mustApply gRes p0 (.choosePermanents outIds)
+  let gEx2OppPrompt := castExtrap g0
+  let ex2Ids := match gEx2OppPrompt.pending with
+    | .resolutionChoice q (.chooseObjects { candidates := ids, action := .extrapolatePick _, .. }) =>
+      if q == p1 then ids else #[]
+    | _ => #[]
+  let gEx2Done := mustApply gEx2OppPrompt p1 (.choosePermanents (ex2Ids.extract 0 1))
+  let gEx3PickOpp := castExtrap g3
+  let gEx3P2Prompt := mustApply gEx3PickOpp p0 (.chooseMode 1)
+  let ex3P2Ids := match gEx3P2Prompt.pending with
+    | .resolutionChoice q (.chooseObjects { candidates := ids, action := .extrapolatePick _, .. }) =>
+      if q == p2 then ids else #[]
+    | _ => #[]
+  let gEx3Done := mustApply gEx3P2Prompt p2 (.choosePermanents (ex3P2Ids.extract 1 2))
+  let extrapolateOk :=
+    ex2Ids.size == 2 &&
+    (gEx2Done.player p0).hand.any (fun id => (gEx2Done.object! id).name == hillGiant.name) &&
+    (match gEx3PickOpp.pending with
+     | .resolutionChoice q (.chooseOption (.player ps ..)) => q == p0 && ps == #[p1, p2]
+     | _ => false) &&
+    ex3P2Ids.size == 2 &&
+    (gEx3Done.player p0).hand.any (fun id => (gEx3Done.object! id).name == crawWurm.name)
+
+  -- 11. Live `Effect.beneficialHint` & `Agent.choose` own-creature targeting on live
+  --     `academicAscent`, `rampartHunter`, `tethermagesAdvantage`, and `smaugsFury`.
+  let gAgentBoard := addPermanent (addPermanent g0 bear22 p0 p0) bearB p1 p1
+  let agMyBearId := (gAgentBoard.permanentsOf p0).find? (·.name == "P21 Bear") |>.get!.id
+  let agentTargetsOwn (card : CardDef) (mana : Array ManaUnit) : Bool :=
+    let g1 := (insertObject gAgentBoard card p0 (.hand p0)).record (GameEvent.manaAdded g0.turnNumber p0 mana)
+    let cid := (g1.player p0).hand.back!
+    let gCast := mustApply g1 p0 (.cast cid)
+    match Agent.choose gCast p0 with
+    | some (.target (.permanent oid)) => oid == agMyBearId
+    | _ => false
+  let gRhBoard := insertObject gAgentBoard Catalog.rampartHunter p0 (.hand p0)
+  let rhHandId := (gRhBoard.player p0).hand.back!
+  let (gRhEntered, _) := gRhBoard.move rhHandId .battlefield (some p0) (cause := some testCause)
+  let gRhPrompt := gRhEntered.receivePriority p0
+  let rhChoice := Agent.choose gRhPrompt p0
+  let rhPicksOwn :=
+    match rhChoice with
+    | some (.target (.permanent oid)) => (gRhPrompt.findObject? oid).any (fun o => gRhPrompt.controlledBy o p0)
+    | _ => false
+  let beneficialAgentOk :=
+    Catalog.academicAscent.spellEffect.any (·.targetPreference == .own) &&
+    Catalog.rampartHunter.triggeredAbilities[0]!.effect.targetPreference == .own &&
+    Catalog.tethermagesAdvantage.spellEffect.any (·.targetPreference == .own) &&
+    Catalog.smaugsFury.spellEffect.any (·.targetPreference == .own) &&
+    agentTargetsOwn Catalog.academicAscent #[{ mana := .colored .white }, { mana := .colorless }] &&
+    agentTargetsOwn Catalog.tethermagesAdvantage #[{ mana := .colored .green }] &&
+    agentTargetsOwn Catalog.smaugsFury #[{ mana := .colored .red }, { mana := .colorless }] &&
+    rhPicksOwn
+
+  -- 12. `Game.isLandwalkUnblockable` delegated to `EvalExpr`:
+  --     evaluates arbitrary land predicates (nonbasic landwalk & tapped landwalk).
+  let nonbasicWalkDef : CardDef := {
+    creature "P21 NonbasicWalker" ManaCost.empty #[.scout] 2 2 with
+    keywords := #[.landwalk (.all #[.hasType .land, .not (.hasSupertype .basic)])]
+  }
+  let tappedWalkDef : CardDef := {
+    creature "P21 TappedWalker" ManaCost.empty #[.scout] 2 2 with
+    keywords := #[.landwalk (.all #[.hasType .land, .tapped true])]
+  }
+  let nonbasicLandDef : CardDef := { name := "P21 NonbasicLand", types := #[.land] }
+  let gLwBasic := addPermanent (addPermanent (addPermanent g0 nonbasicWalkDef p0 p0) tappedWalkDef p0 p0) forest p1 p1
+  let lwNbId := (gLwBasic.permanentsOf p0).find? (·.name == "P21 NonbasicWalker") |>.get!.id
+  let lwTapId := (gLwBasic.permanentsOf p0).find? (·.name == "P21 TappedWalker") |>.get!.id
+  let lwForId := (gLwBasic.permanentsOf p1).find? (·.name == forest.name) |>.get!.id
+  let gLwNonbasic := addPermanent gLwBasic nonbasicLandDef p1 p1
+  let gLwTapped := gLwBasic.record (GameEvent.tapped gLwBasic.turnNumber (gLwBasic.snapshot (gLwBasic.object! lwForId)) (cause := testCause))
+  let landwalkOk :=
+    !gLwBasic.isLandwalkUnblockable (gLwBasic.object! lwNbId) p1 &&
+    gLwNonbasic.isLandwalkUnblockable (gLwNonbasic.object! lwNbId) p1 &&
+    !gLwBasic.isLandwalkUnblockable (gLwBasic.object! lwTapId) p1 &&
+    gLwTapped.isLandwalkUnblockable (gLwTapped.object! lwTapId) p1
+
+  mustHold "p21_antMan" antManOk &&
+  mustHold "p21_civilWar" civilWarOk &&
+  mustHold "p21_windcrag" windcragOk &&
+  mustHold "p21_extrapolate" extrapolateOk &&
+  mustHold "p21_beneficialAgent" beneficialAgentOk &&
+  mustHold "p21_landwalk" landwalkOk &&
+  mustHold "p21.block2.replay" (replayOk #[
+    gAntDone, gCwSlot1, gWsTwo, gEx2Done, gEx3Done, gLwTapped
+  ])
+
+end Phase21Regressions
+
 end Mtg.Engine.EventTests
+
 
 

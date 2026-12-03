@@ -431,11 +431,12 @@ X is 0. -/
   let g := mustApply (mustApply (mustApply g me (.chooseMode 0)) me (.chooseMode 0)) me (.chooseMode 0)
   counters g "Hill Giant" == 1
 
-/- Winter: sacrifice a creature; each opponent sacrifices one. -/
+/- Winter: sacrifice a creature; reflexive trigger makes each opponent sacrifice one. -/
 #guard
   let g := addPermanent withBears grizzlyBears me me
   let g := resolveTop (stackTriggers (enterPermanent g winterTormentedLoner me))
   let g := mustApply g me (.choosePermanents #[(mine g "Grizzly Bears").id])
+  let g := resolveTop g
   let g := match g.pending with
     | .resolutionChoice q (.chooseObjects { acceptSacrificeAlias := true, .. }) =>
       mustApply g q (.sacrifice (theirs g "Grizzly Bears").id)

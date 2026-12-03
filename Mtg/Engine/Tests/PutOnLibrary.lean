@@ -227,6 +227,6 @@ creature that has left stay where they are. -/
 #guard TriggeredAbility.toNotation (.onEnterAttachThen (fun o => .moveZone o (.library .owner .top) .put {})) ==
   "When this permanent enters, attach this permanent to target creature you control. If there is this permanent, put it on top of its owner's library."
 #guard TriggeredAbility.toNotation .onEnterDrawThenBottomIfNoLegendary ==
-  "When this permanent enters, draw a card. If not (there is a legendary creature you control), put a from card in your hand on the bottom of its owner's library."
+  "When this permanent enters, draw a card. If not (there is a legendary creature you control), put a card from your hand on the bottom of its owner's library."
 
 end Mtg.Engine.PutOnLibraryTests

@@ -658,6 +658,8 @@ pass
 pass
 pass
 choose 223
+pass
+pass
 sacrifice 213
 pass
 pass
@@ -665,7 +667,7 @@ pass
 pass
 pass
 pass
-attack 228
+attack 229
 pass
 pass
 noblock

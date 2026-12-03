@@ -663,7 +663,7 @@ def mountainLine (g : Game) : String :=
 #guard
   let o := exiledBolt resolvedHunter
   zoneLine resolvedHunter .exile o.id ==
-    s!"{o.id} Lightning Bolt \{R} Instant deals 3 damage to any target (may be played by Chandra)"
+    s!"{o.id} Lightning Bolt \{R} Instant This permanent deals 3 damage to any target. (may be played by Chandra)"
 #guard !mentions (zoneLine resolvedHunter .exile (exiledBolt resolvedHunter).id)
   "without paying its mana cost"
 #guard
@@ -1294,7 +1294,7 @@ def mountainLine (g : Game) : String :=
 #guard mentions (header gandalfEntered) "choose targets of this \"target\" word together (CR 601.2c"
 #guard mentions (stackBlock gandalfEntered) "Gandalf, Spark Starter's ability"
 #guard mentions (stackBlock gandalfEntered) "divided as you choose"
-#guard mentions (stackBlock gandalfEntered) "When this permanent enters, deals 3 damage"
+#guard mentions (stackBlock gandalfEntered) "When this permanent enters, this permanent deals 3 damage"
 #guard
   let g := gandalfEntered
   let src := namedPermanent g "Gandalf, Spark Starter"
@@ -1550,7 +1550,7 @@ def mountainLine (g : Game) : String :=
   (namedPermanent twoBearsBlockGollum "Gollum, Silent Slinker")) "blocked"
 
 #guard mentions (stackBlock paidBilbosDeadlySlice) "Bilbo's Deadly Slice"
-#guard mentions (stackBlock paidBilbosDeadlySlice) "destroy target creature"
+#guard mentions (stackBlock paidBilbosDeadlySlice) "Destroy target creature."
 #guard
   let g := paidBilbosDeadlySlice
   let bears := namedPermanent g "Grizzly Bears"
