@@ -1,4 +1,4 @@
-import Mtg.Engine.Card.ExprPrint
+import Mtg.Engine.Card.Expr
 
 /-!
 # Compositional Cost Specifications (Layer 2 — CR 118, 601.2b/f/h, 602.2b, 606.2–6)
@@ -12,7 +12,7 @@ Comprehensive Rules:
 - `CostItem` (17 constructors, lowering to `EventCause.costPayment` + `CostKind`)
 - `CostSpec` (items + optional `bindVar? : Option VarId` for step outcomes)
 - `AdditionalCostSpec` and `AlternativeCostSpec` (CR 118.8 / 118.9)
-- Functorial Layer 3 `HasTextChange` and canonical `ToOracle` / `ToString`
+- Functorial Layer 3 `HasTextChange` (canonical `ToOracle` / `ToString` live in `Mtg.Engine.Card.CostManaPrint`)
 
 Every `inductive` in this module stays at ≤ 17 constructors (`< 8%` of the
 Lean 4 C runtime `LeanMaxCtorTag = 243` ceiling).
@@ -34,14 +34,6 @@ deriving DecidableEq, Repr, Inhabited, BEq
 
 namespace LoyaltySymbol
 
-/-- Rules notation: `[+N]`, `[-N]`, `[0]`, `[+X]`, or `[-X]`. -/
-def toNotation : LoyaltySymbol → String
-  | .plus n => s!"[+{n}]"
-  | .minus n => s!"[-{n}]"
-  | .zero => "[0]"
-  | .plusX => "[+X]"
-  | .minusX => "[-X]"
-
 /-- Counters this symbol adds, or removes when negative.
 `[+X]` and `[-X]` are not a fixed number. -/
 def counters : LoyaltySymbol → Option Int
@@ -59,8 +51,6 @@ def netDelta (sym : LoyaltySymbol) (chosenX : Nat) : Int :=
   | .plusX => Int.ofNat chosenX
   | .minusX => -Int.ofNat chosenX
 
-instance : ToString LoyaltySymbol := ⟨toNotation⟩
-instance : ToOracle LoyaltySymbol := ⟨fun _ => toNotation⟩
 
 end LoyaltySymbol
 
@@ -205,187 +195,6 @@ partial def movesToOrFromLibrary : CostItem → Bool
 
 end CostItem
 
--- Canonical Oracle printing for `CostItem` / `CostSpec`.
-
-private def renderCostPredNoun (pred : ObjectPred) (plural : Bool) (isCard : Bool)
-    (ctx : PrintCtx := {}) : String :=
-  let effPred : ObjectPred :=
-    if !isCard then pred
-    else
-      match pred with
-      | .anyObject => .isKind .card
-      | .all ps => if ps.contains (.isKind .card) then pred else .all (ps.push (.isKind .card))
-      | p => if p == .isKind .card then p else .all #[p, .isKind .card]
-  match effPred with
-  | .hasSubtype (.literal sub) => if plural then sub.pluralName else sub.englishName
-  | .all #[.otherThan .this, .hasSubtype (.literal sub)]
-  | .all #[.hasSubtype (.literal sub), .otherThan .this] =>
-    if plural then s!"other {sub.pluralName}" else s!"another {sub.englishName}"
-  | _ =>
-    ToOracle.toOracle { ctx with capitalize := false, plural } effPred
-
-private def renderCountedNoun (cnt : CostCountSpec) (pred : ObjectPred) (isCard : Bool)
-    (ctx : PrintCtx := {}) : String :=
-  match cnt with
-  | .count (.const 1) =>
-    let noun := renderCostPredNoun pred false isCard ctx
-    if noun.startsWith "another " then noun
-    else s!"{indefinite noun} {noun}"
-  | .count (.const n) =>
-    let k := n.toNat
-    let noun := renderCostPredNoun pred (k != 1) isCard ctx
-    if k == 1 then
-      if noun.startsWith "another " then noun else s!"{indefinite noun} {noun}"
-    else
-      s!"{englishNumber k} {noun}"
-  | .count e =>
-    let noun := renderCostPredNoun pred true isCard ctx
-    s!"{ToOracle.toOracle { ctx with capitalize := false } e} {noun}"
-  | .anyNumber =>
-    let noun := renderCostPredNoun pred true isCard ctx
-    s!"any number of {noun}"
-  | .totalPowerAtLeast n =>
-    let noun := renderCostPredNoun pred true isCard ctx
-    s!"any number of {noun} with total power {ToOracle.toOracle { ctx with capitalize := false } n} or more"
-  | .totalManaValueAtLeast n =>
-    let noun := renderCostPredNoun pred true isCard ctx
-    s!"any number of {noun} with total mana value {ToOracle.toOracle { ctx with capitalize := false } n} or more"
-  | .totalManaSymbolsAtLeast col? n =>
-    let noun := renderCostPredNoun pred true isCard ctx
-    let colStr := match col? with | some c => s!"{c.englishName} " | none => ""
-    s!"any number of {noun} with {ToOracle.toOracle { ctx with capitalize := false } n} or more {colStr}mana symbols among their mana costs"
-
-private def renderCounterCount (cnt : CostCountSpec) (kind? : Option CounterKind) : String :=
-  match cnt, kind? with
-  | .count (.const 1), some k => k.countersPhrase 1
-  | .count (.const n), some k => k.countersPhrase n.toNat
-  | .anyNumber, some k => s!"any number of {k.oracleName} counters"
-  | .anyNumber, none => "any number of counters"
-  | .count (.const 1), none => "a counter"
-  | .count (.const n), none => s!"{englishNumber n.toNat} counters"
-  | .count e, some k => s!"{ToOracle.toOracle {} e} {k.oracleName} counters"
-  | .count e, none => s!"{ToOracle.toOracle {} e} counters"
-  | _, some k => s!"{k.oracleName} counters"
-  | _, none => "counters"
-
-mutual
-
-/-- Render one `CostItem` in canonical Oracle wording. -/
-partial def renderCostItem (ctx : PrintCtx) (item : CostItem) : String :=
-  let raw :=
-    match item with
-    | .mana m => toString m
-    | .loyalty sym => sym.toNotation
-    | .tapSelf => "{T}"
-    | .untapSelf => "{Q}"
-    | .tapObjects cnt pred => s!"tap {renderCountedNoun cnt pred false ctx}"
-    | .payLife (.const n) => s!"pay {n} life"
-    | .payLife e => s!"pay {ToOracle.toOracle { ctx with capitalize := false } e} life"
-    | .sacrifice _ .self => "sacrifice this"
-    | .sacrifice cnt (.filter pred) => s!"sacrifice {renderCountedNoun cnt pred false ctx}"
-    | .discard _ .self => "discard this card"
-    | .discard (.count (.const 1)) .hand => "discard a card"
-    | .discard (.count (.const n)) .hand => s!"discard {englishNumber n.toNat} cards"
-    | .discard cnt .hand => s!"discard {renderCountedNoun cnt .anyObject true ctx}"
-    | .discard (.count (.const 1)) .random => "discard a card at random"
-    | .discard cnt .random => s!"discard {renderCountedNoun cnt .anyObject true ctx} at random"
-    | .discard cnt (.matching pred) => s!"discard {renderCountedNoun cnt pred true ctx}"
-    | .exile _ zones .self _ =>
-      if zones.zones == #[.graveyard] then "exile this card from your graveyard"
-      else if zones.zones == #[.hand] then "exile this card from your hand"
-      else if zones.zones == #[.stack] then "exile this spell"
-      else "exile this permanent"
-    | .exile cnt zones (.filter pred) isCollectEvidence =>
-      if isCollectEvidence then
-        match cnt with
-        | .totalManaValueAtLeast n => s!"collect evidence {ToOracle.toOracle { ctx with capitalize := false } n}"
-        | _ => s!"exile {renderCountedNoun cnt pred true ctx} from your graveyard"
-      else
-        let fromClause :=
-          if zones.zones == #[.graveyard] then " from your graveyard"
-          else if zones.zones == #[.hand] then " from your hand"
-          else ""
-        s!"exile {renderCountedNoun cnt pred (zones.zones != #[.battlefield]) ctx}{fromClause}"
-    | .removeCounters cnt kind? .self =>
-      s!"remove {renderCounterCount cnt kind?} from this"
-    | .removeCounters cnt kind? (.filter pred) =>
-      s!"remove {renderCounterCount cnt kind?} from {renderCountedNoun (.exact 1) pred false ctx}"
-    | .putCounters (.const n) kind .payer =>
-      let phrase :=
-        if n == 1 then s!"{indefinite kind.oracleName} {kind.oracleName} counter"
-        else s!"{englishNumber n.toNat} {kind.oracleName} counters"
-      s!"get {phrase}"
-    | .putCounters e kind .payer =>
-      s!"get {ToOracle.toOracle { ctx with capitalize := false } e} {kind.oracleName} counters"
-    | .putCounters (.const n) kind .self =>
-      s!"put {kind.countersPhrase n.toNat} on this"
-    | .putCounters e kind .self =>
-      s!"put {ToOracle.toOracle { ctx with capitalize := false } e} {kind.oracleName} counters on this"
-    | .putCounters (.const n) kind (.filter pred) =>
-      s!"put {kind.countersPhrase n.toNat} on {renderCountedNoun (.exact 1) pred false ctx}"
-    | .putCounters e kind (.filter pred) =>
-      s!"put {ToOracle.toOracle { ctx with capitalize := false } e} {kind.oracleName} counters on {renderCountedNoun (.exact 1) pred false ctx}"
-    | .returnToHand _ .self => "return this permanent to its owner's hand"
-    | .returnToHand cnt (.filter pred) =>
-      s!"return {renderCountedNoun cnt pred false ctx} to its owner's hand"
-    | .putOnLibrary cnt zones what pos =>
-      let posStr :=
-        match pos with
-        | .top => "on top of its owner's library"
-        | .bottom => "on the bottom of its owner's library"
-        | .fromTop k => s!"{k} from the top of its owner's library"
-        | .shuffledIn => "shuffled into its owner's library"
-      let fromStr :=
-        if zones.zones == #[.graveyard] then " from your graveyard"
-        else if zones.zones == #[.hand] then " from your hand"
-        else if zones.zones == #[.exile] then " from exile"
-        else ""
-      let subjStr :=
-        match what with
-        | .self => if zones.zones == #[ZoneKind.battlefield] then "this permanent" else "this card"
-        | .filter pred => renderCountedNoun cnt pred (zones.zones != #[ZoneKind.battlefield]) ctx
-      s!"put {subjStr}{fromStr} {posStr}"
-    | .behold sub => s!"behold {indefinite sub.englishName} {sub.englishName}"
-    | .reveal cnt pred => s!"reveal {renderCountedNoun cnt pred true ctx} from your hand"
-    | .waterbend (.const n) => s!"waterbend \{{n}}"
-    | .waterbend e => s!"waterbend {ToOracle.toOracle { ctx with capitalize := false } e}"
-    | .or choices =>
-      let parts := choices.toList.map fun c =>
-        match c.items.toList with
-        | [.mana m] => s!"pay {m}"
-        | _ => renderCostSpec { ctx with capitalize := false } c
-      orJoin parts
-  if ctx.capitalize && !raw.startsWith "{" && !raw.startsWith "[" then
-    capitalizeAscii raw
-  else raw
-
-/-- Render a `CostSpec` in canonical Oracle wording (`{1}, {T}, Pay 2 life`). -/
-partial def renderCostSpec (ctx : PrintCtx) (spec : CostSpec) : String :=
-  -- Keep `"Sacrifice this and a legendary artifact"` merged when both appear.
-  let hasSelfSac := spec.items.any fun
-    | .sacrifice _ .self => true
-    | _ => false
-  let hasLegArtSac := spec.items.any fun
-    | .sacrifice (.count (.const 1)) (.filter (.all #[.hasSupertype .legendary, .hasType .artifact])) => true
-    | _ => false
-  let parts : List String :=
-    if hasSelfSac && hasLegArtSac then
-      let merged := if ctx.capitalize then "Sacrifice this and a legendary artifact"
-                    else "sacrifice this and a legendary artifact"
-      let rest := spec.items.toList.filter fun
-        | .sacrifice _ .self => false
-        | .sacrifice (.count (.const 1)) (.filter (.all #[.hasSupertype .legendary, .hasType .artifact])) => false
-        | _ => true
-      rest.map (renderCostItem ctx) ++ [merged]
-    else
-      spec.items.toList.map (renderCostItem ctx)
-  String.intercalate ", " parts
-
-end
-
-instance : ToOracle CostItem := ⟨renderCostItem⟩
-instance : ToOracle CostSpec := ⟨renderCostSpec⟩
-
 namespace CostSpec
 
 def empty : CostSpec := {}
@@ -407,16 +216,6 @@ def ofLoyalty (sym : LoyaltySymbol) : CostSpec :=
 
 def append (a b : CostSpec) : CostSpec :=
   { items := a.items ++ b.items, bindVar? := a.bindVar?.orElse fun _ => b.bindVar? }
-
-/-- Canonical Oracle notation (capitalized items joined by `", "`, e.g. `"{1}, {T}"`). -/
-def toNotation (c : CostSpec) : String :=
-  renderCostSpec { capitalize := true } c
-
-/-- Lowercase inline Oracle phrase (e.g. `"discard a card or pay {2}"`). -/
-def toInlinePhrase (c : CostSpec) : String :=
-  renderCostSpec { capitalize := false } c
-
-instance : ToString CostSpec := ⟨toNotation⟩
 
 /-- Combined `ManaCost` across all `.mana` items in `c`. -/
 def manaCost (c : CostSpec) : ManaCost :=
@@ -663,19 +462,6 @@ def mandatory (cost : CostSpec) : AdditionalCostSpec :=
 def opt (cost : CostSpec) (tag? : Option ParamKeywordTag := none)
     (repeatable : Bool := false) : AdditionalCostSpec :=
   { cost, optional := true, repeatable, keywordTag? := tag? }
-
-/-- Render `"As an additional cost to cast this spell, ..."` in Oracle wording. -/
-def toOracleLine (s : AdditionalCostSpec) : String :=
-  if s.optional then
-    if s.repeatable then
-      s!"As an additional cost to cast this spell, you may {s.cost.toInlinePhrase} any number of times."
-    else
-      s!"As an additional cost to cast this spell, you may {s.cost.toInlinePhrase}."
-  else
-    s!"As an additional cost to cast this spell, {s.cost.toInlinePhrase}."
-
-instance : ToOracle AdditionalCostSpec := ⟨fun _ s => s.toOracleLine⟩
-instance : ToString AdditionalCostSpec := ⟨toOracleLine⟩
 
 end AdditionalCostSpec
 

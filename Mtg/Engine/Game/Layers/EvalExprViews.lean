@@ -1,0 +1,610 @@
+import Std.Data.HashSet
+import Mtg.Engine.Game.Layers.Base
+
+/-!
+# Unified `CharacteristicOps`-Parameterized Pure Expression Evaluator
+
+Single shared evaluator (`EvalExpr.*With`) over live `GameObject`s and LKI
+`EventObject` snapshots, parameterized by `CharacteristicOps` so both Layer-5/6
+static evaluation (`staticOps`) and full post-Layer-7 runtime evaluation
+(`EvalExpr.fullOps`) share one implementation.
+-/
+
+namespace Mtg.Engine
+
+/-! ### Unified Pure Expression Evaluator (Layers 1–7d & LKI — CR 109.3, 400.7, 603.10, 608.2h, 613) -/
+
+/-- Read-only evaluation environment for pure expression queries over
+`(Game, EvalEnv)` (CR 109.3 / 109.5 / 400.7 / 603.10 / 608.2h).
+Parameterized as `EvalEnvOf GameSnapshot` so serializable continuations store
+`StoredEvalEnv := EvalEnvOf Unit` without duplicating the struct (CR 707.2). -/
+abbrev EvalEnv := EvalEnvOf GameSnapshot
+
+namespace EvalEnv
+
+/-- Construct an `EvalEnv` from a live `Game` and unified interpreter context `InterpCtx`,
+populating `stepEnv` from `g.currentStepEnv`. -/
+def ofInterpCtx (g : Game) (ctx : InterpCtx) : EvalEnv :=
+  let slots : Array (Array Target) :=
+    if !ctx.targetSlots.isEmpty then ctx.targetSlots
+    else ctx.targets.map fun t => #[t]
+  { controller := ctx.controller
+    sourceId := ctx.sourceId
+    sourceSnapshot := ctx.sourceSnapshot
+    targetSlots := slots
+    triggerSubjectId := ctx.triggerSubjectId
+    triggerSubjectIds := ctx.triggerSubjectIds
+    triggerSubjectSnapshot := ctx.triggerSubjectSnapshot
+    triggerPlayers := ctx.triggerPlayers
+    chosenX := ctx.chosenX
+    eventAmount := ctx.lastKnownPower.getD (Int.ofNat ctx.chosenX)
+    stepEnv := g.currentStepEnv }
+
+/-- Look up a bound `StepOutcome` by `VarId`. -/
+def stepOutcome? (env : EvalEnv) (v : VarId) : Option StepOutcome :=
+  (env.stepEnv.find? (·.1 == v)).map Prod.snd
+
+/-- Look up an explicit LKI snapshot by `ObjectId`. -/
+def lkiOf? (env : EvalEnv) (oid : ObjectId) : Option EventObject :=
+  if env.sourceId == some oid && env.sourceSnapshot.isSome then env.sourceSnapshot
+  else if env.triggerSubjectId == some oid && env.triggerSubjectSnapshot.isSome then
+    env.triggerSubjectSnapshot
+  else (env.lkiObjects.find? (·.1 == oid)).map Prod.snd
+
+end EvalEnv
+
+/-- Unified read-only view of an object: either a live `GameObject` evaluated
+through CR 613 Layers 1–7d or a frozen `EventObject` LKI snapshot (CR 113.7a /
+608.2h). -/
+inductive ObjectView where
+  | live (obj : GameObject)
+  | lki (snap : EventObject)
+deriving Inhabited, BEq
+
+namespace ObjectView
+
+def id? : ObjectView → Option ObjectId
+  | .live o => some o.id
+  | .lki eo => eo.id
+
+def owner : ObjectView → PlayerId
+  | .live o => o.owner
+  | .lki eo => eo.owner
+
+def zone : ObjectView → Zone
+  | .live o => o.zone
+  | .lki eo => eo.zone
+
+def isLive : ObjectView → Bool
+  | .live _ => true
+  | .lki _ => false
+
+def live? : ObjectView → Option GameObject
+  | .live o => some o
+  | .lki _ => none
+
+end ObjectView
+
+namespace EvalExpr
+
+/-- Layer-stratified characteristic callbacks parameterizing the unified pure
+expression evaluator across Layer-5 color evaluation, Layer-6 keyword/dependency
+evaluation, Layer-7 P/T recursion, and full post-Layer-7 runtime queries
+(CR 109.3 / 400.7 / 604 / 613). -/
+structure CharacteristicOps where
+  colorOf : Game → GameObject → ColorSet
+  ptOf? : Option (Game → GameObject → Int × Int) := none
+  kwOf? : Option (Game → GameObject → Array KeywordAbility) := none
+  hasKwExtra? : Option (Game → GameObject → KeywordTag → Bool) := none
+  ok : GameObject → Bool := fun _ => true
+  sourceObj? : Option GameObject := none
+  triggerSubjectObj? : Option GameObject := none
+  lazyChosenX : Bool := false
+  allRandomPlayers : Bool := false
+
+def pushUnique {α : Type} [BEq α] (acc : Array α) (x : α) : Array α :=
+  if acc.contains x then acc else acc.push x
+
+def dedupViews (views : Array ObjectView) : Array ObjectView :=
+  if views.size ≤ 1 then views
+  else if views.size ≤ 8 then
+    views.foldl (fun acc v =>
+      match v.id? with
+      | some oid => if acc.any (fun u => u.id? == some oid) then acc else acc.push v
+      | none => acc.push v) #[]
+  else Id.run do
+    let mut seen : Std.HashSet ObjectId := Std.HashSet.emptyWithCapacity views.size
+    let mut acc : Array ObjectView := Array.mkEmpty views.size
+    for v in views do
+      match v.id? with
+      | some oid =>
+        if !seen.contains oid then
+          seen := seen.insert oid
+          acc := acc.push v
+      | none => acc := acc.push v
+    return acc
+
+/-- Active board state to read live object characteristics from (`lookBackState?` when set). -/
+@[inline] def boardState (g : Game) (env : EvalEnv) : Game :=
+  env.lookBackState?.getD g
+
+/-- Resolve an `ObjectId` to a live `GameObject` in `boardState`, falling back
+to explicit LKI snapshots in `env` (`sourceSnapshot`, `triggerSubjectSnapshot`,
+`lkiObjects`) or `lastKnownBefore?` only when the object is no longer in
+`boardState` (CR 113.7a / 400.7 / 608.2h). `lookBackState?` selects the
+CR 603.10 pre-event board. -/
+def resolveObjectView? (g : Game) (env : EvalEnv) (oid : ObjectId) : Option ObjectView :=
+  let st := boardState g env
+  match st.findLiveSourceObject? oid with
+  | some o => some (.live o)
+  | none =>
+    match env.lkiOf? oid with
+    | some eo => some (.lki eo)
+    | none => (st.lastKnownBefore? oid).map ObjectView.lki
+
+/-- Resolve an `ObjectRef` to its `ObjectView`s under `ops`. -/
+def resolveRefViewsWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv) (ref : ObjectRef) :
+    Array ObjectView :=
+  match ref with
+  | .this =>
+    match ops.sourceObj? with
+    | some src => #[.live src]
+    | none =>
+      match env.sourceId with
+      | some sid =>
+        match resolveObjectView? g env sid with
+        | some v => #[v]
+        | none => match env.sourceSnapshot with | some eo => #[.lki eo] | none => #[]
+      | none => match env.sourceSnapshot with | some eo => #[.lki eo] | none => #[]
+  | .target slot =>
+    let ts := env.targetSlots[slot]?.getD #[]
+    ts.filterMap fun
+      | .permanent oid | .card oid => resolveObjectView? g env oid
+      | .player _ => none
+  | .attachedHost =>
+    match ops.sourceObj? with
+    | some src =>
+      match src.attachedTo.bind (resolveObjectView? g env) with
+      | some host => #[host]
+      | none => #[]
+    | none =>
+      match env.sourceId.bind (resolveObjectView? g env) with
+      | some (.live src) =>
+        match src.attachedTo.bind (resolveObjectView? g env) with
+        | some host => #[host]
+        | none => #[]
+      | some (.lki eo) =>
+        match eo.attachedTo.bind (resolveObjectView? g env) with
+        | some host => #[host]
+        | none => #[]
+      | none => #[]
+  | .triggerSubject =>
+    match ops.triggerSubjectObj? with
+    | some s => #[.live s]
+    | none =>
+      if !env.triggerSubjectIds.isEmpty then
+        env.triggerSubjectIds.filterMap (resolveObjectView? g env)
+      else
+        match env.triggerSubjectId with
+        | some sid =>
+          match resolveObjectView? g env sid with
+          | some v => #[v]
+          | none => match env.triggerSubjectSnapshot with | some eo => #[.lki eo] | none => #[]
+        | none => match env.triggerSubjectSnapshot with | some eo => #[.lki eo] | none => #[]
+  | .stepVar v =>
+    match env.stepOutcome? v with
+    | some out => out.objects.filterMap (resolveObjectView? g env)
+    | none => #[]
+
+/-- Resolve the `ObjectId`s associated with an `ObjectRef` under `ops`. -/
+def resolveRefIdsWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv) (ref : ObjectRef) :
+    Array ObjectId :=
+  match ref with
+  | .this =>
+    match ops.sourceObj? with
+    | some src => #[src.id]
+    | none =>
+      match env.sourceId with
+      | some id => #[id]
+      | none => match env.sourceSnapshot.bind (·.id) with | some id => #[id] | none => #[]
+  | .target slot =>
+    (env.targetSlots[slot]?.getD #[]).filterMap fun
+      | .permanent oid | .card oid => some oid
+      | .player _ => none
+  | .attachedHost =>
+    match ops.sourceObj? with
+    | some src =>
+      match src.attachedTo with
+      | some hid => #[hid]
+      | none => #[]
+    | none => (resolveRefViewsWith ops g env .attachedHost).filterMap ObjectView.id?
+  | .triggerSubject =>
+    match ops.triggerSubjectObj? with
+    | some s => #[s.id]
+    | none =>
+      if !env.triggerSubjectIds.isEmpty then env.triggerSubjectIds
+      else
+        match env.triggerSubjectId with
+        | some id => #[id]
+        | none => match env.triggerSubjectSnapshot.bind (·.id) with | some id => #[id] | none => #[]
+  | .stepVar v =>
+    (env.stepOutcome? v).map (·.objects) |>.getD #[]
+
+/-- Source permanent/object view for `.chosenOnSource` references (CR 614.12). -/
+def sourceViewWith? (ops : CharacteristicOps) (g : Game) (env : EvalEnv) : Option ObjectView :=
+  match ops.sourceObj? with
+  | some src => some (.live src)
+  | none =>
+    match env.sourceId with
+    | some sid => resolveObjectView? g env sid
+    | none => env.sourceSnapshot.map ObjectView.lki
+
+/-! ### `ObjectView` Characteristic Accessors (Live Layers 1–7d & LKI `EventObject`) -/
+
+def viewController? (st : Game) : ObjectView → Option PlayerId
+  | .live o => st.controllerOf o
+  | .lki eo => eo.controller
+
+def viewName (st : Game) : ObjectView → String
+  | .live o => st.name o
+  | .lki eo => eo.name
+
+def viewTypes (st : Game) : ObjectView → Array CardType
+  | .live o => st.types o
+  | .lki eo => eo.types
+
+def viewSupertypes (st : Game) : ObjectView → Array Supertype
+  | .live o => st.supertypes o
+  | .lki eo => eo.supertypes
+
+def viewSubtypes (st : Game) : ObjectView → Array CardSubtype
+  | .live o => st.subtypes o
+  | .lki eo => eo.subtypes
+
+def viewHasSubtype (st : Game) (v : ObjectView) (sub : CardSubtype) : Bool :=
+  match v with
+  | .live o => st.hasSubtype o sub
+  | .lki eo => eo.subtypes.contains sub
+
+def viewColorsWith (ops : CharacteristicOps) (st : Game) : ObjectView → ColorSet
+  | .live o => if o.isLkiSnapshot then o.printed.colors else ops.colorOf st o
+  | .lki eo => eo.colors
+
+def viewIsToken : ObjectView → Bool
+  | .live o => o.printed.isToken
+  | .lki eo => eo.token
+
+def viewIsFaceDown : ObjectView → Bool
+  | .live o => o.status.faceDown
+  | .lki eo => eo.faceDown
+
+def viewIsCopy (st : Game) : ObjectView → Bool
+  | .live o => o.isCopy || st.hasActiveCopy o
+  | .lki eo => eo.isCopy
+
+def viewIsCommander : ObjectView → Bool
+  | .live o => o.isCommander
+  | .lki eo => eo.isCommander
+
+/-- Whether `v` is an activated, triggered, or delayed-triggered ability on the stack
+(not a spell or card; CR 112.1 / 113.1). -/
+def viewIsStackAbility (st : Game) : ObjectView → Bool
+  | .live o =>
+    o.abilityEffect.isSome || o.triggeredAbility.isSome || o.isReflexive ||
+      (o.zone == .stack && st.stack.any (fun e => e.objectId == o.id && e.delayedTrigger.isSome))
+  | .lki eo => eo.zone == .stack && eo.types.isEmpty
+
+/-- Whether `v` is represented by a card (not a token, stack ability, emblem, or
+non-card copy; CR 108.2 / 111.6 / 114.4 / 707.10 / 707.12). -/
+def viewIsCard (st : Game) : ObjectView → Bool
+  | .live o =>
+    !o.printed.isToken && !o.isCopy && !viewIsStackAbility st (.live o) &&
+      (o.zone != .command || !(st.types o).isEmpty) && !(st.types o).isEmpty
+  | .lki eo =>
+    !eo.token && !(eo.zone != .battlefield && eo.isCopy) && !eo.types.isEmpty
+
+/-- Whether `v` is a permanent card (a card with at least one permanent card type;
+CR 110.4a / 108.2 / 111.6). Tokens are never permanent cards. -/
+def viewIsPermanentCard (st : Game) (v : ObjectView) : Bool :=
+  viewIsCard st v && (viewTypes st v).any CardType.isPermanentType
+
+/-- Whether `v` is a spell on the stack (a card or copy of a card on the stack,
+never an ability; CR 112.1). -/
+def viewIsSpell (st : Game) : ObjectView → Bool
+  | .live o =>
+    o.zone == .stack && !viewIsStackAbility st (.live o) && !(st.types o).isEmpty
+  | .lki eo =>
+    eo.zone == .stack && !eo.types.isEmpty
+
+def viewTapped : ObjectView → Bool
+  | .live o => o.status.tapped
+  | .lki eo => eo.tapped
+
+def viewPhasedOut : ObjectView → Bool
+  | .live o => o.status.phasedOut
+  | .lki eo => eo.phasedOut
+
+def viewAttachedTo? : ObjectView → Option ObjectId
+  | .live o => o.attachedTo
+  | .lki eo => eo.attachedTo
+
+def viewChosenSubtype? : ObjectView → Option CardSubtype
+  | .live o => o.status.chosenCreatureType
+  | .lki eo => eo.chosenCreatureType
+
+def viewChosenColor? : ObjectView → Option Color
+  | .live o => o.status.chosenColor
+  | .lki eo => eo.chosenColor
+
+def viewChosenName? : ObjectView → Option String
+  | .live o => o.status.chosenName
+  | .lki eo => eo.chosenName
+
+def viewChosenOdd? : ObjectView → Option Bool
+  | .live o => o.status.chosenOdd
+  | .lki eo => eo.chosenOdd
+
+def viewChosenAnchor? : ObjectView → Option String
+  | .live o => o.status.chosenAnchor
+  | .lki eo => eo.chosenAnchor
+
+def viewChosenNumber? : ObjectView → Option Int
+  | .live o => o.status.chosenNumber
+  | .lki eo => eo.chosenNumber
+
+def viewCounterCount (v : ObjectView) (kind? : Option CounterKind) : Nat :=
+  let bag : CounterBag :=
+    match v with
+    | .live o => o.status.counters
+    | .lki eo => eo.counters
+  match kind? with
+  | some k => bag.count k
+  | none => bag.foldl (fun acc (_, n) => acc + n) 0
+
+/-- Numeric stat of `v` under `ops`, returning `none` when `v` does not have that
+characteristic (CR 208.3 / 209.1 / 210.1 / 707.2). -/
+def viewStatWith? (ops : CharacteristicOps) (st : Game) (v : ObjectView) (kind : StatKind) :
+    Option Int :=
+  match v, kind with
+  | .live o, .power =>
+    let hasStat := st.isCreature o || (o.zone != .battlefield && (st.baseCard o).power.isSome)
+    if !hasStat then none
+    else if o.isLkiSnapshot then o.printed.powerValue
+    else match ops.ptOf? with
+      | some f => some (f st o).1
+      | none =>
+        let bc := st.baseCard o
+        some (if o.status.faceDown && o.isOnBattlefield then 2 else bc.powerValue.getD 0)
+  | .lki eo, .power =>
+    if eo.hasType .creature then eo.power
+    else if eo.zone != .battlefield &&
+        !(eo.faceDown && eo.zone == .stack) &&
+        ((eo.copiable.orElse (fun _ => eo.printed)).bind (·.power)).isSome then
+      eo.power.orElse (fun _ => (eo.copiable.orElse (fun _ => eo.printed)).bind (·.powerValue))
+    else none
+  | .live o, .toughness =>
+    let hasStat := st.isCreature o || (o.zone != .battlefield && (st.baseCard o).toughness.isSome)
+    if !hasStat then none
+    else if o.isLkiSnapshot then o.printed.toughnessValue
+    else match ops.ptOf? with
+      | some f => some (f st o).2
+      | none =>
+        let bc := st.baseCard o
+        some (if o.status.faceDown && o.isOnBattlefield then 2 else bc.toughnessValue.getD 0)
+  | .lki eo, .toughness =>
+    if eo.hasType .creature then eo.toughness
+    else if eo.zone != .battlefield &&
+        !(eo.faceDown && eo.zone == .stack) &&
+        ((eo.copiable.orElse (fun _ => eo.printed)).bind (·.toughness)).isSome then
+      eo.toughness.orElse (fun _ => (eo.copiable.orElse (fun _ => eo.printed)).bind (·.toughnessValue))
+    else none
+  | .live o, .manaValue => some (Int.ofNat (st.objectManaValue o))
+  | .lki eo, .manaValue => some (Int.ofNat eo.manaValue)
+  | .live o, .loyalty =>
+    if o.zone == .battlefield && st.isPlaneswalker o then
+      some (Int.ofNat o.status.loyaltyCounters)
+    else (st.baseCard o).loyalty
+  | .lki eo, .loyalty =>
+    if eo.zone == .battlefield && eo.hasType .planeswalker then
+      some (Int.ofNat (eo.counters.count .loyalty))
+    else eo.loyalty.map Int.ofNat
+  | .live o, .defense => ((st.baseCard o).defense).map Int.ofNat
+  | .lki eo, .defense =>
+    if eo.faceDown && (eo.zone == .battlefield || eo.zone == .stack) then none
+    else ((eo.copiable.orElse (fun _ => eo.printed)).bind (·.defense)).map Int.ofNat
+
+/-- Mana cost of `v` for devotion / mana-symbol counting (CR 202.1 / 700.5 / 708.2a). -/
+def viewManaCost (st : Game) : ObjectView → ManaCost
+  | .live o =>
+    if o.isOnBattlefield && o.status.faceDown then ManaCost.empty
+    else (st.copiableValues o).manaCost
+  | .lki eo =>
+    if eo.faceDown && (eo.zone == .battlefield || eo.zone == .stack) then ManaCost.empty
+    else ((eo.copiable.orElse (fun _ => eo.printed)).map (·.manaCost)).getD ManaCost.empty
+
+/-- Whether `v` currently has keyword `kw` under `ops` (CR 613.1f / 702). -/
+def viewHasKeywordWith (ops : CharacteristicOps) (st : Game) (v : ObjectView) (kw : KeywordTag) :
+    Bool :=
+  match v with
+  | .live o =>
+    if o.isLkiSnapshot then Game.staticLkiHasKeyword o kw
+    else
+      let kws :=
+        match ops.kwOf? with
+        | some f => f st o
+        | none => st.baseKeywordsWithCounters o
+      if KeywordAbility.hasTag kws kw then true
+      else
+        match ops.hasKwExtra? with
+        | some f => f st o kw
+        | none =>
+          match kw with
+          | .param .ward => !(KeywordAbility.wardCosts kws).isEmpty
+          | .param .equip =>
+            !Game.isFaceDownMasked o && (st.baseCard o).allActivatedAbilities.any (·.isEquip)
+          | _ => false
+  | .lki eo =>
+    if KeywordAbility.hasTag eo.keywords kw then true
+    else
+      let masked := eo.faceDown && (eo.zone == .battlefield || eo.zone == .stack)
+      let retains := eo.retainsPrintedAbilities.getD (!masked)
+      let bc? := if masked then none else eo.copiable.orElse (fun _ => eo.printed)
+      match kw with
+      | .simple .changeling => eo.changeling
+      | .param .toxic => eo.toxic > 0
+      | .param .ward => !eo.wardCosts.isEmpty
+      | .param .equip =>
+        (retains && bc?.any (fun c => c.allActivatedAbilities.any (·.isEquip))) ||
+          (eo.activatedAbilities.getD #[]).any (·.isEquip)
+      | _ => false
+
+def viewHasDesignation (st : Game) (v : ObjectView) (tag : PermanentDesignationTag) : Bool :=
+  match v, tag with
+  | .live o, .ringBearer =>
+    if o.isLkiSnapshot then (o.lkiLayer6.map (·.ringBearer)).getD false
+    else st.isAnyRingBearer o
+  | .lki eo, .ringBearer => eo.ringBearer
+  | .live o, .goaded => o.status.goaded || o.lkiLayer6.any (·.goaded)
+  | .lki eo, .goaded => eo.goaded || !eo.goadedBy.isEmpty
+  | .live o, .prepared => o.status.prepared
+  | .lki eo, .prepared =>
+    match if eo.copiable.isSome then none else eo.id.bind st.wasPreparedAtDeparture? with
+    | some p => p
+    | none => eo.prepared
+  | .live o, .harnessed => o.status.harnessed
+  | .lki eo, .harnessed => eo.harnessed
+
+/-- Whether `pred` explicitly requests phased-out permanents (CR 702.26b). -/
+partial def predMentionsPhasedOut : ObjectPred → Bool
+  | .phasedOut true => true
+  | .all ps | .any ps => ps.any predMentionsPhasedOut
+  | _ => false
+
+/-- Whether `oid` (or the stack spell it resolved from, CR 400.7d) was cast from a zone
+of kind `zk` (and is not an uncast stack copy, CR 707.10). -/
+def objectCastFrom (events : Array GameEvent) (oid : ObjectId) (zk : ZoneKind)
+    (isCopy : Bool := false) : Bool :=
+  if isCopy || GameEvent.isUncastStackCopy events oid then false
+  else
+    let sid := GameEvent.stackSpellIdOf events oid
+    if GameEvent.isUncastStackCopy events sid then false
+    else
+      events.any fun e =>
+        match e.change with
+        | .rules (.cast (.spellCast s _ fromZ)) =>
+          (s.id == some sid || s.id == some oid) && fromZ.kind == zk
+        | .rules (.cast (.proposed obj _ fromZ way)) =>
+          (obj == sid || obj == oid) &&
+            (fromZ.kind == zk || (zk == .graveyard && way == .alternative "flashback"))
+        | .rules (.zone (.moved _ after fromZ .stack .cast ..)) =>
+          (after.id == some sid || after.id == some oid) && fromZ.kind == zk
+        | _ => false
+
+/-- Mana units recorded as spent to cast `oid` (or the spell it resolved from, CR 400.7d). -/
+def manaUnitsSpentOn (events : Array GameEvent) (oid : ObjectId) : Array ManaUnit :=
+  let spellId := GameEvent.stackSpellIdOf events oid
+  if GameEvent.isUncastStackCopy events spellId || GameEvent.isUncastStackCopy events oid then #[]
+  else
+    let bound := GameEvent.castEventBound events spellId
+    (events.extract 0 bound).foldl (fun acc e =>
+      match e.change, e.cause? with
+      | .rules (.player (.manaSpent _ units forObj)), some (.costPayment .mana _ oid?) =>
+        if forObj == some spellId || oid? == some spellId then acc ++ units else acc
+      | .rules (.player (.manaSpent _ units forObj)), _ =>
+        if forObj == some spellId then acc ++ units else acc
+      | _, _ => acc) #[]
+
+/-- Evaluate a `PlayerMetric` for a single player `p` using per-turn event bounds. -/
+def evalPlayerMetricSingleWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
+    (m : PlayerMetric) (p : PlayerId) : Int :=
+  let st := boardState g env
+  let pl := st.player p
+  let (lo, hi) := st.turnEventRange st.turnNumber
+  match m with
+  | .life => pl.life
+  | .handSize =>
+    Int.ofNat (pl.hand.filter (fun id => (st.findObject? id).any Game.isDiscardableCard)).size
+  | .librarySize => Int.ofNat pl.library.size
+  | .graveyardSize =>
+    Int.ofNat (pl.graveyard.filter (fun id => (st.findObject? id).any Game.isDiscardableCard)).size
+  | .landsPlayedThisTurn => Int.ofNat (GameEvent.landsPlayed st.events st.turnNumber p lo hi)
+  | .spellsCastThisTurn => Int.ofNat (GameEvent.spellsCast st.events st.turnNumber p lo hi)
+  | .dilemmasFacedThisTurn => Int.ofNat (GameEvent.dilemmasFaced st.events st.turnNumber p lo hi)
+  | .spellsCastThisGame => Int.ofNat (GameEvent.spellsCastThisGame st.events p)
+  | .extraTurnsBegunThisGame => Int.ofNat (GameEvent.extraTurnsBegunThisGame st.events p)
+  | .cardsDrawnThisTurn => Int.ofNat (GameEvent.draws st.events st.turnNumber p lo hi)
+  | .cardsDiscardedThisTurn =>
+    Int.ofNat (GameEvent.foldTurnRange st.events st.turnNumber 0 (fun n e =>
+      match e.change with
+      | .rules (.zone (.moved _ _ (.hand q) _ .discard _ _ _)) => if q == p then n + 1 else n
+      | _ => n) lo hi)
+  | .cardsMilledThisTurn =>
+    Int.ofNat (GameEvent.foldTurnRange st.events st.turnNumber 0 (fun n e =>
+      match e.change with
+      | .rules (.zone (.moved _ _ (.library q) _ .mill _ _ _)) => if q == p then n + 1 else n
+      | _ => n) lo hi)
+  | .otherSpellsManaValueThisTurn =>
+    let selfSpellId? : Option ObjectId :=
+      match ops.sourceObj? with
+      | some src => some (GameEvent.stackSpellIdOf st.events src.id)
+      | none =>
+        ((env.sourceId.orElse (fun _ => env.sourceSnapshot.bind (·.id))).map
+          (GameEvent.stackSpellIdOf st.events)).orElse (fun _ => st.resolvingSpell)
+    let (sumOther, matchedSelf, hasUnidentified) :=
+      GameEvent.foldTurnRange st.events st.turnNumber (0, false, false) (fun (acc, matched, unid) e =>
+        match e.change with
+        | .rules (.cast (.spellCast spellSnap q _)) =>
+          if q == p then
+            if selfSpellId?.isSome && spellSnap.id == selfSpellId? then
+              (acc, true, unid)
+            else
+              (acc + spellSnap.manaValue, matched, unid || spellSnap.id.isNone)
+          else (acc, matched, unid)
+        | _ => (acc, matched, unid)) lo hi
+    let ownFallback :=
+      if !matchedSelf && hasUnidentified then
+        match selfSpellId?.bind st.findObject? with
+        | some spell =>
+          if spell.zone == .stack && !spell.isCopy && st.controllerOf spell == some p &&
+              !st.proposedSpell.any (·.spellId == spell.id) then
+            st.objectManaValue spell
+          else 0
+        | none => 0
+      else 0
+    Int.ofNat (sumOther - ownFallback)
+  | .lifeGainedThisTurn => Int.ofNat (GameEvent.lifeGained st.events st.turnNumber p lo hi)
+  | .lifeLostThisTurn => Int.ofNat (GameEvent.lifeLost st.events st.turnNumber p lo hi)
+  | .unspentMana => Int.ofNat pl.manaPool.total
+  | .poisonCounters => Int.ofNat pl.poison
+  | .opponentsCount => Int.ofNat (st.livingOpponents p).size
+  | .opponentsAttackedThisTurn => Int.ofNat (st.opponentsAttackedThisTurn p)
+  | .opponentsAttackedThisCombat => Int.ofNat (st.opponentsAttackedThisCombat p)
+  | .one => 1
+
+/-- Pre-resolved `.sameAs`/`.otherThan`/`.attachedTo` lookup tables hoisted once
+before filtering a candidate collection in `.inZones`, `.filter`, and `.maxControlled`. -/
+structure HoistedPredCtx where
+  sameAsRefs : Array (ObjectRef × Array ObjectId) := #[]
+  attachedHostIds : Array (ObjectExpr × Array ObjectId) := #[]
+deriving Inhabited
+
+partial def predHasHoistableRefs : ObjectPred → Bool
+  | .sameAs _ | .otherThan _ | .attachedTo _ => true
+  | .all ps | .any ps => ps.any predHasHoistableRefs
+  | .not p => predHasHoistableRefs p
+  | _ => false
+
+partial def collectHoistableRefs (pred : ObjectPred)
+    (refs : Array ObjectRef) (hosts : Array ObjectExpr) :
+    Array ObjectRef × Array ObjectExpr :=
+  match pred with
+  | .sameAs r | .otherThan r => (pushUnique refs r, hosts)
+  | .attachedTo h => (refs, pushUnique hosts h)
+  | .all ps | .any ps =>
+    ps.foldl (fun (rs, hs) p => collectHoistableRefs p rs hs) (refs, hosts)
+  | .not p => collectHoistableRefs p refs hosts
+  | _ => (refs, hosts)
+
+
+end EvalExpr
+end Mtg.Engine

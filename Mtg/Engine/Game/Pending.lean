@@ -191,10 +191,6 @@ def count : CostPick → Nat
     | .returnToHand (.count (.const n)) _ => if n > 0 then n.toNat else 1
     | _ => 1
 
-/-- The cost phrase of `pick`, for prompts and logs. -/
-def phrase : CostPick → String
-  | .custom item => ToOracle.toOracle { capitalize := false } item
-
 end CostPick
 
 /-- Map one `CostItem` to a `CostPick` when paying it requires choosing objects

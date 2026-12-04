@@ -4,7 +4,6 @@ import Mtg.Engine.Card.Text
 import Mtg.Engine.Card.Counter
 import Mtg.Engine.Card.Expr
 import Mtg.Engine.Card.ExprTraverse
-import Mtg.Engine.Card.ExprPrint
 import Mtg.Engine.Card.Cost
 import Mtg.Engine.Card.Keywords
 import Mtg.Engine.Card.ManaSpec
@@ -12,6 +11,7 @@ import Mtg.Engine.Card.Token
 import Mtg.Engine.Card.Targeting
 import Mtg.Engine.Card.SpellResolution
 import Mtg.Engine.Card.AbilityResolution
+import Mtg.Engine.Card.AbilityTypes
 import Mtg.Engine.Card.Ability
 import Mtg.Engine.Card.Effect
 import Mtg.Engine.Card.ActivatedAbility
@@ -21,6 +21,9 @@ import Mtg.Engine.Card.TriggeredAbility
 import Mtg.Engine.Card.StaticAbility
 import Mtg.Engine.Card.KeywordExpand
 import Mtg.Engine.Card.CardDef
+import Mtg.Engine.Card.ExprPrint
+import Mtg.Engine.Card.CostManaPrint
+import Mtg.Engine.Card.TargetTriggerPrint
 import Mtg.Engine.Card.PrintOracle
 import Mtg.Engine.Card.CardDefPrint
 import Mtg.Engine.Card.OracleNorm
@@ -63,11 +66,10 @@ This module re-exports the `Mtg.Engine.Card.*` files, one per abstraction:
 - `Text`: shared Oracle-text phrase helpers.
 - `Counter`: counter kinds a permanent can carry (CR 122, incl. all 15 CR 122.1b
   keyword counters).
-- `Expr` / `ExprTraverse` / `ExprPrint`: Layer-1 pure expression algebra
-  (`VarId`, `LibraryPosSpec`, `PlayerFilter`/`PlayerExpr`,
-  `ObjectPred`/`ObjectFilter`/`ObjectExpr`, `ValueExpr`, `Condition`,
-  `DurationExpr`), `HasTextChange`, `ExprFold`/`ExprTransform` traversals, and
-  `ToOracle` instances.
+- `Expr` / `ExprTraverse`: Layer-1 pure expression algebra (`VarId`,
+  `LibraryPosSpec`, `PlayerFilter`/`PlayerExpr`, `ObjectPred`/`ObjectFilter`/
+  `ObjectExpr`, `ValueExpr`, `Condition`, `DurationExpr`), `HasTextChange`, and
+  `ExprFold`/`ExprTransform` traversals.
 - `Cost`: Layer-2 compositional `CostSpec`/`CostItem`, `LoyaltySymbol`,
   `AdditionalCostSpec`, and `AlternativeCostSpec` (CR 118, 606.2–6).
 - `Keywords`: Layer-2 parameterized `KeywordAbility` / `SimpleKeyword` and
@@ -78,16 +80,19 @@ This module re-exports the `Mtg.Engine.Card.*` files, one per abstraction:
   and `ObjectExpr`.
 - `Targeting`: unified `TargetSpec` / `TargetSlot` / `TargetDomain` and
   `HasTargeting` (CR 115.1).
-- `PrintOracle` (`PrintOracle.{Helpers, RuleHelpers, Instruction, Abilities}`)
-  & `CardDefPrint`: separate `-O0` `Mtg.Engine.CardPrint` plugin providing
-  `ToOracle` pretty-printers for `TokenSpec`, `Effect`/`Instruction`,
-  `ActivatedAbility`, `TriggeredAbility`, and `StaticAbility`, plus `CardDef`
-  formatting (`renderFullOracle`, `summary`, `abilitiesText`) and
-  `modellingError?`.
+- `ExprPrint`, `CostManaPrint`, `TargetTriggerPrint`, `PrintOracle`
+  (`PrintOracle.{Helpers, RuleHelpers, Instruction, Abilities}`), &
+  `CardDefPrint`: separate `-O0` `Mtg.Engine.CardPrint` plugin providing
+  canonical `ToOracle` pretty-printers for Layer-1 expressions, Layer-2
+  costs/mana/keywords/targeting/trigger patterns, `TokenSpec`,
+  `Effect`/`Instruction`, `ActivatedAbility`, `TriggeredAbility`, and
+  `StaticAbility`, plus `CardDef` formatting (`renderFullOracle`, `summary`,
+  `abilitiesText`, `ptString`) and `modellingError?`.
 - `Parser.{TextScan, FrameSplit, Lexer, ExprAtoms, ExprNounValue,
   ExprDurationHistory, ExprCondition, ExprGrammar, TargetGrammar,
   CostKeywordGrammar, TriggerGrammar, ManaGrammar, DiscourseBind,
-  TokenEmblemGrammar, RefObjGrammar, InspectSearchGrammar, ContinuousModGrammar,
+  TokenEmblemGrammar, RefObjCore, RefObjDest, RefObjValue, RefObjGrammar,
+  InspectSearchGrammar, ContinuousModGrammar, StaticTables, StaticCoreRules,
   StaticGrammar, AtomicInstr.*, InstructionClause, InstructionModal,
   InstructionIdioms, InstructionCombinators, InstructionGrammar, AbilityGrammar,
   ParagraphClass}`: five-stage parallel compositional Oracle parser
@@ -96,7 +101,8 @@ This module re-exports the `Mtg.Engine.Card.*` files, one per abstraction:
   `formatPrintedCard`, `oracleRoundtripDiff`).
 - `SpellResolution` / `AbilityResolution`: demo-agent
   `SpellCastKind`/`AbilityCastKind` classification enums.
-- `Ability`: unified `Instruction` AST, `Effect`, `ActivatedAbility`,
+- `AbilityTypes` / `Ability`: non-mutual Layer-3/4 leaf types (`ActivationTiming`
+  through `ForEachSpec`), unified `Instruction` AST, `Effect`, `ActivatedAbility`,
   `TriggeredAbility`, `StaticAbility`, `GrantedAbility`, and `SpellAbility`.
 - `Effect`: `Instruction` smart constructors, core generic `Effect` helpers,
   and pure computed agent classifiers (`classifyForAgent` / `classifyAbilityForAgent`).

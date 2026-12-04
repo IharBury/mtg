@@ -1,0 +1,415 @@
+import Mtg.Engine.Game.Layers.Layer5
+
+/-!
+# CR 613 Layer 6 State, Continuous Extraction & Pre-Filter Helpers (`Layers.Layer6Helpers`)
+
+`Layer6State`, `Layer6Delta`, `Layer6Mode`, `Layer6UnifiedEntry`, continuous
+Layer-6 extraction (`extractContinuousL6`), and static pre-filter / dependency
+predicates built over `Layers.Layer5`.
+-/
+
+namespace Mtg.Engine
+namespace Game
+
+/-- Three-valued pre-filter for Layer 6 scope predicates: returns `some true` when
+`pred` definitely matches `target` regardless of `target`'s Layer 6 keywords,
+`some false` when it definitely cannot match, and `none` when it depends on
+`target`'s in-progress Layer 6 keywords (including `.hasKeyword` under `.not` / `.any`). -/
+partial def evalStaticPredMaybeTargetKw (g : Game) (src : GameObject) (srcCtrl : PlayerId)
+    (target : GameObject) (pred : ObjectPred) (ok : GameObject → Bool)
+    (ptOf? : Option (GameObject → Int × Int) := none)
+    (peerKwOf? : Option (GameObject → Array KeywordAbility) := none)
+    (peerHasKwExtra? : Option (GameObject → KeywordTag → Bool) := none) : Option Bool :=
+  match pred with
+  | .hasKeyword kw =>
+    if target.isLkiSnapshot then some (staticLkiHasKeyword target kw)
+    else none
+  | .all ps =>
+    ps.foldl (fun acc q =>
+      match acc with
+      | some false => some false
+      | _ =>
+        match g.evalStaticPredMaybeTargetKw src srcCtrl target q ok ptOf? peerKwOf? peerHasKwExtra? with
+        | some false => some false
+        | some true => acc
+        | none => none) (some true)
+  | .any ps =>
+    ps.foldl (fun acc q =>
+      match acc with
+      | some true => some true
+      | _ =>
+        match g.evalStaticPredMaybeTargetKw src srcCtrl target q ok ptOf? peerKwOf? peerHasKwExtra? with
+        | some true => some true
+        | some false => acc
+        | none => none) (some false)
+  | .not inner =>
+    (g.evalStaticPredMaybeTargetKw src srcCtrl target inner ok ptOf? peerKwOf? peerHasKwExtra?).map (!·)
+  | other =>
+    if predMentionsKeyword other then none
+    else some (g.evalStaticPredL5 src srcCtrl target other ok ptOf? peerKwOf? none peerHasKwExtra?)
+
+/-- Complete Layer 6 state of a game object (CR 613.1f / 613.7 / 613.8). -/
+structure Layer6State where
+  retainsBase : Bool := false
+  retainsLandMana : Bool := false
+  activeGrantedIdx : Array Nat := #[]
+  kw : Array KeywordAbility := #[]
+  staticsWithTs : Array (StaticAbility × (Nat × Nat)) := #[]
+  triggers : Array TriggeredAbility := #[]
+  activated : Array ActivatedAbility := #[]
+  wards : Array CostSpec := #[]
+  prowessCount : Nat := 0
+  ironFistCount : Nat := 0
+  manaGrants : Array ManaType := #[]
+  lanternGrant : Bool := false
+  colorlessGrant : Bool := false
+deriving Inhabited
+
+def layer6StateHasExtraKeyword (g : Game) (x : GameObject) (st : Layer6State)
+    (kw : KeywordTag) : Bool :=
+  match kw with
+  | .param .ward => !st.wards.isEmpty || !(KeywordAbility.wardCosts st.kw).isEmpty
+  | .param .equip =>
+    st.kw.any (fun | .equip .. => true | _ => false) ||
+      (st.retainsBase && !isFaceDownMasked x && (g.baseCard x).activatedAbilities.any (·.isEquip)) ||
+      st.activated.any (·.isEquip)
+  | _ => false
+
+def isSourceBoundProtection : KeywordAbility → Bool
+  | .protection .chosenCardType
+  | .protection (.color .chosenOnSource)
+  | .protection (.subtype .chosenOnSource)
+  | .hexproof (some (.color .chosenOnSource))
+  | .hexproof (some (.subtype .chosenOnSource)) => true
+  | _ => false
+
+/-- Expand keyword-defined triggered abilities (`exalted`, `decayed`, `myriad`, `undying`)
+that do not have separate dedicated trigger pipelines, preserving multiplicity for
+cumulative keywords (CR 702.83 / 702.93 / 702.116 / 702.147). -/
+def expandedKeywordTriggers (ks : Array KeywordAbility) : Array TriggeredAbility :=
+  ks.foldl (fun acc k =>
+    match k with
+    | .simple .exalted | .simple .decayed | .simple .myriad | .simple .undying
+    | .simple .battleCry | .simple .melee
+    | .squad _ | .hideaway _ | .suspend _ _ | .replicate _ =>
+      acc ++ (KeywordAbility.expand k).triggeredAbilities
+    | _ => acc) #[]
+
+def oneShotCauseSourceId? : EventCause → Option ObjectId
+  | .oneShotEffect _ src _ => src
+  | .replaced _ orig => oneShotCauseSourceId? orig
+  | _ => none
+
+structure Layer6Delta where
+  kwDepCheck? : Option (Layer6State → Bool) := none
+  rem : AbilityRemoval := .none
+  addKw : Array KeywordAbility := #[]
+  addStatics : Array StaticAbility := #[]
+  addTriggers : Array TriggeredAbility := #[]
+  addActivated : Array ActivatedAbility := #[]
+  addMana : Array ManaType := #[]
+  addLantern : Bool := false
+deriving Inhabited
+
+def Layer6Delta.isEmpty (d : Layer6Delta) : Bool :=
+  d.rem == .none && d.addKw.isEmpty && d.addStatics.isEmpty && d.addTriggers.isEmpty &&
+    d.addActivated.isEmpty && d.addMana.isEmpty && !d.addLantern
+
+inductive Layer6Mode where
+  | full
+  | keywords
+  | statics
+deriving BEq
+
+/-- Extract Layer 6 deltas (keywords, wards, prowess, granted static/triggered/activated/mana
+abilities, graveyard-copied abilities, and ability removal) from a single stratified
+`StaticAbility` `ab` on `src` (controlled by `srcCtrl`) as it applies to `target`. -/
+def extractContinuousL6 (g : Game) (src : GameObject) (srcCtrl : PlayerId)
+    (target : GameObject) (ab : StaticAbility) (mode : Layer6Mode := .full)
+    (trackKw : Bool := mode != .statics)
+    (peerKwOf? : Option (GameObject → Array KeywordAbility) := none)
+    (peerHasKwExtra? : Option (GameObject → KeywordTag → Bool) := none) : Option Layer6Delta :=
+  match ab with
+  | .continuous cond? sc mod =>
+    let isFastScope :=
+      StaticAbility.isScopeSelf sc || StaticAbility.isScopeEquippedCreature sc ||
+        StaticAbility.isScopeEnchantedCreature sc || StaticAbility.isScopeEnchantedPermanent sc
+    let scopeMayMatch : Option Bool :=
+      if isFastScope then
+        some (g.matchesStaticScopeL5 src srcCtrl target sc none peerKwOf? peerHasKwExtra?)
+      else if !(sc.zones.zones.contains target.zone.kind &&
+          (target.zone != .battlefield || !target.status.phasedOut || EvalExpr.predMentionsPhasedOut sc.pred)) then
+        some false
+      else
+        let ownerMayMatch : Option Bool :=
+          match sc.zones.owner with
+          | .any => some true
+          | .matching pf =>
+            if playerPredMentionsKeyword pf.pred then none
+            else some (g.matchStaticPlayerFilterL5 src srcCtrl pf target.owner (fun _ => true) none peerKwOf? none peerHasKwExtra?)
+          | .ofPlayer pe =>
+            if playerExprMentionsKeyword pe then none
+            else some ((g.evalStaticPlayerExprL5 src srcCtrl pe (fun _ => true) none peerKwOf? none peerHasKwExtra?).contains target.owner)
+        match ownerMayMatch with
+        | some false => some false
+        | some true =>
+          if predMentionsKeyword sc.pred then
+            g.evalStaticPredMaybeTargetKw src srcCtrl target sc.pred (fun _ => true) none peerKwOf? peerHasKwExtra?
+          else
+            some (g.evalStaticPredL5 src srcCtrl target sc.pred (fun _ => true) none peerKwOf? none peerHasKwExtra?)
+        | none =>
+          match g.evalStaticPredMaybeTargetKw src srcCtrl target sc.pred (fun _ => true) none peerKwOf? peerHasKwExtra? with
+          | some false => some false
+          | _ => none
+    match scopeMayMatch with
+    | some false => none
+    | _ =>
+      let scopeNeedsDep := scopeMayMatch.isNone
+      let condNeedsDep := cond?.any condMentionsKeyword
+      let condOkNow :=
+        condNeedsDep || cond?.all (fun c => g.evalStaticCondL5 src srcCtrl c (fun _ => true) none peerKwOf? none peerHasKwExtra?)
+      if !condOkNow then none
+      else
+        let kwDep : Option (Layer6State → Bool) :=
+          if !scopeNeedsDep && !condNeedsDep then none
+          else
+            let peerFn := peerKwOf?.getD g.baseKeywordsWithCounters
+            let peerExtraFn : GameObject → KeywordTag → Bool :=
+              peerHasKwExtra?.getD fun x kw =>
+                match kw with
+                | .param .ward => !(KeywordAbility.wardCosts (peerFn x)).isEmpty
+                | .param .equip =>
+                  (peerFn x).any (fun | .equip .. => true | _ => false) ||
+                    (!isFaceDownMasked x && (g.baseCard x).activatedAbilities.any (·.isEquip))
+                | _ => false
+            some fun curSt =>
+              let kwFn : GameObject → Array KeywordAbility := fun x =>
+                if x.id == target.id then curSt.kw else peerFn x
+              let extraFn : GameObject → KeywordTag → Bool := fun x kw =>
+                if x.id == target.id then g.layer6StateHasExtraKeyword target curSt kw
+                else peerExtraFn x kw
+              (!scopeNeedsDep || g.matchesStaticScopeL5 src srcCtrl target sc none (some kwFn) (some extraFn)) &&
+                (!condNeedsDep ||
+                  cond?.all (fun c => g.evalStaticCondL5 src srcCtrl c (fun _ => true) none (some kwFn) none (some extraFn)))
+        let isFull := mode == .full
+        let isLanternScope := isFull && sc == StaticAbility.scopeLandsYouControl
+        let d := mod.flatten.foldl (fun (acc : Layer6Delta) m =>
+          match m with
+          | .loseAllAbilities => { acc with rem := .all }
+          | .loseKeywords ks =>
+            if !trackKw || ks.isEmpty then acc
+            else
+              let nextRem : AbilityRemoval :=
+                match acc.rem with
+                | .all => .all
+                | .none =>
+                  if ks == #[Keyword.indestructible] then .loseIndestructible
+                  else .loseKeywords ks
+                | .loseIndestructible =>
+                  if ks == #[Keyword.indestructible] then .loseIndestructible
+                  else .loseKeywords (#[Keyword.indestructible] ++ ks)
+                | .loseKeywords prev => .loseKeywords (prev ++ ks)
+              { acc with rem := nextRem }
+          | .grantKeywords ks =>
+            if !trackKw then acc
+            else
+              let effKs := resolveProtectionKeywords src ks (dropUnchosen := true)
+              if effKs.isEmpty then acc
+              else
+                { acc with addKw := KeywordAbility.merge acc.addKw effKs }
+          | .grantStatic sas =>
+            if sas.isEmpty then acc
+            else { acc with addStatics := acc.addStatics ++ sas }
+          | .grantTriggered trs =>
+            if !isFull || trs.isEmpty then acc
+            else { acc with addTriggers := acc.addTriggers ++ trs }
+          | .grantActivated abs =>
+            if abs.isEmpty || (!isFull && !trackKw) then acc
+            else if !isFull then
+              let eqAbs := abs.filter (·.isEquip)
+              if eqAbs.isEmpty then acc
+              else { acc with addActivated := acc.addActivated ++ eqAbs }
+            else
+              let (mAdd, lAdd) := abs.foldl (fun (ms, lt) act =>
+                match act.manaProduction? with
+                | some mp =>
+                  match mp.spec with
+                  | .oneOf .anyColor (.const 1) =>
+                    if isLanternScope then (ms, true)
+                    else (ms ++ anyColorMana, lt)
+                  | .oneOf (.explicit ts) (.const 1) => (ms ++ ts, lt)
+                  | .sequence items =>
+                    let fixedTs := items.filterMap fun (t, v) =>
+                      match v with | .const 1 => some t | _ => none
+                    (ms ++ fixedTs, lt)
+                  | _ => (ms, lt)
+                | none => (ms, lt)) (#[], false)
+              { acc with
+                addActivated := acc.addActivated ++ abs
+                addMana := acc.addMana ++ mAdd
+                addLantern := acc.addLantern || lAdd }
+          | .copyActivatedFrom filter =>
+            if !target.isOnBattlefield || (!isFull && !trackKw) then acc
+            else
+              let copied := (g.evalStaticObjsL5 src srcCtrl filter.toExpr (fun _ => true) none peerKwOf? none peerHasKwExtra?).foldl
+                (fun a card =>
+                  let acts := (g.baseCard card).allActivatedAbilities
+                  a ++ (if isFull then acts else acts.filter (·.isEquip))) #[]
+              if copied.isEmpty then acc
+              else { acc with addActivated := acc.addActivated ++ copied }
+          | _ => acc) ({ kwDepCheck? := kwDep } : Layer6Delta)
+        if d.isEmpty then none else some d
+  | _ => none
+
+/-- True when `ab` either strips abilities or grants a static ability (CR 613.1f). -/
+def staticGrantsOrStripsStatic (ab : StaticAbility) : Bool :=
+  match ab with
+  | .continuous _ _ mod =>
+    modAnyLeaf (fun
+      | .loseAllAbilities => true
+      | .grantStatic sas => !sas.isEmpty
+      | _ => false) mod
+  | _ => false
+
+/-- True when `ab` grants or removes keywords, wards, Equip abilities, or grants/strips statics in Layer 6. -/
+def staticAffectsKeywordsL6 (ab : StaticAbility) : Bool :=
+  match ab with
+  | .continuous _ _ mod =>
+    modAnyLeaf (fun
+      | .loseAllAbilities => true
+      | .loseKeywords ks => !ks.isEmpty
+      | .grantKeywords ks => !ks.isEmpty
+      | .grantStatic sas => !sas.isEmpty
+      | .grantActivated abs => abs.any (·.isEquip)
+      | .copyActivatedFrom _ => true
+      | _ => false) mod
+  | _ => false
+
+/-- True when `ab` can affect any Layer 6 characteristic (CR 613.1f). -/
+def staticAffectsAnyL6 (ab : StaticAbility) : Bool :=
+  match ab with
+  | .continuous _ _ mod =>
+    modAnyLeaf (fun
+      | .loseAllAbilities => true
+      | .loseKeywords ks => !ks.isEmpty
+      | .grantKeywords ks => !ks.isEmpty
+      | .grantStatic sas => !sas.isEmpty
+      | .grantTriggered trs => !trs.isEmpty
+      | .grantActivated abs => !abs.isEmpty
+      | .copyActivatedFrom _ => true
+      | _ => false) mod
+  | _ => false
+
+/-- True when `ab` is a `.continuous` static ability scoped solely to the
+permanent `src` is attached to (CR 301.5 / 303.4 / 613.1f). -/
+def isAttachedHostStatic : StaticAbility → Bool
+  | .continuous _ sc _ => StaticAbility.isAttachedHostScope sc
+  | _ => false
+
+/-- True when `o` is a stacked activated or triggered ability (not a spell or permanent). -/
+def isStackAbilityObj (o : GameObject) : Bool :=
+  o.zone == .stack && (o.abilityEffect.isSome || o.triggeredAbility.isSome)
+
+/-- True when `ab` is a `.continuous` static ability whose zone scope includes `zk`. -/
+def staticMayAffectZone (zk : ZoneKind) : StaticAbility → Bool
+  | .continuous _ sc _ => sc.zones.zones.contains zk
+  | _ => false
+
+/-- True when `ab` directly satisfies `pred` or transitively grants (via `.grantStatic`)
+a static ability satisfying `pred`. -/
+def staticDirectlyOrTransitivelyMatches (pred : StaticAbility → Bool) :
+    Nat → StaticAbility → Bool
+  | 0, ab => pred ab
+  | fuel + 1, ab =>
+    pred ab ||
+      match ab with
+      | .continuous _ _ mod =>
+        modAnyLeaf (fun
+          | .grantStatic sas => sas.any (staticDirectlyOrTransitivelyMatches pred fuel)
+          | _ => false) mod
+      | _ => false
+
+/-- True when `ab` transitively grants (via `.grantStatic`) a static ability matching `pred`. -/
+def staticTransitivelyGrants (pred : StaticAbility → Bool) (fuel : Nat) :
+    StaticAbility → Bool
+  | .continuous _ _ mod =>
+    modAnyLeaf (fun
+      | .grantStatic sas => sas.any (staticDirectlyOrTransitivelyMatches pred fuel)
+      | _ => false) mod
+  | _ => false
+
+/-- True when `ab` on `src` directly matches `pred` for `target` (respecting attached-host
+or non-battlefield zone scope) or transitively grants a static ability matching `pred`. -/
+def staticMayAffectTargetLayer6 (src target : GameObject) (pred : StaticAbility → Bool)
+    (ab : StaticAbility) : Bool :=
+  if target.isOnBattlefield then
+    ((src.attachedTo == some target.id || !isAttachedHostStatic ab) && pred ab) ||
+      staticTransitivelyGrants pred 3 ab
+  else if !isStackAbilityObj target then
+    let zk := target.zone.kind
+    (staticMayAffectZone zk ab && pred ab) ||
+      staticTransitivelyGrants (fun s => staticMayAffectZone zk s && pred s) 3 ab
+  else false
+
+def isKwDepL6Static : Nat → StaticAbility → Bool
+  | 0, _ => false
+  | fuel + 1, .continuous cond? sc mod =>
+    let mentionsKw :=
+      objFilterMentionsKeyword sc || cond?.any condMentionsKeyword
+    let affectsL6 :=
+      modAnyLeaf (fun
+        | .loseAllAbilities => true
+        | .grantStatic sas => !sas.isEmpty
+        | _ => false) mod
+    (mentionsKw && affectsL6) ||
+      modAnyLeaf (fun
+        | .grantStatic sas => sas.any (isKwDepL6Static fuel)
+        | _ => false) mod
+  | _, _ => false
+
+/-- True when any battlefield permanent (including `target` itself) or command-zone
+emblem has a static ability satisfying `pred` (directly or transitively via `.grantStatic`)
+that could apply to `target` in any non-stack-ability zone (CR 114.4 / 613.1f). -/
+def hasPeerOrEmblemStaticLayer6 (g : Game) (target : GameObject)
+    (pred : StaticAbility → Bool) (hasCopy? : Option Bool := none) : Bool :=
+  if isStackAbilityObj target then false
+  else
+    let zk := target.zone.kind
+    let hasCopy := hasCopy?.getD g.layerSummary.hasCopy
+    g.battlefield.any (fun src =>
+      !src.status.faceDown &&
+        let bc := if hasCopy then g.baseCard src else src.printed
+        !bc.staticAbilities.isEmpty &&
+          bc.staticAbilities.any (staticMayAffectTargetLayer6 src target pred)) ||
+    (g.zoneObjects .command).any (fun src =>
+      !src.printed.staticAbilities.isEmpty &&
+        (if hasCopy then g.baseCard src else src.printed).types.isEmpty &&
+        src.printed.staticAbilities.any fun ab =>
+          if target.isOnBattlefield then
+            pred ab || staticTransitivelyGrants pred 3 ab
+          else
+            (staticMayAffectZone zk ab && pred ab) ||
+              staticTransitivelyGrants (fun s => staticMayAffectZone zk s && pred s) 3 ab)
+
+structure Layer6UnifiedEntry where
+  idx : Nat
+  ts : Nat × Nat := (0, 0)
+  scope : ObjectScope := .objects #[]
+  kwDepCheck? : Option (Layer6State → Bool) := none
+  requiresRetainsBase : Bool := false
+  requiresGrantedIdx? : Option Nat := none
+  setsGrantedIdx : Bool := false
+  rem : AbilityRemoval := .none
+  addKw : Array KeywordAbility := #[]
+  addStaticsRaw : Array StaticAbility := #[]
+  addStatics : Array (StaticAbility × (Nat × Nat)) := #[]
+  addTriggers : Array TriggeredAbility := #[]
+  addActivated : Array ActivatedAbility := #[]
+  addIronFist : Nat := 0
+  addMana : Array ManaType := #[]
+  addLantern : Bool := false
+  addColorlessGrant : Bool := false
+deriving Inhabited
+
+end Game
+end Mtg.Engine

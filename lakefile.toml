@@ -24,10 +24,11 @@ precompileModules = true
 moreLeancArgs = ["-O0"]
 globs = ["Mtg.Engine.OracleData"]
 
-# Precompiled plugin for the card/value model up through `CardDef`. Splitting
-# `CardPrint` (`PrintOracle` + `CardDefPrint`, `-O0`) and `OracleParser` off
-# `CardModel` lets `Mtg.Engine.GameCore`, `Mtg.Engine.CardPrint`, and Stage 1–5
-# parser modules start compiling in parallel as soon as `CardDef` links.
+# Precompiled plugin for the pure card/value AST and rules semantics up through
+# `CardDef` (zero `ToOracle` dependencies). Splitting all Layer-1/2/Ability/`CardDef`
+# printing into `-O0` `CardPrint` and the parser into `OracleParser` lets
+# `Mtg.Engine.GameCore`, `Mtg.Engine.CardPrint`, and Stage 1–5 parser modules
+# compile in parallel with zero `ToOracle` wait.
 [[lean_lib]]
 name = "Mtg.Engine.CardModel"
 precompileModules = true
@@ -44,7 +45,6 @@ roots = [
   "Mtg.Engine.Card.Counter",
   "Mtg.Engine.Card.Expr",
   "Mtg.Engine.Card.ExprTraverse",
-  "Mtg.Engine.Card.ExprPrint",
   "Mtg.Engine.Card.Cost",
   "Mtg.Engine.Card.Keywords",
   "Mtg.Engine.Card.ManaSpec",
@@ -52,6 +52,7 @@ roots = [
   "Mtg.Engine.Card.Targeting",
   "Mtg.Engine.Card.SpellResolution",
   "Mtg.Engine.Card.AbilityResolution",
+  "Mtg.Engine.Card.AbilityTypes",
   "Mtg.Engine.Card.Ability",
   "Mtg.Engine.Card.AstTraverse",
   "Mtg.Engine.Card.Effect",
@@ -64,14 +65,18 @@ roots = [
   "Mtg.Engine.Card.CardDef",
 ]
 
-# Precompiled `-O0` plugin for `Ability`-layer `ToOracle` rendering and `CardDef`
-# formatting/modelling diagnostics. Kept off `-O1` `CardModel` so `GameCore` and
-# Stage 1–5 parser modules never wait on `PrintOracle`'s C compilation.
+# Precompiled `-O0` plugin for all Layer-1, Layer-2, `Ability`-layer, and
+# `CardDef` `ToOracle` rendering and modelling diagnostics. Kept completely off
+# `-O1` `CardModel`, `GameCore`, and Stage 1–5 parser modules so none of them
+# wait on `ToOracle` C compilation.
 [[lean_lib]]
 name = "Mtg.Engine.CardPrint"
 precompileModules = true
 moreLeancArgs = ["-O0"]
 roots = [
+  "Mtg.Engine.Card.ExprPrint",
+  "Mtg.Engine.Card.CostManaPrint",
+  "Mtg.Engine.Card.TargetTriggerPrint",
   "Mtg.Engine.Card.PrintOracle.Helpers",
   "Mtg.Engine.Card.PrintOracle.RuleHelpers",
   "Mtg.Engine.Card.PrintOracle.Instruction",
@@ -139,10 +144,17 @@ roots = [
   "Mtg.Engine.Game.Layers.Layer4",
   "Mtg.Engine.Game.Layers.LkiHelpers",
   "Mtg.Engine.Game.Layers.Base",
+  "Mtg.Engine.Game.Layers.EvalExprViews",
+  "Mtg.Engine.Game.Layers.EvalExprCore",
   "Mtg.Engine.Game.Layers.EvalExpr",
   "Mtg.Engine.Game.Layers.ReplacementLoop",
+  "Mtg.Engine.Game.Layers.Layer5",
+  "Mtg.Engine.Game.Layers.Layer6Helpers",
+  "Mtg.Engine.Game.Layers.Layer6",
   "Mtg.Engine.Game.Layers.Layer56",
   "Mtg.Engine.Game.Layers.Layer7",
+  "Mtg.Engine.Game.Layers.ProposalCheckpoint",
+  "Mtg.Engine.Game.Layers.PlayPermissions",
   "Mtg.Engine.Game.Layers.ApplyChange",
   "Mtg.Engine.Game.Layers.CombatQueries",
   "Mtg.Engine.Game.Layers.Snapshot",

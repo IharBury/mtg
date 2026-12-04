@@ -1,5 +1,4 @@
 import Mtg.Engine.Card.ExprTraverse
-import Mtg.Engine.Card.ExprPrint
 
 /-!
 # Unified Targeting Specifications (CR 115.1 / 115.3–5 / 601.2c–d / 603.3d / 700.2)
@@ -54,30 +53,6 @@ def ofBounds (minN maxN : Nat) : CountRange :=
   if minN == 0 then .upTo hi
   else if minN == hi then .exact minN
   else .between minN hi
-
-/-- Whether this count renders its noun phrase in plural form. -/
-def isPlural : CountRange → Bool
-  | .exact n => n != 1
-  | .exactX => true
-  | .upToX => true
-  | .upTo n => n != 1
-  | .between _ hi => hi != 1
-  | .anyNumber => true
-
-private def countWord (n : Nat) : String :=
-  if n == 1 then "one" else englishNumber n
-
-/-- Leading Oracle quantifier phrase before `"target"` / `"other target"`. Empty for `.exact 1`. -/
-def quantifierPrefix : CountRange → String
-  | .exact 1 => ""
-  | .exact n => countWord n
-  | .exactX => "X"
-  | .upToX => "up to X"
-  | .upTo n => s!"up to {countWord n}"
-  | .between lo hi =>
-    if hi == lo + 1 then s!"{countWord lo} or {countWord hi}"
-    else s!"{countWord lo} to {countWord hi}"
-  | .anyNumber => "any number of"
 
 end CountRange
 
@@ -192,14 +167,6 @@ private def objPredAtoms : ObjectPred → List ObjectPred
 private def objPredHasAtom (pred : ObjectPred) (p : ObjectPred → Bool) : Bool :=
   (objPredAtoms pred).any p
 
-private def splitOtherThan (pred : ObjectPred) : Bool × ObjectPred :=
-  let atoms := objPredAtoms pred
-  let hasOther := atoms.any (fun | .otherThan .this => true | _ => false)
-  if !hasOther then (false, pred)
-  else
-    let rest := atoms.filter (fun | .otherThan .this => false | _ => true)
-    (true, ObjectPred.andAll rest.toArray)
-
 private def isControlledBy (pf : PlayerFilter) : ObjectPred → Bool
   | .controlledBy f => f == pf
   | _ => false
@@ -278,206 +245,6 @@ def TargetDomain.defaultPreference : TargetDomain → TargetPreference
       .own
     else .opponent
 
-/-! ### Canonical `ToOracle` Rendering (`TargetDomain`, `TargetSlot`, `TargetSpec`) -/
-
-private def renderObjectFilterForTarget (ctx : PrintCtx) (zones : ZoneSetSpec) (pred : ObjectPred) : String :=
-  -- Special concise Oracle phrasing for bare creature-subtype permanent targets:
-  -- e.g. `"Elf you control"`, `"Goblin or Orc you control"`.
-  let atoms := objPredAtoms pred
-  let bareCreatureSubtype? : Option String :=
-    if zones != .battlefield then none
-    else
-      match atoms with
-      | [.hasSubtype (.literal s), .hasType .creature, .controlledBy { relation := .you, pred := .any }] =>
-        if s.isCreatureType then
-          some s!"{if ctx.plural then s.pluralName else s.englishName} you control"
-        else none
-      | [.any ss, .hasType .creature, .controlledBy { relation := .you, pred := .any }] =>
-        let subs := ss.toList.filterMap fun
-          | .hasSubtype (.literal s) => if s.isCreatureType then some s else none
-          | _ => none
-        if subs.length == ss.size && !subs.isEmpty then
-          let names := subs.map fun s => if ctx.plural then s.pluralName else s.englishName
-          some s!"{orJoin names} you control"
-        else none
-      | _ => none
-  match bareCreatureSubtype? with
-  | some s => s
-  | none =>
-    let raw :=
-      if zones.zones == #[.graveyard] then
-        -- Render graveyard targets using `"from ... graveyard"` after any `with` clauses
-        -- (matching standard MTG Oracle wording: `"target creature card with mana value 3 or less from your graveyard"`).
-        let base := toOracleStr (ObjectFilter.mk .battlefield pred) { ctx with capitalize := false }
-        let base :=
-          if !atoms.any (fun | .isKind .card | .isKind .permanentCard => true | _ => false) &&
-             !base.endsWith " card" && !base.endsWith " cards" then
-            -- Ensure `"card"` head appears when no explicit `.isKind` atom was supplied.
-            toOracleStr (ObjectFilter.mk .battlefield (ObjectPred.andAll (atoms.toArray.push .isCard)))
-              { ctx with capitalize := false }
-          else base
-        let gyLoc :=
-          match zones.owner with
-          | .any => "from a graveyard"
-          | .matching { relation := .you, pred := .any } => "from your graveyard"
-          | .matching { relation := .opponent, pred := .any } => "from an opponent's graveyard"
-          | .matching pf => s!"from {toOracleStr pf { ctx with capitalize := false }}'s graveyard"
-          | .ofPlayer .you => "from your graveyard"
-          | .ofPlayer pe => s!"from {toOracleStr pe { ctx with capitalize := false }}'s graveyard"
-        s!"{base} {gyLoc}"
-      else
-        let rendered := toOracleStr (ObjectFilter.mk zones pred) { ctx with capitalize := false }
-        -- Omit redundant `" on the stack"` when `"spell"` / `"spells"` already implies the stack.
-        if zones == .stack && atoms.any (· == .isKind .spell) then
-          rendered.replace " on the stack" ""
-        else rendered
-    -- Idiomatic MTG comma between `"nonland"` and `"nontoken"`.
-    (raw.replace "nontoken nonland" "nonland, nontoken").replace "nonland nontoken" "nonland, nontoken"
-
-private def renderPlayerTargetBody (ctx : PrintCtx) (pf : PlayerFilter) : String :=
-  match pf.relation, pf.pred with
-  | .anyPlayer, .any => if ctx.plural then "players" else "player"
-  | .opponent, .any => if ctx.plural then "opponents" else "opponent"
-  | .teammate, .any => if ctx.plural then "teammates" else "teammate"
-  | .you, .any => "you"
-  | .anyPlayer, .isDefendingPlayer => "defending player"
-  | .opponent, .isActivePlayer => "opponent whose turn it is"
-  | .anyPlayer, .isActivePlayer => "player whose turn it is"
-  | .anyPlayer, .isSeat _ | .anyPlayer, .thatPlayer => "that player"
-  | rel, p =>
-    let head :=
-      match rel with
-      | .anyPlayer => if ctx.plural then "players" else "player"
-      | .opponent => if ctx.plural then "opponents" else "opponent"
-      | .teammate => if ctx.plural then "teammates" else "teammate"
-      | .you => "you"
-    s!"{head} who {toOracleStr p { ctx with capitalize := false }}"
-
-private partial def renderDomainBody (ctx : PrintCtx) : TargetDomain → String
-  | .object zones pred => renderObjectFilterForTarget ctx zones pred
-  | .player pf => renderPlayerTargetBody ctx pf
-  | .anyTarget .any => if ctx.plural then "targets" else "any target"
-  | .anyTarget (.otherThan _) => if ctx.plural then "other targets" else "any other target"
-  | .anyTarget (.filtered op pf) =>
-    s!"{renderObjectFilterForTarget ctx .battlefield op} or {renderPlayerTargetBody ctx pf}"
-  | .stackAbility ctrl src =>
-    let ctrlS :=
-      if ctrl == PlayerFilter.you then "you control"
-      else if ctrl == PlayerFilter.opponent then "an opponent controls"
-      else if ctrl == PlayerFilter.any then ""
-      else s!"{toOracleStr ctrl { ctx with capitalize := false }} controls"
-    let abWord := if ctx.plural then "activated or triggered abilities" else "activated or triggered ability"
-    let srcPart :=
-      match src with
-      | .all #[] => ""
-      | .hasType ty =>
-        let w := ty.oracleWord
-        s!" from {indefinite w} {w} source"
-      | other =>
-        let w := toOracleStr (ObjectFilter.mk .battlefield other) { ctx with plural := false, capitalize := false }
-        s!" from {indefinite w} {w} source"
-    let mid := if ctrlS.isEmpty then abWord else s!"{abWord} {ctrlS}"
-    s!"{mid}{srcPart}"
-  | .anyOf ds =>
-    let parts := ds.map (renderDomainBody ctx)
-    -- Special `"creature card in a graveyard"` phrasing for multi-zone union.
-    let parts := parts.map fun p => p.replace " from a graveyard" " in a graveyard"
-    orJoin parts.toList
-
-private def renderGroupConstraintSuffix (ctx : PrintCtx) : GroupTargetConstraint → String
-  | .totalManaValueAtMost cap =>
-    s!" with total mana value {toOracleStr cap { ctx with capitalize := false }} or less"
-  | .shareCharacteristic .color => " that share a color"
-  | .shareCharacteristic .cardType => " that share a card type"
-  | .shareCharacteristic .creatureType => " that share a creature type"
-  | .shareCharacteristic .subtype => " that share a subtype"
-  | .shareCharacteristic .name => " that share a name"
-  | .distinctControllers => " with different controllers"
-  | .distinctNames => " with different names"
-  | .distinctCardTypes => " of each card type"
-
-/-- Render one `TargetSlot` to canonical Oracle text (CR 115.1 / 207). -/
-def TargetSlot.renderOracle (ctx : PrintCtx) (slot : TargetSlot) : String :=
-  let plural := slot.count.isPlural
-  let subCtx := { ctx with plural, capitalize := false }
-  let domain :=
-    match slot.forEach? with
-    | some pf =>
-      if pf == PlayerFilter.opponent then slot.domain.substituteOpponent .thatPlayer
-      else slot.domain
-    | none => slot.domain
-  let qPfx :=
-    if slot.xBound? == some .eventAmount then
-      match slot.count with
-      | .upToX => "up to that many"
-      | .exactX => "that many"
-      | _ => slot.count.quantifierPrefix
-    else slot.count.quantifierPrefix
-  let core : String :=
-    match domain with
-    | .anyTarget .any =>
-      if slot.count == CountRange.exact 1 then "any target"
-      else if qPfx.isEmpty then "any target"
-      else s!"{qPfx} {if plural then "targets" else "target"}"
-    | .anyTarget (.otherThan _) =>
-      if slot.count == CountRange.exact 1 then "any other target"
-      else if qPfx.isEmpty then "any other target"
-      else s!"{qPfx} other {if plural then "targets" else "target"}"
-    | .object zones pred =>
-      let (hasOther, restPred) := splitOtherThan pred
-      let body := renderObjectFilterForTarget subCtx zones restPred
-      if hasOther then
-        if slot.count == CountRange.exact 1 then s!"another target {body}"
-        else s!"{qPfx} other target {body}"
-      else
-        if qPfx.isEmpty then s!"target {body}"
-        else s!"{qPfx} target {body}"
-    | other =>
-      let body := renderDomainBody subCtx other
-      if qPfx.isEmpty then s!"target {body}"
-      else s!"{qPfx} target {body}"
-  let gcSfx :=
-    match slot.groupConstraint? with
-    | some gc => renderGroupConstraintSuffix subCtx gc
-    | none => ""
-  let full :=
-    match slot.forEach? with
-    | some pf =>
-      let who :=
-        if pf == PlayerFilter.opponent then "each opponent"
-        else if pf == PlayerFilter.any then "each player"
-        else s!"each {toOracleStr pf { ctx with capitalize := false }}"
-      s!"for {who}, {core}{gcSfx}"
-    | none => s!"{core}{gcSfx}"
-  if ctx.capitalize then capitalizeAscii full else full
-
-instance : ToOracle TargetDomain where
-  toOracle ctx d :=
-    let s := renderDomainBody { ctx with capitalize := false } d
-    if ctx.capitalize then capitalizeAscii s else s
-
-instance : ToOracle TargetSlot where
-  toOracle ctx slot := slot.renderOracle ctx
-
-instance : ToOracle TargetSpec where
-  toOracle ctx ts :=
-    let raw :=
-      match ts.slots.toList with
-      | [] => ""
-      | [s] => s.renderOracle { ctx with capitalize := false }
-      | [s0, s1] =>
-        let isSecondDistinct :=
-          s0 == s1 &&
-            ts.crossSlotConstraints.any fun c =>
-              c.relation == .distinct && c.slots == #[0, 1]
-        if isSecondDistinct then
-          s!"{s0.renderOracle { ctx with capitalize := false }} and a second {s1.renderOracle { ctx with capitalize := false }}"
-        else
-          s!"{s0.renderOracle { ctx with capitalize := false }} and {s1.renderOracle { ctx with capitalize := false }}"
-      | ss =>
-        String.intercalate " and " (ss.map fun s => s.renderOracle { ctx with capitalize := false })
-    if ctx.capitalize then capitalizeAscii raw else raw
-
 /-! ### `TargetSlot` and `TargetSpec` Operations -/
 
 namespace TargetSlot
@@ -485,10 +252,6 @@ namespace TargetSlot
 /-- Construct a single-target slot for `domain`. -/
 def of (domain : TargetDomain) (count : CountRange := .exact 1) : TargetSlot :=
   { domain, count }
-
-/-- Canonical Oracle noun phrase for this slot. -/
-def noun (s : TargetSlot) : String :=
-  s.renderOracle {}
 
 /-- Number of flat target positions occupied by this slot when announcing. -/
 def width (s : TargetSlot) : Nat :=
@@ -594,10 +357,6 @@ def targetCount (ts : TargetSpec) : Nat :=
 /-- True when every slot allows choosing zero targets (CR 115.1c). -/
 def allowsZero (ts : TargetSpec) : Bool :=
   !ts.slots.isEmpty && ts.slots.all TargetSlot.allowsZero
-
-/-- Canonical Oracle noun phrase for this targeting specification. -/
-def noun (ts : TargetSpec) : String :=
-  toOracleStr ts
 
 /-- Map a flat target position `pos` to `(slotIdx, slot, offsetWithinSlot)`. -/
 def slotAtPos? (ts : TargetSpec) (pos : Nat) : Option (Nat × TargetSlot × Nat) := Id.run do
@@ -719,17 +478,6 @@ def defaultPreference (ts : TargetSpec) : TargetPreference :=
       | .own, .opponent => .ownThenOpponent
       | p0, _ => p0
   | s0 :: _ => s0.defaultPreference
-
-/-- Canonical Oracle noun for slot `slotIdx` (with its exact `CountRange`
-quantifier, e.g. `"up to one target creature"`, `"target player"`). -/
-def announcedSlotNoun (ts : TargetSpec) (slotIdx : Nat) : String :=
-  match ts.slots[slotIdx]? with
-  | some s => s.noun
-  | Option.none => ""
-
-/-- Canonical Oracle noun for the `"target"` word containing flat position `pos`. -/
-def announcedPosNoun (ts : TargetSpec) (pos : Nat) : String :=
-  ts.announcedSlotNoun (ts.slotIndexOfPos pos)
 
 /-- Apply `(allowsZero, maxTargets)` bounds when `ts` is a single slot. -/
 def withSlotBounds (ts : TargetSpec) (allowsZero : Bool) (maxTargets : Nat) : TargetSpec :=

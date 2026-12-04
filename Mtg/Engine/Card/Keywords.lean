@@ -10,7 +10,7 @@ Layer-2 parameterized keyword abilities and keyword counters:
   `ProtectionQuality` (CR 702.16)
 - `KeywordAbility` (23 constructors: `.simple` + 22 parameterized keywords)
 - `CounterKind.grantedKeyword?` covering all 15 CR 122.1b keyword counters
-- Functorial Layer 3 `HasTextChange`, canonical `ToOracle`, and multiplicity-
+- Functorial Layer 3 `HasTextChange` (canonical `ToOracle` lives in `Mtg.Engine.Card.CostManaPrint`), and multiplicity-
   preserving array helpers for cumulative keywords (CR 702.21b / 702.44d /
   702.83b / 702.85 / 702.91b / 702.101b / 702.108b / 702.116b / 702.121b /
   702.125b / 702.164b).
@@ -68,23 +68,6 @@ inductive QualityFilter where
   | multicolored
 deriving Repr, Inhabited, BEq, HasTextChange
 
-namespace QualityFilter
-
-def toOraclePhrase (ctx : PrintCtx) : QualityFilter → String
-  | .color (.literal c) => c.englishName
-  | .color .chosenOnSource | .color (.fromStep _) => "the chosen color"
-  | .color .commanderIdentity => "a color in your commander's color identity"
-  | .cardType t => pluralizeName t.englishName.toLower
-  | .subtype (.literal s) => pluralizeName s.englishName
-  | .subtype .chosenOnSource => "the chosen type"
-  | .subtype (.fromStep _) => "the chosen type"
-  | .objectPred p => ToOracle.toOracle { ctx with capitalize := false } p
-  | .multicolored => "multicolored"
-
-instance : ToOracle QualityFilter := ⟨toOraclePhrase⟩
-
-end QualityFilter
-
 /-- Quality protected against by `"protection from [quality]"` (CR 702.16). -/
 inductive ProtectionQuality where
   | color (c : ColorRef)
@@ -96,26 +79,6 @@ inductive ProtectionQuality where
   | allColors
   | colorless
 deriving Repr, Inhabited, BEq, HasTextChange
-
-namespace ProtectionQuality
-
-def toOraclePhrase (ctx : PrintCtx) : ProtectionQuality → String
-  | .color (.literal c) => c.englishName
-  | .color .chosenOnSource | .color (.fromStep _) => "the chosen color"
-  | .color .commanderIdentity => "a color in your commander's color identity"
-  | .cardType t => pluralizeName t.englishName.toLower
-  | .chosenCardType => "the chosen card type"
-  | .subtype (.literal s) => pluralizeName s.englishName
-  | .subtype .chosenOnSource => "the chosen type"
-  | .subtype (.fromStep _) => "the chosen type"
-  | .quality p => ToOracle.toOracle { ctx with capitalize := false } p
-  | .everything => "everything"
-  | .allColors => "all colors"
-  | .colorless => "colorless"
-
-instance : ToOracle ProtectionQuality := ⟨toOraclePhrase⟩
-
-end ProtectionQuality
 
 /-- Unified, parameterized CR 702 keyword ability (23 constructors: `.simple` +
 22 parameterized keywords). Stored as `Array KeywordAbility` on `CardDef`,
@@ -219,104 +182,6 @@ def isCumulative : KeywordAbility → Bool
   | .simple s => s.isCumulative
   | .ward _ | .toxic _ | .affinity _ | .squad _ | .multikicker _ | .replicate _ | .hideaway _ => true
   | _ => false
-
-/-- True when `kw` prints inline on a comma-separated keyword line
-(e.g. `"Flying, vigilance, hexproof, islandwalk"`). -/
-def isInlineKeyword : KeywordAbility → Bool
-  | .simple _ => true
-  | .hexproof none => true
-  | .landwalk (.hasSubtype (.literal _)) => true
-  | .landwalk (.all #[.hasType .land, .not (.hasSupertype .basic)]) => true
-  | .landwalk (.all #[.hasType .land, .hasSupertype .legendary]) => true
-  | .landwalk (.all #[.hasType .land, .hasSupertype .snow]) => true
-  | _ => false
-
-/-- Render `kw` in canonical Oracle wording. -/
-def toOracleStr (ctx : PrintCtx) (kw : KeywordAbility) : String :=
-  let raw :=
-    match kw with
-    | .simple s => s.oracleName
-    | .hexproof none => "hexproof"
-    | .hexproof (some q) => s!"hexproof from {QualityFilter.toOraclePhrase ctx q}"
-    | .ward cost =>
-      if cost.isManaOnly && !cost.isEmpty then s!"ward {cost.manaCost}"
-      else s!"ward—{cost.toNotation}."
-    | .protection q => s!"protection from {ProtectionQuality.toOraclePhrase ctx q}"
-    | .landwalk (.hasSubtype (.literal sub)) => s!"{sub.englishName.toLower}walk"
-    | .landwalk (.all #[.hasType .land, .not (.hasSupertype .basic)]) => "nonbasic landwalk"
-    | .landwalk (.all #[.hasType .land, .hasSupertype .legendary]) => "legendary landwalk"
-    | .landwalk (.all #[.hasType .land, .hasSupertype .snow]) => "snow landwalk"
-    | .landwalk pred => s!"{ToOracle.toOracle { ctx with capitalize := false } pred}walk"
-    | .toxic n => s!"toxic {n}"
-    | .affinity f =>
-      let what :=
-        match f.pred with
-        | .all #[.hasSubtype (.literal sub), .controlledBy .you]
-        | .hasSubtype (.literal sub) => pluralizeName sub.englishName
-        | .all #[.hasType t, .controlledBy .you]
-        | .hasType t => pluralizeName t.englishName.toLower
-        | other => ToOracle.toOracle { ctx with capitalize := false } other
-      s!"affinity for {what}"
-    | .equip pred cost =>
-      let qual :=
-        if pred == ObjectPred.all #[.hasType .creature, .controlledBy .you] || pred == .hasType .creature then ""
-        else if pred == ObjectPred.worthy then " worthy"
-        else
-          match pred with
-          | .all #[.hasType .creature, .hasSubtype (.literal sub), .controlledBy .you]
-          | .hasSubtype (.literal sub) => s!" {sub.englishName}"
-          | .all ps =>
-            -- CR 702.6a: `"you control"` is implicit in the Equip keyword quality wording.
-            let displayPred := ObjectPred.andAll (ps.filter (· != .controlledBy .you))
-            s!" {ToOracle.toOracle { ctx with capitalize := false } displayPred}"
-          | _ => s!" {ToOracle.toOracle { ctx with capitalize := false } pred}"
-      if cost.isManaOnly && !cost.isEmpty then s!"equip{qual} {cost.manaCost}"
-      else s!"equip{qual}—{cost.toNotation}."
-    | .cycling none cost =>
-      if cost.isManaOnly && !cost.isEmpty then s!"cycling {cost.manaCost}"
-      else s!"cycling—{cost.toNotation}."
-    | .cycling (some pred) cost =>
-      let prefix_ :=
-        match pred with
-        | .hasSubtype (.literal sub) => sub.englishName
-        | .all #[.hasSupertype .basic, .hasType .land] => "basic land"
-        | .hasSupertype s => s.englishName.toLower
-        | .hasType t => t.englishName.toLower
-        | other => ToOracle.toOracle { ctx with capitalize := false } other
-      if cost.isManaOnly && !cost.isEmpty then s!"{prefix_}cycling {cost.manaCost}"
-      else s!"{prefix_}cycling—{cost.toNotation}."
-    | .kicker cost =>
-      if cost.isManaOnly && !cost.isEmpty then s!"kicker {cost.manaCost}"
-      else s!"kicker—{cost.toNotation}."
-    | .gift kind => s!"gift {kind.oraclePhrase}"
-    | .flashback cost =>
-      if cost.isManaOnly && !cost.isEmpty then s!"flashback {cost.manaCost}"
-      else s!"flashback—{cost.toNotation}."
-    | .morph cost =>
-      if cost.isManaOnly && !cost.isEmpty then s!"morph {cost.manaCost}"
-      else s!"morph—{cost.toNotation}."
-    | .impending n cost => s!"impending {n}—{cost.toNotation}"
-    | .sneak cost => s!"sneak {cost.toNotation}"
-    | .crew n => s!"crew {n}"
-    | .teamwork n => s!"teamwork {n}"
-    | .beamMeUp cost =>
-      if cost.isManaOnly && !cost.isEmpty then s!"beam me up {cost.manaCost}"
-      else s!"beam me up—{cost.toNotation}."
-    | .squad cost =>
-      if cost.isManaOnly && !cost.isEmpty then s!"squad {cost.manaCost}"
-      else s!"squad—{cost.toNotation}."
-    | .multikicker cost =>
-      if cost.isManaOnly && !cost.isEmpty then s!"multikicker {cost.manaCost}"
-      else s!"multikicker—{cost.toNotation}."
-    | .suspend n cost => s!"suspend {n}—{cost.toNotation}"
-    | .replicate cost =>
-      if cost.isManaOnly && !cost.isEmpty then s!"replicate {cost.manaCost}"
-      else s!"replicate—{cost.toNotation}."
-    | .hideaway n => s!"hideaway {n}"
-  if ctx.capitalize then capitalizeAscii raw else raw
-
-instance : ToOracle KeywordAbility := ⟨toOracleStr⟩
-instance : ToString KeywordAbility := ⟨toOracleStr { capitalize := false }⟩
 
 /-- Parse a single lowercase/mixed-case inline keyword name (all `SimpleKeyword`s,
 bare `hexproof`, or `<land-subtype>walk` / `nonbasic landwalk` / `legendary landwalk` /
@@ -514,44 +379,6 @@ def toxicTotal (ks : Array KeywordAbility) : Nat :=
 /-- True when any keyword in `ks` matches `tag`. -/
 def hasTag (ks : Array KeywordAbility) (tag : KeywordTag) : Bool :=
   ks.any (·.matchesTag tag)
-
-/-- Canonical ordered lowercase Oracle names of keywords in `ks`, deduplicating
-identical non-cumulative entries while keeping cumulative multiplicity. -/
-def toOracleList (ks : Array KeywordAbility) : List String :=
-  let sorted := ks.qsort (fun a b => a.displayOrder < b.displayOrder)
-  sorted.toList.map (toOracleStr { capitalize := false })
-
-/-- Oracle-style keyword list for ability sentences: one keyword prints as
-itself, two join with `and`, more join with commas. -/
-def joinedAnd (ks : Array KeywordAbility) : String :=
-  match toOracleList ks with
-  | [a, b] => s!"{a} and {b}"
-  | xs => String.intercalate ", " xs
-
-/-- Comma-separated lowercase summary of `ks` (for `CardDef.summary` / demo rendering). -/
-def renderSummary (ks : Array KeywordAbility) : String :=
-  let xs := toOracleList ks
-  if xs.isEmpty then "" else String.intercalate ", " xs
-
-/-- Full Oracle lines for `renderFullOracle`: inline evergreen keywords share
-one comma-separated capitalized line; parameterized keywords print on their own
-capitalized lines. -/
-def renderOracleLines (ks : Array KeywordAbility) : List String :=
-  Id.run do
-    let mut lines : List String := []
-    let mut run : List String := []
-    let flush (ls : List String) (r : List String) : List String :=
-      match r with
-      | [] => ls
-      | first :: rest => ls ++ [String.intercalate ", " (capitalizeAscii first :: rest)]
-    for k in ks do
-      if isInlineKeyword k then
-        run := run ++ [toOracleStr { capitalize := false } k]
-      else
-        lines := flush lines run
-        run := []
-        lines := lines ++ [toOracleStr { capitalize := true } k]
-    return flush lines run
 
 end KeywordAbility
 

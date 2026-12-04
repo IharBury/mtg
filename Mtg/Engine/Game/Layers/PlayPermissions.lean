@@ -1,0 +1,202 @@
+import Mtg.Engine.Game.Layers.Layer7
+
+/-!
+# Exile/Graveyard Play Permissions & CDA Face Queries (`Layers.PlayPermissions`)
+
+Exile/graveyard play-permission resolution (`mayCastExiledBySource`,
+`playPermissionsFor`, `activePlayPermissions`) and face-level CDA / printed-cost
+queries (`actualPrintedManaCost?`, `faceCdaCharacteristics`), compiling in
+parallel with `Layers.CombatQueries` and `Layers.Snapshot`.
+-/
+
+namespace Mtg.Engine
+namespace Game
+
+private def latestExileToStackAfter? (g : Game) (id : ObjectId) :
+    Option (Option ObjectId × Option PlayerId) := Id.run do
+  let mut i := g.events.size
+  while i > 0 do
+    i := i - 1
+    match g.events[i]!.change with
+    | .rules (.zone (.moved before after fromZ toZ ..)) =>
+      if fromZ == .exile && toZ == .stack && (before.id == some id || after.id == some id) then
+        return some (after.id, after.controller)
+      if (fromZ == .exile && toZ != .stack && (before.id == some id || after.id == some id)) ||
+          (toZ != .stack && after.id == some id) then
+        return none
+    | .rules (.zone (.created obj _)) =>
+      if obj.id == some id && obj.zone != .stack then
+        return none
+    | .engine (.materializeObject obj _ _) =>
+      if obj.id == id && obj.zone != .stack then
+        return none
+    | _ => pure ()
+  return none
+
+/-- Null Summoner: `p` may cast a card it exiled via a `.play (.mayPlayFrom .you .exile .. (linkedExile := true))` static. -/
+def mayCastExiledBySource (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
+  o.zone == .exile &&
+    match o.exiledBy.bind g.findObject? with
+    | some src =>
+      src.isOnBattlefield && g.controlledBy src p &&
+        (g.staticAbilities src).any fun ab =>
+          ab.anyRule fun cond? r =>
+            cond?.all (fun c => g.evalStaticCondFull src p c) &&
+              match r with
+              | .play (.mayPlayFrom who .exile pred _ true _ _ _ _ _ _ _) =>
+                g.matchStaticPlayerFilterFull src p who p &&
+                  g.evalStaticPredFull src p o pred
+              | _ => false
+    | none => false
+
+/-- Check subtype and general `Condition` gates on an exile play permission
+(using saved departure permissions once the card leaves exile for the stack). -/
+private def playPermConditionHolds (g : Game) (o : GameObject) (perm : PlayPermission)
+    (liveInExile : Bool) (savedDeparturePerms? : Option (Array PlayPermission)) : Bool :=
+  let evalCond (cond : Condition) (srcId? : Option ObjectId) : Bool :=
+    let srcObj? : Option GameObject :=
+      srcId?.bind fun sid =>
+        (g.findLiveSourceObject? sid).orElse fun _ =>
+          (g.lastKnownBefore? sid).map (fun eo =>
+            lkiEventObjectAsGameObject eo
+              (prepared := if eo.copiable.isSome then none else g.wasPreparedAtDeparture? sid))
+    g.evalTriggerCond perm.player (srcObj?.orElse (fun _ => some o)) none cond
+  let subOk :=
+    match perm.requireSubtype with
+    | none => true
+    | some t =>
+      if liveInExile then g.controlsAnySubtype perm.player #[t]
+      else
+        match savedDeparturePerms? with
+        | some sp => sp.any (fun q => q.player == perm.player && q.requireSubtype == some t)
+        | none => g.controlsAnySubtype perm.player #[t]
+  let condOk :=
+    match perm.requireCondition? with
+    | none => true
+    | some (cond, srcId?) =>
+      if liveInExile then evalCond cond srcId?
+      else
+        match savedDeparturePerms? with
+        | some sp =>
+          sp.any (fun q => q.player == perm.player && q.requireCondition? == some (cond, srcId?))
+        | none => evalCond cond srcId?
+  subOk && condOk
+
+/-- Shared resolver for active or pre-departure `.playFromExile` permissions on `o`,
+optionally restricted to `onlyPlayer?` (`some p` for `playPermissionsFor`, `none`
+for `activePlayPermissions`). -/
+private def resolvePlayPermissions (g : Game) (o : GameObject)
+    (onlyPlayer? : Option PlayerId) : Array PlayPermission :=
+  if let some p := onlyPlayer? then
+    if !g.stillInGame p then #[]
+    else
+      let entries := g.playPermissionEntriesOf o.id
+      if entries.isEmpty then #[]
+      else go entries
+  else
+    let entries := g.playPermissionEntriesOf o.id
+    if entries.isEmpty then #[]
+    else go entries
+where
+  go (entries : Array (EffectId × PlayerId × PlayPermission × EffectDuration)) :
+      Array PlayPermission :=
+    let liveObj? := g.findObject? o.id
+    let liveInExile := liveObj?.any (·.zone == .exile)
+    let latestAfter? := if liveInExile then none else g.latestExileToStackAfter? o.id
+    let stackCtrl? : Option PlayerId :=
+      match liveObj? with
+      | some live => if live.zone == .stack then live.controller.orElse (fun _ => o.controller) else none
+      | none => latestAfter?.bind Prod.snd
+    let savedDeparturePerms? : Option (Array PlayPermission) :=
+      if liveInExile then none
+      else
+        (liveObj?.bind (·.exilePlayPermissions)).orElse fun _ =>
+          o.exilePlayPermissions.orElse fun _ =>
+            (latestAfter?.bind Prod.fst).bind g.findObject? |>.bind (·.exilePlayPermissions)
+    let livePreparedCtrl? (src : ObjectId) : Option PlayerId :=
+      match g.findObject? src with
+      | some prm =>
+        if prm.isOnBattlefield && prm.status.prepared then g.controllerOf prm else none
+      | none => none
+    let matching :=
+      entries.filterMap fun (_, grantee, perm, _) =>
+        match onlyPlayer? with
+        | some p =>
+          let ok : Bool :=
+            match perm.prepareSource with
+            | some src =>
+              if liveInExile then
+                livePreparedCtrl? src == some p
+              else
+                match stackCtrl? with
+                | some c => c == p
+                | none =>
+                  match savedDeparturePerms? with
+                  | some sp => sp.any (fun q => q.player == p && q.prepareSource == some src)
+                  | none => livePreparedCtrl? src == some p
+            | none => grantee == p
+          if ok then some { perm with player := p } else none
+        | none =>
+          let ctrl? : Option PlayerId :=
+            match perm.prepareSource with
+            | some src =>
+              if liveInExile then
+                livePreparedCtrl? src
+              else
+                stackCtrl? <|>
+                  match savedDeparturePerms? with
+                  | some sp => (sp.find? (fun q => q.prepareSource == some src)).map (·.player)
+                  | none => livePreparedCtrl? src
+            | none => some grantee
+          match ctrl? with
+          | some c => if g.stillInGame c then some { perm with player := c } else none
+          | none => none
+    matching.filter fun perm =>
+      g.playPermConditionHolds o perm liveInExile savedDeparturePerms?
+
+/-- Active or pre-departure `.playFromExile` permissions granting `p` permission
+to play `o` from exile (CR 601.1a / 611.2a). -/
+def playPermissionsFor (g : Game) (p : PlayerId) (o : GameObject) : Array PlayPermission :=
+  g.resolvePlayPermissions o (some p)
+
+/-- Un-substituted printed mana cost of `card` when cast as `face` (`none` when
+cast face-down via Morph, whose mana value is `0` per CR 702.37c / 708.2a). -/
+def actualPrintedManaCost? (g : Game) (card : GameObject) (face : CardDef) : Option ManaCost :=
+  if (card.zone != .exile && card.status.faceDown) || face.name == "" then none
+  else
+    let bc :=
+      if card.zone == .exile && card.status.faceDown then g.unmaskedCopiableValues card
+      else g.baseCard card
+    match bc.adventure.filter (·.name == face.name) with
+    | some adv => some adv.manaCost
+    | none =>
+      match bc.prepareFace.filter (·.name == face.name) with
+      | some pf => some pf.manaCost
+      | none =>
+        match bc.otherFace with
+        | some of =>
+          if of.name == face.name then some of.manaCost
+          else
+            match of.adventure.filter (·.name == face.name) with
+            | some adv => some adv.manaCost
+            | none =>
+              match of.prepareFace.filter (·.name == face.name) with
+              | some pf => some pf.manaCost
+              | none => some bc.manaCost
+        | none => some bc.manaCost
+
+/-- Layer-3 text-changed, CR 604.3 / 613.3 CDA-evaluated, and Layer-5 color-evaluated
+`(types, supertypes, colors)` of `card` when cast as `face` (CR 601.2a,f / 613.1c–e / 708.2a). -/
+def faceCdaCharacteristics (g : Game) (card : GameObject) (face : CardDef) :
+    Array CardType × Array Supertype × ColorSet :=
+  let base := g.faceCdaBase card face
+  (base.types, base.supertypes, g.colors base.spellObj)
+
+/-- Active or pre-departure `.playFromExile` permissions across all living players
+(and live prepared `prepareSource` controllers while `o` is in exile). -/
+def activePlayPermissions (g : Game) (o : GameObject) : Array PlayPermission :=
+  g.resolvePlayPermissions o none
+
+
+end Game
+end Mtg.Engine

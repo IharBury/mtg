@@ -31,17 +31,6 @@ def undeterminedValue : PrintedStat → Int
 /-- Alias for `undeterminedValue`. -/
 abbrev undetermined := undeterminedValue
 
-/-- Canonical Oracle rendering of one side of a P/T box (CR 208.1 / 208.2a). -/
-def toOracleStr : PrintedStat → String
-  | .fixed n => toString n
-  | .star k => if k == 0 then "*" else s!"{k}+*"
-
-instance : ToString PrintedStat where
-  toString := toOracleStr
-
-instance : ToOracle PrintedStat where
-  toOracle _ s := s.toOracleStr
-
 end PrintedStat
 
 /-- Constructed-play deck-limit override printed on a card (CR 100.2a). -/
@@ -51,18 +40,6 @@ inductive DeckLimit where
   /-- `"A deck can have up to N cards named <name>."` -/
   | maxCopies (n : Nat)
 deriving DecidableEq, Repr, Inhabited, BEq
-
-namespace DeckLimit
-
-/-- Canonical Oracle rules line for a deck-limit override (CR 100.2a). -/
-def toOracleLine (name : String := "this card") : DeckLimit → String
-  | .unlimited => s!"A deck can have any number of cards named {name}."
-  | .maxCopies n => s!"A deck can have up to {englishNumber n} cards named {name}."
-
-instance : ToOracle DeckLimit where
-  toOracle ctx d := d.toOracleLine ctx.selfRef
-
-end DeckLimit
 
 /-- Discriminator for secondary sub-faces stored in `CardDef.subFaces`. -/
 inductive SubFaceKind where
@@ -487,76 +464,13 @@ def manaAbilities (c : CardDef) : Array ManaType :=
     | none => acc) #[]
   (basic ++ fromActivated).foldl (fun acc t => if acc.contains t then acc else acc.push t) #[]
 
-/-- Lowercase ASCII for comparing Oracle keyword lines to `KeywordAbility.toOracleList`. -/
-def lowerAscii (s : String) : String :=
-  s.map Char.toLower
-
-/-- Drop a trailing Oracle reminder parenthetical, e.g. `Menace (This creature...)`. -/
-def stripReminderParenthetical (s : String) : String :=
-  match s.splitOn "(" with
-  | [] => s
-  | head :: _ => head.trimAscii.copy
-
-/-- True when `line` restates modeled keywords, e.g. `Haste` or `Reach, deathtouch`.
-A line that is only a parenthetical (e.g. basic-land `{T}: Add` reminder text)
-is not a keyword restatement. -/
-def isKeywordRestatement (k : Array KeywordAbility) (line : String) : Bool :=
-  let kw := KeywordAbility.toOracleList k
-  let cleaned := stripReminderParenthetical ((line.replace "." "").trimAscii.copy)
-  if cleaned.isEmpty then false
-  else
-    let parts := cleaned.splitOn "," |>.map (fun s => s.trimAscii.copy) |>.filter (fun s => !s.isEmpty)
-    !parts.isEmpty && parts.all (fun p => kw.any (fun w => w == lowerAscii p))
-
-/-- Gatherer delimiter between an adventurer card's primary and Adventure faces. -/
-def isAdventureDelimiter (line : String) : Bool :=
-  line == "//ADV//" || line.startsWith "//ADV//"
-
-/-- Drop a leading `//ADV//` marker. The remainder (Adventure name and mana
-cost) is kept so leftover Oracle text does not lose printed mana symbols. -/
-def stripAdventureDelimiter (line : String) : Option String :=
-  if line == "//ADV//" then none
-  else if line.startsWith "//ADV//" then
-    let rest := (line.drop "//ADV//".length).trimAscii.copy
-    if rest.isEmpty then none else some rest
-  else some line
-
-/-- `({T}: Add {R}.)` for each basic land type on a land (CR 305.6). -/
-def basicLandReminderLines (c : CardDef) : List String :=
-  if !c.isLand then []
-  else c.basicLandMana.toList.map fun col => s!"(\{T}: Add \{{col.letter}}.)"
-
 /-- True when CR 601.2b must announce a choice additional cost (e.g. sacrifice-or-pay,
 discard-or-pay, behold-or-pay). -/
 def announcesAdditionalCost (c : CardDef) : Bool :=
   c.additionalChoiceCost?.isSome
 
-/-- Additional cost lines printed on `c`. -/
-def additionalCostLines (c : CardDef) : List String :=
-  c.additionalCosts.toList.map AdditionalCostSpec.toOracleLine
-
-/-- Deck-limit rules line printed on `c`, if any (CR 100.2a). -/
-def deckLimitLines (c : CardDef) : List String :=
-  match c.deckLimitOverride with
-  | none => []
-  | some lim => [lim.toOracleLine c.name]
-
 def typeLine (c : CardDef) : String :=
   formatTypeLine c.supertypes c.types c.subtypes
-
-/-- Printed `power/toughness`, if this object has one.
-A creature with neither a number nor a star prints `*/*`. Any other object
-with neither prints nothing (CR 208.3). -/
-def formatPowerToughness (power toughness : Option PrintedStat) (isCreature : Bool) : Option String :=
-  match power, toughness with
-  | none, none => if isCreature then some "*/*" else none
-  | p, t =>
-    let ps := match p with | some s => s.toOracleStr | none => "*"
-    let ts := match t with | some s => s.toOracleStr | none => "*"
-    some s!"{ps}/{ts}"
-
-def ptString (c : CardDef) : String :=
-  (formatPowerToughness c.power c.toughness c.isCreature).getD ""
 
 /-- True when this card itself has improvise (CR 702.126). -/
 def hasImprovise (c : CardDef) : Bool :=

@@ -1,0 +1,290 @@
+import Mtg.Engine.Card.Parser.RefObjCore
+import Mtg.Engine.Card.Parser.ExprGrammar
+
+/-!
+# Stage-4b-ii-c Duration Peeling, Discourse Conditions, Values & Divided Targets (`RefObjValue`)
+
+Duration peeling (`parseDurOrDefault`, `peelTrailingDuration`), discourse-aware
+conditions (`parseInstrCondition?`), discourse values (`parseValueWithCtx`), and
+divided-target caps (`parseDividedMaxTargets?`), compiling in parallel with
+`RefObjDest` above `RefObjCore`.
+-/
+
+namespace Mtg.Engine.Parser
+
+open Mtg.Engine
+open Mtg.Engine.OracleNorm
+
+/-! ### Duration Peeling, Discourse Conditions, Values & Divided Targets -/
+
+/-- Parse a duration phrase with common one-shot shortcuts (`"this turn"`, `"until this leaves ..."`). -/
+def parseDurOrDefault (raw : String) : Option DurationExpr :=
+  let l := lower (cleanClause raw)
+  if l == "until end of turn" || l == "this turn" then some .untilEndOfTurn
+  else if l == "until your next turn" || l == "until the beginning of your next turn" then
+    some (.untilNextTurnOf .you)
+  else if l == "until the end of your next turn" then some (.untilEndOfNextTurnOf .you)
+  else if l == "until end of combat" then some .untilEndOfCombat
+  else if l == "for the rest of the game" then some .indefinite
+  else if l == "for as long as you control this permanent" ||
+      l == "for as long as you control this creature" ||
+      l == "for as long as you control this" then
+    some (.whileControlledBy .this .you)
+  else if l == "until this leaves the battlefield" ||
+      l == "until this permanent leaves the battlefield" ||
+      l == "until this creature leaves the battlefield" ||
+      l == "until this aura leaves the battlefield" ||
+      l == "until this artifact leaves the battlefield" ||
+      l == "until this enchantment leaves the battlefield" ||
+      l == "for as long as this permanent remains on the battlefield" then
+    some (.whileInZone .this .battlefield)
+  else if l == "for as long as this permanent remains exiled" ||
+      l == "for as long as it remains exiled" then
+    some (.whileInZone .this .exile)
+  else parseDuration raw
+
+private def trailingDurationSuffixes : Array (String × DurationExpr) := #[
+  (" for as long as this permanent remains tapped", .whileTapped .this),
+  (" for as long as this creature remains tapped", .whileTapped .this),
+  (" for as long as this artifact remains tapped", .whileTapped .this),
+  (" for as long as it remains tapped", .whileTapped .this),
+  (" for as long as this remains tapped", .whileTapped .this),
+  (" for as long as this permanent remains on the battlefield", .whileInZone .this .battlefield),
+  (" for as long as this creature remains on the battlefield", .whileInZone .this .battlefield),
+  (" for as long as this saga remains on the battlefield", .whileInZone .this .battlefield),
+  (" for as long as this enchantment remains on the battlefield", .whileInZone .this .battlefield),
+  (" for as long as this artifact remains on the battlefield", .whileInZone .this .battlefield),
+  (" for as long as this remains on the battlefield", .whileInZone .this .battlefield),
+  (" for as long as this permanent remains exiled", .whileInZone .this .exile),
+  (" for as long as this card remains exiled", .whileInZone .this .exile),
+  (" until this card is cast from exile", .whileInZone .this .exile),
+  (" until this permanent is cast from exile", .whileInZone .this .exile),
+  (" for the rest of the game", .indefinite),
+  (" until the beginning of your next turn", .untilNextTurnOf .you),
+  (" until the end of your next turn", .untilEndOfNextTurnOf .you),
+  (" until your next turn", .untilNextTurnOf .you),
+  (" until end of combat", .untilEndOfCombat),
+  (" until end of turn", .untilEndOfTurn),
+  (" until this permanent leaves the battlefield", .whileInZone .this .battlefield),
+  (" until this creature leaves the battlefield", .whileInZone .this .battlefield),
+  (" until this aura leaves the battlefield", .whileInZone .this .battlefield),
+  (" until this artifact leaves the battlefield", .whileInZone .this .battlefield),
+  (" until this enchantment leaves the battlefield", .whileInZone .this .battlefield),
+  (" until this leaves the battlefield", .whileInZone .this .battlefield),
+  (" this turn", .untilEndOfTurn)
+]
+
+private def trailingControlDurationSuffixes : Array String := #[
+  " for as long as you control this permanent",
+  " for as long as you control this creature",
+  " for as long as you control this"
+]
+
+/-- Peel a trailing duration (`"until end of turn"`, `"until your next turn"`,
+`"this turn"`, `"until this ... leaves the battlefield"`, `"for the rest of the game"`,
+`"for as long as this permanent remains on the battlefield"`) from a clause via a
+single `LowerSlice` pass (zero repeated lowercasing). -/
+def peelTrailingDuration (raw : String) (ctx? : Option DiscourseCtx := none) : String × Option DurationExpr := Id.run do
+  let sl := LowerSlice.ofClean raw
+  for (sfx, dur) in trailingDurationSuffixes do
+    if let some b := sl.dropSuffixLow? sfx then
+      return (b, some dur)
+  -- `" for as long as you control this permanent/creature"` (keep `can't become untapped` as `.whileInZone .this .battlefield`)
+  for sfx in trailingControlDurationSuffixes do
+    if let some b := sl.dropSuffixLow? sfx then
+      let dur : DurationExpr :=
+        if (lower b).contains "can't become untapped" then .whileInZone .this .battlefield
+        else .whileControlledBy .this .you
+      return (b, some dur)
+  -- `" for as long as <obj> has a <kind> counter on it"` (`Minas Morgul, Dark Fortress`, `Promise of Loyalty`)
+  if let some (before, after) := sl.splitLastLow? " for as long as " then
+    if let some (objStr, ctrPart) := splitFirstUnquotedCI? after " has " then
+      let cCore := (dropSuffixCI? ctrPart " on it").getD ctrPart
+      if let some (k, _) := parseCounterSpec? cCore then
+        let ctx := ctx?.getD {}
+        let obj := (parseObjWithCtx ctx objStr).map Prod.fst |>.getD (.target (ctx.lastTargetSlot?.getD 0))
+        return (before, some (.whileHasCounter obj k))
+  -- `" until <player>'s next turn"` (`Construct a Cosmic Cube`, `Teferi's Reproach`)
+  if let some (before, after) := sl.splitLastLow? " until " then
+    if let some whoRaw := dropSuffixCI? after " next turn" then
+      let ctx := ctx?.getD {}
+      if let some (p, _) := parsePossessivePlayerWithCtx ctx whoRaw then
+        return (before, some (.untilNextTurnOf p))
+  return (sl.orig, none)
+
+/-- Discourse-aware `Condition` parser delegating to unified `ExprGrammar.parseConditionWith`. -/
+def parseInstrCondition? (raw : String) (cardName : String := "") (ctx? : Option DiscourseCtx := none) :
+    Option Condition :=
+  let ctx := ctx?.getD { cardName }
+  parseConditionWith {
+    mode := .instr
+    cardName
+    lastActionVar? := ctx.lastActionVar?
+    lastSubject? := ctx.lastSubject?
+    lastPlayer? := ctx.lastPlayer?
+    triggerPlayerRole? := ctx.triggerPlayerRole?
+    isTrigger := ctx.isTrigger
+    isSelfTrigger := ctx.isSelfTrigger
+    parseObj? := fun s => (parseObjWithCtx ctx s).map Prod.fst
+    parsePlayer? := fun s => (parsePlayerWithCtx ctx s).map Prod.fst
+    parsePossessivePlayer? := fun s => (parsePossessivePlayerWithCtx ctx s).map Prod.fst
+    resolveStepMetric? := fun s => ctx.resolveStepMetric? s
+  } raw
+
+private def stepWayCountSuffixes : Array String := #[
+  " destroyed this way", " exiled this way", " revealed this way",
+  " discarded this way", " milled this way", " sacrificed this way",
+  " returned this way", " tapped this way"
+]
+
+/-- Parse a `ValueExpr` with `DiscourseCtx` support (including `"that many"`,
+`"that much"`, `"excess damage dealt this way"`, `"its power"`, `"twice its power"`,
+`"target's loyalty"`, `"the number of ..."`, `"one plus ..."`, etc.). -/
+partial def parseValueWithCtx (ctx : DiscourseCtx) (raw : String) : Option ValueExpr := Id.run do
+  let sl := LowerSlice.ofClean raw
+  let s := sl.orig
+  let l := sl.low
+  if let some (a, b) := sl.splitFirstLow? " plus " then
+    match parseValueWithCtx ctx a, parseValueWithCtx ctx b with
+    | some va, some vb => return some (.binary .add va vb)
+    | _, _ => pure ()
+  if l == "that much" && ctx.lastActionWasLife then
+    if let some v := ctx.lastActionVar? then
+      return some (.stepMetric .lifeChanged v)
+  if let some rest := sl.dropPrefixLow? "the greatest mana value among " then
+    if let some (obj, _) := parseObjWithCtx ctx rest then
+      return some (.aggregate .max (.stat .manaValue) obj)
+  if let some rest := sl.dropPrefixLow? "the number of colors among " then
+    if let some (obj, _) := parseObjWithCtx ctx rest then
+      return some (.colorCountAmong obj)
+  if let some rest := sl.dropPrefixLow? "the number of card types among " then
+    if let some (obj, _) := parseObjWithCtx ctx rest then
+      return some (.cardTypeCount obj)
+  if let some sm := ctx.resolveStepMetric? s then
+    return some sm
+  if l == "x" then return some .chosenX
+  if l == "that many" || l == "that much" || l == "that amount" then
+    return some (match ctx.lastActionVar? with | some v => .stepMetric .movedCount v | none => .eventAmount)
+  if l == "that card's power" then
+    match ctx.lastActionVar? with
+    | some v => return some (.stepMetric .sumPower v)
+    | none => pure ()
+  let statObjFor (isThatRef : Bool) : ObjectExpr :=
+    if isThatRef && ctx.isTrigger && !ctx.isSelfTrigger && !ctx.attachedHostCtx &&
+        (ctx.lastSubject?.isNone || ctx.lastSubject? == some .this) then
+      .triggerSubject
+    else
+      ctx.lastSubject?.getD (if ctx.isTrigger then .triggerSubject else .this)
+  if l == "its power" || l == "that creature's power" || l == "that permanent's power" ||
+      l == "that card's power" || l == "target's power" then
+    let obj :=
+      if l == "target's power" then .target (ctx.lastTargetSlot?.getD 0)
+      else statObjFor (l != "its power")
+    return some (.objectStat .power obj)
+  if l == "target's loyalty" || l == "its loyalty" then
+    let obj :=
+      if l == "target's loyalty" then .target (ctx.lastTargetSlot?.getD 0)
+      else ctx.lastSubject?.getD (if ctx.isTrigger then .triggerSubject else .this)
+    return some (.objectStat .loyalty obj)
+  if l == "this toughness" || l == "this permanent's toughness" || l == "this creature's toughness" then
+    return some (.objectStat .toughness .this)
+  if l == "this power" || l == "this permanent's power" || l == "this creature's power" then
+    return some (.objectStat .power .this)
+  if l == "the sacrificed creature's power" || l == "those exiled cards's power" then
+    return some (.objectStat .power .costPaidObjects)
+  if l == "twice its power" || l == "twice that creature's power" then
+    let obj := statObjFor (l != "twice its power")
+    return some (.binary .mul (.const 2) (.objectStat .power obj))
+  if l == "its toughness" || l == "that creature's toughness" || l == "that permanent's toughness" then
+    let obj := statObjFor (l != "its toughness")
+    return some (.objectStat .toughness obj)
+  if l == "its mana value" || l == "that creature's mana value" || l == "that permanent's mana value" ||
+      l == "that spell's mana value" || l == "that card's mana value" || l == "that object's mana value" then
+    let obj := statObjFor (l != "its mana value")
+    return some (.objectStat .manaValue obj)
+  if l == "the amount of mana spent to cast that spell" ||
+      l == "the amount of mana spent to cast that object" then
+    return some (.manaSpent .triggerSubject)
+  if l == "the total power of those exiled cards" then
+    let obj := match ctx.lastActionVar? with | some v => .stepObjects v | none => .costPaidObjects
+    return some (.aggregate .sum (.stat .power) obj)
+  if l == "the total mana value of those objects" || l == "the total mana value of those cards" then
+    let obj := match ctx.lastActionVar? with | some v => .stepObjects v | none => .triggerSubject
+    return some (.aggregate .sum (.stat .manaValue) obj)
+  if l == "the total mana value of other spells you've cast this turn" then
+    return some (.playerMetric .otherSpellsManaValueThisTurn .you)
+  if l == "the number of cards moved this way" || l == "the number of creatures exiled this way" ||
+      l == "the number of creatures destroyed this way" || l == "the number of permanents destroyed this way" ||
+      l == "the number of cards drawn this way" then
+    return some (match ctx.lastActionVar? with | some v => .stepMetric .movedCount v | none => .eventAmount)
+  if l == "the excess damage dealt this way" || l == "that excess damage" then
+    return some (.stepMetric .excessDamage (ctx.lastActionVar?.getD ⟨0⟩))
+  if l == "the number of cards you've discarded this turn" then
+    return some (.playerMetric .cardsDiscardedThisTurn .you)
+  if let some rest := (sl.dropPrefixLow? "the number of cards that were put into ").orElse
+      (fun _ => sl.dropPrefixLow? "the number of cards put into ") then
+    if let some whoStr := (dropSuffixCI? rest " graveyard from target player's library this turn").orElse
+        (fun _ => (dropSuffixCI? rest " graveyard from that player's library this turn").orElse
+          (fun _ => dropSuffixCI? rest " graveyard from their library this turn")) then
+      if let some (who, _) := parsePossessivePlayerWithCtx ctx whoStr then
+        return some (.playerMetric .cardsMilledThisTurn who)
+  if let some rest := sl.dropPrefixLow? "the number of " then
+    let rSl := LowerSlice.of rest
+    -- Filtered `"the number of <pred> destroyed/exiled/revealed/discarded/milled/sacrificed this way"`
+    if let some v := ctx.lastActionVar? then
+      for sfx in stepWayCountSuffixes do
+        if let some predPart := rSl.dropSuffixLow? sfx then
+          if let some np := parseNounPhrase predPart then
+            let cleanedPred :=
+              match np.filter.pred with
+              | .isKind .card => .anyObject
+              | .all ps =>
+                let kept := ps.filter (· != .isKind .card)
+                match kept.toList with | [] => .anyObject | [p] => p | _ => .all kept
+              | other => other
+            if cleanedPred != .anyObject then
+              return some (.aggregate .count .one (.filter (.stepObjects v) cleanedPred))
+            else
+              return some (.stepMetric .movedCount v)
+    if rSl.low == "creatures you control of the chosen type" then
+      let subRef : SubtypeRef := match ctx.lastActionVar? with | some v => .fromStep v | none => .chosenOnSource
+      return some (.aggregate .count .one (.inZones .battlefield (.all #[.hasType .creature, .controlledBy .you, .hasSubtype subRef])))
+    if let some (ctrPart, onPart) := rSl.splitFirstLow? " counters on " then
+      if let some (kind, _) := CounterKind.ofPrefix ((splitWordsRaw ctrPart).toList.map lower) then
+        if let some (obj, _) := parseObjWithCtx ctx onPart then
+          return some (.counterCount (some kind) obj)
+    if let some attPart := rSl.dropSuffixLow? " attached to this permanent" then
+      if let some np := parseNounPhrase attPart then
+        return some (.aggregate .count .one (.inZones .battlefield (.all #[np.filter.pred, .attachedTo .this])))
+    if rSl.startsWithLow "cards in " || rSl.low == "opponents you have" || rSl.low == "opponents" then
+      if let some v := parseValueExpr s then
+        return some v
+    if let some (obj, _) := parseObjWithCtx ctx rest then
+      return some (.aggregate .count .one obj)
+  if let some n := parseNatWord? s then
+    return some (.const (Int.ofNat n))
+  if let some v := parseValueExpr s then
+    return some v
+  return none
+
+/-- Divided-damage target-cap parser (CR 601.2d). -/
+def parseDividedMaxTargets? (raw : String) : Option (Nat × TargetDomain) :=
+  let l := lower (cleanClause raw)
+  let dom : TargetDomain :=
+    if l.contains "creature" && l.contains "planeswalker" then
+      .object .battlefield (.any #[.hasType .creature, .hasType .planeswalker])
+    else if l.contains "creature" then
+      .object .battlefield (.hasType .creature)
+    else .anyTarget
+  if l.contains "one, two, or three" || l.contains "up to three" || l.contains "up to 3" then
+    some (3, dom)
+  else if l.contains "one or two" || l.contains "up to two" || l.contains "up to 2" then
+    some (2, dom)
+  else if l.contains "one target" || l.contains "up to one" || l.contains "up to 1" then
+    some (1, dom)
+  else if let some r := dropPrefixCI? l "up to " then
+    let w := (splitWordsRaw r).getD 0 ""
+    (parseNatWord? w).map fun n => (n, dom)
+  else none
+
+end Mtg.Engine.Parser
