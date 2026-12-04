@@ -5,8 +5,9 @@ import Mtg.Engine.Game.Interpreter.Player
 
 Executes `.optional` and `.unlessPays` `Instruction` combinators against the
 resumable continuation-stack interpreter, keeping `.optional`/`.unlessPays`
-handlers off `Mtg.Engine.Card.PrintOracle` (cost notation comes from
-`Mtg.Engine.Card.CostManaPrint` via `ActivationCosts`).
+handlers off `Mtg.Engine.Card.PrintOracle` (`CostSpec.toNotation` comes from
+`Mtg.Engine.Card.CostManaPrint`, reached through `Pumps` on the
+`Interpreter.Player` import chain).
 -/
 
 namespace Mtg.Engine
