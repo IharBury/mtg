@@ -1,0 +1,634 @@
+import Mtg.Engine.Game.ResolutionChoices.Common
+
+/-!
+# Boolean & Object-Selection Choice Handlers (`Game.ResolutionChoices.BoolAndObjects`)
+
+`answerChooseBool` and `answerChooseObjects`, compiling in parallel with
+`CastAndProposal` and `Option`.
+-/
+
+namespace Mtg.Engine
+namespace Game
+
+/-- Handle `ResolutionChoice.chooseBool`. -/
+def answerChooseBool (g : Game) (p : PlayerId) (resolvingForObj : Option ObjectId)
+    (prompt : String) (cost? : Option CostSpec) (maxTimes : Nat)
+    (kind : BoolChoiceKind) (sourceId : Option ObjectId) (guard : BoolChoiceGuard)
+    (answer : ChoiceAnswer) : Except String Game := do
+  let declinePath (g : Game) : Except String Game := do
+    let g := match guard.declineLog? with | some msg => g.logMsg msg | none => g
+    match kind with
+    | .interp isUnlessPays counterSpellId? =>
+      let g :=
+        if guard.declineLog?.isNone then
+          if isUnlessPays then g.logMsg s!"{(g.player p).name} does not pay"
+          else g.logMsg s!"{(g.player p).name} declines"
+        else g
+      let hasInterpFrame := g.topInterp?.any fun st =>
+        match st.stack.back? with
+        | some (.onBoolChoice ..) | some (.afterOptionalCost ..)
+        | some (.unlessPays ..) | some (.collectPlayersChoice ..)
+        | some (.afterSplitPilePick ..) | some (.afterMayTransform ..) => true
+        | _ => false
+      let g :=
+        if hasInterpFrame then g.deliverBoolChoice false 0
+        else
+          match counterSpellId? with
+          | some sid => g.counterStackSpell sid
+          | none => g
+      return g.finishResolutionChoice
+    | .maySearch _ declineSpec? sKind searchZones =>
+      match declineSpec? with
+      | some ds =>
+        let zoneWord := if searchZones.contains .hand then "hand" else "graveyard"
+        if ds.candidates.isEmpty then
+          let msg :=
+            if zoneWord == "graveyard" then s!"{(g.player p).name} finds no {searchNoun sKind}"
+            else s!"{(g.player p).name} doesn't search their library"
+          return (g.logMsg msg).finishResolutionChoice
+        else
+          return (g.change (.pending (.resolutionChoice p (.chooseObjects ds)))).logMsg
+            s!"{(g.player p).name} searches their {zoneWord} for {sKind}"
+      | none =>
+        return (g.logMsg s!"{(g.player p).name} doesn't search their library").finishResolutionChoice
+    | .beginOnBattlefield ids =>
+      let wasAwaiting := g.awaitingOpeningBegin
+      let g :=
+        match ids[0]? with
+        | some id =>
+          match g.findObject? id with
+          | some o => g.logMsg s!"{(g.player o.owner).name} leaves {g.name o} in their hand"
+          | none => g
+        | none => g
+      let g := g.continueOpeningBegin (ids.extract 1 ids.size)
+      return if wasAwaiting then g else g.finishResolutionChoice
+    | .exploreGraveyard cardId _ =>
+      let cName := (g.findObject? cardId).map g.name |>.getD "the revealed card"
+      return (g.logMsg s!"{(g.player p).name} leaves {cName} on top of their library").finishResolutionChoice
+    | .riddlesChoosePile controller faceUp faceDown =>
+      return (g.applyRiddlesPiles controller faceUp faceDown true (alreadyRevealed := true)).finishResolutionChoice
+  let acceptPath (g : Game) (times : Nat) : Except String Game := do
+    if times == 0 then return (← declinePath g)
+    if times > maxTimes then throw s!"Pay at most {maxTimes} times"
+    let (g, costOk, chainedPicks) : Game × Bool × Array CostPick ←
+      match cost? with
+      | none =>
+        let allLive := guard.liveOnBattlefield.all fun id =>
+          (g.findObject? id).any (·.isOnBattlefield)
+        pure (g, allLive, #[])
+      | some cost =>
+        match cost.items.toList with
+        | [.mana mc] =>
+          let total := repeatManaCost mc times
+          if !(g.player p).manaPool.canPay total then
+            throw s!"{(g.player p).name} cannot pay {total}; add mana first"
+          let g ← g.payCost p total (forObject := resolvingForObj <|> sourceId)
+          let g := g.logMsg s!"{(g.player p).name} pays {total}"
+          pure (g, true, #[])
+        | [.tapSelf] =>
+          match (guard.untappedSource? <|> sourceId).bind g.findObject? with
+          | some o =>
+            if o.isOnBattlefield && !o.status.tapped then
+              pure (g.becomeTapped o, true, #[])
+            else throw s!"{g.name o} can't be tapped"
+          | none => throw "The source is gone"
+        | [.removeCounters _ (some ck) .self] =>
+          match ((guard.counterOnSource?.map Prod.fst) <|> sourceId).bind g.findObject? with
+          | some o =>
+            if o.isOnBattlefield && o.status.counterCount ck > 0 then
+              let oName := g.name o
+              let g := (g.recordRemoveCounters o.id ck 1 (byPlayer := some p)).logMsg
+                s!"A {ck.oracleName} counter is removed from {oName}"
+              pure (g, true, #[])
+            else pure (g, false, #[])
+          | none => pure (g, false, #[])
+        | [.payLife amtExpr] =>
+          let n := (EvalExpr.evalValue g { controller := p, sourceId } amtExpr).toNat * times
+          let forObj :=
+            if g.currentResolvingContext?.isSome then resolvingForObj <|> sourceId
+            else g.resolvingAbility <|> g.resolvingSpell
+          let g ← g.payLifeCost p n (forObject := forObj)
+          pure (g, true, #[])
+        | .exile _ .stack .self :: _ =>
+          let spellId? := g.resolvingSpell <|> sourceId
+          let onStack := spellId?.any fun sid =>
+            (g.findObject? sid).any (fun o => o.zone == .stack && !o.isCopy)
+          let approaches := g.graveyardCardsNamed p "Sphinx's Approach"
+          let toExile : Array ObjectId :=
+            match spellId? with
+            | some sid =>
+              if onStack then #[sid] ++ approaches.extract 0 4
+              else approaches.extract 0 5
+            | none => approaches.extract 0 5
+          if toExile.size < 5 then
+            pure (g.logMsg "There aren't five cards named Sphinx's Approach to exile", false, #[])
+          else
+            let g := g.withBatch none fun g => g.exileCardsLoop toExile
+            let exileLog := s!"{(g.player p).name} exiles five cards named Sphinx's Approach"
+            let g := if g.sbaPaused then g.chainWork (.logMessage exileLog) else g.logMsg exileLog
+            pure (g, true, #[])
+        | _ =>
+          let some (direct, basePicks) := splitResolutionNonManaCost cost
+            | throw s!"{(g.player p).name} cannot pay {cost.toNotation}"
+          let totalMana := repeatManaCost cost.mana times
+          if cost.mana.includesManaPayment && !(g.player p).manaPool.canPay totalMana then
+            throw s!"{(g.player p).name} cannot pay {totalMana}; add mana first"
+          if !g.canPayResolutionNonManaCost p cost sourceId guard times then
+            throw s!"{(g.player p).name} cannot pay {cost.toNotation}"
+          let mut g := g
+          if cost.mana.includesManaPayment then
+            g ← g.payCost p totalMana (forObject := resolvingForObj <|> sourceId)
+            g := g.logMsg s!"{(g.player p).name} pays {totalMana}"
+          for item in direct do
+            match item with
+            | .tapSelf =>
+              match (guard.untappedSource? <|> sourceId).bind g.findObject? with
+              | some o =>
+                if o.isOnBattlefield && !o.status.tapped then
+                  g := g.becomeTapped o
+                else throw s!"{g.name o} can't be tapped"
+              | none => throw "The source is gone"
+            | .payLife amtExpr =>
+              let n := (EvalExpr.evalValue g { controller := p, sourceId } amtExpr).toNat * times
+              let forObj :=
+                if g.currentResolvingContext?.isSome then resolvingForObj <|> sourceId
+                else g.resolvingAbility <|> g.resolvingSpell
+              g ← g.payLifeCost p n (forObject := forObj)
+            | .removeCounters cnt (some ck) .self =>
+              let n : Nat :=
+                (match cnt with
+                 | .count v => max 1 (EvalExpr.evalValue g { controller := p, sourceId } v).toNat
+                 | _ => 1) * times
+              match ((guard.counterOnSource?.map Prod.fst) <|> sourceId).bind g.findObject? with
+              | some o =>
+                if o.isOnBattlefield && o.status.counterCount ck ≥ n then
+                  let oName := g.name o
+                  g := (g.recordRemoveCounters o.id ck n (byPlayer := some p)).logMsg
+                    s!"{ck.countersPhrase n} removed from {oName}"
+                else throw s!"{g.name o} doesn't have enough {ck.oracleName} counters"
+              | none => throw "The source is gone"
+            | _ => throw s!"{(g.player p).name} cannot pay {cost.toNotation}"
+          let allPicks :=
+            if times == 1 then basePicks
+            else (List.replicate times basePicks.toList).flatten.toArray
+          pure (g, true, allPicks)
+    let g :=
+      if costOk then
+        match guard.optionalOnceSource? with
+        | some sid => g.record (GameEvent.optionalOnceActed g.turnNumber p sid)
+        | none => g
+      else g
+    if costOk && !chainedPicks.isEmpty then
+      let firstPick := chainedPicks[0]!
+      let restPicks := chainedPicks.extract 1 chainedPicks.size
+      let nextChoice := mkChainedCostPickChoice g p firstPick sourceId restPicks times
+      if g.pending != .none then
+        return g.chainWork (.restorePending (.resolutionChoice p nextChoice) none #[])
+      else
+        return g.beginResolutionChoice p nextChoice
+          s!"{(g.player p).name} chooses what to {firstPick.phrase}"
+    match kind with
+    | .interp .. =>
+      let g := g.deliverBoolChoice costOk (if costOk then times else 0)
+      return g.finishResolutionChoice
+    | .maySearch searchSpec _ sKind _ =>
+      if searchSpec.candidates.isEmpty && (g.player p).library.isEmpty then
+        match searchSpec.action with
+        | .finishSearch dest after k _ shuffles =>
+          return (g.finishLibrarySearch p #[] dest after k (noneEligible := true) (shufflesLibrary := shuffles)).finishResolutionChoice
+        | _ => return g.finishResolutionChoice
+      else
+        return (g.change (.pending (.resolutionChoice p (.chooseObjects searchSpec)))).logMsg
+          s!"{(g.player p).name} searches for {sKind}"
+    | .beginOnBattlefield ids =>
+      let wasAwaiting := g.awaitingOpeningBegin
+      let rest := ids.extract 1 ids.size
+      match ids[0]? with
+      | some id =>
+        match g.findObject? id with
+        | some o =>
+          if o.zone != .hand o.owner then
+            let g := g.continueOpeningBegin rest
+            return if wasAwaiting then g else g.finishResolutionChoice
+          else
+            let (g, _) := g.move id .battlefield (some o.owner)
+              (cause := some (.gameRule .staticAbility))
+            if let .chooseReplacement .. := g.pending then
+              let g := g.chainWork (.finishBeginOnBattlefield id rest)
+              return if wasAwaiting then g else g.finishResolutionChoice
+            else
+              let g := g.finishBeginOnBattlefield id rest
+              return if wasAwaiting then g else g.finishResolutionChoice
+        | none =>
+          let g := g.continueOpeningBegin rest
+          return if wasAwaiting then g else g.finishResolutionChoice
+      | none =>
+        let g := g.continueOpeningBegin rest
+        return if wasAwaiting then g else g.finishResolutionChoice
+    | .exploreGraveyard cardId cause? =>
+      let pl := g.player p
+      if pl.library.back? == some cardId then
+        let card? := g.findObject? cardId
+        let cName := card?.map g.name |>.getD "the revealed card"
+        let destOwner := card?.map (·.owner) |>.getD p
+        let destDesc :=
+          if destOwner == p then "their graveyard"
+          else s!"{(g.player destOwner).name}'s graveyard"
+        let msg := s!"{pl.name} puts {cName} into {destDesc}"
+        let (g, _) := g.move cardId (.graveyard destOwner) none (cause := cause?)
+        if let .chooseReplacement .. := g.pending then
+          return (g.chainWork
+            (.finishPostStep (.logDiscardIfInGraveyard cardId destOwner msg))).finishResolutionChoice
+        else
+          let g :=
+            if (g.followMovedToZone? cardId (· == .graveyard destOwner)).isSome then g.logMsg msg
+            else g
+          return g.finishResolutionChoice
+      else
+        return g.finishResolutionChoice
+    | .riddlesChoosePile controller faceUp faceDown =>
+      return (g.applyRiddlesPiles controller faceUp faceDown false (alreadyRevealed := true)).finishResolutionChoice
+  match answer with
+  | .accept => acceptPath g 1
+  | .decline => declinePath g
+  | .mode n =>
+    if maxTimes > 1 || cost?.isSome then acceptPath g n
+    else throw s!"Answer accept or decline ({prompt})"
+  | _ =>
+    if maxTimes > 1 then throw "Pay (accept, or a number of times), or decline"
+    else throw s!"Answer accept or decline ({prompt})"
+
+/-- Handle `ResolutionChoice.chooseObjects`. -/
+def answerChooseObjects (g : Game) (p : PlayerId) (resolvingForObj : Option ObjectId)
+    (spec : ObjectChoiceSpec) (answer : ChoiceAnswer) : Except String Game := do
+  -- 1. Discard chain (single-card step-by-step via `.discard` / `.objects #[id]`, batch via `.objects`, thirst decline).
+  if let .discardChain remaining recruit drawAfter logSuffix := spec.action then
+    let hand := g.discardableHandIds p
+    let singleDiscardStep (id : ObjectId) : Except String Game := do
+      let (g, card) ← g.discardPendingCard p p id (logSuffix := logSuffix)
+      if recruit then
+        let g :=
+          if let .chooseReplacement .. := g.pending then
+            g.chainWork (.finishRecruitDiscard p (g.isLand card))
+          else
+            g.finishRecruitDiscard p (g.isLand card)
+        return g.finishResolutionChoice
+      else if drawAfter > 0 then
+        let g :=
+          if let .chooseReplacement .. := g.pending then
+            g.chainWork (.finishPostStep (.drawCardsPlayer p drawAfter none))
+          else
+            g.draw p drawAfter
+        return g.finishResolutionChoice
+      else
+        return (g.finishChooseDiscardCard p card remaining).finishResolutionChoice
+    let declineDiscardChain (g : Game) : Except String Game := do
+      let canDecline :=
+        hand.isEmpty ||
+          match spec.policy with
+          | .range minC _ cd _ => cd || minC == 0
+          | .costPick _ _ cd => cd
+          | .discardOrType .. => false
+      if !canDecline then throw "Choose a card to discard"
+      if hand.isEmpty && drawAfter > 0 && (match spec.policy with | .range minC _ _ _ => minC > 0 | _ => false) then
+        return (g.draw p drawAfter).finishResolutionChoice
+      if !recruit && drawAfter == 0 && (g.pendingDiscardsLeft > 0 || !remaining.isEmpty) then
+        let perPlayer := max 1 g.discardCountPerPlayer
+        let g := g.changes #[.pendingDiscardsLeft 0, .discardCountPerPlayer 0]
+        return (if remaining.isEmpty then g.closeCurrentDiscardBatch else g.continueAfterDiscard remaining (samePlayer := false) (count := perPlayer)).finishResolutionChoice
+      let g := if drawAfter > 0 then g.logMsg s!"{(g.player p).name} declines to discard" else g
+      return g.finishResolutionChoice
+    match answer with
+    | .discard id => return (← singleDiscardStep id)
+    | .objects #[] =>
+      if g.thirstDiscardsLeft == 0 then
+        return (← declineDiscardChain g)
+      else if hand.isEmpty then
+        let g := g.change (.thirstDiscardsLeft 0)
+        let perPlayer := max 1 g.discardCountPerPlayer
+        let g :=
+          if remaining.isEmpty then g.closeCurrentDiscardBatch
+          else g.continueAfterDiscard remaining (samePlayer := false) (count := perPlayer)
+        return g.finishResolutionChoice
+      else
+        match spec.policy with
+        | .discardOrType count escapeType =>
+          throw s!"Discard a {escapeType.oracleWord} card or {Nat.min count hand.size} card(s)"
+        | _ => throw "Choose a card to discard"
+    | .objects #[id] =>
+      let singleStep :=
+        recruit || drawAfter > 0 || g.pendingDiscardsLeft > 1 || g.thirstDiscardsLeft > 0 ||
+          (match spec.policy with | .range _ maxC _ _ => maxC <= 1 | .discardOrType .. => true | _ => false)
+      if singleStep then return (← singleDiscardStep id)
+      else throw "Choose the required cards to discard"
+    | .objects ids =>
+      if ids.toList.eraseDups.length != ids.size || !ids.all (hand.contains ·) then
+        throw "Choose distinct cards from your hand"
+      match spec.policy with
+      | .discardOrType count escapeType =>
+        let escapeOk := ids.size == 1 && (g.findObject? ids[0]!).any (g.hasType · escapeType)
+        let fullOk := ids.size == Nat.min count hand.size
+        if !escapeOk && !fullOk then
+          throw s!"Discard a {escapeType.oracleWord} card or {Nat.min count hand.size} card(s)"
+        let g := g.withBatch none fun g => g.discardHandIdsLoop p ids (logEach := true)
+        let g := g.change (.thirstDiscardsLeft 0)
+        let perPlayer := max 1 g.discardCountPerPlayer
+        let g :=
+          if remaining.isEmpty then
+            if let .chooseReplacement .. := g.pending then
+              g.chainWork (.finishPostStep .closeDiscardBatchStep)
+            else g.closeCurrentDiscardBatch
+          else if let .chooseReplacement .. := g.pending then
+            g.chainWork (.finishPostStep (.continueAfterDiscardStep remaining false perPlayer))
+          else
+            g.continueAfterDiscard remaining (samePlayer := false) (count := perPlayer)
+        return g.finishResolutionChoice
+      | .range minC maxC _ _ =>
+        let lo := Nat.min minC hand.size
+        let hi := Nat.min maxC hand.size
+        if ids.size < lo || ids.size > hi then
+          throw s!"Choose {lo} card(s) to discard"
+        let g := g.withBatch none fun g => g.discardHandIdsLoop p ids (logEach := true)
+        let g := g.change (.pendingDiscardsLeft 0)
+        let perPlayer := max 1 g.discardCountPerPlayer
+        let g :=
+          if let .chooseReplacement .. := g.pending then
+            g.chainWork (.finishPostStep (.continueAfterDiscardStep remaining false perPlayer))
+          else
+            g.continueAfterDiscard remaining (samePlayer := false) (count := perPlayer)
+        return g.finishResolutionChoice
+      | _ => throw "Choose a card to discard"
+    | .decline =>
+      if g.thirstDiscardsLeft > 0 then
+        let n := g.thirstDiscardsLeft
+        let perPlayer := if n > 1 then n else 0
+        let tyWord := g.thirstDiscardType.oracleWord
+        let art :=
+          match tyWord.toList[0]? with
+          | some 'a' | some 'e' | some 'i' | some 'o' | some 'u' => "an"
+          | _ => "a"
+        let g := g.changes #[
+          .thirstDiscardsLeft 0,
+          .discardCountPerPlayer perPlayer,
+          .pendingDiscardsLeft perPlayer]
+        let g := g.logMsg
+          s!"{(g.player p).name} declines to discard {art} {tyWord} card; {(g.player p).name} must discard {n} card(s)"
+        if hand.isEmpty then
+          return (g.continueAfterDiscard (#[p] ++ remaining) (samePlayer := true) (count := max 1 n)).finishResolutionChoice
+        else
+          let nReq := Nat.min n hand.size
+          let nextSpec : ObjectChoiceSpec :=
+            { spec with candidates := hand, policy := .range nReq nReq false }
+          return g.change (.pending (.resolutionChoice p (.chooseObjects nextSpec)))
+      else
+        return (← declineDiscardChain g)
+    | _ => throw "Choose a card to discard"
+
+  -- 2. Normalize `.discard id` to `.objects #[id]` for all other object-choice actions.
+  let answer : ChoiceAnswer :=
+    match answer with
+    | .discard id => .objects #[id]
+    | other => other
+
+  -- 3. Optional cost pick (`payPickThen`).
+  if let .payPickThen pick next sourceId restPicks paidTimes := spec.action then
+    let canDecline :=
+      match spec.policy with
+      | .costPick _ _ cd => cd
+      | _ => true
+    match answer with
+    | .objects ids =>
+      let abId := resolvingForObj <|> sourceId
+      if let .custom (.removeCounters _ none _) := pick then
+        g.validateRemoveCountersPick p sourceId pick none ids
+        match resolveCostCounterKinds g ids #[] with
+        | .inl (tid, kinds, remIds, acc) =>
+          return g.change (.pending (.resolutionChoice p
+            (.chooseOption (.counterKind tid kinds remIds acc pick sourceId (some next) restPicks paidTimes canDecline))))
+        | .inr finalChosen =>
+          return (← finishPayPickThen g p abId sourceId pick
+            (finalChosen.map Prod.fst) (finalChosen.map Prod.snd) next restPicks paidTimes)
+      return (← finishPayPickThen g p abId sourceId pick ids #[] next restPicks paidTimes)
+    | .decline =>
+      if !canDecline && g.costPicksPayable p sourceId #[pick] then
+        throw s!"You must {pick.phrase}"
+      let g := g.deliverBoolChoice false 0
+      return g.finishResolutionChoice
+    | _ =>
+      throw (if canDecline then s!"Choose what to {pick.phrase}, or decline"
+        else s!"Choose what to {pick.phrase}")
+
+  -- 4. Token copy tied object (accepts both `.objects #[oid]` and `.mode idx`).
+  if let .createTokenCopy mods count tapped attacking attackingTarget extraCounters cause sourceId attackTargetOptions := spec.action then
+    match answer with
+    | .decline =>
+      if spec.candidates.isEmpty then return g.finishResolutionChoice
+      else throw "Choose one of the tied objects to copy"
+    | ans =>
+      let chosen? : Option ObjectId :=
+        match ans with
+        | .objects #[oid] => if spec.candidates.contains oid then some oid else none
+        | .mode idx => spec.candidates[idx]?
+        | _ => none
+      let some oid := chosen? | throw "Choose one of the tied objects to copy"
+      let g :=
+        if attacking && attackingTarget.isNone then
+          g.createAndMarkTokensAttacking p (.copyOf (.target 0) mods) count tapped true
+            (sourceId := sourceId) (cause := cause)
+            (copyEnv := { controller := p, targetSlots := #[#[.permanent oid]] })
+            (extraCounters := extraCounters) (attackTargetOptions := attackTargetOptions)
+        else
+          match g.resolveCopyTokenForObject? oid mods with
+          | none => g.logMsg "no token is created (CR 111.5 / 111.12)"
+          | some printed =>
+            let resolvedTarget := g.resolveEnteringAttackTarget? p attacking attackingTarget
+            let isAttacking := resolvedTarget.isSome
+            (g.createToken p printed (tapped := tapped) (attacking := isAttacking)
+              (attackingTarget := resolvedTarget) (extraCounters := extraCounters)
+              (recordRecent := true) (cause := cause) (count := count)).1
+      return g.finishResolutionChoice
+
+  -- 5. Revealed-hand discard (`discardFromRevealedHand`).
+  if let .discardFromRevealedHand victim permanentOnly := spec.action then
+    let cands := g.revealedHandChoices victim permanentOnly
+    match answer with
+    | .objects #[id] =>
+      if !cands.contains id then throw "That card can't be chosen"
+      return (g.discardFromHand victim id (chooser := some p)).finishResolutionChoice
+    | .decline =>
+      if cands.isEmpty then return g.finishResolutionChoice
+      else throw "Choose one card from the revealed hand"
+    | _ => throw "Choose one card from the revealed hand"
+
+  -- 6. General range-validated `chooseObjects`.
+  let live := g.liveObjectCandidates p spec
+  let (minCount, maxCount, canDecline, distinctNames) : Nat × Nat × Bool × Bool :=
+    match spec.policy with
+    | .range lo hi cd dn => (lo, hi, cd, dn)
+    | .discardOrType n _ => (n, n, false, false)
+    | .costPick pick _ cd => (pick.count, pick.count, cd, false)
+  let effMin := Nat.min minCount live.size
+  match answer with
+  | .decline =>
+    if !canDecline && effMin > 0 then
+      match spec.action with
+      | .sacrificeOne _ => throw "Not time to decline"
+      | _ => throw s!"Choose at least {effMin} ({spec.prompt})"
+    match spec.action with
+    | .resumeInterp =>
+      let g := match spec.declineLog? with | some msg => g.logMsg msg | none => g
+      return (g.deliverObjectsChoice #[]).finishResolutionChoice
+    | .finishSearch dest after kind noneEligible shufflesLibrary =>
+      return (g.finishLibrarySearch p #[] dest after kind (noneEligible := noneEligible) (shufflesLibrary := shufflesLibrary)).finishResolutionChoice
+    | .toHand | .creaturesToBattlefield | .landsTappedGainLife _
+    | .keepDestroyRest | .amassArmy .. | .putCounters .. =>
+      let cause := g.stashedCause.orElse (fun _ => spec.candidates[0]?.bind g.lastMoveCauseOf?)
+      let g := if g.stashedCause.isSome then g.change (.stashedCause none) else g
+      return (g.finishChooseCards p #[] spec.action (cause := cause)).finishResolutionChoice
+    | .riddlesSplit looked =>
+      return (g.continueRiddlesSplit p #[] looked).finishResolutionChoice
+    | .attachEquipment .. =>
+      return (g.logMsg s!"{(g.player p).name} declines to attach Equipment").finishResolutionChoice
+    | .putFromHand _ isArtifact =>
+      let g :=
+        if isArtifact then
+          g.logMsg s!"{(g.player p).name} declines to put an artifact onto the battlefield"
+        else g
+      return g.finishResolutionChoice
+    | .extrapolatePick _ | .sacrificeOne _ =>
+      return g.finishResolutionChoice
+    | .discardChain .. | .discardFromRevealedHand .. | .createTokenCopy .. | .payPickThen .. =>
+      return g.finishResolutionChoice
+  | .objects ids =>
+    if ids.toList.eraseDups.length != ids.size then
+      throw "Choose each card only once"
+    if ids.size > maxCount then
+      throw s!"Choose at most {maxCount} card(s)"
+    if ids.size < effMin then
+      throw s!"Choose at least {effMin} ({spec.prompt})"
+    if !ids.all (spec.candidates.contains ·) then
+      match spec.action, ids.find? (!spec.candidates.contains ·) with
+      | .sacrificeOne _, some badId =>
+        let nm := ((g.findObject? badId).map g.name).getD "that object"
+        throw s!"Can't sacrifice {nm}"
+      | .attachEquipment _ _ false, some badId =>
+        let nm := ((g.findObject? badId).map g.name).getD "that object"
+        throw s!"{nm} is not an Equipment you control"
+      | _, _ => throw "That object can't be chosen"
+    if let some zk := spec.liveZone? then
+      for id in ids do
+        let some o := g.findObject? id | throw "no such object"
+        let ok :=
+          match zk with
+          | .battlefield => o.isOnBattlefield && (!spec.requireUntapped || !o.status.tapped)
+          | .hand => o.zone == Zone.hand p && isDiscardableCard o
+          | .outside => o.zone == Zone.outside p
+          | _ => o.zone.kind == zk
+        if !ok then throw s!"{g.name o} can't be chosen"
+    if distinctNames then
+      let names := ids.filterMap (fun id => (g.findObject? id).map g.name)
+      if names.toList.eraseDups.length != names.size then
+        throw "Choose cards with different names"
+    match spec.action with
+    | .resumeInterp =>
+      return (g.deliverObjectsChoice ids).finishResolutionChoice
+    | .finishSearch dest after kind noneEligible shufflesLibrary =>
+      return (g.finishLibrarySearch p ids dest after kind (noneEligible := noneEligible) (shufflesLibrary := shufflesLibrary)).finishResolutionChoice
+    | .toHand | .creaturesToBattlefield | .landsTappedGainLife _
+    | .keepDestroyRest | .amassArmy .. | .putCounters .. =>
+      let cause := g.stashedCause.orElse (fun _ => spec.candidates[0]?.bind g.lastMoveCauseOf?)
+      let g := if g.stashedCause.isSome then g.change (.stashedCause none) else g
+      return (g.finishChooseCards p ids spec.action (cause := cause)).finishResolutionChoice
+    | .sacrificeOne logSuffix =>
+      match ids[0]? with
+      | none => return g.finishResolutionChoice
+      | some id =>
+        let some o := g.findObject? id | throw "no such object"
+        if !o.isOnBattlefield || !g.controlledBy o p then
+          throw s!"Can't sacrifice {g.name o}"
+        return (g.sacrificeToGraveyard o s!"{(g.player p).name} sacrifices {g.name o}{logSuffix}").finishResolutionChoice
+    | .extrapolatePick revealer =>
+      match ids[0]? with
+      | none => return g.finishResolutionChoice
+      | some id =>
+        let some o := g.findObject? id | throw "no such object"
+        let name := g.name o
+        let (g, _) := g.move id (.hand revealer) none
+        let g :=
+          if g.sbaPaused then
+            g.chainWork (.finishPostStep (.logPutsIntoHand revealer id name))
+          else if (g.followMovedToZone? id (· == Zone.hand revealer)).isSome then
+            g.logMsg s!"{(g.player revealer).name} puts {name} into their hand"
+          else g
+        return g.finishResolutionChoice
+    | .riddlesSplit looked =>
+      let faceDown := looked.filter (!ids.contains ·)
+      return (g.continueRiddlesSplit p ids faceDown).finishResolutionChoice
+    | .attachEquipment hostId _ anyNumber =>
+      if ids.isEmpty then
+        return (g.logMsg s!"{(g.player p).name} declines to attach Equipment").finishResolutionChoice
+      let some host := g.findObject? hostId | return g.finishResolutionChoice
+      if !host.isOnBattlefield then return g.finishResolutionChoice
+      if !anyNumber then
+        match ids[0]? with
+        | none => return g.finishResolutionChoice
+        | some id =>
+          let some eq := g.findObject? id | throw "no such object"
+          if !eq.isOnBattlefield || !g.controlledBy eq p || !g.isEquipment eq ||
+              eq.attachedTo == some hostId || !g.canAttachEquipmentTo eq host then
+            throw s!"Can't attach {g.name eq}"
+          return (g.attachSourceTo eq host).finishResolutionChoice
+      else
+        let g := g.withBatch none fun g => Id.run do
+          let mut g := g
+          for id in ids do
+            match g.findObject? id, g.findObject? hostId with
+            | some eq, some h =>
+              if eq.attachedTo != some hostId && g.canAttachEquipmentTo eq h then
+                g := g.attachSourceTo eq h
+            | _, _ => pure ()
+          return g
+        return g.finishResolutionChoice
+    | .putFromHand tapped isArtifact =>
+      match ids[0]? with
+      | none =>
+        let g :=
+          if isArtifact then
+            g.logMsg s!"{(g.player p).name} declines to put an artifact onto the battlefield"
+          else g
+        return g.finishResolutionChoice
+      | some id =>
+        let some o := g.findObject? id | throw "no such object"
+        if !isDiscardableCard o || o.zone != Zone.hand p then
+          throw s!"{g.name o} is not in your hand"
+        if isArtifact && !g.isArtifact o then
+          throw s!"{g.name o} is not an artifact card"
+        let isLand := g.isLand o
+        let name := g.name o
+        let effCause? : Option EventCause :=
+          g.topInterp?.bind fun st =>
+            if st.ctx.oneShotEffectId.raw != 0 then
+              some (.oneShotEffect (some st.ctx.oneShotEffectId) st.ctx.sourceId (some st.ctx.controller))
+            else none
+        let (g, newId) := g.putOntoBattlefield id p (tapped := tapped) (cause := effCause?)
+        let artLog? : Option String :=
+          if isArtifact then some s!"{(g.player p).name} puts {name} onto the battlefield" else none
+        let g :=
+          if g.sbaPaused || (match g.pending with | .chooseReplacement .. => true | _ => false) then
+            g.chainWork (.finishPostStep (.enteredBattlefieldSilent id (isLand && !isArtifact) artLog?))
+          else
+            match g.followMovedToZone? id (· == Zone.battlefield) with
+            | some entered =>
+              let g := match artLog? with | some msg => g.logMsg msg | none => g
+              if isLand && !isArtifact then g.afterLandEnters entered
+              else g.afterPermanentEnters entered
+            | none =>
+              let _ := newId
+              g
+        return g.finishResolutionChoice
+    | .discardChain .. | .discardFromRevealedHand .. | .createTokenCopy .. | .payPickThen .. =>
+      return g.finishResolutionChoice
+  | _ => throw s!"Choose objects ({spec.prompt})"
+
+end Game
+end Mtg.Engine

@@ -1,0 +1,601 @@
+import Mtg.Engine.Game.Event.Specs
+
+/-!
+# Runtime Interpreter, Batch & Stage Frames (`Game.Event.InterpFrames`)
+
+Resumable `Instruction` interpreter state (`InterpCtx`, `InterpObjectsAction`,
+`InterpCont`, `InterpState`), batch staging types (`ProposedTokenBatch`,
+`SbaGraveyardMove`, `MoveBatchKind`, `PostStep`, `OpenBatchSnapshot`), and
+resumable sub-stage enums, compiling in parallel with `Event.Rules`.
+-/
+
+namespace Mtg.Engine
+
+/-- One batch of identical tokens in a proposed token-creation event, tracked
+through the CR 616.1 replacement loop. -/
+structure ProposedTokenBatch where
+  controller : PlayerId
+  printed : CardDef
+  count : Nat := 1
+  tapped : Bool := false
+  attacking : Bool := false
+  attackingTarget : Option AttackTarget := none
+  extraCounters : CounterBag := #[]
+  cause : Option EventCause := none
+  isBonus : Bool := false
+deriving Inhabited, BEq
+
+/-- One pending graveyard move determined during a single CR 704.3 state-based
+action check (`checkSBACounted`). -/
+structure SbaGraveyardMove where
+  objectId : ObjectId
+  reason : String
+  verb : Option ZoneVerb := none
+  actor : Option PlayerId := none
+  sba : StateBasedAction
+deriving Inhabited, BEq
+
+/-- How `Game.logPutCounterDelta` formats the post-replacement log for `kind`
+counters put on a permanent. -/
+inductive PutCounterLog where
+  /-- `"A(n) <kind> counter is put on <name>"` / `"<k> <kind> counters are put on <name>"`. -/
+  | isPutOn
+  /-- `"<name> gets a(n) <kind> counter"` / `"<name> gets <k> <kind> counters"`. -/
+  | gets
+  /-- `"<name> gets a(n) <kind> counter (<total>)"` / `"<name> gets <k> <kind> counters (<total>)"`. -/
+  | getsWithTotal
+  /-- `"<name> gets <k> <kind> counter(s)"`. -/
+  | getsCount
+  /-- `"<k> <kind> counter(s) are put on <name>"`. -/
+  | countArePutOn
+  /-- `"<player> puts a(n) <kind> counter on <name>"` / `"<player> puts <k> <kind> counters on <name>"`. -/
+  | playerPutsOn (player : PlayerId)
+  /-- `"<name> enters with a(n) <kind> counter"` / `"<name> enters with <k> <kind> counters"`. -/
+  | entersWith
+deriving DecidableEq, Inhabited, BEq
+
+/-- Post-entry log mode for `Entering.enterBattlefieldBatch` once arrival on
+`.battlefield` completes. -/
+inductive PutBattlefieldEntryLog where
+  | none
+  | enters
+  | entersTapped
+  /-- `"<player> puts <name> onto the battlefield[ tapped]"` (`placeSearchedBatch`). -/
+  | playerPuts (p : PlayerId)
+deriving DecidableEq, Inhabited, BEq
+
+/-- Mode of a generic pause-safe multi-object zone-move batch (`WorkStep.moveBatch`). -/
+inductive MoveBatchKind where
+  /-- Move each card into its owner's graveyard silently (`moveCardsToGraveyardLoop`). -/
+  | toOwnerGraveyard
+  /-- Move each card into its owner's graveyard and log arrival (`placeSearchedGraveyardLoop`). -/
+  | searchedToOwnerGraveyard
+  /-- Exile each card silently (`exileCardsLoop`). -/
+  | exile
+  /-- Exile each card from `p`'s graveyard as a cost with `actor := some p` (`exileZemoBoastCards`). -/
+  | exileFromGraveyard (p : PlayerId)
+  /-- Exile each card, link to `source`'s CR 607.2a `leaveTriggerExile`, and log (`exileSearchedLinkedLoop`). -/
+  | exileLinked (p : PlayerId) (source : Option ObjectId)
+  /-- Return each battlefield permanent to its owner's hand and log arrival (`returnPermanentsToHandLoop`). -/
+  | returnPermanentToOwnerHand
+  /-- Reveal each card, move to `p`'s hand, and log arrival (`placeSearchedHandLoop`). -/
+  | searchedToHand (p : PlayerId)
+  /-- Move each public/hand card to its owner's hand and log (`chooseCardsToHandLoop`). -/
+  | chosenToOwnerHand (p : PlayerId)
+  /-- Move up to `maxLeft` (optionally public-only) cards into `p`'s hand and log (`movePublicCardsToHandLoop`). -/
+  | publicToHand (p : PlayerId) (maxLeft : Nat) (playerPutsStyle : Bool) (requirePublicZone : Bool := true)
+  /-- Discard `(player, cardId)` pairs inside an open batch (`discardHandIdsLoop` / `discardMultiHandIdsLoop`). -/
+  | discard (pairs : Array (PlayerId × ObjectId)) (logEach : Bool)
+deriving Inhabited, BEq
+
+/-- Deferred post-step continuation (`Continuations.runPostStep`) resumed after a CR 616.1
+`Pending.chooseReplacement` pause finishes. -/
+inductive PostStep where
+  | enteredBattlefieldPutRestBottomRandom (p : PlayerId) (cardId : ObjectId)
+      (rest : Array ObjectId) (cause : Option EventCause)
+  | enteredBattlefieldSilent (cardId : ObjectId) (isLand : Bool := false)
+      (log? : Option String := none)
+  | returnedBattlefieldEndStep (cardId : ObjectId) (isLand : Bool)
+  | returnedToBattlefield (cardId : ObjectId) (isLand : Bool)
+  | shuffleThenGainLife (p : PlayerId) (life : Nat)
+  | discardCleanupIds (p : PlayerId) (remainingIds : Array ObjectId)
+      (justDiscarded : Option (ObjectId × PlayerId) := none)
+  | beginDiscardCardsStep (players : Array PlayerId)
+  | continueAfterDiscardStep (remaining : Array PlayerId) (samePlayer : Bool := false)
+      (count : Nat := 1)
+  | closeDiscardBatchStep
+  | finishSurveilHandMove (p : PlayerId) (fromId : ObjectId) (cardName : String)
+      (remainingGy : Array ObjectId) (cause : Option EventCause)
+  | logPutsIntoHand (revealer : PlayerId) (fromId : ObjectId) (cardName : String)
+  | logInfluenceThenScryTwo (sourceId : ObjectId) (beforeInfluence : Nat)
+  | logCreatedTokensSummary (controller : PlayerId) (startEventIdx : Nat)
+  | putRestOnBottomRandom (p : PlayerId) (rest : Array ObjectId) (cause : Option EventCause)
+  | continueOpeningBegin (remainingIds : Array ObjectId)
+  | resumeChooseModeAfterLeave (p : PlayerId)
+  | resumeChooseTargetsAfterLeave (p : PlayerId)
+  | resumeTriggerModesAfterLeave (p : PlayerId) (objectId : ObjectId)
+      (minTotal maxTotal : Nat) (chosen : Array Nat)
+  | resumeProposalCostAfterLeave (p : PlayerId) (savedP : Pending)
+  | runAfterRandom (after : AfterRandom)
+  | finishEndCombatPhase (remainingStackIds : Array ObjectId) (actor : PlayerId)
+      (cause : EventCause) (sbaDone : Bool)
+  | grantAdventureExilePermission (controller : PlayerId) (cardId : ObjectId)
+      (cause : Option EventCause)
+  | finishExileUntilSourceLeaves (sourceId : Option ObjectId) (fromId : ObjectId)
+  | finishExileUntilNextEndStep (controller : PlayerId) (fromId : ObjectId) (cause : EventCause)
+  | logGiftTreasureGiven (recipient : PlayerId)
+  | resolveCascadeLoop (p : PlayerId) (maxMv : Nat) (cause : EventCause)
+      (exiled : Array ObjectId := #[]) (pendingFromId : Option ObjectId := none)
+  | exileUntilInstantOrSorceryLoop (victim controller : PlayerId)
+      (cause : Option EventCause) (others : Array ObjectId := #[])
+      (pendingFromId : Option ObjectId := none)
+  | logExiledIfInExile (fromId : ObjectId) (msg : String)
+  | recordCostSacrificedPower (abilityId : Option ObjectId) (fromId : ObjectId) (pw : Int)
+  | logReturnedToHand (fromId : ObjectId) (to : PlayerId) (cardName : String)
+  | finishBounceCost (p : PlayerId) (spellId : ObjectId) (choice : AdditionalCostChoice)
+      (label : String) (cause : Option EventCause)
+  | finishMoveToOwnerGraveyardLog (fromId : ObjectId) (fromZone : Zone) (owner : PlayerId)
+      (cardName reason : String) (verb : Option ZoneVerb)
+  | logPutOnOwnerLibrary (fromId : ObjectId) (owner : PlayerId) (cardName : String)
+      (top : Bool) (msgOverride : Option String := none)
+  | finishZemoBoastExileLogs (p : PlayerId) (sourceId : ObjectId) (preIds : Array ObjectId)
+  | markNonManaCostPaid
+  | moveIdsInOrderLoop (ids : Array ObjectId) (dest : Zone) (log : String)
+      (cause : Option EventCause) (placedCount : Nat := 0)
+      (prevMoved : Option (ObjectId × Zone) := none)
+  | millOpponentsOnly (opponents : Array PlayerId) (n : Nat) (cause : Option EventCause)
+  | gainLifePlayer (p : PlayerId) (amount : Nat) (cause : Option EventCause := none)
+  | drawCardsPlayer (p : PlayerId) (amount : Nat) (cause : Option EventCause := none)
+  | exileOpponentLibrariesLoop (remainingOpps : Array PlayerId)
+      (curOpp : Option PlayerId := none) (curIds : Array ObjectId := #[])
+      (movedAnyForCur : Bool := false) (pendingId : Option ObjectId := none)
+  /-- Log `msg` only if `cardId` arrived in `owner`'s graveyard (CR 614.6); also
+  used for the CR 303.4g stack-Aura graveyard log. -/
+  | logDiscardIfInGraveyard (cardId : ObjectId) (owner : PlayerId) (msg : String)
+  /-- Log `msg` only if some counter kind on `targetId` increased over `before`
+  (CR 122.1 / 614.6). -/
+  | logIfCountersIncreased (targetId : ObjectId) (before : CounterBag) (msg : String)
+  | afterTriggerTargetsChosen
+  | finishAbilityResolution (snap : EventObject) (controller : PlayerId)
+      (sourceId : Option ObjectId) (sagaChapter : Option Nat)
+      (ab? : Option TriggeredAbility) (alreadyResolved : Bool)
+  | applyRiddlesToHandLoop (p : PlayerId) (remainingHand : Array ObjectId)
+      (toGy : Array ObjectId)
+  | finishInspectLibraryRest (p : PlayerId) (restSpec : RestPlacement)
+      (rest : Array ObjectId) (cause : EventCause)
+  | fightCreatures (srcId destId : ObjectId) (cause : Option EventCause := none)
+deriving Inhabited, BEq
+
+/-- Stage of `StateBasedActions.finishSbaSweep` across `Pending.chooseReplacement` pauses. -/
+inductive SbaSweepStage where
+  | counterAnnihilation (startIdx : Nat)
+  | dyingCreatures
+  | planeswalkersAndLegend
+  | tokensOutside
+  | copiesOutside
+  | finalChapterSagas
+  | illegalAttachments
+deriving DecidableEq, Inhabited, BEq
+
+/-- Stage of `ActivationCosts.finishActivationExtraCosts` across `Pending.chooseReplacement` pauses. -/
+inductive ActivationExtraCostStage where
+  | removeCounters
+  | stunAndSacrifice
+  | sacrificeAndExile
+  | exileOnly
+deriving DecidableEq, Inhabited, BEq
+
+/-- Stage of `SacrificeDiscard.finishConniveDraws` across `Pending.chooseReplacement` pauses. -/
+inductive ConniveDrawStage where
+  | draws
+  | discardOnly
+deriving DecidableEq, Inhabited, BEq
+
+/-- Stage of `Pumps.finishAmassOn` across `Pending.chooseReplacement` pauses. -/
+inductive AmassStage where
+  | putCounters
+  | postCounters
+deriving DecidableEq, Inhabited, BEq
+
+/-- Stage of `Tokens.empowerJaceStep` across `Pending.chooseReplacement` pauses. -/
+inductive EmpowerJaceStage where
+  | initial
+  | afterTokenCreate
+  | afterPutCounters (prevLoyalty : Nat)
+deriving DecidableEq, Inhabited, BEq
+
+/-- Stage of `ResolutionHelpers.resumeFlickerLoop` across `Pending.chooseReplacement` pauses. -/
+inductive FlickerStage where
+  | beforeExileBatch
+  | exileBatch
+  | startReturnBatch
+  | returnBatch
+  | postReturn
+deriving DecidableEq, Inhabited, BEq
+
+/-- Sequential cost-payment stage of `Decisions.finishProposedSpellCosts`
+across `Pending.chooseReplacement` pauses (CR 601.2h). -/
+inductive ProposedSpellCostStage where
+  | teamwork
+  | behold
+  | sneak
+  | finalize
+deriving DecidableEq, Inhabited, BEq
+
+/-- Deferred library-bottoming or CR 704.5e copy cleanup run once a mid-resolution
+proposed spell finishes casting (`becomeCast`) or is reversed (`reverseProposedSpell?`). -/
+inductive PostCastCleanup where
+  | cascadeBottom (caster : PlayerId) (cardId : ObjectId) (others : Array ObjectId)
+  | grimaBottom (victim : PlayerId) (cardId : ObjectId) (others : Array ObjectId)
+  | copyCeaseToExist (copyId : ObjectId)
+  | lookedBottom (caster : PlayerId) (cardId : ObjectId) (allLooked : Array ObjectId)
+deriving Inhabited, BEq
+
+/-- Action boundary marker within a proposal slice so `reverseToProposalCheckpoint?`
+can reverse or retain discrete mana abilities and cost actions as whole CR 734.1
+actions. -/
+inductive ProposalActionKind where
+  | manaAbility (source : Option ObjectId := none)
+  | costAction
+deriving DecidableEq, Inhabited, BEq
+
+/-- Final CR 608.2n / 608.2p / 608.3 step run when a resolving stack object's
+`ContinuationFrame` completes all `Pending` and `resolveRandom` pauses. -/
+inductive ResolutionFinish where
+  | ability (objId : ObjectId) (snap : EventObject) (controller : PlayerId)
+      (sourceId : Option ObjectId := none) (sagaChapter : Option Nat := none)
+  | spell (entry : StackEntry) (snap : EventObject) (fromGy : Bool)
+deriving Inhabited, BEq
+
+/-- Structured mutation to a `StackEntry` identified by `objectId`. -/
+inductive StackEntryChange where
+  | skipOptionalSlot (slot : Nat)
+  | targetsAnnounced (done : Bool)
+  | lastKnownPT (power toughness : Option Int)
+  | clearChosenModes
+deriving Inhabited, BEq
+
+/-- Execution context for the unified Phase-8 `Instruction` interpreter (CR 608.2). -/
+structure InterpCtx where
+  controller : PlayerId := ⟨0⟩
+  sourceId : Option ObjectId := none
+  sourceSnapshot : Option EventObject := none
+  targets : Array Target := #[]
+  targetSlots : Array (Array Target) := #[]
+  targetSpec : TargetSpec := .none
+  triggerSubjectId : Option ObjectId := none
+  triggerSubjectIds : Array ObjectId := #[]
+  triggerSubjectSnapshot : Option EventObject := none
+  triggerPlayers : Array (TriggerPlayerRole × PlayerId) := #[]
+  chosenX : Nat := 0
+  castFromGraveyard : Bool := false
+  kicked : Bool := false
+  giftPromised : Bool := false
+  lastKnownPower : Option Int := none
+  lastKnownToughness : Option Int := none
+  skippedOptionalSlots : Array Nat := #[]
+  /-- Active one-shot effect ID for CR 614.6 event-slice outcome summarization. -/
+  oneShotEffectId : EffectId := ⟨0⟩
+deriving Inhabited, BEq
+
+/-- Per-target item for immediate-flicker two-batch moves (`DelayedReturnSpec.immediately`,
+`returnThenExileAtEndStep`, `returnIfThenExileAtEndStep`). -/
+structure ImmediateFlickerItem where
+  origId : ObjectId
+  dstP : PlayerId
+  cardName : String
+  tapped : Bool
+  returnable : Bool
+deriving Inhabited, BEq
+
+/-- Continuation action for a random object selected by `RandomRequest.chooseObject`. -/
+inductive RandomObjectAction where
+  | discard (p : PlayerId)
+  | putBattlefieldRestBottom (controller : PlayerId) (revealed : Array ObjectId)
+deriving Inhabited, BEq
+
+/-- Action run by `InterpCont.onObjectsChoice` once `ResolutionChoice.chooseObjects` delivers its selection. -/
+inductive InterpObjectsAction where
+  /-- Move chosen looked-at/revealed cards to `dest` (`mods`) and place each owner's unchosen cards according to `rest`. -/
+  | putLookedAndRest (ownersLooked : Array (PlayerId × Array ObjectId)) (dest : DestZoneSpec)
+      (mods : MoveMods) (rest : RestPlacement) (cause : EventCause) (revealTaken : Bool := false)
+  /-- After `splitter` separates `looked` into two piles, prompt `pileChooser` to choose a pile. -/
+  | splitPilesChoose (splitter pileChooser : PlayerId) (looked : Array ObjectId)
+      (chosenDest otherDest : DestZoneSpec) (cause : EventCause)
+  /-- Reveal the chosen cards by `p` (optionally continuing across `remainingPids`),
+  logging and delivering combined `StepOutcome` to any enclosing `.bindClose`. -/
+  | revealObjects (p : PlayerId) (cause : EventCause)
+      (remainingPids : Array PlayerId := #[])
+      (whoExpr : PlayerExpr := .you)
+      (objsExpr : ObjectExpr := .inZones .yourHand .anyObject)
+      (count? : Option ExprCountRange := none)
+      (accumObjs : Array ObjectId := #[])
+      (accumPlayers : Array PlayerId := #[])
+  /-- Exile one chosen nonland card from `victim`'s hand linked to `sourceId` (until source leaves). -/
+  | exileRevealedHand (p victim : PlayerId) (sourceId : Option ObjectId) (cause : EventCause)
+  /-- Reveal two chosen differently-named cards from outside the game, then let a matching chooser pick one. -/
+  | extrapolateReveal (p : PlayerId) (chooserExpr : PlayerExpr := .opponents)
+  /-- Remove a counter from one chosen creature (prompting for counter kind if multiple), then draw. -/
+  | removeAnyCounterAndDraw (p : PlayerId) (cause : EventCause)
+  /-- Move the chosen objects to `dest` under `verb` / `mods` (optionally unlinking moved exile cards). -/
+  | moveObjects (dest : DestZoneSpec) (verb : ZoneVerb) (mods : MoveMods)
+      (linkedExileSrcIds : Array ObjectId := #[]) (cause : EventCause)
+      (discardChooser? : Option PlayerId := none)
+  /-- Sacrifice the chosen permanents in one simultaneous batch. -/
+  | sacrificeObjects (chooser : PlayerId) (cause : EventCause)
+  /-- Tap (`tapped := true`) or untap (`tapped := false`) the chosen battlefield permanents. -/
+  | setTappedObjects (tapped : Bool) (cause : EventCause)
+  /-- Assimilate the chosen objects (CR 701.72a–b), optionally linking them to the source. -/
+  | assimilateObjects (linkToSource : Bool) (cause : EventCause)
+  /-- Interactively behold a chosen `quality` permanent or card in hand (CR 701.62a),
+  running `onYes` if beheld or `onNo` if declined/illegal. -/
+  | beholdQuality (chooser : PlayerId) (quality : CardSubtype) (onYes onNo : Instruction)
+      (cause : EventCause)
+  /-- Apply counter modification `mode` to the chosen permanents. -/
+  | modifyCountersObjects (mode : CounterModifyMode) (cause : EventCause)
+deriving Inhabited, BEq
+
+/-- APNAP simultaneous multi-player choice mode for `InterpCont.collectPlayersChoice` (CR 101.4). -/
+inductive MultiPlayerCollectMode where
+  /-- Each player may put any number of creature cards from hand onto the battlefield simultaneously. -/
+  | worldsPutCreatures (exiledVar : VarId)
+  /-- Each player chooses a creature matching `pred` to sacrifice simultaneously in one batch. -/
+  | sacrificeCreatures (pred : ObjectPred) (allowEmptyMsg : Bool := true)
+      (createBeastFor? : Option PlayerId := none) (temptFor? : Option PlayerId := none)
+      (passiveLog : Bool := false)
+  /-- Each player chooses `lo` to `hi` matching cards from hand (optionally
+  filtered by `objs?`, `filter?`, and/or `extremeMetric?`) to discard simultaneously in one batch. -/
+  | discardCards (lo : Nat) (hi : Nat := lo)
+      (afterBatch? : Option (Nat × ObjectPred × Instruction) := none)
+      (objs? : Option ObjectExpr := none)
+      (filter? : Option ObjectPred := none)
+      (extremeMetric? : Option (Bool × ObjectMetric) := none)
+  /-- Each player may choose to discard their hand and draw `drawCount` cards simultaneously. -/
+  | mayWheel (drawCount : Nat)
+deriving Inhabited, BEq
+
+/-- Post-batch continuation for `InterpCont.afterMultiPlayerBatch`. -/
+inductive MultiPlayerAfterBatch where
+  /-- Log simultaneous battlefield entries and refresh `exiledVar` to cards still in exile. -/
+  | worldsAfterPut (exiledVar : VarId) (validChosen : Array (ObjectId × PlayerId × String))
+  /-- Run `follow` for each opponent who discarded fewer than `minMatch` cards matching `matchPred`. -/
+  | afterCollectDiscard (opps : Array PlayerId) (startEventIdx : Nat)
+      (minMatch : Nat) (matchPred : ObjectPred) (follow : Instruction)
+  /-- Draw `drawCount` cards for each remaining wheel player. -/
+  | wheelDraws (drawCount : Nat) (remainingPlayers : Array PlayerId)
+  /-- Tempt `controller` with the Ring after simultaneous combat-damager sacrifices. -/
+  | temptRing (controller : PlayerId)
+deriving Inhabited, BEq
+
+/-- One suspended continuation frame inside the unified `Instruction` interpreter. -/
+inductive InterpCont where
+  /-- Resume after a `RandomRequest.chooseObject` completes with `chosenId?`
+  (`none` when all candidate objects vanished before resolving). -/
+  | afterRandomObject (action : RandomObjectAction) (chosenId? : Option ObjectId := none)
+  /-- Remaining instructions in a `.seq` block starting at cursor `pc`. -/
+  | seqRest (rest : Array Instruction) (pc : Nat := 0) (bumpEffectId : Bool := false)
+  /-- Pause-safe CR 701.57a discover exile loop across CR 616.1 replacement pauses. -/
+  | afterDiscoverLoop (p : PlayerId) (maxMv : Nat) (missed : Array ObjectId)
+      (cause : EventCause) (pendingFromId? : Option ObjectId := none)
+  /-- Post-cast fallback for CR 701.57a discover: put `hitId` into hand if still in exile,
+  then put `missed` on the bottom of `p`'s library in a random order. -/
+  | afterDiscoverCast (p : PlayerId) (hitId : ObjectId) (missed : Array ObjectId)
+      (cause : EventCause)
+  /-- Close a `.bind v step body` scope once `step` completes: summarize events
+  since `startEventIdx` filtered by `stepEffectId`, bind `v`, then run `body`. -/
+  | bindClose (v : VarId) (startEventIdx : Nat) (stepEffectId : EffectId)
+      (body : Instruction) (extraOverride? : Option StepOutcome := none)
+  /-- Branch on whether the preceding step succeeded (via `summarizeStepOutcome` since
+  `startEventIdx` filtered by `stepEffectId`) without introducing a synthetic `VarId` in `stepEnv`.
+  When `bindVar?` is supplied and the step succeeded, binds the summarized `StepOutcome` to it. -/
+  | ifStepSucceeded (startEventIdx : Nat) (stepEffectId : EffectId)
+      (onTrue onFalse : Instruction) (bindVar? : Option VarId := none)
+  /-- Prune moved IDs no longer in exile from `linkedExile` / `leaveTriggerExile` on `srcIds`
+  after a `.linkedExile` move finishes (including across CR 616.1 replacement pauses). -/
+  | unlinkExileAfterMove (srcIds : Array ObjectId) (movedIds : Array ObjectId)
+  /-- Remaining players in `.forEach (.eachPlayer ..)` (APNAP order), bound to `v`. -/
+  | forEachPlayerRest (v : VarId) (players : Array PlayerId) (body : Instruction)
+  /-- Remaining objects in `.forEach (.eachObject ..)`, bound to `v`. -/
+  | forEachObjectRest (v : VarId) (objects : Array ObjectId) (body : Instruction)
+  /-- Remaining iterations in `.forEach (.repeatTimes ..)`. -/
+  | repeatRest (remaining : Nat) (body : Instruction)
+  /-- Run `onYes` or `onNo` after a `chooseBool` choice delivers `answer?` (`times` for repeatable payments).
+  When `thenIfSucceeded?` is `some follow`, accepting wraps `onYes` with `.ifStepSucceeded` to run `follow`
+  only if `onYes` actually succeeded. -/
+  | onBoolChoice (onYes onNo : Instruction) (answer? : Option Bool := none) (times : Nat := 1)
+      (thenIfSucceeded? : Option Instruction := none)
+  /-- Run `branches[chosenIdx]` after a `chooseOption (.mode (.interp ..))` delivers `chosenIdx?`,
+  optionally recording `GameEvent.triggerModeChosen` on `(srcId, lifetime)`. -/
+  | chooseBranch (branches : Array Instruction) (isLibrary : Bool := false)
+      (chosenIdx? : Option Nat := none) (recordUnused? : Option (ObjectId × Bool) := none)
+  /-- Run `ifUnpaid` unless `payer` paid in `chooseBool` (incl. CR 800.4f departure). -/
+  | unlessPays (payer : PlayerId) (ifUnpaid : Instruction) (paid? : Option Bool := none)
+  /-- After an optional cost prompt resolves with `accepted?`, bind `cost.bindVar?` (if any) from
+  events since `startEventIdx` and run `onYes` (optionally re-offering up to `maxExtra` more times) or `onNo`. -/
+  | afterOptionalCost (who : PlayerExpr) (cost : CostSpec) (onYes onNo : Instruction)
+      (startEventIdx : Nat) (maxExtra : Nat := 0) (accepted? : Option Bool := none) (paidTimes : Nat := 1)
+  /-- Re-offer an `.optional` instruction up to `remaining` additional times after `onYes` finishes. -/
+  | repeatOptional (who : PlayerExpr) (cost? : Option CostSpec) (onYes : Instruction)
+      (remaining : Nat)
+  /-- Handle object selection delivered by `ResolutionChoice.chooseObjects (.resumeInterp)`. -/
+  | onObjectsChoice (action : InterpObjectsAction) (chosen? : Option (Array ObjectId) := none)
+  /-- After controller picks an opponent to separate revealed cards into piles in multiplayer
+  `.splitIntoPiles`, prompt that opponent via `ResolutionChoice.chooseObjects`. -/
+  | afterChoosePileSplitter (pileChooser : PlayerId) (looked : Array ObjectId)
+      (chosenDest otherDest : DestZoneSpec) (cause : EventCause)
+      (chosenSplitter? : Option PlayerId := none)
+  /-- After revealer picks an opponent in multiplayer `.outsideTheGame` (Extrapolate the Impossible),
+  prompt that opponent to choose one of the two revealed cards. -/
+  | afterChooseExtrapolateOpponent (revealer : PlayerId) (cardA cardB : ObjectId)
+      (chosenOpponent? : Option PlayerId := none)
+  /-- After `pileChooser` picks Pile 1 (`some true`) or Pile 2 (`some false`) via `chooseBool`,
+  move the chosen pile to `chosenDest` and the other pile to `otherDest`. -/
+  | afterSplitPilePick (pile1 pile2 : Array ObjectId)
+      (chosenDest otherDest : DestZoneSpec) (cause : EventCause)
+      (choosePile1? : Option Bool := none)
+  /-- Unified APNAP simultaneous multi-player choice collector (CR 101.4 / 701.9b / 701.21). -/
+  | collectPlayersChoice (mode : MultiPlayerCollectMode) (currentPlayer? : Option PlayerId)
+      (rest : Array PlayerId) (chosen : Array (PlayerId × Array ObjectId))
+      (deliveredObjects? : Option (Array ObjectId) := none)
+      (deliveredBool? : Option Bool := none)
+  /-- Post-batch follow-up after `collectPlayersChoice` executes its simultaneous batch. -/
+  | afterMultiPlayerBatch (kind : MultiPlayerAfterBatch)
+  /-- Post-damage check recording `optionalOnceActed` if damage was actually dealt since `startIdx`. -/
+  | afterSheHulkDamage (p : PlayerId) (startIdx : Nat) (sourceId : Option ObjectId := none)
+  /-- Post-entry follow-up for a single permanent moved onto the battlefield.
+  When `skipFinish` is true (used by daybound Nick Fury), `afterPermanentEnters`
+  has already been handled by the caller so only `maybePromptTransformEntered` runs. -/
+  | afterPutToBattlefield (fromId : ObjectId) (fromGyOrExile : Bool)
+      (mods : MoveMods) (cause : EventCause) (skipFinish : Bool := false)
+  /-- Post-exile follow-up for exile-and-return-immediately flicker effects. -/
+  | afterExileReturnBriefly (dstP : PlayerId) (fromId : ObjectId) (cardName : String)
+      (returnable : Bool) (cause : EventCause)
+      (tapped : Bool := true) (mods : MoveMods := {})
+  /-- Post-return follow-up for returning a permanent tapped and exiling it at end step. -/
+  | afterReturnTappedEndStepExile (dstP : PlayerId) (fromId : ObjectId)
+      (cardName : String) (cause : EventCause)
+      (tapped : Bool := true) (mods : MoveMods := {})
+  /-- Log `msg` if any counter kind on `targetId` increased over `before` (CR 122.1 / 614.6). -/
+  | logIfCountersIncreased (targetId : ObjectId) (before : CounterBag) (msg : String)
+  /-- Post-move log after Explore puts a revealed land into hand (CR 701.44a). -/
+  | exploreAfterLandMove (controller : PlayerId) (cardId : ObjectId)
+      (destOwner : PlayerId) (cardName : String)
+  /-- Offer the Explore optional graveyard move after putting a +1/+1 counter (CR 701.44a). -/
+  | exploreOfferGraveyard (controller : PlayerId) (cardId : ObjectId)
+      (cause? : Option EventCause := none)
+  /-- Remaining exploring creatures in a multi-creature `.explore` loop (CR 701.44). -/
+  | afterExploreLoop (remainingIds : Array ObjectId) (cause : EventCause)
+  /-- Remaining players in a multi-player interactive `.addMana` loop. -/
+  | afterAddManaLoop (remainingPids : Array PlayerId) (out : ManaOutput)
+      (mp : ManaProductionSpec) (cause : EventCause)
+  /-- Put non-matching revealed/looked-at cards into `restPlacement?` (or bottom/shuffle when `none`,
+  and optionally apply Dack hits). -/
+  | afterRevealUntil (p : PlayerId) (rest : Array ObjectId) (shuffle : Bool)
+      (dackTargets : Array ObjectId) (cause : EventCause)
+      (restPlacement? : Option RestPlacement := none)
+  /-- Continue moving remaining cards from a distinct-name library search. -/
+  | afterDistinctSearchMove (p : PlayerId) (remainingIds : Array ObjectId) (cause : EventCause)
+  /-- Post-entry token modifiers (haste, sacrifice/exile at end step, counters, attach) for
+  tokens created since `startEventIdx`. -/
+  | afterTokensEnter (startEventIdx : Nat) (p : PlayerId) (mods : EnterMods) (cause : EventCause)
+  /-- Remaining players in `execCreate` `.tokens` loop (preserving single interpreter stack
+  across CR 616.1 replacement and entering-attack/copy-choice pauses). -/
+  | afterCreateTokensLoop (remainingPids : Array PlayerId) (n : Nat) (spec : TokenSpec)
+      (mods : EnterMods) (extraCounters : CounterBag) (copyEnv : StoredEvalEnv)
+      (cause : EventCause)
+  /-- Remaining objects in a multi-object zone move loop. -/
+  | afterMoveLoop (remainingIds : Array ObjectId) (dest : DestZoneSpec)
+      (verb : ZoneVerb) (mods : MoveMods) (cause : EventCause)
+      (discardChooser? : Option PlayerId := none)
+  /-- Remaining targets in a unified damage batch loop with optional slot
+  re-legality checks, opponent-permanent filter, excess-damage tracking, and
+  aggregated lifelink. -/
+  | afterDamageBatch (remaining : Array (Option Nat × Target × Nat)) (srcName : String)
+      (srcSnap? : Option EventObject) (startEventIdx : Nat) (cause : EventCause)
+      (oppOnlyCtrl? : Option PlayerId := none)
+      (logIllegalSlot : Bool := false)
+      (trackExcess : Bool := false) (accumExcess : Nat := 0)
+      (pendingExcess? : Option (ObjectId × Nat × Nat) := none)
+  /-- Remaining targets in a multi-object `execCounterOp` loop with CR 800.4c pause handling. -/
+  | afterCounterOpLoop (remainingIds : Array ObjectId) (mode : CounterModifyMode)
+      (cause : EventCause) (distributeShares? : Option (Array Nat) := none)
+  /-- Remaining targets in `execMoveZone` `copyAndCast` exile loop with CR 616.1 pause handling. -/
+  | afterCopyAndCastExileLoop (remainingIds : Array ObjectId) (exiledIds : Array ObjectId)
+      (gp : GrantPlayPermSpec) (cause : EventCause)
+      (pendingFrom? : Option (ObjectId × String) := none)
+  /-- Put remaining moved/doubled counters onto `targetId` after a `.moveAll`/`.moveOne`/`.double`
+  removal or placement paused on CR 800.4c / 616.1 (CR 122.5). -/
+  | afterMoveCountersPut (targetId : ObjectId) (remainingCounters : Array (CounterKind × Nat))
+      (cause : EventCause)
+  /-- Put remaining copied counters onto `targetId` after `.copyFromLki` paused on `sbaPaused`,
+  then emit `logMsg` if any counter increased over `dstBefore`. -/
+  | afterCopyCountersFromBag (targetId : ObjectId) (remainingCounters : Array (CounterKind × Nat))
+      (dstBefore : CounterBag) (logMsg : String) (cause : EventCause)
+  /-- Put remaining missing keyword counters from `otherId` onto `targetId` starting at
+  `startSpecIdx` after `.copyMissingKeywords` paused on `sbaPaused`. -/
+  | afterCopyMissingKeywords (targetId otherId : ObjectId) (startSpecIdx : Nat) (cause : EventCause)
+  /-- Create and offer copies from `origIds` that arrived in exile after the
+  exile batch has closed (CR 608.2c / 616.1 / 707.12). -/
+  | afterCopyAndCastCopies (origIds : Array ObjectId) (gp : GrantPlayPermSpec) (cause : EventCause)
+  /-- Return `fromId` from exile to the battlefield under `dstP`'s control after
+  the exile step of an immediate return or return-then-exile-at-end-step paused
+  on CR 616.1 replacement. -/
+  | afterExileImmediateReturn (dstP : PlayerId) (fromId : ObjectId) (tapped : Bool)
+      (mods : MoveMods) (exileAtEndStep : Bool) (cause : EventCause)
+  /-- Finish enter mods, optional end-step exile delayed trigger, and ETB triggers
+  after `putOntoBattlefield` in an immediate return paused on CR 616.1 replacement. -/
+  | afterReturnImmediate (fromId : ObjectId) (mods : MoveMods) (exileAtEndStep : Bool)
+      (cause : EventCause)
+  /-- Generalized two-batch immediate-flicker exile stage (Batch 1). -/
+  | afterImmediateFlickerExileLoop (remaining : Array ImmediateFlickerItem)
+      (allItems : Array ImmediateFlickerItem) (mods : MoveMods)
+      (exileAtEndStep briefLog : Bool) (cause : EventCause)
+  /-- Start Batch 2 (return from exile) after Batch 1 of an immediate flicker closed. -/
+  | afterImmediateFlickerStartReturn (allItems : Array ImmediateFlickerItem) (mods : MoveMods)
+      (exileAtEndStep briefLog : Bool) (cause : EventCause)
+  /-- Generalized two-batch immediate-flicker return stage (Batch 2). -/
+  | afterImmediateFlickerReturnLoop (remaining : Array (ImmediateFlickerItem × ObjectId))
+      (allReturned : Array (ImmediateFlickerItem × ObjectId)) (mods : MoveMods)
+      (exileAtEndStep briefLog : Bool) (cause : EventCause)
+      (preBattlefield : Option (Array GameObject) := none)
+  /-- Post-return stage (Stage 3) after Batch 2 of an immediate flicker closed. -/
+  | afterImmediateFlickerPostReturn (returned : Array (ImmediateFlickerItem × ObjectId))
+      (mods : MoveMods) (exileAtEndStep briefLog : Bool) (cause : EventCause)
+  /-- Resume `execInspectLibrary` `.revealUntil` (`exileWhileRevealing := true`)
+  across CR 616.1 replacement pauses and multi-player APNAP iteration, tracking
+  both matching hits and non-matching exiled cards before executing `action` and `rest`. -/
+  | afterRevealUntilExileLoop (p : PlayerId) (remainingPids : Array PlayerId)
+      (matchPred : ObjectPred) (limit : Nat)
+      (hits missed : Array ObjectId)
+      (done : Array (PlayerId × Array ObjectId × Array ObjectId))
+      (action : InspectAction) (rest : RestPlacement) (chooser : PlayerId)
+      (cause : EventCause) (pendingTop? : Option ObjectId := none)
+  /-- Deliver post-replacement battlefield-entry `StepOutcome` to an enclosing
+  `.bindClose` once `.revealUntil` battlefield placement finishes resuming. -/
+  | afterInspectBattlefieldMove (startEventIdx : Nat)
+  /-- Finish post-exile metadata (`linkToSource`, `grantPlayPerm?`, exile log)
+  after `moveOneObject` (`.exile`) pauses on CR 616.1 replacement. -/
+  | afterExileMove (fromId : ObjectId) (cardName : String) (mods : MoveMods) (cause : EventCause)
+  /-- Offer resolution-time casting/playing (`gp.castNow == true`) for `origIds`
+  that arrived in exile after an exile move batch closes (CR 608.2g / 616.1). -/
+  | afterExileCastNow (origIds : Array ObjectId) (gp : GrantPlayPermSpec) (cause : EventCause)
+  /-- Complete `ownerChoosesTopBottom` library placement for `objectId` once the
+  owner chooses top (`some 0`) or bottom (`some 1`). -/
+  | afterLibraryTopBottom (objectId : ObjectId) (whose : DestOwnerSpec) (topPos : LibraryPosSpec)
+      (verb : ZoneVerb) (mods : MoveMods) (cause : EventCause) (chosenIdx? : Option Nat := none)
+  /-- Complete optional `mayTransformOnEnter` after a `chooseBool` decision without
+  clobbering `ctx.triggerSubjectId`. -/
+  | afterMayTransform (objectId : ObjectId) (cause : EventCause) (answer? : Option Bool := none)
+  /-- Pause-safe multi-object assimilation loop (CR 701.72a–b / 616.1). -/
+  | afterAssimilateLoop (remainingIds : Array ObjectId) (linkToSource : Bool)
+      (cause : EventCause) (pendingFrom? : Option (ObjectId × Bool) := none)
+deriving Inhabited, BEq
+
+/-- Complete resumable state of the unified `Instruction` interpreter. -/
+structure InterpState where
+  ctx : InterpCtx := {}
+  queue : Array Instruction := #[]
+  pc : Nat := 0
+  stack : Array InterpCont := #[]
+deriving Inhabited, BEq
+
+/-- True when all instructions in `st.queue` starting at cursor `st.pc` have been consumed. -/
+@[inline] def InterpState.isQueueEmpty (st : InterpState) : Bool :=
+  st.pc ≥ st.queue.size
+
+/-- Pre-batch game state snapshot shared across `CoreGameState` (`Game` /
+`ProposalCheckpoint`), `EngineChange.pauseBatch`, and
+`WorkStep.restorePausedBatch` for CR 603.10 look-back triggers.
+`startIdx?` records the `Game.events` index where the snapshot was captured so
+`EngineChange.pauseBatch` can reference that index without embedding board
+arrays in `Game.events`. -/
+structure OpenBatchSnapshot where
+  objects : Array GameObject := #[]
+  players : Array Player := #[]
+  effects : Array (EffectId × ContinuousEffectSpec) := #[]
+  pending : Pending := .none
+  stack : Array StackEntry := #[]
+  startIdx? : Option Nat := none
+deriving Inhabited, BEq
+
+end Mtg.Engine

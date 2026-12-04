@@ -1,6 +1,6 @@
 import Mtg.Engine.Card.Targeting
 import Mtg.Engine.Card.Parser.TextScan
-import Mtg.Engine.Card.Parser.ExprGrammar
+import Mtg.Engine.Card.Parser.ExprNounValue
 
 /-!
 # Stage-4 Compositional Targeting Grammar (`TargetGrammar`, CR 115)

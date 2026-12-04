@@ -1,0 +1,685 @@
+import Std.Data.HashMap
+import Mtg.Engine.Card.Expr
+import Mtg.Engine.Card.Parser.TextScan
+import Mtg.Engine.Card.Parser.Lexer
+
+/-!
+# Stage-4 Expression Lexical Atoms & Noun-Phrase Scanner (`ExprAtoms`)
+
+Lexical word/enum parsers (`parseColorWord?` .. `parseOrSubtypes?`), noun-phrase
+suffix/modifier lookup tables, predicate ranking, quantifier parsing, and token
+scanning for `Mtg.Engine.Parser.ExprNounValue`.
+-/
+
+namespace Mtg.Engine.Parser
+
+open Mtg.Engine
+open Mtg.Engine.OracleNorm
+
+inductive NounQuantifier where
+  | singular
+  | plural
+  | each
+  | exact (n : Nat)
+  | upTo (n : Nat)
+  | between (lo hi : Nat)
+  | anyNumber
+deriving DecidableEq, Repr, Inhabited, BEq
+
+/-- Result of parsing an Oracle noun phrase into its quantifier, optional
+`"target"` marker, and compositional `ObjectFilter`. -/
+structure ParsedNounPhrase where
+  quantifier : NounQuantifier := .singular
+  isTarget : Bool := false
+  filter : ObjectFilter
+deriving Repr, Inhabited, BEq
+
+/-! ### Lexical Word & Atomic Enum Parsers -/
+
+/-- Parse an Oracle color word (case-insensitive). -/
+def parseColorWord? (raw : String) : Option Color :=
+  match lower (stripTrailingComma raw) with
+  | "white" => some .white
+  | "blue" => some .blue
+  | "black" => some .black
+  | "red" => some .red
+  | "green" => some .green
+  | _ => none
+
+/-- Parse a negated Oracle color word (`nonwhite`, `nonblack`, `non-red`, etc.). -/
+def parseNonColorWord? (raw : String) : Option Color :=
+  let s := lower (stripTrailingComma raw)
+  if s.startsWith "non-" then parseColorWord? (s.drop 4).copy
+  else if s.startsWith "non" then parseColorWord? (s.drop 3).copy
+  else none
+
+/-- Parse a negated card type (`nonland`, `noncreature`, `nonartifact`, etc.). -/
+def parseNonCardType? (raw : String) : Option CardType :=
+  let s := lower (stripTrailingComma raw)
+  if s.startsWith "non-" then CardType.ofOracle? (s.drop 4).copy
+  else if s.startsWith "non" then CardType.ofOracle? (s.drop 3).copy
+  else none
+
+/-- Parse a negated supertype (`nonbasic`, `nonlegendary`, etc.). -/
+def parseNonSupertype? (raw : String) : Option Supertype :=
+  let s := lower (stripTrailingComma raw)
+  if s.startsWith "non-" then Supertype.ofOracle? (s.drop 4).copy
+  else if s.startsWith "non" then Supertype.ofOracle? (s.drop 3).copy
+  else none
+
+/-- Parse a negated subtype (`non-Human`, `non-Aura`, `non-Elf`, etc.). -/
+def parseNonSubtype? (raw : String) : Option CardSubtype :=
+  let s := stripTrailingComma raw
+  let low := lower s
+  if low.startsWith "non-" then CardSubtype.ofOracle? (s.drop 4).copy
+  else none
+
+/-- Parse a `ZoneKind` name from an Oracle zone phrase. -/
+def parseZoneKind? (raw : String) : Option ZoneKind :=
+  match lower (cleanClause raw) with
+  | "battlefield" | "the battlefield" => some .battlefield
+  | "graveyard" | "a graveyard" | "graveyards" | "any graveyard" | "your graveyard" => some .graveyard
+  | "hand" | "a hand" | "hands" | "your hand" => some .hand
+  | "library" | "a library" | "libraries" | "your library" => some .library
+  | "stack" | "the stack" => some .stack
+  | "exile" | "exiled" => some .exile
+  | "command" | "command zone" | "the command zone" => some .command
+  | "ante" | "the ante zone" => some .ante
+  | "outside the game" => some .outside
+  | _ => none
+
+/-- Parse a `StatKind` phrase (singular or plural). -/
+def parseStatKind? (raw : String) : Option StatKind :=
+  match lower (cleanClause raw) with
+  | "power" | "powers" => some .power
+  | "toughness" | "toughnesses" => some .toughness
+  | "mana value" | "mana values" => some .manaValue
+  | "loyalty" | "loyalties" => some .loyalty
+  | "defense" | "defenses" => some .defense
+  | _ => none
+
+/-- Parse a `Step` from an Oracle step/main-phase name. -/
+def parseStep? (raw : String) : Option Step :=
+  match lower (cleanClause raw) with
+  | "untap" | "untap step" => some .untap
+  | "upkeep" | "upkeep step" => some .upkeep
+  | "draw" | "draw step" => some .draw
+  | "precombat main" | "precombat main phase" | "first main phase" => some .precombatMain
+  | "beginning of combat" | "beginning of combat step" => some .beginningOfCombat
+  | "declare attackers" | "declare attackers step" => some .declareAttackers
+  | "declare blockers" | "declare blockers step" => some .declareBlockers
+  | "combat damage" | "combat damage step" => some .combatDamage
+  | "end of combat" | "end of combat step" => some .endOfCombat
+  | "postcombat main" | "postcombat main phase" | "second main phase" => some .postcombatMain
+  | "end" | "end step" => some .end
+  | "cleanup" | "cleanup step" => some .cleanup
+  | _ => none
+
+/-- Parse a `Phase` from an Oracle phase name. -/
+def parsePhase? (raw : String) : Option Phase :=
+  match lower (cleanClause raw) with
+  | "beginning" | "beginning phase" => some .beginning
+  | "precombat main" | "precombat main phase" => some .precombatMain
+  | "combat" | "combat phase" => some .combat
+  | "postcombat main" | "postcombat main phase" => some .postcombatMain
+  | "ending" | "ending phase" => some .ending
+  | _ => none
+
+/-- Parse a `StepOrPhase` anchor from an Oracle step or phase name. -/
+def parseStepOrPhase? (raw : String) : Option StepOrPhase :=
+  let s := lower (cleanClause raw)
+  let s := if s.startsWith "the " then (s.drop 4).copy else s
+  match s with
+  | "beginning phase" => some (.phase .beginning)
+  | "combat phase" => some (.phase .combat)
+  | "ending phase" => some (.phase .ending)
+  | _ =>
+    match parseStep? s with
+    | some st => some (.step st)
+    | none => (parsePhase? s).map StepOrPhase.phase
+
+/-- Parse a `PlayerRelation` / simple `PlayerExpr` from a short Oracle phrase. -/
+def parsePlayerExpr? (raw : String) : Option PlayerExpr :=
+  let s := lower (cleanClause raw)
+  match s with
+  | "you" | "your" => some .you
+  | "the active player" | "active player" => some .activePlayer
+  | "the defending player" | "defending player" => some .defendingPlayer
+  | "the monarch" | "monarch" => some .monarch
+  | "target player" => some (.target 0)
+  | "target opponent" => some (.target 0)
+  | "that player" | "they" | "their" => some (.triggerPlayer .actor)
+  | "its controller" => some (.triggerPlayer .controllerOfSubject)
+  | "its owner" => some (.triggerPlayer .ownerOfSubject)
+  | "each opponent" | "opponents" => some (.matching .opponent .any)
+  | "each player" | "players" => some (.matching .anyPlayer .any)
+  | "each teammate" | "teammates" => some (.matching .teammate .any)
+  | "a random opponent" | "random opponent" => some (.randomPlayer .opponent)
+  | "a random player" | "random player" => some (.randomPlayer .any)
+  | _ =>
+    if let some pre := dropSuffixCI? s "'s controller" then
+      if pre == "target" || pre == "target creature" || pre == "target permanent" then
+        some (.controllerOf (.target 0))
+      else if pre == "this permanent" || pre == "this creature" || pre == "it" then
+        some (.controllerOf .this)
+      else if pre == "that object" || pre == "that creature" || pre == "that permanent" then
+        some (.controllerOf .triggerSubject)
+      else none
+    else if let some pre := dropSuffixCI? s "'s owner" then
+      if pre == "target" || pre == "target creature" || pre == "target permanent" then
+        some (.ownerOf (.target 0))
+      else if pre == "this permanent" || pre == "this creature" || pre == "it" then
+        some (.ownerOf .this)
+      else if pre == "that object" || pre == "that creature" || pre == "that permanent" then
+        some (.ownerOf .triggerSubject)
+      else none
+    else none
+
+/-- Parse a `PlayerFilter` from a short Oracle phrase. -/
+def parsePlayerFilter? (raw : String) : Option PlayerFilter :=
+  match lower (cleanClause raw) with
+  | "you" | "your" => some .you
+  | "an opponent" | "opponent" | "opponents" | "each opponent" | "any opponent" => some .opponent
+  | "a teammate" | "teammate" | "teammates" | "each teammate" => some .teammate
+  | "a player" | "player" | "players" | "each player" | "any player" => some .any
+  | _ => none
+
+/-- Parse a simple object reference phrase into an `ObjectExpr`. -/
+def parseSimpleObjectExpr? (raw : String) : Option ObjectExpr :=
+  let s := lower (cleanClause raw)
+  match s with
+  | "this" | "this permanent" | "this creature" | "this artifact" | "this enchantment"
+  | "this land" | "this planeswalker" | "this spell" | "this card" | "this token"
+  | "this saga" | "this spacecraft" | "this equipment" | "this aura" | "this vehicle"
+  | "it" | "~" => some .this
+  | "target" | "target permanent" | "target creature" | "target spell" | "target card" =>
+    some (.target 0)
+  | "enchanted creature" | "equipped creature" | "enchanted permanent"
+  | "enchanted or equipped permanent" | "fortified land" => some .attachedHost
+  | "that object" | "that creature" | "that permanent" | "that spell" | "that card" =>
+    some .triggerSubject
+  | "those objects" | "those creatures" | "those cards" | "those permanents" =>
+    some (.stepObjects ⟨0⟩)
+  | _ => none
+
+/-- Parse a `SubtypeCategory` from phrases like `"planeswalker types"`, `"creature types"`, etc. -/
+def parseSubtypeCategory? (raw : String) : Option SubtypeCategory :=
+  match lower (cleanClause raw) with
+  | "subtype" | "subtypes" => some .any
+  | "artifact type" | "artifact types" | "artifact subtype" | "artifact subtypes" => some .artifact
+  | "enchantment type" | "enchantment types" | "enchantment subtype" | "enchantment subtypes" => some .enchantment
+  | "land type" | "land types" | "land subtype" | "land subtypes" => some .land
+  | "basic land type" | "basic land types" => some .basicLand
+  | "planeswalker type" | "planeswalker types" | "planeswalker subtype" | "planeswalker subtypes" => some .planeswalker
+  | "spell type" | "spell types" | "spell subtype" | "spell subtypes" => some .spell
+  | "creature type" | "creature types" | "creature subtype" | "creature subtypes" => some .creature
+  | "planar type" | "planar types" => some .planar
+  | "dungeon type" | "dungeon types" => some .dungeon
+  | "battle type" | "battle types" => some .battle
+  | _ => none
+
+/-- Parse `"a <sub1> or a <sub2>..."` subtype list (for check-lands / unless-control clauses). -/
+def parseOrSubtypes? (raw : String) : Option (Array CardSubtype) := Id.run do
+  let s := cleanClause raw
+  let pieces := ((s.replace ", or " " or ").splitOn " or ").map (·.trimAscii.copy) |>.filter (!·.isEmpty)
+  if pieces.isEmpty then return none
+  let mut out : Array CardSubtype := #[]
+  for p in pieces do
+    let w := (dropPrefixCI? p "an ").orElse (fun _ => dropPrefixCI? p "a ") |>.getD p
+    match CardSubtype.ofOracle? w with
+    | some sub => out := out.push sub
+    | none => return none
+  return some out
+
+/-! ### Lookup Tables & Helpers for Noun-Phrase Decomposition -/
+
+/-- Pre-lowercased zone suffix table for `LowerSlice`-backed peeling in `parseNounPhrase`. -/
+def nounZoneSuffixes : Array (String × ZoneSetSpec) := #[
+  (" on the battlefield", .battlefield),
+  (" on the stack", .stack),
+  (" in exile", .exile),
+  (" in the command zone", .command),
+  (" in your hand or graveyard", { zones := #[.hand, .graveyard], owner := .matching .you }),
+  (" from your hand or graveyard", { zones := #[.hand, .graveyard], owner := .matching .you }),
+  (" in that player's hand or graveyard", { zones := #[.hand, .graveyard], owner := .ofPlayer (.triggerPlayer .actor) }),
+  (" from that player's hand or graveyard", { zones := #[.hand, .graveyard], owner := .ofPlayer (.triggerPlayer .actor) }),
+  (" in your graveyard", .yourGraveyard),
+  (" from your graveyard", .yourGraveyard),
+  (" in an opponent's graveyard", .opponentGraveyard),
+  (" from an opponent's graveyard", .opponentGraveyard),
+  (" in an opponents graveyard", .opponentGraveyard),
+  (" from an opponents graveyard", .opponentGraveyard),
+  (" in your opponents' graveyards", .opponentGraveyard),
+  (" from your opponents' graveyards", .opponentGraveyard),
+  (" in opponents' graveyards", .opponentGraveyard),
+  (" from opponents' graveyards", .opponentGraveyard),
+  (" in opponents graveyards", .opponentGraveyard),
+  (" from opponents graveyards", .opponentGraveyard),
+  (" in that player's graveyard", { zones := #[.graveyard], owner := .matching .thatPlayer }),
+  (" from that player's graveyard", { zones := #[.graveyard], owner := .matching .thatPlayer }),
+  (" in a graveyard", .anyGraveyard),
+  (" from a graveyard", .anyGraveyard),
+  (" in any graveyard", .anyGraveyard),
+  (" from any graveyard", .anyGraveyard),
+  (" in graveyards", .anyGraveyard),
+  (" from graveyards", .anyGraveyard),
+  (" in your hand", .yourHand),
+  (" from your hand", .yourHand),
+  (" in an opponent's hand", { zones := #[.hand], owner := .matching .opponent }),
+  (" from an opponent's hand", { zones := #[.hand], owner := .matching .opponent }),
+  (" in their hand", { zones := #[.hand], owner := .matching .thatPlayer }),
+  (" from their hand", { zones := #[.hand], owner := .matching .thatPlayer }),
+  (" in your library", .yourLibrary),
+  (" from your library", .yourLibrary)
+]
+
+/-- Pre-lowercased controller/owner suffix table for `LowerSlice`-backed peeling. -/
+def nounCtrlSuffixes : Array (String × Array ObjectPred) := #[
+  (" you own and control", #[.ownedBy .you, .controlledBy .you]),
+  (" you already control", #[.controlledBy .you]),
+  (" you don't control", #[.not (.controlledBy .you)]),
+  (" you control", #[.controlledBy .you]),
+  (" an opponent controls", #[.controlledBy .opponent]),
+  (" your opponents control", #[.controlledBy .opponent]),
+  (" opponents control", #[.controlledBy .opponent]),
+  (" the defending player controls", #[.controlledBy .defendingPlayer]),
+  (" defending player controls", #[.controlledBy .defendingPlayer]),
+  (" the active player controls", #[.controlledBy { relation := .anyPlayer, pred := .matchesExpr .activePlayer }]),
+  (" active player controls", #[.controlledBy { relation := .anyPlayer, pred := .matchesExpr .activePlayer }]),
+  (" target player controls", #[.controlledBy { relation := .anyPlayer, pred := .matchesExpr (.target 0) }]),
+  (" target opponent controls", #[.controlledBy { relation := .opponent, pred := .matchesExpr (.target 0) }]),
+  (" that player controls", #[.controlledBy .thatPlayer]),
+  (" they control", #[.controlledBy .thatPlayer]),
+  (" a teammate controls", #[.controlledBy .teammate]),
+  (" a player controls", #[.controlledBy .any]),
+  (" you own", #[.ownedBy .you]),
+  (" an opponent owns", #[.ownedBy .opponent]),
+  (" opponents own", #[.ownedBy .opponent]),
+  (" that player owns", #[.ownedBy .thatPlayer])
+]
+
+/-- `O(1)` exact-token modifier lookup table for `parseNounPhrase`.
+Values are `(pred, impliesPlural)`. -/
+def nounModifierMap : Std.HashMap String (ObjectPred × Bool) :=
+  Std.HashMap.ofList [
+    ("another", (.otherThan .this, false)),
+    ("other", (.otherThan .this, true)),
+    ("tapped", (.tapped true, false)),
+    ("untapped", (.tapped false, false)),
+    ("attacking", (.combatRole .attacking, false)),
+    ("nonattacking", (.not (.combatRole .attacking), false)),
+    ("equipped", (.hasAttachment { zones := .battlefield, pred := .hasSubtype (.literal .equipment) }, false)),
+    ("enchanted", (.hasAttachment { zones := .battlefield, pred := .hasSubtype (.literal .aura) }, false)),
+    ("blocking", (.combatRole .blocking, false)),
+    ("blocked", (.combatRole .blocked, false)),
+    ("unblocked", (.combatRole .unblocked, false)),
+    ("face-down", (.isFaceDown true, false)),
+    ("face-up", (.isFaceDown false, false)),
+    ("token", (.isToken true, false)),
+    ("tokens", (.isToken true, true)),
+    ("nontoken", (.isToken false, false)),
+    ("commander", (.isCommander, false)),
+    ("commanders", (.isCommander, true)),
+    ("goaded", (.hasDesignation .goaded, false)),
+    ("prepared", (.hasDesignation .prepared, false)),
+    ("harnessed", (.hasDesignation .harnessed, false)),
+    ("colorless", (.colorCount .eq 0, false)),
+    ("monocolored", (.colorCount .eq 1, false)),
+    ("multicolored", (.colorCount .ge 2, false)),
+    ("historic", (ObjectPred.historic, false)),
+    ("storied", (ObjectPred.storied, false))
+  ]
+
+/-- Canonical MTG Oracle predicate ordering rank used by `parseNounPhrase` so
+parsed `ObjectPred.all` matches `ToOracle` output order identically. -/
+private def predRank (p : ObjectPred) : Nat :=
+  if p == ObjectPred.worthy then 8
+  else if p == ObjectPred.historic then 7
+  else
+    match p with
+    | .otherThan .this => 1
+    | .tapped _ | .combatRole .attacking | .combatRole .blocking
+    | .combatRole .blocked | .combatRole .unblocked
+    | .isFaceDown _ | .isCommander
+    | .hasDesignation .goaded | .hasDesignation .prepared | .hasDesignation .harnessed => 2
+    | .any #[.combatRole .attacking, .combatRole .blocking] => 2
+    | .colorCount .eq 0 | .colorCount .eq 1 | .colorCount .ge 2 => 3
+    | .not (.hasType _) => 4
+    | .isToken false => 5
+    | .hasColor (.literal _) | .not (.hasColor (.literal _)) => 6
+    | .any xs =>
+      if !xs.isEmpty && xs.all (fun | .hasColor (.literal _) => true | _ => false) then 6
+      else if !xs.isEmpty && xs.all (fun | .hasSubtype (.literal _) => true | _ => false) then 8
+      else if xs.size == 2 &&
+          (match xs[0]!, xs[1]! with
+           | .stat .power _ _, .stat .toughness _ _ => true
+           | _, _ => false) then 12
+      else 9
+    | .hasSupertype _ | .not (.hasSupertype _) => 7
+    | .hasSubtype (.literal _) | .not (.hasSubtype (.literal _)) => 8
+    | .hasType _ => 9
+    | .isKind _ | .isToken true => 10
+    | .controlledBy _ | .ownedBy _ => 11
+    | .hasKeyword _ | .stat _ _ _ | .statParity _ _
+    | .counterCount _ _ _ | .hasAttachment _ => 12
+    | .not (.hasKeyword _) => 13
+    | _ => 14
+
+def rankObjectPreds (rawAllPreds : Array ObjectPred) : Array ObjectPred := Id.run do
+  let mut out : Array ObjectPred := #[]
+  for item in rawAllPreds do
+    let r := predRank item
+    let mut pos := out.size
+    while pos > 0 && predRank out[pos - 1]! > r do
+      pos := pos - 1
+    out := out.insertIdx! pos item
+  return out
+
+/-- Parse leading quantifier, optional `another`/`other` before `target`, and `"target"`.
+Returns `(idxAfter, quantifier, hasExplicitQuant, otherBeforeTarget, sawPluralHead, isTarget)`. -/
+def parseNounLeadingQuant (toks : Array String) :
+    Nat × NounQuantifier × Bool × Bool × Bool × Bool := Id.run do
+  let mut idx : Nat := 0
+  let mut quant : NounQuantifier := .singular
+  let mut hasExplicitQuant := false
+  let w0 := lower toks[0]!
+  if w0 == "any" && toks.size ≥ 3 && lower toks[1]! == "number" && lower toks[2]! == "of" then
+    quant := .anyNumber; hasExplicitQuant := true; idx := 3
+  else if w0 == "up" && toks.size ≥ 4 && lower toks[1]! == "to" && lower toks[2]! == "that" && lower toks[3]! == "many" then
+    quant := .anyNumber; hasExplicitQuant := true; idx := 4
+  else if w0 == "up" && toks.size ≥ 3 && lower toks[1]! == "to" then
+    match parseNatWord? toks[2]! with
+    | some n => quant := .upTo n; hasExplicitQuant := true; idx := 3
+    | none => pure ()
+  else if (w0 == "one" || w0 == "1") && toks.size ≥ 3 && lower toks[1]! == "or" && lower toks[2]! == "more" then
+    quant := .plural; hasExplicitQuant := true; idx := 3
+  else if toks.size ≥ 3 && (lower toks[1]! == "or" || lower toks[1]! == "to") &&
+      (parseNatWord? toks[0]!).isSome && (parseNatWord? toks[2]!).isSome then
+    let lo := (parseNatWord? toks[0]!).get!
+    let hi := (parseNatWord? toks[2]!).get!
+    if lo ≥ 1 && hi > lo then
+      quant := .between lo hi; hasExplicitQuant := true; idx := 3
+  else if w0 == "each" then
+    quant := .each; hasExplicitQuant := true; idx := 1
+  else if w0 == "all" then
+    quant := .plural; hasExplicitQuant := true; idx := 1
+  else if w0 == "a" || w0 == "an" || w0 == "the" then
+    quant := .singular; hasExplicitQuant := true; idx := 1
+  else if let some n := parseNatWord? toks[0]! then
+    if n ≥ 1 then
+      quant := .exact n; hasExplicitQuant := true; idx := 1
+
+  let mut otherBeforeTarget := false
+  let mut sawPluralHead := false
+  if idx < toks.size && (lower toks[idx]! == "another" || lower toks[idx]! == "other") then
+    if idx + 1 < toks.size && lower toks[idx + 1]! == "target" then
+      otherBeforeTarget := true
+      if lower toks[idx]! == "other" && !hasExplicitQuant then sawPluralHead := true
+      idx := idx + 1
+
+  let mut isTarget := false
+  if idx < toks.size && lower toks[idx]! == "target" then
+    isTarget := true
+    idx := idx + 1
+
+  return (idx, quant, hasExplicitQuant, otherBeforeTarget, sawPluralHead, isTarget)
+
+/-- Scan modifiers and head noun(s) over `toks[idx0..]`.
+Returns `(preds, sawPluralHead, sawSpellHead, sawCardHead)` or `none` if any token fails. -/
+def scanNounTokens (toks : Array String) (idx0 : Nat) (otherBeforeTarget : Bool) :
+    Option (Array ObjectPred × Bool × Bool × Bool) := Id.run do
+  let mut idx := idx0
+  let mut preds : Array ObjectPred := if otherBeforeTarget then #[.otherThan .this] else #[]
+  let mut colorChoices : Array Color := #[]
+  let mut headChoices : Array ObjectPred := #[]
+  let mut inOrChain := false
+  let mut sawAnyNounOrMod := otherBeforeTarget
+  let mut sawPluralHead := false
+  let mut sawSpellHead := false
+  let mut sawCardHead := false
+
+  let flushColors (ps : Array ObjectPred) (cs : Array Color) : Array ObjectPred × Array Color :=
+    if cs.isEmpty then (ps, cs)
+    else (ps.push (ObjectPred.orAny (cs.map fun c => .hasColor (.literal c))), #[])
+  let flushHeads (ps : Array ObjectPred) (hs : Array ObjectPred) : Array ObjectPred × Array ObjectPred :=
+    if hs.isEmpty then (ps, hs)
+    else (ps.push (ObjectPred.orAny hs), #[])
+
+  let nextIsOr (i : Nat) : Bool :=
+    i < toks.size &&
+      (toks[i]!.endsWith "," ||
+        (i + 1 < toks.size && (lower toks[i + 1]! == "or" || lower toks[i + 1]! == "and/or" ||
+          (lower toks[i + 1]! == "and" && i + 2 < toks.size &&
+            ((CardType.ofOracle? (stripTrailingComma toks[i + 2]!)).isSome ||
+             (CardSubtype.ofOracle? (stripTrailingComma toks[i + 2]!)).isSome)))))
+
+  let colorContinuesOr (i : Nat) : Bool := Id.run do
+    if nextIsOr i then return true
+    let mut k := i + 1
+    while k < toks.size do
+      let w := stripTrailingComma toks[k]!
+      let wl := lower w
+      if wl == "or" || wl == "and/or" then
+        return k + 1 < toks.size && (parseColorWord? (stripTrailingComma toks[k + 1]!)).isSome
+      else if (parseColorWord? w).isSome then
+        k := k + 1
+      else
+        return false
+    return false
+
+  let isHeadListWord (k : Nat) : Nat :=
+    if k >= toks.size then 0
+    else
+      let w := stripTrailingComma toks[k]!
+      if (CardType.ofOracle? w).isSome then 1
+      else if k + 1 < toks.size &&
+          (CardSubtype.ofOracle? s!"{w} {stripTrailingComma toks[k + 1]!}").isSome then 2
+      else if (CardSubtype.ofOracle? w).isSome then 1
+      else if (Supertype.ofOracle? w).isSome then 1
+      else 0
+
+  let headContinuesOr (i : Nat) : Bool := Id.run do
+    if nextIsOr i then return true
+    let mut k := i + 1
+    while k < toks.size do
+      let w := stripTrailingComma toks[k]!
+      let wl := lower w
+      if wl == "or" || wl == "and/or" || wl == "and" then
+        if k + 1 >= toks.size then return false
+        let nxt := stripTrailingComma toks[k + 1]!
+        return isHeadListWord (k + 1) > 0 ||
+          ((parseNonSubtype? nxt).isSome && k + 2 < toks.size &&
+            (CardType.ofOracle? (stripTrailingComma toks[k + 2]!)).isSome) ||
+          ((parseNonCardType? nxt).isSome && k + 2 < toks.size &&
+            (CardType.ofOracle? (stripTrailingComma toks[k + 2]!)).isSome)
+      else
+        let step := isHeadListWord k
+        if step > 0 then k := k + step
+        else if ((parseNonSubtype? w).isSome || (parseNonCardType? w).isSome) &&
+            k + 1 < toks.size && (CardType.ofOracle? (stripTrailingComma toks[k + 1]!)).isSome then
+          k := k + 2
+        else return false
+    return false
+
+  while idx < toks.size do
+    let rawTok := stripTrailingComma toks[idx]!
+    let tok := lower rawTok
+    if tok == "or" || tok == "and/or" ||
+        (tok == "and" && !headChoices.isEmpty && isHeadListWord (idx + 1) > 0) then
+      inOrChain := true
+      idx := idx + 1
+    else if let some c := parseColorWord? rawTok then
+      (preds, headChoices) := flushHeads preds headChoices
+      let continues := inOrChain || !colorChoices.isEmpty || colorContinuesOr idx
+      if continues then
+        colorChoices := colorChoices.push c
+        if !colorContinuesOr idx then
+          (preds, colorChoices) := flushColors preds colorChoices
+      else
+        preds := preds.push (.hasColor (.literal c))
+      inOrChain := false
+      sawAnyNounOrMod := true
+      idx := idx + 1
+    else if tok == "attacking" && idx + 2 < toks.size &&
+        lower toks[idx + 1]! == "or" && lower (stripTrailingComma toks[idx + 2]!) == "blocking" then
+      (preds, colorChoices) := flushColors preds colorChoices
+      (preds, headChoices) := flushHeads preds headChoices
+      preds := preds.push (.any #[.combatRole .attacking, .combatRole .blocking])
+      inOrChain := false; sawAnyNounOrMod := true; idx := idx + 3
+    else if (inOrChain || !headChoices.isEmpty) && (parseNonSubtype? rawTok).isSome &&
+        idx + 1 < toks.size && (CardType.ofOracle? (stripTrailingComma toks[idx + 1]!)).isSome then
+      (preds, colorChoices) := flushColors preds colorChoices
+      let sub := (parseNonSubtype? rawTok).get!
+      let ty := (CardType.ofOracle? (stripTrailingComma toks[idx + 1]!)).get!
+      if lower (stripTrailingComma toks[idx + 1]!) == lower ty.pluralName then sawPluralHead := true
+      headChoices := headChoices.push (.all #[.not (.hasSubtype (.literal sub)), .hasType ty])
+      if !headContinuesOr (idx + 1) then
+        (preds, headChoices) := flushHeads preds headChoices
+      inOrChain := false; sawAnyNounOrMod := true; idx := idx + 2
+    else if (parseNonCardType? rawTok).isSome &&
+        idx + 1 < toks.size && (CardType.ofOracle? (stripTrailingComma toks[idx + 1]!)).isSome &&
+        (inOrChain || !headChoices.isEmpty ||
+          (idx + 3 < toks.size &&
+            (lower toks[idx + 2]! == "or" || lower toks[idx + 2]! == "and/or") &&
+            (parseNonCardType? (stripTrailingComma toks[idx + 3]!)).isSome)) then
+      (preds, colorChoices) := flushColors preds colorChoices
+      let neg := (parseNonCardType? rawTok).get!
+      let ty := (CardType.ofOracle? (stripTrailingComma toks[idx + 1]!)).get!
+      if lower (stripTrailingComma toks[idx + 1]!) == lower ty.pluralName then sawPluralHead := true
+      headChoices := headChoices.push (.all #[.not (.hasType neg), .hasType ty])
+      if !headContinuesOr (idx + 1) then
+        (preds, headChoices) := flushHeads preds headChoices
+      inOrChain := false; sawAnyNounOrMod := true; idx := idx + 2
+    else if let some ty := CardType.ofOracle? rawTok then
+      (preds, colorChoices) := flushColors preds colorChoices
+      if tok == lower ty.pluralName then sawPluralHead := true
+      let continues := inOrChain || !headChoices.isEmpty || headContinuesOr idx
+      if continues then
+        headChoices := headChoices.push (.hasType ty)
+        if !headContinuesOr idx then
+          (preds, headChoices) := flushHeads preds headChoices
+      else
+        preds := preds.push (.hasType ty)
+      inOrChain := false
+      sawAnyNounOrMod := true
+      idx := idx + 1
+    else if (inOrChain || !headChoices.isEmpty) && (Supertype.ofOracle? rawTok).isSome then
+      (preds, colorChoices) := flushColors preds colorChoices
+      let sup := (Supertype.ofOracle? rawTok).get!
+      headChoices := headChoices.push (.hasSupertype sup)
+      if !headContinuesOr idx then
+        (preds, headChoices) := flushHeads preds headChoices
+      inOrChain := false; sawAnyNounOrMod := true; idx := idx + 1
+    else
+      (preds, colorChoices) := flushColors preds colorChoices
+      let isSubtypeHere : Bool :=
+        (CardSubtype.ofOracle? rawTok).isSome ||
+        (idx + 1 < toks.size &&
+          (CardSubtype.ofOracle? s!"{rawTok} {stripTrailingComma toks[idx + 1]!}").isSome)
+      let isOrChainMod :=
+        (inOrChain || headContinuesOr idx) &&
+          ((parseNonSubtype? rawTok).isSome || (parseNonCardType? rawTok).isSome)
+      if !isSubtypeHere && !isOrChainMod then
+        (preds, headChoices) := flushHeads preds headChoices
+      if let some (modPred, isPl) := nounModifierMap.get? tok then
+        if isPl then sawPluralHead := true
+        preds := preds.push modPred; sawAnyNounOrMod := true; idx := idx + 1
+      else if tok == "worthy" then
+        preds := preds.push ObjectPred.worthy; sawAnyNounOrMod := true
+        if idx + 1 < toks.size &&
+            (lower (stripTrailingComma toks[idx + 1]!) == "creature" ||
+             lower (stripTrailingComma toks[idx + 1]!) == "creatures") then
+          if lower (stripTrailingComma toks[idx + 1]!) == "creatures" then sawPluralHead := true
+          idx := idx + 2
+        else
+          idx := idx + 1
+      else if tok == "permanent" && idx + 1 < toks.size &&
+          (lower (stripTrailingComma toks[idx + 1]!) == "card" ||
+           lower (stripTrailingComma toks[idx + 1]!) == "cards") then
+        let nextW := lower (stripTrailingComma toks[idx + 1]!)
+        if nextW == "cards" then sawPluralHead := true
+        preds := preds.push (.isKind .permanentCard)
+        sawCardHead := true; sawAnyNounOrMod := true; idx := idx + 2
+      else if tok == "permanent" || tok == "permanents" || tok == "source" || tok == "sources" then
+        if tok == "permanents" || tok == "sources" then sawPluralHead := true
+        sawAnyNounOrMod := true; idx := idx + 1
+      else if tok == "spell" || tok == "spells" then
+        if tok == "spells" then sawPluralHead := true
+        preds := preds.push (.isKind .spell)
+        sawSpellHead := true; sawAnyNounOrMod := true; idx := idx + 1
+      else if tok == "card" || tok == "cards" then
+        if tok == "cards" then sawPluralHead := true
+        preds := preds.push (.isKind .card)
+        sawCardHead := true; sawAnyNounOrMod := true; idx := idx + 1
+      else if let some c := parseNonColorWord? rawTok then
+        preds := preds.push (.not (.hasColor (.literal c))); sawAnyNounOrMod := true; idx := idx + 1
+      else if let some sup := Supertype.ofOracle? rawTok then
+        preds := preds.push (.hasSupertype sup); sawAnyNounOrMod := true; idx := idx + 1
+      else if let some sup := parseNonSupertype? rawTok then
+        preds := preds.push (.not (.hasSupertype sup)); sawAnyNounOrMod := true; idx := idx + 1
+      else if let some ty := parseNonCardType? rawTok then
+        preds := preds.push (.not (.hasType ty)); sawAnyNounOrMod := true; idx := idx + 1
+      else if tok.startsWith "non-" && idx + 1 < toks.size &&
+          (CardSubtype.ofOracle? s!"{(rawTok.drop 4).copy} {stripTrailingComma toks[idx + 1]!}").isSome then
+        let sub := (CardSubtype.ofOracle? s!"{(rawTok.drop 4).copy} {stripTrailingComma toks[idx + 1]!}").get!
+        preds := preds.push (.not (.hasSubtype (.literal sub))); sawAnyNounOrMod := true; idx := idx + 2
+      else if let some sub := parseNonSubtype? rawTok then
+        preds := preds.push (.not (.hasSubtype (.literal sub))); sawAnyNounOrMod := true; idx := idx + 1
+      else
+        let threeWord? : Option CardSubtype :=
+          if idx + 2 < toks.size then
+            CardSubtype.ofOracle? s!"{rawTok} {toks[idx + 1]!} {stripTrailingComma toks[idx + 2]!}"
+          else none
+        match threeWord? with
+        | some sub =>
+          let threeRaw := lower s!"{rawTok} {toks[idx + 1]!} {stripTrailingComma toks[idx + 2]!}"
+          if threeRaw == lower sub.pluralName && threeRaw != lower sub.englishName then
+            sawPluralHead := true
+          let hasMore := headContinuesOr (idx + 2)
+          if inOrChain || hasMore || !headChoices.isEmpty then
+            headChoices := headChoices.push (.hasSubtype (.literal sub))
+            if !hasMore then
+              (preds, headChoices) := flushHeads preds headChoices
+          else
+            preds := preds.push (.hasSubtype (.literal sub))
+          inOrChain := false; sawAnyNounOrMod := true; idx := idx + 3
+        | none =>
+        let twoWord? : Option CardSubtype :=
+          if idx + 1 < toks.size then
+            CardSubtype.ofOracle? s!"{rawTok} {stripTrailingComma toks[idx + 1]!}"
+          else none
+        match twoWord? with
+        | some sub =>
+          let twoRaw := lower s!"{rawTok} {stripTrailingComma toks[idx + 1]!}"
+          if twoRaw == lower sub.pluralName && twoRaw != lower sub.englishName then
+            sawPluralHead := true
+          let hasMore := headContinuesOr (idx + 1)
+          if inOrChain || hasMore || !headChoices.isEmpty then
+            headChoices := headChoices.push (.hasSubtype (.literal sub))
+            if !hasMore then
+              (preds, headChoices) := flushHeads preds headChoices
+          else
+            preds := preds.push (.hasSubtype (.literal sub))
+          inOrChain := false; sawAnyNounOrMod := true; idx := idx + 2
+        | none =>
+          match CardSubtype.ofOracle? rawTok with
+          | some sub =>
+            if tok == lower sub.pluralName && tok != lower sub.englishName then
+              sawPluralHead := true
+            let hasMore := headContinuesOr idx
+            if inOrChain || hasMore || !headChoices.isEmpty then
+              headChoices := headChoices.push (.hasSubtype (.literal sub))
+              if !hasMore then
+                (preds, headChoices) := flushHeads preds headChoices
+            else
+              preds := preds.push (.hasSubtype (.literal sub))
+            inOrChain := false; sawAnyNounOrMod := true; idx := idx + 1
+          | none =>
+            return none
+
+  if !sawAnyNounOrMod then return none
+  (preds, colorChoices) := flushColors preds colorChoices
+  (preds, headChoices) := flushHeads preds headChoices
+  return some (preds, sawPluralHead, sawSpellHead, sawCardHead)
+
+end Mtg.Engine.Parser

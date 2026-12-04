@@ -1,3 +1,4 @@
+import Mtg.Engine.Card.PrintOracle
 import Mtg.Engine.Game.Interpreter.MoveZone
 import Mtg.Engine.Game.Interpreter.Permanent
 import Mtg.Engine.Game.Interpreter.DamageLife

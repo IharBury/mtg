@@ -1,29 +1,30 @@
 # Card, Expression, and Ability Model (`Mtg.Engine.Card`)
 
-The `Mtg.Engine.CardModel` precompiled plugin (AST/model modules under `Mtg/Engine/Card/` up through [`CardDef.lean`](../Mtg/Engine/Card/CardDef.lean) plus shared value modules `Color`, `Mana`, `Turn`, `TypeLine`, and `Zone`, re-exported with the `Mtg.Engine.OracleParser` plugin via `Mtg.Engine.Card`) defines the card-agnostic, CR-aligned AST shared by the compositional Oracle parser, the canonical `ToOracle` printer, and the runtime rules engine.
+The `Mtg.Engine.CardModel` precompiled plugin (AST/model modules under `Mtg/Engine/Card/` up through [`CardDef.lean`](../Mtg/Engine/Card/CardDef.lean) plus shared value modules `Color`, `Mana`, `Turn`, `TypeLine`, and `Zone`, re-exported alongside the `-O0` `Mtg.Engine.CardPrint` plugin and the `Mtg.Engine.OracleParser` plugin via `Mtg.Engine.Card`) defines the card-agnostic, CR-aligned AST shared by the compositional Oracle parser, the canonical `ToOracle` printer, and the runtime rules engine.
 
 See [`architecture.md`](./architecture.md) for the overall system map, [`oracle-parser.md`](./oracle-parser.md) for how printed Oracle text parses into these types, and [`game-evaluation.md`](./game-evaluation.md) for how `Mtg.Engine.Game` evaluates them.
 
 ## Module Stratification
 
-Imports inside `Mtg.Engine.Card` are strictly layered so runtime mana pools (`Mtg/Engine/Mana.lean`) stay independent of the expression and ability ASTs while higher layers compose freely:
+Imports inside `Mtg.Engine.Card` are strictly layered so runtime mana pools (`Mtg/Engine/Mana.lean`) stay independent of the expression and ability ASTs while `CardPrint`, `GameCore`, and Stage 1–5 parser modules compile in parallel once `CardDef` links:
 
 ```mermaid
 flowchart TD
     L0["Layer 0: Turn, Zone, Color, TypeLine (interned CardSubtype), Card/Primitives, Card/TextChangeDerive, Card/ManaTypes, Mana, Card/Text, Card/Counter"]
-    L1["Layer 1: Card/Expr (SimpleKeyword, KeywordTag, PlayerExpr, ObjectExpr, ValueExpr, Condition, DurationExpr, ExprFold/ExprTransform, ToOracle)"]
+    L1["Layer 1: Card/Expr (AST types) -> parallel Card/ExprTraverse (ExprFold/ExprTransform) & Card/ExprPrint (ToOracle)"]
     L2["Layer 2: Card/ManaSpec, Card/Cost, Card/Keywords, Card/Targeting, Card/TriggerPattern"]
     L3["Layer 3 & 4: Card/Ability (mutual ability/instruction block + SpellAbility), Card/AstTraverse (AstFold/AstTransform) & helpers"]
-    PO["Card/PrintOracle (unified Ability-layer ToOracle mutual printer)"]
     L4["CardDef & KeywordExpand (CardDef, PrintedStat, DeckLimit, SubFace, CR 702.1 expand)"]
-    P["Parser/* (Stage 4-5 parallel grammars off PrintOracle import path; FrameSplit/ParagraphClass -> CardDef) & ParseOracle"]
-    L0 --> L1 --> L2 --> L3 --> L4 --> P
-    L3 --> PO --> L4
-    L3 --> P
+    PO["Mtg.Engine.CardPrint (-O0): Card/PrintOracle/*, Card/PrintOracle, Card/CardDefPrint"]
+    P["Mtg.Engine.OracleParser: Parser/* (Stage 1-5 off CardPrint) -> ParseOracle (imports CardDefPrint)"]
+    L0 --> L1 --> L2 --> L3 --> L4
+    L4 --> PO
+    L4 --> P
+    PO --> P
 ```
 
-- **Layer-0 mana split**: Evaluated runtime mana types ([`ManaTypes.lean`](../Mtg/Engine/Card/ManaTypes.lean)) sit strictly **below** [`Mtg/Engine/Mana.lean`](../Mtg/Engine/Mana.lean), keeping `ManaPool.canPay` / `ManaPool.pay?` pure and acyclic. Symbolic mana production specs ([`ManaSpec.lean`](../Mtg/Engine/Card/ManaSpec.lean)) sit **above** [`Expr.lean`](../Mtg/Engine/Card/Expr.lean), while Oracle parsing of `ManaSpendRestriction` lives in [`Parser/ManaGrammar.lean`](../Mtg/Engine/Card/Parser/ManaGrammar.lean).
-- **Unified `PrintOracle` off the Stage 4–5 parser import path**: [`PrintOracle.lean`](../Mtg/Engine/Card/PrintOracle.lean) consolidates all `Ability`-layer `ToOracle` rendering (`TokenSpec`, `Effect`/`Instruction`, `ActivatedAbility`, `TriggeredAbility`, `StaticAbility`) into one mutual printer imported by [`CardDef.lean`](../Mtg/Engine/Card/CardDef.lean) and [`ParseOracle.lean`](../Mtg/Engine/Card/ParseOracle.lean) (and kept off the module import path of `TextScan` through `AbilityGrammar`, which only need the AST/model modules up through `Ability`, `AstTraverse`, and `StaticAbility`).
+- **Layer-0 mana split**: Evaluated runtime mana types ([`ManaTypes.lean`](../Mtg/Engine/Card/ManaTypes.lean)) sit strictly **below** [`Mtg/Engine/Mana.lean`](../Mtg/Engine/Mana.lean), keeping `ManaPool.canPay` / `ManaPool.pay?` pure and acyclic. Symbolic mana production specs ([`ManaSpec.lean`](../Mtg/Engine/Card/ManaSpec.lean)) sit **above** [`Expr.lean`](../Mtg/Engine/Card/Expr.lean) / [`ExprPrint.lean`](../Mtg/Engine/Card/ExprPrint.lean), while Oracle parsing of `ManaSpendRestriction` lives in [`Parser/ManaGrammar.lean`](../Mtg/Engine/Card/Parser/ManaGrammar.lean).
+- **Decoupled `-O0` `Mtg.Engine.CardPrint` off `-O1` `CardModel`**: [`PrintOracle/Helpers.lean`](../Mtg/Engine/Card/PrintOracle/Helpers.lean), [`PrintOracle/RuleHelpers.lean`](../Mtg/Engine/Card/PrintOracle/RuleHelpers.lean), parallel [`PrintOracle/Instruction.lean`](../Mtg/Engine/Card/PrintOracle/Instruction.lean) and [`PrintOracle/Abilities.lean`](../Mtg/Engine/Card/PrintOracle/Abilities.lean), thin [`PrintOracle.lean`](../Mtg/Engine/Card/PrintOracle.lean), and [`CardDefPrint.lean`](../Mtg/Engine/Card/CardDefPrint.lean) (`renderFullOracle`, `summary`, `abilitiesText`, `abilityOracleLines`, `renderSpellEffectLines`/`renderSpellAbilityLines`/`spellLines`/`subFaceSummaryLines`, `faceModellingError?`/`modellingError?`) live in a separate `-O0` precompiled Lake library (`Mtg.Engine.CardPrint`) outside `CardModel`. Neither `Mtg.Engine.GameCore` nor Stage 1–5 parser modules (`TextScan` through `ParagraphClass`) import `CardPrint`; only [`ParseOracle.lean`](../Mtg/Engine/Card/ParseOracle.lean), `Card.lean`, the printing sites in `Mtg.Engine.Game`, `Mtg.OracleRoundtrip`, and `Mtg.Demo` import it.
 - **Constructor budget**: Every `inductive` type under `Mtg/Engine/Card/` stays under a `< 40`-constructor budget (well below Lean 4's `LeanMaxCtorTag = 243`), keeping large domains stratified into focused sub-enums in [`Expr.lean`](../Mtg/Engine/Card/Expr.lean), [`Ability.lean`](../Mtg/Engine/Card/Ability.lean), and [`TriggerPattern.lean`](../Mtg/Engine/Card/TriggerPattern.lean).
 
 ---
@@ -41,9 +42,9 @@ flowchart TD
 
 ---
 
-## Layer 1: Pure Expression Algebra (`Card/Expr.lean`)
+## Layer 1: Pure Expression Algebra (`Card/Expr.lean`, `Card/ExprTraverse.lean`, `Card/ExprPrint.lean`)
 
-[`Expr.lean`](../Mtg/Engine/Card/Expr.lean) defines a pure, side-effect-free query language shared across targeting, costs, static abilities, trigger patterns, conditions, and one-shot instructions.
+[`Expr.lean`](../Mtg/Engine/Card/Expr.lean) defines a pure, side-effect-free query language shared across targeting, costs, static abilities, trigger patterns, conditions, and one-shot instructions, with parallel traversal and printing companions in [`ExprTraverse.lean`](../Mtg/Engine/Card/ExprTraverse.lean) and [`ExprPrint.lean`](../Mtg/Engine/Card/ExprPrint.lean).
 
 - **Lexical slots, keyword tags & scalar operators**: [`VarId`](../Mtg/Engine/Card/Expr.lean) identifies an earlier bound step's post-replacement outcome (CR 608.2c / 614.6); [`SimpleKeyword`](../Mtg/Engine/Card/Expr.lean) defines unit CR 702 keywords shared between [`KeywordAbility`](../Mtg/Engine/Card/Keywords.lean) and [`KeywordTag`](../Mtg/Engine/Card/Expr.lean) (`.simple (k : SimpleKeyword) | .param (k : ParamKeywordTag)`); `CmpOp` (`eq`, `ne`, `lt`, `le`, `gt`, `ge`), `ArithOp` (`add`, `sub`, `mul`, `divFloor`, `max`, `min`), and `AggOp` (`count`, `sum`, `max`, `min`, `countDistinct`) compose numeric queries.
 - **Mutual expression core (`PlayerFilter`–`ValueExpr` in [`Expr.lean`](../Mtg/Engine/Card/Expr.lean))** with single-tuple `BEq`/`Repr` projections derived from `PlayerFilter`:
@@ -57,9 +58,9 @@ flowchart TD
 - **Symbolic library positions, conditions, durations & total traversals**:
   - [`LibraryPosSpec`](../Mtg/Engine/Card/Expr.lean) (`.top`, `.bottom`, `.bottomRandom`, `.fromTop ValueExpr`, `.shuffledIn`).
   - [`Condition`](../Mtg/Engine/Card/Expr.lean) (`.cmp`, `.exists`, `.forAll`, `.allShare`, `.playerPred`, `.castPred` over [`CastContextPred`](../Mtg/Engine/Card/Expr.lean), `.turnHistory` over [`EventHistoryPred`](../Mtg/Engine/Card/Expr.lean) + [`EventPattern`](../Mtg/Engine/Card/Expr.lean), `.stepSucceeded`, `.duringStep`, `.duringPhase`, `.isYourTurn`, `.isNight`, `.all`, `.any`, `.not`).
-  - [`DurationExpr`](../Mtg/Engine/Card/Expr.lean) (1-to-1 with runtime [`EffectDuration`](../Mtg/Engine/Game/Event.lean): `.untilEndOfTurn`, `.untilEndOfCombat`, `.untilEndOfStepOrPhase`, `.untilStepOrPhase`, `.untilNextTurnOf`, `.untilEndOfNextTurnOf`, `.whileControlledBy`, `.untilLeavesBattlefield`, `.whileHasCounter`, `.whileInZone`—with `.whileInZone _ .battlefield` evaluating to `EffectDuration.whileSourceOnBattlefield`—`.whileTapped`, `.indefinite`).
-  - [`ExprFold`](../Mtg/Engine/Card/Expr.lean) and [`ExprTransform`](../Mtg/Engine/Card/Expr.lean): total structural fold and rewrite traversals across the Layer-1 expression AST (with leaf/node hooks including `onObjectPred`, `onEventHistoryPred`, `onSubtypeRef`, `onColorRef`, and `onParityRef`), reused by `Condition.mentionsTarget`, `TargetDomain.substituteForEach`, [`Layers/Base.lean`](../Mtg/Engine/Game/Layers/Base.lean) keyword and P/T dependency queries, parser expression rewriters, [`Interpreter.lean`](../Mtg/Engine/Game/Interpreter.lean) transforms, and [`AstTraverse.lean`](../Mtg/Engine/Card/AstTraverse.lean).
-- **Canonical printing**: [`PrintCtx`](../Mtg/Engine/Card/Expr.lean) and [`ToOracle`](../Mtg/Engine/Card/Expr.lean) provide context-aware Oracle rendering across every AST layer.
+  - [`DurationExpr`](../Mtg/Engine/Card/Expr.lean) (1-to-1 with runtime [`EffectDuration`](../Mtg/Engine/Game/Event/Specs.lean): `.untilEndOfTurn`, `.untilEndOfCombat`, `.untilEndOfStepOrPhase`, `.untilStepOrPhase`, `.untilNextTurnOf`, `.untilEndOfNextTurnOf`, `.whileControlledBy`, `.untilLeavesBattlefield`, `.whileHasCounter`, `.whileInZone`—with `.whileInZone _ .battlefield` evaluating to `EffectDuration.whileSourceOnBattlefield`—`.whileTapped`, `.indefinite`).
+  - [`ExprFold`](../Mtg/Engine/Card/ExprTraverse.lean) and [`ExprTransform`](../Mtg/Engine/Card/ExprTraverse.lean) (in [`ExprTraverse.lean`](../Mtg/Engine/Card/ExprTraverse.lean)): total structural fold and rewrite traversals across the Layer-1 expression AST (with leaf/node hooks including `onObjectPred`, `onEventHistoryPred`, `onSubtypeRef`, `onColorRef`, and `onParityRef`), reused by `Condition.mentionsTarget`, `TargetDomain.substituteForEach`, [`Layers/LkiHelpers.lean`](../Mtg/Engine/Game/Layers/LkiHelpers.lean) keyword and P/T dependency queries, parser expression rewriters, [`Interpreter.lean`](../Mtg/Engine/Game/Interpreter.lean) transforms, and [`AstTraverse.lean`](../Mtg/Engine/Card/AstTraverse.lean).
+- **Canonical printing**: [`PrintCtx`](../Mtg/Engine/Card/ExprPrint.lean) and [`ToOracle`](../Mtg/Engine/Card/ExprPrint.lean) (in [`ExprPrint.lean`](../Mtg/Engine/Card/ExprPrint.lean)) provide context-aware Oracle rendering across every AST layer.
 
 ---
 
@@ -283,4 +284,4 @@ structure CardDef where
   deckLimitOverride : Option DeckLimit := none
 ```
 
-[`CardDef.faceModellingError?`](../Mtg/Engine/Card/CardDef.lean) validates parsed card faces (including triggered-ability active zones, modal arity, and non-trivial trigger effects via `Effect.doesNothingAsTrigger`), [`CardDef.allActivatedAbilities`](../Mtg/Engine/Card/CardDef.lean) combines printed and keyword-expanded activated abilities (such as `Equip` and `Cycling`), [`CardDef.manaSpentInterest`](../Mtg/Engine/Card/CardDef.lean) computes precompiled mana-spent interest via [`AstFold`](../Mtg/Engine/Card/AstTraverse.lean), and [`beqCardDef`](../Mtg/Engine/Card/CardDef.lean) provides structural `BEq CardDef`.
+[`CardDef.faceModellingError?`](../Mtg/Engine/Card/CardDefPrint.lean) (and [`CardDef.modellingError?`](../Mtg/Engine/Card/CardDefPrint.lean) in `Mtg.Engine.CardPrint`) validates parsed card faces (including triggered-ability active zones, modal arity, and non-trivial trigger effects via `Effect.doesNothingAsTrigger`), [`CardDef.allActivatedAbilities`](../Mtg/Engine/Card/CardDef.lean) combines printed and keyword-expanded activated abilities (such as `Equip` and `Cycling`), [`CardDef.manaSpentInterest`](../Mtg/Engine/Card/CardDef.lean) computes precompiled mana-spent interest via [`AstFold`](../Mtg/Engine/Card/AstTraverse.lean), and [`beqCardDef`](../Mtg/Engine/Card/CardDef.lean) provides structural `BEq CardDef`.

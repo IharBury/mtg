@@ -3,6 +3,8 @@ import Mtg.Engine.Card.ManaTypes
 import Mtg.Engine.Card.Text
 import Mtg.Engine.Card.Counter
 import Mtg.Engine.Card.Expr
+import Mtg.Engine.Card.ExprTraverse
+import Mtg.Engine.Card.ExprPrint
 import Mtg.Engine.Card.Cost
 import Mtg.Engine.Card.Keywords
 import Mtg.Engine.Card.ManaSpec
@@ -18,8 +20,9 @@ import Mtg.Engine.Card.Trigger
 import Mtg.Engine.Card.TriggeredAbility
 import Mtg.Engine.Card.StaticAbility
 import Mtg.Engine.Card.KeywordExpand
-import Mtg.Engine.Card.PrintOracle
 import Mtg.Engine.Card.CardDef
+import Mtg.Engine.Card.PrintOracle
+import Mtg.Engine.Card.CardDefPrint
 import Mtg.Engine.Card.OracleNorm
 import Mtg.Engine.Card.Parser.TextScan
 import Mtg.Engine.Card.Parser.FrameSplit
@@ -60,9 +63,11 @@ This module re-exports the `Mtg.Engine.Card.*` files, one per abstraction:
 - `Text`: shared Oracle-text phrase helpers.
 - `Counter`: counter kinds a permanent can carry (CR 122, incl. all 15 CR 122.1b
   keyword counters).
-- `Expr`: Layer-1 pure expression algebra (`VarId`, `LibraryPosSpec`,
-  `PlayerFilter`/`PlayerExpr`, `ObjectPred`/`ObjectFilter`/`ObjectExpr`,
-  `ValueExpr`, `Condition`, `DurationExpr`), `HasTextChange`, and `ToOracle`.
+- `Expr` / `ExprTraverse` / `ExprPrint`: Layer-1 pure expression algebra
+  (`VarId`, `LibraryPosSpec`, `PlayerFilter`/`PlayerExpr`,
+  `ObjectPred`/`ObjectFilter`/`ObjectExpr`, `ValueExpr`, `Condition`,
+  `DurationExpr`), `HasTextChange`, `ExprFold`/`ExprTransform` traversals, and
+  `ToOracle` instances.
 - `Cost`: Layer-2 compositional `CostSpec`/`CostItem`, `LoyaltySymbol`,
   `AdditionalCostSpec`, and `AlternativeCostSpec` (CR 118, 606.2–6).
 - `Keywords`: Layer-2 parameterized `KeywordAbility` / `SimpleKeyword` and
@@ -73,13 +78,18 @@ This module re-exports the `Mtg.Engine.Card.*` files, one per abstraction:
   and `ObjectExpr`.
 - `Targeting`: unified `TargetSpec` / `TargetSlot` / `TargetDomain` and
   `HasTargeting` (CR 115.1).
-- `PrintOracle`: unified mutual `ToOracle` pretty-printer for `TokenSpec`,
-  `Effect`/`Instruction`, `ActivatedAbility`, `TriggeredAbility`, and
-  `StaticAbility`.
-- `Parser.{TextScan, FrameSplit, Lexer, ExprGrammar, TargetGrammar,
+- `PrintOracle` (`PrintOracle.{Helpers, RuleHelpers, Instruction, Abilities}`)
+  & `CardDefPrint`: separate `-O0` `Mtg.Engine.CardPrint` plugin providing
+  `ToOracle` pretty-printers for `TokenSpec`, `Effect`/`Instruction`,
+  `ActivatedAbility`, `TriggeredAbility`, and `StaticAbility`, plus `CardDef`
+  formatting (`renderFullOracle`, `summary`, `abilitiesText`) and
+  `modellingError?`.
+- `Parser.{TextScan, FrameSplit, Lexer, ExprAtoms, ExprNounValue,
+  ExprDurationHistory, ExprCondition, ExprGrammar, TargetGrammar,
   CostKeywordGrammar, TriggerGrammar, ManaGrammar, DiscourseBind,
   TokenEmblemGrammar, RefObjGrammar, InspectSearchGrammar, ContinuousModGrammar,
-  StaticGrammar, AtomicInstr.*, InstructionGrammar, AbilityGrammar,
+  StaticGrammar, AtomicInstr.*, InstructionClause, InstructionModal,
+  InstructionIdioms, InstructionCombinators, InstructionGrammar, AbilityGrammar,
   ParagraphClass}`: five-stage parallel compositional Oracle parser
   (CR 113.3 / 201–212 / 602–616 / 702).
 - `ParseOracle`: public entry points (`parseOracleCard`, `renderFullOracle`,

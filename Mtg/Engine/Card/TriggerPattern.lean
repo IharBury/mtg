@@ -1,4 +1,4 @@
-import Mtg.Engine.Card.Expr
+import Mtg.Engine.Card.ExprPrint
 
 /-!
 # Unified trigger patterns and batch groupings (CR 603 / 605.1b / 700.1 / 715.2b)

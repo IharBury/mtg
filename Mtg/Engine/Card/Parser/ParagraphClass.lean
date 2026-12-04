@@ -3,7 +3,7 @@ import Mtg.Engine.Card.Keywords
 import Mtg.Engine.Card.Parser.TextScan
 import Mtg.Engine.Card.Parser.FrameSplit
 import Mtg.Engine.Card.Parser.Lexer
-import Mtg.Engine.Card.Parser.ExprGrammar
+import Mtg.Engine.Card.Parser.ExprNounValue
 import Mtg.Engine.Card.Parser.CostKeywordGrammar
 import Mtg.Engine.Card.Parser.AbilityGrammar
 
@@ -339,8 +339,6 @@ def parseOracleCardCompositional (text : String) : Except String CardDef := do
     | some bf =>
       let back ← parseFaceCompositional bf
       pure { front with otherFace := some back }
-  match full.modellingError? with
-  | some e => .error e
-  | none => .ok full
+  .ok full
 
 end Mtg.Engine.Parser

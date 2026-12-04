@@ -1,0 +1,125 @@
+import Mtg.Engine.Card.Parser.InstructionClause
+
+/-!
+# Stage-4b-iii Modal Effect Combinator (`InstructionModal`)
+
+Modal header parsing (`parseModalHeader?`) and bulleted modal effect assembly
+(`tryParseModalEffect?`), compiling in parallel with `InstructionIdioms` and
+`InstructionCombinators`.
+-/
+
+namespace Mtg.Engine.Parser
+
+open Mtg.Engine
+open Mtg.Engine.OracleNorm
+
+
+private def parseModalHeader? (header : String) : Option ModalSpec := Id.run do
+  let sl := LowerSlice.ofClean header
+  let hl := sl.low
+  if hl.contains "teamwork" && hl.contains "choose both instead" then
+    return some {
+      minModes := .const 1
+      maxModes := .const 1
+      altCountIf? := some (.castPred (.teamworkPaid .this), .const 2, .const 2)
+      modes := #[]
+    }
+  if let some (_, afterIf) := sl.splitFirstLow? "if you control " then
+    if let some (subPart0, _) := (splitFirstUnquotedCI? afterIf ", you may choose two instead").orElse
+        (fun _ => splitFirstUnquotedCI? afterIf ", you may choose both instead") then
+      let subPart := (dropSuffixCI? subPart0 " as you cast this spell").getD subPart0
+      let subWord := ((dropPrefixCI? subPart "an ").orElse fun _ => dropPrefixCI? subPart "a ") |>.getD subPart
+      if let some sub := CardSubtype.ofOracle? subWord then
+        return some {
+          minModes := .const 1
+          maxModes := .const 1
+          altCountIf? := some (.playerPred .you (.controls { zones := .battlefield, pred := .hasSubtype (.literal sub) } (.const 1)), .const 1, .const 2)
+          modes := #[]
+        }
+  if let some (_, afterIf) := sl.splitFirstLow? "if " then
+    if let some (condStr0, _) := (splitFirstUnquotedCI? afterIf ", you may choose both instead").orElse
+        (fun _ => splitFirstUnquotedCI? afterIf ", you may choose two instead") then
+      let condStr := (dropSuffixCI? condStr0 " as you cast this spell").getD condStr0
+      if let some cond := parseCondition condStr then
+        return some {
+          minModes := .const 1
+          maxModes := .const 1
+          altCountIf? := some (cond, .const 1, .const 2)
+          modes := #[]
+        }
+    if let some (condStr, _) := splitFirstUnquotedCI? afterIf ", choose one or more instead" then
+      if let some cond := parseCondition condStr then
+        return some {
+          minModes := .const 1
+          maxModes := .const 1
+          altCountIf? := some (cond, .const 1, .const 3)
+          modes := #[]
+        }
+  if hl.contains "choose one that hasn't been chosen this turn" then
+    return some { minModes := .const 1, maxModes := .const 1, unusedThisTurn := true, modes := #[] }
+  if hl.contains "choose one that hasn't been chosen" then
+    return some { minModes := .const 1, maxModes := .const 1, unusedEver := true, modes := #[] }
+  if hl.contains "choose up to x" then
+    return some { minModes := .const 0, maxModes := .chosenX, modes := #[] }
+  if hl.contains "choose up to that many" then
+    return some { minModes := .const 0, maxModes := .eventAmount, modes := #[] }
+  if hl.contains "choose up to two" then
+    return some { minModes := .const 0, maxModes := .const 2, modes := #[] }
+  if hl.contains "choose one or both" then
+    return some { minModes := .const 1, maxModes := .const 2, modes := #[] }
+  if hl.contains "choose two" then
+    return some { minModes := .const 2, maxModes := .const 2, modes := #[] }
+  if hl.contains "choose one" then
+    return some { minModes := .const 1, maxModes := .const 1, modes := #[] }
+  return none
+
+/-- Parse modal bullet (`•`) effects, including target-only bullet lists and
+leading reflexive-trigger prefixes (`"you may pay {1} up to three times. When you do, choose ..."`). -/
+def tryParseModalEffect? (qp : QuotedAbilityParsers) (cleaned : String) (opts : EffectParseOpts)
+    (recParse : String → EffectParseOpts → Option Effect) : Option Effect := Id.run do
+  let parts := cleaned.splitOn "•" |>.map (·.trimAscii.copy) |>.filter (!·.isEmpty)
+  match parts with
+  | hdr :: modeTexts =>
+    if modeTexts.isEmpty then return none
+    let parseModalCore (modalHdr : String) (mOpts : EffectParseOpts) : Option Effect := Id.run do
+      let hdrLow := lower modalHdr
+      if hdrLow.contains "return those cards from your graveyard to your hand" &&
+          modeTexts.all (fun m => (lower (cleanClause m)).startsWith "target ") then
+        let some baseSpec := parseModalHeader? modalHdr | return none
+        let mut modes : Array Effect := #[]
+        for mTxt in modeTexts do
+          let some mEff := recParse s!"Return {cleanClause mTxt} from your graveyard to your hand" mOpts | return none
+          modes := modes.push mEff
+        if !modes.isEmpty then
+          return some { targets := .none, body := .chooseModes { baseSpec with modes } }
+      let some baseSpec := parseModalHeader? modalHdr | return none
+      let mut modes : Array Effect := #[]
+      for mTxt in modeTexts do
+        let mBody := (extractLeadingLabel mTxt).snd
+        let some mEff := recParse mBody mOpts | return none
+        modes := modes.push mEff
+      return some { targets := .none, body := .chooseModes { baseSpec with modes } }
+    if let some (prefRaw, modalHdr) := splitFirstUnquotedCI? hdr ". when you do, " then
+      let some modalEff := parseModalCore modalHdr { opts with isTrigger := true } | return none
+      let pref := cleanClause prefRaw
+      let prefSl := LowerSlice.of pref
+      if let some mayBody0 := prefSl.dropPrefixLow? "you may " then
+        let (mayBody, maxTimes, parsedCost?) := parseMayUpToCost opts.cardName mayBody0
+        if let some cost0 := parsedCost? then
+          return some { targets := .none, body := .optional .you (some cost0) (mkReflexiveWhenYouDo modalEff) .noop maxTimes }
+        let baseCtx : DiscourseCtx := {
+          cardName := opts.cardName
+          isTrigger := opts.isTrigger
+          isSelfTrigger := opts.isSelfTrigger
+          isSpell := opts.isSpell
+        }
+        if let some (actInstr, b1, ctx1) := parseSingleClause qp baseCtx mayBody then
+          let (v1?, _) := if b1 then let (v, c) := ctx1.allocVar; (some v, c) else (none, ctx1)
+          let combined := assembleBoundSteps #[(v1?, actInstr), (none, mkReflexiveWhenYouDo modalEff)]
+          return some { targets := ctx1.toTargetSpec, body := .optional .you none combined .noop maxTimes }
+      if let some prefEff := recParse pref opts then
+        return some { targets := prefEff.targets, body := assembleBoundSteps #[(none, prefEff.body), (none, mkReflexiveWhenYouDo modalEff)] }
+    return parseModalCore hdr opts
+  | _ => return none
+
+end Mtg.Engine.Parser

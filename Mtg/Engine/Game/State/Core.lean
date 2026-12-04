@@ -1,0 +1,1021 @@
+import Std.Data.HashMap
+import Std.Data.HashSet
+import Mtg.Engine.Game.Event
+import Mtg.Engine.Game.Player
+
+/-!
+# Game state core
+
+The `Game` structure itself and basic accessors: players, opponents, and
+turn order, object lookup, battlefield queries, restoring expired copy
+effects, and who controls, sees, or decides for whom
+(CR 800.4 / MSH player control).
+-/
+
+namespace Mtg.Engine
+
+/-- Maximum `ObjectId`/`EffectId` raw value stored in flat direct-indexed arrays
+before spilling into overflow `HashMap`s (keeps arrays compact even if tests
+use large synthetic IDs such as `noSourceSentinelId`). -/
+private def stateIndexSlotCap : Nat := 16384
+
+/-- Derived $O(1)$ lookup indices over `CoreGameState.objects`, zone memberships,
+continuous-effect creation timestamps, and per-turn event offsets.
+Maintained incrementally by `Game` mutation helpers. `BEq` always returns `true`
+so structural `Game` equality (`Game.replayEvents g.events == g`) compares only
+authoritative rules state. -/
+structure StateIndex where
+  /-- Direct lookup table for `id.raw < stateIndexSlotCap`: `0` = absent, `idx + 1` = index in `objects`. -/
+  objSlots : Array Nat := #[]
+  /-- Overflow map for `id.raw >= stateIndexSlotCap`. -/
+  objOverflow : Std.HashMap ObjectId Nat := {}
+  /-- Expected `objects.size` when object/zone indices were last synced. -/
+  objCount : Nat := 0
+  /-- Object IDs currently in `.battlefield` (preserving `objects` order). -/
+  battlefieldIds : Array ObjectId := #[]
+  /-- Object IDs currently in `.stack` (preserving `objects` order). -/
+  stackIds : Array ObjectId := #[]
+  /-- Object IDs currently in `.exile` (preserving `objects` order). -/
+  exileIds : Array ObjectId := #[]
+  /-- Object IDs currently in `.command` (preserving `objects` order). -/
+  commandIds : Array ObjectId := #[]
+  /-- Object IDs currently in `.ante` (preserving `objects` order). -/
+  anteIds : Array ObjectId := #[]
+  /-- Object IDs currently in `.outside _` (preserving `objects` order). -/
+  outsideIds : Array ObjectId := #[]
+  /-- Direct lookup table for `eid.raw < stateIndexSlotCap`: `0` = absent, `evIdx + 1` = created event index. -/
+  effectCreatedSlots : Array Nat := #[]
+  /-- Overflow map for `eid.raw >= stateIndexSlotCap`. -/
+  effectCreatedOverflow : Std.HashMap EffectId Nat := {}
+  /-- Half-open `(startIdx, endIdx)` slices in `Game.events` indexed by `turn`. -/
+  turnRanges : Array (Nat × Nat) := #[]
+  /-- True while every recorded event had `e.turn >= maxRecordedTurn`. -/
+  turnsMonotonic : Bool := true
+  /-- Highest `e.turn` observed in `Game.events` while monotonic. -/
+  maxRecordedTurn : Nat := 0
+  /-- Expected `events.size` when event indices were last synced. -/
+  indexedEventsSize : Nat := 0
+deriving Inhabited
+
+instance : BEq StateIndex where
+  beq _ _ := true
+
+namespace StateIndex
+
+private def setSlot (slots : Array Nat) (raw val : Nat) : Array Nat :=
+  if raw < slots.size then
+    slots.set! raw val
+  else if val == 0 then
+    slots
+  else
+    let grown := slots ++ Array.replicate (raw + 1 - slots.size) 0
+    grown.set! raw val
+
+@[inline] def findObjIdx? (ix : StateIndex) (id : ObjectId) : Option Nat :=
+  let raw := id.raw
+  if raw < stateIndexSlotCap then
+    if h : raw < ix.objSlots.size then
+      let v := ix.objSlots[raw]
+      if v == 0 then none else some (v - 1)
+    else none
+  else
+    ix.objOverflow.get? id
+
+@[inline] def effectCreatedIdx? (ix : StateIndex) (eid : EffectId) : Option Nat :=
+  let raw := eid.raw
+  if raw < stateIndexSlotCap then
+    if h : raw < ix.effectCreatedSlots.size then
+      let v := ix.effectCreatedSlots[raw]
+      if v == 0 then none else some (v - 1)
+    else none
+  else
+    ix.effectCreatedOverflow.get? eid
+
+private def setObjIdx (ix : StateIndex) (id : ObjectId) (idx? : Option Nat) : StateIndex :=
+  let raw := id.raw
+  if raw < stateIndexSlotCap then
+    let v := match idx? with | some i => i + 1 | none => 0
+    { ix with objSlots := setSlot ix.objSlots raw v }
+  else
+    match idx? with
+    | some i => { ix with objOverflow := ix.objOverflow.insert id i }
+    | none => { ix with objOverflow := ix.objOverflow.erase id }
+
+private def addZoneId (ix : StateIndex) (id : ObjectId) : Zone → StateIndex
+  | .battlefield => { ix with battlefieldIds := ix.battlefieldIds.push id }
+  | .stack => { ix with stackIds := ix.stackIds.push id }
+  | .exile => { ix with exileIds := ix.exileIds.push id }
+  | .command => { ix with commandIds := ix.commandIds.push id }
+  | .ante => { ix with anteIds := ix.anteIds.push id }
+  | .outside _ => { ix with outsideIds := ix.outsideIds.push id }
+  | .library _ | .hand _ | .graveyard _ => ix
+
+private def eraseZoneId (arr : Array ObjectId) (id : ObjectId) : Array ObjectId :=
+  match arr.findIdx? (· == id) with
+  | some i => arr.eraseIdx! i
+  | none => arr
+
+private def removeZoneId (ix : StateIndex) (id : ObjectId) : Zone → StateIndex
+  | .battlefield => { ix with battlefieldIds := eraseZoneId ix.battlefieldIds id }
+  | .stack => { ix with stackIds := eraseZoneId ix.stackIds id }
+  | .exile => { ix with exileIds := eraseZoneId ix.exileIds id }
+  | .command => { ix with commandIds := eraseZoneId ix.commandIds id }
+  | .ante => { ix with anteIds := eraseZoneId ix.anteIds id }
+  | .outside _ => { ix with outsideIds := eraseZoneId ix.outsideIds id }
+  | .library _ | .hand _ | .graveyard _ => ix
+
+/-- Update `ix` after pushing a new object `o` at `idx = prevObjsSize`. -/
+def recordInsert (ix : StateIndex) (o : GameObject) (idx : Nat) : StateIndex :=
+  let ix := ix.setObjIdx o.id (some idx)
+  let ix := ix.addZoneId o.id o.zone
+  { ix with objCount := idx + 1 }
+
+/-- Update `ix` after replacing `oldObj` at `idx` with `newObj` (preserving `objects.size`). -/
+def recordReplace (ix : StateIndex) (oldObj newObj : GameObject) (idx : Nat) : StateIndex :=
+  let ix :=
+    if oldObj.id == newObj.id then ix
+    else (ix.setObjIdx oldObj.id none).setObjIdx newObj.id (some idx)
+  if oldObj.id == newObj.id && oldObj.zone == newObj.zone then ix
+  else (ix.removeZoneId oldObj.id oldObj.zone).addZoneId newObj.id newObj.zone
+
+/-- Update `ix` after erasing `oldObj` at `k` from `objects`, given the post-erase `objs'`. -/
+def recordRemove (ix : StateIndex) (oldObj : GameObject) (k : Nat) (objs' : Array GameObject) :
+    StateIndex := Id.run do
+  let mut cur := (ix.setObjIdx oldObj.id none).removeZoneId oldObj.id oldObj.zone
+  for j in [k:objs'.size] do
+    cur := cur.setObjIdx objs'[j]!.id (some j)
+  return { cur with objCount := objs'.size }
+
+/-- Rebuild only the object and zone lookup tables from `objs`, preserving event caches. -/
+def rebuildObjects (ix : StateIndex) (objs : Array GameObject) : StateIndex := Id.run do
+  let mut maxRaw := 0
+  for o in objs do
+    if o.id.raw < stateIndexSlotCap && o.id.raw + 1 > maxRaw then
+      maxRaw := o.id.raw + 1
+  let mut slots := Array.replicate maxRaw 0
+  let mut overflow : Std.HashMap ObjectId Nat := {}
+  let mut bf : Array ObjectId := #[]
+  let mut stk : Array ObjectId := #[]
+  let mut ex : Array ObjectId := #[]
+  let mut cmd : Array ObjectId := #[]
+  let mut ant : Array ObjectId := #[]
+  let mut out : Array ObjectId := #[]
+  for i in [0:objs.size] do
+    let o := objs[i]!
+    if o.id.raw < stateIndexSlotCap then
+      slots := slots.set! o.id.raw (i + 1)
+    else
+      overflow := overflow.insert o.id i
+    match o.zone with
+    | .battlefield => bf := bf.push o.id
+    | .stack => stk := stk.push o.id
+    | .exile => ex := ex.push o.id
+    | .command => cmd := cmd.push o.id
+    | .ante => ant := ant.push o.id
+    | .outside _ => out := out.push o.id
+    | _ => pure ()
+  return { ix with
+    objSlots := slots
+    objOverflow := overflow
+    objCount := objs.size
+    battlefieldIds := bf
+    stackIds := stk
+    exileIds := ex
+    commandIds := cmd
+    anteIds := ant
+    outsideIds := out }
+
+/-- Record one newly appended `GameEvent` at index `evIdx`. -/
+def recordEvent (ix : StateIndex) (e : GameEvent) (evIdx : Nat) : StateIndex :=
+  let ix :=
+    match e.change with
+    | .rules (.continuousEffect (.created eid _)) =>
+      let raw := eid.raw
+      if raw < stateIndexSlotCap then
+        { ix with effectCreatedSlots := setSlot ix.effectCreatedSlots raw (evIdx + 1) }
+      else
+        { ix with effectCreatedOverflow := ix.effectCreatedOverflow.insert eid evIdx }
+    | _ => ix
+  let t := e.turn
+  if evIdx == 0 then
+    let tr := (Array.replicate (t + 1) (0, 0)).set! t (0, 1)
+    { ix with
+      turnRanges := tr
+      turnsMonotonic := true
+      maxRecordedTurn := t
+      indexedEventsSize := 1 }
+  else if ix.turnsMonotonic && t >= ix.maxRecordedTurn then
+    if t == ix.maxRecordedTurn then
+      let tr :=
+        if h : t < ix.turnRanges.size then
+          let (lo, _) := ix.turnRanges[t]
+          ix.turnRanges.set! t (lo, evIdx + 1)
+        else
+          (ix.turnRanges ++ Array.replicate (t + 1 - ix.turnRanges.size) (evIdx, evIdx)).set! t (evIdx, evIdx + 1)
+      { ix with turnRanges := tr, indexedEventsSize := evIdx + 1 }
+    else
+      let tr :=
+        if t < ix.turnRanges.size then
+          ix.turnRanges.set! t (evIdx, evIdx + 1)
+        else
+          (ix.turnRanges ++ Array.replicate (t + 1 - ix.turnRanges.size) (evIdx, evIdx)).set! t (evIdx, evIdx + 1)
+      { ix with
+        turnRanges := tr
+        maxRecordedTurn := t
+        indexedEventsSize := evIdx + 1 }
+  else
+    { ix with
+      turnsMonotonic := false
+      indexedEventsSize := evIdx + 1 }
+
+/-- Reset event-derived caches (used when `events` is cleared, e.g. `quiet`). -/
+def clearEventCaches (ix : StateIndex) : StateIndex :=
+  { ix with
+    effectCreatedSlots := #[]
+    effectCreatedOverflow := {}
+    turnRanges := #[]
+    turnsMonotonic := true
+    maxRecordedTurn := 0
+    indexedEventsSize := 0 }
+
+/-- Adjust event-derived caches in $O(1)$ amortized time when `events` is truncated
+to `newSize ≤ ix.indexedEventsSize`. Stale `effectCreated*` entries with `idx ≥ newSize`
+are harmless because readers check `idx < g.events.size`. -/
+def truncateEvents (ix : StateIndex) (newSize : Nat) : StateIndex :=
+  if newSize == ix.indexedEventsSize then ix
+  else if newSize == 0 then ix.clearEventCaches
+  else if !ix.turnsMonotonic || newSize > ix.indexedEventsSize then
+    { ix with indexedEventsSize := 0 }
+  else Id.run do
+    let mut tr := ix.turnRanges
+    let mut i := tr.size
+    let mut newMax := 0
+    while i > 0 do
+      i := i - 1
+      let (lo, hi) := tr[i]!
+      if hi > newSize then
+        if lo >= newSize then
+          tr := tr.set! i (0, 0)
+        else
+          tr := tr.set! i (lo, newSize)
+          newMax := i
+          break
+      else if hi > lo then
+        newMax := i
+        break
+    return { ix with
+      turnRanges := tr
+      maxRecordedTurn := newMax
+      indexedEventsSize := newSize }
+
+/-- Rebuild event-derived caches from `evs`, preserving object/zone indices. -/
+def rebuildEvents (ix : StateIndex) (evs : Array GameEvent) : StateIndex := Id.run do
+  let mut cur := ix.clearEventCaches
+  for i in [0:evs.size] do
+    cur := cur.recordEvent evs[i]! i
+  return cur
+
+end StateIndex
+
+/-- Core game state shared between `Game` and `ProposalCheckpoint` so
+CR 734.1 checkpoints capture and restore authoritative state without field
+duplication or manual marshaling. -/
+structure CoreGameState where
+  players : Array Player := #[]
+  objects : Array GameObject := #[]
+  /-- Derived $O(1)$ object, zone, effect-timestamp, and per-turn event indices. -/
+  stateIndex : StateIndex := {}
+  stack : Array StackEntry := #[]
+  activePlayer : PlayerId := ⟨0⟩
+  priority : PlayerId := ⟨0⟩
+  step : Step := .untap
+  turnNumber : Nat := 1
+  startingPlayer : PlayerId := ⟨0⟩
+  isFirstTurn : Bool := true
+  pending : Pending := .none
+  nextObjectId : Nat := 0
+  /-- Next unique effect identifier (CR 610 / 611), independent of `nextObjectId`. -/
+  nextEffectId : Nat := 0
+  /-- Next unique batch identifier for simultaneous rules events (CR 603.2c / 608.2c / 704.3). -/
+  nextBatchId : Nat := 0
+  /-- Active batch `(batchId, sharedCause?)` while recording simultaneous rules events. -/
+  currentBatch : Option (BatchId × Option EventCause) := none
+  /-- Pre-batch state captured when an outermost rules-event batch opens so it can
+  close and evaluate CR 603.10 look-back triggers after `Pending.chooseReplacement` finishes. -/
+  openBatch : OpenBatchSnapshot := {}
+  /-- Active continuous effects paired with their unique `EffectId` (CR 611). -/
+  activeEffects : Array (EffectId × ContinuousEffectSpec) := #[]
+  timestamp : Nat := 0
+  /-- Pre-game `--norandom` continuation state (CR 103.1–103.5). -/
+  pregameRandom : PregameRandom := .none
+  result : Option GameResult := none
+  log : Array String := #[]
+  format : Format := .constructed
+  /-- CR 903.12 Brawl option (free first mulligan, CR 103.5c / 903.12g). -/
+  brawl : Bool := false
+  consecutivePasses : Nat := 0
+  /-- Set when CR 514.3a grants priority during the current cleanup step. -/
+  cleanupGivesPriority : Bool := false
+  /-- Spell or ability proposed and waiting for mana abilities / payment
+  (CR 601.2f–h / 602.2b). -/
+  proposedSpell : Option ProposedSpell := none
+  /-- Opening hands are kept and a “may begin on the battlefield” choice is
+  still unfinished. The first turn starts when that choice ends. -/
+  awaitingOpeningBegin : Bool := false
+  /-- Players still to declare keep-or-mulligan in the current CR 103.5 round. -/
+  mulliganToDeclare : Array PlayerId := #[]
+  /-- Players who declared they will mulligan this round; taken together after
+  every remaining player has declared (CR 103.5). -/
+  willMulligan : Array PlayerId := #[]
+  /-- Players who still must put cards on the bottom after simultaneous mulligans. -/
+  mulliganToBottom : Array PlayerId := #[]
+  /-- Combat damage assigned this step and not yet dealt (CR 510.1 / 510.2). -/
+  assignedCombatDamage : Array CreatureCombatAssignment := #[]
+  /-- Partial blocker combat damage assignments accumulated across defending players in APNAP order (CR 510.1d / 802.5). -/
+  pendingBlockerAssignments : Array CreatureCombatAssignment := #[]
+  /-- Defending players who still must declare blockers, in APNAP order
+  (CR 509.1 / 802). -/
+  blockersQueue : Array PlayerId := #[]
+  /-- Triggered abilities waiting to be put onto the stack the next time a
+  player would receive priority (CR 603.3 / 603.3b). Distinguished by
+  `WaitingTrigger.pattern`. -/
+  waitingTriggers : Array WaitingTrigger := #[]
+  /-- Exiled `ObjectId`s linked via CR 610.3 “until ~ leaves” waiting to return
+  once the enclosing departure batch closes. -/
+  queuedLinkedExile : Array ObjectId := #[]
+  /-- Exiled `ObjectId`s whose `.playFromExile` continuous effect expired and are
+  pending a post-transition playability check before logging expiration (CR 611.2). -/
+  pendingPfeCheck : Array ObjectId := #[]
+  /-- It is night (CR 732 / 702.145). Used by Nick Fury / daybound (MSH 191). -/
+  isNight : Bool := false
+  /-- Stack of mid-resolution continuation frames (CR 608.2). Top of stack
+  is `continuations.back?.getD {}`. -/
+  continuations : Array ContinuationFrame := #[]
+  /-- Unified LIFO stack of pending work, suspended interpreter states,
+  delimited CR 734.1 proposal scopes, SBA/leave fixpoints, and explicit
+  control-flow drivers stepped by `Trampoline.runUntilIdleOrPrompt`. -/
+  tasks : Array TaskFrame := #[]
+  /-- Ordered `ReplacementId` preferences supplied by players via `chooseReplacement`
+  (CR 616.1); consulted by the replacement/prevention loop when multiple
+  candidates tie in the lowest applicable priority tier (CR 616.1a–e). -/
+  replacementOrder : Array ReplacementId := #[]
+  /-- True while a spell is being cast from the top of a library
+  (Elven Chorus cannot show the new top until that finishes). -/
+  castingFromTop : Bool := false
+  /-- Delayed triggered abilities waiting for their trigger condition (CR 603.7). -/
+  delayedTriggers : Array DelayedTrigger := #[]
+  /-- Extra turns to take before the next player in turn order (Kang), each paired
+  with the `EventCause` that created it (CR 500.7 / 800.4a). -/
+  extraTurns : Array QueuedExtraTurn := #[]
+  /-- Extra combat phases still to begin after the current combat (Hulk enrage). -/
+  additionalCombatPhases : Nat := 0
+  /-- Extra `[combat, main]` pairs scheduled after the first postcombat main phase
+  (CR 500.8, e.g. World at War); each `Bool` records `untapAttackedAtStart`. -/
+  scheduledPostMainCombats : Array Bool := #[]
+  /-- Extra `[combat, main]` pairs scheduled after the current main phase
+  (CR 500.8, e.g. Own the Day); each `Bool` records `untapAttackedAtStart`. -/
+  pendingAfterCurrentMainCombats : Array Bool := #[]
+  /-- Extra main phases owed immediately after the current/upcoming combat phase. -/
+  pendingExtraMainAfterCombat : Nat := 0
+  /-- Set once the turn's first postcombat main phase ends (World at War ruling). -/
+  firstPostcombatMainEnded : Bool := false
+  /-- True until the turn's regular combat phase has begun (CR 505 / 500.8). -/
+  regularCombatPending : Bool := true
+  /-- True when the entering extra combat phase must untap all creatures that attacked this turn. -/
+  extraCombatUntapAttacked : Bool := false
+deriving Inhabited, BEq
+
+/-- Pre-proposal game checkpoint for CR 734.1 reversal, paired with the length
+of `Game.events` immediately before the proposal began so speculative proposal
+and mana-ability events can be truncated cleanly. -/
+structure ProposalCheckpoint where
+  eventsSize : Nat := 0
+  state : CoreGameState := {}
+deriving Inhabited, BEq
+
+structure Game extends CoreGameState where
+  openBatchSuppressInteractive : Bool := false
+  /-- Transient insertion base on `g.tasks` active only during a synchronous
+  trampoline step or player action (`withFreshTaskScope`); always `none` at rest. -/
+  taskInsertBase : Option Nat := none
+  /-- Transient stack of active trampoline protected-prefix depths (`stopDepth`),
+  maintained live across every task-stack mutation and checkpoint restoration;
+  always `#[]` at rest. -/
+  taskStopDepths : Array Nat := #[]
+  /-- Pre-proposal checkpoints paired by `eventsSize` with active
+  `TaskFrame.proposalScope` frames on `g.tasks` (CR 734.1). -/
+  proposalCheckpoints : Array ProposalCheckpoint := #[]
+  /-- State changes that happened this game, oldest first (CR 603.2 / 614.1).
+  Conditions ask this log whether an action happened. Triggers and
+  replacement effects match the same events. A replaced change is not
+  recorded (CR 614.6). -/
+  events : Array GameEvent := #[]
+deriving Inhabited, BEq
+
+/-- Pre-batch game state snapshot for CR 603.10 look-back trigger evaluation. -/
+abbrev GameSnapshot := Game
+
+namespace Game
+
+/-- True while a suppressed CR 734.1 checkpoint replay frame is active on `g.tasks`. -/
+@[inline] def suppressInteractiveReplay (g : Game) : Bool :=
+  g.tasks.any TaskFrame.hasSuppressedCheckpointReplay
+
+/-- True while any explicit control-flow owner (priority, turn, ward, or concede)
+is active on `g.tasks`. -/
+@[inline] def hasControlOwner (g : Game) : Bool :=
+  g.tasks.any TaskFrame.isControlOwner
+
+/-- True while any `.driver` frame (including `.finishResolution`) is on `g.tasks`. -/
+@[inline] def hasDriver (g : Game) : Bool :=
+  g.tasks.any TaskFrame.isDriver
+
+/-- True while any delimited CR 734.1 `.proposalScope` frame is on `g.tasks`. -/
+@[inline] def hasProposalScope (g : Game) : Bool :=
+  g.tasks.any TaskFrame.isProposalScope
+
+/-- Topmost (innermost) delimited `.proposalScope` frame on `g.tasks`. -/
+def currentProposalScope? (g : Game) : Option (Nat × PlayerId × ProposalCompleteStep) :=
+  g.tasks.findSomeRev? fun
+    | .proposalScope evSz caster onComplete => some (evSz, caster, onComplete)
+    | _ => none
+
+/-- Look up the `ProposalCheckpoint` paired with `.proposalScope evSz ..`. -/
+def proposalCheckpointFor? (g : Game) (evSz : Nat) : Option ProposalCheckpoint :=
+  g.proposalCheckpoints.findSomeRev? fun c =>
+    if c.eventsSize == evSz then some c else none
+
+/-- Active innermost CR 734.1 `ProposalCheckpoint`, if any `.proposalScope` is open. -/
+def currentProposalCheckpoint? (g : Game) : Option ProposalCheckpoint :=
+  g.currentProposalScope?.bind fun (evSz, _, _) => g.proposalCheckpointFor? evSz
+
+/-- Number of open `.proposalScope` frames on `g.tasks`. -/
+def proposalScopeCount (g : Game) : Nat :=
+  g.tasks.foldl (fun n f => if f.isProposalScope then n + 1 else n) 0
+
+/-- True when the innermost open `.proposalScope` is a mana ability (CR 605.3). -/
+def isTopProposalScopeMana (g : Game) : Bool :=
+  match g.currentProposalScope? with
+  | some (_, _, .manaAbility _) => true
+  | _ => false
+
+/-- True when the innermost open `.proposalScope` is a mana ability nested inside
+an enclosing proposal scope (CR 601.2 / 602.2 / 605.3 / 734.1). -/
+def isNestedManaProposalScope (g : Game) : Bool :=
+  g.isTopProposalScopeMana && g.proposalScopeCount ≥ 2
+
+/-- True when a mana-ability `.proposalScope` is currently active (nested or standalone). -/
+@[inline] def hasActiveManaProposalScope (g : Game) : Bool :=
+  g.isTopProposalScopeMana
+
+/-- The active spell/ability `.proposalScope` targeted by an aborted proposal
+rewind: skips one nested mana-ability scope when `g.isNestedManaProposalScope`
+holds, otherwise returns `g.currentProposalScope?`. -/
+def targetProposalScope? (g : Game) : Option (Nat × PlayerId × ProposalCompleteStep) :=
+  if g.isNestedManaProposalScope then Id.run do
+    let mut seenTop := false
+    let mut i := g.tasks.size
+    while i > 0 do
+      i := i - 1
+      match g.tasks[i]! with
+      | .proposalScope evSz caster onComplete =>
+        if seenTop then return some (evSz, caster, onComplete)
+        else seenTop := true
+      | _ => pure ()
+    return g.currentProposalScope?
+  else
+    g.currentProposalScope?
+
+/-- The `ProposalCheckpoint` paired with `g.targetProposalScope?`. -/
+def targetProposalCheckpoint? (g : Game) : Option ProposalCheckpoint :=
+  g.targetProposalScope?.bind fun (evSz, _, _) => g.proposalCheckpointFor? evSz
+
+/-- Whether `g.currentBatch` is the pre-existing open batch recorded on
+`g.targetProposalCheckpoint?`. -/
+def isPreProposalCheckpointBatch (g : Game) : Bool :=
+  match g.currentBatch, g.targetProposalCheckpoint? with
+  | some (curBid, _), some ckpt => ckpt.state.currentBatch.map Prod.fst == some curBid
+  | _, _ => false
+
+/-- Topmost suspended `InterpState` on `g.tasks`, if any. -/
+def topInterp? (g : Game) : Option InterpState :=
+  g.tasks.findSomeRev? fun | .interp st => some st | _ => none
+
+/-- Capture the current pre-batch board snapshot together with its event-log index. -/
+@[inline] def captureOpenBatchSnapshot (g : Game) : OpenBatchSnapshot :=
+  { objects := g.objects
+    players := g.players
+    effects := g.activeEffects
+    pending := g.pending
+    stack := g.stack
+    startIdx? := some g.events.size }
+
+/-- Project `snap` onto `g` to form a pre-batch `GameSnapshot`. -/
+@[inline] def withOpenBatchSnapshot (g : Game) (snap : OpenBatchSnapshot := g.openBatch)
+    (eventsEnd? : Option Nat := none) : Game :=
+  let evs :=
+    match eventsEnd? with
+    | some n => g.events.extract 0 (min n g.events.size)
+    | none => g.events
+  let ix0 := g.stateIndex.rebuildObjects snap.objects
+  let ix :=
+    if evs.size == g.events.size then ix0
+    else ix0.truncateEvents evs.size
+  { g with
+    objects := snap.objects
+    stateIndex := ix
+    players := snap.players
+    activeEffects := snap.effects
+    pending := snap.pending
+    stack := snap.stack
+    openBatchSuppressInteractive := false
+    taskInsertBase := none
+    taskStopDepths := #[]
+    events := evs }
+
+/-- Top continuation frame, or `{}` when no frame has been pushed yet. -/
+@[inline] def topFrame (g : Game) : ContinuationFrame :=
+  g.continuations.back?.getD {}
+
+/-- Update the top continuation frame when an active frame is on `g.continuations`. -/
+@[inline] def modifyTopFrame (g : Game) (f : ContinuationFrame → ContinuationFrame) : Game :=
+  match g.continuations.back? with
+  | none => g
+  | some top => { g with continuations := g.continuations.pop.push (f top) }
+
+@[inline] def pendingDrawAfterScry (g : Game) := g.topFrame.pendingDrawAfterScry
+@[inline] def recentTokenIds (g : Game) := g.topFrame.recentTokenIds
+@[inline] def pendingFreeCopies (g : Game) := g.topFrame.pendingFreeCopies
+@[inline] def pendingMayCastFromExile (g : Game) := g.topFrame.pendingMayCastFromExile
+@[inline] def pendingMayCastSpec (g : Game) := g.topFrame.pendingMayCastSpec
+@[inline] def postCastCleanup (g : Game) := g.topFrame.postCastCleanup
+@[inline] def surveilReturnMvAtMost (g : Game) := g.topFrame.surveilReturnMvAtMost
+@[inline] def conniveSource (g : Game) := g.topFrame.conniveSource
+@[inline] def thirstDiscardsLeft (g : Game) := g.topFrame.thirstDiscardsLeft
+@[inline] def thirstDiscardType (g : Game) := g.topFrame.thirstDiscardType
+@[inline] def pendingDiscardsLeft (g : Game) := g.topFrame.pendingDiscardsLeft
+@[inline] def discardCountPerPlayer (g : Game) := g.topFrame.discardCountPerPlayer
+@[inline] def discardBatch (g : Game) := g.topFrame.discardBatch
+@[inline] def stagedAttackTokenBatches (g : Game) := g.topFrame.stagedAttackTokenBatches
+@[inline] def resolvingContext (g : Game) := g.topFrame.resolvingContext
+@[inline] def stashedCause (g : Game) := g.topFrame.stashedCause
+@[inline] def resolvingSpell (g : Game) : Option ObjectId :=
+  g.continuations.reverse.findSome? (·.resolvingSpell)
+@[inline] def resolvingAbility (g : Game) : Option ObjectId :=
+  g.continuations.reverse.findSome? (·.resolvingAbility)
+@[inline] def resolvingModes (g : Game) : Option (Array Nat) :=
+  g.topFrame.resolvingModes
+@[inline] def resolvingDivision (g : Game) := g.topFrame.resolvingDivision
+@[inline] def resolvingSkippedSlots (g : Game) := g.topFrame.resolvingSkippedSlots
+@[inline] def afterRandom (g : Game) := g.topFrame.afterRandom
+@[inline] def resolutionFinish (g : Game) := g.topFrame.resolutionFinish
+@[inline] def pendingResolvedEvent (g : Game) := g.topFrame.pendingResolvedEvent
+@[inline] def currentStepEnv (g : Game) : Array (VarId × StepOutcome) := g.topFrame.stepEnv
+@[inline] def extraTurnPlayers (g : Game) : Array PlayerId := g.extraTurns.map (·.player)
+
+end Game
+
+namespace Status
+
+/-- Apply one `CounterDelta` of `kind` directly to `s` (CR 122.1). -/
+def applyCounterDelta (s : Status) (kind : CounterKind) (delta : CounterDelta) : Status :=
+  match delta with
+  | .put n =>
+    { s with counters := s.counters.add kind n }
+  | .removed n =>
+    { s with counters := s.counters.sub kind n }
+
+end Status
+
+namespace GameObject
+
+/-- Apply one `ObjectChange` in isolation (CR 109 / 607). -/
+def applyChange (o : GameObject) (c : ObjectChange) : GameObject :=
+  match c with
+  | .abilityEffect v => { o with abilityEffect := v }
+  | .linkedExile v => { o with linkedExile := v }
+  | .pushLinkedExile id => { o with linkedExile := o.linkedExile.push id }
+  | .returnToZone v => { o with returnToZone := v }
+  | .leaveTriggerExile v => { o with leaveTriggerExile := v }
+  | .pushLeaveTriggerExile id => { o with leaveTriggerExile := o.leaveTriggerExile.push id }
+  | .linkedObjects v => { o with linkedObjects := v }
+  | .pushLinkedObject id =>
+    if o.linkedObjects.contains id then o
+    else { o with linkedObjects := o.linkedObjects.push id }
+  | .exiledBy v => { o with exiledBy := v }
+
+end GameObject
+
+namespace Player
+
+/-- Apply one `PlayerChange` in isolation (CR 102 / 103). -/
+def applyChange (pl : Player) (c : PlayerChange) : Player :=
+  match c with
+  | .mulligansTaken v => { pl with mulligansTaken := v }
+  | .keptOpeningHand v => { pl with keptOpeningHand := v }
+  | .sideboard v => { pl with sideboard := v }
+
+end Player
+
+namespace ProposedSpell
+
+/-- Apply one `ProposalChange` in isolation (CR 601.2f–h). -/
+def applyChange (p : ProposedSpell) (c : ProposalChange) : ProposedSpell :=
+  match c with
+  | .cost v => { p with cost := v }
+  | .reduceCostBy mc => { p with cost := p.cost.reduceByCost mc }
+  | .tapped v => { p with tapped := v }
+  | .pushTapped id => { p with tapped := p.tapped.push id }
+  | .needsSacrificeOther v => { p with needsSacrificeOther := v }
+  | .needsDiscardCard v => { p with needsDiscardCard := v }
+  | .chosenAltCast v => { p with chosenAltCast := v }
+  | .morphAnnounced v => { p with morphAnnounced := v }
+  | .impendingAnnounced v => { p with impendingAnnounced := v }
+  | .kicked v => { p with kicked := v }
+  | .kickerAnnounced v => { p with kickerAnnounced := v }
+  | .timesKicked n => { p with timesKicked := n, kicked := n > 0 }
+  | .timesSquad n => { p with timesSquad := n }
+  | .squadAnnounced v => { p with squadAnnounced := v }
+  | .timesReplicate n => { p with timesReplicate := n }
+  | .replicateAnnounced v => { p with replicateAnnounced := v }
+  | .giftTo v => { p with giftTo := v }
+  | .giftAnnounced v => { p with giftAnnounced := v }
+  | .teamworkPaid v => { p with teamworkPaid := v }
+  | .teamworkAnnounced v => { p with teamworkAnnounced := v }
+  | .teamworkCreatures v => { p with teamworkCreatures := v }
+  | .teamworkNeed v => { p with teamworkNeed := v }
+  | .additionalGeneric v => { p with additionalGeneric := v }
+  | .needsBehold v => { p with needsBehold := v }
+  | .payLife v => { p with payLife := v }
+  | .alternativeCost v => { p with alternativeCost := v }
+  | .origPerm v => { p with origPerm := v }
+  | .loyaltyPaid v => { p with loyaltyPaid := v }
+  | .choiceCostPaid v => { p with choiceCostPaid := v }
+
+end ProposedSpell
+
+namespace Game
+
+/-- Update `p` in place if `p` is in `g.players`. -/
+def modifyPlayer (g : Game) (p : PlayerId) (f : Player → Player) : Game :=
+  if h : p.idx < g.players.size then
+    let pl := g.players[p.idx]
+    { g with players := g.players.set! p.idx (f pl) }
+  else g
+
+/-- Index of object `id` in `g.objects` in $O(1)$ via `g.stateIndex` (falling back
+to a linear scan only if `g.objects` was replaced externally without updating `stateIndex`). -/
+@[inline] def findObjectIdx? (g : Game) (id : ObjectId) : Option Nat :=
+  let ix := g.stateIndex
+  if ix.objCount == g.objects.size then
+    match ix.findObjIdx? id with
+    | some idx =>
+      if h : idx < g.objects.size then
+        if g.objects[idx].id == id then some idx
+        else g.objects.findIdx? (·.id == id)
+      else g.objects.findIdx? (·.id == id)
+    | none => none
+  else
+    g.objects.findIdx? (·.id == id)
+
+/-- Look up object `id` in $O(1)$ via `g.stateIndex`. -/
+@[inline] def findObject? (g : Game) (id : ObjectId) : Option GameObject :=
+  match g.findObjectIdx? id with
+  | some idx => g.objects[idx]?
+  | none => none
+
+/-- Update the object at array slot `i` when its `id` and `zone` are unchanged ($O(1)$,
+leaving `g.stateIndex` untouched). -/
+@[inline] def setObjectAt (g : Game) (i : Nat) (o : GameObject) : Game :=
+  { g with objects := g.objects.set! i o }
+
+/-- Replace `g.objects` with `objs` and rebuild the object/zone portion of `g.stateIndex`. -/
+def withObjects (g : Game) (objs : Array GameObject) : Game :=
+  { g with
+    objects := objs
+    stateIndex := g.stateIndex.rebuildObjects objs }
+
+/-- Insert `o` (or replace an existing object with the same `id`), keeping `g.stateIndex` synced. -/
+def putObject (g : Game) (o : GameObject) : Game :=
+  let g :=
+    if g.stateIndex.objCount == g.objects.size then g
+    else { g with stateIndex := g.stateIndex.rebuildObjects g.objects }
+  match g.findObjectIdx? o.id with
+  | some i =>
+    let oldObj := g.objects[i]!
+    { g with
+      objects := g.objects.set! i o
+      stateIndex := g.stateIndex.recordReplace oldObj o i }
+  | none =>
+    let idx := g.objects.size
+    { g with
+      objects := g.objects.push o
+      stateIndex := g.stateIndex.recordInsert o idx }
+
+/-- Remove object `id` from `g.objects` if present, preserving order and syncing `g.stateIndex`. -/
+def removeObjectById (g : Game) (id : ObjectId) : Game :=
+  let g :=
+    if g.stateIndex.objCount == g.objects.size then g
+    else { g with stateIndex := g.stateIndex.rebuildObjects g.objects }
+  match g.findObjectIdx? id with
+  | some k =>
+    let oldObj := g.objects[k]!
+    let objs' := g.objects.eraseIdx! k
+    { g with
+      objects := objs'
+      stateIndex := g.stateIndex.recordRemove oldObj k objs' }
+  | none => g
+
+/-- Remove `oldId` (if present) and append `fresh` at the end of `g.objects` (matching
+`(g.objects.filter (·.id != oldId)).push fresh` element-for-element while syncing `g.stateIndex`). -/
+def replaceObjectMoved (g : Game) (oldId : ObjectId) (fresh : GameObject) : Game :=
+  (g.removeObjectById oldId).putObject fresh
+
+/-- Replace existing object `oldId` in place with `fresh`, syncing `g.stateIndex` in place
+without scanning or copying `g.objects` (used for transient projections such as `afterSnap`). -/
+def swapObjectById (g : Game) (oldId : ObjectId) (fresh : GameObject) : Game :=
+  let g :=
+    if g.stateIndex.objCount == g.objects.size then g
+    else { g with stateIndex := g.stateIndex.rebuildObjects g.objects }
+  match g.findObjectIdx? oldId with
+  | some i =>
+    let oldObj := g.objects[i]!
+    { g with
+      objects := g.objects.set! i fresh
+      stateIndex := g.stateIndex.recordReplace oldObj fresh i }
+  | none => g.putObject fresh
+
+/-- Append `e` to `g.events` while keeping `g.stateIndex` effect-timestamp and
+per-turn event caches synchronized in $O(1)$. -/
+@[inline] def pushEvent (g : Game) (e : GameEvent) : Game :=
+  let idx := g.events.size
+  let evs := g.events.push e
+  let ix :=
+    if g.stateIndex.indexedEventsSize == idx then
+      g.stateIndex.recordEvent e idx
+    else
+      g.stateIndex.rebuildEvents evs
+  { g with events := evs, stateIndex := ix }
+
+/-- Half-open `[lo, hi)` event-index slice covering all events on `targetTurn` in $O(1)$
+when turns are monotonic, falling back to `(0, g.events.size)` otherwise. -/
+@[inline] def turnEventRange (g : Game) (targetTurn : Nat) : Nat × Nat :=
+  let ix := g.stateIndex
+  if ix.indexedEventsSize == g.events.size && ix.turnsMonotonic then
+    if h : targetTurn < ix.turnRanges.size then ix.turnRanges[targetTurn]
+    else (0, 0)
+  else
+    (0, g.events.size)
+
+/-- Objects currently in a non-player-owned zone (`battlefield`, `stack`, `exile`,
+`command`, `ante`, `outside`), iterated via `g.stateIndex` instead of scanning all
+`g.objects`. For `.battlefield`, includes phased-out permanents (callers check
+`isOnBattlefield` or `!o.status.phasedOut`). -/
+def zoneObjects (g : Game) (zk : ZoneKind) : Array GameObject :=
+  let ix := g.stateIndex
+  if ix.objCount == g.objects.size then
+    let ids? : Option (Array ObjectId) :=
+      match zk with
+      | .battlefield => some ix.battlefieldIds
+      | .stack => some ix.stackIds
+      | .exile => some ix.exileIds
+      | .command => some ix.commandIds
+      | .ante => some ix.anteIds
+      | .outside => some ix.outsideIds
+      | _ => none
+    match ids? with
+    | some ids =>
+      ids.filterMap fun id =>
+        match g.findObject? id with
+        | some o => if o.zone.kind == zk then some o else none
+        | none => none
+    | none =>
+      g.objects.filter (·.zone.kind == zk)
+  else
+    g.objects.filter (·.zone.kind == zk)
+
+/-- Non-control-dependent core of `durationActive` (CR 611.2). -/
+private def durationActiveCore (g : Game) (d : EffectDuration) : Bool :=
+  match d with
+  | .whileSourceOnBattlefield src =>
+    (g.findObject? src).any (·.isOnBattlefield)
+  | .whileTapped src =>
+    (g.findObject? src).any (fun o => o.isOnBattlefield && o.status.tapped)
+  | .untilSourceLeaves src =>
+    (g.findObject? src).any (fun o => o.zone == .battlefield)
+  | .whileSourceHasCounter src k =>
+    (g.findObject? src).any (fun o => o.isOnBattlefield && o.status.counterCount k > 0)
+  | .whileInZone oid z =>
+    (g.findObject? oid).any (fun o => o.zone == z)
+  | _ => true
+
+/-- Whether `d` is currently active in `g` (e.g. `.whileSourceOnBattlefield src`
+requires `src` to be phased in on the battlefield per CR 611.2b / 702.26f,
+whereas `.untilSourceLeaves src` stays active through phasing as long as `src`
+has not left the battlefield per CR 611.2a / 702.26d). -/
+def durationActive (g : Game) (d : EffectDuration) : Bool :=
+  match d with
+  | .whileControlledBy src ctrl =>
+    match g.findObject? src with
+    | none => false
+    | some o =>
+      if o.zone == .stack then
+        o.controller == some ctrl
+      else if !o.isOnBattlefield then false
+      else
+        let effCtrl := g.activeEffects.foldl (fun cur (_, eff) =>
+          match eff with
+          | .layered (.objects ids) (.control q) d' =>
+            if ids.contains src && g.durationActiveCore d' then some q else cur
+          | _ => cur) o.controller
+        effCtrl == some ctrl
+  | _ => g.durationActiveCore d
+
+/-- Whether an active continuous effect has exactly the payload `eff` (CR 611.2b / 702.26f). -/
+def hasActiveEffect (g : Game) (eff : ContinuousEffectSpec) : Bool :=
+  g.activeEffects.any (fun (_, e) => e == eff && g.durationActive e.duration)
+
+/-- All seats on `p`'s team in seat order, including `p` (CR 102.3 / 810.2 / 810.11). -/
+def teamMembers (g : Game) (p : PlayerId) : Array PlayerId := Id.run do
+  let n := g.players.size
+  if p.idx ≥ n then return #[p]
+  if !g.players.any (·.teammate.isSome) then return #[p]
+  let linked (a b : PlayerId) : Bool :=
+    a.idx < n && b.idx < n && a != b &&
+      (g.players[a.idx]!.teammate == some b || g.players[b.idx]!.teammate == some a)
+  let mut comp : Array PlayerId := #[p]
+  let mut idx := 0
+  while idx < comp.size do
+    let u := comp[idx]!
+    for pl in g.players do
+      if !comp.contains pl.id && linked u pl.id then
+        comp := comp.push pl.id
+    idx := idx + 1
+  return g.players.filterMap (fun pl => if comp.contains pl.id then some pl.id else none)
+
+/-- True when `a` and `b` are distinct Two-Headed Giant teammates (CR 102.3 / 810.2 / 810.11). -/
+def areTeammates (g : Game) (a b : PlayerId) : Bool :=
+  if a == b || !g.players.any (·.teammate.isSome) then false
+  else (g.teamMembers a).contains b
+
+/-- Total poison counters shared by `p`'s team (CR 810.10 / 810.10a,d). -/
+def teamPoison (g : Game) (p : PlayerId) : Nat :=
+  (g.teamMembers p).foldl (fun acc q =>
+    if h : q.idx < g.players.size then acc + g.players[q.idx].poison else acc) 0
+
+/-- Remove `id` from `zone`'s id list without recording an extra event. -/
+def stripFromZoneList (g : Game) (id : ObjectId) (zone : Zone) : Game :=
+  match zone with
+  | .library p => g.modifyPlayer p (fun pl => { pl with library := pl.library.filter (· != id) })
+  | .hand p => g.modifyPlayer p (fun pl => { pl with hand := pl.hand.filter (· != id) })
+  | .graveyard p => g.modifyPlayer p (fun pl => { pl with graveyard := pl.graveyard.filter (· != id) })
+  | .stack => { g with stack := g.stack.filter (·.objectId != id) }
+  | .battlefield | .exile | .command | .ante | .outside _ => g
+
+/-- Insert `id` into `dest`'s id list without recording an extra event. -/
+def insertIntoZoneList (g : Game) (id : ObjectId) (dest : Zone)
+    (libPos : Option LibraryPosition := none) : Game :=
+  match dest with
+  | .library p =>
+    g.modifyPlayer p (fun pl =>
+      let lib := pl.library.filter (· != id)
+      let lib' :=
+        match libPos with
+        | some .bottom => #[id] ++ lib
+        | some (.fromTop offset) =>
+          let split := lib.size - Nat.min offset lib.size
+          lib.extract 0 split ++ #[id] ++ lib.extract split lib.size
+        | some .top | some .shuffledIn | none => lib.push id
+      { pl with library := lib' })
+  | .hand p =>
+    g.modifyPlayer p (fun pl =>
+      let h := pl.hand.filter (· != id)
+      { pl with hand := h.push id })
+  | .graveyard p =>
+    g.modifyPlayer p (fun pl =>
+      let gy := pl.graveyard.filter (· != id)
+      { pl with graveyard := gy.push id })
+  | .stack | .battlefield | .exile | .command | .ante | .outside _ => g
+
+def adjustTokenCardDef (isTok : Bool) (p : CardDef) : CardDef :=
+  if isTok && !p.isToken then
+    { p with isToken := true, otherFace := p.otherFace.map ({ · with isToken := true }) }
+  else p
+
+/-- Active resolving source object id and controller, if a spell or ability is
+currently resolving (CR 608 / 610.1 / 113.8). -/
+def currentResolvingContext? (g : Game) : Option (Option ObjectId × Option PlayerId) :=
+  match g.resolvingSpell with
+  | some sid =>
+    match g.findObject? sid with
+    | some o => some (o.sourceId.orElse (fun _ => some o.id), o.controller)
+    | none => some (some sid, g.resolvingContext.map Prod.snd)
+  | none =>
+    match g.resolvingAbility.bind g.findObject? with
+    | some o => some (o.sourceId, o.controller)
+    | none =>
+      match g.resolvingContext with
+      | some (src, ctrl) => some (src, some ctrl)
+      | none =>
+        g.topInterp?.bind fun st =>
+          if st.ctx.oneShotEffectId.raw != 0 then some (st.ctx.sourceId, some st.ctx.controller)
+          else none
+
+/-- Populate a fresh `EffectId` (and fallback `source` / `controller` from the
+current resolving context) on `.oneShotEffect` inside `cause` (CR 610). -/
+def resolveOneShotCause (g : Game) : EventCause → EventCause × Option EffectId
+  | .oneShotEffect (some actualId) src ctrl =>
+    (.oneShotEffect (some actualId) src ctrl, some actualId)
+  | .oneShotEffect none src ctrl =>
+    let actualId : EffectId := ⟨g.nextEffectId⟩
+    let (defSrc, defCtrl) :=
+      match g.currentResolvingContext? with
+      | some (s, c) => (s, c)
+      | none => (none, none)
+    let src' := src.orElse (fun _ => defSrc)
+    let ctrl' := ctrl.orElse (fun _ => defCtrl)
+    (.oneShotEffect (some actualId) src' ctrl', some actualId)
+  | .replaced rep orig =>
+    let (orig', bumpId?) := g.resolveOneShotCause orig
+    (.replaced rep orig', bumpId?)
+  | c => (c, none)
+
+/-- Resolve an optional `EventCause` for a `Game` action helper:
+1. An explicit `some c` wins.
+2. Otherwise an active batch's cause (`g.currentBatch`) is reused so every
+   sub-event in the batch shares one cause / `EffectId` (CR 608.2c / 610).
+3. Otherwise if a spell or ability is actively resolving (`g.currentResolvingContext?`),
+   return `.oneShotEffect none ...` (whose `EffectId` is minted when recorded).
+4. Otherwise fall back to `defaultCause` without allocating an `EffectId`. -/
+def resolveOptionalCause (g : Game) (cause : Option EventCause := none)
+    (fallbackSrc : Option ObjectId := none)
+    (fallbackCtrl : Option PlayerId := none)
+    (defaultCause : EventCause := .gameRule .spellCast) : EventCause :=
+  match cause with
+  | some c => c
+  | none =>
+    match g.currentBatch with
+    | some (_, some bc) => bc
+    | _ =>
+      match g.currentResolvingContext? with
+      | some (s, c) =>
+        .oneShotEffect none (fallbackSrc.orElse (fun _ => s)) (c.orElse (fun _ => fallbackCtrl))
+      | none =>
+        defaultCause
+
+def object! (g : Game) (id : ObjectId) : GameObject :=
+  match g.findObject? id with
+  | some o => o
+  | none => panic! s!"missing object {id}"
+
+def over (g : Game) : Bool := g.result.isSome
+
+def player (g : Game) (p : PlayerId) : Player :=
+  g.players[p.idx]!
+
+def livingPlayers (g : Game) : Array Player :=
+  g.players.filter (fun pl => !pl.lost && !pl.leftTheGame)
+
+/-- True while `p` has neither lost nor left the game (CR 104 / 800.4). -/
+def stillInGame (g : Game) (p : PlayerId) : Bool :=
+  !(g.player p).lost && !(g.player p).leftTheGame
+
+/-- True when living player `p` is the active player or a teammate of the active
+player, i.e., it is `p`'s team's turn (CR 805.4a / 810.2). -/
+def isOnActiveTeam (g : Game) (p : PlayerId) : Bool :=
+  p.idx < g.players.size && g.stillInGame p &&
+    (g.activePlayer == p || g.areTeammates g.activePlayer p)
+
+/-- Legal only during the declare blockers step of the caster's (or shared team's) turn (CR 805.4a / 810.2). -/
+def canCastForSneak (g : Game) (p : PlayerId) : Bool :=
+  g.isOnActiveTeam p && g.step == .declareBlockers
+
+/-- Format a list of player seats' names with English conjunctions
+(`"A"`, `"A and B"`, `"A, B, and C"`). -/
+def formatPlayerNames (g : Game) (pids : Array PlayerId) : String :=
+  let names := pids.map (fun p => (g.player p).name)
+  match names.size with
+  | 0 => ""
+  | 1 => names[0]!
+  | 2 => s!"{names[0]!} and {names[1]!}"
+  | n =>
+    let prefixNames := (names.extract 0 (n - 1)).toList
+    s!"{String.intercalate ", " prefixNames}, and {names[n - 1]!}"
+
+/-- Format the win-the-game log message for one or more winning teammates
+(CR 104.1 / 810.8a / 810.11). -/
+def formatWinMessage (g : Game) (winners : Array PlayerId) : String :=
+  if winners.size ≤ 1 then
+    s!"{g.formatPlayerNames winners} wins the game"
+  else
+    s!"{g.formatPlayerNames winners} win the game"
+
+/-- Living opponents of `p` (CR 102.2 / 810). -/
+def livingOpponents (g : Game) (p : PlayerId) : Array Player :=
+  g.livingPlayers.filter (fun pl => pl.id != p && !g.areTeammates p pl.id)
+
+def battlefield (g : Game) : Array GameObject :=
+  (g.zoneObjects .battlefield).filter (!·.status.phasedOut)
+
+end Game
+end Mtg.Engine

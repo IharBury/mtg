@@ -3,7 +3,7 @@ import Mtg.Engine.Card.Ability
 import Mtg.Engine.Card.Effect
 import Mtg.Engine.Card.Parser.TextScan
 import Mtg.Engine.Card.Parser.Lexer
-import Mtg.Engine.Card.Parser.ExprGrammar
+import Mtg.Engine.Card.Parser.ExprNounValue
 import Mtg.Engine.Card.Parser.TargetGrammar
 import Mtg.Engine.Card.Parser.CostKeywordGrammar
 import Mtg.Engine.Card.Parser.ManaGrammar

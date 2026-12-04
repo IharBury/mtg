@@ -1,0 +1,227 @@
+import Mtg.Engine.Card.Parser.ExprNounValue
+
+/-!
+# Stage-4 Duration & Turn-History Grammar (`ExprDurationHistory`)
+
+Compositional Oracle parsers for `EventHistoryPred` (`parseTurnHistory?`) and
+`DurationExpr` (`parseDuration`, CR 611.2a–b), decoupled from the noun/value
+and condition grammars.
+-/
+
+namespace Mtg.Engine.Parser
+
+open Mtg.Engine
+open Mtg.Engine.OracleNorm
+
+/-- Parse a turn-history condition clause ending in `"this turn"` or `"last turn"`. -/
+def parseTurnHistory? (raw : String) : Option EventHistoryPred := Id.run do
+  let sl := LowerSlice.ofClean raw
+  let low := sl.low
+  if low == "you've scried this turn" || low == "you scried this turn" then
+    return some (.scriedThisTurn .you)
+  if low == "you've surveilled this turn" || low == "you surveilled this turn" then
+    return some (.surveilledThisTurn .you)
+  if let some pre := sl.dropSuffixLow? " scried this turn" then
+    if let some pf := parsePlayerFilter? pre then return some (.scriedThisTurn pf)
+  if let some pre := sl.dropSuffixLow? " surveilled this turn" then
+    if let some pf := parsePlayerFilter? pre then return some (.surveilledThisTurn pf)
+
+  let (body0, isLastTurn) ←
+    match sl.dropSuffixLow? " last turn" with
+    | some b => (b, true)
+    | none =>
+      match sl.dropSuffixLow? " this turn" with
+      | some b => (b, false)
+      | none => return none
+  let body :=
+    let b1 :=
+      match dropPrefixCI? body0 "you've " with
+      | some r => "you " ++ r
+      | none =>
+        match dropPrefixCI? body0 "you have " with
+        | some r => "you " ++ r
+        | none => body0
+    b1.replace " drawn " " drew "
+  let bSl := LowerSlice.of body
+  let wrap (who : PlayerFilter) (pat : EventPattern) : EventHistoryPred :=
+    if isLastTurn then .eventOccurredLastTurn who pat else .eventOccurredThisTurn who pat
+
+  if let some npStr := bSl.dropSuffixLow? " died" then
+    if let some (cntStr, restNp) := splitFirstCI? npStr " or more " then
+      match parseNatWord? cntStr, parseNounPhrase restNp with
+      | some n, some np => return some (wrap .any (.permanentDied np.filter.pred n))
+      | _, _ => pure ()
+    return (parseNounPhrase npStr).map fun np => wrap .any (.permanentDied np.filter.pred 1)
+  if let some npStr := bSl.dropSuffixLow? " left the battlefield" then
+    return (parseNounPhrase npStr).map fun np => wrap .any (.permanentLeftBattlefield np.filter.pred)
+  if let some (npStr, underStr) := bSl.splitFirstLow? " entered under " false then
+    let whoStr := (dropSuffixCI? underStr "'s control").getD
+      ((dropSuffixCI? underStr " control").getD underStr)
+    match parseNounPhrase npStr, parsePlayerFilter? whoStr with
+    | some np, some pf => return some (wrap pf (.permanentEntered np.filter.pred))
+    | _, _ => pure ()
+  if let some (npStr, underStr) := bSl.splitFirstLow? " entered the battlefield under " false then
+    let whoStr := (dropSuffixCI? underStr "'s control").getD
+      ((dropSuffixCI? underStr " control").getD underStr)
+    match parseNounPhrase npStr, parsePlayerFilter? whoStr with
+    | some np, some pf => return some (wrap pf (.permanentEntered np.filter.pred))
+    | _, _ => pure ()
+  if let some npStr := bSl.dropSuffixLow? " entered the battlefield" then
+    return (parseNounPhrase npStr).map fun np => wrap .any (.permanentEntered np.filter.pred)
+  if let some npStr := bSl.dropSuffixLow? " entered" then
+    return (parseNounPhrase npStr).map fun np => wrap .any (.permanentEntered np.filter.pred)
+
+  if let some (whoStr, npStr) := bSl.splitFirstLow? " attacked with " false then
+    if let some pf := parsePlayerFilter? whoStr then
+      if let some (cntStr, restNp) := splitFirstCI? npStr " or more " then
+        match parseNatWord? cntStr, parseNounPhrase restNp with
+        | some n, some np => return some (wrap pf (.attackedWith np.filter.pred n))
+        | _, _ => pure ()
+      if let some np := parseNounPhrase npStr then
+        return some (wrap pf (.attackedWith np.filter.pred 1))
+  if let some whoStr := bSl.dropSuffixLow? " attacked" then
+    if let some pf := parsePlayerFilter? whoStr then
+      return some (wrap pf (.attackedWith .anyObject 1))
+
+  if let some (whoStr, npStr) := bSl.splitFirstLow? " cast " false then
+    match parsePlayerFilter? whoStr, parseNounPhrase npStr with
+    | some pf, some np =>
+      let sp := match np.filter.pred with
+        | .isKind .spell => .anyObject
+        | .all ps => ObjectPred.andAll (ps.filter (· != .isKind .spell))
+        | other => other
+      return some (wrap pf (.castSpell sp))
+    | _, _ => pure ()
+
+  if let some (whoStr, rest) := bSl.splitFirstLow? " drew " false then
+    if let some pf := parsePlayerFilter? whoStr then
+      let rl := lower rest
+      if rl == "a card" then return some (wrap pf (.drewCard 1))
+      if let some cntStr := dropSuffixCI? rest " or more cards" then
+        if let some n := parseNatWord? cntStr then return some (wrap pf (.drewCard n))
+
+  if let some (whoStr, npStr) := bSl.splitFirstLow? " discarded " false then
+    if let some pf := parsePlayerFilter? whoStr then
+      if lower npStr == "a card" then return some (wrap pf (.discardedCard .anyObject))
+      if let some np := parseNounPhrase npStr then
+        return some (wrap pf (.discardedCard np.filter.pred))
+
+  if let some (whoStr, rest) := bSl.splitFirstLow? " milled " false then
+    if let some pf := parsePlayerFilter? whoStr then
+      let rl := lower rest
+      if rl == "a card" then return some (wrap pf (.milledCard 1))
+      if let some cntStr := dropSuffixCI? rest " or more cards" then
+        if let some n := parseNatWord? cntStr then return some (wrap pf (.milledCard n))
+
+  if let some (whoStr, rest) := bSl.splitFirstLow? " gained " false then
+    if let some pf := parsePlayerFilter? whoStr then
+      if lower rest == "life" then return some (wrap pf (.gainedLife 1))
+      if let some cntStr := dropSuffixCI? rest " or more life" then
+        if let some n := parseNatWord? cntStr then return some (wrap pf (.gainedLife n))
+
+  if let some (whoStr, rest) := bSl.splitFirstLow? " lost " false then
+    if let some pf := parsePlayerFilter? whoStr then
+      if lower rest == "life" then return some (wrap pf (.lostLife 1))
+      if let some cntStr := dropSuffixCI? rest " or more life" then
+        if let some n := parseNatWord? cntStr then return some (wrap pf (.lostLife n))
+
+  for (sfx, combatOnly, noncombatOnly) in
+      [(" were dealt combat damage", true, false),
+       (" was dealt combat damage", true, false),
+       (" has been dealt combat damage", true, false),
+       (" have been dealt combat damage", true, false),
+       (" were dealt noncombat damage", false, true),
+       (" was dealt noncombat damage", false, true),
+       (" has been dealt noncombat damage", false, true),
+       (" have been dealt noncombat damage", false, true),
+       (" were dealt damage", false, false),
+       (" was dealt damage", false, false),
+       (" has been dealt damage", false, false),
+       (" have been dealt damage", false, false)] do
+    if let some whoStr := bSl.dropSuffixLow? sfx then
+      if let some pf := parsePlayerFilter? whoStr then
+        return some (wrap pf (.dealtDamage combatOnly noncombatOnly))
+
+  if let some whoStr := bSl.dropSuffixLow? " activated a loyalty ability" then
+    if let some pf := parsePlayerFilter? whoStr then
+      return some (wrap pf .activatedLoyalty)
+  if let some whoStr := bSl.dropSuffixLow? " proliferated" then
+    if let some pf := parsePlayerFilter? whoStr then
+      return some (wrap pf .proliferated)
+  if let some whoStr := bSl.dropSuffixLow? " faced a dilemma" then
+    if let some pf := parsePlayerFilter? whoStr then
+      return some (wrap pf (.facedDilemma 1))
+  if let some (whoStr, rest) := bSl.splitFirstLow? " faced " false then
+    if let some pf := parsePlayerFilter? whoStr then
+      if let some nStr := dropSuffixCI? rest " or more dilemmas" then
+        if let some n := parseNatWord? nStr then
+          return some (wrap pf (.facedDilemma n))
+  if let some (npStr, handRest) := (bSl.splitFirstLow? " was returned to " false).orElse
+      (fun _ => bSl.splitFirstLow? " were returned to " false) then
+    if let some whoPre := (dropSuffixCI? handRest " hand from the battlefield").orElse
+        (fun _ => dropSuffixCI? handRest " hand") then
+      let whoStr := (dropSuffixCI? whoPre "'s").getD whoPre
+      match parseNounPhrase npStr, parsePlayerFilter? whoStr with
+      | some np, some pf => return some (wrap pf (.permanentReturnedToHand np.filter.pred))
+      | _, _ => pure ()
+  if let some (whoStr, subStr) := bSl.splitFirstLow? " beheld " false then
+    if let some pf := parsePlayerFilter? whoStr then
+      let subStr := (dropPrefixCI? subStr "an ").getD ((dropPrefixCI? subStr "a ").getD subStr)
+      if let some sub := CardSubtype.ofOracle? subStr then
+        return some (wrap pf (.beheld sub))
+
+  return none
+
+/-- Stage-4 compositional Oracle duration parser (`DurationExpr`, CR 611.2a–b). -/
+def parseDuration (raw : String) : Option DurationExpr := Id.run do
+  let sl := LowerSlice.ofClean raw
+  let low := sl.low
+  if low == "until end of turn" then return some .untilEndOfTurn
+  if low == "until end of combat" then return some .untilEndOfCombat
+  if low == "for the rest of the game" then return some .indefinite
+  if low == "until your next turn" then return some (.untilNextTurnOf .you)
+  if low == "until the end of your next turn" || low == "until end of your next turn" then
+    return some (.untilEndOfNextTurnOf .you)
+
+  if let some rest := (sl.dropPrefixLow? "until the end of ").orElse (fun _ => sl.dropPrefixLow? "until end of ") then
+    if let some whoStr := dropSuffixCI? rest "'s next turn" then
+      return (parsePlayerExpr? whoStr).map DurationExpr.untilEndOfNextTurnOf
+    if let some sp := parseStepOrPhase? rest then
+      return some (.untilEndOfStepOrPhase sp)
+
+  if let some rest := sl.dropPrefixLow? "until " then
+    if let some whoStr := dropSuffixCI? rest "'s next turn" then
+      return (parsePlayerExpr? whoStr).map DurationExpr.untilNextTurnOf
+    if let some objStr := dropSuffixCI? rest " leaves the battlefield" then
+      return (parseObjectExpr? objStr).map DurationExpr.untilLeavesBattlefield
+    if let some sp := parseStepOrPhase? rest then
+      return some (.untilStepOrPhase sp)
+
+  let asLong? := (sl.dropPrefixLow? "for as long as ").orElse fun _ =>
+    (sl.dropPrefixLow? "as long as ").orElse fun _ => sl.dropPrefixLow? "while "
+  if let some rest := asLong? then
+    let rSl := LowerSlice.of rest
+    if let some objStr := rSl.dropSuffixLow? " remains on the battlefield" then
+      return (parseObjectExpr? objStr).map (DurationExpr.whileInZone · .battlefield)
+    if let some objStr := rSl.dropSuffixLow? " remains tapped" then
+      return (parseObjectExpr? objStr).map DurationExpr.whileTapped
+    if let some objStr := rSl.dropSuffixLow? " remains exiled" then
+      return (parseObjectExpr? objStr).map (DurationExpr.whileInZone · .exile)
+    if let some (objStr, zStr) := rSl.splitLastLow? " remains in " false then
+      match parseObjectExpr? objStr, parseZoneKind? zStr with
+      | some obj, some z => return some (.whileInZone obj z)
+      | _, _ => pure ()
+    if let some (whoStr, objStr) := (rSl.splitFirstLow? " control " false).orElse
+        (fun _ => rSl.splitFirstLow? " controls " false) then
+      match parsePlayerExpr? whoStr, parseObjectExpr? objStr with
+      | some who, some obj => return some (.whileControlledBy obj who)
+      | _, _ => pure ()
+    if let some (objStr, cntStr) := rSl.splitFirstLow? " has " false then
+      let cntCore := (dropSuffixCI? cntStr " on it").getD cntStr
+      match parseObjectExpr? objStr, CounterKind.matchPhrase ((splitWords cntCore).toList.map lower) with
+      | some obj, some (_, k, _) => return some (.whileHasCounter obj k)
+      | _, _ => pure ()
+
+  return none
+
+end Mtg.Engine.Parser

@@ -1,4 +1,5 @@
-import Mtg.Engine.Card.Expr
+import Mtg.Engine.Card.ExprTraverse
+import Mtg.Engine.Card.ExprPrint
 
 /-!
 # Unified Targeting Specifications (CR 115.1 / 115.3–5 / 601.2c–d / 603.3d / 700.2)
