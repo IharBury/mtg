@@ -167,7 +167,7 @@ Keyword-specific `CostKind` tags (`convoke`, `ward`, `teamwork`, `cycle`) are em
 
 [`Effect`](../Mtg/Engine/Card/Ability.lean) pairs `targets : TargetSpec` with `body : Instruction`. All derived queries in [`Effect.lean`](../Mtg/Engine/Card/Effect.lean) are computed purely from those fields:
 - [`Effect.targetPreference`](../Mtg/Engine/Card/Effect.lean) & [`Effect.isPreferredDefaultMode`](../Mtg/Engine/Card/Effect.lean)
-- [`Effect.classifyForAgent`](../Mtg/Engine/Card/Effect.lean) (`SpellCastKind` in [`SpellResolution.lean`](../Mtg/Engine/Game/SpellResolution.lean)) & [`Effect.classifyAbilityForAgent`](../Mtg/Engine/Card/Effect.lean)
+- [`Effect.classifyForAgent`](../Mtg/Engine/Card/Effect.lean) (`SpellCastKind` in [`SpellResolution.lean`](../Mtg/Engine/Card/SpellResolution.lean)) & [`Effect.classifyAbilityForAgent`](../Mtg/Engine/Card/Effect.lean)
 - [`Effect.doesNothingAsTrigger`](../Mtg/Engine/Card/Effect.lean), [`Effect.hasOwnTargets`](../Mtg/Engine/Card/Effect.lean), [`Effect.usesCostPaidObjects`](../Mtg/Engine/Card/Effect.lean) (built on `AstFold`), and canonical [`Effect.toOracle`](../Mtg/Engine/Card/PrintOracle.lean)
 
 ---
