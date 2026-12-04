@@ -1,7 +1,5 @@
 import Mtg.Demo
-import Mtg.Engine.Tests.Equipment
-import Mtg.Engine.Tests.Removal
-import Mtg.Engine.Tests.Turns
+import Mtg.Engine.Tests.SharedFixtures
 
 open Mtg.Engine
 open Mtg.Engine.Catalog

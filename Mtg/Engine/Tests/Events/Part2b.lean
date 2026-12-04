@@ -18,9 +18,135 @@ zone-change persistence, CR 800.4d `leftGame` waiting-trigger cleanup, delayed
 spell-copy / combat-Treasure / reflexive `WaitingTrigger` routing, pre-move
 `PlayerEvent.revealed`, declined hand-or-library search shuffle, and
 departed-source `lastKnownBefore?` LKI + Step 4 audits. -/
-#guard
-  let opp : PlayerId := ⟨1⟩
+namespace Part2bG1
 
+private def opp : PlayerId := ⟨1⟩
+
+private def bigSorceryDef : CardDef := {
+  name := "Phase13 Five-Mana Sorcery"
+  manaCost := ManaCost.ofGeneric 5
+  types := #[.sorcery]
+  spellAbility := some { effect := { body := Instruction.drawFixed 1 } }
+}
+
+-- `ProposalCheckpoint` batch-pause replay parity + pain-land `DamageEvent.dealt` (group 5):
+private def painLandDef : CardDef := {
+  name := "Phase13 Pain Land"
+  types := #[.land]
+  activatedAbilities := #[
+    ActivatedAbility.manaAbility (.sequence #[(.colorless, .const 1)]),
+    ActivatedAbility.manaAbility (.oneOf (.explicit #[.colored .red, .colored .white]) (.const 1)) (damageYou := 1)
+  ]
+}
+
+-- 2. Mid-resolution cast reversal continuations & deferred `PostCastCleanup`.
+private def impossibleRemDef : CardDef := {
+  name := "Phase13 Impossible Removal"
+  manaCost := ManaCost.empty
+  types := #[.sorcery]
+  spellAbility := some { effect := {
+    targets := .creature
+    body := Instruction.destroy (.target 0)
+  } }
+}
+
+private def freeDrawDef : CardDef := {
+  name := "Phase13 Free Draw"
+  manaCost := ManaCost.empty
+  types := #[.sorcery]
+  spellAbility := some { effect := { body := Instruction.drawFixed 1 } }
+}
+
+private def pickRepl (pred : ReplacementEffectKind → Bool) (g : Game) : Game :=
+  match g.pending with
+  | .chooseReplacement p cs =>
+    match cs.find? (fun c => pred c.kind) with
+    | some rid => mustApply g p (.chooseReplacement rid)
+    | none => g
+  | _ => g
+
+-- 7. CR 800.4d `leftGame` waiting-trigger cleanup via single writer `applyPlayerEvent`.
+private def threeCfg : StartConfig := {
+  seats := #[
+    { name := "Chandra", deck := testRedDeck },
+    { name := "Nissa", deck := testGreenDeck },
+    { name := "Liliana", deck := testRedDeck }
+  ]
+  format := .constructed
+  seed := 3
+  startingPlayer := some 0
+}
+
+private def gThree0 :=
+  match Start.start threeCfg with
+  | .ok g => keepOpeningHands g 12
+  | .error e => panic! e
+
+-- Continuation resumption (`finishResolutionChoice`) across activation cost-pick reversal
+-- (`beginActivationPayment` / `afterTargetsChosen`) and `chooseCastFromLooked`
+-- (`beginResolutionCastTargets` illegal mode/target, synchronous cast, and decline):
+private def mkSeqFrame (g : Game) (gain : Nat) : Game :=
+  (g.change (.pushContinuationFrame {})).change (.pushTask (.interp {
+    ctx := { controller := me }
+    queue := #[Instruction.gainLifeFixed gain]
+    stack := #[]
+  }))
+
+private def sacArtEngineDef : CardDef := {
+  name := "Phase13 Sac Artifact Engine"
+  types := #[.artifact]
+  activatedAbilities := #[{
+    cost := CostSpec.ofItems #[.mana (ManaCost.ofGeneric 1), .sacrifice (.exact 1) (.filter (.all #[.otherThan .this, .hasType .artifact]))]
+    effect := { body := Instruction.drawFixed 1 }
+  }]
+}
+
+private def tapTwoTargetedDef : CardDef := {
+  name := "Phase13 Tap Two Targeted Engine"
+  types := #[.creature]
+  subtypes := #[.artificer]
+  power := some (.fixed 2)
+  toughness := some (.fixed 2)
+  activatedAbilities := #[{
+    cost := CostSpec.ofItems #[.tapObjects (.exact 2) (.all #[.hasType .artifact, .tapped false, .controlledBy .you])]
+    effect := {
+      targets := .player
+      body := Instruction.gainLifeFixed 1
+    }
+  }]
+}
+
+private def sacOtherActDef : CardDef := {
+  name := "Phase13 Sac Other Engine"
+  types := #[.artifact]
+  activatedAbilities := #[{
+    cost := CostSpec.ofItems #[.sacrifice (.exact 1) (.filter (.all #[.otherThan .this, .any #[.hasType .creature, .hasType .artifact]]))]
+    effect := { body := Instruction.drawFixed 1 }
+  }]
+}
+
+-- Activation and spell costs that pause on `Pending.chooseReplacement` chain
+-- `.receivePriority caster` outside open continuations (checking SBAs, putting
+-- waiting triggers on the stack, and preserving non-active activator/caster
+-- priority per CR 117.3c) and chain `.finishResolutionChoice` when `interpWait?`,
+-- `pendingMayCastFromExile`, or an outer `pendingReplacement` is open:
+private def headHuntDef : CardDef :=
+  { bear with name := "Phase13 Head Hunt", staticAbilities := #[.exileOppDeathCreateWolf] }
+
+private def zeroToughDef : CardDef :=
+  { bear with name := "Phase13 Zero Tough", power := some (.fixed 0), toughness := some (.fixed 0) }
+
+private def sacSpellDef : CardDef := {
+  name := "Phase13 Altar Bolt"
+  manaCost := ManaCost.empty
+  types := #[.instant]
+  spellAbility := some { effect := { body := Instruction.drawFixed 1 }, additionalCosts := #[AdditionalCostSpec.mandatory CostSpec.sacrificeCreature] }
+}
+
+private def mustHold (label : String) (ok : Bool) : Bool :=
+  if ok then true else panic! s!"Phase 13 guard failed: {label}"
+
+#guard
   -- 1. CR 734.1 action-level mana-ability / library irreversibility &
   --    `ProposalCheckpoint` batch-pause replay parity.
   let dorkDef : CardDef := {
@@ -37,12 +163,6 @@ departed-source `lastKnownBefore?` LKI + Step 4 audits. -/
     activatedAbilities := #[ActivatedAbility.manaAbility
       (.combination (.explicit #[.colored .red, .colored .white]) (.const 2))
       (cost := CostSpec.ofItems #[.mana (ManaCost.ofGeneric 1), .tapSelf])]
-  }
-  let bigSorceryDef : CardDef := {
-    name := "Phase13 Five-Mana Sorcery"
-    manaCost := ManaCost.ofGeneric 5
-    types := #[.sorcery]
-    spellAbility := some { effect := { body := Instruction.drawFixed 1 } }
   }
   let gAct0 :=
     let g := addPermanent (addPermanent (addPermanent miniAfterDraw dorkDef me me) dorkDef me me) filterLandDef me me
@@ -86,16 +206,9 @@ departed-source `lastKnownBefore?` LKI + Step 4 audits. -/
     (gActRev.player me).manaPool.green == 0 &&
     (gActRev.player me).graveyard.size == (gAct0.player me).graveyard.size + 1 &&
     Game.replayEvents gActRev.events == gActRev
+  mustHold "actionIrrevOk" actionIrrevOk
 
-  -- `ProposalCheckpoint` batch-pause replay parity + pain-land `DamageEvent.dealt` (group 5):
-  let painLandDef : CardDef := {
-    name := "Phase13 Pain Land"
-    types := #[.land]
-    activatedAbilities := #[
-      ActivatedAbility.manaAbility (.sequence #[(.colorless, .const 1)]),
-      ActivatedAbility.manaAbility (.oneOf (.explicit #[.colored .red, .colored .white]) (.const 1)) (damageYou := 1)
-    ]
-  }
+#guard
   let gPainCkpt0 :=
     let g := addPermanent miniAfterDraw painLandDef me me
     let g := insertObject g bigSorceryDef me (.hand me)
@@ -134,23 +247,9 @@ departed-source `lastKnownBefore?` LKI + Step 4 audits. -/
     (gPainRev.player me).life == 20 &&
     ((gPainRev.player me).hand.contains painSpellH) &&
     Game.replayEvents gPainRev.events == gPainRev
+  mustHold "batchPauseReplayOk" batchPauseReplayOk
 
-  -- 2. Mid-resolution cast reversal continuations & deferred `PostCastCleanup`.
-  let impossibleRemDef : CardDef := {
-    name := "Phase13 Impossible Removal"
-    manaCost := ManaCost.empty
-    types := #[.sorcery]
-    spellAbility := some { effect := {
-      targets := .creature
-      body := Instruction.destroy (.target 0)
-    } }
-  }
-  let freeDrawDef : CardDef := {
-    name := "Phase13 Free Draw"
-    manaCost := ManaCost.empty
-    types := #[.sorcery]
-    spellAbility := some { effect := { body := Instruction.drawFixed 1 } }
-  }
+#guard
   -- (a) Deferred `PostCastCleanup.lookedBottom`: library order untouched while paused on
   --     `Pending.chooseTargets`, then bottomed when `becomeCast` completes OR when
   --     `reverseProposedSpell` aborts the cast.
@@ -200,6 +299,10 @@ departed-source `lastKnownBefore?` LKI + Step 4 audits. -/
     lookDeferredDuringTargets &&
     Game.replayEvents gLookRev.events == gLookRev
   let lookPostCastBottomOk := lookCastBottomed
+  mustHold "continuationsAllOk" lookRevRestored &&
+  mustHold "continuationsAllOk" lookPostCastBottomOk
+
+#guard
   -- (b) Reversing a paused mid-resolution free cast (modal + kicker `{5}` failing `.pay`)
   --     resumes `interpWait?` (`gainLifeFixed 1`).
   let modalKickerDef : CardDef := {
@@ -249,8 +352,10 @@ departed-source `lastKnownBefore?` LKI + Step 4 audits. -/
     gQueueRev.1.stack.size == 1 &&
     (gQueueRev.1.object! gQueueRev.1.stack[0]!.objectId).name == "Phase13 Free Draw" &&
     Game.replayEvents gQueueRev.1.events == gQueueRev.1
-  let continuationsAllOk := lookRevRestored && lookPostCastBottomOk && seqContOk && queueContOk
+  mustHold "continuationsAllOk" seqContOk &&
+  mustHold "continuationsAllOk" queueContOk
 
+#guard
   -- 3. Interactive CR 614.1c / 614.12 as-enters choices & `StatusChange` removal.
   let roomDef : CardDef := {
     name := "Phase13 Room of Refuge"
@@ -309,13 +414,6 @@ departed-source `lastKnownBefore?` LKI + Step 4 audits. -/
     let hid := ((g.player me).hand.filter (fun id => (g.object! id).name == cd.name))[0]!
     let (g1, _) := g.putOntoBattlefield hid me (cause := some testCause)
     act g1
-  let pickRepl (pred : ReplacementEffectKind → Bool) (g : Game) : Game :=
-    match g.pending with
-    | .chooseReplacement p cs =>
-      match cs.find? (fun c => pred c.kind) with
-      | some rid => mustApply g p (.chooseReplacement rid)
-      | none => g
-    | _ => g
   let gRoom := putAndResolve miniAfterDraw roomDef
     (pickRepl (fun | .asEntersChooseColor .blue => true | _ => false))
   let roomPerm := (gRoom.battlefield.filter (·.name == "Phase13 Room of Refuge"))[0]!
@@ -369,7 +467,9 @@ departed-source `lastKnownBefore?` LKI + Step 4 audits. -/
     sanctumDecPerm.status.tapped &&
     [gRoom, gParty, gGollum, gMage, gEmissary, gSiege, gMirrorCopy, gMirrorDecl, gSanctumAcc, gSanctumDec].all
       (fun g => Game.replayEvents g.events == g)
+  mustHold "asEntersAllOk" asEntersAllOk
 
+#guard
   -- 4. Pausing `replaceUntap` & Saga `addLoreCounters` `replaceCountersPutChoice`.
   let gUntap0 :=
     let g := addPermanent miniAfterDraw bear me me
@@ -427,7 +527,6 @@ departed-source `lastKnownBefore?` LKI + Step 4 audits. -/
       | _, _ => false) &&
     Game.replayEvents gUntapStepDef.events == gUntapStepDef &&
     Game.replayEvents gUntapStepExplicit.events == gUntapStepExplicit
-
   let sagaDef : CardDef := {
     name := "Phase13 Saga"
     types := #[.enchantment]
@@ -471,7 +570,9 @@ departed-source `lastKnownBefore?` LKI + Step 4 audits. -/
     Game.replayEvents gUntapDone.events == gUntapDone &&
     sagaAsked && (gSagaDone.object! sagaId).status.lore == preLore + 4 && sagaReplacedCauseOk &&
     Game.replayEvents gSagaDone.events == gSagaDone
+  mustHold "untapAndSagaOk" untapAndSagaOk
 
+#guard
   -- 5. Pain-land `DamageEvent.dealt` + prevention (CR 120.3a / 615).
   let gPainPlain0 := addPermanent miniAfterDraw painLandDef me me
   let painPlainId := (gPainPlain0.battlefield.filter (·.name == "Phase13 Pain Land"))[0]!.id
@@ -500,7 +601,9 @@ departed-source `lastKnownBefore?` LKI + Step 4 audits. -/
     (gPainProtTapped.player me).manaPool.red == 1 &&
     Game.replayEvents gPainTapped.events == gPainTapped &&
     Game.replayEvents gPainProtTapped.events == gPainProtTapped
+  mustHold "painAllOk" painAllOk
 
+#guard
   -- 6. CR 903.3 Commander zone-change persistence & `Start.materializeSeat`.
   let cmdDef : CardDef := {
     (creature "Phase13 Commander" (ManaCost.ofGeneric 2) #[.hero] 3 3) with
@@ -535,22 +638,6 @@ departed-source `lastKnownBefore?` LKI + Step 4 audits. -/
     (gCmd5.object! cmdLibId).isCommander &&
     (gCmd6.object! cmdExId).isCommander &&
     Game.replayEvents gCmd6.events == gCmd6
-
-  -- 7. CR 800.4d `leftGame` waiting-trigger cleanup via single writer `applyPlayerEvent`.
-  let threeCfg : StartConfig := {
-    seats := #[
-      { name := "Chandra", deck := testRedDeck },
-      { name := "Nissa", deck := testGreenDeck },
-      { name := "Liliana", deck := testRedDeck }
-    ]
-    format := .constructed
-    seed := 3
-    startingPlayer := some 0
-  }
-  let gThree0 :=
-    match Start.start threeCfg with
-    | .ok g => keepOpeningHands g 12
-    | .error e => panic! e
   let gThreeQueued :=
     let g := gThree0.putReflexiveTrigger ⟨0⟩ none { body := Instruction.drawFixed 1 } (deferToPriority := true)
     g.putReflexiveTrigger ⟨1⟩ none { body := Instruction.drawFixed 1 } (deferToPriority := true)
@@ -582,7 +669,10 @@ departed-source `lastKnownBefore?` LKI + Step 4 audits. -/
     (gThreeSbaDone.player ⟨0⟩).leftTheGame &&
     !gThreeSbaDone.waitingTriggers.any (·.controller == ⟨0⟩) &&
     Game.replayEvents gThreeSbaDone.events == gThreeSbaDone
+  mustHold "commanderAllOk" commanderAllOk &&
+  mustHold "leftGameTriggersOk" leftGameTriggersOk
 
+#guard
   -- 8. Delayed spell-copy, combat-Treasure `matchTriggers`, & reflexive `WaitingTrigger` routing.
   let gDt0 :=
     let g := insertObject miniAfterDraw freeDrawDef me (.hand me)
@@ -611,7 +701,6 @@ departed-source `lastKnownBefore?` LKI + Step 4 audits. -/
     gDtExp.delayedTriggers.isEmpty &&
     gDtExp.events.any (fun e => match e.change with | .rules (.delayedTrigger (.expired _)) => true | _ => false) &&
     Game.replayEvents gDtExp.events == gDtExp
-
   -- Combat-damage Treasure separation: `combatDamageCreatesTreasureUntilEot` (1 Treasure on player only)
   -- vs Reaver Cleaver `equippedGetsTrampleAndCombatTreasures` (`that many` Treasures on player/planeswalker).
   let bigBear : CardDef := creature "Phase13 Big Bear" ManaCost.empty #[.bear] 3 3
@@ -643,7 +732,9 @@ departed-source `lastKnownBefore?` LKI + Step 4 audits. -/
     Game.replayEvents gTrOne.events == gTrOne &&
     Game.replayEvents gTrCleaver.events == gTrCleaver &&
     dtEventsOk && dtExpireOk
+  mustHold "treasureRoutingOk" treasureRoutingOk
 
+#guard
   -- 9. Pre-move `PlayerEvent.revealed` & declined hand-or-library search shuffle.
   let preRevIdx := miniAfterDraw.events.size
   let (gRevLib, hits, _) :=
@@ -654,7 +745,6 @@ departed-source `lastKnownBefore?` LKI + Step 4 audits. -/
     revSlice.any (fun e => match e.change with | .rules (.player (.revealed p ids)) => p == me && !ids.isEmpty | _ => false) &&
     !revSlice.any (fun e => match e.change with | .rules (.zone _) => true | _ => false) &&
     Game.replayEvents gRevLib.events == gRevLib
-
   let gSearch0 :=
     let g := insertObject (insertObject miniAfterDraw bear me (.hand me)) bear me (.library me)
     g.beginLibrarySearch me (·.isCreature) "creature card" (.battlefield false) (alsoHand := true)
@@ -670,7 +760,9 @@ departed-source `lastKnownBefore?` LKI + Step 4 audits. -/
     decSlice.any (fun e => match e.change with | .rules (.player (.shuffled p _)) => p == me | _ => false) &&
     Game.replayEvents gSearchDeclined.events == gSearchDeclined &&
     preMoveRevealOk
+  mustHold "searchDeclineOk" searchDeclineOk
 
+#guard
   -- 10. Departed-source `lastKnownBefore?` LKI & Step 4 audits (`effectiveMaxHandSize` timestamps,
   --     filter-scoped Layer 2 control expiration).
   let lethalLifelinker : CardDef := {
@@ -760,7 +852,9 @@ departed-source `lastKnownBefore?` LKI + Step 4 audits. -/
     (gChoiceMultiDone.player ⟨0⟩).life == 28 &&
     [gChoicePlDone, gChoiceFromDone, gChoiceMarkDone, gChoiceMultiDone].all
       (fun g => Game.replayEvents g.events == g)
+  mustHold "lkiOk" lkiOk
 
+#guard
   -- CR 613.7a `effectiveMaxHandSize` timestamp ordering:
   let noMaxDef : CardDef := {
     name := "Phase13 Reliquary"
@@ -777,7 +871,6 @@ departed-source `lastKnownBefore?` LKI + Step 4 audits. -/
   let maxHandTsOk :=
     gHsCapLast.effectiveMaxHandSize me == some 2 &&
     gHsNoMaxLast.effectiveMaxHandSize me == none
-
   -- Filter-scoped Layer 2 control effect (`ObjectScope.creaturesControlledBy`) reverts control &
   -- clears stolen ring-bearer designation on EOT expiration:
   let gFiltCtrl0 :=
@@ -802,24 +895,6 @@ departed-source `lastKnownBefore?` LKI + Step 4 audits. -/
         snap.id == some gFiltCtrl0.2
       | _ => false) &&
     Game.replayEvents gFiltExpired.events == gFiltExpired
-
-  -- Continuation resumption (`finishResolutionChoice`) across activation cost-pick reversal
-  -- (`beginActivationPayment` / `afterTargetsChosen`) and `chooseCastFromLooked`
-  -- (`beginResolutionCastTargets` illegal mode/target, synchronous cast, and decline):
-  let mkSeqFrame (g : Game) (gain : Nat) : Game :=
-    (g.change (.pushContinuationFrame {})).change (.pushTask (.interp {
-      ctx := { controller := me }
-      queue := #[Instruction.gainLifeFixed gain]
-      stack := #[]
-    }))
-  let sacArtEngineDef : CardDef := {
-    name := "Phase13 Sac Artifact Engine"
-    types := #[.artifact]
-    activatedAbilities := #[{
-      cost := CostSpec.ofItems #[.mana (ManaCost.ofGeneric 1), .sacrifice (.exact 1) (.filter (.all #[.otherThan .this, .hasType .artifact]))]
-      effect := { body := Instruction.drawFixed 1 }
-    }]
-  }
   let gActPayRev :=
     let g := (addPermanent miniAfterDraw sacArtEngineDef me me).createTreasureTokens me 1 (cause := some testCause)
     let engId := (g.battlefield.filter (·.name == "Phase13 Sac Artifact Engine"))[0]!.id
@@ -835,20 +910,11 @@ departed-source `lastKnownBefore?` LKI + Step 4 audits. -/
     (gActPayRev.1.findObject? gActPayRev.2).any (·.isOnBattlefield) &&
     gActPayRev.1.stack.isEmpty &&
     Game.replayEvents gActPayRev.1.events == gActPayRev.1
-  let tapTwoTargetedDef : CardDef := {
-    name := "Phase13 Tap Two Targeted Engine"
-    types := #[.creature]
-    subtypes := #[.artificer]
-    power := some (.fixed 2)
-    toughness := some (.fixed 2)
-    activatedAbilities := #[{
-      cost := CostSpec.ofItems #[.tapObjects (.exact 2) (.all #[.hasType .artifact, .tapped false, .controlledBy .you])]
-      effect := {
-        targets := .player
-        body := Instruction.gainLifeFixed 1
-      }
-    }]
-  }
+  mustHold "maxHandTsOk" maxHandTsOk &&
+  mustHold "filterCtrlExpOk" filterCtrlExpOk &&
+  mustHold "reviewRound2ContOk" actPayRevOk
+
+#guard
   let gActTargetRev :=
     let g := (addPermanent miniAfterDraw tapTwoTargetedDef me me).createTreasureTokens me 2 (cause := some testCause)
     let engId := (g.battlefield.filter (·.name == "Phase13 Tap Two Targeted Engine"))[0]!.id
@@ -863,6 +929,9 @@ departed-source `lastKnownBefore?` LKI + Step 4 audits. -/
     (gActTargetRev.player me).life == 24 &&
     gActTargetRev.stack.isEmpty &&
     Game.replayEvents gActTargetRev.events == gActTargetRev
+  mustHold "reviewRound2ContOk" actTargetRevOk
+
+#guard
   let impossibleModalDef : CardDef := {
     name := "Phase13 Impossible Modal"
     manaCost := ManaCost.empty
@@ -906,8 +975,9 @@ departed-source `lastKnownBefore?` LKI + Step 4 audits. -/
     gLookDec.topInterp?.isNone && gLookDec.continuations.isEmpty &&
     (gLookDec.player me).life == 23 && gLookDec.stack.isEmpty &&
     [gLookNoTgt, gLookNoMode, gLookSync, gLookDec].all (fun g => Game.replayEvents g.events == g)
-  let reviewRound2ContOk := actPayRevOk && actTargetRevOk && lookedContAllOk
+  mustHold "reviewRound2ContOk" lookedContAllOk
 
+#guard
   -- Successful ability activations (`becomeActivated`) preserve and resume open
   -- continuations across immediate, mana-paid, `.costPicks`, `.sacrificePermanent`,
   -- and `.crew` accept paths, while preserving CR 117.3c priority outside continuations:
@@ -924,14 +994,6 @@ departed-source `lastKnownBefore?` LKI + Step 4 audits. -/
     types := #[.artifact]
     activatedAbilities := #[{
       cost := CostSpec.ofItems #[.mana (ManaCost.ofGeneric 1)]
-      effect := { body := Instruction.drawFixed 1 }
-    }]
-  }
-  let sacOtherActDef : CardDef := {
-    name := "Phase13 Sac Other Engine"
-    types := #[.artifact]
-    activatedAbilities := #[{
-      cost := CostSpec.ofItems #[.sacrifice (.exact 1) (.filter (.all #[.otherThan .this, .any #[.hasType .creature, .hasType .artifact]]))]
       effect := { body := Instruction.drawFixed 1 }
     }]
   }
@@ -997,22 +1059,9 @@ departed-source `lastKnownBefore?` LKI + Step 4 audits. -/
     gOppCrewPrio.priority == opp &&
     gOppCrewPrio.stack.size == 1 &&
     Game.replayEvents gOppCrewPrio.events == gOppCrewPrio
+  mustHold "reviewRound3ContOk" reviewRound3ContOk
 
-  -- Activation and spell costs that pause on `Pending.chooseReplacement` chain
-  -- `.receivePriority caster` outside open continuations (checking SBAs, putting
-  -- waiting triggers on the stack, and preserving non-active activator/caster
-  -- priority per CR 117.3c) and chain `.finishResolutionChoice` when `interpWait?`,
-  -- `pendingMayCastFromExile`, or an outer `pendingReplacement` is open:
-  let headHuntDef : CardDef :=
-    { bear with name := "Phase13 Head Hunt", staticAbilities := #[.exileOppDeathCreateWolf] }
-  let zeroToughDef : CardDef :=
-    { bear with name := "Phase13 Zero Tough", power := some (.fixed 0), toughness := some (.fixed 0) }
-  let sacSpellDef : CardDef := {
-    name := "Phase13 Altar Bolt"
-    manaCost := ManaCost.empty
-    types := #[.instant]
-    spellAbility := some { effect := { body := Instruction.drawFixed 1 }, additionalCosts := #[AdditionalCostSpec.mandatory CostSpec.sacrificeCreature] }
-  }
+#guard
   -- (a) Non-active player `opp` activates `sacOtherActDef` sacrificing a creature
   -- with competing death replacements (finality counter vs `me`'s `headHuntDef`):
   let (gOppActRepPaused, gOppActRepDone, oppZeroId) :=
@@ -1040,6 +1089,9 @@ departed-source `lastKnownBefore?` LKI + Step 4 audits. -/
     (gOppActRepDone.findObject? oppZeroId).all (!·.isOnBattlefield) &&
     Game.replayEvents gOppActRepPaused.events == gOppActRepPaused &&
     Game.replayEvents gOppActRepDone.events == gOppActRepDone
+  mustHold "reviewRound4ContOk" oppActRepOk
+
+#guard
   -- (b) Non-active player `opp` casts an instant with `additionalCostSacrificeCreature`
   -- whose sacrifice pauses on `Pending.chooseReplacement`:
   let (gOppSpellRepPaused, gOppSpellRepDone, oppSpellZeroId) :=
@@ -1067,6 +1119,9 @@ departed-source `lastKnownBefore?` LKI + Step 4 audits. -/
     (gOppSpellRepDone.findObject? oppSpellZeroId).all (!·.isOnBattlefield) &&
     Game.replayEvents gOppSpellRepPaused.events == gOppSpellRepPaused &&
     Game.replayEvents gOppSpellRepDone.events == gOppSpellRepDone
+  mustHold "reviewRound4ContOk" oppSpellRepOk
+
+#guard
   -- (c) Doom Reigns `.mayCastUpToFromExile` + `interpWait?` across a spell
   -- sacrifice cost that pauses on `Pending.chooseReplacement`:
   let (gQueueSpellPaused, gQueueSpellDone) :=
@@ -1096,6 +1151,9 @@ departed-source `lastKnownBefore?` LKI + Step 4 audits. -/
     gQueueSpellDone.stack.size == 3 &&
     Game.replayEvents gQueueSpellPaused.events == gQueueSpellPaused &&
     Game.replayEvents gQueueSpellDone.events == gQueueSpellDone
+  mustHold "reviewRound4ContOk" queueSpellRepOk
+
+#guard
   -- (d) Activation with `.costPicks` (`sacArtEngineDef`) while both `interpWait?`
   -- and an outer `pendingReplacement` are open, and the sacrificed artifact creature
   -- pauses on `Pending.chooseReplacement`:
@@ -1126,25 +1184,9 @@ departed-source `lastKnownBefore?` LKI + Step 4 audits. -/
     gActOuterDone.stack.size == 2 &&
     Game.replayEvents gActOuterPaused.events == gActOuterPaused &&
     Game.replayEvents gActOuterDone.events == gActOuterDone
-  let reviewRound4ContOk := oppActRepOk && oppSpellRepOk && queueSpellRepOk && actOuterRepOk
+  mustHold "reviewRound4ContOk" actOuterRepOk
 
-  let mustHold (label : String) (ok : Bool) : Bool :=
-    if ok then true else panic! s!"Phase 13 guard failed: {label}"
-  mustHold "actionIrrevOk" actionIrrevOk &&
-    mustHold "batchPauseReplayOk" batchPauseReplayOk &&
-    mustHold "continuationsAllOk" continuationsAllOk &&
-    mustHold "asEntersAllOk" asEntersAllOk &&
-    mustHold "untapAndSagaOk" untapAndSagaOk &&
-    mustHold "painAllOk" painAllOk &&
-    mustHold "commanderAllOk" commanderAllOk &&
-    mustHold "leftGameTriggersOk" leftGameTriggersOk &&
-    mustHold "treasureRoutingOk" treasureRoutingOk &&
-    mustHold "searchDeclineOk" searchDeclineOk &&
-    mustHold "lkiOk" lkiOk &&
-    mustHold "maxHandTsOk" maxHandTsOk &&
-    mustHold "filterCtrlExpOk" filterCtrlExpOk &&
-    mustHold "reviewRound2ContOk" reviewRound2ContOk &&
-    mustHold "reviewRound3ContOk" reviewRound3ContOk &&
-    mustHold "reviewRound4ContOk" reviewRound4ContOk
+end Part2bG1
+
 
 end Mtg.Engine.EventTests

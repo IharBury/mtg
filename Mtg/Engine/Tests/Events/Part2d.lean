@@ -35,11 +35,36 @@ open Mtg.Engine.Tests
       defender leaves, `.payOrLetCounter` / `.payWard` when caster leaves).
    10. Layer-7c `chosenCreatureType` scoping & `lastKnownBefore?` single-life LKI.
    11. `ObjectId ⟨0⟩` parity & `EngineChange.stackEntry` deterministic replay. -/
+namespace Part2dG1
+
+private def opp : PlayerId := ⟨1⟩
+
+private def wDrawDef : CardDef := {
+  name := "Phase15 Paid Draw"
+  manaCost := ⟨#[.colored .white]⟩
+  types := #[.instant]
+  spellAbility := some { effect := { body := Instruction.drawFixed 1 } }
+}
+
+-- 5. `openBatchStack` Ward `newlyTargeted` across batch close & nested `ProposalCheckpoint` replay.
+private def wardBearDef : CardDef := {
+  bear with
+  name := "Phase15 Ward Bear"
+  keywords := #[.ward (CostSpec.ofGeneric 2)]
+}
+
+private def pingAnyDef : CardDef := {
+  lightningBolt with
+  name := "Phase15 Ping"
+  manaCost := ManaCost.empty
+}
+
+private def mustHold (label : String) (ok : Bool) : Bool :=
+  if ok then true else panic! s!"Phase 15 guard failed: {label}"
+
 #guard
-  let opp : PlayerId := ⟨1⟩
   let headHuntDef : CardDef :=
     { bear with name := "Phase15 Head Hunt", staticAbilities := #[.exileOppDeathCreateWolf] }
-
   -- 1. Pause-safe `.sequence` (scry -> multi-creature `destroyAllCreatures` with 2 CR 616.1 pauses -> draw 1)
   --    and `mayThen` replacement pause safety.
   let seqWipeSpellDef : CardDef := {
@@ -110,7 +135,9 @@ open Mtg.Engine.Tests
     seqPauseOk && mayThenPauseOk &&
     [gSeqP1, gSeqP2, gSeqP3, gSeqDone, gMayP1, gMayP2, gMayDone].all (fun g =>
       Game.replayEvents g.events == g && allRulesEventsClassified g)
+  mustHold "seqAndMayThenOk" seqAndMayThenOk
 
+#guard
   -- 2. CR 117.3c standalone mana-ability SBAs & non-active `pendingPriority` retention across trigger prompts.
   let targetedDiesDef : CardDef := {
     bear with
@@ -149,7 +176,9 @@ open Mtg.Engine.Tests
     manaAndPrioOk &&
     [gStandaloneMana, gNonActivePrompt, gNonActiveRetained].all (fun g =>
       Game.replayEvents g.events == g && allRulesEventsClassified g)
+  mustHold "standaloneManaAndPrioOk" standaloneManaAndPrioOk
 
+#guard
   -- 3. CR 601.2b/f/h teamwork tap ordering & paid `castDuringResolution` CR 601.2g mana unlock.
   let whiteDorkDef : CardDef := {
     name := "Phase15 White Dork"
@@ -159,12 +188,6 @@ open Mtg.Engine.Tests
     power := some (.fixed 2)
     toughness := some (.fixed 2)
     activatedAbilities := #[ActivatedAbility.manaAbility (.sequence #[(.colored .white, .const 1)])]
-  }
-  let wDrawDef : CardDef := {
-    name := "Phase15 Paid Draw"
-    manaCost := ⟨#[.colored .white]⟩
-    types := #[.instant]
-    spellAbility := some { effect := { body := Instruction.drawFixed 1 } }
   }
   let teamworkStrikeDef : CardDef := {
     lightningBolt with
@@ -239,7 +262,9 @@ open Mtg.Engine.Tests
     teamworkAndPaidCastOk &&
     [gTwTarget, gTwReverted, gPaidCardsDone, gPaidGyDone].all (fun g =>
       Game.replayEvents g.events == g && allRulesEventsClassified g)
+  mustHold "twAndPaidAllOk" twAndPaidAllOk
 
+#guard
   -- 4. CR 603.3b shared-source distinct trigger ordering vs. truly identical auto-stacking.
   let dualEtbDef : CardDef := {
     bear with
@@ -282,18 +307,9 @@ open Mtg.Engine.Tests
     cr6033bOk &&
     [gDualPrompt, gDualOrdered, gDualFirstRes, gIdentAuto].all (fun g =>
       Game.replayEvents g.events == g && allRulesEventsClassified g)
+  mustHold "triggerOrderingAllOk" triggerOrderingAllOk
 
-  -- 5. `openBatchStack` Ward `newlyTargeted` across batch close & nested `ProposalCheckpoint` replay.
-  let wardBearDef : CardDef := {
-    bear with
-    name := "Phase15 Ward Bear"
-    keywords := #[.ward (CostSpec.ofGeneric 2)]
-  }
-  let pingAnyDef : CardDef := {
-    lightningBolt with
-    name := "Phase15 Ping"
-    manaCost := ManaCost.empty
-  }
+#guard
   let painManaLandDef : CardDef := {
     name := "Phase15 Pain Land"
     types := #[.land]
@@ -337,7 +353,9 @@ open Mtg.Engine.Tests
     batchStackAndNestedCpOk &&
     [gWardRetarget, gNestedInnerRev, gNestedOuterRev].all (fun g =>
       Game.replayEvents g.events == g && allRulesEventsClassified g)
+  mustHold "wardAndNestedAllOk" wardAndNestedAllOk
 
+#guard
   -- 6. Simultaneous-batch `moved.before` LKI + pre-batch `hasIndestructible` & multi-pass CR 704.3 / 704.8 SBAs.
   let bearLordDef : CardDef := {
     bear with
@@ -392,7 +410,9 @@ open Mtg.Engine.Tests
     batchLkiAndMultiSbaOk &&
     [gSimBatch, gMultiSba].all (fun g =>
       Game.replayEvents g.events == g && allRulesEventsClassified g)
+  mustHold "lkiAndMultiSbaAllOk" lkiAndMultiSbaAllOk
 
+#guard
   -- 7. CR 510.4 / 122.1c / 702.19b–f / 802.5 / 506.4 combat alignment.
   let fsBearDef : CardDef := { bear with name := "Phase15 FS Bear", keywords := #[Keyword.firstStrike] }
   let dtLifeDef : CardDef := {
@@ -611,7 +631,9 @@ open Mtg.Engine.Tests
     cbt5104Ok && shieldAndBatchTrigOk && trampleCtrlAndApnapBlkOk &&
     [gCbt5104, gShieldSim, gBatchDmgTrig, gTrUnblk, gTrBlk, gCtrlRem, gMultiBlkDone].all (fun g =>
       Game.replayEvents g.events == g && allRulesEventsClassified g)
+  mustHold "combatAlignmentAllOk" combatAlignmentAllOk
 
+#guard
   -- 8. CR 514.2 cleanup expiry (`"until end of turn"` ability grants & phased-out marked damage clearing).
   let (gCleanEot, cleanupPhasedAndAbOk) :=
     let g0 := addPermanent (addPermanent miniAfterDraw bear me me) hero me me
@@ -637,7 +659,9 @@ open Mtg.Engine.Tests
     cleanupPhasedAndAbOk &&
     Game.replayEvents gCleanEot.events == gCleanEot &&
     allRulesEventsClassified gCleanEot
+  mustHold "cleanupAllOk" cleanupAllOk
 
+#guard
   -- 9. CR 800.4f/j leave-game combat/ward transitions (3-player).
   let (gSkipDeclAtk, gBlkLeftUnblocked, gWardCasterLeft, leaveGameTransitionsOk) :=
     let threeCfg9 : StartConfig := {
@@ -698,7 +722,9 @@ open Mtg.Engine.Tests
     leaveGameTransitionsOk &&
     [gSkipDeclAtk, gBlkLeftUnblocked, gWardCasterLeft].all (fun g =>
       Game.replayEvents g.events == g && allRulesEventsClassified g)
+  mustHold "leaveTransitionsAllOk" leaveTransitionsAllOk
 
+#guard
   -- 10. Layer-7c `chosenCreatureType` scoping (`lordPump?`) & `lastKnownBefore?` single-life LKI.
   let bannerDef15 : CardDef := {
     name := "Phase15 Banner"
@@ -743,7 +769,9 @@ open Mtg.Engine.Tests
     bannerAndLkiOk &&
     [gBanners, gSingleLifeLki].all (fun g =>
       Game.replayEvents g.events == g && allRulesEventsClassified g)
+  mustHold "chosenTypeAndLkiAllOk" chosenTypeAndLkiAllOk
 
+#guard
   -- 11. `ObjectId ⟨0⟩` parity & `EngineChange.stackEntry` deterministic replay.
   let (gZeroIdAndStack, zeroIdParityOk) :=
     let g0 := miniAfterDraw
@@ -789,7 +817,9 @@ open Mtg.Engine.Tests
     zeroIdParityOk &&
     Game.replayEvents gZeroIdAndStack.events == gZeroIdAndStack &&
     allRulesEventsClassified gZeroIdAndStack
+  mustHold "zeroParityAndStackAllOk" zeroParityAndStackAllOk
 
+#guard
   -- ==========================================================================
   -- 12. `wasPermanentDestroyed` / `destroyPermanentsLoop` tally (CR 701.8a-c,
   --     CR 800.4c non-destroy exile exclusion, WotC Ruling 80 `ZoneVerb.destroy`
@@ -848,21 +878,9 @@ open Mtg.Engine.Tests
     gOut.objects.any (fun o => o.name == "Phase15 Finality Relic" && o.zone == .exile) &&
     Game.replayEvents gOut.events == gOut &&
     allRulesEventsClassified gOut
+  mustHold "destroyedTallyAllOk" destroyedTallyAllOk
 
-  let mustHold (label : String) (ok : Bool) : Bool :=
-    if ok then true else panic! s!"Phase 15 guard failed: {label}"
+end Part2dG1
 
-  [ mustHold "seqAndMayThenOk" seqAndMayThenOk,
-    mustHold "standaloneManaAndPrioOk" standaloneManaAndPrioOk,
-    mustHold "twAndPaidAllOk" twAndPaidAllOk,
-    mustHold "triggerOrderingAllOk" triggerOrderingAllOk,
-    mustHold "wardAndNestedAllOk" wardAndNestedAllOk,
-    mustHold "lkiAndMultiSbaAllOk" lkiAndMultiSbaAllOk,
-    mustHold "combatAlignmentAllOk" combatAlignmentAllOk,
-    mustHold "cleanupAllOk" cleanupAllOk,
-    mustHold "leaveTransitionsAllOk" leaveTransitionsAllOk,
-    mustHold "chosenTypeAndLkiAllOk" chosenTypeAndLkiAllOk,
-    mustHold "zeroParityAndStackAllOk" zeroParityAndStackAllOk,
-    mustHold "destroyedTallyAllOk" destroyedTallyAllOk ].all id
 
 end Mtg.Engine.EventTests

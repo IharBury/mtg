@@ -2,13 +2,14 @@ import Mtg.Engine.Card.Parser.InstructionClause
 import Mtg.Engine.Card.Parser.InstructionModal
 import Mtg.Engine.Card.Parser.InstructionIdioms
 import Mtg.Engine.Card.Parser.InstructionCombinators
+import Mtg.Engine.Card.Parser.InstructionPostModifiers
 
 /-!
 # Stage-4b-iii Compositional `Instruction` & `Effect` Grammar (`InstructionGrammar`)
 
 Top-level multi-sentence `parseCompositionalEffect` driver tying together
-`InstructionClause`, `InstructionModal`, `InstructionIdioms`, and
-`InstructionCombinators`.
+`InstructionClause`, `InstructionModal`, `InstructionIdioms`,
+`InstructionCombinators`, and `InstructionPostModifiers`.
 -/
 
 namespace Mtg.Engine.Parser

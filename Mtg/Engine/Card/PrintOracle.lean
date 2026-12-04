@@ -26,14 +26,8 @@ private partial def mkPrintHooks (_ : Unit := ()) : PrintOracle.PrintOracleHooks
   renderStaticReplacement := fun ctx cond? spec tgts an0 => PrintOracle.renderStaticReplacementCore (mkPrintHooks ()) ctx cond? spec tgts an0
 }
 
-private def printGrantedAbilityQuote? (ga : GrantedAbility) : Option String :=
-  PrintOracle.printGrantedAbilityQuoteCore? (mkPrintHooks ()) ga
-
 private def printCopyModPhrase? (cm : CopyModification) : Option String :=
   PrintOracle.printCopyModPhraseCore? (mkPrintHooks ()) cm
-
-private def printCustomTokenNoun (s : CustomTokenSpec) : String :=
-  PrintOracle.printCustomTokenNounCore (mkPrintHooks ()) s
 
 private def printTokenNoun (t : TokenSpec) : String :=
   PrintOracle.printTokenNounCore (mkPrintHooks ()) t
@@ -62,15 +56,6 @@ def printStaticAbility (ctx : PrintCtx) (ab : StaticAbility) : String :=
 
 /-! ### 6. Public Namespace Entry Points & `ToOracle` / `ToString` Instances -/
 
-namespace GrantedAbility
-
-/-- Quoted rules-text suffix printed inside `CustomTokenSpec.oracleNoun` when
-Oracle text writes `with "..."` inline on the token description. -/
-def oracleQuote? (ga : GrantedAbility) : Option String :=
-  printGrantedAbilityQuote? ga
-
-end GrantedAbility
-
 namespace CopyModification
 
 /-- Render one `CopyModification` as an Oracle exception phrase (CR 707.9). -/
@@ -80,10 +65,6 @@ def toOraclePhrase? (cm : CopyModification) : Option String :=
 end CopyModification
 
 namespace TokenSpec
-
-/-- Oracle singular noun phrase for a custom token (CR 111.3 / 111.11). -/
-def customOracleNoun (s : CustomTokenSpec) : String :=
-  printCustomTokenNoun s
 
 /-- Oracle singular noun phrase for `t` (CR 111.3 / 111.10 / 111.11 / 707.9). -/
 def oracleNoun (t : TokenSpec) : String :=
@@ -98,13 +79,6 @@ instance : ToOracle TokenSpec where
 def pluralNoun (t : TokenSpec) : String :=
   printTokenPluralNoun t
 
-/-- Noun phrase for `n` created tokens (`a Treasure token`, `two 2/2 green
-Wolf creature tokens`). -/
-def createdTokensPhrase (t : TokenSpec) (n : Nat) (tapped := false) : String :=
-  let tappedS := if tapped then "tapped " else ""
-  if n == 1 then s!"a {tappedS}{printTokenNoun t}"
-  else s!"{englishNumber n} {tappedS}{printTokenPluralNoun t}"
-
 /-- Oracle "create …" clause for `n` tokens of this spec. -/
 def createPhrase (t : TokenSpec) (n : Nat) (tapped := false) : String :=
   printTokenCreatePhrase t n tapped
@@ -112,11 +86,6 @@ def createPhrase (t : TokenSpec) (n : Nat) (tapped := false) : String :=
 end TokenSpec
 
 namespace Instruction
-
-/-- Canonical Oracle rendering of an `Instruction` with targeting context `targets`. -/
-def toOracleWith (ctx : PrintCtx) (targets : TargetSpec) (i : Instruction)
-    (anaphor0 : Array Nat := #[]) : String :=
-  printInstructionWith ctx targets i anaphor0
 
 /-- Canonical Oracle rendering of an `Instruction` with an optional single-target noun. -/
 def toOracle (ctx : PrintCtx) (noun : String := "") (i : Instruction) : String :=
@@ -170,11 +139,6 @@ namespace TriggeredAbility
 /-- Effect clause rendered compositionally through the unified `Instruction` / `Effect` printer. -/
 def resolutionPhrase (t : Effect) : String :=
   printEffect { capitalize := false } t
-
-/-- Sentence whose printed "When/Whenever …" lead-in differs from the generic
-`eventPrefix` but whose effect clause is the shared `resolutionPhrase`. -/
-def leadInSentence (ab : TriggeredAbility) (lead : String) : String :=
-  s!"{lead}, {resolutionPhrase ab.effect}."
 
 def toNotation (ab : TriggeredAbility) : String :=
   printTriggeredAbility ab

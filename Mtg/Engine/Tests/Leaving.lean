@@ -3,7 +3,7 @@ import Mtg.Engine.Catalog.HobbitEternal
 import Mtg.Engine.Game
 import Mtg.Engine.Tests.Builders
 import Mtg.Engine.Tests.Common
-import Mtg.Engine.Tests.Mulligans
+import Mtg.Engine.Tests.SharedFixtures
 
 /-!
 # A player leaving a multiplayer game (CR 800.4).

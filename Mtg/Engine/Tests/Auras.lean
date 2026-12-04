@@ -5,7 +5,7 @@ import Mtg.Engine.Catalog.HobbitEternal
 import Mtg.Engine.Game
 import Mtg.Engine.Tests.Builders
 import Mtg.Engine.Tests.Common
-import Mtg.Engine.Tests.Turns
+import Mtg.Engine.Tests.SharedFixtures
 
 /-!
 # Mana helpers, counters, Auras, the legend rule, and enters triggers.
@@ -141,11 +141,6 @@ def keepFirstLegend (g : Game) : Game :=
   | .chooseLegend p _ ids => mustApply g p (.keepLegend ids[0]!)
   | _ => panic! "expected a legend-rule choice"
 
-/-- Gift of Strands in hand, Grizzly Bears on the battlefield, enough mana. -/
-def giftSetup : Game :=
-  let g := addPermanent afterDraw grizzlyBears ⟨0⟩ ⟨0⟩
-  withGreenMana (addToHand g giftOfStrands ⟨0⟩) ⟨0⟩
-
 #guard giftSetup.canCast ⟨0⟩ (handCardNamed giftSetup ⟨0⟩ "Gift of Strands")
 #guard giftSetup.asSorcery? ⟨0⟩
 #guard KeywordAbility.hasFlash giftOfStrands.keywords
@@ -170,23 +165,13 @@ def giftSetup : Game :=
     | _ => false
   | .error _ => false
 
-def proposedGift : Game :=
-  proposeTargeted giftSetup ⟨0⟩
-    (handCardNamed giftSetup ⟨0⟩ "Gift of Strands").id
-    (Target.permanent (namedPermanent giftSetup "Grizzly Bears").id)
-
 #guard proposedGift.pending == .activateManaAbilities ⟨0⟩
 #guard proposedGift.stack.back!.targets ==
   #[Target.permanent (namedPermanent giftSetup "Grizzly Bears").id]
 #guard proposedGift.log.any (fun s => mentions s "chooses Grizzly Bears as a target (CR 601.2c)")
 
-def paidGift : Game := mustApply proposedGift ⟨0⟩ .pay
-
 #guard paidGift.stack.size == 1
 #guard paidGift.hasPriority ⟨0⟩
-
-/-- The Aura enters attached and the creature is immediately +3/+3; scry waits on the stack. -/
-def giftEntered : Game := passBoth paidGift
 
 #guard (namedPermanent giftEntered "Gift of Strands").attachedTo ==
   some (namedPermanent giftEntered "Grizzly Bears").id

@@ -5,6 +5,7 @@ import Mtg.Engine.Catalog.HobbitEternal
 import Mtg.Engine.Game
 import Mtg.Engine.Tests.Builders
 import Mtg.Engine.Tests.Common
+import Mtg.Engine.Tests.SharedFixtures
 import Mtg.Engine.Tests.Helpers
 
 /-!
@@ -261,10 +262,6 @@ def targetedPassageFromLands : Game :=
 /- Smite the Deathless: 3 damage, lose indestructible until EOT, exile if it
 would die this turn (CR 702.12 / 614.1 / 700.4). -/
 
-def indestructibleBeast : CardDef :=
-  creature "Indestructible Beast" ManaCost.empty #[] 2 2
-    (keywords := #[Keyword.indestructible])
-
 def indestructibleFlyer : CardDef :=
   creature "Indestructible Flyer" ManaCost.empty #[] 4 4
     (keywords := #[Keyword.flying, Keyword.indestructible])
@@ -272,12 +269,6 @@ def indestructibleFlyer : CardDef :=
 def indestructibleZero : CardDef :=
   creature "Indestructible Zero" ManaCost.empty #[] 0 0
     (keywords := #[Keyword.indestructible])
-
-def smiteOn (card : CardDef) : Game :=
-  let g := addPermanent afterDraw card ⟨1⟩ ⟨1⟩
-  withRedMana (addToHand g smiteTheDeathless ⟨0⟩) ⟨0⟩ 2
-
-def smiteSetup : Game := smiteOn grizzlyBears
 
 #guard smiteTheDeathless.isInstant
 #guard smiteTheDeathless.requiresTarget
@@ -295,9 +286,6 @@ def smiteSetup : Game := smiteOn grizzlyBears
   match g.apply ⟨0⟩ (.cast (handCardNamed g ⟨0⟩ "Smite the Deathless").id) with
   | .error msg => mentions msg "requires a target"
   | .ok _ => false
-
-def proposedSmite : Game :=
-  mustApply smiteSetup ⟨0⟩ (.cast (handCardNamed smiteSetup ⟨0⟩ "Smite the Deathless").id)
 
 #guard
   match proposedSmite.pending with
@@ -521,28 +509,11 @@ def wolvesAfterReflexive (g : Game) : Nat :=
   let g := if waiting then passBoth (g.receivePriority ⟨0⟩) else g
   wolfCount g
 
-/-- How many waiting copies of `ab` are pending. -/
-def countWaitingAbility (g : Game) (ab : TriggeredAbility) : Nat :=
-  g.waitingTriggers.filter (fun wt => wt.ability == ab) |>.size
-
-/-- Mark `name` with lethal damage so the next SBA check will try to make it die. -/
-def withLethal (g : Game) (name : String) : Game :=
-  let o := namedPermanent g name
-  setMarkedDamage g o.id 20
-
 /-!
 CR 614.6: if an event is replaced, it never happens. A modified event occurs
 instead, which may in turn trigger abilities. Impossible instructions of that
 modified event are ignored.
 -/
-
-/-- Head of the Hunt replaces an opposing death: the die event never happens,
-so Great Fierce Bee does not trigger, and no creature death is recorded. -/
-def headExilesPreyBeeSilent : Game :=
-  let g := addPermanent afterDraw greatFierceBee ⟨0⟩ ⟨0⟩
-  let g := addPermanent g headOfTheHunt ⟨0⟩ ⟨0⟩
-  let g := addPermanent g grizzlyBears ⟨1⟩ ⟨1⟩
-  (withLethal g "Grizzly Bears").checkSBA
 
 #guard headExilesPreyBeeSilent.objects.any (fun o =>
   o.name == "Grizzly Bears" && o.zone == .exile)

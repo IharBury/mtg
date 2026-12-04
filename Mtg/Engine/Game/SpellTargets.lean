@@ -1,6 +1,6 @@
 import Mtg.Engine.Card.AstTransform
 import Mtg.Engine.Game.Targeting
-import Mtg.Engine.Game.TriggerMatch
+import Mtg.Engine.Game.TriggerMatch.Tasks
 
 /-!
 # Announcing targets and modes (CR 601.2b–d)

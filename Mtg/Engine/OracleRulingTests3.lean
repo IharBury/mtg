@@ -5,7 +5,7 @@ import Mtg.Engine.Game
 import Mtg.Engine.OracleData
 import Mtg.Engine.Tests.Builders
 import Mtg.Engine.Tests.Common
-import Mtg.Engine.Tests.Removal
+import Mtg.Engine.Tests.SharedFixtures
 
 /-!
 # Engine behavior for unique HOB / HOC judge rulings (part 3)

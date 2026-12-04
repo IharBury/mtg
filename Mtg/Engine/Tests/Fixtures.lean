@@ -1,4 +1,5 @@
 import Mtg.Engine.Tests.Common
+import Mtg.Engine.Tests.SharedFixtures
 import Mtg.Engine.Tests.DemoFixtures
 import Mtg.Engine.Tests.Helpers
 import Mtg.Engine.Tests.CardText

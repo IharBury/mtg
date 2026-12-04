@@ -137,8 +137,58 @@ def playersDepartedSinceCheckpoint (g : Game) (ckpt : ProposalCheckpoint)
   | .bindStepOutcome v o =>
     { f with stepEnv := (f.stepEnv.filter (·.1 != v)).push (v, o) }
 
-/-- Process one `EngineChange` in isolation. -/
-def applyEngineChange (g : Game) (c : EngineChange) (evIdx? : Option Nat := none) : Game :=
+private def applyMaterializeObject (g : Game) (obj : GameObject)
+    (libPos : Option LibraryPosition) (evIdx? : Option Nat) : Game :=
+  let ts : Nat := if obj.timestamp > 0 then obj.timestamp else g.timestamp + 1
+  let defaultCtrl : Option PlayerId :=
+    if obj.zone == .battlefield then obj.defaultController.orElse (fun _ => obj.controller)
+    else none
+  let attached : Option ObjectId :=
+    if obj.zone == .battlefield then obj.attachedTo else none
+  let chosenX : Option Nat :=
+    if obj.zone == .stack then obj.chosenX else none
+  let fresh : GameObject :=
+    { obj with
+      timestamp := ts
+      defaultController := defaultCtrl
+      attachedTo := attached
+      chosenX := chosenX
+      entryEventIdx := evIdx?.orElse (fun _ => obj.entryEventIdx)
+      attachedEventIdx :=
+        match evIdx? with
+        | some idx =>
+          if obj.zone == .battlefield then attached.map (·, idx) else none
+        | none => if obj.zone == .battlefield then obj.attachedEventIdx else none
+      counterEventIdx :=
+        match evIdx? with
+        | some idx => GameObject.initCounterEventIdx obj.status.counters idx
+        | none => obj.counterEventIdx }
+  let g := g.putObject fresh
+  let g :=
+    { g with
+      nextObjectId := max g.nextObjectId (fresh.id.raw + 1)
+      timestamp := max g.timestamp ts }
+  g.insertIntoZoneList fresh.id fresh.zone libPos
+
+private def applyStackEntryChange (g : Game) (oid : ObjectId) (sc : StackEntryChange) : Game :=
+  match g.stack.findIdx? (·.objectId == oid) with
+  | some i =>
+    let e := g.stack[i]!
+    let e' :=
+      match sc with
+      | .skipOptionalSlot slot =>
+        if e.skippedOptionalSlots.contains slot then e
+        else { e with skippedOptionalSlots := e.skippedOptionalSlots.push slot }
+      | .targetsAnnounced done => { e with targetsAnnounced := done }
+      | .lastKnownPT pw tg =>
+        { e with
+          lastKnownPower := pw.orElse (fun _ => e.lastKnownPower)
+          lastKnownToughness := tg.orElse (fun _ => e.lastKnownToughness) }
+      | .clearChosenModes => { e with chosenMode := none, extraModes := #[] }
+    { g with stack := g.stack.set! i e' }
+  | none => g
+
+private def applyObjectOrStackChange (g : Game) (c : EngineChange) (evIdx? : Option Nat) : Game :=
   match c with
   | .player p pc =>
     if h : p.idx < g.players.size then
@@ -146,37 +196,7 @@ def applyEngineChange (g : Game) (c : EngineChange) (evIdx? : Option Nat := none
       { g with players := g.players.set! p.idx (pl.applyChange pc) }
     else g
   | .addPlayer pl => { g with players := g.players.push pl }
-  | .materializeObject obj libPos _ =>
-    let ts : Nat := if obj.timestamp > 0 then obj.timestamp else g.timestamp + 1
-    let defaultCtrl : Option PlayerId :=
-      if obj.zone == .battlefield then obj.defaultController.orElse (fun _ => obj.controller)
-      else none
-    let attached : Option ObjectId :=
-      if obj.zone == .battlefield then obj.attachedTo else none
-    let chosenX : Option Nat :=
-      if obj.zone == .stack then obj.chosenX else none
-    let fresh : GameObject :=
-      { obj with
-        timestamp := ts
-        defaultController := defaultCtrl
-        attachedTo := attached
-        chosenX := chosenX
-        entryEventIdx := evIdx?.orElse (fun _ => obj.entryEventIdx)
-        attachedEventIdx :=
-          match evIdx? with
-          | some idx =>
-            if obj.zone == .battlefield then attached.map (·, idx) else none
-          | none => if obj.zone == .battlefield then obj.attachedEventIdx else none
-        counterEventIdx :=
-          match evIdx? with
-          | some idx => GameObject.initCounterEventIdx obj.status.counters idx
-          | none => obj.counterEventIdx }
-    let g := g.putObject fresh
-    let g :=
-      { g with
-        nextObjectId := max g.nextObjectId (fresh.id.raw + 1)
-        timestamp := max g.timestamp ts }
-    g.insertIntoZoneList fresh.id fresh.zone libPos
+  | .materializeObject obj libPos _ => applyMaterializeObject g obj libPos evIdx?
   | .object id oc =>
     match g.findObjectIdx? id with
     | some i =>
@@ -186,23 +206,11 @@ def applyEngineChange (g : Game) (c : EngineChange) (evIdx? : Option Nat := none
   | .removeStackEntry oid => { g with stack := g.stack.filter (·.objectId != oid) }
   | .pushStack e => { g with stack := g.stack.push e }
   | .popStack => { g with stack := g.stack.pop }
-  | .stackEntry oid sc =>
-    match g.stack.findIdx? (·.objectId == oid) with
-    | some i =>
-      let e := g.stack[i]!
-      let e' :=
-        match sc with
-        | .skipOptionalSlot slot =>
-          if e.skippedOptionalSlots.contains slot then e
-          else { e with skippedOptionalSlots := e.skippedOptionalSlots.push slot }
-        | .targetsAnnounced done => { e with targetsAnnounced := done }
-        | .lastKnownPT pw tg =>
-          { e with
-            lastKnownPower := pw.orElse (fun _ => e.lastKnownPower)
-            lastKnownToughness := tg.orElse (fun _ => e.lastKnownToughness) }
-        | .clearChosenModes => { e with chosenMode := none, extraModes := #[] }
-      { g with stack := g.stack.set! i e' }
-    | none => g
+  | .stackEntry oid sc => applyStackEntryChange g oid sc
+  | _ => g
+
+private def applyProposalOrScopeChange (g : Game) (c : EngineChange) : Game :=
+  match c with
   | .proposedSpell v => { g with proposedSpell := v }
   | .proposal pc =>
     match g.proposedSpell with
@@ -247,7 +255,10 @@ def applyEngineChange (g : Game) (c : EngineChange) (evIdx? : Option Nat := none
         taskInsertBase := nextBase
         taskStopDepths := nextStopDepths
         proposalCheckpoints := nextCkpts }
-  | .beginProposalAction _ | .endProposalAction => g
+  | _ => g
+
+private def applyTaskOrBatchChange (g : Game) (c : EngineChange) : Game :=
+  match c with
   | .pushTask frame =>
     { g with tasks := g.tasks.push frame }
   | .popTask =>
@@ -307,6 +318,10 @@ def applyEngineChange (g : Game) (c : EngineChange) (evIdx? : Option Nat := none
     { g with continuations := g.continuations.pop }
   | .continuation cc =>
     g.modifyTopFrame (applyContinuationChange · cc)
+  | _ => g
+
+private def applyTurnMulliganMiscChange (g : Game) (c : EngineChange) : Game :=
+  match c with
   | .priority v => { g with priority := v }
   | .pendingBlockerAssignments v => { g with pendingBlockerAssignments := v }
   | .startingPlayer v => { g with startingPlayer := v, activePlayer := v }
@@ -347,6 +362,23 @@ def applyEngineChange (g : Game) (c : EngineChange) (evIdx? : Option Nat := none
     { g with
       pendingPfeCheck := g.pendingPfeCheck.filter (· != oid)
       log := g.log.push s!"{cardName} can no longer be played from exile" }
+  | _ => g
+
+/-- Process one `EngineChange` in isolation. -/
+def applyEngineChange (g : Game) (c : EngineChange) (evIdx? : Option Nat := none) : Game :=
+  match c with
+  | .player .. | .addPlayer .. | .materializeObject .. | .object ..
+  | .removeStackEntry .. | .pushStack .. | .popStack | .stackEntry .. =>
+    applyObjectOrStackChange g c evIdx?
+  | .proposedSpell .. | .proposal .. | .proposalChanges ..
+  | .pushProposalScope .. | .clearProposalScope =>
+    applyProposalOrScopeChange g c
+  | .beginProposalAction _ | .endProposalAction => g
+  | .pushTask .. | .popTask | .insertTask .. | .setTasks ..
+  | .pauseBatch .. | .setPausedBatchCause .. | .clearPausedBatch
+  | .pushContinuationFrame .. | .popContinuationFrame | .continuation .. =>
+    applyTaskOrBatchChange g c
+  | _ => applyTurnMulliganMiscChange g c
 
 
 end Game

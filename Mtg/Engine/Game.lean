@@ -149,7 +149,7 @@ This module re-exports the `Mtg.Engine.Game.*` files, one per abstraction:
 - `Pending`: Pending decisions
 - `Player`: Players, actions, and setup (CR 102 / 103)
 - `Event`: Game state changes recorded for the whole game (CR 603.2 / 614.1)
-- `State`: Core game state, `StateIndex`, low-level event appliers, and timestamps
+- `State`: Core game state, `StateIndex`, parallel event reducers (`PermanentReducers`, `PlayerReducers`, `ZoneReducers`), and timestamps
 - `Layers.Base`: CR 613 Layers 1–4, play permissions, and event-log queries
 - `Layers.EvalExpr`: Unified `CharacteristicOps`-parameterized pure expression evaluator
 - `Layers.Full`: CR 613 Layers 5–7d, combat queries, and single-pass `Game.snapshot`
@@ -177,7 +177,7 @@ This module re-exports the `Mtg.Engine.Game.*` files, one per abstraction:
 - `Choices`: Resolution choices
 - `Costs`: Total costs (CR 601.2f–h)
 - `CastSpell`: The casting process (CR 601.2)
-- `Activation`: Activating abilities (CR 602)
+- `Activation`: Activating abilities (CR 602; with pure cost search in `ActivationCosts.Search` and payment in `ActivationCosts`)
 - `SacrificeDiscard`: Sacrifice and discard prompts (CR 701.21 / 701.9)
 - `Damage`: Damage, destruction, and life (CR 120 / 119)
 - `Pumps`: Pumps, grants, and counters (CR 613.4c / 122)
@@ -186,7 +186,7 @@ This module re-exports the `Mtg.Engine.Game.*` files, one per abstraction:
 - `ResolutionEffects`: Named resolution effects
 - `ModeledTriggers`: Modeled trigger resolution
 - `CastExtras`: Optional costs, cascade, and the Ring
-- `Interpreter`: Unified `Instruction` & `stepEnv` interpreter (CR 608 / 614.6 / 715.2)
+- `Interpreter`: Unified `Instruction` & `stepEnv` interpreter (CR 608 / 614.6 / 715.2; with shared `MoveZoneHelpers` below parallel `MoveZone`, `Player`, and `Stack`)
 - `TriggeredAbilities`: Triggered-ability resolution (CR 603)
 - `SpellResolution`: Spell resolution (CR 608)
 - `Combat`: Combat (CR 506–510)

@@ -14,289 +14,340 @@ open Mtg.Engine.Tests
 preservation via `proposalCheckpoint` (CR 117.3c), and deferred `becomeCast`
 follow-ups (Path of Ancestry scry, `pendingMayCastFromExile`, and
 `pendingFreeCopies`) after a cost pauses on `Pending.chooseReplacement`. -/
+namespace Part2cG1
+
+private def opp : PlayerId := ⟨1⟩
+
+private def headHuntDef : CardDef :=
+  { bear with name := "Phase13 Head Hunt", staticAbilities := #[.exileOppDeathCreateWolf] }
+
+private def sacSpellDef : CardDef := {
+  name := "Phase13 Altar Bolt"
+  manaCost := ManaCost.empty
+  types := #[.instant]
+  spellAbility := some { effect := { body := Instruction.drawFixed 1 }, additionalCosts := #[AdditionalCostSpec.mandatory CostSpec.sacrificeCreature] }
+}
+
+private def freeDrawDef : CardDef := {
+  name := "Phase13 Free Draw"
+  manaCost := ManaCost.empty
+  types := #[.sorcery]
+  spellAbility := some { effect := { body := Instruction.drawFixed 1 } }
+}
+
+-- (a) `{T}, Sacrifice this, Sacrifice a legendary artifact` where BOTH the
+--     chosen legendary artifact AND the sacrificed source pause on
+--     `Pending.chooseReplacement` must defer `completeActivation` /
+--     `payActivationExtraCosts` until the first choice finishes instead of
+--     overwriting it:
+private def mountDoomEngineDef : CardDef := {
+  bear with
+  name := "Phase13 Mount Doom Engine"
+  activatedAbilities := #[{
+    cost := CostSpec.ofItems #[.tapSelf, .sacrifice (.exact 1) .self, .sacrifice (.exact 1) (.filter (.all #[.hasSupertype .legendary, .hasType .artifact]))]
+    effect := { body := Instruction.drawFixed 1 }
+  }]
+}
+
+private def legArtBearDef : CardDef := {
+  bear with
+  name := "Phase13 Legendary Relic Bear"
+  supertypes := #[.legendary]
+  types := #[.artifact, .creature]
+}
+
+private def _sharedTuple6 :=
+  let g := addPermanent (addPermanent (addPermanent miniAfterDraw mountDoomEngineDef me me) legArtBearDef me me) headHuntDef opp opp
+  let engId := (g.battlefield.filter (·.name == "Phase13 Mount Doom Engine"))[0]!.id
+  let artId := (g.battlefield.filter (·.name == "Phase13 Legendary Relic Bear"))[0]!.id
+  let headId := (g.battlefield.filter (·.name == "Phase13 Head Hunt"))[0]!.id
+  let idHead : ReplacementId := { kind := .exileOppDeath, object := some headId }
+  let g := g.recordPutCounters engId .finality 1 (some me) (cause := some testCause)
+  let g := g.recordPutCounters artId .finality 1 (some me) (cause := some testCause)
+  let g := mustApply g me (.activate engId 0)
+  let gP1 := mustApply g me (.choosePermanents #[artId])
+  let gP2 := mustApply gP1 me (.chooseReplacement idHead)
+  let gD := mustApply gP2 me (.chooseReplacement idHead)
+  (gP1, gP2, gD, engId, artId)
+private def gMdPause1 := _sharedTuple6.1
+private def gMdPause2 := _sharedTuple6.2.1
+private def gMdDone := _sharedTuple6.2.2.1
+private def mdEngId := _sharedTuple6.2.2.2.1
+private def mdArtId := _sharedTuple6.2.2.2.2
+
+private def mountDoomDualPauseOk :=
+  (match gMdPause1.pending with | .chooseReplacement p cs => p == me && cs.size == 2 | _ => false) &&
+  gMdPause1.proposedSpell.isSome &&
+  (gMdPause1.findObject? mdEngId).any (fun o => o.isOnBattlefield && !o.status.tapped) &&
+  (gMdPause1.findObject? mdArtId).any (·.isOnBattlefield) &&
+  (match gMdPause2.pending with | .chooseReplacement p cs => p == me && cs.size == 2 | _ => false) &&
+  (gMdPause2.findObject? mdArtId).all (!·.isOnBattlefield) &&
+  (gMdPause2.findObject? mdEngId).any (fun o => o.isOnBattlefield && o.status.tapped) &&
+  gMdDone.pending == .none &&
+  gMdDone.continuations.isEmpty &&
+  gMdDone.waitingTriggers.isEmpty &&
+  (gMdDone.findObject? mdArtId).all (!·.isOnBattlefield) &&
+  (gMdDone.findObject? mdEngId).all (!·.isOnBattlefield) &&
+  gMdDone.stack.size == 3 &&
+  gMdDone.priority == me &&
+  Game.replayEvents gMdPause1.events == gMdPause1 &&
+  Game.replayEvents gMdPause2.events == gMdPause2 &&
+  Game.replayEvents gMdDone.events == gMdDone
+
+-- (b) Multi-step activation costs by non-active player `opp` where step 1 pauses
+--     on `Pending.chooseReplacement` (pushing a `ContinuationFrame`) and step 2
+--     does NOT pause must still return priority to `opp` (CR 117.3c) and drain
+--     `continuations`:
+private def dualSacActDef : CardDef := {
+  bear with
+  name := "Phase13 Dual Sac Engine"
+  activatedAbilities := #[{
+    cost := CostSpec.ofItems #[.sacrifice (.exact 1) .self, .sacrifice (.exact 1) (.filter (.all #[.otherThan .this, .any #[.hasType .creature, .hasType .artifact]]))]
+    effect := { body := Instruction.drawFixed 1 }
+  }]
+}
+
+private def twoPickActDef : CardDef := {
+  bear with
+  name := "Phase13 Two Pick Engine"
+  activatedAbilities := #[{
+    cost := CostSpec.ofItems #[.sacrifice (.exact 1) (.filter (.all #[.hasSupertype .legendary, .hasType .artifact])), .sacrifice (.exact 1) (.filter (.all #[.otherThan .this, .hasType .creature]))]
+    effect := { body := Instruction.drawFixed 1 }
+  }]
+}
+
+private def gOppDualSacDone :=
+  let g := addPermanent (addPermanent (addPermanent miniAfterDraw dualSacActDef opp opp) bear opp opp) headHuntDef me me
+  let g := mustApply g me .pass
+  let engId := (g.battlefield.filter (·.name == "Phase13 Dual Sac Engine"))[0]!.id
+  let plainBearId := (g.battlefield.filter (fun o => o.name == "Event Bear" && o.controller == some opp))[0]!.id
+  let headId := (g.battlefield.filter (·.name == "Phase13 Head Hunt"))[0]!.id
+  let idHead : ReplacementId := { kind := .exileOppDeath, object := some headId }
+  let g := g.recordPutCounters engId .finality 1 (some opp) (cause := some testCause)
+  let g := mustApply g opp (.activate engId 0)
+  let g := mustApply g opp .pay
+  let g := mustApply g opp (.chooseReplacement idHead)
+  mustApply g opp (.sacrifice plainBearId)
+
+private def gOppTwoPickDone :=
+  let g := addPermanent (addPermanent (addPermanent (addPermanent miniAfterDraw twoPickActDef opp opp) legArtBearDef opp opp) bear opp opp) headHuntDef me me
+  let g := mustApply g me .pass
+  let engId := (g.battlefield.filter (·.name == "Phase13 Two Pick Engine"))[0]!.id
+  let legArtId := (g.battlefield.filter (fun o => o.name == "Phase13 Legendary Relic Bear" && o.controller == some opp))[0]!.id
+  let plainBearId := (g.battlefield.filter (fun o => o.name == "Event Bear" && o.controller == some opp))[0]!.id
+  let headId := (g.battlefield.filter (·.name == "Phase13 Head Hunt"))[0]!.id
+  let idHead : ReplacementId := { kind := .exileOppDeath, object := some headId }
+  let g := g.recordPutCounters legArtId .finality 1 (some opp) (cause := some testCause)
+  let g := mustApply g opp (.activate engId 0)
+  let g := mustApply g opp (.choosePermanents #[legArtId])
+  let g := mustApply g opp (.chooseReplacement idHead)
+  mustApply g opp (.choosePermanents #[plainBearId])
+
+private def oppMultiStepPrioOk :=
+  gOppDualSacDone.pending == .none &&
+  gOppDualSacDone.continuations.isEmpty &&
+  gOppDualSacDone.priority == opp &&
+  gOppDualSacDone.stack.size == 3 &&
+  Game.replayEvents gOppDualSacDone.events == gOppDualSacDone &&
+  gOppTwoPickDone.pending == .none &&
+  gOppTwoPickDone.continuations.isEmpty &&
+  gOppTwoPickDone.priority == opp &&
+  gOppTwoPickDone.stack.size == 3 &&
+  Game.replayEvents gOppTwoPickDone.events == gOppTwoPickDone
+
+-- (c) Path of Ancestry scry after a creature spell's sacrifice cost pauses on
+--     `Pending.chooseReplacement` (for both active `me` and non-active `opp`):
+private def poaDef5 : CardDef := {
+  name := "Phase13 Path of Ancestry"
+  types := #[.land]
+  staticAbilities := #[.entersTapped]
+  activatedAbilities := #[ActivatedAbility.manaAbility (.colorAmong (.commanderColorIdentity .you) false)]
+  triggeredAbilities := #[TriggeredAbility.onManaSpentCastCommanderTypeScry]
+}
+
+private def elfCmdrDef5 : CardDef := {
+  name := "Phase13 Elf Commander"
+  manaCost := ⟨#[.colored .green]⟩
+  types := #[.creature]
+  supertypes := #[.legendary]
+  subtypes := #[.elf]
+  power := some (.fixed 2)
+  toughness := some (.fixed 2)
+}
+
+private def elfSacCreatureDef : CardDef := {
+  name := "Phase13 Altar Elf"
+  manaCost := ⟨#[.colored .green]⟩
+  types := #[.creature]
+  subtypes := #[.elf]
+  keywords := #[Keyword.flash]
+  power := some (.fixed 1)
+  toughness := some (.fixed 1)
+  spellAbility := some { additionalCosts := #[AdditionalCostSpec.mandatory CostSpec.sacrificeCreature] }
+}
+
+private def _sharedTuple16 :=
+  let g0 : Game :=
+    match Start.start {
+      seats := #[
+        { name := "Chandra", deck := testRedDeck, commanders := #[elfCmdrDef5] },
+        { name := "Nissa", deck := testGreenDeck }
+      ]
+      format := .constructed
+      seed := 1
+      startingPlayer := some 0
+    } with
+    | .ok g => passBoth (keepOpeningHands g 8)
+    | .error e => panic! e
+  let g := insertObject (addPermanent (addPermanent (addPermanent g0 poaDef5 me me) bear me me) headHuntDef opp opp) elfSacCreatureDef me (.hand me)
+  let poaId := (g.battlefield.filter (fun (o : GameObject) => o.name == "Phase13 Path of Ancestry" && o.controller == some me))[0]!.id
+  let sacBearId := (g.battlefield.filter (fun (o : GameObject) => o.name == "Event Bear" && o.controller == some me))[0]!.id
+  let headId := (g.battlefield.filter (fun (o : GameObject) => o.name == "Phase13 Head Hunt"))[0]!.id
+  let idHead : ReplacementId := { kind := .exileOppDeath, object := some headId }
+  let elfSpellId := (g.player me).hand.back!
+  let g := g.recordPutCounters sacBearId .finality 1 (some me) (cause := some testCause)
+  let g := mustApply g me (.cast elfSpellId)
+  let g := mustApply g me (.tapForMana poaId (.colored .green))
+  let g := mustApply g me .pay
+  let gPaused := mustApply g me (.sacrifice sacBearId)
+  let gScry := mustApply gPaused me (.chooseReplacement idHead)
+  let topId := (gScry.player me).library.back!
+  let gDone := mustApply gScry me (.scry #[topId] #[])
+  (gPaused, gScry, gDone)
+private def gAncPaused := _sharedTuple16.1
+private def gAncScry := _sharedTuple16.2.1
+private def gAncDone := _sharedTuple16.2.2
+
+private def gOppAncDone :=
+  let g0 : Game :=
+    match Start.start {
+      seats := #[
+        { name := "Chandra", deck := testRedDeck },
+        { name := "Nissa", deck := testGreenDeck, commanders := #[elfCmdrDef5] }
+      ]
+      format := .constructed
+      seed := 1
+      startingPlayer := some 0
+    } with
+    | .ok g => passBoth (keepOpeningHands g 8)
+    | .error e => panic! e
+  let g := insertObject (addPermanent (addPermanent (addPermanent g0 poaDef5 opp opp) bear opp opp) headHuntDef me me) elfSacCreatureDef opp (.hand opp)
+  let poaId := (g.battlefield.filter (fun (o : GameObject) => o.name == "Phase13 Path of Ancestry" && o.controller == some opp))[0]!.id
+  let sacBearId := (g.battlefield.filter (fun (o : GameObject) => o.name == "Event Bear" && o.controller == some opp))[0]!.id
+  let headId := (g.battlefield.filter (fun (o : GameObject) => o.name == "Phase13 Head Hunt"))[0]!.id
+  let idHead : ReplacementId := { kind := .exileOppDeath, object := some headId }
+  let elfSpellId := (g.player opp).hand.back!
+  let g := g.recordPutCounters sacBearId .finality 1 (some opp) (cause := some testCause)
+  let g := mustApply g me .pass
+  let g := mustApply g opp (.cast elfSpellId)
+  let g := mustApply g opp (.tapForMana poaId (.colored .green))
+  let g := mustApply g opp .pay
+  let g := mustApply g opp (.sacrifice sacBearId)
+  let gScry := mustApply g opp (.chooseReplacement idHead)
+  let topId := (gScry.player opp).library.back!
+  mustApply gScry opp (.scry #[topId] #[])
+
+private def ancestryAfterCostRepOk :=
+  (match gAncPaused.pending with | .chooseReplacement p cs => p == me && cs.size == 2 | _ => false) &&
+  (match gAncScry.pending with | .scry p 1 1 => p == me | _ => false) &&
+  gAncDone.pending == Pending.none &&
+  gAncDone.continuations.isEmpty &&
+  gAncDone.priority == me &&
+  gAncDone.stack.size == 2 &&
+  gOppAncDone.pending == Pending.none &&
+  gOppAncDone.continuations.isEmpty &&
+  gOppAncDone.priority == opp &&
+  gOppAncDone.stack.size == 2 &&
+  Game.replayEvents gAncPaused.events == gAncPaused &&
+  Game.replayEvents gAncScry.events == gAncScry &&
+  Game.replayEvents gAncDone.events == gAncDone &&
+  Game.replayEvents gOppAncDone.events == gOppAncDone
+
+-- (d) `pendingMayCastFromExile` and `pendingFreeCopies` offers must still run
+--     after a cast spell's sacrifice cost pauses on `Pending.chooseReplacement`:
+private def _sharedTuple19 :=
+  let g := addPermanent (addPermanent miniAfterDraw bear me me) headHuntDef opp opp
+  let sacBearId := (g.battlefield.filter (fun o => o.name == "Event Bear" && o.controller == some me))[0]!.id
+  let headId := (g.battlefield.filter (·.name == "Phase13 Head Hunt"))[0]!.id
+  let idHead : ReplacementId := { kind := .exileOppDeath, object := some headId }
+  let g := g.recordPutCounters sacBearId .finality 1 (some me) (cause := some testCause)
+  let g := insertObject (insertObject g sacSpellDef me .exile) freeDrawDef me .exile
+  let exSac := (g.objects.filter (fun o => o.name == "Phase13 Altar Bolt" && o.zone == .exile))[0]!.id
+  let exDraw := (g.objects.filter (fun o => o.name == "Phase13 Free Draw" && o.zone == .exile))[0]!.id
+  let g := (g.change (.pushContinuationFrame {})).change (.pending (.resolutionChoice me (.castDuringResolution (.exileCasts #[exSac, exDraw] 2))))
+  let g := mustApply g me (.choosePermanents #[exSac])
+  let g := mustApply g me .pay
+  let g := mustApply g me (.sacrifice sacBearId)
+  let gNext := mustApply g me (.chooseReplacement idHead)
+  let gDone := mustApply gNext me (.choosePermanents #[exDraw])
+  (gNext, gDone)
+private def gMayExNext := _sharedTuple19.1
+private def gMayExDone := _sharedTuple19.2
+
+private def _sharedTuple20 :=
+  let g := addPermanent (addPermanent miniAfterDraw bear me me) headHuntDef opp opp
+  let sacBearId := (g.battlefield.filter (fun o => o.name == "Event Bear" && o.controller == some me))[0]!.id
+  let headId := (g.battlefield.filter (·.name == "Phase13 Head Hunt"))[0]!.id
+  let idHead : ReplacementId := { kind := .exileOppDeath, object := some headId }
+  let g := g.recordPutCounters sacBearId .finality 1 (some me) (cause := some testCause)
+  let g := insertObject (insertObject g sacSpellDef me .exile) freeDrawDef me .exile
+  let cpSac := (g.objects.filter (fun o => o.name == "Phase13 Altar Bolt" && o.zone == .exile))[0]!.id
+  let cpDraw := (g.objects.filter (fun o => o.name == "Phase13 Free Draw" && o.zone == .exile))[0]!.id
+  let g := (g.change (.pushContinuationFrame {})).change (.pending (.resolutionChoice me (.castDuringResolution (.freeCopies #[cpSac, cpDraw] 4 2))))
+  let g := mustApply g me (.cast cpSac)
+  let g := mustApply g me .pay
+  let g := mustApply g me (.sacrifice sacBearId)
+  let gNext := mustApply g me (.chooseReplacement idHead)
+  let gDone := mustApply gNext me (.cast cpDraw)
+  (gNext, gDone)
+private def gCopyNext := _sharedTuple20.1
+private def gCopyDone := _sharedTuple20.2
+
+private def exileAndCopyOffersAfterCostRepOk :=
+  (match gMayExNext.pending with | .resolutionChoice p (.castDuringResolution { eligible := ids, cleanup := .multiExile left, .. }) => p == me && ids.size == 1 && left == 1 | _ => false) &&
+  gMayExDone.pending == Pending.none &&
+  gMayExDone.pendingMayCastFromExile.isNone &&
+  gMayExDone.continuations.isEmpty &&
+  gMayExDone.stack.size == 3 &&
+  Game.replayEvents gMayExNext.events == gMayExNext &&
+  Game.replayEvents gMayExDone.events == gMayExDone &&
+  (match gCopyNext.pending with | .resolutionChoice p (.castDuringResolution { eligible := ids, cleanup := .multiFreeCopies _ left, .. }) => p == me && ids.size == 1 && left == 1 | _ => false) &&
+  gCopyDone.pending == Pending.none &&
+  gCopyDone.pendingFreeCopies.isNone &&
+  gCopyDone.continuations.isEmpty &&
+  gCopyDone.stack.size == 3 &&
+  Game.replayEvents gCopyNext.events == gCopyNext &&
+  Game.replayEvents gCopyDone.events == gCopyDone
+
+private def mustHold (label : String) (ok : Bool) : Bool :=
+  if ok then true else panic! s!"Phase 13 Round 5 guard failed: {label}"
+
 #guard
-  let opp : PlayerId := ⟨1⟩
-  let headHuntDef : CardDef :=
-    { bear with name := "Phase13 Head Hunt", staticAbilities := #[.exileOppDeathCreateWolf] }
-  let sacSpellDef : CardDef := {
-    name := "Phase13 Altar Bolt"
-    manaCost := ManaCost.empty
-    types := #[.instant]
-    spellAbility := some { effect := { body := Instruction.drawFixed 1 }, additionalCosts := #[AdditionalCostSpec.mandatory CostSpec.sacrificeCreature] }
-  }
-  let freeDrawDef : CardDef := {
-    name := "Phase13 Free Draw"
-    manaCost := ManaCost.empty
-    types := #[.sorcery]
-    spellAbility := some { effect := { body := Instruction.drawFixed 1 } }
-  }
-  -- (a) `{T}, Sacrifice this, Sacrifice a legendary artifact` where BOTH the
-  --     chosen legendary artifact AND the sacrificed source pause on
-  --     `Pending.chooseReplacement` must defer `completeActivation` /
-  --     `payActivationExtraCosts` until the first choice finishes instead of
-  --     overwriting it:
-  let mountDoomEngineDef : CardDef := {
-    bear with
-    name := "Phase13 Mount Doom Engine"
-    activatedAbilities := #[{
-      cost := CostSpec.ofItems #[.tapSelf, .sacrifice (.exact 1) .self, .sacrifice (.exact 1) (.filter (.all #[.hasSupertype .legendary, .hasType .artifact]))]
-      effect := { body := Instruction.drawFixed 1 }
-    }]
-  }
-  let legArtBearDef : CardDef := {
-    bear with
-    name := "Phase13 Legendary Relic Bear"
-    supertypes := #[.legendary]
-    types := #[.artifact, .creature]
-  }
-  let (gMdPause1, gMdPause2, gMdDone, mdEngId, mdArtId) :=
-    let g := addPermanent (addPermanent (addPermanent miniAfterDraw mountDoomEngineDef me me) legArtBearDef me me) headHuntDef opp opp
-    let engId := (g.battlefield.filter (·.name == "Phase13 Mount Doom Engine"))[0]!.id
-    let artId := (g.battlefield.filter (·.name == "Phase13 Legendary Relic Bear"))[0]!.id
-    let headId := (g.battlefield.filter (·.name == "Phase13 Head Hunt"))[0]!.id
-    let idHead : ReplacementId := { kind := .exileOppDeath, object := some headId }
-    let g := g.recordPutCounters engId .finality 1 (some me) (cause := some testCause)
-    let g := g.recordPutCounters artId .finality 1 (some me) (cause := some testCause)
-    let g := mustApply g me (.activate engId 0)
-    let gP1 := mustApply g me (.choosePermanents #[artId])
-    let gP2 := mustApply gP1 me (.chooseReplacement idHead)
-    let gD := mustApply gP2 me (.chooseReplacement idHead)
-    (gP1, gP2, gD, engId, artId)
-  let mountDoomDualPauseOk :=
-    (match gMdPause1.pending with | .chooseReplacement p cs => p == me && cs.size == 2 | _ => false) &&
-    gMdPause1.proposedSpell.isSome &&
-    (gMdPause1.findObject? mdEngId).any (fun o => o.isOnBattlefield && !o.status.tapped) &&
-    (gMdPause1.findObject? mdArtId).any (·.isOnBattlefield) &&
-    (match gMdPause2.pending with | .chooseReplacement p cs => p == me && cs.size == 2 | _ => false) &&
-    (gMdPause2.findObject? mdArtId).all (!·.isOnBattlefield) &&
-    (gMdPause2.findObject? mdEngId).any (fun o => o.isOnBattlefield && o.status.tapped) &&
-    gMdDone.pending == .none &&
-    gMdDone.continuations.isEmpty &&
-    gMdDone.waitingTriggers.isEmpty &&
-    (gMdDone.findObject? mdArtId).all (!·.isOnBattlefield) &&
-    (gMdDone.findObject? mdEngId).all (!·.isOnBattlefield) &&
-    gMdDone.stack.size == 3 &&
-    gMdDone.priority == me &&
-    Game.replayEvents gMdPause1.events == gMdPause1 &&
-    Game.replayEvents gMdPause2.events == gMdPause2 &&
-    Game.replayEvents gMdDone.events == gMdDone
+  mustHold "mountDoomDualPauseOk" mountDoomDualPauseOk
 
-  -- (b) Multi-step activation costs by non-active player `opp` where step 1 pauses
-  --     on `Pending.chooseReplacement` (pushing a `ContinuationFrame`) and step 2
-  --     does NOT pause must still return priority to `opp` (CR 117.3c) and drain
-  --     `continuations`:
-  let dualSacActDef : CardDef := {
-    bear with
-    name := "Phase13 Dual Sac Engine"
-    activatedAbilities := #[{
-      cost := CostSpec.ofItems #[.sacrifice (.exact 1) .self, .sacrifice (.exact 1) (.filter (.all #[.otherThan .this, .any #[.hasType .creature, .hasType .artifact]]))]
-      effect := { body := Instruction.drawFixed 1 }
-    }]
-  }
-  let twoPickActDef : CardDef := {
-    bear with
-    name := "Phase13 Two Pick Engine"
-    activatedAbilities := #[{
-      cost := CostSpec.ofItems #[.sacrifice (.exact 1) (.filter (.all #[.hasSupertype .legendary, .hasType .artifact])), .sacrifice (.exact 1) (.filter (.all #[.otherThan .this, .hasType .creature]))]
-      effect := { body := Instruction.drawFixed 1 }
-    }]
-  }
-  let gOppDualSacDone :=
-    let g := addPermanent (addPermanent (addPermanent miniAfterDraw dualSacActDef opp opp) bear opp opp) headHuntDef me me
-    let g := mustApply g me .pass
-    let engId := (g.battlefield.filter (·.name == "Phase13 Dual Sac Engine"))[0]!.id
-    let plainBearId := (g.battlefield.filter (fun o => o.name == "Event Bear" && o.controller == some opp))[0]!.id
-    let headId := (g.battlefield.filter (·.name == "Phase13 Head Hunt"))[0]!.id
-    let idHead : ReplacementId := { kind := .exileOppDeath, object := some headId }
-    let g := g.recordPutCounters engId .finality 1 (some opp) (cause := some testCause)
-    let g := mustApply g opp (.activate engId 0)
-    let g := mustApply g opp .pay
-    let g := mustApply g opp (.chooseReplacement idHead)
-    mustApply g opp (.sacrifice plainBearId)
-  let gOppTwoPickDone :=
-    let g := addPermanent (addPermanent (addPermanent (addPermanent miniAfterDraw twoPickActDef opp opp) legArtBearDef opp opp) bear opp opp) headHuntDef me me
-    let g := mustApply g me .pass
-    let engId := (g.battlefield.filter (·.name == "Phase13 Two Pick Engine"))[0]!.id
-    let legArtId := (g.battlefield.filter (fun o => o.name == "Phase13 Legendary Relic Bear" && o.controller == some opp))[0]!.id
-    let plainBearId := (g.battlefield.filter (fun o => o.name == "Event Bear" && o.controller == some opp))[0]!.id
-    let headId := (g.battlefield.filter (·.name == "Phase13 Head Hunt"))[0]!.id
-    let idHead : ReplacementId := { kind := .exileOppDeath, object := some headId }
-    let g := g.recordPutCounters legArtId .finality 1 (some opp) (cause := some testCause)
-    let g := mustApply g opp (.activate engId 0)
-    let g := mustApply g opp (.choosePermanents #[legArtId])
-    let g := mustApply g opp (.chooseReplacement idHead)
-    mustApply g opp (.choosePermanents #[plainBearId])
-  let oppMultiStepPrioOk :=
-    gOppDualSacDone.pending == .none &&
-    gOppDualSacDone.continuations.isEmpty &&
-    gOppDualSacDone.priority == opp &&
-    gOppDualSacDone.stack.size == 3 &&
-    Game.replayEvents gOppDualSacDone.events == gOppDualSacDone &&
-    gOppTwoPickDone.pending == .none &&
-    gOppTwoPickDone.continuations.isEmpty &&
-    gOppTwoPickDone.priority == opp &&
-    gOppTwoPickDone.stack.size == 3 &&
-    Game.replayEvents gOppTwoPickDone.events == gOppTwoPickDone
+#guard
+  mustHold "oppMultiStepPrioOk" oppMultiStepPrioOk
 
-  -- (c) Path of Ancestry scry after a creature spell's sacrifice cost pauses on
-  --     `Pending.chooseReplacement` (for both active `me` and non-active `opp`):
-  let poaDef5 : CardDef := {
-    name := "Phase13 Path of Ancestry"
-    types := #[.land]
-    staticAbilities := #[.entersTapped]
-    activatedAbilities := #[ActivatedAbility.manaAbility (.colorAmong (.commanderColorIdentity .you) false)]
-    triggeredAbilities := #[TriggeredAbility.onManaSpentCastCommanderTypeScry]
-  }
-  let elfCmdrDef5 : CardDef := {
-    name := "Phase13 Elf Commander"
-    manaCost := ⟨#[.colored .green]⟩
-    types := #[.creature]
-    supertypes := #[.legendary]
-    subtypes := #[.elf]
-    power := some (.fixed 2)
-    toughness := some (.fixed 2)
-  }
-  let elfSacCreatureDef : CardDef := {
-    name := "Phase13 Altar Elf"
-    manaCost := ⟨#[.colored .green]⟩
-    types := #[.creature]
-    subtypes := #[.elf]
-    keywords := #[Keyword.flash]
-    power := some (.fixed 1)
-    toughness := some (.fixed 1)
-    spellAbility := some { additionalCosts := #[AdditionalCostSpec.mandatory CostSpec.sacrificeCreature] }
-  }
-  let (gAncPaused, gAncScry, gAncDone) :=
-    let g0 : Game :=
-      match Start.start {
-        seats := #[
-          { name := "Chandra", deck := testRedDeck, commanders := #[elfCmdrDef5] },
-          { name := "Nissa", deck := testGreenDeck }
-        ]
-        format := .constructed
-        seed := 1
-        startingPlayer := some 0
-      } with
-      | .ok g => passBoth (keepOpeningHands g 8)
-      | .error e => panic! e
-    let g := insertObject (addPermanent (addPermanent (addPermanent g0 poaDef5 me me) bear me me) headHuntDef opp opp) elfSacCreatureDef me (.hand me)
-    let poaId := (g.battlefield.filter (fun (o : GameObject) => o.name == "Phase13 Path of Ancestry" && o.controller == some me))[0]!.id
-    let sacBearId := (g.battlefield.filter (fun (o : GameObject) => o.name == "Event Bear" && o.controller == some me))[0]!.id
-    let headId := (g.battlefield.filter (fun (o : GameObject) => o.name == "Phase13 Head Hunt"))[0]!.id
-    let idHead : ReplacementId := { kind := .exileOppDeath, object := some headId }
-    let elfSpellId := (g.player me).hand.back!
-    let g := g.recordPutCounters sacBearId .finality 1 (some me) (cause := some testCause)
-    let g := mustApply g me (.cast elfSpellId)
-    let g := mustApply g me (.tapForMana poaId (.colored .green))
-    let g := mustApply g me .pay
-    let gPaused := mustApply g me (.sacrifice sacBearId)
-    let gScry := mustApply gPaused me (.chooseReplacement idHead)
-    let topId := (gScry.player me).library.back!
-    let gDone := mustApply gScry me (.scry #[topId] #[])
-    (gPaused, gScry, gDone)
-  let gOppAncDone :=
-    let g0 : Game :=
-      match Start.start {
-        seats := #[
-          { name := "Chandra", deck := testRedDeck },
-          { name := "Nissa", deck := testGreenDeck, commanders := #[elfCmdrDef5] }
-        ]
-        format := .constructed
-        seed := 1
-        startingPlayer := some 0
-      } with
-      | .ok g => passBoth (keepOpeningHands g 8)
-      | .error e => panic! e
-    let g := insertObject (addPermanent (addPermanent (addPermanent g0 poaDef5 opp opp) bear opp opp) headHuntDef me me) elfSacCreatureDef opp (.hand opp)
-    let poaId := (g.battlefield.filter (fun (o : GameObject) => o.name == "Phase13 Path of Ancestry" && o.controller == some opp))[0]!.id
-    let sacBearId := (g.battlefield.filter (fun (o : GameObject) => o.name == "Event Bear" && o.controller == some opp))[0]!.id
-    let headId := (g.battlefield.filter (fun (o : GameObject) => o.name == "Phase13 Head Hunt"))[0]!.id
-    let idHead : ReplacementId := { kind := .exileOppDeath, object := some headId }
-    let elfSpellId := (g.player opp).hand.back!
-    let g := g.recordPutCounters sacBearId .finality 1 (some opp) (cause := some testCause)
-    let g := mustApply g me .pass
-    let g := mustApply g opp (.cast elfSpellId)
-    let g := mustApply g opp (.tapForMana poaId (.colored .green))
-    let g := mustApply g opp .pay
-    let g := mustApply g opp (.sacrifice sacBearId)
-    let gScry := mustApply g opp (.chooseReplacement idHead)
-    let topId := (gScry.player opp).library.back!
-    mustApply gScry opp (.scry #[topId] #[])
-  let ancestryAfterCostRepOk :=
-    (match gAncPaused.pending with | .chooseReplacement p cs => p == me && cs.size == 2 | _ => false) &&
-    (match gAncScry.pending with | .scry p 1 1 => p == me | _ => false) &&
-    gAncDone.pending == Pending.none &&
-    gAncDone.continuations.isEmpty &&
-    gAncDone.priority == me &&
-    gAncDone.stack.size == 2 &&
-    gOppAncDone.pending == Pending.none &&
-    gOppAncDone.continuations.isEmpty &&
-    gOppAncDone.priority == opp &&
-    gOppAncDone.stack.size == 2 &&
-    Game.replayEvents gAncPaused.events == gAncPaused &&
-    Game.replayEvents gAncScry.events == gAncScry &&
-    Game.replayEvents gAncDone.events == gAncDone &&
-    Game.replayEvents gOppAncDone.events == gOppAncDone
+#guard
+  mustHold "ancestryAfterCostRepOk" ancestryAfterCostRepOk
 
-  -- (d) `pendingMayCastFromExile` and `pendingFreeCopies` offers must still run
-  --     after a cast spell's sacrifice cost pauses on `Pending.chooseReplacement`:
-  let (gMayExNext, gMayExDone) :=
-    let g := addPermanent (addPermanent miniAfterDraw bear me me) headHuntDef opp opp
-    let sacBearId := (g.battlefield.filter (fun o => o.name == "Event Bear" && o.controller == some me))[0]!.id
-    let headId := (g.battlefield.filter (·.name == "Phase13 Head Hunt"))[0]!.id
-    let idHead : ReplacementId := { kind := .exileOppDeath, object := some headId }
-    let g := g.recordPutCounters sacBearId .finality 1 (some me) (cause := some testCause)
-    let g := insertObject (insertObject g sacSpellDef me .exile) freeDrawDef me .exile
-    let exSac := (g.objects.filter (fun o => o.name == "Phase13 Altar Bolt" && o.zone == .exile))[0]!.id
-    let exDraw := (g.objects.filter (fun o => o.name == "Phase13 Free Draw" && o.zone == .exile))[0]!.id
-    let g := (g.change (.pushContinuationFrame {})).change (.pending (.resolutionChoice me (.castDuringResolution (.exileCasts #[exSac, exDraw] 2))))
-    let g := mustApply g me (.choosePermanents #[exSac])
-    let g := mustApply g me .pay
-    let g := mustApply g me (.sacrifice sacBearId)
-    let gNext := mustApply g me (.chooseReplacement idHead)
-    let gDone := mustApply gNext me (.choosePermanents #[exDraw])
-    (gNext, gDone)
-  let (gCopyNext, gCopyDone) :=
-    let g := addPermanent (addPermanent miniAfterDraw bear me me) headHuntDef opp opp
-    let sacBearId := (g.battlefield.filter (fun o => o.name == "Event Bear" && o.controller == some me))[0]!.id
-    let headId := (g.battlefield.filter (·.name == "Phase13 Head Hunt"))[0]!.id
-    let idHead : ReplacementId := { kind := .exileOppDeath, object := some headId }
-    let g := g.recordPutCounters sacBearId .finality 1 (some me) (cause := some testCause)
-    let g := insertObject (insertObject g sacSpellDef me .exile) freeDrawDef me .exile
-    let cpSac := (g.objects.filter (fun o => o.name == "Phase13 Altar Bolt" && o.zone == .exile))[0]!.id
-    let cpDraw := (g.objects.filter (fun o => o.name == "Phase13 Free Draw" && o.zone == .exile))[0]!.id
-    let g := (g.change (.pushContinuationFrame {})).change (.pending (.resolutionChoice me (.castDuringResolution (.freeCopies #[cpSac, cpDraw] 4 2))))
-    let g := mustApply g me (.cast cpSac)
-    let g := mustApply g me .pay
-    let g := mustApply g me (.sacrifice sacBearId)
-    let gNext := mustApply g me (.chooseReplacement idHead)
-    let gDone := mustApply gNext me (.cast cpDraw)
-    (gNext, gDone)
-  let exileAndCopyOffersAfterCostRepOk :=
-    (match gMayExNext.pending with | .resolutionChoice p (.castDuringResolution { eligible := ids, cleanup := .multiExile left, .. }) => p == me && ids.size == 1 && left == 1 | _ => false) &&
-    gMayExDone.pending == Pending.none &&
-    gMayExDone.pendingMayCastFromExile.isNone &&
-    gMayExDone.continuations.isEmpty &&
-    gMayExDone.stack.size == 3 &&
-    Game.replayEvents gMayExNext.events == gMayExNext &&
-    Game.replayEvents gMayExDone.events == gMayExDone &&
-    (match gCopyNext.pending with | .resolutionChoice p (.castDuringResolution { eligible := ids, cleanup := .multiFreeCopies _ left, .. }) => p == me && ids.size == 1 && left == 1 | _ => false) &&
-    gCopyDone.pending == Pending.none &&
-    gCopyDone.pendingFreeCopies.isNone &&
-    gCopyDone.continuations.isEmpty &&
-    gCopyDone.stack.size == 3 &&
-    Game.replayEvents gCopyNext.events == gCopyNext &&
-    Game.replayEvents gCopyDone.events == gCopyDone
-  let reviewRound5ContOk :=
-    mountDoomDualPauseOk && oppMultiStepPrioOk && ancestryAfterCostRepOk && exileAndCopyOffersAfterCostRepOk
+#guard
+  mustHold "exileAndCopyOffersAfterCostRepOk" exileAndCopyOffersAfterCostRepOk
 
-  let mustHold (label : String) (ok : Bool) : Bool :=
-    if ok then true else panic! s!"Phase 13 Round 5 guard failed: {label}"
-  mustHold "mountDoomDualPauseOk" mountDoomDualPauseOk &&
-    mustHold "oppMultiStepPrioOk" oppMultiStepPrioOk &&
-    mustHold "ancestryAfterCostRepOk" ancestryAfterCostRepOk &&
-    mustHold "exileAndCopyOffersAfterCostRepOk" exileAndCopyOffersAfterCostRepOk &&
-    mustHold "reviewRound5ContOk" reviewRound5ContOk
+#guard
+  mustHold "reviewRound5ContOk" mountDoomDualPauseOk
+
+#guard
+  mustHold "reviewRound5ContOk" oppMultiStepPrioOk
+
+#guard
+  mustHold "reviewRound5ContOk" ancestryAfterCostRepOk
+
+#guard
+  mustHold "reviewRound5ContOk" exileAndCopyOffersAfterCostRepOk
+
+end Part2cG1
+
 
 /- Phase 14 isolation & replay tests:
    1. Paused `withProposalAction` / `activateManaAbility` CR 734.1 bracketing.
@@ -318,41 +369,43 @@ follow-ups (Path of Ancestry scry, `pendingMayCastFromExile`, and
       `DelayedTrigger` routing & CR 608.2b fizzle, reflexive trigger CR 608.2b
       fizzle, and flicker `followMovedToZone?` isolation across a 2nd move.
    8. CR 800.4a/c/d/i/j multiplayer `concede` cleanup & replay determinism. -/
+namespace Part2cG2
+
+private def opp : PlayerId := ⟨1⟩
+
+private def samsonDef14 : CardDef :=
+  { bear with name := "Phase14 Doc Samson", staticAbilities := #[.extraCounterOnPermanents] }
+
+private def pwPlusDef14 : CardDef := {
+  name := "Phase14 Plus PW"
+  supertypes := #[.legendary]
+  types := #[.planeswalker]
+  subtypes := #[.chandra]
+  loyalty := some 4
+  activatedAbilities := #[{
+    cost := CostSpec.ofItems #[.loyalty (.plus 1)]
+    effect := { body := Instruction.drawFixed 1 }
+  }]
+}
+
+-- 1. Paused `activateManaAbility` CR 734.1 bracketing (pain land + damage choice + reversal).
+private def rgSpellDef : CardDef := {
+  name := "Phase14 RG Spell"
+  manaCost := ⟨#[.colored .red, .colored .green]⟩
+  types := #[.instant]
+  spellAbility := some { effect := { body := Instruction.drawFixed 1 } }
+}
+
+private def mustHold (label : String) (ok : Bool) : Bool :=
+  if ok then true else panic! s!"Phase 14 guard failed: {label}"
+
 #guard
-  let opp : PlayerId := ⟨1⟩
-  let headHuntDef : CardDef :=
-    { bear with name := "Phase14 Head Hunt", staticAbilities := #[.exileOppDeathCreateWolf] }
-  let samsonDef14 : CardDef :=
-    { bear with name := "Phase14 Doc Samson", staticAbilities := #[.extraCounterOnPermanents] }
-  let pwPlusDef14 : CardDef := {
-    name := "Phase14 Plus PW"
-    supertypes := #[.legendary]
-    types := #[.planeswalker]
-    subtypes := #[.chandra]
-    loyalty := some 4
-    activatedAbilities := #[{
-      cost := CostSpec.ofItems #[.loyalty (.plus 1)]
-      effect := { body := Instruction.drawFixed 1 }
-    }]
-  }
-  let planDef14 : CardDef := {
-    name := "Phase14 Plan"
-    types := #[.enchantment]
-  }
   let openProposalActionDepth (g : Game) : Nat :=
     g.events.foldl (fun d e =>
       match e.change with
       | .engine (.beginProposalAction _) => d + 1
       | .engine .endProposalAction => d - 1
       | _ => d) 0
-
-  -- 1. Paused `activateManaAbility` CR 734.1 bracketing (pain land + damage choice + reversal).
-  let rgSpellDef : CardDef := {
-    name := "Phase14 RG Spell"
-    manaCost := ⟨#[.colored .red, .colored .green]⟩
-    types := #[.instant]
-    spellAbility := some { effect := { body := Instruction.drawFixed 1 } }
-  }
   let painLandDef : CardDef := {
     name := "Phase14 Pain Land"
     types := #[.land]
@@ -395,7 +448,11 @@ follow-ups (Path of Ancestry scry, `pendingMayCastFromExile`, and
     (gPainRev.player me).life == 20 &&
     [gPainPaused, gPainResumed, gPainRev].all (fun g =>
       Game.replayEvents g.events == g && allRulesEventsClassified g)
+  mustHold "painLandBracketOk" painLandBracketOk
 
+#guard
+  let headHuntDef : CardDef :=
+    { bear with name := "Phase14 Head Hunt", staticAbilities := #[.exileOppDeathCreateWolf] }
   -- 2. Multi-item `payCostPickItems` `chooseReplacement` chaining & loyalty `+N` replacement.
   let (gPickP1, gPickP2, gPickDone, pickB1, pickB2) :=
     let g := addPermanent (addPermanent (addPermanent miniAfterDraw bear me me) hero me me) headHuntDef opp opp
@@ -428,7 +485,9 @@ follow-ups (Path of Ancestry scry, `pendingMayCastFromExile`, and
     chandraLoyaltyAfter == 5 &&
     [gPickP1, gPickP2, gPickDone, gLoyaltyPlus].all (fun g =>
       Game.replayEvents g.events == g && allRulesEventsClassified g)
+  mustHold "costPickAndLoyaltyOk" costPickAndLoyaltyOk
 
+#guard
   -- 3. Irreversible `lookedAt`, `searched`, and `drawFromEmptyAttempted` across CR 734.1 reversal.
   let (gIrrevKeep, gEmptyDrawSba, libPeekId) :=
     let g0 := insertObject miniAfterDraw rgSpellDef me (.hand me)
@@ -462,7 +521,9 @@ follow-ups (Path of Ancestry scry, `pendingMayCastFromExile`, and
     (gEmptyDrawSba.player me).lost &&
     [gIrrevKeep, gEmptyDrawSba].all (fun g =>
       Game.replayEvents g.events == g && allRulesEventsClassified g)
+  mustHold "irrevProposalEventsOk" irrevProposalEventsOk
 
+#guard
   -- 4. Face-down morph `turnFaceUp` & mid-resolution `{X}` `castExiledAsAbilityResolves`.
   let morphZeroDef : CardDef := {
     creature "Phase14 Fragile Morph" { symbols := #[.colored .blue] } #[.illusion] 0 0 with
@@ -535,7 +596,9 @@ follow-ups (Path of Ancestry scry, `pendingMayCastFromExile`, and
     (gResXDone.player opp).manaPool.total == 0 &&
     [gMorphRev, gMorphTurned, gResXDone].all (fun g =>
       Game.replayEvents g.events == g && allRulesEventsClassified g)
+  mustHold "morphAndResCastOk" morphAndResCastOk
 
+#guard
   -- 5. Single-writer `entersWith`, Cursed Mirror EOT `isCopy == false`, `PendingReplacement.move`
   --    `attachedTo` preservation, replaced `ZoneVerb.discard` / `.sacrifice`,
   --    `recordPutCounters` replaced count `n'`, and CR 119.5 `setLife` life gain.
@@ -643,7 +706,9 @@ follow-ups (Path of Ancestry scry, `pendingMayCastFromExile`, and
     discardVerbPreserved && sacExileVerbOk && countersAndLifeSubOk &&
     [gSingleWriter, gMirrorCopy14, gMirrorClean14, gAuraPaused, gAuraAttached, gSacExile, gCountersAndLife].all
       (fun g => Game.replayEvents g.events == g && allRulesEventsClassified g)
+  mustHold "singleWriterAndMirrorOk" singleWriterAndMirrorOk
 
+#guard
   -- 6. Combat `replaceDamage` CR 616.1 chooser, `DamageEvent.prevented`, and planeswalker shield + loyalty.
   let (gCbtPrompt, gCbtResolved, cbtBlkId, idShieldCbt, cbtPrev6Ok) :=
     let g0 := addPermanent (addPermanent miniAfterDraw { bear with power := some (.fixed 3) } me me) { hero with toughness := some (.fixed 4) } opp opp
@@ -700,7 +765,13 @@ follow-ups (Path of Ancestry scry, `pendingMayCastFromExile`, and
     cbtPrev6Ok && prevEvOk && pwShieldOk &&
     [gCbtPrompt, gCbtResolved, gPrevEv, gPwShield].all (fun g =>
       Game.replayEvents g.events == g && allRulesEventsClassified g)
+  mustHold "combatDmgAndShieldPwOk" combatDmgAndShieldPwOk
 
+#guard
+  let planDef14 : CardDef := {
+    name := "Phase14 Plan"
+    types := #[.enchantment]
+  }
   -- 7. Simultaneous batch `preBattlefield` look-back, `.attackPumpPerPlains` `DelayedTrigger`
   --    & CR 608.2b fizzle, reflexive trigger CR 608.2b fizzle, and flicker `followMovedToZone?`.
   let diesWatcherDef : CardDef := {
@@ -810,7 +881,9 @@ follow-ups (Path of Ancestry scry, `pendingMayCastFromExile`, and
     simDiesOk && dtFizzleOk && reflFizzleOk && flickerIsoOk &&
     [gSimDies, gDtFizzle, gDtLki, gReflFizzle, gFlickerIso].all (fun g =>
       Game.replayEvents g.events == g && allRulesEventsClassified g)
+  mustHold "batchLookbackAndFlickerOk" batchLookbackAndFlickerOk
 
+#guard
   -- 8. CR 800.4a/c/d/i/j multiplayer `concede` cleanup & replay determinism.
   let (gConcedeAfter, concedeSubOk) :=
     let p0 : PlayerId := ⟨0⟩
@@ -849,7 +922,9 @@ follow-ups (Path of Ancestry scry, `pendingMayCastFromExile`, and
     concedeSubOk &&
     Game.replayEvents gConcedeAfter.events == gConcedeAfter &&
     allRulesEventsClassified gConcedeAfter
+  mustHold "concedeCleanupOk" concedeCleanupOk
 
+#guard
   -- 9. Multi-kind `proliferateTarget` CR 616.1 pause chaining & deferred `.proliferated` event.
   let prolifWatcherDef : CardDef := {
     bear with
@@ -909,18 +984,9 @@ follow-ups (Path of Ancestry scry, `pendingMayCastFromExile`, and
     prolifSubOk &&
     [gProlifP1, gProlifP2, gProlifDone].all (fun g =>
       Game.replayEvents g.events == g && allRulesEventsClassified g)
+  mustHold "proliferateTargetPauseOk" proliferateTargetPauseOk
 
-  let mustHold (label : String) (ok : Bool) : Bool :=
-    if ok then true else panic! s!"Phase 14 guard failed: {label}"
+end Part2cG2
 
-  [ mustHold "painLandBracketOk" painLandBracketOk,
-    mustHold "costPickAndLoyaltyOk" costPickAndLoyaltyOk,
-    mustHold "irrevProposalEventsOk" irrevProposalEventsOk,
-    mustHold "morphAndResCastOk" morphAndResCastOk,
-    mustHold "singleWriterAndMirrorOk" singleWriterAndMirrorOk,
-    mustHold "combatDmgAndShieldPwOk" combatDmgAndShieldPwOk,
-    mustHold "batchLookbackAndFlickerOk" batchLookbackAndFlickerOk,
-    mustHold "concedeCleanupOk" concedeCleanupOk,
-    mustHold "proliferateTargetPauseOk" proliferateTargetPauseOk ].all id
 
 end Mtg.Engine.EventTests

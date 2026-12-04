@@ -4,8 +4,7 @@ import Mtg.Engine.Catalog.Hobbit
 import Mtg.Engine.Catalog.HobbitEternal
 import Mtg.Engine.Game
 import Mtg.Engine.Tests.Common
-import Mtg.Engine.Tests.Equipment
-import Mtg.Engine.Tests.Elves
+import Mtg.Engine.Tests.SharedFixtures
 
 /-!
 # Mana-payment heuristics and characteristic-defining P/T.
@@ -249,17 +248,10 @@ def stolenPathmaker : Game :=
 #guard (namedPermanent stolenPathmaker "Mirkwood Pathmaker").owner == ⟨0⟩
 #guard (namedPermanent stolenPathmaker "Mirkwood Pathmaker").controller == some ⟨1⟩
 
-/-- The CDA functions in hand, graveyard, and on the stack (CR 604.3). -/
-def pathmakerInHand : Game :=
-  addToHand (addForests afterDraw ⟨0⟩ 2) mirkwoodPathmaker ⟨0⟩
-
 #guard pathmakerInHand.power (handCardNamed pathmakerInHand ⟨0⟩ "Mirkwood Pathmaker") == 2
 #guard pathmakerInHand.toughness (handCardNamed pathmakerInHand ⟨0⟩ "Mirkwood Pathmaker") == 2
 #guard (handCardNamed pathmakerInHand ⟨0⟩ "Mirkwood Pathmaker").controller.isNone
 #guard pathmakerInHand.you (handCardNamed pathmakerInHand ⟨0⟩ "Mirkwood Pathmaker") == ⟨0⟩
-
-def pathmakerInGraveyard : Game :=
-  addToGraveyard (addForests afterDraw ⟨0⟩ 3) mirkwoodPathmaker ⟨0⟩
 
 #guard pathmakerInGraveyard.power
   (namedGraveyardCard pathmakerInGraveyard ⟨0⟩ "Mirkwood Pathmaker") == 3

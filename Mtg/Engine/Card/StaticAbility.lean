@@ -168,17 +168,9 @@ def condControlPlaneswalker : Condition :=
 def condControlCommander : Condition :=
   .exists (.inZones .battlefield (.all #[.isCommander, .controlledBy .you]))
 
-/-- Condition: you control `n` or more other lands. -/
-def condControlNOtherLands (n : Nat) : Condition :=
-  .cmp .ge (countBf (.all #[.otherThan .this, .hasType .land, .controlledBy .you])) (.const n)
-
 /-- Condition: you control `n` or more basic lands. -/
 def condControlNBasicLands (n : Nat) : Condition :=
   .cmp .ge (countBf (.all #[.hasSupertype .basic, .hasType .land, .controlledBy .you])) (.const n)
-
-/-- Condition: your opponents control `n` or more lands. -/
-def condOpponentsControlNLands (n : Nat) : Condition :=
-  .cmp .ge (countBf (.all #[.hasType .land, .controlledBy .opponent])) (.const n)
 
 /-- Condition: an opponent has `n` or more poison counters (Corrupted: `n = 3`). -/
 def condOpponentPoisonAtLeast (n : Nat) : Condition :=

@@ -142,6 +142,7 @@ roots = [
   "Mtg.Engine.Game.Event",
   "Mtg.Engine.Game.State.Core",
   "Mtg.Engine.Game.State.PermanentReducers",
+  "Mtg.Engine.Game.State.PlayerReducers",
   "Mtg.Engine.Game.State.ZoneReducers",
   "Mtg.Engine.Game.State.Reducers",
   "Mtg.Engine.Game.State.Queries",
@@ -185,6 +186,7 @@ globs = [
   "Mtg.Engine.Game.Actions",
   "Mtg.Engine.Game.Activation",
   "Mtg.Engine.Game.ActivationCosts",
+  "Mtg.Engine.Game.ActivationCosts.Search",
   "Mtg.Engine.Game.Allocation",
   "Mtg.Engine.Game.Attachments",
   "Mtg.Engine.Game.CastExtras",
@@ -210,6 +212,7 @@ globs = [
   "Mtg.Engine.Game.Interpreter.InstallEffect",
   "Mtg.Engine.Game.Interpreter.InstrStep",
   "Mtg.Engine.Game.Interpreter.MoveZone",
+  "Mtg.Engine.Game.Interpreter.MoveZoneHelpers",
   "Mtg.Engine.Game.Interpreter.OptionalStep",
   "Mtg.Engine.Game.Interpreter.Permanent",
   "Mtg.Engine.Game.Interpreter.Player",
@@ -267,6 +270,16 @@ globs = [
   "Mtg.Engine.Game.Turns",
 ]
 
+# Heuristic agent depends only on `Mtg.Engine.Game` (zero `Catalog`/`OracleData`
+# dependencies). Precompiling it as its own `-O0` plugin lets every `#guard`
+# suite calling `Agent.choose` run natively while keeping `Game`-only consumers
+# independent of `Agent` and dropping `Agent:c.o` off `-O1`.
+[[lean_lib]]
+name = "Mtg.Engine.Agent"
+precompileModules = true
+moreLeancArgs = ["-O0"]
+globs = ["Mtg.Engine.Agent"]
+
 # Opening hands and other reused test games. One plugin, so `#guard` reads the
 # stored values instead of replaying start-of-game for every check.
 [[lean_lib]]
@@ -276,6 +289,7 @@ globs = ["Mtg.Engine.Fixture"]
 
 [[lean_lib]]
 name = "MtgDemo"
+moreLeancArgs = ["-O0"]
 roots = ["Mtg.Demo.WelcomeDecks", "Mtg.Demo.DeckList", "Mtg.Demo.Render", "Mtg.Demo.RenderTests"]
 globs = ["Mtg.Demo.*"]
 

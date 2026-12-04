@@ -310,24 +310,4 @@ partial def parseTargetSpec (raw : String) : Option TargetSpec := Id.run do
 
   return none
 
-/-- Longest prefix of normalized Oracle tokens that parses as a `TargetSpec`
-via the compositional Stage-4 target grammar. -/
-def parseTargetSpecPrefix (toks : List String) : Option (TargetSpec × Nat) := Id.run do
-  let t0 :: _ := toks | return none
-  let w0 := lower t0
-  let plausibleStart :=
-    w0 == "target" || w0 == "another" || w0 == "other" ||
-    w0 == "any" || w0 == "up" || w0 == "for" ||
-    (parseNatWord? t0).isSome
-  if !plausibleStart then return none
-  let arr := toks.toArray
-  let maxLen := min arr.size 24
-  let mut len := maxLen
-  while len > 0 do
-    let phrase := String.intercalate " " (arr.extract 0 len).toList
-    if let some ts := parseTargetSpec phrase then
-      return some (ts, len)
-    len := len - 1
-  return none
-
 end Mtg.Engine.Parser

@@ -18,37 +18,104 @@ semantic settling, `.returnStackSpell`/`.counterStackSpell` `isPurePostLog`/`isD
 CR 601.2h `teamworkNeed` persistence, signed-`Int` Crew validation, and `payBeamMeUp` pause deferral -/
 section Phase62Item1EventAlignment
 
-#guard
-  let p0 : PlayerId := ⟨0⟩
-  let p1 : PlayerId := ⟨1⟩
-  let p2 : PlayerId := ⟨2⟩
-  let g3 := (emptyHand miniAfterDraw p0).change (.addPlayer { id := p2, name := "Liliana" })
-  let leyADef : CardDef := { name := "P62i1 LeyA", types := #[.enchantment] }
-  let leyBDef : CardDef := { name := "P62i1 LeyB", types := #[.enchantment] }
-  let gRep0 := addPermanent (addPermanent g3 leyADef p0 p0) leyBDef p0 p0
-  let qLeyA := (gRep0.permanentsOf p0).find? (·.name == leyADef.name) |>.get!.id
-  let qLeyB := (gRep0.permanentsOf p0).find? (·.name == leyBDef.name) |>.get!.id
-  let dRidA : ReplacementId := { kind := .addNoncombatDamage, object := some qLeyA }
-  let dRidB : ReplacementId := { kind := .multiplyDamage, object := some qLeyB }
-  let gRep :=
-    (gRep0.createEffect
-      (.replacement {
-        id := dRidA, source := some qLeyA, controller := some p0, affectedPlayer := p0,
-        kind := .addNoncombatDamage none 1 }) (cause := some testCause)).createEffect
-      (.replacement {
-        id := dRidB, source := some qLeyB, controller := some p0, affectedPlayer := p0,
-        kind := .multiplyDamage none 2 }) (cause := some testCause)
+namespace Part28aG1
 
-  -- 1a. `ensureControlOwner` while `g.proposedSpell.isSome`: preserves an existing
-  --     `.driver (.receivePriority p2)` beneath `.proposalScope` without clobbering it,
-  --     while inserting `.driver (.receivePriority p1)` beneath `.driver .finishResolution`!
-  let nonActSpell : CardDef := {
-    name := "P62i1 NonActInstant", manaCost := ManaCost.ofColor .blue, types := #[.instant]
-    spellAbility := some { effect := Effect.gainLife 2 }
-  }
-  let gNonAct0 := (insertObject g3 nonActSpell p1 (.hand p1)).change (.priority p1)
-  let naHandId := (gNonAct0.player p1).hand.back!
-  let gOuterProp := mustApply gNonAct0 p1 (.cast naHandId)
+private def p0 : PlayerId := ⟨0⟩
+
+private def p1 : PlayerId := ⟨1⟩
+
+private def p2 : PlayerId := ⟨2⟩
+
+private def g3 := (emptyHand miniAfterDraw p0).change (.addPlayer { id := p2, name := "Liliana" })
+
+private def leyADef : CardDef := { name := "P62i1 LeyA", types := #[.enchantment] }
+
+private def leyBDef : CardDef := { name := "P62i1 LeyB", types := #[.enchantment] }
+
+private def gRep0 := addPermanent (addPermanent g3 leyADef p0 p0) leyBDef p0 p0
+
+private def qLeyA := (gRep0.permanentsOf p0).find? (·.name == leyADef.name) |>.get!.id
+
+private def qLeyB := (gRep0.permanentsOf p0).find? (·.name == leyBDef.name) |>.get!.id
+
+private def dRidA : ReplacementId := { kind := .addNoncombatDamage, object := some qLeyA }
+
+private def dRidB : ReplacementId := { kind := .multiplyDamage, object := some qLeyB }
+
+private def gRep :=
+  (gRep0.createEffect
+    (.replacement {
+      id := dRidA, source := some qLeyA, controller := some p0, affectedPlayer := p0,
+      kind := .addNoncombatDamage none 1 }) (cause := some testCause)).createEffect
+    (.replacement {
+      id := dRidB, source := some qLeyB, controller := some p0, affectedPlayer := p0,
+      kind := .multiplyDamage none 2 }) (cause := some testCause)
+
+-- 1a. `ensureControlOwner` while `g.proposedSpell.isSome`: preserves an existing
+--     `.driver (.receivePriority p2)` beneath `.proposalScope` without clobbering it,
+--     while inserting `.driver (.receivePriority p1)` beneath `.driver .finishResolution`!
+private def nonActSpell : CardDef := {
+  name := "P62i1 NonActInstant", manaCost := ManaCost.ofColor .blue, types := #[.instant]
+  spellAbility := some { effect := Effect.gainLife 2 }
+}
+
+private def gNonAct0 := (insertObject g3 nonActSpell p1 (.hand p1)).change (.priority p1)
+
+private def naHandId := (gNonAct0.player p1).hand.back!
+
+private def gOuterProp := mustApply gNonAct0 p1 (.cast naHandId)
+
+-- 1b. Proposal reversal over outer tasks beneath `.proposalScope`:
+--     preserves outer `.driver (.receivePriority p2)`, drops speculative tasks above `.proposalScope`,
+--     restores non-active caster `p1` priority across idle/wrong-priority reversals ONCE,
+--     and preserves `p1` priority when an outer `.closeBatch` opens `.chooseTargets p0`!
+private def outerSpellId := gOuterProp.proposedSpell.get!.spellId
+
+private def gOuterPropP2 :=
+  mustApply (gNonAct0.pushTask (.driver (.receivePriority p2))) p1 (.cast naHandId)
+
+private def outerSpellIdP2 := gOuterPropP2.proposedSpell.get!.spellId
+
+-- 1d. Orphaned-proposal reversals under nested mana `.proposalScope` and post-`.sbaFixpoint`
+--     checkpoint clearing!
+private def gNestedCkpt :=
+  (gOuterProp.pushProposalScope p1 (.manaAbility (.activateManaAbilities p1))).change
+    (.beginProposalAction .manaAbility)
+
+-- Orphan the proposal by ceasing `outerSpellId` so `(g.findObject? prop.spellId).isNone`:
+private def outerSpellSnap := gNestedCkpt.snapshot (gNestedCkpt.object! outerSpellId)
+
+private def gNestedOrphaned :=
+  (gNestedCkpt.change (.pending .none)).record
+    (GameEvent.ceasedToExist gNestedCkpt.turnNumber outerSpellSnap (cause := testCause))
+
+-- PR #726 review (Comment 2): when an orphaned proposal still has queued tasks/prompts
+-- above `.proposalScope` (replacement choice, suspended `.interp`), the trampoline pauses on
+-- those prompts BEFORE reversing the orphaned proposal at the `.proposalScope` boundary!
+private def mkOrphReplSetup (gOrphBase : Game) : Game × ReplacementId × ReplacementId :=
+  let g0 := addPermanent (addPermanent gOrphBase leyADef p0 p0) leyBDef p0 p0
+  let rA := (g0.permanentsOf p0).find? (·.name == leyADef.name) |>.get!.id
+  let rB := (g0.permanentsOf p0).find? (·.name == leyBDef.name) |>.get!.id
+  let ridA : ReplacementId := { kind := .addNoncombatDamage, object := some rA }
+  let ridB : ReplacementId := { kind := .multiplyDamage, object := some rB }
+  let g1 :=
+    (g0.createEffect (.replacement {
+        id := ridA, source := some rA,
+        controller := some p0, affectedPlayer := p0, kind := .addNoncombatDamage none 1 })
+      (cause := some testCause)).createEffect (.replacement {
+        id := ridB, source := some rB,
+        controller := some p0, affectedPlayer := p0, kind := .multiplyDamage none 2 })
+      (cause := some testCause)
+  (g1, ridA, ridB)
+
+private def _sharedTuple59 := mkOrphReplSetup gNestedOrphaned
+private def gOrphReplSetup := _sharedTuple59.1
+private def orphRidA := _sharedTuple59.2.1
+private def orphRidB := _sharedTuple59.2.2
+
+private def orphOpenRepl : WorkStep := .restorePending (.chooseReplacement p0 #[orphRidA, orphRidB])
+
+#guard
   let gChainedLiveProp :=
     (gOuterProp.change (.insertTask 0 (.driver (.receivePriority p2)))).ensureControlOwner p1
   let gChainedLiveFc :=
@@ -61,15 +128,13 @@ section Phase62Item1EventAlignment
     gChainedLiveFc.hasControlOwner &&
     gChainedLiveFc.queuedPriorityRecipient? == some p1 &&
     gChainedLiveFc.hasDriver
+  mustHold "1a_chainLiveProp" chainLivePropOk &&
+  mustHold "1.replay"
+    (replayOk #[gChainedLiveProp]) &&
+  mustHold "1.replay"
+    (replayOk #[gChainedLiveFc])
 
-  -- 1b. Proposal reversal over outer tasks beneath `.proposalScope`:
-  --     preserves outer `.driver (.receivePriority p2)`, drops speculative tasks above `.proposalScope`,
-  --     restores non-active caster `p1` priority across idle/wrong-priority reversals ONCE,
-  --     and preserves `p1` priority when an outer `.closeBatch` opens `.chooseTargets p0`!
-  let outerSpellId := gOuterProp.proposedSpell.get!.spellId
-  let gOuterPropP2 :=
-    mustApply (gNonAct0.pushTask (.driver (.receivePriority p2))) p1 (.cast naHandId)
-  let outerSpellIdP2 := gOuterPropP2.proposedSpell.get!.spellId
+#guard
   let gUnrevPropP2 :=
     (insertObject gOuterPropP2 forest p1 (.library p1)).withProposalAction .manaAbility (fun g => g.draw p1 1)
   let gUnrevGoneP2 :=
@@ -167,7 +232,21 @@ section Phase62Item1EventAlignment
       (gPoppedSurvivingOuterRun.proposedSpell.isNone &&
         gPoppedSurvivingOuterRun.log.contains "popped-tail-survive-outer" &&
         gPoppedSurvivingOuterRun.priority == p2)
+  mustHold "1b_probeRestoreFix" probeRestoreFixOk &&
+  mustHold "1.replay"
+    (replayOk #[gOuterSettlesNoneRun]) &&
+  mustHold "1.replay"
+    (replayOk #[gOuterSettlesPoppedRun]) &&
+  mustHold "1.replay"
+    (replayOk #[gPoppedIdleDone]) &&
+  mustHold "1.replay"
+    (replayOk #[gPoppedWrongPrio]) &&
+  mustHold "1.replay"
+    (replayOk #[gPoppedIdleSettlingDone]) &&
+  mustHold "1.replay"
+    (replayOk #[gPoppedSurvivingOuterRun])
 
+#guard
   -- 1c. `.restorePending` & `.sbaFixpoint` opening `.chooseReplacement` preserve
   --     an enclosing `.driver (.receivePriority p2)` until the choice is answered!
   let gPausedRestoreRun :=
@@ -191,42 +270,25 @@ section Phase62Item1EventAlignment
     gPausedLeaveRun.queuedPriorityRecipient? == some p2 &&
     gPausedLeaveDone.pending == .none &&
     gPausedLeaveDone.priority == p2
-
-  -- 1d. Orphaned-proposal reversals under nested mana `.proposalScope` and post-`.sbaFixpoint`
-  --     checkpoint clearing!
-  let gNestedCkpt :=
-    (gOuterProp.pushProposalScope p1 (.manaAbility (.activateManaAbilities p1))).change
-      (.beginProposalAction .manaAbility)
-  -- Orphan the proposal by ceasing `outerSpellId` so `(g.findObject? prop.spellId).isNone`:
-  let outerSpellSnap := gNestedCkpt.snapshot (gNestedCkpt.object! outerSpellId)
-  let gNestedOrphaned :=
-    (gNestedCkpt.change (.pending .none)).record
-      (GameEvent.ceasedToExist gNestedCkpt.turnNumber outerSpellSnap (cause := testCause))
   let gOrphFc :=
     (gNestedOrphaned.pushTask (.driver .finishResolution)).runUntilIdleOrPrompt 0
   let gOrphPrio :=
     (gNestedOrphaned.pushTask (.driver (.receivePriority p2))).runUntilIdleOrPrompt 0
+  mustHold "1c_pausedReplProbes" pausedReplProbesOk &&
+  mustHold "1.replay"
+    (replayOk #[gPausedRestoreDone]) &&
+  mustHold "1.replay"
+    (replayOk #[gPausedLeaveDone]) &&
+  mustHold "1d_nestedOrphAndLeave" (mustHold "1d_orphFc" (gOrphFc.proposedSpell.isNone && !gOrphFc.hasProposalScope)) &&
+  mustHold "1.replay"
+    (replayOk #[gOrphFc]) &&
+  mustHold "1d_nestedOrphAndLeave" (mustHold "1d_orphPrio" (gOrphPrio.proposedSpell.isNone && !gOrphPrio.hasProposalScope)) &&
+  mustHold "1.replay"
+    (replayOk #[gOrphPrio])
+
+#guard
   let gOrphWard :=
     (gNestedOrphaned.pushTasks #[.driver .afterWard, .work (.logMessage "p62-drop-orph-tail")]).runUntilIdleOrPrompt 0
-  -- PR #726 review (Comment 2): when an orphaned proposal still has queued tasks/prompts
-  -- above `.proposalScope` (replacement choice, suspended `.interp`), the trampoline pauses on
-  -- those prompts BEFORE reversing the orphaned proposal at the `.proposalScope` boundary!
-  let mkOrphReplSetup (gOrphBase : Game) : Game × ReplacementId × ReplacementId :=
-    let g0 := addPermanent (addPermanent gOrphBase leyADef p0 p0) leyBDef p0 p0
-    let rA := (g0.permanentsOf p0).find? (·.name == leyADef.name) |>.get!.id
-    let rB := (g0.permanentsOf p0).find? (·.name == leyBDef.name) |>.get!.id
-    let ridA : ReplacementId := { kind := .addNoncombatDamage, object := some rA }
-    let ridB : ReplacementId := { kind := .multiplyDamage, object := some rB }
-    let g1 :=
-      (g0.createEffect (.replacement {
-          id := ridA, source := some rA,
-          controller := some p0, affectedPlayer := p0, kind := .addNoncombatDamage none 1 })
-        (cause := some testCause)).createEffect (.replacement {
-          id := ridB, source := some rB,
-          controller := some p0, affectedPlayer := p0, kind := .multiplyDamage none 2 })
-        (cause := some testCause)
-    (g1, ridA, ridB)
-  let (gOrphReplSetup, orphRidA, orphRidB) := mkOrphReplSetup gNestedOrphaned
   let gNestedOrphP2 :=
     let gN :=
       (gOuterPropP2.pushProposalScope p1 (.manaAbility (.activateManaAbilities p1))).change
@@ -234,7 +296,6 @@ section Phase62Item1EventAlignment
     let snap := gN.snapshot (gN.object! outerSpellIdP2)
     (gN.change (.pending .none)).record (GameEvent.ceasedToExist gN.turnNumber snap (cause := testCause))
   let (gOrphReplSetupP2, orphRidAP2, orphRidBP2) := mkOrphReplSetup gNestedOrphP2
-  let orphOpenRepl : WorkStep := .restorePending (.chooseReplacement p0 #[orphRidA, orphRidB])
   let gOrphFcPausedRun :=
     (gOrphReplSetupP2.pushTasks #[
       .work (.restorePending (.chooseReplacement p0 #[orphRidAP2, orphRidBP2])),
@@ -244,6 +305,25 @@ section Phase62Item1EventAlignment
   let gOrphWardQueuedRun :=
     (gOrphReplSetup.pushTasks #[.work orphOpenRepl, .driver .afterWard]).runUntilIdleOrPrompt 0
   let gOrphWardAfterAns := mustApply gOrphWardQueuedRun p0 (.chooseReplacement orphRidA)
+  mustHold "1d_nestedOrphAndLeave" (mustHold "1d_orphWard" (gOrphWard.proposedSpell.isNone && !gOrphWard.hasProposalScope &&
+      !gOrphWard.log.contains "p62-drop-orph-tail")) &&
+  mustHold "1.replay"
+    (replayOk #[gOrphWard]) &&
+  mustHold "1d_nestedOrphAndLeave" (mustHold "1d_orphFcDrainPause"
+      (gOrphFcPausedRun.proposedSpell.isSome &&
+        (match gOrphFcPausedRun.pending with | .chooseReplacement .. => true | _ => false) &&
+        gOrphFcPausedRun.queuedPriorityRecipient? == some p2 &&
+        gOrphFcAfterAns.proposedSpell.isNone && gOrphFcAfterAns.priority == p2)) &&
+  mustHold "1.replay"
+    (replayOk #[gOrphFcAfterAns]) &&
+  mustHold "1d_nestedOrphAndLeave" (mustHold "1d_orphWardQueuedTail"
+      (gOrphWardQueuedRun.proposedSpell.isSome &&
+        (match gOrphWardQueuedRun.pending with | .chooseReplacement .. => true | _ => false) &&
+        gOrphWardAfterAns.proposedSpell.isNone && gOrphWardAfterAns.priority == p1)) &&
+  mustHold "1.replay"
+    (replayOk #[gOrphWardAfterAns])
+
+#guard
   let gOrphWardNestedRun :=
     (gOrphReplSetup.pushTasks #[.work orphOpenRepl, .driver .afterWard, .driver .finishResolution]).runUntilIdleOrPrompt 0
   let gOrphWardNestedAns := mustApply gOrphWardNestedRun p0 (.chooseReplacement orphRidA)
@@ -285,6 +365,26 @@ section Phase62Item1EventAlignment
   let gOrphWardIwScryRun := gOrphWardIwScry.runUntilIdleOrPrompt 0
   let gOrphWardIwScryDone :=
     mustApply gOrphWardIwScryRun p0 (.scry #[(gOrphWardIwScryRun.player p0).library.back!] #[])
+  mustHold "1d_nestedOrphAndLeave" (mustHold "1d_orphWardRechainParity"
+      (gOrphWardNestedAns.proposedSpell.isNone && gOrphWardNestedAns.priority == p1 &&
+        gOrphWardOpenRun.proposedSpell.isSome &&
+        gOrphWardOpenAns.proposedSpell.isNone && gOrphWardOpenAns.priority == p1 &&
+        gOrphWardIwOpenRun.proposedSpell.isSome &&
+        gOrphWardIwOpenAns.proposedSpell.isNone && gOrphWardIwOpenAns.priority == p1 &&
+        gOrphWardIwScryRun.topInterp?.isSome &&
+        gOrphWardIwScryRun.pending == .scry p0 1 &&
+        gOrphWardIwScryDone.proposedSpell.isNone && gOrphWardIwScryDone.priority == p1 &&
+        gOrphWardIwScryDone.log.contains "stashed-ward-p")) &&
+  mustHold "1.replay"
+    (replayOk #[gOrphWardNestedAns]) &&
+  mustHold "1.replay"
+    (replayOk #[gOrphWardOpenAns]) &&
+  mustHold "1.replay"
+    (replayOk #[gOrphWardIwOpenAns]) &&
+  mustHold "1.replay"
+    (replayOk #[gOrphWardIwScryDone])
+
+#guard
   -- Post-`.sbaFixpoint` reversal under nested mana `.proposalScope`: `p1` has an active
   -- nested mana `.proposalScope` and empty hand while `p2` leaves; `.sbaFixpoint` delegates
   -- to `.restorePending (.discardForAdditionalCost p1)`, which sees the cost is unpayable,
@@ -297,34 +397,13 @@ section Phase62Item1EventAlignment
       .sbaFixpoint { savedPending := some (.resolutionChoice p1 (.payProposalCost ⟨0⟩ .discardCard)) },
       .work (.logMessage "p62-drop-post-leave")
     ]).runUntilIdleOrPrompt 0
-  let nestedOrphAndLeaveOk :=
-    mustHold "1d_orphFc" (gOrphFc.proposedSpell.isNone && !gOrphFc.hasProposalScope) &&
-    mustHold "1d_orphPrio" (gOrphPrio.proposedSpell.isNone && !gOrphPrio.hasProposalScope) &&
-    mustHold "1d_orphWard" (gOrphWard.proposedSpell.isNone && !gOrphWard.hasProposalScope &&
-      !gOrphWard.log.contains "p62-drop-orph-tail") &&
-    mustHold "1d_orphFcDrainPause"
-      (gOrphFcPausedRun.proposedSpell.isSome &&
-        (match gOrphFcPausedRun.pending with | .chooseReplacement .. => true | _ => false) &&
-        gOrphFcPausedRun.queuedPriorityRecipient? == some p2 &&
-        gOrphFcAfterAns.proposedSpell.isNone && gOrphFcAfterAns.priority == p2) &&
-    mustHold "1d_orphWardQueuedTail"
-      (gOrphWardQueuedRun.proposedSpell.isSome &&
-        (match gOrphWardQueuedRun.pending with | .chooseReplacement .. => true | _ => false) &&
-        gOrphWardAfterAns.proposedSpell.isNone && gOrphWardAfterAns.priority == p1) &&
-    mustHold "1d_orphWardRechainParity"
-      (gOrphWardNestedAns.proposedSpell.isNone && gOrphWardNestedAns.priority == p1 &&
-        gOrphWardOpenRun.proposedSpell.isSome &&
-        gOrphWardOpenAns.proposedSpell.isNone && gOrphWardOpenAns.priority == p1 &&
-        gOrphWardIwOpenRun.proposedSpell.isSome &&
-        gOrphWardIwOpenAns.proposedSpell.isNone && gOrphWardIwOpenAns.priority == p1 &&
-        gOrphWardIwScryRun.topInterp?.isSome &&
-        gOrphWardIwScryRun.pending == .scry p0 1 &&
-        gOrphWardIwScryDone.proposedSpell.isNone && gOrphWardIwScryDone.priority == p1 &&
-        gOrphWardIwScryDone.log.contains "stashed-ward-p") &&
-    mustHold "1d_postLeave" (gNestedDiscard.hasActiveManaProposalScope &&
+  mustHold "1d_nestedOrphAndLeave" (mustHold "1d_postLeave" (gNestedDiscard.hasActiveManaProposalScope &&
       gPostLeaveRev.proposedSpell.isNone && !gPostLeaveRev.hasProposalScope &&
-      !gPostLeaveRev.log.contains "p62-drop-post-leave")
+      !gPostLeaveRev.log.contains "p62-drop-post-leave")) &&
+  mustHold "1.replay"
+    (replayOk #[gPostLeaveRev])
 
+#guard
   -- 1e. `leavePlayersWhoLost` preserves an existing `.driver (.receivePriority p2)` without
   --     duplicating `.driver .finishResolution`, and `.returnStackSpell` / `.counterStackSpell`
   --     work steps drain cleanly into enclosing drivers!
@@ -353,7 +432,11 @@ section Phase62Item1EventAlignment
     gRetRealRun.pending == .none && gRetRealRun.priority == p2 && gRetRealRun.tasks.isEmpty &&
     gCntLogRun.pending == .none && gCntLogRun.tasks.isEmpty && !gCntLogRun.hasControlOwner &&
     gCntRealRun.pending == .none && gCntRealRun.priority == p2 && gCntRealRun.tasks.isEmpty
+  mustHold "1e_leaveAndPostLog" leaveAndPostLogOk &&
+  mustHold "1.replay"
+    (replayOk #[gDefExDone])
 
+#guard
   -- 1f. CR 601.2h `teamworkNeed` persistence, signed-`Int` Crew rejection, and `payBeamMeUp` pause deferral!
   --     (i) Layer-6 Teamwork grant turns off during CR 601.2g: `prop.teamworkNeed == some 4` still enforced!
   let plainSorcDef : CardDef := {
@@ -459,19 +542,16 @@ section Phase62Item1EventAlignment
     !gBmuPaused.log.any (fun s => (s.splitOn "beam me up").length > 1) &&
     GameEvent.beamMeUpPaid gBmuResumed.events bmuStackId &&
     gBmuResumed.log.any (fun s => (s.splitOn "beam me up").length > 1)
-
-  mustHold "1a_chainLiveProp" chainLivePropOk &&
-  mustHold "1b_probeRestoreFix" probeRestoreFixOk &&
-  mustHold "1c_pausedReplProbes" pausedReplProbesOk &&
-  mustHold "1d_nestedOrphAndLeave" nestedOrphAndLeaveOk &&
-  mustHold "1e_leaveAndPostLog" leaveAndPostLogOk &&
   mustHold "1f_costFixes" costFixesOk &&
   mustHold "1.replay"
-    (replayOk #[gChainedLiveProp, gChainedLiveFc, gOuterSettlesNoneRun, gOuterSettlesPoppedRun,
-      gPoppedIdleDone, gPoppedWrongPrio, gPoppedIdleSettlingDone, gPoppedSurvivingOuterRun,
-      gPausedRestoreDone, gPausedLeaveDone, gOrphFc, gOrphPrio, gOrphWard, gOrphFcAfterAns,
-      gOrphWardAfterAns, gOrphWardNestedAns, gOrphWardOpenAns, gOrphWardIwOpenAns,
-      gOrphWardIwScryDone, gPostLeaveRev, gDefExDone, gTwFinishRev, gCrewPosOnly, gBmuResumed])
+    (replayOk #[gTwFinishRev]) &&
+  mustHold "1.replay"
+    (replayOk #[gCrewPosOnly]) &&
+  mustHold "1.replay"
+    (replayOk #[gBmuResumed])
+
+end Part28aG1
+
 
 end Phase62Item1EventAlignment
 
@@ -485,26 +565,38 @@ immediate-flicker two-batch / `MoveMods` / `tapped` / `deferPlayFromExileLogs`,
 leaves, and `Phasing.lean` zero-replay pre-state reuse -/
 section Phase62Item2EventAlignment
 
-#guard
-  let p0 : PlayerId := ⟨0⟩
-  let p1 : PlayerId := ⟨1⟩
-  let g0 := emptyHand miniAfterDraw p0
-  let leyADef : CardDef := { name := "P62i2 LeyA", types := #[.enchantment] }
-  let leyBDef : CardDef := { name := "P62i2 LeyB", types := #[.enchantment] }
-  let gRep0 := addPermanent (addPermanent g0 leyADef p0 p0) leyBDef p0 p0
-  let qLeyA := (gRep0.permanentsOf p0).find? (·.name == leyADef.name) |>.get!.id
-  let qLeyB := (gRep0.permanentsOf p0).find? (·.name == leyBDef.name) |>.get!.id
-  let dRidA : ReplacementId := { kind := .addNoncombatDamage, object := some qLeyA }
-  let dRidB : ReplacementId := { kind := .multiplyDamage, object := some qLeyB }
-  let gRep :=
-    (gRep0.createEffect
-      (.replacement {
-        id := dRidA, source := some qLeyA, controller := some p0, affectedPlayer := p0,
-        kind := .addNoncombatDamage none 1 }) (cause := some testCause)).createEffect
-      (.replacement {
-        id := dRidB, source := some qLeyB, controller := some p0, affectedPlayer := p0,
-        kind := .multiplyDamage none 2 }) (cause := some testCause)
+namespace Part28aG2
 
+private def p0 : PlayerId := ⟨0⟩
+
+private def p1 : PlayerId := ⟨1⟩
+
+private def g0 := emptyHand miniAfterDraw p0
+
+private def leyADef : CardDef := { name := "P62i2 LeyA", types := #[.enchantment] }
+
+private def leyBDef : CardDef := { name := "P62i2 LeyB", types := #[.enchantment] }
+
+private def gRep0 := addPermanent (addPermanent g0 leyADef p0 p0) leyBDef p0 p0
+
+private def qLeyA := (gRep0.permanentsOf p0).find? (·.name == leyADef.name) |>.get!.id
+
+private def qLeyB := (gRep0.permanentsOf p0).find? (·.name == leyBDef.name) |>.get!.id
+
+private def dRidA : ReplacementId := { kind := .addNoncombatDamage, object := some qLeyA }
+
+private def dRidB : ReplacementId := { kind := .multiplyDamage, object := some qLeyB }
+
+private def gRep :=
+  (gRep0.createEffect
+    (.replacement {
+      id := dRidA, source := some qLeyA, controller := some p0, affectedPlayer := p0,
+      kind := .addNoncombatDamage none 1 }) (cause := some testCause)).createEffect
+    (.replacement {
+      id := dRidB, source := some qLeyB, controller := some p0, affectedPlayer := p0,
+      kind := .multiplyDamage none 2 }) (cause := some testCause)
+
+#guard
   -- 2a. `withBatchCoreReturn` nested `| some =>` `innerOpenedPause`:
   --     (i) Opening a non-SBA prompt while `g.tasks` was already non-empty keeps `innerEndCause?`
   --         when `g1.pending != .none && g1.tasks != g.tasks`;
@@ -527,7 +619,6 @@ section Phase62Item2EventAlignment
     nestedBatchCauseAfterNoLeak.isNone &&
     nestedBatchCauseAfterPrompt == some testCause &&
     gNestedNoLeak.currentBatch.isNone
-
   -- 2b. `.chooseLegend` (`g.sbaPaused`) across `Movement.move`, `withProposalAction`,
   --     `finishLibraryLookCore`, `Tokens`, `Pumps`, and `Interpreter` (`pauseIfNeeded`/`resumeInterpreter`)!
   let legDef : CardDef := {
@@ -561,7 +652,12 @@ section Phase62Item2EventAlignment
     (gLegInterp.findObject? legBearId).any (·.isOnBattlefield) &&
     (gLegInterp.player p0).life == (gLegPaused.player p0).life &&
     gLegInterp.pending == legPending && !gLegInterp.tasks.isEmpty
+  mustHold "2a_nestedBatchPause" nestedBatchPauseOk &&
+  mustHold "2.replay"
+    (replayOk #[gNestedNoLeak]) &&
+  mustHold "2b_legendSbaPaused" legendSbaPausedOk
 
+#guard
   -- 2c. `execDamage` `trackExcess` under `g.sbaPaused` preserves `excessDamage` (> 0, not 0) into `.bindClose`!
   let tough4Def : CardDef := creature "P62i2 ToughFour" ManaCost.empty #[.beast] 4 4
   let gEx0 := addPermanent (addPermanent gRep bear p0 p0) tough4Def p1 p1
@@ -583,7 +679,6 @@ section Phase62Item2EventAlignment
     gExDone.pending == .none &&
     (gExDone.player p0).life > (gEx0.player p0).life &&
     gExDone.continuations.isEmpty
-
   -- 2d. Single-pause `.bind` cleans up synthetic `stepEnv` `ContinuationFrame` (`continuations.isEmpty`)!
   let gRevSingle0 := insertObject (insertObject gRep bear p0 (.library p0)) forest p0 (.library p0)
   let gRevSinglePaused :=
@@ -600,7 +695,6 @@ section Phase62Item2EventAlignment
     gRevSingleDone.pending == .none &&
     (gRevSingleDone.player p0).life == (gRevSingle0.player p0).life + 5 &&
     gRevSingleDone.continuations.isEmpty
-
   -- 2e. `.distribute` pause share preservation: 5 counters distributed across 2 creatures with counter-put
   --     replacement choice pause on creature 0 -> creature 0 gets share 3, creature 1 gets share 2!
   let cRidA : ReplacementId := { kind := .extraCounterOnPermanents, object := some qLeyA }
@@ -631,7 +725,17 @@ section Phase62Item2EventAlignment
     gDistDone.pending == .none &&
     (gDistDone.object! distAId).status.counterCount .plusOnePlusOne == 8 &&
     (gDistDone.object! distBId).status.counterCount .plusOnePlusOne == 6
+  mustHold "2c_execDmgSbaPaused" execDmgSbaPausedOk &&
+  mustHold "2.replay"
+    (replayOk #[gExDone]) &&
+  mustHold "2d_singlePauseCleanup" singlePauseCleanupOk &&
+  mustHold "2.replay"
+    (replayOk #[gRevSingleDone]) &&
+  mustHold "2e_distributePause" distributePauseOk &&
+  mustHold "2.replay"
+    (replayOk #[gDistDone])
 
+#guard
   -- 2f. Gríma & `execRevealUntilExileLoop` pause & `pushAboveBind` non-empty `queue`!
   let instCardDef : CardDef := {
     name := "P62i2 GrimaBolt", manaCost := ManaCost.ofGeneric 1, types := #[.instant]
@@ -674,7 +778,13 @@ section Phase62Item2EventAlignment
     (gPushQPaused.player p0).life == (gPushQ0.player p0).life &&
     (gPushQDone.player p0).life == (gPushQ0.player p0).life + 7 &&
     gPushQDone.objects.any (fun o => o.zone == .exile && o.name == bear.name)
+  mustHold "2f_revealQueue" revealQueueOk &&
+  mustHold "2.replay"
+    (replayOk #[gGrimaResumed]) &&
+  mustHold "2.replay"
+    (replayOk #[gPushQDone])
 
+#guard
   -- 2g. Immediate-flicker two-batch separation, `MoveMods` (`enterCounters`), and `.returnIfThenExileAtEndStep`
   --     (`tapped := false`)!
   let gFlkOpp0 := addPermanent g0 bear p1 p1
@@ -710,7 +820,6 @@ section Phase62Item2EventAlignment
     flkModPerm?.any (fun o => o.status.counterCount .plusOnePlusOne == 2) &&
     flkCondPerm?.any (fun o => !o.status.tapped) &&
     gFlkCondDone.delayedTriggers.any (fun dt => match dt.kind with | .endStepExile _ => true | _ => false)
-
   -- 2h. `AdditionalCostChoice.beamMeUp` CR 734.1 reversal scanning/remapping, all 10 new
   --     `isPlayFromExileDeferBoundaryLeaf` leaves, and `Phasing.lean` zero-replay pre-state reuse!
   --     Verify that an unreversed `GameEvent.announced` carrying `.beamMeUp` targeting a pre-checkpoint
@@ -733,18 +842,21 @@ section Phase62Item2EventAlignment
     gBmuRevDone.proposalCheckpoints.isEmpty &&
     (gPhasedOut.object! phaseBearId).status.phasedOut &&
     !(gPhasedIn.object! phaseBearId).status.phasedOut
-
-  mustHold "2a_nestedBatchPause" nestedBatchPauseOk &&
-  mustHold "2b_legendSbaPaused" legendSbaPausedOk &&
-  mustHold "2c_execDmgSbaPaused" execDmgSbaPausedOk &&
-  mustHold "2d_singlePauseCleanup" singlePauseCleanupOk &&
-  mustHold "2e_distributePause" distributePauseOk &&
-  mustHold "2f_revealQueue" revealQueueOk &&
   mustHold "2g_immediateFlicker" immediateFlickerOk &&
+  mustHold "2.replay"
+    (replayOk #[gFlkOppDone]) &&
+  mustHold "2.replay"
+    (replayOk #[gFlkModDone]) &&
+  mustHold "2.replay"
+    (replayOk #[gFlkCondDone]) &&
   mustHold "2h_pfeAndPhase" pfeAndPhaseOk &&
   mustHold "2.replay"
-    (replayOk #[gNestedNoLeak, gExDone, gRevSingleDone, gDistDone, gGrimaResumed,
-      gPushQDone, gFlkOppDone, gFlkModDone, gFlkCondDone, gBmuRevDone, gPhasedIn])
+    (replayOk #[gBmuRevDone]) &&
+  mustHold "2.replay"
+    (replayOk #[gPhasedIn])
+
+end Part28aG2
+
 
 end Phase62Item2EventAlignment
 
@@ -758,15 +870,26 @@ Impending/Adventure/MDFC/Morph origin-zone Layer-6 Flash, `lockInTargetCostReduc
 `mkHistoricalGameAt` prefix-bounded `chosenX` -/
 section Phase62Item3EventAlignment
 
+namespace Part28aG3
+
+private def p0 : PlayerId := ⟨0⟩
+
+private def p1 : PlayerId := ⟨1⟩
+
+private def g0 := emptyHand miniAfterDraw p0
+
+private def morphDef : CardDef := {
+  creature "P62i3 MorphSpell" (ManaCost.ofGeneric 5) #[.beast] 4 4 with
+  keywords := #[.morph (CostSpec.ofGeneric 2)]
+}
+
+private def artDef : CardDef := { name := "P62i3 Relic", types := #[.artifact] }
+
 #guard
-  let p0 : PlayerId := ⟨0⟩
-  let p1 : PlayerId := ⟨1⟩
   let p2 : PlayerId := ⟨2⟩
   let p3 : PlayerId := ⟨3⟩
-  let g0 := emptyHand miniAfterDraw p0
   let g4 := (g0.change (.addPlayer { id := p2, name := "Liliana" })).change
     (.addPlayer { id := p3, name := "Jace" })
-
   -- 3a. 4-player Myriad `execCreate` replacement-choice pause preserving `.afterTokensEnter` /
   --     `.endOfCombatExile` + tied `.copyOf` prompting `.chooseTokenCopyObject` + multi-player `pids`!
   let myriadDef : CardDef := {
@@ -852,7 +975,15 @@ section Phase62Item3EventAlignment
     mustHold "3a_multiDone" (gMultiPDone.pending == .none) &&
     mustHold "3a_multiP0Tok" ((gMultiPDone.permanentsOf p0).any (·.printed.isToken)) &&
     mustHold "3a_multiP1Tok" ((gMultiPDone.permanentsOf p1).any (·.printed.isToken))
+  mustHold "3a_myriadAndCreate" myriadAndCreateOk &&
+  mustHold "3.replay"
+    (replayOk #[gMyrStep]) &&
+  mustHold "3.replay"
+    (replayOk #[gTiedCopyDone]) &&
+  mustHold "3.replay"
+    (replayOk #[gMultiPDone])
 
+#guard
   -- 3b. Face-down Morph spell redirected to `.exile` across `.chooseReplacement` enters face-up (CR 406.3),
   --     while explicit `faceDown? := some true` still enters `.exile` face-down!
   let leyADef : CardDef := { name := "P62i3 LeyA", types := #[.enchantment] }
@@ -862,10 +993,6 @@ section Phase62Item3EventAlignment
   let rB := (gMoveRepl0.permanentsOf p0).find? (·.name == leyBDef.name) |>.get!.id
   let ridTap : ReplacementId := { kind := .addNoncombatDamage, object := some rA }
   let ridEx : ReplacementId := { kind := .multiplyDamage, object := some rB }
-  let morphDef : CardDef := {
-    creature "P62i3 MorphSpell" (ManaCost.ofGeneric 5) #[.beast] 4 4 with
-    keywords := #[.morph (CostSpec.ofGeneric 2)]
-  }
   let gMorphEx0 :=
     ((insertObject gMoveRepl0 morphDef p0 (.hand p0)).record
       (GameEvent.manaAdded g0.turnNumber p0 #[{ mana := .colorless }, { mana := .colorless }, { mana := .colorless }]))
@@ -891,7 +1018,6 @@ section Phase62Item3EventAlignment
       (fun o => !o.status.faceDown) &&
     (gExplicitFdResumed.objects.find? (fun o => o.zone == .exile && o.name == bear.name)).any
       (fun o => o.status.faceDown)
-
   -- 3c. `HasTextChange EnterMods.attackingPlayer?` & `printEnterMods`, `cantSacrificeObject` on delayed
   --     sacrifices, and `.sacrificeAtEndStepUnless` preserving & evaluating its `Condition`!
   let emAttackGob : EnterMods := {
@@ -925,7 +1051,6 @@ section Phase62Item3EventAlignment
   let fragileId := (gSacUnlessNoArt.permanentsOf p0).find? (·.printed.isToken) |>.get!.id
   let gSacUnlessFired :=
     gSacUnlessNoArt.resolveDelayedTrigger p0 (.endStepSacrificeUnless fragileId sacUnlessCond) testCause
-  let artDef : CardDef := { name := "P62i3 Relic", types := #[.artifact] }
   let gSacUnlessWithArt :=
     (addPermanent gSacUnlessNoArt artDef p0 p0).resolveDelayedTrigger p0
       (.endStepSacrificeUnless fragileId sacUnlessCond) testCause
@@ -937,7 +1062,20 @@ section Phase62Item3EventAlignment
     gSacUnlessNoArt.delayedTriggers.any (fun dt => match dt.kind with | .endStepSacrificeUnless id _ => id == fragileId | _ => false) &&
     !(gSacUnlessFired.findObject? fragileId).any (·.isOnBattlefield) &&
     (gSacUnlessWithArt.findObject? fragileId).any (·.isOnBattlefield)
+  mustHold "3b_faceDownMove" faceDownMoveOk &&
+  mustHold "3.replay"
+    (replayOk #[gMorphResumedEx]) &&
+  mustHold "3.replay"
+    (replayOk #[gExplicitFdResumed]) &&
+  mustHold "3c_enterModsAndDelayedSac" enterModsAndDelayedSacOk &&
+  mustHold "3.replay"
+    (replayOk #[gCantSacEoc]) &&
+  mustHold "3.replay"
+    (replayOk #[gSacUnlessFired]) &&
+  mustHold "3.replay"
+    (replayOk #[gSacUnlessWithArt])
 
+#guard
   -- 3d. Origin-zone Layer-6 Flash for Impending / Adventure / MDFC / Morph AND `lockInTargetCostReduction`
   --     for non-permanent slot-0 targets & `.increaseGeneric`!
   let allHandFlashDef : CardDef := {
@@ -1015,7 +1153,17 @@ section Phase62Item3EventAlignment
     mustHold "3d_morphCast" (gMorphUpCast.pending == .chooseAlternativeCast p0 .morph) &&
     mustHold "3d_pDisc" (gPDiscT.proposedSpell.any (fun pr => pr.cost == ManaCost.ofGeneric 1)) &&
     mustHold "3d_tTax" (gTTaxT.proposedSpell.any (fun pr => pr.cost.manaValue == 3))
+  mustHold "3d_flashAndTargetCost" flashAndTargetCostOk &&
+  mustHold "3.replay"
+    (replayOk #[gImpUpCast]) &&
+  mustHold "3.replay"
+    (replayOk #[gMorphUpCast]) &&
+  mustHold "3.replay"
+    (replayOk #[gPDiscT]) &&
+  mustHold "3.replay"
+    (replayOk #[gTTaxT])
 
+#guard
   -- 3e. Layer 7b/4 peer & emblem statics, Aura Layer-6 `enchantRestriction`, emblem/static-granted
   --     `landHasLanternGrant`, and command-zone emblems in timing/casting/cost/mana helpers!
   let l7bPeerDef : CardDef := {
@@ -1078,7 +1226,6 @@ section Phase62Item3EventAlignment
     gL6Aura0.legalAuraTargetsOf p0 (gL6Aura0.object! l6AuraId) == #[.permanent l6ArtId] &&
     gEmb0.landHasLanternGrant embForest &&
     gEmbHand.timingAllowsCast p0 bear (card? := some embHandBear)
-
   -- 3f. Authoritative `chosenX`: spell on `.stack` BEFORE `.cast .announced`
   --     has `chosenX == none` (MV 1), and AFTER `.cast .announced (chosenX := some 4)` has `chosenX == some 4` (MV 5)!
   let xSpellDef : CardDef := {
@@ -1094,17 +1241,17 @@ section Phase62Item3EventAlignment
     (gXProposed.findObject? xSpellId).any (fun o => o.chosenX == none && gXProposed.objectManaValue o == 1) &&
     (gXAnnounced.findObject? xSpellId).any (fun o => o.chosenX == some 4 && gXAnnounced.objectManaValue o == 5) &&
     (gXAfterTail.findObject? xSpellId).any (fun o => o.chosenX == some 4 && gXAfterTail.objectManaValue o == 5)
-
-  mustHold "3a_myriadAndCreate" myriadAndCreateOk &&
-  mustHold "3b_faceDownMove" faceDownMoveOk &&
-  mustHold "3c_enterModsAndDelayedSac" enterModsAndDelayedSacOk &&
-  mustHold "3d_flashAndTargetCost" flashAndTargetCostOk &&
   mustHold "3e_layersAndEmblems" layersAndEmblemsOk &&
+  mustHold "3.replay"
+    (replayOk #[gL47]) &&
+  mustHold "3.replay"
+    (replayOk #[gEmbHand]) &&
   mustHold "3f_histChosenX" histChosenXOk &&
   mustHold "3.replay"
-    (replayOk #[gMyrStep, gTiedCopyDone, gMultiPDone, gMorphResumedEx, gExplicitFdResumed,
-      gCantSacEoc, gSacUnlessFired, gSacUnlessWithArt, gImpUpCast, gMorphUpCast,
-      gPDiscT, gTTaxT, gL47, gEmbHand, gXAfterTail])
+    (replayOk #[gXAfterTail])
+
+end Part28aG3
+
 
 end Phase62Item3EventAlignment
 
@@ -1120,10 +1267,33 @@ tightened Widow/Moonstone/`mayCastExiledElseDamage`/`execStack .mayCastOrPlay`/`
 `.moonstoneMayExile`/`discardToMaxHandSize`/`.endStepGraveReturn` `isDiscardableCard` -/
 section Phase62Item4EventAlignment
 
-#guard
-  let p0 : PlayerId := ⟨0⟩
-  let g0 := emptyHand miniAfterDraw p0
+namespace Part28aG4
 
+private def p0 : PlayerId := ⟨0⟩
+
+private def g0 := emptyHand miniAfterDraw p0
+
+-- 4b. `castSpell` stack-granted Kicker, `proposedSpellKeywords` face-down Morph masking,
+--     `announceKicker` Kicker+Morph log precedence, `prop.origPerm` update on Morph/Impending,
+--     and `isForcedWithoutManaCostProposal` on `.alternative "pay life"`!
+private def plainSorcDef : CardDef := {
+  name := "P62i4 PlainSorc", manaCost := ManaCost.ofGeneric 1, types := #[.sorcery]
+  spellAbility := some { effect := Effect.gainLife 1 }
+}
+
+-- Choosing Morph from exile updates `prop.origPerm` to `morphPerm` (preserving `anyMana`)!
+private def morphOnlyDef : CardDef := {
+  creature "P62i4 MorphOnly" (ManaCost.ofGeneric 5) #[.bear] 4 4 with
+  keywords := #[.morph (CostSpec.ofGeneric 2)]
+}
+
+-- Free copy with `anyMana := true, extraGenericCost := 2` and `budget := 3` on `{X}{G}` spell:
+private def xGreenDef : CardDef := {
+  name := "P62i4 XGreen", manaCost := { symbols := #[.x, .colored .green] }, types := #[.sorcery]
+  spellAbility := some { effect := Effect.gainLife 1 }
+}
+
+#guard
   -- 4a. No-mana-cost `flashbackUntilEot` without `freeSelf` stacking, kicking Beam Me Up,
   --     and `announceAdditionalCost` Beam Me Up!
   let noMcFreeDef : CardDef := {
@@ -1191,14 +1361,17 @@ section Phase62Item4EventAlignment
       (gNoMcStaticGyProp.proposedSpell.any (fun pr => pr.cost == ManaCost.ofGeneric 1)) &&
     mustHold "4a_kickBmu" (gKBmuKicked.proposedSpell.any (fun pr => pr.cost.manaValue == 3)) &&
     mustHold "4a_addCostBmu" (gABmuGen.proposedSpell.any (fun pr => pr.cost.manaValue == 3))
+  mustHold "4a_fbAndBmuCost" fbAndBmuCostOk &&
+  mustHold "4.replay"
+    (replayOk #[gNoMcFb]) &&
+  mustHold "4.replay"
+    (replayOk #[gNoMcStaticGyProp]) &&
+  mustHold "4.replay"
+    (replayOk #[gKBmuKicked]) &&
+  mustHold "4.replay"
+    (replayOk #[gABmuGen])
 
-  -- 4b. `castSpell` stack-granted Kicker, `proposedSpellKeywords` face-down Morph masking,
-  --     `announceKicker` Kicker+Morph log precedence, `prop.origPerm` update on Morph/Impending,
-  --     and `isForcedWithoutManaCostProposal` on `.alternative "pay life"`!
-  let plainSorcDef : CardDef := {
-    name := "P62i4 PlainSorc", manaCost := ManaCost.ofGeneric 1, types := #[.sorcery]
-    spellAbility := some { effect := Effect.gainLife 1 }
-  }
+#guard
   let stackKickLord : CardDef := {
     name := "P62i4 StackKickLord", types := #[.enchantment]
     staticAbilities := #[
@@ -1226,11 +1399,6 @@ section Phase62Item4EventAlignment
   let gKMProp := mustApply gKM0 p0 (.cast (gKM0.player p0).hand.back!)
   let gKMDeclMorph := mustApply gKMProp p0 (.announceAlternativeCast false)
   let gKMAccept := mustApply gKMDeclMorph p0 (.announceKicker true)
-  -- Choosing Morph from exile updates `prop.origPerm` to `morphPerm` (preserving `anyMana`)!
-  let morphOnlyDef : CardDef := {
-    creature "P62i4 MorphOnly" (ManaCost.ofGeneric 5) #[.bear] 4 4 with
-    keywords := #[.morph (CostSpec.ofGeneric 2)]
-  }
   let gExM0 := insertObject g0 morphOnlyDef p0 .exile
   let exMId := (gExM0.objects.filter (·.zone == .exile)).back!.id
   let gExMPerm :=
@@ -1259,7 +1427,19 @@ section Phase62Item4EventAlignment
     mustHold "4b_exMMorphPerm" (gExMMorph.proposedSpell.any (fun pr => pr.origPerm.any (·.anyMana))) &&
     mustHold "4b_payLifeForced" (gPayLifeMProp.proposedSpell.any (gPayLifeMProp.isForcedWithoutManaCostProposal)) &&
     mustHold "4b_resPermForced" (gPayLifeResProp.proposedSpell.any (gPayLifeResProp.isForcedWithoutManaCostProposal))
+  mustHold "4b_stackKwAndPerm" stackKwAndPermOk &&
+  mustHold "4.replay"
+    (replayOk #[gStKickProp]) &&
+  mustHold "4.replay"
+    (replayOk #[gMTwFaceDown]) &&
+  mustHold "4.replay"
+    (replayOk #[gKMAccept]) &&
+  mustHold "4.replay"
+    (replayOk #[gExMMorph]) &&
+  mustHold "4.replay"
+    (replayOk #[gPayLifeMProp])
 
+#guard
   -- 4c. Layer-6 `effectiveBeamMeUpCost?` & `canCastFrontFace` Beam-Me-Up-only graveyard rejection!
   let bmuGrantorDef : CardDef := {
     name := "P62i4 BmuLord", types := #[.enchantment]
@@ -1288,7 +1468,13 @@ section Phase62Item4EventAlignment
     gBmuL6ExPerm.mayPlayFromGraveyard p0 (gBmuL6ExPerm.object! bmuL6Id) &&
     !gBmuL6ExPerm.canCastFrontFace p0 (gBmuL6ExPerm.object! bmuL6Id) &&
     bmuL6ExPermCastErr
+  mustHold "4c_beamMeUpL6" beamMeUpL6Ok &&
+  mustHold "4.replay"
+    (replayOk #[gBmuL6]) &&
+  mustHold "4.replay"
+    (replayOk #[gBmuL6ExPerm])
 
+#guard
   -- 4d. `castDuringResolution` / `castAsPartOfResolution` unpayable `payLifeEqualManaValue`
   --     rejection + `extraGenericCost`/`anyMana`/`budget`, plus tightened Widow / Moonstone /
   --     `mayCastOrPlay` (`castNow := true`) / `grantPlayPermToMoved`!
@@ -1315,11 +1501,6 @@ section Phase62Item4EventAlignment
     })))
   let lowMayCardsErr :=
     match gLowMayCards.apply p0 (.cast lowExId) with | .error _ => true | .ok _ => false
-  -- Free copy with `anyMana := true, extraGenericCost := 2` and `budget := 3` on `{X}{G}` spell:
-  let xGreenDef : CardDef := {
-    name := "P62i4 XGreen", manaCost := { symbols := #[.x, .colored .green] }, types := #[.sorcery]
-    spellAbility := some { effect := Effect.gainLife 1 }
-  }
   let gFreeTax0 := insertObject g0 xGreenDef p0 .exile
   let ftExId := (gFreeTax0.objects.filter (·.zone == .exile)).back!.id
   let gFreeTaxPerm :=
@@ -1363,7 +1544,15 @@ section Phase62Item4EventAlignment
     !(gZeroGrant.activeEffects.any fun (_, s) => match s with | .permission _ (.playFromExile _ _) _ => true | _ => false) &&
     (gMorphLandGrant.activeEffects.any fun (_, s) => match s with | .permission _ (.playFromExile _ _) _ => true | _ => false) &&
     (match gElseMaxMv.pending with | .resolutionChoice _ (.castDuringResolution { maxManaValue? := some 3, .. }) => true | _ => false)
+  mustHold "4d_copyAndGrantSpecs" copyAndGrantSpecsOk &&
+  mustHold "4.replay"
+    (replayOk #[gFreeTaxCast]) &&
+  mustHold "4.replay"
+    (replayOk #[gZeroGrant]) &&
+  mustHold "4.replay"
+    (replayOk #[gMorphLandGrant])
 
+#guard
   -- 4e. `maxCastManaValue?` across `applyKickerToProposed false`, `finishProposedSpellCosts`,
   --     `discardForDraw` (`findObject?` safety), `castDuringResolution` `impendingOk`, and `Agent.choose` `.chooseX`!
   let gMorphMax3 :=
@@ -1442,7 +1631,11 @@ section Phase62Item4EventAlignment
     (match agentXPick? with
      | some (.chooseX x) => x ≤ 2 && (gAgentXProp.apply p0 (.chooseX x)).isOk
      | _ => false)
+  mustHold "4e_maxMvSafety" maxMvSafetyOk &&
+  mustHold "4.replay"
+    (replayOk #[gDiscReversed])
 
+#guard
   -- 4f. Moonstone optional exile, `discardToMaxHandSize`/`discardCleanupIds`, and `.endStepGraveReturn`
   --     all enforce `isDiscardableCard`!
   let (gTokGy0, gyTokObj) := g0.createOneToken p0 bear (cause := some testCause)
@@ -1473,30 +1666,35 @@ section Phase62Item4EventAlignment
     (gHand7PlusTok.player p0).hand.size == 8 &&
     (gAfterCleanup.player p0).hand.size == 8 &&
     (gAfterCleanup.player p0).graveyard.isEmpty
-
-  mustHold "4a_fbAndBmuCost" fbAndBmuCostOk &&
-  mustHold "4b_stackKwAndPerm" stackKwAndPermOk &&
-  mustHold "4c_beamMeUpL6" beamMeUpL6Ok &&
-  mustHold "4d_copyAndGrantSpecs" copyAndGrantSpecsOk &&
-  mustHold "4e_maxMvSafety" maxMvSafetyOk &&
   mustHold "4f_discardableCard" discardableCardOk &&
   mustHold "4.replay"
-    (replayOk #[gNoMcFb, gNoMcStaticGyProp, gKBmuKicked, gABmuGen, gStKickProp, gMTwFaceDown,
-      gKMAccept, gExMMorph, gPayLifeMProp, gBmuL6, gBmuL6ExPerm, gFreeTaxCast, gZeroGrant,
-      gMorphLandGrant, gDiscReversed, gEndStepTokRet, gAfterCleanup])
+    (replayOk #[gEndStepTokRet]) &&
+  mustHold "4.replay"
+    (replayOk #[gAfterCleanup])
+
+end Part28aG4
+
 
 end Phase62Item4EventAlignment
 
 /-! ### Phase 5 Review Regression: `stopDepth` tracking across bottom-driver insertions & prefix edits -/
 section Phase5StopDepthRegression
 
-#guard
-  let p0 : PlayerId := ⟨0⟩
-  let g0 := miniAfterDraw
-  let fA : TaskFrame := .work (.logMessage "outer-A")
-  let fB : TaskFrame := .work (.logMessage "outer-B")
-  let gAB := g0.changes #[.pushTask fA, .pushTask fB]
+namespace Part28aG5
 
+private def p0 : PlayerId := ⟨0⟩
+
+private def g0 := miniAfterDraw
+
+private def fA : TaskFrame := .work (.logMessage "outer-A")
+
+private def fB : TaskFrame := .work (.logMessage "outer-B")
+
+private def gAB := g0.changes #[.pushTask fA, .pushTask fB]
+
+private def expectedAB := #[.driver (.receivePriority p0), fA, fB]
+
+#guard
   -- 1. `finishPostCast`, `finishPostLoyaltyActivated`, and `completeTurnFaceUp` with
   --    pre-existing `[A, B]` (no control owner) insert `.driver (.receivePriority p0)`
   --    at index 0 without popping `B`!
@@ -1507,7 +1705,6 @@ section Phase5StopDepthRegression
   let (gFaceDown1, fdId) :=
     gFaceDown0.move fdHandId .battlefield (some p0) (faceDown? := some true) (cause := some testCause)
   let gFaceUp := gFaceDown1.completeTurnFaceUp p0 fdId
-  let expectedAB := #[.driver (.receivePriority p0), fA, fB]
   let postCastNoPopOk :=
     gPostCast.tasks == expectedAB &&
     !gPostCast.log.contains "outer-B" &&
@@ -1516,7 +1713,6 @@ section Phase5StopDepthRegression
     !gPostLoy.log.contains "outer-B" &&
     gFaceUp.tasks == expectedAB &&
     !gFaceUp.log.contains "outer-B"
-
   -- 2. Nested `runUntilIdleOrPrompt` (`stopDepth = 2`) where a popped frame above `stopDepth`
   --    calls `ensureControlOwner` (`.insertTask 0 (.driver (.receivePriority p0))`):
   --    `stop` must shift `2 -> 3` so `B` (now at index 2) is NOT popped!
@@ -1526,7 +1722,6 @@ section Phase5StopDepthRegression
     gMidInsert.tasks == expectedAB &&
     !gMidInsert.log.contains "outer-B" &&
     !gMidInsert.log.contains "outer-A"
-
   -- 3. `runTurnStep` on `[A, .proposalScope .., B]` where `.beginStep .upkeep` clears
   --    the proposal scope below `base` without popping `B` or `A`:
   let gTurn0 := ((g0.pushTask fA).pushProposalScope p0 (.spell false)).pushTask fB
@@ -1535,7 +1730,21 @@ section Phase5StopDepthRegression
     gTurn1.tasks == #[fA, fB] &&
     !gTurn1.log.contains "outer-B" &&
     !gTurn1.log.contains "outer-A"
+  mustHold "p5_postCastNoPop" postCastNoPopOk &&
+  mustHold "p5.replay"
+    (replayOk #[gPostCast]) &&
+  mustHold "p5.replay"
+    (replayOk #[gPostLoy]) &&
+  mustHold "p5.replay"
+    (replayOk #[gFaceUp]) &&
+  mustHold "p5_midInsertNoPop" midInsertNoPopOk &&
+  mustHold "p5.replay"
+    (replayOk #[gMidInsert]) &&
+  mustHold "p5_turnStop" turnStopOk &&
+  mustHold "p5.replay"
+    (replayOk #[gTurn1])
 
+#guard
   -- 4. Direct live `Game.taskStopDepths` / `withProtectedTaskPrefix` / `pushStopDepth`
   --    semantics across `.insertTask`, `.clearProposalScope`, and nested clamping:
   let (gShiftIns, stopIns, _) := gAB.withProtectedTaskPrefix fun g =>
@@ -1556,7 +1765,9 @@ section Phase5StopDepthRegression
     stopScopeBelow == 2 && gShiftScope1.taskStopDepths.isEmpty &&
     stopScopeAt == 2 && gShiftScope2.taskStopDepths.isEmpty &&
     clampStop == 2
+  mustHold "p5_liveStopDepth" liveStopDepthOk
 
+#guard
   -- 5. Proposal reversal inside nested `runUntilIdleOrPrompt 2` across checkpoint event
   --    truncation (`g.events.size < preStepEvIdx`):
   --    (a) `shouldDrain == true` via `.finishBecomeCast` whose spell left the stack:
@@ -1607,15 +1818,16 @@ section Phase5StopDepthRegression
     gRevOpenViaLoop.tasks == expectedAB &&
     gRevOpenViaLoop.taskStopDepths.isEmpty &&
     !gRevOpenViaLoop.log.contains "outer-B"
-
-  mustHold "p5_postCastNoPop" postCastNoPopOk &&
-  mustHold "p5_midInsertNoPop" midInsertNoPopOk &&
-  mustHold "p5_turnStop" turnStopOk &&
-  mustHold "p5_liveStopDepth" liveStopDepthOk &&
   mustHold "p5_revTruncAndNestedDrain" revTruncAndNestedDrainOk &&
   mustHold "p5.replay"
-    (replayOk #[gPostCast, gPostLoy, gFaceUp, gMidInsert, gTurn1,
-      gRevDrain, gRevOpenResumed, gRevOpenViaLoop])
+    (replayOk #[gRevDrain]) &&
+  mustHold "p5.replay"
+    (replayOk #[gRevOpenResumed]) &&
+  mustHold "p5.replay"
+    (replayOk #[gRevOpenViaLoop])
+
+end Part28aG5
+
 
 end Phase5StopDepthRegression
 
@@ -1743,11 +1955,29 @@ end Phase6CollectPlayersLeaveRegression
 -/
 section Phase6ReviewRegressions
 
-#guard
-  let p0 : PlayerId := ⟨0⟩
-  let p1 : PlayerId := ⟨1⟩
-  let gBase := emptyHand miniAfterDraw p0
+namespace Part28aG7
 
+private def p0 : PlayerId := ⟨0⟩
+
+private def gBase := emptyHand miniAfterDraw p0
+
+-- 3. `shiftInstrTargetSlots` completeness + own-target preservation (direct AST + end-to-end 2-mode spell).
+private def diePat0 : TriggerPattern := .zoneChange (.sameAs (.target 0)) .battlefield .graveyard none none
+
+private def diePat1 : TriggerPattern := .zoneChange (.sameAs (.target 1)) .battlefield .graveyard none none
+
+private def creTargetSlot : TargetSlot := { domain := .object .battlefield (.hasType .creature) }
+
+private def targetedPingAb : ActivatedAbility := {
+  cost := CostSpec.tapOnly
+  effect := {
+    targets := TargetSpec.single creTargetSlot
+    body := .damage (.deal .this (.targetSlot 0) (.const 1))
+  }
+  costReductions := #[{ amount := .const 1, condition? := some (.forAll (.target 0) (.hasType .creature)) }]
+}
+
+#guard
   -- 1. `.afterDiscoverCast` runs BEFORE `.bindClose` on both direct hit and `.afterDiscoverLoop` resume.
   let highMvDef : CardDef := creature "P6Big" (ManaCost.ofGeneric 5) #[.beast] 5 5
   let lowHitDef : CardDef := creature "P6Small" (ManaCost.ofGeneric 2) #[.bear] 2 2
@@ -1800,7 +2030,15 @@ section Phase6ReviewRegressions
     (exiledObjs gDiscLoopDone).isEmpty &&
     (gDiscLoopDone.player p0).library.size == 1 &&
     (gDiscLoopDone.player p0).life == lifeBeforeLoop + 11
+  mustHold "p6r_discoverDirect" discoverDirectOk &&
+  mustHold "p6r.replay" (replayOk #[gDiscAsk]) &&
+  mustHold "p6r.replay" (replayOk #[gDiscDone]) &&
+  mustHold "p6r_discoverLoopResume" discoverLoopResumeOk &&
+  mustHold "p6r.replay" (replayOk #[gDiscLoopAsk]) &&
+  mustHold "p6r.replay" (replayOk #[gDiscLoopDone])
 
+#guard
+  let p1 : PlayerId := ⟨1⟩
   -- 2. `Core.deliverStepOutcomeToInterp?` walks past `.seqRest` to enclosing `.bindClose` and merges overrides.
   let blueWallDef : CardDef := creature "P6BlueWall" (ManaCost.ofColor .blue) #[.wall] 0 4
   let gOv0 := addPermanent (addPermanent gBase bear p1 p1) blueWallDef p0 p0
@@ -1862,19 +2100,11 @@ section Phase6ReviewRegressions
     gOvDone.pending == .none &&
     (gOvDone.player p0).life == lifeBeforeOv + 14 &&
     mergedParityOk
+  mustHold "p6r_deliverMerge" deliverMergeOk &&
+  mustHold "p6r.replay" (replayOk #[gOvAsk]) &&
+  mustHold "p6r.replay" (replayOk #[gOvDone])
 
-  -- 3. `shiftInstrTargetSlots` completeness + own-target preservation (direct AST + end-to-end 2-mode spell).
-  let diePat0 : TriggerPattern := .zoneChange (.sameAs (.target 0)) .battlefield .graveyard none none
-  let diePat1 : TriggerPattern := .zoneChange (.sameAs (.target 1)) .battlefield .graveyard none none
-  let creTargetSlot : TargetSlot := { domain := .object .battlefield (.hasType .creature) }
-  let targetedPingAb : ActivatedAbility := {
-    cost := CostSpec.tapOnly
-    effect := {
-      targets := TargetSpec.single creTargetSlot
-      body := .damage (.deal .this (.targetSlot 0) (.const 1))
-    }
-    costReductions := #[{ amount := .const 1, condition? := some (.forAll (.target 0) (.hasType .creature)) }]
-  }
+#guard
   let untargetedGainAb : ActivatedAbility := {
     cost := CostSpec.tapOnly
     effect := { body := .life (.gain .you (.objectStat .power (.target 0))) }
@@ -1982,7 +2212,9 @@ section Phase6ReviewRegressions
         emb.activatedAbilities[1]?.map (·.effect.body) ==
           some (.life (.gain .you (.objectStat .power (.target 1))))
       | _ => false)
+  mustHold "p6r_shiftAst" shiftAstOk
 
+#guard
   -- End-to-end 2-mode spell resolution (`chosenModes := #[0, 1]`):
   -- Mode 1 targets `creA` (1/1, slot 0); Mode 2 targets `creB` (4/4, shifted to slot 1).
   let creADef : CardDef := creature "P6OneOne" ManaCost.empty #[.elf] 1 1
@@ -2028,13 +2260,11 @@ section Phase6ReviewRegressions
     delayedPatShifted &&
     creBGainedPing &&
     creADidNotGainPing
-
-  mustHold "p6r_discoverDirect" discoverDirectOk &&
-  mustHold "p6r_discoverLoopResume" discoverLoopResumeOk &&
-  mustHold "p6r_deliverMerge" deliverMergeOk &&
-  mustHold "p6r_shiftAst" shiftAstOk &&
   mustHold "p6r_modalEndToEnd" modalEndToEndOk &&
-  mustHold "p6r.replay" (replayOk #[gDiscAsk, gDiscDone, gDiscLoopAsk, gDiscLoopDone, gOvAsk, gOvDone, gModRes])
+  mustHold "p6r.replay" (replayOk #[gModRes])
+
+end Part28aG7
+
 
 end Phase6ReviewRegressions
 
@@ -2046,14 +2276,40 @@ keyword-counter timestamp ordering, `replaceTokenBatchesChoice` `.replaceTokens`
 `declareBlockers` without panics -/
 section Phase7Regressions
 
-#guard
-  let p0 : PlayerId := ⟨0⟩
-  let p1 : PlayerId := ⟨1⟩
-  let mustHold (label : String) (ok : Bool) : Bool :=
-    if ok then true else panic! s!"Phase 7 regression guard failed: {label}"
-  let replayOk (gs : Array Game) : Bool :=
-    gs.all fun g => Game.replayEvents g.events == g
+namespace Part28aG8
 
+private def p0 : PlayerId := ⟨0⟩
+
+private def mustHold (label : String) (ok : Bool) : Bool :=
+  if ok then true else panic! s!"Phase 7 regression guard failed: {label}"
+
+private def replayOk (gs : Array Game) : Bool :=
+  gs.all fun g => Game.replayEvents g.events == g
+
+-- 3. `replaceTokenBatchesChoice` fixes:
+--    (a) `.replaceTokens` preserves `CustomTokenSpec.abilities`
+--    (b) `.extraTokenWith` honors non-Treasure token spec, `extraCount > 1`, and non-Food `triggerPred`
+private def tapGainLifeAb : ActivatedAbility := {
+  cost := CostSpec.ofItems #[.tapSelf]
+  effect := Effect.gainLife 1
+}
+
+private def repTokPermDef : CardDef := {
+  name := "P7 Token Replacer"
+  types := #[.enchantment]
+  staticAbilities := #[
+    .replacement none (.replaceTokens .you (.hasSubtype (.literal .goblin)) (.custom {
+      types := #[.creature], subtypes := #[.dragon], colors := ColorSet.singleton .red,
+      power? := some (.const 2), toughness? := some (.const 2),
+      abilities := #[.activated tapGainLifeAb]
+    })),
+    .replacement none (.extraTokenWith .you (.hasSubtype (.literal .elf)) (.predefined .clue) 2)
+  ]
+}
+
+private def gTok0 := addPermanent miniAfterDraw repTokPermDef p0 p0
+
+#guard
   -- 1. Non-idempotent chained Layer-3 text changes (`#[Goblin→Bear, Elf→Goblin]`):
   --    Under a single Layer-3 application, `Elf` becomes `Goblin` (NOT `Bear`!).
   --    Double-applying Layer 3 in `triggerModesOf`, `targetSpecOf`, or `resolveTop`
@@ -2129,7 +2385,11 @@ section Phase7Regressions
   let createdBearTok := gL3Res.battlefield.any fun o =>
     o.printed.isToken && gL3Res.hasSubtype o .bear
   let layer3OnceOk := abModesOk && triggerModesOnceOk && targetSpecOnceOk && createdGobTok && !createdBearTok
+  mustHold "p7_layer3Once" layer3OnceOk &&
+  mustHold "p7.replay" (replayOk #[gL3Mode0]) &&
+  mustHold "p7.replay" (replayOk #[gL3Res])
 
+#guard
   -- 2. Authoritative `evalLayer6Aux`: CR 613.7c keyword-counter timestamp ordering + CR 613.8 dependency.
   let gL6a0 := addPermanent miniAfterDraw bear p0 p0
   let cId := (gL6a0.permanentsOf p0).find? (·.name == bear.name) |>.get!.id
@@ -2159,27 +2419,6 @@ section Phase7Regressions
     !gL6b2.hasLifelink cObjB &&
     snapB.keywords.contains Keyword.flying &&
     !snapB.keywords.contains Keyword.lifelink
-
-  -- 3. `replaceTokenBatchesChoice` fixes:
-  --    (a) `.replaceTokens` preserves `CustomTokenSpec.abilities`
-  --    (b) `.extraTokenWith` honors non-Treasure token spec, `extraCount > 1`, and non-Food `triggerPred`
-  let tapGainLifeAb : ActivatedAbility := {
-    cost := CostSpec.ofItems #[.tapSelf]
-    effect := Effect.gainLife 1
-  }
-  let repTokPermDef : CardDef := {
-    name := "P7 Token Replacer"
-    types := #[.enchantment]
-    staticAbilities := #[
-      .replacement none (.replaceTokens .you (.hasSubtype (.literal .goblin)) (.custom {
-        types := #[.creature], subtypes := #[.dragon], colors := ColorSet.singleton .red,
-        power? := some (.const 2), toughness? := some (.const 2),
-        abilities := #[.activated tapGainLifeAb]
-      })),
-      .replacement none (.extraTokenWith .you (.hasSubtype (.literal .elf)) (.predefined .clue) 2)
-    ]
-  }
-  let gTok0 := addPermanent miniAfterDraw repTokPermDef p0 p0
   let (gTok1, _) := gTok0.createToken p0
     { name := "Goblin", types := #[.creature], subtypes := #[.goblin], isToken := true,
       power := some (.fixed 1), toughness := some (.fixed 1) } (cause := some testCause)
@@ -2188,6 +2427,15 @@ section Phase7Regressions
     match dragonTok? with
     | some dt => (gTok1.activatedAbilitiesOf dt).any (·.effect.body == tapGainLifeAb.effect.body)
     | none => false
+  mustHold "p7_l6CounterTs" l6CounterTsOk &&
+  mustHold "p7.replay" (replayOk #[gL6a3]) &&
+  mustHold "p7_l6Dep" l6DepOk &&
+  mustHold "p7.replay" (replayOk #[gL6b2]) &&
+  mustHold "p7_replacePreservesAb" replacePreservesAbOk &&
+  mustHold "p7.replay" (replayOk #[gTok1])
+
+#guard
+  let p1 : PlayerId := ⟨1⟩
   let (gTok2, _) := gTok0.createToken p0
     { name := "Elf", types := #[.creature], subtypes := #[.elf], isToken := true,
       power := some (.fixed 1), toughness := some (.fixed 1) } (cause := some testCause)
@@ -2199,7 +2447,6 @@ section Phase7Regressions
       power := some (.fixed 2), toughness := some (.fixed 2) } (cause := some testCause)
   let nonMatchClueCnt := ((gTok3.permanentsOf p0).filter fun o => o.printed.isToken && gTok3.hasSubtype o .clue).size
   let extraTokOk := elfCnt == 1 && clueCnt == 2 && treasCnt == 0 && nonMatchClueCnt == 0
-
   -- 4. `declareAttackers` / `declareBlockers` return `.error` (no panic) on nonexistent or duplicate IDs.
   let hasteBearDef : CardDef := { bear with name := "P7 Haste Bear", keywords := #[Keyword.haste] }
   let gComb0 := addPermanent (addPermanent miniAfterDraw hasteBearDef p0 p0) hero p1 p1
@@ -2223,15 +2470,17 @@ section Phase7Regressions
     match gBlkPrompt.apply p1 (.declareBlockers #[(blkId, ⟨999999⟩)]) with
     | .error _ => true
     | .ok _ => false
-  let combatValidationOk := missingAtkErr && dupAtkErr && missingBlkErr && missingBlkTargetErr
-
-  mustHold "p7_layer3Once" layer3OnceOk &&
-  mustHold "p7_l6CounterTs" l6CounterTsOk &&
-  mustHold "p7_l6Dep" l6DepOk &&
-  mustHold "p7_replacePreservesAb" replacePreservesAbOk &&
   mustHold "p7_extraTok" extraTokOk &&
-  mustHold "p7_combatValidation" combatValidationOk &&
-  mustHold "p7.replay" (replayOk #[gL3Mode0, gL3Res, gL6a3, gL6b2, gTok1, gTok2, gTok3, gBlkPrompt])
+  mustHold "p7.replay" (replayOk #[gTok2]) &&
+  mustHold "p7.replay" (replayOk #[gTok3]) &&
+  mustHold "p7_combatValidation" missingAtkErr &&
+  mustHold "p7_combatValidation" dupAtkErr &&
+  mustHold "p7_combatValidation" missingBlkErr &&
+  mustHold "p7.replay" (replayOk #[gBlkPrompt]) &&
+  mustHold "p7_combatValidation" missingBlkTargetErr
+
+end Part28aG8
+
 
 end Phase7Regressions
 
@@ -2243,10 +2492,25 @@ and `ManaSolver` flow planner / binary-searched `maxAffordableX` / exact `O(|P|)
 probing on >20 sources -/
 section Phase8Regressions
 
-#guard
-  let p0 : PlayerId := ⟨0⟩
-  let g0 := emptyHand miniAfterDraw p0
+namespace Part28aG9
 
+private def p0 : PlayerId := ⟨0⟩
+
+private def g0 := emptyHand miniAfterDraw p0
+
+-- 3. `beamMeUpCreature` battlefield-removal reservation & `CostPick.isBfSacRemoval`
+--    (`.removeCounters` allowed, self-sacrifice & altar-sacrifice blocked, plain `{T}` allowed):
+private def elfDorkDef : CardDef := {
+  creature "P8 ElfDork" (ManaCost.ofColor .green) #[.elf] 1 1 with
+  keywords := #[Keyword.haste]
+  activatedAbilities := #[
+    ActivatedAbility.manaAbility (.sequence #[(.colored .green, .const 1)]),
+    { cost := CostSpec.ofItems #[.tapSelf, .sacrifice (.exact 1) .self]
+      effect := { body := Instruction.addMana { spec := .sequence #[(.colored .red, .const 1)] } } }
+  ]
+}
+
+#guard
   -- 1. `applyRepeatableCostToProposed` preserves Sneak & Beam Me Up alt costs (`effectiveFaceAndCost`):
   let sneakSquadDef : CardDef := {
     creature "P8 SneakSquad" (ManaCost.ofGeneric 5) #[.ninja] 3 3 with
@@ -2276,7 +2540,6 @@ section Phase8Regressions
     gSnSquad1.proposedSpell.any (fun pr => pr.cost.manaValue == 3 && pr.timesSquad == 1) &&
     gBrProp.pending == .chooseRepeatableCost p0 .replicate &&
     gBrRep1.proposedSpell.any (fun pr => pr.cost.manaValue == 3 && pr.timesReplicate == 1)
-
   -- 2. `AlternativeCastChoice` separation (Impending + Kicker on the same card; `prop.kicked` stays false):
   let impKickDef : CardDef := {
     creature "P8 ImpKick" (ManaCost.ofGeneric 5) #[.avatar] 4 4 with
@@ -2299,18 +2562,14 @@ section Phase8Regressions
     gIkDeclImp.pending == .chooseKicker p0 &&
     gIkKicked.proposedSpell.any (fun pr =>
       pr.chosenAltCast == none && pr.kicked && pr.cost.manaValue == 7)
+  mustHold "p8_altRepeatable" altRepeatableOk &&
+  mustHold "p8.replay" (replayOk #[gSnSquad1]) &&
+  mustHold "p8.replay" (replayOk #[gBrRep1]) &&
+  mustHold "p8_altChoiceSep" altChoiceSepOk &&
+  mustHold "p8.replay" (replayOk #[gIkImp]) &&
+  mustHold "p8.replay" (replayOk #[gIkKicked])
 
-  -- 3. `beamMeUpCreature` battlefield-removal reservation & `CostPick.isBfSacRemoval`
-  --    (`.removeCounters` allowed, self-sacrifice & altar-sacrifice blocked, plain `{T}` allowed):
-  let elfDorkDef : CardDef := {
-    creature "P8 ElfDork" (ManaCost.ofColor .green) #[.elf] 1 1 with
-    keywords := #[Keyword.haste]
-    activatedAbilities := #[
-      ActivatedAbility.manaAbility (.sequence #[(.colored .green, .const 1)]),
-      { cost := CostSpec.ofItems #[.tapSelf, .sacrifice (.exact 1) .self]
-        effect := { body := Instruction.addMana { spec := .sequence #[(.colored .red, .const 1)] } } }
-    ]
-  }
+#guard
   let bmuPlainDef : CardDef := {
     name := "P8 BmuPlain", manaCost := ManaCost.ofGeneric 5, types := #[.sorcery]
     keywords := #[.beamMeUp (CostSpec.ofMana (ManaCost.ofColor .green))]
@@ -2360,7 +2619,11 @@ section Phase8Regressions
     mustHold "p8_bmu_ctrHasNonPlain" (gBmuCtrProp.hasUsableNonPlainManaAbility p0 gBmuCtrProp.proposedSpell) &&
     mustHold "p8_bmu_ctrActOk" (gBmuCtrProp.apply p0 (.activateManaAbility ctrArtId 0 #[.colored .green] #[elfId])).isOk &&
     ctrAllowedOk
+  mustHold "p8_beamReserveAndPick" beamReserveAndPickOk &&
+  mustHold "p8.replay" (replayOk #[gBmuSacProp]) &&
+  mustHold "p8.replay" (replayOk #[gBmuCtrProp])
 
+#guard
   -- 4. Crew power multiplier (`effectiveCrewPower`) & negative-power clamping in `Agent` & `ManaSolver`:
   let vehDef : CardDef := {
     name := "P8 Crew4Veh", types := #[.artifact], subtypes := #[.vehicle]
@@ -2409,7 +2672,6 @@ section Phase8Regressions
     gPaidCrewProp.hasCostPreservingPaymentSubset (gPaidCrewProp.player p0).manaPool paidCrewProp.cost
       (gPaidCrewProp.manaSourcesForProposed p0 paidCrewProp)
       (gPaidCrewProp.proposedManaSpend paidCrewProp) (some (p0, paidCrewProp))
-
   -- 5. Non-greedy `Mana.solveTwobridsPay`: spends restricted `{R}`+`{G}` over plain `{W}` for `{2/W}`:
   let creaRestr : ManaSpendRestriction := .onlyForSpells (.hasType .creature)
   let twobridPool : ManaPool := {
@@ -2428,7 +2690,6 @@ section Phase8Regressions
       spent.all (fun u => u.restriction == some creaRestr) &&
       rem.units == #[{ mana := .colored .white }]
     | none => false
-
   -- 6. `ManaSolver` flow planner (noncreature preference + `.combination`), binary-searched
   --    `maxAffordableX` on 25 lands, and exact `O(|P|)` forced-source probing on >20 sources:
   let combLandDef : CardDef := {
@@ -2445,6 +2706,13 @@ section Phase8Regressions
     | some plan =>
       plan.steps.size == 1 && plan.steps[0]!.1.id == combId
     | none => false
+  mustHold "p8_crewMultiplier" crewMultiplierOk &&
+  mustHold "p8.replay" (replayOk #[gCrew1]) &&
+  mustHold "p8.replay" (replayOk #[gPaidCrewProp]) &&
+  mustHold "p8_twobridNonGreedy" twobridNonGreedyOk &&
+  mustHold "p8_planComb" planCombOk
+
+#guard
   -- 25 Forests paying `{X}{G}` -> `maxAffordableX == 24`:
   let g25 := Id.run do
     let mut g := g0
@@ -2482,17 +2750,12 @@ section Phase8Regressions
     addPermanent (addPermanent g22 island p0 p0) island p0 p0
   let nonUnique24Ok :=
     (g24UU.uniquePayingSourceSet (g24UU.player p0).manaPool (ManaCost.ofColor .blue) (g24UU.manaSources p0)).isNone
-
-  mustHold "p8_altRepeatable" altRepeatableOk &&
-  mustHold "p8_altChoiceSep" altChoiceSepOk &&
-  mustHold "p8_beamReserveAndPick" beamReserveAndPickOk &&
-  mustHold "p8_crewMultiplier" crewMultiplierOk &&
-  mustHold "p8_twobridNonGreedy" twobridNonGreedyOk &&
-  mustHold "p8_planComb" planCombOk &&
   mustHold "p8_maxX25" maxX25Ok &&
   mustHold "p8_forced24" forced24Ok &&
-  mustHold "p8_nonUnique24" nonUnique24Ok &&
-  mustHold "p8.replay" (replayOk #[gSnSquad1, gBrRep1, gIkImp, gIkKicked, gBmuSacProp, gBmuCtrProp, gCrew1, gPaidCrewProp])
+  mustHold "p8_nonUnique24" nonUnique24Ok
+
+end Part28aG9
+
 
 end Phase8Regressions
 

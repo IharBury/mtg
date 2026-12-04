@@ -17,19 +17,64 @@ Collision-Free Nested `VarId` Execution, and Declarative Kicker / Event-Amount /
 Zero-Min Modal Target Validation -/
 section Phase12Regressions
 
-#guard
-  let p0 : PlayerId := ⟨0⟩
-  let p1 : PlayerId := ⟨1⟩
-  let mustHold (label : String) (ok : Bool) : Bool :=
-    if ok then true else panic! s!"Phase 12 guard failed: {label}"
-  let g0 := emptyHand miniAfterDraw p0
-  let crA : CardDef := { bear with name := "P12 Bear A" }
-  let crB : CardDef := { bear with name := "P12 Bear B" }
-  let crC : CardDef := { bear with name := "P12 Bear C" }
-  let artA : CardDef := { name := "P12 Relic A", types := #[.artifact] }
-  let artB : CardDef := { name := "P12 Relic B", types := #[.artifact] }
-  let enchA : CardDef := { name := "P12 Ench A", types := #[.enchantment] }
+namespace Part28bG1
 
+private def p0 : PlayerId := ⟨0⟩
+
+private def p1 : PlayerId := ⟨1⟩
+
+private def mustHold (label : String) (ok : Bool) : Bool :=
+  if ok then true else panic! s!"Phase 12 guard failed: {label}"
+
+private def g0 := emptyHand miniAfterDraw p0
+
+private def crA : CardDef := { bear with name := "P12 Bear A" }
+
+private def crB : CardDef := { bear with name := "P12 Bear B" }
+
+private def crC : CardDef := { bear with name := "P12 Bear C" }
+
+private def artA : CardDef := { name := "P12 Relic A", types := #[.artifact] }
+
+private def artB : CardDef := { name := "P12 Relic B", types := #[.artifact] }
+
+-- 1b. `execMoveZone` filtered single sacrifice, multi-permanent sacrifice, and optional sacrifice.
+private def gSac0 :=
+  addPermanent (addPermanent (addPermanent (addPermanent (addPermanent g0 crA p0 p0) crB p0 p0) crC p0 p0) artA p0 p0) artB p0 p0
+
+private def bfCrA := (gSac0.permanentsOf p0).find? (·.name == crA.name) |>.get!.id
+
+private def bfCrB := (gSac0.permanentsOf p0).find? (·.name == crB.name) |>.get!.id
+
+private def bfCrC := (gSac0.permanentsOf p0).find? (·.name == crC.name) |>.get!.id
+
+private def bfArtA := (gSac0.permanentsOf p0).find? (·.name == artA.name) |>.get!.id
+
+private def bfArtB := (gSac0.permanentsOf p0).find? (·.name == artB.name) |>.get!.id
+
+-- Filtered single sacrifice (1 artifact): uses interactive `chooseObjects` with `acceptSacrificeAlias`.
+private def sacArtEff : Effect := {
+  body := .moveZone (.inZones .battlefield (.all #[.controlledBy .you, .hasType .artifact])) .graveyard .sacrifice
+    { choice? := some { chooser := .controller, count := .exact (.const 1) } }
+}
+
+private def gSacArtP := gSac0.applyEffect p0 sacArtEff #[]
+
+-- 1e. `execPermanent` `assimilate` choice (`assimilateObjects`).
+private def gAssim0 := insertObject (insertObject g0 crA p1 (.graveyard p1)) crB p1 (.graveyard p1)
+
+private def gyOppA := (gAssim0.player p1).graveyard[0]!
+
+private def gyOppB := (gAssim0.player p1).graveyard[1]!
+
+private def assimEff : Effect := {
+  body := .permanent (.assimilate (.inZones (.graveyardOf .opponents) (.hasType .creature))
+    (some { chooser := .controller, count := .exact (.const 1) }) false)
+}
+
+private def gAssimP := gAssim0.applyEffect p0 assimEff #[]
+
+#guard
   -- 1a. `execMoveZone` reveal-then-move fallback: prompts interactively via
   --     `ResolutionChoice.chooseObjects`, enforces bounds, and moves non-first pick.
   let revPutEff : Effect := {
@@ -60,23 +105,6 @@ section Phase12Regressions
     (gRevDone.player p0).library.back?.any (fun id => (gRevDone.object! id).name == crB.name) &&
     (gRevDone.findObject? hA).any (·.zone == .hand p0) &&
     (gRevDone.findObject? hC).any (·.zone == .hand p0)
-  let revealMoveOk :=
-    revPromptSpecOk && revRevealedOk && revRejectDecline && revRejectTooMany && revMovedNonFirstOk
-
-  -- 1b. `execMoveZone` filtered single sacrifice, multi-permanent sacrifice, and optional sacrifice.
-  let gSac0 :=
-    addPermanent (addPermanent (addPermanent (addPermanent (addPermanent g0 crA p0 p0) crB p0 p0) crC p0 p0) artA p0 p0) artB p0 p0
-  let bfCrA := (gSac0.permanentsOf p0).find? (·.name == crA.name) |>.get!.id
-  let bfCrB := (gSac0.permanentsOf p0).find? (·.name == crB.name) |>.get!.id
-  let bfCrC := (gSac0.permanentsOf p0).find? (·.name == crC.name) |>.get!.id
-  let bfArtA := (gSac0.permanentsOf p0).find? (·.name == artA.name) |>.get!.id
-  let bfArtB := (gSac0.permanentsOf p0).find? (·.name == artB.name) |>.get!.id
-  -- Filtered single sacrifice (1 artifact): uses interactive `chooseObjects` with `acceptSacrificeAlias`.
-  let sacArtEff : Effect := {
-    body := .moveZone (.inZones .battlefield (.all #[.controlledBy .you, .hasType .artifact])) .graveyard .sacrifice
-      { choice? := some { chooser := .controller, count := .exact (.const 1) } }
-  }
-  let gSacArtP := gSac0.applyEffect p0 sacArtEff #[]
   let sacArtSpecOk :=
     match gSacArtP.pending with
     | .resolutionChoice who (.chooseObjects spec) =>
@@ -84,6 +112,16 @@ section Phase12Regressions
       spec.policy == .range 1 1 false && spec.acceptSacrificeAlias && spec.liveZone? == some .battlefield
     | _ => false
   let sacArtRejectCr := !(gSacArtP.apply p0 (.sacrifice bfCrA)).isOk
+  mustHold "p12_revealMove" revPromptSpecOk &&
+  mustHold "p12_revealMove" revRevealedOk &&
+  mustHold "p12_revealMove" revRejectDecline &&
+  mustHold "p12_revealMove" revRejectTooMany &&
+  mustHold "p12_revealMove" revMovedNonFirstOk &&
+  mustHold "p12.replay" (replayOk #[gRevDone]) &&
+  mustHold "p12_sacFallback" sacArtSpecOk &&
+  mustHold "p12_sacFallback" sacArtRejectCr
+
+#guard
   let sacArtRejectDecl := !(gSacArtP.apply p0 .decline).isOk
   let gSacArtDone := mustApply gSacArtP p0 (.sacrifice bfArtB)
   let sacArtMovedOk :=
@@ -110,6 +148,16 @@ section Phase12Regressions
     (gSacTwoDone.findObject? bfCrA).any (·.isOnBattlefield) &&
     (gSacTwoDone.followMovedToZone? bfCrB (· == .graveyard p0)).isSome &&
     (gSacTwoDone.followMovedToZone? bfCrC (· == .graveyard p0)).isSome
+  mustHold "p12_sacFallback" sacArtRejectDecl &&
+  mustHold "p12_sacFallback" sacArtMovedOk &&
+  mustHold "p12.replay" (replayOk #[gSacArtDone]) &&
+  mustHold "p12_sacFallback" sacTwoSpecOk &&
+  mustHold "p12_sacFallback" sacTwoRejectOne &&
+  mustHold "p12_sacFallback" sacTwoRejectThree &&
+  mustHold "p12_sacFallback" sacTwoMovedOk &&
+  mustHold "p12.replay" (replayOk #[gSacTwoDone])
+
+#guard
   -- Optional sacrifice (`up to 2`): declining sacrifices nothing.
   let sacOptEff : Effect := {
     body := .moveZone (.inZones .battlefield (.all #[.controlledBy .you, .hasType .creature])) .graveyard .sacrifice
@@ -122,10 +170,6 @@ section Phase12Regressions
     (gSacOptDecl.findObject? bfCrA).any (·.isOnBattlefield) &&
     (gSacOptDecl.findObject? bfCrB).any (·.isOnBattlefield) &&
     (gSacOptDecl.findObject? bfCrC).any (·.isOnBattlefield)
-  let sacFallbackOk :=
-    sacArtSpecOk && sacArtRejectCr && sacArtRejectDecl && sacArtMovedOk &&
-    sacTwoSpecOk && sacTwoRejectOne && sacTwoRejectThree && sacTwoMovedOk && sacOptDeclOk
-
   -- 1c. `execMoveZone` general object-choice fallback + `linkedExile` unlink & `liveZone?` guard.
   let gLink0 :=
     insertObject (insertObject (insertObject (addPermanent g0 artA p0 p0) crA p0 .exile) crB p0 .exile) crC p0 .exile
@@ -159,8 +203,16 @@ section Phase12Regressions
   -- Live-zone guard rejects an object that left exile before answering.
   let gLinkStale := gLinkP.moveToOwnerGraveyard (gLinkP.object! exB) "stale-test"
   let linkLiveZoneGuardOk := !(gLinkStale.apply p0 (.choosePermanents #[exB])).isOk
-  let generalMoveOk := linkSpecOk && linkMovedAndUnlinkedOk && linkDeclOk && linkLiveZoneGuardOk
+  mustHold "p12_sacFallback" sacOptDeclOk &&
+  mustHold "p12.replay" (replayOk #[gSacOptDecl]) &&
+  mustHold "p12_generalMove" linkSpecOk &&
+  mustHold "p12_generalMove" linkMovedAndUnlinkedOk &&
+  mustHold "p12.replay" (replayOk #[gLinkDone]) &&
+  mustHold "p12_generalMove" linkDeclOk &&
+  mustHold "p12.replay" (replayOk #[gLinkDecl]) &&
+  mustHold "p12_generalMove" linkLiveZoneGuardOk
 
+#guard
   -- 1d. `execPermanent` general tap/untap choice (`setTappedObjects`).
   let tapRangeEff : Effect := {
     body := .permanent (.setTapped (.inZones .battlefield (.all #[.controlledBy .you, .hasType .creature])) true
@@ -191,23 +243,22 @@ section Phase12Regressions
     gUntapDone.pending == .none &&
     (gUntapDone.findObject? bfCrB).any (·.status.tapped) &&
     (gUntapDone.findObject? bfCrC).any (!·.status.tapped)
-  let tapUntapChoiceOk := tapSpecOk && tapRejectDecl && tapRejectThree && tapDoneOk && untapDoneOk
-
-  -- 1e. `execPermanent` `assimilate` choice (`assimilateObjects`).
-  let gAssim0 := insertObject (insertObject g0 crA p1 (.graveyard p1)) crB p1 (.graveyard p1)
-  let gyOppA := (gAssim0.player p1).graveyard[0]!
-  let gyOppB := (gAssim0.player p1).graveyard[1]!
-  let assimEff : Effect := {
-    body := .permanent (.assimilate (.inZones (.graveyardOf .opponents) (.hasType .creature))
-      (some { chooser := .controller, count := .exact (.const 1) }) false)
-  }
-  let gAssimP := gAssim0.applyEffect p0 assimEff #[]
   let assimSpecOk :=
     match gAssimP.pending with
     | .resolutionChoice who (.chooseObjects spec) =>
       who == p0 && spec.candidates == #[gyOppA, gyOppB] &&
       spec.policy == .range 1 1 false && spec.liveZone? == some .graveyard
     | _ => false
+  mustHold "p12_tapUntapChoice" tapSpecOk &&
+  mustHold "p12_tapUntapChoice" tapRejectDecl &&
+  mustHold "p12_tapUntapChoice" tapRejectThree &&
+  mustHold "p12_tapUntapChoice" tapDoneOk &&
+  mustHold "p12.replay" (replayOk #[gTapDone]) &&
+  mustHold "p12_tapUntapChoice" untapDoneOk &&
+  mustHold "p12.replay" (replayOk #[gUntapDone]) &&
+  mustHold "p12_assimilateChoice" assimSpecOk
+
+#guard
   let assimRejectDecl := !(gAssimP.apply p0 .decline).isOk
   let gAssimDone := mustApply gAssimP p0 (.choosePermanents #[gyOppB])
   let assimDoneOk :=
@@ -216,8 +267,6 @@ section Phase12Regressions
     (gAssimDone.permanentsOf p0).any fun o =>
       o.name == crB.name && o.status.plusOnePlusOne == 1 &&
       gAssimDone.isArtifact o && gAssimDone.hasSubtype o .borg
-  let assimilateChoiceOk := assimSpecOk && assimRejectDecl && assimDoneOk
-
   -- 2a. Collision-free outer `.bind ⟨998⟩` around put-from-hand optional with `onNo` (`ifStepSucceeded`).
   let gVar998 := insertObject g0 artA p0 (.hand p0)
   let handArtId := (gVar998.player p0).hand[0]!
@@ -244,7 +293,14 @@ section Phase12Regressions
     (g998Decl.findObject? handArtId).any (·.zone == .hand p0) &&
     (g998Decl.player p0).hand.size == hand998Before + 2 &&
     (g998Decl.player p0).life == life998Before + 6
+  mustHold "p12_assimilateChoice" assimRejectDecl &&
+  mustHold "p12_assimilateChoice" assimDoneOk &&
+  mustHold "p12.replay" (replayOk #[gAssimDone]) &&
+  mustHold "p12_var998" var998Ok &&
+  mustHold "p12.replay" (replayOk #[g998Put]) &&
+  mustHold "p12.replay" (replayOk #[g998Decl])
 
+#guard
   -- 2b. Collision-free outer `.bind ⟨950⟩` around optional draw-then-opponents-draw (`onBoolChoice.thenIfSucceeded?`).
   let life950Before := (g0.player p0).life
   let p0Hand950 := (g0.player p0).hand.size
@@ -270,7 +326,11 @@ section Phase12Regressions
     (g950Decl.player p0).hand.size == p0Hand950 &&
     (g950Decl.player p1).hand.size == p1Hand950 &&
     (g950Decl.player p0).life == life950Before + 8
+  mustHold "p12_var950" var950Ok &&
+  mustHold "p12.replay" (replayOk #[g950Acc]) &&
+  mustHold "p12.replay" (replayOk #[g950Decl])
 
+#guard
   -- 3a. Declarative kicker `altDomainIf?` across multi-slot synthetic kicked spells
   --     and same-domain `.anyNumber` promotion (The Eagles Are Coming! pattern).
   let synthKickSlot : TargetSlot := {
@@ -325,7 +385,10 @@ section Phase12Regressions
     (gKickRes.findObject? oppCr2).any (·.status.tapped) &&
     (gKickRes.findObject? ownCr).any (!·.status.tapped) &&
     eaglesUnkicked == .exact 1 && eaglesKicked == .anyNumber
+  mustHold "p12_kickerDecl" kickerDeclOk &&
+  mustHold "p12.replay" (replayOk #[gKickRes])
 
+#guard
   -- 3b. Declarative `xBound? := some .eventAmount` target capping on a synthetic trigger
   --     (distinct from `Heroic Feast`) plus parsed `Heroic Feast` itself.
   let synthEventAmtDef : CardDef := {
@@ -370,7 +433,13 @@ section Phase12Regressions
     feastRejectTwo &&
     (gFeastRes.findObject? fCrA).any (·.status.plusOnePlusOne == 0) &&
     (gFeastRes.findObject? fCrB).any (·.status.plusOnePlusOne == 1)
+  mustHold "p12_eventAmtDecl" eventAmtDeclOk &&
+  mustHold "p12.replay" (replayOk #[gEvt1Res]) &&
+  mustHold "p12.replay" (replayOk #[gEvt2Res]) &&
+  mustHold "p12.replay" (replayOk #[gFeastRes])
 
+#guard
+  let enchA : CardDef := { name := "P12 Ench A", types := #[.enchantment] }
   -- 3c. Declarative 0-min `ModalSpec` (parsed `Call Damage Control` + synthetic `"Choose up to two —"` spell).
   let cdcCard := parseOracleCard! (String.intercalate "\n" [
     "Call Damage Control", "{1}{G}", "Sorcery",
@@ -431,43 +500,62 @@ section Phase12Regressions
     (gModTwoRes.followMovedToZone? gyEnchId (· == .hand p0)).isSome &&
     (gModTwoRes.findObject? gyArtId).any (·.zone == .graveyard p0) &&
     (gModTwoRes.player p0).life == modLife0 + 2
-
-  mustHold "p12_revealMove" revealMoveOk &&
-  mustHold "p12_sacFallback" sacFallbackOk &&
-  mustHold "p12_generalMove" generalMoveOk &&
-  mustHold "p12_tapUntapChoice" tapUntapChoiceOk &&
-  mustHold "p12_assimilateChoice" assimilateChoiceOk &&
-  mustHold "p12_var998" var998Ok &&
-  mustHold "p12_var950" var950Ok &&
-  mustHold "p12_kickerDecl" kickerDeclOk &&
-  mustHold "p12_eventAmtDecl" eventAmtDeclOk &&
   mustHold "p12_modalDecl" modalDeclOk &&
-  mustHold "p12.replay" (replayOk #[
-    gRevDone, gSacArtDone, gSacTwoDone, gSacOptDecl, gLinkDone, gLinkDecl,
-    gTapDone, gUntapDone, gAssimDone, g998Put, g998Decl, g950Acc, g950Decl,
-    gKickRes, gEvt1Res, gEvt2Res, gFeastRes, gModZeroRes, gModTwoRes
-  ])
+  mustHold "p12.replay" (replayOk #[gModZeroRes]) &&
+  mustHold "p12.replay" (replayOk #[gModTwoRes])
+
+end Part28bG1
+
 
 end Phase12Regressions
 
 /-! ### Phase 13 Regressions: Filtered & Reveal-First Hand/Tap Choices and Unified Modal Dispatch -/
 section Phase13Regressions
 
-#guard
-  let p0 : PlayerId := ⟨0⟩
-  let p1 : PlayerId := ⟨1⟩
-  let mustHold (label : String) (ok : Bool) : Bool :=
-    if ok then true else panic! s!"Phase 13 guard failed: {label}"
-  let g0 := emptyHand (emptyHand miniAfterDraw p0) p1
-  let crA : CardDef := { bear with name := "P13 Bear A" }
-  let crB : CardDef := { bear with name := "P13 Bear B" }
-  let artA : CardDef := { name := "P13 Relic A", types := #[.artifact], manaCost := ManaCost.ofGeneric 2 }
-  let artB : CardDef := { name := "P13 Relic B", types := #[.artifact], manaCost := ManaCost.ofGeneric 5 }
-  let sorcA : CardDef := { name := "P13 Sorc A", types := #[.sorcery], manaCost := ManaCost.ofGeneric 1 }
-  let landA : CardDef := { forest with name := "P13 Forest A" }
-  let humanA : CardDef := creature "P13 Citizen A" (ManaCost.ofGeneric 1) #[.human] 1 1
-  let humanB : CardDef := creature "P13 Citizen B" (ManaCost.ofGeneric 1) #[.human] 1 1
+namespace Part28bG2
 
+private def p0 : PlayerId := ⟨0⟩
+
+private def p1 : PlayerId := ⟨1⟩
+
+private def mustHold (label : String) (ok : Bool) : Bool :=
+  if ok then true else panic! s!"Phase 13 guard failed: {label}"
+
+private def g0 := emptyHand (emptyHand miniAfterDraw p0) p1
+
+private def crA : CardDef := { bear with name := "P13 Bear A" }
+
+private def crB : CardDef := { bear with name := "P13 Bear B" }
+
+private def artA : CardDef := { name := "P13 Relic A", types := #[.artifact], manaCost := ManaCost.ofGeneric 2 }
+
+private def sorcA : CardDef := { name := "P13 Sorc A", types := #[.sorcery], manaCost := ManaCost.ofGeneric 1 }
+
+private def landA : CardDef := { forest with name := "P13 Forest A" }
+
+-- 2. `revealFirst` `.exile` & `.discard`: narrow predicates, counts != 1, and standard 1..1 parity.
+private def gOppHand0 :=
+  insertObject (insertObject (insertObject (insertObject (insertObject g0 landA p1 (.hand p1)) sorcA p1 (.hand p1)) crA p1 (.hand p1)) crB p1 (.hand p1)) artA p1 (.hand p1)
+
+private def ohSorc := (gOppHand0.player p1).hand[1]!
+
+private def ohCrA := (gOppHand0.player p1).hand[2]!
+
+private def ohCrB := (gOppHand0.player p1).hand[3]!
+
+-- 4. Arbitrary-arity `unusedThisTurn` (2 modes) and `unusedEver` (4 modes).
+private def gModSrc0 := addPermanent g0 crA p0 p0
+
+private def modSrcId := (gModSrc0.permanentsOf p0).find? (·.name == crA.name) |>.get!.id
+
+private def gEa0 := addPermanent (addPermanent g0 crA p0 p0) crB p1 p1
+
+private def eaSrcId := (gEa0.permanentsOf p0).find? (·.name == crA.name) |>.get!.id
+
+private def eaOppCrId := (gEa0.permanentsOf p1).find? (·.name == crB.name) |>.get!.id
+
+#guard
+  let artB : CardDef := { name := "P13 Relic B", types := #[.artifact], manaCost := ManaCost.ofGeneric 5 }
   -- 1a. Filtered discard (`ch.filter?`, non-trivial `objs` pred, and `ch.extremeMetric?`)
   --     when `cands.size > lo`: prompts via `chooseObjects` over matching candidates only,
   --     rejects non-matching hand cards, and accepts `.discard` alias.
@@ -477,7 +565,6 @@ section Phase13Regressions
   let hCrA := (gHand0.player p0).hand[1]!
   let hCrB := (gHand0.player p0).hand[2]!
   let hArtB := (gHand0.player p0).hand[3]!
-
   -- Via `ch.filter?`: discard 1 creature card.
   let filtDiscEff : Effect := {
     body := .moveZone (.inZones .yourHand .anyObject) .graveyard .discard
@@ -498,7 +585,6 @@ section Phase13Regressions
     (gFiltDone.followMovedToZone? hCrB (· == .graveyard p0)).isSome &&
     (gFiltDone.findObject? hCrA).any (·.zone == .hand p0) &&
     (gFiltDone.findObject? hLand).any (·.zone == .hand p0)
-
   -- Via non-trivial `objs` predicate: discard 1 creature card with `ch.filter? == none`.
   let objPredDiscEff : Effect := {
     body := .moveZone (.inZones .yourHand (.hasType .creature)) .graveyard .discard
@@ -513,7 +599,6 @@ section Phase13Regressions
      | _ => false) &&
     objPredRejectLand &&
     (gObjPredDone.followMovedToZone? hCrA (· == .graveyard p0)).isSome
-
   -- Via `ch.extremeMetric?`: discard card with highest mana value (tie between two 5-MV cards).
   let artB2 : CardDef := { artB with name := "P13 Relic B2" }
   let gExt0 := insertObject gHand0 artB2 p0 (.hand p0)
@@ -531,7 +616,6 @@ section Phase13Regressions
      | _ => false) &&
     extRejectLow &&
     (gExtDone.followMovedToZone? hArtB2 (· == .graveyard p0)).isSome
-
   -- 1b. Single-player range discard (`upTo` and `between`): honors `lo`/`hi` bounds and decline.
   let upToDiscEff : Effect := {
     body := .moveZone (.inZones .yourHand .anyObject) .graveyard .discard
@@ -557,16 +641,17 @@ section Phase13Regressions
     gUpToDiscTwo.pending == .none && (gUpToDiscTwo.player p0).hand.size == 2 &&
     betRejectDecl && betRejectThree &&
     gBetDiscOne.pending == .none && (gBetDiscOne.followMovedToZone? hCrA (· == .graveyard p0)).isSome
+  mustHold "p13_filteredAndRangeDiscard" filteredAndRangeDiscardOk &&
+  mustHold "p13.replay" (replayOk #[gFiltDone]) &&
+  mustHold "p13.replay" (replayOk #[gObjPredDone]) &&
+  mustHold "p13.replay" (replayOk #[gExtDone]) &&
+  mustHold "p13.replay" (replayOk #[gUpToDiscDecl]) &&
+  mustHold "p13.replay" (replayOk #[gUpToDiscTwo]) &&
+  mustHold "p13.replay" (replayOk #[gBetDiscOne])
 
-  -- 2. `revealFirst` `.exile` & `.discard`: narrow predicates, counts != 1, and standard 1..1 parity.
-  let gOppHand0 :=
-    insertObject (insertObject (insertObject (insertObject (insertObject g0 landA p1 (.hand p1)) sorcA p1 (.hand p1)) crA p1 (.hand p1)) crB p1 (.hand p1)) artA p1 (.hand p1)
+#guard
   let ohLand := (gOppHand0.player p1).hand[0]!
-  let ohSorc := (gOppHand0.player p1).hand[1]!
-  let ohCrA := (gOppHand0.player p1).hand[2]!
-  let ohCrB := (gOppHand0.player p1).hand[3]!
   let ohArtA := (gOppHand0.player p1).hand[4]!
-
   -- 2a. Narrow `revealFirst` `.exile` (creature card only): rejects nonland sorcery!
   let revExileCrEff : Effect := {
     targets := .opponent
@@ -583,7 +668,6 @@ section Phase13Regressions
     revExCrRejectSorc &&
     (gRevExCrDone.followMovedToZone? ohCrB (· == .exile)).isSome &&
     (gRevExCrDone.findObject? ohSorc).any (·.zone == .hand p1)
-
   -- 2b. `revealFirst` `.exile` with count 2 (`lo = 2, hi = 2`, nonland): rejects 1, exiles 2!
   let revExileTwoEff : Effect := {
     targets := .opponent
@@ -602,7 +686,12 @@ section Phase13Regressions
     revEx2RejectOne && revEx2RejectLand &&
     (gRevEx2Done.followMovedToZone? ohSorc (· == .exile)).isSome &&
     (gRevEx2Done.followMovedToZone? ohArtA (· == .exile)).isSome
+  mustHold "p13_revealFirst" revExCrOk &&
+  mustHold "p13.replay" (replayOk #[gRevExCrDone]) &&
+  mustHold "p13_revealFirst" revEx2Ok &&
+  mustHold "p13.replay" (replayOk #[gRevEx2Done])
 
+#guard
   -- 2c. Narrow `revealFirst` `.discard` (creature card, up to 2): honors predicate, decline, and chooser attribution.
   let revDiscCrUpTo2Eff : Effect := {
     targets := .opponent
@@ -626,7 +715,6 @@ section Phase13Regressions
     (gRevDiscDone.followMovedToZone? ohCrA (· == .graveyard p1)).isSome &&
     (gRevDiscDone.followMovedToZone? ohCrB (· == .graveyard p1)).isSome &&
     revDiscChooserAttrOk
-
   -- 2d. Standard 1..1 nonland `revealFirst` `.exile` preserves `.exiledBy` link on source.
   let gStdRev0 := addPermanent gOppHand0 crA p0 p0
   let stdSrcId := (gStdRev0.permanentsOf p0).find? (·.name == crA.name) |>.get!.id
@@ -639,8 +727,15 @@ section Phase13Regressions
   let gStdRevDone := mustApply gStdRevP p0 (.choosePermanents #[ohSorc])
   let stdRevLinkedOk :=
     (gStdRevDone.followMovedToZone? ohSorc (· == .exile)).any fun o => o.exiledBy == some stdSrcId
-  let revealFirstOk := revExCrOk && revEx2Ok && revDiscOk && stdRevLinkedOk
+  mustHold "p13_revealFirst" revDiscOk &&
+  mustHold "p13.replay" (replayOk #[gRevDiscDecl]) &&
+  mustHold "p13.replay" (replayOk #[gRevDiscDone]) &&
+  mustHold "p13_revealFirst" stdRevLinkedOk &&
+  mustHold "p13.replay" (replayOk #[gStdRevDone])
 
+#guard
+  let humanA : CardDef := creature "P13 Citizen A" (ManaCost.ofGeneric 1) #[.human] 1 1
+  let humanB : CardDef := creature "P13 Citizen B" (ManaCost.ofGeneric 1) #[.human] 1 1
   -- 3. Empty and non-Human `.anyNumber` tap choices (no spurious prompt, no Human hijacking).
   let tapAnyArtEff : Effect := {
     body := .permanent (.setTapped (.inZones .battlefield (.all #[.hasType .artifact, .controlledBy .you, .tapped false])) true
@@ -674,10 +769,14 @@ section Phase13Regressions
     nonHumanRejectAlreadyTapped &&
     (gNonHumanTapB.object! humBId).status.tapped && !(gNonHumanTapB.object! humAId).status.tapped &&
     gHumanTapDecl.log.any (fun s => mentions s "taps no Humans")
+  mustHold "p13_tapChoices" tapChoicesOk &&
+  mustHold "p13.replay" (replayOk #[gEmptyTapArt]) &&
+  mustHold "p13.replay" (replayOk #[gEmptyTapHuman]) &&
+  mustHold "p13.replay" (replayOk #[gNonHumanTapDecl]) &&
+  mustHold "p13.replay" (replayOk #[gNonHumanTapB]) &&
+  mustHold "p13.replay" (replayOk #[gHumanTapDecl])
 
-  -- 4. Arbitrary-arity `unusedThisTurn` (2 modes) and `unusedEver` (4 modes).
-  let gModSrc0 := addPermanent g0 crA p0 p0
-  let modSrcId := (gModSrc0.permanentsOf p0).find? (·.name == crA.name) |>.get!.id
+#guard
   let unused2TurnEff : Effect := {
     body := .chooseModes {
       unusedThisTurn := true
@@ -700,7 +799,6 @@ section Phase13Regressions
     (gU2_3.player p0).life == (gModSrc0.player p0).life + 4 &&
     gU2_4.pending == .none &&
     gU2_4.log.any (fun s => mentions s "all modes have been chosen this turn")
-
   let unused4EverEff : Effect := {
     body := .chooseModes {
       unusedEver := true
@@ -724,7 +822,14 @@ section Phase13Regressions
     (gU4_4.player p0).life == (gModSrc0.player p0).life + 15 &&
     gU4_5.pending == .none &&
     gU4_5.log.any (fun s => mentions s "all modes have been chosen")
+  mustHold "p13_unused2" unused2Ok &&
+  mustHold "p13.replay" (replayOk #[gU2_3]) &&
+  mustHold "p13.replay" (replayOk #[gU2_4]) &&
+  mustHold "p13_unused4" unused4Ok &&
+  mustHold "p13.replay" (replayOk #[gU4_4]) &&
+  mustHold "p13.replay" (replayOk #[gU4_5])
 
+#guard
   -- 5. Pause-safe multi-mode `chosenX` execution across an interactive discard mode + target slot alignment.
   let chosenXEff : Effect := {
     body := .chooseModes {
@@ -762,7 +867,6 @@ section Phase13Regressions
     (gCxDone.player p1).life == p1LifeCx0 - 2 &&
     !gCxDone.battlefield.any (·.id == cxTok.id) &&
     (gCxDone.player p0).life == p0LifeCx0 + 3
-
   -- 6. Generic multi-mode `.eventAmount` trigger execution + *Hawkeye's Trick Arrows* parity + CR 700.17 `facedDilemma`.
   let synthEvtAmtEff : Effect := {
     body := .chooseModes {
@@ -775,9 +879,6 @@ section Phase13Regressions
       ]
     }
   }
-  let gEa0 := addPermanent (addPermanent g0 crA p0 p0) crB p1 p1
-  let eaSrcId := (gEa0.permanentsOf p0).find? (·.name == crA.name) |>.get!.id
-  let eaOppCrId := (gEa0.permanentsOf p1).find? (·.name == crB.name) |>.get!.id
   let gEaStack := gEa0.putReflexiveTrigger p0 (some eaSrcId) synthEvtAmtEff (lastKnownPower := some 2)
   let gEaModes := mustApply (mustApply gEaStack p0 (.chooseMode 1)) p0 (.chooseMode 0)
   let gEaTgts := mustApply (mustApply gEaModes p0 (.target (.permanent eaOppCrId))) p0 (.target (.player p1))
@@ -787,7 +888,13 @@ section Phase13Regressions
     (gEaRes.object! eaOppCrId).status.tapped &&
     (gEaRes.player p1).life == (gEa0.player p1).life - 3 &&
     GameEvent.dilemmasFaced gEaRes.events gEaRes.turnNumber p0 == 1
+  mustHold "p13_chosenXPauseSafe" chosenXPauseSafeOk &&
+  mustHold "p13.replay" (replayOk #[gCxPaused]) &&
+  mustHold "p13.replay" (replayOk #[gCxDone]) &&
+  mustHold "p13_synthEvtAmt" synthEvtAmtOk &&
+  mustHold "p13.replay" (replayOk #[gEaRes])
 
+#guard
   -- Hawkeye's Trick Arrows 3-mode parity (Net + Explosive + Boomerang, chosen out of order `[2, 0, 1]`).
   let gHk0 := insertObject gEa0 landA p0 (.hand p0)
   let hkHandCard := (gHk0.player p0).hand[0]!
@@ -812,41 +919,59 @@ section Phase13Regressions
     (gHkDone.player p1).life == (gHk0.player p1).life - 2 &&
     (gHkDone.followMovedToZone? hkHandCard (· == .graveyard p0)).isSome &&
     (gHkDone.player p0).hand.size == 1
-
-  mustHold "p13_filteredAndRangeDiscard" filteredAndRangeDiscardOk &&
-  mustHold "p13_revealFirst" revealFirstOk &&
-  mustHold "p13_tapChoices" tapChoicesOk &&
-  mustHold "p13_unused2" unused2Ok &&
-  mustHold "p13_unused4" unused4Ok &&
-  mustHold "p13_chosenXPauseSafe" chosenXPauseSafeOk &&
-  mustHold "p13_synthEvtAmt" synthEvtAmtOk &&
   mustHold "p13_hawkeyeParity" hawkeyeParityOk &&
-  mustHold "p13.replay" (replayOk #[
-    gFiltDone, gObjPredDone, gExtDone, gUpToDiscDecl, gUpToDiscTwo, gBetDiscOne,
-    gRevExCrDone, gRevEx2Done, gRevDiscDecl, gRevDiscDone, gStdRevDone,
-    gEmptyTapArt, gEmptyTapHuman, gNonHumanTapDecl, gNonHumanTapB, gHumanTapDecl,
-    gU2_3, gU2_4, gU4_4, gU4_5, gCxPaused, gCxDone, gEaRes, gHkDecl, gHkPaused, gHkDone
-  ])
+  mustHold "p13.replay" (replayOk #[gHkDecl]) &&
+  mustHold "p13.replay" (replayOk #[gHkPaused]) &&
+  mustHold "p13.replay" (replayOk #[gHkDone])
+
+end Part28bG2
+
 
 end Phase13Regressions
 
 /-! ### Phase 14 Regressions (Defects #15 & #16): Guarded Hand-Move Fast Paths, APNAP Multi-Player Filtered/Range Discards, Unified `(minTotal, maxTotal)` Trigger Bounds (`altCountIf?` & Constant Ranges), Continuation-Preserving CR 119.4 `.optional` `[.payLife]` & Hero Top-Exile, Scoped `.unlessPays`, & Source-Attributed Intervening-If Logs -/
 section Phase14Regressions
 
-#guard
-  let p0 : PlayerId := ⟨0⟩
-  let p1 : PlayerId := ⟨1⟩
-  let p2 : PlayerId := ⟨2⟩
-  let g0 := emptyHand (emptyHand miniAfterDraw p0) p1
-  let crA : CardDef := { bear with name := "P14 Bear A" }
-  let crB : CardDef := { bear with name := "P14 Bear B" }
-  let crC : CardDef := { bear with name := "P14 Bear C" }
-  let crD : CardDef := { bear with name := "P14 Bear D" }
-  let landA : CardDef := { forest with name := "P14 Forest A" }
-  let artA : CardDef := { name := "P14 Relic A", types := #[.artifact], manaCost := ManaCost.ofGeneric 2 }
-  let heroCard : CardDef := creature "P14 Hero Card" (ManaCost.ofGeneric 2) #[.hero] 2 2
-  let villainCard : CardDef := creature "P14 Villain Card" (ManaCost.ofGeneric 2) #[.villain] 2 2
+namespace Part28bG3
 
+private def p0 : PlayerId := ⟨0⟩
+
+private def p1 : PlayerId := ⟨1⟩
+
+private def p2 : PlayerId := ⟨2⟩
+
+private def g0 := emptyHand (emptyHand miniAfterDraw p0) p1
+
+private def crA : CardDef := { bear with name := "P14 Bear A" }
+
+private def crB : CardDef := { bear with name := "P14 Bear B" }
+
+private def crC : CardDef := { bear with name := "P14 Bear C" }
+
+private def landA : CardDef := { forest with name := "P14 Forest A" }
+
+private def heroCard : CardDef := creature "P14 Hero Card" (ManaCost.ofGeneric 2) #[.hero] 2 2
+
+private def gBot0 :=
+  insertObject (insertObject (insertObject g0 landA p0 (.hand p0)) crA p0 (.hand p0)) crB p0 (.hand p0)
+
+private def bLand := (gBot0.player p0).hand[0]!
+
+private def bCrA := (gBot0.player p0).hand[1]!
+
+private def bCrB := (gBot0.player p0).hand[2]!
+
+-- 3. Multi-player APNAP filtered and range discards (simultaneous batch discard).
+private def g3Base := (emptyHand (emptyHand (emptyHand miniThreePlayer p0) p1) p2).startNextTurnAndBegin
+
+private def g3Ap1 := emptyHand (emptyHand (emptyHand g3Base p0) p1) p2
+
+-- 5. Interactive CR 119.4 exact-life `.optional` `[.payLife]` (Niv-Mizzet, `onNo` + trailing `.seq`,
+--    Kingpin with trailing `.seq`) & continuation-preserving Daredevil / custom Hero / Villain top-exile.
+private def gExactLife2 := g0.loseLife p0 18 (cause := some testCause)
+
+#guard
+  let artA : CardDef := { name := "P14 Relic A", types := #[.artifact], manaCost := ManaCost.ofGeneric 2 }
   -- 1. Filtered, empty, range, and shuffle hand-to-bottom moves (no vacuous `Pending.putOnBottom`).
   let gEmptyBot0 := insertObject (insertObject g0 landA p0 (.hand p0)) artA p0 (.hand p0)
   let filtBotEff : Effect := {
@@ -856,12 +981,6 @@ section Phase14Regressions
   let gEmptyBot := gEmptyBot0.applyEffect p0 filtBotEff #[]
   let emptyBotOk :=
     gEmptyBot.pending == .none && (gEmptyBot.player p0).hand.size == 2
-
-  let gBot0 :=
-    insertObject (insertObject (insertObject g0 landA p0 (.hand p0)) crA p0 (.hand p0)) crB p0 (.hand p0)
-  let bLand := (gBot0.player p0).hand[0]!
-  let bCrA := (gBot0.player p0).hand[1]!
-  let bCrB := (gBot0.player p0).hand[2]!
   let gFiltBotP := gBot0.applyEffect p0 filtBotEff #[]
   let filtBotRejectLand := !(gFiltBotP.apply p0 (.choosePermanents #[bLand])).isOk
   let gFiltBotDone := mustApply gFiltBotP p0 (.choosePermanents #[bCrB])
@@ -874,7 +993,12 @@ section Phase14Regressions
     gFiltBotDone.pending == .none &&
     (gFiltBotDone.player p0).library[0]?.any (fun lid => (gFiltBotDone.object! lid).name == crB.name) &&
     (gFiltBotDone.findObject? bLand).any (·.zone == .hand p0)
+  mustHold "p14_handToBottom" emptyBotOk &&
+  mustHold "p14.replay" (replayOk #[gEmptyBot]) &&
+  mustHold "p14_handToBottom" filtBotOk &&
+  mustHold "p14.replay" (replayOk #[gFiltBotDone])
 
+#guard
   let rangeBotEff : Effect := {
     body := .moveZone (.inZones .yourHand .anyObject) (.library .owner .bottom) .put
       { choice? := some { chooser := .controller, count := .upTo (.const 2) } }
@@ -889,7 +1013,6 @@ section Phase14Regressions
     gRangeBotDecl.pending == .none && (gRangeBotDecl.player p0).hand.size == 3 &&
     gRangeBotTwo.pending == .none && (gRangeBotTwo.player p0).hand.size == 1 &&
     (gRangeBotTwo.player p0).library.size == (gBot0.player p0).library.size + 2
-
   let shufBotEff : Effect := {
     body := .moveZone (.inZones .yourHand .anyObject) (.library .owner .bottom) .put
       { choice? := some { chooser := .controller, count := .exact (.const 1) }, shuffleAfter := true }
@@ -902,15 +1025,21 @@ section Phase14Regressions
      | _ => false) &&
     gShufBotDone.pending == .none && (gShufBotDone.player p0).hand.size == 2 &&
     (gShufBotDone.player p0).library.size == (gBot0.player p0).library.size + 1
-
   let stdBotEff : Effect := {
     body := .moveZone (.inZones .yourHand .anyObject) (.library .owner .bottom) .put
       { choice? := some { chooser := .controller, count := .exact (.const 1) } }
   }
   let gStdBotP := gBot0.applyEffect p0 stdBotEff #[]
   let stdBotOk := gStdBotP.pending == .putOnBottom p0 1
-  let handToBottomOk := emptyBotOk && filtBotOk && rangeBotOk && shufBotOk && stdBotOk
+  mustHold "p14_handToBottom" rangeBotOk &&
+  mustHold "p14.replay" (replayOk #[gRangeBotDecl]) &&
+  mustHold "p14.replay" (replayOk #[gRangeBotTwo]) &&
+  mustHold "p14_handToBottom" shufBotOk &&
+  mustHold "p14.replay" (replayOk #[gShufBotDone]) &&
+  mustHold "p14_handToBottom" stdBotOk &&
+  mustHold "p14.replay" (replayOk #[gStdBotP])
 
+#guard
   -- 2. Mandatory, non-controller, and tapped hand-creature-to-battlefield moves (plus standard optional parity).
   let mandHandCrEff : Effect := {
     body := .moveZone (.inZones .yourHand (.hasType .creature)) (.battlefield .controller) .put
@@ -927,7 +1056,6 @@ section Phase14Regressions
     mandCrRejectDecl &&
     gMandCrDone.pending == .none &&
     (gMandCrDone.permanentsOf p0).any (·.name == crA.name)
-
   let gOppCrHand0 :=
     insertObject (insertObject g0 crA p1 (.hand p1)) crB p1 (.hand p1)
   let ohCrA := (gOppCrHand0.player p1).hand[0]!
@@ -947,7 +1075,12 @@ section Phase14Regressions
     gNonCtrlDone.pending == .none &&
     (gNonCtrlDone.permanentsOf p0).any (·.name == crB.name) &&
     !(gNonCtrlDone.permanentsOf p1).any (·.name == crB.name)
+  mustHold "p14_handCrToBf" mandCrOk &&
+  mustHold "p14.replay" (replayOk #[gMandCrDone]) &&
+  mustHold "p14_handCrToBf" nonCtrlCrOk &&
+  mustHold "p14.replay" (replayOk #[gNonCtrlDone])
 
+#guard
   let tappedHandCrEff : Effect := {
     body := .moveZone (.inZones .yourHand (.hasType .creature)) (.battlefield .controller) .put
       { choice? := some { chooser := .controller, count := .upTo (.const 1) }, tapped := true }
@@ -961,7 +1094,6 @@ section Phase14Regressions
      | _ => false) &&
     gTappedCrDone.pending == .none &&
     (gTappedCrDone.permanentsOf p0).any (fun o => o.name == crA.name && o.status.tapped)
-
   let optHandCrEff : Effect := {
     body := .moveZone (.inZones .yourHand (.hasType .creature)) (.battlefield .controller) .put
       { choice? := some { chooser := .controller, count := .upTo (.const 1) } }
@@ -973,11 +1105,14 @@ section Phase14Regressions
     gOptCrDecl.pending == .none && (gOptCrDecl.player p0).hand.size == 3 &&
     gOptCrDone.pending == .none &&
     (gOptCrDone.permanentsOf p0).any (fun o => o.name == crB.name && !o.status.tapped)
-  let handCrToBfOk := mandCrOk && nonCtrlCrOk && tappedCrOk && optCrOk
+  mustHold "p14_handCrToBf" tappedCrOk &&
+  mustHold "p14.replay" (replayOk #[gTappedCrDone]) &&
+  mustHold "p14_handCrToBf" optCrOk &&
+  mustHold "p14.replay" (replayOk #[gOptCrDecl]) &&
+  mustHold "p14.replay" (replayOk #[gOptCrDone])
 
-  -- 3. Multi-player APNAP filtered and range discards (simultaneous batch discard).
-  let g3Base := (emptyHand (emptyHand (emptyHand miniThreePlayer p0) p1) p2).startNextTurnAndBegin
-  let g3Ap1 := emptyHand (emptyHand (emptyHand g3Base p0) p1) p2
+#guard
+  let crD : CardDef := { bear with name := "P14 Bear D" }
   -- Verify active player is `p1`, so APNAP order is `[p1, p2, p0]`.
   let gMpFilt0 :=
     insertObject (insertObject (insertObject
@@ -1020,7 +1155,10 @@ section Phase14Regressions
     (gMpFiltDone.followMovedToZone? mpP1CrB (· == .graveyard p1)).isSome &&
     (gMpFiltDone.followMovedToZone? mpP0CrD (· == .graveyard p0)).isSome &&
     (gMpFiltDone.player p2).hand.size == 1
+  mustHold "p14_multiPlayerDiscard" mpFiltDiscOk &&
+  mustHold "p14.replay" (replayOk #[gMpFiltDone])
 
+#guard
   let gMpRng0 :=
     insertObject (insertObject
       (insertObject (insertObject
@@ -1056,8 +1194,10 @@ section Phase14Regressions
     (gMpRngDone.player p0).hand.isEmpty &&
     (gMpRngDone.followMovedToZone? mrP0Land (· == .graveyard p0)).isSome &&
     (gMpRngDone.followMovedToZone? mrP0CrC (· == .graveyard p0)).isSome
-  let multiPlayerDiscardOk := mpFiltDiscOk && mpRngDiscOk
+  mustHold "p14_multiPlayerDiscard" mpRngDiscOk &&
+  mustHold "p14.replay" (replayOk #[gMpRngDone])
 
+#guard
   -- 4. Live `altCountIf?` trigger bounds (*Captain James T. Kirk*), parser-produced constant-range
   --    (`0..2` and `1..2`) modal triggers + leave-revalidation, and `.eventAmount`/`.chosenX` parity.
   let kirkAb := captainJamesTKirk.triggeredAbilities[0]!
@@ -1072,7 +1212,6 @@ section Phase14Regressions
      | _ => false) &&
     gKirkFullM1.pending == .none &&
     (gKirkFullRes.permanentsOf p0).any (fun o => o.printed.isToken && o.name == "Officer")
-
   let gKirkEmpty0 := addPermanent g0 captainJamesTKirk p0 p0
   let kirkEmptySrc := (gKirkEmpty0.permanentsOf p0).find? (·.name == captainJamesTKirk.name) |>.get!
   let gKirkEmptyP := gKirkEmpty0.putTriggeredAbilityOnStack p0 kirkEmptySrc kirkAb "enters" (eventCause := some testCause)
@@ -1096,7 +1235,6 @@ section Phase14Regressions
       o.printed.isToken && o.name == "Officer" && gKirkEmptyRes.power o == 2 && gKirkEmptyRes.toughness o == 1) &&
     (gKirkEmptyRes.permanentsOf p0).any (fun o =>
       o.name == captainJamesTKirk.name && gKirkEmptyRes.power o == 3 && gKirkEmptyRes.toughness o == 2)
-
   -- Constant-range `0..2` trigger.
   let upTo2Ab : TriggeredAbility := TriggeredAbility.mkModal .thisEnters #[
     { body := Instruction.gainLifeFixed 2 },
@@ -1123,7 +1261,6 @@ section Phase14Regressions
     gRng02Both.pending == .none &&
     (gRng02Res.player p0).life == (gRng02Src0.player p0).life + 2 &&
     (gRng02Res.player p0).hand.size == 1
-
   -- Constant-range `1..2` trigger + leave-revalidation.
   let oneOrBothAb : TriggeredAbility := TriggeredAbility.mkModal .thisEnters #[
     { body := Instruction.gainLifeFixed 2 },
@@ -1157,7 +1294,6 @@ section Phase14Regressions
     rng12ReopenRejectDecl &&
     g12ReopenDone.pending == .none &&
     g12ReopenDone.chosenModesOf (g12ReopenDone.object! obj12Id) == #[0]
-
   -- Up-to `.chosenX` & `.eventAmount` parity under unified `(0, cap)`.
   let upToXAb := TriggeredAbility.mkTrigger .thisEnters Effect.enterChooseUpToXModes
   let x2Src := { rng02Src with chosenX := some 2 }
@@ -1177,10 +1313,19 @@ section Phase14Regressions
      | .resolutionChoice who (.chooseOption (.mode (.stackTrigger _ 0 2 #[]) ..)) => who == p0
      | _ => false) &&
     gEvtAmtDecl.pending == .none
+  mustHold "p14_modalTriggers" modalTriggersOk &&
+  mustHold "p14.replay" (replayOk #[gKirkFullRes]) &&
+  mustHold "p14.replay" (replayOk #[gKirkEmptyDecl1]) &&
+  mustHold "p14.replay" (replayOk #[gKirkEmptyRes]) &&
+  mustHold "p14.replay" (replayOk #[gRng02Decl0]) &&
+  mustHold "p14.replay" (replayOk #[gRng02Decl1]) &&
+  mustHold "p14.replay" (replayOk #[gRng02Res]) &&
+  mustHold "p14.replay" (replayOk #[g12FinAfterLeave]) &&
+  mustHold "p14.replay" (replayOk #[g12ReopenDone]) &&
+  mustHold "p14.replay" (replayOk #[gUpToXDecl]) &&
+  mustHold "p14.replay" (replayOk #[gEvtAmtDecl])
 
-  -- 5. Interactive CR 119.4 exact-life `.optional` `[.payLife]` (Niv-Mizzet, `onNo` + trailing `.seq`,
-  --    Kingpin with trailing `.seq`) & continuation-preserving Daredevil / custom Hero / Villain top-exile.
-  let gExactLife2 := g0.loseLife p0 18 (cause := some testCause)
+#guard
   let gNiv0 := addPermanent gExactLife2 nivMizzetGhostCounsel p0 p0
   let nivId := (gNiv0.permanentsOf p0).find? (·.name == nivMizzetGhostCounsel.name) |>.get!.id
   let nivAb := nivMizzetGhostCounsel.triggeredAbilities[0]!
@@ -1196,7 +1341,12 @@ section Phase14Regressions
     gNivDecl.pending == .none && (gNivDecl.player p0).life == 2 && (gNivDecl.player p0).hand.isEmpty &&
     gNivAcc.pending == .none && (gNivAcc.player p0).life == 0 && (gNivAcc.player p0).hand.size == 2 &&
     gNivCantChange.pending == .none && (gNivCantChange.player p0).life == 2 && (gNivCantChange.player p0).hand.isEmpty
+  mustHold "p14_nivExactLife" nivExactLifeOk &&
+  mustHold "p14.replay" (replayOk #[gNivDecl]) &&
+  mustHold "p14.replay" (replayOk #[gNivAcc]) &&
+  mustHold "p14.replay" (replayOk #[gNivCantChange])
 
+#guard
   let payLifeSeqEff : Effect := {
     body := .seq #[
       .optional .you (some { items := #[.payLife (.const 2)] }) (Instruction.drawFixed 1) (Instruction.gainLifeFixed 4),
@@ -1211,7 +1361,12 @@ section Phase14Regressions
     gPlSeqAcc.pending == .none && (gPlSeqAcc.player p0).life == 1 && (gPlSeqAcc.player p0).hand.size == 1 &&
     gPlSeqDecl.pending == .none && (gPlSeqDecl.player p0).life == 7 && (gPlSeqDecl.player p0).hand.isEmpty &&
     gPlSeqUnpay.pending == .none && (gPlSeqUnpay.player p0).life == 6 && (gPlSeqUnpay.player p0).hand.isEmpty
+  mustHold "p14_payLifeOnNoSeq" payLifeOnNoSeqOk &&
+  mustHold "p14.replay" (replayOk #[gPlSeqAcc]) &&
+  mustHold "p14.replay" (replayOk #[gPlSeqDecl]) &&
+  mustHold "p14.replay" (replayOk #[gPlSeqUnpay])
 
+#guard
   -- Continuation-preserving *The Kingpin of Crime* at exact 2 life with trailing `.seq` `gainLifeFixed 3`.
   let gKp0 := addPermanent gExactLife2 theKingpinOfCrime p0 p0
   let kpId := (gKp0.permanentsOf p0).find? (·.name == theKingpinOfCrime.name) |>.get!.id
@@ -1228,7 +1383,11 @@ section Phase14Regressions
     gKpDecl.pending == .none && (gKpDecl.player p0).life == 5 &&
     gKpDecl.assignCombatDamageEqualToughness == none &&
     gKpDecl.log.any (fun s => mentions s "wasn't paid")
+  mustHold "p14_kingpinSeq" kingpinSeqOk &&
+  mustHold "p14.replay" (replayOk #[gKpAcc]) &&
+  mustHold "p14.replay" (replayOk #[gKpDecl])
 
+#guard
   -- Continuation-preserving *Daredevil* (both live parsed trigger and builder `youAttackingExileTopHeroPump`),
   -- custom non-Daredevil Hero top-exile, and non-Hero Villain top-exile.
   let gDd0 := insertObject (addPermanent g0 daredevilManWithoutFear p0 p0) heroCard p0 (.library p0)
@@ -1263,7 +1422,14 @@ section Phase14Regressions
     (gDdDecl.player p0).life == (gDd0.player p0).life + 3 &&
     gDdDecl.pumpOf (gDdDecl.object! ddId) == (0, 0) &&
     gDdDecl.log.any (fun s => mentions s "doesn't exile the top card")
+  mustHold "p14_daredevilSeq" daredevilSeqOk &&
+  mustHold "p14.replay" (replayOk #[gDdParsedAcc]) &&
+  mustHold "p14.replay" (replayOk #[gDdParsedDecl]) &&
+  mustHold "p14.replay" (replayOk #[gDdAcc]) &&
+  mustHold "p14.replay" (replayOk #[gDdDecl])
 
+#guard
+  let villainCard : CardDef := creature "P14 Villain Card" (ManaCost.ofGeneric 2) #[.villain] 2 2
   let customHeroExileEff : Effect := {
     body := .seq #[
       .optional .you none
@@ -1288,7 +1454,6 @@ section Phase14Regressions
     (gCustHeroAcc.player p0).life == (gCustHero0.player p0).life + 1 &&
     gCustHeroDecl.pending == .none &&
     (gCustHeroDecl.player p0).life == (gCustHero0.player p0).life + 3
-
   let villainExileEff : Effect := {
     body := .seq #[
       .optional .you none
@@ -1313,7 +1478,13 @@ section Phase14Regressions
     gVilAcc.pending == .none &&
     gVilAcc.pumpOf (gVilAcc.object! vilSrc) == (3, 3) &&
     (gVilAcc.player p0).life == (gVil0.player p0).life + 1
+  mustHold "p14_customHero" customHeroOk &&
+  mustHold "p14.replay" (replayOk #[gCustHeroAcc]) &&
+  mustHold "p14.replay" (replayOk #[gCustHeroDecl]) &&
+  mustHold "p14_villainExile" villainExileOk &&
+  mustHold "p14.replay" (replayOk #[gVilAcc])
 
+#guard
   -- 6. Non-Jace `.unlessPays .activePlayer` (runs on active team, preserves `ctx.targets`, formats `{R}`),
   --    colored-cost `.unlessPays` (`{1}{U}`), and Jace parity without clobbering `ctx.targets`.
   let redCost : CostSpec := { items := #[.mana (ManaCost.ofColor .red)] }
@@ -1338,7 +1509,6 @@ section Phase14Regressions
     (gNjDecl.player p1).life == (gNj0.player p1).life - 2 &&
     gNjPay.pending == .none && (gNjPay.player p0).hand.isEmpty &&
     (gNjPay.player p1).life == (gNj0.player p1).life - 2
-
   let oneBlueCost : CostSpec := { items := #[.mana { symbols := #[.generic 1, .colored .blue] }] }
   let coloredUnlessEff : Effect := {
     targets := .opponent
@@ -1353,7 +1523,13 @@ section Phase14Regressions
        who == p1 && mentions prompt "{1}{U}" && !mentions prompt "{0}"
      | _ => false) &&
     gColPay.pending == .none && (gColPay.player p0).hand.isEmpty
+  mustHold "p14_unlessPays" nonJaceUnlessOk &&
+  mustHold "p14.replay" (replayOk #[gNjDecl]) &&
+  mustHold "p14.replay" (replayOk #[gNjPay]) &&
+  mustHold "p14_unlessPays" coloredUnlessOk &&
+  mustHold "p14.replay" (replayOk #[gColPay])
 
+#guard
   let jaceAb := jaceMultiverseArchitect.triggeredAbilities[0]!
   let gJaceSame0 := addPermanent g0 jaceMultiverseArchitect p0 p0
   let jaceSameId := (gJaceSame0.permanentsOf p0).find? (·.name == jaceMultiverseArchitect.name) |>.get!.id
@@ -1378,8 +1554,11 @@ section Phase14Regressions
     gJaceDecl.pending == .none &&
     gJaceDecl.cantAttackJace p1 (gJaceDecl.object! jaceOppId) &&
     (gJaceDecl.player p1).life == (gJaceOppTurn0.player p1).life - 2
-  let unlessPaysOk := nonJaceUnlessOk && coloredUnlessOk && jaceParityOk
+  mustHold "p14_unlessPays" jaceParityOk &&
+  mustHold "p14.replay" (replayOk #[gJaceSkipped]) &&
+  mustHold "p14.replay" (replayOk #[gJaceDecl])
 
+#guard
   -- 7. Non-misattributed intervening-if failure logs.
   let falseCond : Condition := .cmp .ge (.playerMetric .life .you) (.const 100)
   let gIfBear0 := addPermanent g0 bear p0 p0
@@ -1408,30 +1587,15 @@ section Phase14Regressions
     gIfIron.log.any (fun s => mentions s "No artifact entered under your control this turn" && mentions s "Iron Man, Master of Machines") &&
     gIfTorch.log.any (fun s => mentions s "Human Torch, Johnny Storm's ability has no effect") &&
     gIfWhip.log.any (fun s => mentions s "Whiplash, Vengeful Engineer isn't equipped")
-
-  mustHold "p14_handToBottom" handToBottomOk &&
-  mustHold "p14_handCrToBf" handCrToBfOk &&
-  mustHold "p14_multiPlayerDiscard" multiPlayerDiscardOk &&
-  mustHold "p14_modalTriggers" modalTriggersOk &&
-  mustHold "p14_nivExactLife" nivExactLifeOk &&
-  mustHold "p14_payLifeOnNoSeq" payLifeOnNoSeqOk &&
-  mustHold "p14_kingpinSeq" kingpinSeqOk &&
-  mustHold "p14_daredevilSeq" daredevilSeqOk &&
-  mustHold "p14_customHero" customHeroOk &&
-  mustHold "p14_villainExile" villainExileOk &&
-  mustHold "p14_unlessPays" unlessPaysOk &&
   mustHold "p14_interveningIfLogs" interveningIfLogsOk &&
-  mustHold "p14.replay" (replayOk #[
-    gEmptyBot, gFiltBotDone, gRangeBotDecl, gRangeBotTwo, gShufBotDone, gStdBotP,
-    gMandCrDone, gNonCtrlDone, gTappedCrDone, gOptCrDecl, gOptCrDone,
-    gMpFiltDone, gMpRngDone,
-    gKirkFullRes, gKirkEmptyDecl1, gKirkEmptyRes, gRng02Decl0, gRng02Decl1, gRng02Res,
-    g12FinAfterLeave, g12ReopenDone, gUpToXDecl, gEvtAmtDecl,
-    gNivDecl, gNivAcc, gNivCantChange, gPlSeqAcc, gPlSeqDecl, gPlSeqUnpay,
-    gKpAcc, gKpDecl, gDdParsedAcc, gDdParsedDecl, gDdAcc, gDdDecl, gCustHeroAcc, gCustHeroDecl, gVilAcc,
-    gNjDecl, gNjPay, gColPay, gJaceSkipped, gJaceDecl,
-    gIfUnrelDraw, gIfUnrelDmg, gIfIron, gIfTorch, gIfWhip
-  ])
+  mustHold "p14.replay" (replayOk #[gIfUnrelDraw]) &&
+  mustHold "p14.replay" (replayOk #[gIfUnrelDmg]) &&
+  mustHold "p14.replay" (replayOk #[gIfIron]) &&
+  mustHold "p14.replay" (replayOk #[gIfTorch]) &&
+  mustHold "p14.replay" (replayOk #[gIfWhip])
+
+end Part28bG3
+
 
 end Phase14Regressions
 
@@ -1448,39 +1612,51 @@ source-attributed `.ifCond` logs), plus `replayOk` determinism.
 -/
 section Phase15Regressions
 
+namespace Part28bG4
+
+private def p0 : PlayerId := ⟨0⟩
+
+private def p1 : PlayerId := ⟨1⟩
+
+private def p2 : PlayerId := ⟨2⟩
+
+private def g0 := emptyHand miniAfterDraw p0
+
+private def g3 := emptyHand miniThreePlayer p0
+
+private def landA : CardDef := { name := "P15 Land A", types := #[.land], subtypes := #[.forest] }
+
+private def landB : CardDef := { name := "P15 Land B", types := #[.land], subtypes := #[.island] }
+
+private def crGreen : CardDef := {
+  name := "P15 Green Bear", manaCost := ManaCost.ofColor .green,
+  types := #[.creature], subtypes := #[.bear], power := some (.fixed 2), toughness := some (.fixed 2)
+}
+
+private def crRed : CardDef := {
+  name := "P15 Red Ogre", manaCost := ManaCost.ofColor .red,
+  types := #[.creature], subtypes := #[.ogre], power := some (.fixed 3), toughness := some (.fixed 3)
+}
+
+private def crVillain : CardDef := {
+  name := "P15 Villain", manaCost := ManaCost.ofColor .black,
+  types := #[.creature], subtypes := #[.villain], power := some (.fixed 2), toughness := some (.fixed 2)
+}
+
+private def instA : CardDef := { name := "P15 Instant A", manaCost := ManaCost.ofColor .red, types := #[.instant] }
+
+private def instB : CardDef := { name := "P15 Instant B", manaCost := ManaCost.ofColor .blue, types := #[.instant] }
+
+private def revealedIdsSince (g : Game) (startIdx : Nat) : Array ObjectId :=
+  (g.events.extract startIdx g.events.size).foldl (fun acc e =>
+    match e.change with
+    | .rules (.player (.revealed _ ids)) => acc ++ ids
+    | _ => acc) #[]
+
+private def hasRevealEventSince (g : Game) (startIdx : Nat) : Bool :=
+  !(revealedIdsSince g startIdx).isEmpty
+
 #guard
-  let p0 : PlayerId := ⟨0⟩
-  let p1 : PlayerId := ⟨1⟩
-  let p2 : PlayerId := ⟨2⟩
-  let g0 := emptyHand miniAfterDraw p0
-  let g3 := emptyHand miniThreePlayer p0
-  let landA : CardDef := { name := "P15 Land A", types := #[.land], subtypes := #[.forest] }
-  let landB : CardDef := { name := "P15 Land B", types := #[.land], subtypes := #[.island] }
-  let landC : CardDef := { name := "P15 Land C", types := #[.land], subtypes := #[.mountain] }
-  let crGreen : CardDef := {
-    name := "P15 Green Bear", manaCost := ManaCost.ofColor .green,
-    types := #[.creature], subtypes := #[.bear], power := some (.fixed 2), toughness := some (.fixed 2)
-  }
-  let crRed : CardDef := {
-    name := "P15 Red Ogre", manaCost := ManaCost.ofColor .red,
-    types := #[.creature], subtypes := #[.ogre], power := some (.fixed 3), toughness := some (.fixed 3)
-  }
-  let crVillain : CardDef := {
-    name := "P15 Villain", manaCost := ManaCost.ofColor .black,
-    types := #[.creature], subtypes := #[.villain], power := some (.fixed 2), toughness := some (.fixed 2)
-  }
-  let instA : CardDef := { name := "P15 Instant A", manaCost := ManaCost.ofColor .red, types := #[.instant] }
-  let instB : CardDef := { name := "P15 Instant B", manaCost := ManaCost.ofColor .blue, types := #[.instant] }
-  let relicDef : CardDef := { name := "P15 Test Relic", types := #[.artifact] }
-
-  let revealedIdsSince (g : Game) (startIdx : Nat) : Array ObjectId :=
-    (g.events.extract startIdx g.events.size).foldl (fun acc e =>
-      match e.change with
-      | .rules (.player (.revealed _ ids)) => acc ++ ids
-      | _ => acc) #[]
-  let hasRevealEventSince (g : Game) (startIdx : Nat) : Bool :=
-    !(revealedIdsSince g startIdx).isEmpty
-
   -- 1. Interactive *Pattern Buffer Preservation*: mandatory 1-of-2 pick, rejects decline,
   --    emits no `GameEvent.revealed`, sends the unchosen card to graveyard.
   let gPbp0 := insertObject (insertObject g0 landA p0 (.library p0)) landB p0 (.library p0)
@@ -1501,7 +1677,11 @@ section Phase15Regressions
     !hasRevealEventSince gPbpDone pbpIdx &&
     (gPbpDone.followMovedToZone? pbpTop2 (· == .hand p0)).isSome &&
     (gPbpDone.followMovedToZone? pbpTop1 (· == .graveyard p0)).isSome
+  mustHold "p15_patternBuffer" patternBufferOk &&
+  mustHold "p15.replay" (replayOk #[gPbpP]) &&
+  mustHold "p15.replay" (replayOk #[gPbpDone])
 
+#guard
   -- 2. Interactive *Satyr Wayfinder*: reveals top 4, prompts optional land pick,
   --    choosing land puts it to hand + rest to graveyard; declining puts all 4 to graveyard.
   let gSw0 :=
@@ -1529,7 +1709,11 @@ section Phase15Regressions
     gSwDecl.pending == .none &&
     (gSwDecl.player p0).hand.isEmpty &&
     (gSwDecl.player p0).graveyard.size == swGy0 + 4
+  mustHold "p15_satyrWayfinder" satyrWayfinderOk &&
+  mustHold "p15.replay" (replayOk #[gSwTake]) &&
+  mustHold "p15.replay" (replayOk #[gSwDecl])
 
+#guard
   -- 3. Interactive *Herald's Horn*: matching top card prompts reveal+take vs decline;
   --    non-matching top card does not prompt.
   let gHhBase := insertObject g0 heraldsHorn p0 .battlefield (some p0) { chosenCreatureType := some .bear }
@@ -1558,7 +1742,12 @@ section Phase15Regressions
     (gHhMatchDecl.player p0).library.back? == some hhMatchTop &&
     gHhMiss.pending == .none &&
     (gHhMiss.player p0).library.back? == some hhMissTop
+  mustHold "p15_heraldsHorn" heraldsHornOk &&
+  mustHold "p15.replay" (replayOk #[gHhMatchTake]) &&
+  mustHold "p15.replay" (replayOk #[gHhMatchDecl]) &&
+  mustHold "p15.replay" (replayOk #[gHhMiss])
 
+#guard
   -- 4. Mandatory *Hoshi Sato, Exolinguist*: rejects decline, emits no `GameEvent.revealed`.
   let gHoshi0 :=
     insertObject (insertObject (addPermanent g0 hoshiSatoExolinguist p0 p0) landA p0 (.library p0)) landB p0 (.library p0)
@@ -1580,7 +1769,6 @@ section Phase15Regressions
     !hasRevealEventSince gHoshiDone hoshiIdx &&
     (gHoshiDone.followMovedToZone? hoshiTop2 (· == .hand p0)).isSome &&
     (gHoshiDone.followMovedToZone? hoshiTop1 (· == .library p0)).isSome
-
   -- 5. Interactive *Hit It!*: rejects decline, puts chosen land onto battlefield TAPPED
   --    (not graveyard), and puts the other 4 cards into graveyard.
   let gHit0 :=
@@ -1606,7 +1794,13 @@ section Phase15Regressions
     gHitDone.pending == .none &&
     hitLandOnBf?.any (fun o => o.status.tapped && gHitDone.isLand o) &&
     (gHitDone.player p0).graveyard.size == hitGy0 + 4
+  mustHold "p15_hoshiSato" hoshiOk &&
+  mustHold "p15.replay" (replayOk #[gHoshiDone]) &&
+  mustHold "p15_hitIt" hitItOk &&
+  mustHold "p15.replay" (replayOk #[gHitDone])
 
+#guard
+  let landC : CardDef := { name := "P15 Land C", types := #[.land], subtypes := #[.mountain] }
   -- 6. *Branching Timeline* mandatory take-all parity: puts all revealed permanent cards
   --    onto the battlefield tapped without prompting, rest on bottom.
   let gBt0 :=
@@ -1622,7 +1816,10 @@ section Phase15Regressions
     btGreen?.any (·.status.tapped) &&
     btRed?.any (·.status.tapped) &&
     (gBtDone.followMovedToZone? btInstId (· == .library p0)).isSome
+  mustHold "p15_branchingTimeline" branchingTimelineOk &&
+  mustHold "p15.replay" (replayOk #[gBtDone])
 
+#guard
   -- 7. Multiplayer *Gift of Perfection*: reveals across both opponents in APNAP order,
   --    prompts on multiple revealed creatures, assimilates chosen creature under controller,
   --    and puts each opponent's remaining revealed cards on bottom of their library.
@@ -1658,7 +1855,10 @@ section Phase15Regressions
     (gGopDone.followMovedToZone? p1InstId (· == .library p1)).isSome &&
     (gGopDone.player p2).library.size == p2Lib0 - 1 &&
     (gGopDone.followMovedToZone? p2InstId (· == .library p2)).isSome
+  mustHold "p15_giftOfPerfection" giftOfPerfectionOk &&
+  mustHold "p15.replay" (replayOk #[gGopDone])
 
+#guard
   -- 8. Interactive *Fact or Fiction* (2-player direct opponent split + controller pick;
   --    3-player opponent selection + opponent split + controller pick).
   let gFof2Split := g0.applyEffect p0 factOrFiction.spellEffect.get! #[]
@@ -1694,7 +1894,12 @@ section Phase15Regressions
      | .resolutionChoice who (.chooseObjects spec) => who == p2 && spec.candidates.size == 5
      | _ => false) &&
     gFof3Done.pending == .none && (gFof3Done.player p0).hand.size == 4 && (gFof3Done.player p0).graveyard.size == 1
+  mustHold "p15_factOrFiction" factOrFictionOk &&
+  mustHold "p15.replay" (replayOk #[gFof2Acc]) &&
+  mustHold "p15.replay" (replayOk #[gFof2Decl]) &&
+  mustHold "p15.replay" (replayOk #[gFof3Done])
 
+#guard
   -- 9. Interactive `.reveal` selection + bound discard:
   --    (a) Live *Klaw, Sonic Subjugator* with `hand.size > n`: opponent picks `n` cards without
   --        revealing unchosen hand cards, then controller picks 1 of the revealed cards to discard.
@@ -1728,7 +1933,11 @@ section Phase15Regressions
     (gKlawDone.player p1).hand.contains klawHand[0]! &&
     (gKlawDone.player p1).hand.contains klawHand[1]! &&
     (gKlawDone.player p1).hand.contains klawHand[3]!
+  mustHold "p15_klaw" klawOk &&
+  mustHold "p15.replay" (replayOk #[gKlawDiscP]) &&
+  mustHold "p15.replay" (replayOk #[gKlawDone])
 
+#guard
   let filtRevealEff : Effect := {
     body := .bind ⟨0⟩
       (.player (.reveal .you (.inZones .yourHand (.hasType .creature)) (some (.upTo (.const 1)))))
@@ -1751,7 +1960,11 @@ section Phase15Regressions
     gFrevDecl.pending == .none &&
     !hasRevealEventSince gFrevDecl frevIdx &&
     (gFrevDecl.player p0).life == (gFrev0.player p0).life
+  mustHold "p15_filteredReveal" filteredRevealOk &&
+  mustHold "p15.replay" (replayOk #[gFrevTake]) &&
+  mustHold "p15.replay" (replayOk #[gFrevDecl])
 
+#guard
   -- 10. `ctx`/`.bind`-preserving `isSacEachCreature` / `isNontokenSacEach` &
   --     multi-count / filtered `.forEach` sacrifice fallthrough.
   let boundEachSacEff : Effect := {
@@ -1764,14 +1977,12 @@ section Phase15Regressions
   let gBsacP0 := gBsac0.applyEffect p0 boundEachSacEff #[]
   let gBsacP1 := mustApply gBsacP0 p0 (.sacrifice bsac0)
   let gBsacDone := mustApply gBsacP1 p1 (.sacrifice bsac1)
-
   let boundNontokenSacEff : Effect := {
     body := .bind ⟨0⟩ Effect.deathDeathtouchOppSac.body
       (.ifCond (.stepSucceeded ⟨0⟩) (Instruction.gainLifeFixed 5) .noop)
   }
   let gBntP := gBsac0.applyEffect p0 boundNontokenSacEff #[]
   let gBntDone := mustApply gBntP p1 (.sacrifice bsac1)
-
   let twoSacEachEff : Effect := {
     body := .forEach (.eachPlayer .any) ⟨0⟩
       (.moveZone (.inZones .battlefield (.all #[.hasType .creature, .controlledBy (.ofExpr (.stepPlayers ⟨0⟩))]))
@@ -1782,7 +1993,6 @@ section Phase15Regressions
   let tsIds := (gTwoSac0.creaturesControlledBy p0).map (·.id)
   let gTwoSacP := gTwoSac0.applyEffect p0 twoSacEachEff #[]
   let gTwoSacDone := mustApply gTwoSacP p0 (.choosePermanents #[tsIds[0]!, tsIds[1]!])
-
   let filtSacEachEff : Effect := {
     body := .forEach (.eachPlayer .any) ⟨0⟩
       (.moveZone (.inZones .battlefield (.all #[.hasType .creature, .controlledBy (.ofExpr (.stepPlayers ⟨0⟩))]))
@@ -1817,7 +2027,13 @@ section Phase15Regressions
     gFiltSacDone.pending == .none &&
     (gFiltSacDone.findObject? greenId).isNone &&
     (gFiltSacDone.findObject? redId).isSome
+  mustHold "p15_forEachSac" forEachSacOk &&
+  mustHold "p15.replay" (replayOk #[gBsacDone]) &&
+  mustHold "p15.replay" (replayOk #[gBntDone]) &&
+  mustHold "p15.replay" (replayOk #[gTwoSacDone]) &&
+  mustHold "p15.replay" (replayOk #[gFiltSacDone])
 
+#guard
   -- 11. Guarded `isSingleDiscardDraw` (`onNo`, `drawWho != .you`, `cost.bindVar?`) &
   --     `ctx`-preserving villain connive (with `onNo` and trailing `.seq`).
   let discCost : CostSpec := { items := #[.discard (.count (.const 1)) .hand] }
@@ -1846,7 +2062,6 @@ section Phase15Regressions
   let dbindCard := (gDbind0.player p0).hand.back!
   let gDbindP := gDbind0.applyEffect p0 discBindEff #[]
   let gDbindPay := mustApply gDbindP p0 (.choosePermanents #[dbindCard])
-
   let villainSeqEff : Effect := {
     body := .seq #[
       .optional .you none (.player (.connive .triggerSubject)) (Instruction.gainLifeFixed 5) 1,
@@ -1867,7 +2082,15 @@ section Phase15Regressions
     gVconDecl.pending == .none && (gVconDecl.player p0).life == (gVcon0.player p0).life + 7 &&
     gVconAcc.pending == .none && (gVconAcc.player p0).life == (gVcon0.player p0).life + 2 &&
     (gVconAcc.object! vVilId).status.plusOnePlusOne == 1
+  mustHold "p15_discardAndVillain" discardAndVillainOk &&
+  mustHold "p15.replay" (replayOk #[gDnoDecl]) &&
+  mustHold "p15.replay" (replayOk #[gDoppPay]) &&
+  mustHold "p15.replay" (replayOk #[gDbindPay]) &&
+  mustHold "p15.replay" (replayOk #[gVconDecl]) &&
+  mustHold "p15.replay" (replayOk #[gVconAcc])
 
+#guard
+  let relicDef : CardDef := { name := "P15 Test Relic", types := #[.artifact] }
   -- 12. Source-attributed `.ifCond` failure logs (non-Viv-Vision power ≥ 4 and non-Mind-Stone harnessed).
   let gIf0 := addPermanent (addPermanent g0 bear p0 p0) relicDef p0 p0
   let ifBearId := (gIf0.permanentsOf p0).find? (·.name == bear.name) |>.get!.id
@@ -1885,7 +2108,6 @@ section Phase15Regressions
     !gIfPow.log.any (fun s => mentions s "Viv Vision") &&
     gIfHar.log.any (fun s => mentions s "P15 Test Relic is not harnessed") &&
     !gIfHar.log.any (fun s => mentions s "The Mind Stone")
-
   -- 13. PR #760 review regressions: *Proteus Staff* vs. *Jhoira, Weatherlight Corsair*
   --     (a) *Proteus Staff* targeting opponent's creature enters the revealed creature under
   --         the opponent's control and prompts `.orderObjects` (`.bottomAnyOrder`) for the rest.
@@ -1915,7 +2137,14 @@ section Phase15Regressions
     psHitBf?.any (fun o => gPsDone.controlledBy o p1 && !gPsDone.controlledBy o p0) &&
     psBot0? == (gPsDone.followMovedToZone? psTop2 (· == .library p1)).map (·.id) &&
     psBot1? == (gPsDone.followMovedToZone? psTop1 (· == .library p1)).map (·.id)
+  mustHold "p15_ifCondLogs" ifCondLogsOk &&
+  mustHold "p15.replay" (replayOk #[gIfPow]) &&
+  mustHold "p15.replay" (replayOk #[gIfHar]) &&
+  mustHold "p15_proteusStaff" proteusStaffOk &&
+  mustHold "p15.replay" (replayOk #[gPsAsk]) &&
+  mustHold "p15.replay" (replayOk #[gPsDone])
 
+#guard
   let historicArt3 : CardDef := { name := "P15 Historic Relic", manaCost := ManaCost.ofGeneric 3, types := #[.artifact] }
   let gJh0 :=
     insertObject (insertObject (insertObject
@@ -1934,31 +2163,12 @@ section Phase15Regressions
     gJhDone.pending == .none &&
     jhHitBf?.any (fun o => gJhDone.controlledBy o p0 && !gJhDone.controlledBy o p1) &&
     (gJhDone.player p0).life == (gJh0.player p0).life - 3
-
-  mustHold "p15_patternBuffer" patternBufferOk &&
-  mustHold "p15_satyrWayfinder" satyrWayfinderOk &&
-  mustHold "p15_heraldsHorn" heraldsHornOk &&
-  mustHold "p15_hoshiSato" hoshiOk &&
-  mustHold "p15_hitIt" hitItOk &&
-  mustHold "p15_branchingTimeline" branchingTimelineOk &&
-  mustHold "p15_giftOfPerfection" giftOfPerfectionOk &&
-  mustHold "p15_factOrFiction" factOrFictionOk &&
-  mustHold "p15_klaw" klawOk &&
-  mustHold "p15_filteredReveal" filteredRevealOk &&
-  mustHold "p15_forEachSac" forEachSacOk &&
-  mustHold "p15_discardAndVillain" discardAndVillainOk &&
-  mustHold "p15_ifCondLogs" ifCondLogsOk &&
-  mustHold "p15_proteusStaff" proteusStaffOk &&
   mustHold "p15_jhoiraOpp" jhoiraOppOk &&
-  mustHold "p15.replay" (replayOk #[
-    gPbpP, gPbpDone, gSwTake, gSwDecl, gHhMatchTake, gHhMatchDecl, gHhMiss,
-    gHoshiDone, gHitDone, gBtDone, gGopDone,
-    gFof2Acc, gFof2Decl, gFof3Done,
-    gKlawDiscP, gKlawDone, gFrevTake, gFrevDecl,
-    gBsacDone, gBntDone, gTwoSacDone, gFiltSacDone,
-    gDnoDecl, gDoppPay, gDbindPay, gVconDecl, gVconAcc,
-    gIfPow, gIfHar, gPsAsk, gPsDone, gJhAsk, gJhDone
-  ])
+  mustHold "p15.replay" (replayOk #[gJhAsk]) &&
+  mustHold "p15.replay" (replayOk #[gJhDone])
+
+end Part28bG4
+
 
 end Phase15Regressions
 

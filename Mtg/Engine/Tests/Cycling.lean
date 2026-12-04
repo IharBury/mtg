@@ -4,12 +4,10 @@ import Mtg.Engine.Catalog.Hobbit
 import Mtg.Engine.Catalog.HobbitEternal
 import Mtg.Engine.Game
 import Mtg.Engine.Tests.Builders
-import Mtg.Engine.Tests.Combat
 import Mtg.Engine.Tests.Common
 import Mtg.Engine.Tests.Helpers
-import Mtg.Engine.Tests.Removal
 import Mtg.Engine.Tests.RulingFixtures
-import Mtg.Engine.Tests.Turns
+import Mtg.Engine.Tests.SharedFixtures
 
 /-!
 # Typecycling, menace, cost reductions, and linked exile.

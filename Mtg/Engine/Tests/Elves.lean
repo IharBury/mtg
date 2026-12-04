@@ -3,9 +3,9 @@ import Mtg.Engine.Catalog
 import Mtg.Engine.Catalog.Hobbit
 import Mtg.Engine.Catalog.HobbitEternal
 import Mtg.Engine.Game
-import Mtg.Engine.Tests.Auras
 import Mtg.Engine.Tests.Builders
 import Mtg.Engine.Tests.Common
+import Mtg.Engine.Tests.SharedFixtures
 
 /-!
 # Elf lords, scry pumps, and restricted-mana abilities.
@@ -429,14 +429,6 @@ per card looked at. -/
   #[.onAttackWithElvesScry 1, .onScryPumpSelfForEachLookedAt]
 #guard celebornTheWise.subtypes.any (· == "Elf")
 
-/-- Celeborn on the battlefield, ready to attack. -/
-def celebornReady : Game :=
-  addPermanent started celebornTheWise ⟨0⟩ ⟨0⟩
-
-def celebornAttackDeclared : Game :=
-  let g := passBoth (skipTo celebornReady .beginningOfCombat 80)
-  mustApply g ⟨0⟩ (.declareAttackers #[(namedPermanent g "Celeborn the Wise").id])
-
 #guard celebornAttackDeclared.stack.size == 1
 #guard (celebornAttackDeclared.object! celebornAttackDeclared.stack.back!.objectId).triggeredAbility ==
   some (.onAttackWithElvesScry 1)
@@ -446,9 +438,6 @@ def celebornAttackDeclared : Game :=
 #guard celebornAttackDeclared.hasPriority ⟨0⟩
 #guard celebornAttackDeclared.power (namedPermanent celebornAttackDeclared "Celeborn the Wise") == 3
 
-/-- Resolving the attack trigger starts scry 1. -/
-def celebornScrying : Game := passBoth celebornAttackDeclared
-
 #guard
   match celebornScrying.pending with
   | .scry ⟨0⟩ 1 _ => true
@@ -456,9 +445,6 @@ def celebornScrying : Game := passBoth celebornAttackDeclared
 #guard celebornScrying.stack.size == 1
 #guard celebornScrying.log.any (fun s => mentions s "scries 1")
 #guard !celebornScrying.hasPriority ⟨0⟩
-
-/-- After the scry, the pump trigger uses the number of cards looked at. -/
-def celebornScried : Game := keepScry celebornScrying
 
 #guard celebornScried.pending == .none
 #guard celebornScried.stack.size == 1
@@ -621,9 +607,6 @@ any-color mana equal to power. -/
 #guard woodlandWeavemaster.manaAbilities.contains (.colored .green)
 #guard woodlandWeavemaster.manaAbilities.contains (.colored .white)
 #guard !woodlandWeavemaster.manaAbilities.contains .colorless
-
-def weavemasterReady : Game :=
-  addPermanent afterDraw woodlandWeavemaster ⟨0⟩ ⟨0⟩
 
 #guard KeywordAbility.hasVigilance (weavemasterReady.effectiveKeywords
   (namedPermanent weavemasterReady "Woodland Weavemaster"))
